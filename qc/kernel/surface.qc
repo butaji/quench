@@ -132,11 +132,34 @@
       (exs (fn (bx es) (map (fn (e) (ex bx e)) es)))
       (seqx (fn (bx es) (seq (exs bx es))))
       (fn-out
-       (fn (bx0 params body)
-         (let ((bx (scope bx0 params body))) (l3 (quote fn)
-             (map (fn (p) (if (boxed? bx p) (%symcat (name p) (quote %arg)) p)) params)
-             (binds bx (map (fn (p) (l2 p (%symcat (name p) (quote %arg)))) (keep (fn (p) (boxed? bx p)) params))
-                    (seqx bx body))))))
+       (fn (bx0 params types body)
+         (let ((bx (scope bx0 params body)))
+           (let ((given (given-params bx params types)))
+             (l3 (quote fn) given (binds bx (alias-pairs params given) (seqx bx body)))))))
+      (given-params
+       (fn (bx ps ts)
+         (if (pair? ps)
+             (%cons (if (boxed? bx (%car ps)) (%symcat (name (%car ps)) (quote %arg)) (if (pair? ts) (stated (types-of bx) (%car ps) (%car ts)) (%car ps)))
+                    (given-params bx (%cdr ps) (if (pair? ts) (%cdr ts) ts)))
+             ps)))
+      (stated (fn (t x ty) (let ((k (type-mark t ty))) (if (sym? k) (%symcat (name x) k) x))))
+      (type-mark
+       (fn (t x)
+         (let ((n (below-of t x)))
+           (if (%lt 0 n) (%symcat (quote %below) (%sys-show n))
+               (if (if (%eq? x (quote int)) 1 (%eq? x (quote float))) (%symcat (quote %) x)
+                   (let ((f (only-field t x)))
+                     (let ((m (if (if (pair? f) (rest? f) 0) (below-of t (field-type f)) 0))) (if (%lt 0 m) (%symcat (quote %of) (%sys-show m)) 0))))))))
+      (below-of
+       (fn (t x)
+         (if (pair? x) (if (%eq? (%car x) (quote below)) (int (nth x 1)) 0)
+             (let ((en (lookup t x))) (if (if en (%eq? (hd (tl en)) (quote bare)) 0) (let ((f (only-field t x))) (if (pair? f) (below-of t (field-type f)) 0)) 0)))))
+      (only-field
+       (fn (t x)
+         (let ((en (if (pair? x) 0 (lookup t x))))
+           (let ((cs (if en (nth (tl en) 2) (quote ())))) (if (if (%eq (len cs) 1) (%eq (len (hd cs)) 2) 0) (nth (hd cs) 1) 0)))))
+      (alias-pairs (fn (xs ys) (if (if (pair? xs) (pair? ys) 0) (if (%eq? (%car xs) (%car ys)) (alias-pairs (%cdr xs) (%cdr ys)) (%cons (l2 (%car xs) (%car ys)) (alias-pairs (%cdr xs) (%cdr ys)))) (quote ()))))
+      (types-given (fn (body) (if (if (pair? body) (if (pair? (hd body)) (%eq? (hd (hd body)) (quote ->)) 0) 0) (nth (hd body) 1) (quote ()))))
       (form
        (fn (bx e)
          (let ((h (%car e)))
@@ -162,7 +185,7 @@
       (named-let
        (fn (bx e)
          (let ((name (nth e 1)) (bs (nth e 2)) (body (drop e 3)))
-           (binds bx (l1 (l2 name (fn-out bx (map (fn (b) (nth b 0)) bs) body)))
+           (binds bx (l1 (l2 name (fn-out bx (map (fn (b) (nth b 0)) bs) (quote ()) body)))
                   (ex bx (%cons name (map (fn (b) (nth b 1)) bs)))))))
       (cond-out
        (fn (bx cls)
@@ -199,7 +222,7 @@
                      (l3 (quote %cons) (qq bx (%car xs)) (qql bx (%cdr xs))))
                  (l2 (quote quote) (quote ())))))
       (h-quote (fn (bx e) e))
-      (h-fn (fn (bx e) (fn-out bx (nth e 1) (drop e 2))))
+      (h-fn (fn (bx e) (fn-out bx (nth e 1) (quote ()) (drop e 2))))
       (h-let
        (fn (bx e)
          (if (sym? (nth e 1))
@@ -361,19 +384,23 @@
       (arms
        (fn (bx m cls cs)
          (if (if (headed? (hd cs)) (if (%lt 3 (len cs)) 1 (some many-headed? cs)) 0)
-             (%cons (quote case) (%cons (head-of m (hd cs)) (case-arms m cls cs)))
+             (%cons (quote case) (%cons (head-of m (hd cs)) (case-arms (types-of bx) m cls cs)))
              (if-arms bx m cls cs))))
       (many-headed? (fn (c) (if c (open-head? c) 0)))
       (case-arms
-       (fn (m cls cs)
+       (fn (t m cls cs)
          (if (%null? cls) cls
-             (if (if (hd cs) (not (%null? (tl cs))) 0) (%cons (%cons (c-heads (hd cs)) (arm m (hd cls) (hd cs))) (case-arms m (tl cls) (tl cs)))
-                 (if (hd cs) (l1 (%cons (quote else) (arm m (hd cls) (hd cs)))) cls)))))
-      (arm (fn (m cl c) (l1 (lets (keep (fn (b) (not (%eq? (hd b) (quote _)))) (pattern m (hd cl) c)) (%cons (quote begin) (tl cl))))))
+             (if (if (hd cs) (not (%null? (tl cs))) 0) (%cons (%cons (c-heads (hd cs)) (arm t m (hd cls) (hd cs))) (case-arms t m (tl cls) (tl cs)))
+                 (if (hd cs) (l1 (%cons (quote else) (arm t m (hd cls) (hd cs)))) cls)))))
+      (arm
+       (fn (t m cl c)
+         (let ((bs (pattern t m (hd cl) c)))
+           (l1 (lets (keep (fn (b) (not (%eq? (hd b) (quote _)))) bs) (lets (alias-pairs (tl (hd cl)) (map hd bs)) (%cons (quote begin) (tl cl))))))))
+      (field-name (fn (t x f) (if (%eq? x (quote _)) x (if (rest? f) x (stated t x (field-type f))))))
       (if-arms
        (fn (bx m cls cs)
          (if (hd cs)
-             (let ((body (hd (arm m (hd cls) (hd cs)))))
+             (let ((body (hd (arm (types-of bx) m (hd cls) (hd cs)))))
                (if (%null? (tl cs)) body
                    (l4 (quote if) (if (headed? (hd cs)) (one-of (head-of m (hd cs)) (c-heads (hd cs))) (kind-test bx m (hd cs))) body (if-arms bx m (tl cls) (tl cs)))))
              (%cons (quote begin) (tl (hd cls))))))
@@ -394,7 +421,7 @@
                    (if r (with (nth r 1) (if (%eq? (hd x) (quote seq)) (with (quote list) acc) acc)) (refused (quote unknown-type) x))))
              (let ((k (lookup kind-table x))) (if k (with (nth k 1) acc) (kinds-named t x (lookup t x) acc))))))
       (types-named (fn (t xs) (if (pair? xs) (let ((_ (type-named t (hd xs)))) (types-named t (tl xs))) 0)))
-      (names-none? (fn (h) (if (%eq? h (quote lits)) 1 (if (%eq? h (quote quote)) 1 (%eq? h (quote class))))))
+      (names-none? (fn (h) (if (if (%eq? h (quote lits)) 1 (%eq? h (quote below))) 1 (if (%eq? h (quote quote)) 1 (%eq? h (quote class))))))
       (type-named
        (fn (t x)
          (if (pair? x)
@@ -402,7 +429,7 @@
              (if (lookup kind-table x) 0 (if (lookup t x) 0 (if (if (%eq? x (quote any)) 1 (%eq? x (quote data))) 0 (refused (quote unknown-type) x)))))))
       (kind-rows (quote ((int int) (float float) (sym sym) (nil "nil") ("nil" "nil") (fn fn) (list list) (block ptr) (str sym) (bool bool))))
       (kind-table (hashed kind-rows))
-      (form-kinds (hashed (quote ((seq "nil") (-> fn) (pair list) (block ptr) (lits sym) (quote "nil") (class ptr)))))
+      (form-kinds (hashed (quote ((seq "nil") (below int) (-> fn) (pair list) (block ptr) (lits sym) (quote "nil") (class ptr)))))
       (kinds-named
        (fn (t x en acc)
          (if en
@@ -415,20 +442,20 @@
       (kinds-in (fn (t xs acc) (if (pair? xs) (kinds-in t (tl xs) (kinds-of t (hd xs) acc)) (end xs acc))))
       (with (fn (k acc) (if (mem? k acc) acc (%cons k acc))))
       (pattern
-       (fn (m p c)
+       (fn (t m p c)
          (let ((h (if (open-head? c) (l1 (l2 (nth p 1) (head-of m c))) (quote ()))) (vs (if (open-head? c) (drop p 2) (tl p))))
-           (append2 h (if (%eq? (c-layout c) (quote bare)) (l1 (l2 (hd vs) m))
-                          (if (%eq? (c-layout c) (quote list)) (list-fields vs (c-fields c) (l2 (quote %cdr) m))
-                              (block-fields m c vs (c-fields c) 0)))))))
+           (append2 h (if (%eq? (c-layout c) (quote bare)) (l1 (l2 (field-name t (hd vs) (hd (c-fields c))) m))
+                          (if (%eq? (c-layout c) (quote list)) (list-fields t vs (c-fields c) (l2 (quote %cdr) m))
+                              (block-fields t m c vs (c-fields c) 0)))))))
       (block-fields
-       (fn (m c vs fs i)
+       (fn (t m c vs fs i)
          (if (%null? vs) vs
-             (%cons (l2 (hd vs) (if (rest? (hd fs)) (slot-of c i) (l3 (quote %load) m (slot-of c i)))) (block-fields m c (tl vs) (tl fs) (%add i 1))))))
+             (%cons (l2 (field-name t (hd vs) (hd fs)) (if (rest? (hd fs)) (slot-of c i) (l3 (quote %load) m (slot-of c i)))) (block-fields t m c (tl vs) (tl fs) (%add i 1))))))
       (list-fields
-       (fn (vs fs at)
+       (fn (t vs fs at)
          (if (%null? vs) vs
              (if (rest? (hd fs)) (l1 (l2 (hd vs) at))
-                 (%cons (l2 (hd vs) (l2 (quote %car) at)) (list-fields (tl vs) (tl fs) (l2 (quote %cdr) at)))))))
+                 (%cons (l2 (field-name t (hd vs) (hd fs)) (l2 (quote %car) at)) (list-fields t (tl vs) (tl fs) (l2 (quote %cdr) at)))))))
       (forms (%cons (%cons (quote quote) h-quote)
               (%cons (%cons (quote fn) h-fn)
               (%cons (%cons (quote let) h-let)
@@ -457,12 +484,12 @@
          (if (pair? f)
              (if (%eq? (%car f) (quote define))
                  (if (pair? (nth f 1))
-                     (%cons (l2 (hd (nth f 1)) (fn-out bx (tl (nth f 1)) (past-facts (drop f 2)))) acc)
+                     (%cons (l2 (hd (nth f 1)) (fn-out bx (tl (nth f 1)) (types-given (drop f 2)) (past-facts (drop f 2)))) acc)
                      (%cons (l2 (nth f 1) (ex bx (nth f 2))) acc))
                  (if (%eq? (%car f) (quote block))
                      (%cons (l2 (%symcat (name (nth f 1)) (quote -spec)) (spec f))
                             (%cons (l2 (nth f 1)
-                                       (fn-out bx (map (fn (it) (nth it 0)) (drop (nth f 2) 1))
+                                       (fn-out bx (map (fn (it) (nth it 0)) (drop (nth f 2) 1)) (quote ())
                                                (drop (nth f 6) 1)))
                                    acc))
                      (if (%eq? (%car f) (quote cells)) (numbered (%cdr f) 0 acc)
@@ -475,7 +502,7 @@
              (field-getters bx c (tl fs) (if (if (rest? (hd fs)) 0 (pair? (drop (hd fs) 2))) (%cons (l2 (nth (hd fs) 2) (getter bx c (hd (hd fs)))) acc) acc)))))
       (getter
        (fn (bx c field)
-         (fn-out bx (quote (record%))
+         (fn-out bx (quote (record%)) (quote ())
              (l1 (l3 (quote match) (quote record%)
                      (l2 (%cons (ctor-name c) (map (fn (f) (if (%eq? (hd f) field) (quote value%) (quote _))) (tl c))) (quote value%)))))))
       (numbered (fn (names i acc) (if (pair? names) (numbered (%cdr names) (%add i 1) (%cons (l2 (%car names) i) acc)) (end names acc))))

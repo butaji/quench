@@ -189,7 +189,7 @@
 (define (loaded cx x at)
   (let ((e (tab-get (words-in cx LOADS) x)))
     (if e (%cdr e)
-        (let ((v (vl cx (app (list (quote load) (quote i64) (TRUSTED)) (at))))) (begin (if (num-at cx IN-MAIN) 0 (fact! cx LOADS x v)) v)))))
+        (let ((v (vl cx (app (list (quote load) (quote i64) (TRUSTED)) (at))))) (begin (word-has! cx v (int-level (%load cx FACTS) x)) (if (num-at cx IN-MAIN) 0 (fact! cx LOADS x v)) v)))))
 (define (fn-binds bs) (-> ((seq Bind)) (seq Bind))
   (if (%null? bs) (quote ()) (match (bind-value (%car bs)) ((Fun _ _) (%cons (%car bs) (fn-binds (%cdr bs)))) (else (fn-binds (%cdr bs))))))
 (define (other-binds bs) (-> ((seq Bind)) (seq Bind))

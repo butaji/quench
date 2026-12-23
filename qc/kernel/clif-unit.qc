@@ -37,8 +37,9 @@
 (define (prep cx e) (-> (PCx Expr) Expr)
   (let ((u (pairs-apart cx (gsub cx (expr-of (handed-over cx (printer-form (anf-tail cx (beta e)))) printer-op?) 1)))) (begin (tiny-fns! cx u) (inline cx u 0 (sites-of u)))))
 (define (known-spans t open) (-> (Expr Marks) (-> (sym) int))
-  (let ((facts (sn-facts (spans quoted-value (given-names open (residual t)))))) (fn (x) (let ((f (names-or facts x SN-ANY))) (level-of (%car f) (sn-lo f) (sn-hi f))))))
-(define (quoted-value t) (if (pair? t) (if (%eq? (%car t) (quote quote)) (%cdr t) (quote ())) (if (sym? t) (case t ((#t #f) (list t)) (else (quote ()))) (list t))))
+  (let* ((ints (fixed-ints t (quote ()))) (facts (sn-facts (spans (fn (x) (quoted-value ints x)) (given-names open (residual t)))))) (fn (x) (let ((f (names-or facts x SN-ANY))) (level-of (%car f) (sn-lo f) (sn-hi f))))))
+(define (fixed-ints e m) (match e ((Let bs b) (fixed-ints b (fold (fn (c acc) (match (bind-value c) ((Lit v) (match v ((Number i) (names-put acc (bind-name c) (sn-int i i))) (else acc))) (else acc))) m bs))) (else m)))
+(define (quoted-value ints t) (if (pair? t) (if (%eq? (%car t) (quote quote)) (%cdr t) (quote ())) (if (sym? t) (case t ((#t #f) (list t)) (else (let ((e (names-get ints t))) (if (pair? e) (list (sn-lo (%cdr e))) (quote ()))))) (list t))))
 (define (residual e)
   (match e
     ((Name x) x)

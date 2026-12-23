@@ -90,7 +90,7 @@
            (let ((a (addr n post)))
              (cond ((%null? a) run) ((%eq? n name) run)
                    ((%lt (%cdr a) 0) run)
-                   (else (fill-count at v (slot-reader (%car a) (%cdr a)) run tail)))))
+                   (else (fill-count at v (slot-reader (as-size (%car a)) (as-size (%cdr a))) run tail)))))
           (else run)))
       run))
 (define (bulk-size? n) (if (%lt 0 n) (%lt n (%div MIN-BUDGET WORD-BYTES)) #f))
