@@ -32,7 +32,7 @@
 (define (count x xs) (len (keep (fn (y) (%eq? x y)) xs)))
 (define (EVAL-ON-PROG) (list (quote let) (list (list (quote run) (EVAL))) (quote ((run prog) x))))
 (define (p1-verdict p1 v5 v10)
-  (let* ((ss (syms p1)) (seen (fn (what) (%symcat what (shorten (%sys-show p1))))))
+  (let* ((ss (map plain-slot (syms p1))) (seen (fn (what) (%symcat what (shorten (%sys-show p1))))))
     (cond ((any? (fn (o) (case o ((%alloc %load %store %kind mix-error) #t) (else #f))) ss) (seen (quote frame-or-kind:)))
           ((has-quote-fn? p1) (seen (quote quote-fn:)))
           ((any? evaluator-name? ss) (seen (quote evaluator-names:)))
