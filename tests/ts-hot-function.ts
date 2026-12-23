@@ -29,4 +29,3 @@ for (const [name, fib] of Object.entries(every)) {
 function lost(n: number): number | null { return n % 2 === 0 ? null : n; }
 for (let i = 0; i < 200000; i++) if ((lost(i) === null) !== (i % 2 === 0)) throw new Error("null is not the same null in compiled code");
 print("ts hot function ok");
-export {};

@@ -16,7 +16,6 @@
 (define (W-AGENTS) 7) (define (W-READY) 8) (define (W-REPORTS) 9) (define (W-MAIN-BLOCKS) 10) (define (W-WAITERS) 11) (define (W-HOST) 13) (define (W-HEAT) 14)
 (define (world-new)
   (World (quote ()) (quote ()) (quote ()) (quote ()) (tbl-new 0) (quote ()) (quote ()) (quote ()) (quote ()) (quote ()) #t (quote ()) (tbl-new 0) (quote ()) (quote ())))
-(define (world-heat! w heat) (-> (World (or Heat nil)) int) (changes w) (begin (%store w (W-HEAT) heat) 0))
 (define (realm-eval! r v) (-> (Realm JSObject) int) (changes r) (begin (%store r (R-EVAL) v) 0))
 (define (realm-regexp! r v) (-> (Realm LegCell) int) (changes r) (begin (%store r (R-RXLEG) v) 0))
 (define (realm-promise! r v) (-> (Realm JSObject) int) (changes r) (begin (%store r (R-PROMC) v) 0))
