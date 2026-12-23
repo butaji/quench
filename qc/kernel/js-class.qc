@@ -88,7 +88,7 @@
     (cond ((%null? e) (throw-type-in rm (quote private-missing)))
           (else (let ((acc (%load e 4)))
                   (if (%null? acc)
-                      (if (has-flag? e 1) (begin (%store e 1 v) (if (obj? o) (entry-commit o e) 0) v) (throw-type (quote readonly)))
+                      (if (has-flag? e 1) (begin (entry-put-value e v) (if (obj? o) (entry-commit o e) 0) v) (throw-type (quote readonly)))
                       (let ((s (%load acc 1))) (if (callable? s) (begin (js-call s o (list1 v)) v) (throw-type (quote private-accessor))))))))))
 (define (priv-ref name sc)
   (let ((j (slot-index name sc 0)))
@@ -153,7 +153,7 @@
                 (begin (if (constructor? parent) 0 (throw-type (quote not-constructor)))
                        (let ((r (js-construct parent args nt)))
                          (begin (if (%eq? (%load thb 0) TDZ) 0 (throw-ref (quote super-twice)))
-                                (%store thb 0 r)
+                                (box-put thb r)
                                 (run-fields (box-at env jf) r)
                                 r)))))))
 
@@ -239,8 +239,8 @@
 (define (class-seal F st cenv fields-box name-slot cname)
   (match st
     ((ClassState _ _ its sts ies ses)
-     (begin (%store fields-box 0 (mkobj NULL (quote fieldinit) (make-fields-fn its (rev ies))))
-            (if (%null? cname) 0 (%store (env-cell cenv name-slot) 0 F))
+     (begin (box-put fields-box (mkobj NULL (quote fieldinit) (make-fields-fn its (rev ies))))
+            (if (%null? cname) 0 (box-put (env-cell cenv name-slot) F))
             (tmpl-apply F sts)
             (each (fn (x) (define-field F x)) (rev ses))
             F))))

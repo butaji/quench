@@ -31,4 +31,3 @@
            (fold-left (fn (acc r) (if (tbl-has? here (%car r)) (app (claims-in (%car r) (%cdr r) all) acc) acc)) (quote ()) told))))
 (define (claims-in f xs all)
   (map (fn (x) (list (quote declared-but-never-written) f x)) (keep (fn (x) (not (pair-in? f x all))) xs)))
-(define (value-name fx f) (let ((n (name-of fx (cadr f)))) (if (%eq? n 0) (quote function-value) n)))

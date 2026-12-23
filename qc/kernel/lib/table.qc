@@ -25,6 +25,7 @@
 (define (tbl-place! nb e hash)
   (let ((mask (tbl-mask nb))) (%store nb (tbl-free nb (%and (hash (%car e)) mask) mask) e)))
 
+(fills tbl-move! nb)
 (define (tbl-move! old i nb hash)
   (if (%le (%len old) i) 0
       (let ((e (%load old i)))
@@ -49,11 +50,13 @@
           (else (begin (%store b i (%cons k v)) (%store t 0 (%add 1 (%load t 0))) t)))))
 (define (tbl-get t k miss) (tbl-get-by t k miss tbl-id-hash tbl-id-eq))
 (define (tbl-has? t k) (pair? (%load (%load t 1) (tbl-find t k tbl-id-hash tbl-id-eq))))
+(fills tbl-put! t)
 (define (tbl-put! t k v) (tbl-put-by! t k v tbl-id-hash tbl-id-eq))
 (define (tbl-keys-go b i acc)
   (if (%le (%len b) i) acc
       (let ((e (%load b i))) (tbl-keys-go b (%add i 1) (if (pair? e) (%cons (%car e) acc) acc)))))
 (define (tbl-keys t) (tbl-keys-go (%load t 1) 0 (quote ())))
+(fills tbl-fill t)
 (define (tbl-fill t xs) (if (%null? xs) t (tbl-fill (tbl-put! t (%car xs) #t) (%cdr xs))))
 (define (tbl-set-of xs) (tbl-fill (tbl-new 0) xs))
 
@@ -74,6 +77,7 @@
                   (if (tbl-equal? (%car a) (%car b)) (tbl-equal? (%cdr a) (%cdr b)) #f)
                   #f))
           (if (%eq? a b) #t #f))))
+(fills tbl-kept! t)
 (define (tbl-kept! t k v) (begin (tbl-put! t k v) v))
 (define (remember f)
   (let ((t (tbl-new 8)))

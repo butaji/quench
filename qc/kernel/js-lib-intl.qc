@@ -223,6 +223,7 @@
 (sig intl-values-fn (-> (JSValue JSValue) JSObject))
 (define (intl-values-fn t k) (mkarray (intl-values-of (to-string k))))
 (define (intl-slot o key) (tbl-get (obj-data o) key (quote ())))
+(changes intl-slot! o)
 (define (intl-slot! o key v) (begin (tbl-put! (obj-data o) key v) v))
 (sig intl-branded (-> (JSValue sym) bool))
 (define (intl-branded o brand) (cls? o brand))
