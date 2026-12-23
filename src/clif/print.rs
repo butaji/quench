@@ -9,6 +9,7 @@ pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
     let mut flags = cranelift_codegen::settings::builder();
     for (k, v) in [
         ("opt_level", "speed"),
+        ("enable_licm", "false"),
         ("preserve_frame_pointers", "true"),
         ("enable_alias_analysis", "true"),
         ("enable_pinned_reg", "true"),
