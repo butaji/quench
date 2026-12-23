@@ -11,7 +11,7 @@
   (if (= k 0) acc (digits-codes (%div n 10) (- k 1) (%cons (+ 48 (%rem n 10)) acc))))
 (define (digits-of-unit su)
   (cond ((= su U-SECOND) 0) ((= su U-MS) 3) ((= su U-US) 6) (else FRACTION-DIGITS)))
-(define (digit-code? c) (if (<= 48 c) (<= c 57) #f))
+(define (digit-code? c) (bool (if (<= 48 c) (<= c 57) #f)))
 (define (pow10 k) (if (= k 0) 1 (* 10 (pow10 (- k 1)))))
 (define (dtx-fsd-range f)
   (if (if (<= 0 f) (<= f FRACTION-DIGITS) #f) f (throw-range (quote option-out-of-range))))

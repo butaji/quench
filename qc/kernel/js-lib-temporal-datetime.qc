@@ -95,53 +95,55 @@
 (define (dt-round d v)
   (let ((r (dt-rounding v))) (datetime-rounded d (unit-step r) (dt-mode-of r))))
 (define (dt-method-rows-a rl)
-  (list (bi "with" 1 (quote any) (quote (any any))
+  (list (bi2 "with" 1 this-any arg-any arg-any
             (fn (t v o) (datetime-object rl (dt-with (datetime-slots t) v o))))
-        (bi "withPlainTime" 0 (quote any) (quote (any))
+        (bi1 "withPlainTime" 0 this-any arg-any
             (fn (t v) (datetime-object rl (dt-on-date (dt-date-of (datetime-slots t)) v))))
-        (bi "withCalendar" 1 (quote any) (quote (any))
+        (bi1 "withCalendar" 1 this-any arg-any
             (fn (t v) (datetime-object rl (dt-recal (datetime-slots t) (to-cal-id v)))))
-        (bi "add" 1 (quote any) (quote (any any))
+        (bi2 "add" 1 this-any arg-any arg-any
             (fn (t v o) (datetime-object rl (dt-add (datetime-slots t) (dur-from-value v) (overflow-of (options-of o)) 1))))
-        (bi "subtract" 1 (quote any) (quote (any any))
+        (bi2 "subtract" 1 this-any arg-any arg-any
             (fn (t v o) (datetime-object rl (dt-add (datetime-slots t) (dur-from-value v) (overflow-of (options-of o)) -1))))
-        (bi "until" 1 (quote any) (quote (any any))
+        (bi2 "until" 1 this-any arg-any arg-any
             (fn (t v o) (dt-difference rl (datetime-slots t) v o #f)))
-        (bi "since" 1 (quote any) (quote (any any))
+        (bi2 "since" 1 this-any arg-any arg-any
             (fn (t v o) (dt-difference rl (datetime-slots t) v o #t)))
-        (bi "round" 1 (quote any) (quote (any))
+        (bi1 "round" 1 this-any arg-any
             (fn (t v) (datetime-object rl (dt-round (datetime-slots t) v))))))
 (define (dt-method-rows-b rl)
-  (list (bi "equals" 1 (quote any) (quote (any))
+  (list (bi1 "equals" 1 this-any arg-any
             (fn (t v) (let ((a (datetime-slots t)) (b (datetime-from-value v (quote ()))))
                         (bool (if (= 0 (dt-cmp a b)) (%eq? (dt-cal a) (dt-cal b)) #f)))))
-        (bi "toString" 0 (quote any) (quote (any))
+        (bi1 "toString" 0 this-any arg-any
             (fn (t o) (dt-to-string (datetime-slots t) o)))
-        (bi "toJSON" 0 (quote any) (quote ())
+        (bi0 "toJSON" 0 this-any
             (fn (t) (let ((d (datetime-slots t))) (dt-text d DIGITS-AUTO (cal-suffix-for (dt-cal d) (quote auto))))))
-        (bi "toLocaleString" 0 (quote any) (quote (any any))
+        (bi2 "toLocaleString" 0 this-any arg-any arg-any
             (fn (t a b) (begin (datetime-slots t) (dtf-temporal-text t a b))))
-        (bi "toZonedDateTime" 1 (quote any) (quote (any any))
+        (bi2 "toZonedDateTime" 1 this-any arg-any arg-any
             (fn (t v o) (dt-to-zdt rl (datetime-slots t) v o)))
-        (bi "valueOf" 0 (quote any) (quote ())
+        (bi0 "valueOf" 0 this-any
             (fn (t) (throw-type (quote PlainDateTime-not-primitive))))
-        (bi "toPlainDate" 0 (quote any) (quote ())
+        (bi0 "toPlainDate" 0 this-any
             (fn (t) (date-object rl (dt-date-of (datetime-slots t)))))
-        (bi "toPlainTime" 0 (quote any) (quote ())
+        (bi0 "toPlainTime" 0 this-any
             (fn (t) (time-object rl (dt-ns (datetime-slots t)))))))
 (define (dt-static-rows rl)
-  (list (bi "from" 1 (quote any) (quote (any any))
+  (list (bi2 "from" 1 this-any arg-any arg-any
             (fn (t v o) (datetime-object rl (datetime-from-value v o))))
-        (bi "compare" 2 (quote any) (quote (any any))
+        (bi2 "compare" 2 this-any arg-any arg-any
             (fn (t a b) (dt-cmp (datetime-from-value a (quote ())) (datetime-from-value b (quote ())))))))
+(define (dt-date-rows r)
+  (list (bi1 "toPlainDateTime" 0 this-any arg-any
+            (fn (t v) (datetime-object r (dt-on-date (date-slots t) v))))))
 (define (dt-install-date-method r T)
-  (let ((P (js-get (js-get T (quote PlainDate)) (quote prototype))))
-    (def-builtins P (list (bi "toPlainDateTime" 0 (quote any) (quote (any))
-                              (fn (t v) (datetime-object r (dt-on-date (date-slots t) v))))))))
+  (let ((P (to-object (js-get (js-get T (quote PlainDate)) (quote prototype)))))
+    (begin (def-builtins P (dt-date-rows r)) P)))
 (define (install-plain-datetime r T)
   (let* ((P (plain-object-in r))
          (D (ctor T (quote PlainDateTime) 3 P (fn (this args nt) (dt-construct args nt)))))
-    (begin (%store r (R-TDTP) P)
+    (begin (realm-keep! r (R-TDTP) P)
            (def-getters P (pd-getter-rows (fn (t) (dt-date-of (datetime-slots t)))))
            (def-getters P (time-getter-rows (fn (t) (dt-ns (datetime-slots t)))))
            (def-builtins P (dt-method-rows-a r))

@@ -9,7 +9,7 @@
 (define (with-consts st t)
   (let ((cx (%alloc 2))) (begin (%store cx NEEDED (hm-new 4096)) (%store cx BINDS (quote ())) (need-in st cx t 2)
          (let ((bs (keep (fn (b) (%lt 1 (%load (caddr b) 0))) (map (fn (b) (place-const st cx b)) (rev (%load cx BINDS))))))
-           (if (%null? bs) t (list (quote let) (map (fn (b) (list (%car b) (cadr b))) bs) t))))))
+           (let ((bare (fn (b) (list (%car b) (cadr b))))) (if (pair? bs) (list (quote let) (%cons (bare (%car bs)) (map bare (%cdr bs))) t) t))))))
 (define (need-in st cx t weight)
   (cond ((%eq? (%kind t) (quote sym)) (let ((c (const-of st t))) (if c (need-const st cx t (%cdr c) weight) 0)))
         ((pair? t) (each-term (fn (x) (need-in st cx x weight)) t)) (else 0)))
@@ -84,7 +84,7 @@
 (define (wake cx k) (let ((rs (readers-of cx k))) (begin (read-by! cx k (quote ())) (each (fn (d) (later cx d)) rs))))
 (define (note-read cx k) (let ((rs (readers-of cx k))) (if (if (%null? rs) 1 (if (%eq? (%car rs) (%load cx READER)) 0 1)) (read-by! cx k (%cons (%load cx READER) rs)) 0)))
 (define (result-read cx h)
-  (if (pair? (def-of cx h)) (begin (note-read cx h) (shape-in (%load cx RESULTS) h))
+  (if (if (sym? h) (pair? (def-of cx h)) #f) (begin (note-read cx h) (shape-in (%load cx RESULTS) h))
       (let ((c (kin cx h))) (begin (note-read cx (kin-key c)) (result-shape cx c)))))
 (define (kin-block n) (let ((c (%alloc 6))) (begin (%store c 0 0) (%store c 1 (quote ())) (%store c 2 0) (%store c 3 (quote ())) (%store c 4 (quote never)) (%store c 5 n) c)))
 
