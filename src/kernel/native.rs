@@ -75,8 +75,12 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
             Ok(w) => return w,
             Err(Fault::Error(e)) => die(&e),
             Err(Fault::Refill(bytes)) => {
-                apply1(mem().st(super::mem::S_REFILL).0, W::uint(bytes).0);
-                if mem().st(super::mem::S_IN_REFILL).payload() != 0 { die(&fault_text(9, W::NIL)) }
+                let refill = mem().st(super::mem::S_REFILL);
+                let apply: extern "C" fn(u64, u64) -> u64 = unsafe { std::mem::transmute(APPLY1.get()) };
+                apply(refill.0, W::uint(bytes).0);
+                if mem().st(super::mem::S_IN_REFILL).payload() != 0 {
+                    die(&fault_text(9, W::NIL));
+                }
             }
         }
     }
@@ -91,10 +95,9 @@ fn op(name: u64, args: &[u64]) -> u64 {
 
 extern "C" fn kq_op(name: u64, a: u64, b: u64, c: u64) -> u64 { op(name, &[a, b, c]) }
 extern "C" fn kq_seg_suspend(g: u64) -> u64 { retry(|m| seg_suspend(m, W(g))).0 }
-extern "C" fn kq_seg_resume(k: u64, v: u64) -> u64 { seg_resume(W(k), W(v)).0 }
 
-fn shims() -> Vec<(String, usize)> {
-    let fns: &[(&str, usize)] = &[
+fn shims() -> [(&'static str, usize); 10] {
+    [
         ("kq_fault", kq_fault as *const () as usize),
         ("kq_unbox64", kq_unbox64 as *const () as usize),
         ("kq_box64", kq_box64 as *const () as usize),
@@ -104,9 +107,8 @@ fn shims() -> Vec<(String, usize)> {
         ("kq_op2", kq_op as *const () as usize),
         ("kq_op3", kq_op as *const () as usize),
         ("kq_seg_suspend", kq_seg_suspend as *const () as usize),
-        ("kq_seg_resume", kq_seg_resume as *const () as usize),
-    ];
-    fns.iter().map(|&(n, a)| (n.to_string(), a)).collect()
+        ("kq_seg_resume", seg_resume as *const () as usize),
+    ]
 }
 
 fn layout_defines() -> Result<String, String> {
@@ -238,7 +240,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
         super::mem::set(table, i + 1, w);
     }
     let ids = low.data.iter().map(|v| super::ops::find(&super::text(v)).map_or(0, |k| k as u16 + 1)).collect();
-    let mut module = code::Unit::new(print::isa()?, shims(), keep);
+    let mut module = code::Unit::new(print::isa()?, shims().map(|(n, a)| (n.to_string(), a)), keep);
     let printed = print::print(&low.unit, &mut module)?;
     let linked = module.link(arena, &low.syms)?;
     let placed = Placed { table, ids, printed, linked };
@@ -502,8 +504,7 @@ extern "C" fn seg_main() -> ! {
 
 fn seg_leave(id: usize, out: Out) -> ! {
     let to = seg_with(id, |s| { s.out = out; s.parent_sp });
-    let mut dead = 0u64;
-    unsafe { seg_switch(&mut dead, to, 0) };
+    unsafe { seg_switch(&mut 0u64, to, 0) };
     die("a finished segment was resumed")
 }
 
@@ -586,8 +587,7 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
         libc::madvise(roots as *mut libc::c_void, base + SEG_PAGE + SEG_REGS - roots, libc::MADV_DONTNEED);
     }
     mem().set_st(super::mem::S_REGS_TOP, top);
-    let mut dead = 0u64;
-    unsafe { seg_switch(&mut dead, to, 0) };
+    unsafe { seg_switch(&mut 0u64, to, 0) };
 }
 
 fn seg_guard() {
@@ -662,7 +662,7 @@ pub fn seg_suspend(m: &Mem, g: W) -> Result<W, Fault> {
     Ok(W(unsafe { seg_switch(save, to, 0) }))
 }
 
-pub fn seg_resume(k: W, v: W) -> W {
+pub extern "C" fn seg_resume(k: W, v: W) -> W {
     let id = super::mem::get(k, 3).payload() as usize;
     if id >= segs().all.len() { die("a continuation was resumed twice") }
     seg_with(id, |s| s.k = 0);
