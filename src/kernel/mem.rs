@@ -33,7 +33,7 @@ layouts! {
     pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_QUIET
         S_OVERFLOW S_SECOND S_ALLOCATED;
     u64: BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
-    usize: S_CURSOR S_LIMIT S_HEAP_LO S_HEAP_HI S_STATICS S_BUDGET S_FRONTIER S_LINES S_MARKS S_SCAN;
+    usize: S_CURSOR S_LIMIT S_HEAP_LO S_HEAP_HI S_STATICS S_BUDGET S_FRONTIER S_LINES S_MARKS S_SCAN S_START;
     pub(super) usize: STATE_WORDS;
 }
 const PAYLOAD: u64 = (1 << TAG_SHIFT) - 1;
@@ -119,7 +119,7 @@ impl Mem {
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
         for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, lo + bytes),
             (S_LINES, lines as u64), (S_REGS_LO, regs as u64 + 16), (S_REGS_TOP, regs as u64 + 24), (S_MARKS, marks as u64), (S_EPOCH, 1),
-            (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0), (S_STATICS, statics as u64 + STATE_WORDS as u64 * WORD)] {
+            (S_SCAN, lo + BLOCK_BYTES), (S_START, lo), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0), (S_STATICS, statics as u64 + STATE_WORDS as u64 * WORD)] {
             m.set_st(s, W::uint(v));
         }
         unsafe { *(regs as *mut u64) = W::uint(0).0; *(regs as *mut u64).add(1) = W::uint(0).0 }
@@ -188,7 +188,8 @@ impl Mem {
         [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(S_LINES), ((end - lo) >> LINE_SHIFT) as usize)]
     }
 
-    /// Maps what `made` gave, as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end.
+    /// Maps what `made` gave, as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end,
+    /// and new values go behind what was mapped, never into its small gaps.
     pub fn map_made(&self, file: &std::fs::File, mut at: u64, lens: [usize; 3]) -> Result<(), String> {
         let end = self.st(S_HEAP_HI);
         for ((to, _), len) in self.made().into_iter().zip(lens) {
@@ -196,6 +197,7 @@ impl Mem {
             at += len.next_multiple_of(crate::clif::code::PAGE) as u64;
         }
         self.set_st(S_HEAP_HI, end);
+        self.set_st(S_START, W::uint(self.st(S_CURSOR).payload().next_multiple_of(1 << LINE_SHIFT)));
         Ok(())
     }
 

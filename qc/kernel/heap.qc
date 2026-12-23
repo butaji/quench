@@ -111,7 +111,7 @@
          (ss (gc-set S-SPENT 0))
          (sb2 (gc-set S-BIG lo))
          (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0))
-         (sc (gc-set S-SCAN lo)))
+         (sc (gc-set S-SCAN (gc-st S-START))))
      (gc-set S-GCS (%add 1 (gc-st S-GCS))))))
 (gc-regs
  (fn (rl rt top lo fr lines e)
