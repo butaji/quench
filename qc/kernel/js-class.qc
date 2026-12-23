@@ -149,7 +149,7 @@
             (proto (mkobj protop (quote object) (quote ())))
             (body (if (%null? cmake) (quote ()) (cmake cenv proto)))
             (run (realm-run rm (class-wrapper has-super body cenv ctor-slot fields-slot)))
-            (F (mkfn-raw rm (if has-super (quote derived) (quote base)) (if (if has-super (not (%null? body)) #f) (derived-run run) run) fname nparams)))
+            (F (mkfn-raw rm (if has-super (quote derived) (quote base)) (if (if has-super (not (%null? body)) #f) (derived-run run) run) fname nparams (quote ()))))
        (begin (set-src F src) (%store F 1 ctorp)
               (def-data F (quote prototype) proto 0)
               (def-data proto (quote constructor) F 5)

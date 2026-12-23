@@ -53,4 +53,4 @@
   (let* ((n (%len m)) (w (hm-new (%mul 4 n)))
          (go (fn (b) (if (%lt b n) (begin (each (fn (e) (hm-put w (%car e) (%cdr e))) (hm-bucket m b)) (go (%add b 1))) w))))
     (go 0)))
-(define (arg xs i) (if (%null? xs) 0 (if (%eq i 0) (%car xs) (arg (%cdr xs) (%sub i 1)))))
+(define (arg xs i) (item-or xs i 0))
