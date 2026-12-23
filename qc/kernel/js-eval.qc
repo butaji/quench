@@ -22,7 +22,7 @@
   (if (str? v) (let* ((sc (%load at 1)) (u (parse-script (sc-realm sc) v (%load at 0)))) (eval-script (%car u) (callers-sc (%cdr u) sc) (%load here 0))) v))
 (define (indirect-eval-value v at) (direct-eval-value v at (box (quote ()))))
 (define (direct-eval-node? n)
-  (if (str-node? (%car n)) (if (%eq? (tag n) (quote Call)) (ident? (kid n 1) (quote eval)) #f) #f))
+  (if (tree-node? n) (if (%eq? (tag n) (quote Call)) (ident? (kid n 1) (quote eval)) #f) #f))
 (define (has-direct-eval? body) (tree-any? direct-eval-node? (list1 body)))
 (define (evalvars-mark) (%cons (quote %evalvars) (quote with)))
 (define (evalvars-new) (mkobj NULL (quote evalvars) (quote ())))

@@ -27,7 +27,7 @@
 
 (cells NCTR FMARK TOPS CTRS CUR-TOP RN CK FUNCS BLOCKS CUR CUR-HEAD INTS BOOLS TESTS KCONSTS UNBOXED UNDO OBJS WORD-FACTS RAWS HDRS STATE
  ENV SLOTTED TABLE CODES SYMS NSYMS GROUPS GORDER GBASE SLOTS FNAMES GNAMES FOBJ NFOBJ LIT-IDS NLITS DATA-SITE OP-ROWS FACTS TRAIL DATA
- QUEUE QUEUED UNIT-NAME EFFECT SITES NSITES SITE-IDS READS JOINED JOIN-AT NCELLS SET-IDS TEST-SETS NSETS SELECTORS STATED-ROWS STATED-BLOCKS SHAPES TAKES GIVES FITTED PROOF-READ FNS FN-NAMES MAIN-VALS HERE BRANCH FILLED DEFS
+ QUEUE QUEUED UNIT-NAME EFFECT SITES NSITES SITE-IDS READS JOINED SET-IDS TEST-SETS NSETS SELECTORS STATED-ROWS STATED-BLOCKS SHAPES TAKES GIVES FITTED PROOF-READ FNS FN-NAMES MAIN-VALS HERE BRANCH FILLED DEFS
  WATCH EXITS RESUMES DEAD MAIN-TERM RAW STATE-SITE CHECKED-SLOTS OPTAB GTAB IN-MAIN GFN TINY INL-DEPTH UNPRINTED LOADS SHARED-Q HOLES
  PENDING FRAME CUR-SELF LOOP-HEAD LOOP-NAME LOOP-RAWN LOOP-FLAGS SHARED OPEN INIT-NAME ASKED FOUND NOTED PLACES GIFTS OWNERS SEEN
   SEEN-ANYWHERE AT-FN SITE-NAMES TOPS-FN WEIGHTS COPY-LIMIT BUILDERS INSTANCES USES OWN-INSTANCE USE ORIGIN LIVE PAUSES RECORDS MAKERS MISFIT-SEEN RECORD-ROWS RECORD-CELLS REPORTS FIELDS)
@@ -345,7 +345,7 @@
       (let ((since (dies! cx (%car news)))) (let ((r (leave! cx (%cdr news)))) (if (%eq since 0) r (%cons (%car news) r))))))
 (define (need cx t news)
   (cond ((head? t (quote let))
-         (let ((bs (cadr t))) (begin (if (%null? (%cdr bs)) 0 (mark-slots! cx (map (fn (b) (%car b)) bs))) (need-binds cx (reverse bs) (need cx (caddr t) news)))))
+         (let ((bs (cadr t))) (begin (if (pair? bs) (if (%null? (%cdr bs)) 0 (mark-slots! cx (map (fn (b) (%car b)) bs))) 0) (need-binds cx (reverse bs) (need cx (caddr t) news)))))
         ((head? t (quote if))
          (let ((no (leave! cx (need cx (cadddr t) (quote ()))))) (let ((yes (leave! cx (need cx (caddr t) (quote ())))))
            (live! cx no (live! cx yes (let ((c (cadr t))) (if (sym? c) (live! cx (list c) news) news)))))))
@@ -372,7 +372,9 @@
         ((pair? d) (static cx d))
         ((%eq? (%kind d) (quote ptr)) (static cx d))
         ((sym? d) (if (mem? d (quote (#t #f))) (atom-val cx d) (static cx d)))
-        (else (atom-val cx d))))
+        ((%eq? (%kind d) (quote int)) (atom-val cx d))
+        ((%eq? (%kind d) (quote float)) (atom-val cx d))
+        (else (fail (list (quote atom) d)))))
 (define (group-open! cx g)
   (begin (tab-put! (%load cx GROUPS) g (%cons 0 (quote ())))
          (%store cx GORDER (%cons g (%load cx GORDER)))))
