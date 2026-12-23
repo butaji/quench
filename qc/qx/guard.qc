@@ -41,10 +41,8 @@
              (let ((n (+ (sum-of us fs 0) (int-in (tbl-get us "program" 0)))) (k (count lone 0)))
                (if (if (= n 0) (= k 0) #f) 0
                    (fail (cat (list (itos n) " untyped or impure places (" (itos (int-in (tbl-get us "program" 0))) " at a program's top level), " (itos k) " QC files in no checked program; qx show alone PROGRAM lists the places")))))))))
-(sig program-sources (-> (str) (seq str)))
-(define (program-sources w) (map from-root (if (%eq? w "prelude") (PRELUDE) (recipe-files (typed-recipe w)))))
-(sig recipe-files (-> (data) (seq str)))
-(define (recipe-files r)
+(define (program-sources w) (-> (str) (seq str)) (map from-root (if (%eq? w "prelude") (PRELUDE) (recipe-files (typed-recipe w)))))
+(define (recipe-files r) (-> (data) (seq str))
   (cond ((head? r (quote %qx-ex)) (texts-in (term-at r 1))) ((head? r (quote %qx-form)) (list (text-in r 1)))
         ((pair? r) (append (recipe-files (%car r)) (recipe-files (%cdr r)))) (else (quote ()))))
 (define (outside-files fs fn-counts)

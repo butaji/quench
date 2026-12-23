@@ -2,7 +2,7 @@
 (define (native-error-rows)
   (list (ErrRow (quote EvalError) (R-EVALERRP)) (ErrRow (quote RangeError) (R-RANGEERRP)) (ErrRow (quote ReferenceError) (R-REFERRP))
         (ErrRow (quote SyntaxError) (R-SYNTAXERRP)) (ErrRow (quote TypeError) (R-TYPEERRP)) (ErrRow (quote URIError) (R-URIERRP))))
-(define (install-error r g)
+(define (install-error r g) (-> (Realm JSObject) JSObject)
   (let* ((ep (%load r (R-ERRP))) (E (install-error-ctor g (quote Error) 1 ep (error-run r (R-ERRP)))))
     (begin
       (def-builtins E (list (bi1 "isError" 1 this-any arg-any (fn (t v) (bool (cls? v (quote error)))))))

@@ -63,11 +63,9 @@
   (let ((ks (map (fn (p) (vr-single (fold2 (fn (q a k) (if (%eq? q p) (kp-kind known m a) k)) KP-ANY ps as))) asked)))
     (call-of (if (any? (fn (k) (%lt k KP-ANY)) ks) (vr-name f ks) f) new)))
 (define (vr-single k) (case k ((1 2) k) (else KP-ANY)))
-(sig br-items (-> (any) (seq any)))
-(define (br-items t) (if (pair? t) (%cons (%car t) (br-items (%cdr t))) (quote ())))
+(define (br-items t) (-> (any) (seq any)) (if (pair? t) (%cons (%car t) (br-items (%cdr t))) (quote ())))
 
-(sig br-at (-> (any int) any))
-(define (br-at e n) (if (pair? e) (if (%eq n 0) (%car e) (br-at (%cdr e) (%sub n 1))) (quote ())))
+(define (br-at e n) (-> (any int) any) (if (pair? e) (if (%eq n 0) (%car e) (br-at (%cdr e) (%sub n 1))) (quote ())))
 (define (br-nat? n hi) (if (%eq? (%kind n) (quote int)) (within? n 0 hi) #f))
 (define (br-entries? f room e)
   (cond ((not (pair? e)) (not (%eq? e f))) ((quoted? e) #t)

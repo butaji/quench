@@ -1,13 +1,10 @@
 (data ResidualCost (ResidualCost (work-count int) (test-count int)))
-(sig residual-cost (-> (data) ResidualCost))
-(define (residual-cost v) (count-term v (ResidualCost 0 0)))
-(sig count-terms (-> (data bool ResidualCost) ResidualCost))
-(define (count-terms xs bindings acc)
+(define (residual-cost v) (-> (data) ResidualCost) (count-term v (ResidualCost 0 0)))
+(define (count-terms xs bindings acc) (-> (data bool ResidualCost) ResidualCost)
   (cond ((not (%eq? (%kind xs) (quote list))) acc) ((%null? xs) acc)
         (else (count-terms (%cdr xs) bindings
                 (count-term (if bindings (part-in (%car xs) 1) (%car xs)) acc)))))
-(sig count-term (-> (data ResidualCost) ResidualCost))
-(define (count-term v acc)
+(define (count-term v acc) (-> (data ResidualCost) ResidualCost)
   (cond ((not (%eq? (%kind v) (quote list))) acc) ((%null? v) acc)
         (else
           (let ((h (%car v)))

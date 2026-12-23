@@ -1,6 +1,5 @@
-(sig install-now (-> (Realm JSObject) JSObject))
 (define NOW-SYS-TZ (quote UTC))
-(define (install-now r T)
+(define (install-now r T) (-> (Realm JSObject) JSObject)
   (let ((N (plain-object-in r)))
     (begin (def-builtins N (now-method-rows r))
            (def-data N SYM-TOSTRINGTAG (temporal-tag (quote Now)) 4)

@@ -1,7 +1,5 @@
 (data DisplaySlots (DisplaySlots (locale sym) (style sym) (type sym) (fallback sym) (languageDisplay (or sym nil))))
 (class intl-display-names DisplaySlots)
-(sig dn-ctor (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue))
-(sig dn-of-call (-> (JSValue JSValue) JSValue))
 
 (define (install-intl-display r I)
   (let* ((P (%load r (R-DNP)))
@@ -13,8 +11,8 @@
       (def-builtins C (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any dtf-supported-of)))
       I)))
 
-(define (dn-ctor this args nt) (dn-construct nt (arg args 0) (arg args 1)))
-(define (dn-of-call t a) (dn-of (dn-names-table) t a))
+(define (dn-ctor this args nt) (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue) (dn-construct nt (arg args 0) (arg args 1)))
+(define (dn-of-call t a) (-> (JSValue JSValue) JSValue) (dn-of (dn-names-table) t a))
 
 (define (dn-construct nt locales opts)
   (if (%null? nt) (throw-type (quote display-names-requires-new))
@@ -38,10 +36,8 @@
       (intl-get-sym opts "languageDisplay" (quote ("dialect" "standard")) "dialect")
       (quote ())))
 
-(sig dn-slots (-> (JSObject) DisplaySlots))
-(define (dn-slots o) (if (cls? o (quote intl-display-names)) (%load o 3) (throw-type (quote incompatible-receiver))))
-(sig dn-this (-> (JSValue) JSObject))
-(define (dn-this this) (if (cls? this (quote intl-display-names)) this (throw-type (quote incompatible-receiver))))
+(define (dn-slots o) (-> (JSObject) DisplaySlots) (if (cls? o (quote intl-display-names)) (%load o 3) (throw-type (quote incompatible-receiver))))
+(define (dn-this this) (-> (JSValue) JSObject) (if (cls? this (quote intl-display-names)) this (throw-type (quote incompatible-receiver))))
 (define (dn-resolved this)
   (match (dn-slots (dn-this this))
     ((DisplaySlots loc style type fallback ld) (dn-resolved-of loc style type fallback ld))))
