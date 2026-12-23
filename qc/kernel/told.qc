@@ -1,5 +1,5 @@
 (define (spanned st s t)
-  (sn-tell st (sn-state (sn-facts s) (sn-facts s) (sn-defs s) (quote ()) (quote ())) (quote ()) t))
+  (sn-tell st (sn-state (sn-facts s) (sn-facts s) (sn-defs s) (quote ()) SN-MAIN (quote ()) (quote ())) (quote ()) t))
 (define (roomed s t) (rooms-in (sn-facts s) (sn-facts s) t))
 (define (rooms-in all here t)
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)

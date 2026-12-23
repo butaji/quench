@@ -40,7 +40,12 @@
 (define (tmpl-last? t) (%and (tmore t) 8))
 (define (bad-escape? t) (%and (tmore t) 16))
 
-(define (js-src text script) (src-of text (quote js) script))
+(define (js-src text script) (src-with text (quote js) script (line-starts text)))
+(define (line-starts text) (LinesIn (block-from (%cons 0 (rev (starts-from text 0 (quote ())))))))
+(define (starts-from text at acc) (let ((e (%find text "\n" at))) (if (%lt e 0) acc (starts-from text (%add e 1) (%cons (%add e 1) acc)))))
+(define (line-at t) (let ((s (src-starts (tsrc t)))) (if (%null? s) 0 (match s ((LinesIn b) (line-between b (tstart t) 0 (%sub (%len b) 1)))))))
+(define (line-between b p lo hi)
+  (if (%lt lo hi) (let ((mid (%shr (%add (%add lo hi) 1) 1))) (if (%lt p (%load b mid)) (line-between b p lo (%sub mid 1)) (line-between b p mid hi))) (%add lo 1)))
 (define (script-src? s) (src-flag s))
 (define (nx t) (lx-skip (tsrc t) (tend t) 0 (tend t)))
 (define (tok-first s) (lx-skip s 0 2 0))
@@ -138,7 +143,7 @@
         (lex-error))))
 
 (define (ascii-part? c) (if (alpha? c) 1 (if (digit? c) 1 (%eq c 36))))
-(define (name-end s p) (match s ((Source base size _ _ _) (name-end-at base size p))))
+(define (name-end s p) (match s ((Source base size _ _ _ _) (name-end-at base size p))))
 (define (name-end-at base size p) (if (if (%lt p size) (ascii-part? (%peek8 (%add base p))) 0) (name-end-at base size (%add p 1)) p))
 (define (js-name-tok s a z nl pe)
   (let ((c (byte s z)))
@@ -231,7 +236,7 @@
       (let ((v (%add (%mul (%car acc) m) d))) (%cons (%rem v 10) (big-mul-add (%cdr acc) m (%div v 10))))))
 (define (big-out acc) (strip-zeros (rev (map (fn (d) (%add 48 d)) acc))))
 
-(define (run-end s p q r) (match s ((Source base size _ _ _) (run-end-at base size p q r))))
+(define (run-end s p q r) (match s ((Source base size _ _ _ _) (run-end-at base size p q r))))
 (define (run-end-at base size p q r)
   (let ((c (if (%lt p size) (%peek8 (%add base p)) -1)))
     (if (if (%eq c q) 1 (if (%eq c r) 1 (if (%eq c 92) 1 (if (%lt c 0) 1 (newline? c))))) p (run-end-at base size (%add p 1) q r))))
