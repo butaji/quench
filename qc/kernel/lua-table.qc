@@ -108,7 +108,16 @@
 (define (method-of h c t k d) (-> ((or nil SiteFact) Cache Value Value Site) Value)
   (if (%null? h) (method-get c t k d) (method-seen h c t k d)))
 (define (method-seen h c t k d) (-> (SiteFact Cache Value Value Site) Value)
-  (let ((v (seen-value h t))) (if (if (%null? v) #t (%eq? v MISS)) (method-seek c t k d) v)))
+  (let ((v (match h ((SiteFact _ _ shape slot hops _) (if (if (block? t) (shaped? t shape) #f) (found-up slot hops t) (quote ())))))) (if (%null? v) (method-seek c t k d) v)))
+(define (found-up slot hops t) (-> (int (seq Hop) LuaTable) Value)
+  (let ((v (if (%lt slot 0) (quote ()) (%load (%load t T-SLOTS) slot))))
+    (if (if (%null? v) (not (%null? hops)) #f)
+        (let ((mt (%load t T-META)))
+          (if (%null? mt) mt
+              (match (%car hops)
+                ((Hop over i shape j)
+                 (let ((h (if (shaped? mt over) (%load (%load mt T-SLOTS) i) (quote ())))) (if (if (block? h) (shaped? h shape) #f) (found-up j (%cdr hops) h) (quote ())))))))
+        v)))
 (define (own-slot? h) (match h ((SiteFact _ _ _ slot _ _) (%le 0 slot))))
 (define (field-of h c t k d) (-> (SiteFact Cache Value Value Site) Value)
   (match h
