@@ -59,7 +59,7 @@
 (data (ListTab bare) (Lists (words (block (rest (or (lits 0) (seq (pair Term (seq Type)))))))))
 (data (Pairs bare) (Todo (all (seq (pair Type Type)))))
 (data (IntTab bare) (Counts (words (block (rest (or (lits 0) (seq (pair Term int))))))))
-(data Made (Made (var Type) (ups (seq Type)) (lows (seq Type))))
+(data Made (Made (var Type) (given bool) (ups (seq Type)) (lows (seq Type))))
 (data (TypeTabs bare) (Tabs (words (block (rest TypeTab)))))
 (data (AllBounds bare) (EachBounds (words (block (rest (or (lits 0) Bounds))))))
 (data (SlotTab bare) (SlotsBy (words (block (rest (or (lits 0) (seq (pair Term Slots))))))))
