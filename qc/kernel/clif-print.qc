@@ -216,7 +216,7 @@
 (define (patch! cx x) (-> (PCx sym) int)
   (if (%null? (hole-list cx x)) 0
       (let ((v (sym-val cx x)))
-        (begin (map (fn (at) (emit! cx (list (quote store) (TRUSTED) v (%car at) (%cdr at)))) (hole-list cx x))
+        (begin (map (fn (at) (begin (emit! cx (list (quote store) (TRUSTED) v (%car at) (%cdr at))) (barrier! cx (%car at) (%car at) (%cdr at) v))) (hole-list cx x))
                (holes! x (quote ()))))))
 (define (hole! cx x at) (holes! x (%cons at (hole-list cx x))))
 (define (unset? cx x) (let ((b (env-get cx x))) (if b (match (%cdr b) ((EnvUnset _) 1) (else 0)) 0)))
@@ -259,7 +259,7 @@
     ((Let _ b) (if (%eq (surely-calls? cx e n) 1) 1 (always-calls? cx b n)))
     (else 0)))
 (define (root-all! cx) (-> (PCx) int)
-  (match (%load cx ROOTS)
+  (match (begin (gc-turn! cx) (%load cx ROOTS))
     ((Roots want held top es)
       (match (%load cx FRAME)
         ((Slots _ base _)

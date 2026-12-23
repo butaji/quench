@@ -108,7 +108,7 @@
           (else 0))))
 (define (shared-emit! cx name code as)
   (begin (ask! cx (AskHelper (SharedJob name code (len as)))) (helper! cx (SharedJob name code (len as)))
-         (if (if (%le 0 code) #t (case name ((kq.unbox kq.box kq.eq kq.eq-float kq.same-long) #t) (else #f))) 0 (root-all! cx))
+         (if (if (%le 0 code) #t (case name ((kq.unbox kq.box kq.eq kq.eq-float kq.same-long kq.old) #t) (else #f))) 0 (root-all! cx))
          (emit! cx (app (list (quote call) (sig-keep (len as)) name) as))))
 (define (shared-call cx name as) (begin (shared-emit! cx name -1 as) (state-word cx (S-RESULT))))
 (define (sig-keep n) (list (quote keep) (i64s n) (quote ())))
