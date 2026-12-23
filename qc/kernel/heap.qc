@@ -48,9 +48,9 @@
    (let ((l (gc-used-end from)))
      (if (%lt l le)
          (let ((e (gc-free-end (%add l 1) le)) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
-           (if (%le n room) (gc-take a (%add a room))
-               (if (%eq e le) (gc-grow n a)
-                   (let ((s (gc-set S-SCAN a)) (b (%add ls (%shr (%sub (gc-st S-BIG) lo) LINE-SHIFT)))) (gc-find-big n (if (%lt b e) e b) lo ls le)))))
+           (if (%le (if (%lt n HOLE-LEAST) HOLE-LEAST n) room) (gc-take a (%add a room))
+               (if (%eq e le) (gc-grow n a) (if (%lt room HOLE-LEAST) (gc-find n e lo ls le)
+                   (let ((s (gc-set S-SCAN a)) (b (%add ls (%shr (%sub (gc-st S-BIG) lo) LINE-SHIFT)))) (gc-find-big n (if (%lt b e) e b) lo ls le))))))
          (gc-grow n (gc-st S-FRONTIER))))))
 (gc-leave
  (fn (at end)
@@ -117,8 +117,8 @@
  (fn (rl rt top lo fr lines e)
    (let ((t (gc-words rl (%sub rt 8) top lo fr lines e)) (sz (gc-set S-LIVE (%add (gc-st S-LIVE) (%add (%sub rt rl) SEG-TOUCH)))) (pl (%word (%sub rl 16))))
      (if (%eq pl 0) t (gc-regs pl (%word (%sub rl 8)) t lo fr lines e)))))
-(gc-zero (fn (l end) (if (%lt l end) (let ((y (%poke l 0)) (z (gc-raw l))) (gc-fill (%add l 8) end (%peek l))) 0)))
-(gc-fill (fn (l end w) (if (%lt l end) (let ((y (%poke l w))) (gc-fill (%add l 8) end w)) 0)))
+(gc-zero (fn (l end) (if (%lt l end) (let ((y (%poke l 0)) (z (gc-raw l))) (gc-fill l end (%peek l))) 0)))
+(gc-fill (fn (l end w) (if (%lt l end) (let ((a (%poke l w)) (b (%poke (%add l 8) w)) (c (%poke (%add l 16) w)) (d (%poke (%add l 24) w))) (gc-fill (%add l 32) end w)) 0)))
 (gc-globals
  (fn (from to top lo fr lines e)
    (if (%eq from 0) top (gc-globals (%word from) (%word (%add from 8)) (gc-words from (%sub to 8) top lo fr lines e) lo fr lines e))))
