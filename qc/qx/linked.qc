@@ -30,7 +30,7 @@
 (define (keeps ks) (if (pair? ks) (begin (kept-at (%car ks)) (keeps (%cdr ks))) 0))
 (sig kept-at (-> (data) int))
 (define (kept-at k) (if (pair? k) (let ((s (%car k)) (at (%cdr k))) (if (if (sym? s) (int? at) #f) (begin (%sys-keep s at) 0) 0)) 0))
-(define USUAL (Policy 40000 25 1000))
+(define USUAL (Policy 2000 4 1000))
 (define (asked go)
   (let ((args (%cdr (%sys-args))))
     (cond ((%null? args) (go USUAL args)) ((%eq? (%car args) "--no-jit") (go (quote ()) (%cdr args))) ((%eq? (%car args) "--compile") (served (%sys-link ""))) (else (go USUAL args)))))
