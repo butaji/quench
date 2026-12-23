@@ -31,7 +31,7 @@
         (let ((r (make))) (begin (if (%eq? (%load w 0) stub) (%store w 0 r) 0) (if (%eq? (%load w 4) stub) (%store w 4 r) 0) (%store w 2 r) (%store w 5 (quote ())) r)))))
 (define (warmed hot make sc text)
   (if (%null? hot) (made-late (warm-new NO-ROUTINE (quote ()) 0) make)
-      (let* ((heat (%car hot)) (body (Written text (sites-new) sc)))
+      (let* ((heat (%car hot)) (body (Written text (slot-empty) sc)))
         (noted-as heat (made-late (called heat NO-ROUTINE (fn-asked heat body)) (fn () (begin (sites-into (written-sites body)) (make)))) body))))
 (define (fn-asked heat body) (-> (Heat Written) Asked)
   (match body
@@ -185,9 +185,8 @@
 (define (calls-seen look read ns got) (-> (Look (-> (sym) Value) (seq any) (seq any)) (seq any))
   (if (%null? ns) got
       (let* ((name (hd (%car ns))) (line (tl (%car ns))) (f (if (sym? name) (held-code (read name)) (quote ()))) (u (if (%null? f) f (callee-of (look-after look got) f))))
-        (calls-seen look read (%cdr ns) (if (%null? u) got (if (int? line) (%cons (list (quote seen) (call-line line) name 0 -1 (quote ()) u (quote ())) got) got))))))
-(define (call-line line) (%sub -1 line))
-(define (call-known callee line sc) (-> (Expr int Scope) (or nil Callee)) (match callee ((Name n) (callee-in (seen-at (call-line line) n sc))) (else (quote ()))))
+        (calls-seen look read (%cdr ns) (if (%null? u) got (if (int? line) (%cons (list (quote seen) (cell-no line) name 0 -1 (quote ()) u (quote ())) got) got))))))
+(define (call-known callee line sc) (-> (Expr int Scope) (or nil Callee)) (match callee ((Name n) (callee-in (seen-at (cell-no line) n sc))) (else (quote ()))))
 (define (site-uses t got) (-> (any (seq int)) (seq int))
   (if (pair? t)
       (site-uses (%cdr t) (site-uses (%car t) (case (%car t) ((index) (use-at (kid (kid t 2) 1) (kid t 3) got)) ((method) (use-at (kid t 2) (kid t 4) got)) (else got))))
