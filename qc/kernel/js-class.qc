@@ -47,7 +47,7 @@
 (define (priv-learn c o k) (-> (PrivSite JSObject PrivKey) int) (changes c)
   (let ((sh (%load o T-SHAPE)))
     (if (dict? o) 0
-        (let ((s (shape-with sh k)))
+        (let ((s (shape-node-of sh k)))
           (if (%null? s) 0
               (if (%null? (%load s SH-PAIR))
                   (begin (%store c 0 sh) (%store c 1 k) (%store c 2 (%load s 2)) (%store c 3 (bool (%eq (%and (%load s 3) 1) 1))) 0) 0))))))

@@ -14,7 +14,7 @@
 (define (named-only? o) (case (%load o 2) ((proxy typed module) #f) (else #t)))
 (define (plain-named? o) (case (%load o 2) ((array proxy typed string margs module) #f) (else #t)))
 (define (site-fill c o k)
-  (let* ((sh (%load o T-SHAPE)) (n (shape-with sh k)))
+  (let* ((sh (%load o T-SHAPE)) (n (shape-node-of sh k)))
     (begin (site-put-shape c sh) (site-put-room c ABSENT)
            (if (%null? n) (begin (site-put-read c ABSENT) (site-put-write c ABSENT)) (site-fill-slot c n (%load n 2))) #t)))
 (define (site-fill-slot c s i) (-> (Site Shape int) int)

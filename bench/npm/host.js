@@ -1,6 +1,7 @@
 // Web and node globals for engines that lack them; an engine's own always wins.
 (g => {
     const add = (name, make) => { if (g[name] === undefined) g[name] = make(); };
+    const fill = (name, make) => { if (g[name] === undefined) g[name] = {}; const all = make(); for (const k in all) if (!(k in g[name])) g[name][k] = all[k]; };
     add("queueMicrotask", () => f => { Promise.resolve().then(f); });
     // Timers without a clock: due callbacks run from the job queue in order. A timer with a delay is only remembered.
     add("setTimeout", () => (f, ms = 0, ...a) => { const t = {on: true, ref() { return t; }, unref() { return t; }, hasRef() { return false; }}; if (!(ms > 0)) Promise.resolve().then(() => { if (t.on) f(...a); }); return t; });
@@ -19,7 +20,7 @@
         }
         return r;
     });
-    add("process", () => ({env: {}, argv: ["", ""], version: "v22.24.0", versions: {node: "22.24.0"}, platform: "linux", pid: 1, cwd: () => "/", nextTick: (f, ...a) => { Promise.resolve().then(() => f(...a)); }, on() { return this; }, once() { return this; }, emit() { return false; }, off() { return this; }, removeListener() { return this; }, emitWarning() {}, hrtime: Object.assign(() => [0, 0], {bigint: () => 0n}), uptime: () => 0, stdout: {fd: 1, write() { return true; }}, stderr: {fd: 2, write() { return true; }}, memoryUsage: () => ({rss: 0, heapUsed: 0})}));
+    fill("process", () => ({env: {}, argv: ["", ""], version: "v22.24.0", versions: {node: "22.24.0"}, platform: "linux", pid: 1, cwd: () => "/", nextTick: (f, ...a) => { Promise.resolve().then(() => f(...a)); }, on() { return this; }, once() { return this; }, emit() { return false; }, off() { return this; }, removeListener() { return this; }, emitWarning() {}, hrtime: Object.assign(() => [0, 0], {bigint: () => 0n}), uptime: () => 0, stdout: {fd: 1, write() { return true; }}, stderr: {fd: 2, write() { return true; }}, memoryUsage: () => ({rss: 0, heapUsed: 0})}));
     // V8's stack hook: depd asks it for call sites when a package loads.
     if (!Error.captureStackTrace) {
         const site = {getFileName: () => "bundle.js", getLineNumber: () => 1, getColumnNumber: () => 1, isEval: () => false, isNative: () => false, getFunctionName: () => null, getThis: () => undefined, getTypeName: () => null, getMethodName: () => null, getEvalOrigin: () => undefined};

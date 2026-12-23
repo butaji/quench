@@ -38,7 +38,7 @@
 (data (DictItem bare) (ItemEntry (v Entry)) (ItemIndex (v int)) (ItemNone (v nil)))
 (data (WeakItem bare) (WeakIs (v JSValue)))
 (data RunRec (RunRec (realm Realm) (caller (or JSObject Sentinel)) (prim Realm run-prim) (world World) (program JSProgram run-program)))
-(data JSProgram (JSProgram (rows Rows run-rows) (parse (-> (sym sym Goal) ParseOut) run-parse) (path sym run-path)))
+(data JSProgram (JSProgram (rows Rows run-rows) (parse (-> (sym sym Goal) ParseOut) run-parse) (path sym run-path) (lex LexTable run-lex)))
 (data (LexSlots bare) (LexWords (words (block (rest (or nil (pair sym GlobalLex)))))))
 (data (LexTable bare) (LexIn (words (block int LexSlots))))
 (data (SymBody bare) (SymWords (words (block (rest (or nil (pair sym JSSymbol)))))))
@@ -47,7 +47,7 @@
 (data LayoutSeen (LayoutSeen (obj JSObject) (proto any) (shape Shape) (keys any) (used int)))
 (data IterHeld (IterHeld (words (seq (pair Entry any))) (layouts (seq LayoutSeen)) (arr JSObject) (str JSObject) (map JSObject) (set JSObject)))
 (data (Realm state) (Realm
-  (global JSObject) (global-lex LexTable) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (iters (or IterHeld nil))
+  (global JSObject) (global-lex (or LexTable nil)) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (iters (or IterHeld nil))
   (arrvals (or JSObject nil)) (agent (or Cell nil)) (objp JSObject)
   (funcp JSObject) (arrp JSObject) (errp JSObject) (typeerrp JSObject) (referrp JSObject) (rangeerrp JSObject) (syntaxerrp JSObject) (evalerrp JSObject)
   (urierrp JSObject) (aggerrp JSObject) (nump JSObject) (boolp JSObject) (strp JSObject) (symp JSObject) (bigintp JSObject) (promp JSObject)

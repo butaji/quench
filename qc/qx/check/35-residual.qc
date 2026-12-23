@@ -332,6 +332,7 @@
           (written-in-reset (let ((b (%alloc 1))) (let ((c (%alloc 1))) (let ((_ (reset (let ((_ (%store b 0 x))) (g 1))))) (f (%load b 0))))) (let ((b (%alloc 1))) (let ((_ (reset (let ((_ (%store b 0 x))) (g 1))))) (f (%load b 0)))))
           (tagged-count (let ((go (fn (n a) (if (%lt n 1) a (go (%sub n 1) (%cons (quote int) (%add 1 (%cdr a)))))))) (go x (quote (int . 0)))) (let ((go (fn (n a) (if (%lt n 1) a (let ((m (%add 1 (%cdr a)))) (go (%sub n 1) (%cons (quote int) m))))))) (go x (quote (int . 0)))))
           (not-in-test (if (if (p x) 0 1) (f x) (g x)) (if (p x) (g x) (f x)))
+          (arm-local (let ((b (%alloc 2))) (let ((_ (%store b 0 y))) (let ((r (if (%eq x 1) (g (%load b 0)) (let ((_ (%slot! b 1 (h y)))) (let ((z (f (%slot b 1)))) (g (%load b 0) z (%slot b 1))))))) (g r (%load b 0))))) (let ((r (if (%eq x 1) (g y) (let ((w (h y))) (let ((z (f w))) (g y z w)))))) (g r y)))
           (same-branches (if (%eq x 1) (f x) (f x)) (f x))
           (same-name (%cons (%eq? x x) y) (%cons 1 y))
           (pair-apart (%car (%cons x y)) x)
