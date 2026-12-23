@@ -26,7 +26,7 @@
 (define (retire-watched e) (-> (Entry) int) (changes e)
   (let ((flags (%load e 2)))
     (if (%eq? (%and flags WATCHED) 0) 0
-        (let* ((at (%shr flags WATCH-SHIFT)) (rows (run-rows (seg-run-rec))))
+        (let* ((at (%shr flags WATCH-SHIFT)) (rows (run-rows (run-program (seg-run-rec)))))
           (begin (entry-put-flags e (%and flags (%sub WATCHED 1)))
                  (general-in (%and at (%sub (%shl 1 ARITY-BITS) 1)) (%shr at ARITY-BITS) e rows))))))
 (define (fixed-of n sc) (-> (sym Scope) (or Fixed nil))
