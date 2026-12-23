@@ -8,6 +8,7 @@
 (data (DictItem bare) (ItemIs (v Value)))
 (data (WeakItem bare) (WeakIs (v Value)))
 (data (ShapeKey bare) (ShapeKeyIs (v Value)))
+(data (ShapeSide bare) (SideWeak (v WeakTab)))
 (data (Getset bare) (NoGetset (v nil)))
 (data (Cell (made box)) (Cell (value Value)))
 (data (Site bare) (SiteOf (of (pair Pos (or nil sym (pair sym sym))))))

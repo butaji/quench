@@ -1,7 +1,7 @@
 (shape-node
  (fn (k h0 slot fl pair n)
-   (let ((s (%alloc 13)))
-     (let ((a (%store s 0 n)) (b (%store s 1 k)) (c (%store s 2 slot)) (d (%store s 3 fl)) (e (%store s 4 s)) (f (%store s 5 (quote ()))) (g (%store s 6 (quote ()))) (h (%store s 7 (quote ()))) (i (%store s 8 pair)) (j (%store s 9 h0)) (l (%store s 10 (quote ()))) (r (%store s 11 (quote ()))) (x (%store s 12 (quote ())))) s))))
+   (let ((s (%alloc 12)))
+     (let ((a (%store s 0 n)) (b (%store s 1 k)) (c (%store s 2 slot)) (d (%store s 3 fl)) (e (%store s 4 s)) (f (%store s 5 (quote ()))) (g (%store s 6 (quote ()))) (h (%store s 7 (quote ()))) (i (%store s 8 pair)) (j (%store s 9 h0)) (l (%store s 10 (quote ()))) (r (%store s 11 (quote ())))) s))))
 (shape-top (fn (n from) (shape-node 0 (%hash 0) -1 from (quote ()) n)))
 (ROOT (shape-top 0 0))
 (INNER (shape-top 0 T-WORDS))

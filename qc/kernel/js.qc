@@ -35,6 +35,8 @@
         ((if (%eq (%load s 9) h) (%eq? (%load s 1) k) #f) s)
         ((%eq (%and (%load s 0) 7) 0) (let ((x (shape-index s))) (index-from x k h (%and h (%sub (%len x) 1)))))
         (else (shape-find (%load s 4) k h))))
+(sig index-new (-> (int) ShapeRow))
+(define (index-new n) (let ((x (%alloc n))) (let go ((i 0)) (if (%lt i n) (begin (%store x i (quote ())) (go (%add i 1))) x))))
 (sig shape-index (-> (Shape) ShapeRow))
 (define (shape-index s) (let ((x (%load s SH-INDEX))) (if (%null? x) (index-keep s (index-fill (index-new (index-size (%load s 0) 16)) s)) x)))
 (changes index-keep s)

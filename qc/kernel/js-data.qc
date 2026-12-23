@@ -22,6 +22,8 @@
 (class function JSFn)
 (class proxy PxPair)
 (data (Entry (made entry-of)) (Entry (key JSKey) (value JSValue) (flags int) (place int) (pair (or Getset nil)) (run CallCode)))
+(data (ShapeRow (made index-new)) (ShapeRow (rest nodes (or Shape nil))))
+(data (ShapeSide bare) (SideIndex (v ShapeRow)))
 (data (Getset (made getset)) (Getset (get JSValue) (set JSValue)))
 (data (Slots (made slots-room NO-SLOTS two-slots)) (Slots (rest items JSValue)))
 (data (Dense (made mkarray-in arr-put-dense array-proto NO-DENSE ary-holes)) (Dense (rest items JSValue)))
