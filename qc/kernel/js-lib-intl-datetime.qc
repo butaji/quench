@@ -103,6 +103,8 @@
     ((dateStyle) (dtf-o-dateStyle s))
     ((timeStyle) (dtf-o-timeStyle s))
     (else (quote ()))))
+(sig dtf-sym-or (-> ((or sym nil) sym) sym))
+(define (dtf-sym-or v d) (if (%null? v) d v))
 (define (dtf-ms-day) 86400000)
 (define (dtf-max-time) 8640000000000000)
 
@@ -147,7 +149,7 @@
     (cond ((%eq? z "UTC") 0)
           ((dtf-offset-text? z) (dtf-offset-min z))
           (else (%div (dtf-zone-secs z (cal-floor-div ms 1000)) 60)))))
-(sig dtf-this (-> (JSValue JSObject sym) JSObject))
+(sig dtf-this (-> (sym JSValue JSObject) JSObject))
 (define (dtf-this F this P) (intl-unwrap F this P (quote intl-datetimeformat)))
 
 (sig dtf-construct (-> (JSObject (seq JSValue) (or JSObject nil)) JSObject))
@@ -167,7 +169,7 @@
              (r (intl-negotiate tags (dtf-keys (if (%null? ca) ca (loc-uval-alias "ca" ca)) nu h12 hcy)))
              (loc (intl-rec-locale r))
              (hc (dtf-hc h12 (intl-rec-value r "hc" (quote ())) loc)))
-        (dtf-build loc (intl-rec-value r "ca" "gregory") (intl-rec-value r "nu" (cldr-digits-of loc)) z hc
+        (dtf-build loc (dtf-sym-or (intl-rec-value r "ca" "gregory") "gregory") (dtf-sym-or (intl-rec-value r "nu" (cldr-digits-of loc)) (cldr-digits-of loc)) z hc
                    (dtf-read-opts ops) req dflt)))))
 (sig dtf-build (-> (sym sym sym sym sym DtfOpts sym sym) DtfSlots))
 (define (dtf-build loc cal nu z hc fo req dflt)
@@ -216,10 +218,14 @@
   (cond ((not (%null? h12)) (if h12 (if (%eq? (%car (tsplit loc "-")) "ja") "h11" "h12") "h23"))
         ((not (%null? hcy)) hcy)
         (else (dtf-usual-hc (%car (tsplit loc "-u-"))))))
+(sig dtf-last (-> ((seq sym)) sym))
+(define (dtf-last xs) (if (%null? xs) "" (dtf-last-go (%car xs) (%cdr xs))))
+(sig dtf-last-go (-> (sym (seq sym)) sym))
+(define (dtf-last-go x xs) (if (%null? xs) x (dtf-last-go (%car xs) (%cdr xs))))
 (define dtf-usual-hc
   (remember (fn (tag)
     (let* ((parts (tsplit (tbl-get (cldr-likely) tag tag) "-"))
-           (region (%car (rev parts))) (al (cldr-at (cldr-file "timeData.json") (list "supplemental" "timeData")))
+           (region (dtf-last parts)) (al (cldr-at (cldr-file "timeData.json") (list "supplemental" "timeData")))
            (own (cldr-get al (%symcat (%car parts) (%symcat "-" region)))) (row (if (%null? own) (cldr-get al region) own)))
       (case (cldr-get (if (%null? row) (cldr-get al "001") row) "_preferred") ((h) "h12") ((K) "h11") (else "h23"))))))
 (sig dtf-read-opts (-> (JSObject) DtfOpts))
@@ -298,7 +304,7 @@
 (sig dtf-no-styles? (-> (DtfSlots) bool))
 (define (dtf-no-styles? s) (if (dtf-has? s (quote dateStyle)) #f (if (dtf-has? s (quote timeStyle)) #f #t)))
 (sig dtf-put (-> (JSObject sym (or sym int nil)) int))
-(define (dtf-put r k v) (if (%null? v) 0 (def-data r k v 7)))
+(define (dtf-put r k v) (if (%null? v) 0 (begin (def-data r k v 7) 0)))
 (sig dtf-put-fields (-> (JSObject DtfSlots (seq sym)) JSObject))
 (define (dtf-put-fields r s names)
   (if (%null? names) r (begin (dtf-put r (%car names) (dtf-slot-val s (%car names))) (dtf-put-fields r s (%cdr names)))))
