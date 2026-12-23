@@ -20,7 +20,7 @@
 (define (slot-load cx b i proven)
   (match (block-slot cx b i proven) ((SlotAt a off) (let ((v (vl cx (list (quote load) (quote i64) (TRUSTED) a off)))) (begin (fact! cx FETCHED v 1) v)))))
 (define (slot-store cx b i w proven) (let ((v (bx cx w))) (match (block-slot cx b i proven) ((SlotAt a off) (begin (emit! cx (list (quote store) (TRUSTED) v a off)) v)))))
-(define (shim cx name as) (vl cx (app (list (quote call) (list (quote system) (i64s (len as)) (quote (i64))) name) as)))
+(define (shim cx name as) (begin (top-out! cx) (vl cx (app (list (quote call) (list (quote system) (i64s (len as)) (quote (i64))) name) as))))
 
 (define (branch-word cx c then-f else-f)
   (let ((yes (label! cx (quote yes))) (no (label! cx (quote no))) (join (label! cx (quote join))) (r (fresh cx (quote r))))
