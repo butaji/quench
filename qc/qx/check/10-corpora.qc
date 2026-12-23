@@ -13,7 +13,7 @@
 
 (define (FILES g) (files-in (%sys-read (quote qc/files.qc)) g))
 (define (CORE) (app (FILES (quote rules)) (quote (qc/kernel/surface.qc qc/files.qc))))
-(define (LUA) (app (CORE) (app (concat-map FILES (quote (lua parse-lua printer))) (quote (qc/kernel/lua qc/kernel/lang.qc qc/kernel/lib/ qc/qx/lua-main.qc qc/kernel/heap.qc qc/kernel/shape.qc qc/kernel/layout.qc)))))
+(define (LUA) (app (CORE) (app (concat-map FILES (quote (lua lua-parser printer))) (quote (qc/kernel/lua qc/kernel/lang.qc qc/kernel/lib/ qc/qx/lua-main.qc qc/kernel/heap.qc qc/kernel/shape.qc qc/kernel/layout.qc)))))
 (define (OFFLINE-READS) (app (CORE) (app (FILES (quote agree)) (quote (qc/kernel/eval.qc qc/kernel/tagged.qc qc/kernel/typed.qc)))))
 (sig program-reads (-> ((seq sym)) (seq sym)))
 (define (program-reads ws) (map source-of (keep (fn (l) (pair? l)) (split-lines (bytes (out-of (run-one (app (list (qx) (quote show) (quote sources)) ws))))))))

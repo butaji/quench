@@ -182,11 +182,11 @@
 (define (residual-laws gs)
   (with-mix (fn (img) (concat-map (fn (g) ((%cdr g) img)) gs))))
 (define (PARSERS)
-  (list (Parser (quote qc-parser) (FILES (quote parse-qc)) "(qc-parse x (quote c) 0)"
+  (list (Parser (quote qc-parser) (FILES (quote qc-parser)) "(qc-parse x (quote c) 0)"
           (quote ("(define (f x) (+ x 0x1F -3)) (quote (a nil)) \"hi\"" "`(x ,s ,@ys) ; c\n 99999999999999999999 1.5 -7" "(a" "\"open")))
-        (Parser (quote lua-parser) (FILES (quote parse-lua)) "(lua-parse x (quote c) (quote chunk))"
+        (Parser (quote lua-parser) (FILES (quote lua-parser)) "(lua-parse x (quote c) (quote chunk))"
           (quote ("local x = 1 + 0x1F * 3\nfor i = 1, 10 do x = x + i end\nprint(x)" "local function f(a, ...) if a then return a.b[1]:c(...) end end" "return 'a\\n', 1.5e3, {1, a = 2; 3}, #t, not x // 2" "x = = 1" "goto l")))
-        (Parser (quote js-parser) (FILES (quote parse-js)) "(js-parse x (quote c) (quote script))"
+        (Parser (quote js-parser) (FILES (quote js-parser)) "(js-parse x (quote c) (quote script))"
           (quote ("let x = 1 + 0x1F * 3; for (let i = 0; i < 10; i++) x += i; print(x);" "class A { #p = 1; get q() { return this.#p } static s(a, ...b) { return [a, ...b] } }" "var f = async (a, {b = 2}) => { await a?.b; return `x${b}y` + /a[b-c]+/g.source }" "let let = 1" "x = = 1")))))
 (define (shown-on t ins) (list (quote %sys-show) (list (quote map) t (list (quote quote) ins))))
 (define (with-map t) (list (quote let) (quote ((map (fn (f xs) (if (%null? xs) xs (%cons (f (%car xs)) (map f (%cdr xs)))))))) t))
