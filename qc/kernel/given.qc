@@ -25,7 +25,7 @@
 (define (given-rows fx ns written p rows)
   (fold-left (fn (acc x) (if (%eq? (p-name x) 0) acc (fold-left (fn (acc w) (given-by fx x (%car w) (%cdr w) p acc)) acc (written x)))) rows ns))
 (define (given-by fx x by ids p rows)
-  (fold-left (fn (acc id) (if (given-id? fx id p) (new-given (list (p-name x) (if (%eq id SHARED) (quote shared) (name-of fx id)) id by) acc) acc)) rows ids))
+  (fold-left (fn (acc id) (if (given-id? fx id p) (new-given (list (p-name x) (if (%eq id SHARED) (quote shared) (name-of fx id)) id by) acc) acc)) rows (map (fn (i) (if (%lt i SHARED) SHARED i)) ids)))
 (define (given-id? fx id p) (if (%eq id SHARED) #t (if (tbl-has? (pu-tops p) id) #f (%eq? (%load (%load fx INITN) id) 0))))
 (define (new-given r acc) (if (any? (fn (o) (if (%eq (caddr o) (caddr r)) (%eq? (%car o) (%car r)) #f)) acc) acc (%cons r acc)))
 (define (pair-in? f x rows) (any? (fn (r) (if (%eq? (%car r) f) (any? (fn (y) (%eq? y x)) (%cdr r)) #f)) rows))
