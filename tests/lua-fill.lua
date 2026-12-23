@@ -44,4 +44,8 @@ for i = 1, 12 do sparse[i] = false end
 for i = 2, 11 do sparse[i] = nil end
 sparse[13] = 7
 assert(sparse[1] == false and sparse[12] == false and sparse[13] == 7)
+local packed = table.pack(nil, false, nil, 4, nil)
+assert(packed.n == 5 and packed[2] == false and packed[4] == 4)
+assert(packed[1] == nil and packed[3] == nil and packed[5] == nil)
+assert(table.pack().n == 0 and table.pack(nil, nil).n == 2)
 print("Lua fill ok")
