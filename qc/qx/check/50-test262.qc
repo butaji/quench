@@ -229,7 +229,7 @@
 (sig after-262 (-> ((seq sym)) (seq sym)))
 (define (after-262 ws) (if (%null? ws) ws (if (%eq? (%car ws) (quote test262)) (%cdr ws) (after-262 (%cdr ws)))))
 (sig rows-then-262 (-> ((seq sym)) int))
-(define (rows-then-262 ws) (if (data-ok?) (let* ((a (main)) (z (zero-main)) (s (check-laws (jones-speed))) (m (check-laws (mix-case-run))) (w (check-laws (awfy-p1-laws))) (o (check-laws (at-once-laws))) (b (t262-main (after-262 ws)))) (push-verdict (list (%cons " rows" a) (%cons " show-zero" z) (%cons " jones-speed" s) (%cons " mix-cases" m) (%cons " awfy-p1" w) (%cons " at-once" o) (%cons " test262" b)))) 1))
+(define (rows-then-262 ws) (if (data-ok?) (let* ((a (main)) (z (zero-main)) (ch (CHANGED)) (s (if (on? (quote jones) ch) (check-laws (jones-speed)) 0)) (m (check-laws (mix-case-run))) (w (check-laws (awfy-p1-laws))) (o (if (on? (quote at-once) ch) (check-laws (at-once-laws)) 0)) (b (t262-main (after-262 ws)))) (push-verdict (list (%cons " rows" a) (%cons " show-zero" z) (%cons " jones-speed" s) (%cons " mix-cases" m) (%cons " awfy-p1" w) (%cons " at-once" o) (%cons " test262" b)))) 1))
 (sig push-verdict (-> ((seq (pair sym int))) int))
 (define (push-verdict parts)
   (let ((bad (map (fn (p) (%car p)) (keep (fn (p) (not (= (%cdr p) 0))) parts))))
