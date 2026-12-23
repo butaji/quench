@@ -198,7 +198,7 @@
       (begin
         (match (%car xs)
           ((ExpSpec local _)
-           (if (if (tbl-has? vars (ee-sym local)) 0 (if (tbl-has? lex (ee-sym local)) 0 1)) (js-error (quote Export-of-undeclared-binding)) 0)))
+           (if (if (nm-has? vars (ee-sym local)) 0 (if (nm-has? lex (ee-sym local)) 0 1)) (js-error (quote Export-of-undeclared-binding)) 0)))
         (ee-spec-locals (%cdr xs) lex vars))))
 (define (goal-module? g) (match g ((Named name) (%eq? name (quote module))) (else 0)))
 (define (eval-strict? ev) (match ev ((Eval strict _ _ _ _ _) strict)))
@@ -220,4 +220,4 @@
     (if modl (ee-module-exports body) 0)))
 (define (ee-module-exports body)
   (begin (if (ee-dup-syms? (fold ee-export-of (quote ()) body)) (js-error (quote Duplicate-export-name)) 0)
-         (ee-export-locals body (tbl-set-of (ee-lex-keys (ee-lex body 2))) (tbl-set-of (ee-var-names body (quote ()))))))
+         (ee-export-locals body (nm-set-of (ee-lex-keys (ee-lex body 2))) (nm-set-of (ee-var-names body (quote ()))))))

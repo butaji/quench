@@ -101,9 +101,10 @@
     ((await) (if (await-word? cx) (unexpected) (%cons (str-of (quote await)) (nx t))))
     (else (unexpected))))
 
+(sig js-parse (-> (sym sym Goal) Script))
 (define (js-parse src name goal)
-  (let ((r (parse-run (fn () (script-of src goal)))))
-    (if (%eq? (%car r) (quote error)) (%cons (quote error) (cat (list name (tk1 58) (tk1 32) (%cdr r)))) r)))
+  (let ((r (reset (script-of src goal))))
+    (match r ((Failed message) (Failed (cat (list name (tk1 58) (tk1 32) message)))) (else r))))
 (define (goal-cx goal)
   (%or (ALLOW-IN) (match goal ((Named name) (if (%eq? name (quote module)) (%or (MODULE) (STRICT)) 0)) ((InEval e) (match e ((Eval strict _ _ _ _ _) (if strict (STRICT) 0)))))))
 (define (script-of src goal)
