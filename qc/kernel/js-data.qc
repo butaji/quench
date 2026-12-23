@@ -27,7 +27,7 @@
 (data (Dense (made mkarray-in arr-put-dense array-proto NO-DENSE ary-holes)) (Dense (rest items JSValue)))
 (data (Margs (made margs-vec)) (Margs (env Env) (rest slots int)))
 (data (Cell (made box)) (Cell (value (or JSValue nil))))
-(data (PxPair state) (PxPair (target JSObject) (handler (or JSObject Sentinel))))
+(data (PxPair state) (PxPair (target JSObject) (handler (or JSObject Sentinel)) (run CallCode)))
 (data (Desc (made mkdesc)) (Desc (value JSValue) (get JSValue) (set JSValue) (flags int)))
 (data (DictKey bare) (AnyInt (v int)) (AnyNum (v float)) (AnySym (v sym)) (AnyNil (v nil)) (AnyList (v list)) (AnyFn (v fn)) (AnyBlock (v block)))
 (data (DictItem bare) (ItemEntry (v Entry)) (ItemIndex (v int)) (ItemNone (v nil)))

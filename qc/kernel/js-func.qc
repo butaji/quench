@@ -28,7 +28,7 @@
 (define (run-code run this args nt) (spread (fn (n a b c more) (run this n a b c more nt)) args))
 (define (callee-run v)
   (cond ((js-fn? v) (%load v 3))
-        ((px-fn? v) (fn (this n a b c more nt) (call-other v this n a b c more)))
+        ((px-fn? v) (%load (%load v 3) 2))
         (else no-code)))
 (define (no-code this n a b c more nt) (throw-type (quote not-callable)))
 (define (call-other f this n a b c more) (if (px-fn? f) (px-apply (%load f 3) this (args-list n a b c more)) (throw-type (quote not-callable))))
