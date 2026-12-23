@@ -1,5 +1,5 @@
 (define (CLASS-CASES) (quote ((keep.qc #t) (resume.qc alone) (bool.qc alone) (bool.qc run "(bool bool text . 5)") (unknown.qc "two classes met in one value and slot 3 was still typed") (narrowed.qc "a test of a stated field made its record impossible") (narrowed-data.qc "a test of a declared field made its record impossible") (arrow.qc alone) (sig.qc alone) (table.qc alone) (table-wrong.qc alone-wrong "a table took a value of another type") (int-gives-bool.qc alone-wrong "a function declared int gave #t") (sig-wrong.qc alone-wrong "a result outside its signature was not reported") (arrow-any.qc "a function in a field of type fn was still called with typed arguments"))))
-(define (class-job c) (let ((f (%symcat (quote qc/qx/check/class/) (%car c)))) (case (nth c 1) ((run) (list (qx) (quote run) f)) ((alone alone-wrong) (list (qx) (quote show) (quote alone) f)) (else (list (qx) (quote show) (quote types) f)))))
+(define (class-job c) (let ((f (%symcat (quote qc/qx/check/class/) (%car c)))) (case (nth c 1) ((run) (list (qx) (quote show) (quote value) f)) ((alone alone-wrong) (list (qx) (quote show) (quote alone) f)) (else (list (qx) (quote show) (quote types) f)))))
 (define (class-verdict c r)
   (let ((st (int-in (nth r 0))) (out (text-or-empty (nth r 2))))
     (cond ((if (= st 0) #f #t) (shorten (nth r 3)))

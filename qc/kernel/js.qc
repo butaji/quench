@@ -127,7 +127,7 @@
         ((str? v) (canon-key v)) ((jsym? v) v)
         ((obj? v) (to-key (to-primitive v (quote string))))
         (else (canon-key (to-string v)))))
-(define (name-key id) (let ((n (name-of id))) (if (%eq? (%kind n) (quote sym)) (canon-key n) n)))
+(define (name-key id) (if (int? id) id (canon-key (name-of id))))
 (define (canon-key s)
   (let ((c (%symbyte s 0)))
     (cond ((%eq? c 48) (if (%lt (%symbyte s 1) 0) 0 s))

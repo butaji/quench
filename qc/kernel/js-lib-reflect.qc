@@ -131,7 +131,7 @@
 (define (px-define p k d)
   (let* ((t (px-target p)) (trap (px-trap p (quote defineProperty))))
     (if (%null? trap) (js-define t k d)
-        (if (truthy? (px-run p trap (list t (px-jskey k) (desc->obj (primary) d))))
+        (if (truthy? (px-run p trap (list t (px-jskey k) (desc->obj (home-realm) d))))
             (begin (px-define-check (gopd t k) t d) #t)
             #f))))
 (define (px-define-check e t d)
