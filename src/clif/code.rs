@@ -171,7 +171,7 @@ fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names:
     let compiled = ctx.compiled_code().ok_or("a function without compiled code")?;
     let code = compiled.code_buffer().to_vec();
     let runs = compiled.buffer.get_srclocs_sorted().iter().map(|s| (s.start, s.loc.as_abs())).filter(|r| !r.1.is_default()).fold(Vec::<(u32, u32)>::new(), |mut v, (at, op)| { if v.last().is_none_or(|l| l.1 != op.bits()) { v.push((at, op.bits())) } v });
-    let runs = runs.into_iter().map(|(at, op)| (at, ops[op as usize].clone())).collect();
+    let runs = runs.into_iter().map(|(at, k)| (at, ops[(k & 0xffff) as usize].clone() + &if k >> 16 > 0 { format!("#{}", k >> 16) } else { String::new() })).collect();
     let mut relocs = Vec::new();
     for r in compiled.buffer.relocs() {
         let RelocTarget::ExternalName(ExternalName::User(reff)) = &r.target else {
@@ -231,8 +231,7 @@ pub struct Unit {
 pub struct Linked {
     addrs: Vec<usize>,
     pub shims: Sites,
-    pub runs: Vec<Vec<(usize, u32)>>,
-    pub ops: Vec<String>,
+    pub runs: Vec<Vec<(usize, String)>>,
 }
 
 impl Linked {
@@ -321,10 +320,9 @@ impl Unit {
         let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
         let addrs: Vec<usize> = self.decls.iter().enumerate().map(|(i, d)| d.shim.or_else(|| self.bodies[i].as_ref().map(|_| base + offs[i])).or_else(|| data.get(&d.name).copied()).unwrap_or(0)).collect();
         let runs: Vec<Vec<(usize, String)>> = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|(at, op)| (base + offs[i] + *at as usize, op.clone())).collect()).collect();
-        let runs = runs.into_iter().map(|r| r.into_iter().map(|(at, op)| (at, self.op_id(&op))).collect()).collect();
         let shims = writing(|| self.place(base, &offs, &addrs, data))?;
         flush_icache(base, size);
-        Ok(Linked { addrs, shims, runs, ops: self.ops })
+        Ok(Linked { addrs, shims, runs })
     }
 
     fn place(&self, base: usize, offs: &[usize], addrs: &[usize], data: &HashMap<String, usize>) -> Result<Sites, String> {
