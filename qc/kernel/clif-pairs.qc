@@ -61,10 +61,10 @@
 (define (makers ends all known) (-> (Marks (seq (pair sym (pair bool (seq sym)))) (seq sym)) Marks)
   (let* ((at (marked known)) (next (over (fn (p acc) (if (if (%car (%cdr p)) #t (any-marked? at (%cdr (%cdr p)))) (%cons (%car p) acc) acc)) (quote ()) all)))
     (if (%eq (len next) (len known)) at (makers ends all next))))
-(define (any-marked? at xs) (-> (Marks (seq sym)) truth) (if (%null? xs) #f (if (%eq (mark-of at (%car xs) 0) 1) #t (any-marked? at (%cdr xs)))))
+(define (any-marked? at xs) (-> (Marks (seq sym)) truth) (if (%null? xs) #f (if (marked? at (%car xs)) #t (any-marked? at (%cdr xs)))))
 (define (pairs-from? s e) (-> (Split Expr) truth)
   (match s ((Split ends pairs sizes) (match (ends-of sizes e (quote ())) ((Other) #f) ((Pairs xs made) (if (all-marked? ends xs) (if made #t (any-marked? pairs xs)) #f))))))
-(define (splits? s x) (-> (Split sym) truth) (match s ((Split _ pairs _) (%eq (mark-of pairs x 0) 1))))
+(define (splits? s x) (-> (Split sym) truth) (match s ((Split _ pairs _) (marked? pairs x))))
 (define (halves-name x) (%symcat x (quote %w)))
 
 (define (apart? x e last) (-> (sym Expr truth) truth)
