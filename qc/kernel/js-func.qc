@@ -216,7 +216,7 @@
 (define (sloppy-this v rm) (if (nullish? v) (realm-g rm) (if (obj? v) v (to-object v))))
 (define (make-arguments rm args cb)
   (let ((o (mkobj (%load rm (R-OBJP)) (quote arguments) (quote ()))))
-    (let ((d (dict-shape! o (new-dict (dict-size (%add 3 (len args)))))))
+    (let ((d (dict-shape! o (new-dict (pow2-from 8 (%add 4 (%mul 2 (len args))))))))
       (begin (if (%null? args) 0 (mark-index o 0)) (fill-args o d args 0)
            (dict-add-new o d (new-entry (quote length) (len args) 5)) (dict-add-new o d (new-entry SYM-ITER (%load rm (R-ARRVALS)) 5))
            (if (%null? cb) (let ((t (throw-type-error-fn rm))) (def-accessor o (quote callee) t t 0)) (dict-add-new o d (new-entry (quote callee) (%load cb 0) 5)))
