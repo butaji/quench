@@ -1,6 +1,9 @@
 function target(x) { return x + 1; }
 function invoke(x) { return target(x); }
 if (invoke(1) !== 2) throw Error("initial");
+const other = $262.createRealm();
+other.evalScript("function target(x) { return x + 20; }");
+if (other.global.target(1) !== 21 || invoke(1) !== 2) throw Error("cross-realm name");
 $262.evalScript("function target(x) { return x + 10; }");
 if (invoke(1) !== 11) throw Error("replacement");
 $262.evalScript("var target;");
@@ -21,4 +24,8 @@ try {
 if (!rejected || "unused" in globalThis || locked !== 7) throw Error("partial declaration");
 (0, eval)("function viaEval() { return 1; } function viaEval() { return 2; }");
 if (viaEval() !== 2 || !delete globalThis.viaEval) throw Error("eval declaration");
+(0, eval)("function viaEval() { return 3; }");
+if (globalThis.viaEval() !== 3 || !delete globalThis.viaEval) throw Error("eval redeclaration");
+$262.evalScript("function viaEval() { return 4; }");
+if (globalThis.viaEval() !== 4) throw Error("script redeclaration");
 console.log("globals ok");
