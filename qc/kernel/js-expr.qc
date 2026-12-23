@@ -365,7 +365,7 @@
 (define (cx-named-dyn e sc) (let ((c (cx-named e (quote %dyn) sc))) (fn (env kv) (let ((f (c env))) (begin (set-fn-name f kv (quote ())) f)))))
 (define (set-fn-name f k prefix)
   (let ((n (name-text k)))
-    (if (if (obj? f) (has-own-name-slot? f) #f) (def-data f (quote name) (if (%null? prefix) n (%symcat (%symcat prefix (space-text)) n)) 4) 0)))
+    (if (if (obj? f) (has-own-name-slot? f) #f) (def-data f (quote name) (if (%null? prefix) n (%symcat (%symcat prefix " ") n)) 4) 0)))
 (define (has-own-name-slot? f) (let ((e (own-entry f (quote name)))) (if (%null? e) #t (if (accessor? e) #f (%eq? (%load e 1) (quote %dyn))))))
 (define (copy-data-props o v skip)
   (if (nullish? v) 0
