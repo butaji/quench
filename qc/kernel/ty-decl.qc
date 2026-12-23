@@ -1,5 +1,6 @@
 (define (part d i) (if (pair? d) (if (%eq i 0) (%car d) (part (%cdr d) (%sub i 1))) (quote ())))
 (define (from d i) (if (%eq i 0) d (if (pair? d) (from (%cdr d) (%sub i 1)) (quote ()))))
+(define (row-named st at n) (let ((e (tab-get (%load st at) n))) (if e e (let ((k (%find n (quote %) 1))) (if (%lt k 1) e (tab-get (%load st at) (%slice n 0 k)))))))
 (define (named d) (if (sym? d) d (quote %unnamed)))
 (define (head-is? d h) (if (pair? d) (%eq? (%car d) h) #f))
 (define (type-of-term! st t)

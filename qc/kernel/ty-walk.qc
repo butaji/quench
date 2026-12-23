@@ -93,7 +93,7 @@
       (else (let ((row (%cdr (tab-get (%load st S-OPS) op)))) (begin (needs-met! st e op ts (part row 0) 0) (result-of! st (part row 1))))))))
 (define (known-index st e env) (let ((i (index-in st e env 9))) (if (pair? i) (%car i) -1)))
 (define (made-words! st n env)
-  (let ((m (tab-get (%load st S-MAKERS) (%load st S-FN))) (i (known-index st n env)))
+  (let ((m (row-named st S-MAKERS (%load st S-FN))) (i (known-index st n env)))
     (let ((r (if m (match (%cdr m) ((Record _ _ _ fs more) (if (pair? more) #t (%eq (len fs) i))) (else #f)) #f)))
       (if r (%cdr m) (Words (next! st) (%load st S-FN) (%load st S-GROUP) (var! st (quote word)) (quote ()) (quote ()))))))
 (define (needs-met! st e op ts ks i)

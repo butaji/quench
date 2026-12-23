@@ -109,7 +109,7 @@
                 ((maker-of? st b env) (told! st a (is-record! st b yes) env facts))
                 ((maker-of? st a env) (told! st b (is-record! st a yes) env facts))
                 (else (list1 facts)))))))
-(define (maker-of? st x env) (if (sym? x) (if (%null? (local env x)) (if (tab-get (%load st S-MAKERS) x) (%null? (body-of st x)) #f) #f) #f))
+(define (maker-of? st x env) (if (sym? x) (if (%null? (local env x)) (if (row-named st S-MAKERS x) (%null? (body-of st x)) #f) #f) #f))
 (define (kind-mask v) (case v ((int) 1) ((sym) 4) ((list) 8) ((ptr block) 16) ((nil) 64) ((float) FLOAT-KIND) (else (if (%eq? v (quote fn)) 32 0))))
 (define (narrow-lit! st a v yes env facts)
   (let ((d (settled a env 4)))
