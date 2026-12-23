@@ -123,13 +123,15 @@
 (define (young? cx p) (-> (PCx (or sym int)) int) (let ((e (tab-get (words-in cx YOUNG) p))) (if e (%eq? (%cdr e) (num-at cx GC-TURN)) 0)))
 (define (no-pointer? cx w) (cond ((int? w) #t) ((raw? cx w) (%eq (word-fact cx w) SMALL-INT)) ((%eq (word-fact cx w) FLOAT) #t) ((tab-get (words-in cx FLOATS) w) #t) (else #f)))
 ;; What the rare path needs goes through memory, so the common path moves no word into an argument register.
-;; Before a full collection nothing is logged; that is asked here, since a program may stay in full collections.
+;; PAST is a block of its own, so that no edge out of the cold code lies in the hot code. Before a full collection nothing is logged; that is asked here, since a program may stay in full collections.
 (define (barrier! cx p at v) (-> (PCx (or sym int) (or sym int) (or sym int)) int)
   (if (young? cx p) 0
-      (let ((old (label! cx (quote old))) (noted (label! cx (quote noted))) (go (label! cx (quote kept))))
+      (let ((old (label! cx (quote old))) (noted (label! cx (quote noted))) (past (label! cx (quote past))) (go (label! cx (quote kept))))
         (begin (emit! cx (list (quote brif) (half-is cx p (HDR-HIGH) (HDR-YOUNG)) (list go) (list old)))
                (start! cx old (quote ()) 1)
-               (emit! cx (list (quote brif) (vl cx (list (quote load) (quote i32) (TRUSTED) (list (quote %stt)) (%mul 8 (S-MINORS)))) (list noted) (list go)))
+               (emit! cx (list (quote brif) (vl cx (list (quote load) (quote i32) (TRUSTED) (list (quote %stt)) (%mul 8 (S-MINORS)))) (list noted) (list past)))
+               (start! cx past (quote ()) 1)
+               (emit! cx (list (quote jump) (list go)))
                (start! cx noted (quote ()) 1)
                (state-set! cx (S-OLD) p) (state-set! cx (S-OLD-AT) at) (state-set! cx (S-OLD-NEW) v)
                (helper-emit! cx (quote kq.old) -1 (quote ()))
