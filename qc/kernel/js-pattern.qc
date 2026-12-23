@@ -81,7 +81,7 @@
     (fn (env v) (dst-arr-walk els rs env v))))
 
 (define (dst-prop-el p sc mode)
-  (if (if (%eq? (tag p) (quote PropTarget)) (not (%null? (kid-or p 4))) #f)
+  (if (if (%eq? (tag p) (quote PropTarget)) (not (%null? (kid p 4))) #f)
       (dst-elem (kid p 2) (kid p 4) sc mode)
       (dst-elem-node (kid p 2) sc mode)))
 (define (dst-copy-props o v skip)
@@ -107,8 +107,8 @@
 
 (define (cx-pattern p sc mode)
   (cond ((dst-walk-node? p)
-         (cond ((if (%eq? (tag p) (quote ObjPat)) #t (%eq? (tag p) (quote ObjTarget))) (cx-obj-pat (kid p 1) (kid-or p 2) sc mode))
-               (else (cx-arr-pat (kid p 1) (kid-or p 2) sc mode))))
+         (cond ((if (%eq? (tag p) (quote ObjPat)) #t (%eq? (tag p) (quote ObjTarget))) (cx-obj-pat (kid p 1) (kid p 2) sc mode))
+               (else (cx-arr-pat (kid p 1) (kid p 2) sc mode))))
         (else (let ((el (dst-elem-node p sc mode))) (fn (env v) (el env (fn (e) v)))))))
 
 (define (tpl-freeze o) (begin (prevent-extensions o) (each (fn (k) (tpl-freeze-key o k)) (own-keys o))))

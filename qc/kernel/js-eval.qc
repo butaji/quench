@@ -86,7 +86,7 @@
     (cond ((%eq? h (quote lex)) (throw-syntax (quote eval-declaration)))
           ((%eq? h (quote local)) 0)
           ((%eq? h (quote global)) (let ((rm (realm-here (sc-realm sc)))) (if (js-has (realm-g rm) n) 0 (def-data (realm-g rm) n (quote ()) 7))))
-          (else (let ((o (%load (kid env (%cdr h)) 0))) (if (has-own? o n) 0 (def-data o n (quote ()) 7)))))))
+          (else (let ((o (%load (env-cell env (%cdr h)) 0))) (if (has-own? o n) 0 (def-data o n (quote ()) 7)))))))
 (define (var-home n sc i)
   (cond ((%null? sc) (quote global))
         ((meta? (%car sc)) (var-home n (%cdr sc) i))
@@ -110,7 +110,7 @@
 (define (dynamic-fn-of m src)
   (let* ((u (parse-script m (tsym-tree (list "(" src ")")) (quote script))) (e (sole-fn (%car u))))
     (if e
-        ((cx-named (list (%car e) (quote ()) (kid e 2) (kid e 3) (kid e 4) (kid e 5) (kid e 6) (kid-or e 7)) (quote anonymous) (callers-sc (%cdr u) (realm-sc m))) (quote ()))
+        ((cx-named (list (%car e) (quote ()) (kid e 2) (kid e 3) (kid e 4) (kid e 5) (kid e 6) (kid e 7)) (quote anonymous) (callers-sc (%cdr u) (realm-sc m))) (quote ()))
         (throw-error (%load (realm-here m) (R-SYNTAXERRP)) (js-error-text (quote invalid-source))))))
 (define (csv-text xs)
   (if (%null? xs) EMPTY (if (%null? (%cdr xs)) (%car xs) (%symcat (%symcat (%car xs) (%symbytes (quote (44)))) (csv-text (%cdr xs))))))

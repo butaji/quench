@@ -182,7 +182,7 @@
   (let ((r (guarded (fn () (pm-promise-resolve (now-slot (R-PROMC)) v)))))
     (if (%eq? (%car r) OK) (pm-then-core (%cdr r) on-f on-r (quote ()) #t) (on-r (%cdr r)))))
 (define (pm-await v cont)
-  (let* ((r (cur-realm)) (go (if (%eq? r (primary)) cont (fn (m x) (in-realm r (fn () (cont m x)))))))
+  (let* ((r (cur-realm)) (go (if (%eq? r (home-realm)) cont (fn (m x) (in-realm r (fn () (cont m x)))))))
     (pm-watch v (fn (x) (go NEXT x)) (fn (x) (go THROW x)))))
 (define (await-value v) (resume-value (shift k (%cons YIELD (%cons (%cons AWAITM v) k)))))
 (define (async-start thunk)

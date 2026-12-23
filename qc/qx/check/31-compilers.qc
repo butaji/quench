@@ -48,7 +48,7 @@
                  (list (quote js-p3) (same-term (quote compiler:) (nth t4 4) (nth t3 2)))))))
 (define (PRINTED) (quote (tests/js-forms.js tests/lua-while-order.lua tests/coroutine-init.lua tests/lua-loop-update.lua bench/awfy/list.lua)))
 (define (printed-laws)
-  (let* ((n (len (PRINTED))) (rs (run-all (app (map (fn (f) (list (qx) (quote run) f)) (PRINTED)) (map (fn (f) (list (qx) (quote show) (quote p1-value) f)) (PRINTED))))))
+  (let* ((n (len (PRINTED))) (rs (run-all (app (map (fn (f) (list (qx) (quote show) (quote value) f)) (PRINTED)) (map (fn (f) (list (qx) (quote show) (quote p1-value) f)) (PRINTED))))))
     (map (fn (p) (list (cat (list (quote printed) (sp) (%car p))) (same-print (outcome (%car (%cdr p))) (outcome (%cdr (%cdr p))))))
          (zip (PRINTED) (zip (take rs n) (drop rs n))))))
 (define (same-print want got) (if (%eq? want got) #t (cat (list (quote "interpreted: ") (shorten want) (quote ", compiled: ") (shorten got)))))
