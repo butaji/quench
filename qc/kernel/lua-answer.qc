@@ -25,9 +25,8 @@
 (define (answers ss sc cell blk rest) (-> ((seq Stmt) Scope truth (seq Stmt) Reply) Reply)
   (let ((n (still-count ss 0)))
     (if (%eq n 0) (answer-at ss sc cell blk rest)
-        (match (block-tails ss sc (fn (_) END) NO-WAYS 0 n cell blk)
+        (match (block-tails ss sc (fn (_) END) (%cons (quote ()) (%cons 0 (fn (env i) NORMAL))) 0 n cell blk)
           ((Tails post acts) (then-reply (%car acts) (answer-at (drop ss n) post cell blk rest)))))))
-(define NO-WAYS (%cons (quote ()) (%cons 0 (fn (env i) NORMAL))))
 (define (then-reply act rest) (-> (Act Reply) Reply) (if (%eq? act END) rest (fn (env) (begin (act env) (rest env)))))
 (define (answer-at ss sc cell blk rest) (-> ((seq Stmt) Scope truth (seq Stmt) Reply) Reply)
   (if (%null? ss) rest
