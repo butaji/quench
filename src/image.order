@@ -482,10 +482,8 @@ site
 site-fill
 site-fill-slot
 site-get
-site-hit?
 site-miss
 site-own-get
-site-up-get
 slot-hashed
 slots-room
 source-kw?
