@@ -272,8 +272,7 @@
 (define (json-raw-bad? rm s)
   (if (if (%lt (%symbyte s 0) 0) 1 (if (jp-space? (%symbyte s 0)) 1 (jp-space? (%symbyte s (%sub (tlen s) 1)))))
       1
-      (let ((r (try-run (fn (env) (if (obj? (json-parse-plain rm s)) 1 0)) (quote ()))))
-        (if (%eq? (%car r) OK) (%eq? (%cdr r) 1) #t))))
+      (attempt-live (fn () (json-parse-plain rm s)) (fn (v) (obj? v)) (fn (why) #t))))
 (define (json-raw-json rm s)
   (begin
     (if (json-raw-bad? rm s) (throw-error (%load rm (R-SYNTAXERRP)) (js-error-text (quote invalid-source))) 0)
