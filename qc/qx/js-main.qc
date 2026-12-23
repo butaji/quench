@@ -1,5 +1,5 @@
 (define (ends-mjs? s) (let ((n (%byte-len s))) (if (< n 4) #f (%eq? (%symbytes (list (%symbyte s (- n 4)) (%symbyte s (- n 3)) (%symbyte s (- n 2)) (%symbyte s (- n 1)))) ".mjs"))))
-(define (quench-js ready parse) (asked (fn (policy args) (js-args ready policy parse args))))
+(define (quench-js ready parse) (asked (fn (policy args) (js-args ready policy parse args)) (fn (source) (fn (at) at))))
 (define (js-args ready policy parse argv)
   (if (%null? argv) (%cons (quote error) "usage: quench FILE.js [module]")
       (let ((file (%car argv)) (src (%sys-read (%car argv))))

@@ -16,8 +16,10 @@ thread_local! {
     static REST: Cell<Option<Span>> = const { Cell::new(None) };
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
-    /// The compiler beside this program: where to ask, the file of its answers and where the next one starts.
-    static HELPER: std::cell::RefCell<Option<(std::process::ChildStdin, std::fs::File, u64)>> = const { std::cell::RefCell::new(None) };
+    /// The compilers beside this program: where to ask each, the file of its answers and where the next one starts.
+    static HELPERS: std::cell::RefCell<Vec<(std::process::ChildStdin, std::fs::File, u64)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// In a compiler beside a program: where the addresses of its code and of its literals end.
+    static ENDS: Cell<(usize, u64)> = const { Cell::new((usize::MAX, u64::MAX)) };
     static HOST: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -190,6 +192,9 @@ const CODE_BASE: u64 = 0x5000_0000_0000;
 /// A host builds the next host at the other of the two bases, so qx's driver image can print its successor.
 const HOST_BASES: [u64; 2] = [0x6000_0000_0000, 0x6400_0000_0000];
 const STATICS_AFTER: u64 = 0x0800_0000_0000;
+/// The addresses of each compiler beside a program. All code stays where one call reaches the runtime's.
+const CODE_APART: usize = 1 << 29;
+const STATICS_APART: u64 = 1 << 26;
 const MAGIC: &[u8; 8] = b"QKNATIV3";
 /// Header bytes: magic, then table, code length, static length, entry count, ops fingerprint, code address, static address, runtime key, heap length, line marks length, and the function to start with, 0 for the main entry, or the length of an answer of `emit`.
 const HEAD: usize = 96;
@@ -232,7 +237,7 @@ pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
         let placed = place(m, &low, arena, None)?;
         ids.clone_from(&placed.ids);
         Ok([placed.addr("main")?; crate::clif::image::ENTRIES])
-    }));
+    })).and_then(|code| if code_at + code.len() > ENDS.get().0 || m.static_next() > ENDS.get().1 { Err("no addresses left".into()) } else { Ok(code) });
     let mut out = vec![0; PAGE];
     if let Ok(code) = &code {
         out = file([at, code.len() as u64, m.static_next() - at, ids.len() as u64, ops_fingerprint(), code_at as u64, at, KEY.get(), 0, 0, 0], &ids, code, [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)]);
@@ -244,24 +249,33 @@ pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     std::io::stdout().write_all(&out).and_then(|()| std::io::stdout().flush()).map(|()| super::sys::yes(code.is_ok())).map_err(|e| e.to_string())
 }
 
-/// Starts this quench again with WORDS: the compiler beside the program. It reads what `ask` writes, and the images it prints follow each other in a file in memory.
-pub fn beside(words: W) -> std::io::Result<()> {
+/// Gives this process, the I-th compiler beside a program, addresses that no other one uses.
+pub fn apart(m: &Mem, i: usize) {
+    let (code, literals) = (CODE_BASE as usize + i * CODE_APART, CODE_BASE + STATICS_AFTER + i as u64 * STATICS_APART);
+    CODE_NEXT.set(CODE_NEXT.get().max(code));
+    m.static_from(m.static_next().max(literals));
+    ENDS.set((code + CODE_APART, literals + STATICS_APART));
+}
+
+/// Starts this quench again with WORDS and I: the I-th compiler beside the program, when a processor is left for it. It reads what `ask` writes, and the images it prints follow each other in a file in memory.
+pub fn beside(i: usize, words: W) -> std::io::Result<()> {
     use std::process::{Command, Stdio};
+    if i > 0 && i + 1 >= std::thread::available_parallelism()?.get() { return Err(std::io::ErrorKind::QuotaExceeded.into()) }
     let file = code::unnamed()?;
-    let child = Command::new(std::env::current_exe()?).args(items(words).into_iter().map(show)).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
-    HELPER.set(child.stdin.map(|to| (to, file, 0)));
+    let child = Command::new(std::env::current_exe()?).args(items(words).into_iter().map(show)).arg(i.to_string()).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
+    HELPERS.with_borrow_mut(|h| h.extend(child.stdin.map(|to| (to, file, 0))));
     Ok(())
 }
 
-pub fn ask(text: &[u8]) -> bool {
+pub fn ask(i: usize, text: &[u8]) -> bool {
     use std::io::Write;
-    HELPER.with_borrow_mut(|h| h.as_mut().is_some_and(|h| h.0.write_all(&[&text.len().to_le_bytes(), text].concat()).is_ok()))
+    HELPERS.with_borrow_mut(|h| h.get_mut(i).is_some_and(|h| h.0.write_all(&[&text.len().to_le_bytes(), text].concat()).is_ok()))
 }
 
-/// The compiler's next answer: 0 when it is not there yet, 1 when it refuses, or 2 for code that `link` can take now as the image that follows.
-pub fn told() -> std::io::Result<u64> {
-    HELPER.with_borrow_mut(|h| {
-        let Some((_, file, at)) = h else { return Ok(1) };
+/// The next answer of the I-th compiler: 0 when it is not there yet, 1 when it refuses, or 2 for code that `link` can take now as the image that follows.
+pub fn told(i: usize) -> std::io::Result<u64> {
+    HELPERS.with_borrow_mut(|h| {
+        let Some((_, file, at)) = h.get_mut(i) else { return Ok(1) };
         let mut span = Span { file: file.try_clone()?, at: *at, len: file.metadata()?.len() - *at };
         if span.len < PAGE as u64 { std::thread::yield_now(); return Ok(0) }
         let head = head(&span);
@@ -318,6 +332,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
             let mut texts: Vec<String> = row.iter().map(|&w| write(w)).collect();
             match show(row[1]).as_str() {
                 "fn" => texts.insert(2, format!("({} {})", addr(format!("fobj:{label}"))?, placed.addr(&label)?)),
+                "stub" => texts.insert(2, placed.addr(&label)?.to_string()),
                 "value" | "pair" => texts.insert(2, addr(format!("g:{label}"))?.to_string()),
                 _ => {}
             }

@@ -155,7 +155,7 @@
         ((%null? t) acc)
         ((%eq? (%car t) (quote quote)) acc)
         (else (names-in (%cdr t) (names-in (%car t) acc)))))
-(define (row-used? used) (fn (r) (if (tbl-has? used (part-in r 0)) #t (tbl-has? used (part-in r 3)))))
+(define (row-used? used) (fn (r) (if (if (%eq? (part-in r 1) (quote stub)) #t (tbl-has? used (part-in r 0))) #t (tbl-has? used (part-in r 3)))))
 (define (inlined-in r) (if (%eq? (part-in r 1) (quote fn)) (part-in r 5) (quote ())))
 (define (rows-used rows used n)
   (let ((rs (keep (row-used? used) rows)))
