@@ -393,7 +393,7 @@
              (map2 (fn (x v) (if (mem? x still) (name-word! cx x v) (bind! cx x v))) (%cons self ps) (%cons self (loop-words cx cps (%load cx LOOP-FLAGS))))
              (num! IN-MAIN (if (%eq? name (name-at cx INIT-NAME)) 1 0))
              (map-i (fn (c i) (env-put! cx c (EnvCap i))) caps 0)
-             (tail cx (body-of-fn t0))))))))))
+             (tail cx (body-of-fn t0))))))))))))
 (define (still-of cx t name ps xs) (-> (PCx Expr sym (seq sym) (seq sym)) (seq sym))
   (match t
     ((Let _ b) (still-of cx b name ps xs))
