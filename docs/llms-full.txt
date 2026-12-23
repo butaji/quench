@@ -7,9 +7,9 @@
 Quench is written in QuenchCode (QC), a small pure functional Lisp on a small kernel. Each language is an interpreter written in QC. One partial evaluator, mix, derives compiled code from those interpreters through the Futamura projections: P1 mix(interpreter, program) is the compiled program; P2 mix(mix, interpreter) is a compiler; P3 mix(mix, mix) is a compiler generator. All three pass as laws today. The bar for done is typed Jones optimality. It is not reached yet for Lua or JavaScript programs.
 
 Tools and rules:
-- qx is the developer tool. QC goes through mix and Cranelift to the quench binary. `qx build` writes target/quench.
+- qx is the developer tool. QC goes through mix and QS to the quench binary. `qx build` writes target/quench.
 - quench is the runtime. Lua runs in it today.
-- Rust holds only the seed, the VM core and a thin Cranelift binding. QC never generates Rust.
+- Rust holds only the seed, the VM core and QS, the machine-code printer. QC never generates Rust.
 - qx refuses slow QC. The QC language has no slow form: an inefficiency qx finds is a build error.
 - Size limit: about 24,000 lines in all. It only goes down.
 
@@ -97,7 +97,7 @@ The bar for done is **typed Jones optimality**: the residual of P1 keeps no trac
 
 - **qx builds the binary.** All partial evaluation, specialization and AOT work happen in `qx` at build time. The `quench` binary it writes is sealed: no disk cache, no snapshot, no script of its own. It runs your script and nothing else.
 - **Everything is QC.** Parsers, primitives, the regex matcher, the fact lattice, the macro expander and the fuser are QC. Rust keeps only the kernel: system calls, the GC and heap, and the entry point. Moving the last Rust pieces is in progress.
-- **One printer.** One QC→Cranelift printer turns `mix` residuals into machine code, for the default tier at run time, for AOT over a closed world, and for the prebuilt `--no-jit` handlers.
+- **One printer.** One QC→QS printer turns `mix` residuals into machine code, for the default tier at run time, for AOT over a closed world, and for the prebuilt `--no-jit` handlers.
 - **One fact lattice.** A type, a shape or a callee is proven once, where the value is written, and trusted after. A write that breaks it retires the code built on it. There are no checks on the hot path, and measured statistics, not a counter, decide what to specialize.
 - **One source.** Everything generated comes from one place, through `qx gen`.
 

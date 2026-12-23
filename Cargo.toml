@@ -17,12 +17,6 @@ path = "src/lib.rs"
 [dependencies]
 libc = "0.2"
 
-# The printer (src/qs/x64.rs) knows x86-64; elsewhere Cranelift makes machine code of its forms.
-[target.'cfg(not(target_arch = "x86_64"))'.dependencies]
-cranelift-codegen = { version = "0.137", default-features = false, features = ["std", "host-arch"] }
-cranelift-native = "0.137"
-cranelift-reader = "0.137"
-
 [[bin]]
 name = "qx"
 path = "src/bin/qx/main.rs"
@@ -41,10 +35,6 @@ codegen-units = 256
 incremental = true
 panic = "abort"
 debug = 0
-
-# Three quarters of a clean build is this crate; at 2 it builds faster and compiles programs as fast.
-[profile.release.package.cranelift-codegen]
-opt-level = 2
 
 [lints]
 workspace = true

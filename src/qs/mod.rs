@@ -2,22 +2,14 @@ pub mod code;
 pub mod image;
 pub mod print;
 pub mod ir;
-#[cfg(target_arch = "x86_64")]
 pub mod x64;
+
 #[cfg(not(target_arch = "x86_64"))]
-mod cranelift;
+compile_error!("QS prints x86-64 machine code only: it has no encoder for this processor yet");
 
 /// A unit of functions, each its forms and the names it speaks of, its own first, as machine code. STATE is where the machine's state lives; WIDE uses every processor.
 pub fn compile(unit: Vec<(ir::Func, Vec<String>)>, state: i64, wide: bool) -> R<Vec<Code>> {
     let (fs, names): (Vec<_>, Vec<_>) = unit.into_iter().unzip();
-    printed(fs, &names, state, wide)
-}
-
-#[cfg(not(target_arch = "x86_64"))]
-fn printed(fs: Vec<ir::Func>, _: &[Vec<String>], state: i64, wide: bool) -> R<Vec<Code>> { each(fs, wide, |f| cranelift::compile(&f, state)).into_iter().collect() }
-
-#[cfg(target_arch = "x86_64")]
-fn printed(fs: Vec<ir::Func>, names: &[Vec<String>], state: i64, wide: bool) -> R<Vec<Code>> {
     let mut fs = each(fs, wide, |f| f.simplify(state)).into_iter().collect::<R<Vec<_>>>()?;
     let own: std::collections::HashMap<&str, usize> = names.iter().enumerate().filter_map(|(k, n)| Some((n.first()?.as_str(), k))).collect();
     ir::Func::spare(&mut fs, |k, name| own.get(names[k].get(name as usize + 1)?.as_str()).copied());
