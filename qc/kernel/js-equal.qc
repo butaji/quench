@@ -9,7 +9,7 @@
 (define (num-seq a b)
   (if (if (int? a) (int? b) #f) (%eq? a b) (bool (%feq (tofloat a) (tofloat b)))))
 (define (js-seq a b) (if (if (int? a) (int? b) (atom? b)) (%eq? a b) (js-seq-any a b)))
-(define (js-seq-any a b) (cond ((obj? a) (%eq? a b)) ((if (num? a) (num? b) #f) (num-seq a b)) ((big? a) (big-same a b)) (else (%eq? (flat a) (flat b)))))
+(define (js-seq-any a b) (cond ((if (%eq? (%kind a) (quote sym)) (%eq? (%kind b) (quote sym)) #f) (%eq? a b)) ((obj? a) (%eq? a b)) ((if (num? a) (num? b) #f) (num-seq a b)) ((big? a) (big-same a b)) (else (%eq? (flat a) (flat b)))))
 (define (js-eq a b)
   (cond ((if (num? a) (num? b) #f) (num-seq a b)) ((if (obj? a) (obj? b) #f) (%eq? a b)) (else (js-eq-obj a b))))
 (define (js-eq-obj a b)

@@ -89,6 +89,8 @@
              (fn (env) (let* ((w (env-up env h)) (o (env-get w 0))) (if (with-has? o name) o (outer (env-out w)))))))
           ((%null? r) (let ((rm (sc-realm sc))) (fn (env) (if (global-bound? name (realm-here rm)) (quote global) (quote ())))))
           (else (cx-const (quote ()))))))
+(sig ref-fixed? (-> (Tree Scope) Truth))
+(define (ref-fixed? t sc) (if (%eq? (tag t) (quote Ident)) (let ((r (resolve (name-of (kid t 1)) sc))) (if (%null? r) #f (not (ref-with? r)))) #f))
 (define (ref-get name sc)
   (let ((g (cx-bind-get name sc)) (strict (strict? sc))) (fn (env b) (if (ref-unbound-base? b) (g env) (with-get b name strict)))))
 (define (ref-put name sc)
