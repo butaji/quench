@@ -1,0 +1,28 @@
+# workspace
+name = "gateway"
+version = "2.4.1"
+edition = 2024
+private = true
+
+[scripts]
+build = "tsc -p ."
+test = "vitest run"
+
+[server]
+port = 8_080
+timeouts = { connect = 1.5, read = 30, write = 30 }
+hosts = ["a.example.com", "b.example.com"]
+
+[server.tls]
+enabled = false
+versions = [1.2, 1.3]
+
+[[targets]]
+name = "edge"
+regions = ["fra", "iad", "sin"]
+
+[[targets]]
+name = "node"
+regions = []
+[targets.limits]
+memory = 512
