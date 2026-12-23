@@ -395,7 +395,7 @@
           ((if (%eq? t (quote ClassDecl)) (%null? (kid (kid d 1) 1)) #f) (default-class d))
           ((%eq? t (quote Empty)) (quote ()))
           (else d))))
-(define (default-str) (%cons (quote str) (str-codes "*default*" 0)))
+(define (default-str) (list (quote str) "*default*"))
 (define (default-var x) (list (quote VarDecl) (quote let) (list (list (quote Declarator) (default-str) x))))
 (define (tree-named t)
   (if (pair? t) (%cons (%car t) (%cons (default-str) (if (pair? (%cdr t)) (%cdr (%cdr t)) (quote ())))) t))

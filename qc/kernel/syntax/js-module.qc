@@ -1,4 +1,4 @@
-(define (str-in? s xs) (if (%null? xs) 0 (if (same-list? s (%car xs)) 1 (str-in? s (%cdr xs)))))
+(define (str-in? s xs) (if (%null? xs) 0 (if (str-is? s (word-text (%car xs))) 1 (str-in? s (%cdr xs)))))
 
 (define (module-name t)
   (if (tk? t (quote <string>))

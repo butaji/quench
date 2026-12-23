@@ -3,7 +3,7 @@
 (sig ee-directive (-> (Expr (seq Stmt)) int))
 (define (ee-super? x) (match x ((Super) 1) (else 0)))
 (define (ee-has-priv? s pss) (if (%null? pss) 0 (if (mem? s (%car pss)) 1 (ee-has-priv? s (%cdr pss)))))
-(define (ee-priv s cx) (if (ee-has-priv? (ee-sym s) (ee-privs cx)) 0 (js-error (quote Private-name-not-declared))))
+(define (ee-priv s cx) (if (ee-has-priv? (word-text s) (ee-privs cx)) 0 (js-error (quote Private-name-not-declared))))
 (define (ee-both a b cx) (begin (ee-expr a cx) (ee-expr b cx)))
 (define (ee-expr-node x cx)
   (match x
@@ -18,12 +18,12 @@
     ((Cond test yes no) (begin (ee-expr test cx) (ee-expr yes cx) (ee-expr no cx)))
     (else (ee-expr-node2 x cx))))
 (define (ee-ident-expr name cx)
-  (if (if (ee-in-field cx) (%eq? (ee-sym name) (quote arguments)) 0) (js-error (quote arguments-in-class-field-or-static-block)) (if (ee-reserved? (ee-sym name) cx) (js-error (quote Reserved-word-as-identifier)) 0)))
+  (if (if (ee-in-field cx) (%eq? (word-text name) (quote arguments)) 0) (js-error (quote arguments-in-class-field-or-static-block)) (if (ee-reserved? (word-text name) cx) (js-error (quote Reserved-word-as-identifier)) 0)))
 (define (ee-call-expr callee args cx)
   (if (ee-super? callee) (if (ee-super-call cx) 0 (js-error (quote Super-call-outside-constructor))) (ee-expr callee cx))
   (ee-exprs args cx))
 (define (ee-meta-expr name cx)
-  (if (%eq? (ee-sym name) (quote new.target)) (if (ee-in-fn cx) 0 (js-error (quote new.target-outside-function))) 0))
+  (if (%eq? (word-text name) (quote new.target)) (if (ee-in-fn cx) 0 (js-error (quote new.target-outside-function))) 0))
 (define (ee-expr-node2 x cx)
   (match x
     ((New callee args) (begin (ee-expr callee cx) (ee-exprs args cx)))
@@ -50,7 +50,7 @@
     ((BinSteps left right) (begin (ee-steps left cx) (ee-steps right cx)))))
 (define (ee-unary op a cx)
   (begin
-    (if (%eq? (ee-sym op) (quote delete)) (ee-delete-check a cx) 0)
+    (if (%eq? (word-text op) (quote delete)) (ee-delete-check a cx) 0)
     (ee-expr a cx)))
 (define (ee-delete-check a cx)
   (match a
@@ -65,11 +65,11 @@
           (else 0))))
 (define (ee-priv-key k cx)
   (match k
-    ((Text bs) (ee-priv (str-bytes bs) cx))
+    ((Text name) (ee-priv (Word name) cx))
     (else 0)))
 (define (ee-pat x cx)
   (match x
-    ((Bound bs) (ee-bind (str-bytes bs) cx))
+    ((Bound name) (ee-bind (Word name) cx))
     ((IdentTarget name _) (ee-ident-target name cx))
     ((DefaultPat t v) (ee-default t v cx))
     ((DefaultTarget t v) (ee-default t v cx))
@@ -103,7 +103,7 @@
 (define (ee-opt-expr x cx) (if (%null? x) 0 (ee-expr x cx)))
 (define (ee-proto-entry? key kind)
   (match key
-    ((Text bs) (if (%eq? (ee-sym (str-bytes bs)) (quote __proto__)) (%eq? (ee-sym kind) (quote init)) 0))
+    ((Text name) (if (%eq? name (quote __proto__)) (%eq? (word-text kind) (quote init)) 0))
     (else 0)))
 (define (ee-props xs cx n)
   (if (%null? xs) n
@@ -116,7 +116,7 @@
            (ee-prop-value value kind cx)
            (ee-props (%cdr xs) cx (if (ee-proto-entry? key kind) (%add n 1) n)))))))
 (define (ee-prop-value value kind cx)
-  (if (if (%eq? (ee-sym kind) (quote shorthand)) (ee-assign? value) 0)
+  (if (if (%eq? (word-text kind) (quote shorthand)) (ee-assign? value) 0)
       (js-error (quote Cover-initialized-name-not-a-pattern))
       (ee-expr value cx)))
 (define (ee-assign? e) (match e ((Assign _ _ _ _) 1) (else 0)))
@@ -129,7 +129,7 @@
         (else 0))))
 (define (ee-directive e rest)
   (match e
-    ((Str w p) (if (%eq p 0) (if (same-list? (%cdr w) USE-STRICT) 1 (ee-use-strict? rest)) 0))
+    ((Str w p) (if (%eq p 0) (if (use-strict? (word-text w)) 1 (ee-use-strict? rest)) 0))
     ((Seq items) (if (ee-lone-str? items) (ee-use-strict? rest) 0))
     (else 0)))
 (sig ee-lone-str? (-> ((seq Expr)) int))
@@ -167,7 +167,7 @@
 (define (ee-member-def m cx)
   (match m
     ((StaticBlock _ _ body _ _) (ee-static-block body cx))
-    ((MemberDef kind key value _ kk) (ee-member-value (ee-sym kind) key value kk cx))))
+    ((MemberDef kind key value _ kk) (ee-member-value (word-text kind) key value kk cx))))
 (define (ee-member-value kind key value kk cx)
   (cond ((%eq? kind (quote field)) (begin (ee-key key kk cx) (ee-opt-expr value (ee-field-cx cx))))
         (else (begin (ee-key key kk cx) (if (%null? value) 0 (ee-method value cx 0))))))
@@ -180,7 +180,7 @@
     (else 0)))
 (define (ee-class-body name super ctor members privs cx)
   (let* ((scx (ee-cx-strict cx))
-         (pcx (ee-with-privs scx (map ee-sym privs)))
+         (pcx (ee-with-privs scx (map word-text privs)))
          (derived (if (%null? super) 0 1)))
     (if (ee-name-bad? name 1) (js-error (quote Eval-or-arguments-as-class-name)) 0)
     (ee-opt-expr super scx)
@@ -198,7 +198,7 @@
       (begin
         (match (%car xs)
           ((ExpSpec local _)
-           (if (if (nm-has? vars (ee-sym local)) 0 (if (nm-has? lex (ee-sym local)) 0 1)) (js-error (quote Export-of-undeclared-binding)) 0)))
+           (if (if (nm-has? vars (word-text local)) 0 (if (nm-has? lex (word-text local)) 0 1)) (js-error (quote Export-of-undeclared-binding)) 0)))
         (ee-spec-locals (%cdr xs) lex vars))))
 (define (goal-module? g) (match g ((Named name) (%eq? name (quote module))) (else 0)))
 (define (eval-strict? ev) (match ev ((Eval strict _ _ _ _ _) strict)))

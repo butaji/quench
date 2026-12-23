@@ -69,7 +69,6 @@
 (sig kids (-> (Tree int) (seq Tree)))
 (sig tag (-> (Tree) sym))
 (sig leaf-sym (-> (Tree) sym))
-(sig codes-back (-> ((seq Tree) (seq int)) (seq int)))
 (sig str-node? (-> (Tree) Truth))
 (sig flag? (-> (Tree) Truth))
 (sig ident? (-> (Tree sym) Truth))
