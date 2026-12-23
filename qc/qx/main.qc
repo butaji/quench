@@ -355,11 +355,17 @@
             (let* ((_ (judged! f)) (v (qc-value (program-files f) (drop ws 1)))) (if (head-is? v (quote error)) (fail (%sys-text (%cdr v))) (out (%sys-show v))))
             (begin (judged-with! (cat (list "x." (%sys-text (lang-of f)))) (lower-ahead (%sys-text (lang-of f)))) (say-value (value-of (quote native) (%cons (main-image (%sys-text (lang-of f))) ws) 0)))))))
 
+(define (host-exe)
+  (let ((arch (%sys-read "/proc/sys/kernel/arch")) (beside (cat (list (dir-of (EXE)) "quench"))))
+    (if (%null? arch) beside
+        (let* ((target (cat (list (text-in (lines-of arch) 0) "-unknown-linux-musl"))) (into (cat (list (dir-of (EXE)) "..")))
+               (n (%sys-run (list (list (in-root "/") "cargo" "build" "--release" "--quiet" "--bin" "quench" "--target" target "--target-dir" into)) 600000)))
+          (if (= (%sys-result 0 0) 0) (cat (list into "/" target "/release/quench")) (fail (cat (list "no host for " target ": " (%sys-result 0 3)))))))))
 (define (cmd-build ws)
   (let* ((t0 (%sys-clock)) (langs (map (fn (l) (list (spaced (%cdr l)) (%sys-text (%car l)))) (keep (fn (l) (not (%eq? (%car l) (quote qc)))) (LANGS)))) (o (if (%null? ws) (in-root "target/quench") (%car ws))))
     (begin (let ((names (map (fn (l) (%car (%cdr l))) langs)))
              (judged-all! (app (map (fn (n) (%symcat "x." n)) names) (TOOL-PROGRAMS)) (app (concat-map table-ahead names) (concat-map lower-ahead names))))
-           (let ((r (pack! o (cat (list (dir-of (EXE)) "quench")) (map (fn (l) (%cons (%car l) (program-images (%car (%cdr l))))) langs)))) (if (%eq? r 0) 0 (fail (%sys-text r))))
+           (let ((r (pack! o (host-exe) (map (fn (l) (%cons (%car l) (program-images (%car (%cdr l))))) langs)))) (if (%eq? r 0) 0 (fail (%sys-text r))))
            (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
 (define (cmd-show ws)
   (cond ((%null? ws) (show-program ws)) ((%eq? (%car ws) "zero") (show-zero)) ((%eq? (%car ws) "copies") (show-copies)) ((%eq? (%car ws) "reach") (show-reach (%cdr ws)))

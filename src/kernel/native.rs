@@ -354,14 +354,43 @@ pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, St
 
 /// Runs IMAGE, prints its value as SAY makes it a text, and ends the process. The system takes the memory back in one step, so nothing is unmapped here.
 pub fn run_and_leave(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> String {
-    let ran = run_with(args, move || {
+    let run = move || -> Result<Done, String> {
         let Done(m, w) = run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 })?;
         let said = say(W(w)).inspect_err(|_| stop_helper());
         std::mem::forget(m);
         print!("{}", said?);
         leave(0)
-    });
-    ran.err().unwrap_or_default()
+    };
+    #[cfg(target_os = "linux")]
+    return deep(move || { super::sys::set_args(&args); run().err().unwrap_or_default() });
+    #[cfg(not(target_os = "linux"))]
+    run_with(args, run).err().unwrap_or_default()
+}
+
+/// RUN on a stack of its own with STACK_BYTES of room, as a thread would have it, on the thread that is here already.
+#[cfg(target_os = "linux")]
+fn deep(run: impl FnOnce() -> String) -> String {
+    extern "C" fn call<F: FnOnce() -> String>(at: *mut (Option<F>, String)) { let at = unsafe { &mut *at }; if let Some(run) = at.0.take() { at.1 = run() } }
+    let bytes = STACK_BYTES.min(super::mem::room() as usize) & !(PAGE - 1);
+    let p = unsafe { libc::mmap(std::ptr::null_mut(), bytes, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | libc::MAP_STACK, -1, 0) };
+    if p == libc::MAP_FAILED { return format!("no room for the stack: {}", std::io::Error::last_os_error()) }
+    unsafe { libc::mprotect(p, PAGE, libc::PROT_NONE) };
+    let mut at = (Some(run), String::new());
+    fn entry<F: FnOnce() -> String>(_: &(Option<F>, String)) -> extern "C" fn(*mut (Option<F>, String)) { call::<F> }
+    unsafe { on_stack(p as u64 + bytes as u64, entry(&at) as usize as u64, &raw mut at as u64) };
+    at.1
+}
+
+/// Calls F with X on the stack that ends at TOP.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[unsafe(naked)]
+unsafe extern "C" fn on_stack(top: u64, f: u64, x: u64) {
+    core::arch::naked_asm!("push rbp", "mov rbp, rsp", "mov rsp, rdi", "mov rdi, rdx", "call rsi", "mov rsp, rbp", "pop rbp", "ret")
+}
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+#[unsafe(naked)]
+unsafe extern "C" fn on_stack(top: u64, f: u64, x: u64) {
+    core::arch::naked_asm!("stp x29, x30, [sp, #-16]!", "mov x29, sp", "mov sp, x0", "mov x0, x2", "blr x1", "mov sp, x29", "ldp x29, x30, [sp], #16", "ret")
 }
 
 fn stop_helper() { HELPER.with(|h| if let Ok(mut h) = h.try_borrow_mut() && let Some(h) = h.as_mut() { let _ = h.0.kill(); }) }
