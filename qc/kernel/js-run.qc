@@ -83,7 +83,7 @@
 (define (js-script-by ready parse parsed path tree top) (-> (RunRec (-> (sym sym Goal) ParseOut) ParseOut sym (-> () ParseOut) Scope) Said)
   (let* ((body (body-of parsed)) (vars (first-vars body)) (callers (callers-of parsed))
          (fixed (if (%eq? callers 0) (fixed-fns body top) (quote ())))
-         (rows (rows-new fixed)) (lex (script-lex body)) (table (if (%le (len lex) (TBL-FIRST)) (run-lex (run-program ready)) (tbl-new (len lex)))))
+         (rows (rows-new fixed)) (lex (script-lex body)) (table (if (%null? lex) (run-lex (run-program ready)) (tbl-new (len lex)))))
     (js-run-with ready (JSProgram rows (callers-parse callers parse) path table)
       (fn () (begin (script-run (run-prim ready) top (body-of (tree)) (quote ()) callers vars fixed rows table lex #t) (quote ()))))))
 (define (js-ready parse) (-> ((-> (sym sym Goal) ParseOut)) (new RunRec))
