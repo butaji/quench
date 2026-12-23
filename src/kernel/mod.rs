@@ -90,14 +90,6 @@ fn needs_literal(s: &str) -> bool {
 
 fn float_text(f: f64) -> String { if f.is_infinite() { format!("{:?}e999", f.signum()) } else { format!("{f:?}") } }
 
-/// The decimal text of N, in the end of ROOM.
-pub fn digits(n: i64, room: &mut [u8; 20]) -> &[u8] {
-    let (mut u, mut i) = (n.unsigned_abs(), room.len());
-    loop { i -= 1; room[i] = b'0' + (u % 10) as u8; u /= 10; if u == 0 { break } }
-    if n < 0 { i -= 1; room[i] = b'-' }
-    &room[i..]
-}
-
 pub fn show(w: W) -> String { let mut s = String::new(); write_w(w, false, &mut s); s }
 
 pub fn write(w: W) -> String { let mut s = String::new(); write_w(w, true, &mut s); s }
@@ -116,7 +108,7 @@ struct Writer<'a> { out: &'a mut String, readable: bool, kept: &'a [String], lab
 impl Writer<'_> {
     fn go(&mut self, w: W) {
         use std::fmt::Write;
-        if w.is_small() { return self.out.extend(digits(w.small_of(), &mut [0; 20]).iter().map(|&c| c as char)) }
+        if w.is_small() { let _ = write!(self.out, "{}", w.small_of()); return }
         if w.is_float() { return self.out.push_str(&float_text(w.as_float())) }
         if w == W::FALSE || w == W::TRUE { return self.out.push_str(if w == W::TRUE { "#t" } else { "#f" }) }
         if !w.is_ptr() { return self.out.push_str("()") }

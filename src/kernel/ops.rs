@@ -95,7 +95,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-parse", super::sys::parse),
     ("%sys-eval", super::sys::eval),
     ("%sys-value", super::sys::value),
-    ("%sys-text", |m, a| if a[0].is_small() { m.alloc_str(super::digits(a[0].small_of(), &mut [0; 20])) } else { m.alloc_str(show(a[0]).as_bytes()) }),
+    ("%sys-text", |m, a| m.alloc_str(super::show(a[0]).as_bytes())),
     ("%sys-set-args", |_, a| {
         super::sys::set_args(&super::items(a[0]).into_iter().map(super::show).collect::<Vec<_>>());
         Ok(W::ZERO)
@@ -189,22 +189,19 @@ fn kind(m: &Mem, w: W) -> usize {
     }
 }
 
-const MASK: u64 = (1 << 47) - 1;
-
-/// The hash of the string W, kept in it: the static strings of an image are hashed as it is made.
-pub fn hash_text(w: W) -> u64 {
-    let h = mem::get(w, STR_HASH).payload();
-    if h != 0 { return h }
-    let bytes = mem::str_bytes(w);
-    let h = (mix(bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h: u64, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))) & MASK).max(1);
-    // The top byte of the hash word is the string's ASCII fact (qc/kernel/lib/u16.qc str-fact-at).
-    mem::set(w, STR_HASH, W(W::uint(h).0 & !(0xff << 56) | u64::from(bytes.is_ascii()) << 56));
-    h
-}
-
 fn hash(m: &Mem, w: W) -> u64 {
+    const MASK: u64 = (1 << 47) - 1;
     if let Some(i) = m.int(w) { return mix(i as u64) & MASK }
-    if m.is(w, K_STR) { return hash_text(w) }
+    if m.is(w, K_STR) {
+        let h = mem::get(w, STR_HASH).payload();
+        if h != 0 { return h }
+        let bytes = mem::str_bytes(w);
+        let h = (mix(bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h: u64, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))) & MASK).max(1);
+        let ascii = u64::from(bytes.is_ascii());
+        // The top byte of the hash word is the string's ASCII fact (qc/kernel/lib/u16.qc str-fact-at).
+        mem::set(w, STR_HASH, W(W::uint(h).0 & !(0xff << 56) | ascii << 56));
+        return h;
+    }
     if w.is_float() { return mix(if w.as_float() == 0.0 { 0 } else { w.0 }) & MASK }
     if w.is_ptr() { mix(m.region_offset(w.payload())) & MASK } else { 0 }
 }
