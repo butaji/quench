@@ -12,7 +12,7 @@
     ((CacheEdit _ _ cmd)
      (list (quote sh) (quote -c)
            (cat (list (quote "R=$(pwd); T=$(mktemp -d); cp -r qc $T/ && mkdir -p $T/target && ln -s $R/target/qx-image $T/target/qx-image && ln -s $R/target/qx-expand $T/target/qx-expand && ln -s $R/target/qx-slow $T/target/qx-slow && cd $T && ")
-                      cmd (quote " && printf 'print(\"hi\", 1+2)\\n' > p.lua && ") (qx) (quote " show image p.lua >/dev/null; s=$?; cd $R; rm -rf $T; exit $s")))))))
+                      cmd (quote " && printf 'print(\"hi\", 1+2)\\n' > p.lua && ") (qx) (quote " show value p.lua; s=$?; cd $R; rm -rf $T; exit $s")))))))
 (define (p1-job k)
   (list (quote sh) (quote -c)
         (cat (list (quote "T=$(mktemp -d); printf 'local s=0 for i=1,") k (quote " do s=s+i end print(s)\\n' > $T/p.lua && ") (qx) (quote " prof p1 $T/p.lua 2>&1 | grep '^total' | head -1; rm -rf $T")))))
