@@ -1,0 +1,7 @@
+(data Rec (Rec (co (block int))))
+(sig rec (-> () Rec))
+(define (rec) (%seg-ask))
+(fills note c)
+(sig note (-> ((block int) int) int))
+(define (note c v) (let ((p (match (rec) ((Rec x) x)))) (begin (%store c 0 v) (%store p 0 v))))
+(%seg-bind (Rec (%alloc 1)) (fn (u) (note (%alloc 1) 5)))

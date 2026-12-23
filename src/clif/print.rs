@@ -23,28 +23,30 @@ pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
     cranelift_native::builder().map_err(|e| e.to_string())?.finish(cranelift_codegen::settings::Flags::new(flags)).map_err(|e| e.to_string())
 }
 
+/// UNIT is (unit FUNC...), each FUNC a (func NAME SIG BLOCK...) or its text. Only a function whose text has no kept body is read and built.
 pub fn print(unit: &Datum, module: &mut Unit) -> R<Vec<(String, FuncId)>> {
-    let funcs = kids(unit, "unit")?;
-    let mut ids = Vec::with_capacity(funcs.len());
-    for &f in &funcs {
-        let items = kids(f, "func")?;
-        let [name, sig, ..] = items.as_slice() else { return Err(format!("func: {}", write(f))) };
+    let texts: Vec<String> = kids(unit, "unit")?.into_iter().map(|f| if let Datum::Sym(t) = f { t.to_string() } else { write(f) }).collect();
+    let mut ids = Vec::with_capacity(texts.len());
+    for t in &texts {
+        let head = crate::kernel::read(format!("{})", &t[..t.find(" (block").unwrap_or(t.len() - 1)]).as_bytes())?;
+        let [name, sig] = head.first().map(|h| kids(h, "func")).transpose()?.unwrap_or_default()[..] else { return Err(format!("func: {t}")) };
         let name = sym(name)?;
         ids.push((name.to_string(), module.declare(name, &signature(sig, module)?)));
     }
     let mut fctx = FunctionBuilderContext::new();
-    let mut built = Vec::with_capacity(funcs.len());
-    for (&f, &(_, id)) in funcs.iter().zip(&ids) {
-        let items = kids(f, "func")?;
+    let mut built = Vec::new();
+    for (t, &(_, id)) in texts.iter().zip(&ids) {
+        let Some(file) = module.kept(id, std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), t))? else { continue };
+        let f = crate::kernel::read(t.as_bytes())?.pop().ok_or("an empty function")?;
+        let items = kids(&f, "func")?;
         let mut func = ir::Function::with_name_signature(ir::UserFuncName::default(), signature(items[1], module)?);
         let builder = FunctionBuilder::new(&mut func, &mut fctx);
-        let mut p = Fn { builder, module, vals: HashMap::new(), blocks: HashMap::new(), dsyms: Vec::new() };
+        let mut p = Fn { builder, module, vals: HashMap::new(), blocks: HashMap::new() };
         p.body(&items[2..]).map_err(|e| format!("{}: {e}", write(items[0])))?;
-        let Fn { mut builder, dsyms, module, .. } = p;
-        module.set_data(id, dsyms);
+        let Fn { mut builder, module, .. } = p;
         builder.seal_all_blocks();
         builder.finalize(module.target_config());
-        built.push((id, func));
+        built.push((id, func, file));
     }
     module.define_all(built)?;
     Ok(ids)
@@ -166,7 +168,6 @@ struct Fn<'a, 'f> {
     module: &'a mut Unit,
     vals: HashMap<&'a str, Value>,
     blocks: HashMap<&'a str, ir::Block>,
-    dsyms: Vec<String>,
 }
 
 fn is_cold(items: &[&Datum]) -> bool {
@@ -214,8 +215,7 @@ impl<'a> Fn<'a, '_> {
         }
         if let Some(items) = list(r).filter(|l| sname(l[0]) == Some("%sym")) {
             let [_, name, off] = items.as_slice() else { return Err(format!("a symbol is (%sym NAME OFFSET): {}", write(r))) };
-            self.dsyms.push(sym(name)?.to_string());
-            let r = self.builder.func.declare_imported_user_function(UserExternalName::new(1, self.dsyms.len() as u32 - 1));
+            let r = self.builder.func.declare_imported_user_function(UserExternalName::new(1, self.module.op_id(sym(name)?)));
             let gv = self.builder.func.create_global_value(GlobalValueData::Symbol { name: ExternalName::user(r), offset: Imm64::new(int(off)?), colocated: false, tls: false });
             return Ok(self.builder.ins().symbol_value(types::I64, gv));
         }

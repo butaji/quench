@@ -328,7 +328,7 @@
               ((%eq? h (quote method)) (items-bits t (str-bits (kid t 2) acc)))
               (else (items-bits t acc))))
       acc))
-(define (str-bits s acc) (if (str? s) (%cons (%or (%car acc) (fact-bit s)) (str-note (%cdr acc) s)) acc))
+(define (str-bits s acc) (if (if (%eq? (%kind s) (quote sym)) (if (%eq? s #t) #f (not (%eq? s #f))) #f) (%cons (%or (%car acc) (fact-bit s)) (str-note (%cdr acc) s)) acc))
 (define (items-bits xs acc) (if (pair? xs) (items-bits (%cdr xs) (tree-bits (%car xs) acc)) acc))
 (define (bit-on? b m) (if (%eq? (%and b m) 0) #f #t))
 (define (facts-with seen b strip)

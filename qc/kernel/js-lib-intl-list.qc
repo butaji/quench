@@ -66,7 +66,7 @@
 (define (lf-collect rec acc)
   (let ((v (iter-step rec #f)))
     (cond ((%eq? v DONE) (rev acc))
-          ((str? v) (lf-collect rec (%cons v acc)))
+          ((str? v) (lf-collect rec (%cons (flat v) acc)))
           (else (begin (iter-close-quiet rec #f) (throw-type (quote iterable-not-string)))))))
 
 (sig lf-parts-of (-> (JSObject JSValue) (seq (pair sym (pair sym nil)))))

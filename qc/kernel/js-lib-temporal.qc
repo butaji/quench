@@ -136,7 +136,7 @@
   (match r ((Rounding u inc _) (sb-mul (sb-of inc) (sb-of (unit-ns u))))))
 (define (read-rounding v)
   (cond ((%null? v) (throw-type (quote round-needs-options)))
-        ((str? v) (Rounding (unit-of v) 1 (quote halfExpand)))
+        ((str? v) (Rounding (unit-of (flat v)) 1 (quote halfExpand)))
         (else (tm-rounding-from (options-of v)))))
 (define (tm-rounding-from o)
   (let* ((inc (read-int-option o (quote roundingIncrement) 1 1 1000000000))

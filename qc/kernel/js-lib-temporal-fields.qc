@@ -31,7 +31,7 @@
 (define (fld-eras? c) (if (%eq? c (quote iso8601)) #f (if (cal-cn? c) #f #t)))
 (define (fld-pos v) (let ((n (int-trunc v))) (if (< n 1) (throw-range (quote field-not-positive)) n)))
 (define (fld-text v)
-  (let ((p (to-primitive v (quote string)))) (if (str? p) p (throw-type (quote field-not-string)))))
+  (let ((p (to-primitive v (quote string)))) (if (str? p) (flat p) (throw-type (quote field-not-string)))))
 (define (fld-offset v) (iso-offset-ns (fld-text v)))
 (define (fld-code-number s) (+ (* 10 (- (tcode s 1) 48)) (- (tcode s 2) 48)))
 (define (fld-code v)

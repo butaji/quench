@@ -1,0 +1,7 @@
+(data Need (Need (then (-> ((block int)) Need))) (Have (n int)))
+(sig ask (-> () (block int)))
+(define (ask) (shift k (Need k)))
+(sig serve (-> (Need (block int)) int))
+(define (serve r b) (match r ((Need k) (serve (k b) b)) ((Have n) n)))
+(define (go b) (serve (reset (Have (%store (ask) 0 7))) b))
+(go (%alloc 1))

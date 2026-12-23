@@ -85,4 +85,6 @@
                     (%cons (list x v) (split-spine cx cells (%cdr bs) (%add i 1) stop now)))))))
       (quote ())))
 (define (stored-now now at v) (if (%lt at 0) now (map-put now at v)))
-(define (clean st t n) (if (%eq n 0) t (let ((t2 (simp-pass st (frames st t)))) (if (equal? t2 t) t (clean st t2 (%sub n 1))))))
+(define (clean st t n)
+  (if (%eq n 0) t
+      (let* ((f (watched st t (frames st t))) (t2 (watched st f (simp-pass st f)))) (if (equal? t2 t) t (clean st t2 (%sub n 1))))))
