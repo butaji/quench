@@ -199,7 +199,7 @@
   (let ((sh (%load c 0)) (m (%load c 2)) (i (%load c 1)))
     (cond ((same? (%load t T-SHAPE) sh)
            (cond ((%lt i 0) (field-add (cache-hit c) t k v d))
-                 ((if (%null? (%load (%load t T-SLOTS) i)) (new-index? (cache-hit c) t) #f) (set-via-meta t k v d 0))
+                 ((if (%null? (%load (%load t T-SLOTS) i)) (let ((up (%load c 3))) (new-index? (if (%null? up) (cache-hit c) up) t)) #f) (set-via-meta t k v d 0))
                  (else (slot-put (%load t T-SLOTS) i v))))
           ((not (if (%null? sh) #t (%null? m))) (field-put m t k v d))
           ((cache-full? c t) (set-index-loop t k v d 0))
