@@ -34,7 +34,7 @@ All three pass as laws today (`qx check law`). Done means **typed Jones optimal*
 - **Shared, not copied.** One `mix`, one analysis engine, one Cranelift printer, one definition of objects, calls, closures, exceptions and coroutines for JS and Lua.
 - **Facts at the edge.** A fact is proven where a value is written and trusted after that. A write that breaks it retires the code that relied on it. No checks while running.
 - **Pure, typed, fast QC only.** `qx` refuses any QC its analysis finds impure, untyped, slow or broken ([qc/kernel/LAWS.md](qc/kernel/LAWS.md)).
-- **Size limits, shrink only.** About 24,000 lines: Rust 2,000, QC about 22,000 (of it the language-neutral core 3,500). Binary size, startup and memory limits are laws in [qc/qx/quench-limits.qc](qc/qx/quench-limits.kq).
+- **Size limits, shrink only.** About 24,000 lines: Rust 2,000, QC about 22,000 (of it the language-neutral core 3,500). Binary size, startup and memory limits are laws in [qc/qx/quench-limits.qc](qc/qx/quench-limits.qc).
 
 ## Status (22 December 2026)
 
@@ -46,8 +46,8 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 | JavaScript | Parsed by a QC grammar. In the `quench` binary. 54,111 of 54,111 files of test262 pass |
 | Node.js | Run `quench` under the name `node`. Node v22.24.0's own `lib/*.js` (`tests/node`), unchanged, on the bindings in [`node/`](node): about 3,300 lines. No TLS, RSA/EC keys, HTTP/2 or native addons; a `Worker` is a process, so it shares no memory |
 | `quench` (Lua) | 10.3 MB as `qx build` writes it (5.2 MB stripped), 5.1M instructions and 12.9 MB peak memory to start an empty script (commit 06511c8b83) |
-| Speed | Correct, not tuned. About 100 to 280 times the instructions of `lua5.4` on AWFY today |
-| Code | Rust 3,904 lines, QC 50,141 lines, both shrinking to the limits |
+| Speed | Lua on 13 AWFY programs, JIT on: 0.37 to 1.70 times the CPU time of `lua5.4`, geometric mean 0.83; best storage, queens and list, worst deltablue, cd and json. CPU of the program itself: the compiler beside it is not counted (best of 3 runs, commit ab2a49cad0) |
+| Code | Rust 2,553 lines, QC 44,597 lines, both shrinking to the limits |
 
 WebAssembly and AOT executables come later.
 
@@ -113,7 +113,7 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 | [`node/`](node) | What Node's C++ gives to its JavaScript, in plain JS over one system call: files, sockets, processes, parsers, codecs, hashes. `facts.mjs` reads every number, name and option from Node's sources and the system's headers |
 | [`src/`](src) | Rust: the seeds, the kernel (reader, bytecode VM, memory, system calls), the Cranelift binding |
 | [`tests/`](tests) | The Lua suite, test262 and Node's sources |
-| [`bench/`](bench) | AWFY in Lua, primitives, the JetStream harness, TypeScript against its erased JS |
+| [`bench/`](bench) | AWFY in Lua (`bench/awfy/bundle` writes the programs to `target/awfy`), primitives, the JetStream harness, TypeScript against its erased JS |
 
 ## Contributing
 

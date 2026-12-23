@@ -28,6 +28,15 @@ over these summaries, so a new rule adds no walk. A rule is switched on only
 once every QC program in the tree passes it. The check belongs to the build: qx keeps the hash of
 (the rule files, table.qc, words.qc, facts.qc, slow.qc, the program's expansion) as a file in `target/qx-slow/` and skips programs that already passed.
 
+## Facts stand where the thing is defined
+
+A definition carries its own facts, so its name, parameters and layout are written once:
+
+- `(define (f a b) (-> (A B) R) (changes a) body)`: the type of `f` and the parameters it writes to stand between its
+  head and its body. A row on its own, `(sig f (-> (A B) R))`, is only for a name whose `define` is in another file
+  that several programs share, or that is no function.
+- `(data Def (Def (file str def-file) (size int)))`: a field may name its getter. `def-file` is defined by this row.
+
 ## Rules on
 
 | Rule | What it refuses | Fast form |
