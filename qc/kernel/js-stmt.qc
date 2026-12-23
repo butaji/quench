@@ -167,6 +167,7 @@
     (match (try-stmt (fn (e) (for-of-steps iter bind b e room labels async use in-body)) env)
       ((Went c) (if (%null? (%load in-body 0)) c (begin (iter-close iter async) c)))
       ((Broke why) (begin (if (%null? (%load in-body 0)) 0 (if (gen-return-marker? why) (iter-close iter async) (iter-close-quiet iter async))) (rethrow why))))))
+(changes for-of-steps in-body)
 (define (for-of-steps iter bind b env room labels async use in-body)
   (let ((r (begin (%store in-body 0 (quote ())) (iter-step iter async))))
     (if (%eq? r DONE) NORMAL

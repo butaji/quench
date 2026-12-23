@@ -26,6 +26,7 @@
 (define (rec-guard r xp depth this) (rec-new (%load r R-PROG) (%load r R-CO) xp depth this (%load r R-FRAMES) (%load r R-C-FNS) (%load r R-XFER)))
 (define (rec-debug r frames fns xfer) (rec-new (%load r R-PROG) (%load r R-CO) (%load r R-XP) (%load r R-DEPTH) (%load r R-THIS) frames fns xfer))
 (define (cur-co) (%load (%seg-ask) R-CO))
+(changes guarded-in v)
 (define (within rec thunk) (let ((r (guarded-in rec thunk))) (if (%eq? (%car r) OK) (%cdr r) (raise (%cdr r)))))
 (define (xp-top) (%load (%seg-ask) R-XP))
 (define (xp-wrapped? v) (if (%eq? (%kind v) (quote list)) (if (%null? v) #f (%eq? (%car v) XP-HANDLED)) #f))
