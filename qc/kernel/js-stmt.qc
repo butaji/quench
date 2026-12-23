@@ -2,7 +2,7 @@
   (let ((ns (lexical-decls ss)))
     (if (%null? ns) (cstmts (hoist-first ss) sc)
         (let* ((bs (block-binds ns)) (sc2 (bind-names bs sc)) (room (room-of bs)) (run (cstmts (hoist-block ss ss sc) sc2)))
-          (block-run room run (exit-clears ss (map sc-name bs) sc2 (inner-of sc2)))))))
+          (block-run room run (exit-clears ss (map sc-name bs) sc2))))))
 (define (cstmts ss sc) (-> ((seq Tree) Scope) (-> (Env) Completion))
   (if (if (any? using-stmt? ss) #t (not (any? lexical-stmt? ss))) (cstmts-fixed ss sc) (cstmts-live ss sc (quote ()))))
 (define (lexical-stmt? s) (not (%null? (lexical-of s))))
