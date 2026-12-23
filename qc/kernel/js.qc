@@ -32,9 +32,10 @@
          (if (if (%eq (%load s 3) (%load e 2)) (%eq? (%load s SH-PAIR) (%load e 4)) #f) 0
              (let ((t (shape-replaced (%load o T-SHAPE) (%load e 0) (%load e 2) (%load e 4))))
                (if (%null? t) (begin (js-to-dict o) (entry-copy! e (find o (%load e 0)))) (obj-shape-put o t))))))
+(define (shape-key? k) (-> (JSKey) Truth) (if (%eq? (%kind k) (quote sym)) #t (%eq? k SRC-KEY)))
 (define (grown-shape o k fl pair) (-> (JSObject JSKey int (or Getset nil)) (or Shape nil))
   (let ((s (%load o T-SHAPE)))
-    (if (dict? o) (quote ()) (if (if (%lt (shape-count s) SHAPE-MAX) (%eq? (%kind k) (quote sym)) #f) (shape-add s k fl pair) (quote ())))))
+    (if (dict? o) (quote ()) (if (if (%lt (shape-count s) SHAPE-MAX) (shape-key? k) #f) (shape-add s k fl pair) (quote ())))))
 (define (slot-add o t v) (-> (JSObject Shape JSValue) Shape)
   (let ((n (%load t 2))) (begin (slot-put (slots-room o n) n v) (obj-shape-put o t))))
 (define (add-entry o n) (-> (JSObject Entry) any)
@@ -51,7 +52,8 @@
         d)))
 (define SEQ-ONE 256)
 (define (entry-seq! o n) (let ((fl (%load o 6))) (begin (entry-put-place n (%shr fl 8)) (obj-flags-put o (%add fl SEQ-ONE)))))
-(define (dict-add o d n) (-> (JSObject Dict Entry) any) (begin (entry-seq! o n) (dict-set d (%load n 0) n)))
+(define (watched? sh) (-> (Shape) Truth) (%eq? (%load sh SH-WATCH) 1))
+(define (dict-add o d n) (-> (JSObject Dict Entry) any) (begin (if (watched? (%load o T-SHAPE)) (dict-shape! o d) d) (entry-seq! o n) (dict-set d (%load n 0) n)))
 (define (dict-add-new o d n) (-> (JSObject Dict Entry) any) (begin (entry-seq! o n) (dict-new d (%load n 0) n)))
 
 (define NULL (%cons (quote null) 0)) (define NOTNUM (%fdiv 0.0 0.0)) (define POSINF (%fdiv 1.0 0.0))
@@ -84,6 +86,7 @@
         ((bool-val? v) (quote boolean)) ((%eq? v NULL) (quote object)) ((jsym? v) (quote symbol))
         ((dda? v) (quote undefined)) ((callable? v) (quote function)) ((big? v) (quote bigint)) (else (quote object))))
 (define (mk-privkey name) (%cons (quote privkey) name))
+(define SRC-KEY (mk-privkey (quote source)))
 (define (mksym desc) (%cons (quote symbol) desc))
 
 (define (js-throw v) (-> ((or JSValue (pair Mark JSValue))) never) (raise v))

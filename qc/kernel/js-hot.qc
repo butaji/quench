@@ -18,7 +18,7 @@
   (let* ((hot (heated sc)) (was (hot-pace hot #t (quote ()))) (shell (cfn kind home params body expr? name sc)) (pace (hot-pace hot #f was)))
     (if (if (%null? hot) #t (%null? text)) (shell (quote ()))
         (match hot
-          ((Heated heat types) (if (%null? heat) (shell (quote ())) (shell (pace-set pace (warmed heat (shell (quote ())) (fn (a b c) (kept-none (fn-unit (own-node text (eval-goal sc types) FN-WAYS) kind home name (cold-sc sc)))))))))
+          ((Heated heat types) (if (if (%null? heat) #t (%lt UNIT-MOST (%byte-len text))) (shell (quote ())) (shell (pace-set pace (warmed heat (shell (quote ())) (fn (a b c) (kept-none (fn-unit (own-node text (eval-goal sc types) FN-WAYS) kind home name (cold-sc sc)))))))))
           (else (shell (quote ())))))))
 (define (hot-pace hot open? p) (-> ((or ScopeItem nil) bool (or Pace nil)) (or Pace nil))
   (if (%null? hot) (quote ()) (match hot ((Heated heat _) (if (%null? heat) (quote ()) (pace-in heat (if open? (pace-new) p)))) (else (quote ())))))
@@ -32,6 +32,7 @@
 (define (own-node text goal ways) (-> (sym Goal (seq (pair sym sym))) (or Tree nil))
   (if (%null? ways) (quote ())
       (let ((n (node-with (own-trees (%symcat (%car (%car ways)) (%symcat text (%cdr (%car ways)))) goal) text))) (if (%null? n) (own-node text goal (%cdr ways)) n))))
+(define UNIT-MOST 8192)
 (define FN-WAYS (quote (("" . "") ("(" . ")") ("({" . "})") ("(class extends Object{" . "})"))))
 (define LOOP-WAYS (quote (("()=>{" . "\n}"))))
 (define (own-trees text goal) (-> (sym Goal) (seq Tree)) (body-of ((%load (home-realm) (R-PARSE)) text "unit" goal)))
