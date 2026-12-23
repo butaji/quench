@@ -123,8 +123,6 @@
 (sig paren-expr (-> (int Token) (pair Expr Token)))
 (sig export-decl (-> (int Token) (pair Stmt Token)))
 (sig import-decl (-> (int Token) (pair Stmt Token)))
-(data (Eval list) ((Eval = eval) (strict int) (in-fn int) (super-prop int) (super-call int) (in-field int) (privs (seq sym))))
-(data (Goal bare) (Named (name sym)) (InEval (eval Eval)))
 (data (NameSet bare) (NoNames (v nil)) (Names (v (pair (pair int (pair sym bool)) (pair NameSet NameSet)))))
 (data Early (Early (strict int) (in-fn int) (super-prop int) (super-call int) (in-field int) (privs (seq (seq sym))) (labels (seq (pair sym int)))
   (can-break int) (can-continue int) (can-return int) (gen int) (async int) (module int) (frames (seq NameSet))))

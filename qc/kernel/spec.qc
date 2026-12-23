@@ -105,6 +105,9 @@
     ((%add %sub %mul %and %or %xor %shl %shr %lt %le %eq) (if (int? a) (if (int? b) (list (int-op h a b)) (quote ())) (quote ())))
     ((%div %rem) (if (int? a) (if (int? b) (if (%eq b 0) (quote ()) (list (int-op h a b))) (quote ())) (quote ())))
     ((%fadd %fsub %fmul %fdiv %flt %feq %fpow %frem) (if (float? a) (if (float? b) (list (float-op h a b)) (quote ())) (quote ())))
+    (else (host-one h a b))))
+(define (host-one h a b)
+  (case h
     ((%f2i) (if (%eq? (%kind a) (quote float)) (if (if (%flt -9223372036854775808.0 a) (%flt a 9223372036854775808.0) #f) (list (%f2i a)) (quote ())) (quote ())))
     ((%ffloor %fbits %f2sym) (if (float? a) (list (float-fn h a)) (quote ())))
     ((%neg) (if (int? a) (list (%sub 0 a)) (quote ())))
