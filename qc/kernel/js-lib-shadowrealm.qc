@@ -43,7 +43,7 @@
          (let ((text (to-string spec)))
            (if (str? name) 0 (throw-type-in r (quote not-string)))
            (let* ((out (pm-in r)) (src (import-call r (%load r (R-MAINPATH)) text (quote ()) 0)))
-             (begin (pm-then-core src (fn (ns) (sr-export r out ns (to-key name))) (fn (e) (sr-reject r out)) (quote ()) #t)
+             (begin (pm-then-core src (DirectReact (fn (ns) (sr-export r out ns (to-key name)))) (DirectReact (fn (e) (sr-reject r out))))
                     out)))))
 (define (sr-reject r out) (pm-settle out (quote rejected) (make-error (%load r (R-TYPEERRP)) (js-error-text (quote shadowrealm-failed)))))
 (define (sr-export r out ns name)
