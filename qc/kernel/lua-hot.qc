@@ -71,14 +71,12 @@
     ((Look heat tree source left path)
      (match body
        ((Written text sites sc)
-        (if (if (%eq? source (%car text)) (not (start-in? (%car (%cdr text)) path)) #f)
+        (if (if (%eq? source (%car text)) (not (mem? (%car (%cdr text)) path)) #f)
             (let* ((f (func-in tree text)) (rest (room-after f left)))
               (if (%lt 0 rest)
                   (list (quote callee) fa at (entries (inner-scope sc)) f (seen-in (Look heat tree source rest (%cons (%car (%cdr text)) path)) sites f))
                   (quote ())))
             (quote ())))))))
-(sig start-in? (-> (int (seq int)) bool))
-(define (start-in? at ps) (if (%null? ps) #f (if (%eq at (%car ps)) #t (start-in? at (%cdr ps)))))
 (define (room-after t n) (if (pair? t) (if (%lt n 1) n (room-after (%cdr t) (room-after (%car t) (%sub n 1)))) n))
 (changes sites-into prog)
 (sig sites-into (-> (Sites) Sites))
@@ -221,11 +219,10 @@
           (begin (spent heat p cold env)
                  (let ((run (%load p 0))) (if (%null? run) (walk-on heat p go cold f st next vs env) (run env (quote ()) 0 f st next vs))))))))
 
-(define (noted-new line name c) (let ((n (%alloc 3))) (begin (%store n 0 line) (%store n 1 name) (%store n 2 c) n)))
 (sig site-cache (-> (int sym Scope) Cache))
 (define (site-cache line name sc)
   (let ((hot (hot-of sc)) (c (key-cache)))
-    (if (%null? hot) c (begin (site-noted (%load (prog) S-SITES) (noted-new line name c)) c))))
+    (if (%null? hot) c (begin (site-noted (%load (prog) S-SITES) (Noted line name c)) c))))
 (changes site-noted sites)
 (define (site-noted sites n) (%store sites 0 (%cons n (%load sites 0))))
 (sig seen-at (-> (int sym Scope) (or nil Seen)))
@@ -245,7 +242,7 @@
 (define (use-key name line) (%xor (%hash name) (%mul line 1048583)))
 (define (by-cost look ns us got)
   (if (%null? ns) got
-      (let ((n (%car ns))) (by-cost look (%cdr ns) us (if (tbl-has? us (use-key (%load n 1) (%load n 0))) (ranked (cost-of look (learned (%load n 2))) n got) got)))))
+      (match (%car ns) ((Noted line name c) (by-cost look (%cdr ns) us (if (tbl-has? us (use-key name line)) (ranked (cost-of look (learned c)) (%car ns) got) got))))))
 (sig ranked (-> (int Noted (seq (pair int Noted))) (seq (pair int Noted))))
 (define (ranked cost n rs) (if (%null? rs) (list1 (%cons cost n)) (if (%le cost (%car (%car rs))) (%cons (%cons cost n) rs) (%cons (%car rs) (ranked cost n (%cdr rs))))))
 (sig cost-of (-> (Look (or nil Cache)) int))
@@ -259,10 +256,11 @@
 (sig seen-each (-> (Look (seq (pair int Noted)) (seq any)) (seq any)))
 (define (seen-each look ns got)
   (if (%null? ns) got
-      (let* ((n (%cdr (%car ns))) (c (learned (%load n 2))) (heat (look-heat look)))
-        (seen-each look (%cdr ns)
-          (if (%null? c) got
-              (%cons (list (quote seen) (%load n 0) (%load n 1) (shape-held heat c) (%load c 1) (steps-of heat (%load c 3)) (callee-of (look-after look got) (value-at c))) got))))))
+      (match (%cdr (%car ns)) ((Noted line name at)
+        (let ((c (learned at)) (heat (look-heat look)))
+          (seen-each look (%cdr ns)
+            (if (%null? c) got
+                (%cons (list (quote seen) line name (shape-held heat c) (%load c 1) (steps-of heat (%load c 3)) (callee-of (look-after look got) (value-at c))) got))))))))
 (sig look-after (-> (Look (seq any)) Look))
 (define (look-after look got) (match look ((Look heat tree source left path) (Look heat tree source (room-left got left) path))))
 (sig room-left (-> ((seq any) int) int))
