@@ -15,6 +15,7 @@
 (gc-at (fn (i) (%add (%state) (%shl i 3))))
 (gc-st (fn (i) (%word (gc-at i))))
 (gc-set (fn (i v) (%poke (gc-at i) v)))
+(gc-set-at (fn (i a) (let ((x (gc-set i a))) (gc-raw (gc-at i)))))
 (gc-fins (fn () (%peek (gc-at S-FIN-READY))))
 (gc-new-fins (fn () (%peek (gc-at S-FIN-NEW))))
 (gc-hook (fn () (%peek (gc-at S-HOOK))))
@@ -72,7 +73,7 @@
 (gc-own-lines (fn (l end) (if (%lt l end) (let ((s (%poke8 l 1))) (gc-own-lines (%add l 1) end)) 1)))
 (gc-take
  (fn (a end)
-   (let ((c (gc-set S-CURSOR a)) (l (gc-set S-LIMIT end)) (s (gc-set S-SCAN end)))
+   (let ((c (gc-set-at S-CURSOR a)) (l (gc-set-at S-LIMIT end)) (s (gc-set S-SCAN end)))
      (gc-set S-SPENT (%add (gc-st S-SPENT) (%sub end a))))))
 (gc-grow
  (fn (n a)
@@ -257,7 +258,7 @@
          (let ((c (if (%lt 0 size) (gc-weak-pairs a 1 size (%word (gc-slot a 0)) ms lo fr lines e) 0)))
            (gc-weak-clear (%add i 1) n ms lo fr lines e)))
        0)))
-(gc-point (fn () (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (let ((full (gc-set S-CURSOR (gc-st S-LIMIT))) (room (%alloc 1))) 0))))
+(gc-point (fn () (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (let ((full (gc-set-at S-CURSOR (gc-st S-LIMIT))) (room (%alloc 1))) 0))))
 (heap-pace! (fn (k) (gc-set S-PACE k)))
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes))) (gc-set S-BUDGET bytes))))
 (heap-on-ready! (fn (f) (%poke (gc-at S-HOOK) f)))

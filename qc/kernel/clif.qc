@@ -177,7 +177,6 @@
 (define (size-in cx h) (vl cx (list (quote band) (vl cx (list (quote ushr) h (k! (HDR-SIZE-SHIFT)))) (k! (HDR-SIZE-MASK)))))
 
 (define (state-word cx i) (vl cx (list (quote load) (quote i64) (TRUSTED) (list (quote %stt)) (%mul 8 i))))
-(define (UNTAG-INT) (%shl 1 (TAG-SHIFT)))
 (define (lit? n) (%eq? (%kind n) (quote int)))
 (define (header-word cx n kind)
   (if (lit? n) (k! (%or (tag-word (TAG-INT)) (%or (%shl n (HDR-SIZE-SHIFT)) kind)))
@@ -191,7 +190,7 @@
              (emit! cx (list (quote jump) (list join (shared-call cx (quote kq.refill) (list bytes)))))
              (start! cx fast (quote ()) 0)
              (emit! cx (list (quote store) (TRUSTED) next (list (quote %stt)) (%mul 8 (S-CURSOR))))
-             (emit! cx (list (quote jump) (list join (vl cx (list (quote iadd) cur (k! (UNTAG-INT)))))))
+             (emit! cx (list (quote jump) (list join cur)))
              (start! cx join (list r) 0)
              (emit! cx (list (quote store) (TRUSTED) h r 0))
              (fact! cx HDRS r h)
