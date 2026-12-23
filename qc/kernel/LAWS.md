@@ -52,7 +52,7 @@ A definition carries its own facts, so its name, parameters and layout are writt
 | repeated-call | A call that walks a list or text, made twice with the same arguments. | Bind the result once with `let`. |
 | same-in-every-pass | A loop makes a walking call whose arguments are the same in every pass. | Call it once before the loop and pass the result on. |
 | never-ends | A function that calls itself with nothing changed, or on every path. | Give it a case that ends. |
-| thrown-away | A value that is made and never read, by work without effects. | Use the value or leave the work out. |
+| thrown-away | A value that is made and never read, by work without effects. The mark `(quote apart)` at the head of a function is read by the specializer: it keeps the function a call. | Use the value or leave the work out. |
 | division-by-zero | A division by the literal 0. | Divide by something else. |
 | arity, unbound | A call with the wrong number of arguments; a name bound nowhere. | Fix the call; define the name. |
 
