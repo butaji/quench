@@ -41,7 +41,7 @@
 
 (define (eval-at goal sc) (let ((b (%alloc 2))) (begin (%store b 0 goal) (%store b 1 sc) b)))
 (define (direct-eval-value v at here)
-  (if (str? v) (match at ((EvalAt goal sc) (let ((u (parse-script (sc-realm sc) (flat v) goal))) (eval-script (%car u) (callers-sc (%cdr u) (reheated sc (fn () (%car (parse-script (sc-realm sc) (flat v) goal))))) here)))) v))
+  (if (str? v) (match at ((EvalAt goal sc) (let ((u (parse-script (sc-realm sc) (flat v) goal))) (eval-script (%car u) (callers-sc (%cdr u) (reheated sc (flat v))) here)))) v))
 (define (indirect-eval-value v at) (direct-eval-value v at (no-env)))
 (define (direct-eval-node? n)
   (if (tree-node? n) (if (%eq? (tag n) (quote Call)) (ident? (kid n 1) (quote eval)) #f) #f))

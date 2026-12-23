@@ -1,0 +1,6 @@
+(define (kept n l) (if (%eq n 0) l (kept (%sub n 1) (%cons n l))))
+(define (dropped n l) (if (%eq n 0) (%car l) (begin (%cons n n) (dropped (%sub n 1) l))))
+(define (main)
+  (let ((l (kept 100000 (quote ()))))
+    (begin (heap-cap! 16777216) (heap-budget! 268435456) (%eq (dropped 3000000 l) 1))))
+(main)
