@@ -1,7 +1,7 @@
 (data RawWalk (RawWalk (dirty (seq int) walk-dirty) (pars (seq RawPar) walk-pars) (hits (seq RawHit) walk-hits) (raws (seq int) walk-raws)))
 (data RawPar (RawPar (fid int par-fid) (p int par-p)))
 (data RawHit (RawHit (s int hit-s) (x int hit-x)))
-(define ARITH-OPS (tbl-set-of (quote (%add %sub %mul %and %or %xor %shl %shr))))
+(define ARITH-OPS (tbl-set-of (ops-giving OPS (quote (add sub mul and or shl shr)))))
 (define DEREF-OPS (tbl-set-of (quote (%peek %word %poke %peek8 %poke8 %madvise))))
 (define (fact-cc f) (%car f))
 (define (fact-by f) (%car (%cdr f)))
