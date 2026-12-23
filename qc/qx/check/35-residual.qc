@@ -110,7 +110,7 @@
                             (let ((v (if (if (%eq (%symbyte s d) 48) (%eq (%symbyte s (%add d 1)) 120) 0)
                                          (finish s (hex-run s (%add d 2) 0) (%add d 2))
                                          (finish s (dec-run s d 0) d))))
-                              (if (%eq? v (quote bad)) v (if neg (%neg v) v))))))))
+                              (if (%eq? v (quote bad)) v (if neg (%sub 0 v) v))))))))
              (fn (x) (lit x))))
           (09-five-arguments 5 25
            (let ((loop (fn (a b c d e) (if (%lt a 1) (%add b (%add c (%add d e))) (loop (%sub a 1) c d e (%add b a)))))) (fn (x) (loop x 1 2 3 4))))

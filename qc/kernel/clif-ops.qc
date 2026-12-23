@@ -200,7 +200,6 @@
     (%cons (quote %xor) (fn (cx a b as name) (int2 cx a b (fn (x y) (vl cx (list (quote bxor) x y))))))
     (%cons (quote %shl) (fn (cx a b as name) (int2 cx a b (fn (x y) (vl cx (list (quote ishl) x y))))))
     (%cons (quote %shr) (fn (cx a b as name) (int2 cx a b (fn (x y) (vl cx (list (quote sshr) x y))))))
-    (%cons (quote %neg) (fn (cx a b as name) (raw-int cx (vl cx (list (quote ineg) (int-of cx a))))))
     (%cons (quote %fadd) (fn (cx a b as name) (flt2 cx a b (quote fadd))))
     (%cons (quote %fsub) (fn (cx a b as name) (flt2 cx a b (quote fsub))))
     (%cons (quote %fmul) (fn (cx a b as name) (flt2 cx a b (quote fmul))))
