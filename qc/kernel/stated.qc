@@ -10,6 +10,7 @@
   (if (pair? e)
       (case (%car e)
         ((lits) (lits-of cx (%cdr e) NONE))
+        ((typed) (term-fact cx (part e 1) (part e 2)))
         ((but) (but-of cx (%cdr e) (fact (SYM) MOST LEAST)))
         ((or) (any-shape cx (%cdr e) NONE))
         ((block) (block-shape cx e))
