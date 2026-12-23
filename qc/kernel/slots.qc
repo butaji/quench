@@ -115,7 +115,6 @@
                       ((not (cr-back? loop back)) 0)
                       ((not (cr-quiet? loop (cadr b))) 0)
                       ((not (%eq (occ p b) 2)) 0)
-                      ((not (%eq (occ x t) 3)) 0)
                       ((not (%eq (cr-calls loop t) 2)) 0)
                       ((not (%eq (len near) 3)) 0)
                       ((not (ls-final-room? s p slot near)) 0)
