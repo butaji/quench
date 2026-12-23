@@ -181,7 +181,8 @@
 (define (find-def needle files)
   (if (%null? files) #f
       (let* ((t (%sys-read (%car files))) (at (if (%null? t) -1 (%find t needle 0))))
-        (if (< at 0) (find-def needle (%cdr files)) (cat (list (%car files) ":" (itos (+ 1 (newlines t (if (= (%symbyte needle 0) 10) (+ at 1) at) 0 0)))))))))
+        (if (< at 0) (find-def needle (%cdr files)) (cat (list (from-root (%car files)) ":" (itos (+ 1 (newlines t (if (= (%symbyte needle 0) 10) (+ at 1) at) 0 0)))))))))
+(define (from-root f) (let ((r (in-root ""))) (if (starts? r f) (%slice f (%byte-len r) (%byte-len f)) f)))
 (define (newlines t at i n) (if (= i at) n (newlines t at (+ i 1) (if (= (%symbyte t i) 10) (+ n 1) n))))
 (define (lang-row lang)
   (case lang
