@@ -114,7 +114,8 @@
  (S-OLD 42)
  (S-OLD-AT 43)
  (S-OLD-NEW 44)
- (STATE-WORDS 45)
+ (S-YOUNG-SPENT 45) ; allocated since the last full collection
+ (STATE-WORDS 46)
 (F-INT 1)
 (F-FLOAT 2)
 (F-BLOCK 3)

@@ -36,9 +36,10 @@
 (gc-due (fn () (let ((all (%lt (gc-st S-MINORS) 1)) (c (gc-collect))) (if (if all 1 (%null? (gc-fins))) 1 (let ((a (gc-set S-MINORS 0)) (d (gc-collect))) 1)))))
 (gc-ready (fn (due) (let ((p (if (%eq (gc-st S-PROBED) 1) (let ((x (gc-set S-PROBED 2))) (gc-run (gc-on-probe))) 0))) (if (if (%eq due 0) (%null? (gc-fins)) #f) 0 (gc-run (gc-hook))))))
 (gc-run (fn (h) (if (%ptr? h) (h) 0)))
+;; The room at hand went back to the scan when the search began, so it counts as full: else its lines are given out twice.
 (gc-spent
  (fn (n)
-   (let ((h (gc-no-room)))
+   (let ((h (gc-no-room)) (full (gc-set-at S-CURSOR (gc-st S-LIMIT))))
      (if (%ptr? h) (let ((a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0))) (h n))
          (gc-set S-IN-REFILL 2)))))
 (gc-lines-full (fn (e) (%mul e 1103823438081)))
@@ -90,7 +91,7 @@
 (gc-collect
  (fn ()
    (let ((lo (gc-st S-HEAP-LO)) (fr (gc-st S-FRONTIER)) (lines (gc-st S-LINES))
-         (minors (gc-st S-MINORS)) (all (%lt minors 1)) (log (%add (gc-st S-MARKS) 8)) (logged (gc-st S-LOG)) (was (gc-st S-LIVE))
+         (minors (gc-st S-MINORS)) (all (%lt minors 1)) (log (%add (gc-st S-MARKS) 8)) (logged (gc-st S-LOG))
          (e0 (%add (gc-st S-EPOCH) 1))
          (e (if all (if (%lt EPOCH-MAX e0) 1 e0) (gc-st S-EPOCH)))
          (cl (if all (gc-zero lines (gc-line fr)) (gc-big-free log logged)))
@@ -112,7 +113,7 @@
          (wcz (gc-zero fr (gc-rec fr (%word fr))))
          (wcl (gc-weak-clear 0 (%word (gc-weak-cnt)) ms lo fr lines e))
          (own (%sub (gc-st S-LIVE) dying))
-         (alone (if all (gc-older (gc-st S-LIVE)) (gc-younger minors (gc-larger 0 (%sub (gc-st S-LIVE) was)) (gc-st S-SPENT) (gc-st S-LIVE) (gc-st S-KEPT))))
+         (alone (if all (gc-older (gc-st S-LIVE)) (gc-younger minors (%add (gc-st S-YOUNG-SPENT) (gc-st S-SPENT)) (gc-st S-LIVE) (gc-st S-KEPT))))
          (sb (gc-set S-BUDGET (if (%eq alone 0) (gc-larger (gc-young-room own (gc-st S-FLOOR)) (if (%eq (gc-st S-MINORS) 0) (gc-rest-room own (gc-st S-KEPT)) 0)) (gc-full-room own (gc-st S-FLOOR)))))
          (rel (if all (gc-release lo fr lines sb lo) 0))
          (ss (gc-set S-SPENT 0))
@@ -131,16 +132,16 @@
 ;; A full collection that follows young ones waits until the heap has the size that full collections alone would give it.
 (gc-rest-room (fn (live kept) (%sub (%add kept (gc-full-room kept (gc-st S-FLOOR))) live)))
 ;; Both say whether the next collection is a full one with the room of a full one. That is so for a while, twice as long each time,
-;; after a young collection that did not pay. Full collections alone trace KEPT per ROOM; young ones trace what is new, once when
+;; when the young ones since the last full one did not pay. Full collections alone trace KEPT per ROOM; young ones trace what is new, once when
 ;; it is young and again in the full collections its growth brings about: they pay when grown / spent < kept / (room + kept).
 (gc-younger
- (fn (minors grown spent live kept)
-   (if (%lt (%mul (%shr spent 10) (%shr kept 10)) (%mul (%shr grown 10) (%shr (%add kept (gc-full-room kept (gc-st S-FLOOR))) 10)))
+ (fn (minors spent live kept)
+   (if (%lt (%mul (%shr spent 10) (%shr kept 10)) (%mul (%shr (gc-larger 0 (%sub live kept)) 10) (%shr (%add kept (gc-full-room kept (gc-st S-FLOOR))) 10)))
        (let ((n (gc-larger 1 (gc-smaller DULL-MOST (%mul 2 (gc-st S-DULL))))) (x (gc-set S-DULL n)) (y (gc-set S-ALONE n)) (z (gc-set S-MINORS 0))) 0)
-       (let ((x (gc-set S-DULL 0)) (y (gc-set S-MINORS (if (%lt (%add kept (gc-larger YOUNG-ROOM (%shr (%mul kept (gc-st S-PACE)) 1))) live) 0 (%sub minors 1))))) 0))))
+       (let ((x (gc-set S-DULL 0)) (s (gc-set S-YOUNG-SPENT spent)) (y (gc-set S-MINORS (if (%lt (%add kept (gc-larger YOUNG-ROOM (%shr (%mul kept (gc-st S-PACE)) 1))) live) 0 (%sub minors 1))))) 0))))
 (gc-older
  (fn (kept)
-   (let ((k (gc-set S-KEPT kept)) (n (gc-st S-ALONE)))
+   (let ((k (gc-set S-KEPT kept)) (y (gc-set S-YOUNG-SPENT 0)) (n (gc-st S-ALONE)))
      (if (%lt 0 n) (let ((x (gc-set S-ALONE (%sub n 1))) (y (gc-set S-MINORS 0))) 1)
          (let ((y (gc-set S-MINORS MINORS-MOST))) 0)))))
 (gc-big-free
