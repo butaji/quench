@@ -79,7 +79,7 @@
 
 (define (searchers-table)
   (let ((t (mktable)))
-    (begin (fill-items t (list3 (native (fn (this xs) (preload-searcher xs this))) (native (fn (this xs) (lua-searcher xs this))) (native (fn (this xs) (c-searcher xs this)))) 1)
+    (begin (fill-items t (list3 (native (fn (this xs) (preload-searcher xs this))) (native (fn (this xs) (lua-searcher xs this))) (native (fn (this xs) (c-searcher xs this)))) 0)
            t)))
 (define (fill-package pkg)
   (begin (set-own pkg (quote path) PKG-PATH)

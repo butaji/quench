@@ -148,7 +148,7 @@
 (define (unpack-too-many? i e) (if (%le i e) (if (%lt i (%sub MAX64 1000000)) (%le (%add i 1000000) e) #f) #f))
 (define (not-indexable? v) (if (block? v) #f (if (str? v) #f #t)))
 (define (lib-pack xs)
-  (let ((t (mktable))) (begin (fill-items t xs 1) (set-own t (quote n) (len xs)) t)))
+  (let ((t (mktable))) (begin (set-own t (quote n) (fill-items t xs 0)) t)))
 (define (sort-less? cmp a b)
   (if (%null? cmp) (cmp-apply (quote __lt) lua-lt a b NOSITE) (truthy? (first (lib-call cmp (quote ()) (list2 a b))))))
 (define (sget t i) (index t i))
