@@ -194,9 +194,9 @@
 ;; Of two objects whose second words are equal: a text's length, a wide integer's value, a pair's first.
 (define (eq-rest cx pa pb)
   (let ((k (kind-byte cx pa)))
-    (branch-word cx (ieq cx k (kind-byte cx pb))
-      (fn () (branch-word cx (ieq cx k (k! (K-STR))) (fn () (same-bytes cx pa pb)) (fn () (as-bit cx (ieq cx k (k! (K-INT64)))))))
-      (fn () (k! 0)))))
+    (branch-word cx (ieq cx k (k! (K-STR)))
+      (fn () (branch-word cx (ieq cx (kind-byte cx pb) (k! (K-STR))) (fn () (same-bytes cx pa pb)) (fn () (k! 0))))
+      (fn () (branch-word cx (ieq cx k (k! (K-INT64))) (fn () (as-bit cx (ieq cx (kind-byte cx pb) (k! (K-INT64))))) (fn () (k! 0)))))))
 (define (word1 cx p) (vl cx (list (quote load) (quote i64) (TRUSTED) p 8)))
 (define (both cx c d) (vl cx (list (quote band) c d)))
 ;; Of two words that are not both pointers and not the same: only floats can still be equal, 0 and -0.
@@ -353,8 +353,8 @@
     (begin (op-fill t (op-coded OPS)) (op-fill t (op-arith)) (op-fill t (op-mem)) (op-fill t (op-cmp)) (op-fill t (op-sys)) (op-fill t (op-str)) (op-fill t (op-bytes)) t)))
 (define (str-guard cx w p yes no)
   (branch-word cx (tagged? cx w (TAG-PTR)) (fn () (branch-word cx (ieq cx (kind-byte cx p) (k! (K-STR))) yes no)) no))
-;; An op on text takes a sym: in a proven program its word is a string, and there is nothing to ask.
-(define (text-guard cx p yes no) (if (%lt 0 (num-at cx TYPED)) (yes) (str-guard cx p p yes no)))
+;; An op on text takes a sym. In a proven program that is a string or one of #t and #f, so the word's tag tells them apart.
+(define (text-guard cx p yes no) (if (%lt 0 (num-at cx TYPED)) (branch-word cx (tagged? cx p (TAG-PTR)) yes no) (str-guard cx p p yes no)))
 (define (index-raw cx i yes no)
   (if (raw? cx i) (yes i) (if (small-word? i) (yes (%shr (%shl i 16) 16)) (branch-word cx (tagged? cx i (TAG-INT)) (fn () (yes (payload cx i))) no))))
 (define (str-in-range? cx n p) (vl cx (list (quote icmp) (quote ult) n (payload cx (len-word cx p)))))
