@@ -421,14 +421,39 @@
           (let ((g (fn (v) v))) (fn (x) (let ((b (%alloc 1))) (g x)))))
   (outer (let ((g (fn (p) 1))) (h (let ((b (%alloc 1))) (g b))))
          (let ((g (fn (v) 1))) (q (let ((b (%alloc 1))) (g b)))))))))
+(define (index-rewrites)
+  (quote (agree-local
+ ((induction
+   (let ((f (fn (i) (if (%eq? (%kind i) (quote int)) (if (%le i 7) (let ((j i)) (if (%lt j 8) (f (%add j 1)) -1)) i) 0)))) (f 0))
+   (let ((f (fn (i) (if (quote #t) (if (%le i 7) (let ((j i)) (if (quote #t) (f (%add j 1)) -1)) i) 0)))) (f 0)))
+  (float-entry
+   (let ((f (fn (i) (if (%eq? (%kind i) (quote int)) 7 8)))) (f 0.5))
+   (let ((f (fn (i) (if (quote #t) 7 8)))) (f 0.5)))
+  (float-back
+   (let ((f (fn (i) (if (%eq? (%kind i) (quote int)) (f 1.5) 8)))) (f 0))
+   (let ((f (fn (i) (if (quote #t) (f 1.5) 8)))) (f 0)))
+  (bound
+   (let ((f (fn (i) (if (%le i 7) (if (%lt i 7) 1 0) 0)))) (f 7))
+   (let ((f (fn (i) (if (%le i 7) (if (quote #t) 1 0) 0)))) (f 7)))
+  (escaped
+   (let ((f (fn (i) (if (%eq? (%kind i) (quote int)) 1 0)))) (h f (f 1)))
+   (let ((f (fn (i) (if (quote #t) 1 0)))) (h f (f 1))))
+  (added-effect
+   (let ((f (fn (i) (if (%eq? (%kind i) (quote int)) 1 0)))) (f 1))
+   (let ((f (fn (i) (if (quote #t) (emit 1) 0)))) (f 1)))
+  (wrong-side
+   (let ((f (fn (i) (if (%le i 7) 0 (if (%lt i 8) 1 0))))) (f 9))
+   (let ((f (fn (i) (if (%le i 7) 0 (if (quote #t) 1 0))))) (f 9)))))))
 (define (agree-laws img)
   (let* ((right (right-rewrites)) (wrong (app (items-in identity (wrong-rewrites-1)) (app (items-in identity (wrong-rewrites-2)) (items-in identity (wrong-rewrites-3)))))
          (pairs (app (items-in identity right) (items-in identity wrong)))
          (outs (run-jobs (list (on-image img (quote agree) (list (quote agree) pairs))
-                               (on-image img (quote agree-local) (local-rewrites)))))
+                               (on-image img (quote agree-local) (local-rewrites))
+                               (on-image img (quote agree-index) (index-rewrites)))))
          (rs (read-data (out-at outs 0))))
     (list (Law (quote agree-complete) (if (= (len pairs) (len (items-in identity rs))) #t "missing rewrite verdicts"))
           (Law (quote agree-local) (if (%eq? (out-at outs 1) "(1 0 0 0 0 0)") #t (out-at outs 1)))
+          (Law (quote agree-index) (if (%eq? (out-at outs 2) "(1 0 0 0 0 0 0)") #t (out-at outs 2)))
           (Law (quote agree-right) (agree-verdict (quote " refused: ") right rs #t))
           (Law (quote agree-wrong) (agree-verdict (quote " confirmed: ") wrong (tail-in rs (len (items-in identity right))) #f)))))
 (sig agree-verdict (-> (sym data data bool) (or bool sym)))
