@@ -136,7 +136,6 @@
   (if (re-set-match set (re-zero (%symbyte s (- i 1)))) #f
       (if (re-set-match set (re-zero (%symbyte s i))) (k i caps) #f)))
 (define (re-word-ci? c) (if (re-class? (quote word) c) 1 (if (%eq c 383) 1 (%eq c 8490))))
-(define (re-newline? c) (if (%eq c 10) 1 (%eq c 13)))
 (define (re-final-lt? s i)
   (let ((c (%symbyte s i)) (d (%symbyte s (+ i 1))))
     (cond ((< c 0) 1)
@@ -183,8 +182,8 @@
     ((ReBol) (if (= i 0) (k i caps) #f))
     ((ReEol) (if (< (%symbyte s i) 0) (k i caps) #f))
     ((ReLtEol) (if (re-final-lt? s i) (k i caps) #f))
-    ((ReMbol) (if (if (%eq i 0) 1 (re-newline? (%symbyte s (%sub i 1)))) (k i caps) #f))
-    ((ReMeol) (if (if (%lt (%symbyte s i) 0) 1 (re-newline? (%symbyte s i))) (k i caps) #f))
+    ((ReMbol) (if (if (%eq i 0) 1 (newline? (%symbyte s (%sub i 1)))) (k i caps) #f))
+    ((ReMeol) (if (if (%lt (%symbyte s i) 0) 1 (newline? (%symbyte s i))) (k i caps) #f))
     ((ReBackref set canon) (re-backref set canon s i d caps k))
     ((ReWordb want ci) (re-wordb want ci s i caps k))
     ((ReAhead want body) (re-ahead want body s i caps k))
