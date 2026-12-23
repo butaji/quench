@@ -17,7 +17,7 @@
 (define (try-handle r)
   (if (%eq? (%car r) YIELD)
       (let ((v (%car (%cdr r))) (k (%cdr (%cdr r))))
-        (shift k2 (%cons YIELD (%cons v (fn (x) (k2 (try-handle (reset (k x)))))))))
+        (let ((x (shift k2 (%cons YIELD (%cons v k2))))) (try-handle (reset (k x)))))
       r))
 
 (define (same? a b) (%eq (%addr a) (%addr b)))
