@@ -1,3 +1,4 @@
+(class symbol JSSymbol)
 (define SYM-DISPOSE (mksym (quote Symbol.dispose)))
 (define SYM-ASYNCDISPOSE (mksym (quote Symbol.asyncDispose)))
 (sig sym-for (-> (World sym) JSSymbol))
