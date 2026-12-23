@@ -267,8 +267,9 @@ pub fn ask(text: &[u8]) -> bool {
 pub fn told() -> std::io::Result<u64> {
     HELPER.with_borrow_mut(|h| {
         let Some((child, file, at)) = h else { return Ok(1) };
-        let mut span = Span { file: file.try_clone()?, at: *at, len: file.metadata()?.len() - *at };
-        if span.len < PAGE as u64 { std::thread::yield_now(); return Ok(u64::from(child.try_wait()?.is_some())) }
+        let len = file.metadata()?.len() - *at;
+        if len < PAGE as u64 { std::thread::yield_now(); return Ok(u64::from(child.try_wait()?.is_some())) }
+        let mut span = Span { file: file.try_clone()?, at: *at, len };
         let head = head(&span);
         let len = head.map_or(PAGE as u64, |h| h[10]);
         if span.len < len { return Ok(0) }

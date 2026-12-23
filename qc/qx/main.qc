@@ -248,7 +248,7 @@
   (case lang
     ((qc) (list (FILES (quote qc-parser)) (quote qc-parse)))
     ((lua) (list (FILES (quote lua-parser)) (quote lua-parse)))
-    ((js) (list (FILES (quote js-parser)) (quote js-parse)))
+    ((js) (list (FILES (quote js-parser)) (quote js-parse-whole)))
     ((js-front) (list (FILES (quote js-parser)) (quote (%cons js-parse js-regex-parse))))
     (else (fail (cat (list "no language " lang))))))
 (define (parser-ex lang root)
@@ -328,8 +328,7 @@
                (olds (keep (fn (n) (if (starts? (LOWERER-PREFIX) n) (ends? ".img" n) #f)) (map (fn (n) (%sys-text n)) (all-kids (%sys-list dir)))))
                (by (let pick ((ns olds) (b (quote ()))) (if (pair? ns) (pick (%cdr ns) (let ((n (cat (list dir (%car ns))))) (if (if (%null? b) #t (< (%sys-mtime b) (%sys-mtime n))) n b))) b)))
                (tmp (cat (list path "." (PID) ".tmp"))))
-          (begin (let* ((lower (lower-term)) (made (fn (out by) (run! (quote image) (list out (lowerer-program lower) (quote ()) by) 17))) (first (%symcat tmp ".img")))
-                   (begin (made first (if (%null? by) lower by)) (made tmp first) (%sys-remove first) (%sys-remove (%symcat first ".map"))))
+          (begin (let ((lower (lower-term))) (run! (quote image) (list tmp (lowerer-program lower) (quote ()) (if (%null? by) lower by)) 17))
                  (%sys-rename (%symcat tmp ".map") (%symcat path ".map")) (%sys-rename tmp path) path)))))
 (define (LOWERER-PREFIX) (cat (list "qx-lower." (itos (mixed (%sys-mtime (EXE)) (%sys-mtime (cat (list (dir-of (EXE)) "quench"))))) "-")))
 (define (lower-term)
