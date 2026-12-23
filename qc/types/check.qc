@@ -247,9 +247,9 @@
 (sig st-loop (-> (SEnv Stmt) Outcome))
 (define (st-loop env s)
   (match s
-    ((While c body _) (begin (st-of env c (quote ())) (flow-of env 1 (list (inside (facts env c #t) body)))))
-    ((DoWhile body c _) (let ((f (inside env body))) (begin (st-of env c (quote ())) (flow-of env 1 (list f)))))
-    ((For init c step body _)
+    ((While c body _ _) (begin (st-of env c (quote ())) (flow-of env 1 (list (inside (facts env c #t) body)))))
+    ((DoWhile body c _ _) (let ((f (inside env body))) (begin (st-of env c (quote ())) (flow-of env 1 (list f)))))
+    ((For init c step body _ _)
      (let* ((e (if (%null? init) env (for-start env init))) (in (if (%null? c) e (begin (st-of e c (quote ())) (facts e c #t)))))
        (begin (if (%null? step) 0 (begin (st-of in step (quote ())) 0)) (flow-of env 1 (list (inside in body))))))
     ((ForOf target of body await _)
