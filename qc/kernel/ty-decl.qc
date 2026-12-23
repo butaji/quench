@@ -76,7 +76,7 @@
 (define (listed! st fs) (-> (State Term) Type)
   (cond ((not (pair? fs)) (kinds! st 64)) ((head-is? (%car fs) (quote rest)) (type-of-term! st (field-term (%car fs)))) (else (let ((a (type-of-term! st (field-term (%car fs))))) (cell! st a (listed! st (%cdr fs)))))))
 (define (ctors! st cs tag written) (-> (State (seq Term) int truth) (seq Type))
-  (map (fn (c) (let ((n (ctor-named c))) (keep-type CTORS (if written n (value-named n)) (record! st n (kids-from c 1) tag)))) cs))
+  (map (fn (c) (let ((n (ctor-named c))) (keep-type CTORS (if written (%symcat (quote !) n) (value-named n)) (record! st n (kids-from c 1) tag)))) cs))
 (define (value-named n) (-> (sym) sym) (%symcat (quote =) n))
 (define (value-record? st n) (-> (State sym) truth) (pair? (tab-get (types-in st CTORS) (value-named n))))
 (define (record! st c fs tag) (-> (State sym Term int) Type)
