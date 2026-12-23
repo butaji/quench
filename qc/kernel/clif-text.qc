@@ -87,6 +87,7 @@
     ((ineg floor sqrt) (let ((x (val! c (kid a 0)))) (list op CT-SP x)))
     ((icmp fcmp) (let* ((x (val! c (kid a 1))) (y (val! c (kid a 2)))) (list op CT-SP (nm (kid a 0)) CT-SP x CT-CM y)))
     ((load) (let ((p (val! c (kid a 2)))) (list (quote load.) (nm (kid a 0)) CT-SP (flags-text (kid a 1)) CT-SP (at-text p (kid a 3)))))
+    ((uload32) (let ((p (val! c (kid a 1)))) (list (quote uload32.i64) CT-SP (flags-text (kid a 0)) CT-SP (at-text p (kid a 2)))))
     ((uload8) (let ((p (val! c (kid a 1)))) (list (quote uload8.i64) CT-SP (flags-text (kid a 0)) CT-SP (at-text p (kid a 2)))))
     ((uload32) (let ((p (val! c (kid a 1)))) (list (quote uload32) CT-SP (flags-text (kid a 0)) CT-SP (at-text p (kid a 2)))))
     ((get_pinned_reg) (list (quote get_pinned_reg.i64)))
