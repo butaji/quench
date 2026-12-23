@@ -106,3 +106,18 @@ Same terms byte for byte.
 By call sites in qc/kernel: `kid` 607, `nth` 121, `arg` 82, `len` 73 (lists), `mem?` 71, `app` 58,
 `assoc` 24, `env-box` 17, `assq`/`pos` 3, `lib-entry` 2,
 `join-text` 2 (quadratic). Each goes with its fast replacement in the same commit.
+
+# Young and full collections: why the code is as it is
+
+- `in-made?` (clif-ops.qc): A block made here with a known size: a slot below it needs no check.
+- `unfill!` (clif-ops.qc): The first store to a slot of a block made just before takes the place of the store that emptied the slot, when nothing between them can see it.
+- `fault!` (clif.qc): It never returns, so what is known of young blocks stays known.
+- `gc-turn!` (clif.qc): A block made since the last call is young: writes to it need no barrier.
+- `barrier!` (clif.qc): What the rare path needs goes through memory, so the common path moves no word into an argument register.
+- `log-body` (clif.qc): HDR-YOUNG is the high half of a header without a mark; blocks past 2^24 words never match it and are told apart here. A marked object now holds V at the address AT: a small one goes to the log and loses its mark, of a large one the slot goes, when V is young. No log is needed when the next collection is a full one.
+- `state-taken` (clif.qc): A word left here for a helper: the collector must not find it later.
+- `log!` (clif.qc): A log longer than the young room (one slot written over and over) starts again, and the next collection is a full one, which needs no log.
+- `gc-due` (heap.qc): What a finalizer can see is exact: when a young collection finds dead objects that have one, everything is collected first.
+- `gc-find` (heap.qc): takes no more of a hole than the room that is left: a taken hole counts as spent.
+- `gc-big-room` (heap.qc): A very large object gets no room beside it: small objects that stay there would leave the hole too small for the next one.
+- `gc-younger` (heap.qc): Both say whether the next collection is a full one with the room of a full one. That is so for a while, twice as long each time, after a young collection that did not pay. Full collections alone trace KEPT per ROOM; young ones trace what is new, once when it is young and again in the full collections its growth brings about: they pay when grown / spent < kept / (room + kept).
