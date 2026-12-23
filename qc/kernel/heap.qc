@@ -105,6 +105,7 @@
          (rel (gc-release lo fr (gc-line lo) sb))
          (ss (gc-set S-SPENT 0))
          (sb2 (gc-set S-BIG lo))
+         (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0))
          (sc (gc-set S-SCAN lo)))
      (gc-set S-GCS (%add 1 (gc-st S-GCS))))))
 (gc-regs
