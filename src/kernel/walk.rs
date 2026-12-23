@@ -151,15 +151,6 @@ fn call(p: &Prog, m: &Mem, fb: *mut W, n: usize) -> Result<W, String> {
     Ok(v)
 }
 
-fn arg(p: &Prog, m: &Mem, n: &N, fb: *mut W) -> Result<W, String> {
-    match n {
-        N::K(w) => Ok(*w),
-        N::L(i) => Ok(unsafe { *fb.add(*i) }),
-        N::C(i) => Ok(mem::get(unsafe { *fb.sub(1) }, CLO_CAPS + i)),
-        _ => eval(p, m, n, fb, false),
-    }
-}
-
 fn eval(p: &Prog, m: &Mem, mut n: &N, fb: *mut W, tail: bool) -> Result<W, String> {
     let at = |r: &N| match r { N::L(i) => unsafe { *fb.add(*i) }, N::C(i) => mem::get(unsafe { *fb.sub(1) }, CLO_CAPS + i), _ => unreachable!("a capture is a slot") };
     loop {
@@ -173,7 +164,7 @@ fn eval(p: &Prog, m: &Mem, mut n: &N, fb: *mut W, tail: bool) -> Result<W, Strin
                 for (j, r) in caps.iter().enumerate() { mem::set(c, CLO_CAPS + j, at(r)) }
                 return Ok(c);
             }
-            N::If(b) => n = if arg(p, m, &b[0], fb)?.truthy() { &b[1] } else { &b[2] },
+            N::If(b) => n = if eval(p, m, &b[0], fb, false)?.truthy() { &b[1] } else { &b[2] },
             N::Let(first, inits, patches, body) => {
                 let patch = || for &(c, j, s) in patches.iter() { mem::set(unsafe { *fb.add(first + c) }, CLO_CAPS + j, unsafe { *fb.add(s) }) };
                 for fns in [true, false] {
@@ -184,14 +175,14 @@ fn eval(p: &Prog, m: &Mem, mut n: &N, fb: *mut W, tail: bool) -> Result<W, Strin
             }
             N::Op(i, args) => {
                 let base = top(m);
-                for a in args.iter() { let v = arg(p, m, a, fb)?; push(m, v) }
+                for a in args.iter() { let v = eval(p, m, a, fb, false)?; push(m, v) }
                 let r = op(p, m, *i, base, args.len())?;
                 set_top(m, base);
                 return Ok(r);
             }
             N::App(ts) => {
                 let base = top(m);
-                for t in ts.iter() { let v = arg(p, m, t, fb)?; push(m, v) }
+                for t in ts.iter() { let v = eval(p, m, t, fb, false)?; push(m, v) }
                 if !tail { return call(p, m, unsafe { base.add(1) }, ts.len() - 1) }
                 unsafe { std::ptr::copy(base, fb.sub(1), ts.len()) };
                 n = &enter(p, m, fb, ts.len() - 1)?.body;
