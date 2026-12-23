@@ -37,7 +37,7 @@
 (gc-spent
  (fn (n)
    (let ((h (gc-no-room)))
-     (if (%ptr? h) (let ((a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0))) (h n))
+     (if (%ptr? h) (let ((full (gc-set-at S-CURSOR (gc-st S-LIMIT))) (a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0))) (h n))
          (gc-set S-IN-REFILL 2)))))
 (gc-used-end (fn (l) (if (%lt 0 (%peek8 l)) (gc-used-end (%add l 1)) l)))
 (gc-free-words (fn (l le) (if (%lt l le) (if (gc-blank? (%peek l)) (gc-free-words (%add l 8) le) (gc-used-next l)) le)))
