@@ -66,7 +66,7 @@
   (cond ((if (%eq? c 120) #t (%eq? c 88)) 16) ((if (%eq? c 111) #t (%eq? c 79)) 8)
         ((if (%eq? c 98) #t (%eq? c 66)) 2) (else 0)))
 (define (big-of-text s)
-  (let* ((cs (trim-codes (str-codes s 0))) (r (prefix-radix cs)))
+  (let* ((cs (trim-codes (codes-from s 0))) (r (prefix-radix cs)))
     (cond ((%null? cs) (big-zero))
           ((%lt 0 r) (big-signed-digits (drop cs 2) r 0))
           ((%eq? (%car cs) 45) (big-signed-digits (%cdr cs) 10 1))
@@ -247,7 +247,7 @@
 (define (big-and a b) (big-bitop (fn (x y) (%and x y)) a b))
 (define (big-or a b) (big-bitop (fn (x y) (%or x y)) a b))
 (define (big-xor a b) (big-bitop (fn (x y) (%xor x y)) a b))
-(define (big-low32 v) (mag-int (big-limbs (big-and v (jbig-of-int 4294967295)))))
+(define (big-low32 v) (mag-int (big-limbs (big-and v (jbig-of-int U32-MAX)))))
 (define (big-high32 v) (big-low32 (big-shr-int v 32)))
 (define (big-two64) (big-shl-int (jbig-of-int 1) 64))
 

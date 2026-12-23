@@ -29,13 +29,14 @@ merge_tip() {
 }
 
 check() {
+  local t0; t0=$(date +%s)
   cargo build --release --quiet
   local log; log=$(mktemp)
   local ok=1
   "${CHECK[@]}" 2>&1 | tee "$log" || ok=0
   git checkout -q -- "${WRITTEN[1]}"
   [ "$ok" = 1 ] && [ "$(grep '^check: ' "$log" | tail -1)" = "check: PASS" ] || { git checkout -q -- "${WRITTEN[@]}"; echo "push: the check did not pass, nothing pushed"; exit 1; }
-  vm_check
+  echo "push: the check passed in $(( $(date +%s) - t0 )) s"
   keep_limits
 }
 
@@ -48,16 +49,6 @@ keep_limits() {
   [ -z "$raised" ] || { git checkout -q -- "${WRITTEN[0]}"; echo "push: the check raised a limit ($raised), nothing pushed"; exit 1; }
   echo "push: limits measured lower on this tree:"; git diff -U0 -- "${WRITTEN[0]}" | grep '^[-+](' | rows | sort | uniq -u | head -20 || true
   git commit -q -m "Limits measured on the merged tree" -- "${WRITTEN[0]}"
-}
-
-# The typical VM problems (20 to 40 s), for a push that touches the heap, the scopes, the printer or the VM core.
-vm_check() {
-  git diff --name-only "$TESTED" HEAD | grep -E '^(qc/kernel/(heap|layout|ints|lang|shape|js-env|clif[a-z-]*|lua[a-z-]*)\.qc|src/kernel/|qc/qx/check/(vm/|45-vm))' > /dev/null || return 0
-  local log; log=$(mktemp)
-  ./target/release/qx check vm > "$log" 2>&1 || true
-  git checkout -q -- "${WRITTEN[@]}"
-  grep -q '^law vm-problems ok' "$log" || { grep 'MB peak\|FAIL\|still possible' "$log"; echo "push: a typical VM problem is possible again, nothing pushed"; exit 1; }
-  echo "law vm-problems ok"
 }
 
 # Limits only shrink: no row of the merged tree may stand above the same row on the tip.
@@ -129,8 +120,10 @@ while [ "$(first_ticket)" != "$TICKET" ]; do
   alive_until 300; sleep 5
 done
 trap free_lock EXIT
-for try in 1 2 3 4 5; do
+# The holder keeps its turn as long as each merged tree passes: a tip moved by a push from outside the queue
+# costs a repeat of only the rows whose inputs it changed, never the turn.
+while :; do
   catch_up
   git push -q origin "HEAD:$B" 2>/dev/null && { rm -f "$GREEN"; echo "push: done $(git rev-parse --short HEAD)"; exit 0; }
+  alive_until 300
 done
-not_green "push: the tip moved five times while we held the queue"

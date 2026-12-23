@@ -3,7 +3,7 @@
 (define (nf-read x)
   (let ((p (if (num? x) x (to-primitive x (quote number)))))
     (cond ((big? p) (Huge p))
-          ((str? p) (nf-read-text (trim-codes (str-codes (flat p) 0)) (to-number p)))
+          ((str? p) (nf-read-text (trim-codes (codes-from (flat p) 0)) (to-number p)))
           (else (Plain (to-number p))))))
 (sig nf-read-text (-> ((seq int) (or int float)) NumIn))
 (define (nf-read-text cs n)
