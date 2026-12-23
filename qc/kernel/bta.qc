@@ -510,7 +510,7 @@
                ((whys) (begin (%store fx WHYS (cadr r)) (serve ((%car (%cdr (%cdr r))) 0))))
                ((lams) (begin (%store fx LT (cadr r)) (serve ((%car (%cdr (%cdr r))) 0))))
                (else (fail (quote no-such-request)))))))
-        (%cons fx (app (serve (reset (list (quote settled) (analysis fx (%car run) snames)))) (list (if (%eq extern 0) (quote ()) (pins-in term)))))))))
+        (let ((r (serve (reset (list (quote settled) (analysis fx (%car run) snames)))))) (list fx (%car r) (cadr r) (caddr r) (cadddr r) (if (%eq extern 0) (quote ()) (pins-in term))))))))
 (define (analysis fx root snames)
     (begin (enq fx 0)
       (let* ((sset (name-set snames))
