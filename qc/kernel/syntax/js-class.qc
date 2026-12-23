@@ -1,5 +1,5 @@
 (data (Made list) ((Ctor = ctor) (of Expr) (fields (seq MemberDef))) ((Members = members) (rest defs (seq MemberDef))))
-(data ClassBody (ClassBody (ctor (or nil Expr)) (members (seq MemberDef))))
+(data ClassBody (ClassBody (ctor (or nil Expr) class-ctor) (members (seq MemberDef))))
 (define (class-expr cx t decl) (-> (int Token int) (pair Expr Token))
   (let* ((a (tstart t)) (u (decorators cx t)) (sc (cx-on cx (STRICT))))
     (class-head sc a (class-name sc (nx u) decl))))
@@ -12,7 +12,6 @@
              (b (class-body sc (want (%cdr h) (quote {)) (quote ()) (quote ()) 0)))
         (%cons (class-finish-in a (%car nm) (%car h) (class-ctor (%car b)) (class-mems (%car b)) (%cdr b))
                (nx (%cdr b))))))
-(define (class-ctor b) (-> (ClassBody) (or nil Expr)) (match b ((ClassBody c _) c)))
 (define (class-mems b) (-> (ClassBody) (seq MemberDef)) (match b ((ClassBody _ ms) (rev ms))))
 (define (class-heritage cx t) (-> (int Token) (pair (or nil Expr) Token))
   (let ((r (if (tk? t (quote extends)) (lhs cx (nx t)) (%cons (quote ()) t))))
@@ -220,9 +219,8 @@
       (if (cls-expr-bad? of sp sc ar) 1 (cls-expr-bad? key sp sc ar))))
 (define (cls-super-prop-bad? of sp) (-> (Expr int) int) (match of ((Super) (if sp 0 1)) (else 0)))
 (define (cls-call-bad? callee args sp sc ar) (-> (Expr (seq Expr) int int int) int)
-  (if (cls-super-call-bad? callee sc) 1
+  (if (cls-super-prop-bad? callee sc) 1
       (if (cls-expr-bad? callee sp sc ar) 1 (cls-exprs-bad? args sp sc ar))))
-(define (cls-super-call-bad? callee sc) (-> (Expr int) int) (match callee ((Super) (if sc 0 1)) (else 0)))
 (define (cls-expr-bad? x sp sc ar) (-> (Expr int int int) int)
   (match x
     ((Ident name _) (cls-name-bad? name ar))

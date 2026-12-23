@@ -226,7 +226,7 @@
 (define (ary-def-item! a k v f ta) (-> (JSObject int JSValue JSValue JSValue) JSValue)
   (begin (ary-def! a k (if (%null? f) v (js-call f ta (list v (JSInt k))))) v))
 (define (ary-guard rec async thunk) (-> (IterRec bool (-> () JSValue)) int)
-  (attempt thunk (fn (v) 0) (fn (why) (begin (iter-close-quiet rec async) (rethrow why)))))
+  (attempt thunk (fn (v) 0) (fn (why) (begin (iter-close-quiet rec async) (js-throw why)))))
 (define (ary-like c items f ta aw) (-> (JSValue JSValue JSValue JSValue (-> (JSValue) JSValue)) JSValue)
   (let* ((src (to-object items)) (n (ary-len src)) (a (ary-make c (list (JSInt n)) n)))
     (begin (ary-map-run a src f ta 0 n aw) (ary-set-len! a n) (JSRef a))))

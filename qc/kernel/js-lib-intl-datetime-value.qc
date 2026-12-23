@@ -39,7 +39,6 @@
     ((md) (dtf-date-cal (md-slots v)))
     ((zoned) (match (zoned-slots v) ((ZonedDateTime _ _ c) c)))
     (else (quote iso8601))))
-(define (dtf-date-cal p) (match p ((PlainDate _ c) c)))
 (define (dtf-check-cal s v kind)
   (let ((c (dtf-cal-of-value v kind)))
     (cond ((%eq? c (dtf-s-calendar s)) 0)

@@ -33,7 +33,7 @@
   (let ((tbl (lf-table)) (lang (intl-head-or (intl-split loc) "")))
     (tbl-get tbl (intl-join (list lang type style)) (tbl-get tbl (intl-join (list "en" type style)) (list ", " ", " ", ")))))
 
-(define (lf-this this) (-> (JSValue) JSObject) (intl-this-of this (quote intl-listformat)))
+(define (lf-this this) (-> (JSValue) JSObject) (this-of-class this (quote intl-listformat)))
 (define (lf-format this v) (-> (JSValue JSValue) sym)
   (lf-cat (map lf-value (lf-parts-of (lf-this this) v))))
 (define (lf-format-to-parts this v) (-> (JSValue JSValue) JSObject)

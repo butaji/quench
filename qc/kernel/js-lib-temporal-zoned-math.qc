@@ -14,8 +14,6 @@
         (bi1 "round" 1 this-any arg-any (fn (t v) (zoned-object rl (zm-round (zoned-slots t) v))))
         (bi2 "toLocaleString" 0 this-any arg-any arg-any (fn (t a b) (begin (zoned-slots t) (dtf-temporal-text t a b))))))
 (define (zm-rec ns zone cal) (ZonedDateTime (inst-in-range ns) zone cal))
-(define (zm-zone z) (match z ((ZonedDateTime _ zone _) zone)))
-(define (zm-cal z) (match z ((ZonedDateTime _ _ cal) cal)))
 (define (zm-day z) (match (zoned-wall z) ((PlainDateTime iso _ _) (ymd-day iso))))
 (define (zoned-add z dur sgn ov) (-> (ZonedDateTime Duration int sym) ZonedDateTime)
   (match z ((ZonedDateTime ns zone cal)

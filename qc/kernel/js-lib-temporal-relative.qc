@@ -10,8 +10,6 @@
        ((PlainDateTime iso tod _) (Rel zone cal iso tod ns))))))
 (define (rel-iso r) (match r ((Rel _ _ iso _ _) iso)))
 (define (rel-cal r) (match r ((Rel _ cal _ _ _) cal)))
-(define (rel-tod r) (match r ((Rel _ _ _ tod _) tod)))
-(define (rel-ns r) (match r ((Rel _ _ _ _ ns) ns)))
 (define (rel-plain? r) (match r ((Rel zone _ _ _ _) (if (%null? zone) #t #f))))
 (define (rel-epoch r iso)
   (match r

@@ -34,7 +34,6 @@
   (if (%null? hot) (made-late (warm-new NO-ROUTINE (quote ()) 0) make)
       (let* ((heat (%car hot)) (body (Written text (sites-new) sc)))
         (noted-as heat (made-late (called heat NO-ROUTINE (fn-asked heat body)) (fn () (begin (sites-into (written-sites body)) (make)))) body))))
-(define (written-sites body) (match body ((Written _ sites _) sites)))
 (define (fn-asked heat body) (-> (Heat Written) Asked)
   (match body
     ((Written text sites sc)
@@ -190,7 +189,6 @@
                 (%cons (list (quote seen) line name (shape-held heat c) (%load c 1) (steps-of heat (%load c 3)) (callee-of (look-after look got) (value-at c))) got))))))))
 (define (look-after look got) (-> (Look (seq any)) Look) (match look ((Look heat tree source left path) (Look heat tree source (room-left got left) path))))
 (define (room-left got n) (-> ((seq any) int) int) (if (%null? got) n (if (%lt n 1) n (room-left (%cdr got) (room-after (last-of (%car got)) n)))))
-(define (look-heat look) (match look ((Look heat _ _ _ _) heat)))
 (define (value-at c) (-> (Cache) Value)
   (let ((h (%load c 5)) (i (%load c 1)))
     (if (%lt i 0) (value-up (%load c 3))
@@ -219,8 +217,8 @@
           (if (if (%null? in) #t (%lt (%load c 1) 0)) (quote ())
               (%cons (Step (shape-held heat c) (%load c 1) (shape-held heat in) (%load in 1)) (steps-of heat (%load in 3))))))))
 (define (shape-held heat c) (-> (Heat Cache) int) (changes heat) (let ((sh (%load c 0))) (begin (%store heat 3 (%cons sh (%load heat 3))) (%addr sh))))
-(data Written (Written (text (pair sym (pair int int))) (sites Sites) (sc Scope)))
-(data Look (Look (heat Heat) (tree any) (source sym) (left int) (path (seq int))))
+(data Written (Written (text (pair sym (pair int int))) (sites Sites written-sites) (sc Scope)))
+(data Look (Look (heat Heat look-heat) (tree any) (source sym) (left int) (path (seq int))))
 (define (inlined c sc) (-> ((or nil Callee) Scope) Routine)
   (if (%null? c) NO-ROUTINE
       (match c ((Callee _ _ es t seen) (match (scope-root sc) ((ChunkRoot fx strs names ats calls _) (written-routine t (Scope es (ChunkRoot fx strs names ats calls seen)))))))))

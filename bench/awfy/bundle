@@ -1,15 +1,19 @@
 #!/bin/sh
 # Write target/awfy: each program of programs.txt (name, title, inner iterations, modules) as one Lua file, and what it prints.
+# A line --@license in a module stands for license.lua.
 set -eu
 cd "$(dirname "$0")/../.."
 new=target/awfy.$$
 mkdir -p "$new" target/awfy
 awk -v dir="$new" '
-  function module(name,   from, l) {
+  function copy(name,   from, l) {
     from = "bench/awfy/" name ".lua"
-    print "__modules[\047" name "\047] = function()" > out
-    while ((getline l < from) > 0) print l > out
+    while ((getline l < from) > 0) if (l == "--@license") copy("license"); else print l > out
     close(from)
+  }
+  function module(name) {
+    print "__modules[\047" name "\047] = function()" > out
+    copy(name)
     print "end" > out
   }
   {

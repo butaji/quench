@@ -13,7 +13,6 @@
            D)))
 (define (zoned-slots v) (-> (JSValue) ZonedDateTime) (if (cls? v (quote temporal-zoned-date-time)) (%load v 3) (incompatible)))
 (define (zoned-object r z) (-> (Realm ZonedDateTime) JSObject) (mkobj (%load r (R-ZDTP)) (quote temporal-zoned-date-time) z))
-(define (zdt-ns z) (match z ((ZonedDateTime ns _ _) ns)))
 (define (zdt-fixed? id) (let ((c (tcode id 0))) (if (= c 43) #t (= c 45))))
 (define (zdt-offset-str? s)
   (if (zdt-fixed? s) (let ((n (tlen s))) (if (= n 3) #t (if (= n 5) #t (= n 6)))) #f))

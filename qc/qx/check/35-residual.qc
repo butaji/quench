@@ -1,4 +1,4 @@
-(data Parser (Parser (name sym) (files (seq sym)) (tail sym) (inputs (seq sym))))
+(data Parser (Parser (name sym parser-name) (files (seq sym)) (tail sym) (inputs (seq sym) parser-inputs)))
 (define (binders v) (-> (data) (seq data))
   (let ((h (part-in v 0)))
     (cond ((%eq? h (quote quote)) (quote ()))
@@ -12,7 +12,6 @@
           ((%eq? h (quote let)) (app (bound-fns (part-in v 1)) (deep)))
           (else (deep)))))
 (define (bound-fns bs) (map (fn (b) (part-in b 0)) (keep (fn (b) (%eq? (part-in (part-in b 1) 0) (quote fn))) (items-in identity bs))))
-(define (list-head? h s) (if (pair? h) (%eq? (%car h) s) #f))
 (define (call-of-call v) (-> (data) data)
   (let ((h (part-in v 0)))
     (cond ((%eq? h (quote quote)) (quote ()))
@@ -189,8 +188,6 @@
   (if (prefix? (bytes (quote error:)) (bytes o)) o
       (let ((r (one-in o)))
         (told (app (findings (EVAL) prog r) (value-finding (parser-name p) (parser-inputs p) prog (list (quote fn) (quote (x)) r)))))))
-(define (parser-name p) (match p ((Parser name _ _ _) name)))
-(define (parser-inputs p) (match p ((Parser _ _ _ inputs) inputs)))
 (define (value-finding name inputs prog res) (-> (sym data data data) (seq (pair sym sym)))
   (let* ((one (fn (suffix t) (run-term (%symcat name suffix) (with-map (shown-on t inputs)))))
          (rs (run-all (list (one (quote -prog) prog) (one (quote -res) res))))

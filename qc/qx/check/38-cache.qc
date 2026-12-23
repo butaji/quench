@@ -1,10 +1,9 @@
-(data CacheEdit (CacheEdit (name sym) (file sym) (cmd sym)))
+(data CacheEdit (CacheEdit (name sym edit-name) (file sym) (cmd sym)))
 (define (CACHE-EDITS)
   (list (CacheEdit (quote lua) (quote qc/kernel/lua-stmt.qc) "printf '\\n(define (qx-cache-probe x) x)\\n' >> qc/kernel/lua-stmt.qc")
         (CacheEdit (quote heap) (quote qc/kernel/heap.qc) "printf '\\n(qx-cache-probe 0)\\n' >> qc/kernel/heap.qc")
         (CacheEdit (quote clif) (quote qc/kernel/clif.qc) "printf '\\n(define (qx-cache-probe x) x)\\n' >> qc/kernel/clif.qc")
         (CacheEdit (quote expander) (quote qc/kernel/surface.qc) "sed -i '1s/^(let ((/(let ((qx-cache-probe 0) (/' qc/kernel/surface.qc")))
-(define (edit-name e) (match e ((CacheEdit name _ _) name)))
 (define (cache-job e) (-> (CacheEdit) (seq (or sym int)))
   (match e
     ((CacheEdit _ _ cmd)

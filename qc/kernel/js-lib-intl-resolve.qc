@@ -74,5 +74,5 @@
   (if (proto-chain-has? (get-proto this) P) (define-or-throw this fallback (data-desc made 0)) made))
 (define (intl-unwrap fallback this P brand)
   (cond ((cls? this brand) this)
-        ((if (obj? this) (proto-chain-has? (get-proto this) P) #f) (intl-this-of (js-get this fallback) brand))
+        ((if (obj? this) (proto-chain-has? (get-proto this) P) #f) (this-of-class (js-get this fallback) brand))
         (else (throw-type (quote incompatible-receiver)))))

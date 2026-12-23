@@ -105,5 +105,5 @@
 (sig call-args (-> (int Token) (pair (seq Expr) Token)))
 (sig params (-> (int Token) (pair (seq Target) Token)))
 (data (NameSet bare) (NoNames (v nil)) (Names (v (pair (pair int (pair sym bool)) (pair NameSet NameSet)))))
-(data Early (Early (strict int) (in-fn int) (super-prop int) (super-call int) (in-field int) (privs (seq (seq sym))) (labels (seq (pair sym int)))
-  (can-break int) (can-continue int) (can-return int) (gen int) (async int) (module int) (frames (seq NameSet))))
+(data Early (Early (strict int ee-is-strict) (in-fn int ee-in-fn) (super-prop int ee-super-prop) (super-call int ee-super-call) (in-field int ee-in-field) (privs (seq (seq sym)) ee-privs) (labels (seq (pair sym int)) ee-labels)
+  (can-break int ee-can-break) (can-continue int ee-can-continue) (can-return int ee-can-return) (gen int ee-in-gen) (async int ee-in-async) (module int ee-in-module) (frames (seq NameSet) ee-frames)))

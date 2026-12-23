@@ -247,7 +247,6 @@
         (if in? (case c ((92) (comment-line t (+ i 2) line #t)) ((34) (comment-line t (+ i 1) line #f)) ((10) (comment-line t (+ i 1) (+ line 1) #t)) (else (comment-line t (+ i 1) line #t)))
             (case c ((59) line) ((34) (comment-line t (+ i 1) line #t)) ((10) (comment-line t (+ i 1) (+ line 1) #f)) (else (comment-line t (+ i 1) line #f)))))
       #f))
-(define (sh-line cmd) (begin (%sys-run (list (list "sh" "-c" cmd)) 20000) (if (= (%sys-result 0 0) 0) (let ((ls (lines-of (%sys-result 0 2)))) (if (%null? ls) (quote ()) (%car ls))) "")))
 (define (in-tree f) (if (starts? (in-root "") f) (%slice f (%byte-len (in-root "")) (%byte-len f)) (if (starts? "/" f) "" f)))
 (define (hashes fs h) (if (%null? fs) h (hashes (%cdr fs) (mixed h (%hash (read-text (%car fs)))))))
 (define (refusal found files)

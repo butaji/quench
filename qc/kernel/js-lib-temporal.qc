@@ -133,4 +133,3 @@
 (define (digits-step digits) (-> (int) int)
   (cond ((= digits DIGITS-MINUTE) MINUTE-NS) ((= digits DIGITS-AUTO) 1)
         (else (big-ipow10 (- FRACTION-DIGITS digits)))))
-(define (tm-slots o cls) (if (cls? o cls) (%load o 3) (incompatible)))

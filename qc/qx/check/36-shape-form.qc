@@ -48,7 +48,6 @@
         (if (cut? l open)
             (form-pieces (%cdr ls) (+ i 1) (+ open (depth l)) (list l) i (%cons (ShapeForm start (rev cur)) acc))
             (form-pieces (%cdr ls) (+ i 1) (+ open (depth l)) (%cons l cur) start acc)))))
-(define (zip-lists xs ys) (if (%null? xs) (quote ()) (if (%null? ys) (quote ()) (%cons (list (%car xs) (%car ys)) (zip-lists (%cdr xs) (%cdr ys))))))
 (define (breach file line name what) (say (list file (quote :) (itos line) (sp) (%sys-show name) (sp) what (text (quote (10))))))
 (define (let-head? e) (if (%eq? (part-in e 0) (quote let)) #t (if (%eq? (part-in e 0) (quote letrec)) #t #f)))
 (define (let-parts e) (app (items-in (fn (b) b) (part-in e 1)) (list (part-in e 2))))

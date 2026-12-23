@@ -37,8 +37,6 @@
       (def-data R SYM-TOSTRINGTAG "Reflect" 4)
       (def-builtins R (reflect-rows r)))))
 
-(define (px-target p) (match p ((PxPair t _ _) t)))
-(define (px-handler p) (match p ((PxPair _ h _) h)))
 (define (px-kind t) (if (callable? t) (if (constructor? t) FN-CTOR FN-PLAIN) 0))
 (define (px-object p)
   (let ((o (mkobj NULL (quote proxy) p))) (begin (px-ready p (px-code p)) (%store o 5 (px-kind (px-target p))) (mark-index o 0) (js-to-dict o) o)))

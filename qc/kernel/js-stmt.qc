@@ -188,7 +188,7 @@
   (let ((in-body (slot-empty)))
     (match (try-stmt (fn (e) (for-of-steps iter bind b e room labels async use in-body)) env)
       ((Went c) (if (%null? (%load in-body 0)) c (begin (iter-close iter async) c)))
-      ((Broke why) (begin (if (%null? (%load in-body 0)) 0 (if (gen-return-marker? why) (iter-close iter async) (iter-close-quiet iter async))) (rethrow why))))))
+      ((Broke why) (begin (if (%null? (%load in-body 0)) 0 (if (gen-return-marker? why) (iter-close iter async) (iter-close-quiet iter async))) (js-throw why))))))
 (define (for-of-steps iter bind b env room labels async use in-body) (changes in-body)
   (let ((r (begin (%store in-body 0 (quote ())) (iter-step iter async))))
     (if (%eq? r DONE) NORMAL
@@ -247,7 +247,7 @@
      (cond ((not has-catch) r1) ((gen-return-marker? why) r1)
            (has-fin (try-stmt (fn (e) (catch e (unmarked why))) env))
            (else (Went (catch env (unmarked why))))))))
-(define (completion r) (-> (Tried) Completion) (match r ((Went c) c) ((Broke why) (rethrow why))))
+(define (completion r) (-> (Tried) Completion) (match r ((Went c) c) ((Broke why) (js-throw why))))
 
 (define (using-stmt? s) (if (%eq? (tag s) (quote VarDecl)) (const-decl-kind? (decl-kind s)) #f))
 (define (const-decl-kind? k) (if (%eq? k (quote using)) #t (await-using-kind? k)))
@@ -278,6 +278,6 @@
         ((Went _) (completion r))
         ((Broke w2)
          (match r
-           ((Went _) (rethrow w2))
-           ((Broke w1) (if (gen-return-marker? w1) (rethrow w2)
+           ((Went _) (js-throw w2))
+           ((Broke w1) (if (gen-return-marker? w1) (js-throw w2)
                            (js-throw (suppressed-ctor () (list (unmarked w2) (unmarked w1) "An error was suppressed during disposal.") ())))))))))

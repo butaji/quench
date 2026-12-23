@@ -29,7 +29,6 @@
 (define (wt-of b used) (-> (WeakBody int) WeakTab) (let ((w (%alloc 2))) (begin (%store w 0 b) (%store w 1 used) w)))
 (define (wt-new mode cap) (-> (int int) WeakTab) (wt-of (wt-blank mode cap) 0))
 (define (wt-body w) (%load w 0))
-(define (wt-mode w) (%load (%load w 0) 0))
 (define (wt-fill b i k v) (fills b) (begin (%store b (%add 1 (%mul 2 i)) k) (%store b (%add 2 (%mul 2 i)) v) b))
 (define (wt-copy from to i idy) (fills to)
   (if (%le (wt-cap from) i) to

@@ -144,10 +144,8 @@
           (if (if (nan? x) #t (if (%eq? (js-lt x mn) #t) #t (%eq? (js-lt mx x) #t))) (throw-range (quote option-number-out-of-range))
               (to-integer x))))))
 
-(data IntlRec (IntlRec (locale sym) (kv TextTable)))
+(data IntlRec (IntlRec (locale sym intl-rec-locale) (kv TextTable intl-rec-kv)))
 (define (intl-record loc kv) (-> (sym TextTable) IntlRec) (IntlRec loc kv))
-(define (intl-rec-locale r) (-> (IntlRec) sym) (match r ((IntlRec loc _) loc)))
-(define (intl-rec-kv r) (-> (IntlRec) TextTable) (match r ((IntlRec _ kv) kv)))
 (define (intl-match? avail subs)
   (cond ((%null? subs) #f)
         ((tbl-has? avail (intl-join subs)) #t)
@@ -162,9 +160,6 @@
   (cond ((%null? subs) (quote ()))
         ((%eq? (%byte-len (%car subs)) 1) (if (%eq? (%symbyte (%car subs) 0) 117) (%cdr subs) (quote ())))
         (else (intl-after-u (%cdr subs)))))
-(define (intl-ext-pairs subs kv key vals)
-  (tbl-of (app (intl-table-pairs kv) (rev (intl-ext-list subs key vals (quote ()))))))
-(define (intl-table-pairs kv) (map (fn (k) (%cons k (tbl-get kv k EMPTY))) (tbl-keys kv)))
 (define (intl-ext-list subs key vals acc)
   (cond ((%null? subs) (intl-ext-flush key vals acc))
         ((%eq? (%byte-len (%car subs)) 1) (intl-ext-flush key vals acc))
@@ -189,8 +184,6 @@
 (define (intl-get-canon t a) (-> (JSValue JSValue) JSObject) (mkarray (intl-canon-list a)))
 (define (intl-values-fn t k) (-> (JSValue JSValue) JSObject) (mkarray (intl-values-of (to-string k))))
 (define (intl-branded o brand) (-> (JSValue sym) bool) (bool (cls? o brand)))
-(define (intl-this-of o brand) (-> (JSValue sym) JSObject) (if (cls? o brand) o (throw-type (quote incompatible-receiver))))
-
 (define (install-intl r g)
   (let ((I (plain-object-in r)))
     (begin

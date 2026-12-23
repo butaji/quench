@@ -52,3 +52,6 @@
 (define (arr n v)
   (let ((b (%alloc n))) (let fill ((i 0)) (if (%lt i n) (begin (%store b i v) (fill (%add i 1))) b))))
 (define (block-from xs) (if (pair? xs) (fill-list (arr (len xs) (%car xs)) xs 0) (%alloc 0)))
+(define (head-is? d h) (if (pair? d) (%eq? (%car d) h) #f))
+(define (nth-item d i) (if (pair? d) (if (%eq i 0) (%car d) (nth-item (%cdr d) (%sub i 1))) (quote ())))
+(define (count-within? n hi) (if (%eq? (%kind n) (quote int)) (within? n 0 hi) #f))

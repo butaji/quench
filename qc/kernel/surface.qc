@@ -464,8 +464,19 @@
                                        (fn-out bx (map (fn (it) (nth it 0)) (drop (nth f 2) 1))
                                                (drop (nth f 6) 1)))
                                    acc))
-                     (if (%eq? (%car f) (quote cells)) (numbered (%cdr f) 0 acc) acc)))
+                     (if (%eq? (%car f) (quote cells)) (numbered (%cdr f) 0 acc)
+                         (if (data? f) (getters bx (drop f 2) acc) acc))))
              acc)))
+      (getters (fn (bx cs acc) (if (%null? cs) acc (getters bx (tl cs) (field-getters bx (hd cs) (tl (hd cs)) acc)))))
+      (field-getters
+       (fn (bx c fs acc)
+         (if (%null? fs) acc
+             (field-getters bx c (tl fs) (if (if (rest? (hd fs)) 0 (pair? (drop (hd fs) 2))) (%cons (l2 (nth (hd fs) 2) (getter bx c (hd (hd fs)))) acc) acc)))))
+      (getter
+       (fn (bx c field)
+         (fn-out bx (quote (record%))
+             (l1 (l3 (quote match) (quote record%)
+                     (l2 (%cons (ctor-name c) (map (fn (f) (if (%eq? (hd f) field) (quote value%) (quote _))) (tl c))) (quote value%)))))))
       (numbered (fn (names i acc) (if (pair? names) (numbered (%cdr names) (%add i 1) (%cons (l2 (%car names) i) acc)) (end names acc))))
       (defs (fn (bx forms acc)
               (if (pair? forms) (defs bx (%cdr forms) (def-push bx (%car forms) acc)) (end forms acc))))

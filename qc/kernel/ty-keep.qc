@@ -84,11 +84,11 @@
                  (Found (judged (app said (concat-map (fn (k) (%load k 2)) ks))) ks
                         (all? (fn (w) (let ((is (mates-in w))) (%eq (len (keep (fn (i) (%eq (%load new i) 1)) is)) (if (any? (fn (i) (%eq (%load new i) 1)) is) (len is) 0)))) (ties ks rows))))))))))
 (define (types-key rows bs) (-> ((seq Term) (seq Bind)) int)
-  (text-key (%cons (word-readers bs) (keep (fn (r) (case (named (term-part r 0)) ((sig takes gives fills changes) #f) (else #t))) rows))))
+  (text-key (%cons (word-readers bs) (keep (fn (r) (case (named (nth-item r 0)) ((sig takes gives fills changes) #f) (else #t))) rows))))
 (define (word-readers bs) (-> ((seq Bind)) Term)
   (concat-map (fn (b) (match b ((Bind x e) (match e ((Fun _ d) (match d ((Op op _) (if (%eq? op (quote %peek)) (list1 (list2 x (raw-of d))) (quote ()))) (else (quote ())))) (else (quote ())))))) bs))
 (define (kepts-in t k) (-> (Term int) (seq Kept))
-  (let ((ks (map (fn (r) (Kept (named (term-part r 0)) (int-of (term-part r 1)) (term-names (term-part r 2)) (term-names (term-part r 3)) (term-names (term-part r 4)) (term-names (term-part r 5)) (int-of (term-part r 6)))) (terms-in t))))
+  (let ((ks (map (fn (r) (Kept (named (nth-item r 0)) (int-of (nth-item r 1)) (term-names (nth-item r 2)) (term-names (nth-item r 3)) (term-names (nth-item r 4)) (term-names (nth-item r 5)) (int-of (nth-item r 6)))) (terms-in t))))
     (if (pair? ks) (if (%eq (%load (%car ks) 1) k) (%cdr ks) (quote ())) ks)))
 (define (unknown-in? ks) (-> ((seq Kept)) truth) (any? (fn (k) (any? (fn (f) (%eq (%find f (quote "((unknown-type") 0) 0)) (%load k 2))) ks))
 (define (found-term f) (-> (Found) Term)

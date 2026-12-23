@@ -25,7 +25,7 @@
 (data (Pending state) (Pending (done Done)))
 (sig within (-> (LuaRun (-> () (seq Value) Answer)) (seq Value)))
 (data (Loc bare) (LocAt (at (or nil (pair int int)))))
-(data FnInfo (FnInfo (chunk (pair sym sym)) (start int) (ups (seq (pair sym Loc))) (end int) (lines (seq int)) (params (seq sym)) (vararg bool) (text (pair sym (pair int int))) (stripped bool)))
+(data FnInfo (FnInfo (chunk (pair sym sym)) (start int) (ups (seq (pair sym Loc))) (end int) (lines (seq int)) (params (seq sym)) (vararg bool) (text (pair sym (pair int int))) (stripped bool info-stripped?)))
 (data (Answer bare) (AnswerIs (v (or (pair (lits ok) (seq Value)) (pair (lits error) Thrown) (pair (lits yield) (pair (seq Value) (-> ((-> () (seq Value) Answer)) Answer Answer)))))))
 (sig raises (-> () Answer))
 (sig exits (-> () (pair (lits error) Thrown)))

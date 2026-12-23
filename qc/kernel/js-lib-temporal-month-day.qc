@@ -19,7 +19,6 @@
         (md-make (proto-from-slot nt (R-PMDP)) (if (%null? r) MD-REF (int-trunc r)) m d c))))
 (define (md-cur pd) (match pd ((PlainDate iso c) (cal-fields c iso))))
 (define (md-code-of c f) (match f ((Ymd y m _) (cal-month-code c y m))))
-(define (md-day-of f) (match f ((Ymd _ _ d) d)))
 (define (md-key pd) (match pd ((PlainDate iso _) (match iso ((Ymd y m d) (+ (* 10000 y) (+ (* 100 m) d)))))))
 (define (md-equals x w) (bool (if (= (md-key x) (md-key w)) (%eq? (dtf-date-cal x) (dtf-date-cal w)) #f)))
 (define (md-codes m d) (app (digits-codes m 2 (quote ())) (%cons 45 (digits-codes d 2 (quote ())))))

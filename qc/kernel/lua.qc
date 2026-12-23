@@ -463,7 +463,6 @@
 (define (info-record strip chunk start ups end lines va params text) (FnInfo chunk start ups end (if strip (quote ()) lines) params va text strip))
 (define NO-UP-NAME "(no name)")
 (define (up-shown i u) (if (info-stripped? i) (%cons NO-UP-NAME (%cdr u)) u))
-(define (info-stripped? i) (match i ((FnInfo _ _ _ _ _ _ _ _ s) s)))
 (define (chunk-record strip names ups actives text) (info-record strip names 0 ups 0 actives #t (quote ()) text))
 (define (up-locs ups csc) (if (%null? ups) ups (%cons (%cons (%car ups) (addr (%car ups) csc)) (up-locs (%cdr ups) csc))))
 (define (visible-cells sc es d) (-> (Scope (seq Entry) int) (seq (pair sym (pair int int))))

@@ -1,6 +1,4 @@
-(data NumShift (NumShift (power int) (suffix sym)))
-(define (sh-power s) (-> (NumShift) int) (match s ((NumShift p _) p)))
-(define (sh-suffix s) (-> (NumShift) sym) (match s ((NumShift _ x) x)))
+(data NumShift (NumShift (power int sh-power) (suffix sym sh-suffix)))
 (define (nf-finite o d neg) (-> (NumberSlots Decimal bool) (seq NumPart))
   (match d
     ((Decimal ds e0)
@@ -13,8 +11,6 @@
         (nf-finish o r0 s0 neg)
         (let ((s1 (nf-shift o (%add (rounded-exp r0) (sh-power s0)))))
           (nf-finish o (nf-round-at o ds (%sub e0 (sh-power s1)) neg) s1 neg)))))
-(define (rounded-exp r) (-> (Rounded) int) (match r ((Rounded _ e) e)))
-(define (rounded-digits r) (-> (Rounded) (seq int)) (match r ((Rounded d _) d)))
 (define (nf-finish o r sh neg) (-> (NumberSlots Rounded NumShift bool) (seq NumPart))
   (let* ((ds (nf-strip (rounded-digits r))) (zr (bool (%null? ds))) (e (if zr 0 (rounded-exp r)))
          (sig? (nf-sig-used? o e))
