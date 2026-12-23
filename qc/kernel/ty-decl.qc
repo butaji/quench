@@ -67,7 +67,6 @@
 (define (maker! st m r) (-> (State sym Type) Type) (keep-type MAKERS m r))
 (define (fixed-in fs) (-> (Term) (seq Term)) (keep (fn (f) (not (head-is? f (quote rest)))) (all-kids fs)))
 (define (repeated f) (-> (Term) (seq Term)) (if (head-is? f (quote times)) (let ((n (kid f 1))) (if (int? n) (copies-of n (kid f 2)) (list1 n))) (list1 f)))
-(define (copies-of n t) (-> (int Term) (seq Term)) (if (%lt n 1) (quote ()) (%cons t (copies-of (%sub n 1) t))))
 (define (rests-in fs) (-> (Term) (seq Term)) (keep (fn (f) (head-is? f (quote rest))) (all-kids fs)))
 (define (consts! st vs) (-> (State Term) (seq Type)) (map (fn (v) (const! st v)) (all-kids vs)))
 (define (heads-type! st hs) (-> (State Term) Type)

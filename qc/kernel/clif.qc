@@ -47,7 +47,7 @@
     (let ((k (if e (%add (%cdr e) 1) 1)))
       (begin (count! CTRS (name-at cx CUR-TOP) k) (%symcat (name-at cx CUR-TOP) (%symcat (quote /fn%) (dec k)))))))
 
-(define (rn-stack cx x) (-> (PCx sym) (seq sym)) (let ((e (tab-get (%load cx RN) x))) (if e (%cdr e) (quote ()))))
+(define (rn-stack cx x) (-> (PCx sym) (seq sym)) (tab-list (%load cx RN) x))
 (define (rn-push! cx x nx) (-> (PCx sym sym) int) (rn! x (%cons nx (rn-stack cx x))))
 (define (rn-pop! cx x) (-> (PCx sym) int) (let ((s (rn-stack cx x))) (if (pair? s) (rn! x (%cdr s)) 0)))
 (define (rn-pushes! cx xs nxs) (-> (PCx (seq sym) (seq sym)) int)
@@ -234,10 +234,11 @@
           (begin (count! LIVE (%car xs) (num-at cx PAUSES)) (live! cx (%cdr xs) (%cons (%car xs) news)))
           (live! cx (%cdr xs) news))
       news))
-(define (dead-at cx call) (let ((e (tab-get (%load cx DEATHS) call))) (if e (%cdr e) (quote ()))))
+(define (dead-at cx call) (tab-list (%load cx DEATHS) call))
 (define (pin! cx x) (count! DROPPED x 0))
-(define (pinned? cx x) (let ((e (tab-get (counts-in cx DROPPED) x))) (if e (%eq (%cdr e) 0) #f)))
-(define (dropped? cx x) (let ((e (tab-get (counts-in cx DROPPED) x))) (if e (%eq (%cdr e) 1) #f)))
+(define (drop-is? cx x n) (let ((e (tab-get (counts-in cx DROPPED) x))) (if e (%eq (%cdr e) n) #f)))
+(define (pinned? cx x) (drop-is? cx x 0))
+(define (dropped? cx x) (drop-is? cx x 1))
 (define (dead! cx x calls)
   (if (%null? calls) 0
       (let ((ds (dead-at cx (%car calls))))
