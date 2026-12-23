@@ -10,7 +10,7 @@
         (if (pair? v) (known-binds (%cdr bs) (names-put m (%car b) v) (%cons (%cons (%car b) v) al) kept)
             (known-binds (%cdr bs) m al (%cons b kept))))))
 (define (known-datum e m)
-  (cond ((sym? e) (let ((r (rd-named m e))) (if (pair? r) (if (%eq? (%car r) (quote quote)) r (quote ())) (quote ()))))
+  (cond ((sym? e) (let ((r (names-or m e (quote ())))) (if (pair? r) (if (%eq? (%car r) (quote quote)) r (quote ())) (quote ()))))
         ((%eq? (%kind e) (quote int)) (list2 (quote quote) e))
         ((not (pair? e)) (quote ()))
         ((%eq? (%car e) (quote quote)) e)
