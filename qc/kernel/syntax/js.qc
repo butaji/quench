@@ -66,7 +66,6 @@
 (define (before-comma x) (match x ((Spread e _) (Spread e 1)) (else x)))
 (define (trailed? x) (match x ((Spread _ comma) comma) (else 0)))
 (define (str-of s) (Word s))
-(define (str-bytes bs) (Word (%symbytes bs)))
 (define (word-text w) (match w ((Word t) t)))
 (define (str-is? x s) (%eq? (word-text x) s))
 
@@ -117,7 +116,7 @@
             (let* ((raw (text-in (tsrc t) (%add (tstart t) 1) (%sub (tend t) 1))) (us (use-strict? raw)) (lg (if legacy 1 (legacy? t))))
               (if (if (legacy? t) (strict-in? cx) 0) (unexpected) 0)
               (if (if us lg 0) (unexpected) 0)
-              (directives-in (if us (cx-on cx (STRICT)) cx) (skip-if u SEMI) end (if us 1 strict) lg (%cons (%cons raw (str-bytes (tcodes t))) ds)))
+              (directives-in (if us (cx-on cx (STRICT)) cx) (skip-if u SEMI) end (if us 1 strict) lg (%cons (%cons raw (str-of (tword t))) ds)))
             (after-directives cx t end strict ds)))
       (after-directives cx t end strict ds)))
 (define (after-directives cx t end strict ds)

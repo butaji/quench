@@ -328,7 +328,7 @@
 (sig assign-name (-> (sym Expr int int Scope Act) Act))
 (sig assign-value (-> (sym Expr int int Scope Act) Act))
 (sig cs-assign1 (-> (Expr Expr int Expr int int Scope Act) Act))
-(sig cs-field-set (-> (Expr (seq int) int Code Scope Act) Act))
+(sig cs-field-set (-> (Expr sym int Code Scope Act) Act))
 (sig store-result (-> (Goal Code Act) Act))
 (sig store-sum (-> (sym Expr Expr int Scope) Act))
 (sig cs-function (-> (Target Expr Scope) Act))

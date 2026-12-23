@@ -1,5 +1,5 @@
 (data (Expr list)
-  ((Str = str) (rest bytes (seq int)))
+  ((Str = str) (text sym))
   ((Name = name) (name sym))
   ((Num = int float) (value (or int float)))
   ((Const = () true false vararg))

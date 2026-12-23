@@ -48,7 +48,7 @@
   (cond ((tk? t what) (nx t)) ((%eq line (tline t)) (want t what))
         (else (ps-error t (cat (list (token-name what) " expected (to close " (token-name who) " at line " (int-text line) ")"))))))
 (define (name-at t) (if (tk? t (quote <name>)) (tword t) (ps-error t "<name> expected")))
-(define (sym-str s) (Str (list-of-text s)))
+(define (sym-str s) (Str s))
 (define (block-end? t) (case (tkind t) ((else elseif end <eof> until) 1) (else 0)))
 
 (define (block cx d vars t) (stmts (if (%null? vars) cx (declare cx vars t)) d t (quote ())))
@@ -208,7 +208,7 @@
   (case (tkind t)
     ((<int>) (Got (Num (quote int) (tnumber t)) (nx t)))
     ((<float>) (Got (Num (quote float) (tnumber t)) (nx t)))
-    ((<string>) (Got (Str (tcodes t)) (nx t)))
+    ((<string>) (Got (Str (tword t)) (nx t)))
     ((true) (Got (Const (quote true)) (nx t)))
     ((false) (Got (Const (quote false)) (nx t)))
     ((function) (body cx d (nx t) 0 (tline t)))
