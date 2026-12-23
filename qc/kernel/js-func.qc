@@ -110,7 +110,7 @@
 (define (cfn-lean f binds given mark fin sc1) (-> (Fixed (seq Bind) int (-> (Scope) Scope) (-> (Scope) Fin) Scope) Shell)
   (let ((room (room-after given binds)) (done (fin (flagged (quote %varscope) (mark (bind-names binds sc1))))))
     (match f
-      ((Fixed _ p at _)
+      ((Fixed _ p at)
        (fn (w)
          (fn (env home cb)
            (let ((rows (rows-of env)))
