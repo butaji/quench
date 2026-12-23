@@ -23,7 +23,7 @@
 (define (texts-now texts xs) (text-key (map (fn (x) (%cons x (count-at texts x))) xs)))
 (sig all-free (-> (Expr) (seq sym)))
 (define (all-free e) (free-names (fn (x) x) e (quote ()) (quote ())))
-(define OPEN 0) (define CLOSED 1) (define CLOSED-BIG 2)
+(cells OPEN CLOSED CLOSED-BIG)
 (sig closed-names (-> (State (seq Bind)) IntTab))
 (define (closed-names st bs)
   (let ((t (tab-new (len bs))))

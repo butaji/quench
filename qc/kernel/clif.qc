@@ -260,7 +260,7 @@
       (let ((since (dies! cx (%car news)))) (let ((r (leave! cx (%cdr news)))) (if (%eq since 0) r (%cons (%car news) r))))))
 (define (need cx t news)
   (match t
-    ((Let bs body) (begin (if (pair? bs) (if (%null? (%cdr bs)) 0 (begin (mark-slots! cx (map (fn (c) (bind-name c)) bs)) (each (fn (c) (pin! cx (bind-name c))) bs) 0)) 0) (need-binds cx (rev bs) (need cx body news))))
+    ((Let bs body) (begin (if (pair? bs) (if (%null? (%cdr bs)) 0 (begin (mark-slots! cx (map (fn (c) (bind-name c)) bs)) (each (fn (c) (pin! cx (bind-name c))) bs) 0)) 0) (need-binds cx (rev (as-made bs)) (need cx body news))))
     ((If c a o) (let* ((after (names-at cx NEXT-CALLS)) (no (leave! cx (need cx o (quote ())))) (in-no (names-at cx NEXT-CALLS))
                        (yes (begin (names! NEXT-CALLS after) (leave! cx (need cx a (quote ()))))) (in-yes (names-at cx NEXT-CALLS)))
                     (begin (dead-in! cx (minus yes no) in-no) (dead-in! cx (minus no yes) in-yes)

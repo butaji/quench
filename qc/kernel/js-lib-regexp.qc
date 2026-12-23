@@ -7,7 +7,7 @@
 (data ReplaceWith (ReplaceFn (fnv JSValue)) (ReplaceTpl (tpl sym)))
 (data SubCtx (SubCtx (matched sym) (str sym) (pos int) (caps (seq (or sym nil))) (ncap int) (named (or JSObject nil))))
 (data (MatchIterState state) (MatchIterState (matcher JSValue) (subject sym) (global int) (done int) (unicode int)))
-(define RXD-PROG 0) (define RXD-SRC 1) (define RXD-FLAGS 2) (define RXD-BITS 3)
+(cells RXD-PROG RXD-SRC RXD-FLAGS RXD-BITS)
 (define RXF-G 1) (define RXF-I 2) (define RXF-M 4) (define RXF-S 8) (define RXF-U 16) (define RXF-V 32) (define RXF-Y 64) (define RXF-D 128)
 
 (define (rx-letter-bit c)

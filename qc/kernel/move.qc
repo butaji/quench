@@ -6,7 +6,7 @@
 (data Renamed (Renamed (from sym) (to sym)))
 (define FRESH-DEPTH 8)
 (define OWN-PARAMS 32)
-(define FREE 0) (define GIVEN 1) (define SHARED-USE 2)
+(cells FREE GIVEN SHARED-USE)
 (sig in-names? (-> (sym (seq sym)) truth))
 (define (in-names? x xs) (if (%null? xs) #f (if (%eq? (%car xs) x) #t (in-names? x (%cdr xs)))))
 (sig names? (-> (sym data) truth))

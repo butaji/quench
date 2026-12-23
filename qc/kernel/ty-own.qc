@@ -18,7 +18,7 @@
 (define (parts-at t i) (let ((p (if (%lt i (%len t)) (%load t i) 0))) (if (%eq? (%kind p) (quote ptr)) p (Parts (quote ())))))
 (sig type-tabs (-> () TypeTabs))
 (define (type-tabs)
-  (let ((t (%alloc 14))) (let fill ((i 0)) (if (%lt i 14) (begin (%store t i (tab-new (if (%eq i NAMED) 1024 (if (%lt i MEMO) 256 64)))) (fill (%add i 1))) t))))
+  (let ((t (%alloc TABS-SIZE))) (let fill ((i 0)) (if (%lt i TABS-SIZE) (begin (%store t i (tab-new (if (%eq i NAMED) 1024 (if (%lt i MEMO) 256 64)))) (fill (%add i 1))) t))))
 (sig roomy-tab (-> (TypeTab Term) TypeTab))
 (define (roomy-tab t key)
   (if (%lt (len (tab-bucket t key)) 8) t

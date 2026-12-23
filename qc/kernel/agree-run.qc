@@ -48,7 +48,7 @@
 (data Ends (Loop (same (seq sym))) (Is (name sym)) (Param (at int)) (Only (value any)) (Either (one any) (other any)) (OfKind (kind sym)) (Halfway (first int) (with any)) (Many))
 (data Under (Outermost) (Within (since int) (oldest int) (outer Under)))
 (data (Scratch state) (Scratch (fuel int) (next int) (ends Tree) (kinds Tree) (path (seq Told)) (looks int) (under Under) (oldest int) (ended Tree) (sure Tree) (names Tree) (shared Tree) (blames int) (mades Tree)))
-(define S-FUEL 0) (define S-NEXT 1) (define S-ENDS 2) (define S-KINDS 3) (define S-PATH 4) (define S-LOOKS 5) (define S-UNDER 6) (define S-OLDEST 7) (define S-ENDED 8) (define S-SURE 9) (define S-NAMES 10) (define S-SHARED 11) (define S-BLAMES 12) (define S-MADES 13) (define NEVER 144115188075855872)
+(cells S-FUEL S-NEXT S-ENDS S-KINDS S-PATH S-LOOKS S-UNDER S-OLDEST S-ENDED S-SURE S-NAMES S-SHARED S-BLAMES S-MADES) (define NEVER 144115188075855872)
 (data Verdict (Verdict (met Met) (shared Tree) (blames int)))
 (data Judge (Judge
   (constant (-> (sym) (seq any))) (spent (-> () int)) (next (-> () int))
@@ -56,7 +56,7 @@
   (path (-> () (seq Told))) (keep-path (-> ((seq Told)) int)) (mode int) (look (-> (int) int)) (left Tree) (came Tree)
   (start (-> () int)) (stop (-> (int int) int)) (lean (-> (int) int)) (sure (-> (int) (seq Proof))) (keep-sure (-> (int Proof) int))
   (named (-> (int sym) int)) (shared (-> (sym) int)) (blame (-> (int) int)) (mades (-> (int) (seq Val))) (keep-made (-> (int Val) int))))
-(define J-CONSTANT 0) (define J-SPENT 1) (define J-NEXT 2) (define J-KIND 3) (define J-KEEP-KIND 4) (define J-ENDING 5) (define J-KEEP-END 6) (define J-PATH 7) (define J-KEEP-PATH 8) (define J-MODE 9) (define J-LOOK 10) (define J-LEFT 11) (define J-CAME 12) (define J-START 13) (define J-STOP 14) (define J-LEAN 15) (define J-SURE 16) (define J-KEEP-SURE 17) (define J-NAMED 18) (define J-SHARED 19) (define J-BLAME 20) (define J-MADES 21) (define J-KEEP-MADE 22) (define LOOKS-MOST 250)
+(cells J-CONSTANT J-SPENT J-NEXT J-KIND J-KEEP-KIND J-ENDING J-KEEP-END J-PATH J-KEEP-PATH J-MODE J-LOOK J-LEFT J-CAME J-START J-STOP J-LEAN J-SURE J-KEEP-SURE J-NAMED J-SHARED J-BLAME J-MADES J-KEEP-MADE) (define LOOKS-MOST 250)
 (sig judging (-> (sxb int int Tree Tree Tree (-> (Judge) Met)) Verdict))
 (define (judging st fuel own left came shared go)
   (let ((c (Scratch fuel 1 (Bare) (Bare) (quote ()) 0 (Outermost) NEVER (Bare) (Bare) (Bare) shared 0 (Bare))))

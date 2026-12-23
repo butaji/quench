@@ -228,6 +228,7 @@
 (define (fn-binds bs) (if (%null? bs) (quote ()) (match (bind-value (%car bs)) ((Fun _ _) (%cons (%car bs) (fn-binds (%cdr bs)))) (else (fn-binds (%cdr bs))))))
 (sig other-binds (-> ((seq Bind)) (seq Bind)))
 (define (other-binds bs) (if (%null? bs) (quote ()) (match (bind-value (%car bs)) ((Fun _ _) (other-binds (%cdr bs))) (else (%cons (%car bs) (other-binds (%cdr bs)))))))
+(define (as-made bs) (if (%null? bs) bs (if (%null? (%cdr bs)) bs (app (fn-binds bs) (other-binds bs)))))
 (define (hole-list cx x) (let ((h (tab-get (%load cx HOLES) x))) (if h (%cdr h) (quote ()))))
 (sig patch! (-> (PCx sym) int))
 (define (patch! cx x)
@@ -287,7 +288,7 @@
 (fills frame-slots slots own)
 (define (frame-slots cx t slots own free i)
   (match t
-    ((Let bs b) (frame-lets cx bs b slots own free i i))
+    ((Let bs b) (frame-lets cx (as-made bs) b slots own free i i))
     ((If _ a o) (max-int (frame-slots cx a slots own free i) (frame-slots cx o slots own free i)))
     (else i)))
 (fills frame-lets slots own)

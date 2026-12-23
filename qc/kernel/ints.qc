@@ -3,7 +3,7 @@
 (data (FnTab bare) (InFns (words (block (rest (or (lits 0) (seq (pair (or int sym) FnAt))))))))
 (data Ints (Ints (level (-> (sym) int)) (quiet Marks)))
 (data Calls (Loud) (Quiet (names (seq sym))))
-(define NOT-INT 0) (define SOME-INT 1) (define SMALL-INT 2) (define FLOAT 3) (define NEVER-SEEN 4)
+(cells NOT-INT SOME-INT SMALL-INT FLOAT NEVER-SEEN)
 (sig items-from (-> (data int) (seq data)))
 (define (items-from d n) (if (%eq n 0) (all-kids d) (if (pair? d) (items-from (%cdr d) (%sub n 1)) (quote ()))))
 (sig one-name (-> (data) (seq sym)))

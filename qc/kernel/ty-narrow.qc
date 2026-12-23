@@ -4,7 +4,7 @@
 (data (Facts bare) (InFacts (all (seq (pair sym Type)))))
 (data Claim (Claim (on Path) (test Test)))
 (data Seen (Seen (expr Expr) (env Env)))
-(define ROOT 0) (define HEAD 1) (define TAIL 2) (define WORD 3)
+(cells ROOT HEAD TAIL WORD)
 (sig local (-> (Env sym) (seq Bound)))
 (define (local env x) (let ((e (assoc-name x env))) (if (pair? e) (list1 (%cdr e)) (quote ()))))
 (define (numbered! st x) (%symcat x (%symcat (quote #) (%sys-text (fresh)))))

@@ -88,7 +88,7 @@
 (sig fixed-in (-> (Term) (seq Term)))
 (define (fixed-in fs) (keep (fn (f) (not (head-is? f (quote rest)))) (all-kids fs)))
 (sig repeated (-> (Term) (seq Term)))
-(define (repeated f) (if (head-is? f (quote times)) (copies-of (int-or-0 (kid f 1)) (kid f 2)) (list1 f)))
+(define (repeated f) (if (head-is? f (quote times)) (let ((n (kid f 1))) (if (int? n) (copies-of n (kid f 2)) (list1 n))) (list1 f)))
 (sig copies-of (-> (int Term) (seq Term)))
 (define (copies-of n t) (if (%lt n 1) (quote ()) (%cons t (copies-of (%sub n 1) t))))
 (sig rests-in (-> (Term) (seq Term)))

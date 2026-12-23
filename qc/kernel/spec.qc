@@ -10,7 +10,7 @@
            (%store b 14 (quote ())) (%store b 15 (hm-new 4096)) (%store b 16 0) (%store b 17 xn) (%store b 18 (quote ())) (%store b 19 (hm-new 4096))
            (%store b 5 (hm-new 1)) (%store b 6 (hm-new 1)) (%store b 7 (hm-new 1)) (%store b 8 (hm-new 1)) (%store b 9 (hm-new 1)) (%store b 20 (hm-new 1)) (%store b 21 (hm-new 1)) (%store b 22 (hm-new 1)) (%store b 23 (hm-new 1)) (%store b 24 (quote ())) (%store b 25 (list 0 (quote ()) 0))
            (%store b 26 (hm-new 1)) (%store b 27 (hm-new 1)) (%store b 28 (hm-new 1)) (%store b 29 0) (%store b 30 (hm-new 1)) (%store b 31 (hm-of (map (fn (row) (%cons (%car row) (made-kind row))) OPS) 128)) (%store b 32 (hm-new 1)) (%store b 33 (%alloc KEY-SLOTS)) (%store b 34 agree) (%store b 35 0) (%store b 36 (quote m%)) (%store b 37 (quote ())) (%store b 38 0) b)))
-(define R-NCTR 0) (define R-BUF 1) (define R-UNIT 2) (define R-MADE 3) (define R-NMADE 4) (define R-MEMO 10) (define R-DEFS 11) (define R-PENDING 12) (define R-KNOWN 13)
+(cells R-NCTR R-BUF R-UNIT R-MADE R-NMADE) (define R-MEMO 10) (define R-DEFS 11) (define R-PENDING 12) (define R-KNOWN 13)
 (define R-LIFTS 14) (define R-TOPC 15) (define R-XN 17) (define R-CONST-KEYS 18) (define R-CONSTS 19)
 (define R-CENSUS 5) (define R-SUBS 6) (define R-INLINES 7) (define R-SHAPES 8) (define R-RESULTS 9) (define R-FIELDS 20) (define R-READERS 21) (define R-UNITS 22) (define R-WAITING 23)
 (define R-AGAIN 24) (define R-READER 25) (define R-VARKIN 26) (define R-LAMKIN 27) (define R-RESKIN 28) (define R-NKINS 29) (define R-KINS 30) (define R-OPKIND 31) (define R-DONE 32) (define R-BLOCKS 33) (define R-NBLOCKS 16) (define R-AGREE 34) (define R-LINE 35) (define R-PRE 36) (define R-LINES 37) (define R-MOVED 38)
