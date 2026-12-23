@@ -86,7 +86,7 @@
          (rows (if (%null? fixed) (run-rows (run-program ready)) (rows-new fixed))) (lex (script-lex body)) (table (if (%le (len lex) (TBL-FIRST)) (run-lex (run-program ready)) (tbl-new (len lex)))))
     (js-run-with ready (JSProgram rows (callers-parse callers parse) path table)
       (fn () (begin (script-run (run-prim ready) top (body-of (tree)) (quote ()) callers vars fixed rows table lex #t) (quote ()))))))
-(define (js-ready parse) (-> ((-> (sym sym Goal) ParseOut)) RunRec)
+(define (js-ready parse) (-> ((-> (sym sym Goal) ParseOut)) (new RunRec))
   (let* ((r (realm-new (quote ()) (quote ()))) (run (RunRec r r (world-new) (JSProgram (rows-new (quote ())) parse EMPTY (tbl-new 0)))))
     (begin (%seg-bind run (fn (u) (begin (mkglobals (cur-world)) (RawEnded (quote ()))))) run)))
 (define (callers-parse seen parse) (-> (Tree (-> (sym sym Goal) ParseOut)) (-> (sym sym Goal) ParseOut))
