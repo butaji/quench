@@ -21,5 +21,6 @@
     ((bta-extern) (bta-extern a (call-names b)))
     ((why) (list (mix a (call-givens b)) (mix-why a (call-givens b))))
     ((self) (let ((ann (bta a (quote (ann))))) (begin (%sys-write (%sys-text b) (%sys-show ann)) (mix a (list1 (list (quote ann) ann))))))
+    ((agree-local) (map (fn (p) (if (ag-local-pair? (call-part p 1) (call-part p 2)) 1 0)) (call-pairs a)))
     ((agree) (map (fn (p) (apart-plain (spec-context 0 agreed) (call-part p 1) (call-part p 2))) (call-pairs a)))
     (else (%cons (quote mix-error) (quote "no such call of mix")))))
