@@ -11,8 +11,6 @@
         (let ((codes (code-at cx CODES)))
           (begin (print-fn cx name t caps)
                  (if (%eq (%byte-len (name-at cx KEEP)) 0) 0 (begin (keep! cx (%symcat path (%symbytes (quote (46 102 110)))) (name-in-term (kid (kid (kid (code-at cx FUNCS) 0) 1) 0))) (keep! cx path (entry-of cx name codes ix)))))))))
-(define (process-number) (-> () sym)
-  (let ((t (%sys-read (%symbytes (quote (47 112 114 111 99 47 115 101 108 102 47 115 116 97 116)))))) (if (sym? t) (%slice t 0 (%find t (%symbytes (quote (32))) 0)) (%symbytes (quote (48))))))
 (define (keep! cx path text) (-> (PCx sym sym) int)
   (let ((tmp (%symcat path (%symcat (%symbytes (quote (46 116 109 112))) (%symcat (dec (%and (%sys-clock) 1048575)) (%symcat (%symbytes (quote (46))) (process-number)))))))
     (begin (if (%eq? (%sys-write tmp text) 0) 0 (begin (%sys-run (list (list (%symbytes (quote (109 107 100 105 114))) (%symbytes (quote (45 112))) (name-at cx KEEP))) 10000) (%sys-write tmp text)))

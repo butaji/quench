@@ -51,7 +51,7 @@
     (begin (if (%sys-load (list out) #f slot) (if quoted? (run! (quote bc) (kept slot) slot) 0) (fail (%sys-text (%sys-value slot))))
            (%sys-remove out)
            (%sys-value slot))))
-(define (io-of img) (cat (list img "." (itos (%sys-clock)) "." (PID))))
+(define (io-of img) (cat (list img "." (itos (%sys-clock)) "." (process-number))))
 (define (run-io img write! out) (begin (runs-io img (list (Run write! out))) out))
 (data Run (Run (write (-> (sym) bool)) (out sym)))
 (define (runs-io img rs) (-> (sym (seq Run)) int)
