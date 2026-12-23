@@ -17,6 +17,11 @@ const FUNC_ALIGN: usize = 16;
 
 pub type FuncId = u32;
 
+/// The target without and with hoisting.
+pub type Isas = [OwnedTargetIsa; 2];
+/// Hoisted addresses each hold a register through the loop. With more of them than free registers they spill, so such a function is compiled without hoisting.
+const FREE_REGISTERS: usize = 12;
+
 /// A stub jumps to the host address in its last eight bytes. Code reaches the host through the stubs its unit starts with, so an image has its host addresses in one page.
 pub const STUB: usize = 16;
 #[cfg(target_arch = "x86_64")]
@@ -148,12 +153,12 @@ fn flush_icache(addr: usize, len: usize) {
 #[cfg(not(target_arch = "aarch64"))]
 fn flush_icache(_addr: usize, _len: usize) {}
 
-fn compile_part(isa: &dyn cranelift_codegen::isa::TargetIsa, part: &[Built], names: &[String], ops: &[String]) -> Result<Vec<(FuncId, Body)>, String> {
+fn compile_part(isas: &Isas, part: &[Built], names: &[String], ops: &[String]) -> Result<Vec<(FuncId, Body)>, String> {
     let mut ctx = Context::new();
     let mut out = Vec::with_capacity(part.len());
     for Built { id, func, file } in part {
         ctx.func = func.clone();
-        out.push((*id, stored(isa, &mut ctx, names, ops, file.as_deref())?));
+        out.push((*id, stored(&*isas[(func.global_values.len() <= FREE_REGISTERS) as usize], &mut ctx, names, ops, file.as_deref())?));
         ctx.clear();
     }
     Ok(out)
@@ -212,7 +217,7 @@ impl Body {
 }
 
 pub struct Unit {
-    isa: OwnedTargetIsa,
+    isas: Isas,
     decls: Vec<String>,
     names: HashMap<String, FuncId>,
     shims: Vec<(&'static str, usize)>,
@@ -233,8 +238,8 @@ impl Linked {
 }
 
 impl Unit {
-    pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>) -> Unit {
-        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), ops: Vec::new(), keep }
+    pub fn new(isas: Isas, shims: impl IntoIterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>) -> Unit {
+        Unit { isas, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), ops: Vec::new(), keep }
     }
     /// The file that keeps the body of a function with this text, if this unit keeps bodies.
     fn file(&self, text: &str) -> Option<std::path::PathBuf> {
@@ -251,7 +256,7 @@ impl Unit {
     pub fn op_id(&mut self, name: &str) -> u32 { self.ops.iter().position(|n| n == name).unwrap_or_else(|| { self.ops.push(name.to_string()); self.ops.len() - 1 }) as u32 }
 
     pub fn make_signature(&self) -> Signature {
-        Signature::new(self.isa.default_call_conv())
+        Signature::new(self.isas[0].default_call_conv())
     }
 
     pub fn declare(&mut self, name: &str) -> FuncId {
@@ -268,10 +273,10 @@ impl Unit {
     pub fn define_all(&mut self, funcs: Vec<Built>) -> Result<(), String> {
         let n = if self.keep.is_some() { std::thread::available_parallelism().map_or(1, |n| n.get()) } else { 1 };
         let chunk = funcs.len().div_ceil(n).max(1);
-        let isa = &*self.isa;
+        let isas = &self.isas;
         let (names, ops) = (&self.decls, &self.ops);
         let bodies: Vec<Vec<(FuncId, Body)>> = std::thread::scope(|s| {
-            let parts: Vec<_> = funcs.chunks(chunk).map(|part| s.spawn(move || compile_part(isa, part, names, ops))).collect();
+            let parts: Vec<_> = funcs.chunks(chunk).map(|part| s.spawn(move || compile_part(isas, part, names, ops))).collect();
             parts.into_iter().map(|p| p.join().map_err(|_| "clif: a compile thread panicked".to_string())?).collect::<Result<_, String>>()
         })?;
         for (id, body) in bodies.into_iter().flatten() {

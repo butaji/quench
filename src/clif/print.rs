@@ -4,12 +4,13 @@ use crate::kernel::{Mem, W, items, name, write};
 use cranelift_codegen::ir::{SourceLoc, UserExternalName};
 use cranelift_codegen::isa::CallConv;
 
-pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
+/// HOIST moves what a loop does not change out of the loop.
+pub fn isa(hoist: bool) -> R<cranelift_codegen::isa::OwnedTargetIsa> {
     use cranelift_codegen::settings::Configurable;
     let mut flags = cranelift_codegen::settings::builder();
     for (k, v) in [
         ("opt_level", "speed"),
-        ("enable_licm", "false"),
+        ("enable_licm", if hoist { "true" } else { "false" }),
         ("preserve_frame_pointers", "true"),
         ("enable_alias_analysis", "true"),
         ("enable_pinned_reg", "true"),
