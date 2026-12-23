@@ -62,7 +62,7 @@
         (if (if (%eq? (name-of (kid (kid f 1) 1)) (quote Math)) (%eq? (name-of (kid f 2)) (quote sqrt)) #f)
             (if (%eq? (len es) 1) (not (any-spread? es)) #f) #f) #f)))
 (define (cx-sqrt e sc) (-> (Tree Scope) (-> (Env) JSValue))
-  (let* ((t (kid e 1)) (o (cx (kid t 1) sc)) (k (member-key t sc)) (g (member-get t)) (x (cx-soft (kid (kids e 2) 0) sc)) (rm (sc-realm sc)))
+  (let* ((t (kid e 1)) (o (cx (kid t 1) sc)) (k (member-key t sc)) (g (member-get t sc)) (x (cx-soft (kid (kids e 2) 0) sc)) (rm (sc-realm sc)))
     (fn (env) (let* ((ov (o env)) (kv (k env)) (f (g ov kv)) (v (x env)))
                 (if (if (flt? v) (%eq? f (%load (realm-here rm) (R-SQRT))) #f) (%fsqrt v)
                     (soften (call-direct f ov 1 (num-out v) (quote ()) (quote ()) (quote ()))))))))

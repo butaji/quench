@@ -180,7 +180,7 @@
 
 (define (site-cache line name sc) (-> (int sym Scope) Cache)
   (let ((hot (hot-of sc)) (c (key-cache)))
-    (if (%null? hot) c (begin (site-noted (%load (prog) S-SITES) (Noted line name c)) c))))
+    (if (%null? hot) c (begin (site-noted (%load (prog) S-SITES) (SiteNote line name c)) c))))
 (define (site-noted sites n) (changes sites) (%store sites 0 (%cons n (%load sites 0))))
 (define (seen-at line name sc) (-> (int sym Scope) (or nil Seen)) (match (scope-root sc) ((ChunkRoot _ _ _ _ seen _) (seen-among seen line name))))
 (define (seen-among xs line name)
@@ -196,8 +196,8 @@
 (define (use-key name line) (%xor (%hash name) (%mul line 1048583)))
 (define (by-cost look ns us got)
   (if (%null? ns) got
-      (match (%car ns) ((Noted line name c) (by-cost look (%cdr ns) us (if (tbl-has? us (use-key name line)) (ranked (cost-of look (learned c)) (%car ns) got) got))))))
-(define (ranked cost n rs) (-> (int Noted (seq (pair int Noted))) (seq (pair int Noted)))
+      (match (%car ns) ((SiteNote line name c) (by-cost look (%cdr ns) us (if (tbl-has? us (use-key name line)) (ranked (cost-of look (learned c)) (%car ns) got) got))))))
+(define (ranked cost n rs) (-> (int SiteNote (seq (pair int SiteNote))) (seq (pair int SiteNote)))
   (if (%null? rs) (list1 (%cons cost n)) (if (%le cost (%car (%car rs))) (%cons (%cons cost n) rs) (%cons (%car rs) (ranked cost n (%cdr rs))))))
 (define (cost-of look c) (-> (Look (or nil Cache)) int)
   (if (%null? c) 0
@@ -205,9 +205,9 @@
         (if (fn? v) (let ((h (hot-of-fn v (%load (prog) S-HOTS)))) (if (%null? h) 0 (body-cost look (%load h 2)))) 0))))
 (define (body-cost look body) (-> (Look Written) int)
   (match look ((Look _ tree source _ _) (match body ((Written text _ _) (if (%eq? source (%car text)) (%sub INLINE-ROOM (room-after (func-in tree text) INLINE-ROOM)) 0))))))
-(define (seen-each look ns got) (-> (Look (seq (pair int Noted)) (seq any)) (seq any))
+(define (seen-each look ns got) (-> (Look (seq (pair int SiteNote)) (seq any)) (seq any))
   (if (%null? ns) got
-      (match (%cdr (%car ns)) ((Noted line name at)
+      (match (%cdr (%car ns)) ((SiteNote line name at)
         (let ((c (learned at)) (heat (look-heat look)))
           (seen-each look (%cdr ns)
             (if (%null? c) got

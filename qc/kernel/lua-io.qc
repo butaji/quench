@@ -1,5 +1,5 @@
-(data (Sites (made sites-new)) (Sites (noted (seq Noted))))
-(data Noted (Noted (line int) (name sym) (cache Cache)))
+(data (Sites (made sites-new)) (Sites (noted (seq SiteNote))))
+(data SiteNote (SiteNote (line int) (name sym) (cache Cache)))
 (define (sites-new) (let ((s (%alloc 1))) (begin (%store s 0 (quote ())) s)))
 (data (LuaProgram (made program-new))
   (LuaProgram (in LuaTable) (out LuaTable) (temp-count int) (file-count int) (loading (seq sym)) (file-meta LuaTable) (stdin LuaTable) (stdout LuaTable) (stderr LuaTable)
