@@ -250,7 +250,7 @@ impl Unit {
     fn file(&self, text: &str) -> Option<std::path::PathBuf> {
         let dir = self.keep.as_ref()?;
         let key = (text, std::env::current_exe().and_then(std::fs::metadata).and_then(|m| m.modified()).ok());
-        Some(dir.join(format!("{:016x}", std::hash::BuildHasher::hash_one(&crate::kernel::Fixed::default(), key))))
+        Some(dir.join(format!("{:016x}", std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), key))))
     }
     /// Takes the body kept for function ID, if one was compiled before; else its function is still to be built, and kept in FILE.
     pub fn kept(&mut self, id: FuncId, text: &str) -> Option<Built> {
