@@ -15,7 +15,7 @@ thread_local! {
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
     /// The compilers beside this program: where to ask each, the file of its answers and where the next one starts.
-    static HELPERS: std::cell::RefCell<Vec<(std::process::ChildStdin, std::fs::File, u64, std::process::Child)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static HELPERS: std::cell::RefCell<Vec<(std::process::ChildStdin, std::fs::File, u64, Beside)>> = const { std::cell::RefCell::new(Vec::new()) };
     /// In a compiler beside a program: where the addresses of its code and of its literals end.
     static ENDS: Cell<(usize, u64)> = const { Cell::new((usize::MAX, u64::MAX)) };
     static HOST: Cell<u64> = const { Cell::new(0) };
@@ -198,7 +198,7 @@ impl Placed {
 }
 
 /// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address and its code into ARENA.
-fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path::PathBuf>) -> Result<Placed, String> {
+fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path::PathBuf>, mapped: bool) -> Result<Placed, String> {
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     let mut seen = std::collections::HashMap::new();
     for (i, &v) in low.data.iter().enumerate() {
@@ -207,7 +207,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
         super::mem::set(table, i + 1, w);
     }
     for w in m.texts(table.payload()) { super::ops::hash(m, w); }
-    let mut module = code::Unit::new(print::isa()?, SHIMS.map(|(n, f)| (n, f as usize)), keep);
+    let mut module = code::Unit::new(print::isa()?, SHIMS.map(|(n, f)| (n, f as usize)), keep, mapped);
     let printed = print::print(low.unit, &mut module)?;
     let linked = module.link(arena, &low.syms)?;
     let placed = Placed { printed, linked };
@@ -223,7 +223,7 @@ pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     use std::io::Write;
     let (at, code_at) = (m.static_next(), CODE_NEXT.get());
     let code = decode(lowered).and_then(|low| crate::clif::image::emit(code_at, |arena| {
-        let placed = place(m, &low, arena, None)?;
+        let placed = place(m, &low, arena, None, false)?;
         Ok([placed.addr("main")?; crate::clif::image::ENTRIES])
     })).and_then(|code| if code_at + code.len() > ENDS.get().0 || m.static_next() > ENDS.get().1 { Err("no addresses left".into()) } else { Ok(code) });
     let mut out = vec![0; PAGE];
@@ -245,13 +245,17 @@ pub fn apart(m: &Mem, i: usize) {
     ENDS.set((code + CODE_APART, literals + STATICS_APART));
 }
 
+/// The process of a compiler. It ends with the program, for which it works: nothing runs what it would still make.
+struct Beside(std::process::Child);
+impl Drop for Beside { fn drop(&mut self) { let _ = self.0.kill(); } }
+
 /// Starts this quench again with WORDS and I: the I-th compiler beside the program, when a processor is left for it. It reads what `ask` writes, and the images it prints follow each other in a file in memory.
 pub fn beside(i: usize, words: W) -> std::io::Result<()> {
     use std::process::{Command, Stdio};
     if i > 0 && i + 1 >= std::thread::available_parallelism()?.get() { return Err(std::io::ErrorKind::QuotaExceeded.into()) }
     let file = code::unnamed()?;
     let mut child = Command::new(std::env::current_exe()?).args(items(words).into_iter().map(show)).arg(i.to_string()).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
-    HELPERS.with_borrow_mut(|h| h.extend(child.stdin.take().map(|to| (to, file, 0, child))));
+    HELPERS.with_borrow_mut(|h| h.extend(child.stdin.take().map(|to| (to, file, 0, Beside(child)))));
     Ok(())
 }
 
@@ -264,8 +268,9 @@ pub fn ask(i: usize, text: &[u8]) -> bool {
 pub fn told(i: usize) -> std::io::Result<u64> {
     HELPERS.with_borrow_mut(|h| {
         let Some((_, file, at, child)) = h.get_mut(i) else { return Ok(1) };
-        let mut span = Span { file: file.try_clone()?, at: *at, len: file.metadata()?.len() - *at };
-        if span.len < PAGE as u64 { std::thread::yield_now(); return Ok(u64::from(child.try_wait()?.is_some())) }
+        let len = file.metadata()?.len() - *at;
+        if len < PAGE as u64 { std::thread::yield_now(); return Ok(u64::from(child.0.try_wait()?.is_some())) }
+        let mut span = Span { file: file.try_clone()?, at: *at, len };
         let head = head(&span);
         let len = head.map_or(PAGE as u64, |h| h[10]);
         if span.len < len { return Ok(0) }
@@ -301,7 +306,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     let (_scratch, low) = lower_for(src, m.state_addr(), at, imports, by)?;
     let (mut map, mut rows) = (String::new(), Vec::new());
     let code = crate::clif::image::emit(code_base as usize, |arena| {
-        let placed = place(&m, &low, arena, std::env::current_exe().ok().filter(|exe| exe.ends_with("qx")).map(|exe| exe.with_file_name("qx-fn")))?;
+        let placed = place(&m, &low, arena, std::env::current_exe().ok().filter(|exe| exe.ends_with("qx")).map(|exe| exe.with_file_name("qx-fn")), true)?;
         let linked = &placed.linked;
         let mut printed: Vec<_> = placed.printed.iter().collect();
         printed.sort_by_key(|f| linked.addr(f.1));
