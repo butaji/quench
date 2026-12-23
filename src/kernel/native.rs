@@ -281,7 +281,8 @@ pub fn told(i: usize) -> std::io::Result<u64> {
 fn know_ops(table: u64, ids: &'static [[u8; 2]]) {
     OPS.with_borrow_mut(|o| {
         o.retain(|t| t.0 < table || t.0 / STATICS_APART != table / STATICS_APART);
-        o.insert(o.partition_point(|t| t.0 < table), (table, ids));
+        o.push((table, ids));
+        if o.len() > 1 { o.sort_unstable_by_key(|t| t.0) }
     });
 }
 
