@@ -58,3 +58,4 @@
 (define (free-in-all of es bound acc) (-> ((-> (sym) (or sym nil)) (seq Expr) (seq sym) (seq sym)) (seq sym))
   (fold (fn (e a) (free-names of e bound a)) acc es))
 (define (holds-name? x e) (-> (sym Expr) truth) (pair? (free-names (fn (y) (if (%eq? x y) y (quote ()))) e (quote ()) (quote ()))))
+(define (is-name? x e) (-> (sym Expr) truth) (match e ((Name y) (%eq? x y)) (else #f)))
