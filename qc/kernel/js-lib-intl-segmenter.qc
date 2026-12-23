@@ -4,7 +4,6 @@
 (class intl-segments SegState)
 (class segiter SegState)
 (sig seg-ctor (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue))
-(sig seg-supported (-> (JSValue JSValue JSValue) JSValue))
 (sig seg-segment-of (-> (JSObject) (-> (JSValue JSValue) JSValue)))
 (sig seg-iter-of (-> (JSObject) (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue)))
 (sig seg-resolved (-> (JSValue) JSValue))
@@ -15,7 +14,7 @@
   (let* ((sp (%load r (R-SEGP))) (segsp (plain-object-in r)) (itp (mkobj (%load r (R-ITERP)) (quote object) (quote ())))
          (C (ctor I (quote Segmenter) 0 sp seg-ctor)))
     (begin
-      (def-builtins C (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any seg-supported)))
+      (def-builtins C (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any dtf-supported-of)))
       (def-data sp SYM-TOSTRINGTAG "Intl.Segmenter" 4)
       (def-builtins sp (list (bi1 (quote segment) 1 this-any arg-any (seg-segment-of segsp))
                              (bi0 (quote resolvedOptions) 0 this-any seg-resolved)))
@@ -26,7 +25,6 @@
       I)))
 
 (define (seg-ctor this args nt) (seg-construct nt (arg args 0) (arg args 1)))
-(define (seg-supported t a b) (intl-supported-of (intl-avail) a b))
 (define (seg-segment-of segsp) (fn (this v) (seg-segment this v segsp)))
 (define (seg-iter-of itp) (fn (this args nt) (seg-iter this itp)))
 
