@@ -3,8 +3,6 @@
 (data (Items (made ta-room ta-compact! run-array install-fill heap-behead!)) (Items (rest items Value)))
 (data (Slots (made new-body new-weak-body slots-room record-new)) (Slots (rest items Value)))
 (data (Shape (made new-shape)) (Shape (parent (or nil Shape)) (key (or nil Value)) (slot int) (flags int) (count int) (next (or nil (seq (pair Value Shape)) Shape Hash))))
-(data (Hash (made tbl-new)) (Hash (count int) (body HashBody)))
-(data (HashBody (made tbl-body)) (HashBody (rest entries any)))
 (data (Cell (made box)) (Cell (value Value)))
 (data (Site bare) (SiteOf (of (pair Pos (or nil sym (pair sym sym))))))
 (data (Cache (made cache-at)) (Cache (shape (or nil Shape)) (index int) (miss (or nil Cache)) (hit (or nil Cache)) (depth int)))
