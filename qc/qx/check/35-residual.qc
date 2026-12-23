@@ -410,7 +410,13 @@
                            (let ((go (fn (n) (if (%eq n 0) 0 (go (f n)))))) (let ((_ (go y))) (h x))))
           (only-in-branch (let ((a (%cons x y))) (if (%eq x 1) (f a) (g a))) (let ((a (%cons 1 y))) (if (%eq x 1) (f a) (g a)))))))
 (define (wrong-rewrites-3)
-  (quote ((kind-of-one-block (let ((g (fn (a) (if (p a) (h (%kind a)) (f a))))) (let ((a (%alloc 1))) (q (g a) (g x)))) (let ((g (fn (a) (if (p a) (h (quote ptr)) (f a))))) (let ((a (%alloc 1))) (q (g a) (g x)))))
+  (quote ((room-of-a-shorter-block
+            (let ((go (fn (b i n) (if (%lt i n) (if (%le 3 (%len b)) (let ((s (%store b 1 i))) (go b (%add i 1) n)) (f b)) (%load b 1))))) (let ((b (%alloc 2))) (let ((s (%store b 1 5))) (go b x y))))
+            (let ((go (fn (b i n) (if (%lt i n) (let ((s (%store b 1 i))) (go b (%add i 1) n)) (%load b 1))))) (let ((b (%alloc 2))) (let ((s (%store b 1 5))) (go b x y)))))
+          (room-that-differs-per-call
+            (let ((go (fn (b n) (if (%lt 0 n) (if (%le 3 (%len b)) (go b (%sub n 1)) (f b)) 0)))) (let ((b (%alloc 3))) (let ((c (%alloc 2))) (let ((r (go b x))) (go c x)))))
+            (let ((go (fn (b n) (if (%lt 0 n) (go b (%sub n 1)) 0)))) (let ((b (%alloc 3))) (let ((c (%alloc 2))) (let ((r (go b x))) (go c x))))))
+          (kind-of-one-block (let ((g (fn (a) (if (p a) (h (%kind a)) (f a))))) (let ((a (%alloc 1))) (q (g a) (g x)))) (let ((g (fn (a) (if (p a) (h (quote ptr)) (f a))))) (let ((a (%alloc 1))) (q (g a) (g x)))))
           (late-live-escape
             (let ((e (%alloc 1))) (let ((init (%store e 0 (quote ()))))
               (let ((u (if flag (publish e) 0)))
