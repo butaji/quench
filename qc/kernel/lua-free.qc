@@ -56,5 +56,5 @@
     ((If ps) (free-parts ps bound acc))
     ((ForNum v a b c body _ _)
      (let ((parts (free-in b bound (free-in a bound acc)))) (free-stmts (stmts-in body) (%cons v bound) (if (%null? c) parts (free-in c bound parts)))))
-    ((ForIn ns es b _ _) (free-stmts (stmts-in b) (app (names-in ns) bound) (free-list (exprs-in es) bound acc)))
+    ((ForIn ns es b _ _ _) (free-stmts (stmts-in b) (app (names-in ns) bound) (free-list (exprs-in es) bound acc)))
     (else acc)))

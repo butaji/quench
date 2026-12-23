@@ -173,7 +173,7 @@
 (define (PRELUDE) (quote ("qc/kernel/shape.qc" "qc/kernel/layout.qc" "qc/kernel/heap.qc")))
 (define (prelude-names) (begin (load! (in-roots (PRELUDE)) (quote ()) 24) (map (fn (b) (nth-of b 0)) (%sys-value 24))))
 (define (CHECKED) (in-root (cat (list "target/qx-slow/" (itos (%hash (LOWERER)))))))
-(define (RULE-FILES) (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/table.qc" "qc/kernel/read.qc" "qc/kernel/words.qc" "qc/kernel/facts.qc" "qc/kernel/slow.qc" "qc/kernel/safe.qc")))
+(define (RULE-FILES) (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/table.qc" "qc/kernel/read.qc" "qc/kernel/maps.qc" "qc/kernel/term.qc" "qc/kernel/words.qc" "qc/kernel/facts.qc" "qc/kernel/slow.qc" "qc/kernel/safe.qc")))
 (data Pass (Pass (label sym) (path sym) (name sym) (rules (seq sym)) (entry data) (base int) (write (-> (sym) bool))))
 (define (slow-pass key files save! base env)
   (Pass "slow-check" (cat (list (CHECKED) "/" key "-" (itos (mixed (hashes (in-roots (append (RULE-FILES) (PRELUDE))) 7) (%hash (%sys-show env)))) ".ok")) "slow-check" (RULE-FILES) (quote (slow-check)) base
@@ -415,7 +415,7 @@
 (define (program-of name)
   (case name
     ((mix) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (MIX-FILES)) (quote (mix))))) (quote (fn (x) (mix x (quote ()))))))
-    ((agree) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (append (MIX-FILES) (list "qc/kernel/agree-run.qc" "qc/kernel/agree-shape.qc" "qc/kernel/agree-flat.qc" "qc/kernel/agree-live.qc" "qc/kernel/agree-plain.qc" "qc/kernel/agree-learn.qc" "qc/kernel/agree.qc"))) (quote (mix-watched))))) (quote (fn (x) (mix x (quote ()))))))
+    ((agree) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (append (MIX-FILES) (list "qc/kernel/agree-run.qc" "qc/kernel/agree-shape.qc" "qc/kernel/agree-flat.qc" "qc/kernel/agree-live.qc" "qc/kernel/agree-plain.qc" "qc/kernel/agree-learn.qc" "qc/kernel/agree-out.qc" "qc/kernel/agree.qc"))) (quote (mix-watched))))) (quote (fn (x) (mix x (quote ()))))))
     ((printer) (list (quote let) (append (layout-fns) (list (list (quote unit-compiler) (UNIT-MAKER)))) (ex-raw (in-roots (FILES (quote printer))) (quote ((fn (x) (lower x 8 8 (%symbytes (quote ())))))))))
     ((slow) (ex-raw (in-roots (RULE-FILES)) (quote (slow-check))))
     ((surface) (form-of "qc/kernel/surface.qc"))
