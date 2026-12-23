@@ -1,7 +1,8 @@
 use std::cell::RefCell;
 
+pub(super) const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
 
-pub const fn layout(name: &str) -> u64 { word_of(super::LAYOUT, name) }
+pub const fn layout(name: &str) -> u64 { word_of(LAYOUT, name) }
 
 /// The number right after "(NAME " in the QC source SRC.
 pub const fn word_of(src: &str, name: &str) -> u64 {
