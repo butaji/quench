@@ -27,6 +27,7 @@
 (define (map-int f i n) (if (%lt i n) (let ((y (f i))) (%cons y (map-int f (%add i 1) n))) (quote ())))
 (define (range i n) (map-int identity i n))
 (define (repeat-onto n x acc) (if (%lt n 1) acc (%cons x (repeat-onto (%sub n 1) x acc))))
+(define (put-at b i v) (let ((c (%copy b))) (begin (%store c i v) c)))
 (changes fill-list b)
 (define (fill-list b xs i) (if (%null? xs) b (begin (%store b i (%car xs)) (fill-list b (%cdr xs) (%add i 1)))))
 (define (list-back b i acc) (if (%lt i 0) acc (list-back b (%sub i 1) (%cons (%load b i) acc))))

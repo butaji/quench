@@ -8,7 +8,7 @@
   (%len (ptr) size 0) (%byte-len (sym) size 0) (%symbyte (sym int) byte 0) (%car (list) field 0) (%cdr (list) field 0) (%load (ptr int) field 0) (%store (ptr int) field 0)
   (%peek (int) held 0) (%word (int) fits 0) (%poke (int) raw 0) (%peek8 (int) byte 0) (%poke8 (int int) int 0) (%addr () raw 0) (%state () raw 0) (%madvise (int int) bit 0)
   (%seg-run () seg 1) (%seg-bind () seg 1) (%seg-ask () seg 1) (%seg-exit () seg 1) (%seg-suspend () seg 1) (%seg-resume () seg 1)
-  (%cons () site 1) (%alloc (int) site 1) (%kind () sym 1) (%symcat (sym sym) sym 1) (%slice (sym int int) sym 1) (%hash () int 1) (%find (sym sym int) int 1)
+  (%cons () site 1) (%alloc (int) site 1) (%copy () copy 1) (%kind () sym 1) (%symcat (sym sym) sym 1) (%slice (sym int int) sym 1) (%hash () int 1) (%find (sym sym int) int 1)
   (%symbytes () sym 1) (%sys-text () sym 1) (%sys-show () sym 1) (%write () int 1) (%f2sym (float) sym 1) (%bytes-new (int) sym 1) (%byte-set (sym int int) int 1)
   (%fbits (float) int 1) (%bitsf (int) float 1) (%f32 (float) float 1) (%sym2f (sym) maybe-float 1) (%clock () float 1)
   (%sys-parse () data 1) (%sys-args () argv 1) (%sys-list () texts 1) (%sys-value () data 1) (%sys-result () column 1) (%sys-read () maybe-sym 1) (%sys-env () maybe-sym 1)

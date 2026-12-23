@@ -120,7 +120,7 @@
       (let ((ts (map (fn (a) (type-of-expr! st a env facts)) es)))
         (if (%null? ts) (if (%eq? op (quote %seg-ask)) (%load st S-BOUND) (row-type! st e op ts es env))
             (let ((t (%car ts)) (more (%cdr ts)))
-              (if (%null? more) (if (%eq? op (quote %alloc)) (begin (use! st t (kinds! st 1) op 0 e) (made-words! st (first-of es) env)) (row-type! st e op ts es env))
+              (if (%null? more) (case op ((%alloc) (begin (use! st t (kinds! st 1) op 0 e) (made-words! st (first-of es) env))) ((%copy) t) (else (row-type! st e op ts es env)))
                   (case op
                     ((%cons) (cell! st t (%car more)))
                     ((%seg-bind) (let ((a (raised! st))) (begin (use! st t (%load st S-BOUND) op 0 e) (use! st (%car more) (Arrow (fresh) (list1 (kinds! st 1)) a a) op 1 e) a)))
