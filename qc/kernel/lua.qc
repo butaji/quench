@@ -26,7 +26,7 @@
 (define METAMETHOD (quote metamethod))
 (define (meta-this ev pos) (list1 (%cons pos (%cons METAMETHOD ev))))
 (define (meta-call h ev args s) (let ((this (meta-this ev (%car s))))
-    (one-of (if (fn? h) (call-fn h this args) (call-meta h this args (meta-site ev s))))))
+    (one-of (if (fn? h) (call-fn h this args) (call-desc h this args (meta-site ev s))))))
 (define (mm-call h ev args) (one-of (call-desc h (meta-this ev C-POS) args NOSITE)))
 (define (rec-label nm) (if (%eq? (%car nm) METAMETHOD) (meta-name (%cdr nm)) (%cdr nm)))
 (define (call-value f this args) (all-of (call-desc f this args NOSITE)))
@@ -278,7 +278,7 @@
 (define (settled r) (if (tailq? r) (%cons RET ((%cdr r))) r))
 (define (cxm e sc)
   (match e
-    ((Call f as line) (cx-call f (exprs-in as) line sc all-of))
+    ((Call f as line) (cx-call f (exprs-in as) line sc (if (read-anew? f sc) all-once all-of)))
     ((Method o n as line) (cx-method o n (exprs-in as) line sc all-of))
     ((Const k) (if (%eq? k (quote vararg)) (rest-reader sc) (cx-one e sc)))
     (else (cx-one e sc))))

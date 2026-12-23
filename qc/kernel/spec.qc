@@ -320,7 +320,7 @@
 (define (kept-call? own at) (case (%and own 3) ((1) #t) ((2) (%eq (%and at 4) 0)) (else #f)))
 (define (all-dyn? as) (if (%null? as) 1 (if (%eq? (%car (%car as)) (quote R)) (all-dyn? (%cdr as)) 0)))
 (define PLAIN-SIZE 8)
-(define (plain-arg? a) (case (%car a) ((R) #t) ((S) (if (fits? (raw a) PLAIN-SIZE) #t #f)) ((P) (if (plain-arg? (cadr a)) (plain-arg? (caddr a)) #f)) (else #f)))
+(define (plain-arg? a) (case (%car a) ((R) #t) ((S) (if (fits? (raw a) PLAIN-SIZE) #t #f)) (else #f)))
 (define (vcall st f e as2 lt)
       (let* ((kx (keyed-pair (fn (ks) (let ((a (skel-all st ks as2 lt))) (let ((b (skel-cells st (%cdr a) (captured st f e) lt))) (%cons (%cons (%car a) (%car b)) (%cdr b)))))))
              (sks (%car kx)))

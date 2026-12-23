@@ -19,7 +19,6 @@
 (sig one-of (-> (Results) Value))
 (sig all-of (-> (Results) (seq Value)))
 (sig results (-> ((seq Value)) Results))
-(sig call-meta (-> (Value (seq Level) (seq Value) Site) Results))
 (sig lib-call (-> (Value (seq Level) (seq Value)) (seq Value)))
 (sig mm-call (-> (Value sym (seq Value)) Value))
 (sig index (-> (Value Value) Value))
