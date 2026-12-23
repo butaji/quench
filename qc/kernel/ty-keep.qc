@@ -110,7 +110,7 @@
   (concat-map (fn (b) (match b ((Bind x e) (match e ((Fun _ d) (match d ((Op op _) (if (%eq? op (quote %peek)) (list1 (list2 x (raw-of d))) (quote ()))) (else (quote ())))) (else (quote ())))))) bs))
 (sig kepts-in (-> (Term int) (seq Kept)))
 (define (kepts-in t k)
-  (let ((ks (map (fn (r) (Kept (named (term-part r 0)) (int-of (term-part r 1)) (term-names (term-part r 2)) (term-names (term-part r 3)) (term-names (term-part r 4)) (term-names (term-part r 5)) (int-of (term-part r 6)))) (terms-in t))))
+  (let ((ks (map (fn (r) (Kept (named (term-part r 0)) (whole-or-0 (term-part r 1)) (term-names (term-part r 2)) (term-names (term-part r 3)) (term-names (term-part r 4)) (term-names (term-part r 5)) (whole-or-0 (term-part r 6)))) (terms-in t))))
     (if (pair? ks) (if (%eq (%load (%car ks) 1) k) (%cdr ks) (quote ())) ks)))
 (sig unknown-in? (-> ((seq Kept)) truth))
 (define (unknown-in? ks) (any? (fn (k) (any? (fn (f) (%eq (%find f (quote "((unknown-type") 0) 0)) (%load k 2))) ks))

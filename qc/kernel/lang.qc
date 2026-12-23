@@ -101,7 +101,7 @@
   (let ((d (%alloc 5))) (begin (%store d 0 (keys-block n)) (%store d 1 (vals-block n)) (%store d 2 0) (%store d 3 (quote ())) (%store d 4 0) d)))
 (define (keys-block n) (fill-nil (%alloc n) 0))
 (sig index-new (-> (int) ShapeRow))
-(define (index-new n) (fill-nil (%alloc n) 0))
+(define (index-new n) (let ((x (%alloc n))) (let go ((i 0)) (if (%lt i n) (begin (%store x i (quote ())) (go (%add i 1))) x))))
 (define (vals-block n) (fill-nil (%alloc n) 0))
 (define (dict-empty! d n)
   (begin (dict-put-keys d (keys-block n)) (dict-put-vals d (vals-block n)) (dict-put-used d 0) (dict-put-far d (quote ())) (dict-put-from d 0) d))

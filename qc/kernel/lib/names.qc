@@ -14,6 +14,7 @@
               ((%lt h (%car e)) (%cons e (%cons (nm-set l h k v) r)))
               (else (%cons e (%cons l (nm-set r h k v))))))))
 (define (nm-add t k) (let ((h (%hash k))) (if (%null? (nm-at t h k)) (nm-set t h k #t) t)))
+(define (nm-keys t acc) (if (%null? t) acc (nm-keys (%car (%cdr t)) (%cons (%car (%cdr (%car t))) (nm-keys (%cdr (%cdr t)) acc)))))
 (define (nm-fill t ks) (if (%null? ks) t (nm-fill (nm-add t (%car ks)) (%cdr ks))))
 (define (nm-set-of ks) (nm-fill (quote ()) ks))
 (define (uniq xs) (uniq-go xs (quote ())))

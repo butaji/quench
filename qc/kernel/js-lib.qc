@@ -79,7 +79,6 @@
     (begin (def-data f (quote prototype) proto 0) (def-data proto (quote constructor) f 5) (def-data g name f 5) f)))
 (define (def-species r C)
   (begin (def-accessor C SYM-SPECIES (native-in r "get [Symbol.species]" 0 (fn (this args nt) this)) (quote ()) 4) C))
-(define (arr-set-length-grow a n) (begin (if (%lt (%len (%load a 3)) n) (arr-slow a) 0) (obj-len-put a n)))
 (define (join-items xs sep) (if (%null? xs) EMPTY (let ((h (item-text (%car xs)))) (if (%null? (%cdr xs)) h (%symcat (%symcat h sep) (join-items (%cdr xs) sep))))))
 (define (item-text v) (if (nullish? v) EMPTY (to-string v)))
 (define (install-prims r g)

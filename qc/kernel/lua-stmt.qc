@@ -449,8 +449,6 @@
          (run (f (fold (fn (e r) (push (Collected (%car e) (%cdr e)) r)) sc own))))
     (if (%null? own) run (fn (env) (let ((r (run env))) (begin (coll-join env own) r))))))
 (define (coll-off? s sc) (if (plain? sc) (makes-closure? s) #t))
-(define (hd t) (if (pair? t) (%car t) (quote ())))
-(define (tl t) (if (pair? t) (%cdr t) (quote ())))
 (sig coll-names (-> (any (seq sym)) (seq sym)))
 (define (coll-names t acc)
   (if (pair? t) (coll-names (%cdr t) (coll-names (%car t) (let ((n (coll-assign t))) (if (%eq? (%kind n) (quote sym)) (%cons n acc) acc)))) acc))
