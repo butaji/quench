@@ -2,7 +2,7 @@
 use std::cell::Cell;
 
 use super::image::Span;
-use super::mem::{Fault, Mem, W};
+use super::mem::{layout, Fault, Mem, W};
 use super::{items, show, write};
 use crate::clif::{code, print};
 
@@ -38,15 +38,15 @@ fn die(msg: &str) -> ! {
 
 pub fn fault_text(code: u64, w: W) -> String {
     match code & 15 {
-        1 => format!("expected an int, got {}", show(w)),
-        2 => format!("expected a float, got {}", show(w)),
-        3 => format!("expected a heap block, got {}", show(w)),
-        4 => "block index out of range".into(),
-        5 => "division by zero".into(),
-        6 => format!("expected a pair, got {}", show(w)),
-        7 => format!("cannot apply {} to {} operands", show(w), code >> 4),
-        8 => format!("unbound {}", show(datum(w.0))),
-        9 => "the heap reserve is spent".into(),
+        c if c == const { layout("F-INT") } => format!("expected an int, got {}", show(w)),
+        c if c == const { layout("F-FLOAT") } => format!("expected a float, got {}", show(w)),
+        c if c == const { layout("F-BLOCK") } => format!("expected a heap block, got {}", show(w)),
+        c if c == const { layout("F-INDEX") } => "block index out of range".into(),
+        c if c == const { layout("F-DIV") } => "division by zero".into(),
+        c if c == const { layout("F-PAIR") } => format!("expected a pair, got {}", show(w)),
+        c if c == const { layout("F-FN") } => format!("cannot apply {} to {} operands", show(w), code >> 4),
+        c if c == const { layout("F-UNBOUND") } => format!("unbound {}", show(datum(w.0))),
+        c if c == const { layout("F-SPENT") } => "the heap reserve is spent".into(),
         _ => "fault".into(),
     }
 }
@@ -56,7 +56,7 @@ extern "C" fn kq_fault(code: u64, w: u64) {
 }
 
 extern "C" fn kq_unbox64(w: u64) -> i64 {
-    mem().int(W(w)).unwrap_or_else(|| die(&fault_text(1, W(w))))
+    mem().int(W(w)).unwrap_or_else(|| die(&fault_text(const { layout("F-INT") }, W(w))))
 }
 
 extern "C" fn kq_box64(i: i64) -> u64 {
@@ -102,7 +102,7 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
 fn refill(bytes: u64) {
     apply1(mem().st(super::mem::S_REFILL).0, W::uint(bytes).0);
     room_open(None);
-    if mem().st(super::mem::S_IN_REFILL).payload() != 0 { die(&fault_text(9, W::NIL)) }
+    if mem().st(super::mem::S_IN_REFILL).payload() != 0 { die(&fault_text(const { layout("F-SPENT") }, W::NIL)) }
 }
 
 fn op(name: u64, args: &[u64]) -> u64 {
@@ -116,19 +116,9 @@ extern "C" fn kq_op(name: u64, a: u64, b: u64, c: u64) -> u64 { op(name, &[a, b,
 extern "C" fn kq_seg_suspend(g: u64) -> u64 { retry(|m| seg_suspend(m, W(g))).0 }
 
 fn shims() -> [(&'static str, usize); 11] {
-    [
-        ("kq_fault", kq_fault as *const () as usize),
-        ("kq_unbox64", kq_unbox64 as *const () as usize),
-        ("kq_box64", kq_box64 as *const () as usize),
-        ("kq_box_last", kq_box_last as *const () as usize),
-        ("kq_alloc", kq_alloc as *const () as usize),
-        ("kq_op0", kq_op as *const () as usize),
-        ("kq_op1", kq_op as *const () as usize),
-        ("kq_op2", kq_op as *const () as usize),
-        ("kq_op3", kq_op as *const () as usize),
-        ("kq_seg_suspend", kq_seg_suspend as *const () as usize),
-        ("kq_seg_resume", seg_resume as *const () as usize),
-    ]
+    macro_rules! shims { ($($name:ident: $f:ident),*) => { [$((stringify!($name), $f as *const () as usize)),*] } }
+    shims!(kq_fault: kq_fault, kq_unbox64: kq_unbox64, kq_box64: kq_box64, kq_box_last: kq_box_last, kq_alloc: kq_alloc,
+        kq_op0: kq_op, kq_op1: kq_op, kq_op2: kq_op, kq_op3: kq_op, kq_seg_suspend: kq_seg_suspend, kq_seg_resume: seg_resume)
 }
 
 /// What the lowerer gives, as words of the scratch memory it was read into.
