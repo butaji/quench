@@ -27,7 +27,7 @@
            (start! cx no (quote ()) 0) (emit! cx (list (quote jump) (list join (else-f))))
            (start! cx join (list r) 0)
            r)))
-(define (kind-byte cx p) (vl cx (list (quote band) (vl cx (list (quote load) (quote i64) (TRUSTED) p 0)) (k! 255))))
+(define (kind-byte cx p) (vl cx (list (quote band) (vl cx (list (quote load) (quote i64) (TRUSTED) p 0)) (k! (KIND-MASK)))))
 (define (len-word cx p) (vl cx (list (quote load) (quote i64) (TRUSTED) p (%mul 8 (STR-LEN)))))
 (define (ptr-kind cx p)
   (let ((k (kind-byte cx p)))

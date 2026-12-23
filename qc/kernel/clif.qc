@@ -223,6 +223,7 @@
 (define (unbound cx a)
   (begin (emit! cx (list (quote call) (quote (system (i64 i64) ())) (quote kq_fault) (k! 8) (sym-index cx a)))
          (k! (NIL-WORD))))
+(define (KIND-MASK) 127)
 (define (F-BLOCK) 3) (define (F-INDEX) 4) (define (F-DIV) 5) (define (F-PAIR) 6) (define (F-FN) 7)
 
 (define (int-of cx w)
@@ -274,7 +275,7 @@
 (define (object-check cx w kind code)
   (let ((p (ptr-of cx w)))
     (begin (check-of! cx (pointer-payload? cx p) code w)
-           (check-of! cx (ieq cx (vl cx (list (quote band) (header-of cx p) (k! 255))) (k! kind)) code w)
+           (check-of! cx (ieq cx (vl cx (list (quote band) (header-of cx p) (k! (KIND-MASK)))) (k! kind)) code w)
            p)))
 (define (header-of cx p)
   (let ((e (tab-get (%load cx HDRS) p)))
