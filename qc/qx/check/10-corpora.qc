@@ -1,4 +1,4 @@
-(define AWFY-DIR (begin (%sys-run (quote (("bench/awfy/bundle"))) 10000) (quote target/awfy/)))
+(define AWFY-DIR (begin (%sys-run (quote (("bench/awfy/bundle"))) 60000) (quote target/awfy/)))
 (define (AWFY) (quote (bounce list mandelbrot nbody permute queens richards sieve storage towers)))
 (define (LIB) (app (map (fn (n) (cat (list (quote qc/kernel/lib/) n (quote .qc)))) (quote (f64 list math num-text re-vset re-item re rx-tree sort table text u16))) (quote (qc/kernel/laws-base.qc))))
 (define (CORPORA)
@@ -21,7 +21,7 @@
 (define (source-of l) (-> ((seq int)) sym) (let ((t (text l))) (%slice t (+ 1 (%find t " " 0)) (%byte-len t))))
 (define (READS key)
   (case key
-    ((awfy awfy-slow awfy-cd awfy-long lua-heap) (app (program-reads (quote (x.lua prelude mix printer))) (app (LUA) (quote (tests/lua-loop-garbage.lua tests/lua-dead-slot.lua qc/kernel/spec.qc qc/kernel/clean.qc qc/kernel/simp.qc qc/kernel/kin.qc qc/kernel/frames.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/mix.qc qc/kernel/descent.qc qc/qx/link.qc qc/qx/linked.qc bench/awfy/)))))
+    ((awfy awfy-slow awfy-cd awfy-long lua-heap) (app (program-reads (quote (x.lua prelude mix printer))) (app (LUA) (quote (tests/lua-loop-garbage.lua tests/lua-dead-slot.lua qc/kernel/spec.qc qc/kernel/clean.qc qc/kernel/simp.qc qc/kernel/kin.qc qc/kernel/frames.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/mix.qc qc/kernel/descent.qc qc/qx/link.qc qc/qx/linked.qc bench/awfy/ bench/are-we-fast-yet)))))
     ((lua54) (app (program-reads (quote (x.lua prelude printer))) (app (LUA) (quote (tests/lua54/ src/)))))
     ((at-once) (app (program-reads (quote (x.lua x.js prelude mix printer))) (app (LUA) (app (OFFLINE-READS) (quote (qc/kernel/hot.qc qc/qx/link.qc src/ tests/lua54/ tests/lua-known-calls.lua tests/js-loops.js))))))
     ((laws) (app (CORE) (app (LIB) (quote (qc/kernel/laws.qc qc/kernel/kernel-laws.qc)))))
@@ -32,7 +32,7 @@
     ((slow) (app (CORE) (quote (qc/kernel/slow-tests/))))
     ((class-tags) (app (CORE) (quote (qc/kernel/ty qc/kernel/expr.qc qc/kernel/tab.qc qc/kernel/surface.qc qc/qx/check/class/))))
     ((shape) (quote (qc/)))
-    ((quench) (app (program-reads (quote (x.lua x.js prelude printer))) (app (LUA) (quote (qc/kernel/js qc/qx/js-main.qc qc/kernel/syntax/ qc/qx/check/alloc/ bench/awfy/)))))
+    ((quench) (app (program-reads (quote (x.lua x.js prelude printer))) (app (LUA) (quote (qc/kernel/js qc/qx/js-main.qc qc/kernel/syntax/ qc/qx/check/alloc/ bench/awfy/ bench/are-we-fast-yet)))))
     ((ops) (quote (src/kernel/ops.rs qc/kernel/ops.qc qc/qx/check/39-smoke.qc)))
     ((qx) (app (READS (quote quench)) (quote (qc/qx/main.qc qc/qx/basics.qc qc/qx/prof-cmd.qc qc/qx/prof.qc qc/qx/check/prof/))))
     ((qx-cache) (app (CORE) (quote (qc/qx/main.qc qc/qx/basics.qc qc/qx/check/38-cache.qc))))
