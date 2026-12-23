@@ -10,9 +10,9 @@
 (sig origin-of (-> (Heat sym StrTree) (pair sym (seq (pair sym int)))))
 (changes origin-of heat)
 (define (origin-of heat source strs)
-  (let ((was (%load heat 5)))
-    (if (if (%null? was) #f (%eq? (%car was) source)) was
-        (let ((now (%cons source (strs-kept strs (quote ()))))) (begin (%store heat 3 (%cons strs (%load heat 3))) (%store heat 5 now) now)))))
+  (let ((was (%load heat 3)))
+    (if (if (%null? was) #f (%eq? (%car (%car (%car was))) source)) (%car (%car was))
+        (let ((now (%cons source (strs-kept strs (quote ()))))) (begin (%store heat 3 (%cons (%cons now strs) was)) now)))))
 (sig strs-kept (-> (StrTree (seq (pair sym int))) (seq (pair sym int))))
 (define (strs-kept n got)
   (if (%null? n) got (strs-kept (%car (%cdr (%cdr n))) (strs-kept (%cdr (%cdr (%cdr n))) (%cons (%cons (%car n) (%addr (%car n))) got)))))
