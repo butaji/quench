@@ -26,7 +26,7 @@
 (define (stem-of f i j) (if (if (< j (%byte-len f)) (if (= (%symbyte f j) 45) #f (not (= (%symbyte f j) 46))) #f) (stem-of f i (+ j 1)) (%slice f i j)))
 (define (kernel-part s)
   (case s ((js) "JS") ((lua) "Lua") ((clif layout ops) "printer") ((ty) "checker")
-        ((bta agree spec clean rules slots held alike unread kin branch frames grow descent words slow) "mix") (else "shared libraries")))
+        ((bta agree agree-run agree-shape spec clean rules slots held alike unread kin branch frames grow descent words slow) "mix") (else "shared libraries")))
 (define (zero-part ix fs fns)
   (let* ((word " untyped") (n (%sys-run (map (fn (w) (list "env" "QX_INNER=1" (EXE) "show" "alone" w)) (ZERO-PROGRAMS)) 300000))
          (rows (tbl-keys (tbl-set-of (keep non-blank? (concat (map (fn (i) (if (= (%sys-result i 0) 0) (lines-of (%sys-result i 2)) (fail (cat (list "qx show alone failed: " (%sys-result i 3)))))) (range 0 n)))))))

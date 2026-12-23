@@ -96,14 +96,9 @@
    (if (%le p last)
        (let ((w (%peek p)))
          (gc-words (%add p 8) last
-                   (if (%ptr? w) (let ((a (%addr w))) (if (%lt a lo) top (if (%lt a fr) (gc-mark a top lo lines e) top))) top)
+                   (if (%ptr? w) (let ((a (%addr w))) (if (%lt a lo) top (if (%lt a fr) (let ((h (%word a))) (if (%eq (%shr h HDR-MARK-SHIFT) e) top (gc-mark-new a (if (%eq (%and h 255) K-WAIT) (gc-wake a h) h) top lo lines e))) top))) top)
                    lo fr lines e))
        top)))
-(gc-mark
- (fn (a top lo lines e)
-   (let ((h (%word a)))
-     (if (%eq (%shr h HDR-MARK-SHIFT) e) top
-         (gc-mark-new a (if (%eq (%and h 255) K-WAIT) (gc-wake a h) h) top lo lines e)))))
 (gc-mark-new
  (fn (a h top lo lines e)
          (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT))))
@@ -239,7 +234,7 @@
 (gc-fin-scan
  (fn (l keep ready old ms lo fr lines e)
    (if (%eq? (%kind l) (quote list))
-       (let ((next (%cdr l)) (m (gc-mark (%addr l) ms lo lines e)))
+       (let ((next (%cdr l)) (m (gc-mark-new (%addr l) (%word (%addr l)) ms lo lines e)))
          (if (gc-marked? (%car l) lo fr e)
              (let ((x (gc-put! l PAIR-CDR keep))) (gc-fin-scan next l ready old ms lo fr lines e))
              (let ((x (gc-put! l PAIR-CDR ready))) (gc-fin-scan next keep l old ms lo fr lines e))))
