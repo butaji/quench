@@ -166,7 +166,7 @@
     (case lang
       ((js) (realize-free (ex (spec-files (JS-FILES)) (list (list (quote fn) names (%cons (quote js-unit) names)))) (quote (js-parser-fn js-regex-parse))))
       (else (realize-free (ex (spec-files (LUA-FILES)) (list (list (quote fn) names (%cons (quote unit-routine) names)))) (quote ()))))))
-(define (table-maker) (ex-raw (in-roots (MIX-FILES)) (quote ((fn (in) (bta-extern (nth in 0) (nth in 1)))))))
+(define (table-maker) (ex-raw (in-roots (MIX-FILES)) (list (list (quote fn) (quote (in)) (list (quote bta-extern) (list (quote placed) (list (quote quote) (forms-in "qc/kernel/layout.qc")) (quote (nth in 0))) (quote (nth in 1)))))))
 (define (unit-table lang)
   (let ((root (unit-root lang)) (names (unit-names lang)))
     (memo (EXPANDED) (cat (list (%sys-text lang) "-unit-table." (itos (recipe-key (list root (table-maker)))) ".qc"))

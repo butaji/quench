@@ -300,8 +300,8 @@
   (let ((o (operand of sc)) (d (site-at line of sc)))
     (match key
       ((Str t)
-       (let ((k (const-str t sc)) (c (key-cache)) (h (as-reader o)))
-         (fn (env) (field-get c (h env) k d))))
+       (let ((k (const-str t sc)) (c (site-cache line t sc)) (h (as-reader o)) (seen (seen-at line t sc)))
+         (cond ((%null? seen) (fn (env) (field-get c (h env) k d))) ((own-slot? seen) (fn (env) (field-of seen c (h env) k d))) (else (fn (env) (field-up seen c (h env) k d))))))
       (else
        (match o
          ((Slot i)
