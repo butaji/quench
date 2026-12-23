@@ -27,7 +27,7 @@
 (define (sb-make s m) (Sb (if (big-zero? m) SIGN-POS s) m))
 (define (sb-of n) (if (< n 0) (sb-make SIGN-NEG (big-of-int (- 0 n))) (sb-make SIGN-POS (big-of-int n))))
 (define (sb-of-num n) (match n ((IntNum v) (sb-of v)) ((FloNum f) (if (%flt f 0.0) (sb-make SIGN-NEG (sb-limbs (%fsub 0.0 f))) (sb-make SIGN-POS (sb-limbs f))))))
-(define (sb-limbs f) (if (%feq f 0.0) (quote ()) (%cons (%f2i (%frem f SB-LIMB)) (sb-limbs (%ffloor (%fdiv f SB-LIMB))))))
+(define (sb-limbs f) (let ((r (%frem f SB-LIMB))) (if (if (%feq r r) (%feq f 0.0) #t) (quote ()) (%cons (%f2i r) (sb-limbs (%ffloor (%fdiv f SB-LIMB)))))))
 (define (sb-zero? a) (match a ((Sb _ m) (big-zero? m))))
 (define (sb-odd? a) (match a ((Sb _ m) (if (= (%and (big-limb m) 1) 1) #t #f))))
 (define (sb-neg a) (match a ((Sb s m) (sb-make (- 0 s) m))))

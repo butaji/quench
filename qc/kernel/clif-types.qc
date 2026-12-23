@@ -13,3 +13,4 @@
 (sig bind! (-> (PCx sym (or sym int)) int))
 (sig env-put! (-> (PCx sym (or sym int)) int))
 (sig atom-val (-> (PCx (or sym int float nil list)) (or sym int)))
+(data (PEdit list) ((Done = done) (v list)) ((Failed = clif-error) (why list)) ((Put = put) (at int) (v (or int sym list block)) (then (-> (int) PEdit))) ((TabPut = tab-put) (t Tab) (x (or int sym)) (v (or int sym list block)) (then (-> (int) PEdit))) ((BoxPut = box-put) (b block) (v list) (then (-> (int) PEdit))))

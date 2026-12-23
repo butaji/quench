@@ -54,6 +54,7 @@
         ((%null? (%cdr vs)) (%symcat (%car vs) (if va ", ..." "")))
         (else (%symcat (%symcat (%car vs) ", ") (params-text (%cdr vs) va)))))
 (define (dump-slice src a b) (let ((t (%bytes-new (%sub b a)))) (dump-fill t src a b 0)))
+(changes dump-fill t)
 (define (dump-fill t src p b i) (if (%lt p b) (begin (%byte-set t i (%symbyte src p)) (dump-fill t src (%add p 1) b (%add i 1))) t))
 (define (dump-digits s p n)
   (if (%lt p (%byte-len s))

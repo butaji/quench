@@ -104,7 +104,7 @@
 (define (parse-int-digits s neg base p2 end)
   (cond ((if (< base 2) #t (< 36 base)) NOTNUM)
         ((= end p2) NOTNUM)
-        (else (let ((v (if (= base 10) (num-norm (%sym2f (tsub s p2 end))) (radix-value s p2 end base 0)))) (if neg (js-neg v) v)))))
+        (else (let ((v (if (= base 10) (let ((x (%sym2f (tsub s p2 end)))) (if (flt? x) (num-norm x) NOTNUM)) (radix-value s p2 end base 0)))) (if neg (js-neg v) v)))))
 (sig parse-int (-> (str int) (or int float)))
 (define (parse-int s rad)
   (let* ((p0 (ws-start s 0)) (c0 (%symbyte s p0)) (neg (= c0 45))
@@ -162,10 +162,9 @@
   (let ((b (bool (truthy? v))))
     (if (%null? nt) b (let ((o (wrap-prim b))) (begin (%store o 1 (proto-from-slot nt (R-BOOLP))) o)))))
 (define (g-bool-to-string t) (if t (quote true) (quote false)))
-(define (g-bool-value-of t) t)
 (define (boolean-proto-rows)
   (list (bi0 "toString" 0 this-bool g-bool-to-string)
-        (bi0 "valueOf" 0 this-bool g-bool-value-of)))
+        (bi0 "valueOf" 0 this-bool (fn (t) t))))
 
 (define (install-global g)
   (begin

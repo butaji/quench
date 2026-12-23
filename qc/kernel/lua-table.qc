@@ -110,7 +110,7 @@
 (define (field-set c t k v d) (if (table? t) (let ((i (cached-slot c t k))) (if (%lt i 0) (set-index-loop t k v d 0) (slot-set (%load t T-SLOTS) t k v d i))) (set-index-loop t k v d 0)))
 (changes slot-set b)
 (define (slot-set b t k v d i) (if (%null? (%load b i)) (set-index-loop t k v d 0) (if (%null? v) (set-index-loop t k v d 0) (%store b i v))))
-(define (slot-cache) (let ((c (%alloc 2))) (begin (%store c 0 (quote ())) (%store c 1 0) c)))
+(define (slot-cache) (let ((c (%alloc 2))) (begin (%store c 0 NO-SLOTS) (%store c 1 0) c)))
 (changes lua-slot-of c)
 (define (lua-slot-of c o k)
   (let* ((sh (%load o T-SHAPE)) (d (%load sh SH-DICT)) (b (if (%null? d) (%load o T-SLOTS) (%load d DICT-VALS))))

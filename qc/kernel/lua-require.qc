@@ -91,6 +91,7 @@
          (set-own pkg (quote loadlib) (fn (this xs) (lib-loadlib xs)))
          pkg))
 
+(changes run-module st)
 (define (run-module st name file loader)
   (let ((outer (%load st S-LOADING)))
     (begin (%store st S-LOADING (%cons name outer))
