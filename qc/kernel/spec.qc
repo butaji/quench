@@ -66,6 +66,10 @@
             (begin (put! R-CONST-KEYS (memo-put h key n (%load st R-CONST-KEYS)))
                    (hm-put-at! R-CONSTS n (%cons v (if (sym? key) (list (quote %symbytes) (list (quote quote) (sym-bytes key 0))) key)))
                    n))))))
+(define (pinned st pins)
+  (if (%null? pins) 0
+      (let ((h (hkey-by (%car (%car pins)) 0 31 1000000007)))
+        (begin (put! R-CONST-KEYS (memo-put h (%car (%car pins)) (cadr (%car pins)) (%load st R-CONST-KEYS))) (pinned st (%cdr pins))))))
 (define (const-of st x) (let ((e (hm-get (%load st R-CONSTS) x))) (if e (%cdr e) 0)))
 (define (text-len v i) (let ((c (%symbyte v i))) (if (%lt c 0) i (if (%lt c 128) (text-len v (%add i 1)) -1))))
 (define (sym-bytes v i) (if (%lt (%symbyte v i) 0) (quote ()) (%cons (%symbyte v i) (sym-bytes v (%add i 1)))))
@@ -388,5 +392,5 @@
       (serve (reset (Done (work st)))))))
 (define (spec-rounds st ann svals rev)
     (let* ((env (init-env (caddr ann) svals))
-           (main (begin (own-cells st (map (fn (x) (%car x)) (caddr ann)) env) (sp-term st (%car ann) env (lam-trie (cadr ann) 0)))))
+           (main (begin (pinned st (nth4 ann)) (own-cells st (map (fn (x) (%car x)) (caddr ann)) env) (sp-term st (%car ann) env (lam-trie (cadr ann) 0)))))
       (begin (drain-units st rev) (finish st (by-hash (%load st R-DEFS)) main))))
