@@ -10,6 +10,7 @@
 (define (rn! x v) (shift k (RnPut x v k)))
 (define (env! x v) (shift k (EnvPut x v k)))
 (define (tiny! x v) (shift k (TinyPut x v k)))
+(define (made! x v) (shift k (MadePut x v k)))
 (define (group! x v) (shift k (GroupPut x v k)))
 (define (global! x v) (shift k (GlobalPut x v k)))
 (define (fn-is! x v) (shift k (FnPut x v k)))
