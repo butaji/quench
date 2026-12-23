@@ -331,8 +331,10 @@
 
 (define (env-get cx x) (tab-get (%load cx ENV) x))
 (define (env-put! cx x v) (tab-put! (%load cx ENV) x v))
+(define (env-word v) (match v ((EnvWord w) w) (else (fail (quote frame-of-unbound-word)))))
+(define (env-raw? cx v) (match v ((EnvWord w) (raw? cx w)) (else 0)))
 (define (bind! cx x v)
-  (begin (env-put! cx x v) (word-has! cx v (int-level (%load cx FACTS) x))
+  (begin (env-put! cx x (EnvWord v)) (word-has! cx v (int-level (%load cx FACTS) x))
          (let ((f (%load cx FRAME)))
            (match f ((Slots _ _ slots) (let ((s (tab-get slots x))) (if (if s (raw? cx v) 1) 0 (frame-word! cx f v (%cdr s))))) (else 0)))))
 (define (gc-point? cx e)
