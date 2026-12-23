@@ -574,12 +574,10 @@ pub fn seg_exit(g: W) -> ! { seg_leave(seg_cur(), Out::Exit(g.0)) }
 pub fn seg_suspend(m: &Mem, g: W) -> Result<W, Fault> {
     let id = seg_cur();
     let regs = (m.st(super::mem::S_REGS_LO), m.st(super::mem::S_REGS_TOP));
-    let n = ((regs.1.payload() - regs.0.payload()) / 8) as usize;
-    let k = m.alloc(super::mem::K_BLOCK, 3 + n)?;
+    let k = m.alloc(super::mem::K_KONT, 3)?;
     super::mem::set(k, 1, regs.0);
     super::mem::set(k, 2, regs.1);
     super::mem::set(k, 3, W::uint(id as u64));
-    for i in 0..n { super::mem::set(k, 4 + i, W(unsafe { *((regs.0.payload() as *const u64).add(i)) })) }
     let gcs = m.st(super::mem::S_GCS).payload();
     let (save, to, queued) = seg_with(id, |s| { s.regs = regs; s.out = Out::Suspend(g.0, k.0); s.k = k.0; s.gcs = gcs; (&mut s.sp as *mut u64, s.parent_sp, std::mem::replace(&mut s.queued, true)) });
     if !queued { SUSP.with(|l| l.borrow_mut().push(id)) }
@@ -590,8 +588,7 @@ pub fn seg_resume(k: W, v: W) -> W {
     let id = super::mem::get(k, 3).payload() as usize;
     if id >= SEGS.with(|s| s.borrow().len()) { die("a continuation was resumed twice") }
     seg_with(id, |s| s.k = 0);
-    let (lo, n) = (super::mem::get(k, 1).payload(), ((super::mem::get(k, 2).payload() - super::mem::get(k, 1).payload()) / 8) as usize);
-    for i in 0..n { unsafe { *((lo as *mut u64).add(i)) = super::mem::get(k, 4 + i).0 } }
+    super::mem::set(k, 2, super::mem::get(k, 1));
     super::mem::set(k, 3, W::uint(u64::MAX >> 20));
     W(seg_enter(id, v.0))
 }

@@ -34,6 +34,7 @@ pub const K_PAIR: u64 = layout("K-PAIR");
 pub const K_CLO: u64 = layout("K-CLO");
 pub const K_INT64: u64 = layout("K-INT64");
 pub const K_STR: u64 = layout("K-STR");
+pub const K_KONT: u64 = layout("K-KONT");
 pub const STR_LEN: usize = layout("STR-LEN") as usize;
 pub const STR_HASH: usize = layout("STR-HASH") as usize;
 pub const STR_BYTES: usize = layout("STR-BYTES") as usize;
