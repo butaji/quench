@@ -39,7 +39,7 @@
 (define (tested-op op) (cond ((%eq? op (quote %slot)) (quote %load)) ((%eq? op (quote %slot!)) (quote %store)) (else op)))
 (define (rename-named cx op es)
   (cond ((%eq? op (quote %eq?)) (let ((a (rename cx (nth-expr es 0)))) (kind-eq a (rename cx (nth-expr es 1)))))
-        ((mem? op (quote (%car %cdr %len %null? %ptr? %kind %hash %neg %word %alloc %gstore %seg-run %seg-exit %seg-suspend)))
+        ((mem? op (quote (%car %cdr %len %null? %ptr? %kind %hash %word %alloc %gstore %seg-run %seg-exit %seg-suspend)))
          (Op op (list (rename cx (nth-expr es 0)))))
         ((mem? op (quote (%cons %load %at %eq %lt %le %kindeq %add %sub %mul %div %rem %and %or %xor %shl %shr %flt %fle %feq %fadd %fsub %fmul %fdiv %symcat %symbyte %seg-resume %seg-bind %seg-mark)))
          (let ((a (rename cx (nth-expr es 0)))) (Op op (list a (rename cx (nth-expr es 1))))))
@@ -146,7 +146,7 @@
 (sig anf-op (-> (PCx sym (seq Expr) (-> (Expr) Expr)) Expr))
 (define (anf-op cx op es k)
   (case op
-    ((%car %cdr %len %null? %ptr? %kind %hash %neg %word %alloc %gstore %seg-run %seg-exit %seg-suspend) (anf-atom cx (nth-expr es 0) (fn (a) (k (Op op (list a))))))
+    ((%car %cdr %len %null? %ptr? %kind %hash %word %alloc %gstore %seg-run %seg-exit %seg-suspend) (anf-atom cx (nth-expr es 0) (fn (a) (k (Op op (list a))))))
     ((%cons %load %eq? %eq %lt %le %kindeq %add %sub %mul %div %rem %and %or %xor %shl %shr %flt %fle %feq %fadd %fsub %fmul %fdiv %symcat %symbyte %seg-resume %seg-bind %seg-mark) (anf-atom cx (nth-expr es 0) (fn (a) (anf-atom cx (nth-expr es 1) (fn (b) (k (Op op (list a b))))))))
     ((%store %slice %byte-set) (anf-atom cx (nth-expr es 0) (fn (a) (anf-atom cx (nth-expr es 1) (fn (b) (anf-atom cx (nth-expr es 2) (fn (c) (k (Op op (list a b c))))))))))
     (else (anf-list cx es (fn (args) (k (Op op args)))))))
