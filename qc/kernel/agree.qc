@@ -287,7 +287,9 @@
 (define (ag-with j r k k2 known) (match r ((Met m) (ag-on j k k2 known m)) (else r)))
 (sig ag-calls (-> (Judge Stop Stop (seq Told) Tree) Met))
 (define (ag-calls j a b known m)
-  (if (ag-lends? j a m) (match (ag-aside j (fn () (ag-both-inside j a b known m))) ((Met m2) (Met m2)) (else (ag-calls-shut j a b known m))) (ag-calls-shut j a b known m)))
+  (if (if (ag-lends? j a m) #t
+          (if (pair? (ag-params-of a)) (%null? (ag-params-of b)) #f))
+      (match (ag-aside j (fn () (ag-both-inside j a b known m))) ((Met m2) (Met m2)) (else (ag-calls-shut j a b known m))) (ag-calls-shut j a b known m)))
 (sig ag-lends? (-> (Judge Stop Tree) truth))
 (define (ag-lends? j s m)
   (if (%lt (%load j J-MODE) 2) #f
