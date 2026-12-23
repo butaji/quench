@@ -61,7 +61,7 @@
            (zip-with (fn (w t) (let ((r (one-in t))) (out (cat (list w " " (itos (int-in (part-in r 0))) " " (itos (int-in (part-in r 1))) " " (itos (int-in (part-in r 2))) " " (itos (int-in (part-in r 3))) (nl))))))
                      (ZERO-PROGRAMS) (map result-text (range 0 (count (ZERO-PROGRAMS) 0)))))))
 (define (show-zero)
-  (let* ((_ (%sys-run (map (fn (w) (types-job (ROOT) w)) (ZERO-PROGRAMS)) 300000)) (ix (def-index)) (here? (fn (f) (not (has-text? "-tests/" f))))
+  (let* ((_ (%sys-run (map (fn (w) (shown-job (ROOT) "alone" w)) (ZERO-PROGRAMS)) 300000)) (ix (def-index)) (here? (fn (f) (not (has-text? "-tests/" f))))
          (all (keep non-blank? (concat (map (fn (i) (lines-of (%sys-result i 2))) (range 0 (count (ZERO-PROGRAMS) 0)))))) (rows (keep (fn (l) (not (kept-line? l))) all))
          (tops (tbl-keys (tbl-set-of (map (fn (l) (%sys-text (part-in (one-in l) 2))) (keep kept-line? all)))))
          (us (per-file rows (fn (r) (file-of ix (row-fn r))))) (bad (tbl-set-of (map (fn (r) (fn-key (row-fn r))) rows)))
