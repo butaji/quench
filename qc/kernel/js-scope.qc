@@ -53,7 +53,7 @@
 (define (cx-global name sc rm soft) (-> (sym Scope sym Truth) (-> (Env) JSValue))
   (if (if (%eq? rm (quote primary)) (has-flag-in? sc (quote %repeat)) #f)
       (let ((c (global-site))) (fn (env) (global-at c name (realm-here rm) soft)))
-      (fn (env) (global-find (quote ()) name (realm-here rm) soft))))
+      (fn (env) (global-met (quote ()) name (realm-here rm) soft))))
 (define (global-at c name rm soft) (-> (GlobalSite sym Realm Truth) JSValue)
   (let ((e (held-entry c)))
     (if (if (%null? e) #f (if (%eq (tbl-count (realm-lex rm)) (held-lexes c)) (entry-live? e) #f)) (entry-get e (realm-g rm)) (global-find c name rm soft))))
