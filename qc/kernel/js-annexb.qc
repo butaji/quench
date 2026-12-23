@@ -6,7 +6,7 @@
   (if (%null? s) (quote ()) (annexb-tagged (tag s) s outer)))
 (define (annexb-tagged t s outer)
   (cond ((%eq? t (quote Block)) (annexb-block (kid s 1) outer))
-        ((%eq? t (quote If)) (app (annexb-branch (kid s 2) outer) (annexb-branch (kid-or s 3) outer)))
+        ((%eq? t (quote If)) (app (annexb-branch (kid s 2) outer) (annexb-branch (kid s 3) outer)))
         ((%eq? t (quote Try)) (annexb-try s outer))
         ((%eq? t (quote Switch)) (annexb-block (cases-stmts (kid s 2)) outer))
         ((%eq? t (quote For)) (annexb-stmt (kid s 4) (app (head-names (kid s 1)) outer)))

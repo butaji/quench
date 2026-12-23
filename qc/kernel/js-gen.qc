@@ -50,7 +50,7 @@
         (else (js-throw (%cons GENRET (%cdr m))))))
 (define (yield-raw v) (resume-value (shift k (%cons YIELD (%cons v k)))))
 (define (cx-yield e sc)
-  (let ((v (cx-opt (kid-or e 1) sc)) (deleg (flag? (kid-or e 2))) (agen (in-agen? sc)))
+  (let ((v (cx-opt (kid e 1) sc)) (deleg (flag? (kid e 2))) (agen (in-agen? sc)))
     (cond ((if deleg agen #f) (fn (env) (ag-ystep (get-async-iterator (v env)) (%cons NEXT (quote ())))))
           (deleg (fn (env) (yield-delegate (v env))))
           (else (fn (env) (yield-raw (v env)))))))

@@ -5,7 +5,7 @@
 (define (not-null? v) (if (%null? v) #f #t))
 (define (table? v) (%eq? (%kind v) (quote ptr)))
 (define (finite-num? a) (if (fnan? a) #f (if (finf? a) #f #t)))
-(define (kid e i) (if (%eq? i 0) (%car e) (kid (%cdr e) (%sub i 1))))
+(define (kid e i) (if (pair? e) (if (%eq? i 0) (%car e) (kid (%cdr e) (%sub i 1))) (quote ())))
 (define (key-at b i) (%load b (%add 1 (%mul 2 i))))
 (define (box v) (let ((b (%alloc 1))) (%store b 0 v) b))
 (define (bool c) (if c #t #f))
