@@ -33,7 +33,7 @@
                (if (%null? t) (begin (js-to-dict o) (entry-copy! e (find o (%load e 0)))) (obj-shape-put o t))))))
 (define (grown-shape o k fl pair) (-> (JSObject JSKey int (or Getset nil)) (or Shape nil))
   (let ((s (%load o T-SHAPE)))
-    (if (dict? o) (quote ()) (if (if (%lt (shape-count s) SHAPE-MAX) (%eq? (%kind k) (quote sym)) #f) (shape-add s k fl pair) (quote ())))))
+    (if (dict? o) (quote ()) (if (if (%lt (shape-count s) SHAPE-MAX) (shape-word? k) #f) (shape-add s k fl pair) (quote ())))))
 (define (slot-add o t v) (-> (JSObject Shape JSValue) Shape)
   (let ((n (%load t 2))) (begin (slot-put (slots-room o n) n v) (obj-shape-put o t))))
 (define (add-entry o n) (-> (JSObject Entry) any)
@@ -83,6 +83,8 @@
         ((bool-val? v) (quote boolean)) ((%eq? v NULL) (quote object)) ((jsym? v) (quote symbol))
         ((dda? v) (quote undefined)) ((callable? v) (quote function)) ((big? v) (quote bigint)) (else (quote object))))
 (define (mk-privkey name) (%cons (quote privkey) name))
+(define SRC-KEY (mk-privkey (quote source)))
+(define (shape-word? k) (-> (JSKey) truth) (if (%eq? (%kind k) (quote sym)) #t (%eq? k SRC-KEY)))
 (define (mksym desc) (%cons (quote symbol) desc))
 
 (define (js-throw v) (-> ((or JSValue (pair Mark JSValue))) never) (raise v))

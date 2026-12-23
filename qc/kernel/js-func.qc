@@ -247,7 +247,6 @@
   (cond (arrow (if async (quote async-arrow) (quote arrow)))
         ((if gen async #f) (quote agen)) (gen (quote gen)) (async (quote async))
         (method (quote method)) (else (quote normal))))
-(define SRC-KEY (mk-privkey (quote source)))
 (define (sym-or-none t) (-> (Tree) (or sym nil)) (if (sym? t) t (quote ())))
 (define (set-src f src) (-> (JSObject (or sym nil)) JSObject) (if (%null? src) f (begin (add-data f SRC-KEY src 0) f)))
 (define (make-function kind maker name nparams mark src)
