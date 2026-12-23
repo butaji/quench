@@ -3,7 +3,7 @@
 (data (Home list) ((GlobalHome = global)) ((LocalHome = local)) ((LexHome = lex)) ((VarsHome = vars) (hops int)))
 (define (parse-script m src goal) (-> (sym sym Goal) (pair (seq Tree) int))
   (let ((r (realm-here m)))
-    (match ((%load r (R-PARSE)) src "eval" goal)
+    (match ((run-parse (run-program (seg-run-rec))) src "eval" goal)
       ((ParseErr message) (throw-error (%load r (R-SYNTAXERRP)) (js-error-text message)))
       ((ParseOk body callers) (%cons body callers)))))
 (define (eval-goal sc)
