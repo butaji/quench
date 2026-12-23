@@ -88,8 +88,6 @@
   (if (%null? es) d
       (match (%car es) ((LevelStart) (frame-depth (%cdr es) (%add d 1))) ((Border) d) (else (frame-depth (%cdr es) d)))))
 (define (function-depth sc) (-> (Scope) Size) (as-size (frame-depth (entries sc) -1)))
-(define (caller-reader sc) (-> (Scope) Around)
-  (let ((d (function-depth sc))) (if (%eq d 0) (fn (env) (%load env F-THIS)) (fn (env) (%load (up env d) F-THIS)))))
 (define (rest-reader sc) (-> (Scope) Codes)
   (let ((d (function-depth sc)))
     (if (%eq d 0) (fn (env) (%load (%load env F-EXTRA) X-REST)) (fn (env) (%load (%load (up env d) F-EXTRA) X-REST)))))
@@ -168,7 +166,7 @@
     ((2) (fn (env this n a b c more) (let ((f (frame-at size env this NO-EXTRA))) (begin (frame-put f 0 a) (frame-put f 1 b) (code f)))))
     ((3) (fn (env this n a b c more) (let ((f (frame-at size env this NO-EXTRA))) (begin (frame-put f 0 a) (frame-put f 1 b) (frame-put f 2 c) (code f)))))
     (else (fn (env this n a b c more) (let ((f (frame-at size env this NO-EXTRA))) (begin (put-args f k a b c more) (code f)))))))
-(define (loop-frame n env) (-> (int Frame) Frame) (frame-at (as-size n) env (quote ()) (extra-new n (quote ()))))
+(define (loop-frame n env) (-> (int Frame) Frame) (frame-at (as-size n) env (%load env F-THIS) (extra-new n (quote ()))))
 (define (loop-scoped s sc make) (-> (Stmt Scope (-> () Act Answer)) Act)
   (let* ((lo (next-slot (entries sc))) (n (loop-slots s)) (run (make)))
     (if (%lt 0 n) (fn (env) (let ((r (run env))) (begin (clear-slots env lo (%add lo n)) r))) run)))

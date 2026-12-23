@@ -115,8 +115,8 @@
        (cs-seq run (if (%null? tb) tail (tbc-tail tb post tail i way (tbc-chain (marks-line marks) sc))))))
     (else (cs-seq (stmt-traced s sc (cstmt s sc post)) tail))))
 (define (tbc-chain line sc) (-> (int Scope) Around)
-  (let ((up (caller-reader sc)) (site (%cons (pos-at line sc) NO-NAME)))
-    (fn (env) (%cons site (up env)))))
+  (let ((site (%cons (pos-at line sc) NO-NAME)))
+    (fn (env) (%cons site (caller-of env)))))
 (define (done-with r) (-> (Results) Done) NORMAL)
 (define (cs-run e sc) (-> (Expr Scope) Act)
   (match e
@@ -434,6 +434,5 @@
 (define (hooked-edge t) (-> (Act) Act) (fn (e) (let ((r (t e))) (begin (hook-back! r) r))))
 (define (loop-end-point h sc pos) (-> (Act Scope Pos) Act)
   (if (hooked? sc)
-      (let ((up (caller-reader sc)))
-        (fn (env) (let ((r (h env))) (begin (if (%eq? (loop-sig r (quote ())) GO) (begin (hook-stmt! pos (up env)) (hook-back! r)) 0) r))))
+      (fn (env) (let ((r (h env))) (begin (if (%eq? (loop-sig r (quote ())) GO) (begin (hook-stmt! pos (caller-of env)) (hook-back! r)) 0) r)))
       h))
