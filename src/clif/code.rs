@@ -141,12 +141,12 @@ fn flush_icache(addr: usize, len: usize) {
 #[cfg(not(target_arch = "aarch64"))]
 fn flush_icache(_addr: usize, _len: usize) {}
 
-fn compile_part(isa: &dyn cranelift_codegen::isa::TargetIsa, part: &[(FuncId, Function)], names: &[String], ops: &[String]) -> Result<Vec<(FuncId, Body)>, String> {
+fn compile_part(isa: &dyn cranelift_codegen::isa::TargetIsa, part: &[(FuncId, Function, std::path::PathBuf)], names: &[String], ops: &[String]) -> Result<Vec<(FuncId, Body)>, String> {
     let mut ctx = Context::new();
     let mut out = Vec::with_capacity(part.len());
-    for (id, func) in part {
+    for (id, func, file) in part {
         ctx.func = func.clone();
-        out.push((*id, stored(isa, &mut ctx, names, ops)?));
+        out.push((*id, stored(isa, &mut ctx, names, ops, file)?));
         ctx.clear();
     }
     Ok(out)
@@ -154,64 +154,49 @@ fn compile_part(isa: &dyn cranelift_codegen::isa::TargetIsa, part: &[(FuncId, Fu
 
 const KINDS: [Reloc; 6] = [Reloc::Abs8, Reloc::Abs4, Reloc::X86PCRel4, Reloc::X86CallPCRel4, Reloc::X86CallPLTRel4, Reloc::Arm64Call];
 
-fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names: &[String], ops: &[String]) -> Result<Body, String> {
-    let mut shape = ctx.func.clone();
-    let callees: Vec<&str> = ctx.func.params.user_named_funcs().iter().map(|(r, n)| { shape.params.reset_user_func_name(r, UserExternalName::new(0, 0)); names.get(n.index as usize).map_or("", |s| s.as_str()) }).collect();
-    let used: std::collections::BTreeSet<&str> = ctx.func.srclocs.values().filter_map(|l| ops.get(l.expand(Default::default()).bits() as usize)).map(|s| s.as_str()).collect();
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let key = (shape.display().to_string(), callees, used, std::fs::metadata(&exe).and_then(|m| m.modified()).ok());
-    let file = exe.with_file_name("qx-fn").join(format!("{:016x}", std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), key)));
-    if let Some(body) = std::fs::read(&file).ok().and_then(|b| Body::read(&b, &ctx.func)) {
-        return Ok(body);
-    }
+/// FILE is where the body of a function with this text is kept: see `Unit::kept`.
+fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names: &[String], ops: &[String], file: &std::path::Path) -> Result<Body, String> {
     ctx.compile(isa, &mut ControlPlane::default()).map_err(|e| format!("{}: {:?}", e.func.name, e.inner))?;
     let compiled = ctx.compiled_code().ok_or("a function without compiled code")?;
     let code = compiled.code_buffer().to_vec();
     let runs = compiled.buffer.get_srclocs_sorted().iter().map(|s| (s.start, s.loc.as_abs())).filter(|r| !r.1.is_default()).fold(Vec::<(u32, u32)>::new(), |mut v, (at, op)| { if v.last().is_none_or(|l| l.1 != op.bits()) { v.push((at, op.bits())) } v });
+    let runs = runs.into_iter().map(|(at, op)| (at, ops[op as usize].clone())).collect();
     let mut relocs = Vec::new();
     for r in compiled.buffer.relocs() {
         let RelocTarget::ExternalName(ExternalName::User(reff)) = &r.target else {
             return Err(format!("{}: relocation target {:?} is not a unit function", ctx.func.name, r.target));
         };
-        let target = target(&ctx.func, reff.as_u32()).ok_or_else(|| format!("{}: a reference to an unknown function or symbol", ctx.func.name))?;
-        relocs.push((r.offset, r.kind, target, r.addend, reff.as_u32()));
+        let n = ctx.func.params.user_named_funcs().get(*reff).ok_or_else(|| format!("{}: a reference to an unknown function or symbol", ctx.func.name))?;
+        relocs.push((r.offset, r.kind, if n.namespace == 1 { &ops[n.index as usize] } else { &names[n.index as usize] }.clone(), r.addend));
     }
     let body = Body { code, relocs, runs };
     let _ = std::fs::create_dir_all(file.with_file_name("")).and_then(|()| std::fs::write(&file, body.words()));
     Ok(body)
 }
 
-#[derive(Clone, Copy)]
-enum Target {
-    Func(FuncId),
-    Data(u32),
-}
-
-fn target(func: &Function, reff: u32) -> Option<Target> {
-    let name = func.params.user_named_funcs().get(ir::UserExternalNameRef::from_u32(reff))?;
-    Some(if name.namespace == 1 { Target::Data(name.index) } else { Target::Func(name.index) })
-}
-
+/// A compiled function: its code, the names its relocations point at, and the op that made each run of code.
 struct Body {
     code: Vec<u8>,
-    relocs: Vec<(u32, Reloc, Target, i64, u32)>,
-    runs: Vec<(u32, u32)>,
+    relocs: Vec<(u32, Reloc, String, i64)>,
+    runs: Vec<(u32, String)>,
 }
 
 impl Body {
+    /// Two lines of text, the code's length and the relocations as OFFSET KIND ADDEND NAME, and the runs as AT OP; then the code.
     fn words(&self) -> Vec<u8> {
-        let kind = |k: Reloc| KINDS.iter().position(|&x| x == k).unwrap_or(usize::MAX) as u64;
-        let ws = [self.code.len() as u64, self.relocs.len() as u64, self.runs.len() as u64].into_iter().chain(self.relocs.iter().flat_map(|r| [r.0 as u64, kind(r.1), r.4 as u64, r.3 as u64])).chain(self.runs.iter().flat_map(|r| [r.0 as u64, r.1 as u64]));
-        ws.flat_map(u64::to_le_bytes).chain(self.code.iter().copied()).collect()
+        let kind = |k: Reloc| KINDS.iter().position(|&x| x == k).unwrap_or(usize::MAX);
+        let head: String = [format!("{} ", self.code.len())].into_iter().chain(self.relocs.iter().map(|r| format!("{} {} {} {} ", r.0, kind(r.1), r.3, r.2)).chain(["\n".into()]).chain(self.runs.iter().map(|r| format!("{} {} ", r.0, r.1)))).collect();
+        format!("{head}\n").into_bytes().into_iter().chain(self.code.iter().copied()).collect()
     }
 
-    fn read(b: &[u8], func: &Function) -> Option<Body> {
-        let w = |i: usize| Some(u64::from_le_bytes(b.get(8 * i..8 * i + 8)?.try_into().ok()?));
-        let (n, nr, nu) = (w(0)? as usize, w(1)? as usize, w(2)? as usize);
-        let relocs = (0..nr).map(|i| Some((w(3 + 4 * i)? as u32, *KINDS.get(w(4 + 4 * i)? as usize)?, target(func, w(5 + 4 * i)? as u32)?, w(6 + 4 * i)? as i64, w(5 + 4 * i)? as u32))).collect::<Option<_>>()?;
-        let runs = (0..nu).map(|i| Some((w(3 + 4 * nr + 2 * i)? as u32, w(4 + 4 * nr + 2 * i)? as u32))).collect::<Option<_>>()?;
-        let at = 8 * (3 + 4 * nr + 2 * nu);
-        Some(Body { code: b.get(at..at + n)?.to_vec(), relocs, runs })
+    fn read(b: &[u8]) -> Option<Body> {
+        let mut parts = b.splitn(3, |&c| c == b'\n');
+        let mut words = || Some(std::str::from_utf8(parts.next()?).ok()?.split_whitespace().collect::<Vec<_>>());
+        let (relocs, runs) = (words()?, words()?);
+        let (n, relocs) = relocs.split_first()?;
+        let relocs = relocs.chunks_exact(4).map(|r| Some((r[0].parse().ok()?, *KINDS.get(r[1].parse::<usize>().ok()?)?, r[3].to_string(), r[2].parse().ok()?))).collect::<Option<_>>()?;
+        let runs = runs.chunks_exact(2).map(|r| Some((r[0].parse().ok()?, r[1].to_string()))).collect::<Option<_>>()?;
+        Some(Body { code: parts.next().filter(|c| c.len().to_string() == *n)?.to_vec(), relocs, runs })
     }
 }
 
@@ -219,7 +204,6 @@ struct Decl {
     name: String,
     sig: Signature,
     shim: Option<usize>,
-    data: Vec<String>,
 }
 
 pub struct Unit {
@@ -248,8 +232,13 @@ impl Unit {
     pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (String, usize)>) -> Unit {
         Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), ops: Vec::new() }
     }
-    pub fn set_data(&mut self, id: FuncId, syms: Vec<String>) {
-        self.decls[id as usize].data = syms;
+    /// The body kept for a function whose text hashes to KEY, if one was compiled before; else the file to keep it in.
+    pub fn kept(&mut self, id: FuncId, key: u64) -> Result<Option<std::path::PathBuf>, String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let key = (key, std::fs::metadata(&exe).and_then(|m| m.modified()).ok());
+        let file = exe.with_file_name("qx-fn").join(format!("{:016x}", std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), key)));
+        self.bodies[id as usize] = std::fs::read(&file).ok().and_then(|b| Body::read(&b));
+        Ok(self.bodies[id as usize].is_none().then_some(file))
     }
     pub fn op_id(&mut self, name: &str) -> u32 { self.ops.iter().position(|n| n == name).unwrap_or_else(|| { self.ops.push(name.to_string()); self.ops.len() - 1 }) as u32 }
 
@@ -265,7 +254,7 @@ impl Unit {
         if let Some(&id) = self.names.get(name) {
             return id;
         }
-        self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim: None, data: Vec::new() })
+        self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim: None })
     }
 
     pub fn callee(&mut self, name: &str, sig: &Signature) -> FuncId {
@@ -273,7 +262,7 @@ impl Unit {
             return id;
         }
         let shim = self.shims.get(name).copied();
-        self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim, data: Vec::new() })
+        self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim })
     }
 
     fn insert(&mut self, name: &str, decl: Decl) -> FuncId {
@@ -296,7 +285,7 @@ impl Unit {
         })
     }
 
-    pub fn define_all(&mut self, funcs: Vec<(FuncId, Function)>) -> Result<(), String> {
+    pub fn define_all(&mut self, funcs: Vec<(FuncId, Function, std::path::PathBuf)>) -> Result<(), String> {
         let n = std::thread::available_parallelism().map_or(1, |n| n.get());
         let chunk = funcs.len().div_ceil(n).max(1);
         let isa = &*self.isa;
@@ -312,7 +301,7 @@ impl Unit {
         Ok(())
     }
 
-    pub fn link(self, mem: &mut Arena, data: &HashMap<String, usize>) -> Result<Linked, String> {
+    pub fn link(mut self, mem: &mut Arena, data: &HashMap<String, usize>) -> Result<Linked, String> {
         let mut offs = vec![0usize; self.bodies.len()];
         let mut size: usize = 0;
         for (i, b) in self.bodies.iter().enumerate() {
@@ -324,7 +313,8 @@ impl Unit {
         }
         let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
         let addrs: Vec<usize> = self.decls.iter().enumerate().map(|(i, d)| d.shim.or_else(|| self.bodies[i].as_ref().map(|_| base + offs[i])).or_else(|| data.get(&d.name).copied()).unwrap_or(0)).collect();
-        let runs = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|&(at, op)| (base + offs[i] + at as usize, op)).collect()).collect();
+        let runs: Vec<Vec<(usize, String)>> = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|(at, op)| (base + offs[i] + *at as usize, op.clone())).collect()).collect();
+        let runs = runs.into_iter().map(|r| r.into_iter().map(|(at, op)| (at, self.op_id(&op))).collect()).collect();
         let shims = writing(|| self.place(base, &offs, &addrs, data))?;
         flush_icache(base, size);
         Ok(Linked { addrs, shims, runs, ops: self.ops })
@@ -336,25 +326,19 @@ impl Unit {
             let Some(b) = b else { continue };
             let at = base + offs[i];
             unsafe { std::ptr::copy_nonoverlapping(b.code.as_ptr(), at as *mut u8, b.code.len()) };
-            for &(offset, kind, target, addend, _) in &b.relocs {
-                let site = at + offset as usize;
-                let base_addr = match target {
-                    Target::Func(f) => {
-                        let d = &self.decls[f as usize];
-                        if d.shim.is_some() {
-                            if kind != Reloc::Abs8 {
-                                return Err(format!("{}: a shim call by {kind:?}, not an absolute address", d.name));
-                            }
-                            shims.push((site, d.name.clone()));
-                        }
-                        if addrs[f as usize] == 0 { return Err(format!("no function {}", d.name)) }
-                        addrs[f as usize]
-                    }
-                    Target::Data(s) => {
-                        let name = &self.decls[i].data[s as usize];
-                        *data.get(name).ok_or_else(|| format!("no address for the symbol {name}"))?
-                    }
+            for (offset, kind, name, addend) in &b.relocs {
+                let (site, kind, addend) = (at + *offset as usize, *kind, *addend);
+                let (base_addr, shim) = match self.names.get(name) {
+                    Some(&f) => (addrs[f as usize], self.decls[f as usize].shim.is_some()),
+                    None => self.shims.get(name).map_or_else(|| (data.get(name).copied().unwrap_or(0), false), |&a| (a, true)),
                 };
+                if shim {
+                    if kind != Reloc::Abs8 {
+                        return Err(format!("{name}: a shim call by {kind:?}, not an absolute address"));
+                    }
+                    shims.push((site, name.clone()));
+                }
+                if base_addr == 0 { return Err(format!("no address for {name}")) }
                 let what = (base_addr as i64 + addend) as isize;
                 apply(kind, site, what).map_err(|e| format!("relocation {kind:?} at {site:#x}: {e}"))?;
             }

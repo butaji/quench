@@ -198,12 +198,7 @@ fn decode(out: &Value) -> Result<Lowered, String> {
         [n, Value::Int(a)] => Ok((super::text(n), *a as usize)),
         _ => Err(format!("clif: a symbol entry {}", super::text(s))),
     }).collect::<Result<_, String>>()?;
-    let funcs = items(unit).into_iter().map(|f| match f {
-        Value::Sym(text) => super::read::read_all(text.as_bytes())?.pop().ok_or_else(|| "clif: an empty function".to_string()),
-        f => Ok(f),
-    });
-    let unit = funcs.rev().try_fold(Value::Nil, |tail, f| Ok::<_, String>(Value::Pair(std::rc::Rc::new((f?, tail)))))?;
-    Ok(Lowered { data: items(data), codes, syms, unit, exports: exports.first().map_or_else(Vec::new, items) })
+    Ok(Lowered { data: items(data), codes, syms, unit: unit.clone(), exports: exports.first().map_or_else(Vec::new, items) })
 }
 
 pub fn lower(src: &[u8]) -> Result<String, String> {
