@@ -79,6 +79,8 @@
 (sig open-frame? (-> (Slots) bool))
 (sig frame-word! (-> (PCx Slots (or sym int) int) int))
 (data KindT (KindOf (x sym) (kc int) (th Expr) (el Expr)) (NoKind (n nil)))
+(data FloatT (FloatIf (yes Expr) (no Expr)) (FloatNo))
+(sig float-next (-> (sym Expr) FloatT))
 (sig kind-expr (-> (Expr) KindT))
 (sig kind-bind (-> (Bind Expr) KindT))
 (sig kind-if-body (-> (sym Expr Expr Expr) KindT))
