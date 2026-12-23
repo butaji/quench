@@ -24,7 +24,7 @@
 (heap-refill
  (fn (n)
    (let ((busy (gc-set S-IN-REFILL 1))
-         (due (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (if (%eq (gc-st S-QUIET) 0) (let ((c (gc-collect))) 1) (let ((o (gc-set S-OWED 1))) 0))))
+         (due (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (if (%eq (gc-st S-QUIET) 0) (let ((c (gc-collect))) 1) 0)))
          (left (if (%eq due 0) (gc-leave (gc-st S-CURSOR) (gc-st S-LIMIT)) 0))
          (lo (gc-st S-HEAP-LO)) (ls (gc-st S-LINES))
          (ok (gc-find n (%add ls (%shr (%sub (gc-st S-SCAN) lo) LINE-SHIFT)) lo ls (%add ls (%shr (%sub (gc-st S-FRONTIER) lo) LINE-SHIFT)))))
@@ -104,7 +104,6 @@
          (sb (gc-set S-BUDGET (if (%lt work floor) floor (if (%lt work MIN-BUDGET) MIN-BUDGET work))))
          (rel (gc-release lo fr (gc-line lo) sb))
          (ss (gc-set S-SPENT 0))
-         (so (gc-set S-OWED 0))
          (sb2 (gc-set S-BIG lo))
          (sc (gc-set S-SCAN lo)))
      (gc-set S-GCS (%add 1 (gc-st S-GCS))))))

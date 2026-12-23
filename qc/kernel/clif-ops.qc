@@ -379,4 +379,4 @@
     ((kq.unbox) (host-body cx (quote kq_unbox64)))
     ((kq.box) (host-body cx (quote kq_box64)))
     ((kq.refill) (host-body cx (quote kq_alloc)))
-    (else (if (%eq code BOXES-LAST) (fn (ps a b c) (settle-body cx (but-first ps) (list (quote call) (quote (system (i64) (i64))) (quote kq_box_last) a))) (if (%eq code SETTLES) (fn (ps a b c) (settle-body cx ps (quote (call (system () (i64)) kq_settle)))) (fault-body cx code))))))
+    (else (if (%eq code BOXES-LAST) (fn (ps a b c) (rooted-body cx (but-first ps) (list (quote call) (quote (system (i64) (i64))) (quote kq_box_last) a))) (fault-body cx code)))))

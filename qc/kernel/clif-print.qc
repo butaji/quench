@@ -5,7 +5,7 @@
 (define (truth cx v)
   (if (raw? cx v) (vl cx (list (quote icmp) (quote ne) v (k! 0)))
       (vl cx (list (quote band) (vl cx (list (quote icmp) (quote ne) v (k! (tag-word (TAG-INT))))) (vl cx (list (quote icmp) (quote ne) v (k! (FALSE-WORD))))))))
-(define (call-code cx x f n) (let ((d (direct-code cx x n))) (if d (begin (want! cx d) (owes! cx x) (vl cx (list (quote func_addr) (sig-of n) d))) (fn-code cx f n))))
+(define (call-code cx x f n) (let ((d (direct-code cx x n))) (if d (begin (want! cx d) (vl cx (list (quote func_addr) (sig-of n) d))) (fn-code cx f n))))
 (define (fn-code cx f n) (vl cx (list (quote load) (quote i64) (TRUSTED) (object-of cx f (K-CLO) (%add (F-FN) (%mul 16 n))) (%mul 8 (CLO-CODE)))))
 
 (sig kind-expr (-> (Expr) KindT))
@@ -164,7 +164,7 @@
   (let ((fv (atom-val cx f)) (as (map (fn (a) (atom-val cx a)) es)))
     (let ((d (direct-code cx f (len as))))
       (begin (at! cx (quote call))
-             (if d (begin (want! cx d) (owes! cx f) (vl cx (app (list (quote call) (sig-of (len as)) d fv) as)))
+             (if d (begin (want! cx d) (vl cx (app (list (quote call) (sig-of (len as)) d fv) as)))
                  (app-call cx (fn-code cx fv (len as)) fv as))))))
 (define (app-call cx code f as) (vl cx (app (list (quote call_indirect) (sig-of (len as)) code f) as)))
 
@@ -196,7 +196,6 @@
     ((Lit v) (match v ((Word-of x) (if (mem? x (quote (#t #f))) 0 1)) ((Number i) (if (wide? i) 0 1)) ((Real _) 1) ((Nothing _) 1) ((Both _) 0)))
     (else 0)))
 (define (quoted-kind-e e) (match e ((Lit v) (match v ((Word-of s) (if (%eq? s (quote int)) (K-INT64) (kind-code s))) (else 0))) (else 0)))
-(define (owes! cx f) (match f ((Name x) (if (owing? (%load cx FACTS) x) (num! OWES 1) 0)) (else 0)))
 (define (noalloc-fn? cx x) (quiet? (%load cx FACTS) x))
 (define (op-collects? h) (if (quiet-op? h) 0 1))
 (sig direct-code (-> (PCx Expr int) (or sym (lits 0))))
@@ -388,7 +387,7 @@
 (sig print-fn (-> (PCx sym Expr (seq sym)) int))
 (define (print-fn cx name t0 caps)
   (begin
-    (fn-open! 1) (num! OWES 0) (num! LOUD (if (noalloc-fn? cx name) 0 1))
+    (fn-open! 1) (num! LOUD (if (noalloc-fn? cx name) 0 1))
   (let ((rb (body-of-fn t0)))
   (let ((self (fresh cx (quote self))) (ps (params-of t0)))
   (let ((cps (map (fn (x) (canon-name cx x)) ps)))
