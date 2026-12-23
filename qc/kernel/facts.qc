@@ -191,7 +191,7 @@
   (let ((h (%car t)))
     (cond ((%eq? h (quote K)) acc)
           ((%eq? h (quote V)) (%cons (%cons (cadr t) (%car acc)) (%cdr acc)))
-          ((%eq? h (quote L)) (let ((a (refs (cadddr t) acc))) (%cons (%car a) (app (caddr t) (%cdr a)))))
+          ((%eq? h (quote L)) (%cons (app (nth4 t) (%car acc)) (%cdr acc)))
           ((%eq? h (quote T)) (refs (caddr t) (refs-binds (cadr t) acc)))
           ((%eq? h (quote I)) (refs (nth4 t) (refs (cadddr t) (refs (caddr t) acc))))
           ((%eq? h (quote R)) (refs (cadr t) acc))
