@@ -39,7 +39,7 @@
 (define (quiet-op? h)
   (case h
     ((%add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %eq? %kindeq %null? %ptr? %flt %fle %feq %fadd %fsub %fmul %fdiv %fpow %frem %fsqrt %ffloor %i2f %f2i
-      %len %byte-len %symbyte %car %cdr %load %store %at %at! %peek %word %poke %peek8 %poke8 %addr %state %madvise %give %given) #t)
+      %len %byte-len %symbyte %byte-set %car %cdr %load %store %at %at! %peek %word %poke %peek8 %poke8 %addr %state %madvise %give %given) #t)
     (else #f)))
 (sig quiet-fns (-> ((seq FnAt)) Marks))
 (define (quiet-fns fns)
