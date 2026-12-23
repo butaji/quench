@@ -58,9 +58,10 @@ extern "C" fn kq_unbox64(w: u64) -> i64 {
 }
 
 extern "C" fn kq_box64(i: i64) -> u64 {
+    let quiet = mem().st(super::mem::S_QUIET);
     mem().set_st(super::mem::S_QUIET, W::uint(1));
     let w = retry(|m| m.mk_int(i)).0;
-    mem().set_st(super::mem::S_QUIET, W::uint(0));
+    mem().set_st(super::mem::S_QUIET, quiet);
     w
 }
 
@@ -262,7 +263,7 @@ pub fn told() -> std::io::Result<u64> {
     HELPER.with_borrow_mut(|h| {
         let Some((_, file, at)) = h else { return Ok(1) };
         let mut span = Span { file: file.try_clone()?, at: *at, len: file.metadata()?.len() - *at };
-        if span.len < PAGE as u64 { return Ok(0) }
+        if span.len < PAGE as u64 { std::thread::yield_now(); return Ok(0) }
         let head = head(&span);
         let len = head.map_or(PAGE as u64, |h| h[11]);
         if span.len < len { return Ok(0) }
