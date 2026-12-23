@@ -201,7 +201,7 @@
            (if (if (nm-has? vars (word-text local)) 0 (if (nm-has? lex (word-text local)) 0 1)) (js-error (quote Export-of-undeclared-binding)) 0)))
         (ee-spec-locals (%cdr xs) lex vars))))
 (define (goal-module? g) (match g ((Named name) (%eq? name (quote module))) (else 0)))
-(define (eval-strict? ev) (match ev ((Eval strict _ _ _ _ _ _) strict)))
+(define (eval-strict? ev) (match ev ((Eval strict _ _ _ _ _) strict)))
 (define (early-strict goal body)
   (match goal
     ((Named name) (if (%eq? name (quote module)) 1 (ee-use-strict? body)))
@@ -212,7 +212,7 @@
     ((InEval ev) (eval-cx ev strict))))
 (define (eval-cx ev strict)
   (match ev
-    ((Eval _ in-fn sp sc in-field privs _) (Early strict in-fn sp sc in-field (list privs) (quote ()) 0 0 0 0 0 0 (quote ())))))
+    ((Eval _ in-fn sp sc in-field privs) (Early strict in-fn sp sc in-field (list privs) (quote ()) 0 0 0 0 0 0 (quote ())))))
 (define (early-check body goal)
   (let* ((strict (early-strict goal body)) (modl (goal-module? goal)) (lex (ee-body-lex body (if modl 2 1) (quote ())))
          (cx (ee-in-scope (ee-goal-cx goal strict) lex)))
