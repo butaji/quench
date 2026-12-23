@@ -17,9 +17,10 @@
 (define (inner-put t i v) (changes t) (%store t (%add T-WORDS i) v))
 (define (record-done c ks t) (let ((sh (%load c 0))) (if (%null? sh) (record-learn c ks t) (begin (obj-shape-put t sh) t))))
 (define (record-learn c ks t)
-  (let ((sh (if (%lt SHAPE-MAX (len ks)) (quote ()) (record-shape INNER 0 ks))))
+  (let ((sh (if (%lt SHAPE-MAX (len ks)) (quote ()) (record-shape INNER ks))))
     (if (%null? sh) (let ((d (table0))) (begin (fill-from d ks t 0) d))
         (begin (cache-put-shape c sh) (obj-shape-put t sh) t))))
+(define (record-shape sh ks) (if (if (%null? ks) #t (%null? sh)) sh (record-shape (shape-add sh (%car ks) 0) (%cdr ks))))
 (define (fill-from d ks t i) (if (%null? ks) 0 (begin (set-own d (%car ks) (%load t (%add T-WORDS i))) (fill-from d (%cdr ks) t (%add i 1)))))
 (define (fill-items t vs n) (-> (LuaTable (seq Value) int) int)
   (if (%null? vs) n

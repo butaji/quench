@@ -1,5 +1,8 @@
 (define (gone w env home cb) (-> (Warm Env (or JSObject nil) SelfCell) JSFn)
   (match cb ((SelfCell _ hot) (if (%null? hot) (published cb ((%load w 0) env home cb)) hot))))
+(define (stays-cold? w) (-> (Warm) truth) (changes w)
+  (if (same? (%load w 0) (%load w 2)) #t
+      (if (same? (%load w 4) (%load w 2)) (let ((left (%sub (%load w 1) 1))) (if (%lt 0 left) (begin (%store w 1 left) #t) #f)) #f)))
 (define (wrapped? kind sc) (-> (sym Scope) truth)
   (cond ((callers? sc) #t) ((%eq? (sc-realm sc) (quote primary)) (case kind ((async async-arrow) #t) (else #f))) (else #t)))
 (define (settling mk) (-> (Routine) Routine) (fn (env home cb) (let ((run (mk env home cb))) (begin (settled cb run) (fn-run-put (self-fn cb) run) run))))
