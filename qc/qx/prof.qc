@@ -14,7 +14,7 @@
     (begin (say-rows sums n) (say-kinds sums) (say-ops m hl (sum-counts sums 0))
            (if deep? (begin (say-allocs m hot) (say-faults st hl places sums) (say-hot hl places sums) (say-board (fault-sums m places hot each-rows) names lua)) 0)
            (map (fn (r) (match r ((CgFile total _ _) (list total)))) each-rows))))
-(define (ALLOC-OPS) (quote ("%cons" "closure" "%alloc" "%symcat" "%slice" "%bytes-new")))
+(define (ALLOC-OPS) (quote ("%cons" "closure" "%alloc" "%copy" "%symcat" "%slice" "%bytes-new")))
 (define (say-allocs m hot)
   (let ((by-op (tbl-new 0)) (by-fn (tbl-new 0)) (a (%car (%cdr m))) (fs (%car (%cdr (%cdr m)))) (ops (%car (%cdr (%cdr (%cdr m))))))
     (begin (each (fn (i) (let ((op (%sys-text (%load ops i))) (c (int-in (tbl-get hot (%load a i) 0))))
@@ -199,7 +199,7 @@
 (define (op-key op)
   (case op
     ((call return body) "call")
-    ((%cons %alloc closure %symcat %slice %bytes-new) "alloc")
+    ((%cons %alloc %copy closure %symcat %slice %bytes-new) "alloc")
     ((%load %car %cdr) "load")
     ((%store) "store")
     ((%eq? %eq %lt %le %null? %kindeq %feq %flt %fle) "compare")

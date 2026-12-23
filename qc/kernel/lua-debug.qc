@@ -276,7 +276,7 @@
 (define C-UP-NAME "")
 (define (dbg-getupvalue xs)
   (let* ((u (dbg-up (nth xs 0) (nth-or xs 1 0))) (loc (dbg-up-loc u)))
-    (cond ((c-up? (nth xs 0) (nth-or xs 1 0)) (list2 C-UP-NAME (dbg-cap (nth xs 0) (c-up-index (nth xs 0) (nth xs 1)))))
+    (cond ((c-up? (nth xs 0) (nth-or xs 1 0)) (list2 C-UP-NAME (quote ())))
           ((%null? u) (quote ()))
           (else (list2 (%car u) (if (pair? loc) (lcell-read (dbg-env (nth xs 0)) loc) (globals)))))))
 (define (dbg-setupvalue xs)

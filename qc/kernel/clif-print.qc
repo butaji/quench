@@ -336,7 +336,7 @@
     (%store cx SHARED (tab-new 64))
     cx)))
 (define (prep cx t)
-  (let ((u (gsub cx (anf-tail cx (beta t)) 1))) (begin (tiny-fns! cx u) (inline cx u 0))))
+  (let ((u (gsub cx (handed-over cx (anf-tail cx (beta t))) 1))) (begin (tiny-fns! cx u) (inline cx u 0))))
 (define (print-init! cx t)
   (begin (put! FACTS (ints-of t (if (%load cx OPEN) #t #f)))
          (print-fn cx (%load cx INIT-NAME) (list (quote fn) (quote ()) t) (quote ()))

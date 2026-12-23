@@ -35,7 +35,7 @@
          (%store fx WALKS (%alloc 0)) (%store fx DOORS (%alloc 0)) (%store fx PASSED (arr 0 (quote ()))) (%store fx GROWN (quote ())) (%store fx REPEATS (quote ()))
          (%store fx CALLS (quote ())) (%store fx LEANS (arr 0 (quote ()))) fx)))
 
-(define (enq fx u) (if (%eq (%load (%load fx INQ) u) 1) 0 (begin (%store (%load fx INQ) u 1) (%store fx Q (%cons u (%load fx Q))))))
+(define (enq fx u) (if (%eq (%load (%load fx INQ) u) 1) 0 (begin (put-at! INQ u 1) (put! Q (%cons u (%load fx Q))))))
 (define (subscribed? id u xs)
   (if (%null? xs) 0
       (let ((edge (%car xs)))
@@ -43,19 +43,19 @@
             1 (subscribed? id u (%cdr xs))))))
 (define (subscribe fx id u)
   (begin
-    (if (%eq (%len (%load fx DSEEN)) 0) (%store fx DSEEN (arr (pow2-above (%len (%load fx DEPS)) 8) (quote ()))) 0)
+    (if (%eq (%len (%load fx DSEEN)) 0) (put! DSEEN (arr (pow2-above (%len (%load fx DEPS)) 8) (quote ()))) 0)
     (let* ((b (%and (%add (%mul id 33) u) (%sub (%len (%load fx DSEEN)) 1)))
            (edges (%load (%load fx DSEEN) b)))
       (if (subscribed? id u edges) 0
-          (begin (%store (%load fx DSEEN) b (%cons (%cons id u) edges))
-                 (%store (%load fx DEPS) id (%cons u (%load (%load fx DEPS) id))))))))
+          (begin (put-at! DSEEN b (%cons (%cons id u) edges))
+                 (put-at! DEPS id (%cons u (%load (%load fx DEPS) id))))))))
 (define (rd fx arr id)
   (begin (if (%eq (%load (%load fx SEENRD) id) (%load fx RUN)) 0
-             (begin (%store (%load fx SEENRD) id (%load fx RUN)) (subscribe fx id (%load fx CUR))))
+             (begin (put-at! SEENRD id (%load fx RUN)) (subscribe fx id (%load fx CUR))))
          (%load arr id)))
 (define (drain-with fx run)
   (let ((q (%load fx Q))) (if (%null? q) 0
-      (let ((u (%car q))) (begin (%store fx Q (%cdr q)) (%store (%load fx INQ) u 2) (%store fx CUR u) (%store fx RUN (%add (%load fx RUN) 1)) (run u) (drain-with fx run))))))
+      (let ((u (%car q))) (begin (put! Q (%cdr q)) (put-at! INQ u 2) (put! CUR u) (put! RUN (%add (%load fx RUN) 1)) (run u) (drain-with fx run))))))
 
 (define (st-nid st) (%car st))
 (define (st-frees st) (cadr st))
@@ -77,8 +77,8 @@
 (define (st-group st g) (st-pack (st-nid st) (st-frees st) (st-lines st) (st-encls st) (st-names st) (st-inits st) (st-infos st) (%cons g (st-groups st))))
 (define (st-set-frees st fs) (st-pack (st-nid st) fs (st-lines st) (st-encls st) (st-names st) (st-inits st) (st-infos st) (st-groups st)))
 (define (mark-all xs m) (fold (fn (x acc) (map-put acc x 1)) m xs))
-(define (fx-id fx) (begin (%store fx NID (%add (%load fx NID) 1)) (%load fx NID)))
-(define (fx-encl-id fx encl) (let ((i (fx-id fx))) (begin (%store (%load fx ENCL) i encl) i)))
+(define (fx-id fx) (begin (put! NID (%add (%load fx NID) 1)) (%load fx NID)))
+(define (fx-encl-id fx encl) (let ((i (fx-id fx))) (begin (put-at! ENCL i encl) i)))
 (define (resolve env line st x)
   (let ((hit (names-get env x)))
     (if hit (%cons (%cdr hit) st)
