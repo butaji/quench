@@ -113,7 +113,7 @@
 (sig has-flag-in? (-> (Scope sym) Truth))
 (define (has-flag-in? sc w) (if (%null? sc) #f (if (%eq? (flag-of (%car sc)) w) #t (has-flag-in? (%cdr sc) w))))
 (sig rare-name? (-> ((or sym nil) Scope) Truth))
-(define (rare-name? n sc) (if (%null? sc) #f (match (%car sc) ((Rares ns) (if (sym? n) (nm-has? ns n) #f)) (else (rare-name? n (%cdr sc))))))
+(define (rare-name? n sc) (if (%null? sc) #f (match (%car sc) ((Rares ns) (if (sym? n) (nm-has? ns n) #f)) ((InnerNames _) #f) (else (rare-name? n (%cdr sc))))))
 (define (strict? sc) (if (%null? sc) #f (match (%car sc) ((Mode strict _) strict) (else (strict? (%cdr sc))))))
 (sig strict-in (-> (Scope) Scope))
 (define (strict-in sc) (%cons (Mode #t (callers? sc)) sc))
