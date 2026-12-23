@@ -1,6 +1,6 @@
 (define OPS (quote (
   (%add (int int) add 0) (%sub (int int) sub 0) (%mul (int int) mul 0) (%div (int int) div 0) (%rem (int int) rem 0)
-  (%and (int int) and 0) (%or (int int) or 0) (%xor (int int) or 0) (%shl (int int) shl 0) (%shr (int int) shr 0) (%neg (int) neg 0)
+  (%and (int int) and 0) (%or (int int) or 0) (%xor (int int) or 0) (%shl (int int) shl 0) (%shr (int int) shr 0)
   (%lt (int int) bit 0) (%le (int int) bit 0) (%eq (int int) bit 0) (%eq? () bit 0) (%kindeq () bit 0) (%null? () bit 0) (%ptr? () bit 0)
   (%flt (float float) bit 0) (%fle (float float) bit 0) (%feq (float float) bit 0)
   (%fadd (float float) float 0) (%fsub (float float) float 0) (%fmul (float float) float 0) (%fdiv (float float) float 0)
@@ -9,7 +9,7 @@
   (%peek (int) any 0) (%word (int) fits 0) (%poke (int) raw 0) (%peek8 (int) byte 0) (%poke8 (int int) int 0) (%addr () raw 0) (%state () raw 0) (%madvise (int int) bit 0)
   (%seg-run () seg 1) (%seg-bind () seg 1) (%seg-ask () seg 1) (%seg-exit () seg 1) (%seg-suspend () seg 1) (%seg-resume () seg 1) (%seg-mark () seg 1)
   (%cons () site 1) (%alloc (int) site 1) (%copy () copy 1) (%kind () sym 1) (%symcat (sym sym) sym 1) (%slice (sym int int) sym 1) (%hash () int 1) (%find (sym sym int) int 1)
-  (%symbytes ((seq (or int sym))) sym 1) (%sys-text () sym 1) (%sys-show () sym 1) (%write (int) int 1) (%f2sym (float) sym 1) (%bytes-new (int) sym 1) (%byte-set (sym int int) int 1)
+  (%symbytes ((seq (or int sym))) sym 1) (%sys-text () sym 1) (%sys-show () sym 1) (%f2sym (float) sym 1) (%bytes-new (int) sym 1) (%byte-set (sym int int) int 1)
   (%fbits (float) int 1) (%bitsf (int) float 1) (%f32 (float) float 1) (%sym2f (sym) maybe-float 1) (%clock () float 1)
   (%sys-parse (sym) data 1) (%sys-args () argv 1) (%sys-list (sym) texts 1) (%sys-value (int) data 1) (%sys-result (int int) column 1) (%sys-read (sym) maybe-sym 1) (%sys-env (sym) maybe-sym 1)
   (%sys-write (sym sym) failure 1) (%sys-run ((seq (seq (or sym int))) int) int 1) (%sys-clock () int 1) (%sys-mtime (sym) int 1) (%sys-allocated () int 1) (%sys-set-args ((seq sym)) int 1) (%sys-out (int sym) int 1)
