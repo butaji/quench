@@ -1,0 +1,10 @@
+# feed
+query Feed($first: Int = 20, $after: String) {
+  viewer { id name avatar(size: 64) { url } }
+  feed: posts(first: $first, after: $after, order: [NEW, "top"]) {
+    edges { cursor node { ...PostCard comments(first: 3) { nodes { author { name } body } } } }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+fragment PostCard on Post { id title ... on LinkPost { url } ... on ImagePost { image { width height url } } }
+mutation Like($id: ID!) { like(input: {postId: $id, kind: HEART}) { post { id likes } } }
