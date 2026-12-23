@@ -81,7 +81,7 @@
 (define (first-time? fx id u)
   (begin
     (if (%eq (%len (%load fx DSEEN)) 0) (new-seen! (pow2-above (%mul 2 (%len (%load fx INFO))) 8)) 0)
-    (let* ((b (%and (%add (%mul id 33) u) (%sub (%len (%load fx DSEEN)) 1)))
+    (let* ((b (%and (%add (%mul id 40503) u) (%sub (%len (%load fx DSEEN)) 1)))
            (edges (%load (%load fx DSEEN) b)))
       (if (subscribed? id u edges) 0
           (begin (seen-at! b (%cons (%cons id u) edges)) 1)))))
