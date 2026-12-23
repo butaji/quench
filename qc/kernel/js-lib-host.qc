@@ -28,7 +28,7 @@
            (def-accessor P (quote argv) (native (quote argv) 0 (fn (this args nt) (host-argv))) (quote ()) 6)
            P)))
 (define (host-argv) (-> () JSObject)
-  (let ((ws (%sys-args))) (mkarray (if (if (%null? ws) #t (%null? (%cdr ws))) ws (if (%eq? (%car (%cdr ws)) "--no-jit") (%cons (%car ws) (%cdr (%cdr ws))) ws)))))
+  (let ((ws (%sys-args))) (mkarray (if (%null? (%cdr ws)) ws (if (%eq? (%car (%cdr ws)) "--no-jit") (%cons (%car ws) (%cdr (%cdr ws))) ws)))))
 (define (host-fs) (-> () JSObject)
   (let ((F (plain-object)))
     (begin (def-builtins F (list (bi1 "readFileSync" 2 this-any arg-str (fn (t p) (host-read p)))
