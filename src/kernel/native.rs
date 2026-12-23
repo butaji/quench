@@ -272,13 +272,13 @@ fn file(head: [u64; 10], code: &[u8], made: [(u64, usize); 3]) -> Vec<u8> {
     out
 }
 
-/// BY lowers SRC, as `lower_for` takes it. WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` or `typed` for a runtime that programs link to, whose image holds what its definitions made, or (IMPORTS CODE STATICS KEY) for a program linked to a runtime.
+/// BY lowers SRC, as `lower_for` takes it. WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` or `typed` for a runtime that programs link to, whose image holds what its definitions made, or (IMPORTS CODE STATICS KEY TEXTS) for a program linked to a runtime, whose texts it uses as its own.
 pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), String> {
     let host = super::name(world) == Some("host");
     let base = if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
     let m = Mem::at(base + STATICS_AFTER);
     let (imports, code_base, key) = match items(world).into_iter().map(|w| (w, super::int(w))).collect::<Vec<_>>()[..] {
-        [(imports, _), (_, Some(code)), (_, Some(statics)), (_, Some(key))] => { m.static_from(statics as u64); (imports, code as u64, key as u64) }
+        [(imports, _), (_, Some(code)), (_, Some(statics)), (_, Some(key)), (texts, _)] => { items(texts).into_iter().for_each(|t| { super::ops::keep(&m, super::car(t), super::cdr(t)); }); m.static_from(statics as u64); (imports, code as u64, key as u64) }
         _ if host => (W::NIL, base, 0),
         _ => (world, base, 0),
     };
@@ -303,13 +303,13 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         }).collect::<Result<Vec<String>, String>>()?;
         Ok([placed.addr("main")?, placed.addr("kq.apply1")?])
     })?;
-    m.hash_texts(at);
+    let texts = m.texts(at).join(" ");
     let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
     let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
     let head = |made: [(u64, usize); 3], start: u64| [at, code.len() as u64, made[0].1 as u64, OPS_FINGERPRINT, code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start];
     let mut out = file(head(made, 0), &code, made);
     let end = |n: u64| n.next_multiple_of(PAGE as u64) as i64;
-    let links = if rows.is_empty() { String::new() } else { format!("(({}) {} {} {})", rows.join(" "), end(code_base + code.len() as u64), end(m.static_next()), key as i64) };
+    let links = if rows.is_empty() { String::new() } else { format!("(({}) {} {} {} ({texts}))", rows.join(" "), end(code_base + code.len() as u64), end(m.static_next()), key as i64) };
     drop(m);
     if super::name(world).is_some() && !host {
         let path = std::env::temp_dir().join(format!("qx-ready-{}-{:?}.img", std::process::id(), std::thread::current().id()));

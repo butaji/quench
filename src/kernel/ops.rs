@@ -115,7 +115,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-ask", |m, a| Ok(super::sys::yes(super::native::ask(sym(m, a[0])?)))),
     ("%sys-asked", super::sys::asked),
     ("%sys-told", |_, _| Ok(W::uint(super::native::told().unwrap_or(1)))),
-    ("%sys-keep", |m, a| { m.keep_str(sym(m, a[0])?, W::ptr(int(m, a[1])? as u64)); Ok(a[0]) }),
+    ("%sys-keep", |m, a| { keep(m, a[0], a[1]); Ok(a[0]) }),
     ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
     ("%sys-call", |m, a| super::sys::call(m, a)),
     ("%clock", |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
@@ -188,6 +188,8 @@ fn kind(m: &Mem, w: W) -> usize {
         }
     }
 }
+
+pub fn keep(m: &Mem, text: W, at: W) { if let (Some(t), Some(at)) = (super::name(text), super::int(at)) { m.keep_str(t.as_bytes(), W::ptr(at as u64)) } }
 
 pub fn hash(m: &Mem, w: W) -> u64 {
     const MASK: u64 = (1 << 47) - 1;

@@ -1,7 +1,7 @@
 (define (GIVEN) (quote (%cdr (%cdr (%sys-args)))))
 (define (linked-world names links away)
   (let ((at (fn (i) (let ((n (kid links i))) (if (int? n) (+ n away) 0)))))
-    (list (rows-used (all-kids (kid links 0)) (tbl-set-of names) 0) (at 1) (at 2) (kid links 3))))
+    (list (rows-used (all-kids (kid links 0)) (tbl-set-of names) 0) (at 1) (at 2) (kid links 3) (kid links 4))))
 (define (p1-entry args body) (started-later (with-argv (quoted args) body)))
 (define (with-argv argv term) (list (quote let) (list (list (quote argv) argv)) term))
 (define (quoted x) (list (quote quote) x))
