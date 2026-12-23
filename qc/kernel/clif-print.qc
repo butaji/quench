@@ -242,7 +242,7 @@
 (define (drop-dead! cx xs)
   (if (%null? xs) 0
       (begin (match (%load cx FRAME)
-               ((Slots _ _ slots) (let ((s (tab-get slots (%car xs)))) (if (if s (held? cx (%car xs)) 0) (frame-word! cx (%load cx FRAME) (k! EMPTY-SLOT) (%cdr s)) 0)))
+               ((Slots _ _ slots) (let ((s (tab-get slots (%car xs)))) (if (if s (held? cx (%car xs)) 0) (begin (sym-val cx (%car xs)) (frame-word! cx (%load cx FRAME) (k! EMPTY-SLOT) (%cdr s))) 0)))
                (else 0))
              (drop-dead! cx (%cdr xs)))))
 (define (frame-renew! cx es)
