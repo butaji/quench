@@ -34,7 +34,7 @@
          (z (let to ((i n)) (if (if (%lt a i) (blank-byte? (%symbyte s (%sub i 1))) #f) (to (%sub i 1)) i))))
     (tsub s a z)))
 (sig latin-text (-> (sym) sym))
-(define (latin-text s) (if (%eq (str-ascii? s) 1) s (tbuild (fold u16-utf8-push (quote ()) (tcodes s 0 (tlen s))))))
+(define (latin-text s) (if (%eq (str-ascii? s) 1) s (tbuild (fold utf8-push (quote ()) (tcodes s 0 (tlen s))))))
 (sig latin-bytes (-> (sym) (or sym nil)))
 (define (latin-bytes s)
   (if (%eq (str-ascii? s) 1) s

@@ -174,7 +174,7 @@
                     (let ((pair (if (if (%lt (%symbyte s (%add i 1)) 176) (%eq (%symbyte s (%add i 3)) 237) #f) (%le 176 (%symbyte s (%add i 4))) #f)))
                       (%cons (tsub s from i)
                              (%cons (u16-cp-str (if pair (u16-pair (u16-cp-at-byte s i 237) (u16-cp-at-byte s (%add i 3) 237)) 65533)) (let ((next (%add i (if pair 6 3)))) (go next next))))))
-                   (else (go (%add i (u16-bw c)) from))))) EMPTY))
+                   (else (go (%add i (utf8-width c)) from))))) EMPTY))
 (sig request-flows (-> (Realm JSObject JSObject) int))
 (define (request-flows r CP o)
   (if (cls? o (quote httprequest))
