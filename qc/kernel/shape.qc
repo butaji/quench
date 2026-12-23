@@ -59,12 +59,13 @@
    (if (%lt (%load c 9) (%load t 9))
        (let ((l (%load t 10))) (if (%null? l) (%store t 10 c) (kid-put l c)))
        (let ((r (%load t 11))) (if (%null? r) (%store t 11 c) (kid-put r c))))))
-(shape-for
+(shape-for (fn (s i) (if (%lt (%load s 0) NAMES-FROM) (shape-walk s i) (shape-far s i))))
+(shape-walk (fn (s i) (if (%eq (%load s 2) i) s (shape-walk (%load s 4) i))))
+(shape-far
  (fn (s i)
-   (if (%eq (%load s 2) i) s
-       (let ((t (%load s SH-NAMES)))
-         (if (%null? t) (shape-for (%load s 4) i)
-             (let ((x (%load t (%add (names-size (%load s 0) 1) (%sub i (slot-first s)))))) (if (%null? x) s x)))))))
+   (let ((t (%load s SH-NAMES)))
+     (if (%null? t) (if (%eq (%load s 2) i) s (shape-far (%load s 4) i))
+         (let ((x (%load t (%add (names-size (%load s 0) 1) (%sub i (slot-first s)))))) (if (%null? x) s x))))))
 (shape-root (fn (s) (if (%lt (%load s 2) 0) s (shape-root (%load s 4)))))
 (shape-replaced (fn (s k fl pair) (shape-replay (shape-root s) (shape-line s (quote ())) k fl pair)))
 (shape-replay
