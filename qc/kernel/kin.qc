@@ -83,7 +83,7 @@
     (else (if (pair? (def-of st h)) (kin-in st (%load st R-RESKIN) h) (res-seen st (kin-seen st h)))))))
 (define (either-kin a b) (if (%eq a 0) b a))
 (define (res-seen st c) (if (%eq c 0) c (let ((r (root st c))) (if (%eq r OUT) r (let* ((row (kin-at st r)) (q (%load row K-RES))) q)))))
-(define (new-kin st) (let ((n (%add (%load st R-NKINS) 1))) (begin (ask! (list (quote new-kin))) (kin-put! n (kin-row 0 (quote ()) 0 (quote ()) (quote never) n 1)) n)))
+(define (new-kin st) (let ((n (%add (%load st R-NKINS) 1))) (begin (tell! (list (quote new-kin))) (kin-put! n (kin-row 0 (quote ()) 0 (quote ()) (quote never) n 1)) n)))
 (define (root st c) (let* ((row (kin-at st c)) (up (%load row K-UP))) (if (%eq up 0) c (root st up))))
 (define (kin-at st c) (hm-at (%load st R-KINS) c))
 (define (kin-key st c) (if (%eq c 0) 1 (let* ((row (kin-at st (root st c))) (key (%load row K-KEY))) key)))
