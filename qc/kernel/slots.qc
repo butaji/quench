@@ -86,7 +86,7 @@
               (begin (%store w LW-ST st) (%store w LW-FN x) (%store w LW-AT at) (%store w LW-IN ins) (%store w LW-OUT outs) (%store w LW-ASKED (if (pair? outs) (ls-asked? x t) #f))
                      (let ((names (map (fn (k) (fresh st (quote s))) ins)))
                        (let ((now (fold (fn (b m) (map-put m (%car b) (%cdr b))) (quote ()) (zip ins names))))
-                         (ls-outside w (list (quote fn) (ls-put at names (cadr e)) (bf-go st p now (caddr e) (fn (now2 end) (ls-end w x now2 end)))) t)))))))
+                         (ls-outside w (list (quote fn) (ls-put at names (cadr e)) (bf-go st p (list -1) now (caddr e) (fn (now2 end) (ls-end w x now2 end)))) t)))))))
         (ls-final st s x e p at t))))
 (define (ls-final-room? s p k near)
   (all? (fn (y) (if (%eq? y p) #t (let ((n (hm-or (%load s SN-OWN) y -1))) (if (int? n) (%lt k n) #f)))) near))
