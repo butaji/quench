@@ -1,7 +1,7 @@
 (define (types-laws given)
   (let* ((ch (if (pair? given) (if (%eq? (%car given) (quote all)) (quote all) given) (CHANGED))) (fs (if (%eq? ch (quote all)) ch (keep (fn (p) (ends-qc? (bytes p))) ch))))
     (if (%null? fs) (quote ())
-        (let* ((names (if (%eq? fs (quote all)) fs (concat-map defined-in fs))) (ps (map (fn (t) (nth t 1)) (TYPED-PROGRAMS)))
+        (let* ((names (if (%eq? fs (quote all)) fs (concat-map defined-in fs))) (ps (app (map (fn (t) (nth t 1)) (TYPED-PROGRAMS)) (quote (checker lua-parser js-parser qc-parser surface prof types))))
                (rs (run-all (map (fn (p) (list (qx) (quote show) (quote alone) p)) ps))))
           (map (fn (pr) (fn-types-verdict (%car pr) (%cdr pr) names)) (zip ps rs))))))
 (define (ends-qc? bs) (let ((n (len bs))) (if (< n 3) #f (prefix? (bytes ".qc") (drop bs (- n 3))))))
