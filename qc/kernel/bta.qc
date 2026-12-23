@@ -220,7 +220,9 @@
 (define (av-bt a) (if (dyn? a) (quote D) (if (%null? (caddr a)) (quote S) (quote P))))
 (define (mix-why term division)
   (let ((r (analyzed 1 (cut-top term) (firsts division))))
-    (spec-owned (cadddr (%cdr r)) unwatched (fn (st) (begin (spec-rounds st (%cdr r) division 0) (list (quote calls) (rev (%load (%car r) WHYS)) (quote lifts) (rev (%load st R-LIFTS))))))))
+    (cval-in (%car (spec-owned (cadddr (%cdr r)) unwatched
+      (fn (st) (begin (spec-rounds st (%cdr r) division 0) (%cons (list (quote quote) (list (quote calls) (rev (%load (%car r) WHYS)) (quote lifts) (rev (%load st R-LIFTS)))) (quote ())))))))))
+(define (cval-in t) (if (pair? t) (item t 1) (quote ())))
 (define (firsts ps) (map (fn (d) (%car d)) ps))
 (define (extern-top? fx l) (if (%eq (%load (%load fx NUMS) EXTERN) 0) 0 (%eq? (%kind (bta-top fx l)) (quote sym))))
 (define (all-dyn-av? fx as) (if (%null? as) 1 (if (if (dyn? (%car as)) 1 (block-av? fx (%car as))) (all-dyn-av? fx (%cdr as)) 0)))
@@ -386,7 +388,7 @@
 (define (assoc-sig g al) (if (%null? al) 0 (if (equal? (%car (%car al)) g) (%car al) (assoc-sig g (%cdr al)))))
 
 (define (rn fx id) (if (%eq (%load (%load (%load fx COLS) RNS) id) (%load (%load fx NUMS) RSTAMP)) (%load (%load (%load fx COLS) RN) id) id))
-(define (rn-new fx id) (let ((i (fx-id fx))) (begin (int-at! RN id i) (int-at! RNS id (%load (%load fx NUMS) RSTAMP)) (int-at! LINE i (%load (%load (%load fx COLS) LINE) id)) i)))
+(define (rn-new fx id) (let ((i (fx-id fx))) (begin (int-at! RN id i) (int-at! RNS id (%load (%load fx NUMS) RSTAMP)) (int-at! LINE i (%load (%load (%load fx COLS) LINE) id)) (if (%eq (%load (%load (%load fx COLS) LINED) id) 0) 0 (int-at! LINED i 1)) i)))
 (define (copy-lam fx l)
   (let ((info (%load (%load fx INFO) l)))
     (begin (int! RSTAMP (%add (%load (%load fx NUMS) RSTAMP) 1))
@@ -482,5 +484,6 @@
                    (list a (lam-trie (%load fx LT) 0) (app inputs (own-inputs fx)) (%load (%load fx NUMS) EXTERN) pins)))))))
 (define (unit-name fx u) (if (%eq u 0) (quote root) (let ((n (%load (%load fx NAMEOF) u))) (if (%eq? (%kind n) (quote sym)) n u))))
 (define (mix term division) (spec-with unwatched (bta term (firsts division)) division))
-(define (mix-reversed term division) (let ((ann (bta term (firsts division)))) (spec-owned (cadddr ann) unwatched (fn (st) (spec-rounds st ann division 1)))))
+(define (mix-reversed term division) (let ((ann (bta term (firsts division)))) (%car (spec-owned (cadddr ann) unwatched (fn (st) (spec-rounds st ann division 1))))))
 (define (mix-extern term division) (spec-with unwatched (bta-extern term (firsts division)) division))
+(define (mix-lined term division) (spec-lined (bta-extern term (firsts division)) division))
