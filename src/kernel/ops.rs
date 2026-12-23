@@ -94,7 +94,6 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     ("%sys-result", 2, super::sys::result),
     ("%sys-show", 1, super::sys::show),
     ("%sys-parse", 1, super::sys::parse),
-    ("%sys-pack", 3, super::sys::pack),
     ("%sys-eval", 3, super::sys::eval),
     ("%sys-value", 1, super::sys::value),
     ("%sys-text", 1, |m, a| m.alloc_str(super::show(a[0]).as_bytes())),

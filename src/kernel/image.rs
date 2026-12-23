@@ -4,7 +4,6 @@ use std::os::fd::AsRawFd;
 const MAGIC: &[u8; 8] = b"QNCHIMG2";
 /// The length of the index and the magic end the file.
 const TAIL: usize = 16;
-const PAGE: usize = crate::clif::code::PAGE;
 
 /// A run of bytes in a file that starts on a page boundary: a whole native image, or a program inside a quench binary.
 pub struct Span {
@@ -27,25 +26,6 @@ impl Span {
         unsafe { b.set_len(n) };
         Ok(b)
     }
-}
-
-/// Writes a quench binary: the seed, then the programs, an image and the images linked to it each, then one line per program that says where it is. A program starts on a page boundary, so the loader maps it from the file.
-pub fn pack(out: &str, seed: &str, programs: &[(String, Vec<String>)]) -> Result<(), String> {
-    let read = |file: &str| std::fs::read(file).map_err(|e| format!("{file}: {e}"));
-    let (mut bytes, mut index) = (read(seed)?, String::new());
-    for (ext, files) in programs {
-        bytes.resize(bytes.len().next_multiple_of(PAGE), 0);
-        let at = bytes.len();
-        for file in files { bytes.extend(read(file)?) }
-        index += &format!("{ext}\t{at}\t{}\n", bytes.len() - at);
-    }
-    bytes.extend_from_slice(index.as_bytes());
-    bytes.extend_from_slice(&index.len().to_le_bytes());
-    bytes.extend_from_slice(MAGIC);
-    let tmp = format!("{out}.tmp-{}", std::process::id());
-    std::fs::write(&tmp, &bytes).map_err(|e| format!("{tmp}: {e}"))?;
-    std::fs::set_permissions(&tmp, <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755)).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, out).map_err(|e| format!("{out}: {e}"))
 }
 
 /// The program for files that end with EXT, if EXE holds one.

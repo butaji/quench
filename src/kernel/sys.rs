@@ -114,11 +114,6 @@ pub fn result(m: &Mem, a: &[W]) -> Result<W, Fault> {
     v.ok_or("no such job")?.map_or_else(|t| m.alloc_str(t.as_bytes()), |n| m.mk_int(n))
 }
 
-pub fn pack(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let programs: Vec<(String, Vec<String>)> = items(a[2]).into_iter().map(|p| { let kv = items(p); (text(kv[0]), kv[1..].iter().map(|&x| text(x)).collect()) }).collect();
-    super::image::pack(&arg(a, 0), &arg(a, 1), &programs).map_or_else(|e| m.alloc_str(e.as_bytes()), |()| Ok(W::ZERO))
-}
-
 /// Runs TERM, with each (%sys-kept N) in it replaced by what slot N keeps, on a tier, and keeps the value it gives in SLOT.
 pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let slot = slot(m, a[2], "%sys-eval")?;
