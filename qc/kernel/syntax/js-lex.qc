@@ -138,7 +138,8 @@
         (lex-error))))
 
 (define (ascii-part? c) (if (alpha? c) 1 (if (digit? c) 1 (%eq c 36))))
-(define (name-end s p) (if (ascii-part? (byte s p)) (name-end s (%add p 1)) p))
+(define (name-end s p) (match s ((Source base size _ _ _) (name-end-at base size p))))
+(define (name-end-at base size p) (if (if (%lt p size) (ascii-part? (%peek8 (%add base p))) 0) (name-end-at base size (%add p 1)) p))
 (define (js-name-tok s a z nl pe)
   (let ((c (byte s z)))
     (if (if (%eq c 92) 1 (%lt 127 c))
@@ -230,8 +231,10 @@
       (let ((v (%add (%mul (%car acc) m) d))) (%cons (%rem v 10) (big-mul-add (%cdr acc) m (%div v 10))))))
 (define (big-out acc) (strip-zeros (rev (map (fn (d) (%add 48 d)) acc))))
 
-(define (run-end s p q r)
-  (let ((c (byte s p))) (if (if (%eq c q) 1 (if (%eq c r) 1 (if (%eq c 92) 1 (if (%lt c 0) 1 (newline? c))))) p (run-end s (%add p 1) q r))))
+(define (run-end s p q r) (match s ((Source base size _ _ _) (run-end-at base size p q r))))
+(define (run-end-at base size p q r)
+  (let ((c (if (%lt p size) (%peek8 (%add base p)) -1)))
+    (if (if (%eq c q) 1 (if (%eq c r) 1 (if (%eq c 92) 1 (if (%lt c 0) 1 (newline? c))))) p (run-end-at base size (%add p 1) q r))))
 (define (run-pieces s a b back)
   (if (if (%lt b (%add a 3)) 0 (%eq (byte s (%sub b 3)) 237))
       (%cons (byte s (%sub b 1)) (%cons (byte s (%sub b 2)) (%cons 237 (run-onto s a (%sub b 3) back))))

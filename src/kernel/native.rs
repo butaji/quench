@@ -225,11 +225,11 @@ const HEAD: usize = 72;
 const PAGE: usize = crate::clif::code::PAGE;
 
 /// A program in memory: its literal table and where its functions are.
-struct Placed { table: W, ids: Vec<u16>, printed: Vec<(String, code::FuncId)>, linked: code::Linked }
+struct Placed { table: W, ids: Vec<u16>, printed: Vec<(String, code::FuncId, Vec<String>)>, linked: code::Linked }
 
 impl Placed {
     fn addr(&self, name: &str) -> Result<usize, String> {
-        self.printed.iter().find(|(n, _)| n == name).map(|f| self.linked.addr(f.1)).ok_or_else(|| format!("clif: no {name}"))
+        self.printed.iter().find(|(n, _, _)| n == name).map(|f| self.linked.addr(f.1)).ok_or_else(|| format!("clif: no {name}"))
     }
 }
 
@@ -291,7 +291,7 @@ pub fn image(src: &[u8], world: &Value) -> Result<(Vec<u8>, String, String), Str
     let code = crate::clif::image::emit(code_base as usize, ENTRIES, |arena| {
         let placed = place(&m, &low, arena, Some(std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("qx-fn")))?;
         let linked = &placed.linked;
-        map = placed.printed.iter().map(|(n, f)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|&(at, op)| format!("{at:x} {n} {}\n", linked.ops[op as usize])).collect::<String>()).collect();
+        map = placed.printed.iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
         rows = low.exports.iter().map(|row| {
             let mut row = items(row);
             let addr = |s: String| low.syms.get(&s).map(|&a| Value::Int(a as i64)).ok_or_else(|| format!("clif: no address for {s}"));
