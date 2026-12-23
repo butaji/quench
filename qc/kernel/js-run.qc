@@ -2,6 +2,8 @@
 (define (make-arrayiter-next cls)
   (native (quote next) 0
     (fn (this args nt) (arr-iter-step (if (cls? this cls) (%load this 3) (throw-type (quote incompatible-receiver)))))))
+(sig arr-iter-step (-> (ArrState) JSObject))
+(sig arr-iter-at (-> (ArrState JSObject int sym) JSObject))
 (define (arr-iter-step st)
   (match st ((ArrState a i kind) (if (%null? a) (iter-result (quote ()) #t) (arr-iter-at st a i kind)))))
 (define (arr-iter-at st a i kind)
@@ -61,7 +63,7 @@
            (def-data h (quote AbstractModuleSource) ctor 5) (quote ()))))
 (define (module-source-tag v) (if (if (obj? v) (%eq? (%load v 2) (quote module-source)) #f) "ModuleSource" (quote ())))
 (define (eval-host-script r v)
-  (in-realm r (fn () (let ((at (eval-at (quote script) (quote (%cv))))) (let ((u (parse-script (realm-mark r) (to-string v) (%load at 0)))) (script-run (realm-mark r) (%car u) (%load at 1) (%cdr u) (held-vars (%car u) (realm-g r))))))))
+  (in-realm r (fn () (let ((at (eval-at (quote script) (quote (%cv))))) (let ((u (parse-script (realm-mark r) (to-string v) (%load at 0)))) (script-run (realm-mark r) (kids u 0) (%load at 1) (%cdr u) (held-vars (kids u 0) (realm-g r))))))))
 (define (thrown-text v)
   (let ((r (reset (%cons OK (to-string v)))))
     (if (%eq? (%car r) OK) (%cdr r) (quote unprintable))))
