@@ -343,7 +343,7 @@
     ((O) (if (case (cadr t) ((%cons) builds) ((%alloc) 0) (else 1)) (closed-all? fx l builds (cadddr t)) 0))
     (else (closed-all? fx l builds (kids t)))))
 (define (closed-all? fx l builds ts) (if (%null? ts) 1 (if (closed-in? fx l builds (%car ts)) (closed-all? fx l builds (%cdr ts)) 0)))
-(define (tests-only? t) (case (%car t) ((K V) #t) ((L A) #f) ((O) (if (mem? (cadr t) (quote (%cons %alloc))) #f (all? tests-only? (cadddr t)))) (else (all? tests-only? (kids t)))))
+(define (tests-only? t) (case (%car t) ((K V) #t) ((L A) #f) ((O) (case (cadr t) ((%cons %alloc) #f) (else (all? tests-only? (cadddr t))))) (else (all? tests-only? (kids t)))))
 (define (closed-callee? fx l builds f)
   (if (%eq? (%car f) (quote V))
       (let ((e (%load (%load fx INITN) (cadr f))))
