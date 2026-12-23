@@ -170,7 +170,7 @@
 (define (unit-root lang)
   (let ((names (unit-names lang)))
     (case lang
-      ((js) (realize-free (ex (spec-files (JS-FILES)) (list (list (quote fn) names (%cons (quote js-unit) names)))) (quote (js-parser-fn js-regex-parse))))
+      ((js) (realize-free (ex (spec-files (JS-FILES)) (list (list (quote fn) names (list (quote if) (quote (%eq? kind (quote loop))) (quote (js-loop sc body)) (%cons (quote js-unit) names))))) (quote (js-parser-fn js-regex-parse))))
       (else (realize-free (ex (spec-files (LUA-FILES)) (list (list (quote fn) names (list (quote if) (quote (%eq? (%car t) (quote localfunc))) (%cons (quote unit-fn) names) (%cons (quote unit-loop) names))))) (quote ()))))))
 (define (table-maker) (ex-raw (in-roots (MIX-FILES)) (quote ((fn (in) (bta-extern (nth in 0) (nth in 1)))))))
 (define (unit-table lang)
