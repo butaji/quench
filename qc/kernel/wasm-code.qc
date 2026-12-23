@@ -98,7 +98,7 @@
            ((5) (emit v (WIf test (WArm yes) (WArm body))))
            (else (emit v (WTry (WCatches catches) (WArm body)))))
          (push-slots v ends))))))
-(define (same-types? as bs) (cond ((%null? as) (yes (%null? bs))) ((%null? bs) #f) ((%eq (%car as) (%car bs)) (same-types? (%cdr as) (%cdr bs))) (else #f)))
+(define (same-types? as bs) (cond ((%null? as) (bool (%null? bs))) ((%null? bs) #f) ((%eq (%car as) (%car bs)) (same-types? (%cdr as) (%cdr bs))) (else #f)))
 
 (sig table-of (-> (Cv int) WLimit))
 (define (table-of v i) (at-least (%load (v-mod v) M-TABLES) i "table"))
@@ -174,7 +174,7 @@
           ((17) (let* ((n (u32 r)) (l (table-of v n))) (op-of v op n 0 (list3 (addr-type l) (limit-type l) (addr-type l)) (no-types) F-EFFECT)))
           (else (wasm-bad "illegal opcode"))))))
 (define (field-value f) (unpacked (field-kind f)))
-(define (packed? f) (yes (%lt (field-kind f) 121)))
+(define (packed? f) (bool (%lt (field-kind f) 121)))
 (define (field-default? f) (defaults? (field-value f)))
 (changes step-gc v r)
 (define (step-gc v r op)
@@ -189,7 +189,7 @@
                 (else
                  (let* ((n (u32 r)) (f (if (%lt n (len fs)) (nth-int fs n) (wasm-bad "unknown field"))))
                    (cond ((%eq k 5) (if (field-mut? f) (op-of v op n (field-kind f) (list2 ref (field-value f)) (no-types) F-EFFECT) (wasm-bad "immutable field")))
-                         ((%eq? (yes (%lt k 3)) (packed? f)) (wasm-bad "type mismatch"))
+                         ((%eq? (bool (%lt k 3)) (packed? f)) (wasm-bad "type mismatch"))
                          (else (op-of v op n (field-kind f) (list1 ref) (list1 (field-value f)) F-LAZY))))))
               (let ((f (nth-int fs 0)))
                 (case k
@@ -198,7 +198,7 @@
                   ((8) (let ((n (u32 r))) (op-of v op id n (repeat-onto n (field-value f) (quote ())) new F-LAZY)))
                   ((9) (let ((d (data-of v (u32 r)))) (if (ref? (field-kind f)) (wasm-bad "array type is not numeric or vector") (op-of v op id d (list2 I32 I32) new F-LAZY))))
                   ((10) (let ((e (u32 r))) (if (sub? ts (elem-of v e) (field-kind f)) (op-of v op id e (list2 I32 I32) new F-LAZY) (wasm-bad "type mismatch"))))
-                  ((11 12 13) (if (%eq? (yes (%eq k 11)) (packed? f)) (wasm-bad "type mismatch") (op-of v op id (field-kind f) (list2 ref I32) (list1 (field-value f)) F-LAZY)))
+                  ((11 12 13) (if (%eq? (bool (%eq k 11)) (packed? f)) (wasm-bad "type mismatch") (op-of v op id (field-kind f) (list2 ref I32) (list1 (field-value f)) F-LAZY)))
                   ((14) (if (field-mut? f) (op-of v op id (field-kind f) (list3 ref I32 (field-value f)) (no-types) F-EFFECT) (wasm-bad "immutable array")))
                   ((16) (if (field-mut? f) (op-of v op id 0 (%cons ref (list3 I32 (field-value f) I32)) (no-types) F-EFFECT) (wasm-bad "immutable array")))
                   ((17) (let* ((id2 (type-id m (u32 r))) (f2 (nth-int (type-params (type-of-kind m id2 K-ARRAY)) 0)))
@@ -213,7 +213,6 @@
         ((28) (op-of v op 0 0 (list1 I32) (list1 (ref-type H-I31 0)) 0)) ((29 30) (op-of v op 0 0 (list1 (ref-type H-I31 1)) (list1 I32) F-LAZY))
         (else (wasm-bad "illegal opcode"))))))
 (define (list2-onto a b xs) (%cons a (%cons b xs)))
-(define (nth-int xs i) (if (%null? xs) 0 (if (%eq i 0) (%car xs) (nth-int (%cdr xs) (%sub i 1)))))
 (define (top-heap ts h)
   (cond ((%le 0 h) (if (%eq (type-kind (type-row ts h)) K-FUNC) H-FUNC H-ANY)) (else (case h ((-16 -13) H-FUNC) ((-17 -14) H-EXTERN) ((-23 -12) H-EXN) (else H-ANY)))))
 (changes convert v)

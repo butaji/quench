@@ -434,5 +434,3 @@
   (%cdr mx) ey) (%car my))) (v (fscale (%i2f r) ey))) (if (neg-bit? x) (fneg v) v)))
 (define (m-fmod x y) (cond ((or (fnan? x) (fnan? y)) (%fadd x y)) ((or (finf? x) (%feq y 0.0)) (m-nan)) ((finf? y) x) ((%flt (fabs
   x) (fabs y)) x) (else (fmod-finite x y))))
-(define (m-round-half-even x) (if (fintegral? x) x (let* ((f (ffloor x)) (d (%fsub x f)) (r (cond ((%flt d 0.5) f) ((%flt 0.5 d)
-  (%fadd f 1.0)) ((%eq (%and (f->int f) 1) 0) f) (else (%fadd f 1.0))))) (if (if (%feq r 0.0) (neg-bit? x) #f) FNEG0 r))))

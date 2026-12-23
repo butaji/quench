@@ -1,0 +1,6 @@
+(define (front-files lang)
+  (case lang
+    ((qc) (quote ("qc/kernel/lib/list.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/qc.qc")))
+    ((lua) (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/names.qc" "qc/kernel/lua-tree.qc" "qc/kernel/lua-free.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/lua-limits.qc" "qc/kernel/syntax/lua-lex.qc" "qc/kernel/syntax/lua.qc")))
+    ((js) (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/f64.qc" "qc/kernel/lib/names.qc" "qc/kernel/lib/utf8.qc" "qc/kernel/syntax/core.qc" "qc/kernel/js-goal.qc" "qc/kernel/syntax/js-tree.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/lib/rx-tree.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc" "qc/kernel/syntax/js-expr.qc" "qc/kernel/syntax/js-class.qc" "qc/kernel/syntax/js-module.qc" "qc/kernel/syntax/js-early.qc" "qc/kernel/syntax/js-early-expr.qc")))
+    (else (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/names.qc" "qc/kernel/lib/big.qc" "qc/kernel/lib/bits.qc" "qc/kernel/lib/utf8.qc" "qc/kernel/wast-tree.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/wat.qc" "qc/kernel/syntax/wat-ops.qc" "qc/kernel/syntax/wat-num.qc" "qc/kernel/syntax/wat-code.qc" "qc/kernel/syntax/wat-module.qc" "qc/kernel/syntax/wast.qc")))))

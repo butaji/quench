@@ -76,12 +76,6 @@
           ((if (%eq c 95) (if (xdigit? (byte s (%sub p 1))) (xdigit? (byte s (%add p 1))) 0) 0) (escaped-point s (%add p 1) v))
           ((%eq c 125) (if (within? v 55296 57343) (bad-at s p "invalid code point") (%cons (%symbytes (utf8-of v)) (%add p 1))))
           (else (bad-at s p "invalid escape")))))
-(sig utf8-of (-> (int) (seq int)))
-(define (utf8-of v)
-  (cond ((%lt v 128) (list v))
-        ((%lt v 2048) (list (%or 192 (%shr v 6)) (%or 128 (%and v 63))))
-        ((%lt v 65536) (list (%or 224 (%shr v 12)) (%or 128 (%and (%shr v 6) 63)) (%or 128 (%and v 63))))
-        (else (list (%or 240 (%shr v 18)) (%or 128 (%and (%shr v 12) 63)) (%or 128 (%and (%shr v 6) 63)) (%or 128 (%and v 63))))))
 
 (define (spaced s p e x)
   (let ((c (byte s e)))

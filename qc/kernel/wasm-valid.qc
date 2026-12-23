@@ -58,7 +58,7 @@
       (let ((h (%load v V-HEIGHT))) (begin (push-ent v (%car ts) (WGet (slot-at v h)) F-TEMP) (%store v V-SETTLED (if (%eq (%load v V-SETTLED) h) (%add h 1) (%load v V-SETTLED))) (push-slots v (%cdr ts))))))
 
 (sig home? (-> (WExpr int) bool))
-(define (home? e at) (match e ((WGet i) (yes (%eq i at))) (else #f)))
+(define (home? e at) (match e ((WGet i) (bool (%eq i at))) (else #f)))
 (sig settle-ents (-> (Cv (seq Ent) int int int) (seq Ent)))
 (changes settle-ents v)
 (define (settle-ents v es h mask var)
@@ -81,7 +81,7 @@
 (sig reads? (-> (WExpr int) bool))
 (define (reads? e i)
   (match e
-    ((WGet j) (yes (%eq i j))) ((WUn _ a) (reads? a i)) ((WBin _ a b) (if (reads? a i) #t (reads? b i))) ((WLoad _ _ _ a) (reads? a i))
+    ((WGet j) (bool (%eq i j))) ((WUn _ a) (reads? a i)) ((WBin _ a b) (if (reads? a i) #t (reads? b i))) ((WLoad _ _ _ a) (reads? a i))
     ((WSelect a b c) (if (reads? a i) #t (if (reads? b i) #t (reads? c i))))
     ((WCall _ as) (reads-in? (args-of as) i)) ((WCallIn _ _ k as) (if (reads? k i) #t (reads-in? (args-of as) i))) ((WCallRef k as) (if (reads? k i) #t (reads-in? (args-of as) i)))
     ((WOp _ _ _ as) (reads-in? (args-of as) i)) (else #f)))
@@ -172,7 +172,7 @@
              (if (%null? to) (emit v (WDo x)) (push-ent v (%car to) x (%or flags (flags-in es))))))))
 (define NUM-SIGNS "aiiiiiiiiiibjjjjjjjjjjpppppprrrrrraaaIIIIIIIIIIIIIIIbbbJJJJJJJJJJJJJJJPPPPPPPQQQQQQQRRRRRRRSSSSSSScddeeffgghhkkllmnnooqdhkoaabbb")
 (define (sign-code op) (%symbyte NUM-SIGNS (%sub op 69)))
-(define (lazy-op? op) (yes (if (within? op 109 112) #t (if (within? op 127 130) #t (if (within? op 168 171) #t (within? op 174 177))))))
+(define (lazy-op? op) (bool (if (within? op 109 112) #t (if (within? op 127 130) #t (if (within? op 168 171) #t (within? op 174 177))))))
 (changes numeric v)
 (define (numeric v op)
   (let ((z (lazy-op? op)))

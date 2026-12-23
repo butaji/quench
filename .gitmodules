@@ -21,3 +21,7 @@
 	path = tests/cldr
 	url = https://github.com/unicode-org/cldr-json.git
 	shallow = true
+[submodule "tests/wasm"]
+	path = tests/wasm
+	url = https://github.com/WebAssembly/testsuite.git
+	shallow = true
