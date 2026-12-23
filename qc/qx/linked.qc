@@ -8,7 +8,7 @@
     (heat-new (fn (unit run) (begin (ready-in c) (let* ((compile (%load c 0)) (made (if (%null? compile) compile (compile unit statics-next)))) (if (%null? made) run made))))
               (fn (unit run) (begin (ready-in c) (let* ((compile (%load c 1)) (made (if (%null? compile) compile (compile unit statics-next)))) (if (%null? made) run made))))
               policy)))
-(define USUAL (Policy 40000 25 1000))
+(define USUAL (Policy 40000 100 1000))
 (define (asked go)
   (let ((args (%cdr (%sys-args))))
     (if (if (%null? args) #f (%eq? (%car args) "--no-jit")) (go (quote ()) (%cdr args)) (go USUAL args))))
