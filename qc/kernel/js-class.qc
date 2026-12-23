@@ -1,4 +1,4 @@
-(data ClassPlan (ClassPlan (privs (seq sym)) (room Room) (cname (or sym nil)) (has-super bool) (heritage (or (-> (Env) JSValue) nil)) (cmake (or (-> (Env JSObject) JSFn) nil)) (nparams int) (plans (seq (-> (Env ClassState) ClassState))) (ctor-slot int) (fields-slot int) (name-slot int) (fname sym) (realm sym) (src (or sym nil))))
+(data ClassPlan (ClassPlan (privs (seq sym)) (room Room) (cname (or sym nil)) (has-super bool) (heritage (or (-> (Env) JSValue) nil)) (cmake (or (-> (Env JSObject) JSFn) nil)) (nparams int) (plans (seq (-> (Env ClassState) ClassState))) (ctor-slot int) (fields-slot int) (name-slot int) (fname sym) (realm sym) (src (or Sentinel nil))))
 (data ClassElem (FieldElem (key JSKey) (priv bool) (init (or JSFn nil)) (anon bool) (at Site)) (BlockElem (init JSFn)))
 (data Tmpl (Tmpl (key JSKey) (flags int) (first (or JSObject nil)) (second (or JSObject nil))))
 (define (ctor-fin derived run sc) (-> (truth (-> (Env) Completion) Scope) Fin)
@@ -227,7 +227,7 @@
          (plans (map (fn (m) (cx-class-member m sc-c)) (kid e 4)))
          (fname (cond ((not (%null? (kid e 1))) (public-name (kid e 1))) ((%null? name) EMPTY) (else name))))
     (let ((cp (ClassPlan privs (room-of entries) cname has-super hc cmake nparams plans (class-slot (quote %ctor) sc-c)
-                         (class-slot (quote %fields) sc-c) (if (%null? cname) 0 (class-slot cname sc-c)) fname (sc-realm sc) (sym-or-none (kid e 6)))))
+                         (class-slot (quote %fields) sc-c) (if (%null? cname) 0 (class-slot cname sc-c)) fname (sc-realm sc) (extent-in (kid e 6)))))
       (fn (env) (class-run cp env)))))
 
 (define (cx-mkey m sc) (-> (Tree Scope) (-> (Env) JSKey))

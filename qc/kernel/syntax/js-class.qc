@@ -28,7 +28,7 @@
 (define (class-finish-in a name super ctor mems u) (-> (int (or nil Word) (or nil Expr) (or nil Expr) (seq MemberDef) Token) Expr)
   (let ((derived (if (%null? super) 0 1)))
     (if (cls-bad-members? mems ctor derived) (unexpected)
-        (Class name super ctor mems (cls-privs mems) (text-in (tsrc u) a (tend u))))))
+        (Class name super ctor mems (cls-privs mems) (extent-of (tsrc u) a (tend u))))))
 (define (text-expr s) (-> (sym) Expr) (Text s))
 (define (cls-reserved-name? name) (-> ((or nil Word)) int)
   (if (%null? name) 0

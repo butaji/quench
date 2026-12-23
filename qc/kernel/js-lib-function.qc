@@ -20,7 +20,7 @@
         (bi2 "bind" 1 this-any arg-any arg-rest (fn (t this-arg xs) (if (obj? t) (bind-fn t this-arg xs) (throw-type (quote not-callable)))))
         (bi0 "toString" 0 this-any (fn (t) (if (callable? t) (fn-source t) (throw-type (quote not-callable)))))))
 
-(define (fn-source f) (let ((e (find f SRC-KEY))) (if (%null? e) (native-source f) (%load e 1))))
+(define (fn-source f) (let ((e (find f SRC-KEY))) (if (%null? e) (native-source f) (extent-text (%load e 1)))))
 (define (native-source f)
   (let ((n (js-get f (quote name))))
     (%symcat (%symcat "function " (if (str? n) (if (native-name-ok? (flat n)) (flat n) EMPTY) EMPTY)) "() { [native code] }")))
