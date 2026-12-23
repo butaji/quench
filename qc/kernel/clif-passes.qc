@@ -273,7 +273,7 @@
           ((Let bs b) (inl-size b (inl-sizes bs n)))
           ((If _ a o) (inl-size o (inl-size a (%add n 1))))
           ((Apply _ _) (%add n 4))
-          ((Op op es) (if (address-part? op es) n (%add n 3)))
+          ((Op op es) (if (address-part? op es) n (%add n (if (%eq? op (quote %block)) (%mul 3 (%add 1 (len es))) 3))))
           (else FEW-COST)))))
 (define (address-part? op es) (-> (sym (seq Expr)) truth)
   (case op
