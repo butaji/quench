@@ -155,8 +155,7 @@
            (begin (if from? (def-data o (quote module) (JSText from) 7) 0) (def-data o (quote name) (JSText name) 7) (def-data o (quote kind) (JSText (kind-text kind)) 7)
                   (%cons (JSRef o) (need-objects (%cdr ns) from?))))))))
 (define (buffer-of s) (-> (sym) JSValue)
-  (let* ((n (%byte-len s)) (b (ty-ab-new (ty-abp (cur-realm)) n))) (begin (bytes-into (ty-ab-bytes b) s 0 n) (JSRef b))))
-(define (bytes-into to s i n) (-> (sym sym int int) int) (if (%lt i n) (begin (byte-put to i (%symbyte s i)) (bytes-into to s (%add i 1) n)) 0))
+  (JSRef (buffer-on (ty-abp (cur-realm)) s)))
 
 (define (limit-of d k none) (-> (JSValue JSKey int) int)
   (let ((v (js-get d k)))

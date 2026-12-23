@@ -2,6 +2,7 @@
 (define (ty-zero b i n) (-> (sym int int) int) (if (%lt i n) (begin (byte-put b i 0) (ty-zero b (%add i 1) n)) 0))
 (define (ty-check-alloc n) (-> (int) int) (if (%lt 1073741824 n) (throw-range (quote out-of-range)) 0))
 (define (ty-sab? c) (-> (sym) bool) (if (%eq? c (quote sharedarraybuffer)) #t #f))
+(define (buffer-on proto s) (-> (JSObject sym) (class arraybuffer)) (mkobj proto (quote arraybuffer) (ABuf s (%byte-len s) -1 #f #f)))
 (define (ty-buf-rec n max) (-> (int int) ABuf) (ABuf (%bytes-new (if (%lt max 0) n max)) n max #f #f))
 (define (ty-buf-new c proto n max) (-> (sym (or JSObject nil) int int) (or (class arraybuffer) (class sharedarraybuffer)))
   (begin (ty-check-alloc (if (%lt max 0) n max)) (if (%eq? c (quote arraybuffer)) (mkobj proto (quote arraybuffer) (ty-buf-rec n max)) (mkobj proto (quote sharedarraybuffer) (ty-buf-rec n max)))))

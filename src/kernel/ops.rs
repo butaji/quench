@@ -63,7 +63,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%slice", |m, a| { let s = sym(m, a[0])?; let j = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len()); let i = usize::try_from(int(m, a[1])?).unwrap_or(0).min(j);
         m.alloc_str(&s[i..j]).map(|w| ascii_if(w, ascii(m, a[0]))) }),
     ("%byte-len", |m, a| Ok(W::uint(sym(m, a[0])?.len() as u64))),
-    ("%bytes-new", |m, a| { let n = usize::try_from(int(m, a[0])?).ok().filter(|&n| (n as u64) < mem::HDR_SIZE_MASK).ok_or("bad string size")?; m.alloc_str(&vec![0; n]) }),
+    ("%bytes-new", |m, a| { let n = usize::try_from(int(m, a[0])?).ok().filter(|&n| (n as u64) < mem::HDR_SIZE_MASK).ok_or("bad string size")?; m.alloc_zeros(n) }),
     ("%byte-set", |m, a| {
         let i = usize::try_from(int(m, a[1])?).ok().filter(|&i| i < sym(m, a[0]).map_or(0, <[u8]>::len)).ok_or("string index out of range")?;
         unsafe { *mem::slot_ptr(a[0], mem::STR_BYTES).cast::<u8>().add(i) = int(m, a[2])? as u8 }

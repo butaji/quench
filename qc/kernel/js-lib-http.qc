@@ -118,7 +118,7 @@
                      ((first-only? k) e)
                      (else (def-data o k (tjoin (list (to-string (%load e 1)) v) (if (%eq? k "cookie") "; " ", ")) 7))))))) fs) o)))
 (define (bytes-object r CP s) (-> (Realm JSObject sym) JSObject)
-  (let* ((n (tlen s)) (b (mkobj (%load r (R-ABP)) (quote arraybuffer) (ABuf s n -1 #f #f))) (o (ty-make r (kind-named (quote Uint8)) b 0 n)))
+  (let* ((n (tlen s)) (b (buffer-on (%load r (R-ABP)) s)) (o (ty-make r (kind-named (quote Uint8)) b 0 n)))
     (begin (obj-proto-put o CP) o)))
 (define (kind-named name) (-> (sym) Kind) (let find-in ((ks (ty-kinds))) (cond ((%null? ks) (throw-type (quote unsupported))) ((%eq? (kind-base (%car ks)) name) (%car ks)) (else (find-in (%cdr ks))))))
 (define (chunk-bytes v coding) (-> (JSValue JSValue) sym)

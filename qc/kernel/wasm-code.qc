@@ -75,7 +75,7 @@
        (begin
          (case code
            ((2) (emit v (WBlock body)))
-           ((3) (emit v (WLoop (WTypes (app (rev (map ent-type (%load v V-STACK))) starts)) body)))
+           ((3) (if (keep? v) (emit v (WLoop (WTypes (app (rev (map ent-type (%load v V-STACK))) starts)) body)) 0))
            ((4) (if (same-types? starts ends) (emit v (WIf test (WArm body) (WArm (quote ())))) (wasm-bad "type mismatch")))
            ((5) (emit v (WIf test (WArm yes) (WArm body))))
            (else (emit v (WTry (WCatches catches) (WArm body)))))
@@ -104,7 +104,7 @@
         ((20 21) (let* ((id (type-id (v-mod v) (u32 r))) (t (type-of-kind (v-mod v) id K-FUNC)) (k (pop-of v (ref-type id 1)))) (if (%eq op 20) (call-with v t (fn (as) (WCallRef (ent-expr k) as))) (tail-with v t (fn (as) (WCallRef (ent-expr k) as))))))
         ((26) (let ((e (pop-any v))) (if (%lt 0 (%and (ent-flags e) 9)) (begin (settle-effects v) (emit v (WDo (ent-expr e)))) 0)))
         ((27) (select-op v #f)) ((28) (select-op v #t))
-        ((32) (let* ((i (u32 r)) (t (at-least (%load v V-LOCALS) i "local"))) (if (%eq (%load (%load v V-INITS) i) 0) (wasm-bad "uninitialized local") (push-ent v t (WGet i) F-LOCAL))))
+        ((32) (let* ((i (u32 r)) (t (at-least (%load v V-LOCALS) i "local"))) (if (%eq (%load (%load v V-INITS) i) 0) (wasm-bad "uninitialized local") (push-ent v t (if (keep? v) (WGet i) NO-EXPR) F-LOCAL))))
         ((33) (begin (set-local v (u32 r)) 0)) ((34) (let* ((i (u32 r)) (t (set-local v i))) (push-ent v t (WGet i) F-LOCAL)))
         ((35) (let* ((i (u32 r)) (g (at-least (%load (v-mod v) M-GLOBALS) i "global"))) (if (if (%load v V-CONST) (if (%lt g 0) #t (field-mut? g)) #f) (wasm-bad (if (%lt g 0) "unknown global" "constant expression required")) (push-ent v (%shr g 1) (WGlobal i) (if (field-mut? g) F-LAZY 0)))))
         ((36) (let* ((i (u32 r)) (g (at-least (%load (v-mod v) M-GLOBALS) i "global")) (e (pop-of v (%shr g 1)))) (if (field-mut? g) (begin (settle-effects v) (emit v (WGlobalSet i (ent-expr e)))) (wasm-bad "immutable global"))))

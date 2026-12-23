@@ -90,6 +90,9 @@ fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     p.cast()
 }
 
+/// From this many bytes on, new pages cost less than writing zeros.
+const BIG_ZEROS: usize = 1 << 18;
+
 pub fn room() -> u64 {
     let mut lim = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
     unsafe { libc::getrlimit(libc::RLIMIT_AS, &mut lim) };
@@ -148,6 +151,18 @@ impl Mem {
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
     pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec(), w); }
 
+    /// A text of N zero bytes. The whole pages of a big one are mapped anew: the system hands them out zeroed, each when it is first used.
+    pub fn alloc_zeros(&self, n: usize) -> Result<W, Fault> {
+        use crate::clif::code::{map_zeros, PAGE};
+        let w = self.alloc(K_STR, str_words(n))?;
+        fill_str(w, &[], &[]);
+        set(w, STR_LEN, W::uint(n as u64));
+        let at = slot_ptr(w, STR_BYTES) as usize;
+        let (first, last) = if n < BIG_ZEROS { (at + n, at + n) } else { (at.next_multiple_of(PAGE), (at + n) & !(PAGE - 1)) };
+        if first < last { map_zeros(first, last - first).map_err(|e| Fault::Error(e.to_string()))? }
+        unsafe { std::ptr::write_bytes(at as *mut u8, 0, first - at); std::ptr::write_bytes(last as *mut u8, 0, at + n - last) }
+        Ok(w)
+    }
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
     pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }
 

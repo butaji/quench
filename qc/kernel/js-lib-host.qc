@@ -20,7 +20,7 @@
 (define (host-assert-items xs) (if (%null? xs) (list "Assertion failed") (%cons "Assertion failed:" xs)))
 (define (host-performance r)
   (let ((P (plain-object-in r)))
-    (begin (defn P "now" 0 (fn (this args nt) (tofloat (ag-now)))) P)))
+    (begin (defn P "now" 0 (fn (this args nt) (%fmul (%clock) 1000.0))) P)))
 (define (host-shell r g) (-> (Realm JSObject) JSObject)
   (let ((read (fn (this args nt) (if (%eq? (nth args 1) (quote binary)) (host-binary (host-read (to-string (first args)))) (JSText (host-read (to-string (first args))))))))
     (begin (defn g "load" 1 (fn (this args nt) (eval-host-script r (JSText (host-read (to-string (first args)))))))
