@@ -260,8 +260,6 @@
 (sig dbg-level-fn (-> ((seq CallFrame) int) Value))
 (sig replace-nth (-> ((seq Value) int Value) (seq Value)))
 (sig binop-of (-> (sym) ValueOp))
-(sig arith-row (-> (sym NumOp) ValueOp))
-(sig cmp-row (-> (sym (-> (Value Value) bool Answer)) ValueOp))
 (sig swapped (-> (ValueOp) ValueOp))
 (sig arith-apply (-> (sym NumOp Value Value Site Site) Value))
 (sig arith-coerce (-> (sym NumOp Value Value Site Site) Value))
