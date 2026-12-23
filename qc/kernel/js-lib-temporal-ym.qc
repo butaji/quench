@@ -3,12 +3,12 @@
 (define (install-plain-year-month r T)
   (let* ((P (plain-object-in r))
          (C (ctor T (quote PlainYearMonth) 2 P (fn (this args nt) (ym-construct args nt)))))
-    (begin (%store r (R-YMP) P)
+    (begin (realm-keep! r (R-YMP) P)
            (ym-def-getters P)
            (def-builtins P (ym-method-rows r))
            (def-builtins C (ym-static-rows r))
            (def-data P SYM-TOSTRINGTAG (temporal-tag (quote PlainYearMonth)) 4)
-           (def-builtins (%load r (R-PDP)) (list (bi "toPlainYearMonth" 0 (quote any) (quote ()) (fn (t) (ym-make-copy r (ym-from-date (date-slots t)))))))
+           (def-builtins (%load r (R-PDP)) (list (bi0 "toPlainYearMonth" 0 this-any (fn (t) (ym-make-copy r (ym-from-date (date-slots t)))))))
            C)))
 (define (ym-slots v) (if (cls? v (quote temporal-plain-year-month)) (%load v 3) (incompatible)))
 (define YM-MIN-KEY (+ (* -271821 12) 3))
@@ -44,7 +44,7 @@
 (define (ym-era-name b) (let ((r (ym-era b))) (if (%null? r) (quote ()) (match r ((Era nm _) nm)))))
 (define (ym-era-year b) (let ((r (ym-era b))) (if (%null? r) (quote ()) (match r ((Era _ ey) ey)))))
 (define (ym-getter P name algo)
-  (def-accessor P name (native (%symcat (%symbytes (quote (103 101 116 32))) name) 0 (bi-run (quote any) (quote ()) algo)) (quote ()) 4))
+  (def-accessor P name (native (%symcat (%symbytes (quote (103 101 116 32))) name) 0 (run0 this-any algo)) (quote ()) 4))
 (define (ym-def-getters P)
   (begin (ym-getter P "year" (fn (t) (ym-cy (ym-slots t))))
          (ym-getter P "month" (fn (t) (ym-cm (ym-slots t))))
@@ -84,9 +84,9 @@
   (let* ((G (require-year-month F)) (y (fields-year G c)) (m (clip-field (fields-month G c y ov) 1 (cal-miy c y) ov)))
     (ym-from-cal c y m)))
 (define (ym-static-rows rl)
-  (list (bi "from" 1 (quote any) (quote (any any))
+  (list (bi2 "from" 1 this-any arg-any arg-any
             (fn (t v o) (ym-make-copy rl (ym-from-value v o))))
-        (bi "compare" 2 (quote any) (quote (any any))
+        (bi2 "compare" 2 this-any arg-any arg-any
             (fn (t a b) (ym-cmp (ym-from-value a (quote ())) (ym-from-value b (quote ())))))))
 (define (ym-with b v o)
   (let* ((c (ym-cal b)) (F (partial-fields v c YM-FIELDS)) (ov (overflow-opt o)))
@@ -122,24 +122,24 @@
            (match (ym-cal-fields b)
              ((Ymd cy cm _) (date-object rl (PlainDate (ymd-regulate c cy cm (fields-day F) (quote constrain)) c)))))))
 (define (ym-method-rows rl)
-  (list (bi "with" 1 (quote any) (quote (any any))
+  (list (bi2 "with" 1 this-any arg-any arg-any
             (fn (t v o) (ym-make-copy rl (ym-with (ym-slots t) v o))))
-        (bi "add" 1 (quote any) (quote (any any))
+        (bi2 "add" 1 this-any arg-any arg-any
             (fn (t v o) (ym-make-copy rl (ym-add (ym-slots t) (dur-from-value v) (overflow-opt o) 1))))
-        (bi "subtract" 1 (quote any) (quote (any any))
+        (bi2 "subtract" 1 this-any arg-any arg-any
             (fn (t v o) (ym-make-copy rl (ym-add (ym-slots t) (dur-from-value v) (overflow-opt o) -1))))
-        (bi "until" 1 (quote any) (quote (any any))
+        (bi2 "until" 1 this-any arg-any arg-any
             (fn (t v o) (dur-object rl (ym-difference-dur (ym-slots t) v o #f))))
-        (bi "since" 1 (quote any) (quote (any any))
+        (bi2 "since" 1 this-any arg-any arg-any
             (fn (t v o) (dur-object rl (ym-difference-dur (ym-slots t) v o #t))))
-        (bi "equals" 1 (quote any) (quote (any))
+        (bi1 "equals" 1 this-any arg-any
             (fn (t v) (let ((x (ym-slots t)) (w (ym-from-value v (quote ()))))
                         (bool (if (= 0 (ym-cmp x w)) (%eq? (ym-cal x) (ym-cal w)) #f)))))
-        (bi "toString" 0 (quote any) (quote (any))
+        (bi1 "toString" 0 this-any arg-any
             (fn (t o) (let ((b (ym-slots t))) (ym-text b (cal-suffix (ym-cal b) (options-of o))))))
-        (bi "toJSON" 0 (quote any) (quote ())
+        (bi0 "toJSON" 0 this-any
             (fn (t) (let ((b (ym-slots t))) (ym-text b (cal-suffix-for (ym-cal b) (quote auto))))))
-        (bi "toLocaleString" 0 (quote any) (quote (any any)) (fn (t a b) (begin (ym-slots t) (dtf-temporal-text t a b))))
-        (bi "valueOf" 0 (quote any) (quote ()) (fn (t) (throw-type (quote PlainYearMonth-not-primitive))))
-        (bi "toPlainDate" 1 (quote any) (quote (any))
+        (bi2 "toLocaleString" 0 this-any arg-any arg-any (fn (t a b) (begin (ym-slots t) (dtf-temporal-text t a b))))
+        (bi0 "valueOf" 0 this-any (fn (t) (throw-type (quote PlainYearMonth-not-primitive))))
+        (bi1 "toPlainDate" 1 this-any arg-any
             (fn (t v) (ym-to-pd rl (ym-slots t) v)))))

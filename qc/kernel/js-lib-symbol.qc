@@ -33,8 +33,8 @@
 (define (symbol-desc-get this args nt) (symbol-desc (symbol-this this)))
 
 (define (symbol-static-rows r)
-  (list (bi "for" 1 (quote any) (quote (str)) sym-for-row)
-        (bi "keyFor" 1 (quote any) (quote (any)) sym-key-row)))
+  (list (bi1 "for" 1 this-any arg-str sym-for-row)
+        (bi1 "keyFor" 1 this-any arg-any sym-key-row)))
 (define (symbol-const-rows)
   (list (list (quote iterator) SYM-ITER) (list (quote asyncIterator) SYM-ASYNCITER)
         (list (quote toPrimitive) SYM-TOPRIM) (list (quote hasInstance) SYM-HASINST)
@@ -45,8 +45,8 @@
         (list (quote split) SYM-SPLIT) (list (quote dispose) SYM-DISPOSE)
         (list (quote asyncDispose) SYM-ASYNCDISPOSE)))
 (define (symbol-proto-rows)
-  (list (bi "toString" 0 (quote symbol) (quote ()) symbol-string-row)
-        (bi "valueOf" 0 (quote symbol) (quote ()) symbol-value-row)))
+  (list (bi0 "toString" 0 this-symbol symbol-string-row)
+        (bi0 "valueOf" 0 this-symbol symbol-value-row)))
 
 (sig symbol-ctor-run (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue))
 (define (symbol-ctor-run this args nt) (sym-new nt (arg args 0)))

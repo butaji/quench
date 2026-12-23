@@ -34,7 +34,7 @@
          (%store fx OWNER (%alloc 0)) (%store fx SCORE (%alloc 0)) (%store fx THREAD (%alloc 0)) (%store fx CLASH (%alloc 0)) (%store fx EQS (arr 0 (quote ())))
          (%store fx RESETS (arr 0 (quote ()))) (%store fx CYCLIC (%alloc 0)) (%store fx GROUP (%alloc 0)) (%store fx LOW (%alloc 0)) (%store fx AHEAD (%alloc 0))
          (%store fx WALKS (%alloc 0)) (%store fx DOORS (%alloc 0)) (%store fx PASSED (arr 0 (quote ()))) (%store fx GROWN (quote ())) (%store fx REPEATS (quote ()))
-         (%store fx NEEDS (%alloc 0)) (%store fx FEEDS (arr 0 (quote ()))) (%store fx CALLS (quote ())) (%store fx LEANS (arr 0 (quote ()))) fx)))
+         (%store fx CALLS (quote ())) (%store fx LEANS (arr 0 (quote ()))) fx)))
 
 (define (enq fx u) (if (%eq (%load (%load fx INQ) u) 1) 0 (begin (%store (%load fx INQ) u 1) (%store fx Q (%cons u (%load fx Q))))))
 (define (subscribed? id u xs)

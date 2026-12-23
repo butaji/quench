@@ -2,12 +2,12 @@
   (let* ((P (plain-object-in r))
          (C (ctor I (quote Collator) 0 P (fn (this args nt) (col-ctor P args nt)))))
     (begin
-      (%store r (R-COLP) P)
+      (realm-keep! r (R-COLP) P)
       (def-data P SYM-TOSTRINGTAG "Intl.Collator" 4)
       (def-accessor P (quote compare) (native "get compare" 0 (fn (this args nt) (col-bound this))) (quote ()) 4)
-      (def-builtins P (list (bi (quote resolvedOptions) 0 (quote any) (quote ()) (fn (t) (col-resolved (collator-this t))))))
-      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (intl-avail) a b)))))
-      (def-builtins (%load r (R-STRP)) (list (bi (quote localeCompare) 1 (quote any) (quote (any any any)) (fn (t that locales opts) (col-locale-compare C t that locales opts)))))
+      (def-builtins P (list (bi0 (quote resolvedOptions) 0 this-any (fn (t) (col-resolved (collator-this t))))))
+      (def-builtins C (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any (fn (t a b) (intl-supported-of (intl-avail) a b)))))
+      (def-builtins (%load r (R-STRP)) (list (bi3 (quote localeCompare) 1 this-any arg-any arg-any arg-any (fn (t that locales opts) (col-locale-compare C t that locales opts)))))
       I)))
 
 (define (col-ctor P args nt)

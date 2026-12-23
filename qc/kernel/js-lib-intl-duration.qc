@@ -1,11 +1,11 @@
 (define (install-intl-duration r I)
   (let* ((dfp (plain-object-in r)) (F (ctor I (quote DurationFormat) 0 dfp df-ctor)))
     (begin
-      (%store r (R-DURFP) dfp)
-      (def-builtins F (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (intl-avail) a b)))))
-      (def-builtins dfp (list (bi (quote format) 1 (quote any) (quote (any)) df-format)
-                              (bi (quote formatToParts) 1 (quote any) (quote (any)) df-format-to-parts)
-                              (bi (quote resolvedOptions) 0 (quote any) (quote ()) df-resolved)))
+      (realm-keep! r (R-DURFP) dfp)
+      (def-builtins F (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any (fn (t a b) (intl-supported-of (intl-avail) a b)))))
+      (def-builtins dfp (list (bi1 (quote format) 1 this-any arg-any df-format)
+                              (bi1 (quote formatToParts) 1 this-any arg-any df-format-to-parts)
+                              (bi0 (quote resolvedOptions) 0 this-any df-resolved)))
       (def-data dfp SYM-TOSTRINGTAG "Intl.DurationFormat" 4)
       I)))
 

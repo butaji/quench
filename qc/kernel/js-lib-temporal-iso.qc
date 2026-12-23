@@ -21,7 +21,7 @@
           ((IsoNotes zone cal _ _ _)
            (Iso shape ymd (if (iso-ambig? s) (quote ()) t) off zone cal))))))))
 (define (iso-bad) (throw-range (quote invalid-iso-string)))
-(define (iso-digit? s i) (let ((c (tcode s i))) (if (<= 48 c) (<= c 57) #f)))
+(define (iso-digit? s i) (let ((c (tcode s i))) (bool (if (<= 48 c) (<= c 57) #f))))
 (define (iso-num s i n) (iso-num-go s i n 0))
 (define (iso-num-go s i n acc)
   (if (= n 0) acc

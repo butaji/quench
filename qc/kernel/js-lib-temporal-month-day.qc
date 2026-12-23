@@ -4,12 +4,12 @@
 (define (install-plain-month-day r T)
   (let* ((P (plain-object-in r))
          (C (ctor T (quote PlainMonthDay) 2 P (fn (this args nt) (md-construct args nt)))))
-    (begin (%store r (R-PMDP) P)
+    (begin (realm-keep! r (R-PMDP) P)
            (def-getters P (md-getter-rows))
            (def-builtins P (md-method-rows r))
            (def-builtins C (md-static-rows r))
            (def-data P SYM-TOSTRINGTAG (temporal-tag (quote PlainMonthDay)) 4)
-           (def-builtins (%load r (R-PDP)) (list (bi "toPlainMonthDay" 0 (quote any) (quote ()) (fn (t) (md-make-copy r (md-from-date (date-slots t)))))))
+           (def-builtins (%load r (R-PDP)) (list (bi0 "toPlainMonthDay" 0 this-any (fn (t) (md-make-copy r (md-from-date (date-slots t)))))))
            C)))
 (define (md-slots v) (if (cls? v (quote temporal-plain-month-day)) (%load v 3) (incompatible)))
 (define (md-make-copy rl rec) (mkobj (%load rl (R-PMDP)) (quote temporal-plain-month-day) rec))
@@ -130,24 +130,24 @@
                     (if (no-year? F) (missing-field) 0)
                     (md-to-pd-date rl c F f)))))))
 (define (md-getter-rows)
-  (list (bi "monthCode" 0 (quote any) (quote ()) (fn (t) (let ((b (md-slots t))) (md-code-of (md-cal b) (md-cur b)))))
-        (bi "day" 0 (quote any) (quote ()) (fn (t) (md-day-of (md-cur (md-slots t)))))
-        (bi "calendarId" 0 (quote any) (quote ()) (fn (t) (md-cal (md-slots t))))))
+  (list (bi0 "monthCode" 0 this-any (fn (t) (let ((b (md-slots t))) (md-code-of (md-cal b) (md-cur b)))))
+        (bi0 "day" 0 this-any (fn (t) (md-day-of (md-cur (md-slots t)))))
+        (bi0 "calendarId" 0 this-any (fn (t) (md-cal (md-slots t))))))
 (define (md-static-rows rl)
-  (list (bi "from" 1 (quote any) (quote (any any))
+  (list (bi2 "from" 1 this-any arg-any arg-any
             (fn (t v o) (md-make-copy rl (md-from-value v o))))))
 (define (md-method-rows rl)
-  (list (bi "with" 1 (quote any) (quote (any any))
+  (list (bi2 "with" 1 this-any arg-any arg-any
             (fn (t v o) (md-make-copy rl (md-with (md-slots t) v o))))
-        (bi "equals" 1 (quote any) (quote (any))
+        (bi1 "equals" 1 this-any arg-any
             (fn (t v) (md-equals (md-slots t) (md-from-value v (quote ())))))
-        (bi "toString" 0 (quote any) (quote (any))
+        (bi1 "toString" 0 this-any arg-any
             (fn (t o) (let ((b (md-slots t))) (md-text b (cal-suffix (md-cal b) (options-of o))))))
-        (bi "toJSON" 0 (quote any) (quote ())
+        (bi0 "toJSON" 0 this-any
             (fn (t) (let ((b (md-slots t))) (md-text b (cal-suffix-for (md-cal b) (quote auto))))))
-        (bi "toLocaleString" 0 (quote any) (quote (any any))
+        (bi2 "toLocaleString" 0 this-any arg-any arg-any
             (fn (t a b) (begin (md-slots t) (dtf-temporal-text t a b))))
-        (bi "valueOf" 0 (quote any) (quote ())
+        (bi0 "valueOf" 0 this-any
             (fn (t) (throw-type (quote PlainMonthDay-not-primitive))))
-        (bi "toPlainDate" 1 (quote any) (quote (any))
+        (bi1 "toPlainDate" 1 this-any arg-any
             (fn (t v) (md-to-pd rl (md-slots t) v)))))

@@ -165,8 +165,3 @@
   (cond ((= digits DIGITS-MINUTE) MINUTE-NS) ((= digits DIGITS-AUTO) 1)
         (else (pow10 (- FRACTION-DIGITS digits)))))
 (define (tm-slots o cls) (if (cls? o cls) (%load o 3) (incompatible)))
-(define (def-getters o rows)
-  (if (%null? rows) o
-      (let ((r (%car rows)))
-        (begin (def-accessor o (%car r) (native (%symcat "get " (%car r)) 0 (bi-run (%car (%cdr (%cdr r))) (%car (%cdr (%cdr (%cdr r)))) (%car (%cdr (%cdr (%cdr (%cdr r))))))) (quote ()) 4)
-               (def-getters o (%cdr rows))))))
