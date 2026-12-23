@@ -11,13 +11,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.first().or(args.first().filter(|_| node)) }.ok_or("usage: quench [--no-jit] FILE [ARGS...]")?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let ext = if node { "node" } else { file.rsplit_once('.').map_or("", |(_, e)| e) };
-    let said = match image::program(&exe.to_string_lossy(), ext)? {
-        Some(span) => ql::kernel::native::run_image(span, args, outcome)?,
-        None if ext == "img" => ql::kernel::native::run_file(file, args[1..].to_vec(), outcome)?,
+    let (image, args) = match image::program(&exe.to_string_lossy(), ext)? {
+        Some(span) => (span, args),
+        None if ext == "img" => (image::Span::whole(file)?, args[1..].to_vec()),
         None => return Err(format!("this quench has no program for .{ext} files")),
     };
-    print!("{said}");
-    Ok(())
+    Err(ql::kernel::native::run_and_leave(image, args, outcome))
 }
 
 /// The C entry: Rust's own start code would read /proc/self/maps for a stack guard that the program's thread doesn't use.

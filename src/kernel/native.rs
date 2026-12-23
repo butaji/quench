@@ -17,7 +17,7 @@ thread_local! {
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
     /// The compiler beside this program: where to ask, the file of its answers and where the next one starts.
-    static HELPER: std::cell::RefCell<Option<(std::process::ChildStdin, std::fs::File, u64)>> = const { std::cell::RefCell::new(None) };
+    static HELPER: std::cell::RefCell<Option<(std::process::Child, std::fs::File, u64)>> = const { std::cell::RefCell::new(None) };
     static HOST: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -239,13 +239,13 @@ pub fn beside(words: W) -> std::io::Result<()> {
     use std::process::{Command, Stdio};
     let file = code::unnamed()?;
     let child = Command::new(std::env::current_exe()?).args(items(words).into_iter().map(show)).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
-    HELPER.set(child.stdin.map(|to| (to, file, 0)));
+    HELPER.set(Some((child, file, 0)));
     Ok(())
 }
 
 pub fn ask(text: &[u8]) -> bool {
     use std::io::Write;
-    HELPER.with_borrow_mut(|h| h.as_mut().is_some_and(|h| h.0.write_all(&[&text.len().to_le_bytes(), text].concat()).is_ok()))
+    HELPER.with_borrow_mut(|h| h.as_mut().and_then(|h| h.0.stdin.as_mut()).is_some_and(|to| to.write_all(&[&text.len().to_le_bytes(), text].concat()).is_ok()))
 }
 
 /// The compiler's next answer: 0 when it is not there yet, 1 when it refuses, or 2 for code that `link` can take now as the image that follows.
@@ -350,6 +350,28 @@ pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, St
     let v = say(W(w));
     drop(m);
     v
+}
+
+/// Runs IMAGE, prints its value as SAY makes it a text, and ends the process. The system takes the memory back in one step, so nothing is unmapped here.
+pub fn run_and_leave(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> String {
+    let ran = run_with(args, move || {
+        let Done(m, w) = run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 })?;
+        let said = say(W(w)).inspect_err(|_| stop_helper());
+        std::mem::forget(m);
+        print!("{}", said?);
+        leave(0)
+    });
+    ran.err().unwrap_or_default()
+}
+
+fn stop_helper() { HELPER.with(|h| if let Ok(mut h) = h.try_borrow_mut() && let Some(h) = h.as_mut() { let _ = h.0.kill(); }) }
+
+/// Ends the process with CODE. The compiler beside it has no one to answer any more.
+pub fn leave(code: i32) -> ! {
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    stop_helper();
+    unsafe { libc::_exit(code) }
 }
 
 fn is_fn(w: W) -> bool { w.is_ptr() && super::mem::kind_of(w) == super::mem::K_CLO }
