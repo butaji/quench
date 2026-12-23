@@ -87,10 +87,4 @@
 (define (stored-now now at v) (if (%lt at 0) now (map-put now at v)))
 (define (clean st t n)
   (if (%eq n 0) t
-      (let* ((f (confirmed st t (frames st t))) (t2 (confirmed st f (simp-pass st f)))) (if (equal? t2 t) t (clean st t2 (%sub n 1))))))
-(define (confirmed st t t2) (if (%null? ((%load st R-AGREE) st t t2)) t2 t))
-(define (sure-step st f d) (let ((d2 (f d))) (if (%null? ((%load st R-AGREE) st (whole-term d) (whole-term d2))) d2 d)))
-(define TOLD-MOST 20000)
-(define (term-size t) (if (pair? t) (%add (term-size (%car t)) (term-size (%cdr t))) 1))
-(define (told-step st f d) (let* ((d2 (f d)) (t (whole-term d)) (_ (if (%lt TOLD-MOST (term-size t)) (quote ()) ((%load st R-AGREE) st t (whole-term d2))))) d2))
-(define (whole-term d) (let ((fs (fn-binds-of (%car d)))) (if (%null? fs) (%cdr d) (list (quote let) fs (%cdr d)))))
+      (let* ((f (watched st t (frames st t))) (t2 (watched st f (simp-pass st f)))) (if (equal? t2 t) t (clean st t2 (%sub n 1))))))
