@@ -105,7 +105,7 @@
   (%or (ALLOW-IN) (match goal ((Named name) (if (%eq? name (quote module)) (%or (MODULE) (STRICT)) 0)) ((InEval e) (match e ((Eval strict _ _ _ _ _) (if strict (STRICT) 0)))))))
 (define (script-of src goal)
   (let ((body (%car (body-until (goal-cx goal) (tok-first (js-src src (%eq? goal (quote script)))) (quote <eof>)))))
-    (early-check body goal)
+    (if (%eq? goal (quote part)) 0 (early-check body goal))
     (Script body (if (if (%lt -1 (%find src "caller" 0)) #t (%lt -1 (%find src ".arguments" 0))) (callers-in body) 0))))
 (sig callers-in (-> (data) int))
 (define (callers-in es) (if (pair? es) (if (reads-callers? (%car es)) 1 (callers-in (%cdr es))) 0))
