@@ -157,7 +157,7 @@
 (define (decl-binds env kind d)
   (match d
     ((Declarator p v)
-     (let ((open (if (str-is? kind (quote const)) 0 1)) (ty (match p ((Typed _ ty _) ty) (else (quote ())))))
+     (let ((open (if (str-is? kind (quote const)) 0 1)) (ty (match p ((Annot _ ty _) ty) (else (quote ())))))
        (cond ((str-is? kind (quote var)) (st-refuse env "var is undefined before its line: use const or let"))
              ((%null? v)
               (let ((t (st-ty-or env ty))) (if (all-sub? env ST-UNDEF t) (binds-of env p t open) (st-refuse env (cat (list "this variable is undefined until it is set, and " (st-show t) " is not"))))))
@@ -214,7 +214,7 @@
     ((VarDecl _ ds _)
      (more-vars env (concat-map (fn (d) (match d ((Declarator p _)
        (match p
-         ((Typed q ty _) (let ((t (tried (fn () (st-ty-or env ty))))) (map (fn (n) (SBind n (if (%null? t) ST-NEVER t) 0)) (target-names q))))
+         ((Annot q ty _) (let ((t (tried (fn () (st-ty-or env ty))))) (map (fn (n) (SBind n (if (%null? t) ST-NEVER t) 0)) (target-names q))))
          (else (map (fn (n) (SBind n ST-NEVER 0)) (target-names p))))))) ds)))
     (else env)))
 (sig inside (-> (SEnv Stmt) Outcome))
@@ -304,7 +304,7 @@
 (sig target-names (-> (Target) (seq sym)))
 (define (target-names p)
   (match p
-    ((Bound s) (list s)) ((IdentTarget w _) (list (word-text w))) ((Typed q _ _) (target-names q)) ((DefaultPat q _) (target-names q))
+    ((Bound s) (list s)) ((IdentTarget w _) (list (word-text w))) ((Annot q _ _) (target-names q)) ((DefaultPat q _) (target-names q))
     ((ArrPat items others) (app (concat-map (fn (a) (if (pair? a) (target-names a) (quote ()))) items) (if (%null? others) (quote ()) (target-names others))))
     ((ObjPat ps others) (app (concat-map (fn (a) (match a ((PropPat _ q _) (target-names q)))) ps) (if (%null? others) (quote ()) (target-names others))))
     (else (quote ()))))

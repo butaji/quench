@@ -392,7 +392,7 @@
 (sig never-no? (-> (SEnv Expr sym ST) truth))
 (define (never-no? env e n t) (if (fixed-in? env n) (is? (type-named (facts (with-now env (nm-put (env-now env) n t)) e #f) n) (quote never)) #f))
 (sig plain-name (-> (Target) sym))
-(define (plain-name p) (match p ((Bound s) s) ((IdentTarget w _) (word-text w)) ((Typed q _ _) (plain-name q)) ((DefaultPat q _) (plain-name q)) ((Rest q) (plain-name q)) (else "")))
+(define (plain-name p) (match p ((Bound s) s) ((IdentTarget w _) (word-text w)) ((Annot q _ _) (plain-name q)) ((DefaultPat q _) (plain-name q)) ((Rest q) (plain-name q)) (else "")))
 (sig body-expr (-> ((seq Stmt)) Expr))
 (define (body-expr body) (if (pair? body) (match (%car body) ((ExprStmt e _) e) ((Return e _) (if (%null? e) (Null) e)) ((At _ s) (body-expr (list s))) (else (Null))) (Null)))
 (sig body-out (-> (SEnv (seq Stmt) int (or nil Ty) (or nil ST) (seq Target)) SOut))
@@ -434,7 +434,7 @@
 (sig par-stated (-> (SEnv Target (or nil SPar) sym) SPar))
 (define (par-stated env p q n)
   (match p
-    ((Typed inner ty opt) (match inner ((Rest _) (SPar n (st-ty-or env ty) 0 1)) (else (SPar n (st-ty-or env ty) opt 0))))
+    ((Annot inner ty opt) (match inner ((Rest _) (SPar n (st-ty-or env ty) 0 1)) (else (SPar n (st-ty-or env ty) opt 0))))
     ((DefaultPat a _) (match (par-stated env a q n) ((SPar _ t _ many) (SPar n t 1 many))))
     ((Rest a) (match (par-stated env a (quote ()) n) ((SPar _ t _ _) (SPar n t 0 1))))
     (else (if (%null? q) (st-refuse env (cat (list "the parameter " n " needs a type"))) (match q ((SPar _ t _ _) (SPar n t 0 0)))))))
@@ -445,7 +445,7 @@
   (match par
     ((SPar n t opt _)
      (match p
-       ((Typed a _ _) (param-binds env a par))
+       ((Annot a _ _) (param-binds env a par))
        ((Rest a) (binds-of env a t 1))
        ((DefaultPat a v) (begin (st-check env v t) (binds-of env a t 1)))
        (else (binds-of env p (if (%eq opt 1) (uni (list t ST-UNDEF)) t) 1))))))
@@ -455,7 +455,7 @@
     (match p
       ((Bound s) (list (SBind s t open)))
       ((IdentTarget w _) (list (SBind (word-text w) t open)))
-      ((Typed a ty _) (binds-of env a (if (%null? ty) t (st-ty env ty)) open))
+      ((Annot a ty _) (binds-of env a (if (%null? ty) t (st-ty env ty)) open))
       ((DefaultPat a v) (binds-of env a (uni (list (without g t (quote (undefined))) (widened (st-of env v (quote ()))))) open))
       ((ArrPat items others)
        (let* ((ts (match (st-open g t) ((STup ts _) ts) (else (quote ())))) (each-is (if (%null? ts) (uni (list ST-UNDEF (st-items env t))) ST-UNDEF)))

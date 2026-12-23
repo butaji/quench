@@ -1,4 +1,4 @@
-(data (Made list) ((Ctor = ctor) (of Expr)) ((Members = members) (rest defs (seq MemberDef))))
+(data (Made list) ((Ctor = ctor) (of Expr) (fields (seq MemberDef))) ((Members = members) (rest defs (seq MemberDef))))
 (data ClassBody (ClassBody (ctor (or nil Expr)) (members (seq MemberDef))))
 (define (class-expr cx t decl)
   (let* ((a (tstart t)) (u (decorators cx t)) (sc (cx-on cx (STRICT))))
@@ -33,7 +33,7 @@
 (sig class-merge (-> (int Token (or nil Expr) (seq MemberDef) int Made) (pair ClassBody Token)))
 (define (class-merge cx u ctor ms count m)
   (match m
-    ((Ctor f) (if (%null? ctor) (class-body cx u f ms count) (unexpected)))
+    ((Ctor f fields) (if (%null? ctor) (class-body cx u f (app ms fields) count) (unexpected)))
     ((Members defs) (class-body cx u ctor (app (rev defs) ms) (%add count (len defs))))))
 (sig class-finish-in (-> (int (or nil Word) (or nil Expr) (or nil Expr) (seq MemberDef) Token) Expr))
 (define (class-finish-in a name super ctor mems u)
@@ -117,7 +117,7 @@
              (f (if ctor (ts-ctor (%car r)) (%car r))))
         (acc-check acc f)
         (cls-method-params-check f)
-        (%cons (if ctor (Ctor f) (Members (list (MemberDef (cls-kind-word acc) (%car k) f static (%cdr k)))))
+        (%cons (if ctor (Ctor f (ts-prop-fields (%car r))) (Members (list (MemberDef (cls-kind-word acc) (%car k) f static (%cdr k)))))
                (%cdr r)))))
 (sig cls-method-ctor (-> (int int int (or int sym) (pair Expr int)) int))
 (define (cls-method-ctor static async gen acc k)
@@ -292,6 +292,7 @@
 (sig cls-expr-bad? (-> (Expr int int int) int))
 (define (cls-expr-bad? x sp sc ar)
   (match x
+    ((Typed e _) (cls-expr-bad? e sp sc ar))
     ((Ident name _) (cls-name-bad? name ar))
     ((Vars _ decls) (cls-decls-bad? decls sp sc ar))
     ((Template parts) (cls-exprs-bad? parts sp sc ar))
