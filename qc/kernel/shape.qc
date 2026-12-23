@@ -15,7 +15,7 @@
      (if (%lt i 0) i
          (if (if (%eq (%load s 9) h) (%eq? (%load s 1) k) #f) i (slot-hashed (%load s 4) k h))))))
 (shapes-at (fn () (%add (%state) (%shl S-SHAPES 3))))
-(shape-changes (quote ((shape-add s pair) (kid-add s) (kid-put t))))
+(shape-changes (quote ((shape-add s k pair) (kid-add s) (kid-put t))))
 (shape-add
  (fn (s k fl pair)
    (let ((t (kid-find (%load s 5) k (%hash k) fl pair)))

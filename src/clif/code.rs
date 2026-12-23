@@ -48,19 +48,19 @@ fn fixed_flag() -> libc::c_int {
     return libc::MAP_FIXED;
 }
 
+/// Maps `len` bytes at exactly `addr`: of `file` from `offset`, or fresh ones without a file.
+fn map(addr: usize, len: usize, prot: libc::c_int, flags: libc::c_int, file: Option<&std::fs::File>, offset: u64) -> io::Result<()> {
+    use std::os::unix::io::AsRawFd;
+    let p = unsafe { libc::mmap(addr as *mut _, len, prot, flags | if file.is_some() { 0 } else { libc::MAP_ANONYMOUS }, file.map_or(-1, |f| f.as_raw_fd()), offset as libc::off_t) };
+    if p != libc::MAP_FAILED && p as usize == addr { return Ok(()) }
+    let err = io::Error::last_os_error();
+    if p != libc::MAP_FAILED { unsafe { libc::munmap(p, len) }; }
+    Err(io::Error::other(format!("cannot map {len} bytes at {addr:#x}: {err}")))
+}
+
 /// Maps `len` bytes of `file` from `offset` at `addr`. `replace` maps over an existing mapping.
 pub fn map_file(addr: usize, file: &std::fs::File, offset: u64, len: usize, replace: bool) -> io::Result<()> {
-    use std::os::unix::io::AsRawFd;
-    let flags = libc::MAP_PRIVATE | if replace { libc::MAP_FIXED } else { fixed_flag() };
-    let p = unsafe { libc::mmap(addr as *mut _, len, libc::PROT_READ | libc::PROT_WRITE, flags, file.as_raw_fd(), offset as libc::off_t) };
-    if p == libc::MAP_FAILED || p as usize != addr {
-        let err = io::Error::last_os_error();
-        if p != libc::MAP_FAILED {
-            unsafe { libc::munmap(p, len) };
-        }
-        return Err(io::Error::other(format!("cannot map {len} bytes of the image at {addr:#x}: {err}")));
-    }
-    Ok(())
+    map(addr, len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | if replace { libc::MAP_FIXED } else { fixed_flag() }, Some(file), offset)
 }
 
 pub fn writing<T>(f: impl FnOnce() -> T) -> T {
@@ -74,20 +74,9 @@ pub fn writing<T>(f: impl FnOnce() -> T) -> T {
 
 impl Arena {
     pub fn fixed(base: usize, capacity: usize, reserved: usize) -> io::Result<Arena> {
-        let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | fixed_flag() | JIT;
-        // Linux native images are sealed after relocation. Preserve the existing
-        // JIT mapping behavior on platforms with different executable-memory rules.
-        #[cfg(target_os = "linux")]
-        let prot = libc::PROT_READ | libc::PROT_WRITE;
-        #[cfg(not(target_os = "linux"))]
-        let prot = libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC;
-        let p = unsafe { libc::mmap(base as *mut _, capacity, prot, flags, -1, 0) };
-        if p == libc::MAP_FAILED || p as usize != base {
-            if p != libc::MAP_FAILED {
-                unsafe { libc::munmap(p, capacity) };
-            }
-            return Err(io::Error::other(format!("cannot map {capacity} bytes at {base:#x}: {}", io::Error::last_os_error())));
-        }
+        // Linux images are sealed after relocation; other systems keep their JIT mapping rules.
+        let exec = if cfg!(target_os = "linux") { 0 } else { libc::PROT_EXEC };
+        map(base, capacity, libc::PROT_READ | libc::PROT_WRITE | exec, libc::MAP_PRIVATE | fixed_flag() | JIT, None, 0)?;
         Ok(Arena { base, cur: base + reserved, end: base + capacity })
     }
 
@@ -302,31 +291,23 @@ impl Unit {
             }
         }
         let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
-        let addrs: Vec<usize> = self.decls.iter().enumerate().map(|(i, name)| self.bodies[i].as_ref().map(|_| base + offs[i]).or_else(|| self.shims.iter().position(|s| s.0 == name).map(|k| base + STUB * k)).or_else(|| data.get(name).copied()).unwrap_or(0)).collect();
-        let runs: Vec<Vec<(usize, String)>> = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|(at, op)| (base + offs[i] + *at as usize, op.clone())).collect()).collect();
+        let at = |name: &str| self.names.get(name).and_then(|&f| self.bodies[f as usize].as_ref().map(|_| base + offs[f as usize])).or_else(|| self.shims.iter().position(|s| s.0 == name).map(|k| base + STUB * k)).or_else(|| data.get(name).copied()).unwrap_or(0);
+        let runs: Vec<Vec<(usize, String)>> = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|(r, op)| (base + offs[i] + *r as usize, op.clone())).collect()).collect();
         write_stubs(base, self.shims.iter().map(|s| s.1));
-        writing(|| self.place(base, &offs, &addrs, data))?;
-        flush_icache(base, size);
-        Ok(Linked { addrs, runs })
-    }
-
-    fn place(&self, base: usize, offs: &[usize], addrs: &[usize], data: &HashMap<String, usize>) -> Result<(), String> {
-        for (i, b) in self.bodies.iter().enumerate() {
-            let Some(b) = b else { continue };
-            let at = base + offs[i];
-            unsafe { std::ptr::copy_nonoverlapping(b.code.as_ptr(), at as *mut u8, b.code.len()) };
-            for (offset, kind, name, addend) in &b.relocs {
-                let (site, kind, addend) = (at + *offset as usize, *kind, *addend);
-                let base_addr = match self.names.get(name) {
-                    Some(&f) => addrs[f as usize],
-                    None => self.shims.iter().position(|s| s.0 == name).map(|k| base + STUB * k).or_else(|| data.get(name).copied()).unwrap_or(0),
-                };
-                if base_addr == 0 { return Err(format!("no address for {name}")) }
-                let what = (base_addr as i64 + addend) as isize;
-                apply(kind, site, what).map_err(|e| format!("relocation {kind:?} at {site:#x}: {e}"))?;
+        writing(|| -> Result<(), String> {
+            for (b, &off) in self.bodies.iter().zip(&offs) {
+                let Some(b) = b else { continue };
+                unsafe { std::ptr::copy_nonoverlapping(b.code.as_ptr(), (base + off) as *mut u8, b.code.len()) };
+                for (offset, kind, name, addend) in &b.relocs {
+                    let (site, to) = (base + off + *offset as usize, at(name));
+                    if to == 0 { return Err(format!("no address for {name}")) }
+                    apply(*kind, site, (to as i64 + addend) as isize).map_err(|e| format!("relocation {kind:?} at {site:#x}: {e}"))?;
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        })?;
+        flush_icache(base, size);
+        Ok(Linked { addrs: self.decls.iter().map(|n| at(n)).collect(), runs })
     }
 }
 
