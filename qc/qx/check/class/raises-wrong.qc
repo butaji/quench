@@ -1,0 +1,5 @@
+(data (Read list) ((ReadBad = error) (rest why sym)) ((ReadOk = read) (n int)))
+(sig stop (-> (int) int Read))
+(define (stop n) (shift k n))
+(define (main n) (reset (stop n)))
+(main 1)

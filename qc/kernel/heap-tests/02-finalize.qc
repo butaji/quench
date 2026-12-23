@@ -6,6 +6,6 @@
            (reg 3)
            (churn 3000)
            (let ((r (heap-ready!)))
-             (list (len r) (%car (%car r)) (len (gc-held S-FIN-NEW)) (%eq? (%car (gc-held S-FIN-NEW)) keep) (len (heap-ready!)))))))
+             (list (len r) (%car (%car r)) (len (gc-new-fins)) (%eq? (%car (gc-new-fins)) keep) (len (heap-ready!)))))))
 (define (len l) (if (%null? l) 0 (%add 1 (len (%cdr l)))))
 (main)

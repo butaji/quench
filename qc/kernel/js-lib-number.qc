@@ -5,11 +5,6 @@
 (define FIXED-TEXT-LIMIT 1.0e21)
 (define EXP-NOTATION-MIN -6)
 
-(sig big-cmp (-> ((seq int) (seq int)) int))
-(sig big-shl (-> ((seq int) int) (seq int)))
-(sig big-add (-> ((seq int) (seq int)) (seq int)))
-(sig big-divmod (-> ((seq int) (seq int)) (pair (seq int) (seq int))))
-(sig big-to-int (-> ((seq int)) int))
 (sig up-digits (-> ((seq int) (seq int) int) (seq int)))
 (sig round-parts (-> (float int) (pair (seq int) int)))
 (sig digit-parts (-> (float (or int nil)) (pair (seq int) int)))

@@ -1,4 +1,4 @@
-(data OpRow (OpRow (needs (seq sym)) (gives sym)))
+(data OpRow (OpRow (needs (seq Term)) (gives sym)))
 (data Type
   (Kinds (id int) (mask int))
   (Open (id int) (mask int))
@@ -50,8 +50,8 @@
 (data (NamesTab bare) (NamesBy (words (block (rest (or (lits 0) (seq (pair Term (seq sym)))))))))
 (data (TypeTabs bare) (Tabs (words (block (rest TypeTab)))))
 (data (AllBounds bare) (EachBounds (words (block (rest (or (lits 0) Bounds))))))
-(data (SlotTab bare) (SlotsBy (words (block (rest (or (lits 0) (seq (pair Term Slots))))))))
-(data (PartTab bare) (PartsBy (words (block (rest (or (lits 0) (seq (pair Term Parts))))))))
+(data (SlotTab bare) (EachSlots (words (block (rest (or (lits 0) Slots))))))
+(data (PartTab bare) (EachParts (words (block (rest (or (lits 0) Parts))))))
 (data Tally (Tally (next int) (steps int) (pairs Ints) (used int) (tabs TypeTabs) (faults (seq Fault)) (place Place) (groups int) (made (seq Made)) (copies int) (out (seq Bind)) (tests TestTab) (globals SchemeTab) (bounds AllBounds) (slots SlotTab) (parts PartTab) (unit sym) (lowered (seq sym)) (upped (seq sym)) (named IntTab)))
 (define C-NEXT 0) (define C-STEPS 1) (define C-PAIRS 2) (define C-USED 3) (define C-TABS 4) (define C-FAULTS 5) (define C-PLACE 6) (define C-GROUPS 7) (define C-MADE 8) (define C-COPIES 9) (define C-OUT 10) (define C-TESTS 11) (define C-GLOBALS 12) (define C-BOUNDS 13) (define C-SLOTS 14) (define C-PARTS 15) (define C-UNIT 16) (define C-LOWERED 17) (define C-UPPED 18) (define C-NAMED 19)
 (define MASKS 0) (define CONSTS 1) (define NAMED 2) (define MAKERS 3) (define CTORS 4) (define CLASSES 5) (define MEMO 6) (define NODES 7) (define ANEW 8)

@@ -6,7 +6,7 @@
 (define (dtf-date-to-locale-time t a b) (date-locale-text t a b (quote time) (quote time)))
 (sig install-intl-date-methods (-> (Realm) int))
 (define (install-intl-date-methods r)
-  (let ((DP (js-get (js-get (%load r (R-GLOBAL)) (quote Date)) (quote prototype))))
+  (let ((DP (%load r (R-DATEP))))
     (begin (def-builtins DP (list (bi2 (quote toLocaleString) 0 this-any arg-any arg-any dtf-date-to-locale-string)
                            (bi2 (quote toLocaleDateString) 0 this-any arg-any arg-any dtf-date-to-locale-date)
                            (bi2 (quote toLocaleTimeString) 0 this-any arg-any arg-any dtf-date-to-locale-time))) 0)))

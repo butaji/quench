@@ -12,7 +12,7 @@
 (define (intl-t-tail-ok? xs)
   (cond ((%null? xs) #f)
         ((intl-tkey? (%car xs)) (intl-tf xs))
-        ((intl-lang-ok? (%car xs)) (intl-tl (%cdr xs) 0 (tbl-new 0)))
+        ((intl-lang-ok? (%car xs)) (intl-tl (%cdr xs) 0 (quote ())))
         (else #f)))
 (define (intl-tl xs stage seen)
   (cond ((%null? xs) #t)
@@ -22,8 +22,8 @@
         ((intl-variant? (%car xs)) (intl-tl-variant xs stage seen))
         (else #f)))
 (define (intl-tl-variant xs stage seen)
-  (if (tbl-has? seen (%car xs)) #f
-      (begin (tbl-put! seen (%car xs) #t) (intl-tl (%cdr xs) stage seen))))
+  (if (intl-seen? seen (%car xs)) #f
+      (intl-tl (%cdr xs) stage (%cons (%car xs) seen))))
 (define (intl-tf xs)
   (cond ((%null? xs) #t)
         ((intl-tkey? (%car xs)) (intl-tf-vals (%cdr xs)))

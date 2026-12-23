@@ -80,7 +80,7 @@
 (define (unhandled! w p) (begin (%store w (W-UNHANDLED) (%cons p (still-unhandled (%load w (W-UNHANDLED))))) 0))
 (define (still-unhandled ps)
   (if (%null? ps) ps (match (promise-data (%car ps)) ((Promise _ _ _ handled _) (if handled (still-unhandled (%cdr ps)) ps)))))
-(sig unhandled-check (-> (World) any))
+(sig unhandled-check (-> (World) int))
 (changes unhandled! w)
 (sig unhandled! (-> (World (class promise)) int))
 (sig still-unhandled (-> ((seq (class promise))) (seq (class promise))))
@@ -432,7 +432,7 @@
   (let* ((PR (%load r (R-PROMP))) (P (native-ctor (quote Promise) 1 (fn (this args nt) (pm-construct args nt))))
          (AI (%load r (R-ASYNCITERP))) (AG (%load r (R-AGENP))) (AFS (%load r (R-ASYNCFROMSYNCP))))
     (begin
-      (realm-keep! r (R-PROMC) P)
+      (realm-promise! r P)
       (def-data P (quote prototype) PR 0) (def-data PR (quote constructor) P 5)
       (def-data PR SYM-TOSTRINGTAG (quote Promise) 4) (def-data g (quote Promise) P 5)
       (def-species r P)

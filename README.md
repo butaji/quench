@@ -43,7 +43,7 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 | | Today |
 | --- | --- |
 | Lua | In the `quench` binary. 86 of 86 files of `tests/lua` pass |
-| JavaScript | Parsed by a QC grammar. Run with `qx run` or package with `qx build --with-js`. test262 in progress |
+| JavaScript | Parsed by a QC grammar. In the `quench` binary. test262 in progress |
 | `quench` (Lua) | 10.3 MB as `qx build` writes it (5.2 MB stripped), 5.1M instructions and 12.9 MB peak memory to start an empty script (commit 06511c8b83) |
 | Speed | Correct, not tuned. About 100 to 280 times the instructions of `lua5.4` on AWFY today |
 | Code | Rust 3,904 lines, QC 50,141 lines, both shrinking to the limits |
@@ -58,8 +58,7 @@ cd quench
 cargo build --release --bin qx --bin quench   # the Rust seed, once
 target/release/qx build                       # writes target/quench
 target/quench app.lua
-target/release/qx build --with-js target/both # optional Lua and JS image
-target/both app.js
+target/quench app.js
 ```
 
 ## `qx`
@@ -68,8 +67,9 @@ target/both app.js
 
 | Command | What it does |
 | ------- | ------------ |
-| `qx build [--with-js] [OUT]` | Write the Lua binary or include the JS image too |
+| `qx build [OUT]` | Write the `quench` binary, with Lua and JavaScript in it |
 | `qx check [WORD...]` | Run the checks, all QC programs in [qc/qx/check/](qc/qx/check) (`law`, `lua-suite`, `test262`, ...) |
+| `qx check random lua\|js [COUNT] [SEED]` | Run random programs through the interpreter and P1, and shrink the first one that prints otherwise |
 | `qx qc FILE [ARGS]` | Run a QC program |
 | `qx kq-lua FILE` / `qx kq-js FILE` | Run Lua or JavaScript on the kernel |
 | `qx kq-p1 FILE` | P1: specialize the Lua interpreter to a program |
