@@ -1,4 +1,4 @@
-(data Source (Source (base int) (size int) (text sym) (name sym) (flag int) (starts LineStarts)))
+(data Source (Source (base int) (size int) (text sym) (name sym) (flag int) (starts (or nil LineStarts))))
 (data (LineStarts bare) (LinesIn (words (block (rest int)))))
 (data Token (Token (kind sym) (word sym) (number (or int float)) (raw sym) (start int) (end int) (before int) (more int) (prior int) (source Source)))
 (data (Puncts bare) (Puncts (rows (block (rest (seq (pair (seq int) sym)))))))
@@ -66,5 +66,5 @@
 (sig number-token (-> (sym (or int float) int int int int Source) Token))
 (define (number-token kind n start end before more source) (Token kind kind n "" start end before more 0 source))
 (define (text-token kind text raw start end before more source) (Token kind text 0 raw start end before more 0 source))
-(define (src-of text name flag) (src-with text name flag (LinesIn (block-from (list1 0)))))
+(define (src-of text name flag) (src-with text name flag (quote ())))
 (define (src-with text name flag starts) (Source (%add (%addr text) (%shl STR-BYTES 3)) (%byte-len text) text name flag starts))

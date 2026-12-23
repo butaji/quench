@@ -43,7 +43,7 @@
 (define (js-src text script) (src-with text (quote js) script (line-starts text)))
 (define (line-starts text) (LinesIn (block-from (%cons 0 (rev (starts-from text 0 (quote ())))))))
 (define (starts-from text at acc) (let ((e (%find text "\n" at))) (if (%lt e 0) acc (starts-from text (%add e 1) (%cons (%add e 1) acc)))))
-(define (line-at t) (match (src-starts (tsrc t)) ((LinesIn b) (line-between b (tstart t) 0 (%sub (%len b) 1)))))
+(define (line-at t) (let ((s (src-starts (tsrc t)))) (if (%null? s) 0 (match s ((LinesIn b) (line-between b (tstart t) 0 (%sub (%len b) 1)))))))
 (define (line-between b p lo hi)
   (if (%lt lo hi) (let ((mid (%shr (%add (%add lo hi) 1) 1))) (if (%lt p (%load b mid)) (line-between b p lo (%sub mid 1)) (line-between b p mid hi))) (%add lo 1)))
 (define (script-src? s) (src-flag s))
