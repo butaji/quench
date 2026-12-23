@@ -142,6 +142,8 @@ impl Mem {
         let made = self.strs.borrow().get(bytes).copied();
         made.unwrap_or_else(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); self.strs.borrow_mut().insert(str_bytes(w), w); w })
     }
+    /// The texts made here from FROM on: one kept at its address in another process is not among them.
+    pub fn texts(&self, from: u64) -> Vec<W> { self.strs.borrow().values().copied().filter(|w| (from..self.static_next()).contains(&w.payload())).collect() }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
     pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec().leak(), w); }
 
