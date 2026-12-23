@@ -48,7 +48,15 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 | Speed | Correct, not tuned. About 100 to 280 times the instructions of `lua5.4` on AWFY today |
 | Code | Rust 3,904 lines, QC 50,141 lines, both shrinking to the limits |
 
-TypeScript, WebAssembly and AOT executables come later.
+WebAssembly and AOT executables come later.
+
+## TypeScript
+
+`quench app.ts` runs a script and `app.mts` a module, with no build step. Types are not checked and namespaces are refused.
+
+`number` makes a program faster and never changes its answers. A variable that the types show to hold a float stays a raw float, so arithmetic skips the whole-number test that JS needs after each step. A value that breaks its annotation takes the JS path ([tests/ts-types.ts](tests/ts-types.ts)).
+
+RESULTS
 
 ## Build
 
@@ -58,7 +66,7 @@ cd quench
 cargo build --release --bin qx --bin quench   # the Rust seed, once
 target/release/qx build                       # writes target/quench
 target/quench app.lua
-target/quench app.js
+target/quench app.js                         # or app.ts, app.mts
 target/quench --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```
 
@@ -86,7 +94,7 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 | [`qc/qx/`](qc/qx) | `qx` in QC: driver, build, checks, limits |
 | [`src/`](src) | Rust: the seeds, the kernel (reader, bytecode VM, memory, system calls), the Cranelift binding |
 | [`tests/`](tests) | The Lua suite and test262 |
-| [`bench/`](bench) | AWFY in Lua, primitives, the JetStream harness |
+| [`bench/`](bench) | AWFY in Lua, primitives, the JetStream harness, TypeScript against its erased JS |
 
 ## Contributing
 

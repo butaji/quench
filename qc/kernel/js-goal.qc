@@ -1,2 +1,5 @@
 (data (Eval list) ((Eval = eval) (strict int) (in-fn int) (super-prop int) (super-call int) (in-field int) (privs (seq sym))))
 (data (Goal bare) (Named (name sym)) (InEval (eval Eval)))
+(define (file-ends? name end) (let ((n (%byte-len name)) (m (%byte-len end))) (if (%lt n m) #f (%eq? (%slice name (%sub n m) n) end))))
+(define (module-file? name) (if (file-ends? name ".mjs") #t (file-ends? name ".mts")))
+(define (ts-file? name) (if (file-ends? name ".ts") #t (file-ends? name ".mts")))
