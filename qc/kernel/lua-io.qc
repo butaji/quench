@@ -6,7 +6,7 @@
            (parse (or nil (-> (sym sym sym) Chunk Answer))) (random Rng) (gc-mode str) (gc-on bool) (final-numbers LuaTable) (final-order LuaTable) (final-last int) (final-now bool)
            (loaded LuaTable) (package LuaTable) (registry LuaTable) (light LuaTable) (facts LuaFacts) (globals LuaTable) (type-tables LuaTable) (functions LuaTable) (main Coroutine) (nest int) (hots (seq Hot)) (envs Envs) (sites Sites)))
 (data (Envs (made envs-new)) (Envs (rest frames (or nil Frame))))
-(data (Hot (made hot-new)) (Hot (warm Warm) (env Frame) (at int) (parts (-> (Look int int Warm) any))))
+(data (Hot (made hot-new)) (Hot (warm Warm) (env Frame) (at int) (body Written)))
 (define (fill-kv t ps) (if (%null? ps) t (begin (set-own t (%car (%car ps)) (%cdr (%car ps))) (fill-kv t (%cdr ps)))))
 (define (mk-table ps) (let ((t (table0))) (begin (fill-kv t ps) t)))
 (define (row k f) (%cons k (fn (this n a b c more) (results (f (args-list n a b c more))))))
