@@ -17,7 +17,7 @@
   (let ((sh (if (%lt SHAPE-MAX (len ks)) (quote ()) (record-shape INNER ks))))
     (if (%null? sh) (let ((d (table0))) (begin (fill-from d ks t 0) d))
         (begin (cache-put-shape c sh) (obj-shape-put t sh) t))))
-(define (record-shape sh ks) (if (if (%null? ks) #t (%null? sh)) sh (record-shape (shape-add sh (%car ks) 0 (quote ())) (%cdr ks))))
+(define (record-shape sh ks) (if (if (%null? ks) #t (%null? sh)) sh (record-shape (shape-add sh (%car ks) 0) (%cdr ks))))
 (define (fill-from d ks t i) (if (%null? ks) 0 (begin (set-own d (%car ks) (%load t (%add T-WORDS i))) (fill-from d (%cdr ks) t (%add i 1)))))
 (define (fill-items t vs i)
   (if (%null? vs) 0 (begin (tset t i (%car vs)) (fill-items t (%cdr vs) (%add i 1)))))
