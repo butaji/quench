@@ -3,7 +3,7 @@
          (r (cleaned st (fn (d) (inline-all st (%car d) (%cdr d))) s))
          (h (cleaned st (fn (d) (%cons (map (fn (d) (list (%car d) (cadr d) (held-words (tidy (caddr d))))) (%car d)) (held-words (tidy (%cdr d))))) r))
          (d (cleaned st (fn (d) (results st (%car d) (%cdr d))) h)))
-    (short-names (with-consts st (typed-again st (once-named st (clean st (whole-term d) 8)) 4)))))
+    (short-names (with-consts st (typed-again st (once-named st (clean st (whole-term d) 8)) 32)))))
 (define (once-named st t) (let ((d (%cdr (named-twice t (%cons (quote ()) (quote ())))))) (if (%null? d) t (renewed st d (quote ()) t))))
 (define (names-bound t)
   (cond ((not (pair? t)) (quote ())) ((%eq? (%car t) (quote let)) (map (fn (b) (%car b)) (cadr t)))
@@ -24,9 +24,10 @@
     (if (same-code? st p r) r (typed-from st (slots-read st p) n))))
 (define (slots-read st t) (let* ((u (watched st t (unread st t))) (k (watched st u (known-loads u)))) (watched st k (loop-slots st k 32))))
 (define (typed-from st t n)
-  (let* ((r (by-results st t 8)) (l (slots-read st r))) (if (if (%eq n 0) #t (same-code? st l r)) r (typed-from st l (%sub n 1)))))
-(define (by-results st t n)
-  (let ((r (clean st (%cdr (cleaned st (fn (d) (results st (%car d) (%cdr d))) (%cons (quote ()) t))) 8))) (if (if (%eq n 0) #t (same-code? st r t)) r (by-results st r (%sub n 1)))))
+  (let ((r (by-results st t)))
+    (if (%eq n 0) r
+        (if (same-code? st r t) (let ((l (slots-read st r))) (if (same-code? st l r) r (typed-from st l (%sub n 1)))) (typed-from st (slots-read st r) (%sub n 1))))))
+(define (by-results st t) (clean st (%cdr (cleaned st (fn (d) (results st (%car d) (%cdr d))) (%cons (quote ()) t))) 8))
 
 (define (with-consts st t)
   (let* ((s (need-in st (%cons (quote ()) (quote ())) t 2)) (bs (keep (fn (b) (%lt 1 (caddr b))) (place-all st (%car s) (rev (%cdr s))))) (bare (fn (b) (list (%car b) (cadr b)))))
