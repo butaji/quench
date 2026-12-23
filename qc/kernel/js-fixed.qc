@@ -36,7 +36,6 @@
   (if (%null? ws) (quote ()) (match (%car ws) ((Watch e2 _) (if (%eq? e2 e) (%cdr ws) (%cons (%car ws) (unwatched (%cdr ws) e)))))))
 (define (drop-watched ws e) (-> ((seq Watch) Entry) int)
   (if (%null? ws) 0 (match (%car ws) ((Watch e2 drop) (if (%eq? e2 e) (drop) (drop-watched (%cdr ws) e))))))
-(define (retire-old es) (-> ((seq Entry)) int) (if (%null? es) 0 (begin (if (has-flag? (%car es) WATCHED) (retire (%car es)) 0) (retire-old (%cdr es)))))
 (define (fixed-of n sc) (-> (sym Scope) (or Fixed nil))
   (if (%null? sc) (quote ()) (match (%car sc) ((TopLevel _ fs) (nm-get fs n (quote ()))) (else (fixed-of n (%cdr sc))))))
 (define (fixed-names fs t) (-> ((seq Fixed) FixedNames) FixedNames)
