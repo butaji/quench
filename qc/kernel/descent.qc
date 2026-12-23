@@ -103,4 +103,4 @@
 (define (share-walks fx) (let ((ds (keep (fn (c) (entry? fx c)) (%load (%load fx IDS) CALLS)))) (begin (each (fn (c) (count-door fx c)) ds) (each (fn (c) (count-door fx c)) (keep (fn (c) (residual? fx c)) (%load (%load fx IDS) CALLS))) (each (fn (c) (share fx c)) ds))))
 (define (decide fx n)
   (begin (int! AHEAD -1) (int! AHEAD-WALK -1) (new-ints! OWNER n) (new-ints! SCORE n) (new-ints! THREAD n) (new-ints! CLASH n) (new-ints! CYCLIC n) (new-ints! WALKS n) (new-ints! DOORS n) (new-ints! GROUP n) (group-units fx n) (new-lists! EQS n) (new-lists! RESETS n)
-         (let ((cs (keep (fn (c) (cyclic? fx c)) (%load (%load fx IDS) CALLS)))) (begin (threads fx cs) (each (fn (c) (decide-memo fx c)) cs) (each (fn (c) (gen-remade fx c)) cs) (share-walks fx)))))
+         (let ((cs (keep (fn (c) (cyclic? fx c)) (%load (%load fx IDS) CALLS)))) (begin (threads fx cs) (each (fn (c) (decide-memo fx c)) cs) (each (fn (c) (gen-remade fx c)) cs) (share-walks fx) (each (fn (c) (stay fx c)) (%load (%load fx IDS) CALLS))))))
