@@ -82,7 +82,10 @@
   (if (if (obj? v) (if (dense? v) (if (%eq? m (%load (cur-realm) (R-ARRVALS))) (array-iter-pristine?) #f) #f) #f) (arr-list v)
       (iter-all (iterator-by v m))))
 (define (iter-all rec) (let ((x (iter-step rec #f))) (if (%eq? x DONE) (quote ()) (%cons x (iter-all rec)))))
-(define (iter-result v done) (let ((o (plain-object))) (begin (def-data o (quote value) v 7) (def-data o (quote done) done 7) o)))
+(define (two-slots a b) (let ((s (%alloc 2))) (begin (%store s 0 a) (%store s 1 b) s)))
+(define (iter-result v done)
+  (let* ((r (cur-realm)) (o (plain-object-in r)))
+    (begin (obj-slots-put o (two-slots v done)) (obj-shape-put o (%load (%load r (R-RESULT)) T-SHAPE)) o)))
 (define (array-iter-pristine?) (%eq? (js-get (%load (cur-realm) (R-ARRAYITERP)) (quote next)) (%load (cur-realm) (R-ARRNEXT))))
 
 (define (gen-start thunk kind proto)

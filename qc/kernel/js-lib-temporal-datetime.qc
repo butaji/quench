@@ -39,7 +39,7 @@
   (cond ((cls? v (quote temporal-plain-datetime)) (dt-after-overflow o (datetime-slots v)))
         ((cls? v (quote temporal-plain-date)) (begin (overflow-opt o) (dt-midnight (date-slots v))))
         ((cls? v (quote temporal-zoned-date-time)) (dt-after-overflow o (zoned-wall (zoned-slots v))))
-        ((str? v) (dt-after-overflow o (dt-parse-string v)))
+        ((str? v) (dt-after-overflow o (dt-parse-string (flat v))))
         ((obj? v) (let* ((c (bag-cal v)) (F (read-fields v c DATETIME-FIELDS)) (ov (overflow-opt o)))
                     (dt-from-fields F c ov)))
         (else (throw-type (quote not-a-datetime)))))

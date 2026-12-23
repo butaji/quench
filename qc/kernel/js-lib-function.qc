@@ -21,7 +21,7 @@
 (define (fn-source f) (let ((e (find f SRC-KEY))) (if (%null? e) (native-source f) (%load e 1))))
 (define (native-source f)
   (let ((n (js-get f (quote name))))
-    (%symcat (%symcat "function " (if (str? n) (if (native-name-ok? n) n EMPTY) EMPTY)) "() { [native code] }")))
+    (%symcat (%symcat "function " (if (str? n) (if (native-name-ok? (flat n)) (flat n) EMPTY) EMPTY)) "() { [native code] }")))
 (define (native-name-ok? n)
   (if (if (%eq? (%symbyte n 3) 32) (if (%eq? (%symbyte n 0) 103) #t (%eq? (%symbyte n 0) 115)) #f)
       (native-key-ok? (tsub n 4 (tlen n))) (native-key-ok? n)))
@@ -53,7 +53,7 @@
         (begin (%store self 0 b) (def-data b BOUND-TARGET f 0) (set-proto b (get-proto f))
                (let ((l (if (has-own? f (quote length)) (js-get f (quote length)) 0)))
                  (def-data b (quote length) (bound-length l (len args)) 4))
-               (let ((n (js-get f (quote name)))) (def-data b (quote name) (%symcat (%symbytes (quote (98 111 117 110 100 32))) (if (str? n) n EMPTY)) 4))
+               (let ((n (js-get f (quote name)))) (def-data b (quote name) (%symcat (%symbytes (quote (98 111 117 110 100 32))) (if (str? n) (flat n) EMPTY)) 4))
                b))))
 (define (bound-length l n)
   (if (not (num? l)) 0

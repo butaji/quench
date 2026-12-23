@@ -55,7 +55,7 @@
   (cond ((cls? v (quote temporal-plain-date)) (pd-then-opts o (date-slots v)))
         ((cls? v (quote temporal-plain-datetime)) (pd-then-opts o (pd-of-datetime (datetime-slots v))))
         ((cls? v (quote temporal-zoned-date-time)) (pd-then-opts o (pd-of-zoned (zoned-slots v))))
-        ((str? v) (pd-then-opts o (pd-parse-string v)))
+        ((str? v) (pd-then-opts o (pd-parse-string (flat v))))
         ((obj? v) (pd-from-bag v o))
         (else (throw-type (quote not-a-date)))))
 (define (pd-then-opts o b) (begin (overflow-opt o) b))

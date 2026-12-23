@@ -120,8 +120,7 @@ fn layout_defines() -> Result<String, String> {
 }
 
 fn lowering() -> Result<String, String> {
-    let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n{}\n))))", source("qc/kernel/surface.qc")?, layout_defines()?, super::files("printer")?.iter().map(|f| source(f)).collect::<Result<String, _>>()?);
-    Ok(super::text(&super::run_source(expansion.as_bytes())?))
+    Ok(format!("(let ((expand {}\n)) (expand (quote ({}\n{}\n))))", source("qc/kernel/surface.qc")?, layout_defines()?, super::files("printer")?.iter().map(|f| source(f)).collect::<Result<String, _>>()?))
 }
 
 struct Lowered { data: Vec<Value>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: Value, exports: Vec<Value> }
@@ -131,7 +130,7 @@ fn lower_for(src: &[u8], state: u64, table: u64, world: &Value) -> Result<Lowere
     let whole = if let Value::Nil = world { whole } else { format!("(world {} {whole}\n)", super::write(world)) };
     let out = match lowerer()? {
         Some(image) => lower_native(&image, &whole, state, table)?,
-        None => super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table} \"\"))", lowering()?).as_bytes())?,
+        None => super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table} \"\"))", super::text(&super::run_source(lowering()?.as_bytes())?)).as_bytes())?,
     };
     decode(&out)
 }
@@ -147,11 +146,12 @@ fn whole_program(src: &[u8]) -> Result<String, String> {
 fn lowerer() -> Result<Option<std::path::PathBuf>, String> {
     thread_local! { static MAKING: Cell<bool> = const { Cell::new(false) }; }
     if MAKING.get() { return Ok(None) }
-    let text = lowering()?;
+    let expansion = lowering()?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let key = std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&text, super::prelude()?, std::fs::metadata(&exe).and_then(|m| m.modified()).ok()));
+    let key = std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&expansion, super::prelude()?, std::fs::metadata(&exe).and_then(|m| m.modified()).ok()));
     let path = exe.with_file_name(format!("qx-lower.{key:016x}.img"));
     if !path.exists() {
+        let text = super::text(&super::run_source(expansion.as_bytes())?);
         let arg = |i: usize| format!("(%car {})", (0..i).fold("(%cdr (%sys-args))".to_string(), |a, _| format!("(%cdr {a})")));
         let program = format!(
             "(let ((lower {text})) (%sys-write {} (%sys-show (%cons (quote quote) (%cons (lower (%car (%sys-parse (%sys-read {}))) (%car (%sys-parse {})) (%car (%sys-parse {})) (%car (%sys-args))) (quote ()))))))",
@@ -198,12 +198,7 @@ fn decode(out: &Value) -> Result<Lowered, String> {
         [n, Value::Int(a)] => Ok((super::text(n), *a as usize)),
         _ => Err(format!("clif: a symbol entry {}", super::text(s))),
     }).collect::<Result<_, String>>()?;
-    let funcs = items(unit).into_iter().map(|f| match f {
-        Value::Sym(text) => super::read::read_all(text.as_bytes())?.pop().ok_or_else(|| "clif: an empty function".to_string()),
-        f => Ok(f),
-    });
-    let unit = funcs.rev().try_fold(Value::Nil, |tail, f| Ok::<_, String>(Value::Pair(std::rc::Rc::new((f?, tail)))))?;
-    Ok(Lowered { data: items(data), codes, syms, unit, exports: exports.first().map_or_else(Vec::new, items) })
+    Ok(Lowered { data: items(data), codes, syms, unit: unit.clone(), exports: exports.first().map_or_else(Vec::new, items) })
 }
 
 pub fn lower(src: &[u8]) -> Result<String, String> {

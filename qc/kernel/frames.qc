@@ -87,5 +87,4 @@
 (define (stored-now now at v) (if (%lt at 0) now (map-put now at v)))
 (define (clean st t n)
   (if (%eq n 0) t
-      (let* ((f (confirmed st t (frames st t))) (t2 (confirmed st f (simp-pass st f)))) (if (equal? t2 t) t (clean st t2 (%sub n 1))))))
-(define (confirmed st t t2) (if (%null? ((%load st R-AGREE) st t t2)) t2 t))
+      (let* ((f (watched st t (frames st t))) (t2 (watched st f (simp-pass st f)))) (if (equal? t2 t) t (clean st t2 (%sub n 1))))))
