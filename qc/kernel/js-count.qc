@@ -100,7 +100,7 @@
       (let ((door (door-of (%car cs) all sc i)) (more (counted-doors (%cdr cs) all sc (%add i 1)))) (fn (home env) (begin (door home env) (more home env))))))
 (define (door-of c all sc i) (-> (Tree (seq Tree) Scope int) (-> (Env Env) int))
   (let* ((n (head-word c)) (f (if (entry-ref? n sc) (fixed-of n sc) (quote ()))) (open? (still-own all (reached-from-own all all (nm-add (quote ()) n)) sc)))
-    (if (%null? f) (run-door (cx-var n sc) (counter-arity c) open? i) (match f ((Fixed _ p at _) (row-door p at open? i))))))
+    (if (%null? f) (run-door (cx-var n sc) (counter-arity c) open? i) (match f ((Fixed _ p at) (row-door p at open? i))))))
 (define (run-door get p open? i) (-> ((-> (Env) JSValue) int (-> (Env) (-> () Truth)) int) (-> (Env Env) int))
   (let ((given (given-nums p)))
     (fn (home env)

@@ -76,7 +76,10 @@
   tests/js-fixed-calls.js
   tests/js-function-properties.js
   tests/js-global-declarations.js
+  tests/js-initial-globals.js
   tests/js-same-values.js
+  tests/js-null-in-array.js
+  tests/js-loose-equality.js
   tests/js-callee-replacement.js
   tests/js-error-message.js
   tests/js-property-read.js

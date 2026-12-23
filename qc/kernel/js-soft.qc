@@ -33,7 +33,6 @@
 (define (soft-le a b) (on-floats le-floats le-rest a b))
 (define (soft-ge a b) (on-floats ge-floats ge-rest a b))
 (define (soft-is a b) (on-floats is-floats is-rest a b))
-(define (is-floats a b) (bool (%feq a b)))
 (define (is-rest a b) (bool (js-seq (num-out a) (num-out b))))
 (define (soft-isnt a b) (not (soft-is a b)))
 (define (soft-test op) (-> (sym) (or nil (-> (JSValue JSValue) JSValue)))
