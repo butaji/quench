@@ -213,7 +213,7 @@
 (define (apart? a b) (if (case a ((none nil) 1) (else 0)) 0 (if (case b ((none nil) 1) (else 0)) 0 (not (%eq? a b)))))
 (define (pair-op first? s) (let ((p (parts-of s))) (if (pair? p) (part-shape (if first? (%car p) (%cdr p))) (quote none))))
 (define (made-kind row)
-  (case (caddr row) ((float from-int left same) (quote float)) ((sym) (quote sym)) ((site) (if (%eq? (%car row) (quote %cons)) (quote list) (quote ptr)))
+  (case (cadddr row) ((float from-int left same) (quote float)) ((sym) (quote sym)) ((site) (if (%eq? (%car row) (quote %cons)) (quote list) (quote ptr)))
         ((add sub mul div rem and or shl shr neg bit size byte raw int) (quote int)) (else (quote none))))
 (define (slot-at s) (let ((c (if (atom-shape? s) (constant-in s) 0.5))) (if (%eq? (%kind c) (quote int)) c -1)))
 (define (slot-read st c i)
