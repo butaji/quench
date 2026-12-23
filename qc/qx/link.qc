@@ -180,7 +180,7 @@
   (let ((policy (quote (let ((way (%car (%cdr (%cdr (%sys-args)))))) (if (%eq? way (quote once)) (quote (policy 1 0.0)) (if (%eq? way (quote watched)) (quote (policy 1000 1.0e300)) (quote ())))))) (rest (quote (%cdr (%cdr (%cdr (%sys-args)))))))
     (case lang
       ((js) (list (quote fn) (quote ()) (list (quote ran) (list (quote js-args) (quote js-start) policy (quote js-parser-fn) rest))))
-      (else (list (quote fn) (quote ()) (list (quote ran) (list (quote lua-args) (quote lua-ready) policy (quote lua-parser-fn) rest)))))))
+      (else (list (quote fn) (quote ()) (list (quote ran) (list (quote lua-args) (quote lua-ready) policy rest)))))))
 (define (at-once-image lang) (linked-apart lang (cat (list (%sys-text lang) "-at-once")) (AT-ONCE lang)))
 (define (rows-by-name rows m)
   (if (%null? rows) m

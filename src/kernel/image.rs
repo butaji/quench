@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::os::unix::fs::FileExt;
+use std::os::fd::AsRawFd;
 
 const MAGIC: &[u8; 8] = b"QNCHIMG2";
 /// The length of the index and the magic end the file.
@@ -21,8 +21,10 @@ impl Span {
 
     /// N bytes of the span from AT on.
     pub fn read(&self, at: usize, n: usize) -> std::io::Result<Vec<u8>> {
-        let mut b = vec![0; n];
-        self.file.read_exact_at(&mut b, self.at + at as u64).map(|()| b)
+        let (mut b, from) = (Vec::<u8>::with_capacity(n), (self.at + at as u64) as libc::off_t);
+        if unsafe { libc::pread(self.file.as_raw_fd(), b.as_mut_ptr().cast(), n, from) } != n as isize { return Err(std::io::ErrorKind::UnexpectedEof.into()) }
+        unsafe { b.set_len(n) };
+        Ok(b)
     }
 }
 
