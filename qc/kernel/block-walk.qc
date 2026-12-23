@@ -417,7 +417,7 @@
   (if (%null? is) acc
       (let ((s (site cx (%car is))))
         (call-sites cx (%cdr is) as
-          (cond ((s-leaked? s) (either cx acc (does-anything cx as)))
+          (cond ((if (s-leaked? s) (%eq (arrow? s) 0) 0) (either cx acc (does-anything cx as)))
                 ((%eq? (s-fn s) 0) acc)
                 ((%eq (len (b-params (s-fn s))) (len as)) (either cx acc (call-known cx (s-fn s) as)))
                 (else acc))))))
@@ -456,13 +456,13 @@
 (define (site-read cx s i f) (if (s-leaked? s) TOP (if (index? i) (either cx (cell-read cx (field-cell cx s i)) (cell-read cx (field-cell cx s (quote rest)))) (read-others cx s i f (cell-read cx (all-cell cx s))))))
 (define (block-set! cx f i v)
   (if (if (known-sites? f) 0 (if (%eq? i 3) (pair? (tags-of f)) 0)) (begin (tag-put! cx (site cx 0) i (object-tags cx) v f (tags-of f)) (leak! cx v))
-  (if (known-sites? f) (map (fn (n) (field-set! cx (site cx n) i v f)) (f-sites f)) (begin (report! cx f (site cx 0) (quote unknown-object)) (leak! cx v)))))
+  (if (known-sites? f) (map (fn (n) (field-set! cx (site cx n) i v f)) (f-sites f)) (begin (report! cx f (s-origin (site cx 0)) (quote unknown-object)) (leak! cx v)))))
 (define (write-cell cx s k)
   (let ((e (lookup k (s-writes s))))
     (if e (%cdr e) (let ((c (cell))) (begin (%store s 13 (%cons (%cons k c) (s-writes s))) (map (fn (m) (write-in! cx c k (site cx m))) (s-members s)) c)))))
 (define (write-in! cx c k s) (if (if (index? k) (has-word? s k) 1) (cell-in! cx c (field-cell cx s k)) 0))
 (define (object-tags cx) (let ((r (row-at cx (quote mkobj) 3))) (if (%null? r) (quote ()) (r-tags (%car r)))))
-(define (word-set! cx s i v) (begin (each (fn (r) (if (r-tagged? r) (report! cx v s (r-slot r)) (record-puts! cx s (r-slot r) (r-cells r) v))) (if (if (s-fn s) 1 (s-pair? s)) (quote ()) (other-rows cx s i))) (word-set1! cx s i v)))
+(define (word-set! cx s i v) (begin (each (fn (r) (if (r-tagged? r) (report! cx v (s-origin s) (r-slot r)) (record-puts! cx s (r-slot r) (r-cells r) v))) (if (if (s-fn s) 1 (s-pair? s)) (quote ()) (other-rows cx s i))) (word-set1! cx s i v)))
 (define (word-set1! cx s i v)
   (let ((rs (if (if (s-fn s) 1 (s-pair? s)) (quote ()) (rows-at cx s i)))) (if (pair? rs) (record-puts! cx s i (r-cells (%car rs)) v) (word-set2! cx s i v))))
 (define (word-set2! cx s i v)
@@ -693,7 +693,7 @@
 
 (define (run-unit cx u)
   (begin (%store cx UNIT-NAME u) (%store cx HERE u) (%store cx BRANCH (quote /)) (%store cx READS (quote ()))
-         (if (%eq? u (quote kq.main)) (block cx (%load cx MAIN-TERM)) (run-block cx u (tab-at (%load cx FNS) u)))))
+         (if (%eq? u (quote kq.main)) (called-with! cx (block cx (%load cx MAIN-TERM)) TOP) (run-block cx u (tab-at (%load cx FNS) u)))))
 (define (settle! cx) (settle-from! cx (%load cx QUEUE) 0))
 (define (settle-from! cx q l)
   (cond ((%eq l LEVELS) 0) ((%null? (%load q l)) (settle-from! cx q (%add l 1)))
