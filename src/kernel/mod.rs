@@ -108,7 +108,7 @@ struct Writer<'a> { out: &'a mut String, readable: bool, kept: &'a [String], lab
 impl Writer<'_> {
     fn go(&mut self, w: W) {
         use std::fmt::Write;
-        if w.is_small() { return self.out.push_str(w.small_of().format_into(&mut std::fmt::NumBuffer::new())) }
+        if w.is_small() { let _ = write!(self.out, "{}", w.small_of()); return }
         if w.is_float() { return self.out.push_str(&float_text(w.as_float())) }
         if w == W::FALSE || w == W::TRUE { return self.out.push_str(if w == W::TRUE { "#t" } else { "#f" }) }
         if !w.is_ptr() { return self.out.push_str("()") }
@@ -123,7 +123,7 @@ impl Writer<'_> {
                 self.out.push(')')
             }
             K_STR => self.text(mem::str_bytes(w)),
-            K_INT64 => self.out.push_str((mem::get(w, 1).0 as i64).format_into(&mut std::fmt::NumBuffer::new())),
+            K_INT64 => { let _ = write!(self.out, "{}", mem::get(w, 1).0 as i64); }
             K_BLOCK if !self.readable => { let _ = write!(self.out, "#<block {}>", mem::size_of(w)); }
             K_BLOCK => self.block(w),
             K_CLO => self.out.push_str("#<fn>"),
