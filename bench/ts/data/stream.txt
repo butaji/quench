@@ -1,0 +1,126 @@
+event: start
+data: {"index": 0}
+
+event: delta
+data: {"index": 0, "text": "The "}
+
+event: delta
+data: {"index": 0, "text": "gateway "}
+
+event: delta
+data: {"index": 0, "text": "rejected "}
+
+event: delta
+data: {"index": 0, "text": "the "}
+
+event: delta
+data: {"index": 0, "text": "request "}
+
+event: delta
+data: {"index": 0, "text": "because "}
+
+event: delta
+data: {"index": 0, "text": "its "}
+
+event: delta
+data: {"index": 0, "text": "token "}
+
+event: delta
+data: {"index": 0, "text": "bucket "}
+
+event: delta
+data: {"index": 0, "text": "was "}
+
+event: delta
+data: {"index": 0, "text": "empty. "}
+
+event: delta
+data: {"index": 0, "text": "Wait "}
+
+event: delta
+data: {"index": 0, "text": "two "}
+
+event: delta
+data: {"index": 0, "text": "seconds, "}
+
+event: delta
+data: {"index": 0, "text": "then "}
+
+event: delta
+data: {"index": 0, "text": "retry "}
+
+event: delta
+data: {"index": 0, "text": "with "}
+
+event: delta
+data: {"index": 0, "text": "the "}
+
+event: delta
+data: {"index": 0, "text": "same "}
+
+event: delta
+data: {"index": 0, "text": "idempotency "}
+
+event: delta
+data: {"index": 0, "text": "key. "}
+
+event: delta
+data: {"index": 0, "text": "If "}
+
+event: delta
+data: {"index": 0, "text": "it "}
+
+event: delta
+data: {"index": 0, "text": "fails "}
+
+event: delta
+data: {"index": 0, "text": "again, "}
+
+event: delta
+data: {"index": 0, "text": "raise "}
+
+event: delta
+data: {"index": 0, "text": "the "}
+
+event: delta
+data: {"index": 0, "text": "burst "}
+
+event: delta
+data: {"index": 0, "text": "limit. "}
+
+event: start
+data: {"index": 1, "name": "set_limit"}
+
+event: delta
+data: {"index": 1, "text": "{\"key\""}
+
+event: delta
+data: {"index": 1, "text": ": \"key"}
+
+event: delta
+data: {"index": 1, "text": "_a\", \""}
+
+event: delta
+data: {"index": 1, "text": "burst\""}
+
+event: delta
+data: {"index": 1, "text": ": 40, "}
+
+event: delta
+data: {"index": 1, "text": "\"regio"}
+
+event: delta
+data: {"index": 1, "text": "ns\": ["}
+
+event: delta
+data: {"index": 1, "text": "\"fra\","}
+
+event: delta
+data: {"index": 1, "text": " \"iad\""}
+
+event: delta
+data: {"index": 1, "text": "]}"}
+
+event: stop
+data: {}
+

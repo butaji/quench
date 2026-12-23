@@ -239,7 +239,7 @@
   (list (PushLaw (quote at-once) (quote at-once) (quote at-once) "") (PushLaw (quote jones-speed) (quote jones) (quote jones) "jones-") (PushLaw (quote awfy-p1) (quote awfy) (quote awfy) "p1-ir-") (PushLaw (quote hot-units) (quote hot) (quote hot) "hot-units-") (PushLaw (quote parser-p1-laws) (quote mix) (quote mix) "")
         (PushLaw (quote mix-cases) (quote mix) (quote mix) "")))
 (define (LATER-LAWS)
-  (list (PushLaw (quote mix-laws) (quote mix) (quote mix) "") (PushLaw (quote growth-laws) (quote mix) (quote mix) "") (PushLaw (quote jones-lua) (quote jones) (quote jones) "jones-")
+  (list (PushLaw (quote mix-laws) (quote mix) (quote mix) "") (PushLaw (quote compiler-laws) (quote mix) (quote mix) "") (PushLaw (quote growth-laws) (quote mix) (quote mix) "") (PushLaw (quote jones-lua) (quote jones) (quote jones) "jones-")
         (PushLaw (quote class-laws) (quote class-tags) (quote class-tags) "") (PushLaw (quote cache-laws) (quote qx-cache) (quote qx-cache) "") (PushLaw (quote slow-laws) (quote slow) (quote slow) "") (PushLaw (quote vm) (quote vm-gate) (quote vm) "vm-")))
 (define (push-word l) (-> (PushLaw) (pair sym sym)) (match l ((PushLaw w _ r lims) (%cons w (row-key w lims (READS r) (list (%symcat (quote |chosen-|) w)))))))
 (define (push-words ch ls) (map push-word (keep (fn (l) (match l ((PushLaw _ g _ _) (on? g ch)))) ls)))

@@ -1,0 +1,5 @@
+*/15 * * * * poll queue
+0 3 * * * back up
+30 9 * * 1-5 send digest
+0 0 1 */3 * close quarter
+5,35 8-18/2 * * 1 weekly report
