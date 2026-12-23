@@ -206,6 +206,8 @@
 (define (op-sys)
   (list
     (%cons (quote %state) (fn (cx a b as name) (k! (%add (tag-word (TAG-INT)) (num-at cx STATE)))))
+    (%cons (quote %give) (fn (cx a b as name) (begin (emit! cx (list (quote store) (TRUSTED) (bx cx a) (list (quote %stt)) (%mul 8 (S-SECOND)))) (k! (NIL-WORD)))))
+    (%cons (quote %given) (fn (cx a b as name) (state-word cx (S-SECOND))))
     (%cons (quote %addr) (fn (cx a b as name) (raw-int cx (ptr-of cx (bx cx a)))))
     (%cons (quote %peek) (fn (cx a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))
     (%cons (quote %word) (fn (cx a b as name) (raw-int cx (payload cx (vl cx (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))))
