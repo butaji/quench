@@ -193,10 +193,8 @@
              (begin (%store t T-SHAPE (weak-shape (scopy! src nb 0))) (quote ()))))))
 (define (in-run? k m) (if (int? k) (if (%lt 0 k) (%le k m) #f) #f))
 (define (weak-run w i) (if (%null? (wt-get w i)) (%sub i 1) (weak-run w (%add i 1))))
-(changes run-fill arr)
-(define (run-fill arr w i m)
-  (if (%lt i m) (begin (%store arr i (wt-get w (%add i 1))) (run-fill arr w (%add i 1) m)) (quote ())))
-(define (run-array w m) (if (%eq? m 0) NO-ITEMS (let ((arr (%alloc m))) (begin (run-fill arr w 0 m) arr))))
+(define (run-values w m acc) (if (%lt 0 m) (run-values w (%sub m 1) (%cons (wt-get w m) acc)) acc))
+(define (run-array w m) (if (%eq? m 0) NO-ITEMS (fill-list (%alloc m) (run-values w m (quote ())) 0)))
 (define (wtostrong! src dst i m)
   (if (%le (wt-cap src) i) 0
       (begin (if (wt-live? src i) (if (in-run? (wt-key src i) m) 0 (dict-place dst (wt-key src i) (wt-val src i))) 0)
