@@ -1,8 +1,7 @@
 (define (bit c) (if c 1 0))
 (sig zero-divide (-> () never))
 (define (zero-divide) (trap "integer divide by zero"))
-(define (div-s32 a b) (cond ((%eq b 0) (zero-divide)) ((%eq b -1) (if (%eq a -2147483648) (trap "integer overflow") (%sub 0 a))) (else (%div a b))))
-(define (div-s64 a b) (cond ((%eq b 0) (zero-divide)) ((%eq b -1) (if (%eq a MIN64) (trap "integer overflow") (%sub 0 a))) (else (%div a b))))
+(define (div-s low a b) (cond ((%eq b 0) (zero-divide)) ((%eq b -1) (if (%eq a low) (trap "integer overflow") (%sub 0 a))) (else (%div a b))))
 (define (rem-s a b) (cond ((%eq b 0) (zero-divide)) ((%eq b -1) 0) (else (%rem a b))))
 
 (define (fl x) (if (%eq? (%kind x) (quote float)) x (%fdiv 0.0 0.0)))
@@ -14,7 +13,6 @@
 (define (f64-bits x) (if (%eq? (%kind x) (quote float)) (%fbits x) x))
 (sig f64-of (-> (int) (or int float)))
 (define (f64-of b) (if (%lt F64-INF (%and b MAX64)) b (%bitsf b)))
-(define (f64-sign x mask) (f64-of (%xor (f64-bits x) mask)))
 (define (copysign64 a b) (f64-of (%or (%and (f64-bits a) MAX64) (%and (f64-bits b) MIN64))))
 (define (copysign32 a b) (f32-of (%or (%and (f32-bits a) 2147483647) (%and (f32-bits b) SIGN32))))
 (define (u64-float x) (if (%le 0 x) (%i2f x) (%fmul 2.0 (%i2f (%or (ushr x 1) (%and x 1))))))

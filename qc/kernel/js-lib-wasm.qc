@@ -293,7 +293,6 @@
 (define (wasm-ctor g name n proto make)
   (let ((C (ctor g name n proto (fn (this args nt) (make args (new-only nt proto))))))
     (begin (def-data proto SYM-TOSTRINGTAG (JSText (%symcat "WebAssembly." name)) 4) C)))
-(define (undefined-after x) (JSUndef (quote ())))
 (sig install-wasm (-> (Realm JSObject) JSObject))
 (define (install-wasm r g)
   (let* ((W (plain-object-in r)) (E (js-get g (quote Error))) (op (%load r (R-OBJP))) (new (fn () (object-from op)))

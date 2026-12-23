@@ -38,6 +38,8 @@
     ((qx) (app (READS (quote quench)) (quote (qc/qx/main.qc qc/qx/prof-cmd.qc qc/qx/prof.qc qc/qx/check/prof/))))
     ((qx-cache) (app (CORE) (quote (qc/qx/main.qc qc/qx/check/38-cache.qc))))
     ((rust) (quote (src/)))
+    ((vm-gate) (quote (qc/kernel/heap.qc qc/kernel/layout.qc qc/kernel/ints.qc qc/kernel/lang.qc qc/kernel/shape.qc qc/kernel/js-env.qc qc/kernel/clif qc/kernel/lua src/kernel/ qc/qx/check/vm/ qc/qx/check/45-vm.qc)))
+    ((vm) (app (program-reads (quote (x.lua x.js prelude printer))) (quote (src/))))
     (else (quote ()))))
 
 (define (files row)

@@ -34,7 +34,7 @@
   "d256- i8x16.relaxed_swizzle i32x4.relaxed_trunc_f32x4_s i32x4.relaxed_trunc_f32x4_u i32x4.relaxed_trunc_f64x2_s_zero i32x4.relaxed_trunc_f64x2_u_zero f32x4.relaxed_madd f32x4.relaxed_nmadd f64x2.relaxed_madd f64x2.relaxed_nmadd i8x16.relaxed_laneselect i16x8.relaxed_laneselect i32x4.relaxed_laneselect i64x2.relaxed_laneselect f32x4.relaxed_min f32x4.relaxed_max f64x2.relaxed_min f64x2.relaxed_max i16x8.relaxed_q15mulr_s i16x8.relaxed_dot_i8x16_i7x16_s i32x4.relaxed_dot_i8x16_i7x16_add_s")))
 (define OP-GC 1028096) (define OP-MORE 1032192) (define OP-SIMD 1036288)
 (sig op-table (-> ((seq sym) OpTree) OpTree))
-(define (op-table rows t) (if (%null? rows) t (op-table (%cdr rows) (op-row (%car rows) t))))
+(define (op-table rows t) (fold op-row t rows))
 (sig op-row (-> (sym OpTree) OpTree))
 (define (op-row row t)
   (let* ((c (%symbyte row 0)) (base (case c ((98) OP-GC) ((99) OP-MORE) ((100) OP-SIMD) (else 0))) (sp (%find row " " 0)))

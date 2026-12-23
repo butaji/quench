@@ -6,6 +6,7 @@
 (define (tab-slot t x) (%and (%hash x) (%sub (%len t) 1)))
 (define (tab-bucket t x) (let ((es (%load t (tab-slot t x)))) (if (%eq? (%kind es) (quote list)) es (quote ()))))
 (define (tab-get t x) (lookup x (tab-bucket t x)))
+(define (tab-list t x) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) (quote ()))))
 (define (tab-at t x) (at-key x (tab-bucket t x)))
 (define (at-key x al) (let ((e (lookup x al))) (if e (%cdr e) (fail (list (quote missing) x)))))
 (define (tab-drop x b) (if (%null? b) (quote ()) (if (%eq? (%car (%car b)) x) (%cdr b) (%cons (%car b) (tab-drop x (%cdr b))))))
