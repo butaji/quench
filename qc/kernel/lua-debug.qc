@@ -313,7 +313,7 @@
 (define HOOK-CALL-EV "call")
 (define HOOK-RET-EV "return")
 (define HOOK-COUNT-EV "count")
-(data (LuaFacts list) ((LuaFacts = facts) (hooked bool) (cells bool) (self bool) (registered bool) (temps bool) (stripped bool)))
+(data LuaFacts (LuaFacts (hooked bool) (cells bool) (self bool) (registered bool) (temps bool) (stripped bool)))
 (define NO-FACTS (LuaFacts #f #f #f #f #f #f))
 (define ENV-BIT 8)
 (define (fact-bit nm) (case nm ((sethook) 17) ((upvaluejoin setupvalue) 18) ((getlocal setlocal) 52) ((getinfo) 20) ((getupvalue upvalueid dump traceback) 16) ((_ENV) ENV-BIT) (else 0)))

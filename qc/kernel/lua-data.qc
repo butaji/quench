@@ -58,7 +58,7 @@
 (data (Thrown bare) (ThrownIs (v (or Value (pair (lits xp-handled) Value)))))
 (data (Done bare) (DoneIs (v (or nil sym (pair (lits return) (seq Value)) (pair (lits tailq) (-> () (seq Value) Answer)) (pair (lits goto) (pair int int))))))
 (data (Outcome bare) (OutcomeIs (v (or (pair (lits ok) (seq Value)) (pair (lits error) Thrown)))))
-(data Pending (Pending (done Done)))
+(data (Pending state) (Pending (done Done)))
 (sig tried (-> (LuaRun (-> () (seq Value) Answer)) Outcome))
 (sig within (-> (LuaRun (-> () (seq Value) Answer)) (seq Value)))
 (sig protected (-> (Value (seq Value) (seq Level) Handler) Outcome))

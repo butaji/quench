@@ -166,16 +166,13 @@ impl Mem {
     pub fn static_str(&mut self, bytes: &[u8]) -> W {
         if let Some(&w) = self.strs.get(bytes) { return w }
         let w = self.alloc_static(K_STR, str_words(bytes.len()));
-        fill_str(w, bytes);
+        fill_str(w, bytes, &[]);
         self.strs.insert(bytes.to_vec(), w);
         w
     }
 
-    pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> {
-        let w = self.alloc(K_STR, str_words(bytes.len()))?;
-        fill_str(w, bytes);
-        Ok(w)
-    }
+    pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
+    pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }
 
     #[inline(always)] pub fn st(&self, i: usize) -> W { W(unsafe { *self.state.add(i) }) }
     #[inline(always)] pub fn set_st(&self, i: usize, w: W) { unsafe { *self.state.add(i) = w.0 } }
@@ -267,10 +264,11 @@ impl Default for Mem { fn default() -> Mem { Mem::new() } }
 
 pub const fn str_words(n: usize) -> usize { STR_BYTES - 1 + n.div_ceil(8) }
 
-fn fill_str(w: W, bytes: &[u8]) {
-    set(w, STR_LEN, W::uint(bytes.len() as u64));
+fn fill_str(w: W, a: &[u8], b: &[u8]) {
+    set(w, STR_LEN, W::uint((a.len() + b.len()) as u64));
     set(w, STR_HASH, W::ZERO);
-    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), slot_ptr(w, STR_BYTES).cast::<u8>(), bytes.len()) }
+    let at = slot_ptr(w, STR_BYTES).cast::<u8>();
+    unsafe { std::ptr::copy_nonoverlapping(a.as_ptr(), at, a.len()); std::ptr::copy_nonoverlapping(b.as_ptr(), at.add(a.len()), b.len()) }
 }
 
 pub fn str_bytes<'a>(w: W) -> &'a [u8] {

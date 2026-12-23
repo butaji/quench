@@ -1,6 +1,6 @@
 (data (Capture bare) (Missing (v nil)) (Place (v int)) (Span (v (pair int int))))
 (data Found (Found (start int) (end int) (captures (seq Capture))))
-(data Scan (Scan (at int) (last int)))
+(data (Scan state) (Scan (at int) (last int)))
 (data Replaced (Replaced (at int) (count int) (codes (seq int)) (changed bool)))
 (data Piece (Kept) (Put (codes (seq int))))
 (data Packing (Packing (little bool) (align int)))

@@ -8,6 +8,6 @@
   (if (%null? argv) (%cons (quote error) "usage: quench FILE.lua [ARGS...]")
       (let ((file (%car argv)) (src (%sys-read (%car argv))))
         (if (%null? src) (%cons (quote error) (%symcat "cannot open " file))
-            (lua-run parse (fn () (parse (if pre (%symcat pre (%symcat " " (no-shebang src))) src) file (quote script))) (%cdr argv))))))
+            (lua-run parse (fn () (parse (if pre (%symcat pre (%symcat " " (no-shebang src))) (no-shebang src)) file (quote script))) (%cdr argv))))))
 (define (ran r) (if (%null? r) (%cons (quote error) "the program ran nothing: it returned no value") r))
 (let ((p (linked-program))) (if (%eq? p "") (ran (quench-lua lua-parser-fn)) (run-linked p)))

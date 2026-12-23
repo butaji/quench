@@ -293,7 +293,7 @@
   (list f (quote unknown-write) (list (quote "passes") x (quote "to a function that is not known here, and some function that may be it writes to that argument"))
         (quote "pass the function itself as an argument, or give it a value that nobody else holds")))
 (define (outside-writes-of term) (in-facts term outside-writes))
-(define (in-facts term use) (let ((run (facts-with (%add 16 (tsize term)) 0 term))) (use (%cdr run) (%car run))))
+(define (in-facts term use) (let ((run (facts-with 1 term))) (use (%cdr run) (%car run))))
 (define (outside-row fx f n x)
   (list f (quote outside-write)
         (if (write-op? n) (list (quote "writes to") x (quote ", which it didn't create")) (list (quote "has") (name-of fx (call-head n)) (quote "write to") x (quote ", which it didn't create")))

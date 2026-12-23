@@ -1,6 +1,6 @@
-(data Flag (Flag (on bool)))
-(data Tally (Tally (n int)))
-(data Promise (Promise (state (lits pending fulfilled rejected)) (value (or JSValue nil)) (reactions (seq (pair Reaction Reaction))) (handled bool) (realm Realm)))
+(data (Flag state) (Flag (on bool)))
+(data (Tally state) (Tally (n int)))
+(data (Promise state) (Promise (state (lits pending fulfilled rejected)) (value (or JSValue nil)) (reactions (seq (pair Reaction Reaction))) (handled bool) (realm Realm)))
 (data Reaction (JsReact (cap (or Capability nil)) (handler (or JSValue nil))) (DirectReact (step (-> (JSValue) any))))
 (data Capability (Capability (promise JSValue) (resolve JSValue) (reject JSValue)))
 (class promise Promise)
@@ -318,7 +318,7 @@
     (fn (why) (pm-settle p (quote rejected) (unmarked why)))))
 
 (data AgReq (AgReq (mode sym) (x JSValue) (promise (class promise))))
-(data AgQueue (AgQueue (front (seq AgReq)) (back (seq AgReq))))
+(data (AgQueue state) (AgQueue (front (seq AgReq)) (back (seq AgReq))))
 (sig ag-gen? (-> (JSValue) bool))
 (sig ag-q (-> ((class generator)) AgQueue))
 (sig ag-queued! (-> (GenState AgQueue) AgQueue))
