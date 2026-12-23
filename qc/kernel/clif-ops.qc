@@ -7,6 +7,7 @@
     (begin (check! cx (vl cx (list (quote icmp) (quote ne) y (k! 0))) (F-DIV))
            (check! cx (vl cx (list (quote bor) (vl cx (list (quote icmp) (quote ne) x (k! (%shl 1 63)))) (vl cx (list (quote icmp) (quote ne) y (k! (%sub 0 1)))))) (F-DIV))
            (raw-int cx (vl cx (list op x y))))))
+; Where slot i of a block is, less the header word: a load or store adds that 8 in its address.
 (define (block-slot cx p i proven)
   (let* ((o (object-of cx p (K-BLOCK) (F-BLOCK))) (n (int-of cx i))
          (at (%symcat (%sys-text o) (%symcat (quote _) (%sys-text n)))) (entry (tab-get (words-in cx CHECKED-SLOTS) at)))
@@ -14,9 +15,9 @@
         (begin (if proven 0 (check! cx (vl cx (list (quote icmp) (quote ult) n (header-size cx o))) (F-INDEX)))
                (let ((a (vl cx (list (quote iadd) o (slot-offset cx n)))))
                  (begin (fact! cx CHECKED-SLOTS at a) a))))))
-(define (slot-offset cx n) (if (int? n) (k! (%mul 8 (%add n 1))) (vl cx (list (quote ishl) (vl cx (list (quote iadd) n (k! 1))) (k! 3)))))
-(define (slot-load cx b i proven) (vl cx (list (quote load) (quote i64) (TRUSTED) (block-slot cx b i proven) 0)))
-(define (slot-store cx b i w proven) (let ((v (bx cx w))) (begin (emit! cx (list (quote store) (TRUSTED) v (block-slot cx b i proven) 0)) v)))
+(define (slot-offset cx n) (if (int? n) (k! (%mul 8 n)) (vl cx (list (quote ishl) n (k! 3)))))
+(define (slot-load cx b i proven) (vl cx (list (quote load) (quote i64) (TRUSTED) (block-slot cx b i proven) 8)))
+(define (slot-store cx b i w proven) (let ((v (bx cx w))) (begin (emit! cx (list (quote store) (TRUSTED) v (block-slot cx b i proven) 8)) v)))
 (define (shim cx name as) (begin (top-out! cx) (vl cx (app (list (quote call) (list (quote system) (i64s (len as)) (quote (i64))) name) as))))
 
 (define (branch-word cx c then-f else-f)
