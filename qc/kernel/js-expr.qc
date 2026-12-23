@@ -285,7 +285,7 @@
                       (if (with-has? o name) (%cons (with-get o name strict) (if (cls? o (quote evalvars)) (quote ()) o)) (outer (env-out w))))))
         (let ((f (cx-var name sc))) (fn (env) (%cons (f env) (quote ())))))))
 (define (cx-eval-call e sc as)
-  (let ((f (cx-var (quote eval) sc)) (at (eval-at (eval-goal sc) sc)) (rm (sc-realm sc)))
+  (let ((f (cx-var (quote eval) sc)) (at (eval-at (eval-goal sc (NoTypes)) sc)) (rm (sc-realm sc)))
     (fn (env) (let ((fv (f env)) (args (as env)))
                 (if (%eq? fv (%load (realm-here rm) (R-EVAL))) (direct-eval-value (first args) at env) (js-call fv (quote ()) args))))))
 (define (cx-new e sc)
