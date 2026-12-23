@@ -194,7 +194,7 @@
     (if (%null? e) e (if (%null? b) e (entry-of (%load e 0) (%load b 0) (%load e 2) (%load e 3) (%load e 4))))))
 (changes margs-unmap o)
 (define (margs-unmap o k)
-  (if (%eq? (%load o 2) (quote margs)) (let ((m (%load o 3))) (if (%null? (margs-slot m k)) 0 (begin (%store m k (quote ())) 0))) 0))
+  (if (%eq? (%load o 2) (quote margs)) (let ((m (%load o 3))) (if (int? k) (if (%null? (margs-slot m k)) 0 (begin (%store m k (quote ())) 0)) 0)) 0))
 (define (margs-nowrite? d) (if (desc-has? d 128) (not (desc-flag? d 1)) #f))
 (define (margs-freeze? d) (if (desc-has? d 16) #f (margs-nowrite? d)))
 (define (margs-sync o k b d)

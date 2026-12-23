@@ -43,7 +43,6 @@
 (define (node? n) (if (%eq? (%kind n) (quote list)) (if (%null? n) 0 (if (%eq? (%kind (%car n)) (quote sym)) (not (%eq? (%car n) (quote str))) 0)) 0))
 (define (tag-of n) (%car n))
 (define (is-tag? n t) (if (%eq? (%kind n) (quote list)) (if (%null? n) 0 (%eq? (%car n) t)) 0))
-(define (kid n i) (nth n (%add i 1)))
 (define (in-parens e)
   (match e
     ((Ident name _) (Ident name 1))
