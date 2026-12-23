@@ -60,7 +60,7 @@
 (define (int32-of n)
   (if (int? n) (wrap32 n)
       (let ((r (%frem n 4294967296.0))) (if (%feq r r) (wrap32 (%f2i r)) 0))))
-(define (wrap32 n) (-> (int) int) (%shr (%shl n 32) 32))
+(define (wrap32 n) (-> (int) int) (let ((u (%and n U32-MAX))) (if (%lt u 2147483648) u (%sub u 4294967296))))
 (define (to-uint32 v) (-> (JSValue) int) (%and (to-int32 v) U32-MAX))
 (define (dec-text n) (-> (int) sym) (%sys-text n))
 (define (num-str v) (-> ((or int float)) sym)

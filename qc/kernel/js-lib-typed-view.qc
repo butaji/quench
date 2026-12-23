@@ -1,6 +1,6 @@
 (data DView (DView (buf (or (class arraybuffer) (class sharedarraybuffer)) dv-buf) (bytes sym dv-bytes) (off int dv-off) (len int)))
 (class dataview DView)
-(define (dv-rec o) (-> ((class dataview)) DView) (obj-data o))
+(define (dv-rec o) (-> ((class dataview)) DView) (%load o 3))
 (define (dv-len d) (-> (DView) int) (match d ((DView buf _ off n) (if (%lt n 0) (%sub (ty-ab-len buf) off) n))))
 (define (dv-room size off n) (-> (int int int) int) (let ((room (%sub size off))) (if (%lt room n) (throw-range (quote out-of-range)) room)))
 (define (dv-past bl off n) (-> (int int int) bool) (bool (if (%lt n 0) (%lt bl off) (%lt bl (%add off n)))))

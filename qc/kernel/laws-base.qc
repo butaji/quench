@@ -8,4 +8,3 @@
 (define (for-all2 xs p) (for-all (pairs-go xs xs) (fn (ab) (p (%car ab) (%car (%cdr ab))))))
 (define (upto n) (let walk ((i (%sub n 1)) (acc (quote ()))) (if (%lt i 0) acc (walk (%sub i 1) (%cons i acc)))))
 (define (lw-sumsq xs) (if (%null? xs) 0 (%add (%mul (%car xs) (%car xs)) (lw-sumsq (%cdr xs)))))
-(define (same-truth? a b) (if a b (not b)))

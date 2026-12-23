@@ -196,7 +196,7 @@
       (quote ())))
 (define (cell-size c) (match c ((Cell _ _ cases) (len cases))))
 (define (cell-jobs cells) (concat-map (fn (c) (match c ((Cell _ _ cases) (map case-job cases)))) cells))
-(define (lang-in cs n) (if (%null? cs) (quote none) (match (%car cs) ((Corpus name _ lang _ _ _ _ _ _) (if (%eq? name n) lang (lang-in (%cdr cs) n))))))
+(define (lang-in cs n) (if (%null? cs) (quote none) (match (%car cs) ((Corpus name _ lang _ _ _ _ _) (if (%eq? name n) lang (lang-in (%cdr cs) n))))))
 (define (corpus-lang n) (lang-in (CORPORA) n))
 (define (early-cell? c) (match c ((Cell name _ _) (mem? (corpus-lang name) (quote (qc laws))))))
 (define (merge-early cells early late)

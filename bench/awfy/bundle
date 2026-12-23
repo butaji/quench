@@ -1,10 +1,10 @@
 #!/bin/sh
 # Write target/awfy: each program of programs.txt (name, title, inner iterations, modules) as one Lua file, and what it prints.
-# The modules are are-we-fast-yet's own, at the commit scale.patch was made for, whatever the submodule is at.
+# The modules are are-we-fast-yet's own, at the commit the submodule is pinned to, with scale.patch.
 set -eu
 cd "$(dirname "$0")/../.."
 up=bench/are-we-fast-yet
-at=715573ac44d59a449eea593ceb3709fcb6b0cbf1
+at=$(git ls-files -s $up | cut -d' ' -f2)
 mkdir -p target/awfy
 new=$(mktemp -d target/awfy.XXXXXXXX)
 trap 'rm -r "$new"' EXIT

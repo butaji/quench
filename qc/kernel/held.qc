@@ -1,3 +1,4 @@
+(define QUIET (ops-that OPS (quote quiet)))
 (define (held-words t) (%car (held-in (%cons (quote ()) 0) t)))
 (define (hold st ws b i v) (let ((n (%add 1 (%cdr st)))) (%cons (%cons (list b i v n) ws) n)))
 (define (held-alone st t) (let ((r (held-in (%cons (quote ()) (%cdr st)) t))) (%cons (%car r) (%cons (%car st) (%cdr (%cdr r))))))
