@@ -65,15 +65,17 @@
  (fn (n from lo ls le)
    (let ((l (gc-used-end from (gc-lines-full (gc-st S-EPOCH)))))
      (if (%lt l le)
-         (let ((most (%add l (%shr (gc-up (%add n HOLE-ROOM) LINE-BYTES) LINE-SHIFT))) (e (gc-free-end (%add l 1) (if (%lt most le) most le)))
+         (let ((most (%add l (%shr (gc-big-room n) LINE-SHIFT))) (e (gc-free-end (%add l 1) (if (%lt most le) most le)))
                (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
-           (if (%le n room) (gc-take-big a (%add a room))
+           (if (%le n room) (gc-take-big n a (%add a room))
                (if (%eq e le) (gc-grow-big n a) (gc-find-big n e lo ls le))))
          (gc-grow-big n (gc-st S-FRONTIER))))))
 (gc-grow-big
- (fn (n a) (let ((scan (gc-st S-SCAN))) (if (%eq (gc-grow n a) 0) 0 (let ((s (gc-set S-SCAN scan))) (gc-own a (gc-st S-LIMIT)))))))
-(gc-take-big (fn (a end) (let ((scan (gc-st S-SCAN)) (t (gc-take a end)) (s (gc-set S-SCAN scan))) (gc-own a end))))
-(gc-own (fn (a end) (let ((b (gc-set S-BIG end)) (l (gc-st S-LOG)) (x (%poke l (%add a LOG-BIG))) (y (%poke (%add l 8) end)) (z (gc-set-at S-LOG (%add l 16)))) (gc-own-lines (gc-line a) (gc-line end)))))
+ (fn (n a) (let ((scan (gc-st S-SCAN))) (if (%eq (gc-grow n a) 0) 0 (let ((s (gc-set S-SCAN scan)) (all (gc-st S-LIMIT)) (end (gc-smaller all (%add a (gc-big-room n)))) (u (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub all end))))) (gc-own n a end))))))
+;; A very large object gets no room beside it: small objects that stay there would leave the hole too small for the next one.
+(gc-big-room (fn (n) (gc-up (if (%lt n GROW-BYTES) (%add n HOLE-ROOM) n) LINE-BYTES)))
+(gc-take-big (fn (n a end) (let ((scan (gc-st S-SCAN)) (t (gc-take a end)) (s (gc-set S-SCAN scan))) (gc-own n a end))))
+(gc-own (fn (n a end) (let ((b (gc-set S-BIG end)) (lim (gc-set-at S-LIMIT (if (%lt n GROW-BYTES) end (%add a n)))) (l (gc-st S-LOG)) (x (%poke l (%add a LOG-BIG))) (y (%poke (%add l 8) end)) (z (gc-set-at S-LOG (%add l 16)))) (gc-own-lines (gc-line a) (gc-line end)))))
 (gc-own-lines (fn (l end) (if (%lt l end) (let ((s (%poke8 l 1))) (gc-own-lines (%add l 1) end)) 1)))
 (gc-grow
  (fn (n a)

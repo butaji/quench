@@ -120,12 +120,14 @@
 (define (young! cx p) (-> (PCx (or sym int)) int) (fact! cx YOUNG p (num-at cx GC-TURN)))
 (define (young? cx p) (-> (PCx (or sym int)) int) (let ((e (tab-get (words-in cx YOUNG) p))) (if e (%eq? (%cdr e) (num-at cx GC-TURN)) 0)))
 (define (no-pointer? cx w) (cond ((int? w) #t) ((raw? cx w) (%eq (word-fact cx w) SMALL-INT)) ((%eq (word-fact cx w) FLOAT) #t) ((tab-get (words-in cx FLOATS) w) #t) (else #f)))
+;; What the rare path needs goes through memory, so the common path moves no word into an argument register.
 (define (barrier! cx p at v) (-> (PCx (or sym int) (or sym int) (or sym int)) int)
   (if (young? cx p) 0
       (let ((old (label! cx (quote old))) (go (label! cx (quote kept))))
         (begin (emit! cx (list (quote brif) (half-is cx p (HDR-HIGH) (HDR-YOUNG)) (list go) (list old)))
                (start! cx old (quote ()) 1)
-               (helper-emit! cx (quote kq.old) -1 (list p at v))
+               (state-set! cx (S-OLD) p) (state-set! cx (S-OLD-AT) at) (state-set! cx (S-OLD-NEW) v)
+               (helper-emit! cx (quote kq.old) -1 (quote ()))
                (emit! cx (list (quote jump) (list go)))
                (start! cx go (quote ()) 0)))))
 ;; HDR-YOUNG is the high half of a header without a mark; blocks past 2^24 words never match it and are told apart here.
