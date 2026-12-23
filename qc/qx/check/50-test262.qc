@@ -234,7 +234,7 @@
 (define (rows-then-262 ws)
   (if (data-ok?)
       (let* ((a (main)) (ch (CHANGED))
-             (profiles (app (if (on? (quote jones) ch) (quote (jones-speed)) (quote ())) (quote (mix-cases awfy-p1))))
+             (profiles (app (if (on? (quote jones) ch) (quote (jones-speed)) (quote ())) (quote (awfy-p1 mix-cases))))
              (units (if (on? (quote at-once) ch) (quote (at-once)) (quote ())))
              (check-job (fn (w) (list (qx) (quote check) w)))
              (rs (run-within (%cons (list (qx) (quote show) (quote zero)) (map check-job profiles)) 900000))
