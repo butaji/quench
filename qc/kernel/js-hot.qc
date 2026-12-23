@@ -94,6 +94,6 @@
   (let ((unit (%load p 2)))
     (begin (%store p 1 POLL) (%store p 3 (%add (%load p 3) 1))
            (if (%null? unit) (settled-now heat)
-               (begin (%store p 2 (quote ())) ((%load heat 0) (Ask unit (fn () (%sub (%mul POLL (%load p 3)) (%load p 1))) (fn (made) (if made (begin (%store p 0 ((%sys-link ""))) 0) 0)))))))))
+               (begin (%store p 2 (quote ())) ((%load heat 0) (Due unit (fn () (%sub (%mul POLL (%load p 3)) (%load p 1))) (fn (made) (if made (begin (%store p 0 ((%sys-link ""))) 0) 0)))))))))
 (define (js-loop sc s) (-> (Scope Tree) (-> () (-> (Env) Completion)))
   (let ((run (case (tag s) ((For) (for-again s sc)) ((While) (csk-while s sc (quote ()))) (else (csk-dowhile s sc (quote ())))))) (fn () run)))

@@ -120,7 +120,7 @@
           (begin (%store p 3 left) (if (%eq left 0) (loop-later heat p (quote ()) cold cold) 0) (cold env this n a b c more))
           (run env this n a b c more)))))
 (define (loop-later heat p env cold other) (-> (Heat Spot (or Frame nil) DoneRun DoneRun) int) (changes heat) (fills p)
-  ((%load heat 0) (Ask (fn () ((%load p 2) env)) (fn () (%sub (%mul (%load p 1) (rounds-of heat)) (%load p 3)))
+  ((%load heat 0) (Due (fn () ((%load p 2) env)) (fn () (%sub (%mul (%load p 1) (rounds-of heat)) (%load p 3)))
                        (fn (made) (begin (%store p 0 (if made ((%sys-link "") other) cold)) 0)))))
 (define (spent heat p cold env) (-> (Heat Spot DoneRun Frame) int) (changes heat) (fills p)
   (let ((work (%add (%load p 1) 1)))
