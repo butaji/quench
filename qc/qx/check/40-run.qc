@@ -22,7 +22,7 @@
       (if (< n 5)
           (let ((best (let scan ((i 0) (b -1)) (if (= i (len ms)) b (scan (+ i 1) (if (mem? i taken) b (if (if (< b 0) #t (< (tally-at ms b) (tally-at ms i))) i b)))))))
             (if (< best 0) 0
-                (begin (%write 2 (cat (list (quote slow) (sp) (itos (tally-at ms best)) (sp) (quote ms) (sp) (%sys-show (job-body (job-at jobs best))))))
+                (begin (%sys-out 2 (cat (list (quote slow) (sp) (itos (tally-at ms best)) (sp) (quote ms) (sp) (%sys-show (job-body (job-at jobs best))) (%symbytes (quote (10))))))
                        (pick (+ n 1) (%cons best taken)))))
           0))))
 (define (TIMES) (quote target/qx-check.times))
