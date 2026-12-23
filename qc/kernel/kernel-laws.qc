@@ -64,12 +64,12 @@
 
 (define (lq-andor-ok? n) (and (= (and (+ n 1) 7) 7) (= (and n 7) (if (= n 0) 0 7)) (= (or n 7) (if (= n 0) 7 n)) (= (or) 0)))
 (define (lq-when-ok? n) (and (= (when (> n 5) n) (if (> n 5) n 0)) (= (unless (> n 5) n) (if (> n 5) 0 n))))
-(define (lq-ops-g1) (laws-in (list
+(define (lq-ops-g1) (concat (list
     (law (quote ops-agree-kernel)
          (lq-each2 (fn (a b) (and (= (+ a b) (%add a b)) (= (- a b) (%sub a b)) (= (* a b) (%mul a b))
                                   (= (< a b) (%lt a b)) (= (= a b) (%eq a b)) (= (<= a b) (%le a b))
                                   (= (> a b) (%lt b a)) (= (>= a b) (%le b a)))))))))
-(define (lq-ops-g2) (laws-in (list
+(define (lq-ops-g2) (concat (list
     (law (quote div-rem-identity)
          (lq-each2 (fn (a b) (or (= b 0) (= (+ (* (%div a b) b) (%rem a b)) a)))))
     (law (quote div-truncates) (and (= (%div -7 2) -3) (= (%sub 0 (%xor 5 3)) -6) (= (%shl (%and 12 10) 3) 64)))
@@ -77,7 +77,7 @@
          (lq-each2 (fn (a b) (and (= (%xor (%xor a b) b) a) (= (%xor a a) 0)
                                   (= (%shl (%and a b) 3) (%and (%shl a 3) (%shl b 3)))
                                   (= (%sub 0 (%sub 0 a)) a) (= (%sub 0 a) (- 0 a)))))))))
-(define (lq-ops-g3) (laws-in (list
+(define (lq-ops-g3) (concat (list
     (law (quote int-trichotomy) (lq-each2 (fn (a b) (= (+ (+ (%lt a b) (%lt b a)) (%eq a b)) 1))))
     (law (quote float-round-trip) (lq-each (fn (i) (= (%f2i (%i2f i)) i))))
     (law (quote float-quarters) (lq-each (fn (i) (= (f->int (%fmul (%fdiv (%i2f i) 4.0) 4.0)) i))))
@@ -86,15 +86,15 @@
     (law (quote float-kind) (lq-each (fn (i) (%eq? (%kind (%i2f i)) (quote float)))))
     (law (quote if-truth) (lq-each (fn (i) (= (if (- i 0) 1 2) (if (= i 0) 2 1)))))
     (law (quote if-symbols) (and (= (if (quote ()) 1 2) 1) (= (if (quote #f) 1 2) 2))))))
-(define (lq-ops-g4) (laws-in (list
+(define (lq-ops-g4) (concat (list
     (law (quote cond-sign)
          (let ((sign (fn (n) (cond ((< n 0) -1) ((= n 0) 0) (else 1)))))
            (lq-each (fn (a) (and (= (sign a) (sign (* 3 a))) (= (sign (- 0 a)) (- 0 (sign a))))))))
     (law (quote cond-no-else) (= (cond ((> 1 2) 1)) 0)))))
-(define (lq-ops-g5) (laws-in (list
+(define (lq-ops-g5) (concat (list
     (law (quote and-or-when) (for-all (upto 11) (fn (n) (and (lq-andor-ok? n) (lq-when-ok? n))))))))
-(define (lq-laws-ops) (laws-in (list (lq-ops-g1) (lq-ops-g2) (lq-ops-g3) (lq-ops-g4) (lq-ops-g5))))
-(define (lq-loops-g1) (laws-in (list
+(define (lq-laws-ops) (concat (list (lq-ops-g1) (lq-ops-g2) (lq-ops-g3) (lq-ops-g4) (lq-ops-g5))))
+(define (lq-loops-g1) (concat (list
     (law (quote named-let-closed-form)
          (and (for-all (upto 61) (fn (n) (= (* 2 (lq-sum-to n)) (* n (+ n 1))))) (= (lq-sum-to 1000) 500500)))
     (law (quote while-product)
@@ -111,7 +111,7 @@
                                         (let ((a (inc)) (b (add k)) (c (inc))) (and (= a 1) (= b (+ 1 k)) (= c (+ k 2)))))))))
     (law (quote lexical-scope) (lq-each (fn (n) (= (let ((x n) (f (fn () x))) (let ((x (+ n 1))) (f))) n))))
     (law (quote let-sequential) (lq-each (fn (a) (= (let ((x a) (y (* x 2))) (+ x y)) (* 3 a))))))))
-(define (lq-loops-g2) (laws-in (list
+(define (lq-loops-g2) (concat (list
     (law (quote let-called-before-the-last-value) (lq-each (fn (a) (let ((f (fn (u) (if (%null? v) 0 (%car v)))) (b (%cons f (quote ()))) (v (%cons a b)) (r ((%car b) 0))) (= r a)))))
     (law (quote let-star)
          (lq-each (fn (x) (let* ((a x) (b (* a 3)) (c (+ a b))) (and (= b (* 3 x)) (= c (* 4 x)))))))
@@ -119,7 +119,7 @@
          (for-all (upto 21) (fn (n) (and (= (lq-twice (fn (y) (+ y 1)) n) (+ n 2)) (= (lq-twice (fn (y) (* 2 y)) n) (* 4 n))))))
     (law (quote fact-step) (and (for-all (upto 13) (fn (n) (= (lq-fact (+ n 1)) (* (+ n 1) (lq-fact n)))))
                                 (= (lq-fact 10) 3628800))))))
-(define (lq-loops-g3) (laws-in (list
+(define (lq-loops-g3) (concat (list
     (law (quote fib-step) (and (for-all (upto 18) (fn (n) (= (lq-fib (+ n 2)) (+ (lq-fib (+ n 1)) (lq-fib n)))))
                                (= (lq-fib 20) 6765)))
     (law (quote ackermann-closed-forms)
@@ -131,7 +131,7 @@
               (= (lq-count 100000) 100000))))))
 
 (define (lq-laws-data)
-  (laws-in (list
+  (concat (list
     (law (quote block-bodies) (and (for-all (upto 30) (fn (n) (= (lq-sq n) (* n n)))) (for-all (upto 30) (fn (n) (= (lq-sum-sq n n) (* 2 (* n n)))))))
     (law (quote merge-sort-permutation) (for-all (upto 26) (fn (n) (lq-sorted-perm n))))
     (law (quote quote-nests) (%eq? (%kind (%car (%cdr (%cdr (quote (1 2 (3 x))))))) (quote list)))
@@ -161,14 +161,14 @@
     (law (quote case-fixed)
          (and (= (case 5 (else 8)) 8) (= (case 24 ((0) 1)) 0) (= (case 3 ((3 3) 300)) 300))))))
 
-(define (laws-qc) (laws-in (list (lq-laws-ops) (laws-in (list (lq-loops-g1) (lq-loops-g2) (lq-loops-g3))) (lq-laws-data))))
+(define (laws-qc) (concat (list (lq-laws-ops) (concat (list (lq-loops-g1) (lq-loops-g2) (lq-loops-g3))) (lq-laws-data))))
 
 (define (law-with v body) (%seg-bind v (fn (u) (body))))
-(define (laws-with) (laws-in (list
+(define (laws-with) (concat (list
         (law (quote with-nearest-wins) (%eq? (law-with 1 (fn () (law-with 2 (fn () (%seg-ask))))) 2))
         (law (quote with-ends-with-body) (%eq? (law-with 1 (fn () (begin (law-with 2 (fn () 0)) (%seg-ask)))) 1))
         (law (quote put-resumes-once) (let ((b (%alloc 2))) (and (%eq (reset (%add 1 (lq-slot-put b 1 5))) 2) (%eq (%load b 1) 5))))
         (law (quote half-resumed-leaves) (and (%eq (reset (%add 1 (lq-or-leave #t))) 7) (%eq (reset (%add 1 (lq-or-leave #f))) 2)))
         (law (quote with-error-restores) (%eq? (law-with 1 (fn () (begin (reset (law-with 2 (fn () (shift k 0)))) (%seg-ask)))) 1))
         (law (quote with-resumed-sees-own) (let ((resumed (law-with 3 (fn () (reset (begin (shift k (fn () ((k 0)))) (let ((v (%seg-ask))) (fn () v)))))))) (%eq? (law-with 4 (fn () (resumed))) 3))))))
-(laws-in (list (laws-qc) (laws-with)))
+(concat (list (laws-qc) (laws-with)))
