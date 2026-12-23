@@ -40,4 +40,8 @@ Function.prototype.apply = function (t, a) { return "mine" + a.length; }; same(P
 function bad() { return thrown(() => ({ apply: save }).apply(null, arguments)); } each(() => bad(1), "TypeError", "not a function"); function nul() { return ({}).x?.apply(1, arguments); } each(() => nul(1), "undefined", "optional");
 function wth(o) { with (o) { return arguments.length; } } same(wth({ arguments: "four" }), 4, "with"); same(wth({}), 1, "with, own");
 function call0() { return arguments[0](1); } same(call0(function (x) { return this.length + x; }), 2, "a call on an element"); function rec(n) { return n ? rec.apply(this, [n - 1, ...arguments]) : arguments.length; } same(rec(5), 6, "recursion");
+// A list whose end is known while its function is compiled holds the runtime's own null, not a copy of it.
+function endsNull(s) { return [s, null]; } function onlyNulls(s) { return [null, s, null, null]; }
+function nullsKept(k) { return endsNull(k)[1] === null && onlyNulls(k)[0] === null && onlyNulls(k)[3] === null; }
+for (let k = 0, until = Date.now() + 700; k < 30000 || Date.now() < until; k++) if (!nullsKept(k)) throw new Error("a copied null at " + k);
 (typeof print === "function" ? print : console.log)("js arguments ok");
