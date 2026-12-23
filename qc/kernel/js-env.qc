@@ -17,6 +17,7 @@
   ((InnerNames = inner) (names WordSet))
   ((InModule = module) (path sym))
   ((OfRealm = realm) (mark sym))
+  ((RawNames = raws) (made WordSet) (shown WordSet))
   ((Heated = heated) (heat (or Heat nil)) (again (-> () (seq Tree)))))
 (data (Scope bare) (ScopeOf (v (seq ScopeItem))))
 
