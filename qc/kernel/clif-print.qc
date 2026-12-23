@@ -167,10 +167,10 @@
 (define (call-printed cx f es) (-> (PCx Expr (seq Expr)) (or sym int))
   (let ((fv (atom-val cx f)) (as (map (fn (a) (atom-val cx a)) es)))
     (let ((d (direct-code cx f (len as))))
-      (begin (at! cx (quote call))
+      (begin (at! cx (quote call)) (gc-turn! cx)
              (if d (begin (want! cx d) (vl cx (app (list (quote call) (sig-of (len as)) d fv) as)))
                  (app-call cx (fn-code cx fv (len as)) fv as))))))
-(define (app-call cx code f as) (vl cx (app (list (quote call_indirect) (sig-of (len as)) code f) as)))
+(define (app-call cx code f as) (begin (gc-turn! cx) (vl cx (app (list (quote call_indirect) (sig-of (len as)) code f) as))))
 
 (define (lets cx bs) (-> (PCx (seq Bind)) int) (if (num-at cx IN-MAIN) (main-lets cx bs) (local-lets cx bs)))
 (define (local-lets cx bs) (-> (PCx (seq Bind)) int)
@@ -230,7 +230,7 @@
 (define (patch! cx x) (-> (PCx sym) int)
   (if (%null? (hole-list cx x)) 0
       (let ((v (sym-val cx x)))
-        (begin (map (fn (at) (emit! cx (list (quote store) (TRUSTED) v (%car at) (%cdr at)))) (hole-list cx x))
+        (begin (map (fn (at) (begin (emit! cx (list (quote store) (TRUSTED) v (%car at) (%cdr at))) (barrier! cx (%car at) (vl cx (list (quote iadd) (%car at) (k! (%cdr at)))) v))) (hole-list cx x))
                (holes! x (quote ()))))))
 (define (hole! cx x at) (holes! x (%cons at (hole-list cx x))))
 (define (unset? cx x) (let ((b (env-get cx x))) (if b (match (%cdr b) ((EnvUnset _) 1) (else 0)) 0)))
