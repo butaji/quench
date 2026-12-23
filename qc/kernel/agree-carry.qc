@@ -201,6 +201,4 @@
 (define (ag-carried? a b)
   (let ((d (hd-found a b)))
     (if (%null? d) #f
-        (if (if (names-once? a) (names-once? b) #f)
-            (any? (fn (w) (hd-proves? w (ag-item (ag-item (ag-item d 0) 1) 2) a b)) (hd-hand (ag-item d 0) (ag-item d 1) b))
-            #f))))
+        (any? (fn (w) (if (if (names-once? a) (names-once? b) #f) (hd-proves? w (ag-item (ag-item (ag-item d 0) 1) 2) a b) #f)) (hd-hand (ag-item d 0) (ag-item d 1) b)))))
