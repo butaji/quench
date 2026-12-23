@@ -1,0 +1,37 @@
+title Hello world in 4,896 bytes: AOT as the JIT run at build time
+lead Quench now compiles a JavaScript hello world to a 4,896-byte native executable that starts in 0.96 ms with 1.3 MB of memory, level with C. No second compiler: the build runs the program through the same specializer as the JIT and keeps only what is left.
+date 2026-11-25
+minutes 5
+tag aot
+side FUTAMURA | PROJECTION
+words compile JavaScript to native executable, JavaScript AOT compiler, small JavaScript binary, partial evaluation, Futamura projection, JavaScript startup time, Rust JavaScript runtime
+
+<p>Here is the smallest program we care about:</p>
+<pre><code>// hello.js
+console.log("Hello world!")</code></pre>
+<p>And here is what Quench does with it on 25 November 2026:</p>
+<pre><code>$ quench compile --strict-aot hello.js -o hello
+$ ls -l hello
+-rwxr-xr-x 1 dev dev 4896 hello
+$ ./hello
+Hello world!</code></pre>
+<div class="stats"><div class="stat hot"><div class="stat-num">4,896 B</div><div class="stat-label">executable</div><p class="stat-note">C hello: 14 KB</p></div><div class="stat"><div class="stat-num">0.96 ms</div><div class="stat-label">startup</div><p class="stat-note">C hello: 0.89 ms</p></div><div class="stat"><div class="stat-num">1.3 MB</div><div class="stat-label">peak RSS</div><p class="stat-note">C hello: 1.36 MB</p></div></div>
+<p>A day earlier the same program compiled to an 84.8 MB executable. This post is about what changed, and why it is not a hello-world trick.</p>
+<h2 id="the-numbers">The numbers</h2>
+<div class="table-scroll"><table><thead><tr><th>console.log("Hello world!")</th><th>Executable</th><th>Startup</th><th>Peak RSS</th></tr></thead><tbody><tr><td><b>Quench strict AOT image</b></td><td class="n"><b>4,896 B</b></td><td class="n"><b>0.96 ms</b></td><td class="n"><b>1.3 MB</b></td></tr><tr><td>Quench AOT image, 24 November</td><td class="n">84.8 MB</td><td class="n">6.16 ms</td><td class="n">3.7 MB</td></tr><tr><td>C, gcc -O2, dynamic glibc, stripped</td><td class="n">14 KB</td><td class="n">0.89 ms</td><td class="n">1.36 MB</td></tr><tr><td>Node 22 running the script</td><td class="n">(runtime)</td><td class="n">27.5 ms</td><td class="n">36 MB</td></tr></tbody></table></div>
+<p>One 4-vCPU x86 Linux machine, wall time and peak resident memory from a small C harness that spawns the process and waits for it. A later rebuild on 25 November measured 4,880 bytes, 0.99 ms and 1.2 MB, which is the run-to-run noise of this box. The build itself takes 0.15 s.</p>
+<h2 id="why-it-was-85-mb">Why it used to be 85 MB</h2>
+<p>Every Quench executable used to link the whole engine. Asking the linker why the parser stayed in a hello-world image gave a chain that explains everything: the image starts the generic VM, the VM can call a user function, a user function can hit code that was never compiled, and compiling it needs the parser. Once the VM is in, so are the interpreter, both JITs, WebAssembly, ICU, compression and TLS.</p>
+<p>Trimming that graph edge by edge might reach a few megabytes. It can never reach C's size class, because the image still contains a JavaScript engine. To get there the image has to stop being "the engine plus your program".</p>
+<h2 id="the-first-futamura-projection">The first Futamura projection, at build time</h2>
+<p>Quench's design rule is that the interpreter is the only definition of what JavaScript means, and every other tier is that interpreter specialized to what it knows. We wrote about it in <a href="/blog/one-interpreter-four-outputs/">One interpreter, four outputs</a> and <a href="/blog/aot-without-a-second-compiler/">AOT without a second compiler</a>. The JIT specializes to facts it learns while the program runs. AOT is the same specializer run earlier, against facts known at build time.</p>
+<aside class="note">With one source of truth for everything, AOT is just a particular case of JIT.</aside>
+<p>Specializing an interpreter to a program is the first Futamura projection: the result is a compiled program. Its coarsest form is also the simplest. The build runs the entry file against the same realm the image would start with, and keeps going until the program reads its first <b>dynamic input</b>: something a later run could see differently, such as its arguments, the environment, a file, the clock or standard input.</p>
+<p>Everything computed before that point is the same in every run, so the image does not need the code that computed it. It only needs the program's <b>effects</b>: which bytes went to which descriptor, in what order, and the exit status.</p>
+<p>Hello world reads no dynamic input at all. Its residual program is one write of 13 bytes to descriptor 1 and an exit status of 0. Quench emits that as a <code>no_std</code> Rust program that calls <code>write</code> and returns, and links it with the system C library. That is the whole 4,896-byte executable. There is no engine inside it because nothing is left for an engine to do.</p>
+<h2 id="not-a-special-case">Why this is not a special case</h2>
+<p>Nothing in the compiler knows about <code>console.log</code> or about hello world. The rule is general: evaluate up to the first dynamic input, keep the effects. A program that builds a table, formats a report and prints it, reading nothing from outside, compiles the same way. The work it did at build time costs nothing at run time.</p>
+<p>The rule is also strict in the other direction. If a program does read a dynamic input, the build stops there, says which input it was, and does not pretend. That half of the design is the subject of <a href="/blog/strict-aot-refuses-and-names-the-input/">the companion post</a>.</p>
+<h2 id="what-it-does-not-do-yet">What it does not do yet</h2>
+<p>Most real programs read an input in the first few lines. A command-line tool reads its arguments, a REPL reads standard input. For those, the strict image is refused today and the compile falls back to the full image, which still works and is still large. Our current target is a readline REPL, and the gap there is wide: <a href="/blog/chasing-a-sub-megabyte-readline-binary/">we wrote down where it stands</a>.</p>
+<p>The next stage keeps more than effects. The build saves the heap at the program's first wait for input, and the code that runs after it (the input handlers) is compiled against that saved heap by the same JIT specializer, linking only the runtime services it still calls. The hello-world image is the end point of that pipeline for a program with no inputs. Every other program should land somewhere between 4.9 KB and the full engine, in proportion to how much of it really depends on run time.</p>
