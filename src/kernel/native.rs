@@ -15,7 +15,7 @@ thread_local! {
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
     /// The compiler beside this program: where to ask, the file of its answers and where the next one starts.
-    static HELPER: std::cell::RefCell<Option<(std::process::ChildStdin, std::fs::File, u64)>> = const { std::cell::RefCell::new(None) };
+    static HELPER: std::cell::RefCell<Option<(std::process::ChildStdin, std::fs::File, u64, std::process::Child)>> = const { std::cell::RefCell::new(None) };
     static HOST: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -236,8 +236,8 @@ pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
 pub fn beside(words: W) -> std::io::Result<()> {
     use std::process::{Command, Stdio};
     let file = code::unnamed()?;
-    let child = Command::new(std::env::current_exe()?).args(items(words).into_iter().map(show)).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
-    HELPER.set(child.stdin.map(|to| (to, file, 0)));
+    let mut child = Command::new(std::env::current_exe()?).args(items(words).into_iter().map(show)).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
+    HELPER.set(child.stdin.take().map(|to| (to, file, 0, child)));
     Ok(())
 }
 
@@ -246,12 +246,12 @@ pub fn ask(text: &[u8]) -> bool {
     HELPER.with_borrow_mut(|h| h.as_mut().is_some_and(|h| h.0.write_all(&[&text.len().to_le_bytes(), text].concat()).is_ok()))
 }
 
-/// The compiler's next answer: 0 when it is not there yet, 1 when it refuses, or 2 for code that `link` can take now as the image that follows.
+/// The compiler's next answer: 0 when it is not there yet, 1 when it refuses or has died, or 2 for code that `link` can take now as the image that follows.
 pub fn told() -> std::io::Result<u64> {
     HELPER.with_borrow_mut(|h| {
-        let Some((_, file, at)) = h else { return Ok(1) };
+        let Some((_, file, at, child)) = h else { return Ok(1) };
         let mut span = Span { file: file.try_clone()?, at: *at, len: file.metadata()?.len() - *at };
-        if span.len < PAGE as u64 { std::thread::yield_now(); return Ok(0) }
+        if span.len < PAGE as u64 { std::thread::yield_now(); return Ok(u64::from(child.try_wait()?.is_some())) }
         let head = head(&span);
         let len = head.map_or(PAGE as u64, |h| h[10]);
         if span.len < len { return Ok(0) }
