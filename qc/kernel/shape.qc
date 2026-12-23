@@ -8,6 +8,7 @@
 (shape-slot
  (fn (s k) (if (%null? (%load s 0)) -1 (if (%eq? (%load s 1) k) (%load s 2) (shape-slot (%load s 0) k)))))
 (shapes-at (fn () (%add (%state) (%shl S-SHAPES 3))))
+(shape-changes (quote ((shape-add s))))
 (shape-add
  (fn (s k fl)
    (let ((t (shape-trans (%load s 5) k fl 0)))

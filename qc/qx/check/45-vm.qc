@@ -54,7 +54,7 @@
         (begin (say (list (%car rule) ": " (nth rule 1) ": " (itos (len bad)) " of " (itos (len mine)) " still possible"))
                (each (fn (v) (say (list "    " (%car v) ": " (nth v 1)))) bad)))))
 (define (vm-main ws)
-  (let* ((start (%sys-clock)) (built (run-all (list (list (qx) (quote build) (BIN)) (list (qx) (quote show) (quote image) (quote x.js))))) (img (last-line (nth (nth built 1) 2)))
+  (let* ((start (%sys-clock)) (_ (pack-tested!)) (img (tested (quote js)))
          (files (keep (fn (f) (vm-picked f ws)) (%sys-list (VM-DIR)))) (jobs (map (fn (f) (vm-jobs f img)) files))
          (rs (run-within (app (map (fn (f) (vm-job f img (CALLGRIND) "0-" "print('ok')")) (quote (empty.js empty.lua))) (concat-map (fn (j) j) jobs)) (VM-MS)))
          (vs (vm-verdicts files jobs (drop rs 2) (vm-work (part-in rs 0)) (vm-work (nth rs 1)))) (bad (len (keep (fn (v) (if (%eq? (nth v 1) #t) #f #t)) vs))))
