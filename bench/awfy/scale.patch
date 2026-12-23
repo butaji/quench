@@ -16,13 +16,6 @@
 -    Planner.projection_test(inner_iterations)
 +    Planner.chain_test(inner_iterations * self.scale)
 +    Planner.projection_test(inner_iterations * self.scale)
---- a/hashindextable-53.lua
-+++ b/hashindextable-53.lua
-@@ -0,0 +1,2 @@
-+-- Parse the 5.3 operators only when this module is requested.
-+return assert(load([==[
-@@ -42,0 +45 @@
-+]==]))()
 --- a/havlak.lua
 +++ b/havlak.lua
 @@ -623 +623 @@
@@ -41,20 +34,13 @@
 -
 --- a/list.lua
 +++ b/list.lua
-@@ -44,3 +44,3 @@
--    local result = self:tail(self:make_list(15),
+@@ -54,3 +54,3 @@
+-    local result = self:tak(self:make_list(15),
 -                             self:make_list(10),
 -                             self:make_list(6))
-+    local result = self:tail(self:make_list(15 * self.scale),
++    local result = self:tak(self:make_list(15 * self.scale),
 +                             self:make_list(10 * self.scale),
 +                             self:make_list(6 * self.scale))
---- a/mandelbrot-fn-53.lua
-+++ b/mandelbrot-fn-53.lua
-@@ -0,0 +1,2 @@
-+-- Parse the 5.3 operators only when this module is requested.
-+return assert(load([==[
-@@ -71,0 +74 @@
-+]==]))()
 --- a/mandelbrot.lua
 +++ b/mandelbrot.lua
 @@ -56 +56,2 @@
@@ -72,70 +58,72 @@
 +    return self:verify_result(system:energy(), steps)
 --- a/permute.lua
 +++ b/permute.lua
-@@ -26,0 +27 @@
-+    local size = 6 * self.scale
-@@ -28,2 +29,5 @@
--    self.v = {0, 0, 0, 0, 0, 0}
--    self:permute(6)
+@@ -36,2 +36,6 @@
+-    self.v = {0, 1, 2, 3, 4, 5, 6}
+-    self:permute(7)
++    local size = 7 * self.scale
 +    self.v = {}
 +    for i = 1, size do
-+        self.v[i] = 0
++        self.v[i] = i - 1
 +    end
 +    self:permute(size)
 --- a/queens.lua
 +++ b/queens.lua
-@@ -26,0 +27 @@
+@@ -34 +34,2 @@
+ function queens:benchmark ()
 +    self.board_size = 8 * self.scale
-@@ -39,6 +40,13 @@
--    self.free_rows  = {true, true, true, true, true, true, true, true}
--    self.free_maxs  = {true, true, true, true, true, true, true, true,
--                       true, true, true, true, true, true, true, true}
--    self.free_mins  = {true, true, true, true, true, true, true, true,
--                       true, true, true, true, true, true, true, true}
--    self.queen_rows = {-1,   -1,   -1,   -1,   -1,   -1,   -1,   -1}
-+    local n = self.board_size
-+    self.free_rows  = {}
-+    self.free_maxs  = {}
-+    self.free_mins  = {}
-+    self.queen_rows = {}
-+    for i = 1, n do
-+        self.free_rows[i]  = true
-+        self.queen_rows[i] = -1
+@@ -50 +51,10 @@
++function queens:extend_board ()
++    for i = 9, self.board_size do
++        self.free_rows[i], self.queen_rows[i] = true, -1
 +    end
-+    for i = 1, 2 * n do
-+        self.free_maxs[i] = true
-+        self.free_mins[i] = true
++    for i = 17, 2 * self.board_size do
++        self.free_maxs[i], self.free_mins[i] = true, true
 +    end
-@@ -49 +57,2 @@
++end
++
+ function queens:place_queen (c)
+@@ -52 +62,2 @@
 -    for r = 1, 8 do
 +    local n = self.board_size
 +    for r = 1, n do
-@@ -53 +62 @@
+@@ -56 +67 @@
 -            if c == 8 then
 +            if c == n then
-@@ -66 +75 @@
+@@ -69 +80 @@
 -    return self.free_rows[r] and self.free_maxs[c + r] and self.free_mins[c - r + 8]
 +    return self.free_rows[r] and self.free_maxs[c + r] and self.free_mins[c - r + self.board_size]
-@@ -72 +81 @@
+@@ -75 +86 @@
 -    self.free_mins[c - r + 8] = v
 +    self.free_mins[c - r + self.board_size] = v
+--- a/queens-fn.lua
++++ b/queens-fn.lua
+@@ -11 +11,2 @@
++    if self.board_size > 8 then self:extend_board() end
+     local result = self:place_queen(1)
+--- a/queens-fn-53.lua
++++ b/queens-fn-53.lua
+@@ -8 +8,2 @@
++    if self.board_size > 8 then self:extend_board() end
+     local result = self:place_queen(1)
 --- a/richards.lua
 +++ b/richards.lua
-@@ -107 +107 @@
+@@ -110 +110 @@
 -function IdleTaskDataRecord.new ()
 +function IdleTaskDataRecord.new (count)
-@@ -110 +110 @@
+@@ -113 +113 @@
 -        count   = 10000,
 +        count   = count,
-@@ -280 +280 @@
+@@ -288,3 +288,4 @@
 -function Scheduler.new ()
 +function Scheduler.new (idle_count)
-@@ -281,0 +282 @@
+     local obj = {
 +        idle_count = idle_count,
-@@ -356 +357 @@
+         -- init tracing
+@@ -364 +365 @@
 -                     IdleTaskDataRecord.new(),
 +                     IdleTaskDataRecord.new(self.idle_count),
-@@ -508 +509 @@
+@@ -516 +517 @@
 -    return Scheduler.new():start()
 +    return Scheduler.new(10000 * self.scale):start()
 --- a/sieve.lua
@@ -154,11 +142,12 @@
 +    random.seed = 74755 * self.scale
 --- a/towers.lua
 +++ b/towers.lua
-@@ -30,0 +31 @@
+@@ -44 +44,2 @@
+ function towers:benchmark ()
 +    local disks = 13 * self.scale
-@@ -32 +33 @@
+@@ -46 +47 @@
 -    self:build_tower_at(1, 13)
 +    self:build_tower_at(1, disks)
-@@ -34 +35 @@
+@@ -48 +49 @@
 -    self:move_disks(13, 1, 2)
 +    self:move_disks(disks, 1, 2)
