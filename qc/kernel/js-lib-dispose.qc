@@ -56,7 +56,7 @@
         (else (throw-type (quote not-object)))))
 (sig ds-use (-> (JSValue sym bool JSValue) JSValue))
 (define (ds-use this cls aw v)
-  (begin (ds-add (this-of-class this cls) v aw) v))
+  (let ((o (this-of-class this cls))) (begin (ds-live o) (ds-add o v aw) v)))
 (sig ds-adopt (-> (JSValue sym bool JSValue JSValue) JSValue))
 (define (ds-adopt this cls aw v onDispose)
   (let ((o (this-of-class this cls)))
