@@ -1,6 +1,3 @@
-(sig throw-type (-> (sym) never))
-(sig throw-ref (-> (sym) never))
-(sig throw-range (-> (sym) never))
 (define (js-error-text key)
   (case key
     ((shadowrealm-failed) "ShadowRealm operation failed.") ((not-shadowrealm) "Receiver is not a ShadowRealm.")

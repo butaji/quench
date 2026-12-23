@@ -1,3 +1,10 @@
+(sig dst-ref (-> (Tree Scope sym) (-> (Env) any)))
+(sig dst-put (-> (Tree Scope sym) (-> (Env any (or JSValue nil)) any)))
+(sig dst-elem-node (-> (Tree Scope sym) (-> (Env (-> (Env) (or JSValue nil))) any)))
+(sig dst-elem (-> (Tree (or Tree nil) Scope sym) (-> (Env (-> (Env) (or JSValue nil))) any)))
+(sig dst-step (-> (block) (or JSValue nil)))
+(sig dst-done? (-> (block) bool))
+(sig dst-collect (-> (block) (seq (or JSValue nil))))
 (define (dst-plain-member? t)
   (if (%eq? (kid t 3) 2) #f (if (%eq? (tag (kid t 1)) (quote Super)) #f #t)))
 (define (dst-super-member? t) (if (%eq? (tag t) (quote Member)) (%eq? (tag (kid t 1)) (quote Super)) #f))
@@ -51,6 +58,7 @@
   (if (dst-default-node? p) (dst-elem (kid p 1) (kid p 2) sc mode) (dst-elem p (quote ()) sc mode)))
 
 (define (dst-done? rec) (%eq? (%load rec 2) #t))
+(changes dst-step rec)
 (define (dst-step rec)
   (if (dst-done? rec) (quote ())
       (let ((out (try-run (fn (e) (iter-step rec #f)) (quote ()))))
@@ -107,8 +115,8 @@
 
 (define (cx-pattern p sc mode)
   (cond ((dst-walk-node? p)
-         (cond ((if (%eq? (tag p) (quote ObjPat)) #t (%eq? (tag p) (quote ObjTarget))) (cx-obj-pat (kid p 1) (kid p 2) sc mode))
-               (else (cx-arr-pat (kid p 1) (kid p 2) sc mode))))
+         (cond ((if (%eq? (tag p) (quote ObjPat)) #t (%eq? (tag p) (quote ObjTarget))) (cx-obj-pat (kids p 1) (kid p 2) sc mode))
+               (else (cx-arr-pat (kids p 1) (kid p 2) sc mode))))
         (else (let ((el (dst-elem-node p sc mode))) (fn (env v) (el env (fn (e) v)))))))
 
 (define (tpl-freeze o) (begin (prevent-extensions o) (each (fn (k) (tpl-freeze-key o k)) (own-keys o))))
