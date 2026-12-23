@@ -34,7 +34,7 @@ All three pass as laws today (`qx check law`). Done means **typed Jones optimal*
 - **Shared, not copied.** One `mix`, one analysis engine, one Cranelift printer, one definition of objects, calls, closures, exceptions and coroutines for JS and Lua.
 - **Facts at the edge.** A fact is proven where a value is written and trusted after that. A write that breaks it retires the code that relied on it. No checks while running.
 - **No slow QC.** `qx` refuses any QC its analysis finds slow ([qc/kernel/LAWS.md](qc/kernel/LAWS.md)).
-- **Size limits, shrink only.** About 24,000 lines: Rust 2,000, QC about 22,000 (of it the language-neutral core 3,500). Binary size, startup and memory limits are laws in [qc/qx/quench-limits.qc](qc/qx/quench-limits.kq).
+- **Size limits, shrink only.** About 24,000 lines: Rust 2,000, QC about 22,000 (of it the language-neutral core 3,500). Binary size, startup and memory limits are laws in [qc/qx/quench-limits.qc](qc/qx/quench-limits.qc).
 
 ## Status (22 December 2026)
 
@@ -46,8 +46,8 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 | JavaScript | Parsed by a QC grammar. In the `quench` binary. 54,111 of 54,111 files of test262 pass |
 | Node.js | Run `quench` under the name `node`. Node v22.24.0's own `lib/*.js` (`tests/node`), unchanged, on the bindings in [`node/`](node): about 3,300 lines. No TLS, RSA/EC keys, HTTP/2 or native addons; a `Worker` is a process, so it shares no memory |
 | `quench` (Lua) | 10.3 MB as `qx build` writes it (5.2 MB stripped), 5.1M instructions and 12.9 MB peak memory to start an empty script (commit 06511c8b83) |
-| Speed | Lua on 13 AWFY programs, JIT on: 0.4 to 2.5 times the CPU time of `lua5.4`, geometric mean 1.04; best storage, permute and sieve, worst deltablue, cd and mandelbrot. CPU of the program itself: the compiler beside it is not counted (best of 2 runs, commit 51cde748f0) |
-| Code | Rust 3,904 lines, QC 50,141 lines, both shrinking to the limits |
+| Speed | Lua on 13 AWFY programs, JIT on: 0.37 to 1.70 times the CPU time of `lua5.4`, geometric mean 0.83; best storage, queens and list, worst deltablue, cd and json. CPU of the program itself: the compiler beside it is not counted (best of 3 runs, commit ab2a49cad0) |
+| Code | Rust 2,553 lines, QC 44,597 lines, both shrinking to the limits |
 
 WebAssembly and AOT executables come later.
 
@@ -59,16 +59,16 @@ WebAssembly and AOT executables come later.
 
 | Program | JS ms | TS ms | Gain | CPU gain |
 | --- | --- | --- | --- | --- |
-| mandelbrot | 318 | 205 | 1.55 | 1.51 |
-| spring | 527 | 389 | 1.35 | 1.43 |
-| spectral | 516 | 427 | 1.21 | 1.19 |
-| rays | 867 | 764 | 1.14 | 1.20 |
-| matmul | 631 | 570 | 1.11 | 1.10 |
-| nbody | 1001 | 911 | 1.10 | 1.15 |
-| sieve | 861 | 847 | 1.02 | 1.02 |
-| geometric mean | | | 1.20 | 1.22 |
+| mandelbrot | 291 | 213 | 1.37 | 1.40 |
+| spring | 427 | 316 | 1.35 | 1.53 |
+| spectral | 398 | 324 | 1.23 | 1.22 |
+| rays | 685 | 611 | 1.12 | 1.18 |
+| nbody | 752 | 709 | 1.06 | 1.09 |
+| matmul | 529 | 516 | 1.03 | 1.03 |
+| sieve | 644 | 658 | 0.98 | 1.00 |
+| geometric mean | | | 1.15 | 1.20 |
 
-Medians of 5 runs on 4 shared cores: `python3 bench/ts_gain.py --runs 5`. With `--no-jit` types change nothing measurable.
+Medians of 15 runs on 4 shared cores: `python3 bench/ts_gain.py --runs 15`. sieve has no floats, so types change nothing there. With `--no-jit` types change nothing measurable.
 
 ## Build
 
@@ -113,7 +113,7 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 | [`node/`](node) | What Node's C++ gives to its JavaScript, in plain JS over one system call: files, sockets, processes, parsers, codecs, hashes. `facts.mjs` reads every number, name and option from Node's sources and the system's headers |
 | [`src/`](src) | Rust: the seeds, the kernel (reader, bytecode VM, memory, system calls), the Cranelift binding |
 | [`tests/`](tests) | The Lua suite, test262 and Node's sources |
-| [`bench/`](bench) | AWFY in Lua, primitives, the JetStream harness, TypeScript against its erased JS |
+| [`bench/`](bench) | AWFY in Lua (`bench/awfy/bundle` writes the programs to `target/awfy`), primitives, the JetStream harness, TypeScript against its erased JS |
 
 ## Contributing
 
