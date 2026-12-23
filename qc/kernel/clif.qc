@@ -18,7 +18,7 @@
 (define (head? t s) (if (pair? t) (%eq? (%car t) s) 0))
 (define (op? s) (if (sym? s) (%eq (%symbyte s 0) 37) 0))
 
-(cells NCTR CK NSYMS NFOBJ IN-MAIN OPEN TYPED PAUSES STATE TABLE NUMS-SIZE)
+(cells NCTR CK NSYMS NFOBJ IN-MAIN OPEN TYPED PAUSES STATE TABLE LOOP-FRAMED NUMS-SIZE)
 (cells FMARK CUR-TOP CUR-SELF LOOP-HEAD LOOP-NAME INIT-NAME NAMES-SIZE)
 (cells FUNCS BLOCKS CUR CUR-HEAD CODES SYMS CODES-SIZE)
 (cells GORDER FNAMES GNAMES LOOP-RAWN LISTS-SIZE)
@@ -526,7 +526,8 @@
 (define (call-tail cx f es)
   (let ((fv (atom-val cx f)))
     (if (%eq? (direct-code cx f (len es)) (name-at cx LOOP-NAME))
-        (emit! cx (list (quote jump) (%cons (name-at cx LOOP-HEAD) (%cons fv (loop-args cx es (%load cx LOOP-FLAGS))))))
+        (let ((as (loop-args cx es (%load cx LOOP-FLAGS))))
+          (begin (if (%eq (num-at cx LOOP-FRAMED) 1) 0 (frame-leave! cx)) (emit! cx (list (quote jump) (%cons (name-at cx LOOP-HEAD) (%cons fv as))))))
         (let ((as (map (fn (a) (atom-val cx a)) es)))
           (let ((code (call-code cx f fv (len as))))
             (begin (frame-leave! cx) (at! cx (quote call))

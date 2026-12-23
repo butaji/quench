@@ -118,6 +118,7 @@
 (sig used-list (-> ((seq Expr) (seq sym) (seq sym)) (seq sym)))
 (sig raw-params (-> (PCx sym (seq sym) Expr) (seq sym)))
 (sig loops? (-> (PCx Expr sym int) int))
+(sig loops-dry? (-> (PCx Expr sym int) int))
 (sig const-term? (-> (Expr) int))
 (sig quoted-kind-e (-> (Expr) int))
 (sig gstore-name (-> (Expr) sym))

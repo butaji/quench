@@ -371,7 +371,8 @@
              (flags! (map (fn (p) (if (mem? p (names-at cx LOOP-RAWN)) 1 0)) ps))
              (code! CUR-HEAD (list (quote block) (quote entry) params))
              (words-have! cx given (param-facts cx ps)) (frame! (NoSlots (quote ()))) (name! CUR-SELF self)
-             (if (loops? cx rb name (len ps)) (frame-open! cx names (minus (%cons self ps) (names-at cx LOOP-RAWN)) rb) 0)
+             (num! LOOP-FRAMED (if (loops? cx rb name (len ps)) (if (loops-dry? cx rb name (len ps)) 0 1) 0))
+             (if (%eq (num-at cx LOOP-FRAMED) 1) (frame-open! cx names (minus (%cons self ps) (names-at cx LOOP-RAWN)) rb) 0)
              (name! LOOP-HEAD (label! cx (quote loop))) (name! LOOP-NAME name)
              (emit! cx (list (quote jump) (%cons (name-at cx LOOP-HEAD) (entry-args cx params (%cons 0 (%load cx LOOP-FLAGS))))))
              (start! cx (name-at cx LOOP-HEAD) (%cons self cps) 0)
@@ -386,6 +387,12 @@
   (match t
     ((Let _ b) (loops? cx b name n))
     ((If _ a o) (if (loops? cx a name n) 1 (loops? cx o name n)))
+    ((Apply f es) (%eq? (direct-code cx f (len es)) name))
+    (else 0)))
+(define (loops-dry? cx t name n)
+  (match t
+    ((Let bs b) (if (any-gc? cx bs) 0 (loops-dry? cx b name n)))
+    ((If _ a o) (if (loops-dry? cx a name n) 1 (loops-dry? cx o name n)))
     ((Apply f es) (%eq? (direct-code cx f (len es)) name))
     (else 0)))
 (define (map-i f xs i) (if (%null? xs) 0 (begin (f (%car xs) i) (map-i f (%cdr xs) (%add i 1)))))
@@ -440,7 +447,7 @@
 (define (printer-context st tab init m)
   (let ((cx (%alloc FIELDS)))
     (begin
-      (%store cx NUMS (block-from (list 0 0 0 0 0 m (if (%eq m TYPED-WORLD) 1 0) 0 st tab)))
+      (%store cx NUMS (block-from (list 0 0 0 0 0 m (if (%eq m TYPED-WORLD) 1 0) 0 st tab 0)))
       (%store cx NAMES (block-from (list (quote %n) init (quote none) (quote none) (quote none) init)))
       (%store cx CODE (block-from (quote (() () () () () ()))))
       (%store cx LISTS (block-from (quote (() () () ()))))

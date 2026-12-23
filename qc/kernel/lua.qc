@@ -302,7 +302,7 @@
   (let ((o (cx of sc)) (name (const-str n sc)) (as (cx-list args sc cxm)) (rec (%cons (quote method) n))
         (od (site-at line of sc)) (c (key-cache)))
     (let ((s (%cons (pos-at line sc) rec)) (this (call-this line rec sc)))
-      (fn (env) (let ((ov (o env))) (call-desc (field-get c ov name od) (this env) (%cons ov (as env)) s))))))
+      (fn (env) (let ((ov (o env))) (call-desc (method-get c ov name od) (this env) (%cons ov (as env)) s))))))
 (define (cx-index of key line sc)
   (let ((o (operand of sc)) (d (site-at line of sc)))
     (match key
