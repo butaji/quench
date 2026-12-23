@@ -56,7 +56,7 @@
 (define (co-run-go c args)
   (let* ((r (%seg-ask)) (p (%load r R-PROG)) (nest (%load p S-NEST)) (prev (%load r R-CO)) (go (co-step c args)))
     (begin (co-set! prev (quote normal)) (co-set! c (quote running)) (%store c CO-FRESH #f) (%store p S-NEST (%add nest 1))
-           (let ((o (%seg-bind (rec-new p c XP-NONE (%load r R-DEPTH) (quote ()) (quote ()) (quote ()) NO-XFER) (fn (u) (go)))))
+           (let ((o (%seg-bind (rec-new p c XP-NONE (%load r R-DEPTH) (quote ()) (quote ()) (quote ()) (xfer-new (quote ()))) (fn (u) (go)))))
              (begin (%store p S-NEST nest) (co-set! prev (quote running)) (co-finish c o))))))
 (define (co-finish c r)
   (cond ((%eq? (%car r) YIELD)
