@@ -2,7 +2,7 @@
 (define (types-jobs w r term)
   (let ((path (types-path w r))) (if (< 0 (%sys-mtime path)) (quote ()) (list (alone-job w r (term) (fn (ls) (memo-done! path (fn (tmp) (%sys-write tmp (cat (map (fn (l) (cat (list l (nl)))) ls)))))))))))
 (define (typed-list w) (let ((r (typed-recipe w))) (begin (jobs-run! (types-jobs w r (fn () (realize r)))) (read-text (types-path w r)))))
-(define (judge-jobs! w) (let ((r (typed-recipe w))) (let ((t (realize r))) (jobs-run! (append (types-jobs w r (fn () t)) (given-jobs r))))))
+(define (judge-jobs! w) (let ((r (typed-recipe w))) (match (realize-in (later-recipe r) (quote ()) (PROGRAM-SLOTS)) ((Real t n) (jobs-run! (append (later-jobs r (quote ()) (above n)) (append (types-jobs w r (fn () t)) (given-jobs r))))))))
 (define (untyped-in w) (keep non-blank? (lines-of (typed-list w))))
 (define (judged! w)
   (let* ((_ (judge-jobs! w)) (ls (untyped-in w)) (gs (given-list w)))
