@@ -87,7 +87,7 @@
      (gc-set S-GCS (%add 1 (gc-st S-GCS))))))
 (gc-regs
  (fn (rl rt top lo fr lines e)
-   (let ((t (gc-words rl (%sub rt 8) top lo fr lines e)) (pl (%word (%sub rl 16))))
+   (let ((t (gc-words rl (%sub rt 8) top lo fr lines e)) (sz (gc-set S-LIVE (%add (gc-st S-LIVE) (%add (%sub rt rl) SEG-TOUCH)))) (pl (%word (%sub rl 16))))
      (if (%eq pl 0) t (gc-regs pl (%word (%sub rl 8)) t lo fr lines e)))))
 (gc-zero (fn (l end) (if (%lt l end) (let ((z (%poke l 0.0))) (gc-zero (%add l 8) end)) 0)))
 (gc-slots (fn (from to top lo fr lines e) (gc-words (gc-st from) (%sub (gc-st to) 8) top lo fr lines e)))

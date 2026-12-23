@@ -387,7 +387,7 @@ const SEG_REGS: usize = 32 << 20;
 const SEG_PAGE: usize = 64 << 10;
 const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
 // What a segment really touches: its top frame, its first roots page and the stack pages a body uses.
-const SEG_TOUCH: u64 = 32 << 10;
+const SEG_TOUCH: u64 = super::mem::layout("SEG-TOUCH");
 
 #[derive(Clone, Copy)]
 enum Out { Run, Value(u64), Exit(u64), Suspend(u64, u64) }

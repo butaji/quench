@@ -306,9 +306,7 @@
             (begin (judged! (cat (list "x." (%sys-text (lang-of f))))) (say-value (value-of (quote native) (%cons (main-image (%sys-text (lang-of f))) ws) 0)))))))
 
 (define (cmd-build ws)
-  (let* ((t0 (%sys-clock)) (both (if (%null? ws) #f (%eq? (%car ws) "--with-js")))
-         (args (if both (%cdr ws) ws)) (langs (if both (quote (("lua" "lua") ("js mjs" "js"))) (quote (("lua" "lua")))))
-         (o (if (%null? args) (in-root "target/quench") (%car args))))
+  (let* ((t0 (%sys-clock)) (langs (quote (("lua" "lua") ("js mjs" "js")))) (o (if (%null? ws) (in-root "target/quench") (%car ws))))
     (begin (each (fn (l) (judged! (%symcat "x." (%car (%cdr l))))) langs) (let ((r (%sys-pack o (cat (list (dir-of (EXE)) "quench")) (map (fn (l) (list (%car l) (main-image (%car (%cdr l))))) langs)))) (if (%eq? r 0) 0 (fail (%sys-text r))))
            (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
 (define (dir-of p) (let cut ((i (- (%byte-len p) 1))) (if (< i 0) "" (if (= (%symbyte p i) 47) (%slice p 0 (+ i 1)) (cut (- i 1))))))
