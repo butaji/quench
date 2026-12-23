@@ -17,8 +17,6 @@
 (define (dtf-f-ms s) (match s ((DtfFields _ _ _ _ _ _ _ v _ _ _ _ _) v)))
 (sig dtf-f-era (-> (DtfFields) (or sym nil)))
 (define (dtf-f-era s) (match s ((DtfFields _ _ _ _ _ _ _ _ v _ _ _ _) v)))
-(sig dtf-f-key (-> (DtfFields) (or sym nil)))
-(define (dtf-f-key s) (match s ((DtfFields _ _ _ _ _ _ _ _ _ v _ _ _) v)))
 (sig dtf-f-leap (-> (DtfFields) bool))
 (define (dtf-f-leap s) (match s ((DtfFields _ _ _ _ _ _ _ _ _ _ v _ _) v)))
 (sig dtf-f-t (-> (DtfFields) int))

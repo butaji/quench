@@ -1,4 +1,3 @@
-(define (cddr x) (%cdr (%cdr x)))
 (define (branch! cx v th el)
   (let ((c (let ((b (if (sym? v) (tab-get (words-in cx BOOLS) v) 0))) (if b (%cdr b) (truth cx v)))))
     (emit! cx (list (quote brif) c (list th) (list el)))))

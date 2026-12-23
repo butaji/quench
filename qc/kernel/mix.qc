@@ -64,4 +64,3 @@
 (define (mix term division) (spec-with unwatched (bta term (heads division)) division))
 (define (mix-reversed term division) (let ((ann (bta term (heads division)))) (%car (spec-owned (cadddr ann) unwatched (fn (st) (spec-rounds st ann division 1))))))
 (define (mix-extern term division) (spec-with unwatched (bta-extern term (heads division)) division))
-(define (mix-lined term division) (spec-lined (bta-extern term (heads division)) division))

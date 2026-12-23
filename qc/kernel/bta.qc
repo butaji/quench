@@ -34,7 +34,6 @@
 (define (force-site fx s)
   (if (set-bit fx s FORCED)
       (begin (force fx (rd fx (%load (%load fx AVS) A1) s)) (force fx (rd fx (%load (%load fx AVS) A2) s)) (if (bit? fx s BLK) (upd fx A1 s DYN) 0)) 0))
-(define (av-eq a b) (if (%eq (%car a) (%car b)) (if (equal? (cadr a) (cadr b)) (if (equal? (caddr a) (caddr b)) (%eq (cadddr a) (cadddr b)) 0) 0) 0))
 (define (av-in? a b)
   (if (if (%lt (%car b) (%car a)) 1 (%lt (cadddr a) (cadddr b))) 0
       (if (covered? (cadr a) (cadr b)) (covered? (caddr a) (caddr b)) 0)))

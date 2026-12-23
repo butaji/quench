@@ -172,7 +172,6 @@
             (if (%eq? (name-of (kid (kid s 1) 1)) (%symbytes (quote (117 115 101 32 115 116 114 105 99 116)))) #t (use-strict? (%cdr ss)))
             #f))))
 (define (boundary-tag? h) (case h ((FuncExpr FuncDecl Arrow Class) #t) (else #f)))
-(define (boundary-node? e) (let ((h (%car e))) (if (sym? h) (boundary-tag? h) #f)))
 (sig inner-walk (-> (Tree Truth WordSet) WordSet))
 (define (inner-walk e nested t)
   (if (pair? e)

@@ -20,7 +20,6 @@
     (if (%null? ls) 0
         (fail (cat (refused ls (cat (list "ill-typed QC refused (types and effects, not checks):" (said-names ws) " have " (itos (len-from ls 0)) " places without a proven type or with a write into a block that belongs to somebody else. Return a new block, or, only where a running program's own data changes, declare it before the function: (changes FUNCTION PARAMETER). qx show alone " (text-in ws 0) " lists them all, the first are:"))))))))
 (define (runtime-of w) (concat-map (fn (l) (case (%car l) ((lua) (list "x.lua" "lua-parser")) ((js) (list "x.js" "js-parser")) (else (quote ())))) (langs-of w)))
-(define (runtime-programs ws) (concat-map runtime-of ws))
 (define (file-programs ws) (concat (map (fn (w) (if (ends? ".qc" w) (if (tree-file? w) (list w) (quote ())) (runtime-of w))) ws)))
 (define (tree-file? w) (if (%null? (%sys-list w)) (if (= (%symbyte w 0) 47) (= (%find w (cat (list (ROOT) "/")) 0) 0) #t) #f))
 (define (command-programs c ws)

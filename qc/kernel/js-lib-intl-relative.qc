@@ -5,8 +5,6 @@
 (define (rtf-slots o) (if (cls? o (quote intl-relative-time-format)) (obj-data o) (throw-type (quote incompatible-receiver))))
 (sig rel-locale (-> (RelSlots) sym))
 (define (rel-locale s) (match s ((RelSlots v _ _ _ _ _) v)))
-(sig rel-nu (-> (RelSlots) sym))
-(define (rel-nu s) (match s ((RelSlots _ v _ _ _ _) v)))
 (sig rel-style (-> (RelSlots) sym))
 (define (rel-style s) (match s ((RelSlots _ _ v _ _ _) v)))
 (sig rel-numeric (-> (RelSlots) sym))

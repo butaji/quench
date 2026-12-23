@@ -271,8 +271,6 @@
 (define (push-verdict parts)
   (let ((bad (map (fn (p) (%car p)) (keep (fn (p) (not (= (%cdr p) 0))) parts))))
     (if (%null? bad) (begin (say (list "check: PASS\n")) 0) (begin (say (%cons "check: FAIL in" (app bad (list "\n")))) 1))))
-(sig zero-main (-> () int))
-(define (zero-main) (let ((n (%sys-run (list (list (qx) (quote show) (quote zero))) 300000))) (zero-said (if (< 0 n) (ran-at 0) (Ran -1 0 "" "" 0)))))
 (sig zero-board (-> ((seq (seq int))) (seq sym)))
 (define (zero-board ls) (if (%null? ls) ls (let ((l (text (%car ls)))) (if (has-text? " files done" l) (%cons l (%cons "\n" (zero-board (%cdr ls)))) (zero-board (%cdr ls))))))
 (sig zero-said (-> (Ran) int))

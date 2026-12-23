@@ -34,8 +34,6 @@
 (define (ee-loop cx) (match cx ((Early a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13) (Early a0 a1 a2 a3 a4 a5 a6 1 1 a9 a10 a11 a12 a13))))
 (sig ee-in-switch (-> (Early) Early))
 (define (ee-in-switch cx) (match cx ((Early a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13) (Early a0 a1 a2 a3 a4 a5 a6 1 a8 a9 a10 a11 a12 a13))))
-(sig ee-with-super (-> (Early int int) Early))
-(define (ee-with-super cx prop call) (match cx ((Early a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13) (Early a0 a1 prop call a4 a5 a6 a7 a8 a9 a10 a11 a12 a13))))
 (sig ee-with-privs (-> (Early (seq sym)) Early))
 (define (ee-with-privs cx names) (match cx ((Early a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13) (Early a0 a1 a2 a3 a4 (%cons names a5) a6 a7 a8 a9 a10 a11 a12 a13))))
 
