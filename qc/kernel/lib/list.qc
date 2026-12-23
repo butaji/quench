@@ -14,6 +14,7 @@
 (define (rev xs) (rev-onto xs (quote ())))
 (define (app xs ys) (if (pair? xs) (%cons (%car xs) (app (%cdr xs) ys)) ys))
 (define (zip xs ys) (if (if (pair? xs) (pair? ys) #f) (%cons (%cons (%car xs) (%car ys)) (zip (%cdr xs) (%cdr ys))) (quote ())))
+(define (map2 f xs ys) (if (if (pair? xs) (pair? ys) #f) (let ((y (f (%car xs) (%car ys)))) (%cons y (map2 f (%cdr xs) (%cdr ys)))) (quote ())))
 (define (map f xs) (if (pair? xs) (let ((y (f (%car xs)))) (%cons y (map f (%cdr xs)))) (quote ())))
 (define (concat-map f xs) (if (pair? xs) (app (f (%car xs)) (concat-map f (%cdr xs))) (quote ())))
 (define (keep p xs) (if (pair? xs) (let ((x (%car xs))) (if (p x) (%cons x (keep p (%cdr xs))) (keep p (%cdr xs)))) (quote ())))
