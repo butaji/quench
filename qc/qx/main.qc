@@ -397,7 +397,7 @@
       ((tree) (show-data (value-of (quote bc) (quoted (file-tree! lang file 2)) 3)))
       ((qc) (show-data (value-of (quote bc) (quoted (file-term! lang pre file args)) 7)))
       ((free) (show-data (value-of (quote bc) (quoted (free-term file)) 7)))
-      ((facts) (say (list (facts lang))))
+      ((analysis) (say (list (facts lang))))
       ((maker) (say (list (maker-image))))
       ((compiler) (say (list (compiler lang))))
       ((compiler-image) (say (list (compiler-image lang))))

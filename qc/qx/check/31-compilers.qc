@@ -18,7 +18,7 @@
 (define (input names app) (%sys-show (map (fn (p) (list (%car p) (kid (%cdr p) 1))) (zip names (kids-from app 1)))))
 (define (residual? got) (if (if (%eq? (%slice got 0 5) "(let ") #t (%eq? (%slice got 0 6) "((let ")) #t (shorten got)))
 (define (JS-PROGRAM) (quote tests/js-forms.js))
-(define (facts-job file) (list (qx) (quote show) (quote facts) file))
+(define (facts-job file) (list (qx) (quote show) (quote analysis) file))
 (define (facts-text o)
   (let ((t (%sys-read (text (line (bytes o)))))) (if (%null? t) (begin (say (list (quote "no facts: ") o)) (%exit 1)) (%sys-text t))))
 (define (laws-subject)
