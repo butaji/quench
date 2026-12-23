@@ -20,7 +20,7 @@
         (else TM-THREAD)))
 (define (meta-table v) (-> (Value) (or nil LuaTable))
   (if (block? v) (%load v T-META) (let ((mt (get-own (%load (prog) S-TYPE-MTS) (type-slot v)))) (if (block? mt) mt (quote ())))))
-(define (meta-of v ev) (-> (Value sym) Value) (let ((mt (meta-table v))) (if (%null? mt) (quote ()) (get-own mt ev))))
+(define (meta-of v ev) (-> (Value sym) Value) (let ((mt (meta-table v))) (if (%null? mt) (quote ()) (hash-get mt ev))))
 (define (meta2 x y ev) (-> (Value Value sym) Value) (let ((h (meta-of x ev))) (if (%null? h) (meta-of y ev) h)))
 (define (meta-name ev) (%slice ev 2 (%byte-len ev)))
 (define (meta-site ev s) (%cons (%car s) (%cons (quote metamethod) (meta-name ev))))

@@ -82,7 +82,7 @@
   (let ((v (nth xs 0)))
     (cond ((ud? v) (want-error xs 0 "rawlen" "table or string" this)) ((block? v) (%load v T-N)) ((str? v) (%byte-len v)) (else (want-error xs 0 "rawlen" "table or string" this)))))
 (define (lib-getmetatable xs this) (-> ((seq Value) (seq Level)) Value)
-  (let* ((mt (meta-table (want-any xs 0 "getmetatable" this))) (p (if (%null? mt) mt (get-own mt (quote __metatable)))))
+  (let* ((mt (meta-table (want-any xs 0 "getmetatable" this))) (p (if (%null? mt) mt (hash-get mt (quote __metatable)))))
     (if (%null? p) mt p)))
 (define (want-meta xs this) (-> ((seq Value) (seq Level)) (or nil LuaTable))
   (let ((mt (nth xs 1))) (cond ((block? mt) mt) ((if (%null? mt) (%lt 1 (len xs)) #f) (quote ())) (else (want-error xs 1 "setmetatable" "nil or table" this)))))
