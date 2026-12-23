@@ -41,6 +41,33 @@ Object.defineProperty(grandparent, "x", {
 });
 leaf.y = 11;
 check(leaf, 11);
+if (leaf.x !== 11) throw Error("inherited receiver");
+let order = "";
+const methodReceiver = Object.create({
+  get invoke() {
+    if (this !== methodReceiver) throw Error("getter receiver");
+    order += "g";
+    return function (arg) {
+      if (this !== methodReceiver || arg !== 7) throw Error("method receiver");
+      order += "m";
+    };
+  }
+});
+function receiver() { order += "r"; return methodReceiver; }
+receiver().invoke((order += "a", 7));
+if (order !== "rgam") throw Error("method evaluation order");
+let gets = 0;
+const watched = new Proxy({}, {
+  get(target, key, recv) {
+    if (key !== "invoke" || recv !== watched) throw Error("proxy receiver");
+    gets++;
+    return function () { return this; };
+  }
+});
+if (watched?.invoke() !== watched || gets !== 1) throw Error("optional call");
+for (let i = 0; i < 2; i++) {
+  if (watched.invoke() !== watched || gets !== i + 2) throw Error("repeated call");
+}
 Object.setPrototypeOf(parent, {x: 12});
 check(leaf, 12);
 check(3, undefined);
@@ -49,6 +76,7 @@ Object.defineProperty(Number.prototype, "x", {
   configurable: true,
   get() { "use strict"; return this; }
 });
+if ((3).x !== 3) throw Error("primitive receiver");
 check(3, 3);
 check(leaf, 12);
 check(4, 4);
