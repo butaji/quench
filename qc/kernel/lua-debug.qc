@@ -458,7 +458,7 @@
 (define (frame-call-fn f run env this n a b c more)
   (let ((r (%seg-ask)) (fr (frame-new)) (out (Pending (quote ()))))
     (begin (%store fr FRAME-FN f)
-             (within (rec-debug r (%cons fr (%load r R-FRAMES)) (%load r R-C-FNS) (%load r R-XFER)) (fn () (begin (%store out 0 (run env this n a b c more)) (quote ()))))
+             (within (rec-debug r (%cons fr (%load r R-FRAMES)) (%load r R-C-FNS) (%load r R-XFER)) (fn () (begin (run env this n a b c more) (%store out 0 (%load (prog) S-PENDING)) (quote ()))))
              (%load out 0))))
 (changes locals-note! frames)
 (define (locals-note! acts env)
