@@ -3,7 +3,7 @@
   (let ((links (links-of rows)))
     (fn (unit next)
       (let ((code (spec table (map2 list2 names unit))))
-        (if (head-is? code (quote mix-error)) (quote ()) (entered lower (list (quote world) (rows-named links (names-in code (quote ())) (quote ())) code) next (next)))))))
+        (if (head-is? code (quote mix-error)) (quote ()) (entered lower (world-of links code) next (next)))))))
 (define (entered lower program next at)
   (let ((low (lower program (%state) at "")))
     (cond ((head-is? low (quote clif-error)) (quote ())) ((%eq at (next)) (%sys-emit low)) (else (entered lower program next (next))))))
@@ -34,3 +34,4 @@
 (sig names-in (-> (data (seq sym)) (seq sym)))
 (define (names-in t acc)
   (cond ((sym? t) (%cons t acc)) ((not (pair? t)) acc) ((%eq? (%car t) (quote quote)) acc) (else (names-in (%cdr t) (names-in (%car t) acc)))))
+(define (world-of links code) (list (quote world) (rows-named links (names-in code (quote ())) (quote ())) code))

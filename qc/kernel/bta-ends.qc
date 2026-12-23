@@ -151,3 +151,7 @@
     (go (list name))))
 (define (none-of? allocs e) (%null? (mentions allocs e (quote ()))))
 (define (fixed-init? allocs v) (if (pair? v) (if (%eq? (%car v) (quote fn)) 1 (if (%eq? (%car v) (quote quote)) 1 (none-of? allocs v))) (none-of? allocs v)))
+(define (offset-named rows t)
+  (cond ((sym? t) (offset-among rows t)) ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
+        (else (%cons (offset-named rows (%car t)) (offset-named rows (%cdr t))))))
+(define (offset-among rows x) (if (%null? rows) x (if (%eq? (%car (%car rows)) x) (cadr (%car rows)) (offset-among (%cdr rows) x))))
