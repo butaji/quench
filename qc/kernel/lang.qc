@@ -139,6 +139,7 @@
          (t (if (if (%lt (shape-count s) SHAPE-MAX) (%eq? (%kind k) (quote sym)) #f) (shape-add s k 0 (quote ())) (quote ()))))
     (if (%null? t) (dict-set (to-dict o) k v)
         (begin (slot-put (slots-room o (shape-count s)) (shape-count s) v) (obj-shape-put o t)))))
+(define (max-of a b) (if (%lt a b) b a))
 (define (slots-room o n)
   (let ((b (%load o T-SLOTS)))
     (if (%lt n (%len b)) b

@@ -128,7 +128,6 @@
 (define (cells-in? xs)
   (cond ((%null? xs) #f) ((keeps-cells? (%car xs)) #t)
         ((%eq? (%kind (%cdr xs)) (quote list)) (cells-in? (%cdr xs))) (else #f)))
-(define (max-of a b) (if (%lt a b) b a))
 (sig block-size (-> ((seq Stmt) int int) int))
 (define (block-size ss k m)
   (if (%null? ss) (max-of m k)
