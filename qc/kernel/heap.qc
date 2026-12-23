@@ -231,7 +231,8 @@
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes))) (gc-set S-BUDGET bytes))))
 (heap-on-ready! (fn (f) (gc-set S-HOOK f)))
 (heap-finalize! (fn (o) (gc-set S-FIN-NEW (%cons o (gc-held S-FIN-NEW)))))
-(heap-ready! (fn () (let ((r (gc-held S-FIN-READY)) (z (gc-set S-FIN-READY (quote ())))) r)))
+(gc-fins (fn () (%peek (gc-at S-FIN-READY))))
+(heap-ready! (fn () (let ((r (gc-fins)) (z (gc-set S-FIN-READY (quote ())))) r)))
 (gc-put! (fn (c i v) (%poke (%add (%addr c) (%shl i 3)) v)))
 (gc-pair? (fn (l) (%eq? (%kind l) (quote list))))
 (gc-fin-scan
