@@ -23,5 +23,5 @@
     (if (%null? s) (%symcat "cannot read " seed)
         (let ((parts (pack-entries (%byte-len s) (pack-page) programs "")) (tmp (%symcat out ".tmp")))
           (cond ((pack-failed? parts) (%symcat "cannot read " parts))
-                ((%eq? (%sys-write tmp (%symbytes (%cons s parts))) 0) (begin (%sys-run (list (list "chmod" "755" tmp)) 10000) (if (file-rename! tmp out) 0 (%symcat "cannot write " out))))
+                ((%eq? (%sys-write tmp (%symbytes (%cons s parts))) 0) (begin (%sys-run (list (list "chmod" "755" tmp)) 10000) (if (%sys-rename tmp out) 0 (%symcat "cannot write " out))))
                 (else (%symcat "cannot write " tmp)))))))

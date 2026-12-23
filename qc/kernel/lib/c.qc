@@ -1,8 +1,0 @@
-(sig c-call (-> (sym (seq (or sym int))) int))
-(define (c-call name args) (%sys-call name args))
-(sig c-text (-> (sym) sym))
-(define (c-text s) (%symcat s (%bytes-new 1)))
-(sig file-remove! (-> (sym) bool))
-(define (file-remove! f) (if (%eq? (c-call (quote unlink) (%cons (c-text f) (quote ()))) 0) #t #f))
-(sig file-rename! (-> (sym sym) bool))
-(define (file-rename! from to) (if (%eq? (c-call (quote rename) (%cons (c-text from) (%cons (c-text to) (quote ())))) 0) #t #f))

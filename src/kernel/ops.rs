@@ -100,12 +100,15 @@ pub const OPS: &[(&str, OpFn)] = &[
         super::sys::set_args(&super::items(a[0]).into_iter().map(super::show).collect::<Vec<_>>());
         Ok(W::ZERO)
     }),
+    ("%sys-cd", |_, a| Ok(super::sys::yes(std::env::set_current_dir(super::sys::arg(a, 0)).is_ok()))),
     ("%sys-env", |m, a| std::env::var(super::show(a[0])).map_or(Ok(W::NIL), |v| m.alloc_str(v.as_bytes()))),
     ("%sys-out", super::sys::out),
     ("%sys-load", super::sys::load),
     ("%sys-mtime", |m, a| m.mk_int(std::fs::metadata(super::sys::arg(a, 0)).and_then(|md| md.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(-1, |d| d.as_millis() as i64))),
     ("%sys-save", super::sys::save),
+    ("%sys-remove", |_, a| Ok(super::sys::yes(std::fs::remove_file(super::sys::arg(a, 0)).is_ok()))),
     ("%sys-allocated", |m, _| m.mk_int(super::allocated_words() as i64)),
+    ("%sys-lock", super::sys::lock),
     ("%sys-link", |_, a| super::native::link(&super::sys::arg(a, 0)).map_err(Fault::Error)),
     ("%sys-emit", |m, a| super::native::emit(m, a[0]).map_err(Fault::Error)),
     ("%sys-beside", |_, a| Ok(super::sys::yes(super::native::beside(a[0]).is_ok()))),
@@ -113,17 +116,8 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-asked", super::sys::asked),
     ("%sys-told", |_, _| Ok(W::uint(super::native::told().unwrap_or(1)))),
     ("%sys-keep", |m, a| { m.keep_str(sym(m, a[0])?, W::ptr(int(m, a[1])? as u64)); Ok(a[0]) }),
-    // A C function by its name; its result is a C int. A text it takes ends in a zero byte unless its length goes with it.
-    ("%sys-call", |m, a| {
-        let mut v = [0; 5];
-        for (v, x) in v.iter_mut().zip(super::items(a[1])) { *v = if m.is(x, K_STR) { mem::str_bytes(x).as_ptr() as i64 } else { int(m, x)? } }
-        let f: *const libc::c_void = match sym(m, a[0])? {
-            b"unlink" => libc::unlink as _, b"rename" => libc::rename as _, b"chdir" => libc::chdir as _, b"open" => libc::open as _, b"flock" => libc::flock as _,
-            b"socket" => libc::socket as _, b"setsockopt" => libc::setsockopt as _, b"bind" => libc::bind as _, b"listen" => libc::listen as _, b"accept" => libc::accept as _,
-            b"poll" => libc::poll as _, b"read" => libc::read as _, b"send" => libc::send as _, _ => libc::close as _,
-        };
-        m.mk_int(i64::from(unsafe { std::mem::transmute::<*const libc::c_void, extern "C" fn(i64, i64, i64, i64, i64) -> i32>(f)(v[0], v[1], v[2], v[3], v[4]) }))
-    }),
+    ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
+    ("%sys-call", |m, a| super::sys::call(m, a)),
     ("%clock", |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
     ("%peek", |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
     ("%word", |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),

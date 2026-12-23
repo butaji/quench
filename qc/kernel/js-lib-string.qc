@@ -214,7 +214,7 @@
            (if (if (= c 237) (within? (%symbyte s (+ p 1)) 160 175) 0)
                (if (= (sp-pair-end s p (+ p 3)) (+ p 6)) (sp-wf-go s (+ p 6)) 0) 0))
           (else (sp-wf-go s (+ p (u16-bw c)))))))
-(define (sp-to-well-formed s) (tjoin (rev-onto (sp-wf-pieces s 0 (quote ())) (quote ())) EMPTY))
+(define (sp-to-well-formed s) (if (= (sp-wf-go s 0) 1) s (tjoin (rev-onto (sp-wf-pieces s 0 (quote ())) (quote ())) EMPTY)))
 (define (sp-wf-pieces s p acc)
   (let ((c (%symbyte s p)))
     (cond ((< c 0) acc)

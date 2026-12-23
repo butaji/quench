@@ -52,7 +52,7 @@
            (realm-host! r g))))
 (define (realm-host! r g)
   (let ((h (to-object (js-get g "$262"))))
-    (begin (install-agent-host r h)
+    (begin (install-agent-host r h) (def-builtins h (host-rows))
            (def-method h (quote evalScript) (native (quote evalScript) 1 (fn (this args nt) (eval-host-script r (first args)))))
            (def-method h (quote IsHTMLDDA) (make-htmldda)) (def-data h (quote global) g 5)
            (def-method h (quote gc) (native (quote gc) 0 (fn (this args nt) (quote ()))))
