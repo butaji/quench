@@ -62,4 +62,4 @@
   (let ((n (%add (%load fx NID) 1)))
     (idle-found fx (unit-list fx) (needed-marks (flow-graph (root-edges fx root) n) n))))
 (define (drop-idle fx root)
-  (each (fn (p) (begin (put-at! IDLE p 1) (to-dyn fx p))) (idle-params fx root)))
+  (each (fn (p) (begin (int-at! IDLE p 1) (to-dyn fx p))) (idle-params fx root)))
