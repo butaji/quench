@@ -2,6 +2,7 @@
 
 (data (Mag (made mag-room)) (Mag (rest limbs int)))
 (data (BigInt (made big-block)) (BigInt (tag (lits bigint)) (sign int) (mag Mag)))
+(class bigint BigInt)
 (data Divided (Divided (quot Mag) (left Mag)))
 (data ShortDivided (ShortDivided (quot Mag) (left int)))
 (data ShortLimbs (ShortLimbs (quot (seq int)) (left int)))
@@ -18,7 +19,7 @@
 (sig div-small (-> ((seq int) int) ShortLimbs))
 
 (define (big? v)
-  (if (%eq? (%kind v) (quote ptr)) (if (%eq? (%len v) 3) (%eq? (%load v 0) (quote bigint)) #f) #f))
+  (bool (if (%eq? (%kind v) (quote ptr)) (if (%eq? (%len v) 3) (%eq? (%load v 0) (quote bigint)) #f) #f)))
 (define (big-sign v) (%load v 1))
 (define (big-limbs v) (%load v 2))
 (define (big-block sign m)
@@ -270,8 +271,7 @@
         ((str? p) (let ((z (big-of-text p))) (if (%null? z) (throw-syntax (quote cannot-convert-to-bigint)) z)))
         (else (throw-type (quote cannot-convert-to-bigint)))))
 (define (this-big this)
-  (cond ((big? this) this) ((cls? this (quote bigint)) (big-or-throw (obj-data this))) (else (throw-type (quote not-a-bigint)))))
-(define (big-or-throw v) (if (big? v) v (throw-type (quote not-a-bigint))))
+  (cond ((big? this) this) ((cls? this (quote bigint)) (%load this 3)) (else (throw-type (quote not-a-bigint)))))
 (define (bigint-proto-rows)
   (list (bi1 "toString" 0 this-any arg-rest bigint-to-string)
         (bi0 "valueOf" 0 this-any this-big)))

@@ -22,7 +22,7 @@
       (to-string (if (%lt m 6) m (%add m 1)))))
 (define (dtf-leap-text o style f s)
   (if (%load f 10)
-      (tjoin (tsplit (cldr-get (cldr-at (dtf-cal o) (%cons "monthPatterns" (if (dtf-textual? style) (list "format" (dtf-width style)) (list "numeric" "all")))) "leap") "{0}") s)
+      (tjoin (tsplit (cldr-text-or (cldr-get (cldr-at (dtf-cal o) (%cons "monthPatterns" (if (dtf-textual? style) (list "format" (dtf-width style)) (list "numeric" "all")))) "leap") "") "{0}") s)
       s))
 (define (dtf-era-text o style f)
   (let ((e (%load f 8)))

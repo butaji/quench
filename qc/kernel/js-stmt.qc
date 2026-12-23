@@ -184,7 +184,7 @@
          (fns (cstmts-fixed (keep is-fn all) sc2))
          (find (switch-find rows (switch-none rows))))
     (fn (env) (let* ((v (d env)) (e2 (push-locals kinds env))) (begin (fns e2) (switch-sig (find v e2) labels))))))
-(define (cases-stmts cs) (if (%null? cs) (quote ()) (app (kid (%car cs) 2) (cases-stmts (%cdr cs)))))
+(define (cases-stmts cs) (if (%null? cs) (quote ()) (app (kids (%car cs) 2) (cases-stmts (%cdr cs)))))
 (define (switch-find rows none)
   (if (%null? rows) (fn (v env) (none env))
       (let ((t (%car (%car rows))) (r (%cdr (%car rows))) (next (switch-find (%cdr rows) none)))

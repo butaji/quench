@@ -12,7 +12,6 @@
 (sig global-var-check (-> ((seq sym) Realm) int))
 (sig global-lex-check (-> ((seq (or sym (pair sym sym))) Realm) int))
 (sig note-global-lex (-> ((seq (pair (or sym (pair sym sym)) block)) Realm) int))
-(sig realm-lex (-> (Realm) block))
 (sig tree-realm (-> ((-> (sym sym sym) Tree) Tree sym) Realm))
 (sig script-lex-clash? (-> (sym Realm) Truth))
 (sig settled-check (-> ((or JSObject nil)) int))

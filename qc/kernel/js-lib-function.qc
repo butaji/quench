@@ -1,6 +1,6 @@
 (define (install-function r g)
   (let* ((fp (%load r (R-FUNCP)))
-         (F (ctor g (quote Function) 1 fp (fn (this args nt) (let ((f (dynamic-function (realm-mark r) args "function"))) (if (%null? nt) f (begin (set-proto f (proto-from-slot nt (R-FUNCP))) f)))))))
+         (F (ctor g (quote Function) 1 fp (fn (this args nt) (let ((f (dynamic-function (realm-mark r) args "function"))) (begin (if (%null? nt) 0 (if (obj? f) (set-proto f (proto-from-slot nt (R-FUNCP))) 0)) f))))))
     (begin
       (def-data fp (quote length) 0 4) (def-data fp (quote name) EMPTY 4)
       (def-data (%load r (R-GENFUNCP)) SYM-TOSTRINGTAG (quote GeneratorFunction) 4)
@@ -15,7 +15,7 @@
 (define (function-proto-rows)
   (list (bi2 "call" 1 this-any arg-any arg-rest (fn (t this-arg xs) (js-call t this-arg xs)))
         (bi2 "apply" 2 this-any arg-any arg-any (fn (t this-arg arr) (js-call t this-arg (array-like-list arr))))
-        (bi2 "bind" 1 this-any arg-any arg-rest (fn (t this-arg xs) (bind-fn t this-arg xs)))
+        (bi2 "bind" 1 this-any arg-any arg-rest (fn (t this-arg xs) (if (obj? t) (bind-fn t this-arg xs) (throw-type (quote not-callable)))))
         (bi0 "toString" 0 this-any (fn (t) (if (callable? t) (fn-source t) (throw-type (quote not-callable)))))))
 
 (define (fn-source f) (let ((e (find f SRC-KEY))) (if (%null? e) (native-source f) (%load e 1))))

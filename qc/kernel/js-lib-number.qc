@@ -10,7 +10,6 @@
 (sig big-add (-> ((seq int) (seq int)) (seq int)))
 (sig big-divmod (-> ((seq int) (seq int)) (pair (seq int) (seq int))))
 (sig big-to-int (-> ((seq int)) int))
-(sig float-scaled (-> (float) (pair (seq int) (pair (seq int) (pair int (seq int))))))
 (sig up-digits (-> ((seq int) (seq int) int) (seq int)))
 (sig round-parts (-> (float int) (pair (seq int) int)))
 (sig digit-parts (-> (float (or int nil)) (pair (seq int) int)))
@@ -110,7 +109,7 @@
 (sig exp-text-codes (-> (int (seq int) int) (seq int)))
 (define (exp-text-codes neg ds e)
   (app (num-sign neg)
-           (app (%cons (+ 48 (%car ds)) (num-dot (num-codes (%cdr ds))))
+           (app (app (num-codes (take ds 1)) (num-dot (num-codes (drop ds 1))))
                     (%cons 101 (num-exp-codes e 0)))))
 
 (define (to-fixed-text v fv)

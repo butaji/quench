@@ -83,7 +83,7 @@
     (begin (%store w (W-WAITERS) (rev kept)) (%sub (len old) (len kept)))))
 (define (at-expire w)
   (let ((ws (%load w (W-WAITERS))))
-    (if (%null? ws) 0 (%store w (W-WAITERS) (rev (at-expire-run (rev ws) (ag-now)))))))
+    (if (%null? ws) 0 (begin (%store w (W-WAITERS) (rev (at-expire-run (rev ws) (ag-now)))) 0))))
 (define (at-expire-run ws now)
   (if (%null? ws) (quote ())
       (let ((dl (%load (%car ws) 3)))
