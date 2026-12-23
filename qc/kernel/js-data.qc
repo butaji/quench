@@ -1,4 +1,4 @@
-(data SelfCell (SelfCell (self (or JSObject nil))))
+(data (SelfCell state) (SelfCell (self (or JSObject nil))))
 (data (Truth bare) (Truth (v (or int bool))))
 (data (ShapeKey bare) (ShapeKey (v JSKey)))
 (data (Tree bare) (Leaf (v (or int float sym nil))) (Branch (v (pair Tree (seq Tree)))))
@@ -25,7 +25,7 @@
 (data (Dense (made mkarray-in arr-put-dense array-proto NO-DENSE)) (Dense (rest items JSValue)))
 (data (Margs (made margs-vec)) (Margs (env Env) (rest slots int)))
 (data (Cell (made box)) (Cell (value (or JSValue nil))))
-(data PxPair (PxPair (target JSObject) (handler (or JSObject Sentinel))))
+(data (PxPair state) (PxPair (target JSObject) (handler (or JSObject Sentinel))))
 (data (Desc (made mkdesc)) (Desc (value JSValue) (get JSValue) (set JSValue) (flags int)))
 (data (DictKey bare) (AnyInt (v int)) (AnyNum (v float)) (AnySym (v sym)) (AnyNil (v nil)) (AnyList (v list)) (AnyFn (v fn)) (AnyBlock (v block)))
 (data (DictItem bare) (ItemEntry (v Entry)) (ItemIndex (v int)) (ItemNone (v nil)))
@@ -35,8 +35,8 @@
 (data (LexTable bare) (LexIn (words (block int LexSlots))))
 (data (SymBody bare) (SymWords (words (block (rest (or nil (pair sym JSSymbol)))))))
 (data (SymTab bare) (SymIn (words (block int SymBody))))
-(data World (World (jobs (seq (-> () JSValue))) (due (seq (-> () JSValue))) (unhandled (seq (class promise))) (kept (seq JSValue)) (symbols SymTab) (mods ModTree) (modsrc (or JSObject nil)) (agents (seq Cell)) (ready (seq (pair Cell (-> () RawStep)))) (reports (seq JSValue)) (main-blocks bool) (waiters (seq Waiter))))
-(data Realm (Realm
+(data (World state) (World (jobs (seq (-> () JSValue))) (due (seq (-> () JSValue))) (unhandled (seq (class promise))) (kept (seq JSValue)) (symbols SymTab) (mods ModTree) (modsrc (or JSObject nil)) (agents (seq Cell)) (ready (seq (pair Cell (-> () RawStep)))) (reports (seq JSValue)) (main-blocks bool) (waiters (seq Waiter))))
+(data (Realm state) (Realm
   (global JSObject) (global-lex LexTable) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (arrnext (or JSObject nil))
   (arrvals (or JSObject nil)) (parse (-> (sym sym (or sym (seq (or sym int (seq sym))))) ParseOut)) (mainpath sym) (agent (or Cell nil)) (objp JSObject)
   (funcp JSObject) (arrp JSObject) (errp JSObject) (typeerrp JSObject) (referrp JSObject) (rangeerrp JSObject) (syntaxerrp JSObject) (evalerrp JSObject)
