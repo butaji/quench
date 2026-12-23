@@ -18,12 +18,13 @@
 (define (head? t s) (if (pair? t) (%eq? (%car t) s) 0))
 (define (op? s) (if (sym? s) (%eq (%symbyte s 0) 37) 0))
 
+(define EMPTY-SLOT 0)
 (cells NCTR CK NSYMS NFOBJ IN-MAIN OPEN TYPED PAUSES STATE TABLE LOOP-FRAMED LOOP-KEPT LOOP-ROOM NUMS-SIZE)
 (cells FMARK CUR-TOP CUR-SELF LOOP-HEAD LOOP-NAME INIT-NAME KEEP IMG NAMES-SIZE)
 (cells FUNCS BLOCKS CUR CUR-HEAD CODES SYMS CODES-SIZE)
 (cells GORDER FNAMES GNAMES LOOP-RAWN LOOP-PARAMS NEXT-CALLS LISTS-SIZE)
 (cells SLOTTED GBASE FOBJ TOPS CTRS SHARED LIVE RAWS WORD-FACTS SLOTS DROPPED COUNTS-SIZE)
-(cells INTS FLOATS BOOLS KCONSTS UNBOXED HDRS SIZES CHECKED-SLOTS LOADS ORIGIN OWNERS WORDS-SIZE)
+(cells INTS FLOATS BOOLS KCONSTS UNBOXED HDRS SIZES CHECKED-SLOTS LOADS ORIGIN WORDS-SIZE)
 (cells OBJS TESTS OBJS-SIZE)
 (cells NUMS NAMES CODE LISTS COUNTS WORDS OBJECTS RN ENV TINY GROUPS GTAB GFN UNPRINTED HOLES UNDO FRAME FACTS PENDING SHARED-Q LOOP-FLAGS OPTAB ASKS DEATHS FIELDS)
 (define (num-at cx i) (%load (%load cx NUMS) i))
@@ -201,7 +202,7 @@
 (define (bind! cx x v)
   (begin (env-put! cx x (EnvWord v)) (word-has! cx v (int-level (%load cx FACTS) x))
          (let ((f (%load cx FRAME)))
-           (match f ((Slots _ _ slots) (let ((s (tab-get slots x))) (if (if s (raw? cx v) 1) 0 (begin (word! OWNERS (%cdr s) x) (frame-word! cx f v (%cdr s)))))) (else 0)))))
+           (match f ((Slots _ _ slots) (let ((s (tab-get slots x))) (if (if s (raw? cx v) 1) 0 (frame-word! cx f v (%cdr s))))) (else 0)))))
 (define (gc-point? cx e)
   (match e
     ((Name _) 0)
