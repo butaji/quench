@@ -87,7 +87,9 @@
 (define (stored-now now at v) (if (%lt at 0) now (map-put now at v)))
 (define (clean st t n)
   (if (%eq n 0) t
-      (let ((t2 (cleaned-once st t))) (if (same-code? st t2 t) t (clean st t2 (%sub n 1))))))
+      (let ((t2 (cleaned-once st t))) (if (paid-off? t t2) (clean st t2 (%sub n 1)) t2))))
+(define PASS-GAIN 16)
+(define (paid-off? t t2) (let ((n (cells-in t 0))) (%lt (%mul PASS-GAIN (cells-in t2 0)) (%mul (%sub PASS-GAIN 1) n))))
 (define (cleaned-once st t) (let ((f (watched st t (frames st t)))) (watched st f (simp-pass st f))))
 (define (same-code? st a b) (same-in st (hm-new (table-room a)) a b))
 (fills same-in m)
