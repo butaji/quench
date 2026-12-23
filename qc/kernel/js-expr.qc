@@ -92,6 +92,8 @@
         ((-) (fn (env) (let* ((x (a env)) (y (b env))) (if (ints? x y) (sub-ints x y) (f x y)))))
         ((<) (fn (env) (let* ((x (a env)) (y (b env))) (if (ints? x y) (key-int-lt x y) (f x y)))))
         ((<=) (fn (env) (let* ((x (a env)) (y (b env))) (if (ints? x y) (le-ints x y) (f x y)))))
+        ((&) (fn (env) (let* ((x (a env)) (y (b env))) (if (ints? x y) (wrap32 (%and x y)) (f x y)))))
+        ((^) (fn (env) (let* ((x (a env)) (y (b env))) (if (ints? x y) (wrap32 (%xor x y)) (f x y)))))
         ((===) (fn (env) (let ((x (a env))) (bool (js-seq x (b env))))))
         ((!==) (fn (env) (let ((x (a env))) (not (js-seq x (b env))))))
         (else (cx-bin f a b))))

@@ -96,6 +96,8 @@ pub fn room() -> u64 {
     lim.rlim_cur / 4
 }
 
+const KINDS: [&str; 7] = ["int", "float", "ptr", "fn", "sym", "nil", "list"];
+
 impl Drop for Mem {
     fn drop(&mut self) {
         for (p, n) in self.maps { unsafe { libc::munmap(p.cast(), n); } }
@@ -126,7 +128,7 @@ impl Mem {
         m.set_st(S_REFILL, W::NIL);
         m.set_st(S_OVERFLOW, W::NIL);
         unsafe { *(regs as *mut W).add(2) = W::NIL };
-        m.kinds = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(|k| m.static_str(k.as_bytes()));
+        m.kinds = KINDS.map(|k| m.fresh_str(k.as_bytes()));
         m
     }
 
@@ -140,15 +142,24 @@ impl Mem {
         *self.pairs.borrow_mut().entry((a.0, d.0)).or_insert_with(|| { let w = self.alloc_static(K_PAIR, 2); set(w, PAIR_CAR, a); set(w, PAIR_CDR, d); w })
     }
     pub fn static_str(&self, bytes: &[u8]) -> W {
-        *self.strs.borrow_mut().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
+        *self.strs().entry(bytes.to_vec()).or_insert_with(|| self.fresh_str(bytes))
+    }
+    fn fresh_str(&self, bytes: &[u8]) -> W { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w }
+    /// The texts at hand. The names of the kinds join at the first use: a program that compiles nothing needs no table.
+    fn strs(&self) -> std::cell::RefMut<'_, std::collections::HashMap<Vec<u8>, W, super::Fixed>> {
+        let mut strs = self.strs.borrow_mut();
+        if strs.is_empty() { strs.extend(KINDS.iter().map(|k| k.as_bytes().to_vec()).zip(self.kinds)) }
+        strs
     }
     /// The texts made here from FROM on: one kept at its address in another process is not among them.
-    pub fn texts(&self, from: u64) -> Vec<W> { self.strs.borrow().values().copied().filter(|w| (from..self.static_next()).contains(&w.payload())).collect() }
+    pub fn texts(&self, from: u64) -> Vec<W> { self.strs().values().copied().filter(|w| (from..self.static_next()).contains(&w.payload())).collect() }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
-    pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec(), w); }
+    pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs().insert(bytes.to_vec(), w); }
 
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
-    pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }
+    pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc_bytes(a.len() + b.len())?; fill_str(w, a, b); Ok(w) }
+    /// Room for a text of LEN bytes, which the caller writes before anything else is made.
+    pub fn alloc_bytes(&self, len: usize) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(len))?; set(w, STR_LEN, W::uint(len as u64)); set(w, STR_HASH, W::ZERO); Ok(w) }
 
     #[inline(always)] pub fn st(&self, i: usize) -> W { W(unsafe { *self.state.add(i) }) }
     #[inline(always)] pub fn set_st(&self, i: usize, w: W) { unsafe { *self.state.add(i) = w.0 } }

@@ -15,8 +15,7 @@
   (if (%null? rows) (quote ())
       (%cons (lf-pattern-row (%car rows)) (lf-pattern-rows (%cdr rows)))))
 (define (lf-pattern-row r) (-> ((pair sym (pair sym (pair sym (pair sym (pair sym (pair sym nil))))))) (pair sym (pair sym (pair sym (pair sym nil)))))
-  (%cons (intl-join (list (%car r) (%car (%cdr r)) (%car (%cdr (%cdr r))))) (lf-pattern-of r)))
-(define (lf-pattern-of r) (%cdr (%cdr (%cdr r))))
+  (%cons (intl-join (list (%car r) (%car (%cdr r)) (%car (%cdr (%cdr r))))) (%cdr (%cdr (%cdr r)))))
 
 (define (lf-ctor this args nt) (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue)
   (if (%null? nt) (throw-type (quote constructor-requires-new))
