@@ -4,14 +4,17 @@
 python3 bench/compare.py BEFORE AFTER --lua sieve --inner 90
 python3 bench/compare.py BEFORE AFTER --primitive index_set --inner 1000000
 python3 bench/compare.py BEFORE AFTER --jetstream REPO --js navier-stokes
+python3 bench/compare.py BEFORE AFTER --lua sieve --mode both
 
-Quench currently has one execution mode. Compare it once against both sets
-of peers. Startup is AWFY with zero outer iterations or JS construction.
-Lua elapsed includes startup. JS measures one validated iteration, never a
-suite score. Sampled VmHWM is a lower bound. Use taskset for CPU affinity.
+Compare Quench default and/or --no-jit modes against both sets of peers.
+Startup is AWFY with zero outer iterations or JS construction.
+Lua elapsed includes startup. JS probes measure one iteration, which can
+miss later correctness checks. Add --js-full for the pinned workload score.
+Sampled VmHWM is a lower bound. Use taskset for CPU affinity.
 """
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -74,9 +77,34 @@ def measure(cmd, script, args, reference):
     out, epoch, peak = run([*cmd, script])
     ready, times = out.splitlines()
     samples = json.loads(times)
-    if not ready.startswith("READY ") or not isinstance(samples, list) or len(samples) != 1 or not isinstance(samples[0], int) or samples[0] < 1:
-        raise ValueError("incomplete JetStream probe")
-    return dict(startup_ms=int(ready[6:]) - epoch, sampled_peak_KiB=peak, iteration_ms=samples[0])
+    if not ready.startswith("READY ") or not isinstance(samples, list) or not samples or any(
+            type(t) is not int or t < 1 for t in samples):
+        raise ValueError("invalid JetStream results")
+    row = dict(startup_ms=int(ready[6:]) - epoch, sampled_peak_KiB=peak)
+    if args.js_full:
+        # The pinned driver checks the exact iteration count and applies its own scoring.
+        score = float(subprocess.check_output(jetstream_command(args, "score"), input=times.encode(), timeout=15))
+        if not math.isfinite(score) or score <= 0:
+            raise ValueError("invalid JetStream score")
+        return dict(row, score=score, iterations_ms=samples)
+    if len(samples) != 1:
+        raise ValueError("unexpected JetStream probe length")
+    return dict(row, iteration_ms=samples[0])
+
+
+def jetstream_command(args, action):
+    return ["node", HERE / "jetstream-sample.mjs", args.jetstream, args.js, action]
+
+
+def quench_engines(before, after, mode):
+    """Build Quench commands; mode flags precede workload arguments."""
+    modes = ("default", "no-jit") if mode == "both" else (mode,)
+    engines = {}
+    for version, binary in (("Before", before), ("After", after)):
+        for selected in modes:
+            label = version if mode == "default" else f"{version} ({selected})"
+            engines[label] = [binary] + (["--no-jit"] if selected == "no-jit" else [])
+    return engines
 
 
 def main():
@@ -89,17 +117,21 @@ def main():
     choice.add_argument("--primitive")
     parser.add_argument("--inner", default="90")
     parser.add_argument("--jetstream", type=Path)
+    parser.add_argument("--js-full", action="store_true", help="run and score every iteration of the selected JS workload")
     parser.add_argument("--runs", type=int, default=5)
+    parser.add_argument("--mode", choices=("default", "no-jit", "both"), default="default")
     parser.add_argument("--quench-only", action="store_true")
     args = parser.parse_args()
     if args.runs < 1 or not args.inner.isdecimal() or int(args.inner) < 1:
         parser.error("positive run counts required")
+    if args.js_full and not args.js:
+        parser.error("--js-full requires --js")
     if args.js and not args.jetstream:
         parser.error("--js requires --jetstream")
     for name in [args.lua, args.js, args.primitive]:
         if name is not None and (not name or Path(name).name != name):
             parser.error("expected a workload name")
-    engines = {"Before": [args.before.resolve()], "After": [args.after.resolve()]}
+    engines = quench_engines(args.before.resolve(), args.after.resolve(), args.mode)
     with tempfile.TemporaryDirectory() as tmp:
         reference = None
         if args.lua or args.primitive:
@@ -107,16 +139,19 @@ def main():
                 script = HERE / "prims" / (args.primitive + ".lua")
                 reference = subprocess.check_output(["lua5.4", script, args.inner], timeout=50)
             else:
-                script = HERE / "awfy" / (args.lua + ".lua")
+                subprocess.check_call([HERE / "awfy" / "bundle"])
+                script = HERE.parent / "target" / "awfy" / (args.lua + ".lua")
             peers = {"Lua 5.4": ["lua5.4"], "LuaJIT off": ["luajit", "-joff"], "LuaJIT": ["luajit"]}
         else:
-            script = Path(tmp) / "probe.js"
-            script.write_bytes(subprocess.check_output([
-                "node", HERE / "jetstream-sample.mjs", args.jetstream, args.js, "probe"], timeout=15))
-            bun = os.getenv("BUN", "bun")
+            action = "full" if args.js_full else "probe"
+            script = Path(tmp) / (action + ".js")
+            script.write_bytes(subprocess.check_output(jetstream_command(args, action), timeout=15))
+            # Bun loads .js as a strict module. JetStream's shell workloads are classic scripts.
+            bun = [os.getenv("BUN", "bun"), "-e",
+                   'require("node:vm").runInThisContext(require("node:fs").readFileSync(process.argv.at(-1),"utf8"))']
             peers = {"Node off": ["node", "--jitless"], "Node": ["node"],
-                     "Bun off": ["env", "BUN_JSC_useLLInt=1", "BUN_JSC_useJIT=0", bun],
-                     "Bun": [bun], "QuickJS": [os.getenv("QJS", "qjs")]}
+                     "Bun off": ["env", "BUN_JSC_useLLInt=1", "BUN_JSC_useJIT=0", *bun],
+                     "Bun": bun, "QuickJS": [os.getenv("QJS", "qjs")]}
         if not args.quench_only:
             engines.update(peers)
         failed = False

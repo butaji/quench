@@ -1,0 +1,25 @@
+(define OUTSIDE "outside ") (define FROM "from ")
+(define (unproven? x) (-> (sym) truth) (if (starts? OUTSIDE x) #t (starts? FROM x)))
+(define (name-after x n) (-> (sym int) sym) (%slice x n (%byte-len x)))
+(define (told-text f text) (-> (Fault sym) sym)
+  (match f ((Fault p got want)
+    (match got
+      ((Given _ x _)
+        (match want
+          ((Inward _) (match p ((Place n _ _ _) (%symcat "!" (%symcat n (%symcat " " x))))))
+          (else (if (starts? FROM x) (%symcat "?" (%symcat (name-after x 5) (%symcat " " text))) text))))
+      (else text)))))
+(define (word-end x) (-> (sym) int) (%find x " " 0))
+(define (first-word x) (-> (sym) sym) (%slice x 1 (word-end x)))
+(define (after-word x) (-> (sym) sym) (name-after x (%add 1 (word-end x))))
+(define (judged told) (-> ((seq sym)) (seq sym))
+  (let* ((gives (keep (fn (x) (starts? "!" x)) told)) (users (tab-new (len gives))) (yes (tab-new (len gives))))
+    (begin
+      (each (fn (x) (let ((g (after-word x))) (if (starts? FROM g) (let ((k (name-after g 5))) (%store users (hash-slot users k) (tab-with users k (%cons (first-word x) (names-at users k))))) 0))) gives)
+      (spread users yes (map first-word (keep (fn (x) (starts? OUTSIDE (after-word x))) gives)))
+      (concat-map (fn (x) (cond ((starts? "!" x) (quote ())) ((starts? "?" x) (if (pair? (tab-get yes (first-word x))) (list1 (after-word x)) (quote ()))) (else (list1 x)))) told))))
+(define (spread users yes todo) (-> (NamesAt IntTab (seq sym)) int) (fills yes)
+  (if (%null? todo) 0
+      (let ((x (%car todo)))
+        (if (pair? (tab-get yes x)) (spread users yes (%cdr todo))
+            (begin (%store yes (hash-slot yes x) (tab-with yes x 1)) (spread users yes (app (names-at users x) (%cdr todo))))))))

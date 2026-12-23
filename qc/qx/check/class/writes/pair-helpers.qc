@@ -1,0 +1,5 @@
+(define (wrap b) (%cons b 0))
+(define (unwrap p) (%car p))
+(define (note b v) (%store (unwrap (wrap b)) 0 v))
+(define (go b) (note b 5))
+(go (%alloc 1))

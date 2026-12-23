@@ -1,0 +1,5 @@
+(fills fill1 b)
+(define (fill1 b v) (begin (%store b 0 v) b))
+(define (each f xs) (if (%null? xs) 0 (begin (f (%car xs)) (each f (%cdr xs)))))
+(define (go b) (each (fn (x) (fill1 x 5)) (list b)))
+(go (%alloc 1))

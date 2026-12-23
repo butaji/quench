@@ -3,10 +3,43 @@ set -eu
 cd "$(dirname "$0")/.."
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
-cat qc/kernel/lib/list.qc qc/kernel/words.qc qc/kernel/spec.qc qc/kernel/clean.qc qc/kernel/rules.qc qc/kernel/facts.qc qc/kernel/bta.qc bench/facts-reactivity.qc > "$tmpdir/facts-reactivity.qc"
+modules=($(sed -nE 's/^ \((specializer|mix) (.*)\)$/\2/p' qc/files.qc))
+cat "${modules[@]}" bench/facts-reactivity.qc > "$tmpdir/facts-reactivity.qc"
 output=$(bench/worker-check run "$tmpdir/facts-reactivity.qc")
 printf '%s\n' "$output"
 case "$output" in
   '(1 2 1 3 1 1 ((y 0) (x 1)))') ;;
   *) echo 'FAIL facts reactivity assertions' >&2; exit 1 ;;
 esac
+
+# Two dynamic kind decisions have three reachable returns. Nested checks on
+# those same SSA values must reuse the known kind and the decoded pointer.
+test "$(bench/worker-check run bench/kind-branches.qc)" = 15
+bench/worker-check show forms bench/kind-branches.qc > "$tmpdir/forms"
+awk '
+  BEGIN { RS = "[(]func " }
+  /^what / {
+    found = 1
+    if (gsub(/ bxor /, "") > 2 || gsub(/[(]return /, "") > 3 || gsub(/[(]brif /, "") > 4) {
+      print "FAIL redundant pointer decoding or kind branches" > "/dev/stderr"
+      exit 1
+    }
+  }
+  END { if (!found) { print "FAIL missing kind test function" > "/dev/stderr"; exit 1 } }
+' "$tmpdir/forms"
+
+# An SSA address can survive a write. A check made on only one arm cannot
+# justify a later access after the join, even when the object is already known.
+test "$(bench/worker-check run bench/slot-facts.qc)" = 80
+bench/worker-check show forms bench/slot-facts.qc > "$tmpdir/slots"
+awk '
+  BEGIN { RS = "[(]func " }
+  /^bump / { reuse = (gsub(/kq[.]fault4/, "") == 1 && gsub(/ bxor /, "") == 1) }
+  /^choose / { scoped = (gsub(/kq[.]fault4/, "") == 4) }
+  END { if (!reuse || !scoped) { print "FAIL block slot proof scope" > "/dev/stderr"; exit 1 } }
+' "$tmpdir/slots"
+
+cat "${modules[@]}" bench/clean-facts.qc > "$tmpdir/clean-facts.qc"
+output=$(bench/worker-check run "$tmpdir/clean-facts.qc")
+printf '%s\n' "$output"
+test "$output" = '(1 0 0 0 1 1)'

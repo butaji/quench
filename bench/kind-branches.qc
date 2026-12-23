@@ -1,0 +1,6 @@
+(define (what x)
+  (if (%eq? (%kind x) (quote list))
+      (if (%eq? (%kind x) (quote ptr)) 177771 (if (%eq? (%kind x) (quote list)) 3 177772))
+      (if (%eq? (%kind x) (quote ptr))
+          (if (%eq? (%kind x) (quote list)) 177773 5) 7)))
+(%add (what (%cons 1 2)) (%add (what (%alloc 1)) (what 5)))

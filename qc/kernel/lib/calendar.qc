@@ -4,7 +4,6 @@
 (define CAL-WEEKDAY-OF-EPOCH 4)
 (define CAL-WEEK-DAYS 7)
 (define CAL-YEAR-DAYS 365)
-(define CAL-LEAP-YEAR-DAYS 366)
 (define CAL-FEBRUARY 2)
 (define CAL-SHORTEST-MONTH 28)
 (define CAL-MONTH-BITS 2)
@@ -22,7 +21,6 @@
 (define (cal-leap? y)
   (if (%eq? (%rem y CAL-ERA-YEARS) 0) #t
       (if (%eq? (%rem y 100) 0) #f (%eq? (%rem y 4) 0))))
-(define (cal-days-in-year y) (if (cal-leap? y) CAL-LEAP-YEAR-DAYS CAL-YEAR-DAYS))
 (define (cal-days-in-month y m)
   (%add CAL-SHORTEST-MONTH
         (%add (%and (%shr CAL-MONTH-TABLE (%mul CAL-MONTH-BITS (%sub m 1))) CAL-MONTH-MASK)

@@ -1,0 +1,5 @@
+(fills link a)
+(sig link (-> ((block (block int)) (block int)) int))
+(define (link a b) (begin (%store a 0 b) (%store (%load a 0) 0 9)))
+(define (go b) (link (let ((a (%alloc 1))) (begin (%store a 0 (%alloc 1)) a)) b))
+(go (%alloc 1))

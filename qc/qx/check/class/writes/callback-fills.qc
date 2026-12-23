@@ -1,0 +1,7 @@
+(fills put1 b)
+(sig put1 (-> ((block int)) int))
+(define (put1 b) (%store b 0 1))
+(sig each-of (-> ((-> ((block int)) int) (seq (block int))) int))
+(define (each-of f xs) (if (%null? xs) 0 (begin (f (%car xs)) (each-of f (%cdr xs)))))
+(define (go b) (each-of put1 (%cons b (quote ()))))
+(go (%alloc 1))

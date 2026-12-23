@@ -1,0 +1,5 @@
+(fills note p)
+(sig note (-> ((pair (block int) int) int) int))
+(define (note p v) (%store (%car p) 0 v))
+(define (go b) (note (%cons b 1) 5))
+(go (%alloc 1))

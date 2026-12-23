@@ -1,5 +1,5 @@
 
-use ql::kernel::{Value, list, read, run_source, show, source, write};
+use ql::kernel::{Mem, outcome, read, run_source, show, source, write};
 
 const BIG_STACK: usize = 256 << 20;
 
@@ -18,9 +18,7 @@ fn main() {
     let run = std::thread::Builder::new().stack_size(BIG_STACK).spawn(move || {
         let root = root()?;
         ql::kernel::set_root(&root);
-        let args: Vec<String> = [exe, root].into_iter().chain(std::env::args().skip(1)).collect();
-        ql::kernel::sys::set_args(&args);
-        drive()
+        drive([exe, root].into_iter().chain(std::env::args().skip(1)).collect())
     });
     if let Err(e) = run.map_err(|e| e.to_string()).and_then(|h| h.join().unwrap_or_else(|_| Err("the driver panicked".into()))) {
         eprintln!("qx: {e}");
@@ -28,11 +26,27 @@ fn main() {
     }
 }
 
-fn drive() -> Result<(), String> {
-    let forms = ql::kernel::files("driver")?.iter().map(|f| read(source(f)?.as_bytes()).map_err(|e| format!("{f}: {e}"))).collect::<Result<Vec<_>, String>>()?.concat();
-    let expansion = format!("((fn (expand) (expand (quote {}))) {})", write(&list(forms)), source(SURFACE)?);
-    match run_source(write(&run_source(expansion.as_bytes())?).as_bytes())? {
-        Value::Int(0) => Ok(()),
-        v => Err(show(&v)),
+/// qx runs its driver as an image named by the driver's text, the operations of the binary and the binary itself. A new binary's image is built by an image of the same driver text; only a new driver text is walked once, and the walked driver checks and builds its image.
+fn drive(args: Vec<String>) -> Result<(), String> {
+    let files = ql::kernel::files("driver")?;
+    let texts = files.iter().map(|f| source(f)).collect::<Result<Vec<_>, String>>()?;
+    let same = format!("driver.{:016x}.", std::hash::BuildHasher::hash_one(&ql::kernel::Fixed::default(), (&texts, ql::kernel::native::OPS_FINGERPRINT)));
+    let (dir, name) = (format!("{}/target/qx-image", args[1]), format!("{same}{:016x}.img", std::hash::BuildHasher::hash_one(&ql::kernel::Fixed::default(), std::fs::metadata(&args[0]).and_then(|m| m.modified()).ok())));
+    let image = format!("{dir}/{name}");
+    if !std::path::Path::new(&image).exists() {
+        let seed = vec![args[0].clone(), args[1].clone(), "seed".into(), name];
+        match std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).find(|n| n.starts_with(&same) && n.ends_with(".img")) {
+            Some(older) => done(ql::kernel::native::run_file(&format!("{dir}/{older}"), seed, outcome)?)?,
+            None => {
+                ql::kernel::sys::set_args(&seed);
+                let m = Mem::new();
+                let forms = files.iter().zip(&texts).map(|(f, t)| read(&m, t.as_bytes()).map_err(|e| format!("{f}: {e}"))).collect::<Result<Vec<_>, String>>()?.concat();
+                let expansion = format!("((fn (expand) (expand (quote ({})))) {})", forms.into_iter().map(write).collect::<Vec<_>>().join(" "), source(SURFACE)?);
+                done(run_source(run_source(expansion.as_bytes(), write)?.as_bytes(), show)?)?
+            }
+        }
     }
+    done(ql::kernel::native::run_file(&image, args, outcome)?)
 }
+
+fn done(said: String) -> Result<(), String> { if said == "0" { Ok(()) } else { Err(said) } }
