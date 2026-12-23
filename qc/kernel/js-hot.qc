@@ -22,7 +22,7 @@
     (if (if (%null? hot) #t (%null? text)) ((cfn kind home params body expr? name sc) (quote ()))
         (match hot
           ((Heated heat types)
-           (if (%null? heat) ((cfn kind home params body expr? name sc) (quote ()))
+           (if (%null? heat) (deferred (wrapped? kind sc) (fn () ((cfn kind home params body expr? name sc) (quote ()))))
                (deferred (wrapped? kind sc) (fn () (hot-cfn heat types kind home params body expr? name sc text)))))
           (else ((cfn kind home params body expr? name sc) (quote ())))))))
 (define (hot-cfn heat types kind home params body expr? name sc text) (-> (Heat Types sym sym (seq Tree) Tree Truth (or sym nil) Scope sym) Routine)
@@ -54,7 +54,7 @@
   (if (%null? hot) (quote ()) (match hot ((Heated heat _) (if (%null? heat) (quote ()) (pace-in heat (if open? (pace-new) p)))) (else (quote ())))))
 (define (loop-body s sc) (-> ((or Tree nil) Scope) (-> (Env) Completion))
   (let ((b (cstmt-opt s sc)) (hot (heated sc)))
-    (if (%null? hot) b (match hot ((Heated heat _) (pacing (if (%null? heat) (quote ()) (%load heat 4)) b)) (else b)))))
+    (if (%null? hot) b (match hot ((Heated heat _) (if (%null? heat) b (pacing (%load heat 4) b))) (else b)))))
 (define (pacing p b) (-> ((or Pace nil) (-> (Env) Completion)) (-> (Env) Completion)) (fn (env) (begin (if (%null? p) 0 (paced p)) (b env))))
 (define (warmed heat run unit) (-> (Heat Routine Asked) Warm) (changes heat) (called heat run unit))
 (define (other-version heat cold unit) (-> (Heat Routine Asked) Routine) cold)
