@@ -428,8 +428,9 @@ pub fn link(path: &str) -> Result<W, String> {
     Ok(W(main()))
 }
 
-const SEG_STACK: usize = 256 << 20;
-const SEG_REGS: usize = 32 << 20;
+// A program's stack and its roots together stay under 75 MB, however deep it calls.
+const SEG_STACK: usize = 64 << 20;
+const SEG_REGS: usize = 10 << 20;
 const SEG_PAGE: usize = 64 << 10;
 const SEG_ROOM: usize = 64 << 10;
 const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
@@ -539,10 +540,13 @@ fn seg_sweep() {
     });
 }
 
+// A segment counts as allocated from its start until it ends by itself, so dropped ones bring the next collection nearer whether they were new or used again.
+fn seg_spent(change: impl FnOnce(u64, u64) -> u64) { mem().set_st(super::mem::S_SPENT, W::uint(change(mem().st(super::mem::S_SPENT).payload(), SEG_TOUCH))) }
+
 fn seg_new(f: u64) -> usize {
+    seg_spent(u64::saturating_add);
     if segs().free.is_empty() { seg_sweep() }
     let id = segs().free.pop().unwrap_or_else(|| {
-        mem().set_st(super::mem::S_SPENT, W::uint(mem().st(super::mem::S_SPENT).payload() + SEG_TOUCH));
         let p = unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
         if p == libc::MAP_FAILED {
             let h = mem().st(super::mem::S_OVERFLOW);
@@ -636,7 +640,7 @@ fn seg_enter(id: usize, v: u64) -> u64 {
     m.set_st(super::mem::S_REGS_LO, parent.0);
     m.set_st(super::mem::S_REGS_TOP, parent.1);
     let out = seg_with(id, |s| { let o = s.out; s.out = Out::Run; o });
-    if !matches!(out, Out::Suspend(..)) { segs().free.push(id) }
+    if !matches!(out, Out::Suspend(..)) { segs().free.push(id); seg_spent(u64::saturating_sub) }
     match out {
         Out::Value(r) => r,
         Out::Suspend(g, k) => apply1(g, k),
