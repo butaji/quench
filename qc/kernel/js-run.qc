@@ -114,7 +114,7 @@
                             (else 0))
                       (script-check globals (keep (fn (n) (not (nm-has? global-fns n))) (script-vars ss)) (map sc-name lex) r)))
          (code (script-code ss names (top-names lex held (fixed-names fixed (quote ())) sc)))
-         (env (top-env room (script-tops globals held fixed r))))
+         (env (top-env room (tops-again (script-tops globals held fixed r) (len held)))))
     (begin (note-global-lex lex env r) (code (env-in room2 env)))))
 (define (script-check globals vars lex r) (-> ((seq sym) (seq sym) (seq sym) Realm) int)
   (begin (quote apart) (global-fn-check globals r) (global-var-check vars r) (global-lex-check lex r)))
