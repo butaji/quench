@@ -2,18 +2,11 @@
 # shared library (print(1) in Lua: 5.0 to 3.5 MB of memory). macOS links dynamically.
 # The host target is the default, so both build natively without `--target`.
 
-# Static musl executable with lld (`/usr/bin/ld.lld`), which links the musl binaries about half again
-# faster than the default linker.
+# The seed that `qx build` packs is a musl executable (build.rs): glibc's static start-up asks the CPU
+# for its caches with dozens of `cpuid`s, and each one leaves the virtual machine (0.7 of 1.3 ms).
 [target.x86_64-unknown-linux-musl]
-rustflags = [
-    "-D", "warnings",
-    "-C", "llvm-args=-align-all-functions=6",
-    "-Z", "merge-functions=disabled",
-    "-Z", "threads=4",
-    "-C", "relocation-model=static",
-    "-C", "target-feature=+crt-static",
-    "-C", "link-arg=-fuse-ld=lld",
-]
+linker = "rust-lld"
+rustflags = ["-C", "target-feature=+crt-static", "-C", "relocation-model=static"]
 
 [target.aarch64-apple-darwin]
 rustflags = [

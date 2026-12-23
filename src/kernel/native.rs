@@ -337,11 +337,24 @@ pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, Stri
 
 /// Runs IMAGE and gives its value as SAY makes it a text.
 pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
-    let Done(m, w) = run_with(args, move || run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 }))?;
+    let Done(m, w) = run_with(args, move || run_here(image, |w| ended(w).0))?;
     let v = say(W(w));
     drop(m);
     v
 }
+
+/// Runs IMAGE, prints its value and ends the process from the program's own thread: the system takes the memory back in one step.
+pub fn run_to_end(image: Span, args: Vec<String>) -> Result<(), String> { run_with(args, move || run_here(image, |w| finish(super::outcome(ended(w))))).map(|_| ()) }
+
+pub fn finish(said: Result<String, String>) -> ! {
+    use std::io::Write;
+    if let Ok(said) = &said { print!("{said}") }
+    let _ = std::io::stdout().flush();
+    if let Err(e) = &said { eprintln!("quench: {e}") }
+    unsafe { libc::_exit(i32::from(said.is_err())) }
+}
+
+fn ended(w: W) -> W { if is_fn(w) { W(apply1(w.0, W::NIL.0)) } else { w } }
 
 fn is_fn(w: W) -> bool { w.is_ptr() && super::mem::kind_of(w) == super::mem::K_CLO }
 

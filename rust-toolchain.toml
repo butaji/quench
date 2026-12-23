@@ -6,3 +6,5 @@
 [toolchain]
 channel = "1.99.0"
 components = ["rustfmt", "clippy"]
+# The packed seed (build.rs).
+targets = ["x86_64-unknown-linux-musl"]

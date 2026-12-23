@@ -36,7 +36,7 @@
     ((Labeled) (cs-labeled s sc labels))
     ((Break) (csk-break s))
     ((Continue) (csk-continue s))
-    ((Empty) END)
+    ((Empty Notes Shape) END)
     ((Soft) (cx-soft-params (kids s 1) sc))
     ((AnnexCopy) (cx-annex-copy (sym-or-none (kid s 1)) sc))
     ((Try) (cv-undef sc (cs-try s sc)))

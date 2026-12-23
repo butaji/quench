@@ -77,7 +77,7 @@
           ((number) (if (%eq z (tend u)) 1 (let* ((v (nx u)) (w (nx v))) (if (if (tk? v (quote [)) (tk? w (quote ])) 0) (if (%eq z (tend w)) 2 0) 0))))
           ((Float32Array Float64Array) (if (%eq z (tend u)) 2 0))
           (else 0))) 0))
-(define (as-typed e note) (-> (Expr int) Expr) (if note (Typed e note) e))
+(define (as-typed e note) (-> (Expr int) Expr) (if note (match e ((Arrow _ _ _ _ _) e) ((FuncExpr _ _ _ _ _ _ _) e) ((Class _ _ _ _ _ _) e) (else (Typed e note))) e))
 (define (shape-in t end numbers rows) (-> (Token Token (seq Word) (seq Word)) Stmt)
   (if (%le (tstart end) (tstart t)) (Shape numbers rows)
       (if (word-tok? t)

@@ -353,10 +353,11 @@
             (let* ((_ (judged! f)) (v (qc-value (program-files f) (drop ws 1)))) (if (head-is? v (quote error)) (fail (%sys-text (%cdr v))) (out (%sys-show v))))
             (begin (judged-with! (cat (list "x." (%sys-text (lang-of f)))) (lower-ahead (%sys-text (lang-of f)))) (say-value (value-of (quote native) (%cons (main-image (%sys-text (lang-of f))) ws) 0)))))))
 
+(define (SEED) (let ((s (%symcat (dir-of (EXE)) "seed"))) (if (< 0 (%sys-mtime s)) s (%symcat (dir-of (EXE)) "quench"))))
 (define (cmd-build ws)
   (let* ((t0 (%sys-clock)) (named (if (%null? ws) ws (%cdr ws))) (picked (tbl-set-of named)) (langs (map (fn (l) (list (spaced (%cdr l)) (%sys-text (%car l)))) (keep (fn (l) (if (%eq? (%car l) (quote qc)) #f (if (%null? named) #t (tbl-has? picked (%sys-text (%car l)))))) (LANGS)))) (o (if (%null? ws) (in-root "target/quench") (%car ws))))
     (begin (if (%null? named) (judged! "aot") 0) (if (if (%null? named) #f (not (= (len-from named 0) (len-from langs 0)))) (fail "usage: qx build [OUT [lua|js|node...]]") 0)
-           (each (fn (l) (judged-with! (%symcat "x." (%car (%cdr l))) (lower-ahead (%car (%cdr l))))) langs) (let ((r (pack! o (cat (list (dir-of (EXE)) "quench")) (app (map (fn (l) (%cons (%car l) (program-images (%car (%cdr l))))) langs) (if (%null? named) (aot-parts) (quote ())))))) (if (%eq? r 0) 0 (fail (%sys-text r))))
+           (each (fn (l) (judged-with! (%symcat "x." (%car (%cdr l))) (lower-ahead (%car (%cdr l))))) langs) (let ((r (pack! o (SEED) (app (map (fn (l) (%cons (%car l) (program-images (%car (%cdr l))))) langs) (if (%null? named) (aot-parts) (quote ())))))) (if (%eq? r 0) 0 (fail (%sys-text r))))
            (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
 (define (aot-term lua js) (list (list (quote fn) (quote (lua-parser-fn js-front)) (ex (in-roots (FILES (quote aot))) (quote ()))) lua js))
 (define (aot-image) (image-in (PROGRAM-SLOTS) "aot" (aot-term (parser-ex (quote lua) (ROOT)) (parser-ex (quote js-front) (ROOT))) (quote host)))

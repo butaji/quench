@@ -125,7 +125,7 @@
     (else (quote ()))))
 (define (decl-binds ds k) (-> ((seq Tree) sym) (seq (pair sym sym)))
   (if (pair? ds) (let ((as (if (typed-decl? (%car ds)) (if (%eq? k (quote const)) (quote soft-const) (quote soft-let)) k))) (app (map (fn (n) (%cons n as)) (pat-names (kid (%car ds) 1))) (decl-binds (%cdr ds) k))) (quote ())))
-(define (typed-decl? d) (if (%null? (kid d 2)) #f (if (%eq? (tag (kid d 2)) (quote Typed)) (str-node? (kid d 1)) #f)))
+(define (typed-decl? d) (if (%null? (kid d 2)) #f (if (%eq? (tag (kid d 2)) (quote Typed)) (if (%eq? (kid (kid d 2) 2) 3) (str-node? (kid d 1)) #f) #f)))
 (define (const-decl? k) (if (%eq? k (quote const)) #t (if (%eq? k (quote using)) #t (await-using-kind? k))))
 (define (await-using-kind? k) (%eq? k (%symbytes (quote (97 119 97 105 116 32 117 115 105 110 103)))))
 (define (declarator-names ds) (-> ((seq Tree)) (seq sym)) (if (pair? ds) (app (pat-names (kid (%car ds) 1)) (declarator-names (%cdr ds))) (quote ())))
