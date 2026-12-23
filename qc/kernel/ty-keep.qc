@@ -100,7 +100,7 @@
                       (said (map fault-text (rev (%load (%load st S-COUNTS) C-FAULTS))))
                       (ks (map (fn (u) (match u ((Unit x _ k _ i)
                                  (let ((now (if (%eq (%load run i) 1) (unit-checked! st u texts) (Kept x k (quote ()) (quote ()) (quote ()) (quote ()) 0))) (e (tab-get old x))) (if (%eq (%load new i) 1) now (if (pair? e) (%cdr e) now)))))) us)))
-                 (Found (app said (concat-map (fn (k) (%load k 2)) ks)) ks
+                 (Found (judged (app said (concat-map (fn (k) (%load k 2)) ks))) ks
                         (all? (fn (w) (let ((is (mates-in w))) (%eq (len (keep (fn (i) (%eq (%load new i) 1)) is)) (if (any? (fn (i) (%eq (%load new i) 1)) is) (len is) 0)))) (ties ks rows))))))))))
 (sig types-key (-> ((seq Term) (seq Bind)) int))
 (define (types-key rows bs)
