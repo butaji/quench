@@ -28,7 +28,7 @@
 (sig fixed-names! (-> (PCx (seq sym) (seq Bind)) int))
 (define (fixed-names! cx xs bs) (if (if (%null? xs) #t (%null? bs)) 0 (begin (fixed-name! cx (%car xs) (bind-value (%car bs))) (fixed-names! cx (%cdr xs) (%cdr bs)))))
 (sig fixed-name! (-> (PCx sym Expr) int))
-(define (fixed-name! cx x e) (if (fixed-index? cx e) (begin (count! FIXED x 1) 0) 0))
+(define (fixed-name! cx x e) (if (fixed-index? cx e) (begin (count! cx FIXED x 1) 0) 0))
 (sig fixed-index? (-> (PCx Expr) truth))
 (define (fixed-index? cx e)
   (match e
@@ -76,7 +76,7 @@
 (define (zip2 xs ys) (if (pair? xs) (if (pair? ys) (%cons (list (%car xs) (%car ys)) (zip2 (%cdr xs) (%cdr ys))) (quote ())) (quote ())))
 (define (canon-name cx x)
   (let ((k (num-at cx CK)))
-    (begin (num! CK (%add (num-at cx CK) 1)) (%symcat (base-name x) (%symcat (quote %c) (dec k))))))
+    (begin (num! cx CK (%add (num-at cx CK) 1)) (%symcat (base-name x) (%symcat (quote %c) (dec k))))))
 (sig gsub (-> (PCx Expr int) Expr))
 (define (gsub cx e glob)
   (match e
@@ -176,10 +176,10 @@
 (define (free-sym x p) (if (mem? x (quote (#t #f))) (quote ()) (if (p x) (list x) (quote ()))))
 (define (free-list-p es p) (if (%null? es) (quote ()) (union (free-p (%car es) p) (free-list-p (%cdr es) p))))
 
-(define (emit! cx i) (code! CUR (%cons i (code-at cx CUR))))
+(define (emit! cx i) (code! cx CUR (%cons i (code-at cx CUR))))
 (define (at! cx name) (emit! cx (list (quote at) name (name-at cx CUR-LET))))
 (define (vl cx xs) (let ((v (fresh cx (quote v)))) (begin (emit! cx (%cons (quote =) (%cons v xs))) v)))
-(define (close! cx) (code! BLOCKS (%cons (app (code-at cx CUR-HEAD) (reverse (code-at cx CUR))) (code-at cx BLOCKS))))
+(define (close! cx) (code! cx BLOCKS (%cons (app (code-at cx CUR-HEAD) (reverse (code-at cx CUR))) (code-at cx BLOCKS))))
 (define INLINE-COST 9)
 (data Small (Small (f Expr)) (NoSmall (n nil)))
 (sig tiny? (-> (sym Expr) Small))
@@ -231,7 +231,7 @@
 (sig tiny-fns! (-> (PCx Expr) int))
 (define (tiny-fns! cx e)
   (match e
-    ((Let bs b) (begin (map (fn (c) (let ((v (bind-value c))) (begin (tiny! (bind-name c) (match v ((Fun _ _) (tiny? (bind-name c) v)) (else (NoSmall (quote ()))))) (tiny-fns! cx v)))) bs) (tiny-fns! cx b)))
+    ((Let bs b) (begin (map (fn (c) (let ((v (bind-value c))) (begin (tiny! cx (bind-name c) (match v ((Fun _ _) (tiny? (bind-name c) v)) (else (NoSmall (quote ()))))) (tiny-fns! cx v)))) bs) (tiny-fns! cx b)))
     (else 0)))
 (sig inline (-> (PCx Expr int) Expr))
 (define (inline cx e d)

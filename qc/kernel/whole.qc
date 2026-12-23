@@ -4,7 +4,7 @@
 (define (own-size fx l)
   (let ((known (%load (%load (%load fx COLS) WHOLE) l)))
     (cond ((%lt known 0) (if (extern-top? fx l) ENDLESS 1)) ((%lt 0 known) known)
-          (else (begin (int-at! WHOLE l -1) (let ((n (size-left fx l (body-of fx l)))) (begin (int-at! WHOLE l n) n)))))))
+          (else (begin (int-at! fx WHOLE l -1) (let ((n (size-left fx l (body-of fx l)))) (begin (int-at! fx WHOLE l n) n)))))))
 (define (size-in fx t)
   (case (%car t)
     ((K V) 1)

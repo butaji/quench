@@ -116,7 +116,7 @@
            (if (%null? wide) (start! cx big (quote ()) 1) 0))))
 (define (kind-test-word cx x k kc)
   (let ((w (bool->word cx (ieq cx (kind-test cx x k) (k! 1)))))
-    (begin (if (if (sym? x) (if (%eq kc 0) 0 1) 0) (obj! TESTS w (%cons kc x)) 0) w)))
+    (begin (if (if (sym? x) (if (%eq kc 0) 0 1) 0) (obj! cx TESTS w (%cons kc x)) 0) w)))
 (define (kind-quote? e) (if (head? e (quote quote)) (kind-name? (cadr e)) 0))
 (define (word0 cx p) (vl cx (list (quote load) (quote i64) (TRUSTED) p (%mul 8 (STR-BYTES)))))
 (define (word-at cx p i) (vl cx (list (quote load) (quote i64) (TRUSTED) (vl cx (list (quote iadd) p i)) (%mul 8 (STR-BYTES)))))
