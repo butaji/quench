@@ -12,6 +12,7 @@
 (define (heat-at compile turn policy every)
   (let ((h (%alloc 10)))
     (begin (%store h 0 compile) (%store h 1 policy) (%store h 2 every) (%store h 3 (quote ())) (%store h 4 turn) (%store h 5 0.0) (%store h 6 FIRST-SECONDS) (%store h 7 FIRST-BYTES) (%store h 8 (quote ())) (%store h 9 (quote ())) (heap-on-watch! (fn () (woken-all h))) h)))
+(define (held-by heat x) (changes heat) (begin (%store heat 3 (%cons x (%load heat 3))) x))
 (define (read-once heat key read) (-> (Heat any (-> () Parsed)) Parsed) (changes heat)
   (let ((was (%load heat 8)))
     (if (if (pair? was) (%eq? (%car was) key) #f) (%cdr was) (let ((tree (read))) (begin (%store heat 8 (%cons key tree)) tree)))))
