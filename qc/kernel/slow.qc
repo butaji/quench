@@ -190,7 +190,7 @@
         (else (list (name-of fx (call-head x))))))
 
 (define INT-OPS (tbl-set-of (quote (%lt %le %eq %add %sub %mul %div %rem))))
-(define FLOAT-OPS (tbl-set-of (quote (%fadd %fsub %fmul %fdiv %frem %ffloor %fpow %fsqrt %flt %feq))))
+(define FLOAT-OPS (tbl-set-of (ops-giving OPS (quote (float from-int left same)))))
 (define (float-arg? n)
   (if (tag? n (quote K)) (%eq? (%kind (cadr n)) (quote float)) (if (tag? n (quote O)) (tbl-has? FLOAT-OPS (op-name n)) #f)))
 (define (int-on-float fx s ws)
