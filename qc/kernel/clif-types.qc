@@ -6,7 +6,7 @@
 (data (FnIsTab bare) (FnIsInTab (words (block (rest (or (lits 0) (seq (pair sym (pair sym int)))))))))
 (data (JobTab bare) (JobInTab (words (block (rest (or (lits 0) (seq (pair sym (seq Job)))))))))
 (data (HoleTab bare) (HoleInTab (words (block (rest (or (lits 0) (seq (pair sym (seq (pair (or int sym) int))))))))))
-(data Global (FnGlobal (name sym)) (SlotGlobal (at int)) (ConstGlobal (value data)))
+(data Global (FnGlobal (name sym)) (SlotGlobal (at int) (pair int)) (ConstGlobal (value data)))
 (data Job (Job (name sym) (body Expr) (caps (seq sym))))
 (data SharedJob (SharedJob (name sym) (code int) (n int)))
 (data Ask (AskWant (name sym)) (AskSpawn (job Job)) (AskHelper (job SharedJob)))
