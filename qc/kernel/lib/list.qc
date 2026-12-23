@@ -46,3 +46,5 @@
 (define (sum xs) (fold (fn (x n) (%add x n)) 0 xs))
 (define (min-int a b) (if (%lt a b) a b))
 (define (max-int a b) (if (%lt a b) b a))
+(sig int-list (-> (_) (seq int)))
+(define (int-list xs) (if (pair? xs) (let ((x (%car xs))) (if (%eq? (%kind x) (quote int)) (%cons x (int-list (%cdr xs))) (quote ()))) (quote ())))

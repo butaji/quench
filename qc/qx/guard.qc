@@ -57,4 +57,5 @@
 (define (counts-in d) (items-in (fn (r) (list (text-in r 0) (int-in (part-in r 1)) (int-in (part-in r 2)))) d))
 (define (breaches-in d) (items-in (fn (r) (list (text-in r 0) (text-in r 1) (text-in r 2) (text-in r 3))) d))
 (define (groups-in d) (items-in (fn (r) (items-in (fn (f) (%sys-text f)) r)) d))
-(define (one-in s) (part-in (%sys-parse s) 0))
+(define (text-or-empty v) (if (%eq? (%kind v) (quote sym)) v ""))
+(define (one-in s) (part-in (%sys-parse (text-or-empty s)) 0))

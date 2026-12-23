@@ -104,7 +104,7 @@
 (define (start-of place) (int-in (nth-of place 0)))
 (define (vma-of place) (- (start-of place) (int-in (nth-of place 1))))
 (define (disassembled place from to)
-  (begin (%sys-run (list (append (list "objdump" "-D" "-b" "binary" "-m" "i386:x86-64" (%symcat "--adjust-vma=0x" (hexs (vma-of place))) (%symcat "--start-address=0x" (hexs from))) (append (if (= to 0) (quote ()) (list (%symcat "--stop-address=0x" (hexs to)))) (list (nth-of place 2))))) 60000)
+  (begin (%sys-run (list (append (list "objdump" "-D" "-b" "binary" "-m" "i386:x86-64" (%symcat "--adjust-vma=0x" (hexs (vma-of place))) (%symcat "--start-address=0x" (hexs from))) (append (if (= to 0) (quote ()) (list (%symcat "--stop-address=0x" (hexs to)))) (list (text-in place 2))))) 60000)
          (%sys-result 0 2)))
 (define (hot-list m hot)
   (let* ((a (%car (%cdr m))) (n (%car m)))
