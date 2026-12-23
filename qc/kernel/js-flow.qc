@@ -1,7 +1,7 @@
 (sig flow (-> (Tree) sym))
 (define (flow s)
   (case (tag s)
-    ((ExprStmt FuncDecl ClassDecl Empty AnnexCopy) (quote on))
+    ((ExprStmt FuncDecl ClassDecl Empty AnnexCopy Soft) (quote on))
     ((VarDecl) (if (using-stmt? s) (quote some) (quote on)))
     ((Return Throw Break Continue) (quote off))
     ((If) (flow-either (flow-opt (kid s 2)) (flow-opt (kid s 3))))
