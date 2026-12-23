@@ -154,7 +154,7 @@
   (let* ((full (mem? (quote all) (WORDS))) (ch (if full (quote all) (CHANGED))))
     (begin (say (list (quote check:) (sp) (quote waiting) (sp) (quote for) (sp) (quote no) (sp) (quote other) (sp) (quote check))) (%sys-lock (quote target/qx-check.lock))
       (if (nothing? ch)
-          (begin (say (list (quote check:) (sp) (quote nothing) (sp) (quote affected))) 0)
+          (begin (say (list (quote check:) (sp) (quote no) (sp) (quote row) (sp) (quote ran) (quote ";") (sp) (quote a) (sp) (quote check) (sp) (quote that) (sp) (quote runs) (sp) (quote nothing) (sp) (quote fails))) 1)
           (let* ((cells (keep (fn (c) (match c ((Cell name _ _) (on? name ch)))) (CELLS))) (early (cell-jobs (keep early-cell? cells)))
                  (built (pack-tested!)) (rs (run-all (app (map (fn (j) (%cons (limit) j)) early) (if (picked? (quote law) (quote law)) (EARLY-SMOKE ch) (quote ()))))))
             (if (%eq? built 0)
