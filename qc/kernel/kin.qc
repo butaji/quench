@@ -44,8 +44,8 @@
   (let ((h (%car t))) (case h
     ((%cons %car %cdr) (fold (fn (x c) (one-kin st c (kin st x))) 0 (%cdr t)))
     ((%eq? %kind %null? %exit %len) (begin (each (fn (t) (kin st t)) (%cdr t)) 0))
-    ((%load) (let ((c (kin-place st (cadr t)))) (begin (kin st (caddr t)) (res-kin st c))))
-    ((%store) (let ((c (kin-place st (cadr t)))) (let ((v (kin st (cadddr t)))) (begin (kin st (caddr t)) (one-kin st (res-kin st c) v)))))
+    ((%load %slot) (let ((c (kin-place st (cadr t)))) (begin (kin st (caddr t)) (res-kin st c))))
+    ((%store %slot!) (let ((c (kin-place st (cadr t)))) (let ((v (kin st (cadddr t)))) (begin (kin st (caddr t)) (one-kin st (res-kin st c) v)))))
     (else (let ((d (def-of st h)))
       (if (pair? d) (begin (kin-args st (cadr d) (%cdr t)) (kin-in st (%load st R-RESKIN) h)) (kin-applied st h (%cdr t))))))))
 (define (kin-place st b) (let ((c (kin st b)) (n (new-kin st))) (if (%eq c 0) n (join-kin st c n))))
@@ -77,8 +77,8 @@
 (define (kin-seen-op st t)
   (let ((h (%car t))) (case h
     ((%eq? %kind %null? %exit %len) 0)
-    ((%load) (res-seen st (kin-seen st (cadr t))))
-    ((%store) (either-kin (kin-seen st (cadddr t)) (res-seen st (kin-seen st (cadr t)))))
+    ((%load %slot) (res-seen st (kin-seen st (cadr t))))
+    ((%store %slot!) (either-kin (kin-seen st (cadddr t)) (res-seen st (kin-seen st (cadr t)))))
     ((%cons %car %cdr) (fold (fn (x c) (either-kin c (kin-seen st x))) 0 (%cdr t)))
     (else (if (pair? (def-of st h)) (kin-in st (%load st R-RESKIN) h) (res-seen st (kin-seen st h)))))))
 (define (either-kin a b) (if (%eq a 0) b a))
