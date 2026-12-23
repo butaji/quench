@@ -35,7 +35,7 @@
              (if (if (stays? names arrow) #t (not (later-fits? from size line lines))) body
                  (begin (ee-fn-core name ps body gen async arrow method 0 (fn-early cx) method 0)
                         (list (Later (src-text src) (later-at from size) (later-info (if (src-flag src) (%or fcx (HTML)) fcx) (ee-use-strict? body) (facts-of names) line lines)
-                                     (%cons 0 (nm-keys names (quote ()))) (nests-in body (quote ()))))))))))))
+                                     (%cons 0 (nm-keys names (quote ()))) (if (nm-has? names "%later") (nests-in body (quote ())) (quote ()))))))))))))
 (define (fn-early cx) (-> (int) Early) (Early (strict-in? cx) 1 0 0 0 (quote ()) (quote ()) 0 0 0 0 0 (if (module? cx) 1 0) (quote ())))
 (define (body-of-later text at info nests bits) (-> (sym int int (seq int) int) Script)
   (let* ((cx (later-cx info)) (from (later-from at)) (whole (%and bits (WHOLE)))
@@ -59,7 +59,7 @@
   (case h
     ((str) (text-words xs cx t))
     ((Ident) (let ((w (word-under xs))) (if (if own (%eq? w (quote arguments)) #f) (nm-add (nm-add t w) "%arguments") (nm-add t w))))
-    ((Later) (later-words (after-facts xs) own t))
+    ((Later) (later-words (after-facts xs) own (nm-add t "%later")))
     ((This) (if own (nm-add t "%this") t))
     ((Class) (class-words xs own cx (if own (nm-add t "%this") t)))
     ((Member) (words-each xs own cx (private-key xs t)))
