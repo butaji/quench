@@ -51,6 +51,7 @@
            (lib-install r g)
            (install-bigint r g)
            (install-dynamic-ctors r (to-object (obj-get g (quote Function) g)))
+           (install-iter-steps r)
            (realm-host! r g))))
 (define (realm-host! r g)
   (let ((h (to-object (js-get g "$262"))))

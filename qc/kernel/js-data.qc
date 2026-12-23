@@ -41,8 +41,10 @@
 (data (WatchSlots bare) (WatchWords (words (block (rest (or nil (pair JSKey (seq Watch))))))))
 (data (WatchTable bare) (WatchIn (words (block int WatchSlots))))
 (data Watch (Watch (entry Entry) (drop (-> () int))))
+(data LayoutSeen (LayoutSeen (obj JSObject) (proto any) (shape Shape) (keys any) (used int)))
+(data IterHeld (IterHeld (words (seq (pair Entry any))) (layouts (seq LayoutSeen)) (arr JSObject) (str JSObject) (map JSObject) (set JSObject)))
 (data (Realm state) (Realm
-  (global JSObject) (global-lex LexTable) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (arrnext (or JSObject nil))
+  (global JSObject) (global-lex LexTable) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (iters (or IterHeld nil))
   (arrvals (or JSObject nil)) (parse (-> (sym sym Goal) ParseOut)) (mainpath sym) (agent (or Cell nil)) (objp JSObject)
   (funcp JSObject) (arrp JSObject) (errp JSObject) (typeerrp JSObject) (referrp JSObject) (rangeerrp JSObject) (syntaxerrp JSObject) (evalerrp JSObject)
   (urierrp JSObject) (aggerrp JSObject) (nump JSObject) (boolp JSObject) (strp JSObject) (symp JSObject) (bigintp JSObject) (promp JSObject)

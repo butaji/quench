@@ -366,7 +366,7 @@
         (bi1 "unshift" 1 to-object arg-rest ap-unshift) (bi2 "with" 2 to-object arg-any arg-any ap-with)))
 (sig install-array-iter (-> (Realm JSObject) int))
 (define (install-array-iter r ap) (let ((vals (make-array-values r)) (nx (make-arrayiter-next arr-state)) (AIP (%load r (R-ARRAYITERP))))
-    (begin (realm-array-fns! r nx vals) (def-data AIP (KeyName (quote next)) nx 5)
+    (begin (realm-array-values! r vals) (def-data AIP (KeyName (quote next)) nx 5)
            (def-data AIP SYM-TOSTRINGTAG "Array Iterator" 4) (def-data ap (KeyName (quote values)) vals 5) (def-data ap SYM-ITER vals 5) 0)))
 (sig unscopables-object (-> () JSObject))
 (define (unscopables-object) (let ((u (mkobj NULL (quote object) (quote ()))))
