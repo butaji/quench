@@ -3,21 +3,20 @@
 
 use std::io::Write;
 
-use ql::kernel::{image, outcome};
+use ql::kernel::{image, native::{run_file, run_image}, outcome};
 
 fn run(args: Vec<String>) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
+    // A binary of one program (`quench aot`, node): the empty name asks that runtime for it.
+    if let Some(span) = image::program(&exe, "*")? { return run_image(span, [&args[..1], &[String::new()], &args[1..]].concat(), outcome).map(|said| print!("{said}")) }
     let rest = match args.get(1..).unwrap_or_default() { [m, rest @ ..] if m == "--no-jit" || m == "--compile" => rest, all => all };
-    let file = match rest { [e, _, file, ..] if e == "-e" => file.as_str(), all => all.first().map_or("", String::as_str) };
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let ext = file.rsplit_once('.').map_or("", |(_, e)| e);
-    let said = match image::program(&exe.to_string_lossy(), ext)? {
-        Some(span) => ql::kernel::native::run_image(span, args, outcome)?,
-        None if ext == "img" => ql::kernel::native::run_file(file, args[1..].to_vec(), outcome)?,
-        None if file.is_empty() => return Err("usage: quench [--no-jit] FILE [ARGS...]".into()),
-        None => return Err(format!("this quench has no program for .{ext} files")),
-    };
-    print!("{said}");
-    Ok(())
+    let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.first() }.ok_or("usage: quench [--no-jit] FILE [ARGS...]")?;
+    let ext = file.rsplit_once('.').map_or(file.as_str(), |(_, e)| e);
+    match image::program(&exe, ext)? {
+        Some(span) => run_image(span, args, outcome),
+        None if ext == "img" => run_file(file, args[1..].to_vec(), outcome),
+        None => Err(format!("this quench has no program for .{ext} files")),
+    }.map(|said| print!("{said}"))
 }
 
 /// The C entry: Rust's own start code would read /proc/self/maps for a stack guard that the program's thread doesn't use.
