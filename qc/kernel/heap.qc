@@ -31,7 +31,7 @@
          (left (if (%eq due 0) (gc-leave (gc-st S-CURSOR) (gc-st S-LIMIT)) 0))
          (lo (gc-st S-HEAP-LO)) (ls (gc-st S-LINES))
          (ok (gc-find n (%add ls (%shr (%sub (gc-st S-SCAN) lo) LINE-SHIFT)) lo ls (%add ls (%shr (%sub (gc-st S-FRONTIER) lo) LINE-SHIFT)))))
-     (if ok (let ((r (gc-set S-IN-REFILL 0))) (gc-ready due)) (gc-spent n)))))
+     (if ok (let ((r (gc-set S-IN-REFILL 0))) (if (if (%eq due 0) (if (%eq (gc-st S-PROBED) 1) #f (%null? (gc-fins))) #f) 0 (gc-ready due))) (gc-spent n)))))
 (gc-ready (fn (due) (let ((p (if (%eq (gc-st S-PROBED) 1) (let ((x (gc-set S-PROBED 2))) (gc-run (gc-on-probe))) 0))) (if (if (%eq due 0) (%null? (gc-fins)) #f) 0 (gc-run (gc-hook))))))
 (gc-run (fn (h) (if (%ptr? h) (h) 0)))
 (gc-spent
@@ -49,7 +49,7 @@
      (if (%lt l le)
          (let ((e (gc-free-end (%add l 1) le)) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
            (if (%le (if (%lt n HOLE-LEAST) HOLE-LEAST n) room) (gc-take a (%add a room))
-               (if (%eq e le) (gc-grow n a) (if (%lt room HOLE-LEAST) (gc-find n e lo ls le)
+               (if (%eq e le) (gc-grow n a) (if (%lt room HOLE-LEAST) (gc-find n (%add e 1) lo ls le)
                    (let ((s (gc-set S-SCAN a)) (b (%add ls (%shr (%sub (gc-st S-BIG) lo) LINE-SHIFT)))) (gc-find-big n (if (%lt b e) e b) lo ls le))))))
          (gc-grow n (gc-st S-FRONTIER))))))
 (gc-leave
@@ -64,7 +64,7 @@
          (let ((most (%add l (%shr (gc-up (%add n HOLE-ROOM) LINE-BYTES) LINE-SHIFT))) (e (gc-free-end (%add l 1) (if (%lt most le) most le)))
                (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
            (if (%le n room) (gc-take-big a (%add a room))
-               (if (%eq e le) (gc-grow-big n a) (gc-find-big n e lo ls le))))
+               (if (%eq e le) (gc-grow-big n a) (gc-find-big n (%add e 1) lo ls le))))
          (gc-grow-big n (gc-st S-FRONTIER))))))
 (gc-grow-big
  (fn (n a) (let ((scan (gc-st S-SCAN))) (if (%eq (gc-grow n a) 0) 0 (let ((s (gc-set S-SCAN scan))) (gc-own a (gc-st S-LIMIT)))))))
