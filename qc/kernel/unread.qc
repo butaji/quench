@@ -41,7 +41,7 @@
 (define (un-pure? cx lv e)
   (cond ((not (pair? e)) #t) ((%eq? (%car e) (quote quote)) #t) ((%eq? (%car e) (quote fn)) #f) ((%eq? (%car e) (quote let)) #f) ((%eq? (%car e) (quote shift)) #f)
         ((case (%car e) ((%car %cdr) 1) (else 0)) (if (%lt 0 (un-level cx lv (cadr e))) (un-pure? cx lv (cadr e)) #f))
-        ((if (pure-op? e) #t (%eq? (%car e) (quote if))) (all? (fn (x) (un-pure? cx lv x)) (%cdr e)))
+        ((if (pure-op? e) #t (if (reads-slot? (%car e)) #t (%eq? (%car e) (quote if)))) (all? (fn (x) (un-pure? cx lv x)) (%cdr e)))
         (else #f)))
 (define (un-read cx lv r by t)
   (cond ((sym? t) (let ((c (names-get (%car r) t))) (if (pair? c) (reads! r by (%cdr c)) r)))
