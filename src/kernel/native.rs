@@ -335,6 +335,8 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
         let _ = std::fs::remove_file(&path);
         let Done(m, start) = ready?;
+        // What main kept in its frame is dead now: no collection of a run may read it.
+        m.set_st(super::mem::S_REGS_TOP, W::uint(m.st(super::mem::S_REGS_LO).payload() + 8));
         let made = m.made();
         out = file(head(made, start), &code, made);
     }
@@ -427,11 +429,7 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     APPLY1.set(code.entry(1));
     MEM.set(&m);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
-    let top = m.st(super::mem::S_REGS_TOP);
-    let w = match START.get() { 0 => main(), start => start };
-    // What main kept in its frame is dead now: a collection must not read it again.
-    m.set_st(super::mem::S_REGS_TOP, top);
-    let w = finish(W(w));
+    let w = finish(W(match START.get() { 0 => main(), start => start }));
     drop(code);
     MEM.set(std::ptr::null());
     Ok(Done(m, w))

@@ -126,7 +126,7 @@ impl Mem {
         m.set_st(S_REFILL, W::NIL);
         m.set_st(S_OVERFLOW, W::NIL);
         unsafe { *(regs as *mut W).add(2) = W::NIL };
-        m.kinds = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(|k| m.static_str(k.as_bytes()));
+        m.kinds = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(|k| m.new_text(k.as_bytes()));
         m
     }
 
@@ -139,13 +139,18 @@ impl Mem {
     pub fn static_pair(&self, a: W, d: W) -> W {
         *self.pairs.borrow_mut().entry((a.0, d.0)).or_insert_with(|| { let w = self.alloc_static(K_PAIR, 2); set(w, PAIR_CAR, a); set(w, PAIR_CDR, d); w })
     }
-    pub fn static_str(&self, bytes: &[u8]) -> W {
-        *self.strs.borrow_mut().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
+    fn new_text(&self, bytes: &[u8]) -> W { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w }
+    /// The texts made once each. The names of the kinds join them only here, so a program that makes none starts without a table.
+    fn texts_made(&self) -> std::cell::RefMut<'_, std::collections::HashMap<Vec<u8>, W, super::Fixed>> {
+        let mut strs = self.strs.borrow_mut();
+        if strs.is_empty() { strs.extend(self.kinds.map(|k| (str_bytes(k).to_vec(), k))) }
+        strs
     }
+    pub fn static_str(&self, bytes: &[u8]) -> W { *self.texts_made().entry(bytes.to_vec()).or_insert_with(|| self.new_text(bytes)) }
     /// The texts made here from FROM on: one kept at its address in another process is not among them.
     pub fn texts(&self, from: u64) -> Vec<W> { self.strs.borrow().values().copied().filter(|w| (from..self.static_next()).contains(&w.payload())).collect() }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
-    pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec(), w); }
+    pub fn keep_str(&self, bytes: &[u8], w: W) { self.texts_made().insert(bytes.to_vec(), w); }
 
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
     pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }

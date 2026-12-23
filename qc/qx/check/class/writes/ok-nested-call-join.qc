@@ -4,5 +4,4 @@
 (define (choose a b)
   (if a (box 1)
       (let ((fresh (box 2))) (if b fresh (box 3)))))
-(define (write a b) (%store (choose a b) 0 7))
-(write #f #f)
+(%store (choose #f #f) 0 7)
