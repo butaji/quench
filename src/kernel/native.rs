@@ -3,7 +3,7 @@ use std::cell::Cell;
 
 use super::image::{Span, View};
 use super::mem::{Fault, Mem, W};
-use super::{LAYOUT, items, show, source, write};
+use super::{items, show, write};
 use crate::clif::{code, print};
 
 thread_local! {
@@ -113,30 +113,16 @@ fn shims() -> [(&'static str, usize); 10] {
     ]
 }
 
-fn layout_defines() -> Result<String, String> {
-    let mut out = String::new();
-    let m = Mem::new();
-    for bind in super::read(&m, LAYOUT.as_bytes())? {
-        let &[k, v] = &items(bind)[..] else { return Err(format!("layout: {}", write(bind))) };
-        out.push_str(&format!("(define ({}) {})\n", write(k), write(v)));
-    }
-    Ok(out)
-}
-
-fn lowering() -> Result<String, String> {
-    Ok(format!("(let ((expand {}\n)) (expand (quote ({}\n{}\n))))", source("qc/kernel/surface.qc")?, layout_defines()?, super::files("printer")?.iter().map(|f| source(f)).collect::<Result<String, _>>()?))
-}
-
 /// What the lowerer gives, as words of the scratch memory it was read into.
 struct Lowered { data: Vec<W>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: W, exports: Vec<W> }
 
-/// Lowers SRC, a whole program when WORLD is a list of imports; the result lives in the returned memory.
-fn lower_for(src: &[u8], state: u64, table: u64, world: W) -> Result<(Mem, Lowered), String> {
+/// Lowers SRC, a whole program when WORLD is a list of imports, with BY: the path of a lowerer image, or the lowering function's term to walk. The result lives in the returned memory.
+fn lower_for(src: &[u8], state: u64, table: u64, world: W, by: W) -> Result<(Mem, Lowered), String> {
     let whole = if super::pair(world) { std::str::from_utf8(src).map_err(|e| e.to_string())?.to_string() } else { whole_program(src)? };
     let whole = if world == W::NIL { whole } else { format!("(world {} {whole}\n)", write(world)) };
-    let text = match lowerer()? {
-        Some(image) => lower_native(&image, &whole, state, table)?,
-        None => format!("(quote {})", super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table} \"\"))", super::run_source(lowering()?.as_bytes(), show)?).as_bytes(), write)?),
+    let text = match super::name(by) {
+        Some(image) => lower_native(image.as_ref(), &whole, state, table)?,
+        None => format!("(quote {})", super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table} \"\"))", write(by)).as_bytes(), write)?),
     };
     let m = Mem::new();
     let Some(out) = super::read(&m, text.as_bytes())?.last().map(|&q| super::car(super::cdr(q))) else { return Err("clif: the lowerer wrote nothing".into()) };
@@ -148,36 +134,6 @@ fn whole_program(src: &[u8]) -> Result<String, String> {
     let m = Mem::new();
     let [whole] = super::read(&m, super::whole(src)?.as_bytes())?[..] else { return Err("a program is one expression".into()) };
     Ok(write(whole))
-}
-
-/// Names a host image by its source and the lowerer that prints it.
-pub fn host_key(src: &str) -> Result<u64, String> {
-    Ok(std::hash::BuildHasher::hash_one(&super::Fixed::default(), (src, lowerer()?)))
-}
-
-/// The lowerer image of the current printer, printed by the newest lowerer this quench made
-/// before (the walker prints only the first), so a printer edit relowers what it changed.
-fn lowerer() -> Result<Option<std::path::PathBuf>, String> {
-    thread_local! { static MAKING: std::cell::RefCell<Option<Option<std::path::PathBuf>>> = const { std::cell::RefCell::new(None) }; }
-    if let Some(by) = MAKING.with_borrow(|m| m.clone()) { return Ok(by) }
-    let expansion = lowering()?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let made_by = format!("qx-lower.{:08x}-", std::hash::BuildHasher::hash_one(&super::Fixed::default(), std::fs::metadata(&exe).and_then(|m| m.modified()).ok()) as u32);
-    let path = exe.with_file_name(format!("{made_by}{:016x}.img", std::hash::BuildHasher::hash_one(&super::Fixed::default(), (&expansion, super::prelude()?))));
-    if !path.exists() {
-        let dir = std::fs::read_dir(exe.with_file_name("")).map_err(|e| e.to_string())?;
-        let by = dir.flatten().filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(&made_by) && n.ends_with(".img")))
-            .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok()).map(|e| e.path());
-        let text = super::run_source(expansion.as_bytes(), show)?;
-        let arg = |i: usize| format!("(%car {})", (0..i).fold("(%cdr (%sys-args))".to_string(), |a, _| format!("(%cdr {a})")));
-        let program = format!("(let ((lower {text}) (room (heap-budget! 268435456))) (%sys-write {} (%sys-show (%cons (quote quote) (%cons (lower (%car (%sys-parse (%sys-read {}))) (%car (%sys-parse {})) (%car (%sys-parse {})) (%car (%sys-args))) (quote ()))))))", arg(3), arg(0), arg(1), arg(2));
-        MAKING.set(Some(by));
-        let made = image(program.as_bytes(), W::NIL);
-        MAKING.set(None);
-        let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-        let (bytes, map, _) = made?; std::fs::write(&tmp, bytes).and_then(|()| std::fs::write(path.with_extension("img.map"), map)).and_then(|()| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())?;
-    }
-    Ok(Some(path))
 }
 
 fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) -> Result<String, String> {
@@ -208,9 +164,9 @@ fn decode(out: W) -> Result<Lowered, String> {
     Ok(Lowered { data: items(data), codes, syms, unit, exports: exports.first().map_or_else(Vec::new, |&e| items(e)) })
 }
 
-pub fn lower(src: &[u8]) -> Result<String, String> {
+pub fn lower(src: &[u8], by: W) -> Result<String, String> {
     let m = Mem::new();
-    Ok(write(lower_for(src, m.state_addr(), m.static_next(), W::NIL)?.1.unit))
+    Ok(write(lower_for(src, m.state_addr(), m.static_next(), W::NIL, by)?.1.unit))
 }
 
 const CODE_BASE: u64 = 0x5000_0000_0000;
@@ -272,9 +228,8 @@ fn op_at(name: u64) -> u16 {
     OPS.with_borrow(|o| o.iter().rev().find(|t| t.0 < name).map_or(0, |t| u16::from_le_bytes(t.1[((name - t.0) / 8 - 1) as usize])))
 }
 
-/// WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` or `typed` for a runtime that programs link to, whose image holds what its definitions made, or (IMPORTS CODE STATICS KEY) for a program linked to a runtime.
-pub fn image(src: &[u8], world: W) -> Result<(Vec<u8>, String, String), String> {
-    lowerer()?;
+/// BY lowers SRC, as `lower_for` takes it. WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` or `typed` for a runtime that programs link to, whose image holds what its definitions made, or (IMPORTS CODE STATICS KEY) for a program linked to a runtime.
+pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), String> {
     let host = super::name(world) == Some("host");
     let base = if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
     let m = Mem::at(base + STATICS_AFTER);
@@ -284,7 +239,7 @@ pub fn image(src: &[u8], world: W) -> Result<(Vec<u8>, String, String), String> 
         _ => (world, base, 0),
     };
     let at = m.static_next();
-    let (_scratch, low) = lower_for(src, m.state_addr(), at, imports)?;
+    let (_scratch, low) = lower_for(src, m.state_addr(), at, imports, by)?;
     let (mut map, mut rows, mut ids) = (String::new(), Vec::new(), Vec::new());
     let code = crate::clif::image::emit(code_base as usize, ENTRIES, |arena| {
         let placed = place(&m, &low, arena, Some(std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("qx-fn")))?;
@@ -438,9 +393,7 @@ const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
 // What a segment really touches: its top frame, its first roots page and the stack pages a body uses.
 const SEG_TOUCH: u64 = super::mem::layout("SEG-TOUCH");
 
-#[derive(Clone, Copy)]
-enum Out { Run, Value(u64), Suspend(u64, u64) }
-struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W), f: u64, out: Out, k: u64, gcs: u64, queued: bool, marks: Vec<Mark> }
+struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W), f: u64, out: Option<(u64, u64)>, k: u64, gcs: u64, queued: bool, marks: Vec<Mark> }
 
 // All segment state of this thread in one record, reached without a borrow: a QC call made while
 // it is in use may switch segments, so no access lives across apply1 or seg_switch.
@@ -516,12 +469,11 @@ fn apply1(f: u64, x: u64) -> u64 {
 extern "C" fn seg_main() -> ! {
     let id = seg_cur();
     let r = apply1(seg_with(id, |s| s.f), W::NIL.0);
-    seg_leave(id, Out::Value(r))
+    seg_leave(id, r)
 }
 
-fn seg_leave(id: usize, out: Out) -> ! {
-    let to = seg_with(id, |s| { s.out = out; s.parent_sp });
-    unsafe { seg_switch(&mut 0u64, to, 0) };
+fn seg_leave(id: usize, r: u64) -> ! {
+    unsafe { seg_switch(&mut 0u64, seg_with(id, |s| s.parent_sp), r) };
     die("a finished segment was resumed")
 }
 
@@ -555,7 +507,7 @@ fn seg_new(f: u64) -> usize {
             die("cannot map a stack segment")
         }
         unsafe { libc::mprotect(p, SEG_PAGE, libc::PROT_NONE); libc::mprotect(p.cast::<u8>().add(SEG_PAGE + SEG_REGS).cast(), SEG_PAGE, libc::PROT_NONE) };
-        let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: Out::Run, k: 0, gcs: 0, queued: false, marks: Vec::new() };
+        let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: None, k: 0, gcs: 0, queued: false, marks: Vec::new() };
         segs().all.push(seg);
         segs().all.len() - 1
     });
@@ -574,7 +526,7 @@ fn seg_init(id: usize, f: u64) {
     seg_with(id, |s| {
         let sp = seg_frame(((s.base + SEG_BYTES) & !15) as u64);
         let r = (s.base + SEG_PAGE + 16) as u64;
-        (s.sp, s.regs, s.f, s.out) = (sp as u64, (W::uint(r), W::uint(r + 8)), f, Out::Run);
+        (s.sp, s.regs, s.f, s.out) = (sp as u64, (W::uint(r), W::uint(r + 8)), f, None);
         s.marks.clear();
     });
 }
@@ -645,18 +597,15 @@ fn seg_enter(id: usize, v: u64) -> u64 {
     st.cur.push(id);
     std::mem::swap(&mut st.marks, &mut st.all[id].marks);
     let (save, to) = (&raw mut st.all[id].parent_sp, st.all[id].sp);
-    unsafe { seg_switch(save, to, v) };
+    let r = unsafe { seg_switch(save, to, v) };
     let st = segs();
     std::mem::swap(&mut st.marks, &mut st.all[id].marks);
     st.cur.pop();
     m.set_st(super::mem::S_REGS_LO, parent.0);
     m.set_st(super::mem::S_REGS_TOP, parent.1);
-    let out = seg_with(id, |s| { let o = s.out; s.out = Out::Run; o });
-    if !matches!(out, Out::Suspend(..)) { segs().free.push(id); seg_spent(u64::saturating_sub) }
-    match out {
-        Out::Value(r) => r,
-        Out::Suspend(g, k) => apply1(g, k),
-        Out::Run => die("segment left without a value"),
+    match seg_with(id, |s| s.out.take()) {
+        Some((g, k)) => apply1(g, k),
+        None => { segs().free.push(id); seg_spent(u64::saturating_sub); r }
     }
 }
 
@@ -674,7 +623,7 @@ pub fn seg_bind(v: W, f: W) -> W {
 // An exit gives g's value to the innermost mark of the running segment; with none it leaves the segment with it.
 pub fn seg_exit(g: W) -> ! {
     let r = apply1(g.0, W::NIL.0);
-    let Some(m) = segs().marks.pop() else { seg_leave(seg_cur(), Out::Value(r)) };
+    let Some(m) = segs().marks.pop() else { seg_leave(seg_cur(), r) };
     mark_close(&m);
     unsafe { seg_switch(&mut 0u64, *(m.save as *const u64), r) };
     unreachable!()
@@ -688,7 +637,7 @@ pub fn seg_suspend(m: &Mem, g: W) -> Result<W, Fault> {
     super::mem::set(k, 2, regs.1);
     super::mem::set(k, 3, W::uint(id as u64));
     let gcs = m.st(super::mem::S_GCS).payload();
-    let (save, to, queued) = seg_with(id, |s| { s.regs = regs; s.out = Out::Suspend(g.0, k.0); s.k = k.0; s.gcs = gcs; (&mut s.sp as *mut u64, s.parent_sp, std::mem::replace(&mut s.queued, true)) });
+    let (save, to, queued) = seg_with(id, |s| { s.regs = regs; s.out = Some((g.0, k.0)); s.k = k.0; s.gcs = gcs; (&mut s.sp as *mut u64, s.parent_sp, std::mem::replace(&mut s.queued, true)) });
     if !queued { segs().susp.push(id) }
     Ok(W(unsafe { seg_switch(save, to, 0) }))
 }
