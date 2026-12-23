@@ -17,7 +17,7 @@
   (let ((a (soften left)) (b (soften right)))
     (if (if (flt? a) (flt? b) #f)
         (case op ((add) (add-floats a b)) ((sub) (sub-floats a b)) ((mul) (mul-floats a b)) (else (div-floats a b)))
-        (soften (js-math op left right)))))
+        (soften (js-math left right op)))))
 (define (soft-add a b) (on-floats add-floats rest-add a b))
 (define (rest-add a b) (soft-math (quote add) a b))
 (define (soft-sub a b) (on-floats sub-floats rest-sub a b))
