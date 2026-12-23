@@ -38,7 +38,7 @@
         (bi0 "valueOf" 0 this-number (fn (x) x))
         (bi0 "toLocaleString" 0 this-number value-text)))
 (define (number-static-rows)
-  (list (bi1 "isNaN" 1 this-any arg-any (fn (t v) (bool (nan? v))))
+  (list (bi1 "isNaN" 1 this-any arg-any (fn (t v) (bool (if (flt? v) (nan? v) #f))))
         (bi1 "isFinite" 1 this-any arg-any (fn (t v) (bool (cond ((int? v) #t) ((flt? v) (finite-num? v)) (else #f)))))
         (bi1 "isInteger" 1 this-any arg-any (fn (t v) (bool (num-integer? v))))
         (bi1 "isSafeInteger" 1 this-any arg-any (fn (t v) (bool (num-safe? v))))))

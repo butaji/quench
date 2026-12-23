@@ -17,6 +17,7 @@
 (define (handed-args fx n on)
   (let ((f (fn-of-call fx n)))
     (if f (map (fn (e) (%cons (value-name fx f) e)) (args-in on (caddr f) (args-of n))) (quote ()))))
+(define (value-name fx f) (let ((n (name-of fx (cadr f)))) (if (%eq? n 0) (quote function-value) n)))
 (define (given-rows fx ns written p rows)
   (fold-left (fn (acc x) (if (%eq? (p-name x) 0) acc (fold-left (fn (acc w) (given-by fx x (%car w) (%cdr w) p acc)) acc (written (p-node x))))) rows ns))
 (define (given-by fx x by e p rows)
