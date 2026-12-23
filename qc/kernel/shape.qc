@@ -10,6 +10,7 @@
    (let ((i (%load s 2)))
      (if (%lt i 0) i (if (%eq? (%load s 1) k) i (shape-slot (%load s 4) k))))))
 (shapes-at (fn () (%add (%state) (%shl S-SHAPES 3))))
+(shape-changes (quote ((shape-add s))))
 (shape-add
  (fn (s k fl pair)
    (let ((t (shape-trans (%load s 5) k fl pair)))

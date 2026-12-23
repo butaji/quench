@@ -1,4 +1,5 @@
 (K-WEAK 7)
+(heap-changes (quote ((heap-weak! b) (heap-behead! b) (gc-zero l) (gc-mark-new a lines top) (gc-lines l) (gc-wait-init fr) (gc-wait fr ka) (gc-wake a) (gc-fired fr) (gc-weak-pairs a) (gc-put! c))))
 (K-WAIT 8)
 (heap-weak! (fn (b) (let ((a (%addr b)) (h (%word a)) (x (%poke a (%or (%sub h (%and h 255)) K-WEAK)))) b)))
 (heap-behead!
