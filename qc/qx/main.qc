@@ -379,7 +379,7 @@
          (found (image-apply "checker" (checker-tool) (append (typed-input file r (realize r) (if (program-of file) (quote qc) (source-kind file)) (quote places)) (list (if (%null? was) (quote ()) (part-in (one-in (cat (list "(quote " was ")"))) 1)))) 7))
          (tmp (cat (list path "." (PID) ".tmp"))))
     (begin (if (%null? (part-in found 1)) 0 (begin (%sys-write tmp (%sys-show (part-in found 1))) (%sys-rename tmp path))) (items-in (fn (l) (%sys-text l)) (part-in found 0)))))
-(define (GIVEN-FILES) (append (PURE-FILES) (quote ("qc/kernel/given.qc"))))
+(define (GIVEN-FILES) (append (PURE-FILES) (quote ("qc/kernel/flow.qc"))))
 (define (told-in word f) (concat (map (fn (d) (if (%eq? (at-list d 0) word) (list (after d 1)) (if (ends? (cat (list "-" (%sys-text word))) (%sys-text (at-list d 0))) (as-list (at-list (at-list d 1) 1)) (quote ())))) (one-in (cat (list "(" (read-text f) ")"))))))
 (define (given-in r)
   (cond ((head? r (quote %qx-ex)) (let ((fs (items-in (fn (f) (%sys-text f)) (term-at r 1)))) (given-at (cat (list (EXPANDED) "/" (ex-key fs (term-at r 2)) ".qc")) (append (in-roots (PRELUDE)) fs))))
