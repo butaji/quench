@@ -75,7 +75,7 @@
     (if (%null? ls) (fail "qx runs from no driver image") (let ((l (%car ls))) (%slice l (%find l "/" 0) (%byte-len l))))))
 (define (machine-prof-runs n img runs names rivals)
   (let* ((t (STAMP)) (cgs (cg-names t (count runs 0) 0))
-         (jobs (append (zip-with (fn (cg r) (append (list "prlimit" "--cpu=8:unlimited" "valgrind" "--tool=callgrind" "--dump-instr=yes" "--dump-line=no" (%symcat "--callgrind-out-file=" cg)) r)) cgs runs) (keep (fn (r) (not (%null? r))) rivals)))
+         (jobs (append (zip-with (fn (cg r) (append (list "prlimit" "--cpu=8:unlimited" "valgrind" "--tool=callgrind" "--toggle-collect=ql::kernel::native::run_here" "--dump-instr=yes" "--dump-line=no" (%symcat "--callgrind-out-file=" cg)) r)) cgs runs) (keep (fn (r) (not (%null? r))) rivals)))
          (k (%sys-run jobs 600000)) (nr (count runs 0))
          (errs (map (fn (i) (%sys-result i 3)) (range 0 nr)))
          (status (map (fn (i) (if (cut-off? (%sys-result i 3)) 124 (%sys-result i 0))) (range 0 nr)))
