@@ -26,7 +26,7 @@
     ((Reset b) (let ((a (raised! st))) (begin (use! st (type-of-body! st b env facts a) a (quote reset-body) 0 e) (if (pair? (stated-raises st (%load st S-FN))) (Viewed (fresh) a) a))))
     ((Shift k b) (type-of-shift! st k b env facts))
     ((Fun ps b) (type-of-fn! st ps b env facts))
-    ((Op op es) (type-of-op! st e op es env facts))
+    ((Op op es) (type-of-op! st e (plain-slot op) es env facts))
     ((Apply f es) (type-of-call! st e f es env facts))))
 (sig type-of-last! (-> (State (seq Expr) Env Facts) Type))
 (define (type-of-last! st es env facts)
