@@ -169,7 +169,8 @@
       o))
 (define (with-mix laws)
   (let* ((img (image-of (outcome (run-one (mix-image (quote res-mix)))))) (ls (laws img))) (begin (drop-images (list img)) ls)))
-(define (residual-laws) (with-mix (fn (img) (app (ends-laws img) (app (parser-p1-laws img) (app (residual-p1-laws img) (app (typed-laws img) (app (step-laws img) (mix-case-laws img)))))))))
+(define (mix-case-run) (with-mix mix-case-laws))
+(define (residual-laws) (with-mix (fn (img) (app (ends-laws img) (app (parser-p1-laws img) (app (residual-p1-laws img) (app (typed-laws img) (step-laws img))))))))
 (define (PARSERS)
   (list (Parser (quote qc-parser) (quote (qc/kernel/lib/list.qc qc/kernel/syntax/core.qc qc/kernel/syntax/qc.qc)) "(qc-parse x (quote c) 0)"
           (quote ("(define (f x) (+ x 0x1F -3)) (quote (a nil)) \"hi\"" "`(x ,s ,@ys) ; c\n 99999999999999999999 1.5 -7" "(a" "\"open")))
