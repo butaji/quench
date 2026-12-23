@@ -6,6 +6,7 @@
   (let ((hit (tbl-get (%load w (W-SYMBOLS)) k (quote ()))))
     (if (%null? hit) (sym-register w k) hit)))
 (sig sym-register (-> (World sym) JSSymbol))
+(changes sym-register w)
 (define (sym-register w k)
   (let ((s (Registered k))) (begin (tbl-put! (%load w (W-SYMBOLS)) k s) s)))
 (define (sym-key s) (if (%eq? (%car s) (quote shared)) (%cdr s) (quote ())))
