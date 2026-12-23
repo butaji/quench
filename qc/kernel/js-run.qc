@@ -81,6 +81,8 @@
 (data (TreeSlot state) (TreeSlot (tree ParseOut)))
 (define (tree-slot tree) (-> (ParseOut) TreeSlot) (TreeSlot tree))
 (define (tree-taken held) (-> (TreeSlot) ParseOut) (changes held) (match held ((TreeSlot t) (begin (%store held 0 (ParseErr EMPTY)) t))))
+(define (own-scopes ready own) (-> (RunRec (-> (Tree Scope) Scope)) RunRec) (match ready ((RunRec _ _ w _) (begin (own-set! w own) ready))))
+(define (own-set! w own) (-> (World (-> (Tree Scope) Scope)) int) (changes w) (begin (%store w (W-OWN) own) 0))
 (define (heat-set! w heat) (-> (World (or Heat nil)) int) (changes w) (begin (%store w (W-HEAT) heat) 0))
 (define (js-module ready heat parse seen path tree) (-> (RunRec (or Heat nil) (-> (sym sym Goal) ParseOut) Tree sym (-> () ParseOut)) Said)
   (js-run-with ready (JSProgram (run-rows (run-program ready)) (callers-parse seen parse) path (run-lex (run-program ready))) (fn () (begin (heat-set! (cur-world) heat) (mod-run-entry path (tree))))))
