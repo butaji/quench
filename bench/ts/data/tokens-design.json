@@ -1,0 +1,46 @@
+{
+ "tokens": {
+  "palette": {
+   "blue": "#1f5fbf",
+   "ink": "#1b1f24",
+   "paper": "#ffffff",
+   "amber": "#f2a900",
+   "red": "#c62828"
+  },
+  "color": {
+   "text": "{palette.ink}",
+   "surface": "{palette.paper}",
+   "primary": {
+    "base": "{palette.blue}"
+   },
+   "warn": {
+    "base": "{palette.amber}"
+   },
+   "danger": {
+    "base": "{palette.red}"
+   }
+  },
+  "space": {
+   "s": "4px",
+   "m": "8px"
+  }
+ },
+ "pairs": [
+  [
+   "color-text",
+   "color-surface"
+  ],
+  [
+   "color-surface",
+   "color-primary-base"
+  ],
+  [
+   "color-surface",
+   "color-warn-base"
+  ],
+  [
+   "color-surface",
+   "color-danger-base"
+  ]
+ ]
+}
