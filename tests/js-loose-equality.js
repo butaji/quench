@@ -26,5 +26,14 @@ check(7, box, true);
 check(7.5, box, false);
 check(box, box, true);
 check(box, {}, false);
+// The numeric strict path must never coerce the other operand.
+function zero(x) { return x === 0; }
+for (const x of [-0, 0, false, null, undefined, "0", 0n, NaN, box]) {
+  const expected = Object.is(x, 0) || Object.is(x, -0);
+  if (zero(x) !== expected || (0 === x) !== expected)
+    throw new Error("incorrect strict zero comparison");
+}
+if (box === 7 || 7 === box || 1.5 !== 1.5 || NaN === NaN)
+  throw new Error("incorrect strict number comparison");
 if (calls !== 8) throw new Error("wrong number of coercions");
 console.log("loose equality ok");
