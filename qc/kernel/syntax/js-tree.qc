@@ -147,7 +147,6 @@
 (sig ee-simple? (-> ((seq Target)) int))
 (sig ee-lex (-> ((seq Stmt) int) (seq (pair sym int))))
 (sig ee-lex-stmt (-> (Stmt int (seq (pair sym int))) (seq (pair sym int))))
-(sig ee-lex-keys (-> ((seq (pair sym int))) (seq sym)))
 (sig ee-body-lex (-> ((seq Stmt) int (seq sym)) (seq (pair sym int))))
 (sig ee-in-scope (-> (Early (seq (pair sym int))) Early))
 (sig ee-var-names (-> ((seq Stmt) (seq sym)) (seq sym)))

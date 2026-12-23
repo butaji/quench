@@ -247,7 +247,7 @@
 (define (value-at c)
   (let ((h (%load c 5)) (i (%load c 1)))
     (if (%lt i 0) (value-up (%load c 3))
-        (if (table? h) (if (%eq? (%load h T-SHAPE) (%load c 0)) (%load (%load h T-SLOTS) i) (quote ())) (quote ())))))
+        (if (block? h) (if (%eq? (%load h T-SHAPE) (%load c 0)) (%load (%load h T-SLOTS) i) (quote ())) (quote ())))))
 (sig value-up (-> ((or nil Cache)) Value))
 (define (value-up up)
   (let ((c (learned up)))
@@ -297,7 +297,7 @@
   (if (%null? h) #f (if (%null? u) #f
       (match h
         ((Seen _ _ shape slot steps _)
-         (match u ((Callee fa _ _ _ _) (if (table? t) (if (shaped? t shape) (if (%lt slot 0) (leads? steps t fa) (is-at? t slot fa)) #f) #f))))))))
+         (match u ((Callee fa _ _ _ _) (if (block? t) (if (shaped? t shape) (if (%lt slot 0) (leads? steps t fa) (is-at? t slot fa)) #f) #f))))))))
 (define (is-at? t slot fa) (%eq (%addr (%load (%load t T-SLOTS) slot)) fa))
 (define (leads? steps t fa)
   (let ((mt (%load t T-META)))
@@ -306,7 +306,7 @@
           ((Step over i shape j)
            (if (shaped? mt over)
                (let ((h (%load (%load mt T-SLOTS) i)))
-                 (if (table? h) (if (shaped? h shape) (if (%lt j 0) (leads? (%cdr steps) h fa) (is-at? h j fa)) #f) #f))
+                 (if (block? h) (if (shaped? h shape) (if (%lt j 0) (leads? (%cdr steps) h fa) (is-at? h j fa)) #f) #f))
                #f))))))
 (sig callee-env (-> ((or nil Callee)) Frame))
 (define (callee-env u) (if (%null? u) ROOT-FRAME (match u ((Callee _ at _ _ _) (%load (%load (prog) S-ENVS) at)))))

@@ -139,7 +139,7 @@
 (define (re-cp-width b) (cond ((< b (RE-ASCII)) 1) ((< b (RE-LEAD3)) 2) ((< b (RE-LEAD4)) 3) (else 4)))
 (define (re-cp-more s j n acc)
   (if (= n 0) acc (re-cp-more s (+ j 1) (- n 1) (+ (* acc (RE-CONT-BASE)) (%and (%symbyte s j) (RE-CONT-MASK))))))
-(define (re-cp-bytes cps) (rev (fold (fn (c acc) (u16-utf8-push c acc)) (quote ()) cps)))
+(define (re-cp-bytes cps) (rev (fold (fn (c acc) (utf8-push c acc)) (quote ()) cps)))
 (define (re-cp-decode s i)
   (let ((b (%symbyte s i)))
     (cond ((< b 0) -1)

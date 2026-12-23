@@ -153,10 +153,10 @@
       (let ((i (to-integer v)))
         (if (flt? i) (if (%feq i 0.0) 0 (throw-range (quote out-of-range)))
             (if (%lt i 0) (throw-range (quote out-of-range))
-                (if (%lt 9007199254740991 i) (throw-range (quote out-of-range)) i))))))
+                (if (%lt SAFE-MAX i) (throw-range (quote out-of-range)) i))))))
 (define (ty-int-arg v)
   (let ((i (to-integer v)))
-    (if (flt? i) (if (%flt i 0.0) -9007199254740991 (if (%flt 0.0 i) 9007199254740991 0)) i)))
+    (if (flt? i) (if (%flt i 0.0) (%sub 0 SAFE-MAX) (if (%flt 0.0 i) SAFE-MAX 0)) i)))
 (define (ty-rel v n dflt)
   (if (%null? v) dflt
       (let ((i (ty-int-arg v)))
