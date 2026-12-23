@@ -8,7 +8,7 @@
 (define (row-at k f) (%cons k (fn (this n a b c more) (results (f (args-list n a b c more) this)))))
 (define (one k f) (%cons k (fn (this n a b c more) (f (args-list n a b c more)))))
 (define (one-at k f) (%cons k (fn (this n a b c more) (f (args-list n a b c more) this))))
-(define (put-to st f s) (cond ((%eq? f (%load st S-STDERR)) (%write 2 s)) ((fio-disk? f) (fio-put! st f s)) (else (emit! s))))
+(define (put-to st f s) (cond ((%eq? f (%load st S-STDERR)) (%sys-out 2 s)) ((fio-disk? f) (fio-put! st f s)) (else (emit! s))))
 (define (write-text v fname d this)
   (cond ((str? v) v)
         ((int? v) (int-text v))

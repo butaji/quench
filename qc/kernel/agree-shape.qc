@@ -10,7 +10,7 @@
     (if (%null? bonds) (Ending-with (quote ()) (quote ()) (quote ()))
         (match (%car bonds)
           ((Halved first c) (let ((d (Known (list first c)))) (Ending-with (list1 (Parts (quote bond-half) (list1 d) (quote ()) (Bare))) (quote ()) (list1 d))))
-          ((Always c) (Ending-with (list1 (Parts (quote bond-same) (list1 (Known c)) (quote ()) (Bare))) (list1 (Rest (quote unread) (quote ()) 1 (Bare))) (list2 (Known (quote always)) (Known c))))
+          ((Always c) (Ending-with (list1 (Parts (quote bond-same) (list1 c) (quote ()) (Bare))) (list1 (Rest (quote unread) (quote ()) 1 (Bare))) (list2 (Known (quote always)) c)))
           ((Unread) (Ending-with unread unread (list1 (Known (quote unread)))))))))
 (sig ag-shaped (-> (Judge Val Val (seq Val) (seq Val) Tree (seq Bond)) Met))
 (define (ag-shaped j f g as bs m bonds) (match (ag-bond-end bonds) ((Ending-with ea eb mark) (ag-shaped-to j f g as bs m ea eb mark (quote ())))))
