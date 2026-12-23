@@ -149,7 +149,7 @@
   (let* ((w (bx cx w0)) (e (tab-get (words-in cx FLOATS) w)))
     (if e (%cdr e)
         (begin (if (float-known? cx w) 0 (check-of! cx (float? cx w) 2 w))
-               (let ((f (vl cx (list (quote bitcast) (quote f64) w)))) (begin (fact! cx FLOATS w f) f))))))
+               (let ((f (vl cx (if (lit? w) (list (quote f64const) w) (list (quote bitcast) (quote f64) w))))) (begin (fact! cx FLOATS w f) f))))))
 (define (float-known? cx w) (cond ((%eq (num-at cx TYPED) 1) 1) ((lit? w) (%lt (%and (%shr w (TAG-SHIFT)) 65535) (TAG-MIN))) (else (%eq (word-fact cx w) FLOAT))))
 (define (float-word cx f) (let ((w (vl cx (list (quote bitcast) (quote i64) f)))) (begin (word! FLOATS w f) w)))
 (define (object-of cx w0 kind code)
