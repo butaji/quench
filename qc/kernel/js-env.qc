@@ -58,11 +58,11 @@
   (match room ((Room n from starts) (if (%eq? n 0) env (let ((e (env-new n env))) (if (%null? starts) e (put-starts e from starts)))))))
 (sig put-starts (-> (Env int (seq JSValue)) Env))
 (define (put-starts e i vs) (if (%null? vs) e (begin (env-put e i (%car vs)) (put-starts e (%add i 1) (%cdr vs)))))
-(sig put-args (-> (Env (seq int) (seq JSValue)) int))
-(define (put-args e slots args)
+(sig put-direct (-> (Env (seq int) JSValue JSValue JSValue (seq JSValue)) int))
+(define (put-direct e slots a b c more)
   (if (%null? slots) 0
-      (begin (if (%eq? (%car slots) NO-SLOT) 0 (begin (env-put e (%car slots) (first args)) 0))
-             (put-args e (%cdr slots) (rest-of args)))))
+      (begin (if (%eq? (%car slots) NO-SLOT) 0 (begin (env-put e (%car slots) a) 0))
+             (let ((left (%cdr slots))) (if (%null? left) 0 (put-direct e left b c (first more) (rest-of more)))))))
 (sig clear-refs (-> (Env (seq VarRef)) int))
 (define (clear-refs env rs)
   (if (%null? rs) 0
