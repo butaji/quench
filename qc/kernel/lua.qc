@@ -300,7 +300,7 @@
                    ((Slot i) (fn (env) (field-get c (slot env i) k d)))
                    (else (let ((h (as-reader o))) (fn (env) (field-get c (h env) k d)))))
                  (let ((h (as-reader o)))
-                   (if (own-slot? seen) (fn (env) (field-of seen c (h env) k d)) (fn (env) (field-up seen c (h env) k d))))))))
+                   (if (if (own-slot? seen) (stepless? seen) #f) (fn (env) (field-of seen c (h env) k d)) (fn (env) (field-up seen c (h env) k d))))))))
       (else
        (match o
          ((Slot i)
