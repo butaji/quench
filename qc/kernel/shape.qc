@@ -13,7 +13,7 @@
 (shape-near
  (fn (s k h)
    (if (%lt (%load s 2) 0) s
-       (if (if (%eq (%load s 8) h) (%eq? (%load s 1) k) #f) s (shape-near (%load s 4) k h)))))
+       (if (if (%eq (%addr (%load s 8)) (%addr h)) (%eq? (%load s 1) k) #f) s (shape-near (%load s 4) k h)))))
 (shape-far
  (fn (s k h)
    (if (if (%eq (%load s 8) h) (%eq? (%load s 1) k) #f) s
