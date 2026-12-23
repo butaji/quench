@@ -103,7 +103,7 @@
         (else (knowns (%cdr es) (quote ()) tree t got)))))
 (sig with-known (-> (int (seq Entry) any (seq any)) (seq any)))
 (define (with-known at es tree got)
-  (if (listed-at? at got) got (let ((f (node-at tree at))) (knowns es (quote ()) tree (tbl-set-of (mentioned f (quote ()))) (%cons (list4 (quote known) at f es) got)))))
+  (if (listed-at? at got) got (let ((f (placeless (node-at tree at)))) (knowns es (quote ()) tree (tbl-set-of (mentioned f (quote ()))) (%cons (list4 (quote known) at f es) got)))))
 (sig listed-at? (-> (int (seq any)) bool))
 (define (listed-at? at ks) (if (%null? ks) #f (if (%eq? (hd (tl (%car ks))) at) #t (listed-at? at (%cdr ks)))))
 (sig known-callee (-> (Expr Scope) int))

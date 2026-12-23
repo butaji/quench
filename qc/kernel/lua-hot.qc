@@ -61,7 +61,10 @@
        (let ((tree (tree-again (%car text))))
          (let ((f (func-in tree text)))
            (kept-unit heat (unit-of tree f (entries (inner-scope sc)) sc (fn (ats) (list (num-kind a) (num-kind b) (num-kind c))) (seen-in (Look heat tree (%car text) INLINE-ROOM (list1 (%car (%cdr text)))) sites f)))))))))
-(define (func-in tree text) (list (quote localfunc) "" (node-at tree (%car (%cdr text))) 0))
+(define (func-in tree text) (list (quote localfunc) "" (placeless (node-at tree (%car (%cdr text)))) 0))
+(define (placeless t)
+  (if (if (pair? t) (%eq? (%car t) (quote func)) #f) (list (quote func) (kid t 1) (kid t 2) (kid t 3) (kid t 4) (kid t 5) (kid t 6) (nameless (kid t 7))) t))
+(define (nameless text) (if (pair? text) (%cons "" (%cdr text)) text))
 (define INLINE-ROOM 400)
 (define (callee-from look body fa at)
   (match look
