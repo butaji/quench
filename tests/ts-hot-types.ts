@@ -15,6 +15,6 @@ for (const run of [(n: number) => plain(b, n), (n: number) => sum.over(b, n)]) {
 }
 
 function spin(b: Body, n: number): number { const start = Date.now(); let s: number = 0; for (let i: number = 0; i < n; i++) s += b.mass * (i as number); if (s !== n * (n - 1) / 4) throw new Error("wrong sum"); return Date.now() - start; }
-const few = Math.max(1, spin({ mass: 0.5, tags: [] }, 20000)), many = spin({ mass: 0.5, tags: [] }, 20000000);
-if (many * 2 > few * 1000) throw new Error("a typed loop was not compiled: " + [few, many]);
+const few = Math.max(1, spin({ mass: 0.5, tags: [] }, 200000)), many = spin({ mass: 0.5, tags: [] }, 20000000);
+if (many * 2 > few * 100) throw new Error("a typed loop was not compiled: " + [few, many]);
 print("ts hot types ok");
