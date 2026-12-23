@@ -16,8 +16,8 @@
                  (begin (fact! cx CHECKED-SLOTS at a) a))))))
 (define (slot-offset cx n) (if (int? n) (k! (%mul 8 (%add n 1))) (vl cx (list (quote ishl) (vl cx (list (quote iadd) n (k! 1))) (k! 3)))))
 (define (slot-load cx b i proven) (vl cx (list (quote load) (quote i64) (TRUSTED) (block-slot cx b i proven) 0)))
-(define (slot-store cx b i w proven) (let ((v (bx cx w))) (begin (emit! cx (list (quote store) (TRUSTED) v (block-slot cx b i proven) 0)) v)))
-(define (shim cx name as) (begin (top-out! cx) (vl cx (app (list (quote call) (list (quote system) (i64s (len as)) (quote (i64))) name) as))))
+(define (slot-store cx b i w proven) (let ((v (bx cx w))) (let ((at (block-slot cx b i proven))) (begin (if (no-pointer? cx w) 0 (barrier! cx (object-of cx b (K-BLOCK) (F-BLOCK)) at v)) (emit! cx (list (quote store) (TRUSTED) v at 0)) v))))
+(define (shim cx name as) (begin (gc-turn! cx) (top-out! cx) (vl cx (app (list (quote call) (list (quote system) (i64s (len as)) (quote (i64))) name) as))))
 
 (define (branch-word cx c then-f else-f)
   (let ((yes (label! cx (quote yes))) (no (label! cx (quote no))) (join (label! cx (quote join))) (r (fresh cx (quote r))))
@@ -375,4 +375,5 @@
     ((kq.unbox) (host-body cx (quote kq_unbox64)))
     ((kq.box) (host-body cx (quote kq_box64)))
     ((kq.refill) (host-body cx (quote kq_alloc)))
+    ((kq.old) (fn (ps a b c) (log-body cx a b c)))
     (else (if (%eq code BOXES-LAST) (fn (ps a b c) (rooted-body cx (drop ps 1) (list (quote call) (quote (system (i64) (i64))) (quote kq_box_last) a))) (fault-body cx code)))))
