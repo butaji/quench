@@ -336,7 +336,6 @@
                (env-of (%cdr frees) m)))))
 (define (spec ann svals) (spec-rounds (spec-context (cadddr ann)) ann svals 0))
 (define (spec-rounds st ann svals rev)
-  (reset
     (let* ((env (init-env (caddr ann) svals))
            (main (begin (own-cells st (map (fn (x) (%car x)) (caddr ann)) env) (sp-term st (%car ann) env (lam-trie (cadr ann) 0)))))
-      (begin (drain-units st rev) (finish st (by-hash (%load st R-DEFS)) main)))))
+      (begin (drain-units st rev) (finish st (by-hash (%load st R-DEFS)) main))))
