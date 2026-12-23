@@ -213,7 +213,7 @@
       (let ((slot (if (%eq? kind (quote agen)) (R-AGENP) (R-GENP))))
         (fn (e3 cb) (gen-start (fn () (run e3)) kind (proto-from (self-fn cb) (realm-proto (realm-here frm) slot)))))
       (fn (e3 cb) (run e3))))
-(define (sloppy-this v rm) (if (nullish? v) (realm-g rm) (if (obj? v) v (to-object v))))
+(define (sloppy-this v rm) (if (nullish? v) (realm-g rm) (if (obj? v) v (wrap-prim v))))
 (define (make-arguments rm args cb)
   (let ((o (mkobj (%load rm (R-OBJP)) (quote arguments) (quote ()))))
     (let ((d (dict-shape! o (new-dict (dict-size (%add 3 (len args)))))))
