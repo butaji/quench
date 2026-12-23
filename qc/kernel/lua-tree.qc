@@ -46,4 +46,3 @@
 (define (scalar-literal? e) (match e ((Num _ _) #t) ((Const k) (case k ((true false) #t) (else #f))) (else #f)))
 (define (scalar-value e) (match e ((Num _ v) v) ((Const k) (case k ((true) #t) (else #f))) (else (quote ()))))
 (define (chunk-tree t) (case (%car t) ((chunk error) t) (else (%cons (quote error) "not a program"))))
-(define (parse-error? t) (if (%eq? (%kind t) (quote list)) (if (%null? t) #f (%eq? (%car t) (quote error))) #f))
