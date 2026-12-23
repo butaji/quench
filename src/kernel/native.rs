@@ -602,9 +602,9 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
     if mem().st(super::mem::S_IN_REFILL).payload() == 1 && segs().room.is_none() && addr >= stack + SEG_PAGE / 4 { return room_open(Some(stack)) }
     room_open(None);
     // With a mark open, the frames above it are gone: the handler runs just below the mark and its raise exits to it.
-    // A mark too near the end of the stack or of the roots could not hold the handler: it is closed and the next one takes the error.
+    // A mark too near the end of the stack or of the roots could not hold the handler, and one still being opened has no stack yet: it is closed and the next one takes the error.
     let (lo, hi) = seg_with(id, |s| (s.base + 2 * SEG_PAGE + SEG_REGS, s.base + SEG_PAGE + SEG_REGS));
-    let room = |m: &Mark| unsafe { *(m.save as *const u64) } as usize - lo >= SEG_ROOM && hi - m.top.payload() as usize >= SEG_ROOM / 8;
+    let room = |m: &Mark| (unsafe { *(m.save as *const u64) } as usize).checked_sub(lo).is_some_and(|r| r >= SEG_ROOM) && hi - m.top.payload() as usize >= SEG_ROOM / 8;
     while segs().marks.last().is_some_and(|x| !room(x)) { let m = segs().marks.pop().unwrap(); mark_close(&m) }
     if let Some(&Mark { save, top }) = segs().marks.last() {
         mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));

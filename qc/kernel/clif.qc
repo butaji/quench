@@ -237,7 +237,6 @@
 (define (dead-at cx call) (let ((e (tab-get (%load cx DEATHS) call))) (if e (%cdr e) (quote ()))))
 (define (pin! cx x) (count! DROPPED x 0))
 (define (pinned? cx x) (let ((e (tab-get (counts-in cx DROPPED) x))) (if e (%eq (%cdr e) 0) #f)))
-(define (dropped? cx x) (let ((e (tab-get (counts-in cx DROPPED) x))) (if e (%eq (%cdr e) 1) #f)))
 (define (dead! cx x calls)
   (if (%null? calls) 0
       (let ((ds (dead-at cx (%car calls))))
