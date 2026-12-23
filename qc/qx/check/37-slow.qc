@@ -69,7 +69,7 @@
     ((SlowFail _ rule)
      (if (if (ran? r) #f (has-text? (%symcat rule (quote " ")) (err-of r))) #t (cat (list (quote "want ") rule (quote ", got ") (shorten (err-of r))))))))
 (define (slow-job c) (list (qx) (quote show) (quote value) (%symcat (quote qc/kernel/slow-tests/) (slow-file c))))
-(define (KEPT-CASES) (list (KeptCase (quote 45-marker-ok.qc) "") (KeptCase (quote 46-kept-in-block.qc) "(writes-into-given note b)") (KeptCase (quote 48-text-kept-ok.qc) "")))
+(define (KEPT-CASES) (list (KeptCase (quote 45-marker-ok.qc) "") (KeptCase (quote 46-kept-in-block.qc) "(writes-into-given note b %store)") (KeptCase (quote 47-given-by-value.qc) "(writes-into-shared note shared %store)") (KeptCase (quote 48-text-kept-ok.qc) "")))
 (define (kept-job c) (list (qx) (quote show) (quote writes) (%symcat (quote qc/kernel/slow-tests/) (match c ((KeptCase f _) f)))))
 (define (kept-out-verdict want out)
   (if (if (%eq? want "") (= (%byte-len out) 0) (has-text? want out)) #t (cat (list "want " want ", got " (shorten out)))))

@@ -11,6 +11,9 @@
 (gc-st (fn (i) (%word (gc-at i))))
 (gc-set (fn (i v) (%poke (gc-at i) v)))
 (gc-held (fn (i) (%peek (gc-at i))))
+(gc-hook (fn (i) (%peek (gc-at i))))
+(gc-no-room (fn () (%peek (gc-at S-NOMEM))))
+(gc-types (quote ((sig gc-hook (-> (int) (or float (-> () int)))) (sig gc-no-room (-> () (or float (-> (int) int)))))))
 (gc-line (fn (a) (%add (gc-st S-LINES) (%shr (%sub a (gc-st S-HEAP-LO)) LINE-SHIFT))))
 (gc-up (fn (n b) (%and (%add n (%sub b 1)) (%sub 0 b))))
 (heap-refill
@@ -21,10 +24,10 @@
          (ok (gc-find n (gc-st S-SCAN) (gc-st S-FRONTIER) (%sub (gc-st S-LINES) (%shr lo LINE-SHIFT)))))
      (if ok (gc-ready (gc-set S-IN-REFILL 0)) (gc-spent n)))))
 (gc-ready (fn (z) (let ((p (if (%eq (gc-st S-PROBED) 1) (let ((x (gc-set S-PROBED 2))) (gc-run S-PROBE)) 0))) (if (%null? (gc-held S-FIN-READY)) 0 (gc-run S-HOOK)))))
-(gc-run (fn (i) (let ((h (gc-held i))) (if (%ptr? h) (h) 0))))
+(gc-run (fn (i) (let ((h (gc-hook i))) (if (%ptr? h) (h) 0))))
 (gc-spent
  (fn (n)
-   (let ((h (%peek (gc-at S-NOMEM))))
+   (let ((h (gc-no-room)))
      (if (%ptr? h) (let ((a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0))) (h n))
          (gc-set S-IN-REFILL 2)))))
 (gc-find
