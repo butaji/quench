@@ -95,7 +95,7 @@
 (sig loc-raw-tag (-> (JSValue) sym))
 (define (loc-raw-tag v)
   (cond ((cls? v (quote intl-locale)) (locale-tag v))
-        ((str? v) v)
+        ((str? v) (flat v))
         ((obj? v) (to-string v))
         (else (throw-type (quote locale-tag-not-string-or-object)))))
 (sig loc-build (-> (JSObject sym JSObject) JSObject))

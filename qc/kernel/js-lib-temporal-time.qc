@@ -32,7 +32,7 @@
   (cond ((cls? v (quote temporal-plain-time)) (begin (overflow-opt o) (time-slots v)))
         ((cls? v (quote temporal-plain-datetime)) (begin (overflow-opt o) (match (datetime-slots v) ((PlainDateTime _ ns _) ns))))
         ((cls? v (quote temporal-zoned-date-time)) (begin (overflow-opt o) (match (zoned-wall (zoned-slots v)) ((PlainDateTime _ ns _) ns))))
-        ((str? v) (let ((t (tt-parse v))) (begin (overflow-opt o) t)))
+        ((str? v) (let ((t (tt-parse (flat v)))) (begin (overflow-opt o) t)))
         ((obj? v) (tt-from-bag v o))
         (else (throw-type (quote not-a-time)))))
 (define (tt-parse s)

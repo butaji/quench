@@ -117,7 +117,7 @@
 (define (date-from-one v)
   (if (cls? v (quote date)) (date-this v)
       (let ((p (to-primitive v (quote ()))))
-        (if (str? p) (date-parse p) (date-time-clip (to-number p))))))
+        (if (str? p) (date-parse (flat p)) (date-time-clip (to-number p))))))
 
 (sig date-prim (-> (JSObject JSValue) JSValue))
 (define (date-prim o hint)

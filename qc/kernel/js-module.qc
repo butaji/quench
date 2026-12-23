@@ -181,7 +181,7 @@
   (if (%null? ks) ty
       (if (if (jsym? (%car ks)) #t (not (for-in-enum? w (%car ks)))) (attr-check w (%cdr ks) ty)
           (let ((v (js-get w (%car ks))))
-            (if (str? v) (attr-check w (%cdr ks) (if (%eq? (%car ks) (quote type)) v ty)) (throw-type (quote not-string)))))))
+            (if (str? v) (attr-check w (%cdr ks) (if (%eq? (%car ks) (quote type)) (flat v) ty)) (throw-type (quote not-string)))))))
 (define (meta-object rec)
   (let ((c (%load rec 16)))
     (if (%null? c) (let ((m (mkobj NULL (quote object) (quote ())))) (begin (set-module-meta! rec m) m)) c)))

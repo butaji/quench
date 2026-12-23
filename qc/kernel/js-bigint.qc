@@ -259,7 +259,7 @@
 (define (big-less b v) (let ((c (big-rel b (big-operand v)))) (if (%null? c) (quote ()) (bool (%lt c 0)))))
 (define (big-greater b v) (let ((c (big-rel b (big-operand v)))) (if (%null? c) (quote ()) (bool (%lt 0 c)))))
 (define (big-eq-other b v)
-  (let ((c (big-rel b (cond ((str? v) (big-of-text v)) ((bool-val? v) (if v 1 0)) ((num? v) v) (else (quote ()))))))
+  (let ((c (big-rel b (cond ((str? v) (big-of-text (flat v))) ((bool-val? v) (if v 1 0)) ((num? v) v) (else (quote ()))))))
     (if (%null? c) #f (%eq? c 0))))
 
 (define (install-bigint r g)
@@ -275,7 +275,7 @@
       (throw-type (quote bigint-not-a-constructor))))
 (define (to-big p)
   (cond ((big? p) p) ((bool-val? p) (jbig-of-int (if p 1 0)))
-        ((str? p) (let ((z (big-of-text p))) (if (%null? z) (throw-syntax (quote cannot-convert-to-bigint)) z)))
+        ((str? p) (let ((z (big-of-text (flat p)))) (if (%null? z) (throw-syntax (quote cannot-convert-to-bigint)) z)))
         (else (throw-type (quote cannot-convert-to-bigint)))))
 (define (this-big this)
   (cond ((big? this) this) ((cls? this (quote bigint)) (%load this 3)) (else (throw-type (quote not-a-bigint)))))

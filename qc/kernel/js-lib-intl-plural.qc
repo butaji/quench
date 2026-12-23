@@ -113,7 +113,7 @@
 (sig pr-mag (-> (JSValue) (or PluralMag nil)))
 (define (pr-mag x)
   (cond ((big? x) (pr-mag-str (to-string x)))
-        ((str? x) (pr-mag-str x))
+        ((str? x) (pr-mag-str (flat x)))
         (else (pr-mag-num (to-number x)))))
 (sig pr-mag-num (-> ((or int float)) (or PluralMag nil)))
 (define (pr-mag-num n)

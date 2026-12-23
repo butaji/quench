@@ -2,7 +2,7 @@
 (data (Truth bare) (Truth (v (or int bool))))
 (data (ShapeKey bare) (ShapeKey (v JSKey)))
 (data (Tree bare) (Leaf (v (or int float sym nil))) (Branch (v (pair Tree (seq Tree)))))
-(data (JSValue bare) (JSInt (v int)) (JSNum (v float)) (JSText (v sym)) (JSUndef (v nil)) (JSBool (v bool)) (JSRef (v (or JSObject BigInt))) (JSMark (v (or JSSymbol Sentinel PrivKey Rope))))
+(data (JSValue bare) (JSInt (v int)) (JSNum (v float)) (JSText (v sym)) (JSUndef (v nil)) (JSBool (v bool)) (JSRef (v (or JSObject BigInt Joined))) (JSMark (v (or JSSymbol Sentinel PrivKey))))
 (data (JSSymbol list) ((Own = symbol) (rest text (or sym nil))) ((Registered = shared) (rest text (or sym nil))))
 (data (PrivKey list) ((Private = privkey) (rest text sym)))
 (data (Sentinel list) ((Null = null) (rest none int)) ((Hole = hole) (rest none int)) ((Tdz = tdz) (rest none int)) ((Short = short) (rest none int)) ((Done = done) (rest none int)))
