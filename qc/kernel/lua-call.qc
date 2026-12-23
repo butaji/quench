@@ -89,7 +89,7 @@
       (if (all-still? args sc)
           (fn (env)
             (let* ((ov (o env)) (at (%cons s (caller-of d env))) (bv (b env)) (cv (c env)) (vs (more env)))
-              (k (if (finds? h u ov) (ret-vals (run (callee-env u) at m ov bv cv vs)) (call-direct (field-from kc ov name od) at m ov bv cv vs s)))))
+              (k (if (finds? h u ov) (ret-vals (run (callee-env u) at m ov bv cv vs)) (call-direct (method-get kc ov name od) at m ov bv cv vs s)))))
           (fn (env) (let* ((ov (o env)) (fv (method-of h kc ov name od)) (at (%cons s (caller-of d env))) (bv (b env)) (cv (c env)) (vs (more env))) (k (call-seen u run fv at m ov bv cv vs s))))))
     (case (len args)
       ((0) (fn (env) (let* ((ov (o env)) (fv (method-of h kc ov name od)) (at (%cons s (caller-of d env)))) (k (if (fn? fv) (fv at 1 ov (quote ()) (quote ()) (quote ())) (call-other fv at 1 ov (quote ()) (quote ()) (quote ()) s))))))
