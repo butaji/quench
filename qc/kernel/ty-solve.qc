@@ -6,7 +6,7 @@
       (let ((c (%car work))) (run! st (step! st (%car c) (%cdr c) (%cdr work))))))
 (sig step! (-> (State Type Type Pairs) Pairs))
 (define (step! st l u more)
-  (cond ((%eq (id-of l) (id-of u)) more) ((top? u) more) ((bottom? l) more) ((if (plain-low? l) (plain-up? u (open-low? l)) #f) (met-one! st l u more)) ((linked l u) more) (else (met! st l u more))))
+  (cond ((%eq (id-of l) (id-of u)) more) ((if (share-up? u) (markless? l) #f) more) ((top? u) more) ((bottom? l) more) ((if (plain-low? l) (plain-up? u (open-low? l)) #f) (met-one! st l u more)) ((linked l u) more) (else (met! st l u more))))
 (sig plain-low? (-> (Type) truth))
 (define (plain-low? l) (match l ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Open _ _) #t) (else #f)))
 (sig open-low? (-> (Type) truth))
@@ -20,8 +20,10 @@
 (define (below-all st l us more) (fold (fn (u acc) (if (settled? st l u) acc (%cons (%cons l u) acc))) more us))
 (sig settled? (-> (State Type Type) truth))
 (define (settled? st l u)
-  (if (if (%eq (id-of l) (id-of u)) #t (bottom? l)) #t
+  (if (if (%eq (id-of l) (id-of u)) #t (if (bottom? l) #t (if (share-up? u) (markless? l) #f))) #t
       (let ((t (%load (%load st S-COUNTS) C-PAIRS)) (k (pair-key l u))) (%eq (%load t (pair-slot t k (%and (%hash k) (%sub (%len t) 1)))) k))))
+(sig markless? (-> (Type) truth))
+(define (markless? l) (match l ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Open _ _) #t) ((Record _ _ _ _ _) #t) ((Union _ n _) (not (%eq? n (quote part)))) ((Cell _ a b) (if (markless? a) (markless? b) #f)) (else #f)))
 (sig met! (-> (State Type Type Pairs) Pairs))
 (define (met! st l u more)
   (match l ((Viewed _ t) (%cons (%cons t u) (if (%null? (blocks-in! st t)) more (%cons (%cons (given! st (quote handed) #t) u) more)))) ((In _ r t) (match u ((Var _ _ _ _ _) (low! st l u more)) ((Viewed _ v) (%cons (%cons l v) more)) (else (met-in! st l r t u more))))
