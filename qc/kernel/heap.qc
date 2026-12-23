@@ -254,6 +254,7 @@
          (let ((c (if (%lt 0 size) (gc-weak-pairs a 1 size (%word (gc-slot a 0)) ms lo fr lines e) 0)))
            (gc-weak-clear (%add i 1) n ms lo fr lines e)))
        0)))
+(gc-point (fn () (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (let ((full (gc-set S-CURSOR (gc-st S-LIMIT))) (room (%alloc 1))) 0))))
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes))) (gc-set S-BUDGET (%add (gc-st S-SPENT) bytes)))))
 (heap-on-ready! (fn (f) (%poke (gc-at S-HOOK) f)))
 (heap-finalize! (fn (o) (let ((c (%cons o (quote ()))) (l (gc-put! c PAIR-CDR (gc-new-fins)))) (%poke (gc-at S-FIN-NEW) c))))
