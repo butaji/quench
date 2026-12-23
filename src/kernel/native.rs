@@ -2,7 +2,7 @@
 use std::cell::Cell;
 
 use super::image::Span;
-use super::mem::{Fault, Mem, W};
+use super::mem::{layout, Fault, Mem, W};
 use super::{items, show, write};
 use crate::clif::{code, print};
 
@@ -36,15 +36,15 @@ fn die(msg: &str) -> ! {
 
 pub fn fault_text(code: u64, w: W) -> String {
     match code & 15 {
-        1 => format!("expected an int, got {}", show(w)),
-        2 => format!("expected a float, got {}", show(w)),
-        3 => format!("expected a heap block, got {}", show(w)),
-        4 => "block index out of range".into(),
-        5 => "division by zero".into(),
-        6 => format!("expected a pair, got {}", show(w)),
-        7 => format!("cannot apply {} to {} operands", show(w), code >> 4),
-        8 => format!("unbound {}", show(datum(w.0))),
-        9 => "the heap reserve is spent".into(),
+        c if c == const { layout("F-INT") } => format!("expected an int, got {}", show(w)),
+        c if c == const { layout("F-FLOAT") } => format!("expected a float, got {}", show(w)),
+        c if c == const { layout("F-BLOCK") } => format!("expected a heap block, got {}", show(w)),
+        c if c == const { layout("F-INDEX") } => "block index out of range".into(),
+        c if c == const { layout("F-DIV") } => "division by zero".into(),
+        c if c == const { layout("F-PAIR") } => format!("expected a pair, got {}", show(w)),
+        c if c == const { layout("F-FN") } => format!("cannot apply {} to {} operands", show(w), code >> 4),
+        c if c == const { layout("F-UNBOUND") } => format!("unbound {}", show(datum(w.0))),
+        c if c == const { layout("F-SPENT") } => "the heap reserve is spent".into(),
         _ => "fault".into(),
     }
 }
@@ -54,7 +54,7 @@ extern "C" fn kq_fault(code: u64, w: u64) {
 }
 
 extern "C" fn kq_unbox64(w: u64) -> i64 {
-    mem().int(W(w)).unwrap_or_else(|| die(&fault_text(1, W(w))))
+    mem().int(W(w)).unwrap_or_else(|| die(&fault_text(const { layout("F-INT") }, W(w))))
 }
 
 extern "C" fn kq_box64(i: i64) -> u64 {
@@ -100,7 +100,7 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
 fn refill(bytes: u64) {
     apply1(mem().st(super::mem::S_REFILL).0, W::uint(bytes).0);
     room_open(None);
-    if mem().st(super::mem::S_IN_REFILL).payload() != 0 { die(&fault_text(9, W::NIL)) }
+    if mem().st(super::mem::S_IN_REFILL).payload() != 0 { die(&fault_text(const { layout("F-SPENT") }, W::NIL)) }
 }
 
 fn op(name: u64, args: &[u64]) -> u64 {
@@ -113,21 +113,11 @@ fn op(name: u64, args: &[u64]) -> u64 {
 extern "C" fn kq_op(name: u64, a: u64, b: u64, c: u64) -> u64 { op(name, &[a, b, c]) }
 extern "C" fn kq_seg_suspend(g: u64) -> u64 { retry(|m| seg_suspend(m, W(g))).0 }
 
-fn shims() -> [(&'static str, usize); 11] {
-    [
-        ("kq_fault", kq_fault as *const () as usize),
-        ("kq_unbox64", kq_unbox64 as *const () as usize),
-        ("kq_box64", kq_box64 as *const () as usize),
-        ("kq_box_last", kq_box_last as *const () as usize),
-        ("kq_alloc", kq_alloc as *const () as usize),
-        ("kq_op0", kq_op as *const () as usize),
-        ("kq_op1", kq_op as *const () as usize),
-        ("kq_op2", kq_op as *const () as usize),
-        ("kq_op3", kq_op as *const () as usize),
-        ("kq_seg_suspend", kq_seg_suspend as *const () as usize),
-        ("kq_seg_resume", seg_resume as *const () as usize),
-    ]
-}
+const SHIMS: [(&str, *const ()); 11] = {
+    macro_rules! shims { ($($name:ident: $f:ident),*) => { [$((stringify!($name), $f as *const ())),*] } }
+    shims!(kq_fault: kq_fault, kq_unbox64: kq_unbox64, kq_box64: kq_box64, kq_box_last: kq_box_last, kq_alloc: kq_alloc,
+        kq_op0: kq_op, kq_op1: kq_op, kq_op2: kq_op, kq_op3: kq_op, kq_seg_suspend: kq_seg_suspend, kq_seg_resume: seg_resume)
+};
 
 /// What the lowerer gives, as words of the scratch memory it was read into.
 struct Lowered { data: Vec<W>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: W, exports: Vec<W> }
@@ -213,7 +203,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
         super::mem::set(table, i + 1, w);
     }
     let ids = low.data.iter().map(|&v| super::ops::find(&show(v)).map_or(0, |k| k as u16 + 1)).collect();
-    let mut module = code::Unit::new(print::isa()?, shims(), keep);
+    let mut module = code::Unit::new(print::isa()?, SHIMS.map(|(n, f)| (n, f as usize)), keep);
     let printed = print::print(low.unit, &mut module)?;
     let linked = module.link(arena, &low.syms)?;
     let placed = Placed { ids, printed, linked };
@@ -235,7 +225,7 @@ pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     }));
     let mut out = vec![0; PAGE];
     if let Ok(code) = &code {
-        out = file([at, code.len() as u64, m.static_next() - at, ids.len() as u64, ops_fingerprint(), code_at as u64, at, KEY.get(), 0, 0, 0], &ids, code, [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)]);
+        out = file([at, code.len() as u64, m.static_next() - at, ids.len() as u64, OPS_FINGERPRINT, code_at as u64, at, KEY.get(), 0, 0, 0], &ids, code, [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)]);
         let len = out.len() as u64;
         out[HEAD - 8..HEAD].copy_from_slice(&len.to_le_bytes());
         CODE_NEXT.set((code_at + code.len()).next_multiple_of(PAGE));
@@ -328,7 +318,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     })?;
     let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
     let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
-    let head = |made: [(u64, usize); 3], start: u64| [at, code.len() as u64, made[0].1 as u64, low.data.len() as u64, ops_fingerprint(), code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start];
+    let head = |made: [(u64, usize); 3], start: u64| [at, code.len() as u64, made[0].1 as u64, low.data.len() as u64, OPS_FINGERPRINT, code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start];
     let mut out = file(head(made, 0), &ids, &code, made);
     let end = |n: u64| n.next_multiple_of(PAGE as u64) as i64;
     let links = if rows.is_empty() { String::new() } else { format!("(({}) {} {} {})", rows.join(" "), end(code_base + code.len() as u64), end(m.static_next()), key as i64) };
@@ -372,7 +362,12 @@ fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send
     run.join().map_err(|_| "clif: the run panicked".to_string())?
 }
 
-pub fn ops_fingerprint() -> u64 { super::ops::OPS.iter().map(|o| o.0).chain(shims().map(|s| s.0)).flat_map(str::bytes).fold(u64::from_le_bytes(*MAGIC), |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
+pub const OPS_FINGERPRINT: u64 = {
+    const fn fold(mut h: u64, name: &str) -> u64 { let mut i = 0; while i < name.len() { h = h.wrapping_mul(31) ^ name.as_bytes()[i] as u64; i += 1 } h }
+    let (mut h, mut i) = (u64::from_le_bytes(*MAGIC), 0);
+    while i < super::ops::OPS.len() + SHIMS.len() { h = fold(h, if i < super::ops::OPS.len() { super::ops::OPS[i].0 } else { SHIMS[i - super::ops::OPS.len()].0 }); i += 1 }
+    h
+};
 
 /// The header words of an image.
 fn head(span: &Span) -> Option<[u64; HEAD / 8]> {
@@ -401,7 +396,7 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
     let head = head(span).ok_or("not a native image")?;
     let word = |i: usize| head[i];
     let (table, code_len, statics_len) = (word(1), word(2), word(3));
-    if word(5) != ops_fingerprint() {
+    if word(5) != OPS_FINGERPRINT {
         return Err("the image was built for another quench".into());
     }
     if runtime.is_none() && KEY.get() != word(8) || runtime.is_some() != [CODE_BASE, HOST_BASES[0], HOST_BASES[1]].contains(&word(6)) {
@@ -425,7 +420,7 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
         crate::clif::code::map_file(word(7) as usize, &span.file, span.at + st_at as u64, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((word(7) + statics_len).next_multiple_of(PAGE as u64));
     }
-    unsafe { crate::clif::image::start(arena, shims().into_iter().map(|s| s.1)) }
+    unsafe { crate::clif::image::start(arena, SHIMS.into_iter().map(|s| s.1 as usize)) }
 }
 
 #[inline(never)]

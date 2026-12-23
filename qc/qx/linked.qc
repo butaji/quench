@@ -51,3 +51,4 @@
   (let ((as (%cdr (%sys-args))))
     (if (%null? as) "" (if (img-name? (%car as)) (%car as) ""))))
 (define (run-linked p) (let ((r ((%sys-link p)))) (if (%eq? (%kind r) (quote list)) (%cons (quote error) (%sys-text (%cdr r))) (%sys-text r))))
+(define (ran r) (if (%null? r) (%cons (quote error) "the program ran nothing: it returned no value") r))

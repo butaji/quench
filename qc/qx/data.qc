@@ -56,4 +56,4 @@
 (define (file-takes f ds k)
   (let ((t (read-text f)))
     (one-in (kept-or! "takes" (keep-key t (quote ()) k) (fn () (%sys-show (concat (map (fn (d) (takes-of ds d)) (one-in (cat (list "(" t ")")))))))))))
-(define (parser-files lang) (if (%eq? lang (quote wasm)) (in-roots (front-files lang)) (spec-files (front-files lang))))
+(define (parser-files lang) (if (%eq? lang (quote wasm)) (in-roots (at-list (lang-row lang) 0)) (spec-files (at-list (lang-row lang) 0))))
