@@ -99,5 +99,5 @@
         (list1 (first (call-value (compile-dumped t strip name envarg) (quote ()) (quote ())))))))
 (define (compile-dumped t strip name envarg)
   (if strip
-      (main-chunk t STRIP-SOURCE envarg (%load (prog) S-FACTS) #t)
+      (loaded-chunk t STRIP-SOURCE envarg #t)
       (chunk-fn t name envarg)))
