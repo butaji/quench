@@ -135,6 +135,8 @@
 ;; No log is needed when the next collection is a full one.
 (define (log-body cx p at v) (-> (PCx (or sym int) (or sym int) (or sym int)) (or sym int))
   (branch-word cx (ieq cx (state-word cx (S-MINORS)) (k! (tag-word (TAG-INT)))) (fn () (k! 0)) (fn () (log-old cx p at v))))
+;; A word left here for a helper: the collector must not find it later.
+(define (state-taken cx i) (let* ((w (state-word cx i)) (z (state-set! cx i (k! 0)))) w))
 (define (log-old cx p at v) (-> (PCx (or sym int) (or sym int) (or sym int)) (or sym int))
   (branch-word cx (vl cx (list (quote icmp) (quote ule) (size-of-block cx p) (k! (LOGGED-WHOLE))))
     (fn () (begin (log! cx p) (emit! cx (list (quote istore8) (TRUSTED) (k! 0) p (HDR-MARK-BYTE))) (k! 0)))
