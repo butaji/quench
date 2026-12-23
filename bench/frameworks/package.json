@@ -1,0 +1,30 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@koa/bodyparser": "6.1.0",
+    "@koa/router": "16.0.0",
+    "@nestjs/common": "12.7.6",
+    "@nestjs/core": "12.7.6",
+    "@nestjs/platform-express": "12.7.6",
+    "buffer": "6.0.3",
+    "esbuild": "0.28.2",
+    "events": "3.3.0",
+    "express": "5.3.0",
+    "fastify": "5.12.10",
+    "h3": "2.1.2",
+    "hono": "5.0.5",
+    "koa": "3.3.1",
+    "path-browserify": "1.0.1",
+    "querystring-es3": "0.2.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "readable-stream": "4.8.0",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "string_decoder": "1.4.0",
+    "unenv": "2.0.0-rc.25",
+    "url": "0.11.4",
+    "util": "0.12.5"
+  }
+}

@@ -90,6 +90,25 @@ impl Arena {
         Ok(Arena { base, cur: base + len, end: base + len })
     }
 
+    /// An arena wherever the system has room.
+    pub fn anywhere(capacity: usize) -> io::Result<Arena> {
+        let p = unsafe { libc::mmap(std::ptr::null_mut(), capacity, libc::PROT_READ | libc::PROT_EXEC, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | JIT, -1, 0) };
+        if p == libc::MAP_FAILED { return Err(io::Error::last_os_error()) }
+        Ok(Arena { base: p as usize, cur: p as usize, end: p as usize + capacity })
+    }
+
+    /// Adds BYTES, code that refers to nothing by distance, and gives its place. Its pages can be written or run, never both.
+    pub fn put(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let at = self.alloc(bytes.len())?;
+        let (from, to) = (at & !(PAGE - 1), (at + bytes.len()).next_multiple_of(PAGE));
+        let allow = |how| if cfg!(target_os = "linux") && unsafe { libc::mprotect(from as *mut _, to - from, libc::PROT_READ | how) } != 0 { Err(io::Error::last_os_error()) } else { Ok(()) };
+        allow(libc::PROT_WRITE)?;
+        writing(|| unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), at as *mut u8, bytes.len()) });
+        allow(libc::PROT_EXEC)?;
+        flush_icache(at, bytes.len());
+        Ok(at)
+    }
+
     pub fn used(&self) -> usize {
         self.cur - self.base
     }

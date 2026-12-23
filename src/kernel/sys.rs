@@ -168,7 +168,10 @@ pub fn load(m: &Mem, a: &[W]) -> Result<W, Fault> {
     Ok(yes(r.is_ok()))
 }
 
-pub fn lock(_: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::File::create(arg(a, 0)).and_then(|f| { f.lock()?; std::mem::forget(f); Ok(()) }).is_ok())) }
+static LOCKS: std::sync::Mutex<Vec<(String, std::fs::File)>> = std::sync::Mutex::new(Vec::new());
+/// Waits until no other process holds the file; it is held until `unlock` or the end of the process.
+pub fn lock(_: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::File::create(arg(a, 0)).and_then(|f| { f.lock()?; LOCKS.lock().unwrap().push((arg(a, 0).to_string(), f)); Ok(()) }).is_ok())) }
+pub fn unlock(_: &Mem, a: &[W]) -> Result<W, Fault> { let (mut ls, name) = (LOCKS.lock().unwrap(), arg(a, 0).to_string()); let n = ls.len(); ls.retain(|l| l.0 != name); Ok(yes(ls.len() < n)) }
 
 pub fn save(m: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::write(arg(a, 1), kept(slot(m, a[0], "%sys-save")?)).is_ok())) }
 

@@ -19,7 +19,7 @@
       ((ints) (begin (%store (%load fx IDS) (cadr r) (caddr r)) (go ((%car (%cdr (%cdr (%cdr r)))) 0))))
       ((int-at) (let ((i (cadr r))) (begin (%store (%load (%load fx COLS) i) (caddr r) (cadddr r)) (go ((%car (%cdr (%cdr (%cdr (%cdr r))))) 0)))))
       ((ints-at) (let ((i (cadr r))) (begin (%store (%load (%load fx ROWS) i) (caddr r) (cadddr r)) (go ((%car (%cdr (%cdr (%cdr (%cdr r))))) 0)))))
-      ((av-at) (let ((i (cadr r))) (begin (%store (%load (%load fx AVS) i) (caddr r) (cadddr r)) (go ((%car (%cdr (%cdr (%cdr (%cdr r))))) 0)))))
+      ((av-at) (let ((i (cadr r))) (begin (%store (%load (%load fx AVS) i) (caddr r) (one-av (%load fx SETS) (cadddr r))) (go ((%car (%cdr (%cdr (%cdr (%cdr r))))) 0)))))
       ((new-ints) (begin (%store (%load fx COLS) (cadr r) (zero-block (caddr r))) (go ((%car (%cdr (%cdr (%cdr r)))) 0))))
       ((new-lists) (begin (%store (%load fx ROWS) (cadr r) (arr (caddr r) (quote ()))) (go ((%car (%cdr (%cdr (%cdr r)))) 0))))
       ((new-seen) (begin (%store fx DSEEN (arr (cadr r) (quote ()))) (go ((%car (%cdr (%cdr r))) 0))))
