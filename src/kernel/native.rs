@@ -131,7 +131,7 @@ fn lower_for(src: &[u8], state: u64, table: u64, world: &Value) -> Result<Lowere
     let whole = if let Value::Nil = world { whole } else { format!("(world {} {whole}\n)", super::write(world)) };
     let out = match lowerer()? {
         Some(image) => lower_native(&image, &whole, state, table)?,
-        None => super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table}))", lowering()?).as_bytes())?,
+        None => super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table} \"\"))", lowering()?).as_bytes())?,
     };
     decode(&out)
 }
@@ -154,7 +154,7 @@ fn lowerer() -> Result<Option<std::path::PathBuf>, String> {
     if !path.exists() {
         let arg = |i: usize| format!("(%car {})", (0..i).fold("(%cdr (%sys-args))".to_string(), |a, _| format!("(%cdr {a})")));
         let program = format!(
-            "(let ((lower {text})) (%sys-write {} (%sys-show (%cons (quote quote) (%cons (lower (%car (%sys-parse (%sys-read {}))) (%car (%sys-parse {})) (%car (%sys-parse {}))) (quote ()))))))",
+            "(let ((lower {text})) (%sys-write {} (%sys-show (%cons (quote quote) (%cons (lower (%car (%sys-parse (%sys-read {}))) (%car (%sys-parse {})) (%car (%sys-parse {})) (%car (%sys-args))) (quote ()))))))",
             arg(3), arg(0), arg(1), arg(2)
         );
         MAKING.set(true);
