@@ -191,7 +191,7 @@
   (let ((ids (re-group-ids sub (quote ()))))
     (if (%null? ids) caps (re-drop-caps caps (tbl-set-of ids)))))
 (define (re-iter sub mn mx gr s i d caps k cnt memo)
-  (re-match sub s i d (re-iter-caps sub caps)
+  (re-match sub s i d (if (%eq cnt 0) caps (re-iter-caps sub caps))
             (fn (j c) (if (if (= j i) (<= mn cnt) 0) #f (re-gen sub mn mx gr s j d c k (+ cnt 1) memo)))))
 (define (re-more sub mn mx gr s i d caps k cnt memo)
   (if (if (< mx 0) 1 (< cnt mx)) (re-iter sub mn mx gr s i d caps k cnt memo) #f))

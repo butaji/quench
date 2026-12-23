@@ -26,7 +26,7 @@
 (define YIELD (quote yield))
 
 (define (same? a b) (%eq (%addr a) (%addr b)))
-(data (Shape (made shape-node)) (Shape (count int) (key ShapeKey) (slot int) (flags int) (parent Shape) (next (seq Shape)) (dict (or Dict nil)) (weak (or WeakTab nil)) (pair (or Getset nil)) (hash int)))
+(data (Shape (made shape-node)) (Shape (count int) (key ShapeKey) (slot int) (flags int) (parent Shape) (kids (or Shape nil)) (dict (or Dict nil)) (weak (or WeakTab nil)) (pair (or Getset nil)) (hash int) (less (or Shape nil)) (more (or Shape nil)) (fan int)))
 (data (WeakBody (made wt-blank)) (WeakBody (mode int) (rest items (or WeakItem nil))))
 (data (WeakTab (made wt-of)) (WeakTab (body WeakBody) (used int)))
 (data (Dict (made new-dict)) (Dict (keys Keys) (vals Vals) (used int) (far (or Avl nil)) (from int)))
@@ -35,6 +35,7 @@
 (sig shape-node (-> (ShapeKey int int (or Getset nil) int) (new Shape)))
 (sig shape-slot (-> (Shape ShapeKey) int))
 (sig shape-add (-> (Shape ShapeKey int (or Getset nil)) (or Shape nil)))
+(sig shape-hang (-> (Shape Shape) any))
 (sig shape-replay (-> ((or Shape nil) (seq Shape) ShapeKey int (or Getset nil)) (or Shape nil)))
 (sig shape-line (-> (Shape (seq Shape)) (seq Shape)))
 (sig shape-for (-> (Shape int) Shape))
