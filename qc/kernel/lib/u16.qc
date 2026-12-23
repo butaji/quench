@@ -31,6 +31,13 @@
 
 (define MARK-SHIFT 4)
 (define SHORT-BYTES 48)
+(sig u16-char (-> (sym int) (or sym nil)))
+(define (u16-char s k)
+  (if (str-ascii? s) (let ((c (%symbyte s k))) (if (%lt c 0) (quote ()) (letter c))) (u16-char-in s k (u16-pos s k))))
+(sig u16-char-in (-> (sym int (pair int int)) (or sym nil)))
+(define (u16-char-in s k p)
+  (let ((c (%symbyte s (%car p))))
+    (cond ((%lt c 0) (quote ())) ((if (%lt c 128) (%eq (%cdr p) 0) #f) (letter c)) (else (u16-slice s k (%add k 1))))))
 (define (u16-short? s) (%lt (%byte-len s) SHORT-BYTES))
 (define MARK-BYTES 4)
 (define (mark-push w acc)
