@@ -1,0 +1,96 @@
+{
+ "schema": {
+  "type": "object",
+  "required": [
+   "email",
+   "plan",
+   "seats"
+  ],
+  "additionalProperties": false,
+  "properties": {
+   "email": {
+    "type": "string",
+    "pattern": "^[^@ ]+@[^@ ]+$",
+    "maxLength": 80
+   },
+   "plan": {
+    "enum": [
+     "free",
+     "pro",
+     "team"
+    ]
+   },
+   "seats": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 500
+   },
+   "tags": {
+    "type": "array",
+    "items": {
+     "type": "string",
+     "minLength": 2
+    }
+   },
+   "address": {
+    "type": "object",
+    "required": [
+     "city"
+    ],
+    "properties": {
+     "city": {
+      "type": "string"
+     },
+     "zip": {
+      "type": "string",
+      "pattern": "^[0-9]{5}$"
+     }
+    }
+   }
+  }
+ },
+ "bodies": [
+  {
+   "email": "ada@example.com",
+   "plan": "pro",
+   "seats": 5,
+   "tags": [
+    "beta",
+    "eu"
+   ],
+   "address": {
+    "city": "Paris",
+    "zip": "75001"
+   }
+  },
+  {
+   "email": "nope",
+   "plan": "gold",
+   "seats": 0
+  },
+  {
+   "email": "a@b.co",
+   "seats": 2.5,
+   "plan": "free",
+   "tags": [
+    "x",
+    4
+   ]
+  },
+  {
+   "email": 7,
+   "plan": "team",
+   "seats": 501,
+   "admin": true,
+   "address": {
+    "zip": "7500"
+   }
+  },
+  [],
+  {
+   "email": "bo@example.com",
+   "plan": "team",
+   "seats": 40
+  }
+ ]
+}

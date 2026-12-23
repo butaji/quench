@@ -284,14 +284,14 @@ impl Unit {
     }
 
     pub fn link(self, mem: &mut Arena, data: &HashMap<String, usize>) -> Result<Linked, String> {
-        let mut offs = vec![0usize; self.bodies.len()];
-        let mut size = STUB * self.shims.len();
-        for (i, b) in self.bodies.iter().enumerate() {
-            if let Some(b) = b {
-                size = size.next_multiple_of(FUNC_ALIGN);
-                offs[i] = size;
-                size += b.code.len();
-            }
+        // The functions that programs execute most come first and together, so a run touches few pages.
+        let rank: HashMap<&str, usize> = self.keep.iter().flat_map(|_| include_str!("../image.order").lines()).zip(0..).collect();
+        let mut order: Vec<usize> = (0..self.bodies.len()).collect();
+        order.sort_by_key(|&i| rank.get(&*self.decls[i]).copied().unwrap_or(usize::MAX));
+        let (mut offs, mut size) = (vec![0usize; self.bodies.len()], STUB * self.shims.len());
+        for (i, b) in order.into_iter().filter_map(|i| Some((i, self.bodies[i].as_ref()?))) {
+            offs[i] = size.next_multiple_of(FUNC_ALIGN);
+            size = offs[i] + b.code.len();
         }
         let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
         let at = |name: &str| self.names.get(name).and_then(|&f| self.bodies[f as usize].as_ref().map(|_| base + offs[f as usize])).or_else(|| self.shims.iter().position(|s| s.0 == name).map(|k| base + STUB * k)).or_else(|| data.get(name).copied()).unwrap_or(0);
