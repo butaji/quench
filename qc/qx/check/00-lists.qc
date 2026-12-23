@@ -1,6 +1,6 @@
-(data Ran (Ran (status int) (ms int) (out sym) (err sym) (peak int)))
+(data Ran (Ran (status int status-of) (ms int ms-of) (out sym out-of) (err sym err-of) (peak int)))
 (data Law (Law (name sym) (verdict (or bool sym))))
-(data Case (Case (file sym) (want sym) (job (seq (or sym int)))))
+(data Case (Case (file sym) (want sym) (job (seq (or sym int)) case-job)))
 (data Cell (Cell (corpus sym) (tier sym) (cases (seq Case))))
 (data Want (WantRight) (WantFile) (WantTable (rows (seq (pair sym sym)))))
 (data Corpus (Corpus (name sym) (dir sym) (lang sym) (pick (or sym (seq sym))) (want Want) (tiers (seq sym)) (args (seq (or sym int))) (chunk (or sym nil)) (skip (or sym nil))))
