@@ -12,7 +12,7 @@
   (match e
     ((Name _) acc) ((Lit _) acc) ((Fun _ b) (let-names b acc)) ((Shift _ b) (let-names b acc)) ((Reset b) (let-names b acc))
     ((Let bs b) (let-names b (fold (fn (c a) (match c ((Bind x v) (let-names v (%cons x a))))) acc bs)))
-    ((If a b c) (let-names a (let-names b (let-names c acc)))) ((Do es) (fold let-names acc es)) ((Op _ es) (fold let-names acc es)) ((Apply f es) (let-names f (fold let-names acc es)))))
+    ((If a b c) (let-names a (let-names b (let-names c acc)))) ((Do es) (fold let-names acc es)) ((Op _ es) (fold let-names acc es)) ((Apply f es) (let-names f (fold let-names (app (params-of f) acc) es)))))
 (sig local-names (-> ((seq sym) Names) Names))
 (define (local-names xs env) (fold (fn (x acc) (%cons (%cons x LOCAL) acc)) env xs))
 (sig new-name (-> (sym Names) sym))
@@ -36,7 +36,7 @@
 (sig named-at (-> (sym Names) list))
 (define (named-at x env) (let ((b (lookup x env))) (if (pair? b) (list1 (%cdr b)) (quote ()))))
 (sig own-name! (-> (IntTab sym) sym))
-(define (own-name! l x) (if (%lt 1 (count-at l x)) (%symcat x (%symcat (quote %) (%sys-text (%add 900000 (fresh))))) x))
+(define (own-name! l x) (if (%lt 1 (count-at l x)) (%symcat x (%symcat (quote %) (%sys-text (%add 900000 (shift k (Nth-use x k)))))) x))
 (sig lift-out! (-> (IntTab sym Expr Names) int))
 (define (lift-out! l x e env) (shift k (Out (Bind (new-name x env) e) k)))
 (data (Refs bare) (InRefs (words (block (rest (or (lits 0) (seq (pair Term (seq sym)))))))))

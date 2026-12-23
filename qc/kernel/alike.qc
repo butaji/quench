@@ -1,5 +1,5 @@
 (define (share-alike st ds main)
-  (let* ((names (hm-names (map (fn (d) (%car d)) ds) 1 (hm-new 4096)))
+  (let* ((names (name-set (map (fn (d) (%car d)) ds)))
          (groups (map (fn (g) (%cons g (%cons (matrix (row-consts (%car g)) (map row-consts (%cdr g))) (matrix (row-calls (%car g)) (map row-calls (%cdr g)))))) (settle-groups (map (fn (d) (alike-row st d names)) ds) (hm-new 1) 0)))
          (xs (alike-extras groups (hm-new 4096) 0))
          (reps (class-names (map (fn (g) (%car g)) groups))) (ts (tokens st main names (hm-new 1) (quote ()))))

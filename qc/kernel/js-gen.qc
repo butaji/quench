@@ -1,7 +1,7 @@
 (data IterRec (IterRec (it JSValue) (next JSValue) (done bool)))
 (data (Mark list) ((GenRet = genret) (rest n int)) ((RawResult = rawresult) (rest n int)) ((AwaitMark = awaitm) (rest n int)) ((StarMark = ystarm) (rest n int)))
 (data (JSStep list) ((Ended = ok) (rest value JSValue)) ((Failed = error) (rest why (or JSValue (pair Mark JSValue)))) ((Asked = yield) (ask (or JSValue (pair Mark JSValue))) (rest resume (-> ((pair sym JSValue)) RawStep))))
-(data (AgentAsk list) ((Park = agpark) (rest reg (-> ((-> (JSValue) any)) any))) ((Pass = agyield) (rest n int)))
+(data (AgentAsk list) ((Park = agpark) (rest reg (-> ((-> (JSValue) int)) any))) ((Pass = agyield) (rest n int)))
 (data (RawStep list) ((RawEnded = ok) (rest value JSValue)) ((RawFailed = error) (rest why (or JSValue (pair Mark JSValue)))) ((RawAsked = yield) (ask (or JSValue (pair Mark JSValue) AgentAsk)) (rest resume (-> ((pair sym JSValue)) RawStep))))
 (sig raises (-> () (or (pair (lits error) (or JSValue (pair Mark JSValue))) (pair (lits yield) (pair (or JSValue (pair Mark JSValue) AgentAsk) (-> ((pair sym JSValue)) RawStep))))))
 (sig unmarked (-> ((or JSValue (pair Mark JSValue))) JSValue))
