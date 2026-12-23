@@ -79,11 +79,11 @@
   (let* ((body (body-of parsed)) (vars (first-vars body)) (callers (callers-of parsed))
          (fixed (if (%eq? callers 0) (fixed-fns body vars top) (quote ())))
          (rows (rows-new fixed))
-         (run (if (%null? fixed) ready (match ready ((RunRec r c p w _) (RunRec r c p w rows))))))
+         (run (if (%null? fixed) ready (match ready ((RunRec r p w _) (RunRec r p w rows))))))
     (js-run-with run (callers-parse callers parse) path
       (fn () (begin (script-run (quote primary) top (body-of (tree)) (quote ()) callers vars fixed rows #t) (quote ()))))))
 (define (js-ready parse) (-> ((-> (sym sym Goal) ParseOut)) RunRec)
-  (let* ((r (realm-new parse EMPTY (quote ()))) (run (RunRec r NULL r (world-new) (rows-new (quote ())))))
+  (let* ((r (realm-new parse EMPTY (quote ()))) (run (RunRec r r (world-new) (rows-new (quote ())))))
     (begin (%seg-bind run (fn (u) (begin (mkglobals (cur-world)) (RawEnded (quote ()))))) run)))
 (define (callers-parse seen parse) (-> (Tree (-> (sym sym Goal) ParseOut)) (-> (sym sym Goal) ParseOut))
   (if (%eq? seen 1) (fn (src path goal) (with-callers (parse src path goal))) parse))
