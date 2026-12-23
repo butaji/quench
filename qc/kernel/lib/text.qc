@@ -26,9 +26,9 @@
   (if (if (= unit 0) 0 (< (/ (- lim 1) unit) count)) (size-fail) (* count unit)))
 (define (tpair a b) (begin (tsize (+ (tlen a) (tlen b)) 1 HDR-SIZE-MASK) (%symcat a b)))
 (define (tjoin xs sep)
-  (if (%null? xs) ""
-      (begin (tsize (+ (tlens xs 0) (* (tlen sep) (- (len xs) 1))) 1 HDR-SIZE-MASK)
-             (tsym-tree (rev-onto (tjoin-acc xs sep '()) '())))))
+  (cond ((%null? xs) "") ((%null? (%cdr xs)) (%car xs))
+        (else (begin (tsize (+ (tlens xs 0) (* (tlen sep) (- (len xs) 1))) 1 HDR-SIZE-MASK)
+                     (tsym-tree (rev-onto (tjoin-acc xs sep '()) '()))))))
 (define (trep s n sep lim)
   (if (if (< n 1) 1 (= 0 (+ (%byte-len s) (%byte-len sep)))) ""
       (let* ((ls (%byte-len s)) (lp (%byte-len sep)) (t (%bytes-new (- (tsize n (+ ls lp) lim) lp)))
