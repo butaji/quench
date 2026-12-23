@@ -59,7 +59,6 @@
            (out (cat (list (itos (count (keep (fn (f) (= 0 (int-in (tbl-get us f 0)))) fs) 0)) " of " (itos (count fs 0)) " QC files at 0" word (nl))))
            (out (cat (list (itos (count (keep (fn (n) (not (tbl-has? bad n))) fns) 0)) " of " (itos (count fns 0)) " top-level QC names at 0" word (nl))))
            us)))
-(define (counts-in d) (items-in (fn (r) (list (text-in r 0) (int-in (part-in r 1)) (int-in (part-in r 2)))) d))
 (define (nth-tail xs n) (if (= n 0) xs (if (%null? xs) xs (nth-tail (%cdr xs) (- n 1)))))
 (define (non-blank? l) (< 0 (%byte-len l)))
 (define (row-fn l) (let ((r (one-in l))) (if (%eq? (%kind r) (quote list)) (nth-of r 1) (quote program))))

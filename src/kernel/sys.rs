@@ -286,17 +286,6 @@ fn kept_in(v: &Value, slots: &[Value]) -> Value {
     items.into_iter().rev().fold(rest.clone(), |tail, x| Value::Pair(std::rc::Rc::new((x, tail))))
 }
 
-pub fn count(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    if a[0] == W::TRUE {
-        super::count_start(m.int(a[1]).map_or(u64::MAX, |n| n as u64));
-    } else {
-        let counts = super::count_stop();
-        let slot = m.int(a[1]).ok_or("%sys-count: the slot is an int")? as usize;
-        keep(slot, list(counts.into_iter().map(|(n, i, e)| list([Value::Sym(n), Value::Int(i as i64), Value::Int(e as i64)]))));
-    }
-    Ok(W::ZERO)
-}
-
 pub fn value(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let slot = m.int(a[0]).ok_or("%sys-value: the slot is an int")? as usize;
     build(m, &KEPT.with(|k| k.borrow().get(slot).cloned().unwrap_or(Value::Nil)))
