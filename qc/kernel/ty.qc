@@ -32,7 +32,7 @@
 (data Fault (Fault (at Place) (got Type) (want Type)))
 (define S-NEXT 0) (define S-STEPS 1) (define S-PAIRS 2) (define S-USED 3) (define S-MASKS 4) (define S-CONSTS 5) (define S-TESTS 6) (define S-MEMO 7)
 (define S-FAULTS 8) (define S-PLACE 9) (define S-GROUP 10) (define S-GLOBALS 11) (define S-NAMED 12) (define S-FN 13) (define S-OPS 14) (define S-ROWS 15) (define S-MAKERS 16)
-(define S-CTORS 17) (define S-CLASSES 18) (define S-TAKES 19) (define S-GIVES 20) (define S-OPAQUE 21) (define S-COUNT 22) (define S-FNS 23) (define S-TOTAL 24) (define S-SPLIT 25)
+(define S-CTORS 17) (define S-CLASSES 18) (define S-TAKES 19) (define S-GIVES 20) (define S-OPAQUE 21) (define S-COUNT 22) (define S-FNS 23) (define S-TOTAL 24) (define S-SPLIT 25) (define S-ANSWER 26)
 (define EVERY-KIND 8317) (define FLOAT-KIND 8192) (define STEPS-MOST 20000)
 (define (id-of t)
   (match t ((Kinds i _) i) ((Open i _) i) ((Const i _) i) ((Cell i _ _) i) ((Arrow i _ _) i) ((Words i _ _ _ _ _) i) ((Record i _ _ _ _) i) ((Union i _ _) i)

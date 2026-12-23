@@ -1,4 +1,4 @@
-(define (GUARDED) (quote (("mix-mix" "mix") ("mix-mix-why" "mix") ("mix-mix-extern" "mix") ("slow-check" "slow") ("types" "types") ("prof-report" "prof") ("expand" "surface"))))
+(define (GUARDED) (quote (("mix-mix" "mix") ("mix-mix-why" "mix") ("mix-mix-extern" "mix") ("slow-check" "slow") ("checker" "types") ("prof-report" "prof") ("expand" "surface"))))
 (define (guard-image! name file)
   (let ((g (find-row name (GUARDED))))
     (if (if g (%null? (%sys-env "QX_GUARD")) #f)

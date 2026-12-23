@@ -31,16 +31,16 @@
   (let ((v (if (pair? vs) (match (%car vs) ((Var _ n _ _ _ d) (%cons n (if (%null? (%cdr vs)) d (quote ())))) (else (%cons (quote v) (quote ())))) (%cons (quote v) (quote ())))))
     (begin (%store sm N-COUNT (%add 1 (%load sm N-COUNT))) (Var (next! st) (%car v) (%load st S-GROUP) (quote ()) (quote ()) (%cdr v)))))
 (define (fresh-copy! st sm p k vs cs)
-  (let ((v (made-var! st sm vs)))
+  (let ((v (made-var! st sm vs)) (ok (if p #t (meet-in? cs))))
     (begin (tab-put! (%load sm N-NODES) k v)
-           (%store sm N-MADE (%cons (if p (Made v (quote ()) vs) (Made v vs (quote ()))) (%load sm N-MADE)))
-           (%store v (if p 4 5) (rebuilt! st sm p (if p cs (meeting! st cs))))
+           (if ok (begin (%store sm N-MADE (%cons (if p (Made v (quote ()) vs) (Made v vs (quote ()))) (%load sm N-MADE)))
+                         (%store v (if p 4 5) (rebuilt! st sm p cs)))
+               (begin (%store sm N-MADE (%cons (Made v (quote ()) (quote ())) (%load sm N-MADE))) (split-param! st cs)))
            v)))
-(define (meeting! st cs)
-  (if (if (%null? cs) #t (not (%eq (fold (fn (t m) (%and m (need-of t))) EVERY-KIND cs) 0))) cs
-      (begin (split-param! st cs) (keep (fn (t) (match t ((Tested _ _ _) #t) (else #f))) cs))))
+(define (meet-in? cs) (if (%null? cs) #t (not (%eq (fold (fn (t m) (%and m (need-of t))) EVERY-KIND cs) 0))))
+(define (told-in? st fs) (if (pair? fs) (match (%car fs) ((Fault p _ _) (match p ((Place n _ _ _ _) (%eq? n (%load st S-FN)))))) #f))
 (define (split-param! st cs)
-  (if (%eq? (%load st S-SPLIT) (%load st S-FN)) 0
+  (if (if (%eq? (%load st S-SPLIT) (%load st S-FN)) #t (told-in? st (%load st S-FAULTS))) 0
       (begin (%store st S-SPLIT (%load st S-FN)) (at-place! st (quote param) 0 (quote ())) (report-fault! st (%car cs) (first-against (need-of (%car cs)) (%cdr cs))))))
 (define (first-against m ts) (if (%null? (%cdr ts)) (%car ts) (if (%eq (%and m (need-of (%car ts))) 0) (%car ts) (first-against (%and m (need-of (%car ts))) (%cdr ts)))))
 (define (need-of t)
