@@ -20,7 +20,7 @@
 (define (arr-state v) (%load (if (cls? v (quote arrayiter)) v (throw-type (quote incompatible-receiver))) 3))
 (sig arr-iter-next (-> (ArrState) JSValue))
 (sig arr-iter-at (-> (ArrState JSObject int sym) JSValue))
-(define (arr-iter-step st) (let ((v (arr-iter-next st))) (if (%eq? v DONE) (iter-result (quote ()) #t) (iter-result v #f))))
+(define (arr-iter-step st) (step-result (arr-iter-next st)))
 (define (arr-iter-next st) (match st ((ArrState a i kind) (if (%null? a) DONE (arr-iter-at st a i kind)))))
 (changes arr-iter-put! st)
 (define (arr-iter-put! st a i) (begin (%store st 0 a) (%store st 1 i) 0))

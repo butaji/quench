@@ -128,7 +128,7 @@
 (define (set-iter h kind) (mkobj (%load (cur-realm) (R-SETITERP)) (quote setiter) (ColIter (om-cur h) 0 kind)))
 (define (this-mapiter v) (if (cls? v (quote mapiter)) (%load v 3) (throw-type (quote incompatible-receiver))))
 (define (this-setiter v) (if (cls? v (quote setiter)) (%load v 3) (throw-type (quote incompatible-receiver))))
-(define (col-iter-step st) (let ((v (col-iter-next st))) (if (%eq? v DONE) (iter-result (quote ()) #t) (iter-result v #f))))
+(define (col-iter-step st) (step-result (col-iter-next st)))
 (define (col-iter-next st)
   (match st ((ColIter g i kind) (if (%null? g) DONE (col-iter-at st (om-settle g i) kind)))))
 (changes col-iter-at st)
