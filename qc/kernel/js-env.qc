@@ -8,7 +8,7 @@
 (data (FixedNames bare) (FixedAre (v (or nil (pair (pair int (pair sym Fixed)) (pair FixedNames FixedNames))))))
 (data (Entries (made entries-new)) (Entries (rest items Entry)))
 (data Start (Start (fns (seq sym)) (vars (seq sym)) (lex (seq sym)) (held (seq sym))))
-(data Fixing (Fixing (fixed (seq Fixed)) (entries Entries) (r0 Row0) (r1 Row1) (r2 Row2) (r3 Row3)))
+(data Fixing (Fixing (fixed (seq Fixed)) (entries Entries) (r0 Row0) (r1 Row1) (r2 Row2) (r3 Row3) (names FixedNames)))
 (data (Fixed list) ((Fixed = fixed) (name sym) (params int) (at int) (top int)))
 (data GlobalLex (GlobalLex (kind sym) (env Env) (slot int)))
 (data Room (Room (size int) (from int) (starts (seq JSValue))))
