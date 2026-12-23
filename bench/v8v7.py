@@ -75,11 +75,13 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for bench in a.only.split(","):
             text = base + "\n" + (a.dir / f"{bench}.js").read_text() + "\n"
-            ready, score = Path(tmp, f"{bench}-ready.js"), Path(tmp, f"{bench}-score.js")
-            ready.write_text(text + READY)
-            score.write_text(text + SCORE)
+            # Node and Bun run a .cjs file as sloppy code; the suite assigns globals it never declares.
+            for ext in ("js", "cjs"):
+                Path(tmp, f"{bench}-ready.{ext}").write_text(text + READY)
+                Path(tmp, f"{bench}-score.{ext}").write_text(text + SCORE)
             for name, command in engines:
-                row = measure(command, str(ready), str(score), a.runs, a.limit)
+                ext = "cjs" if Path(command[0]).name in ("node", "bun") else "js"
+                row = measure(command, f"{tmp}/{bench}-ready.{ext}", f"{tmp}/{bench}-score.{ext}", a.runs, a.limit)
                 cells = [f"{row[k]:>12.1f}" if isinstance(row[k], float) or isinstance(row[k], int) else f"{row[k]:>12}"
                          for k in ("startup", "memory", "score")]
                 print(f"{bench:14} {name:8}", *cells, flush=True)
