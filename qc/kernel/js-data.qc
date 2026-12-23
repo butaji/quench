@@ -32,7 +32,9 @@
 (data (RunRec (made run-rec)) (RunRec (realm Realm) (caller (or JSObject Sentinel)) (prim Realm) (world World)))
 (data (LexSlots bare) (LexWords (words (block (rest (or nil (pair sym (pair sym block))))))))
 (data (LexTable bare) (LexIn (words (block int LexSlots))))
-(data (World (made world-new)) (World (jobs (seq (-> () any))) (due (seq any)) (unhandled (seq (class promise))) (kept (seq JSValue)) (symbols block) (mods ModTree) (modsrc (or JSObject nil)) (agents (seq Cell)) (ready (seq (pair Cell (-> () RawStep)))) (reports (seq JSValue)) (main-blocks bool) (waiters (seq Waiter))))
+(data (SymBody bare) (SymWords (words (block (rest (or nil (pair sym JSSymbol)))))))
+(data (SymTab bare) (SymIn (words (block int SymBody))))
+(data (World (made world-new)) (World (jobs (seq (-> () any))) (due (seq any)) (unhandled (seq (class promise))) (kept (seq JSValue)) (symbols SymTab) (mods ModTree) (modsrc (or JSObject nil)) (agents (seq Cell)) (ready (seq (pair Cell (-> () RawStep)))) (reports (seq JSValue)) (main-blocks bool) (waiters (seq Waiter))))
 (data (Realm (made realm-new)) (Realm
   (objp JSObject) (funcp JSObject) (arrp JSObject) (errp JSObject) (typeerrp JSObject) (referrp JSObject) (rangeerrp JSObject) (syntaxerrp JSObject)
   (evalerrp JSObject) (urierrp JSObject) (aggerrp JSObject) (global JSObject) (global-lex LexTable) (eval JSObject) (nump JSObject) (boolp JSObject)
