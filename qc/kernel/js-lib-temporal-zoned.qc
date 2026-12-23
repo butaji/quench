@@ -13,7 +13,6 @@
 (sig zone-start (-> (sym int) Sb))
 (sig zone-id-of (-> (JSValue) sym))
 (sig zone-name (-> (sym) sym))
-(sig zone-canon (-> (sym) sym))
 (sig offset-text (-> (int) sym))
 (sig offset-minute (-> (int) int))
 (sig floor-secs (-> (Sb) int))

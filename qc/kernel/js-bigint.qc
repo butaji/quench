@@ -2,7 +2,6 @@
 
 (data (Mag (made mag-room)) (Mag (rest limbs int)))
 (data (BigInt (made big-block)) (BigInt (tag (lits bigint)) (sign int) (mag Mag)))
-(class bigint BigInt)
 (data Divided (Divided (quot Mag) (left Mag)))
 (data ShortDivided (ShortDivided (quot Mag) (left int)))
 (data ShortLimbs (ShortLimbs (quot (seq int)) (left int)))

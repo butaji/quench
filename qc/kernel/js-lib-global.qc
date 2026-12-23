@@ -92,7 +92,6 @@
           (if (<= 0 v2) (unesc-go (drop r 2) (%cons v2 acc)) (unesc-go r (%cons 37 acc)))))))
 (define (unesc-string s) (str-of-units (rev-onto (unesc-go (str-units s) (quote ())) (quote ()))))
 
-(sig js-neg (-> ((or int float)) (or int float)))
 (sig radix-end (-> (str int int) int))
 (define (radix-end s k radix) (if (< (tdigit (%symbyte s k) radix) 0) k (radix-end s (+ k 1) radix)))
 (sig radix-value (-> (str int int int (or int float)) (or int float)))

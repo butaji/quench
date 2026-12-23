@@ -37,8 +37,5 @@
 (sig kind-op? (-> (Expr) bool))
 (sig kind-lit? (-> (Expr) bool))
 (sig kind-arg (-> (Expr) Expr))
-(sig rename (-> (PCx Expr) Expr))
-(sig printer-form (-> (Expr) data))
 (sig open-frame? (-> (Slots) bool))
 (sig frame-word! (-> (PCx Slots (or sym int) int) int))
-(sig bind! (-> (PCx sym (or sym int)) int))

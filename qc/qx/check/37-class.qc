@@ -14,6 +14,7 @@
         (CkAloneWrong (quote raises-wrong.qc) "a function raised what its signature does not say")
         (CkAloneWrong (quote forgotten-field.qc) "a maker left a declared field out")
         (CkAloneWrong (quote forgotten-slot.qc) "a slot was read as text before it was filled")
+        (CkAloneWrong (quote stated-twice.qc) "two different signatures of one name were merged")
         (CkAloneWrong (quote op-kinds.qc) "%symbytes took symbols")
         (CkAloneWrong (quote peeked.qc) "%peek gave a type that nobody proved")
         (CkAloneWrong (quote sig-wrong.qc) "a result outside its signature was not reported")
