@@ -248,7 +248,7 @@
 (define (flow-in env f) (-> (SEnv Outcome) Outcome) (flow-of env (flow-live f) (list f)))
 
 (define (st-parse path src) (-> (sym sym) (seq Stmt))
-  (match (reset (Script (%car (body-until (goal-cx (Named (quote module))) (tok-first (js-src src 6)) (quote <eof>))) 0 (NoTypes)))
+  (match (reset (Script (%car (body-until (goal-cx (Named (quote module)) #t) (tok-first (js-src src 6)) (quote <eof>))) 0 (NoTypes)))
     ((Script body _ _) body) ((Failed message) (fail (err-text path 0 message)))))
 (define (types-of ss) (-> ((seq Stmt)) DeclTree)
   (fold (fn (s t) (match (stmt-at s) ((TsDecl kind n tps ty) (case kind ((type interface) (nm-put t n (SDecl (stmt-pos s 0) kind n tps ty))) (else t))) (else t))) (quote ()) ss))
