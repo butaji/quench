@@ -39,3 +39,20 @@ set(nil, {__index = function(_, k) return 'nil ' .. k end}); print((nil).x); set
 print(pcall(function() local n; return n.x end))
 local up = 0; for i = 1, 100000 do local s = 'abc'; if s:sub(2, 2) == 'b' and s:len() == 3 then up = up + 1 end end; print(up)
 string.shout = function(s) return s:upper() .. '!' end; print(('hey'):shout()); string.shout = nil; print(pcall(function() return ('hey'):shout() end))
+do
+-- A field written over nil asks the metatable, not the table, for __newindex, also when __newindex comes and goes.
+local log={}
+local function put(t,v) t.x=v end
+local plain=setmetatable({},{})
+local hook=setmetatable({},{__newindex=function(t,k,v) log[#log+1]=k..tostring(v); rawset(t,k,v) end})
+for i=1,300 do put(plain,i); put(plain,nil) end
+for i=1,3 do put(hook,i); put(hook,nil) end
+print(#log,log[1],log[2],log[3],log[4])
+local mt={}; local late=setmetatable({},mt)
+for i=1,300 do put(late,i); put(late,nil) end
+mt.__newindex=function(t,k,v) log[#log+1]="late"..tostring(v) end
+put(late,7); print(rawget(late,"x"),log[#log])
+mt.__newindex=nil; put(late,8); print(rawget(late,"x"))
+local store={}; local fwd=setmetatable({},{__newindex=store})
+for i=1,300 do put(fwd,i) end print(rawget(fwd,"x"),store.x)
+end
