@@ -182,7 +182,7 @@
         (else (throw-type (quote not-object)))))
 (define (attr-check w ks ty)
   (if (%null? ks) ty
-      (if (if (jsym? (%car ks)) #t (not (for-in-enum? w (%car ks)))) (attr-check w (%cdr ks) ty)
+      (if (if (jsym? (%car ks)) #t (not (enumerable-own? w (%car ks)))) (attr-check w (%cdr ks) ty)
           (let ((v (js-get w (%car ks))))
             (if (str? v) (attr-check w (%cdr ks) (if (%eq? (%car ks) (quote type)) (flat v) ty)) (throw-type (quote not-string)))))))
 (define (meta-object rec)
