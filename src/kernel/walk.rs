@@ -127,8 +127,7 @@ fn alloc(p: &Prog, m: &Mem, size: usize) -> Result<W, String> {
 
 fn op(p: &Prog, m: &Mem, i: usize, at: *mut W, n: usize) -> Result<W, String> {
     loop {
-        let mut v = [W::NIL; 3];
-        v[..n].copy_from_slice(unsafe { std::slice::from_raw_parts(at, n) });
+        let v = [0, 1, 2].map(|j| if j < n { unsafe { *at.add(j) } } else { W::NIL });
         let r = OPS[i].1(m, &v[..n]);
         if FAILED.get() { FAILED.set(false); return Err(ERR.with(|e| e.borrow_mut().take()).unwrap_or_default()) }
         match r { Ok(w) => return Ok(w), Err(Fault::Error(e)) => return Err(e), Err(Fault::Refill(b)) => refill(p, m, b)? }
@@ -153,6 +152,7 @@ fn call(p: &Prog, m: &Mem, fb: *mut W, n: usize) -> Result<W, String> {
 
 fn eval(p: &Prog, m: &Mem, mut n: &N, fb: *mut W, tail: bool) -> Result<W, String> {
     let at = |r: &N| match r { N::L(i) => unsafe { *fb.add(*i) }, N::C(i) => mem::get(unsafe { *fb.sub(1) }, CLO_CAPS + i), _ => unreachable!("a capture is a slot") };
+    let part = |r: &N| match r { N::K(w) => Ok(*w), N::L(_) | N::C(_) => Ok(at(r)), _ => eval(p, m, r, fb, false) };
     loop {
         match n {
             N::K(w) => return Ok(*w),
@@ -164,25 +164,25 @@ fn eval(p: &Prog, m: &Mem, mut n: &N, fb: *mut W, tail: bool) -> Result<W, Strin
                 for (j, r) in caps.iter().enumerate() { mem::set(c, CLO_CAPS + j, at(r)) }
                 return Ok(c);
             }
-            N::If(b) => n = if eval(p, m, &b[0], fb, false)?.truthy() { &b[1] } else { &b[2] },
+            N::If(b) => n = if part(&b[0])?.truthy() { &b[1] } else { &b[2] },
             N::Let(first, inits, patches, body) => {
                 let patch = || for &(c, j, s) in patches.iter() { mem::set(unsafe { *fb.add(first + c) }, CLO_CAPS + j, unsafe { *fb.add(s) }) };
                 for fns in [true, false] {
-                    for (i, e) in inits.iter().enumerate().filter(|(_, e)| matches!(e, N::Fn(..)) == fns) { let v = eval(p, m, e, fb, false)?; unsafe { *fb.add(first + i) = v } if !fns { patch() } }
+                    for (i, e) in inits.iter().enumerate().filter(|(_, e)| matches!(e, N::Fn(..)) == fns) { let v = part(e)?; unsafe { *fb.add(first + i) = v } if !fns { patch() } }
                     if fns { patch() }
                 }
                 n = body;
             }
             N::Op(i, args) => {
                 let base = top(m);
-                for a in args.iter() { let v = eval(p, m, a, fb, false)?; push(m, v) }
+                for a in args.iter() { push(m, part(a)?) }
                 let r = op(p, m, *i, base, args.len())?;
                 set_top(m, base);
                 return Ok(r);
             }
             N::App(ts) => {
                 let base = top(m);
-                for t in ts.iter() { let v = eval(p, m, t, fb, false)?; push(m, v) }
+                for t in ts.iter() { push(m, part(t)?) }
                 if !tail { return call(p, m, unsafe { base.add(1) }, ts.len() - 1) }
                 unsafe { std::ptr::copy(base, fb.sub(1), ts.len()) };
                 n = &enter(p, m, fb, ts.len() - 1)?.body;
