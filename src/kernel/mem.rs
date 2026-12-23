@@ -144,6 +144,8 @@ impl Mem {
     }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
     pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec(), w); }
+    /// Every static string with its hash, so no run of an image computes one.
+    pub fn hash_strs(&self) { for &w in self.strs.borrow().values() { super::ops::hash(self, w); } }
 
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
     pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }

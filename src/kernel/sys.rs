@@ -43,7 +43,7 @@ fn strs(m: &Mem, xs: &[String]) -> Result<W, Fault> {
     cons_all(m, xs)
 }
 
-pub fn bytes(m: &Mem, w: W) -> Vec<u8> { if m.is(w, mem::K_STR) { mem::str_bytes(w).to_vec() } else { text(w).into_bytes() } }
+pub fn bytes<'a>(m: &Mem, w: W) -> std::borrow::Cow<'a, [u8]> { if m.is(w, mem::K_STR) { mem::str_bytes(w).into() } else { text(w).into_bytes().into() } }
 
 pub fn arg(a: &[W], i: usize) -> String { text(a[i]) }
 

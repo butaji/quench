@@ -1,6 +1,6 @@
 (define NORMAL (quote normal)) (define BREAK (quote break)) (define CONT (quote continue)) (define RET (quote return))
 (define NL (%symbytes (quote (10)))) (define EMPTY (%symbytes (quote ())))
-(define (tab-text) (%symbytes (quote (9)))) (define (space-text) (%symbytes (quote (32))))
+(define (tab-text) (%symbytes (quote (9)))) (define (space-text) " ")
 
 (define (finite-num? a) (if (fnan? a) #f (if (finf? a) #f #t)))
 (define (kids e i) (let ((k (kid e i))) (if (pair? k) k (quote ()))))
