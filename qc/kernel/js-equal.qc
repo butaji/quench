@@ -2,7 +2,7 @@
 (define (js-loose a b) (-> (JSValue JSValue) Truth) (if (nullish? b) (if (nullish? a) #t (dda? a)) (js-eq a b)))
 (define (num-seq a b)
   (if (if (int? a) (int? b) #f) (%eq? a b) (bool (%feq (tofloat a) (tofloat b)))))
-(define (js-seq a b) (if (if (int? a) (int? b) (atom? b)) (%eq? a b) (js-seq-any a b)))
+(define (js-seq a b) (if (if (int? a) (int? b) (if (num? b) #f (atom? b))) (%eq? a b) (js-seq-any a b)))
 (define (js-seq-any a b)
   (cond ((num? b) (same-value-num b a))
         ((obj? a) (%eq? a b))

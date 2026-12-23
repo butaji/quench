@@ -95,7 +95,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-parse", super::sys::parse),
     ("%sys-eval", super::sys::eval),
     ("%sys-value", super::sys::value),
-    ("%sys-text", |m, a| m.int(a[0]).map_or_else(|| m.alloc_str(super::show(a[0]).as_bytes()), |n| int_text(m, n))),
+    ("%sys-text", |m, a| if a[0].is_small() { digits(m, a[0].small_of()) } else { m.alloc_str(super::show(a[0]).as_bytes()) }),
     ("%sys-set-args", |_, a| {
         super::sys::set_args(&super::items(a[0]).into_iter().map(super::show).collect::<Vec<_>>());
         Ok(W::ZERO)
@@ -189,17 +189,10 @@ fn kind(m: &Mem, w: W) -> usize {
     }
 }
 
-/// The digits of N, put together on the stack.
-fn int_text(m: &Mem, n: i64) -> Result<W, Fault> {
-    let (mut buf, mut at, mut left) = ([0u8; 20], 20, n.unsigned_abs());
-    loop {
-        at -= 1;
-        buf[at] = b'0' + (left % 10) as u8;
-        left /= 10;
-        if left == 0 { break }
-    }
-    if n < 0 { at -= 1; buf[at] = b'-' }
-    m.alloc_str(&buf[at..])
+fn digits(m: &Mem, n: i64) -> Result<W, Fault> {
+    let (mut text, mut at, mut left) = ([b'-'; 20], 20, n.unsigned_abs());
+    while left > 0 || at == 20 { at -= 1; text[at] = b'0' + (left % 10) as u8; left /= 10 }
+    m.alloc_str(&text[at - usize::from(n < 0)..]).map(|w| ascii_if(w, true))
 }
 
 pub fn hash(m: &Mem, w: W) -> u64 {

@@ -70,7 +70,8 @@
         d)))
 (define SEQ-ONE 256)
 (define (entry-seq! o n) (let ((fl (%load o 6))) (begin (entry-put-place n (%shr fl 8)) (obj-flags-put o (%add fl SEQ-ONE)))))
-(define (dict-add o d n) (-> (JSObject Dict Entry) any) (begin (entry-seq! o n) (dict-set d (%load n 0) n)))
+(define (watched? sh) (-> (Shape) Truth) (%eq? (%load sh SH-WATCH) 1))
+(define (dict-add o d n) (-> (JSObject Dict Entry) any) (begin (if (watched? (%load o T-SHAPE)) (dict-shape! o d) d) (entry-seq! o n) (dict-set d (%load n 0) n)))
 (define (dict-add-new o d n) (-> (JSObject Dict Entry) any) (begin (entry-seq! o n) (dict-new d (%load n 0) n)))
 
 (define NULL (%cons (quote null) 0)) (define NOTNUM (%fdiv 0.0 0.0)) (define POSINF (%fdiv 1.0 0.0))
@@ -103,6 +104,7 @@
         ((bool-val? v) (quote boolean)) ((%eq? v NULL) (quote object)) ((jsym? v) (quote symbol))
         ((dda? v) (quote undefined)) ((callable? v) (quote function)) ((big? v) (quote bigint)) (else (quote object))))
 (define (mk-privkey name) (%cons (quote privkey) name))
+(define SRC-KEY (mk-privkey (quote source)))
 (define (mksym desc) (%cons (quote symbol) desc))
 
 (define (js-throw v) (-> ((or JSValue (pair Mark JSValue))) never) (raise v))
