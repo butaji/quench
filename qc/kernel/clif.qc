@@ -129,7 +129,7 @@
       (let ((old (label! cx (quote old))) (noted (label! cx (quote noted))) (go (label! cx (quote kept))))
         (begin (emit! cx (list (quote brif) (half-is cx p (HDR-HIGH) (HDR-YOUNG)) (list go) (list old)))
                (start! cx old (quote ()) 1)
-               (emit! cx (list (quote brif) (ieq cx (state-word cx (S-MINORS)) (k! (tag-word (TAG-INT)))) (list go) (list noted)))
+               (emit! cx (list (quote brif) (vl cx (list (quote load) (quote i32) (TRUSTED) (list (quote %stt)) (%mul 8 (S-MINORS)))) (list noted) (list go)))
                (start! cx noted (quote ()) 1)
                (state-set! cx (S-OLD) p) (state-set! cx (S-OLD-AT) at) (state-set! cx (S-OLD-NEW) v)
                (helper-emit! cx (quote kq.old) -1 (quote ()))
