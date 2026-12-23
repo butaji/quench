@@ -104,8 +104,16 @@ impl Drop for Mem {
 
 impl Mem {
     pub fn new() -> Mem {
-        Mem::at(0)
+        Mem::named(0)
     }
+
+    /// A memory whose first statics are the names %kind gives. An image keeps them, so a run at the same address has them already and `%kind` only works out where: a stack overflow may end it at any point.
+    pub fn named(statics: u64) -> Mem {
+        let m = Mem::at(statics);
+        for (k, name) in ["int", "float", "ptr", "fn", "sym", "nil", "list"].iter().enumerate() { assert!(m.static_str(name.as_bytes()) == m.kind_name(k)) }
+        m
+    }
+    pub fn kind_name(&self, k: usize) -> W { W::ptr(self.statics as u64 + (STATE_WORDS + k * (str_words(1) + 1)) as u64 * WORD) }
 
     /// A program's memory at fixed addresses, so an image can hold what its definitions made. With 0 the system chooses them.
     pub fn at(statics: u64) -> Mem {

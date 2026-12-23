@@ -277,7 +277,7 @@ fn file(head: [u64; 10], code: &[u8], made: [(u64, usize); 3]) -> Vec<u8> {
 pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String, Vec<u64>), String> {
     let host = super::name(world) == Some("host");
     let base = if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
-    let m = Mem::at(base + STATICS_AFTER);
+    let m = Mem::named(base + STATICS_AFTER);
     let (imports, code_base, key) = match items(world).into_iter().map(|w| (w, super::int(w))).collect::<Vec<_>>()[..] {
         [(imports, _), (_, Some(code)), (_, Some(statics)), (_, Some(key)), (texts, _)] => { items(texts).into_iter().for_each(|t| { super::ops::keep(&m, super::car(t), super::cdr(t)); }); m.static_from(statics as u64); (imports, code as u64, key as u64) }
         _ if host => (W::NIL, base, 0),

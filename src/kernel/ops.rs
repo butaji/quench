@@ -54,7 +54,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%seg-resume", |_, a| Ok(super::native::seg_resume(a[0], a[1]))),
     ("%seg-mark", |_, a| Ok(super::native::seg_mark(a[0], a[1]))),
     ("%hash", |m, a| Ok(W::uint(hash(m, a[0])))),
-    ("%kind", |m, a| Ok(m.static_str(["int", "float", "ptr", "fn", "sym", "nil", "list"][kind(m, a[0])].as_bytes()))),
+    ("%kind", |m, a| Ok(m.kind_name(kind(m, a[0])))),
     ("%symcat", |m, a| m.alloc_cat(sym(m, a[0])?, sym(m, a[1])?).map(|w| ascii_if(w, ascii(m, a[0]) && ascii(m, a[1])))),
     ("%symbytes", |m, a| m.alloc_str(&bytes_text(m, a[0])?)),
     ("%symbyte", |m, a| { let i = usize::try_from(int(m, a[1])?).unwrap_or(usize::MAX); Ok(W::small(sym(m, a[0])?.get(i).map_or(-1, |&b| i64::from(b))).unwrap_or(W::ZERO)) }),
