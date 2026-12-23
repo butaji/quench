@@ -39,7 +39,7 @@
 (gc-spent
  (fn (n)
    (let ((h (gc-no-room)))
-     (if (%ptr? h) (let ((full (gc-set-at S-CURSOR (gc-st S-LIMIT))) (a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0))) (h n))
+     (if (%ptr? h) (let ((full (%poke (gc-at S-CURSOR) (%peek (gc-at S-LIMIT)))) (a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0))) (h n))
          (gc-set S-IN-REFILL 2)))))
 (gc-lines-full (fn (e) (%mul e 1103823438081)))
 (gc-used-end (fn (l full) (if (%eq (%word l) full) (gc-used-end (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-used-end (%add l 1) full) l))))
