@@ -247,7 +247,7 @@
 (changes margs-unmap o)
 (define (margs-unmap o k)
   (if (cls? o (quote margs)) (let ((m (%load o 3))) (if (%eq? (margs-slot m k) NO-SLOT) 0 (begin (if (int? k) (%store m (%add 1 k) NO-SLOT) 0) 0))) 0))
-(define (margs-nowrite? d) (if (desc-has? d 128) (not (desc-flag? d 1)) #f))
+(define (margs-nowrite? d) (if (desc-has? d 128) (not (desc-has? d 1)) #f))
 (define (margs-freeze? d) (if (desc-has? d 16) #f (margs-nowrite? d)))
 (define (margs-sync o k d)
   (if (accessor-desc? d) (margs-unmap o k)
