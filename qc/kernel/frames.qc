@@ -22,7 +22,6 @@
 (define (slot-block n)
   (let ((r (%alloc 6))) (begin (%store r 0 1) (%store r 1 n) (%store r 2 (%alloc n)) (%store r 3 (%alloc n)) (%store r 4 (%alloc n)) (%store r 5 (%alloc n)) r)))
 (define (block-of cells x) (let ((e (if (sym? x) (hm-get cells x) 0))) (if (pair? e) (let ((r (%cdr e))) (if (%eq (%load r 0) 1) r 0)) 0)))
-(define (block? r) (%eq? (%kind r) (quote ptr)))
 (define (keep-block cells x) (let ((r (block-of cells x))) (if (block? r) (%store r 0 0) 0)))
 (define (slot-key k) (if (%eq? (%kind k) (quote int)) k -1))
 (define (store-in e) (if (pair? e) (if (%eq? (%car e) (quote %store)) (if (%eq? (%kind (caddr e)) (quote int)) e 0) 0) 0))
