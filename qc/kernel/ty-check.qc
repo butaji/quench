@@ -133,7 +133,7 @@
 (define (faults-for c input again)
   (let* ((file (part input 0)) (records (terms-in (part input 3))) (ops (ops-in (terms-in OPS)))
          (rows (app (concat-map (fn (g) (if (mem? file (names-in (part g 0))) (terms-in (from g 1)) (quote ()))) (terms-in (part input 1))) records))
-         (body (lifted-program (expr-of (part input 2) ops)))
+         (body (lifted-program (expr-of (part input 2) (fn (h) (if (tab-get ops h) #t #f)))))
          (program (if (%null? (%load c C-OUT)) body (Let (rev (%load c C-OUT)) body)))
          (st (state-for c ops rows program)) (bs (all-binds program)) (texts (fn () (map fault-text (rev (%load c C-FAULTS))))))
     (begin (declare! st records)
