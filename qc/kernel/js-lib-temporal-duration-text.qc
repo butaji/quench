@@ -43,7 +43,7 @@
 (define (dtx-text d secs sub digits explicit)
   (match d ((Duration y m w dd h mi _ _ _ _)
     (let ((timed (if explicit #t (if (dtx-date-nonzero? y m w dd) (dtx-time-nonzero? h mi secs sub) #t))))
-      (%symcat (if (< (dur-sign d) 0) (%symbytes (quote (45 80))) (quote P))
+      (%symcat (if (< (dur-sign d) 0) "-P" (quote P))
       (%symcat (dtx-date-text y m w dd)
       (if timed (%symcat (quote T) (dtx-time-text h mi secs sub digits explicit)) EMPTY)))))))
 (define (dtx-designated n letter) (if (= n 0) EMPTY (%symcat (int-text (int-abs n)) letter)))
