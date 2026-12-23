@@ -40,6 +40,10 @@ incremental = true
 panic = "abort"
 debug = 0
 
+# One unit, so the names in src/quench.order do not carry a hash of the unit split.
+[profile.release.package.qx]
+codegen-units = 1
+
 [lints]
 workspace = true
 

@@ -10,7 +10,7 @@
   ((Call = call) (callee Expr) (args Exprs) (line int))
   ((Method = method) (of Expr) (name sym) (args Exprs) (line int))
   ((Table = table) (items Exprs) (fields Fields))
-  ((Func = func) (params Names) (vararg bool) (body Block) (start int) (end int) (actives (seq int)) (text (pair sym (pair int int)))))
+  ((Func = func) (params Names) (vararg bool) (body Block) (start int) (end int) (actives (seq int)) (text (pair sym (pair int int))) (frees Names) (apart Names)))
 (data (Exprs list) ((Exprs = list) (rest items (seq Expr))))
 (data (Field list) ((Field = field) (key Expr) (value Expr)))
 (data (Fields list) ((Fields = list) (rest items (seq Field))))

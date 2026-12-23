@@ -22,7 +22,7 @@
     (if (%null? make) stub
         (let ((r (make))) (begin (if (%eq? (%load w 0) stub) (%store w 0 r) 0) (if (%eq? (%load w 4) stub) (%store w 4 r) 0) (%store w 2 r) (%store w 5 (quote ())) r)))))
 (define (warmed hot make sc text)
-  (if (%null? hot) (made-late (warm-new NO-ROUTINE (fn () (quote ())) 0) make) (let ((heat (%car hot))) (made-late (called heat NO-ROUTINE (fn () (kept-unit heat (unit-of (list (quote localfunc) "" (node-at (tree-again (%car text)) (%car (%cdr text))) 0) (entries (inner-scope sc)) sc)))) make))))
+  (if (%null? hot) (made-late (warm-new NO-ROUTINE (fn () (quote ())) 0) make) (let ((heat (%car hot))) (made-late (called heat NO-ROUTINE (fn () (kept-unit heat (unit-of (list (quote localfunc) "" (node-at (tree-again (%car text)) (%car (%cdr text))) 0) (entries sc) sc)))) make))))
 (define (tree-again source) (chunk-tree ((%load (prog) S-PARSE) source EMPTY (quote script))))
 (define (unit-of t es sc)
   (match (scope-root sc) ((ChunkRoot fx strs names) (match fx ((LuaFacts a b c d e f _) (%cons strs (list es strs names a b c d e f t)))))))
@@ -38,7 +38,7 @@
 (define (unit-routine es strs names a b c d e f t)
   (let ((sc (Scope es (ChunkRoot (LuaFacts a b c d e f (quote ())) strs names))))
     (match t
-      ((LocalFn _ g _) (match g ((Func ps va body start _ _ _) (func-routine sc (names-in ps) va body start)) (else NO-ROUTINE)))
+      ((LocalFn _ g _) (match g ((Func ps va body start _ _ _ _ _) (func-routine sc (names-in ps) va body start)) (else NO-ROUTINE)))
       ((ForNum v _ _ step body line _) (steps-routine (for-round v body line sc) (if (%null? step) 1 (int-lit step))))
       ((While c body line _) (rounds-routine (cs-while c body line 0 sc)))
       ((Repeat body c before _ _) (rounds-routine (cs-repeat body c before 0 sc)))
