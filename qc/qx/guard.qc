@@ -2,8 +2,9 @@
   (let ((r (typed-recipe w)))
     (read-text (memo-as (cat (list "types of " (base-of w))) (in-root "target/qx-typed") (itos (mixed (mixed (recipe-key r) (%hash w)) (mixed (recipe-key (checker-tool)) (hashes (list (in-root "qc/shapes.qc")) (%hash (LOWERER))))))
                         (fn (tmp path) (%sys-write tmp (cat (map (fn (l) (cat (list l (nl)))) (alone w r)))))))))
+(define (untyped-in w) (keep non-blank? (lines-of (typed-list w))))
 (define (judged! w)
-  (let* ((ls (keep non-blank? (lines-of (typed-list w)))) (gs (given-list w)))
+  (let* ((ls (untyped-in w)) (gs (given-list w)))
     (if (if (%null? ls) (%null? gs) #f) 0
         (fail (cat (append (refused ls (cat (list "untyped QC refused (law 2, types not checks): " w " has " (itos (count ls 0)) " untyped places; qx show alone " w " lists them all, the first are:")))
                            (refused gs (cat (list "impure QC refused: " w " has " (itos (count gs 0)) " functions that write into a block they were given; qx show writes " w " lists them all. Return a new block, or, only where a running program's own data changes, declare it before the function: (changes FUNCTION PARAMETER). The first are:")))))))))
