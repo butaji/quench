@@ -60,10 +60,10 @@
 (sig sized-if (-> (PCx Expr Expr Expr) Expr))
 (define (sized-if cx c a o)
   (match c
-    ((Op op es) (let ((n (if (%eq? op (quote %kindeq)) (if (lit-is? o #f) (if (block-lit? (nth-expr es 1)) (sized-by cx (nth-expr es 0) a) -1) -1) -1)))
+    ((Op op es) (let ((n (if (%eq? op (quote %kindeq)) (if (lit-is? o #f) (if (word-lit? (nth-expr es 1) (quote ptr)) (sized-by cx (nth-expr es 0) a) -1) -1) -1)))
                   (if (if (%lt 0 n) (%lt n 1048576) #f) (Op (quote %kindeq) (list (nth-expr es 0) (Lit (Number (%or (%shl n (HDR-SIZE-SHIFT)) (K-BLOCK)))))) (If c a o))))
     (else (If c a o))))
-(define (block-lit? e) (match e ((Lit v) (match v ((Word-of s) (%eq? s (quote ptr))) (else #f))) (else #f)))
+(define (word-lit? e k) (match e ((Lit v) (match v ((Word-of s) (%eq? s k)) (else #f))) (else #f)))
 (sig sized-by (-> (PCx Expr Expr) int))
 (define (sized-by cx x a)
   (match a

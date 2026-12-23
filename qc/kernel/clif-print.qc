@@ -37,10 +37,8 @@
 (sig float-asked? (-> (sym Expr) truth))
 (define (float-asked? x e)
   (match e
-    ((Op o es) (if (%eq? o (quote %kindeq)) (match (nth-expr es 0) ((Name y) (if (%eq? x y) (float-lit? (nth-expr es 1)) #f)) (else #f)) #f))
+    ((Op o es) (if (%eq? o (quote %kindeq)) (match (nth-expr es 0) ((Name y) (if (%eq? x y) (word-lit? (nth-expr es 1) (quote float)) #f)) (else #f)) #f))
     (else #f)))
-(sig float-lit? (-> (Expr) truth))
-(define (float-lit? e) (match e ((Lit v) (match v ((Word-of s) (%eq? s (quote float))) (else #f))) (else #f)))
 (sig float-if (-> (sym Expr) FloatT))
 (define (float-if v body)
   (match body
