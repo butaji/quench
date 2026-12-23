@@ -1,0 +1,36 @@
+{
+ "secret": "whsec_test_only",
+ "now": 1790000000,
+ "hooks": [
+  {
+   "id": "evt_0",
+   "timestamp": 1789999824,
+   "body": "{\"event\": \"order.sent\", \"id\": 0}",
+   "signature": "3ffcbc0e340b667912438d7d43362802732c0f76dbe91eb6e5438c8587cc1e56"
+  },
+  {
+   "id": "evt_1",
+   "timestamp": 1789999917,
+   "body": "{\"event\": \"order.paid\", \"id\": 1}",
+   "signature": "d9c727ca88e3babb1f1b3db682df4d92fed8de4f1155404f09e28d97e82c0590"
+  },
+  {
+   "id": "evt_2",
+   "timestamp": 1789999932,
+   "body": "{\"event\": \"order.paid\", \"id\": 2}",
+   "signature": "098ad93835cd942d92b634b05b4d06a5dcc01dbe80fe174c9b2e1e9743c967ex"
+  },
+  {
+   "id": "evt_3",
+   "timestamp": 1789999078,
+   "body": "{\"event\": \"order.paid\", \"id\": 3}",
+   "signature": "4a0c272b354a15e6a7718f22c456c4c8e55fad9d7ea07b7e8b3fe4d51d59d0af"
+  },
+  {
+   "id": "evt_4",
+   "timestamp": 1789999921,
+   "body": "{\"event\": \"order.sent\", \"id\": 4}",
+   "signature": "9d84e26f0301df7a8cb0d57bc961a3c247404625f49dc5258c66d9e78a2b4fda"
+  }
+ ]
+}
