@@ -19,7 +19,7 @@
                 (else (reached st sm p (%cdr todo) seen (%cons vs (%cons t cs))))))))))
 (define (ids-key ts n) (fold (fn (t acc) (%and (%add acc (%hash (id-of t))) 288230376151711743)) n ts))
 (define (stays? sm t)
-  (match t ((Kinds _ _) #t) ((Open _ _) #t) ((Const _ _) #t) ((Record _ _ _ _ _) #t) ((Union _ n _) (not (%eq? n (quote part)))) ((Var _ _ _ _ _ _) (not (own? sm t)))
+  (match t ((Kinds _ _) #t) ((Open _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Record _ _ _ _ _) #t) ((Union _ n _) (not (%eq? n (quote part)))) ((Var _ _ _ _ _ _) (not (own? sm t)))
            ((Words _ _ g _ _ _) (not (%eq g (%load sm N-GROUP)))) (else #f)))
 (define (copy-one! st sm p t) (if (stays? sm t) t (copy! st sm p (list1 t))))
 (define (copy! st sm p ts)

@@ -1,4 +1,4 @@
-(define VIEW (%alloc 1))
+(define VIEW (%cons (quote view) 0))
 (define (entry es k)
   (if (%null? es) (quote ()) (if (%eq? (%load (%car es) 0) k) (%car es) (entry (%cdr es) k))))
 (define (index? o) (if (dict? o) (%eq? (%kind (%load o T-SLOTS)) (quote ptr)) #f))
@@ -46,17 +46,17 @@
             (else (%cons n es))))))
 (define (index-put ix n) (body-put ix (%load n 0) n))
 
-(define NULL (%alloc 1)) (define NOTNUM (%fdiv 0.0 0.0)) (define POSINF (%fdiv 1.0 0.0))
+(define NULL (%cons (quote null) 0)) (define NOTNUM (%fdiv 0.0 0.0)) (define POSINF (%fdiv 1.0 0.0))
 (define NINF (%fsub 0.0 POSINF)) (define NEGZ (%fdiv 1.0 NINF))
-(define TDZ (%alloc 1)) (define HOLE (%alloc 1)) (define SHORT (%alloc 1))
-(define DONE (%alloc 1))
+(define TDZ (%cons (quote tdz) 0)) (define HOLE (%cons (quote hole) 0)) (define SHORT (%cons (quote short) 0))
+(define DONE (%cons (quote done) 0))
 
 (define (need-fn f) (if (callable? f) f (throw-type (quote not-callable))))
 (define (need-obj r) (if (obj? r) r (throw-type (quote not-object))))
 (define (sort xs less) (lsort xs less))
 
 (define (obj? v) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) O-WORDS) #f))
-(define (jsym? v) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) 2) #f))
+(define (jsym? v) (if (%eq? (%kind v) (quote list)) (if (%eq? (%car v) (quote symbol)) #t (%eq? (%car v) (quote shared))) #f))
 (define (nullish? v) (if (%null? v) #t (%eq? v NULL)))
 (define (bool-val? v) (if (%eq? v #t) #t (%eq? v #f)))
 (define (cls? v c) (if (obj? v) (%eq? (%load v 2) c) #f))
@@ -74,8 +74,8 @@
   (cond ((%null? v) (quote undefined)) ((num? v) (quote number)) ((str? v) (quote string))
         ((bool-val? v) (quote boolean)) ((%eq? v NULL) (quote object)) ((jsym? v) (quote symbol))
         ((dda? v) (quote undefined)) ((callable? v) (quote function)) ((big? v) (quote bigint)) (else (quote object))))
-(define (mk-privkey name) (let ((k (%alloc 3))) (begin (%store k 0 (quote privkey)) (%store k 1 name) (%store k 2 0) k)))
-(define (mksym desc) (let ((s (%alloc 2))) (%store s 0 (quote symbol)) (%store s 1 desc) s))
+(define (mk-privkey name) (%cons (quote privkey) name))
+(define (mksym desc) (%cons (quote symbol) desc))
 
 (define (js-throw v) (raise v))
 (define (throw-error proto msg) (throw-boxed proto (box msg)))

@@ -24,7 +24,7 @@
 (define (tz-names-tbl t xs k) (if (%null? xs) t (tz-names-tbl (tbl-put! t (%car xs) k) (%cdr xs) (+ k 1))))
 (define TZ-MONTH-TBL (tz-names-tbl (tbl-new 16) (quote ("Jan" "Feb" "Mar" "Apr" "May" "Jun" "Jul" "Aug" "Sep" "Oct" "Nov" "Dec")) 1))
 (define TZ-WDAY-TBL (tz-names-tbl (tbl-new 8) (quote ("Sun" "Mon" "Tue" "Wed" "Thu" "Fri" "Sat")) 0))
-(define (tz-month s) (tbl-get TZ-MONTH-TBL s 1))
+(define (tz-month s) (let ((m (tbl-get TZ-MONTH-TBL s 1))) (if (int? m) m 1)))
 (define (tz-wday s) (tbl-get TZ-WDAY-TBL s 0))
 (define (tz-day-z y m spec)
   (let ((k (%find spec ">=" 0)) (j (%find spec "<=" 0)))

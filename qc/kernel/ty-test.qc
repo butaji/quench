@@ -7,7 +7,7 @@
 (define (passed-one! st l t)
   (match t
     ((IsKind _ m) (kind-passed! st l m (%and (mask-of l) m)))
-    ((IsLit _ v) (match l ((Const _ w) (when-is (same-lit? v w) l)) (else (if (open-of? l (lit-mask v)) (list1 (const! st v)) (quote ())))))
+    ((IsLit _ v) (match l ((Const _ w) (when-is (same-lit? v w) l)) ((But _ _) (if (takes-lit? l v) (list1 (const! st v)) (quote ()))) (else (if (open-of? l (lit-mask v)) (list1 (const! st v)) (quote ())))))
     ((NotLit _ v) (match l ((Const _ w) (when-is (not (same-lit? v w)) l)) (else (list1 l))))
     ((Truthy _) (match l ((Const _ v) (when-is (not (falsy-lit? v)) l)) (else (list1 l))))
     ((Falsy _) (match l ((Const _ v) (when-is (falsy-lit? v) l)) (else (falsy-parts! st (mask-of l)))))

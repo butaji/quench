@@ -198,7 +198,7 @@
   (let ((o (cx (kid s 1) sc)) (b (cstmt-opt (kid s 2) (%cons (%cons (quote %with) (quote with)) sc))))
     (fn (env) (let ((ov (o env))) (b (%cons (box (to-object ov)) env))))))
 (define (try-run b env) (try-handle (guarded (fn () (b env)))))
-(define GENRET (%alloc 1))
+(define GENRET (%cons (quote genret) 0))
 (define (gen-return-marker? v) (if (pair? v) (%eq? (%car v) GENRET) #f))
 (define (cs-try s sc)
   (let* ((b (cstmt (kid s 1) sc)) (has-fin (not (%null? (kid s 4))))

@@ -72,7 +72,7 @@
         (if (truthy? (js-get res (quote done)))
             (if (%eq? mode RETURN) (js-throw (%cons GENRET (js-get res (quote value)))) (js-get res (quote value)))
             (delegate-loop rec (shift k (%cons YIELD (%cons (%cons RAWRESULT res) k))))))))
-(define RAWRESULT (%alloc 1))
+(define RAWRESULT (%cons (quote rawresult) 0))
 (define (gen-method mode) (fn (this args nt) (if (cls? this (quote generator)) (gen-result (gen-resume this mode (first args))) (throw-type (quote not-generator)))))
 (define (gen-result r)
   (let ((v (%car r)))

@@ -280,7 +280,7 @@
                 (move-run src f t dst (%sub n 1) -1 -1))))
       (list1 dst))))
 
-(define STRLIB
+(define (string-table)
   (mk-table (list (row-at 'format lib-format)
                   (row-at 'sub lib-sub)
                   (row-at 'byte lib-byte)
@@ -298,11 +298,10 @@
                   (row-at 'unpack lib-pk-unpack)
                   (row-at 'packsize lib-pk-packsize)
                   (row-at 'dump lib-dump))))
-(define STRMT (mk-table (list (%cons (quote __index) STRLIB))))
-(define TABLIB
+(define (table-table)
   (mk-table (list (row-at 'insert lib-insert) (row-at 'remove lib-remove) (row-at 'concat lib-concat)
                   (row-at 'unpack lib-unpack) (row 'pack lib-pack) (row-at 'sort lib-sort) (row-at 'move lib-move))))
-(define MATH
+(define (math-table)
   (mk-table (list (row-at 'floor lib-floor) (row-at 'ceil lib-ceil) (row-at 'abs lib-abs) (row-at 'max lib-max) (row-at 'min lib-min)
                   (row-at 'sqrt lib-sqrt) (row-at 'sin (fn (xs this) (math1 m-sin "sin" xs this))) (row-at 'cos (fn (xs this) (math1 m-cos "cos" xs this))) (row-at 'tan (fn (xs this) (math1 m-tan "tan" xs this)))
                   (row-at 'asin (fn (xs this) (math1 m-asin "asin" xs this))) (row-at 'acos (fn (xs this) (math1 m-acos "acos" xs this))) (row-at 'atan lib-atan) (row-at 'exp (fn (xs this) (math1 m-exp "exp" xs this))) (row-at 'log lib-log)
@@ -387,13 +386,13 @@
   (let ((s (want-text xs 0 'codes this)) (strict (not (truthy? (nth xs 1)))))
     (if (u-cont? s 0) (bad-arg 1 'codes UTF8-ERR this)
         (list3 (fn (this ys) (u-iter ys strict this)) s 0))))
-(define UTF8LIB
+(define (utf8-table)
   (mk-table (list (row-at 'char lib-utf8-char) (row-at 'codepoint lib-utf8-codepoint) (row-at 'len lib-utf8-len)
                   (row-at 'offset lib-utf8-offset) (row-at 'codes lib-utf8-codes)
                   (%cons (quote charpattern) (%symbytes (quote (91 0 45 127 194 45 253 93 91 128 45 191 93 42)))))))
-(define (make-lib st)
-  (list (%cons (quote math) MATH) (%cons (quote string) STRLIB)
-        (%cons (quote table) TABLIB) (%cons (quote coroutine) (co-table)) (%cons (quote io) (mk-table (io-rows st))) (%cons (quote os) (mk-table (os-rows))) (%cons (quote utf8) UTF8LIB) (%cons (quote debug) DEBUGLIB)
+(define (make-lib st strs)
+  (list (%cons (quote math) (math-table)) (%cons (quote string) strs)
+        (%cons (quote table) (table-table)) (%cons (quote coroutine) (co-table)) (%cons (quote io) (mk-table (io-rows st))) (%cons (quote os) (mk-table (os-rows))) (%cons (quote utf8) (utf8-table)) (%cons (quote debug) (debug-table))
         (row 'load lib-load) (row 'loadfile lib-loadfile) (%cons (quote dofile) (fn (this xs) (lib-dofile xs this))) (%cons (quote _VERSION) "Lua 5.4")
         (row 'print lib-print) (row-at 'tostring lib-tostring) (row-at 'tonumber lib-tonumber) (row-at 'type lib-type)
         (row-at 'select lib-select) (row-at 'ipairs lib-ipairs) (row-at 'pairs lib-pairs) (%cons (quote next) NEXT-FN)

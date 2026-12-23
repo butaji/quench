@@ -1,6 +1,6 @@
 (let ((pair? (fn (x) (%eq? (%kind x) (quote list))))
       (sym? (fn (x) (%eq? (%kind x) (quote sym))))
-      (refused (fn (why e) (let ((_ (%write 2 (%cons why (%cons e (quote ())))))) (%exit 1))))
+      (refused (fn (why e) (let ((_ (%write 2 (%symcat (quote "(") (%symcat (%sys-show why) (%symcat (quote " ") (%symcat (%sys-show e) (quote ")")))))))) (%exit 1))))
       (end (fn (x v) (if (%null? x) v (refused (quote not-a-list) x))))
       (hd (fn (x) (if (pair? x) (%car x) (end x (quote ())))))
       (tl (fn (x) (if (pair? x) (%cdr x) (end x (quote ())))))
@@ -161,8 +161,8 @@
        (fn (bx e op)
          (let ((a (ex bx (nth e 1))) (b (ex bx (nth e 2))))
            (if (nth op 2)
-               (l3 (quote let) (l1 (l2 (quote alias%) a)) (l3 (nth op 1) b (quote alias%)))
-               (l3 (nth op 1) a b)))))
+               (l3 (quote let) (l1 (l2 (quote alias%) a)) (l3 (name (nth op 1)) b (quote alias%)))
+               (l3 (name (nth op 1)) a b)))))
       (named-let
        (fn (bx e)
          (let ((name (nth e 1)) (bs (nth e 2)) (body (drop e 3)))
