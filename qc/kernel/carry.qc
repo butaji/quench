@@ -12,7 +12,7 @@
 (define (cr-outs w) (%cdr (%cdr (%cdr (%cdr (%cdr w))))))
 (define (cr-way w) (%cdr (%car (%cdr (%cdr w)))))
 (define (cr-own? w) (%lt CR-KEPT (cr-way w)))
-(define (carried st s t) (fold (fn (d t2) (cr-tried st (cr-first s (%car d) (cadr d) (cadr (cadr d)) 0) (len (cadr (cadr d))) t2)) t (lsn-all (loops-seen t))))
+(define (carried st s t) (fold (fn (d t2) (cr-tried st (cr-first s (%car d) (cadr d) (cadr (cadr d)) 0) (len (cadr (cadr d))) t2)) t (loops-in t)))
 (define (cr-tried st w n t) (if (pair? w) (if (%eq (occ (cr-fn w) t) (%add 1 (cr-calls w t))) (cr-made st w n t) t) t))
 (define (cr-first s f e ps at)
   (if (pair? ps) (let ((w (cr-plan s f (%car ps) at (caddr e)))) (if (cr-turns? w (caddr e)) w (cr-first s f e (%cdr ps) (%add at 1)))) (quote ())))
