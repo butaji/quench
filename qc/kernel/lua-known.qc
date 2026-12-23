@@ -94,7 +94,7 @@
   (if (pair? t) (mentioned (%cdr t) (mentioned (%car t) (if (%eq? (%car t) (quote name)) (name-after (%cdr t) acc) acc))) acc))
 (sig name-after (-> (any (seq sym)) (seq sym)))
 (define (name-after t acc) (if (pair? t) (if (sym? (%car t)) (%cons (%car t) acc) acc) acc))
-(define (knowns es head again t got)
+(define (knowns es head tree t got)
   (if (%null? es) got
       (match (%car es)
         ((KnownFn n at)

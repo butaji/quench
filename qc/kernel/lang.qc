@@ -91,7 +91,7 @@
 (define (dict-made ks vs used far from)
   (let ((d (%alloc 5))) (begin (%store d 0 ks) (%store d 1 vs) (%store d 2 used) (%store d 3 far) (%store d 4 from) d)))
 (define (new-dict n) (dict-made (keys-block n) (vals-block n) 0 (quote ()) 0))
-(define (dict-like d vs) (dict-made (%copy (%load d DICT-KEYS)) vs (%load d DICT-USED) (%load d DICT-FAR) (%load d DICT-FROM)))
+(define (dict-like d vs) (dict-made (%load d DICT-KEYS) vs (dict-cap d) (%load d DICT-FAR) (%load d DICT-FROM)))
 (define (keys-block n) (fill-nil (%alloc n) 0))
 (define (vals-block n) (fill-nil (%alloc n) 0))
 (define (dict-empty! d n)
