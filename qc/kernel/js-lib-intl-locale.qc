@@ -505,7 +505,7 @@
 (define (loc-max-triple lg sc rg)
   (let ((m (loc-likely-at (loc-max-keys lg sc rg))))
     (if (%null? m) (Triple lg sc rg) (loc-triple-of m lg sc rg))))
-(sig loc-triple-of (-> (sym (or sym nil) (or sym nil) (or sym nil)) Triple))
+(sig loc-triple-of (-> (sym sym (or sym nil) (or sym nil)) Triple))
 (define (loc-triple-of m lg sc rg)
   (let ((ms (intl-split m)))
     (Triple (if (%eq? lg "und") (loc-head ms) lg)
