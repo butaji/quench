@@ -25,7 +25,7 @@
 (define (code-name x) (-> (sym) sym) (%symcat (quote form/) x))
 (define (made-in cx x) (-> (PCx sym) (seq Made)) (let ((e (tab-get (%load cx MADE) x))) (if e (list (%cdr e)) (quote ()))))
 (define (bind-body b) (-> (Bind) Expr) (match (bind-value b) ((Fun _ e) e) (else (bind-value b))))
-(define (nth-fun es k) (-> ((seq Expr) int) (seq Expr)) (let ((fs (over funs-in (quote ()) (rev es)))) (first-after fs k)))
+(define (nth-fun es k) (-> ((seq Expr) int) (seq Expr)) (let ((fs (over funs-in (quote ()) (rev es)))) (take (drop fs k) 1)))
 (define (funs-in e acc) (-> (Expr (seq Expr)) (seq Expr))
   (match e
     ((Fun _ b) (%cons e (funs-in b acc)))
@@ -106,4 +106,3 @@
                       (match g ((Fun ps b) (if (all? plain? es) (anew cx b (app (binds-zip ps (all es)) (quote ()))) (applied (anew cx g (quote ())) (all es)))) (else (Apply g (all es))))))
       (else e))))
 (define (named-anew xs ns env) (-> ((seq sym) (seq sym) (seq Bind)) (seq Bind)) (app (binds-zip xs (map (fn (n) (Name n)) ns)) env))
-(define (first-after fs k) (-> ((seq Expr) int) (seq Expr)) (if (%null? fs) fs (if (%eq k 0) (list (%car fs)) (first-after (%cdr fs) (%sub k 1)))))
