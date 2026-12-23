@@ -62,17 +62,13 @@ pub fn print(unit: W, module: &mut Unit, data: &std::collections::HashMap<String
     ids.into_iter().zip(&funcs).map(|((n, id), f)| Ok((n, id, f[1..].iter().map(|&x| sym(x).map(str::to_string)).collect::<R<_>>()?))).collect()
 }
 
-/// Writes the address of a symbol as a constant where it is known: Cranelift makes a constant again at each use, but keeps a
-/// symbol's address in a register or on the stack from the start of a loop, also when only cold code in the loop uses it.
+/// Writes a symbol's known address as a constant: Cranelift makes that again at each use, but holds a symbol's in a register through a loop.
 fn known(func: &mut Function, at: impl Fn(u32) -> Option<usize>) {
-    for b in func.layout.blocks().collect::<Vec<_>>() {
-        for i in func.layout.block_insts(b).collect::<Vec<_>>() {
-            let InstructionData::UnaryGlobalValue { global_value, .. } = func.dfg.insts[i] else { continue };
-            let GlobalValueData::Symbol { name: ExternalName::User(r), offset, .. } = &func.global_values[global_value] else { continue };
-            let Some(a) = func.params.user_named_funcs().get(*r).and_then(|n| at(n.index)) else { continue };
-            let imm = (a as i64 + offset.bits()).into();
-            func.dfg.insts[i] = InstructionData::UnaryImm { opcode: Opcode::Iconst, imm };
-        }
+    for i in func.layout.blocks().flat_map(|b| func.layout.block_insts(b)).collect::<Vec<_>>() {
+        let InstructionData::UnaryGlobalValue { global_value, .. } = func.dfg.insts[i] else { continue };
+        let GlobalValueData::Symbol { name: ExternalName::User(r), offset, .. } = &func.global_values[global_value] else { continue };
+        let Some(a) = func.params.user_named_funcs().get(*r).and_then(|n| at(n.index)) else { continue };
+        func.dfg.insts[i] = InstructionData::UnaryImm { opcode: Opcode::Iconst, imm: (a as i64 + offset.bits()).into() };
     }
 }
 
