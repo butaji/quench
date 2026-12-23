@@ -88,7 +88,7 @@
          (cold (fn (env) (loop-cold test step body env labels))) (hot (heated sc)))
     (if (if (%null? hot) #t (if (cv-on? sc) #t (pausing? s))) cold
         (match hot
-          ((Heated heat _) (if (%null? heat) cold (turning (loop-warm heat (loop-routine cold) (fn (a b c) (kept-none (loop-unit s sc labels)))) test step body labels)))
+          ((Heated heat) (if (%null? heat) cold (turning (loop-warm heat (loop-routine cold) (fn (a b c) (kept-none (loop-unit s sc labels)))) test step body labels)))
           (else cold)))))
 (sig loop-cold (-> ((-> (Env) JSValue) (-> (Env) JSValue) (-> (Env) Completion) Env (seq sym)) Completion))
 (define (loop-cold test step body env labels)

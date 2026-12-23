@@ -54,20 +54,22 @@
 (define (fixed-value cx e)
   (match e
     ((Lit v) (match v ((Number i) i) (else -1)))
-    ((Name x) (let ((st (rn-stack cx x))) (if (%null? st) -1 (let ((t (tab-get (counts-in cx FIXED) (%car st)))) (if t (%cdr t) -1)))))
+    ((Name x) (let ((st (rn-stack cx x))) (if (%null? st) -1 (fixed-now cx (%car st)))))
     (else -1)))
+(sig fixed-now (-> (PCx sym) int))
+(define (fixed-now cx x) (let ((t (tab-get (counts-in cx FIXED) x))) (if t (%cdr t) -1)))
 ; "x is a block of n words" is one load and one compare: the literal of %kindeq is then the low word of the header.
 (sig sized-if (-> (PCx Expr Expr Expr) Expr))
 (define (sized-if cx c a o)
   (match c
     ((Op op es) (let ((n (if (%eq? op (quote %kindeq)) (if (lit-is? o #f) (if (word-lit? (nth-expr es 1) (quote ptr)) (sized-by cx (nth-expr es 0) a) -1) -1) -1)))
-                  (if (if (%lt 0 n) (%lt n 1048576) #f) (Op (quote %kindeq) (list (nth-expr es 0) (Lit (Number (%or (%shl n (HDR-SIZE-SHIFT)) (K-BLOCK)))))) (If c a o))))
+                  (if (if (%lt 0 n) (%lt n 32768) #f) (Op (quote %kindeq) (list (nth-expr es 0) (Lit (Number (%or (%shl n (HDR-SIZE-SHIFT)) (K-BLOCK)))))) (If c a o))))
     (else (If c a o))))
 (define (word-lit? e k) (match e ((Lit v) (match v ((Word-of s) (%eq? s k)) (else #f))) (else #f)))
 (sig sized-by (-> (PCx Expr Expr) int))
 (define (sized-by cx x a)
   (match a
-    ((Op op es) (if (if (%eq? op (quote %eq?)) #t (%eq? op (quote %eq))) (if (len-of? x (nth-expr es 0)) (fixed-value cx (nth-expr es 1)) -1) -1))
+    ((Op op es) (if (if (%eq? op (quote %eq?)) #t (%eq? op (quote %eq))) (if (len-of? x (nth-expr es 0)) (match (nth-expr es 1) ((Name n) (fixed-now cx n)) (else (fixed-value cx (nth-expr es 1)))) -1) -1))
     (else -1)))
 (define (len-of? x e)
   (match x

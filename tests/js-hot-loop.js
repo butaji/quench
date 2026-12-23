@@ -62,14 +62,22 @@ way("setter appears", "150001 49999", () => {
 });
 way("frozen", 150000, () => { const o = { k: 0 }; for (let i = 0; i < N; i++) { if (i === 150001) Object.freeze(o); o.k = i; } return o.k; });
 
-function round() {
+// The same work twice: a loop with a direct eval in it is never compiled, so the other one must become much faster than it.
+function round(n) {
   const start = Date.now();
   let i = 0, a = 1, b = 0;
-  while (i < 20000) { a = (a * 7 + i) % 1009; b = (b + a * 3) % 2003; a = (a + b) % 997; i++; }
+  while (i < n) { a = (a * 7 + i) % 1009; b = (b + a * 3) % 2003; a = (a + b) % 997; i++; }
   same(a + "," + b, "265,983", "round");
   return Date.now() - start;
 }
-const first = Math.max(round(), round());
-let rounds = 0;
-while (round() * 3 > first) if (++rounds === 400) throw new Error("the loop was not compiled");
+function slowRound(n) {
+  const start = Date.now();
+  let i = 0, a = 1, b = 0;
+  while (i < n) { a = (a * 7 + i) % 1009; b = (b + a * 3) % 2003; a = (a + b) % 997; i++; if (i < 0) eval(""); }
+  same(a + "," + b, "265,983", "slow round");
+  return Date.now() - start;
+}
+function total(run) { let t = 0; for (let k = 0; k < 10; k++) t += run(20000); return t; }
+let tries = 0;
+while (total(round) * 2 > total(slowRound)) if (++tries === 40) throw new Error("the loop was not compiled");
 (typeof print === "function" ? print : console.log)("js loops ok");
