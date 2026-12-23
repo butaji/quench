@@ -148,16 +148,23 @@ fn flush_icache(addr: usize, len: usize) {
 #[cfg(not(target_arch = "aarch64"))]
 fn flush_icache(_addr: usize, _len: usize) {}
 
-/// LICM moves every static address out of its loop, where it is spilled, so only a function with few is compiled with it.
-fn compile_part(isa: &[OwnedTargetIsa; 2], part: &[Built], names: &[String], ops: &[String]) -> Result<Vec<(FuncId, Body)>, String> {
-    let mut ctx = Context::new();
-    let mut out = Vec::with_capacity(part.len());
-    for Built { id, func, file } in part {
-        ctx.func = func.clone();
-        out.push((*id, stored(&*isa[usize::from(func.global_values.len() <= 4)], &mut ctx, names, ops, file.as_deref())?));
-        ctx.clear();
-    }
-    Ok(out)
+/// Runs WORK over XS on all processors, the ones with the most to do by SIZE first; the answers keep their order.
+pub fn spread<X: Send, Y: Send>(xs: Vec<X>, size: impl Fn(&X) -> usize, work: impl Fn(X) -> Result<Y, String> + Sync) -> Result<Vec<Y>, String> {
+    let n = std::thread::available_parallelism().map_or(1, |n| n.get()).min(xs.len());
+    if n < 2 { return xs.into_iter().map(work).collect() }
+    let mut left: Vec<_> = xs.into_iter().enumerate().collect();
+    left.sort_by_key(|(_, x)| size(x));
+    let left = std::sync::Mutex::new(left);
+    let take = || left.lock().ok()?.pop();
+    let run = || std::iter::from_fn(take).map(|(i, x)| Ok((i, work(x)?))).collect::<Result<Vec<_>, String>>();
+    let parts = std::thread::scope(|s| {
+        let others: Vec<_> = (1..n).map(|_| s.spawn(run)).collect();
+        let own = run();
+        others.into_iter().map(|p| p.join().map_err(|_| "clif: a compile thread panicked".to_string())?).chain([own]).collect::<Result<Vec<_>, _>>()
+    })?;
+    let mut done: Vec<_> = parts.into_iter().flatten().collect();
+    done.sort_by_key(|(i, _)| *i);
+    Ok(done.into_iter().map(|(_, y)| y).collect())
 }
 
 const KINDS: [Reloc; 6] = [Reloc::Abs8, Reloc::Abs4, Reloc::X86PCRel4, Reloc::X86CallPCRel4, Reloc::X86CallPLTRel4, Reloc::Arm64Call];
@@ -220,6 +227,8 @@ pub struct Unit {
     bodies: Vec<Option<Body>>,
     ops: Vec<String>,
     keep: Option<std::path::PathBuf>,
+    /// Whether the map of what each run of code does is wanted.
+    pub mapped: bool,
 }
 
 pub struct Linked {
@@ -234,8 +243,8 @@ impl Linked {
 }
 
 impl Unit {
-    pub fn new(isa: [OwnedTargetIsa; 2], shims: impl IntoIterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>) -> Unit {
-        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), ops: Vec::new(), keep }
+    pub fn new(isa: [OwnedTargetIsa; 2], shims: impl IntoIterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>, mapped: bool) -> Unit {
+        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), ops: Vec::new(), keep, mapped }
     }
     /// The file that keeps the body of a function with this text, if this unit keeps bodies.
     fn file(&self, text: &str) -> Option<std::path::PathBuf> {
@@ -267,15 +276,11 @@ impl Unit {
     }
 
     pub fn define_all(&mut self, funcs: Vec<Built>) -> Result<(), String> {
-        let n = if self.keep.is_some() { std::thread::available_parallelism().map_or(1, |n| n.get()) } else { 1 };
-        let chunk = funcs.len().div_ceil(n).max(1);
-        let isa = &self.isa;
+        // LICM moves every static address out of its loop, where it is spilled, so only a function with few is compiled with it.
+        let isa = |f: &Function| &*self.isa[usize::from(f.global_values.len() <= 4)];
         let (names, ops) = (&self.decls, &self.ops);
-        let bodies: Vec<Vec<(FuncId, Body)>> = std::thread::scope(|s| {
-            let parts: Vec<_> = funcs.chunks(chunk).map(|part| s.spawn(move || compile_part(isa, part, names, ops))).collect();
-            parts.into_iter().map(|p| p.join().map_err(|_| "clif: a compile thread panicked".to_string())?).collect::<Result<_, String>>()
-        })?;
-        for (id, body) in bodies.into_iter().flatten() {
+        let compile = |Built { id, func, file }: Built| Ok((id, stored(isa(&func), &mut Context::for_function(func), names, ops, file.as_deref())?));
+        for (id, body) in spread(funcs, |f| f.func.dfg.num_insts(), compile)? {
             self.bodies[id as usize] = Some(body);
         }
         Ok(())

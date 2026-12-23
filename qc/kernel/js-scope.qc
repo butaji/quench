@@ -9,7 +9,7 @@
 (define (tree-any-list? p stop? xs) (if (%null? xs) #f (if (tree-find? p stop? (%car xs)) #t (if (pair? (%cdr xs)) (tree-any-list? p stop? (%cdr xs)) #f))))
 (define (str-node? x) (-> (Tree) Truth) (if (pair? x) (%eq? (%car x) (quote str)) #f))
 (define (tree-node? e) (if (sym? (%car e)) (not (%eq? (%car e) (quote str))) #f))
-(define (own-fn-node? e) (if (tree-node? e) (let ((t (tag e))) (if (%eq? t (quote FuncExpr)) #t (%eq? t (quote FuncDecl)))) #f))
+(define (own-fn-node? e) (if (tree-node? e) (fn-tag? (%car e)) #f))
 (define (tree-any-own? p e) (tree-find? p own-fn-node? e))
 
 (define (cx-var name sc) (-> (sym Scope) (-> (Env) JSValue)) (cx-var-of name sc (strict? sc) #f))
@@ -189,7 +189,7 @@
   (inner-walk body #f (inner-walk params #f (quote ()))))
 (define (leaf-names e acc)
   (if (pair? e) (if (%eq? (%car e) (quote str)) (%cons (name-of e) acc) (leaf-names-in e acc)) acc))
-(define (leaf-names-in xs acc) (if (pair? xs) (leaf-names-in (%cdr xs) (leaf-names (%car xs) acc)) acc))
+(define (leaf-names-in xs acc) (fold leaf-names acc xs))
 (define (target-names e)
   (case (tag e) ((Member) (quote ())) ((VarDecl) (declarator-names (kids e 2))) (else (leaf-names e (quote ())))))
 (define (written-names e)
@@ -203,7 +203,7 @@
 (define (writes-of e acc)
   (cond ((not (pair? e)) acc) ((%eq? (%car e) (quote str)) acc)
         (else (writes-in e (if (tree-node? e) (nm-fill acc (written-names e)) acc)))))
-(define (writes-in xs acc) (if (pair? xs) (writes-in (%cdr xs) (writes-of (%car xs) acc)) acc))
+(define (writes-in xs acc) (fold writes-of acc xs))
 (define (clear-idxs names sc2 t acc) (-> ((seq sym) Scope WordSet (seq VarRef)) (seq VarRef))
   (if (%null? names) acc
       (let ((r (resolve (%car names) sc2)))
