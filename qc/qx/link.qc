@@ -160,7 +160,7 @@
 (define (rows-used rows used n)
   (let ((rs (keep (row-used? used) rows)))
     (if (= (count rs 0) n) rs (rows-used rows (tbl-set-of (names-in (map inlined-in rs) (tbl-keys used))) (count rs 0)))))
-(define UNIT-NAMES (quote (es strs names a b c d e f ps va body start)))
+(define UNIT-NAMES (quote (es strs names a b c d e f t)))
 (define (unit-root) (realize-free (ex (spec-files (LUA-FILES)) (list (list (quote fn) UNIT-NAMES (%cons (quote unit-routine) UNIT-NAMES)))) (quote ())))
 (define (table-maker) (ex-raw (in-roots (MIX-FILES)) (quote ((fn (in) (bta-extern (nth in 0) (nth in 1)))))))
 (define (unit-table)
