@@ -55,8 +55,8 @@ impl Reader<'_, '_> {
         Ok(w)
     }
 
-    fn list_of(&mut self, xs: Vec<W>) -> Result<W, String> {
-        xs.into_iter().rev().try_fold(W::NIL, |d, a| { let w = self.cell(K_PAIR, 2)?; mem::set(w, mem::PAIR_CAR, a); mem::set(w, mem::PAIR_CDR, d); Ok(w) })
+    fn list_of(&mut self, xs: Vec<W>, tail: W) -> Result<W, String> {
+        xs.into_iter().rev().try_fold(tail, |d, a| { let w = self.cell(K_PAIR, 2)?; mem::set(w, mem::PAIR_CAR, a); mem::set(w, mem::PAIR_CDR, d); Ok(w) })
     }
 
     fn peek(&self) -> Option<u8> { self.src.get(self.pos).copied() }
@@ -90,7 +90,7 @@ impl Reader<'_, '_> {
                 let operand = self.form();
                 self.mode = outer;
                 let head = self.name(head.as_bytes())?;
-                self.list_of(vec![head, operand?])
+                self.list_of(vec![head, operand?], W::NIL)
             }
             Some(b'#') if self.src.get(self.pos + 1) == Some(&b'[') => self.block(None),
             Some(b'#') if self.src.get(self.pos + 1).is_some_and(u8::is_ascii_digit) => {
@@ -109,7 +109,7 @@ impl Reader<'_, '_> {
                 self.pos += 1;
                 let s = self.string()?;
                 let s = self.name(&s)?;
-                if self.mode == Mode::Code { let q = self.name(b"quote")?; self.list_of(vec![q, s]) } else { Ok(s) }
+                if self.mode == Mode::Code { let q = self.name(b"quote")?; self.list_of(vec![q, s], W::NIL) } else { Ok(s) }
             }
             _ => self.atom(),
         }
@@ -131,14 +131,17 @@ impl Reader<'_, '_> {
 
     fn list(&mut self) -> Result<W, String> {
         let (outer, line) = (self.mode, self.line);
-        let mut items = Vec::new();
+        let (mut items, mut dot) = (Vec::new(), None);
         let result = loop {
             if !self.skip_blank() { break Err(self.error("unclosed '('")) }
             if self.peek() == Some(b')') {
                 self.pos += 1;
                 if outer == Mode::Code && let Err(e) = arity(items.first().and_then(|&h| super::name(h)), items.len(), line) { break Err(e) }
-                break self.list_of(items);
+                // As data, a bare dot before the last form makes that form the tail.
+                let tail = if outer == Mode::Data && dot.is_some_and(|d| d > 0 && d + 2 == items.len()) { items.drain(items.len() - 2..).next_back() } else { None };
+                break self.list_of(items, tail.unwrap_or(W::NIL));
             }
+            if self.src[self.pos..].starts_with(b". ") { dot = Some(items.len()) }
             match self.form() {
                 Ok(item) => { if items.is_empty() { self.mode = outer.under(super::name(item)) } items.push(item) }
                 Err(e) => break Err(e),

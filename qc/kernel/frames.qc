@@ -85,10 +85,9 @@
                     (%cons (list x v) (split-spine cx cells (%cdr bs) (%add i 1) stop now)))))))
       (quote ())))
 (define (stored-now now at v) (if (%lt at 0) now (map-put now at v)))
-(define (clean st t n) (clean-unless st t n (quote ())))
-(define (clean-unless st t n done)
+(define (clean st t n)
   (if (%eq n 0) t
-      (let ((t2 (cleaned-once st t))) (if (same-code? st t2 t) t (if (if (pair? done) (same-code? st t2 done) #f) done (clean-unless st t2 (%sub n 1) done))))))
+      (let ((t2 (cleaned-once st t))) (if (same-code? st t2 t) t (clean st t2 (%sub n 1))))))
 (define (cleaned-once st t) (let ((f (watched st t (frames st t)))) (watched st f (simp-pass st f))))
 (define (same-code? st a b) (same-in st (hm-new (table-room a)) a b))
 (fills same-in m)

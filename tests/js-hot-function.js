@@ -1,4 +1,4 @@
-// A function that keeps running is compiled inside quench: it gets much faster and the answers stay the same.
+// A function that keeps running is compiled while it runs: it gets much faster and the answers stay the same.
 function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
 const table = [1, {
   add(a, b) { return a + b + this.base; },

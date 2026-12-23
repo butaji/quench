@@ -121,7 +121,7 @@
 (define (realm-program! r parse path) (begin (%store r (R-PARSE) parse) (%store r (R-MAINPATH) path) 0))
 (sig js-run-in (-> ((-> (sym sym Goal) ParseOut) sym (-> () (or JSObject nil))) Said))
 (define (js-run-in parse path body)
-  (let* ((w (cur-world)) (r (outcome "Uncaught " (fn () (begin (on-overflow (fn (u) (throw-error (%load (cur-realm) (R-RANGEERRP)) (quote "Maximum call stack size exceeded")))) (realm-program! (home-realm) parse path)
+  (let* ((w (cur-world)) (r (outcome "Uncaught " (fn () (begin (heap-pace! 1) (on-overflow (fn (u) (throw-error (%load (cur-realm) (R-RANGEERRP)) (quote "Maximum call stack size exceeded")))) (realm-program! (home-realm) parse path)
                                               (let ((p (body))) (begin (run-jobs w) (settled-check p))))))))
     (if (%eq? r EMPTY) (outcome "Uncaught (in promise) " (fn () (unhandled-check w))) r)))
 (sig outcome (-> (sym (-> () int)) Said))
