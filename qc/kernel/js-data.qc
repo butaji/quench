@@ -100,7 +100,6 @@
 (sig realm-here (-> (sym) Realm))
 (sig throw-syntax (-> (sym) never))
 (sig throw-error (-> (JSObject (or sym nil)) never))
-(sig throw-boxed (-> (JSObject ErrorText) never))
 (sig js-throw (-> ((or JSValue (pair Mark JSValue))) never))
 (sig make-error (-> (JSObject (or sym nil)) JSObject))
 (sig to-primitive (-> (JSValue (or sym nil)) JSValue))
