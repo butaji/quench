@@ -1,6 +1,6 @@
-(define (codes-of xs) (if (pair? xs) (let ((c (%car xs))) (if (int? c) (%cons c (codes-of (%cdr xs))) (quote ()))) (quote ())))
+(define (codes-back xs acc) (if (pair? xs) (let ((c (%car xs))) (if (int? c) (codes-back (%cdr xs) (%cons c acc)) acc)) acc))
 (define (leaf-sym x) (if (sym? x) x (quote none)))
-(define (name-of s) (if (pair? s) (%symbytes (codes-of (%cdr s))) (leaf-sym s)))
+(define (name-of s) (if (pair? s) (tbuild (codes-back (%cdr s) (quote ()))) (leaf-sym s)))
 (define (tag e) (if (pair? e) (leaf-sym (%car e)) (quote none)))
 (define (env-cell env j) (if (pair? env) (if (%eq? j 0) (%car env) (env-cell (%cdr env) (%sub j 1))) (throw-ref (quote env))))
 (define (public-name id) (let ((n (name-of id))) (if (%eq? n (quote *default*)) (quote default) n)))
