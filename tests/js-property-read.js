@@ -45,6 +45,15 @@ Object.setPrototypeOf(parent, {x: 12});
 check(leaf, 12);
 check(3, undefined);
 check("abc", undefined);
+Object.defineProperty(Number.prototype, "x", {
+  configurable: true,
+  get() { "use strict"; return this; }
+});
+check(3, 3);
+check(leaf, 12);
+check(4, 4);
+delete Number.prototype.x;
+check(4, undefined);
 let caught = false;
 try { read(null); } catch (e) { caught = e instanceof TypeError; }
 if (!caught) throw new Error("missing null receiver error");
