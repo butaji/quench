@@ -243,14 +243,14 @@
 (define (store-op k f i y tail)
   (match y
     ((Slot j) (fn (env) (begin (frame-put env k (f (slot env i) (slot env j))) (tail env))))
-    ((Fixed c) (fn (env) (begin (frame-put env k (f (slot env i) c)) (tail env))))
+    ((Fixed only) (let ((c (%car only))) (fn (env) (begin (frame-put env k (f (slot env i) c)) (tail env)))))
     ((Access read) (fn (env) (let* ((v (slot env i)) (w (read env))) (begin (frame-put env k (f v w)) (tail env)))))))
 (define (assign-op name op a b before line sc tail)
   (let ((dst (name-target name sc)) (x (operand a sc)) (k (here-slot dst)))
     (match x
       ((Slot i)
        (if (if (%lt k 0) #t (if (int? (int-lit b)) #t (pair? (lit-for op b sc)))) (store-result dst (cx-binop op a b before line sc (binop-of op)) tail)
-           (store-op k (op-at op (binop-of op) (site-at line a sc) (site-at line b sc)) i (operand b sc) tail)))
+           (store-op k (op-at op (binop-of op) (site-at line a sc) (site-at line b sc)) i (operand b sc) (if (%eq? tail END) (fn (env) NORMAL) tail))))
       (else (store-result dst (cx-binop op a b before line sc (binop-of op)) tail)))))
 (sig here-slot (-> (Goal) int))
 (define (here-slot dst) (match dst ((Here k) k) (else -1)))
@@ -295,7 +295,7 @@
     ((Slot i)
      (match k
        ((Slot j) (fn (env) (let* ((ov (slot env i)) (kv (slot env j))) (begin (set-index ov kv (h env) d) (tail env)))))
-       ((Fixed key) (fn (env) (let ((ov (slot env i))) (begin (set-index ov key (h env) d) (tail env)))))
+       ((Fixed only) (let ((key (%car only))) (fn (env) (let ((ov (slot env i))) (begin (set-index ov key (h env) d) (tail env))))))
        ((Access key) (fn (env) (let* ((ov (slot env i)) (kv (key env))) (begin (set-index ov kv (h env) d) (tail env)))))))
     (else
      (let ((read (as-reader o)) (key (as-reader k))) (fn (env) (let* ((ov (read env)) (kv (key env))) (begin (set-index ov kv (h env) d) (tail env))))))))
