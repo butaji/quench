@@ -1,6 +1,6 @@
 (data (LuaProgram (made program-new))
   (LuaProgram (in LuaTable) (out LuaTable) (temp-count int) (file-count int) (loading (seq sym)) (file-meta LuaTable) (stdin LuaTable) (stdout LuaTable) (stderr LuaTable)
-           (parse fn) (random Rng) (gc-mode str) (gc-on bool) (final-numbers LuaTable) (final-order LuaTable) (final-last int) (final-now bool)
+           (parse (or nil (-> (sym sym sym) Chunk Answer))) (random Rng) (gc-mode str) (gc-on bool) (final-numbers LuaTable) (final-order LuaTable) (final-last int) (final-now bool)
            (loaded LuaTable) (package LuaTable) (registry LuaTable) (light LuaTable) (facts LuaFacts) (globals LuaTable) (type-tables LuaTable) (functions LuaTable) (main Coroutine) (nest int)))
 (define (fill-kv t ps) (if (%null? ps) t (begin (set-own t (%car (%car ps)) (%cdr (%car ps))) (fill-kv t (%cdr ps)))))
 (define (mk-table ps) (let ((t (table0))) (begin (fill-kv t ps) t)))
