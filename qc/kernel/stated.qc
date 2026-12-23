@@ -10,6 +10,7 @@
   (if (pair? e)
       (case (%car e)
         ((lits) (lits-of cx (%cdr e) NONE))
+        ((typed) (term-fact cx (part e 1) (part e 2)))
         ((but) (but-of cx (%cdr e) (fact (SYM) MOST LEAST)))
         ((or) (any-shape cx (%cdr e) NONE))
         ((seq) (one-of cx (of-kind (quote nil)) (pair-shape cx (list (quote pair) (part e 1) e))))
