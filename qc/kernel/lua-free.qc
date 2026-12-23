@@ -6,9 +6,9 @@
 (define (free-new n own acc) (-> (sym bool (seq (pair sym bool))) (seq (pair sym bool))) (if (free-seen? n own acc) acc (%cons (%cons n own) acc)))
 (define (free-seen? n own acc) (-> (sym bool (seq (pair sym bool))) bool)
   (if (%null? acc) #f (if (if (%eq? (%car (%car acc)) n) (%eq? (%cdr (%car acc)) own) #f) #t (free-seen? n own (%cdr acc)))))
-(define (free-each ns own in acc) (-> ((seq sym) bool any (seq (pair sym bool))) (seq (pair sym bool)))
+(define (free-each ns own in acc)
   (fold (fn (n got) (if (nm-has? in n) got (free-new n own got))) acc ns))
-(define (free-inner frees apart in acc) (-> ((seq sym) (seq sym) any (seq (pair sym bool))) (seq (pair sym bool))) (free-each apart #t in (free-each frees (nm-has? in ENV-NAME) in acc)))
+(define (free-inner frees apart in acc) (free-each apart #t in (free-each frees (nm-has? in ENV-NAME) in acc)))
 (define (free-in e bound acc) (-> (Expr (seq sym) (seq (pair sym bool))) (seq (pair sym bool)))
   (match e
     ((Name n) (free-name n bound acc))
