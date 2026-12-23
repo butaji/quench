@@ -52,7 +52,7 @@
 (define (spent heat p cold)
   (let ((work (%add (%load p 1) 1)))
     (begin (%store heat 2 (rounds-of heat)) (%store p 1 work)
-           (if (%lt work (samples-of heat)) 0 (begin (%store p 0 (made-now heat (%load p 2) cold)) 0)))))
+           (if (%lt work (bar heat (samples-of heat))) 0 (begin (%store p 0 (made-now heat (%load p 2) cold)) 0)))))
 (sig warm-steps (-> (Round int Scope) (or nil Steps)))
 (changes warm-steps sc b)
 (define (warm-steps b from sc)
