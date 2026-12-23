@@ -46,7 +46,7 @@
 (define (time-checked h mi s ms us ns ov)
   (if (%eq? ov (quote reject))
       (if (tt-fits? h mi s ms us ns) (tt-join h mi s ms us ns) (throw-range (quote time-out-of-range)))
-      (tt-join (clip-int h 0 23) (clip-int mi 0 59) (clip-int s 0 59) (clip-int ms 0 999) (clip-int us 0 999) (clip-int ns 0 999))))
+      (tt-join (clamp h 0 23) (clamp mi 0 59) (clamp s 0 59) (clamp ms 0 999) (clamp us 0 999) (clamp ns 0 999))))
 (define (tt-in? x hi) (if (<= 0 x) (<= x hi) #f))
 (define (tt-fits? h mi s ms us ns)
   (if (tt-in? h 23) (if (tt-in? mi 59) (if (tt-in? s 59) (if (tt-in? ms 999) (if (tt-in? us 999) (tt-in? ns 999) #f) #f) #f) #f) #f))

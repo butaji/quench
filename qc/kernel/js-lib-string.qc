@@ -14,7 +14,7 @@
 (define (sp-ch t) (tcode t 0))
 
 (define (sp-fix n) (if (int? n) n (if (flt? n) (if (%feq n 0.0) 0 n) n)))
-(define (sp-clip n len) (cond ((int? n) (tclip n 0 len)) ((flt? n) (if (%flt n 0.0) 0 len)) (else len)))
+(define (sp-clip n len) (cond ((int? n) (clamp n 0 len)) ((flt? n) (if (%flt n 0.0) 0 len)) (else len)))
 (define (sp-rel n len)
   (let ((m (sp-fix n))) (if (int? m) (sp-clip (if (< m 0) (+ len m) m) len) (sp-clip m len))))
 (define (sp-known n len) (if (int? n) (if (<= 0 n) (if (< n len) n -1) -1) -1))

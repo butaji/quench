@@ -110,7 +110,7 @@
     (if (if igp #t (if (%eq? mode "acc") #t (%eq? mode "umlaut"))) (col-key-codes n igp mode) n)))
 (sig col-key-codes (-> (sym bool sym) sym))
 (define (col-key-codes n igp mode)
-  (let* ((cs (str-codes n 0)) (cs1 (if igp (keep (fn (c) (not (col-punct-code? c))) cs) cs)))
+  (let* ((cs (codes-from n 0)) (cs1 (if igp (keep (fn (c) (not (col-punct-code? c))) cs) cs)))
     (%symbytes (cond ((%eq? mode "acc") (col-fold cs1)) ((%eq? mode "umlaut") (col-umlaut cs1)) (else cs1)))))
 (sig col-casey? (-> (sym) bool))
 (define (col-casey? sens) (bool (if (%eq? sens "case") #t (%eq? sens "variant"))))

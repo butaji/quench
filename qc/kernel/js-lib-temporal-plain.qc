@@ -134,7 +134,7 @@
     (ymd-in-range (cal-to-iso c y m2 d2))))
 (define (pd-regulate-iso y m d ov)
   (cond ((if (< m 1) #t (< 12 m))
-         (if (%eq? ov (quote constrain)) (pd-regulate-iso y (clip-int m 1 12) d ov) (throw-range (quote month-out-of-range))))
+         (if (%eq? ov (quote constrain)) (pd-regulate-iso y (clamp m 1 12) d ov) (throw-range (quote month-out-of-range))))
         ((< d 1)
          (if (%eq? ov (quote constrain)) (pd-regulate-iso y m 1 ov) (throw-range (quote day-out-of-range))))
         ((< (cal-days-in-month y m) d)

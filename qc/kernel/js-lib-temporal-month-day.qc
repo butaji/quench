@@ -119,7 +119,7 @@
 (define (md-to-pd-date rl c F f)
   (let* ((y (fields-year F c))
          (m (cal-code-index c y (md-code-of c f) (quote constrain)))
-         (d (clip-int (md-day-of f) 1 (cal-dim c y m))))
+         (d (clamp (md-day-of f) 1 (cal-dim c y m))))
     (date-object rl (PlainDate (ymd-in-range (cal-to-iso c y m d)) c))))
 (define (md-to-pd rl pd v)
   (begin (if (obj? v) 0 (throw-type (quote not-an-object)))

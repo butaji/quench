@@ -150,7 +150,7 @@
 (define (dtf-text parts) (%symbytes (rev (dtf-codes parts (quote ())))))
 (sig dtf-codes (-> ((seq DtfPart) (seq int)) (seq int)))
 (define (dtf-codes parts acc)
-  (if (%null? parts) acc (dtf-codes (%cdr parts) (rev-onto (str-codes (dtf-pval (%car parts)) 0) acc))))
+  (if (%null? parts) acc (dtf-codes (%cdr parts) (rev-onto (codes-from (dtf-pval (%car parts)) 0) acc))))
 (define (dtf-format o v) (dtf-text (dtf-parts-of o v)))
 (sig dtf-bound-run (-> (DtfSlots) (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue)))
 (define (dtf-bound-run o) (fn (this args nt) (dtf-format o (arg args 0))))

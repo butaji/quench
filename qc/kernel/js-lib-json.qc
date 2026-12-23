@@ -167,7 +167,7 @@
     (cond ((num? sp) (repeat-onto (json-count (to-integer sp)) 32 (quote ())))
           ((str? sp) (tcodes (flat sp) 0 10))
           (else (quote ())))))
-(define (json-count n) (if (int? n) (tclip n 0 10) (if (%flt n 0.0) 0 10)))
+(define (json-count n) (if (int? n) (clamp n 0 10) (if (%flt n 0.0) 0 10)))
 (define (json-plist rep) (rev (json-plist-go rep 0 (to-length (js-get rep (quote length))) (plain-object) (quote ()))))
 (define (json-plist-go rep i n seen acc)
   (if (%lt i n)
