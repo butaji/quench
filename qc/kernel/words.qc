@@ -69,3 +69,7 @@
 (define (name-key x) (%and (%hash x) 1099511627775))
 (define (names-get m x) (assoc-name x (map-get m (name-key x) (quote ()))))
 (define (names-put m x v) (let ((k (name-key x))) (map-put m k (%cons (%cons x v) (map-get m k (quote ()))))))
+(data (FEdit list) ((Done = done) (v list)) ((Failed = mix-error) (why list)) ((Set = set) (at int) (v (or int sym list block)) (then (-> (int) FEdit))) ((SetAt = set-at) (at int) (i int) (v (or int sym list block)) (then (-> (int) FEdit))) ((HmAt = hm-at) (at int) (key (or int sym list)) (v (or int sym list block)) (then (-> (int) FEdit))))
+(define (put! f v) (shift k (Set f v k)))
+(define (put-at! f i v) (shift k (SetAt f i v k)))
+(define (hm-put-at! f x v) (shift k (HmAt f x v k)))
