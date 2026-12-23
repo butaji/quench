@@ -45,12 +45,12 @@
     ((A) (if (if (bit? fx (cadr t) DCALL) 1 (bit? fx (cadr t) MEMO)) 0 (all? (fn (p) (still? fx (cadr p))) (%load (%load fx TGT) (cadr t)))))
     (else 0)))
 (define (grow-stops fx n root)
-  (begin (%store fx HEATED 0) (let ((hot (growing fx n root))) (begin (spread fx (keep-int (fn (x) (%eq (%load hot x) 1)) 0 n) hot) (%store fx HOT hot) (%store fx HEATED 1))) (%store fx HOT (growing fx n root)) (each (fn (p) (if (still? fx p) (if (hot? fx p) (to-dyn fx p) 0) 0)) (%load fx REPEATS))))
+  (begin (put! HEATED 0) (let ((hot (growing fx n root))) (begin (put! HOT hot) (spread fx (keep-int (fn (x) (%eq (%load hot x) 1)) 0 n)) (put! HEATED 1))) (put! HOT (growing fx n root)) (each (fn (p) (if (still? fx p) (if (hot? fx p) (to-dyn fx p) 0) 0)) (%load fx REPEATS))))
 (define (growing fx n root)
   (let ((fs (app (passes fx root) (concat-map (fn (l) (passes-of fx l (cadr (%load (%load fx INFO) l)))) (%load fx COPIED)))))
     (begin
-      (%store fx PASSED (passed-of n fs)) (%store fx GROWN (grown-of fs)) (%store fx REPEATS (repeats-of fs))
-      (%store fx GROUP (arr n 0)) (%store fx LOW (arr n 0)) (%store fx SEEN 0) (%store fx OPEN (quote ()))
+      (put! PASSED (passed-of n fs)) (put! GROWN (grown-of fs)) (put! REPEATS (repeats-of fs))
+      (put! GROUP (arr n 0)) (put! LOW (arr n 0)) (put! SEEN 0) (put! OPEN (quote ()))
       (let ((loops (arr n 0)))
         (begin
           (each (fn (e) (begin (visit fx (%car e) (%load fx PASSED)) (if (%eq (%load (%load fx GROUP) (%car e)) (%load (%load fx GROUP) (%cdr e))) (%store loops (%load (%load fx GROUP) (%car e)) 1) 0))) (%load fx GROWN))
@@ -64,7 +64,7 @@
   (fold (fn (f acc) (match f ((Link _ _ _) acc) ((Repeat ps) (app ps acc)))) (quote ()) fs))
 (define (in-loops fx n loops) (let ((m (arr n 0))) (begin (each-int (fn (x) (if (%lt 0 (%load (%load fx GROUP) x)) (%store m x (%load loops (%load (%load fx GROUP) x))) 0)) 0 n) m)))
 (define (keep-int p i n) (if (%lt i n) (if (p i) (%cons i (keep-int p (%add i 1) n)) (keep-int p (%add i 1) n)) (quote ())))
-(define (spread fx todo hot)
+(define (spread fx todo)
   (if (%null? todo) 0
-      (let ((new (keep (fn (y) (%eq (%load hot y) 0)) (%load (%load fx PASSED) (%car todo)))))
-        (begin (each (fn (y) (%store hot y 1)) new) (spread fx (rev-onto new (%cdr todo)) hot)))))
+      (let ((new (keep (fn (y) (%eq (%load (%load fx HOT) y) 0)) (%load (%load fx PASSED) (%car todo)))))
+        (begin (each (fn (y) (put-at! HOT y 1)) new) (spread fx (rev-onto new (%cdr todo)))))))

@@ -17,7 +17,7 @@
   (cond ((tag? t (quote T)) (begin (each (fn (b) (if (holds-block? fx (cadr b) (tbl-new 0)) (tbl-put! tops (%car b) #t) 0)) (cadr t)) (top-binds fx (caddr t) tops)))
         (else tops)))
 (define FROM-PARTS (tbl-set-of (quote (%addr %add %sub %car %cdr %load %cons))))
-(define NEW-BLOCKS (tbl-set-of (quote (%alloc %bytes-new))))
+(define NEW-BLOCKS (tbl-set-of (quote (%alloc %copy %bytes-new))))
 (define (env-of ps vs) (let ((t (tbl-new 0))) (begin (each (fn (b) (tbl-put! t (%car b) (%cdr b))) (zip-short ps vs)) t)))
 (define (holds-block? fx e seen) (may-hold? fx e (tbl-new 0) seen))
 (define (may-hold? fx e env seen)

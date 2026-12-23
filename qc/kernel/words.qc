@@ -70,3 +70,6 @@
 (define (put! f v) (shift k (Set f v k)))
 (define (put-at! f i v) (shift k (SetAt f i v k)))
 (define (hm-put-at! f x v) (shift k (HmAt f x v k)))
+(sig put! (-> (int (or int sym list block)) int))
+(sig put-at! (-> (int int (or int sym list block)) int))
+(sig hm-put-at! (-> (int (or int sym list) (or int sym list block)) int))
