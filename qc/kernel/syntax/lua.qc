@@ -103,7 +103,7 @@
     ((NameTail ns t0)
      (let* ((t (want t0 (quote in))) (es (expr-list cx d t (quote ())))
             (r (for-body cx d (binds-of (%cons STATE (%cons STATE (%cons STATE (%cons STATE ns))))) (after-all es) line)))
-       (Did (ForIn (Names ns) (all es) (inside r) (tline t) line) (after-block r))))))
+       (Did (ForIn (Names ns) (all es) (inside r) (tline t) line (tstart t0)) (after-block r))))))
 (define (for-body cx d vars t line) (let ((b (block cx d vars (want t (quote do))))) (Body (inside b) (closing (after-block b) (quote end) (quote for) line))))
 (define (function-stmt cx d t line)
   (match (function-name (Name (name-at t)) (nx t) (tline t))

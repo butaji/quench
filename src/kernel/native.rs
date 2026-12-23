@@ -246,7 +246,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
     let placed = Placed { table, ids, printed, linked };
     for (i, name) in &low.codes {
         super::mem::set(table, i + 1, super::mem::header(super::mem::K_CLO, 1));
-        super::mem::set(table, i + 2, W::uint(placed.addr(name)? as u64));
+        super::mem::set(table, i + 2, W(placed.addr(name)? as u64));
     }
     Ok(placed)
 }
