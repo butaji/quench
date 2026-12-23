@@ -146,13 +146,12 @@
 (gc-mark-new
  (fn (a h top lo lines e)
    (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT)))) (n (gc-size h)) (off (%sub a lo))
-         (l0 (%shr off LINE-SHIFT)) (l1 (%shr (%add off n) LINE-SHIFT))
-         (ls (if (%eq l0 l1) (%poke8 (%add lines l0) e) (gc-lines (%add lines l0) (%add lines l1) e)))
+         (l0 (%add lines (%shr off LINE-SHIFT))) (l1 (%add lines (%shr (%add off n) LINE-SHIFT)))
          (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%add (%word lp) (%add n 8)))) (k (%and h 255)))
-     (if (%lt K-SCANNED-MAX k) (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top)
-             (if (%eq k K-KONT) (gc-trace (%word (%add a 8)) (%sub (%word (%add a 16)) 8) top top lo (gc-st S-FRONTIER) lines e) top))
-         (if (%eq n 0) top (let ((p (%poke top a))) (%add top 8)))))))
-(gc-lines (fn (l last e) (if (%le l last) (let ((m (%poke8 l e))) (gc-lines (%add l 1) last e)) 0)))
+     (if (%lt K-SCANNED-MAX k) (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) (gc-lines l0 l1 e top))
+             (if (%eq k K-KONT) (gc-lines l0 l1 e (gc-trace (%word (%add a 8)) (%sub (%word (%add a 16)) 8) top top lo (gc-st S-FRONTIER) lines e)) (gc-lines l0 l1 e top)))
+         (if (%eq n 0) (gc-lines l0 l1 e top) (let ((p (%poke top a))) (gc-lines l0 l1 e (%add top 8))))))))
+(gc-lines (fn (l last e top) (if (%le l last) (let ((m (%poke8 l e))) (gc-lines (%add l 1) last e top)) top)))
 (gc-release
  (fn (b fr l keep from)
    (if (%lt b fr)
