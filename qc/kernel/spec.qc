@@ -63,13 +63,6 @@
             (begin (ask! (list (quote const-keys) (memo-put h key n (%load st R-CONST-KEYS))))
                    (ask! (list (quote const) n (%cons v (if (sym? key) (list (quote %symbytes) (list (quote quote) (sym-bytes key 0))) key))))
                    n))))))
-(define (pins-in t)
-  (cond ((not (pair? t)) (quote ()))
-        ((%eq? (%car t) (quote let)) (concat-map pin-in (part t 1)))
-        (else (pins-in (%car t)))))
-(define (pin-in b)
-  (if (pair? b) (let ((n (%car b))) (if (if (%eq? (%kind n) (quote sym)) (pin? (part b 1)) #f) (list (list (part b 1) n)) (quote ()))) (quote ())))
-(define (pin? e) (if (pair? e) (if (%eq? (%car e) (quote %cons)) (if (literal? (part e 1)) (literal? (part e 2)) 0) 0) 0))
 (define (pinned st pins)
   (if (%null? pins) 0
       (let ((h (hkey-by (%car (%car pins)) 0 31 1000000007)))
