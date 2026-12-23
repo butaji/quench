@@ -188,8 +188,8 @@
   (case lang
     ((qc) (quote (("qc/kernel/lib/list.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/qc.qc") qc-parse)))
     ((lua) (quote (("qc/kernel/lib/list.qc" "qc/kernel/lib/names.qc" "qc/kernel/lua-tree.qc" "qc/kernel/lua-free.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/lua-limits.qc" "qc/kernel/syntax/lua-lex.qc" "qc/kernel/syntax/lua.qc") lua-parse)))
-    ((js) (quote (("qc/kernel/lib/list.qc" "qc/kernel/lib/f64.qc" "qc/kernel/lib/table.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc" "qc/kernel/syntax/js-expr.qc" "qc/kernel/syntax/js-class.qc" "qc/kernel/syntax/js-module.qc" "qc/kernel/syntax/js-early.qc" "qc/kernel/syntax/js-early-expr.qc") js-parse)))
-    ((js-front) (quote (("qc/kernel/lib/list.qc" "qc/kernel/lib/f64.qc" "qc/kernel/lib/table.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc" "qc/kernel/syntax/js-expr.qc" "qc/kernel/syntax/js-class.qc" "qc/kernel/syntax/js-module.qc" "qc/kernel/syntax/js-early.qc" "qc/kernel/syntax/js-early-expr.qc") (%cons js-parse js-regex-parse))))
+    ((js) (quote (("qc/kernel/lib/list.qc" "qc/kernel/lib/f64.qc" "qc/kernel/lib/names.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/js-tree.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc" "qc/kernel/syntax/js-expr.qc" "qc/kernel/syntax/js-class.qc" "qc/kernel/syntax/js-module.qc" "qc/kernel/syntax/js-early.qc" "qc/kernel/syntax/js-early-expr.qc") js-parse)))
+    ((js-front) (quote (("qc/kernel/lib/list.qc" "qc/kernel/lib/f64.qc" "qc/kernel/lib/names.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/js-tree.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc" "qc/kernel/syntax/js-expr.qc" "qc/kernel/syntax/js-class.qc" "qc/kernel/syntax/js-module.qc" "qc/kernel/syntax/js-early.qc" "qc/kernel/syntax/js-early-expr.qc") (%cons js-parse js-regex-parse))))
     (else (fail (cat (list "no language " lang))))))
 (define (parser-ex lang root)
   (let ((row (lang-row lang))) (list (quote %qx-ex) (map (fn (f) (cat (list root "/" f))) (%car row)) (list (%car (%cdr row))) (%eq? root (ROOT)))))
@@ -211,7 +211,7 @@
   (in-roots (append (%cons "qc/kernel/lang.qc" (%cons "qc/kernel/lib/f64.qc"
                      (map (fn (n) (cat (list "qc/kernel/lib/" n))) (keep (fn (n) (if (ends? ".qc" n) (not (%eq? n "f64.qc")) #f)) (%sys-list (in-root "qc/kernel/lib"))))))
                     files)))
-(define (LUA-FILES) (quote ("qc/kernel/lua-num.qc" "qc/kernel/lua-tree.qc" "qc/kernel/lua-free.qc" "qc/kernel/lua.qc" "qc/kernel/lua-stmt.qc" "qc/kernel/lua-table.qc" "qc/kernel/lua-iter.qc" "qc/kernel/lua-debug.qc" "qc/kernel/lua-load.qc" "qc/kernel/lua-gc.qc" "qc/kernel/lua-io.qc" "qc/kernel/lua-lib.qc" "qc/kernel/lua-require.qc" "qc/kernel/lua-str.qc" "qc/kernel/lua-fmt.qc" "qc/kernel/lua-co.qc")))
+(define (LUA-FILES) (quote ("qc/kernel/lua-data.qc" "qc/kernel/lua-num.qc" "qc/kernel/lua-tree.qc" "qc/kernel/lua-free.qc" "qc/kernel/lua.qc" "qc/kernel/lua-stmt.qc" "qc/kernel/lua-table.qc" "qc/kernel/lua-iter.qc" "qc/kernel/lua-debug.qc" "qc/kernel/lua-load.qc" "qc/kernel/lua-gc.qc" "qc/kernel/lua-io.qc" "qc/kernel/lua-lib.qc" "qc/kernel/lua-require.qc" "qc/kernel/lua-str.qc" "qc/kernel/lua-fmt.qc" "qc/kernel/lua-co.qc")))
 (define (JS-FILES) (%cons "qc/kernel/js.qc" (%cons "qc/kernel/js-realm.qc" (map (fn (n) (cat (list "qc/kernel/" n))) (keep (fn (n) (if (starts? "js-" n) (if (%eq? n "js-realm.qc") #f (ends? ".qc" n)) #f)) (%sys-list (in-root "qc/kernel")))))))
 (define (LUA-ARGS) (quote (1 1 1)))
 (define (lua-term! files more) (lua-front (ex (append (spec-files (LUA-FILES)) files) more)))
