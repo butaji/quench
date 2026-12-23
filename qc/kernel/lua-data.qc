@@ -73,6 +73,7 @@
 (sig dbg-up (-> (Value Value) (or nil (pair sym Loc))))
 (sig dbg-up-loc (-> ((or nil (pair sym Loc))) (or nil (pair int int))))
 (data (Answer bare) (AnswerIs (v (or (pair (lits ok) (seq Value)) (pair (lits error) Thrown) (pair (lits yield) (pair (seq Value) (-> ((-> () (seq Value) Answer)) Answer Answer)))))))
+(sig raises (-> () Answer))
 (sig guarded (-> ((-> () (seq Value) Answer)) Answer))
 (sig try-handle (-> (Answer) Outcome))
 (sig c-searcher (-> ((seq Value) (seq Level)) (seq Value)))
