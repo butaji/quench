@@ -126,7 +126,7 @@ impl Mem {
         m.set_st(S_REFILL, W::NIL);
         m.set_st(S_OVERFLOW, W::NIL);
         unsafe { *(regs as *mut W).add(2) = W::NIL };
-        m.kinds = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(|k| m.static_text(k.as_bytes()));
+        m.kinds = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(|k| m.static_text(k.as_bytes(), |_| ()));
         m
     }
 
@@ -139,9 +139,10 @@ impl Mem {
     pub fn static_pair(&self, a: W, d: W) -> W {
         *self.pairs.borrow_mut().entry((a.0, d.0)).or_insert_with(|| { let w = self.alloc_static(K_PAIR, 2); set(w, PAIR_CAR, a); set(w, PAIR_CDR, d); w })
     }
-    pub fn static_str(&self, bytes: &[u8]) -> W { let w = self.static_text(bytes); super::ops::hash_text(w); w }
-    fn static_text(&self, bytes: &[u8]) -> W {
-        *self.strs.borrow_mut().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
+    /// A text kept by `keep_str` can live in another process, so only a text made here is hashed.
+    pub fn static_str(&self, bytes: &[u8]) -> W { self.static_text(bytes, |w| { super::ops::hash_text(w); }) }
+    fn static_text(&self, bytes: &[u8], made: fn(W)) -> W {
+        *self.strs.borrow_mut().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); made(w); w })
     }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
     pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec(), w); }
