@@ -31,6 +31,8 @@ merge_tip() {
 check() {
   local t0; t0=$(date +%s)
   cargo build --release --quiet
+  # The small runtime that `quench aot` puts under a program; elsewhere `qx build` packs the full one.
+  [ "$(uname -sm)" != "Linux x86_64" ] || cargo build --quiet --profile aot --features run-only --target x86_64-unknown-linux-musl --bin quench
   local log; log=$(mktemp)
   local ok=1
   "${CHECK[@]}" 2>&1 | tee "$log" || ok=0

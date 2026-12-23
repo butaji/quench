@@ -10,6 +10,10 @@ autobins = false
 # The one workspace: this package (no member crates).
 [workspace]
 
+# `run-only` leaves the printer out: the runtime that `quench aot` puts under a program.
+[features]
+run-only = []
+
 [lib]
 name = "ql"
 path = "src/lib.rs"
@@ -43,6 +47,15 @@ debug = 0
 # Three quarters of a clean build is this crate; at 2 it builds faster and compiles programs as fast.
 [profile.release.package.cranelift-codegen]
 opt-level = 2
+
+# The runtime of `quench aot` programs: each of them carries it.
+[profile.aot]
+strip = true
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+incremental = false
 
 [lints]
 workspace = true

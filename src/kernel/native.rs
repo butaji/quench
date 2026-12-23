@@ -194,6 +194,7 @@ impl Placed {
 
 /// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address and its code into ARENA.
 fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path::PathBuf>, mapped: bool) -> Result<Placed, String> {
+    if cfg!(feature = "run-only") { return Err("this runtime has no printer".into()) }
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     let mut seen = std::collections::HashMap::new();
     for (i, &v) in low.data.iter().enumerate() {
@@ -324,7 +325,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         std::fs::write(&path, &out).map_err(|e| e.to_string())?;
         let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
         let _ = std::fs::remove_file(&path);
-        let Done(m, start) = ready?;
+        let Done(m, start, _code) = ready?;
         let made = m.made();
         out = file(head(made, start), &code, made);
     }
@@ -333,7 +334,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
 
 fn bytes_of((at, n): (u64, usize)) -> &'static [u8] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(at as *const u8, n) } } }
 
-struct Done(Mem, u64);
+struct Done(Mem, u64, #[allow(dead_code)] crate::clif::image::Executable);
 unsafe impl Send for Done {}
 
 const STACK_BYTES: usize = 1 << 32;
@@ -342,11 +343,41 @@ pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, Stri
 
 /// Runs IMAGE and gives its value as SAY makes it a text.
 pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
-    let Done(m, w) = run_with(args, move || run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 }))?;
+    let Done(m, w, _code) = run_with(args, move || run_here(image, called))?;
     let v = say(W(w));
     drop(m);
     v
 }
+
+/// Runs IMAGE as all that this process does: on a big stack of its own, with no second thread, and with no way back that would unmap what the end of the process drops anyway.
+pub fn run_alone(image: Span, args: &[String], say: fn(W) -> Result<String, String>, leave: fn(Result<String, String>) -> !) -> ! {
+    super::sys::set_args(args);
+    let bytes = STACK_BYTES.min(super::mem::room() as usize) & !(PAGE - 1);
+    let at = unsafe { libc::mmap(std::ptr::null_mut(), bytes, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
+    if at == libc::MAP_FAILED { leave(Err("cannot map the stack".into())) }
+    unsafe { libc::mprotect(at, PAGE, libc::PROT_NONE) };
+    let mut job = (Some(image), say, leave);
+    unsafe { on_stack(at as usize + bytes, alone, &mut job) }
+}
+
+type Alone = (Option<Span>, fn(W) -> Result<String, String>, fn(Result<String, String>) -> !);
+
+extern "C" fn alone(job: &mut Alone) -> ! {
+    let (say, leave) = (job.1, job.2);
+    let done = job.0.take().ok_or_else(String::new).and_then(|image| run_here(image, called));
+    leave(match &done { Ok(done) => say(W(done.1)), Err(e) => Err(e.clone()) })
+}
+
+#[cfg(target_arch = "x86_64")]
+#[unsafe(naked)]
+unsafe extern "C" fn on_stack(top: usize, f: extern "C" fn(&mut Alone) -> !, job: &mut Alone) -> ! { core::arch::naked_asm!("mov rsp, rdi", "xor ebp, ebp", "mov rdi, rdx", "call rsi", "ud2") }
+
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
+unsafe extern "C" fn on_stack(top: usize, f: extern "C" fn(&mut Alone) -> !, job: &mut Alone) -> ! { core::arch::naked_asm!("mov sp, x0", "mov x29, xzr", "mov x0, x2", "blr x1", "brk #1") }
+
+/// What a program's value gives: a function is the program, still to be called.
+fn called(w: W) -> u64 { if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 } }
 
 fn is_fn(w: W) -> bool { w.is_ptr() && super::mem::kind_of(w) == super::mem::K_CLO }
 
@@ -418,9 +449,8 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     MEM.set(&m);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
     let w = finish(W(match START.get() { 0 => main(), start => start }));
-    drop(code);
     MEM.set(std::ptr::null());
-    Ok(Done(m, w))
+    Ok(Done(m, w, code))
 }
 
 /// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
