@@ -161,7 +161,6 @@
         (if (if (%eq? (tag s) (quote ExprStmt)) (%eq? (tag (kid s 1)) (quote Str)) #f)
             (if (%eq? (name-of (kid (kid s 1) 1)) (%symbytes (quote (117 115 101 32 115 116 114 105 99 116)))) #t (use-strict? (%cdr ss)))
             #f))))
-(define (ident-node? t) (if (pair? t) (%eq? (tag t) (quote Ident)) #f))
 (define (boundary-node? e)
   (if (tree-node? e) (let ((t (tag e))) (if (%eq? t (quote FuncExpr)) #t (if (%eq? t (quote FuncDecl)) #t (if (%eq? t (quote Arrow)) #t (%eq? t (quote Class)))))) #f))
 (sig inner-walk (-> (Tree Truth WordSet) WordSet))
