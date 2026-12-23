@@ -87,4 +87,5 @@
 (define (cell v) (let ((b (%alloc 1))) (begin (%store b 0 v) b)))
 (define (bool c) (if c #t #f))
 (define (same? a b) (%eq (%addr a) (%addr b)))
+(define (tag? n t) (if (%eq? (%kind n) (quote list)) (%eq? (%car n) t) #f))
 (define (digits-int s i acc) (-> (sym int int) int) (let ((c (%symbyte s i))) (if (if (%le 48 c) (%le c 57) #f) (digits-int s (%add i 1) (%add (%mul acc 10) (%sub c 48))) acc)))
