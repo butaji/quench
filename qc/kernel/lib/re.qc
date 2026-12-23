@@ -22,7 +22,7 @@
   ((ReAlt = alt) (left ReNode) (right ReNode))
   ((ReRep = rep) (sub ReNode) (least int) (most int) (greedy (or bool int)) (rest seen (seq ReSeen)))
   ((ReGroup = group) (id int) (body ReNode))
-  ((ReNamed = named) (names (seq (pair sym (seq int)))) (body ReNode) (rest flags (seq int)))
+  ((ReNamed = named) (names (seq (pair sym int))) (body ReNode) (rest flags (seq int)))
   ((RePos = pos) (id int))
   ((ReBol = bol)) ((ReEol = eol)) ((ReLtEol = lteol)) ((ReMbol = mbol)) ((ReMeol = meol))
   ((ReBackref = backref) (ids TruthTable) (canon ReCanon))

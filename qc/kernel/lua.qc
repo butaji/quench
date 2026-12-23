@@ -110,7 +110,7 @@
   (cond ((ints? a b) (bool (%le a b)))
         ((if (num? a) (num? b) #f) (num-le a b))
         (else (if (lua-lt b a) #f #t))))
-(sig flr (-> (float) int))
+(sig flr (-> (near) int))
 (define (flr f) (%f2i (%ffloor f)))
 (define (ceil-of f) (let ((fl (flr f))) (if (%feq f (%i2f fl)) fl (%add fl 1))))
 (define (num-lt a b)
