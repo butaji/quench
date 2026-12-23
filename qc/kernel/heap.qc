@@ -1,5 +1,5 @@
 (K-WEAK 129)
-(heap-changes (quote ((heap-weak! b) (heap-behead! b) (gc-zero l) (gc-mark-new a lines top) (gc-trace lines top) (gc-lines l) (gc-wait-init fr) (gc-wait fr ka) (gc-wake a) (gc-fired fr) (gc-weak-pairs a) (gc-put! c))))
+(heap-changes (quote ((heap-weak! b) (heap-behead! b) (heap-inner! b) (gc-zero l) (gc-mark-new a lines top) (gc-trace lines top) (gc-lines l) (gc-wait-init fr) (gc-wait fr ka) (gc-wake a) (gc-fired fr) (gc-weak-pairs a) (gc-put! c))))
 (K-WAIT 8)
 (heap-weak! (fn (b) (let ((a (%addr b)) (h (%word a)) (x (%poke a (%or (%sub h (%and h 255)) K-WEAK)))) b)))
 (heap-behead!
@@ -7,6 +7,9 @@
    (let ((a (%addr b)) (n (%add a (%shl k 3))) (x (%poke n (%sub (%word a) (%shl k HDR-SIZE-SHIFT))))
           (s (%alloc 1)) (f (%store s 0 b)) (p (%add (%addr s) WORD-BYTES)) (y (%poke p n)) (z (%poke8 (%add p (%div TAG-SHIFT 8)) (%and TAG-PTR 255))))
      (%load s 0))))
+(heap-inner!
+ (fn (b k)
+   (let ((a (%addr b)) (p (%add a (%shl (%add k 1) 3))) (y (%poke p a)) (z (%poke8 (%add p (%div TAG-SHIFT 8)) (%and TAG-PTR 255)))) b)))
 (gc-at (fn (i) (%add (%state) (%shl i 3))))
 (gc-st (fn (i) (%word (gc-at i))))
 (gc-set (fn (i v) (%poke (gc-at i) v)))
