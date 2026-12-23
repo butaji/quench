@@ -66,7 +66,7 @@
 (data (PartTab bare) (EachParts (words (block (rest (or (lits 0) Parts))))))
 (data (Tally state) (Tally (next int) (steps int) (pairs Ints) (used int) (tabs TypeTabs) (faults (seq Fault)) (place Place) (groups int) (made (seq Made)) (copies int) (out (seq Bind)) (tests TestTab) (globals SchemeTab) (bounds AllBounds) (slots SlotTab) (parts PartTab) (unit sym) (lowered (seq sym)) (upped (seq sym)) (named IntTab) (twins (seq Twin)) (reads (seq sym))))
 (cells C-NEXT C-STEPS C-PAIRS C-USED C-TABS C-FAULTS C-PLACE C-GROUPS C-MADE C-COPIES C-OUT C-TESTS C-GLOBALS C-BOUNDS C-SLOTS C-PARTS C-UNIT C-LOWERED C-UPPED C-NAMED C-TWINS C-READS)
-(cells MASKS CONSTS NAMED MAKERS CTORS CLASSES MEMO NODES ANEW GIVENS BLOCKS REGIONS TIED FITS TABS-SIZE)
+(cells MASKS CONSTS NAMED MAKERS CTORS CLASSES MEMO NODES ANEW GIVENS BLOCKS REGIONS TIED FITS EXTENTS TABS-SIZE)
 (data Kept (Kept (name sym) (key int) (faults (seq sym)) (lowered (seq sym)) (upped (seq sym)) (reads (seq sym)) (texts int)))
 (data Found (Found (faults (seq sym)) (kept (seq Kept)) (whole bool)))
 (data State
