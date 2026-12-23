@@ -297,8 +297,8 @@
                (else (PlainKey (Access (const-site op (cx a sc) c ap da db))))))
            (PlainKey (operand key sc)))))
     (else (PlainKey (operand key sc)))))
-(sig read-once (-> (Code Value Site) Code))
-(define (read-once h k d) (fn (env) (index-loop (h env) k d 0)))
+(sig field-once (-> (Code Value Site) Code))
+(define (field-once h k d) (fn (env) (index-loop (h env) k d 0)))
 (sig field-reader (-> (Operand Value Site) Code))
 (define (field-reader o k d)
   (let ((c (key-cache)))
@@ -309,7 +309,7 @@
   (let ((o (operand of sc)) (d (site-at line of sc)))
     (match key
       ((Str t)
-       (if (runs-once? (entries sc) 0) (read-once (as-reader o) (const-str t sc) d) (field-reader o (const-str t sc) d)))
+       (if (runs-once? (entries sc) 0) (field-once (as-reader o) (const-str t sc) d) (field-reader o (const-str t sc) d)))
       (else
        (match o
          ((Slot i)
