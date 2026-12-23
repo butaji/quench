@@ -1,3 +1,3 @@
 local s = 0
-for i = 1, 100000 do s = s + i end
+for i = 1, 1000000 do s = s + i end
 print(s)

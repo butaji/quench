@@ -24,7 +24,7 @@
 (sig record-spread (-> ((seq ShapeKey) (seq Value)) LuaTable))
 (define (record-spread ks vs) (let ((d (table0))) (begin (fill-from d ks vs) d)))
 (define (inner-values t n vs) (if (%eq n 0) vs (inner-values t (%sub n 1) (%cons (%load t (%add T-WORDS (%sub n 1))) vs))))
-(define (record-shape sh ks) (if (if (%null? ks) #t (%null? sh)) sh (record-shape (shape-add sh (%car ks) 0 (quote ())) (%cdr ks))))
+(define (record-shape sh ks) (if (if (%null? ks) #t (%null? sh)) sh (record-shape (shape-add sh (%car ks) 0) (%cdr ks))))
 (define (fill-from d ks vs) (if (%null? ks) 0 (if (%null? vs) 0 (begin (set-own d (%car ks) (%car vs)) (fill-from d (%cdr ks) (%cdr vs))))))
 (define (fill-items t vs n) (-> (LuaTable (seq Value) int) int)
   (if (%null? vs) n
