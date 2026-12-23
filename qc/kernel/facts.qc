@@ -141,7 +141,7 @@
 (define (lab-list env encl line st t)
   (let ((h (%car t)))
     (cond ((%eq? h (quote quote)) (%cons (list (quote K) (part t 1)) st))
-          ((%eq? h (quote %line)) (lab env encl (id-num (part t 1)) st (part t 2)))
+          ((%eq? h (quote %line)) (lab env encl (int-or-0 (part t 1)) st (part t 2)))
           ((%eq? h (quote fn)) (lab-fn env encl line st (names-in (part t 1)) (part t 2)))
           ((%eq? h (quote let)) (lab-let env encl line st (let-binds (part t 1)) (part t 2)))
           ((%eq? h (quote if))

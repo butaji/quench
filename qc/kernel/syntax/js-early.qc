@@ -39,7 +39,6 @@
 (sig ee-with-privs (-> (Early (seq sym)) Early))
 (define (ee-with-privs cx names) (match cx ((Early a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13) (Early a0 a1 a2 a3 a4 (%cons names a5) a6 a7 a8 a9 a10 a11 a12 a13))))
 
-(define (ee-lex-keys lex) (map (fn (p) (%car p)) lex))
 (define (ee-sub s cx iffn)
   (match s
     ((FuncDecl _ _ _ _ _ _ _) (ee-sub-fn s cx iffn))
@@ -76,7 +75,7 @@
       (let* ((name (%car (%car es))) (plain (if (%cdr (%car es)) (if (nm-has? hard name) 0 1) 0)))
         (if (if (nm-has? seen name) (if sloppy (if plain 0 1) 1) 0) 1
             (ee-lex-dup-in? (%cdr es) sloppy (nm-add seen name) (if plain hard (nm-add hard name)))))))
-(define (ee-in-scope cx lex) (if (%null? lex) cx (ee-with-frame cx (nm-set-of (ee-lex-keys lex)))))
+(define (ee-in-scope cx lex) (if (%null? lex) cx (ee-with-frame cx (nm-set-of (heads lex)))))
 (sig ee-frames-have? (-> (sym (seq NameSet)) int))
 (define (ee-frames-have? n fs) (if (%null? fs) 0 (if (nm-has? (%car fs) n) 1 (ee-frames-have? n (%cdr fs)))))
 (sig ee-var-decl (-> (sym Early) int))

@@ -2,7 +2,6 @@
 (class intl-display-names DisplaySlots)
 (sig dn-ctor (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue))
 (sig dn-of-call (-> (JSValue JSValue) JSValue))
-(sig dn-supported (-> (JSValue JSValue JSValue) JSValue))
 
 (define (install-intl-display r I)
   (let* ((P (%load r (R-DNP)))
@@ -11,11 +10,10 @@
       (def-data P SYM-TOSTRINGTAG "Intl.DisplayNames" 4)
       (def-builtins P (list (bi1 (quote of) 1 this-any arg-any dn-of-call)
                             (bi0 (quote resolvedOptions) 0 this-any dn-resolved)))
-      (def-builtins C (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any dn-supported)))
+      (def-builtins C (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any intl-supported-row)))
       I)))
 
 (define (dn-ctor this args nt) (dn-construct nt (arg args 0) (arg args 1)))
-(define (dn-supported t a b) (intl-supported-of (intl-avail) a b))
 (define (dn-of-call t a) (dn-of (dn-names-table) t a))
 
 (define (dn-construct nt locales opts)

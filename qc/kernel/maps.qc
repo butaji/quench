@@ -1,4 +1,3 @@
-(define (block? r) (%eq? (%kind r) (quote ptr)))
 (define (map-get m i start) (map-find m i i start))
 (define (map-find m i k start)
   (cond ((%null? m) start)
@@ -14,6 +13,7 @@
 (define (map-two a b j k)
   (cond ((%eq (%and (%xor j k) 1) 1) (if (%eq (%and j 1) 0) (%cons a b) (%cons b a)))
         (else (let ((part (map-two a b (%shr j 1) (%shr k 1)))) (if (%eq (%and j 1) 0) (%cons part (quote ())) (%cons (quote ()) part))))))
-(define (name-key x) (%and (%hash x) 1099511627775))
+(define (key-cut n) (%and n 1099511627775))
+(define (name-key x) (key-cut (%hash x)))
 (define (names-get m x) (assoc-name x (map-get m (name-key x) (quote ()))))
 (define (names-put m x v) (let ((k (name-key x))) (map-put m k (%cons (%cons x v) (map-get m k (quote ()))))))

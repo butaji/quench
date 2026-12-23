@@ -73,7 +73,6 @@
 (define (ty-wr-big b o v0)
   (let ((v (to-big v0)))
     (begin (ty-wr-uint b o 4 (big-low32 v)) (ty-wr-uint b (%add o 4) 4 (big-high32 v)))))
-(define (ty-each rs f) (if (%null? rs) 0 (begin (f (%car rs)) (ty-each (%cdr rs) f))))
 
 (define (ty-rd-loop b o i acc) (if (%lt i 0) acc (ty-rd-loop b o (%sub i 1) (%or (%shl acc 8) (%symbyte b (%add o i))))))
 (define (ty-rd-uint b o n) (ty-rd-loop b o (%sub n 1) 0))
@@ -144,10 +143,10 @@
       (let ((i (to-integer v)))
         (if (flt? i) (if (%feq i 0.0) 0 (throw-range (quote out-of-range)))
             (if (%lt i 0) (throw-range (quote out-of-range))
-                (if (%lt 9007199254740991 i) (throw-range (quote out-of-range)) i))))))
+                (if (%lt SAFE-MAX i) (throw-range (quote out-of-range)) i))))))
 (define (ty-int-arg v)
   (let ((i (to-integer v)))
-    (if (flt? i) (if (%flt i 0.0) -9007199254740991 (if (%flt 0.0 i) 9007199254740991 0)) i)))
+    (if (flt? i) (if (%flt i 0.0) (%sub 0 SAFE-MAX) (if (%flt 0.0 i) SAFE-MAX 0)) i)))
 (define (ty-rel v n dflt)
   (if (%null? v) dflt
       (let ((i (ty-int-arg v)))
@@ -160,7 +159,6 @@
 (define (ty-loop-down k f) (if (%lt k 0) 0 (begin (f k) (ty-loop-down (%sub k 1) f))))
 (define (ty-copy dst doff src soff n)
   (if (%lt 0 n) (begin (byte-put dst doff (%symbyte src soff)) (ty-copy dst (%add doff 1) src (%add soff 1) (%sub n 1))) 0))
-(define (ty-need-fn f) (if (callable? f) f (throw-type (quote not-callable))))
 (define (ty-same-zero a b) (if (if (num? a) (num? b) #f) (if (nan? a) (nan? b) (js-seq a b)) (if (big? a) (big-same a b) (%eq? a b))))
 
 (define (install-typed r g)
