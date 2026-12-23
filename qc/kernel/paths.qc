@@ -39,7 +39,7 @@
 (define (kp-of-kind k) (case k ((int) 1) ((float) 2) (else 4)))
 (define (kp-made h)
   (case h
-    ((%add %sub %mul %div %rem %and %or %xor %shl %shr %neg %f2i %len) 1)
+    ((%add %sub %mul %div %rem %and %or %xor %shl %shr %f2i %len) 1)
     ((%fadd %fsub %fmul %fdiv %fpow %frem %fsqrt %ffloor %i2f) 2)
     ((%alloc %cons) 4)
     (else KP-ANY)))
