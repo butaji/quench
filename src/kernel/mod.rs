@@ -75,10 +75,6 @@ thread_local! {
 fn count_start(limit: u64) { COUNTS.with(|c| *c.borrow_mut() = Some(Vec::new())); LIMIT.with(|l| l.set(limit)) }
 fn count_stop() -> Vec<(Name, u64, u64)> { COUNTS.with(|c| c.borrow_mut().take()).unwrap_or_default() }
 
-fn forms(text: &str) -> Result<Value, String> {
-    Ok(list(read::read_all(text.as_bytes())?))
-}
-
 static ROOT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 pub fn set_root(path: &str) { let _ = ROOT.set(path.to_string()); }
