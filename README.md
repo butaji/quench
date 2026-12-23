@@ -49,7 +49,7 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 | Speed | Lua on 13 AWFY programs, JIT on: 0.37 to 1.70 times the CPU time of `lua5.4`, geometric mean 0.83; best storage, queens and list, worst deltablue, cd and json. CPU of the program itself: the compiler beside it is not counted (best of 3 runs, commit ab2a49cad0) |
 | Code | Rust 2,560 lines, QC 44,888 lines, both shrinking to the limits |
 
-WebAssembly and AOT executables come later.
+WebAssembly comes later.
 
 ## TypeScript
 
@@ -81,6 +81,8 @@ target/release/qx build                       # writes target/quench
 target/quench app.lua
 target/quench app.js                         # or app.ts, app.mts
 ln -s quench target/node && target/node app.js   # the Node API and npm packages
+target/quench aot app.lua app                 # one standalone binary; needs only quench, not this repository
+target/quench aot app.js app                  # the specializer on the closed program, then the same Cranelift printer
 target/quench --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```
 
