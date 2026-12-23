@@ -1,0 +1,335 @@
+[
+ {
+  "id": "INV-000",
+  "currency": "EUR",
+  "items": [
+   {
+    "sku": "S12",
+    "qty": 10,
+    "cents": 53252,
+    "tax": "S"
+   },
+   {
+    "sku": "S58",
+    "qty": 11,
+    "cents": 1783,
+    "tax": "S"
+   },
+   {
+    "sku": "S83",
+    "qty": 10,
+    "cents": 45024,
+    "tax": "Z"
+   },
+   {
+    "sku": "S72",
+    "qty": 9,
+    "cents": 56853,
+    "tax": "S"
+   }
+  ]
+ },
+ {
+  "id": "INV-001",
+  "currency": "USD",
+  "discount": {
+   "cents": 2500
+  },
+  "items": [
+   {
+    "sku": "S39",
+    "qty": 11,
+    "cents": 23361,
+    "tax": "S"
+   },
+   {
+    "sku": "S29",
+    "qty": 9,
+    "cents": 79371,
+    "tax": "S"
+   },
+   {
+    "sku": "S49",
+    "qty": 10,
+    "cents": 17478,
+    "tax": "S"
+   }
+  ]
+ },
+ {
+  "id": "INV-002",
+  "currency": "EUR",
+  "discount": {
+   "percent": 15
+  },
+  "items": [
+   {
+    "sku": "S23",
+    "qty": 7,
+    "cents": 53650,
+    "tax": "S"
+   },
+   {
+    "sku": "S63",
+    "qty": 2,
+    "cents": 46651,
+    "tax": "R"
+   },
+   {
+    "sku": "S22",
+    "qty": 9,
+    "cents": 2576,
+    "tax": "S"
+   },
+   {
+    "sku": "S54",
+    "qty": 4,
+    "cents": 16753,
+    "tax": "R"
+   },
+   {
+    "sku": "S14",
+    "qty": 5,
+    "cents": 40015,
+    "tax": "S"
+   }
+  ]
+ },
+ {
+  "id": "INV-003",
+  "currency": "USD",
+  "discount": {
+   "percent": 15
+  },
+  "items": [
+   {
+    "sku": "S18",
+    "qty": 1,
+    "cents": 54466,
+    "tax": "Z"
+   }
+  ]
+ },
+ {
+  "id": "INV-004",
+  "currency": "USD",
+  "discount": {
+   "percent": 15
+  },
+  "items": [
+   {
+    "sku": "S86",
+    "qty": 6,
+    "cents": 54641,
+    "tax": "S"
+   }
+  ]
+ },
+ {
+  "id": "INV-005",
+  "currency": "USD",
+  "discount": {
+   "percent": 15
+  },
+  "items": [
+   {
+    "sku": "S80",
+    "qty": 3,
+    "cents": 35802,
+    "tax": "Z"
+   },
+   {
+    "sku": "S13",
+    "qty": 7,
+    "cents": 602,
+    "tax": "S"
+   },
+   {
+    "sku": "S36",
+    "qty": 4,
+    "cents": 73249,
+    "tax": "R"
+   }
+  ]
+ },
+ {
+  "id": "INV-006",
+  "currency": "USD",
+  "discount": {
+   "cents": 2500
+  },
+  "items": [
+   {
+    "sku": "S10",
+    "qty": 2,
+    "cents": 28113,
+    "tax": "R"
+   }
+  ]
+ },
+ {
+  "id": "INV-007",
+  "currency": "EUR",
+  "discount": {
+   "cents": 2500
+  },
+  "items": [
+   {
+    "sku": "S48",
+    "qty": 11,
+    "cents": 19216,
+    "tax": "S"
+   },
+   {
+    "sku": "S18",
+    "qty": 10,
+    "cents": 13969,
+    "tax": "S"
+   },
+   {
+    "sku": "S3",
+    "qty": 9,
+    "cents": 22844,
+    "tax": "Z"
+   },
+   {
+    "sku": "S54",
+    "qty": 1,
+    "cents": 53282,
+    "tax": "R"
+   }
+  ]
+ },
+ {
+  "id": "INV-008",
+  "currency": "USD",
+  "discount": {
+   "percent": 15
+  },
+  "items": [
+   {
+    "sku": "S34",
+    "qty": 4,
+    "cents": 61187,
+    "tax": "R"
+   }
+  ]
+ },
+ {
+  "id": "INV-009",
+  "currency": "USD",
+  "items": [
+   {
+    "sku": "S0",
+    "qty": 3,
+    "cents": 44542,
+    "tax": "R"
+   }
+  ]
+ },
+ {
+  "id": "INV-010",
+  "currency": "EUR",
+  "items": [
+   {
+    "sku": "S88",
+    "qty": 4,
+    "cents": 51956,
+    "tax": "S"
+   }
+  ]
+ },
+ {
+  "id": "INV-011",
+  "currency": "USD",
+  "items": [
+   {
+    "sku": "S23",
+    "qty": 5,
+    "cents": 1287,
+    "tax": "R"
+   },
+   {
+    "sku": "S13",
+    "qty": 3,
+    "cents": 47653,
+    "tax": "S"
+   },
+   {
+    "sku": "S59",
+    "qty": 5,
+    "cents": 55156,
+    "tax": "S"
+   },
+   {
+    "sku": "S35",
+    "qty": 9,
+    "cents": 6011,
+    "tax": "Z"
+   },
+   {
+    "sku": "S24",
+    "qty": 4,
+    "cents": 79054,
+    "tax": "S"
+   }
+  ]
+ },
+ {
+  "id": "INV-012",
+  "currency": "EUR",
+  "discount": {
+   "percent": 15
+  },
+  "items": [
+   {
+    "sku": "S53",
+    "qty": 11,
+    "cents": 85539,
+    "tax": "S"
+   },
+   {
+    "sku": "S34",
+    "qty": 8,
+    "cents": 33346,
+    "tax": "S"
+   },
+   {
+    "sku": "S30",
+    "qty": 10,
+    "cents": 83632,
+    "tax": "Z"
+   }
+  ]
+ },
+ {
+  "id": "INV-013",
+  "currency": "EUR",
+  "discount": {
+   "cents": 2500
+  },
+  "items": [
+   {
+    "sku": "S49",
+    "qty": 4,
+    "cents": 25346,
+    "tax": "S"
+   }
+  ]
+ },
+ {
+  "id": "INV-014",
+  "currency": "EUR",
+  "discount": {
+   "percent": 15
+  },
+  "items": [
+   {
+    "sku": "S22",
+    "qty": 11,
+    "cents": 86611,
+    "tax": "Z"
+   }
+  ]
+ }
+]
