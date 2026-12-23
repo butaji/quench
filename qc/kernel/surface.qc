@@ -357,9 +357,10 @@
       (left-of (fn (t seen names) (let ((_ (once! t seen))) (keep (fn (n) (not (lookup t n))) names))))
       (arms
        (fn (bx m cls cs)
-         (if (if (headed? (hd cs)) (%lt 3 (len cs)) 0)
+         (if (if (headed? (hd cs)) (if (%lt 3 (len cs)) 1 (some many-headed? cs)) 0)
              (%cons (quote case) (%cons (head-of m (hd cs)) (case-arms m cls cs)))
              (if-arms bx m cls cs))))
+      (many-headed? (fn (c) (if c (open-head? c) 0)))
       (case-arms
        (fn (m cls cs)
          (if (%null? cls) cls
@@ -389,8 +390,9 @@
                  (if (%eq? (hd x) (quote seq)) (let ((_ (types-named t (tl x)))) (with (quote "nil") (with (quote list) acc)))
                      (if (%eq? (hd x) (quote ->)) (let ((_ (types-named t (%cons (nth x 2) (nth x 1))))) (with (quote fn) acc))
                      (if (%eq? (hd x) (quote pair)) (let ((_ (types-named t (tl x)))) (with (quote list) acc))
+                     (if (%eq? (hd x) (quote block)) (let ((_ (types-named t (tl x)))) (with (quote ptr) acc))
                      (if (%eq? (hd x) (quote lits)) (with (quote sym) acc)
-                         (if (%eq? (hd x) (quote quote)) (with (quote "nil") acc) (refused (quote unknown-type) x)))))))
+                         (if (%eq? (hd x) (quote quote)) (with (quote "nil") acc) (refused (quote unknown-type) x))))))))
              (let ((k (lookup kind-table x))) (if k (with (nth k 1) acc) (kinds-named t x (lookup t x) acc))))))
       (types-named (fn (t xs) (if (pair? xs) (let ((_ (type-named t (hd xs)))) (types-named t (tl xs))) 0)))
       (type-named
@@ -406,7 +408,7 @@
              (let ((d (tl en)))
                (if (%eq? (hd d) (quote bare)) (kinds-in t (map (fn (c) (field-type (nth c 1))) (nth d 2)) acc)
                    (with (if (%eq? (hd d) (quote list)) (quote list) (quote ptr)) acc)))
-             (if (%eq? x (quote any)) (join-kinds kind-rows acc) (refused (quote unknown-type) x)))))
+             (if (if (%eq? x (quote any)) 1 (%eq? x (quote _))) (join-kinds kind-rows acc) (refused (quote unknown-type) x)))))
       (join-kinds (fn (rows acc) (if (%null? rows) acc (join-kinds (tl rows) (with (nth (hd rows) 1) acc)))))
       (kinds-in (fn (t xs acc) (if (pair? xs) (kinds-in t (tl xs) (kinds-of t (hd xs) acc)) (end xs acc))))
       (with (fn (k acc) (if (mem? k acc) acc (%cons k acc))))

@@ -96,11 +96,11 @@
   (if (%lt p (%byte-len s)) (if (%eq? (%symbyte s p) 58) (%le (%add (%add p 1) n) (%byte-len s)) #f) #f))
 (define (undump-parts s name bs bn envarg)
   (let* ((strip (dump-stripped? s)) (body (dump-slice s bs (%add bs bn)))
-         (t ((%load (prog) S-PARSE) body (if strip STRIP-SHORT (%symbytes (load-name body name))) (quote script))))
+         (t (chunk-tree ((%load (prog) S-PARSE) body (if strip STRIP-SHORT (%symbytes (load-name body name))) (quote script)))))
     (if (if (%eq? (%kind t) (quote list)) (%eq? (%car t) (quote error)) #f)
         (list2 (quote ()) (%cdr t))
         (list1 (first (call (compile-dumped t strip name envarg) (quote ()) (quote ())))))))
 (define (compile-dumped t strip name envarg)
   (if strip
-      (chunk-fn-strip t STRIP-SOURCE envarg #t)
+      (main-chunk t STRIP-SOURCE envarg (%load (prog) S-FACTS) #t)
       (chunk-fn t name envarg)))
