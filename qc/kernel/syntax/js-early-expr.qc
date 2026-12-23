@@ -125,7 +125,7 @@
 (define (ee-use-strict? xs)
   (if (%null? xs) 0
       (match (%car xs)
-        ((ExprStmt e) (ee-directive e (%cdr xs)))
+        ((ExprStmt e _) (ee-directive e (%cdr xs)))
         (else 0))))
 (define (ee-directive e rest)
   (match e
