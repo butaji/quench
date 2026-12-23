@@ -25,7 +25,7 @@
 (define (lazy-made slot make) (-> (LazySlot (-> () Routine)) Routine) (changes slot)
   (match slot ((LazySlot mk) (if (%null? mk) (let ((made (make))) (begin (%store slot 0 made) made)) mk))))
 (define (lazy-first held wrapped cb run) (-> (LazyRun Truth SelfCell JSFn) JSFn) (changes held cb)
-  (begin (%store held 0 run) (if wrapped 0 (match cb ((SelfCell f _) (if (%null? f) 0 (fn-run-put f run))))) run))
+  (begin (%store held 0 run) (if wrapped 0 (match cb ((SelfCell f _) (if (%null? f) 0 (begin (fn-run-put f run) (name-refreshed f (find f (quote name)))))))) run))
 (define (cold-sc sc) (-> (Scope) Scope) (keep (fn (x) (match x ((Heated _ _ _) #f) (else #t))) sc))
 (define (warm-cfn kind home params body expr? name sc) (-> (sym sym (seq Tree) Tree Truth (or sym nil) Scope) Routine)
   (let ((hot (heated sc)))

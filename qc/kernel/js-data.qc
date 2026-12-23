@@ -27,7 +27,7 @@
 (data (WarmSide bare) (SideHeat (v Heat)))
 (data (ShapeSide bare) (SideIndex (v ShapeRow)))
 (data (Getset (made getset)) (Getset (get JSValue) (set JSValue)))
-(data (Slots (made slots-room NO-SLOTS two-slots)) (Slots (rest items JSValue)))
+(data (Slots (made slots-room NO-SLOTS two-slots slots-list)) (Slots (rest items JSValue)))
 (data (Dense (made mkarray-in arr-put-dense array-proto NO-DENSE ary-holes)) (Dense (rest items JSValue)))
 (data (Margs (made margs-vec)) (Margs (env Env) (rest slots int)))
 (data RawArgs (RawArgs (count int) (values (seq JSValue)) (self (or SelfCell nil)) (env Env) (slots (seq int))))
@@ -42,7 +42,7 @@
 (data (LexTable bare) (LexIn (words (block int LexSlots))))
 (data (SymBody bare) (SymWords (words (block (rest (or nil (pair sym JSSymbol)))))))
 (data (SymTab bare) (SymIn (words (block int SymBody))))
-(data (World state) (World (jobs (seq (-> () JSValue))) (due (seq (-> () JSValue))) (unhandled (seq (class promise))) (kept (seq JSValue)) (symbols SymTab) (mods ModTree) (modsrc (or JSObject nil)) (agents (seq Cell)) (ready (seq (pair Cell (-> () RawStep)))) (reports (seq JSValue)) (main-blocks bool) (waiters (seq Waiter) world-waiters) (host (or JSObject nil)) (heat (or Heat nil) world-heat)))
+(data (World state) (World (jobs (seq (-> () JSValue))) (due (seq (-> () JSValue))) (unhandled (seq (class promise))) (kept (seq JSValue)) (symbols SymTab) (mods ModTree) (modsrc (or JSObject nil)) (agents (seq Cell)) (ready (seq (pair Cell (-> () RawStep)))) (reports (seq JSValue)) (main-blocks bool) (waiters (seq Waiter) world-waiters) (host (or JSObject nil)) (heat (or Heat nil) world-heat) (waits (seq Wait)) (http (or JSObject nil))))
 (data (Realm state) (Realm
   (global JSObject) (global-lex LexTable) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (arrnext (or JSObject nil))
   (arrvals (or JSObject nil)) (parse (-> (sym sym Goal) ParseOut)) (mainpath sym) (agent (or Cell nil)) (objp JSObject)
