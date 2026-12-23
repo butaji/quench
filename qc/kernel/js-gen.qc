@@ -34,12 +34,9 @@
 (sig yield-delegate (-> (JSValue) JSValue))
 (sig delegate-loop (-> (IterRec (pair sym JSValue)) JSValue))
 (sig guarded (-> ((-> () JSValue)) RawStep))
-(sig try-handle (-> (RawStep) RawStep))
 (define (slot-empty) (let ((b (%alloc 1))) (begin (%store b 0 (quote ())) b)))
 (define (attempt go won lost)
   (let* ((got (slot-empty)) (r (guarded (fn () (begin (%store got 0 (list1 (go))) (quote ())))))) (attempted r got won lost)))
-(define (attempt-live go won lost)
-  (let* ((got (slot-empty)) (r (try-handle (guarded (fn () (begin (%store got 0 (list1 (go))) (quote ()))))))) (attempted r got won lost)))
 (define (attempted r got won lost)
   (match r
     ((RawFailed why) (lost why))
@@ -68,7 +65,7 @@
        (if (nullish? ret) 0
            (let ((r (js-call ret it (quote ()))))
              (let ((r2 (if async (await-value r) r))) (if (obj? r2) 0 (throw-type (quote not-object))))))))))
-(define (iter-close-quiet rec async) (attempt-live (fn () (iter-close-now rec async)) (fn (c) 0) (fn (why) 0)))
+(define (iter-close-quiet rec async) (attempt (fn () (iter-close-now rec async)) (fn (c) 0) (fn (why) 0)))
 (define (iter-close-now rec async)
   (match rec
     ((IterRec it _ _)
@@ -76,7 +73,7 @@
        (if (nullish? ret) NORMAL
            (let ((r (js-call ret it (quote ())))) (begin (if async (await-value r) r) NORMAL)))))))
 (define (closing rec go)
-  (attempt-live go (fn (v) v) (fn (why) (begin (iter-close-quiet rec #f) (rethrow why)))))
+  (attempt go (fn (v) v) (fn (why) (begin (iter-close-quiet rec #f) (rethrow why)))))
 (define (iterate-list v) (iterate-by v (js-get v SYM-ITER)))
 (define (iterate-by v m)
   (if (if (obj? v) (if (dense? v) (if (%eq? m (%load (cur-realm) (R-ARRVALS))) (array-iter-pristine?) #f) #f) #f) (arr-list v)

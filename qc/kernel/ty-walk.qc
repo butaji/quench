@@ -143,6 +143,7 @@
                   (case op
                     ((%poke) (begin (word-fits! st e (state-word st (first-of es) env) (%car more)) (row-type! st e op ts es env)))
                     ((%cons) (cell! st t (%car more)))
+                    ((%seg-mark) (let ((a (raised! st)) (x (exits! st))) (begin (use! st t (%load st S-BOUND) op 0 e) (use! st (%car more) (Arrow (fresh) (list1 (kinds! st 1)) x a) op 1 e) x)))
                     ((%seg-bind) (let ((a (raised! st))) (begin (use! st t (%load st S-BOUND) op 0 e) (use! st (%car more) (Arrow (fresh) (list1 (kinds! st 1)) a a) op 1 e) a)))
                     ((%load) (let ((v (var! st (quote load)))) (begin (use! st (%car more) (kinds! st 1) op 1 e) (use! st t (Read (fresh) (known-index st (second es) env) v) op 0 e) v)))
                     ((%store) (if (pair? (%cdr more)) (let ((v (%car (%cdr more)))) (begin (use! st (%car more) (kinds! st 1) op 1 e) (put-in! st t (known-index st (second es) env) v (first-of es) e) v)) (never! st)))
@@ -223,7 +224,10 @@
 (define (type-of-shift! st k body env facts)
   (let ((v (if (holds-name? k body) (free-var! st (quote resumed) 0 (quote ())) (var! st (quote raised)))) (a (%load st S-ANSWER)))
     (let ((go-on (Arrow (fresh) (list1 v) a (never! st))))
-      (begin (use! st (sent! st (type-of-expr! st body (bound-free! st k go-on env) facts)) a (quote shift-body) 0 body) (if (holds-name? k body) (outside! st (quote resumed) v) v)))))
+      (let ((b (sent! st (type-of-expr! st body (bound-free! st k go-on env) facts))))
+        (begin (use! st b a (quote shift-body) 0 body) (if (holds-name? k body) (outside! st (quote resumed) v) (begin (use! st b (exits! st) (quote shift-body) 0 body) v)))))))
+(sig exits! (-> (State) Type))
+(define (exits! st) (let ((x (row-named (%load st S-GIVES) (quote exits)))) (if (pair? x) (type-of-term! st (%cdr x)) (raised! st))))
 (sig zeros-left! (-> (State sym Expr (seq Bind) Expr Env) int))
 (define (zeros-left! st x e bs body env)
   (match e

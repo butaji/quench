@@ -52,6 +52,7 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     ("%seg-exit", 1, |_, a| super::native::seg_exit(a[0])),
     ("%seg-suspend", 1, |m, a| super::native::seg_suspend(m, a[0])),
     ("%seg-resume", 2, |_, a| Ok(super::native::seg_resume(a[0], a[1]))),
+    ("%seg-mark", 2, |_, a| Ok(super::native::seg_mark(a[0], a[1]))),
     ("%hash", 1, |m, a| Ok(W::uint(hash(m, a[0])))),
     ("%kind", 1, |m, a| Ok(m.kinds[kind(m, a[0])])),
     ("%symcat", 2, |m, a| m.alloc_cat(sym(m, a[0])?, sym(m, a[1])?).map(|w| ascii_if(w, ascii(m, a[0]) && ascii(m, a[1])))),

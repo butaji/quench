@@ -353,7 +353,7 @@
 (define (hook-fire st ev line pos this)
   (let ((f (%load st CO-HOOK)))
     (begin (%store st CO-BUSY #t)
-           (let ((r (try-handle (guarded (fn () (call-value f (hook-this pos this) (list2 ev line)))))))
+           (let ((r (guarded (fn () (call-value f (hook-this pos this) (list2 ev line))))))
              (begin (%store st CO-BUSY #f)
                     (if (%eq? (%car r) OK) (quote ()) (lua-raise (%cdr r))))))))
 (changes hook-count-step st)
