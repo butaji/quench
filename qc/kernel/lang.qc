@@ -4,6 +4,7 @@
 
 (define (finite-num? a) (if (fnan? a) #f (if (finf? a) #f #t)))
 (define (kids e i) (let ((k (kid e i))) (if (pair? k) k (quote ()))))
+(define (slot-empty) (let ((b (%alloc 1))) (begin (%store b 0 (quote ())) b)))
 (define (box v) (let ((b (%alloc 1))) (%store b 0 v) b))
 (define (bool c) (if c #t #f))
 (define (args-list n a b c more)

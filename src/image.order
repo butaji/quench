@@ -482,10 +482,8 @@ site
 site-fill
 site-fill-slot
 site-get
-site-hit?
 site-miss
 site-own-get
-site-up-get
 slot-hashed
 slots-room
 source-kw?
@@ -1632,7 +1630,6 @@ ap-includes/fn%1
 ary-same-zero?
 bare-using-check
 binop/fn%6
-boxed-math
 case-body%w
 cases-stmts
 cfn-enter-own/fn%5
