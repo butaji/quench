@@ -47,6 +47,7 @@
   (lua-raise (%symcat (frame-pos this 0) (%symcat (quote "bad argument #1 to '") (%symcat fname (quote "' (value expected)"))))))
 (define (fill-args! args) (-> ((seq sym)) int)
   (let ((t (get-own (globals) (quote arg)))) (if (block? t) (fill-items t args 0) (lua-raise "missing argument table"))))
+(define (named-args! name) (-> (sym) int) (let ((t (get-own (globals) (quote arg)))) (if (block? t) (begin (set-own t 0 name) 0) 0)))
 (define (fill-globals! st) (-> (LuaProgram) Value)
   (let ((g (%load st S-G)) (strs (string-table)) (loaded (%load st S-LOADED)) (pkg (%load st S-PKG)) (lib (make-lib st strs)))
     (begin (set-own (%load st S-TYPE-MTS) TM-STR (mk-table (list (%cons (quote __index) strs))))
@@ -90,8 +91,8 @@
          (let ((tree (chunk-tree (source))))
            (match tree
              ((Error m) (lua-raise m))
-             (else (let ((chunk (main-chunk tree (quote ()) (quote ()) live fx #f)))
-                     (begin (call-value chunk (quote ()) (quote ()))
+             ((Chunk _ name _ _) (let ((chunk (main-chunk tree (quote ()) (quote ()) live fx #f)))
+                     (begin (named-args! name) (call-value chunk (quote ()) args)
                             (fin-drain!) (fin-close-from (%load (prog) S-FIN-LAST))
                             (quote ()))))))))
 (define (program-end o) (-> (Outcome) Ending) (if (%eq? (%car o) OK) EMPTY o))
