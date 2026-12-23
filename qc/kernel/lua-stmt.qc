@@ -337,7 +337,7 @@
     (if (not-null? fast) fast (while-test (int-site op (as-reader x) (as-reader y) (binop-of op) da db)))))
 (define (while-le i j site body env)
   (let ((x (slot env i)) (y (slot env j)))
-    (if (if (ints? x y) (%le x y) (cmp-apply (quote __le) lua-le x y site))
+    (if (if (ints? x y) (%le x y) (cmp-rare (quote <=) x y site))
         (let ((s (loop-sig (body env) (quote ()))))
           (if (%eq? s GO) (while-le i j site body env) s))
         NORMAL)))

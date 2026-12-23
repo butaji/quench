@@ -150,7 +150,7 @@
 (define (lib-pack xs)
   (let ((t (mktable))) (begin (fill-items t xs 1) (set-own t (quote n) (len xs)) t)))
 (define (sort-less? cmp a b)
-  (if (%null? cmp) (cmp-apply (quote __lt) lua-lt a b NOSITE) (truthy? (first (lib-call cmp (quote ()) (list2 a b))))))
+  (if (%null? cmp) (cmp-rare (quote <) a b NOSITE) (truthy? (first (lib-call cmp (quote ()) (list2 a b))))))
 (define (sget t i) (index t i))
 (define (sset t i v) (set-index t i v NOSITE))
 (define (lib-sort xs this)

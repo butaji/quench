@@ -64,7 +64,7 @@
       (if (if (%null? u) #f (all-still? args sc))
           (fn (env)
             (let* ((ov (o env)) (at (this env)) (bv (b env)) (cv (c env)) (vs (more env)))
-              (k (if (finds? h u ov) (ret-vals (run (callee-env u) at m ov bv cv vs)) (call-direct (method-get kc ov name od) at m ov bv cv vs s)))))
+              (k (if (finds? h u ov) (ret-vals (run (callee-env u) at m ov bv cv vs)) (call-direct (field-from kc ov name od) at m ov bv cv vs s)))))
           (fn (env) (let* ((ov (o env)) (fv (method-of h kc ov name od)) (at (this env)) (bv (b env)) (cv (c env)) (vs (more env))) (k (call-seen u run fv at m ov bv cv vs s))))))))
 (sig all-still? (-> ((seq Expr) Scope) bool))
 (define (all-still? es sc) (if (%null? es) #t (if (still? (%car es) sc) (all-still? (%cdr es) sc) #f)))
