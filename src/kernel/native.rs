@@ -405,7 +405,8 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
     unsafe { crate::clif::image::start(arena, ENTRIES, shims().into_iter().map(|s| s.1)) }
 }
 
-fn run_here(span: Span, finish: impl FnOnce(W) -> u64) -> Result<Done, String> {
+#[inline(never)]
+fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     let base = View::of(&span)?.get(48..56).map(|w| u64::from_le_bytes(w.try_into().expect("8 bytes"))).filter(|b| HOST_BASES.contains(b));
     HOST.set(base.unwrap_or(0));
     let mut m = Mem::at(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
