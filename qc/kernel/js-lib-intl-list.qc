@@ -2,8 +2,6 @@
 (class intl-listformat ListSlots)
 (sig list-slots (-> (JSObject) ListSlots))
 (define (list-slots o) (if (cls? o (quote intl-listformat)) (obj-data o) (throw-type (quote incompatible-receiver))))
-(sig lf-supported-of (-> (JSValue JSValue JSValue) JSObject))
-(define (lf-supported-of t a b) (intl-supported-of (intl-avail) a b))
 (sig install-intl-list (-> (Realm JSObject) JSObject))
 (define (install-intl-list r I)
   (let* ((lfp (%load r (R-LFP))) (F (ctor I (quote ListFormat) 0 lfp lf-ctor)))
@@ -93,5 +91,4 @@
            o)))
 
 (define (lf-cat strs) (%symbytes (lf-cat-go (rev strs) (quote ()))))
-(define (lf-cat-go rs acc) (if (%null? rs) acc (lf-cat-go (%cdr rs) (lf-bytes-back (%car rs) (%sub (%byte-len (%car rs)) 1) acc))))
-(define (lf-bytes-back s i acc) (if (%lt i 0) acc (lf-bytes-back s (%sub i 1) (%cons (%symbyte s i) acc))))
+(define (lf-cat-go rs acc) (if (%null? rs) acc (lf-cat-go (%cdr rs) (dur-back (%car rs) (%sub (%byte-len (%car rs)) 1) acc))))

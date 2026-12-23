@@ -66,7 +66,7 @@
 (define (iso-frac s i n acc ns)
   (if (iso-digit? s i)
       (if (< n 9) (iso-frac s (+ i 1) (+ n 1) (+ (* acc 10) (- (tcode s i) 48)) ns) (iso-bad))
-      (if (= n 0) (iso-bad) (IsoTime (+ ns (* acc (pow10 (- 9 n)))) i))))
+      (if (= n 0) (iso-bad) (IsoTime (+ ns (* acc (big-ipow10 (- 9 n)))) i))))
 (define (iso-time-frac s p ns)
   (let ((c (tcode s p)))
     (if (if (= c 46) #t (= c 44)) (iso-frac s (+ p 1) 0 0 ns) (IsoTime ns p))))

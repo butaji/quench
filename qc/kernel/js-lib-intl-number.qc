@@ -308,7 +308,7 @@
     ((Huge b) (nf-finite o (nf-decimal-big b (bool (%lt (big-sign b) 0))) (bool (%lt (big-sign b) 0))))))
 (sig nf-decimal-big (-> (BigInt bool) Decimal))
 (define (nf-decimal-big b neg)
-  (let* ((cs (codes-from (to-string b) 0)) (ds (if neg (nf-tail-of cs) cs)))
+  (let* ((cs (codes-from (to-string b) 0)) (ds (if neg (rest-of cs) cs)))
     (Decimal (nf-vals ds) (%sub (len ds) 1))))
 (sig nf-plain-parts (-> (NumberSlots (or int float)) (seq NumPart)))
 (define (nf-plain-parts o x)

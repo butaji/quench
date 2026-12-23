@@ -16,7 +16,6 @@
 
 (define (jp-space? c) (if (%eq? c 32) 1 (if (%eq? c 10) 1 (if (%eq? c 13) 1 (%eq? c 9)))))
 (define (jp-ws s p) (if (jp-space? (%symbyte s p)) (jp-ws s (%add p 1)) p))
-(define (jp-digits s p) (if (digit? (%symbyte s p)) (jp-digits s (%add p 1)) p))
 (define (jp-value rm s p rec)
   (let* ((q (jp-ws s p)) (c (%symbyte s q)))
     (cond ((%lt c 0) (throw-syntax (quote invalid-source)))
@@ -42,7 +41,7 @@
   (let ((c (%symbyte w k)))
     (if (%lt c 0) 1 (if (%eq? (%symbyte s (%add q k)) c) (jp-match s q w (%add k 1)) 0))))
 
-(define (jp-need-digits s p) (if (digit? (%symbyte s p)) (jp-digits s p) (throw-syntax (quote invalid-source))))
+(define (jp-need-digits s p) (if (digit? (%symbyte s p)) (digits-end s p) (throw-syntax (quote invalid-source))))
 (define (jp-number s p)
   (let* ((a (if (%eq? (%symbyte s p) 45) (%add p 1) p))
          (b (if (%eq? (%symbyte s a) 48) (%add a 1) (jp-need-digits s a)))
@@ -256,8 +255,7 @@
 (define (json-sep st open acc comma)
   (let ((a (if comma (%cons 44 acc) acc))) (if (json-gap-on? st) (json-indent st open (%cons 10 a)) a)))
 (define (json-close st open acc wrote close)
-  (%cons close (if (if wrote (json-gap-on? st) #f) (json-indent st (json-outer open) (%cons 10 acc)) acc)))
-(define (json-outer open) (if (%null? open) open (%cdr open)))
+  (%cons close (if (if wrote (json-gap-on? st) #f) (json-indent st (rest-of open) (%cons 10 acc)) acc)))
 (sig json-gap-on? (-> (JOut) bool))
 (define (json-gap-on? st) (match st ((JOut _ _ _ gap _) (not (%null? gap)))))
 (sig json-indent (-> (JOut (seq JSObject) (seq int)) (seq int)))

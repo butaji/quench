@@ -78,7 +78,6 @@
 (define (ty-wr-big b o v0)
   (let ((v (to-big v0)))
     (begin (ty-wr-uint b o 4 (big-low32 v)) (ty-wr-uint b (%add o 4) 4 (big-high32 v)))))
-(define (ty-each rs f) (if (%null? rs) 0 (begin (f (%car rs)) (ty-each (%cdr rs) f))))
 
 (define (ty-rd-u2 b o) (%or (%symbyte b o) (%shl (%symbyte b (%add o 1)) 8)))
 (define (ty-rd-u4 b o) (%or (ty-rd-u2 b o) (%shl (ty-rd-u2 b (%add o 2)) 16)))
@@ -170,7 +169,6 @@
 (define (ty-loop-down k f) (if (%lt k 0) 0 (begin (f k) (ty-loop-down (%sub k 1) f))))
 (define (ty-copy dst doff src soff n)
   (if (%lt 0 n) (begin (byte-put dst doff (%symbyte src soff)) (ty-copy dst (%add doff 1) src (%add soff 1) (%sub n 1))) 0))
-(define (ty-need-fn f) (if (callable? f) f (throw-type (quote not-callable))))
 (define (ty-same-zero a b) (if (if (num? a) (num? b) #f) (if (nan? a) (nan? b) (js-seq a b)) (if (big? a) (big-same a b) (%eq? a b))))
 
 (define (install-typed r g)

@@ -211,8 +211,6 @@
   (let ((v (tbl-get INTL-VALUES-TABLE key #f)))
     (if (%eq? v #f) (throw-range (quote invalid-key)) v)))
 
-(sig intl-supported-row (-> (JSValue JSValue JSValue) JSObject))
-(define (intl-supported-row t a b) (intl-supported-of (intl-avail) a b))
 (sig intl-get-canon (-> (JSValue JSValue) JSObject))
 (define (intl-get-canon t a) (mkarray (intl-canon-list a)))
 (sig intl-values-fn (-> (JSValue JSValue) JSObject))
