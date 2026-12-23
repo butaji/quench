@@ -65,4 +65,4 @@
 (sig nf-affix-units (-> (Affix) int))
 (define (nf-affix-units a) (%add (nf-points (Affix-pre a)) (nf-points (Affix-post a))))
 (sig nf-points (-> ((seq NumPart)) int))
-(define (nf-points ps) (fold (fn (c n) (if (%eq? 128 (%and c 192)) n (%add n 1))) 0 (str-codes (nf-text ps) 0)))
+(define (nf-points ps) (fold (fn (c n) (if (%eq? 128 (%and c 192)) n (%add n 1))) 0 (codes-from (nf-text ps) 0)))

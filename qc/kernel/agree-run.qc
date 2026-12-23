@@ -37,6 +37,7 @@
 (data Bond (Halved (first int) (with any)) (Always (value Val)) (Unread))
 (data Told
   (Told (test Val) (yes (or int sym)))
+  (Measured (left Val) (right Val) (size Val))
   (Held (block Val) (at int) (word Val) (block2 Val) (word2 Val))
   (Lent (block Val) (at int) (left Val) (right Val))
   (Mine (id int) (slots (seq Val)) (first int))
