@@ -52,6 +52,7 @@
          (say-rows (by-name (sort-by-name (map (fn (r) (list (kind-of (%sys-text (%car r)) (KINDS)) (%car (%cdr r)) 0)) rows)) (quote ())) 9)))
 (fills vec-fill b)
 (define (vec-fill b xs i) (if (%null? xs) b (begin (%store b i (%car xs)) (vec-fill b (%cdr xs) (+ i 1)))))
+(define (vec-at a i) (%load a i))
 (define (vec-of xs) (vec-fill (%alloc (count xs 0)) xs 0))
 (define (map-vec ls)
   (let ((rows (map-rows ls)))
@@ -67,7 +68,7 @@
   (if (starts? "0x" nm) (let ((q (%find nm (text (quote (39))) 0))) (name-at (hex nm 2 (if (< q 0) (%byte-len nm) q) 0) m nm)) nm))
 (define (name-at x0 m nm)
       (let ((a (%car (%cdr m))) (x (int-in x0)))
-        (if (if (< 0 (%car m)) (< x (%load a 0)) #t) nm
+        (if (if (< 0 (%car m)) (< x (vec-at a 0)) #t) nm
             (let* ((s (%sys-text (%load (%car (%cdr (%cdr m))) (below a x 0 (%car m))))) (p (%find s (text (quote (37))) 0)))
               (%symcat "qc " (if (< p 0) s (%slice s 0 p)))))))
 (define (cg-named l k m seen)
@@ -109,7 +110,7 @@
 (define (hot-list m hot)
   (let* ((a (%car (%cdr m))) (n (%car m)))
     (list (vec-of (append (map (fn (i) (name-at (%load a i) m "?")) (range 0 n)) (list "other code"))) n
-          (map (fn (x0) (let ((x (int-in x0))) (list (if (if (< 0 n) (< x (%load a 0)) #t) n (below a x 0 n)) (hits hot x) x))) (tbl-keys hot)))))
+          (map (fn (x0) (let ((x (int-in x0))) (list (if (if (< 0 n) (< x (vec-at a 0)) #t) n (below a x 0 n)) (hits hot x) x))) (tbl-keys hot)))))
 (define (hits-by-place hl) (tally-ints (map (fn (h) (%cons (%car h) (%car (%cdr h)))) (%car (%cdr (%cdr hl))))))
 (define (hot-rows hl)
   (let ((nv (%car hl)) (n (%car (%cdr hl))) (v (hits-by-place hl)))
@@ -223,7 +224,7 @@
               (loop (+ e 1) (if (if (< a 0) #f (< 0 (hits hot a))) (%cons (%cons a (fault-key (name-at a m "?") (op-of m a) (asm-of (%slice t i e)))) acc) acc))))))))
 (define (op-of m a)
   (let* ((n (int-in (%car m))) (at (%car (%cdr m))))
-    (if (if (< 0 n) (< a (int-in (%load at 0))) #t) "body" (%sys-text (%load (%car (%cdr (%cdr (%cdr m)))) (below at a 0 n))))))
+    (if (if (< 0 n) (< a (int-in (vec-at at 0))) #t) "body" (%sys-text (%load (%car (%cdr (%cdr (%cdr m)))) (below at a 0 n))))))
 (define (skip-sp t i) (if (= (%symbyte t i) 32) (skip-sp t (+ i 1)) i))
 (define (fault-sums m places hot each-rows)
   (let ((keys (fault-table m places hot)))
