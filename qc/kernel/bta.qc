@@ -196,7 +196,7 @@
 (define (body-of fx l) (cadr (%load (%load fx INFO) l)))
 (define (branches? t) (case (%car t) ((K V) #f) ((I) #t) (else (any? branches? (kids t)))))
 (define (plain-fn? fx l) (let ((body (body-of fx l))) (if (if (fits? body COPY-SIZE) (%lt COPY-SIZE (copy-size fx body 0)) (branches? body)) 0 (if (calls? fx l body) 0 (plain? fx body)))))
-(define COPY-SIZE (%mul 2 SHARE-SIZE))
+(define COPY-SIZE SHARE-SIZE)
 (define (copy-size fx t n)
   (cond ((%lt COPY-SIZE n) n)
         ((%eq? (%car t) (quote A)) (copies-size fx (cadddr t) (head-size fx (caddr t) (%add n 1))))
