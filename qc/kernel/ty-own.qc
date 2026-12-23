@@ -16,7 +16,7 @@
 (define (parts-at t i) (let ((e (tab-get t i))) (if (pair? e) (%cdr e) (Parts (quote ())))))
 (sig type-tabs (-> () TypeTabs))
 (define (type-tabs)
-  (let ((t (%alloc 9))) (begin (each (fn (i) (%store t i (tab-new (if (%eq i NAMED) 1024 (if (%lt i MEMO) 256 64))))) (range 0 9)) t)))
+  (let ((t (%alloc 9))) (let fill ((i 0)) (if (%lt i 9) (begin (%store t i (tab-new (if (%eq i NAMED) 1024 (if (%lt i MEMO) 256 64)))) (fill (%add i 1))) t))))
 (sig new-tally (-> () Tally))
 (define (new-tally)
   (Tally 0 0 (%alloc 1024) 0 (type-tabs) (quote ()) (Place (quote main) (quote start) 0 (Lit 0)) 0 (quote ()) 0 (quote ()) (tab-new 256) (tab-new 8192) (%alloc 65536) (tab-new 4096) (tab-new 1024) (quote start) (quote ()) (quote ()) (tab-new 1024)))

@@ -16,6 +16,7 @@
 (class finreg FinReg)
 (class finrecs (seq FinRec))
 (sig gc-fins (-> () (seq FinRec)))
+(sig gc-new-fins (-> () (seq FinRec)))
 (sig om-find (-> (OmG JSValue) int))
 (sig om-seek (-> ((block (rest int)) (block (rest JSValue)) JSValue int) int))
 (sig om-point! (-> ((block (rest int)) JSValue int) int))

@@ -1,4 +1,4 @@
-(data OpRow (OpRow (needs (seq sym)) (gives sym)))
+(data OpRow (OpRow (needs (seq Term)) (gives sym)))
 (data Type
   (Kinds (id int) (mask int))
   (Open (id int) (mask int))

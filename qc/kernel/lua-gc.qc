@@ -22,13 +22,13 @@
   (if (pair? xs)
       (begin (fin-forget! (%car xs)) (fin-call (%car xs)) (fin-run! (%cdr xs)))
       0))
-(sig fin-ready (-> () (seq Value)))
-(define (fin-ready) (%peek (gc-at S-FIN-READY)))
+(sig gc-fins (-> () (seq Value)))
+(sig gc-new-fins (-> () (seq Value)))
 (define (fin-drain!)
   (if (%load (prog) S-FIN-NOW) 0
-      (let ((ready (fin-ready)))
+      (let ((ready (gc-fins)))
         (if (%null? ready) 0
-            (begin (heap-ready!) (%store (prog) S-FIN-NOW #t) (fin-run! ready) (%store (prog) S-FIN-NOW #f))))))
+            (begin (heap-ready!) (%store (prog) S-FIN-NOW #t) (fin-run! ready) (%store (prog) S-FIN-NOW #f) 0)))))
 (define (fin-close-from i)
   (if (%lt 0 i)
       (let ((o (raw-get (%load (prog) S-FIN-ORDER) i)))
