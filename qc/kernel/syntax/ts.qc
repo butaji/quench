@@ -202,7 +202,7 @@
              (list (Declarator (bound-of e)
                (Call (FuncExpr (quote ()) (list (bound-of e)) (app (rev (%car r)) (list (Return id 0))) 0 0 (quote ()) 0)
                      (list (Logical (str-of "||") id (Object (quote ()) 0) 0)) 0)))
-             (line-at t))
+             (tstart t))
            (%cdr r))))
 (define (enum-body cx t e last back) (-> (int Token Word (or nil Expr) (seq Stmt)) (pair (seq Stmt) Token))
   (if (tk? t (quote })) (%cons back (nx t))
