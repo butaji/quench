@@ -69,6 +69,7 @@
   (if (%null? ns) 0
       (begin (if (%eq? (var-home (%car ns) sc 0) (quote local)) (throw-syntax (quote eval-declaration)) 0)
              (param-var-scan (%cdr ns) sc))))
+(changes note-global-lex rm)
 (define (note-global-lex defs rm)
   (if (%null? defs) 0
       (let* ((p (%car defs)) (d (%car p))) (begin (tbl-put! (realm-lex rm) (sc-name d) (%cons (sc-kind d) (%cdr p))) (note-global-lex (%cdr defs) rm)))))
