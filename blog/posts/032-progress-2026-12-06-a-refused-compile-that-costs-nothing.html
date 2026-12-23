@@ -1,0 +1,23 @@
+title Progress, 6 December 2026: a refused compile stops costing memory, 7,300 lines of dead engine code go, and purity debt falls to 349
+lead Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. The whole-program compiler now declines a program in linear time and memory, the engine crate refuses dead code (about 7,300 lines deleted), every tuning knob must have a reader and a writer, and the purity debt fell from 388 to 349. No new benchmark run was published.
+date 2026-12-06
+minutes 3
+tag progress
+side DAILY PROGRESS | 6 DEC 2026
+words JavaScript AOT compiler, whole program analysis, compile time, dead code elimination Rust, JIT tiering, TypeScript runtime in Rust, Quench progress
+
+<p>Eleventh daily post, covering 5 December 12:54 UTC to 6 December 12:52 UTC: 76 commits reached the main line. No new benchmark-board run was published today, so this post has no new score or memory ratios; the latest ones are in <a href="/blog/progress-2026-12-05-all-eight-v8-benchmarks-measured/">yesterday's post</a>. The numbers below come from the repository's own shrink-only gate files.</p>
+<h2 id="a-refused-compile-must-cost-nothing">A refused compile must cost nothing</h2>
+<p>Yesterday's breakdown ranked one cause first: when the whole-program compiler refuses a benchmark, default mode should fall back without paying for the attempt. On earley-boyer the attempt held the analysis of the whole module in dense per-instruction tables, twice, cloned the program's state every round, and copied union lists into every slot. In the 4 December board run, that is why earley-boyer with the JIT on used 8.19 times the memory of the better of Node and Bun.</p>
+<p>The analysis now declines in <b>linear time and memory</b>. Around it, the solve stopped redoing work: a function's solve is reused unless a class or array literal it read changed, each instruction's record is decoded once, callees are discovered within a round and spliced in one solve, and loops are summarized once on the settled result. The images it produces are byte-identical.</p>
+<p>The second half of that cause, making the fallback tier faster than the interpreter, is still open. A new benchmark-board run will show where default mode now stands on the five refused benchmarks.</p>
+<h2 id="code-nobody-runs-is-a-build-error">Code nobody runs is a build error</h2>
+<p>The engine crate now denies dead code. With warnings as errors, a field nobody reads, a variant nobody builds or a function nobody calls fails the build. Deleting what it reported exposed more, about <b>7,300 lines</b> in all: decision variants that were never built, fact fields that were never read, and whole files.</p>
+<p>A second guard covers the knobs. One table, derived from the source, lists every environment knob (134), tier-policy constant (65) and sealed fact type (8), and the build fails if any has no reader, or a constant or fact has no writer. A hand-written class count for choosing between compare chains and a method table became a cost pick: the cheaper of two measured costs, with the indirect-branch miss priced in instructions.</p>
+<h2 id="pure-aot-images-got-cheaper">Pure AOT images got cheaper</h2>
+<p>The four benchmarks that compile to pure residual images (richards, navier-stokes, deltablue and splay) are pinned in a gate file with each image's instructions per run, which may only fall. Today deltablue went from 967,555 to 940,223, splay from 1,653,152 to 1,582,616 and navier-stokes from 13.70 to 13.05 million; richards held at 404,768. Most of it came from the collector: a quarter of the live bytes as the budget between collections, one narrow table per class, cells found by reciprocal multiply instead of division, and an all-zero heap record.</p>
+<h2 id="purity-debt">Purity debt</h2>
+<p>The count of places where a tier decides what an opcode means outside its staged row fell from <b>388 to 349</b>: register kinds, row execution, element access and the residual compiler's last hand-written opcode meanings are now queries on the staged operation.</p>
+<h2 id="next">Next</h2>
+<p>Publish a benchmark-board run on the current build. Make the fallback tier faster than the interpreter. Clear the named refusals in crypto, raytrace, earley-boyer and regexp.</p>
+<p>Quench is open source under the MIT license: <a href="https://github.com/butaji/quench">github.com/butaji/quench</a>.</p>
