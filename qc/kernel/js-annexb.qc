@@ -71,7 +71,9 @@
 (define (block-binding? k) (if (%eq? k (quote catch)) #f (case k ((blockfn let-live const-live class-live) #t) (else (if (soft-kind? k) #t (tdz-kind? k))))))
 (define (block-binds ns) (map (fn (d) (if (pair? d) d (%cons d (quote blockfn)))) ns))
 (sig named-in (-> (ScopeItem sym) VarKind))
-(define (named-in x n) (match x ((Level t _) (let ((r (nm-get t n (quote ())))) (if (%null? r) (quote none) (ref-kind r)))) (else (quote none))))
+(define (named-in x n) (match x ((Level t _) (kind-in t n)) ((Held t _) (kind-in t n)) (else (quote none))))
+(sig kind-in (-> (Names sym) VarKind))
+(define (kind-in t n) (let ((r (nm-get t n (quote ())))) (if (%null? r) (quote none) (ref-kind r))))
 (define (before-conflict? n sc)
   (if (pair? sc)
       (if (var-mark? (%car sc)) #f

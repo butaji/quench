@@ -184,7 +184,7 @@
 (define (cfn-inner sc params body) (let ((o (inner-of sc))) (if (%null? o) (inner-names params body) (%car o))))
 (sig cfn-body (-> (Truth (seq Tree) Tree Scope (seq sym) WordSet) (-> (Env) Completion)))
 (define (cfn-body expr? params body sc2 names inner)
-  (exit-run (if expr? (cx-return-value body sc2) (cstmts (hoist-first (kids-of body)) sc2)) (exit-clears (%cons body params) names sc2 (list1 inner))))
+  (exit-run (if expr? (cx-return-value body sc2) (flat-body (kids-of body) sc2)) (exit-clears (%cons body params) names sc2 (list1 inner))))
 (sig arg-slots (-> ((seq sym) int) (seq int)))
 (define (arg-slots ns i)
   (if (%null? ns) (quote ()) (if (mem? (%car ns) (%cdr ns)) (%cons NO-SLOT (arg-slots (%cdr ns) i)) (%cons i (arg-slots (%cdr ns) (%add i 1))))))

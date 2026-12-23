@@ -4,8 +4,9 @@
 (define (fcmp cx cc a b) (bool->word cx (vl cx (list (quote fcmp) cc (float-of cx a) (float-of cx b)))))
 (define (divide cx op a b)
   (let ((x (int-of cx a)) (y (int-of cx b)))
-    (begin (check! cx (vl cx (list (quote icmp) (quote ne) y (k! 0))) (F-DIV))
-           (check! cx (vl cx (list (quote bor) (vl cx (list (quote icmp) (quote ne) x (k! (%shl 1 63)))) (vl cx (list (quote icmp) (quote ne) y (k! (%sub 0 1)))))) (F-DIV))
+    (begin (if (if (int? y) (%lt 0 y) #f) 0
+               (begin (check! cx (vl cx (list (quote icmp) (quote ne) y (k! 0))) (F-DIV))
+                      (check! cx (vl cx (list (quote bor) (vl cx (list (quote icmp) (quote ne) x (k! (%shl 1 63)))) (vl cx (list (quote icmp) (quote ne) y (k! (%sub 0 1)))))) (F-DIV))))
            (raw-int cx (vl cx (list op x y))))))
 (define (reach-of o n) (%symcat (%sys-text o) (%symcat (quote _to_) (%sys-text n))))
 (define (reached? cx o n) (if (int? n) (if (tab-get (words-in cx CHECKED-SLOTS) (reach-of o n)) 1 0) 0))
