@@ -15,7 +15,7 @@ thread_local! {
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
     /// The compiler beside this program: where to ask, the file of its answers and where the next one starts.
-    static HELPER: std::cell::RefCell<Option<(std::process::ChildStdin, std::fs::File, u64, std::process::Child)>> = const { std::cell::RefCell::new(None) };
+    static HELPER: std::cell::RefCell<Option<(std::process::ChildStdin, std::fs::File, u64, Beside)>> = const { std::cell::RefCell::new(None) };
     static HOST: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -189,7 +189,7 @@ impl Placed {
 
 /// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address and its code into ARENA.
 #[cfg_attr(not(feature = "compiler"), allow(unreachable_code, unused_variables))]
-fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path::PathBuf>) -> Result<Placed, String> {
+fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: (Option<std::path::PathBuf>, bool)) -> Result<Placed, String> {
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     let mut seen = std::collections::HashMap::new();
     for (i, &v) in low.data.iter().enumerate() {
@@ -215,7 +215,7 @@ pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     use std::io::Write;
     let (at, code_at) = (m.static_next(), CODE_NEXT.get());
     let code = decode(lowered).and_then(|low| crate::clif::image::emit(code_at, |arena| {
-        let placed = place(m, &low, arena, None)?;
+        let placed = place(m, &low, arena, (None, false))?;
         Ok([placed.addr("main")?; crate::clif::image::ENTRIES])
     }));
     let mut out = vec![0; PAGE];
@@ -229,12 +229,16 @@ pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     std::io::stdout().write_all(&out).and_then(|()| std::io::stdout().flush()).map(|()| super::sys::yes(code.is_ok())).map_err(|e| e.to_string())
 }
 
+/// The compiler's process. It ends with the program, for which it works: nothing runs what it would still make.
+struct Beside(std::process::Child);
+impl Drop for Beside { fn drop(&mut self) { let _ = self.0.kill(); } }
+
 /// Starts this quench again with WORDS: the compiler beside the program. It reads what `ask` writes, and the images it prints follow each other in a file in memory.
 pub fn beside(words: W) -> std::io::Result<()> {
     use std::process::{Command, Stdio};
     let file = code::unnamed()?;
     let mut child = Command::new(std::env::current_exe()?).args(items(words).into_iter().map(show)).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
-    HELPER.set(child.stdin.take().map(|to| (to, file, 0, child)));
+    HELPER.set(child.stdin.take().map(|to| (to, file, 0, Beside(child))));
     Ok(())
 }
 
@@ -247,8 +251,9 @@ pub fn ask(text: &[u8]) -> bool {
 pub fn told() -> std::io::Result<u64> {
     HELPER.with_borrow_mut(|h| {
         let Some((_, file, at, child)) = h else { return Ok(1) };
-        let mut span = Span { file: file.try_clone()?, at: *at, len: file.metadata()?.len() - *at };
-        if span.len < PAGE as u64 { std::thread::yield_now(); return Ok(u64::from(child.try_wait()?.is_some())) }
+        let len = file.metadata()?.len() - *at;
+        if len < PAGE as u64 { std::thread::yield_now(); return Ok(u64::from(child.0.try_wait()?.is_some())) }
+        let mut span = Span { file: file.try_clone()?, at: *at, len };
         let head = head(&span);
         let len = head.map_or(PAGE as u64, |h| h[10]);
         if span.len < len { return Ok(0) }
@@ -292,7 +297,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     let m = open(statics);
     let (mut map, mut rows) = (String::new(), Vec::new());
     let code = crate::clif::image::emit(code_base as usize, |arena| {
-        let placed = place(&m, &low, arena, keeper())?;
+        let placed = place(&m, &low, arena, (keeper(), true))?;
         let linked = &placed.linked;
         let mut printed: Vec<_> = placed.printed.iter().collect();
         printed.sort_by_key(|f| linked.addr(f.1));

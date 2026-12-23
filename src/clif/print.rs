@@ -26,8 +26,8 @@ fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
 pub type Printed = Vec<(String, FuncId, Vec<String>)>;
 
 /// The functions of UNIT, compiled and put in ARENA, where the code finds the host functions SHIMS and the addresses SYMS.
-pub fn linked(unit: W, shims: impl Iterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>, arena: &mut Arena, syms: &HashMap<String, usize>) -> R<(Printed, Linked)> {
-    let mut module = Unit::new(isa()?, shims, keep);
+pub fn linked(unit: W, shims: impl Iterator<Item = (&'static str, usize)>, (keep, mapped): (Option<std::path::PathBuf>, bool), arena: &mut Arena, syms: &HashMap<String, usize>) -> R<(Printed, Linked)> {
+    let mut module = Unit::new(isa()?, shims, keep, mapped);
     let printed = print(unit, &mut module)?;
     Ok((printed, module.link(arena, syms)?))
 }
@@ -77,7 +77,7 @@ impl Maker<'_> {
             for &s in &b[3 + usize::from(cold)..] {
                 let s = items(s);
                 match sym(s[0])? {
-                    "at" => self.at = SourceLoc::new(self.unit.op_id(sym(s[1])?) | (num(s[2])? as u32) << 16),
+                    "at" => if self.unit.mapped { self.at = SourceLoc::new(self.unit.op_id(sym(s[1])?) | (num(s[2])? as u32) << 16) },
                     "=" => { let i = self.op(sym(s[2])?, &s[3..])?; self.vals.insert(sym(s[1])?, self.f.dfg.first_result(i)); }
                     op => { self.op(op, &s[1..])?; }
                 }
