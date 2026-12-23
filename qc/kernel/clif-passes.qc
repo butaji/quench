@@ -79,7 +79,7 @@
       (let ((kont (fresh cx (quote kont))) (v (fresh cx (quote v))))
         (Op (quote %seg-suspend) (list (Fun (list kont) (Let (list (Bind k (Fun (list v) (Op (quote %seg-resume) (list (Name kont) (Name v)))))) body)))))
       (Op (quote %seg-exit) (list (Fun (list (fresh cx (quote u))) body)))))
-(define (uses? x t) (cond ((sym? t) (%eq? t x)) ((head? t (quote quote)) 0) ((pair? t) (if (uses? x (%car t)) 1 (uses? x (%cdr t)))) (else 0)))
+(define (uses? x t) (cond ((sym? t) (%eq? t x)) ((head-is? t (quote quote)) 0) ((pair? t) (if (uses? x (%car t)) 1 (uses? x (%cdr t)))) (else 0)))
 (define (zip2 xs ys) (if (pair? xs) (if (pair? ys) (%cons (list (%car xs) (%car ys)) (zip2 (%cdr xs) (%cdr ys))) (quote ())) (quote ())))
 (define (canon-name cx x)
   (let ((k (num-at cx CK)))
