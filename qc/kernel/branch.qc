@@ -8,7 +8,6 @@
       (if (if (pair? d) (%eq (occ v (caddr b)) 0) #f)
           (let ((r (by-branch st v e d (quote none)))) (if (%eq? r (quote none)) whole (list (quote let) (list (list (%car w) r)) (caddr b))))
           whole))))
-(define (branch? t) (pair? (if-of t)))
 (define (by-branch st v e b whole)
   (if (test-of? st v (cadr b))
       (let ((p (decided st v (cadr b) (caddr e))) (q (decided st v (cadr b) (cadddr e))))
