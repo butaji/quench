@@ -95,7 +95,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-parse", super::sys::parse),
     ("%sys-eval", super::sys::eval),
     ("%sys-value", super::sys::value),
-    ("%sys-text", |m, a| match m.int(a[0]) { Some(n) => m.alloc_str(digits(n, &mut [0; 20])), None => m.alloc_str(super::show(a[0]).as_bytes()) }),
+    ("%sys-text", |m, a| if a[0].is_small() { digits(m, a[0].small_of()) } else { m.alloc_str(super::show(a[0]).as_bytes()) }),
     ("%sys-set-args", |_, a| {
         super::sys::set_args(&super::items(a[0]).into_iter().map(super::show).collect::<Vec<_>>());
         Ok(W::ZERO)
@@ -160,14 +160,6 @@ pub fn cell(m: &Mem, p: W, i: W) -> Result<usize, String> {
 
 fn pair(m: &Mem, w: W) -> Result<W, String> { if m.is(w, K_PAIR) { Ok(w) } else { Err(fault_text(const { layout("F-PAIR") }, w)) } }
 
-fn digits(n: i64, b: &mut [u8; 20]) -> &[u8] {
-    let (mut i, mut u) = (19, n.unsigned_abs());
-    while u > 9 { b[i] = b'0' + (u % 10) as u8; u /= 10; i -= 1 }
-    b[i] = b'0' + u as u8;
-    if n < 0 { i -= 1; b[i] = b'-' }
-    &b[i..]
-}
-
 fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
     let mut text = Vec::new();
     for x in super::each(&mut w) {
@@ -197,7 +189,13 @@ fn kind(m: &Mem, w: W) -> usize {
     }
 }
 
-pub(super) fn hash(m: &Mem, w: W) -> u64 {
+fn digits(m: &Mem, n: i64) -> Result<W, Fault> {
+    let (mut text, mut at, mut left) = ([b'-'; 20], 20, n.unsigned_abs());
+    while left > 0 || at == 20 { at -= 1; text[at] = b'0' + (left % 10) as u8; left /= 10 }
+    m.alloc_str(&text[at - usize::from(n < 0)..]).map(|w| ascii_if(w, true))
+}
+
+pub fn hash(m: &Mem, w: W) -> u64 {
     const MASK: u64 = (1 << 47) - 1;
     if let Some(i) = m.int(w) { return mix(i as u64) & MASK }
     if m.is(w, K_STR) {
