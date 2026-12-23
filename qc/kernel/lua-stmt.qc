@@ -184,7 +184,7 @@
       (lua-raise (%symcat (quote "variable '") (%symcat name (quote "' got a non-closable value"))))
       (tbc-guard v body chain env)))
 (define (tbc-guard v body chain env)
-  (let* ((out (Pending (quote ()))) (r (try-handle (guarded (fn () (begin (%store out 0 (settled (body))) (quote ())))))))
+  (let* ((out (Pending (quote ()))) (r (guarded (fn () (begin (%store out 0 (settled (body))) (quote ()))))))
     (if (%eq? (%car r) OK)
         (begin (tbc-close v (quote ()) (chain env)) (%load out 0))
         (let ((e (%cdr r))) (begin (tbc-close v (if (%eq? e CLOSE-SIG) (quote ()) (xp-unwrap e)) (%load (%seg-ask) R-THIS)) (lua-raise e))))))

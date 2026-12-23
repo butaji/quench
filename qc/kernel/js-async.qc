@@ -141,9 +141,9 @@
                 (else (pm-enqueue r (pm-rx-thunk rr #f v)))))))))
 (define (pm-rx-job rx ful v)
   (match rx
-    ((DirectReact step) (begin (ag-lift (guarded (fn () (begin (step v) (quote ()))))) 0))
+    ((DirectReact step) (begin (guarded (fn () (begin (step v) (quote ())))) 0))
     ((JsReact cap h)
-     (let ((r (ag-lift (guarded (fn () (pm-rx-value h ful v))))))
+     (let ((r (guarded (fn () (pm-rx-value h ful v)))))
        (if (%null? cap) (quote ()) (if (%eq? (%car r) OK) (pm-cap-resolve cap (%cdr r)) (pm-cap-reject cap (why-of r))))))))
 (define (pm-rx-value h ful v) (if (%null? h) (if ful v (js-throw v)) (js-call h (quote ()) (list1 v))))
 (define (pm-cap-resolve cap x) (match cap ((Capability _ res _) (js-call res (quote ()) (list1 x)))))

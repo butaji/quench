@@ -52,7 +52,7 @@
                                       (let ((r (go (cadddr f) (given-env (caddr f) holds)))) (begin (tbl-put! open (cadr f) (quote ())) r))))))))
               (else (not (%eq? h (quote L)))))))))
 (define (more-hold? new was) (any? (fn (c) (if (%car c) (not (%cdr c)) #f)) (zip-short new (%cdr was))))
-(define RAW-OPS (tbl-set-of (quote (%word %peek %state %sys-value %sys-parse %seg-ask %seg-run %seg-resume %seg-exit %seg-suspend))))
+(define RAW-OPS (tbl-set-of (quote (%word %peek %state %sys-value %sys-parse %seg-ask %seg-run %seg-resume %seg-exit %seg-suspend %seg-mark))))
 (define (raw-op? e) (tbl-has? RAW-OPS (op-name e)))
 (define (joined-ids xs ys) (if (%null? xs) ys (joined-ids (%cdr xs) (if (has-id? (%car xs) ys) ys (%cons (%car xs) ys)))))
 (define FROM-ARGS (tbl-set-of (quote (%addr %add %sub %car %cdr %load))))
