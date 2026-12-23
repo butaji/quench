@@ -55,7 +55,7 @@
 (define (outer-name? n es)
   (if (%null? es) #f
       (match (%car es) ((Bound m _) (if (%eq? m n) #f (outer-name? n (%cdr es)))) ((Border) #t) (else (outer-name? n (%cdr es))))))
-(define (chunk-of sc) (match (scope-root sc) ((ChunkRoot _ _ names _) names)))
+(define (chunk-of sc) (match (scope-root sc) ((ChunkRoot _ _ names _ _ _) names)))
 (define (pos-at line sc) (if (stripped? sc) STRIPPED-POS (%cons (%car (chunk-of sc)) line)))
 (define (pos-text p) (if (%eq? (%cdr p) 0) EMPTY (%symcat (%symcat (%car p) ":") (%symcat (tostr (%cdr p)) ": "))))
 (define (c-pos? p) (%eq? (%car p) DBG-C-NAME))
@@ -450,7 +450,7 @@
   (fn-reg! (self-closure (fn (cell) (fn (this n a b c more) (ret-vals (frame-call-fn (%load cell 0) run e this n a b c more))))) info e))
 (define LUA-INFO (quote lua-info))
 (sig const-str (-> (sym Scope) sym))
-(define (const-str s sc) (match (scope-root sc) ((ChunkRoot _ strs _ _) (let ((n (str-find strs s (%hash s)))) (if (%null? n) s (%car n))))))
+(define (const-str s sc) (match (scope-root sc) ((ChunkRoot _ strs _ _ _ _) (let ((n (str-find strs s (%hash s)))) (if (%null? n) s (%car n))))))
 (define (fn-info ps va body start end acts text sc csc)
   (info-record (stripped? sc) (chunk-of sc) start (up-locs (outer-names (free-names ps body) sc) csc) end acts va ps text))
 (define (outer-names frees sc) (uniq (concat-map (fn (p) (cond ((not-null? (addr (%car p) sc)) (list1 (%car p))) ((%cdr p) (quote ())) (else (list1 ENV-NAME)))) frees)))
