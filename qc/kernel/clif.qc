@@ -94,8 +94,9 @@
            (fault! cx code (if (int? w) (quote ()) (list w)))
            (emit! cx (quote (trap 1)))
            (start! cx ok (quote ()) 0))))
+;; It never returns, so what is known of young blocks stays known.
 (define (fault! cx code as)
-  (shared-emit! cx (%symcat (quote kq.fault) (%symcat (dec code) (if (%null? as) (quote -) (quote +)))) code as))
+  (helper-emit! cx (%symcat (quote kq.fault) (%symcat (dec code) (if (%null? as) (quote -) (quote +)))) code as))
 (define (fault-body cx code) (-> (PCx int) (-> ((seq (or int sym)) (or int sym) (or int sym) (or int sym)) (or int sym)))
   (fn (ps a b c) (begin (emit! cx (list (quote call) (quote (system (i64 i64) ())) (quote kq_fault) (k! code) (if (%null? ps) (k! 0) a))) (k! 0))))
 (define (unbound cx a)
