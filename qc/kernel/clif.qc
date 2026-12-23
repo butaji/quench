@@ -17,10 +17,10 @@
 (define (head? t s) (if (pair? t) (%eq? (%car t) s) 0))
 (define (op? s) (if (sym? s) (%eq (%symbyte s 0) 37) 0))
 
-(cells NCTR FMARK TOPS CTRS CUR-TOP RN CK FUNCS BLOCKS CUR CUR-HEAD INTS BOOLS TESTS KCONSTS UNBOXED UNDO OBJS WORD-FACTS RAWS HDRS STATE
+(cells NCTR FMARK TOPS CTRS CUR-TOP RN CK FUNCS BLOCKS CUR CUR-HEAD INTS BOOLS TESTS KCONSTS UNBOXED UNDO OBJS WORD-FACTS RAWS HDRS SIZES STATE
  ENV SLOTTED TABLE CODES SYMS NSYMS GROUPS GORDER GBASE SLOTS FNAMES GNAMES FOBJ NFOBJ FACTS CHECKED-SLOTS OPTAB GTAB IN-MAIN GFN
  TINY UNPRINTED LOADS SHARED-Q HOLES PENDING FRAME CUR-SELF LOOP-HEAD LOOP-NAME LOOP-RAWN LOOP-FLAGS SHARED OPEN INIT-NAME ORIGIN
- LIVE PAUSES FIELDS)
+ LIVE PAUSES TYPED FIELDS)
 
 (define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t (%symbytes (quote (37))) 0))) (if (%lt i 0) x (%slice t 0 i)))))
 (define (origin cx x) (let ((e (tab-get (%load cx ORIGIN) x))) (if e (%cdr e) x)))
@@ -252,7 +252,7 @@
 (define (bx cx w) (if (raw? cx w) (int-word cx w) w))
 (define (float-of cx w0)
   (let ((w (bx cx w0)))
-    (begin (check-of! cx (float? cx w) 2 w)
+    (begin (if (%load cx TYPED) 0 (check-of! cx (float? cx w) 2 w))
            (vl cx (list (quote bitcast) (quote f64) w)))))
 (define (float-word cx f) (vl cx (list (quote bitcast) (quote i64) f)))
 (define (object-of cx w0 kind code)
@@ -265,13 +265,20 @@
     (if e (let ((x (%car (%cdr e)))) (fact! cx (%load cx OBJS) x (%cons (%cdr (%cdr e)) (ptr-of cx x)))) 0)))
 (define (object-check cx w kind code)
   (let ((p (ptr-of cx w)))
-    (begin (check-of! cx (pointer-payload? cx p) code w)
-           (check-of! cx (ieq cx (vl cx (list (quote band) (header-of cx p) (k! (KIND-MASK)))) (k! kind)) code w)
+    (begin (if (%load cx TYPED) 0
+               (begin (check-of! cx (pointer-payload? cx p) code w)
+                      (check-of! cx (ieq cx (vl cx (list (quote band) (header-of cx p) (k! (KIND-MASK)))) (k! kind)) code w)))
            p)))
 (define (header-of cx p)
   (let ((e (tab-get (%load cx HDRS) p)))
     (if (if e (%cdr e) 0) (%cdr e) (let ((h (vl cx (list (quote load) (quote i64) (TRUSTED) p 0)))) (begin (fact! cx (%load cx HDRS) p h) h)))))
-(define (header-size cx p) (vl cx (list (quote band) (vl cx (list (quote ushr) (header-of cx p) (k! (HDR-SIZE-SHIFT)))) (k! (HDR-SIZE-MASK)))))
+(define (header-size cx p)
+  (let ((h (tab-get (%load cx HDRS) p)))
+    (if (if h (%cdr h) 0) (size-in cx (%cdr h)) (size-of-block cx p))))
+(define (size-of-block cx p)
+  (let ((e (tab-get (%load cx SIZES) p)))
+    (if (if e (%cdr e) 0) (%cdr e) (let ((n (vl cx (list (quote uload32) (TRUSTED) p (%div (HDR-SIZE-SHIFT) 8))))) (begin (fact! cx (%load cx SIZES) p n) n)))))
+(define (size-in cx h) (vl cx (list (quote band) (vl cx (list (quote ushr) h (k! (HDR-SIZE-SHIFT)))) (k! (HDR-SIZE-MASK)))))
 
 (define (state-word cx i) (vl cx (list (quote load) (quote i64) (TRUSTED) (list (quote %stt)) (%mul 8 i))))
 (define (UNTAG-INT) (%shl 1 (TAG-SHIFT)))
