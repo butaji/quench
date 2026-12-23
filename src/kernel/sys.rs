@@ -146,6 +146,7 @@ pub fn value(m: &Mem, a: &[W]) -> Result<W, Fault> { Ok(heap_read(m, kept(slot(m
 
 /// Keeps in a slot the next text that a program asks this compiler with, if there is one.
 pub fn asked(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) }; // the compiler ends with the program it works for
     let (mut from, mut n, mut b) = (std::io::stdin().lock(), [0; 8], Vec::new());
     let whole = from.read_exact(&mut n).is_ok() && { b.resize(usize::from_le_bytes(n), 0); from.read_exact(&mut b).is_ok() };
     keep(slot(m, a[0], "%sys-asked")?, String::from_utf8(b).unwrap_or_default());

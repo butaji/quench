@@ -93,7 +93,7 @@
 (define (loop-due heat p) (-> (Heat LoopSpot) int) (changes heat) (fills p)
   (let ((unit (%load p 2)))
     (begin (%store p 1 POLL)
-           (if (%null? unit) (settled-now heat)
-               (let ((u (unit))) (begin (%store p 2 (quote ())) (if (%null? u) 0 ((%load heat 0) u (fn (made) (if made (begin (%store p 0 ((%sys-link ""))) 0) 0))))))))))
+           (cond ((early? heat) 0) ((%null? unit) (settled-now heat)) (else
+               (let ((u (unit))) (begin (%store p 2 (quote ())) (if (%null? u) 0 ((%load heat 0) u (fn (made) (if made (begin (%store p 0 ((%sys-link ""))) 0) 0)))))))))))
 (define (js-loop sc s) (-> (Scope Tree) (-> () (-> (Env) Completion)))
   (let ((run (case (tag s) ((For) (for-again s sc)) ((While) (csk-while s sc (quote ()))) (else (csk-dowhile s sc (quote ())))))) (fn () run)))
