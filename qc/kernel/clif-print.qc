@@ -180,7 +180,7 @@
   (match e
     ((Lit v) (match v ((Word-of x) (if (mem? x (quote (#t #f))) 0 1)) ((Number i) (if (wide? i) 0 1)) ((Real _) 1) ((Nothing _) 1) ((Both _) 0)))
     (else 0)))
-(define (quoted-kind-e e) (match e ((Lit v) (match v ((Word-of s) (if (%eq? s (quote int)) (K-INT64) (kind-code s))) (else 0))) (else 0)))
+(define (quoted-kind-e e) (match e ((Lit v) (match v ((Word-of s) (if (%eq? s (quote int)) (K-INT64) (kind-code s))) ((Number i) i) (else 0))) (else 0)))
 (define (noalloc-fn? cx x) (quiet? (%load cx FACTS) x))
 (define (op-collects? h) (if (quiet-op? h) 0 1))
 (sig direct-code (-> (PCx Expr int) (or sym (lits 0))))
