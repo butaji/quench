@@ -1,0 +1,349 @@
+{
+ "promos": [
+  {
+   "kind": "bogo",
+   "sku": "SOCK"
+  },
+  {
+   "kind": "percent",
+   "tag": "summer",
+   "off": 20
+  },
+  {
+   "kind": "tier",
+   "steps": [
+    {
+     "over": 10000,
+     "off": 500
+    },
+    {
+     "over": 20000,
+     "off": 1500
+    }
+   ]
+  },
+  {
+   "kind": "ship",
+   "over": 5000,
+   "fee": 499
+  }
+ ],
+ "carts": {
+  "cart0": [
+   {
+    "sku": "SHOE",
+    "qty": 3,
+    "price": 1848,
+    "tags": [
+     "summer",
+     "new"
+    ]
+   }
+  ],
+  "cart1": [
+   {
+    "sku": "SHIRT",
+    "qty": 4,
+    "price": 3556,
+    "tags": [
+     "summer",
+     "new"
+    ]
+   },
+   {
+    "sku": "HAT",
+    "qty": 3,
+    "price": 1258,
+    "tags": [
+     "summer",
+     "new"
+    ]
+   }
+  ],
+  "cart2": [
+   {
+    "sku": "SOCK",
+    "qty": 1,
+    "price": 5593,
+    "tags": [
+     "summer"
+    ]
+   },
+   {
+    "sku": "SHIRT",
+    "qty": 3,
+    "price": 2525,
+    "tags": [
+     "summer",
+     "new"
+    ]
+   },
+   {
+    "sku": "SOCK",
+    "qty": 4,
+    "price": 923,
+    "tags": [
+     "summer"
+    ]
+   }
+  ],
+  "cart3": [
+   {
+    "sku": "SHOE",
+    "qty": 2,
+    "price": 1060,
+    "tags": [
+     "summer"
+    ]
+   },
+   {
+    "sku": "SHIRT",
+    "qty": 3,
+    "price": 778,
+    "tags": [
+     "summer"
+    ]
+   },
+   {
+    "sku": "SHIRT",
+    "qty": 2,
+    "price": 2304,
+    "tags": [
+     "summer"
+    ]
+   },
+   {
+    "sku": "SOCK",
+    "qty": 1,
+    "price": 2127,
+    "tags": [
+     "summer"
+    ]
+   }
+  ],
+  "cart4": [
+   {
+    "sku": "SOCK",
+    "qty": 1,
+    "price": 1302,
+    "tags": []
+   },
+   {
+    "sku": "SHOE",
+    "qty": 4,
+    "price": 2069,
+    "tags": [
+     "summer",
+     "new"
+    ]
+   },
+   {
+    "sku": "SHIRT",
+    "qty": 2,
+    "price": 558,
+    "tags": [
+     "summer",
+     "new"
+    ]
+   }
+  ],
+  "cart5": [
+   {
+    "sku": "SHOE",
+    "qty": 2,
+    "price": 2657,
+    "tags": []
+   },
+   {
+    "sku": "SOCK",
+    "qty": 4,
+    "price": 578,
+    "tags": [
+     "summer",
+     "new"
+    ]
+   },
+   {
+    "sku": "SHIRT",
+    "qty": 2,
+    "price": 3112,
+    "tags": [
+     "summer",
+     "new"
+    ]
+   },
+   {
+    "sku": "SHIRT",
+    "qty": 1,
+    "price": 1479,
+    "tags": [
+     "summer",
+     "new"
+    ]
+   }
+  ],
+  "cart6": [
+   {
+    "sku": "SHOE",
+    "qty": 1,
+    "price": 5429,
+    "tags": []
+   },
+   {
+    "sku": "SHOE",
+    "qty": 2,
+    "price": 4072,
+    "tags": [
+     "summer",
+     "new"
+    ]
+   }
+  ],
+  "cart7": [
+   {
+    "sku": "SHOE",
+    "qty": 3,
+    "price": 2059,
+    "tags": [
+     "summer"
+    ]
+   }
+  ],
+  "cart8": [
+   {
+    "sku": "SHOE",
+    "qty": 2,
+    "price": 4902,
+    "tags": []
+   },
+   {
+    "sku": "SOCK",
+    "qty": 1,
+    "price": 3468,
+    "tags": []
+   },
+   {
+    "sku": "SHOE",
+    "qty": 4,
+    "price": 2292,
+    "tags": [
+     "summer"
+    ]
+   },
+   {
+    "sku": "SOCK",
+    "qty": 1,
+    "price": 550,
+    "tags": []
+   }
+  ],
+  "cart9": [
+   {
+    "sku": "HAT",
+    "qty": 3,
+    "price": 545,
+    "tags": [
+     "summer"
+    ]
+   }
+  ],
+  "cart10": [
+   {
+    "sku": "SHOE",
+    "qty": 3,
+    "price": 2728,
+    "tags": [
+     "summer",
+     "new"
+    ]
+   }
+  ],
+  "cart11": [
+   {
+    "sku": "HAT",
+    "qty": 2,
+    "price": 5217,
+    "tags": [
+     "summer"
+    ]
+   }
+  ],
+  "cart12": [
+   {
+    "sku": "SHIRT",
+    "qty": 2,
+    "price": 5549,
+    "tags": [
+     "summer"
+    ]
+   },
+   {
+    "sku": "SOCK",
+    "qty": 2,
+    "price": 3467,
+    "tags": []
+   },
+   {
+    "sku": "HAT",
+    "qty": 1,
+    "price": 4187,
+    "tags": [
+     "summer"
+    ]
+   },
+   {
+    "sku": "SOCK",
+    "qty": 1,
+    "price": 4813,
+    "tags": [
+     "summer"
+    ]
+   }
+  ],
+  "cart13": [
+   {
+    "sku": "HAT",
+    "qty": 3,
+    "price": 4281,
+    "tags": []
+   },
+   {
+    "sku": "HAT",
+    "qty": 2,
+    "price": 2898,
+    "tags": []
+   }
+  ],
+  "cart14": [
+   {
+    "sku": "SHOE",
+    "qty": 1,
+    "price": 5151,
+    "tags": []
+   },
+   {
+    "sku": "SHIRT",
+    "qty": 3,
+    "price": 2157,
+    "tags": []
+   },
+   {
+    "sku": "SHIRT",
+    "qty": 1,
+    "price": 894,
+    "tags": [
+     "summer"
+    ]
+   },
+   {
+    "sku": "SHOE",
+    "qty": 2,
+    "price": 1326,
+    "tags": [
+     "summer",
+     "new"
+    ]
+   }
+  ]
+ }
+}
