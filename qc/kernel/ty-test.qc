@@ -8,7 +8,12 @@
 (sig when-is (-> (truth Type) (seq Type)))
 (define (when-is ok l) (if ok (list1 l) (quote ())))
 (sig passed-one! (-> (State Type Test) (seq Type)))
-(define (passed-one! st l t)
+(define (passed-one! st l t) (match l ((Given _ x _) (given-passed! st l x t)) (else (passed-plain! st l t))))
+(sig given-passed! (-> (State Type sym Test) (seq Type)))
+(define (given-passed! st l x t)
+  (match t ((IsKind _ m) (when-is (not (%eq (%and m 56) 0)) l)) ((IsLit _ _) (quote ())) ((Falsy _) (quote ())) ((IsOwn _) (quote ())) ((IsCopy _) (list1 (given! st x #f))) (else (list1 l))))
+(sig passed-plain! (-> (State Type Test) (seq Type)))
+(define (passed-plain! st l t)
   (match t
     ((IsKind _ m) (kind-passed! st l m (%and (mask-of l) m)))
     ((IsLit _ v) (match l ((Const _ w) (when-is (same-lit? v w) l)) ((But _ _) (if (takes-lit? l v) (list1 (const! st v)) (quote ()))) (else (if (open-of? l (lit-mask v)) (list1 (const! st v)) (quote ())))))

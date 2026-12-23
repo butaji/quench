@@ -31,7 +31,7 @@
 (sig realm-array-fns! (-> (Realm JSObject JSObject) int))
 (changes realm-array-fns! r)
 (define (realm-array-fns! r nx vals) (begin (%store r (R-ARRNEXT) nx) (%store r (R-ARRVALS) vals) 0))
-(sig object-from (-> ((or JSObject Sentinel nil)) JSObject))
+(sig object-from (-> ((or JSObject Sentinel nil)) (new JSObject)))
 (define (object-from proto) (mkobj proto (quote object) (quote ())))
 (sig object-proto (-> () JSObject))
 (define (object-proto) (let ((o (object-from NULL))) (begin (%store o 6 9) o)))

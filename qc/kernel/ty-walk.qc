@@ -137,7 +137,7 @@
       (let ((ts (map (fn (a) (type-of-expr! st a env facts)) es)))
         (if (%null? ts) (if (%eq? op (quote %seg-ask)) (%load st S-BOUND) (row-type! st e op ts es env))
             (let ((t (%car ts)) (more (%cdr ts)))
-              (if (%null? more) (case op ((%alloc) (let ((b (block-made! st e op t es env))) (begin (if (lit? (first-of es) 0) 0 (zero-at! st b -1 e)) b))) ((%peek) (begin (row-type! st e op ts es env) (word-gives! st (state-word st (first-of es) env)))) ((%copy) t) (else (row-type! st e op ts es env)))
+              (if (%null? more) (case op ((%alloc) (let ((b (block-made! st e op t es env))) (begin (if (lit? (first-of es) 0) 0 (zero-at! st b -1 e)) b))) ((%peek) (begin (row-type! st e op ts es env) (word-gives! st (state-word st (first-of es) env)))) ((%copy) (let ((v (var! st (quote copy)))) (begin (below! st t (Tested (fresh) (test! st (quote copy) (fn (i) (IsCopy i))) v)) v))) (else (row-type! st e op ts es env)))
                   (case op
                     ((%poke) (begin (word-fits! st e (state-word st (first-of es) env) (%car more)) (row-type! st e op ts es env)))
                     ((%cons) (cell! st t (%car more)))
