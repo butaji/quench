@@ -296,7 +296,7 @@
 (sig cx-tail-method (-> (Expr sym (seq Expr) int Scope) Act))
 (sig cx-raise (-> (sym) Act))
 (sig settled (-> (Done) Done))
-(sig site-at (-> (int Expr Scope) Site))
+(sig site-at (-> (int Expr Scope) Level))
 (sig pos-at (-> (int Scope) Pos))
 (sig callee-rec (-> (Expr Scope) Called))
 (sig name-rec (-> (sym Scope) Called))
