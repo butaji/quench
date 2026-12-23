@@ -437,9 +437,7 @@ const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
 // What a segment really touches: its top frame, its first roots page and the stack pages a body uses.
 const SEG_TOUCH: u64 = super::mem::layout("SEG-TOUCH");
 
-#[derive(Clone, Copy)]
-enum Out { Run, Value(u64), Suspend(u64, u64) }
-struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W), f: u64, out: Out, k: u64, gcs: u64, queued: bool, marks: Vec<Mark> }
+struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W), f: u64, out: Option<(u64, u64)>, k: u64, gcs: u64, queued: bool, marks: Vec<Mark> }
 
 // All segment state of this thread in one record, reached without a borrow: a QC call made while
 // it is in use may switch segments, so no access lives across apply1 or seg_switch.
@@ -515,12 +513,11 @@ fn apply1(f: u64, x: u64) -> u64 {
 extern "C" fn seg_main() -> ! {
     let id = seg_cur();
     let r = apply1(seg_with(id, |s| s.f), W::NIL.0);
-    seg_leave(id, Out::Value(r))
+    seg_leave(id, r)
 }
 
-fn seg_leave(id: usize, out: Out) -> ! {
-    let to = seg_with(id, |s| { s.out = out; s.parent_sp });
-    unsafe { seg_switch(&mut 0u64, to, 0) };
+fn seg_leave(id: usize, r: u64) -> ! {
+    unsafe { seg_switch(&mut 0u64, seg_with(id, |s| s.parent_sp), r) };
     die("a finished segment was resumed")
 }
 
@@ -554,7 +551,7 @@ fn seg_new(f: u64) -> usize {
             die("cannot map a stack segment")
         }
         unsafe { libc::mprotect(p, SEG_PAGE, libc::PROT_NONE); libc::mprotect(p.cast::<u8>().add(SEG_PAGE + SEG_REGS).cast(), SEG_PAGE, libc::PROT_NONE) };
-        let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: Out::Run, k: 0, gcs: 0, queued: false, marks: Vec::new() };
+        let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: None, k: 0, gcs: 0, queued: false, marks: Vec::new() };
         segs().all.push(seg);
         segs().all.len() - 1
     });
@@ -573,7 +570,7 @@ fn seg_init(id: usize, f: u64) {
     seg_with(id, |s| {
         let sp = seg_frame(((s.base + SEG_BYTES) & !15) as u64);
         let r = (s.base + SEG_PAGE + 16) as u64;
-        (s.sp, s.regs, s.f, s.out) = (sp as u64, (W::uint(r), W::uint(r + 8)), f, Out::Run);
+        (s.sp, s.regs, s.f, s.out) = (sp as u64, (W::uint(r), W::uint(r + 8)), f, None);
         s.marks.clear();
     });
 }
@@ -644,18 +641,15 @@ fn seg_enter(id: usize, v: u64) -> u64 {
     st.cur.push(id);
     std::mem::swap(&mut st.marks, &mut st.all[id].marks);
     let (save, to) = (&raw mut st.all[id].parent_sp, st.all[id].sp);
-    unsafe { seg_switch(save, to, v) };
+    let r = unsafe { seg_switch(save, to, v) };
     let st = segs();
     std::mem::swap(&mut st.marks, &mut st.all[id].marks);
     st.cur.pop();
     m.set_st(super::mem::S_REGS_LO, parent.0);
     m.set_st(super::mem::S_REGS_TOP, parent.1);
-    let out = seg_with(id, |s| { let o = s.out; s.out = Out::Run; o });
-    if !matches!(out, Out::Suspend(..)) { segs().free.push(id); seg_spent(u64::saturating_sub) }
-    match out {
-        Out::Value(r) => r,
-        Out::Suspend(g, k) => apply1(g, k),
-        Out::Run => die("segment left without a value"),
+    match seg_with(id, |s| s.out.take()) {
+        Some((g, k)) => apply1(g, k),
+        None => { segs().free.push(id); seg_spent(u64::saturating_sub); r }
     }
 }
 
@@ -673,7 +667,7 @@ pub fn seg_bind(v: W, f: W) -> W {
 // An exit gives g's value to the innermost mark of the running segment; with none it leaves the segment with it.
 pub fn seg_exit(g: W) -> ! {
     let r = apply1(g.0, W::NIL.0);
-    let Some(m) = segs().marks.pop() else { seg_leave(seg_cur(), Out::Value(r)) };
+    let Some(m) = segs().marks.pop() else { seg_leave(seg_cur(), r) };
     mark_close(&m);
     unsafe { seg_switch(&mut 0u64, *(m.save as *const u64), r) };
     unreachable!()
@@ -687,7 +681,7 @@ pub fn seg_suspend(m: &Mem, g: W) -> Result<W, Fault> {
     super::mem::set(k, 2, regs.1);
     super::mem::set(k, 3, W::uint(id as u64));
     let gcs = m.st(super::mem::S_GCS).payload();
-    let (save, to, queued) = seg_with(id, |s| { s.regs = regs; s.out = Out::Suspend(g.0, k.0); s.k = k.0; s.gcs = gcs; (&mut s.sp as *mut u64, s.parent_sp, std::mem::replace(&mut s.queued, true)) });
+    let (save, to, queued) = seg_with(id, |s| { s.regs = regs; s.out = Some((g.0, k.0)); s.k = k.0; s.gcs = gcs; (&mut s.sp as *mut u64, s.parent_sp, std::mem::replace(&mut s.queued, true)) });
     if !queued { segs().susp.push(id) }
     Ok(W(unsafe { seg_switch(save, to, 0) }))
 }
