@@ -93,7 +93,7 @@
 (define (realm-mark r) (-> (Realm) sym) (if (%eq? r (home-realm)) (quote primary) (quote current)))
 (define (realm-here m) (-> (sym) Realm) (if (%eq? m (quote primary)) (home-realm) (cur-realm)))
 (define (inner-of sc) (-> (Scope) (seq WordSet)) (if (%null? sc) (quote ()) (match (%car sc) ((InnerNames t) (list1 t)) (else (inner-of (%cdr sc))))))
-(define (module-of sc) (-> (Scope) sym) (if (%null? sc) (%load (home-realm) (R-MAINPATH)) (match (%car sc) ((InModule p) p) (else (module-of (%cdr sc))))))
+(define (module-of sc) (-> (Scope) sym) (if (%null? sc) (run-path (run-program (seg-run-rec))) (match (%car sc) ((InModule p) p) (else (module-of (%cdr sc))))))
 (define (in-agen? sc) (-> (Scope) bool)
   (if (%null? sc) #f (case (flag-of (%car sc)) ((%agen) #t) ((%fn) #f) (else (in-agen? (%cdr sc))))))
 (define (fn-mark kind home sc) (-> (sym sym Scope) Scope) (flagged home (flagged (if (%eq? kind (quote agen)) (quote %agen) (quote %fn)) sc)))
