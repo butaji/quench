@@ -12,8 +12,6 @@
 (define (with-empty names) (%cons (%symcat (JONES-DIR) "00-empty") names))
 (define (JONES-JOBS names ext) (map (fn (n) (list (qx) (quote show) (quote jones) (%symcat n ext))) (with-empty names)))
 (define (TWIN-JOBS names) (map (fn (n) (job (quote qc) (quote qc) (%symcat n ".qc") (quote ()))) names))
-(sig work (-> (data) int))
-(sig tests (-> (data) int))
 (sig missing-cost (-> () JonesCost))
 (define (missing-cost) (JonesCost -1 -1 -1 -1))
 (sig cost-of (-> (Ran bool) JonesCost))
@@ -24,7 +22,7 @@
               (reference
                (if (if (%eq? (part-in t 0) (quote let)) (= (len (tail-in t 0)) 3) #f)
                    (let ((own (list (quote let) (keep (fn (b) (not (%eq? (part-in b 0) (quote append%)))) (part-in t 1)) (part-in t 2))))
-                     (JonesCost 0 0 (work own) (tests own)))
+                     (match (residual-cost own) ((ResidualCost w k) (JonesCost 0 0 w k))))
                    (missing-cost)))
               ((not (= (len (tail-in t 0)) 4)) (missing-cost))
               (else (let ((syntax (int-in (part-in t 0))) (body (int-in (part-in t 2))))
