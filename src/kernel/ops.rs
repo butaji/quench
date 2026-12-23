@@ -35,6 +35,13 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
         for i in 1..=n { mem::set(b, i, W::ZERO) }
         Ok(b)
     }),
+    ("%copy", 1, |m, a| {
+        let k = if m.is(a[0], K_STR) { K_STR } else { mem::kind_of(block(m, a[0])?) };
+        let n = mem::size_of(a[0]);
+        let b = m.alloc(k, n)?;
+        for i in 1..=n { mem::set(b, i, mem::get(a[0], i)) }
+        Ok(b)
+    }),
     ("%load", 2, |m, a| Ok(mem::get(a[0], cell(m, a[0], a[1])?))),
     ("%store", 3, |m, a| { mem::set(a[0], cell(m, a[0], a[1])?, a[2]); Ok(a[2]) }),
     ("%len", 1, |m, a| { block(m, a[0])?; Ok(W::uint(mem::size_of(a[0]) as u64)) }),
