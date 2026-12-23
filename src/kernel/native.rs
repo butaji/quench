@@ -3,7 +3,7 @@ use std::cell::Cell;
 
 use super::image::{Span, View};
 use super::mem::{Fault, Mem, W};
-use super::{LAYOUT, items, show, source, write};
+use super::{items, show, write};
 use crate::clif::{code, print};
 
 thread_local! {
@@ -113,30 +113,16 @@ fn shims() -> [(&'static str, usize); 10] {
     ]
 }
 
-fn layout_defines() -> Result<String, String> {
-    let mut out = String::new();
-    let m = Mem::new();
-    for bind in super::read(&m, LAYOUT.as_bytes())? {
-        let &[k, v] = &items(bind)[..] else { return Err(format!("layout: {}", write(bind))) };
-        out.push_str(&format!("(define ({}) {})\n", write(k), write(v)));
-    }
-    Ok(out)
-}
-
-fn lowering() -> Result<String, String> {
-    Ok(format!("(let ((expand {}\n)) (expand (quote ({}\n{}\n))))", source("qc/kernel/surface.qc")?, layout_defines()?, super::files("printer")?.iter().map(|f| source(f)).collect::<Result<String, _>>()?))
-}
-
 /// What the lowerer gives, as words of the scratch memory it was read into.
 struct Lowered { data: Vec<W>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: W, exports: Vec<W> }
 
-/// Lowers SRC, a whole program when WORLD is a list of imports; the result lives in the returned memory.
-fn lower_for(src: &[u8], state: u64, table: u64, world: W) -> Result<(Mem, Lowered), String> {
+/// Lowers SRC, a whole program when WORLD is a list of imports, with BY: the path of a lowerer image, or the lowering function's term to walk. The result lives in the returned memory.
+fn lower_for(src: &[u8], state: u64, table: u64, world: W, by: W) -> Result<(Mem, Lowered), String> {
     let whole = if super::pair(world) { std::str::from_utf8(src).map_err(|e| e.to_string())?.to_string() } else { whole_program(src)? };
     let whole = if world == W::NIL { whole } else { format!("(world {} {whole}\n)", write(world)) };
-    let text = match lowerer()? {
-        Some(image) => lower_native(&image, &whole, state, table)?,
-        None => format!("(quote {})", super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table} \"\"))", super::run_source(lowering()?.as_bytes(), show)?).as_bytes(), write)?),
+    let text = match super::name(by) {
+        Some(image) => lower_native(image.as_ref(), &whole, state, table)?,
+        None => format!("(quote {})", super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table} \"\"))", write(by)).as_bytes(), write)?),
     };
     let m = Mem::new();
     let Some(out) = super::read(&m, text.as_bytes())?.last().map(|&q| super::car(super::cdr(q))) else { return Err("clif: the lowerer wrote nothing".into()) };
@@ -148,36 +134,6 @@ fn whole_program(src: &[u8]) -> Result<String, String> {
     let m = Mem::new();
     let [whole] = super::read(&m, super::whole(src)?.as_bytes())?[..] else { return Err("a program is one expression".into()) };
     Ok(write(whole))
-}
-
-/// Names a host image by its source and the lowerer that prints it.
-pub fn host_key(src: &str) -> Result<u64, String> {
-    Ok(std::hash::BuildHasher::hash_one(&super::Fixed::default(), (src, lowerer()?)))
-}
-
-/// The lowerer image of the current printer, printed by the newest lowerer this quench made
-/// before (the walker prints only the first), so a printer edit relowers what it changed.
-fn lowerer() -> Result<Option<std::path::PathBuf>, String> {
-    thread_local! { static MAKING: std::cell::RefCell<Option<Option<std::path::PathBuf>>> = const { std::cell::RefCell::new(None) }; }
-    if let Some(by) = MAKING.with_borrow(|m| m.clone()) { return Ok(by) }
-    let expansion = lowering()?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let made_by = format!("qx-lower.{:08x}-", std::hash::BuildHasher::hash_one(&super::Fixed::default(), std::fs::metadata(&exe).and_then(|m| m.modified()).ok()) as u32);
-    let path = exe.with_file_name(format!("{made_by}{:016x}.img", std::hash::BuildHasher::hash_one(&super::Fixed::default(), (&expansion, super::prelude()?))));
-    if !path.exists() {
-        let dir = std::fs::read_dir(exe.with_file_name("")).map_err(|e| e.to_string())?;
-        let by = dir.flatten().filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(&made_by) && n.ends_with(".img")))
-            .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok()).map(|e| e.path());
-        let text = super::run_source(expansion.as_bytes(), show)?;
-        let arg = |i: usize| format!("(%car {})", (0..i).fold("(%cdr (%sys-args))".to_string(), |a, _| format!("(%cdr {a})")));
-        let program = format!("(let ((lower {text}) (room (heap-budget! 268435456))) (%sys-write {} (%sys-show (%cons (quote quote) (%cons (lower (%car (%sys-parse (%sys-read {}))) (%car (%sys-parse {})) (%car (%sys-parse {})) (%car (%sys-args))) (quote ()))))))", arg(3), arg(0), arg(1), arg(2));
-        MAKING.set(Some(by));
-        let made = image(program.as_bytes(), W::NIL);
-        MAKING.set(None);
-        let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-        let (bytes, map, _) = made?; std::fs::write(&tmp, bytes).and_then(|()| std::fs::write(path.with_extension("img.map"), map)).and_then(|()| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())?;
-    }
-    Ok(Some(path))
 }
 
 fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) -> Result<String, String> {
@@ -208,9 +164,9 @@ fn decode(out: W) -> Result<Lowered, String> {
     Ok(Lowered { data: items(data), codes, syms, unit, exports: exports.first().map_or_else(Vec::new, |&e| items(e)) })
 }
 
-pub fn lower(src: &[u8]) -> Result<String, String> {
+pub fn lower(src: &[u8], by: W) -> Result<String, String> {
     let m = Mem::new();
-    Ok(write(lower_for(src, m.state_addr(), m.static_next(), W::NIL)?.1.unit))
+    Ok(write(lower_for(src, m.state_addr(), m.static_next(), W::NIL, by)?.1.unit))
 }
 
 const CODE_BASE: u64 = 0x5000_0000_0000;
@@ -272,9 +228,8 @@ fn op_at(name: u64) -> u16 {
     OPS.with_borrow(|o| o[..o.partition_point(|t| t.0 < name)].last().map_or(0, |t| u16::from_le_bytes(t.1[((name - t.0) / 8 - 1) as usize])))
 }
 
-/// WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` or `typed` for a runtime that programs link to, whose image holds what its definitions made, or (IMPORTS CODE STATICS KEY) for a program linked to a runtime.
-pub fn image(src: &[u8], world: W) -> Result<(Vec<u8>, String, String), String> {
-    lowerer()?;
+/// BY lowers SRC, as `lower_for` takes it. WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` or `typed` for a runtime that programs link to, whose image holds what its definitions made, or (IMPORTS CODE STATICS KEY) for a program linked to a runtime.
+pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), String> {
     let host = super::name(world) == Some("host");
     let base = if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
     let m = Mem::at(base + STATICS_AFTER);
@@ -284,7 +239,7 @@ pub fn image(src: &[u8], world: W) -> Result<(Vec<u8>, String, String), String> 
         _ => (world, base, 0),
     };
     let at = m.static_next();
-    let (_scratch, low) = lower_for(src, m.state_addr(), at, imports)?;
+    let (_scratch, low) = lower_for(src, m.state_addr(), at, imports, by)?;
     let (mut map, mut rows, mut ids) = (String::new(), Vec::new(), Vec::new());
     let code = crate::clif::image::emit(code_base as usize, ENTRIES, |arena| {
         let placed = place(&m, &low, arena, Some(std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("qx-fn")))?;
