@@ -30,7 +30,7 @@ RUSTC_BOOTSTRAP = "1"
 linker = "aarch64-linux-gnu-gcc"
 
 [target.'cfg(target_os = "linux")']
-rustflags = ["-Z", "plt=yes"]
+rustflags = ["-Z", "plt=yes", "-Z", "threads=4"]
 
 # Nothing unwinds here (panic = "abort"), so libgcc's start code gets no function to register the unwind tables with: it would read all of them at every start.
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))']

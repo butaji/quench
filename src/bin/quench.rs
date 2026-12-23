@@ -6,15 +6,14 @@ use std::io::Write;
 use ql::kernel::{image, outcome};
 
 fn run(args: Vec<String>) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
     // `quench aot` writes a quench that holds one program, whatever its arguments; the empty name asks its runtime for the program packed behind it.
-    if let Some(span) = image::program(&exe, "*")? {
+    if let Some(span) = image::program("*")? {
         return ql::kernel::native::run_image(span, [&args[..1], &[String::new()], &args[1..]].concat(), outcome).map(|said| print!("{said}"));
     }
     let rest = match args.get(1..).unwrap_or_default() { [m, rest @ ..] if m == "--no-jit" => rest, all => all };
     let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.first() }.ok_or("usage: quench [--no-jit] FILE [ARGS...]")?;
     let ext = file.rsplit_once('.').map_or(file.as_str(), |(_, e)| e);
-    let (span, args) = match image::program(&exe, ext)? {
+    let (span, args) = match image::program(ext)? {
         None if ext == "img" => (image::Span::whole(file)?, args[1..].to_vec()),
         found => (found.ok_or_else(|| format!("this quench has no program for .{ext} files"))?, args),
     };

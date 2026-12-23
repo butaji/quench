@@ -85,7 +85,7 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     ("%null?", 1, |_, a| Ok(W::bool(a[0] == W::NIL))),
     ("%write", 2, |m, a| { if int(m, a[0])? == 2 { eprintln!("{}", show(a[1])) } else { println!("{}", show(a[1])) } Ok(W::ZERO) }),
     ("%exit", 1, |m, a| { let _ = std::io::stdout().flush(); std::process::exit(int(m, a[0])? as i32) }),
-    ("%sys-read", 1, |m, a| std::fs::read(super::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_str(&b))),
+    ("%sys-read", 1, |m, a| super::image::read(&super::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_str(&b))),
     ("%sys-write", 2, |m, a| std::fs::write(super::sys::arg(a, 0), super::sys::bytes(m, a[1])).map_or_else(|e| m.alloc_str(e.to_string().as_bytes()), |()| Ok(W::ZERO))),
     ("%sys-list", 1, super::sys::list_dir),
     ("%sys-clock", 0, |m, _| m.mk_int(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64))),

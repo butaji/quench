@@ -1,4 +1,3 @@
-(define (no-shebang s) (if (%eq? (%symbyte s 0) 35) (let ((j (%find s (%symbytes (quote (10))) 0))) (%slice s (if (%lt j 0) (%byte-len s) j) (%byte-len s))) s))
 (define (quench-lua st parse) (asked (fn (policy args) (lua-args st policy parse args))))
 (define (lua-args st policy parse args)
   (if (%null? args) (%cons (quote error) "usage: quench FILE.lua [ARGS...]")

@@ -1,5 +1,4 @@
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::ops::Deref;
 use std::os::unix::io::AsRawFd;
 
@@ -14,29 +13,36 @@ pub struct Span {
     pub len: u64,
 }
 
+/// The folder, as paths see it, of the programs packed in the running binary.
+pub const OWN: &str = "/proc/self/exe/";
+
+/// The bytes of the file at PATH, or of a program in OWN.
+pub fn read(path: &str) -> Result<Vec<u8>, String> {
+    if path.starts_with(OWN) { View::of(&Span::whole(path)?).map(|v| v.to_vec()) } else { std::fs::read(path).map_err(|e| format!("{path}: {e}")) }
+}
+
 impl Span {
     pub fn whole(path: &str) -> Result<Span, String> {
+        if let Some(name) = path.strip_prefix(OWN) {
+            return program(name)?.ok_or_else(|| format!("this quench was built without {name}"));
+        }
         let file = File::open(path).map_err(|e| format!("{path}: {e}"))?;
         let len = file.metadata().map_err(|e| e.to_string())?.len();
         Ok(Span { file, at: 0, len })
     }
 }
 
-/// Writes a quench binary: the seed, then one entry per program, an image and the images linked to it. A program's bytes start on a page boundary, so the loader maps them from the file. An empty-named pad entry before each program makes that possible.
+/// Writes a quench binary: SEED without the programs it holds, then one entry per program, an image and the images linked to it. Of a file that holds more images only the first counts. A program's bytes start on a page boundary, so the loader maps them from the file. An empty-named pad entry before each program makes that possible.
 pub fn pack(out: &str, seed: &str, programs: &[(String, Vec<String>)]) -> Result<(), String> {
     let mut bytes = std::fs::read(seed).map_err(|e| format!("{seed}: {e}"))?;
-    let start = bytes.len();
+    let start = packed(&bytes).unwrap_or(bytes.len());
+    bytes.truncate(start);
     for (ext, files) in programs {
-        let program = files.iter().map(|file| std::fs::read(file).map_err(|e| format!("{file}: {e}"))).collect::<Result<Vec<_>, _>>()?.concat();
-        let head = 1 + WORD + ext.len() + 1 + WORD;
-        let pad = (PAGE - (bytes.len() + head) % PAGE) % PAGE;
-        bytes.push(0);
-        bytes.extend_from_slice(&(pad as u64).to_le_bytes());
-        bytes.resize(bytes.len() + pad, 0);
-        bytes.extend_from_slice(ext.as_bytes());
-        bytes.push(0);
-        bytes.extend_from_slice(&(program.len() as u64).to_le_bytes());
-        bytes.extend_from_slice(&program);
+        let program = files.iter().map(|file| read(file).map(|mut b| { b.truncate(super::native::layout(&b).map_or(b.len(), |l| l[3])); b })).collect::<Result<Vec<_>, _>>()?.concat();
+        let at = bytes.len() + 1 + WORD + ext.len() + 1 + WORD;
+        for (name, body) in [("", vec![0; at.next_multiple_of(PAGE) - at]), (ext, program)] {
+            bytes.extend([name.as_bytes(), &[0], &(body.len() as u64).to_le_bytes(), &body].concat());
+        }
     }
     bytes.extend_from_slice(&((bytes.len() - start) as u64).to_le_bytes());
     bytes.extend_from_slice(MAGIC);
@@ -46,36 +52,26 @@ pub fn pack(out: &str, seed: &str, programs: &[(String, Vec<String>)]) -> Result
     std::fs::rename(&tmp, out).map_err(|e| format!("{out}: {e}"))
 }
 
-pub fn program(exe: &str, ext: &str) -> Result<Option<Span>, String> {
-    let mut f = std::fs::File::open(exe).map_err(|e| format!("{exe}: {e}"))?;
-    let mut tail = [0u8; 2 * WORD];
-    if f.seek(SeekFrom::End(-(2 * WORD as i64))).is_err() || f.read_exact(&mut tail).is_err() || &tail[WORD..] != MAGIC {
-        return Ok(None);
-    }
-    let mut left = u64::from_le_bytes(tail[..WORD].try_into().expect("a word"));
-    let end = f.stream_position().map_err(|e| e.to_string())?;
-    let start = end.checked_sub(tail.len() as u64).and_then(|at| at.checked_sub(left)).ok_or("image: invalid archive length")?;
-    f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
-    let mut f = BufReader::new(f);
-    while left > 0 {
-        let mut name = Vec::new();
-        (&mut f).take(left).read_until(0, &mut name).map_err(|e| e.to_string())?;
-        if name.pop() != Some(0) {
-            return Err("image: unterminated program name".into());
+/// Where the programs in a quench binary start.
+fn packed(all: &[u8]) -> Option<usize> {
+    let (rest, len) = all.strip_suffix(MAGIC)?.split_last_chunk::<WORD>()?;
+    rest.len().checked_sub(u64::from_le_bytes(*len) as usize)
+}
+
+/// The program of the running binary that EXT names.
+pub fn program(ext: &str) -> Result<Option<Span>, String> {
+    let all = Span::whole(&std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy())?;
+    let view = View::of(&all)?;
+    let Some(mut left) = packed(&view).map(|at| &view[at..view.len() - 2 * WORD]) else { return Ok(None) };
+    while let Some(n) = left.iter().position(|&b| b == 0) {
+        let (len, rest) = left[n + 1..].split_first_chunk::<WORD>().ok_or("image: a program without a length")?;
+        let (program, next) = rest.split_at_checked(u64::from_le_bytes(*len) as usize).ok_or("image: a program runs past the end")?;
+        if n > 0 && left[..n].split(|&b| b == b' ').any(|w| w == ext.as_bytes()) {
+            let at = program.as_ptr() as usize - view.as_ptr() as usize;
+            if at % PAGE != 0 { return Err("image: a program is not page aligned".into()) }
+            return Ok(Some(Span { file: all.file, at: at as u64, len: program.len() as u64 }));
         }
-        let mut word = [0u8; WORD];
-        f.read_exact(&mut word).map_err(|e| e.to_string())?;
-        let n = u64::from_le_bytes(word);
-        left = left.checked_sub(name.len() as u64 + 1 + WORD as u64)
-            .and_then(|remaining| remaining.checked_sub(n)).ok_or("image: a program runs past the end")?;
-        if !name.is_empty() && name.split(|&b| b == b' ').any(|w| w == ext.as_bytes()) {
-            let at = f.stream_position().map_err(|e| e.to_string())?;
-            if at % PAGE as u64 != 0 {
-                return Err("image: a program is not page aligned".into());
-            }
-            return Ok(Some(Span { file: f.into_inner(), at, len: n }));
-        }
-        f.seek(SeekFrom::Current(n as i64)).map_err(|e| e.to_string())?;
+        left = next;
     }
     Ok(None)
 }
@@ -98,13 +94,13 @@ impl View {
         Ok(View { p: p.cast(), map, len })
     }
 
-    /// The bytes, for as long as the mapping stands.
-    pub fn bytes<'a>(&self) -> &'a [u8] { unsafe { std::slice::from_raw_parts(self.p, self.len) } }
+    /// The bytes, mapped for as long as the process runs.
+    pub fn kept(self) -> &'static [u8] { let v = std::mem::ManuallyDrop::new(self); unsafe { std::slice::from_raw_parts(v.p, v.len) } }
 }
 
 impl Deref for View {
     type Target = [u8];
-    fn deref(&self) -> &[u8] { self.bytes() }
+    fn deref(&self) -> &[u8] { unsafe { std::slice::from_raw_parts(self.p, self.len) } }
 }
 
 impl Drop for View {
