@@ -147,9 +147,26 @@ fn flush_icache(addr: usize, len: usize) {
 #[cfg(not(target_arch = "aarch64"))]
 fn flush_icache(_addr: usize, _len: usize) {}
 
-fn compile_part(isa: &dyn cranelift_codegen::isa::TargetIsa, part: &[Built]) -> Result<Vec<(FuncId, Body)>, String> {
-    let mut ctx = Context::new();
-    part.iter().map(|f| { ctx.clear(); ctx.func = super::print::read(&f.text, isa.default_call_conv())?; Ok((f.id, stored(isa, &mut ctx, f)?)) }).collect()
+/// Reads and compiles FUNCS on N threads, the longest text first.
+fn compile_all(isa: &dyn cranelift_codegen::isa::TargetIsa, mut funcs: Vec<Built>, n: usize, mapped: bool) -> Result<Vec<(FuncId, Body)>, String> {
+    funcs.sort_by_key(|f| f.text.len());
+    let left = std::sync::Mutex::new(funcs);
+    let run = || {
+        let mut ctx = Context::new();
+        let take = || left.lock().ok()?.pop();
+        std::iter::from_fn(take).map(|f| {
+            ctx.clear();
+            ctx.func = super::print::read(&f.text, isa.default_call_conv())?;
+            if !mapped { ctx.func.srclocs.clear() }
+            Ok((f.id, stored(isa, &mut ctx, &f)?))
+        }).collect::<Result<Vec<_>, String>>()
+    };
+    let parts = std::thread::scope(|s| {
+        let others: Vec<_> = (1..n).map(|_| s.spawn(run)).collect();
+        let own = run();
+        others.into_iter().map(|p| p.join().map_err(|_| "clif: a compile thread panicked".to_string())?).chain([own]).collect::<Result<Vec<_>, _>>()
+    })?;
+    Ok(parts.into_iter().flatten().collect())
 }
 
 const KINDS: [Reloc; 6] = [Reloc::Abs8, Reloc::Abs4, Reloc::X86PCRel4, Reloc::X86CallPCRel4, Reloc::X86CallPLTRel4, Reloc::Arm64Call];
@@ -211,6 +228,8 @@ pub struct Unit {
     shims: Vec<(&'static str, usize)>,
     bodies: Vec<Option<Body>>,
     keep: Option<std::path::PathBuf>,
+    /// Whether the map of what each run of code does is wanted.
+    mapped: bool,
 }
 
 pub struct Linked {
@@ -225,8 +244,8 @@ impl Linked {
 }
 
 impl Unit {
-    pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>) -> Unit {
-        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), keep }
+    pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>, mapped: bool) -> Unit {
+        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), keep, mapped }
     }
     /// The file that keeps the body of a function with this text, if this unit keeps bodies.
     fn file(&self, text: &str) -> Option<std::path::PathBuf> {
@@ -252,14 +271,9 @@ impl Unit {
     }
 
     pub fn define_all(&mut self, funcs: Vec<Built>) -> Result<(), String> {
-        let n = if self.keep.is_some() { std::thread::available_parallelism().map_or(1, |n| n.get()) } else { 1 };
-        let chunk = funcs.len().div_ceil(n).max(1);
         let isa = &*self.isa;
-        let bodies: Vec<Vec<(FuncId, Body)>> = std::thread::scope(|s| {
-            let parts: Vec<_> = funcs.chunks(chunk).map(|part| s.spawn(move || compile_part(isa, part))).collect();
-            parts.into_iter().map(|p| p.join().map_err(|_| "clif: a compile thread panicked".to_string())?).collect::<Result<_, String>>()
-        })?;
-        for (id, body) in bodies.into_iter().flatten() {
+        let n = if self.keep.is_some() { std::thread::available_parallelism().map_or(1, |n| n.get()).min(funcs.len()) } else { 1 };
+        for (id, body) in compile_all(isa, funcs, n, self.mapped)? {
             self.bodies[id as usize] = Some(body);
         }
         Ok(())
