@@ -1,0 +1,77 @@
+[
+ {
+  "email": " ada@example.com",
+  "password": "correct horse 1",
+  "country": "GB",
+  "age": "36"
+ },
+ {
+  "email": "bo",
+  "password": "short1",
+  "country": "gb",
+  "age": 9
+ },
+ {
+  "email": "chen@example.com",
+  "password": "onlyletters",
+  "country": "CN"
+ },
+ "x",
+ {
+  "email": "dee@example.org",
+  "password": "abcdefgh12",
+  "country": "US",
+  "age": ""
+ },
+ {},
+ {
+  "email": " ada@example.com",
+  "password": "correct horse 1",
+  "country": "GB",
+  "age": "36"
+ },
+ {
+  "email": "bo",
+  "password": "short1",
+  "country": "gb",
+  "age": 9
+ },
+ {
+  "email": "chen@example.com",
+  "password": "onlyletters",
+  "country": "CN"
+ },
+ "x",
+ {
+  "email": "dee@example.org",
+  "password": "abcdefgh12",
+  "country": "US",
+  "age": ""
+ },
+ {},
+ {
+  "email": " ada@example.com",
+  "password": "correct horse 1",
+  "country": "GB",
+  "age": "36"
+ },
+ {
+  "email": "bo",
+  "password": "short1",
+  "country": "gb",
+  "age": 9
+ },
+ {
+  "email": "chen@example.com",
+  "password": "onlyletters",
+  "country": "CN"
+ },
+ "x",
+ {
+  "email": "dee@example.org",
+  "password": "abcdefgh12",
+  "country": "US",
+  "age": ""
+ },
+ {}
+]
