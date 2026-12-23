@@ -1,6 +1,6 @@
 (data WeakSlot (WeakNever) (WeakDeleted) (WeakLive (key any) (val any)))
 (define (WEAK-MIN-CAP) 4)
-(define (wsize b) (%and (%shr (%peek (%addr b)) HDR-SIZE-SHIFT) HDR-SIZE-MASK))
+(define (wsize b) (%and (%shr (%word (%addr b)) HDR-SIZE-SHIFT) HDR-SIZE-MASK))
 (define (wcap b) (%div (%sub (wsize b) 1) 2))
 (define (wword b i) (%peek (%add (%addr b) (%mul (%add i 1) WORD-BYTES))))
 (define (wpoke b i v) (%poke (%add (%addr b) (%mul (%add i 1) WORD-BYTES)) v))

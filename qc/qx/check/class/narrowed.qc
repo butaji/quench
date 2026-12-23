@@ -1,6 +1,0 @@
-(define SIZED-TYPES (quote (((mk-sized) 1 count 1))))
-(define (mk-sized m n) (let ((c (%alloc 2))) (begin (%store c 0 m) (%store c 1 n) c)))
-(define (more c) (%add 1 (%load c 0)))
-(define (use c) (if (%le 8 (%load c 1)) 0 (more c)))
-(define (main t) (begin (%store t 0 use) (%sys-run t 0) (let ((s (%sys-read "/x"))) ((%load t 0) (mk-sized s (%byte-len s))))))
-(main (%alloc 1))

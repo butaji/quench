@@ -10,7 +10,7 @@
 (define (keep-type! st k t) (keep-type NAMED k t))
 (sig plain-type (-> (State sym) (seq Type)))
 (define (plain-type st n)
-  (case n ((int) (list1 (kinds! st 1))) ((float) (list1 (kinds! st FLOAT-KIND))) ((sym str) (list1 (kinds! st 4))) ((nil) (list1 (kinds! st 64))) ((any top) (list1 (any! st))) ((atom) (list1 (open! st 8261))) ((scalar) (list1 (open! st 8257)))
+  (case n ((int) (list1 (kinds! st 1))) ((float) (list1 (kinds! st FLOAT-KIND))) ((sym str) (list1 (kinds! st 4))) ((nil) (list1 (kinds! st 64))) ((any top) (list1 (any! st))) ((atom) (list1 (open! st (%add 69 FLOAT-KIND)))) ((scalar) (list1 (open! st (%add 65 FLOAT-KIND))))
           ((block) (list1 (open! st 16))) ((list) (list1 (open! st 72))) ((never) (list1 (never! st))) (else (if (%eq? n (quote fn)) (list1 (open! st 32)) (quote ())))))
 (sig named-type! (-> (State sym) Type))
 (define (named-type! st n)
