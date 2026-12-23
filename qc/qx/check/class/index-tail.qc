@@ -1,0 +1,5 @@
+(data (Row bare) (InRow (words (block int (rest int)))))
+(sig second (-> (Row) int))
+(define (second p) (%load p 1))
+(define (main n) (second (%alloc 4)))
+(main 1)
