@@ -5,7 +5,8 @@ python3 bench/v8v7.py DIR ENGINE... [--only richards,splay] [--runs 3] [--limit 
 
 DIR holds the V8 v7 sources (base.js, richards.js, ...). ENGINE is NAME=COMMAND, e.g. qjs=/usr/bin/qjs.
   startup  process start until the first iteration can start (the program is loaded, ms, best of 5 x runs)
-  memory   peak RSS of the whole process while it scores (KiB, wait4's ru_maxrss, median)
+  memory   peak memory of the engine and every process it starts while it scores: the sum of their proportional
+           set sizes, read every 10 ms in runs of their own (KiB, median)
   score    the suite's own score of that benchmark (at least one second of runs, median)
 A benchmark is won when startup < 0.75 x, memory < 0.25 x and score > 2 x the best of the other engines.
 An engine that fails, or passes --limit seconds, gets the reason in place of the number.
@@ -23,17 +24,45 @@ SCORE = SAY + """BenchmarkSuite.RunSuites({
 """
 
 
-def once(command, limit):
-    """Runs one process: (milliseconds, peak KiB, output) or (None, None, reason)."""
+def tree_kib(pid):
+    """What the process and its descendants hold now: a page shared by n processes counts 1/n in each."""
+    pids, total = [pid], 0
+    for q in pids:
+        try:
+            for task in os.listdir(f"/proc/{q}/task"):
+                pids += [int(c) for c in Path(f"/proc/{q}/task/{task}/children").read_text().split()]
+            total += next(int(l.split()[1]) for l in open(f"/proc/{q}/smaps_rollup") if l.startswith("Pss:"))
+        except (OSError, StopIteration):
+            pass
+    return total
+
+
+def watch(pid, peak):
+    while (now := tree_kib(pid)) or not peak[0]:
+        peak[0] = max(peak[0], now)
+        if peak[1]:
+            return
+        time.sleep(0.01)
+
+
+def once(command, limit, weigh=False):
+    """Runs one program: (milliseconds, peak KiB if weighed, output) or (None, None, reason)."""
     with tempfile.TemporaryFile() as out:
         start = time.monotonic_ns()
         p = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT)
         late = threading.Event()
         timer = threading.Timer(limit, lambda: (late.set(), p.kill()))
         timer.start()
-        _, status, used = os.wait4(p.pid, 0)
+        peak = [0, False]
+        scale = threading.Thread(target=watch, args=(p.pid, peak))
+        if weigh:
+            scale.start()
+        _, status = os.waitpid(p.pid, 0)
         took = (time.monotonic_ns() - start) / 1e6
         timer.cancel()
+        if weigh:
+            peak[1] = True
+            scale.join()
         p.returncode = os.waitstatus_to_exitcode(status)
         out.seek(0)
         text = out.read().decode(errors="replace").strip()
@@ -41,7 +70,7 @@ def once(command, limit):
         return None, None, f">{limit}s"
     if p.returncode:
         return None, None, (text.splitlines() or [f"exit {p.returncode}"])[0][:60]
-    return took, used.ru_maxrss, text
+    return took, peak[0], text
 
 
 def measure(command, ready, score, runs, limit):
@@ -51,13 +80,13 @@ def measure(command, ready, score, runs, limit):
     row["startup"] = bad[0][:60] if bad else min(t[0] for t in times)
     scores, peaks = [], []
     for _ in range(runs):
-        _, peak, text = once(command + [score], limit)
+        _, _, text = once(command + [score], limit)
         said = [line for line in text.splitlines() if line.startswith("SCORE ")]
         if not said or "ERROR" in text:
             row["score"] = row["memory"] = text.splitlines()[0][:60] if text else "no score"
             return row
         scores.append(float(said[0].split()[1]))
-        peaks.append(peak)
+        peaks.append(once(command + [score], limit, weigh=True)[1] or 0)
     row["score"], row["memory"] = statistics.median(scores), statistics.median(peaks)
     return row
 
