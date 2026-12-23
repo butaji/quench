@@ -41,7 +41,7 @@
   (let* ((cx (later-cx info)) (from (later-from at)) (whole (%and bits (WHOLE)))
          (src (src-with text (if whole (quote whole) (quote js)) (if (%and cx (HTML)) 1 0)
                 (lines-within text from (later-line info) (later-lines info) (if whole (quote ()) (block-from (nest-tails nests (%add from (later-size at)))))))))
-    (Script (%car (body-until (%or whole (%and cx (CX-ALL))) (lx-skip src from 0 from) (quote }))) 0)))
+    (Script (typed-body (%car (body-until (%or whole (%and cx (CX-ALL))) (lx-skip src from 0 from) (quote }))) #f (if (%eq whole 0) #f (float-text? text from (%add from (later-size at))))) 0)))
 (define (stays? names arrow) (-> (NameSet int) truth)
   (if (nm-has? names "%eval") #t (if (nm-has? names "%super") #t (if (if arrow (if (nm-has? names "%meta") #t (nm-has? names "%arguments")) #f) #t (any-private? names)))))
 (define (any-private? t) (-> (NameSet) truth)
