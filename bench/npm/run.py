@@ -5,7 +5,7 @@ python3 bench/npm/run.py [--quench PATH] [--json FILE] [CASE...]
 
 Quench is scored in both modes: default and --no-jit. First: npm ci --prefix bench/npm --ignore-scripts. A case wins when its result matches and, against the better peer:
 startup (whole process, loading only) < 0.75x, peak RSS (whole process, same fixed work) < 0.25x and
-time per pass < 0.5x (2x as fast). Memory is the process's own VmHWM, read as it exits. Two cases run at once, so leave the
+time per pass < 0.5x (2x as fast). Memory is VmHWM, read as the process exits, with the processes it started. Two cases run at once, so leave the
 machine otherwise idle; --alone runs one at a time for numbers to publish.
 Every engine gets about SECONDS of passes, so slow engines do fewer passes; memory uses FIXED passes in all.
 """
@@ -23,6 +23,15 @@ def ptrace(request, pid, data=0):
     if libc.ptrace(request, pid, None, data) < 0: raise OSError(ctypes.get_errno(), "ptrace")
 
 
+def peak_of(pid):
+    """VmHWM of a process and of every process it started that is still there (Quench compiles in a second one)."""
+    try: kids = open(f"/proc/{pid}/task/{pid}/children").read().split()
+    except OSError: kids = []
+    try: own = next((int(l.split()[1]) for l in open(f"/proc/{pid}/status") if l.startswith("VmHWM")), 0)
+    except OSError: own = 0
+    return own + sum(peak_of(k) for k in kids)
+
+
 def run(cmd, memory=False):
     """(ms, peak KB or None, last line) of one fresh process.
 
@@ -38,7 +47,7 @@ def run(cmd, memory=False):
             pid, status = os.waitpid(p.pid, os.WNOHANG)
             if pid and os.WIFSTOPPED(status):
                 if status >> 8 == signal.SIGTRAP | 6 << 8:
-                    peak = next(int(l.split()[1]) for l in open(f"/proc/{pid}/status") if l.startswith("VmHWM"))
+                    peak = peak_of(pid)
                     ptrace(CONT, pid)
                 else: ptrace(CONT, pid, os.WSTOPSIG(status))
                 continue

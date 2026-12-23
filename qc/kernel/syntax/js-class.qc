@@ -36,7 +36,7 @@
 (define (class-finish-in a name super ctor mems u)
   (let ((derived (if (%null? super) 0 1)))
     (if (cls-bad-members? mems ctor derived) (unexpected)
-        (Class name super ctor mems (cls-privs mems) (text-in (tsrc u) a (tend u))))))
+        (Class name super ctor mems (cls-privs mems) (cut-in (tsrc u) a (tend u))))))
 (sig text-expr (-> (sym) Expr))
 (define (text-expr s) (Text s))
 (sig cls-reserved-name? (-> ((or nil Word)) int))

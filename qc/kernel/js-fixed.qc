@@ -73,7 +73,7 @@
 (sig lean-here (-> (Scope) (or Fixed nil)))
 (define (lean-here sc) (if (%null? sc) (quote ()) (match (%car sc) ((LeanAt f) f) (else (quote ())))))
 (sig no-heat? (-> (Scope) Truth))
-(define (no-heat? sc) (let ((hot (heated sc))) (if (%null? hot) #t (match hot ((Heated heat) (%null? heat)) (else #t)))))
+(define (no-heat? sc) (let ((hot (heated sc))) (if (%null? hot) #t (match hot ((Heated _ hot? _) (not hot?)) (else #t)))))
 (sig fixed-fns (-> ((seq Tree) (seq sym) Scope) (seq Fixed)))
 (define (fixed-fns ss held sc)
   (if (no-heat? sc) (let ((ds (keep fixed-decl? ss)) (twice (repeated (fn-decl-names ss) (nm-set-of (quote ())) (nm-set-of (quote ())))) (places (place-names held 0 (quote ()))))

@@ -25,8 +25,9 @@
   ((InnerNames = inner) (names WordSet))
   ((InModule = module) (path sym))
   ((OfRealm = realm) (mark sym))
-  ((Heated = heated) (heat (or Heat nil))))
+  ((Heated = heated) (heat (or Heat nil)) (hot Truth) (makes Makes)))
 (data (Scope bare) (ScopeOf (v (seq ScopeItem))))
+(data Makes (Makes (make (-> (sym sym (seq Tree) Tree Truth (or sym nil) Scope) Routine)) (ctor (-> (sym (seq Tree) (seq Tree) Scope) (-> (Env JSObject) JSFn)))))
 
 (define E-OUTER 0) (define E-TOP 1) (define NO-SLOT -1)
 (sig tops-of (-> (Rows (seq Entry)) Tops))
