@@ -59,7 +59,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%symbytes", |m, a| m.alloc_str(&bytes_text(m, a[0])?)),
     ("%symbyte", |m, a| { let i = usize::try_from(int(m, a[1])?).unwrap_or(usize::MAX); Ok(W::small(sym(m, a[0])?.get(i).map_or(-1, |&b| i64::from(b))).unwrap_or(W::ZERO)) }),
     ("%find", |m, a| { let (s, n) = (sym(m, a[0])?, sym(m, a[1])?); let from = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len());
-        Ok(W::small(s[from..].windows(n.len().max(1)).position(|w| w == n).map_or(-1, |i| (i + from) as i64)).unwrap_or(W::ZERO)) }),
+        Ok(W::small(s[from..].windows(n.len().max(1)).position(|w| w.first() == n.first() && w == n).map_or(-1, |i| (i + from) as i64)).unwrap_or(W::ZERO)) }),
     ("%slice", |m, a| { let s = sym(m, a[0])?; let j = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len()); let i = usize::try_from(int(m, a[1])?).unwrap_or(0).min(j);
         m.alloc_str(&s[i..j]).map(|w| ascii_if(w, ascii(m, a[0]))) }),
     ("%byte-len", |m, a| Ok(W::uint(sym(m, a[0])?.len() as u64))),
