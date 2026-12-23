@@ -44,14 +44,14 @@
   (cond ((%null? t) (quote ())) ((%eq? (tag t) (quote Arrow)) (list sc kind home (kids t 1) (arrow-body t) (flag? (kid t 3)) name)) (else (list sc kind home (kids t 2) (kid t 3) #f name))))
 (define (js-unit sc kind home params body expr? name) (-> (Scope sym sym (seq Tree) Tree Truth (or sym nil)) (-> (Routine) Routine))
   (let* ((made ((cfn kind home params body expr? name sc) (quote ()))) (mk (if (wrapped? kind sc) made (settling made)))) (fn (cold) mk)))
-(data (LoopSpot state) (LoopSpot (run (or nil (-> (Env) Completion))) (left int) (unit (or nil (-> () (seq any))))))
+(data (LoopSpot state) (LoopSpot (run (or nil (-> (Env) Completion))) (left int) (unit (or nil (-> () (seq any)))) (polls int)))
 (define (loop-hot s sc labels plain round) (-> (Tree Scope (seq sym) (-> (Env) Completion) (-> (Env (-> (Env) Completion)) Completion)) (-> (Env) Completion))
   (let ((hot (heated sc)))
     (if (if (%null? hot) #t (pair? labels)) plain
         (match hot
           ((Heated heat types)
            (if (if (%null? heat) #t (tree-any? pause-node? (list1 s))) plain
-               (let ((text (node-text s))) (spun heat (LoopSpot (quote ()) (%mul 2 (calls-of heat)) (fn () (loop-unit (if (%null? text) text (own-node text (eval-goal sc types) LOOP-WAYS)) (cold-sc sc)))) round))))
+               (let ((text (node-text s))) (spun heat (LoopSpot (quote ()) (%mul 2 (calls-of heat)) (fn () (loop-unit (if (%null? text) text (own-node text (eval-goal sc types) LOOP-WAYS)) (cold-sc sc))) 0) round))))
           (else plain)))))
 (define (pause-node? n) (if (tree-node? n) (case (tag n) ((Yield Await ForOf) #t) (else #f)) #f))
 (define (loop-unit t sc) (-> ((or Tree nil) Scope) (seq any))
@@ -64,8 +64,8 @@
                     (run env)))))) go))
 (define (loop-due heat p) (-> (Heat LoopSpot) int) (changes heat) (fills p)
   (let ((unit (%load p 2)))
-    (begin (%store p 1 POLL)
+    (begin (%store p 1 POLL) (%store p 3 (%add (%load p 3) 1))
            (if (%null? unit) (settled-now heat)
-               (let ((u (unit))) (begin (%store p 2 (quote ())) (if (%null? u) 0 ((%load heat 0) u (fn (made) (if made (begin (%store p 0 ((%sys-link ""))) 0) 0))))))))))
+               (begin (%store p 2 (quote ())) ((%load heat 0) (Ask unit (fn () (%sub (%mul POLL (%load p 3)) (%load p 1))) (fn (made) (if made (begin (%store p 0 ((%sys-link ""))) 0) 0)))))))))
 (define (js-loop sc s) (-> (Scope Tree) (-> () (-> (Env) Completion)))
   (let ((run (case (tag s) ((For) (for-again s sc)) ((While) (csk-while s sc (quote ()))) (else (csk-dowhile s sc (quote ())))))) (fn () run)))
