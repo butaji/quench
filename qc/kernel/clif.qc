@@ -377,6 +377,10 @@
            (emit! cx (list (quote store) (TRUSTED) (bx cx d) p (%mul 8 (PAIR-CDR))))
            (new-word cx (K-PAIR) p))))
 
+(define (block-word cx ws) (-> (PCx (seq (or sym int))) (or sym int))
+  (let ((p (alloc-words cx (len ws) (K-BLOCK))))
+    (begin (map-i (fn (w i) (emit! cx (list (quote store) (TRUSTED) w p (%mul 8 (%add i 1))))) ws 0)
+           (new-word cx (K-BLOCK) p))))
 (define (last-word cx v) (-> (PCx (or sym int)) (or sym int))
   (if (%eq (num-at cx LOUD) 0) (bx cx v) (last-box cx v (quote ()))))
 (define (last-box cx v ws) (-> (PCx (or sym int) (seq (or sym int))) (or sym int))
@@ -473,5 +477,5 @@
     ((Name _) 1)
     ((Lit _) 1)
     ((Fun _ _) 1)
-    ((Op op es) (if (mem? op (quote (%cons %add %sub %mul %fadd %fsub %fmul %fdiv %fneg %shl %shr %and %or %xor))) (if (all? pure-val? es) 1 0) 0))
+    ((Op op es) (if (mem? op (quote (%cons %block %add %sub %mul %fadd %fsub %fmul %fdiv %fneg %shl %shr %and %or %xor))) (if (all? pure-val? es) 1 0) 0))
     (else 0)))
