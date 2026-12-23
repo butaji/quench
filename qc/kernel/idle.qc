@@ -27,7 +27,7 @@
 (define (root-edges fx root) (copied-edges fx (%load (%load fx IDS) COPIED) (flow fx root -1 (quote ()))))
 (define (copied-edges fx ls acc) (if (%null? ls) acc (copied-edges fx (%cdr ls) (flow-fn fx (%car ls) acc))))
 (define (flow-graph es n)
-  (let ((needs (arr n 0)) (feeds (arr n (quote ()))))
+  (let ((needs (zero-block n)) (feeds (arr n (quote ()))))
     (let loop ((es es))
       (if (%null? es) (Flows needs feeds)
           (match (%car es)
@@ -37,7 +37,7 @@
 (define (needed-marks g n)
   (match g
     ((Flows needs feeds)
-     (let ((marks (arr n 0)))
+     (let ((marks (zero-block n)))
        (let loop ((work (seed-ids needs n 0 (quote ()))))
          (if (%null? work) marks
              (let ((x (%car work)))
