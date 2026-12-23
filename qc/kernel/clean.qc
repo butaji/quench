@@ -170,7 +170,7 @@
 (define (shape-of st t)
   (cond ((const? st t) (datum-shape st (cval st t)))
         ((sym? t) (if (hm-get (%load st R-VARKIN) t) (hm-or (%load st R-SHAPES) t (quote none)) (if (hm-get (%load st R-UNITS) t) (quote none) (list (quote is) t))))
-        ((pair? t) (shape-form st t)) (else (quote none))))
+        (else (shape-form st t))))
 (define (datum-shape st v)
   (if (pair? v) (one-leaf (leaf-part st (%car v)) (leaf-part st (%cdr v))) (if (%eq? (%kind v) (quote float)) (quote float) (list (quote is) (lift-const st v)))))
 (define (atom-shape? s) (if (pair? s) (%eq? (%car s) (quote is)) 0))

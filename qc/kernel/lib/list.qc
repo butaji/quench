@@ -36,7 +36,7 @@
 (define (list-back b i acc) (if (%lt i 0) acc (list-back b (%sub i 1) (%cons (%load b i) acc))))
 (define (copy-words from to i n) (fills to) (if (%lt i n) (begin (%store to i (%load from i)) (copy-words from to (%add i 1) n)) 0))
 (define (not x) (if x #f #t))
-(define (pair? x) (if (%null? x) #f (%eq? (%kind x) (quote list))))
+(define (pair? x) (%eq? (%kind x) (quote list)))
 (define (sym? x) (%eq? (%kind x) (quote sym)))
 (define (within? c lo hi) (if (%le lo c) (%le c hi) #f))
 (define (int-to? n hi) (if (int? n) (within? n 0 hi) #f))
