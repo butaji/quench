@@ -2,7 +2,6 @@
 (define (applied f as) (if (pair? f) (%cons f as) (call-of f as)))
 (define (same-atom? a b) (if (float? a) (if (float? b) (%eq (%fbits a) (%fbits b)) 0) (if (float? b) 0 (%eq? a b))))
 (define (float? x) (%eq? (%kind x) (quote float)))
-(define (kept-node t u) (if (same-parts? t u 1) t u))
 (define (kept-let t u) (if (same-parts? t u 3) t u))
 (define (same-parts? a b d)
   (cond ((not (pair? a)) (if (same-atom? a b) #t #f)) ((%eq? a b) #t) ((%eq d 0) #f) ((not (pair? b)) #f)
