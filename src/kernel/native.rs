@@ -277,8 +277,12 @@ pub fn told(i: usize) -> std::io::Result<u64> {
     })
 }
 
+/// Tables stand in the order of their addresses. A new one replaces what its own compiler placed from there on; what another compiler placed stays.
 fn know_ops(table: u64, ids: &'static [[u8; 2]]) {
-    OPS.with_borrow_mut(|o| { o.retain(|t| t.0 < table); o.push((table, ids)) });
+    OPS.with_borrow_mut(|o| {
+        o.retain(|t| t.0 < table || t.0 / STATICS_APART != table / STATICS_APART);
+        o.insert(o.partition_point(|t| t.0 < table), (table, ids));
+    });
 }
 
 fn op_at(name: u64) -> u16 {
