@@ -125,11 +125,17 @@
 (define (tbc-chain line sc)
   (let ((up (caller-reader sc)) (site (%cons (pos-at line sc) NO-NAME)))
     (fn (env) (%cons site (up env)))))
+(define (done-with r) NORMAL)
+(define (cs-run e sc)
+  (match e
+    ((Call f as line) (cx-call f (exprs-in as) line sc done-with))
+    ((Method o n as line) (cx-method o n (exprs-in as) line sc done-with))
+    (else (let ((c (cx e sc))) (fn (env) (begin (c env) NORMAL))))))
 (define (cstmt s sc post)
   (match s
     ((Local ns es _) (cs-local (names-in ns) (exprs-in es) sc post))
     ((LocalFn _ f _) (cs-localfunc f post))
-    ((Run e _) (let ((c (cxm e sc))) (fn (env) (begin (c env) NORMAL))))
+    ((Run e _) (cs-run e sc))
     ((Function t f _) (cs-function t f sc))
     ((Return es _) (cs-return (exprs-in es) sc))
     ((While c body line from) (cs-loop s sc (fn (lsc) (cs-while c body line from lsc))))
@@ -348,7 +354,7 @@
 (define FOR-STATE "(for state)")
 (define FOR-STATES (list4 FOR-STATE FOR-STATE FOR-STATE FOR-STATE))
 (define (forin-loop f st ctl vs b env here this)
-  (let ((rs (call-direct f this 2 st ctl (quote ()) (quote ()) here)))
+  (let ((rs (all-of (call-direct f this 2 st ctl (quote ()) (quote ()) here))))
     (if (%null? (first rs)) NORMAL
         (let ((s (loop-sig (b env (if (%null? vs) rs (for-states vs rs))) (quote ()))))
           (if (%eq? s GO) (forin-loop f st (first rs) vs b env here this) s)))))

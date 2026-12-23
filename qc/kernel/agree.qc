@@ -437,7 +437,7 @@
 (sig ag-say (-> (sym sym) int))
 (define (ag-say what why) (begin (%sys-out 2 (%symcat (quote "mix: ") (%symcat what (%symcat why (%symbytes (quote (10))))))) 0))
 (sig apart-plain (-> (sxb any any) (seq sym)))
-(define (apart-plain st before after) (if (plain-alike? st before after) (quote ()) (apart st before after)))
+(define (apart-plain st before after) (if (plain-alike? st before after) (quote ()) (let ((form (if (if (names-once? before) (names-once? after) #f) spined celled))) (apart st (form before) (form after)))))
 (sig apart (-> (sxb any any) (seq sym)))
 (define (apart st before after)
   (let* ((fuel (%add 20000 (%mul 20 (term-size before)))) (try (fn (own more) (apart-with st before after fuel own (Bare) more))) (r (try 0 0)))
