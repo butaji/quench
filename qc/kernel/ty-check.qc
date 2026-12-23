@@ -1,3 +1,4 @@
+(define (tab-keys t) (concat-map (fn (i) (let ((b (%load t i))) (if (pair? b) (map (fn (e) (%car e)) b) (quote ())))) (range 0 (%len t))))
 (define (free-in names e bound acc)
   (cond ((sym? e) (if (if (tab-get names e) (not (mem? e bound)) #f) (begin (tab-put! acc e 1) acc) acc))
         ((not (pair? e)) acc)
@@ -6,7 +7,6 @@
         ((%eq? (%car e) (quote let))
           (let ((in (app (map (fn (b) (part b 0)) (part e 1)) bound))) (begin (each (fn (b) (free-in names (part b 1) in acc)) (part e 1)) (free-in names (part e 2) in acc))))
         (else (begin (each (fn (x) (free-in names x bound acc)) e) acc))))
-(define (tab-keys t) (concat-map (fn (i) (let ((b (%load t i))) (if (pair? b) (map (fn (e) (%car e)) b) (quote ())))) (range 0 (%len t))))
 (define (closed? st n e) (if (fn-term? e) (if (row-named st S-GIVES n) (let ((ts (row-named st S-TAKES n))) (if ts (if (%eq (len (%cdr ts)) (len (part e 1))) (not (mem? (quote _) (%cdr ts))) #f) #f)) #f) #f))
 (define G-NAMES 0) (define G-REFS 1) (define G-INDEX 2) (define G-LOW 3) (define G-ON 4) (define G-STACK 5) (define G-NEXT 6) (define G-OUT 7)
 (define (groups-of st bs)

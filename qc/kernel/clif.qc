@@ -6,7 +6,6 @@
 (define (each f xs) (if (%null? xs) 0 (begin (f (%car xs)) (each f (%cdr xs)))))
 (define (mem? x xs) (if (%null? xs) 0 (if (%eq? (%car xs) x) 1 (mem? x (%cdr xs)))))
 (define SCAN-MAX 8)
-(define TAB-MIN 8)
 (define HOLES-SIZE 1024)
 (define SLOTS-SIZE 16384)
 (define RENAME-SIZE 16384)
@@ -21,7 +20,6 @@
 (define (minus-tab xs t) (if (%null? xs) (quote ()) (if (tab-get t (%car xs)) (minus-tab (%cdr xs) t) (%cons (%car xs) (minus-tab (%cdr xs) t)))))
 (define (tab-of ys) (tab-fill (tab-new (len ys)) ys))
 (define (tab-fill t xs) (if (%null? xs) t (begin (tab-put! t (%car xs) 1) (tab-fill t (%cdr xs)))))
-(define (lookup x al) (if (%null? al) 0 (if (%eq? (%car (%car al)) x) (%car al) (lookup x (%cdr al)))))
 (define (pair? x) (%eq? (%kind x) (quote list)))
 (define (sym? x) (%eq? (%kind x) (quote sym)))
 (define (head? t s) (if (pair? t) (%eq? (%car t) s) 0))
@@ -33,7 +31,6 @@
  WATCH EXITS RESUMES DEAD MAIN-TERM RAW STATE-SITE CHECKED-SLOTS OPTAB GTAB IN-MAIN GFN TINY INL-DEPTH UNPRINTED LOADS SHARED-Q HOLES
  PENDING FRAME CUR-SELF LOOP-HEAD LOOP-NAME LOOP-RAWN LOOP-FLAGS SHARED OPEN INIT-NAME ASKED FOUND NOTED PLACES GIFTS OWNERS SEEN
   SEEN-ANYWHERE AT-FN SITE-NAMES TOPS-FN WEIGHTS COPY-LIMIT BUILDERS INSTANCES USES OWN-INSTANCE USE ORIGIN LIVE PAUSES RECORDS MAKERS MISFIT-SEEN RECORD-ROWS RECORD-CELLS REPORTS FIELDS)
-(define (fail msg) (shift abort (list (quote clif-error) msg)))
 
 (define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t (%symbytes (quote (37))) 0))) (if (%lt i 0) x (%slice t 0 i)))))
 (define (origin cx x) (let ((e (tab-get (%load cx ORIGIN) x))) (if e (%cdr e) x)))
@@ -308,15 +305,6 @@
              r))))
 (define (new-word cx kind p) (let ((w (box cx (TAG-PTR) p))) (begin (fact! cx (%load cx OBJS) w (%cons kind p)) w)))
 
-(define (pow2-ge n k) (if (%lt k n) (pow2-ge n (%mul k 2)) k))
-(define (tab-new n) (%alloc (pow2-ge (%mul 2 n) TAB-MIN)))
-(define (tab-slot t x) (%and (%hash x) (%sub (%len t) 1)))
-(define (tab-bucket t x) (let ((es (%load t (tab-slot t x)))) (if (%eq? (%kind es) (quote list)) es (quote ()))))
-(define (tab-get t x) (lookup x (tab-bucket t x)))
-(define (tab-at t x) (at-key x (tab-bucket t x)))
-(define (at-key x al) (let ((e (lookup x al))) (if e (%cdr e) (fail (list (quote missing) x)))))
-(define (tab-drop x b) (if (%null? b) (quote ()) (if (%eq? (%car (%car b)) x) (%cdr b) (%cons (%car b) (tab-drop x (%cdr b))))))
-(define (tab-put! t x v) (let ((b (tab-bucket t x))) (let ((e (lookup x b))) (if (if e (%eq? (%cdr e) v) 0) 0 (%store t (tab-slot t x) (%cons (%cons x v) (if e (tab-drop x b) b)))))))
 (define (env-get cx x) (tab-get (%load cx ENV) x))
 (define (env-put! cx x v) (tab-put! (%load cx ENV) x v))
 (define (bind! cx x v)
