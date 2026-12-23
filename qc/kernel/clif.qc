@@ -239,12 +239,11 @@
       news))
 (define (dead-at cx call) (let ((e (tab-get (%load cx DEATHS) call))) (if e (%cdr e) (quote ()))))
 (define (pin! cx x) (count! DROPPED x 0))
-(define (pinned? cx x) (let ((e (tab-get (counts-in cx DROPPED) x))) (if e (%eq (%cdr e) 0) #f)))
-(define (dropped? cx x) (let ((e (tab-get (counts-in cx DROPPED) x))) (if e (%eq (%cdr e) 1) #f)))
+(define (fate? cx x n) (let ((e (tab-get (counts-in cx DROPPED) x))) (if e (%eq (%cdr e) n) #f)))
 (define (dead! cx x calls)
   (if (%null? calls) 0
       (let ((ds (dead-at cx (%car calls))))
-        (begin (if (if (pinned? cx x) #t (mem? x ds)) 0 (begin (deaths! (%car calls) (%cons x ds)) (count! DROPPED x 1)))
+        (begin (if (if (fate? cx x 0) #t (mem? x ds)) 0 (begin (deaths! (%car calls) (%cons x ds)) (count! DROPPED x 1)))
                (dead! cx x (%cdr calls))))))
 (define (last-use! cx xs news)
   (if (%null? xs) news

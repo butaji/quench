@@ -3,7 +3,7 @@
 (define (TBL-LOAD-NUM) 3)
 (define (TBL-LOAD-DEN) 4)
 (define (TBL-NIL-HASH) 1)
-(define (TBL-FIRST) 6)
+
 
 (define (tbl-mask b) (%sub (%len b) 1))
 (define (tbl-body cap) (let ((b (%alloc cap))) (let blank ((i 0)) (if (%lt i cap) (begin (%store b i (quote ())) (blank (%add i 1))) b))))

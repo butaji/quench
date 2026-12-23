@@ -277,7 +277,7 @@
   (if (%null? ps) (quote ())
       (if (%null? es) (quote ())
           (let ((s (match (%car es) ((Name x) (tab-get slots x)) (else #f))) (r (held-slots cx slots (%cdr ps) (%cdr es))))
-            (if (if s (if (tab-get slots (%car ps)) (not (dropped? cx (%car ps))) #f) #f) (%cons (%cdr s) r) r)))))
+            (if (if s (if (tab-get slots (%car ps)) (not (fate? cx (%car ps) 1)) #f) #f) (%cons (%cdr s) r) r)))))
 (define (frame-empty! cx f held i n)
   (if (%lt i n) (begin (if (mem? i held) 0 (frame-word! cx f (k! EMPTY-SLOT) i)) (frame-empty! cx f held (%add i 1) n)) 0))
 (define (frame-clear! cx f i n) (if (%lt i n) (begin (frame-word! cx f (k! EMPTY-SLOT) i) (frame-clear! cx f (%add i 1) n)) 0))
@@ -396,7 +396,7 @@
              (words-have! cx given (param-facts cx ps)) (frame! (NoSlots (quote ()))) (name! CUR-SELF self)
              (num! LOOP-FRAMED (if (loops? cx rb name (len ps)) (if (loops-dry? cx rb name (len ps)) 0 1) 0))
              (if (%eq (num-at cx LOOP-FRAMED) 1) (frame-open! cx names (minus (minus (%cons self ps) (names-at cx LOOP-RAWN)) floats) rb) 0)
-           (let ((still (if (%eq (num-at cx LOOP-FRAMED) 1) (keep (fn (x) (not (dropped? cx x))) (still-of cx rb name ps (minus (minus names (names-at cx LOOP-RAWN)) floats))) (quote ()))))
+           (let ((still (if (%eq (num-at cx LOOP-FRAMED) 1) (keep (fn (x) (not (fate? cx x 1))) (still-of cx rb name ps (minus (minus names (names-at cx LOOP-RAWN)) floats))) (quote ()))))
            (begin
              (map2 (fn (x v) (if (mem? x still) (bind! cx x v) 0)) (%cons self ps) params)
              (name! LOOP-HEAD (label! cx (quote loop))) (name! LOOP-NAME name)
