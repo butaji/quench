@@ -322,8 +322,9 @@
     (if (< 0 (%sys-mtime path)) path
         (let* ((olds (keep (fn (n) (if (starts? (LOWERER-PREFIX) n) (ends? ".img" n) #f)) (map (fn (n) (%sys-text n)) (all-kids (%sys-list dir)))))
                (by (let pick ((ns olds) (b (quote ()))) (if (pair? ns) (pick (%cdr ns) (let ((n (cat (list dir (%car ns))))) (if (if (%null? b) #t (< (%sys-mtime b) (%sys-mtime n))) n b))) b)))
-               (tmp (cat (list path "." (PID) ".tmp"))))
-          (begin (let ((lower (lower-term))) (run! (quote image) (list tmp (lowerer-program lower) (quote ()) (if (%null? by) lower by)) 17))
+               (tmp (cat (list path "." (PID) ".tmp"))) (first (cat (list dir "qx-first." (PID) ".img"))) (lower (lower-term)) (program (lowerer-program lower)))
+          (begin (run! (quote image) (list first program (quote ()) (if (%null? by) lower by)) 17) (run! (quote image) (list tmp program (quote ()) first) 17)
+                 (each (fn (end) (%sys-remove (%symcat first end))) (quote ("" ".map")))
                  (%sys-rename (%symcat tmp ".map") (%symcat path ".map")) (%sys-rename tmp path) path)))))
 (define (LOWERER-PREFIX) (cat (list "qx-lower." (itos (mixed (%sys-mtime (EXE)) (%sys-mtime (cat (list (dir-of (EXE)) "quench"))))) "-")))
 (define (lower-term)
