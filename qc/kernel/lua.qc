@@ -300,7 +300,7 @@
                    ((Slot i) (fn (env) (field-get c (slot env i) k d)))
                    (else (let ((h (as-reader o))) (fn (env) (field-get c (h env) k d)))))
                  (let ((h (as-reader o)))
-                   (if (own-slot? seen) (fn (env) (field-of seen c (h env) k d)) (fn (env) (field-up seen c (h env) k d))))))))
+                   (if (always-own? seen) (fn (env) (field-of seen c (h env) k d)) (fn (env) (field-up seen c (h env) k d))))))))
       (else
        (match o
          ((Slot i)
@@ -325,8 +325,8 @@
     ((+ - *) (if (floaty? (kid e 1) floats) #t (floaty? (kid e 2) floats)))
     (else #f)))
 (define (noted? s floats) (-> (sym StrTree) truth) (not (%null? (str-find floats s (%hash s)))))
-(define (float-fields seen got) (-> ((seq Seen) StrTree) StrTree)
-  (if (%null? seen) got (match (%car seen) ((Seen _ n _ _ _ _ kind) (float-fields (%cdr seen) (if (%eq? kind (quote float)) (str-note got n) got))))))
+(define (float-fields seen got) (-> ((seq SiteFact) StrTree) StrTree)
+  (if (%null? seen) got (match (%car seen) ((SiteFact _ n _ _ _ _ kind) (float-fields (%cdr seen) (if (%eq? kind (quote float)) (str-note got n) got))))))
 (define (float-names t got) (-> (any StrTree) StrTree)
   (if (pair? t)
       (float-names (%cdr t) (float-names (%car t) (case (%car t) ((local) (floats-bound (kid t 1) (tl (kid t 2)) got)) ((assign) (floats-bound (kid t 1) (tl (kid t 2)) got)) (else got))))
