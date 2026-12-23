@@ -64,7 +64,7 @@
 (define (HANG-MS) 900000)
 (define (spawn js ms) (%sys-run (map (fn (j) (inner-job j (cpu-limit j ms))) js) (HANG-MS)))
 (sig cpu-limit (-> ((seq (or sym int)) int) sym))
-(define (cpu-limit j ms) (let ((n (if (pair? j) (if (%eq? (%kind (%car j)) (quote int)) (%car j) ms) ms))) (%symcat (quote --cpu=) (itos (/ (+ n 999) 1000)))))
+(define (cpu-limit j ms) (let ((n (if (pair? j) (if (%eq? (%kind (%car j)) (quote int)) (%car j) ms) ms))) (%symcat (quote --cpu=) (%symcat (itos (/ (+ n 999) 1000)) (quote :)))))
 (define (inner-job j cpu)
   (cond ((%null? j) j) ((%eq? (%kind (%car j)) (quote int)) (inner-job (%cdr j) cpu)) ((lead? (%car j)) (%cons (%car j) (inner-job (%cdr j) cpu)))
         (else (app (list (quote prlimit) cpu (quote --rss=268435456) (quote env) (quote QX_INNER=1)) j))))
