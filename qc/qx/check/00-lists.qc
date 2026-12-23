@@ -26,6 +26,6 @@
 (define (suffix? s x) (prefix? (rev (bytes s)) (rev (bytes x))))
 (define (line bs) (if (%null? bs) bs (if (= (%car bs) 10) (quote ()) (%cons (%car bs) (line (%cdr bs))))))
 (define (lines bs) (if (%null? bs) 0 (+ (if (= (%car bs) 10) 1 0) (lines (%cdr bs)))))
-(define (say xs) (%write 1 (cat xs)))
+(define (say xs) (%sys-out 1 (cat (app xs (list (%symbytes (quote (10))))))))
 (define (sp) (text (quote (32))))
 (define (shorten s) (let ((bs (bytes s))) (if (< (len bs) 300) s (%symcat (text (take bs 300)) (quote ...)))))
