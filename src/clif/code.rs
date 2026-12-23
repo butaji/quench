@@ -20,7 +20,7 @@ pub type FuncId = u32;
 /// The target without and with hoisting.
 pub type Isas = [OwnedTargetIsa; 2];
 /// Hoisted addresses each hold a register through the loop. With more of them than free registers they spill, so such a function is compiled without hoisting.
-const FREE_REGISTERS: usize = 12;
+const FREE_REGISTERS: usize = 26;
 
 /// A stub jumps to the host address in its last eight bytes. Code reaches the host through the stubs its unit starts with, so an image has its host addresses in one page.
 pub const STUB: usize = 16;
