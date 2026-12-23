@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AOT binaries of the AWFY Lua programs against the C++ versions in bench/c-awfy, on startup, peak RSS and run time.
+"""AOT binaries of the AWFY Lua programs against the C++ versions of are-we-fast-yet, on startup, peak RSS and run time.
 
     python3 bench/aot.py [--runs N] [--seconds S] [BENCH ...]
 
@@ -7,10 +7,11 @@ Builds run in parallel, timed runs one at a time, alternating. Both sides do the
 result; a wrong or missing result is a failure, not a row. Startup is a run of zero iterations. A static launcher starts
 every process, because a child's peak RSS counts the image it was forked from.
 """
-import argparse, concurrent.futures as cf, pathlib, re, statistics, subprocess, sys
+import argparse, concurrent.futures as cf, pathlib, re, shutil, statistics, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "target/aot"
+AWFY = ROOT / "target/awfy"
 CXX = {"cd": "CD", "deltablue": "DeltaBlue", "json": "Json", "nbody": "NBody"}
 
 
@@ -22,14 +23,17 @@ def sh(cmd, **kw):
 
 
 def build_c():
-    c = ROOT / "bench/c-awfy"
+    c = OUT / "c-src"
+    shutil.copytree(ROOT / "bench/are-we-fast-yet/benchmarks/C++/src", c, dirs_exist_ok=True)
+    run = (c / "run.h").read_text()  # its report divides by the iterations; a startup run has none
+    (c / "run.h").write_text(run.replace("  void report_benchmark() {\n", "  void report_benchmark() {\n    if (num_iterations == 0) { return; }\n", 1))
     sh(["clang++", "-O3", "-march=native", "-flto", "-std=c++17", "-I.", *sorted(c.glob("*.cpp")), *sorted(c.glob("memory/*.cpp")), "-o", OUT / "c-awfy"], cwd=c)
     sh(["gcc", "-O2", "-static", ROOT / "bench/aot-run.c", "-o", OUT / "run"])
 
 
 def build_q(name):
     try:
-        sh([ROOT / "target/quench", "aot", ROOT / f"bench/awfy/{name}.lua", OUT / name], cwd=ROOT, timeout=300)
+        sh([ROOT / "target/quench", "aot", AWFY / f"{name}.lua", OUT / name], cwd=ROOT, timeout=300)
     except (RuntimeError, subprocess.TimeoutExpired) as e:
         return str(e).strip().splitlines()[-1][:110]
 
@@ -48,7 +52,8 @@ def main():
     p.add_argument("--seconds", type=float, default=4, help="the most seconds one bench's timed runs take")
     p.add_argument("names", nargs="*")
     a = p.parse_args()
-    names = a.names or sorted(f.stem for f in (ROOT / "bench/awfy").glob("*.lua"))
+    sh([ROOT / "bench/awfy/bundle"])
+    names = a.names or sorted(f.stem for f in AWFY.glob("*.lua"))
     OUT.mkdir(parents=True, exist_ok=True)
     with cf.ThreadPoolExecutor(3) as ex:
         c, qs = ex.submit(build_c), {n: ex.submit(build_q, n) for n in names}
@@ -60,11 +65,11 @@ def main():
         if failed[n]:
             print(f"{n:<11}build failed: {failed[n]}")
             continue
-        src = (ROOT / f"bench/awfy/{n}.lua").read_text()
+        src = (AWFY / f"{n}.lua").read_text()
         inner = re.search(r"arg\[2\]\) or (\d+)", src)[1]
         q = [OUT / n]
         cpp = [OUT / "c-awfy", CXX.get(n, n.capitalize())]
-        scale = (ROOT / f"bench/awfy/{n}.args")
+        scale = (AWFY / f"{n}.args")
         inner = scale.read_text().split()[1] if scale.exists() and len(scale.read_text().split()) > 1 else inner
         try:
             start = [[measure(cmd + z)[0] for cmd, z in ((q, ["0", "1"]), (cpp, ["0", "1"]))] for _ in range(15)]
