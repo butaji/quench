@@ -38,7 +38,7 @@
 (define (dur-list b) (match b ((Duration y mo w d h mi s ms us ns) (list y mo w d h mi s ms us ns))))
 (define (dur-seconds-limit) (sb-mul (sb-of TWO-POW-53) (sb-of SECOND-NS)))
 (define (dur-cal-big? n) (<= 0 (sb-cmp (sb-of-num (num-abs n)) (sb-of DUR-CAL-LIMIT))))
-(define (dur-int n) (if (flt? n) (%f2i n) n))
+(define (dur-int n) (if (flt? n) (f->int n) n))
 (define (dur-bit n) (let ((s (num-sgn n))) (cond ((= s 1) DUR-SIGN-POS) ((= s -1) DUR-SIGN-NEG) (else 0))))
 (define (dur-mask-go xs acc) (if (%null? xs) acc (dur-mask-go (%cdr xs) (%or acc (dur-bit (%car xs))))))
 (define (dur-mask xs) (dur-mask-go xs 0))

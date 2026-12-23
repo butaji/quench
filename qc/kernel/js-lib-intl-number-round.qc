@@ -4,7 +4,7 @@
   (cond ((int? a) (if (%eq? a 0) (list (quote ()) 0) (list (nf-vals (int-codes a)) (%sub (len (int-codes a)) 1))))
         ((big? a) (let ((cs (str-codes (to-string a) 0))) (list (nf-vals cs) (%sub (len cs) 1))))
         ((%feq a 0.0) (list (quote ()) 0))
-        (else (let ((s (%f2sym a))) (list (nf-vals (sci-digits s 0)) (sci-exp s 0))))))
+        (else (let ((s (%f2sym a))) (list (nf-vals (sci-digits s 0)) (num-exp-at s 0))))))
 (define (nf-round ds e keep inc mode neg)
   (if (%lt keep 0) (nf-round (app (nf-zeros (%sub 0 keep)) ds) (%sub e keep) 0 inc mode neg)
       (nf-round-cut (if (%lt (len ds) keep) (nf-pad-right ds keep) ds) e keep inc mode neg)))

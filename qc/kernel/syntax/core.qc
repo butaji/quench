@@ -18,6 +18,7 @@
 (define MAXINT 9223372036854775807)
 (define (pow2 e) (if (%lt e 0) (%fdiv (pow2 (%add e 1)) 2.0) (if (%eq e 0) 1.0 (%fmul (pow2 (%sub e 1)) 2.0))))
 (define (punct-table texts) (punct-fill (Puncts (%alloc 128)) texts))
+(changes punct-fill t)
 (define (punct-fill t xs)
   (if (%null? xs) t
       (let* ((s (%car xs)) (c (%symbyte s 0)))
