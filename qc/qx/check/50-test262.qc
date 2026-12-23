@@ -248,7 +248,7 @@
   (list (PushLaw (quote mix-laws) (quote mix) (quote mix) "") (PushLaw (quote growth-laws) (quote mix) (quote mix) "") (PushLaw (quote jones-lua) (quote jones) (quote jones) "jones-")
         (PushLaw (quote class-laws) (quote class-tags) (quote class-tags) "") (PushLaw (quote cache-laws) (quote qx-cache) (quote qx-cache) "") (PushLaw (quote slow-laws) (quote slow) (quote slow) "") (PushLaw (quote vm) (quote vm-gate) (quote vm) "vm-")))
 (sig push-word (-> (PushLaw) (pair sym sym)))
-(define (push-word l) (match l ((PushLaw w _ r lims) (%cons w (row-key w lims (READS r))))))
+(define (push-word l) (match l ((PushLaw w _ r lims) (%cons w (row-key w lims (READS r) (list (%symcat (quote |chosen-|) w)))))))
 (define (push-words ch ls) (map push-word (keep (fn (l) (match l ((PushLaw _ g _ _) (on? g ch)))) ls)))
 (sig kept-words (-> ((seq (pair sym sym)) (seq Ran)) (seq (pair sym int))))
 (define (kept-words keyed rs) (let ((ls (words-said (map (fn (p) (%car p)) keyed) rs))) (begin (each (fn (p) (kept-if-passed (%cdr (%car p)) (%cdr (%cdr p)))) (zip keyed ls)) ls)))
