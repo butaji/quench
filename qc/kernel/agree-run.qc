@@ -38,6 +38,7 @@
 (data Told
   (Told (test Val) (yes (or int sym)))
   (Held (block Val) (at int) (word Val) (block2 Val) (word2 Val))
+  (Lent (block Val) (at int) (left Val) (right Val))
   (Mine (id int) (slots (seq Val)) (first int))
   (Here (id int) (slots (seq Val)))
   (Fixed (id int) (slots (seq Val)))
