@@ -164,7 +164,6 @@
 (define (ty-span s e n)
   (let* ((st (ty-rel s n 0)) (en (ty-rel e n n)))
     (%cons st (if (%lt en st) st en))))
-(define (ty-min a b) (if (%lt b a) b a))
 (define (ty-loop n i f) (if (%lt i n) (begin (f i) (ty-loop n (%add i 1) f)) 0))
 (define (ty-loop-down k f) (if (%lt k 0) 0 (begin (f k) (ty-loop-down (%sub k 1) f))))
 (define (ty-copy dst doff src soff n)
