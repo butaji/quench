@@ -75,7 +75,7 @@
 (sig float-round (-> ((seq int) (seq int) (seq int)) (pair (seq int) int)))
 (define (float-round acc r s)
   (let ((c (big-cmp (big-shl r 1) s)))
-    (if (if (= c 0) (= (%and (big-limb acc) 1) 1) (> c 0)) (num-inc acc) (%cons acc 0))))
+    (if (if (= c 0) (= (%and (iq-head acc) 1) 1) (> c 0)) (num-inc acc) (%cons acc 0))))
 (sig float-round-to (-> ((seq int) (seq int) int int) (pair (seq int) int)))
 (define (float-round-to r s p k)
   (let ((ac (float-emit r s p (quote ()))))

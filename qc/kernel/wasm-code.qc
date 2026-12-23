@@ -13,7 +13,7 @@
             (let ((out (%load v V-OUT)))
               (begin (%store v V-OUT (quote ())) (move-ents v es to) (emit v (WBr d))
                 (let ((moves (rev (%load v V-OUT)))) (begin (%store v V-OUT out) (emit v (WWhen test moves))))))))))
-(define (label-slot v c) (slot-at v (ctl-height c)))
+(define (label-slot v c) (slot-at v (%load c C-HEIGHT)))
 (changes br-if v)
 (define (br-if v)
   (let* ((d (u32 (v-rd v))) (k (pop-of v I32)) (c (label v d)) (ts (label-types c)) (es (pop-many v ts)))

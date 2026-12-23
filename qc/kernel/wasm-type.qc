@@ -4,7 +4,6 @@
 (define K-FUNC 0) (define K-STRUCT 1) (define K-ARRAY 2)
 (define (ref-type heap null) (%add 256 (%add (%mul (%add heap 64) 2) null)))
 (define (ref? t) (%le 256 t))
-(define (ref-heap t) (%sub (%shr (%sub t 256) 1) 64))
 (define (ref-null t) (%and t 1))
 (define (defaults? t) (if (ref? t) (bool (%eq (ref-null t) 1)) #t))
 (define (num-type? t) (within? t 123 127))
