@@ -3,7 +3,7 @@
 (data (Home list) ((GlobalHome = global)) ((LocalHome = local)) ((LexHome = lex)) ((VarsHome = vars) (hops int)))
 (define (parse-script m src goal) (-> (sym sym Goal) (pair (seq Tree) int))
   (let ((r (realm-here m)))
-    (match ((%load r (R-PARSE)) src "eval" goal)
+    (match (run-parse src "eval" goal)
       ((ParseErr message) (throw-error (%load r (R-SYNTAXERRP)) (js-error-text message)))
       ((ParseOk body callers _) (%cons body callers)))))
 (define (eval-goal sc types)
@@ -62,7 +62,8 @@
   (let go ((todo lex) (i 0))
     (if (%null? todo) 0
         (let* ((d (%car todo)) (k (sc-kind d)))
-          (begin (tbl-put! (realm-lex rm) (sc-name d) (GlobalLex (if (pair? k) (quote const) k) env i)) (go (%cdr todo) (%add i 1)))))))
+          (begin (lex-noted (realm-lex rm) (sc-name d) (GlobalLex (if (pair? k) (quote const) k) env i)) (go (%cdr todo) (%add i 1)))))))
+(define (lex-noted t name held) (-> (LexTable sym GlobalLex) LexTable) (fills t) (begin (quote apart) (tbl-put! t name held)))
 (define (eval-global-check ns sc rm) (-> ((seq sym) Scope Realm) int)
   (if (%null? ns) 0 (begin (global-name-check (%car ns) sc rm) (eval-global-check (%cdr ns) sc rm))))
 (define (global-name-check n sc rm)

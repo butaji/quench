@@ -44,7 +44,7 @@
 (define (mod-own! rec key local v) (-> (ModRec sym sym JSValue) any)
   (set-exps! rec (nm-put (%load rec 7) key (fn (env) v)) (nm-put (%load rec 8) key (Local key local (quote ())))))
 (define (mod-parse w path src) (-> (World sym sym) ModRec)
-  (match ((%load (home-realm) (R-PARSE)) src path (quote module))
+  (match (run-parse src path (quote module))
     ((ParseErr message) (throw-syntax message))
     ((ParseOk items callers types) (mod-register w path items callers types))))
 (define (mod-typed w key path type src) (-> (World sym sym sym sym) ModRec)
