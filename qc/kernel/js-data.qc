@@ -48,7 +48,7 @@
   (typed-52 JSObject) (typed-53 JSObject) (typed-54 JSObject) (typed-55 JSObject) (nfp JSObject) (colp JSObject) (prp JSObject) (dtfp JSObject)
   (lfp JSObject) (rtfp JSObject) (segp JSObject) (dnp JSObject) (durfp JSObject) (locp JSObject) (pdp JSObject) (tdtp JSObject) (durp JSObject)
   (instp JSObject) (pmdp JSObject) (ttp JSObject) (ymp JSObject) (zdtp JSObject) (ihelperp JSObject) (wrapp JSObject) (shadowp JSObject) (datep JSObject)
-  (mapiterp JSObject) (setiterp JSObject) (rxiterp JSObject) (result JSObject)))
+  (mapiterp JSObject) (setiterp JSObject) (rxiterp JSObject) (result JSObject) (gennext JSObject)))
 (data (JSFn bare) (JSFn (run (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue))))
 (data (Completion bare) (Goes (v sym)) (Leaves (v (pair sym (or JSValue sym)))))
 (data (Code bare) (CodeOf (run (-> (Env) JSValue))))
