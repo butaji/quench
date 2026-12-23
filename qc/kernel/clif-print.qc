@@ -406,7 +406,7 @@
            (func! cx name (sig-keep n)))))
 (define (func! cx name sig)
   (begin (close! cx) (code! FUNCS (%cons (list name (clif-text cx (%cons (quote func) (%cons name (%cons sig (rev (code-at cx BLOCKS))))))) (code-at cx FUNCS)))))
-(define (shim-op cx name as) (shim cx (%symcat (quote kq_op) (num->sym-digits (len as))) (%cons (sym-index cx name) (map (fn (w) (bx cx w)) as))))
+(define (shim-op cx name as) (shim cx (%symcat (quote kq_op) (num->sym-digits (len as))) (%cons (op-index cx name) (map (fn (w) (bx cx w)) as))))
 (define (op cx name as)
   (begin (at! cx name) (let ((a (if (%null? as) 0 (%car as))) (b (if (%null? as) 0 (if (%null? (%cdr as)) 0 (cadr as)))))
     (let ((f (tab-get (%load cx OPTAB) name)))

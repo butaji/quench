@@ -13,6 +13,6 @@
 (define (img-name? s) (let ((n (%byte-len s))) (if (%lt n 4) #f (%eq? (%slice s (%sub n 4) n) ".img"))))
 (define (linked-program)
   (let ((as (%cdr (%sys-args))))
-    (if (%null? as) "" (if (img-name? (%car as)) (%car as) ""))))
+    (if (%null? as) (quote ()) (if (if (%eq? (%car as) "") #t (img-name? (%car as))) (%car as) (quote ())))))
 (define (run-linked p) (let ((r ((%sys-link p)))) (if (%eq? (%kind r) (quote list)) (%cons (quote error) (%sys-text (%cdr r))) (%sys-text r))))
 (define (ran r) (if (%null? r) (%cons (quote error) "the program ran nothing: it returned no value") r))
