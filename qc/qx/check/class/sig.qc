@@ -1,3 +1,4 @@
+(fills main t)
 (data Point (Point (x int) (y int)))
 (sig moved (-> (Point) Point))
 (define (moved p) (if (%eq (%load p 0) 0) p (moved (Point (%sub (%load p 0) 1) (%load p 1)))))

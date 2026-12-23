@@ -1,6 +1,6 @@
 (data Slots (Slots (at (block (block int)))))
 (sig slots-new (-> () Slots))
-(define (slots-new) (Slots (%alloc 4)))
+(define (slots-new) (let ((a (%alloc 1))) (begin (%store a 0 (%alloc 1)) (Slots a))))
 (fills slot-put t)
 (sig slot-put (-> (Slots int (block int)) int))
 (define (slot-put t i b) (match t ((Slots a) (begin (%store a i b) 0))))
