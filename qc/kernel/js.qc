@@ -55,7 +55,7 @@
           ((if (%eq (%load s 9) h) (%eq? (%load s 1) k) #f) s)
           (else (index-from x k h (%and (%add i 1) (%sub (%len x) 1)))))))
 (sig shape-with (-> (Shape JSKey) (or Shape nil)))
-(define (shape-with s k) (if (if (int? k) (not (%lt k (shape-count s))) #f) (quote ()) (shape-find s k (key-hash k))))
+(define (shape-with s k) (if (if (int? k) (not (%lt k (shape-count s))) #f) (quote ()) (shape-find s k (%hash k))))
 (define (shape-slot-of s k) (let ((n (shape-with s k))) (if (%null? n) -1 (%load n 2))))
 (define (find o k)
   (let* ((sh (%load o T-SHAPE)) (d (%load sh SH-DICT)))
