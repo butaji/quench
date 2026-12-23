@@ -91,7 +91,7 @@
 (define (js-run-p ready heat parse tree path goal src)
   (let ((held (tree-slot tree)))
     (if (%eq? goal (quote module)) (js-module ready parse (kid tree 2) path (fn () (tree-taken held)))
-        (js-script-by ready parse (kid tree 2) path (fn () (tree-taken held)) (heated-sc heat src (realm-sc (quote primary)))))))
+        (js-script-by ready parse (kid tree 2) path (fn () (tree-taken held)) (heated-sc heat src path (realm-sc (quote primary)))))))
 (data (TreeSlot state) (TreeSlot (tree Tree)))
 (sig tree-slot (-> (Tree) TreeSlot))
 (define (tree-slot tree) (TreeSlot tree))

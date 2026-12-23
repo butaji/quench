@@ -25,7 +25,7 @@
   ((InnerNames = inner) (names WordSet))
   ((InModule = module) (path sym))
   ((OfRealm = realm) (mark sym))
-  ((Heated = heated) (heat (or Heat nil)) (source sym)))
+  ((Heated = heated) (heat (or Heat nil)) (source sym) (path sym)))
 (data (Scope bare) (ScopeOf (v (seq ScopeItem))))
 
 (define E-OUTER 0) (define E-TOP 1) (define NO-SLOT -1)
@@ -93,7 +93,7 @@
 (define (sc-name x) (if (pair? x) (%car x) x))
 (sig sc-kind (-> (Bind) VarKind))
 (define (sc-kind x) (if (pair? x) (%cdr x) (quote var)))
-(define (tdz-kind? k) (if (%eq? k (quote let)) #t (if (%eq? k (quote const)) #t (%eq? k (quote class)))))
+(define (tdz-kind? k) (case (if (pair? k) (quote none) k) ((let const class soft-let soft-const) #t) (else #f)))
 (sig level-names (-> (Names (seq Bind) int) Names))
 (define (level-names t binds i)
   (if (%null? binds) t (level-names (nm-put t (sc-name (%car binds)) (VarAt 0 i (sc-kind (%car binds)))) (%cdr binds) (%add i 1))))

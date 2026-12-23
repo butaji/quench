@@ -12,7 +12,7 @@ pub const fn word_of(src: &str, name: &str) -> u64 {
         if src[i] == b'(' && src[i + key.len() + 1] == b' ' {
             let mut j = 0;
             while j < key.len() {
-                if src[i + 1 + j] != key[j] { i += 1; continue 'scan }
+                if src[i + 1 + j] != if key[j] == b'_' { b'-' } else { key[j] } { i += 1; continue 'scan }
                 j += 1;
             }
             let (mut k, mut v) = (i + key.len() + 2, 0u64);
@@ -24,52 +24,22 @@ pub const fn word_of(src: &str, name: &str) -> u64 {
     panic!("a QC table does not bind a name the VM core reads")
 }
 
-pub const TAG_SHIFT: u32 = layout("TAG-SHIFT") as u32;
-pub const TAG_MIN: u64 = layout("TAG-MIN");
-pub const TAG_CONST: u64 = layout("TAG-CONST");
-pub const TAG_PTR: u64 = layout("TAG-PTR");
-pub const TAG_INT: u64 = layout("TAG-INT");
+/// Each name is a row of layout.qc, spelled with _ for -.
+macro_rules! layouts { ($($vis:vis $ty:ty: $($name:ident)*;)*) => { $($($vis const $name: $ty = layout(stringify!($name)) as $ty;)*)* } }
+layouts! {
+    pub u32: TAG_SHIFT HDR_MARK_SHIFT;
+    pub u64: TAG_MIN TAG_CONST TAG_PTR TAG_INT HDR_SIZE_MASK K_BLOCK K_PAIR K_CLO K_INT64 K_STR K_KONT;
+    u32: HDR_SIZE_SHIFT LINE_SHIFT;
+    pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_QUIET
+        S_OVERFLOW S_SECOND S_ALLOCATED;
+    u64: BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
+    usize: S_CURSOR S_LIMIT S_HEAP_LO S_HEAP_HI S_STATICS S_BUDGET S_FRONTIER S_LINES S_MARKS S_SCAN;
+    pub(super) usize: STATE_WORDS;
+}
 const PAYLOAD: u64 = (1 << TAG_SHIFT) - 1;
-const HDR_SIZE_SHIFT: u32 = layout("HDR-SIZE-SHIFT") as u32;
-pub const HDR_MARK_SHIFT: u32 = layout("HDR-MARK-SHIFT") as u32;
-pub const HDR_SIZE_MASK: u64 = layout("HDR-SIZE-MASK");
-pub const K_BLOCK: u64 = layout("K-BLOCK");
-pub const K_PAIR: u64 = layout("K-PAIR");
-pub const K_CLO: u64 = layout("K-CLO");
-pub const K_INT64: u64 = layout("K-INT64");
-pub const K_STR: u64 = layout("K-STR");
-pub const K_KONT: u64 = layout("K-KONT");
-pub const STR_LEN: usize = layout("STR-LEN") as usize;
-pub const STR_HASH: usize = layout("STR-HASH") as usize;
-pub const STR_BYTES: usize = layout("STR-BYTES") as usize;
-pub const PAIR_CAR: usize = layout("PAIR-CAR") as usize;
-pub const PAIR_CDR: usize = layout("PAIR-CDR") as usize;
-pub const CLO_CODE: usize = layout("CLO-CODE") as usize;
-pub const CLO_CAPS: usize = layout("CLO-CAPS") as usize;
 pub const WORD: u64 = layout("WORD-BYTES");
-const LINE_SHIFT: u32 = layout("LINE-SHIFT") as u32;
-const BLOCK_BYTES: u64 = layout("BLOCK-BYTES");
-const STATIC_RESERVE: u64 = layout("STATIC-RESERVE");
-const REGS_RESERVE: u64 = layout("REGS-RESERVE");
 /// The distance between the parts of a program's memory.
 const APART: u64 = 1 << 39;
-const S_CURSOR: usize = layout("S-CURSOR") as usize;
-const S_LIMIT: usize = layout("S-LIMIT") as usize;
-pub const S_REFILL: usize = layout("S-REFILL") as usize;
-const S_HEAP_LO: usize = layout("S-HEAP-LO") as usize;
-const S_HEAP_HI: usize = layout("S-HEAP-HI") as usize;
-pub const S_REGS_LO: usize = layout("S-REGS-LO") as usize;
-pub const S_REGS_TOP: usize = layout("S-REGS-TOP") as usize;
-pub const S_EPOCH: usize = layout("S-EPOCH") as usize;
-pub const S_SPENT: usize = layout("S-SPENT") as usize;
-pub const S_GCS: usize = layout("S-GCS") as usize;
-pub const S_IN_REFILL: usize = layout("S-IN-REFILL") as usize;
-pub const S_QUIET: usize = layout("S-QUIET") as usize;
-pub const S_OVERFLOW: usize = layout("S-OVERFLOW") as usize;
-pub const S_SECOND: usize = layout("S-SECOND") as usize;
-pub const S_ALLOCATED: usize = layout("S-ALLOCATED") as usize;
-const S_STATICS: usize = layout("S-STATICS") as usize;
-pub(super) const STATE_WORDS: usize = layout("STATE-WORDS") as usize;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(transparent)]
@@ -141,16 +111,16 @@ impl Mem {
     pub fn at(statics: u64) -> Mem {
         let part = |k: u64| if statics == 0 { 0 } else { statics + k * APART };
         let (statics, regs) = (map_at(statics, STATIC_RESERVE), map_at(part(1), REGS_RESERVE));
-        let bytes = const { layout("HEAP-RESERVE") }.min(1 << (63 - room().leading_zeros()));
+        let bytes = HEAP_RESERVE.min(1 << (63 - room().leading_zeros()));
         let (heap, lines, marks) = (map_at(part(2), bytes + BLOCK_BYTES), map_at(part(3), bytes >> LINE_SHIFT), map_at(part(4), bytes / 2));
         let lo = (heap as u64).next_multiple_of(BLOCK_BYTES);
         let maps = [(heap, (bytes + BLOCK_BYTES) as usize), (lines, (bytes >> LINE_SHIFT) as usize), (statics, STATIC_RESERVE as usize), (regs, REGS_RESERVE as usize), (marks, (bytes / 2) as usize)];
         let mut m = Mem { state: statics.cast(), statics: statics.cast(), maps, strs: Default::default(), pairs: Default::default(), kinds: [W::NIL; 7] };
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
-        for (s, v) in [(const { layout("S-CURSOR") }, lo), (const { layout("S-LIMIT") }, lo + BLOCK_BYTES), (const { layout("S-HEAP-LO") }, lo), (const { layout("S-FRONTIER") }, lo + BLOCK_BYTES), (const { layout("S-HEAP-HI") }, lo + bytes),
-            (const { layout("S-LINES") }, lines as u64), (const { layout("S-REGS-LO") }, regs as u64 + 16), (const { layout("S-REGS-TOP") }, regs as u64 + 24), (const { layout("S-MARKS") }, marks as u64), (const { layout("S-EPOCH") }, 1),
-            (const { layout("S-SCAN") }, lo + BLOCK_BYTES), (const { layout("S-BUDGET") }, const { layout("MIN-BUDGET") }), (const { layout("S-SPENT") }, BLOCK_BYTES), (const { layout("S-IN-REFILL") }, 0), (const { layout("S-STATICS") }, statics as u64 + STATE_WORDS as u64 * WORD)] {
-            m.set_st(s as usize, W::uint(v));
+        for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, lo + bytes),
+            (S_LINES, lines as u64), (S_REGS_LO, regs as u64 + 16), (S_REGS_TOP, regs as u64 + 24), (S_MARKS, marks as u64), (S_EPOCH, 1),
+            (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0), (S_STATICS, statics as u64 + STATE_WORDS as u64 * WORD)] {
+            m.set_st(s, W::uint(v));
         }
         unsafe { *(regs as *mut u64) = W::uint(0).0; *(regs as *mut u64).add(1) = W::uint(0).0 }
         m.set_st(S_REFILL, W::NIL);
@@ -214,8 +184,8 @@ impl Mem {
     /// The memory a program has made: its state and statics, its heap up to the frontier and the marks of that heap's lines.
     pub fn made(&self) -> [(u64, usize); 3] {
         let at = |s: usize| self.st(s).payload();
-        let (lo, end) = (at(S_HEAP_LO), at(const { layout("S-FRONTIER") } as usize));
-        [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(const { layout("S-LINES") } as usize), ((end - lo) >> LINE_SHIFT) as usize)]
+        let (lo, end) = (at(S_HEAP_LO), at(S_FRONTIER));
+        [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(S_LINES), ((end - lo) >> LINE_SHIFT) as usize)]
     }
 
     /// Maps what `made` gave, as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end.
@@ -240,9 +210,7 @@ impl Mem {
     #[inline(always)] pub fn is(&self, w: W, kind: u64) -> bool { w.is_ptr() && kind_of(w) == kind }
 
     #[inline(always)]
-    pub fn int(&self, w: W) -> Option<i64> {
-        if w.is_small() { Some(w.small_of()) } else if self.is(w, K_INT64) { Some(get(w, 1).0 as i64) } else { None }
-    }
+    pub fn int(&self, w: W) -> Option<i64> { super::int(w) }
 
     #[inline(always)]
     pub fn mk_int(&self, i: i64) -> Result<W, Fault> {
