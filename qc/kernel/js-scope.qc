@@ -48,7 +48,7 @@
 (define (get-global-soft name rm absent)
   (let ((l (global-lex-of name rm))) (if (%null? l) (global-prop (realm-g rm) name absent) (lex-read l))))
 (define (global-prop g name absent)
-  (let ((e (own-entry g name))) (if (%null? e) (if (js-has g name) (js-get g name) (absent name)) (entry-get e g))))
+  (let ((e (own-entry g name))) (if (%null? e) (if (proto-has g name) (obj-get g name g) (absent name)) (entry-get e g))))
 (define (cx-set name sc) (-> (sym Scope) (-> (Env JSValue) any))
   (let ((r (resolve name sc)))
     (if (ref-with? r)
