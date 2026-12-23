@@ -49,7 +49,8 @@
         (SlowFail (quote 67-pattern-count.qc) (quote number-of-fields))
         (SlowFail (quote 68-unknown-type.qc) (quote unknown-type))
         (SlowFail (quote 69-one-kind-twice.qc) (quote named-twice))
-        (SlowFail (quote 70-unknown-layout.qc) (quote unknown-layout))))
+        (SlowFail (quote 70-unknown-layout.qc) (quote unknown-layout))
+        (SlowFail (quote 71-pattern-in-a-pattern.qc) (quote pattern-in-a-pattern))))
 (define (slow-file c) (match c ((SlowPass f) f) ((SlowFail f _) f)))
 (define (slow-verdict c r)
   (match c

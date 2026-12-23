@@ -349,7 +349,7 @@
              (let ((_ (complete! bx e cls cs)) (m (if (if (sym? s) (not (some (fn (cl) (if (else? cl) 0 (mem? s (hd cl)))) cls)) 0) s (quote match%))))
                (let ((body (arms bx m cls cs)))
                  (ex bx (if (%eq? m (quote match%)) (l3 (quote let) (l1 (l2 m s)) body) body))))))))
-      (ctor-of (fn (bx p) (let ((c (if (pair? p) (typed bx (hd p)) 0))) (if c (if (%eq (len (tl p)) (wanted c)) c (refused (quote number-of-fields) p)) (refused (quote not-a-constructor) p)))))
+      (ctor-of (fn (bx p) (let ((c (if (pair? p) (typed bx (hd p)) 0))) (if c (if (%eq (len (tl p)) (wanted c)) (if (some pair? (tl p)) (refused (quote pattern-in-a-pattern) p) c) (refused (quote number-of-fields) p)) (refused (quote not-a-constructor) p)))))
       (complete!
        (fn (bx e cls cs)
          (let ((own (c-own (hd cs))) (seen (map (fn (c) (%cons (if c (hd c) 0) 1)) cs)))
