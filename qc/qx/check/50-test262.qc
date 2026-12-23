@@ -185,7 +185,7 @@
         (app vs (t262-slices (drop paths (T262-SLICE)) (+ i (T262-SLICE)) by)))))
 (define (t262-slice cases)
   (let* ((jobs (concat-map case-jobs cases)) (n (spawn jobs (T262-LIMIT)))
-         (_ (each (fn (f) (file-remove (text-or-empty f))) (app (map last-of jobs) (concat-map case-extra cases)))))
+         (_ (each (fn (f) (%sys-remove (text-or-empty f))) (app (map last-of jobs) (concat-map case-extra cases)))))
     (t262-verdicts cases 0)))
 (define (t262-run start list-file paths by)
   (let* ((verdicts (t262-slices paths (* (RUN-ID) 1000000) by)) (pass (len (keep (fn (v) (%eq? v #t)) verdicts))))

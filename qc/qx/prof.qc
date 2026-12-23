@@ -36,7 +36,7 @@
 (define (lowest-start ps best) (if (%null? ps) best (lowest-start (%cdr ps) (let ((a (start-of (%car ps)))) (if (< a best) a best)))))
 (define (cg-file cg m base)
   (let* ((text (read-text cg)) (ls (lines-of text)) (k (+ 1 (max-id ls 0))) (j (%find text "summary: " 0)))
-    (begin (file-remove cg)
+    (begin (%sys-remove cg)
            (match (cg-walk ls (CgSeen (quote ()) (quote ()) (quote ()) (quote ()) (quote ()) (quote ())) 0 0 #f 0 m base)
              ((CgSeen names own calls at vias raws)
               (let ((nt (tbl-of names)) (rt (tbl-of raws)))

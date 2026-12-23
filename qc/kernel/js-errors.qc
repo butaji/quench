@@ -12,7 +12,7 @@
     ((nullish-access) "Cannot access a property of null or undefined.") ((nullish-convert) "Cannot convert null or undefined to an object.")
     ((const-assign) "Assignment to a constant variable.") ((readonly) "Cannot assign to a read-only property or binding.")
     ((non-configurable) "Cannot delete or redefine a non-configurable property.") ((not-extensible) "Cannot add a property to a non-extensible object.")
-    ((tdz) "Cannot access a binding before it is initialized.") ((undeclared) "Variable is not defined.")
+    ((tdz) "Cannot access a binding before it is initialized.")
     ((this-unbound) "'this' is used before super() initialized it.") ((super-twice) "super() may only be called once.")
     ((super-outside) "'super' is only valid inside a method.") ((bad-target) "Invalid assignment or delete target.")
     ((deferred-evaluating) "Deferred module is being evaluated.") ((unsupported) "This syntax is not supported.") ((needs-new) "Constructor must be called with 'new'.")

@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -153,6 +153,7 @@ pub fn asked(m: &Mem, a: &[W]) -> Result<W, Fault> {
 }
 
 pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    use std::io::Write;
     let _ = if m.int(a[0]) == Some(2) { std::io::stderr().write_all(&bytes(m, a[1])) } else { std::io::stdout().write_all(&bytes(m, a[1])) };
     Ok(W::ZERO)
 }
@@ -166,13 +167,24 @@ pub fn load(m: &Mem, a: &[W]) -> Result<W, Fault> {
     Ok(yes(r.is_ok()))
 }
 
-/// Calls the C function that A names with up to six ints and strings (each the address of its bytes, a path's with a zero after them); an error is minus its errno.
-pub fn c(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    macro_rules! table { ($($f:ident)*) => { match arg(a, 0).as_str() { $(stringify!($f) => libc::$f as *const (),)* n => return Err(format!("no C function {n}").into()) } } }
-    let held: Vec<Vec<u8>> = items(a[1]).into_iter().filter(|&w| ["unlink", "rename", "chdir", "creat"].contains(&arg(a, 0).as_str()) && m.int(w).is_none()).map(|w| [mem::str_bytes(w), &[0]].concat()).collect();
-    let v: [i64; 6] = std::array::from_fn({ let (xs, held) = (items(a[1]), &held); move |i| xs.get(i).map_or(0, |&w| m.int(w).unwrap_or_else(|| held.get(i).map_or(mem::str_bytes(w).as_ptr(), Vec::as_ptr) as i64)) });
-    let r = unsafe { std::mem::transmute::<*const (), extern "C" fn(i64, i64, i64, i64, i64, i64) -> i32>(table!(unlink rename chdir creat flock socket setsockopt fcntl bind listen getsockname accept getpeername poll recv send close))(v[0], v[1], v[2], v[3], v[4], v[5]) };
-    m.mk_int(if r == -1 { -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(1)) } else { r.into() })
-}
+pub fn lock(_: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::File::create(arg(a, 0)).and_then(|f| { f.lock()?; std::mem::forget(f); Ok(()) }).is_ok())) }
 
 pub fn save(m: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::write(arg(a, 1), kept(slot(m, a[0], "%sys-save")?)).is_ok())) }
+
+/// A word as the kernel takes it: an int, the bytes of a string, (STR . OFFSET) into them, or a list as an array that ends in 0.
+fn raw(m: &Mem, w: W, held: &mut Vec<Vec<i64>>) -> i64 {
+    if let Some(i) = m.int(w) { return i }
+    if m.is(w, mem::K_STR) { return mem::slot_ptr(w, mem::STR_BYTES) as i64 }
+    if m.is(w, K_PAIR) && let Some(at) = m.int(mem::get(w, mem::PAIR_CDR)) { return raw(m, mem::get(w, mem::PAIR_CAR), held) + at }
+    let words: Vec<i64> = items(w).into_iter().map(|x| raw(m, x, held)).chain([0]).collect();
+    held.push(words);
+    held[held.len() - 1].as_ptr() as i64
+}
+
+/// The system call A[0] with at most 6 arguments: what it gives, or -errno.
+pub fn call(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let (mut held, mut v) = (Vec::new(), [0i64; 6]);
+    for (to, w) in v.iter_mut().zip(items(a[1])) { *to = raw(m, w, &mut held) }
+    let r = unsafe { libc::syscall(m.int(a[0]).ok_or("%sys-call: the number is an int")? as libc::c_long, v[0], v[1], v[2], v[3], v[4], v[5]) };
+    m.mk_int(if r == -1 { -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)) } else { r })
+}
