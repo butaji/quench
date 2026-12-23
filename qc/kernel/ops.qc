@@ -20,3 +20,6 @@
 (define (ops-that rows act) (ops-where (fn (r) (%eq? (kid r 4) act)) rows))
 (define (total-on rows kind) (ops-where (fn (r) (if (%eq? (kid r 4) (quote total)) (%eq? (kid (kid r 2) 0) kind) #f)) rows))
 (define (ops-giving rows kinds) (ops-where (fn (r) (mem? (kid r 3) kinds)) rows))
+(define PURE (ops-that OPS (quote total)))
+(define QUIET (ops-that OPS (quote quiet)))
+(define (inert-op? h) (if (mem? h PURE) #t (mem? h QUIET)))

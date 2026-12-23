@@ -53,9 +53,9 @@
   (match first
     ((FirstRun run)
      (if (%null? run)
-         (let ((run ((made-of l) env home cb))) (begin (%store first 0 run) (if (%null? lean) 0 (row-kept lean env)) (if kept 0 (placed cb run)) run))
+         (let ((run ((later-made l) env home cb))) (begin (%store first 0 run) (if (%null? lean) 0 (row-kept lean env)) (if kept 0 (placed cb run)) run))
          run))))
-(define (made-of l) (-> (Later) Routine) (changes l)
+(define (later-made l) (-> (Later) Routine) (changes l)
   (match l ((Later mk make) (if (%null? mk) (let ((mk (make))) (begin (%store l 0 mk) (%store l 1 (fn () mk)) mk)) mk))))
 (define (placed cb run) (-> (SelfCell JSFn) int)
   (match cb ((SelfCell f _) (if (%null? f) 0 (begin (fn-run-put f run) (name-refreshed entry-put-plain f (find f (quote name))))))))
