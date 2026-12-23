@@ -384,7 +384,7 @@
 
 (sig last-word (-> (PCx (or sym int)) (or sym int)))
 (define (last-word cx v)
-  (if (%eq (num-at cx LOUD) 0) (bx cx v) (let ((w (last-box cx v (quote ())))) (begin (settle! cx (list w)) w))))
+  (if (%eq (num-at cx LOUD) 0) (bx cx v) (last-box cx v (quote ()))))
 (sig last-box (-> (PCx (or sym int) (seq (or sym int))) (or sym int)))
 (define (last-box cx v ws)
   (if (if (raw? cx v) (%eq (word-fact cx v) SMALL-INT) #t) (bx cx v)

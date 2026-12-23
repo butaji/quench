@@ -454,7 +454,7 @@ pub fn link(path: &str) -> Result<W, String> {
 }
 
 // A program's stack and its roots together stay under 75 MB, however deep it calls.
-const SEG_STACK: usize = 64 << 20;
+const SEG_STACK: usize = 56 << 20;
 const SEG_REGS: usize = 10 << 20;
 const SEG_PAGE: usize = 64 << 10;
 const SEG_ROOM: usize = 64 << 10;
