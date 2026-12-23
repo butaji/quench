@@ -1,4 +1,3 @@
-(data Scheme (Scheme (type Type) (vars (seq Type))))
 (data Made (Made (var Type) (ups (seq Type)) (lows (seq Type))))
 (define N-NODES 0) (define N-MADE 1) (define N-COUNT 2) (define N-GROUP 3) (define NODES-MOST 400)
 (define (scheme! st t)
@@ -57,7 +56,7 @@
 (define (told-in? st fs) (if (pair? fs) (match (%car fs) ((Fault p _ _) (match p ((Place n _ _ _ _) (%eq? n (%load st S-FN)))))) #f))
 (define (split-param! st cs)
   (if (if (%eq? (%load st S-SPLIT) (%load st S-FN)) #t (told-in? st (%load st S-FAULTS))) 0
-      (begin (%store st S-SPLIT (%load st S-FN)) (at-place! st (quote param) 0 (quote ())) (report-fault! st (%car cs) (first-against (need-of (%car cs)) (%cdr cs))))))
+      (begin (%store st S-SPLIT (%load st S-FN)) (at-place! st (quote param) 0 (Lit (quote ()))) (report-fault! st (%car cs) (first-against (need-of (%car cs)) (%cdr cs))))))
 (define (first-against m ts) (if (%null? (%cdr ts)) (%car ts) (if (%eq (%and m (need-of (%car ts))) 0) (%car ts) (first-against (%and m (need-of (%car ts))) (%cdr ts)))))
 (define (need-of t)
   (match t ((Read _ _ _) 16) ((Wrote _ _ _) 16) ((Var _ _ _ _ _ _) EVERY-KIND) ((Tested _ _ _) EVERY-KIND) ((Headed _ _ _) EVERY-KIND) (else (mask-of t))))
