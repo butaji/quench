@@ -1,3 +1,5 @@
+(data (Hash (made tbl-new)) (Hash (count int) (body HashBody)))
+(data (HashBody (made tbl-body)) (HashBody (rest entries any)))
 (define (TBL-LOAD-NUM) 3)
 (define (TBL-LOAD-DEN) 4)
 (define (TBL-NIL-HASH) 1)

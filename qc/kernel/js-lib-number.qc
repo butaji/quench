@@ -85,7 +85,7 @@
     (if (= (%cdr rc) 1) (%cons 1 ds) ds)))
 (define (round-parts ax f)
   (let* ((sc (float-scaled ax)) (ds (up-digits (%car sc) (%car (%cdr sc)) (+ f 1))) (carry (> (len ds) (+ f 1))))
-    (%cons (if carry (take ds (+ f 1)) ds) (+ (%car (%cdr (%cdr sc))) (if carry 0 -1)))))
+    (%cons (if carry (take ds (+ f 1)) ds) (+ (%cdr (%cdr sc)) (if carry 0 -1)))))
 (define (digit-parts ax f)
   (cond ((%feq ax 0.0) (%cons (repeat-onto (if (%null? f) 1 (+ f 1)) 0 (quote ())) 0))
         ((%null? f) (let ((sh (float-shortest ax))) (%cons (%car sh) (- (%cdr sh) 1))))
@@ -109,7 +109,7 @@
     (plain-codes (%flt x 0.0) (take m k) (drop m k))))
 (define (fixed-round ax f)
   (let ((sc (float-scaled ax)))
-    (if (< (+ (%car (%cdr (%cdr sc))) f) 0) () (up-digits (%car sc) (%car (%cdr sc)) (+ (%car (%cdr (%cdr sc))) f)))))
+    (if (< (+ (%cdr (%cdr sc)) f) 0) () (up-digits (%car sc) (%car (%cdr sc)) (+ (%cdr (%cdr sc)) f)))))
 
 (define (to-exp-text v fv)
   (let ((x (tofloat v)) (f fv))
