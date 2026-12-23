@@ -31,7 +31,7 @@
 (define (unhandled! w p) (-> (World (class promise)) int) (changes w) (begin (%store w (W-UNHANDLED) (%cons p (still-unhandled (%load w (W-UNHANDLED))))) 0))
 (define (still-unhandled ps) (-> ((seq (class promise))) (seq (class promise)))
   (if (%null? ps) ps (match (promise-data (%car ps)) ((Promise _ _ _ handled _) (if handled (still-unhandled (%cdr ps)) ps)))))
-(define (promise-data p) (-> ((class promise)) Promise) (%load p 3))
+(define (promise-data p) (-> ((class promise)) Promise) (obj-data p))
 (define (pm-new r proto) (-> (Realm JSObject) (class promise)) (mkobj proto (quote promise) (Promise (quote pending) (quote ()) (quote ()) #f r)))
 (define (promise-settle! d state v) (-> (Promise (lits fulfilled rejected) JSValue) int) (changes d)
   (begin (%store d 0 state) (%store d 1 v) (%store d 2 (quote ())) 0))
