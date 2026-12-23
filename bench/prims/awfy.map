@@ -133,6 +133,8 @@ richards arith mid
 richards field_inc mid
 richards loop low
 sieve while_loop high
+sieve index_offset_set high
+sieve index_offset_get high
 sieve index_set high
 sieve index_get high
 sieve arith high
