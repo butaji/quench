@@ -4,6 +4,7 @@
 (data (Slots (made slots-room NO-SLOTS record-new)) (Slots (rest items Value)))
 (data (DictKey bare) (KeyIs (v Value)))
 (data (DictItem bare) (ItemIs (v Value)))
+(data (WeakItem bare) (WeakIs (v Value)))
 (data (ShapeKey bare) (ShapeKeyIs (v Value)))
 (data (Getset bare) (NoGetset (v nil)))
 (data (Cell (made box)) (Cell (value Value)))
