@@ -84,6 +84,8 @@
   (match s
     ((Act h as k)
       (if (%null? as) (Stays) (case h
+        ((%len) (let ((size (ag-measured first? (%car as) known)))
+                  (if (pair? size) (Went (ag-give j (%car size) k known) known m) (Stays))))
         ((%alloc) (match (%car as)
           ((Known n) (if (if (%eq? (%kind n) (quote int)) (if (if (%lt 0 (%load j J-MODE)) (within? n 0 BLOCK-MOST) #f) (%eq ((%load j J-SHARED) (ag-next-name k)) 0) #f) #f)
                          (let* ((i (ag-next j)) (_ ((%load j J-NAMED) i (ag-next-name k))) (now (%cons (Mine i (map (fn (_) (Thing (quote ?unset))) (range 0 n)) (if first? 1 0)) known))) (Went (ag-give j (Cell i) k now) now m))
@@ -124,6 +126,12 @@
 (define (ag-freeze i at v m) (let ((rs (ag-reads m i))) (if (any? (fn (r) (match r ((Read n _) (%eq n at)))) rs) m (put-id m i (Frozen (%cons (Read at v) rs))))))
 (sig ag-mine? (-> (int (seq Told)) truth))
 (define (ag-mine? i known) (any? (fn (t) (match t ((Mine n _ _) (%eq i n)) (else #f))) known))
+(sig ag-measured (-> (truth Val (seq Told)) (seq Val)))
+(define (ag-measured first? b known)
+  (if (%null? known) (quote ())
+      (match (%car known)
+        ((Measured p q size) (if (ag-twin? b (if first? p q)) (list1 size) (ag-measured first? b (%cdr known))))
+        (else (ag-measured first? b (%cdr known))))))
 (sig ag-held (-> (truth Val int (seq Told)) (seq Val)))
 (define (ag-held first? b at known)
   (if (if (%lt at 0) #t (%null? known)) (quote ())
@@ -148,7 +156,9 @@
   (case h
     ((%load %slot) (ag-hold as bs v w known))
     ((%store %slot!) (let ((at (ag-at as))) (ag-hold as bs v w (ag-relent j at (keep (fn (t) (match t ((Held _ i _ _ _) (if (%lt at 0) #f (not (%eq i at)))) (else #t))) known)))))
-    ((%alloc %len %car %cdr %fsqrt %fpow %frem %ffloor %slice %byte-len) known)
+    ((%len) (if (if (pair? as) (if (pair? bs) (ag-twin? v w) #f) #f)
+                (%cons (Measured (%car as) (%car bs) v) known) known))
+    ((%alloc %car %cdr %fsqrt %fpow %frem %ffloor %slice %byte-len) known)
     (else (ag-forget j known))))
 (sig ag-hold (-> ((seq Val) (seq Val) Val Val (seq Told)) (seq Told)))
 (define (ag-hold as bs v w known) (if (if (%lt (ag-at as) 0) #t (if (%null? as) #t (%null? bs))) known (%cons (Held (%car as) (ag-at as) v (%car bs) w) known)))
@@ -244,10 +254,17 @@
         (let ((r (ag-sides j (ag-cut a) (ag-cut b) now m)))
           (match r
             ((Met m2) (let ((s (ag-returned j (ag-both-end (ag-fork-ends j a) (ag-fork-ends j b)) ka kb (ag-forget j known) m2)))
-              (match s ((Met _) s) (else (if (ag-holds? known) (full) s)))))
+              (match s
+                ((Met _) s)
+                (else (if (if (ag-holds? known) #t (ag-measures? a)) (full) s)))))
             (else (full)))))))
 (sig ag-own-any? (-> ((seq Told)) truth))
 (define (ag-own-any? known) (any? (fn (t) (match t ((Mine _ _ _) #t) (else #f))) known))
+(sig ag-measures? (-> (Stop) truth))
+(define (ag-measures? s)
+  (match s
+    ((Fork _ yes no _ _) (if (%lt 0 (occ (quote %len) yes)) #t (%lt 0 (occ (quote %len) no))))
+    (else #f)))
 (sig ag-holds? (-> ((seq Told)) truth))
 (define (ag-holds? known) (any? (fn (t) (match t ((Held _ _ _ _ _) #t) (else #f))) known))
 (sig ag-fork-ends (-> (Judge Stop) Ends))
