@@ -1,0 +1,7 @@
+(sig HOT-UNITS (-> () sym))
+(define (HOT-UNITS) (quote qc/qx/check/hot/hot-units.js))
+(sig hot-units-laws (-> () (seq Law)))
+(define (hot-units-laws)
+  (let ((rs (run-all (list (list (qx) (quote run) (HOT-UNITS)) (list (qx) (quote prof) (HOT-UNITS))))))
+    (list (Law (quote hot-units-runs) (if (passes? "ok" (outcome (ran-nth rs 0))) #t (outcome (ran-nth rs 0))))
+          (Law (quote hot-units-ir) (shrink-verdict (quote hot-units-ir) (if (ran? (ran-nth rs 1)) (number-after (%symcat (HOT-UNITS) (quote ": ")) (err-of (ran-nth rs 1))) -1))))))
