@@ -1,6 +1,6 @@
 (data (Guest bare) (GuestIs (v Obj)))
-(sig hot-by (-> ((or Policy nil) (-> ((seq any) Routine) Routine)) Hot))
-(define (hot-by policy compile) (if (%null? policy) (NoHot) (Hot (heat-new compile policy))))
+(sig hot-by (-> ((or Policy nil) (or nil (-> ((seq any) (-> ((or nil (-> (Routine) Routine))) int)) int))) Hot))
+(define (hot-by policy compile) (if (if (%null? policy) #t (%null? compile)) (NoHot) (Hot (heat-new compile policy))))
 (sig tried (-> ((-> () GuestDone)) GuestDone))
 (define (tried go)
   (let ((box (Told (Gave NIL))))

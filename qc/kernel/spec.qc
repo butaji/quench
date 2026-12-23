@@ -114,7 +114,6 @@
   (case h
     ((%f2i) (if (%eq? (%kind a) (quote float)) (if (if (%flt -9223372036854775808.0 a) (%flt a 9223372036854775808.0) #f) (list (%f2i a)) (quote ())) (quote ())))
     ((%ffloor %fbits %f2sym) (if (float? a) (list (float-fn h a)) (quote ())))
-    ((%neg) (if (int? a) (list (%sub 0 a)) (quote ())))
     ((%i2f) (if (int? a) (list (%i2f a)) (quote ())))
     (else (host-text h a b))))
 (define (host-text h a b)
@@ -467,7 +466,8 @@
     ((settled) (cadr r))
     ((ask) (begin (obey st (cadr r)) (serve-spec st ((caddr r) 0))))
     (else (fail (cadr r)))))
-(define (spec-rounds st ann svals rev)
+(define (spec-rounds st ann svals rev) (let ((r (spec-drained st ann svals rev))) (finish st (%car r) (%cdr r))))
+(define (spec-drained st ann svals rev)
     (let* ((env (init-env st (caddr ann) svals))
            (main (begin (pinned st (nth4 ann)) (own-cells st (map (fn (x) (%car x)) (caddr ann)) env) (sp-term st (%car ann) env (cadr ann)))))
-      (begin (drain-units st rev) (line! st 0) (finish st (by-hash (%load st R-DEFS)) main))))
+      (begin (drain-units st rev) (line! st 0) (%cons (by-hash (%load st R-DEFS)) main))))

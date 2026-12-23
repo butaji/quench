@@ -1,7 +1,7 @@
 
 use std::cell::Cell;
 
-use super::image::{Span, View};
+use super::image::Span;
 use super::mem::{Fault, Mem, W};
 use super::{items, show, write};
 use crate::clif::{code, print};
@@ -16,6 +16,8 @@ thread_local! {
     static REST: std::cell::RefCell<[Option<Span>; 2]> = const { std::cell::RefCell::new([None, None]) };
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
+    /// The compiler beside this program: where to ask, the file of its answers and where the next one starts.
+    static HELPER: std::cell::RefCell<Option<(std::process::ChildStdin, std::fs::File, u64)>> = const { std::cell::RefCell::new(None) };
     static HOST: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -32,7 +34,7 @@ fn die(msg: &str) -> ! {
     std::process::exit(1)
 }
 
-fn fault_text(code: u64, w: W) -> String {
+pub fn fault_text(code: u64, w: W) -> String {
     match code & 15 {
         1 => format!("expected an int, got {}", show(w)),
         2 => format!("expected a float, got {}", show(w)),
@@ -56,9 +58,10 @@ extern "C" fn kq_unbox64(w: u64) -> i64 {
 }
 
 extern "C" fn kq_box64(i: i64) -> u64 {
+    let quiet = mem().st(super::mem::S_QUIET);
     mem().set_st(super::mem::S_QUIET, W::uint(1));
     let w = retry(|m| m.mk_int(i)).0;
-    mem().set_st(super::mem::S_QUIET, W::uint(0));
+    mem().set_st(super::mem::S_QUIET, quiet);
     w
 }
 
@@ -78,7 +81,9 @@ fn datum(a: u64) -> W {
     W(unsafe { *(a as *const u64) })
 }
 
+/// Compiled code comes here only when BYTES do not fit, so the refill is first.
 extern "C" fn kq_alloc(bytes: u64) -> u64 {
+    if mem().st(super::mem::S_REFILL).is_ptr() && mem().st(super::mem::S_IN_REFILL).payload() == 0 { refill(bytes) }
     retry(|m| m.alloc(super::mem::K_BLOCK, bytes as usize / 8 - 1)).payload()
 }
 
@@ -87,21 +92,21 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
         match f(mem()) {
             Ok(w) => return w,
             Err(Fault::Error(e)) => die(&e),
-            Err(Fault::Refill(bytes)) => {
-                apply1(mem().st(super::mem::S_REFILL).0, W::uint(bytes).0);
-                room_open(None);
-                if mem().st(super::mem::S_IN_REFILL).payload() != 0 {
-                    die(&fault_text(9, W::NIL));
-                }
-            }
+            Err(Fault::Refill(bytes)) => refill(bytes),
         }
     }
 }
 
+fn refill(bytes: u64) {
+    apply1(mem().st(super::mem::S_REFILL).0, W::uint(bytes).0);
+    room_open(None);
+    if mem().st(super::mem::S_IN_REFILL).payload() != 0 { die(&fault_text(9, W::NIL)) }
+}
+
 fn op(name: u64, args: &[u64]) -> u64 {
     let i = match op_at(name) { 0 => die(&format!("unknown op {}", show(datum(name)))), k => k as usize - 1 };
-    let f = super::ops::OPS[i].2;
-    let args: &[W] = unsafe { std::slice::from_raw_parts(args.as_ptr().cast(), super::ops::OPS[i].1) };
+    let f = super::ops::OPS[i].1;
+    let args: &[W] = unsafe { std::slice::from_raw_parts(args.as_ptr().cast(), super::ops::ARITY[i]) };
     retry(|m| f(m, args)).0
 }
 
@@ -180,18 +185,18 @@ pub fn lower(src: &[u8], by: W) -> Result<String, String> {
     Ok(write(lower_for(src, m.state_addr(), m.static_next(), W::NIL, by)?.1.unit))
 }
 
-const CODE_BASE: u64 = 0x5000_0000_0000;
+const CODE_BASE: u64 = super::mem::layout("CODE-BASE");
 /// A host image (qx's own driver) lives at its own addresses, so the images it builds and runs map at CODE_BASE beside it.
 /// A host builds the next host at the other of the two bases, so qx's driver image can print its successor.
 const HOST_BASES: [u64; 2] = [0x6000_0000_0000, 0x6400_0000_0000];
 const STATICS_AFTER: u64 = 0x0800_0000_0000;
 const MAGIC: &[u8; 8] = b"QKNATIV3";
-/// Header bytes: magic, then table, code length, static length, entry count, ops fingerprint, code address, static address, runtime key, heap length, line marks length, and the function to start with, 0 for the main entry.
+/// Header bytes: magic, then table, code length, static length, entry count, ops fingerprint, code address, static address, runtime key, heap length, line marks length, and the function to start with, 0 for the main entry, or the length of an answer of `emit`.
 const HEAD: usize = 96;
 const PAGE: usize = crate::clif::code::PAGE;
 
-/// A program in memory: its literal table and where its functions are.
-struct Placed { table: W, ids: Vec<u16>, printed: Vec<(String, code::FuncId, Vec<String>)>, linked: code::Linked }
+/// A program in memory: the ops its literal table names and where its functions are.
+struct Placed { ids: Vec<u16>, printed: Vec<(String, code::FuncId, Vec<String>)>, linked: code::Linked }
 
 impl Placed {
     fn addr(&self, name: &str) -> Result<usize, String> {
@@ -211,7 +216,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
     let mut module = code::Unit::new(print::isa()?, shims(), keep);
     let printed = print::print(low.unit, &mut module)?;
     let linked = module.link(arena, &low.syms)?;
-    let placed = Placed { table, ids, printed, linked };
+    let placed = Placed { ids, printed, linked };
     for (i, name) in &low.codes {
         super::mem::set(table, i + 1, super::mem::header(super::mem::K_CLO, 1));
         super::mem::set(table, i + 2, W(placed.addr(name)? as u64));
@@ -219,15 +224,53 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
     Ok(placed)
 }
 
-/// Prints LOWERED, a program linked to the running image whose table is the next static address, into the running process and returns what it evaluates to.
+/// Prints LOWERED, a program linked to the running image whose table is the next static address, as an image on stdout for the program that asked for it. A page that is no image refuses.
 pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
-    let low = decode(lowered)?;
-    let mut arena = code::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY, 0).map_err(|e| e.to_string())?;
-    let placed = place(m, &low, &mut arena, None)?;
-    know_ops(placed.table.payload(), placed.ids.iter().map(|k| k.to_le_bytes()).collect::<Vec<_>>().leak());
-    CODE_NEXT.set(arena.seal().map_err(|e| e.to_string())?);
-    let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(placed.addr("main")?) };
-    Ok(W(main()))
+    use std::io::Write;
+    let (at, code_at, mut ids) = (m.static_next(), CODE_NEXT.get(), Vec::new());
+    let code = decode(lowered).and_then(|low| crate::clif::image::emit(code_at, |arena| {
+        let placed = place(m, &low, arena, None)?;
+        ids.clone_from(&placed.ids);
+        Ok([placed.addr("main")?; crate::clif::image::ENTRIES])
+    }));
+    let mut out = vec![0; PAGE];
+    if let Ok(code) = &code {
+        out = file([at, code.len() as u64, m.static_next() - at, ids.len() as u64, ops_fingerprint(), code_at as u64, at, KEY.get(), 0, 0, 0], &ids, code, [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)]);
+        let len = out.len() as u64;
+        out[HEAD - 8..HEAD].copy_from_slice(&len.to_le_bytes());
+        CODE_NEXT.set((code_at + code.len()).next_multiple_of(PAGE));
+    }
+    m.static_from(m.static_next().next_multiple_of(PAGE as u64));
+    std::io::stdout().write_all(&out).and_then(|()| std::io::stdout().flush()).map(|()| super::sys::yes(code.is_ok())).map_err(|e| e.to_string())
+}
+
+/// Starts this quench again with WORDS: the compiler beside the program. It reads what `ask` writes, and the images it prints follow each other in a file in memory.
+pub fn beside(words: W) -> std::io::Result<()> {
+    use std::process::{Command, Stdio};
+    let file = code::unnamed()?;
+    let child = Command::new(std::env::current_exe()?).args(items(words).into_iter().map(show)).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
+    HELPER.set(child.stdin.map(|to| (to, file, 0)));
+    Ok(())
+}
+
+pub fn ask(text: &[u8]) -> bool {
+    use std::io::Write;
+    HELPER.with_borrow_mut(|h| h.as_mut().is_some_and(|h| h.0.write_all(&[&text.len().to_le_bytes(), text].concat()).is_ok()))
+}
+
+/// The compiler's next answer: 0 when it is not there yet, 1 when it refuses, or 2 for code that `link` can take now as the image that follows.
+pub fn told() -> std::io::Result<u64> {
+    HELPER.with_borrow_mut(|h| {
+        let Some((_, file, at)) = h else { return Ok(1) };
+        let mut span = Span { file: file.try_clone()?, at: *at, len: file.metadata()?.len() - *at };
+        if span.len < PAGE as u64 { std::thread::yield_now(); return Ok(0) }
+        let head = head(&span);
+        let len = head.map_or(PAGE as u64, |h| h[11]);
+        if span.len < len { return Ok(0) }
+        (span.len, *at) = (len, *at + len);
+        REST.set([Some(span), None]);
+        Ok(1 + u64::from(head.is_some()))
+    })
 }
 
 fn know_ops(table: u64, ids: &'static [[u8; 2]]) {
@@ -235,7 +278,20 @@ fn know_ops(table: u64, ids: &'static [[u8; 2]]) {
 }
 
 fn op_at(name: u64) -> u16 {
-    OPS.with_borrow(|o| o.iter().rev().find(|t| t.0 < name).map_or(0, |t| u16::from_le_bytes(t.1[((name - t.0) / 8 - 1) as usize])))
+    OPS.with_borrow(|o| o[..o.partition_point(|t| t.0 < name)].last().map_or(0, |t| u16::from_le_bytes(t.1[((name - t.0) / 8 - 1) as usize])))
+}
+
+/// An image file. Each part starts on a page boundary, so the loader maps it from the file.
+fn file(head: [u64; 11], ids: &[u16], code: &[u8], made: [(u64, usize); 3]) -> Vec<u8> {
+    let mut out = MAGIC.to_vec();
+    out.extend(head.iter().flat_map(|n| n.to_le_bytes()));
+    out.extend(ids.iter().flat_map(|k| k.to_le_bytes()));
+    for part in [code].into_iter().chain(made.map(bytes_of)) {
+        out.resize(out.len().next_multiple_of(PAGE), 0);
+        out.extend(part);
+    }
+    out.resize(out.len().next_multiple_of(PAGE), 0);
+    out
 }
 
 /// BY lowers SRC, as `lower_for` takes it. WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` or `typed` for a runtime that programs link to, whose image holds what its definitions made, or (IMPORTS CODE STATICS KEY) for a program linked to a runtime.
@@ -272,21 +328,8 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     })?;
     let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
     let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
-    // Each part starts on a page boundary, so the loader maps it from the file.
-    let file = |made: [(u64, usize); 3], start: u64| {
-        let mut out = MAGIC.to_vec();
-        for n in [at, code.len() as u64, made[0].1 as u64, low.data.len() as u64, ops_fingerprint(), code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start] {
-            out.extend(n.to_le_bytes());
-        }
-        out.extend(ids.iter().flat_map(|k| k.to_le_bytes()));
-        for part in [&code[..]].into_iter().chain(made.map(bytes_of)) {
-            out.resize(out.len().next_multiple_of(PAGE), 0);
-            out.extend(part);
-        }
-        out.resize(out.len().next_multiple_of(PAGE), 0);
-        out
-    };
-    let mut out = file(made, 0);
+    let head = |made: [(u64, usize); 3], start: u64| [at, code.len() as u64, made[0].1 as u64, low.data.len() as u64, ops_fingerprint(), code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start];
+    let mut out = file(head(made, 0), &ids, &code, made);
     let end = |n: u64| n.next_multiple_of(PAGE as u64) as i64;
     let links = if rows.is_empty() { String::new() } else { format!("(({}) {} {} {})", rows.join(" "), end(code_base + code.len() as u64), end(m.static_next()), key as i64) };
     drop(m);
@@ -296,7 +339,8 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
         let _ = std::fs::remove_file(&path);
         let Done(m, start) = ready?;
-        out = file(m.made(), start);
+        let made = m.made();
+        out = file(head(made, start), &ids, &code, made);
     }
     Ok((out, map, links))
 }
@@ -330,30 +374,32 @@ fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send
 
 pub fn ops_fingerprint() -> u64 { super::ops::OPS.iter().map(|o| o.0).chain(shims().map(|s| s.0)).flat_map(str::bytes).fold(u64::from_le_bytes(*MAGIC), |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
 
-/// Where the ids, the code and the statics of an image start, and where it ends.
-fn parts_of(img: &[u8]) -> Option<(usize, usize, usize, usize)> {
-    let word = |i: usize| Some(u64::from_le_bytes(img.get(8 * i..8 * i + 8)?.try_into().ok()?));
-    let ids = usize::try_from(word(4)?.checked_mul(2)?).ok()?;
+/// The header words of an image.
+fn head(span: &Span) -> Option<[u64; HEAD / 8]> {
+    let b = span.read(0, HEAD).ok().filter(|b| b.starts_with(MAGIC))?;
+    Some(std::array::from_fn(|i| u64::from_le_bytes(b.as_chunks().0[i])))
+}
+
+/// Where the ids, the code and the statics of an image of LEN bytes start, and where it ends.
+fn parts_of(head: &[u64; HEAD / 8], len: u64) -> Option<(usize, usize, usize, usize)> {
+    let ids = usize::try_from(head[4].checked_mul(2)?).ok()?;
     let code_at = (HEAD + ids).next_multiple_of(PAGE);
-    let st_at = code_at.checked_add(usize::try_from(word(2)?).ok()?)?.next_multiple_of(PAGE);
-    let end = [word(3)?, word(9)?, word(10)?].into_iter().try_fold(st_at, |at, n| at.checked_add(usize::try_from(n).ok()?)?.checked_next_multiple_of(PAGE))?;
-    (end <= img.len()).then_some((ids, code_at, st_at, end))
+    let st_at = code_at.checked_add(usize::try_from(head[2]).ok()?)?.next_multiple_of(PAGE);
+    let end = [head[3], head[9], head[10]].into_iter().try_fold(st_at, |at, n| at.checked_add(usize::try_from(n).ok()?)?.checked_next_multiple_of(PAGE))?;
+    (end as u64 <= len).then_some((ids, code_at, st_at, end))
 }
 
 /// What follows the first image of SPAN.
 fn after(span: &Span) -> Result<Option<Span>, String> {
-    let (_, _, _, end) = parts_of(View::of(span)?.bytes()).ok_or("not a native image")?;
+    let (_, _, _, end) = head(span).and_then(|h| parts_of(&h, span.len)).ok_or("not a native image")?;
     let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end as u64, len: span.len - end as u64 };
     Ok((rest.len > 0).then_some(rest))
 }
 
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
 fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
-    let img: &'static [u8] = std::mem::ManuallyDrop::new(View::of(span)?).bytes();
-    if img.len() < HEAD || !img.starts_with(MAGIC) {
-        return Err("not a native image".into());
-    }
-    let word = |i: usize| u64::from_le_bytes(img[8 * i..8 * i + 8].try_into().expect("8 bytes"));
+    let head = head(span).ok_or("not a native image")?;
+    let word = |i: usize| head[i];
     let (table, code_len, statics_len) = (word(1), word(2), word(3));
     if word(5) != ops_fingerprint() {
         return Err("the image was built for another quench".into());
@@ -361,7 +407,7 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
     if runtime.is_none() && KEY.get() != word(8) || runtime.is_some() != [CODE_BASE, HOST_BASES[0], HOST_BASES[1]].contains(&word(6)) {
         return Err("the program was linked to another runtime".into());
     }
-    let Some((ids, code_at, st_at, _)) = parts_of(img) else { return Err("not a native image".into()) };
+    let Some((ids, code_at, st_at, _)) = parts_of(&head, span.len) else { return Err("not a native image".into()) };
     if runtime.is_some() {
         TABLE.set(table);
         KEY.set(word(8));
@@ -369,7 +415,7 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
         let second = first.as_ref().map_or(Ok(None), after)?;
         REST.set([first, second]);
     }
-    know_ops(table, img[HEAD..HEAD + ids].as_chunks::<2>().0);
+    know_ops(table, span.read(HEAD, ids).map_err(|e| e.to_string())?.leak().as_chunks::<2>().0);
     CODE_NEXT.set((word(6) + code_len).next_multiple_of(PAGE as u64) as usize);
     let arena = code::Arena::file(word(6) as usize, &span.file, span.at + code_at as u64, code_len as usize).map_err(|e| e.to_string())?;
     if let Some(m) = runtime {
@@ -384,7 +430,7 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
 
 #[inline(never)]
 fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
-    let base = View::of(&span)?.get(48..56).map(|w| u64::from_le_bytes(w.try_into().expect("8 bytes"))).filter(|b| HOST_BASES.contains(b));
+    let base = head(&span).map(|h| h[6]).filter(|b| HOST_BASES.contains(b));
     HOST.set(base.unwrap_or(0));
     let mut m = Mem::at(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
     let code = map_in(&span, Some(&mut m))?;

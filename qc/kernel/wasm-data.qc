@@ -2,6 +2,7 @@
 (data (Obj (made obj-new func-new)) (Obj (type int) (run (or nil Routine)) (home (or nil Frame)) (rest items WVal)))
 (data (Frame (made frame-new root-frame)) (Frame (inst Inst) (tail (or nil Obj)) (rest slots WVal)))
 (data (Routine bare) (RoutineOf (run (-> (Frame WVal WVal WVal WVal WVal WVal (seq WVal)) WVal Answer))))
+(data (Asked bare) (AskedOf (run (-> (WVal WVal WVal) (seq any)))))
 (data (Code bare) (CodeOf (run (-> (Env) WVal Answer))))
 (data (Act bare) (ActOf (run (-> (Env) WVal Answer))))
 (data (Thrown bare) (ThrownIs (v (or (pair (lits trap link bad) sym) (pair (lits throw) Obj)))))
