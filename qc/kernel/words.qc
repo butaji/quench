@@ -29,6 +29,7 @@
 (define (hm-new n) (%alloc (pow2-above (%sub n 1) 1)))
 (define (hm-bucket m b) (let ((es (%load m b))) (if (%eq? (%kind es) (quote list)) es (quote ()))))
 (define (hm-get m x) (assoc-name x (hm-bucket m (hash-slot m x))))
+(define (hm-or m x none) (found-or (hm-get m x) none))
 (fills hm-put m)
 (define (hm-put m x v) (let ((b (hash-slot m x))) (%store m b (%cons (%cons x v) (hm-bucket m b)))))
 (define (hm-less es x) (if (%null? es) es (if (%eq? (%car (%car es)) x) (%cdr es) (%cons (%car es) (hm-less (%cdr es) x)))))
