@@ -86,3 +86,5 @@
 (define (cell v) (let ((b (%alloc 1))) (begin (%store b 0 v) b)))
 (define (tag? n t) (if (%eq? (%kind n) (quote list)) (%eq? (%car n) t) #f))
 (define (digits-int s i acc) (-> (sym int int) int) (let ((c (%symbyte s i))) (if (if (%le 48 c) (%le c 57) #f) (digits-int s (%add i 1) (%add (%mul acc 10) (%sub c 48))) acc)))
+(define (keeps ks) (-> (data) int) (if (pair? ks) (begin (kept-at (%car ks)) (keeps (%cdr ks))) 0))
+(define (kept-at k) (-> (data) int) (if (pair? k) (let ((s (%car k)) (at (%cdr k))) (if (if (sym? s) (int? at) #f) (begin (%sys-keep s at) 0) 0)) 0))
