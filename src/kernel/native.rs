@@ -17,7 +17,7 @@ thread_local! {
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
     /// The compilers beside this program: where to ask each, the file of its answers and where the next one starts.
-    static HELPERS: std::cell::RefCell<Vec<(std::process::ChildStdin, std::fs::File, u64)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static HELPERS: std::cell::RefCell<Vec<(std::process::Child, std::fs::File, u64)>> = const { std::cell::RefCell::new(Vec::new()) };
     static HOST: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -250,7 +250,7 @@ pub fn beside(no: usize, words: W) -> std::io::Result<()> {
     if HELPERS.with_borrow(Vec::len) != no { return Err(std::io::ErrorKind::NotFound.into()) }
     let file = code::unnamed()?;
     let child = Command::new(std::env::current_exe()?).args(items(words).into_iter().map(show)).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
-    HELPERS.with_borrow_mut(|h| h.extend(child.stdin.map(|to| (to, file, 0))));
+    HELPERS.with_borrow_mut(|h| h.push((child, file, 0)));
     Ok(())
 }
 
@@ -263,7 +263,7 @@ pub fn apart(m: &Mem, bytes: u64) -> u64 {
 
 pub fn ask(no: usize, text: &[u8]) -> bool {
     use std::io::Write;
-    HELPERS.with_borrow_mut(|h| h.get_mut(no).is_some_and(|h| h.0.write_all(&[&text.len().to_le_bytes(), text].concat()).is_ok()))
+    HELPERS.with_borrow_mut(|h| h.get_mut(no).is_some_and(|h| h.0.stdin.as_mut().is_some_and(|to| to.write_all(&[&text.len().to_le_bytes(), text].concat()).is_ok())))
 }
 
 /// The next answer of compiler NO, with WAIT once it is there: 0 when it is not there yet, 1 when it refuses, or 2 for code that `link` can take now as the image that follows.
@@ -277,12 +277,11 @@ pub fn told(no: usize, wait: bool) -> std::io::Result<u64> {
 
 fn answer(no: usize) -> std::io::Result<u64> {
     HELPERS.with_borrow_mut(|h| {
-        let Some((_, file, at)) = h.get_mut(no) else { return Ok(1) };
+        let Some((child, file, at)) = h.get_mut(no) else { return Ok(1) };
         let mut span = Span { file: file.try_clone()?, at: *at, len: file.metadata()?.len() - *at };
-        if span.len < PAGE as u64 { return Ok(0) }
-        let head = head(&span);
+        let head = if span.len < PAGE as u64 { None } else { head(&span) };
         let len = head.map_or(PAGE as u64, |h| h[11]);
-        if span.len < len { return Ok(0) }
+        if span.len < len { return Ok(child.try_wait()?.is_some().into()) }
         (span.len, *at) = (len, *at + len);
         REST.set(Some(span));
         Ok(1 + u64::from(head.is_some()))
