@@ -15,7 +15,7 @@
 (define (W-JOBS) 0) (define (W-DUE) 1) (define (W-UNHANDLED) 2) (define (W-KEPT) 3) (define (W-SYMBOLS) 4) (define (W-MODS) 5) (define (W-MODSRC) 6)
 (define (W-AGENTS) 7) (define (W-READY) 8) (define (W-REPORTS) 9) (define (W-MAIN-BLOCKS) 10) (define (W-WAITERS) 11)
 (define (world-new)
-  (World (quote ()) (quote ()) (quote ()) (quote ()) (tbl-new 0) (quote ()) (quote ()) (quote ()) (quote ()) (quote ()) #t (quote ())))
+  (World (quote ()) (quote ()) (quote ()) (quote ()) (tbl-new 0) (quote ()) (quote ()) (quote ()) (quote ()) (quote ()) #t (quote ()) (quote ())))
 (sig realm-eval! (-> (Realm JSObject) int))
 (changes realm-eval! r)
 (define (realm-eval! r v) (begin (%store r (R-EVAL) v) 0))

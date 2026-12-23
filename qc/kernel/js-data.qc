@@ -37,7 +37,8 @@
 (data (LexTable bare) (LexIn (words (block int LexSlots))))
 (data (SymBody bare) (SymWords (words (block (rest (or nil (pair sym JSSymbol)))))))
 (data (SymTab bare) (SymIn (words (block int SymBody))))
-(data (World state) (World (jobs (seq (-> () JSValue))) (due (seq (-> () JSValue))) (unhandled (seq (class promise))) (kept (seq JSValue)) (symbols SymTab) (mods ModTree) (modsrc (or JSObject nil)) (agents (seq Cell)) (ready (seq (pair Cell (-> () RawStep)))) (reports (seq JSValue)) (main-blocks bool) (waiters (seq Waiter))))
+(data (World state) (World (jobs (seq (-> () JSValue))) (due (seq (-> () JSValue))) (unhandled (seq (class promise))) (kept (seq JSValue)) (symbols SymTab) (mods ModTree) (modsrc (or JSObject nil)) (agents (seq Cell)) (ready (seq (pair Cell (-> () RawStep)))) (reports (seq JSValue)) (main-blocks bool) (waiters (seq Waiter)) (watched (seq Watch))))
+(data Watch (Watch (entry Entry) (drop (-> () int))))
 (data (Realm state) (Realm
   (global JSObject) (global-lex LexTable) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (arrnext (or JSObject nil))
   (arrvals (or JSObject nil)) (parse (-> (sym sym Goal) ParseOut)) (mainpath sym) (agent (or Cell nil)) (objp JSObject)
@@ -171,6 +172,8 @@
 (sig px-own-keys (-> (PxPair) (seq JSKey)))
 (sig px-gopd (-> (PxPair JSKey) (or Entry nil)))
 (sig callee-run (-> (JSValue) CallCode))
+(sig retire (-> (Entry) int))
+(sig watch! (-> (Entry (-> () int)) int))
 (sig call-direct (-> (JSValue JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue))
 (sig run-code (-> (JSFn JSValue (seq JSValue) (or JSObject nil)) JSValue))
 (sig call-other (-> (JSValue JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue))
