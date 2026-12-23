@@ -273,7 +273,7 @@
 (define (entry-flags e) (if (%null? e) NO-FLAGS (%load e 2)))
 (define (found-flags o k)
   (let* ((sh (%load o T-SHAPE)) (d (%load sh SH-DICT)))
-    (if (%null? d) (let ((i (shape-slot-of sh k))) (if (%lt i 0) NO-FLAGS (%load (shape-for sh i) 3))) (entry-flags (find o k)))))
+    (if (%null? d) (let ((at (shape-of-key sh k))) (if (%lt (%load at 2) 0) NO-FLAGS (%load at 3))) (entry-flags (find o k)))))
 (define (enumerable-own? o k)
   (let ((f (if (%eq? (%load o 2) (quote proxy)) (entry-flags (px-gopd (%load o 3) k)) (own-flags o k))))
     (if (%lt f 0) #f (bool (%eq (%and f 2) 2)))))

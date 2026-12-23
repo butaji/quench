@@ -1,6 +1,6 @@
 (define NORMAL (quote normal)) (define BREAK (quote break)) (define CONT (quote continue)) (define RET (quote return))
-(define NL (%symbytes (quote (10)))) (define EMPTY (%symbytes (quote ())))
-(define (tab-text) (%symbytes (quote (9)))) (define (space-text) (%symbytes (quote (32))))
+(define NL "\n") (define EMPTY "")
+(define (tab-text) "\t") (define (space-text) " ")
 
 (define (finite-num? a) (if (fnan? a) #f (if (finf? a) #f #t)))
 (define (kids e i) (let ((k (kid e i))) (if (pair? k) k (quote ()))))
@@ -35,6 +35,7 @@
 (sig shape-replay (-> ((or Shape nil) (seq Shape) ShapeKey int (or Getset nil)) (or Shape nil)))
 (sig shape-line (-> (Shape (seq Shape)) (seq Shape)))
 (sig shape-for (-> (Shape int) Shape))
+(sig shape-of-key (-> (Shape ShapeKey) Shape))
 (define (obj-shape-put o s) (changes o) (%store o T-SHAPE s))
 (define (obj-slots-put o b) (changes o) (%store o T-SLOTS b))
 (define (slot-put b i v) (changes b) (%store b i v))
