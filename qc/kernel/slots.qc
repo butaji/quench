@@ -20,7 +20,7 @@
 (define (loops-seen t) (ls-walk (ls-binds (list (quote ()) 0 1 (quote ()) (quote ()) (quote ()) (quote ()) (quote ()) (quote ())) t) t))
 (define (loop-slots st t n)
   (let ((cx (loops-seen t)))
-    (let ((t2 (ls-first st cx (lsn-all cx) t))) (if (%eq n 0) t (if (pair? t2) (loop-slots st t2 (%sub n 1)) t)))))
+    (let ((t2 (ls-first st cx (lsn-all cx) t))) (if (%eq n 0) t (if (pair? t2) (loop-slots st (watched st t t2) (%sub n 1)) t)))))
 (define (quoted? t) (if (pair? t) (%eq? (%car t) (quote quote)) #f))
 (define (ls-mark m x) (if (names-get m x) m (names-put m x 1)))
 (define (ls-add m x v) (names-put m x (%cons v (ls-list m x))))

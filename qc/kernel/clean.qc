@@ -30,7 +30,7 @@
          (q (once-named st (kind-paths known (fn (b a) (watched st b a)) a))) (s (spans known q)) (m (watched st q (roomed s q))) (p (watched st m (spanned known s m))))
     (typed-part st r p n)))
 (define (rare-named st known t) (watched st t (once-named st (rare-apart known (quote ()) t))))
-(define (slots-read st t) (let* ((u (watched st t (unread st t))) (k (watched st u (known-loads u))) (s (watched st k (loop-slots st k 32)))) (watched st s (branch-frames st s))))
+(define (slots-read st t) (let* ((u (watched st t (unread st t))) (k (watched st u (known-loads u))) (s (loop-slots st k 32))) (watched st s (branch-frames st s))))
 (define (typed-from st t n) (let ((r (by-results st t))) (if (if (%eq n 0) #t (same-code? st r t)) r (typed-from st (slots-read st r) (%sub n 1)))))
 (define (by-results st t) (clean st (%cdr (cleaned st (fn (d) (results st (%car d) (%cdr d))) (%cons (quote ()) t))) 8))
 
