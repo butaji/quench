@@ -232,7 +232,7 @@
 (define (rows-then-262 ws)
   (if (data-ok?)
       (let* ((a (main)) (ch (CHANGED))
-             (words (app (if (on? (quote jones) ch) (quote (jones-speed)) (quote ())) (app (quote (mix-cases awfy-p1)) (if (on? (quote at-once) ch) (quote (at-once)) (quote ())))))
+             (words (app (if (on? (quote at-once) ch) (quote (at-once)) (quote ())) (app (if (on? (quote jones) ch) (quote (jones-speed)) (quote ())) (quote (awfy-p1 mix-cases)))))
              (rs (run-within (%cons (list (qx) (quote show) (quote zero)) (map (fn (w) (list (qx) (quote check) w)) words)) 900000))
              (z (zero-said (if (pair? rs) (%car rs) (Ran -1 0 "" "" 0))))
              (ls (words-said words (if (pair? rs) (%cdr rs) (quote ()))))
