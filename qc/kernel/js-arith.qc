@@ -24,7 +24,7 @@
 (define (add-floats x y) (%fadd x y))
 (define (add-out x y) (float-out (%fadd x y)))
 (define (add-part a b) (-> (JSValue JSValue) JSValue) (arith add-ints add-floats add-rest a b))
-(define (add-rest a b) (if (if (str? a) (str? b) #f) (str-cat a b) (js-math (quote add) a b)))
+(define (add-rest a b) (begin (quote apart) (if (if (str? a) (str? b) #f) (str-cat a b) (js-math (quote add) a b))))
 (define (js-add a b) (-> (JSValue JSValue) JSValue) (arith add-ints add-out add-rest a b))
 (define (sub-ints x y) (whole-num (%sub x y)))
 (define (sub-floats x y) (%fsub x y))
