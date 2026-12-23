@@ -79,7 +79,7 @@
           ((%eq? h (quote I)) (places fx (nth4 t) name (%cons (%cons (caddr t) #f) tests) (places fx (cadddr t) name (%cons (%cons (caddr t) #t) tests) (down acc (caddr t)))))
           ((%eq? h (quote T)) (down (fold-left (fn (acc b) (down acc (cadr b))) acc (cadr t)) (caddr t)))
           ((%eq? h (quote A)) (fold-left down (down (%cons (place name t tests) acc) (caddr t)) (args-of t)))
-          ((%eq? h (quote O)) (fold-left down (if (if (write-op? t) #t (tbl-has? KEEP-OPS (op-name t))) (%cons (place name t tests) acc) acc) (args-of t)))
+          ((%eq? h (quote O)) (fold-left down (if (write-op? t) (%cons (place name t tests) acc) acc) (args-of t)))
           ((%eq? h (quote R)) (down acc (cadr t)))
           ((%eq? h (quote H)) (down (%cons (place name t tests) acc) (caddr t)))
           (else acc))))
