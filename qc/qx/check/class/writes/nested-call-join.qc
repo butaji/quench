@@ -1,0 +1,6 @@
+(define OUTSIDE (%alloc 1))
+(define (read-only) (-> () (block int)) OUTSIDE)
+(define (choose a b)
+  (if a (%alloc 1)
+      (let ((fresh (%alloc 1))) (if b fresh (read-only)))))
+(%store (choose #f #f) 0 7)
