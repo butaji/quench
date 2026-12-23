@@ -95,7 +95,7 @@
 (define (js-module ready parse seen path tree) (js-run-with ready (callers-parse seen parse) path (fn () (mod-run-entry path (tree)))))
 (sig js-script-by (-> (RunRec (-> (sym sym Goal) ParseOut) Tree sym (-> () Tree) Scope) Said))
 (define (js-script-by ready parse seen path tree top)
-  (js-run-with ready (callers-parse seen parse) path (fn () (begin (watched top) (first-script (tree) top) (quote ())))))
+  (js-run-with ready (callers-parse seen parse) path (fn () (begin (first-script (tree) top) (quote ())))))
 (sig first-script (-> (Tree Scope) JSValue))
 (define (first-script tree top) (script-run (quote primary) top (kids tree 1) (quote ()) (kid tree 2) (first-vars (kids tree 1))))
 (sig js-ready (-> ((-> (sym sym Goal) ParseOut)) RunRec))
