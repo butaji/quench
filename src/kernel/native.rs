@@ -263,7 +263,7 @@ pub fn told() -> std::io::Result<u64> {
     HELPER.with_borrow_mut(|h| {
         let Some((_, file, at)) = h else { return Ok(1) };
         let mut span = Span { file: file.try_clone()?, at: *at, len: file.metadata()?.len() - *at };
-        if span.len < PAGE as u64 { return Ok(0) }
+        if span.len < PAGE as u64 { std::thread::yield_now(); return Ok(0) }
         let head = head(&span);
         let len = head.map_or(PAGE as u64, |h| h[11]);
         if span.len < len { return Ok(0) }
