@@ -528,7 +528,7 @@
 (define (star-ambig rec paths)
   (if (%null? paths) (quote ()) (app (keep (fn (k) (ambig-name? rec k)) (mod-names (mod-dep rec (%car paths)) (quote ()))) (star-ambig rec (%cdr paths)))))
 (define (ambig-name? rec k) (if (jsym? k) #f (let ((r (resolve-export rec k (quote ())))) (if (%null? r) #f (res-ambig? r)))))
-(define (fill-defs ns ps) (if (%null? ps) 0 (begin (add-entry ns (new-entry (to-key (%car (%car ps))) (mkobj NULL (quote nsread) (%cdr (%car ps))) 19)) (fill-defs ns (%cdr ps)))))
+(define (fill-defs ns ps) (if (%null? ps) 0 (begin (add-data ns (to-key (%car (%car ps))) (mkobj NULL (quote nsread) (%cdr (%car ps))) 19) (fill-defs ns (%cdr ps)))))
 (define (star-pairs-of rec seen)
   (let ((ns (%load rec 2)))
     (map (fn (k) (%cons k (fn () (js-get ns (to-key k)))))
