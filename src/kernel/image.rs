@@ -28,15 +28,18 @@ impl Span {
     }
 }
 
-/// The first of the programs EXTS that EXE holds, and which one it is.
-pub fn program(exe: &str, exts: &[&str]) -> Result<Option<(usize, Span)>, String> {
+/// The first program EXE holds that is for every file (named *) or for files that end with EXT, and whether it is for every file.
+pub fn program(exe: &str, ext: &str) -> Result<Option<(Span, bool)>, String> {
     let mut whole = Span::whole(exe)?;
     let before = |end: usize, n: usize| (whole.len as usize).checked_sub(end + n).and_then(|at| whole.read(at, n).ok());
     let Some(tail) = before(0, TAIL).filter(|t| t.ends_with(MAGIC)) else { return Ok(None) };
     let index = tail.first_chunk().and_then(|&n| before(TAIL, usize::from_le_bytes(n))).ok_or("image: invalid archive length")?;
-    let index = std::str::from_utf8(&index).map_err(|_| "image: a bad index")?;
-    let place = |ext: &str| index.lines().filter_map(|l| l.split_once('\t')).find(|(names, _)| names.split(' ').any(|w| w == ext)).and_then(|(_, at)| at.split_once('\t'));
-    let Some((which, (at, len))) = exts.iter().enumerate().find_map(|(i, ext)| place(ext).map(|p| (i, p))) else { return Ok(None) };
-    (whole.at, whole.len) = (at.parse().map_err(|_| "image: a bad place")?, len.parse().map_err(|_| "image: a bad length")?);
-    Ok(Some((which, whole)))
+    for line in index.split(|&c| c == b'\n') {
+        let mut parts = line.split(|&c| c == b'\t');
+        let Some(name) = parts.next().and_then(|names| names.split(|&c| c == b' ').find(|&w| w == b"*" || !w.is_empty() && w == ext.as_bytes())) else { continue };
+        let mut number = |what: &str| parts.next().and_then(|n| std::str::from_utf8(n).ok()?.parse().ok()).ok_or_else(|| format!("image: a bad {what}"));
+        (whole.at, whole.len) = (number("place")?, number("length")?);
+        return Ok(Some((whole, name == b"*")));
+    }
+    Ok(None)
 }
