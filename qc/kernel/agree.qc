@@ -47,8 +47,8 @@
 (data Judge (Judge
   (constant (-> (sym) (seq any))) (spent (-> () int)) (next (-> () int))
   (kind-of (-> (sym) Slot)) (keep-kind (-> (sym sym) int)) (ending (-> (int) Slot)) (keep-end (-> (int Slot) int))
-  (path (-> () (seq Told))) (keep-path (-> ((seq Told)) int)) (own-blocks int)))
-(define J-CONSTANT 0) (define J-SPENT 1) (define J-NEXT 2) (define J-KIND 3) (define J-KEEP-KIND 4) (define J-ENDING 5) (define J-KEEP-END 6) (define J-PATH 7) (define J-KEEP-PATH 8) (define J-OWN-BLOCKS 9)
+  (path (-> () (seq Told))) (keep-path (-> ((seq Told)) int)) (mode int)))
+(define J-CONSTANT 0) (define J-SPENT 1) (define J-NEXT 2) (define J-KIND 3) (define J-KEEP-KIND 4) (define J-ENDING 5) (define J-KEEP-END 6) (define J-PATH 7) (define J-KEEP-PATH 8) (define J-MODE 9)
 (sig judging (-> (sxb int int (-> (Judge) Met)) Met))
 (define (judging st fuel own go)
   (let ((c (Scratch fuel 1 (Bare) (Bare) (quote ()))))
@@ -295,7 +295,7 @@
     ((Act h as k)
       (if (%null? as) (Stays) (case h
         ((%alloc) (match (%car as)
-          ((Known n) (if (if (%eq? (%kind n) (quote int)) (if (%eq (%load j J-OWN-BLOCKS) 1) (within? n 0 64) #f) #f)
+          ((Known n) (if (if (%eq? (%kind n) (quote int)) (if (%lt 0 (%load j J-MODE)) (within? n 0 64) #f) #f)
                          (let* ((i (ag-next j)) (now (%cons (Mine i (map (fn (_) (Thing (quote ?unset))) (range 0 n)) (if first? 1 0)) known))) (Went (ag-give j (Cell i) k now) now m))
                          (Stays)))
           (else (Stays))))
@@ -488,6 +488,17 @@
 (define (ag-bond-of j a b) (let ((key (ag-bond-key a b))) (if (%eq key 0) (Absent) ((%load j J-ENDING) key))))
 (sig ag-calls-plain (-> (Judge Stop Stop (seq Told) Tree) Met))
 (define (ag-calls-plain j a b known m)
+  (if (if (%lt (%load j J-MODE) 2) #t (ag-kin? a b)) (ag-calls-kin j a b known m)
+      (match (ag-inside j a b known m) ((Met m2) (Met m2)) (else (ag-calls-kin j a b known m)))))
+(sig ag-kin? (-> (Stop Stop) truth))
+(define (ag-kin? a b)
+  (match a
+    ((Enter f _ _) (match f
+      ((Shut _ ps _ _) (match b ((Enter g _ _) (match g ((Shut _ qs _ _) (if (%null? ps) #t (if (%null? qs) #t (let ((names (fold (fn (q t) (put-name t q (Unset))) (Bare) qs))) (any? (fn (p) (match (at-name names p) ((Unset) #t) (else #f))) ps))))) (else #f))) (else #t)))
+      (else #t)))
+    (else #t)))
+(sig ag-calls-kin (-> (Judge Stop Stop (seq Told) Tree) Met))
+(define (ag-calls-kin j a b known m)
   (match a
     ((Enter f as k) (match b
       ((Enter g bs k2)
@@ -819,9 +830,11 @@
 (sig agreed (-> (sxb any any) (seq sym)))
 (define (agreed st before after)
   (let ((r (if (%eq (equal? before after) 1) (quote ()) (apart st before after))))
-    (begin (if (%null? r) 0 (%sys-out 2 (%symcat (quote "mix: a clean-up was undone, not confirmed: ") (%symcat (%car r) (%symbytes (quote (10))))))) r)))
+    (begin (if (%null? r) 0 (%sys-out 2 (%symcat (quote "mix: a clean-up was not confirmed: ") (%symcat (%car r) (%symbytes (quote (10))))))) r)))
 (sig apart (-> (sxb any any) (seq sym)))
-(define (apart st before after) (let ((r (apart-with st before after 0))) (if (if (%null? r) #t (%eq (occ (quote %alloc) before) 0)) r (apart-with st before after 1))))
+(define (apart st before after) (let ((r (apart-with st before after 0)))
+    (if (%null? r) r
+        (let ((r2 (if (%eq (occ (quote %alloc) before) 0) r (apart-with st before after 1)))) (if (%null? r2) r2 (apart-with st before after 2))))))
 (sig apart-with (-> (sxb any any int) (seq sym)))
 (define (apart-with st before after own)
   (match (judging st (%add 20000 (%mul 60 (tsize before))) own

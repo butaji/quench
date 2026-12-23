@@ -2,13 +2,14 @@
   (let* ((s (sure-step st (fn (d) (share-alike st (%car d) (%cdr d))) (%cons ds main)))
          (r (sure-step st (fn (d) (inline-all st (%car d) (%cdr d))) s))
          (h (sure-step st (fn (d) (%cons (map (fn (d) (list (%car d) (cadr d) (held-words (tidy (caddr d))))) (%car d)) (held-words (tidy (%cdr d))))) r))
-         (d (sure-step st (fn (d) (results st (%car d) (%cdr d))) h)))
+         (d (told-step st (fn (d) (results st (%car d) (%cdr d))) h)))
     (short-names (with-consts st (typed-again st (clean st (whole-term d) 8) 4)))))
 (define (sure-step st f d) (let ((d2 (f d))) (if (%null? ((%load st R-AGREE) st (whole-term d) (whole-term d2))) d2 d)))
+(define (told-step st f d) (let* ((d2 (f d)) (_ ((%load st R-AGREE) st (whole-term d) (whole-term d2)))) d2))
 (define (whole-term d) (let ((fs (fn-binds-of (%car d)))) (if (%null? fs) (%cdr d) (list (quote let) fs (%cdr d)))))
 (define (typed-again st t n)
   (if (%eq n 0) t
-      (let* ((u (confirmed st t (unread st t))) (l (confirmed st u (loop-slots st u 32))) (r (confirmed st l (%cdr (results st (quote ()) l)))) (t2 (clean st r 8)))
+      (let* ((u (confirmed st t (unread st t))) (l (confirmed st u (loop-slots st u 32))) (r (%cdr (told-step st (fn (d) (results st (%car d) (%cdr d))) (%cons (quote ()) l)))) (t2 (clean st r 8)))
         (if (equal? t2 t) t (typed-again st t2 (%sub n 1))))))
 
 (define (with-consts st t)
