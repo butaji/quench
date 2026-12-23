@@ -36,4 +36,25 @@ for (const x of [-0, 0, false, null, undefined, "0", 0n, NaN, box]) {
 if (box === 7 || 7 === box || 1.5 !== 1.5 || NaN === NaN)
   throw new Error("incorrect strict number comparison");
 if (calls !== 8) throw new Error("wrong number of coercions");
+// Both conversion paths must pass the original receiver through proxy traps.
+const order = [];
+const target = {
+  [Symbol.toPrimitive](hint) {
+    if (this !== proxy || hint !== "default") throw Error("wrong primitive hint or receiver");
+    return 7;
+  },
+  valueOf() { return this; },
+  toString() { return this === proxy ? "7" : "bad"; }
+};
+const proxy = new Proxy(target, {
+  get(o, key, receiver) {
+    if (receiver !== proxy) throw Error("wrong getter receiver");
+    order.push(key === Symbol.toPrimitive ? "primitive" : key);
+    return Reflect.get(o, key, receiver);
+  }
+});
+if (proxy != 7) throw Error("custom conversion");
+delete target[Symbol.toPrimitive];
+if (proxy != 7 || order.join() !== "primitive,primitive,valueOf,toString")
+  throw Error("ordinary conversion order");
 console.log("loose equality ok");
