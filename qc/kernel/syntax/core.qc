@@ -60,6 +60,7 @@
 (define (tk? t k) (%eq? (tkind t) k))
 (define (tok kind start end before more source) (Token kind kind 0 (quote ()) (quote ()) start end before more 0 source))
 (define (word-token kind word start end before more source) (Token kind word 0 (quote ()) (quote ()) start end before more 0 source))
+(sig number-token (-> (sym (or int float) int int int int Source) Token))
 (define (number-token kind n start end before more source) (Token kind kind n (quote ()) (quote ()) start end before more 0 source))
 (define (text-token kind codes raw start end before more source) (Token kind kind 0 codes raw start end before more 0 source))
 (define (src-of text name flag) (Source (%add (%addr text) (%shl STR-BYTES 3)) (%byte-len text) text name flag))
