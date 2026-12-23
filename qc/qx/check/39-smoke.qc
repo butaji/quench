@@ -22,7 +22,7 @@
                                    (list "sh" "-c" (cat (list (dir-of (qx)) "quench $(" (qx) " show native qc/qx/check/prof/wide.qc)")))
                                    (list "sh" "-c" (cat (list (dir-of (qx)) "quench $(" (qx) " show image x.lua) tests/lua-overflow-collect.lua")))
                                    (list (qx) (quote check) (quote vm) (quote f-mark-collect) (quote f-nested-try) (quote f-gc-at-end))
-                                   (list "sh" "-c" (cat (list (qx) " build && target/quench tests/lua-hot-function.lua && target/quench tests/lua-hot-loop.lua && target/quench tests/js-hot-function.js && target/quench --no-jit tests/no-jit.lua && test \"$(target/quench tests/lua-arith-sites.lua)\" = \"$(target/quench --no-jit tests/lua-arith-sites.lua)\" && echo both modes answer alike")))
+                                   (list "sh" "-c" (cat (list (qx) " build && target/quench tests/lua-hot-function.lua && target/quench tests/lua-hot-loop.lua && target/quench tests/js-hot-function.js && target/quench tests/js-hot-context.js && target/quench tests/js-switch.js && target/quench --no-jit tests/js-switch.js && target/quench --no-jit tests/no-jit.lua && test \"$(target/quench tests/lua-arith-sites.lua)\" = \"$(target/quench --no-jit tests/lua-arith-sites.lua)\" && echo both modes answer alike")))
                                    (list "sh" "-c" (cat (list "for f in lua js; do I=$(" (qx) " show p1-image qc/qx/check/prof/loop.$f | tail -1) && grep ' 3)' $I.lines | grep ' 4)' | grep -q ' 8)' && echo lines of $f ok; done"))))
                              (map show-job (SHOW-WORDS))))
 (define (smoke-laws rs)
