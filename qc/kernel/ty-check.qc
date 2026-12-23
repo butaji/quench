@@ -65,7 +65,7 @@
 (define (first-type! st n e)
   (let ((g (if (closed? st n e) (tab-get (%load st S-GLOBALS) n) 0)))
     (if (pair? g) (match (%cdr g) ((Scheme t _) t))
-        (known! st n (if (fn? e) (declared-fn! st n e (raised! st)) (let ((m (row-named (%load st S-MAKERS) n))) (if (pair? m) (%cdr m) (var! st n))))))))
+        (known! st n (if (fn? e) (declared-fn! st n e (raised! st)) (let ((m (row-named (%load st S-MAKERS) n))) (if (pair? m) (%cdr m) (match e ((Lit v) (data-type! st v)) (else (var! st n))))))))))
 (sig check-one! (-> (State Member) int))
 (define (check-one! st m)
   (match m ((Member n e t)
