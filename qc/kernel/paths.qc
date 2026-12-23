@@ -32,11 +32,10 @@
 (define (if-term? t) (if (pair? t) (%eq? (%car t) (quote if)) #f))
 (define (kp-kind st m e)
   (let ((c (st e)))
-    (cond ((pair? c) (kp-of-kind (%kind (%car c)))) ((sym? e) (kp-mask m e)) ((not (pair? e)) KP-ANY)
+    (cond ((pair? c) (sn-kind-bit (%kind (%car c)))) ((sym? e) (kp-mask m e)) ((not (pair? e)) KP-ANY)
           ((if-term? e) (%or (kp-kind st m (caddr e)) (kp-kind st m (cadddr e))))
           ((pair? (lone-let e)) (let ((l (lone-let e))) (if (pair? l) (kp-kind st (kp-with st m l) (kp-body l)) KP-ANY)))
           (else (kp-made (%car e))))))
-(define (kp-of-kind k) (case k ((int) 1) ((float) 2) (else 4)))
 (define (kp-made h)
   (case h
     ((%add %sub %mul %div %rem %and %or %xor %shl %shr %f2i %len) 1)
