@@ -25,7 +25,7 @@
   ((InnerNames = inner) (names WordSet))
   ((InModule = module) (path sym))
   ((OfRealm = realm) (mark sym))
-  ((Heated = heated) (heat (or Heat nil)) (source sym) (path sym)))
+  ((Heated = heated) (heat (or Heat nil)) (path sym)))
 (data (Scope bare) (ScopeOf (v (seq ScopeItem))))
 
 (define E-OUTER 0) (define E-TOP 1) (define NO-SLOT -1)

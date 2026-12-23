@@ -87,6 +87,6 @@
   (let* ((path "node/main.mjs") (kept (data-keep!)) (tree (parse (data-read path) path (quote module))))
     (match tree
       ((ParseErr why) (not-booted (%symcat path why)))
-      (else (let ((r (js-run-p ready (quote ()) parse tree path (quote module) ""))) (if (%eq? r EMPTY) ready (not-booted (%symcat "node: " (%sys-show r)))))))))
+      (else (let ((r (js-run-p ready (quote ()) parse tree path (quote module)))) (if (%eq? r EMPTY) ready (not-booted (%symcat "node: " (%sys-show r)))))))))
 (sig node-main (-> (RunRec (-> (sym sym Goal) ParseOut)) Said))
 (define (node-main ready parse) (js-run-with ready parse "node" (fn () (begin (host-ask (quote main) (quote ())) (quote ())))))
