@@ -1,4 +1,4 @@
-(data (Value bare) (Nothing (v nil)) (Whole (v int)) (Real (v float)) (Word (v sym)) (Call (v (-> ((seq any) (seq Value)) (seq Value)))) (Thread (v list)) (Object (v block)))
+(data (Value bare) (NilValue (v nil)) (IntValue (v int)) (FloatValue (v float)) (WordValue (v sym)) (FnValue (v (-> ((seq any) (seq Value)) (seq Value)))) (ThreadValue (v list)) (TableValue (v block)))
 (define (prog) (%load (%seg-ask) R-PROG))
 (define (globals) (%load (prog) S-G))
 (define TM-NUM 1)
