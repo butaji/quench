@@ -38,7 +38,7 @@ merge_shapes() {
        FILENAME==ARGV[1] { b[$0]; next } FILENAME==ARGV[2] { o[$0]; if (!($0 in b)) mine[name($2)]; next }
        FILENAME==ARGV[3] { if (($0 in b) && !($0 in o)) { t[$0]; next } if (!($0 in b) && !($0 in o) && (name($2) in mine)) { print "push: changed on both sides: " name($2) > "/dev/stderr"; bad=1 } if (!($0 in t)) { t[$0]; put($1, $2) } next }
        !($0 in b) && !($0 in t) { t[$0]; put($1, $2) }
-       END { for (i=1;i<=n;i++) print "(" order[i] "\n" text[order[i]] "\n)"; exit bad }' "$d/base" "$d/ours" "$d/theirs" "$d/ours" > "$d/merged" || return 1
+       END { for (i=1;i<=n;i++) print "(" order[i] "\n" text[order[i]] "\n)"; exit bad }' "$d/base" "$d/ours" "$d/theirs" "$d/./ours" > "$d/merged" || return 1
   cp "$d/merged" "$SHAPES"
 }
 
