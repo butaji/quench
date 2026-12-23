@@ -122,18 +122,21 @@
 (define (barrier! cx p at v) (-> (PCx (or sym int) (or sym int) (or sym int)) int)
   (if (young? cx p) 0
       (let ((old (label! cx (quote old))) (go (label! cx (quote kept))))
-        (begin (emit! cx (list (quote brif) (vl cx (list (quote uload8) (TRUSTED) p (HDR-MARK-BYTE))) (list old) (list go)))
+        (begin (emit! cx (list (quote brif) (half-is cx p (HDR-HIGH) (HDR-YOUNG)) (list go) (list old)))
                (start! cx old (quote ()) 1)
                (helper-emit! cx (quote kq.old) -1 (list p at v))
                (emit! cx (list (quote jump) (list go)))
                (start! cx go (quote ()) 0)))))
-;; A marked object is about to hold V at the address AT: a small one goes to the log and loses its mark, of a large one the line of AT goes, once.
+;; HDR-YOUNG is the high half of a header without a mark; blocks past 2^24 words never match it and are told apart here.
+;; A marked object now holds V at the address AT: a small one goes to the log and loses its mark, of a large one the line of AT goes, once.
 ;; One line can hold the end of a large object and the start of the next, so each has a bit of its own.
 (define (log-body cx p at v) (-> (PCx (or sym int) (or sym int) (or sym int)) (or sym int))
   (branch-word cx (vl cx (list (quote icmp) (quote ule) (size-of-block cx p) (k! (LOGGED-WHOLE))))
     (fn () (begin (log! cx (list p)) (emit! cx (list (quote istore8) (TRUSTED) (k! 0) p (HDR-MARK-BYTE))) (k! 0)))
     (fn () (branch-word cx (tagged? cx v (TAG-PTR))
-             (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) v (HDR-MARK-BYTE))) (fn () (k! 0)) (fn () (log-line cx p at))))
+             (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) p (HDR-MARK-BYTE)))
+                      (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) v (HDR-MARK-BYTE))) (fn () (k! 0)) (fn () (log-line cx p at))))
+                      (fn () (k! 0))))
              (fn () (k! 0))))))
 (define (log-line cx p at) (-> (PCx (or sym int) (or sym int)) (or sym int))
   (let* ((off (vl cx (list (quote isub) at (payload cx (state-word cx (S-HEAP-LO))))))

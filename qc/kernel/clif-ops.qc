@@ -16,7 +16,7 @@
                  (begin (fact! cx CHECKED-SLOTS at a) a))))))
 (define (slot-offset cx n) (if (int? n) (k! (%mul 8 (%add n 1))) (vl cx (list (quote ishl) (vl cx (list (quote iadd) n (k! 1))) (k! 3)))))
 (define (slot-load cx b i proven) (vl cx (list (quote load) (quote i64) (TRUSTED) (block-slot cx b i proven) 0)))
-(define (slot-store cx b i w proven) (let ((v (bx cx w))) (let ((at (block-slot cx b i proven))) (begin (if (no-pointer? cx w) 0 (barrier! cx (object-of cx b (K-BLOCK) (F-BLOCK)) at v)) (emit! cx (list (quote store) (TRUSTED) v at 0)) v))))
+(define (slot-store cx b i w proven) (let* ((v (bx cx w)) (at (block-slot cx b i proven))) (begin (emit! cx (list (quote store) (TRUSTED) v at 0)) (if (no-pointer? cx w) 0 (barrier! cx (object-of cx b (K-BLOCK) (F-BLOCK)) at v)) v)))
 (define (shim cx name as) (begin (gc-turn! cx) (top-out! cx) (vl cx (app (list (quote call) (list (quote system) (i64s (len as)) (quote (i64))) name) as))))
 
 (define (branch-word cx c then-f else-f)
