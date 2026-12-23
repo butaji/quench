@@ -191,7 +191,7 @@ impl Placed {
 }
 
 /// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address and its code into ARENA.
-fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path::PathBuf>) -> Result<Placed, String> {
+fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path::PathBuf>, mapped: bool) -> Result<Placed, String> {
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     let mut seen = std::collections::HashMap::new();
     for (i, &v) in low.data.iter().enumerate() {
@@ -200,7 +200,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
         super::mem::set(table, i + 1, w);
     }
     for w in m.texts(table.payload()) { super::ops::hash(m, w); }
-    let mut module = code::Unit::new(print::isa()?, SHIMS.map(|(n, f)| (n, f as usize)), keep);
+    let mut module = code::Unit::new(print::isa()?, SHIMS.map(|(n, f)| (n, f as usize)), keep, mapped);
     let mut printed = print::print(low.unit, &mut module)?;
     let linked = module.link(arena, &low.syms)?;
     printed.sort_by_key(|f| linked.addr(f.1));
@@ -217,7 +217,7 @@ pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     let low = decode(lowered)?;
     for (from, to) in LINKED.get() { unsafe { libc::madvise(from as *mut libc::c_void, to - from, libc::MADV_DONTNEED) }; }
     let mut arena = code::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY, 0).map_err(|e| e.to_string())?;
-    let placed = place(m, &low, &mut arena, None)?;
+    let placed = place(m, &low, &mut arena, None, false)?;
     CODE_NEXT.set(arena.seal().map_err(|e| e.to_string())?);
     #[cfg(target_env = "gnu")]
     unsafe { libc::malloc_trim(0) };
@@ -250,7 +250,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     let (_scratch, low) = lower_for(src, m.state_addr(), at, imports, by)?;
     let (mut map, mut rows) = (String::new(), Vec::new());
     let code = crate::clif::image::emit(code_base as usize, |arena| {
-        let placed = place(&m, &low, arena, std::env::current_exe().ok().filter(|exe| exe.ends_with("qx")).map(|exe| exe.with_file_name("qx-fn")))?;
+        let placed = place(&m, &low, arena, std::env::current_exe().ok().filter(|exe| exe.ends_with("qx")).map(|exe| exe.with_file_name("qx-fn")), true)?;
         let linked = &placed.linked;
         map = placed.printed.iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
         rows = low.exports.iter().map(|&row| {
@@ -280,7 +280,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         std::fs::write(&path, &out).map_err(|e| e.to_string())?;
         let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
         let _ = std::fs::remove_file(&path);
-        let Done(m, start) = ready?;
+        let Done(start, m, _code) = ready?;
         m.set_st(super::mem::S_START, W::uint(m.st(super::mem::S_CURSOR).payload().next_multiple_of(1 << super::mem::LINE_SHIFT)));
         let made = m.made();
         out = file(head(made, start), &code, made);
@@ -290,7 +290,8 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
 
 fn bytes_of((at, n): (u64, usize)) -> &'static [u8] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(at as *const u8, n) } } }
 
-struct Done(Mem, u64);
+/// What a program evaluated to, with the memory and the code it needs.
+struct Done(u64, Mem, code::Arena);
 unsafe impl Send for Done {}
 
 const STACK_BYTES: usize = 1 << 32;
@@ -299,14 +300,40 @@ pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, Stri
 
 /// Runs IMAGE and gives its value as SAY makes it a text.
 pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
-    let Done(_m, w) = run_with(args, move || run_here(image, |w| if w.is_ptr() && super::mem::kind_of(w) == super::mem::K_CLO { apply1(w.0, W::NIL.0) } else { w.0 }))?;
-    say(W(w))
+    let done = run_with(args, move || run_here(image, value))?;
+    say(W(done.0))
 }
+
+/// Runs IMAGE as this process's one program: like run_image, but on this thread, because starting another takes longer than starting a program.
+pub fn run_alone(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
+    struct Call(Option<(Span, fn(W) -> Result<String, String>)>, Result<String, String>);
+    extern "C" fn body(call: &mut Call) { if let Some((image, say)) = call.0.take() { call.1 = run_here(image, value).and_then(|done| say(W(done.0))) } }
+    let bytes = STACK_BYTES.min(super::mem::room() as usize) & !(SEG_PAGE - 1);
+    let low = unsafe { libc::mmap(std::ptr::null_mut(), bytes, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
+    if low == libc::MAP_FAILED || unsafe { libc::mprotect(low, SEG_PAGE, libc::PROT_NONE) } != 0 { return Err(std::io::Error::last_os_error().to_string()) }
+    super::sys::set_args(args);
+    let mut call = Call(Some((image, say)), Err(String::new()));
+    unsafe { on_stack(low as u64 + bytes as u64, body, &mut call) };
+    call.1
+}
+
+/// Calls BODY with CALL on the stack that ends at TOP.
+#[unsafe(naked)]
+unsafe extern "C" fn on_stack<T>(top: u64, body: extern "C" fn(&mut T), call: &mut T) {
+    #[cfg(target_arch = "x86_64")]
+    core::arch::naked_asm!("push rbp", "mov rbp, rsp", "mov rsp, rdi", "mov rdi, rdx", "call rsi", "mov rsp, rbp", "pop rbp", "ret");
+    #[cfg(target_arch = "aarch64")]
+    core::arch::naked_asm!("stp x29, x30, [sp, #-16]!", "mov x29, sp", "mov sp, x0", "mov x0, x2", "blr x1", "mov sp, x29", "ldp x29, x30, [sp], #16", "ret");
+}
+
+fn value(w: W) -> u64 { if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 } }
+
+fn is_fn(w: W) -> bool { w.is_ptr() && super::mem::kind_of(w) == super::mem::K_CLO }
 
 fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send + 'static) -> Result<Done, String> {
     let run = std::thread::Builder::new()
         .stack_size(STACK_BYTES.min(super::mem::room() as usize))
-        .spawn(move || { super::sys::set_args(&args); run() })
+        .spawn(move || { super::sys::set_args(args); run() })
         .map_err(|e| e.to_string())?;
     run.join().map_err(|_| "clif: the run panicked".to_string())?
 }
@@ -320,17 +347,16 @@ pub const OPS_FINGERPRINT: u64 = {
 };
 
 /// The header words of an image.
-fn head(span: &Span) -> Option<[u64; HEAD / 8]> {
-    let mut b = [0; HEAD];
-    std::os::unix::fs::FileExt::read_exact_at(&span.file, &mut b, span.at).ok().filter(|()| b.starts_with(MAGIC))?;
-    Some(std::array::from_fn(|i| u64::from_le_bytes(b.as_chunks().0[i])))
+fn head(span: &Span) -> Result<[u64; HEAD / 8], String> {
+    let b = span.read(0, HEAD).ok().filter(|b| b.starts_with(MAGIC)).ok_or("not a native image")?;
+    Ok(std::array::from_fn(|i| u64::from_le_bytes(b.as_chunks().0[i])))
 }
 
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
-fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<(code::Arena, [usize; crate::clif::image::ENTRIES]), String> {
-    let head = head(span).ok_or("not a native image")?;
-    let (table, code_len, statics_len) = (head[1], head[2], head[3]);
-    if head[4] != OPS_FINGERPRINT {
+fn map_in(span: &Span, head: [u64; HEAD / 8], runtime: Option<&mut Mem>) -> Result<(code::Arena, [usize; crate::clif::image::ENTRIES]), String> {
+    let word = |i: usize| head[i];
+    let (table, code_len, statics_len) = (word(1), word(2), word(3));
+    if word(4) != OPS_FINGERPRINT {
         return Err("the image was built for another quench".into());
     }
     if runtime.is_none() && KEY.get() != head[7] || runtime.is_some() != [CODE_BASE, HOST_BASES[0], HOST_BASES[1]].contains(&head[5]) {
@@ -364,21 +390,22 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<(code::Arena, [usize
 
 #[inline(never)]
 fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
-    let base = head(&span).map(|h| h[5]).filter(|b| HOST_BASES.contains(b));
+    let head = head(&span)?;
+    let base = Some(head[5]).filter(|b| HOST_BASES.contains(b));
     HOST.set(base.unwrap_or(0));
-    let mut m = Mem::at(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
-    let (_code, [main, apply]) = map_in(&span, Some(&mut m))?;
+    let mut m = Mem::reserved(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
+    let (code, [main, apply]) = map_in(&span, head, Some(&mut m))?;
     APPLY1.set(apply);
     MEM.set(&m);
     let w = finish(match START.get() { 0 => enter(main), start => W(start) });
     MEM.set(std::ptr::null());
-    Ok(Done(m, w))
+    Ok(Done(w, m, code))
 }
 
 /// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
 pub fn link(path: &str) -> Result<W, String> {
     let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
-    let (code, [main, _]) = map_in(&span, None)?;
+    let (code, [main, _]) = map_in(&span, head(&span)?, None)?;
     std::mem::forget(code);
     Ok(enter(main))
 }
@@ -552,8 +579,9 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
     room_open(None);
     // With a mark open, the frames above it are gone: the handler runs just below the mark and its raise exits to it.
     // A mark too near the end of the stack or of the roots could not hold the handler: it is closed and the next one takes the error.
+    // So is a mark whose own switch overflowed before it saved its stack pointer (still 0).
     let (lo, hi) = seg_with(id, |s| (s.base + 2 * SEG_PAGE + SEG_REGS, s.base + SEG_PAGE + SEG_REGS));
-    let room = |m: &Mark| unsafe { *(m.save as *const u64) } as usize - lo >= SEG_ROOM && hi - m.top.payload() as usize >= SEG_ROOM / 8;
+    let room = |m: &Mark| (unsafe { *(m.save as *const u64) } as usize).checked_sub(lo).is_some_and(|n| n >= SEG_ROOM) && hi - m.top.payload() as usize >= SEG_ROOM / 8;
     while segs().marks.last().is_some_and(|x| !room(x)) { let m = segs().marks.pop().unwrap(); mark_close(&m) }
     if let Some(&Mark { save, top }) = segs().marks.last() {
         mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));

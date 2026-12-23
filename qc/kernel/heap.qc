@@ -223,7 +223,11 @@
              (let ((g (gc-give from b))) (gc-release next fr after keep next))))
        (let ((g (gc-give from fr))) (gc-set S-FRONTIER from)))))
 (gc-give (fn (from to) (if (%lt from to) (%madvise from (%sub to from)) 0)))
-(gc-empty? (fn (l end) (if (%lt l end) (if (gc-blank? (%peek l)) (gc-empty? (%add l 8) end) 0) 1)))
+(gc-empty?
+ (fn (l end)
+   (if (%lt l end)
+       (if (if (gc-blank? (%peek l)) (if (gc-blank? (%peek (%add l 8))) (if (gc-blank? (%peek (%add l 16))) (gc-blank? (%peek (%add l 24))) 0) 0) 0)
+           (gc-empty? (%add l 32) end) 0) 1)))
 (gc-weak-cnt (fn () (%add (gc-st S-MARKS) (%sub (%shr (%sub (gc-st S-HEAP-HI) (gc-st S-HEAP-LO)) 1) 8))))
 (gc-weak-push
  (fn (a)
@@ -327,6 +331,7 @@
 (heap-full! (fn () (let ((spent (gc-set S-SPENT (gc-st S-BUDGET))) (look (gc-set S-LOOK 0)) (all (gc-set S-MINORS 0)) (full (gc-set-at S-CURSOR (gc-st S-LIMIT))) (room (%alloc 1))) 0)))
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes)) (look (gc-set S-LOOK 0))) (gc-set S-BUDGET bytes))))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
+(heap-apart (fn (f) (let ((h (gc-hook)) (off (gc-set S-HOOK 0)) (r (f)) (on (if (%ptr? h) (heap-on-ready! h) 0))) r)))
 (heap-on-ready! (fn (f) (%poke (gc-at S-HOOK) f)))
 (heap-finalize! (fn (o) (let ((c (%cons o (quote ()))) (l (gc-put! c PAIR-CDR (gc-new-fins)))) (%poke (gc-at S-FIN-NEW) c))))
 (heap-ready! (fn () (let ((r (gc-fins)) (z (%poke (gc-at S-FIN-READY) (quote ())))) r)))

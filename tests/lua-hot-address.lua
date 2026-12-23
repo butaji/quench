@@ -18,7 +18,7 @@ local function again(place, pad)
   collectgarbage()
   local hold = {}
   for i = 1, pad do hold[i] = i + 0.5 end
-  for i = 1, 5000 do
+  for i = 1, 60000 do
     local f = other(3)
     hold[i] = f
     if tostring(f) == place then return f end
@@ -26,7 +26,7 @@ local function again(place, pad)
 end
 local box = setmetatable({n = 10}, Box)
 Box.step = alone()
-for round = 1, 60 do assert(sum(box, 100000) == 4 * 100000) end
+for round = 1, 120 do assert(sum(box, 100000) == 4 * 100000) end
 local place = tostring(Box.step)
 Box.step = nil
 for pad = 0, 60 do
