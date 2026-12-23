@@ -6,7 +6,7 @@
 (define (judge-jobs! ws n more)
   (if (%null? ws) (jobs-run! more)
       (let ((r (typed-recipe (%car ws))))
-        (match (realize-in (later-recipe r) (quote ()) n)
+        (match (realize-in (text-recipe r) (quote ()) n)
           ((Real t top) (judge-jobs! (%cdr ws) top (append (later-jobs r (quote ()) (above top)) (append (types-jobs (%car ws) r (fn () t)) more))))))))
 (define (untyped-parts w) (concat (map untyped-in (parts-of w))))
 (define (untyped-in w) (keep non-blank? (lines-of (typed-list w))))

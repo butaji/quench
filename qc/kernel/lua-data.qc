@@ -241,7 +241,7 @@
 (sig dbg-level-local (-> ((seq Value) (seq Level) int sym bool Value (seq Level)) (seq Value)))
 (sig dbg-frames (-> (int (or nil (pair Called (seq Level))) (seq CallFrame)) sym))
 (sig dbg-level-info (-> ((seq int) int (seq Level) (seq CallFrame)) (seq Value)))
-(sig lua-start (-> (LuaProgram (-> () Chunk Answer) (seq sym)) Ending))
+(sig lua-start (-> (LuaProgram LuaFacts (-> () Chunk Answer) (seq sym)) Ending))
 (data (Ending bare) (Finished (text sym)) (Failed (of (pair (lits error) Thrown))))
 (sig program-end (-> (Outcome) Ending))
 (sig lua-run (-> ((-> (sym sym sym) Chunk Answer) (-> () Chunk Answer) (seq sym)) Ending))

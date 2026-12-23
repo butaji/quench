@@ -71,7 +71,7 @@
 (define (met-block! st l u us rest more)
   (match l
     ((Record _ _ _ ls tail) (if (if (same-record? l u) (if (%eq (len ls) (len us)) (%eq (len rest) (len tail)) #f) #f) (crossed ls us (crossed us ls (crossed rest tail (crossed tail rest more)))) (wrong! st l u more)))
-    ((Words _ _ _ every _) (words-fit! st l us 0 (if (%null? rest) more (all-words! st l (%car rest) (%cons (%cons (%car rest) every) more)))))
+    ((Words _ _ _ every s) (if (%lt (block-room s) (len us)) (wrong! st l u more) (words-fit! st l us 0 (if (%null? rest) more (all-words! st l (%car rest) (%cons (%cons (%car rest) every) more))))))
     (else (wrong! st l u more))))
 (sig open-up! (-> (State Type Pairs) Pairs))
 (define (open-up! st l more)
@@ -142,10 +142,10 @@
 (sig word-types! (-> (State Type Type int (-> (Type Pairs) Pairs) Pairs) Pairs))
 (define (word-types! st l u at put more)
   (match l
-    ((Words _ _ _ _ _) (if (%lt at 0) (whole-word! st l u put more) (put (word-at! st l at) more)))
+    ((Words _ _ _ _ s) (cond ((%lt at 0) (whole-word! st l u put more)) ((%lt at (block-room s)) (put (word-at! st l at) more)) (else (wrong! st l u more))))
     ((Record _ c _ fs rest)
-      (let ((xs (words-from fs rest at))) (if (if (%null? xs) #t (match u ((Wrote _ _ _) (value-record? st c)) (else #f))) (wrong! st l u more) (fold put more xs))))
-    ((Open _ m) (if (if (%eq m 16) (match u ((Read _ _ _) #t) (else #f)) #f) (put (any! st) more) (wrong! st l u more)))
+      (let ((xs (words-from fs rest at))) (if (if (if (%null? xs) #t (%le (len fs) at)) #t (match u ((Wrote _ _ _) (value-record? st c)) (else #f))) (wrong! st l u more) (fold put more xs))))
+    ((Open _ m) (if (if (%eq m 16) (match u ((Read _ _ _) (%lt at 0)) (else #f)) #f) (put (any! st) more) (wrong! st l u more)))
     (else (wrong! st l u more))))
 (sig whole-word! (-> (State Type Type (-> (Type Pairs) Pairs) Pairs) Pairs))
 (define (whole-word! st l u put more)
