@@ -1,3 +1,7 @@
+(data (Moved bare) (NotMoved (none nil)) (Moving (of (pair int (pair int (pair (seq Value) nil))))))
+(data (Transfer (made xfer-new)) (Transfer (values Moved)))
+(data (CallFrame (made frame-new)) (CallFrame (env (or nil block)) (actives list) (callee (or nil fn)) (temps (seq Value))))
+(data (Facts bare) (FactsOf (of (pair bool (seq bool)))))
 (define DBG-DEFAULT-OPTS "flnSrtu")
 (define DBG-LUA-WHAT "Lua")
 (define DBG-C-WHAT "C")

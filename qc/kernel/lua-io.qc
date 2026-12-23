@@ -1,3 +1,7 @@
+(data (LuaProgram (made program-new))
+  (LuaProgram (in block) (out block) (temp-count int) (file-count int) (loading (seq sym)) (file-meta block) (stdin block) (stdout block) (stderr block)
+           (parse fn) (random Rng) (gc-mode str) (gc-on bool) (final-numbers block) (final-order block) (final-last int) (final-now bool)
+           (loaded block) (package block) (registry block) (light block) (facts Facts) (globals block) (type-tables block) (functions block) (main Coroutine) (nest int)))
 (define (fill-kv t ps) (if (%null? ps) t (begin (set-own t (%car (%car ps)) (%cdr (%car ps))) (fill-kv t (%cdr ps)))))
 (define (mk-table ps) (let ((t (table0))) (begin (fill-kv t ps) t)))
 (define (row k f) (%cons k (fn (this xs) (f xs))))

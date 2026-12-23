@@ -1,3 +1,4 @@
+(data (Rng (made rng-new)) (Rng (a int) (b int) (c int) (d int)))
 (define (sym-codes s) (codes-range s 0 (%byte-len s)))
 (define (ud? v) (if (table? v) (if (%null? (get-own v (quote %udata))) #f #t) #f))
 (define (lib-type-name v)

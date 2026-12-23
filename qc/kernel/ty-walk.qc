@@ -87,6 +87,8 @@
   (let ((op (%car e)) (ts (types-of! st (%cdr e) env facts)))
     (case op
       ((%cons) (cell! st (part ts 0) (part ts 1)))
+      ((%seg-ask) (%load st S-BOUND))
+      ((%seg-bind) (begin (use! st (part ts 0) (%load st S-BOUND) op 0 e) (use! st (part ts 1) (Arrow (next! st) (list1 (kinds! st 1)) (%load st S-ANSWER)) op 1 e) (%load st S-ANSWER)))
       ((%load) (let ((v (var! st (quote load)))) (begin (use! st (part ts 1) (kinds! st 1) op 1 e) (use! st (part ts 0) (Read (next! st) (known-index st (part e 2) env) v) op 0 e) v)))
       ((%store) (begin (use! st (part ts 1) (kinds! st 1) op 1 e) (use! st (part ts 0) (Wrote (next! st) (known-index st (part e 2) env) (part ts 2)) op 0 e) (part ts 2)))
       ((%alloc) (begin (use! st (part ts 0) (kinds! st 1) op 0 e) (made-words! st (part e 1) env)))
