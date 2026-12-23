@@ -59,7 +59,7 @@
 (define (extras-of xs x) (let ((e (hm-get xs x))) (if e (%cdr e) (quote ()))))
 (define (same-all? v) (let ((x (%car v))) (all? (fn (y) (equal? x y)) (%cdr v))))
 (define (call-vectors c xs) (matrix (extras-of xs (%car c)) (map (fn (x) (extras-of xs x)) (%cdr c))))
-(define (own-vectors rows xs) (call-vectors (map (fn (r) (row-name r)) rows) xs))
+(define (own-vectors rows xs) (matrix (extras-of xs (row-name (%car rows))) (map (fn (r) (extras-of xs (row-name r))) (%cdr rows))))
 (define (columns own consts calls xs)
   (rev (fold (fn (v vs) (if (if (same-all? v) #t (any? (fn (w) (equal? v w)) vs)) vs (%cons v vs))) (rev own) (app consts (concat-map (fn (c) (call-vectors c xs)) calls)))))
 (define (alike-extras groups xs n)
