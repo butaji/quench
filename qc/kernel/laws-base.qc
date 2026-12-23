@@ -10,5 +10,4 @@
 (define (pairs-go xs ys) (if (%null? xs) (quote ()) (app (pairs-row (%car xs) ys) (pairs-go (%cdr xs) ys))))
 (define (for-all2 xs p) (for-all (pairs-go xs xs) (fn (ab) (p (%car ab) (%car (%cdr ab))))))
 (define (upto n) (let walk ((i (%sub n 1)) (acc (quote ()))) (if (%lt i 0) acc (walk (%sub i 1) (%cons i acc)))))
-(define (laws-in xss) (if (%null? xss) (quote ()) (app (%car xss) (laws-in (%cdr xss)))))
 (define (lw-sumsq xs) (if (%null? xs) 0 (%add (%mul (%car xs) (%car xs)) (lw-sumsq (%cdr xs)))))

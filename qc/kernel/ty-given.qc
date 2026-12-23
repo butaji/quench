@@ -20,7 +20,7 @@
       (let* ((t (%car ts)) (more (%cdr ts)) (i (id-of t)))
         (if (pair? (tab-get seen i)) (blocks-under st more seen out)
             (let ((go (fn (us) (blocks-under st (app us more) seen out))) (yes (fn (us) (blocks-under st (app us more) seen (%cons t out)))))
-              (begin (%store seen (tab-slot seen i) (tab-with seen i 1)) (match t
+              (begin (%store seen (hash-slot seen i) (tab-with seen i 1)) (match t
                 ((Cell _ a b) (go (list2 a b))) ((Arrow _ _ r _) (go (list1 r))) ((Union _ _ ps) (go (all-of ps)))
                 ((Record _ c _ fs rest) (if (value-record? st c) (go (app fs rest)) (yes (app fs rest))))
                 ((Viewed _ x) (go (list1 x))) ((In _ _ x) (go (list1 x))) ((Var _ _ _ _ _) (yes (quote ()))) ((Words _ _ _ _ _) (yes (quote ())))

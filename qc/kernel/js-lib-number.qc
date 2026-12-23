@@ -40,7 +40,7 @@
 
 (define (number-consts)
   (list (list "EPSILON" 2.220446049250313e-16) (list "MAX_VALUE" 1.7976931348623157e308)
-        (list "MIN_VALUE" 5e-324) (list "MAX_SAFE_INTEGER" 9007199254740991) (list "MIN_SAFE_INTEGER" -9007199254740991)
+        (list "MIN_VALUE" 5e-324) (list "MAX_SAFE_INTEGER" SAFE-MAX) (list "MIN_SAFE_INTEGER" (%sub 0 SAFE-MAX))
         (list "NaN" NOTNUM) (list "POSITIVE_INFINITY" POSINF) (list "NEGATIVE_INFINITY" NINF)))
 
 (define (num-integer? v) (cond ((int? v) #t) ((flt? v) (if (finite-num? v) (%feq (ftrunc v) v) #f)) (else #f)))

@@ -26,7 +26,7 @@
             (if (if (%null? todo) #t (%lt VARS-MOST n)) vs
                 (let ((t (%car todo)))
                   (if (pair? (tab-get seen (id-of t))) (go (%cdr todo) vs n)
-                      (begin (%store seen (tab-slot seen (id-of t)) (tab-with seen (id-of t) 1))
+                      (begin (%store seen (hash-slot seen (id-of t)) (tab-with seen (id-of t) 1))
                              (if (own? sm t) (go (app (parts-under sm t) (%cdr todo)) (%cons t vs) (%add n 1)) (go (app (parts-under sm t) (%cdr todo)) vs n)))))))))
       (go all (quote ()) 0))))
 (sig parts-under (-> (Schemer Type) (seq Type)))
@@ -43,7 +43,7 @@
             (if (%null? todo) (Reached vs cs)
                 (let ((t (%car todo)) (rest (%cdr todo)))
                   (if (pair? (tab-get seen (id-of t))) (go rest vs cs)
-                      (begin (%store seen (tab-slot seen (id-of t)) (tab-with seen (id-of t) 1))
+                      (begin (%store seen (hash-slot seen (id-of t)) (tab-with seen (id-of t) 1))
                         (match t
                           ((Var _ _ _ _ _) (if (own? sm t) (go (app (if p (lows-of t) (ups-of t)) rest) (%cons t vs) cs) (go rest vs (%cons t cs))))
                           ((Union _ n parts) (if (if p (%eq? n (quote part)) #f) (go (app (all-of parts) rest) vs cs) (go rest vs (%cons t cs))))
@@ -173,7 +173,7 @@
 (sig link! (-> ((seq Made)) int))
 (define (link! made)
   (let ((at (tab-new 64)))
-    (begin (each (fn (m) (match m ((Made v _ _ lows) (each (fn (x) (%store at (tab-slot at (id-of x)) (tab-with at (id-of x) (%cons v (made-at at x))))) lows)))) made)
+    (begin (each (fn (m) (match m ((Made v _ _ lows) (each (fn (x) (%store at (hash-slot at (id-of x)) (tab-with at (id-of x) (%cons v (made-at at x))))) lows)))) made)
            (each (fn (m) (match m ((Made v _ ups _) (link-ups! v (concat-map (fn (x) (made-at at x)) ups))))) made))))
 (sig made-at (-> (ListTab Type) (seq Type)))
 (define (made-at at x) (let ((e (tab-get at (id-of x)))) (if (pair? e) (%cdr e) (quote ()))))
@@ -181,7 +181,7 @@
 (define (link-ups! v ws)
   (let ((seen (tab-new 16)))
     (each (fn (w) (if (if (%eq (id-of w) (id-of v)) #t (pair? (tab-get seen (id-of w)))) 0
-                      (begin (%store seen (tab-slot seen (id-of w)) (tab-with seen (id-of w) 1)) (add-up! v w) (add-low! w v)))) ws)))
+                      (begin (%store seen (hash-slot seen (id-of w)) (tab-with seen (id-of w) 1)) (add-up! v w) (add-low! w v)))) ws)))
 (sig instance! (-> (State Scheme) Type))
 (define (instance! st s)
   (match s ((Scheme t vars)

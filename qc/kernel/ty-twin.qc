@@ -42,7 +42,7 @@
     (let ((go (fn (given t)
             (let ((tab (if given (%load seen 0) (%load seen 1))) (i (id-of t)))
               (if (pair? (tab-get tab i)) 0
-                  (begin (%store tab (tab-slot tab i) (tab-with tab i 1))
+                  (begin (%store tab (hash-slot tab i) (tab-with tab i 1))
                     (match t
                       ((Var _ _ _ _ _) (each (fn (u) (go given u)) (if given (ups-of t) (lows-of t))))
                       ((Cell _ a b) (begin (go given a) (go given b)))
@@ -61,7 +61,7 @@
     (Gist lits (ones-at lits) (if (%null? refs) kinds (%or kinds 4)) kinds (len refs) (refused-at refs))))
 (sig refused-at (-> ((seq (seq Term))) IntTab))
 (define (refused-at refs)
-  (let ((t (tab-new (len refs)))) (begin (each (fn (ns) (each (fn (n) (%store t (tab-slot t n) (tab-with t n (%add 1 (count-at t n))))) ns)) refs) t)))
+  (let ((t (tab-new (len refs)))) (begin (each (fn (ns) (each (fn (n) (%store t (hash-slot t n) (tab-with t n (%add 1 (count-at t n))))) ns)) refs) t)))
 (sig meet? (-> (Gist Gist) truth))
 (define (meet? a b)
   (cond ((not (%eq (%and (%load a 2) (%load b 2)) 0)) #t) ((any? (fn (v) (lit-meets? v b)) (%load a 0)) #t) (else (any? (fn (v) (lit-meets? v a)) (%load b 0)))))

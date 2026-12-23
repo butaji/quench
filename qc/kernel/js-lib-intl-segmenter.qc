@@ -14,7 +14,7 @@
   (let* ((sp (%load r (R-SEGP))) (segsp (plain-object-in r)) (itp (mkobj (%load r (R-ITERP)) (quote object) (quote ())))
          (C (ctor I (quote Segmenter) 0 sp seg-ctor)))
     (begin
-      (def-builtins C (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any dtf-supported-of)))
+      (def-builtins C (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any intl-supported-row)))
       (def-data sp SYM-TOSTRINGTAG "Intl.Segmenter" 4)
       (def-builtins sp (list (bi1 (quote segment) 1 this-any arg-any (seg-segment-of segsp))
                              (bi0 (quote resolvedOptions) 0 this-any seg-resolved)))
@@ -191,7 +191,7 @@
   (cond ((intl-in-range? c 128 191) #t)
         ((intl-in-range? c 8192 8303) #t)
         ((intl-in-range? c 12288 12351) #t)
-        ((intl-in-range? c 55296 57343) #t)
+        ((u16-surrogate? c) #t)
         (else (intl-in-range? c 65520 65535))))
 (define (seg-punct-b? c)
   (cond ((intl-in-range? c 65280 65295) #t)

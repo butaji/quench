@@ -47,7 +47,7 @@
   (search-list (split-from path PATH-SEP (quote ()) (quote ())) (replace-seq nm sep rep) (quote ())))
 
 (define (pkg-text key) (let ((v (get-own (%load (prog) S-PKG) key))) (if (str? v) v (pkg-wrong key "string"))))
-(define (pkg-table key) (let ((v (get-own (%load (prog) S-PKG) key))) (if (table? v) v (pkg-wrong key "table"))))
+(define (pkg-table key) (let ((v (get-own (%load (prog) S-PKG) key))) (if (block? v) v (pkg-wrong key "table"))))
 (define (pkg-wrong key what) (lua-error (tcat (quote "'package.") (tcat key (tcat "' must be a " what)))))
 (define (file-loader file text)
   (let ((t (chunk-tree ((%load (prog) S-PARSE) (file-chunk text) file (quote script)))))
@@ -78,7 +78,7 @@
 
 (define (searchers-table)
   (let ((t (mktable)))
-    (begin (fill-items t (list3 (native (fn (this xs) (preload-searcher xs this))) (native (fn (this xs) (lua-searcher xs this))) (native (fn (this xs) (c-searcher xs this)))) 1)
+    (begin (fill-items t (list3 (native (fn (this xs) (preload-searcher xs this))) (native (fn (this xs) (lua-searcher xs this))) (native (fn (this xs) (c-searcher xs this)))) 0)
            t)))
 (define (fill-package pkg)
   (begin (set-own pkg (quote path) PKG-PATH)
