@@ -1,8 +1,7 @@
 (define (intl-take-ext subs) (if (%null? subs) (quote ()) (if (%eq? (%byte-len (%car subs)) 1) (quote ()) (%cons (%car subs) (intl-take-ext (%cdr subs))))))
 (define (intl-after-ext subs) (if (%null? subs) (quote ()) (if (%eq? (%byte-len (%car subs)) 1) subs (intl-after-ext (%cdr subs)))))
 (define (intl-tkey? t)
-  (if (%eq? (%byte-len t) 2) (if (intl-alpha? (%symbyte t 0)) (intl-digit? (%symbyte t 1)) #f) #f))
-(define (intl-tvalue? t) (if (intl-in-range? (%byte-len t) 3 8) (intl-all? t intl-alnum?) #f))
+  (if (%eq? (%byte-len t) 2) (if (cldr-alpha? (%symbyte t 0)) (intl-digit? (%symbyte t 1)) #f) #f))
 
 (define (intl-t-ok? r)
   (cond ((%null? r) #t)
@@ -30,11 +29,11 @@
         (else #f)))
 (define (intl-tf-vals xs)
   (if (%null? xs) #f
-      (if (intl-tvalue? (%car xs)) (intl-tf-rest (%cdr xs)) #f)))
+      (if (intl-type-sub? (%car xs)) (intl-tf-rest (%cdr xs)) #f)))
 (define (intl-tf-rest xs)
   (cond ((%null? xs) #t)
         ((intl-tkey? (%car xs)) (intl-tf xs))
-        ((intl-tvalue? (%car xs)) (intl-tf-rest (%cdr xs)))
+        ((intl-type-sub? (%car xs)) (intl-tf-rest (%cdr xs)))
         (else #f)))
 
 (define (intl-u-ok? r)
@@ -44,7 +43,7 @@
         (else (intl-u-ok? (%cdr r)))))
 (define (intl-u-keys-ok? vs)
   (cond ((%null? vs) #t)
-        ((%eq? (%byte-len (%car vs)) 2) (if (intl-alpha? (%symbyte (%car vs) 1)) (intl-u-keys-ok? (%cdr vs)) #f))
+        ((%eq? (%byte-len (%car vs)) 2) (if (cldr-alpha? (%symbyte (%car vs) 1)) (intl-u-keys-ok? (%cdr vs)) #f))
         (else (intl-u-keys-ok? (%cdr vs)))))
 
 (define (intl-ext-valid? r) (if (intl-t-ok? r) (intl-u-ok? r) #f))
