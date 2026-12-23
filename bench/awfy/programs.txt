@@ -1,0 +1,14 @@
+bounce Bounce 1500 bit som benchmark
+cd CD 250 bit som benchmark
+deltablue DeltaBlue 12000 bit som benchmark
+havlak Havlak 1500 bit som benchmark
+json Json 100 bit som hashindextable hashindextable-53 benchmark
+list List 1500 benchmark
+mandelbrot Mandelbrot 500 bit benchmark mandelbrot-fn mandelbrot-fn-53
+nbody NBody 250000 benchmark
+permute Permute 1000 benchmark
+queens Queens 1000 benchmark
+richards Richards 100 bit benchmark
+sieve Sieve 3000 benchmark
+storage Storage 1000 bit som benchmark
+towers Towers 600 benchmark
