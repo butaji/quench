@@ -66,3 +66,6 @@
     (cond ((%eq (%and (%xor i j) 1) 1) (if left? (%cons (map-leaf a v) (map-leaf b w)) (%cons (map-leaf b w) (map-leaf a v))))
           (left? (%cons (map-two a v b w) (quote ())))
           (else (%cons (quote ()) (map-two a v b w))))))
+(define (name-key x) (%and (%hash x) 1099511627775))
+(define (names-get m x) (assoc-name x (map-get m (name-key x) (quote ()))))
+(define (names-put m x v) (let ((k (name-key x))) (map-put m k (%cons (%cons x v) (map-get m k (quote ()))))))
