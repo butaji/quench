@@ -4,7 +4,7 @@
 (data (ReCanon bare) (ReCanonIs (f (or (lits 0) (-> (int) int)))))
 (data (ReSpan bare) (ReSpanIs (v (or int (pair int int)))))
 (data (ReSet bare) (ReSetIs (s TruthTable)))
-(data (ReStarts bare) (ReStartsAre (s (or nil (lits 0) (block (rest int))))))
+(data (ReStarts bare) (ReStartsAre (s (or nil (lits 0) (pair (block (rest int)) (seq ReNode))))))
 (data (ReRegs bare) (ReRegsAre (words (block (rest int)))))
 (data (ReMemos bare) (ReMemosAre (words (block (rest (or nil TruthTable))))))
 (data (ReStep bare) (ReStepIs (f (-> (sym int ReRegs ReMemos) int))))
