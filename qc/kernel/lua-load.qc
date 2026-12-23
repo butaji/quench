@@ -99,7 +99,7 @@
          (t (chunk-tree ((%load (prog) S-PARSE) body (if strip STRIP-SHORT (%symbytes (load-name body name))) (quote script)))))
     (if (if (%eq? (%kind t) (quote list)) (%eq? (%car t) (quote error)) #f)
         (list2 (quote ()) (%cdr t))
-        (list1 (first (call (compile-dumped t strip name envarg) (quote ()) (quote ())))))))
+        (list1 (first (call-value (compile-dumped t strip name envarg) (quote ()) (quote ())))))))
 (define (compile-dumped t strip name envarg)
   (if strip
       (main-chunk t STRIP-SOURCE envarg (%load (prog) S-FACTS) #t)

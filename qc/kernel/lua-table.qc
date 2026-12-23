@@ -125,7 +125,7 @@
 (define (set-via-meta t k v d n)
   (let ((h (meta-of t (quote __newindex))))
     (cond ((%null? h) (if (table? t) (tset-at d t k v) (kind-error (quote "index a ") t d)))
-          ((fn? h) (call h (quote ()) (%cons t (%cons k (list1 v)))))
+          ((fn? h) (call-value h (quote ()) (%cons t (%cons k (list1 v)))))
           ((%le MAX-TAG-LOOP n) (lua-error (quote "'__newindex' chain too long; possibly a loop")))
           (else (set-index-loop h k v d (%add n 1))))))
 (define DICT-WEAK (new-shape (quote ()) (quote ()) -1 0 0))

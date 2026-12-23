@@ -16,7 +16,7 @@
 (define (fin-forget! o) (fin-unlist! o (raw-get (%load (prog) S-FIN-SEQ) o)))
 (define (fin-unlist! o n) (if (%null? n) 0 (begin (tset (%load (prog) S-FIN-SEQ) o (quote ())) (tset (%load (prog) S-FIN-ORDER) n (quote ())))))
 (define (fin-call o)
-  (protected (fn (this args) (let ((h (meta-of o (quote __gc)))) (if (%null? h) 0 (call h (meta-this (quote ____gc) C-POS) (list1 o)))))
+  (protected (fn (this args) (let ((h (meta-of o (quote __gc)))) (if (%null? h) h (call-value h (meta-this (quote ____gc) C-POS) (list1 o)))))
              (quote ()) (quote ()) XP-NONE))
 (define (fin-run! xs)
   (if (pair? xs)

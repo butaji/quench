@@ -21,4 +21,4 @@
 (define (lib-pairs xs this)
   (let ((h (meta-of (want-any xs 0 "pairs" this) (quote __pairs))))
     (if (%null? h) (list3 NEXT-FN (want-table xs 0 "for iterator" this) (quote ()))
-        (let ((rs (call h (quote ()) (list1 (nth xs 0))))) (list3 (nth rs 0) (nth rs 1) (nth rs 2))))))
+        (let ((rs (call-value h (quote ()) (list1 (nth xs 0))))) (list3 (nth rs 0) (nth rs 1) (nth rs 2))))))
