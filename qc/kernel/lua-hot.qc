@@ -55,7 +55,7 @@
                   (list (quote callee) fa at (list (quote code) (entries (inner-scope sc)) f) (seen-in (Look heat tree source rest (%cons (%car (%cdr text)) path)) sites f))
                   (quote ())))
             (quote ())))))))
-(define (tree-again heat source) (changes heat) (read-once heat source (fn () (chunk-tree ((%load (prog) S-PARSE) source EMPTY (quote script))))))
+(define (tree-again heat source) (changes heat) (read-once heat source (fn () (literals-known (chunk-tree ((%load (prog) S-PARSE) source EMPTY (quote script)))))))
 (define (unit-of tree t es sc kinds seen)
   (let* ((names (tbl-set-of (mentioned t (quote ())))) (fr (kept-slots t es names))) (unit-with t es (knowns es (quote ()) tree names (quote ())) fr (kinds fr) seen sc)))
 (define (num-kind v) (let ((k (%kind v))) (if (if (%eq? k (quote int)) #t (%eq? k (quote float))) k (quote ()))))
