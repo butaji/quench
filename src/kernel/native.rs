@@ -13,7 +13,7 @@ thread_local! {
     static OPS: std::cell::RefCell<Vec<(u64, &'static [[u8; 2]])>> = const { std::cell::RefCell::new(Vec::new()) };
     static APPLY1: Cell<usize> = const { Cell::new(0) };
     static CODE_NEXT: Cell<usize> = const { Cell::new(0) };
-    static REST: Cell<Option<Span>> = const { Cell::new(None) };
+    static REST: std::cell::RefCell<[Option<Span>; 2]> = const { std::cell::RefCell::new([None, None]) };
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
     static HOST: Cell<u64> = const { Cell::new(0) };
@@ -330,6 +330,23 @@ fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send
 
 pub fn ops_fingerprint() -> u64 { super::ops::OPS.iter().map(|o| o.0).chain(shims().map(|s| s.0)).flat_map(str::bytes).fold(u64::from_le_bytes(*MAGIC), |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
 
+/// Where the ids, the code and the statics of an image start, and where it ends.
+fn parts_of(img: &[u8]) -> Option<(usize, usize, usize, usize)> {
+    let word = |i: usize| Some(u64::from_le_bytes(img.get(8 * i..8 * i + 8)?.try_into().ok()?));
+    let ids = usize::try_from(word(4)?.checked_mul(2)?).ok()?;
+    let code_at = (HEAD + ids).next_multiple_of(PAGE);
+    let st_at = code_at.checked_add(usize::try_from(word(2)?).ok()?)?.next_multiple_of(PAGE);
+    let end = [word(3)?, word(9)?, word(10)?].into_iter().try_fold(st_at, |at, n| at.checked_add(usize::try_from(n).ok()?)?.checked_next_multiple_of(PAGE))?;
+    (end <= img.len()).then_some((ids, code_at, st_at, end))
+}
+
+/// What follows the first image of SPAN.
+fn after(span: &Span) -> Result<Option<Span>, String> {
+    let (_, _, _, end) = parts_of(View::of(span)?.bytes()).ok_or("not a native image")?;
+    let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end as u64, len: span.len - end as u64 };
+    Ok((rest.len > 0).then_some(rest))
+}
+
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
 fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
     let img: &'static [u8] = std::mem::ManuallyDrop::new(View::of(span)?).bytes();
@@ -337,26 +354,20 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
         return Err("not a native image".into());
     }
     let word = |i: usize| u64::from_le_bytes(img[8 * i..8 * i + 8].try_into().expect("8 bytes"));
-    let (table, code_len, statics_len, n) = (word(1), word(2), word(3), word(4));
+    let (table, code_len, statics_len) = (word(1), word(2), word(3));
     if word(5) != ops_fingerprint() {
         return Err("the image was built for another quench".into());
     }
     if runtime.is_none() && KEY.get() != word(8) || runtime.is_some() != [CODE_BASE, HOST_BASES[0], HOST_BASES[1]].contains(&word(6)) {
         return Err("the program was linked to another runtime".into());
     }
-    let layout = (|| {
-        let ids = usize::try_from(n.checked_mul(2)?).ok()?;
-        let code_at = (HEAD + ids).next_multiple_of(PAGE);
-        let st_at = code_at.checked_add(usize::try_from(code_len).ok()?)?.next_multiple_of(PAGE);
-        let end = [statics_len, word(9), word(10)].into_iter().try_fold(st_at, |at, n| at.checked_add(usize::try_from(n).ok()?)?.checked_next_multiple_of(PAGE))?;
-        (end <= img.len()).then_some((ids, code_at, st_at, end))
-    })();
-    let Some((ids, code_at, st_at, end)) = layout else { return Err("not a native image".into()) };
+    let Some((ids, code_at, st_at, _)) = parts_of(img) else { return Err("not a native image".into()) };
     if runtime.is_some() {
         TABLE.set(table);
         KEY.set(word(8));
-        let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end as u64, len: span.len - end as u64 };
-        REST.set((rest.len > 0).then_some(rest));
+        let first = after(span)?;
+        let second = first.as_ref().map_or(Ok(None), after)?;
+        REST.set([first, second]);
     }
     know_ops(table, img[HEAD..HEAD + ids].as_chunks::<2>().0);
     CODE_NEXT.set((word(6) + code_len).next_multiple_of(PAGE as u64) as usize);
@@ -386,9 +397,10 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     Ok(Done(m, w))
 }
 
-/// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
+/// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or the image that follows the running one (no path) or follows that (`+`), if there is one. A pack's image is mapped at most once.
 pub fn link(path: &str) -> Result<W, String> {
-    let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
+    let nth = match path { "" => 0, "+" => 1, _ => 2 };
+    let Some(span) = (if nth < 2 { REST.with_borrow_mut(|r| r.get_mut(nth).and_then(Option::take)) } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
     let code = std::mem::ManuallyDrop::new(map_in(&span, None)?);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
     Ok(W(main()))

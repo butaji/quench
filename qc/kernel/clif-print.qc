@@ -662,7 +662,7 @@
 (sig exports-of (-> (PCx Expr Marks) (seq data)))
 (define (exports-of cx t open)
   (match t
-    ((Let bs b) (over (fn (c acc) (if (if (fn? (bind-value c)) (%eq (mark-of open (bind-name c) 0) 1) #t) (%cons (export-of cx c) acc) acc)) (exports-of cx b open) (reverse bs)))
+    ((Let bs b) (over (fn (c acc) (match (bind-value c) ((Let _ _) (app (exports-of cx (bind-value c) open) acc)) ((Fun _ _) (if (%eq (mark-of open (bind-name c) 0) 1) (%cons (export-of cx c) acc) acc)) (else (%cons (export-of cx c) acc)))) (exports-of cx b open) (reverse bs)))
     (else (quote ()))))
 (sig open-fns (-> (PCx data Expr) Marks))
 (define (open-fns cx term t)

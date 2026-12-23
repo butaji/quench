@@ -19,11 +19,11 @@
 (sig spectest (-> (Script) (seq (pair sym Ext))))
 (changes spectest st)
 (define (spectest st)
-  (let ((home (root-frame (Inst (quote ()) (%alloc 0) (%alloc 0) (%alloc 0) (%alloc 0) (%alloc 0) (%load st S-TYPES) (%alloc 0) (%alloc 0) "" (quote ()) (mod-new (%load st S-TYPES)) 0))) (table (fn (wide) (ExtTable (Table (arr 10 NIL) 10 (WLimit wide 10 20 (ref-type H-FUNC 1) #f))))))
+  (let ((home (root-frame (Inst (quote ()) (%alloc 0) (%alloc 0) (%alloc 0) (%alloc 0) (%alloc 0) (%load st S-TYPES) (%alloc 0) (%alloc 0) "" (quote ()) (mod-new (%load st S-TYPES)) 0))) (table (fn (wide) (ExtTable (Table (arr 10 NIL) 10 (WLimit wide 10 20 (ref-type H-FUNC 1) #f) (quote ()))))))
     (list
       (%cons "print" (host-func st home (quote ()))) (%cons "print_i32" (host-func st home (list1 I32))) (%cons "print_i64" (host-func st home (list1 I64))) (%cons "print_f32" (host-func st home (list1 F32))) (%cons "print_f64" (host-func st home (list1 F64)))
       (%cons "print_i32_f32" (host-func st home (list2 I32 F32))) (%cons "print_f64_f64" (host-func st home (list2 F64 F64)))
-      (%cons "global_i32" (ExtGlobal (Cell 666 (field-of-type I32 0)))) (%cons "global_i64" (ExtGlobal (Cell 666 (field-of-type I64 0)))) (%cons "global_f32" (ExtGlobal (Cell (%f32 666.6) (field-of-type F32 0)))) (%cons "global_f64" (ExtGlobal (Cell 666.6 (field-of-type F64 0))))
+      (%cons "global_i32" (ExtGlobal (Cell 666 (field-of-type I32 0) (quote ())))) (%cons "global_i64" (ExtGlobal (Cell 666 (field-of-type I64 0) (quote ())))) (%cons "global_f32" (ExtGlobal (Cell (%f32 666.6) (field-of-type F32 0) (quote ())))) (%cons "global_f64" (ExtGlobal (Cell 666.6 (field-of-type F64 0) (quote ()))))
       (%cons "table" (table #f)) (%cons "table64" (table #t)) (%cons "memory" (ExtMem (mem-new (WLimit #f 1 2 0 #f)))))))
 (sig mod-new (-> (Types) (new WMod)))
 (define (mod-new ts) (WMod ts (%alloc 0) (%alloc 0) (%alloc 0) (%alloc 0) (%alloc 0) (%alloc 0) -1 (%alloc 0) (quote ())))

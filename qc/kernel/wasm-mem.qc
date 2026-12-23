@@ -43,7 +43,7 @@
 (define (page-cap l) (match l ((WLimit wide _ high _ _) (let ((top (if wide 281474976710656 65536))) (if (%lt high 0) top (min-int high top))))))
 (define MOST-PAGES 65536)
 (sig mem-new (-> (WLimit) Mem))
-(define (mem-new l) (match l ((WLimit _ low _ _ _) (if (%lt MOST-PAGES low) (trap "out of memory") (Mem (%bytes-new (%mul low PAGE)) (%mul low PAGE) l)))))
+(define (mem-new l) (match l ((WLimit _ low _ _ _) (if (%lt MOST-PAGES low) (trap "out of memory") (Mem (%bytes-new (%mul low PAGE)) (%mul low PAGE) l (quote ()))))))
 (changes mem-grow m)
 (sig mem-grow (-> (Mem int) int))
 (define (mem-grow m by)

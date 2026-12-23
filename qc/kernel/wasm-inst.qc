@@ -27,7 +27,7 @@
 (sig ext-tags (-> ((seq Ext)) (seq Obj)))
 (define (ext-tags xs) (if (%null? xs) (quote ()) (match (%car xs) ((ExtTag f) (%cons f (ext-tags (%cdr xs)))) (else (ext-tags (%cdr xs))))))
 (sig tag-new (-> (int) Obj))
-(define (tag-new id) (obj-new T-TAG 1 id))
+(define (tag-new id) (let ((o (obj-new T-TAG 2 id))) (begin (item-put o 1 NIL) o)))
 (sig const-val (-> (Frame WBody) WVal))
 (define (const-val home b)
   (match b
@@ -58,7 +58,7 @@
     ((WModule mod imports exports start globals tables elems datas codes text)
      (let* ((ts (%load mod M-TYPES)) (_ (check-imports ts imports xs)) (fs (ext-funcs xs)) (mems (app (ext-mems xs) (map mem-new (drop (items-of (%load mod M-MEMS)) (len (ext-mems xs)))))) (tags (app (ext-tags xs) (map tag-new (drop (items-of (%load mod M-TAGS)) (len (ext-tags xs))))))
             (i (Inst (if (%null? mems) (quote ()) (%car mems)) (%alloc 0) (block-from mems) (%alloc 0) (%alloc 0) (block-from tags) ts (%alloc 0) (block-from (map (fn (d) (match d ((WData _ _ _ s e) (%cons s e)))) datas)) text (quote ()) mod 0))
-            (home (root-frame i)) (gs (arr (%len (%load mod M-GLOBALS)) (Cell 0 0))) (tb (arr (%len (%load mod M-TABLES)) (Table (%alloc 0) 0 (NO-LIMIT)))))
+            (home (root-frame i)) (gs (arr (%len (%load mod M-GLOBALS)) (Cell 0 0 (quote ())))) (tb (arr (%len (%load mod M-TABLES)) (Table (%alloc 0) 0 (NO-LIMIT) (quote ())))))
        (begin
          (%store i I-FUNCS (block-from (app fs (own-funcs m home h (drop (items-of (%load mod M-FUNCS)) (len fs)) codes))))
          (%store i I-GLOBALS gs) (fill-list gs (ext-globals xs) 0) (own-globals gs (len (ext-globals xs)) globals home)
@@ -69,12 +69,12 @@
          (if (%lt start 0) 0 (begin (apply-obj (%load (%load i I-FUNCS) start) NIL NIL NIL NIL NIL NIL NIL) 0))
          i)))))
 (changes own-globals b)
-(define (own-globals b i gs home) (if (%null? gs) 0 (match (%car gs) ((WGlobalDef f e) (begin (%store b i (Cell (const-val home e) f)) (own-globals b (%add i 1) (%cdr gs) home))))))
+(define (own-globals b i gs home) (if (%null? gs) 0 (match (%car gs) ((WGlobalDef f e) (begin (%store b i (Cell (const-val home e) f (quote ()))) (own-globals b (%add i 1) (%cdr gs) home))))))
 (changes own-tables b)
 (define (own-tables b i ts home)
   (if (%null? ts) 0
       (match (%car ts)
-        ((WTableDef l e) (let ((v (if (%null? e) NIL (const-val home e))) (n (match l ((WLimit _ low _ _ _) (if (above? low 10000000) (trap "out of memory") low))))) (begin (%store b i (Table (arr n v) n l)) (own-tables b (%add i 1) (%cdr ts) home)))))))
+        ((WTableDef l e) (let ((v (if (%null? e) NIL (const-val home e))) (n (match l ((WLimit _ low _ _ _) (if (above? low 10000000) (trap "out of memory") low))))) (begin (%store b i (Table (arr n v) n l (quote ()))) (own-tables b (%add i 1) (%cdr ts) home)))))))
 (sig ext-at (-> (Inst int int) Ext))
 (define (ext-at i k n)
   (case k ((0) (ExtFunc (%load (%load i I-FUNCS) n))) ((1) (ExtTable (%load (%load i I-TABLES) n))) ((2) (ExtMem (%load (%load i I-MEMS) n))) ((3) (ExtGlobal (%load (%load i I-GLOBALS) n))) (else (ExtTag (%load (%load i I-TAGS) n)))))
