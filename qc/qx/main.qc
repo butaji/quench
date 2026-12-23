@@ -418,7 +418,7 @@
     ((slow) (ex (in-roots (FILES (quote rules))) (CHECKER)))
     ((surface) (form-of "qc/kernel/surface.qc"))
     ((checker) (checker-tool))
-    ((prof) (ex (app (DRIVER) (list (in-root "qc/qx/prof.qc"))) (quote (prof-report))))
+    ((prof) (PROF-PROGRAM))
     ((check) (ex (CHECK-FILES) (quote ())))
     ((driver) (ex (DRIVER) (quote ())))
     ((aot) (aot-term (quote (fn (src name goal) (%exit 1))) (quote (%cons (fn (src name goal) (%exit 1)) (quote ())))))
