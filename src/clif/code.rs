@@ -6,7 +6,7 @@ use cranelift_codegen::Context;
 use cranelift_codegen::RelocTarget;
 use cranelift_codegen::binemit::Reloc;
 use cranelift_codegen::control::ControlPlane;
-use cranelift_codegen::ir::{self, ExternalName, Function, Signature, UserExternalName};
+use cranelift_codegen::ir::{ExternalName, Function, Signature};
 use cranelift_codegen::isa::OwnedTargetIsa;
 
 #[cfg(target_os = "macos")]
@@ -17,7 +17,16 @@ const FUNC_ALIGN: usize = 16;
 
 pub type FuncId = u32;
 
-pub type Sites = Vec<(usize, String)>;
+/// A stub jumps to the host address in its last eight bytes. Code reaches the host through the stubs its unit starts with, so an image has its host addresses in one page.
+pub const STUB: usize = 16;
+#[cfg(target_arch = "x86_64")]
+const JUMP: [u8; 8] = [0xff, 0x25, 2, 0, 0, 0, 0x90, 0x90];
+#[cfg(target_arch = "aarch64")]
+const JUMP: [u8; 8] = [0x50, 0, 0, 0x58, 0, 2, 0x1f, 0xd6];
+
+pub fn write_stubs(at: usize, hosts: impl Iterator<Item = usize>) {
+    writing(|| for (i, host) in hosts.enumerate() { unsafe { ((at + STUB * i) as *mut ([u8; 8], [u8; 8])).write((JUMP, host.to_le_bytes())) } });
+}
 
 pub struct Arena {
     base: usize,
@@ -39,19 +48,19 @@ fn fixed_flag() -> libc::c_int {
     return libc::MAP_FIXED;
 }
 
+/// Maps `len` bytes at exactly `addr`: of `file` from `offset`, or fresh ones without a file.
+fn map(addr: usize, len: usize, prot: libc::c_int, flags: libc::c_int, file: Option<&std::fs::File>, offset: u64) -> io::Result<()> {
+    use std::os::unix::io::AsRawFd;
+    let p = unsafe { libc::mmap(addr as *mut _, len, prot, flags | if file.is_some() { 0 } else { libc::MAP_ANONYMOUS }, file.map_or(-1, |f| f.as_raw_fd()), offset as libc::off_t) };
+    if p != libc::MAP_FAILED && p as usize == addr { return Ok(()) }
+    let err = io::Error::last_os_error();
+    if p != libc::MAP_FAILED { unsafe { libc::munmap(p, len) }; }
+    Err(io::Error::other(format!("cannot map {len} bytes at {addr:#x}: {err}")))
+}
+
 /// Maps `len` bytes of `file` from `offset` at `addr`. `replace` maps over an existing mapping.
 pub fn map_file(addr: usize, file: &std::fs::File, offset: u64, len: usize, replace: bool) -> io::Result<()> {
-    use std::os::unix::io::AsRawFd;
-    let flags = libc::MAP_PRIVATE | if replace { libc::MAP_FIXED } else { fixed_flag() };
-    let p = unsafe { libc::mmap(addr as *mut _, len, libc::PROT_READ | libc::PROT_WRITE, flags, file.as_raw_fd(), offset as libc::off_t) };
-    if p == libc::MAP_FAILED || p as usize != addr {
-        let err = io::Error::last_os_error();
-        if p != libc::MAP_FAILED {
-            unsafe { libc::munmap(p, len) };
-        }
-        return Err(io::Error::other(format!("cannot map {len} bytes of the image at {addr:#x}: {err}")));
-    }
-    Ok(())
+    map(addr, len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | if replace { libc::MAP_FIXED } else { fixed_flag() }, Some(file), offset)
 }
 
 pub fn writing<T>(f: impl FnOnce() -> T) -> T {
@@ -65,21 +74,19 @@ pub fn writing<T>(f: impl FnOnce() -> T) -> T {
 
 impl Arena {
     pub fn fixed(base: usize, capacity: usize, reserved: usize) -> io::Result<Arena> {
-        let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | fixed_flag() | JIT;
-        // Linux native images are sealed after relocation. Preserve the existing
-        // JIT mapping behavior on platforms with different executable-memory rules.
-        #[cfg(target_os = "linux")]
-        let prot = libc::PROT_READ | libc::PROT_WRITE;
-        #[cfg(not(target_os = "linux"))]
-        let prot = libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC;
-        let p = unsafe { libc::mmap(base as *mut _, capacity, prot, flags, -1, 0) };
-        if p == libc::MAP_FAILED || p as usize != base {
-            if p != libc::MAP_FAILED {
-                unsafe { libc::munmap(p, capacity) };
-            }
-            return Err(io::Error::other(format!("cannot map {capacity} bytes at {base:#x}: {}", io::Error::last_os_error())));
-        }
+        // Linux images are sealed after relocation; other systems keep their JIT mapping rules.
+        let exec = if cfg!(target_os = "linux") { 0 } else { libc::PROT_EXEC };
+        map(base, capacity, libc::PROT_READ | libc::PROT_WRITE | exec, libc::MAP_PRIVATE | fixed_flag() | JIT, None, 0)?;
         Ok(Arena { base, cur: base + reserved, end: base + capacity })
+    }
+
+    /// Gives back what is not used, makes the rest executable for good and returns the next free page.
+    pub fn seal(self) -> io::Result<usize> {
+        let end = self.end;
+        let mut kept = std::mem::ManuallyDrop::new(self);
+        kept.end = kept.cur.next_multiple_of(PAGE);
+        unsafe { libc::munmap(kept.end as *mut _, end - kept.end) };
+        kept.make_executable().map(|()| kept.end)
     }
 
     /// Maps `len` bytes of `file` at `offset` as the whole arena. The mapping is private and copy-on-write, so pages that are only read stay clean file pages.
@@ -141,12 +148,12 @@ fn flush_icache(addr: usize, len: usize) {
 #[cfg(not(target_arch = "aarch64"))]
 fn flush_icache(_addr: usize, _len: usize) {}
 
-fn compile_part(isa: &dyn cranelift_codegen::isa::TargetIsa, part: &[(FuncId, Function, std::path::PathBuf)], names: &[String], ops: &[String]) -> Result<Vec<(FuncId, Body)>, String> {
+fn compile_part(isa: &dyn cranelift_codegen::isa::TargetIsa, part: &[Built], names: &[String], ops: &[String]) -> Result<Vec<(FuncId, Body)>, String> {
     let mut ctx = Context::new();
     let mut out = Vec::with_capacity(part.len());
-    for (id, func, file) in part {
+    for Built { id, func, file } in part {
         ctx.func = func.clone();
-        out.push((*id, stored(isa, &mut ctx, names, ops, file)?));
+        out.push((*id, stored(isa, &mut ctx, names, ops, file.as_deref())?));
         ctx.clear();
     }
     Ok(out)
@@ -154,13 +161,15 @@ fn compile_part(isa: &dyn cranelift_codegen::isa::TargetIsa, part: &[(FuncId, Fu
 
 const KINDS: [Reloc; 6] = [Reloc::Abs8, Reloc::Abs4, Reloc::X86PCRel4, Reloc::X86CallPCRel4, Reloc::X86CallPLTRel4, Reloc::Arm64Call];
 
+pub struct Built { pub id: FuncId, pub func: Function, file: Option<std::path::PathBuf> }
+
 /// FILE is where the body of a function with this text is kept: see `Unit::kept`.
-fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names: &[String], ops: &[String], file: &std::path::Path) -> Result<Body, String> {
+fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names: &[String], ops: &[String], file: Option<&std::path::Path>) -> Result<Body, String> {
     ctx.compile(isa, &mut ControlPlane::default()).map_err(|e| format!("{}: {:?}", e.func.name, e.inner))?;
     let compiled = ctx.compiled_code().ok_or("a function without compiled code")?;
     let code = compiled.code_buffer().to_vec();
     let runs = compiled.buffer.get_srclocs_sorted().iter().map(|s| (s.start, s.loc.as_abs())).filter(|r| !r.1.is_default()).fold(Vec::<(u32, u32)>::new(), |mut v, (at, op)| { if v.last().is_none_or(|l| l.1 != op.bits()) { v.push((at, op.bits())) } v });
-    let runs = runs.into_iter().map(|(at, op)| (at, ops[op as usize].clone())).collect();
+    let runs = runs.into_iter().map(|(at, k)| (at, ops[(k & 0xffff) as usize].clone() + &if k >> 16 > 0 { format!("#{}", k >> 16) } else { String::new() })).collect();
     let mut relocs = Vec::new();
     for r in compiled.buffer.relocs() {
         let RelocTarget::ExternalName(ExternalName::User(reff)) = &r.target else {
@@ -170,7 +179,9 @@ fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names:
         relocs.push((r.offset, r.kind, if n.namespace == 1 { &ops[n.index as usize] } else { &names[n.index as usize] }.clone(), r.addend));
     }
     let body = Body { code, relocs, runs };
-    let _ = std::fs::create_dir_all(file.with_file_name("")).and_then(|()| std::fs::write(&file, body.words()));
+    if let Some(file) = file {
+        let _ = std::fs::create_dir_all(file.with_file_name("")).and_then(|()| std::fs::write(file, body.words()));
+    }
     Ok(body)
 }
 
@@ -200,26 +211,19 @@ impl Body {
     }
 }
 
-struct Decl {
-    name: String,
-    sig: Signature,
-    shim: Option<usize>,
-}
-
 pub struct Unit {
     isa: OwnedTargetIsa,
-    decls: Vec<Decl>,
+    decls: Vec<String>,
     names: HashMap<String, FuncId>,
-    shims: HashMap<String, usize>,
+    shims: Vec<(&'static str, usize)>,
     bodies: Vec<Option<Body>>,
     ops: Vec<String>,
+    keep: Option<std::path::PathBuf>,
 }
 
 pub struct Linked {
     addrs: Vec<usize>,
-    pub shims: Sites,
-    pub runs: Vec<Vec<(usize, u32)>>,
-    pub ops: Vec<String>,
+    pub runs: Vec<Vec<(usize, String)>>,
 }
 
 impl Linked {
@@ -229,68 +233,43 @@ impl Linked {
 }
 
 impl Unit {
-    pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (String, usize)>) -> Unit {
-        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), ops: Vec::new() }
+    pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>) -> Unit {
+        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), ops: Vec::new(), keep }
     }
-    /// The body kept for a function whose text hashes to KEY, if one was compiled before; else the file to keep it in.
-    pub fn kept(&mut self, id: FuncId, key: u64) -> Result<Option<std::path::PathBuf>, String> {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let key = (key, std::fs::metadata(&exe).and_then(|m| m.modified()).ok());
-        let file = exe.with_file_name("qx-fn").join(format!("{:016x}", std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), key)));
-        self.bodies[id as usize] = std::fs::read(&file).ok().and_then(|b| Body::read(&b));
-        Ok(self.bodies[id as usize].is_none().then_some(file))
+    /// The file that keeps the body of a function with this text, if this unit keeps bodies.
+    fn file(&self, text: &str) -> Option<std::path::PathBuf> {
+        let dir = self.keep.as_ref()?;
+        let key = (text, std::env::current_exe().and_then(std::fs::metadata).and_then(|m| m.modified()).ok());
+        Some(dir.join(format!("{:016x}", std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), key))))
+    }
+    /// Takes the body kept for function ID, if one was compiled before; else its function is still to be built, and kept in FILE.
+    pub fn kept(&mut self, id: FuncId, text: &str) -> Option<Built> {
+        let file = self.file(text);
+        self.bodies[id as usize] = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| Body::read(&b));
+        self.bodies[id as usize].is_none().then_some(Built { id, func: Function::new(), file })
     }
     pub fn op_id(&mut self, name: &str) -> u32 { self.ops.iter().position(|n| n == name).unwrap_or_else(|| { self.ops.push(name.to_string()); self.ops.len() - 1 }) as u32 }
-
-    pub fn target_config(&self) -> cranelift_codegen::isa::TargetFrontendConfig {
-        self.isa.frontend_config()
-    }
 
     pub fn make_signature(&self) -> Signature {
         Signature::new(self.isa.default_call_conv())
     }
 
-    pub fn declare(&mut self, name: &str, sig: &Signature) -> FuncId {
+    pub fn declare(&mut self, name: &str) -> FuncId {
         if let Some(&id) = self.names.get(name) {
             return id;
         }
-        self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim: None })
-    }
-
-    pub fn callee(&mut self, name: &str, sig: &Signature) -> FuncId {
-        if let Some(&id) = self.names.get(name) {
-            return id;
-        }
-        let shim = self.shims.get(name).copied();
-        self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim })
-    }
-
-    fn insert(&mut self, name: &str, decl: Decl) -> FuncId {
         let id = self.decls.len() as FuncId;
-        self.decls.push(decl);
+        self.decls.push(name.to_string());
         self.bodies.push(None);
         self.names.insert(name.to_string(), id);
         id
     }
 
-    pub fn func_ref(&self, id: FuncId, func: &mut Function) -> ir::FuncRef {
-        let decl = &self.decls[id as usize];
-        let signature = func.import_signature(decl.sig.clone());
-        let name = func.declare_imported_user_function(UserExternalName { namespace: 0, index: id });
-        func.import_function(ir::ExtFuncData {
-            name: ExternalName::user(name),
-            signature,
-            colocated: decl.shim.is_none(),
-            patchable: false,
-        })
-    }
-
-    pub fn define_all(&mut self, funcs: Vec<(FuncId, Function, std::path::PathBuf)>) -> Result<(), String> {
-        let n = std::thread::available_parallelism().map_or(1, |n| n.get());
+    pub fn define_all(&mut self, funcs: Vec<Built>) -> Result<(), String> {
+        let n = if self.keep.is_some() { std::thread::available_parallelism().map_or(1, |n| n.get()) } else { 1 };
         let chunk = funcs.len().div_ceil(n).max(1);
         let isa = &*self.isa;
-        let names: Vec<String> = self.decls.iter().map(|d| d.name.clone()).collect();
-        let (names, ops) = (&names, &self.ops);
+        let (names, ops) = (&self.decls, &self.ops);
         let bodies: Vec<Vec<(FuncId, Body)>> = std::thread::scope(|s| {
             let parts: Vec<_> = funcs.chunks(chunk).map(|part| s.spawn(move || compile_part(isa, part, names, ops))).collect();
             parts.into_iter().map(|p| p.join().map_err(|_| "clif: a compile thread panicked".to_string())?).collect::<Result<_, String>>()
@@ -301,9 +280,9 @@ impl Unit {
         Ok(())
     }
 
-    pub fn link(mut self, mem: &mut Arena, data: &HashMap<String, usize>) -> Result<Linked, String> {
+    pub fn link(self, mem: &mut Arena, data: &HashMap<String, usize>) -> Result<Linked, String> {
         let mut offs = vec![0usize; self.bodies.len()];
-        let mut size: usize = 0;
+        let mut size = STUB * self.shims.len();
         for (i, b) in self.bodies.iter().enumerate() {
             if let Some(b) = b {
                 size = size.next_multiple_of(FUNC_ALIGN);
@@ -312,38 +291,23 @@ impl Unit {
             }
         }
         let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
-        let addrs: Vec<usize> = self.decls.iter().enumerate().map(|(i, d)| d.shim.or_else(|| self.bodies[i].as_ref().map(|_| base + offs[i])).or_else(|| data.get(&d.name).copied()).unwrap_or(0)).collect();
-        let runs: Vec<Vec<(usize, String)>> = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|(at, op)| (base + offs[i] + *at as usize, op.clone())).collect()).collect();
-        let runs = runs.into_iter().map(|r| r.into_iter().map(|(at, op)| (at, self.op_id(&op))).collect()).collect();
-        let shims = writing(|| self.place(base, &offs, &addrs, data))?;
-        flush_icache(base, size);
-        Ok(Linked { addrs, shims, runs, ops: self.ops })
-    }
-
-    fn place(&self, base: usize, offs: &[usize], addrs: &[usize], data: &HashMap<String, usize>) -> Result<Sites, String> {
-        let mut shims = Sites::new();
-        for (i, b) in self.bodies.iter().enumerate() {
-            let Some(b) = b else { continue };
-            let at = base + offs[i];
-            unsafe { std::ptr::copy_nonoverlapping(b.code.as_ptr(), at as *mut u8, b.code.len()) };
-            for (offset, kind, name, addend) in &b.relocs {
-                let (site, kind, addend) = (at + *offset as usize, *kind, *addend);
-                let (base_addr, shim) = match self.names.get(name) {
-                    Some(&f) => (addrs[f as usize], self.decls[f as usize].shim.is_some()),
-                    None => self.shims.get(name).map_or_else(|| (data.get(name).copied().unwrap_or(0), false), |&a| (a, true)),
-                };
-                if shim {
-                    if kind != Reloc::Abs8 {
-                        return Err(format!("{name}: a shim call by {kind:?}, not an absolute address"));
-                    }
-                    shims.push((site, name.clone()));
+        let at = |name: &str| self.names.get(name).and_then(|&f| self.bodies[f as usize].as_ref().map(|_| base + offs[f as usize])).or_else(|| self.shims.iter().position(|s| s.0 == name).map(|k| base + STUB * k)).or_else(|| data.get(name).copied()).unwrap_or(0);
+        let runs: Vec<Vec<(usize, String)>> = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|(r, op)| (base + offs[i] + *r as usize, op.clone())).collect()).collect();
+        write_stubs(base, self.shims.iter().map(|s| s.1));
+        writing(|| -> Result<(), String> {
+            for (b, &off) in self.bodies.iter().zip(&offs) {
+                let Some(b) = b else { continue };
+                unsafe { std::ptr::copy_nonoverlapping(b.code.as_ptr(), (base + off) as *mut u8, b.code.len()) };
+                for (offset, kind, name, addend) in &b.relocs {
+                    let (site, to) = (base + off + *offset as usize, at(name));
+                    if to == 0 { return Err(format!("no address for {name}")) }
+                    apply(*kind, site, (to as i64 + addend) as isize).map_err(|e| format!("relocation {kind:?} at {site:#x}: {e}"))?;
                 }
-                if base_addr == 0 { return Err(format!("no address for {name}")) }
-                let what = (base_addr as i64 + addend) as isize;
-                apply(kind, site, what).map_err(|e| format!("relocation {kind:?} at {site:#x}: {e}"))?;
             }
-        }
-        Ok(shims)
+            Ok(())
+        })?;
+        flush_icache(base, size);
+        Ok(Linked { addrs: self.decls.iter().map(|n| at(n)).collect(), runs })
     }
 }
 

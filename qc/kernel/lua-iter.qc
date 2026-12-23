@@ -1,12 +1,9 @@
-(define IPAIRS-FN (fn (this ys) (ipairs-step ys this)))
-(define NEXT-FN (fn (this xs) (lib-next xs this)))
+(define IPAIRS-FN
+  (fn (this n a b c more) (results (ipairs-next a (%add 1 (if (int? b) b (want-int (args-list n a b c more) 1 "ipairs" this)))))))
+(define NEXT-FN (fn (this n a b c more) (results (next-after (if (table? a) a (want-table (args-list n a b c more) 0 "next" this)) b))))
 (define (lib-ipairs xs this) (list3 IPAIRS-FN (want-any xs 0 "ipairs" this) 0))
-(define (ipairs-step ys this)
-  (let* ((i (%add 1 (want-int ys 1 "ipairs" this))) (v (index (first ys) i)))
-    (if (%null? v) (list1 (quote ())) (%cons i (list1 v)))))
-(define (lib-next xs this)
-  (let* ((t (want-table xs 0 "next" this)) (k (nth xs 1)))
-    (next-from t (if (%null? k) 0 (key-pos t (norm-key k))))))
+(define (ipairs-next t i) (let ((v (index t i))) (if (%null? v) (list1 (quote ())) (%cons i (list1 v)))))
+(define (next-after t k) (next-from t (if (%null? k) 0 (key-pos t (norm-key k)))))
 (define (array-key? t k m) (if (int? k) (if (%lt 0 k) (%le k m) #f) #f))
 (define (key-pos t k)
   (if (array-key? t k (%load t T-N)) k
