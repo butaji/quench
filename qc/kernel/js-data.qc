@@ -1,4 +1,4 @@
-(data (SelfCell state) (SelfCell (self (or JSObject nil))))
+(data (SelfCell state) (SelfCell (self (or JSObject nil)) (hot (or JSFn nil))))
 (data (Truth bare) (Truth (v (or int bool))))
 (data (ShapeKey bare) (ShapeKey (v JSKey)))
 (data (Tree bare) (Leaf (v (or int float sym nil))) (Branch (v (pair Tree (seq Tree)))))
