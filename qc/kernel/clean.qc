@@ -21,7 +21,7 @@
 (define (whole-term d) (let ((fs (fn-binds-of (%car d)))) (if (%null? fs) (%cdr d) (list (quote let) fs (%cdr d)))))
 (define (held-again st t s n)
   (let* ((known (fn (e) (known-const st e))) (c (typed-part st t (watched st t (once-named st (carried st s t))) n)) (v (same-or st c (once-named st (versions known s c)))))
-    (bounded-rounds st (rare-named st known (told-again st c (once-named st (counted s v)) n)))))
+    (bounded-rounds st (rare-named st known (clean st (told-again st c (once-named st (counted s v)) n) 8)))))
 (define (same-or st t c) (if (same-code? st c t) t c))
 (define (told-again st t c n)
   (if (same-code? st c t) t (let ((known (fn (e) (known-const st e))) (w (watched st t c))) (typed-part st t (watched st w (spanned known (spans known w) w)) n))))

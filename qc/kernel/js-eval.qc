@@ -86,7 +86,7 @@
   (let go ((todo lex) (i 0))
     (if (%null? todo) 0
         (let* ((d (%car todo)) (k (sc-kind d)))
-          (begin (note-lex (sc-name d) (if (pair? k) (quote const) k) env i rm) (go (%cdr todo) (%add i 1)))))))
+          (begin (note-lex (sc-name d) (case (if (pair? k) (quote const) k) ((const soft-const) (quote const)) (else (quote let))) env i rm) (go (%cdr todo) (%add i 1)))))))
 (define (eval-global-check ns sc rm)
   (if (%null? ns) 0 (begin (global-name-check (%car ns) sc rm) (eval-global-check (%cdr ns) sc rm))))
 (define (global-name-check n sc rm)

@@ -45,7 +45,7 @@
 (define (lex-assign l v)
   (match l ((GlobalLex kind env i) (begin (late-get env i) (if (%eq? kind (quote const)) (throw-type (quote const-assign)) (env-put env i v))))))
 (sig lex-read (-> (GlobalLex) JSValue))
-(define (lex-read l) (match l ((GlobalLex kind env i) (late-get env i))))
+(define (lex-read l) (match l ((GlobalLex kind env i) (num-out (late-get env i)))))
 (define (global-assign name v strict rm)
   (let ((l (global-lex-of name rm)))
     (if (%null? l)

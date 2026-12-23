@@ -111,7 +111,7 @@
 (define (script-of src goal ts)
   (let ((body (%car (body-until (cx-bits (goal-cx goal) (TS) ts) (tok-first (js-src src (%eq? goal (quote script)))) (quote <eof>)))))
     (early-check body goal)
-    (Script (if ts (typed-body body) body) (if (if (%lt -1 (%find src "caller" 0)) #t (%lt -1 (%find src ".arguments" 0))) (callers-in body) 0))))
+    (Script (typed-body body) (if (if (%lt -1 (%find src "caller" 0)) #t (%lt -1 (%find src ".arguments" 0))) (callers-in body) 0))))
 (sig callers-in (-> (data) int))
 (define (callers-in es) (if (pair? es) (if (reads-callers? (%car es)) 1 (callers-in (%cdr es))) 0))
 (define (reads-callers? e)

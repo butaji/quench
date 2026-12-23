@@ -39,7 +39,7 @@
 (sig soft-kept (-> (Node Known) Node))
 (define (typed-body body)
   (let ((no (NoNames (quote ()))))
-    (chosen-list body (fold facts-in (Known no no no no no no no) body))))
+    (chosen-list body (learn-again (%cons (quote Script) body) (fold facts-in (Known no no no no no no no) body) 3))))
 (sig chosen-list (-> ((seq Node) Known) (seq Node)))
 (define (chosen-list ts k) (map (fn (t) (chosen-in t k)) ts))
 (define (facts-in t k) (cond ((not-pair? t) k) ((%eq? (%car t) (quote str)) k) (else (fold facts-in (fact-of t k) t))))
