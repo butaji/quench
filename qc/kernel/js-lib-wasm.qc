@@ -150,7 +150,7 @@
           ((GuestNeed from name kind _)
            (begin (if from? (def-data o (quote module) (JSText from) 7) 0) (def-data o (quote name) (JSText name) 7) (def-data o (quote kind) (JSText (kind-text kind)) 7)
                   (%cons (JSRef o) (need-objects (%cdr ns) from?))))))))
-(define (bytes-object s) (-> (sym) JSValue)
+(define (buffer-of s) (-> (sym) JSValue)
   (let* ((n (%byte-len s)) (b (ty-ab-new (ty-abp (cur-realm)) n))) (begin (bytes-into (ty-ab-bytes b) s 0 n) (JSRef b))))
 (define (bytes-into to s i n) (-> (sym sym int int) int) (if (%lt i n) (begin (byte-put to i (%symbyte s i)) (bytes-into to s (%add i 1) n)) 0))
 
@@ -252,7 +252,7 @@
       (def-builtins M
         (list (bi1 "exports" 1 this-any arg-any (fn (t m) (JSRef (mkarray (need-objects ((%load (wasm-engine) E-OFFERS) (this-module m)) #f)))))
               (bi1 "imports" 1 this-any arg-any (fn (t m) (JSRef (mkarray (need-objects ((%load (wasm-engine) E-NEEDS) (this-module m)) #t)))))
-              (bi2 "customSections" 2 this-any arg-any arg-str (fn (t m name) (JSRef (mkarray (map bytes-object ((%load (wasm-engine) E-SECTIONS) (this-module m) name))))))))
+              (bi2 "customSections" 2 this-any arg-any arg-str (fn (t m name) (JSRef (mkarray (map buffer-of ((%load (wasm-engine) E-SECTIONS) (this-module m) name))))))))
       (wasm-ctor W "Instance" 1 (%load api A-INSTANCE) (fn (args proto) (instance-made api proto (this-module (first args)) (nth args 1)))))))
 (define (install-wasm-parts api W) (-> (WasmApi JSObject) JSObject)
   (begin

@@ -32,3 +32,4 @@
           (else 0))))
 (define (utf8? s) (utf8-from s 0 (%byte-len s)))
 (define (utf8-from s p n) (if (%lt p n) (let ((k (utf8-size s p n))) (if (%eq k 0) #f (utf8-from s (%add p k) n))) #t))
+(define (dec-int s i end n) (-> (sym int int int) int) (if (%lt i end) (dec-int s (%add i 1) end (%add (%mul n 10) (%sub (%symbyte s i) 48))) n))
