@@ -82,7 +82,10 @@ fn second_kept(f: impl FnOnce() -> u64) -> u64 {
     r
 }
 
-fn refill(bytes: u64) { apply1(mem().st(super::mem::S_REFILL).0, W::uint(bytes).0); }
+fn refill(bytes: u64) {
+    apply1(mem().st(super::mem::S_REFILL).0, W::uint(bytes).0);
+    room_open(None);
+}
 
 fn datum(a: u64) -> W {
     W(unsafe { *(a as *const u64) })
@@ -465,8 +468,8 @@ struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W),
 
 // All segment state of this thread in one record, reached without a borrow: a QC call made while
 // it is in use may switch segments, so no access lives across apply1 or seg_switch.
-struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, marks: Vec<Mark> }
-thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new() }) }; }
+struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, marks: Vec<Mark>, room: Option<usize> }
+thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new(), room: None }) }; }
 #[allow(clippy::mut_from_ref)]
 fn segs() -> &'static mut Segs { SEGS.with(|s| unsafe { &mut *s.get() }) }
 
@@ -600,12 +603,23 @@ fn seg_init(id: usize, f: u64) {
     });
 }
 
+/// Opens the upper three quarters of the guard below a stack for a collection, or closes them again.
+fn room_open(stack: Option<usize>) {
+    let (at, prot) = match (stack, segs().room) { (Some(at), _) => (at, libc::PROT_READ | libc::PROT_WRITE), (None, Some(at)) => (at, libc::PROT_NONE), _ => return };
+    unsafe { libc::mprotect((at + SEG_PAGE / 4) as *mut libc::c_void, SEG_PAGE / 4 * 3, prot) };
+    segs().room = stack;
+}
+
 extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
     let addr = unsafe { (*info).si_addr() } as usize;
     let id = segs().cur.last().copied();
     let h = mem().st(super::mem::S_OVERFLOW);
     let Some(id) = id.filter(|&i| (segs().all[i].base..segs().all[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)) else { die("segmentation fault") };
     if !mem().is(h, super::mem::K_CLO) { die("stack overflow") }
+    // A collection that began at the end of the stack finishes in the guard's room: no handler ever sees a heap in the middle of one.
+    let stack = seg_with(id, |s| s.base + SEG_PAGE + SEG_REGS);
+    if mem().st(super::mem::S_IN_REFILL).payload() == 1 && segs().room.is_none() && addr >= stack + SEG_PAGE / 4 { return room_open(Some(stack)) }
+    room_open(None);
     // With a mark open, the frames above it are gone: the handler runs just below the mark and its raise exits to it.
     // A mark too near the end of the stack or of the roots could not hold the handler: it is closed and the next one takes the error.
     let (lo, hi) = seg_with(id, |s| (s.base + 2 * SEG_PAGE + SEG_REGS, s.base + SEG_PAGE + SEG_REGS));
