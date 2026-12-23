@@ -36,7 +36,7 @@
  (type renames (seq (pair sym sym)))
  (takes named-makers term names) (gives named-makers term) (takes made-name bind sym) (gives made-name sym) (takes named-made term sym renames) (gives named-made term) (gives name-in-term sym)
  (takes global-val _ sym _) (takes global-store! _ sym) (takes loaded _ sym _) (takes sym-val _ sym) (gives const-in value))
-((mix agree slow writes)
+((mix agree slow)
  (type lterm (or (pair (lits K) (pair any nil)) (pair (lits V) (pair int nil)) lamnode
    letnode (pair (lits I) (pair int (pair lterm (pair lterm (pair lterm nil)))))
    (pair (lits R) (pair lterm nil)) (pair (lits H) (pair int (pair lterm nil))) usenode))
