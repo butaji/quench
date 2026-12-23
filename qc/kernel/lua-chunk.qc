@@ -49,7 +49,7 @@
   (let ((t (get-own (globals) (quote arg)))) (if (block? t) (fill-items t args 0) (lua-raise "missing argument table"))))
 (define (fill-globals! st) (-> (LuaProgram) Value)
   (let ((g (%load st S-G)) (strs (string-table)) (loaded (%load st S-LOADED)) (pkg (%load st S-PKG)) (lib (make-lib st strs)))
-    (begin (set-own (%load st S-TYPE-MTS) TM-STR (mk-table (list (%cons (quote __index) strs))))
+    (begin (type-meta-put (%load st S-TYPE-MTS) TM-STR (mk-table (list (%cons (quote __index) strs))))
            (fill-kv g lib)
            (fill-kv loaded (%cons (%cons (quote _G) g) (keep (fn (x) (block? (%cdr x))) lib)))
            (fill-package pkg)
