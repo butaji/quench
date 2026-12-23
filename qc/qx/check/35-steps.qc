@@ -13,7 +13,7 @@
   (let ((bad (told-steps "not confirmed: " r)))
     (cond ((not (ran? r)) (outcome r)) ((%null? bad) #t) (else (cat (%cons (itos (len bad)) (%cons (quote " steps, first ") (list (%car bad)))))))))
 (define (step-laws img)
-  (let* ((ws (watched-all img)) (rs (run-all (map (fn (w) (match w ((Watched _ j) j))) ws))) (n (len (unchecked rs))))
+  (let* ((ws (watched-all img)) (rs (run-all (map (fn (w) (match w ((Watched _ j) j))) ws))) (n (if (all? ran? rs) (len (unchecked rs)) -1)))
     (begin (say (list (quote "steps of mix the checker could not follow: ") (itos n)))
            (%cons (Law (quote mix-steps-unchecked) (shrink-verdict (quote mix-steps-unchecked) n))
                   (map (fn (p) (match (%car p) ((Watched name _) (Law (%symcat (quote "mix-steps ") name) (step-verdict (%cdr p)))))) (zip ws rs))))))
