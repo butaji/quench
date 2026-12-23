@@ -232,6 +232,8 @@
 (sig op-sys (-> () (seq (pair sym (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int))))))
 (define (op-sys)
   (list
+    (%cons (quote %seg-suspend) (fn (cx a b as name) (shim cx (quote kq_seg_suspend) (list (bx cx a)))))
+    (%cons (quote %seg-resume) (fn (cx a b as name) (shim cx (quote kq_seg_resume) (list (bx cx a) (bx cx b)))))
     (%cons (quote %state) (fn (cx a b as name) (k! (%add (tag-word (TAG-INT)) (num-at cx STATE)))))
     (%cons (quote %give) (fn (cx a b as name) (begin (emit! cx (list (quote store) (TRUSTED) (bx cx a) (list (quote %stt)) (%mul 8 (S-SECOND)))) (k! (NIL-WORD)))))
     (%cons (quote %given) (fn (cx a b as name) (state-word cx (S-SECOND))))

@@ -75,12 +75,8 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
             Ok(w) => return w,
             Err(Fault::Error(e)) => die(&e),
             Err(Fault::Refill(bytes)) => {
-                let refill = mem().st(super::mem::S_REFILL);
-                let apply: extern "C" fn(u64, u64) -> u64 = unsafe { std::mem::transmute(APPLY1.get()) };
-                apply(refill.0, W::uint(bytes).0);
-                if mem().st(super::mem::S_IN_REFILL).payload() != 0 {
-                    die(&fault_text(9, W::NIL));
-                }
+                apply1(mem().st(super::mem::S_REFILL).0, W::uint(bytes).0);
+                if mem().st(super::mem::S_IN_REFILL).payload() != 0 { die(&fault_text(9, W::NIL)) }
             }
         }
     }
@@ -93,9 +89,9 @@ fn op(name: u64, args: &[u64]) -> u64 {
     retry(|m| f(m, args)).0
 }
 
-extern "C" fn kq_op(name: u64, a: u64, b: u64, c: u64) -> u64 {
-    op(name, &[a, b, c])
-}
+extern "C" fn kq_op(name: u64, a: u64, b: u64, c: u64) -> u64 { op(name, &[a, b, c]) }
+extern "C" fn kq_seg_suspend(g: u64) -> u64 { retry(|m| seg_suspend(m, W(g))).0 }
+extern "C" fn kq_seg_resume(k: u64, v: u64) -> u64 { seg_resume(W(k), W(v)).0 }
 
 fn shims() -> Vec<(String, usize)> {
     let fns: &[(&str, usize)] = &[
@@ -107,6 +103,8 @@ fn shims() -> Vec<(String, usize)> {
         ("kq_op1", kq_op as *const () as usize),
         ("kq_op2", kq_op as *const () as usize),
         ("kq_op3", kq_op as *const () as usize),
+        ("kq_seg_suspend", kq_seg_suspend as *const () as usize),
+        ("kq_seg_resume", kq_seg_resume as *const () as usize),
     ];
     fns.iter().map(|&(n, a)| (n.to_string(), a)).collect()
 }
