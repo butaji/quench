@@ -6,3 +6,4 @@
 - qx refuses untyped or impure QC on every command (file:line and cause). Fix the place; there is no switch.
 - After a merge that touches `src/`, run `cargo build --release` before running qx.
 - A cut-off push.sh (for example a 10-minute command limit) keeps its place in the queue: start it again on the same tree. Better still, run it in the background.
+- Publish quench.run only with `target/node blog/post.mjs publish` (`target/node` is a link to `quench`). `docs/` holds no posts, so a copy of it to `v2-merged` by hand would take the blog down.
