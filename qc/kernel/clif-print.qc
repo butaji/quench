@@ -444,7 +444,7 @@
       (%store cx NAMES (block-from (list (quote %n) init (quote none) (quote none) (quote none) init)))
       (%store cx CODE (block-from (quote (() () () () () ()))))
       (%store cx LISTS (block-from (quote (() () () ()))))
-      (%store cx COUNTS (tabs-of (list 1 GLOBALS-SIZE GLOBALS-SIZE RENAME-SIZE RENAME-SIZE 64 1 1 1)))
+      (%store cx COUNTS (tabs-of (list 1 GLOBALS-SIZE GLOBALS-SIZE RENAME-SIZE RENAME-SIZE 64 1 1 1 SLOTS-SIZE)))
       (%store cx WORDS (tabs-of (same-size WORDS-SIZE 1)))
       (%store cx OBJECTS (tabs-of (same-size OBJS-SIZE 1)))
       (%store cx RN (tab-new RENAME-SIZE))
