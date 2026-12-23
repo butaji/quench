@@ -76,7 +76,7 @@
         (else (dtf-usual-hc (%car (tsplit loc "-u-"))))))
 (define dtf-usual-hc
   (remember (fn (tag)
-    (let* ((full (tbl-get (cldr-likely) tag (quote ()))) (parts (tsplit (if (%null? full) tag (%car full)) "-"))
+    (let* ((parts (tsplit (tbl-get (cldr-likely) tag tag) "-"))
            (region (%car (rev parts))) (al (cldr-at (cldr-file "timeData.json") (list "supplemental" "timeData")))
            (own (cldr-get al (%symcat (%car parts) (%symcat "-" region)))) (row (if (%null? own) (cldr-get al region) own)))
       (case (cldr-get (if (%null? row) (cldr-get al "001") row) "_preferred") ((h) "h12") ((K) "h11") (else "h23"))))))

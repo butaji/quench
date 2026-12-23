@@ -62,6 +62,9 @@
      (let ((ret (js-get it (quote return))))
        (if (nullish? ret) NORMAL
            (let ((r (js-call ret it (quote ())))) (begin (if async (await-value r) r) NORMAL)))))))
+(define (closing rec go)
+  (let ((r (try-run (fn (env) (go)) (quote ()))))
+    (if (%eq? (%car r) OK) (%cdr r) (begin (iter-close-quiet rec #f) (js-throw (%cdr r))))))
 (define (iterate-list v) (iterate-by v (js-get v SYM-ITER)))
 (define (iterate-by v m)
   (if (if (obj? v) (if (dense? v) (if (%eq? m (%load (cur-realm) (R-ARRVALS))) (array-iter-pristine?) #f) #f) #f) (arr-list v)
