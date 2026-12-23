@@ -86,7 +86,7 @@
 (data Leveled (Leveled (term any) (next int)))
 (sig leveled (-> (any Tree int) Leveled))
 (define (leveled t s n)
-  (cond ((sym? t) (Leveled (match (at-name s t) ((Late _ _ e) e) (else (plain-slot t))) n)) ((not (pair? t)) (Leveled t n)) ((%eq? (%car t) (quote quote)) (Leveled t n))
+  (cond ((sym? t) (Leveled (match (at-name s t) ((Late _ _ e) e) (else t)) n)) ((not (pair? t)) (Leveled t n)) ((%eq? (%car t) (quote quote)) (Leveled t n))
         ((%eq? (%car t) (quote let)) (leveled-let (ag-items (ag-item t 1)) (ag-item t 2) s n))
         ((%eq? (%car t) (quote fn)) (let ((xs (ag-names (ag-item t 1)))) (match (leveled (ag-item t 2) (leveled-names xs s n) (%add n (len xs))) ((Leveled u n2) (Leveled (list3 (quote fn) (level-names (len xs) n) u) n2)))))
         ((%eq? (%car t) (quote shift)) (match (leveled (ag-item t 2) (leveled-names (list1 (ag-sym (ag-item t 1))) s n) (%add n 1)) ((Leveled u n2) (Leveled (list3 (quote shift) (level-name n) u) n2))))

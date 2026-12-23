@@ -31,7 +31,7 @@
         (live-asked e (plain-asked? r x) fs r))))
 (sig live-lost? (-> (any Tree Tree) truth))
 (define (live-lost? t fs r)
-  (if (plain-let? t (quote %store)) (match (if (sym? (ag-item t 1)) (at-name fs (ag-sym (ag-item t 1))) (Absent)) ((Mate _) (if (plain-asked? r (ag-item t 1)) #f (all? plain-still? (ag-rest t)))) (else #f)) #f))
+  (if (writes-slot? (ag-item t 0)) (match (if (sym? (ag-item t 1)) (at-name fs (ag-sym (ag-item t 1))) (Absent)) ((Mate _) (if (plain-asked? r (ag-item t 1)) #f (all? plain-still? (ag-rest t)))) (else #f)) #f))
 (sig live-asked-call (-> (any truth Tree Tree) Tree))
 (define (live-asked-call t on fs r)
   (match (if (sym? (ag-item t 0)) (at-name fs (ag-sym (ag-item t 0))) (Absent))

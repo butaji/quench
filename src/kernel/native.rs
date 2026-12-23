@@ -62,6 +62,18 @@ extern "C" fn kq_box64(i: i64) -> u64 {
     w
 }
 
+/// A box that is a function's result or a loop's next argument: what lives on is among the roots, so this one may collect.
+/// The second half of a result, which a finalizer could overwrite, is held there too.
+extern "C" fn kq_box_last(i: i64) -> u64 {
+    let (top, slot) = (mem().st(super::mem::S_REGS_TOP), super::mem::S_SECOND);
+    unsafe { *(top.payload() as *mut u64) = mem().st(slot).0 };
+    mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
+    let w = retry(|m| m.mk_int(i));
+    mem().set_st(slot, W(unsafe { *(top.payload() as *const u64) }));
+    mem().set_st(super::mem::S_REGS_TOP, top);
+    w.0
+}
+
 fn datum(a: u64) -> W {
     W(unsafe { *(a as *const u64) })
 }
@@ -76,9 +88,7 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
             Ok(w) => return w,
             Err(Fault::Error(e)) => die(&e),
             Err(Fault::Refill(bytes)) => {
-                let refill = mem().st(super::mem::S_REFILL);
-                let apply: extern "C" fn(u64, u64) -> u64 = unsafe { std::mem::transmute(APPLY1.get()) };
-                apply(refill.0, W::uint(bytes).0);
+                apply1(mem().st(super::mem::S_REFILL).0, W::uint(bytes).0);
                 room_open(None);
                 if mem().st(super::mem::S_IN_REFILL).payload() != 0 {
                     die(&fault_text(9, W::NIL));
@@ -98,11 +108,12 @@ fn op(name: u64, args: &[u64]) -> u64 {
 extern "C" fn kq_op(name: u64, a: u64, b: u64, c: u64) -> u64 { op(name, &[a, b, c]) }
 extern "C" fn kq_seg_suspend(g: u64) -> u64 { retry(|m| seg_suspend(m, W(g))).0 }
 
-fn shims() -> [(&'static str, usize); 10] {
+fn shims() -> [(&'static str, usize); 11] {
     [
         ("kq_fault", kq_fault as *const () as usize),
         ("kq_unbox64", kq_unbox64 as *const () as usize),
         ("kq_box64", kq_box64 as *const () as usize),
+        ("kq_box_last", kq_box_last as *const () as usize),
         ("kq_alloc", kq_alloc as *const () as usize),
         ("kq_op0", kq_op as *const () as usize),
         ("kq_op1", kq_op as *const () as usize),
@@ -384,7 +395,7 @@ pub fn link(path: &str) -> Result<W, String> {
 }
 
 // A program's stack and its roots together stay under 75 MB, however deep it calls.
-const SEG_STACK: usize = 64 << 20;
+const SEG_STACK: usize = 56 << 20;
 const SEG_REGS: usize = 10 << 20;
 const SEG_PAGE: usize = 64 << 10;
 const SEG_ROOM: usize = 64 << 10;
