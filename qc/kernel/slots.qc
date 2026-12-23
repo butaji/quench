@@ -96,7 +96,7 @@
         0)))
 (define (ls-one-run? s p ys) (all? (fn (y) (if (%eq? y p) #t (if (if (sym? y) (ls-made? s y) #f) (%eq (len (keep (fn (z) (%eq? z y)) ys)) 1) #f))) ys))
 (define (ls-made? s y) (let ((e (names-get (lsn-own s) y))) (if (pair? e) (%eq? (%kind (%cdr e)) (quote int)) #f)))
-(define (ls-uniq xs) (let ((m (hm-new 64))) (keep (fn (x) (if (hm-get m x) #f (begin (hm-put m x 1) #t))) xs)))
+(define (ls-uniq xs) (let ((m (hm-new (%add 1 (len xs))))) (keep (fn (x) (if (hm-get m x) #f (begin (hm-put m x 1) #t))) xs)))
 (define (ls-stored p t acc)
   (cond ((not (pair? t)) acc) ((%eq? (%car t) (quote quote)) acc)
         ((%eq? (%car t) (quote let)) (ls-stored p (caddr t) (fold (fn (b got) (ls-stored p (cadr b) got)) acc (cadr t))))
