@@ -48,6 +48,7 @@
 (define (data-forms lang file)
   (cond ((%eq? file "lua-parser") (sources-forms (parser-files (quote lua))))
         ((%eq? file "js-parser") (sources-forms (parser-files (quote js))))
+        ((%eq? file "qc-parser") (sources-forms (parser-files (quote qc))))
         ((%eq? lang (quote lua)) (sources-forms (append (spec-files (LUA-FILES)) (parser-files (quote lua)))))
         ((%eq? lang (quote js)) (sources-forms (append (spec-files (JS-FILES)) (parser-files (quote js)))))
         (else (if (ends? ".qc" file) (sources-forms (list file)) (quote ())))))

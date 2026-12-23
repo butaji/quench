@@ -374,6 +374,8 @@
 (define (kept-tops-at f) (image-apply "kept-tops" (ex-raw (in-roots (PURE-FILES)) (quote (kept-tops-of))) (one-in (in-prelude (read-text f))) 7))
 (define (typed-input file term lang want) (list file (with-data file (data-rows (data-forms lang file)) (forms-in "qc/shapes.qc")) (with-heap term) (record-types lang file) want))
 (define (record-types lang file)
+  (if (ends? "-parser" file) (concat (map types-in (data-forms lang file))) (record-types-of lang file)))
+(define (record-types-of lang file)
   (begin (%sys-run (list (list "sh" "-c" (cat (list "cd " (in-root "") ". && grep -lE '^.(define [A-Z-]*-TYPES|data |sig |class )' " (if (%eq? lang (quote qc)) file "qc/kernel/*.qc qc/kernel/lib/*.qc qc/kernel/syntax/*.qc") " 2>/dev/null")))) 20000)
          (concat (map (fn (f) (if (%eq? f "") (quote ()) (concat (map types-in (forms-in f))))) (lines-of (%sys-result 0 2))))))
 (define (as-list v) (if (%eq? (%kind v) (quote list)) v (quote ())))

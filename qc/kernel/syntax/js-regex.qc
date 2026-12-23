@@ -27,7 +27,7 @@
   (if (if (mem? 117 fl) (mem? 118 fl) 0) (rx-err) 0)
   (if (rx-no-dup? fl) 0 (rx-err))
   (if (flags-known? fl) 0 (rx-err))
-  (let* ((src (src-of pat (quote ()))) (bits (rx-bits-of fl))
+  (let* ((src (src-of pat (quote regexp) 0)) (bits (rx-bits-of fl))
          (sc (rx-scan (rx-env src bits 0 (quote ()))))
          (g (rx-env src bits (%car sc) (%cdr sc)))
          (r (rx-disj g (list 0 0 (quote ())))))
