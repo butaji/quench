@@ -18,7 +18,6 @@
           ((op-head? h) (call-of h (map f (%cdr t))))
           (else (let ((g (f h))) (applied g (map f (%cdr t))))))))
 (define (op-head? h) (if (%eq? (%kind h) (quote sym)) (%eq (%symbyte h 0) 37) 0))
-(define (reads-slot? h) (case h ((%load %slot) #t) (else #f)))
 (define (writes-slot? h) (case h ((%store %slot!) #t) (else #f)))
 (define SHARE-SIZE 40)
 (define (fits? t n) (%le 0 (room-left t n)))

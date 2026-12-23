@@ -53,7 +53,7 @@
 (define (sn-asked s f) (sn-state (sn-facts s) (sn-old s) (sn-defs s) (names-put (sn-asks s) f (%cons (sn-by s) (names-or (sn-asks s) f (quote ())))) (sn-by s) (sn-live s) (sn-todo s)))
 
 (define (inert-op? h) (case h ((%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %eq? %null? %kind %len %flt %fle %feq %fadd %fsub %fmul %fdiv %fsqrt %i2f %f2i %car %cdr %cons %alloc %symbyte %byte-len) #t) (else #f)))
-(define (kn-read? h) (case h ((%load %slot) #t) (else #f)))
+(define (kn-fetch? r) (if (pair? r) (reads-slot? (%car r)) #f))
 (define KN-AGE (quote %age))
 (define (kn-on env) (names-put env KN-AGE (sn-span 1 0 0)))
 (define (kn-age env) (let ((e (names-get env KN-AGE))) (if (pair? e) (sn-lo (%cdr e)) -1)))
@@ -74,7 +74,7 @@
   (if (if (%lt (kn-age env) 0) #f (if (pair? t) (kn-part? t) #f)) (let ((e (names-get env (kn-key env t)))) (if (pair? e) (%cdr e) (quote ()))) (quote ())))
 (define (kn-put env t f) (names-put env (kn-key env t) f))
 (define (kn-named env x e f)
-  (if (if (%lt (kn-age env) 0) #f (if (pair? e) (if (kn-read? (%car e)) (kn-part? e) #f) #f)) (kn-word env x (kn-text env e) f) env))
+  (if (if (%lt (kn-age env) 0) #f (if (pair? e) (if (reads-slot? (%car e)) (kn-part? e) #f) #f)) (kn-word env x (kn-text env e) f) env))
 (define (kn-word env x k f) (names-put (names-put env (kn-dated env k) (list (%car f) (sn-lo f) (sn-hi f) x)) (kn-read-name env x) (list 7 0 0 k)))
 (define (kn-told env t ways)
   (if (if (%lt (kn-age env) 0) #t (not (if (pair? t) (kn-part? t) #f))) ways
