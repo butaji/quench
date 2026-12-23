@@ -1,4 +1,4 @@
-(define (quench-js ready parse) (if (beside?) (serving (fn (source) (fn (at) at))) (asked (fn (policy args) (js-args ready policy parse args)))))
+(define (quench-js ready parse) (asked (fn (policy args) (js-args ready policy parse args)) (fn (source) (fn (at) at))))
 (define (js-args ready policy parse argv)
   (if (%null? argv) (%cons (quote error) "usage: quench FILE.js|FILE.ts [module]")
       (let ((file (%car argv)) (src (%sys-read (%car argv))))
