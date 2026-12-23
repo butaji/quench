@@ -300,8 +300,10 @@
   (let ((o (operand of sc)) (d (site-at line of sc)))
     (match key
       ((Str t)
-       (let ((k (const-str t sc)) (c (key-cache)) (h (as-reader o)))
-         (fn (env) (field-get c (h env) k d))))
+       (let ((k (const-str t sc)) (c (key-cache)))
+         (match o
+           ((Slot i) (fn (env) (field-get c (slot env i) k d)))
+           (else (let ((h (as-reader o))) (fn (env) (field-get c (h env) k d)))))))
       (else
        (match o
          ((Slot i)
