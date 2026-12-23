@@ -204,7 +204,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
     }
     let ids = low.data.iter().map(|&v| super::ops::find(&show(v)).map_or(0, |k| k as u16 + 1)).collect();
     let mut module = code::Unit::new(print::isa()?, SHIMS.map(|(n, f)| (n, f as usize)), keep);
-    let printed = print::print(low.unit, &mut module)?;
+    let printed = print::print(low.unit, &mut module, &low.syms)?;
     let linked = module.link(arena, &low.syms)?;
     let placed = Placed { ids, printed, linked };
     for (i, name) in &low.codes {
@@ -367,7 +367,7 @@ pub const OPS_FINGERPRINT: u64 = {
     // Frozen values and generated instructions both depend on the VM layout.
     let (mut h, mut i) = (fold(u64::from_le_bytes(*MAGIC), super::mem::LAYOUT), 0);
     while i < super::ops::OPS.len() + SHIMS.len() { h = fold(h, if i < super::ops::OPS.len() { super::ops::OPS[i].0 } else { SHIMS[i - super::ops::OPS.len()].0 }); i += 1 }
-    h
+    fold(fold(h, super::LAYOUT), include_str!("../../qc/kernel/ops.qc"))
 };
 
 /// The header words of an image.

@@ -1,7 +1,7 @@
 use crate::clif::R;
 use crate::clif::code::{FuncId, Unit};
 use crate::kernel::{Mem, W, items, name, write};
-use cranelift_codegen::ir::{SourceLoc, UserExternalName};
+use cranelift_codegen::ir::{ExternalName, Function, GlobalValueData, InstructionData, Opcode, SourceLoc, UserExternalName};
 use cranelift_codegen::isa::CallConv;
 
 pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
@@ -22,7 +22,7 @@ pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
 /// UNIT is (unit (FUNC LET...)...), each FUNC its text or the path of a file holding it. A text is a head (NAME NAME...) and a
 /// Cranelift function whose u0:K (callees), u1:K (symbols) and @K (ops) are the K-th name of the head; system_v is the
 /// platform's own convention. A srcloc's high 16 bits, when not 0, name its LET (from 1) for the map. Only a function whose text has no kept body is read.
-pub fn print(unit: W, module: &mut Unit) -> R<Vec<(String, FuncId, Vec<String>)>> {
+pub fn print(unit: W, module: &mut Unit, data: &std::collections::HashMap<String, usize>) -> R<Vec<(String, FuncId, Vec<String>)>> {
     let text = |f: W| match name(f) { Some(t) if t.starts_with('(') => Ok(t.to_string()), Some(p) => std::fs::read_to_string(p).and_then(|t| std::fs::File::open(p)?.set_modified(std::time::SystemTime::now()).map(|()| t)).map_err(|e| format!("{p}: {e}")), None => Err(format!("a function: {}", write(f))) };
     let funcs = kids(unit, "unit")?.into_iter().map(items).collect::<Vec<_>>();
     let texts = funcs.iter().map(|f| f.first().map_or(Err("an empty function".to_string()), |&t| text(t))).collect::<R<Vec<String>>>()?;
@@ -48,6 +48,7 @@ pub fn print(unit: W, module: &mut Unit) -> R<Vec<(String, FuncId, Vec<String>)>
             func.params.reset_user_func_name(r, UserExternalName::new(n.namespace, if n.namespace == 0 { module.declare(name) } else { module.op_id(name) }));
         }
         for f in func.dfg.ext_funcs.values_mut() { f.colocated = true }
+        if !module.keeps() { known(&mut func, |n| data.get(module.op_name(n)).copied()) }
         for b in func.layout.blocks().collect::<Vec<_>>() {
             for i in func.layout.block_insts(b).collect::<Vec<_>>() {
                 let at = func.srcloc(i);
@@ -59,6 +60,20 @@ pub fn print(unit: W, module: &mut Unit) -> R<Vec<(String, FuncId, Vec<String>)>
     }
     module.define_all(fresh)?;
     ids.into_iter().zip(&funcs).map(|((n, id), f)| Ok((n, id, f[1..].iter().map(|&x| sym(x).map(str::to_string)).collect::<R<_>>()?))).collect()
+}
+
+/// Writes the address of a symbol as a constant where it is known: Cranelift makes a constant again at each use, but keeps a
+/// symbol's address in a register or on the stack from the start of a loop, also when only cold code in the loop uses it.
+fn known(func: &mut Function, at: impl Fn(u32) -> Option<usize>) {
+    for b in func.layout.blocks().collect::<Vec<_>>() {
+        for i in func.layout.block_insts(b).collect::<Vec<_>>() {
+            let InstructionData::UnaryGlobalValue { global_value, .. } = func.dfg.insts[i] else { continue };
+            let GlobalValueData::Symbol { name: ExternalName::User(r), offset, .. } = &func.global_values[global_value] else { continue };
+            let Some(a) = func.params.user_named_funcs().get(*r).and_then(|n| at(n.index)) else { continue };
+            let imm = (a as i64 + offset.bits()).into();
+            func.dfg.insts[i] = InstructionData::UnaryImm { opcode: Opcode::Iconst, imm };
+        }
+    }
 }
 
 fn sym(v: W) -> R<&'static str> { name(v).ok_or_else(|| format!("not a name: {}", write(v))) }

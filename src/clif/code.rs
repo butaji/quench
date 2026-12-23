@@ -250,6 +250,9 @@ impl Unit {
     }
     pub fn op_id(&mut self, name: &str) -> u32 { self.ops.iter().position(|n| n == name).unwrap_or_else(|| { self.ops.push(name.to_string()); self.ops.len() - 1 }) as u32 }
 
+    pub fn op_name(&self, id: u32) -> &str { &self.ops[id as usize] }
+    pub fn keeps(&self) -> bool { self.keep.is_some() }
+
     pub fn make_signature(&self) -> Signature {
         Signature::new(self.isa.default_call_conv())
     }
