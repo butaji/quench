@@ -19,7 +19,7 @@
 (class dstack DispState)
 (class astack DispState)
 
-(define (ds-state-of o) (-> ((or (class dstack) (class astack))) DispState) (%load o 3))
+(define (ds-state-of o) (-> ((or (class dstack) (class astack))) DispState) (obj-data o))
 (define (ds-put! o st) (-> ((or (class dstack) (class astack)) DispState) DispState) (changes o) (%store o 3 st))
 (define (ds-live o) (-> ((or (class dstack) (class astack))) DispState)
   (let ((st (ds-state-of o))) (if (%eq? (ds-status st) (quote disposed)) (throw-ref (quote disposed-stack)) st)))
