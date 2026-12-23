@@ -338,7 +338,7 @@
                    (let ((all (if (headed? c) (%cons (l4 (quote %store) (block-name c) (c-tag c) h) fill) fill)))
                      (ex bx (lets (map (fn (p) (l2 (arg-name (tl p)) (hd p))) held)
                                   (l3 (quote let) (l1 (l2 (block-name c) (l2 (quote %alloc) size))) (%cons (quote begin) (snoc all (block-name c))))))))))))
-      (block-name (fn (c) (if (%eq? (c-layout c) (quote state)) (hd c) (%symcat (quote =) (name (hd c))))))
+      (block-name (fn (c) (%symcat (if (%eq? (c-layout c) (quote state)) (quote @) (quote =)) (name (hd c)))))
       (arg-name (fn (i) (%symcat (quote field%) (%sys-text i))))
       (some (fn (f xs) (if (pair? xs) (if (f (hd xs)) 1 (some f (tl xs))) (end xs 0))))
       (atom? (fn (x) (if (pair? x) (%eq? (hd x) (quote quote)) 1)))

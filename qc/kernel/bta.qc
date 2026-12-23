@@ -423,7 +423,7 @@
              (let ((b (copy fx (cadddr t) l2)) (fvs (map (fn (id) (rn fx id)) (nth4 t))))
                (begin (info-at! l2 (list ids b fvs)) (int-at! ENCL l2 encl) (list (quote L) l2 ids b fvs)))))
           ((%eq? h (quote T))
-           (let ((ids (map (fn (b) ((rn-in fx encl) (%car b))) (cadr t))))
+           (let ((ids (map (fn (b) (let ((i ((rn-in fx encl) (%car b)))) (begin (int-at! COPY-OF i (%car b)) i))) (cadr t))))
              (list (quote T) (copy-binds fx (cadr t) ids encl) (copy fx (caddr t) encl))))
           ((%eq? h (quote I)) (list (quote I) (fx-encl-id fx encl) (copy fx (caddr t) encl) (copy fx (cadddr t) encl) (copy fx (nth4 t) encl)))
           ((%eq? h (quote R)) (list (quote R) (copy fx (cadr t) encl)))

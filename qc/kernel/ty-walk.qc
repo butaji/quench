@@ -65,8 +65,8 @@
           (let* ((ctors (types-in st CTORS))
                  (c (case (%symbyte x 0)
                       ((61) (row-named ctors x))
-                      ((64) (let ((k (%find x (quote %) 1))) (if (%lt 1 k) (tab-get (types-in st MAKERS) (%slice x 1 k)) (quote ()))))
-                      (else (tab-get ctors x)))))
+                      ((64) (let* ((k (%find x (quote %) 1)) (n (%slice x 1 (if (%lt k 1) (%byte-len x) k))) (m (tab-get (types-in st MAKERS) n))) (if m m (tab-get ctors n))))
+                      (else 0))))
             (if (pair? c)
                 (let* ((i (known-index st (first-of es) env)) (t (%cdr c)))
                   (begin (if (fits-layout? t i) 0
