@@ -43,7 +43,7 @@
 (define (om-key-out g i) (om-shown (om-key-at g i)))
 (define (om-find g k) (match g ((OmGen idx ents _ _ _) (om-seek idx ents k (om-home idx k)))))
 (define (OM-SPREAD) 40503)
-(define (om-home idx k) (%and (%mul (%and (%hash k) 4294967295) (OM-SPREAD)) (%sub (%len idx) 1)))
+(define (om-home idx k) (%and (%mul (%and (%hash k) U32-MAX) (OM-SPREAD)) (%sub (%len idx) 1)))
 (define (om-after idx w) (%and (%add w 1) (%sub (%len idx) 1)))
 (define (om-seek idx ents k w)
   (let ((e (%load idx w)))
