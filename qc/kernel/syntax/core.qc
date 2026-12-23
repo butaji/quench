@@ -17,7 +17,7 @@
 (define (parse-run thunk) (reset (thunk)))
 (define MAXINT 9223372036854775807)
 (define (pow2 e) (if (%lt e 0) (%fdiv (pow2 (%add e 1)) 2.0) (if (%eq e 0) 1.0 (%fmul (pow2 (%sub e 1)) 2.0))))
-(define (punct-table texts) (Puncts (fill-list (%alloc 128) (punct-rows texts 127 (quote ())) 0)))
+(define (punct-table texts) (Puncts (block-from (punct-rows texts 127 (quote ())))))
 (define (punct-rows texts c acc) (if (%lt c 0) acc (punct-rows texts (%sub c 1) (%cons (puncts-from texts c) acc))))
 (define (puncts-from texts c)
   (if (%null? texts) (quote ())
