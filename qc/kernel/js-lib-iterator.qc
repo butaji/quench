@@ -1,4 +1,3 @@
-(data IterRec (IterRec (it JSValue) (next JSValue) (done bool)))
 (data Attempt (Attempted (v JSValue)) (Threw (v JSValue)))
 (data RecTry (RecGot (r IterRec)) (RecThrew (e JSValue)))
 (data ListTry (ListGot (vs (seq JSValue))) (ListThrew (e JSValue)))
