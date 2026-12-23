@@ -113,7 +113,8 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 | [`node/`](node) | What Node's C++ gives to its JavaScript, in plain JS over one system call: files, sockets, processes, parsers, codecs, hashes. `facts.mjs` reads every number, name and option from Node's sources and the system's headers |
 | [`src/`](src) | Rust: the seeds, the kernel (reader, bytecode VM, memory, system calls), the Cranelift binding |
 | [`tests/`](tests) | The Lua suite, test262 and Node's sources |
-| [`bench/`](bench) | AWFY in Lua (`bench/awfy/bundle` writes the programs to `target/awfy`), primitives, the JetStream harness, TypeScript against its erased JS |
+| [`bench/`](bench) | AWFY in Lua (`bench/awfy/bundle` writes the programs to `target/awfy` from the are-we-fast-yet submodule and `scale.patch`), primitives, the JetStream harness, TypeScript against its erased JS |
+| [`blog/`](blog), [`docs/`](docs) | quench.run. A post is one file in `blog/posts`; `target/node blog/post.mjs` writes the whole site to `target/site`, `... post.mjs publish` puts it on `v2-merged`, where it is served from |
 
 ## Contributing
 
