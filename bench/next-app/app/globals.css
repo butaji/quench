@@ -1,0 +1,5 @@
+:root { font: 16px/1.5 system-ui, sans-serif; color-scheme: light dark; }
+body { margin: 0 auto; max-width: 64rem; padding: 1rem; }
+nav { display: flex; gap: 1rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 1rem; padding: 0; list-style: none; }
+.grid li { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: .5rem; padding: .75rem; content-visibility: auto; contain-intrinsic-size: auto 8rem; }

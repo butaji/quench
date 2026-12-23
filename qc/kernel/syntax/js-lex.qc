@@ -40,8 +40,8 @@
 (define (tmpl-last? t) (%and (tmore t) 8))
 (define (bad-escape? t) (%and (tmore t) 16))
 
-(define (js-src text script) (src-of text (quote js) script))
-(define (script-src? s) (src-flag s))
+(define (js-src text flag) (src-of text (quote js) flag))
+(define (script-src? s) (%and (src-flag s) 1))
 (define (nx t) (lx-skip (tsrc t) (tend t) 0 (tend t)))
 (define (tok-first s) (lx-skip s 0 2 0))
 

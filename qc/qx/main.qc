@@ -284,14 +284,15 @@
   (case lang
     ((qc) (quote (("qc/kernel/lib/list.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/qc.qc") qc-parse)))
     ((lua) (quote (("qc/kernel/lib/list.qc" "qc/kernel/lib/names.qc" "qc/kernel/lua-tree.qc" "qc/kernel/lua-free.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/lua-limits.qc" "qc/kernel/syntax/lua-lex.qc" "qc/kernel/syntax/lua.qc") lua-parse)))
-    ((js) (quote (("qc/kernel/lib/list.qc" "qc/kernel/lib/f64.qc" "qc/kernel/lib/names.qc" "qc/kernel/syntax/core.qc" "qc/kernel/js-goal.qc" "qc/kernel/syntax/js-tree.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/lib/rx-tree.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc" "qc/kernel/syntax/js-expr.qc" "qc/kernel/syntax/js-class.qc" "qc/kernel/syntax/js-module.qc" "qc/kernel/syntax/js-early.qc" "qc/kernel/syntax/js-early-expr.qc") js-parse)))
-    ((js-front) (quote (("qc/kernel/lib/list.qc" "qc/kernel/lib/f64.qc" "qc/kernel/lib/names.qc" "qc/kernel/syntax/core.qc" "qc/kernel/js-goal.qc" "qc/kernel/syntax/js-tree.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/lib/rx-tree.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc" "qc/kernel/syntax/js-expr.qc" "qc/kernel/syntax/js-class.qc" "qc/kernel/syntax/js-module.qc" "qc/kernel/syntax/js-early.qc" "qc/kernel/syntax/js-early-expr.qc") (%cons js-parse js-regex-parse))))
+    ((js) (quote (("qc/kernel/lib/list.qc" "qc/kernel/lib/f64.qc" "qc/kernel/lib/names.qc" "qc/kernel/syntax/core.qc" "qc/kernel/js-goal.qc" "qc/kernel/syntax/js-tree.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/lib/rx-tree.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc" "qc/kernel/syntax/js-expr.qc" "qc/kernel/syntax/js-class.qc" "qc/kernel/syntax/js-module.qc" "qc/kernel/syntax/js-early.qc" "qc/kernel/syntax/js-early-expr.qc" "qc/kernel/syntax/ts-tree.qc" "qc/kernel/syntax/ts-type.qc" "qc/kernel/syntax/ts.qc") js-parse)))
+    ((js-front) (quote (("qc/kernel/lib/list.qc" "qc/kernel/lib/f64.qc" "qc/kernel/lib/names.qc" "qc/kernel/syntax/core.qc" "qc/kernel/js-goal.qc" "qc/kernel/syntax/js-tree.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/lib/rx-tree.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc" "qc/kernel/syntax/js-expr.qc" "qc/kernel/syntax/js-class.qc" "qc/kernel/syntax/js-module.qc" "qc/kernel/syntax/js-early.qc" "qc/kernel/syntax/js-early-expr.qc" "qc/kernel/syntax/ts-tree.qc" "qc/kernel/syntax/ts-type.qc" "qc/kernel/syntax/ts.qc") (%cons js-parse js-regex-parse))))
     (else (fail (cat (list "no language " lang))))))
 (define (parser-ex lang root)
   (let ((row (lang-row lang))) (list (quote %qx-ex) (map (fn (f) (cat (list root "/" f))) (%car row)) (list (%car (%cdr row))) (%eq? root (ROOT)))))
 (define (parser! lang root slot) (let* ((r (parser-ex lang root)) (fs (%car (%cdr r))) (x (nth-of r 2))) (expand-to! fs x (nth-of r 3) slot)))
+(define (ts-name? f) (if (ends? ".ts" f) #t (ends? ".mts" f)))
 (define (module? src name)
-  (if (ends? ".mjs" name) #t
+  (if (if (ends? ".mjs" name) #t (ts-name? name)) #t
       (let ((a (%find src "/*---" 0)))
         (if (< a 0) #f (let ((b (%find src "---*/" a))) (has-flag-line? (lines-of (%slice src a (if (< b 0) (%byte-len src) b)))))))))
 (define (has-flag-line? ls) (if (%null? ls) #f (let ((l (%car ls))) (if (if (has-text? "flags:" l) (has-text? "module" l) #f) #t (has-flag-line? (%cdr ls))))))
@@ -383,7 +384,7 @@
 (define (say-failed v) (if (%eq? v 0) 0 (fail (%sys-text v))))
 (define (CHECK-FILES) (append (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/pack.qc" "qc/kernel/lib/names.qc" "qc/kernel/ops.qc" "qc/qx/work.qc")) (program-files "qc/qx/check/")))
 (define (cmd-check ws) (begin (if (%sys-cd (ROOT)) 0 (fail "cannot enter the tree")) (trim-caches!) (say-failed (qc-value (CHECK-FILES) ws))))
-(define (lang-of f) (cond ((ends? ".lua" f) (quote lua)) ((ends? ".js" f) (quote js)) ((ends? ".mjs" f) (quote js)) ((ends? ".qc" f) (quote qc)) (else (fail (cat (list f ": not a .qc, .lua or .js file"))))))
+(define (lang-of f) (cond ((ends? ".lua" f) (quote lua)) ((ends? ".js" f) (quote js)) ((ends? ".mjs" f) (quote js)) ((ts-name? f) (quote js)) ((ends? ".qc" f) (quote qc)) (else (fail (cat (list f ": not a .qc, .lua or .js file"))))))
 (define (source-kind f) (if (%null? (%sys-list f)) (lang-of f) (quote qc)))
 (define (error-value? v) (if (%eq? (%kind v) (quote list)) (if (%null? v) #f (%eq? (%car v) (quote error))) #f))
 (define (say-value v) (if (error-value? v) (fail (%sys-text (%cdr v))) (out (%sys-text v))))
@@ -395,7 +396,7 @@
             (begin (judged-with! (cat (list "x." (%sys-text (lang-of f)))) (lower-ahead (%sys-text (lang-of f)))) (say-value (value-of (quote native) (%cons (main-image (%sys-text (lang-of f))) ws) 0)))))))
 
 (define (cmd-build ws)
-  (let* ((t0 (%sys-clock)) (langs (quote (("lua" "lua") ("js mjs" "js")))) (o (if (%null? ws) (in-root "target/quench") (%car ws))))
+  (let* ((t0 (%sys-clock)) (langs (quote (("lua" "lua") ("js mjs ts mts" "js")))) (o (if (%null? ws) (in-root "target/quench") (%car ws))))
     (begin (each (fn (l) (judged-with! (%symcat "x." (%car (%cdr l))) (lower-ahead (%car (%cdr l))))) langs) (let ((r (pack! o (cat (list (dir-of (EXE)) "quench")) (map (fn (l) (%cons (%car l) (program-images (%car (%cdr l))))) langs)))) (if (%eq? r 0) 0 (fail (%sys-text r))))
            (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
 (define (dir-of p) (let cut ((i (- (%byte-len p) 1))) (if (< i 0) "" (if (= (%symbyte p i) 47) (%slice p 0 (+ i 1)) (cut (- i 1))))))
