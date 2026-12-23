@@ -83,13 +83,6 @@ pub fn outcome(w: W) -> Result<String, String> {
     if name(car(w)) == Some("error") { Err(show(cdr(w))) } else { Ok(show(w)) }
 }
 
-/// Says what a program came to and ends the process at once: nothing is left to give back.
-pub fn finish(done: Result<String, String>) -> ! {
-    print!("{}", done.as_deref().unwrap_or_default());
-    let _ = std::io::Write::flush(&mut std::io::stdout());
-    unsafe { libc::_exit(done.map_or_else(|e| { eprintln!("quench: {e}"); 1 }, |_| 0)) }
-}
-
 fn needs_literal(s: &str) -> bool {
     s.is_empty() || s == "nil" || s == "." || s.starts_with('#') || s.chars().any(|c| c.is_whitespace() || "()\";'`,\\".contains(c)) || (s.starts_with(|c: char| "+-.iInN".contains(c)) && s.parse::<f64>().is_ok())
         || s.trim_start_matches(['+', '-']).trim_start_matches('.').starts_with(|c: char| c.is_ascii_digit())
