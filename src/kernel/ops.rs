@@ -120,7 +120,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-call", |m, a| super::sys::call(m, a)),
     ("%clock", |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
     ("%peek", |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
-    ("%word", |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
+    ("%word", |m, a| Ok(W::uint(unsafe { *(addr(m, a[0])? as *const W) }.payload()))),
     ("%poke", |m, a| { unsafe { *(addr(m, a[0])? as *mut u64) = a[1].0 } Ok(a[1]) }),
     ("%peek8", |m, a| Ok(W::uint(u64::from(unsafe { *(addr(m, a[0])? as *const u8) })))),
     ("%poke8", |m, a| { unsafe { *(addr(m, a[0])? as *mut u8) = int(m, a[1])? as u8 } Ok(a[1]) }),
