@@ -92,12 +92,12 @@
               (k (if (finds? h u ov) (run (callee-env u) at m ov bv cv vs) (call-direct (method-get kc ov name od) at m ov bv cv vs s)))))
           (fn (env) (let* ((ov (o env)) (fv (method-of h kc ov name od)) (at (%cons s (caller-of d env))) (bv (b env)) (cv (c env)) (vs (more env))) (k (call-seen u run fv at m ov bv cv vs s))))))
     (case given
-      ((0) (fn (env) (let* ((ov (o env)) (fv (method-of h kc ov name od)) (co (caller-of d env)) (at (%cons s co))) (k (if (fn? fv) (fv at 1 ov (quote ()) (quote ()) (quote ())) (call-few co s ov (quote ()) (quote ()) fv 1))))))
-      ((1) (fn (env) (let* ((ov (o env)) (fv (method-of h kc ov name od)) (co (caller-of d env)) (at (%cons s co)) (bv (b env))) (k (if (fn? fv) (fv at 2 ov bv (quote ()) (quote ())) (call-few co s ov bv (quote ()) fv 2))))))
-      ((2) (fn (env) (let* ((ov (o env)) (fv (method-of h kc ov name od)) (co (caller-of d env)) (at (%cons s co)) (bv (b env)) (cv (c env))) (k (if (fn? fv) (fv at 3 ov bv cv (quote ())) (call-few co s ov bv cv fv 3))))))
+      ((0) (fn (env) (let* ((ov (o env)) (fv (method-of h kc ov name od)) (at (%cons s (caller-of d env)))) (k (if (fn? fv) (fv at 1 ov (quote ()) (quote ()) (quote ())) (call-few (caller-of d env) s ov (quote ()) (quote ()) fv 1))))))
+      ((1) (fn (env) (let* ((ov (o env)) (fv (method-of h kc ov name od)) (at (%cons s (caller-of d env))) (bv (b env))) (k (if (fn? fv) (fv at 2 ov bv (quote ()) (quote ())) (call-few (caller-of d env) s ov bv (quote ()) fv 2))))))
+      ((2) (fn (env) (let* ((ov (o env)) (fv (method-of h kc ov name od)) (at (%cons s (caller-of d env))) (bv (b env)) (cv (c env))) (k (if (fn? fv) (fv at 3 ov bv cv (quote ())) (call-few (caller-of d env) s ov bv cv fv 3))))))
       (else
        (let ((m (%add 1 given)) (more (cx-list (drop args 2) sc cx-one)))
-         (fn (env) (let* ((ov (o env)) (fv (method-of h kc ov name od)) (co (caller-of d env)) (at (%cons s co)) (bv (b env)) (cv (c env)) (vs (more env))) (k (if (fn? fv) (fv at m ov bv cv vs) (call-many co s ov bv cv vs fv)))))))))))
+         (fn (env) (let* ((ov (o env)) (fv (method-of h kc ov name od)) (at (%cons s (caller-of d env))) (bv (b env)) (cv (c env)) (vs (more env))) (k (if (fn? fv) (fv at m ov bv cv vs) (call-many (caller-of d env) s ov bv cv vs fv)))))))))))
 (define (all-still? es sc) (-> ((seq Expr) Scope) bool) (if (%null? es) #t (if (still? (%car es) sc) (all-still? (%cdr es) sc) #f)))
 (define (still? e sc)
   (match e ((Name n) (not (%null? (addr n sc)))) ((Str _) #t) ((Num _ _) #t) ((Const k) (not (%eq? k (quote vararg)))) (else #f)))
