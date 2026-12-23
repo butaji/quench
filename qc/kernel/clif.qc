@@ -226,6 +226,7 @@
          (if (%null? (keep-in caps (counts-in cx SLOTTED))) 0 (count! SLOTTED self 1))
          (counts-in cx SLOTTED)))
 (define (keep-in xs t) (if (%null? xs) (quote ()) (if (tab-get t (%car xs)) (%cons (%car xs) (keep-in (%cdr xs) t)) (keep-in (%cdr xs) t))))
+(define (unrooted? cx e) (-> (PCx Expr) int) (if (const-term? e) 1 (if (num-at cx IN-MAIN) (match e ((Fun _ _) 1) (else 0)) 0)))
 (define (mark-slots! cx l) (map (fn (x) (count! SLOTTED x 1)) l))
 (define (live-since cx x) (let ((e (tab-get (counts-in cx LIVE) x))) (if e (%cdr e) 0)))
 (define (live! cx xs news) (-> (PCx (seq sym) (seq sym)) (seq sym))
@@ -257,7 +258,7 @@
       (let ((since (dies! cx (%car news)))) (let ((r (leave! cx (%cdr news)))) (if (%eq since 0) r (%cons (%car news) r))))))
 (define (need cx t news) (-> (PCx Expr (seq sym)) (seq sym))
   (match t
-    ((Let bs body) (begin (if (pair? bs) (if (%null? (%cdr bs)) 0 (begin (mark-slots! cx (map (fn (c) (bind-name c)) bs)) (each (fn (c) (pin! cx (bind-name c))) bs) 0)) 0) (need-binds cx (rev (as-made bs)) (need cx body news))))
+    ((Let bs body) (begin (if (pair? bs) (if (%null? (%cdr bs)) 0 (begin (each (fn (c) (if (unrooted? cx (bind-value c)) 0 (count! SLOTTED (bind-name c) 1))) bs) (each (fn (c) (pin! cx (bind-name c))) bs) 0)) 0) (need-binds cx (rev (as-made bs)) (need cx body news))))
     ((If c a o) (let* ((after (names-at cx NEXT-CALLS)) (no (leave! cx (need cx o (quote ())))) (in-no (names-at cx NEXT-CALLS))
                        (yes (begin (names! NEXT-CALLS after) (leave! cx (need cx a (quote ()))))) (in-yes (names-at cx NEXT-CALLS)))
                     (begin (dead-in! cx (minus yes no) in-no) (dead-in! cx (minus no yes) in-yes)

@@ -189,7 +189,7 @@ fn kind(m: &Mem, w: W) -> usize {
     }
 }
 
-fn hash(m: &Mem, w: W) -> u64 {
+pub fn hash(m: &Mem, w: W) -> u64 {
     const MASK: u64 = (1 << 47) - 1;
     if let Some(i) = m.int(w) { return mix(i as u64) & MASK }
     if m.is(w, K_STR) {
