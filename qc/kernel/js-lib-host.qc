@@ -12,7 +12,7 @@
       (begin (defn C (%car names) 0 (fn (this args nt) (host-write args)))
              (host-def-logs C (%cdr names)))))
 (define (host-assert c xs) (if (truthy? c) (quote ()) (host-write (host-assert-items xs))))
-(define (host-write xs) (begin (%sys-out 1 (%symcat (join-text (space-text) xs) NL)) (quote ())))
+(define (host-write xs) (begin (%sys-out 1 (%symcat (join-text SPACE xs) NL)) (quote ())))
 (define (host-assert-items xs) (if (%null? xs) (list "Assertion failed") (%cons "Assertion failed:" xs)))
 (define (host-performance r)
   (let ((P (plain-object-in r)))

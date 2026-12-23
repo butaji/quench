@@ -154,7 +154,9 @@ pub fn asked(m: &Mem, a: &[W]) -> Result<W, Fault> {
 
 pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
     use std::io::Write;
-    let _ = if m.int(a[0]) == Some(2) { std::io::stderr().write_all(&bytes(m, a[1])) } else { std::io::stdout().write_all(&bytes(m, a[1])) };
+    let shown;
+    let b = if m.is(a[1], mem::K_STR) { mem::str_bytes(a[1]) } else { shown = text(a[1]); shown.as_bytes() };
+    let _ = if m.int(a[0]) == Some(2) { std::io::stderr().write_all(b) } else { std::io::stdout().write_all(b) };
     Ok(W::ZERO)
 }
 
