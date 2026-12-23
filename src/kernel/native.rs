@@ -333,16 +333,29 @@ unsafe impl Send for Done {}
 
 const STACK_BYTES: usize = 1 << 32;
 
-pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> { run_image(Span::whole(path)?, args, say) }
-
-/// Runs IMAGE and gives its value as SAY makes it a text.
-pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
-    let Done(m, w) = run_with(args, move || run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 }))?;
+pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
+    let image = Span::whole(path)?;
+    let Done(m, w) = run_with(args, move || run_here(image, started))?;
     let v = say(W(w));
     drop(m);
     v
 }
 
+/// Runs IMAGE on a stack of its own in this thread, says its value and ends the process, whose memory the system takes back in one step.
+pub fn run_only(image: Span, args: Vec<String>) -> ! {
+    super::sys::set_args(&args);
+    let bytes = STACK_BYTES.min(super::mem::room() as usize);
+    let low = super::mem::map_at(0, bytes as u64);
+    REST.set(Some(image));
+    unsafe { libc::mprotect(low.cast(), PAGE, libc::PROT_NONE); seg_switch(&mut 0u64, seg_frame(low as u64 + bytes as u64, only_main), 0) };
+    unreachable!()
+}
+
+extern "C" fn only_main() -> ! {
+    super::finish(run_here(REST.take().unwrap(), started).and_then(|Done(m, w)| super::outcome(W(w)).inspect(|_| std::mem::forget(m))))
+}
+
+fn started(w: W) -> u64 { if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 } }
 fn is_fn(w: W) -> bool { w.is_ptr() && super::mem::kind_of(w) == super::mem::K_CLO }
 
 fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send + 'static) -> Result<Done, String> {
@@ -368,8 +381,8 @@ fn head(span: &Span) -> Option<[u64; HEAD / 8]> {
 }
 
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
-fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
-    let head = head(span).ok_or("not a native image")?;
+fn map_in(span: &Span, head: Option<[u64; HEAD / 8]>, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
+    let head = head.ok_or("not a native image")?;
     let word = |i: usize| head[i];
     let (table, code_len, statics_len) = (word(1), word(2), word(3));
     if word(4) != OPS_FINGERPRINT {
@@ -388,8 +401,8 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
     if runtime.is_some() {
         TABLE.set(table);
         KEY.set(word(7));
-        let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end as u64, len: span.len - end as u64 };
-        REST.set((rest.len > 0).then_some(rest));
+        let (at, len) = (span.at + end as u64, span.len - end as u64);
+        REST.set(if len > 0 { Some(Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at, len }) } else { None });
     }
     CODE_NEXT.set((word(5) + code_len).next_multiple_of(PAGE as u64) as usize);
     let arena = code::Arena::file(word(5) as usize, &span.file, span.at + code_at as u64, code_len as usize).map_err(|e| e.to_string())?;
@@ -405,10 +418,11 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
 
 #[inline(never)]
 fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
-    let base = head(&span).map(|h| h[5]).filter(|b| HOST_BASES.contains(b));
+    let head = head(&span);
+    let base = head.map(|h| h[5]).filter(|b| HOST_BASES.contains(b));
     HOST.set(base.unwrap_or(0));
     let mut m = Mem::at(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
-    let code = map_in(&span, Some(&mut m))?;
+    let code = map_in(&span, head, Some(&mut m))?;
     APPLY1.set(code.entry(1));
     MEM.set(&m);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
@@ -421,7 +435,7 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
 /// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
 pub fn link(path: &str) -> Result<W, String> {
     let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
-    let code = std::mem::ManuallyDrop::new(map_in(&span, None)?);
+    let code = std::mem::ManuallyDrop::new(map_in(&span, head(&span), None)?);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
     Ok(W(main()))
 }
@@ -557,16 +571,16 @@ fn seg_new(f: u64) -> usize {
     id
 }
 
-// A frame below top that seg_switch enters by returning into seg_main.
-fn seg_frame(top: u64) -> u64 {
+// A frame below top that seg_switch enters by returning into MAIN.
+fn seg_frame(top: u64, main: extern "C" fn() -> !) -> u64 {
     let sp = top - SEG_FRAME.0 as u64;
-    unsafe { std::ptr::write_bytes(sp as *mut u8, 0, SEG_FRAME.0); *((sp + SEG_FRAME.1 as u64) as *mut u64) = seg_main as *const () as u64 };
+    unsafe { std::ptr::write_bytes(sp as *mut u8, 0, SEG_FRAME.0); *((sp + SEG_FRAME.1 as u64) as *mut u64) = main as *const () as u64 };
     sp
 }
 
 fn seg_init(id: usize, f: u64) {
     seg_with(id, |s| {
-        let sp = seg_frame(((s.base + SEG_BYTES) & !15) as u64);
+        let sp = seg_frame(((s.base + SEG_BYTES) & !15) as u64, seg_main);
         let r = (s.base + SEG_PAGE + 16) as u64;
         (s.sp, s.regs, s.f, s.out) = (sp as u64, (W::uint(r), W::uint(r + 8)), f, None);
         s.marks.clear();
@@ -597,7 +611,7 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
     while segs().marks.last().is_some_and(|x| !room(x)) { let m = segs().marks.pop().unwrap(); mark_close(&m) }
     if let Some(&Mark { save, top }) = segs().marks.last() {
         mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
-        let sp = seg_frame((unsafe { *(save as *const u64) } - 256) & !15);
+        let sp = seg_frame((unsafe { *(save as *const u64) } - 256) & !15, seg_main);
         seg_with(id, |s| s.f = h.0);
         unsafe { seg_switch(&mut 0u64, sp, 0) };
     }
