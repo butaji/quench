@@ -1,6 +1,6 @@
 (sig unit-compiler (-> ((-> ((seq data) (seq (seq data))) data) (-> (data int int sym) data) (seq data) (seq sym) (seq (seq data))) (-> ((seq data) (-> () int)) data)))
 (define (unit-compiler spec lower table names rows)
-  (let ((links (begin (heap-pace! 1) (links-of rows))))
+  (let ((links (links-of rows)))
     (fn (unit next)
       (let ((code (spec table (map2 list2 names unit))))
         (if (refused? code (quote mix-error)) (quote ()) (entered lower (list (quote world) (rows-named links (names-in code (quote ())) (quote ())) code) next (next)))))))
