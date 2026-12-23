@@ -63,6 +63,7 @@ pub const S_GCS: usize = layout("S-GCS") as usize;
 pub const S_IN_REFILL: usize = layout("S-IN-REFILL") as usize;
 pub const S_QUIET: usize = layout("S-QUIET") as usize;
 pub const S_OVERFLOW: usize = layout("S-OVERFLOW") as usize;
+pub const S_SECOND: usize = layout("S-SECOND") as usize;
 pub const S_ALLOCATED: usize = layout("S-ALLOCATED") as usize;
 const S_STATICS: usize = layout("S-STATICS") as usize;
 pub(super) const STATE_WORDS: usize = layout("STATE-WORDS") as usize;
@@ -210,8 +211,8 @@ impl Mem {
     /// The memory a program has made: its state and statics, its heap up to the frontier and the marks of that heap's lines.
     pub fn made(&self) -> [(u64, usize); 3] {
         let at = |s: usize| self.st(s).payload();
-        let (lo, end) = (at(S_HEAP_LO), at(const { layout("S-FRONTIER") as usize }));
-        [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(const { layout("S-LINES") as usize }), ((end - lo) >> LINE_SHIFT) as usize)]
+        let (lo, end) = (at(S_HEAP_LO), at(const { layout("S-FRONTIER") } as usize));
+        [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(const { layout("S-LINES") } as usize), ((end - lo) >> LINE_SHIFT) as usize)]
     }
 
     /// Maps what `made` gave, as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end.
