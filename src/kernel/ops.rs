@@ -17,7 +17,6 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     ("%xor", 2, |m, a| m.mk_int(int(m, a[0])? ^ int(m, a[1])?)),
     ("%shl", 2, |m, a| m.mk_int(int(m, a[0])?.wrapping_shl(int(m, a[1])? as u32))),
     ("%shr", 2, |m, a| m.mk_int(int(m, a[0])?.wrapping_shr(int(m, a[1])? as u32))),
-    ("%neg", 1, |m, a| m.mk_int(int(m, a[0])?.wrapping_neg())),
     ("%lt", 2, |m, a| Ok(W::bool(int(m, a[0])? < int(m, a[1])?))),
     ("%le", 2, |m, a| Ok(W::bool(int(m, a[0])? <= int(m, a[1])?))),
     ("%eq", 2, |m, a| Ok(W::bool(int(m, a[0])? == int(m, a[1])?))),
