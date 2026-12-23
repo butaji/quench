@@ -28,6 +28,7 @@
 (data (Desc (made mkdesc)) (Desc (value JSValue) (get JSValue) (set JSValue) (flags int)))
 (data (DictKey bare) (AnyInt (v int)) (AnyNum (v float)) (AnySym (v sym)) (AnyNil (v nil)) (AnyList (v list)) (AnyFn (v fn)) (AnyBlock (v block)))
 (data (DictItem bare) (ItemEntry (v Entry)) (ItemIndex (v int)) (ItemNone (v nil)))
+(data (WeakItem bare) (WeakIs (v (or JSValue (seq FinRec)))))
 (data (RunRec (made run-rec)) (RunRec (realm Realm) (caller (or JSObject Sentinel)) (prim Realm) (world World)))
 (data (LexSlots bare) (LexWords (words (block (rest (or nil (pair sym (pair sym block))))))))
 (data (LexTable bare) (LexIn (words (block int LexSlots))))
