@@ -273,7 +273,7 @@
         (method (quote method)) (else (quote normal))))
 (define (sym-or-none t) (-> (Tree) (or sym nil)) (if (sym? t) t (quote ())))
 (define (set-src f src) (-> (JSObject (or sym nil)) JSObject) (if (%null? src) f (begin (add-data f SRC-KEY src 0) f)))
-(define (self-cell) (-> () SelfCell) (begin (quote apart) (SelfCell (quote ()) (quote ()))))
+(define (self-cell) (-> () SelfCell) (SelfCell (quote ()) (quote ())))
 (define (make-function kind maker name nparams mark src target)
   (let* ((cb (self-cell)) (rm (realm-here mark)) (run (maker cb))
          (code (if (%eq? mark (quote primary)) run (realm-run rm run))))

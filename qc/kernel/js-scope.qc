@@ -48,7 +48,7 @@
 (define (global-bound? name rm) (-> (sym Realm) Truth) (if (%null? (global-lex-of name rm)) (js-has (realm-g rm) name) #t))
 (define (ref-unbound-base? b) (if (%null? b) #t (%eq? b (quote global))))
 (data (GlobalSite state) (GlobalSite (entry (or Entry nil) held-entry) (lexes int held-lexes)))
-(define (global-site) (-> () GlobalSite) (begin (quote apart) (GlobalSite (quote ()) 0)))
+(define (global-site) (-> () GlobalSite) (GlobalSite (quote ()) 0))
 (define (global-at c name rm home soft) (-> (GlobalSite sym Realm bool Truth) JSValue)
   (let ((e (held-entry c)))
     (if (if (%null? e) #f (if (%eq (tbl-count (realm-lex rm)) (held-lexes c)) (entry-live? e) #f)) (entry-get e (realm-g rm)) (global-find c name rm home soft))))
