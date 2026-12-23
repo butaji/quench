@@ -26,7 +26,7 @@
 (define (command-programs c ws)
   (case c
     ((check) (append (quote ("check" "mix" "prof")) (TOOL-PROGRAMS)))
-    ((show) (if (has-text? (cat (list " " (text-in ws 0) " ")) " zero alone sources ") (quote ()) (append (file-programs ws) (append (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
+    ((show) (if (has-text? (cat (list " " (text-in ws 0) " ")) " zero alone sources copies ") (quote ()) (append (file-programs ws) (append (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
     ((prof) (append (file-programs ws) (append (quote ("mix" "prof")) (TOOL-PROGRAMS))))
     (else (quote ()))))
 (define (refused ls head)
