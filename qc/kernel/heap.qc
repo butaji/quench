@@ -80,7 +80,7 @@
          (eph (gc-eph-all 0 ms lo fr lines e))
          (wcz (gc-zero fr (gc-rec fr (%word fr))))
          (wcl (gc-weak-clear 0 (%word (gc-weak-cnt)) ms lo fr lines e))
-         (work (%shl (%sub (gc-st S-LIVE) dying) 1))
+         (work (%sub (gc-st S-LIVE) dying))
          (floor (gc-st S-FLOOR))
          (sb (gc-set S-BUDGET (if (%lt work floor) floor (if (%lt work MIN-BUDGET) MIN-BUDGET work))))
          (rel (gc-release lo fr (gc-line lo) sb))
