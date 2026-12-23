@@ -51,7 +51,7 @@
 (define (var-first? n sc ev) (-> (sym Scope truth) truth)
   (if (pair? sc)
       (let ((k (named-in (%car sc) n)))
-        (cond ((%eq? k (quote none)) (var-first? n (%cdr sc) ev)) ((case k ((var args) #t) (else #f)) #t) ((case k ((param soft) #t) (else #f)) ev) (else #f)))
+        (cond ((%eq? k (quote none)) (var-first? n (%cdr sc) ev)) (else (case k ((var args) #t) ((param soft) ev) (else #f)))))
       #t))
 (define (eval-scope? sc) (-> (Scope) truth) (let ((t (var-tail sc))) (if (pair? t) (%eq? (flag-of (%car t)) (quote %evalscope)) #f)))
 (define (annex-ok? n group sc) (-> (sym (seq Tree) Scope) truth)

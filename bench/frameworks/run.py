@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Frameworks on Quench against Node and Bun: python3 bench/frameworks/run.py [APP...]
 
+Install the packages once: bun install --frozen-lockfile, in this folder.
 Each app is one bundle, the same bytes for every runtime (see build.mjs). Per app:
   startup  least ms from process start to its line "ready" (all scenarios answered right once), 5 runs in turn
   memory   least peak RSS in MB of those runs

@@ -179,7 +179,7 @@
 (define (AT-ONCE lang)
   (case lang
     ((js) (quote (fn () (ran (js-args js-start (quote (policy 1 1 2)) js-parser-fn (%cdr (%cdr (%sys-args))))))))
-    (else (quote (fn () (ran (lua-args lua-ready (quote (policy 1 1 2)) lua-parser-fn (%cdr (%cdr (%sys-args))))))))))
+    (else (quote (fn () (ran (lua-args lua-ready (quote (policy 1 1 2)) (%cdr (%cdr (%sys-args))))))))))
 (define (at-once-image lang) (linked-apart lang (cat (list (%sys-text lang) "-at-once")) (AT-ONCE lang)))
 (define (TIGHT run)
   (list (quote let) (layout-fns)
