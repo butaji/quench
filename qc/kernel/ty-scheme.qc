@@ -43,7 +43,7 @@
       (go all (quote ()) (quote ())))))
 (define (ids-key ts n) (-> ((seq Type) int) int) (fold (fn (t acc) (%and (%add acc (%hash (id-of t))) 288230376151711743)) n ts))
 (define (stays? sm t) (-> (Schemer Type) truth)
-  (match t ((Kinds _ _) #t) ((Open _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Record _ _ _ _ _) #t) ((Union _ n _) (not (%eq? n (quote part)))) ((Var _ _ _ _ _) (not (own? sm t)))
+  (match t ((Kinds _ _) #t) ((Open _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Below _ _) #t) ((Record _ _ _ _ _) #t) ((Union _ n _) (not (%eq? n (quote part)))) ((Var _ _ _ _ _) (not (own? sm t)))
            ((Words _ _ g _ _) (not (%eq g (%load sm N-GROUP)))) (else #f)))
 (define (copy-one! st sm p t) (-> (State Schemer truth Type) Type) (if (stays? sm t) t (copy! st sm p (list1 t))))
 (define (copy! st sm p ts) (-> (State Schemer truth (seq Type)) Type)
