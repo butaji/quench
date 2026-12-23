@@ -29,7 +29,7 @@
           (fn (env this n a b c more)
             (let ((vs (slots-of ats env)))
               (if (kinds-ok? ws vs)
-                  (let* ((_ (emptied ats env)) (f (frame-at size (%load env F-UP) (%load env F-THIS) (%load env F-EXTRA))))
+                  (let* ((_ (emptied ats env)) (f (frame-at (as-size size) (%load env F-UP) (%load env F-THIS) (%load env F-EXTRA))))
                     (begin (taken ats vs f) (let ((r (run f this n a b c more))) (begin (moved ats f env) r))))
                   (cold env this n a b c more))))))))
 (define (slots-of ats f) (-> ((seq int) Frame) (seq Value)) (if (%null? ats) (quote ()) (let ((v (slot f (%car ats)))) (%cons v (slots-of (%cdr ats) f)))))
