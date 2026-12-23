@@ -92,9 +92,10 @@
         (begin (each (fn (u) (match u ((Unit _ _ _ ds i) (%store uses i ds)))) us)
                (each (fn (b) (if (bind-closed? st b) (known! st (bind-name b) (declared-fn! st (bind-name b) (bind-value b) (raised! st))) 0)) bs)
                (let* ((run (reached-in n (marked new n) (fn (i) (app (ints-at uses i) (ints-at mates i)))))
+                      (said (map fault-text (rev (%load (%load st S-COUNTS) C-FAULTS))))
                       (ks (map (fn (u) (match u ((Unit x _ k _ i)
                                  (let ((now (if (%eq (%load run i) 1) (unit-checked! st u) (Kept x k (quote ()) (quote ()) (quote ())))) (e (tab-get old x))) (if (%eq (%load new i) 1) now (if (pair? e) (%cdr e) now)))))) us)))
-                 (Found (concat-map (fn (k) (%load k 2)) ks) ks
+                 (Found (app said (concat-map (fn (k) (%load k 2)) ks)) ks
                         (all? (fn (w) (let ((is (mates-in w))) (%eq (len (keep (fn (i) (%eq (%load new i) 1)) is)) (if (any? (fn (i) (%eq (%load new i) 1)) is) (len is) 0)))) (ties ks rows))))))))))
 (sig types-key (-> ((seq Term)) int))
 (define (types-key rows)
