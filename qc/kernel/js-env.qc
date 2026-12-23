@@ -55,7 +55,7 @@
 (define (start-of b) (if (tdz-kind? (sc-kind b)) TDZ (quote ())))
 (sig env-in (-> (Room Env) Env))
 (define (env-in room env)
-  (match room ((Room n from starts) (if (%eq? n 0) env (put-starts (env-new n env) from starts)))))
+  (match room ((Room n from starts) (if (%eq? n 0) env (let ((e (env-new n env))) (if (%null? starts) e (put-starts e from starts)))))))
 (sig put-starts (-> (Env int (seq JSValue)) Env))
 (define (put-starts e i vs) (if (%null? vs) e (begin (env-put e i (%car vs)) (put-starts e (%add i 1) (%cdr vs)))))
 (sig put-args (-> (Env (seq int) (seq JSValue)) int))
