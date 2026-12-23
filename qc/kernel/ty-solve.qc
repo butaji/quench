@@ -91,7 +91,7 @@
   (if (%null? parts) (begin (report-fault! st h among) (quote ()))
       (match (%car parts) ((Cell _ a b) (if (head-fits? h a) (list1 b) (tail-for! st (%cdr parts) h among))) (else (tail-for! st (%cdr parts) h among)))))
 (define (head-fits? h a)
-  (any? (fn (y) (match h ((Const _ v) (takes-lit? y v)) (else (match y ((Const _ _) #f) ((But _ ns) (fits-but? h ns)) (else (within-mask? (mask-of h) (open-mask y))))))) (match a ((Union _ _ ps) (flat ps)) (else (list1 a)))))
+  (any? (fn (y) (match h ((Const _ v) (takes-lit? y v)) ((Record _ c _ _ _) (if (%eq? c (quote block)) (open-of? y 16) (if (open-of? y 16) #t (same-record? h y)))) (else (match y ((Const _ _) #f) ((But _ ns) (fits-but? h ns)) (else (within-mask? (mask-of h) (open-mask y))))))) (match a ((Union _ _ ps) (flat ps)) (else (list1 a)))))
 (define (word-types! st l u at put more)
   (match l
     ((Words _ _ _ every known _) (if (%lt at 0) (whole-word! st l u put more) (put (word-at! st l at) more)))
