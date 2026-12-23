@@ -121,10 +121,10 @@
 (sig tail-for! (-> (State (seq Type) Type Type) (seq Type)))
 (define (tail-for! st parts h among)
   (if (%null? parts) (begin (report-fault! st h among) (quote ()))
-      (match (%car parts) ((Cell _ a b) (if (head-fits? h a) (list1 b) (tail-for! st (%cdr parts) h among))) (else (tail-for! st (%cdr parts) h among)))))
+      (match (%car parts) ((Cell _ a b) (if (head-fits? h a) (begin (if (cell? h) (below! st h a) 0) (list1 b)) (tail-for! st (%cdr parts) h among))) (else (tail-for! st (%cdr parts) h among)))))
 (sig head-fits? (-> (Type Type) truth))
 (define (head-fits? h a)
-  (any? (fn (y) (match h ((Const _ v) (takes-lit? y v)) (else (match y ((Const _ _) #f) ((But _ ns) (fits-but? h ns)) (else (within-mask? (mask-of h) (open-mask y))))))) (match a ((Union _ _ ps) (flat (all-of ps))) (else (list1 a)))))
+  (any? (fn (y) (match h ((Const _ v) (takes-lit? y v)) (else (match y ((Const _ _) #f) ((But _ ns) (fits-but? h ns)) ((Cell _ _ _) (cell? h)) (else (within-mask? (mask-of h) (open-mask y))))))) (match a ((Union _ _ ps) (flat (all-of ps))) (else (list1 a)))))
 (sig word-types! (-> (State Type Type int (-> (Type Pairs) Pairs) Pairs) Pairs))
 (define (word-types! st l u at put more)
   (match l
