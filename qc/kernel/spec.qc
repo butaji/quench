@@ -447,6 +447,7 @@
     ((count) (row-put (counts-at st (cadr e)) (caddr e) (cadddr e)))
     ((term) (row-put (terms-at st (cadr e)) (caddr e) (cadddr e)))
     ((shape) (begin (if (%eq (cadr e) R-SHAPES) (%store st R-MOVED 1) 0) (row-put (shapes-at st (cadr e)) (caddr e) (cadddr e))))
+    ((fed) (row-put (%load st R-SHAPES) (cadr e) (caddr e)))
     ((field) (row-put (%load st R-FIELDS) (cadr e) (caddr e)))
     ((inline) (row-put (%load st R-INLINES) (cadr e) (caddr e)))
     ((readers) (row-put (%load st R-READERS) (cadr e) (caddr e)))
