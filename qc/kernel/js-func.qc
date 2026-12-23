@@ -37,7 +37,7 @@
         ((px-fn? v) (%load (%load v 3) 2))
         (else no-code)))
 (define (no-code this n a b c more nt) (throw-type (quote not-callable)))
-(define (call-other f this n a b c more) (-> (JSValue JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue)
+(define (call-other f this n a b c more) (-> (JSObject JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue)
   (begin (quote apart) (if (px-fn? f) (px-apply (%load f 3) this (args-list n a b c more)) (throw-type (quote not-callable)))))
 (define (js-construct f args nt) (-> (JSValue (seq JSValue) JSValue) JSValue)
   (if (cls? f (quote proxy)) (if (constructor? f) (px-construct (%load f 3) args nt) (throw-type (quote not-constructor))) (js-construct-fn f args (obj-or-none nt))))
