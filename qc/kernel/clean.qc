@@ -62,7 +62,7 @@
         (if (%null? b) (unpacked st (%cdr ps) body s) (list (quote let) (list b) (unpacked st (%cdr ps) body s))))))
 (define (field-put! x ab) (if (pair? ab) (ask! (list (quote field) x ab)) 0))
 (define (def-of st h) (if (sym? h) (let ((d (hm-get (%load st R-UNITS) h))) (if (pair? d) d 0)) 0))
-(define (feed st d ss) (if (feed-all st (cadr d) ss 0) (later st d WOKEN) 0))
+(define (feed st d ss) (if (feed-all st (cadr d) ss 0) (later st d MOVED) 0))
 (define (feed-all st ps ss changed)
   (if (if (%null? ps) 1 (%null? ss)) changed
       (let ((was (shape-in (%load st R-SHAPES) (%car ps))))
