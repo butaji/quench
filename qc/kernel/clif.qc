@@ -386,7 +386,7 @@
 (define (tail cx e)
   (let ((k (kind-expr e)))
     (match k
-      ((KindOf x kc th el) (kind-branch cx k (fn () (tail cx th)) (fn () (tail cx el))))
+      ((KindOf _ _ _ _) (kind-branch cx k (fn (t) (tail cx t))))
       ((NoKind _) (tail-form cx e)))))
 (sig tail-form (-> (PCx Expr) int))
 (define (tail-form cx e)
