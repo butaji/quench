@@ -1,3 +1,4 @@
+(data (ShapeKey bare) (ShapeKey (v sym)))
 (define TOMB #f)
 (data (Value bare) (Nothing (v nil)) (Whole (v int)) (Real (v float)) (Word (v sym)) (Call (v fn)) (Thread (v list)) (Object (v Table)))
 (data (DictKey bare) (KNil (v nil)) (KInt (v int)) (KReal (v float)) (KWord (v sym)) (KCall (v fn)) (KThread (v list)) (KObject (v Table)))
