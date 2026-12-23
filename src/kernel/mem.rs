@@ -114,6 +114,8 @@ impl Mem {
         let bytes = HEAP_RESERVE.min(1 << (63 - room().leading_zeros()));
         let (heap, lines, marks) = (map_at(part(2), bytes + BLOCK_BYTES), map_at(part(3), bytes >> LINE_SHIFT), map_at(part(4), bytes / 2));
         let lo = (heap as u64).next_multiple_of(BLOCK_BYTES);
+        #[cfg(target_os = "linux")] // past its first pages the heap is made of large ones
+        unsafe { libc::madvise((lo + 2 * MIN_BUDGET) as *mut libc::c_void, (bytes - 2 * MIN_BUDGET) as usize, libc::MADV_HUGEPAGE) };
         let maps = [(heap, (bytes + BLOCK_BYTES) as usize), (lines, (bytes >> LINE_SHIFT) as usize), (statics, STATIC_RESERVE as usize), (regs, REGS_RESERVE as usize), (marks, (bytes / 2) as usize)];
         let mut m = Mem { state: statics.cast(), statics: statics.cast(), maps, strs: Default::default(), pairs: Default::default(), kinds: [W::NIL; 7] };
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
