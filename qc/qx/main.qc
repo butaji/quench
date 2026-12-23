@@ -173,7 +173,7 @@
 (define (PRELUDE) (quote ("qc/kernel/shape.qc" "qc/kernel/layout.qc" "qc/kernel/heap.qc")))
 (define (prelude-names) (begin (load! (in-roots (PRELUDE)) (quote ()) 24) (map (fn (b) (nth-of b 0)) (%sys-value 24))))
 (define (CHECKED) (in-root (cat (list "target/qx-slow/" (itos (%hash (LOWERER)))))))
-(define (RULE-FILES) (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/table.qc" "qc/kernel/read.qc" "qc/kernel/maps.qc" "qc/kernel/term.qc" "qc/kernel/words.qc" "qc/kernel/facts.qc" "qc/kernel/slow.qc" "qc/kernel/safe.qc")))
+(define (RULE-FILES) (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/table.qc" "qc/kernel/read.qc" "qc/kernel/maps.qc" "qc/kernel/term.qc" "qc/kernel/words.qc" "qc/kernel/facts.qc" "qc/kernel/ops.qc" "qc/kernel/slow.qc" "qc/kernel/safe.qc")))
 (data Pass (Pass (label sym) (path sym) (name sym) (rules (seq sym)) (entry data) (base int) (write (-> (sym) bool))))
 (define (slow-pass key files save! base env)
   (Pass "slow-check" (cat (list (CHECKED) "/" key "-" (itos (mixed (hashes (in-roots (append (RULE-FILES) (PRELUDE))) 7) (%hash (%sys-show env)))) ".ok")) "slow-check" (RULE-FILES) (quote (slow-check)) base
@@ -400,7 +400,7 @@
            (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
 (define (dir-of p) (let cut ((i (- (%byte-len p) 1))) (if (< i 0) "" (if (= (%symbyte p i) 47) (%slice p 0 (+ i 1)) (cut (- i 1))))))
 (define (cmd-show ws)
-  (cond ((%null? ws) (show-program ws)) ((%eq? (%car ws) "zero") (show-zero))
+  (cond ((%null? ws) (show-program ws)) ((%eq? (%car ws) "zero") (show-zero)) ((%eq? (%car ws) "copies") (show-copies))
         ((%eq? (%car ws) "sources") (say (concat (map (fn (w) (concat (map (fn (f) (list w " " f (nl))) (program-sources w)))) (%cdr ws)))))
         (else (show-program ws))))
 (define (show-program ws)
