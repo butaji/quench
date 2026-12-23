@@ -88,10 +88,10 @@
         ((if (%lt (%add p i) to) (within? (%symbyte b (%add p i)) lo hi) #f) (utf8-tail b p to (%add i 1) n 128 191))
         (else (%sub 0 i))))
 (define (not-booted why) (begin (%sys-out 2 (%symcat why "\n")) (%exit 1)))
-(define (node-booted ready engine parse) (-> (RunRec (-> () Engine) (-> (sym sym Goal) ParseOut)) RunRec)
-  (let* ((path "node/main.mjs") (kept (data-keep!)) (tree (parse (data-read path) path (quote module))))
+(define (node-booted bare engine parse) (-> (RunRec (-> () Engine) (-> (sym sym Goal) ParseOut)) RunRec)
+  (let* ((ready (engine-in bare engine)) (path "node/main.mjs") (kept (data-keep!)) (tree (parse (data-read path) path (quote module))))
     (match tree
       ((ParseErr why) (not-booted (%symcat path why)))
-      (else (let ((r (js-run-p ready (once-made engine) (quote ()) parse tree path (quote module)))) (if (%eq? r EMPTY) ready (not-booted (%symcat "node: " (%sys-show r)))))))))
+      (else (let ((r (js-run-p ready (quote ()) parse tree path (quote module)))) (if (%eq? r EMPTY) ready (not-booted (%symcat "node: " (%sys-show r)))))))))
 (define (node-main ready parse) (-> (RunRec (-> (sym sym Goal) ParseOut)) Said)
   (js-run-with ready parse "node" (fn () (begin (host-ask (quote main) (quote ())) (quote ())))))

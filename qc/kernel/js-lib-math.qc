@@ -11,6 +11,7 @@
       (def-consts M (math-constants))
       (def-builtins M (map unary-row (math-unary-table)))
       (def-builtins M (math-multi-rows))
+      (let ((f (obj-get M "sqrt" M))) (if (obj? f) (realm-sqrt! r f) 0))
       M)))
 
 (define (math-constants)

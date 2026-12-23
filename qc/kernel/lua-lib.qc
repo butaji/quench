@@ -410,8 +410,7 @@
 
 (define (lib-load xs) (-> ((seq Value)) (seq Value))
   (let ((s (first xs)) (nm (nth xs 1)))
-    (cond ((%null? (%load (prog) S-PARSE)) (list2 (quote ()) (quote "load: no front end in this run")))
-          ((str? s) (parse-chunk s (chunk-name nm (quote ())) (nth xs 2) (env-arg xs)))
+    (cond ((str? s) (parse-chunk s (chunk-name nm (quote ())) (nth xs 2) (env-arg xs)))
           ((fn? s)
            (let ((src (read-source s (quote ""))))
              (if (%eq? (%car src) OK)
@@ -450,7 +449,7 @@
   (if (%null? cs) cs (if (%eq? (%car cs) 10) (quote ()) (%cons (%car cs) (chunk-line (%cdr cs))))))
 (define (chunk-take n xs)
   (if (if (%null? xs) #t (%eq? n 0)) (quote ()) (%cons (%car xs) (chunk-take (%sub n 1) (%cdr xs)))))
-(define (chunk-fn t src envarg) (-> (Chunk sym (seq Value)) Value) (main-chunk t src envarg (%load (prog) S-FACTS) #f))
+(define (chunk-fn t src envarg) (-> (Chunk sym (seq Value)) Value) (loaded-chunk t src envarg #f))
 (define (chunk-fn-at body name lines text strs src envarg fx env?) (-> (Block sym (seq int) (pair sym (pair int int)) StrTree sym (seq Value) LuaFacts bool) Value)
   (let ((names (%cons name src)))
     (if (not-null? envarg) (env-chunk-fn body lines text strs names (%car envarg) fx) (chunk-plain-fn body lines text strs names fx env?))))
