@@ -272,7 +272,7 @@
          (heritage (kid e 2)) (has-super (not (%null? heritage)))
          (ctor (kid e 3))
          (privs (uniq (map name-of (kid e 5))))
-         (entries (class-entries privs cname)) (sc-c (bind-names entries (flagged (quote %strict) sc)))
+         (entries (class-entries privs cname)) (sc-c (bind-names entries (strict-in sc)))
          (hc (if has-super (cx heritage sc-c) (quote ())))
          (cmake (if (%null? ctor) (quote ()) (cfn-ctor (if has-super (quote %home-dctor) (quote %home-ctor)) (kids ctor 2) (kids ctor 3) sc-c)))
          (nparams (if (%null? ctor) 0 (param-count (kids ctor 2))))
