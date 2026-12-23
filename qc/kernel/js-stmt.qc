@@ -80,7 +80,7 @@
 (define (csk-if s sc) (cx-branch (cx (kid s 1) sc) (cstmt-opt (kid s 2) sc) (cstmt-opt (kid s 3) sc)))
 (define (csk-while s sc labels)
   (let ((c (cx (kid s 1) sc)) (b (cstmt-opt (kid s 2) sc)))
-    (loop-hot s sc labels (fn (env) (loop-while c b env labels))
+    (loop-hot s sc labels (fn (env) (loop-while c b env labels (quote ())))
       (fn (env k) (if (truthy? (c env)) (let ((r (loop-sig (b env) labels))) (if (%eq? r GO) (k env) r)) NORMAL)))))
 (define (csk-dowhile s sc labels)
   (let ((b (cstmt-opt (kid s 1) sc)) (c (cx (kid s 2) sc)))

@@ -34,8 +34,8 @@
           (else (shell (quote ())))))))
 (define (other-version heat cold unit size) (-> (Heat Routine Asked int) Routine) cold)
 (define (sampled heat w) (changes heat) (fills w)
-  (fn (env home cb) (begin (if (fn-due? heat w) (asked-for heat w (quote ()) (quote ()) (quote ())) 0) ((%load w 4) env home cb))))
-(define (counting w) (-> (Warm) truth) (changes w) (let ((heat (%load w 6))) (if (%null? heat) #f (ticking heat))))
+  (fn (env home cb) ((ticked heat w (quote ()) (quote ()) (quote ())) env home cb)))
+(define (idle? w) (-> (Warm) truth) (%eq? (%load w 0) (%load w 2)))
 (define (own-node text goal ways) (-> (sym Goal (seq (pair sym sym))) (or Tree nil))
   (if (%null? ways) (quote ())
       (let ((n (node-with (own-trees (%symcat (%car (%car ways)) (%symcat text (%cdr (%car ways)))) goal) text))) (if (%null? n) (own-node text goal (%cdr ways)) n))))
@@ -57,7 +57,7 @@
         (match hot
           ((Heated heat types)
            (if (if (%null? heat) #t (tree-any? pause-node? (list1 s))) plain
-               (spun heat (spot-new (fn (env) (loop-unit (own-node text (eval-goal sc types) LOOP-WAYS) sc)) (%byte-len text)) plain round)))
+               (spun heat (spot-new heat (fn (env) (loop-unit (own-node text (eval-goal sc types) LOOP-WAYS) sc)) (%byte-len text)) plain round)))
           (else plain)))))
 (define (pause-node? n) (if (tree-node? n) (case (tag n) ((Yield Await ForOf) #t) (else #f)) #f))
 (define (loop-unit t sc) (-> ((or Tree nil) Scope) (seq any))
