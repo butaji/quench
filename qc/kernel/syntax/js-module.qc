@@ -94,7 +94,7 @@
   (cond ((tk? t (quote function)) (function-decl cx t (tstart t) 0))
         ((if (nm? t (quote async)) (async-function-next? t) 0) (function-decl cx (nx t) (tstart t) 1))
         ((if (tk? t (quote @)) 1 (tk? t (quote class))) (let ((r (class-expr cx t 2))) (%cons (ClassDecl (%car r)) (%cdr r))))
-        (else (let* ((r (assign-expr cx t)) (z (semi (%cdr r)))) (%cons (ExprStmt (%car r) (line-at t)) z)))))
+        (else (let* ((r (assign-expr cx t)) (z (semi (%cdr r)))) (%cons (ExprStmt (%car r) (tstart t)) z)))))
 
 (define (num-text v)
   (if (%eq? (%kind v) (quote int)) (int-text v) (float-text v)))
