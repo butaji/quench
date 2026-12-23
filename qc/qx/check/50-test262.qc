@@ -267,7 +267,7 @@
 (define (words-said ws rs)
   (if (if (pair? ws) (pair? rs) #f)
       (let ((r (%car rs)))
-        (begin (say (list (out-of r))) (%cons (%cons (%symcat " " (%car ws)) (if (ran? r) 0 1)) (words-said (%cdr ws) (%cdr rs)))))
+        (begin (say (list (out-of r) "row " (%car ws) " " (itos (ms-of r)) " ms" (if (ran? r) "" (cat (list ": " (outcome r) " " (last-text (err-of r))))) "\n")) (%cons (%cons (%symcat " " (%car ws)) (if (ran? r) 0 1)) (words-said (%cdr ws) (%cdr rs)))))
       (if (pair? ws) (map (fn (w) (%cons (%symcat " " w) 1)) ws) (quote ()))))
 (sig push-verdict (-> ((seq (pair sym int))) int))
 (define (push-verdict parts)
