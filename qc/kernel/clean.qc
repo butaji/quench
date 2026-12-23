@@ -20,7 +20,7 @@
 (define (cleaned st f d) (let ((d2 (f d))) (begin (watched st (whole-term d) (whole-term d2)) d2)))
 (define (whole-term d) (let ((fs (fn-binds-of (%car d)))) (if (%null? fs) (%cdr d) (list (quote let) fs (%cdr d)))))
 (define (typed-again st t n)
-  (let* ((r (typed-from st (slots-read st t) n)) (p (watched st r (spanned (fn (e) (known-const st e)) r))))
+  (let* ((known (fn (e) (known-const st e))) (r (typed-from st (slots-read st t) n)) (a (watched st r (once-named st (split-asked known r)))) (p (watched st a (spanned known a))))
     (if (same-code? st p r) r (typed-from st (slots-read st p) n))))
 (define (slots-read st t) (let* ((u (watched st t (unread st t))) (k (watched st u (known-loads u)))) (watched st k (loop-slots st k 32))))
 (define (typed-from st t n)
