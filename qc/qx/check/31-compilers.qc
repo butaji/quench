@@ -28,7 +28,7 @@
      (let* ((lua (read-data lua-src)) (js (js-applied js-src)) (t2 (run-jobs (list (text-job img (quote comp-self) (paren (list "self" spec (tmp (quote comp-ann-spec)))))
                                (text-job img (quote comp-ann-lua) (interpreter lua (quote (lua-tree))))
                                (text-job img (quote comp-ann-js) (interpreter js (quote (js-tree js-path))))
-                               (%cons 10000 (text-job img (quote comp-grows) (%sys-show (list (quote mix) (GROWS) (quote ())))))))))
+                               (text-job img (quote comp-grows) (%sys-show (list (quote mix) (GROWS) (quote ()))))))))
        (CompAnns (text-nth t2 0) (text-nth t2 1) (text-nth t2 2) (text-nth t2 3))))))
 (define (comp-gen b a)
   (match b
@@ -40,7 +40,7 @@
                                    (text-job img (quote comp-p2-lua) (compiler-of spec lua-ann))
                                    (text-job img (quote comp-p2-js) (compiler-of spec js-ann))
                                    (text-job img (quote comp-p1-lua) (paren (list "mix-extern" (applied lua (quote (lua-tree))) lua-in)))
-                                   (%cons 20000 (text-job img (quote comp-p1-js) (paren (list "mix-extern" (applied js (quote (js-tree js-path))) js-in))))))))
+                                   (text-job img (quote comp-p1-js) (paren (list "mix-extern" (applied js (quote (js-tree js-path))) js-in)))))))
           (CompGen (image-of (text-nth t3 0)) lua-in js-in (text-nth t3 1) (text-nth t3 2) (text-nth t3 3) (text-nth t3 4))))))))
 (define (comp-made a g)
   (match a
@@ -71,7 +71,7 @@
 (define (compiler-laws)
   (let* ((b (comp-first)) (a (comp-anns b)) (g (comp-gen b a)) (m (comp-made a g)))
     (begin (drop-cogen g) (compiler-verdicts a g m))))
-(define (PRINTED) (quote (tests/js-forms.js tests/js-fixed-calls.js tests/js-same-values.js tests/js-raw-sums.js tests/js-counting.js tests/js-counting-eval.js tests/js-callee-replacement.js tests/js-property-read.js tests/js-bounded-sum.js tests/lua-callable-meta.lua tests/lua-field-missing.lua tests/lua-while-order.lua tests/coroutine-init.lua tests/lua-loop-update.lua bench/awfy/list.lua)))
+(define (PRINTED) (quote (tests/js-forms.js tests/js-fixed-calls.js tests/js-same-values.js tests/js-raw-sums.js tests/js-counting.js tests/js-counting-eval.js tests/js-callee-replacement.js tests/js-property-read.js tests/js-bounded-sum.js tests/lua-callable-meta.lua tests/lua-field-missing.lua tests/lua-method-class.lua tests/lua-while-order.lua tests/coroutine-init.lua tests/lua-loop-update.lua bench/awfy/list.lua)))
 (define (printed-laws)
   (let* ((n (len (PRINTED))) (rs (run-all (app (map (fn (f) (list (qx) (quote show) (quote value) f)) (PRINTED)) (map (fn (f) (list (qx) (quote show) (quote p1-value) f)) (PRINTED))))))
     (map (fn (p) (Law (cat (list (quote printed) (sp) (%car p))) (same-print (%car (%cdr p)) (%cdr (%cdr p)))))
