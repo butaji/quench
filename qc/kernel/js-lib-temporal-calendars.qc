@@ -91,7 +91,7 @@
   1492 67250 1493 69269 1494 73258 1495 68758 1496 67886 1497 64173 1498 66922 1499 68965
   1500 68938)))
 (define CAL-ISL-LEAP-MASK 623191204)
-(define CAL-HEB-DIM-BITS (quote (10914 10922 10926 5474 5482 5486)))
+(define (cal-hebrew-bits i) (case i ((0) 10914) ((1) 10922) ((2) 10926) ((3) 5474) ((4) 5482) ((5) 5486) (else 0)))
 (define (cal-pair-get xs k)
   (cond ((%null? xs) -1) ((%eq? (%car xs) k) (%car (%cdr xs))) (else (cal-pair-get (%cdr (%cdr xs)) k))))
 (define (cal-pow2 n) (if (< n 1) 1 (* 2 (cal-pow2 (- n 1)))))
@@ -180,7 +180,7 @@
     (- (+ (+ 347998 n1) del) 2440588)))
 (define (cal-hebrew-dim y m)
   (let ((lp (cal-hebrew-leap? y)) (ym (cal-floor-mod (- (cal-hebrew-ny (+ y 1)) (cal-hebrew-ny y)) 10)))
-    (+ 29 (cal-floor-mod (cal-floor-div (nth CAL-HEB-DIM-BITS (+ (if lp 3 0) (- ym 3))) (cal-pow2 m)) 2))))
+    (+ 29 (cal-floor-mod (cal-floor-div (cal-hebrew-bits (+ (if lp 3 0) (- ym 3))) (cal-pow2 m)) 2))))
 (define (cal-hebrew-to-days y m d)
   (+ (- (cal-hebrew-ny y) 1) (+ d (cal-month-days-sum (quote hebrew) y 1 m 0))))
 (define (cal-hebrew-guess z) (cal-floor-div (* 1000 (- (+ z 2440588) 347998)) 365246))

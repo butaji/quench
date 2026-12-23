@@ -1,6 +1,6 @@
 (define (install-shadowrealm r g)
   (let ((sp (mkobj (%load r (R-OBJP)) (quote object) (quote ()))))
-    (begin (%store r (R-SHADOWP) sp)
+    (begin (realm-keep! r (R-SHADOWP) sp)
            (def-data sp SYM-TOSTRINGTAG (quote ShadowRealm) 4)
            (def-method sp (quote evaluate) (native-in r (quote evaluate) 1 (fn (this args nt) (sr-evaluate r this (first args)))))
            (def-method sp (quote importValue) (native-in r (quote importValue) 2 (fn (this args nt) (sr-import r this (first args) (nth args 1)))))

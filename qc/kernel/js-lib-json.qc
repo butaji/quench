@@ -278,8 +278,8 @@
     (begin
       (def-data g (quote JSON) J 5)
       (def-data J SYM-TOSTRINGTAG "JSON" 4)
-      (def-builtins J (list (bi "parse" 2 (quote any) (quote (str any)) (fn (t s rv) (json-parse-in r s rv)))
-                            (bi "stringify" 3 (quote any) (quote (any any any)) (fn (t v rep sp) (json-stringify v rep sp)))
-                            (bi "rawJSON" 1 (quote any) (quote (any)) (fn (t v) (json-raw-json r (json-raw-text r v))))
-                            (bi "isRawJSON" 1 (quote any) (quote (any)) (fn (t o) (bool (cls? o (quote rawjson)))))))
+      (def-builtins J (list (bi2 "parse" 2 this-any arg-str arg-any (fn (t s rv) (json-parse-in r s rv)))
+                            (bi3 "stringify" 3 this-any arg-any arg-any arg-any (fn (t v rep sp) (json-stringify v rep sp)))
+                            (bi1 "rawJSON" 1 this-any arg-any (fn (t v) (json-raw-json r (json-raw-text r v))))
+                            (bi1 "isRawJSON" 1 this-any arg-any (fn (t o) (bool (cls? o (quote rawjson)))))))
       J)))
