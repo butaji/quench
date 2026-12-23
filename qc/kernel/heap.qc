@@ -43,8 +43,8 @@
          (gc-set S-IN-REFILL 2)))))
 (gc-lines-full (fn (e) (%mul e 1103823438081)))
 (gc-used-end (fn (l full) (if (%eq (%word l) full) (gc-used-end (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-used-end (%add l 1) full) l))))
-;; A gap under four lines is passed over: opening it costs more than the room it gives.
-(gc-hole (fn (l full) (if (%eq (%word l) full) (gc-hole (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-hole (%add l 1) full) (if (%lt 0 (%peek8 (%add l 3))) (gc-hole (%add l 4) full) (if (%lt 0 (%peek8 (%add l 2))) (gc-hole (%add l 3) full) (if (%lt 0 (%peek8 (%add l 1))) (gc-hole (%add l 2) full) l)))))))
+;; A gap under three lines is passed over: opening it costs more than the room it gives.
+(gc-hole (fn (l full) (if (%eq (%word l) full) (gc-hole (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-hole (%add l 1) full) (if (%lt 0 (%peek8 (%add l 2))) (gc-hole (%add l 3) full) (if (%lt 0 (%peek8 (%add l 1))) (gc-hole (%add l 2) full) l))))))
 (gc-free-words (fn (l le) (if (%lt l le) (if (gc-blank? (%peek l)) (gc-free-words (%add l 8) le) (gc-used-next l)) le)))
 (gc-used-next (fn (l) (if (%lt 0 (%peek8 l)) l (gc-used-next (%add l 1)))))
 (gc-free-end (fn (l le) (if (%eq (%and l 7) 0) (gc-free-words l le) (if (%lt 0 (%peek8 l)) l (gc-free-end (%add l 1) le)))))
@@ -53,7 +53,7 @@
    (let ((l (gc-hole from (gc-lines-full (gc-st S-EPOCH)))))
      (if (%lt l le)
          (let ((e (gc-free-end (%add l 1) le)) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
-           (if (%le n room) (gc-take a (%add a (if (%le room GROW-BYTES) room (gc-smaller room (gc-larger (gc-up n LINE-BYTES) (gc-larger GROW-BYTES (gc-up (%sub (gc-st S-BUDGET) (gc-st S-SPENT)) LINE-BYTES)))))))
+           (if (%le n room) (gc-take a (%add a (if (%le room GROW-BYTES) room (gc-smaller room (gc-up (gc-larger n (%add GROW-BYTES (%sub (gc-st S-BUDGET) (gc-st S-SPENT)))) LINE-BYTES)))))
                (if (%eq e le) (gc-grow n a)
                    (let ((s (gc-set S-SCAN a)) (b (%add ls (%shr (%sub (gc-st S-BIG) lo) LINE-SHIFT)))) (gc-find-big n (if (%lt b e) e b) lo ls le)))))
          (gc-grow n (gc-st S-FRONTIER))))))
@@ -113,7 +113,7 @@
          (wcl (gc-weak-clear 0 (%word (gc-weak-cnt)) ms lo fr lines e))
          (own (%sub (gc-st S-LIVE) dying))
          (alone (if all (gc-older (gc-st S-LIVE)) (gc-younger minors (gc-larger 0 (%sub (gc-st S-LIVE) was)) (gc-st S-SPENT) (gc-st S-LIVE) (gc-st S-KEPT))))
-         (sb (gc-set S-BUDGET (if (%eq alone 0) (gc-young-room own (gc-st S-FLOOR)) (gc-full-room own (gc-st S-FLOOR)))))
+         (sb (gc-set S-BUDGET (if (%eq alone 0) (gc-larger (gc-young-room own (gc-st S-FLOOR)) (if (%eq (gc-st S-MINORS) 0) (gc-rest-room own (gc-st S-KEPT)) 0)) (gc-full-room own (gc-st S-FLOOR)))))
          (rel (if all (gc-release lo fr lines sb lo) 0))
          (ss (gc-set S-SPENT 0))
          (sb2 (gc-set S-BIG lo))
@@ -128,6 +128,8 @@
 (gc-few (fn (work) (%add (%mul 4 work) SMALL-ROOM)))
 (gc-young-room (fn (kept floor) (gc-larger floor (gc-larger (%shr kept 2) (gc-smaller YOUNG-ROOM (gc-few (%mul kept (gc-st S-PACE))))))))
 (gc-full-room (fn (kept floor) (let ((work (%mul kept (gc-st S-PACE)))) (gc-larger floor (gc-larger work (gc-smaller MIN-BUDGET (gc-few work)))))))
+;; A full collection that follows young ones waits until the heap has the size that full collections alone would give it.
+(gc-rest-room (fn (live kept) (%sub (%add kept (gc-full-room kept (gc-st S-FLOOR))) live)))
 ;; Both say whether the next collection is a full one with the room of a full one. That is so for a while, twice as long each time,
 ;; after a young collection that did not pay. Full collections alone trace KEPT per ROOM; young ones trace what is new, once when
 ;; it is young and again in the full collections its growth brings about: they pay when grown / spent < kept / (room + kept).
