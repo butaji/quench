@@ -364,7 +364,7 @@
 (define (image-at slots name file recipe world)
   (memo (IMAGES) file
         (fn (tmp path) (begin (run! (quote image) (list tmp (real-term (realize-in recipe (quote ()) slots)) world) 17)
-                              (each (fn (end) (if (%sys-rename (%symcat tmp end) (%symcat path end)) 0 (fail (%symcat "cannot write " path)))) (if (%eq? (%kind world) (quote sym)) (list ".map" ".links") (list ".map")))))))
+                              (each (fn (end) (if (%sys-rename (%symcat tmp end) (%symcat path end)) 0 (fail (%symcat "cannot write " path)))) (if (if (%eq? (%kind world) (quote sym)) (not (%eq? world (quote host))) #f) (list ".map" ".links") (list ".map")))))))
 (define (LOWERER) (%seg-ask))
 (define (lowerer-key) (itos (hashes (%cons (EXE) (%cons (cat (list (dir-of (EXE)) "quench")) (append (DRIVER) (in-roots (PRINTER-FILES))))) 7)))
 (define (qc-value files args) (begin (expand-to! files (quote ()) #t 0) (%sys-set-args (%cons (EXE) args)) (value-of (quote bc) (kept 0) 1)))
@@ -508,9 +508,10 @@
   (if (%null? ws) (fail "usage: qx build|check|run|prof|show ...")
       (let ((c (%car ws)) (r (%cdr ws)))
         (case c
-          ((build) (cmd-build r)) ((check) (cmd-check r)) ((run) (cmd-run r)) ((prof) (cmd-prof r)) ((show) (cmd-show r))
+          ((build) (cmd-build r)) ((check) (cmd-check r)) ((run) (cmd-run r)) ((prof) (cmd-prof r)) ((show) (cmd-show r)) ((seed) (cmd-seed r))
           (else (fail (cat (list "unknown command " c ": qx build|check|run|prof|show"))))))))
 (define (files-of g rows) (if (pair? rows) (let ((r (%car rows))) (if (if (pair? r) (%eq? (%car r) g) #f) (%cdr r) (files-of g (%cdr rows)))) (fail (cat (list "no file group " g)))))
 (define (FILES g) (files-of (%sys-text g) (groups-in (one-in (%sys-read (in-root "qc/files.qc"))))))
 (define (DRIVER) (in-roots (FILES (quote driver))))
-(if (ends? ".img" (EXE)) 0 (%seg-bind (lowerer-key) (fn (u) (begin (expand-to! (DRIVER) (quote ()) #t 13) (dispatch (WORDS)) (say-steps) 0))))
+(define (cmd-seed ws) (begin (image-at (PROGRAM-SLOTS) "driver" (%car ws) (ex (DRIVER) (quote ())) (quote host)) 0))
+(if (ends? ".img" (EXE)) 0 (%seg-bind (lowerer-key) (fn (u) (begin (dispatch (WORDS)) (say-steps) 0))))
