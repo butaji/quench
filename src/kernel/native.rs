@@ -113,19 +113,11 @@ fn op(name: u64, args: &[u64]) -> u64 {
 extern "C" fn kq_op(name: u64, a: u64, b: u64, c: u64) -> u64 { op(name, &[a, b, c]) }
 extern "C" fn kq_seg_suspend(g: u64) -> u64 { retry(|m| seg_suspend(m, W(g))).0 }
 
-const SHIMS: [(&str, *const ()); 11] = [
-    ("kq_fault", kq_fault as *const ()),
-    ("kq_unbox64", kq_unbox64 as *const ()),
-    ("kq_box64", kq_box64 as *const ()),
-    ("kq_box_last", kq_box_last as *const ()),
-    ("kq_alloc", kq_alloc as *const ()),
-    ("kq_op0", kq_op as *const ()),
-    ("kq_op1", kq_op as *const ()),
-    ("kq_op2", kq_op as *const ()),
-    ("kq_op3", kq_op as *const ()),
-    ("kq_seg_suspend", kq_seg_suspend as *const ()),
-    ("kq_seg_resume", seg_resume as *const ()),
-];
+const SHIMS: [(&str, *const ()); 11] = {
+    macro_rules! shims { ($($name:ident: $f:ident),*) => { [$((stringify!($name), $f as *const ())),*] } }
+    shims!(kq_fault: kq_fault, kq_unbox64: kq_unbox64, kq_box64: kq_box64, kq_box_last: kq_box_last, kq_alloc: kq_alloc,
+        kq_op0: kq_op, kq_op1: kq_op, kq_op2: kq_op, kq_op3: kq_op, kq_seg_suspend: kq_seg_suspend, kq_seg_resume: seg_resume)
+};
 
 /// What the lowerer gives, as words of the scratch memory it was read into.
 struct Lowered { data: Vec<W>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: W, exports: Vec<W> }

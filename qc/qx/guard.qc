@@ -2,7 +2,7 @@
 (define (types-jobs w r term)
   (let ((path (types-path w r))) (if (< 0 (%sys-mtime path)) (quote ()) (list (alone-job w r (term) (fn (ls) (memo-done! path (fn (tmp) (%sys-write tmp (cat (map (fn (l) (cat (list l (nl)))) ls)))))))))))
 (define (typed-list w) (let ((r (typed-recipe w))) (begin (jobs-run! (types-jobs w r (fn () (realize r)))) (read-text (types-path w r)))))
-(define (parts-of w) (if (program-of w) (list w) (case (source-kind w) ((lua) (list w "lua-parser")) ((js node) (list w "js-parser")) (else (list w)))))
+(define (parts-of w) (if (program-of w) (list w) (case (parsed-as (source-kind w)) ((lua) (list w "lua-parser")) ((js) (list w "js-parser")) (else (list w)))))
 (define (judge-jobs! ws n more)
   (if (%null? ws) (jobs-run! more)
       (let ((r (typed-recipe (%car ws))))
@@ -19,7 +19,7 @@
   (let* ((ps (concat (map parts-of ws))) (_ (judge-jobs! (append (parts-of (%car ws)) (keep not-judged? (concat (map parts-of (%cdr ws))))) (PROGRAM-SLOTS) more)) (ls (concat (map untyped-in ps))))
     (if (%null? ls) 0
         (fail (cat (refused ls (cat (list "ill-typed QC refused (types and effects, not checks):" (said-names ws) " have " (itos (count ls 0)) " places without a proven type or with a write into a block that belongs to somebody else. Return a new block, or, only where a running program's own data changes, declare it before the function: (changes FUNCTION PARAMETER). qx show alone " (text-in ws 0) " lists them all, the first are:"))))))))
-(define (runtime-of w) (cond ((ends? ".lua" w) (list "x.lua" "lua-parser")) ((ends? ".js" w) (list "x.js" "js-parser")) ((ends? ".mjs" w) (list "x.js" "js-parser")) (else (quote ()))))
+(define (runtime-of w) (concat (map (fn (l) (case (%car l) ((lua) (list "x.lua" "lua-parser")) ((js) (list "x.js" "js-parser")) (else (quote ())))) (langs-of w))))
 (define (runtime-programs ws) (concat (map runtime-of ws)))
 (define (file-programs ws) (concat (map (fn (w) (if (ends? ".qc" w) (if (tree-file? w) (list w) (quote ())) (runtime-of w))) ws)))
 (define (tree-file? w) (if (%null? (%sys-list w)) (if (= (%symbyte w 0) 47) (= (%find w (cat (list (ROOT) "/")) 0) 0) #t) #f))
