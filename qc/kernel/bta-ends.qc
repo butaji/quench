@@ -42,7 +42,7 @@
   (cond ((%null? todo) acc)
         ((%eq (%load (%load (%load fx COLS) RVIS) (%car todo)) (%load (%load fx NUMS) RWALK)) (reached-from fx (%cdr todo) us acc))
         (else (let ((x (%car todo))) (begin (int-at! RVIS x (%load (%load fx NUMS) RWALK)) (reached-from fx (rev-onto (%load us x) (%cdr todo)) us (%cons x acc)))))))
-(define (ann-lam fx l ps body fvs) (lams! (%cons (list l ps (ann fx body) (captured-by fx fvs) (map (fn (p) (ann-param fx p)) ps) (extern-name fx l)) (%load fx LT))))
+(define (ann-lam fx l ps body fvs) (lams! (%cons (list l ps (ann fx body) (captured-by fx fvs) (map (fn (p) (ann-param fx p)) ps) (extern-name fx l) (called-whole? fx l)) (%load fx LT))))
 (define (ann-param fx p) (if (run-time? fx p) (%add 1 (%load (%load (%load fx COLS) IDLE) p)) 0))
 (define (ann-var fx x) (if (top-named? fx x) (list (quote lam) (cadr (lam-of fx x))) (list (quote v) x)))
 (define (ann-top fx b) (if (top-named? fx (%car b)) (ann fx (cadr b)) 0))

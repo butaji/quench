@@ -324,7 +324,7 @@
   (if (pair? t)
       (let ((h (%car t)))
         (cond ((%eq? h (quote name)) (if (pair? (%cdr t)) (bits-or acc (fact-bit (%car (%cdr t)))) acc))
-              ((%eq? h (quote str)) (str-bits (%symbytes (int-list (%cdr t))) acc))
+              ((%eq? h (quote str)) (str-bits (kid t 1) acc))
               ((%eq? h (quote method)) (items-bits t (str-bits (kid t 2) acc)))
               (else (items-bits t acc))))
       acc))

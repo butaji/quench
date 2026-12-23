@@ -252,7 +252,7 @@
     ((Var n) (assign-name n e before line sc tail))
     ((Item of key at)
      (match key
-       ((Str bs) (cs-field-set of bs at (assign-traced (list1 e) before line sc (cx e sc)) sc tail))
+       ((Str t) (cs-field-set of t at (assign-traced (list1 e) before line sc (cx e sc)) sc tail))
        (else (cs-assign1 of key at e before line sc tail))))))
 (define (assign-name n e before line sc tail)
   (match e
@@ -286,8 +286,8 @@
        ((Access key) (fn (env) (let* ((ov (slot env i)) (kv (key env))) (begin (set-index ov kv (h env) d) (tail env)))))))
     ((Access read)
      (let ((key (as-reader k))) (fn (env) (let* ((ov (read env)) (kv (key env))) (begin (set-index ov kv (h env) d) (tail env))))))))
-(define (cs-field-set of bs at h sc tail)
-  (let ((o (cx of sc)) (k (const-str (%symbytes bs) sc)) (d (site-at at of sc)) (c (key-cache)))
+(define (cs-field-set of t at h sc tail)
+  (let ((o (cx of sc)) (k (const-str t sc)) (d (site-at at of sc)) (c (key-cache)))
     (fn (env) (let ((ov (o env))) (begin (field-set c ov k (h env) d) (tail env))))))
 (define (cs-function t e sc)
   (let ((set (setter t sc)) (f (cx e sc)))

@@ -55,7 +55,7 @@ pub fn print(unit: &Datum, module: &mut Unit) -> R<Vec<(String, FuncId)>> {
 
 fn sname(v: &Datum) -> Option<&str> {
     match v {
-        Datum::Sym(s) if s.as_str() != "#t" && s.as_str() != "#f" => Some(s.as_str()),
+        Datum::Sym(s) if s.as_ref() != "#t" && s.as_ref() != "#f" => Some(s.as_ref()),
         _ => None,
     }
 }
@@ -85,8 +85,8 @@ fn kids<'a>(v: &'a Datum, head: &str) -> R<Vec<&'a Datum>> {
 fn int(v: &Datum) -> R<i64> {
     match v {
         Datum::Int(i) => Ok(*i),
-        Datum::Sym(s) if s.as_str() == "#t" => Ok(1),
-        Datum::Sym(s) if s.as_str() == "#f" => Ok(0),
+        Datum::Sym(s) if s.as_ref() == "#t" => Ok(1),
+        Datum::Sym(s) if s.as_ref() == "#f" => Ok(0),
         _ => Err(format!("not an integer: {}", write(v))),
     }
 }
