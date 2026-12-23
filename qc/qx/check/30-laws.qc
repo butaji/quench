@@ -26,7 +26,7 @@
 (define (offline-file name files tail)
   (let ((f (tmp name)))
     (begin (%sys-write f (cat (app (map (fn (g) (%symcat (text-or-empty (%sys-read g)) (text (quote (10))))) files) (list tail)))) f)))
-(define (SPECIALIZER) (quote (qc/kernel/lib/list.qc qc/kernel/read.qc qc/kernel/maps.qc qc/kernel/term.qc qc/kernel/words.qc qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc qc/kernel/slots.qc qc/kernel/unread.qc qc/kernel/steady.qc qc/kernel/spans.qc qc/kernel/rounds.qc qc/kernel/told.qc qc/kernel/paths.qc qc/kernel/carry.qc qc/kernel/versions.qc qc/kernel/clean.qc qc/kernel/apart.qc qc/kernel/kin.qc qc/kernel/frames.qc qc/kernel/alike.qc qc/kernel/rules.qc)))
+(define (SPECIALIZER) (quote (qc/kernel/lib/list.qc qc/kernel/read.qc qc/kernel/maps.qc qc/kernel/term.qc qc/kernel/words.qc qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc qc/kernel/slots.qc qc/kernel/unread.qc qc/kernel/steady.qc qc/kernel/spans.qc qc/kernel/rounds.qc qc/kernel/told.qc qc/kernel/paths.qc qc/kernel/carry.qc qc/kernel/versions.qc qc/kernel/clean.qc qc/kernel/apart.qc qc/kernel/part.qc qc/kernel/kin.qc qc/kernel/frames.qc qc/kernel/alike.qc qc/kernel/rules.qc)))
 (define (leaves v) (if (%eq? (%kind v) (quote list)) (sum (items-in leaves v)) 1))
 (define (count x xs) (len (keep (fn (y) (%eq? x y)) xs)))
 (define (EVAL-ON-PROG) (list (quote let) (list (list (quote run) (EVAL))) (quote ((run prog) x))))

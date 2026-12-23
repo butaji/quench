@@ -5,7 +5,7 @@
 (define (host-console r)
   (let ((C (plain-object-in r)))
     (begin (host-def-logs C (list "log" "info" "debug" "trace" "warn" "error"))
-           (defn C "assert" 0 (fn (this args nt) (host-assert (first args) (cdr-safe args))))
+           (defn C "assert" 0 (fn (this args nt) (host-assert (first args) (rest-of args))))
            C)))
 (define (host-def-logs C names)
   (if (%null? names) C
