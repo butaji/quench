@@ -187,6 +187,6 @@
             (if (str? v) (attr-check w (%cdr ks) (if (%eq? (%car ks) (quote type)) (flat v) ty)) (throw-type (quote not-string)))))))
 (define (meta-object rec)
   (let ((c (%load rec 16)))
-    (if (%null? c) (let ((m (mkobj NULL (quote object) (quote ())))) (begin (set-module-meta! rec m) m)) c)))
+    (if (%null? c) (let ((m (mkobj NULL (quote object) (quote ())))) (begin (set-module-meta! rec m) (if (hosted?) (host-ask (quote meta) (list m (%load rec 0))) (quote ())) m)) c)))
 (define (cx-import-meta sc)
   (let ((at (mod-at (module-of sc) (quote meta)))) (fn (env) (meta-object (mod-here at)))))

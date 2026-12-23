@@ -437,7 +437,7 @@
 (define (cx-table-any is fs sc)
   (let ((items (cx-list is sc cxm)) (fields (cxfields fs sc)))
     (fn (env) (let ((t (mktable)) (vs (items env)))
-                (fill-items t vs 1) (fields t env) t))))
+                (fill-items t vs 0) (fields t env) t))))
 (define (cxfields fs sc)
   (if (%null? fs) (fn (t env) 0)
       (let ((f (cx-field (%car fs) sc)) (rest (cxfields (%cdr fs) sc)))
