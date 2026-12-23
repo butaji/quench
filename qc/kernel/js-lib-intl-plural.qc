@@ -1,5 +1,5 @@
 (define PR-RMODES (quote ("ceil" "floor" "expand" "trunc" "halfCeil" "halfFloor" "halfExpand" "halfTrunc" "halfEven")))
-(define pr-locales (lazy (fn () (cldr-put-all (tbl-new 256) (cldr-plural-table #f)))))
+(define pr-locales (lazy (fn () (tbl-set-of (map (fn (row) (%car row)) (cldr-rows (cldr-plural-table #f)))))))
 (define (install-intl-plural r I)
   (let* ((P (plain-object-in r))
          (C (ctor I (quote PluralRules) 0 P (fn (this args nt) (pr-construct (pr-locales) P nt (arg args 0) (arg args 1))))))

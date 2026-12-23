@@ -12,7 +12,7 @@
   (match t
     ((IsKind _ m) (kind-passed! st l m (%and (mask-of l) m)))
     ((IsLit _ v) (match l ((Const _ w) (when-is (same-lit? v w) l)) ((But _ _) (if (takes-lit? l v) (list1 (const! st v)) (quote ()))) (else (if (open-of? l (lit-mask v)) (list1 (const! st v)) (quote ())))))
-    ((NotLit _ v) (match l ((Const _ w) (when-is (not (same-lit? v w)) l)) (else (list1 l))))
+    ((NotLit _ v) (match l ((Const _ w) (when-is (not (same-lit? v w)) l)) (else (list1 (if (if (%eq (mask-of l) 4) (%eq (lit-mask v) 4) #f) (sym-but! st l v (test-id t)) l)))))
     ((Truthy _) (match l ((Const _ v) (when-is (not (falsy-lit? v)) l)) (else (list1 l))))
     ((Falsy _) (match l ((Const _ v) (when-is (falsy-lit? v) l)) (else (falsy-parts! st (mask-of l)))))
     ((HeadIs _ x) (cell-passed! st l x #t))
@@ -31,6 +31,11 @@
     (else (list1 l))))
 (sig open-block? (-> (Type) truth))
 (define (open-block? l) (match l ((Words _ _ _ _ _) #t) (else (open-of? l 16))))
+(sig sym-but! (-> (State Type Term int) Type))
+(define (sym-but! st l v ti)
+  (match l
+    ((But _ ns) (if (mem? v ns) l (memo! st (%mul 2 (id-of l)) ti (fn () (But (fresh) (%cons v ns))))))
+    (else (memo! st (%mul 2 (id-of l)) ti (fn () (But (fresh) (list1 v)))))))
 (sig falsy-lit? (-> (Term) truth))
 (define (falsy-lit? v) (if (%eq? v #f) #t (%eq? v 0)))
 (sig falsy-parts! (-> (State int) (seq Type)))
