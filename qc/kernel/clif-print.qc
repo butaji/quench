@@ -326,7 +326,7 @@
   (let ((early (prefix-int-args body)))
     (let ((ints (if (uses-name? name body) (int-params ps (param-facts cx ps)) (quote ()))))
       (filter-mem ps (app early (if (%null? ints) ints (used-as-int body ints (quote ()))))))))
-(define (int-params ps fs) (if (pair? ps) (if (pair? fs) (if (%lt NOT-INT (%car fs)) (%cons (%car ps) (int-params (%cdr ps) (%cdr fs))) (int-params (%cdr ps) (%cdr fs))) (quote ())) (quote ())))
+(define (int-params ps fs) (if (pair? ps) (if (pair? fs) (if (int-fact? (%car fs)) (%cons (%car ps) (int-params (%cdr ps) (%cdr fs))) (int-params (%cdr ps) (%cdr fs))) (quote ())) (quote ())))
 (define (used-as-int e ps acc)
   (match e
     ((Name _) acc)
