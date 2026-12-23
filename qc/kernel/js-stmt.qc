@@ -148,7 +148,7 @@
 (define (seen? w k) (match w ((Seen past t) (if (if (%null? past) (%null? t) #f) #f (tbl-has? (seen-table w) k)))))
 (fills for-in-fresh? w)
 (define (for-in-fresh? o k w)
-  (cond ((jsym? k) #f) ((cls? o (quote proxy)) (if (seen? w k) #f (for-in-enum? o k))) ((for-in-enum? o k) (not (seen? w k))) (else #f)))
+  (cond ((jsym? k) #f) ((cls? o (quote proxy)) (if (seen? w k) #f (enumerable-own? o k))) ((enumerable-own? o k) (not (seen? w k))) (else #f)))
 (fills for-in-loop seen)
 (sig for-in-loop (-> ((or JSObject Sentinel nil) Seen (-> (Env JSValue) any) (-> (Env) Completion) Env Room (seq sym)) Completion))
 (define (for-in-loop o seen bind b env room labels)
@@ -158,7 +158,6 @@
             (begin (match seen ((Seen past _) (%store seen 0 (%cons ks past)))) (for-in-loop (get-proto o) seen bind b env room labels))
             s))
       NORMAL))
-(define (for-in-enum? o k) (let ((d (gopd o k))) (if (%null? d) #f (has-flag? d 2))))
 (fills for-in-keys seen)
 (define (for-in-keys o ks seen bind b env room labels)
   (if (%null? ks) GO
