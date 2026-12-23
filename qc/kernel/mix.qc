@@ -60,5 +60,5 @@
                    (list a (lam-trie (needed-lams a (%load fx LT)) 0) (app inputs (own-inputs fx)) (%load (%load fx NUMS) EXTERN) pins)))))))
 (define (unit-name fx u) (if (%eq u 0) (quote root) (let ((n (%load (%load fx NAMEOF) u))) (if (%eq? (%kind n) (quote sym)) n u))))
 (define (mix term division) (spec-with unwatched (bta term (heads division)) division))
-(define (mix-reversed term division) (let ((ann (bta term (heads division)))) (%car (spec-owned (cadddr ann) unwatched (fn (st) (spec-rounds st ann division 1))))))
+(define (spec-reversed ann division) (lined (spec-owned (cadddr ann) unwatched (fn (st) (spec-rounds st ann division 1)))))
 (define (mix-extern term division) (spec-with unwatched (bta-extern term (heads division)) division))
