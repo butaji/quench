@@ -12,13 +12,9 @@
 
 (define THROWN (quote error)) (define OK (quote ok))
 (define (raise v) (shift k (%cons THROWN v)))
-(define (guarded thunk) (reset (%cons OK (thunk))))
+(define (guarded-in v thunk) (%seg-mark v (fn (u) (%cons OK (thunk)))))
+(define (guarded thunk) (guarded-in (%seg-ask) thunk))
 (define YIELD (quote yield))
-(define (try-handle r)
-  (if (%eq? (%car r) YIELD)
-      (let ((v (%car (%cdr r))) (k (%cdr (%cdr r))))
-        (let ((x (shift k2 (%cons YIELD (%cons v k2))))) (try-handle (reset (k x)))))
-      r))
 
 (define (same? a b) (%eq (%addr a) (%addr b)))
 (data (Shape (made shape-node)) (Shape (count int) (key ShapeKey) (slot int) (flags int) (parent Shape) (next (seq Shape)) (dict (or Dict nil)) (weak (or WeakTab nil)) (pair (or Getset nil))))

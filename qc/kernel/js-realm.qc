@@ -63,5 +63,4 @@
 (define (cur-realm) (match (seg-run-rec) ((RunRec r _ _ _) r)))
 (define (cur-caller) (match (seg-run-rec) ((RunRec _ c _ _) c)))
 (define (with-realm r go) (%seg-bind (run-rec r (cur-caller) (home-realm) (cur-world)) (fn (u) (go))))
-(define (with-caller f go) (%seg-bind (run-rec (cur-realm) f (home-realm) (cur-world)) (fn (u) (go))))
 (define REALM-KEY (mk-privkey (quote realm)))
