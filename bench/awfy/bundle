@@ -1,0 +1,31 @@
+#!/bin/sh
+# Write target/awfy: each program of programs.txt (name, title, inner iterations, modules) as one Lua file, and what it prints.
+# A line --@license in a module stands for license.lua.
+set -eu
+cd "$(dirname "$0")/../.."
+new=target/awfy.$$
+mkdir -p "$new" target/awfy
+awk -v dir="$new" '
+  function copy(name,   from, l) {
+    from = "bench/awfy/" name ".lua"
+    while ((getline l < from) > 0) if (l == "--@license") copy("license"); else print l > out
+    close(from)
+  }
+  function module(name) {
+    print "__modules[\047" name "\047] = function()" > out
+    copy(name)
+    print "end" > out
+  }
+  {
+    out = dir "/" $1 ".lua"
+    print "-- AWFY " $2 " (smarr/are-we-fast-yet 715573ac44d5, benchmarks/Lua), bundled with its modules." > out
+    print "local __modules, __loaded = {}, {" ($4 == "bit" ? "bit = bit" : "") "}" > out
+    print "local function require(name)\n  local value = __loaded[name]\n  if value == nil then\n    local load = __modules[name]\n    if load == nil then error(\047module not found: \047 .. name) end\n    value = load()\n    __loaded[name] = value\n  end\n  return value\nend" > out
+    for (i = $4 == "bit" ? 5 : 4; i <= NF; i++) module($i)
+    module($1)
+    print "local iterations = tonumber(arg and arg[1]) or 1\nlocal inner = tonumber(arg and arg[2]) or " $3 "\nlocal scale = tonumber(arg and arg[3]) or 1\nlocal bench = require(\047" $1 "\047)\nbench.scale = scale\nfor _ = 1, iterations do\n  if not bench:inner_benchmark_loop(inner) then error(\047" $2 ": incorrect result\047) end\nend\nprint(\047" $2 " ok \047 .. iterations)" > out
+    print $2 " ok 1" > (dir "/" $1 ".expected")
+  }' bench/awfy/programs.txt
+mv -f "$new"/* target/awfy/
+cp bench/awfy/cd.args target/awfy/
+rmdir "$new"
