@@ -107,7 +107,7 @@
 (define (int32-of n)
   (if (int? n) (wrap32 n)
       (let ((r (%frem n 4294967296.0))) (if (%feq r r) (wrap32 (%f2i r)) 0))))
-(define (wrap32 n) (let ((u (%and n 4294967295))) (if (%lt u 2147483648) u (%sub u 4294967296))))
+(define (wrap32 n) (%shr (%shl n 32) 32))
 (define (to-uint32 v) (%and (to-int32 v) 4294967295))
 (define (dec-codes n acc) (if (%lt n 10) (%cons (%add 48 n) acc) (dec-codes (%div n 10) (%cons (%add 48 (%rem n 10)) acc))))
 (define (dec-text n) (if (%lt n 0) (%symbytes (int-codes n)) (%symbytes (dec-codes n (quote ())))))
