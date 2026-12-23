@@ -357,7 +357,7 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<(code::Arena, [usize
     } else {
         crate::clif::code::map_file(head[6] as usize, &span.file, span.at + st_at as u64, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((head[6] + statics_len).next_multiple_of(PAGE as u64));
-        LINKED.set([(head[5] as usize + PAGE, head[5] as usize + code_len as usize), (table as usize + (n as usize + 1) * 8, (head[6] + statics_len) as usize)].map(|(from, to)| { let from = from.next_multiple_of(PAGE); (from, to.max(from)) }));
+        LINKED.set([(head[5] as usize + PAGE, head[5] as usize + code_len as usize), (table as usize + (super::mem::size_of(W::uint(table)) + 1) * 8, (head[6] + statics_len) as usize)].map(|(from, to)| { let from = from.next_multiple_of(PAGE); (from, to.max(from)) }));
     }
     unsafe { crate::clif::image::start(arena, SHIMS.into_iter().map(|s| s.1 as usize)) }
 }
