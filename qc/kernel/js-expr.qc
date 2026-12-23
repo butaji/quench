@@ -198,7 +198,7 @@
 (sig steps-list (-> (Tree) (seq Tree)))
 (define (steps-list n) (if (pair? n) (if (%eq? (tag n) (quote BinStep)) (list1 n) (concat-map steps-list (%cdr n))) (quote ())))
 (sig num-of (-> (Tree) (or int float)))
-(define (num-of t) (if (int? t) t (if (%eq? (%kind t) (quote float)) (num-norm t) 0)))
+(define (num-of t) (if (int? t) (whole-num t) (if (%eq? (%kind t) (quote float)) (num-word t) 0)))
 (define (cx-steps h steps sc)
   (if (%null? steps) h
       (let* ((st (%car steps)) (f (binop-fn (name-of (kid st 1)))) (b (cx (kid st 2) sc)))
