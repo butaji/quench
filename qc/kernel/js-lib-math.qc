@@ -46,7 +46,7 @@
 
 (define (math-num f) (num-norm-mul f))
 
-(define (math-sign x) (cond ((fnan? x) x) ((%feq x 0.0) x) ((%flt 0.0 x) (math-num 1.0)) (else (math-num -1.0))))
+(define (math-sign x) (cond ((fnan? x) x) ((%feq x 0.0) x) ((%flt 0.0 x) 1.0) (else -1.0)))
 (define (math-round x)
   (if (fneg0? x) x
       (let* ((f (ffloor x)) (r (if (%flt (%fsub x f) 0.5) f (%fadd f 1.0))))
