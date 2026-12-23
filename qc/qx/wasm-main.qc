@@ -27,4 +27,4 @@
     (if (%null? es) (if (%null? args) NIL (trap (%symcat "no export " name)))
         (match (%car es) ((ExtFunc f) (box-one (host-call f (map (fn (a) (let ((n (%sym2f a))) (if (flt? n) (%f2i n) 0))) (rest-of args))))) (else (trap (%symcat "not a function: " name)))))))
 (define (box-one v) (obj-new T-MANY 1 v))
-(fn (start) (let ((p (linked-program))) (if (%eq? p "") (quench-wasm wasm-parser-fn) (run-linked p))))
+(fn (start) (let ((p (linked-program))) (if (%null? p) (quench-wasm wasm-parser-fn) (run-linked p))))

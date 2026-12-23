@@ -10,7 +10,7 @@
 (define (entry-put-place e n) (-> (Entry int) int) (changes e) (%store e 3 n))
 (define (entry-put-pair e p) (-> (Entry (or Getset nil)) (or Getset nil)) (changes e) (%store e 4 p))
 (define (shape-of-key s k) (-> (Shape JSKey) (or Shape nil))
-  (if (int? k) (quote ()) (let ((t (shape-with s k))) (if (%lt (%load t 2) 0) (quote ()) t))))
+  (if (int? k) (quote ()) (let ((t (shape-with s k (%hash k)))) (if (%lt (%load t 2) 0) (quote ()) t))))
 (define (find o k) (-> (JSObject JSKey) (or Entry nil))
   (let* ((sh (%load o T-SHAPE)) (d (%load sh SH-DICT)))
     (if (%null? d) (let ((s (shape-of-key sh k))) (if (%null? s) s (view o s k)))

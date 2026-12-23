@@ -21,7 +21,7 @@
 (data (EngineSeat state) (EngineSeat (engine (or Engine nil))))
 (define (once-made make) (-> ((-> () Engine)) (-> () Engine))
   (let ((seat (EngineSeat (quote ())))) (fn () (let ((e (%load seat 0))) (if (%null? e) (let ((new (make))) (begin (%store seat 0 new) new)) e)))))
-(define (engine-in ready make) (-> (RunRec (-> () Engine)) RunRec) (match ready ((RunRec r c p w rows _) (RunRec r c p w rows (once-made make)))))
+(define (engine-in ready make) (-> (RunRec (-> () Engine)) RunRec) (match ready ((RunRec r c p w program _) (RunRec r c p w program (once-made make)))))
 (define (guest-ref-type? t) (-> (int) bool) (bool (%le 256 t)))
 (define (big-int64 b) (-> (BigInt) int) (%or (big-low32 b) (%shl (big-high32 b) 32)))
 (define (extern-of v) (-> (JSValue) Guest) (Guest G-EXTERN (quote ()) (quote ()) v))

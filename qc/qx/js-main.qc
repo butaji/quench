@@ -9,4 +9,4 @@
                 (if (failed? tree) (%cons (quote error) (%symcat "Uncaught SyntaxError: " (%sys-text (%cdr tree))))
                     (let ((go (fn (guest heat) (js-run-p (engine-in ready (fn () (engine policy guest))) heat parse tree file goal))))
                       (if (%null? policy) (go (quote ()) (quote ())) (let ((compiler (hot-compiler policy "x.js"))) (go (compiler "+") (heat-new (compiler "") policy))))))))))))
-(let ((js-start (js-ready js-parser-fn))) (fn (start) (let ((p (linked-program))) (if (%eq? p "") (ran (quench-js js-start js-parser-fn wasm-engine-fn)) (run-linked p)))))
+(let ((js-start (js-ready js-parser-fn))) (fn (start) (let ((p (linked-program))) (if (%null? p) (ran (quench-js js-start js-parser-fn wasm-engine-fn)) (run-linked p)))))

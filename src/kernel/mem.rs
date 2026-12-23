@@ -143,6 +143,8 @@ impl Mem {
         *self.strs.borrow_mut().entry(bytes.to_vec()).or_insert_with(|| self.kinds.into_iter().find(|k| str_bytes(*k) == bytes).unwrap_or_else(|| self.new_static_str(bytes)))
     }
     fn new_static_str(&self, bytes: &[u8]) -> W { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w }
+    /// The texts made here from FROM on: one kept at its address in another process is not among them.
+    pub fn texts(&self, from: u64) -> Vec<W> { self.strs.borrow().values().copied().filter(|w| (from..self.static_next()).contains(&w.payload())).collect() }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
     pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec(), w); }
 
