@@ -22,3 +22,7 @@ check(value("a") + value("b") === 1 && trace === "ab");
 let threw = false;
 try { value("c") + 1n; } catch (e) { threw = e instanceof TypeError; }
 check(threw && trace === "abc");
+function operand(label, n) { return {valueOf() { trace += label; return n; }}; }
+check(operand("d", 3) > operand("e", 2) && trace === "abcde");
+check(operand("f", 2) <= operand("g", 3) && trace === "abcdefg");
+check(!(operand("h", NaN) >= operand("i", 3)) && trace === "abcdefghi");
