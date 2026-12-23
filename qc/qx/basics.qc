@@ -47,3 +47,5 @@
 (define (dir-of p) (let cut ((i (- (%byte-len p) 1))) (if (< i 0) "" (if (= (%symbyte p i) 47) (%slice p 0 (+ i 1)) (cut (- i 1))))))
 (define (as-list v) (if (%eq? (%kind v) (quote list)) v (quote ())))
 (define (at-list v i) (if (%eq? (%kind v) (quote list)) (if (%null? v) v (if (= i 0) (%car v) (at-list (%cdr v) (- i 1)))) (quote ())))
+(define (base-of p) (%slice p (%byte-len (dir-of p)) (%byte-len p)))
+(define (mixed h x) (%rem (+ (* h 31) x) 140737488355327))
