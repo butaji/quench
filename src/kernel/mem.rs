@@ -33,7 +33,7 @@ layouts! {
     pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_QUIET
         S_OVERFLOW S_SECOND S_ALLOCATED;
     u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
-    usize: S_CURSOR S_LIMIT S_HEAP_LO S_HEAP_HI S_STATICS S_BUDGET S_FRONTIER S_LINES S_MARKS S_SCAN;
+    usize: S_CURSOR S_LIMIT S_HEAP_LO S_HEAP_HI S_STATICS S_BUDGET S_FRONTIER S_LINES S_MARKS S_SCAN S_LOG S_MINORS;
     pub(super) usize: STATE_WORDS;
 }
 const PAYLOAD: u64 = (1 << TAG_SHIFT) - 1;
@@ -77,7 +77,7 @@ pub enum Fault { Refill(u64), Error(String) }
 impl From<String> for Fault { fn from(s: String) -> Fault { Fault::Error(s) } }
 impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) } }
 
-pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7] }
+pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<&'static [u8], W, super::Quick>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Quick>>, pub kinds: [W; 7] }
 
 fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     #[cfg(target_os = "linux")]
@@ -115,18 +115,18 @@ impl Mem {
         let (heap, lines, marks) = (map_at(part(2), bytes + BLOCK_BYTES), map_at(part(3), bytes >> LINE_SHIFT), map_at(part(4), bytes / 2));
         let lo = (heap as u64).next_multiple_of(BLOCK_BYTES);
         let maps = [(heap, (bytes + BLOCK_BYTES) as usize), (lines, (bytes >> LINE_SHIFT) as usize), (statics, STATIC_RESERVE as usize), (regs, REGS_RESERVE as usize), (marks, (bytes / 2) as usize)];
-        let mut m = Mem { state: statics.cast(), statics: statics.cast(), maps, strs: Default::default(), pairs: Default::default(), kinds: [W::NIL; 7] };
+        let mut m = Mem { state: statics.cast(), statics: statics.cast(), maps, strs: std::cell::RefCell::new(std::collections::HashMap::with_capacity_and_hasher(8, Default::default())), pairs: Default::default(), kinds: [W::NIL; 7] };
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
         for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, lo + bytes),
-            (S_LINES, lines as u64), (S_REGS_LO, regs as u64 + 16), (S_REGS_TOP, regs as u64 + 24), (S_MARKS, marks as u64), (S_EPOCH, 1),
+            (S_LINES, lines as u64), (S_REGS_LO, regs as u64 + 16), (S_REGS_TOP, regs as u64 + 24), (S_MARKS, marks as u64), (S_LOG, marks as u64 + 8), (S_EPOCH, 1),
             (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0), (S_STATICS, statics as u64 + STATE_WORDS as u64 * WORD)] {
-            m.set_st(s, if s == S_CURSOR || s == S_LIMIT { W(v) } else { W::uint(v) });
+            m.set_st(s, if s == S_CURSOR || s == S_LIMIT || s == S_LOG { W(v) } else { W::uint(v) });
         }
         unsafe { *(regs as *mut u64) = W::uint(0).0; *(regs as *mut u64).add(1) = W::uint(0).0 }
         m.set_st(S_REFILL, W::NIL);
         m.set_st(S_OVERFLOW, W::NIL);
         unsafe { *(regs as *mut W).add(2) = W::NIL };
-        m.kinds = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(|k| m.static_str(k.as_bytes()));
+        m.kinds = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(|k| m.new_static_str(k.as_bytes()));
         m
     }
 
@@ -140,10 +140,14 @@ impl Mem {
         *self.pairs.borrow_mut().entry((a.0, d.0)).or_insert_with(|| { let w = self.alloc_static(K_PAIR, 2); set(w, PAIR_CAR, a); set(w, PAIR_CDR, d); w })
     }
     pub fn static_str(&self, bytes: &[u8]) -> W {
-        *self.strs.borrow_mut().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
+        let made = self.strs.borrow().get(bytes).copied();
+        made.unwrap_or_else(|| self.new_static_str(bytes))
     }
+    fn new_static_str(&self, bytes: &[u8]) -> W { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); self.keep_str(str_bytes(w), w); w }
+    /// The texts made here from FROM on: one kept at its address in another process is not among them.
+    pub fn texts(&self, from: u64) -> Vec<W> { self.strs.borrow().values().copied().filter(|w| (from..self.static_next()).contains(&w.payload())).collect() }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
-    pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec(), w); }
+    pub fn keep_str(&self, bytes: &'static [u8], w: W) { self.strs.borrow_mut().insert(bytes, w); }
 
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
     pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }
@@ -196,6 +200,8 @@ impl Mem {
             at += len.next_multiple_of(crate::clif::code::PAGE) as u64;
         }
         self.set_st(S_HEAP_HI, end);
+        // The log of changed old objects is not in the file, so the first collection visits everything.
+        self.set_st(S_MINORS, W::uint(0));
         Ok(())
     }
 
@@ -205,6 +211,18 @@ impl Mem {
         assert!(self.static_next() - (self.statics as u64) < STATIC_RESERVE, "the literals overflow the static region");
         unsafe { *(at as *mut u64) = header(kind, size).0 }
         W::ptr(at)
+    }
+
+    /// Writes a word of an object that may have outlived a collection: a marked object, whatever its size, goes to the log and loses its mark, so the next collection visits it.
+    pub fn put(&self, w: W, i: usize, v: W) {
+        let h = get(w, 0).0;
+        if h >> HDR_MARK_SHIFT & 0xff != 0 {
+            let log = self.st(S_LOG).payload();
+            unsafe { *(log as *mut u64) = w.0 }
+            self.set_st(S_LOG, W(log + WORD));
+            set(w, 0, W(h & !(0xff << HDR_MARK_SHIFT)));
+        }
+        set(w, i, v)
     }
 
     #[inline(always)] pub fn is(&self, w: W, kind: u64) -> bool { w.is_ptr() && kind_of(w) == kind }

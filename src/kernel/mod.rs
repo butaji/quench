@@ -10,6 +10,14 @@ mod walk;
 use std::collections::HashMap;
 
 pub type Fixed = std::hash::BuildHasherDefault<std::collections::hash_map::DefaultHasher>;
+/// The hash of the tables a program makes at its start: FNV-1a, ended so that a word of zeros in front still spreads.
+pub type Quick = std::hash::BuildHasherDefault<Fnv>;
+#[derive(Default)]
+pub struct Fnv(u64);
+impl std::hash::Hasher for Fnv {
+    fn write(&mut self, bytes: &[u8]) { self.0 = bytes.iter().fold(self.0, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)) }
+    fn finish(&self) -> u64 { self.0 ^ self.0 >> 32 }
+}
 
 use mem::{K_BLOCK, K_CLO, K_INT64, K_PAIR, K_STR};
 pub use mem::{Mem, W};

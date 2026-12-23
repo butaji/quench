@@ -36,4 +36,13 @@ if (viaEval() !== 2 || !delete globalThis.viaEval) throw Error("eval declaration
 if (globalThis.viaEval() !== 3 || !delete globalThis.viaEval) throw Error("eval redeclaration");
 $262.evalScript("function viaEval() { return 4; }");
 if (globalThis.viaEval() !== 4) throw Error("script redeclaration");
+// A nested run inherits the parser while keeping its own lexical bindings.
+const child = $262.createRealm();
+child.evalScript("let childValue = 40;");
+if (child.evalScript("Function('return childValue + 2')()") !== 42 || typeof childValue !== "undefined")
+  throw Error("nested script realm");
+if ($262.evalScript("viaEval()") !== 4) throw Error("primary realm restore");
+let parentValue = 40;
+if ($262.evalScript("parentValue += 2") !== 42 || parentValue !== 42 || child.evalScript("typeof parentValue") !== "undefined")
+  throw Error("primary lexical table");
 console.log("globals ok");

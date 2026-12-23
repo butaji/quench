@@ -44,7 +44,7 @@ pub const OPS: &[(&str, OpFn)] = &[
         Ok(b)
     }),
     ("%load", |m, a| Ok(mem::get(a[0], cell(m, a[0], a[1])?))),
-    ("%store", |m, a| { mem::set(a[0], cell(m, a[0], a[1])?, a[2]); Ok(a[2]) }),
+    ("%store", |m, a| { m.put(a[0], cell(m, a[0], a[1])?, a[2]); Ok(a[2]) }),
     ("%len", |m, a| { block(m, a[0])?; Ok(W::uint(mem::size_of(a[0]) as u64)) }),
     ("%eq?", |m, a| Ok(W::bool(same(m, a[0], a[1])))),
     ("%seg-run", |_, a| Ok(super::native::seg_run(a[0]))),
@@ -60,7 +60,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%symbytes", |m, a| m.alloc_str(&bytes_text(m, a[0])?)),
     ("%symbyte", |m, a| { let i = usize::try_from(int(m, a[1])?).unwrap_or(usize::MAX); Ok(W::small(sym(m, a[0])?.get(i).map_or(-1, |&b| i64::from(b))).unwrap_or(W::ZERO)) }),
     ("%find", |m, a| { let (s, n) = (sym(m, a[0])?, sym(m, a[1])?); let from = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len());
-        Ok(W::small(s[from..].windows(n.len().max(1)).position(|w| w == n).map_or(-1, |i| (i + from) as i64)).unwrap_or(W::ZERO)) }),
+        Ok(W::small(s[from..].windows(n.len().max(1)).position(|w| w.first() == n.first() && w == n).map_or(-1, |i| (i + from) as i64)).unwrap_or(W::ZERO)) }),
     ("%slice", |m, a| { let s = sym(m, a[0])?; let j = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len()); let i = usize::try_from(int(m, a[1])?).unwrap_or(0).min(j);
         m.alloc_str(&s[i..j]).map(|w| ascii_if(w, ascii(m, a[0]))) }),
     ("%byte-len", |m, a| Ok(W::uint(sym(m, a[0])?.len() as u64))),
@@ -116,7 +116,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-ask", |m, a| Ok(super::sys::yes(super::native::ask(sym(m, a[0])?)))),
     ("%sys-asked", super::sys::asked),
     ("%sys-told", |_, _| Ok(W::uint(super::native::told().unwrap_or(1)))),
-    ("%sys-keep", |m, a| { m.keep_str(sym(m, a[0])?, W::ptr(int(m, a[1])? as u64)); Ok(a[0]) }),
+    ("%sys-keep", |m, a| { keep(m, a[0], a[1]); Ok(a[0]) }),
     ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
     ("%sys-call", |m, a| super::sys::call(m, a)),
     ("%clock", |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
@@ -129,7 +129,8 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%addr", |_, a| Ok(W::uint(a[0].payload()))),
     ("%state", |m, _| Ok(W::uint(m.state_addr()))),
     ("%madvise", |m, a| {
-        unsafe { libc::madvise(addr(m, a[0])? as *mut libc::c_void, addr(m, a[1])? as usize, libc::MADV_DONTNEED) };
+        let n = int(m, a[1])?; // a length below zero fills the pages in one call: MADV_POPULATE_WRITE
+        unsafe { libc::madvise(addr(m, a[0])? as *mut libc::c_void, n.unsigned_abs() as usize, if n < 0 { 23 } else { libc::MADV_DONTNEED }) };
         Ok(W::ZERO)
     }),
 ];
@@ -189,6 +190,8 @@ fn kind(m: &Mem, w: W) -> usize {
         }
     }
 }
+
+pub fn keep(m: &Mem, text: W, at: W) { if let (Some(t), Some(at)) = (super::name(text), super::int(at)) { m.keep_str(Box::leak(t.as_bytes().into()), W::ptr(at as u64)) } }
 
 fn digits(m: &Mem, n: i64) -> Result<W, Fault> {
     let (mut text, mut at, mut left) = ([b'-'; 20], 20, n.unsigned_abs());

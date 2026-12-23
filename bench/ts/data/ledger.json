@@ -1,0 +1,642 @@
+[
+ {
+  "id": "T0",
+  "date": "2026-01-01",
+  "entries": [
+   {
+    "account": "liabilities:tax",
+    "side": "debit",
+    "cents": 5595
+   },
+   {
+    "account": "assets:bank",
+    "side": "credit",
+    "cents": 5595
+   }
+  ]
+ },
+ {
+  "id": "T1",
+  "date": "2026-01-02",
+  "entries": [
+   {
+    "account": "liabilities:tax",
+    "side": "debit",
+    "cents": 73499
+   },
+   {
+    "account": "expenses:rent",
+    "side": "credit",
+    "cents": 73499
+   }
+  ]
+ },
+ {
+  "id": "T2",
+  "date": "2026-01-03",
+  "entries": [
+   {
+    "account": "expenses:tools",
+    "side": "debit",
+    "cents": 26242
+   },
+   {
+    "account": "expenses:rent",
+    "side": "credit",
+    "cents": 26242
+   }
+  ]
+ },
+ {
+  "id": "T3",
+  "date": "2026-01-04",
+  "entries": [
+   {
+    "account": "expenses:rent",
+    "side": "debit",
+    "cents": 54954
+   },
+   {
+    "account": "liabilities:tax",
+    "side": "credit",
+    "cents": 54954
+   }
+  ]
+ },
+ {
+  "id": "T4",
+  "date": "2026-01-05",
+  "entries": [
+   {
+    "account": "liabilities:tax",
+    "side": "debit",
+    "cents": 31403
+   },
+   {
+    "account": "expenses:rent",
+    "side": "credit",
+    "cents": 31403
+   }
+  ]
+ },
+ {
+  "id": "T5",
+  "date": "2026-01-06",
+  "entries": [
+   {
+    "account": "assets:bank",
+    "side": "debit",
+    "cents": 25163
+   },
+   {
+    "account": "income:sales",
+    "side": "credit",
+    "cents": 25163
+   }
+  ]
+ },
+ {
+  "id": "T6",
+  "date": "2026-01-07",
+  "entries": [
+   {
+    "account": "expenses:tools",
+    "side": "debit",
+    "cents": 64341
+   },
+   {
+    "account": "expenses:rent",
+    "side": "credit",
+    "cents": 64341
+   }
+  ]
+ },
+ {
+  "id": "T7",
+  "date": "2026-01-08",
+  "entries": [
+   {
+    "account": "assets:bank",
+    "side": "debit",
+    "cents": 74503
+   },
+   {
+    "account": "expenses:rent",
+    "side": "credit",
+    "cents": 74503
+   }
+  ]
+ },
+ {
+  "id": "T8",
+  "date": "2026-01-09",
+  "entries": [
+   {
+    "account": "expenses:tools",
+    "side": "debit",
+    "cents": 60829
+   },
+   {
+    "account": "assets:bank",
+    "side": "credit",
+    "cents": 60829
+   }
+  ]
+ },
+ {
+  "id": "T9",
+  "date": "2026-01-10",
+  "entries": [
+   {
+    "account": "assets:bank",
+    "side": "debit",
+    "cents": 76633
+   },
+   {
+    "account": "expenses:tools",
+    "side": "credit",
+    "cents": 76634
+   }
+  ]
+ },
+ {
+  "id": "T10",
+  "date": "2026-01-11",
+  "entries": [
+   {
+    "account": "income:sales",
+    "side": "debit",
+    "cents": 80493
+   },
+   {
+    "account": "expenses:rent",
+    "side": "credit",
+    "cents": 80493
+   }
+  ]
+ },
+ {
+  "id": "T11",
+  "date": "2026-01-12",
+  "entries": [
+   {
+    "account": "liabilities:tax",
+    "side": "debit",
+    "cents": 12174
+   },
+   {
+    "account": "expenses:tools",
+    "side": "credit",
+    "cents": 12174
+   }
+  ]
+ },
+ {
+  "id": "T12",
+  "date": "2026-01-13",
+  "entries": [
+   {
+    "account": "liabilities:tax",
+    "side": "debit",
+    "cents": 73982
+   },
+   {
+    "account": "income:sales",
+    "side": "credit",
+    "cents": 73982
+   }
+  ]
+ },
+ {
+  "id": "T13",
+  "date": "2026-01-14",
+  "entries": [
+   {
+    "account": "expenses:tools",
+    "side": "debit",
+    "cents": 57251
+   },
+   {
+    "account": "liabilities:tax",
+    "side": "credit",
+    "cents": 57251
+   }
+  ]
+ },
+ {
+  "id": "T14",
+  "date": "2026-01-15",
+  "entries": [
+   {
+    "account": "liabilities:tax",
+    "side": "debit",
+    "cents": 33711
+   },
+   {
+    "account": "expenses:tools",
+    "side": "credit",
+    "cents": 33711
+   }
+  ]
+ },
+ {
+  "id": "T15",
+  "date": "2026-01-16",
+  "entries": [
+   {
+    "account": "income:sales",
+    "side": "debit",
+    "cents": 1292
+   },
+   {
+    "account": "expenses:tools",
+    "side": "credit",
+    "cents": 1292
+   }
+  ]
+ },
+ {
+  "id": "T16",
+  "date": "2026-01-17",
+  "entries": [
+   {
+    "account": "expenses:tools",
+    "side": "debit",
+    "cents": 12929
+   },
+   {
+    "account": "liabilities:tax",
+    "side": "credit",
+    "cents": 12929
+   }
+  ]
+ },
+ {
+  "id": "T17",
+  "date": "2026-01-18",
+  "entries": [
+   {
+    "account": "expenses:rent",
+    "side": "debit",
+    "cents": 62533
+   },
+   {
+    "account": "liabilities:tax",
+    "side": "credit",
+    "cents": 62533
+   }
+  ]
+ },
+ {
+  "id": "T18",
+  "date": "2026-01-19",
+  "entries": [
+   {
+    "account": "assets:bank",
+    "side": "debit",
+    "cents": 55884
+   },
+   {
+    "account": "expenses:tools",
+    "side": "credit",
+    "cents": 55884
+   }
+  ]
+ },
+ {
+  "id": "T19",
+  "date": "2026-01-20",
+  "entries": [
+   {
+    "account": "liabilities:tax",
+    "side": "debit",
+    "cents": 76158
+   },
+   {
+    "account": "income:sales",
+    "side": "credit",
+    "cents": 76158
+   }
+  ]
+ },
+ {
+  "id": "T20",
+  "date": "2026-01-21",
+  "entries": [
+   {
+    "account": "assets:bank",
+    "side": "debit",
+    "cents": -5
+   },
+   {
+    "account": "income:sales",
+    "side": "credit",
+    "cents": -5
+   }
+  ]
+ },
+ {
+  "id": "T21",
+  "date": "2026-01-22",
+  "entries": [
+   {
+    "account": "income:sales",
+    "side": "debit",
+    "cents": 77221
+   },
+   {
+    "account": "expenses:rent",
+    "side": "credit",
+    "cents": 77221
+   }
+  ]
+ },
+ {
+  "id": "T22",
+  "date": "2026-01-23",
+  "entries": [
+   {
+    "account": "expenses:tools",
+    "side": "debit",
+    "cents": 35866
+   },
+   {
+    "account": "assets:bank",
+    "side": "credit",
+    "cents": 35866
+   }
+  ]
+ },
+ {
+  "id": "T23",
+  "date": "2026-01-24",
+  "entries": [
+   {
+    "account": "expenses:rent",
+    "side": "debit",
+    "cents": 50987
+   },
+   {
+    "account": "assets:bank",
+    "side": "credit",
+    "cents": 50987
+   }
+  ]
+ },
+ {
+  "id": "T24",
+  "date": "2026-01-25",
+  "entries": [
+   {
+    "account": "expenses:tools",
+    "side": "debit",
+    "cents": 10493
+   },
+   {
+    "account": "liabilities:tax",
+    "side": "credit",
+    "cents": 10493
+   }
+  ]
+ },
+ {
+  "id": "T25",
+  "date": "2026-01-26",
+  "entries": [
+   {
+    "account": "expenses:tools",
+    "side": "debit",
+    "cents": 44654
+   },
+   {
+    "account": "assets:bank",
+    "side": "credit",
+    "cents": 44654
+   }
+  ]
+ },
+ {
+  "id": "T26",
+  "date": "2026-01-27",
+  "entries": [
+   {
+    "account": "income:sales",
+    "side": "debit",
+    "cents": 24378
+   },
+   {
+    "account": "liabilities:tax",
+    "side": "credit",
+    "cents": 24378
+   }
+  ]
+ },
+ {
+  "id": "T27",
+  "date": "2026-01-28",
+  "entries": [
+   {
+    "account": "assets:bank",
+    "side": "debit",
+    "cents": 12026
+   },
+   {
+    "account": "income:sales",
+    "side": "credit",
+    "cents": 12026
+   }
+  ]
+ },
+ {
+  "id": "T28",
+  "date": "2026-01-29",
+  "entries": [
+   {
+    "account": "expenses:rent",
+    "side": "debit",
+    "cents": 32519
+   },
+   {
+    "account": "liabilities:tax",
+    "side": "credit",
+    "cents": 32519
+   }
+  ]
+ },
+ {
+  "id": "T29",
+  "date": "2026-01-30",
+  "entries": [
+   {
+    "account": "assets:bank",
+    "side": "debit",
+    "cents": 73588
+   },
+   {
+    "account": "liabilities:tax",
+    "side": "credit",
+    "cents": 73588
+   }
+  ]
+ },
+ {
+  "id": "T30",
+  "date": "2026-01-31",
+  "entries": [
+   {
+    "account": "expenses:rent",
+    "side": "debit",
+    "cents": 67340
+   },
+   {
+    "account": "assets:bank",
+    "side": "credit",
+    "cents": 67340
+   }
+  ]
+ },
+ {
+  "id": "T31",
+  "date": "2026-02-01",
+  "entries": [
+   {
+    "account": "assets:bank",
+    "side": "debit",
+    "cents": 13959
+   },
+   {
+    "account": "liabilities:tax",
+    "side": "credit",
+    "cents": 13959
+   }
+  ]
+ },
+ {
+  "id": "T32",
+  "date": "2026-02-02",
+  "entries": [
+   {
+    "account": "expenses:tools",
+    "side": "debit",
+    "cents": 52018
+   },
+   {
+    "account": "expenses:rent",
+    "side": "credit",
+    "cents": 52018
+   }
+  ]
+ },
+ {
+  "id": "T33",
+  "date": "2026-02-03",
+  "entries": [
+   {
+    "account": "expenses:rent",
+    "side": "debit",
+    "cents": 83731
+   },
+   {
+    "account": "income:sales",
+    "side": "credit",
+    "cents": 83731
+   }
+  ]
+ },
+ {
+  "id": "T34",
+  "date": "2026-02-04",
+  "entries": [
+   {
+    "account": "expenses:tools",
+    "side": "debit",
+    "cents": 50258
+   },
+   {
+    "account": "liabilities:tax",
+    "side": "credit",
+    "cents": 50258
+   }
+  ]
+ },
+ {
+  "id": "T35",
+  "date": "2026-02-05",
+  "entries": [
+   {
+    "account": "income:sales",
+    "side": "debit",
+    "cents": 78349
+   },
+   {
+    "account": "liabilities:tax",
+    "side": "credit",
+    "cents": 78349
+   }
+  ]
+ },
+ {
+  "id": "T36",
+  "date": "2026-02-06",
+  "entries": [
+   {
+    "account": "liabilities:tax",
+    "side": "debit",
+    "cents": 13166
+   },
+   {
+    "account": "expenses:tools",
+    "side": "credit",
+    "cents": 13166
+   }
+  ]
+ },
+ {
+  "id": "T37",
+  "date": "2026-02-07",
+  "entries": [
+   {
+    "account": "expenses:rent",
+    "side": "debit",
+    "cents": 71579
+   },
+   {
+    "account": "assets:bank",
+    "side": "credit",
+    "cents": 71579
+   }
+  ]
+ },
+ {
+  "id": "T38",
+  "date": "2026-02-08",
+  "entries": [
+   {
+    "account": "assets:bank",
+    "side": "debit",
+    "cents": 69235
+   },
+   {
+    "account": "expenses:tools",
+    "side": "credit",
+    "cents": 69235
+   }
+  ]
+ },
+ {
+  "id": "T39",
+  "date": "2026-02-09",
+  "entries": [
+   {
+    "account": "expenses:rent",
+    "side": "debit",
+    "cents": 6533
+   },
+   {
+    "account": "assets:bank",
+    "side": "credit",
+    "cents": 6533
+   }
+  ]
+ }
+]
