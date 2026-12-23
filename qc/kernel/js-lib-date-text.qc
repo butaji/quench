@@ -67,11 +67,10 @@
     (if (if (%lt d 0) #t (%eq? n mx)) (%cons p (if (%eq? n 0) -1 acc))
         (date-num-go s (%add p 1) mx (%add n 1) (%add (%mul acc 10) d)))))
 (define (date-num s p mx) (date-num-go s p mx 0 0))
-(define (date-pow10 n) (if (%eq? n 0) 1 (%mul 10 (date-pow10 (%sub n 1)))))
 (define (date-frac-go s p k acc)
   (let ((d (date-digit-val (tcode s p))))
     (if (%lt d 0)
-        (%cons p (%mul acc (date-pow10 (%sub DT-MS-DIGITS (min-int k DT-MS-DIGITS)))))
+        (%cons p (%mul acc (big-ipow10 (%sub DT-MS-DIGITS (min-int k DT-MS-DIGITS)))))
         (date-frac-go s (%add p 1) (%add k 1) (if (%lt k DT-MS-DIGITS) (%add (%mul acc 10) d) acc)))))
 (define (date-frac s p) (date-frac-go s p 0 0))
 

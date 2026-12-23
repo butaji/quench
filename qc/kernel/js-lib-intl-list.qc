@@ -35,11 +35,11 @@
                (ListSlots (intl-rec-locale r) type style (lf-pattern (intl-rec-locale r) type style))))))
 (sig lf-pattern (-> (sym sym sym) (pair sym (pair sym (pair sym nil)))))
 (define (lf-pattern loc type style)
-  (let ((tbl (lf-table)) (lang (intl-head-or (intl-split loc) "")))
+  (let ((tbl (lf-table)) (lang (first-or (intl-split loc) "")))
     (tbl-get tbl (intl-join (list lang type style)) (tbl-get tbl (intl-join (list "en" type style)) (list ", " ", " ", ")))))
 
 (sig lf-this (-> (JSValue) JSObject))
-(define (lf-this this) (intl-this-of this (quote intl-listformat)))
+(define (lf-this this) (this-of-class this (quote intl-listformat)))
 (sig lf-format (-> (JSValue JSValue) sym))
 (define (lf-format this v)
   (lf-cat (map lf-value (lf-parts-of (lf-this this) v))))
@@ -91,4 +91,4 @@
            o)))
 
 (define (lf-cat strs) (%symbytes (lf-cat-go (rev strs) (quote ()))))
-(define (lf-cat-go rs acc) (if (%null? rs) acc (lf-cat-go (%cdr rs) (dur-back (%car rs) (%sub (%byte-len (%car rs)) 1) acc))))
+(define (lf-cat-go rs acc) (if (%null? rs) acc (lf-cat-go (%cdr rs) (codes-back (%car rs) (%sub (%byte-len (%car rs)) 1) acc))))
