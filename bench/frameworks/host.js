@@ -3,7 +3,7 @@ import { Buffer } from "buffer/";
 const G = globalThis;
 const later = (f, ...a) => { Promise.resolve().then(() => f(...a)); return 0; };
 G.Buffer = Buffer;
-G.process = { env: { NODE_ENV: "production" }, nextTick: later, version: "v22.0.0", versions: { node: "22.0.0" }, platform: "linux", argv: [], cwd: () => "/", on() {}, once() {}, emit() {}, emitWarning() {}, hrtime: Object.assign(() => [0, 0], { bigint: () => 0n }), stdout: { write() {} }, stderr: { write() {} }, exit: G.process && G.process.exit ? G.process.exit.bind(G.process) : () => {}, memoryUsage: () => ({}), pid: 1 };
+G.process = G.own && G.process || { env: { NODE_ENV: "production" }, nextTick: later, version: "v22.0.0", versions: { node: "22.0.0" }, platform: "linux", argv: [], cwd: () => "/", on() {}, once() {}, emit() {}, emitWarning() {}, hrtime: Object.assign(() => [0, 0], { bigint: () => 0n }), stdout: { write() {} }, stderr: { write() {} }, exit: G.process && G.process.exit ? G.process.exit.bind(G.process) : () => {}, memoryUsage: () => ({}), pid: 1 };
 G.global = G; if (!G.crypto) G.crypto = { subtle: {}, getRandomValues: (a) => { for (let i = 0; i < a.length; i++) a[i] = Math.random() * 256; return a; }, randomUUID: () => "00000000-0000-4000-8000-000000000000" }; G.WebAssembly ??= {}; G.require = undefined;
 G.queueMicrotask = later; G.setImmediate = later; G.setTimeout = (f, ms, ...a) => ms ? { unref() {}, ref() {} } : later(f, ...a); G.clearTimeout = G.clearImmediate = G.clearInterval = () => {}; G.setInterval = () => ({ unref() {} });
 // V8's stack interface: a library asks for call sites and reads names off them; a runtime without it gets empty ones.
