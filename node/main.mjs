@@ -108,7 +108,7 @@ Error.stackTraceLimit = 10;
 Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace; let s = typeof prep === 'function' ? prep(o, Array(Error.stackTraceLimit).fill(site)) : undefined; Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= `${o.name ?? 'Error'}${o.message ? ': ' + o.message : ''}\n    at <anonymous>`, set: (v) => { s = v; }, configurable: true, enumerable: false }); };
 for (const g of ['console', 'performance', 'print', 'require']) delete globalThis[g];
 Object.defineProperty(globalThis, 'WebAssembly', { __proto__: null, value: (await import('./wasm.mjs')).default, writable: true, configurable: true });
-const process = N.process = Object.create(Object.create(Object.prototype, { constructor: { __proto__: null, value: { process() {} }.process, configurable: true, writable: true } }));
+const process = N.process = new (function process() {})();
 N.slurp = (f) => { const fd = N.sys('open', f, 0, 0); if (fd < 0) return fd; let b = new Uint8Array(16384), size = 0; for (let n; (n = N.sys('read', fd, b.subarray(size), b.length - size)) > 0;) { size += n; if (size === b.length) { const c = new Uint8Array(size * 4); c.set(b); b = c; } } N.sys('close', fd); return b.subarray(0, size); };
 for (const f of ['primordials', 'domexception', 'messageport']) compile('internal/per_context/' + f)(N.ex, P, N.privateSymbols, N.isolateSymbols);
 const start = (id) => compile('internal/' + id)(process, N.require, N.binding, P);
