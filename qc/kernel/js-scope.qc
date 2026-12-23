@@ -85,7 +85,7 @@
 (define (env-value env j) (if (%eq? j 0) (%car env) (env-value (%cdr env) (%sub j 1))))
 (define (cell-value r at) (if (%lt (ref-slot r) 0) (let ((j (ref-at r))) (fn (env) (env-value env j))) (fn (env) (at env))))
 (define (cx-var-at r k name sc strict soft)
-  (let* ((j (ref-at r)) (at (cell-ref r)) (put (if (%eq? k (quote entry)) entry-put-value box-put)) (rm (sc-realm sc))
+  (let* ((j (ref-at r)) (at (cell-ref r)) (w (if (%eq? k (quote entry)) 1 0)) (rm (sc-realm sc))
          (value (fn (env) (%load (at env) w))))
     (cond ((pair? k) (import-read k rm))
           ((%eq? k (quote let)) (fn (env) (let-read (at env))))
