@@ -339,7 +339,7 @@
                               (each (fn (end) (if (%sys-rename (%symcat tmp end) (%symcat path end)) 0 (fail (%symcat "cannot write " path)))) (if (if (%eq? (%kind world) (quote sym)) (not (%eq? world (quote host))) #f) (list ".map" ".links") (list ".map")))))))
 (define (LOWERER) (%seg-ask))
 (define (lowerer!)
-  (let ((path (cat (list (dir-of (EXE)) (LOWERER-PREFIX) (LOWERER) ".img"))))
+  (let ((path (cat (list (dir-of (EXE)) (LOWERER-PREFIX) (LOWERER) ".img"))) (z (keep-made "lower")))
     (if (< 0 (%sys-mtime path)) path
         (let* ((dir (dir-of (EXE)))
                (olds (keep (fn (n) (if (starts? (LOWERER-PREFIX) n) (ends? ".img" n) #f)) (map (fn (n) (%sys-text n)) (as-list (%sys-list dir)))))
