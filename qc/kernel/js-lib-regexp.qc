@@ -28,7 +28,7 @@
 (define (rx-text-bytes s i) (let ((c (%symbyte s i))) (if (%lt c 0) (quote ()) (%cons c (rx-text-bytes s (%add i 1))))))
 (define (regexp-compile src fl)
   (let ((r (guarded (fn () (js-regex-parse src (rx-text-bytes fl 0))))))
-    (if (%eq? (%car r) (quote error)) (throw-syntax (%cdr r)) (let ((p (uni-bind (%cdr r)))) (re-prog (%car p) (%cdr p) (re-starts (%car p)))))))
+    (if (%eq? (%car r) (quote error)) (throw-syntax (%cdr r)) (let* ((got (%cdr r)) (n (uni-bind (%car got)))) (re-prog n (%cdr got) (re-starts n))))))
 (define (regexp-make proto src fl cell) (regexp-of proto src fl cell (regexp-compile src fl)))
 (define (regexp-of proto src fl cell prog)
   (let ((o (mkobj proto (quote regexp) (RxData prog src fl (rx-bits-of (rx-text-bytes fl 0) 0) 1 cell EMPTY EMPTY))))
