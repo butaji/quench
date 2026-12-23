@@ -102,7 +102,8 @@
 (define (hexs n) (let ((k (int-in n))) (if (< k 16) (text (list (hex-digit k))) (%symcat (hexs (/ k 16)) (text (list (hex-digit (%rem k 16))))))))
 (define (hex-digit d) (if (< d 10) (+ 48 d) (+ 87 d)))
 (define (le-word s at) (let loop ((i 7) (acc 0)) (if (< i 0) acc (loop (- i 1) (+ (* 256 acc) (%symbyte s (+ at i)))))))
-(define (place-of img) (let ((s (read-text img))) (list (le-word s 48) (page-end (+ 72 (* 2 (le-word s 32)))) img)))
+(define (code-base s) (le-word s 40))
+(define (place-of img) (let ((s (read-text img))) (list (code-base s) (page-end 88) img)))
 (define (page-end n) (* 4096 (/ (+ n 4095) 4096)))
 (define (place-at a places) (last-place (int-in a) (list 0 0 "") places))
 (define (last-place a best places) (if (%null? places) best (last-place a (if (< a (start-of (%car places))) best (%car places)) (%cdr places))))
@@ -272,7 +273,7 @@
     (if (%null? t) 0
         (say-line-table m hl (outside-calls vias (lines-file img)) (tally (map (fn (p) (%cons (%sys-text (kid p 0)) (int-in (kid p 1)))) (one-in (%sys-text t)))) (if (pair? names) (lines-of (read-text (%car names))) (quote ())) total))))
 (define (outside-calls vias lf)
-  (let* ((s (read-text (%slice lf 0 (- (%byte-len lf) 6)))) (lo (le-word s 48)) (hi (+ lo (le-word s 16))))
+  (let* ((s (read-text (%slice lf 0 (- (%byte-len lf) 6)))) (lo (code-base s)) (hi (+ lo (le-word s 16))))
     (keep (fn (w) (match w ((Via at _ to _) (if (< at lo) #f (if (< at hi) (if (< to lo) #t (not (< to hi))) #f))))) vias)))
 (define (line-at m lt i) (if (< i (int-in (%car m))) (int-in (tget lt (%sys-text (%load (%car (%cdr (%cdr (%cdr (%cdr m))))) i)))) 0))
 (define (place-index m x) (let ((a (%car (%cdr m))) (n (int-in (%car m)))) (if (if (< 0 n) (< x (vec-at a 0)) #t) n (below a x 0 n))))

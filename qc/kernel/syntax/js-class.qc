@@ -75,7 +75,7 @@
   (if (nm? t w) (cls-after-modifier? (nx t) w) 0))
 (define (cls-after-modifier? z w)
   (cond ((cls-mod-terminator? z) 0)
-        ((tk? z (quote *)) (if (if (%eq? w (quote static)) 1 (%eq? w (quote async))) 1 0))
+        ((tk? z (quote *)) (case w ((static async public private protected override) 1) (else 0)))
         ((if (%eq? w (quote async)) 1 (%eq? w (quote accessor))) (if (nl? z) 0 1))
         (else 1)))
 (define (cls-mod-terminator? z)

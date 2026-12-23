@@ -1,0 +1,64 @@
+{
+ "doc": {
+  "name": "edge",
+  "limits": {
+   "rps": 50,
+   "burst": 100
+  },
+  "regions": [
+   "fra",
+   "iad"
+  ],
+  "a/b": 1
+ },
+ "patches": [
+  [
+   {
+    "op": "replace",
+    "path": "/limits/rps",
+    "value": 80
+   },
+   {
+    "op": "add",
+    "path": "/regions/-",
+    "value": "sin"
+   }
+  ],
+  [
+   {
+    "op": "test",
+    "path": "/name",
+    "value": "edge"
+   },
+   {
+    "op": "remove",
+    "path": "/regions/0"
+   },
+   {
+    "op": "copy",
+    "from": "/limits",
+    "path": "/old"
+   }
+  ],
+  [
+   {
+    "op": "move",
+    "from": "/a~1b",
+    "path": "/ab"
+   }
+  ],
+  [
+   {
+    "op": "test",
+    "path": "/name",
+    "value": "node"
+   }
+  ],
+  [
+   {
+    "op": "remove",
+    "path": "/limits/none"
+   }
+  ]
+ ]
+}

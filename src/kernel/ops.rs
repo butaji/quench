@@ -110,7 +110,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-lock", super::sys::lock),
     ("%sys-link", |_, a| super::native::link(&super::sys::arg(a, 0)).map_err(Fault::Error)),
     ("%sys-emit", |m, a| super::native::emit(m, a[0]).map_err(Fault::Error)),
-    ("%sys-keep", |m, a| { m.keep_str(a[0]); Ok(a[0]) }),
+    ("%sys-keep", |m, a| { m.keep_str(mem::str_bytes(a[0]), a[0]); Ok(a[0]) }),
     ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
     ("%sys-call", |m, a| super::sys::call(m, a)),
     ("%clock", |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
@@ -123,7 +123,8 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%addr", |_, a| Ok(W::uint(a[0].payload()))),
     ("%state", |m, _| Ok(W::uint(m.state_addr()))),
     ("%madvise", |m, a| {
-        unsafe { libc::madvise(addr(m, a[0])? as *mut libc::c_void, addr(m, a[1])? as usize, libc::MADV_DONTNEED) };
+        let n = int(m, a[1])?; // a length below zero fills the pages in one call: MADV_POPULATE_WRITE
+        unsafe { libc::madvise(addr(m, a[0])? as *mut libc::c_void, n.unsigned_abs() as usize, if n < 0 { 23 } else { libc::MADV_DONTNEED }) };
         Ok(W::ZERO)
     }),
 ];

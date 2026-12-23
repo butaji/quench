@@ -5,7 +5,7 @@
       ((lt) (sl-text s (sl-rules "lt") upper?))
       (else (if upper? (sp-upper s) (sp-lower s))))))
 (define sl-rules
-  (remember (fn (lang) (tbl-of (concat-map (fn (line) (sl-rows lang (ucd-cells line))) (ucd-lines "SpecialCasing.txt"))))))
+  (remember (fn (lang) (tbl-of (concat-map (fn (line) (sl-rows lang (ucd-cells line))) (ucd-lines (UCD-SPECIAL)))))))
 (define (sl-rows lang cells)
   (let ((when (tsplit (text-nth cells 4) " ")) (key (text-nth cells 0)))
     (if (%eq? (%car when) lang)
@@ -21,7 +21,7 @@
                    (sp-case-emit c rest before upper? acc))))))
 (define (sl-is-cap-i? c) (if (%eq? c 73) #t #f))
 (define (sl-is-dot-above? c) (if (%eq? c 775) #t #f))
-(define (sl-is-above-230? c) (if (%eq? (sp-nf-ccc c) 230) #t #f))
+(define (sl-is-above-230? c) (if (%eq? (ucd-ccc c) 230) #t #f))
 (define (sl-holds? when before rest)
   (case when
     ((After_I) (sl-next-is? before sl-is-cap-i?))
@@ -31,5 +31,5 @@
     (else #t)))
 (define (sl-next-is? cps test) (-> ((seq int) (-> (int) bool)) bool)
   (cond ((%null? cps) #f) ((test (%car cps)) #t)
-        ((case (sp-nf-ccc (%car cps)) ((0 230) #t) (else #f)) #f)
+        ((case (ucd-ccc (%car cps)) ((0 230) #t) (else #f)) #f)
         (else (sl-next-is? (%cdr cps) test))))
