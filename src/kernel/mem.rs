@@ -126,7 +126,7 @@ impl Mem {
         m.set_st(S_REFILL, W::NIL);
         m.set_st(S_OVERFLOW, W::NIL);
         unsafe { *(regs as *mut W).add(2) = W::NIL };
-        m.kinds = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(|k| m.static_str(k.as_bytes()));
+        m.kinds = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(|k| m.new_static_str(k.as_bytes()));
         m
     }
 
@@ -140,8 +140,9 @@ impl Mem {
         *self.pairs.borrow_mut().entry((a.0, d.0)).or_insert_with(|| { let w = self.alloc_static(K_PAIR, 2); set(w, PAIR_CAR, a); set(w, PAIR_CDR, d); w })
     }
     pub fn static_str(&self, bytes: &[u8]) -> W {
-        *self.strs.borrow_mut().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
+        *self.strs.borrow_mut().entry(bytes.to_vec()).or_insert_with(|| self.kinds.into_iter().find(|k| str_bytes(*k) == bytes).unwrap_or_else(|| self.new_static_str(bytes)))
     }
+    fn new_static_str(&self, bytes: &[u8]) -> W { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
     pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec(), w); }
 

@@ -128,7 +128,8 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%addr", |_, a| Ok(W::uint(a[0].payload()))),
     ("%state", |m, _| Ok(W::uint(m.state_addr()))),
     ("%madvise", |m, a| {
-        unsafe { libc::madvise(addr(m, a[0])? as *mut libc::c_void, addr(m, a[1])? as usize, libc::MADV_DONTNEED) };
+        let n = int(m, a[1])?; // a length below zero fills the pages in one call: MADV_POPULATE_WRITE
+        unsafe { libc::madvise(addr(m, a[0])? as *mut libc::c_void, n.unsigned_abs() as usize, if n < 0 { 23 } else { libc::MADV_DONTNEED }) };
         Ok(W::ZERO)
     }),
 ];
@@ -160,8 +161,10 @@ pub fn cell(m: &Mem, p: W, i: W) -> Result<usize, String> {
 
 fn pair(m: &Mem, w: W) -> Result<W, String> { if m.is(w, K_PAIR) { Ok(w) } else { Err(fault_text(const { layout("F-PAIR") }, w)) } }
 
+/// Bytes that hold the text of any number, so a number's text is one allocation.
+const NUMBER_TEXT: usize = 32;
 fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
-    let mut text = Vec::new();
+    let mut text = Vec::with_capacity(NUMBER_TEXT);
     for x in super::each(&mut w) {
         if m.is(x, K_STR) { text.extend_from_slice(mem::str_bytes(x)) } else { text.push(u8::try_from(int(m, x)?).map_err(|_| "symbol byte out of range")?) }
     }
