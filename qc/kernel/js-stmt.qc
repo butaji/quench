@@ -97,7 +97,7 @@
           (fn (env) (run (push-locals kinds env))))
         (fn (env) (let ((env2 (push-locals kinds env))) (begin (i env2) (loop-for t u b (if fresh (copy-frame env2 n env) env2) labels n fresh env)))))))
 (define (loop-capture-node? n)
-  (if (str-node? (%car n))
+  (if (tree-node? n)
       (let ((t (tag n))) (cond ((%eq? t (quote FuncExpr)) #t) ((%eq? t (quote FuncDecl)) #t) ((%eq? t (quote Arrow)) #t) ((%eq? t (quote Class)) #t) (else (direct-eval-node? n))))
       #f))
 (define (copy-frame e n outer) (if (%eq? n 0) outer (%cons (lcopy (%car e)) (copy-frame (%cdr e) (%sub n 1) outer))))

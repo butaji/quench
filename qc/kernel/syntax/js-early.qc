@@ -115,10 +115,6 @@
 (define (ee-lexical-stmt? x)
   (if (%eq? (tag-of x) (quote ClassDecl)) 1
       (if (%eq? (tag-of x) (quote VarDecl)) (if (%eq? (ee-sym (kid x 0)) (quote var)) 0 1) 0)))
-(define (ee-new-import? x)
-  (if (if (paren? x) 0 (node? x))
-      (if (%eq? (tag-of x) (quote ImportExpr)) 1 (if (%eq? (tag-of x) (quote Member)) (ee-new-import? (kid x 0)) 0))
-      0))
 (define (ee-iter? s) (if (node? s) (case (tag-of (ee-inner s)) ((While DoWhile For ForIn ForOf) 1) (else 0)) 0))
 (define (ee-modtag? t) (case t ((Import ExportNamed ExportDefault ExportAll ExportFrom) 1) (else 0)))
 (define (ee-sub s cx iffn)

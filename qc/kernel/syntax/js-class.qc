@@ -22,7 +22,7 @@
 (define (class-finish a name super ctor mems u)
   (let ((derived (if (%null? super) 0 1)))
     (if (cls-bad-members? mems ctor derived) (unexpected)
-        (nd (quote (str Class)) (list name super ctor mems (cls-privs mems) (text-in (tsrc u) a (tend u)))))))
+        (Class name super ctor mems (cls-privs mems) (text-in (tsrc u) a (tend u))))))
 (define (cls-reserved-name? name)
   (if (%null? name) 0
       (case (%symbytes (%cdr name)) ((yield let static implements interface package private protected public) 1) (else 0))))
@@ -47,7 +47,7 @@
       (class-member-rest cx z (if dec a (tstart z)) 1 count)))
 (define (static-block-member cx t)
   (let ((r (block-body (cx-on (cx-off cx (IN-GEN)) (%or (IN-FN) (IN-STATIC))) t)))
-    (%cons (nd (quote (str MemberDef)) (list (str-of (quote static-block)) (quote ()) (%car r) 1 0)) (%cdr r))))
+    (%cons (StaticBlock (str-of (quote static-block)) (quote ()) (%car r) 1 0) (%cdr r))))
 (define (class-member-rest cx t a static count)
   (let* ((async (cls-modifier? t (quote async))) (t1 (if async (nx t) t)) (gen (if (tk? t1 (quote *)) 1 0))
          (t2 (if gen (nx t1) t1)) (acc (if (if async 0 (if gen 0 1)) (cls-acc-word t2) 0)) (t3 (if acc (nx t2) t2)))
@@ -83,7 +83,7 @@
         (acc-check acc f)
         (cls-method-params-check f)
         (%cons (if ctor (%cons (quote ctor) f)
-                   (%cons (quote members) (list (nd (quote (str MemberDef)) (list (str-of (if acc acc (quote method))) (%car k) f static (%cdr k))))))
+                   (%cons (quote members) (list (MemberDef (str-of (if acc acc (quote method))) (%car k) f static (%cdr k)))))
                (%cdr r)))))
 (define (cls-method-ctor static async gen acc k)
   (let ((ctor (if static 0 (cls-named? k (quote constructor)))))
@@ -124,7 +124,7 @@
   (if (cls-field-bad? static async gen acc k) (unexpected)
       (let* ((r (cls-field-value cx t)) (z (semi (%cdr r))))
         (%cons (if auto (cls-auto (%car k) (%cdr k) (%car r) static count)
-                   (%cons (quote members) (list (nd (quote (str MemberDef)) (list (str-of (quote field)) (%car k) (%car r) static (%cdr k))))))
+                   (%cons (quote members) (list (MemberDef (str-of (quote field)) (%car k) (%car r) static (%cdr k)))))
                z))))
 (define (cls-field-bad? static async gen acc k)
   (if (if async 1 (if gen 1 (if acc 1 0))) 1
@@ -136,17 +136,17 @@
       (%cons (quote ()) t)))
 (define (cls-auto key kk v static count)
   (let ((slot (str-of (%symcat (quote %accessor) (%symcat (tk1 58) (int-text count))))))
-    (let ((mem (n3 (quote (str Member)) (n0 (quote (str This))) slot 2)))
+    (let ((mem (Member (This) slot 2 0)))
       (%cons (quote members)
-             (list (nd (quote (str MemberDef)) (list (str-of (quote field)) slot v static 2))
-                   (nd (quote (str MemberDef)) (list (str-of (quote get)) key
-                                               (nd (quote (str FuncExpr)) (list (quote ()) (quote ()) (list (n1 (quote (str Return)) mem)) 0 0))
-                                               static kk))
-                   (nd (quote (str MemberDef)) (list (str-of (quote set)) key
-                                               (nd (quote (str FuncExpr)) (list (quote ()) (list (str-of (quote value)))
-                                                                          (list (n1 (quote (str ExprStmt)) (n3 (quote (str Assign)) (str-of (quote =)) mem (n1 (quote (str Ident)) (str-of (quote value))))))
-                                                                          0 0))
-                                               static kk)))))))
+             (list (MemberDef (str-of (quote field)) slot v static 2)
+                   (MemberDef (str-of (quote get)) key
+                                               (FuncExpr (quote ()) (quote ()) (list (Return mem)) 0 0 (quote ()) 0)
+                                               static kk)
+                   (MemberDef (str-of (quote set)) key
+                                               (FuncExpr (quote ()) (list (str-of (quote value)))
+                                                                          (list (ExprStmt (Assign (str-of (quote =)) mem (Ident (str-of (quote value)) 0) 0)))
+                                                                          0 0 (quote ()) 0)
+                                               static kk))))))
 (define (cls-privs ms) (cls-privs-go ms (quote ()) (quote ()) (tbl-new 0)))
 (define (cls-privs-go xs names slots seen)
   (if (%null? xs) (app (rev names) (rev slots))
@@ -177,9 +177,7 @@
 (define (cls-keys-bad? ms sp sc ar)
   (if (%null? ms) 0
       (if (if (%eq (kid (%car ms) 4) 1) (cls-bad? (kid (%car ms) 1) sp sc ar) 0) 1 (cls-keys-bad? (%cdr ms) sp sc ar))))
-(define (node-tagged? t)
-  (if (%null? t) 0
-      (if (%eq? (%kind (%car t)) (quote list)) (if (%null? (%car t)) 0 (%eq? (%car (%car t)) (quote str))) 0)))
+(define (node-tagged? t) (node? t))
 (define (cls-each xs sp sc ar)
   (if (%null? xs) 0
       (if (cls-bad? (%car xs) sp sc ar) 1 (cls-each (%cdr xs) sp sc ar))))
