@@ -406,6 +406,7 @@
       ((forms) (say (list (%sys-text (value-of (quote forms) (file-term! lang pre file args) 0)))))
       ((value) (show-value lang pre file args))
       ((image) (say (list (main-image (%sys-text lang)))))
+      ((at-once) (say (list (unit-compiler-image) "\n" (at-once-image))))
       ((lowered) (say (list (lowered-image (%sys-text lang)))))
       ((native) (say (list (native-image lang pre file args))))
       (else (fail (cat (list "no step " step)))))))
