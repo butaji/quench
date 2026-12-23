@@ -7,5 +7,4 @@
               (let ((tree (parse src file goal)))
                 (if (if (%eq? (%kind tree) (quote list)) (%eq? (%car tree) (quote error)) #f) (%cons (quote error) (%symcat "Uncaught SyntaxError: " (%sys-text (%cdr tree))))
                     (js-run-p ready (if (%null? policy) policy (heat-new (hot-compiler policy "x.js") policy)) parse tree file goal src))))))))
-(define (ran r) (if (%null? r) (%cons (quote error) "the program ran nothing: it returned no value") r))
 (let ((js-start (js-ready js-parser-fn))) (fn (start) (let ((p (linked-program))) (if (%eq? p "") (ran (quench-js js-start js-parser-fn)) (run-linked p)))))
