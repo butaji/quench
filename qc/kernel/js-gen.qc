@@ -4,6 +4,7 @@
 (data (AgentAsk list) ((Park = agpark) (rest reg (-> ((-> (JSValue) int)) any))) ((Pass = agyield) (rest n int)))
 (data (RawStep list) ((RawEnded = ok) (rest value JSValue)) ((RawFailed = error) (rest why (or JSValue (pair Mark JSValue)))) ((RawAsked = yield) (ask (or JSValue (pair Mark JSValue) AgentAsk)) (rest resume (-> ((pair sym JSValue)) RawStep))))
 (sig raises (-> () RawStep))
+(sig raises (-> (front) Script))
 (sig unmarked (-> ((or JSValue (pair Mark JSValue))) JSValue))
 (sig why-of (-> (RawStep) JSValue))
 (data GenState (GenState (status sym) (k (-> ((pair sym JSValue)) RawStep)) (queue (or sym AgQueue))))

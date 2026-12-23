@@ -10,6 +10,8 @@
         (CkAloneWrong (quote table-wrong.qc) "a table took a value of another type")
         (CkAloneWrong (quote int-gives-bool.qc) "a function declared int gave #t")
         (CkAlone (quote filled.qc))
+        (CkAlone (quote raises-part.qc))
+        (CkAloneWrong (quote raises-wrong.qc) "a function raised what its signature does not say")
         (CkAloneWrong (quote forgotten-field.qc) "a maker left a declared field out")
         (CkAloneWrong (quote forgotten-slot.qc) "a slot was read as text before it was filled")
         (CkAloneWrong (quote op-kinds.qc) "%symbytes took symbols")
