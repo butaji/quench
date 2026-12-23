@@ -175,7 +175,6 @@ const CODE_BASE: u64 = 0x5000_0000_0000;
 const HOST_BASES: [u64; 2] = [0x6000_0000_0000, 0x6400_0000_0000];
 const STATICS_AFTER: u64 = 0x0800_0000_0000;
 const MAGIC: &[u8; 8] = b"QKNATIV3";
-const ENTRIES: usize = 2;
 /// Header bytes: magic, then table, code length, static length, entry count, ops fingerprint, code address, static address, runtime key, heap length, line marks length, and the function to start with, 0 for the main entry.
 const HEAD: usize = 96;
 const PAGE: usize = crate::clif::code::PAGE;
@@ -241,7 +240,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     let at = m.static_next();
     let (_scratch, low) = lower_for(src, m.state_addr(), at, imports, by)?;
     let (mut map, mut rows, mut ids) = (String::new(), Vec::new(), Vec::new());
-    let code = crate::clif::image::emit(code_base as usize, ENTRIES, |arena| {
+    let code = crate::clif::image::emit(code_base as usize, |arena| {
         let placed = place(&m, &low, arena, Some(std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("qx-fn")))?;
         let linked = &placed.linked;
         map = placed.printed.iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
@@ -258,7 +257,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
             Ok(format!("({})", texts.join(" ")))
         }).collect::<Result<Vec<String>, String>>()?;
         ids = placed.ids.clone();
-        Ok(vec![placed.addr("main")?, placed.addr("kq.apply1")?])
+        Ok([placed.addr("main")?, placed.addr("kq.apply1")?])
     })?;
     let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
     let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
@@ -358,7 +357,7 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
         crate::clif::code::map_file(word(7) as usize, &span.file, span.at + st_at as u64, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((word(7) + statics_len).next_multiple_of(PAGE as u64));
     }
-    unsafe { crate::clif::image::start(arena, ENTRIES, shims().into_iter().map(|s| s.1)) }
+    unsafe { crate::clif::image::start(arena, shims().into_iter().map(|s| s.1)) }
 }
 
 #[inline(never)]
