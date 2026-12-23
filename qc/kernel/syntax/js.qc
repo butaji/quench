@@ -122,7 +122,7 @@
 (sig callers-in (-> (data) int))
 (define (callers-in es) (if (pair? es) (if (reads-callers? (%car es)) 1 (callers-in (%cdr es))) 0))
 (define (reads-callers? e)
-  (cond ((not (pair? e)) #f) ((%eq? (%car e) (quote Ident)) #f) ((%eq? (%car e) (quote Later)) (later-has? e "%callers")) ((%eq? (%car e) (quote str)) (any-text? (%cdr e))) (else (%eq? (callers-in e) 1))))
+  (cond ((not (pair? e)) #f) ((%eq? (%car e) (quote Ident)) #f) ((%eq? (%car e) (quote Later)) (later-has? (after-facts (%cdr e)) "%callers")) ((%eq? (%car e) (quote str)) (any-text? (%cdr e))) (else (%eq? (callers-in e) 1))))
 (define (any-text? xs) (if (pair? xs) (let ((s (%car xs))) (if (%eq? (%kind s) (quote sym)) (callers-name? s) #f)) #f))
 (define (callers-name? s) (if (names-in? s "caller" 0) #t (names-in? s "arguments" 0)))
 (sig names-in? (-> (sym sym int) truth))
