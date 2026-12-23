@@ -162,6 +162,7 @@
   (let* ((s (want-text xs 0 "string.gmatch" this)) (p (want-text xs 1 "string.gmatch" this)) (len (tlen s))
          (scan (Scan (- (start-pos (int-arg-or xs 2 1 "string.gmatch" this) len) 1) -1)))
     (list1 (fn (this ys) (gmatch-next s p len scan)))))
+(changes gmatch-next scan)
 (define (gmatch-next s p len scan)
   (let* ((at (%load scan 0)) (r (if (< len at) (quote ()) (found (pat-gmatch-next s p at (%load scan 1))))))
     (if (%null? r) (list1 r)
