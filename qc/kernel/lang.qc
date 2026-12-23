@@ -24,7 +24,7 @@
 
 (define (same? a b) (%eq (%addr a) (%addr b)))
 (data (Shape (made shape-node)) (Shape (count int) (key ShapeKey) (slot int) (flags int) (parent Shape) (next (or Shape nil)) (dict (or Dict nil)) (weak (or WeakTab nil)) (pair (or Getset nil)) (hash int) (lo (or Shape nil)) (hi (or Shape nil)) (names (or ShapeNames nil))))
-(data (ShapeNames (made names-block)) (ShapeNames (rest names (or Shape nil))))
+(data (ShapeNames (made names-block)) (ShapeNames (rest names Shape)))
 (data (WeakBody (made wt-blank)) (WeakBody (mode int) (rest items (or WeakItem nil))))
 (data (WeakTab (made wt-of)) (WeakTab (body WeakBody) (used int)))
 (data (Dict (made new-dict)) (Dict (keys Keys) (vals Vals) (used int) (far (or Avl nil)) (from int)))
@@ -35,7 +35,7 @@
 (sig shape-add (-> (Shape ShapeKey int (or Getset nil)) (or Shape nil)))
 (sig shape-replay (-> ((or Shape nil) (seq Shape) ShapeKey int (or Getset nil)) (or Shape nil)))
 (sig shape-line (-> (Shape (seq Shape)) (seq Shape)))
-(sig shape-for (-> (Shape int) Shape))
+(sig shape-of-key (-> (Shape ShapeKey) Shape))
 (define (obj-shape-put o s) (changes o) (%store o T-SHAPE s))
 (define (obj-slots-put o b) (changes o) (%store o T-SLOTS b))
 (define (slot-put b i v) (changes b) (%store b i v))
