@@ -1,66 +1,101 @@
 use std::cell::{Cell, RefCell};
 
-use super::mem::{self, CLO_CAPS, CLO_CODE, Fault, K_CLO, Mem, S_ALLOCATED, S_IN_REFILL, S_REFILL, S_REGS_TOP, W};
+use super::mem::{self, CLO_CAPS, CLO_CODE, Fault, K_CLO, K_PAIR, K_STR, Mem, S_ALLOCATED, S_IN_REFILL, S_REFILL, S_REGS_TOP, W};
 use super::ops::OPS;
-use super::{Name, Term, Value, lift, lower, show_w};
+use super::{items_to, name, show};
 
-enum N { K(W), L(usize), C(usize), Fail(Name), Fn(usize, Box<[N]>), If(Box<[N; 3]>), App(Box<[N]>), Op(usize, Box<[N]>),
+enum N { K(W), L(usize), C(usize), Fail(W), Fn(usize, Box<[N]>), If(Box<[N; 3]>), App(Box<[N]>), Op(usize, Box<[N]>),
     Let(usize, Box<[N]>, Box<[(usize, usize, usize)]>, Box<N>) }
 
 struct Code { params: usize, slots: usize, body: N }
-struct Scope { names: Vec<Name>, caps: Vec<Name>, slots: usize }
+struct Scope { names: Vec<W>, caps: Vec<W>, slots: usize }
 
-struct Comp<'m> { mem: &'m mut Mem, codes: Vec<Code>, scopes: Vec<Scope> }
+struct Comp<'m> { mem: &'m Mem, codes: Vec<Code>, scopes: Vec<Scope> }
 
+/// The walker reads QC forms straight from words: a name is one word per text, so a variable is found by its word.
 impl Comp<'_> {
-    fn var(&mut self, d: usize, x: &Name) -> Option<N> {
+    fn var(&mut self, d: usize, x: W) -> Option<N> {
         let s = &self.scopes[d];
-        if let Some(i) = s.names.iter().rposition(|n| n == x) { return Some(N::L(i)) }
-        if let Some(i) = s.caps.iter().position(|n| n == x) { return Some(N::C(i)) }
+        if let Some(i) = s.names.iter().rposition(|n| *n == x) { return Some(N::L(i)) }
+        if let Some(i) = s.caps.iter().position(|n| *n == x) { return Some(N::C(i)) }
         self.var(d.checked_sub(1)?, x)?;
         let s = &mut self.scopes[d];
-        s.caps.push(x.clone());
+        s.caps.push(x);
         Some(N::C(s.caps.len() - 1))
     }
 
-    fn func(&mut self, ps: &[Name], body: &Term) -> N {
+    fn func(&mut self, ps: &[W], body: W) -> Result<N, String> {
         self.scopes.push(Scope { names: ps.to_vec(), caps: Vec::new(), slots: ps.len() });
-        let body = self.term(body);
+        let body = self.term(body)?;
         let s = self.scopes.pop().expect("a scope per function");
         self.codes.push(Code { params: ps.len(), slots: s.slots, body });
-        let caps = s.caps.iter().map(|x| self.var(self.scopes.len() - 1, x).expect("a capture is bound outside")).collect();
-        N::Fn(self.codes.len() - 1, caps)
+        let caps = s.caps.iter().map(|&x| self.var(self.scopes.len() - 1, x).expect("a capture is bound outside")).collect();
+        Ok(N::Fn(self.codes.len() - 1, caps))
     }
 
-    fn terms(&mut self, ts: &[std::rc::Rc<Term>]) -> Box<[N]> { ts.iter().map(|t| self.term(t)).collect() }
+    fn terms(&mut self, ts: &[W]) -> Result<Box<[N]>, String> { ts.iter().map(|&t| self.term(t)).collect() }
 
-    fn term(&mut self, t: &Term) -> N {
-        match t {
-            Term::Lit(v) => N::K(lower(self.mem, v, &mut std::collections::HashMap::new())),
-            Term::Var(x) => self.var(self.scopes.len() - 1, x).unwrap_or_else(|| N::Fail(x.clone())),
-            Term::Fn(ps, b) => self.func(ps, b),
-            Term::If(c, a, b) => N::If(Box::new([self.term(c), self.term(a), self.term(b)])),
-            Term::App(ts) => N::App(self.terms(ts)),
-            Term::Op(i, ts) => N::Op(*i, self.terms(ts)),
-            Term::Let(xs, es, b) => {
-                let first = self.scopes.last().map_or(0, |s| s.names.len());
-                let s = self.scopes.last_mut().expect("a scope");
-                s.names.extend(xs.iter().cloned());
-                s.slots = s.slots.max(s.names.len());
-                let inits: Box<[N]> = es.iter().map(|e| self.term(e)).collect();
-                let mut patches = Vec::new();
-                for (i, e) in inits.iter().enumerate() {
-                    if let N::Fn(_, caps) = e {
-                        patches.extend(caps.iter().enumerate().filter_map(|(j, c)| match c { N::L(s) if (first..first + xs.len()).contains(s) => Some((i, j, *s)), _ => None }));
-                    }
-                }
-                let body = self.term(b);
-                self.scopes.last_mut().expect("a scope").names.truncate(first);
-                N::Let(first, inits, patches.into(), Box::new(body))
+    fn form(&self, xs: &[W]) -> W { xs.iter().rev().fold(W::NIL, |d, &a| self.mem.static_pair(a, d)) }
+    fn sym(&self, s: &str) -> W { self.mem.static_str(s.as_bytes()) }
+    fn fun(&self, x: &str, body: W) -> W { self.form(&[self.sym("fn"), self.form(&[self.sym(x)]), body]) }
+
+    fn term(&mut self, v: W) -> Result<N, String> {
+        if self.mem.is(v, K_STR) { return Ok(self.var(self.scopes.len() - 1, v).unwrap_or(N::Fail(v))) }
+        if !self.mem.is(v, K_PAIR) { return Ok(N::K(v)) }
+        let (form, tail) = items_to(v);
+        if tail != W::NIL { return Err("a form is a proper list".into()) }
+        match (name(form[0]), &form[1..]) {
+            (Some("fn"), &[ps, body]) => { let ps = names(ps, "the parameters are not a list")?; self.func(&ps, body) }
+            (Some("let"), &[binds, body]) => self.bind(binds, body),
+            (Some("if"), &[c, a, b]) => Ok(N::If(Box::new([self.term(c)?, self.term(a)?, self.term(b)?]))),
+            (Some("quote"), &[d]) => Ok(N::K(d)),
+            (Some("reset"), &[body]) => { let t = self.form(&[self.sym("%seg-run"), self.fun("%u", body)]); self.term(t) }
+            (Some("shift"), &[k, body]) if self.mem.is(k, K_STR) && uses(k, body) => {
+                let resume = self.fun("%v", self.form(&[self.sym("%seg-resume"), self.sym("%kont"), self.sym("%v")]));
+                let t = self.form(&[self.sym("%seg-suspend"), self.fun("%kont", self.form(&[self.sym("let"), self.form(&[self.form(&[k, resume])]), body]))]);
+                self.term(t)
             }
+            (Some("shift"), &[k, body]) if self.mem.is(k, K_STR) => { let t = self.form(&[self.sym("%seg-exit"), self.fun("%u", body)]); self.term(t) }
+            (Some(form @ ("fn" | "let" | "if" | "quote" | "reset" | "shift")), _) => Err(format!("malformed {form}")),
+            (Some(op), args) if op.starts_with('%') => {
+                let i = super::ops::find(op).ok_or_else(|| format!("unknown op {op}"))?;
+                let arity = OPS[i].1;
+                if arity != args.len() { return Err(format!("{op} takes {arity} operands, got {}", args.len())) }
+                Ok(N::Op(i, self.terms(args)?))
+            }
+            _ => Ok(N::App(self.terms(&form)?)),
         }
     }
+
+    fn bind(&mut self, binds: W, body: W) -> Result<N, String> {
+        let (pairs, tail) = items_to(binds);
+        if tail != W::NIL { return Err("malformed let".into()) }
+        let (xs, es): (Vec<W>, Vec<W>) = pairs.iter().map(|&p| match items_to(p) {
+            (b, W::NIL) if b.len() == 2 && self.mem.is(b[0], K_STR) => Ok((b[0], b[1])),
+            _ => Err(format!("malformed let binding {}", show(p))),
+        }).collect::<Result<Vec<_>, String>>()?.into_iter().unzip();
+        let first = self.scopes.last().map_or(0, |s| s.names.len());
+        let s = self.scopes.last_mut().expect("a scope");
+        s.names.extend(&xs);
+        s.slots = s.slots.max(s.names.len());
+        let inits = self.terms(&es)?;
+        let mut patches = Vec::new();
+        for (i, e) in inits.iter().enumerate() {
+            if let N::Fn(_, caps) = e {
+                patches.extend(caps.iter().enumerate().filter_map(|(j, c)| match c { N::L(s) if (first..first + xs.len()).contains(s) => Some((i, j, *s)), _ => None }));
+            }
+        }
+        let body = self.term(body)?;
+        self.scopes.last_mut().expect("a scope").names.truncate(first);
+        Ok(N::Let(first, inits, patches.into(), Box::new(body)))
+    }
 }
+
+fn names(ps: W, what: &str) -> Result<Vec<W>, String> {
+    match items_to(ps) { (xs, W::NIL) if xs.iter().all(|&x| name(x).is_some()) => Ok(xs), (_, W::NIL) => Err("parameter is not a symbol".into()), _ => Err(what.into()) }
+}
+
+fn uses(k: W, v: W) -> bool { v == k || super::pair(v) && (uses(k, mem::get(v, mem::PAIR_CAR)) || uses(k, mem::get(v, mem::PAIR_CDR))) }
 
 struct Prog { codes: Vec<Code> }
 
@@ -102,10 +137,10 @@ fn op(p: &Prog, m: &Mem, i: usize, at: *mut W, n: usize) -> Result<W, String> {
 
 fn enter(p: &Prog, m: &Mem, fb: *mut W, n: usize) -> Result<&'static Code, String> {
     let f = unsafe { *fb.sub(1) };
-    if !m.is(f, K_CLO) { return Err(format!("cannot apply {} to {n} operands", show_w(f))) }
+    if !m.is(f, K_CLO) { return Err(format!("cannot apply {} to {n} operands", show(f))) }
     let k = mem::get(f, CLO_CODE).payload() as usize;
     let code: &'static Code = unsafe { &*(&p.codes[k] as *const Code) };
-    if code.params != n { return Err(format!("cannot apply {} to {n} operands", show_w(f))) }
+    if code.params != n { return Err(format!("cannot apply {} to {n} operands", show(f))) }
     for i in n..code.slots { unsafe { *fb.add(i) = W::NIL } }
     set_top(m, unsafe { fb.add(code.slots) });
     Ok(code)
@@ -133,7 +168,7 @@ fn eval(p: &Prog, m: &Mem, mut n: &N, fb: *mut W, tail: bool) -> Result<W, Strin
         match n {
             N::K(w) => return Ok(*w),
             N::L(_) | N::C(_) => return Ok(at(n)),
-            N::Fail(x) => return Err(format!("unbound {x}")),
+            N::Fail(x) => return Err(format!("unbound {}", show(*x))),
             N::Fn(k, caps) => {
                 let c = alloc(p, m, 1 + caps.len())?;
                 mem::set(c, CLO_CODE, W::uint(*k as u64));
@@ -178,9 +213,9 @@ extern "C" fn apply1(f: u64, x: u64) -> u64 {
     r.unwrap_or_else(|e| { ERR.with(|s| *s.borrow_mut() = Some(e)); FAILED.set(true); W::NIL }).0
 }
 
-pub fn run(t: &Term, mut mem: Mem) -> Result<Value, String> {
-    let mut c = Comp { mem: &mut mem, codes: Vec::new(), scopes: vec![Scope { names: Vec::new(), caps: Vec::new(), slots: 0 }] };
-    let N::Fn(k, _) = c.func(&[], t) else { unreachable!("a program is a function") };
+pub fn run(form: W, mem: Mem, say: fn(W) -> String) -> Result<String, String> {
+    let mut c = Comp { mem: &mem, codes: Vec::new(), scopes: vec![Scope { names: Vec::new(), caps: Vec::new(), slots: 0 }] };
+    let N::Fn(k, _) = c.func(&[], form)? else { unreachable!("a program is a function") };
     let p = Prog { codes: c.codes };
     let saved = (CTX.replace((&p, &mem)), super::native::bind(&mem, apply1 as *const () as usize));
     let m = &mem;
@@ -193,5 +228,5 @@ pub fn run(t: &Term, mut mem: Mem) -> Result<Value, String> {
     CTX.set(saved.0);
     super::native::bind(saved.1.0, saved.1.1);
     super::ALLOCATED.set(m.st(S_ALLOCATED).payload());
-    r.map(lift)
+    r.map(say)
 }

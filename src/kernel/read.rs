@@ -1,27 +1,43 @@
 
-use super::{Value, intern, list};
+use super::mem::{self, K_BLOCK, K_INT64, K_PAIR, Mem, W};
 
-/// What a read form becomes: Values for the walker and qx, heap words for %sys-parse (sys.rs), from the one reader.
-pub trait Build {
-    type T;
-    fn atom(&mut self, a: Atom) -> Result<Self::T, String>;
-    fn list(&mut self, xs: Vec<Self::T>) -> Result<Self::T, String>;
-    fn block(&mut self, label: Option<u32>, xs: Vec<Self::T>) -> Result<Self::T, String>;
-    fn name<'a>(&'a self, x: &'a Self::T) -> Option<&'a str>;
-}
+/// The one reader places what it reads as words of M: in its static region (code and data that live as long as M), or in its
+/// heap (%sys-parse, kept values). Names are placed once each, so two equal names are one word.
+pub struct Words<'m> { pub m: &'m Mem, pub heap: bool, names: std::collections::HashMap<Vec<u8>, W>, labels: std::collections::HashMap<u32, W> }
 
 pub enum Atom<'a> { Sym(&'a str), Bytes(Vec<u8>), Int(i64), Float(f64), Bool(bool), Nil, Ref(u32) }
 
-struct Values;
-
-impl Build for Values {
-    type T = Value;
-    fn atom(&mut self, a: Atom) -> Result<Value, String> {
-        Ok(match a { Atom::Sym(s) => Value::Sym(intern(s)), Atom::Bytes(b) => Value::Bytes(std::rc::Rc::new(b)), Atom::Int(i) => Value::Int(i), Atom::Float(f) => Value::Float(f), Atom::Bool(b) => Value::Bool(b), Atom::Nil => Value::Nil, Atom::Ref(l) => Value::Ref(l) })
+impl Words<'_> {
+    fn cell(&self, kind: u64, size: usize) -> Result<W, String> {
+        if self.heap { self.m.alloc(kind, size).map_err(|_| "qc read: the form outgrew its reserve".to_string()) } else { Ok(self.m.alloc_static(kind, size)) }
     }
-    fn list(&mut self, xs: Vec<Value>) -> Result<Value, String> { Ok(list(xs)) }
-    fn block(&mut self, label: Option<u32>, xs: Vec<Value>) -> Result<Value, String> { Ok(Value::Block(label, std::rc::Rc::new(xs))) }
-    fn name<'a>(&'a self, x: &'a Value) -> Option<&'a str> { if let Value::Sym(s) = x { Some(s) } else { None } }
+    fn name_word(&mut self, b: &[u8]) -> Result<W, String> {
+        if !self.heap { return Ok(self.m.static_str(b)) }
+        if let Some(&w) = self.names.get(b) { return Ok(w) }
+        let w = self.m.alloc_str(b).map_err(|_| "qc read: the form outgrew its reserve".to_string())?;
+        self.names.insert(b.to_vec(), w);
+        Ok(w)
+    }
+    fn atom(&mut self, a: Atom) -> Result<W, String> {
+        Ok(match a {
+            Atom::Sym(s) => self.name_word(s.as_bytes())?,
+            Atom::Bytes(b) => self.name_word(&b)?,
+            Atom::Int(i) => match W::small(i) { Some(w) => w, None => { let w = self.cell(K_INT64, 1)?; mem::set(w, 1, W(i as u64)); w } },
+            Atom::Float(f) => W::float(f),
+            Atom::Bool(b) => if b { W::TRUE } else { W::FALSE },
+            Atom::Nil => W::NIL,
+            Atom::Ref(l) => self.labels.get(&l).copied().ok_or_else(|| format!("qc read: #{l}# before its block ends"))?,
+        })
+    }
+    fn list(&mut self, xs: Vec<W>) -> Result<W, String> {
+        xs.into_iter().rev().try_fold(W::NIL, |d, a| { let w = self.cell(K_PAIR, 2)?; mem::set(w, mem::PAIR_CAR, a); mem::set(w, mem::PAIR_CDR, d); Ok(w) })
+    }
+    fn block(&mut self, label: Option<u32>, xs: Vec<W>) -> Result<W, String> {
+        let w = self.cell(K_BLOCK, xs.len())?;
+        for (i, x) in xs.into_iter().enumerate() { mem::set(w, i + 1, x) }
+        if let Some(l) = label { self.labels.insert(l, w); }
+        Ok(w)
+    }
 }
 
 const DELIMITERS: &[u8] = b"()';\"`,";
@@ -49,18 +65,18 @@ impl Mode {
     }
 }
 
-struct Reader<'s, B> {
+struct Reader<'s, 'm> {
     src: &'s [u8],
     pos: usize,
     line: u32,
     mode: Mode,
-    b: B,
+    b: Words<'m>,
 }
 
-pub fn read_all(src: &[u8]) -> Result<Vec<Value>, String> { read_with(src, Values) }
-
-pub fn read_with<B: Build>(src: &[u8], b: B) -> Result<Vec<B::T>, String> {
-    let mut r = Reader { src, pos: 0, line: 1, mode: Mode::Code, b };
+/// Reads SRC as code (a string is (quote "s"), nil a name) or, with DATA, as data.
+pub fn read_into(m: &Mem, heap: bool, data: bool, src: &[u8]) -> Result<Vec<W>, String> {
+    let b = Words { m, heap, names: Default::default(), labels: Default::default() };
+    let mut r = Reader { src, pos: 0, line: 1, mode: if data { Mode::Data } else { Mode::Code }, b };
     let mut forms = Vec::new();
     while r.skip_blank() {
         forms.push(r.form()?);
@@ -76,7 +92,7 @@ fn arity(head: Option<&str>, n: usize, line: u32) -> Result<(), String> {
     }
 }
 
-impl<B: Build> Reader<'_, B> {
+impl Reader<'_, '_> {
     fn peek(&self) -> Option<u8> {
         self.src.get(self.pos).copied()
     }
@@ -103,7 +119,7 @@ impl<B: Build> Reader<'_, B> {
         false
     }
 
-    fn form(&mut self) -> Result<B::T, String> {
+    fn form(&mut self) -> Result<W, String> {
         match self.peek() {
             Some(b'(') => {
                 self.pos += 1;
@@ -146,7 +162,7 @@ impl<B: Build> Reader<'_, B> {
         }
     }
 
-    fn block(&mut self, label: Option<u32>) -> Result<B::T, String> {
+    fn block(&mut self, label: Option<u32>) -> Result<W, String> {
         self.pos += 2;
         let mut items = Vec::new();
         loop {
@@ -157,7 +173,7 @@ impl<B: Build> Reader<'_, B> {
         self.b.block(label, items)
     }
 
-    fn list(&mut self) -> Result<B::T, String> {
+    fn list(&mut self) -> Result<W, String> {
         let (outer, line) = (self.mode, self.line);
         let mut items = Vec::new();
         let result = loop {
@@ -166,13 +182,13 @@ impl<B: Build> Reader<'_, B> {
             }
             if self.peek() == Some(b')') {
                 self.pos += 1;
-                if outer == Mode::Code && let Err(e) = arity(items.first().and_then(|h| self.b.name(h)), items.len(), line) { break Err(e) }
+                if outer == Mode::Code && let Err(e) = arity(items.first().and_then(|h| super::name(*h)), items.len(), line) { break Err(e) }
                 break self.b.list(items);
             }
             match self.form() {
                 Ok(item) => {
                     if items.is_empty() {
-                        self.mode = outer.under(self.b.name(&item));
+                        self.mode = outer.under(super::name(item));
                     }
                     items.push(item);
                 }
@@ -218,7 +234,7 @@ impl<B: Build> Reader<'_, B> {
         })
     }
 
-    fn atom(&mut self) -> Result<B::T, String> {
+    fn atom(&mut self) -> Result<W, String> {
         let start = self.pos;
         while self.peek().is_some_and(|b| !b.is_ascii_whitespace() && !DELIMITERS.contains(&b)) {
             self.pos += 1;
