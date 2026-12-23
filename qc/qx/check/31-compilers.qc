@@ -71,7 +71,7 @@
 (define (compiler-laws)
   (let* ((b (comp-first)) (a (comp-anns b)) (g (comp-gen b a)) (m (comp-made a g)))
     (begin (drop-cogen g) (compiler-verdicts a g m))))
-(define (PRINTED) (quote (tests/js-forms.js tests/js-fixed-calls.js tests/js-same-values.js tests/js-callee-replacement.js tests/js-bounded-sum.js tests/lua-callable-meta.lua tests/lua-field-missing.lua tests/lua-while-order.lua tests/coroutine-init.lua tests/lua-loop-update.lua bench/awfy/list.lua)))
+(define (PRINTED) (quote (tests/js-forms.js tests/js-fixed-calls.js tests/js-same-values.js tests/js-callee-replacement.js tests/js-property-read.js tests/js-bounded-sum.js tests/lua-callable-meta.lua tests/lua-field-missing.lua tests/lua-while-order.lua tests/coroutine-init.lua tests/lua-loop-update.lua bench/awfy/list.lua)))
 (define (printed-laws)
   (let* ((n (len (PRINTED))) (rs (run-all (app (map (fn (f) (list (qx) (quote show) (quote value) f)) (PRINTED)) (map (fn (f) (list (qx) (quote show) (quote p1-value) f)) (PRINTED))))))
     (map (fn (p) (Law (cat (list (quote printed) (sp) (%car p))) (same-print (%car (%cdr p)) (%cdr (%cdr p)))))
