@@ -68,7 +68,7 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 | Lua | In the `quench` binary. 86 of 86 files of `tests/lua` pass |
 | JavaScript | Parsed by a QC grammar. In the `quench` binary. 54,111 of 54,111 files of test262 pass |
 | Node.js | Run `quench` under the name `node`. Node v22.24.0's own `lib/*.js` (`tests/node`), unchanged, on the bindings in [`node/`](node): about 3,300 lines. No TLS, RSA/EC keys, HTTP/2 or native addons; a `Worker` is a process, so it shares no memory |
-| `quench` (Lua) | 10.3 MB as `qx build` writes it (5.2 MB stripped), 5.1M instructions and 12.9 MB peak memory to start an empty script (commit 06511c8b83) |
+| `quench` (Lua) | 10.3 MB as `qx build` writes it (5.2 MB stripped) (commit 06511c8b83); 0.19M instructions and 2.9 MB peak memory to start an empty script (commit 370e9d483a) |
 | Speed | Lua on 13 AWFY programs, JIT on: 0.37 to 1.70 times the CPU time of `lua5.4`, geometric mean 0.83; best storage, queens and list, worst deltablue, cd and json. CPU of the program itself: the compiler beside it is not counted (best of 3 runs, commit ab2a49cad0) |
 | Code | Rust 2,553 lines, QC 44,597 lines, both shrinking to the limits |
 
