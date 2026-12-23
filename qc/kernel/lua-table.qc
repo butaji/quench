@@ -236,8 +236,6 @@
         ((fn? h) (mm-call h (quote __index) (list2 t k)))
         ((%le MAX-TAG-LOOP n) (lua-error (quote "'__index' chain too long; possibly a loop")))
         (else (index-loop h k NOSITE (%add n 1)))))
-(define (item-set t k v d) (-> (Value Value Value Site) Value) (changes t)
-  (if (if (in-items? t k) (not (%null? v)) #f) (item-put t k v) (set-index t k v d)))
 (define (set-index t k v d) (-> (Value Value Value Site) Value)
   (if (%null? v) (set-index-loop t k v d 0) (set-index-non-nil t k v d)))
 (define (set-index-non-nil t k v d) (-> (Value Value Value Site) Value) (changes t)
