@@ -104,7 +104,7 @@
          (wcl (gc-weak-clear 0 (%word (gc-weak-cnt)) ms lo fr lines e))
          (work (%mul (%sub (gc-st S-LIVE) dying) (gc-st S-PACE)))
          (floor (gc-st S-FLOOR))
-         (few (%mul 4 work))
+         (few (%add (%mul 4 work) SMALL-ROOM))
          (next (if (%lt work MIN-BUDGET) (if (%lt few MIN-BUDGET) few MIN-BUDGET) work))
          (sb (gc-set S-BUDGET (if (%lt next floor) floor next)))
          (rel (gc-release lo fr lines sb lo))
@@ -115,7 +115,7 @@
      (gc-set S-GCS (%add 1 (gc-st S-GCS))))))
 (gc-regs
  (fn (rl rt top lo fr lines e)
-   (let ((t (gc-words rl (%sub rt 8) top lo fr lines e)) (sz (gc-set S-LIVE (%add (gc-st S-LIVE) (%add (%sub rt rl) SEG-TOUCH)))) (pl (%word (%sub rl 16))))
+   (let ((t (gc-words rl (%sub rt 8) top lo fr lines e)) (pl (%word (%sub rl 16))))
      (if (%eq pl 0) t (gc-regs pl (%word (%sub rl 8)) t lo fr lines e)))))
 (gc-zero (fn (l end) (if (%lt l end) (let ((y (%poke l 0)) (z (gc-raw l))) (gc-fill l end (%peek l))) 0)))
 (gc-fill (fn (l end w) (if (%lt l end) (let ((a (%poke l w)) (b (%poke (%add l 8) w)) (c (%poke (%add l 16) w)) (d (%poke (%add l 24) w))) (gc-fill (%add l 32) end w)) 0)))
