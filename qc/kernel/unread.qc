@@ -97,5 +97,5 @@
   (if (sym? b) (names-put (quote ()) b (stored-now (if (quiet? v) (found-at kn b) (quote ())) k (if (atom? v) v x))) (quote ())))
 (define (quiet? e)
   (cond ((not (pair? e)) #t) ((%eq? (%car e) (quote quote)) #t) ((%eq? (%car e) (quote fn)) #t) ((%eq? (%car e) (quote let)) #f) ((%eq? (%car e) (quote shift)) #f)
-        ((if (pure-op? e) #t (if (reads-slot? (%car e)) #t (case (%car e) ((%alloc if) #t) (else #f)))) (all? quiet? (%cdr e))) (else #f)))
+        ((if (pure-op? e) #t (if (reads-slot? (%car e)) #t (case (%car e) ((%alloc if %as-block %head) #t) (else #f)))) (all? quiet? (%cdr e))) (else #f)))
 (define (quiet-start? as) (if (pair? as) (if (%null? (%cdr as)) #t (if (quiet? (%car as)) (quiet-start? (%cdr as)) #f)) #t))
