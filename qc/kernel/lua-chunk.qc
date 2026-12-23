@@ -45,7 +45,7 @@
 (define (nth-or xs i d) (let ((v (nth xs i))) (if (%null? v) d v)))
 (define (no-value fname this) (-> (sym (seq Level)) never)
   (lua-raise (%symcat (frame-pos this 0) (%symcat (quote "bad argument #1 to '") (%symcat fname (quote "' (value expected)"))))))
-(define (fill-args! args) (-> ((seq sym)) Value) (let ((t (mktable))) (begin (fill-items t args 0) (set-own (%load (prog) S-G) (quote arg) t))))
+(define (fill-args! args) (-> ((seq sym)) Value) (let ((t (mktable))) (begin (fill-items t args) (set-own (%load (prog) S-G) (quote arg) t))))
 (define (fill-globals! st) (-> (LuaProgram) Value)
   (let ((g (%load st S-G)) (strs (string-table)) (loaded (%load st S-LOADED)) (pkg (%load st S-PKG)) (lib (make-lib st strs)))
     (begin (set-own (%load st S-TYPE-MTS) TM-STR (mk-table (list (%cons (quote __index) strs))))

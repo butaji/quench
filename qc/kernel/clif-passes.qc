@@ -135,8 +135,14 @@
     ((Shift _ _) (fail (quote not-after-rename)))))
 (define (if-split c a o) (-> (Expr Expr Expr) Expr)
   (match c
-    ((If p q r) (cond ((if (lit-is? r #f) (bare? o) #f) (if-split p (if-split q a o) o)) ((if (lit-is? q #t) (bare? a) #f) (if-split p a (if-split r a o))) (else (If c a o))))
+    ((If p q r) (cond ((room-pair? p q) (If c a o)) ((if (lit-is? r #f) (bare? o) #f) (if-split p (if-split q a o) o)) ((if (lit-is? q #t) (bare? a) #f) (if-split p a (if-split r a o))) (else (If c a o))))
     (else (If c a o))))
+(define (room-pair? p q) (-> (Expr Expr) truth)
+  (match p
+    ((Op o es) (if (if (%eq? o (quote %le)) (lit-is? (nth-expr es 0) #f) #f)
+      (match (nth-expr es 1) ((Name i) (match q ((Op l xs) (if (if (%eq? l (quote %lt)) (is-name? i (nth-expr xs 0)) #f) (op-is? (quote %len) (nth-expr xs 1)) #f)) (else #f))) (else #f)) #f))
+    (else #f)))
+(define (op-is? h e) (-> (sym Expr) truth) (match e ((Op o _) (%eq? o h)) (else #f)))
 (define (lit-is? e yes) (match e ((Lit v) (if yes (yes-lit? v) (false-lit? v))) (else #f)))
 (define (yes-lit? v) (match v ((Word-of x) (%eq? x (quote #t))) ((Number i) (%eq? i 1)) (else #f)))
 (define (plain? e) (match e ((Name _) #t) ((Lit _) #t) (else #f)))

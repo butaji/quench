@@ -431,7 +431,7 @@
 (define (cx-table-any is fs sc) (-> ((seq Expr) (seq Field) Scope) Code)
   (let ((items (cx-list is sc cxm)) (fields (cxfields fs sc)))
     (fn (env) (let ((t (mktable)) (vs (items env)))
-                (fill-items t vs 0) (fields t env) t))))
+                (fill-items t vs) (fields t env) t))))
 (define (cxfields fs sc) (-> ((seq Field) Scope) (-> (LuaTable Frame) int Answer))
   (if (%null? fs) (fn (t env) 0)
       (let ((f (cx-field (%car fs) sc)) (rest (cxfields (%cdr fs) sc)))
