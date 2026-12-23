@@ -82,7 +82,7 @@
 (define (calm? t)
   (cond ((not (pair? t)) #t) ((%eq? (%car t) (quote quote)) #t) ((%eq? (%car t) (quote fn)) #t)
         ((%eq? (%car t) (quote let)) (if (all? (fn (b) (calm? (cadr b))) (cadr t)) (calm? (caddr t)) #f))
-        ((case (%car t) ((%load %slot %len if same?) #t) (else (if (sym? (%car t)) (cr-plain? (%car t)) #f))) (all? calm? (%cdr t)))
+        ((case (%car t) ((%load %slot %len if same?) #t) (else (if (sym? (%car t)) (inert-op? (%car t)) #f))) (all? calm? (%cdr t)))
         (else #f)))
 
 (define (sn-walk st s env t)

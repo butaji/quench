@@ -19,3 +19,6 @@
   (if (pair? rows) (let ((r (%car rows))) (if (%eq? (kid r 5) (quote none)) (ops-making (%cdr rows)) (%cons (kid r 0) (ops-making (%cdr rows))))) (quote ())))
 (define (ops-that rows act) (map (fn (row) (%car row)) (keep (fn (row) (%eq? (kid row 4) act)) rows)))
 (define (total-on rows kind) (map (fn (row) (%car row)) (keep (fn (row) (if (%eq? (kid row 4) (quote total)) (%eq? (kid (kid row 2) 0) kind) #f)) rows)))
+(define PURE (ops-that OPS (quote total)))
+(define QUIET (ops-that OPS (quote quiet)))
+(define (inert-op? h) (if (mem? h PURE) #t (mem? h QUIET)))
