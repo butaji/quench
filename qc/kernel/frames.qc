@@ -84,4 +84,7 @@
     (let ((r (if (pair? s) (block-of cells (cadr s)) 0)))
       (if (if (block? r) (pair? s) #f) (let ((v (bound-loads cx cells (cadddr s) i stop))) (begin (fill-slot (slot-key (caddr s)) (stored-value x v (cadr s)) (%load r 2)) v))
           (bound-loads cx cells e i stop)))))
-(define (clean st t n) (if (%eq n 0) t (let ((t2 (simp-pass st (frames st t)))) (if (equal? t2 t) t (clean st t2 (%sub n 1))))))
+(define (clean st t n)
+  (if (%eq n 0) t
+      (let* ((f (confirmed st t (frames st t))) (t2 (confirmed st f (simp-pass st f)))) (if (equal? t2 t) t (clean st t2 (%sub n 1))))))
+(define (confirmed st t t2) (if (%null? ((%load st R-AGREE) st t t2)) t2 t))
