@@ -300,7 +300,9 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     let code = crate::clif::image::emit(code_base as usize, |arena| {
         let placed = place(&m, &low, arena, Some(std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("qx-fn")))?;
         let linked = &placed.linked;
-        map = placed.printed.iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
+        let mut printed: Vec<_> = placed.printed.iter().collect();
+        printed.sort_by_key(|f| linked.addr(f.1));
+        map = printed.into_iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
         rows = low.exports.iter().map(|&row| {
             let row = items(row);
             let addr = |s: String| low.syms.get(&s).ok_or_else(|| format!("clif: no address for {s}"));

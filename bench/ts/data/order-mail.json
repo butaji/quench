@@ -1,0 +1,96 @@
+{
+ "template": "Hello {{user.name}},\n{{#items}}\n- {{qty}} x {{name}} at {{price}}\n{{/items}}\n{{#gift}}With a gift note: {{gift}}\n{{/gift}}{{^gift}}No gift note.\n{{/gift}}{{& footer}}\n",
+ "orders": [
+  {
+   "user": {
+    "name": "Ada"
+   },
+   "items": [
+    {
+     "name": "Lamp",
+     "qty": 3,
+     "price": "269.00"
+    },
+    {
+     "name": "Lamp",
+     "qty": 3,
+     "price": "179.00"
+    },
+    {
+     "name": "Desk <oak>",
+     "qty": 1,
+     "price": "242.00"
+    }
+   ],
+   "gift": "Happy birthday",
+   "footer": "<hr>Thanks"
+  },
+  {
+   "user": {
+    "name": "Bo <b>"
+   },
+   "items": [
+    {
+     "name": "Shelf",
+     "qty": 1,
+     "price": "124.00"
+    }
+   ],
+   "gift": "",
+   "footer": "<hr>Thanks"
+  },
+  {
+   "user": {
+    "name": "Chen"
+   },
+   "items": [
+    {
+     "name": "Desk <oak>",
+     "qty": 3,
+     "price": "271.00"
+    },
+    {
+     "name": "Lamp",
+     "qty": 3,
+     "price": "280.00"
+    },
+    {
+     "name": "Chair & cushion",
+     "qty": 2,
+     "price": "83.00"
+    },
+    {
+     "name": "Chair & cushion",
+     "qty": 2,
+     "price": "33.00"
+    },
+    {
+     "name": "Desk <oak>",
+     "qty": 3,
+     "price": "48.00"
+    }
+   ],
+   "gift": false,
+   "footer": "<hr>Thanks"
+  },
+  {
+   "user": {
+    "name": "Dee"
+   },
+   "items": [
+    {
+     "name": "Chair & cushion",
+     "qty": 3,
+     "price": "282.00"
+    },
+    {
+     "name": "Lamp",
+     "qty": 1,
+     "price": "48.00"
+    }
+   ],
+   "gift": "For \"you\"",
+   "footer": "<hr>Thanks"
+  }
+ ]
+}

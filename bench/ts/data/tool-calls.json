@@ -1,0 +1,48 @@
+[
+ [
+  {
+   "id": "call_1",
+   "name": "convert",
+   "arguments": "{\"value\": 26.2, \"from\": \"mi\", \"to\": \"km\"}"
+  },
+  {
+   "id": "call_2",
+   "name": "remember",
+   "arguments": "{\"key\": \"race\", \"text\": \"Run a marathon in April\"}"
+  }
+ ],
+ [
+  {
+   "id": "call_3",
+   "name": "recall",
+   "arguments": "{\"query\": \"marathon\"}"
+  },
+  {
+   "id": "call_4",
+   "name": "convert",
+   "arguments": "{\"value\": \"3\", \"from\": \"m\", \"to\": \"ft\"}"
+  },
+  {
+   "id": "call_5",
+   "name": "launch",
+   "arguments": "{}"
+  }
+ ],
+ [
+  {
+   "id": "call_6",
+   "name": "rank",
+   "arguments": "{\"items\": [\"red shoe\", \"blue shoe size 9\", \"hat\"], \"query\": \"blue shoe\"}"
+  },
+  {
+   "id": "call_7",
+   "name": "convert",
+   "arguments": "{bad"
+  },
+  {
+   "id": "call_8",
+   "name": "convert",
+   "arguments": "{\"value\": 1, \"from\": \"m\", \"to\": \"parsec\"}"
+  }
+ ]
+]
