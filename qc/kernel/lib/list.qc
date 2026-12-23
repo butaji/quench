@@ -22,6 +22,8 @@
 (define (keep p xs) (if (pair? xs) (let ((x (%car xs))) (if (p x) (%cons x (keep p (%cdr xs))) (keep p (%cdr xs)))) (quote ())))
 (define (each f xs) (if (pair? xs) (begin (f (%car xs)) (each f (%cdr xs))) 0))
 (define (gather f xs acc) (if (pair? xs) (f (%car xs) (gather f (%cdr xs) acc)) acc))
+(define (map-on f xs s)
+  (if (pair? xs) (let* ((r (f (%car xs) s)) (rest (map-on f (%cdr xs) (%cdr r)))) (%cons (%cons (%car r) (%car rest)) (%cdr rest))) (%cons (quote ()) s)))
 (define (fold f acc xs) (if (pair? xs) (fold f (f (%car xs) acc) (%cdr xs)) acc))
 (define (any? p xs) (if (%null? xs) #f (if (p (%car xs)) #t (any? p (%cdr xs)))))
 (define (all? p xs) (if (%null? xs) #t (if (p (%car xs)) (all? p (%cdr xs)) #f)))
