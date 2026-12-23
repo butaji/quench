@@ -2,7 +2,7 @@
 (define (unit-compiler spec lower table names rows)
   (let ((links (links-of rows)))
     (fn (unit next)
-      (let ((code (spec table (map2 list2 names unit))))
+      (let ((code (fork-code (spec table (map2 list2 names unit)))))
         (if (refused? code (quote mix-error)) (quote ()) (entered lower (list (quote world) (rows-named links (names-in code (quote ())) (quote ())) code) next (next)))))))
 (define (refused? r why) (if (pair? r) (%eq? (%car r) why) #f))
 (define (entered lower program next at)
@@ -35,3 +35,4 @@
 (sig names-in (-> (data (seq sym)) (seq sym)))
 (define (names-in t acc)
   (cond ((sym? t) (%cons t acc)) ((not (pair? t)) acc) ((%eq? (%car t) (quote quote)) acc) (else (names-in (%cdr t) (names-in (%car t) acc)))))
+(define (fork-code code) (if (refused? code (quote mix-error)) code (forked code)))

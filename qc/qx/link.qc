@@ -172,7 +172,7 @@
     (memo (EXPANDED) (cat (list (%sys-text lang) "-unit-table." (itos (recipe-key (list root (table-maker)))) ".qc"))
           (fn (tmp path) (begin (image-apply "table-maker" (table-maker) (list (%cons root names) names) 7)
                                 (%sys-write tmp (%sys-show (value-of (quote bc) (quoted (kept 7)) 14))))))))
-(define (UNIT-MAKER) (ex-raw (in-roots (list "qc/kernel/lib/list.qc" "qc/kernel/hot.qc")) (quote (unit-compiler))))
+(define (UNIT-MAKER) (ex-raw (in-roots (list "qc/kernel/lib/list.qc" "qc/kernel/maps.qc" "qc/kernel/fork.qc" "qc/kernel/hot.qc")) (quote (unit-compiler))))
 (define (UNIT-PARTS) (list (UNIT-MAKER) (ex-raw (in-roots (SPEC-FILES)) (quote ((fn (table facts) (reset (spec table facts)))))) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote printer))) (quote (lower))))))
 (define (datum-of path) (one-in (cat (list "(quote " (read-text path) ")"))))
 (define APART 134217728)

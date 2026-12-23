@@ -342,6 +342,10 @@
 (define (self-on? sc) (match (facts-of sc) ((LuaFacts _ _ s _ _ _ _) s)))
 (define (registered? sc) (match (facts-of sc) ((LuaFacts _ _ _ r _ _ _) r)))
 (define (temps-on? sc) (match (facts-of sc) ((LuaFacts _ _ _ _ t _ _) t)))
+(sig heat-scope (-> (Scope Heat) Scope))
+(define (heat-scope sc heat)
+  (match sc ((Scope es root) (match root ((ChunkRoot fx strs names) (match fx
+    ((LuaFacts a b c d e f hot) (if (%null? hot) sc (Scope es (ChunkRoot (LuaFacts a b c d e f (%cons heat (%cdr hot))) strs names))))))))))
 (define (hot-of sc) (match (facts-of sc) ((LuaFacts _ _ _ _ _ _ hot) hot)))
 (define (stripped? sc) (match (facts-of sc) ((LuaFacts _ _ _ _ _ s _) s)))
 (define (plain? sc) (if (hooked? sc) #f (not (temps-on? sc))))
