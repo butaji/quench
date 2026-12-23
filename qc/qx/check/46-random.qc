@@ -107,7 +107,7 @@
           (else (list (Bad t "prints otherwise" want got))))))
 (define (unnamed s) (cond ((%eq? (%find s "error:quench: " 0) 0) (%slice s 14 (%byte-len s))) ((%eq? (%find s "error:qx: " 0) 0) (%slice s 10 (%byte-len s))) (else s)))
 (define (status-of r) (match r ((Ran s _ _ _ _) s)))
-(define (fault-kind s) (if (%eq? (%find s "timeout" 0) 0) "does not finish" (%slice s 0 (min-int 40 (%byte-len s)))))
+(define (fault-kind s) (if (%eq? (%find s "killed-" 0) 0) "does not finish" (%slice s 0 (min-int 40 (%byte-len s)))))
 (define (bad-tree b) (match b ((Bad t _ _ _) t)))
 (define (bad-why b) (match b ((Bad _ w _ _) w)))
 (define (shrunk g b until i)

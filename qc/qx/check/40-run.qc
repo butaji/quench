@@ -8,7 +8,7 @@
 (sig tally-at (-> ((seq int) int) int))
 (sig job-at (-> ((seq (seq (or sym int))) int) (seq (or sym int))))
 (define (passes? want got)
-  (if (%eq? want (quote ok)) (if (prefix? (bytes "error:") (bytes got)) #f (if (prefix? (bytes "(error . ") (bytes got)) #f (if (prefix? (bytes "timeout-after-ms-") (bytes got)) #f #t))) (%eq? got want)))
+  (if (%eq? want (quote ok)) (if (prefix? (bytes "error:") (bytes got)) #f (if (prefix? (bytes "(error . ") (bytes got)) #f (if (prefix? (bytes "killed-") (bytes got)) #f #t))) (%eq? got want)))
 (define (case-verdicts cell outs) (match cell ((Cell _ _ cases) (zip cases outs))))
 (define (split xs ns) (if (%null? ns) (quote ()) (%cons (take xs (%car ns)) (split (drop xs (%car ns)) (%cdr ns)))))
 (define (tally-at xs i) (if (%null? xs) 0 (if (= i 0) (%car xs) (tally-at (%cdr xs) (- i 1)))))

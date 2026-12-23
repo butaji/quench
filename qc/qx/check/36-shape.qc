@@ -30,7 +30,7 @@
   (let* ((parts (keep (fn (p) (not (%null? p))) (deal (shape-files ch) 4)))
          (rs (run-all (map (fn (fs) (app (list (qx) (quote check) (quote shape-form)) fs)) parts)))
          (lines (concat (map part-lines (zip (map (fn (fs) (first-or fs "")) parts) rs)))))
-    (app (copied-laws) (map (fn (rule) (shape-law lines rule)) (shape-rules)))))
+    (app (cell-laws) (map (fn (rule) (shape-law lines rule)) (shape-rules)))))
 (define (deal xs n) (deal-go xs (map (fn (i) (quote ())) (range 0 n))))
 (define (deal-go xs hs) (if (%null? xs) (map rev hs) (deal-go (%cdr xs) (deal-one (%car xs) hs))))
 (define (deal-one x hs) (if (%null? hs) hs (app (%cdr hs) (list (%cons x (%car hs))))))
