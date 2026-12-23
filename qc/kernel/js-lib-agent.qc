@@ -17,7 +17,6 @@
 (changes ag-set-waiters! w)
 (define (ag-set-waiters! w v) (begin (%store w (W-WAITERS) v) 0))
 (sig ag-now (-> () int))
-(sig at-expire (-> (World) int))
 (sig ag-ms (-> (JSValue) int))
 (sig ag-tick (-> (World) int))
 (sig ag-round (-> (World) int))

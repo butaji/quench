@@ -5,8 +5,6 @@
 (sig realm-globals! (-> (Realm) nil))
 (sig realm-host! (-> (Realm JSObject) nil))
 (sig run-jobs (-> (World) int))
-(sig unhandled-check (-> (World) int))
-(sig global-fn-check (-> ((seq sym) Scope Realm) int))
 (sig global-lex-check (-> ((seq Bind) Realm) int))
 (sig global-var-check (-> ((seq sym) Realm) int))
 (sig script-lex-clash? (-> (sym Realm) Truth))
