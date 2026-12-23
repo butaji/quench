@@ -30,7 +30,7 @@
   (let* ((hot (heated sc)) (was (hot-pace hot #t (quote ()))) (shell (cfn kind home params body expr? name sc)) (pace (hot-pace hot #f was)))
     (if (if (%null? hot) #t (%null? text)) (shell (quote ()))
         (match hot
-          ((Heated heat again) (if (%null? heat) (shell (quote ())) (shell (pace-set pace (warmed heat (shell (quote ())) (fn (a b c) (kept-none (fn-unit (node-find (fn (t) (%eq? (node-text t) text)) (again)) kind home name (cold-sc sc)))))))))
+          ((Heated heat again) (if (%null? heat) (shell (quote ())) (shell (pace-set pace (warmed heat (shell (quote ())) (fn (a b c) (kept-none (fn-unit (node-find (fn (t) (%eq? (node-text t) text)) (read-once heat again again)) kind home name (cold-sc sc)))))))))
           (else (shell (quote ())))))))
 (sig hot-pace (-> ((or ScopeItem nil) bool (or Pace nil)) (or Pace nil)))
 (define (hot-pace hot open? p)
@@ -44,7 +44,7 @@
 (sig heat-of (-> (Scope) (or Heat nil)))
 (define (heat-of sc) (let ((hot (heated sc))) (if (%null? hot) hot (match hot ((Heated heat _) heat) (else (quote ()))))))
 (sig again-of (-> (Scope) (seq Tree)))
-(define (again-of sc) (let ((hot (heated sc))) (if (%null? hot) hot (match hot ((Heated _ again) (again)) (else (quote ()))))))
+(define (again-of sc) (let ((hot (heated sc))) (if (%null? hot) hot (match hot ((Heated heat again) (if (%null? heat) (quote ()) (read-once heat again again))) (else (quote ()))))))
 (data (SpotHeld bare) (SpotHeldEnv (v Env)))
 (data (LoopFrame bare) (LoopFrameOf (v Env)))
 (sig loop-spot (-> (Heat Tree Scope (seq sym)) Spot))
