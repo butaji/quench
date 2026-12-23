@@ -351,7 +351,7 @@
 (define (parsing p f)
   (list (quote let) (list (list (quote p) p))
     (list (quote let) (quote ((s (%sys-text (%sys-read (%car (%sys-args))))))) (list f (quote s) (quote s) (quote (if (%null? (%cdr (%sys-args))) (quote script) (quote module)))))))
-(define (applied-to-input f) (list (quote let) (list (list (quote f) f)) (quote (%sys-show (f (%car (%sys-parse (%sys-read (%car (%sys-args))))))))))
+(define (applied-to-input f) (list (quote let) (list (list (quote f) f)) (quote (let ((run (fn (d) (if (%null? d) d (if (%eq? (%kind d) (quote list)) (%sys-show (f (%car d))) d))))) (run (%sys-parse (%sys-read (%car (%sys-args)))))))))
 (define (layout-fns) (map (fn (b) (list (%car b) (list (quote fn) (quote ()) (nth-of b 1)))) (forms-in "qc/kernel/layout.qc")))
 (define (TYPES-FILES) (quote ("qc/kernel/lib/list.qc" "qc/qx/copies.qc" "qc/qx/types.qc")))
 (define (types-tool) (types-image (quote ()) (quote types-of)))
