@@ -51,7 +51,7 @@
   (match (seg-run-rec) ((RunRec _ _ prim w rows) (RunRec realm caller prim w rows))))
 (define (seg-run-rec) (-> () RunRec) (%seg-ask))
 (define (cur-world) (-> () World) (match (seg-run-rec) ((RunRec _ _ _ w _) w)))
-(define (home-realm) (-> () Realm) (match (seg-run-rec) ((RunRec _ _ p _ _) p)))
+(define (home-realm) (-> () Realm) (run-prim (seg-run-rec)))
 (define (cur-realm) (-> () Realm) (match (seg-run-rec) ((RunRec r _ _ _ _) r)))
 (define (cur-caller) (-> () (or JSObject Sentinel)) (match (seg-run-rec) ((RunRec _ c _ _ _) c)))
 (define (with-realm r go) (%seg-bind (run-as r (cur-caller)) (fn (u) (go))))
