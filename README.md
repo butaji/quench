@@ -59,6 +59,7 @@ cargo build --release --bin qx --bin quench   # the Rust seed, once
 target/release/qx build                       # writes target/quench
 target/quench app.lua
 target/quench app.js
+target/quench --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```
 
 ## `qx`
