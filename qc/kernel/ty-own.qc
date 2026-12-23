@@ -16,7 +16,7 @@
 (define (parts-at t i) (let ((p (if (%lt i (%len t)) (%load t i) 0))) (if (%eq? (%kind p) (quote ptr)) p (Parts (quote ())))))
 (sig type-tabs (-> () TypeTabs))
 (define (type-tabs)
-  (let ((t (%alloc 11))) (let fill ((i 0)) (if (%lt i 11) (begin (%store t i (tab-new (if (%eq i NAMED) 1024 (if (%lt i MEMO) 256 64)))) (fill (%add i 1))) t))))
+  (let ((t (%alloc 13))) (let fill ((i 0)) (if (%lt i 13) (begin (%store t i (tab-new (if (%eq i NAMED) 1024 (if (%lt i MEMO) 256 64)))) (fill (%add i 1))) t))))
 (sig new-tally (-> () Tally))
 (define (new-tally)
   (Tally 0 0 (%alloc 1024) 0 (type-tabs) (quote ()) (Place (quote main) (quote start) 0 (Lit 0)) 0 (quote ()) 0 (quote ()) (tab-new 256) (tab-new 8192) (%alloc 65536) (%alloc 4096) (%alloc 4096) (quote start) (quote ()) (quote ()) (tab-new 1024) (quote ()) (quote ())))
@@ -40,7 +40,7 @@
             (link (fn (l u)
               (if (new-pair (pair-key l u))
                   (begin (match l ((Var i _ _ _ _) (up i u)) (else 0)) (match u ((Var i _ _ _ _) (if (shared-up? l u) 0 (low i l))) (else 0)) #f) #t)))
-            (group (fn () (let ((n (%add 1 (%load c C-GROUPS)))) (begin (%store c C-GROUPS n) (%store c C-STEPS 0) (%store c C-USED 0) (%store c C-PAIRS (%alloc 1024)) (clear MEMO) n)))))
+            (group (fn () (let ((n (%add 1 (%load c C-GROUPS)))) (begin (%store c C-GROUPS n) (%store c C-STEPS 0) (%store c C-USED 0) (%store c C-PAIRS (%alloc 1024)) (clear MEMO) (clear REGIONS) n)))))
         (let ((serve (fn (r) (match r
                 ((Done found) found)
                 ((Fresh k) (serve (k (next)))) ((NewVar n g d k) (serve (k (var n g d))))

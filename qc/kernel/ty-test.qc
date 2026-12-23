@@ -2,6 +2,7 @@
 (define (passed! st l t)
   (match l ((Union _ _ parts)
              (let ((ps (flat (all-of parts)))) (let ((qs (concat-map (fn (p) (passed! st p t)) ps))) (if (same-types? ps qs) (list1 l) qs))))
+           ((In i r x) (let ((qs (passed! st x t))) (cond ((%null? qs) qs) ((%null? (%cdr qs)) (list1 (in! st r (%car qs)))) (else (list1 (memo! st (%sub 0 i) (test-id t) (fn () (In (fresh) r (union! st (quote part) qs)))))))))
            (else (passed-one! st l t))))
 (sig same-types? (-> ((seq Type) (seq Type)) truth))
 (define (same-types? xs ys) (if (%null? xs) (%null? ys) (if (%null? ys) #f (if (%eq (id-of (%car xs)) (id-of (%car ys))) (same-types? (%cdr xs) (%cdr ys)) #f))))
