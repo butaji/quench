@@ -16,7 +16,7 @@
          (each (fn (b) (if (%eq? (base-name (bind-name b)) (form-top r)) (made-at! cx tops r (nth-fun (list (bind-body b)) (form-no r))) 0)) (top-binds u))
          0))
 (define (made-at! cx tops r f) (-> (PCx Marks data (seq Expr)) int)
-  (if (pair? f) (begin (made! (form-name r) (Made (free-p (%car f) (fn (x) (if (%eq (mark-of tops x 0) 1) 0 1))) (%car f))) 0) 0))
+  (if (pair? f) (begin (made! cx (form-name r) (Made (free-p (%car f) (fn (x) (if (%eq (mark-of tops x 0) 1) 0 1))) (%car f))) 0) 0))
 (define (form-top r) (-> (data) sym) (name-in-term (kid r 0)))
 (define (form-no r) (-> (data) int) (int-in-term (kid r 1)))
 (define (form-kids r) (-> (data) (seq data)) (let ((ks (all-kids r))) (if (pair? ks) (rest-of (rest-of ks)) (quote ()))))
