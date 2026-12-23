@@ -177,7 +177,7 @@
   (let ((o (%alloc O-WORDS)))
     (%store o T-SHAPE ROOT) (%store o 1 proto) (%store o 2 cls) (%store o 3 data)
     (%store o T-SLOTS NO-SLOTS) (%store o 5 0) (%store o 6 1) o))
-(define (plain-object-in r) (mkobj (%load r (R-OBJP)) (quote object) (quote ())))
+(define (plain-object-in r) (object-from (%load r (R-OBJP))))
 (define (plain-object) (plain-object-in (cur-realm)))
 (define (extensible? o) (%eq? (%and (%load o 6) 1) 1))
 (define (new-entry k v fl) (entry-of k v fl 0 (quote ())))

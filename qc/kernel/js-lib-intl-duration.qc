@@ -1,7 +1,6 @@
 (define (install-intl-duration r I)
-  (let* ((dfp (plain-object-in r)) (F (ctor I (quote DurationFormat) 0 dfp df-ctor)))
+  (let* ((dfp (%load r (R-DURFP))) (F (ctor I (quote DurationFormat) 0 dfp df-ctor)))
     (begin
-      (realm-keep! r (R-DURFP) dfp)
       (def-builtins F (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any (fn (t a b) (intl-supported-of (intl-avail) a b)))))
       (def-builtins dfp (list (bi1 (quote format) 1 this-any arg-any df-format)
                               (bi1 (quote formatToParts) 1 this-any arg-any df-format-to-parts)

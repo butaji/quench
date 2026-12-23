@@ -130,10 +130,9 @@
 (define (dtf-supported-of t a b) (intl-supported-of (intl-avail) a b))
 
 (define (install-intl-datetime r I F)
-  (let* ((P (plain-object-in r))
+  (let* ((P (%load r (R-DTFP)))
          (C (ctor I (quote DateTimeFormat) 0 P (dtf-row-ctor F P))))
     (begin
-      (realm-keep! r (R-DTFP) P)
       (def-data P SYM-TOSTRINGTAG "Intl.DateTimeFormat" 4)
       (def-accessor P (quote format) (native "get format" 0 (dtf-row-format F P)) (quote ()) 4)
       (def-builtins P (list (bi1 (quote formatToParts) 1 this-any arg-any (dtf-row-parts F P))
