@@ -29,9 +29,9 @@
 (sig warm-cfn (-> (sym sym (seq Tree) Tree Truth (or sym nil) Scope (or sym nil)) Routine))
 (define (warm-cfn kind home params body expr? name sc text)
   (let* ((hot (heated sc)) (was (hot-pace hot #t (quote ()))) (shell (cfn kind home params body expr? name sc)) (pace (hot-pace hot #f was)))
-    (if (if (%null? hot) #t (if (%null? text) #t (%lt UNIT-MOST (%byte-len text)))) (shell (quote ()))
+    (if (if (%null? hot) #t (%null? text)) (shell (quote ()))
         (match hot
-          ((Heated heat) (if (%null? heat) (shell (quote ())) (shell (pace-set pace (warmed heat (shell (quote ())) (fn (a b c) (kept-none (fn-unit (own-node text) kind home name (cold-sc sc)))))))))
+          ((Heated heat) (if (if (%null? heat) #t (%lt UNIT-MOST (%byte-len text))) (shell (quote ())) (shell (pace-set pace (warmed heat (shell (quote ())) (fn (a b c) (kept-none (fn-unit (own-node text) kind home name (cold-sc sc)))))))))
           (else (shell (quote ())))))))
 (sig hot-pace (-> ((or ScopeItem nil) bool (or Pace nil)) (or Pace nil)))
 (define (hot-pace hot open? p)
