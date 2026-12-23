@@ -1,0 +1,5 @@
+(define (blank n) (%alloc n))
+(sig texts (-> (int) (seq (seq sym))))
+(define (texts n) (let ((b (blank n))) (begin (%store b 1 (quote (a))) (list (%load b 0)))))
+(define (main n) (texts 3))
+(main 1)

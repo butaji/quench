@@ -12,10 +12,9 @@
 (sig seg-iter-next (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue))
 
 (define (install-intl-segmenter r I)
-  (let* ((sp (plain-object-in r)) (segsp (plain-object-in r)) (itp (mkobj (%load r (R-ITERP)) (quote object) (quote ())))
+  (let* ((sp (%load r (R-SEGP))) (segsp (plain-object-in r)) (itp (mkobj (%load r (R-ITERP)) (quote object) (quote ())))
          (C (ctor I (quote Segmenter) 0 sp seg-ctor)))
     (begin
-      (realm-keep! r (R-SEGP) sp)
       (def-builtins C (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any seg-supported)))
       (def-data sp SYM-TOSTRINGTAG "Intl.Segmenter" 4)
       (def-builtins sp (list (bi1 (quote segment) 1 this-any arg-any (seg-segment-of segsp))
