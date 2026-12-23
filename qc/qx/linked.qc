@@ -5,7 +5,7 @@
     (fn (unit run)
       (begin (if (%null? (%load c 0)) (%store c 0 (%sys-link "")) 0)
              (let* ((compile (%load c 0)) (made (if (%null? compile) compile (compile unit statics-next)))) (if (%null? made) run made))))))
-(define USUAL (Policy 4000 4 1000))
+(define USUAL (Policy 40000 25 1000))
 (define (asked go)
   (let ((args (%cdr (%sys-args))))
     (if (if (%null? args) #f (%eq? (%car args) "--no-jit")) (go (quote ()) (%cdr args)) (go USUAL args))))

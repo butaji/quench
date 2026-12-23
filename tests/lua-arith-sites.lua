@@ -6,7 +6,7 @@ local function show(ok, v)
   if v ~= v then return "nan" end
   return math.type(v) and math.type(v) .. " " .. string.format(math.type(v) == "integer" and "%d" or "%.14g", v) or tostring(v)
 end
-local rounds = tonumber(arg and arg[1]) or 6000
+local rounds = tonumber(arg and arg[1]) or 50000
 local sum, lines = 0, {}
 local function note(s) for i = 1, #s do sum = (sum * 31 + s:byte(i)) % 1000000007 end end
 for _, op in ipairs(ops) do

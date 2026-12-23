@@ -425,7 +425,7 @@
     ((lifts) (%store st R-LIFTS (cadr e)))
     ((memo) (%store st R-MEMO (cadr e)))
     ((const-keys) (%store st R-CONST-KEYS (cadr e)))
-    ((made) (begin (row-put (%load st R-MADE) (%load st R-NMADE) (cadr e)) (%store st R-NMADE (%add (%load st R-NMADE) 1))))
+    ((made) (begin (%store st R-MADE (hm-roomy (%load st R-MADE) (%load st R-NMADE))) (row-put (%load st R-MADE) (%load st R-NMADE) (cadr e)) (%store st R-NMADE (%add (%load st R-NMADE) 1))))
     ((top) (row-put (%load st R-TOPC) (cadr e) (caddr e)))
     ((known) (row-put (%load st R-KNOWN) (cadr e) (caddr e)))
     ((const) (begin (%store st R-CONSTS (hm-roomy (%load st R-CONSTS) (cadr e))) (row-put (%load st R-CONSTS) (cadr e) (caddr e))))

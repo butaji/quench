@@ -2,18 +2,20 @@
 use std::cell::Cell;
 
 use super::image::{Span, View};
-use super::mem::{Fault, Mem, STATE_WORDS, W};
+use super::mem::{Fault, Mem, W};
 use super::{LAYOUT, items, show, source, write};
 use crate::clif::{code, print};
 
 thread_local! {
     static MEM: Cell<*const Mem> = const { Cell::new(std::ptr::null()) };
     static TABLE: Cell<u64> = const { Cell::new(0) };
-    static OPS: std::cell::RefCell<Vec<u16>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The literal table of each program that runs, and the op each of its places names.
+    static OPS: std::cell::RefCell<Vec<(u64, &'static [[u8; 2]])>> = const { std::cell::RefCell::new(Vec::new()) };
     static APPLY1: Cell<usize> = const { Cell::new(0) };
     static CODE_NEXT: Cell<usize> = const { Cell::new(0) };
     static REST: Cell<Option<Span>> = const { Cell::new(None) };
     static KEY: Cell<u64> = const { Cell::new(0) };
+    static START: Cell<u64> = const { Cell::new(0) };
     static HOST: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -77,6 +79,7 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
                 let refill = mem().st(super::mem::S_REFILL);
                 let apply: extern "C" fn(u64, u64) -> u64 = unsafe { std::mem::transmute(APPLY1.get()) };
                 apply(refill.0, W::uint(bytes).0);
+                room_open(None);
                 if mem().st(super::mem::S_IN_REFILL).payload() != 0 {
                     die(&fault_text(9, W::NIL));
                 }
@@ -86,7 +89,7 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
 }
 
 fn op(name: u64, args: &[u64]) -> u64 {
-    let i = match OPS.with(|o| o.borrow()[((name - TABLE.get()) / 8 - 1) as usize]) { 0 => die(&format!("unknown op {}", show(datum(name)))), k => k as usize - 1 };
+    let i = match op_at(name) { 0 => die(&format!("unknown op {}", show(datum(name)))), k => k as usize - 1 };
     let f = super::ops::OPS[i].2;
     let args: &[W] = unsafe { std::slice::from_raw_parts(args.as_ptr().cast(), super::ops::OPS[i].1) };
     retry(|m| f(m, args)).0
@@ -217,8 +220,8 @@ const HOST_BASES: [u64; 2] = [0x6000_0000_0000, 0x6400_0000_0000];
 const STATICS_AFTER: u64 = 0x0800_0000_0000;
 const MAGIC: &[u8; 8] = b"QKNATIV2";
 const ENTRIES: usize = 2;
-/// Header bytes: magic, then table, code length, static length, entry count, ops fingerprint, code address, static address, runtime key.
-const HEAD: usize = 72;
+/// Header bytes: magic, then table, code length, static length, entry count, ops fingerprint, code address, static address, runtime key, heap length, line marks length, and the function to start with, 0 for the main entry.
+const HEAD: usize = 96;
 const PAGE: usize = crate::clif::code::PAGE;
 
 /// A program in memory: its literal table and where its functions are.
@@ -255,23 +258,21 @@ pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     let low = decode(lowered)?;
     let mut arena = code::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY, 0).map_err(|e| e.to_string())?;
     let placed = place(m, &low, &mut arena, None)?;
-    know_ops(placed.table.payload(), placed.ids.iter().copied());
+    know_ops(placed.table.payload(), placed.ids.iter().map(|k| k.to_le_bytes()).collect::<Vec<_>>().leak());
     CODE_NEXT.set(arena.seal().map_err(|e| e.to_string())?);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(placed.addr("main")?) };
     Ok(W(main()))
 }
 
-/// The op names a program's literal table holds, found by their place in it.
-fn know_ops(table: u64, ids: impl ExactSizeIterator<Item = u16>) {
-    OPS.with(|o| {
-        let (mut o, first) = (o.borrow_mut(), ((table - TABLE.get()) / 8) as usize);
-        o.truncate(first);
-        o.resize(first, 0);
-        o.extend(ids);
-    });
+fn know_ops(table: u64, ids: &'static [[u8; 2]]) {
+    OPS.with_borrow_mut(|o| { o.retain(|t| t.0 < table); o.push((table, ids)) });
 }
 
-/// WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` for a runtime that programs link to, or (IMPORTS CODE STATICS KEY) for a program linked to a runtime.
+fn op_at(name: u64) -> u16 {
+    OPS.with_borrow(|o| o.iter().rev().find(|t| t.0 < name).map_or(0, |t| u16::from_le_bytes(t.1[((name - t.0) / 8 - 1) as usize])))
+}
+
+/// WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` or `typed` for a runtime that programs link to, whose image holds what its definitions made, or (IMPORTS CODE STATICS KEY) for a program linked to a runtime.
 pub fn image(src: &[u8], world: W) -> Result<(Vec<u8>, String, String), String> {
     lowerer()?;
     let host = super::name(world) == Some("host");
@@ -304,26 +305,38 @@ pub fn image(src: &[u8], world: W) -> Result<(Vec<u8>, String, String), String> 
         ids = placed.ids.clone();
         Ok(vec![placed.addr("main")?, placed.addr("kq.apply1")?])
     })?;
-    let first = if code_base == base { m.state_addr() + STATE_WORDS as u64 * 8 } else { at };
-    let statics = m.statics_bytes(first);
-    // Code and statics each start on a page boundary, so the loader maps them from the file.
-    // The statics of a runtime start with placeholder words for the state that Mem keeps at the start of its region.
-    let mut out = MAGIC.to_vec();
-    let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, &statics)) >> 16 } else { key };
-    for n in [at, code.len() as u64, statics.len() as u64, low.data.len() as u64, ops_fingerprint(), code_base, first, key] {
-        out.extend(n.to_le_bytes());
-    }
-    out.extend(ids.iter().flat_map(|k| k.to_le_bytes()));
-    out.resize((HEAD + 2 * ids.len()).next_multiple_of(PAGE), 0);
-    out.extend(code.iter());
-    out.resize(out.len().next_multiple_of(PAGE), 0);
-    if code_base == base { out.extend(std::iter::repeat_n(0u8, STATE_WORDS * 8)) }
-    out.extend(statics);
-    out.resize(out.len().next_multiple_of(PAGE), 0);
+    let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
+    let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
+    // Each part starts on a page boundary, so the loader maps it from the file.
+    let file = |made: [(u64, usize); 3], start: u64| {
+        let mut out = MAGIC.to_vec();
+        for n in [at, code.len() as u64, made[0].1 as u64, low.data.len() as u64, ops_fingerprint(), code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start] {
+            out.extend(n.to_le_bytes());
+        }
+        out.extend(ids.iter().flat_map(|k| k.to_le_bytes()));
+        for part in [&code[..]].into_iter().chain(made.map(bytes_of)) {
+            out.resize(out.len().next_multiple_of(PAGE), 0);
+            out.extend(part);
+        }
+        out.resize(out.len().next_multiple_of(PAGE), 0);
+        out
+    };
+    let mut out = file(made, 0);
     let end = |n: u64| n.next_multiple_of(PAGE as u64) as i64;
     let links = if rows.is_empty() { String::new() } else { format!("(({}) {} {} {})", rows.join(" "), end(code_base + code.len() as u64), end(m.static_next()), key as i64) };
+    drop(m);
+    if super::name(world).is_some() && !host {
+        let path = std::env::temp_dir().join(format!("qx-ready-{}-{:?}.img", std::process::id(), std::thread::current().id()));
+        std::fs::write(&path, &out).map_err(|e| e.to_string())?;
+        let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
+        let _ = std::fs::remove_file(&path);
+        let Done(m, start) = ready?;
+        out = file(m.made(), start);
+    }
     Ok((out, map, links))
 }
+
+fn bytes_of((at, n): (u64, usize)) -> &'static [u8] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(at as *const u8, n) } } }
 
 struct Done(Mem, u64);
 unsafe impl Send for Done {}
@@ -334,25 +347,27 @@ pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, Stri
 
 /// Runs IMAGE and gives its value as SAY makes it a text.
 pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
-    let run = std::thread::Builder::new()
-        .stack_size(STACK_BYTES.min(super::mem::room() as usize))
-        .spawn(move || {
-            super::sys::set_args(&args);
-            run_here(image)
-        })
-        .map_err(|e| e.to_string())?;
-    let Done(m, w) = run.join().map_err(|_| "clif: the run panicked".to_string())??;
+    let Done(m, w) = run_with(args, move || run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 }))?;
     let v = say(W(w));
     drop(m);
     v
+}
+
+fn is_fn(w: W) -> bool { w.is_ptr() && super::mem::kind_of(w) == super::mem::K_CLO }
+
+fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send + 'static) -> Result<Done, String> {
+    let run = std::thread::Builder::new()
+        .stack_size(STACK_BYTES.min(super::mem::room() as usize))
+        .spawn(move || { super::sys::set_args(&args); run() })
+        .map_err(|e| e.to_string())?;
+    run.join().map_err(|_| "clif: the run panicked".to_string())?
 }
 
 pub fn ops_fingerprint() -> u64 { super::ops::OPS.iter().map(|o| o.0).chain(shims().map(|s| s.0)).flat_map(str::bytes).fold(0, |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
 
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
 fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
-    let view = View::of(span)?;
-    let img: &[u8] = &view;
+    let img: &'static [u8] = std::mem::ManuallyDrop::new(View::of(span)?).bytes();
     if img.len() < HEAD || !img.starts_with(MAGIC) {
         return Err("not a native image".into());
     }
@@ -364,12 +379,11 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
     if runtime.is_none() && KEY.get() != word(8) || runtime.is_some() != [CODE_BASE, HOST_BASES[0], HOST_BASES[1]].contains(&word(6)) {
         return Err("the program was linked to another runtime".into());
     }
-    let lead = if runtime.is_some() { STATE_WORDS * 8 } else { 0 };
     let layout = (|| {
         let ids = usize::try_from(n.checked_mul(2)?).ok()?;
         let code_at = (HEAD + ids).next_multiple_of(PAGE);
         let st_at = code_at.checked_add(usize::try_from(code_len).ok()?)?.next_multiple_of(PAGE);
-        let end = st_at.checked_add(lead)?.checked_add(usize::try_from(statics_len).ok()?)?.next_multiple_of(PAGE);
+        let end = [statics_len, word(9), word(10)].into_iter().try_fold(st_at, |at, n| at.checked_add(usize::try_from(n).ok()?)?.checked_next_multiple_of(PAGE))?;
         (end <= img.len()).then_some((ids, code_at, st_at, end))
     })();
     let Some((ids, code_at, st_at, end)) = layout else { return Err("not a native image".into()) };
@@ -379,11 +393,12 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
         let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end as u64, len: span.len - end as u64 };
         REST.set((rest.len > 0).then_some(rest));
     }
-    know_ops(table, img[HEAD..HEAD + ids].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)));
+    know_ops(table, img[HEAD..HEAD + ids].as_chunks::<2>().0);
     CODE_NEXT.set((word(6) + code_len).next_multiple_of(PAGE as u64) as usize);
     let arena = crate::clif::image::map_image(&span.file, span.at + code_at as u64, word(6) as usize, code_len as usize)?;
     if let Some(m) = runtime {
-        m.map_statics(&span.file, span.at + st_at as u64, statics_len as usize)?;
+        m.map_made(&span.file, span.at + st_at as u64, [statics_len as usize, word(9) as usize, word(10) as usize])?;
+        START.set(word(11));
     } else {
         crate::clif::code::map_file(word(7) as usize, &span.file, span.at + st_at as u64, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((word(7) + statics_len).next_multiple_of(PAGE as u64));
@@ -391,7 +406,8 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
     unsafe { crate::clif::image::start(arena, ENTRIES, shims().into_iter().map(|s| s.1)) }
 }
 
-fn run_here(span: Span) -> Result<Done, String> {
+#[inline(never)]
+fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     let base = View::of(&span)?.get(48..56).map(|w| u64::from_le_bytes(w.try_into().expect("8 bytes"))).filter(|b| HOST_BASES.contains(b));
     HOST.set(base.unwrap_or(0));
     let mut m = Mem::at(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
@@ -399,7 +415,7 @@ fn run_here(span: Span) -> Result<Done, String> {
     APPLY1.set(code.entry(1));
     MEM.set(&m);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
-    let w = main();
+    let w = finish(W(match START.get() { 0 => main(), start => start }));
     drop(code);
     MEM.set(std::ptr::null());
     Ok(Done(m, w))
@@ -413,8 +429,9 @@ pub fn link(path: &str) -> Result<W, String> {
     Ok(W(main()))
 }
 
-const SEG_STACK: usize = 256 << 20;
-const SEG_REGS: usize = 32 << 20;
+// A program's stack and its roots together stay under 75 MB, however deep it calls.
+const SEG_STACK: usize = 64 << 20;
+const SEG_REGS: usize = 10 << 20;
 const SEG_PAGE: usize = 64 << 10;
 const SEG_ROOM: usize = 64 << 10;
 const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
@@ -427,8 +444,8 @@ struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W),
 
 // All segment state of this thread in one record, reached without a borrow: a QC call made while
 // it is in use may switch segments, so no access lives across apply1 or seg_switch.
-struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, marks: Vec<Mark> }
-thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new() }) }; }
+struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, marks: Vec<Mark>, room: Option<usize> }
+thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new(), room: None }) }; }
 #[allow(clippy::mut_from_ref)]
 fn segs() -> &'static mut Segs { SEGS.with(|s| unsafe { &mut *s.get() }) }
 
@@ -524,10 +541,13 @@ fn seg_sweep() {
     });
 }
 
+// A segment counts as allocated from its start until it ends by itself, so dropped ones bring the next collection nearer whether they were new or used again.
+fn seg_spent(change: impl FnOnce(u64, u64) -> u64) { mem().set_st(super::mem::S_SPENT, W::uint(change(mem().st(super::mem::S_SPENT).payload(), SEG_TOUCH))) }
+
 fn seg_new(f: u64) -> usize {
+    seg_spent(u64::saturating_add);
     if segs().free.is_empty() { seg_sweep() }
     let id = segs().free.pop().unwrap_or_else(|| {
-        mem().set_st(super::mem::S_SPENT, W::uint(mem().st(super::mem::S_SPENT).payload() + SEG_TOUCH));
         let p = unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
         if p == libc::MAP_FAILED {
             let h = mem().st(super::mem::S_OVERFLOW);
@@ -559,12 +579,23 @@ fn seg_init(id: usize, f: u64) {
     });
 }
 
+/// Opens the upper three quarters of the guard below a stack for a collection, or closes them again.
+fn room_open(stack: Option<usize>) {
+    let (at, prot) = match (stack, segs().room) { (Some(at), _) => (at, libc::PROT_READ | libc::PROT_WRITE), (None, Some(at)) => (at, libc::PROT_NONE), _ => return };
+    unsafe { libc::mprotect((at + SEG_PAGE / 4) as *mut libc::c_void, SEG_PAGE / 4 * 3, prot) };
+    segs().room = stack;
+}
+
 extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
     let addr = unsafe { (*info).si_addr() } as usize;
     let id = segs().cur.last().copied();
     let h = mem().st(super::mem::S_OVERFLOW);
     let Some(id) = id.filter(|&i| (segs().all[i].base..segs().all[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)) else { die("segmentation fault") };
     if !mem().is(h, super::mem::K_CLO) { die("stack overflow") }
+    // A collection that began at the end of the stack finishes in the guard's room: no handler ever sees a heap in the middle of one.
+    let stack = seg_with(id, |s| s.base + SEG_PAGE + SEG_REGS);
+    if mem().st(super::mem::S_IN_REFILL).payload() == 1 && segs().room.is_none() && addr >= stack + SEG_PAGE / 4 { return room_open(Some(stack)) }
+    room_open(None);
     // With a mark open, the frames above it are gone: the handler runs just below the mark and its raise exits to it.
     // A mark too near the end of the stack or of the roots could not hold the handler: it is closed and the next one takes the error.
     let (lo, hi) = seg_with(id, |s| (s.base + 2 * SEG_PAGE + SEG_REGS, s.base + SEG_PAGE + SEG_REGS));
@@ -621,7 +652,7 @@ fn seg_enter(id: usize, v: u64) -> u64 {
     m.set_st(super::mem::S_REGS_LO, parent.0);
     m.set_st(super::mem::S_REGS_TOP, parent.1);
     let out = seg_with(id, |s| { let o = s.out; s.out = Out::Run; o });
-    if !matches!(out, Out::Suspend(..)) { segs().free.push(id) }
+    if !matches!(out, Out::Suspend(..)) { segs().free.push(id); seg_spent(u64::saturating_sub) }
     match out {
         Out::Value(r) => r,
         Out::Suspend(g, k) => apply1(g, k),
