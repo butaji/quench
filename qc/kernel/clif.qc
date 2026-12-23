@@ -490,7 +490,7 @@
     ((Name _) 1)
     ((Lit _) 1)
     ((Fun _ _) 1)
-    ((Op op es) (if (mem? op (quote (%cons %add %sub %mul %fadd %fsub %fmul %fdiv %neg %fneg %shl %shr %and %or %xor))) (all-pure? es) 0))
+    ((Op op es) (if (mem? op (quote (%cons %add %sub %mul %fadd %fsub %fmul %fdiv %fneg %shl %shr %and %or %xor))) (all-pure? es) 0))
     (else 0)))
 (define (all-pure? es) (if (%null? es) 1 (if (pure-val? (%car es)) (all-pure? (%cdr es)) 0)))
 (define (num! i v) (shift k (NumPut i v k)))

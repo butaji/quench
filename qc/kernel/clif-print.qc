@@ -340,7 +340,7 @@
     ((Name x) (arg-sym cx x))
     ((Lit v) (match v ((Number i) (if (wide? i) (wide-lit cx i) (lit-val cx v))) (else (lit-val cx v))))
     (else (fail (quote atom)))))
-(define (PREFIX-OPS) (quote (%add %sub %mul %and %or %xor %shl %shr %neg %lt %le %eq %peek %word %peek8)))
+(define (PREFIX-OPS) (quote (%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %peek %word %peek8)))
 (define (prefix-int-args e)
   (match e
     ((Let bs b) (if (if (%null? bs) 0 (%null? (%cdr bs)))

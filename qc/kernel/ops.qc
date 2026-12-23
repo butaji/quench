@@ -1,6 +1,6 @@
 (define OPS (quote (
   (%add (int int) add 0) (%sub (int int) sub 0) (%mul (int int) mul 0) (%div (int int) div 0) (%rem (int int) rem 0)
-  (%and (int int) and 0) (%or (int int) or 0) (%xor (int int) or 0) (%shl (int int) shl 0) (%shr (int int) shr 0) (%neg (int) neg 0)
+  (%and (int int) and 0) (%or (int int) or 0) (%xor (int int) or 0) (%shl (int int) shl 0) (%shr (int int) shr 0)
   (%lt (int int) bit 0) (%le (int int) bit 0) (%eq (int int) bit 0) (%eq? () bit 0) (%kindeq () bit 0) (%null? () bit 0) (%ptr? () bit 0)
   (%flt (float float) bit 0) (%fle (float float) bit 0) (%feq (float float) bit 0)
   (%fadd (float float) float 0) (%fsub (float float) float 0) (%fmul (float float) float 0) (%fdiv (float float) float 0)

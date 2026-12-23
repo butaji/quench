@@ -426,7 +426,7 @@
         ((%eq? (%kind t) (quote list)) (if (%eq? (%car t) (quote quote)) 0 (%add (occ x (%car t)) (occ x (%cdr t)))))
         (else 0)))
 (define (fn? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote fn)) 0))
-(define PURE (quote (%add %sub %mul %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %i2f %f2i %eq? %kind %cons %null? %symcat %symbytes %symbyte %hash)))
+(define PURE (quote (%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %i2f %f2i %eq? %kind %cons %null? %symcat %symbytes %symbyte %hash)))
 (define (pure-op? e) (if (%eq? (%kind e) (quote list)) (mem? (%car e) PURE) 0))
 (define (bind-actuals ps as body)
   (if (if (%null? ps) 1 (%null? as)) body
@@ -499,7 +499,7 @@
 (define (cval st e) (cond ((pair? e) (item e 1)) ((sym? e) (let ((c (const-of st e))) (if c (%car c) e))) (else e)))
 (define (all-const? st es) (if (%null? es) 1 (if (const? st (%car es)) (all-const? st (%cdr es)) 0)))
 (define (folds? h)
-  (case h ((%add %sub %mul %div %rem %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %symbyte) 1)
+  (case h ((%add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %symbyte) 1)
           (else 0)))
 (define (heap-kind? k) (case k ((list nil) 1) (else 0)))
 (define (fold-op st h vs)
