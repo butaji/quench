@@ -42,7 +42,7 @@
 (define (lam-trie es s)
   (if (%null? es) (quote ())
    (if (%null? (%cdr es)) (%car es)
-      (list (quote N) (lam-trie (keep (fn (x) (%eq (bit-of x s) 0)) es) (%add s 1)) (lam-trie (keep (fn (x) (%eq (bit-of x s) 1)) es) (%add s 1))))))
+      (%cons (quote N) (%cons (lam-trie (keep (fn (x) (%eq (bit-of x s) 0)) es) (%add s 1)) (lam-trie (keep (fn (x) (%eq (bit-of x s) 1)) es) (%add s 1)))))))
 (define (analysis fx root snames pins)
     (begin (enq fx 0)
       (let* ((sset (name-set snames))
