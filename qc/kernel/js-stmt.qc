@@ -4,7 +4,8 @@
         (let* ((bs (block-binds ns)) (sc2 (bind-names bs sc)) (room (room-of bs)) (run (cstmts (hoist-block ss ss sc) sc2)))
           (block-run room run (exit-clears ss (map sc-name bs) sc2 (inner-of sc2)))))))
 (define (cstmts ss sc)
-  (if (if (any? using-stmt? ss) #t (not (any? lexical-stmt? ss))) (cstmts-fixed ss sc) (cstmts-live ss sc (quote ()) (append-set ss (quote ())))))
+  (if (if (any? using-stmt? ss) #t (not (any? lexical-stmt? ss))) (cstmts-fixed ss sc) (cstmts-live ss sc (quote ()) (grown-in ss sc))))
+(define (grown-in t sc) (let ((o (appends-of sc))) (if (%null? o) (append-set t (quote ())) (%car o))))
 (define (lexical-stmt? s) (not (%null? (lexical-of s))))
 (define (cstmts-live ss sc live grown)
   (if (pair? ss) (cs-seq (cstmt (%car ss) (live-sc live sc)) (cstmts-live (%cdr ss) sc (live-names (lexical-of (%car ss)) sc grown live) grown)) END))
@@ -86,7 +87,7 @@
   (let* ((l (name-of (kid s 1))) (body (kid s 2)) (ls (%cons l labels)) (b (cstmt-l body sc ls)))
     (fn (env) (let ((r (b env))) (if (if (pair? r) (if (%eq? (%car r) BRK) (%eq? (%cdr r) l) #f) #f) NORMAL r)))))
 (define (cs-for s sc labels)
-  (let* ((init (kid s 1)) (ns (if (%null? init) (quote ()) (lexical-decls (list1 init)))) (sc2 (bind-names ns sc)) (sc3 (live-sc (live-names ns sc2 (append-set s (quote ())) (quote ())) sc2))
+  (let* ((init (kid s 1)) (ns (if (%null? init) (quote ()) (lexical-decls (list1 init)))) (sc2 (bind-names ns sc)) (sc3 (live-sc (live-names ns sc2 (grown-in s sc) (quote ())) sc2))
          (i (if (%null? init) END
                 (if (%eq? (tag init) (quote VarDecl)) (cstmt init sc2)
                     (let ((c (cx init sc2))) (fn (env) (begin (c env) NORMAL))))))

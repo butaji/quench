@@ -415,7 +415,7 @@
          (lex (keep pair? (lexical-decls body)))
          (vars (uniq (app (var-names body) (map sc-name (keep (fn (d) (not (pair? d))) (lexical-decls body))))))
          (names (app (app vars (mod-import-entries items path)) lex))
-         (sc2 (bind-names names (callers-sc callers (flagged (quote %strict) (list1 (InModule path))))))
+         (sc2 (bind-names names (callers-sc callers (flagged (quote %strict) (list (AppendNames (append-set body (quote ()))) (InModule path))))))
          (raw (mod-export-raw items path)) (exps (mod-readers raw sc2)) (stars (mod-stars raw)))
     (begin (set-exps! rec (tree-of exps (quote ())) (tree-of (pick row-pair raw) (quote ())))
            (let* ((init (mod-init-fn rec (room-of names) (cstmts (keep is-fn body) sc2)))

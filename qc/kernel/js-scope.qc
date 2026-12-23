@@ -220,7 +220,7 @@
         (clear-idxs (%cdr names) sc2 t (if (nm-has? t (%car names)) acc (if (%null? r) acc (%cons r acc)))))))
 (sig exit-clears (-> ((seq Tree) (seq sym) Scope (seq WordSet)) (seq VarRef)))
 (define (exit-clears nodes names sc2 inner)
-  (if (%null? inner) (quote ())
+  (if (if (%null? inner) #t (%null? names)) (quote ())
       (let ((t (%car inner))) (if (nm-has? t (quote %eval)) (quote ()) (if (makes-fn? nodes) (clear-idxs names sc2 t (quote ())) (quote ()))))))
 (sig exit-run (-> ((-> (Env) Completion) (seq VarRef)) (-> (Env) Completion)))
 (define (exit-run run cl) (if (%null? cl) run (fn (env) (let ((r (run env))) (begin (clear-refs env cl) r)))))

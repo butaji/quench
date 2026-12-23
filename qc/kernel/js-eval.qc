@@ -62,7 +62,7 @@
       (if strict 0 (begin (each (fn (x) (declare-eval-var x sc env)) vars) (each (fn (x) (declare-eval-var x sc env)) annex)))
       (eval-frame ss sc1 (%cons (quote %cv) (if strict (app vars lex) lex)) env))))
 (define (eval-frame ss sc names env)
-  (let* ((sc2 (flagged (quote %evalscope) (bind-names names sc))) (room (room-of names)) (run (cstmts (hoist-first ss) sc2)) (cv (cx-var (quote %cv) sc2)))
+  (let* ((sc2 (flagged (quote %evalscope) (bind-names names (%cons (AppendNames (append-set ss (quote ()))) sc)))) (room (room-of names)) (run (cstmts (hoist-first ss) sc2)) (cv (cx-var (quote %cv) sc2)))
     (let ((env2 (env-in room env)))
       (begin (run env2) (cv env2)))))
 
