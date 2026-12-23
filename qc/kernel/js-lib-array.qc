@@ -190,7 +190,7 @@
         (match (ary-seek o (ary-index i0 n 0) n 1 #t (fn (k v) (bool (js-seq v x)))) ((SeekHit k v) (JSInt k)) ((SeekMiss) (JSInt -1))))))
 (sig ap-join (-> (JSObject JSValue) JSValue))
 (define (ap-join o s0) (let* ((n (ary-len o)) (sep (if (%null? s0) "," (to-string s0))))
-    (JSText (tjoin (rev (ary-texts o 0 n item-text (quote ()))) sep))))
+    (JSText (text-all (rev (ary-texts o 0 n item-text (quote ()))) sep))))
 (sig ap-to-locale-string (-> (JSObject JSValue JSValue) JSValue))
 (define (ap-to-locale-string o loc opt) (JSText (join-text "," (rev (ary-texts o 0 (ary-len o) (fn (v) (ary-locale-item v loc opt)) (quote ()))))))
 (sig ary-locale-item (-> (JSValue JSValue JSValue) sym))

@@ -93,7 +93,7 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     ("%sys-run", 2, super::sys::run),
     ("%sys-result", 2, super::sys::result),
     ("%sys-show", 1, super::sys::show),
-    ("%sys-parse", 1, |m, a| super::sys::build(m, &super::forms(&super::sys::arg(a, 0))?)),
+    ("%sys-parse", 1, super::sys::parse),
     ("%sys-pack", 3, super::sys::pack),
     ("%sys-eval", 3, super::sys::eval),
     ("%sys-count", 2, super::sys::count),

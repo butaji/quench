@@ -25,6 +25,58 @@ pub fn build(m: &Mem, v: &Value) -> Result<W, Fault> {
     place(m, v, &mut Default::default())
 }
 
+/// %sys-parse reads straight into the heap: each name is placed once, and a form takes at most 6 words per byte of text.
+pub fn parse(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let src = bytes(m, a[0]);
+    m.reserve((6 * src.len() as u64 + 8) * mem::WORD)?;
+    let mut h = Heap { m, names: Default::default(), labels: Default::default() };
+    let forms = super::read::read_with(&src, &mut h)?;
+    Ok(super::read::Build::list(&mut &mut h, forms)?)
+}
+
+struct Heap<'m> { m: &'m Mem, names: std::collections::HashMap<Vec<u8>, W>, labels: std::collections::HashMap<u32, W> }
+
+impl Heap<'_> {
+    fn word(&self, r: Result<W, Fault>) -> Result<W, String> { r.map_err(|_| "qc read: the form outgrew its reserve".to_string()) }
+    fn name_word(&mut self, b: &[u8]) -> Result<W, String> {
+        if let Some(&w) = self.names.get(b) { return Ok(w) }
+        let w = self.word(self.m.alloc_str(b))?;
+        self.names.insert(b.to_vec(), w);
+        Ok(w)
+    }
+}
+
+impl super::read::Build for &mut Heap<'_> {
+    type T = W;
+    fn atom(&mut self, a: super::read::Atom) -> Result<W, String> {
+        use super::read::Atom;
+        match a {
+            Atom::Sym(s) => self.name_word(s.as_bytes()),
+            Atom::Bytes(b) => self.name_word(&b),
+            Atom::Int(i) => self.word(self.m.mk_int(i)),
+            Atom::Float(f) => Ok(W::float(f)),
+            Atom::Bool(b) => Ok(if b { W::TRUE } else { W::FALSE }),
+            Atom::Nil => Ok(W::NIL),
+            Atom::Ref(l) => self.labels.get(&l).copied().ok_or_else(|| format!("qc read: #{l}# before its block ends")),
+        }
+    }
+    fn list(&mut self, xs: Vec<W>) -> Result<W, String> {
+        xs.into_iter().rev().try_fold(W::NIL, |d, a| {
+            let w = self.word(self.m.alloc(K_PAIR, 2))?;
+            mem::set(w, mem::PAIR_CAR, a);
+            mem::set(w, mem::PAIR_CDR, d);
+            Ok(w)
+        })
+    }
+    fn block(&mut self, label: Option<u32>, xs: Vec<W>) -> Result<W, String> {
+        let w = self.word(self.m.alloc(mem::K_BLOCK, xs.len()))?;
+        for (i, x) in xs.into_iter().enumerate() { mem::set(w, i + 1, x) }
+        if let Some(l) = label { self.labels.insert(l, w); }
+        Ok(w)
+    }
+    fn name<'a>(&'a self, x: &'a W) -> Option<&'a str> { if self.m.is(*x, mem::K_STR) { std::str::from_utf8(mem::str_bytes(*x)).ok() } else { None } }
+}
+
 fn words(v: &Value) -> u64 {
     match v {
         Value::Int(_) => 2,
@@ -37,7 +89,7 @@ fn words(v: &Value) -> u64 {
 }
 
 /// Each name is placed once and shared: placed data is given, never written.
-fn place(m: &Mem, v: &Value, seen: &mut (std::collections::HashMap<u32, W>, std::collections::HashMap<*const String, W>)) -> Result<W, Fault> {
+fn place(m: &Mem, v: &Value, seen: &mut (std::collections::HashMap<u32, W>, std::collections::HashMap<*const str, W>)) -> Result<W, Fault> {
     match v {
         Value::Int(i) => m.mk_int(*i),
         Value::Float(f) => Ok(W::float(*f)),
@@ -63,7 +115,7 @@ fn place(m: &Mem, v: &Value, seen: &mut (std::collections::HashMap<u32, W>, std:
 }
 
 fn sym(s: &str) -> Value {
-    Value::Sym(std::rc::Rc::new(s.to_owned()))
+    Value::Sym(std::rc::Rc::from(s))
 }
 
 pub fn items(v: &Value) -> Vec<Value> {
@@ -225,7 +277,7 @@ fn keep(slot: usize, v: Value) {
 fn kept_in(v: &Value, slots: &[Value]) -> Value {
     let (mut items, mut rest) = (Vec::new(), v);
     while let Value::Pair(p) = rest {
-        if items.is_empty() && let (Value::Sym(h), Value::Pair(r)) = (&p.0, &p.1) && &***h == "%sys-kept" && let Value::Int(n) = r.0 {
+        if items.is_empty() && let (Value::Sym(h), Value::Pair(r)) = (&p.0, &p.1) && &**h == "%sys-kept" && let Value::Int(n) = r.0 {
             return slots.get(n as usize).map_or(Value::Nil, |k| kept_in(k, slots));
         }
         items.push(kept_in(&p.0, slots));

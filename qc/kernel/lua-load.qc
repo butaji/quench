@@ -1,6 +1,6 @@
 (define READER-ERR "reader function must return a string")
 (define (read-source f acc)
-  (let ((r (protected (fn (this args) (lib-call f (quote ()) (quote ()))) (quote ()) (quote ()) XP-NONE)))
+  (let ((r (protected (native (fn (this args) (lib-call f (quote ()) (quote ())))) (quote ()) (quote ()) XP-NONE)))
     (if (%eq? (%car r) OK) (read-value f acc (first (%cdr r))) (%cons THROWN (xp-unwrap (%cdr r))))))
 (define (read-value f acc v)
   (cond ((%null? v) (%cons OK acc))

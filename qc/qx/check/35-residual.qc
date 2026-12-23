@@ -134,6 +134,8 @@
            (fn (d) (let ((step (fn (n k) (go (%sub n 1) (fn (v) (k (%add v 1)))))) (go (fn (n k) (if (%eq n 0) (k 1) (step n k))))) (go d (fn (v) v)))))
           (counter-in-cell (0 1 2 3 7)
            (fn (d) (let ((c (%alloc 1))) (let ((u (%store c 0 0)) (go (fn (n) (if (%eq n 0) (%load c 0) (let ((v (%store c 0 (%add 1 (%load c 0))))) (go (%sub n 1))))))) (go d)))))
+          (constants-in-two-orders (0 3 12)
+           (fn (d) (let ((r (fn (n k h) (if (%lt n 1) (if (%null? k) 0 (if (%lt h 1) 1 (%cons k (%cons n h)))) (r (%sub n 1) k h)))) (q (fn (n k h) (if (%lt n 1) (if (%null? k) 0 (if (%lt h 1) 1 (%cons h (%cons n k)))) (q (%sub n 2) k h)))) (p (fn (n k h) (if (%lt n 5) (r n k h) (%cons 1 (p (%sub n 3) k h))))) (c (fn (n k h) (if (%lt n 9) (%cons (p n k h) (q n k h)) (%cons 2 (c (%sub n 1) k h)))))) (%cons (c d (quote (a b)) 20) (c d (quote (e f)) 4)))))
           (two-functions (0 2 4 8)
            (fn (d) (let ((a (fn (n s) (if (%eq n 0) s (b (%sub n 1) (%cons 1 s))))) (b (fn (n s) (if (%eq n 5) s (a (%sub n 1) (%cons 2 s)))))) (a d (quote ())))))
           (inside-a-pair (0 1 2 3 7)
@@ -173,7 +175,7 @@
           (quote ("(define (f x) (+ x 0x1F -3)) (quote (a nil)) \"hi\"" "`(x ,s ,@ys) ; c\n 99999999999999999999 1.5 -7" "(a" "\"open")))
         (Parser (quote lua-parser) (quote (qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/kernel/syntax/core.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc qc/kernel/syntax/lua.qc)) "(lua-parse x (quote c) (quote chunk))"
           (quote ("local x = 1 + 0x1F * 3\nfor i = 1, 10 do x = x + i end\nprint(x)" "local function f(a, ...) if a then return a.b[1]:c(...) end end" "return 'a\\n', 1.5e3, {1, a = 2; 3}, #t, not x // 2" "x = = 1" "goto l")))
-        (Parser (quote js-parser) (quote (qc/kernel/lib/list.qc qc/kernel/lib/f64.qc qc/kernel/lib/names.qc qc/kernel/syntax/core.qc qc/kernel/syntax/js-tree.qc qc/kernel/syntax/js-lex.qc qc/kernel/lib/rx-tree.qc qc/kernel/syntax/js-regex.qc qc/kernel/syntax/js-regex-class.qc qc/kernel/syntax/js.qc qc/kernel/syntax/js-expr.qc qc/kernel/syntax/js-class.qc qc/kernel/syntax/js-module.qc qc/kernel/syntax/js-early.qc qc/kernel/syntax/js-early-expr.qc)) "(js-parse x (quote c) (quote script))"
+        (Parser (quote js-parser) (quote (qc/kernel/lib/list.qc qc/kernel/lib/f64.qc qc/kernel/lib/names.qc qc/kernel/syntax/core.qc qc/kernel/js-goal.qc qc/kernel/syntax/js-tree.qc qc/kernel/syntax/js-lex.qc qc/kernel/lib/rx-tree.qc qc/kernel/syntax/js-regex.qc qc/kernel/syntax/js-regex-class.qc qc/kernel/syntax/js.qc qc/kernel/syntax/js-expr.qc qc/kernel/syntax/js-class.qc qc/kernel/syntax/js-module.qc qc/kernel/syntax/js-early.qc qc/kernel/syntax/js-early-expr.qc)) "(js-parse x (quote c) (quote script))"
           (quote ("let x = 1 + 0x1F * 3; for (let i = 0; i < 10; i++) x += i; print(x);" "class A { #p = 1; get q() { return this.#p } static s(a, ...b) { return [a, ...b] } }" "var f = async (a, {b = 2}) => { await a?.b; return `x${b}y` + /a[b-c]+/g.source }" "let let = 1" "x = = 1")))))
 (define (shown-on t ins) (list (quote %sys-show) (list (quote map) t (list (quote quote) ins))))
 (define (with-map t) (list (quote let) (quote ((map (fn (f xs) (if (%null? xs) xs (%cons (f (%car xs)) (map f (%cdr xs)))))))) t))

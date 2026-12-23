@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use mem::{K_BLOCK, K_CLO, K_INT64, K_PAIR, K_STR, Mem, W};
 
-pub type Name = Rc<String>;
+pub type Name = Rc<str>;
 
 thread_local! {
     static ALLOCATED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -74,10 +74,6 @@ thread_local! {
 
 fn count_start(limit: u64) { COUNTS.with(|c| *c.borrow_mut() = Some(Vec::new())); LIMIT.with(|l| l.set(limit)) }
 fn count_stop() -> Vec<(Name, u64, u64)> { COUNTS.with(|c| c.borrow_mut().take()).unwrap_or_default() }
-
-fn forms(text: &str) -> Result<Value, String> {
-    Ok(list(read::read_all(text.as_bytes())?))
-}
 
 static ROOT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
@@ -158,7 +154,7 @@ impl Lift { fn go(&mut self, w: W) -> Value {
     match mem::kind_of(w) {
         K_PAIR => Value::Pair(Rc::new((self.go(mem::get(w, mem::PAIR_CAR)), self.go(mem::get(w, mem::PAIR_CDR))))),
         K_INT64 => Value::Int(mem::get(w, 1).0 as i64),
-        K_STR => match std::str::from_utf8(mem::str_bytes(w)) { Ok(t) => Value::Sym(Rc::new(t.to_owned())), Err(_) => Value::Bytes(Rc::new(mem::str_bytes(w).to_vec())) },
+        K_STR => match std::str::from_utf8(mem::str_bytes(w)) { Ok(t) => Value::Sym(Rc::from(t)), Err(_) => Value::Bytes(Rc::new(mem::str_bytes(w).to_vec())) },
         K_BLOCK => self.block(w),
         K_CLO => Value::Obj("#<fn>".into()),
         _ => Value::Obj("#<object>".into()),
@@ -243,8 +239,8 @@ pub fn write_w(w: W, readable: bool, out: &mut String) {
 fn intern(s: &str) -> Name {
     NAMES.with(|t| {
         let mut t = t.borrow_mut();
-        if let Some(n) = t.get(&s.to_string()) { return n.clone() }
-        let n: Name = Rc::new(s.to_string());
+        if let Some(n) = t.get(s) { return n.clone() }
+        let n: Name = Rc::from(s);
         t.insert(n.clone());
         n
     })
