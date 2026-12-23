@@ -134,6 +134,8 @@
            (fn (d) (let ((step (fn (n k) (go (%sub n 1) (fn (v) (k (%add v 1)))))) (go (fn (n k) (if (%eq n 0) (k 1) (step n k))))) (go d (fn (v) v)))))
           (counter-in-cell (0 1 2 3 7)
            (fn (d) (let ((c (%alloc 1))) (let ((u (%store c 0 0)) (go (fn (n) (if (%eq n 0) (%load c 0) (let ((v (%store c 0 (%add 1 (%load c 0))))) (go (%sub n 1))))))) (go d)))))
+          (constants-in-two-orders (0 3 12)
+           (fn (d) (let ((r (fn (n k h) (if (%lt n 1) (if (%null? k) 0 (if (%lt h 1) 1 (%cons k (%cons n h)))) (r (%sub n 1) k h)))) (q (fn (n k h) (if (%lt n 1) (if (%null? k) 0 (if (%lt h 1) 1 (%cons h (%cons n k)))) (q (%sub n 2) k h)))) (p (fn (n k h) (if (%lt n 5) (r n k h) (%cons 1 (p (%sub n 3) k h))))) (c (fn (n k h) (if (%lt n 9) (%cons (p n k h) (q n k h)) (%cons 2 (c (%sub n 1) k h)))))) (%cons (c d (quote (a b)) 20) (c d (quote (e f)) 4)))))
           (two-functions (0 2 4 8)
            (fn (d) (let ((a (fn (n s) (if (%eq n 0) s (b (%sub n 1) (%cons 1 s))))) (b (fn (n s) (if (%eq n 5) s (a (%sub n 1) (%cons 2 s)))))) (a d (quote ())))))
           (inside-a-pair (0 1 2 3 7)
