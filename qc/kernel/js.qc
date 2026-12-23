@@ -228,7 +228,7 @@
       0))
 (define (mkarray-in r vs) (-> (Realm (seq JSValue)) (new JSObject))
   (let* ((n (len vs)) (d (%alloc (if (%eq? n 0) 4 n))) (o (mkobj (%load r (R-ARRP)) (quote array) d)))
-    (begin (fill-holes d 0) (fill-list d vs 0) (%store o 5 n) (if (%eq? n 0) 0 (mark-index o 0)) o)))
+    (begin (%store o 5 n) (if (%eq? n 0) (begin (fill-holes d 0) 0) (begin (fill-list d vs 0) (mark-index o 0))) o)))
 (define (mkarray vs) (-> ((seq JSValue)) (new JSObject)) (mkarray-in (cur-realm) vs))
 (define (fill-holes d i) (fill-with d i HOLE))
 (define (fill-with d i v) (-> (Dense int JSValue) Dense) (if (%lt i (%len d)) (begin (dense-put d i v) (fill-with d (%add i 1) v)) d))
