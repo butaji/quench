@@ -12,7 +12,6 @@
 (data (SlotCache (made slot-cache)) (SlotCache (body (or Slots Vals)) (index int)))
 (sig global-get (-> (SlotCache sym) Value))
 (sig global-set (-> (SlotCache sym Value) Value))
-(data (Cache (made cache-at)) (Cache (shape (or nil Shape)) (index int) (miss (or nil Cache)) (hit (or nil Cache)) (depth int)))
 (sig call-value (-> (Value (seq Level) (seq Value)) (seq Value)))
 (sig call-desc (-> (Value (seq Level) (seq Value) Site) (seq Value)))
 (sig call-meta (-> (Value (seq Level) (seq Value) Site) (seq Value)))

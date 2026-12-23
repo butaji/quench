@@ -15,6 +15,8 @@
         (CkAloneWrong (quote forgotten-field.qc) "a maker left a declared field out")
         (CkAloneWrong (quote forgotten-slot.qc) "a slot was read as text before it was filled")
         (CkAloneWrong (quote stated-twice.qc) "two different signatures of one name were merged")
+        (CkAloneWrong (quote table-widened.qc) "a table of ints was handed on as a table of ints and texts, and got a text")
+        (CkAloneWrong (quote block-written.qc) "a write into a block of unknown words was accepted")
         (CkAloneWrong (quote op-kinds.qc) "%symbytes took symbols")
         (CkAloneWrong (quote peeked.qc) "%peek gave a type that nobody proved")
         (CkAloneWrong (quote sig-wrong.qc) "a result outside its signature was not reported")
