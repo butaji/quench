@@ -5,9 +5,7 @@
 (define (TBL-NIL-HASH) 1)
 
 (define (tbl-mask b) (%sub (%len b) 1))
-(fills tbl-blank! b)
-(define (tbl-blank! b i) (if (%le (%len b) i) b (begin (%store b i (quote ())) (tbl-blank! b (%add i 1)))))
-(define (tbl-body cap) (tbl-blank! (%alloc cap) 0))
+(define (tbl-body cap) (let ((b (%alloc cap))) (let fill ((i 0)) (if (%lt i cap) (begin (%store b i (quote ())) (fill (%add i 1))) b))))
 (define (tbl-cap-for n c) (if (%lt (%mul (TBL-LOAD-NUM) c) (%mul (TBL-LOAD-DEN) n)) (tbl-cap-for n (%mul 2 c)) c))
 (define (tbl-new n)
   (let* ((b (tbl-body (tbl-cap-for n 8))) (t (%alloc 2)))
