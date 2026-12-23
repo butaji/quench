@@ -1,8 +1,8 @@
-(define EMPTY-ROWS (Rows (row0-new 0) (row1-new 0) (row2-new 0) (row3-new 0)))
-(define (rows-new fs) (-> ((seq Fixed)) Rows)
-  (if (%null? fs) EMPTY-ROWS
-      (Rows (row0-new (count-of-params 0 fs)) (row1-new (count-of-params 1 fs))
-            (row2-new (count-of-params 2 fs)) (row3-new (count-of-params 3 fs)))))
+(define (rows-new fs) (-> ((seq Fixed)) Rows) (if (%null? fs) NO-ROWS (rows-for fs)))
+(define (rows-for fs) (-> ((seq Fixed)) Rows)
+  (Rows (row0-new (count-of-params 0 fs)) (row1-new (count-of-params 1 fs))
+        (row2-new (count-of-params 2 fs)) (row3-new (count-of-params 3 fs))))
+(define NO-ROWS (rows-for (quote ())))
 (define WATCHED 32)
 (define WATCH-SHIFT 6)
 (define ARITY-BITS 2)
