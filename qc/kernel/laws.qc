@@ -134,6 +134,10 @@
 (define (lw-table-laws)
   (concat (list
     (law (quote table-put-get) (let ((t (lw-tfill (tbl-new 0) (upto 1000)))) (lw-and (%eq (tbl-count t) 1000) (lw-and (for-all (upto 1000) (fn (i) (%eq (tbl-get t i -1) (%mul i i)))) (%eq (tbl-get t 1000 -1) -1)))))
+    (law (quote table-present-false-and-nil)
+      (let ((t (tbl-put! (tbl-put! (tbl-new 0) 0 #f) 1 (quote ()))))
+        (lw-and (lw-and (tbl-has? t 0) (tbl-has? t 1))
+                (lw-and (%eq? (tbl-get t 0 #t) #f) (%null? (tbl-get t 1 #t))))))
     (law (quote table-overwrite-keeps-count) (let* ((t (lw-tfill (tbl-new 0) (upto 300))) (t2 (tbl-put! t 5 -7))) (lw-and (%eq (tbl-count t2) 300) (%eq (tbl-get t2 5 0) -7))))
     (law (quote table-keys-mod) (let ((t (lw-tmod (tbl-new 0) (upto 1000)))) (lw-and (%eq (tbl-count t) 37) (for-all (upto 37) (fn (k) (%eq (%rem (tbl-get t k -1) 37) k))))))
     (law (quote table-has-and-keys) (let ((t (lw-tmod (tbl-new 0) (upto 1000)))) (lw-and (for-all (tbl-keys t) (fn (k) (tbl-has? t k))) (lw-and (%eq (len (tbl-keys t)) 37) (if (tbl-has? t 37) #f #t)))))
