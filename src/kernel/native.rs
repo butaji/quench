@@ -192,7 +192,7 @@ impl Placed {
     }
 }
 
-/// Puts the literals of LOW, where (%op-number OP) stands for the place of OP in OPS, at the next static address and its code into ARENA.
+/// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address and its code into ARENA.
 fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path::PathBuf>) -> Result<Placed, String> {
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     let mut seen = std::collections::HashMap::new();
@@ -201,6 +201,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
         let w = if op { let name = show(super::car(super::cdr(v))); W::uint(super::ops::find(&name).ok_or_else(|| format!("unknown op {name}"))? as u64) } else { super::copy(m, v, &mut seen) };
         super::mem::set(table, i + 1, w);
     }
+    for w in m.texts(table.payload()) { super::ops::hash(m, w); }
     let mut module = code::Unit::new(print::isa()?, SHIMS.map(|(n, f)| (n, f as usize)), keep);
     let printed = print::print(low.unit, &mut module)?;
     let linked = module.link(arena, &low.syms)?;
@@ -303,7 +304,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         }).collect::<Result<Vec<String>, String>>()?;
         Ok([placed.addr("main")?, placed.addr("kq.apply1")?])
     })?;
-    let texts = m.texts(at).join(" ");
+    let texts = m.texts(at).into_iter().map(|w| format!("({} . {})", super::write_text(super::mem::str_bytes(w)), w.payload())).collect::<Vec<_>>().join(" ");
     let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
     let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
     let head = |made: [(u64, usize); 3], start: u64| [at, code.len() as u64, made[0].1 as u64, OPS_FINGERPRINT, code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start];
