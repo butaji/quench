@@ -59,16 +59,16 @@ WebAssembly comes later.
 
 | Program | JS ms | TS ms | Gain | CPU gain |
 | --- | --- | --- | --- | --- |
-| mandelbrot | 318 | 205 | 1.55 | 1.51 |
-| spring | 527 | 389 | 1.35 | 1.43 |
-| spectral | 516 | 427 | 1.21 | 1.19 |
-| rays | 867 | 764 | 1.14 | 1.20 |
-| matmul | 631 | 570 | 1.11 | 1.10 |
-| nbody | 1001 | 911 | 1.10 | 1.15 |
-| sieve | 861 | 847 | 1.02 | 1.02 |
-| geometric mean | | | 1.20 | 1.22 |
+| mandelbrot | 291 | 213 | 1.37 | 1.40 |
+| spring | 427 | 316 | 1.35 | 1.53 |
+| spectral | 398 | 324 | 1.23 | 1.22 |
+| rays | 685 | 611 | 1.12 | 1.18 |
+| nbody | 752 | 709 | 1.06 | 1.09 |
+| matmul | 529 | 516 | 1.03 | 1.03 |
+| sieve | 644 | 658 | 0.98 | 1.00 |
+| geometric mean | | | 1.15 | 1.20 |
 
-Medians of 5 runs on 4 shared cores: `python3 bench/ts_gain.py --runs 5`. With `--no-jit` types change nothing measurable.
+Medians of 15 runs on 4 shared cores: `python3 bench/ts_gain.py --runs 15`. sieve has no floats, so types change nothing there. With `--no-jit` types change nothing measurable.
 
 ## Build
 
