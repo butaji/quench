@@ -20,21 +20,26 @@ merge_limits() {
        END { printf "("; for (i=1;i<=n;i++) printf "%s(%s %s)", (i>1?" ":""), o[i], v[o[i]]; print ")" }' \
     <(git show ":3:${WRITTEN[0]}" | rows) <(git show ":2:${WRITTEN[0]}" | rows) > "${WRITTEN[0]}"
 }
-# The type file is a set of forms: a form that one side deleted goes, one that a side added stays.
+# The type file is a list of groups of forms: a form that one side deleted goes, one that a side added stays.
 # A name that got a different new form on each side is a real conflict.
 SHAPES=qc/shapes.qc
-forms() { git show ":$1:$SHAPES" | sed 's/^(/\x02(/; s/ (\(type\|takes\|gives\|sig\|changes\|fills\) /\n\x01(\1 /g'; }
+# One line per form: its group, a tab, the form.
+forms() {
+  git show ":$1:$SHAPES" | tr -s '\n ' '  ' | awk '{ n=length($0); d=0; for (i=1;i<=n;i++) { c=substr($0,i,1)
+    if (c=="(" && ++d==2) at=i
+    if (c==")") { if (d==2) { f=substr($0,at,i-at+1); if (g=="") g=f; else print g "\t" f } if (--d==0) g="" } } }'
+}
 merge_shapes() {
   in_conflict "$SHAPES" || return 0
   local d; d=$(mktemp -d)
-  forms 2 > "$d/ours"; forms 1 > "$d/base"; forms 3 > "$d/theirs"
-  { git merge-file -p --union "$d/ours" "$d/base" "$d/theirs"; } > "$d/both"
-  awk '{ f=substr($0,2) } FILENAME==ARGV[1] { b[f]; next } FILENAME==ARGV[2] { o[f]; next } FILENAME==ARGV[3] { t[f]; next }
-       !/^[\x01\x02]/ { print; next } (f in b) && !((f in o) && (f in t)) { next } seen[f]++ { next }
-       !(f in b) && (f in o) != (f in t) { split(f,w," "); k=w[1]" "w[2]; side=(f in o) ? 1 : 2; if (from[k]+0 == 3-side) { print "push: changed on both sides: " k > "/dev/stderr"; bad=1 } from[k]=side }
-       { print }
-       END { exit bad }' "$d/base" "$d/ours" "$d/theirs" "$d/both" > "$d/merged" || return 1
-  sed -z 's/\n\x01(/ (/g; s/\x02(/(/g' "$d/merged" > "$SHAPES"
+  forms 1 > "$d/base"; forms 2 > "$d/ours"; forms 3 > "$d/theirs"
+  awk -F'\t' 'function put(g, f) { if (!(g in group)) { group[g]; order[++n]=g } if (col[g]+length(f) > 200) { text[g]=text[g] "\n"; col[g]=0 } text[g]=text[g] " " f; col[g]+=length(f)+1 }
+       function name(f,  w) { split(f, w, " "); return $1 "\t" w[1] " " w[2] }
+       FILENAME==ARGV[1] { b[$0]; next } FILENAME==ARGV[2] { o[$0]; if (!($0 in b)) mine[name($2)]; next }
+       FILENAME==ARGV[3] { if (($0 in b) && !($0 in o)) { t[$0]; next } if (!($0 in b) && !($0 in o) && (name($2) in mine)) { print "push: changed on both sides: " name($2) > "/dev/stderr"; bad=1 } if (!($0 in t)) { t[$0]; put($1, $2) } next }
+       !($0 in b) && !($0 in t) { t[$0]; put($1, $2) }
+       END { for (i=1;i<=n;i++) print "(" order[i] "\n" text[order[i]] "\n)"; exit bad }' "$d/base" "$d/ours" "$d/theirs" "$d/ours" > "$d/merged" || return 1
+  cp "$d/merged" "$SHAPES"
 }
 
 merge_tip() {
@@ -142,8 +147,10 @@ while [ "$(first_ticket)" != "$TICKET" ]; do
   alive_until 300; sleep 5
 done
 trap free_lock EXIT
-for try in 1 2 3 4 5; do
+# The holder keeps its turn as long as each merged tree passes: a tip moved by a push from outside the queue
+# costs a repeat of only the rows whose inputs it changed, never the turn.
+while :; do
   catch_up
   git push -q origin "HEAD:$B" 2>/dev/null && { rm -f "$GREEN"; echo "push: done $(git rev-parse --short HEAD)"; exit 0; }
+  alive_until 300
 done
-not_green "push: the tip moved five times while we held the queue"
