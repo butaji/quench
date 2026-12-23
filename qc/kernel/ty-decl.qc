@@ -27,7 +27,7 @@
     ((pair) (let ((c (cell! st (any! st) (any! st)))) (begin (keep-type! st k c) (%store c 2 (type-of-term! st (part t 1))) (%store c 3 (type-of-term! st (part t 2))) c)))
     ((lits) (keep-type! st k (union! st (quote lits) (map (fn (v) (const! st v)) (%cdr t)))))
     ((but) (keep-type! st k (But (next! st) (%cdr t))))
-    ((block) (let ((r (record! st (quote block) (quote ())))) (begin (keep-type! st k r) (%store r 4 (terms! st (%cdr t))) r)))
+    ((block) (let ((r (record! st (quote block) (quote ())))) (begin (keep-type! st k r) (%store r 4 (terms! st (keep (fn (f) (not (head-is? f (quote rest)))) (%cdr t)))) (%store r 5 (terms! st (map (fn (f) (part f 1)) (keep (fn (f) (head-is? f (quote rest))) (%cdr t))))) r)))
     ((->) (let ((f (Arrow (next! st) (quote ()) (any! st)))) (begin (keep-type! st k f) (%store f 2 (terms! st (part t 1))) (%store f 3 (type-of-term! st (part t 2))) f)))
     (else (if (%eq? (%car t) (quote quote)) (kinds! st 64) (unknown-type! st k)))))
 (define (terms! st ts) (if (pair? ts) (let ((a (type-of-term! st (%car ts)))) (%cons a (terms! st (%cdr ts)))) (quote ())))
