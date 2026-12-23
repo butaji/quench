@@ -322,7 +322,7 @@
     ((Bin op a b _ line) (case op ((<= >=) (while-order op a b line sc)) (else (while-test (cx e sc)))))
     (else (while-test (cx e sc)))))
 (define (cs-while e body line at sc)
-  (let* ((loop (if (plain? sc) (while-start e sc) (while-test (point-at (pos-at line sc) sc (cx e sc)))))
+  (let* ((csc (in-loop sc)) (loop (if (plain? sc) (while-start e csc) (while-test (point-at (pos-at line sc) sc (cx e csc)))))
          (round (level-loop0 sc #f body (fn (lsc) (cblock (stmts-in body) lsc))))
          (b (if (hooked? sc) (hooked-edge round) round)) (hot (hot-of sc)))
     (if (%null? hot) (fn (env) (loop b env))
