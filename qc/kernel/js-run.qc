@@ -110,7 +110,7 @@
 (define (script-vars ss) (uniq (app (var-names ss) (app (fn-decl-names ss) (if (use-strict? ss) (quote ()) (annexb-body ss))))))
 (define (global-constant? n) (-> (sym) truth) (mem? n (global-constants)))
 (define (script-run r top ss names callers held fixed rows table lex initial) (-> (Realm Scope (seq Tree) (seq sym) Tree (seq sym) (seq Fixed) Rows LexTable (seq Bind) bool) JSValue)
-  (let* ((root (callers-sc (if (int? callers) callers 0) top)) (sc (strict-sc ss root)) (fns (fn-decl-names ss)) (room (room-of lex)) (room2 (room-of names))
+  (let* ((root (callers-sc (if (int? callers) callers 0) top)) (sc (strict-sc ss root)) (fns (fn-decl-names ss)) (room (room-of lex)) (room2 (roomier (blocks-most ss 0) (room-of names)))
          (globals (global-functions fns root)) (global-fns (nm-set-of globals))
          (checked (if initial
                       (cond ((any? global-constant? globals) (throw-type (quote global-declare)))
@@ -126,7 +126,7 @@
     (begin (if (%null? lex) 0 (note-global-lex lex env table initial)) (code (env-in room2 env)))))
 (define (top-env room top) (-> (Room Tops) Env) (match room ((Room n from starts) (put-starts (env-at n (no-env) top) from starts))))
 (define (script-code ss names tops) (-> ((seq Tree) (seq sym) Scope) (-> (Env) JSValue))
-  (let* ((sc2 (bind-names names (%cons (InnerNames (inner-names (quote ()) ss)) (flagged (quote %varscope) tops)))) (run (cstmts (hoist-first ss) sc2)))
+  (let* ((sc2 (host-names names (blocks-most ss 0) (%cons (InnerNames (inner-names (quote ()) ss)) (flagged (quote %varscope) tops)))) (run (cstmts (hoist-first ss) sc2)))
     (if (%null? names) (fn (env) (begin (run env) (quote ()))) (let ((value (cx-var (%car names) sc2))) (fn (env) (begin (run env) (value env)))))))
 (define (held? e) (if (%null? e) #t (if (has-flag? e 4) #f (not (accessor? e)))))
 (define (global-var-check ns rm) (-> ((seq sym) Realm) int)
