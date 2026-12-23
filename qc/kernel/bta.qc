@@ -195,7 +195,7 @@
     (if (%eq known 0) (let ((yes (if (extern-top? fx l) (if (plain-fn? fx l) 0 1) 0))) (begin (int-at! BY-NAME l (%add 1 yes)) yes)) (%sub known 1))))
 (define (body-of fx l) (cadr (%load (%load fx INFO) l)))
 (define (branches? t) (case (%car t) ((K V) #f) ((I) #t) (else (any? branches? (kids t)))))
-(define (plain-fn? fx l) (let ((body (body-of fx l))) (if (if (fits? body (%mul 2 SHARE-SIZE)) #f (branches? body)) 0 (if (calls? fx l body) 0 (plain? fx body)))))
+(define (plain-fn? fx l) (let ((body (body-of fx l))) (if (if (fits? body (%mul 2 SHARE-SIZE)) (%lt (%mul 2 SHARE-SIZE) (own-size fx l)) (branches? body)) 0 (if (calls? fx l body) 0 (plain? fx body)))))
 (define (calls? fx l t)
   (case (%car t)
     ((K) #f)
