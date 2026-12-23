@@ -413,7 +413,7 @@
     ((SlotsOpen n k) (begin (slot-tables! cx n) (go (k 0)))))))
 (define (lower-in world term st tab img)
   (let ((cx (printer-context st tab (quote kq.main) (case world ((open typed) 1) (else 0)) (if (if (pair? world) #t (%eq? world (quote typed))) 1 0) img)))
-    (serve cx (reset (Done (lower-work cx world term))))))
+    (begin (heap-budget! (%mul 256 1048576)) (serve cx (reset (Done (lower-work cx world term)))))))
 (sig lower-work (-> (PCx data data) data))
 (define (lower-work cx world term)
   (let ((imports (begin (each (fn (x) (count! TOPS x 1)) (quote (main kq.apply1 kq.main))) (group-open! cx (name-at cx INIT-NAME)) (if (pair? world) world (quote ())))))
