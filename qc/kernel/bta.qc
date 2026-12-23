@@ -330,7 +330,7 @@
   (if (%eq? (%car f) (quote V))
       (let ((e (%load (%load fx INITN) (cadr f))))
         (cond ((%eq? e 0) (if (mem? (cadr f) (%car (%load (%load fx INFO) l))) 1 0))
-              ((%eq? (%car e) (quote L)) (if (%eq? (cadr e) l) 1 (if builds 0 (closed? fx (cadr e)))))
+              ((%eq? (%car e) (quote L)) (cond ((%eq? (cadr e) l) 1) (builds (selector-fn? fx f)) (else (closed? fx (cadr e)))))
               (else 0)))
       0))
 
