@@ -112,4 +112,4 @@
 (define (reached defs skip ns k)
   (let* ((more (keep (fn (a) (if (tbl-has? defs a) (not (tbl-has? skip a)) #f)) (concat (map (fn (n) (map (fn (a) (%sys-text a)) (atoms-of (one-in (text-or-empty (tbl-get defs n ""))) (quote ())))) ns))))
          (all (tbl-keys (tbl-set-of (app ns more)))))
-    (if (= (count all 0) k) all (reached defs skip all (count all 0)))))
+    (if (= (len all) k) all (reached defs skip all (len all)))))
