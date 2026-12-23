@@ -20,7 +20,7 @@
         (bi2 "bind" 1 this-any arg-any arg-rest (fn (t this-arg xs) (if (obj? t) (bind-fn t this-arg xs) (throw-type (quote not-callable)))))
         (bi0 "toString" 0 this-any (fn (t) (if (callable? t) (fn-source t) (throw-type (quote not-callable)))))))
 
-(define (fn-source f) (let ((e (find f SRC-KEY))) (if (%null? e) (native-source f) (cut-out (%load e 1)))))
+(define (fn-source f) (let ((e (find f SRC-KEY))) (if (if (%null? e) #t (%null? (%load e 1))) (native-source f) (cut-out (%load e 1)))))
 (define (cut-out v) (-> (JSValue) JSValue)
   (if (joined? v) (match v ((Joined _ l _ at u _) (if (%eq u CUT-UNITS) (let ((from (later-from at))) (%slice (flat l) from (%add from (later-size at)))) v))) v))
 (define (native-source f)
