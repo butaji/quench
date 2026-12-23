@@ -391,7 +391,7 @@
     ((Slot j) (fn (env) (f c (slot env j))))
     ((Fixed k) (let ((d (%car k))) (fn (env) (f c d))))
     ((Access b) (fn (env) (f c (b env))))))
-(define (mod-up v c) (let ((r (%rem v c))) (if (%lt r 0) (%add r c) r)))
+(define (mod-up v c) (let ((r (%rem v c))) (%add r (%and (%shr r 63) c))))
 (define (div-up v c) (let ((q (%div v c))) (if (%lt (%sub v (%mul q c)) 0) (%sub q 1) q)))
 (define (const-site op read c ap da db) (-> (sym Code int ValueOp Site Site) Code)
   (case op
