@@ -421,25 +421,30 @@ unsafe extern "C" fn seg_switch(save: *mut u64, to: u64, v: u64) -> u64 {
         "3:", "mov x0, x2", "bl {body}", "mov x2, x0", "b 2b", body = sym mark_body)
 }
 
-// A mark: where an open %seg-mark saved its stack pointer, its roots top, and the reader value it replaced.
-// MARKS holds the running segment's marks; seg_enter swaps them with the entered segment's own.
-struct Mark { save: u64, top: u64, reader: u64 }
+// A mark: where an open %seg-mark saved its stack pointer, and its roots top, whose slot holds the reader value
+// it replaced (a root, so a collection keeps it current). MARKS holds the running segment's marks; seg_enter
+// swaps them with the entered segment's own.
+struct Mark { save: u64, top: W }
 
 fn reader_slot() -> *mut u64 { mem().st(super::mem::S_REGS_LO).payload() as *mut u64 }
 
+fn mark_close(m: &Mark) {
+    unsafe { *reader_slot() = *(m.top.payload() as *const u64) };
+    mem().set_st(super::mem::S_REGS_TOP, m.top);
+}
+
 extern "C" fn mark_body(f: u64) -> u64 {
     let r = apply1(f, W::NIL.0);
-    let m = MARKS.with(|m| m.borrow_mut().pop()).unwrap();
-    unsafe { *reader_slot() = m.reader };
+    mark_close(&MARKS.with(|m| m.borrow_mut().pop()).unwrap());
     r
 }
 
 pub fn seg_mark(v: W, f: W) -> W {
     let mut sp = 0u64;
-    let slot = reader_slot();
-    let m = Mark { save: &raw mut sp as u64, top: mem().st(super::mem::S_REGS_TOP).0, reader: unsafe { *slot } };
-    MARKS.with(|ms| ms.borrow_mut().push(m));
-    unsafe { *slot = v.0 };
+    let top = mem().st(super::mem::S_REGS_TOP);
+    unsafe { *(top.payload() as *mut u64) = *reader_slot(); *reader_slot() = v.0 };
+    mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
+    MARKS.with(|ms| ms.borrow_mut().push(Mark { save: &raw mut sp as u64, top }));
     W(unsafe { seg_switch(&raw mut sp, 0, f.0) })
 }
 
@@ -535,7 +540,7 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
     if !mem().is(h, super::mem::K_CLO) { die("stack overflow") }
     // With a mark open, the frames above it are gone: the handler runs just below the mark and its raise exits to it.
     if let Some((save, top)) = MARKS.with(|m| m.try_borrow().ok().and_then(|m| m.last().map(|m| (m.save, m.top)))) {
-        mem().set_st(super::mem::S_REGS_TOP, W(top));
+        mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
         let sp = seg_frame((unsafe { *(save as *const u64) } - 256) & !15);
         seg_with(id, |s| s.f = h.0);
         unsafe { seg_switch(&mut 0u64, sp, 0) };
@@ -604,11 +609,9 @@ pub fn seg_bind(v: W, f: W) -> W {
 
 // An exit gives g's value to the innermost mark of the running segment; with none it leaves the segment with it.
 pub fn seg_exit(g: W) -> ! {
-    let m = MARKS.with(|m| m.borrow_mut().pop());
-    if let Some(m) = &m { unsafe { *reader_slot() = m.reader } }
     let r = apply1(g.0, W::NIL.0);
-    let Some(m) = m else { seg_leave(seg_cur(), Out::Value(r)) };
-    mem().set_st(super::mem::S_REGS_TOP, W(m.top));
+    let Some(m) = MARKS.with(|m| m.borrow_mut().pop()) else { seg_leave(seg_cur(), Out::Value(r)) };
+    mark_close(&m);
     unsafe { seg_switch(&mut 0u64, *(m.save as *const u64), r) };
     unreachable!()
 }
