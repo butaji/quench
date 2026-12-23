@@ -753,7 +753,11 @@
           ((not (ag-equal? advance (list (quote %add) i step))) #f)
           ((not (ag-nat? step SN-WORD)) #f) ((%eq step 0) #f)
           ((not (ag-disjoint? exit (put-name (Bare) f (Unset)))) #f)
-          ((not (ag-equal? new (list (quote fn) ps (list (quote if) test (list f advance p (ag-rhs a)) exit)))) #f)
+          ((not (if (ag-equal? new (list (quote fn) ps (list (quote if) test (list f advance p (ag-rhs a)) exit))) #t
+                    (let* ((live (list (quote if) (quote (quote #t)) call (ag-item branch 3)))
+                           (inner (list (quote let) (list (list w v)) live))
+                           (outer (list (quote let) (ag-item a 1) inner)))
+                      (ag-equal? new (list (quote fn) ps (list (quote if) test outer exit)))))) #f)
           (else (ag-starts? f limit (%shl 1 (%sub 63 shift-by)) main)))))
 (sig ag-bounded? (-> (any any) truth))
 (define (ag-bounded? a b)
