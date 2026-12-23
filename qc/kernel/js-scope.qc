@@ -50,7 +50,7 @@
 (data (GlobalSite state) (GlobalSite (entry (or Entry nil) held-entry) (lexes int held-lexes)))
 (define (cx-global name sc rm absent) (-> (sym Scope sym (-> (sym) JSValue)) (-> (Env) JSValue))
   (if (if (%eq? rm (quote primary)) (has-flag-in? sc (quote %repeat)) #f)
-      (let ((c (GlobalSite (quote ()) 0))) (fn (env) (global-at c name (realm-here rm) absent)))
+      (let ((c (GlobalSite (quote ()) 0))) (fn (env) (global-at c name (home-realm) absent)))
       (fn (env) (global-find (quote ()) name (realm-here rm) absent))))
 (define (global-at c name rm absent) (-> (GlobalSite sym Realm (-> (sym) JSValue)) JSValue)
   (let ((e (held-entry c)))
