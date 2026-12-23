@@ -16,6 +16,11 @@ thread_local! {
     static REST: Cell<Option<Span>> = const { Cell::new(None) };
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
+    /// The image that runs, where its literals end, and the process that compiles for it.
+    static RUNS: std::cell::RefCell<Option<Span>> = const { std::cell::RefCell::new(None) };
+    static LANDED: Cell<usize> = const { Cell::new(0) };
+    static SHIPPED: Cell<u64> = const { Cell::new(0) };
+    static HELPER: std::cell::RefCell<Option<Result<super::jit::Helper, String>>> = const { std::cell::RefCell::new(None) };
     static HOST: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -253,16 +258,56 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
     Ok(placed)
 }
 
-/// Prints LOWERED, a program linked to the running image whose table is the next static address, into the running process and returns what it evaluates to.
+/// Prints LOWERED, a program linked to the running image whose table is the next static address, for the program that asked for it; () refuses, and so does code that cannot be printed.
 pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
-    let low = decode(lowered)?;
-    let mut arena = code::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY, 0).map_err(|e| e.to_string())?;
-    let placed = place(m, &low, &mut arena, None)?;
-    know_ops(placed.table.payload(), placed.ids.iter().map(|k| k.to_le_bytes()).collect::<Vec<_>>().leak());
-    CODE_NEXT.set(arena.seal().map_err(|e| e.to_string())?);
-    let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(placed.addr("main")?) };
-    Ok(W(main()))
+    let made = if lowered == W::NIL { Err(String::new()) } else { printed(m, lowered) };
+    super::jit::reply(made.as_ref().ok()).map(|()| super::sys::yes(made.is_ok()))
 }
+
+fn printed(m: &Mem, lowered: W) -> Result<super::jit::Reply, String> {
+    let (low, code_at, statics_at) = (decode(lowered)?, CODE_NEXT.get(), m.static_next());
+    let mut arena = code::Arena::fixed(code_at, crate::clif::image::IMAGE_CAPACITY, 0).map_err(|e| e.to_string())?;
+    let placed = place(m, &low, &mut arena, None)?;
+    let code = bytes_of((code_at as u64, arena.used())).to_vec();
+    let ids = placed.ids.iter().map(|k| k.to_le_bytes()).collect();
+    CODE_NEXT.set((code_at + code.len()).next_multiple_of(PAGE));
+    Ok(super::jit::Reply { code_at: code_at as u64, statics_at, table: placed.table.payload(), main: placed.addr("main")? as u64, code, statics: m.statics_bytes(statics_at), ids })
+}
+
+/// Asks the compiler beside this program for UNIT.
+pub fn ask(m: &Mem, unit: W) -> W {
+    HELPER.with_borrow_mut(|h| {
+        let h = h.get_or_insert_with(|| RUNS.with_borrow(|s| s.as_ref().map_or_else(|| Err("no image".into()), super::jit::Helper::start)));
+        super::sys::yes(h.as_mut().is_ok_and(|h| h.ask(m, unit).is_ok()))
+    })
+}
+
+/// What the compiler made of the oldest unit it was asked for: 0 when it is not done yet, 1 when it refused, or 2 and the code is in place for `landed` to run.
+pub fn told(m: &Mem, wait: W) -> Result<W, String> {
+    let told = HELPER.with_borrow_mut(|h| match h { Some(Ok(p)) => p.told(wait == W::TRUE), _ => Ok(super::jit::Told::Refused) });
+    let r = match told {
+        Ok(super::jit::Told::Nothing) => return Ok(W::uint(0)),
+        Ok(super::jit::Told::Code(r)) => r,
+        _ => return Ok(W::uint(1)),
+    };
+    let mut arena = code::Arena::fixed(r.code_at as usize, r.code.len().next_multiple_of(PAGE), 0).map_err(|e| e.to_string())?;
+    let at = arena.alloc(r.code.len()).map_err(|e| e.to_string())?;
+    code::writing(|| unsafe { std::ptr::copy_nonoverlapping(r.code.as_ptr(), at as *mut u8, r.code.len()) });
+    unsafe { std::ptr::copy_nonoverlapping(r.statics.as_ptr(), r.statics_at as *mut u8, r.statics.len()) };
+    m.static_from(m.static_next().max(r.statics_at + r.statics.len() as u64));
+    know_ops(r.table, r.ids.leak());
+    arena.seal().map_err(|e| e.to_string())?;
+    LANDED.set(r.main as usize);
+    Ok(W::uint(2))
+}
+
+/// What the code that `told` put in place evaluates to.
+pub fn landed() -> W {
+    let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(LANDED.get()) };
+    W(main())
+}
+
+pub fn shipped(w: W) -> bool { (mem().state_addr()..SHIPPED.get()).contains(&w.payload()) }
 
 fn know_ops(table: u64, ids: &'static [[u8; 2]]) {
     OPS.with_borrow_mut(|o| { o.retain(|t| t.0 < table); o.push((table, ids)) });
@@ -399,6 +444,8 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
     if let Some(m) = runtime {
         m.map_made(&span.file, span.at + st_at as u64, [statics_len as usize, word(9) as usize, word(10) as usize])?;
         START.set(word(11));
+        SHIPPED.set(m.static_next());
+        RUNS.set(Some(Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at, len: span.len }));
     } else {
         crate::clif::code::map_file(word(7) as usize, &span.file, span.at + st_at as u64, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((word(7) + statics_len).next_multiple_of(PAGE as u64));
@@ -417,6 +464,7 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
     let w = finish(W(match START.get() { 0 => main(), start => start }));
     drop(code);
+    HELPER.set(None);
     MEM.set(std::ptr::null());
     Ok(Done(m, w))
 }

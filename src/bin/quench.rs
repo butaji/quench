@@ -7,6 +7,7 @@ use ql::kernel::{image, outcome};
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
+    if let [_, m, fd, at, len] = &args[..] && m == "--compile" { return ql::kernel::jit::serve(fd, at, len).map(|_| ()) }
     let rest = match &args[1..] { [m, rest @ ..] if m == "--no-jit" => rest, all => all };
     let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.first() }.ok_or("usage: quench [--no-jit] FILE [ARGS...]")?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;

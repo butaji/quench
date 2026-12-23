@@ -1,4 +1,5 @@
 
+pub mod jit;
 mod mem;
 pub mod native;
 mod ops;

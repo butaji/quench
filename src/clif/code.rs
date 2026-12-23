@@ -63,6 +63,11 @@ pub fn map_file(addr: usize, file: &std::fs::File, offset: u64, len: usize, repl
     map(addr, len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | if replace { libc::MAP_FIXED } else { fixed_flag() }, Some(file), offset)
 }
 
+/// Fresh zeroed bytes at `addr`, over what was there.
+pub fn fresh(addr: usize, len: usize) -> io::Result<()> {
+    map(addr, len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_FIXED, None, 0)
+}
+
 pub fn writing<T>(f: impl FnOnce() -> T) -> T {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     unsafe { libc::pthread_jit_write_protect_np(0) };
