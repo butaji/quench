@@ -270,11 +270,11 @@
      (match (index-key key sc)
        ((OffsetKey j delta slow)
         (fn (env) (let* ((ov (slot env i)) (x (slot env j)) (kv (if (int? x) (%add x delta) (slow x))))
-                    (begin (item-set ov kv v d) (tail env)))))
+                    (begin (if (in-items? ov kv) (item-put ov kv v) (set-index-far ov kv v d)) (tail env)))))
        ((PlainKey k)
         (match k
-          ((Slot j) (fn (env) (begin (item-set (slot env i) (slot env j) v d) (tail env))))
-          (else (let ((read (as-reader k))) (fn (env) (let ((ov (slot env i))) (begin (item-set ov (read env) v d) (tail env))))))))))
+          ((Slot j) (fn (env) (let ((ov (slot env i)) (kv (slot env j))) (begin (if (in-items? ov kv) (item-put ov kv v) (set-index-far ov kv v d)) (tail env)))))
+          (else (let ((read (as-reader k))) (fn (env) (let ((ov (slot env i))) (begin (set-index-non-nil ov (read env) v d) (tail env))))))))))
     (else
      (let ((read (as-reader o)) (h (as-reader (operand key sc)))) (fn (env) (let* ((ov (read env)) (kv (h env))) (begin (item-set ov kv v d) (tail env))))))))
 (define (store-item o k h d tail) (-> (Operand Operand Code Site Act) Act)
