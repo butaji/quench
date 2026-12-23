@@ -288,7 +288,7 @@
      (let ((read (as-reader o)) (key (as-reader k))) (fn (env) (let* ((ov (read env)) (kv (key env))) (begin (set-index ov kv (h env) d) (tail env))))))))
 (define (cs-field-set of t at h sc tail) (-> (Expr sym int Code Scope Act) Act)
   (let ((o (cx of sc)) (k (const-str t sc)) (d (site-at at of sc)) (c (site-cache at t sc)) (seen (seen-at at t sc)))
-    (if (if (%null? seen) #t (not (own-slot? seen))) (fn (env) (let ((ov (o env))) (begin (field-set c ov k (h env) d) (tail env))))
+    (if (if (%null? seen) #t (not (own-put? seen))) (fn (env) (let ((ov (o env))) (begin (field-set c ov k (h env) d) (tail env))))
         (fn (env) (let ((ov (o env))) (begin (field-to seen c ov k (h env) d) (tail env)))))))
 (define (cs-function t e sc) (-> (Target Expr Scope) Act)
   (let ((set (setter t sc)) (f (cx e sc)))

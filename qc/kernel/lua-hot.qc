@@ -214,7 +214,7 @@
                 (%cons (list (quote seen) line name (shape-held heat c) (%load c 1) (steps-of heat (%load c 3)) (callee-of (look-after look got) (value-at c)) (kind-at c)) got))))))))
 (define (look-after look got) (-> (Look (seq any)) Look) (match look ((Look heat tree source left path) (Look heat tree source (room-left got left) path))))
 (define (room-left got n) (-> ((seq any) int) int) (if (%null? got) n (if (%lt n 1) n (room-left (%cdr got) (room-after (kid (%car got) 6) n)))))
-(define (kind-at c) (-> (Cache) (or nil sym)) (let ((k (%load c 5)) (m (%load c 2))) (cond ((int? k) (quote float)) ((%null? m) m) ((same? (%load m 0) (%load c 0)) (kind-at m)) (else (quote ())))))
+(define (kind-at c) (-> (Cache) (or nil sym)) (let ((k (%load c 5)) (m (%load c 2))) (cond ((class-shape? (%load c 0)) (quote class)) ((int? k) (quote float)) ((%null? m) m) ((same? (%load m 0) (%load c 0)) (kind-at m)) (else (quote ())))))
 (define (value-at c) (-> (Cache) Value)
   (let ((h (%load c 5)) (i (%load c 1)))
     (if (%lt i 0) (value-up (%load c 3))

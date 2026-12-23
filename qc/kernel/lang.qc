@@ -23,7 +23,7 @@
 (define YIELD (quote yield))
 
 (define (same? a b) (%eq (%addr a) (%addr b)))
-(data (Shape (made shape-node)) (Shape (count int) (key ShapeKey) (slot int) (flags int) (parent Shape) (next (or Shape nil)) (dict (or Dict nil)) (weak (or WeakTab nil)) (hash int) (lo (or Shape nil)) (hi (or Shape nil))))
+(data (Shape (made shape-node)) (Shape (count int) (key ShapeKey) (slot int) (flags int) (parent Shape) (next (or Shape nil)) (dict (or Dict nil)) (weak (or WeakTab nil)) (hash int) (lo (or Shape nil)) (hi (or Shape nil)) (twins (seq (pair ShapeKey Shape)))))
 (data (WeakBody (made wt-blank)) (WeakBody (mode int) (rest items (or WeakItem nil))))
 (data (WeakTab (made wt-of)) (WeakTab (body WeakBody) (used int)))
 (data (Dict (made new-dict)) (Dict (keys Keys) (vals Vals) (used int) (far (or Avl nil)) (from int)))
@@ -83,7 +83,7 @@
 (define (shape-key s j) (if (%eq (%load s 2) j) (%load s 1) (shape-key (%load s 4) j)))
 (define (shape-put o k v)
   (let* ((s (%load o T-SHAPE))
-         (t (if (if (%lt (shape-count s) SHAPE-MAX) (%eq? (%kind k) (quote sym)) #f) (shape-add s k 0) (quote ()))))
+         (t (if (if (%lt (shape-count s) SHAPE-MAX) (%eq? (%kind k) (quote sym)) #f) (shape-add s k (%and (%load s 3) SH-KEPT)) (quote ()))))
     (if (%null? t) (dict-set (to-dict o) k v)
         (begin (slot-put (slots-room o (slot-next s)) (slot-next s) v) (obj-shape-put o t) v))))
 (define (slots-room o n)
