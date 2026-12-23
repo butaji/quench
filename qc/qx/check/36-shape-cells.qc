@@ -1,0 +1,7 @@
+(define (number-of d) (if (head-is? d (quote define)) (if (sym? (kid d 1)) (let ((v (kid d 2))) (if (int? v) v -1)) -1) -1))
+(define (hand-numbered ds) (-> (data) int)
+  (if (pair? ds) (let ((n (number-of (%car ds))) (m (number-of (kid (%cdr ds) 0))) (k (number-of (kid (%cdr ds) 1))))
+    (+ (if (if (= n 0) (if (= m 1) (= k 2) #f) #f) 1 0) (hand-numbered (%cdr ds)))) 0))
+(define (file-numbered f) (let ((n (hand-numbered (%sys-parse (text-or-empty (%sys-read f)))))) (begin (if (< 0 n) (say (list "numbered by hand " f)) 0) n)))
+(define (cell-laws) (-> () (seq Law))
+  (list (Law (quote hand-numbered-cells) (shrink-verdict (quote hand-numbered-cells) (sum (map file-numbered (qc-files)))))))

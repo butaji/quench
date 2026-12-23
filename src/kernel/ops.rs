@@ -1,134 +1,139 @@
 
 use std::io::Write;
 
-use super::mem::{self, Fault, K_BLOCK, K_CLO, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
+use super::mem::{self, layout, Fault, K_BLOCK, K_CLO, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
 use super::show;
+use super::native::fault_text;
 
 pub type OpFn = fn(&Mem, &[W]) -> Result<W, Fault>;
 
-pub const OPS: &[(&str, usize, OpFn)] = &[
-    ("%add", 2, |m, a| m.mk_int(int(m, a[0])?.wrapping_add(int(m, a[1])?))),
-    ("%sub", 2, |m, a| m.mk_int(int(m, a[0])?.wrapping_sub(int(m, a[1])?))),
-    ("%mul", 2, |m, a| m.mk_int(int(m, a[0])?.wrapping_mul(int(m, a[1])?))),
-    ("%div", 2, |m, a| m.mk_int(int(m, a[0])?.checked_div(int(m, a[1])?).ok_or("division by zero")?)),
-    ("%rem", 2, |m, a| m.mk_int(int(m, a[0])?.checked_rem(int(m, a[1])?).ok_or("division by zero")?)),
-    ("%and", 2, |m, a| m.mk_int(int(m, a[0])? & int(m, a[1])?)),
-    ("%or", 2, |m, a| m.mk_int(int(m, a[0])? | int(m, a[1])?)),
-    ("%xor", 2, |m, a| m.mk_int(int(m, a[0])? ^ int(m, a[1])?)),
-    ("%shl", 2, |m, a| m.mk_int(int(m, a[0])?.wrapping_shl(int(m, a[1])? as u32))),
-    ("%shr", 2, |m, a| m.mk_int(int(m, a[0])?.wrapping_shr(int(m, a[1])? as u32))),
-    ("%neg", 1, |m, a| m.mk_int(int(m, a[0])?.wrapping_neg())),
-    ("%lt", 2, |m, a| Ok(W::bool(int(m, a[0])? < int(m, a[1])?))),
-    ("%le", 2, |m, a| Ok(W::bool(int(m, a[0])? <= int(m, a[1])?))),
-    ("%eq", 2, |m, a| Ok(W::bool(int(m, a[0])? == int(m, a[1])?))),
-    ("%fadd", 2, |_, a| Ok(W::float(flt(a[0])? + flt(a[1])?))),
-    ("%fsub", 2, |_, a| Ok(W::float(flt(a[0])? - flt(a[1])?))),
-    ("%fmul", 2, |_, a| Ok(W::float(flt(a[0])? * flt(a[1])?))),
-    ("%fdiv", 2, |_, a| Ok(W::float(flt(a[0])? / flt(a[1])?))),
-    ("%flt", 2, |_, a| Ok(W::bool(flt(a[0])? < flt(a[1])?))),
-    ("%feq", 2, |_, a| Ok(W::bool(flt(a[0])? == flt(a[1])?))),
-    ("%i2f", 1, |m, a| Ok(W::float(int(m, a[0])? as f64))),
-    ("%f2i", 1, |m, a| m.mk_int(flt(a[0])? as i64)),
-    ("%alloc", 1, |m, a| {
+pub const OPS: &[(&str, OpFn)] = &[
+    ("%add", |m, a| m.mk_int(int(m, a[0])?.wrapping_add(int(m, a[1])?))),
+    ("%sub", |m, a| m.mk_int(int(m, a[0])?.wrapping_sub(int(m, a[1])?))),
+    ("%mul", |m, a| m.mk_int(int(m, a[0])?.wrapping_mul(int(m, a[1])?))),
+    ("%div", |m, a| m.mk_int(int(m, a[0])?.checked_div(int(m, a[1])?).ok_or_else(|| fault_text(const { layout("F-DIV") }, W::NIL))?)),
+    ("%rem", |m, a| m.mk_int(int(m, a[0])?.checked_rem(int(m, a[1])?).ok_or_else(|| fault_text(const { layout("F-DIV") }, W::NIL))?)),
+    ("%and", |m, a| m.mk_int(int(m, a[0])? & int(m, a[1])?)),
+    ("%or", |m, a| m.mk_int(int(m, a[0])? | int(m, a[1])?)),
+    ("%xor", |m, a| m.mk_int(int(m, a[0])? ^ int(m, a[1])?)),
+    ("%shl", |m, a| m.mk_int(int(m, a[0])?.wrapping_shl(int(m, a[1])? as u32))),
+    ("%shr", |m, a| m.mk_int(int(m, a[0])?.wrapping_shr(int(m, a[1])? as u32))),
+    ("%lt", |m, a| Ok(W::bool(int(m, a[0])? < int(m, a[1])?))),
+    ("%le", |m, a| Ok(W::bool(int(m, a[0])? <= int(m, a[1])?))),
+    ("%eq", |m, a| Ok(W::bool(int(m, a[0])? == int(m, a[1])?))),
+    ("%fadd", |_, a| Ok(W::float(flt(a[0])? + flt(a[1])?))),
+    ("%fsub", |_, a| Ok(W::float(flt(a[0])? - flt(a[1])?))),
+    ("%fmul", |_, a| Ok(W::float(flt(a[0])? * flt(a[1])?))),
+    ("%fdiv", |_, a| Ok(W::float(flt(a[0])? / flt(a[1])?))),
+    ("%flt", |_, a| Ok(W::bool(flt(a[0])? < flt(a[1])?))),
+    ("%feq", |_, a| Ok(W::bool(flt(a[0])? == flt(a[1])?))),
+    ("%i2f", |m, a| Ok(W::float(int(m, a[0])? as f64))),
+    ("%f2i", |m, a| m.mk_int(flt(a[0])? as i64)),
+    ("%alloc", |m, a| {
         let n = usize::try_from(int(m, a[0])?).map_err(|_| "negative block size")?;
         let b = m.alloc(K_BLOCK, n)?;
         for i in 1..=n { mem::set(b, i, W::ZERO) }
         Ok(b)
     }),
-    ("%copy", 1, |m, a| {
+    ("%copy", |m, a| {
         let k = if m.is(a[0], K_STR) { K_STR } else { mem::kind_of(block(m, a[0])?) };
         let n = mem::size_of(a[0]);
         let b = m.alloc(k, n)?;
         for i in 1..=n { mem::set(b, i, mem::get(a[0], i)) }
         Ok(b)
     }),
-    ("%load", 2, |m, a| Ok(mem::get(a[0], cell(m, a[0], a[1])?))),
-    ("%store", 3, |m, a| { mem::set(a[0], cell(m, a[0], a[1])?, a[2]); Ok(a[2]) }),
-    ("%len", 1, |m, a| { block(m, a[0])?; Ok(W::uint(mem::size_of(a[0]) as u64)) }),
-    ("%eq?", 2, |m, a| Ok(W::bool(same(m, a[0], a[1])))),
-    ("%seg-run", 1, |_, a| Ok(super::native::seg_run(a[0]))),
-    ("%seg-bind", 2, |_, a| Ok(super::native::seg_bind(a[0], a[1]))),
-    ("%seg-ask", 0, |_, _| Ok(super::native::seg_ask())),
-    ("%seg-exit", 1, |_, a| super::native::seg_exit(a[0])),
-    ("%seg-suspend", 1, |m, a| super::native::seg_suspend(m, a[0])),
-    ("%seg-resume", 2, |_, a| Ok(super::native::seg_resume(a[0], a[1]))),
-    ("%seg-mark", 2, |_, a| Ok(super::native::seg_mark(a[0], a[1]))),
-    ("%hash", 1, |m, a| Ok(W::uint(hash(m, a[0])))),
-    ("%kind", 1, |m, a| Ok(m.kinds[kind(m, a[0])])),
-    ("%symcat", 2, |m, a| m.alloc_cat(sym(m, a[0])?, sym(m, a[1])?).map(|w| ascii_if(w, ascii(m, a[0]) && ascii(m, a[1])))),
-    ("%symbytes", 1, |m, a| m.alloc_str(&bytes_text(m, a[0])?)),
-    ("%symbyte", 2, |m, a| { let i = usize::try_from(int(m, a[1])?).unwrap_or(usize::MAX); Ok(W::small(sym(m, a[0])?.get(i).map_or(-1, |&b| i64::from(b))).unwrap_or(W::ZERO)) }),
-    ("%find", 3, |m, a| { let (s, n) = (sym(m, a[0])?, sym(m, a[1])?); let from = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len());
+    ("%load", |m, a| Ok(mem::get(a[0], cell(m, a[0], a[1])?))),
+    ("%store", |m, a| { mem::set(a[0], cell(m, a[0], a[1])?, a[2]); Ok(a[2]) }),
+    ("%len", |m, a| { block(m, a[0])?; Ok(W::uint(mem::size_of(a[0]) as u64)) }),
+    ("%eq?", |m, a| Ok(W::bool(same(m, a[0], a[1])))),
+    ("%seg-run", |_, a| Ok(super::native::seg_run(a[0]))),
+    ("%seg-bind", |_, a| Ok(super::native::seg_bind(a[0], a[1]))),
+    ("%seg-ask", |_, _| Ok(super::native::seg_ask())),
+    ("%seg-exit", |_, a| super::native::seg_exit(a[0])),
+    ("%seg-suspend", |m, a| super::native::seg_suspend(m, a[0])),
+    ("%seg-resume", |_, a| Ok(super::native::seg_resume(a[0], a[1]))),
+    ("%seg-mark", |_, a| Ok(super::native::seg_mark(a[0], a[1]))),
+    ("%hash", |m, a| Ok(W::uint(hash(m, a[0])))),
+    ("%kind", |m, a| Ok(m.kinds[kind(m, a[0])])),
+    ("%symcat", |m, a| m.alloc_cat(sym(m, a[0])?, sym(m, a[1])?).map(|w| ascii_if(w, ascii(m, a[0]) && ascii(m, a[1])))),
+    ("%symbytes", |m, a| m.alloc_str(&bytes_text(m, a[0])?)),
+    ("%symbyte", |m, a| { let i = usize::try_from(int(m, a[1])?).unwrap_or(usize::MAX); Ok(W::small(sym(m, a[0])?.get(i).map_or(-1, |&b| i64::from(b))).unwrap_or(W::ZERO)) }),
+    ("%find", |m, a| { let (s, n) = (sym(m, a[0])?, sym(m, a[1])?); let from = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len());
         Ok(W::small(s[from..].windows(n.len().max(1)).position(|w| w == n).map_or(-1, |i| (i + from) as i64)).unwrap_or(W::ZERO)) }),
-    ("%slice", 3, |m, a| { let s = sym(m, a[0])?; let j = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len()); let i = usize::try_from(int(m, a[1])?).unwrap_or(0).min(j);
+    ("%slice", |m, a| { let s = sym(m, a[0])?; let j = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len()); let i = usize::try_from(int(m, a[1])?).unwrap_or(0).min(j);
         m.alloc_str(&s[i..j]).map(|w| ascii_if(w, ascii(m, a[0]))) }),
-    ("%byte-len", 1, |m, a| Ok(W::uint(sym(m, a[0])?.len() as u64))),
-    ("%bytes-new", 1, |m, a| { let n = usize::try_from(int(m, a[0])?).ok().filter(|&n| (n as u64) < mem::HDR_SIZE_MASK).ok_or("bad string size")?; m.alloc_str(&vec![0; n]) }),
-    ("%byte-set", 3, |m, a| {
+    ("%byte-len", |m, a| Ok(W::uint(sym(m, a[0])?.len() as u64))),
+    ("%bytes-new", |m, a| { let n = usize::try_from(int(m, a[0])?).ok().filter(|&n| (n as u64) < mem::HDR_SIZE_MASK).ok_or("bad string size")?; m.alloc_str(&vec![0; n]) }),
+    ("%byte-set", |m, a| {
         let i = usize::try_from(int(m, a[1])?).ok().filter(|&i| i < sym(m, a[0]).map_or(0, <[u8]>::len)).ok_or("string index out of range")?;
         unsafe { *mem::slot_ptr(a[0], mem::STR_BYTES).cast::<u8>().add(i) = int(m, a[2])? as u8 }
         mem::set(a[0], STR_HASH, W::ZERO);
         Ok(a[2])
     }),
-    ("%sym2f", 1, |m, a| { let t = std::str::from_utf8(sym(m, a[0])?).unwrap_or(""); Ok(t.parse::<f64>().ok().filter(|_| t.bytes().all(|c| c.is_ascii_digit() || b".eE+-".contains(&c))).map_or(W::NIL, W::float)) }),
-    ("%f2sym", 1, |m, a| m.alloc_str(format!("{:e}", flt(a[0])?).as_bytes())),
-    ("%fpow", 2, |_, a| Ok(W::float(flt(a[0])?.powf(flt(a[1])?)))),
-    ("%frem", 2, |_, a| Ok(W::float(flt(a[0])? % flt(a[1])?))),
-    ("%ffloor", 1, |_, a| Ok(W::float(flt(a[0])?.floor()))),
-    ("%fsqrt", 1, |_, a| Ok(W::float(flt(a[0])?.sqrt()))),
-    ("%f32", 1, |_, a| Ok(W::float(f64::from(flt(a[0])? as f32)))),
-    ("%fbits", 1, |m, a| m.mk_int(flt(a[0])?.to_bits() as i64)),
-    ("%bitsf", 1, |m, a| Ok(W::float(f64::from_bits(int(m, a[0])? as u64)))),
-    ("%car", 1, |m, a| Ok(mem::get(pair(m, a[0])?, mem::PAIR_CAR))),
-    ("%cdr", 1, |m, a| Ok(mem::get(pair(m, a[0])?, mem::PAIR_CDR))),
-    ("%cons", 2, |m, a| { let p = m.alloc(K_PAIR, 2)?; mem::set(p, mem::PAIR_CAR, a[0]); mem::set(p, mem::PAIR_CDR, a[1]); Ok(p) }),
-    ("%null?", 1, |_, a| Ok(W::bool(a[0] == W::NIL))),
-    ("%write", 2, |m, a| { if int(m, a[0])? == 2 { eprintln!("{}", show(a[1])) } else { println!("{}", show(a[1])) } Ok(W::ZERO) }),
-    ("%exit", 1, |m, a| { let _ = std::io::stdout().flush(); std::process::exit(int(m, a[0])? as i32) }),
-    ("%sys-read", 1, |m, a| std::fs::read(super::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_str(&b))),
-    ("%sys-write", 2, |m, a| std::fs::write(super::sys::arg(a, 0), super::sys::bytes(m, a[1])).map_or_else(|e| m.alloc_str(e.to_string().as_bytes()), |()| Ok(W::ZERO))),
-    ("%sys-list", 1, super::sys::list_dir),
-    ("%sys-clock", 0, |m, _| m.mk_int(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64))),
-    ("%sys-args", 0, super::sys::args),
-    ("%sys-run", 2, super::sys::run),
-    ("%sys-result", 2, super::sys::result),
-    ("%sys-show", 1, super::sys::show),
-    ("%sys-parse", 1, super::sys::parse),
-    ("%sys-pack", 3, super::sys::pack),
-    ("%sys-eval", 3, super::sys::eval),
-    ("%sys-value", 1, super::sys::value),
-    ("%sys-text", 1, |m, a| m.alloc_str(super::show(a[0]).as_bytes())),
-    ("%sys-set-args", 1, |_, a| {
+    ("%sym2f", |m, a| { let t = std::str::from_utf8(sym(m, a[0])?).unwrap_or(""); Ok(t.parse::<f64>().ok().filter(|_| t.bytes().all(|c| c.is_ascii_digit() || b".eE+-".contains(&c))).map_or(W::NIL, W::float)) }),
+    ("%f2sym", |m, a| m.alloc_str(format!("{:e}", flt(a[0])?).as_bytes())),
+    ("%fpow", |_, a| Ok(W::float(flt(a[0])?.powf(flt(a[1])?)))),
+    ("%frem", |_, a| Ok(W::float(flt(a[0])? % flt(a[1])?))),
+    ("%ffloor", |_, a| Ok(W::float(flt(a[0])?.floor()))),
+    ("%fsqrt", |_, a| Ok(W::float(flt(a[0])?.sqrt()))),
+    ("%f32", |_, a| Ok(W::float(f64::from(flt(a[0])? as f32)))),
+    ("%fbits", |m, a| m.mk_int(flt(a[0])?.to_bits() as i64)),
+    ("%bitsf", |m, a| Ok(W::float(f64::from_bits(int(m, a[0])? as u64)))),
+    ("%car", |m, a| Ok(mem::get(pair(m, a[0])?, mem::PAIR_CAR))),
+    ("%cdr", |m, a| Ok(mem::get(pair(m, a[0])?, mem::PAIR_CDR))),
+    ("%cons", |m, a| { let p = m.alloc(K_PAIR, 2)?; mem::set(p, mem::PAIR_CAR, a[0]); mem::set(p, mem::PAIR_CDR, a[1]); Ok(p) }),
+    ("%null?", |_, a| Ok(W::bool(a[0] == W::NIL))),
+    ("%exit", |m, a| { let _ = std::io::stdout().flush(); std::process::exit(int(m, a[0])? as i32) }),
+    ("%sys-read", |m, a| std::fs::read(super::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_str(&b))),
+    ("%sys-write", |m, a| std::fs::write(super::sys::arg(a, 0), super::sys::bytes(m, a[1])).map_or_else(|e| m.alloc_str(e.to_string().as_bytes()), |()| Ok(W::ZERO))),
+    ("%sys-list", super::sys::list_dir),
+    ("%sys-clock", |m, _| m.mk_int(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64))),
+    ("%sys-args", super::sys::args),
+    ("%sys-run", super::sys::run),
+    ("%sys-result", super::sys::result),
+    ("%sys-show", super::sys::show),
+    ("%sys-parse", super::sys::parse),
+    ("%sys-eval", super::sys::eval),
+    ("%sys-value", super::sys::value),
+    ("%sys-text", |m, a| if a[0].is_small() { digits(m, a[0].small_of()) } else { m.alloc_str(super::show(a[0]).as_bytes()) }),
+    ("%sys-set-args", |_, a| {
         super::sys::set_args(&super::items(a[0]).into_iter().map(super::show).collect::<Vec<_>>());
         Ok(W::ZERO)
     }),
-    ("%sys-cd", 1, |_, a| Ok(super::sys::yes(std::env::set_current_dir(super::sys::arg(a, 0)).is_ok()))),
-    ("%sys-env", 1, |m, a| std::env::var(super::show(a[0])).map_or(Ok(W::NIL), |v| m.alloc_str(v.as_bytes()))),
-    ("%sys-out", 2, super::sys::out),
-    ("%sys-load", 3, super::sys::load),
-    ("%sys-mtime", 1, |m, a| m.mk_int(std::fs::metadata(super::sys::arg(a, 0)).and_then(|md| md.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(-1, |d| d.as_millis() as i64))),
-    ("%sys-save", 2, super::sys::save),
-    ("%sys-remove", 1, |_, a| Ok(super::sys::yes(std::fs::remove_file(super::sys::arg(a, 0)).is_ok()))),
-    ("%sys-allocated", 0, |m, _| m.mk_int(super::allocated_words() as i64)),
-    ("%sys-lock", 1, super::sys::lock),
-    ("%sys-link", 1, |_, a| super::native::link(&super::sys::arg(a, 0)).map_err(Fault::Error)),
-    ("%sys-emit", 1, |m, a| super::native::emit(m, a[0]).map_err(Fault::Error)),
-    ("%sys-keep", 1, |m, a| { m.keep_str(a[0]); Ok(a[0]) }),
-    ("%sys-rename", 2, |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
-    ("%clock", 0, |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
-    ("%peek", 1, |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
-    ("%word", 1, |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
-    ("%poke", 2, |m, a| { unsafe { *(addr(m, a[0])? as *mut u64) = a[1].0 } Ok(a[1]) }),
-    ("%peek8", 1, |m, a| Ok(W::uint(u64::from(unsafe { *(addr(m, a[0])? as *const u8) })))),
-    ("%poke8", 2, |m, a| { unsafe { *(addr(m, a[0])? as *mut u8) = int(m, a[1])? as u8 } Ok(a[1]) }),
-    ("%ptr?", 1, |_, a| Ok(W::bool(a[0].is_ptr()))),
-    ("%addr", 1, |_, a| Ok(W::uint(a[0].payload()))),
-    ("%state", 0, |m, _| Ok(W::uint(m.state_addr()))),
-    ("%madvise", 2, |m, a| {
+    ("%sys-cd", |_, a| Ok(super::sys::yes(std::env::set_current_dir(super::sys::arg(a, 0)).is_ok()))),
+    ("%sys-env", |m, a| std::env::var(super::show(a[0])).map_or(Ok(W::NIL), |v| m.alloc_str(v.as_bytes()))),
+    ("%sys-out", super::sys::out),
+    ("%sys-load", super::sys::load),
+    ("%sys-mtime", |m, a| m.mk_int(std::fs::metadata(super::sys::arg(a, 0)).and_then(|md| md.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(-1, |d| d.as_millis() as i64))),
+    ("%sys-save", super::sys::save),
+    ("%sys-remove", |_, a| Ok(super::sys::yes(std::fs::remove_file(super::sys::arg(a, 0)).is_ok()))),
+    ("%sys-allocated", |m, _| m.mk_int(super::allocated_words() as i64)),
+    ("%sys-lock", super::sys::lock),
+    ("%sys-link", |_, a| super::native::link(&super::sys::arg(a, 0)).map_err(Fault::Error)),
+    ("%sys-emit", |m, a| super::native::emit(m, a[0]).map_err(Fault::Error)),
+    ("%sys-beside", |_, a| Ok(super::sys::yes(super::native::beside(a[0]).is_ok()))),
+    ("%sys-ask", |m, a| Ok(super::sys::yes(super::native::ask(sym(m, a[0])?)))),
+    ("%sys-asked", super::sys::asked),
+    ("%sys-told", |_, _| Ok(W::uint(super::native::told().unwrap_or(1)))),
+    ("%sys-keep", |m, a| { m.keep_str(sym(m, a[0])?, W::ptr(int(m, a[1])? as u64)); Ok(a[0]) }),
+    ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
+    ("%sys-call", |m, a| super::sys::call(m, a)),
+    ("%clock", |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
+    ("%peek", |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
+    ("%word", |m, a| Ok(W::uint(unsafe { *(addr(m, a[0])? as *const W) }.payload()))),
+    ("%poke", |m, a| { unsafe { *(addr(m, a[0])? as *mut u64) = a[1].0 } Ok(a[1]) }),
+    ("%peek8", |m, a| Ok(W::uint(u64::from(unsafe { *(addr(m, a[0])? as *const u8) })))),
+    ("%poke8", |m, a| { unsafe { *(addr(m, a[0])? as *mut u8) = int(m, a[1])? as u8 } Ok(a[1]) }),
+    ("%ptr?", |_, a| Ok(W::bool(a[0].is_ptr()))),
+    ("%addr", |_, a| Ok(W::uint(a[0].payload()))),
+    ("%state", |m, _| Ok(W::uint(m.state_addr()))),
+    ("%madvise", |m, a| {
         unsafe { libc::madvise(addr(m, a[0])? as *mut libc::c_void, addr(m, a[1])? as usize, libc::MADV_DONTNEED) };
         Ok(W::ZERO)
     }),
 ];
+/// Each op's arity, as qc/kernel/ops.qc states it.
+pub const ARITY: [usize; OPS.len()] = { let (mut a, mut i) = ([0; OPS.len()], 0); while i < OPS.len() { a[i] = mem::word_of(include_str!("../../qc/kernel/ops.qc"), OPS[i].0) as usize; i += 1 } a };
 
 fn clock_start() -> &'static std::time::Instant {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -136,39 +141,29 @@ fn clock_start() -> &'static std::time::Instant {
 }
 
 pub fn find(name: &str) -> Option<usize> {
-    OPS.iter().position(|(n, _, _)| *n == match name { "%slot" => "%load", "%slot!" => "%store", _ => name })
+    OPS.iter().position(|(n, _)| *n == match name { "%slot" => "%load", "%slot!" => "%store", _ => name })
 }
 
-fn int(m: &Mem, w: W) -> Result<i64, String> {
-    m.int(w).ok_or_else(|| format!("expected an int, got {}", show(w)))
-}
+fn int(m: &Mem, w: W) -> Result<i64, String> { m.int(w).ok_or_else(|| fault_text(const { layout("F-INT") }, w)) }
 
 fn addr(m: &Mem, w: W) -> Result<u64, String> { Ok(int(m, w)? as u64) }
 
-fn flt(w: W) -> Result<f64, String> {
-    if w.is_float() { Ok(w.as_float()) } else { Err(format!("expected a float, got {}", show(w))) }
-}
+fn flt(w: W) -> Result<f64, String> { if w.is_float() { Ok(w.as_float()) } else { Err(fault_text(const { layout("F-FLOAT") }, w)) } }
 
-fn block(m: &Mem, w: W) -> Result<W, String> {
-    if m.is(w, K_BLOCK) { Ok(w) } else { Err(format!("expected a heap block, got {}", show(w))) }
-}
+fn block(m: &Mem, w: W) -> Result<W, String> { if m.is(w, K_BLOCK) { Ok(w) } else { Err(fault_text(const { layout("F-BLOCK") }, w)) } }
 
 #[inline(always)]
 pub fn cell(m: &Mem, p: W, i: W) -> Result<usize, String> {
     let n = mem::size_of(block(m, p)?);
-    usize::try_from(int(m, i)?).ok().filter(|&k| k < n).map(|k| k + 1).ok_or_else(|| "block index out of range".into())
+    usize::try_from(int(m, i)?).ok().filter(|&k| k < n).map(|k| k + 1).ok_or_else(|| fault_text(const { layout("F-INDEX") }, W::NIL))
 }
 
-fn pair(m: &Mem, w: W) -> Result<W, String> {
-    if m.is(w, K_PAIR) { Ok(w) } else { Err(format!("expected a pair, got {}", show(w))) }
-}
+fn pair(m: &Mem, w: W) -> Result<W, String> { if m.is(w, K_PAIR) { Ok(w) } else { Err(fault_text(const { layout("F-PAIR") }, w)) } }
 
 fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
     let mut text = Vec::new();
-    while m.is(w, K_PAIR) {
-        let x = mem::get(w, mem::PAIR_CAR);
+    for x in super::each(&mut w) {
         if m.is(x, K_STR) { text.extend_from_slice(mem::str_bytes(x)) } else { text.push(u8::try_from(int(m, x)?).map_err(|_| "symbol byte out of range")?) }
-        w = mem::get(w, mem::PAIR_CDR);
     }
     Ok(text)
 }
@@ -194,7 +189,13 @@ fn kind(m: &Mem, w: W) -> usize {
     }
 }
 
-fn hash(m: &Mem, w: W) -> u64 {
+fn digits(m: &Mem, n: i64) -> Result<W, Fault> {
+    let (mut text, mut at, mut left) = ([b'-'; 20], 20, n.unsigned_abs());
+    while left > 0 || at == 20 { at -= 1; text[at] = b'0' + (left % 10) as u8; left /= 10 }
+    m.alloc_str(&text[at - usize::from(n < 0)..]).map(|w| ascii_if(w, true))
+}
+
+pub fn hash(m: &Mem, w: W) -> u64 {
     const MASK: u64 = (1 << 47) - 1;
     if let Some(i) = m.int(w) { return mix(i as u64) & MASK }
     if m.is(w, K_STR) {

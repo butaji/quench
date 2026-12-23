@@ -30,7 +30,7 @@ fn main() {
 fn drive(args: Vec<String>) -> Result<(), String> {
     let files = ql::kernel::files("driver")?;
     let texts = files.iter().map(|f| source(f)).collect::<Result<Vec<_>, String>>()?;
-    let same = format!("driver.{:016x}.", std::hash::BuildHasher::hash_one(&ql::kernel::Fixed::default(), (&texts, ql::kernel::native::ops_fingerprint())));
+    let same = format!("driver.{:016x}.", std::hash::BuildHasher::hash_one(&ql::kernel::Fixed::default(), (&texts, ql::kernel::native::OPS_FINGERPRINT)));
     let (dir, name) = (format!("{}/target/qx-image", args[1]), format!("{same}{:016x}.img", std::hash::BuildHasher::hash_one(&ql::kernel::Fixed::default(), std::fs::metadata(&args[0]).and_then(|m| m.modified()).ok())));
     let image = format!("{dir}/{name}");
     if !std::path::Path::new(&image).exists() {
