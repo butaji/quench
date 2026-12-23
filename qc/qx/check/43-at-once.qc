@@ -10,7 +10,7 @@
 (sig at-once-laws (-> () (seq Law)))
 (define (at-once-laws)
   (let* ((run (at-once-run)) (fs (keep (fn (f) (if (suffix? (quote .lua) f) (not (%eq? f (quote all.lua))) #f)) (%sys-list "tests/lua54/testes/"))))
-    (at-once-of fs (run-all (map (fn (f) (at-once-job run f)) fs)))))
+    (at-once-of (%cons (quote lua-known-calls) fs) (run-all (%cons (%cons "./" (app run (quote ("tests/lua-known-calls.lua")))) (map (fn (f) (at-once-job run f)) fs))))))
 (sig at-once-of (-> ((seq sym) (seq Ran)) (seq Law)))
 (define (at-once-of fs rs)
   (if (if (pair? fs) (pair? rs) #f) (%cons (Law (%symcat (quote at-once-) (%car fs)) (if (ran? (%car rs)) #t (outcome (%car rs)))) (at-once-of (%cdr fs) (%cdr rs))) (quote ())))

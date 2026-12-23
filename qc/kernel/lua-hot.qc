@@ -11,7 +11,7 @@
   (maybe-traced (level-run (push (Border) sc) ps va body (fn (lsc) (cblock (stmts-in body) (mark-cells #f lsc)))) start ps sc))
 (define (warmed heat cold sc text) (called heat cold (fn () (let ((tree (tree-again (%car text)))) (kept-unit heat (unit-of tree (list (quote localfunc) "" (node-at tree (%car (%cdr text))) 0) (entries (inner-scope sc)) sc))))))
 (define (tree-again source) (chunk-tree ((%load (prog) S-PARSE) source EMPTY (quote script))))
-(define (unit-of tree t es sc) (unit-with t es (knowns es (quote ()) tree t (quote ())) sc))
+(define (unit-of tree t es sc) (unit-with t es (knowns es (quote ()) tree (tbl-set-of (mentioned t (quote ()))) (quote ())) sc))
 (define (unit-with t es ks sc)
   (match (scope-root sc) ((ChunkRoot fx strs names _ _) (match fx ((LuaFacts a b c d e f _) (%cons strs (list es strs names a b c d e f ks t)))))))
 (define (entry w) (fn (env this n a b c more) ((%load w 0) env this n a b c more)))
