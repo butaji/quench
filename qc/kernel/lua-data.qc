@@ -79,7 +79,6 @@
 (sig dbg-info (-> (Value) (or nil FnInfo)))
 (sig dbg-env (-> (Value) (or nil Frame)))
 (sig dbg-up (-> (Value Value) (or nil (pair sym Loc))))
-(sig dbg-up-loc (-> ((or nil (pair sym Loc))) (or nil (pair int int))))
 (data (Answer bare) (AnswerIs (v (or (pair (lits ok) (seq Value)) (pair (lits error) Thrown) (pair (lits yield) (pair (seq Value) (-> ((-> () (seq Value) Answer)) Answer Answer)))))))
 (sig raises (-> () Answer))
 (sig exits (-> () (pair (lits error) Thrown)))
