@@ -90,7 +90,8 @@
 (define (subscribe fx id u) (if (%eq (first-time? fx id u) 1) (ints-at! fx DEPS id (%cons u (%load (%load (%load fx ROWS) DEPS) id))) 0))
 (define (add-edge fx e l) (if (%eq (first-time? fx (%sub 0 l) e) 1) (ints-at! fx EDGES e (%cons l (%load (%load (%load fx ROWS) EDGES) e))) 0))
 (define (rd fx arr id)
-  (begin (subscribe fx id (%load (%load fx NUMS) CUR)) (%load arr id)))
+  (let ((u (%load (%load fx NUMS) CUR)) (us (%load (%load (%load fx ROWS) DEPS) id)))
+    (begin (if (if (%null? us) #f (%eq (%car us) u)) 0 (subscribe fx id u)) (%load arr id))))
 (define (drain-with fx run)
   (let ((q (%load (%load fx IDS) Q))) (if (%null? q) 0
       (let ((u (%car q))) (begin (ints! fx Q (%cdr q)) (int-at! fx INQ u 2) (int! fx CUR u) (run u) (drain-with fx run))))))
