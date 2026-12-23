@@ -357,7 +357,7 @@
     (filter-mem ps (app (prefix-int-args body) (used-by (PREFIX-OPS) body ints)))))
 (define (float-params cx name ps body)
   (if (uses-name? name body) (used-by (FLOAT-OPS) body (params-with (fn (l) (%eq l FLOAT)) ps (param-facts cx ps))) (quote ())))
-(define (FLOAT-OPS) (quote (%fadd %fsub %fmul %fdiv %flt %fle %feq %f2i)))
+(define (FLOAT-OPS) (total-on (quote float)))
 (define (used-by ops body ps) (if (%null? ps) ps (used-as ops body ps (quote ()))))
 (define (params-with known? ps fs) (if (pair? ps) (if (pair? fs) (if (known? (%car fs)) (%cons (%car ps) (params-with known? (%cdr ps) (%cdr fs))) (params-with known? (%cdr ps) (%cdr fs))) (quote ())) (quote ())))
 (define (used-as ops e ps acc)

@@ -91,7 +91,7 @@
   (let ((each? (fn (es) (all? (fn (x) (own-work? k x)) es))))
     (match e
       ((Name x) (not (%eq? x k))) ((Lit _) #t) ((Fun _ _) (not (holds-name? k e)))
-      ((Op op es) (if (%eq (%find op (quote %s) 0) 0) (if (mem? op (quote (%sub %store %shl %shr %slot %slot! %slice %symcat %symbyte))) (each? es) #f) (each? es)))
+      ((Op op es) (if (mem? op (ops-that (quote runs))) #f (each? es)))
       ((Let bs b) (if (each? (map bind-value bs)) (own-work? k b) #f)) ((If c a o) (if (own-work? k c) (if (own-work? k a) (own-work? k o) #f) #f))
       ((Apply f es) (if (is-name? f (quote begin)) (each? es) #f))
       (else #f))))
