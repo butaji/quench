@@ -27,7 +27,7 @@
   ((InModule = module) (path sym))
   ((OfRealm = realm) (mark sym))
   ((Rares = rares) (names WordSet))
-  ((Heated = heated) (heat (or Heat nil)) (again (-> () (seq Tree)))))
+  ((Heated = heated) (heat (or Heat nil))))
 (data (Scope bare) (ScopeOf (v (seq ScopeItem))))
 
 (define E-OUTER 0) (define E-TOP 1) (define NO-SLOT -1)
