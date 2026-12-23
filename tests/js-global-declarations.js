@@ -1,3 +1,11 @@
+// A fixed function can reuse a configurable built-in's existing entry.
+function parseInt(n) { return n + 1; }
+function useReplacedBuiltin(n) { return parseInt(n); }
+const attrs = Object.getOwnPropertyDescriptor(globalThis, "parseInt");
+if (attrs.configurable || !attrs.enumerable || !attrs.writable || useReplacedBuiltin(3) !== 4)
+  throw Error("built-in declaration");
+Object.defineProperty(globalThis, "parseInt", {value: n => n * 3});
+if (useReplacedBuiltin(4) !== 12) throw Error("built-in invalidation");
 function target(x) { return x + 1; }
 function invoke(x) { return target(x); }
 if (invoke(1) !== 2) throw Error("initial");
