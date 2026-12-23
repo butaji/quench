@@ -68,7 +68,7 @@
          (bs (map p1-bytes (run-all (map (fn (f) (list (qx) (quote show) (quote p1) f)) files)))))
     (list (Law (quote p1-size-linear) (p1-size-verdict (not (any? (fn (b) (< b 0)) bs)) n (int-at bs 0) (int-at bs 1) (int-at bs 2)))
           (Law (quote p1-bytes-per-line) (line-verdict (not (any? (fn (b) (< b 0)) bs)) (- (int-at bs 3) (int-at bs 4)))))))
-(define (prof-jobs names ext) (map (fn (n) (list (qx) (quote prof) (quote p1) (%symcat n ext))) names))
+(define (prof-jobs names ext) (map (fn (n) (list (qx) (quote prof) (quote count) (%symcat n ext))) names))
 (define (executed r) (-> (Ran) int) (if (ran? r) (number-after (quote "total ") (err-of r)) -1))
 (define (own-share p base twin twin-base) (-> (int int int int) int)
   (if (if (< 0 base) (if (< 0 twin-base) (if (< base p) (< twin-base twin) #f) #f) #f)
