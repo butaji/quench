@@ -13,6 +13,7 @@
   (let* ((on (tbl-set-of (map caddr (keep (fn (r) (not (pair-in? (%car r) (cadr r) ends))) rows))))
          (next (given-rows fx calls (fn (n) (handed-args fx n on)) p rows)))
     (if (%eq (len next) (len rows)) rows (handed-rounds fx calls ends p next))))
+(define (value-name fx f) (let ((n (name-of fx (cadr f)))) (if (%eq? n 0) (quote function-value) n)))
 (define (handed-args fx n on)
   (let ((f (fn-of-call fx n)))
     (if f (map (fn (e) (%cons (value-name fx f) e)) (args-in on (caddr f) (args-of n))) (quote ()))))
