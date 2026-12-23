@@ -392,6 +392,7 @@
       ((compiler-image) (say (list (compiler-image lang))))
       ((p1-value) (say-value (value-of (quote native) (linked-image lang file args) 0)))
       ((p1-image) (say (list (text-in (linked-image lang file args) 1))))
+      ((facts) (let ((ls (facts-lost (value-of (quote bc) (quoted (%car (p1-parts file args))) 9)))) (begin (each (fn (l) (say (list l))) ls) (say (list "facts lost: " (len ls))))))
       ((p1) (show-data (value-of (quote bc) (quoted (%car (p1-parts file args))) 9)))
       ((typed) (let ((terms (one-in (%sys-read file))))
                  (show-data (image-apply "typed" (jones-tool (quote kept-in)) (if (%eq? (kid terms 0) (quote quote)) (kid terms 1) terms) 7))))

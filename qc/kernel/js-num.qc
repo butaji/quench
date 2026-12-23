@@ -18,7 +18,7 @@
   (if (if (int? x) (if (int? y) (if (small-int? x) (small-int? y) #f) #f) #f)
       (let ((r (%mul x y))) (if (%eq? r 0) (if (if (%lt x 0) #t (%lt y 0)) NEGZ 0) (whole-num r)))
       (num-norm-mul (%fmul (tofloat x) (tofloat y)))))
-(define (num-norm-mul f) (-> (float) (or int float)) (if (neg-zero? f) f (num-word f)))
+(define (num-norm-mul f) (-> (float) (or int float)) (if (float-negz? f) f (num-word f)))
 (define (js-div-num x y) (-> ((or int float) (or int float)) (or int float))
   (if (if (int? x) (int? y) #f)
       (cond ((%eq? y 0) (%fdiv (%i2f x) 0.0))

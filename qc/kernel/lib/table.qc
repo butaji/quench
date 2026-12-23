@@ -65,7 +65,7 @@
         (else (tbl-mix h (%hash x)))))
 (define (tbl-term-hash x)
   (cond ((%null? x) (TBL-NIL-HASH))
-        ((%eq? (%kind x) (quote list)) (tbl-spine 0 x))
+        ((%eq? (%kind x) (quote list)) (tbl-spine (tbl-mix 0 (tbl-term-hash (%car x))) (%cdr x)))
         (else (%hash x))))
 (define (tbl-equal? a b)
   (if (%null? a) (if (%null? b) #t #f)
