@@ -1,6 +1,6 @@
 (sig at-once-run (-> (int) (seq sym)))
 (define (at-once-run which)
-  (let* ((made (split-lines (bytes (out-of (run-one (list (qx) (quote show) (quote at-once) (quote x.lua))))))) (runtime (%symcat (dir-of (qx)) (quote qx-at-once.img))))
+  (let* ((made (split-lines (bytes (out-of (run-one (list (qx) (quote show) (quote at-once) (quote x.lua))))))) (runtime (cat (list (dir-of (qx)) "qx-at-once-" which ".img"))))
     (begin (%sys-write runtime (cat (list (text-or-empty (%sys-read (tested (quote lua)))) (text-or-empty (%sys-read (text-at made 0))))))
            (list (%symcat (dir-of (qx)) (quote quench)) runtime (text-at made which)))))
 (sig text-at (-> ((seq (seq int)) int) sym))

@@ -286,7 +286,7 @@
   (let* ((cb (SelfCell (quote ()) (quote ()))) (rm (realm-here mark)) (run (maker cb))
          (f (mkfn-raw rm (if (%eq? kind (quote async-arrow)) (quote arrow) (case kind ((async agen gen) (quote method)) (else kind))) (if (%eq? mark (quote primary)) run (realm-run rm run)) name nparams)))
     (begin (%store cb 0 f) (set-src f src)
-      (cond ((%eq? kind (quote normal)) (let ((p (plain-object-in rm))) (begin (def-data p (quote constructor) f 5) (def-data f (quote prototype) p 1))))
+      (cond ((%eq? kind (quote normal)) (let ((p (plain-object-in rm))) (begin (obj-slots-put p (slots-of 1)) (def-data p (quote constructor) f 5) (def-data f (quote prototype) p 1))))
             ((%eq? kind (quote gen)) (begin (%store f 1 (%load rm (R-GENFUNCP))) (def-data f (quote prototype) (mkobj (%load rm (R-GENP)) (quote object) (quote ())) 1)))
             ((%eq? kind (quote agen)) (begin (%store f 1 (%load rm (R-AGENFUNCP))) (def-data f (quote prototype) (mkobj (%load rm (R-AGENP)) (quote object) (quote ())) 1)))
             ((if (%eq? kind (quote async)) #t (%eq? kind (quote async-arrow))) (%store f 1 (%load rm (R-ASYNCFUNCP))))
