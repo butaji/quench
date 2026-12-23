@@ -17,7 +17,7 @@
           ((not (sym? h)) (let* ((g (held-in st h)) (as (held-seq (%cdr g) (%cdr t)))) (%cons (applied (%car g) (%car as)) (%cdr as))))
           ((op-head? h) (let ((as (held-seq st (%cdr t)))) (%cons (call-of h (%car as)) (%cdr as))))
           (else (let* ((g (held-in st h)) (as (held-seq (%cdr g) (%cdr t)))) (%cons (applied (%car g) (%car as)) (%cdr as)))))))
-(define (held-seq st xs) (if (%null? xs) (%cons (quote ()) st) (let* ((a (held-in st (%car xs))) (r (held-seq (%cdr a) (%cdr xs)))) (%cons (%cons (%car a) (%car r)) (%cdr r)))))
+(define (held-seq st xs) (map-on (fn (x st) (held-in st x)) xs st))
 (define (held-binds st bs) (if (%null? bs) (%cons (quote ()) st) (let* ((a (held-alone st (cadr (%car bs)))) (r (held-binds (%cdr a) (%cdr bs)))) (%cons (%cons (list (%car (%car bs)) (%car a)) (%car r)) (%cdr r)))))
 (define (held-group st bs b)
   (let* ((c (held-alone st (cadr (%car bs)))) (rest (held-binds (%cdr c) (%cdr bs))) (body (held-in (%cdr rest) b)))

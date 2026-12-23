@@ -32,3 +32,5 @@ try {
 } catch (e) {
   if (!(e instanceof RangeError)) throw e;
 }
+let text = JSON.stringify([1, null, , { a: null }]);
+if (text !== '[1,null,null,{"a":null}]') throw new Error("null in a constant list: " + text);
