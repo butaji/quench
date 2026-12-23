@@ -150,23 +150,25 @@ pub fn host_key(src: &str) -> Result<u64, String> {
     Ok(std::hash::BuildHasher::hash_one(&super::Fixed::default(), (src, lowerer()?)))
 }
 
+/// The lowerer image of the current printer, printed by the newest lowerer this quench made
+/// before (the walker prints only the first), so a printer edit relowers what it changed.
 fn lowerer() -> Result<Option<std::path::PathBuf>, String> {
-    thread_local! { static MAKING: Cell<bool> = const { Cell::new(false) }; }
-    if MAKING.get() { return Ok(None) }
+    thread_local! { static MAKING: std::cell::RefCell<Option<Option<std::path::PathBuf>>> = const { std::cell::RefCell::new(None) }; }
+    if let Some(by) = MAKING.with_borrow(|m| m.clone()) { return Ok(by) }
     let expansion = lowering()?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let key = std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&expansion, super::prelude()?, std::fs::metadata(&exe).and_then(|m| m.modified()).ok()));
-    let path = exe.with_file_name(format!("qx-lower.{key:016x}.img"));
+    let made_by = format!("qx-lower.{:08x}-", std::hash::BuildHasher::hash_one(&super::Fixed::default(), std::fs::metadata(&exe).and_then(|m| m.modified()).ok()) as u32);
+    let path = exe.with_file_name(format!("{made_by}{:016x}.img", std::hash::BuildHasher::hash_one(&super::Fixed::default(), (&expansion, super::prelude()?))));
     if !path.exists() {
+        let dir = std::fs::read_dir(exe.with_file_name("")).map_err(|e| e.to_string())?;
+        let by = dir.flatten().filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(&made_by) && n.ends_with(".img")))
+            .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok()).map(|e| e.path());
         let text = super::text(&super::run_source(expansion.as_bytes())?);
         let arg = |i: usize| format!("(%car {})", (0..i).fold("(%cdr (%sys-args))".to_string(), |a, _| format!("(%cdr {a})")));
-        let program = format!(
-            "(let ((lower {text}) (room (heap-budget! 268435456))) (%sys-write {} (%sys-show (%cons (quote quote) (%cons (lower (%car (%sys-parse (%sys-read {}))) (%car (%sys-parse {})) (%car (%sys-parse {})) (%car (%sys-args))) (quote ()))))))",
-            arg(3), arg(0), arg(1), arg(2)
-        );
-        MAKING.set(true);
+        let program = format!("(let ((lower {text}) (room (heap-budget! 268435456))) (%sys-write {} (%sys-show (%cons (quote quote) (%cons (lower (%car (%sys-parse (%sys-read {}))) (%car (%sys-parse {})) (%car (%sys-parse {})) (%car (%sys-args))) (quote ()))))))", arg(3), arg(0), arg(1), arg(2));
+        MAKING.set(Some(by));
         let made = image(program.as_bytes(), &Value::Nil);
-        MAKING.set(false);
+        MAKING.set(None);
         let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
         let (bytes, map, _) = made?; std::fs::write(&tmp, bytes).and_then(|()| std::fs::write(path.with_extension("img.map"), map)).and_then(|()| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())?;
     }
@@ -179,16 +181,12 @@ fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) ->
     let (input, output) = (dir.join("in.qc"), dir.join("out.qc"));
     std::fs::write(&input, whole).map_err(|e| e.to_string())?;
     let quench = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("quench");
-    let run = std::process::Command::new(quench)
-        .arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output)
-        .output().map_err(|e| e.to_string())?;
+    let run = std::process::Command::new(quench).arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output).output().map_err(|e| e.to_string())?;
     let text = std::fs::read(&output);
     let _ = std::fs::remove_dir_all(&dir);
     let text = text.map_err(|_| format!("clif: the lowerer failed ({}): {}{}", run.status, String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr)))?;
-    match super::read::read_all(&text)?.pop() {
-        Some(Value::Pair(q)) => items(&q.1).pop().ok_or_else(|| "clif: the lowerer wrote nothing".into()),
-        _ => Err("clif: the lowerer wrote nothing".into()),
-    }
+    let Some(Value::Pair(q)) = super::read::read_all(&text)?.pop() else { return Err("clif: the lowerer wrote nothing".into()) };
+    items(&q.1).pop().ok_or_else(|| "clif: the lowerer wrote nothing".into())
 }
 
 fn decode(out: &Value) -> Result<Lowered, String> {
@@ -348,7 +346,7 @@ pub fn run_image(image: Span, args: Vec<String>) -> Result<Value, String> {
     Ok(v)
 }
 
-fn ops_fingerprint() -> u64 { super::ops::OPS.iter().flat_map(|o| o.0.bytes()).fold(0, |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
+pub fn ops_fingerprint() -> u64 { super::ops::OPS.iter().flat_map(|o| o.0.bytes()).fold(0, |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
 
 /// Maps an image over its addresses and links its shims. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
 fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
