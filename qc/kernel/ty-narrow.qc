@@ -85,7 +85,7 @@
 (define (narrow-op! st t op a yes env facts)
   (case op
     ((%null?) (told! st a (is-kind! st (if yes 64 (%sub EVERY-KIND 64))) env facts))
-    ((%ptr?) (if yes (told! st a (is-kind! st 16) env facts) (list1 facts)))
+    ((%ptr?) (if yes (told! st a (is-kind! st 48) env facts) (list1 facts)))
     ((%eq? %eq) (let ((c (claim-of st t yes env 8))) (list1 (if (pair? c) (claimed! st (%car c) facts) facts))))
     ((%lt) (narrow-pick! st t yes env facts))
     ((%flt %feq) (let ((c (claim-of st t yes env 8))) (list1 (if (pair? c) (claimed! st (%car c) facts) facts))))
