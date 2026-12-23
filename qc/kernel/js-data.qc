@@ -66,6 +66,7 @@
 (sig cx-const (-> (JSValue) (-> (Env) JSValue)))
 (sig has-own? (-> (JSObject JSKey) Truth))
 (data (Routine bare) (RoutineOf (run (-> (Env (or JSObject nil) SelfCell) JSFn))))
+(data (Asked bare) (AskedOf (run (-> (JSValue JSValue JSValue) (seq any)))))
 (data (Shell bare) (ShellOf (run (-> ((or nil Warm)) Routine))))
 (sig cfn (-> (sym sym (seq Tree) Tree Truth (or sym nil) Scope) Shell))
 (sig strict? (-> (Scope) Truth))

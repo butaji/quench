@@ -137,6 +137,7 @@
           ((not (pair? t)) (sn-truth (sn-walk st s env t)))
           ((%eq? (%car t) (quote if)) (sn-either st (sn-test st s env (cadr t)) env (caddr t) (cadddr t)))
           ((%eq? (%car t) (quote %eq?)) (sn-kinds st s env (cadr t) (caddr t) t))
+          ((%eq? (%car t) (quote %kindeq)) (sn-kinds st s env (list (quote %kind) (item (%cdr t) 0)) (item (%cdr t) 1) t))
           ((%eq? (%car t) (quote %lt)) (sn-lt st s env (item (%cdr t) 0) (item (%cdr t) 1)))
           ((%eq? (%car t) (quote %le)) (sn-le st s env (item (%cdr t) 0) (item (%cdr t) 1)))
           ((%eq? (%car t) (quote %eq)) (sn-eq st s env (item (%cdr t) 0) (item (%cdr t) 1)))

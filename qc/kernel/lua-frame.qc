@@ -6,6 +6,7 @@
 (data (Act bare) (ActOf (run (-> (Frame) Done Answer))))
 (data (Setter bare) (SetterOf (run (-> (Frame Value) Value Answer))))
 (data (Routine bare) (RoutineOf (run (-> (Frame (seq Level) int Value Value Value (seq Value)) Done Answer))))
+(data (Asked bare) (AskedOf (run (-> (Value Value Value) (seq any)))))
 (data (Around bare) (AroundOf (run (-> (Frame) (seq Level) Answer))))
 (data (Callers bare) (CallersAre (of (pair Level (seq Level)))))
 (data (Loop bare) (LoopOf (run (-> (Act Frame) Done Answer))))
