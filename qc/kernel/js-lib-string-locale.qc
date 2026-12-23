@@ -1,6 +1,6 @@
 (define (sl-case s locales upper?)
   (let ((tags (intl-canon-list locales)))
-    (case (if (%null? tags) "en" (%car (tsplit (%car tags) "-")))
+    (case (ucd-field (tsplit (ucd-field tags 0) "-") 0)
       ((tr az) (sl-text s (sl-rules "tr") upper?))
       ((lt) (sl-text s (sl-rules "lt") upper?))
       (else (if upper? (sp-upper s) (sp-lower s))))))
