@@ -207,7 +207,7 @@
   (lua-error-at s (%symcat (%symcat (%symcat (quote "attempt to ") (meta-name ev)) (quote " a '"))
                            (%symcat (%symcat (type-name x) (quote "' with a '")) (%symcat (type-name y) (quote "'"))))))
 (define (tostr v)
-  (cond ((int? v) (%symbytes (int-codes v)))
+  (cond ((int? v) (%sys-text v))
         ((str? v) v)
         ((%null? v) (%symbytes (quote (110 105 108))))
         ((%eq? v #t) (quote true))
