@@ -1,5 +1,7 @@
 ((mix agree slow printer types)
  (type names (seq sym)) (type rbind (pair sym (pair rterm nil))) (type rbinds (seq rbind)) (type rterms (seq rterm)) (type rterm (or atom rnode))
+ (takes consts-quoted rterm) (gives consts-quoted rterm) (takes whole-let rbinds rterm) (gives whole-let rterm) (takes known-datum rterm rdenv) (gives known-datum (or nil (pair (lits quote) (pair any nil))))
+ (takes known-binds rbinds rdenv (seq (pair sym rterm)) rbinds) (gives known-binds (pair (seq (pair sym rterm)) rbinds))
  (takes bounded-rounds sxb rterm) (gives bounded-rounds rterm)
  (takes br-in rlet sym rlam) (gives br-in rlet)
  (takes br-fast sym names (pair (lits if) (pair rterm (pair rterm (pair rterm nil))))) (gives br-fast (or int (pair int (pair rlam nil))))
