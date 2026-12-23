@@ -8,7 +8,7 @@
 (define (js-loose a b) (if (nullish? b) (if (nullish? a) #t (dda? a)) (js-eq a b)))
 (define (num-seq a b)
   (if (if (int? a) (int? b) #f) (%eq? a b) (bool (%feq (tofloat a) (tofloat b)))))
-(define (js-seq a b) (if (if (int? a) (int? b) (atom? b)) (%eq? a b) (js-seq-any a b)))
+(define (js-seq a b) (if (if (int? b) (int? a) (atom? b)) (%eq? a b) (js-seq-any a b)))
 (define (js-seq-any a b) (cond ((obj? a) (%eq? a b)) ((if (num? a) (num? b) #f) (num-seq a b)) ((big? a) (big-same a b)) (else (%eq? (flat a) (flat b)))))
 (define (js-eq a b)
   (cond ((int? a)
