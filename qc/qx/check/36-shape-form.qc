@@ -28,9 +28,10 @@
 (define (decisions e)
   (if (pair? e)
       (let ((h (%car e)))
-        (if (%eq? h (quote quote)) 0
+        (if (type-head? h) 0
             (+ (head-decision h e) (sum (map decisions e)))))
       0))
+(define (type-head? h) (mem? h (quote (quote data sig type class takes gives))))
 (define (head-decision h e)
   (cond ((%eq? h (quote if)) 1) ((%eq? h (quote when)) 1) ((%eq? h (quote unless)) 1) ((%eq? h (quote while)) 1)
         ((%eq? h (quote cond)) (sum (map clause-decision (%cdr e))))
