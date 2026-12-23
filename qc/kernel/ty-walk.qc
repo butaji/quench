@@ -77,7 +77,7 @@
           facts)))))
 (sig made-type! (-> (State sym Expr Env Facts) Type))
 (define (made-type! st x e env facts)
-  (let ((c (if (makes-block? e) (tab-get (types-in st CTORS) x) 0))) (if (pair? c) (in! st (var! st (quote region)) (%cdr c))
+  (let ((c (if (makes-block? e) (tab-get (types-in st CTORS) x) 0))) (if (pair? c) (in! st (var! st REGION) (%cdr c))
       (match e
         ((Op op es) (if (%eq? op (quote %alloc)) (block-made! st e op (type-of-expr! st (first-of es) env facts) es env) (type-of-expr! st e env facts)))
         (else (type-of-expr! st e env facts))))))
