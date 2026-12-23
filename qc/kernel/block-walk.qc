@@ -417,7 +417,7 @@
   (if (%null? is) acc
       (let ((s (site cx (%car is))))
         (call-sites cx (%cdr is) as
-          (cond ((s-leaked? s) (either cx acc (does-anything cx as)))
+          (cond ((if (s-leaked? s) (%eq (arrow? s) 0) 0) (either cx acc (does-anything cx as)))
                 ((%eq? (s-fn s) 0) acc)
                 ((%eq (len (b-params (s-fn s))) (len as)) (either cx acc (call-known cx (s-fn s) as)))
                 (else acc))))))
@@ -693,7 +693,7 @@
 
 (define (run-unit cx u)
   (begin (%store cx UNIT-NAME u) (%store cx HERE u) (%store cx BRANCH (quote /)) (%store cx READS (quote ()))
-         (if (%eq? u (quote kq.main)) (block cx (%load cx MAIN-TERM)) (run-block cx u (tab-at (%load cx FNS) u)))))
+         (if (%eq? u (quote kq.main)) (called-with! cx (block cx (%load cx MAIN-TERM)) TOP) (run-block cx u (tab-at (%load cx FNS) u)))))
 (define (settle! cx) (settle-from! cx (%load cx QUEUE) 0))
 (define (settle-from! cx q l)
   (cond ((%eq l LEVELS) 0) ((%null? (%load q l)) (settle-from! cx q (%add l 1)))
