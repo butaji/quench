@@ -87,7 +87,7 @@
     ((ineg floor sqrt) (let ((x (val! c (kid a 0)))) (list op CT-SP x)))
     ((icmp fcmp) (let* ((x (val! c (kid a 1))) (y (val! c (kid a 2)))) (list op CT-SP (nm (kid a 0)) CT-SP x CT-CM y)))
     ((load) (let ((p (val! c (kid a 2)))) (list (quote load.) (nm (kid a 0)) CT-SP (flags-text (kid a 1)) CT-SP (at-text p (kid a 3)))))
-    ((uload8) (let ((p (val! c (kid a 1)))) (list (quote uload8.i64) CT-SP (flags-text (kid a 0)) CT-SP (at-text p (kid a 2)))))
+    ((uload8 uload32) (let ((p (val! c (kid a 1)))) (list (if (%eq? op (quote uload8)) (quote uload8.i64) (quote uload32.i64)) CT-SP (flags-text (kid a 0)) CT-SP (at-text p (kid a 2)))))
     ((uload32) (let ((p (val! c (kid a 1)))) (list (quote uload32) CT-SP (flags-text (kid a 0)) CT-SP (at-text p (kid a 2)))))
     ((get_pinned_reg) (list (quote get_pinned_reg.i64)))
     ((func_addr) (list (quote func_addr.i64) CT-SP (ref-new! c (quote fn) (fn-decl! c (kid a 0) (nm (kid a 1))) CT-NFN)))
@@ -100,7 +100,7 @@
     (case op
       ((=) (let ((r (rhs! c (nm (kid i 2)) (kids-from i 3)))) (inst! c (%cons (def-val! c (nm (kid i 1))) (%cons CT-EQS r)))))
       ((at) (ct-set! (ct-back c) CT-LOC (list (%symbytes (%cons 64 (hex-codes (%add (name-ix! c (nm (kid a 0))) (%shl (let-ix! c (nm (kid a 1))) 16)) 8 (list 32)))))))
-      ((store istore8) (let* ((x (val! c (kid a 1))) (p (val! c (kid a 2)))) (inst! c (list op CT-SP (flags-text (kid a 0)) CT-SP x CT-CM (at-text p (kid a 3))))))
+      ((store istore8 istore32) (let* ((x (val! c (kid a 1))) (p (val! c (kid a 2)))) (inst! c (list op CT-SP (flags-text (kid a 0)) CT-SP x CT-CM (at-text p (kid a 3))))))
       ((return) (let ((xs (vals! c a))) (inst! c (if (pair? xs) (list op CT-SP (cat-all (between xs CT-CM))) (list op)))))
       ((return_call_indirect) (let* ((s (sig-ref! c (kid a 0))) (f (val! c (kid a 1))) (xs (vals! c (kids-from a 2)))) (inst! c (list op CT-SP s CT-CM f (args-text xs)))))
       ((jump) (inst! c (list op CT-SP (target! c (kid a 0)))))

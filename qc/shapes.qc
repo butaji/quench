@@ -29,9 +29,9 @@
    (pair (lits if) (pair term (pair term (pair term nil))))
    (pair (lits call) (pair term terms)) opterm))
  (type opterm (or (pair (lits %car %cdr %len %null? %ptr? %kind %hash %word %alloc %gstore %seg-run %seg-exit %seg-suspend) (pair term nil))
-   (pair (lits %cons %load %eq? %eq %lt %le %kindeq %add %sub %mul %div %rem %and %or %xor %shl %shr %flt %fle %feq %fadd %fsub %fmul %fdiv %symcat %symbyte %seg-resume %seg-bind %seg-mark) (pair term (pair term nil)))
-   (pair (lits %store %slice %byte-set) (pair term (pair term (pair term nil))))
-   (pair (but quote fn let if call %car %cdr %len %null? %ptr? %kind %hash %word %alloc %gstore %seg-run %seg-exit %seg-suspend %cons %load %eq? %eq %lt %le %kindeq %add %sub %mul %div %rem %and %or %xor %shl %shr %flt %fle %feq %fadd %fsub %fmul %fdiv %symcat %symbyte %seg-resume %seg-bind %seg-mark %store %slice %byte-set) terms)))
+   (pair (lits %cons %load %eq? %eq %lt %le %kindeq %add %sub %mul %div %rem %and %or %xor %shl %shr %flt %fle %feq %fadd %fsub %fmul %fdiv %symcat %symbyte %get32 %get64 %seg-resume %seg-bind %seg-mark) (pair term (pair term nil)))
+   (pair (lits %store %slice %byte-set %put32 %put64) (pair term (pair term (pair term nil))))
+   (pair (but quote fn let if call %car %cdr %len %null? %ptr? %kind %hash %word %alloc %gstore %seg-run %seg-exit %seg-suspend %cons %load %eq? %eq %lt %le %kindeq %add %sub %mul %div %rem %and %or %xor %shl %shr %flt %fle %feq %fadd %fsub %fmul %fdiv %symcat %symbyte %seg-resume %seg-bind %seg-mark %store %slice %byte-set %get32 %get64 %put32 %put64) terms)))
  (type terms (seq term))
  
  (type bind (pair sym (pair term nil)))
