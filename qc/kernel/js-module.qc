@@ -2,10 +2,7 @@
 (define (hosted?) (-> () Truth) (not (%null? (%load (cur-world) (W-HOST)))))
 (define (join-path base spec) (-> (sym sym) sym) (if (hosted?) (to-string (host-ask (quote resolve) (list base spec))) (path-joined base spec)))
 (define (path-joined base spec) (-> (sym sym) sym)
-  (let ((c0 (%symbyte spec 0)))
-    (if (if (%eq? c0 47) #t (if (%eq? c0 60) #t (node-name? spec))) spec
-        (let* ((k (tfind-last base "/" (tlen base))) (skip (if (%eq? c0 46) (if (%eq? (%symbyte spec 1) 47) 2 0) 0)))
-          (tcat (tsub base 0 (%add k 1)) (tsub spec skip (tlen spec)))))))
+  (let ((c0 (%symbyte spec 0))) (if (if (%eq? c0 47) #t (if (%eq? c0 60) #t (node-name? spec))) spec (path-from (dir-of base) spec))))
 (define (mod-block w path ns deps) (-> (World sym JSObject (seq sym)) ModRec)
   (ModRec path (quote new) ns deps (fn () (quote ())) (JSUndef (quote ())) (no-env) (quote ()) (quote ())
           (quote ()) (quote ()) (quote ()) #f (quote ()) (fn () (quote ())) (quote ()) (quote ()) w (quote ()) 0))

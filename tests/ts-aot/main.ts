@@ -1,0 +1,11 @@
+import { Shape, sizes, total, Unit, math, twice } from "./index.ts";
+import type { Box } from "./shapes.ts";
+import * as all from "./index.ts";
+import { readFileSync } from "node:fs";
+const boxes: Box[] = [...sizes(4)];
+const said = [total(boxes), new Shape(boxes[2]).area, Unit.Cm, math.total(boxes), twice(21), Object.keys(all).join(), typeof (globalThis as any).boxes];
+const want = "40 12 cm 40 42 Shape,Unit,area,math,sizes,total,twice undefined";
+if (said.join(" ") !== want) throw new Error(said.join(" "));
+const loaded = globalThis as { loads?: string };
+if (loaded.loads !== "shapes math ") throw new Error(`loaded: ${loaded.loads}`);
+console.log(typeof readFileSync === "function" ? "ts modules ok" : "no node:fs");

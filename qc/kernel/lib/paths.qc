@@ -1,0 +1,10 @@
+(define (slash-before t i) (-> (sym int) int) (if (%lt i 0) -1 (if (%eq (%symbyte t i) 47) i (slash-before t (%sub i 1)))))
+(define (dir-of path) (-> (sym) sym) (%slice path 0 (%add 1 (slash-before path (%sub (%byte-len path) 1)))))
+(define (path-from dir spec) (-> (sym sym) sym) (path-on dir spec 0))
+(define (path-on dir spec i) (-> (sym sym int) sym)
+  (cond ((%eq i (%find spec "./" i)) (path-on dir spec (%add i 2)))
+        ((if (%eq i (%find spec "../" i)) (named-dir? dir) #f) (path-on (dir-of (%slice dir 0 (%sub (%byte-len dir) 1))) spec (%add i 3)))
+        (else (%symcat dir (%slice spec i (%byte-len spec))))))
+(define (named-dir? dir) (-> (sym) truth)
+  (if (%lt (%byte-len dir) 2) #f
+      (let ((last (%slice dir (%add 1 (slash-before dir (%sub (%byte-len dir) 2))) (%byte-len dir)))) (if (%eq? last "./") #f (if (%eq? last "../") #f (not (%eq? last "/")))))))

@@ -82,9 +82,11 @@ target/quench app.lua
 target/quench app.js                         # or app.ts, app.mts
 ln -s quench target/node && target/node app.js   # the Node API and npm packages
 target/quench aot app.lua app                 # one standalone binary; needs only quench, not this repository
-target/quench aot app.js app                  # the specializer on the closed program, then the same Cranelift printer
+target/quench aot app.ts app                  # the same for JavaScript and TypeScript, with the modules it imports
 target/quench --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```
+
+`quench aot` specializes the interpreter to one closed program and prints the result with Cranelift, so the binary neither parses nor compiles when it starts. The modules of a `.ts`, `.mts` or `.mjs` program are linked first, while it is compiled: each import becomes a direct read of the module that exports it. What cannot be linked exactly is refused with the reason: modules that import each other, `await` outside a function, `import.meta`, an exported variable that is assigned again, a destructured export, and packages other than `node:fs` and `node:http`.
 
 ## `qx`
 
