@@ -213,14 +213,15 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
     Ok(placed)
 }
 
-/// Compiler K beside a program prints its images into the K-th LANE of static addresses and the K-th CODE_LANE of code after those of the runtime, up to ROOM before the end. A lane is no power of two long: code at the same low address bits in two lanes shares branch predictor entries, and ran at half speed.
-const LANE: u64 = 0x2fd_5000; const CODE_LANE: u64 = 0xd55_5000; const ROOM: u64 = 1 << 23;
+/// Compiler K beside a program prints its images into the K-th LANE of static and of code addresses after those of the runtime, up to ROOM before the end. All of them end below the programs that are linked APART (qc/qx/link.qc).
+/// A lane is no power of two long: code at the same low address bits in two lanes shares branch predictor entries, and ran at half speed.
+const LANE: u64 = 0x175_5000; const ROOM: u64 = 1 << 23;
 
 /// Prints LOWERED, a program linked to the running image whose table is the next static address, as an image on stdout for the program that asked for it. A page that is no image refuses.
 pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     use std::io::Write;
     let (at, code_at) = (m.static_next(), CODE_NEXT.get());
-    let full = at % LANE > LANE - ROOM || code_at as u64 % CODE_LANE > CODE_LANE - ROOM;
+    let full = at % LANE > LANE - ROOM || code_at as u64 % LANE > LANE - ROOM;
     let code = if full { Err("no address is left".into()) } else { decode(lowered) }.and_then(|low| crate::clif::image::emit(code_at, |arena| {
         let placed = place(m, &low, arena, None)?;
         Ok([placed.addr("main")?; crate::clif::image::ENTRIES])
@@ -250,7 +251,7 @@ pub fn beside(words: W) -> std::io::Result<()> {
 /// Moves this compiler to its lane, once it holds what it runs itself.
 pub fn lane(m: &Mem, k: u64) {
     m.static_from(m.static_next().next_multiple_of(LANE) + k * LANE);
-    CODE_NEXT.set(((CODE_NEXT.get() as u64).next_multiple_of(CODE_LANE) + k * CODE_LANE) as usize);
+    CODE_NEXT.set(((CODE_NEXT.get() as u64).next_multiple_of(LANE) + k * LANE) as usize);
 }
 
 pub fn ask(k: usize, text: &[u8]) -> bool {

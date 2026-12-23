@@ -142,6 +142,12 @@
           (let* ((o (instance-of (proto-at at f))) (r ((%load f 3) o n x y z rest f))) (if (obj? r) r o))
           (new-any f (args-list n x y z rest)))
       (new-any f (args-list n x y z rest))))
+(define (construct-at at f nt n x y z rest) (-> (Site JSObject JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue)
+  (if (if (js-fn? f) (js-fn? nt) #f)
+      (if (%le FN-BASE (%load f 5))
+          (let* ((o (instance-of (proto-at at nt))) (r ((%load f 3) o n x y z rest nt))) (if (obj? r) r o))
+          ((%load f 3) (quote ()) n x y z rest nt))
+      (js-construct f (args-list n x y z rest) nt)))
 (define (usual-instance? c r f) (-> (Site Realm JSObject) Truth)
   (if (if (%eq? (%load f 1) (%load r (R-FUNCP))) (if (same? (%load f T-SHAPE) (%load c SITE-SHAPE)) (%eq (%load c SITE-READ) ABSENT) #f) #f) #t
       (bool (%eq? (site-get c f SYM-HASINST f) (%load r (R-HASINST))))))
