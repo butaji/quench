@@ -95,8 +95,7 @@
   (if (nullish? v) 0
       (let ((s (to-object v)) (ss (tbl-set-of skip)))
         (each (fn (k) (if (tbl-has? ss k) 0
-                      (let ((d (gopd s k)))
-                        (if (%null? d) 0 (if (has-flag? d 2) (def-data o k (js-get s k) 7) 0))))) (own-keys s)))))
+                      (if (enumerable-own? s k) (def-data o k (js-get s k) 7) 0))) (own-keys s)))))
 (define (dst-obj-rest rest sc mode)
   (if (%null? rest) #f
       (let ((rf (dst-ref rest sc mode)) (pf (dst-put rest sc mode)))

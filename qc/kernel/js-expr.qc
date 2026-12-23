@@ -402,7 +402,7 @@
   (if (nullish? v) 0
       (let ((s (to-object v)) (ss (tbl-set-of skip)))
         (each (fn (k) (if (tbl-has? ss k) 0
-                                               (let ((d (gopd s k))) (if (if (%null? d) #f (has-flag? d 2)) (def-data o k (js-get s k) 7) 0)))) (own-keys s)))))
+                                               (if (enumerable-own? s k) (def-data o k (js-get s k) 7) 0))) (own-keys s)))))
 (define (cx-template parts sc)
   (if (%null? parts) (fn (env) EMPTY)
       (let ((h (template-part (%car parts) sc)) (more (template-more (%cdr parts) sc))) (fn (env) (more env (h env))))))
