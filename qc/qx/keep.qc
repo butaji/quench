@@ -1,0 +1,7 @@
+(define (keep-dir kind) (in-root (cat (list "target/qx-keep/" kind "/"))))
+(define (keep-present kind) (tbl-set-of (map (fn (n) (%sys-text n)) (as-list (%sys-list (keep-dir kind))))))
+(define (keep-key text reads world) (mixed (mixed (%hash text) (%hash (%sys-show reads))) world))
+(define (keep-path kind key) (cat (list (keep-dir kind) (itos key))))
+(define (keep-read kind key) (%sys-read (keep-path kind key)))
+(define (keep-put! kind key text) (memo-done! (keep-path kind key) (fn (tmp) (%sys-write tmp text))))
+(define (kept-or! kind key make) (let ((was (keep-read kind key))) (if (%null? was) (let ((t (make))) (begin (keep-put! kind key t) t)) was)))

@@ -236,10 +236,10 @@
            (lua-error-at s (%symcat (%symcat (quote "attempt to compare two ") (obj-type-name x)) (quote " values"))))
           (else (lua-error-at s (%symcat (%symcat (%symcat (quote "attempt to compare ") (obj-type-name x)) (quote " with ")) (obj-type-name y)))))))
 (define (eq-apply x y)
-  (if (lua-equal x y) #t
-      (if (if (table? x) (table? y) #f)
-          (let ((h (meta2 x y (quote __eq)))) (if (%null? h) #f (truthy? (mm-call h (quote __eq) (list2 x y)))))
-          #f)))
+  (cond ((%null? x) (if (%null? y) #t #f))
+        ((table? x) (if (table? y) (if (same? x y) #t (eq-meta x y)) #f))
+        (else (lua-equal x y))))
+(define (eq-meta x y) (let ((h (meta2 x y (quote __eq)))) (if (%null? h) #f (truthy? (mm-call h (quote __eq) (list2 x y))))))
 (define (unm-apply v s)
   (let ((n (arith-num v)))
     (if (%null? n)
@@ -302,7 +302,7 @@
   (let ((o (cx of sc)) (name (const-str n sc)) (as (cx-list args sc cxm)) (rec (%cons (quote method) n))
         (od (site-at line of sc)) (c (key-cache)))
     (let ((s (%cons (pos-at line sc) rec)) (this (call-this line rec sc)))
-      (fn (env) (let ((ov (o env))) (call-desc (field-get c ov name od) (this env) (%cons ov (as env)) s))))))
+      (fn (env) (let ((ov (o env))) (call-desc (method-get c ov name od) (this env) (%cons ov (as env)) s))))))
 (define (cx-index of key line sc)
   (let ((o (operand of sc)) (d (site-at line of sc)))
     (match key
