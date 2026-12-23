@@ -54,13 +54,12 @@
 (define (tz-era-end u) (-> ((or TzUntil (lits #f))) int) (if (%eq? u #f) (tz-last-year) (match u ((TzUntil y _ _ _ _) y))))
 (define (tz-era-cut u new S) (-> ((or TzUntil (lits #f)) (seq TzItem) int) int)
   (if (%eq? u #f) 4000000000 (match u ((TzUntil _ _ _ _ _) (tz-end-utc (rev-onto new (quote ())) u S 0)))))
-(define (tz-rules-of tab rn) (-> (RuleTable sym) (seq TzRule)) (tbl-get tab rn (quote ())))
 (define (tz-era-go eras start sy R acc) (-> ((seq TzEra) int int RuleTable (seq TzItem)) (seq TzItem))
   (if (%null? eras) acc
       (match (%car eras)
         ((TzEra std rn u)
          (let* ((ey (tz-era-end u))
-                (new (tz-era-items (tz-rules-of R rn) rn std sy ey start (if (%null? acc) 0 (tz-save-of acc))))
+                (new (tz-era-items (tbl-get R rn (quote ())) rn std sy ey start (if (%null? acc) 0 (tz-save-of acc))))
                 (end (tz-era-cut u new std)))
            (tz-era-go (%cdr eras) end ey R (app (tz-drop-ge new end) acc)))))))
 (sig tz-state-cell (-> (int) TzZones))
@@ -82,7 +81,7 @@
 (define (tz-far-from tb era zone y) (-> (TzZones TzEra (or sym nil) int) (seq TzItem))
   (match era
     ((TzEra std rn _)
-     (let ((new (tz-years (- y 1) (+ y 1) (tz-rules-of (tz-tab-r tb) rn) std (tz-start-item (tz-start) std 0))))
+     (let ((new (tz-years (- y 1) (+ y 1) (tbl-get (tz-tab-r tb) rn (quote ())) std (tz-start-item (tz-start) std 0))))
        (if (%null? (%cdr new)) (tz-items zone) (rev-onto new (quote ())))))))
 (define (tz-entry name) (-> (sym) (or (pair sym sym) nil)) (tbl-get (tz-index-of 0) (tz-lower name) (quote ())))
 (define (tz-index-of k) (-> (int) IndexTable) (match (tz-state-cell k) ((TzZones _ _ x) x)))

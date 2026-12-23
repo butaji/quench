@@ -48,7 +48,7 @@
   (search-list (split-from path PATH-SEP (quote ()) (quote ())) (replace-seq nm sep rep) (quote ())))
 
 (define (pkg-text key) (let ((v (get-own (%load (prog) S-PKG) key))) (if (str? v) v (pkg-wrong key "string"))))
-(define (pkg-table key) (let ((v (get-own (%load (prog) S-PKG) key))) (if (table? v) v (pkg-wrong key "table"))))
+(define (pkg-table key) (let ((v (get-own (%load (prog) S-PKG) key))) (if (block? v) v (pkg-wrong key "table"))))
 (define (pkg-wrong key what) (-> (sym sym) never) (lua-error (tcat (quote "'package.") (tcat key (tcat "' must be a " what)))))
 (define (file-loader file text)
   (let ((t (chunk-tree ((%load (prog) S-PARSE) (file-chunk text) file (quote script)))))

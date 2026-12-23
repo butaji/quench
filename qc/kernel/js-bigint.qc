@@ -226,7 +226,7 @@
 (define (big-and a b) (big-bitop (fn (x y) (%and x y)) a b))
 (define (big-or a b) (big-bitop (fn (x y) (%or x y)) a b))
 (define (big-xor a b) (big-bitop (fn (x y) (%xor x y)) a b))
-(define (big-low32 v) (mag-int (big-limbs (big-and v (jbig-of-int 4294967295)))))
+(define (big-low32 v) (mag-int (big-limbs (big-and v (jbig-of-int U32-MAX)))))
 (define (big-high32 v) (big-low32 (big-shr-int v 32)))
 (define (big-two64) (big-shl-int (jbig-of-int 1) 64))
 

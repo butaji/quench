@@ -30,7 +30,7 @@
         (mkobj proto (quote intl-listformat)
                (ListSlots (intl-rec-locale r) type style (lf-pattern (intl-rec-locale r) type style))))))
 (define (lf-pattern loc type style) (-> (sym sym sym) (pair sym (pair sym (pair sym nil))))
-  (let ((tbl (lf-table)) (lang (intl-head-or (intl-split loc) "")))
+  (let ((tbl (lf-table)) (lang (first-or (intl-split loc) "")))
     (tbl-get tbl (intl-join (list lang type style)) (tbl-get tbl (intl-join (list "en" type style)) (list ", " ", " ", ")))))
 
 (define (lf-this this) (-> (JSValue) JSObject) (this-of-class this (quote intl-listformat)))
@@ -77,4 +77,4 @@
            o)))
 
 (define (lf-cat strs) (%symbytes (lf-cat-go (rev strs) (quote ()))))
-(define (lf-cat-go rs acc) (if (%null? rs) acc (lf-cat-go (%cdr rs) (dur-back (%car rs) (%sub (%byte-len (%car rs)) 1) acc))))
+(define (lf-cat-go rs acc) (if (%null? rs) acc (lf-cat-go (%cdr rs) (codes-back (%car rs) (%sub (%byte-len (%car rs)) 1) acc))))

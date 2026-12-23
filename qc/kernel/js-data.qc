@@ -81,7 +81,6 @@
 (sig num? (-> (JSValue) Truth))
 (sig flt? (-> (JSValue) Truth))
 (sig big? (-> (JSValue) Truth))
-(sig closing (-> (IterRec (-> () JSValue)) JSValue))
 (sig obj-shape-put (-> (JSObject Shape) Shape))
 (sig obj-slots-put (-> (JSObject Slots) Slots))
 (sig slot-put (-> (Slots int JSValue) JSValue))

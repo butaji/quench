@@ -57,7 +57,6 @@
     (begin (ag-set-ready! w (quote ())) (each (fn (t) (ag-step w (%car t) (%cdr t))) tasks) (at-expire w))))
 (define (ag-idle? w) (%null? (%load w (W-READY))))
 (define (ag-sleep w ms) (-> (World JSValue) JSValue) (ag-sleep-until w (%add (ag-now) (ag-ms ms))))
-(define AG-FOREVER 9007199254740991)
 (define (ag-ms ms) (-> (JSValue) int)
-  (let ((n (to-integer ms))) (if (int? n) (if (%lt n 0) 0 n) (if (%flt n 0.0) 0 AG-FOREVER))))
+  (let ((n (to-integer ms))) (if (int? n) (if (%lt n 0) 0 n) (if (%flt n 0.0) 0 SAFE-MAX))))
 (define (ag-sleep-until w dl) (-> (World int) JSValue) (begin (ag-tick w) (if (%lt (ag-now) dl) (ag-sleep-until w dl) (quote ()))))

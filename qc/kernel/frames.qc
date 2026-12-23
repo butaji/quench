@@ -1,4 +1,5 @@
-(define (frames st t)
+(define (frames st t) (if (pair? t) (kept-let t (framed st t)) t))
+(define (framed st t)
   (if (pair? t)
       (let ((l (lone-let t)))
         (if (pair? l) (let ((s (spine l)) (inner (fn (b) (list (%car b) (frames st (cadr b)))))) (frame-spine st (%cons (inner (%car s)) (map inner (%cdr s)))))

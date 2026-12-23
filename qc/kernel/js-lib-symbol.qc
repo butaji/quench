@@ -19,7 +19,8 @@
 (define (symbol-value-row t) (-> (JSValue) JSValue) (JSMark (symbol-this t)))
 (define (symbol-this v) (-> (JSValue) JSSymbol) (this-symbol v))
 (define (symbol-to-prim this args nt) (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue) (symbol-this this))
-(define (symbol-desc-get this args nt) (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue) (sym-text (symbol-this this)))
+(define (symbol-desc s) (-> (JSSymbol) (or sym nil)) (match s ((Own d) d) ((Registered d) d)))
+(define (symbol-desc-get this args nt) (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue) (symbol-desc (symbol-this this)))
 
 (define (symbol-static-rows r)
   (list (bi1 "for" 1 this-any arg-str sym-for-row)

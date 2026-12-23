@@ -9,19 +9,17 @@
     ((PlainDateTime iso ns cal)
      (let ((rn (round-ns ns step mode)))
        (datetime-checked (ymd-add-days iso (cal-floor-div rn DAY-NS)) (cal-floor-mod rn DAY-NS) cal)))))
-(define (dt-date-of d) (match d ((PlainDateTime iso _ cal) (PlainDate iso cal))))
 (define (dt-recal d c) (match d ((PlainDateTime iso ns _) (PlainDateTime iso ns c))))
 (define (dt-midnight d) (match d ((PlainDate iso cal) (datetime-checked iso 0 cal))))
 (define (dt-on-date d v) (match d ((PlainDate iso cal) (datetime-checked iso (time-or-midnight v) cal))))
 (define (dt-after-overflow o x) (begin (overflow-opt o) x))
-(define (dt-ns-or-zero t) (if (%null? t) 0 t))
 (define (dt-no-zulu? off) (match off ((Zulu) #f) (else #t)))
 (define (dt-date-time? r) (match r ((Iso shape _ _ off _ _) (if (%eq? shape (quote date)) (dt-no-zulu? off) #f))))
 (define (dt-iso-datetime r)
   (match r
     ((Iso _ ymd t _ _ _)
      (match ymd
-       ((Ymd y m d) (datetime-checked (ymd-checked y m d) (dt-ns-or-zero t) (iso-cal-id r)))))))
+       ((Ymd y m d) (datetime-checked (ymd-checked y m d) (or-else t 0) (iso-cal-id r)))))))
 (define (dt-parse-string s)
   (let ((r (iso-parse s))) (if (dt-date-time? r) (dt-iso-datetime r) (iso-bad))))
 (define (dt-from-fields F c ov)
@@ -60,7 +58,7 @@
      (dt-add-split iso c (day-split (sb-add (sb-of ns) (dt-signed-hms dur sgn))) (dur-step dur sgn) ov))))
 (define (dt-cmp a b)
   (let ((c (ymd-cmp (dt-iso a) (dt-iso b))))
-    (if (= c 0) (cal-sgn (dt-ns a) (dt-ns b)) c)))
+    (if (= c 0) (int-cmp (dt-ns a) (dt-ns b)) c)))
 (define (dt-text d digits sfx)
   (%symcat (ymd-text (dt-iso d)) (%symcat DT-SEP (%symcat (time-text (dt-ns d) digits) sfx))))
 (define (dt-to-string d o)
@@ -88,7 +86,7 @@
   (list (bi2 "with" 1 this-any arg-any arg-any
             (fn (t v o) (datetime-object rl (dt-with (datetime-slots t) v o))))
         (bi1 "withPlainTime" 0 this-any arg-any
-            (fn (t v) (datetime-object rl (dt-on-date (dt-date-of (datetime-slots t)) v))))
+            (fn (t v) (datetime-object rl (dt-on-date (pd-of-datetime (datetime-slots t)) v))))
         (bi1 "withCalendar" 1 this-any arg-any
             (fn (t v) (datetime-object rl (dt-recal (datetime-slots t) (to-cal-id v)))))
         (bi2 "add" 1 this-any arg-any arg-any
@@ -116,7 +114,7 @@
         (bi0 "valueOf" 0 this-any
             (fn (t) (throw-type (quote PlainDateTime-not-primitive))))
         (bi0 "toPlainDate" 0 this-any
-            (fn (t) (date-object rl (dt-date-of (datetime-slots t)))))
+            (fn (t) (date-object rl (pd-of-datetime (datetime-slots t)))))
         (bi0 "toPlainTime" 0 this-any
             (fn (t) (time-object rl (dt-ns (datetime-slots t)))))))
 (define (dt-static-rows rl)
@@ -133,7 +131,7 @@
 (define (install-plain-datetime r T) (-> (Realm JSObject) JSObject)
   (let* ((P (%load r (R-TDTP)))
          (D (ctor T (quote PlainDateTime) 3 P (fn (this args nt) (dt-construct args nt)))))
-    (begin (def-getters P (pd-getter-rows (fn (t) (dt-date-of (datetime-slots t)))))
+    (begin (def-getters P (pd-getter-rows (fn (t) (pd-of-datetime (datetime-slots t)))))
            (def-getters P (time-getter-rows (fn (t) (dt-ns (datetime-slots t)))))
            (def-builtins P (dt-method-rows-a r))
            (def-builtins P (dt-method-rows-b r))

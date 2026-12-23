@@ -38,7 +38,7 @@
 (define (clause-decision c) (if (pair? c) (if (%eq? (%car c) (quote else)) 0 1) 0))
 (define (name-of d)
   (if (pair? d)
-      (if (if (%eq? (part-in d 0) (quote define)) (pair? (tail-in d 1)) #f) (let ((h (part-in d 1))) (if (pair? h) (part-in h 0) h)) (part-in d 0))
+      (if (if (%eq? (kid d 0) (quote define)) (pair? (kids-from d 1)) #f) (let ((h (kid d 1))) (if (pair? h) (kid h 0) h)) (kid d 0))
       (quote form)))
 (define (lead l) (if (%null? l) 0 (if (= (%car l) 32) (lead (%cdr l)) (%car l))))
 (define (cut? l open) (if (= open 1) (code-line? l) (if (= open 2) (= (lead l) 40) #f)))
@@ -49,8 +49,8 @@
             (form-pieces (%cdr ls) (+ i 1) (+ open (depth l)) (list l) i (%cons (ShapeForm start (rev cur)) acc))
             (form-pieces (%cdr ls) (+ i 1) (+ open (depth l)) (%cons l cur) start acc)))))
 (define (breach file line name what) (say (list file (quote :) (itos line) (sp) (%sys-show name) (sp) what (text (quote (10))))))
-(define (let-head? e) (if (%eq? (part-in e 0) (quote let)) #t (if (%eq? (part-in e 0) (quote letrec)) #t #f)))
-(define (let-parts e) (app (items-in (fn (b) b) (part-in e 1)) (list (part-in e 2))))
+(define (let-head? e) (if (%eq? (kid e 0) (quote let)) #t (if (%eq? (kid e 0) (quote letrec)) #t #f)))
+(define (let-parts e) (app (map (fn (b) b) (kid e 1)) (list (kid e 2))))
 (define (check-form file f d)
   (match f
     ((ShapeForm start _)
@@ -60,7 +60,7 @@
 (define (check-chunk file f)
   (match f
     ((ShapeForm start ls)
-     (let ((ds (items-in (fn (x) x) (%sys-parse (text (join ls))))))
+     (let ((ds (map (fn (x) x) (%sys-parse (text (join ls))))))
        (if (%null? ds) (check-form file f ds)
            (if (let-head? (%car ds))
                (map (fn (pr) (check-form file (%car pr) (list (%cdr pr))))

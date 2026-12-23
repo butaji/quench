@@ -1,6 +1,6 @@
 (data Waiter (Waiter (buf (or (class arraybuffer) (class sharedarraybuffer)) waiter-buf) (byte int waiter-byte) (wake (-> (JSValue) int) waiter-wake) (dl (or int nil) waiter-dl)))
 (define (at-ta v waitable) (-> (JSValue bool) (class typed))
-  (let ((o (u8-this v)))
+  (let ((o (this-typed v)))
     (cond ((not (at-int-kind? (kind-base (ty-kind o)) waitable)) (throw-type (quote incompatible-receiver)))
           ((ty-oob? o) (throw-type (quote out-of-bounds)))
           (else o))))

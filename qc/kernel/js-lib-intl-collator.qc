@@ -10,8 +10,8 @@
       (def-data P SYM-TOSTRINGTAG "Intl.Collator" 4)
       (def-accessor P (quote compare) (native "get compare" 0 (fn (this args nt) (col-bound this))) (quote ()) 4)
       (def-builtins P (list (bi0 (quote resolvedOptions) 0 this-any col-resolved-row)))
-      (def-builtins C (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any dtf-supported-of)))
-      (def-builtins (%load r (R-STRP)) (list (bi3 (quote localeCompare) 1 this-any arg-any arg-any arg-any (col-compare-fn C (col-order (intl-head-or (intl-split (intl-default-locale)) "") "sort" "variant" "default" (quote ()))))))
+      (def-builtins C (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any intl-supported-row)))
+      (def-builtins (%load r (R-STRP)) (list (bi3 (quote localeCompare) 1 this-any arg-any arg-any arg-any (col-compare-fn C (col-order (first-or (intl-split (intl-default-locale)) "") "sort" "variant" "default" (quote ()))))))
       I)))
 
 (define (col-compare-fn C D) (-> (JSObject CollatorOrder) (-> (JSValue JSValue JSValue JSValue) JSValue))
@@ -37,7 +37,7 @@
         (intl-key "kn" (if (%null? kn) kn (if kn "true" "false")) (fn (lang v) (mem? v (quote ("true" "false")))))))
 
 (define (col-slots r usage sens igp) (-> (IntlRec sym sym (or bool nil)) CollatorSlots)
-  (let* ((lang (intl-head-or (intl-split (intl-rec-locale r)) "")) (co (intl-rec-value r "co" "default"))
+  (let* ((lang (first-or (intl-split (intl-rec-locale r)) "")) (co (intl-rec-value r "co" "default"))
          (order (col-order lang usage sens co igp)))
     (CollatorSlots (intl-rec-locale r) order usage co (bool (%eq? (intl-rec-value r "kn" "false") "true"))
                    (intl-rec-value r "kf" "false") (col-make-compare order))))

@@ -21,7 +21,7 @@
             (if (if (%null? todo) #t (%lt VARS-MOST n)) vs
                 (let ((t (%car todo)))
                   (if (pair? (tab-get seen (id-of t))) (go (%cdr todo) vs n)
-                      (begin (%store seen (tab-slot seen (id-of t)) (tab-with seen (id-of t) 1))
+                      (begin (%store seen (hash-slot seen (id-of t)) (tab-with seen (id-of t) 1))
                              (if (own? sm t) (go (app (parts-under sm t) (%cdr todo)) (%cons t vs) (%add n 1)) (go (app (parts-under sm t) (%cdr todo)) vs n)))))))))
       (go all (quote ()) 0))))
 (define (parts-under sm t) (-> (Schemer Type) (seq Type))
@@ -35,7 +35,7 @@
             (if (%null? todo) (Reached vs cs)
                 (let ((t (%car todo)) (rest (%cdr todo)))
                   (if (pair? (tab-get seen (id-of t))) (go rest vs cs)
-                      (begin (%store seen (tab-slot seen (id-of t)) (tab-with seen (id-of t) 1))
+                      (begin (%store seen (hash-slot seen (id-of t)) (tab-with seen (id-of t) 1))
                         (match t
                           ((Var _ _ _ _ _) (if (own? sm t) (go (app (if p (lows-of t) (ups-of t)) rest) (%cons t vs) cs) (go rest vs (%cons t cs))))
                           ((Union _ n parts) (if (if p (%eq? n (quote part)) #f) (go (app (all-of parts) rest) vs cs) (go rest vs (%cons t cs))))
@@ -140,13 +140,13 @@
 (define (goal-of t) (match t ((Tested _ _ to) to) ((Read _ _ to) to) ((Wrote _ _ from) from) (else t)))
 (define (link! made) (-> ((seq Made)) int)
   (let ((at (tab-new 64)))
-    (begin (each (fn (m) (match m ((Made v _ _ lows) (each (fn (x) (%store at (tab-slot at (id-of x)) (tab-with at (id-of x) (%cons v (made-at at x))))) lows)))) made)
+    (begin (each (fn (m) (match m ((Made v _ _ lows) (each (fn (x) (%store at (hash-slot at (id-of x)) (tab-with at (id-of x) (%cons v (made-at at x))))) lows)))) made)
            (each (fn (m) (match m ((Made v _ ups _) (link-ups! v (concat-map (fn (x) (made-at at x)) ups))))) made))))
 (define (made-at at x) (-> (ListTab Type) (seq Type)) (let ((e (tab-get at (id-of x)))) (if (pair? e) (%cdr e) (quote ()))))
 (define (link-ups! v ws) (-> (Type (seq Type)) int)
   (let ((seen (tab-new 16)))
     (each (fn (w) (if (if (%eq (id-of w) (id-of v)) #t (pair? (tab-get seen (id-of w)))) 0
-                      (begin (%store seen (tab-slot seen (id-of w)) (tab-with seen (id-of w) 1)) (add-up! v w) (add-low! w v)))) ws)))
+                      (begin (%store seen (hash-slot seen (id-of w)) (tab-with seen (id-of w) 1)) (add-up! v w) (add-low! w v)))) ws)))
 (define (instance! st s) (-> (State Scheme) Type)
   (match s ((Scheme t vars)
     (if (%null? vars) t
@@ -189,7 +189,7 @@
 (sig opened (-> ((seq Type) (seq Type)) (seq Type)))
 (define (open-with vs rest)
   (let ((at (tab-new (len vs))))
-    (begin (each (fn (v) (%store at (tab-slot at (id-of v)) (tab-with at (id-of v) 1))) vs)
+    (begin (each (fn (v) (%store at (hash-slot at (id-of v)) (tab-with at (id-of v) 1))) vs)
            (let ((more (keep (fn (v) (any? (fn (t) (mentions? at t)) (lows-of v))) rest)))
              (if (%null? more) vs (open-with (app more vs) (keep (fn (v) (not (any? (fn (w) (same? v w)) more))) rest)))))))
 (define (mentions? at t) (-> (IntTab Type) truth)

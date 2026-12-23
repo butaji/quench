@@ -8,8 +8,6 @@
     ((ZonedDateTime ns zone cal)
      (match (zoned-wall z)
        ((PlainDateTime iso tod _) (Rel zone cal iso tod ns))))))
-(define (rel-iso r) (match r ((Rel _ _ iso _ _) iso)))
-(define (rel-cal r) (match r ((Rel _ cal _ _ _) cal)))
 (define (rel-plain? r) (match r ((Rel zone _ _ _ _) (if (%null? zone) #t #f))))
 (define (rel-epoch r iso)
   (match r

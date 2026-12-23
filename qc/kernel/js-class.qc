@@ -196,9 +196,8 @@
 (define (define-own o k v) (-> (JSObject JSKey JSValue) int) (if (js-define o k (data-desc v 7)) 0 (throw-type (quote non-configurable))))
 (define (name-text k) (-> (JSKey) sym)
   (cond ((sym? k) k) ((int? k) (%symbytes (int-codes k))) (else (mark-text k))))
-(define (mark-text m) (-> ((or JSSymbol PrivKey)) sym) (if (%eq? (%car m) (quote privkey)) (priv-text m) (sym-desc (sym-text m))))
+(define (mark-text m) (-> ((or JSSymbol PrivKey)) sym) (if (%eq? (%car m) (quote privkey)) (priv-text m) (sym-desc (symbol-desc m))))
 (define (priv-text p) (-> (PrivKey) sym) (match p ((Private t) t)))
-(define (sym-text s) (-> (JSSymbol) (or sym nil)) (match s ((Own t) t) ((Registered t) t)))
 (define (sym-desc d) (-> ((or sym nil)) sym) (if (%null? d) EMPTY (%symcat (%symcat (%symbytes (quote (91))) d) (%symbytes (quote (93))))))
 
 (define (class-entries privs cname) (-> ((seq sym) (or sym nil)) (seq Bind))

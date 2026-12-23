@@ -18,7 +18,7 @@
 (define (img-base n) (let ((i (%find n ".img" 0))) (if (< i 0) n (%sys-text (%slice n 0 (+ i 4))))))
 (define (img-kind n) (let ((i (%find n "." 0))) (if (< i 0) n (%sys-text (%slice n 0 i)))))
 (define (trim-images! dir now kind-of kept)
-  (let* ((names (map (fn (n) (%sys-text n)) (as-list (%sys-list dir))))
+  (let* ((names (map (fn (n) (%sys-text n)) (all-kids (%sys-list dir))))
          (imgs (map (fn (n) (%cons n (%sys-mtime (%symcat dir n)))) (keep (fn (n) (ends? ".img" n)) names)))
          (sorted (msort (fn (a b) (newer-first? kind-of a b)) imgs))
          (gone (tbl-set-of (old-images kind-of kept sorted "" 0 (- now (TRIM-AGE))))))

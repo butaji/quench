@@ -215,11 +215,10 @@
     ((MemberDef _ key _ _ kk) (if (%eq kk 1) (cls-expr-bad? key sp sc ar) 0))
     (else 0)))
 (define (cls-member-walk of key sp sc ar) (-> (Expr Expr int int int) int)
-  (if (cls-super-prop-bad? of sp) 1
+  (if (cls-super-bad? of sp) 1
       (if (cls-expr-bad? of sp sc ar) 1 (cls-expr-bad? key sp sc ar))))
-(define (cls-super-prop-bad? of sp) (-> (Expr int) int) (match of ((Super) (if sp 0 1)) (else 0)))
 (define (cls-call-bad? callee args sp sc ar) (-> (Expr (seq Expr) int int int) int)
-  (if (cls-super-prop-bad? callee sc) 1
+  (if (cls-super-bad? callee sc) 1
       (if (cls-expr-bad? callee sp sc ar) 1 (cls-exprs-bad? args sp sc ar))))
 (define (cls-expr-bad? x sp sc ar) (-> (Expr int int int) int)
   (match x
@@ -321,9 +320,9 @@
     ((VarDecl _ decls _) (cls-decls-bad? decls sp sc ar))
     ((ExprStmt e _) (cls-expr-bad? e sp sc ar))
     ((If test yes no _) (if (cls-expr-bad? test sp sc ar) 1 (if (cls-stmt-bad? yes sp sc ar) 1 (cls-opt-stmt-bad? no sp sc ar))))
-    ((While test body _) (if (cls-expr-bad? test sp sc ar) 1 (cls-stmt-bad? body sp sc ar)))
-    ((DoWhile body test _) (if (cls-stmt-bad? body sp sc ar) 1 (cls-expr-bad? test sp sc ar)))
-    ((For init test step body _) (cls-for-bad? init test step body sp sc ar))
+    ((While test body _ _) (if (cls-expr-bad? test sp sc ar) 1 (cls-stmt-bad? body sp sc ar)))
+    ((DoWhile body test _ _) (if (cls-stmt-bad? body sp sc ar) 1 (cls-expr-bad? test sp sc ar)))
+    ((For init test step body _ _) (cls-for-bad? init test step body sp sc ar))
     ((ForIn target of body _) (cls-loop-bad? target of body sp sc ar))
     ((ForOf target of body _ _) (cls-loop-bad? target of body sp sc ar))
     (else (cls-stmt2-bad? s sp sc ar))))
@@ -353,3 +352,4 @@
     ((ExportNamed decl _ _) (cls-opt-stmt-bad? decl sp sc ar))
     ((ExportDefault of) (cls-stmt-bad? of sp sc ar))
     (else 0)))
+(define (cls-super-bad? of sp) (-> (Expr int) int) (match of ((Super) (if sp 0 1)) (else 0)))

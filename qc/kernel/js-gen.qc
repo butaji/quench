@@ -50,7 +50,7 @@
        (if (nullish? ret) NORMAL
            (let ((r (js-call ret it (quote ())))) (begin (if async (await-value r) r) NORMAL)))))))
 (define (closing rec go)
-  (attempt go (fn (v) v) (fn (why) (begin (iter-close-quiet rec #f) (js-throw why)))))
+  (attempt go (fn (v) v) (fn (why) (begin (iter-close-quiet rec #f) (rethrow why)))))
 (define (iterate-list v) (-> (JSValue) (seq JSValue)) (iterate-by v (js-get v SYM-ITER)))
 (define (iterate-by v m) (-> (JSValue JSValue) (seq JSValue))
   (if (if (obj? v) (if (dense? v) (if (%eq? m (%load (cur-realm) (R-ARRVALS))) (array-iter-pristine?) #f) #f) #f) (arr-list v)
@@ -84,7 +84,7 @@
          (match (ag-lift (k m))
            ((Asked v k2) (begin (gen-set! st (quote suspended) k2) (%cons v #f)))
            ((Ended v) (begin (gen-mark! st (quote done)) (%cons v #t)))
-           ((Failed e) (begin (gen-mark! st (quote done)) (if (gen-return-marker? e) (%cons (unmarked e) #t) (js-throw e)))))))
+           ((Failed e) (begin (gen-mark! st (quote done)) (if (gen-return-marker? e) (%cons (unmarked e) #t) (rethrow e)))))))
 (define (gen-gone v) (-> (JSValue) never) (raise (%cons GENRET v)))
 (define (resume-value m) (-> ((pair sym JSValue)) JSValue)
   (cond ((%eq? (%car m) NEXT) (%cdr m)) ((%eq? (%car m) THROW) (js-throw (%cdr m)))
@@ -114,6 +114,7 @@
 (define (gen-method mode) (fn (this args nt) (if (cls? this (quote generator)) (gen-result (gen-resume this mode (first args))) (throw-type (quote not-generator)))))
 (define (gen-result r) (-> ((pair (or JSValue (pair Mark JSValue)) bool)) JSValue)
   (let ((v (%car r))) (if (if (pair? v) (%eq? (%car v) RAWRESULT) #f) (unmarked v) (iter-result (unmarked v) (%cdr r)))))
+(define (rethrow v) (-> ((or JSValue (pair Mark JSValue))) never) (raise v))
 (define (unmarked v) (-> ((or JSValue (pair Mark JSValue))) JSValue) (if (pair? v) (if (pair? (%car v)) (%cdr v) v) v))
 (define (why-of r) (-> (RawStep) JSValue) (match r ((RawFailed e) (unmarked e)) ((RawAsked _ _) (throw-type (quote cannot-block))) ((RawEnded v) v)))
 

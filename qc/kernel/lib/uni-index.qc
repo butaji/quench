@@ -1,4 +1,3 @@
-(define (uni-block xs) (-> ((seq int)) (block (rest int))) (fill-list (%alloc (len xs)) xs 0))
 (sig uni-table (-> (sym) SpanTable))
 (define uni-table (remember ucd-table))
 (sig uni-names (-> (sym) TextTable))
@@ -10,7 +9,7 @@
 (sig uni-spans-block (-> (sym) (block (rest int))))
 (define uni-spans-block
   (remember (fn (path) (let ((i (tfind path ":" 0)))
-                (uni-block (ucd-flat (ucd-spans-of (uni-table (tsub path 0 i)) (tsub path (+ i 1) (tlen path)))))))))
+                (block-from (ucd-flat (tbl-get (uni-table (tsub path 0 i)) (tsub path (+ i 1) (tlen path)) (quote ()))))))))
 (define (uni-prop-item neg name value)
   (let* ((n (%symbytes name)) (v (%symbytes value))
          (kind (cond ((%null? value) (if (tbl-has? (uni-aliases (quote gc)) n) (quote gc) (quote bin)))
@@ -54,7 +53,7 @@
 (define (uni-pack items) (-> ((seq ReItem)) (seq ReItem))
   (let ((rs (uni-ranges items)))
     (if (%null? rs) items
-        (%cons (%cons (quote tab) (uni-block (uni-flat (uni-merge (if (uni-ordered? rs) rs (uni-sort rs)))))) (keep (fn (it) (not (uni-range? it))) items)))))
+        (%cons (%cons (quote tab) (block-from (uni-flat (uni-merge (if (uni-ordered? rs) rs (uni-sort rs)))))) (keep (fn (it) (not (uni-range? it))) items)))))
 (define (uni-sort rs) (if (if (pair? rs) (pair? (%cdr rs)) #f) (uni-sorted (uni-sort (uni-half rs #t)) (uni-sort (uni-half rs #f))) rs))
 (define (uni-ordered? rs) (if (pair? rs) (if (pair? (%cdr rs)) (if (<= (%car (%car rs)) (%car (%car (%cdr rs)))) (uni-ordered? (%cdr rs)) #f) #t) #t))
 (define (uni-half rs odd) (if (pair? rs) (if odd (%cons (%car rs) (uni-half (%cdr rs) #f)) (uni-half (%cdr rs) #t)) rs))
@@ -142,8 +141,8 @@
 (define uni-case-pair (lazy (fn () (ucd-case-pair))))
 (define (uni-upper-map) (-> () CodesTable) (match (uni-case-pair) ((UniCase up _) up)))
 (sig uni-core-block (-> (sym) (block (rest int))))
-(define uni-core-block (remember (fn (name) (uni-block (ucd-flat (tbl-get (ucd-prop-table "DerivedCoreProperties.txt") name (quote ())))))))
+(define uni-core-block (remember (fn (name) (block-from (ucd-flat (tbl-get (ucd-prop-table "DerivedCoreProperties.txt") name (quote ())))))))
 (sig uni-norm (-> () UniNorm))
 (define uni-norm (lazy (fn () (ucd-norm-build))))
 (sig uni-fce (-> () (block (rest int))))
-(define uni-fce (lazy (fn () (uni-block (ucd-flat (tbl-get (ucd-prop-table "DerivedNormalizationProps.txt") "Full_Composition_Exclusion" (quote ())))))))
+(define uni-fce (lazy (fn () (block-from (ucd-flat (tbl-get (ucd-prop-table "DerivedNormalizationProps.txt") "Full_Composition_Exclusion" (quote ())))))))

@@ -26,9 +26,7 @@
 (define (cldr-file name) (cldr-parse (data-read (%symcat "tests/cldr/cldr-json/cldr-core/supplemental/" name))))
 (define (cldr-rows c) (-> (Cldr) (seq (pair sym Cldr))) (match c ((CldrText _) (quote ())) ((CldrRows rows) rows)))
 (define (cldr-text-or c other) (-> (Cldr sym) sym) (match c ((CldrText s) s) ((CldrRows _) other)))
-(define (cldr-find rows k) (-> ((seq (pair sym Cldr)) sym) Cldr)
-  (cond ((%null? rows) (quote ())) ((%eq? (%car (%car rows)) k) (%cdr (%car rows))) (else (cldr-find (%cdr rows) k))))
-(define (cldr-get c k) (-> (Cldr sym) Cldr) (cldr-find (cldr-rows c) k))
+(define (cldr-get c k) (-> (Cldr sym) Cldr) (value-in k (cldr-rows c)))
 (define (cldr-at c keys) (-> (Cldr (seq sym)) Cldr) (if (%null? keys) c (cldr-at (cldr-get c (%car keys)) (%cdr keys))))
 (sig cldr-likely (-> () TextTable))
 (define cldr-likely
@@ -137,8 +135,6 @@
 (define (cldr-plural-select rows ops) (-> ((seq (pair sym (seq (seq PlCond)))) PlOps) sym)
   (if (%null? rows) "other"
       (if (any? (fn (one) (all? (fn (x) (pl-cond-hit? x ops)) one)) (%cdr (%car rows))) (%car (%car rows)) (cldr-plural-select (%cdr rows) ops))))
-(define (cldr-plural-cats rows) (-> ((seq (pair sym (seq (seq PlCond))))) (seq sym))
-  (if (%null? rows) (quote ()) (%cons (%car (%car rows)) (cldr-plural-cats (%cdr rows)))))
 (define (pl-cat k) (tsub k 17 (tlen k)))
 (define (cldr-plural-table ord)
   (cldr-get (cldr-get (cldr-file (if ord "ordinals.json" "plurals.json")) "supplemental")

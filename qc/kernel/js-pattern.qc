@@ -55,7 +55,7 @@
 
 (define (dst-step rec) (-> (IterRec) (or JSValue nil))
   (if (dst-done? rec) (quote ())
-      (let ((x (attempt (fn () (iter-step rec #f)) (fn (v) v) (fn (why) (begin (iter-mark! rec #t) (js-throw why)))))) (if (%eq? x DONE) (quote ()) x))))
+      (let ((x (attempt (fn () (iter-step rec #f)) (fn (v) v) (fn (why) (begin (iter-mark! rec #t) (rethrow why)))))) (if (%eq? x DONE) (quote ()) x))))
 (define (dst-collect rec) (-> (IterRec) (seq (or JSValue nil)))
   (let ((x (dst-step rec))) (if (dst-done? rec) (quote ()) (%cons x (dst-collect rec)))))
 (define (dst-rest-step rest sc mode)
@@ -72,7 +72,7 @@
   (let ((rec (get-iterator v)))
     (attempt (fn () (begin (dst-arr-body els rs env rec) 0))
       (fn (x) (begin (if (dst-done? rec) 0 (iter-close rec #f)) (quote ())))
-      (fn (why) (begin (if (dst-done? rec) 0 (dst-close-abrupt rec why)) (js-throw why))))))
+      (fn (why) (begin (if (dst-done? rec) 0 (dst-close-abrupt rec why)) (rethrow why))))))
 (define (dst-close-abrupt rec v) (if (gen-return-marker? v) (iter-close rec #f) (iter-close-quiet rec #f)))
 (define (cx-arr-pat elems rest sc mode)
   (let ((els (map (fn (p) (if (%eq? p #f) #f (dst-elem-node p sc mode))) elems))

@@ -1,6 +1,5 @@
 (data DateField (DateField (name sym date-row-name) (slot int date-row-slot) (first int date-row-first) (argc int date-row-argc) (zero bool date-row-zero)))
-(define DT-YEAR 0) (define DT-MONTH 1) (define DT-DAY 2)
-(define DT-HOUR 3) (define DT-MINUTE 4) (define DT-SECOND 5) (define DT-MILLI 6) (define DT-FIELDS 7)
+(cells DT-YEAR DT-MONTH DT-DAY DT-HOUR DT-MINUTE DT-SECOND DT-MILLI DT-FIELDS)
 (define DT-UTC-ARGS 7)
 (define DT-MAX-TIME 8640000000000000)
 (define DT-CENTURY-BASE 1900)

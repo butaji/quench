@@ -130,7 +130,7 @@
 (define (ag-has? v cs) (-> (Val Tree) truth) (not (%null? (ag-class v cs))))
 (define (ag-key v) (-> (Val) int)
   (match v ((Thing x) (name-key x)) ((Made i _ _) i)
-    ((Two i _ _) i) ((Cell i) i) ((Shut i _ _ _) i) ((Known c) (if (pair? c) 4 (%and (%hash c) 1099511627775)))))
+    ((Two i _ _) i) ((Cell i) i) ((Shut i _ _ _) i) ((Known c) (if (pair? c) 4 (name-key c)))))
 (define (ag-bucket k cs) (-> (int Tree) (seq Class)) (match (at-id cs k) ((Classes all) all) (else (quote ()))))
 (define (ag-class v cs) (-> (Val Tree) (seq Val))
   (concat-map (fn (c) (match c ((Class a to) (if (ag-twin? v a) (list1 to) (quote ()))))) (ag-bucket (ag-key v) cs)))

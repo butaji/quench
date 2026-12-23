@@ -36,7 +36,7 @@
     (let ((go (fn (given t)
             (let ((tab (if given (%load seen 0) (%load seen 1))) (i (id-of t)))
               (if (pair? (tab-get tab i)) 0
-                  (begin (%store tab (tab-slot tab i) (tab-with tab i 1))
+                  (begin (%store tab (hash-slot tab i) (tab-with tab i 1))
                     (match t
                       ((Var _ _ _ _ _) (each (fn (u) (go given u)) (if given (ups-of t) (lows-of t))))
                       ((Cell _ a b) (begin (go given a) (go given b)))

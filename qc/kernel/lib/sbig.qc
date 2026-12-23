@@ -13,7 +13,7 @@
   (match n ((IntNum v) (sb-of v)) ((FloNum f) (if (%flt f 0.0) (sb-make SIGN-NEG (sb-limbs (%fsub 0.0 f))) (sb-make SIGN-POS (sb-limbs f))))))
 (define (sb-limbs f) (let ((r (%frem f SB-LIMB))) (if (if (%feq r r) (%feq f 0.0) #t) (quote ()) (%cons (%f2i r) (sb-limbs (%ffloor (%fdiv f SB-LIMB)))))))
 (define (sb-zero? a) (-> (Sb) bool) (match a ((Sb _ m) (big-zero? m))))
-(define (sb-odd? a) (-> (Sb) bool) (match a ((Sb _ m) (if (= (%and (iq-head m) 1) 1) #t #f))))
+(define (sb-odd? a) (-> (Sb) bool) (match a ((Sb _ m) (if (= (%and (first-or m 0) 1) 1) #t #f))))
 (define (sb-neg a) (-> (Sb) Sb) (match a ((Sb s m) (sb-make (- 0 s) m))))
 (define (sb-abs a) (-> (Sb) Sb) (match a ((Sb _ m) (Sb SIGN-POS m))))
 (define (sb-sgn a) (-> (Sb) int) (match a ((Sb s m) (if (big-zero? m) 0 s))))
