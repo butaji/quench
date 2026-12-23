@@ -22,7 +22,7 @@
 (define (linked-image lang file args)
   (let* ((runtime (main-image (%sys-text lang))) (links (one-in (read-text (%symcat runtime ".links")))))
     (begin (compiled lang file 7)
-           (let ((term (started-later (with-argv (map (fn (a) (one-in a)) args) (value-of (quote bc) (quoted (kept 7)) 14)))))
+           (let ((term (started-later (with-argv args (value-of (quote bc) (quoted (kept 7)) 14)))))
              (list runtime (image-in (PROGRAM-SLOTS) "p1" term (list (rows-used (items-in (fn (r) r) (part-in links 0)) (tbl-set-of (names-in term (quote ()))) 0) (part-in links 1) (part-in links 2) (part-in links 3))))))))
 (define (started-later t)
   (if (if (head? t (quote let)) (plain-binds? (nth-of t 1)) #f) (list (quote let) (nth-of t 1) (started-later (nth-of t 2)))

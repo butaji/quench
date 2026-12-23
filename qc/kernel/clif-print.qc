@@ -517,7 +517,7 @@
     ((EnvOpen n k) (begin (%store cx ENV (tab-new n)) (serve cx (k 0))))
     ((SlotsOpen n k) (begin (slot-tables! cx n) (serve cx (k 0))))))
 (define (lower-in world term st tab)
-  (let ((cx (printer-context st tab (quote kq.main) (case world ((open) 1) ((typed) TYPED-WORLD) (else 0)))))
+  (let ((cx (printer-context st tab (quote kq.main) (if (pair? world) TYPED-WORLD (case world ((open) 1) ((typed) TYPED-WORLD) (else 0))))))
     (serve cx (reset (Done (lower-work cx world term))))))
 (sig lower-work (-> (PCx data data) data))
 (define (lower-work cx world term)
