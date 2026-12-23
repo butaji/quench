@@ -78,7 +78,7 @@
                        (nth (%car es) 2) (chain (%cdr es) n)))))
       (splice? (fn (x) (if (pair? x) (%eq? (%car x) (quote unquote-splicing)) 0)))
       (notdef (fn (f) (if (pair? f) (if (top-only? (%car f)) 0 1) 1)))
-      (top-only? (fn (h) (if (%eq? h (quote define)) 1 (if (%eq? h (quote cells)) 1 (if (%eq? h (quote block)) 1 (if (%eq? h (quote data)) 1 (if (%eq? h (quote sig)) 1 (if (%eq? h (quote changes)) 1 (%eq? h (quote class))))))))))
+      (top-only? (fn (h) (if (%eq? h (quote define)) 1 (if (%eq? h (quote cells)) 1 (if (%eq? h (quote block)) 1 (if (%eq? h (quote data)) 1 (if (%eq? h (quote sig)) 1 (if (%eq? h (quote changes)) 1 (if (%eq? h (quote fills)) 1 (%eq? h (quote class)))))))))))
       (spec (fn (f)
               (l2 (quote quote)
                   (l4 (drop (nth f 2) 1) (nth (nth f 3) 1) (drop (nth f 4) 1) (drop (nth f 5) 1)))))
