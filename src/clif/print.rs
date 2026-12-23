@@ -1,7 +1,7 @@
 use crate::clif::R;
 use crate::clif::code::{FuncId, Unit};
 use crate::kernel::{Mem, W, items, name, write};
-use cranelift_codegen::ir::{SourceLoc, UserExternalName};
+use cranelift_codegen::ir::Function;
 use cranelift_codegen::isa::CallConv;
 
 pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
@@ -27,38 +27,26 @@ pub fn print(unit: W, module: &mut Unit) -> R<Vec<(String, FuncId, Vec<String>)>
     let funcs = kids(unit, "unit")?.into_iter().map(items).collect::<Vec<_>>();
     let texts = funcs.iter().map(|f| f.first().map_or(Err("an empty function".to_string()), |&t| text(t))).collect::<R<Vec<String>>>()?;
     let m = Mem::new();
-    let mut ids = Vec::with_capacity(texts.len());
-    let mut heads = Vec::with_capacity(texts.len());
-    for t in &texts {
+    let (mut ids, mut fresh) = (Vec::with_capacity(texts.len()), Vec::new());
+    for t in texts {
         let head = crate::kernel::read(&m, t[..t.find('\n').unwrap_or(t.len())].as_bytes())?.pop().ok_or("a function without a head")?;
         let items = items(head);
         let [name, ..] = items[..] else { return Err(format!("a head: {}", write(head))) };
-        ids.push((sym(name)?.to_string(), module.declare(sym(name)?)));
-        heads.push(items[1..].iter().map(|&n| sym(n).map(str::to_string)).collect::<R<Vec<String>>>()?);
-    }
-    let mut fresh = Vec::new();
-    for ((t, &(_, id)), names) in texts.iter().zip(&ids).zip(&heads) {
-        let Some(mut built) = module.kept(id, t) else { continue };
-        let mut func = cranelift_reader::parse_functions(&t[t.find('\n').unwrap_or(0)..]).map_err(|e| format!("{e}\n{t}"))?.pop().ok_or("an empty function")?;
-        let own = module.make_signature().call_conv;
-        if func.signature.call_conv == CallConv::SystemV { func.signature.call_conv = own }
-        for s in func.dfg.signatures.values_mut() { if s.call_conv == CallConv::SystemV { s.call_conv = own } }
-        for (r, n) in func.params.user_named_funcs().clone() {
-            let name = &names[n.index as usize];
-            func.params.reset_user_func_name(r, UserExternalName::new(n.namespace, if n.namespace == 0 { module.declare(name) } else { module.op_id(name) }));
-        }
-        for f in func.dfg.ext_funcs.values_mut() { f.colocated = true }
-        for b in func.layout.blocks().collect::<Vec<_>>() {
-            for i in func.layout.block_insts(b).collect::<Vec<_>>() {
-                let at = func.srcloc(i);
-                if !at.is_default() { func.set_srcloc(i, SourceLoc::new(module.op_id(&names[(at.bits() & 0xffff) as usize]) | at.bits() >> 16 << 16)) }
-            }
-        }
-        built.func = func;
-        fresh.push(built);
+        let id = module.declare(sym(name)?);
+        ids.push((sym(name)?.to_string(), id));
+        fresh.extend(module.kept(id, t, items[1..].iter().map(|&n| sym(n).map(str::to_string)).collect::<R<_>>()?));
     }
     module.define_all(fresh)?;
     ids.into_iter().zip(&funcs).map(|((n, id), f)| Ok((n, id, f[1..].iter().map(|&x| sym(x).map(str::to_string)).collect::<R<_>>()?))).collect()
+}
+
+/// The function a text holds behind its head. Its calls use OWN where the text says system_v, and its names stay numbers of the head.
+pub fn read(text: &str, own: CallConv) -> R<Function> {
+    let mut func = cranelift_reader::parse_functions(&text[text.find('\n').unwrap_or(0)..]).map_err(|e| format!("{e}\n{text}"))?.pop().ok_or("an empty function")?;
+    let parts = &mut func.stencil;
+    for s in std::iter::once(&mut parts.signature).chain(parts.dfg.signatures.values_mut()) { if s.call_conv == CallConv::SystemV { s.call_conv = own } }
+    for f in func.dfg.ext_funcs.values_mut() { f.colocated = true }
+    Ok(func)
 }
 
 fn sym(v: W) -> R<&'static str> { name(v).ok_or_else(|| format!("not a name: {}", write(v))) }

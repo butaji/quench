@@ -14,6 +14,8 @@ thread_local! {
     static CODE_NEXT: Cell<usize> = const { Cell::new(0) };
     static REST: Cell<Option<Span>> = const { Cell::new(None) };
     static KEY: Cell<u64> = const { Cell::new(0) };
+    /// The pages of the program linked last that still say what its file says, or that and hashes: its code and its literals.
+    static LINKED: Cell<[(usize, usize); 2]> = const { Cell::new([(0, 0); 2]) };
     static START: Cell<u64> = const { Cell::new(0) };
     static HOST: Cell<u64> = const { Cell::new(0) };
 }
@@ -213,10 +215,13 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
 /// Prints LOWERED, a program linked to the running image whose table is the next static address, into the running process and returns what it evaluates to.
 pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     let low = decode(lowered)?;
+    for (from, to) in LINKED.get() { unsafe { libc::madvise(from as *mut libc::c_void, to - from, libc::MADV_DONTNEED) }; }
     let mut arena = code::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY, 0).map_err(|e| e.to_string())?;
     let placed = place(m, &low, &mut arena, None)?;
     know_ops(placed.table.payload(), placed.ids.iter().map(|k| k.to_le_bytes()).collect::<Vec<_>>().leak());
     CODE_NEXT.set(arena.seal().map_err(|e| e.to_string())?);
+    #[cfg(target_env = "gnu")]
+    unsafe { libc::malloc_trim(0) };
     placed.addr("main").map(enter)
 }
 
@@ -362,6 +367,7 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<(code::Arena, [usize
     } else {
         crate::clif::code::map_file(head[7] as usize, &span.file, span.at + st_at as u64, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((head[7] + statics_len).next_multiple_of(PAGE as u64));
+        LINKED.set([(head[6] as usize + PAGE, head[6] as usize + code_len as usize), (table as usize + (n as usize + 1) * 8, (head[7] + statics_len) as usize)].map(|(from, to)| { let from = from.next_multiple_of(PAGE); (from, to.max(from)) }));
     }
     unsafe { crate::clif::image::start(arena, SHIMS.into_iter().map(|s| s.1 as usize)) }
 }

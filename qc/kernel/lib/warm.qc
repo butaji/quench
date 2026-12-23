@@ -34,7 +34,7 @@
     (begin (%store heat 5 now) (%store heat 6 (%fadd (%load heat 6) (%fsub now start))) (%store heat 7 (%add (%load heat 7) (%add UNIT-FLOOR size))) 0)))
 (define (fn-due? heat w) (-> (Heat Warm) truth) (changes heat) (fills w)
   (let ((spent (%fadd (%load w 1) (elapsed heat)))) (begin (%store w 1 spent) (not (%flt spent (expected heat (%load w 7)))))))
-(define (made-of compile u) (if (%null? u) u (compile u)))
+(define (made-of compile u) (if (%null? u) u (let* ((pace (heap-pace! 1)) (made (compile u)) (back (heap-pace! pace))) made)))
 (define (ticked heat w a b c) (changes heat) (fills w)
   (begin (if (fn-due? heat w) (asked-for heat w a b c) (asleep heat w)) (%load w 0)))
 (define (asked-for heat w a b c) (changes heat) (fills w)
