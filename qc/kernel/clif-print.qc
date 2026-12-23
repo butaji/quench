@@ -314,7 +314,8 @@
 (define (sym-args-e es) (-> ((seq Expr)) (seq sym))
   (if (%null? es) (quote ()) (match (%car es) ((Name x) (%cons x (sym-args-e (%cdr es)))) (else (sym-args-e (%cdr es))))))
 (define (param-facts cx ps) (map (fn (p) (int-level (%load cx FACTS) p)) ps))
-(define (words-have! cx ws fs) (if (pair? ws) (if (pair? fs) (begin (word-has! cx (%car ws) (%car fs)) (words-have! cx (%cdr ws) (%cdr fs))) 0) 0))
+(define (each2 f xs ys) (if (pair? xs) (if (pair? ys) (begin (f (%car xs) (%car ys)) (each2 f (%cdr xs) (%cdr ys))) 0) 0))
+(define (words-have! cx ws fs) (each2 (fn (w f) (word-has! cx w f)) ws fs))
 (define (raw-params cx name ps body) (-> (PCx sym (seq sym) Expr) (seq sym))
   (let ((ints (if (uses-name? name body) (params-with int-fact? ps (param-facts cx ps)) (quote ()))))
     (filter-mem ps (app (prefix-int-args body) (used-by (PREFIX-OPS) body ints)))))
@@ -377,7 +378,7 @@
              (map-i (fn (c i) (env-put! cx c (EnvCap i))) caps 0)
              (tail cx (body-of-fn t0))
              (func! cx name (sig-of (len ps)))))))))))
-(define (bind-each! cx xs vs) (if (pair? xs) (if (pair? vs) (begin (bind! cx (%car xs) (%car vs)) (bind-each! cx (%cdr xs) (%cdr vs))) 0) 0))
+(define (bind-each! cx xs vs) (each2 (fn (x v) (bind! cx x v)) xs vs))
 (define (stays cx t name ps good)
   (match t
     ((Let _ b) (stays cx b name ps good))
