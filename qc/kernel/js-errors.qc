@@ -3,6 +3,8 @@
     ((shadowrealm-failed) "ShadowRealm operation failed.") ((not-shadowrealm) "Receiver is not a ShadowRealm.")
     ((not-wrappable) "Value cannot cross a realm boundary.")
     ((import-missing) "Requested export is not defined by the module.")
+    ((unsupported-encoding) "Only the utf8 encoding is supported.") ((not-chunk) "A chunk must be a string or a typed array.") ((bad-header) "Invalid character in a header name or value.")
+    ((headers-sent) "The headers are already sent.") ((write-after-end) "write after end") ((already-listening) "The server is already listening.")
     ((not-callable) "Value is not a function.") ((not-constructor) "Value is not a constructor.")
     ((not-object) "Value is not an object.") ((not-iterable) "Value is not iterable.")
     ((iterator-protocol) "Iterator does not follow the iterator protocol.") ((not-string) "Value is not a string.")
