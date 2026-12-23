@@ -177,7 +177,7 @@
 (sig ts-mod? (-> (Token) int))
 (define (ts-mod? t)
   (if (tk? t (quote <name>))
-      (case (tword t) ((public private protected readonly override abstract declare) (cls-modifier? t (tword t))) (else 0)) 0))
+      (case (tword t) ((public private protected readonly override abstract declare) (if (tk? (nx t) (quote *)) 1 (cls-modifier? t (tword t)))) (else 0)) 0))
 (sig ts-mods (-> (int Token) Token))
 (define (ts-mods cx t) (if (ts? cx) (if (ts-mod? t) (ts-mods cx (nx t)) t) t))
 (sig ts-param-mods (-> (int Token) Token))

@@ -5,7 +5,7 @@
       ((lt) (sl-text s (sl-rules "lt") upper?))
       (else (if upper? (sp-upper s) (sp-lower s))))))
 (define sl-rules
-  (remember (fn (lang) (tbl-of (concat-map (fn (line) (sl-rows lang (ucd-cells line))) (ucd-lines "SpecialCasing.txt"))))))
+  (remember (fn (lang) (tbl-of (concat-map (fn (line) (sl-rows lang (ucd-cells line))) (ucd-lines (UCD-SPECIAL)))))))
 (define (sl-rows lang cells)
   (let ((when (tsplit (ucd-field cells 4) " ")) (key (ucd-field cells 0)))
     (if (%eq? (%car when) lang)
