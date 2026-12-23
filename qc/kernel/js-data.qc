@@ -38,8 +38,10 @@
 (data (SymBody bare) (SymWords (words (block (rest (or nil (pair sym JSSymbol)))))))
 (data (SymTab bare) (SymIn (words (block int SymBody))))
 (data (World state) (World (jobs (seq (-> () JSValue))) (due (seq (-> () JSValue))) (unhandled (seq (class promise))) (kept (seq JSValue)) (symbols SymTab) (mods ModTree) (modsrc (or JSObject nil)) (agents (seq Cell)) (ready (seq (pair Cell (-> () RawStep)))) (reports (seq JSValue)) (main-blocks bool) (waiters (seq Waiter) world-waiters) (host (or JSObject nil)) (heat (or Heat nil) world-heat)))
+(data LayoutSeen (LayoutSeen (obj JSObject) (proto any) (shape Shape) (keys any) (used int)))
+(data IterHeld (IterHeld (words (seq (pair Entry any))) (layouts (seq LayoutSeen)) (arr JSObject) (str JSObject) (map JSObject) (set JSObject)))
 (data (Realm state) (Realm
-  (global JSObject) (global-lex LexTable) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (arrnext (or JSObject nil))
+  (global JSObject) (global-lex LexTable) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (iters (or IterHeld nil))
   (arrvals (or JSObject nil)) (parse (-> (sym sym Goal) ParseOut)) (mainpath sym) (agent (or Cell nil)) (objp JSObject)
   (funcp JSObject) (arrp JSObject) (errp JSObject) (typeerrp JSObject) (referrp JSObject) (rangeerrp JSObject) (syntaxerrp JSObject) (evalerrp JSObject)
   (urierrp JSObject) (aggerrp JSObject) (nump JSObject) (boolp JSObject) (strp JSObject) (symp JSObject) (bigintp JSObject) (promp JSObject)
