@@ -65,6 +65,8 @@
 (define (types-of t) (-> (ParseOut) Types) (match t ((ParseOk _ _ types) types) (else (NoTypes))))
 (define (callers-of t) (-> (ParseOut) int) (match t ((ParseOk _ callers _) callers) (else 0)))
 (define (js-run-p ready heat parse tree path goal) (-> (RunRec (or Heat nil) (-> (sym sym Goal) ParseOut) ParseOut sym Goal) Said)
+  (if (%null? heat) (js-run-in-mode ready heat (fn (src name goal) (unsoft (parse src name goal))) (unsoft tree) path goal) (js-run-in-mode ready heat parse tree path goal)))
+(define (js-run-in-mode ready heat parse tree path goal) (-> (RunRec (or Heat nil) (-> (sym sym Goal) ParseOut) ParseOut sym Goal) Said)
   (let ((held (tree-slot tree)))
     (if (%eq? goal (quote module)) (js-module ready heat parse (callers-of tree) path (fn () (tree-taken held)))
         (js-script-by ready parse (callers-of tree) path (fn () (tree-taken held)) (heated-sc heat (types-of tree) (realm-sc (quote primary)))))))
