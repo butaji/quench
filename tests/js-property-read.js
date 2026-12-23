@@ -48,4 +48,13 @@ check("abc", undefined);
 let caught = false;
 try { read(null); } catch (e) { caught = e instanceof TypeError; }
 if (!caught) throw new Error("missing null receiver error");
+const base = Object.getPrototypeOf(globalThis);
+const inherited = Object.create(base);
+Object.defineProperty(inherited, "inheritedGlobal", {
+  get() { return this === globalThis ? 17 : 0; }
+});
+Object.setPrototypeOf(globalThis, inherited);
+if (inheritedGlobal !== 17) throw Error("global receiver");
+Object.setPrototypeOf(globalThis, base);
+if (typeof inheritedGlobal !== "undefined") throw Error("inherited global survived removal");
 console.log("property reads ok");
