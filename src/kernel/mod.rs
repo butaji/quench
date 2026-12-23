@@ -22,12 +22,13 @@ thread_local! {
 pub fn read(m: &Mem, src: &[u8]) -> Result<Vec<W>, String> { read::read_into(m, false, false, src) }
 
 /// The items of the list W, up to its first tail that is not a pair, and that tail.
-pub fn items_to(mut w: W) -> (Vec<W>, W) {
-    let mut out = Vec::new();
-    while pair(w) { out.push(mem::get(w, mem::PAIR_CAR)); w = mem::get(w, mem::PAIR_CDR) }
-    (out, w)
-}
+pub fn items_to(mut w: W) -> (Vec<W>, W) { let xs = each(&mut w).collect(); (xs, w) }
 
+/// Takes the items off the list W one at a time, down to that tail.
+#[inline(always)]
+pub fn each(w: &mut W) -> impl Iterator<Item = W> { std::iter::from_fn(|| pair(*w).then(|| { let x = mem::get(*w, mem::PAIR_CAR); *w = mem::get(*w, mem::PAIR_CDR); x })) }
+
+#[inline(always)]
 pub fn pair(w: W) -> bool { w.is_ptr() && mem::kind_of(w) == K_PAIR }
 
 pub fn car(w: W) -> W { if pair(w) { mem::get(w, mem::PAIR_CAR) } else { W::NIL } }
@@ -116,8 +117,8 @@ impl Writer<'_> {
                 if !self.kept.is_empty() && name(car(w)) == Some("%sys-kept") && let Some(n) = int(car(cdr(w))) {
                     return self.out.push_str(self.kept.get(n as usize).map_or("()", String::as_str));
                 }
-                let (xs, end) = items_to(w);
-                for (i, &x) in xs.iter().enumerate() { self.out.push(if i == 0 { '(' } else { ' ' }); self.go(x) }
+                let mut end = w;
+                for (i, x) in each(&mut end).enumerate() { self.out.push(if i == 0 { '(' } else { ' ' }); self.go(x) }
                 if end != W::NIL { self.out.push_str(" . "); self.go(end) }
                 self.out.push(')')
             }

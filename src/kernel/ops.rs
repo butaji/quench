@@ -159,9 +159,9 @@ pub fn cell(m: &Mem, p: W, i: W) -> Result<usize, String> {
 
 fn pair(m: &Mem, w: W) -> Result<W, String> { if m.is(w, K_PAIR) { Ok(w) } else { Err(fault_text(6, w)) } }
 
-fn bytes_text(m: &Mem, w: W) -> Result<Vec<u8>, String> {
+fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
     let mut text = Vec::new();
-    for x in super::items(w) {
+    for x in super::each(&mut w) {
         if m.is(x, K_STR) { text.extend_from_slice(mem::str_bytes(x)) } else { text.push(u8::try_from(int(m, x)?).map_err(|_| "symbol byte out of range")?) }
     }
     Ok(text)
