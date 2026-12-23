@@ -102,7 +102,7 @@
   (let ((run (case (tag s) ((For) (for-again s sc)) ((While) (with-own s sc (fn (own) (csk-while s own (quote ()))))) (else (with-own s sc (fn (own) (csk-dowhile s own (quote ())))))))) (fn () run)))
 (define (with-own s sc make) (-> (Tree Scope (-> (Scope) (-> (Env) Completion))) (-> (Env) Completion))
   (let* ((ns (own-names s sc)) (rs (map (fn (n) (own-ref n sc)) ns)))
-    (if (%null? ns) (make sc) (own-run rs (len rs) (make (bind-names (map (fn (n) (%cons n (ref-kind (resolve n sc)))) ns) sc))))))
+    (if (%null? ns) (make sc) (let ((room (blocks-in s))) (own-run rs (%add (len rs) room) (make (host-names (map (fn (n) (%cons n (ref-kind (resolve n sc)))) ns) room sc)))))))
 (define (own-ref n sc) (-> (sym Scope) VarRef) (let ((r (resolve n sc))) (VarAt (ref-hops r) (ref-slot r) (ref-kind r))))
 (define (own-run rs n run) (-> ((seq VarRef) int (-> (Env) Completion)) (-> (Env) Completion))
   (fn (env) (let ((e (env-new n env))) (begin (own-taken rs env e 0) (let ((r (run e))) (begin (own-back rs env e 0) r))))))

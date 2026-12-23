@@ -33,8 +33,6 @@
 (define COPY-SIZE (%mul 2 SHARE-SIZE))
 (define (fits? t n) (%le 0 (room-left t n)))
 (define (room-left t n) (if (%lt n 0) n (if (%eq? (%kind t) (quote list)) (room-left (%cdr t) (room-left (%car t) n)) (%sub n 1))))
-(define (settled? was now) (let ((n (%sub TERM-MOST (room-left was TERM-MOST)))) (not (fits? now (%sub n (%add 1 (%shr n 5)))))))
-(define TERM-MOST 1073741824)
 (define (fail msg) (shift abort (list (quote mix-error) msg)))
 (define (item-or xs i none) (if (pair? xs) (if (%eq i 0) (%car xs) (item-or (%cdr xs) (%sub i 1) none)) none))
 (define (item xs i) (if (pair? xs) (if (%eq i 0) (%car xs) (item (%cdr xs) (%sub i 1))) (fail (quote no-such-item))))
