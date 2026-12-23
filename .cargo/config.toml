@@ -1,5 +1,5 @@
 # On Linux quench is one static executable at a fixed address: starting it loads and relocates no
-# shared library (print(1) in Lua: 5.0 to 4.1 MB of memory, 3.7 to 3.1 ms). macOS links dynamically.
+# shared library (print(1) in Lua: 5.0 to 3.5 MB of memory). macOS links dynamically.
 # The host target is the default, so both build natively without `--target`.
 
 # Static musl executable with lld (`/usr/bin/ld.lld`), which links the musl binaries about half again
@@ -32,5 +32,6 @@ linker = "aarch64-linux-gnu-gcc"
 [target.'cfg(target_os = "linux")']
 rustflags = ["-Z", "plt=yes"]
 
+# Nothing unwinds here (panic = "abort"), so libgcc's start code gets no function to register the unwind tables with: it would read all of them at every start.
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))']
-rustflags = ["-C", "target-feature=+crt-static", "-C", "relocation-model=static"]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "relocation-model=static", "-C", "link-arg=-Wl,--wrap=__register_frame_info,--wrap=__deregister_frame_info,--defsym=__wrap___register_frame_info=0,--defsym=__wrap___deregister_frame_info=0"]

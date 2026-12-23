@@ -1,4 +1,8 @@
 
+#![no_main]
+
+use std::io::Write;
+
 use ql::kernel::{Value, image, text};
 
 fn run() -> Result<(), String> {
@@ -17,9 +21,11 @@ fn run() -> Result<(), String> {
     }
 }
 
-fn main() {
-    if let Err(e) = run() {
-        eprintln!("quench: {e}");
-        std::process::exit(1);
-    }
+/// The C entry: Rust's own start code would read /proc/self/maps for a stack guard that the program's thread doesn't use.
+#[unsafe(no_mangle)]
+pub extern "C" fn main(_argc: i32, _argv: *const *const u8) -> i32 {
+    unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
+    let done = run();
+    let _ = std::io::stdout().flush();
+    done.map_or_else(|e| { eprintln!("quench: {e}"); 1 }, |()| 0)
 }
