@@ -372,7 +372,8 @@ fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send
 
 pub const OPS_FINGERPRINT: u64 = {
     const fn fold(mut h: u64, name: &str) -> u64 { let mut i = 0; while i < name.len() { h = h.wrapping_mul(31) ^ name.as_bytes()[i] as u64; i += 1 } h }
-    let (mut h, mut i) = (u64::from_le_bytes(*MAGIC), 0);
+    // Frozen values and generated instructions both depend on the VM layout.
+    let (mut h, mut i) = (fold(u64::from_le_bytes(*MAGIC), super::mem::LAYOUT), 0);
     while i < super::ops::OPS.len() + SHIMS.len() { h = fold(h, if i < super::ops::OPS.len() { super::ops::OPS[i].0 } else { SHIMS[i - super::ops::OPS.len()].0 }); i += 1 }
     h
 };
