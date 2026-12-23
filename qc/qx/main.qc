@@ -381,7 +381,7 @@
 (define (show-program ws)
   (let* ((step (text-in ws 0)) (pre (if (%eq? (text-in ws 1) "-e") (text-in ws 2) #f)) (r (nth-tail ws (if pre 3 1))))
     (if (pair? r) (show-step step pre (text-in r 0) (map (fn (a) (one-in a)) (%cdr r)))
-        (fail "usage: qx show zero|alone|tree|qc|free|residual|why|p1|compiler|compiler-image|p1-value|jones|typed|forms|value|image|native FILE [ARGS...]"))))
+        (fail "usage: qx show zero|alone|tree|qc|free|residual|why|p1|compiler|compiler-image|p1-image|p1-value|jones|typed|forms|value|image|native FILE [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
     ((qc) (expand-in! (list file) (quote ()) #t 4 (quote (%open))))
@@ -398,6 +398,7 @@
       ((compiler) (say (list (compiler lang))))
       ((compiler-image) (say (list (compiler-image lang))))
       ((p1-value) (say-value (value-of (quote native) (linked-image lang file args) 0)))
+      ((p1-image) (say (list (text-in (linked-image lang file args) 1))))
       ((p1) (show-data (value-of (quote bc) (quoted (realize (p1-term file args))) 9)))
       ((typed) (show-data (image-apply "typed" (jones-tool (quote kept-in)) (nth-of (one-in (cat (list "(quote " (%sys-text (%sys-read file)) ")"))) 1) 7)))
       ((jones) (show-data (p1-jones file args)))
