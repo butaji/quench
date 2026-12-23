@@ -180,7 +180,7 @@
           (else (num-norm (if (%flt n 0.0) (%fsub 0.0 (%ffloor (%fsub 0.0 n))) (%fadd 0.0 (%ffloor n))))))))
 (define (same-value a b)
   (if (if (num? a) (num? b) #f)
-      (if (if (nan? a) (nan? b) #f) #t (if (%eq? (neg-zero? a) (neg-zero? b)) (num-eq a b) #f))
+      (if (if (nan? a) (nan? b) #f) #t (if (if (neg-zero? a) (neg-zero? b) (not (neg-zero? b))) (num-eq a b) #f))
       (if (big? a) (big-same a b) (%eq? (flat a) (flat b)))))
 (define (num-eq a b) (if (if (int? a) (int? b) #f) (%eq? a b) (%feq (tofloat a) (tofloat b))))
 
