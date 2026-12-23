@@ -229,5 +229,5 @@
     (begin (fold (fn (b k) (begin (ct-label! (ct-blocks c) (nm (item b 1)) (%symcat (quote block) (dec k))) (%add k 1))) 0 bs)
            (if (pair? bs) (block! c (%car bs) (ty-names (item s 1)) #t) 0)
            (each (fn (b) (block! c b (quote ()) #f)) (if (pair? bs) (%cdr bs) (quote ())))
-           (%cons (%symbytes (app (list (%sys-show (%cons name (reverse (ct-list c CT-NAMES)))) CT-NL CT-FUNCTION (sig-text s) CT-OPEN CT-NL)
-                           (rev-onto (ct-list c CT-DECLS) (%cons CT-NL (rev-onto (ct-list c CT-HEAD) (rev-onto (ct-list c CT-KS) (rev-onto (ct-list c CT-OUT) (list (quote }) CT-NL)))))))) (reverse (ct-list c CT-LETS))))))
+           (%cons (%symbytes (app (list (%sys-show (%cons name (rev (ct-list c CT-NAMES)))) CT-NL CT-FUNCTION (sig-text s) CT-OPEN CT-NL)
+                           (rev-onto (ct-list c CT-DECLS) (%cons CT-NL (rev-onto (ct-list c CT-HEAD) (rev-onto (ct-list c CT-KS) (rev-onto (ct-list c CT-OUT) (list (quote }) CT-NL)))))))) (rev (ct-list c CT-LETS))))))
