@@ -79,7 +79,7 @@
          (let ((from (if (%null? head) es head)))
            (knowns (%cdr es) from tree t (if (tbl-has? t n) (with-known at from tree got) got))))
         (else (knowns (%cdr es) (quote ()) tree t got)))))
-(define (with-known at es tree got) (-> (int (seq Entry) Parsed (seq any)) (seq any))
+(define (with-known at es tree got) (-> (int (seq Entry) any (seq any)) (seq any))
   (if (listed-at? at got) got (let ((f (placeless (node-at tree at)))) (knowns es (quote ()) tree (tbl-set-of (mentioned f (quote ()))) (%cons (list4 (quote known) at f es) got)))))
 (define (listed-at? at ks) (-> (int (seq any)) bool) (if (%null? ks) #f (if (%eq? (hd (tl (%car ks))) at) #t (listed-at? at (%cdr ks)))))
 (define (known-callee callee sc) (-> (Expr Scope) int)
