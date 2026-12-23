@@ -226,7 +226,7 @@
 (changes intl-slot! o)
 (define (intl-slot! o key v) (begin (tbl-put! (obj-data o) key v) v))
 (sig intl-branded (-> (JSValue sym) bool))
-(define (intl-branded o brand) (cls? o brand))
+(define (intl-branded o brand) (bool (cls? o brand)))
 (sig intl-this-of (-> (JSValue sym) JSObject))
 (define (intl-this-of o brand) (if (intl-branded o brand) (to-object o) (throw-type (quote incompatible-receiver))))
 
