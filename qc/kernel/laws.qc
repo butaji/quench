@@ -405,6 +405,7 @@
     (law (quote lexical-scope) (lq-each (fn (n) (= (let ((x n) (f (fn () x))) (let ((x (+ n 1))) (f))) n))))
     (law (quote let-sequential) (lq-each (fn (a) (= (let ((x a) (y (* x 2))) (+ x y)) (* 3 a))))))))
 (define (lq-loops-g2) (laws-in (list
+    (law (quote let-called-before-the-last-value) (lq-each (fn (a) (let ((f (fn (u) (if (%null? v) 0 (%car v)))) (b (%cons f (quote ()))) (v (%cons a b)) (r ((%car b) 0))) (= r a)))))
     (law (quote let-star)
          (lq-each (fn (x) (let* ((a x) (b (* a 3)) (c (+ a b))) (and (= b (* 3 x)) (= c (* 4 x)))))))
     (law (quote higher-order-twice)

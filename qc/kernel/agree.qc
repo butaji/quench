@@ -287,6 +287,18 @@
 (define (ag-with j r k k2 known) (match r ((Met m) (ag-on j k k2 known m)) (else r)))
 (sig ag-calls (-> (Judge Stop Stop (seq Told) Tree) Met))
 (define (ag-calls j a b known m)
+  (if (ag-lends? j a m) (match (ag-aside j (fn () (ag-both-inside j a b known m))) ((Met m2) (Met m2)) (else (ag-calls-shut j a b known m))) (ag-calls-shut j a b known m)))
+(sig ag-lends? (-> (Judge Stop Tree) truth))
+(define (ag-lends? j s m)
+  (if (%lt (%load j J-MODE) 2) #f
+      (match s ((Enter f as _) (match f ((Shut _ _ _ _) (any? (fn (v) (match v ((Cell i) (match (at-id m i) ((Mate _) #f) (else #t))) (else #f))) as)) (else #f))) (else #f))))
+(sig ag-both-inside (-> (Judge Stop Stop (seq Told) Tree) Met))
+(define (ag-both-inside j a b known m)
+  (match a
+    ((Enter f as k) (match f ((Shut i _ _ _) (let ((now (ag-opened i known))) (if (%null? now) (Apart (quote opened-too-often)) (ag-inside-after j (ag-open j f as k now) b now m)))) (else (Apart (quote no-such-call)))))
+    (else (Apart (quote no-such-call)))))
+(sig ag-calls-shut (-> (Judge Stop Stop (seq Told) Tree) Met))
+(define (ag-calls-shut j a b known m)
   (match (ag-bond-of j a b) ((Bonded bond) (match (ag-bonded j bond a b known m) ((Met m2) (Met m2)) (else (begin ((%load j J-KEEP-END) (ag-bond-key a b) (Absent)) (ag-calls-plain j a b known m))))) (else (ag-calls-plain j a b known m))))
 (sig ag-try-bond (-> (Judge Bond Met Stop Stop (seq Told) Tree) Met))
 (define (ag-try-bond j bond r a b known m)
