@@ -76,6 +76,7 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 | `qx kq-p1 FILE` | P1: specialize the Lua interpreter to a program |
 | `qx parse LANG FILE` | Parse QC, Lua or JavaScript with the QC grammars |
 | `qx show count [FILE]` | Count untyped places in every program, or in one. One unit is one operand of one operation in one function whose type is not proven; `qx show types FILE` lists them. `misfits` are stores and arguments outside their declared type. `live-functions` get and return values; when that number falls, a lower place count is not real |
+| `qx show call-costs FILE` | Inspect the binding-time analysis of JS or Lua before specialization. Each named entry shows its cached size, whole-call mark and parameter classes. See `whole-mark`, `kept-call?` and `ann-param` for the encoding. These are compiler estimates, not measured instruction counts. |
 | `qx prof CMD ARGS` | Instructions per QC function |
 
 ## Layout

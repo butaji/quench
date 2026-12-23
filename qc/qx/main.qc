@@ -432,6 +432,7 @@
                  (show-data (image-apply "typed" (jones-tool (quote kept-in)) (if (%eq? (part-in terms 0) (quote quote)) (part-in terms 1) terms) 7))))
       ((jones) (show-data (p1-jones file args)))
       ((why) (show-data (mix-value file (quote mix-why) 7)))
+      ((call-costs) (show-data (mix-value file (quote mix-costs) 7)))
       ((residual) (show-data (mix-value file (quote mix) 7)))
       ((forms) (let ((by (lowerer!))) (say (list (%sys-text (value-of (quote forms) (list (file-term! lang pre file args) by) 0))))))
       ((value) (show-value lang pre file args))
