@@ -63,4 +63,5 @@
       (folded st t)))
 (define (folded st t)
   (if (if (pair? t) (op-head? (%car t)) 0) (let ((v (fold-call st (%car t) (%cdr t)))) (if (%eq? v (quote no-value)) t v)) t))
-(define (rewrite-rules st t) (if (pair? t) (rewrite-by st (RULES) t) t))
+(define RULE-HEADS (map (fn (row) (%car (cadr row))) (RULES)))
+(define (rewrite-rules st t) (if (pair? t) (if (mem? (%car t) RULE-HEADS) (rewrite-by st (RULES) t) (folded st t)) t))

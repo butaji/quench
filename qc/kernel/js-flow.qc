@@ -15,7 +15,7 @@
 (define (way-block stmts ss sc)
   (let ((ns (lexical-decls ss)))
     (if (%null? ns) (stmts (hoist-first ss) sc)
-        (let* ((bs (block-binds ns)) (sc2 (bind-names bs sc)) (room (room-of bs)) (run (stmts (hoist-block ss ss sc) sc2)))
+        (let* ((bs (block-binds ns)) (at (block-at bs ss sc)) (sc2 (block-names bs at sc)) (room (block-room bs at)) (run (stmts (hoist-block ss ss sc) sc2)))
           (block-run room run (exit-clears ss (map sc-name bs) sc2 (inner-of sc2)))))))
 (define (way-stmts end st join ss sc)
   (if (any? lexical-stmt? ss) (way-live end st join ss sc (quote ())) (way-before end st join (rev ss) sc)))
