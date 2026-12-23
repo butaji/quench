@@ -159,7 +159,7 @@
     (law (quote case-fixed)
          (and (= (case 5 (else 8)) 8) (= (case 24 ((0) 1)) 0) (= (case 3 ((3 3) 300)) 300))))))
 
-(define (laws-qc) (concat (list (lq-laws-ops) (laws-in (list (lq-loops-g1) (lq-loops-g2) (lq-loops-g3))) (lq-laws-data))))
+(define (laws-qc) (concat (list (lq-laws-ops) (concat (list (lq-loops-g1) (lq-loops-g2) (lq-loops-g3))) (lq-laws-data))))
 
 (define (law-with v body) (%seg-bind v (fn (u) (body))))
 (define (laws-with) (concat (list

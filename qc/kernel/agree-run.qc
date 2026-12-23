@@ -34,7 +34,7 @@
   (Unbonded (by Bond)))
 (data Tree (Bare) (Leaf (key int) (slots (seq (pair sym Slot)))) (Two-ways (even Tree) (odd Tree)))
 (data Met (Met (links Tree)) (Apart (why sym)) (Hint (bond Bond)))
-(data Bond (Halved (first int) (with any)) (Always (value any)) (Unread))
+(data Bond (Halved (first int) (with any)) (Always (value Val)) (Unread))
 (data Told
   (Told (test Val) (yes (or int sym)))
   (Held (block Val) (at int) (word Val) (block2 Val) (word2 Val))
@@ -160,7 +160,7 @@
           ((%car) (match a ((Two _ x _) (list1 x)) ((Known v) (if (pair? v) (list1 (Known (%car v))) (quote ()))) (else (quote ()))))
           ((%cdr) (match a ((Two _ _ x) (list1 x)) ((Known v) (if (pair? v) (list1 (Known (%cdr v))) (quote ()))) (else (quote ()))))
           ((bond-half) (match a ((Known d) (ag-other-half (if (%eq? (kid d 0) 1) #t #f) (kid d 1) (ag-halves j (last-from a more)))) (else (quote ()))))
-          ((bond-same) (match a ((Known c) (if (ag-is? (last-from a more) c) (list1 (Known 1)) (quote ()))) (else (quote ()))))
+          ((bond-same) (if (ag-always? (last-from a more) a) (list1 (Known 1)) (quote ())))
           ((%cons) (if (%null? more) more (list1 (Two (ag-next j) a (%car more)))))
           ((%kind) (list1 (ag-kind-val j a as)))
           ((%null?) (list1 (ag-null-val j a as)))

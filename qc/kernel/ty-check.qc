@@ -115,7 +115,7 @@
   (match t ((Let bs b) (app bs (all-binds b)))
            ((Apply f es) (match f ((Fun xs b) (if (%eq (len xs) (len es)) (app (map (fn (p) (Bind (%car p) (%cdr p))) (zip xs es)) (all-binds b)) (quote ()))) (else (quote ())))) (else (quote ()))))
 (sig ops-in (-> ((seq Term)) OpTab))
-(define (ops-in rows) (let ((t (tab-new 256))) (begin (each (fn (r) (let ((n (named (kid r 0)))) (%store t (hash-slot t n) (tab-with t n (OpRow (all-kids (kid r 1)) (named (kid r 2))))))) rows) t)))
+(define (ops-in rows) (let ((t (tab-new 256))) (begin (each (fn (r) (let ((n (named (kid r 0)))) (%store t (hash-slot t n) (tab-with t n (OpRow (all-kids (kid r 2)) (named (kid r 3))))))) rows) t)))
 (sig state-for (-> (Tally OpTab (seq Term) Expr) State))
 (define (state-for c ops rows program)
   (let ((v (fn (name) (begin (shift k (Unit-is name k)) (shift k (NewVar name 0 (quote ()) k))))))

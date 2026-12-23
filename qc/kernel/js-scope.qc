@@ -70,7 +70,7 @@
           ((%eq? k (quote const)) (fn (env v) (begin (late-get (env-up env h) i) (throw-type (quote const-assign)))))
           ((tdz-kind? k) (fn (env v) (late-put (env-up env h) i v)))
           ((%eq? k (quote fname)) (if strict (fn (env v) (throw-type (quote readonly))) (fn (env v) 0)))
-          ((%eq? k (quote entry)) (fn (env v) (let ((e (top-get env i))) (if (entry-writable? e strict) (entry-put-value e v) 0))))
+          ((%eq? k (quote entry)) (let ((put (if (%null? (fixed-of name sc)) entry-put-plain entry-put-value))) (fn (env v) (let ((e (top-get env i))) (if (entry-writable? e strict) (put e v) 0)))))
           ((%eq? k (quote global)) (fn (env v) (global-assign name v strict (realm-here rm))))
           (else (ref-writer r)))))
 (sig ref-writer (-> ((or VarRef nil)) (-> (Env JSValue) any)))

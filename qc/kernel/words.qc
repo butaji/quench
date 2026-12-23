@@ -24,7 +24,6 @@
 (define (fits? t n) (%le 0 (room-left t n)))
 (define (room-left t n) (if (%lt n 0) n (if (%eq? (%kind t) (quote list)) (room-left (%cdr t) (room-left (%car t) n)) (%sub n 1))))
 (define (fail msg) (shift abort (list (quote mix-error) msg)))
-(define (cell v) (let ((b (%alloc 1))) (begin (%store b 0 v) b)))
 (define (item xs i) (if (pair? xs) (if (%eq i 0) (%car xs) (item (%cdr xs) (%sub i 1))) (fail (quote no-such-item))))
 (define (pow2-above n k) (if (%lt n k) k (pow2-above n (%mul k 2))))
 (define (hm-new n) (%alloc (pow2-above (%sub n 1) 1)))
