@@ -172,6 +172,8 @@
       o))
 (define (with-mix laws) (laws (image-of (outcome (run-one (mix-image))))))
 (define (mix-case-run) (with-mix mix-case-laws))
+(sig parser-files (-> (sym) (seq sym)))
+(define (parser-files name) (concat-map (fn (g) (if (%eq? (part-in g 0) name) (items-in text-or-empty (tail-in g 1)) (quote ()))) (items-in (fn (g) g) (one-in (%sys-read (quote qc/files.qc))))))
 (sig residual-groups (-> () (seq (pair sym (-> (sym) (seq Law))))))
 (define (residual-groups)
   (list (%cons (quote ends-laws) ends-laws) (%cons (quote parser-p1-laws) parser-p1-laws)
@@ -183,11 +185,11 @@
 (define (residual-laws gs)
   (with-mix (fn (img) (concat-map (fn (g) ((%cdr g) img)) gs))))
 (define (PARSERS)
-  (list (Parser (quote qc-parser) (quote (qc/kernel/lib/list.qc qc/kernel/syntax/core.qc qc/kernel/syntax/qc.qc)) "(qc-parse x (quote c) 0)"
+  (list (Parser (quote qc-parser) (parser-files (quote qc-parser)) "(qc-parse x (quote c) 0)"
           (quote ("(define (f x) (+ x 0x1F -3)) (quote (a nil)) \"hi\"" "`(x ,s ,@ys) ; c\n 99999999999999999999 1.5 -7" "(a" "\"open")))
-        (Parser (quote lua-parser) (quote (qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/kernel/syntax/core.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc qc/kernel/syntax/lua.qc)) "(lua-parse x (quote c) (quote chunk))"
+        (Parser (quote lua-parser) (parser-files (quote lua-parser)) "(lua-parse x (quote c) (quote chunk))"
           (quote ("local x = 1 + 0x1F * 3\nfor i = 1, 10 do x = x + i end\nprint(x)" "local function f(a, ...) if a then return a.b[1]:c(...) end end" "return 'a\\n', 1.5e3, {1, a = 2; 3}, #t, not x // 2" "x = = 1" "goto l")))
-        (Parser (quote js-parser) (quote (qc/kernel/lib/list.qc qc/kernel/lib/f64.qc qc/kernel/lib/names.qc qc/kernel/syntax/core.qc qc/kernel/js-goal.qc qc/kernel/syntax/js-tree.qc qc/kernel/syntax/js-lex.qc qc/kernel/lib/rx-tree.qc qc/kernel/syntax/js-regex.qc qc/kernel/syntax/js-regex-class.qc qc/kernel/syntax/js.qc qc/kernel/syntax/js-expr.qc qc/kernel/syntax/js-class.qc qc/kernel/syntax/js-module.qc qc/kernel/syntax/js-early.qc qc/kernel/syntax/js-early-expr.qc)) "(js-parse x (quote c) (quote script))"
+        (Parser (quote js-parser) (parser-files (quote js-parser)) "(js-parse x (quote c) (quote script))"
           (quote ("let x = 1 + 0x1F * 3; for (let i = 0; i < 10; i++) x += i; print(x);" "class A { #p = 1; get q() { return this.#p } static s(a, ...b) { return [a, ...b] } }" "var f = async (a, {b = 2}) => { await a?.b; return `x${b}y` + /a[b-c]+/g.source }" "let let = 1" "x = = 1")))))
 (define (shown-on t ins) (list (quote %sys-show) (list (quote map) t (list (quote quote) ins))))
 (define (with-map t) (list (quote let) (quote ((map (fn (f xs) (if (%null? xs) xs (%cons (f (%car xs)) (map f (%cdr xs)))))))) t))
@@ -291,7 +293,11 @@
              (power x (%add 3 (final (%cons (%cons x x) prog)))))
            gone %eq))))
 (define (mix-cases-3)
-  (quote ((known-spine (5 6)
+  (quote ((stable-kind 0 (if (if (%eq? (%kind x) (quote ptr)) (%eq (%load x 0) 7) (quote #f)) 1 (if (%eq? (%kind x) (quote ptr)) 2 3)) tests 2)
+          (changing-slot 0 (if (if (%eq (%load x 0) 7) (%store x 0 0) (quote #f)) 1 (if (%eq (%load x 0) 7) 2 3)) tests 3)
+          (true-miss 0 (if (if (%eq? (%kind x) (quote ptr)) (%eq (%load x 0) 7) (quote #t)) 1 (if (%eq? (%kind x) (quote ptr)) 2 3)) tests 3)
+          (stable-width 0 (if (if (if (%eq? (%kind x) (quote ptr)) (%eq (%len x) 7) (quote #f)) (%eq (%load x 0) 2) (quote #f)) 1 (if (if (%eq? (%kind x) (quote ptr)) (%eq (%len x) 7) (quote #f)) 2 3)) tests 3)
+          (known-spine (5 6)
            (let ((pair? (fn (v) (if (%null? v) #f (%eq? (%kind v) (quote list)))))
                  (sum (fn (xs) (if (pair? xs) (%add (%car xs) (sum (%cdr xs))) 0))))
              (sum (%cons x (%cons (%add x 1) prog))))
@@ -332,7 +338,8 @@
            (%cons x (%cons (%fdiv (%car prog) (%car prog)) (quote ())))
            %bitsf))))
 (define (right-rewrites)
-  (quote ((kind-of-blocks (let ((g (fn (a) (if (p a) (h (%kind a)) (f a))))) (let ((a (%alloc 1))) (let ((b (%alloc 2))) (q (g a) (g b))))) (let ((g (fn (a) (if (p a) (h (quote ptr)) (f a))))) (let ((a (%alloc 1))) (let ((b (%alloc 2))) (q (g a) (g b))))))
+  (quote ((same-width (let ((n (%len b))) (%add n (%len b))) (let ((n (%len b))) (%add n n)))
+          (kind-of-blocks (let ((g (fn (a) (if (p a) (h (%kind a)) (f a))))) (let ((a (%alloc 1))) (let ((b (%alloc 2))) (q (g a) (g b))))) (let ((g (fn (a) (if (p a) (h (quote ptr)) (f a))))) (let ((a (%alloc 1))) (let ((b (%alloc 2))) (q (g a) (g b))))))
           (late-name (let ((e (%alloc 1))) (let ((_ (%store e 0 (quote ())))) (let ((f (fn (a) (g a (%load e 0))))) (let ((y (mk f))) (let ((z (%store e 0 y))) (h y)))))) (let ((f (fn (a) (g a y))) (y (mk f))) (h y)))
           (late-dead-escape
             (let ((e (%alloc 1))) (let ((init (%store e 0 (quote ()))))
@@ -370,7 +377,9 @@
           (loaded-once (let ((a (%load b 0))) (%cons a (%load b 0))) (let ((a (%load b 0))) (%cons a a)))
           (word-stored (let ((_ (%store b 0 x))) (f (%load b 0))) (let ((_ (%store b 0 x))) (f x))))))
 (define (wrong-rewrites-1)
-  (quote ((other-branch (if 1 (f x) (g x)) (g x))
+  (quote ((other-width (let ((n (%len b))) (%add n (%len c))) (let ((n (%len b))) (%add n n)))
+          (changed-test (if (if (%eq (%load x 0) 7) (%store x 0 0) (quote #f)) 1 (if (%eq (%load x 0) 7) 2 3)) (if (%eq (%load x 0) 7) (if (%store x 0 0) 1 2) 3))
+          (other-branch (if 1 (f x) (g x)) (g x))
           (lost-in-reset (let ((b (%alloc 1))) (let ((_ (%store b 0 y))) (let ((_ (reset (let ((_ (%store b 0 x))) (g 1))))) (f (%load b 0))))) (let ((b (%alloc 1))) (let ((_ (%store b 0 y))) (let ((_ (reset (g 1)))) (f (%load b 0))))))
           (same-text (let ((k x)) (let ((h (fn (a) (g a k)))) (f h))) (let ((k y)) (let ((h (fn (a) (g a k)))) (f h))))
           (same-text-in-loop (let ((k x)) (let ((go (fn (n) (if (%lt n 1) (g k) (go (%sub n 1)))))) (go x))) (let ((k y)) (let ((go (fn (n) (if (%lt n 1) (g k) (go (%sub n 1)))))) (go x))))
@@ -624,4 +633,5 @@
           ((kept? want (part-in keep 1) res) #t)
           (else (cat (list (quote lost:) (sp) (%sys-show keep)))))))
 (define (kept? want name res)
-  (cond ((%null? want) #t) ((%eq? want (quote finishes)) #t) ((%eq? want (quote gone)) (not (mentioned? name res))) (else (mentioned? want res))))
+  (cond ((%null? want) #t) ((%eq? want (quote finishes)) #t) ((%eq? want (quote tests)) (match (residual-cost res) ((ResidualCost _ n) (%eq? n name))))
+        ((%eq? want (quote gone)) (not (mentioned? name res))) (else (mentioned? want res))))
