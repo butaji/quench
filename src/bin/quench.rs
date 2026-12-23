@@ -7,7 +7,8 @@ use ql::kernel::{image, outcome};
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
-    let file = args[1..].iter().find(|a| *a != "--no-jit").ok_or("usage: quench [--no-jit] FILE [ARGS...]")?;
+    let rest = match &args[1..] { [m, rest @ ..] if m == "--no-jit" => rest, all => all };
+    let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.first() }.ok_or("usage: quench [--no-jit] FILE [ARGS...]")?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let ext = file.rsplit_once('.').map_or("", |(_, e)| e);
     let said = match image::program(&exe.to_string_lossy(), ext)? {
