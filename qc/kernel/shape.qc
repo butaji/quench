@@ -5,7 +5,7 @@
 (shape-top (fn (n from) (shape-node 0 -1 from n)))
 (ROOT (shape-top 0 0))
 (INNER (shape-top 0 T-WORDS))
-(slot-next (fn (s) (if (%lt (%load s 2) 0) (%and (%load s 3) SH-FROM) (%add 1 (%load s 2)))))
+(slot-next (fn (s) (if (%lt (%load s 2) 0) (%and (%load s 3) SH-START) (%add 1 (%load s 2)))))
 (slot-first (fn (s) (%sub (slot-next s) (%load s 0))))
 (shape-count (fn (s) (%load s 0)))
 (shape-slot (fn (s k) (%load (shape-with s k (%hash k)) 2)))
