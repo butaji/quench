@@ -137,16 +137,16 @@ impl Mem {
     pub fn at(statics: u64) -> Mem {
         let part = |k: u64| if statics == 0 { 0 } else { statics + k * APART };
         let (statics, regs) = (map_at(statics, STATIC_RESERVE), map_at(part(1), REGS_RESERVE));
-        let bytes = layout("HEAP-RESERVE").min(1 << (63 - room().leading_zeros()));
+        let bytes = const { layout("HEAP-RESERVE") }.min(1 << (63 - room().leading_zeros()));
         let (heap, lines, marks) = (map_at(part(2), bytes + BLOCK_BYTES), map_at(part(3), bytes >> LINE_SHIFT), map_at(part(4), bytes / 2));
         let lo = (heap as u64).next_multiple_of(BLOCK_BYTES);
         let maps = [(heap, (bytes + BLOCK_BYTES) as usize), (lines, (bytes >> LINE_SHIFT) as usize), (statics, STATIC_RESERVE as usize), (regs, REGS_RESERVE as usize), (marks, (bytes / 2) as usize)];
         let mut m = Mem { state: statics.cast(), statics: statics.cast(), maps, strs: Default::default(), pairs: Default::default(), kinds: [W::NIL; 7] };
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
-        for (s, v) in [("S-CURSOR", lo), ("S-LIMIT", lo + BLOCK_BYTES), ("S-HEAP-LO", lo), ("S-FRONTIER", lo + BLOCK_BYTES), ("S-HEAP-HI", lo + bytes),
-            ("S-LINES", lines as u64), ("S-REGS-LO", regs as u64 + 16), ("S-REGS-TOP", regs as u64 + 24), ("S-MARKS", marks as u64), ("S-EPOCH", 1),
-            ("S-SCAN", lo + BLOCK_BYTES), ("S-BUDGET", layout("MIN-BUDGET")), ("S-SPENT", BLOCK_BYTES), ("S-IN-REFILL", 0), ("S-STATICS", statics as u64 + STATE_WORDS as u64 * WORD)] {
-            m.set_st(layout(s) as usize, W::uint(v));
+        for (s, v) in [(const { layout("S-CURSOR") }, lo), (const { layout("S-LIMIT") }, lo + BLOCK_BYTES), (const { layout("S-HEAP-LO") }, lo), (const { layout("S-FRONTIER") }, lo + BLOCK_BYTES), (const { layout("S-HEAP-HI") }, lo + bytes),
+            (const { layout("S-LINES") }, lines as u64), (const { layout("S-REGS-LO") }, regs as u64 + 16), (const { layout("S-REGS-TOP") }, regs as u64 + 24), (const { layout("S-MARKS") }, marks as u64), (const { layout("S-EPOCH") }, 1),
+            (const { layout("S-SCAN") }, lo + BLOCK_BYTES), (const { layout("S-BUDGET") }, const { layout("MIN-BUDGET") }), (const { layout("S-SPENT") }, BLOCK_BYTES), (const { layout("S-IN-REFILL") }, 0), (const { layout("S-STATICS") }, statics as u64 + STATE_WORDS as u64 * WORD)] {
+            m.set_st(s as usize, W::uint(v));
         }
         unsafe { *(regs as *mut u64) = W::uint(0).0; *(regs as *mut u64).add(1) = W::uint(0).0 }
         m.set_st(S_REFILL, W::NIL);
@@ -210,8 +210,8 @@ impl Mem {
     /// The memory a program has made: its state and statics, its heap up to the frontier and the marks of that heap's lines.
     pub fn made(&self) -> [(u64, usize); 3] {
         let at = |s: usize| self.st(s).payload();
-        let (lo, end) = (at(S_HEAP_LO), at(layout("S-FRONTIER") as usize));
-        [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(layout("S-LINES") as usize), ((end - lo) >> LINE_SHIFT) as usize)]
+        let (lo, end) = (at(S_HEAP_LO), at(const { layout("S-FRONTIER") as usize }));
+        [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(const { layout("S-LINES") as usize }), ((end - lo) >> LINE_SHIFT) as usize)]
     }
 
     /// Maps what `made` gave, as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end.

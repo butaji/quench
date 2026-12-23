@@ -228,7 +228,7 @@ pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
         CODE_NEXT.set((code_at + code.len()).next_multiple_of(PAGE));
     }
     m.static_from(m.static_next().next_multiple_of(PAGE as u64));
-    std::io::stdout().write_all(&out).map(|()| super::sys::yes(code.is_ok())).map_err(|e| e.to_string())
+    std::io::stdout().write_all(&out).and_then(|()| std::io::stdout().flush()).map(|()| super::sys::yes(code.is_ok())).map_err(|e| e.to_string())
 }
 
 /// Starts this quench again with WORDS: the compiler beside the program. It reads what `ask` writes, and the images it prints follow each other in a file in memory.
