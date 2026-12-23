@@ -22,30 +22,6 @@ impl Span {
     }
 }
 
-/// Writes a quench binary: the seed, then one entry per program, an image and the images linked to it. A program's bytes start on a page boundary, so the loader maps them from the file. An empty-named pad entry before each program makes that possible.
-pub fn pack(out: &str, seed: &str, programs: &[(String, Vec<String>)]) -> Result<(), String> {
-    let mut bytes = std::fs::read(seed).map_err(|e| format!("{seed}: {e}"))?;
-    let start = bytes.len();
-    for (ext, files) in programs {
-        let program = files.iter().map(|file| std::fs::read(file).map_err(|e| format!("{file}: {e}"))).collect::<Result<Vec<_>, _>>()?.concat();
-        let head = 1 + WORD + ext.len() + 1 + WORD;
-        let pad = (PAGE - (bytes.len() + head) % PAGE) % PAGE;
-        bytes.push(0);
-        bytes.extend_from_slice(&(pad as u64).to_le_bytes());
-        bytes.resize(bytes.len() + pad, 0);
-        bytes.extend_from_slice(ext.as_bytes());
-        bytes.push(0);
-        bytes.extend_from_slice(&(program.len() as u64).to_le_bytes());
-        bytes.extend_from_slice(&program);
-    }
-    bytes.extend_from_slice(&((bytes.len() - start) as u64).to_le_bytes());
-    bytes.extend_from_slice(MAGIC);
-    let tmp = format!("{out}.tmp-{}", std::process::id());
-    std::fs::write(&tmp, &bytes).map_err(|e| format!("{tmp}: {e}"))?;
-    std::fs::set_permissions(&tmp, <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755)).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, out).map_err(|e| format!("{out}: {e}"))
-}
-
 pub fn program(exe: &str, ext: &str) -> Result<Option<Span>, String> {
     let mut f = std::fs::File::open(exe).map_err(|e| format!("{exe}: {e}"))?;
     let mut tail = [0u8; 2 * WORD];
