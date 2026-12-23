@@ -93,7 +93,7 @@
 (sig check-ring! (-> (State (seq Bind)) int))
 (define (check-ring! st bs)
   (let* ((closed (keep (fn (b) (bind-closed? st b)) bs)) (stated (row-named (%load st S-GIVES) (quote raises)))
-         (raises (if (pair? stated) (raises! st) (free-var! st (quote raised) 0 (quote ())))))
+         (raises (raises! st (fn () (free-var! st (quote raised) 0 (quote ()))))))
     (begin (each (fn (b) (match b ((Bind x e) (known! st x (declared-fn! st x e raises))))) closed)
            (each (fn (g) (check-group! st g)) (rings-in (keep (fn (b) (not (bind-closed? st b))) bs)))
            (each (fn (b) (check-group! st (list1 b))) closed)

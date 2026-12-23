@@ -162,7 +162,7 @@
 (define (add-reader! w t) (shift k (ReaderOf (id-of w) t k)))
 (sig cell! (-> (State Type Type) Type))
 (sig raised! (-> (State) Type))
-(define (raised! st) (free-var! st (quote raised) (%load st S-GROUP) (quote ())))
+(define (raised! st) (raises! st (fn () (free-var! st (quote raised) (%load st S-GROUP) (quote ())))))
 (define (cell! st a b) (Cell (fresh) a b))
 (sig union! (-> (State sym (seq Type)) Type))
 (define (union! st name parts) (Union (fresh) name (Parts parts)))
