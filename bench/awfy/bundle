@@ -3,14 +3,30 @@
 # The modules are are-we-fast-yet's own, at the commit scale.patch was made for, whatever the submodule is at.
 set -eu
 cd "$(dirname "$0")/../.."
-new=target/awfy.$$ up=bench/are-we-fast-yet
+up=bench/are-we-fast-yet
 at=715573ac44d59a449eea593ceb3709fcb6b0cbf1
-mkdir -p "$new" target/awfy
+mkdir -p target/awfy
+new=$(mktemp -d target/awfy.XXXXXXXX)
+trap 'rm -r "$new"' EXIT
 [ -e $up/.git ] || git submodule update -q --init $up
 git -C $up cat-file -e "$at" 2>/dev/null || git -C $up fetch -q origin "$at"
 git -C $up archive "$at" benchmarks/Lua | tar x -C "$new"
-git apply --unidiff-zero --directory="$new/benchmarks/Lua" bench/awfy/scale.patch
-awk -v at="$at" -v dir="$new" '
+# A single comparison needs only its own modules and their patches.
+programs=bench/awfy/programs.txt
+if [ "$#" -eq 1 ]; then
+    awk -v name="$1" '$1 == name' "$programs" > "$new/programs"
+    programs="$new/programs"
+    [ -s "$programs" ] || { echo "unknown AWFY program $1" >&2; exit 1; }
+    set --
+    for module in $(awk '{print $1; for (i=4; i<=NF; i++) print $i}' "$programs"); do
+        set -- "$@" --include="$new/benchmarks/Lua/$module.lua"
+    done
+elif [ "$#" -ne 0 ]; then
+    echo "usage: bundle [program]" >&2
+    exit 1
+fi
+git apply --unidiff-zero --directory="$new/benchmarks/Lua" "$@" bench/awfy/scale.patch
+awk -v dir="$new" -v rev="$(printf '%.12s' "$at")" '
   function copy(name,   from, l) {
     from = dir "/benchmarks/Lua/" name ".lua"
     while ((getline l < from) > 0) print l > out
@@ -23,14 +39,13 @@ awk -v at="$at" -v dir="$new" '
   }
   {
     out = dir "/" $1 ".lua"
-    print "-- AWFY " $2 " (smarr/are-we-fast-yet " substr(at, 1, 12) ", benchmarks/Lua), bundled with its modules." > out
+    print "-- AWFY " $2 " (smarr/are-we-fast-yet " rev ", benchmarks/Lua), bundled with its modules." > out
     print "local __modules, __loaded = {}, {" ($4 == "bit" ? "bit = bit" : "") "}" > out
     print "local function require(name)\n  local value = __loaded[name]\n  if value == nil then\n    local load = __modules[name]\n    if load == nil then error(\047module not found: \047 .. name) end\n    value = load()\n    __loaded[name] = value\n  end\n  return value\nend" > out
     for (i = $4 == "bit" ? 5 : 4; i <= NF; i++) module($i)
     module($1)
     print "local iterations = tonumber(arg and arg[1]) or 1\nlocal inner = tonumber(arg and arg[2]) or " $3 "\nlocal scale = tonumber(arg and arg[3]) or 1\nlocal bench = require(\047" $1 "\047)\nbench.scale = scale\nfor _ = 1, iterations do\n  if not bench:inner_benchmark_loop(inner) then error(\047" $2 ": incorrect result\047) end\nend\nprint(\047" $2 " ok \047 .. iterations)" > out
     print $2 " ok 1" > (dir "/" $1 ".expected")
-  }' bench/awfy/programs.txt
+  }' "$programs"
 mv -f "$new"/*.lua "$new"/*.expected target/awfy/
 cp bench/awfy/cd.args target/awfy/
-rm -r "$new"
