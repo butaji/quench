@@ -230,7 +230,7 @@
 (define (bucket h) (%rem h MEMO-SLOTS))
 (define (memo-find h key es) (if (if (%eq? (%kind es) (quote list)) 0 1) 0 (if (if (%eq h (%car (%car es))) (equal? (cadr (%car es)) key) 0) (%car es) (memo-find h key (%cdr es)))))
 (define (memo-get h key table) (memo-find h key (map-get table (bucket h))))
-(define (memo-put h key g table) (let ((es (map-get table (bucket h)))) (map-put table (bucket h) (%cons (list h key g) (if (%eq? (%kind es) (quote int)) (quote ()) es)))))
+(define (memo-put h key g table) (let ((es (map-get table (bucket h)))) (map-put table (bucket h) (%cons (list h key g) (if (pair? es) es (quote ()))))))
 (define (variant st key body-of)
   (let ((h (hkey-by key 0 31 1000000007)) (hs (rev (%load st R-HOLES))))
     (let ((hit (memo-get h key (%load st R-MEMO))))

@@ -1,5 +1,5 @@
 
-(data Fact (Edge (x int) (v int) (w int)) (Repeat (ps list)))
+(data Fact (Edge (x int) (v int) (w int)) (Repeat (ps (seq int))))
 (define (still? fx x) (if (dyn? (%load (%load fx A1) x)) 0 1))
 (define (pass-edge fx x v w)
   (if (if (still? fx x) (still? fx v) 0) (list (Edge x v w)) (quote ())))

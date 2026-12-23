@@ -1,7 +1,7 @@
 (define (frames st t)
   (if (pair? t)
       (let ((l (lone-let t)))
-        (if (pair? l) (frame-spine st (map (fn (b) (list (%car b) (frames st (cadr b)))) (spine l)))
+        (if (pair? l) (let ((s (spine l)) (inner (fn (b) (list (%car b) (frames st (cadr b)))))) (frame-spine st (%cons (inner (%car s)) (map inner (%cdr s)))))
             (map-term (fn (x) x) (fn (x) (frames st x)) t))) t))
 (define (flat-bind x e rest) (let ((l (lone-let e))) (if (pair? l) (let ((b (%car (cadr l)))) (flat-bind (%car b) (cadr b) (flat-bind x (caddr l) rest))) (%cons (list x e) rest))))
 (define (spine t) (let ((l (lone-let t))) (if (pair? l) (let ((b (%car (cadr l)))) (flat-bind (%car b) (cadr b) (spine (caddr l)))) (list (list (quote %tail) t)))))
