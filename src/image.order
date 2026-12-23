@@ -71,7 +71,6 @@ check-inits-of
 close-chain
 cls?
 concat-map%2
-count-of-params
 cp-at
 cs-decls
 cs-seq
