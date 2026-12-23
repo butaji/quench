@@ -49,7 +49,7 @@
         ((%eq? (%car t) (quote lam)) (%cons (cadr t) acc))
         ((if (%eq? (%car t) (quote ucall)) #t (%eq? (%car t) (quote mcall))) (lams-in-all (%cons (cadr t) (cadddr t)) (ids-in (caddr t) acc)))
         (else (lams-in-all t acc))))
-(define (lams-in-all ts acc) (if (pair? ts) (lams-in-all (%cdr ts) (lams-in (%car ts) acc)) acc))
+(define (lams-in-all ts acc) (fold lams-in acc ts))
 (define (ids-in t acc) (cond ((pair? t) (ids-in (%cdr t) (ids-in (%car t) acc))) ((%eq? (%kind t) (quote int)) (%cons t acc)) (else acc)))
 (define (needed-lams a lams)
   (let ((at (arr (%add 1 (fold (fn (e m) (if (%lt m (%car e)) (%car e) m)) 0 lams)) (quote ()))))

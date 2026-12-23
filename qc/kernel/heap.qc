@@ -167,7 +167,11 @@
              (let ((g (gc-give from b))) (gc-release next fr after keep next))))
        (let ((g (gc-give from fr))) (gc-set S-FRONTIER from)))))
 (gc-give (fn (from to) (if (%lt from to) (%madvise from (%sub to from)) 0)))
-(gc-empty? (fn (l end) (if (%lt l end) (if (gc-blank? (%peek l)) (gc-empty? (%add l 8) end) 0) 1)))
+(gc-empty?
+ (fn (l end)
+   (if (%lt l end)
+       (if (if (gc-blank? (%peek l)) (if (gc-blank? (%peek (%add l 8))) (if (gc-blank? (%peek (%add l 16))) (gc-blank? (%peek (%add l 24))) 0) 0) 0)
+           (gc-empty? (%add l 32) end) 0) 1)))
 (gc-weak-cnt (fn () (%add (gc-st S-MARKS) (%sub (%shr (%sub (gc-st S-HEAP-HI) (gc-st S-HEAP-LO)) 1) 8))))
 (gc-weak-push
  (fn (a)
