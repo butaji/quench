@@ -155,7 +155,7 @@
       (match (promise-data v) ((Promise state x _ _ _) (begin (promise-handle! (promise-data v)) (case state ((fulfilled) x) ((rejected) (js-throw x)) (else (throw-type (quote unsettled)))))))
       v))
 (sig whole-reply (-> (JSValue) sym))
-(define (whole-reply v) (let ((t (to-string v))) (if (tprefix? t "HTTP/1.1 ") t (failed-reply))))
+(define (whole-reply v) (let ((t (to-string v))) (if (starts? "HTTP/1.1 " t) t (failed-reply))))
 (sig js-answer (-> (JSObject JSValue HttpAsk) sym))
 (define (js-answer proto handler ask)
   (match ask

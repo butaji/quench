@@ -10,7 +10,7 @@
 (define (said-lines said) (keep (fn (l) (pair? l)) (split-lines (bytes said))))
 (sig ts-marked (-> ((seq (seq int)) int) (seq sym)))
 (define (ts-marked ls n)
-  (if (pair? ls) (if (suffix? "// refused" (text (%car ls))) (%cons (cat (list "tests/types/refused.ts:" (itos n))) (ts-marked (%cdr ls) (+ n 1))) (ts-marked (%cdr ls) (+ n 1))) (quote ())))
+  (if (pair? ls) (if (ends? "// refused" (text (%car ls))) (%cons (cat (list "tests/types/refused.ts:" (itos n))) (ts-marked (%cdr ls) (+ n 1))) (ts-marked (%cdr ls) (+ n 1))) (quote ())))
 (sig ts-place (-> ((seq int)) sym))
 (define (ts-place l) (text (ts-upto l 0)))
 (define (ts-upto l colons) (if (pair? l) (if (= (%car l) 58) (if (= colons 1) (quote ()) (%cons 58 (ts-upto (%cdr l) (+ colons 1)))) (%cons (%car l) (ts-upto (%cdr l) colons))) (quote ())))

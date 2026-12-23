@@ -5,17 +5,18 @@
 (define (count-terms xs bindings acc)
   (cond ((not (%eq? (%kind xs) (quote list))) acc) ((%null? xs) acc)
         (else (count-terms (%cdr xs) bindings
-                (count-term (if bindings (part-in (%car xs) 1) (%car xs)) acc)))))
+                (count-term (if bindings (kid (%car xs) 1) (%car xs)) acc)))))
 (sig count-term (-> (data ResidualCost) ResidualCost))
 (define (count-term v acc)
   (cond ((not (%eq? (%kind v) (quote list))) acc) ((%null? v) acc)
         (else
           (let ((h (%car v)))
             (cond ((%eq? h (quote quote)) acc)
-                  ((%eq? h (quote let)) (count-term (part-in v 2) (count-terms (part-in v 1) #t acc)))
+                  ((%eq? h (quote let)) (count-term (kid v 2) (count-terms (kid v 1) #t acc)))
                   (else
                     (match acc ((ResidualCost w t)
                       (let ((next (ResidualCost (+ w 1) (if (%eq? h (quote if)) (+ t 1) t))))
-                        (if (%eq? h (quote fn)) (count-term (part-in v 2) next) (count-terms v #f next)))))))))))
-(define (int-in d) (if (%eq? (%kind d) (quote int)) d (begin (%sys-out 1 (%symcat "a number was expected in what was read" (%symbytes (quote (10))))) (%exit 1))))
-(define (tail-in d i) (if (%eq? (%kind d) (quote list)) (if (%null? d) d (if (= i 0) d (tail-in (%cdr d) (- i 1)))) (quote ())))
+                        (if (%eq? h (quote fn)) (count-term (kid v 2) next) (count-terms v #f next)))))))))))
+(sig box-kind (-> (data) sym))
+(define (box-kind h)
+  (case h ((%kind %kindeq %eq? %null? %ptr?) (quote test)) ((%alloc %cons) (quote box)) ((%load %store %car %cdr) (quote unbox)) (else (quote none))))
