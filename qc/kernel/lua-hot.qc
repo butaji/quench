@@ -88,7 +88,7 @@
 (define (entered p cold) (let ((n (%sub (%load p 3) 1))) (begin (%store p 3 n) (if (%eq n 0) (begin (%store p 0 cold) 0) 0))))
 (sig loop-spot (-> ((pair Heat sym) int Scope) Spot))
 (define (loop-spot hot from sc)
-  (let ((es (entries sc))) (spot-new (fn (env) (place-of (%car hot) sc (%cdr hot) from es #t (quote ()) (if (private-in? es) (slot-kinds es env) (quote ())))) (rounds-of (%car hot)))))
+  (spot-new (fn (env) (let ((es (entries sc))) (place-of (%car hot) sc (%cdr hot) from es #t (quote ()) (if (private-in? es) (slot-kinds es env) (quote ()))))) (rounds-of (%car hot))))
 (sig other-loop (-> (Heat Routine (-> ((or Frame nil)) (seq any))) Routine))
 (changes other-loop heat)
 (define (other-loop heat cold unit) (entry (called heat cold (fn (a b c) (unit (quote ()))))))
