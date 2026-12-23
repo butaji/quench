@@ -70,7 +70,7 @@
 (define (fact-key cx x) (%add (%mul 2 (int-level (%load cx FACTS) x)) (if (quiet? (%load cx FACTS) x) 1 0)))
 (define (iface cx g)
   (let ((e (tab-get (%load cx GTAB) g)) (f (tab-get (%load cx GFN) g)) (j (tab-get (%load cx UNPRINTED) g)))
-    (list g (if e (match (%cdr e) ((FnGlobal h) h) ((SlotGlobal _) (quote %slot)) ((ConstGlobal v) (list (quote quote) v))) 0)
+    (list g (if e (match (%cdr e) ((FnGlobal h) h) ((SlotGlobal _ p) (if (%eq p 1) (quote %pair) (quote %slot))) ((ConstGlobal v) (list (quote quote) v))) 0)
           (if f (%cdr f) 0) (fact-key cx g) (if (tab-get (counts-in cx FOBJ) g) 1 (if j (if (pair? (%cdr j)) 1 0) 0)))))
 (sig entry-of (-> (PCx sym (seq data) Marks) sym))
 (define (entry-of cx name codes ix)
