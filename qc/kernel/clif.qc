@@ -33,7 +33,7 @@
 (define (words-in cx i) (%load (%load cx WORDS) i))
 (define (objs-in cx i) (%load (%load cx OBJECTS) i))
 
-(define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t (%symbytes (quote (37))) 0))) (if (%lt i 0) x (%slice t 0 i)))))
+(define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t "%" 0))) (if (%lt i 0) x (%slice t 0 i)))))
 (define (fresh cx base) (fresh-as cx base (name-at cx FMARK)))
 (define (anf-temp cx base) (fresh-as cx base (quote %q)))
 (define (fresh-as cx base m) (begin (num! NCTR (%add (num-at cx NCTR) 1)) (%symcat base (%symcat m (%sys-text (num-at cx NCTR))))))

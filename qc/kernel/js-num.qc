@@ -66,7 +66,7 @@
 (define (num-str v) (-> ((or int float)) sym)
   (if (int? v) (dec-text v)
       (cond ((nan? v) (quote NaN)) ((%feq v POSINF) (quote Infinity)) ((%feq v NINF) (%symcat (quote -) (quote Infinity)))
-            ((%feq v 0.0) (%symbytes (quote (48)))) ((%flt v 0.0) (%symcat (quote -) (num-str (%fsub 0.0 v))))
+            ((%feq v 0.0) "0") ((%flt v 0.0) (%symcat (quote -) (num-str (%fsub 0.0 v))))
             (else (let ((s (%f2sym v))) (sci-text (sci-digits s 0) (num-exp-at s 0)))))))
 (define (sci-digits s i) (-> (sym int) (seq int))
   (let ((c (%symbyte s i)))
@@ -77,7 +77,7 @@
 (define (digits-int s i acc) (-> (sym int int) int)
   (let ((c (%symbyte s i))) (if (if (%le 48 c) (%le c 57) #f) (digits-int s (%add i 1) (%add (%mul acc 10) (%sub c 48))) acc)))
 (define (sci-text ds e) (-> ((seq int) int) sym)
-  (if (%null? ds) (%symbytes (quote ())) (sci-shape ds e)))
+  (if (%null? ds) "" (sci-shape ds e)))
 (define (sci-shape ds e) (-> ((pair int (seq int)) int) sym)
   (let ((k (len ds)) (n (%add e 1)))
     (%symbytes

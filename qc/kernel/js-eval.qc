@@ -122,7 +122,7 @@
         (throw-error (%load (realm-here m) (R-SYNTAXERRP)) (js-error-text (quote invalid-source)))
         ((cx-named (list (tag e) (quote ()) (kid e 2) (kid e 3) (kid e 4) (kid e 5) (kid e 6) (kid e 7)) (quote anonymous) (callers-sc (%cdr u) (realm-sc m))) (no-env)))))
 (define (csv-text xs)
-  (if (%null? xs) EMPTY (if (%null? (%cdr xs)) (%car xs) (%symcat (%symcat (%car xs) (%symbytes (quote (44)))) (csv-text (%cdr xs))))))
+  (if (%null? xs) EMPTY (if (%null? (%cdr xs)) (%car xs) (%symcat (%symcat (%car xs) ",") (csv-text (%cdr xs))))))
 (define (install-dynamic-ctors r F)
   (begin (dyn-ctor r F (R-GENFUNCP) (quote GeneratorFunction) "function*")
          (dyn-ctor r F (R-AGENFUNCP) (quote AsyncGeneratorFunction) "async function*")

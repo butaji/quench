@@ -198,7 +198,7 @@
   (cond ((sym? k) k) ((int? k) (%symbytes (int-codes k))) (else (mark-text k))))
 (define (mark-text m) (-> ((or JSSymbol PrivKey)) sym) (if (%eq? (%car m) (quote privkey)) (priv-text m) (sym-desc (symbol-desc m))))
 (define (priv-text p) (-> (PrivKey) sym) (match p ((Private t) t)))
-(define (sym-desc d) (-> ((or sym nil)) sym) (if (%null? d) EMPTY (%symcat (%symcat (%symbytes (quote (91))) d) (%symbytes (quote (93))))))
+(define (sym-desc d) (-> ((or sym nil)) sym) (if (%null? d) EMPTY (%symcat (%symcat "[" d) "]")))
 
 (define (class-entries privs cname) (-> ((seq sym) (or sym nil)) (seq Bind))
   (app privs (app (if (%null? cname) (quote ()) (list1 (%cons cname (quote const)))) (list (quote %ctor) (quote %fields)))))
