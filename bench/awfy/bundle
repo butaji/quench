@@ -1,10 +1,10 @@
 #!/bin/sh
 # Write target/awfy: each program of programs.txt (name, title, inner iterations, modules) as one Lua file, and what it prints.
-# The modules are are-we-fast-yet's own, at the commit the submodule is pinned to, with scale.patch.
+# The modules are are-we-fast-yet's own, at the commit scale.patch was made for, whatever the submodule is at.
 set -eu
 cd "$(dirname "$0")/../.."
 up=bench/are-we-fast-yet
-at=$(git ls-files -s $up | cut -d' ' -f2)
+at=715573ac44d59a449eea593ceb3709fcb6b0cbf1
 mkdir -p target/awfy
 new=$(mktemp -d target/awfy.XXXXXXXX)
 trap 'rm -r "$new"' EXIT
@@ -34,7 +34,10 @@ awk -v dir="$new" -v rev="$(printf '%.12s' "$at")" '
   }
   function module(name) {
     print "__modules[\047" name "\047] = function()" > out
+    # LuaJIT cannot parse the 5.3 operators even in an unused function.
+    if (name ~ /-53$/) print "return assert(load([==[" > out
     copy(name)
+    if (name ~ /-53$/) print "]==]))()" > out
     print "end" > out
   }
   {
