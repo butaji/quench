@@ -8,7 +8,7 @@
 (data (Answer bare) (AnswerIs (v (or (pair (lits ok) WVal) (pair (lits error) Thrown)))))
 (data (Cell state) (Cell (value WVal) (field int) (kept (or nil Obj))))
 (data (Table state) (Table (items (block (rest WVal))) (size int) (limit WLimit) (kept (or nil Obj))))
-(data (Mem state) (Mem (text sym) (size int) (limit WLimit) (kept (or nil Obj))))
+(data (Mem state) (Mem (text sym) (size int) (limit WLimit) (kept (or nil Obj)) (moved (or nil (-> () int)))))
 (data Ext (ExtFunc (func Obj)) (ExtTable (table Table)) (ExtMem (mem Mem)) (ExtGlobal (cell Cell)) (ExtTag (tag Obj)))
 (data (Exports bare) (ExportsAre (of (seq (pair sym Ext)))))
 (data (Inst state)

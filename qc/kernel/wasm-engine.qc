@@ -102,6 +102,9 @@
 (sig ext-kept (-> (Ext) (or Obj nil)))
 (define (ext-kept x)
   (match x ((ExtFunc f) (obj-or-nil (item f 0))) ((ExtMem m) (%load m 3)) ((ExtTable t) (%load t 3)) ((ExtGlobal c) (%load c 2)) ((ExtTag t) (obj-or-nil (item t 1)))))
+(changes ext-on-move x)
+(sig ext-on-move (-> (Ext (-> () int)) int))
+(define (ext-on-move x f) (match x ((ExtMem m) (begin (%store m 4 f) 0)) (else 0)))
 (sig obj-or-nil (-> (WVal) (or Obj nil)))
 (define (obj-or-nil v) (match v ((AnObj o) o) (else NIL)))
 (sig engine-new (-> (Hot) Engine))
@@ -122,4 +125,4 @@
       (fn (type mut v) (ExtGlobal (Cell v (field-of-type type (if mut 1 0)) (quote ()))))
       ext-get ext-put
       (fn (ps) (ExtTag (tag-new (type-id-of ts (GuestType ps NIL)))))
-      exn-new thrown-parts func-of-ref ref-of-func ext-keep ext-kept)))
+      exn-new thrown-parts func-of-ref ref-of-func ext-keep ext-kept ext-on-move)))
