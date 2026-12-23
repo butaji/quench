@@ -62,9 +62,9 @@
 (define (push e sc) (-> (Entry Scope) Scope) (match sc ((Scope es root) (Scope (%cons e es) root))))
 (define (new-level sc) (-> (Scope) Scope) (push (LevelStart) sc))
 (define (in-loop sc) (-> (Scope) Scope) (push (InLoop) sc))
-(define (runs-once? es borders) (-> ((seq Entry) int) truth)
-  (if (%null? es) (%lt borders 3)
-      (match (%car es) ((InLoop) #f) ((Border) (runs-once? (%cdr es) (%add borders 1))) (else (runs-once? (%cdr es) borders)))))
+(define (runs-once? es) (-> ((seq Entry)) truth)
+  (if (%null? es) #t (match (%car es) ((InLoop) #f) ((Border) (chunk-top? (%cdr es))) (else (runs-once? (%cdr es))))))
+(define (chunk-top? es) (-> ((seq Entry)) truth) (if (%null? es) #t (match (%car es) ((Bound n _) (%eq? n ENV-NAME)) (else #f))))
 (define (next-slot es) (-> ((seq Entry)) int)
   (if (%null? es) 0
       (match (%car es)

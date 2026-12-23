@@ -34,7 +34,7 @@
 (define (cx-global name sc) (-> (sym Scope) Code)
   (cond ((not-null? (addr ENV-NAME sc)) (let ((h (cx-var ENV-NAME sc))) (fn (env) (index-apply (h env) name NOSITE))))
         ((%eq? name ENV-NAME) (fn (env) (globals)))
-        (else (if (runs-once? (entries sc) 0) (fn (env) (index-loop (globals) name NOSITE 0)) (let ((c (slot-cache))) (fn (env) (global-get c name)))))))
+        (else (if (runs-once? (entries sc)) (fn (env) (index-loop (globals) name NOSITE 0)) (let ((c (slot-cache))) (fn (env) (global-get c name)))))))
 (define (cx-global-set name sc) (-> (sym Scope) Setter)
   (if (%null? (addr ENV-NAME sc)) (let ((c (slot-cache))) (fn (env v) (global-set c name v)))
       (let ((h (cx-var ENV-NAME sc))) (fn (env v) (set-index (h env) name v NOSITE)))))
@@ -293,7 +293,7 @@
   (let ((o (operand of sc)) (d (site-at line of sc)))
     (match key
       ((Str t)
-       (if (runs-once? (entries sc) 0) (field-once (as-reader o) (const-str t sc) d)
+       (if (runs-once? (entries sc)) (field-once (as-reader o) (const-str t sc) d)
            (let ((k (const-str t sc)) (c (site-cache line t sc)) (seen (seen-at line t sc)))
              (if (%null? seen)
                  (match o
