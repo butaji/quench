@@ -245,7 +245,7 @@
                     (map-i (fn (c i) (let ((off (%mul 8 (%add (CLO-CAPS) i))))
                                        (begin (emit! cx (list (quote store) (TRUSTED) (sym-val cx c) p off)) (if (unset? cx c) (hole! cx c (%cons p off)) 0))))
                            caps 0)
-                    (box cx (TAG-PTR) p)))))))
+                    p))))))
 (define (local? cx x) (if (tab-get (%load cx GTAB) x) 0 (if (env-get cx x) 1 0)))
 
 (define (frame-word! cx f v i) (match f ((Slots _ base _) (emit! cx (list (quote store) (TRUSTED) v base (%mul 8 i)))) (else 0)))
@@ -328,7 +328,7 @@
 (define (bound-val cx x v)
   (match v
     ((EnvUnset _) (k! (NIL-WORD)))
-    ((EnvCap i) (loaded cx x (fn () (list (ptr-of cx (name-at cx CUR-SELF)) (%mul 8 (%add (CLO-CAPS) i))))))
+    ((EnvCap i) (loaded cx x (fn () (list (name-at cx CUR-SELF) (%mul 8 (%add (CLO-CAPS) i))))))
     ((EnvWord w) (bx cx w))))
 (sig arg-sym (-> (PCx sym) (or sym int)))
 (define (arg-sym cx x) (let ((b (env-get cx x))) (if (if b (env-raw? cx (%cdr b)) 0) (env-word (%cdr b)) (sym-val cx x))))
@@ -354,7 +354,7 @@
     (filter-mem ps (app (prefix-int-args body) (used-by (PREFIX-OPS) body ints)))))
 (define (float-params cx name ps body)
   (if (uses-name? name body) (used-by (FLOAT-OPS) body (params-with (fn (l) (%eq l FLOAT)) ps (param-facts cx ps))) (quote ())))
-(define (FLOAT-OPS) (quote (%fadd %fsub %fmul %fdiv %flt %fle %feq %f2i)))
+(define (FLOAT-OPS) (quote (%fadd %fsub %fmul %fdiv %flt %fle %feq %f2i %ffloor %fsqrt)))
 (define (used-by ops body ps) (if (%null? ps) ps (used-as ops body ps (quote ()))))
 (define (params-with known? ps fs) (if (pair? ps) (if (pair? fs) (if (known? (%car fs)) (%cons (%car ps) (params-with known? (%cdr ps) (%cdr fs))) (params-with known? (%cdr ps) (%cdr fs))) (quote ())) (quote ())))
 (define (used-as ops e ps acc)
