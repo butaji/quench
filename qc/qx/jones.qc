@@ -1,5 +1,4 @@
 (define (node? t) (-> (data) truth) (if (%eq? (%kind (kid t 0)) (quote sym)) (not (%null? (kids-from t 1))) #f))
-(define (leaves t) (-> (data) int) (if (%eq? (%kind t) (quote list)) (+ (leaves (%car t)) (leaves (%cdr t))) 1))
 (data (Texts bare) (InTexts (words (block (rest (or (lits 0) (seq (pair (or int sym) int))))))))
 (define (nodes-in t acc) (-> (data (seq sym)) (seq sym))
   (if (%eq? (%kind t) (quote list))

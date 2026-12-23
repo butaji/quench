@@ -73,6 +73,7 @@
 (define (int? x) (%eq? (%kind x) (quote int)))
 (define (flt? x) (%eq? (%kind x) (quote float)))
 (define (block? x) (%eq? (%kind x) (quote ptr)))
+(define (leaves t) (-> (data) int) (if (%eq? (%kind t) (quote list)) (%add (leaves (%car t)) (leaves (%cdr t))) 1))
 (define (list? x) (%eq? (%kind x) (quote list)))
 (define (int-or-0 x) (if (int? x) x 0))
 (define (newline? c) (if (%eq c 10) 1 (%eq c 13)))
