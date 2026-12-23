@@ -4,9 +4,10 @@
 python3 bench/compare.py BEFORE AFTER --lua sieve --inner 90
 python3 bench/compare.py BEFORE AFTER --primitive index_set --inner 1000000
 python3 bench/compare.py BEFORE AFTER --jetstream REPO --js navier-stokes
+python3 bench/compare.py BEFORE AFTER --lua sieve --mode both
 
-Quench currently has one execution mode. Compare it once against both sets
-of peers. Startup is AWFY with zero outer iterations or JS construction.
+Compare Quench default and/or --no-jit modes against both sets of peers.
+Startup is AWFY with zero outer iterations or JS construction.
 Lua elapsed includes startup. JS measures one validated iteration, never a
 suite score. Sampled VmHWM is a lower bound. Use taskset for CPU affinity.
 """
@@ -79,6 +80,17 @@ def measure(cmd, script, args, reference):
     return dict(startup_ms=int(ready[6:]) - epoch, sampled_peak_KiB=peak, iteration_ms=samples[0])
 
 
+def quench_engines(before, after, mode):
+    """Build Quench commands; mode flags precede workload arguments."""
+    modes = ("default", "no-jit") if mode == "both" else (mode,)
+    engines = {}
+    for version, binary in (("Before", before), ("After", after)):
+        for selected in modes:
+            label = version if mode == "default" else f"{version} ({selected})"
+            engines[label] = [binary] + (["--no-jit"] if selected == "no-jit" else [])
+    return engines
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("before", type=Path)
@@ -90,6 +102,7 @@ def main():
     parser.add_argument("--inner", default="90")
     parser.add_argument("--jetstream", type=Path)
     parser.add_argument("--runs", type=int, default=5)
+    parser.add_argument("--mode", choices=("default", "no-jit", "both"), default="default")
     parser.add_argument("--quench-only", action="store_true")
     args = parser.parse_args()
     if args.runs < 1 or not args.inner.isdecimal() or int(args.inner) < 1:
@@ -99,7 +112,7 @@ def main():
     for name in [args.lua, args.js, args.primitive]:
         if name is not None and (not name or Path(name).name != name):
             parser.error("expected a workload name")
-    engines = {"Before": [args.before.resolve()], "After": [args.after.resolve()]}
+    engines = quench_engines(args.before.resolve(), args.after.resolve(), args.mode)
     with tempfile.TemporaryDirectory() as tmp:
         reference = None
         if args.lua or args.primitive:
