@@ -2,7 +2,6 @@
 (define (leaf-sym x) (if (sym? x) x (quote none)))
 (define (name-of s) (if (pair? s) (%symbytes (codes-of (%cdr s))) (leaf-sym s)))
 (define (tag e) (if (pair? e) (let ((h (%car e))) (leaf-sym (if (pair? h) (first (%cdr h)) h))) (quote none)))
-(define (kids e i) (let ((k (kid e i))) (if (pair? k) k (quote ()))))
 (define (env-cell env j) (if (%eq? j 0) (%car env) (env-cell (%cdr env) (%sub j 1))))
 (define (public-name id) (let ((n (name-of id))) (if (%eq? n (quote *default*)) (quote default) n)))
 (define (flag? x) (if (int? x) (%eq? x 1) #f))
