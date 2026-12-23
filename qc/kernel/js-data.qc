@@ -27,7 +27,7 @@
 (data (Slots (made slots-room NO-SLOTS two-slots slots-list)) (Slots (rest items JSValue)))
 (data (Dense (made mkarray-in arr-put-dense array-proto NO-DENSE ary-holes)) (Dense (rest items JSValue)))
 (data (Margs (made margs-vec)) (Margs (env Env) (rest slots int)))
-(data RawArgs (RawArgs (count int) (values (seq JSValue)) (self (or SelfCell nil)) (env Env) (slots (seq int))))
+(data RawArgs (RawArgs (count int args-count) (values (seq JSValue)) (self (or SelfCell nil)) (env Env) (slots (seq int))))
 (data (Cell (made box)) (Cell (value (or JSValue nil))))
 (data (PxPair state) (PxPair (target JSObject px-target) (handler (or JSObject Sentinel) px-handler) (run JSFn)))
 (data (Desc (made mkdesc)) (Desc (value JSValue) (get JSValue) (set JSValue) (flags int)))
