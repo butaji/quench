@@ -73,7 +73,7 @@
 (define (timer-ms v) (let ((n (to-integer v))) (if (int? n) (if (%lt n 1) 1 (if (%lt LONGEST-WAIT n) 1 n)) 1)))
 (sig timer-start (-> (JSObject (seq JSValue) bool) JSValue))
 (define (timer-start P args again)
-  (let ((f (arg-any args)) (ms (timer-ms (arg-any (cdr-safe args)))) (xs (cdr-safe (cdr-safe args))) (w (cur-world)))
+  (let ((f (arg-any args)) (ms (timer-ms (arg-any (rest-of args)))) (xs (rest-of (rest-of args))) (w (cur-world)))
     (if (callable? f)
         (let* ((slot (box (quote ()))) (t (wait-new w NEVER 0 (%add (ag-now) ms) (fn (got) (timer-fire w slot f xs ms again)))) (o (mkobj P (quote timeout) t)))
           (begin (ag-cell-set! slot o) o))

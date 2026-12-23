@@ -169,11 +169,9 @@ pub fn load(m: &Mem, a: &[W]) -> Result<W, Fault> {
 /// Calls the C function that A names with up to six ints and strings (each the address of its bytes, a path's with a zero after them); an error is minus its errno.
 pub fn c(m: &Mem, a: &[W]) -> Result<W, Fault> {
     macro_rules! table { ($($f:ident)*) => { match arg(a, 0).as_str() { $(stringify!($f) => libc::$f as *const (),)* n => return Err(format!("no C function {n}").into()) } } }
-    let f = table!(unlink rename chdir creat flock socket setsockopt fcntl bind listen getsockname accept getpeername poll recv send close);
-    let (xs, path) = (items(a[1]), matches!(arg(a, 0).as_str(), "unlink" | "rename" | "chdir" | "creat"));
-    let held: Vec<Vec<u8>> = xs.iter().filter(|&&w| path && m.int(w).is_none()).map(|&w| [mem::str_bytes(w), &[0]].concat()).collect();
-    let v: [i64; 6] = std::array::from_fn(|i| xs.get(i).map_or(0, |&w| m.int(w).unwrap_or_else(|| held.get(i).map_or(mem::str_bytes(w).as_ptr(), Vec::as_ptr) as i64)));
-    let r = unsafe { std::mem::transmute::<*const (), extern "C" fn(i64, i64, i64, i64, i64, i64) -> i32>(f)(v[0], v[1], v[2], v[3], v[4], v[5]) };
+    let held: Vec<Vec<u8>> = items(a[1]).into_iter().filter(|&w| ["unlink", "rename", "chdir", "creat"].contains(&arg(a, 0).as_str()) && m.int(w).is_none()).map(|w| [mem::str_bytes(w), &[0]].concat()).collect();
+    let v: [i64; 6] = std::array::from_fn({ let (xs, held) = (items(a[1]), &held); move |i| xs.get(i).map_or(0, |&w| m.int(w).unwrap_or_else(|| held.get(i).map_or(mem::str_bytes(w).as_ptr(), Vec::as_ptr) as i64)) });
+    let r = unsafe { std::mem::transmute::<*const (), extern "C" fn(i64, i64, i64, i64, i64, i64) -> i32>(table!(unlink rename chdir creat flock socket setsockopt fcntl bind listen getsockname accept getpeername poll recv send close))(v[0], v[1], v[2], v[3], v[4], v[5]) };
     m.mk_int(if r == -1 { -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(1)) } else { r.into() })
 }
 
