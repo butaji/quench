@@ -10,6 +10,7 @@ export default {
       const v = [dev(34), w[7] & 0xffff, w[4], w[5], w[6], dev(32), w[1], l(8), l(10), l(12), l(16), w[18], l(28), w[30], l(24), w[26], l(20), w[22]];
       return big ? BigInt64Array.from(v, BigInt) : Float64Array.from(v);
     };
+    const kindOf = (path, flags) => { const w = new Uint32Array(64), r = sys('statx', AT, cstr(path), flags, C.STATX_BASIC_STATS, w); return r < 0 ? r : w[7] & C.S_IFMT; };
     const pos = (p) => typeof p === 'bigint' ? Number(p) : typeof p === 'number' && p >= 0 ? p : -1;
     const rw = (op) => (fd, b, off, len, p) => { const v = new Uint8Array(b.buffer, b.byteOffset + off, len ?? b.byteLength - off); p = pos(p); return p < 0 ? sys(op, fd, v, v.length) : sys(op === 'read' ? 'pread64' : 'pwrite64', fd, v, v.length, p); };
     const read = rw('read'), write = rw('write');
@@ -75,11 +76,12 @@ export default {
       constructor(fd) { this.fd = fd; } getAsyncId() { return 0; } releaseFD() { const f = this.fd; this.fd = -1; return f; } onread() {}
       close() { const r = sys('close', this.fd); this.fd = -1; return new Promise((ok, no) => N.later(() => r < 0 ? no(N.err(r, 'close')) : ok())); }
     }
-    const slurp = (p, flags) => { const own = typeof p !== 'number', fd = own ? sys('open', cstr(p), flags | C.O_CLOEXEC, 0o666) : p; if (fd < 0) throw N.err(fd, 'open', p); const b = N.readAll(fd); if (own) sys('close', fd); if (typeof b === 'number') throw N.err(b, 'read'); return dec(b); };
+    const slurp = (p, flags) => { const own = typeof p !== 'number', fd = own ? sys('open', cstr(p), flags | C.O_CLOEXEC, 0o666) : p; if (fd < 0) throw N.err(fd, 'open', p); const b = N.readAll(fd, N.page()); if (own) sys('close', fd); if (typeof b === 'number') throw N.err(b, 'read'); return dec(b); };
     return Object.assign(o, {
       FileHandle, readFileUtf8: slurp, existsSync: (p) => sys('access', cstr(p), 0) === 0,
       writeFileUtf8(p, data, flag, mode) { const own = typeof p !== 'number', fd = own ? sys('open', cstr(p), flag | C.O_CLOEXEC, mode) : p; if (fd < 0) throw N.err(fd, 'open', p); const r = all(fd, enc(data)); if (own) sys('close', fd); if (r < 0) throw N.err(r, 'write'); },
-      internalModuleStat(...a) { const s = statx(a[a.length - 1], AT, 0); return typeof s === 'number' ? s : isDir(s) ? 1 : 0; },
+      linkKind: (p) => kindOf(p, NOFOLLOW),
+      internalModuleStat(...a) { const k = kindOf(a[a.length - 1], 0); return k < 0 ? k : k === C.S_IFDIR ? 1 : 0; },
       rmSync(p, tries, recursive, delay) { const go = (q) => { const s = statx(q, AT, NOFOLLOW); if (typeof s === 'number') return s; if (!isDir(s)) return sys('unlink', cstr(q)); for (const f of readdir(q, 'utf8', false)) { const r = go(q + '/' + f); if (r < 0) return r; } return sys('rmdir', cstr(q)); }; const r = go(typeof p === 'string' ? p : dec(p)); if (r < 0 && r !== -C.ENOENT) throw N.err(r, 'rm', p); },
       getFormatOfExtensionlessFile: () => 0,
       legacyMainResolve(url, main, base) { const p = N.require('path'), dir = url, t = ['', '.js', '.json', '.node', '/index.js', '/index.json', '/index.node']; for (let i = main ? 0 : 7; i < 10; i++) if (o.internalModuleStat(i < 7 ? p.join(dir, main + t[i]) : p.join(dir, 'index' + t[i - 6])) === 0) return i; const { ERR_MODULE_NOT_FOUND: E } = N.require('internal/errors').codes; throw new E(dir, base, 'package'); },
