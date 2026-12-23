@@ -185,7 +185,7 @@ pub fn lower(src: &[u8], by: W) -> Result<String, String> {
     Ok(write(lower_for(src, m.state_addr(), m.static_next(), W::NIL, by)?.1.unit))
 }
 
-const CODE_BASE: u64 = 0x5000_0000_0000;
+const CODE_BASE: u64 = super::mem::layout("CODE-BASE");
 /// A host image (qx's own driver) lives at its own addresses, so the images it builds and runs map at CODE_BASE beside it.
 /// A host builds the next host at the other of the two bases, so qx's driver image can print its successor.
 const HOST_BASES: [u64; 2] = [0x6000_0000_0000, 0x6400_0000_0000];
