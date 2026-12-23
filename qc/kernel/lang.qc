@@ -2,10 +2,7 @@
 (define NL (%symbytes (quote (10)))) (define EMPTY (%symbytes (quote ())))
 (define (tab-text) (%symbytes (quote (9)))) (define (space-text) (%symbytes (quote (32))))
 
-(define (not-null? v) (if (%null? v) #f #t))
-(define (table? v) (%eq? (%kind v) (quote ptr)))
 (define (finite-num? a) (if (fnan? a) #f (if (finf? a) #f #t)))
-(define (kid e i) (if (pair? e) (if (%eq? i 0) (%car e) (kid (%cdr e) (%sub i 1))) (quote ())))
 (define (kids e i) (let ((k (kid e i))) (if (pair? k) k (quote ()))))
 (define (box v) (let ((b (%alloc 1))) (%store b 0 v) b))
 (define (bool c) (if c #t #f))
@@ -185,10 +182,8 @@
       (let ((v (%load vs i))) (begin (if (%null? v) 0 (dict-place d (%load ks i) v)) (dict-refill d ks vs (%add i 1))))
       0))
 
-(define (int? v) (%eq? (%kind v) (quote int)))
 (define (ret? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) RET) #f))
 (define (ints? a b) (if (%eq? (%kind a) (quote int)) (%eq? (%kind b) (quote int)) #f))
-(define (flt? v) (%eq? (%kind v) (quote float)))
 (define (flts? a b) (if (%eq? (%kind a) (quote float)) (%eq? (%kind b) (quote float)) #f))
 (define (num? v) (if (int? v) #t (flt? v)))
 (define (tofloat v) (if (int? v) (%i2f v) v))
