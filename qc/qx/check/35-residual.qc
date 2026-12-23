@@ -316,6 +316,11 @@
 (define (right-rewrites)
   (quote ((kind-of-blocks (let ((g (fn (a) (if (p a) (h (%kind a)) (f a))))) (let ((a (%alloc 1))) (let ((b (%alloc 2))) (q (g a) (g b))))) (let ((g (fn (a) (if (p a) (h (quote ptr)) (f a))))) (let ((a (%alloc 1))) (let ((b (%alloc 2))) (q (g a) (g b))))))
           (late-name (let ((e (%alloc 1))) (let ((_ (%store e 0 (quote ())))) (let ((f (fn (a) (g a (%load e 0))))) (let ((y (mk f))) (let ((z (%store e 0 y))) (h y)))))) (let ((f (fn (a) (g a y))) (y (mk f))) (h y)))
+          (late-dead-escape
+            (let ((e (%alloc 1))) (let ((init (%store e 0 (quote ()))))
+              (let ((u (if (%eq 1 2) (publish e) 0)))
+                (let ((f (fn (a) (g a (%load e 0))))) (let ((y (mk f))) (let ((z (%store e 0 y))) (h y)))))))
+            (let ((f (fn (a) (g a y))) (y (mk f))) (h y)))
           (known-test (if 1 (f x) (g x)) (f x))
           (written-in-reset (let ((b (%alloc 1))) (let ((c (%alloc 1))) (let ((_ (reset (let ((_ (%store b 0 x))) (g 1))))) (f (%load b 0))))) (let ((b (%alloc 1))) (let ((_ (reset (let ((_ (%store b 0 x))) (g 1))))) (f (%load b 0)))))
           (tagged-count (let ((go (fn (n a) (if (%lt n 1) a (go (%sub n 1) (%cons (quote int) (%add 1 (%cdr a)))))))) (go x (quote (int . 0)))) (let ((go (fn (n a) (if (%lt n 1) a (let ((m (%add 1 (%cdr a)))) (go (%sub n 1) (%cons (quote int) m))))))) (go x (quote (int . 0)))))
@@ -390,6 +395,11 @@
           (only-in-branch (let ((a (%cons x y))) (if (%eq x 1) (f a) (g a))) (let ((a (%cons 1 y))) (if (%eq x 1) (f a) (g a)))))))
 (define (wrong-rewrites-3)
   (quote ((kind-of-one-block (let ((g (fn (a) (if (p a) (h (%kind a)) (f a))))) (let ((a (%alloc 1))) (q (g a) (g x)))) (let ((g (fn (a) (if (p a) (h (quote ptr)) (f a))))) (let ((a (%alloc 1))) (q (g a) (g x)))))
+          (late-live-escape
+            (let ((e (%alloc 1))) (let ((init (%store e 0 (quote ()))))
+              (let ((u (if flag (publish e) 0)))
+                (let ((f (fn (a) (g a (%load e 0))))) (let ((y (mk f))) (let ((z (%store e 0 y))) (h y)))))))
+            (let ((f (fn (a) (g a y))) (y (mk f))) (h y)))
           (late-other (let ((e (%alloc 1))) (let ((_ (%store e 0 (quote ())))) (let ((f (fn (a) (g a (%load e 0))))) (let ((y (mk f))) (let ((z (%store e 0 y))) (h y)))))) (let ((f (fn (a) (g a z))) (y (mk f)) (z (q y))) (h y)))
           (late-after-call (let ((e (%alloc 1))) (let ((_ (%store e 0 (quote ())))) (let ((f (fn (a) (g a (%load e 0))))) (let ((y (mk f))) (let ((w (q f))) (let ((z (%store e 0 y))) (h y w))))))) (let ((f (fn (a) (g a y))) (y (mk f)) (w (q f))) (h y w)))
           (late-twice (let ((e (%alloc 1))) (let ((_ (%store e 0 (quote ())))) (let ((f (fn (a) (g a (%load e 0))))) (let ((y (mk f))) (let ((z (%store e 0 y))) (let ((w (%store e 0 w0))) (h y))))))) (let ((f (fn (a) (g a y))) (y (mk f))) (h y)))
