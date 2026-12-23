@@ -10,7 +10,7 @@
                            (refused gs (cat (list "impure QC refused: " w " has " (itos (count gs 0)) " functions that write into a block they were given; qx show writes " w " lists them all. Return a new block, or, only where a running program's own data changes, declare it before the function: (changes FUNCTION PARAMETER). The first are:")))))))))
 (define (refused ls head)
   (if (%null? ls) ls (%cons head (append (map (fn (l) (cat (list (nl) "  " (place (row-fn l) (quote ())) ": " l))) (first-n ls 20)) (list (nl))))))
-(define (ZERO-PROGRAMS) (quote ("x.lua" "x.js" "mix" "printer" "checker" "slow" "surface" "driver" "check" "prof" "lua-parser" "js-parser" "qc-parser")))
+(define (ZERO-PROGRAMS) (quote ("x.lua" "x.js" "mix" "printer" "checker" "slow" "writes" "surface" "driver" "check" "prof" "lua-parser" "js-parser" "qc-parser")))
 (define (show-zero)
   (let* ((ix (def-index)) (here? (fn (f) (not (has-text? "-tests/" f)))) (fs (keep here? (qc-files "qc"))) (fns (keep (fn (n) (here? (tbl-get ix n ""))) (tbl-keys ix))))
     (let* ((us (zero-part "alone" " untyped" ix fs fns)) (ws (zero-part "writes" " impure" ix fs fns)))

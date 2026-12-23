@@ -38,7 +38,7 @@
              (ops (intl-strict-options opts))
              (matcher (intl-matcher ops))
              (r (intl-negotiate tags (quote ())))
-             (gran (intl-get-option ops "granularity" (quote string) (quote ("grapheme" "word" "sentence")) "grapheme")))
+             (gran (intl-get-sym ops "granularity" (quote ("grapheme" "word" "sentence")) "grapheme")))
         (mkobj proto (quote intl-segmenter) (SegSlots (intl-rec-locale r) gran)))))
 
 (sig seg-this (-> (JSValue) JSObject))
