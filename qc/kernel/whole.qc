@@ -30,7 +30,7 @@
 (define (small-call? fx l) (if (extern-top? fx l) (%le (own-size fx l) (as-call fx l)) #f))
 (define (stay fx c)
   (let ((ts (%load (%load fx TGT) c)))
-    (if (if (%null? ts) #t (if (residual? fx c) #t (if (bit? fx c DCALL) #t (not (in-extern? fx (encl-of fx c)))))) 0
+    (if (if (%null? ts) #t (if (residual? fx c) #t (if (bit? fx c DCALL) #t (not (in-extern? fx (enclosing fx c)))))) 0
         (if (all? (fn (p) (if (run-time? fx (cadr p)) (kept-call? (whole-mark fx (%car p)) (whole-mark fx (cadr p))) 0)) ts) (set-bit fx c SHARE) 0))))
 (define (decided? fx t)
   (case (%car t)
@@ -44,5 +44,4 @@
     ((O) (if (%eq? (cadr t) (quote %load)) #f (all? (fn (x) (known-test? fx x)) (cadddr t))))
     (else #f)))
 (define (whole-mark fx l) (%add (if (called-whole? fx l) (if (%lt (own-size fx l) ENDLESS) 1 2) 0) (if (decided? fx (body-of fx l)) 4 0)))
-(define (encl-of fx x) (%load (%load (%load fx COLS) ENCL) x))
-(define (in-extern? fx l) (cond ((%eq l 0) #f) ((extern-top? fx l) #t) (else (in-extern? fx (encl-of fx l)))))
+(define (in-extern? fx l) (cond ((%eq l 0) #f) ((extern-top? fx l) #t) (else (in-extern? fx (enclosing fx l)))))
