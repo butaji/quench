@@ -408,7 +408,7 @@
   (cond ((%eq? (%load o 2) (quote proxy)) (px-prevent (%load o 3)))
         ((if (%eq? (%load o 2) (quote typed)) (not (typed-fixed? o)) #f) #f)
         (else (begin (obj-flags-put o (%and (%load o 6) (%xor -1 1))) #t))))
-(define (is-extensible o) (if (%eq? (%load o 2) (quote proxy)) (px-is-ext (%load o 3)) (extensible? o)))
+(define (is-extensible o) (bool (if (%eq? (%load o 2) (quote proxy)) (px-is-ext (%load o 3)) (extensible? o))))
 
 (define SYM-ITER (mksym (quote Symbol.iterator)))
 (define SYM-ASYNCITER (mksym (quote Symbol.asyncIterator)))
