@@ -15,7 +15,7 @@
 (define (local-va acts) (-> ((seq Shown)) (or nil Shown))
   (if (pair? acts) (if (%eq? (%car (%car acts)) VA) (%car acts) (local-va (%cdr acts))) (quote ())))
 (define VA (quote vararg-list))
-(define (env-at env d) (-> ((or nil Frame) int) Frame) (if (%null? env) (lua-raise "no frame at this level") (up env d)))
+(define (env-at env d) (-> ((or nil Frame) int) Frame) (if (%null? env) (lua-raise "no frame at this level") (up env (as-size d))))
 (define (lcell-read env loc) (-> ((or nil Frame) (pair int int)) Value)
   (let ((fr (env-at env (%car loc))) (i (%cdr loc))) (if (%lt i 0) (%load (cell-in fr (cell-no i)) 0) (slot fr i))))
 (define (lcell-write env loc v) (-> ((or nil Frame) (pair int int) Value) Value)

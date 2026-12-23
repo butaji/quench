@@ -326,7 +326,7 @@
       acc))
 (define (str-bits s acc) (-> (any (pair int StrTree)) (pair int StrTree))
   (if (if (%eq? (%kind s) (quote sym)) (if (%eq? s #t) #f (not (%eq? s #f))) #f) (%cons (%or (%car acc) (fact-bit s)) (str-note (%cdr acc) s)) acc))
-(define (items-bits xs acc) (if (pair? xs) (items-bits (%cdr xs) (tree-bits (%car xs) acc)) acc))
+(define (items-bits xs acc) (fold tree-bits acc xs))
 (define (bit-on? b m) (if (%eq? (%and b m) 0) #f #t))
 (define (facts-with seen b strip source)
   (match seen
@@ -404,12 +404,10 @@
     (else (quote ()))))
 (define (point-at pos sc h)
   (if (hooked? sc)
-      (let ((up (caller-reader sc)))
-        (fn (env) (begin (hook-stmt! pos (up env)) (h env))))
+      (fn (env) (begin (hook-stmt! pos (caller-of env)) (h env)))
       h))
 (define (after-at pos sc h)
-  (let ((up (caller-reader sc)))
-    (fn (env) (let ((r (h env))) (begin (hook-stmt! pos (up env)) r)))))
+  (fn (env) (let ((r (h env))) (begin (hook-stmt! pos (caller-of env)) r))))
 (define (emits? e sc)
   (match e
     ((Num _ _) #f) ((Str _) #f)
