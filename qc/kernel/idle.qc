@@ -34,7 +34,6 @@
           (match (%car es)
             ((Edge x d) (begin (if (%eq d -2) (%store needs x 1) (%store feeds d (%cons x (hm-bucket feeds d)))) (loop (%cdr es)))))))))
 (define (seed-ids needs n i acc) (if (%lt i n) (seed-ids needs n (%add i 1) (if (%eq (%load needs i) 1) (%cons i acc) acc)) acc))
-(define (push-all xs acc) (if (%null? xs) acc (push-all (%cdr xs) (%cons (%car xs) acc))))
 (define (needed-marks g n)
   (match g
     ((Flows needs feeds)
@@ -43,7 +42,7 @@
          (if (%null? work) marks
              (let ((x (%car work)))
                (if (%eq (%load marks x) 1) (loop (%cdr work))
-                   (begin (%store marks x 1) (loop (push-all (hm-bucket feeds x) (%cdr work))))))))))))
+                   (begin (%store marks x 1) (loop (rev-onto (hm-bucket feeds x) (%cdr work))))))))))))
 (define (idle? fx marks p)
   (if (%eq (%load marks p) 1) 0 (let ((a (%load (%load (%load fx AVS) A1) p))) (if (%eq (%car a) 1) (if (%null? (cadr a)) (%null? (caddr a)) 0) 0))))
 (define (idle-in fx marks ps)

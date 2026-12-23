@@ -1,0 +1,10 @@
+//! Links the functions a run executes first (src/quench.order): lld places the listed symbols in its order, so a run touches a dense
+//! prefix of the seed's text. A symbol the list misses is placed after the rest: a stale list costs pages, not correctness.
+fn main() {
+    println!("cargo:rerun-if-changed=src/quench.order");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
+        let order = format!("{}/src/quench.order", std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
+        println!("cargo:rustc-link-arg-bin=quench=-Wl,--symbol-ordering-file={order}");
+        println!("cargo:rustc-link-arg-bin=quench=-Wl,--no-warn-symbol-ordering");
+    }
+}

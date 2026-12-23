@@ -22,12 +22,13 @@ thread_local! {
 pub fn read(m: &Mem, src: &[u8]) -> Result<Vec<W>, String> { read::read_into(m, false, false, src) }
 
 /// The items of the list W, up to its first tail that is not a pair, and that tail.
-pub fn items_to(mut w: W) -> (Vec<W>, W) {
-    let mut out = Vec::new();
-    while pair(w) { out.push(mem::get(w, mem::PAIR_CAR)); w = mem::get(w, mem::PAIR_CDR) }
-    (out, w)
-}
+pub fn items_to(mut w: W) -> (Vec<W>, W) { let xs = each(&mut w).collect(); (xs, w) }
 
+/// Takes the items off the list W one at a time, down to that tail.
+#[inline(always)]
+pub fn each(w: &mut W) -> impl Iterator<Item = W> { std::iter::from_fn(|| pair(*w).then(|| { let x = mem::get(*w, mem::PAIR_CAR); *w = mem::get(*w, mem::PAIR_CDR); x })) }
+
+#[inline(always)]
 pub fn pair(w: W) -> bool { w.is_ptr() && mem::kind_of(w) == K_PAIR }
 
 pub fn car(w: W) -> W { if pair(w) { mem::get(w, mem::PAIR_CAR) } else { W::NIL } }
@@ -38,6 +39,7 @@ pub fn items(w: W) -> Vec<W> { items_to(w).0 }
 
 pub fn name(w: W) -> Option<&'static str> { if w.is_ptr() && mem::kind_of(w) == K_STR { std::str::from_utf8(mem::str_bytes(w)).ok() } else { None } }
 
+#[inline(always)]
 pub fn int(w: W) -> Option<i64> { if w.is_small() { Some(w.small_of()) } else if w.is_ptr() && mem::kind_of(w) == K_INT64 { Some(mem::get(w, 1).0 as i64) } else { None } }
 
 static ROOT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -82,7 +84,7 @@ pub fn outcome(w: W) -> Result<String, String> {
 }
 
 fn needs_literal(s: &str) -> bool {
-    s.is_empty() || s == "nil" || s.starts_with('#') || s.chars().any(|c| c.is_whitespace() || "()\";'`,\\".contains(c)) || (s.starts_with(|c: char| "+-.iInN".contains(c)) && s.parse::<f64>().is_ok())
+    s.is_empty() || s == "nil" || s == "." || s.starts_with('#') || s.chars().any(|c| c.is_whitespace() || "()\";'`,\\".contains(c)) || (s.starts_with(|c: char| "+-.iInN".contains(c)) && s.parse::<f64>().is_ok())
         || s.trim_start_matches(['+', '-']).trim_start_matches('.').starts_with(|c: char| c.is_ascii_digit())
 }
 
@@ -115,15 +117,9 @@ impl Writer<'_> {
                 if !self.kept.is_empty() && name(car(w)) == Some("%sys-kept") && let Some(n) = int(car(cdr(w))) {
                     return self.out.push_str(self.kept.get(n as usize).map_or("()", String::as_str));
                 }
-                self.out.push('(');
-                let mut r = w;
-                loop {
-                    self.go(mem::get(r, mem::PAIR_CAR));
-                    r = mem::get(r, mem::PAIR_CDR);
-                    if !r.is_ptr() || mem::kind_of(r) != K_PAIR { break }
-                    self.out.push(' ');
-                }
-                if r != W::NIL { self.out.push_str(" . "); self.go(r) }
+                let mut end = w;
+                for (i, x) in each(&mut end).enumerate() { self.out.push(if i == 0 { '(' } else { ' ' }); self.go(x) }
+                if end != W::NIL { self.out.push_str(" . "); self.go(end) }
                 self.out.push(')')
             }
             K_STR => self.text(mem::str_bytes(w)),

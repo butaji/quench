@@ -2,7 +2,7 @@
 (define (int-in? n s i j radix) (let ((v (ttext->int s i j radix))) (if (%null? v) #f (= v n))))
 (define (num-specials-a) (and (%eq? (fmt-f FINF 2) "inf") (%eq? (fmt-e (%fdiv 0.0 0.0) 2 0) "nan") (%eq? (fmt-g (fneg FINF) 6 1) "-inf") (%eq? (fmt-f (fneg 0.0) 2) "-0.00") (%eq? (fmt-g 0.0 6 0) "0")))
 (define (num-specials-b) (and (%eq? (fmt-e 0.0 3 0) "0.000e+00") (%eq? (fmt-f 0.0 0) "0") (%eq? (fmt-g 1e-5 6 0) "1e-05") (%eq? (fmt-e 9.5 0 0) "1e+01") (%eq? (fmt-f 0.5 0) "0")))
-(define (laws-num-g1) (laws-in (list
+(define (laws-num-g1) (concat (list
         (law (quote f64-smallest) (let ((d (fdecompose 5e-324))) (and (= (%car d) 1) (= (%cdr d) -1074))))
         (law (quote f64-largest) (let ((d (fdecompose 1.7976931348623157e308))) (and (= (%car d) 9007199254740991) (= (%cdr d) 971))))
         (law (quote f64-decompose-rebuilds) (for-all (upto 400) (fn (i) (let* ((x (fscale (%i2f (+ i 1)) (- (* i 3) 600))) (d (fdecompose x))) (%feq (fscale (%i2f (%car d)) (%cdr d)) x)))))
@@ -12,7 +12,7 @@
         (law (quote f64-floor-ceil) (for-all (upto 40) (fn (i) (let* ((k (- i 20)) (x (%fadd (%i2f k) 0.5))) (and (%feq (ffloor x) (%i2f k)) (%feq (fceil x) (%i2f (+ k 1))))))))
         (law (quote f64-abs-neg) (for-all (upto 100) (fn (i) (let ((x (%i2f i))) (and (%feq (fabs (fneg x)) x) (%feq (fneg (fneg x)) x))))))
         (law (quote f64-specials) (and (fnan? (%fdiv 0.0 0.0)) (finf? FINF) (finf? (fneg FINF)) (fneg0? FNEG0) (not (fneg0? 0.0)))))))
-(define (laws-num-g2) (laws-in (list
+(define (laws-num-g2) (concat (list
         (law (quote big-add-sub) (for-all (upto 300) (fn (i) (let ((a (big-of-int (* i 999983))) (b (big-pow10 (%rem i 30)))) (= 0 (big-cmp (big-sub (big-add a b) b) a))))))
         (law (quote big-mul-small-is-int) (for-all (upto 200) (fn (k) (= 0 (big-cmp (big-mul-small (big-of-int 12345) k) (big-of-int (* 12345 k)))))))
         (law (quote big-divmod-identity) (for-all (upto 200) (fn (i) (let* ((n (big-of-int (+ (* i 104729) 7))) (d (+ i 3)) (qr (big-divmod n (big-of-int d)))) (and (= 0 (big-cmp (big-add (big-mul-small (%car qr) d) (%cdr qr)) n)) (< (big-cmp (%cdr qr) (big-of-int d)) 0))))))
@@ -22,60 +22,60 @@
         (law (quote big-bits-of-powers) (for-all (upto 61) (fn (k) (= (big-bits (big-shl (big-of-int 1) k)) (+ k 1)))))
         (law (quote big-cancel-zero) (for-all (upto 200) (fn (i) (big-zero? (big-sub (big-of-int (* i 7)) (big-of-int (* i 7)))))))
         (law (quote big-cmp-antisym) (for-all (upto 100) (fn (i) (let ((a (big-of-int i)) (b (big-of-int (%rem (* i 7) 13)))) (= (big-cmp a b) (- 0 (big-cmp b a))))))))))
-(define (laws-num-g3) (let* ((xs (map (fn (i) (fscale (%i2f (+ 1 (* 7 i))) (- (%rem (* i 37) 600) 300))) (upto 500)))) (laws-in (list
+(define (laws-num-g3) (let* ((xs (map (fn (i) (fscale (%i2f (+ 1 (* 7 i))) (- (%rem (* i 37) 600) 300))) (upto 500)))) (concat (list
         (law (quote shortest-round-trip) (let ((rt (fn (x) (let* ((s (num-text-js x)) (v (text->float s 0 (tlen s)))) (if (%null? v) #f (%feq v x)))))) (and (for-all xs rt) (for-all (map fneg xs) rt))))
         (law (quote shortest-edges) (and (= 0 (%cdr (float-shortest 0.1))) (= 1 (lw-from (%car (float-shortest 1e23)))) (= 24 (%cdr (float-shortest 1e23))) (= 5 (lw-from (%car (float-shortest 5e-324)))) (= -323 (%cdr (float-shortest 5e-324)))))
         (law (quote float-digits-count) (for-all (upto 20) (fn (i) (let ((p (+ i 1))) (for-all (upto 40) (fn (j) (= p (len (%car (float-digits (%fdiv (%i2f j) 8.0) p))))))))))
         (law (quote fixed-half-even) (for-all (upto 40) (fn (k) (let ((x (%fadd (%i2f k) 0.5))) (%eq? (fmt-f x 0) (int-text (if (= 0 (%rem k 2)) k (+ k 1))))))))
         (law (quote fixed-eighths-round-trip) (for-all (upto 200) (fn (i) (let* ((x (%fdiv (%i2f i) 8.0)) (s (fmt-f x 3))) (%feq (float-in s) x)))))))))
-(define (laws-num-g4) (let* ((xs (map (fn (i) (fscale (%i2f (+ 1 (* 7 i))) (- (%rem (* i 37) 600) 300))) (upto 500)))) (laws-in (list
+(define (laws-num-g4) (let* ((xs (map (fn (i) (fscale (%i2f (+ 1 (* 7 i))) (- (%rem (* i 37) 600) 300))) (upto 500)))) (concat (list
         (law (quote e-round-trip-17) (let ((rt (fn (x) (let* ((s (fmt-e x 16 0)) (v (text->float s 0 (tlen s)))) (if (%null? v) #f (%feq v x)))))) (and (for-all xs rt) (for-all (map fneg xs) rt))))
         (law (quote g-e-facts) (and (%eq? (fmt-g 1e-05 6 0) "1e-05") (%eq? (fmt-g 0.0001234 6 0) "0.0001234") (%eq? (fmt-g 123456789.0 6 0) "1.23457e+08") (%eq? (fmt-g 100.0 6 0) "100") (%eq? (fmt-g (fneg 0.0) 6 0) "-0") (%eq? (fmt-g 9.9999999 6 0) "10") (%eq? (fmt-e 0.1 2 1) "1.00E-01")))))))
-(define (laws-num-g5) (laws-in (list
+(define (laws-num-g5) (concat (list
         (law (quote parse-rejects) (for-all (list "" "." "e5" "1e" "1e+" "+" "-" "1.2.3" "0q10" "inf" "nan" "1_0" " 1" "1 " "--1" "1e1.5" ".e5" "+.") (fn (s) (%null? (text->float s 0 (tlen s))))))
         (law (quote parse-edges) (let ((p float-in)) (and (fneg0? (p "-0")) (finf? (p "1e400")) (%feq (p "1e-400") 0.0) (%feq (p "9007199254740993") 9007199254740992.0) (%feq (p "2.4703282292062328e-324") 5e-324) (%feq (p "2.4703282292062327e-324") 0.0) (%feq (p "1.7976931348623158e308") 1.7976931348623157e308)))))))
-(define (laws-num-g6) (laws-in (list
+(define (laws-num-g6) (concat (list
         (law (quote parse-int-round-trip) (for-all (upto 300) (fn (i) (let* ((n (- (* i 1000003) 150000000)) (s (int-text n))) (%feq (float-in s) (%i2f n)))))))))
-(define (laws-num-g7) (laws-in (list
+(define (laws-num-g7) (concat (list
         (law (quote specials-text) (and (num-specials-a) (num-specials-b))))))
-(define (laws-num-g8) (laws-in (list
+(define (laws-num-g8) (concat (list
         (law (quote int-text-round-trip) (for-all (upto 400) (fn (i) (let* ((n (- (* i 1000003) 200000000)) (s (int-text n))) (int-in? n s 0 (tlen s) 10)))))
         (law (quote int-text-extremes) (and (%eq? (int-text 0) "0") (%eq? (int-text -1) "-1") (%eq? (int-text -42) "-42") (int-in? 9223372036854775807 "9223372036854775807" 0 19 10) (int-in? -9223372036854775808 "-9223372036854775808" 0 20 10)))
         (law (quote int-radix-round-trip) (for-all (upto 35) (fn (r) (for-all (upto 60) (fn (i) (let* ((n (- (* (* i i) 97) 2000)) (s (tint->text n (+ r 2)))) (int-in? n s 0 (tlen s) (+ r 2))))))))
         (law (quote int-radix-bounds) (and (for-all (list 0 1 37 99) (fn (r) (%eq? (tint->text 5 r) ""))) (for-all (upto 35) (fn (r) (%eq? (tint->text 0 (+ r 2)) "0"))))))))
-(define (laws-num-g9) (laws-in (list
+(define (laws-num-g9) (concat (list
         (law (quote ttext-invalid) (and (%null? (ttext->int "1" 0 1 1)) (%null? (ttext->int "1" 0 1 37)) (%null? (ttext->int "" 0 0 10)) (%null? (ttext->int "-" 0 1 10)) (%null? (ttext->int "12a" 0 3 10)) (%null? (ttext->int " 1" 0 2 10)) (%null? (ttext->int "123" 2 1 10)) (int-in? 12 "xx12" 2 99 10) (int-in? 5 "101" 0 3 2) (int-in? 1295 "ZZ" 0 2 36))))))
-(define (laws-num-g10) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ",")) (corpus (app asc (list "héllo")))) (laws-in (list
+(define (laws-num-g10) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ",")) (corpus (app asc (list "héllo")))) (concat (list
         (law (quote text-codes-round-trip) (for-all corpus (fn (s) (%eq? (tfrom (tcodes s 0 (tlen s))) s))))
         (law (quote text-cat) (for-all2 corpus (fn (a b) (and (= (tlen (tcat a b)) (+ (tlen a) (tlen b))) (%eq? (tcat a b) (tfrom (app (tcodes a 0 (tlen a)) (tcodes b 0 (tlen b)))))))))
         (law (quote text-code-bounds) (for-all corpus (fn (s) (and (= -1 (tcode s (tlen s))) (= -1 (tcode s -1)) (= -1 (tcode s (+ (tlen s) 5)))))))
         (law (quote text-sub-clamps) (for-all corpus (fn (s) (for-all (upto 12) (fn (k) (and (%eq? (tsub s (- 0 k) k) (tsub s 0 k)) (%eq? (tsub s k 99) (tsub s k (tlen s))) (%eq? (tsub s 0 (tlen s)) s) (= 0 (tlen (tsub s k 0)))))))))))))
-(define (laws-num-g11) (laws-in (list
+(define (laws-num-g11) (concat (list
         (law (quote text-bytes) (and (for-all (upto 127) (fn (i) (= (tcode (tfrom (list (+ i 1))) 0) (+ i 1)))) (= 6 (tlen "héllo")) (= 2 (tlen "é")) (%eq? (tfrom (tcodes "héllo" 1 3)) "é") (%eq? (tfrom (quote ())) ""))))))
-(define (laws-num-g12) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ","))) (laws-in (list
+(define (laws-num-g12) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ","))) (concat (list
         (law (quote text-case) (and (for-all asc (fn (s) (and (%eq? (tlower (tupper s)) (tlower s)) (%eq? (tupper (tupper s)) (tupper s)) (%eq? (treverse (treverse s)) s) (= (tlen (tupper s)) (tlen s)) (%eq? (treverse s) (tfrom (rev (tcodes s 0 (tlen s)))))))) (%eq? (tupper "é a") "é A")))))))
-(define (laws-num-g13) (laws-in (list
+(define (laws-num-g13) (concat (list
         (law (quote text-join-rep) (and (%eq? (tjoin (list "a" "b" "c") ",") "a,b,c") (for-all (upto 20) (fn (i) (let ((k (+ i 1))) (and (= (tlen (trep "ab" k "-" HDR-SIZE-MASK)) (+ (* 2 k) (- k 1))) (= (- k 1) (tlen (trep "" k "-" HDR-SIZE-MASK))) (= 0 (tlen (trep "" k "" HDR-SIZE-MASK))))))))))))
-(define (laws-num-g14) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ",")) (corpus (app asc (list "héllo")))) (laws-in (list
+(define (laws-num-g14) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ",")) (corpus (app asc (list "héllo")))) (concat (list
         (law (quote text-find) (for-all2 corpus (fn (s p) (for-all (upto (+ (tlen s) 1)) (fn (k) (let* ((n (tlen s)) (m (tlen p)) (f (tfind s p k))) (if (< f 0) (for-all (upto (+ n 1)) (fn (j) (if (if (< j k) #t (< (- n m) j)) #t (not (%eq? (tsub s j (+ j m)) p))))) (and (<= k f) (%eq? (tsub s f (+ f m)) p) (for-all (upto f) (fn (j) (if (< j k) #t (not (%eq? (tsub s j (+ j m)) p)))))))))))))))))
-(define (laws-num-g15) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ",")) (corpus (app asc (list "héllo")))) (laws-in (list
+(define (laws-num-g15) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ",")) (corpus (app asc (list "héllo")))) (concat (list
         (law (quote text-find-last) (for-all2 corpus (fn (s p) (let* ((n (tlen s)) (m (tlen p)) (f (tfind s p 0)) (l (tfind-last s p n))) (if (< f 0) (< l 0) (and (<= f l) (%eq? (tsub s l (+ l m)) p) (< (tfind s p (+ l 1)) 0)))))))
-        (law (quote text-prefix-suffix) (for-all2 corpus (fn (s p) (let* ((n (tlen s)) (m (tlen p)) (okp (and (<= m n) (%eq? (tsub s 0 m) p))) (oks (and (<= m n) (%eq? (tsub s (- n m) n) p)))) (and (if (tprefix? s p) okp (not okp)) (if (tsuffix? s p) oks (not oks)))))))))))
-(define (laws-num-g16) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ",")) (corpus (app asc (list "héllo")))) (laws-in (list
+        (law (quote text-prefix-suffix) (for-all2 corpus (fn (s p) (let* ((n (tlen s)) (m (tlen p)) (okp (and (<= m n) (%eq? (tsub s 0 m) p))) (oks (and (<= m n) (%eq? (tsub s (- n m) n) p)))) (and (if (starts? p s) okp (not okp)) (if (ends? p s) oks (not oks)))))))))))
+(define (laws-num-g16) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ",")) (corpus (app asc (list "héllo")))) (concat (list
         (law (quote text-count) (and (for-all corpus (fn (s) (= (tcount s "") (+ (tlen s) 1)))) (for-all (upto 100) (fn (n) (= (tcount (trep "a" n "" HDR-SIZE-MASK) "aa") (/ n 2)))) (for-all (upto 200) (fn (i) (= (tcount (trep "ab" (+ i 1) "" HDR-SIZE-MASK) "ab") (+ i 1)))) (for-all2 corpus (fn (s p) (let ((m (tlen p)) (c (tcount s p))) (or (= m 0) (<= (* c m) (tlen s))))))))))))
-(define (laws-num-g17) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ",")) (corpus (app asc (list "héllo")))) (laws-in (list
+(define (laws-num-g17) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ",")) (corpus (app asc (list "héllo")))) (concat (list
         (law (quote text-split-join) (for-all corpus (fn (s) (and (%eq? (tjoin (tsplit s ",") ",") s) (%eq? (tjoin (tsplit s "ab") "ab") s) (= (len (tsplit s ",")) (+ 1 (tcount s ","))) (for-all (tsplit s ",") (fn (q) (< (tfind q "," 0) 0)))))))
         (law (quote text-replace) (for-all corpus (fn (s) (and (= (tlen (treplace s "" "-" #t)) (+ (* 2 (tlen s)) 1)) (%eq? (treplace s "X" "" #t) (tjoin (tsplit s "X") "")) (= (tlen (treplace s "X" "--" #t)) (+ (tlen s) (tcount s "X"))) (%eq? (treplace s "zz" "q" #t) s)))))))))
-(define (laws-num-g18) (let* ((ws (list (tfrom (list 32 9 104 105 10)) "   " "" "x" "  a  " "a b"))) (laws-in (list
-        (law (quote text-trim) (and (for-all ws (fn (s) (let ((r (ttrim s tascii-space?))) (and (%eq? r (ttrim-end (ttrim-start s tascii-space?) tascii-space?)) (%eq? (ttrim r tascii-space?) r) (tsuffix? s (ttrim-start s tascii-space?)) (tprefix? s (ttrim-end s tascii-space?)) (<= (tlen r) (tlen s)) (not (tascii-space? (tcode r 0))) (not (tascii-space? (tcode r (- (tlen r) 1))))))))
+(define (laws-num-g18) (let* ((ws (list (tfrom (list 32 9 104 105 10)) "   " "" "x" "  a  " "a b"))) (concat (list
+        (law (quote text-trim) (and (for-all ws (fn (s) (let ((r (ttrim s tascii-space?))) (and (%eq? r (ttrim-end (ttrim-start s tascii-space?) tascii-space?)) (%eq? (ttrim r tascii-space?) r) (ends? (ttrim-start s tascii-space?) s) (starts? (ttrim-end s tascii-space?) s) (<= (tlen r) (tlen s)) (not (tascii-space? (tcode r 0))) (not (tascii-space? (tcode r (- (tlen r) 1))))))))
                                     (for-all (list 9 10 11 12 13 32) tascii-space?) (for-all (list 0 8 14 33 65 127) (fn (c) (not (tascii-space? c)))) (%eq? (ttrim "xxaxx" (fn (c) (= c 120))) "a")))))))
-(define (laws-num-g19) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ",")) (corpus (app asc (list "héllo")))) (laws-in (list
-        (law (quote text-pad) (for-all corpus (fn (s) (for-all (upto 13) (fn (n) (for-all (list "x" "12345" "ab" "") (fn (f) (let* ((ps (tpad-start s n f)) (pe (tpad-end s n f)) (want (if (if (<= n (tlen s)) #t (= 0 (tlen f))) (tlen s) n))) (and (= (tlen ps) want) (= (tlen pe) want) (tsuffix? ps s) (tprefix? pe s))))))))))))))
-(define (laws-num-g20) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ",")) (corpus (app asc (list "héllo")))) (laws-in (list
-        (law (quote text-cmp) (and (for-all2 corpus (fn (a b) (let ((c (tcmp a b))) (and (= c (- 0 (tcmp b a))) (if (= c 0) (%eq? a b) (not (%eq? a b))) (= 0 (tcmp a a)) (if (tprefix? a b) (>= c 0) (if (tprefix? b a) (<= c 0) #t)))))) (= 1 (tcmp "é" "z"))))))))
-(define (laws-num-g21) (laws-in (list
+(define (laws-num-g19) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ",")) (corpus (app asc (list "héllo")))) (concat (list
+        (law (quote text-pad) (for-all corpus (fn (s) (for-all (upto 13) (fn (n) (for-all (list "x" "12345" "ab" "") (fn (f) (let* ((ps (tpad-start s n f)) (pe (tpad-end s n f)) (want (if (if (<= n (tlen s)) #t (= 0 (tlen f))) (tlen s) n))) (and (= (tlen ps) want) (= (tlen pe) want) (ends? s ps) (starts? s pe))))))))))))))
+(define (laws-num-g20) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ",")) (corpus (app asc (list "héllo")))) (concat (list
+        (law (quote text-cmp) (and (for-all2 corpus (fn (a b) (let ((c (tcmp a b))) (and (= c (- 0 (tcmp b a))) (if (= c 0) (%eq? a b) (not (%eq? a b))) (= 0 (tcmp a a)) (if (starts? b a) (>= c 0) (if (starts? a b) (<= c 0) #t)))))) (= 1 (tcmp "é" "z"))))))))
+(define (laws-num-g21) (concat (list
         (law (quote text-edge-long) (and (= 10000 (tlen (trep "ab" 5000 "" HDR-SIZE-MASK))) (= 5000 (tcount (trep "ab" 5000 "" HDR-SIZE-MASK) "ab")) (= 1000 (len (tsplit (trep "ab" 1000 "," HDR-SIZE-MASK) ","))) (for-all (tsplit (trep "ab" 1000 "," HDR-SIZE-MASK) ",") (fn (q) (%eq? q "ab"))) (= 1 (tfind (trep "ab" 3000 "" HDR-SIZE-MASK) "ba" 0)) (= 5998 (tfind-last (trep "ab" 3000 "" HDR-SIZE-MASK) "ab" 99999)) (= 2998 (tlen (tsub (trep "abc" 1000 "" HDR-SIZE-MASK) 1 2999))) (%eq? (tjoin (quote ()) "") "") (= -1 (tcode "a" 1)))))))
-(define (laws-num) (laws-in (list (laws-num-g1) (laws-num-g2) (laws-num-g3) (laws-num-g4) (laws-num-g5) (laws-num-g6) (laws-num-g7) (laws-num-g8) (laws-num-g9) (laws-num-g10) (laws-num-g11) (laws-num-g12) (laws-num-g13) (laws-num-g14) (laws-num-g15) (laws-num-g16) (laws-num-g17) (laws-num-g18) (laws-num-g19) (laws-num-g20) (laws-num-g21))))
+(define (laws-num) (concat (list (laws-num-g1) (laws-num-g2) (laws-num-g3) (laws-num-g4) (laws-num-g5) (laws-num-g6) (laws-num-g7) (laws-num-g8) (laws-num-g9) (laws-num-g10) (laws-num-g11) (laws-num-g12) (laws-num-g13) (laws-num-g14) (laws-num-g15) (laws-num-g16) (laws-num-g17) (laws-num-g18) (laws-num-g19) (laws-num-g20) (laws-num-g21))))
 
 (define (lw-and a b) (if a b #f))
 (define (lw-iff a b) (if a (if b #t #f) (if b #f #t)))
@@ -92,8 +92,7 @@
 (define (lw-plt x y) (< (%div x 1000) (%div y 1000)))
 (define (lw-ordered? xs) (lw-adj? xs (fn (x y) (%le x y))))
 (define (lw-at b i) (%load b i))
-(define (lw-block xs) (fill-list (%alloc (len xs)) xs 0))
-(define (lw-vsort-by xs less) (let ((n (len xs))) (list-back (vsort (lw-block xs) 0 n less) (%sub n 1) (quote ()))))
+(define (lw-vsort-by xs less) (let ((n (len xs))) (list-back (vsort (block-from xs) 0 n less) (%sub n 1) (quote ()))))
 (define (lw-sort-ok? xs)
   (let ((ys (lw-vsort-by xs lw-lt)))
     (lw-and (lw-ordered? ys) (lw-and (%eq (sum xs) (sum ys)) (%eq (lw-sumsq xs) (lw-sumsq ys))))))
@@ -114,7 +113,7 @@
 (define (lw-t3 t) (list (%car t) (%car (%cdr t)) (%car (%cdr (%cdr t)))))
 (define (lw-rev-t t) (lw-rev-ok? (%car t) (%car (%cdr t)) (%car (%cdr (%cdr t)))))
 (define (lw-sort-laws)
-  (laws-in (list
+  (concat (list
     (law (quote sort-sorted-perm) (for-all (list 0 1 2 7 8 9 100 1000) (fn (n) (lw-sort-ok? (lw-vals n (%add n 42))))))
     (law (quote sort-stable) (for-all (list 0 1 2 7 8 9 100 1000) (fn (n) (lw-adj? (lw-vsort-by (lw-pairs n 42 0) lw-plt) lw-lt))))
     (law (quote sort-edges) (for-all (list 0 1 2 7 8 9 100 1000) (fn (n) (lw-edge-ok? n))))
@@ -127,19 +126,15 @@
     (law (quote swap-involution-keeps-input) (for-all (list (list 10 0 9) (list 5 2 2) (list 7 1 6)) (fn (t) (lw-swap-ok? (%car t) (%car (%cdr t)) (%car (%cdr (%cdr t)))))))
     (law (quote lsort-empty) (%null? (lsort (quote ()) lw-lt))))))
 
-(fills lw-tfill t)
-(define (lw-tfill t xs) (if (%null? xs) t (lw-tfill (tbl-put! t (%car xs) (%mul (%car xs) (%car xs))) (%cdr xs))))
-(fills lw-tmod t)
-(define (lw-tmod t xs) (if (%null? xs) t (lw-tmod (tbl-put! t (%rem (%car xs) 37) (%car xs)) (%cdr xs))))
+(define (lw-tfill t xs) (fills t) (if (%null? xs) t (lw-tfill (tbl-put! t (%car xs) (%mul (%car xs) (%car xs))) (%cdr xs))))
+(define (lw-tmod t xs) (fills t) (if (%null? xs) t (lw-tmod (tbl-put! t (%rem (%car xs) 37) (%car xs)) (%cdr xs))))
 (define (lw-key i) (%symbytes (list (%add 97 (%div i 26)) (%add 97 (%rem i 26)))))
-(fills lw-tkeys t)
-(define (lw-tkeys t i n) (if (%eq i n) t (lw-tkeys (tbl-put! t (lw-key i) i) (%add i 1) n)))
+(define (lw-tkeys t i n) (fills t) (if (%eq i n) t (lw-tkeys (tbl-put! t (lw-key i) i) (%add i 1) n)))
 (define (lw-pk i) (list i (list i)))
-(fills lw-tpk t)
-(define (lw-tpk t xs) (if (%null? xs) t (lw-tpk (tbl-put-by! t (lw-pk (%car xs)) (%car xs) tbl-term-hash tbl-equal?) (%cdr xs))))
+(define (lw-tpk t xs) (fills t) (if (%null? xs) t (lw-tpk (tbl-put-by! t (lw-pk (%car xs)) (%car xs) tbl-term-hash tbl-equal?) (%cdr xs))))
 (define (lw-modl n m) (if (%eq n 0) (quote ()) (%cons (%rem (%sub n 1) m) (lw-modl (%sub n 1) m))))
 (define (lw-table-laws)
-  (laws-in (list
+  (concat (list
     (law (quote table-put-get) (let ((t (lw-tfill (tbl-new 0) (upto 1000)))) (lw-and (%eq (tbl-count t) 1000) (lw-and (for-all (upto 1000) (fn (i) (%eq (tbl-get t i -1) (%mul i i)))) (%eq (tbl-get t 1000 -1) -1)))))
     (law (quote table-overwrite-keeps-count) (let* ((t (lw-tfill (tbl-new 0) (upto 300))) (t2 (tbl-put! t 5 -7))) (lw-and (%eq (tbl-count t2) 300) (%eq (tbl-get t2 5 0) -7))))
     (law (quote table-keys-mod) (let ((t (lw-tmod (tbl-new 0) (upto 1000)))) (lw-and (%eq (tbl-count t) 37) (for-all (upto 37) (fn (k) (%eq (%rem (tbl-get t k -1) 37) k))))))
@@ -202,7 +197,7 @@
     (lw-and (%eq (lw-to (lw-ex (quote (rep (chr 97) 0 -1 #t)) s)) n)
             (%eq (lw-to (lw-ex (quote (rep (chr 97) 0 -1 #f)) s)) 0))))
 (define (lw-lua-laws-a)
-  (laws-in (list
+  (concat (list
     (law (quote pat-find-runs-alpha) (for-all (lw-subjects) (fn (s) (lw-run-ok? s lw-alpha? "%a+"))))
     (law (quote pat-find-runs-digit) (for-all (lw-subjects) (fn (s) (lw-run-ok? s digit? "%d+"))))
     (law (quote pat-find-runs-nonspace) (for-all (lw-subjects) (fn (s) (lw-run-ok? s lw-nspace? "[^%s]+"))))
@@ -216,7 +211,7 @@
     (law (quote pat-balance-unclosed) (for-all (lw-range 1 11) (fn (d) (%null? (lw-find (%symbytes (app (lw-rep 40 d) (list 97))) "%b()" 0)))))
     (law (quote pat-malformed-are-errors) (for-all (list (list "a)" "invalid pattern capture") (list "(a" "unfinished capture") (list "%" "malformed pattern (ends with '%')") (list "[a" "malformed pattern (missing ']')") (list "%b" "malformed pattern (missing arguments to '%b')") (list "%f" "missing '[' after '%f' in pattern") (list "%1" "invalid capture index %1") (list "(x)%2" "invalid capture index %2") (list "[a%" "malformed pattern (ends with '%')")) (fn (pm) (lw-err-ok? (%car pm) (%car (%cdr pm)))))))))
 (define (lw-gsub-laws)
-  (laws-in (list
+  (concat (list
     (law (quote gsub-empty-pattern-inserts) (for-all (lw-subjects) (fn (s) (let* ((n (lw-len-of s)) (r (pat-gsub s "" (fn (c) "x") -1))) (lw-and (%eq (lw-swaps r) (%add n 1)) (%eq (lw-len-of (%car r)) (%add 1 (%mul 2 n))))))))
     (law (quote gsub-identity-keeps-length) (for-all (lw-subjects) (fn (s) (let ((r (pat-gsub s "%a" (fn (c) (if (%null? c) #f (let ((v (%car c))) (if (%eq? (%kind v) (quote sym)) v #f)))) -1))) (lw-and (%eq (lw-swaps r) (lw-count s lw-alpha? 0)) (%eq (lw-len-of (%car r)) (lw-len-of s)))))))
     (law (quote gsub-false-keeps-match) (for-all (lw-subjects) (fn (s) (let ((r (pat-gsub s "%a" (fn (c) #f) -1))) (lw-and (%eq (lw-len-of (%car r)) (lw-len-of s)) (%eq (lw-swaps r) (lw-count s lw-alpha? 0)))))))
@@ -230,7 +225,7 @@
   (let ((r (lw-next s "%a+" pos last)))
     (if (%null? r) #t (lw-and (%le (lw-from r) (lw-to r)) (if (%le last (lw-from r)) (lw-gm-ordered? s (lw-to r) (lw-to r)) #f)))))
 (define (lw-re-laws)
-  (laws-in (list
+  (concat (list
     (law (quote re-alt-first-of-two) (for-all (lw-subjects) lw-alt-ok?))
     (law (quote re-greedy-star-counts) (for-all (upto 11) lw-star-ok?))
     (law (quote re-bounds-clamp) (for-all (lw-range 0 7) lw-bounds-ok?))
@@ -252,7 +247,7 @@
   (let ((x (lw-half k)) (r (m-round-half-even (lw-half k))))
     (lw-and (%eq (%rem (f->int r) 2) 0) (%flt (fabs (%fsub r x)) 0.5000001))))
 (define (lw-math-exp)
-  (laws-in (list
+  (concat (list
     (law (quote math-exp-log-roundtrip) (for-all (lw-pos) (fn (x) (lw-close? (m-exp (m-log x)) x 0.00000000000001))))
     (law (quote math-log-exp-roundtrip) (for-all (lw-grid) (fn (x) (lw-close? (m-log (m-exp x)) x 0.0000000000001))))
     (law (quote math-expm1-is-exp-minus-one) (for-all (lw-small) (fn (x) (lw-close? (m-expm1 x) (%fsub (m-exp x) 1.0) 0.00000000000001))))
@@ -263,7 +258,7 @@
     (law (quote math-pow-half-is-sqrt) (for-all (lw-pos) (fn (x) (lw-close? (m-pow x 0.5) (%fsqrt x) 0.000000000000001))))
     (law (quote math-pow-one) (for-all (lw-grid) (fn (x) (%feq (m-pow x 1.0) x)))))))
 (define (lw-math-trig)
-  (laws-in (list
+  (concat (list
     (law (quote math-pythagoras) (for-all (lw-grid) (fn (x) (lw-close? (%fadd (%fmul (m-sin x) (m-sin x)) (%fmul (m-cos x) (m-cos x))) 1.0 0.000000000000001))))
     (law (quote math-sin-odd) (for-all (lw-grid) (fn (x) (%feq (m-sin (fneg x)) (fneg (m-sin x))))))
     (law (quote math-cos-even) (for-all (lw-grid) (fn (x) (%feq (m-cos (fneg x)) (m-cos x)))))
@@ -274,7 +269,7 @@
     (law (quote math-atan2-is-atan-of-ratio) (for-all (lw-grid) (fn (y) (lw-close? (m-atan2 y 2.5) (m-atan (%fdiv y 2.5)) 0.000000000000001))))
     (law (quote math-atan2-quadrant-sign) (for-all (lw-grid) (fn (y) (if (%feq y 0.0) #t (lw-iff (%flt 0.0 y) (%flt 0.0 (m-atan2 y -3.0))))))))))
 (define (lw-math-hyper)
-  (laws-in (list
+  (concat (list
     (law (quote math-sinh-odd) (for-all (lw-grid) (fn (x) (%feq (m-sinh (fneg x)) (fneg (m-sinh x))))))
     (law (quote math-cosh-even) (for-all (lw-grid) (fn (x) (%feq (m-cosh (fneg x)) (m-cosh x)))))
     (law (quote math-cosh2-minus-sinh2) (for-all (lw-small) (fn (x) (lw-close? (%fsub (%fmul (m-cosh x) (m-cosh x)) (%fmul (m-sinh x) (m-sinh x))) 1.0 0.000000000000001))))
@@ -287,13 +282,13 @@
     (law (quote math-hypot-symmetric) (for-all (lw-grid) (fn (x) (%feq (m-hypot x 3.0) (m-hypot 3.0 x)))))
     (law (quote math-hypot-is-sqrt) (for-all (lw-grid) (fn (x) (lw-close? (m-hypot x (%fadd x 1.3)) (%fsqrt (%fadd (%fmul x x) (%fmul (%fadd x 1.3) (%fadd x 1.3)))) 0.000000000000001)))))))
 (define (lw-math-rest)
-  (laws-in (list
+  (concat (list
     (law (quote math-fmod-range-and-period) (for-all (lw-grid) (fn (x) (for-all (list 1.7 -2.3 0.9) (fn (y) (lw-fmod-ok? x y))))))
     (law (quote math-fmod-integers) (for-all (map (fn (i) (%sub i 50)) (upto 101)) (fn (a) (for-all (lw-range 1 11) (fn (b) (%feq (m-fmod (%i2f a) (%i2f b)) (%i2f (%rem a b))))))))
     (law (quote math-round-half-even-ties) (for-all (map (fn (i) (%sub i 40)) (upto 81)) lw-round-half?))
     (law (quote math-round-odd-and-near) (for-all (lw-grid) (fn (x) (lw-and (%flt (fabs (%fsub (m-round-half-even x) x)) 0.5000001) (lw-and (%feq (ffloor (m-round-half-even x)) (m-round-half-even x)) (%feq (m-round-half-even (fneg x)) (fneg (m-round-half-even x))))))))
     (law (quote math-ieee-specials) (lw-and (%feq (m-exp FINF) FINF) (lw-and (%feq (m-exp (fneg FINF)) 0.0) (lw-and (fnan? (m-exp (m-nan))) (lw-and (%feq (m-log 0.0) (fneg FINF)) (lw-and (fnan? (m-log -1.0)) (lw-and (%feq (m-log 1.0) 0.0) (lw-and (%feq (m-pow (m-nan) 0.0) 1.0) (lw-and (%feq (m-pow 1.0 (m-nan)) 1.0) (lw-and (fneg0? (m-sin (fneg 0.0))) (lw-and (%feq (m-tanh FINF) 1.0) (%feq (m-hypot 3.0 4.0) 5.0)))))))))))))))
 (define (laws-lib)
-  (laws-in (list (lw-sort-laws) (lw-table-laws) (lw-lua-laws-a) (lw-gsub-laws) (lw-re-laws)
+  (concat (list (lw-sort-laws) (lw-table-laws) (lw-lua-laws-a) (lw-gsub-laws) (lw-re-laws)
                  (lw-math-exp) (lw-math-trig) (lw-math-hyper) (lw-math-rest))))
-(laws-in (list (laws-num) (laws-lib)))
+(concat (list (laws-num) (laws-lib)))
