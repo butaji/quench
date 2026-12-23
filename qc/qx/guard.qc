@@ -24,7 +24,7 @@
 (define (command-programs c ws)
   (case c
     ((check) (app (quote ("check" "mix" "prof")) (TOOL-PROGRAMS)))
-    ((show) (if (has-text? (cat (list " " (text-in ws 0) " ")) " zero alone sources copies ") (quote ()) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
+    ((show) (if (has-text? (cat (list " " (text-in ws 0) " ")) " zero alone sources copies reach ") (quote ()) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
     ((prof) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS))))
     (else (quote ()))))
 (define (refused ps head) (%cons head (app (take (concat-map placed-in ps) 20) (list (nl)))))

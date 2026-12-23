@@ -368,7 +368,7 @@
     (begin (each (fn (l) (judged-with! (%symcat "x." (%car (%cdr l))) (lower-ahead (%car (%cdr l))))) langs) (let ((r (pack! o (cat (list (dir-of (EXE)) "quench")) (map (fn (l) (%cons (%car l) (program-images (%car (%cdr l))))) langs)))) (if (%eq? r 0) 0 (fail (%sys-text r))))
            (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
 (define (cmd-show ws)
-  (cond ((%null? ws) (show-program ws)) ((%eq? (%car ws) "zero") (show-zero)) ((%eq? (%car ws) "copies") (show-copies))
+  (cond ((%null? ws) (show-program ws)) ((%eq? (%car ws) "zero") (show-zero)) ((%eq? (%car ws) "copies") (show-copies)) ((%eq? (%car ws) "reach") (show-reach (%cdr ws)))
         ((%eq? (%car ws) "sources") (say (concat (map (fn (w) (concat (map (fn (f) (list w " " f (nl))) (program-sources w)))) (%cdr ws)))))
         (else (show-program ws))))
 (define (show-program ws)

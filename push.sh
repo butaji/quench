@@ -120,8 +120,10 @@ while [ "$(first_ticket)" != "$TICKET" ]; do
   alive_until 300; sleep 5
 done
 trap free_lock EXIT
-for try in 1 2 3 4 5; do
+# The holder keeps its turn as long as each merged tree passes: a tip moved by a push from outside the queue
+# costs a repeat of only the rows whose inputs it changed, never the turn.
+while :; do
   catch_up
   git push -q origin "HEAD:$B" 2>/dev/null && { rm -f "$GREEN"; echo "push: done $(git rev-parse --short HEAD)"; exit 0; }
+  alive_until 300
 done
-not_green "push: the tip moved five times while we held the queue"
