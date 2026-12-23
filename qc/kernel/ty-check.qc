@@ -127,7 +127,7 @@
         ((Kinds _ m) (list2 (quote kinds) m)) ((Open _ m) (if (%eq m EVERY-KIND) (quote any) (list2 (quote any) m))) ((Const _ v) (list2 (quote quote) v)) ((But _ _) (quote other-sym))
         ((Cell _ a b) (list3 (quote pair) (type-text a (%sub d 1)) (type-text b (%sub d 1)))) ((Arrow _ ps r _) (list3 (quote ->) (map (fn (p) (type-text p (%sub d 1))) ps) (type-text r (%sub d 1))))
         ((Words _ n _ _ _) (list2 (quote block) n)) ((Record _ c g _ _) (if (%null? g) c (list2 c g))) ((Union _ n ps) (if (%eq? n (quote part)) (%cons (quote or) (map (fn (p) (type-text p (%sub d 1))) (all-of ps))) n))
-        ((Tested _ _ to) (type-text to (%sub d 1))) ((Read _ at _) (list2 (quote word) at)) ((Wrote _ at _) (list2 (quote word-to-write) at)) ((Given _ x top) (list2 (if top (quote given) (quote holds-given)) x)) ((Shares _ _ _) (quote shares)) ((Wipes _) (quote written)) ((Headed _ a _) (type-text a d)) ((Var _ n _ _ _) (let ((i (%find n (quote #) 1))) (if (%lt i 0) n (%slice n 0 i)))))))
+        ((Tested _ _ to) (type-text to (%sub d 1))) ((Read _ at _) (list2 (quote word) at)) ((Wrote _ at _) (list2 (quote word-to-write) at)) ((Given _ x top) (list2 (if top (quote given) (quote holds-given)) x)) ((Shares _ _ _) (quote shares)) ((Wipes _) (quote written)) ((Viewed _ x) (type-text x d)) ((Headed _ a _) (type-text a d)) ((Var _ n _ _ _) (let ((i (%find n (quote #) 1))) (if (%lt i 0) n (%slice n 0 i)))))))
 (sig fault-text (-> (Fault) sym))
 (define (fault-text f)
   (match f ((Fault p l u) (match p ((Place n op i e) (%sys-show (list (list2 op i) n (type-text l 2) (type-text u 2) (%sys-show (short (raw-of e) 3)))))))))

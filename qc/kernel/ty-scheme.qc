@@ -87,7 +87,7 @@
 (define (first-against m ts at) (if (if (%null? ts) #t (%eq m 0)) at (first-against (%and m (need-of (%car ts))) (%cdr ts) (%car ts))))
 (sig need-of (-> (Type) int))
 (define (need-of t)
-  (match t ((Read _ _ _) 16) ((Wrote _ _ _) 16) ((Var _ _ _ _ _) EVERY-KIND) ((Tested _ _ _) EVERY-KIND) ((Headed _ _ _) EVERY-KIND) ((Given _ _ _) EVERY-KIND) ((Shares _ _ _) EVERY-KIND) ((Wipes _) EVERY-KIND) (else (mask-of t))))
+  (match t ((Read _ _ _) 16) ((Wrote _ _ _) 16) ((Var _ _ _ _ _) EVERY-KIND) ((Tested _ _ _) EVERY-KIND) ((Headed _ _ _) EVERY-KIND) ((Given _ _ _) EVERY-KIND) ((Shares _ _ _) EVERY-KIND) ((Wipes _) EVERY-KIND) ((Viewed _ _) EVERY-KIND) (else (mask-of t))))
 (sig copy-both! (-> (State Schemer Type) Type))
 (define (copy-both! st sm t)
   (if (own? sm t)

@@ -22,7 +22,7 @@
               (match t
                 ((Cell _ a b) (go (list2 a b))) ((Arrow _ _ r _) (go (list1 r))) ((Union _ _ ps) (go (all-of ps)))
                 ((Record _ c _ fs rest) (if (value-record? st c) (go (app fs rest)) (yes (app fs rest))))
-                ((Var _ _ _ _ _) (yes (quote ()))) ((Words _ _ _ _ _) (yes (quote ())))
+                ((Viewed _ x) (go (list1 x))) ((Var _ _ _ _ _) (yes (quote ()))) ((Words _ _ _ _ _) (yes (quote ())))
                 (else (if (%eq (%and (mask-of t) 16) 0) (go (quote ())) (yes (quote ()))))))))))
 (sig any-block? (-> (Type) truth))
 (define (any-block? t) (match t ((Record _ _ _ _ _) #f) (else #t)))
@@ -69,7 +69,7 @@
     (match u
       ((Read _ _ to) (%cons (%cons in to) more))
       ((Wrote _ _ _) (if top (wrong! st l u more) more))
-      ((Wipes _) (if top (wrong! st l u more) more))
+      ((Wipes _) (wrong! st l u more))
       ((Cell _ a b) (%cons (%cons in a) (%cons (%cons in b) more)))
       ((Arrow _ _ r _) (%cons (%cons in r) more))
       ((Shares _ held to) (%cons (%cons (if held (given! st x #f) l) to) more))
@@ -94,3 +94,14 @@
     (else t)))
 (sig own-only! (-> (State sym Type) Type))
 (define (own-only! st x p) (let ((v (var! st x))) (begin (below! st v (Tested (fresh) (test! st (quote own) (fn (i) (IsOwn i))) p)) v)))
+(sig handed-on! (-> (State Expr (seq Type)) int))
+(define (handed-on! st f ts)
+  (match f
+    ((Name x)
+      (if (pair? (row-named (%load st S-FILLS) x))
+          (each (fn (d) (each (fn (q) (if (told-of (%load st S-FILLS) x (%car q)) (each (fn (t) (if (same? t (%cdr q)) 0 (held-in! st t (%cdr q)))) ts) 0)) (zip (params-of d) ts))) (definition st x)) 0))
+    (else 0)))
+(sig held-in! (-> (State Type Type) int))
+(define (held-in! st v t) (match t ((Var _ _ _ _ _) (below! st v (Shares (fresh) #t t))) (else 0)))
+(sig from-outside! (-> (State sym Type) Type))
+(define (from-outside! st x t) (if (%null? (blocks-in! st t)) t (marked-as! st x t)))
