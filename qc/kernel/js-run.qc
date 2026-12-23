@@ -117,7 +117,7 @@
                              (global-lex-check lex r))))
          (code (script-code ss names (top-names lex held (fixed-names fixed (quote ())) sc)))
          (entries (declare-vars held (realm-g r) (fn (n) (nm-has? global-fns n))))
-         (rows (rows-new fixed held entries)) (env (top-env room (tops-of rows entries))))
+         (env (top-env room (script-tops fixed entries))))
     (begin (note-global-lex lex env r) (code (env-in room2 env)))))
 (define (top-env room top) (-> (Room Tops) Env) (match room ((Room n from starts) (put-starts (env-at n (no-env) top) from starts))))
 (define (script-code ss names tops) (-> ((seq Tree) (seq sym) Scope) (-> (Env) JSValue))
