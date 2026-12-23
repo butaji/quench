@@ -56,7 +56,7 @@
 (define (outer-name? n es) (-> (sym (seq Entry)) bool)
   (if (%null? es) #f
       (match (%car es) ((Bound m _) (if (%eq? m n) #f (outer-name? n (%cdr es)))) ((Border) #t) (else (outer-name? n (%cdr es))))))
-(define (chunk-of sc) (match (scope-root sc) ((ChunkRoot _ _ names _ _ _ _) names)))
+(define (chunk-of sc) (match (scope-root sc) ((ChunkRoot _ _ names _ _ _) names)))
 (define (pos-at line sc) (-> (int Scope) Pos) (if (stripped? sc) STRIPPED-POS (%cons (%car (chunk-of sc)) line)))
 (define (pos-text p) (if (%eq? (%cdr p) 0) EMPTY (%symcat (%symcat (%car p) ":") (%symcat (tostr (%cdr p)) ": "))))
 (define (c-pos? p) (%eq? (%car p) DBG-C-NAME))
@@ -315,7 +315,7 @@
                ((Access read) (fn (env) (let ((ov (slot env i))) (index-apply ov (read env) d))))))))
          (else (let ((read (as-reader o)) (h (as-reader (operand key sc)))) (fn (env) (let ((ov (read env))) (index-apply ov (h env) d))))))))))
 (define (floaty-op? op a b sc) (-> (sym Expr Expr Scope) truth)
-  (match (scope-root sc) ((ChunkRoot _ _ _ _ _ _ floats) (if (%null? floats) #f (case op ((+ - * /) (if (floaty? a floats) #t (floaty? b floats))) (else #f))))))
+  (match (scope-root sc) ((ChunkRoot _ _ _ _ _ floats) (if (%null? floats) #f (case op ((+ - * /) (if (floaty? a floats) #t (floaty? b floats))) (else #f))))))
 (define (floaty? e floats) (-> (any StrTree) truth)
   (case (hd e)
     ((float / ^) #t)
