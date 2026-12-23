@@ -34,7 +34,7 @@
       (op-row (fn (h rows)
                 (if (%null? rows) 0 (if (%eq? (%car (%car rows)) h) (%car rows) (op-row h (%cdr rows))))))
       (names-of (fn (bs) (if (%null? bs) (quote ()) (%cons (%car (%car bs)) (names-of (%cdr bs))))))
-      (fail (fn (msg) (let ((u (%sys-out 2 (%symcat msg (%symbytes (quote (10))))))) (%exit 1))))
+      (fail (fn (msg) (let ((u (%sys-out 2 (%symcat msg "\n")))) (%exit 1))))
       (lookup (fn (x env)
                 (if (%null? env) (fail x)
                     (let ((j (index-of x (%car (%car env)) 0)))

@@ -42,7 +42,7 @@
     ((FnInfo _ start ups _ _ ps va text _)
      (%symcat (%symcat (if strip "" (%symbytes (repeat-onto (%sub start 1) 10 (quote ())))) (up-decl (dump-up-names ups)))
               (%symcat (%symcat "return function(" (params-text ps va))
-                       (%symcat (%symcat ")" (%slice (%car text) (%car (%cdr text)) (%cdr (%cdr text)))) (%symbytes (quote (32 101 110 100)))))))))
+                       (%symcat (%symcat ")" (%slice (%car text) (%car (%cdr text)) (%cdr (%cdr text)))) " end"))))))
 (define (info-source info) (match info ((FnInfo chunk _ _ _ _ _ _ _ _) (%cdr chunk))))
 (define (dump-up-names ups)
   (cond ((%null? ups) (quote ()))
