@@ -173,7 +173,7 @@
 (define (PRELUDE) (quote ("qc/kernel/shape.qc" "qc/kernel/layout.qc" "qc/kernel/heap.qc")))
 (define (prelude-names) (begin (load! (in-roots (PRELUDE)) (quote ()) 24) (map (fn (b) (nth-of b 0)) (%sys-value 24))))
 (define (CHECKED) (in-root (cat (list "target/qx-slow/" (itos (%hash (LOWERER)))))))
-(define (RULE-FILES) (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/table.qc" "qc/kernel/read.qc" "qc/kernel/words.qc" "qc/kernel/facts.qc" "qc/kernel/slow.qc" "qc/kernel/safe.qc")))
+(define (RULE-FILES) (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/table.qc" "qc/kernel/read.qc" "qc/kernel/maps.qc" "qc/kernel/term.qc" "qc/kernel/words.qc" "qc/kernel/facts.qc" "qc/kernel/slow.qc" "qc/kernel/safe.qc")))
 (data Pass (Pass (label sym) (path sym) (name sym) (rules (seq sym)) (entry data) (base int) (write (-> (sym) bool))))
 (define (slow-pass key files save! base env)
   (Pass "slow-check" (cat (list (CHECKED) "/" key "-" (itos (mixed (hashes (in-roots (append (RULE-FILES) (PRELUDE))) 7) (%hash (%sys-show env)))) ".ok")) "slow-check" (RULE-FILES) (quote (slow-check)) base
@@ -381,7 +381,7 @@
 (define (show-program ws)
   (let* ((step (text-in ws 0)) (pre (if (%eq? (text-in ws 1) "-e") (text-in ws 2) #f)) (r (nth-tail ws (if pre 3 1))))
     (if (pair? r) (show-step step pre (text-in r 0) (map (fn (a) (one-in a)) (%cdr r)))
-        (fail "usage: qx show zero|alone|tree|qc|free|residual|why|p1|compiler|compiler-image|p1-value|jones|typed|forms|value|image|native FILE [ARGS...]"))))
+        (fail "usage: qx show zero|alone|tree|qc|free|residual|why|p1|compiler|compiler-image|p1-image|p1-value|jones|typed|forms|value|image|native FILE [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
     ((qc) (expand-in! (list file) (quote ()) #t 4 (quote (%open))))
@@ -398,6 +398,7 @@
       ((compiler) (say (list (compiler lang))))
       ((compiler-image) (say (list (compiler-image lang))))
       ((p1-value) (say-value (value-of (quote native) (linked-image lang file args) 0)))
+      ((p1-image) (say (list (text-in (linked-image lang file args) 1))))
       ((p1) (show-data (value-of (quote bc) (quoted (realize (p1-term file args))) 9)))
       ((typed) (show-data (image-apply "typed" (jones-tool (quote kept-in)) (nth-of (one-in (cat (list "(quote " (%sys-text (%sys-read file)) ")"))) 1) 7)))
       ((jones) (show-data (p1-jones file args)))
@@ -406,6 +407,7 @@
       ((forms) (say (list (%sys-text (value-of (quote forms) (file-term! lang pre file args) 0)))))
       ((value) (show-value lang pre file args))
       ((image) (say (list (main-image (%sys-text lang)))))
+      ((at-once) (say (list (unit-compiler-image) "\n" (at-once-image))))
       ((lowered) (say (list (lowered-image (%sys-text lang)))))
       ((native) (say (list (native-image lang pre file args))))
       (else (fail (cat (list "no step " step)))))))
@@ -413,7 +415,7 @@
 (define (program-of name)
   (case name
     ((mix) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (MIX-FILES)) (quote (mix))))) (quote (fn (x) (mix x (quote ()))))))
-    ((agree) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (append (MIX-FILES) (list "qc/kernel/agree-run.qc" "qc/kernel/agree-shape.qc" "qc/kernel/agree-flat.qc" "qc/kernel/agree-live.qc" "qc/kernel/agree-plain.qc" "qc/kernel/agree-learn.qc" "qc/kernel/agree.qc"))) (quote (mix-watched))))) (quote (fn (x) (mix x (quote ()))))))
+    ((agree) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (append (MIX-FILES) (list "qc/kernel/agree-run.qc" "qc/kernel/agree-shape.qc" "qc/kernel/agree-flat.qc" "qc/kernel/agree-live.qc" "qc/kernel/agree-plain.qc" "qc/kernel/agree-learn.qc" "qc/kernel/agree-out.qc" "qc/kernel/agree.qc"))) (quote (mix-watched))))) (quote (fn (x) (mix x (quote ()))))))
     ((printer) (list (quote let) (append (layout-fns) (list (list (quote unit-compiler) (UNIT-MAKER)))) (ex-raw (in-roots (FILES (quote printer))) (quote ((fn (x) (lower x 8 8 (%symbytes (quote ())))))))))
     ((slow) (ex-raw (in-roots (RULE-FILES)) (quote (slow-check))))
     ((surface) (form-of "qc/kernel/surface.qc"))

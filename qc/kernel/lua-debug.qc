@@ -401,7 +401,7 @@
     ((Run _ line) (pos-at line sc))
     ((Return _ line) (pos-at line sc))
     ((ForNum _ _ _ _ _ line _) (pos-at line sc))
-    ((ForIn _ _ _ _ line) (pos-at line sc))
+    ((ForIn _ _ _ _ line _) (pos-at line sc))
     ((Jump k _ line) (if (%eq? k (quote label)) (quote ()) (pos-at line sc)))
     (else (quote ()))))
 (define (point-at pos sc h)
@@ -437,7 +437,7 @@
 (define (loop-exit s pos h)
   (match s
     ((ForNum _ _ _ _ _ _ _) (keep-last pos h))
-    ((ForIn _ _ _ _ _) (keep-last pos h))
+    ((ForIn _ _ _ _ _ _) (keep-last pos h))
     (else h)))
 (changes keep-last cur-co)
 (define (keep-last pos h)

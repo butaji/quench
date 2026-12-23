@@ -489,7 +489,7 @@
               (chunk-fn-at body name lines text (%cdr bs) (if (%null? src) (%symcat (quote "@") name) src) envarg fx (bit-on? b ENV-BIT)))
              ((Error m) (lua-raise m))))))
 (define (lua-run parse source args) (lua-start (program-new parse) NO-FACTS source args))
-(define (lua-warm compile parse source args) (lua-start (program-new parse) (LuaFacts #f #f #f #f #f #f (%cons (heat-new compile) "")) source args))
+(define (lua-warm compile policy parse source args) (lua-start (program-new parse) (LuaFacts #f #f #f #f #f #f (%cons (heat-new compile policy) "")) source args))
 (define (lua-start st fx source args)
   (let ((got (%alloc 1)))
     (begin (%store got 0 EMPTY)
