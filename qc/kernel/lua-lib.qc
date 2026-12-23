@@ -1,4 +1,3 @@
-(sig num-lt (-> ((or int float) (or int float)) bool))
 (define (sym-codes s) (codes-range s 0 (%byte-len s)))
 (define (ud? v) (if (table? v) (if (%null? (get-own v (quote %udata))) #f #t) #f))
 (define (lib-type-name v)
@@ -201,7 +200,7 @@
 (define (fold-best best xs i fname this flip)
   (if (%lt i (len xs))
       (let ((v (want-num xs i fname this)))
-        (fold-best (if (if flip (num-lt v best) (num-lt best v)) v best) xs (%add i 1) fname this flip))
+        (fold-best (if (if flip (lua-lt v best) (lua-lt best v)) v best) xs (%add i 1) fname this flip))
       best))
 (define (lib-max xs this)
   (begin (want-any xs 0 "max" this) (list1 (fold-best (want-num xs 0 "max" this) xs 1 "max" this #f))))
