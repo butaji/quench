@@ -137,10 +137,8 @@ fn op(p: &Prog, m: &Mem, i: usize, at: *mut W, n: usize) -> Result<W, String> {
 
 fn enter(p: &Prog, m: &Mem, fb: *mut W, n: usize) -> Result<&'static Code, String> {
     let f = unsafe { *fb.sub(1) };
-    if !m.is(f, K_CLO) { return Err(format!("cannot apply {} to {n} operands", show(f))) }
-    let k = mem::get(f, CLO_CODE).payload() as usize;
-    let code: &'static Code = unsafe { &*(&p.codes[k] as *const Code) };
-    if code.params != n { return Err(format!("cannot apply {} to {n} operands", show(f))) }
+    let code: Option<&'static Code> = m.is(f, K_CLO).then(|| unsafe { &*(&p.codes[mem::get(f, CLO_CODE).payload() as usize] as *const Code) });
+    let Some(code) = code.filter(|c| c.params == n) else { return Err(super::native::fault_text(mem::layout("F-FN") | (n as u64) << 4, f)) };
     for i in n..code.slots { unsafe { *fb.add(i) = W::NIL } }
     set_top(m, unsafe { fb.add(code.slots) });
     Ok(code)
