@@ -211,7 +211,7 @@
   (in-roots (append (%cons "qc/kernel/lang.qc" (%cons "qc/kernel/lib/f64.qc"
                      (map (fn (n) (cat (list "qc/kernel/lib/" n))) (keep (fn (n) (if (ends? ".qc" n) (not (%eq? n "f64.qc")) #f)) (%sys-list (in-root "qc/kernel/lib"))))))
                     files)))
-(define (LUA-FILES) (quote ("qc/kernel/lua-data.qc" "qc/kernel/lua-num.qc" "qc/kernel/lua-tree.qc" "qc/kernel/lua-free.qc" "qc/kernel/lua.qc" "qc/kernel/lua-stmt.qc" "qc/kernel/lua-table.qc" "qc/kernel/lua-iter.qc" "qc/kernel/lua-debug.qc" "qc/kernel/lua-load.qc" "qc/kernel/lua-gc.qc" "qc/kernel/lua-io.qc" "qc/kernel/lua-lib.qc" "qc/kernel/lua-require.qc" "qc/kernel/lua-str.qc" "qc/kernel/lua-fmt.qc" "qc/kernel/lua-co.qc")))
+(define (LUA-FILES) (quote ("qc/kernel/lua-data.qc" "qc/kernel/lua-frame.qc" "qc/kernel/lua-num.qc" "qc/kernel/lua-tree.qc" "qc/kernel/lua-free.qc" "qc/kernel/lua.qc" "qc/kernel/lua-stmt.qc" "qc/kernel/lua-table.qc" "qc/kernel/lua-iter.qc" "qc/kernel/lua-debug.qc" "qc/kernel/lua-load.qc" "qc/kernel/lua-gc.qc" "qc/kernel/lua-io.qc" "qc/kernel/lua-lib.qc" "qc/kernel/lua-require.qc" "qc/kernel/lua-str.qc" "qc/kernel/lua-fmt.qc" "qc/kernel/lua-co.qc")))
 (define (JS-FILES) (%cons "qc/kernel/js.qc" (%cons "qc/kernel/js-realm.qc" (map (fn (n) (cat (list "qc/kernel/" n))) (keep (fn (n) (if (starts? "js-" n) (if (%eq? n "js-realm.qc") #f (ends? ".qc" n)) #f)) (%sys-list (in-root "qc/kernel")))))))
 (define (LUA-ARGS) (quote (1 1 1)))
 (define (lua-term! files more) (lua-front (ex (append (spec-files (LUA-FILES)) files) more)))

@@ -1,5 +1,5 @@
 (define (AWFY) (quote (bounce list mandelbrot nbody permute queens richards sieve storage towers)))
-(define (LIB) (app (%cons (quote qc/kernel/lang.qc) (%cons (quote qc/kernel/lib/f64.qc) (map (fn (n) (%symcat (quote qc/kernel/lib/) n)) (keep (fn (n) (if (suffix? (quote .qc) n) (if (%eq? n (quote f64.qc)) #f #t) #f)) (%sys-list (quote qc/kernel/lib)))))) (map (fn (n) (%symcat (quote qc/kernel/) (%symcat n (quote .qc)))) (quote (lua-num lua-tree lua-free lua lua-stmt lua-table lua-iter lua-debug lua-load lua-gc lua-io lua-lib lua-require lua-str lua-fmt lua-co)))))
+(define (LIB) (app (%cons (quote qc/kernel/lang.qc) (%cons (quote qc/kernel/lib/f64.qc) (map (fn (n) (%symcat (quote qc/kernel/lib/) n)) (keep (fn (n) (if (suffix? (quote .qc) n) (if (%eq? n (quote f64.qc)) #f #t) #f)) (%sys-list (quote qc/kernel/lib)))))) (map (fn (n) (%symcat (quote qc/kernel/) (%symcat n (quote .qc)))) (quote (lua-frame lua-num lua-tree lua-free lua lua-stmt lua-table lua-iter lua-debug lua-load lua-gc lua-io lua-lib lua-require lua-str lua-fmt lua-co)))))
 (define (CORPORA)
   (list (list (quote awfy) (quote bench/awfy/) (quote lua) (AWFY) (quote expected) (quote (bin p1-value)) (quote (1 1 1)))
         (list (quote awfy-slow) (quote bench/awfy/) (quote lua) (quote (deltablue json)) (quote expected) (quote (bin p1-value)) (quote (1 1 1)))
