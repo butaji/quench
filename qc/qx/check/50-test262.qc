@@ -232,6 +232,6 @@
 (define (zero-board ls) (if (%null? ls) ls (let ((l (text (%car ls)))) (if (has-text? " files done" l) (%cons l (%cons "\n" (zero-board (%cdr ls)))) (zero-board (%cdr ls))))))
 (sig zero-said (-> (Ran) int))
 (define (zero-said r)
-  (match r ((Ran status _ out _ _) (begin (say (if (= status 0) (zero-board (split-lines (bytes out))) (list "qx show zero failed: " (outcome r) "\n"))) (if (= status 0) 0 1)))))
+  (match r ((Ran status _ out _ _) (begin (say (app (zero-board (split-lines (bytes out))) (if (= status 0) (quote ()) (list "FAIL qx show zero: " (outcome r) "\n")))) (if (= status 0) 0 1)))))
 (define (check-on ws) (if (%null? ws) (main) (if (mem? (quote test262) (%cdr ws)) (rows-then-262 ws) (chosen (%car ws) (%cdr ws)))))
 (check-on (WORDS))
