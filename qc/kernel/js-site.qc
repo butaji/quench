@@ -98,7 +98,7 @@
   (let ((t (named-shape (%load o T-SHAPE) k)))
     (if (%null? t) (obj-set o k x o) (begin (site-put-grown c t) (site-put-room c (%load t 2)) (site-grown o t (%load t 2) x)))))
 (sig named-shape (-> (Shape JSKey) (or Shape nil)))
-(define (named-shape s k) (if (if (%lt (shape-count s) NAMED-MAX) (%eq? (%kind k) (quote sym)) #f) (shape-add s k 7) (quote ())))
+(define (named-shape s k) (if (if (int? k) #f (%lt (shape-count s) NAMED-MAX)) (shape-add s k 7) (quote ())))
 (define (site-grown o t n x) (if (%null? t) #f (begin (slot-put (slots-room o n) n x) (obj-shape-put o t) #t)))
 (define (site-add c o k x)
   (if (if (extensible? o) (site-absent? c o k) #f)
