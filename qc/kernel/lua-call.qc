@@ -62,7 +62,7 @@
   (let ((up-to (known-depth callee sc)) (n (len args)) (a (cx-arg args 0 sc)) (b (cx-arg args 1 sc)) (c (cx-arg args 2 sc))
         (more (cx-list (drop args 3) sc cx-one)) (this (call-this line (callee-rec callee sc) sc)) (run (known-run kn sc)))
     (fn (env) (let* ((at (this env)) (av (a env)) (bv (b env)) (cv (c env)) (vs (more env))) (k (run (up env up-to) at n av bv cv vs))))))
-(define (read-anew? callee sc) (if (runs-once? (entries sc) 0) (match callee ((Name n) (%null? (addr n sc))) ((Index _ _ _) #t) (else #f)) #f))
+(define (read-anew? callee sc) (if (runs-once? (entries sc)) (match callee ((Name n) (%null? (addr n sc))) ((Index _ _ _) #t) (else #f)) #f))
 (define (cx-call-any callee args line sc k)
   (let* ((f (cx callee sc)) (n (len args)) (s (site-at line callee sc)) (d (function-depth sc))
          (a (cx-arg args 0 sc)) (b (cx-arg args 1 sc)))
