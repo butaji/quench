@@ -148,13 +148,13 @@ fn flush_icache(addr: usize, len: usize) {
 #[cfg(not(target_arch = "aarch64"))]
 fn flush_icache(_addr: usize, _len: usize) {}
 
-/// LICM moves every static address out of its loop, where it is spilled, so only a function without one is compiled with it.
+/// LICM moves every static address out of its loop, where it is spilled, so only a function with few is compiled with it.
 fn compile_part(isa: &[OwnedTargetIsa; 2], part: &[Built], names: &[String], ops: &[String]) -> Result<Vec<(FuncId, Body)>, String> {
     let mut ctx = Context::new();
     let mut out = Vec::with_capacity(part.len());
     for Built { id, func, file } in part {
         ctx.func = func.clone();
-        out.push((*id, stored(&*isa[usize::from(func.global_values.is_empty())], &mut ctx, names, ops, file.as_deref())?));
+        out.push((*id, stored(&*isa[usize::from(func.global_values.len() <= 4)], &mut ctx, names, ops, file.as_deref())?));
         ctx.clear();
     }
     Ok(out)
