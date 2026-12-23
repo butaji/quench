@@ -103,8 +103,7 @@
 (define (sn-turned s by) (sn-state (sn-facts s) (sn-old s) (sn-defs s) (sn-asks s) by (sn-live s) (sn-todo s)))
 (define (sn-args st s env as got) (if (pair? as) (let ((r (sn-walk st s env (%car as)))) (sn-args st (%cdr r) env (%cdr as) (%cons (%car r) got))) (%cons (rev got) s)))
 (define OP-FACTS (fold (fn (row m) (names-put m (%car row) (given-fact (kid row 3)))) (quote ()) OPS))
-(sig given-fact (-> (data) snfact))
-(define (given-fact gives)
+(define (given-fact gives) (-> (data) snfact)
   (case gives
     ((bit) SN-BIT) ((size) SN-SIZE) ((byte) (sn-int -1 255)) ((fits raw) SN-SMALL) ((float from-int left same) SN-FLOAT) ((site sym) SN-REST)
     ((add sub mul div rem and or shl shr int) SN-INT) (else SN-ANY)))
