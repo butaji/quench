@@ -43,7 +43,7 @@ fn strs(m: &Mem, xs: &[String]) -> Result<W, Fault> {
     cons_all(m, xs)
 }
 
-pub fn bytes(m: &Mem, w: W) -> Vec<u8> { if m.is(w, mem::K_STR) { mem::str_bytes(w).to_vec() } else { text(w).into_bytes() } }
+pub fn bytes(m: &Mem, w: W) -> std::borrow::Cow<'static, [u8]> { if m.is(w, mem::K_STR) { mem::str_bytes(w).into() } else { text(w).into_bytes().into() } }
 
 pub fn arg(a: &[W], i: usize) -> String { text(a[i]) }
 
@@ -154,7 +154,8 @@ pub fn asked(m: &Mem, a: &[W]) -> Result<W, Fault> {
 
 pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
     use std::io::Write;
-    let _ = if m.int(a[0]) == Some(2) { std::io::stderr().write_all(&bytes(m, a[1])) } else { std::io::stdout().write_all(&bytes(m, a[1])) };
+    let text = if m.is(a[1], mem::K_STR) { mem::str_bytes(a[1]) } else { &bytes(m, a[1]) };
+    let _ = if m.int(a[0]) == Some(2) { std::io::stderr().write_all(text) } else { std::io::stdout().write_all(text) };
     Ok(W::ZERO)
 }
 
