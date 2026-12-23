@@ -4,12 +4,12 @@ use std::collections::HashMap;
 
 pub type V = u32;
 pub const NO: V = u32::MAX;
-/// What takes the tag off a pointer when it is added; a register holds it, so an address can add it for free.
-pub const UNTAG: i64 = 1 << 50;
+/// How far a boxed float is above its bits; every pointer is below it. A register holds it.
+pub const RAISE: i64 = 1 << 48;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Op {
-    Param, Const, Sym, Func, Add, Sub, Mul, Div, Rem, And, Or, Xor, Shl, Shr, Sar, FAdd, FSub, FMul, FDiv, Neg, Icmp, Fcmp, Same, ToF, ToI, IntF, FInt, Demote,
+    Param, Const, Sym, Func, Add, Sub, Mul, Div, Rem, And, Or, Xor, Shl, Shr, Sar, FAdd, FSub, FMul, FDiv, Neg, Icmp, Fcmp, Same, ToF, ToI, IntF, FInt, AddV, SubV, Over, Floor, Sqrt, Demote,
     Promote, Load, Store, Pin, SetPin, Call, CallInd, Tail, Ret, Jump, Brif, Trap,
 }
 use Op::*;
@@ -33,7 +33,7 @@ pub struct Ins { pub op: Op, pub cc: u8, pub size: u8, pub fixed: bool, pub conv
 
 impl Ins {
     pub fn new(op: Op, a: V, b: V, imm: i64) -> Ins { Ins { op, cc: 0, size: 8, fixed: false, conv: Conv::Tail, a, b, c: NO, imm, args: (0, 0), loc: 0 } }
-    pub fn float(&self) -> bool { matches!(self.op, FAdd | FSub | FMul | FDiv | ToF | IntF | Demote | Promote) || self.op == Param && self.cc == 1 || self.op == Load && self.cc & 16 != 0 }
+    pub fn float(&self) -> bool { matches!(self.op, FAdd | FSub | FMul | FDiv | ToF | IntF | Floor | Sqrt | Demote | Promote) || self.op == Param && self.cc == 1 || self.op == Load && self.cc & 16 != 0 }
     pub fn acts(&self) -> bool { matches!(self.op, Store | SetPin | Call | CallInd | Tail | Ret | Jump | Brif | Trap | Div | Rem) }
     pub fn calls(&self) -> bool { matches!(self.op, Call | CallInd) }
 }
@@ -172,9 +172,9 @@ fn form(t: &mut Text, f: &mut Func, sigs: &[Sig], fns: &[(i64, usize)], syms: &[
                     b"lt" => ULT, b"ge" => UGE, b"le" => ULE, b"gt" => UGT, b"uno" => 10, b"ord" => 11, w => return Err(format!("a condition {}", String::from_utf8_lossy(w))) };
                 i.a = v!(); i.b = v!()
             }
-            b"uextend" | b"bitcast" | b"fcvt_from_sint" | b"fcvt_to_sint_sat" | b"fdemote" | b"fpromote" | b"ineg" => {
+            b"uextend" | b"bitcast" | b"fcvt_from_sint" | b"fcvt_to_sint_sat" | b"fdemote" | b"fpromote" | b"ineg" | b"floor" | b"sqrt" => {
                 i.op = match (name, ty) { (b"uextend", _) => Same, (b"bitcast", b"f64") => ToF, (b"bitcast", b"i64") => ToI, (b"fcvt_from_sint", b"f64") => IntF, (b"fcvt_to_sint_sat", b"i64") => FInt,
-                    (b"fdemote", _) => Demote, (b"fpromote", _) => Promote, (b"ineg", _) => Neg, _ => return Err(format!("a conversion {}", String::from_utf8_lossy(word))) };
+                    (b"fdemote", _) => Demote, (b"fpromote", _) => Promote, (b"ineg", _) => Neg, (b"floor", _) => Floor, (b"sqrt", _) => Sqrt, _ => return Err(format!("a conversion {}", String::from_utf8_lossy(word))) };
                 i.a = v!()
             }
             b"load" | b"uload8" | b"uload32" | b"store" | b"istore8" => {
@@ -267,9 +267,11 @@ impl Func {
     pub fn simplify(text: &str, state: i64) -> R<Func> {
         let mut f = read(text)?;
         f.thread();
+        f.split();
         if f.conv != Conv::Host && f.values(state, true).is_ok() { return Ok(f) }
         let mut f = read(text)?;
         f.thread();
+        f.split();
         f.values(state, false).map_err(|_| "a pinned register".to_string())?;
         Ok(f)
     }
@@ -347,6 +349,94 @@ impl Func {
                 }
             }
             if !changed { break }
+        }
+    }
+
+    /// The number that V, a number cut to 48 bits, was cut from.
+    fn cut(&self, v: V) -> Option<V> {
+        let by = |i: &Ins| i.b != NO && self.ins[i.b as usize].op == Const && self.ins[i.b as usize].imm == 16;
+        let i = self.ins[v as usize];
+        if i.op != Sar || !by(&i) { return None }
+        let k = self.ins[i.a as usize];
+        if k.op == Shl && by(&k) { Some(k.a) } else { None }
+    }
+
+    /// A join that gets a 48-bit number on its usual ways and any number on an unlikely one is copied, with all that only it leads to, for the unlikely way:
+    /// what is known of the number stays known on the usual ways. The other end of a test whether a number fits in 48 bits is unlikely too.
+    fn split(&mut self) {
+        const MOST: usize = 96;
+        let mut preds = self.preds();
+        // What nothing leads to does not count as a way.
+        let (mut seen, mut todo) = (vec![false; self.blocks.len()], vec![0u32]);
+        while let Some(b) = todo.pop() { if !std::mem::replace(&mut seen[b as usize], true) { todo.extend(self.blocks[b as usize].succ.iter().map(|e| e.to)) } }
+        for ways in &mut preds { ways.retain(|w| seen[w.0 as usize]) }
+        for b in 0..self.blocks.len() {
+            let Some(&end) = self.blocks[b].body.last() else { continue };
+            if self.ins[end as usize].op != Brif { continue }
+            let t = self.ins[self.ins[end as usize].a as usize];
+            if t.op != Icmp || !matches!(t.cc, EQ | NE) || self.cut(t.a) != Some(t.b) && self.cut(t.b) != Some(t.a) { continue }
+            let to = self.blocks[b].succ[(t.cc == EQ) as usize].to as usize;
+            if preds[to].len() == 1 { self.blocks[to].cold = true }
+        }
+        let mut mine = vec![false; self.blocks.len()];
+        for j in 0..self.blocks.len() {
+            if self.blocks[j].params.is_empty() || self.blocks[j].cold || preds[j].len() < 2 { continue }
+            let ways = preds[j].clone();
+            let given = |f: &Func, &(p, k): &(u32, u32), n: usize| f.pool[f.blocks[p as usize].succ[k as usize].args.0 as usize + n];
+            let (rare, usual): (Vec<_>, Vec<_>) = ways.iter().partition(|w| self.blocks[w.0 as usize].cold);
+            if rare.is_empty() || usual.is_empty() { continue }
+            let spoilt: Vec<V> = (0..self.blocks[j].params.len()).filter(|&n| usual.iter().all(|w| self.cut(given(self, w, n)).is_some()) && rare.iter().any(|w| self.cut(given(self, w, n)).is_none())).map(|n| self.blocks[j].params[n]).collect();
+            if spoilt.is_empty() { continue }
+            // All that only J leads to, as long as it is small.
+            let (mut own, mut size, mut k) = (vec![j as u32], 0, 0);
+            mine.resize(self.blocks.len(), false);
+            mine[j] = true;
+            while k < own.len() && size <= 8 * MOST {
+                size += self.blocks[own[k] as usize].body.len();
+                for e in &self.blocks[own[k] as usize].succ { if !std::mem::replace(&mut mine[e.to as usize], true) { own.push(e.to) } }
+                k += 1;
+            }
+            let all = own.clone();
+            if size <= 8 * MOST { loop {
+                let n = own.len();
+                own.retain(|&b| { let stays = b == j as u32 || b != 0 && preds[b as usize].iter().all(|p| mine[p.0 as usize]); mine[b as usize] = stays; stays });
+                if own.len() == n { break }
+            } }
+            for &b in &all { mine[b as usize] = false }
+            if size > 8 * MOST { continue }
+            if ways.iter().any(|w| own.contains(&w.0)) || own.iter().map(|&b| self.blocks[b as usize].body.len()).sum::<usize>() > 5 * MOST { continue }
+            // Only a sum or a difference gains from it.
+            let mut same = spoilt;
+            loop {
+                let n = same.len();
+                for &b in &own { for e in &self.blocks[b as usize].succ { for (&p, &x) in self.blocks[e.to as usize].params.iter().zip(&self.pool[e.args.0 as usize..e.args.1 as usize]) { if same.contains(&x) && !same.contains(&p) && preds[e.to as usize].len() == 1 { same.push(p) } } } }
+                if same.len() == n { break }
+            }
+            if !own.iter().any(|&b| self.blocks[b as usize].body.iter().any(|&v| { let i = self.ins[v as usize]; matches!(i.op, Add | Sub) && (same.contains(&i.a) || same.contains(&i.b)) })) { continue }
+            let mut now: Map<V, V> = Map::default();
+            let first = self.blocks.len() as u32;
+            for &b in &own { for v in self.blocks[b as usize].params.iter().chain(&self.blocks[b as usize].body).copied().collect::<Vec<_>>() { let n = self.ins.len() as V; let i = self.ins[v as usize]; self.ins.push(i); now.insert(v, n); } }
+            let to = |b: u32| own.iter().position(|&o| o == b).map_or(b, |k| first + k as u32);
+            for (k, &b) in own.iter().enumerate() {
+                let old = self.blocks[b as usize].clone();
+                let new = |v: &V| now.get(v).copied().unwrap_or(*v);
+                let list = |f: &mut Func, (from, to): (u32, u32)| { let xs: Vec<V> = f.args((from, to)).iter().map(new).collect(); let at = f.pool.len() as u32; f.pool.extend(xs); (at, f.pool.len() as u32) };
+                for v in &old.body {
+                    let mut i = self.ins[*v as usize];
+                    i.a = new(&i.a);
+                    if i.op != Sym { i.b = new(&i.b) }
+                    i.c = new(&i.c);
+                    if i.args.0 != i.args.1 { i.args = list(self, i.args) }
+                    self.ins[now[v] as usize] = i;
+                }
+                let succ: Vec<Edge> = old.succ.iter().map(|e| Edge { to: to(e.to), args: list(self, e.args) }).collect();
+                preds.push(Vec::new());
+                self.blocks.push(Block { params: old.params.iter().map(new).collect(), body: old.body.iter().map(new).collect(), succ, cold: true });
+                debug_assert_eq!(self.blocks.len(), first as usize + k + 1);
+            }
+            for b in first..self.blocks.len() as u32 { for k in 0..self.blocks[b as usize].succ.len() { let e = self.blocks[b as usize].succ[k]; preds[e.to as usize].push((b, k as u32)) } }
+            for &(p, k) in &rare { self.blocks[p as usize].succ[k as usize].to = first; preds[first as usize].push((p, k)) }
+            preds[j].retain(|w| !rare.iter().any(|r| r == w));
         }
     }
 
@@ -513,6 +603,41 @@ impl Func {
         self.tests();
     }
 
+    /// The operands that no function of the unit FS reads are not handed over any more. NAMED gives the function of the unit that a name of function K stands for.
+    pub fn spare(fs: &mut [Func], named: impl Fn(usize, u32) -> Option<usize>) {
+        let to = |fs: &[Func], k: usize, i: &Ins| match i.op { Call => named(k, i.imm as u32), CallInd | Tail if fs[k].ins[i.a as usize].op == Func => named(k, fs[k].ins[i.a as usize].imm as u32), _ => None };
+        let firsts: Vec<Vec<V>> = fs.iter().map(|f| f.blocks[f.order[0] as usize].params.clone()).collect();
+        // Whether each operand is read, and which operands of others each is only handed on to.
+        let mut read: Vec<u32> = vec![0; fs.len()];
+        let mut on: Vec<(usize, usize, usize, usize)> = Vec::new();
+        for (k, f) in fs.iter().enumerate() {
+            let nth = |x: V| if x != NO && f.ins[x as usize].op == Param { firsts[k].iter().position(|&p| p == x) } else { None };
+            for &b in &f.order {
+                let b = &f.blocks[b as usize];
+                for &v in &b.body {
+                    let i = f.ins[v as usize];
+                    for x in [i.a, if i.op == Sym { NO } else { i.b }, i.c] { if let Some(j) = nth(x) { read[k] |= 1 << (j & 31) } }
+                    let g = to(fs, k, &i);
+                    for (n, &x) in f.args(i.args).iter().enumerate() { if let Some(j) = nth(x) { if let Some(g) = g { on.push((k, j, g, n)) } else { read[k] |= 1 << (j & 31) } } }
+                }
+                for e in &b.succ { for &x in f.args(e.args) { if let Some(j) = nth(x) { read[k] |= 1 << (j & 31) } } }
+            }
+        }
+        while { let old = read.iter().map(|r| r.count_ones()).sum::<u32>(); for &(k, j, g, n) in &on { if read[g] >> (n & 31) & 1 == 1 { read[k] |= 1 << (j & 31) } } old != read.iter().map(|r| r.count_ones()).sum() } {}
+        for k in 0..fs.len() {
+            let mut less = false;
+            for b in 0..fs[k].order.len() {
+                let b = fs[k].order[b] as usize;
+                for v in 0..fs[k].blocks[b].body.len() {
+                    let i = fs[k].ins[fs[k].blocks[b].body[v] as usize];
+                    let Some(g) = to(fs, k, &i) else { continue };
+                    for (n, x) in (i.args.0..i.args.1).enumerate() { if read[g] >> (n & 31) & 1 == 0 { fs[k].pool[x as usize] = NO; less = true } }
+                }
+            }
+            if less { fs[k].sweep() }
+        }
+    }
+
     /// A comparison that is also read elsewhere is made again right before its branch, which needs no register for it.
     fn tests(&mut self) {
         for k in 0..self.order.len() {
@@ -546,6 +671,8 @@ struct Values<'a> {
     seen: Map<(Op, u8, V, V, i64), V>, consts: Map<i64, V>, held: Vec<Held>,
     /// The tests and equalities a block was entered with, and the cut numbers that turned out whole.
     truth: Map<V, (bool, u32)>, equal: Map<V, (V, u32)>, whole: Map<V, (V, u32)>,
+    /// What stands for a value from a block on.
+    stand: Map<V, Vec<(V, u32)>>,
     /// The least and the greatest a value can be, as an unsigned number, from a block on.
     range: Map<V, Vec<(u64, u64, u32)>>,
     /// The calls made so far, and before each value, in the order of the blocks.
@@ -577,7 +704,7 @@ impl<'a> Values<'a> {
             if !changed { break }
         }
         Values { rep: (0..n as V).collect(), num: (0..n as V).collect(), home: vec![0; n], before: vec![0; n], live: vec![false; m], pins: vec![None; m], f, state, track, preds, idom, seen: Map::default(), consts: Map::default(),
-            held: Vec::new(), truth: Map::default(), equal: Map::default(), whole: Map::default(), range: Map::default(), calls: 0, here: 0, pin: NO, out: Vec::new() }
+            held: Vec::new(), truth: Map::default(), equal: Map::default(), whole: Map::default(), stand: Map::default(), range: Map::default(), calls: 0, here: 0, pin: NO, out: Vec::new() }
     }
 
     fn rep(&self, mut v: V) -> V { while v != NO && self.rep[v as usize] != v { v = self.rep[v as usize] } v }
@@ -643,14 +770,19 @@ impl<'a> Values<'a> {
                     if let Some(x) = xs.next() && xs.all(|y| y == x) { self.rep[p as usize] = x }
                 }
             }
+            let mut split = None;
             if let ([(q, s)], None) = (&ways[..], back) && self.f.blocks[*q as usize].succ.len() == 2 {
                 let test = self.ins(*self.f.blocks[*q as usize].body.last().unwrap_or(&0));
-                if test.op == Brif { self.learn(test.a, *s == 0) }
+                if test.op == Brif {
+                    let t = self.ins(test.a);
+                    if t.op == Over { self.learn(t.imm as V, *s == 0); split = Some((t, *s == 0)) } else { self.learn(test.a, *s == 0) }
+                }
             }
             for &p in &self.f.blocks[b].params { self.home[p as usize] = k as u32; self.before[p as usize] = self.calls }
             let mut at = if k == 0 { Some(0) } else { self.pins[b] };
             let cold = self.f.blocks[b].cold;
             self.out = Vec::with_capacity(self.f.blocks[b].body.len());
+            if let Some((t, yes)) = split { self.parted(t, yes) }
             for v in std::mem::take(&mut self.f.blocks[b].body) { self.step(v, b, cold, &mut at)? }
             self.f.blocks[b].body = std::mem::take(&mut self.out);
             for e in &self.f.blocks[b].succ {
@@ -685,11 +817,11 @@ impl<'a> Values<'a> {
 
     fn step(&mut self, v: V, b: usize, cold: bool, at: &mut Option<i64>) -> Result<(), Untracked> {
         let mut i = self.ins(v);
-        i.a = self.rep(i.a);
-        if i.op != Sym { i.b = self.rep(i.b) }
-        i.c = self.rep(i.c);
-        for k in i.args.0..i.args.1 { self.f.pool[k as usize] = self.rep(self.f.pool[k as usize]) }
-        for k in 0..if matches!(i.op, Jump | Brif) { self.f.blocks[b].succ.len() } else { 0 } { let (from, to) = self.f.blocks[b].succ[k].args; for k in from..to { self.f.pool[k as usize] = self.rep(self.f.pool[k as usize]) } }
+        i.a = self.now(i.a);
+        if i.op != Sym { i.b = self.now(i.b) }
+        i.c = self.now(i.c);
+        for k in i.args.0..i.args.1 { self.f.pool[k as usize] = self.now(self.f.pool[k as usize]) }
+        for k in 0..if matches!(i.op, Jump | Brif) { self.f.blocks[b].succ.len() } else { 0 } { let (from, to) = self.f.blocks[b].succ[k].args; for k in from..to { self.f.pool[k as usize] = self.now(self.f.pool[k as usize]) } }
         match i.op {
             Pin if self.track => {
                 let off = at.ok_or(Untracked)?;
@@ -733,7 +865,7 @@ impl<'a> Values<'a> {
                     for p in &mut self.preds[e.to as usize] { if *p == (b as u32, go) { p.1 = 0 } }
                     self.f.blocks[b].succ = vec![e];
                     (i.op, i.a) = (Jump, NO);
-                }
+                } else if let Some(o) = self.overflow(b, i.a) { i.a = o }
             }
             Tail | Ret | Jump | Trap | SetPin | Pin | Param => {}
             _ => { self.rep[v as usize] = self.simple(i, v); return Ok(()) }
@@ -743,6 +875,61 @@ impl<'a> Values<'a> {
         self.before[v as usize] = self.calls;
         self.out.push(v);
         Ok(())
+    }
+
+    /// What V is replaced with here.
+    fn now(&self, v: V) -> V {
+        if v == NO { return v }
+        let v = self.rep(v);
+        if self.stand.is_empty() { return v }
+        self.stand.get(&v).and_then(|s| s.iter().rev().find(|s| self.over(s.1))).map_or(v, |s| s.0)
+    }
+
+    /// The number that is V with 16 zero bits below it, when that is at hand or V is a constant.
+    fn raised(&self, v: V) -> Option<V> { let i = self.ins(v); if i.op == Sar && self.konst(i.b) == Some(16) && self.low_zero(i.a) { Some(i.a) } else { None } }
+    fn low_zero(&self, v: V) -> bool { let i = self.ins(v); matches!(i.op, AddV | SubV) || i.op == Shl && self.konst(i.b).is_some_and(|k| (16..64).contains(&k)) }
+
+    /// The test T whether a sum fits in 48 bits, at the end of block B, as the overflow of the same sum 16 bits higher up.
+    fn overflow(&mut self, b: usize, t: V) -> Option<V> {
+        let i = self.ins(t);
+        if i.op != Icmp || !matches!(i.cc, EQ | NE) || self.f.blocks[b].succ.iter().any(|e| self.preds[e.to as usize].len() != 1) { return None }
+        let cut = |cut: V, s: V| { let c = self.ins(cut); if c.op != Sar || self.konst(c.b) != Some(16) { return false } let k = self.ins(c.a); k.op == Shl && self.konst(k.b) == Some(16) && k.a == s };
+        let s = if cut(i.a, i.b) { i.b } else if cut(i.b, i.a) { i.a } else { return None };
+        let sum = self.ins(s);
+        if !matches!(sum.op, Add | Sub) || self.pin != NO && (sum.a == self.pin || sum.b == self.pin) { return None }
+        let high = self.konst(sum.b).map(|k| k.checked_mul(1 << 16).filter(|&k| i32::try_from(k).is_ok()));
+        // Both are known to fit in 48 bits themselves.
+        let (Some(x), Some(y)) = (self.raised(sum.a), match high { Some(k) => k.map(|k| self.int(k)), None => self.raised(sum.b) }) else { return None };
+        let v = self.add(Ins { loc: sum.loc, ..Ins::new(if sum.op == Add { AddV } else { SubV }, x, y, s as i64) });
+        let o = self.add(Ins { loc: i.loc, cc: (i.cc == EQ) as u8, ..Ins::new(Over, v, NO, t as i64) });
+        self.out.extend([v, o]);
+        Some(o)
+    }
+
+    /// At the start of a block behind the test O: where the sum fits it is read from the higher one, and elsewhere it is made again.
+    fn parted(&mut self, o: Ins, yes: bool) {
+        let s = self.ins(o.a).imm as V;
+        let test = self.ins(o.imm as V);
+        let cut = if test.a == s { test.b } else { test.a };
+        let sixteen = self.int(16);
+        let new = if yes == (o.cc == 1) {
+            let v = self.pure(Ins::new(Sar, o.a, sixteen, 0), o.loc);
+            self.stand.entry(cut).or_default().push((v, self.here));
+            v
+        } else {
+            // The numbers it was made of are cut here again, so that the usual way need not keep them.
+            let mut i = self.ins(s);
+            // The first of them is what the sum was made from: taking the other one back gives it.
+            let sum = self.ins(o.a);
+            let back = self.add(Ins { loc: i.loc, ..Ins::new(if sum.op == AddV { Sub } else { Add }, o.a, sum.b, 0) });
+            self.out.push(back);
+            let other = self.raised(i.b);
+            for (x, h) in [(&mut i.a, Some(back)), (&mut i.b, other)] { if let Some(h) = h { *x = self.add(Ins { loc: i.loc, ..Ins::new(Sar, h, sixteen, 0) }); self.out.push(*x) } }
+            let v = self.add(i);
+            self.out.push(v);
+            v
+        };
+        self.stand.entry(s).or_default().push((new, self.here));
     }
 
     fn hold(&mut self, h: Held) { if self.held.len() > 24 { self.held.remove(0); } self.held.push(h) }
@@ -757,13 +944,6 @@ impl<'a> Values<'a> {
             }
             if a.op != Add { return }
             if let Some(n) = self.konst(a.b) {
-                // A tagged word is an address with the untagging register as its index.
-                let rest = n.wrapping_sub(UNTAG);
-                if i32::try_from(rest).is_ok() && let Some(sum) = rest.checked_add(i.imm).filter(|&n| i32::try_from(n).is_ok()) {
-                    if i.b == NO { (i.a, i.b, i.cc, i.imm) = (a.a, self.int(UNTAG), 0, sum); return }
-                    if rest != 0 { let k = self.int(UNTAG); (i.a, i.imm) = (self.pure(Ins::new(Add, a.a, k, 0), i.loc), sum) }
-                    return
-                }
                 let Some(sum) = n.checked_add(i.imm).filter(|&n| i32::try_from(n).is_ok_and(|n| n < i32::MAX - 4096 && n > i32::MIN + 4096)) else { return };
                 (i.a, i.imm) = (a.a, sum);
                 continue
@@ -830,9 +1010,16 @@ impl<'a> Values<'a> {
                 (And, _) if mask & !(k as u64) == 0 => return i.a,
                 (And, _) if matches!(a.op, Or | Xor) && inner.is_some_and(|c| c & k == 0) => again!(And, a.a, i.b),
                 (Shl, 0..64) if matches!(a.op, Or | Xor) && inner.is_some_and(|c| c << k == 0) || a.op == And && inner.is_some_and(|c| c << k == -1 << k) => again!(Shl, a.a, i.b),
+                (Shl, 16) if a.op == Sar && inner == Some(16) && self.low_zero(a.a) => return a.a,
                 (Sar, 1..64) if a.op == Shl && inner == Some(k) && { let x = self.ins(a.a); x.op == Sar && self.konst(x.b).is_some_and(|n| (k..64).contains(&n)) } => return a.a,
+                // A tagged 48-bit number that was cut out and is tagged again.
+                (Or, _) if k == -1 << 48 && let Some(x) = self.raised(i.a) && let w = self.ins(x) && w.op == Shl && self.konst(w.b) == Some(16) && self.bounds(w.a).0 >= k as u64 => return w.a,
                 (Add | And | Or | Xor, _) if a.op == i.op && let Some(c) = inner => again!(i.op, a.a, self.int(match i.op { Add => c.wrapping_add(k), And => c & k, Or => c | k, _ => c ^ k })),
                 (Icmp, _) => {
+                    if matches!(i.cc, EQ | NE | 12..) && let Some(x) = self.raised(i.a) && let Some(n) = k.checked_mul(1 << 16).filter(|&n| i32::try_from(n).is_ok()) { (i.a, i.b) = (x, self.int(n)); return self.pure(i, loc) }
+                    // A tagged 48-bit number is told from another by what is left once the tag is shifted out, when that is at hand.
+                    if matches!(i.cc, EQ | NE) && k >> 48 == -1 && self.bounds(i.a).0 >= (-1i64 << 48) as u64 && i32::try_from(k << 16).is_ok() && let Some(&n) = self.consts.get(&16)
+                        && let Some(&x) = self.seen.get(&(Shl, 0, self.number(i.a), self.number(n), 0)) && self.over(self.home[x as usize]) { (i.a, i.b) = (x, self.int(k << 16)); return self.pure(i, loc) }
                     if matches!(i.cc, EQ | NE) {
                         if let Some(&(c, at)) = self.equal.get(&self.number(i.a)) && self.over(at) { int!(((self.konst(c) == Some(k)) == (i.cc == EQ)) as i64) }
                         if mask & k as u64 != k as u64 { int!((i.cc == NE) as i64) }
@@ -851,6 +1038,7 @@ impl<'a> Values<'a> {
             }
         }
         if i.op == Icmp && matches!(i.cc, EQ | NE) && a.op == Add && inner.is_some() && let y = self.ins(i.b) && y.op == Add && self.konst(y.b) == inner { return self.pure(Ins { a: a.a, b: y.a, ..i }, loc) }
+        if i.op == Icmp && matches!(i.cc, EQ | NE | 12..) && i.a != i.b && let (Some(x), Some(y)) = (self.raised(i.a), self.raised(i.b)) { (i.a, i.b) = (x, y); return self.pure(i, loc) }
         if i.a == i.b { match i.op { Sub | Xor => int!(0), And | Or => return i.a, Icmp => int!(matches!(i.cc, EQ | UGE | ULE | 13 | 14) as i64), _ => {} } }
         match (i.op, a.op) { (ToF, ToI) | (ToI, ToF) => return a.a, _ => {} }
         let key = (i.op, i.cc, self.number(i.a), if i.op == Sym { i.b } else { self.number(i.b) }, i.imm);

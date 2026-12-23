@@ -1,7 +1,7 @@
 
 use std::io::Write;
 
-use super::mem::{self, Fault, K_BLOCK, K_CLO, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
+use super::mem::{self, layout, Fault, K_BLOCK, K_CLO, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
 use super::show;
 use super::native::fault_text;
 
@@ -11,8 +11,8 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%add", |m, a| m.mk_int(int(m, a[0])?.wrapping_add(int(m, a[1])?))),
     ("%sub", |m, a| m.mk_int(int(m, a[0])?.wrapping_sub(int(m, a[1])?))),
     ("%mul", |m, a| m.mk_int(int(m, a[0])?.wrapping_mul(int(m, a[1])?))),
-    ("%div", |m, a| m.mk_int(int(m, a[0])?.checked_div(int(m, a[1])?).ok_or_else(|| fault_text(5, W::NIL))?)),
-    ("%rem", |m, a| m.mk_int(int(m, a[0])?.checked_rem(int(m, a[1])?).ok_or_else(|| fault_text(5, W::NIL))?)),
+    ("%div", |m, a| m.mk_int(int(m, a[0])?.checked_div(int(m, a[1])?).ok_or_else(|| fault_text(const { layout("F-DIV") }, W::NIL))?)),
+    ("%rem", |m, a| m.mk_int(int(m, a[0])?.checked_rem(int(m, a[1])?).ok_or_else(|| fault_text(const { layout("F-DIV") }, W::NIL))?)),
     ("%and", |m, a| m.mk_int(int(m, a[0])? & int(m, a[1])?)),
     ("%or", |m, a| m.mk_int(int(m, a[0])? | int(m, a[1])?)),
     ("%xor", |m, a| m.mk_int(int(m, a[0])? ^ int(m, a[1])?)),
@@ -117,9 +117,10 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-told", |_, _| Ok(W::uint(super::native::told().unwrap_or(1)))),
     ("%sys-keep", |m, a| { m.keep_str(sym(m, a[0])?, W::ptr(int(m, a[1])? as u64)); Ok(a[0]) }),
     ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
+    ("%sys-call", |m, a| super::sys::call(m, a)),
     ("%clock", |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
     ("%peek", |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
-    ("%word", |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
+    ("%word", |m, a| Ok(W::uint(unsafe { *(addr(m, a[0])? as *const W) }.payload()))),
     ("%poke", |m, a| { unsafe { *(addr(m, a[0])? as *mut u64) = a[1].0 } Ok(a[1]) }),
     ("%peek8", |m, a| Ok(W::uint(u64::from(unsafe { *(addr(m, a[0])? as *const u8) })))),
     ("%poke8", |m, a| { unsafe { *(addr(m, a[0])? as *mut u8) = int(m, a[1])? as u8 } Ok(a[1]) }),
@@ -143,28 +144,26 @@ pub fn find(name: &str) -> Option<usize> {
     OPS.iter().position(|(n, _)| *n == match name { "%slot" => "%load", "%slot!" => "%store", _ => name })
 }
 
-fn int(m: &Mem, w: W) -> Result<i64, String> { m.int(w).ok_or_else(|| fault_text(1, w)) }
+fn int(m: &Mem, w: W) -> Result<i64, String> { m.int(w).ok_or_else(|| fault_text(const { layout("F-INT") }, w)) }
 
 fn addr(m: &Mem, w: W) -> Result<u64, String> { Ok(int(m, w)? as u64) }
 
-fn flt(w: W) -> Result<f64, String> { if w.is_float() { Ok(w.as_float()) } else { Err(fault_text(2, w)) } }
+fn flt(w: W) -> Result<f64, String> { if w.is_float() { Ok(w.as_float()) } else { Err(fault_text(const { layout("F-FLOAT") }, w)) } }
 
-fn block(m: &Mem, w: W) -> Result<W, String> { if m.is(w, K_BLOCK) { Ok(w) } else { Err(fault_text(3, w)) } }
+fn block(m: &Mem, w: W) -> Result<W, String> { if m.is(w, K_BLOCK) { Ok(w) } else { Err(fault_text(const { layout("F-BLOCK") }, w)) } }
 
 #[inline(always)]
 pub fn cell(m: &Mem, p: W, i: W) -> Result<usize, String> {
     let n = mem::size_of(block(m, p)?);
-    usize::try_from(int(m, i)?).ok().filter(|&k| k < n).map(|k| k + 1).ok_or_else(|| fault_text(4, W::NIL))
+    usize::try_from(int(m, i)?).ok().filter(|&k| k < n).map(|k| k + 1).ok_or_else(|| fault_text(const { layout("F-INDEX") }, W::NIL))
 }
 
-fn pair(m: &Mem, w: W) -> Result<W, String> { if m.is(w, K_PAIR) { Ok(w) } else { Err(fault_text(6, w)) } }
+fn pair(m: &Mem, w: W) -> Result<W, String> { if m.is(w, K_PAIR) { Ok(w) } else { Err(fault_text(const { layout("F-PAIR") }, w)) } }
 
 fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
     let mut text = Vec::new();
-    while m.is(w, K_PAIR) {
-        let x = mem::get(w, mem::PAIR_CAR);
+    for x in super::each(&mut w) {
         if m.is(x, K_STR) { text.extend_from_slice(mem::str_bytes(x)) } else { text.push(u8::try_from(int(m, x)?).map_err(|_| "symbol byte out of range")?) }
-        w = mem::get(w, mem::PAIR_CDR);
     }
     Ok(text)
 }

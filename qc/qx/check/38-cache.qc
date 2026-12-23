@@ -1,13 +1,10 @@
-(data CacheEdit (CacheEdit (name sym) (file sym) (cmd sym)))
-(sig cache-job (-> (CacheEdit) (seq (or sym int))))
-(sig cache-verdict (-> (CacheEdit Ran) Law))
+(data CacheEdit (CacheEdit (name sym edit-name) (file sym) (cmd sym)))
 (define (CACHE-EDITS)
   (list (CacheEdit (quote lua) (quote qc/kernel/lua-stmt.qc) "printf '\\n(define (qx-cache-probe x) x)\\n' >> qc/kernel/lua-stmt.qc")
         (CacheEdit (quote heap) (quote qc/kernel/heap.qc) "printf '\\n(qx-cache-probe 0)\\n' >> qc/kernel/heap.qc")
         (CacheEdit (quote qs) (quote qc/kernel/qs.qc) "printf '\\n(define (qx-cache-probe x) x)\\n' >> qc/kernel/qs.qc")
         (CacheEdit (quote expander) (quote qc/kernel/surface.qc) "sed -i '1s/^(let ((/(let ((qx-cache-probe 0) (/' qc/kernel/surface.qc")))
-(define (edit-name e) (match e ((CacheEdit name _ _) name)))
-(define (cache-job e)
+(define (cache-job e) (-> (CacheEdit) (seq (or sym int)))
   (match e
     ((CacheEdit _ _ cmd)
      (list (quote sh) (quote -c)
@@ -31,7 +28,7 @@
 (define (cache-verdicts es rs)
   (if (%null? es) (quote ())
       (%cons (cache-verdict (%car es) (ran-nth rs 0)) (cache-verdicts (%cdr es) (drop rs 1)))))
-(define (cache-verdict e r)
+(define (cache-verdict e r) (-> (CacheEdit Ran) Law)
   (Law (%symcat (quote cache-warm-after-) (edit-name e))
        (if (if (ran? r) (%eq? (out-of r) (quote "hi	3
 ")) #f) #t

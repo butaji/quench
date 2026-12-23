@@ -1,9 +1,9 @@
 //! Machine code for x86-64 from the simplified forms, in one pass over the blocks: each value's next use decides which register is given up,
 //! a value is stored where it first has to be (so an unlikely call costs the likely way nothing), and a frame exists only from the first block that needs one.
-//! r13 points at the machine's state, r14 what untags a pointer when it is added and r15 the top of the roots.
+//! r13 points at the machine's state, r14 holds how far a boxed float is above its bits and r15 the top of the roots.
 use crate::qs::{Code, R};
 use crate::kernel::layout;
-use crate::qs::ir::{Conv, EQ, Func, Ins, NE, NO, Op::*, UGE, ULT, UNTAG, V};
+use crate::qs::ir::{Conv, EQ, Func, Ins, NE, NO, Op::*, UGE, ULT, RAISE, V};
 
 const NONE: u8 = 0xff;
 const RAX: u8 = 0;
@@ -14,12 +14,12 @@ const RBP: u8 = 5;
 const RSI: u8 = 6;
 const RDI: u8 = 7;
 const STATE: u8 = 13;
-const TAG: u8 = 14;
+const UP: u8 = 14;
 const PIN: u8 = 15;
 /// The state's register points this far into it, so most of its words are one byte away.
 const BIAS: i64 = 128;
-/// Constants the state page holds, by word: `nil` and the tag of an int.
-const HELD: [(i64, i64); 2] = [(-6 << 48, layout("S-NIL-WORD") as i64), (-1 << 48, layout("S-INT-WORD") as i64)];
+/// Constants the state page holds, by word: `nil`, the tag of an int and the end of the floats' bits.
+const HELD: [(i64, i64); 3] = [(-6 << 48, layout("S-NIL-WORD") as i64), (-1 << 48, layout("S-INT-WORD") as i64), (-7 << 48, layout("S-FLOAT-END") as i64)];
 /// Where a function finds its operands; the ones after these come in xmm0 and on.
 const ARGS: [u8; 10] = [RDI, RSI, RDX, RCX, 8, 9, 10, 11, 3, 12];
 const HOST_KEEPS: u32 = 1 << 3 | 1 << RBP | 1 << 12;
@@ -43,18 +43,17 @@ enum Loc { Reg(u8), Slot(u32), Made(V) }
 /// A condition of the machine; a comparison of floats for equality also asks for the parity flag.
 #[derive(Clone, Copy)]
 enum Cond { One(u8), Equal, Unequal }
-enum End { Jump, Branch(Cond), Return, Tail(Option<u32>), Stop }
+enum End { Jump, Branch(Cond), Return, Tail(Option<u32>), TailAt(i32), Stop }
 #[derive(Clone, Copy)]
 struct Held { v: V, reg: u8, saved: bool }
 #[derive(Clone, Copy)]
 enum Part { Code(u32, u32), Jump(u8, u32), Label(u32) }
 const ALWAYS: u8 = 16;
 
-pub fn compile(text: &str, state: i64) -> R<Code> {
-    let f = Func::simplify(text, state)?;
+pub fn compile(f: Func, state: i64) -> R<Code> {
     let n = f.ins.len();
     let mut g = Gen { folded: vec![false; n], reg: vec![NONE; n], hint: vec![NONE; n], saved: vec![false; n], slot: vec![NO; n], head: vec![NO; n], last: vec![0; n], uses: Vec::new(), live: vec![Vec::new(); f.blocks.len()], ways: vec![Vec::new(); f.blocks.len()], in_loop: vec![None; f.order.len()],
-        val: [NO; 32], busy: 0, clobbered: 0, allowed: INTS | FLOATS, pos: 0, off: 0, code: Code { bytes: Vec::with_capacity(4 * n), relocs: Vec::new(), runs: Vec::new() },
+        val: [NO; 32], busy: 0, clobbered: 0, allowed: INTS | FLOATS, pos: 0, off: 0, flags: false, shifted: (NO, 0), code: Code { bytes: Vec::with_capacity(4 * n), relocs: Vec::new(), runs: Vec::new() },
         slots: 0, spare: Vec::new(), dying: vec![Vec::new(); f.order.len()], entry: vec![Vec::new(); f.blocks.len()], exit: vec![Vec::new(); f.blocks.len()], need: vec![false; f.blocks.len()], here: 0, start: Vec::new(), state, f };
     g.fold();
     g.liveness();
@@ -77,6 +76,10 @@ struct Gen {
     in_loop: Vec<Option<bool>>,
     val: [V; 32], busy: u32, clobbered: u32, allowed: u32, pos: u32, off: i64,
     code: Code,
+    /// Whether the flags still have to be read.
+    flags: bool,
+    /// The value this block made last by a shift and where the code of that ends: the flags tell whether it is zero.
+    shifted: (V, usize),
     /// The current block, where the code of each block starts, and the stack places: how many, the free ones, and whose are free after a block.
     here: usize, start: Vec<u32>, slots: u32, spare: Vec<u32>, dying: Vec<Vec<V>>,
     entry: Vec<Vec<Held>>, exit: Vec<Vec<Held>>, need: Vec<bool>,
@@ -94,7 +97,7 @@ impl Gen {
     fn imm(&self, i: &Ins, x: V) -> Option<i32> {
         let k = self.konst(x)?;
         match i.op {
-            Add | Sub | Or | Xor | Mul | Icmp if x == i.b => i32::try_from(k).ok(),
+            Add | Sub | AddV | SubV | Or | Xor | Mul | Icmp if x == i.b => i32::try_from(k).ok(),
             And if x == i.b => i32::try_from(k).ok().or(u32::try_from(k).ok().map(|k| k as i32)),
             Shl | Shr | Sar if x == i.b => Some((k & 63) as i32),
             Store if x == i.c => if i.size == 8 { i32::try_from(k).ok() } else { Some(k as i8 as i32) },
@@ -102,14 +105,14 @@ impl Gen {
         }
     }
     /// The test `x < 2^k` (or its opposite) for a K that is no immediate.
-    fn high_test(&self, i: &Ins) -> Option<u32> { let k = self.konst(i.b)? as u64; if i.op == Icmp && matches!(i.cc, ULT | UGE) && k.is_power_of_two() && k > i32::MAX as u64 { Some(k.trailing_zeros()) } else { None } }
+    fn high_test(&self, i: &Ins) -> Option<u32> { let k = self.konst(i.b)? as u64; if i.op == Icmp && matches!(i.cc, ULT | UGE) && k.is_power_of_two() && k > i32::MAX as u64 && k != RAISE as u64 { Some(k.trailing_zeros()) } else { None } }
     fn by_const(&self, i: &Ins) -> Option<i64> { self.konst(i.b).filter(|&k| matches!(i.op, Div | Rem) && k.unsigned_abs() > 1 && k != i64::MIN) }
 
     /// Calls GO with each value the instruction of V reads from a register.
     fn reads(&self, v: V, go: &mut impl FnMut(V)) {
         let i = self.i(v);
         let mut one = |x: V| {
-            if x == NO || self.konst(x) == Some(UNTAG) { return }
+            if x == NO || self.konst(x) == Some(RAISE) { return }
             if self.folded[x as usize] { return self.reads(x, go) }
             go(x)
         };
@@ -118,7 +121,7 @@ impl Gen {
             Add if self.is_pin(i.a) && self.imm(&i, i.b).is_some() => {}
             Sym | Func | Const | Param => {}
             Call | CallInd | Tail => {
-                for &x in self.f.args(i.args) { if !self.made(x) { one(x) } }
+                for &x in self.f.args(i.args) { if x != NO && !self.made(x) { one(x) } }
                 if i.a != NO && !self.made(i.a) { one(i.a) }
             }
             _ => { one(i.a); if i.b != NO && self.imm(&i, i.b).is_none() && self.high_test(&i).is_none() && self.by_const(&i).is_none() { one(i.b) } }
@@ -128,16 +131,20 @@ impl Gen {
     /// Marks the forms that become part of the one instruction that reads them: a test in its branch, a load in its operation.
     fn fold(&mut self) {
         let mut place = vec![(NO, 0u32); self.f.ins.len()];
-        let (mut acts, mut at) = (Vec::new(), Vec::new());
+        let (mut acts, mut at, mut writes) = (Vec::new(), Vec::new(), Vec::new());
         for k in 0..self.f.order.len() {
             let b = self.f.order[k];
             let body = std::mem::take(&mut self.f.blocks[b as usize].body);
             acts.clear();
-            let mut n = 0u32;
+            writes.clear();
+            let (mut n, mut m) = (0u32, 0u32);
             for (j, &v) in body.iter().enumerate() {
                 place[v as usize] = (b, j as u32);
                 acts.push(n);
+                writes.push(m);
                 let i = self.i(v);
+                // The machine's state and the roots are apart from every block.
+                m += (i.op == Store && i.a != NO && !self.is_pin(i.a) || i.calls()) as u32;
                 n += (i.op == Store || i.calls() || i.op == SetPin) as u32;
             }
             at.clear();
@@ -150,17 +157,22 @@ impl Gen {
                 let load = |x: V| near(x).filter(|&j| self.i(x).op == Load && self.i(x).size == 8 && quiet(j));
                 let mut go = [NO; 1];
                 match i.op {
-                    Brif if near(i.a).is_some() && matches!(self.i(i.a).op, Icmp | Fcmp) => go[0] = i.a,
+                    Brif if near(i.a).is_some() && matches!(self.i(i.a).op, Icmp | Fcmp | Over) => go[0] = i.a,
                     Icmp if self.konst(i.b) == Some(0) && matches!(i.cc, EQ | NE) && near(i.a).is_some() && self.i(i.a).op == And => go[0] = i.a,
                     Icmp if self.high_test(&i).is_none() => if load(i.a).is_some() && (self.imm(&i, i.b).is_some() || self.konst(i.b).is_none()) { go[0] = i.a } else if load(i.b).is_some() { go[0] = i.b },
                     And if self.folded[body[j] as usize] && load(i.a).is_some() && self.konst(i.b).is_some_and(|k| (0..1 << 31).contains(&k)) => go[0] = i.a,
-                    Add | Sub | And | Or | Xor | Mul => if load(i.b).is_some() { go[0] = i.b } else if i.op != Sub && load(i.a).is_some() && self.konst(i.b).is_none() {
+                    Add | Sub | AddV | And | Or | Xor | Mul => if load(i.b).is_some() { go[0] = i.b } else if i.op != Sub && load(i.a).is_some() && self.konst(i.b).is_none() {
                         let m = &mut self.f.ins[body[j] as usize];
                         (m.a, m.b) = (i.b, i.a);
                         go[0] = i.a
                     },
                     ToF if load(i.a).is_some() => go[0] = i.a,
-                    Store if near(i.c).is_some() && self.i(i.c).op == ToI => go[0] = i.c,
+                    // The code of the block that is the first operand: called through that block, once the operand is in its place.
+                    CallInd | Tail if i.conv == Conv::Tail && i.args.0 < i.args.1 && near(i.a).is_some_and(|k| {
+                        let l = self.i(i.a);
+                        l.op == Load && l.size == 8 && l.b == NO && l.a == self.f.pool[i.args.0 as usize] && !self.made(l.a) && writes[j] == writes[k]
+                    }) => go[0] = i.a,
+                    Store if i.size == 8 && near(i.c).is_some() && self.i(i.c).op == ToI => go[0] = i.c,
                     _ => {}
                 }
                 for x in go { if x != NO { self.folded[x as usize] = true; at[place[x as usize].1 as usize] = e } }
@@ -245,9 +257,9 @@ impl Gen {
     fn wish(&mut self, v: V) {
         let i = self.i(v);
         match i.op {
-            Call | CallInd | Tail => for k in 0..(i.args.1 - i.args.0).min(ARGS.len() as u32) { let x = self.f.pool[(i.args.0 + k) as usize]; self.hint[x as usize] = ARGS[k as usize] },
+            Call | CallInd | Tail => for k in 0..(i.args.1 - i.args.0).min(ARGS.len() as u32) { let x = self.f.pool[(i.args.0 + k) as usize]; if x != NO { self.hint[x as usize] = ARGS[k as usize] } },
             Ret if i.a != NO && !self.float(i.a) => self.hint[i.a as usize] = RAX,
-            Add | Sub | Mul | And | Or | Xor | Shl | Shr | Sar | Neg if self.hint[v as usize] != NONE => self.hint[i.a as usize] = self.hint[v as usize],
+            Add | Sub | AddV | SubV | Mul | And | Or | Xor | Shl | Shr | Sar | Neg if self.hint[v as usize] != NONE => self.hint[i.a as usize] = self.hint[v as usize],
             _ => {}
         }
         if matches!(i.op, Shl | Shr | Sar) && self.konst(i.b).is_none() { self.hint[i.b as usize] = RCX }
@@ -315,7 +327,7 @@ impl Gen {
 
     /// The register that holds V, which it is loaded into if need be.
     fn get(&mut self, v: V) -> u8 {
-        if self.konst(v) == Some(UNTAG) { return TAG }
+        if self.konst(v) == Some(RAISE) { return UP }
         let mut r = self.reg[v as usize];
         if r == NONE {
             r = self.grab(self.float(v), self.hint[v as usize]);
@@ -367,7 +379,7 @@ impl Gen {
     /// The register for what V gives; with A free, that one, so that the instruction works in place.
     fn give(&mut self, v: V, a: u8) -> u8 {
         let float = self.float(v);
-        let r = if a != NONE && a != TAG && self.val[a as usize] == NO && (a >= 16) == float { a } else { self.grab(float, self.hint[v as usize]) };
+        let r = if a != NONE && a != UP && self.val[a as usize] == NO && (a >= 16) == float { a } else { self.grab(float, self.hint[v as usize]) };
         self.busy |= 1 << r;
         self.put(v, r);
         self.saved[v as usize] = false;
@@ -466,6 +478,7 @@ impl Gen {
         (self.uses, self.head) = (reads, heads);
         self.code.runs.push((self.code.bytes.len() as u32, 0));
         self.start.push(self.code.bytes.len() as u32);
+        self.shifted = (NO, 0);
         self.here = b;
         self.off = self.f.pins.as_ref().map_or(0, |p| p[b]);
         self.busy = 0;
@@ -539,7 +552,7 @@ impl Gen {
             (Loc::Slot(_), Loc::Slot(_)) => { self.mov(Loc::Reg(HOP), s); self.mov(d, Loc::Reg(HOP)) }
             (Loc::Reg(r), Loc::Made(v)) if r < 16 => self.make(r, v),
             (Loc::Slot(at), Loc::Made(v)) => match self.konst(v) {
-                Some(UNTAG) => self.mov(d, Loc::Reg(TAG)),
+                Some(RAISE) => self.mov(d, Loc::Reg(UP)),
                 Some(k) if i32::try_from(k).is_ok() => { let m = Rm::Mem(self.slot_mem(at)); self.enc(0, true, &[0xc7], 0, m, false); self.word(k as i32) }
                 _ => self.by_rax(d, v),
             },
@@ -561,9 +574,9 @@ impl Gen {
     }
     fn big(&mut self, d: u8, k: i64) { self.byte(0x48 | d >> 3); self.byte(0xb8 | d & 7); self.code.bytes.extend(k.to_le_bytes()) }
     fn int(&mut self, d: u8, k: i64) {
-        if k == 0 { self.enc(0, false, &[0x33], d, Rm::Reg(d), false) }
+        if k == 0 && !self.flags { self.enc(0, false, &[0x33], d, Rm::Reg(d), false) }
         else if let Some(m) = Self::held_at(k) { self.enc(0, true, &[0x8b], d, Rm::Mem(m), false) }
-        else if k == UNTAG { self.mov(Loc::Reg(d), Loc::Reg(TAG)) }
+        else if k == RAISE { self.mov(Loc::Reg(d), Loc::Reg(UP)) }
         else if u32::try_from(k).is_ok() { if d >= 8 { self.byte(0x41) } self.byte(0xb8 | d & 7); self.word(k as i32) }
         else if i32::try_from(k).is_ok() { self.enc(0, true, &[0xc7], 0, Rm::Reg(d), false); self.word(k as i32) }
         else if let Ok(disp) = i32::try_from(k.wrapping_sub(self.state).wrapping_sub(BIAS)) { self.lea(d, Mem { base: STATE, index: NONE, scale: 0, disp }) }
@@ -598,14 +611,14 @@ impl Gen {
         let i = self.i(v);
         match i.op {
             Add if self.is_pin(i.a) && let Some(k) = self.imm(&i, i.b) => { let d = self.give(v, NONE); self.lea(d, Mem { base: PIN, index: NONE, scale: 0, disp: (k as i64 - self.off) as i32 }) }
-            Add | Sub | And | Or | Xor | Mul => self.two(v, i),
+            Add | Sub | And | Or | Xor | Mul | AddV | SubV => { self.two(v, i); self.flags = matches!(i.op, AddV | SubV) }
             Shl | Shr | Sar => {
                 let n = match i.op { Shl => 4, Shr => 5, _ => 7 };
                 if let Some(k) = self.imm(&i, i.b) {
                     let a = self.get(i.a);
                     self.done(v);
                     let d = self.give(v, a);
-                    if n == 4 && k == 1 { if d == a { self.alu(0, true, Rm::Reg(d), Rm::Reg(d)) } else { self.lea(d, Mem { base: a, index: a, scale: 0, disp: 0 }) } } else { self.mov(Loc::Reg(d), Loc::Reg(a)); self.shift(n, d, k as u8) }
+                    if n == 4 && k == 1 { if d == a { self.alu(0, true, Rm::Reg(d), Rm::Reg(d)) } else { self.lea(d, Mem { base: a, index: a, scale: 0, disp: 0 }) } } else { self.mov(Loc::Reg(d), Loc::Reg(a)); self.shift(n, d, k as u8); if k & 63 != 0 { self.shifted = (v, self.code.bytes.len()) } }
                 } else {
                     self.take(RCX);
                     let a = self.get(i.a);
@@ -675,6 +688,8 @@ impl Gen {
                 for at in [done, low, high] { self.land(at) }
             }
             Demote | Promote => { let x = self.get(i.a); self.done(v); let d = self.give(v, x); self.enc(if i.op == Demote { 0xf2 } else { 0xf3 }, false, &[0x0f, 0x5a], d, Rm::Reg(x), false) }
+            Floor => { let x = self.get(i.a); self.done(v); let d = self.give(v, x); self.enc(0x66, false, &[0x0f, 0x3a, 0x0b], d, Rm::Reg(x), false); self.byte(9) }
+            Sqrt => { let x = self.get(i.a); self.done(v); let d = self.give(v, x); self.enc(0xf2, false, &[0x0f, 0x51], d, Rm::Reg(x), false) }
             Load => {
                 let m = Rm::Mem(self.address(&i));
                 self.done(v);
@@ -703,10 +718,11 @@ impl Gen {
             Tail => {
                 let to = if self.i(i.a).op == Func { Some(self.i(i.a).imm as u32) } else { None };
                 let mut moves = self.operands(&i);
-                if to.is_none() { let a = self.home(i.a); moves.push((Loc::Reg(RAX), a)) }
+                let through = to.is_none() && self.folded[i.a as usize];
+                if to.is_none() && !through { let a = self.home(i.a); moves.push((Loc::Reg(RAX), a)) }
                 self.done(v);
                 self.moves(moves);
-                return Ok(Some(End::Tail(to)))
+                return Ok(Some(if through { End::TailAt(self.i(i.a).imm as i32) } else { End::Tail(to) }))
             }
             Ret => {
                 if i.a != NO { let a = self.home(i.a); self.mov(Loc::Reg(RAX), a) }
@@ -715,6 +731,8 @@ impl Gen {
             }
             Jump => return Ok(Some(End::Jump)),
             Brif => {
+                self.flags = false;
+                if self.i(i.a).op == Over { self.done(v); return Ok(Some(End::Branch(Cond::One(self.i(i.a).cc)))) }
                 if self.folded[i.a as usize] { return Ok(Some(End::Branch(self.test(i.a, v)))) }
                 let a = self.get(i.a);
                 self.done(v);
@@ -722,7 +740,7 @@ impl Gen {
                 return Ok(Some(End::Branch(Cond::One(NE))))
             }
             Trap => { self.byte(0x0f); self.byte(0x0b); return Ok(Some(End::Stop)) }
-            Param | Const | Sym | Func | Same => return Err(format!("qs: {:?} in a block", i.op)),
+            Param | Const | Sym | Func | Same | Over => return Err(format!("qs: {:?} in a block", i.op)),
         }
         // A result nobody reads.
         if self.reg[v as usize] != NONE && self.next(v) == NEVER { self.drop_reg(self.reg[v as usize]) }
@@ -747,23 +765,23 @@ impl Gen {
             }
             return
         }
-        if i.op == Add && self.konst(i.b) == Some(-UNTAG) {
+        if i.op == Add && self.konst(i.b) == Some(-RAISE) {
             let a = self.get(i.a);
             self.done(v);
             let d = self.give(v, a);
             self.mov(Loc::Reg(d), Loc::Reg(a));
-            return self.alu(5, true, Rm::Reg(d), Rm::Reg(TAG))
+            return self.alu(5, true, Rm::Reg(d), Rm::Reg(UP))
         }
         let mut y = self.second(&i, i.b);
         let mut a = self.get(i.a);
         self.done(v);
-        let dead = |g: &Gen, r: u8| r != TAG && g.val[r as usize] == NO;
+        let dead = |g: &Gen, r: u8| r != UP && g.val[r as usize] == NO;
         if i.op == Mul && let Rm::Imm(k) = y {
             let d = self.give(v, a);
             if let Ok(k) = i8::try_from(k) { self.enc(0, true, &[0x6b], d, Rm::Reg(a), false); self.byte(k as u8) } else { self.enc(0, true, &[0x69], d, Rm::Reg(a), false); self.word(k) }
             return
         }
-        if i.op != Sub && !dead(self, a) && let Rm::Reg(r) = y && dead(self, r) { (a, y) = (r, Rm::Reg(a)) }
+        if !matches!(i.op, Sub | SubV) && !dead(self, a) && let Rm::Reg(r) = y && dead(self, r) { (a, y) = (r, Rm::Reg(a)) }
         let wish = self.hint[v as usize];
         let better = wish != NONE && wish != a && self.allowed >> wish & 1 == 1 && self.val[wish as usize] == NO && self.busy >> wish & 1 == 0;
         if i.op == Add && !matches!(y, Rm::Mem(_)) && (better || !dead(self, a)) {
@@ -775,7 +793,7 @@ impl Gen {
         self.mov(Loc::Reg(d), Loc::Reg(a));
         match (i.op, y) {
             (Mul, _) => self.enc(0, true, &[0x0f, 0xaf], d, y, false),
-            _ => self.alu(match i.op { Add => 0, Or => 1, And => 4, Sub => 5, _ => 6 }, true, Rm::Reg(d), y),
+            _ => self.alu(match i.op { Add | AddV => 0, Or => 1, And => 4, Sub | SubV => 5, _ => 6 }, true, Rm::Reg(d), y),
         }
     }
 
@@ -801,7 +819,7 @@ impl Gen {
             let a = self.get(i.a);
             self.done(owner);
             let mut r = a;
-            if self.val[a as usize] != NO || a == TAG { r = self.grab(false, NONE); self.mov(Loc::Reg(r), Loc::Reg(a)) }
+            if self.val[a as usize] != NO || a == UP { r = self.grab(false, NONE); self.mov(Loc::Reg(r), Loc::Reg(a)) }
             self.shift(5, r, k as u8);
             return Cond::One(if i.cc == ULT { EQ } else { NE })
         }
@@ -823,19 +841,23 @@ impl Gen {
         let x = if matches!(y, Rm::Mem(_)) { Rm::Reg(self.get(i.a)) } else { self.second(&i, i.a) };
         self.done(owner);
         let wide = !(self.low(i.a) && self.low(i.b));
-        match (x, y) { (Rm::Reg(r), Rm::Imm(0)) => self.enc(0, wide, &[0x85], r, x, false), _ => self.alu(7, wide || matches!(x, Rm::Mem(_)) || matches!(y, Rm::Mem(_)), x, y) }
+        match (x, y) {
+            // A shift has set the flags already.
+            (Rm::Reg(_), Rm::Imm(0)) if matches!(i.cc, EQ | NE) && self.shifted == (i.a, self.code.bytes.len()) => {}
+            (Rm::Reg(r), Rm::Imm(0)) => self.enc(0, wide, &[0x85], r, x, false), _ => self.alu(7, wide || matches!(x, Rm::Mem(_)) || matches!(y, Rm::Mem(_)), x, y) }
         Cond::One(i.cc)
     }
 
     /// The moves that bring the operands of a call where the called function finds them.
     fn operands(&mut self, i: &Ins) -> Vec<(Loc, Loc)> {
-        (i.args.0..i.args.1).enumerate().map(|(k, x)| { let from = self.home(self.f.pool[x as usize]); (Loc::Reg(if k < ARGS.len() { ARGS[k] } else { 16 + (k - ARGS.len()) as u8 }), from) }).collect()
+        (i.args.0..i.args.1).enumerate().filter_map(|(k, x)| { let v = self.f.pool[x as usize]; if v == NO { None } else { Some((Loc::Reg(if k < ARGS.len() { ARGS[k] } else { 16 + (k - ARGS.len()) as u8 }), self.home(v))) } }).collect()
     }
 
     fn call(&mut self, v: V, i: Ins, b: usize) {
         let mut moves = self.operands(&i);
         let name = if i.op == Call { Some(i.imm as u32) } else if self.i(i.a).op == Func { Some(self.i(i.a).imm as u32) } else { None };
-        if name.is_none() { let a = self.home(i.a); moves.push((Loc::Reg(RAX), a)) }
+        let through = name.is_none() && self.folded[i.a as usize];
+        if name.is_none() && !through { let a = self.home(i.a); moves.push((Loc::Reg(RAX), a)) }
         self.done(v);
         let keep = match i.conv { Conv::Keep => INTS, Conv::Host => HOST_KEEPS, Conv::Tail => 0 };
         for r in 0..32 {
@@ -849,7 +871,7 @@ impl Gen {
         }
         for m in &moves { if let Loc::Reg(r) = m.0 { self.clobbered |= 1 << r } }
         self.moves(moves);
-        match name { Some(name) => { self.byte(0xe8); self.near(name) } None => { self.byte(0xff); self.byte(0xd0) } }
+        match name { Some(name) => { self.byte(0xe8); self.near(name) } None if through => self.enc(0, false, &[0xff], 2, Rm::Mem(Mem { base: ARGS[0], index: NONE, scale: 0, disp: self.i(i.a).imm as i32 }), false), None => { self.byte(0xff); self.byte(0xd0) } }
         for r in 0..32 { if keep >> r & 1 == 0 { self.drop_reg(r) } }
         if i.conv != Conv::Keep { self.clobbered = !0; self.need[b] = true }
         if self.next(v) != NEVER { self.put(v, RAX); self.saved[v as usize] = false }
@@ -902,7 +924,7 @@ impl Gen {
             if rem { if let Ok(d) = i32::try_from(d) { self.enc(0, true, &[0x69], RAX, Rm::Reg(RDX), false); self.word(d) } else { self.int(RAX, d); self.enc(0, true, &[0x0f, 0xaf], RAX, Rm::Reg(RDX), false) } }
             q = if rem { RAX } else { RDX };
         }
-        let to = if !rem { q } else { let to = if self.val[n as usize] == NO && n != TAG { n } else { self.grab(false, NONE) }; self.mov(Loc::Reg(to), Loc::Reg(n)); self.alu(5, true, Rm::Reg(to), Rm::Reg(q)); to };
+        let to = if !rem { q } else { let to = if self.val[n as usize] == NO && n != UP { n } else { self.grab(false, NONE) }; self.mov(Loc::Reg(to), Loc::Reg(n)); self.alu(5, true, Rm::Reg(to), Rm::Reg(q)); to };
         self.put(v, to);
         self.saved[v as usize] = false;
     }
@@ -943,7 +965,7 @@ impl Gen {
             if !changed { break }
         }
         let frame = if self.f.conv == Conv::Tail { self.slots as i32 * 8 + 8 * (self.slots as i32 + 1 & 1) } else { (self.slots as i32 * 8 + 15) & !15 };
-        let saves: Vec<u8> = match self.f.conv { Conv::Tail => vec![], Conv::Host => vec![3, RBP, 12, STATE, TAG], Conv::Keep => ORDER.into_iter().filter(|&r| r < 16 && (self.clobbered >> r & 1 == 1 || r == RBP && !leaf)).collect() };
+        let saves: Vec<u8> = match self.f.conv { Conv::Tail => vec![], Conv::Host => vec![3, RBP, 12, STATE, UP], Conv::Keep => ORDER.into_iter().filter(|&r| r < 16 && (self.clobbered >> r & 1 == 1 || r == RBP && !leaf)).collect() };
         let mut parts = Vec::with_capacity(4 * order.len());
         let bit = |g: &mut Gen, go: &mut dyn FnMut(&mut Gen)| { let from = g.code.bytes.len() as u32; go(g); Part::Code(from, g.code.bytes.len() as u32) };
         let push = |g: &mut Gen, r: u8| { if r >= 8 { g.byte(0x41) } g.byte(0x50 | r & 7) };
@@ -951,7 +973,7 @@ impl Gen {
         let (conv, state) = (self.f.conv, self.state);
         parts.push(bit(&mut self, &mut |g| {
             for &r in &saves { push(g, r) }
-            if conv == Conv::Host { g.big(STATE, state + BIAS); g.big(TAG, UNTAG) }
+            if conv == Conv::Host { g.big(STATE, state + BIAS); g.big(UP, RAISE) }
             // Its callers do not keep the stack aligned: where it was is kept above the frame.
             if conv == Conv::Keep && !leaf { g.mov(Loc::Reg(RBP), Loc::Reg(RSP)); g.alu(4, true, Rm::Reg(RSP), Rm::Imm(-16)); g.alu(5, true, Rm::Reg(RSP), Rm::Imm(frame + 16)); g.mov(Loc::Slot(frame as u32 / 8), Loc::Reg(RBP)) }
             else if framed[order[0] as usize] && frame > 0 { g.alu(5, true, Rm::Reg(RSP), Rm::Imm(frame)) }
@@ -994,12 +1016,12 @@ impl Gen {
                     parts.push(Part::Jump(ALWAYS, to[on]))
                 }
                 End::Stop => {}
-                End::Return | End::Tail(_) => {
+                End::Return | End::Tail(_) | End::TailAt(_) => {
                     let end = &ends[turn[t]];
                     parts.push(bit(&mut self, &mut |g| {
                         if conv == Conv::Keep && !leaf { g.mov(Loc::Reg(RSP), Loc::Slot(frame as u32 / 8)) } else if framed[b] && frame > 0 { g.alu(0, true, Rm::Reg(RSP), Rm::Imm(frame)) }
                         for &r in saves.iter().rev() { pop(g, r) }
-                        match end { End::Tail(Some(name)) => { g.byte(0xe9); g.near(*name) } End::Tail(None) => { g.byte(0xff); g.byte(0xe0) } _ => g.byte(0xc3) }
+                        match end { End::Tail(Some(name)) => { g.byte(0xe9); g.near(*name) } End::Tail(None) => { g.byte(0xff); g.byte(0xe0) } End::TailAt(disp) => g.enc(0, false, &[0xff], 4, Rm::Mem(Mem { base: ARGS[0], index: NONE, scale: 0, disp: *disp }), false), _ => g.byte(0xc3) }
                     }))
                 }
             }
