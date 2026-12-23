@@ -1,0 +1,7 @@
+(data (Box (made box)) (Box (item int) (spare int)))
+(define (box n) (-> (int) (new Box))
+  (let ((v (%alloc 2))) (begin (%store v 0 n) (%store v 1 n) v)))
+(define (choose a b)
+  (if a (box 1)
+      (let ((fresh (box 2))) (if b fresh (box 3)))))
+(%store (choose #f #f) 0 7)
