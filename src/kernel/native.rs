@@ -367,14 +367,13 @@ pub const OPS_FINGERPRINT: u64 = {
 };
 
 /// The header words of an image.
-fn head(span: &Span) -> Option<[u64; HEAD / 8]> {
-    let b = span.read(0, HEAD).ok().filter(|b| b.starts_with(MAGIC))?;
-    Some(std::array::from_fn(|i| u64::from_le_bytes(b.as_chunks().0[i])))
+fn head(span: &Span) -> Result<[u64; HEAD / 8], String> {
+    let b = span.read(0, HEAD).ok().filter(|b| b.starts_with(MAGIC)).ok_or("not a native image")?;
+    Ok(std::array::from_fn(|i| u64::from_le_bytes(b.as_chunks().0[i])))
 }
 
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
-fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
-    let head = head(span).ok_or("not a native image")?;
+fn map_in(span: &Span, head: [u64; HEAD / 8], runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
     let word = |i: usize| head[i];
     let (table, code_len, statics_len) = (word(1), word(2), word(3));
     if word(4) != OPS_FINGERPRINT {
@@ -410,10 +409,11 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
 
 #[inline(never)]
 fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
-    let base = head(&span).map(|h| h[5]).filter(|b| HOST_BASES.contains(b));
+    let head = head(&span)?;
+    let base = Some(head[5]).filter(|b| HOST_BASES.contains(b));
     HOST.set(base.unwrap_or(0));
     let mut m = Mem::at(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
-    let code = map_in(&span, Some(&mut m))?;
+    let code = map_in(&span, head, Some(&mut m))?;
     APPLY1.set(code.entry(1));
     MEM.set(&m);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
@@ -426,7 +426,7 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
 /// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
 pub fn link(path: &str) -> Result<W, String> {
     let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
-    let code = std::mem::ManuallyDrop::new(map_in(&span, None)?);
+    let code = std::mem::ManuallyDrop::new(map_in(&span, head(&span)?, None)?);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
     Ok(W(main()))
 }
