@@ -532,7 +532,7 @@
       (match b ((If c a o) (match c ((Name y) (if (if (%eq? y (bind-name (%car bs))) (only-tests? (bind-value (%car bs))) #f) (If (bind-value (%car bs)) a o) b)) (else b))) (else b))
       b))
 (define (only-tests? e)
-  (match e ((Lit _) #t) ((If c a o) (if (only-tests? c) (if (only-tests? a) (only-tests? o) #f) #f)) ((Op op es) (if (mem? op (quote (%kindeq %lt %le %eq))) (all? atom-expr? es) #f)) (else #f)))
+  (match e ((Lit _) #t) ((If c a o) (if (only-tests? c) (if (only-tests? a) (only-tests? o) #f) #f)) ((Op op es) (if (%eq? op (quote %kindeq)) (all? atom-expr? es) #f)) (else #f)))
 (define (atom-expr? e) (match e ((Name _) #t) ((Lit _) #t) (else #f)))
 (define (in-turn ts) (if (pair? ts) (if (pair? (%cdr ts)) (list (quote let) (list (list (quote %turn) (%car ts))) (in-turn (%cdr ts))) (%car ts)) (quote (quote ()))))
 (define (given-names open t)
