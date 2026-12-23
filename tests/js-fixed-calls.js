@@ -14,6 +14,17 @@ function late(a) { return "late " + a; }
 function made(a) { }
 function keep() { return function (a) { return one(a); }; }
 out.push(one(1), one(), one(1, 2), none(), none(1), two(1, 2), two(1), three(1, 2, 3), three(1), self(), count(1, 2), twice(1), up(5));
+function checkRows() {
+  return [none(), one(7), two(3, 4), three(1, 2, 3)].join();
+}
+if (checkRows() !== "none,8,3/4,1,2,3") throw Error("initial call rows");
+Object.defineProperty(globalThis, "two", { writable: true });
+globalThis.three = () => "three";
+none = () => "zero";
+Object.defineProperty(globalThis, "two", { value: () => "two" });
+if (checkRows() !== "zero,8,two,three") throw Error("call row replacement");
+two = () => "again";
+if (checkRows() !== "zero,8,again,three") throw Error("repeated replacement");
 out.push(one.call(null, 4), [1, 2].map(one).join(), new made(1) instanceof made, one.length, one.name, typeof made(1));
 var f = keep(); out.push(f(1)); one = other; out.push(one(2), f(2), typeof one);
 out.push(swap(swap = other)); out.push(swap(3));
