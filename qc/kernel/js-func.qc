@@ -272,7 +272,7 @@
         ((if gen async #f) (quote agen)) (gen (quote gen)) (async (quote async))
         (method (quote method)) (else (quote normal))))
 (define (sym-or-none t) (-> (Tree) (or sym nil)) (if (sym? t) t (quote ())))
-(define (set-src f src) (-> (JSObject (or sym nil)) JSObject) (if (%null? src) f (begin (def-data f SRC-KEY src 0) f)))
+(define (set-src f src) (-> (JSObject (or sym nil)) JSObject) (if (%null? src) f (begin (add-data f SRC-KEY src 0) f)))
 (define (make-function kind maker name nparams mark src)
   (let* ((cb (SelfCell (quote ()) (quote ()))) (rm (realm-here mark)) (run (maker cb))
          (f (mkfn-raw rm (if (%eq? kind (quote async-arrow)) (quote arrow) (case kind ((async agen gen) (quote method)) (else kind))) (if (%eq? mark (quote primary)) run (realm-run rm run)) name nparams)))
