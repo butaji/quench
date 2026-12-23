@@ -361,7 +361,6 @@
          (let ((r (guarded (fn () (mod-eval-all (%load rec 17) (%load rec 3) (%cons rec up))))))
            (if (%eq? (%car r) OK) (mod-start rec (%cdr r)) (mod-fail rec (why-of r))))))
 (define (mod-fail rec err) (begin (set-state! rec (quote errored)) (set-err! rec err) (js-throw err)))
-(changes mod-mark-up rec)
 (define (mod-mark-up rec st)
   (if (%null? st) 0
       (let ((m (%car st))) (begin (if (%null? (%load m 15)) (set-root! m rec) 0) (if (%eq? m rec) 0 (mod-mark-up rec (%cdr st)))))))

@@ -21,7 +21,9 @@
       r))
 
 (define (same? a b) (%eq (%addr a) (%addr b)))
-(data (Shape (made shape-node)) (Shape (count int) (key ShapeKey) (slot int) (flags int) (parent Shape) (next (seq Shape)) (dict (or Dict nil)) (weak (or block nil)) (pair (or Getset nil))))
+(data (Shape (made shape-node)) (Shape (count int) (key ShapeKey) (slot int) (flags int) (parent Shape) (next (seq Shape)) (dict (or Dict nil)) (weak (or WeakTab nil)) (pair (or Getset nil))))
+(data (WeakBody (made wt-blank)) (WeakBody (mode int) (rest items (or WeakItem nil))))
+(data (WeakTab (made wt-of)) (WeakTab (body WeakBody) (used int)))
 (data (Dict (made new-dict)) (Dict (keys Keys) (vals Vals) (used int) (far (or Avl nil)) (from int)))
 (data (Keys (made keys-block)) (Keys (rest keys (or DictKey nil))))
 (data (Vals (made vals-block)) (Vals (rest vals (or DictItem nil))))

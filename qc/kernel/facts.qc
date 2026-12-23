@@ -35,10 +35,6 @@
          (%store fx WALKS (%alloc 0)) (%store fx DOORS (%alloc 0)) (%store fx PASSED (arr 0 (quote ()))) (%store fx GROWN (quote ())) (%store fx REPEATS (quote ()))
          (%store fx CALLS (quote ())) (%store fx LEANS (arr 0 (quote ()))) fx)))
 
-(data (FEdit list) ((Done = done) (v list)) ((Failed = mix-error) (why list)) ((Set = set) (at int) (v (or int sym list block)) (then (-> (int) FEdit))) ((SetAt = set-at) (at int) (i int) (v (or int sym list block)) (then (-> (int) FEdit))) ((HmAt = hm-at) (at int) (key (or int sym list)) (v (or int sym list block)) (then (-> (int) FEdit))))
-(define (put! f v) (shift k (Set f v k)))
-(define (put-at! f i v) (shift k (SetAt f i v k)))
-(define (hm-put-at! f x v) (shift k (HmAt f x v k)))
 (define (enq fx u) (if (%eq (%load (%load fx INQ) u) 1) 0 (begin (put-at! INQ u 1) (put! Q (%cons u (%load fx Q))))))
 (define (subscribed? id u xs)
   (if (%null? xs) 0
