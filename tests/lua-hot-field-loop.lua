@@ -42,5 +42,12 @@ o=mk(0) assert(many(o,2000)==2000 and o.k2000==2000 and o.k901==901)
 local function two(o,n) for i=1,n do o.x=o.x+1 o.y=o.y+o.x%7 end return o.x,o.y end
 for k=1,60 do two(mk(0),200) end
 a,b=two(mk(0),5000) local w=1 for i=1,5000 do w=w+i%7 end assert(a==5000 and b==w)
+-- A write at a place that is known only while running, and a write through a second name of the same table.
+local function at(o,k,n) for i=1,n do o.x=o.x+1 o[k]=o.y+1 end return o.x,o.y end
+for k=1,60 do at(mk(0),"y",200) end
+a,b=at(mk(0),"x",1000) assert(a==2 and b==1)
+local function both(o,p,n) for i=1,n do o.x=o.x+1 p.x=p.x+o.x o.y=o.x end return o.x,o.y end
+for k=1,60 do both(mk(0),mk(0),200) end
+o=mk(1) a,b=both(o,o,10) assert(a==3070 and b==3070)
 print("field loop ok")
 end main()
