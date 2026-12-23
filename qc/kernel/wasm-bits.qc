@@ -1,0 +1,18 @@
+(define (sign-wrap v bits) (let ((s (%sub 64 bits))) (%shr (%shl v s) s)))
+(define (cont? c) (%eq (%and c 192) 128))
+(define (utf8-size s p n)
+  (let ((c (%symbyte s p)) (left (%sub n p)))
+    (cond ((%lt c 128) 1)
+          ((%lt c 194) 0)
+          ((%lt c 224) (if (%lt left 2) 0 (if (cont? (%symbyte s (%add p 1))) 2 0)))
+          ((%lt c 240)
+           (if (%lt left 3) 0
+               (let ((d (%symbyte s (%add p 1))))
+                 (if (if (within? d (if (%eq c 224) 160 128) (if (%eq c 237) 159 191)) (cont? (%symbyte s (%add p 2))) 0) 3 0))))
+          ((%lt c 245)
+           (if (%lt left 4) 0
+               (let ((d (%symbyte s (%add p 1))))
+                 (if (if (within? d (if (%eq c 240) 144 128) (if (%eq c 244) 143 191)) (if (cont? (%symbyte s (%add p 2))) (cont? (%symbyte s (%add p 3))) 0) 0) 4 0))))
+          (else 0))))
+(define (utf8? s) (utf8-from s 0 (%byte-len s)))
+(define (utf8-from s p n) (if (%lt p n) (let ((k (utf8-size s p n))) (if (%eq k 0) #f (utf8-from s (%add p k) n))) #t))
