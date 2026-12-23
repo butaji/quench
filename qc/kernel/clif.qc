@@ -443,7 +443,7 @@
 (sig call-made (-> (PCx Expr (or sym int) (seq Expr)) int))
 (define (call-made cx f fv es)
     (if (%eq? (direct-code cx f (len es)) (name-at cx LOOP-NAME))
-        (loop-again cx (list fv) es)
+        (loop-again cx (list (name-at cx CUR-SELF)) es)
         (let ((as (end-args cx (list fv) es (quote ()))))
           (let ((code (call-code cx f fv (len as))))
             (begin (frame-leave! cx) (at! cx (quote call))
