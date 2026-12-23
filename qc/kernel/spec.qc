@@ -13,8 +13,6 @@
 (define R-LIFTS 14) (define R-TOPC 15) (define R-XN 17) (define R-CONST-KEYS 18) (define R-CONSTS 19)
 (define R-CENSUS 5) (define R-SUBS 6) (define R-INLINES 7) (define R-SHAPES 8) (define R-RESULTS 9) (define R-FIELDS 20) (define R-READERS 21) (define R-UNITS 22) (define R-WAITING 23)
 (define R-AGAIN 24) (define R-READER 25) (define R-VARKIN 26) (define R-LAMKIN 27) (define R-RESKIN 28) (define R-NKINS 29) (define R-KINS 30) (define R-OPKIND 31) (define R-DONE 32) (define R-BLOCKS 33) (define R-NBLOCKS 16) (define R-AGREE 34) (define R-LINE 35) (define R-PRE 36) (define R-LINES 37) (define R-MOVED 38) (define R-PAIRS 39)
-(define (digit n) (%symbytes (list1 (%add 48 n))))
-(define (num->sym n) (if (%lt n 10) (digit n) (%symcat (num->sym (%div n 10)) (digit (%rem n 10)))))
 (define (fresh st base) (begin (ask! (list (quote tick))) (%symcat base (%symcat (%load st R-PRE) (num->sym (%load st R-NCTR))))))
 (define (ctor-prefix x base)
   (if (%eq (%symbyte x 0) 61) (let ((k (%find x (quote %) 1))) (if (%lt k 1) (%symcat x (quote %)) (%slice x 0 (%add k 1)))) base))
