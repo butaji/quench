@@ -62,6 +62,7 @@
 (sig cblock (-> ((seq Tree) Scope) (-> (Env) Completion)))
 (sig cstmt (-> (Tree Scope) (-> (Env) Completion)))
 (sig cstmt-l (-> (Tree Scope (seq sym)) (-> (Env) Completion)))
+(sig cstmt-lined (-> (Tree Scope (seq sym) Tree) (-> (Env) Completion)))
 (sig cx-pattern (-> (Tree Scope sym) (-> (Env JSValue) any)))
 (sig cx-const (-> (JSValue) (-> (Env) JSValue)))
 (sig has-own? (-> (JSObject JSKey) Truth))
