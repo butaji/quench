@@ -71,7 +71,7 @@
   (begin (ask! (list (quote shapes) ds main (table-room (%cons ds main)))) (new-kin st)
          (each (fn (d) (escapes st (caddr d))) ds) (escapes st main) (kin-all st ds main)
          (settle st (%cons (list 0 (quote ()) main) ds)) (each (fn (d) (shape-of st (caddr d))) ds) (shape-of st main)
-         (%cons (map (fn (d) (result-def st d)) ds) (leaf st main (quote none)))))
+         (let ((to (leaf st main (quote none)))) (%cons (by-reach (map (fn (d) (result-def st d)) ds) to) to))))
 (define (result-def st d)
   (let ((ps (map (fn (p) (leaf-param st p)) (cadr d)))) (list (%car d) (map (fn (p) (%car p)) ps) (unpacked st ps (caddr d) (hm-or (%load st R-RESULTS) (%car d) (quote none))))))
 (define (leaf-param st p)
