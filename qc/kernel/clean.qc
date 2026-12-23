@@ -36,7 +36,6 @@
 (define (placed m x)
   (let ((e (if (sym? x) (names-get m x) 0)))
     (if (pair? e) (if (%eq (caddr e) 1) (cadr e) x) x)))
-(define (made-of e) (%cdr e))
 
 (define SHAPES 0) (define RESULTS 1) (define FIELDS 2) (define READERS 3) (define DEFS 4) (define WAITING 5) (define AGAIN 6) (define READER 7)
 (define VARKIN 8) (define LAMKIN 9) (define RESKIN 10) (define NKINS 11) (define OUT 12) (define MADE 13)
@@ -96,7 +95,6 @@
       (let ((c (kin cx h))) (begin (note-read cx (kin-key c)) (result-shape cx c)))))
 (define (kin-block n) (let ((c (%alloc 6))) (begin (%store c 0 0) (%store c 1 (quote ())) (%store c 2 0) (%store c 3 (quote ())) (%store c 4 (quote never)) (%store c 5 n) c)))
 
-(define (new-kins cx) (begin (%store cx VARKIN (hm-new CENSUS-SLOTS)) (%store cx LAMKIN (hm-new 4096)) (%store cx RESKIN (hm-new 4096)) (%store cx NKINS 0) (%store cx OUT (new-kin cx))))
 (define (new-kin cx) (let ((n (%add (%load cx NKINS) 1))) (begin (%store cx NKINS n) (kin-block n))))
 (define (root c) (let ((up (%load c 0))) (if (block? up) (let ((r (root up))) (begin (%store c 0 r) r)) c)))
 (define (kin-key c) (if (block? c) (%load (root c) 5) 1))
