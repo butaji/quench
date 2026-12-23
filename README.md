@@ -70,6 +70,7 @@ target/both app.js
 | ------- | ------------ |
 | `qx build [--with-js] [OUT]` | Write the Lua binary or include the JS image too |
 | `qx check [WORD...]` | Run the checks, all QC programs in [qc/qx/check/](qc/qx/check) (`law`, `lua-suite`, `test262`, ...) |
+| `qx check random lua\|js [COUNT] [SEED]` | Run random programs through the interpreter and P1, and shrink the first one that prints otherwise |
 | `qx qc FILE [ARGS]` | Run a QC program |
 | `qx kq-lua FILE` / `qx kq-js FILE` | Run Lua or JavaScript on the kernel |
 | `qx kq-p1 FILE` | P1: specialize the Lua interpreter to a program |
