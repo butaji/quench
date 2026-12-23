@@ -59,7 +59,7 @@ impl Comp<'_> {
             (Some(form @ ("fn" | "let" | "if" | "quote" | "reset" | "shift")), _) => Err(format!("malformed {form}")),
             (Some(op), args) if op.starts_with('%') => {
                 let i = super::ops::find(op).ok_or_else(|| format!("unknown op {op}"))?;
-                let arity = OPS[i].1;
+                let arity = super::ops::ARITY[i];
                 if arity != args.len() { return Err(format!("{op} takes {arity} operands, got {}", args.len())) }
                 Ok(N::Op(i, self.terms(args)?))
             }
@@ -129,7 +129,7 @@ fn op(p: &Prog, m: &Mem, i: usize, at: *mut W, n: usize) -> Result<W, String> {
     loop {
         let mut v = [W::NIL; 3];
         v[..n].copy_from_slice(unsafe { std::slice::from_raw_parts(at, n) });
-        let r = OPS[i].2(m, &v[..n]);
+        let r = OPS[i].1(m, &v[..n]);
         if FAILED.get() { FAILED.set(false); return Err(ERR.with(|e| e.borrow_mut().take()).unwrap_or_default()) }
         match r { Ok(w) => return Ok(w), Err(Fault::Error(e)) => return Err(e), Err(Fault::Refill(b)) => refill(p, m, b)? }
     }

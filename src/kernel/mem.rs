@@ -2,8 +2,11 @@ use std::cell::RefCell;
 
 const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
 
-pub const fn layout(name: &str) -> u64 {
-    let (src, key) = (LAYOUT.as_bytes(), name.as_bytes());
+pub const fn layout(name: &str) -> u64 { word_of(LAYOUT, name) }
+
+/// The number right after "(NAME " in the QC source SRC.
+pub const fn word_of(src: &str, name: &str) -> u64 {
+    let (src, key) = (src.as_bytes(), name.as_bytes());
     let mut i = 0;
     'scan: while i + key.len() + 2 < src.len() {
         if src[i] == b'(' && src[i + key.len() + 1] == b' ' {
@@ -18,7 +21,7 @@ pub const fn layout(name: &str) -> u64 {
         }
         i += 1;
     }
-    panic!("layout.qc does not bind a name the VM core reads")
+    panic!("a QC table does not bind a name the VM core reads")
 }
 
 pub const TAG_SHIFT: u32 = layout("TAG-SHIFT") as u32;
@@ -63,6 +66,7 @@ pub const S_GCS: usize = layout("S-GCS") as usize;
 pub const S_IN_REFILL: usize = layout("S-IN-REFILL") as usize;
 pub const S_QUIET: usize = layout("S-QUIET") as usize;
 pub const S_OVERFLOW: usize = layout("S-OVERFLOW") as usize;
+pub const S_SECOND: usize = layout("S-SECOND") as usize;
 pub const S_ALLOCATED: usize = layout("S-ALLOCATED") as usize;
 const S_STATICS: usize = layout("S-STATICS") as usize;
 pub(super) const STATE_WORDS: usize = layout("STATE-WORDS") as usize;
@@ -137,16 +141,16 @@ impl Mem {
     pub fn at(statics: u64) -> Mem {
         let part = |k: u64| if statics == 0 { 0 } else { statics + k * APART };
         let (statics, regs) = (map_at(statics, STATIC_RESERVE), map_at(part(1), REGS_RESERVE));
-        let bytes = layout("HEAP-RESERVE").min(1 << (63 - room().leading_zeros()));
+        let bytes = const { layout("HEAP-RESERVE") }.min(1 << (63 - room().leading_zeros()));
         let (heap, lines, marks) = (map_at(part(2), bytes + BLOCK_BYTES), map_at(part(3), bytes >> LINE_SHIFT), map_at(part(4), bytes / 2));
         let lo = (heap as u64).next_multiple_of(BLOCK_BYTES);
         let maps = [(heap, (bytes + BLOCK_BYTES) as usize), (lines, (bytes >> LINE_SHIFT) as usize), (statics, STATIC_RESERVE as usize), (regs, REGS_RESERVE as usize), (marks, (bytes / 2) as usize)];
         let mut m = Mem { state: statics.cast(), statics: statics.cast(), maps, strs: Default::default(), pairs: Default::default(), kinds: [W::NIL; 7] };
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
-        for (s, v) in [("S-CURSOR", lo), ("S-LIMIT", lo + BLOCK_BYTES), ("S-HEAP-LO", lo), ("S-FRONTIER", lo + BLOCK_BYTES), ("S-HEAP-HI", lo + bytes),
-            ("S-LINES", lines as u64), ("S-REGS-LO", regs as u64 + 16), ("S-REGS-TOP", regs as u64 + 24), ("S-MARKS", marks as u64), ("S-EPOCH", 1),
-            ("S-SCAN", lo + BLOCK_BYTES), ("S-BUDGET", layout("MIN-BUDGET")), ("S-SPENT", BLOCK_BYTES), ("S-IN-REFILL", 0), ("S-STATICS", statics as u64 + STATE_WORDS as u64 * WORD)] {
-            m.set_st(layout(s) as usize, W::uint(v));
+        for (s, v) in [(const { layout("S-CURSOR") }, lo), (const { layout("S-LIMIT") }, lo + BLOCK_BYTES), (const { layout("S-HEAP-LO") }, lo), (const { layout("S-FRONTIER") }, lo + BLOCK_BYTES), (const { layout("S-HEAP-HI") }, lo + bytes),
+            (const { layout("S-LINES") }, lines as u64), (const { layout("S-REGS-LO") }, regs as u64 + 16), (const { layout("S-REGS-TOP") }, regs as u64 + 24), (const { layout("S-MARKS") }, marks as u64), (const { layout("S-EPOCH") }, 1),
+            (const { layout("S-SCAN") }, lo + BLOCK_BYTES), (const { layout("S-BUDGET") }, const { layout("MIN-BUDGET") }), (const { layout("S-SPENT") }, BLOCK_BYTES), (const { layout("S-IN-REFILL") }, 0), (const { layout("S-STATICS") }, statics as u64 + STATE_WORDS as u64 * WORD)] {
+            m.set_st(s as usize, W::uint(v));
         }
         unsafe { *(regs as *mut u64) = W::uint(0).0; *(regs as *mut u64).add(1) = W::uint(0).0 }
         m.set_st(S_REFILL, W::NIL);
@@ -169,7 +173,7 @@ impl Mem {
         *self.strs.borrow_mut().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
     }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
-    pub fn keep_str(&self, w: W) { self.strs.borrow_mut().insert(str_bytes(w).to_vec(), w); }
+    pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec(), w); }
 
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
     pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }
@@ -207,15 +211,11 @@ impl Mem {
 
     pub fn static_from(&self, at: u64) { self.set_st(S_STATICS, W::uint(at)) }
 
-    pub fn statics_bytes(&self, from: u64) -> Vec<u8> {
-        unsafe { std::slice::from_raw_parts(from as *const u8, (self.static_next() - from) as usize) }.to_vec()
-    }
-
     /// The memory a program has made: its state and statics, its heap up to the frontier and the marks of that heap's lines.
     pub fn made(&self) -> [(u64, usize); 3] {
         let at = |s: usize| self.st(s).payload();
-        let (lo, end) = (at(S_HEAP_LO), at(layout("S-FRONTIER") as usize));
-        [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(layout("S-LINES") as usize), ((end - lo) >> LINE_SHIFT) as usize)]
+        let (lo, end) = (at(S_HEAP_LO), at(const { layout("S-FRONTIER") } as usize));
+        [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(const { layout("S-LINES") } as usize), ((end - lo) >> LINE_SHIFT) as usize)]
     }
 
     /// Maps what `made` gave, as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end.

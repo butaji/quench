@@ -114,11 +114,6 @@ pub fn result(m: &Mem, a: &[W]) -> Result<W, Fault> {
     v.ok_or("no such job")?.map_or_else(|t| m.alloc_str(t.as_bytes()), |n| m.mk_int(n))
 }
 
-pub fn pack(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let programs: Vec<(String, Vec<String>)> = items(a[2]).into_iter().map(|p| { let kv = items(p); (text(kv[0]), kv[1..].iter().map(|&x| text(x)).collect()) }).collect();
-    super::image::pack(&arg(a, 0), &arg(a, 1), &programs).map_or_else(|e| m.alloc_str(e.as_bytes()), |()| Ok(W::ZERO))
-}
-
 /// Runs TERM, with each (%sys-kept N) in it replaced by what slot N keeps, on a tier, and keeps the value it gives in SLOT.
 pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let slot = slot(m, a[2], "%sys-eval")?;
@@ -148,6 +143,14 @@ fn keep(slot: usize, v: String) {
 }
 
 pub fn value(m: &Mem, a: &[W]) -> Result<W, Fault> { Ok(heap_read(m, kept(slot(m, a[0], "%sys-value")?).as_bytes(), true)?.first().copied().unwrap_or(W::NIL)) }
+
+/// Keeps in a slot the next text that a program asks this compiler with, if there is one.
+pub fn asked(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let (mut from, mut n, mut b) = (std::io::stdin().lock(), [0; 8], Vec::new());
+    let whole = from.read_exact(&mut n).is_ok() && { b.resize(usize::from_le_bytes(n), 0); from.read_exact(&mut b).is_ok() };
+    keep(slot(m, a[0], "%sys-asked")?, String::from_utf8(b).unwrap_or_default());
+    Ok(yes(whole))
+}
 
 pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
     use std::io::Write;
