@@ -1,3 +1,5 @@
+(data (Mag (made mag-room)) (Mag (rest limbs int)))
+(data (BigInt (made big-block)) (BigInt (tag (lits bigint)) (sign int) (mag Mag)))
 (define BIG-BITS 23) (define BIG-BASE 8388608) (define BIG-MASK 8388607) (define BIG-HALF 4194304) (define BIG-BASE-F 8388608.0)
 
 (define (big? v)
