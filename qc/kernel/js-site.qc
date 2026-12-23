@@ -73,7 +73,7 @@
 (define (site-absent-in? n p k) (-> (Site JSObject JSKey) Truth)
   (if (if (dict? p) (dict-absent? n p k) (if (site-ready? n p k) (%eq (%load n SITE-READ) ABSENT) #f)) (site-absent? n p k) #f))
 (define (site-learn c o k x)
-  (let ((r (obj-set o k x o)))
+  (let ((r (if (plain-named? o) (begin (add-named o k x) #t) (obj-set o k x o))))
     (begin (if (dict? o) 0 (begin (site-put-grown c (%load o T-SHAPE)) (site-put-room c (shape-slot-of (%load o T-SHAPE) k)))) r)))
 (define (site-grown o t n x) (if (%null? t) #f (begin (slot-put (slots-room o n) n x) (obj-shape-put o t) #t)))
 (define (site-add c o k x)
