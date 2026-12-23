@@ -191,7 +191,7 @@ fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) ->
 
 fn decode(out: &Value) -> Result<Lowered, String> {
     let parts = items(out);
-    if let Some(Value::Sym(s)) = parts.first() && s.as_str() == "clif-error" {
+    if let Some(Value::Sym(s)) = parts.first() && s.as_ref() == "clif-error" {
         return Err(format!("clif: {}", super::text(out)));
     }
     let [data, codes, syms, unit, exports @ ..] = parts.as_slice() else { return Err(format!("clif: {}", super::text(out))) };

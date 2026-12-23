@@ -41,7 +41,7 @@
 (define (callee-rec e sc)
   (match e
     ((Name n) (name-rec n sc))
-    ((Index _ k _) (match k ((Str bs) (%cons (quote field) (%symbytes bs))) (else NO-NAME)))
+    ((Index _ k _) (match k ((Str t) (%cons (quote field) t)) (else NO-NAME)))
     ((Method _ n _ _) (%cons (quote method) n))
     (else NO-NAME)))
 (define (site-desc s) (let ((d (%cdr s))) (if (pair? d) (desc-of (%car d) (%cdr d)) EMPTY)))
@@ -276,8 +276,8 @@
 (define (cx-index of key line sc)
   (let ((o (operand of sc)) (d (site-at line of sc)))
     (match key
-      ((Str bs)
-       (let ((k (const-str (%symbytes bs) sc)) (c (key-cache)) (h (as-reader o)))
+      ((Str t)
+       (let ((k (const-str t sc)) (c (key-cache)) (h (as-reader o)))
          (fn (env) (field-get c (h env) k d))))
       (else
        (let ((k (operand key sc)))
@@ -300,7 +300,7 @@
     (else (quote ()))))
 (define (lit-of e sc)
   (match e
-    ((Str bs) (list1 (const-str (%symbytes bs) sc)))
+    ((Str t) (list1 (const-str t sc)))
     ((Const k) (case k ((vararg) (quote ())) ((true) (list1 #t)) ((false) (list1 #f)) (else (list1 (quote ())))))
     (else (quote ()))))
 (define (lit-for op e sc) (if (if (plain? sc) (case op ((== ~=) #t) (else #f)) #f) (lit-of e sc) (quote ())))
@@ -368,11 +368,11 @@
       (match (%car fs)
         ((Field key _)
          (match key
-           ((Str bs) (let ((k (%symbytes bs))) (if (mem? k seen) #f (record-fields? (%cdr fs) (%cons k seen)))))
+           ((Str t) (if (mem? t seen) #f (record-fields? (%cdr fs) (%cons t seen))))
            (else #f))))))
 (define (record-keys fs sc)
   (if (%null? fs) (quote ())
-      (let ((k (match (%car fs) ((Field key _) (match key ((Str bs) (%symbytes bs)) (else (quote ""))))))) (%cons (const-str k sc) (record-keys (%cdr fs) sc)))))
+      (let ((k (match (%car fs) ((Field key _) (match key ((Str t) t) (else (quote ""))))))) (%cons (const-str k sc) (record-keys (%cdr fs) sc)))))
 (define (record-values fs) (if (%null? fs) (quote ()) (%cons (match (%car fs) ((Field _ v) v)) (record-values (%cdr fs)))))
 (define (cx-record fs sc)
   (let ((ks (record-keys fs sc)) (vs (cx-list (record-values fs) sc cx-one)) (c (key-cache)))
@@ -437,7 +437,7 @@
 (define (cx e sc)
   (match e
     ((Name n) (cx-var n sc))
-    ((Str bs) (cx-const (const-str (%symbytes bs) sc)))
+    ((Str t) (cx-const (const-str t sc)))
     ((Num _ v) (cx-const v))
     ((Const k) (case k ((true) (cx-const #t)) ((false) (cx-const #f)) ((vararg) (cx-first (cxm e sc))) (else (cx-const (quote ())))))
     ((Table is fs) (cx-table (exprs-in is) (match fs ((Fields xs) xs)) sc))

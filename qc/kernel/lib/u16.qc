@@ -192,6 +192,8 @@
 (define (u16-join s)
   (let ((n (if (str-ascii? s) 0 (u16-split-pairs s 0 0))))
     (if (%eq n 0) s (tbuild (join-push s 0 (quote ()))))))
+(define (text-all xs sep) (u16-join (tjoin xs sep)))
+(define (text-rep s n) (u16-join (trep s n EMPTY HDR-SIZE-MASK)))
 (define (join-push s i acc)
   (let ((c (%symbyte s i)))
     (cond ((%lt c 0) acc)
