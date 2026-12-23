@@ -2,10 +2,7 @@
 (define NL (%symbytes (quote (10)))) (define EMPTY (%symbytes (quote ())))
 (define (tab-text) (%symbytes (quote (9)))) (define (space-text) (%symbytes (quote (32))))
 
-(define (not-null? v) (if (%null? v) #f #t))
-(define (table? v) (%eq? (%kind v) (quote ptr)))
 (define (finite-num? a) (if (fnan? a) #f (if (finf? a) #f #t)))
-(define (kid e i) (if (pair? e) (if (%eq? i 0) (%car e) (kid (%cdr e) (%sub i 1))) (quote ())))
 (define (kids e i) (let ((k (kid e i))) (if (pair? k) k (quote ()))))
 (define (box v) (let ((b (%alloc 1))) (%store b 0 v) b))
 (define (args-list n a b c more)

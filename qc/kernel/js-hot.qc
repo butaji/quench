@@ -34,7 +34,7 @@
           (else (shell (quote ())))))))
 (sig hot-pace (-> ((or ScopeItem nil) bool (or Pace nil)) (or Pace nil)))
 (define (hot-pace hot open? p)
-  (if (%null? hot) (quote ()) (match hot ((Heated heat) (if (%null? heat) (quote ()) (pace-in heat (if open? (pace-new) p)))) (else (quote ())))))
+  (if (%null? hot) (quote ()) (match hot ((Heated heat) (if (%null? heat) (quote ()) (pace-in heat (if open? (Pace (quote ())) p)))) (else (quote ())))))
 (sig loop-body (-> ((or Tree nil) Scope) (-> (Env) Completion)))
 (define (loop-body s sc)
   (let ((b (cstmt-opt s sc)) (hot (heated sc)))

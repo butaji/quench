@@ -120,9 +120,9 @@
      (if (%eq? (%car x) OK) (wrong st line (%symcat (say (list "no failure from " kind ": ")) text))
          (let ((k (kind-of (%cdr x))) (why (reason (%cdr x))))
            (case kind
-             ((assert_trap assert_exhaustion) (if (if (%eq? k (quote trap)) (starts-with? why text) #f) (good st) (wrong st line (say (list "trapped with '" why "', not '" text "'")))))
+             ((assert_trap assert_exhaustion) (if (if (%eq? k (quote trap)) (starts? text why) #f) (good st) (wrong st line (say (list "trapped with '" why "', not '" text "'")))))
              ((assert_exception) (if (%eq? k (quote throw)) (good st) (wrong st line (%symcat "no exception but " why))))
-             ((assert_unlinkable) (if (if (%eq? k (quote link)) (starts-with? why text) #f) (good st) (wrong st line (say (list "stopped with '" why "', not '" text "'")))))
+             ((assert_unlinkable) (if (if (%eq? k (quote link)) (starts? text why) #f) (good st) (wrong st line (say (list "stopped with '" why "', not '" text "'")))))
              (else (if (%eq? k (quote bad)) (good st) (wrong st line (%symcat "accepted, then: " why))))))))))
 (sig script-run (-> (sym (seq WCommand) Hot) Script))
 (define (script-run file cs h)

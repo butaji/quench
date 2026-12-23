@@ -74,7 +74,7 @@
     (cond ((%lt 1114111 v) (bad-at s p "invalid code point"))
           ((xdigit? c) (escaped-point s (%add p 1) (%add (%mul v 16) (xvalue c))))
           ((if (%eq c 95) (if (xdigit? (byte s (%sub p 1))) (xdigit? (byte s (%add p 1))) 0) 0) (escaped-point s (%add p 1) v))
-          ((%eq c 125) (if (within? v 55296 57343) (bad-at s p "invalid code point") (%cons (%symbytes (utf8-of v)) (%add p 1))))
+          ((%eq c 125) (if (within? v 55296 57343) (bad-at s p "invalid code point") (%cons (%symbytes (utf8-bytes v)) (%add p 1))))
           (else (bad-at s p "invalid escape")))))
 
 (define (spaced s p e x)

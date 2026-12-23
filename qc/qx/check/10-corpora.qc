@@ -12,9 +12,10 @@
         (Corpus (quote lua54) (quote tests/lua54/testes/) (quote lua) (quote .lua) (WantRight) (quote (run)) (quote ()) "_port = true; _soft = true;" (quote all.lua))
         (Corpus (quote wasm) (quote tests/wasm/) (quote wasm) (quote .wast) (WantRight) (quote (run plain)) (quote ()) (quote ()) (quote ()))))
 
-(define (CORE) (quote (qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/read.qc qc/kernel/maps.qc qc/kernel/term.qc qc/kernel/words.qc qc/kernel/facts.qc qc/kernel/slow.qc qc/kernel/surface.qc)))
-(define (LUA) (app (CORE) (quote (qc/kernel/lua qc/kernel/lang.qc qc/kernel/lib/ qc/qx/lua-main.qc qc/kernel/syntax/core.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc qc/kernel/syntax/lua.qc qc/kernel/clif qc/kernel/heap.qc qc/kernel/shape.qc qc/kernel/layout.qc))))
-(define (OFFLINE-READS) (app (CORE) (app (group-files (quote specializer)) (app (group-files (quote mix)) (quote (qc/kernel/agree-run.qc qc/kernel/agree-shape.qc qc/kernel/agree.qc qc/kernel/eval.qc qc/kernel/tagged.qc qc/kernel/typed.qc))))))
+(define (FILES g) (files-in (%sys-read (quote qc/files.qc)) g))
+(define (CORE) (app (FILES (quote rules)) (quote (qc/kernel/surface.qc qc/files.qc))))
+(define (LUA) (app (CORE) (app (concat-map FILES (quote (lua lua-parser printer))) (quote (qc/kernel/lua qc/kernel/lang.qc qc/kernel/lib/ qc/qx/lua-main.qc qc/kernel/heap.qc qc/kernel/shape.qc qc/kernel/layout.qc)))))
+(define (OFFLINE-READS) (app (CORE) (app (FILES (quote agree)) (quote (qc/kernel/eval.qc qc/kernel/tagged.qc qc/kernel/typed.qc)))))
 (sig program-reads (-> ((seq sym)) (seq sym)))
 (define (program-reads ws) (map source-of (keep (fn (l) (pair? l)) (split-lines (bytes (out-of (run-one (app (list (qx) (quote show) (quote sources)) ws))))))))
 (sig source-of (-> ((seq int)) sym))
@@ -46,7 +47,7 @@
   (match row
     ((Corpus _ dir lang pick _ _ _ _ skip)
      (if (%eq? (%kind pick) (quote sym))
-         (map (fn (f) (%symcat dir f)) (keep (fn (f) (if (suffix? pick f) (not (%eq? f skip)) #f)) (%sys-list dir)))
+         (map (fn (f) (%symcat dir f)) (keep (fn (f) (if (ends? pick f) (not (%eq? f skip)) #f)) (%sys-list dir)))
          (map (fn (s) (cat (list dir s "." lang))) pick)))))
 (define (expected-file f)
   (let ((bs (bytes f)))

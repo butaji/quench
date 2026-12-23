@@ -41,7 +41,7 @@
   (match m
     ((WModule mod _ _ _ _ _ _ _ _ text)
      (let* ((r (rd-new text)) (id (%load o O-TYPE)) (n (len (type-params (type-row (%load mod M-TYPES) id)))))
-       (begin (rd-go r (%car at)) (%store r R-END (%cdr at)) (warmed h o n (func-body mod r id)))))))
+       (begin (%store r 0 (%car at)) (%store r R-END (%cdr at)) (warmed h o n (func-body mod r id)))))))
 (sig instantiate (-> (WModule (seq Ext) Hot) Inst))
 (define (instantiate m xs h)
   (match m

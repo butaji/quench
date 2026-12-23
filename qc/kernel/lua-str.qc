@@ -176,7 +176,7 @@
           ((Replaced at n acc chg) (list2 (if chg (tbuild (tpush-range s at len acc)) s) n))))))
 (define (repl-arg xs this)
   (let ((v (nth xs 2)))
-    (if (if (str? v) #t (if (num? v) #t (if (table? v) #t (fn? v)))) v
+    (if (if (str? v) #t (if (num? v) #t (if (block? v) #t (fn? v)))) v
         (want-error xs 2 "string.gsub" "string/function/table" this))))
 (define (gsub-loop prog s repl anchor len maxn src last n acc chg)
   (if (not (< n maxn)) (Replaced src n acc chg) (gsub-step prog s repl anchor len maxn src last n acc chg)))
@@ -210,7 +210,7 @@
 (define (value-text v) (cond ((int? v) (int-text v)) ((str? v) v) (else EMPTY)))
 (define (gsub-value s a e raw repl acc)
   (let* ((vals (match-values s a e raw))
-         (v (if (table? repl) (index repl (first vals)) (first (lib-call repl (quote ()) vals)))))
+         (v (if (block? repl) (index repl (first vals)) (first (lib-call repl (quote ()) vals)))))
     (if (if (%null? v) #t (%eq? v #f)) (Kept) (Put (gsub-text v acc)))))
 (define (gsub-text v acc)
   (cond ((str? v) (tpush v acc))

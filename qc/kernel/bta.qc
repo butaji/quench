@@ -34,7 +34,6 @@
 (define (force-site fx s)
   (if (set-bit fx s FORCED)
       (begin (force fx (rd fx (%load (%load fx AVS) A1) s)) (force fx (rd fx (%load (%load fx AVS) A2) s)) (if (bit? fx s BLK) (upd fx A1 s DYN) 0)) 0))
-(define (av-eq a b) (if (%eq (%car a) (%car b)) (if (equal? (cadr a) (cadr b)) (if (equal? (caddr a) (caddr b)) (%eq (cadddr a) (cadddr b)) 0) 0) 0))
 (define (av-in? a b)
   (if (if (%lt (%car b) (%car a)) 1 (%lt (cadddr a) (cadddr b))) 0
       (if (covered? (cadr a) (cadr b)) (covered? (caddr a) (caddr b)) 0)))
@@ -235,11 +234,10 @@
 (define (note-why fx c f as) (if (%eq (%load (%load fx NUMS) EXTERN) 0) 0 (whys! (%cons (list (unit-name fx (%load (%load (%load fx COLS) ENCL) c)) (if (dyn? f) (quote D) (map (fn (u) (unit-name fx u)) (cadr f))) (map av-bt as)) (%load fx WHYS)))))
 (define (av-bt a) (if (dyn? a) (quote D) (if (%null? (caddr a)) (quote S) (quote P))))
 (define (mix-why term division)
-  (let ((r (external-analysis term (firsts division))))
+  (let ((r (external-analysis term (heads division))))
     (cval-in (%car (spec-owned (cadddr (%cdr r)) unwatched
       (fn (st) (begin (spec-rounds st (%cdr r) division 0) (%cons (list (quote quote) (list (quote calls) (rev (%load (%car r) WHYS)) (quote lifts) (rev (%load st R-LIFTS)))) (quote ())))))))))
 (define (cval-in t) (if (pair? t) (item t 1) (quote ())))
-(define (firsts ps) (map (fn (d) (%car d)) ps))
 (define (extern-top? fx l) (if (%eq (%load (%load fx NUMS) EXTERN) 0) 0 (%eq? (%kind (bta-top fx l)) (quote sym))))
 (define (all-dyn-av? fx as) (if (%null? as) 1 (if (if (dyn? (%car as)) 1 (block-av? fx (%car as))) (all-dyn-av? fx (%cdr as)) 0)))
 (define (block-av? fx a) (if (if (%null? (cadr a)) (%null? (caddr a)) #t) 0 (all? (fn (s) (bit? fx s BLK)) (caddr a))))

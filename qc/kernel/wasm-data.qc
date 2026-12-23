@@ -23,7 +23,6 @@
 (define OK (quote ok))
 (sig raises (-> () Answer))
 (sig raise-with (-> (Thrown) never))
-(define (raise-with x) (shift k (%cons (quote error) x)))
 (sig trap (-> (sym) never))
 (define (trap msg) (raise-with (%cons (quote trap) msg)))
 (define (guarded thunk) (%seg-mark (%seg-ask) (fn (u) (%cons OK (thunk)))))
