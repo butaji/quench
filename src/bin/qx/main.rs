@@ -26,17 +26,24 @@ fn main() {
     }
 }
 
-/// qx runs its driver as an image named by the driver's text; the first run of a new driver walks it once, and the walked driver checks and builds that image.
+/// qx runs its driver as an image named by the driver's text and the printer that printed it. A new printer's image is built by an image of the same driver text; only a new driver text is walked once, and the walked driver checks and builds its image.
 fn drive(args: Vec<String>) -> Result<(), String> {
     let files = ql::kernel::files("driver")?;
     let texts = files.iter().map(|f| source(f)).collect::<Result<Vec<_>, String>>()?;
-    let name = format!("driver.{:016x}.img", ql::kernel::native::host_key(&texts.concat())?);
-    let image = format!("{}/target/qx-image/{name}", args[1]);
+    let same = format!("driver.{:016x}.", std::hash::BuildHasher::hash_one(&ql::kernel::Fixed::default(), &texts));
+    let (dir, name) = (format!("{}/target/qx-image", args[1]), format!("{same}{:016x}.img", ql::kernel::native::host_key(&texts.concat())?));
+    let image = format!("{dir}/{name}");
     if !std::path::Path::new(&image).exists() {
-        ql::kernel::sys::set_args(&[args[0].clone(), args[1].clone(), "seed".into(), name]);
-        let forms = files.iter().zip(&texts).map(|(f, t)| read(t.as_bytes()).map_err(|e| format!("{f}: {e}"))).collect::<Result<Vec<_>, String>>()?.concat();
-        let expansion = format!("((fn (expand) (expand (quote {}))) {})", write(&list(forms)), source(SURFACE)?);
-        done(run_source(write(&run_source(expansion.as_bytes())?).as_bytes())?)?;
+        let seed = vec![args[0].clone(), args[1].clone(), "seed".into(), name];
+        match std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).find(|n| n.starts_with(&same) && n.ends_with(".img")) {
+            Some(older) => done(ql::kernel::native::run_file(&format!("{dir}/{older}"), seed)?)?,
+            None => {
+                ql::kernel::sys::set_args(&seed);
+                let forms = files.iter().zip(&texts).map(|(f, t)| read(t.as_bytes()).map_err(|e| format!("{f}: {e}"))).collect::<Result<Vec<_>, String>>()?.concat();
+                let expansion = format!("((fn (expand) (expand (quote {}))) {})", write(&list(forms)), source(SURFACE)?);
+                done(run_source(write(&run_source(expansion.as_bytes())?).as_bytes())?)?
+            }
+        }
     }
     done(ql::kernel::native::run_file(&image, args)?)
 }
