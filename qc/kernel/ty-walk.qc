@@ -216,7 +216,6 @@
     (if (if (is-name? x (first-of es)) (if (pair? i) (all? (fn (v) (kept? x v)) (rest-of (rest-of es))) #f) #f) (%cons (%car i) done) done)))
 (define (kept? x e) (-> (sym Expr) truth)
   (match e ((Name _) #t) ((Op op es) (if (%eq? op (quote %cons)) (all? (fn (v) (kept? x v)) es) (not (used-in? x e)))) (else (not (used-in? x e)))))
-(define (is-name? x e) (-> (sym Expr) truth) (match e ((Name y) (%eq? x y)) (else #f)))
 (define (after-head? st x n bs b env done) (-> (State sym Expr (seq Bind) Expr Env (seq int)) truth)
   (match n
     ((Op op es)
