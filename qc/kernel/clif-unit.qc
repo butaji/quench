@@ -100,7 +100,7 @@
 (define (lower-in world term st tab img)
   (let* ((n (%add 64 (%shr (atoms-in world (atoms-in term 0)) 2)))
          (cx (printer-context st tab (quote kq.main) (case world ((open typed) 1) (else 0)) (if (pair? world) 2 (if (%eq? world (quote typed)) 1 0)) img n)))
-    (serve cx (reset (Done (lower-work cx world term n))))))
+    (ended (reset (Done (lower-work cx world term n))))))
 (define (lower-work cx world term n) (-> (PCx data data int) data)
   (let ((imports (begin (global-slot! cx) (global-slot! cx) (each (fn (x) (count! cx TOPS x 1)) (quote (main kq.apply1 kq.main))) (group-open! cx (name-at cx INIT-NAME)) (if (pair? world) world (quote ())))))
     (let ((t (begin (map (fn (i) (import! cx i)) imports) (let ((u (rename cx (expr-of term printer-op?)))) (begin (map (fn (i) (rn-pop! cx (name-in-term (kid i 0)))) imports) (prep cx (prune-top u n)))))))
