@@ -257,7 +257,7 @@ pub fn told() -> std::io::Result<u64> {
         let len = file.metadata()?.len() - *at;
         if len < PAGE as u64 { std::thread::yield_now(); return Ok(u64::from(child.0.try_wait()?.is_some())) }
         let mut span = Span { file: file.try_clone()?, at: *at, len };
-        let head = head(&span);
+        let head = head(&span).ok();
         let len = head.map_or(PAGE as u64, |h| h[10]);
         if span.len < len { return Ok(0) }
         (span.len, *at) = (len, *at + len);
