@@ -51,6 +51,7 @@
 (define (fn-key name) (let* ((t (%sys-text name)) (at (%find t "%" 1))) (if (< 0 at) (if (all-digits? t (+ at (if (%eq? (%symbyte t (+ at 1)) 110) 2 1))) (%slice t 0 at) t) t)))
 (define (all-digits? t i) (if (< i (%byte-len t)) (if (< 47 (%symbyte t i)) (if (< (%symbyte t i) 58) (all-digits? t (+ i 1)) #f) #f) #t))
 (define (items-in f d) (if (%eq? (%kind d) (quote list)) (if (%null? d) (quote ()) (%cons (f (%car d)) (items-in f (%cdr d)))) (quote ())))
+(define (texts-in d) (items-in (fn (x) (%sys-text x)) d))
 (define (part-in d i) (if (%eq? (%kind d) (quote list)) (if (%null? d) d (if (= i 0) (%car d) (part-in (%cdr d) (- i 1)))) (quote ())))
 (define (int-in d) (if (%eq? (%kind d) (quote int)) d (fail "a number was expected in what was read")))
 (define (text-in d i) (%sys-text (part-in d i)))
