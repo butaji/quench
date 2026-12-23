@@ -9,4 +9,4 @@
 (define (tab-at t x) (at-key x (tab-bucket t x)))
 (define (at-key x al) (let ((e (lookup x al))) (if e (%cdr e) (fail (list (quote missing) x)))))
 (define (tab-drop x b) (if (%null? b) (quote ()) (if (%eq? (%car (%car b)) x) (%cdr b) (%cons (%car b) (tab-drop x (%cdr b))))))
-(define (tab-put! t x v) (let ((b (tab-bucket t x))) (let ((e (lookup x b))) (if (if e (%eq? (%cdr e) v) 0) 0 (%store t (tab-slot t x) (%cons (%cons x v) (if e (tab-drop x b) b)))))))
+(define (tab-with t x v) (let ((b (tab-bucket t x))) (%cons (%cons x v) (if (%eq? (lookup x b) 0) b (tab-drop x b)))))
