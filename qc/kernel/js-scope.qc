@@ -189,7 +189,7 @@
 (define (cells-left e n) (-> (Tree int) int) (if (if (pair? e) (%lt 0 n) #f) (cells-left (%cdr e) (cells-left (%car e) (%sub n 1))) n))
 (define (leaf-names e acc)
   (if (pair? e) (if (%eq? (%car e) (quote str)) (%cons (name-of e) acc) (leaf-names-in e acc)) acc))
-(define (leaf-names-in xs acc) (if (pair? xs) (leaf-names-in (%cdr xs) (leaf-names (%car xs) acc)) acc))
+(define (leaf-names-in xs acc) (fold leaf-names acc xs))
 (define (target-names e)
   (case (tag e) ((Member) (quote ())) ((VarDecl) (declarator-names (kids e 2))) (else (leaf-names e (quote ())))))
 (define (written-names e)
@@ -203,7 +203,7 @@
 (define (writes-of e acc)
   (cond ((not (pair? e)) acc) ((%eq? (%car e) (quote str)) acc)
         (else (writes-in e (if (tree-node? e) (nm-fill acc (written-names e)) acc)))))
-(define (writes-in xs acc) (if (pair? xs) (writes-in (%cdr xs) (writes-of (%car xs) acc)) acc))
+(define (writes-in xs acc) (fold writes-of acc xs))
 (define (clear-idxs names sc2 t acc) (-> ((seq sym) Scope WordSet (seq VarRef)) (seq VarRef))
   (if (%null? names) acc
       (let ((r (resolve (%car names) sc2)))
