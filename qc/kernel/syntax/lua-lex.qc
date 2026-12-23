@@ -1,4 +1,3 @@
-(define LP (tk1 40)) (define RP (tk1 41)) (define SEMI (tk1 59)) (define COMMA (tk1 44))
 (define NIL (%symbytes (quote (110 105 108))))
 (define (keyword? c s)
   (case c
