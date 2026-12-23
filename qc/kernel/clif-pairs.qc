@@ -9,7 +9,7 @@
     ((Name x) (ends-at sizes x known))
     ((Let _ b) (ends-of sizes b (%cons e known)))
     ((If _ a o) (ends-both (ends-of sizes a known) (ends-of sizes o known)))
-    ((Op op _) (case op ((%cons) (Pairs (quote ()) #t)) ((%seg-exit) (Pairs (quote ()) #f)) (else (Other))))
+    ((Op op _) (case op ((%cons) (Pairs (quote ()) #t)) (else (Other))))
     ((Apply f es) (match f ((Name g) (if (%eq (mark-of sizes g -1) (len es)) (Pairs (list g) #f) (Other))) (else (Other))))
     (else (Other))))
 (sig ends-at (-> (Marks sym (seq Expr)) Ends))

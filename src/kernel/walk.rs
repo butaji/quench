@@ -57,7 +57,7 @@ impl Comp<'_> {
             }
             (Some("shift"), &[k, body]) if self.mem.is(k, K_STR) => { let t = self.form(&[self.sym("%seg-exit"), self.fun("%u", body)]); self.term(t) }
             (Some(form @ ("fn" | "let" | "if" | "quote" | "reset" | "shift")), _) => Err(format!("malformed {form}")),
-            (Some(op @ ("%seg-mark" | "%seg-exit")), args) => { let t = self.form(&[&[self.sym(&op[1..])], args].concat()); self.term(t) }
+            (Some(op @ ("%seg-mark" | "%seg-exit" | "%seg-run" | "%seg-bind" | "%seg-suspend" | "%seg-resume")), args) => { let t = self.form(&[&[self.sym(&op[1..])], args].concat()); self.term(t) }
             (Some(op), args) if op.starts_with('%') => {
                 let i = super::ops::find(op).ok_or_else(|| format!("unknown op {op}"))?;
                 let arity = super::ops::ARITY[i];
@@ -178,7 +178,8 @@ fn eval(p: &Prog, m: &Mem, mut n: &N, fb: *mut W, tail: bool) -> Result<W, Strin
                 let base = top(m);
                 for a in args.iter() { let v = eval(p, m, a, fb, false)?; push(m, v) }
                 let r = op(p, m, *i, base, args.len())?;
-                set_top(m, base);
+                // An op that moves the roots top itself (%regs-top!) keeps its top.
+                if top(m) == unsafe { base.add(args.len()) } { set_top(m, base) }
                 return Ok(r);
             }
             N::App(ts) => {

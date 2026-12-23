@@ -27,11 +27,11 @@ pub const fn word_of(src: &str, name: &str) -> u64 {
 /// Each name is a row of layout.qc, spelled with _ for -.
 macro_rules! layouts { ($($vis:vis $ty:ty: $($name:ident)*;)*) => { $($($vis const $name: $ty = layout(stringify!($name)) as $ty;)*)* } }
 layouts! {
-    pub u32: TAG_SHIFT HDR_MARK_SHIFT;
-    pub u64: TAG_MIN TAG_CONST TAG_INT HDR_SIZE_MASK K_BLOCK K_PAIR K_CLO K_INT64 K_STR K_KONT;
+    pub u32: TAG_SHIFT;
+    pub u64: TAG_MIN TAG_CONST TAG_INT HDR_SIZE_MASK K_BLOCK K_PAIR K_CLO K_INT64 K_STR;
     u32: HDR_SIZE_SHIFT LINE_SHIFT;
-    pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_QUIET
-        S_OVERFLOW S_SECOND S_ALLOCATED S_MARK;
+    pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_IN_REFILL S_QUIET
+        S_OVERFLOW S_SECOND S_ALLOCATED S_MARK S_SEG_CUR;
     u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
     usize: S_CURSOR S_LIMIT S_HEAP_LO S_HEAP_HI S_STATICS S_BUDGET S_FRONTIER S_LINES S_MARKS S_SCAN;
     pub(super) usize: STATE_WORDS;
@@ -196,6 +196,8 @@ impl Mem {
             at += len.next_multiple_of(crate::clif::code::PAGE) as u64;
         }
         self.set_st(S_HEAP_HI, end);
+        // The marks and segments of the process that made the image are not this one's.
+        for s in S_MARK..STATE_WORDS { self.set_st(s, W::ZERO) }
         Ok(())
     }
 
