@@ -20,7 +20,7 @@
     (if (%eq? e "")
         (let ((term (started-later (with-argv (GIVEN) (kid made 0)))))
           (begin (kept-value (%sys-eval (quote image) (list tmp term (linked-world (names-in term (quote ())) links 0) "aot.lower") 1))
-                 (let ((r (pack! out EXE (list (list "*" (list (packed EXE index (%symcat "first." lang))) tmp))))) (begin (%sys-remove tmp) (if (%eq? r 0) 0 (fail (%sys-text r)))))))
+                 (let ((r (pack! out (packed EXE index "aot.seed") (list (list "*" (list (packed EXE index (%symcat "first." lang))) tmp))))) (begin (%sys-remove tmp) (if (%eq? r 0) 0 (fail (%sys-text r)))))))
         (fail e))))
 (let* ((words (%sys-args)) (file (text-in words 2)))
   (begin (case (len words)

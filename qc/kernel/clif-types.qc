@@ -50,7 +50,7 @@
   ((EnvOpen = env-open) (n int) (then (-> (int) PEdit)))
   ((SlotsOpen = slots-open) (n int) (then (-> (int) PEdit))))
 (sig raises (-> () PEdit))
-(data LoopT (LoopOf (name sym) (ps (seq sym)) (body Expr) (args (seq Expr))) (NoLoop (n nil)))
+(data LoopT (LoopOf (name sym) (ps (seq sym)) (body Expr) (args (seq Expr))))
 (data KindT (KindOf (x sym) (kc int) (th Expr) (el Expr)) (NoKind (n nil)))
 (data FloatT (FloatIf (yes Expr) (no Expr)) (FloatNo))
 (sig float-next (-> (sym Expr) FloatT))

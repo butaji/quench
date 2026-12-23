@@ -1,5 +1,6 @@
 use crate::clif::R;
-use crate::clif::code::{FuncId, Unit};
+use crate::clif::code::{Arena, FuncId, Linked};
+use crate::clif::unit::Unit;
 use crate::kernel::{Mem, W, int, items, name, read, write};
 use cranelift_codegen::cursor::{Cursor, FuncCursor};
 use cranelift_codegen::ir::instructions::{InstructionData as Data, InstructionFormat as Format};
@@ -7,7 +8,7 @@ use cranelift_codegen::ir::{AbiParam, Block, BlockArg, BlockCall, ExtFuncData, E
 use cranelift_codegen::isa::CallConv;
 use std::collections::HashMap;
 
-pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
+fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
     use cranelift_codegen::settings::Configurable;
     let mut flags = cranelift_codegen::settings::builder();
     for (k, v) in [
@@ -22,9 +23,18 @@ pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
     cranelift_native::builder().map_err(|e| e.to_string())?.finish(cranelift_codegen::settings::Flags::new(flags)).map_err(|e| e.to_string())
 }
 
+pub type Printed = Vec<(String, FuncId, Vec<String>)>;
+
+/// The functions of UNIT, compiled and put in ARENA, where the code finds the host functions SHIMS and the addresses SYMS.
+pub fn linked(unit: W, shims: impl Iterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>, arena: &mut Arena, syms: &HashMap<String, usize>) -> R<(Printed, Linked)> {
+    let mut module = Unit::new(isa()?, shims, keep);
+    let printed = print(unit, &mut module)?;
+    Ok((printed, module.link(arena, syms)?))
+}
+
 /// UNIT is (unit (NAME FUNC LET...)...), each FUNC the form (SIG BLOCK...) or the path of a file holding it. An (at OP K) in a block says that OP of the
 /// K-th LET, or of the function itself for 0, makes the code that follows. Only a function whose text has no kept body is read.
-pub fn print(unit: W, module: &mut Unit) -> R<Vec<(String, FuncId, Vec<String>)>> {
+fn print(unit: W, module: &mut Unit) -> R<Printed> {
     let m = Mem::new();
     let funcs = match items(unit).split_first() { Some((&h, fs)) if name(h) == Some("unit") => fs.iter().map(|&f| items(f)).collect::<Vec<_>>(), _ => return Err(format!("not a unit: {}", write(unit))) };
     let ids = funcs.iter().map(|f| Ok(module.declare(sym(f[0])?))).collect::<R<Vec<_>>>()?;

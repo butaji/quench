@@ -5,7 +5,7 @@
   (let ((r (run-one (list (qx) (quote show) (quote image) (%symcat (quote x.) lang)))))
     (if (ran? r) (last-text (out-of r)) (begin (say (list (quote "no image to test: ") (err-of r))) (%exit 1)))))
 (define (tested-run lang) (list (%symcat (dir-of (qx)) (quote quench)) (tested lang)))
-(define (pack-tested!) (pack! (BIN) (%symcat (dir-of (qx)) (quote quench)) (list (list (quote "lua") (tested (quote lua))))))
+(define (pack-tested!) (pack! (BIN) (pack-seed (%symcat (dir-of (qx)) (quote quench))) (list (list (quote "lua") (tested (quote lua))))))
 (define (dir-of p)
   (let cut ((r (rev (bytes p))))
     (if (%null? r) "" (if (= (%car r) 47) (text (rev r)) (cut (%cdr r))))))

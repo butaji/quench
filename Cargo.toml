@@ -14,10 +14,15 @@ autobins = false
 name = "ql"
 path = "src/lib.rs"
 
+# A compiled program (`quench aot`) starts from this same quench without the compiler.
+[features]
+default = ["compiler"]
+compiler = ["dep:cranelift-codegen", "dep:cranelift-native"]
+
 [dependencies]
 # The one printer (src/clif): machine forms to machine code.
-cranelift-codegen = { version = "0.137", default-features = false, features = ["std", "host-arch"] }
-cranelift-native = "0.137"
+cranelift-codegen = { version = "0.137", optional = true, default-features = false, features = ["std", "host-arch"] }
+cranelift-native = { version = "0.137", optional = true }
 libc = "0.2"
 
 [[bin]]
@@ -38,6 +43,15 @@ codegen-units = 256
 incremental = true
 panic = "abort"
 debug = 0
+
+# The start of every compiled program: `cargo build --profile seed --no-default-features --bin quench`.
+[profile.seed]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+incremental = false
+strip = true
 
 # Three quarters of a clean build is this crate; at 2 it builds faster and compiles programs as fast.
 [profile.release.package.cranelift-codegen]

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""AOT binaries of the AWFY Lua programs against the C++ versions of are-we-fast-yet, on startup, peak RSS and run time.
+"""AOT binaries of the AWFY Lua programs against the C++ versions of are-we-fast-yet, on startup, peak RSS, run time and binary size.
 
     python3 bench/aot.py [--runs N] [--seconds S] [BENCH ...]
 
 Builds run in parallel, timed runs one at a time, alternating. Both sides do the same inner iterations and check their own
 result; a wrong or missing result is a failure, not a row. Startup is a run of zero iterations. A static launcher starts
-every process, because a child's peak RSS counts the image it was forked from.
+every process, because a child's peak RSS counts the image it was forked from. Size is the whole file, both sides stripped; the C++ file holds
+every benchmark, so its size for one is at most this.
 """
 import argparse, concurrent.futures as cf, pathlib, re, shutil, statistics, subprocess, sys
 
@@ -27,7 +28,7 @@ def build_c():
     shutil.copytree(ROOT / "bench/are-we-fast-yet/benchmarks/C++/src", c, dirs_exist_ok=True)
     run = (c / "run.h").read_text()  # its report divides by the iterations; a startup run has none
     (c / "run.h").write_text(run.replace("  void report_benchmark() {\n", "  void report_benchmark() {\n    if (num_iterations == 0) { return; }\n", 1))
-    sh(["clang++", "-O3", "-march=native", "-flto", "-std=c++17", "-I.", *sorted(c.glob("*.cpp")), *sorted(c.glob("memory/*.cpp")), "-o", OUT / "c-awfy"], cwd=c)
+    sh(["clang++", "-O3", "-march=native", "-flto", "-std=c++17", "-I.", *sorted(c.glob("*.cpp")), *sorted(c.glob("memory/*.cpp")), "-o", OUT / "c-awfy", "-s"], cwd=c)
     sh(["gcc", "-O2", "-static", ROOT / "bench/aot-run.c", "-o", OUT / "run"])
 
 
@@ -59,7 +60,7 @@ def main():
         c, qs = ex.submit(build_c), {n: ex.submit(build_q, n) for n in names}
         c.result()
         failed = {n: f.result() for n, f in qs.items()}
-    print(f"{'bench':<11}{'start us':>10}{'C++':>8}{'peak KB':>10}{'C++':>8}{'run ms':>10}{'C++':>9}{'speed':>8}  wins")
+    print(f"{'bench':<11}{'start us':>10}{'C++':>8}{'peak KB':>10}{'C++':>8}{'run ms':>10}{'C++':>9}{'speed':>8}{'size KB':>9}{'C++':>7}  wins")
     won = 0
     for n in names:
         if failed[n]:
@@ -82,10 +83,11 @@ def main():
         s = [statistics.median(x[i] for x in start) for i in (0, 1)]
         t = [statistics.median(x[i][0] for x in pairs) / 1e3 for i in (0, 1)]
         m = [statistics.median(x[i][1] for x in pairs) for i in (0, 1)]
-        wins = [w for w, (x, y) in {"startup": s, "memory": m, "speed": t}.items() if x < y]
-        won += len(wins) == 3
-        print(f"{n:<11}{s[0]:>10.0f}{s[1]:>8.0f}{m[0]:>10.0f}{m[1]:>8.0f}{t[0]:>10.1f}{t[1]:>9.1f}{t[1] / t[0]:>7.2f}x  {' '.join(wins) or '-'}", flush=True)
-    print(f"{won} of {len(names)} benches win on all three")
+        z = [cmd[0].stat().st_size / 1024 for cmd in (q, cpp)]
+        wins = [w for w, (x, y) in {"startup": s, "memory": m, "speed": t, "size": z}.items() if x < y]
+        won += len(wins) == 4
+        print(f"{n:<11}{s[0]:>10.0f}{s[1]:>8.0f}{m[0]:>10.0f}{m[1]:>8.0f}{t[0]:>10.1f}{t[1]:>9.1f}{t[1] / t[0]:>7.2f}x{z[0]:>9.0f}{z[1]:>7.0f}  {' '.join(wins) or '-'}", flush=True)
+    print(f"{won} of {len(names)} benches win on all four")
     return won != len(names)
 
 

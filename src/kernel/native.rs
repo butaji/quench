@@ -4,7 +4,7 @@ use std::cell::Cell;
 use super::image::Span;
 use super::mem::{layout, Fault, Mem, W};
 use super::{items, show, write};
-use crate::clif::{code, print};
+use crate::clif::code;
 
 thread_local! {
     static MEM: Cell<*const Mem> = const { Cell::new(std::ptr::null()) };
@@ -188,6 +188,7 @@ impl Placed {
 }
 
 /// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address and its code into ARENA.
+#[cfg_attr(not(feature = "compiler"), allow(unreachable_code, unused_variables))]
 fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path::PathBuf>) -> Result<Placed, String> {
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     let mut seen = std::collections::HashMap::new();
@@ -197,9 +198,10 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
         super::mem::set(table, i + 1, w);
     }
     for w in m.texts(table.payload()) { super::ops::hash(m, w); }
-    let mut module = code::Unit::new(print::isa()?, SHIMS.map(|(n, f)| (n, f as usize)), keep);
-    let printed = print::print(low.unit, &mut module)?;
-    let linked = module.link(arena, &low.syms)?;
+    #[cfg(not(feature = "compiler"))]
+    let (printed, linked) = return Err("a compiled program has no compiler".into());
+    #[cfg(feature = "compiler")]
+    let (printed, linked) = crate::clif::print::linked(low.unit, SHIMS.into_iter().map(|(n, f)| (n, f as usize)), keep, arena, &low.syms)?;
     let placed = Placed { printed, linked };
     for (i, name) in &low.codes {
         super::mem::set(table, i + 1, super::mem::header(super::mem::K_CLO, 1));
