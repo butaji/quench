@@ -5,7 +5,8 @@
          (d (told-step st (fn (d) (results st (%car d) (%cdr d))) h)))
     (short-names (with-consts st (typed-again st (clean st (whole-term d) 8) 4)))))
 (define (sure-step st f d) (let ((d2 (f d))) (if (%null? ((%load st R-AGREE) st (whole-term d) (whole-term d2))) d2 d)))
-(define (told-step st f d) (let* ((d2 (f d)) (_ ((%load st R-AGREE) st (whole-term d) (whole-term d2)))) d2))
+(define TOLD-MOST 20000)
+(define (told-step st f d) (let* ((d2 (f d)) (t (whole-term d)) (_ (if (%lt TOLD-MOST (tsize t)) (quote ()) ((%load st R-AGREE) st t (whole-term d2))))) d2))
 (define (whole-term d) (let ((fs (fn-binds-of (%car d)))) (if (%null? fs) (%cdr d) (list (quote let) fs (%cdr d)))))
 (define (typed-again st t n)
   (if (%eq n 0) t
