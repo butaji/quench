@@ -1,4 +1,3 @@
-
 use std::io::Write;
 
 use super::mem::{self, layout, Fault, K_BLOCK, K_CLO, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
@@ -113,6 +112,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-emit", |m, a| super::native::emit(m, a[0]).map_err(Fault::Error)),
     ("%sys-keep", |m, a| { m.keep_str(a[0]); Ok(a[0]) }),
     ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
+    ("%sys-call", |m, a| super::sys::call(m, a)),
     ("%clock", |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
     ("%peek", |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
     ("%word", |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
