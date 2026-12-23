@@ -65,7 +65,7 @@
 (sig cx-const (-> (JSValue) (-> (Env) JSValue)))
 (data (Routine bare) (RoutineOf (run (-> (Env (or JSObject nil) SelfCell) JSFn))))
 (data (Turn bare) (TurnOf (run (-> (Env) Completion))))
-(data (Control bare) (NoControl (v nil)))
+(data (Control bare) (ControlOf (v (or nil Env))))
 (data (Parsed bare) (ParsedOf (body (seq Tree))))
 (data (Asked bare) (AskedOf (run (-> (JSValue JSValue JSValue) (seq any)))))
 (data (Looked bare) (LookedOf (run (-> (Env) (seq any)))))
