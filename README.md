@@ -22,6 +22,18 @@ Quench runs JavaScript and Lua from definitions written in **QuenchCode (QC)**, 
 
 All three pass as laws today (`qx check law`). Done means **typed Jones optimal**: a compiled program keeps no interpreter dispatch and no boxing its types rule out. Lua and JS programs do not reach that yet.
 
+### What is proven
+
+`qx check jones-proof` proves typed Jones optimality per program, the same way for every front end. It takes the residual `mix` just made and the program's typed twin in QC, and [Lean](https://lean-lang.org) proves the theorem `Jones` of [proof/Jones.lean](proof/Jones.lean) about the two: on **every** input the twin answers, the residual gives the same answer, at a cost no higher than the twin's plus a stated slack. Cost is the count of `qc/qx/work.qc` taken along the run. A residual with a kind test, an allocation or a runtime call in its kernel cannot even be stated there.
+
+| Front end | Proven | Slack |
+| --- | --- | --- |
+| QC (`mix` of the self-interpreter `eval.qc`) | 4 of 4 | none: Jones's own criterion |
+| Lua | 4 of 4 | none for calls; for loops 4, and 8 for each 16,384 of the twin's cost (the collector's safepoint every 4096 passes) |
+| JavaScript | 1 of 4 | 1 for the loop (its answer is left in a slot); `fib`, `even-odd` and `float` are not optimal yet, and the check says what they keep |
+
+What this does not say: it is a proof for each program checked, not for all programs of a language, since `mix` itself is not verified. It is about the function that does the program's work; startup, `print` and the collector's own work are outside it, and so is the machine code the printer makes. Trusted are Lean, the semantics in `proof/Jones.lean`, and `read` and `term` in [proof/Cert.lean](proof/Cert.lean), which turn QC text into Lean terms. The rest of `Cert.lean` only guesses, and Lean refuses a wrong guess.
+
 ## Two programs
 
 - **`qx`** is the developer tool: QC goes through `mix` and the Cranelift printer to the `quench` binary. No Cargo and no tests in that path.
@@ -78,6 +90,7 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 | `qx show count [FILE]` | Count untyped places in every program, or in one. One unit is one operand of one operation in one function whose type is not proven; `qx show types FILE` lists them. `misfits` are stores and arguments outside their declared type. `live-functions` get and return values; when that number falls, a lower place count is not real |
 | `qx show call-costs FILE` | Inspect the binding-time analysis of JS or Lua before specialization. Each named entry shows its cached size, whole-call mark and parameter classes. See `whole-mark`, `kept-call?` and `ann-param` for the encoding. These are compiler estimates, not measured instruction counts. |
 | `qx check jones-lua` / `qx check jones-js` | Report excess syntax, untyped operands, work and conditionals per fixture. Subtract the empty program and paired QC reference before summing positive differences. Use `qx check jones-speed` for executed instruction budgets. |
+| `qx check jones-proof` | Prove typed Jones optimality of each fixture in QC, Lua and JS, or say what the residual keeps. Needs the `lean` of `proof/lean-toolchain` on `PATH`, so it is not part of the push check. The certificates stay in `target/jones-proof/`. |
 | `qx check residual-laws` | Run all residual checks with one mix image. For shorter runs use `ends-laws`, `parser-p1-laws`, `residual-p1-laws`, `typed-laws` or `step-laws` individually with `qx check`. |
 | `qx prof CMD ARGS` | Instructions per QC function |
 
@@ -87,6 +100,7 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 | ---- | ---------- |
 | [`qc/kernel/`](qc/kernel) | The QC kernel: expander, `mix` (`bta.qc`, `spec.qc`, `clean.qc`), analysis (`facts.qc`, `slow.qc`), printer (`clif.qc`), heap, the shared JS and Lua core (`lang.qc`), the languages, grammars in `syntax/` |
 | [`qc/qx/`](qc/qx) | `qx` in QC: driver, build, checks, limits |
+| [`proof/`](proof) | The Lean theory of typed Jones optimality and the certificate writer |
 | [`src/`](src) | Rust: the seeds, the kernel (reader, bytecode VM, memory, system calls), the Cranelift binding |
 | [`tests/`](tests) | The Lua suite and test262 |
 | [`bench/`](bench) | AWFY in Lua, primitives, the JetStream harness |
