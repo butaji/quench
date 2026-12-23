@@ -42,7 +42,7 @@
                         0 0 0 0 (quote ()))))
       (quote ())))
 (define (repeated ns seen twice) (-> ((seq sym) WordSet WordSet) WordSet)
-  (if (%null? ns) twice (if (nm-has? seen (%car ns)) (repeated (%cdr ns) seen (nm-put twice (%car ns) #t)) (repeated (%cdr ns) (nm-put seen (%car ns) #t) twice))))
+  (if (%null? ns) twice (if (nm-has? seen (%car ns)) (repeated (%cdr ns) seen (nm-add twice (%car ns))) (repeated (%cdr ns) (nm-add seen (%car ns)) twice))))
 (define (fixed-from ds twice a b c d got) (-> ((seq Tree) WordSet int int int int (seq Fixed)) (seq Fixed))
   (if (%null? ds)
       got

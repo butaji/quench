@@ -13,7 +13,7 @@
 (data (VarRef list) ((VarAt = at) (hops int) (slot int) (kind VarKind)))
 (data (Bind bare) (VarName (v sym)) (KindName (v (pair sym VarKind))))
 (data (Names bare) (NamesAre (v (or nil (pair (pair int (pair sym VarRef)) (pair Names Names))))))
-(data (WordSet bare) (WordsAre (v (or nil (pair (pair int (pair sym bool)) (pair WordSet WordSet))))))
+(data (WordSet bare) (WordsAre (v (or nil (pair (pair int (pair sym nil)) (pair WordSet WordSet))))))
 (data (ScopeItem list)
   ((Level = level) (names Names) (binds (seq Bind)))
   ((TopLevel = top) (names Names) (fixed FixedNames))

@@ -5,7 +5,7 @@
 (data (RowTree bare) (InRows (v (or nil (pair (pair int (pair sym Row)) (pair RowTree RowTree))))))
 (data (ExpTree bare) (InExps (v (or nil (pair (pair int (pair sym (-> (Env) JSValue))) (pair ExpTree ExpTree))))))
 (data (ModTree bare) (InMods (v (or nil (pair (pair int (pair sym ModRec)) (pair ModTree ModTree))))))
-(data (SeenTree bare) (InSeen (v (or nil (pair (pair int (pair JSKey bool)) (pair SeenTree SeenTree))))))
+(data (SeenTree bare) (InSeen (v (or nil (pair (pair int (pair JSKey nil)) (pair SeenTree SeenTree))))))
 (define (set-exps! rec exps rows) (-> (ModRec ExpTree RowTree) any) (changes rec) (begin (%store rec 7 exps) (%store rec 8 rows)))
 (data (Row list) ((Local = local) (name sym) (local sym) (gap nil)) ((Ind = ind) (name sym) (src sym) (imp sym)) ((Ns = ns) (name sym) (src sym) (defer bool)) ((Star = star) (gap nil) (src sym) (gap2 nil)))
 (data (Imp list) ((Import = import) (src sym) (im sym) (ns bool) (defer bool)))

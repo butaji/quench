@@ -406,8 +406,8 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
     if runtime.is_some() {
         TABLE.set(table);
         KEY.set(word(7));
-        let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end as u64, len: span.len - end as u64 };
-        REST.set((rest.len > 0).then_some(rest));
+        let (at, len) = (span.at + end as u64, span.len - end as u64);
+        if len > 0 { REST.set(Some(Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at, len })) }
     }
     CODE_NEXT.set((word(5) + code_len).next_multiple_of(PAGE as u64) as usize);
     let arena = code::Arena::file(word(5) as usize, &span.file, span.at + code_at as u64, code_len as usize).map_err(|e| e.to_string())?;

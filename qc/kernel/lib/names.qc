@@ -13,7 +13,7 @@
         (cond ((if (%eq h (%car e)) (%eq? (%car (%cdr e)) k) #f) (%cons (%cons h (%cons k v)) (%cdr t)))
               ((%lt h (%car e)) (%cons e (%cons (nm-set l h k v) r)))
               (else (%cons e (%cons l (nm-set r h k v))))))))
-(define (nm-add t k) (if (nm-has? t k) t (nm-put t k #t)))
+(define (nm-add t k) (if (nm-has? t k) t (nm-put t k (quote ()))))
 (define (nm-fill t ks) (if (%null? ks) t (nm-fill (nm-add t (%car ks)) (%cdr ks))))
 (define (nm-set-of ks) (nm-fill (quote ()) ks))
 (define (uniq xs) (uniq-go xs (quote ())))
