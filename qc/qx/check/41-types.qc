@@ -3,7 +3,7 @@
 (sig fn-types-verdict (-> (sym Ran (or sym (seq sym))) Law))
 (define (types-laws given)
   (let* ((names (if (if (pair? given) (not (%eq? (%car given) (quote all))) #f) (concat-map defined-in given) (quote all)))
-         (ps (quote (x.lua x.js mix printer checker slow surface driver check prof lua-parser js-parser qc-parser)))
+         (ps (quote (x.lua x.js mix printer checker slow surface driver aot check prof lua-parser js-parser qc-parser)))
          (rs (run-all (map (fn (p) (list (qx) (quote show) (quote alone) p)) ps))))
     (types-verdicts ps rs names)))
 (define (types-verdicts ps rs names)

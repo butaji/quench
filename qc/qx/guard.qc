@@ -30,7 +30,7 @@
     (else (quote ()))))
 (define (refused ls head)
   (if (%null? ls) ls (%cons head (append (map (fn (l) (cat (list (nl) "  " (place (row-fn l) (quote ())) ": " l))) (first-n ls 20)) (list (nl))))))
-(define (ZERO-PROGRAMS) (quote ("x.lua" "x.js" "mix" "agree" "printer" "checker" "slow" "surface" "driver" "check" "prof" "lua-parser" "js-parser" "qc-parser" "prelude" "jones")))
+(define (ZERO-PROGRAMS) (quote ("x.lua" "x.js" "mix" "agree" "printer" "checker" "slow" "surface" "driver" "aot" "check" "prof" "lua-parser" "js-parser" "qc-parser" "prelude" "jones")))
 (define (show-zero)
   (let* ((ix (def-index)) (here? (fn (f) (not (has-text? "-tests/" f)))) (fs (keep here? (qc-files "qc"))) (fns (keep (fn (n) (here? (tbl-get ix n ""))) (tbl-keys ix)))
          (lone (outside-files fs (per-file fns (fn (n) (tbl-get ix n ""))))))
@@ -87,12 +87,11 @@
 (define (per-file rows key-of) (let ((t (tbl-new 0))) (begin (each (fn (r) (let ((k (key-of r))) (tbl-put! t k (+ 1 (int-in (tbl-get t k 0)))))) rows) t)))
 (define (fn-key name) (let* ((t (%sys-text name)) (at (%find t "%" 1))) (if (< 0 at) (if (all-digits? t (+ at (if (%eq? (%symbyte t (+ at 1)) 110) 2 1))) (%slice t 0 at) t) t)))
 (define (all-digits? t i) (if (< i (%byte-len t)) (if (< 47 (%symbyte t i)) (if (< (%symbyte t i) 58) (all-digits? t (+ i 1)) #f) #f) #t))
-(define (items-in f d) (if (%eq? (%kind d) (quote list)) (if (%null? d) (quote ()) (%cons (f (%car d)) (items-in f (%cdr d)))) (quote ())))
+
 (define (texts-in d) (items-in (fn (x) (%sys-text x)) d))
-(define (part-in d i) (if (%eq? (%kind d) (quote list)) (if (%null? d) d (if (= i 0) (%car d) (part-in (%cdr d) (- i 1)))) (quote ())))
+
 (define (int-in d) (if (%eq? (%kind d) (quote int)) d (fail "a number was expected in what was read")))
 (define (text-in d i) (%sys-text (part-in d i)))
 (define (breaches-in d) (items-in (fn (r) (list (text-in r 0) (text-in r 1) (text-in r 2) (text-in r 3))) d))
 (define (groups-in d) (items-in (fn (r) (items-in (fn (f) (%sys-text f)) r)) d))
-(define (text-or-empty v) (if (%eq? (%kind v) (quote sym)) v ""))
-(define (one-in s) (part-in (%sys-parse (text-or-empty s)) 0))
+

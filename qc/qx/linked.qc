@@ -11,5 +11,5 @@
     (if (if (%null? args) #f (%eq? (%car args) "--no-jit")) (go (quote ()) (%cdr args)) (go USUAL args))))
 (define (linked-program)
   (let ((as (%cdr (%sys-args))))
-    (if (%null? as) "" (let ((n (%byte-len (%car as)))) (if (%lt n 4) "" (if (%eq? (%slice (%car as) (%sub n 4) n) ".img") (%car as) ""))))))
+    (if (%null? as) (quote ()) (let ((n (%byte-len (%car as)))) (if (%eq n 0) "" (if (%lt n 4) (quote ()) (if (%eq? (%slice (%car as) (%sub n 4) n) ".img") (%car as) (quote ()))))))))
 (define (run-linked p) (let ((r ((%sys-link p)))) (if (%eq? (%kind r) (quote list)) (%cons (quote error) (%sys-text (%cdr r))) (%sys-text r))))

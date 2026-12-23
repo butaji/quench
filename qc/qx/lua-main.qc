@@ -11,4 +11,4 @@
             (let ((source (fn () (parse (if pre (%symcat pre (%symcat " " (no-shebang src))) (no-shebang src)) file (quote script)))))
               (if (%null? policy) (lua-run st parse source (%cdr argv)) (lua-warm st (hot-compiler) policy parse source (%cdr argv))))))))
 (define (ran r) (if (%null? r) (%cons (quote error) "the program ran nothing: it returned no value") r))
-(let ((lua-ready (program-ready))) (fn (start) (let ((p (linked-program))) (if (%eq? p "") (ran (quench-lua lua-ready lua-parser-fn)) (run-linked p)))))
+(let ((lua-ready (program-ready))) (fn (start) (let ((p (linked-program))) (if (%null? p) (ran (quench-lua lua-ready lua-parser-fn)) (run-linked p)))))

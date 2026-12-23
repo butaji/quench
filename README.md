@@ -48,7 +48,7 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 | Speed | Correct, not tuned. About 100 to 280 times the instructions of `lua5.4` on AWFY today |
 | Code | Rust 3,904 lines, QC 50,141 lines, both shrinking to the limits |
 
-TypeScript, WebAssembly and AOT executables come later.
+TypeScript and WebAssembly come later.
 
 ## Build
 
@@ -59,6 +59,8 @@ cargo build --release --bin qx --bin quench   # the Rust seed, once
 target/release/qx build                       # writes target/quench
 target/quench app.lua
 target/quench app.js
+target/quench aot app.lua app                 # one standalone binary; needs only quench, not this repository
+target/quench aot app.js app                  # the specializer on the closed program, then the same Cranelift printer
 target/quench --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```
 

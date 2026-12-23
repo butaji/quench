@@ -129,6 +129,9 @@ class Run {
   }
 
   void report_benchmark() {
+    if (num_iterations == 0) {
+      return;
+    }
     std::cout << name << ": iterations=" << num_iterations
               << " average: " << (total / num_iterations)
               << "us total: " << total << "us\n";

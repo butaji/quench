@@ -28,6 +28,7 @@
 (sig index-with (-> (Value Value Value int) Value))
 (sig set-index (-> (Value Value Value Site) Value))
 (sig set-index-non-nil (-> (Value Value Value Site) Value))
+(sig set-index-far (-> (Value Value Value Site) Value))
 (sig set-index-loop (-> (Value Value Value Site int) Value))
 (sig set-via-meta (-> (Value Value Value Site int) Value))
 (sig field-get (-> (Cache Value Value Site) Value))

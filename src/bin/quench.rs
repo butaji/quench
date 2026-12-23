@@ -6,17 +6,19 @@ use std::io::Write;
 use ql::kernel::{image, outcome};
 
 fn run(args: Vec<String>) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
+    // `quench aot` writes a quench that holds one program, whatever its arguments; the empty name asks its runtime for the program packed behind it.
+    if let Some(span) = image::program(&exe, "*")? {
+        return ql::kernel::native::run_image(span, [&args[..1], &[String::new()], &args[1..]].concat(), outcome).map(|said| print!("{said}"));
+    }
     let rest = match args.get(1..).unwrap_or_default() { [m, rest @ ..] if m == "--no-jit" => rest, all => all };
     let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.first() }.ok_or("usage: quench [--no-jit] FILE [ARGS...]")?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let ext = file.rsplit_once('.').map_or("", |(_, e)| e);
-    let said = match image::program(&exe.to_string_lossy(), ext)? {
-        Some(span) => ql::kernel::native::run_image(span, args, outcome)?,
-        None if ext == "img" => ql::kernel::native::run_file(file, args[1..].to_vec(), outcome)?,
-        None => return Err(format!("this quench has no program for .{ext} files")),
+    let ext = file.rsplit_once('.').map_or(file.as_str(), |(_, e)| e);
+    let (span, args) = match image::program(&exe, ext)? {
+        None if ext == "img" => (image::Span::whole(file)?, args[1..].to_vec()),
+        found => (found.ok_or_else(|| format!("this quench has no program for .{ext} files"))?, args),
     };
-    print!("{said}");
-    Ok(())
+    ql::kernel::native::run_image(span, args, outcome).map(|said| print!("{said}"))
 }
 
 /// The C entry: Rust's own start code would read /proc/self/maps for a stack guard that the program's thread doesn't use.
