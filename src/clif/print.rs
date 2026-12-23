@@ -4,13 +4,13 @@ use crate::kernel::{Mem, W, items, name, write};
 use cranelift_codegen::ir::{SourceLoc, UserExternalName};
 use cranelift_codegen::isa::CallConv;
 
-pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
+pub fn isa(licm: &str) -> R<cranelift_codegen::isa::OwnedTargetIsa> {
     use cranelift_codegen::settings::Configurable;
     let mut flags = cranelift_codegen::settings::builder();
     for (k, v) in [
         ("opt_level", "speed"),
         ("preserve_frame_pointers", "true"),
-        ("enable_licm", "false"),
+        ("enable_licm", licm),
         ("enable_pinned_reg", "true"),
         ("enable_verifier", "false"),
     ] {
