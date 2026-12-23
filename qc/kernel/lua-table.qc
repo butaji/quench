@@ -23,7 +23,6 @@
 (define (record-shape sh ks) (if (if (%null? ks) #t (%null? sh)) sh (record-shape (shape-add sh (%car ks) 0) (%cdr ks))))
 (define (fill-from d ks t i) (if (%null? ks) 0 (begin (set-own d (%car ks) (%load t (%add T-WORDS i))) (fill-from d (%cdr ks) t (%add i 1)))))
 (define (literal-room n) (-> (int) Items) (%alloc n))
-(define (literal-put b i v) (-> (Items int Value) Value) (changes b) (%store b i v))
 (define (items-table b n) (-> (Items int) LuaTable)
   (let ((t (mktable)) (m (ta-prefix b 0 n)))
     (begin (%store t T-ARRAY b) (%store t T-N m) (if (%lt m n) (begin (array-to-hash! t m n) (ta-tomb b m n)) 0) t)))
