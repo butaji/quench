@@ -1,6 +1,6 @@
 (define LUA-INFO (quote lua-info))
 (sig const-str (-> (sym Scope) sym))
-(define (const-str s sc) (match (scope-root sc) ((ChunkRoot _ strs _ _ _) (let ((n (str-find strs s (%hash s)))) (if (%null? n) s (%car n))))))
+(define (const-str s sc) (match (scope-root sc) ((ChunkRoot _ strs _ _ _ _) (let ((n (str-find strs s (%hash s)))) (if (%null? n) s (%car n))))))
 (define (fn-info ps va body start end acts text sc csc)
   (info-record (stripped? sc) (chunk-of sc) start (up-locs (outer-names (free-names ps body) sc) csc) end acts va ps text))
 (define (outer-names frees sc) (uniq (concat-map (fn (p) (cond ((not-null? (addr (%car p) sc)) (list1 (%car p))) ((%cdr p) (quote ())) (else (list1 ENV-NAME)))) frees)))
