@@ -1,0 +1,26 @@
+title Progress, 14 December 2026: purity enforced by types instead of counters, one specialization lifecycle, and tier order as a compile error
+lead Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. The counting gates for purity are deleted: hand-written paths are now impossible by construction, through private types and crate boundaries. A new quench-rows crate gives every tier one specialization lifecycle, Cranelift is private to one crate, and a tier slower than the one below it fails the build. No new benchmark run was published.
+date 2026-12-14
+minutes 4
+tag progress
+side DAILY PROGRESS | 14 DEC 2026
+words partial evaluation, Futamura projection, JIT compiler design, Rust type system, Cranelift, TypeScript runtime in Rust, Quench progress
+
+<p>Fifteenth daily post, covering 13 December 12:56 UTC to 14 December 12:52 UTC: 118 commits reached the main line. No new benchmark board was published, so this post has no new score or memory ratios; the latest are in <a href="/blog/progress-2026-12-13-full-v8-board-and-purity-debt/">yesterday's post</a>. None of the numbers on this site are wins: a benchmark counts as won only when every tier is a pure projection of the staged rows.</p>
+<h2 id="from-counting-hand-written-code-to-making-it-impossible">From counting hand-written code to making it impossible</h2>
+<p>Until yesterday, purity was a number. A file listed every place where a tier decided an opcode's meaning outside its staged row, and a gate refused any push that raised the count. It stood at <b>104</b> when it was retired.</p>
+<p>The counters are deleted now: the purity script, the census and the debt ratchets. In their place, hand-written paths are made <b>impossible by construction</b>:</p>
+<ul><li><b>Cranelift belongs to one crate.</b> Its builder is private to the emitting crate, and the tiers build machine code only through a small set of machine traits. A tier cannot emit an instruction that is not a staged rule.</li><li><b>Row changes have one door.</b> Changing which row a fast-path record runs needs a <code>RowAuthority</code>, which only the engine's rewrite module and the runtime hold.</li><li><b>Raw object writes are private to the heap</b>, and prototype links, integrity changes and global bindings are private to their edges.</li><li><b>The AOT driver names no opcode.</b> It asks the staged rows; refusals print the instruction rather than matching on it.</li></ul>
+<p>What stays counted is small: core checks, places where a core row still tests a fact at run time instead of trusting it from the edge, are at 8, and that list may only shrink.</p>
+<h2 id="one-specialization-lifecycle">One specialization lifecycle</h2>
+<p>A new crate, <code>quench-rows</code>, holds the algebra the tiers share: rows with binding times, combinators that compose them, a cost model and their effects. On top of it sits one <b>specialization lifecycle</b> as types: a snapshot of facts proven at an edge, a plan, an entry, install and invalidate. The interpreter's quickening is the first projection of that lifecycle, the JITs and AOT the next, and one memo is the only code cache, with retirement as its eviction. Every quickened row is now an entry of that memo, and every site fact is minted and stamped in one place.</p>
+<h2 id="tier-order-is-a-compile-error">Tier order is a compile error</h2>
+<aside class="note">Update, 16 December 2026: the tier-order crate described here was deleted the next day, together with the other instruction-count gates. See the <a href="/blog/progress-2026-12-16-measured-against-five-rivals/">16 December post</a>.</aside>
+<p>The rule that each tier must be at least as fast as the one below it (interpreter, then baseline JIT, then optimizing JIT, then AOT) used to be a list of violations that could only shrink. It is now a build step: a crate turns the measured instruction counts into one compile-time assertion per benchmark, and the crate does not compile while a tier is slower than the one below. Twelve benchmarks are covered today.</p>
+<h2 id="less-hand-written-code">Less hand-written code</h2>
+<ul><li><b>Loop kernels are gone.</b> Loops run as their staged rows in every tier.</li><li><b>Hand case chains and fused-pair extras are deleted:</b> a fused pair is the sequence of its two staged rows.</li><li><b>WebAssembly bodies became staged rules:</b> table bulk operations, vector loads, GC, exceptions, calls and memory.</li><li><b>Default mode starts the engine at once,</b> instead of first trying the whole-program compilation on every run; the optimizing JIT caches that compilation per script.</li></ul>
+<h2 id="lua">Lua</h2>
+<p>Work on Lua continued: string equality decided by the operator's plan, <code>==</code> that skips the <code>__eq</code> lookup while no metatable defines it, and Lua number text printed exactly as C's <code>%.14g</code>. The Are We Fast Yet programs now run in default mode against Lua and LuaJIT with comparable fixtures; no board results have been published yet.</p>
+<h2 id="next">Next</h2>
+<p>Publish a benchmark board on the current build. Bring crypto and earley-boyer through the whole-program compiler. Lower the last core checks to 0.</p>
+<p>Quench is open source under the MIT license: <a href="https://github.com/butaji/quench">github.com/butaji/quench</a>.</p>

@@ -26,10 +26,27 @@ for (let i = 0; i < 40000; i++) {
 }
 same([sum, strict, sloppy], "599990,40000,0");
 function time(f) { const t = Date.now(); f(); return Date.now() - t; }
-const base = new Base(1);
-for (const x of [base, plain]) {
+// A class of its own: `super.up` above has made Base's method hot already.
+const fresh = new (class { up(n) { return n < 2 ? n : this.up(n - 1) + this.up(n - 2); } })();
+for (const x of [fresh, plain]) {
   const first = Math.max(time(() => same(x.up(24), 46368)), time(() => same(x.up(24), 46368)));
   let rounds = 0;
   while (time(() => x.up(24)) * 2 > first) if (++rounds === 400) throw new Error("a method was not compiled");
+}
+{
+  // Compiled code holds the one null there is: a constant built around it must not hold a copy.
+  function find(list, x) { for (; list !== null; list = list.next) if (list.v === x) return list; return null; }
+  function none(x) { return x < 0 ? undefined : null; }
+  function pick(x) { switch (x % 3) { case 0: return null; case 1: return x; } return undefined; }
+  let list = null;
+  for (let i = 0; i < 5; i++) list = { v: i, next: list };
+  let nulls = 0, total = 0;
+  for (let i = 0; i < 200000; i++) {
+    if (find(list, 9) === null) nulls++;
+    if (none(i) === null) nulls++;
+    if (pick(i) === null) total++;
+    if (find(list, 2).v !== 2) throw new Error("not found");
+  }
+  if (nulls !== 400000 || total !== 66667) throw new Error("another null: " + nulls + " " + total);
 }
 print("js hot method ok");
