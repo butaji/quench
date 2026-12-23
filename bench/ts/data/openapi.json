@@ -1,0 +1,167 @@
+{
+ "schemas": {
+  "Status": {
+   "type": "string",
+   "enum": [
+    "open",
+    "paid",
+    "void"
+   ]
+  },
+  "Customer": {
+   "type": "object",
+   "required": [
+    "id",
+    "email"
+   ],
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "email": {
+     "type": "string",
+     "description": "Lower case."
+    },
+    "address": {
+     "type": "object",
+     "properties": {
+      "city": {
+       "type": "string"
+      },
+      "zip-code": {
+       "type": "string"
+      }
+     }
+    },
+    "meta": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "Invoice": {
+   "type": "object",
+   "required": [
+    "id",
+    "status",
+    "customer",
+    "lines"
+   ],
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "status": {
+     "$ref": "#/components/schemas/Status"
+    },
+    "customer": {
+     "$ref": "#/components/schemas/Customer"
+    },
+    "paidAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "lines": {
+     "type": "array",
+     "items": {
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "integer"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "Page": {
+   "type": "array",
+   "items": {
+    "$ref": "#/components/schemas/Invoice"
+   }
+  }
+ },
+ "paths": {
+  "/invoices": {
+   "get": {
+    "operationId": "listInvoices",
+    "parameters": [
+     {
+      "name": "status",
+      "in": "query",
+      "schema": {
+       "$ref": "#/components/schemas/Status"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "$ref": "#/components/schemas/Page"
+     }
+    }
+   },
+   "post": {
+    "operationId": "createInvoice",
+    "requestBody": {
+     "$ref": "#/components/schemas/Invoice"
+    },
+    "responses": {
+     "201": {
+      "$ref": "#/components/schemas/Invoice"
+     },
+     "422": {
+      "type": "object"
+     }
+    }
+   }
+  },
+  "/invoices/{id}": {
+   "get": {
+    "operationId": "getInvoice",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "$ref": "#/components/schemas/Invoice"
+     },
+     "404": null
+    }
+   },
+   "delete": {
+    "operationId": "voidInvoice",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": null
+    }
+   }
+  }
+ }
+}

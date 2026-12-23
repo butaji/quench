@@ -353,7 +353,7 @@
 (define (renamed x s)
   (let ((hit (names-get (%car s) x)))
     (if hit (%cons (%cdr hit) s)
-        (let* ((n (%add (%cdr s) 1)) (y (nb-name n))) (%cons y (%cons (names-put (%car s) x y) n))))))
+        (let* ((n (%add (%cdr s) 1)) (y (%symcat (ctor-prefix x (quote v%)) (num->sym n)))) (%cons y (%cons (names-put (%car s) x y) n))))))
 (define (rn-bind b s)
   (let* ((n (short-name (%car b) s)) (r (rn-term (cadr b) (%cdr n)))) (%cons (list (%car n) (%car r)) (%cdr r))))
 (define (rn-walk t s)
