@@ -57,7 +57,7 @@
 (define (kept-none u) (if (%null? u) u (%cons (quote ()) u)))
 (sig fn-unit (-> ((or Tree nil) sym sym (or sym nil) Scope) (seq any)))
 (define (fn-unit t kind home name sc)
-  (cond ((%null? t) (quote ())) ((%eq? (tag t) (quote Arrow)) (list sc kind home (kids t 1) (arrow-body t) (flag? (kid t 3)) name)) (else (list sc kind home (kids t 2) (kid t 3) #f name))))
+  (if (%null? t) (quote ()) (list sc kind home (node-params t) (node-body t) (node-expr? t) name)))
 (sig js-unit (-> (Scope sym sym (seq Tree) Tree Truth (or sym nil)) Routine))
 (define (js-unit sc kind home params body expr? name)
   (let ((mk ((cfn kind home params body expr? name sc) (quote ())))) (if (wrapped? kind sc) mk (settling mk))))

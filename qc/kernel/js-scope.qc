@@ -215,7 +215,9 @@
 (sig ref-put (-> (sym Scope) (-> (Env JSValue JSValue) any)))
 
 (sig raw-op? (-> (sym) Truth))
-(define (raw-op? op) (case op ((+ - * / < > <= >=) #t) (else #f)))
+(define (raw-op? op) (if (%null? (part-op op)) (order-op? op) #t))
+(sig order-op? (-> (sym) Truth))
+(define (order-op? op) (case op ((< > <= >=) #t) (else #f)))
 (sig sum-tree? (-> (Tree) Truth))
 (define (sum-tree? e)
   (case (tag e)

@@ -7,6 +7,7 @@
 (data (Bind bare) (VarName (v sym)) (KindName (v (pair sym VarKind))))
 (data (Names bare) (NamesAre (v (or nil (pair (pair int (pair sym VarRef)) (pair Names Names))))))
 (data (WordSet bare) (WordsAre (v (or nil (pair (pair int (pair sym bool)) (pair WordSet WordSet))))))
+(data (Arities bare) (AritiesAre (v (or nil (pair (pair int (pair sym int)) (pair Arities Arities))))))
 (data (ScopeItem list)
   ((Level = level) (names Names) (binds (seq Bind)))
   ((TopLevel = top) (names Names))

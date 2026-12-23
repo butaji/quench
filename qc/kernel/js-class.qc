@@ -151,7 +151,7 @@
          (locals (uniq (keep (fn (d) (not (nm-has? taken (sc-name d)))) (app (var-names body) (lexical-decls body)))))
          (scf (fn-mark (quote normal) home sc)) (rm (sc-realm sc))
          (enter (cfn-enter rm own #t simple args? (arg-slots names (len own))))
-         (fin (fn (sc2) (ctor-fin derived (cstmts (hoist-first body) sc2) sc2)))
+         (fin (fn (sc2) (ctor-fin derived (hoisted body sc2) sc2)))
          (same (fn (s) s)) (wrap (fn-wrap (quote method) #f sc))
          (shell (if simple (cfn-simple #f (%add (len own) (len pnames)) (app own (app (map (fn (n) (%cons n (quote param))) pnames) locals)) enter same fin scf)
                  (cfn-full #f (app own (map (fn (n) (%cons n (quote let))) pnames)) locals enter same fin params args? scf)))
