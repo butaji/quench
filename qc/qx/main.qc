@@ -379,6 +379,7 @@
 (define (program-of name)
   (case name
     ((mix) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (MIX-FILES)) (quote (mix))))) (quote (fn (x) (mix x (quote ()))))))
+    ((agree) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (append (MIX-FILES) (list "qc/kernel/agree.qc"))) (quote (mix-watched))))) (quote (fn (x) (mix x (quote ()))))))
     ((printer) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote printer))) (quote ((fn (x) (lower x 8 8 (%symbytes (quote ())))))))))
     ((slow) (ex-raw (in-roots (RULE-FILES)) (quote (slow-check))))
     ((writes) (ex-raw (in-roots (GIVEN-FILES)) (quote (given-writes))))
