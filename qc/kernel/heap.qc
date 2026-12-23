@@ -109,7 +109,7 @@
          (wcz (gc-zero fr (gc-rec fr (%word fr))))
          (wcl (gc-weak-clear 0 (%word (gc-weak-cnt)) ms lo fr lines e))
          (own (%sub (gc-st S-LIVE) dying))
-         (alone (if all (gc-older (gc-st S-LIVE)) (gc-younger minors (%sub (gc-st S-LIVE) was) (gc-st S-SPENT) (gc-st S-LIVE) (gc-st S-KEPT))))
+         (alone (if all (gc-older (gc-st S-LIVE)) (gc-younger minors (gc-larger 0 (%sub (gc-st S-LIVE) was)) (gc-st S-SPENT) (gc-st S-LIVE) (gc-st S-KEPT))))
          (sb (gc-set S-BUDGET (if (%eq alone 0) (gc-young-room own (gc-st S-FLOOR)) (gc-full-room own (gc-st S-FLOOR)))))
          (rel (if all (gc-release lo fr lines sb lo) 0))
          (ss (gc-set S-SPENT 0))
