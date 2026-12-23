@@ -153,8 +153,13 @@
          (ls (if (%eq l0 l1) (%poke8 (%add lines l0) e) (gc-lines (%add lines l0) (%add lines l1) e)))
          (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%add (%word lp) (%add n 8)))) (k (%and h 255)))
      (if (%lt K-SCANNED-MAX k) (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top)
-             (if (%eq k K-KONT) (gc-trace (%word (%add a 8)) (%sub (%word (%add a 16)) 8) top top lo (gc-st S-FRONTIER) lines e) top))
+             (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) (%word (%add a 16)) top lo lines e) top))
          (if (%eq n 0) top (let ((p (%poke top a))) (%add top 8)))))))
+(gc-kont
+ (fn (from to top lo lines e)
+   (if (%lt from to)
+       (let ((held (gc-set S-LIVE (%add (gc-st S-LIVE) (%add (%sub to from) SEG-TOUCH))))) (gc-trace from (%sub to 8) top top lo (gc-st S-FRONTIER) lines e))
+       top)))
 (gc-lines (fn (l last e) (if (%le l last) (let ((m (%poke8 l e))) (gc-lines (%add l 1) last e)) 0)))
 (gc-release
  (fn (b fr l keep from)
