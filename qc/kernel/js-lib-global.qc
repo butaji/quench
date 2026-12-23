@@ -144,10 +144,12 @@
   (list (bi0 "toString" 0 this-bool g-bool-to-string)
         (bi0 "valueOf" 0 this-bool (fn (t) t))))
 
+(define (global-constants) (-> () (seq sym)) (quote (NaN Infinity undefined)))
 (define (install-global g)
   (begin
     (def-data g (quote globalThis) g 5)
-    (def-data g (quote NaN) NOTNUM 0) (def-data g (quote Infinity) POSINF 0) (def-data g (quote undefined) (quote ()) 0)
+    (each (fn (kv) (def-data g (%car kv) (%cdr kv) 0))
+          (zip (global-constants) (list NOTNUM POSINF (quote ()))))
     (def-builtins g (global-rows))
     (def-ctor g (bc1 (quote Boolean) 1 (%load (cur-realm) (R-BOOLP)) arg-any boolean-ctor))
     (def-builtins (%load (cur-realm) (R-BOOLP)) (boolean-proto-rows))

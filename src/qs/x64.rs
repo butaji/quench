@@ -159,6 +159,8 @@ impl Gen {
                 match i.op {
                     Brif if near(i.a).is_some() && matches!(self.i(i.a).op, Icmp | Fcmp | Over) => go[0] = i.a,
                     Icmp if self.konst(i.b) == Some(0) && matches!(i.cc, EQ | NE) && near(i.a).is_some() && self.i(i.a).op == And => go[0] = i.a,
+                    // A half word or a byte of a block against a constant: one compare with memory.
+                    Icmp if matches!(i.cc, EQ | NE) && near(i.a).is_some_and(|j| { let l = self.i(i.a); l.op == Load && l.size < 8 && quiet(j) && self.konst(i.b).is_some_and(|k| (0..1 << (8 * l.size - 1)).contains(&k)) }) => go[0] = i.a,
                     Icmp if self.high_test(&i).is_none() => if load(i.a).is_some() && (self.imm(&i, i.b).is_some() || self.konst(i.b).is_none()) { go[0] = i.a } else if load(i.b).is_some() { go[0] = i.b },
                     And if self.folded[body[j] as usize] && load(i.a).is_some() && self.konst(i.b).is_some_and(|k| (0..1 << 31).contains(&k)) => go[0] = i.a,
                     Add | Sub | AddV | And | Or | Xor | Mul => if load(i.b).is_some() { go[0] = i.b } else if i.op != Sub && load(i.a).is_some() && self.konst(i.b).is_none() {
@@ -835,6 +837,13 @@ impl Gen {
                 (_, Rm::Reg(x), y) => self.enc(0, true, &[0x85], x, y, false),
                 _ => unreachable!("qs: a test of memory"),
             }
+            return Cond::One(i.cc)
+        }
+        if self.folded[i.a as usize] && self.i(i.a).size < 8 && self.i(i.a).op == Load {
+            let (l, k) = (self.i(i.a), self.konst(i.b).unwrap() as i32);
+            let at = Rm::Mem(self.address(&l));
+            self.done(owner);
+            if l.size == 1 { self.enc(0, false, &[0x80], 7, at, false); self.byte(k as u8) } else { self.alu(7, false, at, Rm::Imm(k)) }
             return Cond::One(i.cc)
         }
         let y = if self.folded[i.a as usize] && self.imm(&i, i.b).is_none() { Rm::Reg(self.get(i.b)) } else { self.second(&i, i.b) };

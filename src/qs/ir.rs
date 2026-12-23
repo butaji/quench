@@ -164,7 +164,7 @@ fn form(t: &mut Text, f: &mut Func, sigs: &[Sig], fns: &[(i64, usize)], syms: &[
     };
     if let Some(op) = plain { i.op = op; i.a = v!(); i.b = v!() } else {
         match name {
-            b"iconst" => { i.op = Const; i.imm = t.int() }
+            b"iconst" => { i.op = Const; i.imm = match ty { b"i64" | b"" => t.int(), b"i32" => t.int() as u32 as i64, _ => return Err(format!("a constant {}", String::from_utf8_lossy(word))) } }
             b"f64const" => { let k = f.ins.len() as V; f.ins.push(Ins::new(Const, NO, NO, t.float()?)); last(f).body.push(k); i.op = ToF; i.a = k }
             b"icmp" | b"fcmp" => {
                 i.op = if name == b"icmp" { Icmp } else { Fcmp };
@@ -178,7 +178,9 @@ fn form(t: &mut Text, f: &mut Func, sigs: &[Sig], fns: &[(i64, usize)], syms: &[
                 i.a = v!()
             }
             b"load" | b"uload8" | b"uload32" | b"store" | b"istore8" => {
-                (i.op, i.size) = (if name.contains(&b's') { Store } else { Load }, match name { b"load" | b"store" => 8, b"uload32" => 4, _ => 1 });
+                (i.op, i.size) = (if name.contains(&b's') { Store } else { Load }, match (name, ty) {
+                    (b"load", b"i64" | b"f64") | (b"store", _) => 8, (b"uload32", _) | (b"load", b"i32") => 4, (b"uload8" | b"istore8", _) => 1,
+                    _ => return Err(format!("a memory form {}", String::from_utf8_lossy(word))) });
                 loop { t.blank(); if t.peek() == b'v' { break } i.fixed |= t.word() == b"readonly" }
                 if i.op == Store { i.c = v!() }
                 i.a = v!();
