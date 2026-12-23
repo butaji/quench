@@ -510,7 +510,7 @@
   (let ((u (pairs-apart cx (gsub cx (expr-of (handed-over cx (printer-form (anf-tail cx (beta e)))) printer-op?) 1)))) (begin (tiny-fns! cx u) (inline cx u 0 (sites-of u)))))
 (sig known-spans (-> (Expr Marks) (-> (sym) int)))
 (define (known-spans t open)
-  (let ((facts (sn-facts (spans quoted-value (given-names open (residual t)))))) (fn (x) (let ((f (sn-in facts x SN-ANY))) (level-of (%car f) (sn-lo f) (sn-hi f))))))
+  (let ((facts (sn-facts (spans quoted-value (given-names open (residual t)))))) (fn (x) (let ((f (names-or facts x SN-ANY))) (level-of (%car f) (sn-lo f) (sn-hi f))))))
 (define (quoted-value t) (if (pair? t) (if (%eq? (%car t) (quote quote)) (%cdr t) (quote ())) (if (sym? t) (case t ((#t #f) (list t)) (else (quote ()))) (list t))))
 (define (residual e)
   (match e
