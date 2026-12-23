@@ -1,0 +1,40 @@
+test(db): handle empty cursor
+chore: handle empty cursor
+fix(db): add retry to outgoing calls
+test(api): return 409 on duplicate email
+chore(api): add retry to outgoing calls
+test: drop legacy header
+perf(cli): add retry to outgoing calls
+feat(cli): handle empty cursor
+test: log the request id
+fix(billing): avoid a copy per row
+refactor(cli): return 409 on duplicate email
+feat: return 409 on duplicate email
+feat: drop legacy header
+test(web): cache the parsed config
+docs: return 409 on duplicate email
+perf(web): drop legacy header
+refactor(billing): add retry to outgoing calls
+test: add retry to outgoing calls
+docs: add retry to outgoing calls
+test(db): drop legacy header
+fix(db): support ranges in filters
+perf(web): avoid a copy per row
+docs: log the request id
+test(web): drop legacy header
+chore(api): log the request id
+test: return 409 on duplicate email
+test(auth): drop legacy header
+test: log the request id
+refactor(api): drop legacy header
+test(billing): add retry to outgoing calls
+perf: support ranges in filters
+fix(api): support ranges in filters
+feat(web): add retry to outgoing calls
+perf(db): handle empty cursor
+feat(api)!: remove v1 endpoints
+Fixed the build
+feature: add thing
+fix(API): Handle nulls.
+docs: describe every single configuration option of the new gateway in much more detail than before
+wip

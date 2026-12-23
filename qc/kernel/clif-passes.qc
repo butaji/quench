@@ -33,7 +33,7 @@
 (define (makes-fresh? op) (-> (sym) truth)
   (case (name-in-term (op-field op 5)) ((block copy bytes) #t) ((none pair text data) #f) (else (fail (list (quote op-fresh-unknown) op)))))
 (define (rename-op cx op0 es) (-> (PCx sym (seq Expr)) Expr)
-  (let ((op (if (if (%eq (num-at cx TYPED) 1) (fixed-index? cx (nth-expr es 1)) #f) (proven-op op0) (tested-op op0))))
+  (let ((op (if (case (num-at cx TYPED) ((0) #f) ((1) (fixed-index? cx (nth-expr es 1))) (else #t)) (proven-op op0) (tested-op op0))))
     (rename-named cx op es)))
 (define (fixed-names! cx xs bs) (-> (PCx (seq sym) (seq Bind)) int)
   (if (if (%null? xs) #t (%null? bs)) 0 (begin (fixed-name! cx (%car xs) (bind-value (%car bs))) (fixed-names! cx (%cdr xs) (%cdr bs)))))

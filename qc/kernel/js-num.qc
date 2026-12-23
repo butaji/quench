@@ -78,8 +78,6 @@
 (define (num-exp-at s i) (-> (sym int) int) (if (%eq? (%symbyte s i) 101) (codes-int s (%add i 1)) (num-exp-at s (%add i 1))))
 (define (codes-int s i) (-> (sym int) int)
   (if (%eq? (%symbyte s i) 45) (%sub 0 (codes-int s (%add i 1))) (digits-int s i 0)))
-(define (digits-int s i acc) (-> (sym int int) int)
-  (let ((c (%symbyte s i))) (if (if (%le 48 c) (%le c 57) #f) (digits-int s (%add i 1) (%add (%mul acc 10) (%sub c 48))) acc)))
 (define (sci-text ds e) (-> ((seq int) int) sym)
   (if (%null? ds) (%symbytes (quote ())) (sci-shape ds e)))
 (define (sci-shape ds e) (-> ((pair int (seq int)) int) sym)
