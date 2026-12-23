@@ -159,7 +159,7 @@
         (if (%lt x 0) #t
             (if (%eq? x y) (str-lt a b (%add i 1)) (bool (%lt x y)))))))
 (define (join-text sep xs)
-  (tjoin (map tostr xs) sep))
+  (if (if (pair? xs) (%null? (%cdr xs)) #f) (tostr (%car xs)) (tjoin (map tostr xs) sep)))
 
 (define (cx-const v) (fn (env) v))
 (define (cx-bin f a b) (fn (env) (let ((x (a env))) (f x (b env)))))
