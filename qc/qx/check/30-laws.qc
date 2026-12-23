@@ -49,7 +49,7 @@
 (define (IN) (quote (%car (%cdr (%car (%sys-parse (%symcat "(quote " (%symcat (%sys-read (%car (%cdr (%sys-args)))) ")"))))))))
 (define (say-term t) (list (quote begin) (list (quote %sys-out) 1 (list (quote %sys-show) t)) (quote (%exit 0))))
 (define (OFFLINE-MAIN) (list (quote let) (list (list (quote in) (IN)))
-  (say-term (quote (case (%car in) ((bta) (bta (nth in 1) (nth in 2))) ((mix) (mix (nth in 1) (nth in 2))) ((why) (let ((r (mix (nth in 1) (nth in 2)))) (list r (nth (mix-why (nth in 1) (nth in 2)) 3)))) ((agree) (map (fn (p) (apart (spec-context (quote ()) agreed) (nth p 1) (nth p 2))) (nth in 1))) (else (mix-reversed (nth in 1) (nth in 2))))))))
+  (say-term (quote (case (%car in) ((bta) (bta (nth in 1) (nth in 2))) ((mix) (mix (nth in 1) (nth in 2))) ((why) (let ((r (mix (nth in 1) (nth in 2)))) (list r (nth (mix-why (nth in 1) (nth in 2)) 3)))) ((agree) (map (fn (p) (apart (spec-context 0 agreed) (nth p 1) (nth p 2))) (nth in 1))) (else (mix-reversed (nth in 1) (nth in 2))))))))
 (define (native-job f) (job (quote native) (quote qc) f (quote ())))
 (define (native-term name t) (let ((f (tmp name))) (begin (%sys-write f (%sys-show t)) (native-job f))))
 (define (image-of o)
