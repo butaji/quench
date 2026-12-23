@@ -24,7 +24,7 @@
     (begin (%store w 1 POLL) (%store w 6 (%add (%load w 6) 1))
            (if (%null? unit) (settled-now heat)
                (begin (%store w 3 (quote ())) (compile-later heat (fn () (unit a b c)) (fn () (%sub (%mul POLL (%load w 6)) (%load w 1))) (fn (run) (begin (%store w 4 run) (%store w 0 run) 0)) (%load w 2) (other-version heat (%load w 2) unit)))))))
-(define (settled-now heat) (-> (Heat) int) (changes heat) ((%load heat 0) (quote ())))
+(define (settled-now heat) (-> (Heat) int) (changes heat) (if (%eq ((%load heat 0) (quote ())) 0) (begin (%store heat 5 (quote ())) 0) 1))
 (define (compile-later heat unit work put cold other) (-> (Heat (-> () (seq any)) (-> () int) (-> (Routine) int) Routine Routine) int) (changes heat)
   ((%load heat 0) (Ask unit work (fn (made) (put (if made ((%sys-link "") other) cold))))))
 (define (pace-new) (let ((p (%alloc 1))) (begin (%store p 0 (quote ())) p)))
