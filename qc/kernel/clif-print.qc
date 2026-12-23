@@ -340,7 +340,7 @@
            (emit! cx (quote (return)))
            (func! cx name (sig-keep n)))))
 (define (func! cx name sig)
-  (begin (close! cx) (code! FUNCS (%cons (list name (%sys-show (resolve cx (%cons (quote func) (%cons name (%cons sig (reverse (code-at cx BLOCKS)))))))) (code-at cx FUNCS)))))
+  (begin (close! cx) (code! FUNCS (%cons (list name (clif-text cx (%cons (quote func) (%cons name (%cons sig (reverse (code-at cx BLOCKS))))))) (code-at cx FUNCS)))))
 (define (shim-op cx name as) (shim cx (%symcat (quote kq_op) (num->sym-digits (len as))) (%cons (sym-index cx name) (map (fn (w) (bx cx w)) as))))
 (define (op cx name as)
   (begin (at! cx name) (let ((a (if (%null? as) 0 (%car as))) (b (if (%null? as) 0 (if (%null? (%cdr as)) 0 (cadr as)))))
@@ -467,7 +467,7 @@
                 (app (import-entries imports) (symtab cx gs))
                 (%cons (quote unit)
                        (%cons
-                        (list (quote func) (quote main) SIG-ENTRY
+                        (clif-text cx (list (quote func) (quote main) SIG-ENTRY
                       (list (quote block) (quote entry) (quote ())
                             (list (quote =) (quote none) (quote iconst) (quote i64) (NIL-WORD))
                             (list (quote =) (quote lo) (quote iadd) (list (quote %sym) (quote tbl) 8) (tag-word (TAG-INT)))
@@ -475,8 +475,8 @@
                             (list (quote =) (quote hi) (quote iadd) (list (quote %sym) (quote tbl) (%mul 8 (%add (num-at cx NSYMS) 1))) (tag-word (TAG-INT)))
                             (list (quote store) (TRUSTED) (quote hi) (k! (num-at cx STATE)) (%mul 8 (if (%null? imports) (S-GLOBALS-HI) (S-LINKED-HI))))
                             (list (quote =) (quote r) (quote call) (sig-of 0) (name-at cx INIT-NAME) (quote none))
-                            (list (quote return) (quote r))))
-                (%cons (resolve cx host) (map (fn (f) (item f 1)) (lsort (code-at cx FUNCS) func-less?)))))
+                            (list (quote return) (quote r)))))
+                (%cons (clif-text cx host) (map (fn (f) (item f 1)) (lsort (code-at cx FUNCS) func-less?)))))
                 (if (num-at cx OPEN) (exports-of cx t) (quote ()))))))))))
 (define (sym-less? a b) (bytes-less? a b 0 (%byte-len a) (%byte-len b)))
 (define (bytes-less? a b i na nb)

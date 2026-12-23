@@ -37,7 +37,7 @@
 (define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t (%symbytes (quote (37))) 0))) (if (%lt i 0) x (%slice t 0 i)))))
 (define (origin cx x) (let ((e (tab-get (words-in cx ORIGIN) x))) (if e (%cdr e) x)))
 (define (fresh cx base) (begin (num! NCTR (%add (num-at cx NCTR) 1)) (%symcat base (%symcat (name-at cx FMARK) (%sys-text (num-at cx NCTR))))))
-(define (dec k) (if (%lt k 10) (%symbytes (%cons (%add 48 k) (quote ()))) (%symcat (dec (%div k 10)) (%symbytes (%cons (%add 48 (%rem k 10)) (quote ()))))))
+(define (dec k) (%sys-text k))
 (sig top-name (-> (PCx sym) sym))
 (define (top-name cx x)
   (let ((b (base-name x)) (e (tab-get (counts-in cx TOPS) (base-name x))))
