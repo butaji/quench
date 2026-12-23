@@ -16,8 +16,8 @@ thread_local! {
     static REST: Cell<Option<Span>> = const { Cell::new(None) };
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
-    /// The compiler beside this program: where to ask, the file of its answers and where the next one starts.
-    static HELPER: std::cell::RefCell<Option<(std::process::ChildStdin, std::fs::File, u64)>> = const { std::cell::RefCell::new(None) };
+    /// The compilers beside this program: where to ask each, the file of its answers and where the next one starts.
+    static HELPERS: std::cell::RefCell<Vec<(std::process::ChildStdin, std::fs::File, u64)>> = const { std::cell::RefCell::new(Vec::new()) };
     static HOST: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -214,11 +214,18 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
     Ok(placed)
 }
 
+/// Compiler K beside a program prints its images into the K-th LANE of static addresses and the K-th CODE_LANE of code after those of the runtime, up to ROOM before the end.
+/// A lane is no power of two long: code at the same low address bits in two lanes shares branch predictor entries, and ran at half speed.
+const LANE: u64 = 0x2fd_5000;
+const CODE_LANE: u64 = 0xd55_5000;
+const ROOM: u64 = 1 << 23;
+
 /// Prints LOWERED, a program linked to the running image whose table is the next static address, as an image on stdout for the program that asked for it. A page that is no image refuses.
 pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     use std::io::Write;
     let (at, code_at, mut ids) = (m.static_next(), CODE_NEXT.get(), Vec::new());
-    let code = decode(lowered).and_then(|low| crate::clif::image::emit(code_at, |arena| {
+    let full = at % LANE > LANE - ROOM || code_at as u64 % CODE_LANE > CODE_LANE - ROOM;
+    let code = if full { Err("no address is left".into()) } else { decode(lowered) }.and_then(|low| crate::clif::image::emit(code_at, |arena| {
         let placed = place(m, &low, arena, None)?;
         ids.clone_from(&placed.ids);
         Ok([placed.addr("main")?; crate::clif::image::ENTRIES])
@@ -234,24 +241,32 @@ pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     std::io::stdout().write_all(&out).and_then(|()| std::io::stdout().flush()).map(|()| super::sys::yes(code.is_ok())).map_err(|e| e.to_string())
 }
 
-/// Starts this quench again with WORDS: the compiler beside the program. It reads what `ask` writes, and the images it prints follow each other in a file in memory.
+/// Starts this quench again with WORDS and the number of its lane: one more compiler beside the program, if a core is left for it. It reads what `ask` writes, and the images it prints follow each other in a file in memory.
 pub fn beside(words: W) -> std::io::Result<()> {
     use std::process::{Command, Stdio};
+    let (lane, cores) = (HELPERS.with_borrow(Vec::len), std::thread::available_parallelism().map_or(1, |n| n.get()));
+    if lane > 0 && lane + 1 >= cores.min(4) { return Err(std::io::ErrorKind::ResourceBusy.into()) }
     let file = code::unnamed()?;
-    let child = Command::new(std::env::current_exe()?).args(items(words).into_iter().map(show)).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
-    HELPER.set(child.stdin.map(|to| (to, file, 0)));
+    let child = Command::new(std::env::current_exe()?).args(items(words).into_iter().map(show)).arg(lane.to_string()).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
+    HELPERS.with_borrow_mut(|h| h.extend(child.stdin.map(|to| (to, file, 0))));
     Ok(())
 }
 
-pub fn ask(text: &[u8]) -> bool {
-    use std::io::Write;
-    HELPER.with_borrow_mut(|h| h.as_mut().is_some_and(|h| h.0.write_all(&[&text.len().to_le_bytes(), text].concat()).is_ok()))
+/// Moves this compiler to its lane, once it holds what it runs itself.
+pub fn lane(m: &Mem, k: u64) {
+    m.static_from(m.static_next().next_multiple_of(LANE) + k * LANE);
+    CODE_NEXT.set(((CODE_NEXT.get() as u64).next_multiple_of(CODE_LANE) + k * CODE_LANE) as usize);
 }
 
-/// The compiler's next answer: 0 when it is not there yet, 1 when it refuses, or 2 for code that `link` can take now as the image that follows.
-pub fn told() -> std::io::Result<u64> {
-    HELPER.with_borrow_mut(|h| {
-        let Some((_, file, at)) = h else { return Ok(1) };
+pub fn ask(k: usize, text: &[u8]) -> bool {
+    use std::io::Write;
+    HELPERS.with_borrow_mut(|h| h.get_mut(k).is_some_and(|h| h.0.write_all(&[&text.len().to_le_bytes(), text].concat()).is_ok()))
+}
+
+/// The next answer of compiler K: 0 when it is not there yet, 1 when it refuses, or 2 for code that `link` can take now as the image that follows.
+pub fn told(k: usize) -> std::io::Result<u64> {
+    HELPERS.with_borrow_mut(|h| {
+        let Some((_, file, at)) = h.get_mut(k) else { return Ok(1) };
         let mut span = Span { file: file.try_clone()?, at: *at, len: file.metadata()?.len() - *at };
         if span.len < PAGE as u64 { std::thread::yield_now(); return Ok(0) }
         let head = head(&span);
@@ -264,7 +279,7 @@ pub fn told() -> std::io::Result<u64> {
 }
 
 fn know_ops(table: u64, ids: &'static [[u8; 2]]) {
-    OPS.with_borrow_mut(|o| { o.retain(|t| t.0 < table); o.push((table, ids)) });
+    OPS.with_borrow_mut(|o| o.insert(o.partition_point(|t| t.0 < table), (table, ids)));
 }
 
 fn op_at(name: u64) -> u16 {

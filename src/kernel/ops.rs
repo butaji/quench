@@ -29,12 +29,8 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%feq", |_, a| Ok(W::bool(flt(a[0])? == flt(a[1])?))),
     ("%i2f", |m, a| Ok(W::float(int(m, a[0])? as f64))),
     ("%f2i", |m, a| m.mk_int(flt(a[0])? as i64)),
-    ("%alloc", |m, a| {
-        let n = usize::try_from(int(m, a[0])?).map_err(|_| "negative block size")?;
-        let b = m.alloc(K_BLOCK, n)?;
-        for i in 1..=n { mem::set(b, i, W::ZERO) }
-        Ok(b)
-    }),
+    ("%alloc", |m, a| { let n = usize::try_from(int(m, a[0])?).map_err(|_| "negative block size")?; let b = m.alloc(K_BLOCK, n)?;
+        for i in 1..=n { mem::set(b, i, W::ZERO) } Ok(b) }),
     ("%copy", |m, a| {
         let k = if m.is(a[0], K_STR) { K_STR } else { mem::kind_of(block(m, a[0])?) };
         let n = mem::size_of(a[0]);
@@ -96,10 +92,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-eval", super::sys::eval),
     ("%sys-value", super::sys::value),
     ("%sys-text", |m, a| if a[0].is_small() { digits(m, a[0].small_of()) } else { m.alloc_str(super::show(a[0]).as_bytes()) }),
-    ("%sys-set-args", |_, a| {
-        super::sys::set_args(&super::items(a[0]).into_iter().map(super::show).collect::<Vec<_>>());
-        Ok(W::ZERO)
-    }),
+    ("%sys-set-args", |_, a| { super::sys::set_args(&super::items(a[0]).into_iter().map(super::show).collect::<Vec<_>>()); Ok(W::ZERO) }),
     ("%sys-cd", |_, a| Ok(super::sys::yes(std::env::set_current_dir(super::sys::arg(a, 0)).is_ok()))),
     ("%sys-env", |m, a| std::env::var(super::show(a[0])).map_or(Ok(W::NIL), |v| m.alloc_str(v.as_bytes()))),
     ("%sys-out", super::sys::out),
@@ -112,9 +105,10 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-link", |_, a| super::native::link(&super::sys::arg(a, 0)).map_err(Fault::Error)),
     ("%sys-emit", |m, a| super::native::emit(m, a[0]).map_err(Fault::Error)),
     ("%sys-beside", |_, a| Ok(super::sys::yes(super::native::beside(a[0]).is_ok()))),
-    ("%sys-ask", |m, a| Ok(super::sys::yes(super::native::ask(sym(m, a[0])?)))),
+    ("%sys-lane", |m, a| { super::native::lane(m, int(m, a[0])? as u64); Ok(W::ZERO) }),
+    ("%sys-ask", |m, a| Ok(super::sys::yes(super::native::ask(int(m, a[0])? as usize, sym(m, a[1])?)))),
     ("%sys-asked", super::sys::asked),
-    ("%sys-told", |_, _| Ok(W::uint(super::native::told().unwrap_or(1)))),
+    ("%sys-told", |m, a| Ok(W::uint(super::native::told(int(m, a[0])? as usize).unwrap_or(1)))),
     ("%sys-keep", |m, a| { m.keep_str(sym(m, a[0])?, W::ptr(int(m, a[1])? as u64)); Ok(a[0]) }),
     ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
     ("%sys-call", |m, a| super::sys::call(m, a)),
@@ -127,10 +121,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%ptr?", |_, a| Ok(W::bool(a[0].is_ptr()))),
     ("%addr", |_, a| Ok(W::uint(a[0].payload()))),
     ("%state", |m, _| Ok(W::uint(m.state_addr()))),
-    ("%madvise", |m, a| {
-        unsafe { libc::madvise(addr(m, a[0])? as *mut libc::c_void, addr(m, a[1])? as usize, libc::MADV_DONTNEED) };
-        Ok(W::ZERO)
-    }),
+    ("%madvise", |m, a| { unsafe { libc::madvise(addr(m, a[0])? as *mut libc::c_void, addr(m, a[1])? as usize, libc::MADV_DONTNEED) }; Ok(W::ZERO) }),
 ];
 /// Each op's arity, as qc/kernel/ops.qc states it.
 pub const ARITY: [usize; OPS.len()] = { let (mut a, mut i) = ([0; OPS.len()], 0); while i < OPS.len() { a[i] = mem::word_of(include_str!("../../qc/kernel/ops.qc"), OPS[i].0) as usize; i += 1 } a };

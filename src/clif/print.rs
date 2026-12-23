@@ -7,13 +7,7 @@ use cranelift_codegen::isa::CallConv;
 pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
     use cranelift_codegen::settings::Configurable;
     let mut flags = cranelift_codegen::settings::builder();
-    for (k, v) in [
-        ("opt_level", "speed"),
-        ("preserve_frame_pointers", "true"),
-        ("enable_alias_analysis", "true"),
-        ("enable_pinned_reg", "true"),
-        ("enable_verifier", "false"),
-    ] {
+    for (k, v) in [("opt_level", "speed"), ("preserve_frame_pointers", "true"), ("enable_alias_analysis", "true"), ("enable_pinned_reg", "true"), ("enable_verifier", "false")] {
         flags.set(k, v).map_err(|e| format!("cranelift flag {k}: {e}"))?;
     }
     cranelift_native::builder().map_err(|e| e.to_string())?.finish(cranelift_codegen::settings::Flags::new(flags)).map_err(|e| e.to_string())
