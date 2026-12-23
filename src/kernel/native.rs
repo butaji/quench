@@ -174,7 +174,7 @@ const CODE_BASE: u64 = 0x5000_0000_0000;
 /// A host builds the next host at the other of the two bases, so qx's driver image can print its successor.
 const HOST_BASES: [u64; 2] = [0x6000_0000_0000, 0x6400_0000_0000];
 const STATICS_AFTER: u64 = 0x0800_0000_0000;
-const MAGIC: &[u8; 8] = b"QKNATIV2";
+const MAGIC: &[u8; 8] = b"QKNATIV3";
 const ENTRIES: usize = 2;
 /// Header bytes: magic, then table, code length, static length, entry count, ops fingerprint, code address, static address, runtime key, heap length, line marks length, and the function to start with, 0 for the main entry.
 const HEAD: usize = 96;
@@ -318,7 +318,7 @@ fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send
     run.join().map_err(|_| "clif: the run panicked".to_string())?
 }
 
-pub fn ops_fingerprint() -> u64 { super::ops::OPS.iter().map(|o| o.0).chain(shims().map(|s| s.0)).flat_map(str::bytes).fold(0, |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
+pub fn ops_fingerprint() -> u64 { super::ops::OPS.iter().map(|o| o.0).chain(shims().map(|s| s.0)).flat_map(str::bytes).chain(*MAGIC).fold(0, |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
 
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
 fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
@@ -350,7 +350,7 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
     }
     know_ops(table, img[HEAD..HEAD + ids].as_chunks::<2>().0);
     CODE_NEXT.set((word(6) + code_len).next_multiple_of(PAGE as u64) as usize);
-    let arena = crate::clif::image::map_image(&span.file, span.at + code_at as u64, word(6) as usize, code_len as usize)?;
+    let arena = code::Arena::file(word(6) as usize, &span.file, span.at + code_at as u64, code_len as usize).map_err(|e| e.to_string())?;
     if let Some(m) = runtime {
         m.map_made(&span.file, span.at + st_at as u64, [statics_len as usize, word(9) as usize, word(10) as usize])?;
         START.set(word(11));
