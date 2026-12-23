@@ -28,7 +28,7 @@
      (let* ((lua (read-data lua-src)) (js (js-applied js-src)) (t2 (run-jobs (list (text-job img (quote comp-self) (paren (list "self" spec (tmp (quote comp-ann-spec)))))
                                (text-job img (quote comp-ann-lua) (interpreter lua (quote (lua-tree))))
                                (text-job img (quote comp-ann-js) (interpreter js (quote (js-tree js-path))))
-                               (%cons 10000 (text-job img (quote comp-grows) (%sys-show (list (quote mix) (GROWS) (quote ())))))))))
+                               (text-job img (quote comp-grows) (%sys-show (list (quote mix) (GROWS) (quote ()))))))))
        (CompAnns (out-at t2 0) (out-at t2 1) (out-at t2 2) (out-at t2 3))))))
 (define (comp-gen b a)
   (match b
@@ -40,7 +40,7 @@
                                    (text-job img (quote comp-p2-lua) (compiler-of spec lua-ann))
                                    (text-job img (quote comp-p2-js) (compiler-of spec js-ann))
                                    (text-job img (quote comp-p1-lua) (paren (list "mix-extern" (applied lua (quote (lua-tree))) lua-in)))
-                                   (%cons 20000 (text-job img (quote comp-p1-js) (paren (list "mix-extern" (applied js (quote (js-tree js-path))) js-in))))))))
+                                   (text-job img (quote comp-p1-js) (paren (list "mix-extern" (applied js (quote (js-tree js-path))) js-in)))))))
           (CompGen (image-of (out-at t3 0)) lua-in js-in (out-at t3 1) (out-at t3 2) (out-at t3 3) (out-at t3 4))))))))
 (define (comp-made a g)
   (match a
