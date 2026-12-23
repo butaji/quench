@@ -95,7 +95,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-parse", super::sys::parse),
     ("%sys-eval", super::sys::eval),
     ("%sys-value", super::sys::value),
-    ("%sys-text", |m, a| match m.int(a[0]) { Some(i) => int_text(m, i), None => m.alloc_str(super::show(a[0]).as_bytes()) }),
+    ("%sys-text", |m, a| if a[0].is_small() { digits(m, a[0].small_of()) } else { m.alloc_str(super::show(a[0]).as_bytes()) }),
     ("%sys-set-args", |_, a| {
         super::sys::set_args(&super::items(a[0]).into_iter().map(super::show).collect::<Vec<_>>());
         Ok(W::ZERO)
@@ -189,15 +189,10 @@ fn kind(m: &Mem, w: W) -> usize {
     }
 }
 
-fn int_text(m: &Mem, i: i64) -> Result<W, Fault> {
-    let (mut buf, mut at, mut n) = ([b'-'; 20], 20, i.unsigned_abs());
-    loop {
-        at -= 1;
-        buf[at] = b'0' + (n % 10) as u8;
-        n /= 10;
-        if n == 0 { break }
-    }
-    m.alloc_str(&buf[at - usize::from(i < 0)..]).map(|w| ascii_if(w, true))
+fn digits(m: &Mem, n: i64) -> Result<W, Fault> {
+    let (mut text, mut at, mut left) = ([b'-'; 20], 20, n.unsigned_abs());
+    while left > 0 || at == 20 { at -= 1; text[at] = b'0' + (left % 10) as u8; left /= 10 }
+    m.alloc_str(&text[at - usize::from(n < 0)..]).map(|w| ascii_if(w, true))
 }
 
 pub fn hash(m: &Mem, w: W) -> u64 {

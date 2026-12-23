@@ -14,7 +14,7 @@
 (define (host-assert c xs) (if (truthy? c) (quote ()) (host-write (host-assert-items xs))))
 (define (host-log this n a b c more nt) (-> (JSValue int JSValue JSValue JSValue (seq JSValue) (or JSObject nil)) JSValue)
   (if (%eq n 1) (host-line (tostr a)) (host-write (args-list n a b c more))))
-(define (host-write xs) (host-line (join-text (space-text) xs)))
+(define (host-write xs) (host-line (join-text " " xs)))
 (define (host-line t) (-> (sym) nil) (begin (%sys-out 1 (%symcat t NL)) (quote ())))
 (define (host-assert-items xs) (if (%null? xs) (list "Assertion failed") (%cons "Assertion failed:" xs)))
 (define (host-performance r)
