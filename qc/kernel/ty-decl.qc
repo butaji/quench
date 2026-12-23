@@ -34,6 +34,7 @@
     ((seq) (tied-union! st k k (fn (u) (list2 (kinds! st 64) (cell! st (type-of-term! st (kid t 1)) u)))))
     ((pair) (let ((a (type-of-term! st (kid t 1)))) (keep-type! st k (cell! st a (type-of-term! st (kid t 2))))))
     ((lits) (keep-type! st k (union! st (quote lits) (consts! st (%cdr t)))))
+    ((below) (under! st (int-or-0 (kid t 1))))
     ((but) (keep-type! st k (But (fresh) (all-kids (%cdr t)))))
     ((block) (let ((fs (terms! st (concat-map repeated (fixed-in (%cdr t)))))) (let ((more (map (fn (f) (type-of-term! st (kid f 1))) (rests-in (%cdr t))))) (keep-type! st k (Record (fresh) (quote block) (quote ()) fs more)))))
     ((->) (let ((ps (map (fn (p) (Viewed (fresh) p)) (terms! st (kid t 1))))) (let ((r (type-of-term! st (kid t 2)))) (keep-type! st k (Arrow (fresh) ps r (if (%null? (kids-from t 3)) (raised! st) (type-of-term! st (kid t 3))))))))
