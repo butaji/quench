@@ -106,11 +106,15 @@
   (any? (fn (y) (match h ((Const _ v) (takes-lit? y v)) ((Record _ c _ _ _) (if (%eq? c (quote block)) (open-of? y 16) (if (open-of? y 16) #t (same-record? h y)))) (else (match y ((Const _ _) #f) ((But _ ns) (fits-but? h ns)) ((Cell _ _ _) (cell? h)) (else (within-mask? (mask-of h) (open-mask y))))))) (match a ((Union _ _ ps) (flat (all-of ps))) (else (list1 a)))))
 (define (words-from fs rest at) (-> ((seq Type) (seq Type) int) (seq Type))
   (if (%lt at 0) (app (drop fs (%sub -1 at)) rest) (if (%lt at (len fs)) (nth1 fs at) rest)))
+(define (outside-record? st id fixed at) (-> (State int int int) truth)
+  (if (%lt at fixed) #f
+      (let ((e (tab-get (types-in st EXTENTS) id)))
+        (if (pair? e) (match (%cdr e) ((Const _ n) (%le (int-or-0 n) at)) (else #t)) #t))))
 (define (word-types! st l u at put more) (-> (State Type Type int (-> (Type Pairs) Pairs) Pairs) Pairs)
   (match l
     ((Words _ _ _ _ s) (cond ((%lt at 0) (whole-word! st l u put more)) ((%lt at (block-room s)) (put (word-at! st l at) more)) (else (wrong! st l u more))))
     ((Record _ c _ fs rest)
-      (let ((xs (words-from fs rest at))) (if (if (if (%null? xs) #t (%le (len fs) at)) #t (match u ((Wrote _ _ _) (value-record? st c)) (else #f))) (wrong! st l u more) (fold put more xs))))
+      (let ((xs (words-from fs rest at))) (if (if (if (%null? xs) #t (outside-record? st (id-of l) (len fs) at)) #t (match u ((Wrote _ _ _) (value-record? st c)) (else #f))) (wrong! st l u more) (fold put more xs))))
     ((Open _ m) (if (if (%eq m 16) (match u ((Read _ _ _) (%lt at 0)) (else #f)) #f) (put (any! st) more) (wrong! st l u more)))
     (else (wrong! st l u more))))
 (define (whole-word! st l u put more) (-> (State Type Type (-> (Type Pairs) Pairs) Pairs) Pairs)
