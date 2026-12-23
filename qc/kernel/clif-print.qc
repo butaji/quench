@@ -304,7 +304,7 @@
 (define (arg-sym cx x) (-> (PCx sym) (or sym int))
   (let ((b (env-get cx x)))
     (if b (match (%cdr b)
-            ((EnvCap i) (if (index-int? (%load cx FACTS) x) (raw-cap cx x i) (sym-val cx x)))
+            ((EnvCap i) (if (%eq? (base-name x) INDEX-NAME) (raw-cap cx x i) (sym-val cx x)))
             (else (if (env-raw? cx (%cdr b)) (env-word (%cdr b)) (sym-val cx x))))
         (sym-val cx x))))
 (define (raw-cap cx x i) (-> (PCx sym int) (or sym int))
