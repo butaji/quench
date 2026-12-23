@@ -7,7 +7,7 @@
 (data (Setter bare) (SetterOf (run (-> (Frame Value) Value Answer))))
 (data (Routine bare) (RoutineOf (run (-> (Frame (seq Level) int Value Value Value (seq Value)) Results Answer))))
 (data (DoneRun bare) (DoneRunOf (run (-> (Frame (seq Level) int Value Value Value (seq Value)) Done Answer))))
-(data (Parsed bare) (ParsedOf (tree any)))
+(data (Parsed (made places-new)) (Parsed (rest rows (seq (pair int any)))))
 (data (Asked bare) (AskedOf (run (-> (Value Value Value) (seq any)))))
 (data (Around bare) (AroundOf (run (-> (Frame) (seq Level) Answer))))
 (data (Callers bare) (CallersAre (of (pair Level (seq Level)))))
