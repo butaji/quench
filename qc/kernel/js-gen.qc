@@ -49,9 +49,13 @@
 (define (iter-step rec async)
   (match rec
     ((IterRec it next _)
-     (if (if async #f (gen-next? it next)) (gen-step rec it)
+     (cond ((if async #f (gen-next? it next)) (gen-step rec it))
+           ((if async #f (arr-next? it next)) (let ((v (arr-iter-next (arr-state it)))) (if (%eq? v DONE) (begin (iter-mark! rec #t) DONE) v)))
+           (else
          (let ((res (js-call next it (quote ()))))
-           (result-step rec (if async (await-value res) res)))))))
+           (result-step rec (if async (await-value res) res))))))))
+(sig arr-next? (-> (JSValue JSValue) Truth))
+(define (arr-next? it next) (if (%eq? next (%load (cur-realm) (R-ARRNEXT))) (cls? it (quote arrayiter)) #f))
 (define (gen-next? it next) (if (%eq? next (%load (cur-realm) (R-GENNEXT))) (cls? it (quote generator)) #f))
 (define (gen-step rec g)
   (let* ((r (gen-resume g NEXT (quote ()))) (v (%car r)))
