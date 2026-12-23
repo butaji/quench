@@ -1,10 +1,9 @@
-
 use std::cell::Cell;
 
 use super::image::Span;
 use super::mem::{layout, Fault, Mem, W};
 use super::{items, show, write};
-use crate::clif::{code, print};
+use crate::clif::{code::{self, PAGE}, print};
 
 thread_local! {
     static MEM: Cell<*const Mem> = const { Cell::new(std::ptr::null()) };
@@ -16,8 +15,6 @@ thread_local! {
     static REST: Cell<Option<Span>> = const { Cell::new(None) };
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
-    /// The compiler beside this program: where to ask, the file of its answers and where the next one starts.
-    static HELPER: std::cell::RefCell<Option<(std::process::ChildStdin, std::fs::File, u64)>> = const { std::cell::RefCell::new(None) };
     static HOST: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -183,10 +180,9 @@ const STATICS_AFTER: u64 = 0x0800_0000_0000;
 const MAGIC: &[u8; 8] = b"QKNATIV3";
 /// Header bytes: magic, then table, code length, static length, entry count, ops fingerprint, code address, static address, runtime key, heap length, line marks length, and the function to start with, 0 for the main entry, or the length of an answer of `emit`.
 const HEAD: usize = 96;
-const PAGE: usize = crate::clif::code::PAGE;
 
-/// A program in memory: the ops its literal table names and where its functions are.
-struct Placed { ids: Vec<u16>, printed: Vec<(String, code::FuncId, Vec<String>)>, linked: code::Linked }
+/// A program in memory: its literal table and where its functions are.
+struct Placed { table: W, ids: Vec<u16>, printed: Vec<(String, code::FuncId, Vec<String>)>, linked: code::Linked }
 
 impl Placed {
     fn addr(&self, name: &str) -> Result<usize, String> {
@@ -206,7 +202,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
     let mut module = code::Unit::new(print::isa()?, SHIMS.map(|(n, f)| (n, f as usize)), keep);
     let printed = print::print(low.unit, &mut module)?;
     let linked = module.link(arena, &low.syms)?;
-    let placed = Placed { ids, printed, linked };
+    let placed = Placed { table, ids, printed, linked };
     for (i, name) in &low.codes {
         super::mem::set(table, i + 1, super::mem::header(super::mem::K_CLO, 1));
         super::mem::set(table, i + 2, W(placed.addr(name)? as u64));
@@ -214,53 +210,14 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
     Ok(placed)
 }
 
-/// Prints LOWERED, a program linked to the running image whose table is the next static address, as an image on stdout for the program that asked for it. A page that is no image refuses.
+/// Prints LOWERED, a program linked to the running image whose table is the next static address, into the running process and returns what it evaluates to.
 pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
-    use std::io::Write;
-    let (at, code_at, mut ids) = (m.static_next(), CODE_NEXT.get(), Vec::new());
-    let code = decode(lowered).and_then(|low| crate::clif::image::emit(code_at, |arena| {
-        let placed = place(m, &low, arena, None)?;
-        ids.clone_from(&placed.ids);
-        Ok([placed.addr("main")?; crate::clif::image::ENTRIES])
-    }));
-    let mut out = vec![0; PAGE];
-    if let Ok(code) = &code {
-        out = file([at, code.len() as u64, m.static_next() - at, ids.len() as u64, OPS_FINGERPRINT, code_at as u64, at, KEY.get(), 0, 0, 0], &ids, code, [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)]);
-        let len = out.len() as u64;
-        out[HEAD - 8..HEAD].copy_from_slice(&len.to_le_bytes());
-        CODE_NEXT.set((code_at + code.len()).next_multiple_of(PAGE));
-    }
-    m.static_from(m.static_next().next_multiple_of(PAGE as u64));
-    std::io::stdout().write_all(&out).and_then(|()| std::io::stdout().flush()).map(|()| super::sys::yes(code.is_ok())).map_err(|e| e.to_string())
-}
-
-/// Starts this quench again with WORDS: the compiler beside the program. It reads what `ask` writes, and the images it prints follow each other in a file in memory.
-pub fn beside(words: W) -> std::io::Result<()> {
-    use std::process::{Command, Stdio};
-    let file = code::unnamed()?;
-    let child = Command::new(std::env::current_exe()?).args(items(words).into_iter().map(show)).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
-    HELPER.set(child.stdin.map(|to| (to, file, 0)));
-    Ok(())
-}
-
-pub fn ask(text: &[u8]) -> bool {
-    use std::io::Write;
-    HELPER.with_borrow_mut(|h| h.as_mut().is_some_and(|h| h.0.write_all(&[&text.len().to_le_bytes(), text].concat()).is_ok()))
-}
-
-/// The compiler's next answer: 0 when it is not there yet, 1 when it refuses, or 2 for code that `link` can take now as the image that follows.
-pub fn told() -> std::io::Result<u64> {
-    HELPER.with_borrow_mut(|h| {
-        let Some((_, file, at)) = h else { return Ok(1) };
-        let mut span = Span { file: file.try_clone()?, at: *at, len: file.metadata()?.len() - *at };
-        if span.len < PAGE as u64 { std::thread::yield_now(); return Ok(0) }
-        let head = head(&span);
-        let len = head.map_or(PAGE as u64, |h| h[11]);
-        if span.len < len { return Ok(0) }
-        (span.len, *at) = (len, *at + len);
-        REST.set(Some(span));
-        Ok(1 + u64::from(head.is_some()))
-    })
+    let low = decode(lowered)?;
+    let mut arena = code::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY, 0).map_err(|e| e.to_string())?;
+    let placed = place(m, &low, &mut arena, None)?;
+    know_ops(placed.table.payload(), placed.ids.iter().map(|k| k.to_le_bytes()).collect::<Vec<_>>().leak());
+    CODE_NEXT.set(arena.seal().map_err(|e| e.to_string())?);
+    placed.addr("main").map(enter)
 }
 
 fn know_ops(table: u64, ids: &'static [[u8; 2]]) {
@@ -346,13 +303,9 @@ pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, Stri
 
 /// Runs IMAGE and gives its value as SAY makes it a text.
 pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
-    let Done(m, w) = run_with(args, move || run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 }))?;
-    let v = say(W(w));
-    drop(m);
-    v
+    let Done(_m, w) = run_with(args, move || run_here(image, |w| if w.is_ptr() && super::mem::kind_of(w) == super::mem::K_CLO { apply1(w.0, W::NIL.0) } else { w.0 }))?;
+    say(W(w))
 }
-
-fn is_fn(w: W) -> bool { w.is_ptr() && super::mem::kind_of(w) == super::mem::K_CLO }
 
 fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send + 'static) -> Result<Done, String> {
     let run = std::thread::Builder::new()
@@ -367,7 +320,7 @@ pub const OPS_FINGERPRINT: u64 = {
     // Frozen values and generated instructions both depend on the VM layout.
     let (mut h, mut i) = (fold(u64::from_le_bytes(*MAGIC), super::mem::LAYOUT), 0);
     while i < super::ops::OPS.len() + SHIMS.len() { h = fold(h, if i < super::ops::OPS.len() { super::ops::OPS[i].0 } else { SHIMS[i - super::ops::OPS.len()].0 }); i += 1 }
-    h
+    fold(fold(h, super::LAYOUT), include_str!("../../qc/kernel/ops.qc"))
 };
 
 /// The header words of an image.
@@ -377,39 +330,38 @@ fn head(span: &Span) -> Option<[u64; HEAD / 8]> {
 }
 
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
-fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
+fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<(code::Arena, [usize; crate::clif::image::ENTRIES]), String> {
     let head = head(span).ok_or("not a native image")?;
-    let word = |i: usize| head[i];
-    let (table, code_len, statics_len, n) = (word(1), word(2), word(3), word(4));
-    if word(5) != OPS_FINGERPRINT {
+    let (table, code_len, statics_len, n) = (head[1], head[2], head[3], head[4]);
+    if head[5] != OPS_FINGERPRINT {
         return Err("the image was built for another quench".into());
     }
-    if runtime.is_none() && KEY.get() != word(8) || runtime.is_some() != [CODE_BASE, HOST_BASES[0], HOST_BASES[1]].contains(&word(6)) {
+    if runtime.is_none() && KEY.get() != head[8] || runtime.is_some() != [CODE_BASE, HOST_BASES[0], HOST_BASES[1]].contains(&head[6]) {
         return Err("the program was linked to another runtime".into());
     }
     let layout = (|| {
         let ids = usize::try_from(n.checked_mul(2)?).ok()?;
         let code_at = (HEAD + ids).next_multiple_of(PAGE);
         let st_at = code_at.checked_add(usize::try_from(code_len).ok()?)?.next_multiple_of(PAGE);
-        let end = [statics_len, word(9), word(10)].into_iter().try_fold(st_at, |at, n| at.checked_add(usize::try_from(n).ok()?)?.checked_next_multiple_of(PAGE))?;
+        let end = [statics_len, head[9], head[10]].into_iter().try_fold(st_at, |at, n| at.checked_add(usize::try_from(n).ok()?)?.checked_next_multiple_of(PAGE))?;
         (end as u64 <= span.len).then_some((ids, code_at, st_at, end))
     })();
     let Some((ids, code_at, st_at, end)) = layout else { return Err("not a native image".into()) };
     if runtime.is_some() {
         TABLE.set(table);
-        KEY.set(word(8));
+        KEY.set(head[8]);
         let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end as u64, len: span.len - end as u64 };
         REST.set((rest.len > 0).then_some(rest));
     }
     know_ops(table, span.read(HEAD, ids).map_err(|e| e.to_string())?.leak().as_chunks::<2>().0);
-    CODE_NEXT.set((word(6) + code_len).next_multiple_of(PAGE as u64) as usize);
-    let arena = code::Arena::file(word(6) as usize, &span.file, span.at + code_at as u64, code_len as usize).map_err(|e| e.to_string())?;
+    CODE_NEXT.set((head[6] + code_len).next_multiple_of(PAGE as u64) as usize);
+    let arena = code::Arena::file(head[6] as usize, &span.file, span.at + code_at as u64, code_len as usize).map_err(|e| e.to_string())?;
     if let Some(m) = runtime {
-        m.map_made(&span.file, span.at + st_at as u64, [statics_len as usize, word(9) as usize, word(10) as usize])?;
-        START.set(word(11));
+        m.map_made(&span.file, span.at + st_at as u64, [statics_len as usize, head[9] as usize, head[10] as usize])?;
+        START.set(head[11]);
     } else {
-        crate::clif::code::map_file(word(7) as usize, &span.file, span.at + st_at as u64, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
-        mem().static_from((word(7) + statics_len).next_multiple_of(PAGE as u64));
+        crate::clif::code::map_file(head[7] as usize, &span.file, span.at + st_at as u64, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
+        mem().static_from((head[7] + statics_len).next_multiple_of(PAGE as u64));
     }
     unsafe { crate::clif::image::start(arena, SHIMS.into_iter().map(|s| s.1 as usize)) }
 }
@@ -419,12 +371,10 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     let base = head(&span).map(|h| h[6]).filter(|b| HOST_BASES.contains(b));
     HOST.set(base.unwrap_or(0));
     let mut m = Mem::at(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
-    let code = map_in(&span, Some(&mut m))?;
-    APPLY1.set(code.entry(1));
+    let (_code, [main, apply]) = map_in(&span, Some(&mut m))?;
+    APPLY1.set(apply);
     MEM.set(&m);
-    let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
-    let w = finish(W(match START.get() { 0 => main(), start => start }));
-    drop(code);
+    let w = finish(match START.get() { 0 => enter(main), start => W(start) });
     MEM.set(std::ptr::null());
     Ok(Done(m, w))
 }
@@ -432,10 +382,13 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
 /// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
 pub fn link(path: &str) -> Result<W, String> {
     let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
-    let code = std::mem::ManuallyDrop::new(map_in(&span, None)?);
-    let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
-    Ok(W(main()))
+    let (code, [main, _]) = map_in(&span, None)?;
+    std::mem::forget(code);
+    Ok(enter(main))
 }
+
+/// Runs the code of a program from its entry on.
+fn enter(main: usize) -> W { W(unsafe { std::mem::transmute::<usize, extern "C" fn() -> u64>(main) }()) }
 
 // A program's stack and its roots together stay under 75 MB, however deep it calls.
 const SEG_STACK: usize = 56 << 20;
