@@ -17,8 +17,8 @@ path = "src/lib.rs"
 [dependencies]
 # The one printer (src/clif): machine forms to machine code.
 cranelift-codegen = "0.137"
-cranelift-frontend = "0.137"
 cranelift-native = "0.137"
+cranelift-reader = "0.137"
 libc = "0.2"
 
 [[bin]]
