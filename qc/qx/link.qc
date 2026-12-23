@@ -85,4 +85,4 @@
 (define (inlined-in r) (if (%eq? (part-in r 1) (quote fn)) (part-in r 5) (quote ())))
 (define (rows-used rows used n)
   (let ((rs (keep (row-used? used) rows)))
-    (if (= (count rs 0) n) rs (rows-used rows (tbl-fill used (names-in (map inlined-in rs) (quote ()))) (count rs 0)))))
+    (if (= (count rs 0) n) rs (rows-used rows (tbl-set-of (names-in (map inlined-in rs) (tbl-keys used))) (count rs 0)))))
