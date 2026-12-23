@@ -328,27 +328,48 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
 
 fn bytes_of((at, n): (u64, usize)) -> &'static [u8] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(at as *const u8, n) } } }
 
-struct Done(Mem, u64);
-unsafe impl Send for Done {}
+struct Done<T>(Mem, T);
+unsafe impl<T> Send for Done<T> {}
 
 const STACK_BYTES: usize = 1 << 32;
 
 pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> { run_image(Span::whole(path)?, args, say) }
 
-/// Runs IMAGE and gives its value as SAY makes it a text.
+/// Runs IMAGE and gives its value as SAY, called while the program's memory is there, makes it a text.
 pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
-    let Done(m, w) = run_with(args, move || run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 }))?;
-    let v = say(W(w));
-    drop(m);
-    v
+    run_with(args, move || run_here(image, move |w| said(w, say)))?.1
 }
+
+/// Runs IMAGE as this process's one program: like run_image, but on this thread, because starting another takes longer than starting a program.
+pub fn run_alone(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
+    struct Call(Option<(Span, fn(W) -> Result<String, String>)>, Result<String, String>);
+    extern "C" fn body(call: &mut Call) { if let Some((image, say)) = call.0.take() { call.1 = run_here(image, |w| said(w, say)).and_then(|done| done.1) } }
+    let bytes = STACK_BYTES.min(super::mem::room() as usize) & !(SEG_PAGE - 1);
+    let low = unsafe { libc::mmap(std::ptr::null_mut(), bytes, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
+    if low == libc::MAP_FAILED || unsafe { libc::mprotect(low, SEG_PAGE, libc::PROT_NONE) } != 0 { return Err(std::io::Error::last_os_error().to_string()) }
+    super::sys::set_args(args);
+    let mut call = Call(Some((image, say)), Err(String::new()));
+    unsafe { on_stack(low as u64 + bytes as u64, body, &mut call) };
+    call.1
+}
+
+/// Calls BODY with CALL on the stack that ends at TOP.
+#[unsafe(naked)]
+unsafe extern "C" fn on_stack<T>(top: u64, body: extern "C" fn(&mut T), call: &mut T) {
+    #[cfg(target_arch = "x86_64")]
+    core::arch::naked_asm!("push rbp", "mov rbp, rsp", "mov rsp, rdi", "mov rdi, rdx", "call rsi", "mov rsp, rbp", "pop rbp", "ret");
+    #[cfg(target_arch = "aarch64")]
+    core::arch::naked_asm!("stp x29, x30, [sp, #-16]!", "mov x29, sp", "mov sp, x0", "mov x0, x2", "blr x1", "mov sp, x29", "ldp x29, x30, [sp], #16", "ret");
+}
+
+fn said(w: W, say: fn(W) -> Result<String, String>) -> Result<String, String> { say(if is_fn(w) { W(apply1(w.0, W::NIL.0)) } else { w }) }
 
 fn is_fn(w: W) -> bool { w.is_ptr() && super::mem::kind_of(w) == super::mem::K_CLO }
 
-fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send + 'static) -> Result<Done, String> {
+fn run_with<T: 'static>(args: Vec<String>, run: impl FnOnce() -> Result<Done<T>, String> + Send + 'static) -> Result<Done<T>, String> {
     let run = std::thread::Builder::new()
         .stack_size(STACK_BYTES.min(super::mem::room() as usize))
-        .spawn(move || { super::sys::set_args(&args); run() })
+        .spawn(move || { super::sys::set_args(args); run() })
         .map_err(|e| e.to_string())?;
     run.join().map_err(|_| "clif: the run panicked".to_string())?
 }
@@ -404,7 +425,7 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
 }
 
 #[inline(never)]
-fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
+fn run_here<T>(span: Span, finish: impl FnOnce(W) -> T) -> Result<Done<T>, String> {
     let base = head(&span).map(|h| h[5]).filter(|b| HOST_BASES.contains(b));
     HOST.set(base.unwrap_or(0));
     let mut m = Mem::at(base.unwrap_or(CODE_BASE) + STATICS_AFTER);

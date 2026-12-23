@@ -28,16 +28,18 @@ impl Span {
     }
 }
 
-/// The program for files that end with EXT, if EXE holds one.
-pub fn program(exe: &str, ext: &str) -> Result<Option<Span>, String> {
+/// The program EXE holds for every file (named *) or for files that end with EXT, and whether it is for every file.
+pub fn program(exe: &str, ext: &str) -> Result<Option<(Span, bool)>, String> {
     let mut whole = Span::whole(exe)?;
     let before = |end: usize, n: usize| (whole.len as usize).checked_sub(end + n).and_then(|at| whole.read(at, n).ok());
     let Some(tail) = before(0, TAIL).filter(|t| t.ends_with(MAGIC)) else { return Ok(None) };
     let index = tail.first_chunk().and_then(|&n| before(TAIL, usize::from_le_bytes(n))).ok_or("image: invalid archive length")?;
-    for line in String::from_utf8_lossy(&index).lines() {
-        if let [names, at, len] = line.split('\t').collect::<Vec<_>>()[..] && names.split(' ').any(|w| w == ext) {
-            (whole.at, whole.len) = (at.parse().map_err(|_| "image: a bad place")?, len.parse().map_err(|_| "image: a bad length")?);
-            return Ok(Some(whole));
+    let lines = || index.split(|&c| c == b'\n').filter(|l| !l.is_empty());
+    for (name, all) in [(&b"*"[..], true), (ext.as_bytes(), false)] {
+        if let Some(line) = lines().find(|l| l.split(|&c| c == b'\t').next().is_some_and(|names| names.split(|&c| c == b' ').any(|w| w == name))) {
+            let mut nums = line.split(|&c| c == b'\t').skip(1).map(|n| std::str::from_utf8(n).ok()?.parse().ok());
+            (whole.at, whole.len) = (nums.next().flatten().ok_or("image: a bad place")?, nums.next().flatten().ok_or("image: a bad length")?);
+            return Ok(Some((whole, all)));
         }
     }
     Ok(None)
