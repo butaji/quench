@@ -39,7 +39,7 @@
     (if (head-is? entry (quote let)) (kid entry 1) (fail "missing runtime bindings at language entry"))))
 (define (p1-parts file args)
   (let* ((term (free-term file)) (lang (lang-of file))
-         (body (mix-run (quote mix-extern) term 7))
+         (body (compiled-data (mix-image (quote mix-extern)) term 7))
          (run (list (quote let) (p1-bindings lang) (list (p1-entry args body)))))
     (begin (value-of (quote bc) (list (quote %cons) (quote (quote let)) (list (quote %cons) (list (quote %car) (list (quote %cdr) (quoted (%car term)))) (quoted (list run)))) 14)
            (%cons (realize (if (%eq? lang (quote lua)) (lua-front (kept 14)) (js-front (kept 14)))) body))))
