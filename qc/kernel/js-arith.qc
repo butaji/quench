@@ -3,7 +3,7 @@
         ((flt? a) (cond ((flt? b) (floats a b)) ((int? b) (floats a (%i2f b))) (else (rest a b))))
         (else (rest a b))))
 (define (num-out v) (-> (JSValue) JSValue) (if (flt? v) (float-out v) v))
-(define (float-out f) (-> (float) (or int float)) (if (%feq (%ffloor f) f) (whole-out (%f2i f) f) f))
+(define (float-out f) (-> (float) (or int float)) (if (%feq (%ffloor f) f) (let ((w (whole-out (%f2i f) f))) (if (int? w) w f)) f))
 (define (whole-out i f) (-> (int float) (or int float)) (let ((w (%shr (%shl i 16) 16))) (if (%eq w i) (if (%eq w 0) (if (%flt (%fdiv 1.0 f) 0.0) f 0) w) f)))
 (define (js-math op left right) (-> (sym JSValue JSValue) JSValue)
   (let ((add (%eq? op (quote add))))

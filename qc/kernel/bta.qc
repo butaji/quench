@@ -196,7 +196,7 @@
     (else #f)))
 (define (by-name? fx l0)
   (let* ((l l0) (known (%load (%load (%load fx COLS) BY-NAME) l)))
-    (if (%eq known 0) (let ((yes (begin (int-at! fx BY-NAME l 2) (if (extern-top? fx l) (if (plain-fn? fx l) 0 1) 0)))) (begin (int-at! fx BY-NAME l (%add 1 yes)) yes)) (%sub known 1))))
+    (if (%eq known 0) (let ((yes (begin (int-at! fx BY-NAME l 2) (if (extern-top? fx l) (if (stays-call? fx l) 1 (if (plain-fn? fx l) 0 1)) 0)))) (begin (int-at! fx BY-NAME l (%add 1 yes)) yes)) (%sub known 1))))
 (define (body-of fx l) (cadr (%load (%load fx INFO) l)))
 (define (branches? t) (case (%car t) ((K V) #f) ((I) #t) (else (any? branches? (kids t)))))
 (define (test-tree? t) (if (tag? t (quote I)) (if (if (tag? (cadddr t) (quote K)) #t (tag? (nth4 t) (quote K))) (all? test-tree? (kids t)) #f) (not (branches? t))))
