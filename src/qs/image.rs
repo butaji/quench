@@ -1,5 +1,5 @@
-use crate::clif::R;
-use crate::clif::code::{self, Arena};
+use crate::qs::R;
+use crate::qs::code::{self, Arena};
 
 pub const IMAGE_CAPACITY: usize = 1 << 24;
 

@@ -1,5 +1,4 @@
 
-use std::io::Write;
 
 use super::mem::{self, layout, Fault, K_BLOCK, K_CLO, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
 use super::show;
@@ -83,7 +82,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%cdr", |m, a| Ok(mem::get(pair(m, a[0])?, mem::PAIR_CDR))),
     ("%cons", |m, a| { let p = m.alloc(K_PAIR, 2)?; mem::set(p, mem::PAIR_CAR, a[0]); mem::set(p, mem::PAIR_CDR, a[1]); Ok(p) }),
     ("%null?", |_, a| Ok(W::bool(a[0] == W::NIL))),
-    ("%exit", |m, a| { let _ = std::io::stdout().flush(); std::process::exit(int(m, a[0])? as i32) }),
+    ("%exit", |m, a| super::native::leave(int(m, a[0])? as i32)),
     ("%sys-read", |m, a| std::fs::read(super::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_str(&b))),
     ("%sys-write", |m, a| std::fs::write(super::sys::arg(a, 0), super::sys::bytes(m, a[1])).map_or_else(|e| m.alloc_str(e.to_string().as_bytes()), |()| Ok(W::ZERO))),
     ("%sys-list", super::sys::list_dir),
@@ -109,6 +108,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-remove", |_, a| Ok(super::sys::yes(std::fs::remove_file(super::sys::arg(a, 0)).is_ok()))),
     ("%sys-allocated", |m, _| m.mk_int(super::allocated_words() as i64)),
     ("%sys-lock", super::sys::lock),
+    ("%sys-unlock", super::sys::unlock),
     ("%sys-link", |_, a| super::native::link(&super::sys::arg(a, 0)).map_err(Fault::Error)),
     ("%sys-emit", |m, a| super::native::emit(m, a[0]).map_err(Fault::Error)),
     ("%sys-beside", |_, a| Ok(super::sys::yes(super::native::beside(a[0]).is_ok()))),

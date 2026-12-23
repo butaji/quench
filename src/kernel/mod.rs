@@ -12,7 +12,7 @@ use std::collections::HashMap;
 pub type Fixed = std::hash::BuildHasherDefault<std::collections::hash_map::DefaultHasher>;
 
 use mem::{K_BLOCK, K_CLO, K_INT64, K_PAIR, K_STR};
-pub use mem::{Mem, W};
+pub use mem::{Mem, W, layout};
 
 thread_local! {
     static ALLOCATED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };

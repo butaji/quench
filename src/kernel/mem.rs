@@ -33,7 +33,7 @@ layouts! {
     pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_QUIET
         S_OVERFLOW S_SECOND S_ALLOCATED;
     u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
-    usize: S_CURSOR S_LIMIT S_HEAP_LO S_HEAP_HI S_STATICS S_BUDGET S_FRONTIER S_LINES S_MARKS S_SCAN S_LOG S_MINORS;
+    usize: S_CURSOR S_LIMIT S_HEAP_LO S_HEAP_HI S_STATICS S_BUDGET S_FRONTIER S_LINES S_MARKS S_SCAN S_NIL_WORD S_INT_WORD S_FLOAT_END S_LOG S_MINORS;
     pub(super) usize: STATE_WORDS;
 }
 const PAYLOAD: u64 = (1 << TAG_SHIFT) - 1;
@@ -123,6 +123,8 @@ impl Mem {
             m.set_st(s, if s == S_CURSOR || s == S_LIMIT || s == S_LOG { W(v) } else { W::uint(v) });
         }
         unsafe { *(regs as *mut u64) = W::uint(0).0; *(regs as *mut u64).add(1) = W::uint(0).0 }
+        // Two constants compiled code compares with, where it can name them in one byte.
+        for (s, w) in [(S_NIL_WORD, W::NIL), (S_INT_WORD, W::uint(0)), (S_FLOAT_END, W((TAG_MIN - FLOAT_TAG) << TAG_SHIFT))] { m.set_st(s, w) }
         m.set_st(S_REFILL, W::NIL);
         m.set_st(S_OVERFLOW, W::NIL);
         unsafe { *(regs as *mut W).add(2) = W::NIL };
@@ -194,8 +196,8 @@ impl Mem {
     pub fn map_made(&self, file: &std::fs::File, mut at: u64, lens: [usize; 3]) -> Result<(), String> {
         let end = self.st(S_HEAP_HI);
         for ((to, _), len) in self.made().into_iter().zip(lens) {
-            crate::clif::code::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())?;
-            at += len.next_multiple_of(crate::clif::code::PAGE) as u64;
+            crate::qs::code::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())?;
+            at += len.next_multiple_of(crate::qs::code::PAGE) as u64;
         }
         self.set_st(S_HEAP_HI, end);
         // The log of changed old objects is not in the file, so the first collection visits everything.

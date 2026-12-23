@@ -19,7 +19,7 @@
 (data (PCx (made printer-context)) (PCx (nums (block (times NUMS-SIZE int))) (names (block (times NAMES-SIZE sym))) (code (block (times CODES-SIZE (seq data)))) (lists (block (times LISTS-SIZE (seq sym)))) (counts (block (times COUNTS-SIZE CountTab))) (words (block (times WORDS-SIZE Tab))) (objects (block (times OBJS-SIZE ObjTab))) (rn RnTab) (env EnvTab) (tiny TinyTab) (groups GroupTab) (gtab GlobalTab) (gfn FnIsTab) (unprinted JobTab) (holes HoleTab) (undo (seq (pair int (or int sym)))) (frame Slots) (facts Ints) (pending (seq Job)) (shared-q (seq SharedJob)) (loop-flags (seq int)) (optab OpTab) (asks (seq Ask)) (deaths RnTab) (tell (-> (PEdit) int))))
 (sig fresh (-> (PCx sym) sym))
 (sig emit! (-> (PCx data) int))
-(data (PEnd list) ((Done = done) (v data)) ((Failed = clif-error) (why data)))
+(data (PEnd list) ((Done = done) (v data)) ((Failed = qs-error) (why data)))
 (data (PEdit list)
   ((NumPut = num) (i int) (v int))
   ((NamePut = name) (i int) (v sym))
