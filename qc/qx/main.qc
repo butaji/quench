@@ -281,7 +281,7 @@
 (define (lowerer-key) (itos (hashes (%cons (EXE) (%cons (cat (list (dir-of (EXE)) "quench")) (append (DRIVER) (in-roots (PRINTER-FILES))))) 7)))
 (define (qc-value files args) (begin (expand-to! files (quote ()) #t 0) (%sys-set-args (%cons (EXE) args)) (value-of (quote bc) (kept 0) 1)))
 (define (say-failed v) (if (%eq? v 0) 0 (fail (%sys-text v))))
-(define (CHECK-FILES) (append (quote ("qc/kernel/lib/list.qc" "qc/qx/work.qc")) (program-files "qc/qx/check/")))
+(define (CHECK-FILES) (append (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/names.qc" "qc/qx/work.qc")) (program-files "qc/qx/check/")))
 (define (cmd-check ws) (begin (if (%sys-cd (ROOT)) 0 (fail "cannot enter the tree")) (say-failed (qc-value (CHECK-FILES) ws))))
 (define (lang-of f) (cond ((ends? ".lua" f) (quote lua)) ((ends? ".js" f) (quote js)) ((ends? ".mjs" f) (quote js)) ((ends? ".qc" f) (quote qc)) (else (fail (cat (list f ": not a .qc, .lua or .js file"))))))
 (define (source-kind f) (if (%null? (%sys-list f)) (lang-of f) (quote qc)))
