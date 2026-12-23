@@ -1,7 +1,7 @@
 (define (code-range a b) (if (< b a) (quote ()) (%cons a (code-range (+ a 1) b))))
 (define URI-ALNUM (app (code-range 48 57) (app (code-range 65 90) (code-range 97 122))))
-(define URI-MARKS (str-codes "-_.!~*'()" 0))
-(define URI-RESERVED (str-codes ";/?:@&=+$,#" 0))
+(define URI-MARKS (codes-from "-_.!~*'()" 0))
+(define URI-RESERVED (codes-from ";/?:@&=+$,#" 0))
 (define URI-UNRESERVED (tbl-set-of (app URI-ALNUM URI-MARKS)))
 (define URI-ESCAPE-KEEP (tbl-set-of (app URI-ALNUM (app URI-MARKS URI-RESERVED))))
 (define URI-RESERVED-SET (tbl-set-of URI-RESERVED))
@@ -67,7 +67,7 @@
   (let ((cp (if (= n 0) -1 (uri-seq-cp s k n 1 (%and b (%shr 255 (+ n 1)))))))
     (if (uri-cp-ok? cp n) (uri-dec-go s keep (+ k (* 3 n)) (sp-utf8 cp acc)) (uri-malformed))))
 
-(define ESC-KEEP (tbl-set-of (app URI-ALNUM (str-codes "@*_+-./" 0))))
+(define ESC-KEEP (tbl-set-of (app URI-ALNUM (codes-from "@*_+-./" 0))))
 (define (hex-push v w acc) (if (= w 0) acc (%cons (%symbyte HEX-UPPER (%and v 15)) (hex-push (%shr v 4) (- w 1) acc))))
 (define (units-go s b acc)
   (let ((c (%symbyte s b)))

@@ -67,5 +67,5 @@
       (def-accessor P (quote byteLength) (native "get byteLength" 0 (run0 this-any (fn (d) (dv-byte-length r d)))) (quote ()) 4)
       (def-accessor P (quote byteOffset) (native "get byteOffset" 0 (run0 this-any (fn (d) (dv-byte-offset r d)))) (quote ()) 4)
       (def-data P SYM-TOSTRINGTAG (quote DataView) 4)
-      (ty-each (ty-kinds) (fn (k) (if (%eq? (kind-base k) (quote Uint8Clamped)) 0 (def-builtins P (dv-rows r k)))))
+      (ty-each-name (ty-kinds) (fn (k) (if (%eq? (kind-base k) (quote Uint8Clamped)) 0 (def-builtins P (dv-rows r k)))))
       V)))
