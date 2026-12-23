@@ -58,11 +58,14 @@
   (if (%null? ns) 0
       (begin (match (var-home (%car ns) sc) ((LocalHome) (throw-syntax (quote eval-declaration))) (else 0))
              (param-var-scan (%cdr ns) sc))))
-(define (note-global-lex lex env rm) (-> ((seq Bind) Env Realm) int) (changes rm)
-  (let go ((todo lex) (i 0))
-    (if (%null? todo) 0
-        (let* ((d (%car todo)) (k (sc-kind d)))
-          (begin (tbl-put! (realm-lex rm) (sc-name d) (GlobalLex (if (pair? k) (quote const) k) env i)) (go (%cdr todo) (%add i 1)))))))
+(define (note-global-lex lex env table initial) (-> ((seq Bind) Env LexTable bool) int) (changes table)
+  (let ((put (if initial
+                 (fn (n v) (begin (tbl-place! (%load table 1) (%cons n v) tbl-id-hash) 0))
+                 (fn (n v) (begin (tbl-put! table n v) 0)))))
+    (let go ((todo lex) (i 0))
+      (if (%null? todo) (if initial (%store table 0 i) 0)
+          (let* ((d (%car todo)) (k (sc-kind d)))
+            (begin (put (sc-name d) (GlobalLex (if (pair? k) (quote const) k) env i)) (go (%cdr todo) (%add i 1))))))))
 (define (eval-global-check ns sc rm) (-> ((seq sym) Scope Realm) int)
   (if (%null? ns) 0 (begin (global-name-check (%car ns) sc rm) (eval-global-check (%cdr ns) sc rm))))
 (define (global-name-check n sc rm)
