@@ -234,11 +234,10 @@
             ((Cell _) (ag-run j yes env (%cdr k) known))
             ((Shut _ _ _ _) (ag-run j yes env (%cdr k) known))
             (else (let ((r (ag-told v known))) (if (%null? r) (Fork v yes no env (%cdr k)) (ag-run j (if (%car r) yes no) env (%cdr k) known)))))))))
-(define (first-val v more) (-> (Val (seq Val)) Val) (if (%null? more) v (%car more)))
 (define (ag-other-word? v w) (-> (Val Val) truth)
   (match v
     ((Made _ h as) (match w
-      ((Made _ g bs) (if (if (%eq? h (quote %eq?)) (if (%eq? g (quote %eq?)) (ag-twin? (first-val v as) (first-val w bs)) #f) #f) (ag-words-apart? (last-from v as) (last-from w bs)) #f))
+      ((Made _ g bs) (if (if (%eq? h (quote %eq?)) (if (%eq? g (quote %eq?)) (ag-twin? (first-or as v) (first-or bs w)) #f) #f) (ag-words-apart? (last-from v as) (last-from w bs)) #f))
       (else #f)))
     (else #f)))
 (define (ag-words-apart? v w) (-> (Val Val) truth)

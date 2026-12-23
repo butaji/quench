@@ -1,6 +1,11 @@
+(define NO-ROWS (Rows (row0-new 0) (row1-new 0) (row2-new 0) (row3-new 0)))
 (define (rows-new fs) (-> ((seq Fixed)) Rows)
-  (Rows (row0-new (count-of-params 0 fs)) (row1-new (count-of-params 1 fs))
-        (row2-new (count-of-params 2 fs)) (row3-new (count-of-params 3 fs))))
+  (if (%null? fs) NO-ROWS
+      (match NO-ROWS ((Rows empty0 empty1 empty2 empty3)
+        (let ((n0 (count-of-params 0 fs)) (n1 (count-of-params 1 fs))
+              (n2 (count-of-params 2 fs)) (n3 (count-of-params 3 fs)))
+          (Rows (if (%eq n0 0) empty0 (row0-new n0)) (if (%eq n1 0) empty1 (row1-new n1))
+                (if (%eq n2 0) empty2 (row2-new n2)) (if (%eq n3 0) empty3 (row3-new n3))))))))
 (define WATCHED 32)
 (define WATCH-SHIFT 6)
 (define ARITY-BITS 2)
