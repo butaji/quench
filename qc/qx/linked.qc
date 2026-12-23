@@ -34,7 +34,7 @@
 (define USUAL (Policy 2000 4 1000))
 (define (asked go)
   (let ((args (%cdr (%sys-args))))
-    (cond ((%null? args) (go USUAL args)) ((%eq? (%car args) "--no-jit") (go (quote ()) (%cdr args))) ((%eq? (%car args) "--compile") (begin (heap-budget! 67108864) (served (%sys-link "")))) (else (go USUAL args)))))
+    (cond ((%null? args) (go USUAL args)) ((%eq? (%car args) "--no-jit") (go (quote ()) (%cdr args))) ((%eq? (%car args) "--compile") (served (%sys-link ""))) (else (go USUAL args)))))
 (define (img-name? s) (let ((n (%byte-len s))) (if (%lt n 4) #f (%eq? (%slice s (%sub n 4) n) ".img"))))
 (define (linked-program)
   (let ((as (%cdr (%sys-args))))

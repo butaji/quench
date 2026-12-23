@@ -427,7 +427,11 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     APPLY1.set(code.entry(1));
     MEM.set(&m);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
-    let w = finish(W(match START.get() { 0 => main(), start => start }));
+    let top = m.st(super::mem::S_REGS_TOP);
+    let w = match START.get() { 0 => main(), start => start };
+    // What main kept in its frame is dead now: a collection must not read it again.
+    m.set_st(super::mem::S_REGS_TOP, top);
+    let w = finish(W(w));
     drop(code);
     MEM.set(std::ptr::null());
     Ok(Done(m, w))

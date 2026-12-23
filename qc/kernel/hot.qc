@@ -1,5 +1,5 @@
 (define (unit-compiler spec lower table names rows) (-> ((-> ((seq data) (seq (seq data))) data) (-> (data int int sym) data) (seq data) (seq sym) (seq (seq data))) (-> ((seq data) (-> () int)) data))
-  (let ((links (links-of rows)) (stubs (keep (fn (r) (%eq? (nth r 1) (quote stub))) rows)))
+  (let ((room (heap-budget! 67108864)) (links (links-of rows)) (stubs (keep (fn (r) (%eq? (nth r 1) (quote stub))) rows)))
     (fn (unit next)
       (let ((code (spec table (map2 list2 names unit))))
         (if (head-is? code (quote mix-error)) (quote ()) (entered lower (world-of stubs links code) next (next)))))))
