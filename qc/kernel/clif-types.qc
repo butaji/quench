@@ -98,7 +98,7 @@
 (sig fn-binds (-> ((seq Bind)) (seq Bind)))
 (sig other-binds (-> ((seq Bind)) (seq Bind)))
 (sig patch! (-> (PCx sym) int))
-(sig print-init! (-> (PCx Expr Marks) int))
+(sig print-init! (-> (PCx Expr) int))
 (sig lit-val (-> (PCx Term) (or sym int)))
 (sig arg-val (-> (PCx Expr) (or sym int)))
 (sig free-p (-> (Expr (-> (sym) int)) (seq sym)))
