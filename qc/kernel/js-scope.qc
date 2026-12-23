@@ -52,7 +52,7 @@
 (define (global-site) (-> () GlobalSite) (GlobalSite (quote ()) 0))
 (define (cx-global name sc rm soft) (-> (sym Scope sym Truth) (-> (Env) JSValue))
   (if (if (%eq? rm (quote primary)) (has-flag-in? sc (quote %repeat)) #f)
-      (let ((c (global-site))) (fn (env) (global-at c name (realm-here rm) soft)))
+      (let ((c (global-site))) (fn (env) (global-at c name (home-realm) soft)))
       (fn (env) (global-met (quote ()) name (realm-here rm) soft))))
 (define (global-at c name rm soft) (-> (GlobalSite sym Realm Truth) JSValue)
   (let ((e (held-entry c)))
