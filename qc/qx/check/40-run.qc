@@ -69,7 +69,7 @@
     (if (if (ran? st) (ran? df) #f)
         (let ((ps (map text (keep (fn (l) (if (%null? l) #f #t))
                                   (app (map (fn (l) (arrow-tail (drop l 3))) (split-lines (bytes (out-of st)))) (split-lines (bytes (out-of df))))))))
-          (if (any? (fn (p) (under? (quote (qc/qx/check/ qc/qx/main.qc src/ Cargo.toml Cargo.lock)) p)) ps) (quote all) ps))
+          (if (any? (fn (p) (under? (quote (qc/qx/check/ qc/qx/main.qc qc/qx/prof-cmd.qc src/ Cargo.toml Cargo.lock)) p)) ps) (quote all) ps))
         (quote all))))
 (define (arrow-tail l) (let ((r (find-tail (bytes " -> ") l))) (if r r l)))
 (define (under? prefixes p) (any? (fn (q) (prefix? (bytes q) (bytes p))) prefixes))

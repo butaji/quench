@@ -27,7 +27,7 @@
     ((shape) (quote (qc/)))
     ((quench) (app (LUA) (quote (qc/kernel/js qc/qx/js-main.qc qc/kernel/syntax/ qc/qx/check/alloc/ bench/awfy/))))
     ((ops) (quote (src/kernel/ops.rs qc/kernel/ops.qc qc/qx/check/39-smoke.qc)))
-    ((qx) (app (READS (quote quench)) (quote (qc/qx/main.qc qc/qx/prof.qc qc/qx/check/prof/))))
+    ((qx) (app (READS (quote quench)) (quote (qc/qx/main.qc qc/qx/prof-cmd.qc qc/qx/prof.qc qc/qx/check/prof/))))
     ((qx-cache) (app (CORE) (quote (qc/qx/main.qc qc/qx/check/38-cache.qc))))
     ((rust) (quote (src/)))
     (else (quote ()))))
