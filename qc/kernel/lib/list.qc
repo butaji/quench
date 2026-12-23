@@ -50,6 +50,7 @@
 (define (max-int a b) (if (%lt a b) b a))
 (sig int-list (-> (_) (seq int)))
 (define (int-list xs) (if (pair? xs) (let ((x (%car xs))) (if (%eq? (%kind x) (quote int)) (%cons x (int-list (%cdr xs))) (quote ()))) (quote ())))
+(define (zero-block n) (%alloc n))
 (define (arr n v)
   (let ((b (%alloc n))) (let fill ((i 0)) (if (%lt i n) (begin (%store b i v) (fill (%add i 1))) b))))
 (define (block-from xs) (if (pair? xs) (fill-list (arr (len xs) (%car xs)) xs 0) (%alloc 0)))

@@ -192,7 +192,7 @@
 (define (flts? a b) (if (%eq? (%kind a) (quote float)) (%eq? (%kind b) (quote float)) #f))
 (define (num? v) (if (int? v) #t (flt? v)))
 (define (str? v)
-  (if (%eq? (%kind v) (quote sym)) (if (%eq? v #t) #f (not (%eq? v #f))) #f))
+  (if (%eq? (%kind v) (quote sym)) (if (%eq? v #t) #f (not (%eq? v #f))) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) 6) #f)))
 (define (tofloat v) (if (int? v) (%i2f v) v))
 
 (define (neg-digit-codes n acc)

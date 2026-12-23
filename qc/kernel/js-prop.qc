@@ -68,7 +68,7 @@
                (begin
                  (if (accessor-desc? d)
                      (add-entry o (new-accessor k (%load d 1) (%load d 2) (desc-bits d (%or 2 4))))
-                     (add-entry o (new-entry k (%load d 0) (desc-bits d 7))))
+                     (add-data o k (%load d 0) (desc-bits d 7)))
                  #t)))
           ((not (ord-check cur d)) #f)
           (else (let ((e (find-or cur o k))) (begin (apply-desc e d) (entry-commit o e) #t))))))
