@@ -461,7 +461,7 @@
   (outer (let ((g (fn (p) 1))) (h (let ((b (%alloc 1))) (g b))))
          (let ((g (fn (v) 1))) (q (let ((b (%alloc 1))) (g b)))))))))
 (define (index-rewrites)
-  (quote (agree-local
+  (quote (agree-ranged
  ((induction
    (let ((f (fn (i) (if (%eq? (%kind i) (quote int)) (if (%le i 7) (let ((j i)) (if (%lt j 8) (f (%add j 1)) -1)) i) 0)))) (f 0))
    (let ((f (fn (i) (if (quote #t) (if (%le i 7) (let ((j i)) (if (quote #t) (f (%add j 1)) -1)) i) 0)))) (f 0)))
@@ -541,7 +541,7 @@
                          (list (quote if) (quote (%le i 10)) (list (quote let) (quote ((sum (%add x i)))) (list (quote let) (quote ((small sum))) body)) (quote (%store p 0 x)))))) entry)))))
          (check (fn (entry defs)
                   (list (quote bound) (list (quote let) old entry) (list (quote let) defs entry)))))
-    (list (quote agree-bounded)
+    (list (quote agree-ranged)
       (list (staged 0 1) (staged 100 1) (staged 0 2)
             (check (quote (go 1 a 0)) fast)
             (check (quote (go 1 a 17)) fast)
