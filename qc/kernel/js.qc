@@ -140,6 +140,8 @@
       (if (big? a) (big-same a b) (%eq? a b))))
 (define (num-eq a b) (if (if (int? a) (int? b) #f) (%eq? a b) (%feq (tofloat a) (tofloat b))))
 
+(data (DictKey bare) (AnyInt (v int)) (AnyNum (v float)) (AnySym (v sym)) (AnyNil (v nil)) (AnyList (v list)) (AnyFn (v fn)) (AnyBlock (v block)))
+(data (DictItem bare) (ItemEntry (v Entry)) (ItemIndex (v int)) (ItemNone (v nil)))
 (data (JSSymbol (made mksym)) (JSSymbol (tag sym) (desc (or sym nil))))
 (data (JSKey bare) (KeyName (v sym)) (KeyIndex (v int)) (KeySym (v JSSymbol)))
 (data (Entry (made new-entry)) (Entry (key JSKey) (value any) (flags int) (seq int)))
