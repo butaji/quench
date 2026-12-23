@@ -3,7 +3,7 @@
 
 use std::io::Write;
 
-use ql::kernel::{image, native::{run_file, run_image}, outcome};
+use ql::kernel::{image, native::run_image, outcome};
 
 fn run(args: Vec<String>) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
@@ -15,7 +15,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let ext = if node { "node" } else { file.rsplit_once('.').map_or(file.as_str(), |(_, e)| e) };
     match image::program(&exe, ext)? {
         Some(span) => run_image(span, args, outcome),
-        None if ext == "img" => run_file(file, args[1..].to_vec(), outcome),
+        None if ext == "img" => run_image(image::Span::whole(file)?, args[1..].to_vec(), outcome),
         None => Err(format!("this quench has no program for .{ext} files")),
     }.map(|said| print!("{said}"))
 }
