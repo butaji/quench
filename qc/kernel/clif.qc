@@ -226,7 +226,6 @@
 
 (define (any-gc? cx bs) (if (%null? bs) 0 (if (gc-point? cx (bind-value (%car bs))) 1 (any-gc? cx (%cdr bs)))))
 (define (wide? a) (if (%eq? (%kind a) (quote int)) (if (%eq (%shr (%shl a 16) 16) a) 0 1) 0))
-(define (any-wide? as) (if (%null? as) 0 (if (wide? (%car as)) 1 (any-wide? (%cdr as)))))
 (define (slots-of cx self caps body names)
   (begin (slots-open! (len names)) (names! NEXT-CALLS (quote ())) (pin! cx self)
          (leave! cx (need cx body (quote ())))
