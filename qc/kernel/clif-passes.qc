@@ -99,8 +99,6 @@
         ((%null? (%cdr es)) (match (resumed k (%car es)) ((Direct r) (Direct (Apply f (rev-onto before (list r))))) (else (Captured))))
         ((own-work? k (%car es)) (resumed-last k f (%cdr es) (%cons (%car es) before)))
         (else (Captured))))
-(sig is-name? (-> (Expr sym) truth))
-(define (is-name? e x) (match e ((Name y) (%eq? x y)) (else #f)))
 (sig own-work? (-> (sym Expr) truth))
 (define (own-work? k e)
   (let ((each? (fn (es) (all? (fn (x) (own-work? k x)) es))))

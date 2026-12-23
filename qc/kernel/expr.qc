@@ -73,3 +73,5 @@
 (define (free-in-all of es bound acc) (fold (fn (e a) (free-names of e bound a)) acc es))
 (sig holds-name? (-> (sym Expr) truth))
 (define (holds-name? x e) (pair? (free-names (fn (y) (if (%eq? x y) y (quote ()))) e (quote ()) (quote ()))))
+(sig is-name? (-> (Expr sym) truth))
+(define (is-name? e x) (match e ((Name y) (%eq? x y)) (else #f)))

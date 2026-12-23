@@ -276,8 +276,6 @@
   (match e ((Name _) #t) ((Op op es) (if (%eq? op (quote %cons)) (all? (fn (v) (kept? x v)) es) (not (used-in? x e)))) (else (not (used-in? x e)))))
 (sig from-second (-> ((seq Expr)) (seq Expr)))
 (define (from-second es) (if (%null? es) es (%cdr es)))
-(sig is-name? (-> (sym Expr) truth))
-(define (is-name? x e) (match e ((Name y) (%eq? x y)) (else #f)))
 (sig after-head? (-> (State sym Expr (seq Bind) Expr Env (seq int)) truth))
 (define (after-head? st x n bs b env done)
   (match n
