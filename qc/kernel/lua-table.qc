@@ -226,7 +226,7 @@
           (else (meta-from (cache-learn c mt ev) mt ev)))))
 (define (field-add c t k v d) (-> (Cache LuaTable Value Value Site) Value)
   (let ((new (%load c 0)))
-    (cond ((new-index? c t) (set-index-loop t k v d 0))
+    (cond ((let ((mt (%load t T-META))) (if (%null? mt) #f (new-index? c mt))) (set-index-loop t k v d 0))
           ((%null? v) v)
           ((%null? new) (field-new c t k v))
           (else (begin (slot-put (slots-room t (%load c 1)) (%load c 1) v) (obj-shape-put t new) v)))))
