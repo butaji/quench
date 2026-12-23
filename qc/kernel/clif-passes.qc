@@ -212,9 +212,10 @@
 (define FEW-COST 16)
 (define GROWTH 48)
 (data Small (Small (f Expr) (size int)) (NoSmall (n nil)))
+(define LEAF-COST 52)
 (define (tiny? x f) (-> (sym Expr) Small)
   (match f
-    ((Fun _ b) (let ((n (inl-size b 0))) (if (%lt n FEW-COST) (if (uses-name? x b) (NoSmall (quote ())) (Small f n)) (NoSmall (quote ())))))
+    ((Fun _ b) (let ((n (inl-size b 0))) (if (if (%lt n FEW-COST) #t (if (%lt n LEAF-COST) (leaf? b) #f)) (if (uses-name? x b) (NoSmall (quote ())) (Small f n)) (NoSmall (quote ())))))
     (else (NoSmall (quote ())))))
 (define (uses-name? x e) (-> (sym Expr) truth)
   (match e
@@ -231,16 +232,22 @@
 (define (uses-all? x es) (-> (sym (seq Expr)) truth) (if (%null? es) #f (if (uses-name? x (%car es)) #t (uses-all? x (%cdr es)))))
 (define (uses-binds? x bs) (-> (sym (seq Bind)) truth) (if (%null? bs) #f (if (uses-name? x (bind-value (%car bs))) #t (uses-binds? x (%cdr bs)))))
 (define (inl-size e n) (-> (Expr int) int)
-  (cond ((%lt FEW-COST n) n)
+  (cond ((%lt LEAF-COST n) n)
         (else (match e
           ((Name _) n)
           ((Lit _) n)
-          ((Fun _ _) FEW-COST)
+          ((Fun _ _) LEAF-COST)
           ((Let bs b) (inl-size b (inl-sizes bs n)))
           ((If _ a o) (inl-size o (inl-size a (%add n 1))))
           ((Apply _ _) (%add n 4))
           ((Op op es) (if (address-part? op es) n (%add n 3)))
-          (else FEW-COST)))))
+          (else LEAF-COST)))))
+(define (leaf? e) (-> (Expr) truth)
+  (match e
+    ((Let bs b) (if (all? (fn (c) (leaf? (bind-value c))) bs) (leaf? b) #f))
+    ((If _ a o) (if (leaf? a) (leaf? o) #f))
+    ((Apply _ _) #f)
+    (else #t)))
 (define (address-part? op es) (-> (sym (seq Expr)) truth)
   (case op
     ((%state %addr) #t)
