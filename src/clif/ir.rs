@@ -1,0 +1,704 @@
+//! The machine forms of one function: read from the printer's text, then simplified over the dominator tree.
+use crate::clif::R;
+use std::collections::HashMap;
+
+pub type V = u32;
+pub const NO: V = u32::MAX;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Op {
+    Param, Const, Sym, Func, Add, Sub, Mul, Div, Rem, And, Or, Xor, Shl, Shr, Sar, FAdd, FSub, FMul, FDiv, Neg, Icmp, Fcmp, Same, ToF, ToI, IntF, FInt, Demote,
+    Promote, Load, Store, Pin, SetPin, Call, CallInd, Tail, Ret, Jump, Brif, Trap,
+}
+use Op::*;
+
+/// How a function is called: every register is the caller's (`tail`), all but the floats are the callee's (`preserve_all`), or the platform's way.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Conv { Tail, Keep, Host }
+
+/// The conditions of `icmp`, as x86 numbers them; the lowest bit inverts one. `fcmp` uses the same numbers for its ordered ones.
+pub const ULT: u8 = 2;
+pub const UGE: u8 = 3;
+pub const EQ: u8 = 4;
+pub const NE: u8 = 5;
+pub const ULE: u8 = 6;
+pub const UGT: u8 = 7;
+
+/// A value is the number of the form that gives it. The fields by form: `a` and `b` are operands; an address is `a + (b << cc) + imm`, `c` what a store writes and
+/// `size` its bytes; a call has its name in `imm`, its way in `conv` and its operands in `args`; `Sym` is the symbol `b` plus `imm`; a tracked `SetPin` has its place in `imm`.
+#[derive(Clone, Copy, Debug)]
+pub struct Ins { pub op: Op, pub cc: u8, pub size: u8, pub fixed: bool, pub conv: Conv, pub a: V, pub b: V, pub c: V, pub imm: i64, pub args: (u32, u32), pub loc: u32 }
+
+impl Ins {
+    pub fn new(op: Op, a: V, b: V, imm: i64) -> Ins { Ins { op, cc: 0, size: 8, fixed: false, conv: Conv::Tail, a, b, c: NO, imm, args: (0, 0), loc: 0 } }
+    pub fn float(&self) -> bool { matches!(self.op, FAdd | FSub | FMul | FDiv | ToF | IntF | Demote | Promote) || self.op == Param && self.cc == 1 || self.op == Load && self.cc & 16 != 0 }
+    pub fn acts(&self) -> bool { matches!(self.op, Store | SetPin | Call | CallInd | Tail | Ret | Jump | Brif | Trap | Div | Rem) }
+    pub fn calls(&self) -> bool { matches!(self.op, Call | CallInd) }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Edge { pub to: u32, pub args: (u32, u32) }
+
+#[derive(Clone, Debug, Default)]
+pub struct Block { pub params: Vec<V>, pub body: Vec<V>, pub succ: Vec<Edge>, pub cold: bool }
+
+pub struct Func { pub ins: Vec<Ins>, pub blocks: Vec<Block>, pub pool: Vec<V>, pub conv: Conv, pub order: Vec<u32>, pub at: Vec<u32>, pub uses: Vec<u32>, pub pins: Option<Vec<i64>> }
+
+struct Text<'a> { b: &'a [u8], i: usize }
+
+impl<'a> Text<'a> {
+    fn peek(&self) -> u8 { self.b.get(self.i).copied().unwrap_or(0) }
+    fn blank(&mut self) { while matches!(self.peek(), b' ' | b',') { self.i += 1 } }
+    fn is(&mut self, c: u8) -> bool { self.blank(); let yes = self.peek() == c; self.i += yes as usize; yes }
+    fn line(&mut self) { while !matches!(self.peek(), b'\n' | 0) { self.i += 1 } self.i += 1 }
+    fn word(&mut self) -> &'a [u8] {
+        self.blank();
+        let from = self.i;
+        while matches!(self.peek(), b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b':') { self.i += 1 }
+        &self.b[from..self.i]
+    }
+    fn int(&mut self) -> i64 {
+        self.blank();
+        let minus = self.peek() == b'-';
+        if matches!(self.peek(), b'-' | b'+') { self.i += 1 }
+        let mut n = 0i64;
+        while let c @ b'0'..=b'9' = self.peek() { n = n.wrapping_mul(10).wrapping_add((c - b'0') as i64); self.i += 1 }
+        if minus { n.wrapping_neg() } else { n }
+    }
+    fn hex(&mut self) -> u64 {
+        let mut n = 0;
+        while let Some(d) = (self.peek() as char).to_digit(16) { n = n << 4 | d as u64; self.i += 1 }
+        n
+    }
+    /// The number after the letters of a name such as `v12`, `block3` or `sig0`.
+    fn id(&mut self) -> usize { self.blank(); while self.peek().is_ascii_alphabetic() { self.i += 1 } self.int() as usize }
+    fn float(&mut self) -> R<i64> {
+        let sign = if self.is(b'-') { 1u64 << 63 } else { 0 };
+        let rest = &self.b[self.i..];
+        for (head, bits) in [(&b"Inf"[..], 0x7ff0u64 << 48), (b"NaN:0x", 0x7ff8 << 48), (b"sNaN:0x", 0x7ff0 << 48), (b"0.0", 0), (b"0x0.", 0)] {
+            if rest.starts_with(head) { self.i += head.len(); return Ok((sign | bits | if head.ends_with(b"0.0") || head == b"Inf" { 0 } else { self.hex() }) as i64) }
+        }
+        if !rest.starts_with(b"0x1.") { return Err("a float constant".into()) }
+        self.i += 4;
+        let m = self.hex();
+        self.i += 1;
+        Ok((sign | ((self.int() + 1023) as u64) << 52 | m) as i64)
+    }
+}
+
+type Sig = (bool, Conv);
+
+/// Reads the text of a function after its head.
+pub fn read(text: &str) -> R<Func> {
+    let mut t = Text { b: text.as_bytes(), i: 0 };
+    let mut f = Func { ins: Vec::with_capacity(text.len() / 32), blocks: Vec::new(), pool: Vec::new(), conv: Conv::Tail, order: Vec::new(), at: Vec::new(), uses: Vec::new(), pins: None };
+    let (mut sigs, mut fns, mut syms, mut vals): (Vec<Sig>, Vec<(i64, usize)>, Vec<(u32, i64)>, Vec<V>) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let sig = |t: &mut Text| -> Sig {
+        while t.peek() != b')' { t.i += 1 }
+        t.i += 1;
+        t.blank();
+        let gives = t.peek() == b'-';
+        if gives { t.i += 2; t.word(); }
+        (gives, match t.word() { b"tail" => Conv::Tail, b"preserve_all" => Conv::Keep, _ => Conv::Host })
+    };
+    while t.i < t.b.len() {
+        t.blank();
+        match t.peek() {
+            b'f' if t.b[t.i..].starts_with(b"function") => f.conv = sig(&mut t).1,
+            b'g' => { t.id(); t.is(b'='); t.word(); t.word(); syms.push((tail_int(t.b, t.i), t.int())) }
+            b's' if t.b[t.i..].starts_with(b"sig") => { t.id(); t.is(b'='); sigs.push(sig(&mut t)) }
+            b'f' if t.b[t.i..].starts_with(b"fn") => { t.id(); t.is(b'='); t.word(); let name = tail_int(t.b, t.i) as i64; fns.push((name, t.id())) }
+            b'b' if t.b[t.i..].starts_with(b"block") => {
+                let k = t.id();
+                if k != f.blocks.len() { return Err("a block out of its order".into()) }
+                let mut block = Block::default();
+                if t.is(b'(') {
+                    while !t.is(b')') {
+                        let v = t.id();
+                        t.is(b':');
+                        let mut p = Ins::new(Param, NO, NO, block.params.len() as i64);
+                        p.cc = (t.word() == b"f64") as u8;
+                        let v = val(&mut vals, &mut f.ins, v);
+                        f.ins[v as usize] = p;
+                        block.params.push(v);
+                    }
+                }
+                block.cold = t.word().starts_with(b"cold");
+                f.blocks.push(block);
+            }
+            b'@' | b'v' | b'a'..=b'z' => form(&mut t, &mut f, &sigs, &fns, &syms, &mut vals)?,
+            _ => {}
+        }
+        t.line();
+    }
+    Ok(f)
+}
+
+/// The number that ends just before I, as in `u0:12`.
+fn tail_int(b: &[u8], i: usize) -> u32 { let from = b[..i].iter().rposition(|c| !c.is_ascii_digit()).map_or(0, |k| k + 1); b[from..i].iter().fold(0, |n, c| n * 10 + (c - b'0') as u32) }
+
+/// The value the text calls vN, which may be read before the form that gives it.
+fn val(vals: &mut Vec<V>, ins: &mut Vec<Ins>, n: usize) -> V {
+    if vals.len() <= n { vals.resize(n + 1, NO) }
+    if vals[n] == NO { vals[n] = ins.len() as V; ins.push(Ins::new(Trap, NO, NO, 0)) }
+    vals[n]
+}
+
+fn form(t: &mut Text, f: &mut Func, sigs: &[Sig], fns: &[(i64, usize)], syms: &[(u32, i64)], vals: &mut Vec<V>) -> R<()> {
+    let mut loc = 0;
+    if t.is(b'@') { loc = t.hex() as u32 + 1; t.blank() }
+    let mut to = NO;
+    if t.peek() == b'v' { let n = t.id(); to = val(vals, &mut f.ins, n); t.is(b'='); }
+    let word = t.word();
+    let mut parts = word.splitn(2, |&c| c == b'.');
+    let (name, ty) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+    macro_rules! v { () => {{ let n = t.id(); val(vals, &mut f.ins, n) }} }
+    macro_rules! args { () => {{ let mut xs = Vec::new(); if t.is(b'(') { while !t.is(b')') { let x = v!(); xs.push(x) } } let from = f.pool.len() as u32; f.pool.extend(xs); (from, f.pool.len() as u32) }} }
+    let mut i = Ins::new(Trap, NO, NO, 0);
+    let plain = match name {
+        b"iadd" => Some(Add), b"isub" => Some(Sub), b"imul" => Some(Mul), b"sdiv" => Some(Div), b"srem" => Some(Rem), b"band" => Some(And), b"bor" => Some(Or), b"bxor" => Some(Xor),
+        b"ishl" => Some(Shl), b"ushr" => Some(Shr), b"sshr" => Some(Sar), b"fadd" => Some(FAdd), b"fsub" => Some(FSub), b"fmul" => Some(FMul), b"fdiv" => Some(FDiv), _ => None,
+    };
+    if let Some(op) = plain { i.op = op; i.a = v!(); i.b = v!() } else {
+        match name {
+            b"iconst" => { i.op = Const; i.imm = t.int() }
+            b"f64const" => { let k = f.ins.len() as V; f.ins.push(Ins::new(Const, NO, NO, t.float()?)); last(f).body.push(k); i.op = ToF; i.a = k }
+            b"icmp" | b"fcmp" => {
+                i.op = if name == b"icmp" { Icmp } else { Fcmp };
+                i.cc = match t.word() { b"eq" => EQ, b"ne" => NE, b"ult" => ULT, b"uge" => UGE, b"ule" => ULE, b"ugt" => UGT, b"slt" => 12, b"sge" => 13, b"sle" => 14, b"sgt" => 15,
+                    b"lt" => ULT, b"ge" => UGE, b"le" => ULE, b"gt" => UGT, b"uno" => 10, b"ord" => 11, w => return Err(format!("a condition {}", String::from_utf8_lossy(w))) };
+                i.a = v!(); i.b = v!()
+            }
+            b"uextend" | b"bitcast" | b"fcvt_from_sint" | b"fcvt_to_sint_sat" | b"fdemote" | b"fpromote" | b"ineg" => {
+                i.op = match (name, ty) { (b"uextend", _) => Same, (b"bitcast", b"f64") => ToF, (b"bitcast", b"i64") => ToI, (b"fcvt_from_sint", b"f64") => IntF, (b"fcvt_to_sint_sat", b"i64") => FInt,
+                    (b"fdemote", _) => Demote, (b"fpromote", _) => Promote, (b"ineg", _) => Neg, _ => return Err(format!("a conversion {}", String::from_utf8_lossy(word))) };
+                i.a = v!()
+            }
+            b"load" | b"uload8" | b"uload32" | b"store" | b"istore8" => {
+                (i.op, i.size) = (if name.contains(&b's') { Store } else { Load }, match name { b"load" | b"store" => 8, b"uload32" => 4, _ => 1 });
+                loop { t.blank(); if t.peek() == b'v' { break } i.fixed |= t.word() == b"readonly" }
+                if i.op == Store { i.c = v!() }
+                i.a = v!();
+                if matches!(t.peek(), b'+' | b'-') { i.imm = t.int() }
+                if ty == b"f64" { let k = f.ins.len() as V; i.loc = loc; f.ins.push(i); last(f).body.push(k); i = Ins::new(ToF, k, NO, 0) }
+            }
+            b"symbol_value" => { let (name, plus) = *syms.get(t.id()).ok_or("a symbol")?; i.op = Sym; i.b = name; i.imm = plus }
+            b"func_addr" => { i.op = Func; i.imm = fns.get(t.id()).ok_or("a function")?.0 }
+            b"get_pinned_reg" => i.op = Pin,
+            b"set_pinned_reg" => { i.op = SetPin; i.a = v!() }
+            b"call" => { let (name, s) = *fns.get(t.id()).ok_or("a function")?; i.op = Call; i.imm = name; i.conv = sigs.get(s).ok_or("a signature")?.1; i.args = args!() }
+            b"call_indirect" | b"return_call_indirect" => { i.op = if ty.is_empty() && name[0] == b'c' { CallInd } else { Tail }; i.conv = sigs.get(t.id()).ok_or("a signature")?.1; i.a = v!(); i.args = args!() }
+            b"return" => { i.op = Ret; t.blank(); if t.peek() == b'v' { i.a = v!() } }
+            b"trap" => {}
+            b"jump" | b"brif" => {
+                i.op = if name == b"jump" { Jump } else { Brif };
+                if i.op == Brif { i.a = v!() }
+                while { t.blank(); t.peek() == b'b' } { let to = t.id() as u32; let args = args!(); last(f).succ.push(Edge { to, args }) }
+            }
+            _ => return Err(format!("a machine form {}", String::from_utf8_lossy(word))),
+        }
+    }
+    i.loc = loc;
+    if to == NO { to = f.ins.len() as V; f.ins.push(i) } else { f.ins[to as usize] = i }
+    last(f).body.push(to);
+    Ok(())
+}
+
+fn last(f: &mut Func) -> &mut Block { if f.blocks.is_empty() { f.blocks.push(Block::default()) } f.blocks.last_mut().unwrap() }
+
+/// A quick hash for the keys of `Seen`.
+#[derive(Default)]
+pub struct Quick(u64);
+impl std::hash::Hasher for Quick {
+    fn finish(&self) -> u64 { self.0 ^ self.0 >> 29 }
+    fn write(&mut self, b: &[u8]) { for &x in b { self.write_u64(x as u64) } }
+    fn write_u8(&mut self, n: u8) { self.write_u64(n as u64) }
+    fn write_u32(&mut self, n: u32) { self.write_u64(n as u64) }
+    fn write_i64(&mut self, n: i64) { self.write_u64(n as u64) }
+    fn write_isize(&mut self, n: isize) { self.write_u64(n as u64) }
+    fn write_u64(&mut self, n: u64) { self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x517c_c1b7_2722_0a95) }
+}
+pub type Map<K, T> = HashMap<K, T, std::hash::BuildHasherDefault<Quick>>;
+
+/// Why the pinned register cannot be followed through a function: it is then read and written as it stands.
+struct Untracked;
+
+impl Func {
+    /// Simplifies the function; STATE is where the machine's state lives.
+    pub fn simplify(text: &str, state: i64) -> R<Func> {
+        let mut f = read(text)?;
+        f.thread();
+        if f.conv != Conv::Host && f.values(state, true).is_ok() { return Ok(f) }
+        let mut f = read(text)?;
+        f.thread();
+        f.values(state, false).map_err(|_| "a pinned register".to_string())?;
+        Ok(f)
+    }
+
+    pub fn args(&self, (from, to): (u32, u32)) -> &[V] { &self.pool[from as usize..to as usize] }
+
+    fn preds(&self) -> Vec<Vec<(u32, u32)>> {
+        let mut ps = vec![Vec::new(); self.blocks.len()];
+        for (b, block) in self.blocks.iter().enumerate() { for (k, e) in block.succ.iter().enumerate() { ps[e.to as usize].push((b as u32, k as u32)) } }
+        ps
+    }
+
+    /// A join that only tests what it is given is copied to the end of each block that comes with a truth value, which then branches by itself.
+    fn thread(&mut self) {
+        for _ in 0..3 {
+            let mut uses = vec![0u32; self.ins.len()];
+            let ops = |i: &Ins| [i.a, if i.op == Sym { NO } else { i.b }, i.c];
+            for b in &self.blocks { for &v in &b.body { let i = self.ins[v as usize]; for x in ops(&i).into_iter().chain(self.args(i.args).iter().copied()) { if x != NO { uses[x as usize] += 1 } } } for e in &b.succ { for &x in self.args(e.args) { uses[x as usize] += 1 } } }
+            let mut bools: Vec<bool> = self.ins.iter().map(|i| matches!(i.op, Const | Icmp | Fcmp) || i.op == Same && matches!(self.ins[i.a as usize].op, Icmp | Fcmp)).collect();
+            let mut changed = false;
+            for j in 0..self.blocks.len() {
+                if self.blocks[j].params.is_empty() || self.blocks[j].body.len() > 8 || self.blocks[j].succ.len() != 2 { continue }
+                let body = self.blocks[j].body.clone();
+                // What this block makes and nobody reads is not copied; everything else must be read in it alone.
+                let mut own: Map<V, u32> = Map::default();
+                let mut kept = Vec::new();
+                for &v in body.iter().rev() {
+                    let i = self.ins[v as usize];
+                    if i.op != Brif && uses[v as usize] == 0 { for x in ops(&i) { if x != NO { uses[x as usize] -= 1 } } continue }
+                    if !matches!(i.op, Icmp | Fcmp | Same | And | Or | Xor | Brif | Const) { kept.clear(); break }
+                    for x in ops(&i) { if x != NO { *own.entry(x).or_default() += 1 } }
+                    kept.push(v);
+                }
+                kept.reverse();
+                if kept.is_empty() || kept.len() > 5 { continue }
+                let succ = self.blocks[j].succ.clone();
+                for e in &succ { for &x in self.args(e.args) { *own.entry(x).or_default() += 1 } }
+                let params = self.blocks[j].params.clone();
+                if params.iter().chain(&kept).any(|&v| uses[v as usize] != own.get(&v).copied().unwrap_or(0)) { continue }
+                for p in 0..self.blocks.len() {
+                    if p == j { continue }
+                    for k in 0..self.blocks[p].succ.len() {
+                        let e = self.blocks[p].succ[k];
+                        if e.to != j as u32 { continue }
+                        let args = self.args(e.args).to_vec();
+                        if !params.iter().zip(&args).any(|(p, &x)| own.contains_key(p) && bools.get(x as usize) == Some(&true)) { continue }
+                        let mut now: Map<V, V> = params.iter().copied().zip(args.iter().copied()).collect();
+                        let into = if self.blocks[p].succ.len() == 1 { self.blocks[p].body.pop(); self.blocks[p].succ.clear(); p } else {
+                            let to = self.blocks.len();
+                            self.blocks[p].succ[k] = Edge { to: to as u32, args: (0, 0) };
+                            let cold = self.blocks[p].cold;
+                            self.blocks.push(Block { cold, ..Block::default() });
+                            to
+                        };
+                        for &v in &kept {
+                            let mut i = self.ins[v as usize];
+                            for x in [&mut i.a, &mut i.b] { if let Some(&n) = now.get(x) { *x = n } }
+                            let n = self.ins.len() as V;
+                            self.ins.push(i);
+                            uses.push(uses[v as usize]);
+                            bools.push(bools[v as usize]);
+                            for x in ops(&i) { if x != NO { uses[x as usize] += 1 } }
+                            now.insert(v, n);
+                            self.blocks[into].body.push(n);
+                        }
+                        for e in &succ {
+                            let xs: Vec<V> = self.args(e.args).iter().map(|x| now.get(x).copied().unwrap_or(*x)).collect();
+                            for &x in &xs { uses[x as usize] += 1 }
+                            let from = self.pool.len() as u32;
+                            self.pool.extend(xs);
+                            self.blocks[into].succ.push(Edge { to: e.to, args: (from, self.pool.len() as u32) });
+                        }
+                        changed = true;
+                    }
+                }
+            }
+            if !changed { break }
+        }
+    }
+
+    /// The blocks a run can reach, each before the blocks it dominates and the likely way right after its branch.
+    fn walk(&mut self) {
+        let n = self.blocks.len();
+        let (mut seen, mut post, mut stack) = (vec![false; n], Vec::with_capacity(n), vec![(0u32, 0usize)]);
+        seen[0] = true;
+        while let Some((b, k)) = stack.pop() {
+            let s = &self.blocks[b as usize].succ;
+            if k == s.len() { post.push(b); continue }
+            stack.push((b, k + 1));
+            // The one to lay out right after this block is visited last.
+            let first = s.len() == 2 && { let (x, y) = (s[0].to, s[1].to); let (cx, cy) = (self.blocks[x as usize].cold, self.blocks[y as usize].cold); if cx != cy { cy } else { x < y } };
+            let to = s[if first { 1 - k } else { k }].to;
+            if !seen[to as usize] { seen[to as usize] = true; stack.push((to, 0)) }
+        }
+        post.reverse();
+        self.at = vec![NO; n];
+        for (i, &b) in post.iter().enumerate() { self.at[b as usize] = i as u32 }
+        self.order = post;
+    }
+
+    /// Numbers equal values, folds constants and tests already made, reuses what memory is known to hold, and drops what nobody reads.
+    fn values(&mut self, state: i64, track: bool) -> Result<(), Untracked> {
+        self.walk();
+        let mut o = Values::new(self, state, track);
+        o.lone_params();
+        o.run()?;
+        o.finish();
+        self.sweep();
+        Ok(())
+    }
+
+    /// Keeps what is read, directly or not, by a form that acts, and counts the reads.
+    fn sweep(&mut self) {
+        self.walk();
+        let mut uses = vec![0u32; self.ins.len()];
+        let mut todo = Vec::new();
+        let preds = self.preds();
+        let mut home = vec![NO; self.ins.len()];
+        for &b in &self.order { for &p in &self.blocks[b as usize].params { home[p as usize] = b } for &v in &self.blocks[b as usize].body { if self.ins[v as usize].acts() { todo.push(v) } } }
+        let mut seen = vec![false; self.ins.len()];
+        for &v in &todo { seen[v as usize] = true }
+        while let Some(v) = todo.pop() {
+            let i = self.ins[v as usize];
+            let mut read = |x: V, seen: &mut Vec<bool>| if x != NO { uses[x as usize] += 1; if !seen[x as usize] { seen[x as usize] = true; todo.push(x) } };
+            if i.op == Param {
+                let b = home[v as usize];
+                if b == NO || b == self.order[0] { continue }
+                for &(p, k) in &preds[b as usize] { if self.at[p as usize] != NO { let e = self.blocks[p as usize].succ[k as usize]; let x = self.pool[(e.args.0 as i64 + i.imm) as usize]; read(x, &mut seen) } }
+                continue
+            }
+            for x in [i.a, if i.op == Sym { NO } else { i.b }, i.c] { read(x, &mut seen) }
+            for k in i.args.0..i.args.1 { read(self.pool[k as usize], &mut seen) }
+        }
+        for b in &mut self.blocks { b.body.retain(|&v| seen[v as usize] && !matches!(self.ins[v as usize].op, Const | Sym | Func)) }
+        // A run that ends in a trap, or comes only from unlikely blocks, is unlikely.
+        for k in 0..self.order.len() {
+            let b = self.order[k] as usize;
+            let from_cold = k > 0 && preds[b].iter().all(|&(p, _)| self.at[p as usize] == NO || self.blocks[p as usize].cold);
+            if from_cold || k > 0 && self.blocks[b].body.last().is_some_and(|&v| self.ins[v as usize].op == Trap) { self.blocks[b].cold = true }
+        }
+        self.uses = uses;
+    }
+}
+
+/// What memory is known to hold: the numbers of an address's parts, the size and the value, the block this holds from, and whether it never changes.
+#[derive(Clone, Copy)]
+struct Held { at: (V, V, u8), imm: i64, size: u8, v: V, from: u32, fixed: bool }
+
+struct Values<'a> {
+    f: &'a mut Func, state: i64, track: bool,
+    preds: Vec<Vec<(u32, u32)>>, idom: Vec<u32>, home: Vec<u32>,
+    /// What a value was replaced with, and its number: equal values that were made twice on purpose have one number.
+    rep: Vec<V>, num: Vec<V>,
+    seen: Map<(Op, u8, V, V, i64), V>, consts: Map<i64, V>, held: Vec<Held>,
+    /// The tests and equalities a block was entered with.
+    truth: Map<V, (bool, u32)>, equal: Map<V, (V, u32)>,
+    /// The calls made so far, and before each value, in the order of the blocks.
+    calls: u32, before: Vec<u32>,
+    here: u32, live: Vec<bool>, pin: V, pins: Vec<Option<i64>>,
+    /// The current block's forms.
+    out: Vec<V>,
+}
+
+impl<'a> Values<'a> {
+    fn new(f: &'a mut Func, state: i64, track: bool) -> Values<'a> {
+        let (n, m) = (f.ins.len(), f.blocks.len());
+        let preds = f.preds();
+        // Dominators over the order (Cooper, Harvey and Kennedy).
+        let mut idom = vec![NO; f.order.len()];
+        idom[0] = 0;
+        loop {
+            let mut changed = false;
+            for k in 1..f.order.len() {
+                let mut d = NO;
+                for &(p, _) in &preds[f.order[k] as usize] {
+                    let mut p = f.at[p as usize];
+                    if p == NO || idom[p as usize] == NO { continue }
+                    if d == NO { d = p; continue }
+                    while p != d { while p > d { p = idom[p as usize] } while d > p { d = idom[d as usize] } }
+                }
+                if idom[k] != d { idom[k] = d; changed = true }
+            }
+            if !changed { break }
+        }
+        Values { rep: (0..n as V).collect(), num: (0..n as V).collect(), home: vec![0; n], before: vec![0; n], live: vec![false; m], pins: vec![None; m], f, state, track, preds, idom, seen: Map::default(), consts: Map::default(),
+            held: Vec::new(), truth: Map::default(), equal: Map::default(), calls: 0, here: 0, pin: NO, out: Vec::new() }
+    }
+
+    fn rep(&self, mut v: V) -> V { while v != NO && self.rep[v as usize] != v { v = self.rep[v as usize] } v }
+    fn ins(&self, v: V) -> Ins { self.f.ins[v as usize] }
+    fn number(&self, v: V) -> V { if v == NO { NO } else { self.num[v as usize] } }
+    fn konst(&self, v: V) -> Option<i64> { if v != NO && self.ins(v).op == Const { Some(self.ins(v).imm) } else { None } }
+
+    /// A parameter that every way in gives the same value is that value.
+    fn lone_params(&mut self) {
+        loop {
+            let mut changed = false;
+            for k in 1..self.f.order.len() {
+                let b = self.f.order[k] as usize;
+                for i in 0..self.f.blocks[b].params.len() {
+                    let p = self.f.blocks[b].params[i];
+                    if self.rep[p as usize] != p { continue }
+                    let mut one = NO;
+                    let same = self.preds[b].iter().filter(|e| self.f.at[e.0 as usize] != NO).all(|&(q, s)| {
+                        let x = self.rep(self.f.pool[self.f.blocks[q as usize].succ[s as usize].args.0 as usize + i]);
+                        x == p || x == one || one == NO && { one = x; true }
+                    });
+                    if same && one != NO { self.rep[p as usize] = one; changed = true }
+                }
+            }
+            if !changed { break }
+        }
+    }
+
+    /// Whether block A, by its place in the order, comes before every run of the current one.
+    fn over(&self, a: u32) -> bool { let mut k = self.here; while k > a { k = self.idom[k as usize] } k == a }
+
+    fn add(&mut self, i: Ins) -> V {
+        let v = self.f.ins.len() as V;
+        self.f.ins.push(i);
+        self.rep.push(v);
+        self.num.push(v);
+        self.home.push(self.here);
+        self.before.push(self.calls);
+        v
+    }
+
+    fn int(&mut self, n: i64) -> V {
+        if let Some(&v) = self.consts.get(&n) { return v }
+        let v = self.add(Ins::new(Const, NO, NO, n));
+        self.home[v as usize] = 0;
+        self.consts.insert(n, v);
+        v
+    }
+
+    fn run(&mut self) -> Result<(), Untracked> {
+        self.live[self.f.order[0] as usize] = true;
+        let kills: Vec<bool> = self.f.order.iter().map(|&b| self.f.blocks[b as usize].body.iter().any(|&v| { let i = &self.f.ins[v as usize]; i.op == Store || i.calls() })).collect();
+        for k in 0..self.f.order.len() {
+            let b = self.f.order[k] as usize;
+            self.here = k as u32;
+            if !self.live[b] { self.f.blocks[b].body.clear(); self.f.blocks[b].succ.clear(); continue }
+            let ways: Vec<(u32, u32)> = self.preds[b].iter().copied().filter(|e| { let a = self.f.at[e.0 as usize]; a != NO && (a >= k as u32 || self.live[e.0 as usize]) }).collect();
+            let back = ways.iter().map(|e| self.f.at[e.0 as usize]).filter(|&a| a >= k as u32).max();
+            if let Some(end) = back { if kills[k..=end as usize].contains(&true) { self.held.clear() } } else if k > 0 {
+                for i in 0..self.f.blocks[b].params.len() {
+                    let p = self.f.blocks[b].params[i];
+                    let mut xs = ways.iter().map(|&(q, s)| self.rep(self.f.pool[self.f.blocks[q as usize].succ[s as usize].args.0 as usize + i]));
+                    if let Some(x) = xs.next() && xs.all(|y| y == x) { self.rep[p as usize] = x }
+                }
+            }
+            if let ([(q, s)], None) = (&ways[..], back) && self.f.blocks[*q as usize].succ.len() == 2 {
+                let test = self.ins(*self.f.blocks[*q as usize].body.last().unwrap_or(&0));
+                if test.op == Brif { self.learn(test.a, *s == 0) }
+            }
+            for &p in &self.f.blocks[b].params { self.home[p as usize] = k as u32; self.before[p as usize] = self.calls }
+            let mut at = if k == 0 { Some(0) } else { self.pins[b] };
+            let cold = self.f.blocks[b].cold;
+            self.out = Vec::with_capacity(self.f.blocks[b].body.len());
+            for v in std::mem::take(&mut self.f.blocks[b].body) { self.step(v, b, cold, &mut at)? }
+            self.f.blocks[b].body = std::mem::take(&mut self.out);
+            for e in &self.f.blocks[b].succ {
+                let to = e.to as usize;
+                self.live[to] = true;
+                if self.track { if self.pins[to].is_some_and(|p| Some(p) != at) { return Err(Untracked) } self.pins[to] = at }
+            }
+        }
+        Ok(())
+    }
+
+    /// Notes that the test V came out as YES on the way to the current block.
+    fn learn(&mut self, v: V, yes: bool) {
+        let i = self.ins(v);
+        self.truth.insert(self.number(v), (yes, self.here));
+        if i.op == Icmp {
+            if yes == (i.cc == EQ) && matches!(i.cc, EQ | NE) && self.konst(i.b).is_some() { self.equal.insert(self.number(i.a), (i.b, self.here)); }
+            if let Some(&w) = self.seen.get(&(Icmp, i.cc ^ 1, self.number(i.a), self.number(i.b), 0)) { self.truth.insert(self.number(w), (!yes, self.here)); }
+        }
+    }
+
+    fn known(&self, v: V) -> Option<bool> { if let Some(k) = self.konst(v) { return Some(k != 0) } self.truth.get(&self.number(v)).filter(|t| self.over(t.1)).map(|t| t.0) }
+
+    fn step(&mut self, v: V, b: usize, cold: bool, at: &mut Option<i64>) -> Result<(), Untracked> {
+        let mut i = self.ins(v);
+        i.a = self.rep(i.a);
+        if i.op != Sym { i.b = self.rep(i.b) }
+        i.c = self.rep(i.c);
+        for k in i.args.0..i.args.1 { self.f.pool[k as usize] = self.rep(self.f.pool[k as usize]) }
+        for k in 0..if matches!(i.op, Jump | Brif) { self.f.blocks[b].succ.len() } else { 0 } { let (from, to) = self.f.blocks[b].succ[k].args; for k in from..to { self.f.pool[k as usize] = self.rep(self.f.pool[k as usize]) } }
+        match i.op {
+            Pin if self.track => {
+                let off = at.ok_or(Untracked)?;
+                if self.pin == NO { self.pin = self.add(Ins::new(Pin, NO, NO, 0)); self.home[self.pin as usize] = 0 }
+                let (pin, off) = (self.pin, self.int(off));
+                self.rep[v as usize] = self.pure(Ins::new(Add, pin, off, 0), i.loc);
+                return Ok(())
+            }
+            SetPin if self.track => {
+                let x = self.ins(i.a);
+                let to = if i.a == self.pin && self.pin != NO { 0 } else if x.op == Add && x.a == self.pin && let Some(n) = self.konst(x.b) { n } else { return Err(Untracked) };
+                if Some(to) == *at { return Ok(()) }
+                *at = Some(to);
+                (i.a, i.imm) = (NO, to);
+            }
+            Ret | Tail if self.track && *at != Some(0) => return Err(Untracked),
+            Load => {
+                self.address(&mut i);
+                let at = (self.number(i.a), self.number(i.b), i.cc);
+                if let Some(h) = self.held.iter().rev().find(|h| (h.at, h.imm, h.size) == (at, i.imm, i.size) && self.over(h.from)) { self.rep[v as usize] = h.v; return Ok(()) }
+                self.hold(Held { at, imm: i.imm, size: i.size, v, from: self.here, fixed: i.fixed });
+            }
+            Store => {
+                self.address(&mut i);
+                let at = (self.number(i.a), self.number(i.b), i.cc);
+                // The machine's state is apart from every block; two places of one block are apart when their bytes are.
+                let state = at.0 == NO && at.1 == NO;
+                self.held.retain(|h| h.fixed || if h.at == at { h.imm + h.size as i64 <= i.imm || i.imm + i.size as i64 <= h.imm } else { (h.at.0 == NO && h.at.1 == NO) != state });
+                if i.size == 8 && !self.ins(i.c).float() { self.hold(Held { at, imm: i.imm, size: 8, v: i.c, from: self.here, fixed: false }) }
+            }
+            Call | CallInd => {
+                self.held.clear();
+                if i.op == CallInd && self.ins(i.a).op == Func { (i.op, i.imm, i.a) = (Call, self.ins(i.a).imm, NO) }
+                if i.conv != Conv::Keep && !cold { self.calls += 1 }
+            }
+            Brif => {
+                if let Some(yes) = self.known(i.a) {
+                    let (go, not) = (!yes as u32, yes as u32);
+                    let (e, dead) = (self.f.blocks[b].succ[go as usize], self.f.blocks[b].succ[not as usize]);
+                    self.preds[dead.to as usize].retain(|&p| p != (b as u32, not));
+                    for p in &mut self.preds[e.to as usize] { if *p == (b as u32, go) { p.1 = 0 } }
+                    self.f.blocks[b].succ = vec![e];
+                    (i.op, i.a) = (Jump, NO);
+                }
+            }
+            Tail | Ret | Jump | Trap | SetPin | Pin | Param => {}
+            _ => { self.rep[v as usize] = self.simple(i, v); return Ok(()) }
+        }
+        self.f.ins[v as usize] = i;
+        self.home[v as usize] = self.here;
+        self.before[v as usize] = self.calls;
+        self.out.push(v);
+        Ok(())
+    }
+
+    fn hold(&mut self, h: Held) { if self.held.len() > 24 { self.held.remove(0); } self.held.push(h) }
+
+    fn address(&mut self, i: &mut Ins) {
+        loop {
+            let a = self.ins(i.a);
+            if let Some(n) = self.konst(i.a) {
+                let from = n.wrapping_add(i.imm).wrapping_sub(self.state);
+                if i32::try_from(from).is_ok() { (i.a, i.imm) = (NO, from) }
+                return
+            }
+            if a.op != Add { return }
+            if let Some(n) = self.konst(a.b) {
+                let Some(sum) = n.checked_add(i.imm).filter(|&n| i32::try_from(n).is_ok_and(|n| n < i32::MAX - 4096 && n > i32::MIN + 4096)) else { return };
+                (i.a, i.imm) = (a.a, sum);
+                continue
+            }
+            if i.b != NO || a.a == self.pin && self.pin != NO || a.b == self.pin && self.pin != NO { return }
+            let scaled = |s: &Self, v: V| { let x = s.ins(v); if x.op == Shl && let Some(k @ 1..=3) = s.konst(x.b) { Some((x.a, k as u8)) } else { None } };
+            (i.a, i.b, i.cc) = if let Some((x, k)) = scaled(self, a.b) { (a.a, x, k) } else if let Some((x, k)) = scaled(self, a.a) { (a.b, x, k) } else { (a.a, a.b, 0) };
+            if self.konst(i.a).is_some() { return }
+        }
+    }
+
+    /// An upper bound of a value's bits, as a mask.
+    fn mask(&self, v: V) -> u64 {
+        let i = self.ins(v);
+        match i.op {
+            Const => i.imm as u64,
+            Icmp | Fcmp => 1,
+            Load if i.size < 8 => (1 << (8 * i.size as u32)) - 1,
+            And => self.konst(i.b).map_or(!0, |k| k as u64),
+            Shr => self.konst(i.b).map_or(!0, |k| !0 >> (k & 63)),
+            _ => !0,
+        }
+    }
+
+    /// The value of a form without effects, made anew only when no equal one is at hand.
+    fn simple(&mut self, i: Ins, v: V) -> V { self.fold(i, i.loc, Some(v)) }
+    fn pure(&mut self, i: Ins, loc: u32) -> V { self.fold(i, loc, None) }
+
+    fn fold(&mut self, mut i: Ins, loc: u32, own: Option<V>) -> V {
+        macro_rules! again { ($op:expr, $a:expr, $b:expr) => {{ let (a, b) = ($a, $b); return self.pure(Ins::new($op, a, b, 0), loc) }} }
+        macro_rules! int { ($n:expr) => {{ let n = $n; return self.int(n) }} }
+        match i.op { Const => return self.int(i.imm), Same => return i.a, _ => {} }
+        if matches!(i.op, Add | Mul | And | Or | Xor) && (self.konst(i.a).is_some() || self.konst(i.b).is_none() && self.number(i.a) > self.number(i.b)) { (i.a, i.b) = (i.b, i.a) }
+        if i.op == Icmp && self.konst(i.a).is_some() && self.konst(i.b).is_none() {
+            (i.a, i.b) = (i.b, i.a);
+            i.cc = match i.cc { EQ | NE => i.cc, ULT => UGT, UGT => ULT, UGE => ULE, ULE => UGE, 12 => 15, 15 => 12, 13 => 14, _ => 13 };
+        }
+        let (ka, kb) = (self.konst(i.a), if i.op == Sym { None } else { self.konst(i.b) });
+        let a = if i.a == NO { Ins::new(Trap, NO, NO, 0) } else { self.ins(i.a) };
+        let inner = if i.op == Sym || a.op == Sym { None } else { self.konst(a.b) };
+        if let (Some(x), Some(y)) = (ka, kb) {
+            match i.op {
+                Add => int!(x.wrapping_add(y)), Sub => int!(x.wrapping_sub(y)), Mul => int!(x.wrapping_mul(y)), And => int!(x & y), Or => int!(x | y), Xor => int!(x ^ y),
+                Shl => int!(x << (y & 63)), Shr => int!((x as u64 >> (y & 63)) as i64), Sar => int!(x >> (y & 63)),
+                Icmp => int!(match i.cc { EQ => x == y, NE => x != y, ULT => (x as u64) < y as u64, UGE => x as u64 >= y as u64, ULE => x as u64 <= y as u64, UGT => x as u64 > y as u64, 12 => x < y, 13 => x >= y, 14 => x <= y, _ => x > y } as i64),
+                _ => {}
+            }
+        }
+        if let Some(k) = kb {
+            let mask = self.mask(i.a);
+            match (i.op, k) {
+                (Add | Or | Xor | Shl | Shr | Sar, 0) | (Mul | Div, 1) | (And, -1) => return i.a,
+                (Mul | And, 0) => int!(0),
+                (Sub, _) => again!(Add, i.a, self.int(k.wrapping_neg())),
+                (Mul, 2..) if k & (k - 1) == 0 => again!(Shl, i.a, self.int(k.trailing_zeros() as i64)),
+                (Add, _) if a.op == Sym => { let mut s = a; s.imm = s.imm.wrapping_add(k); return self.pure(s, loc) }
+                (And, _) if mask & !(k as u64) == 0 => return i.a,
+                (And, _) if matches!(a.op, Or | Xor) && inner.is_some_and(|c| c & k == 0) => again!(And, a.a, i.b),
+                (Shl, 0..64) if matches!(a.op, Or | Xor) && inner.is_some_and(|c| c << k == 0) || a.op == And && inner.is_some_and(|c| c << k == -1 << k) => again!(Shl, a.a, i.b),
+                (Sar, 1..64) if a.op == Shl && inner == Some(k) && { let x = self.ins(a.a); x.op == Sar && self.konst(x.b).is_some_and(|n| (k..64).contains(&n)) } => return a.a,
+                (Add | And | Or | Xor, _) if a.op == i.op && let Some(c) = inner => again!(i.op, a.a, self.int(match i.op { Add => c.wrapping_add(k), And => c & k, Or => c | k, _ => c ^ k })),
+                (Icmp, _) => {
+                    if matches!(i.cc, EQ | NE) {
+                        if let Some(&(c, at)) = self.equal.get(&self.number(i.a)) && self.over(at) { int!(((self.konst(c) == Some(k)) == (i.cc == EQ)) as i64) }
+                        if mask & k as u64 != k as u64 { int!((i.cc == NE) as i64) }
+                        if mask == 1 && (k == 0) == (i.cc == NE) { return i.a }
+                        if mask == 1 && a.op == Icmp { let mut n = a; n.cc ^= 1; return self.pure(n, loc) }
+                        // A tag over a value that has no bit of it.
+                        if a.op == Or && let Some(c) = inner && self.mask(a.a) & c as u64 == 0 { if k & c != c { int!((i.cc == NE) as i64) } i.a = a.a; i.b = self.int(k ^ c); return self.pure(i, loc) }
+                    }
+                    if i.cc == ULT && mask < k as u64 { int!(1) }
+                    if i.cc == ULE && mask <= k as u64 { int!(1) }
+                }
+                _ => {}
+            }
+        }
+        if i.a == i.b { match i.op { Sub | Xor => int!(0), And | Or => return i.a, Icmp => int!(matches!(i.cc, EQ | UGE | ULE | 13 | 14) as i64), _ => {} } }
+        match (i.op, a.op) { (ToF, ToI) | (ToI, ToF) => return a.a, _ => {} }
+        let key = (i.op, i.cc, self.number(i.a), if i.op == Sym { i.b } else { self.number(i.b) }, i.imm);
+        let old = self.seen.get(&key).copied().filter(|&w| self.over(self.home[w as usize]));
+        // A step from one value and a constant is made again after a call rather than kept over it.
+        let cheap = matches!(i.op, Add | And | Or | Xor | Shl | Shr | Sar | Icmp) && kb.is_some() && i.a != self.pin;
+        if let Some(w) = old {
+            if !cheap || self.before[w as usize] == self.calls || matches!(i.op, Sym | Func) { return w }
+            if i.op == Icmp && let Some(yes) = self.known(w) { int!(yes as i64) }
+        }
+        i.loc = loc;
+        let v = match own { Some(v) => { self.f.ins[v as usize] = i; self.home[v as usize] = self.here; self.before[v as usize] = self.calls; v } None => self.add(i) };
+        if let Some(w) = old { self.num[v as usize] = self.num[w as usize] }
+        self.seen.insert(key, v);
+        if !matches!(i.op, Sym | Func) { self.out.push(v) } else { self.home[v as usize] = 0 }
+        v
+    }
+
+    /// Writes the replacements into every edge and drops the parameters that were replaced.
+    fn finish(&mut self) {
+        for x in 0..self.f.pool.len() { self.f.pool[x] = self.rep(self.f.pool[x]) }
+        for b in 0..self.f.blocks.len() {
+            let keep: Vec<bool> = self.f.blocks[b].params.iter().map(|&p| self.rep[p as usize] == p).collect();
+            if b == self.f.order[0] as usize || !keep.contains(&false) { continue }
+            for &(p, s) in &self.preds[b] {
+                let Some(&e) = self.f.blocks[p as usize].succ.get(s as usize) else { continue };
+                let xs: Vec<V> = self.f.args(e.args).iter().zip(&keep).filter(|x| *x.1).map(|x| *x.0).collect();
+                let from = self.f.pool.len() as u32;
+                self.f.pool.extend(xs);
+                self.f.blocks[p as usize].succ[s as usize].args = (from, self.f.pool.len() as u32);
+            }
+            let mut n = 0;
+            let params = std::mem::take(&mut self.f.blocks[b].params);
+            self.f.blocks[b].params = params.into_iter().filter(|&p| self.rep[p as usize] == p).inspect(|&p| { self.f.ins[p as usize].imm = n; n += 1 }).collect();
+        }
+        let zero = self.track.then(|| self.pins.iter().map(|p| p.unwrap_or(0)).collect());
+        self.f.pins = zero;
+    }
+}

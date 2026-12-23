@@ -190,7 +190,7 @@ const CODE_BASE: u64 = super::mem::layout("CODE-BASE");
 /// A host builds the next host at the other of the two bases, so qx's driver image can print its successor.
 const HOST_BASES: [u64; 2] = [0x6000_0000_0000, 0x6400_0000_0000];
 const STATICS_AFTER: u64 = 0x0800_0000_0000;
-const MAGIC: &[u8; 8] = b"QKNATIV3";
+const MAGIC: &[u8; 8] = b"QKNATIV4";
 /// Header bytes: magic, then table, code length, static length, entry count, ops fingerprint, code address, static address, runtime key, heap length, line marks length, and the function to start with, 0 for the main entry, or the length of an answer of `emit`.
 const HEAD: usize = 96;
 const PAGE: usize = crate::clif::code::PAGE;
@@ -205,7 +205,7 @@ impl Placed {
 }
 
 /// Puts the literals of LOW at the next static address and its code into ARENA.
-fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path::PathBuf>) -> Result<Placed, String> {
+fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, wide: bool) -> Result<Placed, String> {
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     let mut seen = std::collections::HashMap::new();
     for (i, &v) in low.data.iter().enumerate() {
@@ -213,8 +213,8 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
         super::mem::set(table, i + 1, w);
     }
     let ids = low.data.iter().map(|&v| super::ops::find(&show(v)).map_or(0, |k| k as u16 + 1)).collect();
-    let mut module = code::Unit::new(print::isa()?, shims(), keep);
-    let printed = print::print(low.unit, &mut module)?;
+    let mut module = code::Unit::new(shims());
+    let printed = print::print(low.unit, &mut module, m.state_addr() as i64, wide)?;
     let linked = module.link(arena, &low.syms)?;
     let placed = Placed { ids, printed, linked };
     for (i, name) in &low.codes {
@@ -229,7 +229,7 @@ pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     use std::io::Write;
     let (at, code_at, mut ids) = (m.static_next(), CODE_NEXT.get(), Vec::new());
     let code = decode(lowered).and_then(|low| crate::clif::image::emit(code_at, |arena| {
-        let placed = place(m, &low, arena, None)?;
+        let placed = place(m, &low, arena, false)?;
         ids.clone_from(&placed.ids);
         Ok([placed.addr("main")?; crate::clif::image::ENTRIES])
     }));
@@ -308,7 +308,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     let (_scratch, low) = lower_for(src, m.state_addr(), at, imports, by)?;
     let (mut map, mut rows, mut ids) = (String::new(), Vec::new(), Vec::new());
     let code = crate::clif::image::emit(code_base as usize, |arena| {
-        let placed = place(&m, &low, arena, Some(std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("qx-fn")))?;
+        let placed = place(&m, &low, arena, true)?;
         let linked = &placed.linked;
         map = placed.printed.iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
         rows = low.exports.iter().map(|&row| {
