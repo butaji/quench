@@ -1,4 +1,4 @@
-(data Avl (AvlNode (k (or int float sym list block fn nil)) (i int) (l (or Avl nil)) (r (or Avl nil)) (lv int)))
+(data Avl (AvlNode (k DictKey) (i int) (l (or Avl nil)) (r (or Avl nil)) (lv int)))
 
 (define (key-rank k)
   (case (%kind k) ((int) 0) ((float) 1) ((sym) (if (str? k) 2 3)) (else 4)))
@@ -31,13 +31,13 @@
 (define (rot-right k i l r lv)
   (match r ((AvlNode rk ri rl rr rlv) (AvlNode rk ri (AvlNode k i l rl lv) rr (%add 1 rlv)))))
 (define (skew n)
-  (match n ((AvlNode k i l r lv) (if (%eq? (level-of l) lv) (rot-left k i l r lv) n))))
+  (match n ((AvlNode k i l r lv) (if (%null? l) n (if (%eq? (level-of l) lv) (rot-left k i l r lv) n)))))
 (define (split n)
   (match n
     ((AvlNode k i l r lv)
      (if (%null? r) n
          (match r ((AvlNode _ _ _ rr _) (if (%eq? (level-of rr) lv) (rot-right k i l r lv) n)))))))
-(sig tree-add (-> ((or Avl nil) (or int float sym list block fn nil) int) Avl))
+(sig tree-add (-> ((or Avl nil) DictKey int) Avl))
 (define (tree-add n k i)
   (if (%null? n) (AvlNode k i (quote ()) (quote ()) 1)
       (match n

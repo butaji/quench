@@ -37,7 +37,7 @@
     ((lits) (keep-type! st k (union! st (quote lits) (consts! st (%cdr t)))))
     ((but) (keep-type! st k (But (fresh) (terms-in (%cdr t)))))
     ((block) (let ((fs (terms! st (fixed-in (%cdr t))))) (let ((more (map (fn (f) (type-of-term! st (part f 1))) (rests-in (%cdr t))))) (keep-type! st k (Record (fresh) (quote block) (quote ()) fs more)))))
-    ((->) (let ((ps (terms! st (part t 1)))) (let ((r (type-of-term! st (part t 2)))) (keep-type! st k (Arrow (fresh) ps r (raised! st))))))
+    ((->) (let ((ps (terms! st (part t 1)))) (let ((r (type-of-term! st (part t 2)))) (keep-type! st k (Arrow (fresh) ps r (if (%null? (from t 3)) (raised! st) (type-of-term! st (part t 3))))))))
     ((class) (let ((c (class-at st (part t 1)))) (if (pair? c) (%car c) (unknown-type! st k))))
     (else (if (%eq? (%car t) (quote quote)) (kinds! st 64) (unknown-type! st k)))))
 (sig terms! (-> (State Term) (seq Type)))
