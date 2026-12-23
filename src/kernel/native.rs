@@ -56,9 +56,10 @@ extern "C" fn kq_unbox64(w: u64) -> i64 {
 }
 
 extern "C" fn kq_box64(i: i64) -> u64 {
+    let quiet = mem().st(super::mem::S_QUIET);
     mem().set_st(super::mem::S_QUIET, W::uint(1));
     let w = retry(|m| m.mk_int(i)).0;
-    mem().set_st(super::mem::S_QUIET, W::uint(0));
+    mem().set_st(super::mem::S_QUIET, quiet);
     w
 }
 
