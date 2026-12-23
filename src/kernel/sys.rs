@@ -144,6 +144,14 @@ fn keep(slot: usize, v: String) {
 
 pub fn value(m: &Mem, a: &[W]) -> Result<W, Fault> { Ok(heap_read(m, kept(slot(m, a[0], "%sys-value")?).as_bytes(), true)?.first().copied().unwrap_or(W::NIL)) }
 
+/// Keeps in a slot the next text that a program asks this compiler with, if there is one.
+pub fn asked(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let (mut from, mut n, mut b) = (std::io::stdin().lock(), [0; 8], Vec::new());
+    let whole = from.read_exact(&mut n).is_ok() && { b.resize(usize::from_le_bytes(n), 0); from.read_exact(&mut b).is_ok() };
+    keep(slot(m, a[0], "%sys-asked")?, String::from_utf8(b).unwrap_or_default());
+    Ok(yes(whole))
+}
+
 pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
     use std::io::Write;
     let _ = if m.int(a[0]) == Some(2) { std::io::stderr().write_all(&bytes(m, a[1])) } else { std::io::stdout().write_all(&bytes(m, a[1])) };
