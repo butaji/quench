@@ -232,7 +232,6 @@
 (sig date-to-prim-row (-> (JSValue JSValue) JSValue))
 (define (date-to-prim-row t hint) (if (obj? t) (date-prim (to-object t) hint) (throw-type (quote not-object))))
 (sig install-date (-> (Realm JSObject) JSObject))
-(changes install-date r)
 (define (install-date r g)
   (let* ((proto (plain-object-in r))
          (D (def-ctor g (bc1 (quote Date) DT-UTC-ARGS proto arg-rest (date-ctor-algo proto)))))
