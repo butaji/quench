@@ -37,7 +37,7 @@
 (define (js-construct-fn f args nt)
   (if (if (constructor? f) (cls? f (quote function)) #f)
       (if (%le FN-BASE (%load f 5))
-          (let* ((o (mkobj (proto-from-slot nt (R-OBJP)) (quote object) (quote ()))) (r (run-code (%load f 3) o args nt)))
+          (let* ((o (instance-of (proto-from-slot nt (R-OBJP)))) (r (run-code (%load f 3) o args nt)))
             (if (obj? r) r o))
           (run-code (%load f 3) (quote ()) args nt))
       (throw-type (quote not-constructor))))
