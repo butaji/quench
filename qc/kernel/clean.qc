@@ -199,7 +199,7 @@
   (let ((e (cadr b)))
     (if (if (pair? e) (%eq? (%car e) (quote %alloc)) #f)
         (let* ((c (kin st (%car b))) (n (cadr e)) (done (if (%eq? (%kind n) (quote int)) (first-stores (%car b) body n (quote ())) (quote ()))))
-          (if (%null? done) (feed-any st c (list (quote is) 0)) (feed-kin st c (zeros 0 n done))))
+          (if (%null? done) (feed-any st c (list (quote is) 0)) (feed-kin st c (zeros 0 (id-num n) done))))
         0)))
 (define (zeros i n done) (if (%lt i n) (%cons (if (%eq? (map-get done i 0) 0) (list (quote is) 0) (quote never)) (zeros (%add i 1) n done)) (quote ())))
 (define (first-stores b t n done)

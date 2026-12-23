@@ -7,7 +7,7 @@
 (data (JobTab bare) (JobInTab (words (block (rest (or (lits 0) (seq (pair sym (seq Job)))))))))
 (data (HoleTab bare) (HoleInTab (words (block (rest (or (lits 0) (seq (pair sym (seq (pair (or int sym) int))))))))))
 (data Global (FnGlobal (name sym)) (SlotGlobal (at int)) (ConstGlobal (value data)))
-(data Job (Job (name sym) (body Expr) (caps (seq sym)) (top sym)))
+(data Job (Job (name sym) (body Expr) (caps (seq sym))))
 (data SharedJob (SharedJob (name sym) (body (-> ((seq (or int sym)) (or int sym) (or int sym) (or int sym)) (or int sym))) (n int)))
 (data (RnTab bare) (RnInTab (words (block (rest (or (lits 0) (seq (pair sym (seq sym)))))))))
 (data (EnvTab bare) (EnvInTab (words (block (rest (or (lits 0) (seq (pair sym EnvVal))))))))

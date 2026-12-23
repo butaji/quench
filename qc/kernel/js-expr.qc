@@ -127,7 +127,7 @@
 (define (cxk-ident e sc) (let ((n (name-of (kid e 1)))) (if (%eq? n (quote undefined)) (cx-var-undefined sc) (cx-var n sc))))
 (define (cxk-cond e sc) (cx-branch (cx (kid e 1) sc) (cx (kid e 2) sc) (cx (kid e 3) sc)))
 (define (cxk-array e sc) (let ((xs (cx-args (kids e 1) sc)) (rm (sc-realm sc))) (fn (env) (mkarray-in (realm-here rm) (xs env)))))
-(data RxSlot (RxSlot (prog (or nil ReProg))))
+(data (RxSlot state) (RxSlot (prog (or nil ReProg))))
 (define (cxk-regexp e sc) (let ((p (name-of (kid e 1))) (f (name-of (kid e 2))) (rm (sc-realm sc)) (bx (RxSlot (quote ()))))
     (fn (env) (REGEXP-LITERAL (realm-here rm) p f (match bx ((RxSlot g) (if (%null? g) (let ((n (regexp-compile p f))) (begin (%store bx 0 n) n)) g)))))))
 (define (cxk-super) (fn (env) (throw-syntax (quote super-outside))))

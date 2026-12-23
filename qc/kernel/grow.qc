@@ -9,7 +9,7 @@
     ((L) (concat-map (fn (x) (pass-edge fx x v 1)) (nth4 t)))
     ((T) (pass fx (caddr t) v w))
     ((I) (if (bit? fx (cadr t) DIF) (quote ()) (app (pass fx (cadddr t) v w) (pass fx (nth4 t) v w))))
-    ((O) (if (bit? fx (caddr t) DOP) (quote ()) (pass-op fx (cadr t) (cadddr t) v w)))
+    ((O) (if (bit? fx (caddr t) DOP) (quote ()) (if (if (%eq? (cadr t) (quote %load)) (bit? fx (caddr t) REC) #f) (pass fx (item (cadddr t) 0) v w) (pass-op fx (cadr t) (cadddr t) v w))))
     ((A) (if (if (bit? fx (cadr t) DCALL) 1 (bit? fx (cadr t) MEMO)) (quote ()) (concat-map (fn (p) (pass-edge fx (cadr p) v w)) (%load (%load fx TGT) (cadr t)))))
     (else (quote ()))))
 (define (pass-op fx h as v w)

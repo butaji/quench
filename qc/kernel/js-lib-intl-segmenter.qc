@@ -1,6 +1,6 @@
 (data SegSlots (SegSlots (locale sym) (granularity sym)))
 (class intl-segmenter SegSlots)
-(data SegState (SegState (text sym) (pos int) (gran sym) (len int)))
+(data (SegState state) (SegState (text sym) (pos int) (gran sym) (len int)))
 (class intl-segments SegState)
 (class segiter SegState)
 (sig seg-ctor (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue))

@@ -47,7 +47,8 @@
 
 (define WORD-LIST (items-in (fn (a) (%sys-text a)) (%cdr (%sys-args))))
 (define (WORDS) WORD-LIST)
-(define (picked? corpus tier) (if (%null? (WORDS)) #t (if (mem? corpus (WORDS)) #t (mem? tier (WORDS)))))
+(define PICKS (keep (fn (w) (not (%eq? w (quote all)))) WORD-LIST))
+(define (picked? corpus tier) (if (%null? PICKS) #t (if (mem? corpus PICKS) #t (mem? tier PICKS))))
 
 (define (cells-of row)
   (match row

@@ -11,7 +11,7 @@
 (sig set-exps! (-> (ModRec ExpTree RowTree) any))
 (data (Row list) ((Local = local) (name sym) (local sym) (gap nil)) ((Ind = ind) (name sym) (src sym) (imp sym)) ((Ns = ns) (name sym) (src sym) (defer bool)) ((Star = star) (gap nil) (src sym) (gap2 nil)))
 (data (Imp list) ((Import = import) (src sym) (im sym) (ns bool) (defer bool)))
-(data ModRec (ModRec (path sym) (state (lits new done errored evaluating async)) (ns JSObject) (deps (seq sym)) (run (-> () any)) (err JSValue) (env Env) (exps ExpTree) (rows RowTree) (stars (seq sym)) (links (seq (pair sym sym))) (promise (or (class promise) nil)) (tla bool) (defer-ns (or JSObject nil)) (init (-> () any)) (root (or ModRec nil)) (meta (or JSObject nil)) (world World) (srcobj (or JSObject nil)) (linked int)))
+(data (ModRec state) (ModRec (path sym) (state (lits new done errored evaluating async)) (ns JSObject) (deps (seq sym)) (run (-> () any)) (err JSValue) (env Env) (exps ExpTree) (rows RowTree) (stars (seq sym)) (links (seq (pair sym sym))) (promise (or (class promise) nil)) (tla bool) (defer-ns (or JSObject nil)) (init (-> () any)) (root (or ModRec nil)) (meta (or JSObject nil)) (world World) (srcobj (or JSObject nil)) (linked int)))
 (data (Res list) ((Hit = local) (rec ModRec) (bind sym) (name sym)) ((Spc = namespace) (rec ModRec) (bind sym) (defer bool)) ((Clash = ambiguous) (gap nil) (gap2 nil) (gap3 nil)))
 (changes set-state! rec)
 (define (set-state! rec st) (%store rec 1 st))

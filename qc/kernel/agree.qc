@@ -46,7 +46,7 @@
 (data Went (Went (to Stop) (known (seq Told)) (links Tree)) (Stays))
 (data Ends (Loop (same (seq sym))) (Is (name sym)) (Param (at int)) (Only (value any)) (OfKind (kind sym)) (Halfway (first int) (with any)) (Many))
 (data Under (Outermost) (Within (since int) (oldest int) (outer Under)))
-(data Scratch (Scratch (fuel int) (next int) (ends Tree) (kinds Tree) (path (seq Told)) (looks int) (under Under) (oldest int) (ended Tree) (sure Tree) (names Tree) (shared Tree) (blames int)))
+(data (Scratch state) (Scratch (fuel int) (next int) (ends Tree) (kinds Tree) (path (seq Told)) (looks int) (under Under) (oldest int) (ended Tree) (sure Tree) (names Tree) (shared Tree) (blames int)))
 (define S-FUEL 0) (define S-NEXT 1) (define S-ENDS 2) (define S-KINDS 3) (define S-PATH 4) (define S-LOOKS 5) (define S-UNDER 6) (define S-OLDEST 7) (define S-ENDED 8) (define S-SURE 9) (define S-NAMES 10) (define S-SHARED 11) (define S-BLAMES 12) (define NEVER 144115188075855872)
 (data Verdict (Verdict (met Met) (shared Tree) (blames int)))
 (data Judge (Judge

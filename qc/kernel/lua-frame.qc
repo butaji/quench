@@ -13,7 +13,7 @@
 (data (Way bare) (WayOf (of (pair int (-> (Frame int) Done Answer)))))
 (data (NumOp bare) (NumOpIs (run (-> ((or int float) (or int float) Site Site) Value Answer))))
 (data (StrTree bare) (NoStrs (none nil)) (StrNode (of (pair sym (pair int (pair StrTree StrTree))))))
-(data (ChunkRoot list) ((ChunkRoot = chunk-root) (facts LuaFacts) (strs StrTree) (names (pair sym sym))))
+(data ChunkRoot (ChunkRoot (facts LuaFacts) (strs StrTree) (names (pair sym sym))))
 (data (Entry list)
   ((Bound = bound) (name sym) (at int))
   ((LevelStart = level))

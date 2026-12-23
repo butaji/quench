@@ -1,4 +1,4 @@
-(data ABuf (ABuf (bytes sym) (len int) (max int) (detached bool) (immutable bool)))
+(data (ABuf state) (ABuf (bytes sym) (len int) (max int) (detached bool) (immutable bool)))
 (sig ty-zero (-> (sym int int) int))
 (sig ty-sab? (-> (sym) bool))
 (sig ty-buf-rec (-> (int int) ABuf))

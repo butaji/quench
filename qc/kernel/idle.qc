@@ -11,7 +11,7 @@
           ((%eq? h (quote T)) (flow fx (caddr t) dest (flow-binds fx (cadr t) acc)))
           ((%eq? h (quote I)) (let ((dif (bit? fx (cadr t) DIF)))
              (flow fx (nth4 t) (if dif -1 dest) (flow fx (cadddr t) (if dif -1 dest) (flow fx (caddr t) (if dif -1 -2) acc)))))
-          ((%eq? h (quote O)) (flow-all fx (cadddr t) (if (bit? fx (caddr t) DOP) -1 (if (%eq? (cadr t) (quote %cons)) dest -2)) acc))
+          ((%eq? h (quote O)) (flow-all fx (cadddr t) (if (bit? fx (caddr t) DOP) -1 (if (case (cadr t) ((%cons %rec) #t) (else #f)) dest -2)) acc))
           ((%eq? h (quote A)) (flow-call fx (cadr t) (caddr t) (cadddr t) acc))
           (else (flow fx (if (%eq? h (quote R)) (cadr t) (caddr t)) -1 acc)))))
 (define (flow-binds fx bs acc) (if (%null? bs) acc (flow-binds fx (%cdr bs) (flow fx (cadr (%car bs)) (%car (%car bs)) acc))))

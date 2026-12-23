@@ -279,6 +279,13 @@
                  (sum (fn (xs) (if (pair? xs) (%add (%car xs) (sum (%cdr xs))) 0))))
              (sum (%cons x (%cons (%add x 1) prog))))
            gone %kind)
+          (known-record 5
+           (let ((pick (fn (r y) (if (%lt 3 (%load r 0)) (%mul y (%load r 1)) (%load r 2)))))
+             (let ((=P (%alloc 3)))
+               (let ((a (%store =P 0 prog)))
+                 (let ((b (%store =P 1 x)))
+                   (let ((c (%store =P 2 (quote ())))) (%add (pick =P 7) (pick =P x)))))))
+           gone %load)
           (known-spine-one-test (5 6)
            (let ((pair? (fn (v) (%eq? (%kind v) (quote list))))
                  (sum (fn (xs) (if (pair? xs) (%add (%car xs) (sum (%cdr xs))) 0))))
