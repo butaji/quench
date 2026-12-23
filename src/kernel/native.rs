@@ -62,6 +62,18 @@ extern "C" fn kq_box64(i: i64) -> u64 {
     w
 }
 
+/// A box that is a function's result or a loop's next argument: what lives on is among the roots, so this one may collect.
+/// The second half of a result, which a finalizer could overwrite, is held there too.
+extern "C" fn kq_box_last(i: i64) -> u64 {
+    let (top, slot) = (mem().st(super::mem::S_REGS_TOP), super::mem::S_SECOND);
+    unsafe { *(top.payload() as *mut u64) = mem().st(slot).0 };
+    mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
+    let w = retry(|m| m.mk_int(i));
+    mem().set_st(slot, W(unsafe { *(top.payload() as *const u64) }));
+    mem().set_st(super::mem::S_REGS_TOP, top);
+    w.0
+}
+
 fn datum(a: u64) -> W {
     W(unsafe { *(a as *const u64) })
 }
@@ -76,9 +88,7 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
             Ok(w) => return w,
             Err(Fault::Error(e)) => die(&e),
             Err(Fault::Refill(bytes)) => {
-                let refill = mem().st(super::mem::S_REFILL);
-                let apply: extern "C" fn(u64, u64) -> u64 = unsafe { std::mem::transmute(APPLY1.get()) };
-                apply(refill.0, W::uint(bytes).0);
+                apply1(mem().st(super::mem::S_REFILL).0, W::uint(bytes).0);
                 room_open(None);
                 if mem().st(super::mem::S_IN_REFILL).payload() != 0 {
                     die(&fault_text(9, W::NIL));
@@ -98,11 +108,12 @@ fn op(name: u64, args: &[u64]) -> u64 {
 extern "C" fn kq_op(name: u64, a: u64, b: u64, c: u64) -> u64 { op(name, &[a, b, c]) }
 extern "C" fn kq_seg_suspend(g: u64) -> u64 { retry(|m| seg_suspend(m, W(g))).0 }
 
-fn shims() -> [(&'static str, usize); 10] {
+fn shims() -> [(&'static str, usize); 11] {
     [
         ("kq_fault", kq_fault as *const () as usize),
         ("kq_unbox64", kq_unbox64 as *const () as usize),
         ("kq_box64", kq_box64 as *const () as usize),
+        ("kq_box_last", kq_box_last as *const () as usize),
         ("kq_alloc", kq_alloc as *const () as usize),
         ("kq_op0", kq_op as *const () as usize),
         ("kq_op1", kq_op as *const () as usize),
@@ -174,8 +185,7 @@ const CODE_BASE: u64 = 0x5000_0000_0000;
 /// A host builds the next host at the other of the two bases, so qx's driver image can print its successor.
 const HOST_BASES: [u64; 2] = [0x6000_0000_0000, 0x6400_0000_0000];
 const STATICS_AFTER: u64 = 0x0800_0000_0000;
-const MAGIC: &[u8; 8] = b"QKNATIV2";
-const ENTRIES: usize = 2;
+const MAGIC: &[u8; 8] = b"QKNATIV3";
 /// Header bytes: magic, then table, code length, static length, entry count, ops fingerprint, code address, static address, runtime key, heap length, line marks length, and the function to start with, 0 for the main entry.
 const HEAD: usize = 96;
 const PAGE: usize = crate::clif::code::PAGE;
@@ -241,7 +251,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     let at = m.static_next();
     let (_scratch, low) = lower_for(src, m.state_addr(), at, imports, by)?;
     let (mut map, mut rows, mut ids) = (String::new(), Vec::new(), Vec::new());
-    let code = crate::clif::image::emit(code_base as usize, ENTRIES, |arena| {
+    let code = crate::clif::image::emit(code_base as usize, |arena| {
         let placed = place(&m, &low, arena, Some(std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("qx-fn")))?;
         let linked = &placed.linked;
         map = placed.printed.iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
@@ -258,7 +268,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
             Ok(format!("({})", texts.join(" ")))
         }).collect::<Result<Vec<String>, String>>()?;
         ids = placed.ids.clone();
-        Ok(vec![placed.addr("main")?, placed.addr("kq.apply1")?])
+        Ok([placed.addr("main")?, placed.addr("kq.apply1")?])
     })?;
     let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
     let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
@@ -318,7 +328,7 @@ fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send
     run.join().map_err(|_| "clif: the run panicked".to_string())?
 }
 
-pub fn ops_fingerprint() -> u64 { super::ops::OPS.iter().map(|o| o.0).chain(shims().map(|s| s.0)).flat_map(str::bytes).fold(0, |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
+pub fn ops_fingerprint() -> u64 { super::ops::OPS.iter().map(|o| o.0).chain(shims().map(|s| s.0)).flat_map(str::bytes).fold(u64::from_le_bytes(*MAGIC), |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
 
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
 fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
@@ -350,7 +360,7 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
     }
     know_ops(table, img[HEAD..HEAD + ids].as_chunks::<2>().0);
     CODE_NEXT.set((word(6) + code_len).next_multiple_of(PAGE as u64) as usize);
-    let arena = crate::clif::image::map_image(&span.file, span.at + code_at as u64, word(6) as usize, code_len as usize)?;
+    let arena = code::Arena::file(word(6) as usize, &span.file, span.at + code_at as u64, code_len as usize).map_err(|e| e.to_string())?;
     if let Some(m) = runtime {
         m.map_made(&span.file, span.at + st_at as u64, [statics_len as usize, word(9) as usize, word(10) as usize])?;
         START.set(word(11));
@@ -358,7 +368,7 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
         crate::clif::code::map_file(word(7) as usize, &span.file, span.at + st_at as u64, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((word(7) + statics_len).next_multiple_of(PAGE as u64));
     }
-    unsafe { crate::clif::image::start(arena, ENTRIES, shims().into_iter().map(|s| s.1)) }
+    unsafe { crate::clif::image::start(arena, shims().into_iter().map(|s| s.1)) }
 }
 
 #[inline(never)]
@@ -385,7 +395,7 @@ pub fn link(path: &str) -> Result<W, String> {
 }
 
 // A program's stack and its roots together stay under 75 MB, however deep it calls.
-const SEG_STACK: usize = 64 << 20;
+const SEG_STACK: usize = 56 << 20;
 const SEG_REGS: usize = 10 << 20;
 const SEG_PAGE: usize = 64 << 10;
 const SEG_ROOM: usize = 64 << 10;
