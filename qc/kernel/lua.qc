@@ -415,7 +415,7 @@
           ((%null? cells) (fn (env) (fn (this args) (ret-vals (run env this args)))))
           (else (fn (env) (let ((e (capture env cells))) (fn (this args) (ret-vals (run e this args)))))))))
 (define (self-closure mk) (let* ((cell (box (quote ()))) (f (mk cell))) (begin (%store cell 0 f) f)))
-(sig self-fn (-> (FnInfo Routine (or nil Frame)) Value))
+(sig self-fn (-> (FnInfo Routine Frame) Value))
 (define (self-fn info run e)
   (fn-reg! (self-closure (fn (cell) (fn (this args) (ret-vals (frame-call-fn (%load cell 0) run e this args))))) info e))
 (define LUA-INFO (quote lua-info))

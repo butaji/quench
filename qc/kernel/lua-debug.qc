@@ -478,7 +478,7 @@
   (let ((fr (env-at env (%car loc))) (i (%cdr loc))) (if (%lt i 0) (%load (cell-in fr (cell-no i)) 0) (slot fr i))))
 (sig lcell-write (-> ((or nil Frame) (pair int int) Value) Value))
 (define (lcell-write env loc v)
-  (let ((fr (env-at env (%car loc))) (i (%cdr loc))) (if (%lt i 0) (cell-set (cell-in fr (cell-no i)) v) (slot-put fr i v))))
+  (let ((fr (env-at env (%car loc))) (i (%cdr loc))) (if (%lt i 0) (cell-set (cell-in fr (cell-no i)) v) (frame-put fr i v))))
 (sig lcell-id (-> ((or nil Frame) (pair int int)) int))
 (define (lcell-id env loc)
   (let ((fr (env-at env (%car loc))) (i (%cdr loc)))

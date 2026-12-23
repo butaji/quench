@@ -29,17 +29,12 @@
   (if (%null? xs) ""
       (begin (tsize (+ (tlens xs 0) (* (tlen sep) (- (len xs) 1))) 1 HDR-SIZE-MASK)
              (tsym-tree (rev-onto (tjoin-acc xs sep '()) '())))))
-(define (trep-copy t src len at j)
-  (if (< j len) (begin (%byte-set t (+ at j) (%symbyte src j)) (trep-copy t src len at (+ j 1))) t))
-(define (trep-fill t s sep ls lp at k)
-  (if (< k 1) t
-      (begin (trep-copy t s ls at 0)
-             (if (< 1 k) (trep-copy t sep lp (+ at ls) 0) t)
-             (trep-fill t s sep ls lp (+ at ls lp) (- k 1)))))
 (define (trep s n sep lim)
   (if (if (< n 1) 1 (= 0 (+ (%byte-len s) (%byte-len sep)))) ""
-      (let* ((ls (%byte-len s)) (lp (%byte-len sep)) (size (tsize n (+ ls lp) lim)))
-        (trep-fill (%bytes-new (- size lp)) s sep ls lp 0 n))))
+      (let* ((ls (%byte-len s)) (lp (%byte-len sep)) (t (%bytes-new (- (tsize n (+ ls lp) lim) lp)))
+             (copy (fn (src len at j) (if (< j len) (begin (%byte-set t (+ at j) (%symbyte src j)) (copy src len at (+ j 1))) 0)))
+             (fill (fn (at k) (if (< k 1) t (begin (copy s ls at 0) (if (< 1 k) (copy sep lp (+ at ls) 0) 0) (fill (+ at ls lp) (- k 1)))))))
+        (fill 0 n))))
 (define (treverse s) (%symbytes (tpush s '())))
 (define (tcase s k acc lo hi d)
   (let ((c (%symbyte s k))) (if (< c 0) acc (tcase s (+ k 1) (%cons (if (<= lo c) (if (<= c hi) (+ c d) c) c) acc) lo hi d))))

@@ -462,7 +462,7 @@
 (sig chunk-run (-> (Scope (seq sym) Block) Routine))
 (define (chunk-run sc names body) (level-run sc names #t body (fn (lsc) (cblock (stmts-in body) lsc))))
 (sig env-frame (-> (Value) Frame))
-(define (env-frame e) (let ((f (frame-at 1 ROOT-FRAME (quote ()) NO-EXTRA))) (begin (slot-put f 0 e) f)))
+(define (env-frame e) (let ((f (frame-at 1 ROOT-FRAME (quote ()) NO-EXTRA))) (begin (frame-put f 0 e) f)))
 (define (chunk-plain-fn body lines text strs names fx env?)
   (let ((info (chunk-record (facts-stripped fx) names (list1 (%cons ENV-NAME (quote ()))) lines text)) (sc (chunk-root strs fx names)))
     (if env? (chunk-closure fx info ROOT-FRAME (chunk-run sc (list1 ENV-NAME) body) (fn (args) (%cons (globals) args)))

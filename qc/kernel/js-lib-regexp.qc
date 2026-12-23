@@ -246,7 +246,7 @@
     (begin (js-put matcher (quote lastIndex) (rx-length (js-get rx (quote lastIndex))) #t)
            (%store st 0 matcher) (%store st 1 s)
            (%store st 2 (if (rx-text-has? fl 103 0) 1 0)) (%store st 3 0) (%store st 4 (rx-full-u? fl))
-           (mkobj (now-slot (R-RXITERP)) (quote rxiter) st))))
+           (mkobj (%load (cur-realm) (R-RXITERP)) (quote rxiter) st))))
 (define (rx-search rx s)
   (let ((prev (js-get rx (quote lastIndex))))
     (begin (if (same-value prev 0) 0 (js-put rx (quote lastIndex) 0 #t))
