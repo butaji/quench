@@ -67,7 +67,10 @@
 (define (keep-soft ns k) (-> (Node Known) (seq Node))
   (if (pair? ns) (let ((more (keep-soft (%cdr ns) k))) (if (soft-now? (word-in (%car ns)) k) (%cons (%car ns) more) more)) (quote ())))
 
-(define (learn-floats ts k) (-> ((seq Node) Known) Known) (let ((once (learn-all ts k))) (if (floats? once) (learn-all ts (learn-all ts once)) once)))
+(define (learn-floats ts k) (-> ((seq Node) Known) Known) (let ((once (learn-all ts k)))
+  (if (floats? once) (let ((twice (learn-all ts once))) (if (learned? once twice) (learn-all ts twice) twice)) once)))
+(define (learned? was now) (-> (Known Known) truth)
+  (match was ((Known a b own f i o g) (match now ((Known a2 b2 own2 f2 i2 o2 g2) (if (%eq? own own2) (if (%eq? f f2) (if (%eq? i i2) (if (%eq? o o2) (not (%eq? g g2)) #t) #t) #t) #t))))))
 (define (learn-all ts k) (-> ((seq Node) Known) Known) (fold learn k ts))
 (define (floats? k) (-> (Known) truth) (match k ((Known _ _ _ floats _ _ _) (match floats ((NoNames _) #f) (else #t)))))
 (define (learn t k) (-> (Node Known) Known)
