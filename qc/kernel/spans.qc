@@ -69,7 +69,7 @@
         (else (call-of (%car t) (map (fn (x) (kn-spelt env x)) (rd-args t))))))
 (define (kn-read-name env x) (kn-dated env (%symcat (quote "=") x)))
 (define (kn-key env t) (kn-dated env (kn-text env t)))
-(define (kn-dated env k) (%symcat k (%sys-text (kn-age env))))
+(define (kn-dated env k) (%symcat (%sys-text (kn-age env)) (%symcat (quote ":") k)))
 (define (kn-of env t)
   (if (if (%lt (kn-age env) 0) #f (if (pair? t) (kn-part? t) #f)) (let ((e (names-get env (kn-key env t)))) (if (pair? e) (%cdr e) (quote ()))) (quote ())))
 (define (kn-put env t f) (names-put env (kn-key env t) f))
