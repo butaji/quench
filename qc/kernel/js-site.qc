@@ -49,7 +49,7 @@
 (define (js-get-at c v k) (-> (Site JSValue JSKey) JSValue)
   (if (obj? v) (site-get c v k v) (prim-get-at c v k)))
 (define (prim-get-at c v k) (-> (Site JSValue JSKey) JSValue) (if (nullish? v) (js-get v k) (site-get c (proto-of-prim v) k v)))
-(define (length-at c v) (if (obj? v) (if (%eq? (%load v 2) (quote array)) (%load v 5) (length-of c v)) (js-get v (quote length))))
+(define (length-at c v) (if (obj? v) (if (%eq? (%load v 2) (quote array)) (%load v 5) (length-of c v)) (if (text? v) (u16-len v) (js-get v (quote length)))))
 (define (length-of c o)
   (if (if (site-ready? c o (quote length)) (%le 0 (%load c SITE-READ)) #f) (%load (%load o T-SLOTS) (%load c SITE-READ)) (obj-get o (quote length) o)))
 (define (length-put-at c v x strict)

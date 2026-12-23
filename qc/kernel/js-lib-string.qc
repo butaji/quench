@@ -110,6 +110,8 @@
 (define (sp-char-at t k)
   (let ((j (sp-known (sp-fix k) (sp-len t)))) (if (< j 0) EMPTY (sp-cut t j (+ j 1)))))
 (define (sp-char-code-at t k)
+  (if (if (int? k) (str-ascii? t) #f) (let ((c (if (%lt k 0) -1 (%symbyte t k)))) (if (%lt c 0) NOTNUM c)) (sp-unit-at t k)))
+(define (sp-unit-at t k)
   (let ((j (sp-known (sp-fix k) (sp-len t)))) (if (< j 0) NOTNUM (u16-at t j))))
 (define (sp-code-point-at t k)
   (let ((j (sp-known (sp-fix k) (sp-len t)))) (if (< j 0) (quote ()) (%car (cp-at t j)))))
