@@ -18,4 +18,3 @@
           (else (fold f s t)))))
 (define (reads-slot? h) (case h ((%load %slot) #t) (else #f)))
 (define (writes-slot? h) (case h ((%store %slot!) #t) (else #f)))
-(define (head-of? t h) (if (pair? t) (%eq? (%car t) h) #f))
