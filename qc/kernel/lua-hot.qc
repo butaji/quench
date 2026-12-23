@@ -1,4 +1,5 @@
-(define (learning) (-> () Learning) (%load (prog) S-LEARNED))
+(define (learning) (-> () Learning) (changes prog)
+  (let ((l (%load (prog) S-LEARNED))) (if (%null? l) (let ((new (learning-new))) (begin (%store (prog) S-LEARNED new) new)) l)))
 (define (held-code v) (-> (Value) Value) (if (fn? v) v (quote ())))
 (define (body-cost look body) (-> (Look Written) int)
   (match look ((Look _ tree source _ _) (match body ((Written text _ _) (if (%eq? source (%car text)) (%sub INLINE-ROOM (less-nodes (func-in tree text) INLINE-ROOM)) 0))))))
