@@ -122,8 +122,9 @@
 (YOUNG-ROOM 2097152)
 (gc-larger (fn (a b) (if (%lt a b) b a)))
 (gc-smaller (fn (a b) (if (%lt a b) a b)))
-(gc-young-room (fn (kept floor) (gc-larger floor (gc-larger (%shr kept 2) (gc-smaller YOUNG-ROOM (%mul 8 kept))))))
-(gc-full-room (fn (kept floor) (gc-larger floor (gc-larger (%mul kept (gc-st S-PACE)) (gc-smaller (%mul 2 YOUNG-ROOM) (%mul 8 kept))))))
+(gc-few (fn (work) (%add (%mul 4 work) SMALL-ROOM)))
+(gc-young-room (fn (kept floor) (gc-larger floor (gc-larger (%shr kept 2) (gc-smaller YOUNG-ROOM (gc-few (%mul kept (gc-st S-PACE))))))))
+(gc-full-room (fn (kept floor) (let ((work (%mul kept (gc-st S-PACE)))) (gc-larger floor (gc-larger work (gc-smaller MIN-BUDGET (gc-few work)))))))
 ;; Both say whether the next collection is a full one with the room of a full one. That is so for a while, twice as long each time,
 ;; after a young collection that did not pay. Full collections alone trace KEPT per ROOM; young ones trace what is new, once when
 ;; it is young and again in the full collections its growth brings about: they pay when grown / spent < kept / (room + kept).
@@ -155,10 +156,10 @@
        top)))
 (gc-regs
  (fn (rl rt top lo fr lines e)
-   (let ((t (gc-words rl (%sub rt 8) top lo fr lines e)) (sz (if (%lt (gc-st S-MINORS) 1) (gc-set S-LIVE (%add (gc-st S-LIVE) (%add (%sub rt rl) SEG-TOUCH))) 0)) (pl (%word (%sub rl 16))))
+   (let ((t (gc-words rl (%sub rt 8) top lo fr lines e)) (pl (%word (%sub rl 16))))
      (if (%eq pl 0) t (gc-regs pl (%word (%sub rl 8)) t lo fr lines e)))))
-(gc-zero (fn (l end) (if (%lt l end) (let ((y (%poke l 0)) (z (gc-raw l))) (gc-fill (%add l 8) end (%peek l))) 0)))
-(gc-fill (fn (l end w) (if (%lt l end) (let ((y (%poke l w))) (gc-fill (%add l 8) end w)) 0)))
+(gc-zero (fn (l end) (if (%lt l end) (let ((y (%poke l 0)) (z (gc-raw l))) (gc-fill l end (%peek l))) 0)))
+(gc-fill (fn (l end w) (if (%lt l end) (let ((a (%poke l w)) (b (%poke (%add l 8) w)) (c (%poke (%add l 16) w)) (d (%poke (%add l 24) w))) (gc-fill (%add l 32) end w)) 0)))
 (gc-globals
  (fn (from to top lo fr lines e)
    (if (%eq from 0) top (gc-globals (%word from) (%word (%add from 8)) (gc-words from (%sub to 8) top lo fr lines e) lo fr lines e))))
@@ -171,9 +172,9 @@
          (if (if (%lt a lo) 0 (%lt a fr))
              (let ((h (%word a)))
                (if (%eq (%shr h HDR-MARK-SHIFT) e) (gc-trace next last top base lo fr lines e)
-                   (let ((k (%and h 255)) (n (%shl (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK) 3)) (off (%sub a lo)) (l (%shr off LINE-SHIFT)))
-                     (if (%and (%le k K-SCANNED-MAX) (%eq l (%shr (%add off n) LINE-SHIFT)))
-                         (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT)))) (ls (%poke8 (%add lines l) e)) (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%add (%word lp) (%add n 8)))) (t (%poke top a)))
+                   (let ((k (%and h 255)) (n (%shl (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK) 3)) (off (%sub a lo)) (l (%shr off LINE-SHIFT)) (l1 (%shr (%add off n) LINE-SHIFT)))
+                     (if (%and (%le k K-SCANNED-MAX) (%lt (%sub l1 l) 2))
+                         (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT)))) (ls (%poke8 (%add lines l) e)) (le (%poke8 (%add lines l1) e)) (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%add (%word lp) (%add n 8)))) (t (%poke top a)))
                            (gc-trace next last (%add top 8) base lo fr lines e))
                          (let ((t (gc-mark-new a (if (%eq k K-WAIT) (gc-wake a h) h) top lo lines e)))
                            (gc-trace next last t base lo fr lines e))))))
@@ -190,8 +191,13 @@
          (ls (if (%eq l0 l1) (%poke8 (%add lines l0) e) (gc-lines (%add lines l0) (%add lines l1) e)))
          (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%add (%word lp) (%add n 8)))) (k (%and h 255)))
      (if (%lt K-SCANNED-MAX k) (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top)
-             (if (%eq k K-KONT) (gc-trace (%word (%add a 8)) (%sub (%word (%add a 16)) 8) top top lo (gc-st S-FRONTIER) lines e) top))
+             (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) (%word (%add a 16)) top lo lines e) top))
          (if (%eq n 0) top (let ((p (%poke top a))) (%add top 8)))))))
+(gc-kont
+ (fn (from to top lo lines e)
+   (if (%lt from to)
+       (let ((held (gc-set S-LIVE (%add (gc-st S-LIVE) (%add (%sub to from) SEG-TOUCH))))) (gc-trace from (%sub to 8) top top lo (gc-st S-FRONTIER) lines e))
+       top)))
 (gc-lines (fn (l last e) (if (%le l last) (let ((m (%poke8 l e))) (gc-lines (%add l 1) last e)) 0)))
 (gc-release
  (fn (b fr l keep from)
