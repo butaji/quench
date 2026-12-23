@@ -178,8 +178,6 @@
 (define (cfn-locals expr? pnames own body annex)
   (if expr? (quote ())
       (let ((ps (nm-fill (nm-set-of pnames) own))) (uniq (keep (fn (d) (not (nm-has? ps (sc-name d)))) (app (var-names (kids-of body)) (app (lexical-decls (kids-of body)) annex)))))))
-(sig known-evalless? (-> (Scope) Truth))
-(define (known-evalless? sc) (let ((o (inner-of sc))) (if (%null? o) #f (not (nm-has? (%car o) (quote %eval))))))
 (sig cfn-inner (-> (Scope (seq Tree) Tree) WordSet))
 (define (cfn-inner sc params body) (let ((o (inner-of sc))) (if (%null? o) (inner-names params body) (%car o))))
 (sig cfn-body (-> (Truth (seq Tree) Tree Scope (seq sym) WordSet) (-> (Env) Completion)))
