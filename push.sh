@@ -12,16 +12,32 @@ cd "$(git rev-parse --show-toplevel)"
 # A worktree's tests/lua54, test262, tz, cldr and ucd are symlinks (type changes): they never count as changes.
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
 
+in_conflict() { git diff --name-only --diff-filter=U | grep -qxF "$1"; }
+# The limits file: each row takes the lower count.
+merge_limits() {
+  in_conflict "${WRITTEN[0]}" || return 0
+  awk 'NR==FNR { v[$1]=$2; o[++n]=$1; next } { if (!($1 in v)) o[++n]=$1; if (!($1 in v) || $2+0 < v[$1]+0) v[$1]=$2 }
+       END { printf "("; for (i=1;i<=n;i++) printf "%s(%s %s)", (i>1?" ":""), o[i], v[o[i]]; print ")" }' \
+    <(git show ":3:${WRITTEN[0]}" | rows) <(git show ":2:${WRITTEN[0]}" | rows) > "${WRITTEN[0]}"
+}
+# The type file: a merge of its forms, one per line; the same form changed on both sides is a real conflict.
+SHAPES=qc/shapes.qc
+forms() { git show ":$1:$SHAPES" | sed 's/ (\(type\|takes\|gives\|sig\|changes\|fills\) /\n\x01(\1 /g'; }
+merge_shapes() {
+  in_conflict "$SHAPES" || return 0
+  local d; d=$(mktemp -d)
+  forms 2 > "$d/ours"; forms 1 > "$d/base"; forms 3 > "$d/theirs"
+  git merge-file -q "$d/ours" "$d/base" "$d/theirs" || return 1
+  sed -z 's/\n\x01(/ (/g' "$d/ours" > "$SHAPES"
+}
+
 merge_tip() {
   git fetch -q origin "$B"
   TESTED=$(git rev-parse "origin/$B")
   if ! git merge -q --no-edit "$TESTED"; then
-    # Two pushes that both lowered limits meet in the one-line limits file: each row takes the lower count.
-    if [ "$(git diff --name-only --diff-filter=U)" = "${WRITTEN[0]}" ]; then
-      awk 'NR==FNR { v[$1]=$2; o[++n]=$1; next } { if (!($1 in v)) o[++n]=$1; if (!($1 in v) || $2+0 < v[$1]+0) v[$1]=$2 }
-           END { printf "("; for (i=1;i<=n;i++) printf "%s(%s %s)", (i>1?" ":""), o[i], v[o[i]]; print ")" }' \
-        <(git show ":3:${WRITTEN[0]}" | rows) <(git show ":2:${WRITTEN[0]}" | rows) > "${WRITTEN[0]}"
-      git add "${WRITTEN[0]}" && git commit -q --no-edit && return 0
+    # Two files take edits from every push on few long lines, so their conflicts are settled entry by entry.
+    if [ -z "$(git diff --name-only --diff-filter=U | grep -vxF -e "${WRITTEN[0]}" -e "$SHAPES")" ] && merge_limits && merge_shapes; then
+      git add "${WRITTEN[0]}" "$SHAPES" && git commit -q --no-edit && return 0
     fi
     git merge --abort || true
     rm -f "${GREEN:-/nonexistent}"; echo "push: merge conflict, nothing pushed"; exit 1
