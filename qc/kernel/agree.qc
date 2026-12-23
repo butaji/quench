@@ -436,7 +436,7 @@
                   (else (let ((retry (apart-forms st b a))) (if (%null? retry) retry r))))
             r)))))
 (define (apart-forms st before after) (-> (sxb any any) (seq sym))
-  (let ((form (if (if (names-once? before) (names-once? after) #f) spined celled))) (apart st (form before) (form after))))
+  (if (if (names-once? before) (names-once? after) #f) (apart st (spined before after) (spined after before)) (apart st (celled before) (celled after))))
 (define (apart st before after) (-> (sxb any any) (seq sym))
   (let* ((fuel (%add 20000 (%mul 20 (term-size before)))) (try (fn (own more) (apart-with st before after fuel own (Bare) more))) (r (try 0 0)))
     (if (%null? r) r

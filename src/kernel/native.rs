@@ -348,18 +348,18 @@ pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, Stri
 
 /// Runs IMAGE and gives its value as SAY makes it a text.
 pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
-    let Done(m, w) = run_with(args, move || run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 }))?;
-    let v = say(W(w));
-    drop(m);
-    v
+    run_with(args, move || {
+        let Done(_mem, w) = run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 })?;
+        say(W(w))
+    })
 }
 
 fn is_fn(w: W) -> bool { w.is_ptr() && super::mem::kind_of(w) == super::mem::K_CLO }
 
-fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send + 'static) -> Result<Done, String> {
+fn run_with<T: Send + 'static>(args: Vec<String>, run: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     let run = std::thread::Builder::new()
         .stack_size(STACK_BYTES.min(super::mem::room() as usize))
-        .spawn(move || { super::sys::set_args(&args); run() })
+        .spawn(move || { super::sys::set_args(args); run() })
         .map_err(|e| e.to_string())?;
     run.join().map_err(|_| "clif: the run panicked".to_string())?
 }
@@ -379,9 +379,8 @@ fn head(span: &Span) -> Option<[u64; HEAD / 8]> {
 }
 
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
-fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
-    let head = head(span).ok_or("not a native image")?;
-    let word = |i: usize| head[i];
+fn map_in(span: &Span, head: Option<[u64; HEAD / 8]>, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
+    let word = { let head = head.ok_or("not a native image")?; move |i: usize| head[i] };
     let (table, code_len, statics_len, n) = (word(1), word(2), word(3), word(4));
     if word(5) != OPS_FINGERPRINT {
         return Err("the image was built for another quench".into());
@@ -400,8 +399,8 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
     if runtime.is_some() {
         TABLE.set(table);
         KEY.set(word(8));
-        let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end as u64, len: span.len - end as u64 };
-        REST.set((rest.len > 0).then_some(rest));
+        let rest = |file| Span { file, at: span.at + end as u64, len: span.len - end as u64 };
+        REST.set(if end as u64 == span.len { None } else { Some(rest(span.file.try_clone().map_err(|e| e.to_string())?)) });
     }
     know_ops(table, span.read(HEAD, ids).map_err(|e| e.to_string())?.leak().as_chunks::<2>().0);
     CODE_NEXT.set((word(6) + code_len).next_multiple_of(PAGE as u64) as usize);
@@ -418,15 +417,15 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
 
 #[inline(never)]
 fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
-    let base = head(&span).map(|h| h[6]).filter(|b| HOST_BASES.contains(b));
+    let head = head(&span);
+    let base = head.map(|h| h[6]).filter(|b| HOST_BASES.contains(b));
     HOST.set(base.unwrap_or(0));
     let mut m = Mem::at(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
-    let code = map_in(&span, Some(&mut m))?;
+    let code = map_in(&span, head, Some(&mut m))?;
     APPLY1.set(code.entry(1));
     MEM.set(&m);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
     let w = finish(W(match START.get() { 0 => main(), start => start }));
-    drop(code);
     MEM.set(std::ptr::null());
     Ok(Done(m, w))
 }
@@ -434,7 +433,7 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
 /// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
 pub fn link(path: &str) -> Result<W, String> {
     let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
-    let code = std::mem::ManuallyDrop::new(map_in(&span, None)?);
+    let code = std::mem::ManuallyDrop::new(map_in(&span, head(&span), None)?);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
     Ok(W(main()))
 }

@@ -1,4 +1,4 @@
-(define (late-named t) (-> (any) any) (late-read t (late-stores t (Bare) (Bare) (late-lost t (Bare))) (Bare)))
+(define (late-named t lost) (-> (any Tree) any) (late-read t (late-stores t (Bare) (Bare) (late-lost t lost)) (Bare)))
 (define (late-op? t h) (-> (any sym) truth) (if (sym? (kid t 0)) (%eq? (plain-slot (name-or-none (kid t 0))) h) #f))
 (define (late-block? t) (-> (any) truth)
   (if (if (late-op? t (quote %load)) #t (late-op? t (quote %store))) (if (sym? (kid t 1)) (%eq? (%kind (kid t 2)) (quote int)) #f) #f))
@@ -75,5 +75,5 @@
         ((%eq? (%car t) (quote let)) (list3 (quote let) (map (fn (b) (list2 (ag-bound b) (late-celled (kid b 1) cells))) (all-kids (kid t 1))) (late-celled (kid t 2) cells)))
         ((%eq? (%car t) (quote fn)) (list3 (quote fn) (kid t 1) (late-celled (kid t 2) cells)))
         (else (map (fn (x) (late-celled x cells)) (all-kids t)))))
-(define (spined t) (-> (any) any) (celled (late-named (flat-block t (Bare) (quote t)))))
+(define (spined t beside) (-> (any any) any) (celled (late-named (flat-block t (Bare) (quote t)) (late-lost beside (Bare)))))
 (define (names-once? t) (-> (any) truth) (match (level-binders t (Binders (Bare) 0)) ((Binders names n) (%eq (live-size names) n))))
