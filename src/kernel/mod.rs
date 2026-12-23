@@ -90,7 +90,7 @@ fn needs_literal(s: &str) -> bool {
 
 fn float_text(f: f64) -> String { if f.is_infinite() { format!("{:?}e999", f.signum()) } else { format!("{f:?}") } }
 
-pub fn show(w: W) -> String { if let Some(i) = int(w) { return i.to_string() } let mut s = String::new(); write_w(w, false, &mut s); s }
+pub fn show(w: W) -> String { let mut s = String::new(); write_w(w, false, &mut s); s }
 
 pub fn write(w: W) -> String { let mut s = String::new(); write_w(w, true, &mut s); s }
 

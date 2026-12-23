@@ -95,7 +95,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-parse", super::sys::parse),
     ("%sys-eval", super::sys::eval),
     ("%sys-value", super::sys::value),
-    ("%sys-text", |m, a| m.alloc_str(super::show(a[0]).as_bytes())),
+    ("%sys-text", |m, a| match super::int(a[0]) { Some(i) => m.alloc_str(i.format_into(&mut core::fmt::NumBuffer::new()).as_bytes()), None => m.alloc_str(super::show(a[0]).as_bytes()) }),
     ("%sys-set-args", |_, a| {
         super::sys::set_args(&super::items(a[0]).into_iter().map(super::show).collect::<Vec<_>>());
         Ok(W::ZERO)
