@@ -57,7 +57,7 @@
 (define (values-local bs ns)
   (if (pair? bs)
       (let* ((b (%car bs)) (x (bind-name b)))
-        (values-local (%cdr bs) (if (if (head? (part-in b 1) (quote fn)) (known-name? ns x) #t) (with-name ns x #t) ns)))
+        (values-local (%cdr bs) (if (if (plain-value? (part-in b 1)) (known-name? ns x) #t) (with-name ns x #t) ns)))
       ns))
 (define (opened bs ns)
   (let ((got (open-once bs ns (quote ())))) (if (%eq? (%cdr got) ns) ns (opened (%car got) (%cdr got)))))
