@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+
 
 const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
 
@@ -68,6 +70,7 @@ pub const S_IN_REFILL: usize = layout("S-IN-REFILL") as usize;
 pub const S_QUIET: usize = layout("S-QUIET") as usize;
 pub const S_OVERFLOW: usize = layout("S-OVERFLOW") as usize;
 pub const S_ALLOCATED: usize = layout("S-ALLOCATED") as usize;
+const S_STATICS: usize = layout("S-STATICS") as usize;
 pub(super) const STATE_WORDS: usize = layout("STATE-WORDS") as usize;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -106,7 +109,7 @@ pub enum Fault { Refill(u64), Error(String) }
 impl From<String> for Fault { fn from(s: String) -> Fault { Fault::Error(s) } }
 impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) } }
 
-pub struct Mem { state: *mut u64, statics: *mut u64, static_top: usize, maps: [(*mut u8, usize); 5], strs: std::collections::HashMap<Vec<u8>, W, super::Fixed>, pub kinds: [W; 7] }
+pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7] }
 
 fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     #[cfg(target_os = "linux")]
@@ -142,11 +145,11 @@ impl Mem {
         let (heap, lines, marks) = (map_at(0, bytes + BLOCK_BYTES), map_at(0, bytes >> LINE_SHIFT), map_at(0, bytes / 2));
         let lo = (heap as u64).next_multiple_of(BLOCK_BYTES);
         let maps = [(heap, (bytes + BLOCK_BYTES) as usize), (lines, (bytes >> LINE_SHIFT) as usize), (statics, STATIC_RESERVE as usize), (regs, REGS_RESERVE as usize), (marks, (bytes / 2) as usize)];
-        let mut m = Mem { state: statics.cast(), statics: statics.cast(), static_top: STATE_WORDS, maps, strs: Default::default(), kinds: [W::NIL; 7] };
+        let mut m = Mem { state: statics.cast(), statics: statics.cast(), maps, strs: Default::default(), pairs: Default::default(), kinds: [W::NIL; 7] };
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
         for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, lo + bytes),
             (S_LINES, lines as u64), (S_REGS_LO, regs as u64 + 16), (S_REGS_TOP, regs as u64 + 24),
-            (S_MARKS, marks as u64), (S_EPOCH, 1), (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0)] {
+            (S_MARKS, marks as u64), (S_EPOCH, 1), (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0), (S_STATICS, statics as u64 + STATE_WORDS as u64 * WORD)] {
             m.set_st(s, W::uint(v));
         }
         unsafe { *(regs as *mut u64) = W::uint(0).0; *(regs as *mut u64).add(1) = W::uint(0).0 }
@@ -163,11 +166,14 @@ impl Mem {
         if (lo..hi).contains(&a) { a - lo } else if (sl..sl + STATIC_RESERVE).contains(&a) { (a - sl) | (1 << 46) } else { a }
     }
 
-    pub fn static_str(&mut self, bytes: &[u8]) -> W {
-        if let Some(&w) = self.strs.get(bytes) { return w }
+    pub fn static_pair(&self, a: W, d: W) -> W {
+        *self.pairs.borrow_mut().entry((a.0, d.0)).or_insert_with(|| { let w = self.alloc_static(K_PAIR, 2); set(w, PAIR_CAR, a); set(w, PAIR_CDR, d); w })
+    }
+    pub fn static_str(&self, bytes: &[u8]) -> W {
+        if let Some(&w) = self.strs.borrow().get(bytes) { return w }
         let w = self.alloc_static(K_STR, str_words(bytes.len()));
         fill_str(w, bytes, &[]);
-        self.strs.insert(bytes.to_vec(), w);
+        self.strs.borrow_mut().insert(bytes.to_vec(), w);
         w
     }
 
@@ -203,16 +209,16 @@ impl Mem {
         Ok(W::ptr(cur))
     }
 
-    pub fn static_next(&self) -> u64 { self.statics as u64 + (self.static_top as u64) * WORD }
+    pub fn static_next(&self) -> u64 { self.st(S_STATICS).payload() }
 
-    pub fn static_from(&mut self, at: u64) { self.static_top = ((at - self.statics as u64) / WORD) as usize }
+    pub fn static_from(&self, at: u64) { self.set_st(S_STATICS, W::uint(at)) }
 
     pub fn statics_bytes(&self, from: u64) -> Vec<u8> {
         unsafe { std::slice::from_raw_parts(from as *const u8, (self.static_next() - from) as usize) }.to_vec()
     }
 
     /// Maps the static region of an image over the reserve. `offset` is page aligned and holds `STATE_WORDS` placeholder words, then `len` bytes of literals.
-    pub fn map_statics(&mut self, file: &std::fs::File, offset: u64, len: usize) -> Result<(), String> {
+    pub fn map_statics(&self, file: &std::fs::File, offset: u64, len: usize) -> Result<(), String> {
         let words = len / WORD as usize;
         if !len.is_multiple_of(WORD as usize) || words >= STATIC_RESERVE as usize / WORD as usize - STATE_WORDS {
             return Err("invalid static region length".into());
@@ -224,17 +230,16 @@ impl Mem {
         for (s, w) in state.into_iter().enumerate() {
             self.set_st(s, w);
         }
-        self.static_top = STATE_WORDS + words;
+        self.static_from(self.statics as u64 + (STATE_WORDS + words) as u64 * WORD);
         Ok(())
     }
 
-    pub fn alloc_static(&mut self, kind: u64, size: usize) -> W {
-        let at = self.static_top;
-        self.static_top += size + 1;
-        assert!(((self.static_top as u64) * WORD) < STATIC_RESERVE, "the literals overflow the static region");
-        let p = unsafe { self.statics.add(at) };
-        unsafe { *p = header(kind, size).0 }
-        W::ptr(p as u64)
+    pub fn alloc_static(&self, kind: u64, size: usize) -> W {
+        let at = self.static_next();
+        self.static_from(at + (size as u64 + 1) * WORD);
+        assert!(self.static_next() - (self.statics as u64) < STATIC_RESERVE, "the literals overflow the static region");
+        unsafe { *(at as *mut u64) = header(kind, size).0 }
+        W::ptr(at)
     }
 
     #[inline(always)] pub fn is(&self, w: W, kind: u64) -> bool { w.is_ptr() && kind_of(w) == kind }

@@ -173,7 +173,7 @@ impl Lift {
     }
 }
 
-fn lower(mem: &mut Mem, v: &Value, labels: &mut std::collections::HashMap<u32, W>) -> W {
+fn lower(mem: &Mem, v: &Value, labels: &mut std::collections::HashMap<u32, W>) -> W {
     match v {
         Value::Int(i) => W::small(*i).unwrap_or_else(|| { let b = mem.alloc_static(K_INT64, 1); mem::set(b, 1, W(*i as u64)); b }),
         Value::Float(f) => W::float(*f),
@@ -188,13 +188,7 @@ fn lower(mem: &mut Mem, v: &Value, labels: &mut std::collections::HashMap<u32, W
             w
         }
         Value::Ref(l) => labels.get(l).copied().unwrap_or(W::NIL),
-        Value::Pair(p) => {
-            let (a, d) = (lower(mem, &p.0, labels), lower(mem, &p.1, labels));
-            let w = mem.alloc_static(K_PAIR, 2);
-            mem::set(w, mem::PAIR_CAR, a);
-            mem::set(w, mem::PAIR_CDR, d);
-            w
-        }
+        Value::Pair(p) => { let (a, d) = (lower(mem, &p.0, labels), lower(mem, &p.1, labels)); mem.static_pair(a, d) }
     }
 }
 

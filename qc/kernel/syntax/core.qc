@@ -12,7 +12,7 @@
 (define (list-of-text s) (codes-from s 0))
 (define (run-onto s a b back) (if (%lt a b) (%cons (text-in s a b) back) back))
 (sig text-built (-> ((seq (or int sym))) sym))
-(define (text-built back) (%symbytes (rev-onto back (quote ()))))
+(define (text-built back) (if (pair? back) (if (%null? (%cdr back)) (if (sym? (%car back)) (%car back) (%symbytes back)) (%symbytes (rev-onto back (quote ())))) (%symbytes back)))
 (define (tk-text x) (if (sym? x) x (tk1 x)))
 (define (int-text n) (if (%lt n 0) (%symcat (tk1 45) (int-text (%sub 0 n))) (%symbytes (digit-codes n (quote ())))))
 (define (fld xs i) (if (%eq? i 0) (%car xs) (fld (%cdr xs) (%sub i 1))))

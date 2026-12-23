@@ -238,7 +238,7 @@ pub fn result(m: &Mem, a: &[W]) -> Result<W, Fault> {
 }
 
 pub fn pack(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let programs: Vec<(String, String)> = items(&lift(a[2])).iter().map(|p| { let kv = items(p); (text(&kv[0]), text(&kv[1])) }).collect();
+    let programs: Vec<(String, Vec<String>)> = items(&lift(a[2])).iter().map(|p| { let kv = items(p); (text(&kv[0]), kv[1..].iter().map(text).collect()) }).collect();
     super::image::pack(&arg(a, 0), &arg(a, 1), &programs).map_or_else(|e| m.alloc_str(e.as_bytes()), |()| Ok(W::ZERO))
 }
 

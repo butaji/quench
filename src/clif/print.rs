@@ -19,12 +19,13 @@ pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
     cranelift_native::builder().map_err(|e| e.to_string())?.finish(cranelift_codegen::settings::Flags::new(flags)).map_err(|e| e.to_string())
 }
 
-/// UNIT is (unit FUNC...), each FUNC its text or the path of a file holding it. A text is a head (NAME NAME...) and a
+/// UNIT is (unit (FUNC LET...)...), each FUNC its text or the path of a file holding it. A text is a head (NAME NAME...) and a
 /// Cranelift function whose u0:K (callees), u1:K (symbols) and @K (ops) are the K-th name of the head; system_v is the
-/// platform's own convention. Only a function whose text has no kept body is read.
-pub fn print(unit: &Datum, module: &mut Unit) -> R<Vec<(String, FuncId)>> {
+/// platform's own convention. A srcloc's high 16 bits, when not 0, name its LET (from 1) for the map. Only a function whose text has no kept body is read.
+pub fn print(unit: &Datum, module: &mut Unit) -> R<Vec<(String, FuncId, Vec<String>)>> {
     let text = |f: &Datum| match f { Datum::Sym(t) if t.starts_with('(') => Ok(t.to_string()), Datum::Sym(p) => std::fs::read_to_string(&**p).map_err(|e| format!("{p}: {e}")), f => Err(format!("a function: {}", write(f))) };
-    let texts = kids(unit, "unit")?.into_iter().map(text).collect::<R<Vec<String>>>()?;
+    let funcs = kids(unit, "unit")?.into_iter().map(|f| list(f).ok_or_else(|| format!("a function: {}", write(f)))).collect::<R<Vec<_>>>()?;
+    let texts = funcs.iter().map(|f| f.first().map_or(Err("an empty function".to_string()), |t| text(t))).collect::<R<Vec<String>>>()?;
     let mut ids = Vec::with_capacity(texts.len());
     let mut heads = Vec::with_capacity(texts.len());
     for t in &texts {
@@ -34,9 +35,9 @@ pub fn print(unit: &Datum, module: &mut Unit) -> R<Vec<(String, FuncId)>> {
         ids.push((sym(name)?.to_string(), module.declare(sym(name)?)));
         heads.push(items[1..].iter().map(|&n| sym(n).map(str::to_string)).collect::<R<Vec<String>>>()?);
     }
-    let mut built = Vec::new();
+    let mut fresh = Vec::new();
     for ((t, &(_, id)), names) in texts.iter().zip(&ids).zip(&heads) {
-        let Some(file) = module.kept(id, std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), t))? else { continue };
+        let Some(mut built) = module.kept(id, t) else { continue };
         let mut func = cranelift_reader::parse_functions(&t[t.find('\n').unwrap_or(0)..]).map_err(|e| format!("{e}\n{t}"))?.pop().ok_or("an empty function")?;
         let own = module.make_signature().call_conv;
         if func.signature.call_conv == CallConv::SystemV { func.signature.call_conv = own }
@@ -52,13 +53,14 @@ pub fn print(unit: &Datum, module: &mut Unit) -> R<Vec<(String, FuncId)>> {
         for b in func.layout.blocks().collect::<Vec<_>>() {
             for i in func.layout.block_insts(b).collect::<Vec<_>>() {
                 let at = func.srcloc(i);
-                if !at.is_default() { func.set_srcloc(i, SourceLoc::new(module.op_id(&names[at.bits() as usize]))) }
+                if !at.is_default() { func.set_srcloc(i, SourceLoc::new(module.op_id(&names[(at.bits() & 0xffff) as usize]) | at.bits() >> 16 << 16)) }
             }
         }
-        built.push((id, func, file));
+        built.func = func;
+        fresh.push(built);
     }
-    module.define_all(built)?;
-    Ok(ids)
+    module.define_all(fresh)?;
+    ids.into_iter().zip(&funcs).map(|((n, id), f)| Ok((n, id, f[1..].iter().map(|&x| sym(x).map(str::to_string)).collect::<R<_>>()?))).collect()
 }
 
 fn sym(v: &Datum) -> R<&str> {
