@@ -120,7 +120,7 @@ impl Mem {
         for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, lo + bytes),
             (S_LINES, lines as u64), (S_REGS_LO, regs as u64 + 16), (S_REGS_TOP, regs as u64 + 24), (S_MARKS, marks as u64), (S_EPOCH, 1),
             (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0), (S_STATICS, statics as u64 + STATE_WORDS as u64 * WORD)] {
-            m.set_st(s, if s == S_CURSOR || s == S_LIMIT { W(v) } else { W::uint(v) });
+            m.set_st(s, if s == S_CURSOR || s == S_LIMIT || s == S_REGS_LO { W(v) } else { W::uint(v) });
         }
         unsafe { *(regs as *mut u64) = W::uint(0).0; *(regs as *mut u64).add(1) = W::uint(0).0 }
         m.set_st(S_REFILL, W::NIL);

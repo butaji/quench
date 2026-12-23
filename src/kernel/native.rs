@@ -644,7 +644,7 @@ fn seg_enter(id: usize, v: u64) -> u64 {
     let parent = (m.st(super::mem::S_REGS_LO), m.st(super::mem::S_REGS_TOP));
     let (lo, top) = seg_with(id, |s| { s.parent = parent; s.regs });
     unsafe { *((lo.payload() - 16) as *mut u64) = parent.0.0; *((lo.payload() - 8) as *mut u64) = parent.1.0 };
-    m.set_st(super::mem::S_REGS_LO, lo);
+    m.set_st(super::mem::S_REGS_LO, W(lo.payload()));
     m.set_st(super::mem::S_REGS_TOP, top);
     let st = segs();
     st.cur.push(id);
@@ -686,7 +686,7 @@ pub fn seg_suspend(m: &Mem, g: W) -> Result<W, Fault> {
     let id = seg_cur();
     let regs = (m.st(super::mem::S_REGS_LO), m.st(super::mem::S_REGS_TOP));
     let k = m.alloc(super::mem::K_KONT, 3)?;
-    super::mem::set(k, 1, regs.0);
+    super::mem::set(k, 1, W::uint(regs.0.payload()));
     super::mem::set(k, 2, regs.1);
     super::mem::set(k, 3, W::uint(id as u64));
     let gcs = m.st(super::mem::S_GCS).payload();

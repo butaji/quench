@@ -402,7 +402,7 @@
       ((NoKind _) (tail-form cx e)))))
 (define (tail-form cx e) (-> (PCx Expr) int)
   (match e
-    ((Let bs body) (begin (frame-for! cx e) (match (test-expr e) ((TestOf t a o) (split! cx t (fn () (tail cx a)) (fn () (tail cx o)))) (else (begin (lets cx bs) (tail cx body))))))
+    ((Let bs body) (begin (frame-for! cx e) (match (test-expr e) ((TestOf t a o) (split! cx t (fn () (tail cx a)) (fn () (tail cx o)))) (else (begin (lets cx bs body) (tail cx body))))))
     ((If c a o) (let ((cv (arg-val cx c)) (th (label! cx (quote then))) (el (label! cx (quote else))))
                   (begin (branch! cx cv th el)
                          (start! cx th (quote ()) 0) (scoped cx (fn () (true-facts! cx cv) (tail cx a)))

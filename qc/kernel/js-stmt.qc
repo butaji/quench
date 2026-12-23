@@ -221,7 +221,7 @@
 (define (switch-find rows none)
   (if (%null? rows) (fn (v env) (none env))
       (let ((t (%car (%car rows))) (r (%cdr (%car rows))) (next (switch-find (%cdr rows) none)))
-        (if (%null? t) next (fn (v env) (if (js-seq v (t env)) (r env) (next v env)))))))
+        (if (%null? t) next (fn (v env) (if (js-is v (t env)) (r env) (next v env)))))))
 (define (switch-none rows)
   (cond ((%null? rows) (fn (env) NORMAL)) ((%null? (%car (%car rows))) (%cdr (%car rows))) (else (switch-none (%cdr rows)))))
 (define (switch-rows rows)

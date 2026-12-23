@@ -10,7 +10,7 @@ pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
     for (k, v) in [
         ("opt_level", "speed"),
         ("preserve_frame_pointers", "true"),
-        ("enable_alias_analysis", "true"),
+        ("enable_licm", "false"),
         ("enable_pinned_reg", "true"),
         ("enable_verifier", "false"),
     ] {
