@@ -265,7 +265,7 @@ fn know_ops(table: u64, ids: &'static [[u8; 2]]) {
 }
 
 fn op_at(name: u64) -> u16 {
-    OPS.with_borrow(|o| o.iter().rev().find(|t| t.0 < name).map_or(0, |t| u16::from_le_bytes(t.1[((name - t.0) / 8 - 1) as usize])))
+    OPS.with_borrow(|o| o[..o.partition_point(|t| t.0 < name)].last().map_or(0, |t| u16::from_le_bytes(t.1[((name - t.0) / 8 - 1) as usize])))
 }
 
 /// An image file. Each part starts on a page boundary, so the loader maps it from the file.
