@@ -50,7 +50,7 @@
     (let ((e (%load b (%add 1 (%mul 2 i))))) (if (pair? e) (%cdr e) miss))))
 (changes tbl-put-by! t)
 (define (tbl-put-by! t k v hash eq)
-  (let* ((b (%load t 1)) (i (tbl-find t k hash eq)) (e (%cons 0 v)))
+  (let* ((b (%load t 1)) (i (tbl-find t k hash eq)) (e (%cons k v)))
     (cond ((tbl-hit? b i) (begin (%store b (%add 1 (%mul 2 i)) e) t))
           ((tbl-full? t) (begin (tbl-grow! t hash) (tbl-put-by! t k v hash eq)))
           (else (begin (%store b (%mul 2 i) k) (%store b (%add 1 (%mul 2 i)) e)
@@ -60,7 +60,7 @@
 (define (tbl-put! t k v) (tbl-put-by! t k v tbl-id-hash tbl-id-eq))
 (define (tbl-keys-go b i acc)
   (if (%le (tbl-cap b) i) acc
-      (tbl-keys-go b (%add i 1) (if (%eq? (%load b (%mul 2 i)) b) acc (%cons (%load b (%mul 2 i)) acc)))))
+      (let ((e (%load b (%add 1 (%mul 2 i))))) (tbl-keys-go b (%add i 1) (if (pair? e) (%cons (%car e) acc) acc)))))
 (define (tbl-keys t) (tbl-keys-go (%load t 1) 0 (quote ())))
 (define (tbl-fill t xs) (if (%null? xs) t (tbl-fill (tbl-put! t (%car xs) #t) (%cdr xs))))
 (define (tbl-set-of xs) (tbl-fill (tbl-new 0) xs))
