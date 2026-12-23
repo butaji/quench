@@ -22,7 +22,7 @@
     (list (list (quote crash-counts-as-failed)
                 (let ((bad (keep (fn (r) (if (crashed? r) (passes? (quote ok) (outcome r)) #t)) rs)))
                   (if (%null? bad) #t (cat (list (itos (len bad)) (quote " of ") (itos (len rs)) (quote " crashing jobs passed: ") (shorten (%sys-show (outcome (%car bad))))))))))))
-(define (unbound-job) (list (quote sh) (quote -c) (cat (list "T=$(mktemp -d) && cp -r qc $T/ && ln -s $PWD/target $T/target && echo '(define (unbound-law-probe n) (each-int-gone n))' >> $T/qc/kernel/grow.qc && cd $T && QX_GUARD=1 " (qx) " show types mix; R=$?; cd /; rm -rf $T; exit $R"))))
+(define (unbound-job) (list (quote sh) (quote -c) (cat (list "T=$(mktemp -d) && cp -r qc $T/ && ln -s $PWD/target $T/target && echo '(define (unbound-law-probe n) (each-int-gone n))' >> $T/qc/kernel/grow.qc && cd $T && " (qx) " show alone mix; R=$?; cd /; rm -rf $T; exit $R"))))
 (define (unbound-laws)
   (begin (spawn (list (%cons 60000 (unbound-job))) (law-limit))
          (list (list (quote unbound-name-refused-in-mix)
