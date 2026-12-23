@@ -5,7 +5,7 @@ const dev = H.read('/proc/self/cmdline').split('\0').find((a) => a.endsWith('nod
 const text = {};
 (function walk(at) { for (const f of H.list(NODE + 'lib/' + at)) if (f.endsWith('.js')) text[at + f.slice(0, -3)] = H.read(NODE + 'lib/' + at + f); else if (!f.includes('.')) walk(at + f + '/'); })('');
 for (const t of Object.values(text)) for (const [, id] of t.matchAll(/'internal\/(deps\/[\w/.-]+)'/g)) { const t = H.read(NODE + id + '.js'); if (t) text['internal/' + id] = t; }
-const K = (await import('./facts.mjs')).default((f) => H.read(f[0] === '/' ? f : NODE + f), 'x86_64');
+const K = (await import('./facts.mjs')).default((f) => H.read(f[0] === '/' ? f : NODE + f), 'x86_64', H.list(HERE).filter((f) => f.endsWith('.mjs')).map((f) => H.read(HERE + f)).join('\n'));
 const SYS = {}, N = { K, H, ids: Object.keys(text), text, nop, privateSymbols: 0, primordials: {} };
 /** The system call NAME: its result, or -errno. Strings go as C strings, typed arrays as pointers, arrays of strings as NULL-ended vectors. */
 N.sys = (name, ...a) => H.call(SYS[name] ??= K.constant('__NR_' + name), ...a);
@@ -106,7 +106,7 @@ const lazySymbols = (make = Symbol) => new Proxy({}, { get: (t, k) => typeof k =
 const hidden = (k) => { const s = Symbol(k); Object.defineProperty(Object.prototype, s, { __proto__: null, set(value) { Object.defineProperty(this, s, { __proto__: null, value, writable: true, configurable: true }); }, configurable: true }); return s; };
 N.privateSymbols = lazySymbols(hidden); N.isolateSymbols = lazySymbols(); N.ex = {};
 const P = N.primordials, std = ['exports', 'require', 'module', 'process', 'internalBinding', 'primordials'];
-const compile = N.compile = (id) => H.compile('<node>', `function (${(/^internal\/per_context\//.test(id) ? ['exports', 'primordials', 'privateSymbols', 'perIsolateSymbols'] : id === 'internal/bootstrap/realm' ? ['process', 'getLinkedBinding', 'getInternalBinding', 'primordials'] : /^internal\/(main|bootstrap)\//.test(id) ? ['process', 'require', 'internalBinding', 'primordials'] : std)}) {${text[id]}\n}`);
+const compiled = {}, compile = N.compile = (id) => compiled[id] ??= H.compile('<node>', `function (${(/^internal\/per_context\//.test(id) ? ['exports', 'primordials', 'privateSymbols', 'perIsolateSymbols'] : id === 'internal/bootstrap/realm' ? ['process', 'getLinkedBinding', 'getInternalBinding', 'primordials'] : /^internal\/(main|bootstrap)\//.test(id) ? ['process', 'require', 'internalBinding', 'primordials'] : std)}) {${text[id]}\n}`);
 const site = new Proxy({}, { get: (_, k) => typeof k === 'symbol' ? undefined : () => k === 'getFileName' || k === 'getScriptNameOrSourceURL' ? N.main : /^get(Line|Column)/.test(k) ? 1 : /^is/.test(k) ? false : k === 'toString' ? '<anonymous>' : null }); // no frames in Quench: every call site is the main file
 Error.stackTraceLimit = 10;
 Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace; let s = typeof prep === 'function' ? prep(o, Array(Error.stackTraceLimit).fill(site)) : undefined; Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= `${o.name ?? 'Error'}${o.message ? ': ' + o.message : ''}\n    at <anonymous>`, set: (v) => { s = v; }, configurable: true, enumerable: false }); };
@@ -121,6 +121,7 @@ N.env = {}; N.argv = ['node']; N.execArgv = []; N.options = defaults(); N.bindin
 compile('internal/bootstrap/realm')(process, N.binding, N.binding, P);
 for (const f of ['node', 'web/exposed-wildcard', 'web/exposed-window-or-worker', 'switches/is_main_thread', 'switches/does_own_process_state']) start('bootstrap/' + f);
 for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
+if (!dev) for (const id of N.ids) { compile(id); delete text[id]; }
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
 const options = (args) => {
@@ -144,7 +145,7 @@ N.main = () => {
   let [me, ...args] = list('cmdline'); if (dev) args.shift();
   const given = { ...env };
   for (let i = 0, f; args[i]?.[0] === '-'; i++) if (f = /^--env-file(-if-exists)?(?:=(.*))?$/s.exec(args[i])) { const p = f[2] ?? args[++i]; try { N.binding('process_methods').loadEnvFile(p, given); } catch { const b = N.enc(`${me}: ${p}: not found${f[1] ? '. Continuing without it.' : ''}\n`); N.sys('write', 2, b, b.length); if (!f[1]) N.exit(9); } }
-  N.argv0 = me; N.options = defaults(); options((env.NODE_OPTIONS ?? '').split(/\s+/).filter(Boolean)); const rest = options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
+  N.argv0 = me; options((env.NODE_OPTIONS ?? '').split(/\s+/).filter(Boolean)); const rest = options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
   N.execPath = me.includes('/') ? N.require('path').resolve(me) : (env.PATH ?? '').split(':').map((d) => d + '/' + me).find(has) ?? N.binding('fs').readlink('/proc/self/exe'); N.argv = [me, ...args];
   if (env.QUENCH_WORKER_FD) { // a Worker is a process of its own (message.mjs): Node's files for it go over those for the main thread, which are in the snapshot
     N.worker = { fd: +env.QUENCH_WORKER_FD, id: +env.QUENCH_WORKER_ID }; delete env.QUENCH_WORKER_FD; delete env.QUENCH_WORKER_ID;

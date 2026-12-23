@@ -1,6 +1,7 @@
 // The names, numbers and texts Node takes from C and C++, each read where it is defined: Node's sources, its libraries' headers, the system's headers.
 // read(file): the text of a file, under Node's tree or absolute; undefined when there is none. arch: the machine, as in /usr/include/ARCH-linux-gnu.
-export default (read, arch) => {
+// used: the text of the bindings. The constants they name are the ones worked out here, once; the headers are then let go.
+export default (read, arch, used) => {
   const defs = new Map(), clean = (t) => t.replace(/\\\r?\n/g, ' ').replace(/\/\*[^]*?\*\//g, ' ').replace(/(^|[^:"])\/\/.*$/gm, '$1'), src = (f) => clean(read('src/' + f));
   /** Takes in the macros, enums and constants of the text T. In one text the last definition of a name stands (the #else), of two texts the first. */
   const take = (t) => {
@@ -50,8 +51,10 @@ export default (read, arch) => {
   }));
   const byValue = (names, cut) => Object.fromEntries(names.map((n) => [constant(n), n.slice(cut)]));
   const pairs = (name) => calls(name).map((c) => c.slice(1)), list = (n) => rows(n).map((r) => r.at(-1)), dotted = (...ns) => ns.map(constant).join('.');
+  const words = new Set(used.match(/\w+/g)), heads = [...used.matchAll(/'(\w+_)' \+/g)].map((m) => m[1]);
+  const table = pick([...defs.keys()].filter((n) => words.has(n) || heads.some((h) => n.startsWith(h) && words.has(n.slice(h.length)))));
   return {
-    constant, pick, uv, sslLibs: byValue(rows('OSSL_ERROR_CODES_MAP').map(([n]) => 'ERR_LIB_' + n), 8), verifyErrors: byValue([...defs.keys()].filter((n) => /^X509_V_ERR_[A-Z_]+$/.test(n)), 11), blockedKeys: src('crypto/crypto_context.cc').match(/kBlockedSPKIs\[\] = \{([^]*?)\n\};/)[1].replace(/\/\/.*/g, '').match(/\{[^}]*\}/g).map((m) => m.match(/(?<=0x)\w\w/g).join('')), rootCerts: texts(read('src/node_root_certs.h')).replaceAll('\\n', '\n').match(/-----BEGIN[^]*?-----END CERTIFICATE-----/g), faults: Object.fromEntries(rows('ERRORS_WITH_CODE')), faultTexts: Object.fromEntries(rows('PREDEFINED_ERROR_MESSAGES')), http2, http2Errors: rows('HTTP2_ERROR_CODES').map(([n]) => n), methods: list('HTTP_METHOD_MAP'), allMethods: list('HTTP_ALL_METHOD_MAP'), providers: Object.fromEntries(rows('NODE_ASYNC_PROVIDER_TYPES').map(([n], i) => [n, i])),
+    constant: (n) => table[n], pick: (names) => known(names.map((n) => [n, table[n]])), uv, sslLibs: byValue(rows('OSSL_ERROR_CODES_MAP').map(([n]) => 'ERR_LIB_' + n), 8), verifyErrors: byValue([...defs.keys()].filter((n) => /^X509_V_ERR_[A-Z_]+$/.test(n)), 11), blockedKeys: src('crypto/crypto_context.cc').match(/kBlockedSPKIs\[\] = \{([^]*?)\n\};/)[1].replace(/\/\/.*/g, '').match(/\{[^}]*\}/g).map((m) => m.match(/(?<=0x)\w\w/g).join('')), rootCerts: texts(read('src/node_root_certs.h')).replaceAll('\\n', '\n').match(/-----BEGIN[^]*?-----END CERTIFICATE-----/g), faults: Object.fromEntries(rows('ERRORS_WITH_CODE')), faultTexts: Object.fromEntries(rows('PREDEFINED_ERROR_MESSAGES')), http2, http2Errors: rows('HTTP2_ERROR_CODES').map(([n]) => n), methods: list('HTTP_METHOD_MAP'), allMethods: list('HTTP_ALL_METHOD_MAP'), providers: Object.fromEntries(rows('NODE_ASYNC_PROVIDER_TYPES').map(([n], i) => [n, i])),
     constants: { os, fs: groups.Fs, crypto: groups.Crypto, zlib, trace: groups.Trace, internal: groups.Internal }, options, aliases: Object.fromEntries(pairs('AddAlias').map(([a, ...to]) => [a, to])), implies: pairs('Implies'), denies: pairs('ImpliesNot'),
     versions: { node: dotted('NODE_MAJOR_VERSION', 'NODE_MINOR_VERSION', 'NODE_PATCH_VERSION'), uv: dotted('UV_VERSION_MAJOR', 'UV_VERSION_MINOR', 'UV_VERSION_PATCH'), modules: String(constant('NODE_MODULE_VERSION')), openssl: constant('OPENSSL_VERSION_STR') }, lts: constant('NODE_VERSION_LTS_CODENAME'),
   };

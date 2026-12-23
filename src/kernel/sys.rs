@@ -125,7 +125,7 @@ pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
         "forms" => data().and_then(|(t, _s)| match t[..] { [p, by] => super::native::lower(write(p).as_bytes(), by).map(|t| quoted(&t)), _ => Err("%sys-eval forms: TERM is (PROGRAM BY)".into()) }),
         "image" => data().and_then(|(t, _s)| match t[..] {
             [out, p, world, by] => super::native::image(write(p).as_bytes(), world, by)
-                .and_then(|made| [("", made.0), (".map", made.1.into_bytes()), (".links", made.2.into_bytes())].iter().filter(|f| !f.1.is_empty()).try_for_each(|(end, b)| std::fs::write(text(out) + end, b)).map_err(|e| format!("{}: {e}", text(out))))
+                .and_then(|made| [("", made.0), (".map", made.1.into_bytes()), (".links", made.2.into_bytes()), (".pins", made.3.iter().flat_map(|a| a.to_le_bytes()).collect())].iter().filter(|f| !f.1.is_empty()).try_for_each(|(end, b)| std::fs::write(text(out) + end, b)).map_err(|e| format!("{}: {e}", text(out))))
                 .map(|()| "0".to_string()),
             _ => Err("%sys-eval image: TERM is (OUT PROGRAM WORLD BY)".into()),
         }),

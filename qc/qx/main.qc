@@ -309,7 +309,7 @@
 (define (image-in slots name recipe world) (image-at slots name (image-file name (if (%null? world) recipe (list recipe world))) recipe world))
 (define (image-at slots name file recipe world)
   (memo (IMAGES) file
-        (fn (tmp path) (begin (let ((by (lowerer!))) (run! (quote image) (list tmp (real-term (realize-in recipe (quote ()) slots)) world by) 17))
+        (fn (tmp path) (begin (let ((by (lowerer!))) (run! (quote image) (list tmp (real-term (realize-in recipe (quote ()) slots)) world by) 17) (dense! tmp))
                               (each (fn (end) (if (%sys-rename (%symcat tmp end) (%symcat path end)) 0 (fail (%symcat "cannot write " path)))) (if (if (%eq? (%kind world) (quote sym)) (not (%eq? world (quote host))) #f) (list ".map" ".links") (list ".map")))))))
 (define (LOWERER) (%seg-ask))
 (define (lowerer!)

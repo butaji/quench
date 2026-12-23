@@ -198,6 +198,9 @@ fn digits(m: &Mem, n: i64) -> Result<W, Fault> {
     m.alloc_str(&text[at - usize::from(n < 0)..]).map(|w| ascii_if(w, true))
 }
 
+// What a program that an image keeps has hashed by its address: packing the heap leaves it in place (qc/qx/dense.qc).
+thread_local! { pub static HASHED: std::cell::RefCell<Option<Vec<u64>>> = const { std::cell::RefCell::new(None) }; }
+
 pub fn hash(m: &Mem, w: W) -> u64 {
     const MASK: u64 = (1 << 47) - 1;
     if let Some(i) = m.int(w) { return mix(i as u64) & MASK }
@@ -212,7 +215,9 @@ pub fn hash(m: &Mem, w: W) -> u64 {
         return h;
     }
     if w.is_float() { return mix(if w.as_float() == 0.0 { 0 } else { w.0 }) & MASK }
-    if w.is_ptr() { mix(m.region_offset(w.payload())) & MASK } else { 0 }
+    if !w.is_ptr() { return 0 }
+    HASHED.with_borrow_mut(|h| if let Some(h) = h { h.push(w.payload()) });
+    mix(m.region_offset(w.payload())) & MASK
 }
 
 fn ascii(m: &Mem, w: W) -> bool { m.is(w, K_STR) && mem::get(w, STR_HASH).0 >> 56 == 1 }
