@@ -1,5 +1,6 @@
 # Quench: rules for anyone who pushes
 
+- Everything lands on v2-experimental through push.sh. No direct git push to that branch, merges included.
 - Push to `v2-experimental` only with `bash push.sh` from your worktree, with everything committed. Never `git push` it by hand.
 - push.sh merges the tip and runs the push check (`qx check all lua54 laws heap lua-heap test262 --list tests/push-262.txt`) on the merged tree. It pushes only on `check: PASS`, and it queues behind other pushers. If the tip moves meanwhile, it checks the new merged tree again.
 - Limits in `qc/qx/quench-limits.qc` only go down. A check that measured a lower count commits it with your push, and push.sh refuses a limit that rose. Never raise one, and never add a margin, a skip list or a flag: fix the cause.
