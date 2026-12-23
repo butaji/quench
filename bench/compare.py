@@ -139,7 +139,8 @@ def main():
                 script = HERE / "prims" / (args.primitive + ".lua")
                 reference = subprocess.check_output(["lua5.4", script, args.inner], timeout=50)
             else:
-                script = HERE / "awfy" / (args.lua + ".lua")
+                subprocess.check_call([HERE / "awfy" / "bundle"])
+                script = HERE.parent / "target" / "awfy" / (args.lua + ".lua")
             peers = {"Lua 5.4": ["lua5.4"], "LuaJIT off": ["luajit", "-joff"], "LuaJIT": ["luajit"]}
         else:
             action = "full" if args.js_full else "probe"
