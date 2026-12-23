@@ -61,7 +61,6 @@
   (if (dst-default-node? p) (dst-elem (kid p 1) (kid p 2) sc mode) (dst-elem p (quote ()) sc mode)))
 
 (define (dst-done? rec) (match rec ((IterRec _ _ d) d)))
-(changes dst-step rec)
 (define (dst-step rec)
   (if (dst-done? rec) (quote ())
       (let ((out (try-run (fn (e) (iter-step rec #f)) (quote ()))))
