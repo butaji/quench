@@ -40,7 +40,7 @@
 (sig result-object (-> (JSObject) JSObject))
 (define (result-object o)
   (let ((r (object-from o))) (begin (add-data r (quote value) (quote ()) 7) (add-data r (quote done) #t 7) r)))
-(sig realm-new (-> ((-> (sym sym (or sym (seq (or sym int (seq sym))))) ParseOut) sym (or Cell nil)) Realm))
+(sig realm-new (-> ((-> (sym sym Goal) ParseOut) sym (or Cell nil)) Realm))
 (define (realm-new parse path agent)
   (let* ((o (object-proto)) (f (mkobj o (quote function) (fn (this args nt) (quote ())))) (e (object-from o))
          (ai (object-from o)) (it (object-from o)) (ta (object-from o)))
