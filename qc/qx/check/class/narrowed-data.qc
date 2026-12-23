@@ -1,0 +1,5 @@
+(data Sized (Sized (text any) (count int)))
+(define (more c) (%add 1 (%load c 0)))
+(define (use c) (if (%le 8 (%load c 1)) 0 (more c)))
+(define (main t) (begin (%store t 0 use) (%sys-run t 0) (let ((s (%sys-read "/x"))) ((%load t 0) (Sized s (%byte-len s))))))
+(main (%alloc 1))
