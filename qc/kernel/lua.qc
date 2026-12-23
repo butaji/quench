@@ -393,8 +393,6 @@
     ((%) (fn (env) (let ((v (read env))) (if (int? v) (mod-up v c) (ap v c da db)))))
     ((//) (fn (env) (let ((v (read env))) (if (int? v) (div-up v c) (ap v c da db)))))
     (else (fn (env) (let ((v (read env))) (if (int? v) (%mul v c) (ap v c da db)))))))
-(sig flt-le (-> (float float) bool))
-(define (flt-le x y) (if (%flt x y) #t (if (%feq x y) #t #f)))
 (define (op-at op ap da db)
   (case op
     ((+) (fn (x y) (if (ints? x y) (%add x y) (if (flts? x y) (%fadd x y) (ap x y da db)))))
@@ -417,8 +415,8 @@
     (else (equal-at op ap da db))))
 (define (equal-at op ap da db)
   (case op
-    ((<=) (fn (x y) (if (ints? x y) (if (%le x y) #t #f) (if (flts? x y) (flt-le x y) (ap x y da db)))))
-    ((>=) (fn (x y) (if (ints? x y) (if (%le y x) #t #f) (if (flts? x y) (flt-le y x) (ap x y da db)))))
+    ((<=) (fn (x y) (if (ints? x y) (if (%le x y) #t #f) (ap x y da db))))
+    ((>=) (fn (x y) (if (ints? x y) (if (%le y x) #t #f) (ap x y da db))))
     ((==) (fn (x y) (if (ints? x y) (if (%eq x y) #t #f) (eq-apply x y))))
     ((~=) (fn (x y) (if (ints? x y) (if (%eq x y) #f #t) (if (eq-apply x y) #f #t))))
     (else (fn (x y) (ap x y da db)))))
