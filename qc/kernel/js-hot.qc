@@ -111,6 +111,7 @@
 (sig fn-unit (-> ((or Tree nil) sym sym (or sym nil) Scope) (seq any)))
 (define (fn-unit t kind home name sc)
   (cond ((%null? t) (quote ())) ((%eq? (tag t) (quote Arrow)) (list sc kind home (kids t 1) (arrow-body t) (flag? (kid t 3)) name)) (else (list sc kind home (kids t 2) (kid t 3) #f name))))
+(define (leaf-sym x) (if (sym? x) x (quote none)))
 (sig js-unit (-> (Scope sym sym (seq Tree) Tree Truth (or sym nil)) (-> (Routine) Routine)))
 (define (js-unit sc kind home params body expr? name)
   (if (%eq? kind (quote loop)) (let ((run (loop-routine (loop-of body sc (map leaf-sym params))))) (fn (cold) run))

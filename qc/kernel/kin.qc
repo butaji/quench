@@ -1,6 +1,6 @@
-(define K-UP 0) (define K-ARGS 1) (define K-RES 2) (define K-SHAPES 3) (define K-SHAPE 4) (define K-KEY 5) (define K-SIZE 6)
+(cells K-UP K-ARGS K-RES K-SHAPES K-SHAPE K-KEY K-SIZE K-WORDS)
 (define (kin-row up as r ss s key n)
-  (let ((k (%alloc 7))) (begin (%store k K-UP up) (%store k K-ARGS as) (%store k K-RES r) (%store k K-SHAPES ss) (%store k K-SHAPE s) (%store k K-KEY key) (%store k K-SIZE n) k)))
+  (let ((k (%alloc K-WORDS))) (begin (%store k K-UP up) (%store k K-ARGS as) (%store k K-RES r) (%store k K-SHAPES ss) (%store k K-SHAPE s) (%store k K-KEY key) (%store k K-SIZE n) k)))
 (define OUT 1)
 (define (one-kin st a b) (cond ((%eq a 0) b) ((%eq b 0) a) (else (join-kin st a b))))
 (define (join-kin st a b)

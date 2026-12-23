@@ -1,4 +1,4 @@
-(define SITE-SHAPE 0) (define SITE-READ 1) (define SITE-WRITE 2) (define SITE-FROM 3) (define SITE-GROWN 4) (define SITE-ROOM 5) (define SITE-HOLDER 6) (define SITE-ENTRY 7) (define SITE-LINK 8)
+(cells SITE-SHAPE SITE-READ SITE-WRITE SITE-FROM SITE-GROWN SITE-ROOM SITE-HOLDER SITE-ENTRY SITE-LINK SITE-WORDS)
 (sig site-put-shape (-> (Site (or Shape nil)) (or Shape nil)))
 (changes site-put-shape c)
 (define (site-put-shape c s) (%store c SITE-SHAPE s))

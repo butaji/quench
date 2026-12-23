@@ -256,11 +256,9 @@
 (define (name-text k)
   (cond ((sym? k) k) ((int? k) (%symbytes (int-codes k))) (else (mark-text k))))
 (sig mark-text (-> ((or JSSymbol PrivKey)) sym))
-(define (mark-text m) (if (%eq? (%car m) (quote privkey)) (priv-text m) (sym-desc (sym-text m))))
+(define (mark-text m) (if (%eq? (%car m) (quote privkey)) (priv-text m) (sym-desc (symbol-desc m))))
 (sig priv-text (-> (PrivKey) sym))
 (define (priv-text p) (match p ((Private t) t)))
-(sig sym-text (-> (JSSymbol) (or sym nil)))
-(define (sym-text s) (match s ((Own t) t) ((Registered t) t)))
 (sig sym-desc (-> ((or sym nil)) sym))
 (define (sym-desc d) (if (%null? d) EMPTY (%symcat (%symcat (%symbytes (quote (91))) d) (%symbytes (quote (93))))))
 
