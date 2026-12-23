@@ -286,7 +286,7 @@
           (else (let ((f (cx-var n sc)) (send (cx-send es sc))) (fn (env) (let ((fv (f env))) (send env fv (quote ())))))))))
 (define (cx-call-fixed f i es sc)
   (match f
-    ((Fixed _ p at _)
+    ((Fixed _ p at)
      (if (not (%eq? (len es) p)) (cx-call-entry i es sc)
          (let ((a (cx-arg es 0 sc)) (b (cx-arg es 1 sc)) (c (cx-arg es 2 sc)))
            (fn (env)
