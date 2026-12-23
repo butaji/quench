@@ -168,7 +168,7 @@
 (define (int-word cx i) (-> (PCx (or sym int)) (or sym int))
   (if (%eq (word-fact cx i) SMALL-INT) (let ((w (box cx (TAG-INT) i))) (begin (word! INTS w i) w)) (int-word-tested cx i (fn (n) (shared-call cx (quote kq.box) (list n))))))
 (define (word-fact cx w) (let ((e (tab-get (counts-in cx WORD-FACTS) w))) (if e (%cdr e) NOT-INT)))
-(define (word-has! cx w f) (if (sym? w) (if (%eq f NOT-INT) 0 (count! WORD-FACTS w f)) 0))
+(define (word-has! cx w f) (if (sym? w) (if (if (%eq f NOT-INT) #t (%eq (word-fact cx w) SMALL-INT)) 0 (count! WORD-FACTS w f)) 0))
 (define (int-word-tested cx i by)
   (let ((fast (label! cx (quote fits))) (slow (label! cx (quote wide))) (join (label! cx (quote iword))) (r (fresh cx (quote w))))
     (begin (emit! cx (list (quote brif) (ieq cx (payload cx i) i) (list fast) (list slow)))

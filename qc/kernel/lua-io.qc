@@ -7,7 +7,7 @@
            (loaded LuaTable) (package LuaTable) (registry LuaTable) (light LuaTable) (globals LuaTable) (type-tables LuaTable) (functions LuaTable) (main Coroutine) (hots (seq Hot)) (envs Envs) (sites Sites) (pending Done)))
 (data (Envs (made envs-new)) (Envs (rest frames (or nil Frame))))
 (data (Loose (made loose-new)) (Loose (mode int) (env (or nil Frame)) (live bool)))
-(data (Hot (made hot-new)) (Hot (warm Warm) (env Loose) (body Written)))
+(data (Hot (made hot-new)) (Hot (warm Warm) (env Loose) (body Written) (known (seq Value))))
 (define (fill-kv t ps) (-> (LuaTable (seq (pair Value Value))) LuaTable)
   (if (%null? ps) t (begin (set-own t (%car (%car ps)) (%cdr (%car ps))) (fill-kv t (%cdr ps)))))
 (define (mk-table ps) (-> ((seq (pair Value Value))) LuaTable) (let ((t (table0))) (begin (fill-kv t ps) t)))
