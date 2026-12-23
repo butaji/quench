@@ -34,9 +34,9 @@ pub fn print(unit: &Datum, module: &mut Unit) -> R<Vec<(String, FuncId)>> {
         ids.push((sym(name)?.to_string(), module.declare(sym(name)?)));
         heads.push(items[1..].iter().map(|&n| sym(n).map(str::to_string)).collect::<R<Vec<String>>>()?);
     }
-    let mut built = Vec::new();
+    let mut fresh = Vec::new();
     for ((t, &(_, id)), names) in texts.iter().zip(&ids).zip(&heads) {
-        let Some(file) = module.kept(id, std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), t))? else { continue };
+        let Some(mut built) = module.kept(id, t) else { continue };
         let mut func = cranelift_reader::parse_functions(&t[t.find('\n').unwrap_or(0)..]).map_err(|e| format!("{e}\n{t}"))?.pop().ok_or("an empty function")?;
         let own = module.make_signature().call_conv;
         if func.signature.call_conv == CallConv::SystemV { func.signature.call_conv = own }
@@ -55,9 +55,10 @@ pub fn print(unit: &Datum, module: &mut Unit) -> R<Vec<(String, FuncId)>> {
                 if !at.is_default() { func.set_srcloc(i, SourceLoc::new(module.op_id(&names[at.bits() as usize]))) }
             }
         }
-        built.push((id, func, file));
+        built.func = func;
+        fresh.push(built);
     }
-    module.define_all(built)?;
+    module.define_all(fresh)?;
     Ok(ids)
 }
 

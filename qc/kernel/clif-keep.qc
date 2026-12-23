@@ -66,6 +66,7 @@
         ((%null? d) (H h 22))
         ((%eq? d #t) (H h 23))
         ((%eq? d #f) (H h 24))
+        ((%eq? (%kind d) (quote float)) (H (H h 26) (%fbits d)))
         (else (H (H h 25) (%hash d)))))
 (define (fact-key cx x) (%add (%mul 2 (int-level (%load cx FACTS) x)) (if (quiet? (%load cx FACTS) x) 1 0)))
 (define (iface cx g)

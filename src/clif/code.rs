@@ -82,6 +82,15 @@ impl Arena {
         Ok(Arena { base, cur: base + reserved, end: base + capacity })
     }
 
+    /// Gives back what is not used, makes the rest executable for good and returns the next free page.
+    pub fn seal(self) -> io::Result<usize> {
+        let end = self.end;
+        let mut kept = std::mem::ManuallyDrop::new(self);
+        kept.end = kept.cur.next_multiple_of(PAGE);
+        unsafe { libc::munmap(kept.end as *mut _, end - kept.end) };
+        kept.make_executable().map(|()| kept.end)
+    }
+
     /// Maps `len` bytes of `file` at `offset` as the whole arena. The mapping is private and copy-on-write, so pages that are only read stay clean file pages.
     pub fn file(base: usize, file: &std::fs::File, offset: u64, len: usize) -> io::Result<Arena> {
         let len = len.next_multiple_of(PAGE);
@@ -141,12 +150,12 @@ fn flush_icache(addr: usize, len: usize) {
 #[cfg(not(target_arch = "aarch64"))]
 fn flush_icache(_addr: usize, _len: usize) {}
 
-fn compile_part(isa: &dyn cranelift_codegen::isa::TargetIsa, part: &[(FuncId, Function, std::path::PathBuf)], names: &[String], ops: &[String]) -> Result<Vec<(FuncId, Body)>, String> {
+fn compile_part(isa: &dyn cranelift_codegen::isa::TargetIsa, part: &[Built], names: &[String], ops: &[String]) -> Result<Vec<(FuncId, Body)>, String> {
     let mut ctx = Context::new();
     let mut out = Vec::with_capacity(part.len());
-    for (id, func, file) in part {
+    for Built { id, func, file } in part {
         ctx.func = func.clone();
-        out.push((*id, stored(isa, &mut ctx, names, ops, file)?));
+        out.push((*id, stored(isa, &mut ctx, names, ops, file.as_deref())?));
         ctx.clear();
     }
     Ok(out)
@@ -154,8 +163,10 @@ fn compile_part(isa: &dyn cranelift_codegen::isa::TargetIsa, part: &[(FuncId, Fu
 
 const KINDS: [Reloc; 6] = [Reloc::Abs8, Reloc::Abs4, Reloc::X86PCRel4, Reloc::X86CallPCRel4, Reloc::X86CallPLTRel4, Reloc::Arm64Call];
 
+pub struct Built { pub id: FuncId, pub func: Function, file: Option<std::path::PathBuf> }
+
 /// FILE is where the body of a function with this text is kept: see `Unit::kept`.
-fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names: &[String], ops: &[String], file: &std::path::Path) -> Result<Body, String> {
+fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names: &[String], ops: &[String], file: Option<&std::path::Path>) -> Result<Body, String> {
     ctx.compile(isa, &mut ControlPlane::default()).map_err(|e| format!("{}: {:?}", e.func.name, e.inner))?;
     let compiled = ctx.compiled_code().ok_or("a function without compiled code")?;
     let code = compiled.code_buffer().to_vec();
@@ -170,7 +181,9 @@ fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names:
         relocs.push((r.offset, r.kind, if n.namespace == 1 { &ops[n.index as usize] } else { &names[n.index as usize] }.clone(), r.addend));
     }
     let body = Body { code, relocs, runs };
-    let _ = std::fs::create_dir_all(file.with_file_name("")).and_then(|()| std::fs::write(&file, body.words()));
+    if let Some(file) = file {
+        let _ = std::fs::create_dir_all(file.with_file_name("")).and_then(|()| std::fs::write(file, body.words()));
+    }
     Ok(body)
 }
 
@@ -212,6 +225,7 @@ pub struct Unit {
     shims: HashMap<String, usize>,
     bodies: Vec<Option<Body>>,
     ops: Vec<String>,
+    keep: Option<std::path::PathBuf>,
 }
 
 pub struct Linked {
@@ -228,16 +242,20 @@ impl Linked {
 }
 
 impl Unit {
-    pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (String, usize)>) -> Unit {
-        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), ops: Vec::new() }
+    pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (String, usize)>, keep: Option<std::path::PathBuf>) -> Unit {
+        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), ops: Vec::new(), keep }
     }
-    /// The body kept for a function whose text hashes to KEY, if one was compiled before; else the file to keep it in.
-    pub fn kept(&mut self, id: FuncId, key: u64) -> Result<Option<std::path::PathBuf>, String> {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let key = (key, std::fs::metadata(&exe).and_then(|m| m.modified()).ok());
-        let file = exe.with_file_name("qx-fn").join(format!("{:016x}", std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), key)));
-        self.bodies[id as usize] = std::fs::read(&file).ok().and_then(|b| Body::read(&b));
-        Ok(self.bodies[id as usize].is_none().then_some(file))
+    /// The file that keeps the body of a function with this text, if this unit keeps bodies.
+    fn file(&self, text: &str) -> Option<std::path::PathBuf> {
+        let dir = self.keep.as_ref()?;
+        let key = (text, std::env::current_exe().and_then(std::fs::metadata).and_then(|m| m.modified()).ok());
+        Some(dir.join(format!("{:016x}", std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), key))))
+    }
+    /// Takes the body kept for function ID, if one was compiled before; else its function is still to be built, and kept in FILE.
+    pub fn kept(&mut self, id: FuncId, text: &str) -> Option<Built> {
+        let file = self.file(text);
+        self.bodies[id as usize] = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| Body::read(&b));
+        self.bodies[id as usize].is_none().then_some(Built { id, func: Function::new(), file })
     }
     pub fn op_id(&mut self, name: &str) -> u32 { self.ops.iter().position(|n| n == name).unwrap_or_else(|| { self.ops.push(name.to_string()); self.ops.len() - 1 }) as u32 }
 
@@ -274,8 +292,8 @@ impl Unit {
 
     pub fn colocated(&self, id: FuncId) -> bool { self.decls[id as usize].shim.is_none() }
 
-    pub fn define_all(&mut self, funcs: Vec<(FuncId, Function, std::path::PathBuf)>) -> Result<(), String> {
-        let n = std::thread::available_parallelism().map_or(1, |n| n.get());
+    pub fn define_all(&mut self, funcs: Vec<Built>) -> Result<(), String> {
+        let n = if self.keep.is_some() { std::thread::available_parallelism().map_or(1, |n| n.get()) } else { 1 };
         let chunk = funcs.len().div_ceil(n).max(1);
         let isa = &*self.isa;
         let names: Vec<String> = self.decls.iter().map(|d| d.name.clone()).collect();
