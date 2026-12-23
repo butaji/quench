@@ -196,7 +196,7 @@
 (sig iterate-by (-> (JSValue JSValue) (seq JSValue)))
 (sig array-iterator-in (-> (Realm JSObject sym) JSObject))
 (sig count-keys (-> (int int) (seq JSKey)))
-(sig is-extensible (-> (JSObject) (or int bool)))
+(sig is-extensible (-> (JSObject) bool))
 (sig try-prevent (-> (JSObject) (or int bool)))
 (sig prevent-extensions (-> (JSObject) (or int bool)))
 (sig to-desc (-> (JSValue) Desc))
