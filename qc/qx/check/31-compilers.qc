@@ -80,7 +80,7 @@
 (define (compiler-laws)
   (let* ((b (comp-first)) (a (comp-anns b)) (g (comp-gen b a)) (m (comp-made a g)))
     (begin (drop-both b g) (compiler-verdicts a g m))))
-(define (PRINTED) (quote (tests/js-forms.js tests/js-same-values.js tests/lua-while-order.lua tests/coroutine-init.lua tests/lua-loop-update.lua bench/awfy/list.lua)))
+(define (PRINTED) (quote (tests/js-forms.js tests/js-same-values.js tests/lua-while-order.lua tests/coroutine-init.lua tests/lua-loop-update.lua tests/lua-loop-garbage.lua bench/awfy/list.lua)))
 (define (printed-laws)
   (let* ((n (len (PRINTED))) (rs (run-all (app (map (fn (f) (list (qx) (quote show) (quote value) f)) (PRINTED)) (map (fn (f) (list (qx) (quote show) (quote p1-value) f)) (PRINTED))))))
     (map (fn (p) (Law (cat (list (quote printed) (sp) (%car p))) (same-print (outcome (%car (%cdr p))) (outcome (%cdr (%cdr p))))))
