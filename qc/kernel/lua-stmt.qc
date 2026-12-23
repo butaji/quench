@@ -125,11 +125,11 @@
 (define (tbc-chain line sc)
   (let ((up (caller-reader sc)) (site (%cons (pos-at line sc) NO-NAME)))
     (fn (env) (%cons site (up env)))))
-(define (done-by c) (fn (env) (begin (c env) NORMAL)))
+(define (done-with r) NORMAL)
 (define (cs-run e sc)
   (match e
-    ((Call f as line) (done-by (cx-call f (exprs-in as) line sc)))
-    ((Method o n as line) (done-by (cx-method o n (exprs-in as) line sc)))
+    ((Call f as line) (cx-call f (exprs-in as) line sc done-with))
+    ((Method o n as line) (cx-method o n (exprs-in as) line sc done-with))
     (else (let ((c (cx e sc))) (fn (env) (begin (c env) NORMAL))))))
 (define (cstmt s sc post)
   (match s

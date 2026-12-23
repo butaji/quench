@@ -3,7 +3,6 @@
 (data (Rope bare) (RopeIs (of (pair int (pair (seq sym) int)))))
 (data (Code bare) (CodeOf (run (-> (Frame) Value Answer))))
 (data (Codes bare) (CodesOf (run (-> (Frame) (seq Value) Answer))))
-(data (Invoke bare) (InvokeOf (run (-> (Frame) Results Answer))))
 (data (Act bare) (ActOf (run (-> (Frame) Done Answer))))
 (data (Setter bare) (SetterOf (run (-> (Frame Value) Value Answer))))
 (data (Routine bare) (RoutineOf (run (-> (Frame (seq Level) int Value Value Value (seq Value)) Done Answer))))
