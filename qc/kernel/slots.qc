@@ -69,6 +69,7 @@
         (else (fold (fn (y q) (ls-family s ok? y q)) (%cons (names-put (%car p) x 1) (%cons x (%cdr p))) (names-or (lsn-near s) x (quote ()))))))
 (define (ls-size s y most)
   (let ((e (names-get (lsn-own s) y))) (if (pair? e) (let ((n (%cdr e))) (if (%eq? (%kind n) (quote int)) (if (%lt n most) n most) most)) 0)))
+(define (single? xs) (if (pair? xs) (%null? (%cdr xs)) #f))
 (define (ls-first st s fs failed t uses)
   (if (pair? fs)
       (let ((x (%car (%car fs))) (e (cadr (%car fs))))
