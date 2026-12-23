@@ -71,7 +71,7 @@
 (define (host-module rec) (-> (ModRec) JSValue) (let ((p (mod-eval rec (quote ())))) (mkarray (list (%load rec 2) p))))
 (define (host-compile m path src) (-> (sym sym sym) JSValue)
   (let* ((u (parse-script m (tsym-tree (list "(" src "\n)")) (quote script))) (e (sole-fn (%car u))))
-    (if (%null? e) (throw-syntax (quote invalid-source)) ((cx e (callers-sc (%cdr u) (%cons (InModule path) (realm-sc m)))) (no-env)))))
+    (if (%null? e) (throw-syntax (quote invalid-source)) ((cx e (callers-sc (%cdr u) (%cons (InnerNames (fn-names e)) (%cons (InModule path) (realm-sc m))))) (no-env)))))
 (define (host-bytes u s) (-> (JSValue sym) JSValue)
   (if (cls? u (quote typed)) (begin (ty-copy (ty-bytes u) (ty-off u) s 0 (min-int (ty-len u) (%byte-len s))) u) (quote ())))
 (define (host-text u) (-> (JSValue) JSValue)
