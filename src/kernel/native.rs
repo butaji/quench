@@ -95,6 +95,17 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
     }
 }
 
+/// Makes room for BYTES with ARGS on the roots: an op begins again after a collection, and its caller may hold them no more.
+#[cold]
+#[inline(never)]
+fn refill_with(args: &[W], bytes: u64) {
+    let top = mem().st(super::mem::S_REGS_TOP);
+    unsafe { std::ptr::copy_nonoverlapping(args.as_ptr(), top.payload() as *mut W, args.len()) };
+    mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8 * args.len() as u64));
+    refill(bytes);
+    mem().set_st(super::mem::S_REGS_TOP, top);
+}
+
 fn refill(bytes: u64) {
     apply1(mem().st(super::mem::S_REFILL).0, W::uint(bytes).0);
     room_open(None);
@@ -105,7 +116,13 @@ fn op(slot: u64, args: &[u64]) -> u64 {
     let i = datum(slot).payload() as usize;
     let f = super::ops::OPS[i].1;
     let args: &[W] = unsafe { std::slice::from_raw_parts(args.as_ptr().cast(), super::ops::ARITY[i]) };
-    retry(|m| f(m, args)).0
+    loop {
+        match f(mem(), args) {
+            Ok(w) => return w.0,
+            Err(Fault::Error(e)) => die(&e),
+            Err(Fault::Refill(bytes)) => refill_with(args, bytes),
+        }
+    }
 }
 
 extern "C" fn kq_op(slot: u64, a: u64, b: u64, c: u64) -> u64 { op(slot, &[a, b, c]) }

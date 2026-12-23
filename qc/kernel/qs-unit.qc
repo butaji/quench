@@ -104,7 +104,7 @@
     (serve cx (reset (Done (lower-work cx world term n))))))
 (define (lower-work cx world term n) (-> (PCx data data int) data)
   (let ((imports (begin (global-slot! cx) (global-slot! cx) (each (fn (x) (count! TOPS x 1)) (quote (main kq.apply1 kq.main))) (group-open! cx (name-at cx INIT-NAME)) (if (pair? world) world (quote ())))))
-    (let ((t (begin (map (fn (i) (import! cx i)) imports) (let ((u (rename cx (expr-of term printer-op?)))) (begin (map (fn (i) (rn-pop! cx (name-in-term (kid i 0)))) imports) (prep cx (prune-top u n)))))))
+    (let ((t (begin (map (fn (i) (import! cx i)) imports) (let ((u (rename cx (expr-of (served term) printer-op?)))) (begin (map (fn (i) (rn-pop! cx (name-in-term (kid i 0)))) imports) (prep cx (prune-top u n)))))))
       (let ((open (if (num-at cx OPEN) (open-fns cx term t) (marked (quote ())))))
       (begin (print-init! cx t open) (fobjs-in-order! cx)
         (let ((host (apply1 cx)))
