@@ -64,7 +64,7 @@
       (if (%null? labels) (%car ts) (fn (env) (goto-run depth go -1 ((%car ts) env) env))))))
 (define (block-tails ss sc end ways i cell blk)
   (if (%null? ss) (list1 (end sc))
-      (let* ((s (%car ss)) (post (next-sc s sc cell blk)) (rest (block-tails (%cdr ss) post end ways (%add i 1) (next-cell s cell) blk)))
+      (let* ((s (%car ss)) (post (known-marks ss (next-sc s sc cell blk))) (rest (block-tails (%cdr ss) post end ways (%add i 1) (next-cell s cell) blk)))
         (if (unhooked-end? s sc) (%cons (%car rest) rest)
             (let* ((in (mark-labels (%car ways) (mark-cells cell sc))) (run (stmt-tail s in post (%car rest) i (%cdr ways))))
               (%cons (match s ((Local ns es marks) (try-fill (names-in ns) (exprs-in es) marks (%cdr ss) in post run (second-act rest))) (else run)) rest))))))

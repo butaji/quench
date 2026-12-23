@@ -160,7 +160,7 @@
 (define (rows-used rows used n)
   (let ((rs (keep (row-used? used) rows)))
     (if (= (count rs 0) n) rs (rows-used rows (tbl-set-of (names-in (map inlined-in rs) (tbl-keys used))) (count rs 0)))))
-(define (unit-names lang) (case lang ((js) (quote (sc kind home params body expr? name))) (else (quote (es strs names a b c d e f t)))))
+(define (unit-names lang) (case lang ((js) (quote (sc kind home params body expr? name))) (else (quote (es strs names a b c d e f ks t)))))
 (define (unit-root lang)
   (let ((names (unit-names lang)))
     (case lang
