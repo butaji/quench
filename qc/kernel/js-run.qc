@@ -24,7 +24,7 @@
 (changes arr-iter-put! st)
 (define (arr-iter-put! st a i) (begin (%store st 0 a) (%store st 1 i) 0))
 (define (arr-iter-at st a i kind)
-  (if (%lt i (if (tv? a) (ty-check-len a) (to-length (js-get a (quote length)))))
+  (if (%lt i (if (cls? a (quote typed)) (ty-check-len a) (to-length (js-get a (quote length)))))
       (begin (arr-iter-put! st a (%add i 1)) (iter-result (array-iter-item a i kind) #f))
       (begin (arr-iter-put! st (quote ()) i) (iter-result (quote ()) #t))))
 (define (array-iter-item a i kind) (cond ((%eq? kind (quote keys)) i) ((%eq? kind (quote entries)) (mkarray (list i (js-get a i)))) (else (js-get a i))))
