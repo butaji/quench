@@ -50,7 +50,7 @@
     ((Repeat _ _ _ line _) line)
     ((If ps) (parts-line ps))
     ((ForNum _ _ _ _ _ line _) line)
-    ((ForIn _ _ _ _ line) line)
+    ((ForIn _ _ _ _ line _) line)
     ((Jump _ _ line) line)))
 (define (parts-line ps) (if (%null? ps) 0 (match (%car ps) ((Last line) line) ((Part _) (parts-line (%cdr ps))))))
 (define (block-lines b acc) (stmts-lines (stmts-in b) acc))
@@ -61,7 +61,7 @@
     ((Repeat b _ _ _ _) (block-lines b acc))
     ((If ps) (parts-lines ps acc))
     ((ForNum _ _ _ _ b _ _) (block-lines b acc))
-    ((ForIn _ _ b _ _) (block-lines b acc))
+    ((ForIn _ _ b _ _ _) (block-lines b acc))
     (else acc)))
 (define (parts-lines ps acc)
   (if (%null? ps) acc
@@ -98,7 +98,7 @@
     ((Repeat b _ _ _ _) (body-jumps (stmts-in b) (quote ()) #t active nact labels pend s))
     ((If ps) (parts-jumps ps active nact labels pend s))
     ((ForNum v _ _ _ b _ _) (body-jumps (stmts-in b) (binds-of (list STATE STATE STATE v)) #f active nact labels pend s))
-    ((ForIn ns _ b _ _) (body-jumps (stmts-in b) (binds-of (%cons STATE (%cons STATE (%cons STATE (%cons STATE (names-in ns)))))) #f active nact labels pend s))
+    ((ForIn ns _ b _ _ _) (body-jumps (stmts-in b) (binds-of (%cons STATE (%cons STATE (%cons STATE (%cons STATE (names-in ns)))))) #f active nact labels pend s))
     (else pend)))
 (define (parts-jumps ps active nact labels pend s)
   (if (%null? ps) pend
