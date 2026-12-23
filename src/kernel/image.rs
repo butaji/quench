@@ -97,11 +97,14 @@ impl View {
         }
         Ok(View { p: p.cast(), map, len })
     }
+
+    /// The bytes, for as long as the mapping stands.
+    pub fn bytes<'a>(&self) -> &'a [u8] { unsafe { std::slice::from_raw_parts(self.p, self.len) } }
 }
 
 impl Deref for View {
     type Target = [u8];
-    fn deref(&self) -> &[u8] { unsafe { std::slice::from_raw_parts(self.p, self.len) } }
+    fn deref(&self) -> &[u8] { self.bytes() }
 }
 
 impl Drop for View {

@@ -24,7 +24,7 @@
     ((bin) (app (list (BIN) file) args))
     ((run) (if (%eq? kind (quote lua)) (app (tested-run kind) (%cons file args)) (app (list (qx) (quote show) (quote value)) (%cons (if (%eq? kind (quote laws)) (with-lib file) file) args))))
     (else (app (list (qx) (quote show) tier file) args))))
-(define (with-lib f) (let ((t (tmp (quote laws)))) (begin (%sys-write t (cat (map (fn (l) (text-or-empty (%sys-read l))) (app (LIB) (list f))))) t)))
+(define (with-lib f) (let ((t (tmp (base-name f)))) (begin (%sys-write t (cat (map (fn (l) (text-or-empty (%sys-read l))) (app (LIB) (list f))))) t)))
 (define (outcome r)
   (match r
     ((Ran status ms out err _)
