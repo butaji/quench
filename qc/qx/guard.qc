@@ -52,7 +52,7 @@
 (define (grown-files ix now old-ix then fn-of)
   (let ((n (per-file now (fn (r) (fn-key (fn-of r))))) (o (per-file then (fn (r) (fn-key (fn-of r)))))) (keep (fn (f) (< (int-in (tbl-get o f 0)) (int-in (tbl-get n f 0)))) (tbl-keys n))))
 (define (per-file rows key-of) (let ((t (tbl-new 0))) (begin (each (fn (r) (let ((k (key-of r))) (tbl-put! t k (+ 1 (int-in (tbl-get t k 0)))))) rows) t)))
-(define (fn-key name) (let* ((t (%sys-text name)) (at (%find t "%" 1))) (if (< 0 at) (if (all-digits? t (+ at 1)) (%slice t 0 at) t) t)))
+(define (fn-key name) (let* ((t (%sys-text name)) (at (%find t "%" 1))) (if (< 0 at) (if (all-digits? t (+ at (if (%eq? (%symbyte t (+ at 1)) 110) 2 1))) (%slice t 0 at) t) t)))
 (define (all-digits? t i) (if (< i (%byte-len t)) (if (< 47 (%symbyte t i)) (if (< (%symbyte t i) 58) (all-digits? t (+ i 1)) #f) #f) #t))
 (define (ZERO-PROGRAMS) (quote ("x.lua" "x.js" "mix" "printer" "slow" "surface" "driver" "check" "prof" "types" "lua-parser" "js-parser" "qc-parser")))
 (define (show-counts)

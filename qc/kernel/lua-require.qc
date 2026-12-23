@@ -51,7 +51,7 @@
   (let ((v (get-own (%load (prog) S-PKG) key)))
     (if (ok? v) v (lua-error (tcat (quote "'package.") (tcat key (tcat "' must be a " what)))))))
 (define (file-loader file text)
-  (let ((t ((%load (prog) S-PARSE) (file-chunk text) file (quote script))))
+  (let ((t (chunk-tree ((%load (prog) S-PARSE) (file-chunk text) file (quote script)))))
     (if (if (%eq? (%kind t) (quote list)) (%eq? (%car t) (quote error)) #f)
         (lua-raise (%cdr t))
         (chunk-fn t (%symcat "@" file) (quote ())))))
