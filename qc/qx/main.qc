@@ -1,9 +1,6 @@
 (define (take xs n) (if (if (pair? xs) (not (= n 0)) #f) (%cons (%car xs) (take (%cdr xs) (- n 1))) (quote ())))
-
 (define (bytes s) (let loop ((i (- (%byte-len s) 1)) (acc (quote ()))) (if (< i 0) acc (loop (- i 1) (%cons (%symbyte s i) acc)))))
-
 (define (has-text? needle hay) (not (= (%find (%sys-text hay) needle 0) -1)))
-
 (define (lines-of s) (split-on s 10 0 0 (quote ())))
 (define (say xs) (%sys-out 1 (%symcat (cat xs) (nl))))
 (define (out s) (%sys-out 1 s))
@@ -26,7 +23,6 @@
     (if (%null? names) (list path) (map (fn (n) (cat (list path (if (ends? "/" path) "" "/") n))) (keep (fn (n) (ends? ".qc" n)) names)))))
 (define (in-roots ps) (map in-root ps))
 (define (kept n) (list (quote %sys-kept) n))
-
 (define (run! tier term slot) (if (%sys-eval tier term slot) (kept slot) (fail (cat (list (itos slot) " " (%sys-text (%sys-value slot)))))))
 (define (value-of tier term slot) (begin (run! tier term slot) (%sys-value slot)))
 (define (form! path slot) (begin (load! (list (in-root path)) (quote ()) slot) (run! (quote bc) (list (quote %car) (quoted (kept slot))) slot)))
@@ -97,7 +93,6 @@
 (define STARTED (%sys-clock))
 (define (PID) (let ((t (%sys-read "/proc/self/stat"))) (if (%null? t) "" (let ((s (%sys-text t))) (%slice s 0 (%find s " " 0))))))
 (define (last-of xs) (if (pair? xs) (if (pair? (%cdr xs)) (last-of (%cdr xs)) (%car xs)) (quote ())))
-
 (define (step-name file) (let ((at (%find file "." 0))) (if (< at 0) file (%slice file 0 at))))
 (define (timed-step label thunk)
   (let ((t0 (%sys-clock)))
@@ -109,7 +104,6 @@
 (define (between xs by) (if (%null? xs) xs (if (%null? (%cdr xs)) xs (%cons (%car xs) (%cons by (between (%cdr xs) by))))))
 (define (say-steps) (if (%null? (%sys-env "QX_INNER")) (err (list "qx: " (secs (- (%sys-clock) STARTED)))) 0))
 (define (mixed h x) (%rem (+ (* h 31) x) 140737488355327))
-
 (define (ex files extra) (list (quote %qx-ex) files extra #t))
 (define (ex-raw files extra) (list (quote %qx-ex) files extra #f))
 (define (form-of file) (list (quote %qx-form) file))
@@ -157,7 +151,7 @@
 (define (PRELUDE) (quote ("qc/kernel/shape.qc" "qc/kernel/layout.qc" "qc/kernel/heap.qc")))
 (define (prelude-names) (begin (load! (in-roots (PRELUDE)) (quote ()) 24) (map (fn (b) (nth-of b 0)) (%sys-value 24))))
 (define (CHECKED) (in-root (cat (list "target/qx-slow/" (itos (%hash (LOWERER)))))))
-(define (RULE-FILES) (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/table.qc" "qc/kernel/read.qc" "qc/kernel/maps.qc" "qc/kernel/term.qc" "qc/kernel/words.qc" "qc/kernel/facts.qc" "qc/kernel/slow.qc" "qc/kernel/safe.qc")))
+(define (RULE-FILES) (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/table.qc" "qc/kernel/read.qc" "qc/kernel/maps.qc" "qc/kernel/term.qc" "qc/kernel/words.qc" "qc/kernel/facts.qc" "qc/kernel/ops.qc" "qc/kernel/slow.qc" "qc/kernel/safe.qc")))
 (data Pass (Pass (label sym) (path sym) (name sym) (rules (seq sym)) (entry data) (base int) (write (-> (sym) bool))))
 (define (slow-pass key files save! base env)
   (Pass "slow-check" (cat (list (CHECKED) "/" key "-" (itos (mixed (hashes (in-roots (append (RULE-FILES) (PRELUDE))) 7) (%hash (%sys-show env)))) ".ok")) "slow-check" (RULE-FILES) (quote (slow-check)) base
@@ -291,7 +285,7 @@
   (in-roots (append (%cons "qc/kernel/lang.qc" (%cons "qc/kernel/lib/f64.qc"
                      (map (fn (n) (cat (list "qc/kernel/lib/" n))) (keep (fn (n) (if (ends? ".qc" n) (not (has? (fn (o) (%eq? o n)) (%cons "f64.qc" (JS-LIB)))) #f)) (%sys-list (in-root "qc/kernel/lib"))))))
                     files)))
-(define (LUA-FILES) (quote ("qc/kernel/lua-data.qc" "qc/kernel/lua-frame.qc" "qc/kernel/lua-num.qc" "qc/kernel/lua-tree.qc" "qc/kernel/lua-free.qc" "qc/kernel/lua.qc" "qc/kernel/lua-hot.qc" "qc/kernel/lua-call.qc" "qc/kernel/lua-stmt.qc" "qc/kernel/lua-table.qc" "qc/kernel/lua-iter.qc" "qc/kernel/lua-debug.qc" "qc/kernel/lua-load.qc" "qc/kernel/lua-gc.qc" "qc/kernel/lua-io.qc" "qc/kernel/lua-lib.qc" "qc/kernel/lua-require.qc" "qc/kernel/lua-str.qc" "qc/kernel/lua-fmt.qc" "qc/kernel/lua-co.qc")))
+(define (LUA-FILES) (quote ("qc/kernel/lua-data.qc" "qc/kernel/lua-frame.qc" "qc/kernel/lua-num.qc" "qc/kernel/lua-tree.qc" "qc/kernel/lua-free.qc" "qc/kernel/lua.qc" "qc/kernel/lua-known.qc" "qc/kernel/lua-hot.qc" "qc/kernel/lua-call.qc" "qc/kernel/lua-stmt.qc" "qc/kernel/lua-table.qc" "qc/kernel/lua-iter.qc" "qc/kernel/lua-debug.qc" "qc/kernel/lua-load.qc" "qc/kernel/lua-gc.qc" "qc/kernel/lua-io.qc" "qc/kernel/lua-lib.qc" "qc/kernel/lua-require.qc" "qc/kernel/lua-str.qc" "qc/kernel/lua-fmt.qc" "qc/kernel/lua-co.qc")))
 (define (JS-LIB) (quote ("sbig.qc" "tz.qc" "tz-zone.qc" "ucd.qc" "cldr.qc" "rx-tree.qc" "uni-index.qc" "re-vset.qc")))
 (define (JS-FILES) (append (map (fn (n) (cat (list "qc/kernel/lib/" n))) (JS-LIB)) (%cons "qc/kernel/js.qc" (%cons "qc/kernel/js-realm.qc" (map (fn (n) (cat (list "qc/kernel/" n))) (keep (fn (n) (if (starts? "js-" n) (if (%eq? n "js-realm.qc") #f (ends? ".qc" n)) #f)) (%sys-list (in-root "qc/kernel"))))))))
 (define (LUA-ARGS) (quote (1 1 1)))
@@ -317,7 +311,6 @@
                               data slot)))
 (define (mixed-or-fail r)
     (if (if (%eq? (%kind r) (quote list)) (%eq? (%car r) (quote mix-error)) #f) (fail (%symcat "error: " (%sys-text (%cdr r)))) r))
-
 (define (IMAGES) (in-root "target/qx-image"))
 (define (main-run lang) (ex (append (spec-files (if (%eq? lang "js") (JS-FILES) (LUA-FILES))) (list (in-root "qc/qx/linked.qc") (in-root "qc/qx/shebang.qc") (in-root (cat (list "qc/qx/" lang "-main.qc"))))) (quote ())))
 (define (main-term lang) (let ((run (main-run lang))) (if (%eq? lang "js") (js-front run) (lua-front run))))
@@ -339,7 +332,7 @@
                               (each (fn (end) (if (%sys-rename (%symcat tmp end) (%symcat path end)) 0 (fail (%symcat "cannot write " path)))) (if (if (%eq? (%kind world) (quote sym)) (not (%eq? world (quote host))) #f) (list ".map" ".links") (list ".map")))))))
 (define (LOWERER) (%seg-ask))
 (define (lowerer!)
-  (let ((path (cat (list (dir-of (EXE)) (LOWERER-PREFIX) (LOWERER) ".img"))) (z (keep-made "lower")))
+  (let ((path (cat (list (dir-of (EXE)) (LOWERER-PREFIX) (LOWERER) ".img"))))
     (if (< 0 (%sys-mtime path)) path
         (let* ((dir (dir-of (EXE)))
                (olds (keep (fn (n) (if (starts? (LOWERER-PREFIX) n) (ends? ".img" n) #f)) (map (fn (n) (%sys-text n)) (as-list (%sys-list dir)))))
@@ -365,7 +358,7 @@
 (define (lowerer-key) (itos (hashes (%cons (EXE) (%cons (cat (list (dir-of (EXE)) "quench")) (append (DRIVER) (in-roots (PRINTER-FILES))))) 7)))
 (define (qc-value files args) (begin (expand-to! files (quote ()) #t 0) (%sys-set-args (%cons (EXE) args)) (value-of (quote bc) (kept 0) 1)))
 (define (say-failed v) (if (%eq? v 0) 0 (fail (%sys-text v))))
-(define (CHECK-FILES) (append (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/names.qc" "qc/kernel/ops.qc" "qc/qx/parts.qc" "qc/qx/work.qc")) (program-files "qc/qx/check/")))
+(define (CHECK-FILES) (append (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/pack.qc" "qc/kernel/lib/names.qc" "qc/kernel/ops.qc" "qc/qx/parts.qc" "qc/qx/work.qc")) (program-files "qc/qx/check/")))
 (define (cmd-check ws) (begin (if (%sys-cd (ROOT)) 0 (fail "cannot enter the tree")) (trim-caches!) (say-failed (qc-value (CHECK-FILES) ws))))
 (define (lang-of f) (cond ((ends? ".lua" f) (quote lua)) ((ends? ".js" f) (quote js)) ((ends? ".mjs" f) (quote js)) ((ends? ".qc" f) (quote qc)) (else (fail (cat (list f ": not a .qc, .lua or .js file"))))))
 (define (source-kind f) (if (%null? (%sys-list f)) (lang-of f) (quote qc)))
@@ -380,15 +373,14 @@
 
 (define (cmd-build ws)
   (let* ((t0 (%sys-clock)) (langs (quote (("lua" "lua") ("js mjs" "js")))) (o (if (%null? ws) (in-root "target/quench") (%car ws))))
-    (begin (judged! "aot") (each (fn (l) (judged-with! (%symcat "x." (%car (%cdr l))) (lower-ahead (%car (%cdr l))))) langs) (let ((r (%sys-pack o (cat (list (dir-of (EXE)) "quench")) (append (map (fn (l) (%cons (%car l) (program-images (%car (%cdr l))))) langs) (aot-parts))))) (if (%eq? r 0) 0 (fail (%sys-text r))))
+    (begin (judged! "aot") (each (fn (l) (judged-with! (%symcat "x." (%car (%cdr l))) (lower-ahead (%car (%cdr l))))) langs) (let ((r (pack! o (cat (list (dir-of (EXE)) "quench")) (append (map (fn (l) (%cons (%car l) (program-images (%car (%cdr l))))) langs) (aot-parts))))) (if (%eq? r 0) 0 (fail (%sys-text r))))
            (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
-
-(define (AOT-FILES) (in-roots (quote ("qc/kernel/lib/table.qc" "qc/qx/parts.qc" "qc/qx/base.qc" "qc/qx/program.qc" "qc/qx/shebang.qc" "qc/qx/aot-main.qc"))))
+(define (AOT-FILES) (in-roots (quote ("qc/kernel/lib/table.qc" "qc/kernel/lib/pack.qc" "qc/qx/parts.qc" "qc/qx/base.qc" "qc/qx/program.qc" "qc/qx/shebang.qc" "qc/qx/aot-main.qc"))))
 (define (aot-term lua js) (list (list (quote fn) (quote (lua-parser-fn js-front)) (ex (AOT-FILES) (quote ()))) lua js))
 (define (aot-image) (image-in (PROGRAM-SLOTS) "aot" (aot-term (parser-ex (quote lua) (ROOT)) (parser-ex (quote js-front) (ROOT))) (quote host)))
 (define (aot-parts)
-  (append (list (list "aot" (aot-image)) (list "aot.lower.img" (lowerer!)))
-          (concat (map (fn (l) (list (list (cat (list "aot.compiler." (%sys-text l) ".img")) (compiler-image l)) (list (%symcat "aot.links." (%sys-text l)) (%symcat (main-image (%sys-text l)) ".links")))) (quote (lua js))))))
+  (append (list (list "aot" (aot-image)) (list "aot.lower" (lowerer!)))
+          (concat (map (fn (l) (list (list (%symcat "aot.compiler." (%sys-text l)) (compiler-image l)) (list (%symcat "aot.links." (%sys-text l)) (%symcat (main-image (%sys-text l)) ".links")))) (quote (lua js))))))
 (define (cmd-show ws)
   (cond ((%null? ws) (show-program ws)) ((%eq? (%car ws) "zero") (show-zero))
         ((%eq? (%car ws) "sources") (say (concat (map (fn (w) (concat (map (fn (f) (list w " " f (nl))) (program-sources w)))) (%cdr ws)))))
@@ -415,12 +407,14 @@
       ((free) (show-data (value-of (quote bc) (quoted (free-term file)) 7)))
       ((compiler) (say (list (compiler lang))))
       ((compiler-image) (say (list (compiler-image lang))))
-      ((p1-value) (say-value (value-of (quote native) (linked-image lang file (BAKED args)) 0)))
-      ((p1-image) (say (list (text-in (linked-image lang file (BAKED args)) 1))))
+      ((p1-value) (say-value (value-of (quote native) (linked-image lang file args) 0)))
+      ((p1-image) (say (list (text-in (linked-image lang file args) 1))))
       ((p1) (show-data (value-of (quote bc) (quoted (realize (p1-term file args))) 9)))
-      ((typed) (show-data (image-apply "typed" (jones-tool (quote kept-in)) (nth-of (one-in (cat (list "(quote " (%sys-text (%sys-read file)) ")"))) 1) 7)))
+      ((typed) (let ((terms (one-in (%sys-read file))))
+                 (show-data (image-apply "typed" (jones-tool (quote kept-in)) (if (%eq? (part-in terms 0) (quote quote)) (part-in terms 1) terms) 7))))
       ((jones) (show-data (p1-jones file args)))
       ((why) (show-data (mix-value file (quote mix-why) 7)))
+      ((call-costs) (show-data (mix-value file (quote mix-costs) 7)))
       ((residual) (show-data (mix-value file (quote mix) 7)))
       ((forms) (let ((by (lowerer!))) (say (list (%sys-text (value-of (quote forms) (list (file-term! lang pre file args) by) 0))))))
       ((value) (show-value lang pre file args))
@@ -499,10 +493,8 @@
   (let* ((t0 (%sys-clock)) (term (term-of)) (t1 (%sys-clock)) (ok (%sys-eval (quote bc) term 5)) (t2 (%sys-clock)) (v (%sys-value 5)))
     (begin (if (not ok) (fail (if (error-value? v) (%sys-text (%cdr v)) (%sys-show v))) (if (%eq? lang (quote qc)) (if (error-value? v) (fail (%sys-text (%cdr v))) (out (%sys-show v))) (say-value v)))
            (err (list "term " (itos (- t1 t0)) " ms run " (itos (- t2 t1)) " ms alloc " (itos (%sys-allocated)) " words")))))
-
 (define (dec s i acc) (let ((c (%symbyte s i))) (if (if (< 47 c) (< c 58) #f) (dec s (+ i 1) (+ (* 10 acc) (- c 48))) acc)))
 (define (range i n) (if (< i n) (%cons i (range (+ i 1) n)) (quote ())))
-
 (define (sum-counts ss n) (if (%null? ss) n (sum-counts (%cdr ss) (+ n (%car (%cdr (%car ss)))))))
 (define (by-name rs acc)
   (if (%null? rs) (rev acc (quote ()))

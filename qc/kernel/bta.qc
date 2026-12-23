@@ -71,7 +71,7 @@
 (define (top-fn? fx x) (if (%eq (%load (%load fx NUMS) EXTERN) 0) 0 (if (%eq (%load (%load (%load fx COLS) ENCL) x) 0) (if (%eq? (%kind (%load (%load fx NAMEOF) x)) (quote sym)) (let ((a (rd fx (%load (%load fx AVS) A1) x))) (if (dyn? a) 0 (if (%null? (cadr a)) 0 1))) 0) 0)))
 
 (define (static-op? h)
-  (case h ((%cons %rec %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub
+  (case h ((%cons %rec %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %fadd %fsub
            %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %fbits %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
           (else 0)))
 (define (ae fx t ctx)
@@ -195,8 +195,7 @@
     (if (%eq known 0) (let ((yes (begin (int-at! BY-NAME l 2) (if (extern-top? fx l) (if (plain-fn? fx l) 0 1) 0)))) (begin (int-at! BY-NAME l (%add 1 yes)) yes)) (%sub known 1))))
 (define (body-of fx l) (cadr (%load (%load fx INFO) l)))
 (define (branches? t) (case (%car t) ((K V) #f) ((I) #t) (else (any? branches? (kids t)))))
-(define (test-tree? t) (if (tag? t (quote I)) (if (if (tag? (cadddr t) (quote K)) #t (tag? (nth4 t) (quote K))) (all? test-tree? (kids t)) #f) (not (branches? t))))
-(define (plain-fn? fx l) (let ((body (body-of fx l))) (if (if (fits? body COPY-SIZE) (%lt COPY-SIZE (copy-size fx body 0)) (if (branches? body) (not (if (fits? body (%mul 5 SHARE-SIZE)) (test-tree? body) #f)) #f)) 0 (if (calls? fx l body) 0 (plain? fx body)))))
+(define (plain-fn? fx l) (let ((body (body-of fx l))) (if (if (fits? body COPY-SIZE) (%lt COPY-SIZE (copy-size fx body 0)) (branches? body)) 0 (if (calls? fx l body) 0 (plain? fx body)))))
 (define COPY-SIZE (%mul 2 SHARE-SIZE))
 (define (copy-size fx t n)
   (cond ((%lt COPY-SIZE n) n)
@@ -230,7 +229,7 @@
 (define (note-why fx c f as) (if (%eq (%load (%load fx NUMS) EXTERN) 0) 0 (whys! (%cons (list (unit-name fx (%load (%load (%load fx COLS) ENCL) c)) (if (dyn? f) (quote D) (map (fn (u) (unit-name fx u)) (cadr f))) (map av-bt as)) (%load fx WHYS)))))
 (define (av-bt a) (if (dyn? a) (quote D) (if (%null? (caddr a)) (quote S) (quote P))))
 (define (mix-why term division)
-  (let ((r (analyzed 1 (cut-top term) (firsts division))))
+  (let ((r (external-analysis term (firsts division))))
     (cval-in (%car (spec-owned (cadddr (%cdr r)) unwatched
       (fn (st) (begin (spec-rounds st (%cdr r) division 0) (%cons (list (quote quote) (list (quote calls) (rev (%load (%car r) WHYS)) (quote lifts) (rev (%load st R-LIFTS)))) (quote ())))))))))
 (define (cval-in t) (if (pair? t) (item t 1) (quote ())))
@@ -442,7 +441,15 @@
 (define (fixpoint fx root)
   (begin (drain-with fx (fn (u) (run-unit fx u root))) (grow-stops fx (%add (%load (%load fx NUMS) NID) 1) root) (decide fx (%add (%load (%load fx NUMS) NID) 1)) (if (%null? (%load (%load fx IDS) Q)) (drop-idle fx root) 0) (if (%null? (%load (%load fx IDS) Q)) 0 (fixpoint fx root))))
 (define (bta term snames) (%cdr (analyzed 0 (with-records term) snames)))
-(define (bta-extern term snames) (%cdr (analyzed 1 (cut-top term) snames)))
+(define (external-analysis term snames) (analyzed 1 (cut-top term) snames))
+(define (bta-extern term snames) (%cdr (external-analysis term snames)))
+(define (mix-costs term division)
+  (let* ((fx (%car (external-analysis term (firsts division))))
+         (sizes (%load (%load fx COLS) WHOLE))
+         (named (keep (fn (e) (sym? (e-name e))) (%load fx LT))))
+    (list (quote whole-size) WHOLE-SIZE (quote endless) ENDLESS
+          (quote (name size mark parameters))
+          (map (fn (e) (list (e-name e) (%load sizes (%car e)) (e-whole? e) (e-pdyn e))) named))))
 (fills serve fx)
 (define (serve fx r0)
   (let go ((r r0))

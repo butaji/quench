@@ -1,3 +1,6 @@
+(sig gc-fins (-> () (seq (pair int int))))
+(sig heap-ready! (-> () (seq (pair int int))))
+(sig gc-new-fins (-> () (seq (pair int int))))
 (define (len l n) (if (%null? l) n (len (%cdr l) (%add n 1))))
 (define (reg n) (if (%eq n 0) 0 (begin (heap-finalize! (%cons n n)) (reg (%sub n 1)))))
 (define (main)

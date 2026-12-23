@@ -21,7 +21,8 @@
         (fail (cat (refused ls (cat (list "ill-typed QC refused (types and effects, not checks):" (said-names ws) " have " (itos (count ls 0)) " places without a proven type or with a write into a block that belongs to somebody else. Return a new block, or, only where a running program's own data changes, declare it before the function: (changes FUNCTION PARAMETER). qx show alone " (text-in ws 0) " lists them all, the first are:"))))))))
 (define (runtime-of w) (cond ((ends? ".lua" w) (list "x.lua" "lua-parser")) ((ends? ".js" w) (list "x.js" "js-parser")) ((ends? ".mjs" w) (list "x.js" "js-parser")) (else (quote ()))))
 (define (runtime-programs ws) (concat (map runtime-of ws)))
-(define (file-programs ws) (concat (map (fn (w) (if (ends? ".qc" w) (if (%null? (%sys-list w)) (list w) (quote ())) (runtime-of w))) ws)))
+(define (file-programs ws) (concat (map (fn (w) (if (ends? ".qc" w) (if (tree-file? w) (list w) (quote ())) (runtime-of w))) ws)))
+(define (tree-file? w) (if (%null? (%sys-list w)) (if (= (%symbyte w 0) 47) (= (%find w (cat (list (ROOT) "/")) 0) 0) #t) #f))
 (define (command-programs c ws)
   (case c
     ((check) (append (quote ("check" "mix" "prof")) (TOOL-PROGRAMS)))
@@ -63,7 +64,7 @@
 (define (stem-of f i j) (if (if (< j (%byte-len f)) (if (= (%symbyte f j) 45) #f (not (= (%symbyte f j) 46))) #f) (stem-of f i (+ j 1)) (%slice f i j)))
 (define (kernel-part s)
   (case s ((js) "JS") ((lua) "Lua") ((clif layout ops) "printer") ((ty) "checker")
-        ((bta agree agree-run agree-shape agree-flat agree-live agree-plain agree-learn agree-out spec clean rules slots held alike unread steady kin branch frames grow descent words slow) "mix") (else "shared libraries")))
+        ((bta agree agree-run agree-shape agree-flat agree-live agree-plain agree-learn agree-out spec clean rules slots held alike unread kin branch frames grow descent words slow) "mix") (else "shared libraries")))
 (define (zero-part ix fs fns)
   (let* ((word " untyped") (n (%sys-run (map (fn (w) (list "env" "QX_INNER=1" (EXE) "show" "alone" w)) (ZERO-PROGRAMS)) 300000))
          (rows (tbl-keys (tbl-set-of (keep non-blank? (concat (map (fn (i) (if (= (%sys-result i 0) 0) (lines-of (%sys-result i 2)) (fail (cat (list "qx show alone failed: " (%sys-result i 3)))))) (range 0 n)))))))
@@ -87,11 +88,8 @@
 (define (per-file rows key-of) (let ((t (tbl-new 0))) (begin (each (fn (r) (let ((k (key-of r))) (tbl-put! t k (+ 1 (int-in (tbl-get t k 0)))))) rows) t)))
 (define (fn-key name) (let* ((t (%sys-text name)) (at (%find t "%" 1))) (if (< 0 at) (if (all-digits? t (+ at (if (%eq? (%symbyte t (+ at 1)) 110) 2 1))) (%slice t 0 at) t) t)))
 (define (all-digits? t i) (if (< i (%byte-len t)) (if (< 47 (%symbyte t i)) (if (< (%symbyte t i) 58) (all-digits? t (+ i 1)) #f) #f) #t))
-
 (define (texts-in d) (items-in (fn (x) (%sys-text x)) d))
-
 (define (int-in d) (if (%eq? (%kind d) (quote int)) d (fail "a number was expected in what was read")))
 (define (text-in d i) (%sys-text (part-in d i)))
 (define (breaches-in d) (items-in (fn (r) (list (text-in r 0) (text-in r 1) (text-in r 2) (text-in r 3))) d))
 (define (groups-in d) (items-in (fn (r) (items-in (fn (f) (%sys-text f)) r)) d))
-
