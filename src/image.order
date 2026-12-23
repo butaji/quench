@@ -295,7 +295,6 @@ js-run-with/fn%1
 js-seq
 js-seq-any
 js-to-dict
-keep
 kid
 kid-find
 kids
@@ -565,7 +564,6 @@ ts-group
 ts-is
 ts-mod?
 ts-opt
-ts-param-mods
 ts-path
 ts-post
 ts-prim
@@ -604,6 +602,9 @@ get-global-at
 global-remember
 kid-put
 slot-next
+keep%2
+ts-past-mods
+ts-prop?
 host-def-logs/fn%1
 join-text
 plain-object-in
@@ -1203,7 +1204,6 @@ ts-drops?
 ts-implements
 ts-index?
 ts-key-at
-ts-mods
 uni-ascii-items?
 uni-flat
 uni-merge
@@ -1391,6 +1391,7 @@ make-fields-fn/fn%1/fn%1
 rx-num%w
 ref-reader/fn%5
 rx-replace-with
+keep
 ord-define
 arg-flt
 arg-obj
@@ -1399,7 +1400,6 @@ create-on
 csk-while/fn%1
 enum-items
 ge-ints
-has-super?
 js-div
 js-mul-num
 js-put-at
@@ -1416,6 +1416,7 @@ ts-put
 unary-row/fn%1
 write-hit?
 cx-op-int/fn%3
+ts-after-super
 lt-ints
 cfn-enter-own/fn%1
 cfn-enter-own/fn%4

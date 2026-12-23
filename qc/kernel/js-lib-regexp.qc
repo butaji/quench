@@ -385,7 +385,7 @@
   (match rv
     ((ReplaceFn f) (to-string (js-call f () (app (%cons matched caps)
                                                  (%cons pos (%cons s (if (%null? named) (quote ()) (list1 named))))))))
-    ((ReplaceTpl t) (if (%lt (tfind t "$" 0) 0) t (rx-subst-text t (rx-ctx matched s pos caps (len caps) (rx-named-obj named)))))))
+    ((ReplaceTpl t) (let ((groups (rx-named-obj named))) (if (%lt (tfind t "$" 0) 0) t (rx-subst-text t (rx-ctx matched s pos caps (len caps) groups)))))))
 (define (rx-ncap r) (let ((n (rx-length (js-get r (quote length))))) (if (%lt 0 n) (%sub n 1) 0)))
 (define (rx-caps-list r i n)
   (if (%lt n i) (quote ())
