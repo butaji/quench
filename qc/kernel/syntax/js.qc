@@ -42,7 +42,6 @@
 
 (define (node? n) (if (%eq? (%kind n) (quote list)) (if (%null? n) 0 (if (%eq? (%kind (%car n)) (quote sym)) (not (%eq? (%car n) (quote str))) 0)) 0))
 (define (tag-of n) (%car n))
-(define (is-tag? n t) (if (%eq? (%kind n) (quote list)) (if (%null? n) 0 (%eq? (%car n) t)) 0))
 (define (in-parens e)
   (match e
     ((Ident name _) (Ident name 1))
@@ -64,7 +63,6 @@
     ((Assign _ _ _ p) p)
     (else 0)))
 (define (before-comma x) (match x ((Spread e _) (Spread e 1)) (else x)))
-(define (trailed? x) (match x ((Spread _ comma) comma) (else 0)))
 (define (str-of s) (Word s))
 (define (word-text w) (match w ((Word t) t)))
 (define (str-is? x s) (%eq? (word-text x) s))
