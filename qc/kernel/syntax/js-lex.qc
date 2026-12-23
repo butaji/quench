@@ -315,11 +315,11 @@
         (else (%cons (%car xs) (crlf (%cdr xs))))))
 (define (bad-escape-end s p) (span-in s p (fn (c) (if (xdigit? c) 1 (if (%eq c 123) 1 (%eq c 125))))))
 
-(define (regex-good? text flags) (case (%car (js-regex-parse text flags)) ((error) 0) (else 1)))
 (define (regex-rest t)
   (let* ((s (tsrc t)) (a (%add (tstart t) 1)) (e (regex-end s a 0)) (z (span-in s (%add e 1) (fn (c) (if (%lt c 128) (id-part? c) 0))))
          (body (bytes-in s a e)) (flags (bytes-in s (%add e 1) z)))
-    (if (regex-good? (%symbytes body) flags) (text-token (quote <regex>) body (flags-sorted flags) (tstart t) z (tprev t) (nl? t) s) (lex-error))))
+    (js-regex-parse (%symbytes body) flags)
+    (text-token (quote <regex>) body (flags-sorted flags) (tstart t) z (tprev t) (nl? t) s)))
 (define (regex-end s p class)
   (let ((c (byte s p)))
     (cond ((if (%lt c 0) 1 (if (newline? c) 1 (ls-ps-at? s p c))) (lex-error))

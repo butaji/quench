@@ -34,7 +34,7 @@
         ((prop) (uni-prop-item (%car (%cdr x)) (%car (%cdr (%cdr x))) (%car (%cdr (%cdr (%cdr x))))))
         ((ucls) (uni-ucls (%car (%cdr x)) (uni-close (nth x 3) (map uni-bind (%car (%cdr (%cdr x)))))))
         ((vset) (vset-bind x))
-        ((backref) (list (quote backref) (%car (%cdr x)) (let ((mode (nth x 2))) (if mode (uni-canon mode) 0))))
+        ((backref) (list (quote backref) (tbl-set-of (%car (%cdr x))) (let ((mode (nth x 2))) (if mode (uni-canon mode) 0))))
         (else (%cons (uni-bind (%car x)) (uni-bind (%cdr x)))))))
 (define (uni-ucls neg items)
   (if (if neg #f (uni-ascii-items? items)) (list (quote set) 0 items) (list (quote ucls) neg items)))
