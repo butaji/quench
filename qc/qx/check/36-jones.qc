@@ -63,7 +63,7 @@
 (sig p1-bytes (-> (Ran) int))
 (define (p1-bytes r) (match r ((Ran status _ out _ _) (if (= status 0) (%byte-len (text-or-empty out)) -1))))
 (define (P1-LINE-MOST) 1000)
-(define (P1-REAL) (quote bench/awfy/json.lua))
+(define (P1-REAL) (quote target/awfy/json.lua))
 (sig int-at (-> ((seq int) int) int))
 (define (int-at xs i) (if (%null? xs) -1 (if (= i 0) (%car xs) (int-at (%cdr xs) (- i 1)))))
 (sig p1-size-verdict (-> (bool int int int int) (or sym bool)))

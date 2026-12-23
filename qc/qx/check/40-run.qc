@@ -137,7 +137,7 @@
   (let ((own (peak-private (ran-nth rs 1))) (par (peak-private (ran-nth rs 4))))
     (list (Law (quote quench-peak-own) (if (if (< 0 own) (= own par) #f) #t (cat (list (itos own) (quote " KB, with a 50 MB parent ") (itos par) (quote " KB"))))))))
 (define (ALLOC-PROGRAMS)
-  (quote ((show value bench/awfy/deltablue.lua 1 10 1) (show value bench/awfy/towers.lua 1 10 1) (show value bench/awfy/list.lua 1 10 1)
+  (quote ((show value target/awfy/deltablue.lua 1 10 1) (show value target/awfy/towers.lua 1 10 1) (show value target/awfy/list.lua 1 10 1)
           (show value qc/qx/check/alloc/04-objects-arrays.js) (show value qc/qx/check/alloc/08-methods-constructors.js) (show value qc/qx/check/alloc/12-towers.js))))
 (define (alloc-sum rs)
   (if (%null? rs) 0
