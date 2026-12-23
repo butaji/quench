@@ -32,7 +32,7 @@
     ((Call f as _) (free-list (exprs-in as) bound (free-in f bound acc)))
     ((Method o _ as _) (free-list (exprs-in as) bound (free-in o bound acc)))
     ((Table is fs) (free-fields (match fs ((Fields xs) xs)) bound (free-list (exprs-in is) bound acc)))
-    ((Func _ _ _ _ _ _ _ frees apart) (free-apart (names-in apart) bound (free-all (names-in frees) bound acc)))
+    ((Func _ _ _ _ _ _ _ frees apart _) (free-apart (names-in apart) bound (free-all (names-in frees) bound acc)))
     (else acc)))
 (define (free-list es bound acc) (if (%null? es) acc (free-list (%cdr es) bound (free-in (%car es) bound acc))))
 (define (free-fields fs bound acc)

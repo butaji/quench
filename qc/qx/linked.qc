@@ -15,7 +15,7 @@
   (let ((left (%load asks 0)))
     (if (pair? left)
         (if (%load asks 2)
-            (let ((r (%sys-told))) (cond ((%lt 0 r) (begin (landed asks (%cdr left) (%cdr (%car left)) (if (%eq r 1) (quote ()) (%sys-link ""))) (turned asks wait))) (wait (turned asks wait)) (else 0)))
+            (let ((r (%sys-told wait))) (cond ((%lt 0 r) (begin (landed asks (%cdr left) (%cdr (%car left)) (if (%eq r 1) (quote ()) (%sys-link ""))) (turned asks wait))) (else 0)))
             (begin (if (%sys-ask (%sys-show (%car (%car left)))) (%store asks 2 #t) (landed asks (%cdr left) (%cdr (%car left)) (quote ()))) (turned asks wait)))
         0)))
 (changes landed asks)

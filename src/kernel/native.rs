@@ -257,8 +257,16 @@ pub fn ask(text: &[u8]) -> bool {
     HELPER.with_borrow_mut(|h| h.as_mut().is_some_and(|h| h.0.write_all(&[&text.len().to_le_bytes(), text].concat()).is_ok()))
 }
 
-/// The compiler's next answer: 0 when it is not there yet, 1 when it refuses, or 2 for code that `link` can take now as the image that follows.
-pub fn told() -> std::io::Result<u64> {
+/// The compiler's next answer, with WAIT once it is there: 0 when it is not there yet, 1 when it refuses, or 2 for code that `link` can take now as the image that follows.
+pub fn told(wait: bool) -> std::io::Result<u64> {
+    loop {
+        let r = answer()?;
+        if r > 0 || !wait { return Ok(r) }
+        std::thread::sleep(std::time::Duration::from_micros(50));
+    }
+}
+
+fn answer() -> std::io::Result<u64> {
     HELPER.with_borrow_mut(|h| {
         let Some((_, file, at)) = h else { return Ok(1) };
         let mut span = Span { file: file.try_clone()?, at: *at, len: file.metadata()?.len() - *at };
