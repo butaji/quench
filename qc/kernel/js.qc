@@ -81,7 +81,7 @@
                (if (%null? t) (begin (js-to-dict o) (entry-copy! e (find o (%load e 0)))) (obj-shape-put o t))))))
 (define (grown-shape o k fl pair)
   (let ((s (%load o T-SHAPE)))
-    (if (dict? o) (quote ()) (if (if (%lt (shape-count s) JS-SHAPE-MAX) (not (int? k)) #f) (shape-add-hashed s k (key-hash k) fl pair) (quote ())))))
+    (if (dict? o) (quote ()) (if (if (%lt (shape-count s) JS-SHAPE-MAX) (not (int? k)) #f) (shape-add s k fl pair) (quote ())))))
 (define (slot-add o t v)
   (let ((n (%load t 2))) (begin (slot-put (slots-room o n) n v) (obj-shape-put o t))))
 (define (add-entry o n)
