@@ -2,8 +2,11 @@ use std::cell::RefCell;
 
 const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
 
-pub const fn layout(name: &str) -> u64 {
-    let (src, key) = (LAYOUT.as_bytes(), name.as_bytes());
+pub const fn layout(name: &str) -> u64 { word_of(LAYOUT, name) }
+
+/// The number right after "(NAME " in the QC source SRC.
+pub const fn word_of(src: &str, name: &str) -> u64 {
+    let (src, key) = (src.as_bytes(), name.as_bytes());
     let mut i = 0;
     'scan: while i + key.len() + 2 < src.len() {
         if src[i] == b'(' && src[i + key.len() + 1] == b' ' {
@@ -18,7 +21,7 @@ pub const fn layout(name: &str) -> u64 {
         }
         i += 1;
     }
-    panic!("layout.qc does not bind a name the VM core reads")
+    panic!("a QC table does not bind a name the VM core reads")
 }
 
 /// Each name is a row of layout.qc, spelled with _ for -.
