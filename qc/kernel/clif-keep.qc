@@ -5,6 +5,8 @@
 (define (last-slash t i at) (let ((j (%find t (%symbytes (quote (47))) i))) (if (%lt j 0) at (last-slash t (%add j 1) j))))
 (sig keep-dir (-> (sym) sym))
 (define (keep-dir img) (if (%lt 0 (%byte-len img)) (%symcat (%slice img 0 (%add 1 (last-slash img 0 -1))) (%symbytes (quote (46 46 47 113 120 45 107 101 101 112 47 108 111 119 101 114 47)))) (%symbytes (quote ()))))
+(sig printer-id (-> (sym) sym))
+(define (printer-id img) (let ((t (%sys-read img))) (if (sym? t) (dec (%hash t)) img)))
 (sig print-job! (-> (PCx sym Expr (seq sym)) int))
 (define (print-job! cx name t caps)
   (let* ((bs (app caps (reverse (binders-of t (quote ()))))) (ix (index-table bs)) (key (job-key cx name t caps bs ix)) (path (%symcat (name-at cx KEEP) key)) (was (if (%eq (%byte-len (name-at cx KEEP)) 0) (quote ()) (%sys-read path))))

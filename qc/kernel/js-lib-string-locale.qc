@@ -12,13 +12,13 @@
         (list1 (list (ucd-hex-of key) (if (%null? (%cdr when)) "" (%car (%cdr when))) (ucd-hexes (ucd-field cells 1)) (ucd-hexes (ucd-field cells 3))))
         (quote ()))))
 (define (sl-text s rules upper?)
-  (str-of-cps (rev (sl-go (rev (sp-cps-of s 0 (quote ()))) (quote ()) 0 rules upper? (quote ())))))
-(define (sl-go cps before prev rules upper? acc)
+  (str-of-cps (rev (sl-go (rev (sp-cps-of s 0 (quote ()))) (quote ()) rules upper? (quote ())))))
+(define (sl-go cps before rules upper? acc)
   (if (%null? cps) acc
       (let* ((c (%car cps)) (rest (%cdr cps)) (rule (tbl-get rules c (quote ()))))
-        (sl-go rest (%cons c before) (if (sp-ignorable? c) prev (sp-cased? c)) rules upper?
+        (sl-go rest (%cons c before) rules upper?
                (if (if (%null? rule) #f (sl-holds? (%car rule) before rest)) (rev-onto (nth rule (if upper? 2 1)) acc)
-                   (sp-case-emit c rest prev upper? acc))))))
+                   (sp-case-emit c rest before upper? acc))))))
 (define (sl-is-cap-i? c) (if (%eq? c 73) #t #f))
 (define (sl-is-dot-above? c) (if (%eq? c 775) #t #f))
 (define (sl-is-above-230? c) (if (%eq? (sp-nf-ccc c) 230) #t #f))
