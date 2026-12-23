@@ -93,7 +93,7 @@
 (sig lets (-> (PCx (seq Bind)) int))
 (sig local-lets (-> (PCx (seq Bind)) int))
 (sig main-lets (-> (PCx (seq Bind)) int))
-(sig closure (-> (PCx Expr) (or sym int)))
+(sig closure (-> (PCx sym Expr) (or sym int)))
 (sig fn-binds (-> ((seq Bind)) (seq Bind)))
 (sig other-binds (-> ((seq Bind)) (seq Bind)))
 (sig patch! (-> (PCx sym) int))

@@ -24,7 +24,7 @@
 (sig job-key (-> (PCx sym Expr (seq sym) (seq sym) Marks) sym))
 (define (job-key cx name t caps bs ix)
   (let ((gs (firsts (globals-of ix t (quote ())))))
-    (dec (dh (list name (name-at cx IMG) (num-at cx OPEN) (num-at cx TYPED) (num-at cx STATE) (len caps) (map (fn (x) (fact-key cx x)) bs) (map (fn (g) (iface cx g)) gs))
+    (dec (dh (list name (name-at cx IMG) (num-at cx OPEN) (num-at cx TYPED) (num-at cx STATE) (len caps) (map (fn (x) (if (own-code? cx x name) 1 0)) caps) (map (fn (x) (fact-key cx x)) bs) (map (fn (g) (iface cx g)) gs))
              (canon-hash ix t 1)))))
 (sig binders-of (-> (Expr (seq sym)) (seq sym)))
 (define (binders-of e acc)

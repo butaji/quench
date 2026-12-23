@@ -22,7 +22,7 @@
 (define (typed-again st t n)
   (let* ((known (fn (e) (known-const st e))) (r (typed-from st (slots-read st t) n)) (a (watched st r (once-named st (split-asked known r)))) (p (watched st a (spanned known a))))
     (if (same-code? st p r) r (typed-from st (slots-read st p) n))))
-(define (slots-read st t) (let* ((u (watched st t (unread st t))) (k (watched st u (known-loads u)))) (watched st k (loop-slots st k 32))))
+(define (slots-read st t) (let* ((u (watched st t (unread st t))) (k (watched st u (known-loads u)))) (let ((l (watched st k (loop-slots st k 32)))) (watched st l (steady st l)))))
 (define (typed-from st t n)
   (let* ((r (by-results st t 8)) (l (slots-read st r))) (if (if (%eq n 0) #t (same-code? st l r)) r (typed-from st l (%sub n 1)))))
 (define (by-results st t n)
