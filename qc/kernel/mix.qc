@@ -58,7 +58,7 @@
           (tops-of fx root)
           (let ((a (ann fx root)))
             (begin (map (fn (l) (ann-copy fx l)) (%load (%load fx IDS) COPIED))
-                   (list a (lam-trie (needed-lams a (%load fx LT)) 0) (app inputs (own-inputs fx)) (%load (%load fx NUMS) EXTERN) pins)))))))
+                   (let ((lams (needed-lams a (%load fx LT)))) (list a (lam-trie lams 0) (app inputs (own-inputs fx)) (%load (%load fx NUMS) EXTERN) pins (known-names lams)))))))))
 (define (unit-name fx u) (if (%eq u 0) (quote root) (let ((n (%load (%load fx NAMEOF) u))) (if (%eq? (%kind n) (quote sym)) n u))))
 (define (mix term division) (spec-with unwatched (bta term (heads division)) division))
 (define (mix-reversed term division) (let ((ann (bta term (heads division)))) (%car (spec-owned (cadddr ann) unwatched (fn (st) (spec-rounds st ann division 1))))))
