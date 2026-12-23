@@ -77,7 +77,7 @@
 (sig ref-writer (-> ((or VarRef nil)) (-> (Env JSValue) any)))
 (define (ref-writer r)
   (let ((h (ref-hops r)) (i (ref-slot r)))
-    (if (%eq? h 0) (fn (env v) (env-put env i v)) (fn (env v) (env-put (env-up env h) i v)))))
+    (cond ((%eq? h 0) (fn (env v) (env-put env i v))) ((%eq? h 1) (fn (env v) (env-put (env-out env) i v))) (else (fn (env v) (env-put (env-up env h) i v))))))
 (define (entry-writable? e strict) (if (has-flag? e 1) #t (if strict (throw-type (quote readonly)) #f)))
 (define (cx-ref-base name sc)
   (let ((r (resolve name sc)))

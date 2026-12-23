@@ -166,6 +166,6 @@
 (sig ref-reader (-> ((or VarRef nil)) (-> (Env) JSValue)))
 (define (ref-reader r)
   (let ((h (ref-hops r)) (i (ref-slot r)))
-    (if (%eq? h 0) (fn (env) (env-get env i)) (fn (env) (env-get (env-up env h) i)))))
+    (cond ((%eq? h 0) (fn (env) (env-get env i))) ((%eq? h 1) (fn (env) (env-get (env-out env) i))) (else (fn (env) (env-get (env-up env h) i))))))
 (sig module-item? (-> (ScopeItem) bool))
 (define (module-item? x) (match x ((InModule _) #t) (else #f)))
