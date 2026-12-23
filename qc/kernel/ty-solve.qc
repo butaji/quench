@@ -6,7 +6,7 @@
       (let ((c (%car work))) (run! st (step! st (%car c) (%cdr c) (%cdr work))))))
 (sig step! (-> (State Type Type Pairs) Pairs))
 (define (step! st l u more)
-  (cond ((%eq (id-of l) (id-of u)) more) ((top? u) more) ((if (plain-low? l) (plain-up? u (open-low? l)) #f) (met-one! st l u more)) ((linked l u) more) (else (met! st l u more))))
+  (cond ((%eq (id-of l) (id-of u)) more) ((top? u) more) ((bottom? l) more) ((if (plain-low? l) (plain-up? u (open-low? l)) #f) (met-one! st l u more)) ((linked l u) more) (else (met! st l u more))))
 (sig plain-low? (-> (Type) truth))
 (define (plain-low? l) (match l ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Open _ _) #t) (else #f)))
 (sig open-low? (-> (Type) truth))
@@ -20,7 +20,7 @@
 (define (below-all st l us more) (fold (fn (u acc) (if (settled? st l u) acc (%cons (%cons l u) acc))) more us))
 (sig settled? (-> (State Type Type) truth))
 (define (settled? st l u)
-  (if (%eq (id-of l) (id-of u)) #t
+  (if (if (%eq (id-of l) (id-of u)) #t (bottom? l)) #t
       (let ((t (%load (%load st S-COUNTS) C-PAIRS)) (k (pair-key l u))) (%eq (%load t (pair-slot t k (%and (%hash k) (%sub (%len t) 1)))) k))))
 (sig met! (-> (State Type Type Pairs) Pairs))
 (define (met! st l u more)
@@ -139,3 +139,5 @@
                    (let ((v (add-word! l at (free-var! st (%symcat m (%symcat (quote .) (%sys-text at))) g (quote ())))))
                      (begin (below! st every v) (each (fn (r) (below! st v r)) (%load s 1)) v)))))
            (else (any! st))))
+(sig bottom? (-> (Type) truth))
+(define (bottom? t) (match t ((Union _ n _) (%eq? n (quote never))) (else #f)))
