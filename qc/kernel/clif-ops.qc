@@ -202,7 +202,8 @@
     (%cons (quote %fmul) (fn (cx a b as name) (flt2 cx a b (quote fmul))))
     (%cons (quote %fdiv) (fn (cx a b as name) (flt2 cx a b (quote fdiv))))
     (%cons (quote %i2f) (fn (cx a b as name) (float-word cx (vl cx (list (quote fcvt_from_sint) (quote f64) (int-of cx a))))))
-    (%cons (quote %f2i) (fn (cx a b as name) (raw-int cx (vl cx (list (quote fcvt_to_sint_sat) (quote i64) (float-of cx a))))))))
+    (%cons (quote %f2i) (fn (cx a b as name) (raw-int cx (vl cx (list (quote fcvt_to_sint_sat) (quote i64) (float-of cx a))))))
+    (%cons (quote %f32) (fn (cx a b as name) (float-word cx (vl cx (list (quote fpromote) (quote f64) (vl cx (list (quote fdemote) (quote f32) (float-of cx a))))))))))
 (sig op-mem (-> () (seq (pair sym (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int))))))
 (define (op-mem)
   (list
@@ -362,7 +363,7 @@
   (list
     (%cons (quote %symbyte) (fn (cx a b as name) (byte-read cx a b (fn () (shared-call cx (quote kq.symbyte) (list (bx cx a) (bx cx b)))))))
     (%cons (quote %byte-len) (fn (cx a b as name) (byte-len cx a (fn () (shared-call cx (quote kq.bytelen) (list (bx cx a)))))))
-    (%cons (quote %byte-set) (fn (cx a b as name) (raw-int cx (shared-call cx (quote kq.byteset) (list (bx cx a) (bx cx b) (bx cx (third-word as)))))))
+    (%cons (quote %byte-set) (fn (cx a b as name) (let ((c (third-word as))) (byte-write cx a b c (fn () (int-of cx (shared-call cx (quote kq.byteset) (list (bx cx a) (bx cx b) (bx cx c)))))))))
     (%cons (quote %hash) (fn (cx a b as name) (let ((w (bx cx a))) (branch-word cx (tagged? cx w (TAG-INT)) (fn () (box cx (TAG-INT) (mix-word cx (payload cx w)))) (fn () (hash-op cx w (fn () (shared-call cx (quote kq.hash) (list w)))))))))))
 (define (third-word as) (if (pair? as) (if (pair? (%cdr as)) (let ((r (%cdr (%cdr as)))) (if (pair? r) (%car r) 0)) 0) 0))
 (define (shared-body cx name code)
