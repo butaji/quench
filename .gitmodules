@@ -21,3 +21,7 @@
 	path = tests/cldr
 	url = https://github.com/unicode-org/cldr-json.git
 	shallow = true
+[submodule "tests/node"]
+	path = tests/node
+	url = https://github.com/nodejs/node.git
+	shallow = true

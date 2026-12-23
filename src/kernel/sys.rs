@@ -154,7 +154,8 @@ pub fn asked(m: &Mem, a: &[W]) -> Result<W, Fault> {
 
 pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
     use std::io::Write;
-    let _ = if m.int(a[0]) == Some(2) { std::io::stderr().write_all(&bytes(m, a[1])) } else { std::io::stdout().write_all(&bytes(m, a[1])) };
+    let text = if m.is(a[1], mem::K_STR) { mem::str_bytes(a[1]) } else { &bytes(m, a[1]) };
+    let _ = if m.int(a[0]) == Some(2) { std::io::stderr().write_all(text) } else { std::io::stdout().write_all(text) };
     Ok(W::ZERO)
 }
 
@@ -170,3 +171,21 @@ pub fn load(m: &Mem, a: &[W]) -> Result<W, Fault> {
 pub fn lock(_: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::File::create(arg(a, 0)).and_then(|f| { f.lock()?; std::mem::forget(f); Ok(()) }).is_ok())) }
 
 pub fn save(m: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::write(arg(a, 1), kept(slot(m, a[0], "%sys-save")?)).is_ok())) }
+
+/// A word as the kernel takes it: an int, the bytes of a string, (STR . OFFSET) into them, or a list as an array that ends in 0.
+fn raw(m: &Mem, w: W, held: &mut Vec<Vec<i64>>) -> i64 {
+    if let Some(i) = m.int(w) { return i }
+    if m.is(w, mem::K_STR) { return mem::slot_ptr(w, mem::STR_BYTES) as i64 }
+    if m.is(w, K_PAIR) && let Some(at) = m.int(mem::get(w, mem::PAIR_CDR)) { return raw(m, mem::get(w, mem::PAIR_CAR), held) + at }
+    let words: Vec<i64> = items(w).into_iter().map(|x| raw(m, x, held)).chain([0]).collect();
+    held.push(words);
+    held[held.len() - 1].as_ptr() as i64
+}
+
+/// The system call A[0] with at most 6 arguments: what it gives, or -errno.
+pub fn call(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let (mut held, mut v) = (Vec::new(), [0i64; 6]);
+    for (to, w) in v.iter_mut().zip(items(a[1])) { *to = raw(m, w, &mut held) }
+    let r = unsafe { libc::syscall(m.int(a[0]).ok_or("%sys-call: the number is an int")? as libc::c_long, v[0], v[1], v[2], v[3], v[4], v[5]) };
+    m.mk_int(if r == -1 { -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)) } else { r })
+}

@@ -140,10 +140,15 @@ def kept (P : Array (String × T)) (k : Nat) : Bool :=
   P.size == 1 && (P[0]!.2.over ((List.range 9).map T.var)).calls.all fun c => c.2[k]? == some (.var k)
 
 /-- What Rule 1 has found so far: for a function of the residual and one of the program, what each is called
-    with, over shared variables. `slot` is where the residual leaves its answer, when it does. -/
+    with, over shared variables. `slot` is where the residual leaves its answer, when it does. `met` is every
+    call of a residual's function, `last` the variable a row counts with and its last value, and `opened` the
+    program's functions the residual has put in place. -/
 structure Steps where
   rows : Array ((String × String) × List T × List T) := #[]
   slot : Option (T × Int) := none
+  met : Array ((String × String) × List T) := #[]
+  last : Array ((String × String) × Nat × Int) := #[]
+  opened : List String := []
   seen : Nat := 0
 
 /-- What two calls have in common: a literal both hand over stays, anything else is a variable, and it is the
@@ -153,9 +158,27 @@ def common (xs ys : List T) : List T :=
   let free := (cols.filter fun (x, y) => !(x == y && (match x with | .lit _ | .real _ => true | _ => false))).eraseDups
   cols.map fun c => match free.idxOf? c with | some i => .var i | none => c.1
 
+def int? : T → Option Int
+  | .lit s => if s.startsWith "(.int " then (((s.drop 6).dropEnd 1).replace "(" "").replace ")" "" |>.toInt? else none
+  | _ => none
+/-- Does a function of the program come back to itself? -/
+def recurs (P : Array (String × T)) (g : String) : Bool := Id.run do
+  let calls (f : String) := ((P.toList.lookup f).map fun t => t.calls.map (·.1)).getD []
+  let mut seen := calls g
+  for _ in P do seen := (seen ++ seen.flatMap calls).eraseDups
+  return seen.contains g
+
 /-- Do the two bodies do the same? Each pair of calls met on the way widens the row of the two functions. -/
-partial def same (r t : T) : StateT Steps Option Unit := do
+partial def same (P : Array (String × T)) (row : String × String) (r t : T) : StateT Steps Option Unit := do
+  let same := same P row
   match r, t with
+  | .ite (.op "eq" [i, n]) stop again, .ite (.op "le" [i', n']) (.call g next) _ => do
+    -- a loop that tests after its last pass, where the program goes round once more to stop
+    guard (i == i' && n == n')
+    same again (.call g next)
+    let .ite _ _ stop' := (← P.toList.lookup g).over next | failure
+    same stop stop'
+    if let (.var i, some n) := (i, int? n) then modify fun m => { m with last := m.last.push (row, i, n) }
   | .op o as, .op p bs => if o == p && as.length == bs.length then (as.zip bs).forM fun (a, b) => same a b else failure
   | .ite c a b, .ite c' a' b' => same c c'; same a a'; same b b'
   | .call f as, .call g bs => do
@@ -169,7 +192,7 @@ partial def same (r t : T) : StateT Steps Option Unit := do
       let n := (← get).seen
       modify fun m => { m with seen := n + 1 }
       as := as.set i (.var (3000 + n)); bs := bs.set j (.var (3000 + n))
-    let m ← get
+    let m ← modifyGet fun m => let m := { m with met := m.met.push ((f, g), as) }; (m, m)
     match m.rows.findIdx? (·.1 == (f, g)) with
     | none =>
       let all := common (as ++ bs) (as ++ bs)
@@ -182,6 +205,10 @@ partial def same (r t : T) : StateT Steps Option Unit := do
     if ((← get).slot.getD (p, i)) != (p, i) then failure
     modify fun m => { m with slot := some (p, i) }
     same v t
+  | r, .call g bs => do
+    guard (!recurs P g)
+    modify fun m => { m with opened := g :: m.opened }
+    same r ((← P.toList.lookup g).over bs)
   | r, t => if r == t then pure () else failure
 
 /-- Goes through the bodies of all rows until no call widens a row. -/
@@ -193,8 +220,8 @@ partial def settle (R P : Array (String × T)) (m : Steps) (rounds : Nat) : Opti
       let ((f, g), as, bs) := (← get).rows[k]!
       let some a := R.toList.lookup f | failure
       let some b := P.toList.lookup g | failure
-      same (a.over as) (b.over bs)
-      k := k + 1) : StateT Steps Option Unit).run { m with slot := none, seen := 0 }
+      same P (f, g) (a.over as) (b.over bs)
+      k := k + 1) : StateT Steps Option Unit).run { m with slot := none, seen := 0, met := m.met.take 1, last := #[], opened := [] }
   if next.rows.map (·.2) == m.rows.map (·.2) then some next else settle R P next (rounds - 1)
 
 def preamble (name : String) : String :=
@@ -264,27 +291,39 @@ def inStep (R P : Array (String × T)) (f g : String) (as bs : List S) : Option 
     | .atom a => (number? a).getD (.var (2000 + (names.idxOf? a).getD 0))
     | t => .lit t.show
   let all := common ((as ++ bs).map arg) ((as ++ bs).map arg)
-  let m ← settle R P { rows := #[((f, g), all.take as.length, all.drop as.length)] } 20
+  let m ← settle R P { rows := #[((f, g), all.take as.length, all.drop as.length)], met := #[((f, g), as.map arg)] } 20
+  -- what a row counts with, and from where to where
+  let counts (key : String × String) (as : List T) : Option (Nat × Int × Int) := do
+    let (_, i, hi) ← m.last.find? (·.1 == key)
+    let k ← as.idxOf? (.var i)
+    let first := (m.met.filter (·.1 == key)).filterMap fun c => c.2[k]? >>= int?
+    return (i, ← first.foldl (fun lo n => some (min (lo.getD n) n)) none, hi)
   guard (m.slot.isNone || m.rows.size == 1)
   let isSlot (x : T) := (m.slot.map (·.1)) == some x
-  let shown : T → String
-    | .lit v => v
-    | .real s => s!"M.real \"{s}\""
-    | x@(.var i) => if isSlot x then ".ref l" else s!"a{i}"
-    | _ => "?"
-  let row : (String × String) × List T × List T → String := fun ((f, g), as, bs) =>
-    let free := (as ++ bs).filterMap (fun | x@(.var i) => some (if isSlot x then "l" else s!"a{i}") | _ => none) |>.eraseDups
+  let row : (String × String) × List T × List T → String := fun (key@(f, g), as, bs) =>
+    let count := counts key as
+    let name (i : Nat) := if isSlot (.var i) then "l" else if (count.map (·.1)) == some i then "i" else s!"a{i}"
+    let shown : T → String
+      | .lit v => v
+      | .real s => s!"M.real \"{s}\""
+      | .var i => match name i with | "l" => ".ref l" | "i" => ".int i" | a => a
+      | _ => "?"
+    let free := (as ++ bs).filterMap (fun | .var i => some (name i) | _ => none) |>.eraseDups
     let ans := match m.slot with
       | some (p, i) => s!", ans := fun as v h _ h' => ∃ l, as[{(as.idxOf? p).getD 0}]? = some (.ref l) ∧ h' = h.put l {i} v, once := 1"
       | none => ""
-    let ex := if free.isEmpty then "" else s!"∃ {" ".intercalate free}, "
-    s!"\{ f := {index R f}, g := {index P g}, args := fun M as bs => {ex}as = [{", ".intercalate (as.map shown)}] ∧ bs = [{", ".intercalate (bs.map shown)}]{ans} }"
+    let (free, within) := match count with
+      | some (_, lo, hi) => ("i : Int" :: free.filter (· != "i"), s!"({lo} ≤ i ∧ i ≤ {hi}) ∧ ")
+      | none => (free, "")
+    let ex := String.join (free.map fun x => s!"∃ {x}, ")
+    s!"\{ f := {index R f}, g := {index P g}, args := fun M as bs => {ex}{within}as = [{", ".intercalate (as.map shown)}] ∧ bs = [{", ".intercalate (bs.map shown)}]{ans} }"
   let (_, as', _) ← m.rows[0]?
+  let helpers := m.opened.eraseDups.filter fun g => m.rows.all (·.1.2 != g)
   let once := if m.slot.isSome then "{ once := 1 }" else "{}"
   some <| prog "R" R (·.text (index R)) ++ prog "T" P (·.text (index P)) ++
     s!"def rows : List Row := [\n  {",\n  ".intercalate (m.rows.toList.map row)}]\n" ++
-    s!"theorem optimal : Jones R T rows[0] {once} := by by_steps rows R T\n" ++
-    s!"theorem starts (M : Model) (x : Val) (l : Nat) : rows[0].args M [{", ".intercalate ((as.zip as').map fun (a, p) => if isSlot p then "(.ref l)" else given a)}] [{", ".intercalate (bs.map given)}] := by\n  first | exact ⟨rfl, rfl⟩ | {" | ".intercalate ((List.range 6).map fun n => "exact ⟨" ++ String.join (List.replicate (n + 1) "_, ") ++ "rfl, rfl⟩")}\n"
+    s!"theorem optimal : Jones R T rows[0] {once} := by by_steps rows R T [{", ".intercalate (helpers.map fun g => toString (index P g))}]\n" ++
+    s!"theorem starts (M : Model) (x : Val) (l : Nat) : rows[0].args M [{", ".intercalate ((as.zip as').map fun (a, p) => if isSlot p then "(.ref l)" else given a)}] [{", ".intercalate (bs.map given)}] := by row_args\n"
 
 /-- The typed program read over doubles, the only numbers JavaScript has: every number and every operation on
     numbers becomes the one on doubles. `none` when it uses what doubles do not have. -/

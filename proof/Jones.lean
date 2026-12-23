@@ -185,16 +185,22 @@ def Meets (M : Model) (rows : List Row) (CR CT : Calls) : Prop :=
   ∀ row ∈ rows, ∀ as bs h v h₁ c, row.args M as bs → CT row.g bs h = some (v, h₁, c) →
     ∃ w h₂ c', CR row.f as h = some (w, h₂, c') ∧ row.ans as v h₁ w h₂ ∧ c' ≤ c + row.once
 
-/-- When each body meets its row under calls that meet theirs, the programs meet at every depth. -/
+/-- A call that answers answers the same when its body is put in its place. -/
+def Opens (M : Model) (T : Prog) (CT : Calls) : Prop :=
+  ∀ g bs h r, CT g bs h = some r → (T[g]?.bind fun b => ev M CT b bs h) = some r
+
+/-- When each body meets its row under calls that meet theirs, the programs meet at every depth. The program's
+    calls may be opened on the way: that is how a helper the residual has no call of, and the last pass of a
+    loop that tests at its other end, are answered. -/
 theorem in_step {R T} (rows : List Row)
-    (step : ∀ M CR CT, Meets M rows CR CT →
+    (step : ∀ M CR CT, Opens M T CT → Meets M rows CR CT →
       Meets M rows (fun f as h => R[f]?.bind fun b => ev M CR b as h) (fun f as h => T[f]?.bind fun b => ev M CT b as h)) :
     ∀ row ∈ rows, Jones R T row { once := row.once } := by
   have all (M) : ∀ n, Meets M rows (run M R n) (run M T n) := by
     intro n
     induction n with
     | zero => exact fun _ _ _ _ _ _ _ _ _ h => by simp [run] at h
-    | succ n ih => exact step M _ _ ih
+    | succ n ih => exact step M _ _ (fun g bs h r hr => run_step n g bs h r hr) ih
   intro row hr M as bs h n v h₁ c ha ht
   obtain ⟨w, h₂, c', hw, hans, hc⟩ := all M n row hr as bs h v h₁ c ha ht
   exact ⟨n, w, h₂, c', hw, hans, by simp [Slack.over]; omega⟩
@@ -203,6 +209,11 @@ theorem in_step {R T} (rows : List Row)
 
 theorem wrap_id {n : Int} (h : -2 ^ 62 ≤ n) (h' : n ≤ 2 ^ 62) : wrap n = n := by
   unfold wrap; rw [Int.bmod_def]; omega
+
+theorem next_id {lo i hi : Int} (l : lo ≤ i) (h : i ≤ hi) (a : 0 ≤ lo) (b : hi ≤ 2 ^ 61) : wrap (i + 1) = i + 1 :=
+  wrap_id (by omega) (by omega)
+
+theorem last_or_not {i hi : Int} (_ : i ≤ hi) : i ≠ hi ∨ i = hi := by omega
 
 theorem last_piece {n : Int} (h : 0 ≤ n) (h' : n ≤ 2 ^ 62) :
     band n (-4096) = 0 ↔ n < 4096 := by
@@ -286,6 +297,12 @@ theorem counted {σ : Type} {R T : Prog} {f w : Nat} {lo n : Int}
 
 /-! ## The tactics: one for each rule, the same for every front end -/
 
+theorem add_int {M a b} : apply M .add [.int a, .int b] = some (.int (wrap (a + b))) := rfl
+theorem le_int {M a b} : apply M .le [.int a, .int b] = some (bit (a ≤ b)) := rfl
+theorem lt_int {M a b} : apply M .lt [.int a, .int b] = some (bit (a < b)) := rfl
+theorem eq_int {M a b} : apply M .eq [.int a, .int b] = some (bit (a = b)) := rfl
+theorem truthy_bit {p : Prop} [Decidable p] : truthy (bit p) = decide p := by by_cases h : p <;> simp [bit, truthy, h]
+
 section
 open Lean Elab Tactic Meta
 
@@ -294,19 +311,53 @@ def waiting (ty : Expr) (want : Expr → Bool) : Option Expr :=
   let waits (e : Expr) := e.isAppOfArity ``apply 3 || e.isAppOfArity ``truthy 1 || (e.getAppFn.isFVar && e.getAppNumArgs == 3)
   ty.find? fun e => !e.hasLooseBVars && waits e && want e && e.getAppArgs.all fun a => (a.find? waits).isNone
 
-macro "run_simp" "at" h:ident : tactic => `(tactic| simp only [ev, evs, List.getElem?_cons_zero, List.getElem?_cons_succ,
-  Option.bind_some, Option.bind_none, ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero] at $h:ident)
+syntax "open_body " ident ident : tactic
+macro_rules | `(tactic| open_body $h $T:ident) => `(tactic| simp only [$T:ident, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind_some] at $h:ident)
 
-/-- Runs the program's side to its end, one goal for each way it can go. -/
-syntax "run_program " ident : tactic
-elab_rules : tactic | `(tactic| run_program $h) => do
-  evalTactic (← `(tactic| try run_simp at $h))
+/-- What the context says of integers, as terms for `simp`. -/
+def bounds : TacticM (Array Term) := withMainContext do
+  (← getLCtx).foldlM (init := #[]) fun found d => do
+    if d.isImplementationDetail then return found
+    let ty ← instantiateMVars d.type
+    if (ty.isAppOfArity ``LE.le 4 || ty.isAppOfArity ``Eq 3 || ty.isAppOfArity ``Ne 3) && ty.getArg! 0 == mkConst ``Int then return found.push (← Term.exprToSyntax d.toExpr) else return found
+
+/-- Runs the program's side to its end, one goal for each way it can go. A call of a function in the list, one
+    the residual has no call of, is opened where it stands. -/
+syntax "run_opaque " ident : tactic
+elab_rules : tactic | `(tactic| run_opaque $h) => do
+  evalTactic (← `(tactic| try simp only [ev, evs, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind_some, Option.bind_none,
+    ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero] at $h:ident))
+  unless (← getUnsolvedGoals).isEmpty do withMainContext do
+    if let some e := waiting (← instantiateMVars (← getLocalDeclFromUserName h.getId).type) fun _ => true then
+      let t ← Term.exprToSyntax e
+      if e.getAppFn.isFVar then evalTactic (← `(tactic| (rcases hq : $t with _ | ⟨_, _, _⟩ <;> simp only [hq] at $h:ident <;> run_opaque $h)))
+      else evalTactic (← `(tactic| (cases hq : $t <;> simp only [hq] at $h:ident <;> run_opaque $h)))
+syntax "run_program " ident ident ident "[" num,* "]" : tactic
+elab_rules : tactic | `(tactic| run_program $h $opens $T [$helpers,*]) => do
+  let known := #[← `(Int.le_refl)] ++ (← bounds)
+  evalTactic (← `(tactic| try simp only [ev, evs, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind_some, Option.bind_none,
+    ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero, add_int, le_int, lt_int, eq_int, truthy_bit,
+    decide_true, decide_false, decide_eq_true_eq, $[$known:term],*] at $h:ident))
   unless (← getUnsolvedGoals).isEmpty do withMainContext do
     let ty ← instantiateMVars (← getLocalDeclFromUserName h.getId).type
     if let some e := waiting ty fun _ => true then
       let t ← Term.exprToSyntax e
-      if e.getAppFn.isFVar then evalTactic (← `(tactic| (rcases hq : $t with _ | ⟨_, _, _⟩ <;> simp only [hq] at $h:ident <;> run_program $h)))
-      else evalTactic (← `(tactic| (cases hq : $t <;> simp only [hq] at $h:ident <;> run_program $h)))
+      let helper := e.getAppFn.isFVar && helpers.getElems.any fun k => (e.getArg! 0).nat? == some k.getNat
+      if helper then
+        evalTactic (← `(tactic| (rcases hq : $t with _ | ⟨_, _, _⟩ <;> simp only [hq, Option.bind_some, Option.bind_none, reduceCtorEq] at $h:ident)))
+        unless (← getUnsolvedGoals).isEmpty do
+          evalTactic (← `(tactic| (have hu := $opens _ _ _ _ hq; clear hq; open_body hu $T; run_program hu $opens $T [$helpers,*])))
+          evalTactic (← `(tactic| all_goals (cases hu; run_program $h $opens $T [$helpers,*])))
+      else if e.getAppFn.isFVar then evalTactic (← `(tactic| (rcases hq : $t with _ | ⟨_, _, _⟩ <;> simp only [hq] at $h:ident <;> run_program $h $opens $T [$helpers,*])))
+      else evalTactic (← `(tactic| (cases hq : $t <;> simp only [hq] at $h:ident <;> run_program $h $opens $T [$helpers,*])))
+
+/-- The arguments of a call fit a row. -/
+macro "row_args" : tactic => do
+  let hole ← `(term| _)
+  let plain ← (Array.range 9).mapM fun n => do `(tactic| exact ⟨$(Array.replicate n hole),*, rfl, rfl⟩)
+  let bounded ← (Array.range 9).mapM fun n => do `(tactic| exact ⟨$(Array.replicate (n + 1) hole),*, ⟨by omega, by omega⟩, rfl, rfl⟩)
+  let all := plain ++ bounded
+  `(tactic| first $[| $all:tactic]*)
 
 /-- Runs the residual's side with what the program's run found out, answering its calls by the rows. -/
 syntax "run_residual" : tactic
@@ -314,8 +365,10 @@ elab_rules : tactic | `(tactic| run_residual) => do
   let found ← withMainContext do
     (← getLCtx).foldlM (init := #[]) fun (found : Array Term) d => do
       if d.isImplementationDetail || !(← instantiateMVars d.type).isEq then return found else return found.push (← Term.exprToSyntax d.toExpr)
+  let found := (← bounds) ++ found
   evalTactic (← `(tactic| try simp only [ev, evs, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind_some,
-    Option.bind_none, ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero, $[$found:term],*]))
+    Option.bind_none, ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero, add_int, le_int, lt_int, eq_int,
+    truthy_bit, decide_true, decide_false, decide_eq_true_eq, $[$found:term],*]))
   unless (← getUnsolvedGoals).isEmpty do withMainContext do
     if let some e := waiting (← instantiateMVars (← getMainTarget)) (·.getAppFn.isFVar) then
       let as ← Term.exprToSyntax (e.getArg! 1)
@@ -329,29 +382,56 @@ elab_rules : tactic | `(tactic| run_residual) => do
         let saved ← saveState
         try
           withoutRecover do
-            evalTactic (← `(tactic| obtain ⟨_, _, _, hr, hans, _⟩ := $row $as _ _ _ _ _ (by first | exact ⟨rfl, rfl⟩ | exact ⟨_, rfl, rfl⟩ | exact ⟨_, _, rfl, rfl⟩ | exact ⟨_, _, _, rfl, rfl⟩ | exact ⟨_, _, _, _, rfl, rfl⟩ | exact ⟨_, _, _, _, _, rfl, rfl⟩ | exact ⟨_, _, _, _, _, _, rfl, rfl⟩) (by assumption)))
+            evalTactic (← `(tactic| obtain ⟨_, _, _, hr, hans, _⟩ := $row $as _ _ _ _ _ (by row_args) (by assumption)))
             evalTactic (← `(tactic| first | (obtain ⟨ha, hb⟩ := hans; subst ha hb) | (obtain ⟨_, ha, hb⟩ := hans; cases ha; subst hb)))
             evalTactic (← `(tactic| run_residual))
           return
         catch _ => saved.restore
       throwError "no row answers {e}"
+
+/-- Ends a way the program can go: the residual goes the same way. Where it has ended before the program has,
+    the program's last call is opened, as often as `n` says. -/
+syntax "in_answer " num ident ident "[" num,* "]" : tactic
+elab_rules : tactic | `(tactic| in_answer $n $opens $T [$helpers,*]) => do
+  let saved ← saveState
+  try
+    withoutRecover do evalTactic (← `(tactic| (run_residual; refine ⟨_, _, _, rfl, ?_, by omega⟩; first | exact ⟨rfl, rfl⟩ | exact ⟨_, rfl, rfl⟩)))
+  catch failed =>
+    if n.getNat == 0 then throw failed
+    saved.restore
+    let calls ← withMainContext do (← getLCtx).foldlM (init := #[]) fun (found : Array Term) d => do
+      if d.isImplementationDetail then return found
+      let some (_, l, _) := (← instantiateMVars d.type).eq? | return found
+      if l.getAppFn.isFVar && l.getAppNumArgs == 3 then return found.push (← Term.exprToSyntax d.toExpr) else return found
+    let some last := calls.back? | throw failed
+    let less := Syntax.mkNumLit (toString (n.getNat - 1))
+    evalTactic (← `(tactic| (have hu := $opens _ _ _ _ $last; open_body hu $T; run_program hu $opens $T [$helpers,*])))
+    evalTactic (← `(tactic| all_goals (cases hu; in_answer $less $opens $T [$helpers,*])))
+
 end
 
-/-- Rule 1. Every body runs once, with calls that meet their rows. -/
-macro "by_steps" rows:ident R:ident T:ident : tactic => `(tactic| (
+/-- Rule 1. Every body runs once, with calls that meet their rows; a row that counts from `lo` to `hi` runs
+    once for its last pass and once for the others. The list names the program's functions with no row. -/
+macro "by_steps" rows:ident R:ident T:ident "[" helpers:num,* "]" : tactic => `(tactic| (
   refine in_step $rows ?_ _ (by simp [$rows:ident])
-  intro M CR CT ih
+  intro M CR CT opens ih
   simp only [Meets, $rows:ident, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at ih ⊢
   repeat (obtain ⟨_, ih⟩ : _ ∧ _ := ih)
   repeat' apply And.intro
   all_goals
     intro as bs h v h₁ c ha ht
     repeat (obtain ⟨_, ha⟩ : ∃ _, _ := ha)
-    obtain ⟨ha, hb⟩ := ha
-    subst ha hb
+    first
+      | (obtain ⟨⟨lo, hi⟩, ha, hb⟩ : ((_ : Int) ≤ _ ∧ (_ : Int) ≤ _) ∧ _ ∧ _ := ha
+         subst ha hb
+         have up := next_id lo hi (by decide) (by decide)
+         rcases last_or_not hi with ne | last)
+      | (obtain ⟨ha, hb⟩ := ha; subst ha hb)
+  all_goals
+    try subst last
     simp only [$R:ident, $T:ident, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind_some] at ht ⊢
-    run_program ht
-    all_goals (cases ht; run_residual; refine ⟨_, _, _, rfl, ?_, by omega⟩; first | exact ⟨rfl, rfl⟩ | exact ⟨_, rfl, rfl⟩)))
+    run_program ht opens $T [$helpers,*]
+    all_goals (cases ht; in_answer 2 opens $T [$helpers,*])))
 
 /-- Rule 2. `at_` is how the program's loop is called in pass `i`, `arg` how the residual's is, `ans` what both
     answer, `next` the shape of what a pass carries on, `lo` and `n` the first and the last pass. -/
@@ -359,7 +439,7 @@ macro "by_counting" R:ident T:ident at_:ident arg:ident ans:ident lo:term:max n:
   refine counted (ans := $ans) fun M => ⟨by decide, by decide, ?_, ?_⟩
   · intro CT i s h r hi hn ht
     simp only [$T:ident, $at_:ident, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind_some] at ht
-    run_program ht
+    run_opaque ht
     all_goals first
       | (exfalso; have := @wrap_id; grind [apply, bit, truthy])
       | (cases ht
