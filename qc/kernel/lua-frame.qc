@@ -104,7 +104,12 @@
 (define (slot-reader d i)
   (cond ((%eq d 0) (fn (env) (slot env i))) (else (fn (env) (slot (up env d) i)))))
 (sig cell-reader (-> (int int) Code))
-(define (cell-reader d j) (fn (env) (%load (cell-in (up env d) j) 0)))
+(define (cell-reader d j)
+  (case d
+    ((0) (fn (env) (%load (cell-in env j) 0)))
+    ((1) (fn (env) (%load (cell-in (%load env F-UP) j) 0)))
+    ((2) (fn (env) (%load (cell-in (%load (%load env F-UP) F-UP) j) 0)))
+    (else (fn (env) (%load (cell-in (up env d) j) 0)))))
 (sig slot-writer (-> (int int) Setter))
 (define (slot-writer d i)
   (cond ((%eq d 0) (fn (env v) (frame-put env i v))) (else (fn (env v) (frame-put (up env d) i v)))))
