@@ -185,6 +185,7 @@
   (let ((ks (%load d DICT-KEYS)) (vs (%load d DICT-VALS)))
     (dict-refill (dict-empty! d (dict-size (dict-live d 0 0))) ks vs 0)))
 (define (dict-size n) (pow2-from 8 (%mul 2 (%add 1 n))))
+(define (dict-fit n) (pow2-from 8 (%add 1 (%add n (%div n 2)))))
 (define (dict-refill d ks vs i)
   (if (%lt i (%len ks))
       (let ((v (%load vs i))) (begin (if (%null? v) 0 (dict-place d (%load ks i) v)) (dict-refill d ks vs (%add i 1))))
