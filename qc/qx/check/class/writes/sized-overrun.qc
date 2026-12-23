@@ -1,5 +1,5 @@
 (data (Vec (made make)) (Vec (rest items int)))
 (define (make n) (-> (int) (new Vec))
-  (let ((v (%alloc n))) (begin (let fill ((i 0)) (if (%lt i n) (begin (%store v i 5) (%store v i 6) (fill (%add i 1))) 0)) v)))
-(define (run) (let ((v (make 2))) (%store v 2 8)))
+  (let ((v (%alloc n))) (begin (let fill ((i 0)) (if (%lt i n) (begin (%store v i (%add i 7)) (fill (%add i 1))) 0)) v)))
+(define (run) (let ((v (make 1))) (%store v 1 8)))
 (run)
