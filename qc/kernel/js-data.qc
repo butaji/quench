@@ -80,7 +80,7 @@
 (sig entry-of (-> (JSKey JSValue int int (or Getset nil)) Entry))
 (sig add-entry (-> (JSObject Entry) any))
 (sig call-direct (-> (JSValue JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue))
-(sig call-other (-> (JSValue JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue))
+(sig call-other (-> (JSObject JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue))
 (sig tofloat (-> ((or int float)) float))
 (sig num? (-> (JSValue) Truth))
 (sig flt? (-> (JSValue) Truth))

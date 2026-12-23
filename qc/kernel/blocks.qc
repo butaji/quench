@@ -90,7 +90,7 @@
     ((If c a o) (app (bodies-in c (quote ())) (app (inner-bodies a) (inner-bodies o))))
     (else (bodies-in e (quote ())))))
 (define (block-binds cx w xs) (-> (PCx Whole (seq sym)) (seq Bind))
-  (match w ((Whole _ _ _ funs _) (map (fn (x) (begin (count! BLOCKED x 1) (Bind x (inside-fun cx w (tab-at funs x))))) xs))))
+  (match w ((Whole _ _ _ funs _) (map (fn (x) (begin (count! cx BLOCKED x 1) (Bind x (inside-fun cx w (tab-at funs x))))) xs))))
 (define (inside-fun cx w e) (-> (PCx Whole Expr) Expr) (match e ((Fun ps b) (Fun ps (inside cx w b))) (else e)))
 (define (owning cx w e self) (-> (PCx Whole Expr sym) Expr)
   (match e

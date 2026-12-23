@@ -37,7 +37,7 @@
     (rename-named cx op es)))
 (define (fixed-names! cx xs bs) (-> (PCx (seq sym) (seq Bind)) int)
   (if (if (%null? xs) #t (%null? bs)) 0 (begin (fixed-name! cx (%car xs) (bind-value (%car bs))) (fixed-names! cx (%cdr xs) (%cdr bs)))))
-(define (fixed-name! cx x e) (-> (PCx sym Expr) int) (if (fixed-index? cx e) (begin (count! FIXED x (fixed-value cx e)) 0) 0))
+(define (fixed-name! cx x e) (-> (PCx sym Expr) int) (if (fixed-index? cx e) (begin (count! cx FIXED x (fixed-value cx e)) 0) 0))
 (define (fixed-index? cx e) (-> (PCx Expr) truth)
   (match e
     ((Lit v) (%eq? (%kind v) (quote int)))
@@ -120,7 +120,7 @@
 (define (uses? x t) (cond ((sym? t) (%eq? t x)) ((head-is? t (quote quote)) 0) ((pair? t) (if (uses? x (%car t)) 1 (uses? x (%cdr t)))) (else 0)))
 (define (canon-name cx x)
   (let ((k (num-at cx CK)))
-    (begin (num! CK (%add (num-at cx CK) 1)) (%symcat (base-name x) (%symcat (quote %c) (dec k))))))
+    (begin (num! cx CK (%add (num-at cx CK) 1)) (%symcat (base-name x) (%symcat (quote %c) (dec k))))))
 (define (gsub cx e glob) (-> (PCx Expr int) Expr)
   (match e
     ((Name x) (Name (let ((st (rn-stack cx x))) (if (%null? st) x (%car st)))))
@@ -204,10 +204,10 @@
 (define (free-sym x p) (-> (sym (-> (sym) int)) (seq sym)) (if (mem? x (quote (#t #f))) (quote ()) (if (p x) (list x) (quote ()))))
 (define (free-list-p es p) (-> ((seq Expr) (-> (sym) int)) (seq sym)) (if (%null? es) (quote ()) (union (free-p (%car es) p) (free-list-p (%cdr es) p))))
 
-(define (emit! cx i) (code! CUR (%cons i (code-at cx CUR))))
+(define (emit! cx i) (code! cx CUR (%cons i (code-at cx CUR))))
 (define (at! cx name) (-> (PCx sym) int) (if (%eq (%byte-len (name-at cx KEEP)) 0) 0 (emit! cx (list (quote at) name (name-at cx CUR-LET)))))
 (define (vl cx xs) (-> (PCx (seq data)) (or sym int)) (let ((v (fresh cx (quote v)))) (begin (emit! cx (%cons (quote =) (%cons v xs))) v)))
-(define (close! cx) (code! BLOCKS (%cons (app (code-at cx CUR-HEAD) (rev (code-at cx CUR))) (code-at cx BLOCKS))))
+(define (close! cx) (code! cx BLOCKS (%cons (app (code-at cx CUR-HEAD) (rev (code-at cx CUR))) (code-at cx BLOCKS))))
 (define INLINE-COST 9)
 (define FEW-COST 16)
 (define GROWTH 48)
@@ -252,7 +252,7 @@
 (define (globals? cx xs) (if (%null? xs) 1 (if (tab-get (%load cx TINY) (%car xs)) (globals? cx (%cdr xs)) 0)))
 (define (tiny-fns! cx e) (-> (PCx Expr) int)
   (match e
-    ((Let bs b) (begin (map (fn (c) (let ((v (bind-value c))) (begin (tiny! (bind-name c) (match v ((Fun _ _) (tiny? (bind-name c) v)) (else (NoSmall (quote ()))))) (tiny-fns! cx v)))) bs) (tiny-fns! cx b)))
+    ((Let bs b) (begin (map (fn (c) (let ((v (bind-value c))) (begin (tiny! cx (bind-name c) (match v ((Fun _ _) (tiny? (bind-name c) v)) (else (NoSmall (quote ()))))) (tiny-fns! cx v)))) bs) (tiny-fns! cx b)))
     (else 0)))
 (define (count-sites m e) (-> (Marks Expr) int) (fills m)
   (match e
