@@ -66,7 +66,7 @@
   (cond ((if (%eq? c 120) #t (%eq? c 88)) 16) ((if (%eq? c 111) #t (%eq? c 79)) 8)
         ((if (%eq? c 98) #t (%eq? c 66)) 2) (else 0)))
 (define (big-of-text s)
-  (let* ((cs (trim-codes (str-codes s 0))) (r (prefix-radix cs)))
+  (let* ((cs (trim-codes (codes-from s 0))) (r (prefix-radix cs)))
     (cond ((%null? cs) (big-zero))
           ((%lt 0 r) (big-signed-digits (drop cs 2) r 0))
           ((%eq? (%car cs) 45) (big-signed-digits (%cdr cs) 10 1))

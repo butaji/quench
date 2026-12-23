@@ -131,7 +131,7 @@
 (define (script-vars ss) (uniq (app (var-names ss) (app (fn-decl-names ss) (if (use-strict? ss) (quote ()) (annexb-body ss))))))
 (sig script-run (-> (sym Scope (seq Tree) (seq sym) Tree (seq sym) (seq Fixed)) JSValue))
 (define (script-run m top ss names callers held fixed)
-  (let* ((root (callers-sc (if (int? callers) callers 0) top)) (r (realm-here m)) (sc (raws-sc ss (strict-sc ss root))) (lex (keep (fn (d) (pair? d)) (lexical-decls ss))) (fns (fn-decl-names ss)) (room (room-of lex)) (room2 (room-of names))
+  (let* ((root (callers-sc (if (int? callers) callers 0) top)) (r (realm-here m)) (sc (strict-sc ss root)) (lex (keep (fn (d) (pair? d)) (lexical-decls ss))) (fns (fn-decl-names ss)) (room (room-of lex)) (room2 (room-of names))
          (checked (begin (global-fn-check fns root r) (global-var-check (script-vars ss) r)))
          (code (script-code ss names (top-names lex held (fixed-names fixed (quote ())) sc))) (entries (begin (global-lex-check lex r) (declare-vars held r)))
          (rows (begin (retire-old entries) (declare-global-fns fns root #f r) (rows-new fixed held entries))) (env (top-env room (tops-of rows entries))))

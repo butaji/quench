@@ -52,4 +52,6 @@ check(wasLoose(2) === 5, "a let does not");
 function deep(n) { return n === 0 ? 0 : deep(n - 1) + 1; }
 let fell = ""; try { deep(1e9); } catch (e) { fell = e.name; }
 check(fell === "RangeError" && deep(100) === 100, "stack: " + fell);
+function eased(n, d) { const h = d * 0.5; if (n < 1) return h; return eased(n - 1, h + 1) + h; }
+check(eased(5, 3) === 6.984375 && eased("5", 3) === 6.984375 && Object.is(eased(0, 4), 2), "a float held in between");
 console.log("counting functions ok");
