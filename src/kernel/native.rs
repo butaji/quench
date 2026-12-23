@@ -1,7 +1,7 @@
 
 use std::cell::Cell;
 
-use super::image::{Span, View};
+use super::image::Span;
 use super::mem::{Fault, Mem, W};
 use super::{items, show, write};
 use crate::clif::{code, print};
@@ -330,13 +330,15 @@ fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send
 
 pub fn ops_fingerprint() -> u64 { super::ops::OPS.iter().map(|o| o.0).chain(shims().map(|s| s.0)).flat_map(str::bytes).fold(u64::from_le_bytes(*MAGIC), |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
 
+fn head_of(span: &Span) -> Result<[u64; HEAD / 8], String> {
+    let mut head = [0; HEAD / 8];
+    span.read(0, head.as_mut_ptr().cast(), HEAD)?;
+    if span.len >= HEAD as u64 && head[0] == u64::from_ne_bytes(*MAGIC) { Ok(head) } else { Err("not a native image".into()) }
+}
+
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
-fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
-    let img: &'static [u8] = std::mem::ManuallyDrop::new(View::of(span)?).bytes();
-    if img.len() < HEAD || !img.starts_with(MAGIC) {
-        return Err("not a native image".into());
-    }
-    let word = |i: usize| u64::from_le_bytes(img[8 * i..8 * i + 8].try_into().expect("8 bytes"));
+fn map_in(span: &Span, head: [u64; HEAD / 8], runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
+    let word = |i: usize| head[i];
     let (table, code_len, statics_len, n) = (word(1), word(2), word(3), word(4));
     if word(5) != ops_fingerprint() {
         return Err("the image was built for another quench".into());
@@ -349,7 +351,7 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
         let code_at = (HEAD + ids).next_multiple_of(PAGE);
         let st_at = code_at.checked_add(usize::try_from(code_len).ok()?)?.next_multiple_of(PAGE);
         let end = [statics_len, word(9), word(10)].into_iter().try_fold(st_at, |at, n| at.checked_add(usize::try_from(n).ok()?)?.checked_next_multiple_of(PAGE))?;
-        (end <= img.len()).then_some((ids, code_at, st_at, end))
+        (end as u64 <= span.len).then_some((ids, code_at, st_at, end))
     })();
     let Some((ids, code_at, st_at, end)) = layout else { return Err("not a native image".into()) };
     if runtime.is_some() {
@@ -358,7 +360,10 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
         let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end as u64, len: span.len - end as u64 };
         REST.set((rest.len > 0).then_some(rest));
     }
-    know_ops(table, img[HEAD..HEAD + ids].as_chunks::<2>().0);
+    let mut known = Vec::with_capacity(ids);
+    span.read(HEAD, known.as_mut_ptr(), ids)?;
+    unsafe { known.set_len(ids) };
+    know_ops(table, known.leak().as_chunks().0);
     CODE_NEXT.set((word(6) + code_len).next_multiple_of(PAGE as u64) as usize);
     let arena = code::Arena::file(word(6) as usize, &span.file, span.at + code_at as u64, code_len as usize).map_err(|e| e.to_string())?;
     if let Some(m) = runtime {
@@ -373,10 +378,11 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
 
 #[inline(never)]
 fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
-    let base = View::of(&span)?.get(48..56).map(|w| u64::from_le_bytes(w.try_into().expect("8 bytes"))).filter(|b| HOST_BASES.contains(b));
+    let head = head_of(&span)?;
+    let base = Some(head[6]).filter(|b| HOST_BASES.contains(b));
     HOST.set(base.unwrap_or(0));
     let mut m = Mem::at(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
-    let code = map_in(&span, Some(&mut m))?;
+    let code = map_in(&span, head, Some(&mut m))?;
     APPLY1.set(code.entry(1));
     MEM.set(&m);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
@@ -389,7 +395,7 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
 /// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
 pub fn link(path: &str) -> Result<W, String> {
     let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
-    let code = std::mem::ManuallyDrop::new(map_in(&span, None)?);
+    let code = std::mem::ManuallyDrop::new(map_in(&span, head_of(&span)?, None)?);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
     Ok(W(main()))
 }

@@ -92,6 +92,7 @@
   ((ExportAll = ExportAll) (from Word) (name (or nil Word)))
   ((ExportFrom = ExportFrom) (from Word) (specs (seq ExpSpec)))
   ((TsDecl = TsDecl) (kind sym) (name sym) (tparams (seq TParam)) (type Ty))
+  ((TsSpace = TsSpace) (name sym) (made Expr))
   ((At = At) (pos int) (of Stmt)))
 (data (ImpSpec list) ((ImpSpec = ImpSpec) (local Word) (name Word) (all int)))
 (data (ExpSpec list) ((ExpSpec = ExpSpec) (local Word) (name Word)))

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Measures the built app on each server: time to the first page, peak memory of its processes, requests per second.
-Usage: bench.py [--seconds N] [--quench PATH] [SERVER...]   (needs `npm run build` and wrk; one server runs at a time, on one core)"""
+Usage: bench.py [--seconds N] [--quench PATH] [node bun quench node-host bun-host]   (needs `npm run build` and wrk; one server runs at a time, on one core)
+node and bun run Next's own server; quench, node-host and bun-host run this app's lib/host.ts over the same build, so those three compare engines on the same code."""
 import argparse, http.client, os, signal, statistics, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -8,13 +9,14 @@ PORT = 3457
 ROUTES = ["/", "/products", "/products/7", "/cart", "/api/products?from=48&size=24", "/api/search?q=lamp&limit=20"]
 
 
-def commands(quench):
+def commands(quench=os.path.join(HERE, "../../target/quench")):
     standalone = os.path.join(HERE, ".next/standalone/server.js")
-    return {"node": ["node", standalone], "bun": ["bun", standalone], "quench": [quench, os.path.join(HERE, "server.ts")]}
+    strip = ["--experimental-strip-types", "--no-warnings"]
+    return {"node": ["node", standalone], "bun": ["bun", standalone], "quench": [quench, "server.ts"], "node-host": ["node", *strip, "server-node.ts"], "bun-host": ["bun", "server-node.ts"]}
 
 
-def get(path):
-    c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=5)
+def get(path, port=PORT):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
     c.request("GET", path)
     r = c.getresponse()
     body = r.read()
@@ -37,13 +39,13 @@ def peak_mb(pid):
     return kb / 1024
 
 
-def start(cmd):
-    env = dict(os.environ, PORT=str(PORT), HOSTNAME="127.0.0.1", NODE_ENV="production", NEXT_TELEMETRY_DISABLED="1")
+def start(cmd, port=PORT, pin=("taskset", "-c", "0")):
+    env = dict(os.environ, PORT=str(port), HOSTNAME="127.0.0.1", NODE_ENV="production", NEXT_TELEMETRY_DISABLED="1")
     begun = time.perf_counter()
-    p = subprocess.Popen(["taskset", "-c", "0"] + cmd, env=env, cwd=HERE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    p = subprocess.Popen([*pin, *cmd], env=env, cwd=HERE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     while True:
         try:
-            if get("/")[0] == 200:
+            if get("/", port)[0] == 200:
                 return p, (time.perf_counter() - begun) * 1000
         except OSError:
             pass
@@ -91,7 +93,7 @@ def measure(cmd, seconds):
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--seconds", type=int, default=3)
-    a.add_argument("--quench", default=os.path.join(HERE, "../../target/quench"))
+    a.add_argument("--quench", default=commands.__defaults__[0])
     a.add_argument("servers", nargs="*", default=["node", "bun"])
     a = a.parse_args()
     cmds = commands(a.quench)
@@ -105,4 +107,5 @@ def main():
         line("req/s " + path, [r[3][i] for r in rows], ".0f")
 
 
-main()
+if __name__ == "__main__":
+    main()

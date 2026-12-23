@@ -20,7 +20,7 @@
 (define (keep! cx path text)
   (let ((tmp (%symcat path (%symcat (%symbytes (quote (46 116 109 112))) (%symcat (dec (%and (%sys-clock) 1048575)) (%symcat (%symbytes (quote (46))) (process-number)))))))
     (begin (if (%eq? (%sys-write tmp text) 0) 0 (begin (%sys-run (list (list (%symbytes (quote (109 107 100 105 114))) (%symbytes (quote (45 112))) (name-at cx KEEP))) 10000) (%sys-write tmp text)))
-           (%sys-rename tmp path) 0)))
+           (file-rename! tmp path) 0)))
 (sig job-key (-> (PCx sym Expr (seq sym) (seq sym) Marks) sym))
 (define (job-key cx name t caps bs ix)
   (let ((gs (firsts (globals-of ix t (quote ())))))

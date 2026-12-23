@@ -208,10 +208,6 @@ impl Mem {
 
     pub fn static_from(&self, at: u64) { self.set_st(S_STATICS, W::uint(at)) }
 
-    pub fn statics_bytes(&self, from: u64) -> Vec<u8> {
-        unsafe { std::slice::from_raw_parts(from as *const u8, (self.static_next() - from) as usize) }.to_vec()
-    }
-
     /// The memory a program has made: its state and statics, its heap up to the frontier and the marks of that heap's lines.
     pub fn made(&self) -> [(u64, usize); 3] {
         let at = |s: usize| self.st(s).payload();

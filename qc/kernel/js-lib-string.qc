@@ -25,7 +25,7 @@
 (define (sp-find s p k)
   (if (sp-has-surrogate? p) (sp-find-units s p k (- (sp-len s) (sp-len p)) (sp-len p))
       (let ((b (tfind s p (u16->byte s k)))) (if (< b 0) -1 (byte->u16 s b)))))
-(define (sp-has-surrogate? p) (sp-surr-go p 0))
+(define (sp-has-surrogate? p) (if (= (str-ascii? p) 1) 0 (sp-surr-go p 0)))
 (define (sp-surr-go p k)
   (let ((c (tcode p k)))
     (cond ((< c 0) 0) ((if (= c 237) (within? (tcode p (+ k 1)) 160 191) 0) 1) (else (sp-surr-go p (+ k 1))))))

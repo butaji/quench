@@ -3,6 +3,7 @@
     ((shadowrealm-failed) "ShadowRealm operation failed.") ((not-shadowrealm) "Receiver is not a ShadowRealm.")
     ((not-wrappable) "Value cannot cross a realm boundary.") ((needs-new) "Constructor ShadowRealm requires 'new'.")
     ((import-missing) "Requested export is not defined by the module.")
+    ((unsettled) "The handler's promise can no longer settle.") ((cannot-listen) "Cannot listen on this port.") ((cannot-read) "Cannot read this file.")
     ((not-callable) "Value is not a function.") ((not-constructor) "Value is not a constructor.")
     ((not-object) "Value is not an object.") ((not-iterable) "Value is not iterable.")
     ((iterator-protocol) "Iterator does not follow the iterator protocol.") ((not-string) "Value is not a string.")

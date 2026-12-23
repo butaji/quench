@@ -71,29 +71,53 @@ export function page(from: number, size: number): Page<Product> {
   return { items: PRODUCTS.slice(start, end), total: PRODUCTS.length, next: end < PRODUCTS.length ? end : null };
 }
 
-function score(product: Product, terms: readonly string[]): number {
-  let sum = 0;
-  for (const term of terms) {
-    let best = 0;
-    for (const word of product.words) {
-      if (word === term) best = Math.max(best, 3);
-      else if (word.startsWith(term)) best = Math.max(best, 2);
-      else if (word.includes(term)) best = Math.max(best, 1);
+interface Word {
+  readonly text: string;
+  readonly products: readonly Product[];
+}
+
+// The products of each distinct word: a search looks at a word once, however many products have it.
+function indexed(products: readonly Product[]): readonly Word[] {
+  const byText = new Map<string, Product[]>();
+  for (const product of products) {
+    for (const text of new Set(product.words)) {
+      const known = byText.get(text);
+      if (known === undefined) byText.set(text, [product]);
+      else known.push(product);
     }
-    if (best === 0) return 0;
-    sum += best;
   }
-  return sum;
+  return [...byText].map(([text, found]) => ({ text, products: found }));
+}
+
+const WORDS: readonly Word[] = indexed(PRODUCTS);
+
+// The best match of TERM in the words of each product that has one: 3 for a whole word, 2 for its start, 1 for a part.
+function matches(term: string): ReadonlyMap<Product, number> {
+  const best = new Map<Product, number>();
+  for (const word of WORDS) {
+    const at = word.text.indexOf(term);
+    if (at < 0) continue;
+    const points = at > 0 ? 1 : word.text.length === term.length ? 3 : 2;
+    for (const product of word.products) {
+      if ((best.get(product) ?? 0) < points) best.set(product, points);
+    }
+  }
+  return best;
 }
 
 export function search(query: string, limit: number): Page<Hit> {
   const terms = query.toLowerCase().split(" ").filter((term) => term.length > 0);
+  const [first, ...others] = terms.map(matches);
   const hits: Hit[] = [];
-  if (terms.length > 0) {
-    for (const product of PRODUCTS) {
-      const points = score(product, terms);
-      if (points > 0) hits.push({ product, score: points });
+  for (const [product, points] of first ?? []) {
+    let score = points;
+    let all = true;
+    for (const other of others) {
+      const more = other.get(product);
+      if (more === undefined) { all = false; break; }
+      score += more;
     }
+    if (all) hits.push({ product, score });
   }
   hits.sort((a, b) => b.score - a.score || a.product.id - b.product.id);
   return { items: hits.slice(0, limit), total: hits.length, next: hits.length > limit ? limit : null };

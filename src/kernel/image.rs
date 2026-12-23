@@ -1,6 +1,5 @@
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
-use std::ops::Deref;
 use std::os::unix::io::AsRawFd;
 
 const MAGIC: &[u8; 8] = b"QNCHIMG1";
@@ -19,6 +18,11 @@ impl Span {
         let file = File::open(path).map_err(|e| format!("{path}: {e}"))?;
         let len = file.metadata().map_err(|e| e.to_string())?.len();
         Ok(Span { file, at: 0, len })
+    }
+
+    pub fn read(&self, at: usize, to: *mut u8, n: usize) -> Result<(), String> {
+        let got = unsafe { libc::pread(self.file.as_raw_fd(), to.cast(), n, (self.at + at as u64) as libc::off_t) };
+        if got == n as isize { Ok(()) } else { Err("not a native image".into()) }
     }
 }
 
@@ -54,35 +58,4 @@ pub fn program(exe: &str, ext: &str) -> Result<Option<Span>, String> {
         f.seek(SeekFrom::Current(n as i64)).map_err(|e| e.to_string())?;
     }
     Ok(None)
-}
-
-/// A read-only mapping of a span, for reading its header and ids. Unmapped on drop.
-pub struct View {
-    p: *mut u8,
-    map: usize,
-    len: usize,
-}
-
-impl View {
-    pub fn of(span: &Span) -> Result<View, String> {
-        let len = span.len as usize;
-        let map = len.max(1).next_multiple_of(PAGE);
-        let p = unsafe { libc::mmap(std::ptr::null_mut(), map, libc::PROT_READ, libc::MAP_PRIVATE, span.file.as_raw_fd(), span.at as libc::off_t) };
-        if p == libc::MAP_FAILED {
-            return Err(format!("image: cannot map: {}", std::io::Error::last_os_error()));
-        }
-        Ok(View { p: p.cast(), map, len })
-    }
-
-    /// The bytes, for as long as the mapping stands.
-    pub fn bytes<'a>(&self) -> &'a [u8] { unsafe { std::slice::from_raw_parts(self.p, self.len) } }
-}
-
-impl Deref for View {
-    type Target = [u8];
-    fn deref(&self) -> &[u8] { self.bytes() }
-}
-
-impl Drop for View {
-    fn drop(&mut self) { unsafe { libc::munmap(self.p.cast(), self.map) }; }
 }

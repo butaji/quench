@@ -181,7 +181,7 @@
 (define (t262-run start list-file paths by)
   (let* ((cases (t262-cases paths (* (RUN-ID) 1000000) by)) (jobs (concat-map case-jobs cases))
          (n (spawn jobs (T262-LIMIT)))
-         (_ (each (fn (j) (%sys-remove (text-or-empty (last-of j)))) (concat-map identity (list jobs (map (fn (f) (%cons f (quote ()))) (concat-map case-extra cases))))))
+         (_ (each (fn (j) (file-remove! (text-or-empty (last-of j)))) (concat-map identity (list jobs (map (fn (f) (%cons f (quote ()))) (concat-map case-extra cases))))))
          (verdicts (t262-verdicts cases 0)) (pass (len (keep (fn (v) (%eq? v #t)) verdicts))))
     (begin (if list-file (%sys-write list-file (cat (t262-lines paths verdicts))) 0)
            (say (list (quote "kernel test262: ") (itos pass) (quote " / ") (itos (len paths)) (quote " passed in ") (itos (- (%sys-clock) start)) (quote " ms")))

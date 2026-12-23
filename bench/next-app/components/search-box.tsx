@@ -1,6 +1,9 @@
 "use client";
 import { useDeferredValue, useEffect, useState } from "react";
 import type { Hit, Page } from "@/lib/catalog";
+import type { ApiPath } from "@/lib/handlers";
+
+const SEARCH: ApiPath = "/api/search";
 
 export default function SearchBox() {
   const [text, setText] = useState("");
@@ -8,7 +11,7 @@ export default function SearchBox() {
   const query = useDeferredValue(text);
   useEffect(() => {
     const stop = new AbortController();
-    fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal: stop.signal })
+    fetch(`${SEARCH}?q=${encodeURIComponent(query)}`, { signal: stop.signal })
       .then((reply) => reply.json() as Promise<Page<Hit>>)
       .then(setPage, () => undefined);
     return () => stop.abort();

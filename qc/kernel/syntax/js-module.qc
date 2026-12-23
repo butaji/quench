@@ -88,7 +88,7 @@
       (if sl (js-error (quote String-export-binding-needs-from))
           (%cons (ExportNamed (quote ()) (quote ()) (rev specs)) (semi t)))))
 (define (export-default cx t)
-  (let ((r (export-default-body cx t))) (%cons (match (%car r) ((TsDecl k n g ty) (TsDecl k n g ty)) (else (ExportDefault (%car r)))) (%cdr r))))
+  (let ((r (export-default-body cx t))) (%cons (match (%car r) ((TsDecl k n g ty) (TsDecl k n g ty)) ((Empty) (Empty)) (else (ExportDefault (%car r)))) (%cdr r))))
 (define (export-default-body cx t)
   (cond ((tk? t (quote function)) (function-decl cx t (tstart t) 0))
         ((if (nm? t (quote async)) (async-function-next? t) 0) (function-decl cx (nx t) (tstart t) 1))
