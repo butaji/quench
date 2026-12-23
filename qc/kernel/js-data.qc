@@ -47,7 +47,7 @@
 (data IterHeld (IterHeld (words (seq (pair Entry any))) (layouts (seq LayoutSeen)) (arr JSObject) (str JSObject) (map JSObject) (set JSObject)))
 (data (Realm state) (Realm
   (global JSObject) (global-lex (or LexTable nil)) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (iters (or IterHeld nil))
-  (arrvals (or JSObject nil)) (agent (or Cell nil)) (objp JSObject)
+  (arrvals (or JSObject nil)) (agent (or Cell nil)) (layouts FnShapes) (objp JSObject)
   (funcp JSObject) (arrp JSObject) (errp JSObject) (typeerrp JSObject) (referrp JSObject) (rangeerrp JSObject) (syntaxerrp JSObject) (evalerrp JSObject)
   (urierrp JSObject) (aggerrp JSObject) (nump JSObject) (boolp JSObject) (strp JSObject) (symp JSObject) (bigintp JSObject) (promp JSObject)
   (asynciterp JSObject) (mapp JSObject) (setp JSObject) (weakmapp JSObject) (weaksetp JSObject) (weakrefp JSObject) (finregp JSObject) (dsp JSObject)
