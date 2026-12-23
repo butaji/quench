@@ -20,7 +20,7 @@
 (define (install-number g)
   (let ((N (ctor g (quote Number) 1 (number-proto) (fn (this args nt) (number-ctor args nt)))))
     (begin
-      (def-builtins (now-slot (R-NUMP)) (number-proto-rows))
+      (def-builtins (%load (cur-realm) (R-NUMP)) (number-proto-rows))
       (def-builtins N (number-static-rows))
       (def-consts N (number-consts))
       (def-data N (quote parseFloat) (js-get g (quote parseFloat)) 5)

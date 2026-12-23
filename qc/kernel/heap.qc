@@ -110,7 +110,8 @@
                (lp (gc-at S-LIVE))
                (lv (%poke lp (%add (%word lp) (%add n 8))))
                (k (%and h 255)))
-           (if (%lt K-SCANNED-MAX k) (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top) top)
+           (if (%lt K-SCANNED-MAX k) (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top)
+                   (if (%eq k K-KONT) (gc-words (%word (%add a 8)) (%sub (%word (%add a 16)) 8) top lo (gc-st S-FRONTIER) lines e) top))
                (if (%eq n 0) top (let ((p (%poke top a))) (%add top 8)))))))
 (gc-lines (fn (l last e) (if (%le l last) (let ((m (%poke8 l e))) (gc-lines (%add l 1) last e)) 0)))
 (gc-drain
