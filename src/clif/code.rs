@@ -236,14 +236,15 @@ impl Unit {
     pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>) -> Unit {
         Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), ops: Vec::new(), keep }
     }
+    pub fn keeps(&self) -> bool { self.keep.is_some() }
     /// The file that keeps the body of a function with this text, if this unit keeps bodies.
-    fn file(&self, text: &str) -> Option<std::path::PathBuf> {
+    fn file(&self, text: Option<&str>) -> Option<std::path::PathBuf> {
         let dir = self.keep.as_ref()?;
         let key = (text, std::env::current_exe().and_then(std::fs::metadata).and_then(|m| m.modified()).ok());
         Some(dir.join(format!("{:016x}", std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), key))))
     }
     /// Takes the body kept for function ID, if one was compiled before; else its function is still to be built, and kept in FILE.
-    pub fn kept(&mut self, id: FuncId, text: &str) -> Option<Built> {
+    pub fn kept(&mut self, id: FuncId, text: Option<&str>) -> Option<Built> {
         let file = self.file(text);
         self.bodies[id as usize] = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| Body::read(&b));
         self.bodies[id as usize].is_none().then_some(Built { id, func: Function::new(), file })
