@@ -1,7 +1,7 @@
 (define VR-SIZE 600)
 (define VR-MOST 2)
 (define (versions st known s t)
-  (let* ((ds (lsn-all (loops-seen t))) (want (fold (fn (d m) (names-put m (%car d) 1)) (quote ()) ds)))
+  (let* ((ds (loops-in t)) (want (fold (fn (d m) (names-put m (%car d) 1)) (quote ()) ds)))
     (%cdr (fold (fn (d mt) (vr-turn st known s want (%car d) (cadr d) mt)) (%cons (vr-lambdas want t (quote ())) t) ds))))
 (define (vr-turn st known s want f e mt)
   (let* ((found (names-get (%car mt) f)) (t (vr-loop st known s f (if (%eq (occ f (caddr e)) 0) (if (pair? found) (%cdr found) e) e) (%cdr mt))))
@@ -198,7 +198,7 @@
       t))
 
 (define (counted s t)
-  (let* ((ds (lsn-all (loops-seen t))) (defs (fold (fn (d m) (names-put m (%car d) (cadr d))) (quote ()) ds))) (fold (fn (d t2) (ct-loop s defs (%car d) (cadr d) t2)) t ds)))
+  (let* ((ds (loops-in t)) (defs (fold (fn (d m) (names-put m (%car d) (cadr d))) (quote ()) ds))) (fold (fn (d t2) (ct-loop s defs (%car d) (cadr d) t2)) t ds)))
 (define (ct-loop s defs f e t)
   (let* ((facts (sn-facts s)) (ps (cadr e)) (steps (rd-steps facts ps (rd-calls f (caddr e) (quote ()) (quote ())))) (n (rd-rounds facts ps steps)))
     (if (rd-helps? facts ps steps n)

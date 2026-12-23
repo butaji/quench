@@ -426,7 +426,7 @@
   (let ((fv (atom-val cx f)))
     (if (%eq? (direct-code cx f (len es)) (name-at cx LOOP-NAME))
         (let ((as (end-args cx fv es (%load cx LOOP-FLAGS))))
-          (begin (if (%eq (num-at cx LOOP-FRAMED) 1) (frame-renew! cx es) (frame-leave! cx)) (emit! cx (list (quote jump) (%cons (name-at cx LOOP-HEAD) (%cons fv as))))))
+          (begin (if (%eq (num-at cx LOOP-FRAMED) 1) (frame-renew! cx es) (frame-leave! cx)) (emit! cx (list (quote jump) (%cons (name-at cx LOOP-HEAD) (%cons (name-at cx CUR-SELF) as))))))
         (let ((as (end-args cx fv es (quote ()))))
           (let ((code (call-code cx f fv (len as))))
             (begin (frame-leave! cx) (at! cx (quote call))

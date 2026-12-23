@@ -52,7 +52,7 @@
 (define (sn-escaped s f) (let ((ps (sn-params s f))) (sn-given s f ps (map (fn (p) SN-ANY) ps))))
 (define (sn-asked s f) (sn-state (sn-facts s) (sn-old s) (sn-defs s) (names-put (sn-asks s) f (%cons (sn-by s) (names-or (sn-asks s) f (quote ())))) (sn-by s) (sn-live s) (sn-todo s)))
 
-(define (inert-op? h) (case h ((%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %eq? %null? %kind %len %flt %fle %feq %fadd %fsub %fmul %fdiv %fsqrt %i2f %f2i %car %cdr %cons %alloc %symbyte %byte-len) #t) (else #f)))
+(define (inert-op? h) (case h ((%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %eq? %null? %kind %len %flt %fle %feq %fadd %fsub %fmul %fdiv %fsqrt %ffloor %i2f %f2i %car %cdr %cons %alloc %symbyte %byte-len) #t) (else #f)))
 (define (kn-fetch? r) (if (pair? r) (reads-slot? (%car r)) #f))
 (define KN-AGE (quote %age))
 (define (kn-on env) (names-put env KN-AGE (sn-span 1 0 0)))
