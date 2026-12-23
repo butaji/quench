@@ -463,7 +463,7 @@
   (begin (%store (%load cx COUNTS) SLOTTED (tab-new n)) (%store (%load cx COUNTS) LIVE (tab-new n)) (%store (%load cx COUNTS) DROPPED (tab-new 64)) (%store cx DEATHS (tab-new 64)) (%store (%load cx NUMS) PAUSES 1) 0))
 (sig prep (-> (PCx Expr) Expr))
 (define (prep cx e)
-  (let ((u (gsub cx (expr-of (handed-over cx (printer-form (anf-tail cx (beta e)))) printer-op?) 1))) (begin (tiny-fns! cx u) (inline cx u 0))))
+  (let ((u (pairs-apart cx (gsub cx (expr-of (handed-over cx (printer-form (anf-tail cx (beta e)))) printer-op?) 1)))) (begin (tiny-fns! cx u) (inline cx u 0))))
 (sig print-init! (-> (PCx Expr) int))
 (define (print-init! cx t)
   (begin (facts! (ints-of (printer-form t) (if (num-at cx OPEN) #t #f)))
