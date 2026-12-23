@@ -24,7 +24,7 @@
     ((RxSeq xs) (ReSeq (map uni-bind xs)))
     ((RxAlt a b) (ReAlt (uni-bind a) (uni-bind b)))
     ((RxChr c) (ReChr c))
-    ((RxRep a lo hi greedy) (ReRep (uni-bind a) lo hi greedy (quote ())))
+    ((RxRep a lo hi greedy) (let ((b (uni-bind a))) (ReRep b lo hi greedy (re-rep-ids b) (quote ()))))
     ((RxGroup n b) (ReGroup n (uni-bind b)))
     ((RxAhead neg b) (ReAhead neg (uni-bind b)))
     ((RxBehind neg b) (ReBehind neg (uni-bind b)))
