@@ -28,11 +28,11 @@ All three pass as laws today (`qx check law`). Done means **typed Jones optimal*
 
 | Front end | Proven | Slack |
 | --- | --- | --- |
-| QC (`mix` of the self-interpreter `eval.qc`) | 8 of 8 | none: Jones's own criterion |
-| Lua | 8 of 8 | none for calls; for loops 8 for each 16,384 of the twin's cost (the collector's safepoint every 4096 passes) |
-| JavaScript | 8 of 8 | none |
+| QC (`mix` of the self-interpreter `eval.qc`) | 16 of 16 | none: Jones's own criterion |
+| Lua | 16 of 16 | none for calls; for loops 8 for each 16,384 of the twin's cost (the collector's safepoint every 4096 passes) |
+| JavaScript | 16 of 16 | none |
 
-The programs are those of `qc/qx/check/jones/` and `qc/qx/check/proof/`: calls, mutual and nested recursion, and loops over one and two values. There are two rules, the same for all front ends: two programs in step (`in_step`), and a counted loop with safepoints (`counted`).
+The programs are those of `qc/qx/check/jones/` and `qc/qx/check/proof/`: calls with up to three arguments, mutual and nested recursion, helpers, and loops over one, two and three values, one inside the other included. There are two rules, the same for all front ends. In the first (`in_step`) the residual and the twin run in step; a call of the twin may be opened where the residual has it in place, and a loop may test before the pass or after it. The second (`counted`) is a counted loop with safepoints.
 
 **The twin of a JavaScript program is read over doubles.** Doubles are the only numbers JavaScript has, so `n` in the source is a double, and the twin's `%add`, `%le` and `2` become `%fadd`, `%fle` and `2.0`. It is not a proof against the twin on 64-bit integers, which is another program: it gives other answers past 2^53. QC and Lua are compared with the twin as it is written.
 

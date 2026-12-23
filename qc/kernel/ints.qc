@@ -38,7 +38,7 @@
   (let* ((at (marked (map (fn (p) (%car p)) left))) (next (over (fn (p acc) (if (all-marked? at (%cdr p)) (%cons p acc) acc)) (quote ()) left)))
     (if (%eq (len-from next 0) (len-from left 0)) at (settled-marks next))))
 (define (marked? at x) (-> (Marks sym) truth) (%eq (mark-of at x 0) 1))
-(define (all-marked? at xs) (-> (Marks (seq sym)) truth) (if (%null? xs) #t (if (marked? at (%car xs)) (all-marked? at (%cdr xs)) #f)))
+(define (all-marked? at xs) (-> (Marks (seq sym)) truth) (all? (fn (x) (marked? at x)) xs))
 (define (fns-in t acc) (-> (data (seq FnAt)) (seq FnAt))
   (cond ((atom? t) acc) ((%eq? (%car t) (quote quote)) acc)
         ((%eq? (%car t) (quote let)) (fns-in (kid t 2) (over (fn (b out) (fns-in (kid b 1) (if (%eq? (kid (kid b 1) 0) (quote fn)) (over (fn (x more) (%cons (FnAt x (names-of (all-kids (kid (kid b 1) 1))) (kid (kid b 1) 2)) more)) out (one-name (kid b 0))) out))) acc (all-kids (kid t 1)))))
