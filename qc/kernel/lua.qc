@@ -293,7 +293,7 @@
   (let ((o (operand of sc)) (d (site-at line of sc)))
     (match key
       ((Str t)
-       (if (runs-once? (entries sc) 0) (field-once (as-reader o) (const-str t sc) d)
+       (if (runs-once? (entries sc)) (field-once (as-reader o) (const-str t sc) d)
            (let ((k (const-str t sc)) (c (site-cache line t sc)) (seen (seen-at line t sc)))
              (if (%null? seen)
                  (match o
