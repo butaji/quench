@@ -62,6 +62,28 @@ extern "C" fn kq_box64(i: i64) -> u64 {
     w
 }
 
+/// A box that is a function's result: what the caller holds is in its frame, so this one may collect.
+extern "C" fn kq_box_last(i: i64) -> u64 { second_kept(|| retry(|m| m.mk_int(i)).0) }
+
+/// A function that made boxes where it could not collect does so at its exit, when the heap is due.
+extern "C" fn kq_settle() -> u64 {
+    let st = |s: usize| mem().st(s).payload();
+    if st(super::mem::S_QUIET) + st(super::mem::S_IN_REFILL) == 0 { second_kept(|| { refill(16); 0 }) } else { 0 }
+}
+
+/// Runs F with the second half of a result, which a finalizer could overwrite, held among the roots.
+fn second_kept(f: impl FnOnce() -> u64) -> u64 {
+    let (top, slot) = (mem().st(super::mem::S_REGS_TOP), super::mem::S_SECOND);
+    unsafe { *(top.payload() as *mut u64) = mem().st(slot).0 };
+    mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
+    let r = f();
+    mem().set_st(slot, W(unsafe { *(top.payload() as *const u64) }));
+    mem().set_st(super::mem::S_REGS_TOP, top);
+    r
+}
+
+fn refill(bytes: u64) { apply1(mem().st(super::mem::S_REFILL).0, W::uint(bytes).0); }
+
 fn datum(a: u64) -> W {
     W(unsafe { *(a as *const u64) })
 }
@@ -76,9 +98,7 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
             Ok(w) => return w,
             Err(Fault::Error(e)) => die(&e),
             Err(Fault::Refill(bytes)) => {
-                let refill = mem().st(super::mem::S_REFILL);
-                let apply: extern "C" fn(u64, u64) -> u64 = unsafe { std::mem::transmute(APPLY1.get()) };
-                apply(refill.0, W::uint(bytes).0);
+                refill(bytes);
                 if mem().st(super::mem::S_IN_REFILL).payload() != 0 {
                     die(&fault_text(9, W::NIL));
                 }
@@ -97,11 +117,13 @@ fn op(name: u64, args: &[u64]) -> u64 {
 extern "C" fn kq_op(name: u64, a: u64, b: u64, c: u64) -> u64 { op(name, &[a, b, c]) }
 extern "C" fn kq_seg_suspend(g: u64) -> u64 { retry(|m| seg_suspend(m, W(g))).0 }
 
-fn shims() -> [(&'static str, usize); 10] {
+fn shims() -> [(&'static str, usize); 12] {
     [
         ("kq_fault", kq_fault as *const () as usize),
         ("kq_unbox64", kq_unbox64 as *const () as usize),
         ("kq_box64", kq_box64 as *const () as usize),
+        ("kq_box_last", kq_box_last as *const () as usize),
+        ("kq_settle", kq_settle as *const () as usize),
         ("kq_alloc", kq_alloc as *const () as usize),
         ("kq_op0", kq_op as *const () as usize),
         ("kq_op1", kq_op as *const () as usize),

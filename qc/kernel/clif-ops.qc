@@ -375,5 +375,6 @@
     ((kq.hash) (fn (ps a b c) (hash-body cx ps a)))
     ((kq.unbox) (host-body cx (quote kq_unbox64)))
     ((kq.box) (host-body cx (quote kq_box64)))
+    ((kq.box-last) (host-body cx (quote kq_box_last)))
     ((kq.refill) (host-body cx (quote kq_alloc)))
-    (else (fault-body cx code))))
+    (else (if (%eq code SETTLES) (fn (ps a b c) (settle-body cx ps)) (fault-body cx code)))))

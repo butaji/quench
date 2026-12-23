@@ -68,7 +68,7 @@
         ((%eq? d #f) (H h 24))
         ((%eq? (%kind d) (quote float)) (H (H h 26) (%fbits d)))
         (else (H (H h 25) (%hash d)))))
-(define (fact-key cx x) (%add (%mul 2 (int-level (%load cx FACTS) x)) (if (quiet? (%load cx FACTS) x) 1 0)))
+(define (fact-key cx x) (%add (%mul 4 (int-level (%load cx FACTS) x)) (%add (if (quiet? (%load cx FACTS) x) 2 0) (if (owing? (%load cx FACTS) x) 1 0))))
 (define (iface cx g)
   (let ((e (tab-get (%load cx GTAB) g)) (f (tab-get (%load cx GFN) g)) (j (tab-get (%load cx UNPRINTED) g)))
     (list g (if e (match (%cdr e) ((FnGlobal h) h) ((SlotGlobal _ p) (if (%eq p 1) (quote %pair) (quote %slot))) ((ConstGlobal v) (list (quote quote) v))) 0)

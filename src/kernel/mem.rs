@@ -63,6 +63,7 @@ pub const S_GCS: usize = layout("S-GCS") as usize;
 pub const S_IN_REFILL: usize = layout("S-IN-REFILL") as usize;
 pub const S_QUIET: usize = layout("S-QUIET") as usize;
 pub const S_OVERFLOW: usize = layout("S-OVERFLOW") as usize;
+pub const S_SECOND: usize = layout("S-SECOND") as usize;
 pub const S_ALLOCATED: usize = layout("S-ALLOCATED") as usize;
 const S_STATICS: usize = layout("S-STATICS") as usize;
 pub(super) const STATE_WORDS: usize = layout("STATE-WORDS") as usize;
