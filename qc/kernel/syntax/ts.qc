@@ -184,7 +184,7 @@
     ((const) (enum-decl cx (nx (nx t))))
     (else (case (tword t)
             ((type) (let* ((u (nx (nx t))) (z (ty (want (type-params-in cx u) (quote =))))) (%cons (shape-in u z (quote ()) (quote ())) (semi z))))
-            ((interface) (let* ((u (to-brace (nx (nx t)))) (z (balanced u))) (%cons (shape-in u z (quote ()) (quote ())) z)))
+            ((interface) (let* ((p (type-params-in cx (nx (nx t)))) (u (to-brace (if (tk? p (quote extends)) (ty-heirs (nx p)) p))) (z (balanced u))) (%cons (shape-in u z (quote ()) (quote ())) z)))
             ((declare) (erased (skip-if (declared (nx t)) SEMI)))
             ((abstract) (class-decl cx (nx t)))
             (else (js-error "TypeScript namespaces are not supported"))))))

@@ -5,6 +5,7 @@
 (define (js-seq a b) (if (if (int? a) (int? b) (if (num? b) #f (atom? b))) (%eq? a b) (js-seq-any a b)))
 (define (js-seq-any a b)
   (cond ((num? b) (same-value-num b a))
+        ((if (%eq? (%kind a) (quote sym)) (%eq? (%kind b) (quote sym)) #f) (%eq? a b))
         ((atom? b) (%eq? a b))
         ((obj? a) (%eq? a b))
         ((big? a) (big-same a b))

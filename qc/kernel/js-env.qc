@@ -127,5 +127,6 @@
       ((1) (fn (env) (env-get (env-out env) i)))
       ((2) (fn (env) (env-get (env-out (env-out env)) i)))
       ((3) (fn (env) (env-get (env-out (env-out (env-out env))) i)))
+      ((4) (fn (env) (env-get (env-out (env-out (env-out (env-out env)))) i)))
       (else (fn (env) (env-get (env-up env h) i))))))
 (define (module-item? x) (-> (ScopeItem) bool) (match x ((InModule _) #t) (else #f)))

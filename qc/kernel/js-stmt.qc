@@ -99,7 +99,7 @@
               ((var-in-with? kind target sc) (let ((rb (cx-ref-base (name-of target) sc)) (rp (ref-put (name-of target) sc)) (v (cx-named init (name-of target) sc)))
                                                (fn (env) (let* ((b (rb env)) (x (v env))) (begin (rp env b x) (rest env))))))
               (else (let ((s (cx-bind target sc)) (v (if (str-node? target) (cx-named init (public-name target) sc) (cx init sc))))
-                      (fn (env) (begin (s env (v env)) (rest env)))))))))
+                      (if (%eq? rest END) (fn (env) (begin (s env (v env)) NORMAL)) (fn (env) (begin (s env (v env)) (rest env))))))))))
 (define (var-in-with? kind target sc)
   (if (if (str-node? target) (%eq? kind (quote var)) #f) (ref-with? (resolve (name-of target) sc)) #f))
 (define (cs-labeled s sc labels)
