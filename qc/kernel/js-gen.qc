@@ -84,6 +84,8 @@
       (iter-all (iterator-by v m))))
 (define (iter-all rec) (let ((x (iter-step rec #f))) (if (%eq? x DONE) (quote ()) (%cons x (iter-all rec)))))
 (define (two-slots a b) (let ((s (%alloc 2))) (begin (slot-put s 0 a) (slot-put s 1 b) s)))
+(define (slots-list vs)
+  (let* ((s (%alloc (len vs))) (go (fn (i xs) (if (%null? xs) s (begin (slot-put s i (%car xs)) (go (%add i 1) (%cdr xs))))))) (go 0 vs)))
 (define (iter-result v done)
   (let* ((r (cur-realm)) (o (plain-object-in r)))
     (begin (obj-slots-put o (two-slots v done)) (obj-shape-put o (%load (%load r (R-RESULT)) T-SHAPE)) o)))

@@ -34,7 +34,7 @@
 (data CgSeen (CgSeen (names (seq (pair int sym))) (own (seq (pair int int))) (calls (seq (pair int int))) (at (seq (pair int int))) (vias (seq (pair int (pair int int)))) (raws (seq (pair int int)))))
 (define (cg-file cg m)
   (let* ((text (read-text cg)) (ls (lines-of text)) (k (+ 1 (max-id ls 0))) (j (%find text "summary: " 0)))
-    (begin (%sys-remove cg)
+    (begin (file-remove cg)
            (match (cg-walk ls (CgSeen (quote ()) (quote ()) (quote ()) (quote ()) (quote ()) (quote ())) 0 0 #f 0 m)
              ((CgSeen names own calls at vias raws)
               (let ((nt (tbl-of names)) (rt (tbl-of raws)))

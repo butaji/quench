@@ -23,7 +23,7 @@
          (imgs (map (fn (n) (%cons n (%sys-mtime (%symcat dir n)))) (keep (fn (n) (ends? ".img" n)) names)))
          (sorted (msort (fn (a b) (newer-first? kind-of a b)) imgs))
          (gone (tbl-set-of (old-images kind-of kept sorted "" 0 (- now (TRIM-AGE))))))
-    (each (fn (n) (if (tbl-has? gone (img-base n)) (%sys-remove (%symcat dir n)) #f)) names)))
+    (each (fn (n) (if (tbl-has? gone (img-base n)) (file-remove (%symcat dir n)) #f)) names)))
 (define (newer-first? kind-of a b)
   (let ((ka (kind-of (%car a))) (kb (kind-of (%car b))))
     (if (%eq? ka kb) (not (< (%cdr a) (%cdr b))) (text<? ka kb))))

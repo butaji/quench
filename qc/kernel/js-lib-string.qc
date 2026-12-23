@@ -304,11 +304,8 @@
         (sp-case-go rest (%cons c before) upper? (sp-case-emit c rest before upper? acc)))))
 (define (sp-case-text s upper?)
   (str-of-cps (rev-onto (sp-case-go (rev-onto (sp-cps-of s 0 (quote ())) (quote ())) (quote ()) upper? (quote ())) (quote ()))))
-(define (sp-ascii-case b lo hi d) (if (< b lo) b (if (< hi b) b (+ b d))))
-(define (sp-ascii-text s i acc lo hi d)
-  (if (< i 0) (%symbytes acc) (sp-ascii-text s (- i 1) (%cons (sp-ascii-case (%symbyte s i) lo hi d) acc) lo hi d)))
-(define (sp-upper s) (if (= (str-ascii? s) 1) (sp-ascii-text s (- (%byte-len s) 1) (quote ()) 97 122 -32) (sp-case-text s #t)))
-(define (sp-lower s) (if (= (str-ascii? s) 1) (sp-ascii-text s (- (%byte-len s) 1) (quote ()) 65 90 32) (sp-case-text s #f)))
+(define (sp-upper s) (if (= (str-ascii? s) 1) (tupper s) (sp-case-text s #t)))
+(define (sp-lower s) (if (= (str-ascii? s) 1) (tlower s) (sp-case-text s #f)))
 
 (define (sp-match-all realm o re)
   (begin (sp-check-global re) (sp-by-protocol realm (coercible o) re SYM-MATCHALL "g")))

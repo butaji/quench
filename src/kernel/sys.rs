@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -153,7 +153,6 @@ pub fn asked(m: &Mem, a: &[W]) -> Result<W, Fault> {
 }
 
 pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    use std::io::Write;
     let _ = if m.int(a[0]) == Some(2) { std::io::stderr().write_all(&bytes(m, a[1])) } else { std::io::stdout().write_all(&bytes(m, a[1])) };
     Ok(W::ZERO)
 }
@@ -167,6 +166,13 @@ pub fn load(m: &Mem, a: &[W]) -> Result<W, Fault> {
     Ok(yes(r.is_ok()))
 }
 
-pub fn lock(_: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::File::create(arg(a, 0)).and_then(|f| { f.lock()?; std::mem::forget(f); Ok(()) }).is_ok())) }
+/// Calls the C function that A names with up to six ints and strings (each the address of its bytes); an error is minus its errno.
+pub fn c(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    macro_rules! table { ($($f:ident)*) => { match arg(a, 0).as_str() { $(stringify!($f) => libc::$f as *const (),)* n => return Err(format!("no C function {n}").into()) } } }
+    let f = table!(unlink rename chdir creat flock socket setsockopt fcntl bind listen getsockname accept getpeername poll recv send close);
+    let v: [i64; 6] = std::array::from_fn({ let xs = items(a[1]); move |i| xs.get(i).map_or(0, |&w| m.int(w).unwrap_or_else(|| mem::str_bytes(w).as_ptr() as i64)) });
+    let r = unsafe { std::mem::transmute::<*const (), extern "C" fn(i64, i64, i64, i64, i64, i64) -> i32>(f)(v[0], v[1], v[2], v[3], v[4], v[5]) };
+    m.mk_int(if r == -1 { -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(1)) } else { r.into() })
+}
 
 pub fn save(m: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::write(arg(a, 1), kept(slot(m, a[0], "%sys-save")?)).is_ok())) }

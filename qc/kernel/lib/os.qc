@@ -1,0 +1,6 @@
+(define (c-text s) (%symcat s (%symbytes (quote (0)))))
+(define (c-done? n) (if (%lt n 0) #f #t))
+(define (file-remove p) (c-done? (%sys-c "unlink" (list (c-text p)))))
+(define (file-rename from to) (c-done? (%sys-c "rename" (list (c-text from) (c-text to)))))
+(define (enter-dir p) (c-done? (%sys-c "chdir" (list (c-text p)))))
+(define (file-lock p) (c-done? (%sys-c "flock" (list (%sys-c "creat" (list (c-text p) 420)) 2))))

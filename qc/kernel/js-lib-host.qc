@@ -1,6 +1,8 @@
 (define (install-host r g)
   (begin (def-data g (quote console) (host-console r) 5)
          (def-data g (quote performance) (host-performance r) 5)
+         (install-timers r g)
+         (def-method g (quote require) (native-in r (quote require) 1 (fn (this args nt) (host-module r (arg-str args)))))
          g))
 (define (host-console r)
   (let ((C (plain-object-in r)))
