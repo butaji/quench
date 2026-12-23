@@ -261,7 +261,7 @@
   (cond ((%eq? (tag t) (quote Member))
          (if (%eq? (kid t 3) 2) (cx-private-rmw t sc combine post)
              (if (%eq? (tag (kid t 1)) (quote Super)) (cx-super-rmw t sc combine post)
-                 (let ((o (cx (kid t 1) sc)) (k (member-key t sc)) (g (member-get-key t)) (p (member-put-key t (strict? sc))))
+                 (let ((o (cx (kid t 1) sc)) (k (member-key t sc)) (g (member-get t)) (p (member-put t (strict? sc))))
                    (fn (env) (let* ((ov (o env)) (kv (k env)) (oc (coercible ov)) (kk (to-key kv)) (old (g oc kk)) (new (combine old env)))
                                (begin (p ov kk (%car new)) (if post (%cdr new) (%car new)))))))))
         ((%eq? (tag t) (quote Ident))
