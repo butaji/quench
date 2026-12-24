@@ -118,7 +118,7 @@
       (let* ((r (met-each heat (%cdr ts) ns)) (h (met-tree heat (%car ts) (%cdr r)))) (%cons (%cons (%car h) (%car r)) (%cdr h)))
       (%cons ts ns)))
 (define (met-tree heat t ns) (-> (Heat Tree (seq SiteNote)) (pair Tree (seq SiteNote)))
-  (if (not (pair? t)) (%cons t ns)
+  (if (if (pair? t) (%null? ns) #t) (%cons t ns)
       (case (%car t)
         ((str FuncExpr FuncDecl Arrow ClassExpr ClassDecl Class) (%cons t ns))
         ((Member) (if (%eq? (kid t 3) 0) (met-member heat t (noted-as (member-name t) ns (quote ())) ns) (met-each heat t ns)))

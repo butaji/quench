@@ -191,7 +191,7 @@
 (define (new-entry k v fl) (-> (JSKey JSValue int) Entry) (entry-of k v fl 0 (quote ())))
 (define (new-accessor k g s fl) (entry-of k (quote ()) fl 0 (getset g s)))
 (define (accessor? e) (-> (Entry) Truth) (not (%null? (%load e 4))))
-(define (has-flag? e f) (-> (Entry int) Truth) (%eq? (%and (%load e 2) f) f))
+(define (has-flag? e f) (-> (Entry int) Truth) (%eq (%and (%load e 2) f) f))
 (define (getset g s) (let ((b (%alloc 2))) (%store b 0 g) (%store b 1 s) b))
 (define (mark-index o k) (if (int? k) (obj-flags-put o (%or (%load o 6) 4)) 0))
 (define (chain-has-index? p)

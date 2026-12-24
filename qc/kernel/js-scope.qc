@@ -91,7 +91,7 @@
       ((0) (fn (env v) (env-put env i v)))
       ((1) (fn (env v) (env-put (env-out env) i v)))
       (else (fn (env v) (env-put (env-up env h) i v))))))
-(define (entry-writable? e strict) (if (has-flag? e 1) #t (if strict (throw-type (quote readonly)) #f)))
+(define (entry-writable? e strict) (if (%eq (%and (%load e 2) 1) 1) #t (if strict (throw-type (quote readonly)) #f)))
 (define (cx-ref-base name sc) (-> (sym Scope) (-> (Env) JSValue))
   (let ((r (resolve name sc)))
     (cond ((ref-with? r)
