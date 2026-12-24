@@ -85,9 +85,9 @@
    (let ((l (if (%eq (gc-st S-SLIT) 1) (gc-slit from le (gc-lines-full (gc-st S-EPOCH))) (gc-hole from))))
      (if (%lt l le)
          (let ((most (%add l (%shr (gc-up (gc-larger n (gc-larger GROW-BYTES (%sub (gc-st S-BUDGET) (gc-st S-SPENT)))) LINE-BYTES) LINE-SHIFT)))
-               (e (gc-free-end (%add l 1) (gc-smaller most le))) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
-           (if (%le n (if (%eq e le) (gc-tail room) room)) (gc-take a (%add a room))
-               (if (%eq e le) (gc-grow (%add n (%sub room (gc-tail room))) a)
+               (e (gc-free-end (%add l 1) (gc-smaller most le))) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)) (given (if (%eq e le) (gc-tail room) room)))
+           (if (%le n given) (gc-take a (%add a room))
+               (if (%eq e le) (gc-grow (%add n (%sub room given)) a)
                    (let ((s (gc-set S-SCAN a)) (b (%add ls (%shr (%sub (gc-st S-BIG) lo) LINE-SHIFT)))) (gc-find-big n (if (%lt b e) e b) lo ls le)))))
          (gc-end n lo ls le)))))
 ;; A gap under six lines at the frontier looks long, as the lines behind it are free: it is given out only together with new room,
