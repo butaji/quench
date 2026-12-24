@@ -23,7 +23,7 @@ impl Executable {
 }
 
 /// # Safety
-/// `arena` must own a writable, trusted code image produced by `emit` with as many `hosts`, and no thread may
+/// `arena` must own a writable, trusted code image produced by `emit` with as many `hosts` and one more stub, and no thread may
 /// execute the code before this returns.
 pub unsafe fn start(arena: Arena, hosts: impl Iterator<Item = usize>) -> R<Executable> {
     let base = arena.base();

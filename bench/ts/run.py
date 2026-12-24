@@ -1,27 +1,31 @@
 #!/usr/bin/env python3
-"""Quench against Bun and Node on the TypeScript apps: python3 run.py [-n RUNS] [APP...]
+"""Quench against Bun and Node on the TypeScript apps: python3 run.py [--aot] [-n RUNS] [APP...]
 
 startup      wall time of `APP --help`: start, load and compile the app, print one line
-memory       peak resident memory while the app does its job
+memory       peak resident memory while the app does its job, added up over every process it starts
 performance  wall time of the whole job, from exec to exit
 Each cell is the median over RUNS; the runtimes take turns, so a slow moment of the machine hits all of them.
+--aot measures what `quench aot` makes of each app, compiled before the clock starts, in place of quench.
 Goal, against the better of Bun and Node on each row: startup x0.75, memory x0.25, performance x2.0 (half the time).
 """
-import glob, os, statistics, subprocess, sys, tempfile
+import atexit, glob, os, shutil, statistics, subprocess, sys, tempfile
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-args = sys.argv[1:]; runs = int(args[1]) if args[:1] == ["-n"] else 15; want = args[2:] if args[:1] == ["-n"] else args
-quench = os.path.abspath(os.environ.get("QUENCH", "../../target/quench")); tmp = tempfile.mkdtemp(); launch = f"{tmp}/launch"
+args = sys.argv[1:]; aot = args[:1] == ["--aot"]; args = args[aot:]; runs = int(args[1]) if args[:1] == ["-n"] else 15; want = args[2:] if args[:1] == ["-n"] else args
+quench = os.path.abspath(os.environ.get("QUENCH", "../../target/quench")); tmp = tempfile.mkdtemp(); launch = f"{tmp}/launch"; atexit.register(shutil.rmtree, tmp)
 subprocess.run(["cc", "-O2", "-static", "-o", launch, "launch.c"], check=True)
 real = lambda n: os.path.realpath(subprocess.run(["which", n], capture_output=True, text=True).stdout.strip())
 bun, node = real("bun"), real("node")
 apps = [a for a in sorted(glob.glob("apps/*.ts")) if not want or any(w in a for w in want)]
 GOALS = dict(startup=0.75, memory=0.25, performance=0.5)
 
+def compiled(app):
+    out = f"{tmp}/app"; subprocess.run([quench, "aot", app, out], check=True); return out
+
 def commands(app):
     src = open(app).read()
     # Node strips types only; enums and parameter properties need its transform flag, and only those apps get it.
     transform = "enum " in src or any(f"{w} readonly " in src or f"({w} " in src or f", {w} " in src for w in ("private", "public", "protected", "(readonly")) or "(readonly " in src
-    return dict(quench=[quench, app], bun=[bun, app], node=[node] + (["--experimental-transform-types"] if transform else []) + [app])
+    return dict(quench=[compiled(app)] if aot else [quench, app], bun=[bun, app], node=[node] + (["--experimental-transform-types"] if transform else []) + [app])
 
 def once(cmd, tag, n=1):
     out = f"{tmp}/{tag}"

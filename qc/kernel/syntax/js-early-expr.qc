@@ -36,8 +36,8 @@
     ((BinaryChain seed steps) (begin (ee-expr seed cx) (ee-steps steps cx)))
     ((ImportExpr from options _ _) (begin (ee-expr from cx) (ee-expr-opt options cx)))
     ((PrivStr name) (ee-priv name cx))
-    ((Arrow params body expr async _) (ee-arrow params body expr async cx))
-    ((FuncExpr name params body gen async _ m) (ee-fexpr name params body gen async m cx))
+    ((Arrow params body expr async _ _) (ee-arrow params body expr async cx))
+    ((FuncExpr name params body gen async _ m _) (ee-fexpr name params body gen async m cx))
     ((Class _ _ _ _ _ _) (ee-class x cx))
     ((Object props paren) (if (%lt 1 (ee-props props cx 0)) (js-error (quote Duplicate-__proto__-property)) 0))
     ((Super) (js-error (quote Super-not-followed-by-call-or-member)))
@@ -149,9 +149,17 @@
   (ee-fn-core name params body gen async 0 m 0 cx (if m 1 0) 0))
 (define (ee-arrow params body expr async cx)
   (ee-fn-core (quote ()) params body 0 async 1 0 expr cx (ee-super-prop cx) (ee-super-call cx)))
+(define WAIT-LEAST 128)
+(define (waiting cx at end body name params gen async arrow method) (-> (int int Token (seq Stmt) (or nil Word) (seq Target) int int int int) (seq Stmt))
+  (if (if (%and cx (CAN-WAIT)) (let ((size (%sub (tstart end) at))) (if (%lt WAIT-LEAST size) (%lt size WAIT-MOST) #f)) #f)
+      (let ((facts (cx-bits (nodes-facts body) OF-STRICT (ee-use-strict? body))))
+        (if (%lt 0 (%and facts (%or OF-LATER (%or OF-EVAL (%or OF-CLASS (if arrow (%or OF-ARGUMENTS OF-HOME) 0)))))) body
+            (begin (ee-fn-core name params body gen async arrow method 0 (Early (strict-in? cx) 1 0 0 0 (quote ()) (quote ()) 0 0 0 0 0 (if (module? cx) 1 0) (quote ())) (if method 1 0) 0)
+                   (list (Later (src-text (tsrc end)) (cx-bits (cx-off cx (SEES-CALLERS)) (AS-SCRIPT) (script-src? (tsrc end))) at
+                                (if (%and cx (SEES-CALLERS)) (if (%eq? (callers-in body) 1) (%or facts OF-CALLERS) facts) facts) (nm-names (used-in body (quote ())) (quote ()))))))) body))
 (define (ee-method f cx sc)
   (match f
-    ((FuncExpr name params body gen async _ _) (ee-fn-core name params body gen async 0 1 0 cx 1 sc))
+    ((FuncExpr name params body gen async _ _ _) (ee-fn-core name params body gen async 0 1 0 cx 1 sc))
     (else 0)))
 (define (ee-field-cx cx) (Early 1 1 1 0 1 (ee-privs cx) (quote ()) 0 0 0 0 0 (ee-in-module cx) (quote ())))
 (define (ee-static-block body cx)
@@ -159,8 +167,8 @@
     (ee-each ee-stmt body scx)))
 (define (ee-member-def m cx)
   (match m
-    ((StaticBlock _ _ body _ _) (ee-static-block body cx))
-    ((MemberDef kind key value _ kk) (ee-member-value (word-text kind) key value kk cx))))
+    ((StaticBlock _ _ body _ _ _) (ee-static-block body cx))
+    ((MemberDef kind key value _ kk _) (ee-member-value (word-text kind) key value kk cx))))
 (define (ee-member-value kind key value kk cx)
   (cond ((%eq? kind (quote field)) (begin (ee-key key kk cx) (ee-expr-opt value (ee-field-cx cx))))
         (else (begin (ee-key key kk cx) (if (%null? value) 0 (ee-method value cx 0))))))
@@ -197,11 +205,11 @@
 (define (early-strict goal body)
   (match goal
     ((Named name) (if (%eq? name (quote module)) 1 (ee-use-strict? body)))
-    ((InEval ev) (if (eval-strict? ev) 1 (ee-use-strict? body)))))
+    ((InEval ev) (if (eval-strict? ev) 1 (ee-use-strict? body))) (else 0)))
 (define (ee-goal-cx goal strict)
   (match goal
     ((Named name) (Early strict 0 0 0 0 (quote ()) (quote ()) 0 0 0 0 0 (if (%eq? name (quote module)) 1 0) (quote ())))
-    ((InEval ev) (eval-cx ev strict))))
+    ((InEval ev) (eval-cx ev strict)) (else (Early strict 0 0 0 0 (quote ()) (quote ()) 0 0 0 0 0 0 (quote ())))))
 (define (eval-cx ev strict)
   (match ev
     ((Eval _ in-fn sp sc in-field privs _) (Early strict in-fn sp sc in-field (list privs) (quote ()) 0 0 0 0 0 0 (quote ())))))
