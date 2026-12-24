@@ -134,11 +134,12 @@
 (MINORS-MOST 64)
 (DULL-MOST 16)
 (YOUNG-ROOM 2097152)
+(FULL-ROOM 3145728)
 (gc-larger (fn (a b) (if (%lt a b) b a)))
 (gc-smaller (fn (a b) (if (%lt a b) a b)))
 (gc-few (fn (work) (%add (%mul 4 work) SMALL-ROOM)))
 (gc-young-room (fn (kept floor) (gc-larger floor (gc-larger (%shr kept 2) (gc-smaller YOUNG-ROOM (gc-few (%mul kept (gc-st S-PACE))))))))
-(gc-full-room (fn (kept floor) (let ((work (%mul kept (gc-st S-PACE)))) (gc-larger floor (gc-larger work (gc-smaller MIN-BUDGET (gc-few work)))))))
+(gc-full-room (fn (kept floor) (let ((work (%mul kept (gc-st S-PACE)))) (gc-larger floor (gc-larger work (gc-smaller FULL-ROOM (gc-few work)))))))
 ;; Both say whether the next collection is a full one with the room of a full one. That is so for a while, twice as long each time,
 ;; after a young collection that did not pay. Full collections alone trace KEPT per ROOM; young ones trace what is new, once when
 ;; it is young and again in the full collections its growth brings about: they pay when grown / spent < kept / (room + kept).

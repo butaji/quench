@@ -24,7 +24,7 @@
 
 (define (i-rep v) (-> (Ins) Ins) (let ((r (%load v I-REP))) (if (%null? r) v (i-rep r))))
 (define (rep! v x) (-> (Ins Ins) int) (changes v) (begin (if (%eq? v x) 0 (%store v I-REP x)) 0))
-(define (i-num v) (-> (Ins) Ins) (let ((r (%load v I-NUM))) (if (%null? r) v r)))
+(define (i-num v) (-> (Ins) Ins) (or-else (%load v I-NUM) v))
 (define (no-in vs) (-> (Vs) Ins) (no-ins (%load vs VS-F)))
 (define (over? vs a) (-> (Vs int) truth) (%eq (up-to (%load vs VS-IDOM) (%load vs VS-HERE) a) a))
 (define (up-to d k a) (-> (Ints64 int int) int) (if (%lt a k) (up-to d (%load d k) a) k))

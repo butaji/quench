@@ -48,7 +48,6 @@
 (define (say-text! o t i) (-> (OutText sym int) int) (changes o) (if (%lt i (%byte-len t)) (begin (say-byte! o (%symbyte t i)) (say-text! o t (%add i 1))) 0))
 (define (say-hex! o n) (-> (OutText int) int) (changes o)
   (begin (if (%lt 15 n) (say-hex! o (%shr n 4)) 0) (let ((d (%and n 15))) (say-byte! o (if (%lt d 10) (%add 48 d) (%add 87 d))))))
-(define (nth-name xs n) (-> ((seq sym) int) sym) (if (pair? xs) (if (%eq n 0) (%car xs) (nth-name (%cdr xs) (%sub n 1))) ""))
 (define (names-row xs) (-> ((seq sym)) Names) (if (pair? xs) (InNames (block-from xs)) (InNames (block-from (list1 "")))))
 (data (Names bare) (InNames (words (block (rest sym)))))
 (define (line-map base ps) (-> (int (seq Placed)) sym)

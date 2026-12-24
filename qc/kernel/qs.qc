@@ -54,7 +54,6 @@
 (define (rn-pop! cx x) (-> (PCx sym) int) (let ((s (rn-stack cx x))) (if (pair? s) (rn! cx x (%cdr s)) 0)))
 (define (rn-pushes! cx xs nxs) (-> (PCx (seq sym) (seq sym)) int)
   (if (pair? xs) (if (pair? nxs) (begin (rn-push! cx (%car xs) (%car nxs)) (rn-pushes! cx (%cdr xs) (%cdr nxs))) 0) 0))
-(define (rn-pops! cx xs) (-> (PCx (seq sym)) int) (if (%null? xs) 0 (begin (rn-pop! cx (%car xs)) (rn-pops! cx (%cdr xs)))))
 (define (int-in-term d) (if (%eq? (%kind d) (quote int)) d (fail (list (quote not-a-number) d))))
 (define (const-in d) (-> (data) data) (if (pair? d) (kid d 1) d))
 (define (start! cx label params cold) (-> (PCx sym (seq data) int) int)

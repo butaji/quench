@@ -117,7 +117,7 @@
   (each (fn (x) (if (if (none? x) #f (if (made-again? g x) (not (op-is? x (quote get_pinned_reg))) (%lt FAR-BLOCKS (magnitude (%sub k (%load x I-BEFORE)))))) (begin (%store x I-SPOT HOMED) 0) 0)) xs))
 (define (magnitude n) (-> (int) int) (if (%lt n 0) (%sub 0 n) n))
 (define (weight v) (-> (Ins) int) (if (loud-call? v) FAR 1))
-(define (weight-of vs n) (-> ((seq Ins) int) int) (if (pair? vs) (weight-of (%cdr vs) (%add n (weight (%car vs)))) n))
+(define (weight-of vs) (-> ((seq Ins)) int) (fold (fn (v n) (%add n (weight v))) 0 vs))
 (define FAR-BITS 27)
 (define (live-word v far) (-> (Ins int) int) (%or (%shl (%load v I-N) FAR-BITS) (min-int far (%sub (%shl 1 FAR-BITS) 1))))
 (define (each-live go g b)
@@ -148,7 +148,7 @@
   (let ((changed (live-round! g f (%sub (order-len f) 1) #f))) (if (if loops (if (%eq round 0) #t changed) #f) (live-rounds! g f loops (%add round 1)) 0)))
 (define (live-round! g f k changed) (-> (Gx Fn int bool) bool) (changes f g)
   (if (%lt k 0) changed
-      (let* ((b (order-at f k)) (len (weight-of (%load b B-BODY) 0)) (old (%len (%load b B-LIVE))))
+      (let* ((b (order-at f k)) (len (weight-of (%load b B-BODY))) (old (%len (%load b B-LIVE))))
         (begin (g-num! g GN-HEARD 0)
                (each-out g b (fn (v d) (begin (heard! g v) (if (%lt d (%load v I-FAR)) (begin (%store v I-FAR d) 0) 0))))
                (each-int (fn (n) (let ((v (%load (%load g G-HEARD) n))) (begin (%store v I-FAR (%add (%load v I-FAR) len)) 0))) 0 (g-num g GN-HEARD))
