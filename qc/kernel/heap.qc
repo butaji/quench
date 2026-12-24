@@ -112,11 +112,15 @@
  (fn (n from lo ls le)
    (let ((l (gc-used-end from (gc-lines-full (gc-st S-EPOCH)))))
      (if (%lt l le)
-         (let ((most (%add l (%shr (gc-big-room n) LINE-SHIFT))) (e (gc-free-end (%add l 1) (if (%lt most le) most le)))
-               (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
-           (if (%le n room) (gc-take-big n a (%add a room))
-               (if (%eq e le) (gc-grow-big n a) (gc-find-big n e lo ls le))))
+         (let ((last (%sub (%add l (%shr (gc-up n LINE-BYTES) LINE-SHIFT)) 6)) (w (if (%le l last) (if (%lt (%add last 5) le) (%word last) 0) 0)))
+           (if (%lt 0 w) (gc-find-big n (%add last (gc-past w)) lo ls le) (gc-try-big n l lo ls le)))
          (gc-grow-big n (gc-st S-FRONTIER))))))
+(gc-try-big
+ (fn (n l lo ls le)
+   (let ((most (%add l (%shr (gc-big-room n) LINE-SHIFT))) (e (gc-free-end (%add l 1) (if (%lt most le) most le)))
+         (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
+     (if (%le n room) (gc-take-big n a (%add a room))
+         (if (%eq e le) (gc-grow-big n a) (gc-find-big n e lo ls le))))))
 (gc-grow-big
  (fn (n a) (let ((scan (gc-st S-SCAN))) (if (%eq (gc-grow n a) 0) 0 (let ((s (gc-set S-SCAN scan)) (all (gc-st S-LIMIT)) (end (gc-smaller all (%add a (gc-big-room n)))) (u (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub all end))))) (gc-own n a end))))))
 ;; A very large object gets no room beside it: small objects that stay there would leave the hole too small for the next one.

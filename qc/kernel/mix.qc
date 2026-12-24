@@ -42,7 +42,11 @@
 (define (analyzed-run extern term snames run) (changes run)
   (let ((fx (heard (%cdr run))))
     (%cons fx (told-end (reset (begin (int! fx EXTERN extern) (list (quote settled) (analysis fx (%car run) snames (if (%eq extern 0) (quote ()) (pins-in term))))))))))
-(define (lam-table es) (let ((m (hm-new (%mul 2 (len es))))) (begin (each (fn (e) (hm-put m (%car e) (%cdr e))) es) m)))
+(define (bit-of e s) (%and (%shr (%car e) s) 1))
+(define (lam-trie es s)
+  (if (%null? es) (quote ())
+   (if (%null? (%cdr es)) (%car es)
+      (%cons (lam-trie (keep (fn (x) (%eq (bit-of x s) 0)) es) (%add s 1)) (lam-trie (keep (fn (x) (%eq (bit-of x s) 1)) es) (%add s 1))))))
 (define (analysis fx root snames pins)
     (begin (enq fx 0)
       (let* ((sset (name-set snames))
@@ -59,7 +63,7 @@
           (let ((a (ann fx root)))
             (begin (each (fn (l) (ann-copy fx l)) (%load (%load fx IDS) COPIED))
                    (let ((lams (needed-lams a (%load fx LT))) (external (%load (%load fx NUMS) EXTERN)))
-                     (list a (lam-table lams) (app inputs (own-inputs fx)) external pins
+                     (list a (lam-trie lams 0) (app inputs (own-inputs fx)) external pins
                            (if (%eq external 0) (quote ()) (known-names lams)) (quote ())))))))))
 (define (unit-name fx u) (if (%eq u 0) (quote root) (let ((n (%load (%load fx NAMEOF) u))) (if (%eq? (%kind n) (quote sym)) n u))))
 (define (mix term division) (spec-with unwatched (bta term (heads division)) division))
