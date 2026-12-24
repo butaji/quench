@@ -475,6 +475,7 @@
  (takes sp-call sxb (pair (lits ucall mcall) (pair aterm (pair tgts (pair aterms nil)))) env lamtab int) (takes mcall sxb fval lament lament vals lamtab)
  (takes sd-lose sdfacts slotkey) (gives sd-lose sdfacts) (type sdheld (seq (pair rterm bool))) (takes sd-walker _ sym sym rlam sym sdfacts slotkeys bool sdpairs names sdrooms sdheld slotkeys)
  (takes call-entry int sxb fval lament lament vals lamtab) (gives call-entry val) (takes call-mark? lterm) (takes mark-names lterm) (takes syms-in any) (gives kept-names (seq sym))
+ (takes lifted-fn sxb fval (-> (env) rterm)) (gives lifted-fn sym)
  (gives mark-names (seq sym)) (takes handed-args _ ints avs (seq sym)) (gives handed-args avs) (gives sp-call val) (type fval (pair (lits F) (pair int (pair env int))))
  (takes pick int sxb val (pair (pair int (pair int nil)) tgts) vals lamtab) (gives pick val) (takes pick-on int sxb fval (pair (pair int (pair int nil)) tgts) vals lamtab) (takes lift-at sxb fval int plantree lamtab) (gives lift-at sym) (gives pick-on val)
  (takes sd-risks sym rterms slotkeys slotkeys) (gives sd-risks slotkeys) (takes sd-shape? rterm) (takes sd-or-leaves? sym rterm rterm) (takes sd-asks-nil? sym (or int rif))
