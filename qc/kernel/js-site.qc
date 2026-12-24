@@ -112,7 +112,7 @@
 (define (site-note c was now) (-> (Site Shape Shape) Truth)
   (if (same? (%load now 4) was) (begin (site-put-shape c was) (site-put-grown c now) (site-put-room c (%load now 2)) #t) #t))
 (define (site-def-learn c o k x) (-> (Site JSObject JSKey JSValue) Truth)
-  (let* ((s (%load o T-SHAPE)) (t (if (if (dict? o) #f (%lt (shape-slot-of s k) 0)) (named-shape s k) (quote ()))))
+  (let* ((s (%load o T-SHAPE)) (t (if (if (dict? o) #f (if (%eq (shape-count s) 0) #t (%lt (shape-slot-of s k) 0))) (named-shape s k) (quote ()))))
     (if (%null? t) (begin (def-data o k x 7) #t)
         (begin (site-put-shape c s) (site-put-grown c t) (site-put-room c (%load t 2)) (site-grown o t (%load t 2) x)))))
 (define (named-shape s k) (-> (Shape JSKey) (or Shape nil)) (if (if (int? k) #f (%lt (shape-count s) NAMED-MAX)) (wide-shape s k 7) (quote ())))
