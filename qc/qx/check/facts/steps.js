@@ -6,14 +6,15 @@ function count(n) { let s = 0; for (let i = 1; i <= n; i++) s = s + i % 3; retur
 function fields(p, n) { for (let i = 1; i <= n; i++) { p.x = p.x + i; p.y = p.y + p.x % 7 } return p.y }
 function methods(p, n) { let s = 0; for (let i = 1; i <= n; i++) s = s + p.add(i); return s }
 function floats(n) { let s = 0.5; for (let i = 1; i <= n; i++) s = s * 0.5 + i; return s }
-function array(n) { const a = []; let s = 0; for (let i = 0; i < n; i++) a[i] = i * 2; for (let i = 0; i < n; i++) s = s + a[i]; return s }
+function array(a, n) { let s = 0; for (let i = 0; i < n; i++) a[i] = i * 2; for (let i = 0; i < n; i++) s = s + a[i]; return s }
 function joined(n) { let s = 0, k = 0; for (let i = 1; i <= n; i++) { if (i % 2 === 0) k = i; else k = k + 1; s = s + k } return s }
 function closures(n) { let s = 0; const up = k => { s = s + k }; for (let i = 1; i <= n; i++) up(i); return s }
 function run(n) {
-  const p = new Point(1, 2)
-  return [count(n), fields(p, n), methods(p, n), floats(n), array(n), joined(n), closures(n)]
+  const p = new Point(1, 2), list = []
+  return [count(n), fields(p, n), methods(p, n), floats(n), array(list, n), joined(n), closures(n)]
 }
-const steps = { count, floats, array, joined, closures, fields: n => fields(new Point(1, 2), n), methods: n => methods(new Point(1, 2), n) }
+const kept = []
+const steps = { count, floats, array: n => array(kept, n), joined, closures, fields: n => fields(new Point(1, 2), n), methods: n => methods(new Point(1, 2), n) }
 const [name, calls] = process.argv.slice(-2)
 if (steps[name]) { const step = steps[name]; let r; for (let k = 0; k < Number(calls); k++) r = step(500); console.log(r) }
 else {
