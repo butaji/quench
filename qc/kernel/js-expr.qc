@@ -72,7 +72,7 @@
       (let ((t (tag e)))
         (cond ((if (%eq? t (quote Arrow)) #t (if (%eq? t (quote FuncExpr)) (%null? (kid e 1)) #f)) (cx-fn-made e sc name))
               ((if (%eq? t (quote Class)) (%null? (kid e 1)) #f) (cx-class e sc name))
-              ((if (%eq? t (quote Call)) (sym? name) #f) (cx (class-called e name) sc))
+              ((if (%eq? t (quote Call)) (if (sym? name) (nameless-made? e) #f) #f) (cx-class-called e name sc))
               (else (cx e sc))))
       (cx e sc)))
 (define (anon-fn? e) (if (pair? e) (let ((t (tag e))) (cond ((%eq? t (quote FuncExpr)) (%null? (kid e 1))) ((%eq? t (quote Arrow)) #t) ((%eq? t (quote Class)) (%null? (kid e 1))) (else #f))) #f))
