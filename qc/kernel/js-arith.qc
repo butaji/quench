@@ -116,6 +116,7 @@
 (define (ge-rest a b) (bool (js-less (quote >=) a b)))
 (define (js-ge a b) (arith (mirrored le-ints) (mirrored le-floats) ge-rest a b))
 (define (js-in k o) (if (obj? o) (js-has o (to-key k)) (throw-type (quote not-object))))
+(define (once-math t) (-> (sym) (-> (JSValue JSValue) JSValue)) (case t ((*) mul-rest) ((/) div-rest) ((%) rem-rest) (else pow-rest)))
 (define (binop t) (-> (sym) (or nil (-> (JSValue JSValue) JSValue)))
   (case t
     ((+) js-add) ((-) js-sub) ((*) js-mul)
