@@ -31,8 +31,8 @@
      (if (%lt (gc-st S-SPENT) (gc-st S-LOOK)) (gc-room n 0) (gc-room n (gc-due))))))
 (gc-room
  (fn (n due)
-   (let ((lo (gc-st S-HEAP-LO)) (ls (gc-st S-LINES))
-         (ok (gc-find n (%add ls (%shr (%sub (gc-st S-SCAN) lo) LINE-SHIFT)) lo ls (%add ls (%shr (%sub (gc-st S-FRONTIER) lo) LINE-SHIFT)))))
+   (let ((lo (gc-st S-HEAP-LO)) (ls (gc-st S-LINES)) (at (gc-st S-SCAN)) (fr (gc-st S-FRONTIER)) (le (%add ls (%shr (%sub fr lo) LINE-SHIFT)))
+         (ok (if (%eq at fr) (gc-end n lo ls le) (gc-find n (%add ls (%shr (%sub at lo) LINE-SHIFT)) lo ls le))))
      (if ok (let ((r (gc-set S-IN-REFILL 0))) (gc-ready due)) (gc-short n)))))
 (gc-due
  (fn ()
@@ -79,7 +79,9 @@
        le)))
 (gc-past (fn (w) (if (%lt 0xffffffffff w) 6 (if (%lt 0xffffffff w) 5 (if (%lt 0xffffff w) 4 (if (%lt 0xffff w) 3 (if (%lt 0xff w) 2 1)))))))
 (gc-free-end (fn (l le) (if (%lt (%add l 23) le) (if (%eq (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) 0) (gc-free-end (%add l 24) le) (gc-free-next l le)) (gc-free-next l le))))
-(gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-next (%add l 1) le)) le)))
+(gc-free-next (fn (l le) (if (%lt l le) (let ((w (%word l))) (if (%eq w 0) (gc-free-next (%add l 6) le) (gc-smaller le (%add l (gc-first w))))) le)))
+(gc-first (fn (w) (if (%eq (%and w 0xffffff) 0) (%add 3 (gc-first3 (%shr w 24))) (gc-first3 w))))
+(gc-first3 (fn (w) (if (%eq (%and w 0xffff) 0) 2 (if (%eq (%and w 0xff) 0) 1 0))))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
    (let ((l (if (%eq (gc-st S-SLIT) 1) (gc-slit from le (gc-lines-full (gc-st S-EPOCH))) (gc-hole from))))

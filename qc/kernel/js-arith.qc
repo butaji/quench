@@ -4,7 +4,7 @@
         (else (rest a b))))
 (define (float-out f) (-> (float) (or int float))
   (let ((w (low-48 (%f2i f))))
-    (if (if (%feq (%i2f w) f) (if (%eq w 0) (%flt 0.0 (%fdiv 1.0 f)) #t) #f) w f)))
+    (if (%eq (%fbits (%i2f w)) (%fbits f)) w f)))
 (define (low-48 i) (-> (int) int) (%shr (%shl i 16) 16))
 (define (js-math op left right) (-> (sym JSValue JSValue) JSValue)
   (let ((add (%eq? op (quote add))))
