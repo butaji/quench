@@ -11,7 +11,7 @@
 (define (FN-AGE) 21600000)
 (define (trim-caches!)
   (let ((stamp (in-root "target/qx-trimmed")) (now (%sys-clock)))
-    (if (< (- now (TRIM-EVERY)) (%sys-mtime stamp)) 0
+    (if (< (- now (TRIM-EVERY)) (changed-at stamp)) 0
         (begin (%sys-write stamp "")
                (trim-images! (in-root "target/qx-image/") now img-kind (TRIM-KEPT))
                (trim-images! (dir-of (EXE)) now img-kind 1)
@@ -19,11 +19,11 @@
 (define (img-base n) (let ((i (%find n ".img" 0))) (if (< i 0) n (%sys-text (%slice n 0 (+ i 4))))))
 (define (img-kind n) (let ((i (%find n "." 0))) (if (< i 0) n (%sys-text (%slice n 0 i)))))
 (define (trim-images! dir now kind-of kept)
-  (let* ((names (map (fn (n) (%sys-text n)) (all-kids (%sys-list dir))))
-         (imgs (map (fn (n) (%cons n (%sys-mtime (%symcat dir n)))) (keep (fn (n) (ends? ".img" n)) names)))
+  (let* ((names (map (fn (n) (%sys-text n)) (all-kids (folder-names dir))))
+         (imgs (map (fn (n) (%cons n (changed-at (%symcat dir n)))) (keep (fn (n) (ends? ".img" n)) names)))
          (sorted (msort (fn (a b) (newer-first? kind-of a b)) imgs))
          (gone (tbl-set-of (old-images kind-of kept sorted "" 0 (- now (TRIM-AGE))))))
-    (each (fn (n) (if (tbl-has? gone (img-base n)) (%sys-remove (%symcat dir n)) #f)) names)))
+    (each (fn (n) (if (tbl-has? gone (img-base n)) (remove-file (%symcat dir n)) #f)) names)))
 (define (newer-first? kind-of a b)
   (let ((ka (kind-of (%car a))) (kb (kind-of (%car b))))
     (if (%eq? ka kb) (not (< (%cdr a) (%cdr b))) (text<? ka kb))))
