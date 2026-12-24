@@ -178,7 +178,7 @@
 (define (mod-async rec pend) (-> (ModRec (seq (class promise))) (class promise))
   (let ((p (async-start (fn () (begin (each await-value pend) ((%load rec 4)) (set-state! rec (quote done)) (quote ()))))))
     (begin (set-promise! rec p) (set-state! rec (quote async)) p)))
-(define (tla-node? e) (if (tree-node? e) (case (tag e) ((Await) #t) ((ForOf) (flag? (kid e 4))) ((VarDecl) (await-using-kind? (decl-kind e))) (else #f)) #f))
+(define (tla-node? e) (if (tree-node? e) (case (tag e) ((Await) #t) ((ForOf) (flag? (kid e 4))) ((VarDecl) (await-using-kind? (head-word e))) (else #f)) #f))
 (define (tla-boundary? e) (if (tree-node? e) (case (tag e) ((FuncExpr FuncDecl Arrow) #t) (else #f)) #f))
 (define (tla-any? e)
   (cond ((not (pair? e)) #f) ((tla-node? e) #t) ((tla-boundary? e) #f) (else (tla-any-list? e))))

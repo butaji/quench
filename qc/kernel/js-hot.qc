@@ -77,7 +77,7 @@
 (define (node-text t) (-> (Tree) (or sym nil))
   (case (tag t) ((FuncDecl) (sym-or-none (kid t 7))) ((FuncExpr) (sym-or-none (kid t 6))) ((Arrow) (sym-or-none (kid t 5))) ((For) (sym-or-none (kid t 6))) ((While DoWhile) (sym-or-none (kid t 4))) (else (quote ()))))
 (define (fn-unit t kind home name sc) (-> ((or Tree nil) sym sym (or sym nil) Scope) (seq any))
-  (cond ((%null? t) (quote ())) ((%eq? (tag t) (quote Arrow)) (list (unit-sc sc t) kind home (kids t 1) (arrow-body t) (flag? (kid t 3)) name)) (else (list (unit-sc sc t) kind home (kids t 2) (kid t 3) #f name))))
+  (if (%null? t) (quote ()) (list (unit-sc sc t) kind home (node-params t) (node-body t) (node-expr? t) name)))
 (define (js-unit sc kind home params body expr? name) (-> (Scope sym sym (seq Tree) Tree Truth (or sym nil)) (-> (Routine) Routine))
   (let* ((made ((fn-shell kind home params body expr? name sc) (quote ()))) (mk (if (if (ctor-home? home) #t (wrapped? kind sc)) made (settling made)))) (fn (cold) mk)))
 (define (other-loop heat cold unit size) (-> (Heat Turn Looked int) Turn) cold)

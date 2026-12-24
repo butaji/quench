@@ -23,7 +23,7 @@
 (class realmref Realm)
 (class function JSFn)
 (class proxy PxPair)
-(data (Entry (made entry-of)) (Entry (key JSKey) (value JSValue) (flags int) (place int) (pair (or Getset nil)) (run JSFn)))
+(data (Entry (made entry-of own-home)) (Entry (key JSKey) (value JSValue) (flags int) (place int) (pair (or Getset nil)) (run JSFn) (rest owns (or (lits 0) JSFn))))
 (data (Getset (made getset)) (Getset (get (or JSObject nil)) (set (or JSObject nil))))
 (data (Slots (made slots-room slots-of NO-SLOTS two-slots slots-list)) (Slots (rest items JSValue)))
 (data (Dense (made mkarray-in arr-put-dense array-proto NO-DENSE ary-holes)) (Dense (rest items JSValue)))
