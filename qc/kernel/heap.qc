@@ -32,7 +32,7 @@
 (gc-room
  (fn (n due)
    (let ((lo (gc-st S-HEAP-LO)) (ls (gc-st S-LINES)) (scan (gc-st S-SCAN)) (fr (gc-st S-FRONTIER)) (le (%add ls (%shr (%sub fr lo) LINE-SHIFT)))
-         (ok (if (%lt scan fr) (gc-find n (%add ls (%shr (%sub scan lo) LINE-SHIFT)) lo ls le) (gc-end n lo ls le))))
+         (ok (gc-find n (%add ls (%shr (%sub scan lo) LINE-SHIFT)) lo ls le)))
      (if ok (let ((r (gc-set S-IN-REFILL 0))) (gc-ready due)) (gc-short n)))))
 (gc-due
  (fn ()
