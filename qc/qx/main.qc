@@ -203,7 +203,6 @@
 (define (slot-text n in) (let ((p (cat (list in ".k" (itos n))))) (begin (%sys-save n p) (let ((x (read-text p))) (begin (%sys-remove p) x)))))
 (define (each-pair f xs ys) (if (if (pair? xs) (pair? ys) #f) (begin (f (%car xs) (%car ys)) (each-pair f (%cdr xs) (%cdr ys))) 0))
 (define (map-pair f xs ys) (if (if (pair? xs) (pair? ys) #f) (%cons (f (%car xs) (%car ys)) (map-pair f (%cdr xs) (%cdr ys))) (quote ())))
-(define (each-at f i xs ys) (if (if (pair? xs) (pair? ys) #f) (begin (f i (%car xs) (%car ys)) (each-at f (+ i 1) (%cdr xs) (%cdr ys))) 0))
 (define (found-in! name rules entry base tmp files write!)
   (let ((found (run-image-with (apply-image-at base name (ex-raw (in-roots rules) entry) (quote data)) write!)))
     (if (%null? found) (%sys-write tmp "ok") (fail (refusal found files)))))
