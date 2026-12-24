@@ -6,7 +6,7 @@
           (else (begin (if (if (%eq? (%kind lim) (quote int)) (< n lim) #t) (set-limits! (list (Limit name n))) 0) #t)))))
 (define (JONES-DIR) (-> () sym) (quote qc/qx/check/jones/))
 (define (JONES) (-> () (seq sym))
-  (map (fn (f) (%symcat (JONES-DIR) (%slice f 0 (- (%byte-len f) 3)))) (keep (fn (f) (if (ends? (quote .qc) f) (not (%eq? f (quote 00-empty.qc))) #f)) (%sys-list (JONES-DIR)))))
+  (map (fn (f) (%symcat (JONES-DIR) (%slice f 0 (- (%byte-len f) 3)))) (keep (fn (f) (if (ends? (quote .qc) f) (not (%eq? f (quote 00-empty.qc))) #f)) (folder-names (JONES-DIR)))))
 (define (with-empty names) (%cons (%symcat (JONES-DIR) "00-empty") names))
 (define (JONES-JOBS names ext) (map (fn (n) (list (qx) (quote show) (quote jones-checked) (%symcat n ext))) names))
 (define (missing-cost) (-> () JonesCost) (JonesCost -1 -1 -1 -1))

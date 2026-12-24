@@ -17,7 +17,7 @@
         (Corpus (quote lua54) (quote tests/lua54/testes/) (quote lua) (quote .lua) (WantRight) (quote (run)) (quote ()) "_port = true; _soft = true;" (quote all.lua))
         (Corpus (quote wast) (quote tests/wast/) (quote wasm) (quote .wast) (WantRight) (quote (run plain)) (quote ()) (quote ()) (quote ()))))
 
-(define (FILES g) (files-in (%sys-read (quote qc/files.qc)) g))
+(define (FILES g) (folder-names (%sys-read (quote qc/files.qc)) g))
 (define (CORE) (app (FILES (quote rules)) (quote (qc/kernel/surface.qc qc/files.qc qc/fronts.qc))))
 (define (LUA) (app (CORE) (app (concat-map FILES (quote (lua lua-parser printer))) (quote (qc/kernel/lua qc/kernel/lang.qc qc/kernel/lib/ qc/qx/lua-main.qc qc/kernel/heap.qc qc/kernel/shape.qc qc/kernel/layout.qc)))))
 (define (OFFLINE-READS) (app (CORE) (app (FILES (quote agree)) (quote (qc/kernel/eval.qc qc/kernel/tagged.qc)))))
@@ -58,7 +58,7 @@
   (match row
     ((Corpus _ dir lang pick _ _ _ _ skip)
      (if (%eq? (%kind pick) (quote sym))
-         (map (fn (f) (%symcat dir f)) (keep (fn (f) (if (ends? pick f) (not (%eq? f skip)) #f)) (%sys-list dir)))
+         (map (fn (f) (%symcat dir f)) (keep (fn (f) (if (ends? pick f) (not (%eq? f skip)) #f)) (folder-names dir)))
          (map (fn (s) (cat (list dir s "." lang))) pick)))))
 (define (expected-file f)
   (let ((bs (bytes f)))

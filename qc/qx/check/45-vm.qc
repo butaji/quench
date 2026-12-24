@@ -59,7 +59,7 @@
                   (each (fn (v) (say (list "    " (vm-law-name v) ": " (text-or-empty (vm-law-verdict v))))) bad)))))))
 (define (vm-main ws)
   (let* ((start (%sys-clock)) (_ (pack-tested!)) (img (tested (quote js)))
-         (files (keep (fn (f) (vm-picked f ws)) (%sys-list (VM-DIR)))) (jobs (map (fn (f) (vm-jobs f img)) files))
+         (files (keep (fn (f) (vm-picked f ws)) (folder-names (VM-DIR)))) (jobs (map (fn (f) (vm-jobs f img)) files))
          (rs (run-all (app (map (fn (f) (vm-job f img (CALLGRIND) "0-" "print('ok')")) (quote (empty.js empty.lua))) (concat-map (fn (j) j) jobs))))
          (vs (vm-verdicts files jobs (drop rs 2) (vm-work (ran-nth rs 0)) (vm-work (ran-nth rs 1)))) (bad (len (keep (fn (v) (if (%eq? (vm-law-verdict v) #t) #f #t)) vs))))
     (begin (each (fn (rule) (vm-rule-line rule vs)) (VM-RULES))
