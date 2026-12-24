@@ -433,3 +433,4 @@
   x) (fabs y)) x) (else (fmod-finite x y))))
 (define (m-round-half-even x) (if (fintegral? x) x (let* ((f (ffloor x)) (d (%fsub x f)) (r (cond ((%flt d 0.5) f) ((%flt 0.5 d)
   (%fadd f 1.0)) ((%eq (%and (f->int f) 1) 0) f) (else (%fadd f 1.0))))) (if (if (%feq r 0.0) (neg-bit? x) #f) FNEG0 r))))
+(define (popcount a n) (-> (int int) int) (if (%eq a 0) n (popcount (%and a (%sub a 1)) (%add n 1))))

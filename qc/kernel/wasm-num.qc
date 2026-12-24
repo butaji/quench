@@ -15,7 +15,6 @@
 (define (rem-u a b) (-> (int int) int) (if (%eq b 0) (trap "remainder by zero") (%sub a (%mul (quot-u a b) b))))
 (define (rot32 a k) (-> (int int) int) (let ((u (low32 a))) (wrap32 (%or (%shl u k) (%shr u (%sub 32 k))))))
 (define (rot64 a k) (-> (int int) int) (%or (%shl a k) (shr-u a (%and (%sub 64 k) 63))))
-(define (popcount a n) (-> (int int) int) (if (%eq a 0) n (popcount (%and a (%sub a 1)) (%add n 1))))
 (define (lead a n) (-> (int int) int) (if (%lt a 0) n (lead (%shl a 1) (%add n 1))))
 (define (clz64 a) (-> (int) int) (if (%eq a 0) 64 (lead a 0)))
 (define (ctz a size) (-> (int int) int) (if (%eq a 0) size (popcount (%sub (%and a (%sub 0 a)) 1) 0)))
