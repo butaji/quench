@@ -471,7 +471,7 @@
 (define (lined r) (list (quote residual) (%car r) (lines-of (%car r) (%cdr r))))
 (define (spec-by natives ann svals) (%car (spec-owned (cadddr ann) unwatched (fn (st) (begin (ask! st (list (quote natives) natives)) (spec-rounds st ann svals 0))))))
 (define (ann-kinds ann) (%car (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr ann))))))))
-(define (spec-named agree ann svals) (spec-owned (cadddr ann) agree (fn (st) (begin (ask! st (list (quote kinds) (ann-kinds ann))) (spec-rounds st ann svals 0)))))
+(define (spec-named agree ann svals) (spec-owned (cadddr ann) agree (fn (st) (begin (ask! st (list (quote kinds) (map (fn (k) (list (%car k) (cadr k))) (ann-kinds ann)))) (spec-rounds st ann svals 0)))))
 (define (tally-in m t d) (fills m)
   (cond ((sym? t) (let ((b (hash-slot m t))) (%store m b (hm-more (hm-bucket m b) t d))))
         ((not (pair? t)) 0) ((%eq? (%car t) (quote quote)) 0)
