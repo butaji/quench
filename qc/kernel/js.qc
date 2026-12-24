@@ -392,6 +392,7 @@
            (if (%lt k (u16-len s)) (char-at s k) (obj-get (%load (cur-realm) (R-STRP)) k s))))
         ((nullish? v) (nullish-at v k "read" "reading"))
         (else (obj-get (proto-of-prim v) k v))))
+(define (get-once v k) (-> (JSValue JSKey) JSValue) (begin (quote apart) (js-get v k)))
 (define (obj-get o k recv) (-> (JSObject JSKey JSValue) JSValue)
   (case (%load o 2)
     ((object) (named-get o k recv))
