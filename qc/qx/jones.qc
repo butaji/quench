@@ -33,6 +33,7 @@
 (define (only-ways-made x) (-> (data) data) (if (form? x (quote among)) (list (quote residual) (own-ways (kid x 1)) (kid x 2)) (only-ways x)))
 (define (origins-in x) (-> (data) data) (origin-counts (whole-of x)))
 (define (reasons-in x) (-> (data) data) (said-of (reasons-of (whole-of x) (alone? x))))
+(define (balance-in x) (-> (data) data) (balance-of (whole-of x) (alone? x)))
 (define (said-of ls) (-> ((seq Left)) data) (list (reason-counts ls) (reasonless ls)))
 (define (units-reasons units) (-> (data) data)
   (said-of (concat-map (fn (u) (reasons-of (list (quote let) (quote ()) (list (quote let) (quote ()) (unit-alone u))) #t)) (all-kids units))))
