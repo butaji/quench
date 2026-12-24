@@ -34,8 +34,8 @@
   (let ((g (tab-get (%load (%load st S-COUNTS) C-GLOBALS) x)))
     (if (pair? g) (match (%cdr g) ((Scheme t vs) (if (%null? vs) (from-outside! st x t) (instance! st (%cdr g))))) (begin (use! st (any! st) (never! st) (quote unbound) 0 (Name x)) (any! st)))))
 (define (bound! st x t e env) (-> (State sym Type Expr Env) Env)
-  (let ((p (path-of st e env))) (%cons (%cons x (Bound t (list1 (if (pair? p) (own-path! st x t (%car p)) (root-path! st x t))) (list1 e) env)) env)))
-(define (bound-free! st x t env) (-> (State sym Type Env) Env) (%cons (%cons x (Bound t (list1 (root-path! st x t)) (quote ()) (quote ()))) env))
+  (let ((p (path-of st e env))) (with-bound x (Bound t (list1 (if (pair? p) (own-path! st x t (%car p)) (root-path! st x t))) (list1 e) env) env)))
+(define (bound-free! st x t env) (-> (State sym Type Env) Env) (with-bound x (Bound t (list1 (root-path! st x t)) (quote ()) (NO-ENV)) env))
 (define (with-params! st xs ts env) (-> (State (seq sym) (seq Type) Env) Env)
   (if (if (pair? xs) (pair? ts) #f) (with-params! st (%cdr xs) (%cdr ts) (bound-free! st (%car xs) (%car ts) env)) env))
 (define (vars-for! st xs) (-> (State (seq sym)) (seq Type)) (map (fn (x) (var! st x)) xs))
@@ -45,7 +45,7 @@
 (define (type-of-let! st bs body env facts) (-> (State (seq Bind) Expr Env Facts) Type)
   (type-of-expr! st body (let-env! st bs body env facts) facts))
 (define (let-env! st bs body env facts) (-> (State (seq Bind) Expr Env Facts) Env)
-  (let ((env2 (values-bound! st bs (fns-ahead! st bs env) facts))) (begin (each (fn (b) (match b ((Bind x e) (if (makes-block? e) (zeros-left! st x e bs body env2) 0)))) bs) (fns-typed! st bs env2 facts) env2)))
+  (let ((env2 (values-bound! st bs (let ((e (fns-ahead! st bs env))) (if (%lt NEAR-MOST (len bs)) (far-env e) e)) facts))) (begin (each (fn (b) (match b ((Bind x e) (if (makes-block? e) (zeros-left! st x e bs body env2) 0)))) bs) (fns-typed! st bs env2 facts) env2)))
 (define (fns-ahead! st bs env) (-> (State (seq Bind) Env) Env)
   (if (%null? bs) env
       (match (%car bs) ((Bind x e)
@@ -204,7 +204,7 @@
         (match (%cdr g)
           ((Fun _ b)
             (match b
-              ((Op op es) (if (%eq? op (quote %peek)) (match (first-of es) ((Apply f is) (if (is-name? (quote gc-at) f) (let ((k (index-in st (first-of is) (quote ()) 9))) (if (pair? k) (%eq (%car k) i) #f)) #f)) (else #f)) #f))
+              ((Op op es) (if (%eq? op (quote %peek)) (match (first-of es) ((Apply f is) (if (is-name? (quote gc-at) f) (let ((k (index-in st (first-of is) (NO-ENV) 9))) (if (pair? k) (%eq (%car k) i) #f)) #f)) (else #f)) #f))
               (else #f)))
           (else #f))
         #f)))
