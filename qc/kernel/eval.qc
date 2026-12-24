@@ -29,7 +29,7 @@
       (len (fn (xs) (if (%null? xs) 0 (%add 1 (len (%cdr xs))))))
       (fill-at (fn (b i v) (let ((u (%store b i v))) b)))
       (index-of (fn (x xs i)
-                  (if (%null? xs) (%sub 0 1) (if (%eq? (%car xs) x) i (index-of x (%cdr xs) (%add i 1))))))
+                  (if (%null? xs) -1 (if (%eq? (%car xs) x) i (index-of x (%cdr xs) (%add i 1))))))
       (op-head? (fn (h) (if (%eq? (%kind h) (quote sym)) (%eq (%symbyte h 0) 37) 0)))
       (op-row (fn (h rows)
                 (if (%null? rows) 0 (if (%eq? (%car (%car rows)) h) (%car rows) (op-row h (%cdr rows))))))
