@@ -1,12 +1,14 @@
 // Node's own lib/ on Quench: `quench node/main.mjs APP.js [ARGS]`. Every binding below is JS over one system call, $262.call.
 const H = $262, nop = () => {};
 // In development this file is an argument; the image is built at the root of the tree.
-const dev = H.read('/proc/self/cmdline').split('\0').find((a) => a.endsWith('node/main.mjs')), HERE = dev?.slice(0, -8) ?? 'node/', NODE = HERE + '../tests/node/';
-const text = {};
-(function walk(at) { for (const f of H.list(NODE + 'lib/' + at)) if (f.endsWith('.js')) text[at + f.slice(0, -3)] = H.read(NODE + 'lib/' + at + f); else if (!f.includes('.')) walk(at + f + '/'); })('');
-for (const t of Object.values(text)) for (const [, id] of t.matchAll(/'internal\/(deps\/[\w/.-]+)'/g)) { const t = H.read(NODE + id + '.js'); if (t) text['internal/' + id] = t; }
+const dev = H.read('/proc/self/cmdline').split('\0').find((a) => a.endsWith('node/main.mjs')), NODE = (dev?.slice(0, -13) ?? '') + 'tests/node/';
+// Node's files by module name. A program carries them packed: a text is unpacked when its module is compiled, and is not kept.
+const text = {}, file = (id, f) => { const t = H.own(NODE + f); if (t) Object.defineProperty(text, id, { get: () => H.own(NODE + f), enumerable: true, configurable: true }); return t; };
+const deps = [];
+(function walk(at) { for (const f of H.list(NODE + 'lib/' + at)) if (f.endsWith('.js')) deps.push(...file(at + f.slice(0, -3), 'lib/' + at + f).matchAll(/'internal\/(deps\/[\w/.-]+)'/g)); else if (!f.includes('.')) walk(at + f + '/'); })('');
+for (const [, id] of deps) if (!('internal/' + id in text)) file('internal/' + id, id + '.js');
 const K = (await import('./facts.mjs')).default((f) => H.read(f[0] === '/' ? f : NODE + f), 'x86_64');
-const SYS = {}, N = { K, H, ids: Object.keys(text), text, nop, privateSymbols: 0, primordials: {} };
+const SYS = {}, N = { K, H, ids: Object.keys(text), sources: text, nop, privateSymbols: 0, primordials: {} };
 /** The system call NAME: its result, or -errno. Strings go as C strings, typed arrays as pointers, arrays of strings as NULL-ended vectors. */
 N.sys = (name, ...a) => H.call(SYS[name] ??= K.constant('__NR_' + name), ...a);
 N.uv = K.uv;
@@ -14,7 +16,9 @@ N.uv = K.uv;
 const C = N.C = new Proxy({}, { get(t, k) { const v = t[k] ??= K.constant(k); if (v === undefined) throw new Error('no header defines ' + String(k)); return v; } });
 /** UTF-8 bytes of a string, and back (a bad sequence becomes U+FFFD). */
 N.enc = (s) => { s = String(s).toWellFormed(); return H.bytes(new Uint8Array(H.size(s)), s); };
-N.dec = (b, a = 0, z = b.length) => H.text(b.subarray(a, z));
+N.dec = (b, a = 0, z = b.length) => H.text(N.part(b, a, z));
+/** B from A to Z, which is B itself when that is all of it: a view costs more than the few bytes most calls read. */
+N.part = (b, a, z) => a === 0 && z === b.length ? b : b.subarray(a, z);
 /** The bytes of any view or buffer, never a Buffer, whose slice() shares memory; many byte arrays as one. */
 N.u8 = (v) => ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : new Uint8Array(v);
 /** The two ends of a unix stream socket, for a pipe that goes both ways; and FD, made non-blocking or, when not ON, blocking. */
@@ -44,7 +48,7 @@ N.bytes = (s, e) => {
   }
 };
 N.text = (b, e, a = 0, z = b.length) => {
-  b = N.u8(b).subarray(a, z);
+  b = N.part(N.u8(b), a, z);
   switch (e) {
     case 1: return N.dec(b);
     case 2: case 7: return b.toBase64({ alphabet: e === 7 ? 'base64url' : 'base64', omitPadding: e === 7 });
