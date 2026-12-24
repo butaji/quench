@@ -74,13 +74,23 @@
 (define (compiler-laws)
   (let* ((s (laws-subject)) (m (laws-small s)) (h (laws-half s m)) (d (laws-made s m h)))
     (match s
-      ((Subject _ _ _ js-in _ _)
+      ((Subject _ _ _ js-in lua-in _)
        (match h
          ((Half cogen _ _ _ _ _ _)
           (match d
-            ((Made js-comp _ _ _ _ _ _ _)
-             (let ((js-run (text-nth (run-jobs (list (compiled-by (quote comp-js) js-comp js-in))) 0)))
-               (begin (drop-images (list cogen)) (compiler-verdicts s m h d js-run)))))))))))
+            ((Made js-comp js-p1 _ lua-made js-made small-made _ _)
+             (let* ((rs (run-jobs (list (compiled-by (quote comp-js) js-comp js-in)
+                                        (compiled-by (quote comp-js-self) js-made js-in)
+                                        (compiled-by (quote comp-lua-self) lua-made lua-in)
+                                        (compiled-by (quote off-target-self) small-made (%sys-show (program-in (FACT)))))))
+                    (laws (compiler-verdicts s m h d (text-nth rs 0))))
+               (begin (drop-images (list cogen)) (app laws (generated-target-laws m h js-p1 rs))))))))))))
+(define (generated-target-laws m h js-p1 rs)
+  (match m ((Small _ _ _ _ p1 _ _)
+    (match h ((Half _ _ _ _ _ lua-p1 _)
+      (list (Law (quote js-p3-target) (same-term (quote target:) (text-nth rs 1) js-p1))
+            (Law (quote lua-p3-target) (same-term (quote target:) (text-nth rs 2) lua-p1))
+            (Law (quote mix-p3-target) (same-term (quote target:) (text-nth rs 3) p1))))))))
 (define (compiler-verdicts s m h d js-run)
   (match s
     ((Subject _ _ spec _ _ spec-ann)
