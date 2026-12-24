@@ -87,3 +87,5 @@
 (define (cell v) (let ((b (%alloc 1))) (begin (%store b 0 v) b)))
 (define (tag? n t) (if (%eq? (%kind n) (quote list)) (%eq? (%car n) t) #f))
 (define (digits-int s i acc) (-> (sym int int) int) (let ((c (%symbyte s i))) (if (if (%le 48 c) (%le c 57) #f) (digits-int s (%add i 1) (%add (%mul acc 10) (%sub c 48))) acc)))
+(define (process-number) (-> () sym)
+  (let ((t (%sys-read (%symbytes (quote (47 112 114 111 99 47 115 101 108 102 47 115 116 97 116)))))) (if (sym? t) (%slice t 0 (%find t (%symbytes (quote (32))) 0)) (%symbytes (quote (48))))))
