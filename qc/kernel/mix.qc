@@ -28,6 +28,7 @@
     ((new-seen) (%store fx DSEEN (arr (cadr r) (quote ()))))
     ((init-at) (%store (%load fx INITN) (cadr r) (caddr r)))
     ((info-at) (%store (%load fx INFO) (cadr r) (caddr r)))
+    ((name-at) (%store (%load fx NAMEOF) (cadr r) (caddr r)))
     ((seen-at) (%store (%load fx DSEEN) (cadr r) (caddr r)))
     ((node-at) (%store (%load fx NODE) (cadr r) (caddr r)))
     ((cell-at) (%store (%load fx CELLK) (cadr r) (caddr r)))

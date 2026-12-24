@@ -418,4 +418,4 @@
 (define (next-of? i e) (-> (sym Expr) truth)
   (match e ((Op op es) (if (%eq? op (quote %add)) (if (is-name? i (first-of es)) (match (second es) ((Lit v) (%eq? v 1)) (else #f)) #f) #f)) (else #f)))
 (define (expr-key e) (-> (Expr) Term)
-  (match e ((Name _) (quote _)) ((Lit v) (site-lit v)) ((Op op es) (%cons op (map expr-key es))) ((Apply f es) (%cons (expr-key f) (map expr-key es))) (else (quote ?))))
+  (match e ((Name x) (site-var x)) ((Lit v) (site-lit v)) ((Op op es) (%cons op (map expr-key es))) ((Apply f es) (%cons (expr-key f) (map expr-key es))) (else (quote ?))))

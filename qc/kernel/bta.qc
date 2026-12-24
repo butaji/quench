@@ -509,7 +509,7 @@
         (let ((b (copy fx (cadr info) l2)))
           (begin (info-at! fx l2 (list ids b (caddr info))) (int-at! fx ENCL l2 (%load (%load (%load fx COLS) ENCL) l))
                  (ints! fx COPIED (%cons l2 (%load (%load fx IDS) COPIED))) (enq fx l2) l2))))))
-(define (rn-in fx encl) (fn (id) (let ((i (rn-new fx id))) (begin (int-at! fx ENCL i encl) i))))
+(define (rn-in fx encl) (fn (id) (let ((i (rn-new fx id))) (begin (int-at! fx ENCL i encl) (name-at! fx i (%load (%load fx NAMEOF) id)) i))))
 (define (copy fx t encl)
   (let ((h (%car t)))
     (cond ((%eq? h (quote K)) t)
