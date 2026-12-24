@@ -274,7 +274,7 @@
     (app (p1-types (zip cases made)) (p1-verdicts cases made values))))
 (define (p1-made img cases)
   (let ((rows (term-rows (EVAL-ON-PROG)))) (run-jobs (map (fn (c) (on-image img (%symcat (quote res-p1) (name-in c)) (list (quote mix) (EVAL-ON-PROG) rows (program-in (kid c 3))))) cases))))
-(define (term-text? o) (= (%symbyte o 0) 40))
+(define (term-text? o) (if (= (%symbyte o 0) 40) (not (refusal? o)) #f))
 (define (p1-values cases made)
   (run-jobs (map (fn (p) (let ((c (%car p)) (o (%cdr p)))
                            (if (term-text? o) (run-term (%symcat (quote res-run-) (name-in c)) (list (quote let) (list (list (quote x) (kid c 1))) (one-in o))) (list (quote true)))))
