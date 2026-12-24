@@ -394,7 +394,7 @@
         (fn (tmp path)
           (let* ((by (lower)) (term (real-term (realize-in recipe (quote ()) slots)))
                  (ends (if (if (%eq? (%kind world) (quote sym)) (not (%eq? world (quote host))) #f) (list "" ".map" ".links") (list "" ".map")))
-                 (key (mixed (made-key (EXE)) (mixed (if (sym? by) (made-key by) (recipe-key by)) (recipe-key (list term world))))) (same (keep-read "image" key)))
+                 (key (mixed (hashes (in-roots (PRELUDE)) (made-key (EXE))) (mixed (if (sym? by) (made-key by) (recipe-key by)) (recipe-key (list term world))))) (same (keep-read "image" key)))
             (begin (if (if (%null? same) #f (copied? same tmp ends)) 0
                        (begin (run! (quote image) (list tmp term world by) 17) (keep-put! "image" key path)))
                    (each (fn (end) (if (rename-file (%symcat tmp end) (%symcat path end)) 0 (fail (%symcat "cannot write " path)))) (%cdr ends)))))))
