@@ -21,10 +21,11 @@ export default {
     const KINDS = ['UNKNOWN', 'REG', 'DIR', 'LNK', 'FIFO', 'SOCK', 'CHR', 'BLK'].map((k) => C['DT_' + k]); // in the order of libuv's UV_DIRENT_*
     const readdir = (path, encoding, types) => {
       const fd = sys('open', cstr(path), C.O_DIRECTORY | C.O_CLOEXEC, 0); if (fd < 0) return fd;
-      const names = [], kinds = [], b = new Uint8Array(32768), d = new DataView(b.buffer);
+      const all = [], b = new Uint8Array(32768), d = new DataView(b.buffer);
       for (;;) { const n = sys('getdents64', fd, b, b.length); if (n <= 0) { sys('close', fd); if (n < 0) return n; break; }
-        for (let o = 0; o < n; o += d.getUint16(o + 16, true)) { let e = o + 19; while (b[e]) e++; const s = b.slice(o + 19, e); if (s[0] === 46 && (s.length === 1 || s[1] === 46 && s.length === 2)) continue; names.push(name(s, encoding)); kinds.push(b[o + 18]); } }
-      return types ? [names, kinds.map((k) => KINDS.indexOf(k))] : names;
+        for (let o = 0; o < n; o += d.getUint16(o + 16, true)) { let e = o + 19; while (b[e]) e++; const s = b.slice(o + 19, e); if (s[0] === 46 && (s.length === 1 || s[1] === 46 && s.length === 2)) continue; all.push([name(s, 'utf8'), s, b[o + 18]]); } }
+      all.sort((x, y) => x[0] < y[0] ? -1 : 1); const names = all.map((x) => encoding === undefined || encoding === 'utf8' ? x[0] : name(x[1], encoding)); // in order, as libuv gives them
+      return types ? [names, all.map((x) => KINDS.indexOf(x[2]))] : names;
     };
     const link = (p) => { const b = new Uint8Array(4096), n = sys('readlink', cstr(p), b, 4096); return n < 0 ? n : b.slice(0, n); };
     const mkdir = (path, mode, recursive) => {
