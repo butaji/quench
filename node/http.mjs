@@ -11,18 +11,28 @@ export default {
     for (const c of "!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") TOK[c.charCodeAt(0)] = 1;
     const allMethods = N.K.allMethods, Bf = () => N.require('buffer').Buffer;
     // An error found while parsing: execute() turns it into an Error with code, reason and bytesParsed.
-    class PErr { constructor(code, reason) { this.code = code; this.reason = reason; } }
-    const bad = (code, reason) => { throw new PErr(code, reason); };
+    // AT: how far behind the start of the line the parser stopped.
+    class PErr { constructor(code, reason, at = 0) { this.code = code; this.reason = reason; this.at = at; } }
+    const bad = (code, reason, at) => { throw new PErr(code, reason, at); };
+    const lat = (u, a = 0, b = u.length) => Bf().from(u.buffer, u.byteOffset, u.byteLength).latin1Slice(a, b); // C++ takes each byte for a character
     const mk = (code, reason, n) => Object.assign(new Error('Parse Error'), { bytesParsed: n, code, reason });
     const cb = (p, k, ...a) => { const f = p[k]; return typeof f === 'function' ? f.apply(p, a) : undefined; };
     const touch = (p, s, on) => { if (s.list) { s.list[ALL].add(p); if (on) s.list[ACT].add(p); else s.list[ACT].delete(p); } };
 
     // Concatenates the pieces of the line being gathered.
     const take = (s) => { const out = new Uint8Array(s.lnLen); let o = 0; for (const c of s.ln) { out.set(c, o); o += c.length; } s.ln = []; s.lnLen = 0; return out; };
+    // The start of a line tells already that this is no HTTP: a client that sent it may wait for an answer.
+    const early = (s, u) => {
+      const t = lat(u, 0, 24), a = t.indexOf(' '), m = a < 0 ? t.trimEnd() : t.slice(0, a), known = s.type === REQ ? allMethods : ['HTTP/'];
+      if (/^[\r\n]/.test(t) || s.type === REQ && a > 0 && known.includes(m) || known.some((k) => s.type === REQ ? k.startsWith(m) && (a < 0 && t === m) : k.startsWith(m.slice(0, 5)))) return;
+      let n = 0; while (n < m.length && known.some((k) => k.startsWith(m.slice(0, n + 1)))) n++;
+      if (s.type === REQ) bad('HPE_INVALID_METHOD', 'Invalid method encountered', n); else bad('HPE_INVALID_CONSTANT', 'Expected HTTP/, RTSP/ or ICE/', n);
+    };
     const acc = (s, u) => {
+      if (s.st === 'start' && !s.lnLen) early(s, u);
       s.ln.push(new Uint8Array(u)); s.lnLen += u.length;
       if (s.st === 'size') { if (s.lnLen > 16448) bad('HPE_CHUNK_EXTENSIONS_OVERFLOW', 'Chunk extensions overflow'); }
-      else if ((s.hn += u.length) >= s.max) bad('HPE_HEADER_OVERFLOW', 'Header overflow');
+      else if ((s.hn += u.length) >= s.max) bad('HPE_HEADER_OVERFLOW', 'Header overflow', u.length);
     };
     const version = (s, v) => { // HTTP/d.d, with llhttp's messages
       if (!v.startsWith('HTTP/')) bad('HPE_INVALID_CONSTANT', s.type === REQ ? 'Expected HTTP/' : 'Expected HTTP/, RTSP/ or ICE/');
@@ -38,38 +48,42 @@ export default {
     };
     const startLine = (s, L) => {
       if (s.type === REQ) {
-        const a = L.indexOf(32), b = a < 0 ? -1 : L.indexOf(32, a + 1);
-        s.method = a > 0 ? N.dec(L, 0, a) : ''; s.mi = allMethods.indexOf(s.method);
+        const m = L.indexOf(32); let a = m;
+        while (a >= 0 && L[a + 1] === 32) a++; // llhttp accepts several spaces here too
+        const b = a < 0 ? -1 : L.indexOf(32, a + 1);
+        s.method = m > 0 ? N.dec(L, 0, m) : ''; s.mi = allMethods.indexOf(s.method);
         if (s.mi < 0) bad('HPE_INVALID_METHOD', 'Invalid method encountered');
         if (b < 0) bad('HPE_INVALID_CONSTANT', 'Expected HTTP/');
-        if (b === a + 1) bad('HPE_INVALID_URL', 'Invalid char in url path');
         for (let k = a + 1; k < b; k++) if (L[k] < 33 || L[k] === 127) bad('HPE_INVALID_URL', 'Invalid char in url path');
-        s.url = s.urlP = N.dec(L, a + 1, b);
+        s.url = s.urlP = lat(L, a + 1, b);
         let k = b + 1;
-        while (L[k] === 32) k++; // llhttp accepts several spaces here
-        version(s, N.dec(L, k));
+        while (L[k] === 32) k++;
+        version(s, N.dec(L, k)); if (s.method === 'PRI') bad('HPE_PAUSED_H2_UPGRADE', 'Pause on PRI/Upgrade');
       } else { // HTTP/x.y SP 3-digit code [SP reason]
         const a = L.indexOf(32);
         version(s, N.dec(L, 0, a < 0 ? L.length : a));
         if (a < 0 || !/^\d{3}$/.test(N.dec(L, a + 1, a + 4))) bad('HPE_INVALID_STATUS', 'Invalid status code');
         if (L.length > a + 4 && L[a + 4] !== 32) bad('HPE_INVALID_STATUS', 'Invalid response status');
         for (let k = a + 5; k < L.length; k++) if ((L[k] < 32 && L[k] !== 9) || L[k] === 127) bad('HPE_INVALID_STATUS', 'Invalid response status');
-        s.status = +N.dec(L, a + 1, a + 4); s.reason = N.dec(L, a + 5);
+        s.status = +N.dec(L, a + 1, a + 4); s.reason = lat(L, a + 5);
       }
     };
     // A header or trailer line: `name: value`, value trimmed of OWS.
     const field = (p, s, L, out) => {
-      if (L[0] === 32 || L[0] === 9) bad('HPE_INVALID_HEADER_TOKEN', 'Unexpected whitespace after header value');
+      if (L[0] === 32 || L[0] === 9) {
+        if (!out.length || !(s.len & LENIENT.headers)) bad('HPE_INVALID_HEADER_TOKEN', out.length ? 'Unexpected whitespace after header value' : 'Unexpected space after start line');
+        out[out.length - 1] += lat(L); if (out === s.h) s.all[s.all.length - 1] += lat(L); return; // the value goes on
+      }
       const c = L.indexOf(58);
       if (c < 1) bad('HPE_INVALID_HEADER_TOKEN', 'Invalid header token');
       for (let k = 0; k < c; k++) if (!TOK[L[k]]) bad('HPE_INVALID_HEADER_TOKEN', 'Invalid header token');
       let a = c + 1, z = L.length;
       while (a < z && (L[a] === 32 || L[a] === 9)) a++;
       while (z > a && (L[z - 1] === 32 || L[z - 1] === 9)) z--;
-      for (let k = a; k < z; k++) if (L[k] !== 9 && (L[k] < 32 || L[k] === 127) && !(s.len & LENIENT.headers)) bad('HPE_INVALID_HEADER_TOKEN', 'Invalid header value char');
+      for (let k = a; k < z; k++) if (L[k] !== 9 && (L[k] < 32 || L[k] === 127) && !(s.len & LENIENT.headers)) if (L[k] === 13) bad('HPE_LF_EXPECTED', 'Missing expected LF after header value'); else bad('HPE_INVALID_HEADER_TOKEN', 'Invalid header value char');
       if (s.type === REQ) { s.pairs += 2; if (p.maxHeaderPairs > 0 && s.pairs > p.maxHeaderPairs) bad('HPE_HEADER_OVERFLOW', 'Header overflow'); }
       if (out.length === 62) { cb(p, HEADERS, out.splice(0), s.urlP); s.urlP = ''; s.flushed = s.flushed || out === s.h; } // 32 fields: C++ flushes 31
-      const name = N.dec(L, 0, c), val = N.dec(L, a, z);
+      const name = lat(L, 0, c), val = lat(L, a, z);
       if (out === s.h) s.all.push(name, val);
       out.push(name, val);
     };
@@ -196,12 +210,12 @@ export default {
         if (s.err) return mk(s.err.code, s.err.reason, 0);
         const prev = s.cur; s.cur = b; s.i = 0;
         try { return run(this, s, b); }
-        catch (e) { if (!(e instanceof PErr)) throw e; if (e.code !== 'HPE_PAUSED') s.err = e; return mk(e.code, e.reason, s.i); }
+        catch (e) { if (!(e instanceof PErr)) throw e; if (e.code !== 'HPE_PAUSED') s.err = e; return mk(e.code, e.reason, e.code === 'HPE_PAUSED_H2_UPGRADE' ? 24 : s.i + e.at); }
         finally { s.cur = prev; }
       }
       finish() {
         const s = this[S];
-        if (s.err) return mk(s.err.code, s.err.reason, 0);
+        if (s.err) return undefined; // execute() has told it
         if (s.st === 'eof') return done(this, s);
         if ((s.st === 'start' && !s.lnLen) || s.st === 'closed' || s.st === 'upgrade') return undefined;
         return mk('HPE_INVALID_EOF_STATE', 'Invalid EOF state', 0);
