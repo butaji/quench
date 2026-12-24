@@ -246,7 +246,11 @@
     ((WordPut i x v) (begin (cond ((%eq i YOUNG) (tab-set (%load plain 1) x 1)) ((not (sym? v)) 0) ((%eq i UNBOXED) (tab-set (%load plain 0) v 1)) ((%eq i AGAIN) (begin (also! (%load plain 0) x v) (also! (%load plain 2) x v) 0)) ((%eq i LOADS) (if (call-quiet? cx x) (tab-set (%load plain 2) v 1) 0)) (else 0)) (change cx e)))
     ((SharedPut js) (begin (each (fn (q) (match q ((SharedJob name code _) (tab-set codes name code)))) js) (change cx e)))
     (else (change cx e))))
-(define (roots-in term) (-> (data) data) (if (head? term (quote world)) (roots-under (if (pair? (kid term 1)) (kid term 1) (quote typed)) (kid term 2)) (roots-under (quote ()) term)))
+; Blocks as they are printed are judged as they stand: so the law can be shown what it must refuse.
+(define (roots-in term) (-> (data) data) (if (head? term (quote blocks)) (judged-blocks (kids-from term 1)) (roots-program term)))
+(define (judged-blocks bs) (-> ((seq data)) data)
+  (judge-fn (printer-context 8 8 (quote kq.main) 0 0 "" 64) (tab-new 16) (tab-new 16) (tab-new 16) (tab-new 16) (quote f) #f bs))
+(define (roots-program term) (-> (data) data) (if (head? term (quote world)) (roots-under (if (pair? (kid term 1)) (kid term 1) (quote typed)) (kid term 2)) (roots-under (quote ()) term)))
 (define (roots-under world term) (-> (data data) data)
   (let* ((n (%add 64 (%shr (atom-count world (atom-count term 0)) 2))) (cx (printer-context 8 8 (quote kq.main) (case world ((open typed) 1) (else 0)) (if (pair? world) 2 (if (%eq? world (quote typed)) 1 0)) "" n)) (plain (block-from (list (tab-new 16) (tab-new 16) (tab-new 16)))) (ops (tab-new 1024)) (codes (tab-new 64)) (found (block-from (list (quote ())))))
     (begin (%store cx TELL (fn (e) (watched cx plain ops codes found e)))
