@@ -117,6 +117,9 @@ pub fn result(m: &Mem, a: &[W]) -> Result<W, Fault> {
 /// Runs TERM, with each (%sys-kept N) in it replaced by what slot N keeps, on a tier, and keeps the value it gives in SLOT.
 pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let slot = slot(m, a[2], "%sys-eval")?;
+    // A compiled program keeps its arguments in its state: what is walked here sees the same ones.
+    let given = m.st(super::mem::S_ARGV);
+    if super::pair(given) { set_args(items(given).into_iter().map(super::show).collect()) }
     let mut term = String::new();
     KEPT.with(|k| super::write_kept(a[1], &k.borrow(), &mut term));
     let data = || { let s = Mem::new(); super::read::read_into(&s, false, true, term.as_bytes()).map(|f| (f.first().map_or_else(Vec::new, |&t| items(t)), s)) };

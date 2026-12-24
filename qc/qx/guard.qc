@@ -24,7 +24,7 @@
         (fail (cat (refused ls (cat (list "ill-typed QC refused (types and effects, not checks):" (said-names ws) " have " (itos (len-from ls 0)) " places without a proven type, with a test whose answer the types already give (told), or with a write into a block that belongs to somebody else. Return a new block, or, only where a running program's own data changes, declare it before the function: (changes FUNCTION PARAMETER). qx show alone " (text-in ws 0) " lists them all, the first are:"))))))))
 (define (runtime-of w) (concat-map (fn (l) (case (%car l) ((qc node) (quote ())) (else (list (cat (list "x." (%car l))) (parser-group (%car l)))))) (langs-of w)))
 (define (file-programs ws) (concat (map (fn (w) (if (ends? ".qc" w) (if (tree-file? w) (list w) (quote ())) (runtime-of w))) ws)))
-(define (tree-file? w) (if (%null? (%sys-list w)) (if (= (%symbyte w 0) 47) (= (%find w (cat (list (ROOT) "/")) 0) 0) #t) #f))
+(define (tree-file? w) (if (%null? (%sys-list w)) (if (= (%symbyte w 0) 47) (= (%find w (cat (list (HOME-DIR) "/")) 0) 0) #t) #f))
 (define (command-programs c ws)
   (case c
     ((check) (app (quote ("check" "mix" "prof")) (TOOL-PROGRAMS)))
@@ -76,7 +76,7 @@
            us)))
 (define (non-blank? l) (< 0 (%byte-len l)))
 (define (row-fn l) (let ((r (one-in l))) (if (%eq? (%kind r) (quote list)) (kid r 1) (quote program))))
-(define (def-index) (tbl-of (index-defs (ROOT) (qc-files "qc") (quote ()))))
+(define (def-index) (tbl-of (index-defs (HOME-DIR) (qc-files "qc") (quote ()))))
 (define (index-defs dir fs rows) (if (%null? fs) rows (index-defs dir (%cdr fs) (let ((x (%sys-read (cat (list dir "/" (%car fs)))))) (if (%null? x) rows (index-lines (lines-of x) (%car fs) rows))))))
 (define (index-lines ls f rows) (if (%null? ls) rows (index-lines (%cdr ls) f (let ((n (head-name (%car ls)))) (if n (%cons (%cons n f) rows) rows)))))
 (define (head-name l)

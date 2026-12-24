@@ -357,7 +357,10 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     APPLY1.set(code.entry(1));
     MEM.set(&m);
     for s in super::mem::S_SEG..super::mem::S_SPARE { m.set_st(s, W::uint(0)) }
-    m.set_st(super::mem::S_ARGS, retry(|m| super::sys::args(m, &[])));
+    m.set_st(super::mem::S_HEADER, retry(|m| m.alloc_str(bytes_of((head.as_ptr() as u64, HEAD)))));
+    let rest = REST.take().map_or(W::NIL, |r| { use std::os::fd::IntoRawFd; let w = retry(|m| m.alloc(super::mem::K_BLOCK, 3)); for (i, n) in [r.at, r.following as u64].into_iter().enumerate() { super::mem::set(w, i + 2, W::uint(n)) } super::mem::set(w, 1, W::uint(r.file.into_raw_fd() as u64)); w });
+    m.set_st(super::mem::S_REST, rest);
+    m.set_st(super::mem::S_ARGV, retry(|m| super::sys::args(m, &[])));
     let w = finish(match START.get() { 0 => enter(code.entry(0)), start => W(start) });
     MEM.set(std::ptr::null());
     Ok(Done(w, m, code))

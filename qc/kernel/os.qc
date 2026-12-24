@@ -1,5 +1,5 @@
 ;; The ops that have a QC body: `(%sys-read p)` in a printed program is a call of os.sys-read. Below them there is one op, %syscall.
-(SYS-READ 0) (SYS-WRITE 1) (SYS-CLOSE 3) (SYS-SEEK 8) (SYS-MMAP 9) (SYS-MPROTECT 10) (SYS-SIGACTION 13) (SYS-SIGALTSTACK 131) (SYS-PREAD 17) (SYS-MADVISE 28) (SYS-FLOCK 73) (SYS-CHDIR 80) (SYS-LIST 217) (SYS-CLOCK 228) (SYS-EXIT 231) (SYS-OPEN 257) (SYS-STAT 262) (SYS-UNLINK 263) (SYS-RENAME 264)
+(SYS-READ 0) (SYS-WRITE 1) (SYS-SHUT 3) (SYS-SEEK 8) (SYS-MMAP 9) (SYS-MPROTECT 10) (SYS-SIGACTION 13) (SYS-SIGALTSTACK 131) (SYS-PREAD 17) (SYS-MADVISE 28) (SYS-FLOCK 73) (SYS-CHDIR 80) (SYS-LIST 217) (SYS-CLOCK 228) (SYS-EXIT 231) (SYS-OPEN 257) (SYS-STAT 262) (SYS-UNLINK 263) (SYS-RENAME 264)
 (HERE -100)
 (os-changes (quote ((os-fields b))))
 (TO-READ 524288)
@@ -51,7 +51,7 @@
 (os-shown (fn (x) (if (%eq? (%kind x) (quote sym)) (os-real x) (%sys-text x))))
 (os-path (fn (p) (os.symbytes (%cons (os-shown p) (quote (0))))))
 (os-open (fn (p how) (let ((path (os-path p))) (%syscall SYS-OPEN HERE (os-text path) how 438 0))))
-(os-close (fn (fd) (%syscall SYS-CLOSE fd 0 0 0 0)))
+(os-close (fn (fd) (%syscall SYS-SHUT fd 0 0 0 0)))
 (os-fill (fn (fd t at) (let ((room (%sub (%byte-len t) at)) (n (if (%eq room 0) 0 (%syscall SYS-READ fd (%add (os-text t) at) room 0 0)))) (if (%lt 0 n) (os-fill fd t (%add at n)) (if (%eq n -4) (os-fill fd t at) (if (%lt n 0) n at))))))
 ;; A file is read whole: into a text of its size, and on into one twice as large while there is more (what /proc shows has no size).
 (os-rest
@@ -119,7 +119,7 @@
 (os.written
  (fn (a n to) ;; the collector asks this, so nothing here takes memory, not even a box for a number that a function gives
    (let ((path (quote "/proc/self/pagemap\x00")) (fd (%syscall SYS-OPEN HERE (os-text path) TO-READ 0 0)) (size (%shl n 3))
-         (r (if (%lt fd 0) 0 (%syscall SYS-PREAD fd to size (%shl (%shr a 12) 3) 0))) (c (if (%lt fd 0) #f (%eq (%syscall SYS-CLOSE fd 0 0 0 0) 0))))
+         (r (if (%lt fd 0) 0 (%syscall SYS-PREAD fd to size (%shl (%shr a 12) 3) 0))) (c (if (%lt fd 0) #f (%eq (%syscall SYS-SHUT fd 0 0 0 0) 0))))
      (os-pages to (%add to size) (%eq r size)))))
 (os-pages
  (fn (p e read)
@@ -518,8 +518,8 @@
 (os-whole? (fn (s i n) (if (%eq? (%kind s) (quote sym)) (if (%ptr? s) (if (%lt i 0) 0 (%le i (%sub (%byte-len s) n))) 0) 0)))
 (os-put32 (fn (s i x) (if (os-whole? s i 4) (let ((w (%put32 s i (%and x OS-LOW)))) x) (os-bad-index))))
 (os-put64 (fn (s i x) (if (os-whole? s i 8) (let ((lo (%put32 s i (%and x OS-LOW))) (hi (%put32 s (%add i 4) (%and (%shr x 32) OS-LOW)))) x) (os-bad-index))))
-(os.sys-args (fn () (%peek (gc-at S-ARGS))))
-(os.sys-set-args (fn (xs) (let ((z (%poke (gc-at S-ARGS) xs))) 0)))
+(os.sys-args (fn () (%peek (gc-at S-ARGV))))
+(os.sys-set-args (fn (xs) (let ((z (%poke (gc-at S-ARGV) xs))) 0)))
 (os.sys-allocated (fn () (gc-st S-ALLOCATED)))
 ;; A file that the running one brings with it: its end holds the length of an index and a mark, and a line of the index the names, the place and the length of an entry, with tabs between.
 (os.sys-own
@@ -550,7 +550,7 @@
 (seg-to (fn (s i n) (%poke (%add s i) n)))
 ;; The guard below the stack.
 (seg-stack (fn (s) (%add s (%sub SEG-REGS SEG-HEAD))))
-(seg-end (fn (s) (%sub (%add s SEG-BYTES) (%add SEG-PAGE SEG-HEAD))))
+(seg-limit (fn (s) (%sub (%add s SEG-BYTES) (%add SEG-PAGE SEG-HEAD))))
 (seg-now (fn () (let ((s (gc-st S-SEG))) (if (%eq s 0) (os-die (quote "shift outside reset")) s))))
 (os.seg-run (fn (f) (os.seg-bind (%seg-ask) f)))
 (os.seg-bind (fn (v f) (let ((g (if (%eq (gc-st S-ALT) 0) (seg-guard) 0)) (s (seg-new)) (a (%poke s v))) (seg-in s (quote ()) (fn (u) (seg-leave s (f (quote ()))))))))
@@ -559,7 +559,7 @@
 (seg-in
  (fn (s v go)
    (let ((mine (gc-st S-TRY)) (a (gc-set S-TRY (seg-of s SEG-TRY))) (b (seg-to s SEG-NEXT (gc-st S-SEG))) (c (gc-set S-SEG s)) (up (gc-st S-REGS-LO)) (d (seg-to s SEG-UP-LO up)) (e (gc-set-at S-REGS-LO s))
-         (r (if (%null? go) (%seg-switch (%add s SEG-UP-SP) (seg-of s SEG-SP) v (%add s SEG-UP-TOP)) (%seg-start (%add s SEG-UP-SP) (seg-end s) go (%add s SEG-UP-TOP) (%add s 8))))
+         (r (if (%null? go) (%seg-switch (%add s SEG-UP-SP) (seg-of s SEG-SP) v (%add s SEG-UP-TOP)) (%seg-start (%add s SEG-UP-SP) (seg-limit s) go (%add s SEG-UP-TOP) (%add s 8))))
          (f (seg-to s SEG-TRY (gc-st S-TRY))) (g (gc-set S-TRY mine)) (h (gc-set S-SEG (seg-of s SEG-NEXT))) (i (gc-set-at S-REGS-LO up)))
      (if (%eq (seg-of s SEG-WAITS) 1) (let ((w (seg-to s SEG-WAITS 0)) (to (seg-given)) (k (%peek (%add s SEG-HELD)))) (if (%ptr? to) (to k) 0))
          (let ((n (seg-to s SEG-NEXT (gc-st S-SEG-FREE))) (m (gc-set S-SEG-FREE s)) (p (gc-set S-SPENT (gc-larger 0 (%sub (gc-st S-SPENT) SEG-TOUCH))))) r)))))
@@ -636,6 +636,51 @@
 ;; The body that overflowed is gone: the pages it used are given back, and the handler takes its place.
 (seg-again
  (fn (s)
-   (let ((stack (%add (seg-stack s) SEG-PAGE)) (roots (%add s (%sub 4096 SEG-HEAD))) (a (%madvise stack (%sub (seg-end s) (%add stack SEG-PAGE)) ADVISE-GIVE)) (b (%madvise roots (%sub (seg-stack s) roots) ADVISE-GIVE)))
-     (%seg-start (gc-at S-SPARE) (seg-end s) seg-hooked 0 (%add s 8)))))
+   (let ((stack (%add (seg-stack s) SEG-PAGE)) (roots (%add s (%sub 4096 SEG-HEAD))) (a (%madvise stack (%sub (seg-limit s) (%add stack SEG-PAGE)) ADVISE-GIVE)) (b (%madvise roots (%sub (seg-stack s) roots) ADVISE-GIVE)))
+     (%seg-start (gc-at S-SPARE) (seg-limit s) seg-hooked 0 (%add s 8)))))
 (seg-hooked (fn (u) (let ((h (seg-hook)) (r (if (%ptr? h) (h (quote ())) 0))) (seg-leave (gc-st S-SEG) r))))
+;; Printed code comes into the running process as (DATA CODES CODE ...): its table of literals, the entries of it that hold a function's place, and the code, made for the next address for a table and the next one for code.
+;; The table lies past the program's own words, where the collector does not look, so S-PLACED holds the literals for good. Equal texts are one, those a program keeps before all others: names are compared by address first.
+(PAGE 4096) (HEAD-WORDS 11) (HEAD-TABLE 8) (HEAD-CODE 16) (HEAD-STATICS 24) (HEAD-OPS 32) (HEAD-CODE-AT 40) (HEAD-STATICS-AT 48) (HEAD-KEY 56) (HEAD-HEAP 64) (HEAD-LINES 72)
+(os-paged (fn (n) (%and (%add n (%sub PAGE 1)) (%sub 0 PAGE))))
+(os.sys-keep (fn (t) (os-named t)))
+(os-table (fn () (%peek (gc-at S-TEXTS))))
+(os-texts-kept (fn () (let ((t (os-table))) (if (%null? t) (let ((b (%alloc 1024)) (z (%poke (gc-at S-TEXTS) b))) b) t))))
+(os-rest-in (fn () (%peek (gc-at S-REST))))
+(os-header (fn () (%peek (gc-at S-HEADER))))
+(os-kept-types (quote ((sig os-rest-in (-> () (or nil (block int int int)))) (sig os-header (-> () sym)) (sig os-table (-> () (or nil (block (rest (or (lits 0) (pair sym (seq sym)))))))))))
+(os-named
+ (fn (t)
+   (let ((b (os-texts-kept)) (h (%and (%hash t) 1023)) (all (%load b h)) (row (if (%ptr? all) all (quote ()))) (was (os-named-in row t)))
+     (if (%null? was) (let ((z (%store b h (%cons t row)))) t) was))))
+(os-named-in (fn (row t) (if (%null? row) row (if (%eq? (%car row) t) (%car row) (os-named-in (%cdr row) t)))))
+(os-literals
+ (fn (xs at)
+   (if (%null? xs) at (let ((x (%car xs)) (w (if (%eq? (%kind x) (quote sym)) (if (%ptr? x) (os-named x) x) x)) (z (%poke at w))) (os-literals (%cdr xs) (%add at 8))))))
+(os-entries-in
+ (fn (xs table code)
+   (if (%null? xs) 0
+       (let ((r (%car xs)) (p (%add table (%shl (%add (%car r) 1) 3))) (h (%poke p (%block-at 0 (%or (%shl 1 HDR-SIZE-SHIFT) K-CLO)))) (c (%poke (%add p 8) (%block-at 0 (%add code (%car (%cdr r))))))) (os-entries-in (%cdr xs) table code)))))
+;; The code holds a literal itself.
+(os-words-in (fn (xs code) (if (%null? xs) 0 (let ((r (%car xs)) (z (%poke (%add code (%car r)) (%peek (%cdr r))))) (os-words-in (%cdr xs) code)))))
+(os-map-file (fn (at n how flags fd from) (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 from))) (p (%syscall SYS-MMAP at (os-paged n) how flags fd)) (z (%poke (gc-at S-SIXTH) (%block-at 0 0)))) (if (%eq p at) p (os-die (quote "cannot map the image"))))))
+;; The places of what Rust still serves stand at the start of every piece of code, as the running image has them.
+(os-served (fn (code) (let ((mine (%get64 (os-header) HEAD-CODE-AT))) (os-words (%add mine 16) (%add code 16) (%add mine 144)))))
+(os-runs (fn (at n) (os-guard at (os-paged n) 5)))
+(os.sys-emit
+ (fn (low)
+   (let ((data (%car low)) (more (%cdr low)) (text (%car (%cdr more))) (n (%byte-len text)) (code (gc-st S-CODE-NEXT)) (table (gc-st S-STATICS)) (size (os-count data 0)) (names (os-texts-kept))
+         (h (%poke table (%block-at 0 (%or (%shl size HDR-SIZE-SHIFT) K-BLOCK)))) (end (os-literals data (%add table 8))) (a (gc-set S-STATICS end)) (b (%poke (gc-at S-PLACED) (%cons data (%peek (gc-at S-PLACED)))))
+         (full (if (%lt STATIC-RESERVE (%sub end (%state))) (os-die (quote "the literals overflow the static region")) 0)) (c (os-entries-in (%car more) table code))
+         (at (os-map code (os-paged n) 3)) (ok (if (%eq at code) 0 (os-die (quote "cannot map the code")))) (d (os-words (os-text text) code (%add (os-text text) n))) (t (os-served code)) (e (os-words-in (%car (%cdr (%cdr (%cdr (%cdr more))))) code)) (g (os-runs code n)) (i (gc-set S-CODE-NEXT (os-paged (%add code n)))))
+     (%enter (%add code (%get32 text 0))))))
+;; A program that was linked to the running image: the file at P, or the image that follows the running one, or nil when none does. Its key is the running one's, with 1 more for a program and 2 for a compiler.
+(os.sys-link
+ (fn (p)
+   (let ((own (%eq (%byte-len p) 0)) (rest (if own (os-rest-in) (quote ()))) (fd (if own (if (%null? rest) -1 (%load rest 0)) (os-open p TO-READ))) (at (if own (if (%null? rest) 0 (%load rest 1)) 0)) (step (if own (if (%null? rest) 0 (%load rest 2)) 1)))
+     (if (%lt fd 0) (if own (quote ()) (os-die (os.symbytes (%cons p (%cons (quote ": ") (%cons (os-error fd) (quote ())))))))
+         (let ((z (if own (%poke (gc-at S-REST) (quote ())) 0)) (head (os-part-of fd at (%shl HEAD-WORDS 3))) (mine (os-header)) (code (%get64 head HEAD-CODE-AT)) (codes (%get64 head HEAD-CODE)) (st (%get64 head HEAD-STATICS-AT)) (sts (%get64 head HEAD-STATICS))
+               (same (if (%eq (%get64 head 0) (%get64 mine 0)) (%eq (%get64 head HEAD-OPS) (%get64 mine HEAD-OPS)) 0)) (y (if same 0 (os-die (quote "the image was built for another quench"))))
+               (fits (%eq (%add (%get64 mine HEAD-KEY) step) (%get64 head HEAD-KEY))) (x (if fits 0 (os-die (quote "the program was linked to another runtime"))))
+               (a (os-map-file code codes 3 1048578 fd (%add at PAGE))) (t (os-served code)) (c (os-runs code codes)) (b (os-map-file st sts 3 18 fd (%add at (%add PAGE (os-paged codes))))) (e (gc-set S-CODE-NEXT (os-paged (%add code codes)))) (f (gc-set S-STATICS (os-paged (%add st sts)))) (g (os-close fd)))
+           (%enter (%add code (%and (%word code) OS-LOW))))))))

@@ -96,7 +96,7 @@
         ((names-local? (%car t) ns) #t)
         (else (names-local? (%cdr t) ns))))
 (define (names-in t acc)
-  (cond ((%eq? (%kind t) (quote sym)) (%cons t acc))
+  (cond ((%eq? (%kind t) (quote sym)) (stack-ops t (%cons t acc)))
         ((not (%eq? (%kind t) (quote list))) acc)
         ((%null? t) acc)
         ((%eq? (%car t) (quote quote)) acc)

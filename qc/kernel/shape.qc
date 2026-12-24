@@ -13,15 +13,15 @@
  (fn (s k h)
    (if (%lt (%load s 2) 0) s
        (if (if (%eq (%load s 8) h) (%eq? (%load s 1) k) #f) s (shape-with (%load s 4) k h)))))
-(shapes-at (fn () (%add (%state) (%shl S-SHAPES 3))))
+(shapes-made-at (fn () (%add (%state) (%shl S-SHAPES 3))))
 (shape-changes (quote ((shape-add s k) (kid-add s) (kid-put t))))
 (shape-add
  (fn (s k fl)
    (let ((t (kid-find (%load s 5) k (%hash k) fl)))
      (if (%null? t)
-         (if (%lt (%word (shapes-at)) SHAPE-LIMIT)
+         (if (%lt (%word (shapes-made-at)) SHAPE-LIMIT)
              (let ((c (shape-node k (slot-next s) fl (%add 1 (%load s 0)))))
-               (let ((p (%store c 4 s)) (m (kid-add s c)) (n (%poke (shapes-at) (%add 1 (%word (shapes-at)))))) c))
+               (let ((p (%store c 4 s)) (m (kid-add s c)) (n (%poke (shapes-made-at) (%add 1 (%word (shapes-made-at)))))) c))
              (quote ()))
          t))))
 (kid-find
