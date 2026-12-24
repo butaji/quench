@@ -24,7 +24,7 @@
   (%cons (p1-distinct) (%cons (keep-follows-tool) (cache-laws-edits))))
 (define (keep-follows-tool)
   (let* ((t (tmp "keep-tool")) (q (cat (list t "/qc")))
-         (_ (%sys-run (list (list "mkdir" "-p" q)) 10000))
+         (_ (run-one (list "mkdir" "-p" q)))
          (_ (%sys-write (cat (list q "/files.qc")) "((driver qc/a.qc))"))
          (_ (%sys-write (cat (list q "/a.qc")) "(define (f x) x)\n"))
          (a (driver-key t)) (again (driver-key t))

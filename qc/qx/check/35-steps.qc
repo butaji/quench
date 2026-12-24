@@ -30,7 +30,7 @@
         (Law (quote projection-mixed-keys) (if (verified-step? (projection-state (fn () "((1 (f x) syntax) (src 42))") "(residual 42 ())")) #t "rejected distinct input keys"))
         (Law (quote projection-data-row) (if (verified-step? (projection-state (fn () "((a (first x) syntax) (b (second y)))") "(residual (let () (quote (second y))) ())")) #t "rejected ordinary data"))
         (Law (quote projection-compiler-source)
-          (let ((s (compiler-state "leaked-compiler" "(residual (let () (quote (k source))) ())")))
+          (let ((s (compiler-state "leaked-compiler" "((ucall (k source)))" "(residual (let () (quote (k source))) ())")))
             (if (match s ((RetainedSyntax n) (< 0 n)) (else #f)) #t "did not reject a retained annotation before execution")))
         (Law (quote projection-generator-source)
           (let ((s (self-applied "(residual (let () (quote (k mix))) ())" "((ucall (k mix)))")))
