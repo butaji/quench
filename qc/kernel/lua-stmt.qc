@@ -359,7 +359,7 @@
 (define (for-results f st ctl here this) (-> (Value Value Value Site (seq Level)) (seq Value))
   (cond ((if (%eq? f NEXT-FN) (block? st) #f) (next-after st ctl))
         ((if (%eq? f IPAIRS-FN) (int? ctl) #f) (ipairs-next st (%add ctl 1)))
-        (else (all-of (call-direct f this 2 st ctl (quote ()) (quote ()) here)))))
+        (else (all-of (call-direct f this 2 st ctl (quote ()) here)))))
 (define (for-states vs rs) (%cons (first vs) (%cons (nth vs 1) (%cons (first rs) (%cons (nth vs 3) rs)))))
 (define (for-round v body line sc) (-> (sym Block int Scope) Round)
   (level-loop1 sc body v (fn (lsc) (loop-end-point (cblock (stmts-in body) lsc) lsc (pos-at line sc)))))
