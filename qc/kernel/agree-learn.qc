@@ -51,7 +51,7 @@
         (else (learn-call t (learn-args (if (sym? (%car t)) (ag-rest t) (all-kids t)) s)))))
 (define (learn-if t c) (-> (any Learnt) Learnt)
   (match (learn-value c)
-    ((Only v) (learn (kid t (if (ag-true? v) 2 3)) c))
+    ((Only v) (learn (kid t (if (qc-true? v) 2 3)) c))
     ((Loop _) c)
     (else (let* ((a (learn (kid t 2) c)) (b (learn (kid t 3) a))) (learn-both (learn-value a) (learn-value b) b)))))
 (define (learn-out s) (-> (Learnt) Learnt) (learn-lost (learn-value s) s))
