@@ -13,7 +13,7 @@
            (z (watched st m (lasting-read (loops-seen m) st m))) (nested (watched st z (once-named st (loop-work st z)))) (w (watched st nested (once-named st (loop-work st nested)))) (g (given st w 2)) (e (read-once st known g 3)))
       (short-names (with-consts st (defined st free (living (idle-gone st e))))))))
 (define (read-once st known t n)
-  (let* ((l (watched st t (once-called (quote ()) (loads-named st t 5)))) (p (once-named st (ap-term st l))) (e (told-round st known p)) (same (same-code? st p e))
+  (let* ((l (watched st t (once-called (quote ()) (loads-named st t 5)))) (p (once-named st (parts-apart st l))) (e (told-round st known p)) (same (same-code? st p e))
          (u (if same (told-round st known l) (begin (watched st l p) (clean st e 8)))) (o (opened-whole st u)) (m (watched st o (once-named st (ends-met st o)))))
     (if (if same (%eq? m u) #f) u (if (%eq n 0) m (read-once st known m (%sub n 1))))))
 (define (told-round st known t) (watched st t (arms-told st (quote ()) (once-named st (told-once known (spans known t) t)))))
