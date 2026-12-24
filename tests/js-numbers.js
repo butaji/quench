@@ -48,3 +48,9 @@ console.log(failed ? failed + " wrong" : "js numbers ok");
 // The rest of a division, its numbers read from a table so that the compiler does not know them.
 for (const [x, y, want] of [[1.5, 4294967296, 1.5], [1, 0.75, 0.25], [5e9, 3, 2], [-1.5, 1, -0.5], [1.5, Infinity, 1.5], [7, 0, NaN], [Infinity, 2, NaN], [-4, 2, -0], [1, 9007199254740991, 1]])
   if (!Object.is(x % y, want)) throw new Error(x + " % " + y + " gave " + x % y);
+// A number can use a signed 48-bit word only if the round trip preserves its value and sign.
+function quotient(a, b) { return a / b; }
+for (const n of [-140737488355329, -140737488355328, 140737488355327, 140737488355328,
+                 -0, 0, 0.5, -0.5, 5e-324, 1e300, NaN, Infinity, -Infinity]) {
+  if (!Object.is(quotient(n, 1), n)) throw new Error("numeric round trip " + n);
+}
