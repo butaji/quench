@@ -20,11 +20,13 @@ Quench runs JavaScript, Lua and WebAssembly from definitions written in **Quench
 - **P2:** `mix(mix, interpreter)` is a compiler.
 - **P3:** `mix(mix, mix)` is a compiler generator.
 
-All three pass as laws today (`qx check law`). Done means **typed Jones optimal**: a compiled program keeps no interpreter dispatch and no boxing its types rule out. Small programs on numbers reach it in QC, Lua and JS, with a proof for each (below); most Lua and JS programs do not yet.
+The projection equations and the absence of interpreter overhead are separate claims. `qx check pure-laws` still rejects P2 and P3 when interpreter syntax survives specialization. **Typed Jones optimality** also requires the generated code to eliminate dispatch, boxing and other work that its types and known inputs make unnecessary. The proofs below cover individual numeric kernels in QC, Lua and JS.
 
 ### What is proven
 
 `qx check jones-proof` proves typed Jones optimality per program, the same way for every front end. It takes the residual `mix` just made and the program's typed twin in QC, and [Lean](https://lean-lang.org) proves the theorem `Jones` of [proof/Jones.lean](proof/Jones.lean) about the two: on **every** input the twin answers, the residual gives the same answer, at a cost no higher than the twin's plus a stated slack. Cost is the count of `qc/qx/work.qc` taken along the run. A residual with a kind test, an allocation or a runtime call in its kernel cannot even be stated there.
+
+QX requires Lean to check both the cost and result theorem (`optimal`) and the initial argument relation (`starts`). An empty suite, a missing result or a single unproved case fails the check. For mutual recursion the certificate generator can follow inlined calls until it returns to the function being proved. The proof must account for that recursive call.
 
 | Front end | Proven | Slack |
 | --- | --- | --- |
@@ -43,12 +45,12 @@ What this does not say:
 - It is about the function that does the program's work. Startup, the call from outside (converting its arguments and result, and at most one call that only hands them on), `print`, the collector's own work and the machine code the printer makes are outside it.
 - JavaScript gets there only in a script that cannot make or change code behind the compiler's back (no classes, `new`, object literals, `this`, `import()` or computed members, and no standard global but `console`, `Math` and `print`), and only for functions and loops on numbers alone ([js-number.qc](qc/kernel/js-number.qc)). Everything else runs as before.
 
-Trusted are Lean, the semantics in `proof/Jones.lean`, and `read`, `term` and `doubles` in [proof/Cert.lean](proof/Cert.lean), which turn QC text into Lean terms. The rest of `Cert.lean` only guesses, and Lean refuses a wrong guess.
+Trusted are Lean, the semantics in `proof/Jones.lean`, and the extraction of QC terms in [proof/Cert.lean](proof/Cert.lean). This includes `read`, `term`, `doubles` and `foldedWord`. For an exact integer progression, the extractor follows the initialized slot to the argument of both call paths. Lean checks the literal against the original typed integer recurrence. This proof covers the arithmetic kernel only.
 
 ## Two programs
 
 - **`qx`** is the developer tool: QC goes through `mix` and the Cranelift printer to the `quench` binary. No Cargo and no tests in that path.
-- **`quench`** is the runtime that `qx build` writes.
+- **`quench`** is the runtime that QX packages. Release builds currently fail because the linked compiler retains its interpreter annotation. Use `qx build-dev` for local testing.
 
 ## Rules
 
@@ -100,16 +102,17 @@ Medians of 15 runs on 4 shared cores: `python3 bench/ts_gain.py --runs 15`. siev
 git clone https://github.com/butaji/quench
 cd quench
 cargo build --release --bin qx --bin quench   # the Rust seed, once
+cargo build --profile aot --features run-only --target x86_64-unknown-linux-musl --bin quench   # optional, x86-64 Linux: the 0.7 MB runtime of aot programs
 git submodule update --init tests/node        # Node's sources, for its lib/ and headers
-target/release/qx build                       # writes target/quench
-target/quench app.lua
-target/quench app.js                         # or app.ts, app.mts
-target/quench app.wasm sum 1 2               # an exported function and its arguments; without a name, _start or main
-ln -s quench target/node && target/node app.js   # the Node API and npm packages
-target/quench aot app.lua app                 # one standalone binary; needs only quench, not this repository
-target/quench aot app.ts app                  # .js, .mjs, .ts, .mts; the modules it imports are linked into the one program
-target/quench aot app.js app                  # the specializer on the closed program, then the same Cranelift printer
-target/quench --no-jit app.lua                # the second mode: no machine code is made while the program runs
+target/release/qx build-dev                       # writes target/quench-dev
+target/quench-dev app.lua
+target/quench-dev app.js                         # or app.ts, app.mts
+target/quench-dev app.wasm sum 1 2               # an exported function and its arguments; without a name, _start or main
+ln -s quench-dev target/node && target/node app.js   # the Node API and npm packages
+target/quench-dev aot app.lua app                 # one standalone binary; needs only quench, not this repository
+target/quench-dev aot app.ts app                  # .js, .mjs, .ts, .mts; the modules it imports are linked into the one program
+target/quench-dev aot app.js app                  # the specializer on the closed program, then the same Cranelift printer; a program that asks for more of Node than fs, http and env gets the whole Node API
+target/quench-dev --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```
 
 ## `qx`
@@ -118,8 +121,12 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 
 | Command | What it does |
 | ------- | ------------ |
-| `qx build [OUT]` | Write the `quench` binary, with Lua, JavaScript and Node in it |
+| `qx build [OUT [LANG...]]` | Refuse an unproved unit compiler before caching images or replacing the output. Run `qx check pure-laws` for outstanding obligations. |
+| `qx build-dev [LANG...]` | Write an unverified diagnostic runtime to `target/quench-dev`. Omit languages for the full development build. |
 | `qx check [WORD...]` | Run the checks, all QC programs in [qc/qx/check/](qc/qx/check) (`law`, `lua-suite`, `test262`, ...) |
+| `qx check pure-core` | Exercise self-application, P1–P3 and Typed Jones evidence on the QC and tagged interpreters. This focused check omits linked images. Use `qx check pure-laws` for the full suite. |
+| `qx check projection-laws` | Check shared specialization inputs, function metadata and syntax escapes without building all language images |
+| `qx check pure-laws` | Run the shared checks and test direct P1, P2 generation, P3 self-application and linked compiler evidence |
 | `qx check random lua\|js [COUNT] [SEED]` | Run random programs through the interpreter and P1, and shrink the first one that prints otherwise |
 | `qx qc FILE [ARGS]` | Run a QC program |
 | `qx kq-lua FILE` / `qx kq-js FILE` | Run Lua or JavaScript on the kernel |

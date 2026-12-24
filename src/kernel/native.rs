@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use super::image::Span;
+use super::image::{Projection, Span};
 use super::mem::{layout, Fault, Mem, W};
 use super::{items, show, write};
 use crate::clif::{code::{self, PAGE}, print};
@@ -48,30 +48,6 @@ extern "C" fn kq_fault(code: u64, w: u64) {
     die(&fault_text(code, W(w)))
 }
 
-extern "C" fn kq_unbox64(w: u64) -> i64 {
-    mem().int(W(w)).unwrap_or_else(|| die(&fault_text(const { layout("F-INT") }, W(w))))
-}
-
-extern "C" fn kq_box64(i: i64) -> u64 {
-    let quiet = mem().st(super::mem::S_QUIET);
-    mem().set_st(super::mem::S_QUIET, W::uint(1));
-    let w = retry(|m| m.mk_int(i)).0;
-    mem().set_st(super::mem::S_QUIET, quiet);
-    w
-}
-
-/// A box that is a function's result or a loop's next argument: what lives on is among the roots, so this one may collect.
-/// The second half of a result, which a finalizer could overwrite, is held there too.
-extern "C" fn kq_box_last(i: i64) -> u64 {
-    let (top, slot) = (mem().st(super::mem::S_REGS_TOP), super::mem::S_SECOND);
-    unsafe { *(top.payload() as *mut u64) = mem().st(slot).0 };
-    mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
-    let w = retry(|m| m.mk_int(i));
-    mem().set_st(slot, W(unsafe { *(top.payload() as *const u64) }));
-    mem().set_st(super::mem::S_REGS_TOP, top);
-    w.0
-}
-
 fn datum(a: u64) -> W { W(unsafe { *(a as *const u64) }) }
 
 /// Compiled code comes here only when BYTES do not fit, so the refill is first.
@@ -111,9 +87,9 @@ fn op(slot: u64, args: &[u64]) -> u64 {
 extern "C" fn kq_op(slot: u64, a: u64, b: u64, c: u64) -> u64 { op(slot, &[a, b, c]) }
 extern "C" fn kq_seg_suspend(g: u64) -> u64 { retry(|m| seg_suspend(m, W(g))).0 }
 
-const SHIMS: [(&str, *const ()); 11] = {
+const SHIMS: [(&str, *const ()); 8] = {
     macro_rules! shims { ($($name:ident: $f:ident),*) => { [$((stringify!($name), $f as *const ())),*] } }
-    shims!(kq_fault: kq_fault, kq_unbox64: kq_unbox64, kq_box64: kq_box64, kq_box_last: kq_box_last, kq_alloc: kq_alloc,
+    shims!(kq_fault: kq_fault, kq_alloc: kq_alloc,
         kq_op0: kq_op, kq_op1: kq_op, kq_op2: kq_op, kq_op3: kq_op, kq_seg_suspend: kq_seg_suspend, kq_seg_resume: seg_resume)
 };
 
@@ -193,6 +169,7 @@ impl Placed {
 
 /// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address and its code into ARENA.
 fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path::PathBuf>, mapped: bool) -> Result<Placed, String> {
+    if cfg!(feature = "run-only") { return Err("this runtime has no printer".into()) }
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     let mut seen = std::collections::HashMap::new();
     for (i, &v) in low.data.iter().enumerate() {
@@ -372,7 +349,7 @@ fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>, step: 
     if runtime.is_some() {
         TABLE.set(table);
         KEY.set(head[7]);
-        let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end, len: span.len - end };
+        let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end, len: span.len - end, following: span.following };
         REST.set((rest.len > 0).then_some(rest));
     }
     CODE_NEXT.set((head[5] + code_len).next_multiple_of(PAGE as u64) as usize);
@@ -404,7 +381,8 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
 /// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
 pub fn link(path: &str) -> Result<W, String> {
     let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
-    let code = std::mem::ManuallyDrop::new(map_in(&span, &head(&span)?, None, if path.is_empty() { 2 } else { 1 })?);
+    let step = if path.is_empty() { span.following } else { Projection::Program };
+    let code = std::mem::ManuallyDrop::new(map_in(&span, &head(&span)?, None, step as u64)?);
     Ok(enter(code.entry(0)))
 }
 
