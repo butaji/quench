@@ -60,7 +60,7 @@
 (gc-used-end (fn (l full) (if (%eq (%word l) full) (gc-used-end (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-used-end (%add l 1) full) l))))
 ;; A gap under six lines is passed over: opening it costs more than the room it gives. A word shows six lines at once; the search
 ;; goes on behind the last used one of them, so no line of a full stretch is looked at alone.
-(gc-hole (fn (l) (let ((w (%word l))) (if (%eq w 0) l (gc-hole (%add l (gc-past w)))))))
+(gc-hole (fn (l) (let ((w (%word l))) (if (%eq w 0) l (gc-hole (%add l (if (%lt 0xffffff w) (if (%lt 0xffffffffff w) 6 (if (%lt 0xffffffff w) 5 4)) (if (%lt 0xffff w) 3 (if (%lt 0xff w) 2 1)))))))))
 ;; A large heap (any heap when the pace is 0, as in the tests) looks a second time before it grows, for the gaps that were passed over: free runs of two to five lines. A longer
 ;; run may hold what was allocated since the collection, whose lines have no mark yet; so may what follows S-START, and what lies before S-BIG's new place.
 (gc-end
@@ -77,9 +77,9 @@
                  (if (%lt 0 (%peek8 l)) (gc-slit (%add l 1) le full)
                      (if (%lt 0 (%peek8 (%add l 1))) (gc-slit (%add l 2) le full) l)))))
        le)))
-(gc-past (fn (w) (if (%lt 0xffffffffff w) 6 (if (%lt 0xffffffff w) 5 (if (%lt 0xffffff w) 4 (if (%lt 0xffff w) 3 (if (%lt 0xff w) 2 1)))))))
-(gc-free-end (fn (l le) (if (%lt (%add l 23) le) (if (%eq (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) 0) (gc-free-end (%add l 24) le) (gc-free-next l le)) (gc-free-next l le))))
-(gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-next (%add l 1) le)) le)))
+(gc-free-end (fn (l le) (if (%lt (%add l 47) le) (if (%eq (%or (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) (%or (%or (%word (%add l 24)) (%word (%add l 30))) (%or (%word (%add l 36)) (%word (%add l 42))))) 0) (gc-free-end (%add l 48) le) (gc-free-half l le)) (gc-free-half l le))))
+ (gc-free-half (fn (l le) (if (%lt (%add l 23) le) (if (%eq (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) 0) (gc-free-next (%add l 24) le) (gc-free-next l le)) (gc-free-next l le))))
+ (gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-next (%add l 1) le)) le)))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
    (let ((l (if (%eq (gc-st S-SLIT) 1) (gc-slit from le (gc-lines-full (gc-st S-EPOCH))) (gc-hole from))))
