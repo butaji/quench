@@ -343,7 +343,10 @@
            (%cons x (%cons (%fdiv (%car prog) (%car prog)) (quote ())))
            %bitsf))))
 (define (right-rewrites) (-> () data)
-  (quote ((equality-has-no-order (if (%eq x 7) (if (%eq 7 x) 1 2) 3) (if (%eq x 7) 1 3))
+  (quote ((mark-nobody-sees
+            (let ((f (fn (n) (if (%lt n 2) n (let ((m (%level s))) (let ((v (f (%sub n 1)))) (let ((e (%level-end m s))) (%add v 1)))))))) (f x))
+            (let ((f (fn (n) (if (%lt n 2) n (let ((m 0)) (let ((v (f (%sub n 1)))) (let ((e 0)) (%add v 1)))))))) (f x)))
+          (equality-has-no-order (if (%eq x 7) (if (%eq 7 x) 1 2) 3) (if (%eq x 7) 1 3))
           (raw-write-gives-its-value (g (%poke p 5)) (let ((u (%poke p 5))) (g 5)))
           (written-once-forgotten (let ((u (%slot! b 2 x (quote once)))) (g b)) (let ((u (%slot! b 2 x))) (g b)))
           (overwritten-by-a-single-write (let ((s (%slot! b 2 5))) (let ((u (%slot! b 2 x (quote once)))) (g b))) (let ((u (%slot! b 2 x))) (g b)))
@@ -429,6 +432,10 @@
           (excluded-escape
             (let ((f (fn (y) (if (%eq? (%kind y) (quote int)) 1 2)))) (if (%eq? (%kind x) (quote int)) (save f) (f x)))
             (let ((f (fn (y) (if (quote #f) 1 2)))) (if (%eq? (%kind x) (quote int)) (save f) (f x))))
+          (mark-seen-by-a-call (let ((m (%level s))) (let ((v (f x))) (let ((e (%level-end m s))) v))) (let ((m 0)) (let ((v (f x))) (let ((e 0)) v))))
+          (mark-seen-in-a-loop
+            (let ((f (fn (n) (if (%lt n 2) (g n) (let ((m (%level s))) (let ((v (f (%sub n 1)))) (let ((e (%level-end m s))) (%add v 1)))))))) (f x))
+            (let ((f (fn (n) (if (%lt n 2) (g n) (let ((m 0)) (let ((v (f (%sub n 1)))) (let ((e 0)) (%add v 1)))))))) (f x)))
           (free-level-name (let ((x 1)) (f @0 x)) (let ((x 1)) (f x x)))
           (free-proof-name (let ((x (g))) (f @proof:0 x)) (let ((x (g))) (f x x)))
           (lifted-private-capture
