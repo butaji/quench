@@ -28,13 +28,13 @@ const build = (N) => {
   const bytes = (p, n) => { const b = Buffer.alloc(n); if (n) c('memcpy', b, p, n); return b; }, words = (p, n) => { const b = new Uint32Array(2 * n); if (n) c('memcpy', b, p, 8 * n); return Array.from({ length: n }, (_, i) => whole(b[2 * i], b[2 * i + 1])); };
   const text = (p, n = -1, enc = 'utf8') => { must((p || !n) && n >= -1 && n < 2 ** 31); if (!p) return ''; if (enc !== 'utf16le') return bytes(p, n < 0 ? c('strlen', p) : n).toString(enc); if (n < 0) for (n = 0; bytes(p + 2 * n, 2).readUInt16LE(); n++); return bytes(p, 2 * n).toString(enc); };
   const kept = [], keep = (b) => { kept.push(b); return addr(b); }, room = (...xs) => { const p = c('malloc', 8 * xs.length); xs.forEach((x, i) => put(p + 8 * i, 'int64', x)); return p; };
-  // Values: a handle is an index of V; a scope is the length V had. T holds what C names by a number: references, promises, works.
-  const V = [undefined], T = new Map(), envs = [undefined], hand = (v) => V.push(v) - 1; let last = 0;
+  // Values: a handle is an index of V; a scope is the length V had, and what a closed one held goes when the next handle is made: addons return such a handle. T holds what C names by a number: references, promises, works.
+  const V = [undefined], T = new Map(), envs = [undefined], settle = () => { if (shut) { V.length = shut; shut = 0; } }, hand = (v) => { settle(); return V.push(v) - 1; }; let last = 0, shut = 0;
   const id = (o) => { T.set(++last, o); return last; }, of = (n) => T.get(n) ?? bad(1);
   /** Calls the C function F of the addon ENV in a scope of its own, with a handle for each [value] among the arguments; throws what it left pending. */
   const native = (env, f, ...a) => {
-    const n = V.length; let r; env.last = 0;
-    try { r = V[c('quench_call', f, env.id, ...a.map((x) => Array.isArray(x) ? hand(x[0]) : x)) >>> 0]; } finally { V.length = n; }
+    settle(); const n = V.length; let r; env.last = 0;
+    try { r = V[c('quench_call', f, env.id, ...a.map((x) => Array.isArray(x) ? hand(x[0]) : x)) >>> 0]; } finally { V.length = n; shut = 0; }
     if (env.pending) { const [e] = env.pending; env.pending = undefined; throw e; }
     return r;
   };
@@ -115,7 +115,7 @@ const build = (N) => {
     add_finalizer: (env, o, data, cb, hint, result) => { object(o); must(cb); finalize(env, o, cb, data, hint); return result ? refer(o, 0) : 0; }, post_finalizer: (env, cb, data, hint) => { N.later(() => native(env, cb, data, hint)); },
     create_reference: (env, v, n) => { must(env.version >= 10 || isObject(v) || typeof v === 'symbol', 1); return refer(v, n >>> 0); }, delete_reference: (env, r) => { of(r); T.delete(r); }, reference_ref: (env, r) => { const t = of(r); if (!t.count) t.v = t.weak ? t.weak.deref() : t.v; return ++t.count; },
     reference_unref: (env, r) => { const t = of(r); must(t.count, 9); if (!--t.count && t.weak) t.v = undefined; return t.count; }, get_reference_value: (env, r, result) => { const t = of(r), v = t.count || !t.weak ? t.v : t.weak.deref(); put(result, 'int64', v === undefined ? 0 : hand(v)); },
-    open_handle_scope: () => hand(), close_handle_scope: (env, s) => { V.length = s; }, open_escapable_handle_scope: () => hand(), close_escapable_handle_scope: (env, s) => { V.length = s + 1; T.delete(-s); }, escape_handle: (env, s, h, result) => { must(!T.has(-s), 12); T.set(-s, 1); V[s] = h; put(result, 'int64', s); },
+    open_handle_scope: () => hand(), close_handle_scope: (env, s) => { shut = s; }, open_escapable_handle_scope: () => hand(), close_escapable_handle_scope: (env, s) => { shut = s + 1; T.delete(-s); }, escape_handle: (env, s, h, result) => { must(!T.has(-s), 12); T.set(-s, 1); V[s] = h; put(result, 'int64', s); },
     throw: (env, e) => { env.pending = [e]; }, throw_error: (env, code, msg) => thrown(env, Error, code, msg), throw_type_error: (env, code, msg) => thrown(env, TypeError, code, msg), throw_range_error: (env, code, msg) => thrown(env, RangeError, code, msg), throw_syntax_error: (env, code, msg) => thrown(env, SyntaxError, code, msg),
     is_error: (env, v) => kind(v) === 'error', is_exception_pending: (env) => !!env.pending, get_and_clear_last_exception: (env) => { const e = env.pending; env.pending = undefined; return e?.[0]; },
     get_last_error_info: (env, result) => { env.error ??= keep(new Uint8Array(24)); put(env.error, 'int64', env.last ? messages[env.last] ??= keep(N.enc(K.napiMessages[env.last] + '\0')) : 0); put(env.error + 20, 'int32', env.last); put(result, 'int64', env.error); return Status; },
@@ -142,7 +142,7 @@ const build = (N) => {
     create_threadsafe_function: (env, f, resource, name, max, threads, finalData, finalizer, context, js) => { must(threads > 0); if (f === undefined) must(js); else func(f); listen(); const at = room(pipe[1], context), t = { env, at, f, threads, finalData, finalizer, context, js }; T.set(at, t); hold(t, true); return at; },
     ref_threadsafe_function: (env, at) => hold(of(at), true), unref_threadsafe_function: (env, at) => hold(of(at), false),
   };
-  let version, outside = 0, registered; const messages = [], hooks = [];
+  let version, outside = 0, registered, foreign; const messages = [], hooks = [];
   // The frame: word 0 is the function's number, then its integer arguments, the first floating one at 12; the status goes to word 0.
   const A = new Uint32Array(32), exact = () => BigInt(A[5]) << 32n | BigInt(A[4]), int = (i) => whole(A[2 * i], A[2 * i + 1]), float = new Float64Array(A.buffer);
   const RUNS = /^(call_f|make_|new_|run_|(get|set|has|delete)_(own_|named_)?(property|element)|get_all|has_own|define_|coerce|instanceof|wrap|resolve_|reject_|create_(typed|datav|bigint_w|date|promise|buffer_from))/;
@@ -160,9 +160,9 @@ const build = (N) => {
       } catch (e) { if (e instanceof Status) return env.last = e.n; env.pending = [e]; return env.last = 10; }
     };
   };
-  const bare = { napi_module_register: () => { registered = int(1); return 0; }, napi_remove_async_cleanup_hook: () => { const n = int(1), i = hooks.findIndex((h) => h.async === n); if (i >= 0) hooks.splice(i, 1); T.delete(n); return 0; }, napi_fatal_error: () => { const [p, n, q, m] = [1, 2, 3, 4].map(int), s = `FATAL ERROR: ${p ? text(p, n) : ''} ${q ? text(q, m) : ''}\n`; N.sys('write', 2, s, H.size(s)); N.process.abort(); } };
+  const bare = { napi_module_register: () => { registered = int(1); return 0; }, node_module_register: () => { foreign = true; return 0; }, napi_remove_async_cleanup_hook: () => { const n = int(1), i = hooks.findIndex((h) => h.async === n); if (i >= 0) hooks.splice(i, 1); T.delete(n); return 0; }, napi_fatal_error: () => { const [p, n, q, m] = [1, 2, 3, 4].map(int), s = `FATAL ERROR: ${p ? text(p, n) : ''} ${q ? text(q, m) : ''}\n`; N.sys('write', 2, s, H.size(s)); N.process.abort(); } };
   let loaded; const load = () => {
-    if (loaded) return; const list = Object.entries(K.napi).filter(([n]) => !PARTS[n] && !bare[n]), run = [...list.map(entry), ...Object.values(bare)], code = Uint8Array.fromBase64(CODE), v = new DataView(code.buffer);
+    if (loaded) return; found.dlerror = H.call(-1, 'dlerror'); const list = Object.entries(K.napi).filter(([n]) => !PARTS[n] && !bare[n]), run = [...list.map(entry), ...Object.values(bare)], code = Uint8Array.fromBase64(CODE), v = new DataView(code.buffer);
     const [apply, at, held] = H.entry(() => { A[0] = run[A[0]](); }), far = (o, x) => v.setBigUint64(o, BigInt(x), true); far(2, addr(A)); far(94, addr(A)); far(66, at); far(78, apply);
     const so = library([...list.map(([n]) => n), ...Object.keys(bare)], code), fd = N.sys('memfd_create', 'napi', 1); N.sys('write', fd, so, so.length);
     if (!c('dlopen', `/proc/self/fd/${fd}`, C.RTLD_NOW | C.RTLD_GLOBAL)) throw refused(); N.sys('close', fd); loaded = [held, A];
@@ -173,7 +173,7 @@ const build = (N) => {
   return {
     dlopen(module, path, flags = C.RTLD_LAZY) {
       if (arguments.length < 2) throw Object.assign(new Error('process.dlopen needs at least 2 arguments.'), { code: 'ERR_MISSING_ARGS' });
-      load(); registered = 0; const file = N.enc(path + '\0'), so = c('dlopen', addr(file), flags | 0), sym = (n) => c('dlsym', so, n); if (!so) throw refused();
+      load(); registered = 0; foreign = false; const file = N.enc(path + '\0'), so = c('dlopen', addr(file), flags | 0), sym = (n) => c('dlsym', so, n); if (!so) throw refused(); if (foreign || sym('node_register_module_v' + K.versions.modules)) throw Object.assign(new Error(`${path}: the addon is built against V8, not Node-API`), { code: 'ERR_DLOPEN_FAILED' });
       const init = sym('napi_register_module_v1') || (registered ? words(registered + 16, 1)[0] : inits.get(so)); if (!init) throw Object.assign(new Error(registered ? 'Module has no declared entry point.' : `Module did not self-register: '${file && path}'.`), { code: 'ERR_DLOPEN_FAILED' }); inits.set(so, init);
       const ask = sym('node_api_module_get_api_version_v1'), env = { id: envs.length, path, ends: new Set(), last: 0, version: ask ? c('quench_call', ask) : 8 }; envs.push(env);
       const given = module.exports, r = native(env, init, [given]); if (r !== undefined && r !== given) module.exports = r;
