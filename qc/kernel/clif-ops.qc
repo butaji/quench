@@ -12,7 +12,10 @@
                (else 0)) 0)
          v))
 (define (flt2 cx a b op) (float-word cx (vl cx (list op (float-of cx a) (float-of cx b)))))
-(define (fcmp cx cc a b) (bool->word cx (vl cx (list (quote fcmp) cc (float-of cx a) (float-of cx b)))))
+(define (fcmp cx cc a b) (bool->word cx (let ((x (float-of cx a))) (vl cx (list (quote fcmp) cc x (float-right cx cc b))))))
+(define (float-right cx cc b)
+  (let ((w (bx cx b)))
+    (if (if (int? w) (if (%eq? cc (quote eq)) #f (%eq (num-at cx LOOPS) 0)) #f) (vl cx (list (quote extractlane) (vl cx (list (quote vconst) (%sub w (tag-word (FLOAT-TAG))))) 0)) (float-of cx b))))
 (define (divide cx op a b)
   (let ((x (int-of cx a)) (y (int-of cx b)))
     (begin (if (if (int? y) (%lt 0 y) #f) 0
@@ -272,12 +275,13 @@
     (%cons (quote %fsqrt) (fn (cx a b as name) (float-word cx (vl cx (list (quote sqrt) (float-of cx a))))))
     (%cons (quote %i2f) (fn (cx a b as name) (float-word cx (vl cx (list (quote fcvt_from_sint) (quote f64) (int-of cx a))))))
     (%cons (quote %f2i) (fn (cx a b as name) (raw-int cx (vl cx (list (quote fcvt_to_sint_sat) (quote i64) (float-of cx a))))))
+    (%cons (quote %fbits) (fn (cx a b as name) (raw-int cx (vl cx (list (quote bitcast) (quote i64) (float-of cx a))))))
     (%cons (quote %f32) (fn (cx a b as name) (float-word cx (vl cx (list (quote fpromote) (quote f64) (vl cx (list (quote fdemote) (quote f32) (float-of cx a))))))))))
 (define (op-mem) (-> () (seq (pair sym (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int)))))
   (list
     (%cons (quote %alloc) (fn (cx a b as name)
       (let ((n (int-of cx a)))
-        (if (if (int? n) (%lt n 9) 0) (small-block cx n 0)
+        (if (if (int? n) (%lt n 17) 0) (small-block cx n 0)
             (begin (if (int? n) 0 (check! cx (vl cx (list (quote icmp) (quote sge) n (k! 0))) (F-INDEX)))
                    (let ((o (alloc-words cx n (K-BLOCK)))) (begin (fill! cx o n) (new-word cx (K-BLOCK) o))))))))
     (%cons (quote %load) (fn (cx a b as name) (slot-load cx a b #f)))
@@ -318,9 +322,9 @@
     (%cons (quote %addr) (fn (cx a b as name) (raw-int cx (vl cx (list (quote iadd) (bx cx a) (k! 0))))))
     (%cons (quote %block-at) (fn (cx a b as name) (vl cx (list (quote iadd) (int-of cx b) (k! 0)))))
     (%cons (quote %peek) (fn (cx a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))
-    (%cons (quote %word) (fn (cx a b as name) (raw-int cx (payload cx (vl cx (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))))
+    (%cons (quote %word) (fn (cx a b as name) (raw-small cx (payload cx (vl cx (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))))
     (%cons (quote %poke) (fn (cx a b as name) (let ((w (bx cx b))) (begin (emit! cx (list (quote store) (TRUSTED) w (int-of cx a) 0)) w))))
-    (%cons (quote %peek8) (fn (cx a b as name) (raw-int cx (vl cx (list (quote uload8) (TRUSTED) (int-of cx a) 0)))))
+    (%cons (quote %peek8) (fn (cx a b as name) (raw-small cx (vl cx (list (quote uload8) (TRUSTED) (int-of cx a) 0)))))
     (%cons (quote %poke8) (fn (cx a b as name) (begin (emit! cx (list (quote istore8) (TRUSTED) (int-of cx b) (int-of cx a) 0)) b)))))
 (define (str-ok? cx w) (branch-word cx (tagged? cx w (TAG-PTR)) (fn () (as-bit cx (is-kind cx (kind-byte cx w) (K-STR)))) (fn () (k! 0))))
 (define (small-int? cx w) (as-bit cx (tagged? cx w (TAG-INT))))
@@ -405,7 +409,7 @@
 (define (byte-read cx a b slow)
   (let ((w (bx cx a)))
     (let ((p w))
-      (raw-int cx (text-guard cx p
+      (raw-small cx (text-guard cx p
         (fn () (index-raw cx b
           (fn (n) (branch-word cx (str-in-range? cx n p)
             (fn () (vl cx (list (quote uload8) (TRUSTED) (vl cx (list (quote iadd) p n)) (%mul 8 (STR-BYTES)))))
@@ -472,7 +476,7 @@
 (define (hash-body cx ps a) (let ((slow (fn () (payload cx (far-op cx (quote %hash) ps))))) (box cx (TAG-INT) (hash-raw cx a (fn (p) (str-hash! cx p)) slow))))
 (define (hash-raw cx w miss slow)
   (let ((h (branch-word cx (tagged? cx w (TAG-INT)) (fn () (mix-word cx (payload cx w))) (fn () (hash-op cx w miss slow)))))
-    (begin (word-has! cx h SMALL-INT) (raw-int cx h))))
+    (raw-small cx h)))
 (define (op-bytes) (-> () (seq (pair sym (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int)))))
   (list
     (%cons (quote %symbyte) (fn (cx a b as name) (byte-read cx a b (fn () (shared-call cx (quote kq.symbyte) (list (bx cx a) (bx cx b)))))))
