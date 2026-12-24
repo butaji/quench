@@ -22,7 +22,7 @@
     ((Reset b) (let ((body (rename cx b))) (Op (quote %seg-run) (list (Fun (list (fresh cx (quote u))) body)))))
     ((Shift k b) (let ((n (fresh cx k))) (begin (rn-push! cx k n) (let ((res (seg-shift cx n (rename cx b)))) (begin (rn-pop! cx k) res)))))))
 (define (rename-es cx es) (-> (PCx (seq Expr)) (seq Expr)) (map (fn (e) (rename cx e)) es))
-(define PRINTER-OPS (quote ((%block 0 () site 0 block) (%at 2 (ptr int) field 0 none) (%at! 3 (ptr int) field 0 none) (%gstore 1 () any 1 none) (%fneg 1 (float) float 0 none) (%give 1 () any 1 none) (%given 0 () any 1 none))))
+(define PRINTER-OPS (quote ((%block 0 () site 0 block) (%at 2 (ptr int) field 0 none) (%at! 3 (ptr int) field 0 none) (%gstore 1 () any 1 none) (%fneg 1 (float) float 0 none) (%give 1 () any 1 none) (%given 0 () any 1 none) (%code 1 (any) int 0 none) (%code-of 1 (any) int 0 none) (%cap 2 (any int) any 0 none))))
 (data (OpRows bare) (InOpRows (words (block (rest (or (lits 0) (seq (pair (or int sym) data))))))))
 (define (op-rows rows) (-> (data) OpRows)
   (let ((t (tab-new 256))) (begin (each (fn (r) (let ((x (name-in-term (kid r 0)))) (%store t (hash-slot t x) (tab-with t x r)))) (all-kids rows)) t)))
