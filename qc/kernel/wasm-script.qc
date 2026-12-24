@@ -68,7 +68,7 @@
   (match m ((WModule _ imports _ _ _ _ _ _ _ _) (instantiate m (imports-for st imports) (%load st S-HOT) (quote ())))))
 (define (keep-inst st id i) (changes st)
   (begin (%store st S-LAST (list1 i)) (if (%eq? id "") 0 (begin (%store st S-INSTS (nm-put (%load st S-INSTS) id (list1 i))) 0)) 0))
-(define (kind-of t) (match t ((ThrownIs x) (%car x))))
+(define (kind-of t) (match (raised t) ((RaisedIs x) (%car x))))
 (define (attempt st line go) (-> (Script int (-> () int)) int) (changes st)
   (match (guarded go) ((AnswerIs r) (if (%eq? (%car r) OK) 0 (wrong st line (%symcat "stopped: " (reason (%cdr r))))))))
 (define (command st c) (-> (Script WCommand) int) (changes st)
