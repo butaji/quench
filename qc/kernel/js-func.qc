@@ -20,6 +20,8 @@
            (if (%null? target) 0 (begin (entry-put-code target f run) 0))
            f)))
 (define (native name n run) (mkfn (quote native) run name n))
+(define (native-fn name n run) (-> (sym int JSFn) JSObject) (native-fn-in (cur-realm) name n run))
+(define (native-fn-in r name n run) (-> (Realm sym int JSFn) JSObject) (mkfn-raw r (quote native) (realm-run r run) name n (quote ())))
 (define (native-in r name n run) (-> (Realm sym int (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue)) JSObject) (mkfn-in r (quote native) run name n))
 (define (native-ctor name n run) (-> (sym int (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue)) JSObject) (mkfn (quote ctor) run name n))
 (define FN-PLAIN 1) (define FN-HTMLDDA 2) (define FN-BOUND 3) (define FN-BOUND-CTOR 4) (define FN-CTOR 5) (define FN-DERIVED 6) (define FN-BASE 7) (define FN-NORMAL 8)
