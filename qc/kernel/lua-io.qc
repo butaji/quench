@@ -316,7 +316,6 @@
     ((70) (date-text "%Y-%m-%d" c this)) ((82) (date-text "%H:%M" c this)) ((114) (date-text "%I:%M:%S %p" c this))
     ((110) "\n") ((116) (%symbytes (list 9))) ((37) "%") ((122) "+0000") ((90) "UTC")
     (else (bad-arg 1 "date" (tcat "invalid conversion specifier '%" (tcat (if (%eq? k 0) "" (%symbytes (list k))) "'")) this))))))
-(define (pad2 n) (if (%lt n 10) (%symcat "0" (int-text n)) (int-text n)))
 (define (utc-strip fmt) (if (%eq? (%symbyte fmt 0) 33) (tsub fmt 1 (tlen fmt)) fmt))
 (define (lib-os-date xs this) (-> ((seq Value) (seq Level)) Value)
   (let* ((fmt (utc-strip (text-arg-or xs 0 "%Y-%m-%d %H:%M:%S" "date" this))) (c (civil-of (if (absent-arg? xs 1) (%div (%sys-clock) 1000) (want-int xs 1 "date" this)))))
