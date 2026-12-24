@@ -17,7 +17,7 @@ A front-end turns a program's tree and scope into code. Its row in `qc/fronts.qc
 - `stored TYPE ...`: a record that keeps a program for its next compile. It may be stored whole.
 - `asks FUNCTION ...`: makes the request for the next compile. Its body is not specialized code.
 
-`qx show stages x.lua` lists the places. A front-end without a `pure` row is refused. There is no limit and no switch.
+`qx show stages x.lua` lists the places. `qx show stage-types x.lua` requires all staged type and effect obligations to pass for both the run body and any unit compiler. QX requires the same evidence before compilation or execution. The checker returns a tagged report. A missing report, a malformed report or any remaining fault fails the check. A front-end without a `pure` row is refused. There is no limit and no switch.
 
 ## How a refusal looks
 
