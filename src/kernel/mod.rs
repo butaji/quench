@@ -137,12 +137,20 @@ impl Writer<'_> {
     }
 
     fn text(&mut self, b: &[u8]) {
+        if !self.readable {
+            return match std::str::from_utf8(b) { Ok(s) => self.out.push_str(s), Err(_) => self.out.push_str(&String::from_utf8_lossy(b)) }
+        }
+        self.word(b)
+    }
+
+    /// B as it reads back: apart from `text`, so that showing a text sets up nothing for this.
+    #[inline(never)]
+    fn word(&mut self, b: &[u8]) {
         if plain(b) { return self.out.extend(b.iter().map(|&c| c as char)) }
         match std::str::from_utf8(b) {
-            Ok(s) if self.readable && needs_literal(s) => { self.out.push('"'); self.out.push_str(&s.replace('\\', "\\\\").replace('"', "\\\"")); self.out.push('"') }
+            Ok(s) if needs_literal(s) => { self.out.push('"'); self.out.push_str(&s.replace('\\', "\\\\").replace('"', "\\\"")); self.out.push('"') }
             Ok(s) => self.out.push_str(s),
-            Err(_) if self.readable => { self.out.push('"'); for &c in b { if c == b'"' || c == b'\\' { self.out.push('\\'); self.out.push(c as char) } else if (32..127).contains(&c) { self.out.push(c as char) } else { self.out.push_str(&format!("\\x{c:02x}")) } } self.out.push('"') }
-            Err(_) => self.out.push_str(&String::from_utf8_lossy(b)),
+            Err(_) => { self.out.push('"'); for &c in b { if c == b'"' || c == b'\\' { self.out.push('\\'); self.out.push(c as char) } else if (32..127).contains(&c) { self.out.push(c as char) } else { self.out.push_str(&format!("\\x{c:02x}")) } } self.out.push('"') }
         }
     }
 
