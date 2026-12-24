@@ -58,8 +58,8 @@
          (gc-set S-IN-REFILL 2)))))
 (gc-lines-full (fn (e) (%mul e 1103823438081)))
 (gc-used-end (fn (l full) (if (%eq (%word l) full) (gc-used-end (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-used-end (%add l 1) full) l))))
-;; A gap under three lines is passed over: opening it costs more than the room it gives.
-(gc-hole (fn (l full) (if (%eq (%word l) 0) l (if (%eq (%word l) full) (gc-hole (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-hole (%add l 1) full) (if (%lt 0 (%peek8 (%add l 2))) (gc-hole (%add l 3) full) (if (%lt 0 (%peek8 (%add l 1))) (gc-hole (%add l 2) full) l)))))))
+;; A gap under twelve lines is passed over: opening it costs more than the room it gives.
+(gc-hole (fn (l full) (if (%eq (%word (%add l 6)) 0) (if (%eq (%word l) 0) l (gc-hole (%add l 3) full)) (gc-hole (%add l (if (%eq (%word (%add l 6)) full) 12 6)) full))))
 (gc-free-end (fn (l le) (if (%lt (%add l 23) le) (if (%eq (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) 0) (gc-free-end (%add l 24) le) (gc-free-next l le)) (gc-free-next l le))))
 (gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-next (%add l 1) le)) le)))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
