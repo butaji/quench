@@ -374,7 +374,7 @@
           ((%eq? t (quote E)) (impure st (cadr v)))
           ((%eq? t (quote B)) (fail (quote static-block-escapes)))
           ((%eq? t (quote Q)) (lift-record st v lt))
-          (else (if (%null? (%car lt)) (fail (list (quote no-lambda) (cadr v))) (lift-at st v (cadr v) (%car lt) lt))))))
+          (else (if (%null? (%car lt)) (fail (quote unplanned-lift)) (lift-at st v (cadr v) (%car lt) lt))))))
 (define (lift-at st v l at lt)
   (if (%eq? (%kind (%car at)) (quote int))
       (let ((n (cadr at))) (begin (planned-lift l (%car at)) (if (sym? n) n (lift-fn st v (entry (%car at) lt) lt))))

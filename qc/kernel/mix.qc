@@ -48,6 +48,7 @@
    (if (%null? (%cdr es)) (%car es)
       (%cons (lam-trie (keep (fn (x) (%eq (bit-of x s) 0)) es) (%add s 1)) (lam-trie (keep (fn (x) (%eq (bit-of x s) 1)) es) (%add s 1))))))
 (define (lam-tries all) (%cons (lifted-only all 1) all))
+(define (tabled ann) (%cons (%car ann) (%cons (lam-tries (cadr ann)) (%cdr (%cdr ann)))))
 (define (lifted-only t bit)
   (cond ((%null? t) t)
         ((%eq? (%kind (%car t)) (quote int)) (if (%null? (e-plan t)) (quote ()) (list (%car t) (e-plan t))))
