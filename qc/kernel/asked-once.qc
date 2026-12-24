@@ -14,7 +14,6 @@
   (let* ((c (cadr t)) (ways (%car (sn-test known s env c))) (yes (fn () (ao-shaped (vr-under after (%car ways)) c))) (no (fn () (vr-under after (%cdr ways)))))
     (cond ((%null? (%car ways)) (ao-walk known s (no) (cadddr t))) ((%null? (%cdr ways)) (ao-walk known s (yes) (caddr t)))
           (else (list (quote if) (ao-walk known s env c) (ao-walk known s (yes) (caddr t)) (ao-walk known s (no) (cadddr t)))))))
-; A block with a tested layout has every slot that code for this layout names: its slots are read without asking how many there are.
 (define (ao-shaped env c)
   (fold (fn (e m) (let ((x (ao-block (if (if (pair? e) (%eq? (%car e) (quote held-at?)) #f) (item (%cdr e) 0) 0) (quote %head)))) (if (sym? x) (names-put m (ao-shape-key env x) SN-BIT) m))) env (sd-trues c (quote ()))))
 (define (ao-block b op) (if (if (pair? b) (%eq? (%car b) op) #f) (item (%cdr b) 0) 0))
