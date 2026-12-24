@@ -14,4 +14,4 @@
       (let ((n (%and 12 (%load bits (int-or-0 at))))) (cond ((%eq n 0) (quote (quote #f))) ((still? c) (known-way n c)) (else (one-way bits c))))))
 (define (known-way n c) (-> (int data) data) (case n ((4) (quote (quote #t))) ((8) (quote (quote #f))) (else c)))
 (define (still? c) (-> (data) truth)
-  (cond ((shut-data? c) #t) ((not (sym? (kid c 0))) #f) (else (if (if (writes-none? (kid c 0)) #t (%eq? (kid c 0) (quote same?))) (all? still? (all-kids (kids-from c 1))) #f))))
+  (cond ((shut-data? c) #t) ((not (sym? (kid c 0))) #f) (else (if (writes-none? (kid c 0)) (all? still? (all-kids (kids-from c 1))) #f))))

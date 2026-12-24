@@ -20,7 +20,7 @@
           (else (let ((ks (all-kids d)))
             (if (all? plain-read? (all-kids (if (sym? (kid d 0)) (kids-from d 1) d))) (names-read bound ms ks (quote ()) (quote ())) (Named (quote ()) (map (fn (x) (reads-named bound ms x)) ks)))))))))
 (define (plain-read? d) (-> (data) truth)
-  (cond ((shut-data? d) #t) ((not (sym? (kid d 0))) #f) ((if (reading? (kid d 0)) #t (if (%eq? (kid d 0) (quote same?)) #t (writes-none? (kid d 0)))) (all? plain-read? (all-kids (kids-from d 1)))) (else #f)))
+  (cond ((shut-data? d) #t) ((not (sym? (kid d 0))) #f) ((writes-none? (kid d 0)) (all? plain-read? (all-kids (kids-from d 1)))) (else #f)))
 (define (names-read bound ms ks ns done) (-> (IntTab Marks (seq data) (seq data) (seq data)) Named)
   (if (%null? ks) (Named ns (rev done)) (match (name-read bound ms (%car ks)) ((Named more x) (names-read bound ms (%cdr ks) (app ns more) (%cons x done))))))
 (define (name-read bound ms d) (-> (IntTab Marks data) Named)

@@ -35,7 +35,7 @@
   (cond ((%null? m) m) ((block? m) (if (if (%le KL-CAR (%load m 0)) #t (%eq (%and n (slot-bit (%load m 0))) 0)) m (quote ()))) (else (%cons (kl-spared (%car m) n) (kl-spared (%cdr m) n)))))
 (define (kl-ended-all st kn ts) (fold (fn (x k) (kl-ended st k x)) kn ts))
 (define (kl-calm? t) (if (not (pair? t)) #t (kl-calm-op? t)))
-(define (kl-calm-op? t) (if (sym? (%car t)) (if (writes-none? (%car t)) #t (%eq? (%car t) (quote same?))) #f))
+(define (kl-calm-op? t) (if (sym? (%car t)) (writes-none? (%car t)) #f))
 (define (kl-stored x e) (let ((v (arg (rd-args e) 2))) (if (atom? v) v x)))
 (define (kl-after st kn x e)
   (let ((k (kl-read st e)))

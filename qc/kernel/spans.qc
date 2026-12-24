@@ -94,7 +94,7 @@
   (cond ((not (pair? e)) env) ((case (%car e) ((quote fn) #t) (else #f)) env)
         ((case (%car e) ((%store %slot!) #t) (else #f)) (kn-ends (kn-ended-all env (rd-args e)) (kn-class e)))
         ((%eq? (%car e) (quote let)) (kn-ended (kn-ended-all env (map cadr (cadr e))) (caddr e)))
-        ((case (%car e) ((if %load %slot %len same?) #t) (else (if (sym? (%car e)) (inert-op? (%car e)) #f))) (kn-ended-all env (rd-args e)))
+        ((case (%car e) ((if) #t) (else (if (sym? (%car e)) (inert-op? (%car e)) #f))) (kn-ended-all env (rd-args e)))
         (else (kn-aged env))))
 (define (kn-ended-all env es) (fold (fn (e m) (kn-ended m e)) env es))
 (define KN-SLOTS (quote %slots))
@@ -145,7 +145,7 @@
 (define (calm-but? writes t)
   (cond ((not (pair? t)) #t) ((%eq? (%car t) (quote quote)) #t) ((%eq? (%car t) (quote fn)) #t)
         ((%eq? (%car t) (quote let)) (if (all? (fn (b) (calm-but? writes (cadr b))) (cadr t)) (calm-but? writes (caddr t)) #f))
-        ((case (%car t) ((%load %slot %len if same?) #t) ((%store %slot!) writes) (else (if (sym? (%car t)) (inert-op? (%car t)) #f))) (all? (fn (x) (calm-but? writes x)) (%cdr t)))
+        ((case (%car t) ((if) #t) ((%store %slot!) writes) (else (if (sym? (%car t)) (inert-op? (%car t)) #f))) (all? (fn (x) (calm-but? writes x)) (%cdr t)))
         (else #f)))
 
 (define (sn-walk st s env t)
