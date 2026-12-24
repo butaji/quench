@@ -1,0 +1,1 @@
+local bad=0 local a=setmetatable({},{__tostring=function(t) return tostring(t) end}) local function sf() return (("a"):gsub("a",sf)) end local function so() table.sort({2,1},so) return 1+so() end for i,f in ipairs{sf,so,function() return tostring(a) end} do if pcall(f) then bad=bad+1 end end print(bad==0 and "ok" or bad)
