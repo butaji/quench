@@ -396,7 +396,7 @@
   (let ((h (%car t)))
     (cond ((%eq? h (quote k)) (static (cadr t)))
           ((%eq? h (quote v)) (%load (cell-of st (cadr t) env) 0))
-          ((%eq? h (quote lam)) (list (quote F) (cadr t) (map (fn (x) (cell-of st x env)) (e-fvs (entry (cadr t) lt))) (%load st R-LINE)))
+          ((%eq? h (quote lam)) (list (quote F) (cadr t) (map (fn (x) (cell-of st x env)) (caddr t)) (%load st R-LINE)))
           ((%eq? h (quote let)) (sp-let st (cadr t) (caddr t) (cadddr t) env lt))
           (else (sp-ctl st t env lt)))))
 (define (sp-ctl st t env lt)
