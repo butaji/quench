@@ -431,7 +431,7 @@
 (define (mix-watched term division) (spec-with agreed (bta term (heads division)) division))
 (define (mix-extern-watched term division) (spec-with agreed (bta-extern term (heads division)) division))
 
-(data Focus (OutsideFocus) (AcrossFocus) (InFocus (left any) (right any)))
+(data Focus (OutsideFocus) (AcrossFocus) (InFocus (left any) (right any) (inner Focus)))
 (define (ag-alloc-let? t) (-> (any) truth)
   (if (head-is? t (quote let)) (head-is? (kid (kid (kid t 1) 0) 1) (quote %alloc)) #f))
 (define (ag-focus f a b expr?) (-> (sym any any truth) Focus)
@@ -440,7 +440,7 @@
              (if (ag-equal? a b) (OutsideFocus) (AcrossFocus))
              (let* ((l (ag-focus f (%car a) (%car b) #t)) (r (ag-focus f (%cdr a) (%cdr b) #f))
                     (all (match l ((OutsideFocus) r) (else (match r ((OutsideFocus) l) (else (AcrossFocus)))))))
-               (match all ((AcrossFocus) (if (if expr? (if (ag-alloc-let? a) (ag-alloc-let? b) #f) #f) (InFocus a b) all)) (else all)))))
+               (match all ((OutsideFocus) all) (else (if (if expr? (if (ag-alloc-let? a) (ag-alloc-let? b) #f) #f) (InFocus a b all) all))))))
         ((%eq? a f) (AcrossFocus))
         ((ag-equal? a b) (OutsideFocus))
         (else (AcrossFocus))))
@@ -510,14 +510,17 @@
                    (made (list (quote if) test (if left v call) (if left call v))))
               (if (ag-equal? new (list (quote fn) (ag-without ps p ps) made))
                   (ag-final-site? f ps p slot owner (kid x 2) (kid y 2)) #f))))))
-(define (ag-local-proof? a b f left right) (-> (any any sym any any) truth)
-  (match (ag-focus f (kid a 2) (kid b 2) #t)
-    ((InFocus x y)
-      (if (if (ag-local? a f) (ag-local? b f) #f)
-          (if (ag-final-loop? f left right x y) #t
-              (%null? (apart-forms (spec-context 0 unwatched) (list3 (quote let) (kid a 1) x) (list3 (quote let) (kid b 1) y))))
-          #f))
+(define (ag-focused? focus a b f left right) (-> (Focus any any sym any any) truth)
+  (match focus
+    ((InFocus x y inner)
+      (if (ag-final-loop? f left right x y) #t
+          (match inner
+            ((AcrossFocus) (%null? (apart-forms (spec-context 0 unwatched) (list3 (quote let) (kid a 1) x) (list3 (quote let) (kid b 1) y))))
+            (else (ag-focused? inner a b f left right)))))
     (else #f)))
+(define (ag-local-proof? a b f left right) (-> (any any sym any any) truth)
+  (if (if (ag-local? a f) (ag-local? b f) #f)
+      (ag-focused? (ag-focus f (kid a 2) (kid b 2) #t) a b f left right) #f))
 (define (ag-local-pair? a b) (-> (any any) truth)
   (if (if (head-is? a (quote let)) (head-is? b (quote let)) #f)
       (let ((xs (all-kids (kid a 1))) (ys (all-kids (kid b 1))))
