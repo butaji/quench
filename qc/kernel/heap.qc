@@ -79,7 +79,9 @@
        le)))
 (gc-past (fn (w) (if (%lt 0xffffffffff w) 6 (if (%lt 0xffffffff w) 5 (if (%lt 0xffffff w) 4 (if (%lt 0xffff w) 3 (if (%lt 0xff w) 2 1)))))))
 (gc-free-end (fn (l le) (if (%lt (%add l 23) le) (if (%eq (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) 0) (gc-free-end (%add l 24) le) (gc-free-next l le)) (gc-free-next l le))))
-(gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-next (%add l 1) le)) le)))
+(gc-free-next (fn (l le) (let ((w (%word l))) (if (%eq w 0) (if (%lt (%add l 6) le) (gc-free-next (%add l 6) le) le) (gc-smaller (%add l (gc-first w)) le)))))
+(gc-first (fn (w) (if (%eq (%and w 0xffffff) 0) (%add 3 (gc-first-of (%shr w 24))) (gc-first-of w))))
+(gc-first-of (fn (w) (if (%lt 0 (%and w 255)) 0 (if (%lt 0 (%and w 0xffff)) 1 2))))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
    (let ((l (if (%eq (gc-st S-SLIT) 1) (gc-slit from le (gc-lines-full (gc-st S-EPOCH))) (gc-hole from))))
