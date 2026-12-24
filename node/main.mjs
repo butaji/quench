@@ -1,20 +1,24 @@
 // Node's own lib/ on Quench: `quench node/main.mjs APP.js [ARGS]`. Every binding below is JS over one system call, $262.call.
 const H = $262, nop = () => {};
 // In development this file is an argument; the image is built at the root of the tree.
-const dev = H.read('/proc/self/cmdline').split('\0').find((a) => a.endsWith('node/main.mjs')), HERE = dev?.slice(0, -8) ?? 'node/', NODE = HERE + '../tests/node/';
-const text = {};
-(function walk(at) { for (const f of H.list(NODE + 'lib/' + at)) if (f.endsWith('.js')) text[at + f.slice(0, -3)] = H.read(NODE + 'lib/' + at + f); else if (!f.includes('.')) walk(at + f + '/'); })('');
-for (const t of Object.values(text)) for (const [, id] of t.matchAll(/'internal\/(deps\/[\w/.-]+)'/g)) { const t = H.read(NODE + id + '.js'); if (t) text['internal/' + id] = t; }
+const dev = H.read('/proc/self/cmdline').split('\0').find((a) => a.endsWith('node/main.mjs')), NODE = (dev?.slice(0, -13) ?? '') + 'tests/node/';
+// Node's files by module name. A program carries them packed: a text is unpacked when its module is compiled, and is not kept.
+const text = {}, file = (id, f) => { const t = H.own(NODE + f); if (t) Object.defineProperty(text, id, { get: () => H.own(NODE + f), enumerable: true, configurable: true }); return t; };
+const deps = [];
+(function walk(at) { for (const f of H.list(NODE + 'lib/' + at)) if (f.endsWith('.js')) deps.push(...file(at + f.slice(0, -3), 'lib/' + at + f).matchAll(/'internal\/(deps\/[\w/.-]+)'/g)); else if (!f.includes('.')) walk(at + f + '/'); })('');
+for (const [, id] of deps) if (!('internal/' + id in text)) file('internal/' + id, id + '.js');
 const K = (await import('./facts.mjs')).default((f) => H.read(f[0] === '/' ? f : NODE + f), 'x86_64');
-const SYS = {}, N = { K, H, ids: Object.keys(text), text, nop, privateSymbols: 0, primordials: {} };
+const SYS = {}, N = { K, H, ids: Object.keys(text), sources: text, nop, privateSymbols: 0, primordials: {} };
 /** The system call NAME: its result, or -errno. Strings go as C strings, typed arrays as pointers, arrays of strings as NULL-ended vectors. */
-N.sys = (name, ...a) => H.call(SYS[name] ??= K.constant('__NR_' + name), ...a);
+N.sys = (name, a, b, c, d, e, f) => { const n = SYS[name] ??= K.constant('__NR_' + name); return d === undefined && e === undefined ? H.call(n, a, b, c) : H.call(n, a, b, c, d, e, f); };
 N.uv = K.uv;
 /** The constant NAME of the system's or a library's headers: `N.C.O_CLOEXEC`. */
 const C = N.C = new Proxy({}, { get(t, k) { const v = t[k] ??= K.constant(k); if (v === undefined) throw new Error('no header defines ' + String(k)); return v; } });
 /** UTF-8 bytes of a string, and back (a bad sequence becomes U+FFFD). */
 N.enc = (s) => { s = String(s).toWellFormed(); return H.bytes(new Uint8Array(H.size(s)), s); };
-N.dec = (b, a = 0, z = b.length) => H.text(b.subarray(a, z));
+N.dec = (b, a = 0, z = b.length) => H.text(N.part(b, a, z));
+/** B from A to Z, which is B itself when that is all of it: a view costs more than the few bytes most calls read. */
+N.part = (b, a, z) => a === 0 && z === b.length ? b : b.subarray(a, z);
 /** The bytes of any view or buffer, never a Buffer, whose slice() shares memory; many byte arrays as one. */
 N.u8 = (v) => ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : new Uint8Array(v);
 /** The two ends of a unix stream socket, for a pipe that goes both ways; and FD, made non-blocking or, when not ON, blocking. */
@@ -44,7 +48,7 @@ N.bytes = (s, e) => {
   }
 };
 N.text = (b, e, a = 0, z = b.length) => {
-  b = N.u8(b).subarray(a, z);
+  b = N.part(N.u8(b), a, z);
   switch (e) {
     case 1: return N.dec(b);
     case 2: case 7: return b.toBase64({ alphabet: e === 7 ? 'base64url' : 'base64', omitPadding: e === 7 });
@@ -67,7 +71,7 @@ N.err = (eno, syscall, path, dest) => {
 const loop = N.loop = { due: 0, timerRef: false, later: [], fds: new Map(), closing: [] };
 N.later = (f) => { loop.later.push(f); };
 N.watch = (fd, events, f, handle) => { if (events) loop.fds.set(fd, { fd, events, f, handle }); else loop.fds.delete(fd); };
-N.now = () => { const t = new BigInt64Array(2); N.sys('clock_gettime', C.CLOCK_MONOTONIC, t); return Number(t[0]) * 1e3 + Number(t[1]) / 1e6; };
+const spec = new Uint32Array(4); N.now = () => { N.sys('clock_gettime', C.CLOCK_MONOTONIC, spec); return (spec[0] + spec[1] * 2 ** 32) * 1e3 + spec[2] / 1e6; };
 N.t0 = 0; let at = 0; N.tick = () => at = Math.floor(N.now() - N.t0);
 /** Runs F as libuv's callbacks run: errors go to process 'uncaughtException', then ticks and microtasks are drained. */
 N.enter = (f, ...a) => { let r; try { r = f(...a); } catch (e) { N.fatal(e, false); } N.drain(); return r; };
@@ -126,8 +130,8 @@ const start = (id) => compile('internal/' + id)(process, N.require, N.binding, P
 N.env = {}; N.argv = ['node']; N.execArgv = []; N.options = { ...Object.fromEntries(Object.entries(K.options).map(([k, o]) => [k, o.value])), '--experimental-async-context-frame': true }; N.binding('process_methods').patchProcessObject(process);
 compile('internal/bootstrap/realm')(process, N.binding, N.binding, P);
 for (const f of ['node', 'web/exposed-wildcard', 'web/exposed-window-or-worker', 'switches/is_main_thread', 'switches/does_own_process_state']) start('bootstrap/' + f);
-for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
-for (const m of ['main/run_main_module', 'main/eval_string', 'main/eval_stdin', 'fs/sync_write_stream', 'util/colors', ...['loader', 'assert', 'module_map', 'resolve', 'load', 'module_job'].map((f) => 'modules/esm/' + f)]) ready['internal/' + m] = compile('internal/' + m); // their run reads the options, so only their code is in the snapshot
+for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'readline', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
+for (const m of ['main/run_main_module', 'main/embedding', 'main/eval_string', 'main/eval_stdin', 'fs/sync_write_stream', 'util/colors', ...['loader', 'assert', 'module_map', 'resolve', 'load', 'module_job'].map((f) => 'modules/esm/' + f)]) ready['internal/' + m] = compile('internal/' + m); // their run reads the options, so only their code is in the snapshot
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
 const options = (args) => {

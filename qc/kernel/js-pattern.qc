@@ -96,7 +96,7 @@
         (fn (env v skip) (let* ((r (rf env)) (o (plain-object))) (begin (copy-data-props o v skip) (pf env r o)))))))
 (define (dst-obj-props ps rs env v skip)
   (if (%null? ps)
-      (if rs (rs env v skip) (quote ()))
+      (if rs (begin (rs env v skip) 0) 0)
       (let* ((p (%car ps)) (k ((%cdr (%car p)) env)))
         (begin ((%cdr p) env (fn (e) (if (%null? (%car (%car p))) (js-get v k) (js-get-at (%car (%car p)) v k))))
                (dst-obj-props (%cdr ps) rs env v (if rs (%cons k skip) skip))))))
