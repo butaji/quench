@@ -307,7 +307,7 @@
       (allocs?
        (fn (x)
          (if (pair? x)
-             (if (%eq? (%car x) (quote quote)) 0 (if (%eq? (%car x) (quote quasiquote)) 0 (if (%eq? (%car x) (quote %alloc)) 1 (some allocs? x))))
+             (if (%eq? (%car x) (quote quote)) 0 (if (%eq? (%car x) (quote quasiquote)) 0 (if (%eq? (%car x) (quote %alloc)) 1 (some allocs? (if (%eq? (%car x) (quote case)) (%cons (nth x 1) (map tl (drop x 2))) x)))))
              0)))
       (h-case
        (fn (bx e)
