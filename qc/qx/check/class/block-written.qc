@@ -1,6 +1,4 @@
-(data (Ints bare) (InInts (words (block (rest int)))))
+(after openings/block.qc)
 (sig put2 (-> (block) int))
-(define (put2 t) (begin (%store t 0 "a") 0))
-(sig use (-> (Ints) int))
 (define (use t) (begin (put2 t) (%load t 0)))
 (use (fill-block 1 0))

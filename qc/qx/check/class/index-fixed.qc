@@ -1,6 +1,4 @@
-(data (Pads bare) (InPads (words (block (times 3 int)))))
-(sig third (-> (Pads) int))
-(define (third p) (%load p 2))
+(after openings/index.qc)
 (define (pads-new a) (make-block a a a))
 (define (roomy n) (%load (fill-block (%add 2 n) 0 0 7) 1))
 (define (main n) (%add (third (pads-new n)) (roomy n)))
