@@ -555,7 +555,7 @@
 (define (spec-watched ann division)
   (let* ((issues (make-block (quote ())))
          (check (fn (st before after)
-           (let ((r (agreed st before after)))
+           (let ((r (let ((why (agreed st before after))) (if (if (%null? why) (adds-work? before after) #f) (list1 (quote adds-work)) why))))
              (begin
                (if (%null? r) 0
                    (begin (%store issues 0 (%cons (%car r) (%load issues 0)))
