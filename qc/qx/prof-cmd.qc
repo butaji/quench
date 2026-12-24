@@ -22,7 +22,7 @@
 (define (pad-onto n acc) (if (< n 1) acc (pad-onto (- n 1) (%cons " " acc))))
 (define (machine-prof n f args)
   (let* ((fs (if (%null? (%sys-list f)) (list f) (map (fn (x) (cat (list f "/" x))) (keep (fn (x) (if (ends? ".lua" x) #t (ends? ".js" x))) (%sys-list f)))))
-         (img (main-image (%sys-text (lang-of (text-in fs 0))))))
+         (img (pure-image (%sys-text (lang-of (text-in fs 0))))))
     (machine-prof-runs n (list img img) (map (fn (x) (app (list (cat (list (dir-of (EXE)) "quench")) img (whole-path x)) (args-for (not (%null? (%sys-list f))) x args))) fs) fs
                        (map (fn (x) (rival-run x (args-for (not (%null? (%sys-list f))) x args))) fs))))
 (define (whole-path f) (if (starts? "/" f) f (cat (list (%sys-text (%sys-env "PWD")) "/" f))))
@@ -33,7 +33,7 @@
 (define (split-on t c i j acc)
   (if (< j (%byte-len t)) (let ((b (%symbyte t j))) (if (if (= b c) #t (= b 10)) (split-on t c (+ j 1) (+ j 1) (%cons (%slice t i j) acc)) (split-on t c i (+ j 1) acc)))
       (rev-onto (if (< i j) (%cons (%slice t i j) acc) acc) (quote ()))))
-(define (mix-value file root slot) (mix-run root (free-term file) slot))
+(define (mix-value file root slot) (mix-run root (mix-input file) slot))
 (define (p1-bindings lang)
   (let ((entry (last-of (forms-in (main-file (%sys-text lang))))))
     (if (head-is? entry (quote let)) (kid entry 1) (fail "missing runtime bindings at language entry"))))

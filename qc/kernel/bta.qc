@@ -376,7 +376,6 @@
           ((%eq?) (list (if (%eq? (item vs 0) (item vs 1)) 1 0)))
           ((%eq) (let ((a (item vs 0)) (b (item vs 1))) (if (if (%eq? (%kind a) (quote int)) (%eq? (%kind b) (quote int)) 0) (list (if (%eq a b) 1 0)) 0)))
           (else 0)))
-(define (truthy-k v) (if (%eq? v 0) 0 (if (%eq? v (quote #f)) 0 1)))
 (define (known-load fx t track)
   (let* ((id (cell-target t)) (k (if (%eq id 0) 0 (%load (%load fx CELLK) id))))
     (if (%eq? k 0) 0 (if (dyn? (if track (rd fx (%load (%load fx AVS) A2) id) (%load (%load (%load fx AVS) A2) id))) 0 k))))
@@ -459,7 +458,7 @@
         ((O) (leaf-kids fx (cadddr t) (if (%eq? (cadr t) (quote %cons)) 1 acc)))
         (else (leaf-kids fx (kids t) acc)))))
 (define (maker-ref? fx f) (if (%eq? (%car f) (quote V)) (let ((e (%load (%load fx INITN) (cadr f)))) (if (%eq? (%kind e) (quote list)) (if (%eq? (%car e) (quote L)) (maker? fx (cadr e)) 0) 0)) 0))
-(define (leaf-kids fx ts acc) (if (%null? ts) acc (leaf-kids fx (%cdr ts) (leaf-scan fx (%car ts) acc))))
+(define (leaf-kids fx ts acc) (fold (fn (t got) (leaf-scan fx t got)) acc ts))
 (define (body-for fx l g as)
   (if (equal? g (home-sig fx l as)) l
       (let ((hit (assoc-sig g (%load (%load fx COPIES) l))))
