@@ -87,6 +87,7 @@
       (match (%car es) ((Bound m _) (if (%eq? m n) #f (outer-name? n (%cdr es)))) ((Border) #t) (else (outer-name? n (%cdr es))))))
 (define (chunk-of sc) (match (scope-root sc) ((ChunkRoot _ _ names _ _ _) names)))
 (define (pos-at line sc) (-> (int Scope) Pos) (if (stripped? sc) STRIPPED-POS (%cons (%car (chunk-of sc)) line)))
+(define (method-site line n sc) (-> (int sym Scope) Site) (%cons (pos-at line sc) (%cons (quote method) n)))
 (define (pos-text p) (if (%eq? (%cdr p) 0) EMPTY (%symcat (%symcat (%car p) ":") (%symcat (tostr (%cdr p)) ": "))))
 (define (c-pos? p) (%eq? (%car p) DBG-C-NAME))
 (define (same-pos? a b) (if (pair? a) (if (%eq? (%cdr a) (%cdr b)) (%eq? (%car a) (%car b)) #f) #f))
