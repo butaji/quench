@@ -162,7 +162,7 @@
             (if (%null? w) (Apart (quote text)) (match (ag-same j (%car v) (%car w) m) ((Met m2) (ag-same-names j (%cdr xs) env in m2)) (else (Apart (quote text)))))))))
 (define (ag-open j f vs k known) (-> (Judge Val (seq Val) (seq Frame) (seq Told)) Stop)
   (match f
-    ((Shut _ ps body env) (if (%eq (len ps) (len vs)) (ag-run j body (fold (fn (p e) (bind-val e (%car p) (%cdr p))) env (zip ps vs)) k known) (Lost (quote arguments))))
+    ((Shut _ ps body env) (if (%eq (len ps) (len vs)) (ag-run j body (ag-bind-args env ps vs) k known) (Lost (quote arguments))))
     (else (Lost (quote not-a-function)))))
 
 (define (ag-meet j a b known m) (-> (Judge Stop Stop (seq Told) Tree) Met) (begin ((%load j J-KEEP-PATH) known) (ag-met j a b known m)))
@@ -295,13 +295,28 @@
   (cond ((not (pair? t)) names) ((%eq? (%car t) (quote quote)) names)
         ((%eq? (%car t) (quote fn)) (ag-params (kid t 2) (fold (fn (p in) (if (sym? p) (put-name in p (Unset)) in)) names (all-kids (kid t 1)))))
         (else (ag-params (%cdr t) (ag-params (%car t) names)))))
+(define (ag-bind-args env ps vs) (-> (Tree (seq sym) (seq Val)) Tree)
+  (fold (fn (p e) (bind-val e (%car p) (%cdr p))) env (zip ps vs)))
+;; Keep only the generic result in J-ENDING. Recursive calls may change argument kinds.
+(define (ag-call-end j f args) (-> (Judge Val (seq Val)) Ends)
+  (let ((e (ag-ends-of j f (Bare))))
+    (match e
+      ((Many) (match f
+        ((Shut _ ps body env)
+          (let ((ks (map (fn (v) (ag-kind-word j v)) args)))
+            (if (if (%eq (len ps) (len ks)) (any? (fn (k) (not (%eq? k (quote none)))) ks) #f)
+                (let ((vs (map (fn (k) (if (%eq? k (quote none)) (ag-thing j) (ag-kinded j k))) ks)))
+                  (begin ((%load j J-LOOK) 1) (ag-ends j body (ag-bind-args env ps vs) (Bare))))
+                e)))
+        (else e)))
+      (else e))))
 (define (ag-calls-kin j a b known m) (-> (Judge Stop Stop (seq Told) Tree) Met)
   (match a
     ((Enter f as k) (match b
       ((Enter g bs k2)
         (let ((r (ag-called j f g as bs m)))
           (match r
-            ((Met m2) (let ((s (ag-returned j (ag-both-end (ag-ends-of j f (Bare)) (ag-ends-of j g (Bare))) k k2 (ag-forget j known) m2))) (match s ((Met _) s) (else (if (%lt LOOKS-AGAIN (ag-second-looks known)) s (ag-or j s a b (%cons (Second-look) known) m))))))
+            ((Met m2) (let ((s (ag-returned j (ag-both-end (ag-call-end j f as) (ag-call-end j g bs)) k k2 (ag-forget j known) m2))) (match s ((Met _) s) (else (if (%lt LOOKS-AGAIN (ag-second-looks known)) s (ag-or j s a b (%cons (Second-look) known) m))))))
             (else (ag-or j r a b known m)))))
       (else (Apart (quote no-such-call)))))
     (else (Apart (quote no-such-call)))))
@@ -416,7 +431,7 @@
 (define (mix-watched term division) (spec-with agreed (bta term (heads division)) division))
 (define (mix-extern-watched term division) (spec-with agreed (bta-extern term (heads division)) division))
 
-(data Focus (OutsideFocus) (AcrossFocus) (InFocus (left any) (right any)))
+(data Focus (OutsideFocus) (AcrossFocus) (InFocus (left any) (right any) (inner Focus)))
 (define (ag-alloc-let? t) (-> (any) truth)
   (if (head-is? t (quote let)) (head-is? (kid (kid (kid t 1) 0) 1) (quote %alloc)) #f))
 (define (ag-focus f a b expr?) (-> (sym any any truth) Focus)
@@ -425,7 +440,7 @@
              (if (ag-equal? a b) (OutsideFocus) (AcrossFocus))
              (let* ((l (ag-focus f (%car a) (%car b) #t)) (r (ag-focus f (%cdr a) (%cdr b) #f))
                     (all (match l ((OutsideFocus) r) (else (match r ((OutsideFocus) l) (else (AcrossFocus)))))))
-               (match all ((AcrossFocus) (if (if expr? (if (ag-alloc-let? a) (ag-alloc-let? b) #f) #f) (InFocus a b) all)) (else all)))))
+               (match all ((OutsideFocus) all) (else (if (if expr? (if (ag-alloc-let? a) (ag-alloc-let? b) #f) #f) (InFocus a b all) all))))))
         ((%eq? a f) (AcrossFocus))
         ((ag-equal? a b) (OutsideFocus))
         (else (AcrossFocus))))
@@ -495,14 +510,17 @@
                    (made (list (quote if) test (if left v call) (if left call v))))
               (if (ag-equal? new (list (quote fn) (ag-without ps p ps) made))
                   (ag-final-site? f ps p slot owner (kid x 2) (kid y 2)) #f))))))
-(define (ag-local-proof? a b f left right) (-> (any any sym any any) truth)
-  (match (ag-focus f (kid a 2) (kid b 2) #t)
-    ((InFocus x y)
-      (if (if (ag-local? a f) (ag-local? b f) #f)
-          (if (ag-final-loop? f left right x y) #t
-              (%null? (apart-forms (spec-context 0 unwatched) (list3 (quote let) (kid a 1) x) (list3 (quote let) (kid b 1) y))))
-          #f))
+(define (ag-focused? focus a b f left right) (-> (Focus any any sym any any) truth)
+  (match focus
+    ((InFocus x y inner)
+      (if (ag-final-loop? f left right x y) #t
+          (match inner
+            ((AcrossFocus) (%null? (apart-forms (spec-context 0 unwatched) (list3 (quote let) (kid a 1) x) (list3 (quote let) (kid b 1) y))))
+            (else (ag-focused? inner a b f left right)))))
     (else #f)))
+(define (ag-local-proof? a b f left right) (-> (any any sym any any) truth)
+  (if (if (ag-local? a f) (ag-local? b f) #f)
+      (ag-focused? (ag-focus f (kid a 2) (kid b 2) #t) a b f left right) #f))
 (define (ag-local-pair? a b) (-> (any any) truth)
   (if (if (head-is? a (quote let)) (head-is? b (quote let)) #f)
       (let ((xs (all-kids (kid a 1))) (ys (all-kids (kid b 1))))

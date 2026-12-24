@@ -33,8 +33,8 @@ layouts! {
     pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_START S_CURSOR S_QUIET
         S_OVERFLOW S_SECOND S_ALLOCATED;
     u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
-    usize: S_LIMIT S_HEAP_LO S_HEAP_HI S_STATICS S_BUDGET S_FRONTIER S_LINES S_MARKS S_SCAN S_LOG S_MINORS;
-    pub(super) usize: STATE_WORDS;
+    usize: S_LIMIT S_HEAP_LO S_STATICS S_BUDGET S_FRONTIER S_LINES S_MARKS S_SCAN S_LOG;
+    pub(super) usize: STATE_WORDS S_HEAP_HI S_MINORS;
 }
 const PAYLOAD: u64 = (1 << TAG_SHIFT) - 1;
 pub const WORD: u64 = layout("WORD-BYTES");
@@ -146,7 +146,7 @@ impl Mem {
     }
 
     pub fn region_offset(&self, a: u64) -> u64 {
-        let (lo, hi) = (self.st(S_HEAP_LO).payload(), self.st(S_HEAP_HI).payload());
+        let (lo, hi) = self.heap();
         let sl = self.statics as u64;
         if (lo..hi).contains(&a) { a - lo } else if (sl..sl + STATIC_RESERVE).contains(&a) { (a - sl) | (1 << 46) } else { a }
     }
@@ -202,8 +202,8 @@ impl Mem {
     /// The memory a program has made: its state and statics, its heap up to the frontier and the marks of that heap's lines.
     pub fn made(&self) -> [(u64, usize); 3] {
         let at = |s: usize| self.st(s).payload();
-        let (lo, end) = (at(S_HEAP_LO), at(S_FRONTIER));
-        [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(S_LINES), ((end - lo) >> LINE_SHIFT) as usize)]
+        let (lo, end) = (self.heap().0, at(S_FRONTIER));
+        [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(S_LINES), ((end - at(S_HEAP_LO)) >> LINE_SHIFT) as usize)]
     }
 
     /// Maps what `made` gave, as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end.
@@ -214,8 +214,6 @@ impl Mem {
             at += len.next_multiple_of(crate::clif::code::PAGE) as u64;
         }
         self.set_st(S_HEAP_HI, W::uint(end));
-        // The log of changed old objects is not in the file, so the first collection visits everything.
-        self.set_st(S_MINORS, W::uint(0));
         Ok(())
     }
 

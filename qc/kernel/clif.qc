@@ -156,13 +156,13 @@
     (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) p (HDR-MARK-BYTE)))
              (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) v (HDR-MARK-BYTE))) (fn () (k! 0)) (fn () (log! cx (bit-or cx at (k! (LOG-SLOT)))))))
              (fn () (k! 0))))))
-;; A log longer than the young room (one slot written over and over) starts again, and the next collection is a full one, which needs no log.
+;; A log longer than the young room (one slot written over and over) ends: the next collection is a full one, which needs no more of it.
 (define (log! cx w)
   (let* ((log (state-word cx (S-LOG))) (next (vl cx (list (quote iadd) log (k! (WORD-BYTES))))) (marks (payload cx (state-word cx (S-MARKS)))))
     (begin (emit! cx (list (quote store) (TRUSTED) w log 0))
            (state-set! cx (S-LOG) next)
            (branch-word cx (vl cx (list (quote icmp) (quote ule) (vl cx (list (quote isub) next marks)) (payload cx (state-word cx (S-BUDGET))))) (fn () (k! 0))
-             (fn () (begin (state-set! cx (S-MINORS) (k! (tag-word (TAG-INT)))) (state-set! cx (S-LOG) (vl cx (list (quote iadd) marks (k! (WORD-BYTES))))) (k! 0)))))))
+             (fn () (begin (state-set! cx (S-MINORS) (k! (tag-word (TAG-INT)))) (k! 0)))))))
 (define (state-set! cx i w) (emit! cx (list (quote store) (TRUSTED) w (list (quote %stt)) (%mul 8 i))))
 (define (host-body cx name) (fn (ps a b c) (begin (top-out! cx) (vl cx (app (list (quote call) (quote (system (i64) (i64))) name) ps)))))
 (define (top-out! cx) (emit! cx (list (quote store) (TRUSTED) (vl cx (list (quote bor) (vl cx (list (quote get_pinned_reg))) (k! (tag-word (TAG-INT))))) (list (quote %stt)) (%mul 8 (S-REGS-TOP)))))
@@ -277,6 +277,7 @@
          (if (%null? (keep-in caps (counts-in cx SLOTTED))) 0 (count! cx SLOTTED self 1))
          (counts-in cx SLOTTED)))
 (define (keep-in xs t) (if (%null? xs) (quote ()) (if (tab-get t (%car xs)) (%cons (%car xs) (keep-in (%cdr xs) t)) (keep-in (%cdr xs) t))))
+(define (unrooted? cx e) (-> (PCx Expr) int) (if (const-term? e) 1 (if (num-at cx IN-MAIN) (match e ((Fun _ _) 1) (else 0)) 0)))
 (define (mark-slots! cx l) (map (fn (x) (count! cx SLOTTED x 1)) l))
 (define (live-since cx x) (let ((e (tab-get (counts-in cx LIVE) x))) (if e (%cdr e) 0)))
 (define (live! cx xs news) (-> (PCx (seq sym) (seq sym)) (seq sym))
@@ -309,7 +310,7 @@
       (let ((since (dies! cx (%car news)))) (let ((r (leave! cx (%cdr news)))) (if (%eq since 0) r (%cons (%car news) r))))))
 (define (need cx t news) (-> (PCx Expr (seq sym)) (seq sym))
   (match t
-    ((Let bs body) (begin (if (pair? bs) (if (%null? (%cdr bs)) 0 (begin (mark-slots! cx (map (fn (c) (bind-name c)) bs)) (each (fn (c) (pin! cx (bind-name c))) bs) 0)) 0) (need-binds cx (rev (as-made bs)) (need cx body news))))
+    ((Let bs body) (begin (if (pair? bs) (if (%null? (%cdr bs)) 0 (begin (each (fn (c) (if (unrooted? cx (bind-value c)) 0 (count! cx SLOTTED (bind-name c) 1))) bs) (each (fn (c) (pin! cx (bind-name c))) bs) 0)) 0) (need-binds cx (rev (as-made bs)) (need cx body news))))
     ((If c a o) (let* ((after (names-at cx NEXT-CALLS)) (no (leave! cx (need cx o (quote ())))) (in-no (names-at cx NEXT-CALLS))
                        (yes (begin (names! cx NEXT-CALLS after) (leave! cx (need cx a (quote ()))))) (in-yes (names-at cx NEXT-CALLS)))
                     (begin (dead-in! cx (minus yes no) in-no) (dead-in! cx (minus no yes) in-yes)
