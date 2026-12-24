@@ -4,7 +4,7 @@
          (r (cleaned st (fn (d) (inline-all st (%car d) (%cdr d))) s))
          (h (cleaned st (fn (d) (%cons (map (fn (d) (list (%car d) (cadr d) (held-words (tidy (caddr d))))) (%car d)) (held-words (tidy (%cdr d))))) r))
          (d (cleaned st (fn (d) (results st (%car d) (%cdr d))) h)))
-    (let* ((t (in-groups st (once-named st (clean st (whole-term d) 8)) 32))
+    (let* ((t (in-groups st (once-named st (once-words (quote ()) (clean st (whole-term d) 8))) 32))
            (b (sunk-conses (at-once st (watched st t (trim-units (direct-units t)))))))
       (short-names (with-consts st (ha-ended st (watched st b (loop-slots st (loops-seen b) b 1)) 8))))))
 (define (at-once st t) (watched st t (applied-at-once t)))

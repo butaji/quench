@@ -514,7 +514,7 @@
 (define (spec-with agree ann svals) (%car (spec-named agree ann svals)))
 (define (spec-lined ann svals) (lined (spec-named unwatched ann svals)))
 (define (lined r) (list (quote residual) (%car r) (lines-of (%car r) (%cdr r))))
-(define (spec-by natives ann svals) (%car (spec-owned (cadddr ann) unwatched (ann-kinds ann) (fn (st) (begin (ask! st (list (quote natives) natives)) (spec-rounds st ann svals 0))))))
+(define (spec-by natives ends ann svals) (%car (spec-owned (cadddr ann) unwatched (ann-kinds ann) (fn (st) (begin (ask! st (list (quote natives) natives)) (let ((r (spec-drained st ann svals 0))) (ends st (%car r) (%cdr r))))))))
 (define (ann-kinds ann) (%car (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr ann))))))))
 (define (spec-named agree ann svals) (spec-owned (cadddr ann) agree (ann-kinds ann) (fn (st) (spec-rounds st ann svals 0))))
 (define (tally-in m t d) (fills m)

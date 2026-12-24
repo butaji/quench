@@ -123,7 +123,7 @@
            (let ((env2 (fold (fn (b m3) (if (fn-term? (cadr b)) m3 (sn-bound m3 (%car b) (cadr b) (%car (sn-walk known s m3 (cadr b)))))) env (cadr t))) (one (fn (b) (list (%car b) (in env (cadr b))))))
              (list (quote let) (%cons (one (%car (cadr t))) (map one (%cdr (cadr t)))) (in env2 (caddr t)))))
           ((%eq? (%car t) f) (at env (%cdr t) (map (fn (x) (in env x)) (%cdr t))))
-          (else (let ((k (kn-of env t))) (if (if (pair? k) (sym? (sn-from k t)) #f) (sn-from k t) (map-term (fn (x) x) (fn (x) (in (kn-after env t) x)) t)))))))
+          (else (let ((k (kn-of env t))) (if (if (pair? k) (sym? (sn-from k t)) #f) (sn-from k t) (let ((after (kn-after env t))) (map-term (fn (x) x) (fn (x) (in after x)) t))))))))
 (define (vr-if known s f at env after t)
   (let* ((w (%car (sn-test known s env (cadr t)))) (in (fn (m x) (vr-walk known s f at m x))) (yes (vr-under after (%car w))) (no (vr-under after (%cdr w))))
     (cond ((%null? (%car w)) (in no (cadddr t))) ((%null? (%cdr w)) (in yes (caddr t)))

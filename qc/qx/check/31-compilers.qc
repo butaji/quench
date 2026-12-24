@@ -139,7 +139,7 @@
   tests/js-switch-many.js
   tests/js-array-holes.js
   tests/lua-class-each.lua
-  tests/lua-dict-miss.lua
+  tests/lua-dict-miss.lua tests/lua-empty-fields.lua tests/lua-call-results.lua
   tests/js-dict-miss.js
   tests/lua-mixed-numbers.lua
   tests/lua-nil-fields.lua

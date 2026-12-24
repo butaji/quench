@@ -140,7 +140,7 @@ impl Mem {
         Mem { state: statics.0.cast(), statics: statics.0.cast(), maps, piece: statics.into(), strs: Default::default(), pairs: Default::default(), made: Default::default(), kinds }
     }
 
-    fn heap(&self) -> (u64, u64) { let (p, n) = self.maps[0]; let lo = (p as u64).next_multiple_of(BLOCK_BYTES); (lo, lo + n as u64 - BLOCK_BYTES) }
+    fn heap(&self) -> (u64, u64) { let (p, n) = self.maps[0]; let lo = (p as u64 + BLOCK_BYTES - 1) & !(BLOCK_BYTES - 1); (lo, lo + n as u64 - BLOCK_BYTES) }
 
     /// The static texts by their bytes; the names of the kinds are the first.
     fn strs(&self) -> std::cell::RefMut<'_, std::collections::HashMap<Vec<u8>, W, super::Fixed>> {
