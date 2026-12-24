@@ -204,7 +204,9 @@
 (define (free-sym x p) (-> (sym (-> (sym) int)) (seq sym)) (if (mem? x (quote (#t #f))) (quote ()) (if (p x) (list x) (quote ()))))
 (define (free-list-p es p) (-> ((seq Expr) (-> (sym) int)) (seq sym)) (if (%null? es) (quote ()) (union (free-p (%car es) p) (free-list-p (%cdr es) p))))
 
-(define (emit! cx i) (let ((j (if (%eq (num-at cx HOMES) 0) i (with-homes cx i)))) (code! cx CUR (%cons j (code-at cx CUR)))))
+(define (emit! cx i)
+  (let ((j (if (%eq (num-at cx HOMES) 0) i (with-homes cx i))))
+    (begin (match (%load cx ROOTS) ((Roots want held top es) (leaves! cx i (Roots want held top es))) (else 0)) (code! cx CUR (%cons j (code-at cx CUR))))))
 (define (with-homes cx i) (-> (PCx data) data)
   (cond ((head? i (quote at)) i)
         ((if (head? i (quote jump)) #t (head? i (quote brif))) (words-here cx i #t))
