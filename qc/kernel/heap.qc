@@ -44,7 +44,7 @@
    (if (if (%lt 0 (gc-st S-SPENT)) (%eq (gc-st S-QUIET) 0) #f)
        (let ((a (gc-set S-MINORS 0)) (r (gc-set S-SPENT (gc-st S-BUDGET)))) (heap-refill n))
        (gc-spent n))))
-(gc-ready (fn (due) (if (%eq due 0) (if (%null? (gc-fins)) 0 (gc-run (gc-hook))) (let ((p (gc-probed)) (h (gc-run (gc-hook)))) (gc-run (gc-watch))))))
+(gc-ready (fn (due) (if (%eq due 0) (if (%null? (gc-fins)) 0 (gc-run (gc-hook))) (let ((p (gc-probed)) (w (gc-run (gc-watch)))) (gc-run (gc-hook))))))
 (gc-probed (fn () (if (%eq (gc-st S-PROBED) 1) (let ((x (gc-set S-PROBED 2))) (gc-run (gc-on-probe))) 0)))
 (gc-run (fn (h) (if (%ptr? h) (h) 0)))
 (gc-spent
