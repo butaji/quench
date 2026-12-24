@@ -33,6 +33,8 @@
 (define (words-in cx i) (%load (%load cx WORDS) i))
 (define (objs-in cx i) (%load (%load cx OBJECTS) i))
 
+(define UP-MARK "/up")
+(define HALVES-MARK (quote %w))
 (define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t "%" 0))) (if (%lt i 0) x (%slice t 0 i)))))
 (define (stated-name x) (-> (sym) sym)
   (if (%eq (%car (sn-named x)) 7) (base-name x) (let ((e (%find x "%" (%add (%find x "%" 1) 1)))) (if (%lt e 0) x (%slice x 0 e)))))
@@ -158,15 +160,14 @@
 (define (young? cx p) (-> (PCx (or sym int)) int) (let ((e (tab-get (words-in cx YOUNG) p))) (if e (%eq? (%cdr e) (num-at cx GC-TURN)) 0)))
 (define (no-pointer? cx w) (cond ((int? w) #t) ((raw? cx w) (small? cx w)) ((%eq (word-fact cx w) FLOAT) #t) ((tab-get (words-in cx FLOATS) w) #t) (else #f)))
 ;; A value that is no pointer needs no note, and before a full collection nothing is logged: both are asked here, before the call.
-;; A WHOLE number is a pointer only when it is too large for a word, so it is asked about itself first and never reads the header.
 ;; PAST is a block of its own, so that no edge out of the cold code lies in the hot code.
 ;; What the rare path needs goes through memory, so the common path moves no word into an argument register.
-(define (barrier! cx p at off v whole) (-> (PCx (or sym int) (or sym int) int (or sym int) truth) int)
+(define (barrier! cx p at off v) (-> (PCx (or sym int) (or sym int) int (or sym int)) int)
   (if (young? cx p) 0
       (let ((old (label! cx (quote old))) (met (label! cx (quote met))) (noted (label! cx (quote noted))) (past (label! cx (quote past))) (go (label! cx (quote kept))))
-        (begin (emit! cx (if whole (list (quote brif) (tagged? cx v (TAG-PTR)) (list old) (list go)) (list (quote brif) (half-is cx p (HDR-HIGH) (HDR-YOUNG)) (list go) (list old))))
+        (begin (emit! cx (list (quote brif) (half-is cx p (HDR-HIGH) (HDR-YOUNG)) (list go) (list old)))
                (start! cx old (quote ()) 1)
-               (emit! cx (if whole (list (quote brif) (half-is cx p (HDR-HIGH) (HDR-YOUNG)) (list past) (list met)) (list (quote brif) (tagged? cx v (TAG-PTR)) (list met) (list past))))
+               (emit! cx (list (quote brif) (tagged? cx v (TAG-PTR)) (list met) (list past)))
                (start! cx past (quote ()) 1)
                (emit! cx (list (quote jump) (list go)))
                (start! cx met (quote ()) 1)
@@ -205,20 +206,23 @@
            (start! cx join (list r) 0)
            r)))
 (define (int-word cx i) (-> (PCx (or sym int)) (or sym int))
-  (if (small? cx i) (let ((w (box cx (TAG-INT) i))) (begin (word! cx INTS w i) w)) (int-word-tested cx i (fn (n) (shared-call cx (quote kq.box) (list n))))))
+  (if (small? cx i) (let ((w (box cx (TAG-INT) i))) (begin (word! cx INTS w i) w)) (int-word-tested cx i (fn (n) (boxed-apart cx n)))))
+(define (boxed-apart cx n) (-> (PCx (or sym int)) (or sym int)) (shared-call cx (quote kq.box) (list n)))
 (define (small? cx w) (-> (PCx (or sym int)) truth) (case (word-fact cx w) ((2 5) #t) (else #f)))
 (define (word-fact cx w) (let ((e (tab-get (counts-in cx WORD-FACTS) w))) (if e (%cdr e) NOT-INT)))
 ; What a word is known to be holds as long as the name that says it: a name bound in one branch says nothing in the other.
 (define WORD-HAD -2)
 (define (word-has! cx w f)
   (if (sym? w) (if (%eq f NOT-INT) 0 (if (%eq f (word-fact cx w)) 0 (begin (count! cx WORD-FACTS w f) (undo! cx (%cons (%cons WORD-HAD w) (%load cx UNDO)))))) 0))
-(define (int-word-tested cx i by)
+(define (int-word-tested cx i by) (int-word-then cx i by (fn (v) 0) (fn (v) 0)))
+;; The word of a number, and what is done with it, apart for a number that fits in it (KEPT) and for one that by() had to put on the heap (MADE).
+(define (int-word-then cx i by kept made)
   (let ((fast (label! cx (quote fits))) (slow (label! cx (quote wide))) (join (label! cx (quote iword))) (r (fresh cx (quote w))))
     (begin (emit! cx (list (quote brif) (ieq cx (payload cx i) i) (list fast) (list slow)))
            (start! cx slow (quote ()) 1)
-           (emit! cx (list (quote jump) (list join (by i))))
+           (let ((v (by i))) (begin (made v) (emit! cx (list (quote jump) (list join v)))))
            (start! cx fast (quote ()) 0)
-           (emit! cx (list (quote jump) (list join (box cx (TAG-INT) i))))
+           (let ((v (box cx (TAG-INT) i))) (begin (kept v) (emit! cx (list (quote jump) (list join v)))))
            (start! cx join (list r) 0)
            (word! cx INTS r i)
            r)))
