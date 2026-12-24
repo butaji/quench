@@ -42,17 +42,17 @@
 
 (define (cells-of row)
   (match row
-    ((Corpus name _ _ _ _ tiers _ _ _)
-     (map (fn (tier) (let ((run (if (tested? row tier) (tested-run (lang-of-row row)) (quote ())))) (Cell name tier (map (fn (f) (Case f (want-of row f) (job-in row tier f run))) (files row)))))
+    ((Corpus name _ _ _ _ tiers _ _)
+     (map (fn (tier) (let ((run (if (tested? row tier) (app (tested-run (lang-of-row row)) (if (%eq? tier (quote no-jit)) (list "--no-jit") (quote ()))) (quote ())))) (Cell name tier (map (fn (f) (Case f (want-of row f) (job-in row tier f run))) (files row)))))
           (keep (fn (tier) (picked? name tier)) tiers)))))
 (define (job-in row tier f run)
   (match row
-    ((Corpus _ dir lang _ _ _ args chunk _)
+    ((Corpus _ dir lang _ _ _ args chunk)
      (cond ((not (%null? chunk)) (%cons dir (app run (app (list (quote -e) chunk (%slice f (%byte-len dir) (%byte-len f))) args))))
            ((tested? row tier) (app run (%cons f args)))
            (else (job tier lang f args))))))
-(define (lang-of-row row) (match row ((Corpus _ _ lang _ _ _ _ _ _) lang)))
-(define (tested? row tier) (match row ((Corpus _ _ lang _ _ _ _ chunk _) (if (%null? chunk) (if (%eq? tier (quote run)) (%eq? lang (quote lua)) #f) #t))))
+(define (lang-of-row row) (match row ((Corpus _ _ lang _ _ _ _ _) lang)))
+(define (tested? row tier) (match row ((Corpus _ _ lang _ _ _ _ chunk) (if (%null? chunk) (if (%eq? tier (quote run)) (%eq? lang (quote lua)) #f) #t))))
 (define (CELLS) (concat-map cells-of (CORPORA)))
 (define (HANG-MS) 900000)
 (define (spawn js ms) (let ((cpu (%symcat (quote --cpu=) (%symcat (itos (/ (+ ms 999) 1000)) (quote :))))) (%sys-run (map (fn (j) (inner-job j cpu)) js) (HANG-MS))))
