@@ -26,7 +26,7 @@
 (define (flat-choice? u) (-> (any) truth)
   (if (head-is? u (quote if)) (if (flat-word? (kid u 2)) (if (flat-word? (kid u 3)) (not (%eq? (flat-true? (kid u 2)) (flat-true? (kid u 3)))) #f) #f) #f))
 (define (flat-word? u) (-> (any) truth) (if (pair? u) (plain-short? u) (not (sym? u))))
-(define (flat-true? u) (-> (any) truth) (ag-true? (if (pair? u) (kid u 1) u)))
+(define (flat-true? u) (-> (any) truth) (qc-true? (if (pair? u) (kid u 1) u)))
 (define (flat-args ts out binds s pairs at) (-> ((seq any) (seq any) (seq any) Tree Tree sym) Flat)
   (if (%null? ts) (Flat binds (flat-op (rev out) pairs) pairs)
       (let ((at2 (%symcat at "x")))
