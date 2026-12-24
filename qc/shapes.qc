@@ -355,7 +355,7 @@
  (gives let-node (pair rbind rbinds)) (takes refill-place _ refstate rterm _ _) (gives refill-place (pair rterm refstate)) (takes next-const! refstate) (gives next-const! (pair rterm refstate))
  (takes next-extras! refstate) (gives next-extras! (pair rterms refstate)) (type slotkey (or int sym)) (type slotkeys (seq slotkey)) (type sdnews (seq (pair slotkey rterm)))
  (type sdkinds (seq (pair sym any))) (type sdfacts (pair int (pair slotkeys (pair sdkinds (pair sdnews nil))))) (takes sd-facts int slotkeys sdkinds sdnews) (gives sd-facts sdfacts)
- (takes sd-mode sdfacts) (takes sd-seen sdfacts) (takes sd-kinds sdfacts) (takes sd-reads sdfacts) (gives sd-mode int) (gives sd-seen slotkeys) (gives sd-kinds sdkinds) (gives sd-reads sdnews)
+ (takes sd-mode sdfacts) (takes sd-seen sdfacts) (takes sd-kinds sdfacts) (takes sd-reads sdfacts) (gives sd-mode int) (takes sd-unmeasured rterm) (gives sd-unmeasured rterm) (gives sd-seen slotkeys) (gives sd-kinds sdkinds) (gives sd-reads sdnews)
  (gives NO-FACTS sdfacts) (takes sd-is? sdfacts int) (takes sd-with sdfacts int) (gives sd-with sdfacts) (takes sd-worn sdfacts) (gives sd-worn sdfacts) (takes sd-get slotkey sdnews)
  (gives sd-get (or int (pair slotkey rterm))) (takes sd-put sdfacts slotkey rterm) (gives sd-put sdfacts) (takes sd-was-read sdfacts slotkey rterm) (gives sd-was-read sdfacts)
  (takes sd-has-kind sdfacts sym any) (gives sd-has-kind sdfacts) (takes sd-nil? rterm) (takes sd-shut? rterm) (takes sd-key _) (gives sd-key slotkey) (takes sd-slot sym rterm) (gives sd-slot slotkey)
