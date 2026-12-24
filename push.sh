@@ -59,7 +59,7 @@ tests_linked() {
   done
 }
 help_tree() {
-  local at=$1 r; if [ -f "$O/tree" ]; then git fetch -q "$O/tree" HEAD; else git fetch -q origin "$B"; fi
+  local at=$1 r; git fetch -q origin "$B"; [ ! -f "$O/tree" ] || git fetch -q "$O/tree" HEAD
   git checkout -q --force --detach "$at"; [ "$(git rev-parse HEAD)" = "$at" ] && tests_linked "$HERE" || return 1
   cargo build --release --quiet || return 1
   while [ ! -f "$O/want" ] && fresh "$O/offer"; do sleep 1; done
@@ -273,7 +273,18 @@ keep_limits() {
 
 # Limits only shrink: no row of the merged tree may stand above the same row on the tip.
 rows() { grep -o '([a-z0-9-]* [0-9][0-9]*)' | tr -d '()'; }
+# A second worktree often links its test folders to another tree's. Committed ("git commit -a"), such a link replaces the submodule
+# for everybody, and the checks then read whatever stands at that path, or nothing.
+submodules_kept() {
+  local s lost=""
+  for s in $(git config --blob HEAD:.gitmodules --get-regexp path 2>/dev/null | cut -d' ' -f2); do
+    [ "$(git ls-tree HEAD "$s" | cut -c1-6)" = 160000 ] || lost="$lost $s"
+  done
+  [ -z "$lost" ] || { echo "push: no submodule any more in this commit:$lost, nothing pushed"
+    echo "push: put each back: git update-index --add --cacheinfo 160000,COMMIT,FOLDER, with COMMIT from git log --raw -- FOLDER"; exit 1; }
+}
 limits_shrink() {
+  submodules_kept
   local raised
   raised=$(awk 'NR==FNR { tip[$1]=$2; next } ($1 in tip) && $2+0 > tip[$1]+0 { print $1 " " tip[$1] " -> " $2 }' \
     <(git show "$TESTED:${WRITTEN[0]}" | rows) <(rows < "${WRITTEN[0]}"))
