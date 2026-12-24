@@ -59,7 +59,7 @@ tests_linked() {
   done
 }
 help_tree() {
-  local at=$1 r; if [ -f "$O/tree" ]; then git fetch -q "$O/tree" HEAD; else git fetch -q origin "$B"; fi
+  local at=$1 r; git fetch -q origin "$B"; [ ! -f "$O/tree" ] || git fetch -q "$O/tree" HEAD
   git checkout -q --force --detach "$at"; [ "$(git rev-parse HEAD)" = "$at" ] && tests_linked "$HERE" || return 1
   cargo build --release --quiet || return 1
   while [ ! -f "$O/want" ] && fresh "$O/offer"; do sleep 1; done
