@@ -42,7 +42,7 @@
 (define (kn-plain defs t)
   (cond ((sym? t) (let ((e (names-get defs t))) (if (pair? e) (kn-plain defs (%cdr e)) t))) ((not (pair? t)) t) ((kn-part? t) (if (%eq? (%car t) (quote quote)) t (call-of (%car t) (map (fn (x) (kn-plain defs x)) (rd-args t))))) (else t)))
 (define (kn-tests t acc) (if (if-term? t) (kn-tests (cadddr t) (kn-tests (caddr t) (kn-tests (cadr t) acc))) (kn-ask t acc)))
-(define (kn-ask t acc) (if (if (pair? t) (kn-part? t) #f) (let ((k (kn-text (quote ()) t))) (if (any? (fn (x) (%eq? (kn-text (quote ()) x) k)) acc) acc (%cons t acc))) acc))
+(define (kn-ask t acc) (if (if (pair? t) (kn-part? t) #f) (if (any? (fn (x) (equal? x t)) acc) acc (%cons t acc)) acc))
 (define (vr-held known s f e asks)
   (let* ((own (us-own e (quote ()))) (all (app (cadr e) asks)) (at (fn (env as new) (call-of VR-HELD (map (vr-coded env own (vr-same (cadr e) as)) all)))))
     (vr-read all (fold (fn (h best) (if (%lt (vr-known best) (vr-known h)) h best)) (quote ()) (vr-ends (vr-walk known s f at (vr-start s (cadr e) (quote ()) (quote ())) (caddr e)) (quote ()))))))
