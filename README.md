@@ -100,6 +100,7 @@ Medians of 15 runs on 4 shared cores: `python3 bench/ts_gain.py --runs 15`. siev
 git clone https://github.com/butaji/quench
 cd quench
 cargo build --release --bin qx --bin quench   # the Rust seed, once
+cargo build --profile aot --features run-only --target x86_64-unknown-linux-musl --bin quench   # optional, x86-64 Linux: the 0.7 MB runtime of aot programs
 git submodule update --init tests/node        # Node's sources, for its lib/ and headers
 target/release/qx build                       # writes target/quench
 target/quench app.lua
@@ -108,7 +109,7 @@ target/quench app.wasm sum 1 2               # an exported function and its argu
 ln -s quench target/node && target/node app.js   # the Node API and npm packages
 target/quench aot app.lua app                 # one standalone binary; needs only quench, not this repository
 target/quench aot app.ts app                  # .js, .mjs, .ts, .mts; the modules it imports are linked into the one program
-target/quench aot app.js app                  # the specializer on the closed program, then the same Cranelift printer
+target/quench aot app.js app                  # the specializer on the closed program, then the same Cranelift printer; a program that asks for more of Node than fs, http and env gets the whole Node API
 target/quench --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```
 
@@ -127,6 +128,8 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 | `qx parse LANG FILE` | Parse QC, Lua or JavaScript with the QC grammars |
 | `qx show count [FILE]` | Count untyped places in every program, or in one. One unit is one operand of one operation in one function whose type is not proven; `qx show types FILE` lists them. `misfits` are stores and arguments outside their declared type. `live-functions` get and return values; when that number falls, a lower place count is not real |
 | `qx show call-costs FILE` | Inspect the binding-time analysis of JS or Lua before specialization. Each named entry shows its cached size, whole-call mark and parameter classes. See `whole-mark`, `kept-call?` and `ann-param` for the encoding. These are compiler estimates, not measured instruction counts. |
+| `qx show reasons FILE` | Group the remaining operations by reason and list each one that lacks evidence. |
+| `qx show jones-checked FILE` | Return the Jones cost tuple and the number of unexplained operations in the same residual. The QC, Lua and JS Jones checks require zero unexplained operations for every fixture, including the empty program, before baseline subtraction. |
 | `qx show jones-places FILE` | List the type checker findings for generated JS or Lua functions counted by the second field of `qx show jones FILE`. P1 includes the runtime bindings from the language entry point. An unbound operand in a generated function fails the Jones measurement before baseline subtraction. |
 | `qx check jones-lua` / `qx check jones-js` | Require zero residual syntax and zero untyped places in each fixture, including the empty program and paired QC reference. Separately report positive differences in syntax, untyped places, work and conditionals after subtracting both baselines. Use `qx check jones-speed` for executed instruction budgets. |
 | `qx check jones-proof` | Prove typed Jones optimality of each fixture in QC, Lua and JS, or say what the residual keeps. Needs the `lean` of `proof/lean-toolchain` on `PATH`, so it is not part of the push check. The certificates stay in `target/jones-proof/`. |
