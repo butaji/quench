@@ -105,7 +105,8 @@
 (define (held-more env) (begin (quote apart) (if (%null? env) (fail (quote missing-capture)) (%cdr env))))
 (define (known-truth v) (begin (quote apart) (case (%car v) ((S) (truthy-k (cadr v))) ((R) (fail (quote dynamic-test))) (else 1))))
 (define (truthy-k v) (if (qc-true? v) 1 0))
-(define (entry l lt) (entry-at l l (%cdr lt)))
+(define ID-BITS 1099511627775)
+(define (entry l lt) (entry-at l (%and l ID-BITS) (%cdr lt)))
 
 (define (entry-at id bits lt)
   (cond ((%null? lt) (fail (list (quote no-lambda) id)))

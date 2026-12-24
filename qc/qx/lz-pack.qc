@@ -1,6 +1,5 @@
 (define (lz-packed s) (-> (sym) sym) (%symbytes (%cons (lz-coded (%byte-len s)) (rev-onto (lz-parts s 0 0 (%bytes-new 262144) (quote ())) (quote ())))))
-(define (lz-coded n) (-> (int) sym) (%symbytes (lz-digits n)))
-(define (lz-digits n) (-> (int) (seq int)) (if (%lt n 128) (list n) (%cons (%add (%and n 127) 128) (lz-digits (%shr n 7)))))
+(define (lz-coded n) (-> (int) sym) (%symbytes (uint-codes n)))
 (define (lz-same-end s a b n) (-> (sym int int int) int) (if (%lt b n) (if (%eq (%symbyte s a) (%symbyte s b)) (lz-same-end s (%add a 1) (%add b 1) n) b) b))
 (define (lz-parts s from i seen acc) (-> (sym int int sym (seq sym)) (seq sym)) (changes seen)
   (let ((n (%byte-len s)))
