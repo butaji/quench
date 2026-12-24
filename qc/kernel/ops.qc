@@ -24,6 +24,7 @@
 (define (op-tree rows) (fold (fn (r m) (nm-put m (name-or-none (kid r 0)) r)) (quote ()) rows))
 (define OP-ROWS (op-tree (all-kids OPS)))
 (define (op-row h) (nm-get OP-ROWS h (quote ())))
+(define OP-SIZES (fold (fn (r m) (nm-put m (name-or-none (kid r 0)) (kid r 1))) (quote ()) (all-kids OPS)))
 (define (op-acts h) (kid (op-row h) 4))
 (define (inert-op? h) (case (op-acts h) ((total quiet) #t) (else #f)))
 (define BIT-OPS (keep (fn (h) (%eq? (op-acts h) (quote total))) (ops-giving OPS (quote (bit)))))

@@ -93,7 +93,7 @@
           ((%eq? h (quote T)) (begin (each (fn (b) (ann-top fx b)) (cadr t)) (ann-let fx (keep (fn (b) (kept-bind? fx b)) (cadr t)) (caddr t))))
           ((%eq? h (quote I)) (list (if (bit? fx (cadr t) DIF) (quote dif) (quote sif)) (ann fx (caddr t)) (ann fx (cadddr t)) (ann fx (nth4 t))))
           ((%eq? h (quote R)) (list (quote reset) (ann fx (cadr t))))
-          ((%eq? h (quote H)) (list (quote shift) (cadr t) (ann fx (caddr t))))
+          ((%eq? h (quote H)) (if (named-in? (cadr t) (caddr t)) (list (quote shift) (cadr t) (ann fx (caddr t))) (list (quote left) (ann fx (caddr t)))))
           ((%eq? h (quote O)) (ann-op fx t))
           (else (ann-call fx t (cadr t))))))
 (define (ann-binding fx b)
