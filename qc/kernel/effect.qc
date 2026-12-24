@@ -11,7 +11,7 @@
 (define (effect-join a b) (-> (Effect Effect) Effect)
   (let ((as (effect-rows a)) (bs (effect-rows b))) (cond ((%eq? as bs) a) ((%null? as) b) (else (EffectRows (fold row-joined as bs))))))
 (define (row-joined r rows) (-> ((pair sym int) (seq (pair sym int))) (seq (pair sym int)))
-  (if (any? (fn (o) (if (if (%eq? (%car o) (%car r)) #t (%eq? (%car o) ANY-SHAPE)) (%eq (%and (%cdr o) (%cdr r)) (%cdr r)) #f)) rows) rows (row-put r rows)))
+  (if (any? (fn (o) (if (if (%eq? (%car o) (%car r)) #t (if (%eq? (%car o) ANY-SHAPE) (not (%eq? (%car r) (quote once))) #f)) (%eq (%and (%cdr o) (%cdr r)) (%cdr r)) #f)) rows) rows (row-put r rows)))
 (define (row-put r rows) (-> ((pair sym int) (seq (pair sym int))) (seq (pair sym int)))
   (cond ((%null? rows) (list1 r)) ((%eq? (%car (%car rows)) (%car r)) (%cons (%cons (%car r) (%or (%cdr r) (%cdr (%car rows)))) (%cdr rows))) (else (%cons (%car rows) (row-put r (%cdr rows))))))
 (define (new-effect) (-> () Effect) (EffectRows (list1 (%cons (quote new) 1))))

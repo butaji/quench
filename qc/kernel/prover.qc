@@ -172,4 +172,4 @@
 (define (fact-ends? ends held) (-> (Effect Effect) truth) (any? (fn (w) (any? (fn (h) (word-meets? w h)) (effect-rows held))) (effect-rows ends)))
 (define (word-meets? w h) (-> ((pair sym int) (pair sym int)) truth)
   (cond ((%eq (%and (%cdr w) (%cdr h)) 0) #f) ((%eq? (%car w) (quote new)) #f) ((%eq? (%car h) (quote new)) #f)
-        ((%eq? (%car w) (%car h)) #t) ((%eq? (%car w) ANY-SHAPE) #t) (else (%eq? (%car h) ANY-SHAPE))))
+        ((%eq? (%car w) (%car h)) #t) ((%eq? (%car h) (quote once)) #f) ((%eq? (%car w) ANY-SHAPE) #t) (else (%eq? (%car h) ANY-SHAPE))))

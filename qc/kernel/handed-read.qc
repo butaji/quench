@@ -32,8 +32,9 @@
           (fold (fn (x g) (reads-due hs defs may x g)) own (all-kids d))))))
 (define (call-due defs may e as got) (-> (DefTab (seq data) (or (pair (or int sym) Handed) (lits 0) nil) (seq data) (seq data)) (seq data))
   (if (pair? e) (fold (fn (q g) (due-also may (meant defs (in-args (handed-params (%cdr e)) as q)) g)) got (handed-due (%cdr e))) got))
+(define (first-same may q) (-> ((seq data) data) (seq data)) (cond ((%null? may) may) ((same-read? (%car may) q) (list1 (%car may))) (else (first-same (%cdr may) q))))
 (define (due-also may q got) (-> ((seq data) data (seq data)) (seq data))
-  (if (if (%null? q) #f (if (any? (fn (x) (same-read? x q)) may) (not (any? (fn (x) (same-read? x q)) got)) #f)) (%cons q got) got))
+  (if (if (%null? q) #t (any? (fn (x) (same-read? x q)) got)) got (app (first-same may q) got)))
 (define (names-given hs defs rows names) (-> (HandedTab DefTab (seq data) Marks) int) (fills hs defs)
   (if (%null? rows) 0
       (let ((e (tab-get hs (atom-name (kid (%car rows) 0)))))
