@@ -153,7 +153,7 @@
   (let* ((f (want-file st xs "seek")) (w (text-arg-or xs 1 "cur" "seek")) (np (%add (fio-base st f w) (int-arg-or xs 2 0 "seek"))))
     (if (%lt np 0) (list3 (quote ()) "Invalid argument" 22) (begin (fio-setpos! f np) (list1 np)))))
 (define (fio-lines st f fmts owned)
-  (fn (_ n a b c more) (if (fio-get f (quote %closed)) (lua-raise "file is already closed")
+  (fn (n a b c more) (if (fio-get f (quote %closed)) (lua-raise "file is already closed")
                     (if (fio-flag? f (quote %r)) (results (fio-line-step st f fmts owned)) (lua-raise "Bad file descriptor")))))
 (define (fio-line-step st f fmts owned)
   (let ((r (fio-read st f fmts))) (begin (if (if owned (%null? (first r)) #f) (fio-close st f) 0) r)))

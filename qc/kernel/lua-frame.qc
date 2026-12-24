@@ -48,7 +48,7 @@
 (define (as-size n) (-> (int) Size) (%and n SIZE-MOST))
 (define (frame-at n up x) (-> (Size Frame Extra) Frame)
   (let ((f (%alloc (%add F-SLOTS n)))) (begin (%store f F-UP up) (%store f F-EXTRA x) f)))
-(define (root-frame x) (-> (Extra) Frame) (let ((f (%alloc F-SLOTS))) (begin (%store f F-UP f) (%store f F-EXTRA x) f)))
+(define (root-frame x) (-> (Extra) Frame) (let ((f (%alloc 2))) (begin (%store f 0 f) (%store f 1 x) f)))
 (define ROOT-FRAME (root-frame NO-EXTRA))
 (define (cell-no i) (%sub -1 i))
 (define (cell-in env j) (%load (%load env F-EXTRA) (%add X-CELLS j)))

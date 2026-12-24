@@ -18,7 +18,7 @@
            (if (%null? a) more (if (if (%lt at 0) (if (%eq? (%car a) d) (%eq? (%cdr a) at) #f) #f) (%cons (%cons n a) more) more))))
         (else (visible-cells sc (%cdr es) d)))))
 (define (capture env cells) (-> (Frame (seq (pair sym (pair int int)))) Frame)
-  (if (%null? cells) env (let ((f (frame-at 0 env (quote ()) (extra-new (len cells) (quote ()))))) (begin (capture-all env cells f 0) f))))
+  (if (%null? cells) env (let ((f (frame-at 0 env (extra-new (len cells) (quote ()))))) (begin (capture-all env cells f 0) f))))
 (define (capture-all env cells f i) (-> (Frame (seq (pair sym (pair int int))) Frame int) int)
   (if (%null? cells) 0
       (let ((a (%cdr (%car cells))))

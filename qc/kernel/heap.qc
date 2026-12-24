@@ -465,7 +465,8 @@
 ;; Every caller keeps the site of its call in its own part of the root stack while the call runs: read from the top down, they are the open calls.
 ;; A site whose callee has left with a tail call has a 1 on its other side.
 (heap-levels (fn (n) (heap-level-at (%sub (%roots) 8) (gc-st S-REGS-LO) n (quote ()))))
-(heap-stack (fn () (%cons (gc-st S-REGS-LO) (%cons (%roots) (quote ())))))
+(heap-stack-low (fn () (gc-st S-REGS-LO)))
+(heap-stack-top (fn () (%roots)))
 (heap-levels-of (fn (lo top) (heap-level-at (%sub top 8) lo -1 (quote ()))))
 (heap-level-of (fn (site) (heap-level-has (%addr site) (%sub (%roots) 8) (gc-st S-REGS-LO))))
 (heap-level-has

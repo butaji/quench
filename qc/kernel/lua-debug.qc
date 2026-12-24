@@ -64,7 +64,8 @@
       (let ((v (call-desc fv args s)))
         (if (hook-on? HOOK-RET) (results (c-fn-within fv (fn () (c-fn-ended (all-of v))))) v))))
 (define (c-fn-within fv run) (-> (Value (-> () (seq Value))) (seq Value))
-  (let ((r (%seg-ask))) (within (rec-debug r (%load r R-FRAMES) (%cons (%cons (nth (callers 1) 0) fv) (%load r R-C-FNS)) (%load r R-XFER)) run)))
+  (let ((r (%seg-ask)) (ls (callers 1)))
+    (if (%null? ls) (run) (within (rec-debug r (%load r R-FRAMES) (%cons (%cons (%car ls) fv) (%load r R-C-FNS)) (%load r R-XFER)) run))))
 (define (c-fn-ended v) (-> ((seq Value)) (seq Value)) (begin (hook-event HOOK-RET HOOK-RET-EV C-POS 1 v) v))
 (define (dbg-level-srcs p fv) (if (fn? fv) (dbg-fn-src (dbg-info fv)) (dbg-src-rows (%car p))))
 
