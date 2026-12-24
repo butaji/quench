@@ -63,7 +63,7 @@
   (map (fn (x) (list side cause (placed-fun x) (without-sites (placed-at x)))) (keep (fn (x) (%eq? (placed-cause x) cause)) ps)))
 (define (answer-key d) (-> (data) data) (list (quote answer-to) (question d)))
 (define (changes-none? p d) (-> (Program data) truth)
-  (let ((h (atom-name (kid d 0)))) (cond ((writes-slot? h) #f) ((starts-as? h 37) (not (stirs? h))) (else (effect-none? (words-ended p d))))))
+  (let ((h (atom-name (kid d 0)))) (cond ((writes-slot? h) #f) ((starts-as? h 37) (effect-none? (op-ends h))) (else (effect-none? (words-ended p d))))))
 (define (quiet-call? p d) (-> (Program data) truth)
   (if (starts-as? (atom-name (kid d 0)) 37) #f (if (all? plain-read? (all-kids (kids-from d 1))) (changes-none? p d) #f)))
 (define (answers-past p r d) (-> (Program OnPath data) OnPath)
