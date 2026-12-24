@@ -1,5 +1,6 @@
-(define (at-once-run lang which) (-> (sym int) (seq sym))
-  (let* ((made (split-lines (bytes (out-of (run-one (list (qx) (quote show) (quote at-once) (%symcat "x." lang))))))) (runtime (cat (list (dir-of (qx)) "qx-at-once-" lang which ".img"))))
+(define (at-once-run lang which) (-> (sym int) (seq sym)) (at-once-as (quote qx-at-once-) lang which))
+(define (at-once-as name lang which) (-> (sym sym int) (seq sym))
+  (let* ((made (split-lines (bytes (out-of (run-one (list (qx) (quote show) (quote at-once) (%symcat "x." lang))))))) (runtime (cat (list (dir-of (qx)) name lang which ".img"))))
     (begin (%sys-write runtime (cat (list (text-or-empty (%sys-read (tested lang))) (text-or-empty (%sys-read (text-at made 0))))))
            (list (%symcat (dir-of (qx)) (quote quench)) runtime (text-at made which)))))
 (define (text-at ls i) (-> ((seq (seq int)) int) sym) (if (%null? ls) "" (if (= i 0) (text (%car ls)) (text-at (%cdr ls) (- i 1)))))
