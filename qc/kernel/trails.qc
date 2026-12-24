@@ -60,7 +60,7 @@
           (%cons (list (quote if) (cadr i) (bound-in r (caddr i) (%car b)) (tr-leave c (cadddr i))) (%cdr b)))
         (%cons e cuts))))
 (define (tr-worth? st m r e body)
-  (if (if-term? (tr-tail e)) (let ((n (tr-ends st m e))) (if (%lt 7 (%car n)) (if (%lt 0 (%cdr n)) (if (tr-late? st) (tr-again? m body) (vr-asks? st r body)) #f) #f)) #f))
+  (if (if-term? (tr-tail e)) (let ((n (tr-ends st m e))) (if (%lt 7 (%car n)) (if (%lt 0 (%cdr n)) (if (tr-late? st) (tr-again? m body) (%lt 0 (vr-bit st r body))) #f) #f)) #f))
 (define (tr-tail e) (let ((l (lone-let e))) (if (pair? l) (tr-tail (kp-body l)) e)))
 (define (tr-split st m bound r e body cuts)
   (let* ((in (%cons r bound)) (used (tr-used body (quote ()))) (c (tr-cut r (keep (fn (x) (pair? (names-get used x))) in) body)) (ends (%car (tr-ends st m e))) (known (%and ends 7)))

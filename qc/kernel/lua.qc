@@ -131,7 +131,7 @@
 (define (lua-mod a b s)
   (if (ints? a b)
       (if (%eq? b 0) (lua-error-at s (quote "attempt to perform 'n%0'"))
-          (if (%eq? b -1) 0 (let ((r (%rem a b))) (if (%eq? r 0) 0 (if (%eq? (%lt r 0) (%lt b 0)) r (%add r b))))))
+          (if (%eq? b -1) 0 (let ((r (%rem a b))) (if (if (%lt b 0) (%le r 0) (%le 0 r)) r (%add r b)))))
       (flt-mod (tofloat a) (tofloat b))))
 (define (flt-mod x y)
   (let ((m (%frem x y))) (if (if (%flt 0.0 m) (%flt y 0.0) (if (%flt m 0.0) (%flt 0.0 y) #f)) (%fadd m y) m)))
@@ -412,7 +412,7 @@
     ((Slot j) (fn (env) (f c (env-get env j))))
     ((Fixed k) (let ((d (%car k))) (fn (env) (f c d))))
     ((Access b) (fn (env) (f c (b env))))))
-(define (mod-up v c) (let ((r (%rem v c))) (%add r (%and (%shr r 63) c))))
+(define (mod-up v c) (let ((r (%rem v c))) (if (%le 0 r) r (%add r c))))
 (define (div-up v c) (let ((q (%div v c))) (if (%lt (%sub v (%mul q c)) 0) (%sub q 1) q)))
 (define (const-site op read c ap da db) (-> (sym Code int ValueOp Site Site) Code)
   (case op
