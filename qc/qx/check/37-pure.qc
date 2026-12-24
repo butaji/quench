@@ -263,6 +263,8 @@
          (lookup (fn (id tree) (cat (list "((sop %kind ((lam " id "))) " tree " () 0 () () ())")))))
     (projection-examples maker
       (list (list "selected-body" (dispatch "ucall" "((4 5) (5 4))") (quote (residual 11 ())))
+            (list "same-closure" "((sop %eq? ((let ((17 (k 42))) (lam 5) ()) (let ((17 (k 42))) (lam 5) ()))) (5 () (v 17) (17) () () 0 0 0) () 0 () () ())" (quote (residual (quote #t) ())))
+            (list "different-closure" "((sop %eq? ((let ((17 (k 42))) (lam 5) ()) (let ((17 (k 43))) (lam 5) ()))) (5 () (v 17) (17) () () 0 0 0) () 0 () () ())" (quote (residual (quote #f) ())))
             (list "selected-owner" (dispatch "mcall" "((5 4))") (quote (residual (foo) ())))
             (list "selected-self" (dispatch "mcall" "((5 5))") (quote (residual (foo) ())))
             (list "missing-mode" (modes "mcall" "(7)" "()") (quote (mix-error parameter-modes)))
@@ -409,7 +411,10 @@
   (list (mix-image) (list (qx) (quote show) (quote maker) (quote x.lua))))
 (define (nested-branch-laws maker) (-> (sym) (seq Law))
   (maker-examples maker "clean"
-    (quote ((missing-residual-argument "(let ((g (fn (x) 42))) (g))" (mix-error residual-arity))
+    (quote ((duplicate-residual-unit "(let ((f (fn () 1)) (f (fn () 2))) (f))" (mix-error duplicate-residual-binder))
+            (duplicate-residual-parameter "(let ((a (fn (x) (b x))) (b (fn (x) x))) (a 1))" (mix-error duplicate-residual-binder))
+            (duplicate-residual-continuation "(let ((a (fn (x) (shift x x)))) (a 1))" (mix-error duplicate-residual-binder))
+            (missing-residual-argument "(let ((g (fn (x) 42))) (g))" (mix-error residual-arity))
             (extra-residual-argument "(let ((g (fn (x) 42))) (g 2 3))" (mix-error residual-arity))
             (exact-residual-argument "(let ((g (fn (x) 42))) (g 2))" 42)
             (refine-recursive-units "(let ((a (fn (xa) (b (%sub xa 1)))) (b (fn (xb) (if xb (a xb) 17))) (c (fn (xc) (c (%add xc 1)))) (d (fn (xd) (a xd)))) (if y (d x) (c x)))"
