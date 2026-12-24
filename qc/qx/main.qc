@@ -107,7 +107,7 @@
   (cond ((head-is? r (quote %qx-ex)) (%hash (ex-key (texts-in (term-at r 1)) (term-at r 2))))
         ((head-is? r (quote %qx-form)) (hashes (list (in-root (text-in r 1))) 7))
         ((head-is? r (quote %sys-kept)) (int-in (value-of (quote bc) (list (quote %hash) (list (quote %sys-show) (quoted r))) 21)))
-        ((pair? r) (mixed (recipe-key (%car r)) (recipe-key (%cdr r))))
+        ((pair? r) (%hash (mixed (recipe-key (%cdr r)) (recipe-key (%car r)))))
         (else (%hash (%sys-show r)))))
 (define (PROGRAM-SLOTS) 30)
 (define (above slot) (if (< slot (PROGRAM-SLOTS)) (PROGRAM-SLOTS) (+ slot 1)))
