@@ -171,4 +171,4 @@
   (let ((f (quote /tmp/tagged.qc)))
     (begin (%sys-write f (%sys-show (TAGGED)))
       (let ((rs (run-all (list (list (qx) "show" "kinds" f)))))
-        (if (pair? rs) (if (ran? (%car rs)) (kid (one-in (out-of (%car rs))) 0) (quote ())) (quote ()))))))
+        (if (pair? rs) (if (ran? (%car rs)) (one-in (out-of (%car rs))) (quote ())) (quote ()))))))
