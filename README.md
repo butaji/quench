@@ -101,7 +101,7 @@ Medians of 15 runs on 4 shared cores: `python3 bench/ts_gain.py --runs 15`. siev
 ```sh
 git clone https://github.com/butaji/quench
 cd quench
-cargo build --release --bin qx --bin quench   # the Rust seed, once
+cargo build --release   # the Rust seed, once
 git submodule update --init tests/node        # Node's sources, for its lib/ and headers
 target/release/qx build                       # writes target/quench
 target/quench app.lua

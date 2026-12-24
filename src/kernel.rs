@@ -1,36 +1,10 @@
-
-mod code;
-mod emit;
-mod mem;
-mod start;
-pub mod native;
-mod ops;
-mod read;
-pub mod image;
-pub mod sys;
-mod walk;
-
-use std::collections::HashMap;
-
-pub type Fixed = std::hash::BuildHasherDefault<std::collections::hash_map::DefaultHasher>;
-/// The hash of the tables a program makes at its start: FNV-1a, ended so that a word of zeros in front still spreads.
-pub type Quick = std::hash::BuildHasherDefault<Fnv>;
-#[derive(Default)]
-pub struct Fnv(u64);
-impl std::hash::Hasher for Fnv {
-    fn write(&mut self, bytes: &[u8]) { self.0 = bytes.iter().fold(self.0, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)) }
-    fn finish(&self) -> u64 { self.0 ^ self.0 >> 32 }
-}
-
-use mem::{K_BLOCK, K_CLO, K_INT64, K_PAIR, K_STR};
-pub use mem::{Mem, W, layout};
-
-thread_local! {
-    static ALLOCATED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
+//! Reads and writes QC, and puts a program into the prelude it is walked in.
+use crate::{mem, walk};
+use crate::mem::{K_BLOCK, K_CLO, K_INT64, K_PAIR, K_STR};
+pub use crate::mem::{Mem, W};
 
 /// Reads SRC as code into the static region of M.
-pub fn read(m: &Mem, src: &[u8]) -> Result<Vec<W>, String> { read::read_into(m, false, false, src) }
+pub fn read(m: &Mem, src: &[u8]) -> Result<Vec<W>, String> { crate::read::read_into(m, false, src) }
 
 /// The items of the list W, up to its first tail that is not a pair, and that tail.
 pub fn items_to(mut w: W) -> (Vec<W>, W) { let xs = each(&mut w).collect(); (xs, w) }
@@ -72,9 +46,7 @@ fn prelude() -> Result<[String; 2], String> {
     Ok([source("qc/kernel/shape.qc")?, format!("{LAYOUT}{}{}", source("qc/kernel/heap.qc")?, source("qc/kernel/os.qc")?)])
 }
 
-const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
-
-pub fn allocated_words() -> u64 { ALLOCATED.get() }
+const LAYOUT: &str = include_str!("../qc/kernel/layout.qc");
 
 /// The program SRC inside the prelude, as one text.
 fn whole(src: &[u8]) -> Result<String, String> {
@@ -110,21 +82,9 @@ pub fn show(w: W) -> String { let mut s = String::new(); write_w(w, false, &mut 
 
 pub fn write(w: W) -> String { let mut s = String::new(); write_w(w, true, &mut s); s }
 
-pub fn write_w(w: W, readable: bool, out: &mut String) { Writer { out, readable, kept: &[], labels: labels(w, readable) }.go(w) }
+pub fn write_w(w: W, readable: bool, out: &mut String) { Writer { out, readable }.go(w) }
 
-/// The text B as it is written readably.
-pub fn write_text(b: &[u8]) -> String { let mut out = String::new(); Writer { out: &mut out, readable: true, kept: &[], labels: Labels::default() }.text(b); out }
-
-/// Writes W readably with each (%sys-kept N) in place of the text KEPT[N].
-pub fn write_kept(w: W, kept: &[String], out: &mut String) { Writer { out, readable: true, kept, labels: labels(w, true) }.go(w) }
-
-type Labels = (HashMap<u64, u32>, HashMap<u64, u32>);
-
-/// How often each block of W is reached, for a writer that gives labels.
-fn labels(w: W, readable: bool) -> Labels { let mut l = Labels::default(); if readable { scan(w, &mut l.0) } l }
-
-/// Blocks reached more than once get a label, so shared and cyclic data keep their shape.
-struct Writer<'a> { out: &'a mut String, readable: bool, kept: &'a [String], labels: Labels }
+struct Writer<'a> { out: &'a mut String, readable: bool }
 
 impl Writer<'_> {
     fn go(&mut self, w: W) {
@@ -135,9 +95,6 @@ impl Writer<'_> {
         if !w.is_ptr() { return self.out.push_str("()") }
         match mem::kind_of(w) {
             K_PAIR => {
-                if !self.kept.is_empty() && name(car(w)) == Some("%sys-kept") && let Some(n) = int(car(cdr(w))) {
-                    return self.out.push_str(self.kept.get(n as usize).map_or("()", String::as_str));
-                }
                 let mut end = w;
                 for (i, x) in each(&mut end).enumerate() { self.out.push(if i == 0 { '(' } else { ' ' }); self.go(x) }
                 if end != W::NIL { self.out.push_str(" . "); self.go(end) }
@@ -145,8 +102,7 @@ impl Writer<'_> {
             }
             K_STR => self.text(mem::str_bytes(w)),
             K_INT64 => { let _ = write!(self.out, "{}", mem::get(w, 1).0 as i64); }
-            K_BLOCK if !self.readable => { let _ = write!(self.out, "#<block {}>", mem::size_of(w)); }
-            K_BLOCK => self.block(w),
+            K_BLOCK => { let _ = write!(self.out, "#<block {}>", mem::size_of(w)); }
             K_CLO => self.out.push_str("#<fn>"),
             _ => self.out.push_str("#<object>"),
         }
@@ -168,47 +124,5 @@ impl Writer<'_> {
             Ok(s) => self.out.push_str(s),
             Err(_) => { self.out.push('"'); for &c in b { if c == b'"' || c == b'\\' { self.out.push('\\'); self.out.push(c as char) } else if (32..127).contains(&c) { self.out.push(c as char) } else { self.out.push_str(&format!("\\x{c:02x}")) } } self.out.push('"') }
         }
-    }
-
-    fn block(&mut self, w: W) {
-        let (seen, labels) = &mut self.labels;
-        if let Some(l) = labels.get(&w.0) { self.out.push_str(&format!("#{l}#")) } else {
-            if seen.get(&w.0).is_some_and(|&n| n > 1) { let l = labels.len() as u32; labels.insert(w.0, l); self.out.push_str(&format!("#{l}=")) }
-            self.out.push_str("#[");
-            for i in 1..=mem::size_of(w) { self.out.push(' '); self.go(mem::get(w, i)) }
-            self.out.push_str(" ]");
-        }
-    }
-}
-
-fn scan(mut w: W, seen: &mut HashMap<u64, u32>) {
-    while pair(w) { scan(car(w), seen); w = cdr(w) }
-    if !w.is_ptr() { return }
-    match mem::kind_of(w) {
-        K_BLOCK => {
-            let n = seen.entry(w.0).or_insert(0);
-            *n += 1;
-            if *n == 1 { for i in 1..=mem::size_of(w) { scan(mem::get(w, i), seen) } }
-        }
-        _ => {}
-    }
-}
-
-/// W, wherever it lives, as words of M's static region: a block reached twice is copied once.
-pub fn copy(m: &Mem, w: W, seen: &mut HashMap<u64, W>) -> W {
-    if !w.is_ptr() { return w }
-    match mem::kind_of(w) {
-        K_INT64 => { let b = m.alloc_static(K_INT64, 1); mem::set(b, 1, mem::get(w, 1)); b }
-        // A text the running image holds is shared with the code made for it: names are compared by address first.
-        K_STR => if m.is_static(w) { m.keep_str(mem::str_bytes(w), w); w } else { let s = m.static_str(mem::str_bytes(w)); ops::hash(m, s); s },
-        K_PAIR => { let (a, d) = (copy(m, mem::get(w, mem::PAIR_CAR), seen), copy(m, mem::get(w, mem::PAIR_CDR), seen)); m.static_pair(a, d) }
-        K_BLOCK => {
-            if let Some(&c) = seen.get(&w.0) { return c }
-            let c = m.alloc_static(K_BLOCK, mem::size_of(w));
-            seen.insert(w.0, c);
-            for i in 1..=mem::size_of(w) { let x = copy(m, mem::get(w, i), seen); mem::set(c, i, x) }
-            c
-        }
-        _ => W::NIL,
     }
 }

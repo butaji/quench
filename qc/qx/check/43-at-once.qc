@@ -2,7 +2,7 @@
 (define (at-once-as name lang which) (-> (sym sym int) (seq sym))
   (let* ((made (split-lines (bytes (out-of (run-one (list (qx) (quote show) (quote at-once) (%symcat "x." lang))))))) (runtime (cat (list (dir-of (qx)) name lang which ".img"))))
     (begin (%sys-write runtime (cat (list (text-or-empty (%sys-read (tested lang))) (text-or-empty (%sys-read (text-at made 0))))))
-           (list (%symcat (dir-of (qx)) (quote quench)) runtime (text-at made which)))))
+           (list (starter) runtime (text-at made which)))))
 (define (text-at ls i) (-> ((seq (seq int)) int) sym) (if (%null? ls) "" (if (= i 0) (text (%car ls)) (text-at (%cdr ls) (- i 1)))))
 (define (at-once-job run f far) (-> ((seq sym) sym sym) (seq (or sym int))) (%cons "tests/lua54/testes/" (app run (list (quote -e) (cat (list "_port = true; _soft = true; local far = '" far "'")) f))))
 (define (at-once-laws) (-> () (seq Law))

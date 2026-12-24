@@ -5,7 +5,7 @@
 (define (telling-quench lang) (-> (sym) str)
   (let* ((main (main-image (%sys-text lang))) (units (unit-image lang "-told-units" as-it-is told-unit)) (out (%symcat units ".quench")))
     (if (< 0 (%sys-mtime out)) out
-        (let* ((own (cat (list out "." (STAMP)))) (r (pack! own (cat (list (dir-of (EXE)) "quench")) (list (list (exts-of lang) main units)))))
+        (let* ((own (cat (list out "." (STAMP)))) (r (pack! own (STARTER) (list (list (exts-of lang) main units)))))
           (if (%eq? r 0) (begin (%sys-run (list (list "mv" own out)) 10000) out) (fail (%sys-text r)))))))
 (define (exts-of lang) (text-in (map (fn (l) (spaced (%cdr l))) (keep (fn (l) (%eq? (%car l) lang)) (LANGS))) 0))
 (define (fold-min xs) (let loop ((xs (%cdr xs)) (m (%car xs))) (if (%null? xs) m (loop (%cdr xs) (if (< (%car xs) m) (%car xs) m)))))
@@ -21,7 +21,7 @@
 (define (last-told us) (-> ((seq Told)) (seq Told))
   (if (%null? us) us (if (any? (fn (u) (%eq? (told-key u) (told-key (%car us)))) (%cdr us)) (last-told (%cdr us)) (%cons (%car us) (last-told (%cdr us))))))
 (define (told-image unit world) (-> (data data) str)
-  (image-in (PROGRAM-SLOTS) "round" (list (quote lowered) unit) world))
+  (image-in "round" (list (quote lowered) unit) world))
 (define (told-images links base us) (-> (data int (seq Told)) (seq str))
   (if (%null? us) (quote ())
       (match (%car us) ((Told at _ unit)
@@ -43,4 +43,4 @@
          (cg (cat (list "/tmp/qx-prof." (STAMP) ".0.cg"))) (done (profiled! cg (%cons exe (%cons (whole-path f) (drop ws 1)))))
          (told (units-told (%symcat cg ".d"))) (_ (unplace (list cg))) (run (%cons main (told-images (image-links main) after told))) (all (%symcat (text-in run (- (len-from run 0) 1)) ".all")))
     (begin (%sys-write (cat (list all ".map")) (cat (map (fn (i) (read-text (cat (list i ".map")))) (%cons main (%cons units (drop run 1))))))
-           (image-apply "prof-report" (PROF-PROGRAM) (list "rounds" f all cg run (map (fn (u) (unit-said u)) told) (%sys-text lang) (code-base (read-text units))) 19) 0)))
+           (image-apply "prof-report" (PROF-PROGRAM) (list "rounds" f all cg run (map (fn (u) (unit-said u)) told) (%sys-text lang) (code-base (read-text units)))) 0)))

@@ -1,32 +1,16 @@
 use std::collections::HashMap;
 
-use super::mem::{self, K_BLOCK, K_INT64, K_PAIR, Mem, W};
+use crate::mem::{self, K_INT64, K_PAIR, Mem, W};
 
-const DELIMITERS: &[u8] = b"()';\"`,";
-
-const PREFIXES: &[(&str, &str)] = &[("'", "quote"), ("`", "quasiquote"), (",@", "unquote-splicing"), (",", "unquote")];
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode { Code, Data, Template }
-
-impl Mode {
-    fn under(self, head: Option<&str>) -> Mode {
-        match (self, head) {
-            (Mode::Code, Some("quote")) => Mode::Data,
-            (Mode::Code, Some("quasiquote")) => Mode::Template,
-            (Mode::Template, Some("unquote" | "unquote-splicing")) => Mode::Code,
-            (m, _) => m,
-        }
-    }
-}
+const DELIMITERS: &[u8] = b"();\"";
 
 /// The one reader places what it reads as words of M: in its static region (code and data that live as long as M), or in its
-/// heap (%sys-parse, kept values). Names are placed once each, so two equal names are one word.
-struct Reader<'s, 'm> { src: &'s [u8], pos: usize, line: u32, mode: Mode, m: &'m Mem, heap: bool, names: HashMap<Vec<u8>, W>, labels: HashMap<u32, W> }
+/// heap (%sys-parse). Names are placed once each, so two equal names are one word.
+struct Reader<'s, 'm> { src: &'s [u8], pos: usize, line: u32, data: bool, m: &'m Mem, heap: bool, names: HashMap<Vec<u8>, W> }
 
-/// Reads SRC as code (a string is (quote "s"), nil a name) or, with DATA, as data.
-pub fn read_into(m: &Mem, heap: bool, data: bool, src: &[u8]) -> Result<Vec<W>, String> {
-    let mut r = Reader { src, pos: 0, line: 1, mode: if data { Mode::Data } else { Mode::Code }, m, heap, names: HashMap::new(), labels: HashMap::new() };
+/// Reads SRC as code: a string is (quote "s") and nil a name, and what is quoted is data.
+pub fn read_into(m: &Mem, heap: bool, src: &[u8]) -> Result<Vec<W>, String> {
+    let mut r = Reader { src, pos: 0, line: 1, data: false, m, heap, names: HashMap::new() };
     let mut forms = Vec::new();
     while r.skip_blank() { forms.push(r.form()?) }
     Ok(forms)
@@ -70,73 +54,34 @@ impl Reader<'_, '_> {
         match self.peek() {
             Some(b'(') => { self.pos += 1; self.list() }
             Some(b')') => Err(self.error("unexpected ')'")),
-            Some(b'\'' | b'`' | b',') => {
-                let rest = &self.src[self.pos..];
-                let &(text, head) = PREFIXES.iter().find(|(p, _)| rest.starts_with(p.as_bytes())).ok_or_else(|| self.error("unknown prefix"))?;
-                self.pos += text.len();
-                if !self.skip_blank() { return Err(self.error("nothing after a quote prefix")) }
-                let outer = self.mode;
-                self.mode = outer.under(Some(head));
-                let operand = self.form();
-                self.mode = outer;
-                let head = self.name(head.as_bytes())?;
-                self.list_of(vec![head, operand?], W::NIL)
-            }
-            Some(b'#') if self.src.get(self.pos + 1) == Some(&b'[') => self.block(None),
-            Some(b'#') if self.src.get(self.pos + 1).is_some_and(u8::is_ascii_digit) => {
-                let start = self.pos + 1;
-                self.pos = start;
-                while self.peek().is_some_and(|b| b.is_ascii_digit()) { self.pos += 1 }
-                let label: u32 = std::str::from_utf8(&self.src[start..self.pos]).ok().and_then(|t| t.parse().ok()).ok_or_else(|| self.error("a bad label"))?;
-                match self.peek() {
-                    Some(b'#') => { self.pos += 1; self.labels.get(&label).copied().ok_or_else(|| format!("qc read: #{label}# before its block ends")) }
-                    Some(b'=') if self.src.get(self.pos + 1..self.pos + 3) == Some(b"#[") => { self.pos += 1; self.block(Some(label)) }
-                    Some(b'=') => Err(self.error("a label names a block")),
-                    _ => Err(self.error("a label ends with = or #")),
-                }
-            }
             Some(b'"') => {
                 self.pos += 1;
                 let s = self.string()?;
                 let s = self.name(&s)?;
-                if self.mode == Mode::Code { let q = self.name(b"quote")?; self.list_of(vec![q, s], W::NIL) } else { Ok(s) }
+                if !self.data { let q = self.name(b"quote")?; self.list_of(vec![q, s], W::NIL) } else { Ok(s) }
             }
             _ => self.atom(),
         }
     }
 
-    fn block(&mut self, label: Option<u32>) -> Result<W, String> {
-        self.pos += 2;
-        let mut items = Vec::new();
-        loop {
-            if !self.skip_blank() { return Err(self.error("unclosed '#['")) }
-            if self.peek() == Some(b']') { self.pos += 1; break }
-            items.push(self.form()?);
-        }
-        let w = self.cell(K_BLOCK, items.len())?;
-        for (i, x) in items.into_iter().enumerate() { mem::set(w, i + 1, x) }
-        if let Some(l) = label { self.labels.insert(l, w); }
-        Ok(w)
-    }
-
     fn list(&mut self) -> Result<W, String> {
-        let outer = self.mode;
+        let outer = self.data;
         let (mut items, mut dot) = (Vec::new(), None);
         let result = loop {
             if !self.skip_blank() { break Err(self.error("unclosed '('")) }
             if self.peek() == Some(b')') {
                 self.pos += 1;
                 // As data, a bare dot before the last form makes that form the tail.
-                let tail = if outer == Mode::Data && dot.is_some_and(|d| d > 0 && d + 2 == items.len()) { items.drain(items.len() - 2..).next_back() } else { None };
+                let tail = if outer && dot.is_some_and(|d| d > 0 && d + 2 == items.len()) { items.drain(items.len() - 2..).next_back() } else { None };
                 break self.list_of(items, tail.unwrap_or(W::NIL));
             }
             if self.src[self.pos..].starts_with(b". ") { dot = Some(items.len()) }
             match self.form() {
-                Ok(item) => { if items.is_empty() { self.mode = outer.under(super::name(item)) } items.push(item) }
+                Ok(item) => { if items.is_empty() { self.data = outer || crate::kernel::name(item) == Some("quote") } items.push(item) }
                 Err(e) => break Err(e),
             }
         };
-        self.mode = outer;
+        self.data = outer;
         result
     }
 
@@ -177,7 +122,7 @@ impl Reader<'_, '_> {
         while self.peek().is_some_and(|b| !b.is_ascii_whitespace() && !DELIMITERS.contains(&b)) { self.pos += 1 }
         let text = std::str::from_utf8(&self.src[start..self.pos]).map_err(|_| self.error("atom is not UTF-8"))?;
         Ok(match text {
-            "nil" if self.mode != Mode::Code => W::NIL,
+            "nil" if self.data => W::NIL,
             "#t" => W::TRUE,
             "#f" => W::FALSE,
             _ => match number(text) {

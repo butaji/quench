@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-pub(super) const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
+pub const LAYOUT: &str = include_str!("../qc/kernel/layout.qc");
 
 pub const fn layout(name: &str) -> u64 { word_of(LAYOUT, name) }
 
@@ -28,13 +28,13 @@ pub const fn word_of(src: &str, name: &str) -> u64 {
 macro_rules! layouts { ($($vis:vis $ty:ty: $($name:ident)*;)*) => { $($($vis const $name: $ty = layout(stringify!($name)) as $ty;)*)* } }
 layouts! {
     pub u32: TAG_SHIFT HDR_MARK_SHIFT;
-    pub u64: TAG_MIN TAG_CONST TAG_INT HDR_SIZE_MASK K_BLOCK K_PAIR K_CLO K_INT64 K_STR K_KONT;
+    pub u64: TAG_MIN TAG_CONST TAG_INT HDR_SIZE_MASK K_BLOCK K_PAIR K_CLO K_INT64 K_STR;
     pub u32: HDR_SIZE_SHIFT LINE_SHIFT;
-    pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_CURSOR
-        S_BUDGET S_MINORS S_OVERFLOW S_ALLOCATED S_CODE_NEXT S_SIXTH S_FAR S_ARGV S_SEG S_SPARE S_TEXTS S_PLACED S_REST S_HEADER S_RAN;
+    pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_IN_REFILL S_CURSOR
+        S_BUDGET S_OVERFLOW S_ALLOCATED S_SIXTH S_FAR S_ARGV S_TEXTS S_PLACED S_REST S_HEADER S_RAN;
     u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
     usize: S_LIMIT S_HEAP_LO S_STATICS S_FRONTIER S_LINES S_MARKS S_SCAN S_NIL_WORD S_INT_WORD S_FLOAT_END S_LOG;
-    pub(super) usize: STATE_WORDS S_HEAP_HI;
+    pub usize: STATE_WORDS S_HEAP_HI;
 }
 const PAYLOAD: u64 = (1 << TAG_SHIFT) - 1;
 pub const WORD: u64 = layout("WORD-BYTES");
@@ -79,7 +79,7 @@ impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) }
 
 const KINDS: [&str; 7] = ["int", "float", "ptr", "fn", "sym", "nil", "list"];
 
-pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7], pub made: std::cell::Cell<Vec<u8>> }
+pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W>>, pub kinds: [W; 7], pub made: std::cell::Cell<Vec<u8>> }
 
 fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     #[cfg(target_os = "linux")]
@@ -143,7 +143,7 @@ impl Mem {
     fn heap(&self) -> (u64, u64) { let (p, n) = self.maps[0]; let lo = (p as u64).next_multiple_of(BLOCK_BYTES); (lo, lo + n as u64 - BLOCK_BYTES) }
 
     /// The static texts by their bytes; the names of the kinds are the first.
-    fn strs(&self) -> std::cell::RefMut<'_, std::collections::HashMap<Vec<u8>, W, super::Fixed>> {
+    fn strs(&self) -> std::cell::RefMut<'_, std::collections::HashMap<Vec<u8>, W>> {
         let mut t = self.strs.borrow_mut();
         if t.is_empty() { t.extend(KINDS.into_iter().zip(self.kinds).map(|(k, w)| (k.as_bytes().to_vec(), w))) }
         t
@@ -161,8 +161,6 @@ impl Mem {
     pub fn static_str(&self, bytes: &[u8]) -> W {
         *self.strs().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
     }
-    /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
-    pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs().insert(bytes.to_vec(), w); }
 
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
     /// The finished text B: when it finds no room it waits here, so the op that made it does not run again.
@@ -171,7 +169,6 @@ impl Mem {
     #[inline(always)] pub fn st(&self, i: usize) -> W { W(unsafe { *self.state.add(i) }) }
     #[inline(always)] pub fn set_st(&self, i: usize, w: W) { unsafe { *self.state.add(i) = w.0 } }
     pub fn state_addr(&self) -> u64 { self.state as u64 }
-    pub fn regs(&self) -> *mut W { self.st(S_REGS_LO).payload() as *mut W }
 
     #[inline(always)]
     pub fn reserve(&self, bytes: u64) -> Result<(), Fault> {
@@ -200,19 +197,7 @@ impl Mem {
     }
 
     pub fn static_next(&self) -> u64 { self.st(S_STATICS).payload() }
-    pub fn is_static(&self, w: W) -> bool { (self.statics as u64..self.static_next()).contains(&w.payload()) }
     pub fn static_from(&self, at: u64) { self.set_st(S_STATICS, W::uint(at)) }
-
-    /// Maps the memory an image keeps (its state and statics, its heap and the marks of that heap's lines), as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end.
-    pub fn map_made(&self, file: &std::fs::File, mut at: u64, lens: [usize; 3]) -> Result<(), String> {
-        let (lo, end) = self.heap();
-        for (to, len) in [self.statics as u64, lo, self.maps[1].0 as u64].into_iter().zip(lens) {
-            if len > 0 { super::code::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())? }
-            at += len.next_multiple_of(super::code::PAGE) as u64;
-        }
-        self.set_st(S_HEAP_HI, W::uint(end));
-        Ok(())
-    }
 
     pub fn alloc_static(&self, kind: u64, size: usize) -> W {
         let at = self.static_next();
@@ -237,7 +222,7 @@ impl Mem {
     #[inline(always)] pub fn is(&self, w: W, kind: u64) -> bool { w.is_ptr() && kind_of(w) == kind }
 
     #[inline(always)]
-    pub fn int(&self, w: W) -> Option<i64> { super::int(w) }
+    pub fn int(&self, w: W) -> Option<i64> { crate::kernel::int(w) }
 
     #[inline(always)]
     pub fn mk_int(&self, i: i64) -> Result<W, Fault> {

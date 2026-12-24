@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the link orders qc/kernel/image.order (compiled QC) and src/quench.order (Rust and libc), so that a run touches few pages:
+"""Writes the link orders qc/kernel/image.order (compiled QC), so that a run touches few pages:
 first the functions of a run of an empty program, in the order they start, then those the TypeScript apps and the AWFY Lua
 programs execute, most widely used first, if at least three do. Run after `qx build` and bench/awfy/bundle: python3 bench/ts/order.py"""
 import bisect, collections, glob, os, re, subprocess, sys, tempfile
