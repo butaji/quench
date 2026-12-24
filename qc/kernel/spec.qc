@@ -125,7 +125,9 @@
 (define (e-pids e) (cadr e)) (define (e-body e) (caddr e)) (define (e-fvs e) (cadddr e)) (define (e-pdyn e) (nth4 e)) (define (e-name e) (cadr (%cdr (%cdr (%cdr (%cdr e)))))) (define (e-whole? e) (cadddr (%cdr (%cdr (%cdr e))))) (define (e-line e) (nth4 (%cdr (%cdr (%cdr e)))))
 (define (pick f cs lt k)
   (if (%null? cs) (fail (quote no-candidate))
-      (if (%eq (cadr f) (%car (%car cs))) (k (entry (cadr (%car cs)) lt) (entry (%car (%car cs)) lt)) (pick f (%cdr cs) lt k))))
+      (if (%eq (cadr f) (%car (%car cs))) (picked-by (cadr (%car cs)) (%car (%car cs)) lt k) (pick f (%cdr cs) lt k))))
+(define (picked-by body own lt k)
+  (if (%eq body own) (let ((e (entry own lt))) (k e e)) (k (entry body lt) (entry own lt))))
 (define (kind-of v) (let ((t (%car v))) (if (%eq? t (quote S)) (%kind (raw v)) (if (if (%eq? t (quote P)) #t (%eq? t (quote E))) (quote list) (if (if (%eq? t (quote B)) #t (%eq? t (quote Q))) (quote ptr) (quote fn))))))
 (define (int-op h a b)
   (case h

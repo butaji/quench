@@ -49,7 +49,7 @@
       (if (sym? v) (pr-walk st body (pr-alias k2 x v))
           (list (quote let) (list (list x v)) (pr-walk st body k2))))))
 ;; How often a name is used; a use inside a function that did not make the name counts as many.
-(define (pr-uses t) (let ((m (hm-new (table-room t)))) (begin (pr-count m (hm-new (table-room t)) 0 t) m)))
+(define (pr-uses t) (let* ((n (table-room t)) (m (hm-new n))) (begin (pr-count m (hm-new n) 0 t) m)))
 (define (pr-add m x n) (fills m) (hm-set m x (%add n (hm-or m x 0))))
 (define (pr-count m homes here t) (fills m homes)
   (cond ((sym? t) (begin (pr-add m t (if (%eq? (hm-or homes t here) here) 1 2)) 0))
