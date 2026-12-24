@@ -399,6 +399,8 @@
   (maker-examples maker "clean"
     (quote ((share-head "(let () (%cons (%car p) (%car p)))"
                      (let ((v%1 (%car p))) (%cons v%1 v%1)))
+            (share-name-collision "(let () (fn (partm%1 partm%2 partm%3) (f (%car p) (%car p) partm%1 partm%2 partm%3)))"
+                     (fn (v%1 v%2 v%3) (let ((v%4 (%car p))) (f v%4 v%4 v%1 v%2 v%3))))
             (share-path "(let () (%cons (%cdr (%cdr p)) (%cdr (%cdr p))))"
                      (let ((v%1 (%cdr p))) (let ((v%2 (%cdr v%1))) (%cons v%2 v%2))))
             (share-callee "(let () ((%car p) (%car p)))" (let ((v%1 (%car p))) (v%1 v%1)))
