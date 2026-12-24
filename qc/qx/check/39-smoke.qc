@@ -23,7 +23,7 @@
                                    (list "sh" "-c" (cat (list "for f in lua js; do I=$(" (qx) " show p1-image qc/qx/check/prof/loop.$f | tail -1) && grep ' 3)' $I.lines | grep ' 4)' | grep -q ' 8)' && echo lines of $f ok; done")))
                                    (list "sh" "-c" (cat (list (dir-of (qx)) "quench $(" (qx) " show native qc/qx/check/prof/closure-beside-value.qc)")))
                                    (list "sh" "-c" (cat (list (qx) " build && target/quench tests/lua-args.lua one 'two words' && for t in method return; do for m in '' --no-jit; do target/quench $m tests/lua-$t.lua || exit 1; done; done")))
-                                   (list "sh" "-c" (cat (list "for f in box-alone box-after-closure; do I=$(" (qx) " show native qc/qx/check/prof/$f.qc) && set -- $(grep -A1 ' kq.box$' $I.map | cut -d' ' -f1) && echo $((0x$2 - 0x$1)); done | uniq | wc -l | sed 's/^ *1$/a shared function is one text/'"))))
+                                   (list "sh" "-c" (cat (list "F=qc/qx/check/prof/box-after-closure.qc; A=$(mktemp -d)/box-alone.qc; sed 's/^(%cons (each-of .*/(kept 3 (quote ()))/' $F > $A; for f in $A $F; do I=$(" (qx) " show native $f) && set -- $(grep -A1 ' kq.box$' $I.map | cut -d' ' -f1) && echo $((0x$2 - 0x$1)); done | uniq | wc -l | sed 's/^ *1$/a shared function is one text/'"))))
                              (map show-job (SHOW-WORDS))))
 (define (smoke-laws rs)
   (app (list (smoke (quote prof-runs) (ran-nth rs 0) (quote " instructions; lua5.4 ") (quote err))

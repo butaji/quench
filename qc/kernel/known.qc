@@ -97,7 +97,7 @@
 (define (on-way f s t)
   (cond ((not (pair? t)) s) ((case (%car t) ((quote fn shift) #t) (else #f)) s) ((%eq? (%car t) (quote if)) (f (cadr t) s)) (else (fold-term f s t))))
 (define (made-on-way ms t es)
-  (if (makes-with-atoms? ms t) (if (any? (fn (e) (same-call? e t)) es) es (%cons t es)) (on-way (fn (x s) (made-on-way ms x s)) es t)))
+  (if (makes-with-atoms? ms t) (%cons t es) (on-way (fn (x s) (made-on-way ms x s)) es t)))
 (define (makes-with-atoms? ms t) (if (pair? t) (if (sym? (%car t)) (if (pair? (names-get ms (%car t))) (all? atom? (%cdr t)) #f) #f) #f))
 (define (makes-on-way? e t) (if (same-call? e t) #t (on-way (fn (x found) (if found #t (makes-on-way? e x))) #f t)))
 (define (same-call? a b) (if (pair? a) (if (pair? b) (if (%eq? (%car a) (%car b)) (same-parts? a b 2) #f) #f) #f))
