@@ -197,8 +197,8 @@
 (define (split-first st e)
   (if (small-fn? e) e
       (let* ((known (fn (x) (known-const st x))) (b (once-named st (split-body known (cadr e) (split-values known (caddr e)))))) (list (quote fn) (cadr e) (spanned known (spans known b) b)))))
-(define (opens? st ran d) (if (small-fn? (cadr d)) #t (if (if (pair? (names-get ran (%car d))) #t (%eq (fn-rank (cadr d)) 2)) (once-called? st d) #f)))
-(define (once-called? st d) (if (if (fn-term? (cadr d)) (%lt (uses st (%car d)) 3) #f) (if (if (fits? (cadr d) (%mul 4 SHARE-SIZE)) #t (%eq (fn-rank (cadr d)) 2)) (%eq (occ (%car d) (cadr d)) 0) #f) #f))
+(define (opens? st ran d) (if (small-fn? (cadr d)) #t (if (if (pair? (names-get ran (%car d))) #t (if (fits? (cadr d) (%mul 2 SHARE-SIZE)) #t (%eq (fn-rank (cadr d)) 2))) (once-called? st d) #f)))
+(define (once-called? st d) (if (if (fn-term? (cadr d)) (%lt (uses st (%car d)) 3) #f) (if (if (fits? (cadr d) (%mul 4 SHARE-SIZE)) #t (%eq (fn-rank (cadr d)) 2)) (not (says-name? (%car d) (cadr d))) #f) #f))
 (define (body-runs d m) (let ((e (cadr d))) (if (fn-term? e) (runs-always (caddr e) m) m)))
 (define (runs-always t m)
   (cond ((not (pair? t)) m) ((case (%car t) ((quote fn shift) #t) (else #f)) m) ((if-term? t) (runs-always (cadr t) m))
