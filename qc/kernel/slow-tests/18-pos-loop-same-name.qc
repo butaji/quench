@@ -4,4 +4,4 @@
 (define (count-list xs)
   (let loop ((ys xs) (n 0))
     (if (%null? ys) n (loop (%cdr ys) (%add n 1)))))
-(sum-list (quote (1 2 3)))
+(%add (sum-list (quote (1 2 3))) (count-list (quote (1 2))))
