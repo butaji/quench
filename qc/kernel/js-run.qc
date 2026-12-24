@@ -86,7 +86,7 @@
     (fixed-fns body top callers (fn (fixed a b c d)
       (let ((rows (if (%null? fixed) NO-ROWS (rows-new a b c d))))
         (js-run-with ready (JSProgram rows (callers-parse callers parse) path)
-          (fn () (begin (realm-lex! (run-prim ready) table) (script-run (run-prim ready) top (body-of (tree)) (quote ()) callers vars fixed rows table lex #t) (quote ())))))))))
+          (fn () (begin (if (%null? lex) table (realm-lex! (run-prim ready) table)) (script-run (run-prim ready) top (body-of (tree)) (quote ()) callers vars fixed rows table lex #t) (quote ())))))))))
 (define (js-ready parse) (-> ((-> (sym sym Goal) ParseOut)) (new RunRec))
   (let* ((r (realm-new (quote ()))) (run (RunRec r r (world-new) (JSProgram NO-ROWS parse EMPTY))))
     (begin (%seg-bind run (fn (u) (begin (mkglobals (cur-world)) (RawEnded (quote ()))))) run)))

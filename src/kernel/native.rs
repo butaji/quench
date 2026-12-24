@@ -391,8 +391,9 @@ pub const OPS_FINGERPRINT: u64 = {
 
 /// The header words of an image.
 fn head(span: &Span) -> Result<[u64; HEAD / 8], String> {
-    let b = span.read(0, HEAD).ok().filter(|b| b.starts_with(MAGIC)).ok_or("not a native image")?;
-    Ok(std::array::from_fn(|i| u64::from_le_bytes(b.as_chunks().0[i])))
+    let mut b = [[0; 8]; HEAD / 8];
+    if !span.read(0, b.as_flattened_mut()) || b[0] != *MAGIC { return Err("not a native image".into()) }
+    Ok(b.map(u64::from_le_bytes))
 }
 
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.

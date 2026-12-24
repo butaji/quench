@@ -44,7 +44,7 @@
 (define (clamp n lo hi) (cond ((%lt n lo) lo) ((%lt hi n) hi) (else n)))
 (define (digit-codes n acc)
   (if (%lt n 10) (%cons (%add 48 n) acc) (let ((q (%div n 10))) (digit-codes q (%cons (%add 48 (%sub n (%mul 10 q))) acc)))))
-(define (num->sym n) (%symbytes (digit-codes n (quote ()))))
+(define (num->sym n) (%sys-text n))
 (define (digit-char d) (if (%lt d 10) (%add 48 d) (%add 87 d)))
 (define (codes-from s i) (let ((c (%symbyte s i))) (if (%lt c 0) (quote ()) (%cons c (codes-from s (%add i 1))))))
 (define (identity x) x)

@@ -35,3 +35,54 @@ unsafe extern "C" fn main(argc: i32, argv: *const *const libc::c_char) -> i32 {
     let args = (0..argc).map(|i| unsafe { std::ffi::CStr::from_ptr(*argv.add(i as usize)) }.to_string_lossy().into_owned());
     run(args.collect()).map_or_else(|e| { let _ = std::io::stdout().flush(); eprintln!("quench: {e}"); 1 }, |_| 0)
 }
+
+/// The start of a static program, in place of the C library's `__libc_start_main` (build.rs): that one asks the processor 68 questions
+/// to choose copy routines, and in a virtual machine each traps to the host for 5 µs, more than half of a one-line run.
+/// The steps are its own (glibc 2.39, csu/libc-start.c). Without answers the library takes the routines every x86-64 has, on every machine the same.
+#[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64"))]
+mod start {
+    use libc::c_char;
+    type Env = *const *const c_char;
+    /// From this size on a copy goes past the cache: three quarters of a megabyte.
+    const PAST_CACHE: usize = 0xc0000;
+    unsafe extern "C" {
+        static mut __environ: Env;
+        static mut __libc_stack_end: *const u8;
+        static mut __x86_shared_non_temporal_threshold: usize;
+        static mut __x86_rep_movsb_stop_threshold: usize;
+        static _dl_random: *const u64;
+        static __rela_iplt_start: [[usize; 3]; 0];
+        static __rela_iplt_end: [[usize; 3]; 0];
+        static __init_array_start: [extern "C" fn(i32, Env, Env); 0];
+        static __init_array_end: [extern "C" fn(i32, Env, Env); 0];
+        fn _dl_aux_init(aux: Env);
+        fn __libc_setup_tls();
+        fn __libc_early_init(first: bool);
+        fn __libc_init_first(argc: i32, argv: Env, env: Env);
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __wrap___libc_start_main(main: extern "C" fn(i32, Env, Env) -> i32, argc: i32, argv: Env, _: usize, _: usize, _: usize, stack: *const u8) -> ! {
+        unsafe {
+            let env = argv.add(argc as usize + 1);
+            (__environ, __libc_stack_end, __x86_shared_non_temporal_threshold, __x86_rep_movsb_stop_threshold) = (env, stack, PAST_CACHE, PAST_CACHE);
+            let mut end = env;
+            while !(*end).is_null() { end = end.add(1) }
+            _dl_aux_init(end.add(1));
+            let mut row = __rela_iplt_start.as_ptr();
+            while row != __rela_iplt_end.as_ptr() {
+                let [at, _, choose] = *row;
+                *(at as *mut usize) = std::mem::transmute::<usize, extern "C" fn() -> usize>(choose)();
+                row = row.add(1);
+            }
+            __libc_setup_tls();
+            let (canary, guard) = (*_dl_random & !0xff, *_dl_random.add(1));
+            core::arch::asm!("mov fs:[0x28], {}", "mov fs:[0x30], {}", in(reg) canary, in(reg) guard);
+            __libc_early_init(true);
+            __libc_init_first(argc, argv, env);
+            let mut f = __init_array_start.as_ptr();
+            while f != __init_array_end.as_ptr() { (*f)(argc, argv, env); f = f.add(1) }
+            libc::exit(main(argc, argv, env))
+        }
+    }
+}
