@@ -132,7 +132,7 @@ impl Mem {
         let map = |k: u64, n: u64| (map_at(part(k), n), n as usize);
         let (statics, regs) = (map(0, STATIC_RESERVE), map(1, REGS_RESERVE));
         // A search for a hole stops at the first free line, which for a full heap is the one after its last.
-        let maps = [map(2, bytes + BLOCK_BYTES), map(3, (bytes >> LINE_SHIFT) + BLOCK_BYTES), statics, regs, map(4, bytes / 2)];
+        let maps = [map(2, bytes + BLOCK_BYTES), map(3, (bytes + BLOCK_BYTES) >> LINE_SHIFT), statics, regs, map(4, bytes / 2)];
         for (i, w) in [W::uint(0), W::uint(0), W::NIL].into_iter().enumerate() { unsafe { *(regs.0 as *mut W).add(i) = w } }
         let mut at = statics.0 as u64 + STATE_WORDS as u64 * WORD;
         let kinds = KINDS.map(|k| { let w = W::ptr(at); at += (str_words(k.len()) as u64 + 1) * WORD; w });

@@ -466,8 +466,8 @@ struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W),
 
 // All segment state of this thread in one record, reached without a borrow: a QC call made while
 // it is in use may switch segments, so no access lives across apply1 or seg_switch.
-struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, marks: Vec<Mark>, room: Option<usize>, tight: bool }
-thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new(), room: None, tight: false }) }; }
+struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, marks: Vec<Mark>, room: Option<usize>, tight: u64 }
+thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new(), room: None, tight: 0 }) }; }
 #[allow(clippy::mut_from_ref)]
 fn segs() -> &'static mut Segs { SEGS.with(|s| unsafe { &mut *s.get() }) }
 
@@ -566,28 +566,30 @@ fn seg_sweep() {
 fn seg_spent(change: impl FnOnce(u64, u64) -> u64) { mem().set_st(super::mem::S_SPENT, W::uint(change(mem().st(super::mem::S_SPENT).payload(), SEG_TOUCH))) }
 
 // With no address space left for a stack, everything is collected once: the stacks of dead continuations are used again.
+#[inline(always)]
 fn seg_new(f: u64) -> Result<usize, Fault> {
-    if segs().free.is_empty() { seg_sweep() }
-    let id = if let Some(id) = segs().free.pop() { id } else {
+    seg_spent(u64::saturating_add);
+    let st = segs();
+    if st.free.is_empty() && !st.susp.is_empty() { seg_sweep() }
+    let id = if let Some(id) = st.free.pop() { id } else {
         let p = unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
         if p == libc::MAP_FAILED {
-            if !std::mem::replace(&mut segs().tight, true) {
+            let next = mem().st(super::mem::S_GCS).payload() + 1;
+            if st.tight < next {
+                st.tight = next + 1;
                 mem().set_st(super::mem::S_MINORS, W::uint(0));
                 mem().set_st(super::mem::S_SPENT, mem().st(super::mem::S_BUDGET));
                 return Err(Fault::Refill(SEG_TOUCH));
             }
-            segs().tight = false;
             let h = mem().st(super::mem::S_OVERFLOW);
             if mem().is(h, super::mem::K_CLO) { apply1(h.0, W::NIL.0); }
             die("cannot map a stack segment")
         }
         unsafe { libc::mprotect(p, SEG_PAGE, libc::PROT_NONE); libc::mprotect(p.cast::<u8>().add(SEG_PAGE + SEG_REGS).cast(), SEG_PAGE, libc::PROT_NONE) };
         let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: None, k: 0, gcs: 0, queued: false, marks: Vec::new() };
-        segs().all.push(seg);
-        segs().all.len() - 1
+        st.all.push(seg);
+        st.all.len() - 1
     };
-    segs().tight = false;
-    seg_spent(u64::saturating_add);
     seg_init(id, f);
     Ok(id)
 }
