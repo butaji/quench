@@ -26,7 +26,7 @@
 (define (set-root! rec r) (-> (ModRec ModRec) any) (changes rec) (%store rec 15 r))
 (define (set-defer-ns! rec ns) (-> (ModRec JSObject) any) (changes rec) (%store rec 13 ns))
 (define (set-module-meta! rec m) (-> (ModRec JSObject) any) (changes rec) (%store rec 16 m))
-(define (set-immutable! buf) (-> (JSObject) any) (if (cls? buf (quote arraybuffer)) (buf-freeze buf) 0))
+(define (set-immutable! buf) (-> (JSObject) any) (if (cls? buf (quote arraybuffer)) (buf-mark buf BUF-FROZEN) 0))
 (define (cx-import e sc) (-> (Tree Scope) (-> (Env) JSValue))
   (let* ((base (module-of sc)) (spec (cx (kid e 1) sc)) (o (kid e 2))
          (oc (if (%null? o) (cx-const (quote ())) (cx o sc))) (phase (import-phase e)) (rm (sc-realm sc)))
