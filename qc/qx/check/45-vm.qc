@@ -20,7 +20,7 @@
   (if (js? f) (cat (list "{let p=print;print=x=>{p(x);if(x==='ok')import('/proc/self/status',{with:{type:'text'}}).then(m=>p('VmHWM:'+m.default.split('VmHWM:')[1].split('\\n')[0]))}}" src))
       (%symcat (text-or-empty src) "\nfor l in io.lines('/proc/self/status') do if l:sub(1, 6) == 'VmHWM:' then print(l) end end\n")))
 (define (vm-job f img tool name src)
-  (let ((t (cat (list "/tmp/qx-check-vm-" name f))))
+  (let ((t (in-tree (cat (list "vm-" name f)))))
     (begin (%sys-write t src) (app (quote ("setarch" "-R")) (app tool (app (if (js? f) (list (BIN) img) (list (BIN))) (list t)))))))
 (define (CALLGRIND) (quote ("valgrind" "--tool=callgrind" "--callgrind-out-file=/dev/null")))
 (define (vm-cost? f) (mem? (%symbyte f 0) (bytes "abg")))
