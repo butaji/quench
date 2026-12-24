@@ -47,15 +47,16 @@
 (gc-ready (fn (due) (if (%eq due 0) (if (%null? (gc-fins)) 0 (gc-run (gc-hook))) (let ((p (gc-probed)) (w (gc-run (gc-watch)))) (gc-run (gc-hook))))))
 (gc-probed (fn () (if (%eq (gc-st S-PROBED) 1) (let ((x (gc-set S-PROBED 2))) (gc-run (gc-on-probe))) 0)))
 (gc-run (fn (h) (if (%ptr? h) (h) 0)))
+;; The room at hand went back to the scan when the search began, so it counts as full: else its lines are given out twice.
 (gc-spent
  (fn (n)
-   (let ((h (gc-no-room)))
+   (let ((h (gc-no-room)) (full (gc-set-at S-CURSOR (gc-st S-LIMIT))))
      (if (%ptr? h) (let ((a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0))) (h n))
          (gc-set S-IN-REFILL 2)))))
 (gc-lines-full (fn (e) (%mul e 1103823438081)))
 (gc-used-end (fn (l full) (if (%eq (%word l) full) (gc-used-end (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-used-end (%add l 1) full) l))))
-;; A hole is at least four free lines: a smaller one costs more to take than its few objects are worth.
-(gc-hole (fn (l full) (let ((w (%word l))) (if (%eq w full) (gc-hole (%add l 6) full) (if (%eq (%and w 4294967295) 0) l (gc-hole (%add l 1) full))))))
+;; A gap under three lines is passed over: opening it costs more than the room it gives.
+(gc-hole (fn (l full) (if (%eq (%word l) 0) l (if (%eq (%word l) full) (gc-hole (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-hole (%add l 1) full) (if (%lt 0 (%peek8 (%add l 2))) (gc-hole (%add l 3) full) (if (%lt 0 (%peek8 (%add l 1))) (gc-hole (%add l 2) full) l)))))))
 (gc-free-end (fn (l le) (if (%lt (%add l 23) le) (if (%eq (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) 0) (gc-free-end (%add l 24) le) (gc-free-next l le)) (gc-free-next l le))))
 (gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-next (%add l 1) le)) le)))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
