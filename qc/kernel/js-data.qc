@@ -27,7 +27,7 @@
 (data (Entry (made entry-of)) (Entry (key JSKey) (value JSValue) (flags int) (place int) (pair (or Getset nil)) (run JSFn)))
 (data (Getset (made getset)) (Getset (get (or JSObject nil)) (set (or JSObject nil))))
 (data (Slots (made slots-room slots-of NO-SLOTS two-slots slots-list args-slots)) (Slots (rest items JSValue)))
-(data (Dense (made mkarray-in arr-put-dense array-proto NO-DENSE ary-holes)) (Dense (rest items JSValue)))
+(data (Dense (made mkarray-of arr-put-dense array-proto NO-DENSE ary-holes)) (Dense (rest items JSValue)))
 (data (Margs (made margs-vec)) (Margs (env Env) (rest slots int)))
 (data RawArgs (RawArgs (count int args-count) (values (seq JSValue)) (self (or SelfCell nil)) (env Env) (slots (seq int))))
 (data (Cell (made box)) (Cell (value (or JSValue nil))))
@@ -50,7 +50,7 @@
 (data GlobalBindings (GlobalBindings (lex (or LexTable nil) bindings-lex) (dict Dict bindings-dict)))
 (data (Realm state) (Realm
   (global (class object)) (bindings GlobalBindings realm-bindings) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (iters (or IterHeld nil))
-  (arrvals (or JSObject nil)) (agent (or Cell nil)) (objp JSObject)
+  (arrvals (or JSObject nil)) (agent (or Cell nil)) (layouts FnShapes) (objp JSObject)
   (funcp JSObject) (arrp JSObject) (errp JSObject) (typeerrp JSObject) (referrp JSObject) (rangeerrp JSObject) (syntaxerrp JSObject) (evalerrp JSObject)
   (urierrp JSObject) (aggerrp JSObject) (nump JSObject) (boolp JSObject) (strp JSObject) (symp JSObject) (bigintp JSObject) (promp JSObject)
   (asynciterp JSObject) (mapp JSObject) (setp JSObject) (weakmapp JSObject) (weaksetp JSObject) (weakrefp JSObject) (finregp JSObject) (dsp JSObject)
