@@ -37,7 +37,7 @@ unsafe extern "C" fn main(argc: i32, argv: *const *const libc::c_char) -> i32 {
 /// The start of a static program, in place of the C library's `__libc_start_main` (build.rs): that one asks the processor 68 questions
 /// to choose copy routines, and in a virtual machine each traps to the host for 5 µs, more than half of a one-line run.
 /// The steps are its own (glibc 2.39, csu/libc-start.c). Without answers the library takes the routines every x86-64 has. One question stays: a machine with AVX gets the wide copy, four instructions fewer per small copy.
-#[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64"))]
+#[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64", target_feature = "crt-static"))]
 mod start {
     use libc::c_char;
     type Env = *const *const c_char;

@@ -365,7 +365,7 @@
 (define (ty-set-typed o off src)
   (let* ((n (ty-check-len o)) (sn (ty-check-len src)))
     (begin (if (%lt n (%add off sn)) (throw-range (quote out-of-bounds)) 0)
-           (if (if (%lt 0 sn) (%eq? (ty-kind o) (ty-kind src)) #f)
+           (if (if (%lt 0 sn) (%eq? (kind-base (ty-kind o)) (kind-base (ty-kind src))) #f)
                (let ((sz (kind-size (ty-kind o)))) (begin (ty-imm-check (ty-buf o)) (ty-move (ty-bytes o) (%add (ty-off o) (%mul off sz)) (ty-bytes src) (ty-off src) (%mul sn sz))))
                (ty-fill-list o off (ty-list src))))))
 (define (ty-set-like o off src)

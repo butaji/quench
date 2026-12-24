@@ -76,7 +76,7 @@
 (define (host-module rec) (-> (ModRec) JSValue) (let ((p (mod-eval rec (quote ())))) (mkarray (list (%load rec 2) p))))
 (define (host-compile m path src) (-> (sym sym sym) JSValue)
   (let* ((u (parse-script m (tsym-tree (list "(" src "\n)")) (quote script))) (e (sole-fn (%car u))))
-    (if (%null? e) (throw-syntax (quote invalid-source)) ((cx e (callers-sc (%cdr u) (let ((at (%cons (InModule path) (realm-sc m)))) (if (%eq? path "<node>") at (later-sc at))))) (no-env)))))
+    (if (%null? e) (throw-syntax (quote invalid-source)) ((cx e (callers-sc (%cdr u) (let ((at (%cons (InnerNames (fn-names e)) (%cons (InModule path) (realm-sc m))))) (if (%eq? path "<node>") at (later-sc at))))) (no-env)))))
 (define (later-sc sc) (-> (Scope) Scope) (%cons (Heated (world-heat (cur-world)) (NoTypes)) sc))
 (define (host-bytes u s) (-> (JSValue sym) JSValue)
   (if (cls? u (quote typed)) (begin (ty-copy (ty-bytes u) (ty-off u) s 0 (min-int (ty-len u) (%byte-len s))) u) (quote ())))
@@ -102,7 +102,7 @@
         (else (%sub 0 i))))
 (define (not-booted why) (begin (%sys-out 2 (%symcat why "\n")) (%exit 1)))
 (define (node-booted ready parse) (-> (RunRec (-> (sym sym Goal) ParseOut)) RunRec)
-  (let* ((path "node/main.mjs") (kept (data-keep!)) (tree (parse (data-read path) path (quote module))))
+  (let* ((path "node/main.mjs") (tree (parse (data-read path) path (quote module))))
     (match tree
       ((ParseErr why) (not-booted (%symcat path why)))
       (else (let ((r (js-run-p ready (quote ()) parse tree path (quote module)))) (if (%eq? r EMPTY) ready (not-booted (%symcat "node: " (%sys-show r)))))))))

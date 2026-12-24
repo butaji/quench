@@ -281,6 +281,10 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String, Ve
         pins = hashed;
         pins.sort_unstable();
         pins.dedup();
+        // The log of changed old objects is not in the file, so a program's first collection visits everything.
+        m.set_st(super::mem::S_MINORS, W::uint(0));
+        // Nothing runs here, so no root is held: the state still has the top of the deepest call that allocated last.
+        m.set_st(super::mem::S_REGS_TOP, W::uint(m.st(super::mem::S_REGS_LO).payload() + 8));
         m.set_st(super::mem::S_START, W::uint(m.st(super::mem::S_CURSOR).payload().next_multiple_of(1 << super::mem::LINE_SHIFT)));
         let made = m.made();
         out = file(head(made, start), &code, made);
@@ -502,11 +506,11 @@ fn seg_leave(id: usize, r: u64) -> ! {
     die("a finished segment was resumed")
 }
 
-// A suspended segment (k != 0) whose continuation block was not marked by a collection after it suspended is dead: nothing can resume it.
-fn seg_sweep() {
+// A suspended segment (k != 0) whose continuation block was not marked by a collection after it suspended is dead: nothing can resume it. Gives one of them to use again.
+fn seg_sweep() -> Option<usize> {
     let gcs = mem().st(super::mem::S_GCS).payload();
     let st = segs();
-    if st.swept == gcs { return }
+    if st.swept == gcs { return None }
     st.swept = gcs;
     let epoch = mem().st(super::mem::S_EPOCH).payload();
     let Segs { all, free, susp, .. } = st;
@@ -516,6 +520,7 @@ fn seg_sweep() {
         if dead { if seg.k != 0 { seg.k = 0; free.push(id) } seg.queued = false }
         !dead
     });
+    free.pop()
 }
 
 // A segment counts as allocated from its start until it ends by itself, so dropped ones bring the next collection nearer whether they were new or used again.
@@ -523,8 +528,7 @@ fn seg_spent(change: impl FnOnce(u64, u64) -> u64) { mem().set_st(super::mem::S_
 
 fn seg_new(f: u64) -> usize {
     seg_spent(u64::saturating_add);
-    if segs().free.is_empty() { seg_sweep() }
-    let id = segs().free.pop().unwrap_or_else(|| {
+    let id = segs().free.pop().or_else(seg_sweep).unwrap_or_else(|| {
         let id = segs().all.len();
         // Linux gives a process 65,530 mappings and a segment takes 4: past 16,000 segments the rest are for malloc and for the error itself.
         let p = if id >= 16_000 { libc::MAP_FAILED } else { unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) } };
