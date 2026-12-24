@@ -89,7 +89,7 @@
         (Builtin "find" 3 (listed (fn (this args nt) (host-find (to-string (first args)) (to-string (nth args 1)) (iterate-list (nth args 2))))))
         (bi0 "collect" 0 this-any (fn (t) (begin (heap-full!) (quote ()))))
         (bi1 "own" 1 this-any arg-str (fn (t f) (data-text f)))
-        (bi1 "list" 1 this-any arg-str (fn (t f) (mkarray (%sys-list f))))
+        (bi1 "list" 1 this-any arg-str (fn (t f) (mkarray (folder-names f))))
         (bi1 "module" 1 this-any arg-str (fn (t key) (host-module (mod-load (cur-world) key))))
         (bi2 "compile" 2 this-any arg-str arg-str (fn (t path src) (host-compile (realm-mark (cur-realm)) path src)))))
 (define (host-set! w h) (-> (World JSObject) int) (changes w) (begin (%store w (W-HOST) h) 0))

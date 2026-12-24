@@ -41,13 +41,6 @@ pub fn bytes(m: &Mem, w: W) -> std::borrow::Cow<'static, [u8]> { if m.is(w, mem:
 
 pub fn arg(a: &[W], i: usize) -> String { text(a[i]) }
 
-pub fn list_dir(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let Ok(dir) = std::fs::read_dir(arg(a, 0)) else { return Ok(W::NIL) };
-    let mut names: Vec<String> = dir.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    strs(m, &names)
-}
-
 pub fn args(m: &Mem, _: &[W]) -> Result<W, Fault> { ARGS.with_borrow(|a| strs(m, a)) }
 
 pub fn show(m: &Mem, a: &[W]) -> Result<W, Fault> { m.alloc_text(write(a[0]).into_bytes()) }
@@ -98,8 +91,6 @@ pub fn load(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let r = read.map(|fs| { let mut forms = fs.concat(); forms.extend(items(a[1])); if a[1] == W::FALSE && forms.len() == 1 { write(forms[0]) } else { format!("({})", forms.into_iter().map(write).collect::<Vec<_>>().join(" ")) } });
     Ok(done(slot, r))
 }
-
-pub fn lock(_: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::File::create(arg(a, 0)).and_then(|f| { f.lock()?; std::mem::forget(f); Ok(()) }).is_ok())) }
 
 pub fn save(m: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::write(arg(a, 1), kept(slot(m, a[0], "%sys-save")?)).is_ok())) }
 
