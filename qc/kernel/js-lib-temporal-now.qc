@@ -12,6 +12,6 @@
         (bi1 "plainDateTimeISO" 0 this-any arg-any (fn (t tz) (datetime-object rl (zoned-wall (now-zoned tz)))))
         (bi1 "plainDateISO" 0 this-any arg-any (fn (t tz) (date-object rl (pd-of-datetime (zoned-wall (now-zoned tz))))))
         (bi1 "plainTimeISO" 0 this-any arg-any (fn (t tz) (time-object rl (dt-ns (zoned-wall (now-zoned tz))))))))
-(define (now-ns) (inst-from-ms (whole-num (%sys-clock))))
+(define (now-ns) (inst-from-ms (%sys-clock)))
 (define (now-zone tz) (if (%null? tz) NOW-SYS-TZ (zone-id-of tz)))
 (define (now-zoned tz) (let ((zone (now-zone tz))) (ZonedDateTime (now-ns) zone (quote iso8601))))

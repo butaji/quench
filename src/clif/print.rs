@@ -2,7 +2,7 @@ use crate::clif::R;
 use crate::clif::code::{FuncId, Unit};
 use crate::kernel::{Mem, W, car, cdr, each, int, items, name, read, write};
 use cranelift_codegen::ir::immediates::Ieee64;
-use cranelift_codegen::ir::{AbiParam, Block, BlockArg, BlockCall, ExtFuncData, ExternalName, FuncRef, Function, GlobalValue, GlobalValueData, InstructionData, instructions::InstructionFormat, MemFlagsData, Opcode, SigRef, Signature, SourceLoc, TrapCode, Type, UserExternalName, Value, ValueList, types};
+use cranelift_codegen::ir::{AbiParam, AliasRegionData, Block, BlockArg, BlockCall, ExtFuncData, ExternalName, FuncRef, Function, GlobalValue, GlobalValueData, InstructionData, instructions::InstructionFormat, MemFlagsData, Opcode, SigRef, Signature, SourceLoc, TrapCode, Type, UserExternalName, Value, ValueList, types};
 use cranelift_codegen::isa::CallConv;
 
 pub fn isa(licm: &str) -> R<cranelift_codegen::isa::OwnedTargetIsa> {
@@ -24,11 +24,11 @@ pub fn isa(licm: &str) -> R<cranelift_codegen::isa::OwnedTargetIsa> {
 /// A srcloc's high 16 bits, when not 0, name its LET (from 1) for the map. Only a function whose code has no kept body is built.
 pub fn print(unit: W, module: &mut Unit) -> R<Vec<(String, FuncId, Vec<String>)>> {
     let m = Mem::new();
-    let line = |m: &Mem, t: &str| read(m, t.as_bytes()).map(|w| w.first().copied().unwrap_or(W::NIL));
+    let line = |t: &str| read(&m, t.as_bytes()).map(|w| w.first().copied().unwrap_or(W::NIL));
     let funcs = items(cdr(cdr(unit))).into_iter().map(items).collect::<Vec<_>>();
     let ops = items(car(cdr(unit))).into_iter().map(|o| sym(o).map(|o| (o, o.parse().unwrap_or(Opcode::Nop)))).collect::<R<Vec<_>>>()?;
     let codes = funcs.iter().map(|f| match name(f[0]) {
-        Some(p) => std::fs::read_to_string(p).and_then(|t| std::fs::File::open(p)?.set_modified(std::time::SystemTime::now()).map(|()| t)).map_err(|e| format!("{p}: {e}")).and_then(|t| Ok((line(&m, t.lines().next().unwrap_or(""))?, None, t))),
+        Some(p) => std::fs::read_to_string(p).and_then(|t| std::fs::File::open(p)?.set_modified(std::time::SystemTime::now()).map(|()| t)).map_err(|e| format!("{p}: {e}")).and_then(|t| Ok((line(t.lines().next().unwrap_or(""))?, None, t))),
         None => Ok((car(f[0]), Some(cdr(f[0])), if module.keeps() { write(f[0]) } else { String::new() })),
     }).collect::<R<Vec<_>>>()?;
     let ids = codes.iter().map(|c| sym(car(c.0)).map(|n| (n.to_string(), module.declare(n)))).collect::<R<Vec<_>>>()?;
@@ -36,9 +36,7 @@ pub fn print(unit: W, module: &mut Unit) -> R<Vec<(String, FuncId, Vec<String>)>
     for ((head, words, text), (_, id)) in codes.iter().zip(&ids) {
         let Some(mut built) = module.kept(*id, text) else { continue };
         built.names = items(cdr(*head)).into_iter().map(sym).collect::<R<_>>()?;
-        let own;
-        let words = match words { Some(w) => *w, None => { own = Mem::new(); line(&own, text.lines().nth(1).unwrap_or(""))? } };
-        built.func = function(words, &ops, module.call_conv())?;
+        built.func = function(words.map_or_else(|| line(text.lines().nth(1).unwrap_or("")), Ok)?, &ops, module.call_conv())?;
         if !module.mapped { built.func.srclocs.clear() }
         fresh.push(built);
     }
@@ -59,7 +57,7 @@ fn function(mut words: W, ops: &[(&str, Opcode)], system: CallConv) -> R<Functio
     macro_rules! val { () => { Value::from_u32(n!(u32)) } }
     macro_rules! vals { () => { { let vs = list!(val!()); ValueList::from_slice(&vs, &mut f.dfg.value_lists) } } }
     macro_rules! to { () => { { let (b, vs) = (Block::from_u32(n!(u32)), list!(BlockArg::Value(val!()))); BlockCall::new(b, vs, &mut f.dfg.value_lists) } } }
-    macro_rules! flags { () => { { let k = n!(u8); let d = if k & 1 == 1 { MemFlagsData::trusted() } else { MemFlagsData::new() }; f.dfg.mem_flags.insert(if k & 2 == 2 { d.with_readonly() } else { d }).map_err(|_| "too many memory flags")? } } }
+    macro_rules! flags { () => { { let k = n!(u8); let d = if k & 1 == 1 { MemFlagsData::trusted() } else { MemFlagsData::new() }; let r = (k & 2 == 2).then(|| f.dfg.alias_regions.insert(AliasRegionData { user_id: 1, description: "slots".into() })); f.dfg.mem_flags.insert(d.with_alias_region(r)).map_err(|_| "too many memory flags")? } } }
     macro_rules! cc { () => { ops[n!(usize)].0.parse().map_err(|_| "a condition")? } }
     for _ in 0..n!(u32) { f.dfg.make_block(); }
     while let Some(k) = ws.next() {

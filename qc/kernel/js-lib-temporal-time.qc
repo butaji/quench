@@ -45,7 +45,7 @@
     (time-checked h mi s ms us ns (quote reject))))
 (define (tt-radix u) (cond ((= u U-HOUR) 24) ((if (<= U-MINUTE u) (<= u U-SECOND) #f) 60) (else 1000)))
 (define (time-part ns u) (-> (int int) int) (%rem (%div ns (unit-ns u)) (tt-radix u)))
-(define (tt-getter-row name get u) (bi0 name 0 this-any (fn (t) (whole-num (time-part (get t) u)))))
+(define (tt-getter-row name get u) (bi0 name 0 this-any (fn (t) (time-part (get t) u))))
 (define (time-getter-rows get) (-> ((-> (JSValue) int)) (seq Builtin))
   (list (tt-getter-row "hour" get U-HOUR) (tt-getter-row "minute" get U-MINUTE)
         (tt-getter-row "second" get U-SECOND) (tt-getter-row "millisecond" get U-MS)
@@ -99,7 +99,7 @@
 (define (tt-static-rows r)
   (list (bi2 "from" 1 this-any arg-any arg-any (fn (t v o) (time-object r (time-from-value v o))))
         (bi2 "compare" 2 this-any arg-any arg-any
-            (fn (t a b) (whole-num (int-cmp (time-from-value a (quote ())) (time-from-value b (quote ()))))))))
+            (fn (t a b) (int-cmp (time-from-value a (quote ())) (time-from-value b (quote ())))))))
 (define (tt-method-rows r)
   (list (bi2 "with" 1 this-any arg-any arg-any (fn (t v o) (time-object r (tt-with (time-slots t) v o))))
         (bi1 "add" 1 this-any arg-any (fn (t v) (time-object r (tt-add (time-slots t) (dur-from-value v) 1))))

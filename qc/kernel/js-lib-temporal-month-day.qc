@@ -124,7 +124,7 @@
                     (md-to-pd-date rl c F f)))))))
 (define (md-getter-rows)
   (list (bi0 "monthCode" 0 this-any (fn (t) (let ((b (md-slots t))) (md-code-of (pd-cal-of b) (pd-fields-of b)))))
-        (bi0 "day" 0 this-any (fn (t) (whole-num (md-day-of (pd-fields-of (md-slots t))))))
+        (bi0 "day" 0 this-any (fn (t) (md-day-of (pd-fields-of (md-slots t)))))
         (bi0 "calendarId" 0 this-any (fn (t) (pd-cal-of (md-slots t))))))
 (define (md-static-rows rl)
   (list (bi2 "from" 1 this-any arg-any arg-any

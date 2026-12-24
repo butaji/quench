@@ -6,5 +6,5 @@
   (if (%le i 5000) (begin (if (%eq (%load s i) 0) (mark s (%mul i i) i) 0) (outer s (%add i 1))) 0))
 (define (count s i acc)
   (if (%le i 5000) (count s (%add i 1) (%add acc (%eq (%load s i) 0))) acc))
-(define (sieve) (let ((s (fill-block 5001 0))) (begin (outer s 2) (count s 2 0))))
+(define (sieve) (let ((s (%alloc 5001))) (begin (outer s 2) (count s 2 0))))
 (sieve)

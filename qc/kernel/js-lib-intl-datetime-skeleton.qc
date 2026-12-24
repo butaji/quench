@@ -44,7 +44,7 @@
   (if (%null? mo) (list "") (case mo ((numeric) (list "M")) ((2-digit) (list "MM" "M")) ((long) (list "MMMM" "MMM")) (else (list "MMM")))))
 (define (dtf-weekday-keys wd) (if (%null? wd) (list "") (case wd ((long) (list "EEEE" "E")) (else (list "E")))))
 (define (dtf-day-keys dy) (if (%null? dy) (list "") (case dy ((2-digit) (list "dd" "d")) (else (list "d")))))
-(define (dtf-count style) (-> ((or sym nil)) int) (case style ((numeric) 1) ((2-digit) 2) ((short) 3) ((long) 4) (else 5)))
+(define (dtf-count style) (case style ((numeric) 1) ((2-digit) 2) ((short) 3) ((long) 4) (else 5)))
 
 (define (dtf-fit-tok ss exact tok) (-> ((seq (or sym nil)) bool DtfTok) DtfTok)
   (match tok ((DtfLit text) tok) ((DtfField c n) (DtfField c (dtf-fit-width ss exact c n)))))
@@ -61,7 +61,7 @@
 
 (define (dtf-extra ss) (-> ((seq (or sym nil))) int)
   (cond ((not (%null? (nth ss 0))) 0) ((not (%null? (nth ss 3))) 3) ((not (%null? (nth ss 4))) 4) ((not (%null? (nth ss 2))) 2) (else 1)))
-(define (dtf-append o f ss k) (-> (DtfSlots DtfFields (seq (or sym nil)) int) (seq DtfPart))
+(define (dtf-append o f ss k)
   (let ((base (dtf-date-by o f (dtf-without ss k))))
     (if (%null? base)
         (dtf-date-field-parts o f (case k ((0) 71) ((1) 121) ((2) 76) ((3) 99) (else 100)) (dtf-count (nth ss k)))
@@ -75,7 +75,7 @@
 (define (dtf-without ss k)
   (if (%null? ss) ss (%cons (if (%eq? k 0) (quote ()) (%car ss)) (dtf-without (%cdr ss) (%sub k 1)))))
 
-(define (dtf-time-part o f) (-> (DtfSlots DtfFields) (seq DtfPart))
+(define (dtf-time-part o f)
   (let* ((pat (dtf-time-skeleton o)) (tzn (dtf-s-timeZoneName o)) (hr (dtf-s-hour o))
          (x (if (%null? pat) (dtf-join (dtf-clock o f) " " (dtf-period o f))
                 (dtf-pat-go o f (map (fn (t) (dtf-fit-hour hr t)) (dtf-pattern (cldr-text-or pat ""))) (quote ())))))

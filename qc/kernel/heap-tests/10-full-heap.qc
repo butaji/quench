@@ -3,7 +3,7 @@
 (sig dropped (-> (int (seq int)) int))
 (define (dropped n l) (if (%eq n 0) (if (%null? l) 0 (%car l)) (begin (%cons n n) (dropped (%sub n 1) l))))
 (define (counts-to p n) (if (%null? p) n (if (%eq (%car p) (%add n 1)) (counts-to (%cdr p) (%car p)) (%sub 0 n))))
-(define (refused) (%seg-bind (quote ()) (fn (u) (begin (fill-block 2097152 0) 1))))
+(define (refused) (%seg-bind (quote ()) (fn (u) (begin (%alloc 2097152) 1))))
 (define (after-refusal)
   (begin (heap-cap! 8388608) (on-nomem (fn (n) (begin (%seg-suspend (fn (k) 7)) 0)))
          (let ((r (refused))) (list r (counts-to (kept 20000 (quote ())) 0)))))

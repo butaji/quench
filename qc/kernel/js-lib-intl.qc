@@ -129,14 +129,12 @@
 (define (intl-check-value name s values) (-> (sym sym (seq sym)) sym)
   (if (%null? values) s
       (if (mem? s values) s (throw-range (quote option-value-out-of-range)))))
-(define (intl-get-number-option o name mn mx fallback) (-> (JSObject sym int int (or int nil)) (or JSNumber nil))
-  (let ((v (js-get o name))) (if (%null? v) (if (%null? fallback) (quote ()) (whole-num fallback)) (read-number-option v mn mx))))
-(define (intl-option-int o name mn mx dflt) (-> (JSObject sym int int int) JSNumber)
-  (let ((v (js-get o name))) (if (%null? v) (whole-num dflt) (read-number-option v mn mx))))
-(define (read-number-option v mn mx) (-> (JSValue int int) JSNumber)
-  (let ((x (let ((n (to-number v))) (if (int? n) (whole-num n) (JSNum n)))))
-    (if (if (nan? x) #t (if (%eq? (js-lt x (whole-num mn)) #t) #t (%eq? (js-lt (whole-num mx) x) #t))) (throw-range (quote option-number-out-of-range))
-        (to-integer x))))
+(define (intl-get-number-option o name mn mx fallback)
+  (let ((v (js-get o name)))
+    (if (%null? v) fallback
+        (let ((x (to-number v)))
+          (if (if (nan? x) #t (if (%eq? (js-lt x mn) #t) #t (%eq? (js-lt mx x) #t))) (throw-range (quote option-number-out-of-range))
+              (to-integer x))))))
 
 (data IntlRec (IntlRec (locale sym intl-rec-locale) (kv TextTable intl-rec-kv)))
 (define (intl-record loc kv) (-> (sym TextTable) IntlRec) (IntlRec loc kv))

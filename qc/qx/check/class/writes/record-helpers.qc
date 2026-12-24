@@ -3,4 +3,4 @@
 (define (take h) (match h ((Hold x _) x)))
 (define (note b v) (%store (take (mk b)) 0 v))
 (define (go b) (note b 5))
-(go (fill-block 1 0))
+(go (%alloc 1))

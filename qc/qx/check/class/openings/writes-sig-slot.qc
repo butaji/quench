@@ -1,7 +1,0 @@
-(data Slots (Slots (at (block (block int)))))
-(sig slots-new (-> () Slots))
-(fills slot-put t)
-(sig slot-put (-> (Slots int (block int)) int))
-(define (slot-put t i b) (match t ((Slots a) (begin (%store a i b) 0))))
-(sig slot-get (-> (Slots int) (block int)))
-(define (slot-get t i) (match t ((Slots a) (%load a i))))

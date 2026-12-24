@@ -1,5 +1,0 @@
-(data FactSet (FactSet (kinds int) (low int) (high int)))
-(data Shown (Shown (kinds int) (ones (seq (pair int (or int sym nil))))))
-(define (shown-kinds s) (-> (Shown) int) (match s ((Shown k _) k)))
-(define (may-of k) (-> (int) FactSet) (FactSet k 0 0))
-(shown-kinds (may-of 1))

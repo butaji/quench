@@ -12,7 +12,7 @@
     (if (%lt i n) (turn (%add i 1) (%cons (%car b) b) a) (%cons (%car a) (%cons (%car b) (quote ()))))))
 (define (halves n x) (let go ((i 0) (x x)) (if (%lt i n) (go (%add i 1) (%fadd (%fmul x 0.5) 1.0)) (%cons x (%cons i (quote ()))))))
 (define (filled n)
-  (let ((b (fill-block 64 0)))
+  (let ((b (%alloc 64)))
     (let fill ((i 0))
       (if (%lt i n)
           (begin (%store b (%and i 63) (%cons i (%cons i (quote ())))) (fill (%add i 1)))

@@ -1,7 +1,7 @@
 (data FnAt (FnAt (name sym fn-name) (params (seq sym)) (body data)))
 (data (Marks bare) (InMarks (words (block (rest (or (lits 0) (seq (pair (or int sym) int))))))))
 (data (FnTab bare) (InFns (words (block (rest (or (lits 0) (seq (pair (or int sym) FnAt))))))))
-(data Ints (Ints (level (-> (sym) int)) (quiet Marks) (raw Marks)))
+(data Ints (Ints (level (-> (sym) int)) (quiet Marks) (raw Marks) (gives (-> (sym) int))))
 (data Calls (Loud) (Quiet (names (seq sym))))
 (cells NOT-INT SOME-INT SMALL-INT FLOAT NEVER-SEEN SHORT-INT)
 (define SHORT-MOST 2147483647)
@@ -31,7 +31,7 @@
 (define (quiet-op? h) (-> (data) truth)
   (case h
     ((%add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %eq? %kindeq %null? %ptr? %flt %fle %feq %fadd %fsub %fmul %fdiv %fpow %frem %fsqrt %ffloor %i2f %f2i
-      %len %byte-len %symbyte %byte-set %get32 %get64 %put32 %put64 %car %cdr %load %store %at %at! %peek %word %level %level-end %roots %poke %peek8 %poke8 %addr %block-at %state %madvise %written %give %given) #t)
+      %len %byte-len %symbyte %byte-set %get32 %get64 %put32 %put64 %car %cdr %cdr! %load %store %at %at! %peek %word %poke %read %write %fetch %addr %block-at %as-block %head %state %madvise %written %give %given) #t)
     (else #f)))
 (define (quiet-fns fns) (-> ((seq FnAt)) Marks)
   (settled-marks (over (fn (f acc) (match f ((FnAt x _ body) (match (calls-in body) ((Loud) acc) ((Quiet xs) (%cons (%cons x xs) acc)))))) (quote ()) fns)))
@@ -66,8 +66,10 @@
 ;; The facts of a function's name are of what it gives back; the name itself is a pointer.
 (define (ints-of t level open) (-> (data (-> (sym) int) Marks) Ints)
   (let* ((fns (fns-in t (quote ()))) (named (marked (map (fn (f) (fn-name f)) fns))))
-    (Ints (fn (x) (if (marked? named x) NOT-INT (level x))) (quiet-fns fns) (raw-fns (let-fns t (quote ())) level open))))
-(define (int-level i x) (-> (Ints sym) int) (match i ((Ints level _ _) (level x))))
-(define (quiet? i x) (-> (Ints sym) truth) (match i ((Ints _ at _) (marked? at x))))
-(define (raw-mask i x) (-> (Ints sym) int) (match i ((Ints _ _ at) (mark-of at x 0))))
+    (Ints (fn (x) (if (marked? named x) NOT-INT (level x))) (quiet-fns fns) (raw-fns (let-fns t (quote ())) level open) level)))
+(define (int-level i x) (-> (Ints sym) int) (match i ((Ints level _ _ _) (level x))))
+(define (gives-level i f) (-> (Ints sym) int) (match i ((Ints _ _ _ gives) (gives f))))
+(define (quiet? i x) (-> (Ints sym) truth) (match i ((Ints _ at _ _) (marked? at x))))
+(define (raw-mask i x) (-> (Ints sym) int) (match i ((Ints _ _ at _) (mark-of at x 0))))
+(define (int-fits? l) (-> (int) truth) (case l ((2 5) #t) (else #f)))
 (define (int-fact? l) (-> (int) truth) (case l ((1 2 4 5) #t) (else #f)))

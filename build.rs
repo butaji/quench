@@ -6,6 +6,8 @@ fn main() {
         let order = format!("{}/src/quench.order", std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
         println!("cargo:rustc-link-arg-bin=quench=-Wl,--symbol-ordering-file={order}");
         println!("cargo:rustc-link-arg-bin=quench=-Wl,--no-warn-symbol-ordering");
+        // What follows stands in for parts of a static C library; `node` is linked to the system's.
+        if !std::env::var("CARGO_CFG_TARGET_FEATURE").is_ok_and(|f| f.split(',').any(|x| x == "crt-static")) { return }
         // The C library reads its tuning settings from the environment at every start, 134,000 of an empty program's 216,000 instructions. Its empty start hook stands in.
         println!("cargo:rustc-link-arg-bin=quench=-Wl,--wrap=__tunables_init,--defsym=__wrap___tunables_init=_dl_relocate_static_pie");
         if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") { println!("cargo:rustc-link-arg-bin=quench=-Wl,--wrap=__libc_start_main") }

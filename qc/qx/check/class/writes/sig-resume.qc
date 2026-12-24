@@ -4,4 +4,4 @@
 (sig serve (-> (Need (block int)) int))
 (define (serve r b) (match r ((Need k) (serve (k b) b)) ((Have n) n)))
 (define (go b) (serve (reset (Have (%store (ask) 0 7))) b))
-(go (fill-block 1 0))
+(go (%alloc 1))

@@ -1,17 +1,10 @@
 use std::cell::RefCell;
-use std::io::Read;
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
 
 use super::mem::{self, Fault, K_PAIR, Mem, W};
-use super::{int, items, show as text, write};
-
-struct Ran(i64, i64, String, String, i64);
+use super::{items, show as text, write};
 
 thread_local! {
     static ARGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    static RAN: RefCell<Vec<Ran>> = const { RefCell::new(Vec::new()) };
     static KEPT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -48,71 +41,9 @@ pub fn bytes(m: &Mem, w: W) -> std::borrow::Cow<'static, [u8]> { if m.is(w, mem:
 
 pub fn arg(a: &[W], i: usize) -> String { text(a[i]) }
 
-pub fn list_dir(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let Ok(dir) = std::fs::read_dir(arg(a, 0)) else { return Ok(W::NIL) };
-    let mut names: Vec<String> = dir.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    strs(m, &names)
-}
-
 pub fn args(m: &Mem, _: &[W]) -> Result<W, Fault> { ARGS.with_borrow(|a| strs(m, a)) }
 
 pub fn show(m: &Mem, a: &[W]) -> Result<W, Fault> { m.alloc_text(write(a[0]).into_bytes()) }
-
-fn drain(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
-    std::thread::spawn(move || { let mut b = Vec::new(); let _ = r.read_to_end(&mut b); String::from_utf8_lossy(&b).into_owned() })
-}
-
-/// Runs ARGV (in the folder its first word names, when that ends with /) for at most LIMIT.
-fn run_one(argv: &[String], limit: Duration) -> Ran {
-    let start = Instant::now();
-    let (dir, argv) = match argv.split_first() { Some((d, rest)) if d.ends_with('/') => (Some(d.as_str()), rest), _ => (None, argv) };
-    let Some((exe, rest)) = argv.split_first() else { return Ran(-2, 0, String::new(), "empty command".into(), 0) };
-    let mut cmd = Command::new(exe);
-    if let Some(d) = dir { cmd.current_dir(d); }
-    let mut child = match cmd.args(rest).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
-        Ok(c) => c,
-        Err(e) => return Ran(-2, 0, String::new(), format!("{exe}: {e}"), 0),
-    };
-    let (out, err) = (child.stdout.take().map(drain), child.stderr.take().map(drain));
-    let pid = child.id() as libc::pid_t;
-    let (status, rss) = loop {
-        let (mut st, mut ru) = (0, unsafe { std::mem::zeroed::<libc::rusage>() });
-        match unsafe { libc::wait4(pid, &mut st, libc::WNOHANG, &mut ru) } {
-            0 if start.elapsed() > limit => { let _ = child.kill(); let _ = child.wait(); break (-1, 0) }
-            0 => std::thread::sleep(Duration::from_millis(1)),
-            p if p == pid => break (if libc::WIFEXITED(st) { i64::from(libc::WEXITSTATUS(st)) } else { -1 }, ru.ru_maxrss),
-            _ => break (-1, 0),
-        }
-    };
-    let text = |h: Option<std::thread::JoinHandle<String>>| h.and_then(|h| h.join().ok()).unwrap_or_default();
-    Ran(status, start.elapsed().as_micros() as i64, text(out), text(err), rss)
-}
-
-/// Runs the jobs, each ([MS] WORD...), on as many threads as there are cores, and keeps what they gave for %sys-result.
-pub fn run(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let ms = |n: i64| Duration::from_millis(n.max(0) as u64);
-    let limit = ms(m.int(a[1]).ok_or("%sys-run: the limit is an int")?);
-    let jobs: Vec<(Duration, Vec<String>)> = items(a[0]).into_iter().map(|j| match items(j).split_first() {
-        Some((&n, rest)) if let Some(n) = int(n) => (ms(n).min(limit), rest.iter().map(|&x| text(x)).collect()),
-        _ => (limit, items(j).into_iter().map(text).collect()),
-    }).collect();
-    let next = AtomicUsize::new(0);
-    let work = || std::iter::from_fn(|| { let i = next.fetch_add(1, Ordering::Relaxed); jobs.get(i).map(|j| (i, run_one(&j.1, j.0))) }).collect::<Vec<_>>();
-    let mut ran: Vec<(usize, Ran)> = std::thread::scope(|s| {
-        let hs: Vec<_> = (0..std::thread::available_parallelism().map_or(1, usize::from).min(jobs.len().max(1))).map(|_| s.spawn(work)).collect();
-        hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-    });
-    ran.sort_by_key(|(i, _)| *i);
-    RAN.with(|r| *r.borrow_mut() = ran.into_iter().map(|(_, r)| r).collect());
-    m.mk_int(jobs.len() as i64)
-}
-
-pub fn result(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let (i, f) = (m.int(a[0]).ok_or("job index")? as usize, m.int(a[1]).ok_or("field")?);
-    let v = RAN.with(|r| r.borrow().get(i).map(|Ran(st, us, o, e, rss)| match f { 0 => Ok(*st), 1 => Ok(us / 1000), 2 => Err(o.clone()), 3 => Err(e.clone()), 4 => Ok(*rss), _ => Ok(*us) }));
-    v.ok_or("no such job")?.map_or_else(|t| m.alloc_text(t.into_bytes()), |n| m.mk_int(n))
-}
 
 /// Runs TERM, with each (%sys-kept N) in it replaced by what slot N keeps, on a tier, and keeps the value it gives in SLOT.
 pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
@@ -124,10 +55,10 @@ pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
         "bc" => super::run_source(term.as_bytes(), write),
         "forms" => data().and_then(|(t, _s)| match t[..] { [p, by] => super::native::lower(write(p).as_bytes(), by).map(|t| quoted(&t)), _ => Err("%sys-eval forms: TERM is (PROGRAM BY)".into()) }),
         "image" => data().and_then(|(t, _s)| match t[..] {
-            [out, p, world, by] => super::native::image(write(p).as_bytes(), world, by)
+            [out, p, world, by, ref first @ ..] => super::native::image(write(p).as_bytes(), world, by, first.iter().map(|&f| text(f)).collect())
                 .and_then(|made| [("", made.0), (".map", made.1.into_bytes()), (".links", made.2.into_bytes())].iter().filter(|f| !f.1.is_empty()).try_for_each(|(end, b)| std::fs::write(text(out) + end, b)).map_err(|e| format!("{}: {e}", text(out))))
                 .map(|()| "0".to_string()),
-            _ => Err("%sys-eval image: TERM is (OUT PROGRAM WORLD BY)".into()),
+            _ => Err("%sys-eval image: TERM is (OUT PROGRAM WORLD BY FIRST...)".into()),
         }),
         "native" => data().and_then(|(t, _s)| { let argv: Vec<String> = t.into_iter().map(text).collect(); super::native::run_file(&argv.first().cloned().unwrap_or_default(), argv, |w| Ok(write(w))) }),
         t => Err(format!("%sys-eval: no tier {t}")),
@@ -161,8 +92,6 @@ pub fn load(m: &Mem, a: &[W]) -> Result<W, Fault> {
     Ok(done(slot, r))
 }
 
-pub fn lock(_: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::File::create(arg(a, 0)).and_then(|f| { f.lock()?; std::mem::forget(f); Ok(()) }).is_ok())) }
-
 pub fn save(m: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::write(arg(a, 1), kept(slot(m, a[0], "%sys-save")?)).is_ok())) }
 
 /// A word as the kernel takes it: an int, the bytes of a string, (STR . OFFSET) into them, or a list as an array that ends in 0.
@@ -175,10 +104,40 @@ fn raw(m: &Mem, w: W, held: &mut Vec<Vec<i64>>) -> i64 {
     held[held.len() - 1].as_ptr() as i64
 }
 
-/// The system call A[0] with at most 6 arguments: what it gives, or -errno.
+/// Call -1 and calls of functions, which only a dynamic program has: its binary sets them, so one library serves both.
+pub static FOREIGN: std::sync::OnceLock<unsafe fn(i64, [i64; 10]) -> i64> = std::sync::OnceLock::new();
+
+/// Finds the function a name stands for (call -1), or calls the one at the address N.
+///
+/// # Safety
+/// N is -1 and V[0] a C string, or N is the address of a C function that takes V.
+pub unsafe fn foreign(n: i64, v: [i64; 10]) -> i64 {
+    let [p, q, r, s, t, u, w, x, y, z] = v;
+    if n == -1 { return unsafe { libc::dlsym(libc::RTLD_DEFAULT, p as *const libc::c_char) as i64 } }
+    unsafe { std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64>(n as usize)(p, q, r, s, t, u, w, x, y, z) }
+}
+
+/// The system call A[0] (what it gives, or -errno), or the C function at the address A[0]. Call -2 starts the program A[1] = (FILE ARGV), found on the path, and gives its number. Call -1 gives the address of the function a name stands for, 0 for none: only a dynamic program has any.
 pub fn call(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let (mut held, mut v) = (Vec::new(), [0i64; 6]);
+    let (mut held, mut v, n) = (Vec::new(), [0i64; 10], m.int(a[0]).ok_or("%sys-call: the number is an int")?);
     for (to, w) in v.iter_mut().zip(items(a[1])) { *to = raw(m, w, &mut held) }
-    let r = unsafe { libc::syscall(m.int(a[0]).ok_or("%sys-call: the number is an int")? as libc::c_long, v[0], v[1], v[2], v[3], v[4], v[5]) };
-    m.mk_int(if r == -1 { -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)) } else { r })
+    let [p, q, r, s, t, u, ..] = v;
+    m.mk_int(match n {
+        -2 => unsafe { start(p as *const libc::c_char, q as *const *mut libc::c_char) },
+        -1 | 4096.. if let Some(f) = FOREIGN.get() => unsafe { f(n, v) },
+        _ => match unsafe { libc::syscall(n as libc::c_long, p, q, r, s, t, u) } { -1 => -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)), r => r },
+    })
+}
+
+/// A program Rust starts ignores a closed pipe, and one it starts would inherit that.
+unsafe fn start(file: *const libc::c_char, argv: *const *mut libc::c_char) -> i64 {
+    unsafe extern "C" { static environ: *const *mut libc::c_char; }
+    let mut pid = 0;
+    let e = unsafe {
+        let was = libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+        let e = libc::posix_spawnp(&mut pid, file, std::ptr::null(), std::ptr::null(), argv, environ);
+        libc::signal(libc::SIGPIPE, was);
+        e
+    };
+    i64::from(if e == 0 { pid } else { -e })
 }

@@ -18,7 +18,7 @@
                                  (bi0 (quote tryYield) 0 this-any (fn (t) (begin (ag-tick (cur-world)) (quote ()))))
                                  (bi1 (quote setCanBlock) 1 this-any arg-any (fn (t v) (begin (ag-set-main! (cur-world) (bool (truthy? v))) (quote ()))))
                                  (bi0 (quote leaving) 0 this-any (fn (t) (quote ())))
-                                 (bi0 (quote monotonicNow) 0 this-any (fn (t) (whole-num (ag-now))))))
+                                 (bi0 (quote monotonicNow) 0 this-any (fn (t) (ag-now)))))
            (def-data h (quote agent) A 5)
            A)))
 (define (ag-start from src)

@@ -121,7 +121,7 @@
   (list (bi2 "from" 1 this-any arg-any arg-any
             (fn (t v o) (datetime-object rl (datetime-from-value v o))))
         (bi2 "compare" 2 this-any arg-any arg-any
-            (fn (t a b) (whole-num (dt-cmp (datetime-from-value a (quote ())) (datetime-from-value b (quote ()))))))))
+            (fn (t a b) (dt-cmp (datetime-from-value a (quote ())) (datetime-from-value b (quote ())))))))
 (define (dt-date-rows r)
   (list (bi1 "toPlainDateTime" 0 this-any arg-any
             (fn (t v) (datetime-object r (dt-on-date (date-slots t) v))))))

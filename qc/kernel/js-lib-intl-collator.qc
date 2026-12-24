@@ -16,7 +16,7 @@
 
 (define (col-compare-fn C D) (-> (JSObject CollatorOrder) (-> (JSValue JSValue JSValue JSValue) JSValue))
   (fn (t that locales opts)
-    (whole-num (if (if (%null? locales) (%null? opts) #f) (col-compare D (col-str-this t) (to-string that)) (col-locale-compare C t that locales opts)))))
+    (if (if (%null? locales) (%null? opts) #f) (col-compare D (col-str-this t) (to-string that)) (col-locale-compare C t that locales opts))))
 (define (col-resolved-row t) (-> (JSValue) JSObject) (col-resolved (collator-this t)))
 
 (define (col-ctor P args nt) (-> (JSObject (seq JSValue) (or JSObject nil)) JSObject)
@@ -70,7 +70,7 @@
 (define (col-bound this) (-> (JSValue) JSObject)
   (match (collator-slots (collator-this this)) ((CollatorSlots _ _ _ _ _ _ b) b)))
 (define (col-make-compare o) (-> (CollatorOrder) JSObject)
-  (native EMPTY 2 (fn (this args nt) (whole-num (col-compare o (to-string (arg args 0)) (to-string (arg args 1)))))))
+  (native EMPTY 2 (fn (this args nt) (col-compare o (to-string (arg args 0)) (to-string (arg args 1))))))
 (define (col-locale-compare C this that locales opts) (-> (JSObject JSValue JSValue JSValue JSValue) int)
   (let* ((x (col-str-this this)) (y (to-string that))
          (o (this-of-class (js-construct C (list locales opts) C) (quote intl-collator))))

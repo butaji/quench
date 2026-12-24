@@ -1,5 +1,5 @@
-(define LEFT (fill-block 1 0))
-(define RIGHT (fill-block 1 0))
+(define LEFT (%alloc 1))
+(define RIGHT (%alloc 1))
 (define (side v) (if (%lt v 2) LEFT RIGHT))
 (define (note v) (%store (side v) 0 v))
 (note 3)

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# The one way to push to v2-experimental: bash push.sh, in your worktree, everything committed (see CLAUDE.md).
+# The one way to push to v2-experimental: bash push.sh, in your worktree, everything committed (see AGENTS.md).
 # It merges the tip, runs the push check on the merged tree and pushes only after a "check: PASS".
 # When commits land after that check, the joined tree is pushed once it builds and types, and the check then
 # runs on the pushed tip.
 set -euo pipefail
 B=v2-experimental
-CHECK=(./target/release/qx check all lua54 laws heap lua-heap wasm test262 --list tests/push-262.txt)
+CHECK=(./target/release/qx check all lua54 laws heap lua-heap wasm wast test262 --list tests/push-262.txt)
 # Files the check itself writes back. The limits file only ever goes down (a row writes a lower count it measured):
 # after a green check its lowered rows are committed and go out with this push; otherwise both are restored.
 WRITTEN=(qc/qx/quench-limits.qc tests/push-262.txt)
@@ -16,8 +16,83 @@ cd "$(git rev-parse --show-toplevel)"
 SHARED=${QUENCH_SHARED:-/mnt/project-files/handoff/rewrite}
 [ -n "${QUENCH_SHARED:-}" ] || [ -d /mnt/project-files ] || SHARED="${TMPDIR:-/tmp}/quench-shared"
 MEMO=$SHARED/row-memo
-mkdir -p "$MEMO" target
-[ "$(readlink target/qx-row-memo)" = "$MEMO" ] || { rm -rf target/qx-row-memo; ln -s "$MEMO" target/qx-row-memo; }
+mkdir -p target
+shared() { mkdir -p "$1" "$(dirname "$2")"; [ "$(readlink "$2")" = "$1" ] || { rm -rf "$2"; ln -s "$1" "$2"; }; }
+shared "$MEMO" target/qx-row-memo
+# The runs inside a row: what a program printed or how many instructions it took, by the contents of the program, its input, its limits and the runner.
+# A row whose sources changed runs again, but a program that came out the same is not run again. Failures are never kept.
+shared "$SHARED/kept-runs" target/qx-kept-runs
+shared "$SHARED/kept-counts" target/qx-keep/count
+# Rows of one check on several machines. A push check offers its commit in OFFERS/COMMIT; "bash push.sh help", started by a
+# thread in a worktree of its own container, claims a group of the rows below, fetches the commit, builds it and runs them.
+# Only names from HELPED are ever run, so nothing in the shared folder says what to execute. Rows that count
+# instructions or measure time or memory stay at home. A helper answers with a passed row only; a row that failed there, or whose
+# helper falls silent, runs at home. A helper gives its rows back as soon as its container checks or measures something else.
+OFFERS=$SHARED/offers
+HELPED=("tight front-laws printed-laws" "parser-p1-laws cache-laws class-laws")
+SILENT=60 LONGEST=420
+fresh() { local t; t=$(cat "$1" 2>/dev/null || true); [[ "$t" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - t )) -lt "$SILENT" ]; }
+beating() { while kill -0 $$ 2>/dev/null && date +%s > "$1.new" && mv "$1.new" "$1"; do sleep 10; done; }
+offer() {
+  local at; at=$(git rev-parse HEAD); OFFER=$OFFERS/$at; rm -rf "$OFFER"; mkdir -p "$OFFER"
+  git bundle create -q "$OFFER/tree" HEAD "^origin/$B" 2>/dev/null || rm -f "$OFFER/tree"
+  ln -sfn "$OFFER" target/qx-away
+  beating "$OFFER/offer" 2>/dev/null & BEAT=$!
+}
+withdraw() { kill "$BEAT" 2>/dev/null || true; rm -f target/qx-away; rm -rf "$OFFER"; }
+# bash push.sh row QX ROW: a claimed row of the running check, answered by its helper or run here.
+if [ "${1:-}" = row ]; then
+  while [ ! -f "target/qx-away/$3.failed" ] && fresh "target/qx-away/$3.claim"; do
+    [ ! -f "target/qx-away/$3.passed" ] || { cat "target/qx-away/$3.passed"; exit 0; }
+    sleep 2
+  done
+  exec "$2" check "$3"
+fi
+# Whether this container runs a check or a measurement outside this helper's own session.
+measuring() { ps -eo sid=,args= | awk -v me="$(ps -o sid= -p $$)" '$1 != me+0 && /qx (check|prof)|valgrind|push\.sh( |$)/ && !/push\.sh help/ && !/awk/ { found=1 } END { exit !found }'; }
+claim() { local r; [ ! -e "$O/want" ] || return 1; for r in $1; do [ ! -e "$O/$r.claim" ] || return 1; done; for r in $1; do beating "$O/$r.claim" 2>/dev/null & BEATS="$BEATS $!"; done; }
+give_back() { local r; kill $BEATS 2>/dev/null || true; for r in $1; do [ -f "$O/$r.passed" ] || [ ! -d "$O" ] || { rm -f "$O/$r.claim"; touch "$O/$r.failed"; }; done; }
+help_row() {
+  if ./target/release/qx check "$1" > "target/help-$1.log" 2>&1; then cp "target/help-$1.log" "$O/$1.new" && mv "$O/$1.new" "$O/$1.passed"; else touch "$O/$1.failed"; fi
+}
+tests_linked() {
+  local s; for s in $(git config -f .gitmodules --get-regexp path | cut -d' ' -f2); do
+    [ -n "$(ls -A "$s/" 2>/dev/null)" ] && continue
+    rm "$s" 2>/dev/null || rmdir "$s" 2>/dev/null || true
+    if [ -n "$(ls -A "$1/$s/" 2>/dev/null)" ]; then ln -sfn "$1/$s" "$s"; else git submodule update -q --init --depth 1 "$s" || true; fi
+    [ -n "$(ls -A "$s/" 2>/dev/null)" ] || { echo "push: $s is empty: git submodule update --init --depth 1 $s"; return 1; }
+  done
+}
+help_tree() {
+  local at=$1 r; git fetch -q origin "$B"; [ ! -f "$O/tree" ] || git fetch -q "$O/tree" HEAD
+  git checkout -q --force --detach "$at"; [ "$(git rev-parse HEAD)" = "$at" ] && tests_linked "$HERE" || return 1
+  cargo build --release --quiet || return 1
+  while [ ! -f "$O/want" ] && fresh "$O/offer"; do sleep 1; done
+  for r in $2; do if grep -qx "$r" "$O/want"; then help_row "$r" & fi; done; wait
+}
+if [ "${1:-}" = help ]; then
+  [ "$(ps -o sid= -p $$)" -eq $$ ] || exec setsid -w bash "$0" help
+  HERE=$PWD; T=$PWD/target/help; [ -e "$T/.git" ] || { git fetch -q origin "$B"; git worktree add -q --detach "$T" "origin/$B"; }
+  cd "$T"; mkdir -p target "$OFFERS"
+  tests_linked "$HERE" || exit 1
+  echo "push: helping until this is stopped (process $$)"
+  while sleep 3; do
+    measuring && continue
+    for O in "$OFFERS"/*; do
+      at=$(basename "$O"); [[ "$at" =~ ^[0-9a-f]{40}$ ]] && fresh "$O/offer" || continue
+      for rows in "${HELPED[@]}"; do
+        BEATS=""; claim "$rows" || continue
+        echo "push: $(date -u +%H:%M:%S) helping ${at:0:10} with $rows"
+        set -m; help_tree "$at" "$rows" & work=$!; set +m; t0=$(date +%s)
+        while kill -0 "$work" 2>/dev/null; do
+          if measuring || ! fresh "$O/offer" || [ $(( $(date +%s) - t0 )) -gt "$LONGEST" ]; then kill -- "-$work" 2>/dev/null || true; echo "push: gave the rows back"; break; fi
+          sleep 2
+        done
+        wait "$work" 2>/dev/null || true; give_back "$rows"; echo "push: $(date -u +%H:%M:%S) done"; break 2
+      done
+    done
+  done
+fi
 # Rows that are red on the branch. ROW.red holds the lowest value measured on a pushed tip since the row turned red, and
 # the push that turned it red; ROW names who repairs it (bash push.sh repairing ROW WHO). A speed or size row
 # ("measured > limit") that is listed does not stop a push that measures at or below that lowest value: comparing with
@@ -29,17 +104,50 @@ if [ "${1:-}" = repairing ]; then
   ( set -C; echo "${*:3}, since $(date -u +%H:%M) UTC" > "$REPAIRS/$2" ) 2>/dev/null || echo -n "taken already: "
   cat "$REPAIRS/$2"; exit
 fi
-over() { sed -n 's/^law \([^ ]*\) FAIL \([0-9]*\) > [0-9]*$/\1 \2/p' "$1" | sort -u; }
+# The purity rows of pure-laws expect zero open steps and show as failed until they get there. They do not stop a push
+# while no count rises (user 12-24 13:04): above the count written here, or above the lowest one of a pushed tip.
+# These counts only go down: a row that reached zero stays listed at zero.
+OPEN="open-lua 2 open-js 3 open-qc 2 open-tagged 2 open-linked 1"
+open_most() { [[ " $OPEN " =~ \ $1\ ([0-9]+)\  ]] && echo "${BASH_REMATCH[1]}"; }
+over() {
+  sed -n -e 's/^law \([^ ]*\) FAIL \([0-9]*\) > [0-9]*$/\1 \2/p' \
+    -e 's/^law \(open-[a-z]*\) FAIL \([0-9]*\) unverified, expected zero$/\1 \2/p' -e 's/^law \(open-[a-z]*\) ok$/\1 0/p' "$1" | sort -u
+}
+# What a failed row may measure at most: its listed lowest value; nothing for a row that is not listed.
+at_most() {
+  local listed open; listed=$(cut -d' ' -f1 "$REPAIRS/$1.red" 2>/dev/null || true); open=$(open_most "$1" || true)
+  if [ -n "$open" ] && { [ -z "$listed" ] || [ "$open" -lt "$listed" ]; }; then echo "$open"
+  elif [ -n "$open" ] || rows < "${WRITTEN[0]}" | grep -q "^$1 "; then echo "$listed"; fi
+}
+# A row with a limit that nobody listed may be red on the bare tip as well: it could be excused, whatever it measures here.
+if_red_there() {
+  local most; most=$(at_most "$1"); [ -z "$most" ] || { echo "$most"; return; }
+  if [ -z "$(open_most "$1" || true)" ] && rows < "${WRITTEN[0]}" | grep -q "^$1 "; then echo 999999999999999; fi
+}
+# The parts of the check in which such rows failed.
+unlisted_parts() {
+  over "$1" | while read -r row _; do [ -n "$(at_most "$row")" ] || echo "$row"; done |
+    awk 'NR==FNR { new[$1]; next } /^law .* FAIL/ && ($2 in new) { hit=1 } /^row / { if (hit) print $2; hit=0 }' - "$1" | sort -u
+}
+# When nothing but such rows stands in the way, the bare tip that this tree joined is measured and lists what is red there; then the same rule decides.
+red_on_tip() {
+  excused "$1" if_red_there || return 1
+  local parts; parts=$(unlisted_parts "$1"); [ -n "$parts" ] || return 1
+  echo "push: is it red on the bare tip too? measuring there:" $parts
+  TIP=$TESTED bash "$0" measure-tip $parts > target/tip-parts.log 2>&1 || { tail -3 target/tip-parts.log; return 1; }
+  excused "$1"
+}
 say_red() {
   local f row
   for f in "$REPAIRS"/*.red; do
-    [ -f "$f" ] || continue
+    [ -f "$f" ] && ! grep -q '^0 ' "$f" || continue
     row=$(basename "$f" .red); echo "push: red on $B: $row at $(cat "$f"): $(who "$row")"
   done
 }
-# Every failed part of the check has failed laws, and each of them is a listed row with a limit, at or below its lowest value.
+# Every failed part of the check has failed laws, and each of them is a listed row with a limit or a purity row, at or below its lowest value.
+# The second word names what says how much a row may measure: at_most, or if_red_there.
 excused() {
-  over "$1" | while read -r row v; do rows < "${WRITTEN[0]}" | grep -q "^$row " || continue; echo "$row $v $(cut -d' ' -f1 "$REPAIRS/$row.red" 2>/dev/null)"; done |
+  over "$1" | while read -r row v; do echo "$row $v $("${2:-at_most}" "$row")"; done |
     awk 'NR==FNR { if ($3 != "" && $2+0 <= $3+0) ok["law " $1 " FAIL"]; next }
          /^law .* FAIL/ { n++; if (!(($1 " " $2 " " $3) in ok)) bad=1 }
          /^check: [0-9]+ failing/ { if ($2+0 != n+0) bad=1; if (n) red["rows"]; n=0 }
@@ -51,15 +159,28 @@ record_red() {
   local row v old by; by=$(git log -1 --first-parent --no-merges --invert-grep --grep='^Limits measured' --format='%h %s' | cut -c1-90)
   over "$1" | while read -r row v; do
     old=$(cut -d' ' -f1 "$REPAIRS/$row.red" 2>/dev/null || true)
-    if [ -z "$old" ]; then echo "$v since the push of $by" > "$REPAIRS/$row.red"
+    if [ -z "$old" ]; then echo "$v since ${SINCE:-the push of} $by" > "$REPAIRS/$row.red"
     elif [ "$v" -lt "$old" ]; then sed -i "s/^[0-9]*/$v/" "$REPAIRS/$row.red"; fi
   done
-  sed -n 's/^law \([^ ]*\) ok$/\1/p' "$1" | while read -r row; do rm -f "$REPAIRS/$row.red" "$REPAIRS/$row"; done
-  if grep -q '^check: PASS' "$1"; then rm -f "$REPAIRS"/*; fi
+  sed -n 's/^law \([^ ]*\) ok$/\1/p' "$1" | grep -v '^open-' | while read -r row; do rm -f "$REPAIRS/$row.red" "$REPAIRS/$row"; done
+  if grep -q '^check: PASS' "$1"; then find "$REPAIRS" -type f ! -name 'open-*.red' -delete; fi
 }
+# A commit that reached the branch past this script can leave rows red that no pushed tip has listed.
+# "bash push.sh measure-tip hot-units facts" runs those parts of the check on the bare tip, in a worktree of its own, and
+# lists what it measures there; nothing else lists a row by hand. A push does so itself when only such rows stand in its way.
+if [ "${1:-}" = measure-tip ]; then
+  [ $# -gt 1 ] || { echo "push: name the parts of the check to measure"; exit 1; }
+  git fetch -q origin "$B"; HERE=$PWD; T=$PWD/target/tip; LOG=$HERE/target/tip-check.log
+  [ -e "$T/.git" ] || git worktree add -q --detach "$T" "origin/$B"
+  cd "$T"; git checkout -q --force --detach "${TIP:-origin/$B}"
+  for s in $(git config -f .gitmodules --get-regexp path | cut -d' ' -f2); do [ -n "$(ls -A "$s" 2>/dev/null)" ] || { rmdir "$s" 2>/dev/null || true; ln -sfn "$HERE/$s" "$s"; }; done
+  cargo build --release --quiet; ./target/release/qx check "${@:2}" 2>&1 | tee "$LOG" || true
+  SINCE="or before" record_red "$LOG"; say_red; exit
+fi
 # A worktree's tests/lua54, test262, tz, cldr and ucd are symlinks (type changes): they never count as changes.
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
 
+[ ! -d tests/wast ] || [ -e tests/wast/i32.wast ] || git submodule update -q --init --depth 1 tests/wast
 LOG=target/push-check.log
 say_red
 in_conflict() { git diff --name-only --diff-filter=U | grep -qxF "$1"; }
@@ -73,7 +194,8 @@ join_limits() {
     <(git show "$(git merge-base "$1" "$TESTED"):${WRITTEN[0]}" | rows) <(git show "$1:${WRITTEN[0]}" | rows) <(git show "$TESTED:${WRITTEN[0]}" | rows) > "${WRITTEN[0]}"
 }
 # The type file is a list of groups of forms: a form that one side deleted goes, one that a side added stays.
-# A name that got a different new form on each side is a real conflict.
+# A union type that both sides changed is joined member by member; any other name that got a different new form on each
+# side is a real conflict.
 SHAPES=qc/shapes.qc
 # One line per form: its group, a tab, the form.
 forms() {
@@ -87,8 +209,20 @@ merge_shapes() {
   forms 1 > "$d/base"; forms 2 > "$d/ours"; forms 3 > "$d/theirs"
   awk -F'\t' 'function put(g, f) { if (!(g in group)) { group[g]; order[++n]=g } if (col[g]+length(f) > 200) { text[g]=text[g] "\n"; col[g]=0 } text[g]=text[g] " " f; col[g]+=length(f)+1 }
        function name(f,  w) { split(f, w, " "); return $1 "\t" w[1] " " w[2] }
-       FILENAME==ARGV[1] { b[$0]; next } FILENAME==ARGV[2] { o[$0]; if (!($0 in b)) mine[name($2)]; next }
-       FILENAME==ARGV[3] { if (($0 in b) && !($0 in o)) { t[$0]; next } if (!($0 in b) && !($0 in o) && (name($2) in mine)) { print "push: changed on both sides: " name($2) > "/dev/stderr"; bad=1 } if (!($0 in t)) { t[$0]; put($1, $2) } next }
+       function members(f, m,  i, c, d, at, n) { for (i=1;i<=length(f);i++) { c=substr(f,i,1); if (c=="(") d++
+           if (d==2 && at=="" && substr(f,i,4)=="(or ") { at=i+4; i+=3; continue }
+           if (at!="" && ((c==" " && d==2) || (c==")" && d==2))) { if (i>at) m[++n]=substr(f,at,i-at); at=i+1 }
+           if (c==")") d-- } return n }
+       function union(old, ours, theirs,  A, B, C, na, nb, nc, i, was, us, out) {
+         na=members(old,A); nb=members(ours,B); nc=members(theirs,C); if (!na || !nb || !nc) return ""
+         for (i=1;i<=na;i++) was[A[i]]; for (i=1;i<=nb;i++) us[B[i]]; out=substr(theirs,1,index(theirs,"(or ")+2)
+         for (i=1;i<=nc;i++) if (!(C[i] in was) || (C[i] in us)) { out=out " " C[i]; delete us[C[i]] }
+         for (i=1;i<=nb;i++) if ((B[i] in us) && !(B[i] in was)) out=out " " B[i]
+         return out "))" }
+       FILENAME==ARGV[1] { b[$0]; old[name($2)]=$2; next } FILENAME==ARGV[2] { o[$0]; if (!($0 in b)) mine[name($2)]=$2; next }
+       FILENAME==ARGV[3] { if (($0 in b) && !($0 in o)) { t[$0]; next } if (!($0 in b) && !($0 in o) && (name($2) in mine)) { u=union(old[name($2)], mine[name($2)], $2)
+           if (u!="") { t[$1 "\t" mine[name($2)]]; put($1, u); next }
+           print "push: changed on both sides: " name($2) > "/dev/stderr"; bad=1 } if (!($0 in t)) { t[$0]; put($1, $2) } next }
        !($0 in b) && !($0 in t) { t[$0]; put($1, $2) }
        END { for (i=1;i<=n;i++) print "(" order[i] "\n" text[order[i]] "\n)"; exit bad }' "$d/base" "$d/ours" "$d/theirs" "$d/./ours" > "$d/merged" || return 1
   cp "$d/merged" "$SHAPES"
@@ -115,16 +249,17 @@ merge_tip() {
 
 check() {
   local t0; t0=$(date +%s)
+  offer; trap withdraw EXIT
   cargo build --release --quiet || { echo "push: the tree does not build"; exit 1; }
   # The small runtime that `quench aot` puts under a program; elsewhere `qx build` packs the full one.
-  [ "$(uname -sm)" != "Linux x86_64" ] || cargo build --quiet --profile aot --features run-only --target x86_64-unknown-linux-musl --bin quench
+  [ "$(uname -sm)" != "Linux x86_64" ] || cargo build --quiet --profile aot --no-default-features --target x86_64-unknown-linux-musl --bin quench || { echo "push: the runtime of aot programs does not build"; exit 1; }
   "${CHECK[@]}" 2>&1 | tee "$LOG" || true
   git checkout -q -- "${WRITTEN[1]}"
   if [ "$(grep '^check: ' "$LOG" | tail -1)" = "check: PASS" ]; then echo "push: the check passed in $(( $(date +%s) - t0 )) s"
-  elif excused "$LOG"; then echo "push: only rows that are red on $B already failed, and none of them is worse here"
+  elif excused "$LOG" || red_on_tip "$LOG"; then echo "push: only rows that are red on $B already failed, and none of them is worse here"
   else
     git checkout -q -- "${WRITTEN[@]}"
-    over "$LOG" | while read -r row v; do echo "push: $row: $(who "$row")"; done
+    over "$LOG" | while read -r row v; do [ "$v" = 0 ] || echo "push: $row: $(who "$row")"; done
     echo "push: the check did not pass"; exit 1
   fi
   keep_limits
@@ -143,7 +278,18 @@ keep_limits() {
 
 # Limits only shrink: no row of the merged tree may stand above the same row on the tip.
 rows() { grep -o '([a-z0-9-]* [0-9][0-9]*)' | tr -d '()'; }
+# A second worktree often links its test folders to another tree's. Committed ("git commit -a"), such a link replaces the submodule
+# for everybody, and the checks then read whatever stands at that path, or nothing.
+submodules_kept() {
+  local s lost=""
+  for s in $(git config --blob HEAD:.gitmodules --get-regexp path 2>/dev/null | cut -d' ' -f2); do
+    [ "$(git ls-tree HEAD "$s" | cut -c1-6)" = 160000 ] || lost="$lost $s"
+  done
+  [ -z "$lost" ] || { echo "push: no submodule any more in this commit:$lost, nothing pushed"
+    echo "push: put each back: git update-index --add --cacheinfo 160000,COMMIT,FOLDER, with COMMIT from git log --raw -- FOLDER"; exit 1; }
+}
 limits_shrink() {
+  submodules_kept
   local raised
   raised=$(awk 'NR==FNR { tip[$1]=$2; next } ($1 in tip) && $2+0 > tip[$1]+0 { print $1 " " tip[$1] " -> " $2 }' \
     <(git show "$TESTED:${WRITTEN[0]}" | rows) <(rows < "${WRITTEN[0]}"))

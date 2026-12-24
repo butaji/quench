@@ -1,5 +1,0 @@
-(sig bad (-> (int) sym int))
-(define (bad n) (if (%eq n -1) (shift k 7) (shift k n)))
-(define (pick n) (if (%lt n 0) (bad n) n))
-(define (main n) (reset (%add (pick n) 1)))
-(main 1)

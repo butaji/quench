@@ -1,5 +1,5 @@
 (define (data-desc v fl) (mkdesc v (quote ()) (quote ()) (%or fl (%or 16 (%or 128 (%or 256 512))))))
-(define (mkdesc v g s f) (make-block v g s f))
+(define (mkdesc v g s f) (let ((d (%alloc 4))) (%store d 0 v) (%store d 1 g) (%store d 2 s) (%store d 3 f) d))
 (define (desc-has? d b) (-> (Desc int) Truth) (%eq? (%and (%load d 3) b) b))
 (define (accessor-desc? d) (-> (Desc) Truth) (if (desc-has? d 32) #t (desc-has? d 64)))
 (define (data-desc? d) (-> (Desc) Truth) (if (desc-has? d 16) #t (desc-has? d 128)))
@@ -18,8 +18,8 @@
   (if (desc-has? d 16) (arr-length-value o k d) (arr-length-ord o k d)))
 (define (arr-length-value o k d)
   (let ((n (to-uint32 (%load d 0))))
-    (if (not (same-value-num (whole-num n) (to-number (%load d 0)))) (throw-range (quote invalid-length))
-        (arr-length-set o k (mkdesc (whole-num n) (%load d 1) (%load d 2) (%load d 3)) n))))
+    (if (not (same-value-num n (to-number (%load d 0)))) (throw-range (quote invalid-length))
+        (arr-length-set o k (mkdesc n (%load d 1) (%load d 2) (%load d 3)) n))))
 (define (arr-length-set o k d n)
   (let ((cur (own-entry o k)))
     (if (not (ord-check cur d)) #f

@@ -1,7 +1,11 @@
 #![no_main]
 
+use ql::libc;
+
 use std::io::Write;
 
+#[cfg(feature = "printer")]
+use ql::kernel::native::again;
 use ql::kernel::{image, native::run_alone, outcome};
 
 /// Ends the process with the program's answer: the system takes its memory and its thread back faster than they are given back one by one.
@@ -14,16 +18,24 @@ fn end(said: Result<String, String>) -> Result<String, String> {
 fn run(args: Vec<String>) -> Result<String, String> {
     // On Linux the running file has a fixed name: a run asks for no path, and its counts are the same in every folder.
     let exe = if cfg!(target_os = "linux") { "/proc/self/exe".into() } else { std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned() };
-    let node = args.first().is_some_and(|me| me.ends_with("node"));
     let rest = match args.get(1..).unwrap_or_default() { [m, rest @ ..] if m == "--no-jit" => rest, all => all };
-    let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.first().or(args.first().filter(|_| node)) };
-    let ext = if node { "node" } else { file.map_or("", |f| f.rsplit_once('.').map_or(f, |(_, e)| e)) };
+    let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.iter().find(|a| !a.starts_with("--")).or(all.first()) };
+    let ext = file.map_or("", |f| f.rsplit_once('.').map_or(f, |(_, e)| e));
     match (image::program(&exe, ext)?, file) {
         // `quench aot` packs one program behind its runtime: the empty name asks that runtime for it.
-        (Some((span, true)), _) => run_alone(span, [&args[..1], &[String::new()], &args[1..]].concat(), |w| end(outcome(w))),
+        (Some(span), _) if span.following == image::Projection::Program => run_alone(span, [&args[..1], &[String::new()], &args[1..]].concat(), |w| end(outcome(w))),
+        (_, Some(file)) if ext == "img" => run_alone(image::Span::whole(file)?, args[1..].to_vec(), |w| end(outcome(w))),
+        // `quench aot` asks a runtime for its image with less in it: .aot-keep OUT RUNTIME NAMES...
+        #[cfg(feature = "printer")]
+        _ if ext == "aot-keep" => {
+            let [out, runtime, names @ ..] = &args[2..] else { return Err("usage: quench .aot-keep OUT RUNTIME [NAMES...]".into()) };
+            let (span, _) = image::entry(image::Span::whole(&exe)?, |w| w == runtime.as_bytes())?.ok_or_else(|| format!("this quench holds no {runtime}"))?;
+            std::fs::write(out, again(span, [&args[..2], names].concat())?).map(|()| String::new()).map_err(|e| format!("{out}: {e}"))
+        }
+        // A tool that `quench aot` calls by its name in this file gets the arguments of an image: itself first.
+        (Some(span), _) if ext.starts_with("aot-") => run_alone(span, args[1..].to_vec(), |w| end(outcome(w))),
+        (Some(span), _) => run_alone(span, args, |w| end(outcome(w))),
         (_, None) => Err("usage: quench [--no-jit] FILE [ARGS...]".into()),
-        (Some((span, _)), _) => run_alone(span, args, |w| end(outcome(w))),
-        (None, Some(file)) if ext == "img" => run_alone(image::Span::whole(file)?, args[1..].to_vec(), |w| end(outcome(w))),
         _ => Err(format!("this quench has no program for .{ext} files")),
     }
 }
@@ -32,6 +44,8 @@ fn run(args: Vec<String>) -> Result<String, String> {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn main(argc: i32, argv: *const *const libc::c_char) -> i32 {
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
+    #[cfg(not(target_feature = "crt-static"))]
+    let _ = ql::kernel::sys::FOREIGN.set(ql::kernel::sys::foreign);
     let args = (0..argc).map(|i| unsafe { std::ffi::CStr::from_ptr(*argv.add(i as usize)) }.to_string_lossy().into_owned());
     run(args.collect()).map_or_else(|e| { let _ = std::io::stdout().flush(); eprintln!("quench: {e}"); 1 }, |_| 0)
 }
@@ -39,7 +53,7 @@ unsafe extern "C" fn main(argc: i32, argv: *const *const libc::c_char) -> i32 {
 /// The start of a static program, in place of the C library's `__libc_start_main` (build.rs): that one asks the processor 68 questions
 /// to choose copy routines, and in a virtual machine each traps to the host for 5 µs, more than half of a one-line run.
 /// The steps are its own (glibc 2.39, csu/libc-start.c). Without answers the library takes the routines every x86-64 has. One question stays: a machine with AVX gets the wide copy, four instructions fewer per small copy.
-#[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64"))]
+#[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64", target_feature = "crt-static"))]
 mod start {
     use libc::c_char;
     type Env = *const *const c_char;

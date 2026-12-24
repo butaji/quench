@@ -7,6 +7,11 @@ use super::{items_to, name, show};
 enum N { K(W), L(usize), C(usize), Fail(W), Fn(usize, Box<[N]>), If(Box<[N; 3]>), App(Box<[N]>), Op(usize, Box<[N]>),
     Let(usize, Box<[N]>, Box<[(usize, usize, usize)]>, Box<N>) }
 
+impl N {
+    /// Whether the value is there to read, without a step that could move what is on the stack.
+    fn at_hand(&self) -> bool { matches!(self, N::K(_) | N::L(_) | N::C(_)) }
+}
+
 struct Code { params: usize, slots: usize, body: N }
 struct Scope { names: Vec<W>, caps: Vec<W>, slots: usize }
 
@@ -60,8 +65,8 @@ impl Comp<'_> {
             (Some(op), args) if op.starts_with('%') => {
                 let i = super::ops::find(op).ok_or_else(|| format!("unknown op {op}"))?;
                 let arity = super::ops::ARITY[i];
-                if arity != args.len() && !(arity + 1 == args.len() && matches!(op, "%load" | "%slot" | "%store" | "%slot!")) { return Err(format!("{op} takes {arity} operands, got {}", args.len())) }
-                Ok(N::Op(i, self.terms(&args[..arity])?))
+                if arity != args.len() { return Err(format!("{op} takes {arity} operands, got {}", args.len())) }
+                Ok(N::Op(i, self.terms(args)?))
             }
             _ => Ok(N::App(self.terms(&form)?)),
         }
@@ -105,59 +110,69 @@ thread_local! {
     static FAILED: Cell<bool> = const { Cell::new(false) };
 }
 
+/// What a step gives: two words, so it comes back in registers.
+type Step = Result<W, Box<String>>;
+
 fn top(m: &Mem) -> *mut W { m.st(S_REGS_TOP).payload() as *mut W }
 fn set_top(m: &Mem, t: *mut W) { m.set_st(S_REGS_TOP, W::uint(t as u64)) }
 fn push(m: &Mem, w: W) { let t = top(m); unsafe { *t = w; set_top(m, t.add(1)) } }
 
-fn refill(p: &Prog, m: &Mem, bytes: u64) -> Result<(), String> {
+fn refill(p: &Prog, m: &Mem, bytes: u64) -> Result<(), Box<String>> {
     let at = top(m);
     push(m, m.st(S_REFILL));
     push(m, W::uint(bytes));
     call(p, m, unsafe { at.add(1) }, 1)?;
     set_top(m, at);
-    if m.st(S_IN_REFILL).payload() != 0 { return Err("the heap reserve is spent".into()) }
+    if m.st(S_IN_REFILL).payload() != 0 { return Err(Box::new("the heap reserve is spent".into())) }
     Ok(())
 }
 
-fn alloc(p: &Prog, m: &Mem, size: usize) -> Result<W, String> {
+fn alloc(p: &Prog, m: &Mem, size: usize) -> Step {
     loop {
-        match m.alloc(K_CLO, size) { Ok(w) => return Ok(w), Err(Fault::Error(e)) => return Err(e), Err(Fault::Refill(b)) => refill(p, m, b)? }
+        match m.alloc(K_CLO, size) { Ok(w) => return Ok(w), Err(Fault::Error(e)) => return Err(Box::new(e)), Err(Fault::Refill(b)) => refill(p, m, b)? }
     }
 }
 
-fn op(p: &Prog, m: &Mem, i: usize, at: *mut W, n: usize) -> Result<W, String> {
+/// Runs operation I on the N operands that ARG reads. It reads them again after a refill, which moves them.
+#[inline(always)]
+fn op(p: &Prog, m: &Mem, i: usize, n: usize, arg: impl Fn(usize) -> W) -> Step {
     loop {
         let mut v = [W::NIL; 3];
-        v[..n].copy_from_slice(unsafe { std::slice::from_raw_parts(at, n) });
+        for (j, w) in v[..n].iter_mut().enumerate() { *w = arg(j) }
         let r = OPS[i].1(m, &v[..n]);
-        if FAILED.get() { FAILED.set(false); return Err(ERR.with(|e| e.borrow_mut().take()).unwrap_or_default()) }
-        match r { Ok(w) => return Ok(w), Err(Fault::Error(e)) => return Err(e), Err(Fault::Refill(b)) => refill(p, m, b)? }
+        if FAILED.get() { FAILED.set(false); return Err(Box::new(ERR.with(|e| e.borrow_mut().take()).unwrap_or_default())) }
+        match r { Ok(w) => return Ok(w), Err(Fault::Error(e)) => return Err(Box::new(e)), Err(Fault::Refill(b)) => refill(p, m, b)? }
     }
 }
 
-fn enter(p: &Prog, m: &Mem, fb: *mut W, n: usize) -> Result<&'static Code, String> {
+fn enter(p: &Prog, m: &Mem, fb: *mut W, n: usize) -> Result<&'static Code, Box<String>> {
     let f = unsafe { *fb.sub(1) };
     let code: Option<&'static Code> = m.is(f, K_CLO).then(|| unsafe { &*(&p.codes[mem::get(f, CLO_CODE).payload() as usize] as *const Code) });
-    let Some(code) = code.filter(|c| c.params == n) else { return Err(super::native::fault_text(mem::layout("F-FN") | (n as u64) << 4, f)) };
+    let Some(code) = code.filter(|c| c.params == n) else { return Err(Box::new(super::native::fault_text(mem::layout("F-FN") | (n as u64) << 4, f))) };
     for i in n..code.slots { unsafe { *fb.add(i) = W::NIL } }
     set_top(m, unsafe { fb.add(code.slots) });
     Ok(code)
 }
 
-fn call(p: &Prog, m: &Mem, fb: *mut W, n: usize) -> Result<W, String> {
+fn call(p: &Prog, m: &Mem, fb: *mut W, n: usize) -> Step {
     let code = enter(p, m, fb, n)?;
     let v = eval(p, m, &code.body, fb, true)?;
     set_top(m, unsafe { fb.sub(1) });
     Ok(v)
 }
 
-fn eval(p: &Prog, m: &Mem, mut n: &N, fb: *mut W, tail: bool) -> Result<W, String> {
-    let at = |r: &N| match r { N::L(i) => unsafe { *fb.add(*i) }, N::C(i) => mem::get(unsafe { *fb.sub(1) }, CLO_CAPS + i), _ => unreachable!("a capture is a slot") };
+fn eval(p: &Prog, m: &Mem, mut n: &N, fb: *mut W, tail: bool) -> Step {
+    let at = |r: &N| match r { N::K(w) => *w, N::L(i) => unsafe { *fb.add(*i) }, N::C(i) => mem::get(unsafe { *fb.sub(1) }, CLO_CAPS + i), _ => unreachable!("not at hand") };
+    let push_all = |ts: &[N]| -> Result<*mut W, Box<String>> {
+        let base = top(m);
+        for t in ts { let v = if t.at_hand() { at(t) } else { eval(p, m, t, fb, false)? }; push(m, v) }
+        Ok(base)
+    };
     loop {
         match n {
             N::K(w) => return Ok(*w),
             N::L(_) | N::C(_) => return Ok(at(n)),
-            N::Fail(x) => return Err(format!("unbound {}", show(*x))),
+            N::Fail(x) => return Err(Box::new(format!("unbound {}", show(*x)))),
             N::Fn(k, caps) => {
                 let c = alloc(p, m, 1 + caps.len())?;
                 mem::set(c, CLO_CODE, W::uint(*k as u64));
@@ -173,18 +188,17 @@ fn eval(p: &Prog, m: &Mem, mut n: &N, fb: *mut W, tail: bool) -> Result<W, Strin
                 }
                 n = body;
             }
+            N::Op(i, args) if args.iter().all(N::at_hand) => return op(p, m, *i, args.len(), |j| at(&args[j])),
             N::Op(i, args) => {
-                let base = top(m);
-                for a in args.iter() { let v = eval(p, m, a, fb, false)?; push(m, v) }
-                let r = op(p, m, *i, base, args.len())?;
+                let base = push_all(args)?;
+                let r = op(p, m, *i, args.len(), |j| unsafe { *base.add(j) })?;
                 set_top(m, base);
                 return Ok(r);
             }
             N::App(ts) => {
-                let base = top(m);
-                for t in ts.iter() { let v = eval(p, m, t, fb, false)?; push(m, v) }
+                let base = push_all(ts)?;
                 if !tail { return call(p, m, unsafe { base.add(1) }, ts.len() - 1) }
-                unsafe { std::ptr::copy(base, fb.sub(1), ts.len()) };
+                for i in 0..ts.len() { unsafe { *fb.sub(1).add(i) = *base.add(i) } }
                 n = &enter(p, m, fb, ts.len() - 1)?.body;
             }
         }
@@ -199,7 +213,7 @@ extern "C" fn apply1(f: u64, x: u64) -> u64 {
     push(m, W(x));
     let r = call(p, m, unsafe { at.add(1) }, 1);
     set_top(m, at);
-    r.unwrap_or_else(|e| { ERR.with(|s| *s.borrow_mut() = Some(e)); FAILED.set(true); W::NIL }).0
+    r.unwrap_or_else(|e| { ERR.with(|s| *s.borrow_mut() = Some(*e)); FAILED.set(true); W::NIL }).0
 }
 
 pub fn run(form: W, mem: Mem, say: fn(W) -> String) -> Result<String, String> {
@@ -217,5 +231,5 @@ pub fn run(form: W, mem: Mem, say: fn(W) -> String) -> Result<String, String> {
     CTX.set(saved.0);
     super::native::bind(saved.1.0, saved.1.1);
     super::ALLOCATED.set(m.st(S_ALLOCATED).payload());
-    r.map(say)
+    r.map(say).map_err(|e| *e)
 }

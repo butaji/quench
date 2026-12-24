@@ -1,6 +1,6 @@
 (data (Box (made box)) (Box (item int) (more int)))
 (define (box n) (-> (int) (new Box))
-  (make-block n n))
+  (let ((v (%alloc 2))) (begin (%store v 0 n) (%store v 1 n) v)))
 (define (choose a b)
   (if a (box 1)
       (let ((fresh (box 2))) (if b fresh (box 3)))))

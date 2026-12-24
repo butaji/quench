@@ -1,5 +1,5 @@
 (sig gc-st (-> (int) int))
-(define (work n size xs) (if (%eq n 0) xs (begin (fill-block size 0) (work (%sub n 1) size (%cons n xs)))))
+(define (work n size xs) (if (%eq n 0) xs (begin (%alloc size) (work (%sub n 1) size (%cons n xs)))))
 (define (main)
   (begin (heap-finalize! (%cons 1 1))
          (let* ((xs (work 3000 4097 (work 200000 1 (quote ())))) (fulls (gc-st S-EPOCH)) (all (gc-st S-GCS)) (ys (work 3000 4097 xs)))

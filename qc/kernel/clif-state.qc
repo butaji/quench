@@ -1,4 +1,4 @@
-(define (tell! cx e) (-> (PCx PEdit) int) ((%load cx TELL) cx e))
+(define (tell! cx e) (-> (PCx PEdit) int) ((%load cx TELL) e))
 (define (num! cx i v) (tell! cx (NumPut i v)))
 (define (name! cx i v) (tell! cx (NamePut i v)))
 (define (code! cx i v) (tell! cx (CodePut i v)))

@@ -3,4 +3,4 @@
 (sig moved (-> (Point) Point))
 (define (moved p) (if (%eq (%load p 0) 0) p (moved (Point (%sub (%load p 0) 1) (%load p 1)))))
 (define (main t) (begin (%store t 0 moved) (%load (moved (Point 1 2)) 1)))
-(main (fill-block 1 0))
+(main (%alloc 1))

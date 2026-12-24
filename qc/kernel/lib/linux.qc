@@ -1,0 +1,7 @@
+(define X64 0) (define ARM 1) (define MAC 2)
+(define MACHINE (cond ((%lt 0 (%sys-call 20 (list -1 0 0))) MAC) ((%lt -1 (%sys-call 24 (list 0 0))) X64) (else ARM)))
+(data LinuxNo (LinuxNo (x64 int) (arm int)))
+(define (linux-no no) (-> (LinuxNo) int) (match no ((LinuxNo x64 arm) (if (%eq MACHINE ARM) arm x64))))
+(define (on-linux no args) (-> (LinuxNo (seq data)) int) (if (%eq MACHINE MAC) -38 (%sys-call (linux-no no) args)))
+(define SYS-CLOSE (LinuxNo 3 57))
+(define (host-close fd) (-> (int) int) (on-linux SYS-CLOSE (list fd)))

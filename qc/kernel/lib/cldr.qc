@@ -175,8 +175,9 @@
   (let ((parts (tsplit line "cldr-numbers-full/main/")))
     (if (%null? (%cdr parts)) #f
         (let ((segs (tsplit (%car (%cdr parts)) "/")))
-          (if (%null? (%cdr segs)) #f
-              (if (%eq? (%car (%cdr segs)) "numbers.json") (%car segs) #f))))))
+          (if (%null? segs) #f
+              (if (%null? (%cdr segs)) #f
+                  (if (%eq? (%car (%cdr segs)) "numbers.json") (%car segs) #f)))))))
 (define (cldr-locale-walk ls acc)
   (if (%null? ls) (rev-onto acc (quote ()))
       (let ((t (cldr-numbers-tag (%car ls))))

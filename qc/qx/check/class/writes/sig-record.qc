@@ -4,4 +4,4 @@
 (sig held (-> (Hold) (block int)))
 (define (held h) (match h ((Hold x _) x)))
 (define (go b) (%store (held (hold b)) 0 7))
-(go (fill-block 1 0))
+(go (%alloc 1))

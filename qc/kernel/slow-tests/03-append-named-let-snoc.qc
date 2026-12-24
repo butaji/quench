@@ -1,4 +1,4 @@
-(after snoc.qc)
+(define (snoc xs x) (if (%null? xs) (list x) (%cons (%car xs) (snoc (%cdr xs) x))))
 (define (squares-of xs)
   (let loop ((ys xs) (acc (quote ())))
     (if (%null? ys) acc (loop (%cdr ys) (snoc acc (%mul (%car ys) (%car ys)))))))

@@ -1,7 +1,0 @@
-(data Kind (Kind (size int)))
-(data Thing (Thing (kind Kind) (count int)))
-(data Text (Text (whole sym) (left sym)))
-(define (count-of v k) (-> ((or Thing Text) Kind) int)
-  (if (%eq (%addr (%load v 0)) (%addr k)) (%load v 1) 0))
-(define (main k) (-> (Kind) int) (%add (count-of (Thing k 3) k) (count-of (Text (quote a) (quote b)) k)))
-(main (Kind 1))

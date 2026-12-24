@@ -4,4 +4,4 @@
 (sig each-of (-> ((-> ((block int)) int) (seq (block int))) int))
 (define (each-of f xs) (if (%null? xs) 0 (begin (f (%car xs)) (each-of f (%cdr xs)))))
 (define (go b) (each-of put1 (%cons b (quote ()))))
-(go (fill-block 1 0))
+(go (%alloc 1))

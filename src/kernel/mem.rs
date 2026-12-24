@@ -4,39 +4,24 @@ pub(super) const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
 
 pub const fn layout(name: &str) -> u64 { word_of(LAYOUT, name) }
 
-/// The number N of the first "(NAME N" in the QC source SRC.
-pub const fn word_of(src: &str, name: &str) -> u64 { words_of(src, [name])[0] }
-
-/// The number N of the first "(NAME N" of each name, in one walk of SRC (one name: word_of).
-pub const fn words_of<const N: usize>(src: &str, names: [&str; N]) -> [u64; N] {
-    let src = src.as_bytes();
-    let (mut out, mut seen, mut i) = ([0u64; N], [false; N], 0);
-    while i < src.len() {
-        if src[i] == b'(' {
-            let mut e = i + 1;
-            while e < src.len() && src[e] != b' ' && src[e] != b'(' && src[e] != b')' && src[e] != b'\n' { e += 1 }
-            if e + 1 < src.len() && src[e] == b' ' && src[e + 1].is_ascii_digit() {
-                let mut n = 0;
-                while n < N {
-                    let key = names[n].as_bytes();
-                    if !seen[n] && key.len() == e - i - 1 {
-                        let mut j = 0;
-                        while j < key.len() && src[i + 1 + j] == if key[j] == b'_' { b'-' } else { key[j] } { j += 1 }
-                        if j == key.len() {
-                            let (mut k, mut v) = (e + 1, 0u64);
-                            while k < src.len() && src[k].is_ascii_digit() { v = v * 10 + (src[k] - b'0') as u64; k += 1 }
-                            out[n] = v; seen[n] = true;
-                        }
-                    }
-                    n += 1;
-                }
+/// The number right after "(NAME " in the QC source SRC.
+pub const fn word_of(src: &str, name: &str) -> u64 {
+    let (src, key) = (src.as_bytes(), name.as_bytes());
+    let mut i = 0;
+    'scan: while i + key.len() + 2 < src.len() {
+        if src[i] == b'(' && src[i + key.len() + 1] == b' ' {
+            let mut j = 0;
+            while j < key.len() {
+                if src[i + 1 + j] != if key[j] == b'_' { b'-' } else { key[j] } { i += 1; continue 'scan }
+                j += 1;
             }
+            let (mut k, mut v) = (i + key.len() + 2, 0u64);
+            while src[k].is_ascii_digit() { v = v * 10 + (src[k] - b'0') as u64; k += 1 }
+            return v;
         }
         i += 1;
     }
-    let mut n = 0;
-    while n < N { if !seen[n] { panic!("a QC table does not bind a name the VM core reads") } n += 1 }
-    out
+    panic!("a QC table does not bind a name the VM core reads")
 }
 
 /// Each name is a row of layout.qc, spelled with _ for -.
@@ -46,7 +31,7 @@ layouts! {
     pub u64: TAG_MIN TAG_CONST TAG_INT HDR_SIZE_MASK K_BLOCK K_PAIR K_CLO K_INT64 K_STR K_KONT;
     pub u32: HDR_SIZE_SHIFT LINE_SHIFT;
     pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_START S_CURSOR
-        S_BUDGET S_MINORS S_OVERFLOW S_ALLOCATED;
+        S_BUDGET S_CODE S_MINORS S_OVERFLOW S_ALLOCATED S_MOVED;
     u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
     usize: S_LIMIT S_HEAP_LO S_STATICS S_FRONTIER S_LINES S_MARKS S_SCAN S_LOG;
     pub(super) usize: STATE_WORDS S_HEAP_HI;
@@ -94,19 +79,21 @@ impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) }
 
 const KINDS: [&str; 7] = ["int", "float", "ptr", "fn", "sym", "nil", "list"];
 
-pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 4], piece: std::cell::Cell<(*mut u8, usize)>, strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7], pub made: std::cell::Cell<Vec<u8>> }
+pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Quick>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Quick>>, pub kinds: [W; 7], pub made: std::cell::Cell<Option<Vec<u8>>> }
 
-/// BYTES of memory at ADDR, or without EXACT rather there than elsewhere. At 0 the system chooses.
-fn map_at(addr: u64, bytes: u64, exact: bool) -> *mut u8 {
+fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     #[cfg(target_os = "linux")]
-    let fixed = if addr == 0 || !exact { 0 } else { libc::MAP_FIXED_NOREPLACE };
+    let fixed = if addr == 0 { 0 } else { libc::MAP_FIXED_NOREPLACE };
     #[cfg(not(target_os = "linux"))]
     let fixed = 0;
     let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | fixed;
     let p = unsafe { libc::mmap(addr as *mut _, bytes as usize, libc::PROT_READ | libc::PROT_WRITE, flags, -1, 0) };
-    assert!(p != libc::MAP_FAILED && (addr == 0 || !exact || p as u64 == addr), "cannot reserve {bytes} bytes at {addr:#x}");
+    assert!(p != libc::MAP_FAILED && (addr == 0 || p as u64 == addr), "cannot reserve {bytes} bytes at {addr:#x}");
     p.cast()
 }
+
+/// From this many bytes on, new pages cost less than writing zeros.
+const BIG_ZEROS: usize = 1 << 18;
 
 pub fn room() -> u64 {
     let mut lim = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
@@ -116,9 +103,7 @@ pub fn room() -> u64 {
 
 impl Drop for Mem {
     fn drop(&mut self) {
-        let mut piece = self.piece.get();
-        while piece.0 != self.statics.cast() { let (p, n) = piece; unsafe { piece = p.cast::<(*mut u8, usize)>().read(); libc::munmap(p.cast(), n); } }
-        for (p, n) in self.maps.into_iter().chain([piece]) { unsafe { libc::munmap(p.cast(), n); } }
+        for (p, n) in self.maps { unsafe { libc::munmap(p.cast(), n); } }
     }
 }
 
@@ -131,7 +116,7 @@ impl Mem {
         let ((lo, hi), at) = (m.heap(), |k: usize| m.maps[k].0 as u64);
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
         for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, hi),
-            (S_LINES, at(1)), (S_REGS_LO, at(2) + 16), (S_REGS_TOP, at(2) + 24), (S_MARKS, at(3)), (S_LOG, at(3) + 8), (S_EPOCH, 1),
+            (S_LINES, at(1)), (S_REGS_LO, at(3) + 16), (S_REGS_TOP, at(3) + 24), (S_MARKS, at(4)), (S_LOG, at(4) + 8), (S_EPOCH, 1),
             (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0), (S_STATICS, m.kinds[0].payload())] {
             m.set_st(s, if s == S_CURSOR || s == S_LIMIT || s == S_REGS_LO || s == S_LOG { W(v) } else { W::uint(v) });
         }
@@ -145,20 +130,20 @@ impl Mem {
     pub fn reserved(statics: u64) -> Mem {
         let part = |k: u64| if statics == 0 { 0 } else { statics + k * APART };
         let bytes = HEAP_RESERVE.min(1 << (63 - room().leading_zeros()));
-        let map = |k: u64, n: u64| (map_at(part(k), n, true), n as usize);
+        let map = |k: u64, n: u64| (map_at(part(k), n), n as usize);
         let (statics, regs) = (map(0, STATIC_RESERVE), map(1, REGS_RESERVE));
         // A search for a hole stops at the first free line, which for a full heap is the one after its last.
-        let maps = [map(2, bytes + BLOCK_BYTES), map(3, (bytes + BLOCK_BYTES) >> LINE_SHIFT), regs, map(4, bytes / 2)];
+        let maps = [map(2, bytes + BLOCK_BYTES), map(3, (bytes + BLOCK_BYTES) >> LINE_SHIFT), statics, regs, map(4, bytes / 2)];
         for (i, w) in [W::uint(0), W::uint(0), W::NIL].into_iter().enumerate() { unsafe { *(regs.0 as *mut W).add(i) = w } }
         let mut at = statics.0 as u64 + STATE_WORDS as u64 * WORD;
         let kinds = KINDS.map(|k| { let w = W::ptr(at); at += (str_words(k.len()) as u64 + 1) * WORD; w });
-        Mem { state: statics.0.cast(), statics: statics.0.cast(), maps, piece: statics.into(), strs: Default::default(), pairs: Default::default(), made: Default::default(), kinds }
+        Mem { state: statics.0.cast(), statics: statics.0.cast(), maps, strs: Default::default(), pairs: Default::default(), made: Default::default(), kinds }
     }
 
-    fn heap(&self) -> (u64, u64) { let (p, n) = self.maps[0]; let lo = (p as u64 + BLOCK_BYTES - 1) & !(BLOCK_BYTES - 1); (lo, lo + n as u64 - BLOCK_BYTES) }
+    fn heap(&self) -> (u64, u64) { let (p, n) = self.maps[0]; let lo = (p as u64).next_multiple_of(BLOCK_BYTES); (lo, lo + n as u64 - BLOCK_BYTES) }
 
     /// The static texts by their bytes; the names of the kinds are the first.
-    fn strs(&self) -> std::cell::RefMut<'_, std::collections::HashMap<Vec<u8>, W, super::Fixed>> {
+    fn strs(&self) -> std::cell::RefMut<'_, std::collections::HashMap<Vec<u8>, W, super::Quick>> {
         let mut t = self.strs.borrow_mut();
         if t.is_empty() { t.extend(KINDS.into_iter().zip(self.kinds).map(|(k, w)| (k.as_bytes().to_vec(), w))) }
         t
@@ -166,24 +151,41 @@ impl Mem {
 
     pub fn region_offset(&self, a: u64) -> u64 {
         let (lo, hi) = self.heap();
-        let sl = self.statics as u64;
-        if (lo..hi).contains(&a) { a - lo } else if (sl..self.static_end()).contains(&a) { (a - sl) | (1 << 46) } else { a }
+        let (sl, t) = (self.statics as u64, self.st(S_MOVED));
+        if (lo..hi).contains(&a) { if t.payload() == 0 { a - lo } else if t.is_ptr() { moved(t, a).unwrap_or(a - lo) } else { unsafe { *(t.payload() as *mut W) = W::uint(a) }; self.set_st(S_MOVED, W::uint(t.payload() + WORD)); a - lo } } else if (sl..sl + STATIC_RESERVE).contains(&a) { (a - sl) | (1 << 46) } else { a }
     }
 
     pub fn static_pair(&self, a: W, d: W) -> W {
         *self.pairs.borrow_mut().entry((a.0, d.0)).or_insert_with(|| { let w = self.alloc_static(K_PAIR, 2); set(w, PAIR_CAR, a); set(w, PAIR_CDR, d); w })
     }
     pub fn static_str(&self, bytes: &[u8]) -> W {
-        *self.strs().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
+        let mut t = self.strs();
+        if let Some(&w) = t.get(bytes) { return w }
+        let w = self.new_static_str(bytes);
+        t.insert(bytes.to_vec(), w);
+        w
     }
+    fn new_static_str(&self, bytes: &[u8]) -> W { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w }
     /// The texts made here from FROM on: one kept at its address in another process is not among them.
     pub fn texts(&self, from: u64) -> Vec<W> { self.strs().values().copied().filter(|w| (from..self.static_next()).contains(&w.payload())).collect() }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
     pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs().insert(bytes.to_vec(), w); }
 
+    /// A text of N zero bytes. The whole pages of a big one are mapped anew: the system hands them out zeroed, each when it is first used.
+    pub fn alloc_zeros(&self, n: usize) -> Result<W, Fault> {
+        use crate::clif::pages::{map_zeros, PAGE};
+        let w = self.alloc(K_STR, str_words(n))?;
+        fill_str(w, &[], &[]);
+        set(w, STR_LEN, W::uint(n as u64));
+        let at = slot_ptr(w, STR_BYTES) as usize;
+        let (first, last) = if n < BIG_ZEROS { (at + n, at + n) } else { (at.next_multiple_of(PAGE), (at + n) & !(PAGE - 1)) };
+        if first < last { map_zeros(first, last - first).map_err(|e| Fault::Error(e.to_string()))? }
+        unsafe { std::ptr::write_bytes(at as *mut u8, 0, first - at); std::ptr::write_bytes(last as *mut u8, 0, at + n - last) }
+        Ok(w)
+    }
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
     /// The finished text B: when it finds no room it waits here, so the op that made it does not run again.
-    pub fn alloc_text(&self, b: Vec<u8>) -> Result<W, Fault> { self.alloc_str(&b).inspect_err(|_| self.made.set(b)) }
+    pub fn alloc_text(&self, b: Vec<u8>) -> Result<W, Fault> { self.alloc_str(&b).inspect_err(|_| self.made.set(Some(b))) }
     pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }
     #[inline(always)] pub fn st(&self, i: usize) -> W { W(unsafe { *self.state.add(i) }) }
     #[inline(always)] pub fn set_st(&self, i: usize, w: W) { unsafe { *self.state.add(i) = w.0 } }
@@ -227,35 +229,36 @@ impl Mem {
         [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(S_LINES), ((end - at(S_HEAP_LO)) >> LINE_SHIFT) as usize)]
     }
 
+    /// Tells the packer (heap-packed in qc/kernel/heap.qc) which words of the image, as it packs one that nothing was told of, the first RUNS used, a bit for each:
+    /// one table for the words that all of them used, one for those that all but one used, and so on.
+    pub fn used(&self, runs: &[Vec<u8>]) {
+        let Some(len) = runs.first().map(Vec::len) else { return };
+        let (tiers, room) = (layout("PACK-TIERS") as usize, layout("PACK-TIER") as usize);
+        assert!(runs.len() <= tiers && len <= room, "the packer has no room for what the first runs used");
+        for tier in 0..tiers {
+            let table = unsafe { std::slice::from_raw_parts_mut((self.maps[4].0 as u64 + layout("PACK-USED")) as *mut u8, tiers * room) }[tier * room..].as_mut_ptr();
+            for i in (0..len).filter(|&i| runs.iter().any(|r| r[i] != 0)) {
+                let bits = (0..8).filter(|b| runs.iter().filter(|r| r[i] >> b & 1 != 0).count() + tier >= runs.len().max(1)).filter(|b| runs.iter().any(|r| r[i] >> b & 1 != 0)).fold(0, |bits, b| bits | 1 << b);
+                unsafe { *table.add(i) = bits }
+            }
+        }
+    }
+
     /// Maps what `made` gave, as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end.
     pub fn map_made(&self, file: &std::fs::File, mut at: u64, lens: [usize; 3]) -> Result<(), String> {
         let (lo, end) = self.heap();
         for (to, len) in [self.statics as u64, lo, self.maps[1].0 as u64].into_iter().zip(lens) {
-            crate::clif::code::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())?;
-            at += len.next_multiple_of(crate::clif::code::PAGE) as u64;
+            crate::clif::pages::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())?;
+            at += len.next_multiple_of(crate::clif::pages::PAGE) as u64;
         }
         self.set_st(S_HEAP_HI, W::uint(end));
         Ok(())
     }
 
-    fn static_end(&self) -> u64 { let (p, n) = self.piece.get(); p as u64 + n as u64 }
-
-    /// Room for BYTES more of statics from AT on, without a gap where the addresses after them are free, as after fixed ones; else in a new piece, which starts with the piece before it.
-    #[cold]
-    fn static_more(&self, at: u64, bytes: u64) -> u64 {
-        let (piece, next, n) = (self.piece.get(), at.max(self.static_end()), (bytes + 2 * WORD).next_multiple_of(STATIC_RESERVE));
-        let p = map_at(next, n, false);
-        if p as u64 == next { self.piece.set((piece.0, (next + n) as usize - piece.0 as usize)); return at }
-        unsafe { p.cast::<(*mut u8, usize)>().write(piece) }
-        self.piece.set((p, n as usize));
-        p as u64 + 2 * WORD
-    }
-
     pub fn alloc_static(&self, kind: u64, size: usize) -> W {
         let at = self.static_next();
-        let (bytes, end) = ((size as u64 + 1) * WORD, self.static_end());
-        let at = if at + bytes <= end { at } else { self.static_more(at, bytes) };
-        self.static_from(at + bytes);
+        self.static_from(at + (size as u64 + 1) * WORD);
+        assert!(self.static_next() - (self.statics as u64) < STATIC_RESERVE, "the literals overflow the static region");
         unsafe { *(at as *mut u64) = header(kind, size).0 }
         W::ptr(at)
     }
@@ -289,6 +292,8 @@ impl Mem {
 impl Default for Mem { fn default() -> Mem { Mem::new() } }
 
 #[inline(always)] pub const fn header(kind: u64, size: usize) -> W { W::uint(kind | ((size as u64) << HDR_SIZE_SHIFT)) }
+/// The place of A when its hash was first taken, if A moved since: T has pairs of the new place and the old one, by the new place (heap-packed in qc/kernel/heap.qc).
+fn moved(t: W, a: u64) -> Option<u64> { let (n, at) = (size_of(t) / 2, |i: usize| get(t, i).payload()); if a < at(1) || at(2 * n - 1) < a { return None } let (mut l, mut h) = (0, n - 1); while l < h { let c = (l + h) / 2; if at(2 * c + 1) < a { l = c + 1 } else { h = c } } (at(2 * l + 1) == a).then(|| at(2 * l + 2)) }
 #[inline(always)] pub fn kind_of(w: W) -> u64 { get(w, 0).payload() & 0xFF }
 #[inline(always)] pub fn size_of(w: W) -> usize { ((get(w, 0).payload() >> HDR_SIZE_SHIFT) & HDR_SIZE_MASK) as usize }
 #[inline(always)] pub fn get(w: W, i: usize) -> W { W(unsafe { *w.at().add(i) }) }
