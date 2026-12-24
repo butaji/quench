@@ -128,6 +128,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-lock", super::sys::lock),
     ("%sys-link", |_, a| super::native::link(&super::sys::arg(a, 0)).map_err(Fault::Error)),
     ("%sys-emit", |m, a| super::native::emit(m, a[0]).map_err(Fault::Error)),
+    ("%sys-enter", |m, a| Ok(super::native::enter(m.int(a[0]).ok_or("%sys-enter: the code is at an int")? as usize))),
     ("%sys-keep", |m, a| { m.keep_str(mem::str_bytes(a[0]), a[0]); Ok(a[0]) }),
     ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
     ("%sys-call", |m, a| super::sys::call(m, a)),

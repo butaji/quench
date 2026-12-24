@@ -9,7 +9,6 @@ thread_local! {
     static MEM: Cell<*const Mem> = const { Cell::new(std::ptr::null()) };
     static TABLE: Cell<u64> = const { Cell::new(0) };
     static APPLY1: Cell<usize> = const { Cell::new(0) };
-    static CODE_NEXT: Cell<usize> = const { Cell::new(0) };
     static REST: Cell<Option<Span>> = const { Cell::new(None) };
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
@@ -213,13 +212,13 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
     Ok(placed)
 }
 
-/// Prints LOWERED, a program linked to the running image whose table is the next static address, into the running process and returns what it evaluates to.
+/// Prints LOWERED, a program linked to the running image whose table is the next static address, into the running process and returns where its code starts.
 pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     let low = decode(lowered)?;
-    let mut arena = code::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY).map_err(|e| e.to_string())?;
+    let mut arena = code::Arena::fixed(m.st(super::mem::S_CODE).payload() as usize, crate::clif::image::IMAGE_CAPACITY).map_err(|e| e.to_string())?;
     let placed = place(m, &low, &mut arena, None, false)?;
-    CODE_NEXT.set(arena.seal().map_err(|e| e.to_string())?);
-    placed.addr("main").map(enter)
+    m.set_st(super::mem::S_CODE, W::uint(arena.seal().map_err(|e| e.to_string())? as u64));
+    placed.addr("main").map(|main| W::uint(main as u64))
 }
 
 /// An image file. Each part starts on a page boundary, so the loader maps it from the file.
@@ -375,12 +374,14 @@ fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>) -> Res
         let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end, len: span.len - end };
         REST.set((rest.len > 0).then_some(rest));
     }
-    CODE_NEXT.set((head[5] + code_len).next_multiple_of(PAGE as u64) as usize);
+    let next = (head[5] + code_len).next_multiple_of(PAGE as u64);
     let arena = code::Arena::file(head[5] as usize, &span.file, span.at + code_at, code_len as usize).map_err(|e| e.to_string())?;
     if let Some(m) = runtime {
         m.map_made(&span.file, span.at + st_at, [statics_len as usize, head[8] as usize, head[9] as usize])?;
+        m.set_st(super::mem::S_CODE, W::uint(next));
         START.set(head[10]);
     } else {
+        mem().set_st(super::mem::S_CODE, W::uint(next));
         crate::clif::code::map_file(head[6] as usize, &span.file, span.at + st_at, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((head[6] + statics_len).next_multiple_of(PAGE as u64));
     }
@@ -409,7 +410,7 @@ pub fn link(path: &str) -> Result<W, String> {
 }
 
 /// Runs the code of a program from its entry on.
-fn enter(main: usize) -> W { W(unsafe { std::mem::transmute::<usize, extern "C" fn() -> u64>(main) }()) }
+pub fn enter(main: usize) -> W { W(unsafe { std::mem::transmute::<usize, extern "C" fn() -> u64>(main) }()) }
 
 // A program's stack and its roots together stay under 75 MB, however deep it calls.
 const SEG_STACK: usize = 56 << 20;
