@@ -13,7 +13,7 @@
   (if (%lt i (case (%load a 2) ((array) (%load a 5)) ((typed) (ty-check-len a)) (else (to-length (js-get a (quote length))))))
       (begin (two-put! st a (%add i 1)) (array-iter-item a i kind))
       (begin (two-put! st (quote ()) i) DONE)))
-(define (array-iter-item a i kind) (cond ((%eq? kind (quote keys)) i) ((%eq? kind (quote entries)) (mkarray (list i (js-get a i)))) (else (let ((v (dense-peek a i))) (if (%eq? v HOLE) (js-get a i) v)))))
+(define (array-iter-item a i kind) (cond ((%eq? kind (quote keys)) (whole-num i)) ((%eq? kind (quote entries)) (mkarray (list (whole-num i) (js-get a i)))) (else (let ((v (dense-peek a i))) (if (%eq? v HOLE) (js-get a i) v)))))
 (define (array-iterator-in r a kind) (-> (Realm JSObject sym) JSObject) (mkobj (%load r (R-ARRAYITERP)) (quote arrayiter) (ArrState a 0 kind)))
 (define (array-iterator a kind) (array-iterator-in (cur-realm) a kind))
 (define (make-array-values r) (-> (Realm) JSObject) (native (quote values) 0 (fn (this args nt) (array-iterator-in r (to-object this) (quote values)))))
