@@ -219,7 +219,7 @@
 (define (this-put e this-in this) (-> (Env (or nil (-> (JSValue) JSValue)) JSValue) int)
   (if (%null? this-in) 0 (begin (env-start e A-THIS (if (obj? this) this (this-in this))) 0)))
 (define (self-fn cb) (-> (SelfCell) JSObject) (match cb ((SelfCell f _) (if (%null? f) (throw-type (quote not-callable)) f))))
-(define (returned r) (-> (Completion) JSValue) (if (ret? r) (%cdr r) (quote ())))
+(define (returned r) (-> (Completion) JSValue) (if (pair? r) (%cdr r) (quote ())))
 (define (cfn-fin gen kind frm run)
   (if gen
       (let ((slot (if (%eq? kind (quote agen)) (R-AGENP) (R-GENP))))
