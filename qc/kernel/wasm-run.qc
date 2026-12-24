@@ -149,7 +149,7 @@
       (if (%eq? code no-loop) (run env)
           (let ((r (int-or-0 (code (home-in env) NIL NIL NIL NIL NIL NIL NIL)))) (if (%lt r 0) (if late r (tail-go (home-in env))) ((%load t r) env)))))))
 (data (Knot (made knot-new)) (Knot (act Act)))
-(define (knot-new) (-> () Knot) (let ((k (%alloc 1))) (begin (%store k 0 (fn (env) NIL)) k)))
+(define (knot-new) (-> () Knot) (make-block (fn (env) NIL)))
 (define (loop-act hot ts ss h next outs) (-> (Hot WTypes (seq WStmt) Make Act (seq Act)) Act)
   (let* ((k (knot-new)) (run (fn (env) ((%load k 0) env))))
     (match h

@@ -1,6 +1,6 @@
 (define (in-segment go)
-  (let ((got (%alloc 1)))
-    (begin (%store got 0 "") (%seg-bind (quote ()) (fn (u) (begin (%store got 0 (go)) (%cons OK 0)))) (%load got 0))))
+  (let ((got (make-block "")))
+    (begin (%seg-bind (quote ()) (fn (u) (begin (%store got 0 (go)) (%cons OK 0)))) (%load got 0))))
 (define WASM-USAGE "[--no-jit] [--dir=HOST[::GUEST]]... [--env=NAME[=VALUE]]... FILE.wasm|FILE.wat|FILE.wast [ARGS...]")
 (define (wasm-args policy parse argv)
   (let ((g (granted argv (quote ()) (quote ()))))
