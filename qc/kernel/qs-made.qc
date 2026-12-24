@@ -1,0 +1,8 @@
+(define (col-of f go) (-> (Graph (-> (Ins) int)) NumList) (InNumList (let ((t (arr (n-ins f) 0))) (begin (each-int (fn (v) (begin (%store t v (go (ins f v))) 0)) 0 (n-ins f)) t))))
+(define (func-of f) (-> (Graph) Func)
+  (let* ((n (n-ins f)) (nb (n-blocks f)) (vs (range 0 n)) (bs (range 0 nb)))
+    (Func (InSyms (block-from (map (fn (v) (i-op (ins f v))) vs))) (col-of f i-cc) (col-of f i-size) (col-of f i-way) (col-of f i-a) (col-of f i-b) (col-of f i-c) (col-of f i-imm) (InRows (block-from (map (fn (v) (i-args (ins f v))) vs))) (col-of f i-loc)
+      (InRows (block-from (map (fn (b) (params-at f b)) bs))) (InRows (block-from (map (fn (b) (body-at f b)) bs))) (InEdgeRows (block-from (map (fn (b) (succ-at f b)) bs))) (InNumList (block-from (map (fn (b) (cold-of f b)) bs)))
+      (order-of f) (InNumList (block-from (map (fn (b) (place-at f b)) bs))) (InNumList (block-from (map (fn (v) (vec-at (f-reads f) v)) vs))) (%load (f-lists f) PINS-OF) (conv-of f) n nb)))
+(define (unit-code fs names state) (-> ((seq (seq int)) (seq (seq int)) int) (seq Joined))
+  (let ((gs (InGraphs (block-from (map (fn (ws) (simplify! (read-graph ws) state)) fs))))) (begin (spare! gs names) (map (fn (k) (code-of (func-of (%load gs k)) state)) (range 0 (%len gs))))))
