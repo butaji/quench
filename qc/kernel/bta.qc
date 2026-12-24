@@ -460,7 +460,7 @@
 (define (maker-ref? fx f) (if (%eq? (%car f) (quote V)) (let ((e (%load (%load fx INITN) (cadr f)))) (if (%eq? (%kind e) (quote list)) (if (%eq? (%car e) (quote L)) (maker? fx (cadr e)) 0) 0)) 0))
 (define (leaf-kids fx ts acc) (if (%null? ts) acc (leaf-kids fx (%cdr ts) (leaf-scan fx (%car ts) acc))))
 (define (body-for fx l g as)
-  (if (fits-sig? fx g (home-sig fx l as) l) l
+  (if (if (extern-top? fx l) (equal? g (home-sig fx l as)) (fits-sig? fx g (home-sig fx l as) l)) l
       (let ((hit (keep (fn (e) (fits-sig? fx g (%car e) (%cdr e))) (%load (%load fx COPIES) l))))
         (cond ((pair? hit) (%cdr (%car hit)))
               ((if (if (%eq (per-site? fx l) 1) #t (%lt (same-world g (%load (%load fx COPIES) l)) MAX-COPIES)) (%eq (room? fx l) 1) #f) (new-copy fx l l g g))
