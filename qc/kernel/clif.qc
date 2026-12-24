@@ -156,13 +156,13 @@
     (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) p (HDR-MARK-BYTE)))
              (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) v (HDR-MARK-BYTE))) (fn () (k! 0)) (fn () (log! cx (bit-or cx at (k! (LOG-SLOT)))))))
              (fn () (k! 0))))))
-;; A log longer than the young room (one slot written over and over) starts again, and the next collection is a full one, which needs no log.
+;; A log longer than the young room (one slot written over and over) ends: the next collection is a full one, which needs no more of it.
 (define (log! cx w)
   (let* ((log (state-word cx (S-LOG))) (next (vl cx (list (quote iadd) log (k! (WORD-BYTES))))) (marks (payload cx (state-word cx (S-MARKS)))))
     (begin (emit! cx (list (quote store) (TRUSTED) w log 0))
            (state-set! cx (S-LOG) next)
            (branch-word cx (vl cx (list (quote icmp) (quote ule) (vl cx (list (quote isub) next marks)) (payload cx (state-word cx (S-BUDGET))))) (fn () (k! 0))
-             (fn () (begin (state-set! cx (S-MINORS) (k! (tag-word (TAG-INT)))) (state-set! cx (S-LOG) (vl cx (list (quote iadd) marks (k! (WORD-BYTES))))) (k! 0)))))))
+             (fn () (begin (state-set! cx (S-MINORS) (k! (tag-word (TAG-INT)))) (k! 0)))))))
 (define (state-set! cx i w) (emit! cx (list (quote store) (TRUSTED) w (list (quote %stt)) (%mul 8 i))))
 (define (host-body cx name) (fn (ps a b c) (begin (top-out! cx) (vl cx (app (list (quote call) (quote (system (i64) (i64))) name) ps)))))
 (define (top-out! cx) (emit! cx (list (quote store) (TRUSTED) (vl cx (list (quote bor) (vl cx (list (quote get_pinned_reg))) (k! (tag-word (TAG-INT))))) (list (quote %stt)) (%mul 8 (S-REGS-TOP)))))
