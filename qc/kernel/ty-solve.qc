@@ -137,7 +137,7 @@
 (define (fits-but? l ns) (-> (Type (seq Term)) truth)
   (match l ((Const _ v) (if (%eq (lit-mask v) 4) (not (mem? v ns)) #f)) ((But _ ms) (all? (fn (n) (mem? n ms)) ns)) (else #f)))
 (define (fits-below? l u) (-> (Type Type) truth)
-  (match u ((Below _ a n) (match l ((Below _ b m) (if (%le a b) (%le m n) #f)) ((Const _ v) (takes-lit? u v)) (else #f))) (else (open-of? u 1))))
+  (match u ((Below _ a n) (match l ((Below _ b m) (if (%le a b) (%le m n) #f)) ((Const _ v) (takes-lit? u v)) (else #f))) ((Const _ w) (match l ((Below _ b m) (if (%eq m (%add b 1)) (same-lit? b w) #f)) (else #f))) (else (open-of? u 1))))
 (define (takes-lit? t v) (-> (Type Term) truth)
   (match t ((Const _ w) (same-lit? v w)) ((Below _ a n) (if (int? v) (if (%le a v) (%lt v n) #f) #f)) ((But _ ns) (if (%eq (lit-mask v) 4) (not (mem? v ns)) #f)) (else (open-of? t (lit-mask v)))))
 (define (same-record? l u) (-> (Type Type) truth)
