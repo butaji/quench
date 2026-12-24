@@ -500,7 +500,7 @@
       ((origins) (each (fn (row) (say (list (%sys-show row) (nl)))) (all-kids (p1-jones step lang file args))))
       ((reasons) (say-parts (p1-jones step lang file args)))
       ((units-reasons) (say-parts (image-apply step (jones-tool (quote units-reasons)) (%sys-parse (read-text file)) 7)))
-      ((again rewrites) (show-data (let ((made (if (%eq? lang (quote qc)) (one-in (read-text file)) (residual-term (compiled lang file 7))))) (list made (mix-run step (list made (quote ())) 9)))))
+      ((again rewrites rested) (show-data (let ((made (if (%eq? lang (quote qc)) (one-in (read-text file)) (residual-term (compiled lang file 7))))) (list made (mix-run step (list made (quote ())) 9)))))
       ((why) (show-data (mix-value file (quote why) 7)))
       ((call-costs) (show-data (mix-value file (quote costs) 7)))
       ((residual) (show-data (residual-term (compiled lang file 7))))
