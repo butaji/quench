@@ -198,6 +198,7 @@
       (quote (fn (x) (let ((b (%alloc 2))) (let ((d (%store b 0 (%cons x x)))) (let ((g (fn (c) (if (%load c 0) 1 2)))) (%add (g b) (g b))))))) "(call call (g b))")
     (call-answer-law (quote jones-call-keeps-the-word) (quote (fn (x) (let ((b (%alloc 2))) (let ((d (%store b 0 x))) (let ((g (fn (n) (if (%lt n 1) (%store b 1 n) (g (%sub n 1)))))) (let ((q (g x))) (%load b 0))))))) "(read again (%load b 0))")
     (call-answer-law (quote jones-call-ends-the-word) (quote (fn (x) (let ((b (%alloc 2))) (let ((d (%store b 0 x))) (let ((g (fn (n) (if (%lt n 1) (%store b 0 n) (g (%sub n 1)))))) (let ((q (g x))) (%load b 0))))))) "(read-effect 1)")
+    (call-answer-law (quote jones-written-after-the-closure) (quote (fn (x) (let ((b (%alloc 2))) (let ((d (%store b 0 (%cons x x)))) (let ((g (fn (n) (if (%eq? (%kind (%load b 0)) (quote ptr)) 1 2)))) (let ((e (%store b 0 x))) (g x))))))) "(test-input 1)")
     (call-answer-law (quote jones-both-answers-of-a-call)
       (quote (fn (x) (let ((g (fn (l) (if (%eq? (%kind l) (quote list)) (quote a) (quote b))))) (if (%eq? (g x) (quote a)) 1 2)))) "(test-both 2)")
     (reason-probe (quote jones-read-then-test)
