@@ -134,7 +134,6 @@
   (let* ((w (%car (sn-test known s env (cadr t)))) (yes (vr-under after (%car w))) (no (vr-under after (%cdr w))))
     (cond ((%null? (%car w)) (in no (cadddr t))) ((%null? (%cdr w)) (in yes (caddr t)))
           (else (list (quote if) (in env (cadr t)) (in yes (caddr t)) (in no (cadddr t)))))))
-;; An argument whose ends have different kinds: every end makes the call itself, so each one reaches the copy for its kind.
 (define (vr-mixed? known s env e)
   (let ((n (kp-ends e))) (if (if (%lt 1 n) (%lt n 5) #f) (%eq (vr-single (%car (%car (sn-walk known s env e)))) KP-ANY) #f)))
 (define (vr-parts? known s f part env l)
