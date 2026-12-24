@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The one way to push to v2-experimental: bash push.sh, in your worktree, everything committed (see CLAUDE.md).
+# The one way to push to v2-experimental: bash push.sh, in your worktree, everything committed (see AGENTS.md).
 # It merges the tip, runs the push check on the merged tree and pushes only after a "check: PASS".
 # When commits land after that check, the joined tree is pushed once it builds and types, and the check then
 # runs on the pushed tip.
