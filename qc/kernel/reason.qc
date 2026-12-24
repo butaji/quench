@@ -120,8 +120,10 @@
 (define (told-to f as fs) (-> (Judged (seq data) (seq Fact)) Reason) (changes f)
   (match f ((Judged ps _ old stays _ _)
     (let ((new (joined old (on-path (passed ps as fs)))))
-      (begin (if (%lt (weight (facts-of old) (if (alive? old) 1 0)) (weight (facts-of new) 1)) (begin (%store f 2 new) (%store f 4 #t)) 0) stays)))))
-(define (weight fs n) (-> ((seq Fact) int) int) (if (%null? fs) n (weight (%cdr fs) (%add n (if (held? (%car fs)) 3 1)))))
+      (begin (if (if (alive? old) (same-facts? (facts-of old) (facts-of new)) #f) 0 (begin (%store f 2 new) (%store f 4 #t))) stays)))))
+(define (same-facts? a b) (-> ((seq Fact) (seq Fact)) truth)
+  (cond ((%eq? a b) #t) ((%null? a) #f) ((%null? b) #f)
+        ((%eq? (%car a) (%car b)) (same-facts? (%cdr a) (%cdr b))) (else #f)))
 (define (starts-as? s c) (-> (sym int) truth) (if (%lt 0 (%byte-len s)) (%eq (%symbyte s 0) c) #f))
 ;; What the caller knows about its arguments, said about the parameters. An answer about a name the callee can't see stays behind.
 (define (passed ps as fs) (-> (data (seq data) (seq Fact)) (seq Fact))
