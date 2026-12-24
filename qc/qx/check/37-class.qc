@@ -12,6 +12,8 @@
         (CkAloneWrong (quote same-block-nil.qc) "two empty places were taken for the same block")
         (CkAlone (quote opened-type.qc))
         (CkAloneWrong (quote opened-type-wrong.qc) "an opened body kept a written type that its value does not have")
+        (CkAlone (quote handed-type.qc))
+        (CkAloneWrong (quote handed-type-wrong.qc) "a function handed on inside a pair kept an answer type that one of its ways does not have")
         (CkAlone (quote arrow.qc))
         (CkAlone (quote sig.qc))
         (CkAlone (quote table.qc))
