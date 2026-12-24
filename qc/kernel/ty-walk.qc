@@ -217,7 +217,10 @@
 (define (first-of es) (-> ((seq Expr)) Expr) (if (%null? es) (Lit 0) (%car es)))
 (define (second es) (-> ((seq Expr)) Expr) (if (%null? es) (Lit 0) (let ((r (%cdr es))) (if (%null? r) (Lit 0) (%car r)))))
 (define (row-type! st e op ts es env) (-> (State Expr sym (seq Type) (seq Expr) Env) Type)
-  (let ((e2 (tab-get (%load st S-OPS) op))) (if (pair? e2) (match (%cdr e2) ((OpRow needs gives) (begin (needs-met! st e op ts needs 0) (if (if (pair? ts) (%eq? gives (quote same)) #f) (%car ts) (result-of! st gives es env))))) (never! st))))
+  (let ((e2 (tab-get (%load st S-OPS) op))) (if (pair? e2) (match (%cdr e2) ((OpRow needs gives) (begin (needs-met! st e op ts needs 0) (case gives
+      ((same) (if (pair? ts) (%car ts) (never! st)))
+      ((second) (if (if (pair? ts) (pair? (%cdr ts)) #f) (%car (%cdr ts)) (never! st)))
+      (else (result-of! st gives es env)))))) (never! st))))
 (define (known-index st e env) (-> (State Expr Env) int) (let ((i (index-in st e env 9))) (if (pair? i) (%car i) (%sub -1 (least-index st e env)))))
 (define (least-index st e env) (-> (State Expr Env) int)
   (match e ((Op op es) (if (if (%eq? op (quote %add)) (pair? es) #f) (let ((i (index-in st (%car es) env 9))) (if (pair? i) (if (%lt 0 (%car i)) (%car i) 0) 0)) 0)) (else 0)))
