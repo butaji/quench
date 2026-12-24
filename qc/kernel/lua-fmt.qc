@@ -104,7 +104,6 @@
           ((flag? sp 45) (tpad-end (tcat head body) w " "))
           ((if zero-ok (flag? sp 48) #f) (tcat head (tpad-start body (- w (tlen head)) "0")))
           (else (tpad-start (tcat head body) w " ")))))
-(define (lower-code c) (if (upper-letter? c) (+ c 32) c))
 (define (upper-letter? c) (in-range? c 65 90))
 (define (render-quoted xs i this)
   (let ((v (nth xs i)))

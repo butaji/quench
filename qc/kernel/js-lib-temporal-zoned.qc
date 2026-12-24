@@ -46,7 +46,7 @@
       (let ((t (tz-target zone))) (if (if (%eq? t "Etc/UTC") #t (%eq? t "Etc/GMT")) (quote UTC) t))))
 (define (zone-name s) (-> (sym) sym)
   (cond ((zdt-offset-str? s) (offset-text (iso-offset-ns s)))
-        ((%eq? (tz-lower s) (quote utc)) (quote UTC))
+        ((%eq? (tlower s) (quote utc)) (quote UTC))
         (else (let ((c (tz-canon s))) (if (%null? c) (throw-range (quote invalid-timezone)) c)))))
 (define (zdt-tz-offset off)
   (match off ((NoOffset) (throw-range (quote invalid-timezone))) ((Zulu) (quote UTC))
