@@ -47,7 +47,9 @@
 (data (Link state) (Link (live bool)))
 (data Act (Act (callee JSObject act-callee) (count int) (a JSValue) (b JSValue) (c JSValue) (more (seq JSValue)) (caller (or JSObject Sentinel) act-caller) (up (or Act nil) act-up)))
 (data LayoutSeen (LayoutSeen (obj JSObject) (proto any) (shape Shape) (keys any) (used int)))
-(data IterHeld (IterHeld (words (seq (pair Entry any))) (layouts (seq LayoutSeen)) (arr JSObject) (str JSObject) (map JSObject) (set JSObject)))
+(cells SEEN-OBJ SEEN-KEY SEEN-SHAPE SEEN-SLOT SEEN-RAW SEEN-WORD)
+(data (PropSeen state) (PropSeen (obj JSObject) (key JSKey) (shape (or Shape nil)) (slot int) (raw any) (word any)))
+(data IterHeld (IterHeld (words (seq PropSeen)) (layouts (seq LayoutSeen)) (arr JSObject) (str JSObject) (map JSObject) (set JSObject)))
 (data GlobalBindings (GlobalBindings (lex (or LexTable nil) bindings-lex) (dict Dict bindings-dict)))
 (data (Realm state) (Realm
   (global (class object)) (bindings GlobalBindings realm-bindings) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (iters (or IterHeld nil))
