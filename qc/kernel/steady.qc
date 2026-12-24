@@ -42,7 +42,7 @@
 (define (sd-divides? t)
   (if (pair? t) (if (case (%car t) ((%rem %div) #t) (else #f)) (let ((k (nth t 2))) (if (%eq? (%kind k) (quote int)) (if (%lt 0 k) (quiet? (nth t 1)) #f) #f)) #f) #f))
 (define (sd-shape? t) (if (if (pair? t) (%eq? (%car t) (quote %eq)) #f) (if (sd-where? (nth t 1)) (sd-atom? (nth t 2)) #f) #f))
-(define (sd-where? a) (if (if (pair? a) (%eq? (%car a) (quote %addr)) #f) (let ((b (nth a 1))) (if (sd-head? b) (quiet? (nth b 1)) (sd-atom? b))) #f))
+(define (sd-where? a) (if (if (pair? a) (%eq? (%car a) (quote %addr)) #f) (let ((b (nth a 1))) (cond ((sd-head? b) (quiet? (nth b 1))) ((sd-atom? b) #t) (else (if (reads-slot? (%car b)) (all? quiet? (%cdr b)) #f)))) #f))
 (define (sd-itself? x c) (if (if (pair? c) (%eq? (%car c) (quote %eq?)) #f) (%eq? (nth c 2) x) #f))
 (define (sd-yes x f c) (if (if (sd-quiet? c) (not (sd-itself? x c)) #f) (sd-true x f c) (sd-worn f)))
 (define (sd-otherwise x f c) (if (sd-quiet? c) (sd-read x f c) (sd-worn f)))
