@@ -520,7 +520,7 @@
             (list (quote let) (list (list x e)) (tidy-let (%cdr bs) body))))))
 (define (atom? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote quote)) 1))
 (define (occ x t) (occ-in x t 0))
-(define (occ-in x t n)
+(define (occ-in x t n) (-> (any any int) int)
   (cond ((pair? t)
          (let ((h (%car t)))
            (cond ((sym? h) (cond ((%eq? h (quote quote)) n) ((%eq? h x) (occ-in x (%cdr t) (%add n 1))) (else (occ-in x (%cdr t) n))))

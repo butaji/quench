@@ -52,7 +52,7 @@
       (let ((c (caddr b))) (if (if (%null? (cadr b)) (pair? c) #f) (all-atoms? c) 0)) 0))
 (define (all-atoms? xs) (if (pair? xs) (if (atom? (%car xs)) (all-atoms? (%cdr xs)) 0) 1))
 (define (table-room t) (%shr (cells-in t 0) 3))
-(define (cells-in t n)
+(define (cells-in t n) (-> (any int) int)
   (if (pair? t) (let ((x (%car t)) (m (%add n 1))) (cells-in (%cdr t) (if (pair? x) (cells-in x m) m))) n))
 (define (uses st x) (hm-or (%load st R-CENSUS) x 0))
 (define (simp-pass st t) (begin (ask! st (list (quote simp) (table-room t))) (tally! st t 1) (simp st t)))

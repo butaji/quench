@@ -3,7 +3,7 @@
 (define (applied f as) (if (pair? f) (%cons f as) (call-of f as)))
 (define (same-atom? a b) (if (sym? a) (%eq? a b) (if (flt? a) (if (flt? b) (%eq (%fbits a) (%fbits b)) 0) (if (flt? b) 0 (%eq? a b)))))
 (define (kept-let t u) (if (same-parts? t u 3) t u))
-(define (same-parts? a b d)
+(define (same-parts? a b d) (-> (any any int) truth)
   (cond ((not (pair? a)) (if (same-atom? a b) #t #f)) ((%eq? a b) #t) ((%eq d 0) #f) ((not (pair? b)) #f)
         ((sym? (%car a)) (if (%eq? (%car a) (%car b)) (same-parts? (%cdr a) (%cdr b) d) #f))
         ((same-parts? (%car a) (%car b) (%sub d 1)) (same-parts? (%cdr a) (%cdr b) d)) (else #f)))
