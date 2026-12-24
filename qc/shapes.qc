@@ -192,7 +192,7 @@
  (type unitparts (pair (block (rest ratom)) (block (rest (block val int))))) (takes named-parts ratoms valcells) (gives named-parts unitparts) (takes zip-cells _ ints skelcells unitparts _)
  (type skelcells (seq skelcell)) (gives skel-known skelv) (gives rebuild val) (takes rebuild _ skelv unitparts _) (gives rebuild-cell (block val int)) (takes rebuild-cell _ skelcell unitparts _)
  (gives zip-cells env) (gives env-of env) (gives init-env env) (gives dyns vals) (gives static sval) (gives cval any) (takes sop-eq val val) (takes like-cell? _ _)
- (type fval (pair (lits F) (pair int (pair env (pair int nil))))) (takes pick fval tgts trie) (takes captured _ fval lament) (gives lift-fn sym) (takes note-lift _ fval lament vals) (takes extern? _ fval vals)
+ (type fval (pair (lits F) (pair int (pair env (pair int nil))))) (takes pick lament tgts trie) (takes captured _ fval lament) (gives lift-fn sym) (takes note-lift _ lament lament vals) (takes extern? _ fval vals)
  (type trie (or nil lament (pair trie trie))) (takes entry int trie) (gives lift ratom) (gives lift-part ratom) (gives named ratom) (takes named _ ratom) (gives lift-pair ratom) (takes lift-pair _ ratom ratom)
  (gives lift-all (seq ratom)) (gives emit (pair (lits R) (pair sym nil))) (gives variant (pair (lits R) (pair sym nil))) (gives named-const sym) (gives const-name nameval) (gives key-name sym) (gives fresh sym)
  (gives num->sym sym) (gives lift-const ratom) (gives const-term ratom) (gives rebuild-all vals) (gives float-name nameval) (gives pair-name nameval) (gives quote-name nameval) (gives fault val) (gives pick lament)
