@@ -52,7 +52,7 @@
  (type nbstate (pair rnames (pair nameset (pair nbslots nil)))) (type namelams (or nil (block int (seq (pair sym rlam))) (pair namelams namelams)))
  (type namesyms2 (or nil (block int (seq (pair rname rname))) (pair namesyms2 namesyms2))) (type rdstep (or nil (pair int int))) (type rdsteps (seq rdstep)) (type rdenv (or nil (block int (seq (pair sym rterm))) (pair rdenv rdenv)))
  (type rdcall (pair rdenv rterms)) (type rdparam (pair sym rdstep)) (type rdloop (pair sym (pair int (seq rdparam)))) (type rdfns (or nil (block int (seq (pair sym rlam))) (pair rdfns rdfns)))
- (type nameset (or nil (block int (seq (pair sym int))) (pair nameset nameset))) (takes once-named sxb rterm) (gives once-named rterm) (takes names-bound rterm) (gives names-bound names)
+ (type origins (or nil (block int (seq (pair sym sym))) (pair origins origins))) (type nameset (or nil (block int (seq (pair sym int))) (pair nameset nameset))) (takes once-named sxb rterm) (gives once-named rterm) (takes names-bound rterm) (gives names-bound names)
  (takes named-twice rterm) (takes named-again nameroom rterm nameset) (gives named-again nameset) (gives named-twice nameset) (takes renewed sxb nameset namesyms2 rterm) (takes once-called refsyms rterm) (type refsyms (or nil (block int (seq (pair rname sym))) (pair refsyms refsyms))) (gives once-called rterm) (gives renewed rterm) (takes sn-from (or nil snfact) rterm) (gives sn-from rterm)
  (takes sn-cut snfacts rterm) (gives sn-cut (or nil snfact))
   (type trcut (pair sym (pair rname (pair names (pair rterm nil))))) (type trcuts (seq trcut)) (type trgot (pair rterm trcuts))

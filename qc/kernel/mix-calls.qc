@@ -18,6 +18,7 @@
     ((bta-extern) (bta-extern a (call-names b)))
     ((again) (finished-again a))
     ((rewrites) (rewrites-left a))
+    ((choices) (choices-of a))
     ((costs) (mix-costs a (call-givens b)))
     ((why) (list (mix a (call-givens b)) (mix-why a (call-givens b))))
     ((agree-ranged) (map (fn (p) (if (ag-ranged? (kid p 1) (kid p 2)) 1 0)) (all-kids a)))
