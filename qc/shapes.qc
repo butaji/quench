@@ -494,7 +494,7 @@
  (takes us-filled rnode rterm) (gives us-filled rterm) (takes us-twice rnode) (gives us-twice (pair rnode rnode)) (takes us-plug usrest rterm) (gives us-plug rterm) (takes us-chosen rterm rterm rterm)
  (gives us-chosen rterm) (takes us-cold-plug usrest rterm) (gives us-cold-plug rterm) (takes us-light? usrest) (takes us-cold sxb ownnames rterm usrest rbinds) (gives us-cold uspair)
  (takes us-go sxb usloop rterm usrest rbinds) (gives us-go uspair) (takes us-call sxb usloop rterms rterms rbinds) (gives us-call uspair)
- (takes us-let sxb usloop sym rterm rterm usrest rbinds) (gives us-let uspair) (takes us-named sxb usrest rterm) (gives us-named rterm) (takes us-worded sxb usrest sym rterms rterms) (gives us-worded rterm)
+ (takes us-let sxb usloop sym rterm rterm usrest rbinds) (gives us-let uspair) (takes us-named sxb usrest rterm) (gives us-named rterm) (takes us-fetched sxb usrest rload) (gives us-fetched rterm) (takes us-worded sxb usrest sym rterms rterms) (gives us-worded rterm)
  (takes us-if sxb usloop rterm rterm rterm usrest rbinds) (gives us-if uspair) (takes us-arms sxb usloop rterm rterm usrest rbinds (-> (rterm rterm rbinds) uspair)) (gives us-arms uspair)
   (takes us-both sxb usloop rterm rterm usrest rbinds truth truth (-> (rterm rterm rbinds) uspair)) (gives us-both uspair)
  (takes us-branch sxb usloop rterm usrest rbinds truth) (gives us-branch uspair) (takes us-leaf sxb usloop rterm usrest rbinds) (gives us-leaf uspair) (takes us-open? ownnames rterm) (takes usual sxb sym rlam)
