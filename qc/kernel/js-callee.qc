@@ -10,7 +10,7 @@
 (define NO-SELF (self-cell))
 (define (instance-new) (-> () Instance) (let ((b (%alloc 3))) (begin (%store b 0 1) (%store b 1 (quote ())) (%store b 2 (quote ())) (heap-weak! b) b)))
 (define (noted-hot heat hot cold size) (-> (Heat Hot Routine int) Warm) (changes heat)
-  (let ((w (warm-new cold (fn (a b c) (asked-unit heat hot)) size heat))) (begin (hots-put heat (%cons hot (hots-in heat))) (armed w (noting heat hot w)))))
+  (let ((w (warm-new cold (fn-asked heat hot) size heat))) (begin (hots-put heat (%cons hot (hots-in heat))) (armed w (noting heat hot w)))))
 (define (noting heat hot w) (-> (Heat Hot Warm) Routine) (changes heat) (fills w)
   (fn (env home cb) (begin (instance-put (%load hot 0) env cb) ((ticked heat w (quote ()) (quote ()) (quote ())) env home cb))))
 (define (noted-first hot mk) (-> (Hot Routine) Routine) (fn (env home cb) (begin (instance-put (%load hot 0) env cb) (mk env home cb))))
@@ -18,6 +18,7 @@
   (match cb ((SelfCell f _) (if (%null? f) 0 (begin (%store b 1 f) (%store b 2 (Living env cb)) 0)))))
 (define (instance-made b) (-> (Instance) (or Living nil)) (if (%null? (%load b 1)) (quote ()) (%load b 2)))
 (define (own-tree b) (-> (Written) (or Tree nil)) (match b ((Written text _ _ _ sc types _) (own-node text (eval-goal sc types) FN-WAYS))))
+(define (fn-asked heat hot) (-> (Heat Hot) Asked) (fn (a b c) (asked-unit heat hot)))
 (define (asked-unit heat hot) (-> (Heat Hot) (seq any))
   (match hot
     ((Hot now b)
@@ -87,7 +88,7 @@
           ((Written text kind home name sc _ met)
            (match st
              ((Learnt ns left found)
-              (let ((in (node-met (Look heat sc env (%cons text path)) t (Learnt met (less-nodes t left) (quote ())))) (who (block-at-held heat f)))
+              (let ((in (node-met (Look heat sc env (%cons text path)) t (Learnt met (less-nodes t left) (quote ())))) (who (begin (opened-too heat (%byte-len text)) (block-at-held heat f))))
                 (match (%cdr in)
                   ((Learnt _ more inner)
                    (%cons (callee-node (list (quote str) who (block-at-held heat env) (block-at-held heat self)) (fn-parts (%car in) kind home name sc))
@@ -106,8 +107,8 @@
       ((fn-shell (name-of (kid t 4)) (name-of (kid t 5)) (kids t 6) (kid t 7) (flag? (kid t 8)) (sym-or-none (kid t 9)) (opened-sc (int-of-kid t 1) sc)) (quote ()))))
 (define (no-routine env home cb) (-> (Env (or JSObject nil) SelfCell) JSFn) no-code)
 (define (callee-at t) (-> (Tree) (or Callee nil)) (if (%null? t) t (Callee (HeldAt (int-of-kid t 1)) (int-of-kid t 2) (int-of-kid t 3))))
-(define (caller-of u run) (-> ((or Callee nil) Routine) Caller)
-  (if (%null? u) call-direct
+(define (caller-of far u run) (-> (Truth (or Callee nil) Routine) Caller)
+  (if (%null? u) (fn (f this n a b c more) (call-by far f this n a b c more))
       (match u ((Callee who env self)
         (fn (f this n a b c more)
           (if (at? (%addr f) who) ((run (%block-at EMPTY-ENV env) (quote ()) (%block-at NO-SELF self)) this n a b c more (quote ())) (call-apart f this n a b c more)))))))
