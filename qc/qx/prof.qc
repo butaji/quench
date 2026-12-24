@@ -92,7 +92,7 @@
       (let* ((l (%car ls)) (rest (%cdr ls)))
         (cond ((starts? "fn=(" l) (cg-walk rest (cg-named l 4 m seen) (dec l 4 0) cfn incall pos m base))
               ((starts? "cfn=(" l) (cg-walk rest (cg-named l 5 m seen) fn (dec l 5 0) incall pos m base))
-              ((starts? "calls=" l) (cg-walk rest (cg-called seen cfn (dec l 6 0)) fn cfn (cg-pos (%slice l (+ 1 (%find l " " 0)) (%byte-len l)) pos) pos m base))
+              ((starts? "calls=" l) (cg-walk rest (cg-called seen cfn (dec l 6 0)) fn cfn (cg-pos (%slice l (+ 1 (%find l " " 6)) (%byte-len l)) pos) pos m base))
               ((starts? "jump=" l) (cg-walk rest (cg-called seen -1 (dec l 5 0)) fn -1 (cg-pos (%slice l (+ 1 (%find l " " 0)) (%byte-len l)) pos) pos m base))
               ((if (< 0 (%byte-len l)) (cost-line? (%symbyte l 0)) #f)
                (let ((p (cg-pos l pos)))
