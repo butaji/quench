@@ -38,7 +38,7 @@
   (if (pair? ts)
       (match (st-open (env-g env) (%car ts))
         ((SObj xs xi)
-         (begin (each (fn (m) (let ((o (own-mem xs (mem-name m)))) (if (%null? o) 0 (begin (st-must env (mem-type o) (mem-type m)) 0)))) (mems-in ms))
+         (begin (each (fn (m) (let ((o (nm-or-nil xs (mem-name m)))) (if (%null? o) 0 (begin (st-must env (mem-type o) (mem-type m)) 0)))) (mems-in ms))
                 (joined-on env (%cdr ts) (mems-with ms (mems-in xs)) (if (%null? xi) index xi))))
         (else (st-refuse env (cat (list "only plain object types can be joined, not " (st-show (%car ts)))))))
       (SObj ms index)))
@@ -53,7 +53,7 @@
   (fold (fn (m t)
           (match m
             ((TMem kind _ ty opt ro)
-             (let* ((n (member-name m)) (x (st-ty-or env (if (%null? ty) ty (match ty ((TFn a b c _) (TFn a b c 0)) (else ty))))) (old (own-mem t n)))
+             (let* ((n (member-name m)) (x (st-ty-or env (if (%null? ty) ty (match ty ((TFn a b c _) (TFn a b c 0)) (else ty))))) (old (nm-or-nil t n)))
                (case kind
                  ((prop) (nm-put t n (SMem n x opt ro)))
                  ((method call new) (nm-put t n (SMem n (if (%null? old) x (SOver (app (ways-of (mem-type old)) (list x)))) opt (METHOD))))

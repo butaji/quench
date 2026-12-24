@@ -160,7 +160,7 @@
     ((SObj xs xi)
      (let ((whole (all? (fn (p) (match p ((Prop _ _ _ _) #t) (else #f))) props)))
        (cond ((if (%null? ms) (%null? index) #f) (SObj xs xi))
-             ((if (all? (fn (m) (mem-made? env m (own-mem xs (mem-name m)) whole)) (mems-in ms))
+             ((if (all? (fn (m) (mem-made? env m (nm-or-nil xs (mem-name m)) whole)) (mems-in ms))
                   (if (%null? index) #t
                       (match index ((SIdx y _) (if (all? (fn (x) (all-sub? env (mem-read x) y)) (mems-in xs)) (if (%null? xi) whole (match xi ((SIdx x _) (all-sub? env x y)))) #f)))) #f)
               (SObj ms index))
@@ -171,7 +171,7 @@
   (match m
     ((SMem _ y opt _) (if (%null? x) (if whole (%eq opt 1) #f) (match x ((SMem _ xt xopt _) (if (if (%eq xopt 1) (%eq opt 0) #f) #f (all-sub? env xt y))))))))
 (define (want-in ms index n) (-> (MemTree (or nil SIdx) sym) (or nil ST))
-  (let ((m (own-mem ms n))) (if (%null? m) (if (%null? index) index (match index ((SIdx t _) t))) (mem-type m))))
+  (let ((m (nm-or-nil ms n))) (if (%null? m) (if (%null? index) index (match index ((SIdx t _) t))) (mem-type m))))
 (define (st-props env props ms index made) (-> (SEnv (seq Prop) MemTree (or nil SIdx) ST) ST)
   (fold (fn (p made)
           (match made
@@ -267,7 +267,7 @@
 (define (field-slot env t n) (-> (SEnv ST sym) ST)
   (match (st-open (env-g env) t)
     ((SObj ms index)
-     (let ((m (own-mem ms n)) (locked (fn (ro x) (if (< (WRITABLE) ro) (st-refuse env (cat (list "the field " n " is readonly"))) x))))
+     (let ((m (nm-or-nil ms n)) (locked (fn (ro x) (if (< (WRITABLE) ro) (st-refuse env (cat (list "the field " n " is readonly"))) x))))
        (if (%null? m) (if (%null? index) (st-refuse env (cat (list (st-show t) " has no field " n))) (match index ((SIdx x ro) (locked ro x))))
            (match m ((SMem _ x _ ro) (locked ro x))))))
     (else (st-refuse env (cat (list "the field " n " of " (st-show t) " cannot be written"))))))

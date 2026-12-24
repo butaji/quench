@@ -56,7 +56,6 @@
 (define (mems-of ms) (mems-with (quote ()) ms))
 (define (mems-with t ms) (fold (fn (m t) (match m ((SMem n _ _ _) (nm-put t n m)))) t ms))
 (define (mems-map f t) (mems-of (map f (mems-in t))))
-(define (own-mem t n) (nm-get t n (quote ())))
 
 (define (uni ts) (-> ((seq ST)) ST)
   (let ((flat (uni-go (uni-flat ts) (quote ()))))
@@ -121,7 +120,7 @@
     ((SRef q args) (if (library? g q) (let ((env (decl-env g q args))) (map (fn (p) (st-ty env p)) (butlast (joined-types (decl-type g q))))) (quote ())))
     (else (quote ()))))
 (define (library-mem g q args name) (-> (Gl sym (seq ST) sym) (or nil SMem))
-  (own-mem (mems-stated (decl-env g q args) (keep (fn (m) (%eq? (member-name m) name)) (concat-map (fn (t) (match t ((TObj ms) ms) (else (quote ())))) (joined-types (decl-type g q))))) name))
+  (nm-or-nil (mems-stated (decl-env g q args) (keep (fn (m) (%eq? (member-name m) name)) (concat-map (fn (t) (match t ((TObj ms) ms) (else (quote ())))) (joined-types (decl-type g q))))) name))
 (define (decl-type g q) (match (decl-of g q) ((SDecl _ _ _ _ ty) ty)))
 (define (joined-types ty) (-> (Ty) (seq Ty)) (match ty ((TInter ts) ts) (else (list ty))))
 (define (parts g t) (-> (Gl ST) (seq ST)) (let ((o (st-open g t))) (match o ((SUni ts) ts) (else (if (is? o (quote never)) (quote ()) (list o))))))
@@ -142,7 +141,7 @@
 (define (mem-of g t name) (-> (Gl ST sym) (or nil SMem))
   (let ((o (st-open g t)))
     (match o
-      ((SObj mems _) (own-mem mems name))
+      ((SObj mems _) (nm-or-nil mems name))
       ((SRef q args) (let ((own (library-mem g q args name))) (if (%null? own) (first-mem g (parents-of g o) name) own)))
       ((STup items _) (mem-of g (readonly-array (uni items)) name))
       ((SPrim n) (case n ((string) (mem-of g (SRef (quote String) (quote ())) name)) ((number) (mem-of g (SRef (quote Number) (quote ())) name)) (else (quote ()))))
@@ -217,7 +216,7 @@
   (if (if (%eq? (kind-of g a) (quote library)) (any? (fn (m) (%eq (mem-hold m) (METHOD))) ms) #f)
       (all? (fn (m) (match m ((SMem n y opt ro) (let ((x (mem-of g a n))) (if (%null? x) #f (mem-sub? g seen x y opt ro)))))) ms) #f))
 (define (obj-sub? g seen xs xi ms index)
-  (if (all? (fn (m) (match m ((SMem n y opt ro) (let ((x (own-mem xs n))) (if (%null? x) #f (mem-sub? g seen x y opt ro)))))) (mems-in ms))
+  (if (all? (fn (m) (match m ((SMem n y opt ro) (let ((x (nm-or-nil xs n))) (if (%null? x) #f (mem-sub? g seen x y opt ro)))))) (mems-in ms))
       (if (%null? index) #t
           (if (%null? xi) #f
               (match index ((SIdx y ro) (match xi ((SIdx x xro) (if (%null? xs) (mem-sub? g seen (SMem (quote _) x 0 xro) y 0 ro) #f)))))))
@@ -290,7 +289,7 @@
     ((SObj ms index)
      (match (st-open g a)
        ((SObj xs xi)
-        (infer-index g names (fold (fn (m b) (match m ((SMem n y _ _) (let ((x (own-mem xs n))) (if (%null? x) b (infer g names b y (mem-type x))))))) binds (mems-in ms)) index xs xi))
+        (infer-index g names (fold (fn (m b) (match m ((SMem n y _ _) (let ((x (nm-or-nil xs n))) (if (%null? x) b (infer g names b y (mem-type x))))))) binds (mems-in ms)) index xs xi))
        (else binds)))
     (else binds)))
 (define (as-fun g a) (-> (Gl ST) ST) (let ((o (st-open g a))) (match o ((SRef _ _) (let ((m (mem-of g o "()"))) (if (%null? m) o (mem-type m)))) (else o))))
