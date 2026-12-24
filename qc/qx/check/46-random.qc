@@ -82,7 +82,7 @@
           ((not (ran? b)) (list (Bad t (fault-kind got) want got)))
           (else (list (Bad t "prints otherwise" want got))))))
 (define (unnamed s) (cond ((%eq? (%find s "error:quench: " 0) 0) (%slice s 14 (%byte-len s))) ((%eq? (%find s "error:qx: " 0) 0) (%slice s 10 (%byte-len s))) (else s)))
-(define (fault-kind s) (if (%eq? (%find s "killed-" 0) 0) "does not finish" (%slice s 0 (min-int 40 (%byte-len s)))))
+(define (fault-kind s) (if (%eq? (%find s "ran-over-the-job-limit" 0) 0) "does not finish" (%slice s 0 (min-int 40 (%byte-len s)))))
 (define (shrunk judge g b until i) (-> ((-> ((seq Syn)) (seq Bad)) Grammar Bad int int) Bad)
   (let* ((all (cuts g (bad-tree b))) (try (take (drop all i) (TRIES))))
     (if (if (%null? try) #t (< until (%sys-clock))) b

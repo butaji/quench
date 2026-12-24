@@ -86,7 +86,6 @@
     (match (wanting (Ways (fn-table (map (fn (h) (match h ((Home d _ _) d))) homes)) homes (quote ())) copiers (quote ())) ((Wanted w sites)
       (match (taking w (quote ()) nothing-left t (map (fn (f) (Want f 0)) sites)) ((Taken t2 more)
         (placed t2 (twins cx w more (quote ()) (quote ())))))))))
-(define (fn-name d) (-> (FnAt) sym) (match d ((FnAt f _ _) f)))
 (define (homes-in t acc) (-> (data (seq Home)) (seq Home))
   (if (head-is? t (quote let))
       (homes-in (kid t 2) (over (fn (b out) (let ((e (kid b 1))) (if (head-is? e (quote fn)) (over (fn (f more) (%cons (home-of f e) more)) out (one-name (kid b 0))) out))) acc (binds t)))
