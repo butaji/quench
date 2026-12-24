@@ -372,7 +372,8 @@
     ((HasOne n x) (when-field g (mem-sized g m n) x m))))
 (define (mem-sized g m n) (-> (Gl ST sym) (or nil SMem))
   (match m
-    ((STup ts ro) (if (if (%eq? n (quote length)) (not (any? more-of? ts)) #f) (SMem n (SLit (quote number) (%sys-show (len ts))) 0 ro) (mem-of g m n)))
+    ((STup ts ro) (if (if (%eq? n (quote length)) (not (any? more-of? ts)) #f) (SMem n (SLit (quote number) (%sys-show (len ts))) 0 ro)
+       (if (digit? (%symbyte n 0)) (let ((t (nth-type ts n 0))) (if (%null? t) t (SMem n t 0 ro))) (mem-of g m n))))
     (else (mem-of g m n))))
 (define (when-word g w m) (-> (Gl sym ST) (seq ST))
   (let ((k (word-after g m))) (cond ((%eq? k w) (list m)) ((not (%eq? k "?")) (quote ())) ((is? m (quote unknown)) (of-word w)) (else (list m)))))

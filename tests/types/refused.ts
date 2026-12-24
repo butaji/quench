@@ -669,3 +669,16 @@ export const Rf_d = [1][Symbol.iterator]; // refused
 export const Rf_h = () => { class K { #p = 1; q = "a"; m(): number { return this.#p; } } return new K(); }; export const Rf_hq: number = Rf_h().q; export const Rf_hm: number = Rf_h().m(); // refused
 export const Rf_u: Rf_T = "a";
 export const Rf_w = Object.assign({ a: 1 }, { a: "x" }).a + 1; export const Rf_w2: number = Object.assign({ a: 1 }, { a: "x" }).a; // refused
+abstract class Rg_Ab { constructor(readonly tag: string) {} abstract id(): string; } class Rg_Im { constructor(readonly tag: number) {} id(): string { return ""; } }
+type Rg_AC = abstract new (t: string) => Rg_Ab; export const Rg_a1: Rg_AC = Rg_Im; // refused
+export const Rg_a2 = (C: Rg_AC): Rg_Ab => new C("a"); // refused
+export const Rg_a3: new (t: string) => Rg_Ab = Rg_Ab; // refused
+const Rg_args = (...a: [string] | [number, string]): string => a.length === 1 ? a[0] : a[1];
+Rg_args(1); // refused
+Rg_args("a", "b"); // refused
+export const Rg_a4 = (...a: [string] | [number, string]): string => a[0]; // refused
+export const Rg_a5: (a: number) => string = Rg_args; // refused
+export const Rg_a6: (...a: [string] | [number, string]) => string = (a: string): string => a; // refused
+export function Rg_ev(...a: [kind: "n", v: number] | [kind: "s", v: string]): string { return a[0] === "n" ? a[1] : a[1]; } // refused
+type Rg_On = (...a: ["open", number] | ["close"]) => string; export const Rg_on: Rg_On = (...a) => a[1]; // refused
+export class Rg_E { emit(...a: string[]): number[] { return a; } } new Rg_E().emit("a", 1); // refused

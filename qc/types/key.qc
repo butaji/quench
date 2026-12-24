@@ -12,7 +12,8 @@
        (else (opened g (kid-type args 0) left))))
     (else t)))
 (define (kid-type args i) (-> ((seq ST) int) ST) (if (pair? args) (if (%eq i 0) (%car args) (kid-type (%cdr args) (- i 1))) ST-NEVER))
-(define (shown-key? n) (-> (sym) truth) (if (if (%eq? n "()") #t (%eq? n "new()")) #f (if (%eq? n (ITERATOR)) #f (not (forged? n (byte-at n 64 0))))))
+(define (ABSTRACT) "abstract new()")
+(define (shown-key? n) (-> (sym) truth) (if (if (%eq? n "()") #t (if (%eq? n "new()") #t (%eq? n (ABSTRACT)))) #f (if (%eq? n (ITERATOR)) #f (not (forged? n (byte-at n 64 0))))))
 (define (keys-in g o) (-> (Gl ST) ST)
   (match o
     ((SObj ms index) (if (%null? index) (uni (concat-map (fn (m) (if (shown-key? (mem-name m)) (list (SLit (quote string) (mem-name m))) (quote ()))) (mems-in ms))) ST-STR))

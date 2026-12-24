@@ -446,3 +446,10 @@ class Rf_P { x = 0; constructor(p: { x: number }) { Object.assign(this, { x: p.x
 const Rf_i = new Map([["k", 1]])[Symbol.iterator](); const Rf_s = Rf_i.next(); const Rf_e = Rf_i.next();
 const Rf_l = () => { type L = { a: number }; const l: L = { a: 1 }; return l; }; const Rf_k = () => { interface L { b: string } class K { constructor(readonly z: L) {} } return new K({ b: "k" }); };
 sure([Rf_r.a, Rf_o.a, Rf_q.b, Rf_q.c, new Rf_P({ x: 3 }).x, Rf_s.done ? "" : Rf_s.value[0], Rf_e.done, "ab"[Symbol.iterator]().next().value, Rf_l().a, Rf_k().z.b].join(" ") === "2 2 x true 3 k true a 1 k", "Object.assign, iterators taken by hand, types that leave their function");
+abstract class Rg_Ab { constructor(readonly tag: string) {} abstract id(): string; } class Rg_Im extends Rg_Ab { constructor(t: string) { super(t); } id(): string { return "im" + this.tag; } }
+type Rg_AC = abstract new (t: string) => Rg_Ab; const Rg_ac: Rg_AC = Rg_Ab; const Rg_ad: Rg_AC = Rg_Im; const Rg_inst: InstanceType<typeof Rg_Ab> = new Rg_Im("x"); const Rg_reg: (new (t: string) => Rg_Ab)[] = [Rg_Im]; 
+const Rg_args = (...a: [string] | [number, string]): string => a.length === 1 ? a[0] : a[1] + String(a[0]); 
+type Rg_On = (...a: ["open", number] | ["close"]) => string; const Rg_on: Rg_On = (...a) => a[0]; 
+function Rg_ev(...a: [kind: "n", v: number] | [kind: "s", v: string]): number { return a[0] === "n" ? a[1] + 1 : a[1].length; } 
+class Rg_Em { emit(...a: ["x", number] | ["y"]): number { return a.length; } } 
+sure([typeof Rg_ac, typeof Rg_ad, Rg_inst.id(), Rg_reg.map((C) => new C("r").id()).join(), Rg_args("a"), Rg_args(1, "b"), Rg_on("open", 1), Rg_on("close"), Rg_ev("n", 1), Rg_ev("s", "abc"), new Rg_Em().emit("x", 1), new Rg_Em().emit("y")].join(" ") === "function function imx imr a b1 open close 2 3 2 1", "abstract constructor types, a choice of argument lists, rest parameters of methods");

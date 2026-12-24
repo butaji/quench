@@ -58,7 +58,7 @@
 
 (define (made-from env n one) (-> (SEnv sym ST) ST)
   (case n
-    ((InstanceType) (let ((m (mem-of (env-g env) one "new()"))) (if (%null? m) (st-refuse env (cat (list (st-show one) " cannot be called with new"))) (fun-gives env (mem-type m)))))
+    ((InstanceType) (let* ((plain (mem-of (env-g env) one "new()")) (m (if (%null? plain) (mem-of (env-g env) one (ABSTRACT)) plain))) (if (%null? m) (st-refuse env (cat (list (st-show one) " cannot be called with new"))) (fun-gives env (mem-type m)))))
     ((ReturnType) (fun-gives env (as-fun (env-g env) one)))
     ((Parameters) (fun-takes env (as-fun (env-g env) one)))
     ((Awaited) (awaited (env-g env) one))
@@ -93,6 +93,13 @@
 (data GotPars (GotPars (laid (seq SPar))))
 (define (laid env n ways) (-> (SEnv sym (seq ST)) (seq SPar))
   (let ((got (laid-ways n ways))) (if (%null? got) (st-refuse env "a rest parameter that is a choice of tuples is not checked yet") (match got ((GotPars ps) ps)))))
+(define (fun-laid env tps pars ret pred) (-> (SEnv (seq SPat) (seq SPar) ST (or nil SPred)) ST)
+  (let ((ways (rest-ways env pars)))
+    (if (pair? ways) (SOver (map (fn (way) (SFun tps (pars-laid env (map (fn (p) (match p ((SPar n t opt many) (if (%eq many 1) (SPar n way opt many) p)))) pars)) ret pred)) ways))
+        (SFun tps (pars-laid env pars) ret pred))))
+(define (rest-ways env pars) (-> (SEnv (seq SPar)) (seq ST))
+  (concat-map (fn (p) (match p ((SPar n t _ many)
+    (if (%eq many 1) (let ((ways (parts (env-g env) t))) (if (if (all? (fn (w) (match w ((STup _ _) #t) (else #f))) ways) (%null? (laid-ways n ways)) #f) ways (quote ()))) (quote ()))))) pars))
 (define (laid-ways n ways) (-> (sym (seq ST)) (or nil GotPars))
   (let* ((most (long-way ways)) (least (short-way ways (len most))))
     (if (all? (fn (w) (match w ((STup ts _) (same? ts (take most (len ts)))) (else #f))) ways)

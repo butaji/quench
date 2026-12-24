@@ -56,7 +56,11 @@
   (match c
     ((SClass _ _ _ ms _ _ _)
      (let ((own (st-ty env (TObj (concat-map (fn (m) (match m ((MemberDef _ _ _ st _) (if (%eq st 1) (member-stated env c m) (quote ()))) (else (quote ())))) ms)))))
-       (if (pair? (unmade env c)) own (match own ((SObj held index) (SObj (nm-put held "new()" (SMem "new()" (ctor-type env c) 0 (METHOD))) index)) (else own)))))))
+       (match own
+         ((SObj held index)
+          (let* ((made (ctor-type env c)) (all (nm-put held (ABSTRACT) (SMem (ABSTRACT) made 0 (METHOD)))))
+            (SObj (if (pair? (unmade env c)) all (nm-put all "new()" (SMem "new()" made 0 (METHOD)))) index)))
+         (else own))))))
 (define (ctor-type env c) (-> (SEnv SClass) ST)
   (match c
     ((SClass _ super ctor _ tps given _)
@@ -120,6 +124,7 @@
 (define (item-stated env p opt) (-> (SEnv Target int) TItem)
   (match p
     ((PropParam q) (item-stated env (param-inner q) opt))
+    ((Rest q) (match (item-stated env q 0) ((TItem n ty _ _) (TItem n ty 0 1))))
     ((DefaultPat q v) (let ((x (bare-param q))) (if (untyped? x) (TItem (plain-name x) (field-ty env (plain-name x) v) 1 0) (item-stated env q 1))))
     ((Annot q ty o) (if (%null? ty) (item-stated env q o) (match q ((Rest _) (TItem (plain-name q) ty 0 1)) (else (TItem (plain-name q) ty (%or o opt) 0)))))
     (else (st-refuse env (cat (list "the parameter " (plain-name p) " needs a type"))))))

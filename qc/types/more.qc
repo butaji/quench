@@ -59,7 +59,7 @@
   (match (sig-of ps0)
     ((STaken tps _ ps)
      (each (fn (ty) (match ty
-           ((TFn otps ops oret _) (let ((in (tparams-env (tparams-env (scoped (drop-paths env) (decls-in body (names-put ps (quote ()))) (list ps body)) tps (quote ())) otps (item-types ops)))) (match (st-ty in (TFn (quote ()) ops oret 0)) ((SFun _ pars ret pred) (one-way in ps body odd pars ret pred)) (else 0))))
+           ((TFn otps ops oret _) (let ((in (tparams-env (tparams-env (scoped (drop-paths env) (decls-in body (names-put ps (quote ()))) (list ps body)) tps (quote ())) otps (item-types ops)))) (match (st-ty in (TFn (quote ()) ops oret 0)) ((SFun _ pars ret pred) (one-way in ps body odd pars ret pred)) (else (st-refuse env "an overload takes one shape of arguments: state each choice as its own overload")))))
            (else 0))) tys))))
 (define (one-way env ps body odd pars ret pred) (-> (SEnv (seq Target) (seq Stmt) int (seq SPar) ST (or nil SPred)) int)
   (let ((in (more-vars env (way-binds env ps (app (this-said ps (this-taken pars)) (past-this pars))))))
