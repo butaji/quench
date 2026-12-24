@@ -199,7 +199,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
     }
     for w in m.texts(table.payload()) { super::ops::hash(m, w); }
     let mut module = code::Unit::new([print::isa("false")?, print::isa("true")?], SHIMS.map(|(n, f)| (n, f as usize)), keep, mapped);
-    let mut printed = print::print(low.unit, &mut module, &low.syms)?;
+    let mut printed = print::print(low.unit, &mut module)?;
     let linked = module.link(arena, &low.syms)?;
     printed.sort_by_key(|f| linked.addr(f.1));
     let placed = Placed { printed, linked };
