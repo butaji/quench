@@ -29,7 +29,6 @@
                  ((%eq (kp-test st m (caddr t)) (%sub 1 yes)) (kp-when st (kp-when st m (cadr t) 0) (cadddr t) yes))
                  (else m)))
           (else m))))
-(define (if-term? t) (if (pair? t) (%eq? (%car t) (quote if)) #f))
 (define (kp-kind st m e)
   (let ((c (st e)))
     (cond ((pair? c) (%car (sn-static (%car c)))) ((sym? e) (kp-mask m e)) ((not (pair? e)) KP-ANY)
