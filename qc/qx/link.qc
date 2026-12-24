@@ -85,7 +85,7 @@
 (define (unit-names lang) (kid (front-part (unit-front lang) (quote unit)) 0))
 (define (unit-root lang)
   (let* ((u (front-part (unit-front lang) (quote unit))) (entry (list (quote fn) (kid u 0) (kid u 1))))
-    (realize-free (if (%eq? lang (quote guest)) (guest-form "guest." (guest-meaning (unit-front lang) entry) (fn (t) t)) (meaning lang entry)) (words-in (kid u 2)))))
+    (realize-free (if (%eq? lang (quote guest)) (guest-form (guest-meaning (unit-front lang) entry)) (meaning lang entry)) (words-in (kid u 2)))))
 (define (table-maker) (ex-raw (in-roots (FILES (quote mix))) (list (list (quote fn) (quote (in)) (list (quote bta-extern) (list (quote offset-named) (list (quote quote) (forms-in "qc/kernel/layout.qc")) (quote (nth in 0))) (quote (nth in 1)))))))
 (define (unit-table lang)
   (let ((root (unit-root lang)) (names (unit-names lang)))

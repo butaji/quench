@@ -66,7 +66,7 @@
 (define (in-array o i) (if (%lt i (item-count o)) i (trap "out of bounds array access")))
 (define (array-span o i n) (if (span-ok? i n (item-count o)) 0 (trap "out of bounds array access")))
 (define (items-copy to i from j n) (changes to)
-  (if (if (same? to from) (%lt j i) #f) (items-down to i from j (%sub n 1)) (items-up to i from j 0 n)))
+  (if (if (%eq (%addr to) (%addr from)) (%lt j i) #f) (items-down to i from j (%sub n 1)) (items-up to i from j 0 n)))
 (define (items-up to i from j k n) (changes to) (if (%lt k n) (begin (item-put to (%add i k) (item from (%add j k))) (items-up to i from j (%add k 1) n)) 0))
 (define (items-down to i from j k) (changes to) (if (%lt k 0) 0 (begin (item-put to (%add i k) (item from (%add j k))) (items-down to i from j (%sub k 1)))))
 (define (cells-fill b i n v) (changes b) (if (%lt 0 n) (begin (%store b i v) (cells-fill b (%add i 1) (%sub n 1) v)) 0))
