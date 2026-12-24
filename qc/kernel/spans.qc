@@ -218,9 +218,8 @@
 (define (sn-both a b) (if (%null? a) a (sn-after a b)))
 (define (sn-parts st s env op m n f g ways)
   (cond ((%eq? op (quote %kindeq)) (sn-part-told st s env m (kinds-said g) ways)) ((not (%eq? op (quote %eq?))) ways)
-        ((sn-of? m (quote %kind)) (sn-part-told st s env (cadr m) (kinds-said g) ways)) ((sn-of? n (quote %kind)) (sn-part-told st s env (cadr n) (kinds-said f) ways))
-        ((sn-of? m (quote %len)) (sn-size-told st s env (cadr m) g ways)) ((sn-of? n (quote %len)) (sn-size-told st s env (cadr n) f ways)) (else ways)))
-(define (sn-of? t h) (if (pair? t) (%eq? (%car t) h) #f))
+        ((head-is? m (quote %kind)) (sn-part-told st s env (cadr m) (kinds-said g) ways)) ((head-is? n (quote %kind)) (sn-part-told st s env (cadr n) (kinds-said f) ways))
+        ((head-is? m (quote %len)) (sn-size-told st s env (cadr m) g ways)) ((head-is? n (quote %len)) (sn-size-told st s env (cadr n) f ways)) (else ways)))
 (define (sn-part-told st s env x k ways)
   (if (%eq k 0) ways
       (let ((f (%car (sn-walk st s env x)))) (%cons (sn-both (%car ways) (sn-narrowed x (facts-only f k))) (sn-both (%cdr ways) (sn-narrowed x (facts-unless f k)))))))
