@@ -1,6 +1,6 @@
 (define (call-names d) (-> (data) (seq sym)) (if (pair? d) (%cons (%sys-text (%car d)) (call-names (%cdr d))) (quote ())))
-(define (call-givens d) (-> (data) (seq (pair sym (pair data nil))))
-  (if (pair? d) (%cons (list (%sys-text (kid (%car d) 0)) (kid (%car d) 1)) (call-givens (%cdr d))) (quote ())))
+(define (call-givens d) (-> (data) (seq (pair sym (pair data (or nil (pair (lits syntax) nil))))))
+  (if (pair? d) (%cons (%cons (%sys-text (kid (%car d) 0)) (%cons (kid (%car d) 1) (if (%eq? (kid (%car d) 2) (quote syntax)) (quote (syntax)) (quote ())))) (call-givens (%cdr d))) (quote ())))
 (define (mix-call in)
   (let ((a (kid in 1)) (b (kid in 2)))
     (if (pair? a) (mix-by (%sys-text (kid in 0)) a b) (%cons (quote mix-error) (quote "a program was expected")))))
