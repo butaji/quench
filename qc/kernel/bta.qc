@@ -7,7 +7,7 @@
         (begin (if (%eq b LIFTED) (int-at! fx WHY id (%load (%load fx NUMS) CUR)) 0)
                (int-at! fx FL id new) (enq fx (%load (%load (%load fx COLS) ENCL) id))
                (if (%eq b LIFTED) (enq fx id) (if (%eq b NL) (enq fx id) 0)) 1))))
-(define LIFTED 1) (define DIF 2) (define DCALL 4) (define MEMO 8) (define CTX 16) (define DOP 32) (define FORCED 64) (define BLK 128) (define NL 256) (define REC 1024)
+(define LIFTED 1) (define DIF 2) (define DCALL 4) (define MEMO 8) (define CTX 16) (define DOP 32) (define FORCED 64) (define BLK 128) (define NL 256) (define REC 1024) (define CROWDED 2048)
 
 (define DYN (list 2 (quote ()) (quote ()) 1))
 (define DAT (list 1 (quote ()) (quote ()) 1))
@@ -464,11 +464,24 @@
 (define (maker-ref? fx f) (if (%eq? (%car f) (quote V)) (let ((e (%load (%load fx INITN) (cadr f)))) (if (%eq? (%kind e) (quote list)) (if (%eq? (%car e) (quote L)) (maker? fx (cadr e)) 0) 0)) 0))
 (define (leaf-kids fx ts acc) (if (%null? ts) acc (leaf-kids fx (%cdr ts) (leaf-scan fx (%car ts) acc))))
 (define (body-for fx l g as)
+  (if (bit? fx l CROWDED) (general-body fx l g) (own-body fx l g as)))
+(define (general-body fx l g) (begin (int! fx FULL 1) (dyn-copy fx l (ones g))))
+(define (own-body fx l g as)
   (if (if (extern-top? fx l) (equal? g (home-sig fx l as)) (fits-sig? fx g (home-sig fx l as) l)) l
       (let ((hit (keep (fn (e) (fits-sig? fx g (%car e) (%cdr e))) (%load (%load fx COPIES) l))))
         (cond ((pair? hit) (%cdr (%car hit)))
-              ((if (if (%eq (per-site? fx l) 1) #t (%lt (same-world g (%load (%load fx COPIES) l)) MAX-COPIES)) (%eq (room? fx l) 1) #f) (new-copy fx l l g g))
-              (else (begin (int! fx FULL 1) (dyn-copy fx l (ones g))))))))
+              ((%eq (room? fx l) 1) (new-copy fx l l g g))
+              (else (general-body fx l g))))))
+(define (crowd fx)
+  (let* ((cs (%load (%load fx IDS) CALLS)) (used (arr (%len (%load fx HOME)) (quote ()))))
+    (begin (each (fn (c) (each (fn (p) (if (mem? (cadr p) (%load used (%car p))) 0 (%store used (%car p) (%cons (cadr p) (%load used (%car p)))))) (%load (%load fx TGT) c))) cs)
+           (if (%eq (fold (fn (c n) (fold (fn (p n) (if (crowded? fx (%car p) (%load used (%car p))) (%add n 1) n)) n (%load (%load fx TGT) c))) 0 cs) 0) 0
+               (each (fn (c) (if (any? (fn (p) (bit? fx (%car p) CROWDED)) (%load (%load fx TGT) c)) (enq fx (enclosing fx c)) 0)) cs)))))
+(define (crowded? fx l ls)
+  (if (bit? fx l CROWDED) #f
+      (if (if (%eq (per-site? fx l) 1) #t (%le (len ls) MAX-COPIES)) #f
+          (let ((cs (keep (fn (e) (mem? (%cdr e) ls)) (%load (%load fx COPIES) l))))
+            (if (if (%lt MAX-COPIES (same-world (quote (-1)) cs)) #t (%lt MAX-COPIES (same-world (quote (0)) cs))) (begin (set-bit fx l CROWDED) #t) #f)))))
 (define (fits-sig? fx g k l) (if (equal? g k) #t (idle-apart? fx g k (%car (%load (%load fx INFO) l)))))
 (define (idle-apart? fx g k ps)
   (cond ((if (pair? g) (pair? k) #f)
