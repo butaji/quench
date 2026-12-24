@@ -1,4 +1,5 @@
 (define READ-WHOLE 1024)
+(define (quench-js ready parse) (asked (fn (policy args) (js-args ready policy parse args))))
 (define (js-args ready policy parse argv)
   (if (%null? argv) (%cons (quote error) "usage: quench FILE.js|FILE.ts [module]")
       (let ((file (%car argv)) (src (%sys-read (%car argv))))
@@ -7,4 +8,4 @@
               (let* ((how (if (if (%eq? asks (quote script)) (if (ts-file? file) #f (if (%null? policy) (%lt READ-WHOLE (%byte-len src)) #t)) #f) (quote program) asks)) (made (goal-tree parse src file how)) (goal (if (%eq? how (quote program)) asks (%car made))) (tree (%cdr made)))
                 (if (failed-tree? tree) (%cons (quote error) (%symcat "Uncaught SyntaxError: " (%sys-text (%cdr tree))))
                     (js-run-p ready (if (%null? policy) policy (hot-heat policy)) parse tree file goal))))))))
-(let ((js-start (js-ready js-parser-fn))) (fn (start) (started (fn (policy args) (js-args js-start policy js-parser-fn args)))))
+(let ((js-start (js-ready js-parser-fn))) (fn (start) (let ((p (linked-program))) (if (%null? p) (ran (quench-js js-start js-parser-fn)) (run-linked p)))))
