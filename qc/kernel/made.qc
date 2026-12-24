@@ -6,4 +6,5 @@
 (define (made-op op as) (-> (sym rterms) rterm)
   (let* ((vs (map atom-value as)) (p (proven op (map (fn (v) (%cdr v)) vs) #f)))
     (if (%eq? (%car p) (quote known)) (answer-after (value-term (%car (%cdr p))) as) (activated op vs p))))
+(define (call-to f as) (-> (rname rterms) rterm) `(,f ,@as))
 (define (call-of f as) (if (op-head? f) (made-op f as) (call-made f as)))
