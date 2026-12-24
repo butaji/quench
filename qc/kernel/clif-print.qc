@@ -413,7 +413,7 @@
              (name! cx LOOP-HEAD (label! cx (quote loop))) (name! cx LOOP-NAME name)
              (emit! cx (list (quote jump) (%cons (name-at cx LOOP-HEAD) (moving cx raws))))))
              (start! cx (name-at cx LOOP-HEAD) (moving cx (loop-heads cps (%load cx LOOP-FLAGS))) 0)
-             (words-have! cx cps (param-facts cx ps)) (called! cx)
+             (words-have! cx cps (param-facts cx ps)) (if (%eq (num-at cx LOOP-FRAMED) 1) (called! cx) 0)
              (bind-each! cx (moving cx ps) (loop-words cx (moving cx cps) (moving cx (%load cx LOOP-FLAGS))))
              (num! cx IN-MAIN (if (%eq? name (name-at cx INIT-NAME)) 1 0))
              (map-i (fn (c i) (env-put! cx c (EnvCap i))) caps 0)
