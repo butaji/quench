@@ -52,6 +52,8 @@
 (define (op-row h) (nm-get OP-ROWS h (quote ())))
 (define (op-acts h) (kid (op-row h) 4))
 (define (either-way? h) (%eq? (kid (op-row h) 9) (quote either)))
+(define (steady-op? h) (-> (sym) truth)
+  (let ((row (op-row h))) (case (kid row 4) ((total quiet asks) (if (%eq? (kid row 5) (quote none)) (not (%eq? (gives-of row) (quote bit))) #f)) (else #f))))
 (define (writes-none? h) (case (op-acts h) ((total quiet asks part slot memory) #t) (else #f)))
 (define (stirs? h) (if (writes-none? h) #f (not (%eq? (op-acts h) (quote marks)))))
 (define (inert-op? h) (case (op-acts h) ((total quiet part slot) #t) (else #f)))

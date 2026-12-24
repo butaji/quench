@@ -1,4 +1,5 @@
 (define (folded st free t) (-> (sxb _ rterm) finished)
   (let ((e (folds st t)))
     (if (same-code? st t e) (short-names (with-consts st (defined st free t))) (folded st free (living (idle-gone st e))))))
-(define (folds st t) (-> (sxb rterm) rterm) (told-round st (known-by st) (watched st t (once-named st (loop-work st t)))))
+(define (folds st t) (-> (sxb rterm) rterm)
+  (let* ((l (watched st t (once-named st (loop-work st t)))) (r (watched st l (once-named st (loads-named st l 5))))) (told-round st (known-by st) r)))
