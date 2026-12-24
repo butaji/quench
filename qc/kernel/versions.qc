@@ -71,6 +71,7 @@
 (define (vr-fact s x) (let ((k (%car (names-or (sn-facts s) x SN-ANY)))) (if (%eq k 0) KP-ANY k)))
 (define (vr-asks? known p t)
   (cond ((not (pair? t)) #f) ((%eq? (%car t) (quote quote)) #f)
+        ((if (%eq? (%car t) (quote %null?)) (%eq? (cadr t) p) #f) #t)
         ((let ((a (kp-asked known t))) (if (pair? a) (%eq? (%car (%car a)) p) #f)) #t)
         (else (fold-term (fn (x yes) (if yes #t (vr-asks? known p x))) #f t))))
 (define (vr-ways n) (if (%eq n 0) (list (quote ())) (let ((more (vr-ways (%sub n 1)))) (concat-map (fn (k) (map (fn (ks) (%cons k ks)) more)) (list 1 2 KP-ANY)))))
