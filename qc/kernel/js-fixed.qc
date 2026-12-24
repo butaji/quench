@@ -38,7 +38,7 @@
   (if (%null? fs) t (let ((f (%car fs))) (match f ((Fixed n _ _) (fixed-names (%cdr fs) (nm-put t n f)))))))
 (define (lean-here sc) (-> (Scope) (or Fixed nil)) (if (%null? sc) (quote ()) (match (%car sc) ((LeanAt f) f) (else (quote ())))))
 (define (fixed-fns ss sc callers run) (-> ((seq Tree) Scope Tree UseFixed) Said)
-  (let ((ds (if (if (%eq? callers 0) (%null? (heated sc)) #f) (keep fixed-decl? ss) (quote ()))))
+  (let ((ds (if (if (%eq? callers 0) (jit-off? sc) #f) (keep fixed-decl? ss) (quote ()))))
     (if (%null? ds) (run (quote ()) 0 0 0 0)
         (fixed-from ds (repeated (fn-decl-names ss) (nm-set-of (quote ())) (nm-set-of (quote ())))
                     0 0 0 0 (quote ()) run))))

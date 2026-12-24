@@ -9,6 +9,16 @@ for (const bad of [null, 0, false, {}, new Proxy({}, {})]) {
   mustThrowTypeError(() => Object.defineProperty(proto, "x", {get: bad}));
   mustThrowTypeError(() => Reflect.defineProperty(proto, "x", {set: bad}));
 }
+let conversions = 0;
+const key = {toString() { conversions++; return "legacy"; }};
+mustThrowTypeError(() => proto.__defineGetter__(key, undefined));
+mustThrowTypeError(() => proto.__defineSetter__(key, {}));
+if (conversions !== 0) throw Error("key converted before validation");
+proto.__defineGetter__(key, function () { return this.value; });
+proto.__defineSetter__(key, function (v) { this.value = v; });
+obj.legacy = 13;
+if (conversions !== 2 || obj.legacy !== 13) throw Error("legacy accessors");
+
 let calls = 0;
 const handler = {
   apply(target, receiver, args) {

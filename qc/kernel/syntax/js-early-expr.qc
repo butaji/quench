@@ -151,7 +151,7 @@
   (ee-fn-core (quote ()) params body 0 async 1 0 expr cx (ee-super-prop cx) (ee-super-call cx)))
 (define WAIT-LEAST 128)
 (define (waiting cx at end body name params gen async arrow method) (-> (int int Token (seq Stmt) (or nil Word) (seq Target) int int int int) (seq Stmt))
-  (if (if (%and cx (CAN-WAIT)) (let ((size (%sub (tstart end) at))) (if (%lt WAIT-LEAST size) (%lt size UNIT-MOST) #f)) #f)
+  (if (if (%and cx (CAN-WAIT)) (let ((size (%sub (tstart end) at))) (if (%lt WAIT-LEAST size) (%lt size WAIT-MOST) #f)) #f)
       (let ((facts (cx-bits (nodes-facts body 0) OF-STRICT (ee-use-strict? body))))
         (if (%lt 0 (%and facts (%or OF-LATER (%or OF-EVAL (%or OF-CLASS (if arrow (%or OF-ARGUMENTS OF-HOME) 0)))))) body
             (begin (ee-fn-core name params body gen async arrow method 0 (Early (strict-in? cx) 1 0 0 0 (quote ()) (quote ()) 0 0 0 0 0 (if (module? cx) 1 0) (quote ())) (if method 1 0) 0)

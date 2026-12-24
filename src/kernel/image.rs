@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::os::fd::AsRawFd;
 
-const MAGIC: &[u8; 8] = b"QNCHIMG2";
+const MAGIC: [u8; 8] = super::mem::layout("PACK-MAGIC").to_le_bytes();
 /// The length of the index and the magic end the file.
 const TAIL: usize = 16;
 
@@ -21,10 +21,22 @@ impl Span {
 
     /// N bytes of the span from AT on.
     pub fn read(&self, at: usize, n: usize) -> std::io::Result<Vec<u8>> {
-        let (mut b, from) = (Vec::<u8>::with_capacity(n), (self.at + at as u64) as libc::off_t);
-        if unsafe { libc::pread(self.file.as_raw_fd(), b.as_mut_ptr().cast(), n, from) } != n as isize { return Err(std::io::ErrorKind::UnexpectedEof.into()) }
+        let mut b = Vec::<u8>::with_capacity(n);
+        self.read_to(at, b.as_mut_ptr(), n)?;
         unsafe { b.set_len(n) };
         Ok(b)
+    }
+
+    /// Its first N words.
+    pub fn words<const N: usize>(&self) -> std::io::Result<[u64; N]> {
+        let mut b = [0u64; N];
+        self.read_to(0, b.as_mut_ptr().cast(), N * 8)?;
+        Ok(b.map(u64::from_le))
+    }
+
+    fn read_to(&self, at: usize, to: *mut u8, n: usize) -> std::io::Result<()> {
+        let got = unsafe { libc::pread(self.file.as_raw_fd(), to.cast(), n, (self.at + at as u64) as libc::off_t) };
+        if got == n as isize { Ok(()) } else { Err(std::io::ErrorKind::UnexpectedEof.into()) }
     }
 }
 
@@ -32,7 +44,7 @@ impl Span {
 pub fn program(exe: &str, ext: &str) -> Result<Option<(Span, bool)>, String> {
     let mut whole = Span::whole(exe)?;
     let before = |end: usize, n: usize| (whole.len as usize).checked_sub(end + n).and_then(|at| whole.read(at, n).ok());
-    let Some(tail) = before(0, TAIL).filter(|t| t.ends_with(MAGIC)) else { return Ok(None) };
+    let Some(tail) = before(0, TAIL).filter(|t| t.ends_with(&MAGIC)) else { return Ok(None) };
     let index = tail.first_chunk().and_then(|&n| before(TAIL, usize::from_le_bytes(n))).ok_or("image: invalid archive length")?;
     for line in index.split(|&c| c == b'\n') {
         let mut parts = line.split(|&c| c == b'\t');

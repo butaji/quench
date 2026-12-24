@@ -100,7 +100,7 @@
   (let* ((looks (if (%lt -1 (%find src "caller" 0)) #t (%lt -1 (%find src ".arguments" 0))))
          (body (%car (body-until (cx-bits (cx-bits (cx-bits (goal-cx goal) (TS) ts) (CAN-WAIT) (if ts #f (not compiled))) (SEES-CALLERS) looks) (tok-first (js-src src (%eq? goal (quote script)))) (quote <eof>)))) (types (goal-types goal ts body)))
     (early-check body goal)
-    (Script (typed-body body types (if compiled (float-text? src 0 (%byte-len src)) #f)) (if looks (callers-in body) 0) types)))
+    (Script (typed-body body types (%eq? goal (quote script)) (if compiled (float-text? src 0 (%byte-len src)) #f)) (if looks (callers-in body) 0) types)))
 (define (callers-in es) (-> (data) int) (if (pair? es) (if (reads-callers? (%car es)) 1 (callers-in (%cdr es))) 0))
 (define (reads-callers? e)
   (cond ((not (pair? e)) #f) ((case (%car e) ((Ident extent) #t) (else #f)) #f) ((%eq? (%car e) (quote Later)) (%lt 0 (%and (fact-at e 4) OF-CALLERS))) ((case (%car e) ((str Str) #t) (else #f)) (any-text? (%cdr e))) (else (%eq? (callers-in e) 1))))

@@ -1,4 +1,4 @@
-(define UNIT-MOST 8192)
+(define WAIT-MOST 8192)
 (define OF-ARGUMENTS 1)
 (define OF-HOME 2)
 (define OF-THIS 4)
