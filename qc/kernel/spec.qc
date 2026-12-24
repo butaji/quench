@@ -543,6 +543,7 @@
              (fn (names) (let ((ns (named-parts names (%cdr (%cdr (%cdr kx)))))) (body (map (fn (k) (%cons 0 (capture st (list1 k) ns))) sks)))))))))
 (define (source-part? v)
   (case (%car v)
+    ((S) (if (%null? (cadr v)) (not (%eq? (vname-of v) UNNAMED)) #f))
     ((E) (let ((n (vname-of v))) (if (pair? n) #f (not (%eq? n UNNAMED)))))
     (else #f)))
 (define (gen-args st as pd lt)
