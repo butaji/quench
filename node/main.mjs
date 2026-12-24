@@ -130,8 +130,8 @@ const start = (id) => compile('internal/' + id)(process, N.require, N.binding, P
 N.env = {}; N.argv = ['node']; N.execArgv = []; N.options = { ...Object.fromEntries(Object.entries(K.options).map(([k, o]) => [k, o.value])), '--experimental-async-context-frame': true }; N.binding('process_methods').patchProcessObject(process);
 compile('internal/bootstrap/realm')(process, N.binding, N.binding, P);
 for (const f of ['node', 'web/exposed-wildcard', 'web/exposed-window-or-worker', 'switches/is_main_thread', 'switches/does_own_process_state']) start('bootstrap/' + f);
-for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
-for (const m of ['main/run_main_module', 'main/eval_string', 'main/eval_stdin', 'fs/sync_write_stream', 'util/colors', ...['loader', 'assert', 'module_map', 'resolve', 'load', 'module_job'].map((f) => 'modules/esm/' + f)]) ready['internal/' + m] = compile('internal/' + m); // their run reads the options, so only their code is in the snapshot
+for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'readline', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
+for (const m of ['main/run_main_module', 'main/embedding', 'main/eval_string', 'main/eval_stdin', 'fs/sync_write_stream', 'util/colors', ...['loader', 'assert', 'module_map', 'resolve', 'load', 'module_job'].map((f) => 'modules/esm/' + f)]) ready['internal/' + m] = compile('internal/' + m); // their run reads the options, so only their code is in the snapshot
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
 const options = (args) => {
