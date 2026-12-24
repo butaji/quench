@@ -94,7 +94,7 @@
 (sig dtx-digits (-> (sym int JSNumber) DtxPart))
 (define (dtx-digits s i acc)
   (let ((c (tcode s i)))
-    (if (digit-code? c) (dtx-digits s (+ i 1) (js-add-num (js-mul-num acc 10) (- c 48))) (DtxPart acc i))))
+    (if (digit-code? c) (dtx-digits s (+ i 1) (js-add-num (js-mul-num acc 10) (whole-num (- c 48)))) (DtxPart acc i))))
 (define (dtx-frac-digits s i acc n)
   (let ((c (tcode s i)))
     (cond ((digit-code? c) (if (<= FRACTION-DIGITS n) (dtx-syntax) (dtx-frac-digits s (+ i 1) (+ (* acc 10) (- c 48)) (+ n 1))))

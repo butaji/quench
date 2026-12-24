@@ -440,13 +440,14 @@
         ((Thing h) (let ((k (ag-one-kind ((%load j J-GIVES) h)))) (if (%eq? k (quote none)) e (OfKind k))))
         (else e)))
       (else e))))
+(define (ag-never? j f e) (-> (Judge Val Ends) truth) (match e ((Loop _) #t) (else (match f ((Thing h) (%eq? ((%load j J-GIVES) h) (quote never))) (else #f)))))
 (define (ag-calls-kin j a b known m) (-> (Judge Stop Stop (seq Told) Tree) Met)
   (match a
     ((Enter f as k) (match b
       ((Enter g bs k2)
         (let ((r (ag-called j f g as bs m)))
           (match r
-            ((Met m2) (let ((s (ag-returned j (ag-both-end (ag-call-end j f as) (ag-call-end j g bs)) k k2 (ag-forget-after j f g known) m2))) (match s ((Met _) s) (else (if (%lt LOOKS-AGAIN (ag-second-looks known)) s (ag-or j s a b (%cons (Second-look) known) m))))))
+            ((Met m2) (let ((e (ag-call-end j f as))) (if (ag-never? j f e) r (let ((s (ag-returned j (ag-both-end e (ag-call-end j g bs)) k k2 (ag-forget-after j f g known) m2))) (match s ((Met _) s) (else (if (%lt LOOKS-AGAIN (ag-second-looks known)) s (ag-or j s a b (%cons (Second-look) known) m))))))))
             (else (ag-or j r a b known m)))))
       (else (Apart (quote no-such-call)))))
     (else (Apart (quote no-such-call)))))
