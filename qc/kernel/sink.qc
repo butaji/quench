@@ -76,7 +76,7 @@
 (define (late-made st bs) (fold (fn (b bs) (if (alloc-n? (cadr b)) (late-one st (%car b) bs) bs)) bs bs))
 (define (late-one st x bs)
   (let* ((in (keep (fn (b) (if (inner-call? (cadr b)) (%eq? (inner-arg (cadr b) 0) x) #f)) bs)) (o (%cons x (%cons (if (pair? in) (%car (%car in)) NOT-YET) (quote ()))))
-         (mine (keep (fn (b) (making? o b)) bs)) (uses (keep (fn (b) (if (making? o b) #f (%lt 0 (%add (occ (%car o) (cadr b)) (occ (cadr o) (cadr b)))))) bs)))
+         (mine (keep (fn (b) (making? o b)) bs)) (uses (keep (fn (b) (if (making? o b) #f (either-in? (%car o) (cadr o) (cadr b)))) bs)))
     (if (if (one? uses) (if (%lt 1 (len in)) #f (last-made? mine (%car uses) bs)) #f)
         (let ((e (cadr (%car uses))))
           (if (if (if-term? e) (if (idle-use? o (cadr e)) (not (%eq? (idle-use? o (caddr e)) (idle-use? o (cadddr e)))) #f) #f)
@@ -125,7 +125,7 @@
         ((on-block? v (load-in t)) #t)
         (else (let ((s (store-in t)))
           (cond ((if (pair? s) (%eq? (cadr s) v) #f) (if owned (only-direct? v (cadddr s) owned) #f))
-                ((if (%eq? (%car t) (quote fn)) (not owned) #f) (%eq (occ v t) 0))
+                ((if (%eq? (%car t) (quote fn)) (not owned) #f) (not (written-in? v t)))
                 (else (fold-term (fn (x ok) (if ok (only-direct? v x owned) #f)) #t t)))))))
 (define (on-block? v e) (if (pair? e) (%eq? (cadr e) v) #f))
 (define (stored-in? v t)
@@ -140,7 +140,7 @@
           (if (if (pair? s) (%eq? (cadr s) v) #f) (%cons (stored-name (%car b) s) (keep (fn (w) (not (%eq? (caddr w) (caddr s)))) got)) got)))))
 (define (stored-name x s) (if (atom? (cadddr s)) s (list (%car s) (cadr s) (caddr s) x)))
 (define (filled-copy st b ws t)
-  (if (%eq (occ (%car b) t) 0) t
+  (if (not (written-in? (%car b) t)) t
       (subst (list3 (quote let) (list1 b) (stored-again st ws t)) (list1 (%cons (%car b) (fresh-like st (quote v) (%car b)))))))
 (define (stored-again st ws t) (if (%null? ws) t (list3 (quote let) (list1 (list2 (fresh st (quote v)) (%car ws))) (stored-again st (%cdr ws) t))))
 (define (cons-atoms? e) (if (pair? e) (if (%eq? (%car e) (quote %cons)) (all-atoms? (%cdr e)) #f) #f))

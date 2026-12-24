@@ -231,7 +231,7 @@
           ((%eq? h (quote fn)) (begin (if (%null? (cadr t)) (shape-of st (caddr t)) (shape-lambda st t)) (quote fn)))
           ((%eq? h (quote quote)) (quote none))
           ((%eq? h (quote reset)) (begin (shape-of st (cadr t)) (quote none)))
-          ((%eq? h (quote shift)) (begin (shape-of st (caddr t)) (if (%eq (occ (cadr t) (caddr t)) 0) (quote never) (quote none))))
+          ((%eq? h (quote shift)) (begin (shape-of st (caddr t)) (if (not (written-in? (cadr t) (caddr t))) (quote never) (quote none))))
           (else (case h
             ((%cons) (cons-shape st (cadr t) (shape-of st (cadr t)) (caddr t) (shape-of st (caddr t))))
             ((%exit) (quote never))
@@ -311,12 +311,12 @@
     (if (pair? l)
         (let ((e (cadr (%car (cadr l)))))
           (let ((k (stored-at b e)))
-            (cond ((%lt k 0) (if (%eq (occ b e) 0) (first-stores b (caddr l) n done) done))
+            (cond ((%lt k 0) (if (not (written-in? b e)) (first-stores b (caddr l) n done) done))
                   (else (let ((next (if (%lt k n) (map-put done k 1) done))) (if (all-stored? 0 n next) next (first-stores b (caddr l) n next)))))))
         done)))
 (define (stored-at b e)
   (if (if (pair? e) (writes-slot? (%car e)) #f)
-      (let ((k (caddr e))) (if (if (%eq? (cadr e) b) (if (%eq? (%kind k) (quote int)) (if (%lt k 0) #f (%eq (occ b (cadddr e)) 0)) #f) #f) k -1)) -1))
+      (let ((k (caddr e))) (if (if (%eq? (cadr e) b) (if (%eq? (%kind k) (quote int)) (if (%lt k 0) #f (not (written-in? b (cadddr e)))) #f) #f) k -1)) -1))
 (define (all-stored? i n done) (if (%lt i n) (if (%eq? (map-get done i 0) 0) #f (all-stored? (%add i 1) n done)) #t))
 (define (feed-any st c s)
   (if (inner-kin? st c)
@@ -365,7 +365,7 @@
           (let ((l (leaf st e es)))
             (cond
                 ((atom? l) (opened-let st (opened-shape st x es l) x e b s))
-                ((%eq (occ x b) 0) (list (quote let) (list (list x l)) (leaf st b s)))
+                ((not (written-in? x b)) (list (quote let) (list (list x l)) (leaf st b s)))
                 (else
                 (let* ((r (fresh st (quote r))) (bs (opened-shape st x es r))) (nest-lets (%cons (list r l) bs) (leaf st b s))))))
           (begin (note-pair! st x e)
@@ -518,6 +518,9 @@
         (if (if (%null? (%cdr bs)) (%eq? body x) 0) e
             (list (quote let) (list (list x e)) (tidy-let (%cdr bs) body))))))
 (define (atom? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote quote)) 1))
+(define (written-in? x t) (either-in? x x t))
+(define (either-in? x y t)
+  (cond ((pair? t) (if (%eq? (%car t) (quote quote)) #f (if (either-in? x y (%car t)) #t (either-in? x y (%cdr t))))) ((%eq? t x) #t) (else (%eq? t y))))
 (define (occ x t)
   (cond ((%eq? (%kind t) (quote sym)) (if (%eq? t x) 1 0))
         ((%eq? (%kind t) (quote list)) (if (%eq? (%car t) (quote quote)) 0 (%add (occ x (%car t)) (occ x (%cdr t)))))

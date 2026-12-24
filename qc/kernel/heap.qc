@@ -78,20 +78,22 @@
                      (if (%lt 0 (%peek8 (%add l 1))) (gc-slit (%add l 2) le full) l)))))
        le)))
 (gc-past (fn (w) (if (%lt 0xffffffffff w) 6 (if (%lt 0xffffffff w) 5 (if (%lt 0xffffff w) 4 (if (%lt 0xffff w) 3 (if (%lt 0xff w) 2 1)))))))
-;; Long gaps are walked 48 lines at once, their rest six lines and then one at a time.
+;; Long gaps are walked 48 lines at once, their rest six lines at once.
 (gc-free-end
  (fn (l le)
    (if (%lt (%add l 47) le)
        (if (%eq (%or (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) (%or (%or (%word (%add l 24)) (%word (%add l 30))) (%or (%word (%add l 36)) (%word (%add l 42))))) 0)
            (gc-free-end (%add l 48) le) (gc-free-six l le))
        (gc-free-six l le))))
-(gc-free-six (fn (l le) (if (%lt (%add l 5) le) (if (%eq (%word l) 0) (gc-free-six (%add l 6) le) (gc-free-next l le)) (gc-free-next l le))))
+;; How many lines of a word are free before its first used one.
+(gc-lead (fn (w) (if (%eq (%and w 0xffffff) 0) (if (%eq (%and w 0xffffffff) 0) (if (%eq (%and w 0xffffffffff) 0) 5 4) 3) (if (%eq (%and w 0xffff) 0) 2 (if (%eq (%and w 0xff) 0) 1 0)))))
+(gc-free-six (fn (l le) (if (%lt (%add l 5) le) (let ((w (%word l))) (if (%eq w 0) (gc-free-six (%add l 6) le) (%add l (gc-lead w)))) (gc-free-next l le))))
 (gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-next (%add l 1) le)) le)))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
    (let ((l (if (%eq (gc-st S-SLIT) 1) (gc-slit from le (gc-lines-full (gc-st S-EPOCH))) (gc-hole from))))
      (if (%lt l le)
-         (let ((most (%add l (%shr (gc-up (gc-larger n (gc-larger GROW-BYTES (%sub (gc-st S-BUDGET) (gc-st S-SPENT)))) LINE-BYTES) LINE-SHIFT)))
+         (let ((most (%add l (%shr (gc-up (gc-larger n 8192) LINE-BYTES) LINE-SHIFT)))
                (e (gc-free-end (%add l 1) (gc-smaller most le))) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)) (own (if (%eq e le) (gc-tail room) room)))
            (if (%le n own) (gc-take a (%add a room))
                (if (%eq e le) (gc-grow (%add n (%sub room own)) a)
