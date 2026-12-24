@@ -72,8 +72,39 @@
                                     (compiled-by (quote off-target) p2 (%sys-show (list (list (quote prog) (FACT)))))))))
              (Made (made (quote comp-p2-js) (text-nth t 0)) (made (quote comp-p1-js) (text-nth t 1)) (text-nth t 2) (text-nth t 3) (text-nth t 4) (text-nth t 5) (text-nth t 6) (text-nth t 7))))))))))
 (define (compiler-laws)
-  (let* ((b (comp-first)) (a (comp-anns b)) (g (comp-gen b a)) (m (comp-made a g)))
-    (begin (drop-cogen g) (compiler-verdicts a g m))))
+  (let* ((s (laws-subject)) (m (laws-small s)) (h (laws-half s m)) (d (laws-made s m h)))
+    (match s
+      ((Subject _ _ _ js-in _ _)
+       (match h
+         ((Half cogen _ _ _ _ _ _)
+          (match d
+            ((Made js-comp _ _ _ _ _ _ _)
+             (let ((js-run (text-nth (run-jobs (list (compiled-by (quote comp-js) js-comp js-in))) 0)))
+               (begin (drop-images (list cogen)) (compiler-verdicts s m h d js-run)))))))))))
+(define (compiler-verdicts s m h d js-run)
+  (match s
+    ((Subject _ _ spec _ _ spec-ann)
+     (match m
+       ((Small cogen _ grows power p1 _ p1-reversed)
+        (match h
+          ((Half _ _ p2 p2-reversed lua-comp lua-p1 powers)
+           (match d
+             ((Made js-comp js-p1 self-made lua-made js-made small-made lua-run target)
+              (list (Law (quote mix-power) (power-verdict (one-in power) (text-nth powers 0)))
+                    (Law (quote mix-p1) (p1-verdict (kid (read-data p1) 0) (text-nth powers 1) (text-nth powers 2)))
+                    (Law (quote mix-p2) (same-term (quote target:) target p1))
+                    (Law (quote mix-p3) (same-term (quote compiler:) small-made p2))
+                    (Law (quote mix-p2-size) (size-verdict p2 (* 5 (%byte-len spec))))
+                    (Law (quote mix-p3-size) (size-verdict cogen (+ (%byte-len p2) (%byte-len spec-ann))))
+                    (Law (quote mix-order) (same-or (quote reversed:) (%symcat p1-reversed p2-reversed) (%symcat p1 p2)))
+                    (Law (quote mix-ends) (residual? grows))
+                    (Law (quote js-p1) (residual? js-p1))
+                    (Law (quote lua-p1) (residual? lua-p1))
+                    (Law (quote js-p2) (same-term (quote target:) js-run js-p1))
+                    (Law (quote lua-p2) (same-term (quote target:) lua-run lua-p1))
+                    (Law (quote cogen-p3) (same-term (quote cogen:) self-made cogen))
+                    (Law (quote lua-p3) (same-term (quote compiler:) lua-made lua-comp))
+                    (Law (quote js-p3) (same-term (quote compiler:) js-made js-comp))))))))))))
 (define (PRINTED) (quote (tests/js-forms.js tests/js-fixed-calls.js tests/js-function-properties.js tests/js-global-declarations.js tests/js-initial-globals.js tests/js-same-values.js tests/js-loose-equality.js tests/js-callee-replacement.js tests/js-error-message.js tests/js-property-read.js tests/js-bounded-sum.js tests/lua-callable-meta.lua tests/lua-field-missing.lua tests/lua-method-class.lua tests/lua-while-order.lua tests/coroutine-init.lua tests/lua-loop-update.lua tests/js-block-slots.js target/awfy/list.lua)))
 (define (printed-laws)
   (let* ((n (len (PRINTED))) (rs (run-all (app (map (fn (f) (list (qx) (quote show) (quote value) f)) (PRINTED)) (map (fn (f) (list (qx) (quote show) (quote p1-value) f)) (PRINTED))))))
