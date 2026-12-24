@@ -4,6 +4,8 @@ const nop = () => {}, PLAIN = /^file:\/\/\/[\w@+~./-]*$/, MODULE = /(?:^|[;}])\s
 const href = (e, f) => e.require('internal/url').pathToFileURL(f).href;
 // What told that a file is no module is its compiled function, so the loader that asks for it next gets that one.
 let made;
+// A relative request is asked of the system directly: the real path of that file, or with one of EXTS after its name; anything else goes to Node's resolver.
+const found = (e, from, spec, exts) => spec[0] === '.' && (spec[1] === '/' || spec[1] === '.' && spec[2] === '/') && !/\/\.{0,2}$/.test(spec) && !e.options['--preserve-symlinks'] ? e.H.find(from, spec, exts) : undefined;
 const cjs = (e, src, url) => { const m = made; made = undefined; return m?.url === url && m.src === src ? m.fn : e.H.compile(url, `function (exports, require, module, __filename, __dirname) {${src.replace(/^#!.*/, '')}\n}`); };
 const isModule = (e, src, f) => { if (!MODULE.test(src)) return false; try { const url = f ? href(e, f) : 'file:///', fn = cjs(e, src, url); made = { url, src, fn }; return false; } catch { return true; } };
 export default {
@@ -12,13 +14,7 @@ export default {
  module_wrap(e) {
   const R = (m) => e.require(m), named = (x) => { const o = { __proto__: null }; if (x !== null && (typeof x === 'object' || typeof x === 'function')) for (const k of Object.keys(x)) try { o[k] = x[k]; } catch {} o.default = x; return o; };
   const src = (f) => { const b = e.slurp(f, e.page()); if (typeof b === 'number') throw e.err(b, 'open', f); return e.dec(b).replace(/^#!.*/, ''); }, file = (u) => PLAIN.test(u) ? u.slice(7) : R('internal/url').fileURLToPath(u);
-  // A relative import of a plainly named file is asked of the system directly; what is no such file, or not there, goes to Node's resolver.
-  const dirs = new Map(), reals = new Map(), near = (dir, spec) => {
-   if (spec[0] !== '.' || !/^(\.|\.\.(\/\.\.)*)(\/[\w@+~-][\w@+~.-]*)+$/.test(spec) || !dir.startsWith('file:///') || e.options['--preserve-symlinks']) return;
-   const fs = e.binding('fs'), f = dir.slice(7) + spec, at = f.lastIndexOf('/'), d = f.slice(0, at), kind = fs.linkKind(f); let real = reals.get(d);
-   if (kind === e.C.S_IFREG && real === undefined) reals.set(d, real = fs.realpath(d, 'utf8'));
-   const u = kind === e.C.S_IFREG ? `file://${real === '/' ? '' : real}${f.slice(at)}` : kind === e.C.S_IFLNK && fs.internalModuleStat(f) === 0 ? 'file://' + fs.realpath(f, 'utf8') : ''; if (PLAIN.test(u)) return u;
-  };
+  const dirs = new Map(), near = (dir, spec) => { const f = dir.startsWith('file:///') && /^[\w@+~./-]+$/.test(spec) && found(e, dir.slice(7), spec, []), u = `file://${f}`; if (f && PLAIN.test(u)) return u; };
   // With hooks (module.register starts a thread for them, module.registerHooks fills a list), Node's own loader answers.
   const hooked = () => (e.hooks || R('internal/modules/customization_hooks').loadHooks.length || R('internal/modules/customization_hooks').resolveHooks.length) && R('internal/modules/esm/loader').getOrInitializeCascadedLoader(), said = new Map();
   e.H.host(e.boot = {
@@ -83,7 +79,7 @@ export default {
    containsModuleSyntax:(s,f)=>isModule(e,s,f),shouldRetryAsESM:()=>false,startSigintWatchdog:()=>true,stopSigintWatchdog:()=>false,watchdogHasPendingSigint:()=>false,constants:{measureMemory:{mode:{SUMMARY:0,DETAILED:1},execution:{DEFAULT:0,EAGER:1}}},measureMemory:nop})},
  modules:e=>{const path=()=>e.require('path'),cache=new Map,read=f=>{if(cache.has(f))return cache.get(f);let r;const b=e.slurp(f,e.page());if(typeof b!='number'){let j;try{j=JSON.parse(e.dec(b))}catch(x){const{ERR_INVALID_PACKAGE_CONFIG:E}=e.require('internal/errors').codes;throw new E(f,undefined,x.message)}const s=k=>typeof j[k]=='string'?j[k]:undefined,o=k=>j[k]===undefined?undefined:typeof j[k]=='string'?j[k]:JSON.stringify(j[k]);r=[s('name'),s('main'),s('type')=='module'||s('type')=='commonjs'?j.type:'none',o('imports'),o('exports'),f];cache.set(f,r)}return r};
    const above=f=>f[0]!='/'||f.endsWith('/')?path().dirname(f):f.slice(0,f.lastIndexOf('/'))||'/',up=f=>{for(let d=above(f);;d=above(d)){if(d=='/')return read('/package.json');if(!d.endsWith('/node_modules')){const r=read(d+'/package.json');if(r)return r}}},file=u=>u.startsWith('file:')?e.require('internal/url').fileURLToPath(u):u;
-   return{readPackageJSON:f=>read(f),getNearestParentPackageJSON:up,getNearestParentPackageJSONType:f=>up(f)?.[2]??'none',getPackageScopeConfig:u=>up(file(u))??'/package.json',getPackageType:u=>up(file(u))?.[2],enableCompileCache:()=>[0],getCompileCacheDir:nop,flushCompileCache:nop,getCompileCacheEntry:nop,saveCompileCacheEntry:nop,cachedCodeTypes:{kStrippedTypeScript:0,kTransformedTypeScript:1,kTransformedTypeScriptWithSourceMaps:2},compileCacheStatus:['FAILED','ENABLED','ALREADY_ENABLED','DISABLED']}},
+   return{found:(from,spec,exts)=>found(e,from,spec,exts),readPackageJSON:f=>read(f),getNearestParentPackageJSON:up,getNearestParentPackageJSONType:f=>up(f)?.[2]??'none',getPackageScopeConfig:u=>up(file(u))??'/package.json',getPackageType:u=>up(file(u))?.[2],enableCompileCache:()=>[0],getCompileCacheDir:nop,flushCompileCache:nop,getCompileCacheEntry:nop,saveCompileCacheEntry:nop,cachedCodeTypes:{kStrippedTypeScript:0,kTransformedTypeScript:1,kTransformedTypeScriptWithSourceMaps:2},compileCacheStatus:['FAILED','ENABLED','ALREADY_ENABLED','DISABLED']}},
  permission:e=>({has:()=>true}),
  report:e=>{const s={getDirectory:'',getFilename:'',getCompact:false,getExcludeNetwork:false,getExcludeEnv:false,getSignal:'SIGUSR2',shouldReportOnFatalError:false,shouldReportOnSignal:false,shouldReportOnUncaughtException:false};
    return{...Object.fromEntries(Object.keys(s).flatMap(k=>[[k,()=>s[k]],[k.replace(/^get|^should/,'set'),v=>{s[k]=v}]])),getReport:()=>JSON.stringify({header:{reportVersion:3,nodejsVersion:e.process.version,arch:e.process.arch,platform:e.process.platform,cwd:e.process.cwd(),commandLine:e.argv,glibcVersionRuntime:(b=>(e.H.call(e.H.call(-1,'strcpy'),b,e.H.call(e.H.call(-1,'gnu_get_libc_version'))),e.dec(b,0,b.indexOf(0))))(new Uint8Array(32))},sharedObjects:[],environmentVariables:s.getExcludeEnv?undefined:e.env})}},

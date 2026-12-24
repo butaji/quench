@@ -15,9 +15,8 @@
 (define (home-sp? h) (case h ((%home-method %home-ctor %home-dctor %home-field) 1) (else 0)))
 (define (home-sc? h) (if (%eq? h (quote %home-dctor)) 1 0))
 (define (home-noargs? h) (if (%eq? h (quote %home-field)) 1 0))
-(define (eval-priv-names sc) (-> (Scope) (seq sym))
-  (if (%null? sc) (quote ())
-      (let ((r (eval-priv-names (%cdr sc)))) (match (%car sc) ((Level _ binds) (app (keep priv-name? (map sc-name binds)) r)) (else r)))))
+(define (eval-priv-names sc) (-> (Scope) (seq sym)) (if (%null? sc) (quote ()) (match (%car sc) ((Level _ binds) (privs-onto binds (eval-priv-names (%cdr sc)))) (else (eval-priv-names (%cdr sc))))))
+(define (privs-onto binds had) (-> ((seq Bind) (seq sym)) (seq sym)) (if (%null? binds) had (let ((n (sc-name (%car binds)))) (privs-onto (%cdr binds) (if (priv-name? n) (%cons n had) had)))))
 (define (priv-name? n) (-> (sym) truth) (%eq? (%symbyte n 0) 35))
 
 (define (eval-at goal sc) (-> (Goal Scope) EvalAt) (let ((b (%alloc 2))) (begin (%store b 0 goal) (%store b 1 sc) b)))

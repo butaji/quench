@@ -33,7 +33,7 @@
     (if (if (%null? hot) #t (%null? text)) ((fn-shell kind home params body expr? name sc) (quote ()))
         (match hot
           ((Heated heat types)
-           (cond ((folded? body) (let ((f (fold-at text kind home expr? name (eval-goal sc types) sc))) (deferred (wrapped? kind sc) (fn () (opened f)))))
+           (cond ((folded? body) (let ((f (fold-at text kind home expr? name types sc))) (deferred (wrapped? kind sc) (fn () (opened f)))))
                  ((%null? heat) (deferred (wrapped? kind sc) (fn () ((fn-shell kind home params body expr? name sc) (quote ())))))
                  (else (deferred (wrapped? kind sc) (fn () (hot-cfn heat types kind home params body expr? name sc text))))))
           (else ((fn-shell kind home params body expr? name sc) (quote ())))))))
