@@ -24,7 +24,7 @@
     (if (pair? d) (let-in st s env h (rd-args t) (cadr d) (caddr d) (cadddr d)) (quote ()))))
 (define (let-in st s env h as own ps b)
   (cond ((not (fits? b SHARE-SIZE)) (quote ())) ((%lt 0 (occ h b)) (quote ()))
-        ((if (asks? b) (tells? st s (told-params st s env env ps as) (subst b (atoms-for ps as))) #t) (list (bind-actuals ps as b))) (else (quote ()))))
+        ((if (asks? b) (tells? st s (told-params st s env env ps as) (subst b (atoms-for ps as))) (one-step? b)) (list (bind-actuals ps as b))) (else (quote ()))))
 (define (told-params st s env own ps as) (if (if (pair? ps) (pair? as) #f) (told-params st s env (names-put own (%car ps) (sn-meet (told-seen st s env (%car as)) (sn-named (%car ps)))) (%cdr ps) (%cdr as)) own))
 (define (atoms-for ps as) (if (if (pair? ps) (pair? as) #f) (if (atom? (%car as)) (%cons (%cons (%car ps) (%car as)) (atoms-for (%cdr ps) (%cdr as))) (atoms-for (%cdr ps) (%cdr as))) (quote ())))
 (define (told-seen st s env a)
