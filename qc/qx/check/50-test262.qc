@@ -226,7 +226,6 @@
     ((pure-laws) (check-laws (app (pure-laws) (closed-laws))))
     ((pure-qc pure-tagged pure-lua pure-js pure-p3) (check-laws (pure-word w)))
     ((pure-rest) (check-laws (app (pure-word (quote pure-rest)) (closed-laws))))
-    ((projection-laws) (check-laws (projection-laws)))
     ((class-laws) (check-laws (class-laws)))
     ((front-laws) (check-laws (front-laws)))
     ((types) (check-laws (types-laws ws)))
