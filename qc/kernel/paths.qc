@@ -115,7 +115,6 @@
   (let ((l (lone-let body)))
     (cond ((if (pair? l) (kp-worth? st (quote ()) r e (kp-value l) (kp-body l)) #f)
            (kp-let st w m (kp-name l) (w (list (quote let) (list (list r e)) (kp-value l)) (kp-split st (quote ()) r e (kp-value l))) (kp-body l)))
-          ((if (if-term? body) (kp-worth? st (quote ()) r e body (quote ())) #f) (w (list (quote let) (list (list r e)) body) (kp-split st (quote ()) r e body)))
           (else (list (quote let) (list (list r e)) (kp-in st w m body))))))
 (define (kp-worth? st m r e v rest)
   (if (kp-asks? st r v)
