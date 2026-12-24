@@ -70,5 +70,6 @@
 (define (named-entry e n) (list (%car e) (e-pids e) (e-body e) (e-fvs e) (e-pdyn e) n (e-whole? e) (e-line e) (e-result e)))
 (define (unit-name fx u) (if (%eq u 0) (quote root) (let ((n (%load (%load fx NAMEOF) u))) (if (%eq? (%kind n) (quote sym)) n u))))
 (define (mix term division) (spec-with unwatched (bta term (heads division)) division))
+(define (finished-again t) (%car (spec-owned unwatched (quote ()) (fn (st) (finish st (map (fn (d) (list (%car d) (cadr d) (caddr d) 0)) (units-in t)) (under-units t))))))
 (define (spec-reversed ann division) (lined (spec-owned unwatched (ann-kinds ann) (fn (st) (spec-rounds st ann division 1)))))
 (define (mix-extern term division) (spec-with unwatched (bta-extern term (heads division)) division))
