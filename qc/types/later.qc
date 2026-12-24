@@ -31,7 +31,8 @@
     (else (st-refuse env "yield stands outside a generator"))))
 
 (define (plain-key env n) (-> (SEnv sym) sym)
-  (cond ((%eq? n "__proto__") (st-refuse env "__proto__ changes what the object inherits"))
+  (cond ((%eq? n (ITERATOR)) (st-refuse env "this name is kept for the symbol"))
+        ((%eq? n "__proto__") (st-refuse env "__proto__ changes what the object inherits"))
         ((%eq? n "then") (st-refuse env "await takes any object with then for a promise: name the field something else"))
         (else n)))
 

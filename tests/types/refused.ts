@@ -492,3 +492,26 @@ type AB1 = { k: "a", x: number } | { k: "b", y: string };
 function open3(s: AB1): number { if (s.k === "a") { s.k = "b"; return s.x; } return 0; } // refused
 const open4: string[] = [passed2((a: number): string => "none")]; // refused
 function passed2<Args extends unknown[], R>(f: (...args: Args) => R, ...args: Args): R { return f(...args); }
+class Boxed1<T> { readonly v: T; constructor(v: T) { this.v = v; } }
+class NumBoxed1 extends Boxed1<number> { }
+new NumBoxed1("a"); // refused
+class Bare1 extends Boxed1 { } // refused
+class Late1 { static n: number; static { console.log(Late1.n); Late1.n = 3; } } // refused
+class Late2 { static n: number; static { Late2.n = "a"; } } // refused
+class Line1 { [Symbol.iterator](): number[] { return [1]; } }
+for (const x of new Line1()) console.log(x); // refused
+class Line2 { *[Symbol.iterator](): Generator<string, void, unknown> { yield "a"; } }
+const line2: number[] = [...new Line2()]; // refused
+const line3 = { "[Symbol.iterator]": (): number => 1 }; // refused
+class Line4 { *["[Symbol.iterator]"](): Generator<string, void, unknown> { yield "a"; } } // refused
+abstract class Kinded1 { abstract readonly kind: string; plain(): this is Kinded2 { return this.kind === "x"; } } // refused
+class Kinded2 extends Kinded1 { readonly kind: string = "a"; readonly r: number = 1; }
+class Kinded3 extends Kinded1 { other(): number { return 1; } }
+new Kinded3(); // refused
+class Kinded4 extends Kinded1 { readonly kind: number = 1; } // refused
+abstract class Kinded5 { abstract kind: string; n: number; constructor() { this.n = this.kind.length; } } // refused
+function wrong1(x: number): y is string { return true; } // refused
+class Wide1 { k: string | number = 1; m(): string | number { return 1; } }
+class Narrow1 extends Wide1 { k: string = "b"; } // refused
+class Narrow2 extends Wide1 { m(): string | number | boolean { return true; } } // refused
+type Never1 = { a: number } & { a: string }; // refused

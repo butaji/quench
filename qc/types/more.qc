@@ -73,8 +73,8 @@
 (define (way-type env p t) (-> (SEnv Target ST) ST)
   (match p ((DefaultPat _ v) (uni (list (without (env-g env) t (quote (undefined))) (widened (st-of env v (quote ())))))) (else t)))
 
-(define (pred-stated env at pars ty as) (-> (SEnv int (seq SPar) (or nil Ty) int) SPred)
-  (let ((i (if (%null? (this-par pars)) at (- at 1)))) (if (< i 0) (st-refuse env "a predicate of this is not checked yet") (SPred i (if (%null? ty) TRUTHY (st-ty env ty)) as))))
+(define (pred-stated env n at pars ty as) (-> (SEnv sym int (seq SPar) (or nil Ty) int) SPred)
+  (let ((i (if (%null? (this-par pars)) at (- at 1)))) (if (if (< i 0) (not (%eq? n "this")) #f) (st-refuse env (cat (list "the predicate names " n ", which is no parameter"))) (SPred i (if (%null? ty) TRUTHY (st-ty env ty)) as))))
 (define (pred-gives as) (-> (int) ST) (if (%eq as 1) ST-VOID ST-BOOL))
 (define (asserted env e) (-> (SEnv Expr) SEnv)
   (match e
@@ -82,9 +82,10 @@
      (match (as-fun (env-g env) (callee-type env f))
        ((SFun _ _ _ pred)
         (if (%null? pred) env
-            (match pred ((SPred i t as) (if (%eq as 0) env (if (truthy-goal? t) (facts env (arg-at args i) #t) (match (arg-at args i) ((Ident w _) (narrow env (word-text w) (IsSub t) #t)) (else env))))))))
+            (match pred ((SPred i t as) (if (%eq as 0) env (if (truthy-goal? t) (facts env (pred-of f args i) #t) (narrow-at env (pred-of f args i) (IsSub t) #t)))))))
        (else env)))
     (else env)))
+(define (pred-of f args i) (-> (Expr (seq Expr) int) Expr) (if (< i 0) (match f ((Member of _ _ _) of) (else (Null))) (arg-at args i)))
 (define (arg-at args i) (-> ((seq Expr) int) Expr) (if (pair? args) (if (any? spread? args) (Null) (if (%eq i 0) (%car args) (arg-at (%cdr args) (- i 1)))) (Null)))
 (define (proved-so env n to) (-> (SEnv sym ST) int)
   (if (if (fixed-in? env n) (shown-so env (type-named env n) to) #f) 0 (st-refuse env (cat (list "the function can end without proving that " n " is " (st-show to))))))

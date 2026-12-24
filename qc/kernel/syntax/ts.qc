@@ -213,7 +213,7 @@
 (define (ts-index? t) (if (if (tk? t (quote [)) (ts? t) 0) (if (word-tok? (nx t)) (tk? (nx (nx t)) (quote :)) 0) 0))
 (define (ts-no-member cx t) (-> (int Token) (pair Made Token)) 
   (let ((r (ts-member cx t)))
-    (%cons (Members (if (typed? t) (match (%car r) ((TMem kind n ty _ _) (if (%eq? kind (quote method)) (list (MemberDef (str-of (quote abstract)) (Text n) (TsAs (quote abstract) (Null) ty) 0 0)) (quote ())))) (quote ()))) (semi (%cdr r)))))
+    (%cons (Members (if (typed? t) (match (%car r) ((TMem kind n ty _ _) (list (MemberDef (str-of (quote abstract)) (Text n) (TsAs kind (Null) ty) 0 0)))) (quote ()))) (semi (%cdr r)))))
 (define (ts-past-mark t) (if (if (tk? t (quote ?)) 1 (tk? t (quote !))) (if (ts? t) (nx t) t) t))
 (define (ts-field t ty r) (-> (Token (or nil Ty) (pair (or nil Expr) Token)) (pair (or nil Expr) Token))
   (if (typed? t) (%cons (TsAs (if (%null? (%car r)) (quote unset) (quote field)) (if (%null? (%car r)) (id-node (quote undefined)) (%car r)) ty) (%cdr r)) (%cons (as-typed (%car r) (note-of ty)) (%cdr r))))

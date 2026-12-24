@@ -338,3 +338,19 @@ later().then(() => { return pile.size(); }).then((n) => { sure(n === 2, "async m
 function written1(a: { z: number }): number { a.z = 40; return a.z; }
 function known1(a: number | string): number { return typeof a === "number" ? a + 1 : a.length; }
 sure(written1({ z: 1 }) + known1("ab") === 42 && [passed((): string => "none")][0] === "none", "a field write leaves the name as it was");
+class Cased<T> { readonly v: T; constructor(v: T) { this.v = v; } }
+class NumBoxed extends Cased<number> { twice(): number { return this.v * 2; } }
+class PairBoxed<A> extends Cased<A[]> { count(): number { return this.v.length; } }
+class Late { static n: number; static s: string; static { Late.n = 3; Late.s = "s"; } }
+const Held = class extends Cased<string> { readonly more: number = 2; };
+class Line { readonly n: number; constructor(n: number) { this.n = n; } *[Symbol.iterator](): Generator<number, void, unknown> { for (let i: number = 0; i < this.n; i++) yield i; } }
+abstract class Kinded { abstract readonly kind: "round" | "flat"; isRound(): this is Rounded { return this instanceof Rounded; } shown(): string { return "is " + this.kind; } }
+class Rounded extends Kinded { #b: number = 1; readonly kind: "round" = "round"; r(): number { return this.#b; } }
+class Flat extends Kinded { constructor(readonly kind: "flat") { super(); } }
+const kinded: Kinded = new Rounded();
+sure(new NumBoxed(4).twice() === 8 && new PairBoxed(["a", "b"]).count() === 2 && Late.n + Late.s === "3s" && new Held("ab").v.length + new Held("a").more === 4, "constructors that are inherited, static blocks, class values");
+sure([...new Line(3)].length + new Set(new Line(2)).size === 5 && (kinded.isRound() ? kinded.r() : 0) === 1 && new Flat("flat").shown() === "is flat", "iterable classes, predicates of this, abstract fields");
+class Wide { readonly k: string | number = 1; m(): string | number { return 1; } }
+class Narrow extends Wide { readonly k: string = "b"; m(): string { return "c"; } }
+const narrow: Wide = new Narrow();
+sure(new Narrow().k.length + new Narrow().m().length === 2 && narrow.m() === "c", "narrower members in a subclass");

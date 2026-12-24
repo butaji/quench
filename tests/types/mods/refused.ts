@@ -15,3 +15,9 @@ L.n = 2; // refused
 class A9 extends Main { w: number = 1; } // refused
 const a10: P.y = 1; // refused
 const a11: string = L.f; // refused
+import { Based } from "./base.ts";
+type Id = number;
+class SubBased extends Based { }
+const four: Id = 4;
+new SubBased(four); // refused
+new SubBased("a");

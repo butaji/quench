@@ -18,7 +18,7 @@
 (define (class-way env c ms) (-> (SEnv SClass (seq MemberDef)) SDecor)
   (if (any? (fn (m) (match m ((MemberDef kind _ _ st _) (if (%eq st 1) (str-is? kind (quote field)) #f)) (else #f))) ms)
       (st-refuse env "a class decorator runs before the static fields are set: it could read them too early")
-      (let ((t (st-ty env (class-value env c)))) (SDecor t (library "ClassDecoratorContext" (list t)) t))))
+      (let ((t (class-value env c))) (SDecor t (library "ClassDecoratorContext" (list t)) t))))
 (define (member-way env ms self auto) (-> (SEnv (seq MemberDef) ST truth) SDecor)
   (match (if (pair? ms) (%car ms) (StaticBlock (Word "") (quote ()) (quote ()) 0 0))
     ((MemberDef kind key v st _)
