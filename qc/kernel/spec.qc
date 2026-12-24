@@ -147,7 +147,7 @@
         ((not (pair? ids)) (fail (quote invalid-entry-id)))
         ((not (pair? ps)) (fail (quote parameter-modes)))
         (else (case (%car ps)
-                ((0 1 2) (check-modes (%cdr ids) (%cdr ps) (if (%lt 0 line) (%sub line 1) line) (entry-id seen (%car ids))))
+                ((0 1 2 4) (check-modes (%cdr ids) (%cdr ps) (if (%lt 0 line) (%sub line 1) line) (entry-id seen (%car ids))))
                 (else (fail (quote parameter-modes)))))))
 (define (check-flags whole result held) (-> (int int ints) int)
   (case whole
@@ -187,7 +187,7 @@
 (define (float-op h a b)
   (case h
     ((%fadd) (%fadd a b)) ((%fsub) (%fsub a b)) ((%fmul) (%fmul a b)) ((%fdiv) (%fdiv a b)) ((%flt) (%flt a b)) ((%fle) (%fle a b)) ((%feq) (%feq a b)) ((%fpow) (%fpow a b)) (else (%frem a b))))
-(define (float-fn h a) (case h ((%ffloor) (%ffloor a)) ((%fbits) (%fbits a)) (else (%f2sym a))))
+(define (float-fn h a) (case h ((%ffloor) (%ffloor a)) ((%fbits) (%fbits a)) ((%sbits) (%sbits a)) (else (%f2sym a))))
 (define (host-value h a b)
   (case h
     ((%add %sub %mul %and %or %xor %shl %shr %lt %le %eq) (if (int? a) (if (int? b) (list (int-op h a b)) (quote ())) (quote ())))
@@ -197,8 +197,9 @@
 (define (host-one h a b)
   (case h
     ((%f2i) (if (%eq? (%kind a) (quote float)) (if (if (%flt -9223372036854775808.0 a) (%flt a 9223372036854775808.0) #f) (list (%f2i a)) (quote ())) (quote ())))
-    ((%ffloor %fbits %f2sym) (if (flt? a) (list (float-fn h a)) (quote ())))
+    ((%ffloor %fbits %sbits %f2sym) (if (flt? a) (list (float-fn h a)) (quote ())))
     ((%i2f) (if (int? a) (list (%i2f a)) (quote ())))
+    ((%single) (if (int? a) (list (%single a)) (quote ())))
     (else (host-text h a b))))
 (define (host-text h a b)
   (case h
@@ -505,14 +506,17 @@
 (define (gen-args st as pd lt)
   (if (if (%null? pd) 1 (%null? as)) (begin (arity-end pd as) (quote ()))
       (let ((a (%car as)))
-        (%cons (if (if (%eq (%car pd) 0) #t (source-part? a)) a (list (quote R) (lift st a lt)))
+        (%cons (if (if (%eq (%car pd) 0) #t (source-part? a)) a (if (%eq (%car pd) 4) (gen-items st a lt) (list (quote R) (lift st a lt))))
                (gen-args st (%cdr as) (%cdr pd) lt)))))
+(define (gen-items st v lt)
+  (if (case (%car v) ((P) #t) ((S) (pair? (raw v))) (else #f))
+      (list (quote P) (list (quote R) (lift st (sop-sel st (quote %car) v) lt)) (gen-items st (sop-sel st (quote %cdr) v) lt)) v))
 (define (note-lift st own e as)
   (if (if (%eq (%load st R-XN) 0) #f (any-lift? (e-pdyn e) as))
       (ask! st (list (quote lifts) (%cons (list (let ((n (e-plan own))) (if (sym? n) n (%car own))) (pd-bts (e-pdyn e) as)) (%load st R-LIFTS)))) 0))
 (define (any-lift? pd as)
   (if (if (%null? pd) #t (%null? as)) #f (if (if (%eq (%car pd) 1) (not (%eq? (%car (%car as)) (quote R))) #f) #t (any-lift? (%cdr pd) (%cdr as)))))
-(define (pd-bts pd as) (if (if (%null? pd) 1 (%null? as)) (quote ()) (%cons (case (%car pd) ((0) (quote S)) ((1) (if (%eq? (%car (%car as)) (quote R)) (quote D) (quote X))) (else (quote I))) (pd-bts (%cdr pd) (%cdr as)))))
+(define (pd-bts pd as) (if (if (%null? pd) 1 (%null? as)) (quote ()) (%cons (case (%car pd) ((0 4) (quote S)) ((1) (if (%eq? (%car (%car as)) (quote R)) (quote D) (quote X))) (else (quote I))) (pd-bts (%cdr pd) (%cdr as)))))
 (define (mcall st f cs as lt)
   (pick f cs lt (fn (own e)
     (let* ((n (e-plan own)) (as2 (begin (note-lift st own e as) (gen-args st as (e-pdyn e) lt))))

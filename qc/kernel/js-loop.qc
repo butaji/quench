@@ -30,8 +30,6 @@
   (if (%null? ts) (quote ())
       (let ((t (%car ts)) (got (%symbyte b (%add at 6))) (more (loop-fired (%cdr ts) b (%add at POLL-BYTES) now)))
         (if (if (%lt 0 got) #t (let ((due (wait-due t))) (if (%lt due 0) #f (%le due now)))) (%cons (%cons t got) more) more))))
-(define X64 0) (define ARM 1) (define MAC 2)
-(define MACHINE (cond ((%lt 0 (%sys-call 20 (list -1 0 0))) MAC) ((%lt 0 (%sys-call 39 (list 0 0))) X64) (else ARM)))
 (define (sys-poll b n ms) (-> (sym int int) int)
   (if (%eq MACHINE ARM) (%sys-call 73 (list b n (if (%lt ms 0) 0 (poll-rest ms)) 0 8))
       (%sys-call (if (%eq MACHINE MAC) 230 7) (list b n ms))))
