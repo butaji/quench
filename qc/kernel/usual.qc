@@ -26,10 +26,10 @@
 
 (define (us-hole x body) (list (quote let) (list (list x 0)) body))
 (define (us-twice h) (%cons h h))
-(define (us-choice? k) (if-term? (%car k)))
+(define (us-choice? k) (%eq? (%car (%car k)) (quote if)))
 (define (us-plug k v) (if (%null? k) v (us-filled (%car k) v)))
 (define (us-filled h v)
-  (if (if-term? h) (us-chosen v (caddr h) (cadddr h)) (let ((l (lone-let h))) (if (pair? l) (list (quote let) (list (list (kp-name l) v)) (kp-body l)) h))))
+  (if (%eq? (%car h) (quote if)) (us-chosen v (caddr h) (cadddr h)) (let ((l (lone-let h))) (if (pair? l) (list (quote let) (list (list (kp-name l) v)) (kp-body l)) h))))
 (define (us-chosen v a b) (if (%eq? (%kind v) (quote int)) (if (%eq v 0) b a) (list (quote if) v a b)))
 (define (us-cold-plug k v) (if (%null? k) v (us-filled (%cdr k) v)))
 (define (us-light? k) (if (%null? k) #t (us-small? (%car k))))
