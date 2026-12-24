@@ -248,13 +248,17 @@
 (statics-next (fn () (gc-st S-STATICS)))
 (gc-size (fn (h) (%shl (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK) 3)))
 ;; What is found waits in a ring until RING more are found, and its header is fetched at once: so many headers come from memory at
-;; the same time, and each is there when it is judged. An empty place holds the address of a word that looks marked.
+;; the same time, and each is there when it is judged. An empty place holds the address of a word that looks marked. A heap that
+;; fits in the processor's cache has nothing to wait for: there S-RING-AT is below zero and no ring is used.
+(RING-FROM 16777216)
 (RING 16)
 (LIVE-MASK 70368744177663)
 (gc-turn
  (fn (a)
-   (let ((i (gc-st S-RING-AT)) (at (%add (gc-at S-RING) i)) (old (%word at)) (t (%fetch a)) (u (%fetch (%add a 56))) (x (%poke at a)) (n (gc-set S-RING-AT (%and (%add i 8) (%sub (%shl RING 3) 1))))) old)))
-(gc-ring-open (fn (mark) (let ((none (%poke (gc-at S-RING-NONE) (%shl mark HDR-MARK-SHIFT)))) (if (%eq (gc-st S-RING) 0) (gc-ring-clear 0) 1))))
+   (let ((i (gc-st S-RING-AT)))
+     (if (%lt i 0) a
+         (let ((at (%add (gc-at S-RING) i)) (old (%word at)) (t (%fetch a)) (u (%fetch (%add a 56))) (x (%poke at a)) (n (gc-set S-RING-AT (%and (%add i 8) (%sub (%shl RING 3) 1))))) old)))))
+(gc-ring-open (fn (mark) (let ((none (%poke (gc-at S-RING-NONE) (%shl mark HDR-MARK-SHIFT))) (at (gc-set S-RING-AT (if (%lt (%sub (gc-st S-FRONTIER) (gc-st S-HEAP-LO)) RING-FROM) -1 0)))) (if (%eq (gc-st S-RING) 0) (gc-ring-clear 0) 1))))
 (gc-ring-clear (fn (i) (if (%lt i RING) (let ((x (%poke (%add (gc-at S-RING) (%shl i 3)) (gc-at S-RING-NONE)))) (gc-ring-clear (%add i 1))) 1)))
 (gc-drain
  (fn (n ms lo fr lines e)

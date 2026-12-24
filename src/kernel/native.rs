@@ -87,10 +87,10 @@ fn op(slot: u64, args: &[u64]) -> u64 {
 extern "C" fn kq_op(slot: u64, a: u64, b: u64, c: u64) -> u64 { op(slot, &[a, b, c]) }
 extern "C" fn kq_seg_suspend(g: u64) -> u64 { retry(|m| seg_suspend(m, W(g))).0 }
 
-const SHIMS: [(&str, *const ()); 9] = {
+const SHIMS: [(&str, *const ()); 8] = {
     macro_rules! shims { ($($name:ident: $f:expr),*) => { [$((stringify!($name), $f as *const ())),*] } }
     shims!(kq_fault: kq_fault, kq_alloc: kq_alloc,
-        kq_op0: kq_op, kq_op1: kq_op, kq_op2: kq_op, kq_op3: kq_op, kq_seg_suspend: kq_seg_suspend, kq_seg_resume: seg_resume, kq_fetch: 0)
+        kq_op1: kq_op, kq_op2: kq_op, kq_op3: kq_op, kq_seg_suspend: kq_seg_suspend, kq_seg_resume: seg_resume, kq_fetch: 0)
 };
 
 /// What the lowerer gives, as words of the scratch memory it was read into.
@@ -361,7 +361,7 @@ fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>, step: 
         crate::clif::code::map_file(head[6] as usize, &span.file, span.at + st_at, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((head[6] + statics_len).next_multiple_of(PAGE as u64));
     }
-    unsafe { crate::clif::image::start(arena, SHIMS.into_iter().map(|s| s.1 as usize)) }
+    unsafe { crate::clif::image::start(arena, SHIMS[..SHIMS.len() - 1].iter().map(|s| s.1 as usize)) }
 }
 
 #[inline(never)]
