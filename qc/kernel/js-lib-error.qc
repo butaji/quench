@@ -37,7 +37,7 @@
 (define (error-text o)
   (let* ((n (js-get o (quote name))) (m (js-get o (quote message)))
          (ns (if (%null? n) (quote Error) (to-string n))) (ms (if (%null? m) EMPTY (to-string m))))
-    (cond ((%eq? ns EMPTY) ms) ((%eq? ms EMPTY) ns) (else (%symcat (%symcat ns (%symbytes (quote (58 32)))) ms)))))
+    (cond ((%eq? ns EMPTY) ms) ((%eq? ms EMPTY) ns) (else (%symcat (%symcat ns ": ") ms)))))
 (define (error-stack-get t)
   (cond ((not (obj? t)) (throw-type (quote not-object)))
         ((cls? t (quote error)) (error-text t))

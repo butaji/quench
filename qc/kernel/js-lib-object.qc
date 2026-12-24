@@ -169,9 +169,9 @@
   (if (is-extensible o) #f
       (all? (fn (k) (let ((e (gopd o k))) (if (%null? e) #t (if (has-flag? e 4) #f (if frozen (if (accessor? e) #t (not (has-flag? e 1))) #t))))) (own-keys o))))
 (define (object-to-string v)
-  (cond ((%null? v) (%symbytes (quote (91 111 98 106 101 99 116 32 85 110 100 101 102 105 110 101 100 93)))) ((%eq? v NULL) (%symbytes (quote (91 111 98 106 101 99 116 32 78 117 108 108 93))))
+  (cond ((%null? v) "[object Undefined]") ((%eq? v NULL) "[object Null]")
         (else (let* ((o (to-object v)) (bt (builtin-tag o)) (tg (js-get o SYM-TOSTRINGTAG)))
-                (%symcat (%symcat (%symbytes (quote (91 111 98 106 101 99 116 32))) (if (str? tg) (flat tg) bt)) (%symbytes (quote (93))))))))
+                (%symcat (%symcat "[object " (if (str? tg) (flat tg) bt)) "]")))))
 (define (builtin-tag o)
   (let ((c (%load o 2)))
     (case c
