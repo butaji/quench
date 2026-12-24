@@ -167,7 +167,7 @@
                 (begin
                   (add-edge fx (%load (%load (%load fx COLS) ENCL) c) l)
                   (if (if (%eq many 1) 1 (if (bit? fx c MEMO) 1 (bit? fx c SHARE))) (set-bit fx l NL) 0)
-                  (bind-params fx ps (if (%eq (%load (%load fx NUMS) FULL) 1) (map (fn (a) (begin (force fx a) DYN)) as) as))
+                  (bind-params fx ps (full-args fx (%load (%load fx NUMS) FULL) as))
                   (if (bit? fx c MEMO) (begin (gen-unbounded fx (grown fx ps nodes)) (force fx (rd fx (%load (%load fx AVS) A1) l)) (join fx rest DYN))
                       (join fx rest (rd fx (%load (%load fx AVS) A1) l))))) (%cons (list (%car ls) l) ts)))
             (call-cands fx (%cdr ls) as n c nodes many rest ts))))
@@ -369,7 +369,7 @@
   (let ((t (begin (if (%eq (%load (%load fx NUMS) FULL) 0) 0 (int! fx FULL 0)) (pick-body fx c l as))))
     (begin (if (%eq (%load (%load (%load fx COLS) INQ) t) 0) (enq fx t) 0) t)))
 (define (site-key fx c as) (if (%eq (world-of fx (%load (%load (%load fx COLS) ENCL) c)) 1) (%cons -1 (sig as)) (sig as)))
-(define (carries? as) (any? (fn (a) (if (%null? (caddr a)) (not (%null? (cadr a))) #t)) as))
+(define (carries? as) (any? carries-part? as))
 
 (define (first-site fx x) (let* ((c x) (o (%load (%load (%load fx COLS) FIRST-OF) c))) (if (%eq o 0) c o)))
 (define (same-round fx x l o)
@@ -442,7 +442,12 @@
       (let ((hit (assoc-sig g (%load (%load fx COPIES) l))))
         (cond (hit (%cdr hit))
               ((if (if (%eq (per-site? fx l) 1) #t (%lt (same-world g (%load (%load fx COPIES) l)) MAX-COPIES)) (%eq (room? fx l) 1) #f) (new-copy fx l l g g))
+              ((%eq (room? fx l) 1) (begin (int! fx FULL 2) (dyn-copy fx l (whole-sig g as))))
               (else (begin (int! fx FULL 1) (dyn-copy fx l (ones g))))))))
+(define (full-args fx how as)
+  (case how ((0) as) ((1) (map (fn (a) (begin (force fx a) DYN)) as)) (else (map (fn (a) (if (carries-part? a) a (begin (force fx a) DYN))) as))))
+(define (whole-sig g as) (let ((d (map (fn (a) (if (dyn? a) 1 (if (carries-part? a) 0 1))) as))) (if (%eq (run-world? g) 1) (%cons 1 d) d)))
+(define (carries-part? a) (if (%null? (caddr a)) (not (%null? (cadr a))) #t))
 (define (dyn-copy fx l d)
   (if (equal? d (%load (%load fx HOME) l)) l
       (let ((hit (assoc-sig d (%load (%load fx COPIES) l))))
