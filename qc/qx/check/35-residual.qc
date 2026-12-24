@@ -48,7 +48,7 @@
 (define (cost-findings prog res)
   (match (residual-cost prog) ((ResidualCost w t)
     (match (residual-cost res) ((ResidualCost rw rt)
-      (app (more-finding (quote work) w rw) (more-finding (quote tests) t rt)))))))
+      (app (more-finding (quote work) (- w (jump-work prog)) (- rw (jump-work res))) (more-finding (quote tests) t rt)))))))
 (define (findings interp prog res) (-> (data data data) (seq (pair sym sym)))
   (let* ((ss (syms res)) (ps (syms prog)) (own (app (binders prog) ps)))
     (app (name-finding (interp-names interp ss own)) (app (left-finding res (residual-texts prog)) (app (frame-finding ss ps) (app (kind-finding ss ps) (app (call-finding prog res) (cost-findings prog res))))))))
@@ -347,6 +347,10 @@
           (raw-write-gives-its-value (g (%poke p 5)) (let ((u (%poke p 5))) (g 5)))
           (written-once-forgotten (let ((u (%slot! b 2 x (quote once)))) (g b)) (let ((u (%slot! b 2 x))) (g b)))
           (overwritten-by-a-single-write (let ((s (%slot! b 2 5))) (let ((u (%slot! b 2 x (quote once)))) (g b))) (let ((u (%slot! b 2 x))) (g b)))
+          (unknown-call-shared-arm (let ((u (eq-apply p q))) (let ((r (if (if (%eq? (%kind a) (quote int)) (%eq? (%kind b) (quote int)) (quote #f)) (if (%eq a b) (quote #t) (quote #f)) (eq-apply a b)))) (g r))) (let ((u (eq-apply p q))) (let ((r (let ((j (fn () (eq-apply a b)))) (if (%eq? (%kind a) (quote int)) (if (%eq? (%kind b) (quote int)) (if (%eq a b) (quote #t) (quote #f)) (j)) (j))))) (g r))))
+          (shared-arm-inside-work (let ((r (if (if (%eq? (%kind a) (quote int)) (%eq? (%kind b) (quote int)) (quote #f)) (h a) (eq-apply a b)))) (let ((s (k r))) (let ((v (m s))) (g v)))) (let ((r (let ((j (fn () (eq-apply a b)))) (if (%eq? (%kind a) (quote int)) (if (%eq? (%kind b) (quote int)) (h a) (j)) (j))))) (let ((s (k r))) (let ((v (m s))) (g v)))))
+          (answer-moved-into-next (let ((r (if (h a) (quote #f) (quote #t)))) (let ((s (if (%eq? r (quote #f)) r (m 1)))) (let ((v (k s))) (g v)))) (let ((s (if (h a) (quote #f) (m 1)))) (let ((v (k s))) (g v))))
+          (half-read-once (let ((p (y x))) (if (%eq? (%car p) (quote next)) (%cdr p) (if (%eq? (%car p) (quote throw)) (t (%cdr p)) (g (%cdr p))))) (let ((p (y x))) (let ((h (%car p))) (if (%eq? h (quote next)) (%cdr p) (if (%eq? h (quote throw)) (t (%cdr p)) (g (%cdr p)))))))
           (same-width (let ((n (%len b))) (%add n (%len b))) (let ((n (%len b))) (%add n n)))
           (excluded-parameter
             (let ((f (fn (y) (if (%eq? (%kind y) (quote int)) 1 2)))) (if (%eq? (%kind x) (quote int)) 0 (f x)))
@@ -532,7 +536,13 @@
                            (let ((go (fn (n) (if (%eq n 0) 0 (go (f n)))))) (let ((_ (go y))) (h x))))
           (only-in-branch (let ((a (%cons x y))) (if (%eq x 1) (f a) (g a))) (let ((a (%cons 1 y))) (if (%eq x 1) (f a) (g a)))))))
 (define (wrong-rewrites-3)
-  (quote ((room-of-a-shorter-block
+  (quote ((late-answer (let ((r (if (h a) (quote #f) (quote #t)))) (let ((s (if (%eq? r (quote #f)) r (m 1)))) (let ((v (k s r))) (g v)))) (let ((s (if (h a) (quote #f) (m 1)))) (let ((v (k s (quote #t)))) (g v))))
+          (late-answer-turned (let ((r (if (h a) (quote #f) (quote #t)))) (let ((s (if (%eq? r (quote #f)) r (m 1)))) (let ((v (k s))) (g v)))) (let ((s (if (h a) (m 1) (quote #f)))) (let ((v (k s))) (g v))))
+          (arm-other (let ((r (if (if (%eq? (%kind a) (quote int)) (%eq? (%kind b) (quote int)) (quote #f)) (h a) (eq-apply a b)))) (let ((v (m r))) (g v))) (let ((r (let ((j (fn () (eq-apply a b)))) (if (%eq? (%kind a) (quote int)) (if (%eq? (%kind b) (quote int)) (h a) (j)) (h a))))) (let ((v (m r))) (g v))))
+          (arm-args (let ((r (if (if (%eq? (%kind a) (quote int)) (%eq? (%kind b) (quote int)) (quote #f)) (h a) (eq-apply a b)))) (let ((v (m r))) (g v))) (let ((r (let ((j (fn () (eq-apply b a)))) (if (%eq? (%kind a) (quote int)) (if (%eq? (%kind b) (quote int)) (h a) (j)) (j))))) (let ((v (m r))) (g v))))
+          (other-half (let ((p (y x))) (let ((a (%car p))) (let ((b (%cdr p))) (let ((v (k a b))) (g (%car p)))))) (let ((p (y x))) (let ((a (%car p))) (let ((b (%cdr p))) (let ((v (k a b))) (g b))))))
+          (other-pair (let ((p (y x))) (let ((q (y x))) (let ((a (%car p))) (let ((b (%car q))) (let ((v (k a b))) (g (%car q))))))) (let ((p (y x))) (let ((q (y x))) (let ((a (%car p))) (let ((b (%car q))) (let ((v (k a b))) (g a)))))))
+          (room-of-a-shorter-block
             (let ((go (fn (b i n) (if (%lt i n) (if (%le 3 (%len b)) (let ((s (%store b 1 i))) (go b (%add i 1) n)) (f b)) (%load b 1))))) (let ((b (%alloc 2))) (let ((s (%store b 1 5))) (go b x y))))
             (let ((go (fn (b i n) (if (%lt i n) (let ((s (%store b 1 i))) (go b (%add i 1) n)) (%load b 1))))) (let ((b (%alloc 2))) (let ((s (%store b 1 5))) (go b x y)))))
           (room-that-differs-per-call

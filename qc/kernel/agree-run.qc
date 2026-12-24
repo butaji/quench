@@ -39,6 +39,7 @@
   (Told (test Val) (yes (or int sym)))
   (Measured (left Val) (right Val) (size Val))
   (Held (block Val) (at int) (word Val) (block2 Val) (word2 Val))
+  (Halves (op sym) (pair1 Val) (half1 Val) (pair2 Val) (half2 Val))
   (Lent (block Val) (at int) (left Val) (right Val))
   (Mine (id int) (slots (seq Val)) (first int))
   (Here (id int) (slots (seq Val)))
