@@ -24,5 +24,7 @@
 (define OP-ROWS (op-tree (all-kids OPS)))
 (define (op-row h) (nm-get OP-ROWS h (quote ())))
 (define (op-acts h) (kid (op-row h) 4))
+(define (gives-float? h) (case (kid (op-row h) 3) ((float from-int) #t) (else #f)))
+(define (gives-some? h) (case (kid (op-row h) 3) ((add sub mul div rem and or shl shr bit float from-int size) #t) (else #f)))
 (define (inert-op? h) (case (op-acts h) ((total quiet) #t) (else #f)))
 (define BIT-OPS (keep (fn (h) (%eq? (op-acts h) (quote total))) (ops-giving OPS (quote (bit)))))

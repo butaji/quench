@@ -166,7 +166,7 @@
       (begin (mark-index v k) (dense-put (%load v 3) k x) (arr-grew v k) x)
       (js-put v k x strict)))
 (define (met-slot t i) (-> (Tree int) int) (let ((v (kid (kid t 5) i))) (if (int? v) v ABSENT)))
-(define (met? v shape) (-> (JSValue Held) Truth) (if (obj? v) (at? (%addr (%load v 0)) shape) #f))
+(define (met? v shape) (-> (JSValue Held) Truth) (if (obj? v) (at? (%addr (%head v)) shape) #f))
 (define (get-met shape i c v k) (-> (Held int Site JSValue JSKey) JSValue) (if (met? v shape) (%load (%load v T-SLOTS) i) (get-rare c v k)))
 (define (met-ups t) (-> (Tree) (seq Tree)) (kids (kid t 5) 4))
 (define (get-seen t c k) (-> (Tree Site JSKey) (-> (JSValue) JSValue))
