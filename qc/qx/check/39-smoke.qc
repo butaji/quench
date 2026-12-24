@@ -35,6 +35,8 @@
              (smoke (quote hot-function-compiled) (ran-nth rs 7) (quote "hot function ok") (quote out))
              (smoke (quote hot-loop-compiled) (ran-nth rs 7) (quote "hot loop ok") (quote out))
              (smoke (quote ts-types-keep-answers) (ran-nth rs 7) (quote "types keep every answer") (quote out))
+             (smoke (quote js-many-modules) (ran-nth rs 7) (quote "many modules ok") (quote out))
+             (smoke (quote js-own-data) (ran-nth rs 7) (quote "own data ok\nown data ok") (quote out))
              (smoke (quote ts-module-stays-live) (ran-nth rs 7) (quote "ts module ok") (quote out))
              (smoke (quote ts-hot-types-compiled) (ran-nth rs 7) (quote "ts hot types ok") (quote out))
              (smoke (quote js-hot-function-compiled) (ran-nth rs 7) (quote "js hot function ok") (quote out))

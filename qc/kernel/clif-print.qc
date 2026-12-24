@@ -531,7 +531,7 @@
                        (start! cx (joined-label name) params 0))))))
 (define (print-part cx name t0 caps first) (-> (PCx sym Expr (seq sym) int) int)
   (begin
-    (names! cx CUR-CAPS caps) (num! cx LOUD (if (noalloc-fn? cx name) 0 1))
+    (names! cx CUR-CAPS caps) (num! cx LOUD (if (noalloc-fn? cx name) 0 1)) (num! cx IN-MAIN (if (%eq? name (name-at cx INIT-NAME)) 1 0))
   (let ((rb (body-of-fn t0)))
   (let ((self (fresh cx (quote self))) (ps (params-of t0)))
   (let ((cps (map (fn (x) (canon-name cx x)) ps)))
@@ -553,7 +553,6 @@
              (start! cx (name-at cx LOOP-HEAD) (moving cx (loop-heads cps (%load cx LOOP-FLAGS))) 0)
              (words-have! cx cps (param-facts cx ps))
              (bind-each! cx (moving cx ps) (loop-words cx (moving cx cps) (moving cx (%load cx LOOP-FLAGS))))
-             (num! cx IN-MAIN (if (%eq? name (name-at cx INIT-NAME)) 1 0))
              (map-i (fn (c i) (env-put! cx c (EnvCap i))) caps 0)
              (tail cx (body-of-fn t0))))))))))
 (define (bind-each! cx xs vs) (each2 (fn (x v) (bind! cx x v)) xs vs))
