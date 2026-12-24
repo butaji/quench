@@ -85,8 +85,7 @@
         (begin (emit! cx (list (quote =) (if raw (%car p) p) (quote load) (if raw (kid p 1) (quote i64)) (TRUSTED) from (%mul 8 i))) (received-at! cx (%cdr ps) from (%add i 1))))
       0))
 (define (sig-with mask n) (-> (int int) data)
-  (if (%eq mask 0) (sig-of n) (list (quote tail) (%cons (quote i64) (map (fn (k) (if (%eq k RAW-FLOAT) (quote f64) (quote i64))) (take (raw-flags mask n) SENT))) (list (if (%eq (gives-raw mask) RAW-FLOAT) (quote f64) (quote i64))))))
-(define (gives-raw mask) (-> (int) int) (%and mask 3))
+  (if (%eq mask 0) (sig-of n) (list (quote tail) (%cons (quote i64) (map (fn (k) (if (%eq k RAW-FLOAT) (quote f64) (quote i64))) (take (raw-flags mask n) SENT))) (list (if (%eq (%and mask 3) RAW-FLOAT) (quote f64) (quote i64))))))
 (define (raw-flags mask n) (-> (int int) (seq int)) (if (%eq mask 0) (quote ()) (raw-flags-from (%shr mask 2) n)))
 (define (raw-flags-from bits n) (-> (int int) (seq int)) (if (%eq n 0) (quote ()) (%cons (%and bits 3) (raw-flags-from (%shr bits 2) (%sub n 1)))))
 (define (mask-at cx d) (-> (PCx (or sym (lits 0))) int) (if (sym? d) (raw-mask (%load cx FACTS) d) 0))
@@ -604,7 +603,7 @@
     (cond ((%eq? d (name-at cx LOOP-NAME))
            (let ((as (end-args cx fv es (%load cx LOOP-FLAGS))))
              (begin (if (%eq (num-at cx LOOP-FRAMED) 1) (frame-renew! cx es) (frame-leave! cx as)) (emit! cx (list (quote jump) (%cons (name-at cx LOOP-HEAD) (moving cx as)))))))
-          ((not (%eq (gives-raw mask) (num-at cx GIVES-RAW))) (give-word cx (Apply f es)))
+          ((not (%eq (%and mask 3) (num-at cx GIVES-RAW))) (give-word cx (Apply f es)))
           (else
            (let* ((as (end-args cx fv es (raw-flags mask n))) (code (if d (begin (want! cx d) 0) (fn-code cx fv n))))
              (begin (frame-leave! cx (%cons code (%cons fv as))) (at! cx (quote call))

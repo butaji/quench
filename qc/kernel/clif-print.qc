@@ -171,7 +171,7 @@
   (let ((d (%slice name 8 (%byte-len name)))) (begin (want! cx d) (bx cx (direct-call cx d (static-closure cx d) (entry-args cx ps (raw-flags (mask-at cx d) (len ps))))))))
 (define (direct-call cx d fv as) (-> (PCx sym (or sym int) (seq (or sym int))) (or sym int))
   (let* ((n (len as)) (mask (mask-at cx d)) (r (call-value cx (app (list (quote call) (sig-with mask n) d fv) (sent! cx as)))))
-    (begin (if (int-fits? (gives-level (%load cx FACTS) d)) (word-has! cx r (gives-level (%load cx FACTS) d)) 0) (raw-word cx r (gives-raw mask)))))
+    (begin (if (int-fits? (gives-level (%load cx FACTS) d)) (word-has! cx r (gives-level (%load cx FACTS) d)) 0) (raw-word cx r (%and mask 3)))))
 (define (app-call cx code f as) (call-value cx (app (list (quote call_indirect) (sig-of (len as)) code f) (sent! cx as))))
 (define (call-value cx xs) (-> (PCx (seq data)) (or sym int)) (let ((v (vl cx xs))) (begin (called! cx) v)))
 
@@ -603,7 +603,7 @@
              (names! cx LOOP-PARAMS ps) (names! cx LOOP-STAYS (stays cx rb name ps ps))
              (flags! cx (map (fn (p) (cond ((mem? p (names-at cx LOOP-RAWN)) RAW-INT) ((mem? p floats) RAW-FLOAT) (else 0))) ps))
              (code! cx CUR-HEAD (list (quote block) (quote entry) (take params (%add SENT 1)))) (received! cx params)
-             (num! cx GIVES-RAW (gives-raw mask)) (num! cx GIVES-LEVEL (gives-level (%load cx FACTS) name)) (words-have! cx given (param-facts cx ps))
+             (num! cx GIVES-RAW (%and mask 3)) (num! cx GIVES-LEVEL (gives-level (%load cx FACTS) name)) (words-have! cx given (param-facts cx ps))
              (num! cx LOOPS (if (loops? cx rb name (len ps)) 1 0))
              (num! cx LOOP-FRAMED (if (%eq (num-at cx LOOPS) 1) (if (loops-dry? cx rb name (len ps)) 0 1) 0))
              (let ((raws (entry-args cx (if (%eq mask 0) given (loop-words cx given fl)) (%load cx LOOP-FLAGS))))
