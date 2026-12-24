@@ -1,8 +1,8 @@
 (shape-node
- (fn (k slot fl n h)
+ (fn (k slot fl n h names)
    (let ((s (%alloc 13)))
-     (let ((a (%store s 0 n)) (b (%store s 1 k)) (c (%store s 2 slot)) (d (%store s 3 fl)) (e (%store s 4 s)) (f (%store s 5 (quote ()))) (g (%store s 6 (quote ()))) (o (%store s 7 (quote ()))) (j (%store s 8 h)) (l (%store s 9 (quote ()))) (r (%store s 10 (quote ()))) (w (%store s SH-TWINS (quote ()))) (m (%store s SH-NAMES 0))) s))))
-(shape-top (fn (n from) (shape-node 0 -1 from n (%hash 0))))
+     (let ((a (%store s 0 n)) (b (%store s 1 k)) (c (%store s 2 slot)) (d (%store s 3 fl)) (e (%store s 4 s)) (f (%store s 5 (quote ()))) (g (%store s 6 (quote ()))) (o (%store s 7 (quote ()))) (j (%store s 8 h)) (l (%store s 9 (quote ()))) (r (%store s 10 (quote ()))) (w (%store s SH-TWINS (quote ()))) (m (%store s SH-NAMES names))) s))))
+(shape-top (fn (n from) (shape-node 0 -1 from n (%hash 0) 0)))
 (ROOT (shape-top 0 0))
 (INNER (shape-top 0 T-WORDS))
 (slot-next (fn (s) (if (%lt (%load s 2) 0) (%and (%load s 3) SH-START) (%add 1 (%load s 2)))))
@@ -22,8 +22,8 @@
        (if (%null? t)
            (let ((n (%word (shapes-at))))
              (if (%lt n SHAPE-LIMIT)
-                 (let ((c (shape-node k (slot-next s) fl (%add 1 (%load s 0)) h)))
-                   (let ((p (%store c 4 s)) (b (%store c SH-NAMES (%or (%load s SH-NAMES) (%shl 1 (%and h 31))))) (m (kid-add s c)) (w (%poke (shapes-at) (%add 1 n)))) c))
+                 (let ((c (shape-node k (slot-next s) fl (%add 1 (%load s 0)) h (%or (%load s SH-NAMES) (%shl 1 (%and h 31))))))
+                   (let ((p (%store c 4 s)) (m (kid-add s c)) (w (%poke (shapes-at) (%add 1 n)))) c))
                  (quote ())))
            t)))))
 (kid-find

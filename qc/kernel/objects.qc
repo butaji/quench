@@ -4,7 +4,7 @@
 (data (Dict (made new-dict)) (Dict (keys Keys) (vals Vals) (used int) (far (or Avl nil)) (from int)))
 (data (Keys (made keys-block)) (Keys (rest keys (or DictKey nil))))
 (data (Vals (made vals-block)) (Vals (rest vals (or DictItem nil))))
-(sig shape-node (-> (ShapeKey int int int int) (new Shape)))
+(sig shape-node (-> (ShapeKey int int int int int) (new Shape)))
 (sig shape-slot (-> (Shape ShapeKey) int))
 (sig shape-walk (-> (Shape ShapeKey int) Shape))
 (sig shape-add (-> (Shape ShapeKey int) (or Shape nil)))

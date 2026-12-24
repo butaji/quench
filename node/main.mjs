@@ -145,7 +145,12 @@ for (const [v, names] of [[1, 'getLineNumber getColumnNumber getEnclosingLineNum
 Error.stackTraceLimit = 10; let via;
 // Agents (agent-base, in npm and every proxy agent) tell https from http by a frame of node:https in the stack.
 N.framed = (o) => { for (const k of ['get', 'request']) { const f = o[k]; Object.defineProperty(o[k] = function(...a) { const was = via; via = new CallSite('node:https'); try { return f.apply(this, a); } finally { via = was; } }, 'name', { value: k }); } };
-const more = { 'internal/modules/package_json_reader': '\nconst walked = findParentPackageJSON; findParentPackageJSON = (f) => modulesBinding.parent(f, walked);',
+// What Node walks through step by step is asked in one go first: a path that is clean already, and the real path of a file that is there.
+const more = { path: `
+const walk = normalizeString; normalizeString = (p, up, sep, is) => sep !== '/' || p[0] === '.' || primordials.StringPrototypeIncludes(p, '/.') || primordials.StringPrototypeIncludes(p, '//') ? walk(p, up, sep, is) : StringPrototypeSlice(p, p[0] === '/' ? 1 : 0, p.length > 1 && p[p.length - 1] === '/' ? -1 : undefined);`,
+fs: `
+{ const walk = fs.realpathSync, { native } = walk; fs.realpathSync = Object.assign(function realpathSync(p, options) { if (typeof p === 'string' && typeof options !== 'string' && !options?.encoding) try { return native(pathModule.resolve(p)); } catch {} return walk(p, options); }, { native }); }`,
+'internal/modules/package_json_reader': '\nconst walked = findParentPackageJSON; findParentPackageJSON = (f) => modulesBinding.parent(f, walked);',
 'internal/modules/cjs/loader': `
 { const { Module } = module.exports, resolve = Module._resolveFilename, find = Module._findPath, { found } = internalBinding('modules');
   Module._resolveFilename = function(request, parent, isMain, options) { return !isMain && options == null && parent?.id && parent.filename && Module._findPath === find && found(parent.filename, request, ObjectKeys(Module._extensions)) || ReflectApply(resolve, this, arguments); }; }`,
