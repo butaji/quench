@@ -430,7 +430,7 @@
     ((+) (let ((rest (apart-by (fn (x y) (%fadd x y)) ap da db))) (fn (x y) (if (int? x) (if (int? y) (%add x y) (rest x y)) (rest x y)))))
     ((-) (let ((rest (apart-by (fn (x y) (%fsub x y)) ap da db))) (fn (x y) (if (int? x) (if (int? y) (%sub x y) (rest x y)) (rest x y)))))
     ((*) (let ((rest (apart-by (fn (x y) (%fmul x y)) ap da db))) (fn (x y) (if (int? x) (if (int? y) (%mul x y) (rest x y)) (rest x y)))))
-    ((/) (fn (x y) (if (flts? x y) (%fdiv x y) (ap x y da db))))
+    ((/) (let ((rest (apart-by (fn (x y) (%fdiv x y)) ap da db))) (fn (x y) (if (int? x) (if (int? y) (%fdiv (%i2f x) (%i2f y)) (rest x y)) (rest x y)))))
     (else (bits-at op ap da db))))
 (define (cx-float op left right line sc ap) (-> (sym Expr Expr int Scope ValueOp) Code)
   (let ((l (int-lit left)) (r (int-lit right)) (da (site-at line left sc)) (db (site-at line right sc)))
