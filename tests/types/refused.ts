@@ -601,3 +601,13 @@ export const Let_23 = (): number => { for (let i: string; Math.random() > 0.5; )
 function Let_24(): number { return Let_25().length; } // refused
 let Let_26: string;
 const Let_25 = () => Let_26;
+export const js_1 = (s: string): object => ({ [s]: 1 }); // refused
+export const js_2 = { a: 1, get b() { return this.a; }, a: "x" }; // refused
+export const js_3: { readonly b: number } = { get b() { return Math.random(); } }; // refused
+export const js_4 = { get b() { return this.c; }, c: 1 }; // refused
+export const js_5 = (n: number): number => js_5("a"); // refused
+export const js_6: number = js_6 + 1; // refused
+export const js_7 = (x: number[] | undefined): string[] => x ?? []; // refused
+function js_def<T>(x: T | undefined): x is T { return x !== undefined; }
+export const js_8: string[] = [1, undefined].filter(js_def); // refused
+export const js_9 = (x: number | undefined | null): undefined | null => { if (js_def(x)) return null; return x; }; // refused

@@ -3,6 +3,9 @@
     ((TObj ms) (rev (fold (fn (m out) (match m ((TMem kind n t opt ro) (%cons (TMem kind n (match (if (%null? t) (TName (quote unknown) (quote ())) t) ((TLit e) (let ((x (enum-known e out))) (if (%null? x) (TLit e) (TLit x)))) (else t)) opt ro) out)))) (quote ()) ms)))
     (else (quote ()))))
 (define (enum-union ty) (-> (Ty) Ty) (TUnion (concat-map (fn (m) (match m ((TMem _ _ t _ _) (if (%null? t) (quote ()) (list t))))) (enum-members ty))))
+(define (enum-op op x y) (-> (sym (or int float) (or int float)) (or nil Expr))
+  (if (if (int? x) (if (int? y) (if (< -1 x) (if (< x 1000000) (if (< -1 y) (< y 1000000) #f) #f) #f) #f) #f)
+      (Num (case op ((|) (%or x y)) ((&) (%and x y)) ((-) (- x y)) (else (* x y)))) (quote ())))
 (define (enum-known e out) (-> (Expr (seq TMem)) (or nil Expr))
   (match e
     ((Num _) e) ((Str _ _) e)
@@ -10,7 +13,7 @@
     ((Unary op x) (let ((n (enum-number x out))) (if (if (%null? n) #f (str-is? op (quote -))) (Num (- 0 n)) (quote ()))))
     ((Binary op a b _)
      (let ((x (enum-number a out)) (y (enum-number b out)))
-       (if (%null? x) (quote ()) (if (%null? y) (quote ()) (case (word-text op) ((+) (Num (+ x y))) ((<<) (if (if (< -1 x) (if (< x 1024) (if (< -1 y) (< y 20) #f) #f) #f) (Num (shifted x y)) (quote ()))) (else (quote ())))))))
+       (if (%null? x) (quote ()) (if (%null? y) (quote ()) (case (word-text op) ((+) (Num (+ x y))) ((| & - *) (enum-op (word-text op) x y)) ((<<) (if (if (< -1 x) (if (< x 1024) (if (< -1 y) (< y 20) #f) #f) #f) (Num (shifted x y)) (quote ()))) (else (quote ())))))))
     (else (quote ()))))
 (define (shifted x y) (if (< y 1) x (shifted (+ x x) (- y 1))))
 (define (enum-number e out) (-> (Expr (seq TMem)) (or nil int))
@@ -77,7 +80,8 @@
   (match p ((DefaultPat _ v) (uni (list (without (env-g env) t (quote (undefined))) (widened (st-of env v (quote ())))))) (else t)))
 
 (define (pred-stated env n at pars ty as) (-> (SEnv sym int (seq SPar) (or nil Ty) int) SPred)
-  (let ((i (if (%null? (this-par pars)) at (- at 1)))) (if (if (< i 0) (not (%eq? n "this")) #f) (st-refuse env (cat (list "the predicate names " n ", which is no parameter"))) (SPred i (if (%null? ty) TRUTHY (st-ty env ty)) as))))
+  (let ((i (if (%null? (this-par pars)) at (- at 1)))) (if (if (< i 0) (not (%eq? n "this")) #f) (st-refuse env (cat (list "the predicate names " n ", which is no parameter"))) (let ((t (if (%null? ty) TRUTHY (st-ty env ty)))) (SPred i t (if (%eq as 0) (if (one-sided? t) 2 0) as))))))
+(define (one-sided? t) (-> (ST) truth) (match t ((SVar _ _) #t) (else #f)))
 (define (pred-gives as) (-> (int) ST) (if (%eq as 1) ST-VOID ST-BOOL))
 (define (asserted env e) (-> (SEnv Expr) SEnv)
   (match e
@@ -85,7 +89,7 @@
      (match (as-fun (env-g env) (callee-type env f))
        ((SFun _ _ _ pred)
         (if (%null? pred) env
-            (match pred ((SPred i t as) (if (%eq as 0) env (if (truthy-goal? t) (facts env (pred-of f args i) #t) (narrow-at env (pred-of f args i) (IsSub t) #t)))))))
+            (match pred ((SPred i t as) (if (not (%eq as 1)) env (if (truthy-goal? t) (facts env (pred-of f args i) #t) (narrow-at env (pred-of f args i) (IsSub t) #t)))))))
        (else env)))
     (else env)))
 (define (pred-of f args i) (-> (Expr (seq Expr) int) Expr) (if (< i 0) (match f ((Member of _ _ _) of) (else (Null))) (arg-at args i)))

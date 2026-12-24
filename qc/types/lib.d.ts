@@ -32,6 +32,25 @@ interface Operators {
   "/"(left: number, right: number): number;
   "%"(left: number, right: number): number;
   "**"(left: number, right: number): number;
+  "+"(left: bigint, right: bigint): bigint;
+  "-"(left: bigint, right: bigint): bigint;
+  "*"(left: bigint, right: bigint): bigint;
+  "/"(left: bigint, right: bigint): bigint;
+  "%"(left: bigint, right: bigint): bigint;
+  "**"(left: bigint, right: bigint): bigint;
+  "&"(left: bigint, right: bigint): bigint;
+  "|"(left: bigint, right: bigint): bigint;
+  "^"(left: bigint, right: bigint): bigint;
+  "<<"(left: bigint, right: bigint): bigint;
+  ">>"(left: bigint, right: bigint): bigint;
+  "<"(left: bigint, right: bigint): boolean;
+  ">"(left: bigint, right: bigint): boolean;
+  "<="(left: bigint, right: bigint): boolean;
+  ">="(left: bigint, right: bigint): boolean;
+  "-"(value: bigint): bigint;
+  "++"(value: bigint): bigint;
+  "--"(value: bigint): bigint;
+  "~"(value: bigint): bigint;
   "&"(left: number, right: number): number;
   "|"(left: number, right: number): number;
   "^"(left: number, right: number): number;
@@ -345,6 +364,10 @@ interface BigIntConstructor {
   (value: string | number | bigint | boolean): bigint;
   asIntN(bits: number, value: bigint): bigint;
   asUintN(bits: number, value: bigint): bigint;
+}
+interface BigInt {
+  toLocaleString(): string;
+  toString(radix?: number): string;
 }
 declare const BigInt: BigIntConstructor;
 interface SymbolConstructor {

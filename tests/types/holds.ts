@@ -412,3 +412,12 @@ const Let_cal = (s: string | null): number => { let q = s; if (q === null) retur
 const Let_wn = (): number => { let i: string | undefined; while (i === undefined) { i = "abc"; } return i.length; };
 function* Let_gen(h: Let_N): Generator<number> { let c: Let_N | null = h; while (c) { yield c.v; c = c.next; } }
 sure([Let_total(Let_chain), Let_first(undefined), Let_rx("a1b2"), new Let_L().get(), Let_par(123), Let_lp([1, 5, 2]), Let_cal("four"), Let_wn(), [...Let_gen(Let_chain)].length, Let_da(true), Let_da(false)].join(" ") === "3 none 4 4 3 5 4 3 2 2 1", "let variables narrowed where nothing can change them");
+type Js_ = string | number | boolean | null | Js_[] | { [k: string]: Js_ };
+const js_depth = (j: Js_): number => { if (Array.isArray(j)) return 1 + Math.max(0, ...j.map(js_depth)); if (j !== null && typeof j === "object") return 1 + Math.max(0, ...Object.values(j).map(js_depth)); return 0; };
+const js_lists = new Map<string, number[]>(); const js_add = (k: string, v: number): number => { const l = js_lists.get(k) ?? []; l.push(v); js_lists.set(k, l); return l.length; };
+function js_def<T>(x: T | undefined | null): x is T { return x !== undefined && x !== null; }
+const js_key = "dyn"; const js_got = { a: 1, get b() { return this.a + 1; }, [js_key]: 7 };
+type Js_shape = { kind: "circle"; r: number } | { kind: "sq"; s: number }; const js_rest = ({ kind, ...rest }: Js_shape): string => kind + Object.keys(rest).length;
+enum Js_bits { A = 1 << 0, B = 1 << 1, AB = A | B }
+class Js_list { private n: number = 0; push(): this { this.n += 1; return this; } get size(): number { return this.n; } }
+sure([js_depth({ a: [1, [2]] }), js_add("a", 1), js_add("a", 2), [1, undefined, 2].filter(js_def).reduce((a, b) => a + b, 0), js_got.b, js_got.dyn, js_rest({ kind: "sq", s: 1 }), Js_bits.AB, new Js_list().push().push().size].join(" ") === "3 1 2 3 2 7 sq1 3 2", "arrows that call themselves, getters in objects, guards given to filter");
