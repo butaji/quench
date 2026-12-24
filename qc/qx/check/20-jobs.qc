@@ -1,4 +1,4 @@
-(define (qx) (%car (%sys-args)))
+(define (qx) (text-or-empty (kid (%sys-args) 1)))
 (define (BIN) (%symcat (dir-of (qx)) (quote qx-check-quench)))
 (define (ran? r) (match r ((Ran status _ _ _ _) (= status 0))))
 (define (tested lang)
@@ -36,7 +36,7 @@
 (define (run-term name t)
   (let ((f (tmp name))) (%sys-write f (%sys-show t)) (job (quote run) (quote qc) f (quote ()))))
 
-(define WORD-LIST (map (fn (a) (%sys-text a)) (%cdr (%sys-args))))
+(define WORD-LIST (map (fn (a) (%sys-text a)) (kids-from (%sys-args) 2)))
 (define (WORDS) WORD-LIST)
 (define PICKS (keep (fn (w) (not (%eq? w (quote all)))) WORD-LIST))
 (define (picked? corpus tier) (if (%null? PICKS) #t (if (mem? corpus PICKS) #t (mem? tier PICKS))))
