@@ -214,6 +214,144 @@ impl Func {
         ps
     }
 
+    /// The block right above each one, by their places in the order (Cooper, Harvey and Kennedy).
+    fn doms(&self, preds: &[Vec<(u32, u32)>]) -> Vec<u32> {
+        let mut idom = vec![NO; self.order.len()];
+        idom[0] = 0;
+        loop {
+            let mut changed = false;
+            for k in 1..self.order.len() {
+                let mut d = NO;
+                for &(p, _) in &preds[self.order[k] as usize] {
+                    let mut p = self.at[p as usize];
+                    if p == NO || idom[p as usize] == NO { continue }
+                    if d == NO { d = p; continue }
+                    while p != d { while p > d { p = idom[p as usize] } while d > p { d = idom[d as usize] } }
+                }
+                if idom[k] != d { idom[k] = d; changed = true }
+            }
+            if !changed { break }
+        }
+        idom
+    }
+
+    /// The first block of the innermost loop around each block, by their places in the order, and the same for the loops themselves: `(around, out)`.
+    pub fn loops(&self) -> (Vec<u32>, Vec<u32>) {
+        let n = self.order.len();
+        let (mut around, mut out) = (vec![NO; n], vec![NO; n]);
+        let mut before = vec![Vec::new(); n];
+        for k in 0..n { for e in &self.blocks[self.order[k] as usize].succ { before[self.at[e.to as usize] as usize].push(k as u32) } }
+        // The inner ones come later in the order, so they are found first and stand for all of their blocks after that.
+        for h in (0..n as u32).rev() {
+            let mut todo: Vec<u32> = before[h as usize].iter().copied().filter(|&k| k >= h).collect();
+            if todo.is_empty() { continue }
+            while let Some(mut k) = todo.pop() {
+                if around[k as usize] != NO { k = around[k as usize]; while out[k as usize] != NO { k = out[k as usize] } if k == h { continue } out[k as usize] = h } else if k == h { continue } else { around[k as usize] = h }
+                todo.extend(before[k as usize].iter().filter(|&&p| p >= h));
+            }
+            around[h as usize] = h;
+        }
+        (around, out)
+    }
+
+    /// Whether each loop, by the place of its first block, calls on its likely way.
+    pub fn calling(&self, around: &[u32], out: &[u32]) -> Vec<bool> {
+        let mut calls = vec![false; around.len()];
+        for (k, &h) in around.iter().enumerate() {
+            let b = &self.blocks[self.order[k] as usize];
+            if h == NO || b.cold || !b.body.iter().any(|&v| { let i = &self.ins[v as usize]; i.calls() && i.conv != Conv::Keep }) { continue }
+            let mut h = h;
+            while h != NO { calls[h as usize] = true; h = out[h as usize] }
+        }
+        calls
+    }
+
+    /// Makes each value where it is needed: a float constant of a loop once before it, and what only one way out of a block reads on that way.
+    fn place(&mut self) {
+        if !self.order.iter().any(|&b| self.blocks[b as usize].succ.len() == 2) { return }
+        self.part();
+        self.walk();
+        let preds = self.preds();
+        let idom = self.doms(&preds);
+        let (around, out) = self.loops();
+        let calls = self.calling(&around, &out);
+        let n = self.order.len();
+        // Constants go up, each once for the place it comes to.
+        let mut made: Map<(u32, V), V> = Map::default();
+        let mut now: Map<V, V> = Map::default();
+        for k in 0..n {
+            let b = self.order[k] as usize;
+            if around[k] == NO || self.blocks[b].cold { continue }
+            for v in self.blocks[b].body.clone() {
+                let i = self.ins[v as usize];
+                if i.op != ToF || self.ins[i.a as usize].op != Const { continue }
+                let mut to = k as u32;
+                while around[to as usize] != NO && !calls[around[to as usize] as usize] && around[to as usize] != 0 { to = idom[around[to as usize] as usize] }
+                if to == k as u32 { continue }
+                self.blocks[b].body.retain(|&x| x != v);
+                match made.entry((to, i.a)) {
+                    std::collections::hash_map::Entry::Occupied(o) => { now.insert(v, *o.get()); }
+                    std::collections::hash_map::Entry::Vacant(o) => { o.insert(v); self.blocks[self.order[to as usize] as usize].body.insert(0, v) }
+                }
+            }
+        }
+        if !now.is_empty() {
+            let new = |x: &mut V| if let Some(&n) = now.get(x) { *x = n };
+            for i in &mut self.ins { new(&mut i.a); if i.op != Sym { new(&mut i.b) } new(&mut i.c) }
+            for x in &mut self.pool { new(x) }
+        }
+        // The other values go down: a block's uses are seen before the forms they read.
+        let mut need = vec![NO; self.ins.len()];
+        let over = |mut a: u32, mut b: u32| { if a == NO { return b } while a != b { while a > b { a = idom[a as usize] } while b > a { b = idom[b as usize] } } a };
+        let mut late: Vec<Vec<V>> = vec![Vec::new(); n];
+        for k in (0..n).rev() {
+            let b = self.order[k] as usize;
+            for e in self.blocks[b].succ.clone() { for &x in self.args(e.args) { if x != NO { need[x as usize] = over(need[x as usize], k as u32) } } }
+            let body = std::mem::take(&mut self.blocks[b].body);
+            let mut keep = Vec::with_capacity(body.len());
+            for &v in body.iter().rev() {
+                let i = self.ins[v as usize];
+                let mut to = need[v as usize];
+                if to != NO && to != k as u32 && !i.acts() && !matches!(i.op, Load | Pin | Param | Const | Sym | Func | AddV | SubV | Over) && !(i.op == ToF && self.ins[i.a as usize].op == Const) {
+                    // As far down as no loop is entered, and only past a way that may not be taken.
+                    let (mut x, mut past) = (to, false);
+                    while x != k as u32 { if around[x as usize] == x { to = idom[x as usize]; past = false } past |= preds[self.order[x as usize] as usize].len() == 1; x = idom[x as usize] }
+                    if past && to != k as u32 {
+                        late[to as usize].push(v);
+                        for x in [i.a, i.b, i.c] { if x != NO { need[x as usize] = over(need[x as usize], to) } }
+                        continue
+                    }
+                }
+                for x in [i.a, if i.op == Sym { NO } else { i.b }, i.c] { if x != NO { need[x as usize] = over(need[x as usize], k as u32) } }
+                for &x in self.args(i.args) { if x != NO { need[x as usize] = over(need[x as usize], k as u32) } }
+                keep.push(v);
+            }
+            keep.reverse();
+            self.blocks[b].body = keep;
+        }
+        for (k, got) in late.into_iter().enumerate() { let b = self.order[k] as usize; self.blocks[b].body.splice(0..0, got.into_iter().rev()); }
+    }
+
+    /// Gives a way of its own to what a block makes only for one of its two ways, where that way joins others.
+    fn part(&mut self) {
+        let mut ways = vec![0u32; self.blocks.len()];
+        for &b in &self.order { for e in &self.blocks[b as usize].succ { ways[e.to as usize] += 1 } }
+        for b in self.order.clone() {
+            for k in 0..self.blocks[b as usize].succ.len() {
+                let block = &self.blocks[b as usize];
+                let e = block.succ[k];
+                if block.succ.len() != 2 || ways[e.to as usize] < 2 || e.args.0 == e.args.1 || block.succ[0].to == block.succ[1].to { continue }
+                let own = |&x: &V| x != NO && self.uses[x as usize] == 1 && { let i = &self.ins[x as usize]; !i.acts() && !matches!(i.op, Load | Pin | Param | Const | Sym | Func | AddV | SubV | Over) };
+                if !self.args(e.args).iter().any(own) { continue }
+                let cold = block.cold || self.blocks[e.to as usize].cold;
+                let (jump, to) = (self.make(Ins::new(Jump, NO, NO, 0)), self.blocks.len() as u32);
+                self.blocks.push(Block { params: Vec::new(), body: vec![jump], succ: vec![e], cold });
+                self.blocks[b as usize].succ[k] = Edge { to, args: (0, 0) };
+                if let Some(pins) = &mut self.pins { let at = pins[e.to as usize]; pins.push(at) }
+            }
+        }
+    }
+
     /// A join that only tests what it is given is copied to the end of each block that comes with a truth value, which then branches by itself.
     fn thread(&mut self) {
         for _ in 0..3 {
@@ -399,6 +537,8 @@ impl Func {
         o.finish();
         self.join();
         self.roots();
+        self.sweep();
+        self.place();
         self.sweep();
         Ok(())
     }
@@ -636,23 +776,7 @@ impl<'a> Values<'a> {
     fn new(f: &'a mut Func, state: i64, track: bool) -> Values<'a> {
         let (n, m) = (f.ins.len(), f.blocks.len());
         let preds = f.preds();
-        // Dominators over the order (Cooper, Harvey and Kennedy).
-        let mut idom = vec![NO; f.order.len()];
-        idom[0] = 0;
-        loop {
-            let mut changed = false;
-            for k in 1..f.order.len() {
-                let mut d = NO;
-                for &(p, _) in &preds[f.order[k] as usize] {
-                    let mut p = f.at[p as usize];
-                    if p == NO || idom[p as usize] == NO { continue }
-                    if d == NO { d = p; continue }
-                    while p != d { while p > d { p = idom[p as usize] } while d > p { d = idom[d as usize] } }
-                }
-                if idom[k] != d { idom[k] = d; changed = true }
-            }
-            if !changed { break }
-        }
+        let idom = f.doms(&preds);
         Values { rep: (0..n as V).collect(), num: (0..n as V).collect(), home: vec![0; n], before: vec![0; n], live: vec![false; m], pins: vec![None; m], f, state, track, preds, idom, seen: Map::default(), consts: Map::default(),
             held: Vec::new(), truth: Map::default(), equal: Map::default(), whole: Map::default(), stand: Map::default(), range: Map::default(), signed: Map::default(), calls: 0, here: 0, pin: NO, out: Vec::new() }
     }

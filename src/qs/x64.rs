@@ -52,7 +52,7 @@ const ALWAYS: u8 = 16;
 
 pub fn compile(f: Func, state: i64) -> R<Code> {
     let n = f.ins.len();
-    let mut g = Gen { folded: vec![false; n], reg: vec![NONE; n], hint: vec![NONE; n], saved: vec![false; n], slot: vec![NO; n], head: vec![NO; n], last: vec![0; n], uses: Vec::new(), live: vec![Vec::new(); f.blocks.len()], ways: vec![Vec::new(); f.blocks.len()], in_loop: vec![None; f.order.len()],
+    let mut g = Gen { folded: vec![false; n], reg: vec![NONE; n], hint: vec![NONE; n], saved: vec![false; n], slot: vec![NO; n], head: vec![NO; n], last: vec![0; n], uses: Vec::new(), live: vec![Vec::new(); f.blocks.len()], ways: vec![Vec::new(); f.blocks.len()], in_loop: vec![None; f.order.len()], loops: (Vec::new(), Vec::new()),
         val: [NO; 32], busy: 0, clobbered: 0, allowed: INTS | FLOATS, pos: 0, off: 0, flags: false, shifted: (NO, 0), code: Code { bytes: Vec::with_capacity(4 * n), relocs: Vec::new(), runs: Vec::new() },
         slots: 0, spare: Vec::new(), dying: vec![Vec::new(); f.order.len()], entry: vec![Vec::new(); f.blocks.len()], exit: vec![Vec::new(); f.blocks.len()], need: vec![false; f.blocks.len()], here: 0, start: Vec::new(), state, f };
     g.fold();
@@ -74,6 +74,8 @@ struct Gen {
     ways: Vec<Vec<(usize, (u32, u32))>>,
     /// For the first block of a loop, whether the loop calls on its likely way.
     in_loop: Vec<Option<bool>>,
+    /// The loop around each block and around each loop.
+    loops: (Vec<u32>, Vec<u32>),
     val: [V; 32], busy: u32, clobbered: u32, allowed: u32, pos: u32, off: i64,
     code: Code,
     /// Whether the flags still have to be read.
@@ -186,23 +188,11 @@ impl Gen {
     /// What lives into each block and how far its next use is, and which register each value would like.
     fn liveness(&mut self) {
         let n = self.f.order.len();
-        let mut heads = Vec::new();
-        for k in 0..n { for e in &self.f.blocks[self.f.order[k] as usize].succ { let h = self.f.at[e.to as usize] as usize; if h <= k { heads.push((h, k)) } } }
-        for &(h, _) in &heads { self.in_loop[h] = Some(false) }
-        // The blocks of each loop, from its ends back to its first block.
-        if !heads.is_empty() {
-            let mut before = vec![Vec::new(); n];
-            for k in 0..n { for e in &self.f.blocks[self.f.order[k] as usize].succ { before[self.f.at[e.to as usize] as usize].push(k) } }
-            let hot = |g: &Gen, k: usize| { let b = &g.f.blocks[g.f.order[k] as usize]; !b.cold && b.body.iter().any(|&v| { let i = g.i(v); i.calls() && i.conv != Conv::Keep }) };
-            let mut seen = vec![usize::MAX; n];
-            for (l, &(h, end)) in heads.iter().enumerate() {
-                let mut todo = vec![end];
-                seen[h] = l;
-                let mut calls = hot(self, h);
-                while let Some(k) = todo.pop() { if std::mem::replace(&mut seen[k], l) != l { calls |= hot(self, k); todo.extend(&before[k]) } }
-                if calls { self.in_loop[h] = Some(true) }
-            }
-        }
+        let (around, out) = self.f.loops();
+        let calls = self.f.calling(&around, &out);
+        for (h, &a) in around.iter().enumerate() { if a == h as u32 { self.in_loop[h] = Some(calls[h]) } }
+        let loops = around.iter().any(|&h| h != NO);
+        self.loops = (around, out);
         let mut far = vec![NEVER; self.f.ins.len()];
         let mut now: Vec<V> = Vec::new();
         for round in 0.. {
@@ -231,7 +221,7 @@ impl Gen {
                 changed |= live.len() != old;
                 self.live[b] = live;
             }
-            if heads.is_empty() || !changed && round > 0 { break }
+            if !loops || !changed && round > 0 { break }
         }
         // From here on `last` is a block: a value's memory is free after it.
         self.last.fill(0);
@@ -635,6 +625,9 @@ impl Gen {
             Neg => { let a = self.get(i.a); self.done(v); let d = self.give(v, a); self.mov(Loc::Reg(d), Loc::Reg(a)); self.enc(0, true, &[0xf7], 3, Rm::Reg(d), false) }
             Div | Rem => self.divide(v, i),
             FAdd | FSub | FMul | FDiv => {
+                // The operand that is not read again gives its register to the result.
+                let ends = |g: &Gen, x: V| { let h = g.head[x as usize]; g.reg[x as usize] != NONE && (h == NO || g.uses[h as usize].1 == NO) };
+                let i = if matches!(i.op, FAdd | FMul) && ends(self, i.b) && !ends(self, i.a) { Ins { a: i.b, b: i.a, ..i } } else { i };
                 let y = self.second(&i, i.b);
                 let x = self.get(i.a);
                 self.done(v);
@@ -991,22 +984,38 @@ impl Gen {
         let mut label = self.f.blocks.len() as u32;
         let mut turn: Vec<usize> = (0..order.len()).filter(|&k| !self.f.blocks[order[k] as usize].cold).collect();
         turn.extend((0..order.len()).filter(|&k| self.f.blocks[order[k] as usize].cold));
+        // A loop that may end in its first block goes there last, so that a round takes one jump.
+        let (around, out) = std::mem::take(&mut self.loops);
+        let inside = |k: u32, h: u32| { let mut a = around[k as usize]; while a != NO && a != h { a = out[a as usize] } a == h };
+        for h in (1..order.len()).rev() {
+            let b = &self.f.blocks[order[h] as usize];
+            if around[h] != h as u32 || b.cold || b.succ.len() != 2 || b.succ.iter().filter(|e| inside(self.f.at[e.to as usize], h as u32)).count() != 1 { continue }
+            let from = turn.iter().position(|&k| k == h).unwrap_or(0);
+            let last = turn.iter().rposition(|&k| !self.f.blocks[order[k] as usize].cold && inside(k as u32, h as u32)).unwrap_or(0);
+            if last > from { turn[from..=last].rotate_left(1) }
+        }
         let mut same: Vec<u32> = (0..label).collect();
         // What the only way into a later block has to do is done at the start of that block.
         let mut into = vec![0u32; self.f.blocks.len()];
         for &b in &order { for e in &self.f.blocks[b as usize].succ { into[e.to as usize] += 1 } }
         let mut first = vec![(0, 0); self.f.blocks.len()];
-        let mut put = vec![false; self.f.blocks.len()];
+        let mut all: Vec<Vec<(u32, u32)>> = vec![Vec::new(); self.f.blocks.len()];
+        for &b in &order {
+            for k in 0..self.f.blocks[b as usize].succ.len() {
+                let (way, to) = (self.edge(b as usize, k, &framed, frame), self.f.blocks[b as usize].succ[k].to);
+                let mine = to != order[0] && into[to as usize] == 1;
+                if mine { first[to as usize] = way }
+                all[b as usize].push(if mine { (0, 0) } else { way });
+            }
+        }
         for t in 0..turn.len() {
             let b = order[turn[t]] as usize;
             let next = turn.get(t + 1).map_or(NO, |&k| order[k]);
             let body = (self.start[turn[t]], self.start[turn[t] + 1]);
             parts.push(Part::Label(b as u32));
             parts.extend([Part::Code(first[b].0, first[b].1), Part::Code(body.0, body.1)]);
-            put[b] = true;
             let to: Vec<u32> = self.f.blocks[b].succ.iter().map(|e| e.to).collect();
-            let mut ways: Vec<(u32, u32)> = (0..to.len()).map(|k| self.edge(b, k, &framed, frame)).collect();
-            for (w, &t) in ways.iter_mut().zip(&to) { if t != order[0] && into[t as usize] == 1 && !put[t as usize] { first[t as usize] = std::mem::take(w) } }
+            let ways = std::mem::take(&mut all[b]);
             match ends[turn[t]] {
                 End::Jump => {
                     if body.0 == body.1 && ways[0].0 == ways[0].1 && first[b].0 == first[b].1 && first[to[0] as usize].0 == first[to[0] as usize].1 { same[b] = to[0] }
@@ -1015,7 +1024,7 @@ impl Gen {
                 }
                 End::Branch(cond) => {
                     // The way that goes on right here is the next block's, or else the second one.
-                    let (jump, on) = if next == to[0] { (1, 0) } else { (0, 1) };
+                    let (jump, on) = if next == to[0] || next != to[1] && self.f.blocks[to[0] as usize].cold { (1, 0) } else { (0, 1) };
                     let cond = if jump == 0 { cond } else { not(cond) };
                     if ways[jump].0 == ways[jump].1 { branch(&mut parts, cond, to[jump], &mut label) } else if self.f.blocks[to[jump] as usize].cold {
                         label += 1;
