@@ -425,11 +425,13 @@
 (gc-dead?
  (fn (k v mode lo fr e)
    (if (%null? k) 0 (gc-dead-mode? k v mode lo fr e))))
+;; A table of answers that can be worked out again holds nothing past a collection, whatever is in it: a text counts as alive in every other mode.
+(WEAK-ANSWERS 4)
 (gc-dead-mode?
  (fn (k v mode lo fr e)
    (if (%eq mode 1) (if (gc-live? k lo fr e) 0 1)
        (if (%eq mode 2) (if (gc-live? v lo fr e) 0 1)
-           (if (%eq mode 3) (if (gc-live? k lo fr e) (if (gc-live? v lo fr e) 0 1) 1) 0)))))
+           (if (%eq mode 3) (if (gc-live? k lo fr e) (if (gc-live? v lo fr e) 0 1) 1) (%eq mode WEAK-ANSWERS))))))
 (gc-weak-pairs
  (fn (a k size mode ms lo fr lines e)
    (if (%lt (%add k 1) size)
