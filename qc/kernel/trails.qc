@@ -15,7 +15,7 @@
 (define (tr-leave c e) (applied (cadr c) (map (fn (p) (if (%eq? p (%car c)) e p)) (caddr c))))
 (define (tr-fns st t)
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
-        ((fn-term? t) (list (quote fn) (cadr t) (tr-root st (quote ()) (caddr t))))
+        ((fn-term? t) (kept-let t (list (quote fn) (cadr t) (tr-root st (quote ()) (caddr t)))))
         (else (map-term (fn (x) x) (fn (x) (tr-fns st x)) t))))
 (define (tr-hot st m bound t cuts)
   (cond ((not (pair? t)) (%cons t cuts))

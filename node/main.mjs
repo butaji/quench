@@ -1,16 +1,27 @@
 // Node's own lib/ on Quench: `quench node/main.mjs APP.js [ARGS]`. Every binding below is JS over one system call, $262.call.
 const H = $262, nop = () => {};
 // In development this file is an argument; the image is built at the root of the tree.
-const dev = H.read('/proc/self/cmdline').split('\0').find((a) => a.endsWith('node/main.mjs')), NODE = (dev?.slice(0, -13) ?? '') + 'tests/node/';
+const dev = H.read('/proc/self/cmdline').split('\0').find((a) => a.endsWith('node/main.mjs')), HERE = dev?.slice(0, -8) ?? 'node/', NODE = (dev?.slice(0, -13) ?? '') + 'tests/node/';
 // Node's files by module name. A program carries them packed: a text is unpacked when its module is compiled, and is not kept.
 const text = {}, file = (id, f) => { const t = H.own(NODE + f); if (t) Object.defineProperty(text, id, { get: () => H.own(NODE + f), enumerable: true, configurable: true }); return t; };
 const deps = [];
 (function walk(at) { for (const f of H.list(NODE + 'lib/' + at)) if (f.endsWith('.js')) deps.push(...file(at + f.slice(0, -3), 'lib/' + at + f).matchAll(/'internal\/(deps\/[\w/.-]+)'/g)); else if (!f.includes('.')) walk(at + f + '/'); })('');
 for (const [, id] of deps) if (!('internal/' + id in text)) file('internal/' + id, id + '.js');
-const K = (await import('./facts.mjs')).default((f) => H.read(f[0] === '/' ? f : NODE + f), 'x86_64');
-const SYS = {}, N = { K, H, ids: Object.keys(text), sources: text, nop, privateSymbols: 0, primordials: {} };
+const K = (await import('./facts.mjs')).default((f) => H.read(f[0] === '/' ? f : NODE + f), 'x86_64', H.list(HERE).filter((f) => f.endsWith('.mjs')).map((f) => H.read(HERE + f)).join('\n'));
+const SYS = {}, N = { K, H, ids: Object.keys(text), nop, privateSymbols: 0, primordials: {} };
 /** The system call NAME: its result, or -errno. Strings go as C strings, typed arrays as pointers, arrays of strings as NULL-ended vectors. */
 N.sys = (name, a, b, c, d, e, f) => { const n = SYS[name] ??= K.constant('__NR_' + name); return d === undefined && e === undefined ? H.call(n, a, b, c) : H.call(n, a, b, c, d, e, f); };
+/** The address of the C function NAME of a loaded library, 0 for none; a call of it; and the address of a view's first byte. */
+const found = {}; N.at = (name) => found[name] ??= H.call(-1, name); N.c = (name, ...a) => H.call(N.at(name), ...a); N.addr = (view) => N.c('memcpy', view, view, 0);
+/** L.NAME(...args) calls the C function NAME of the system's libraries FILES, which the dynamic loader opens at the first use, before READY. Arguments go as in N.sys; a list is an array of words. A 32-bit result is an int. */
+N.library = (files, need, ready) => { let loaded; const { RTLD_NOW, RTLD_GLOBAL } = K.constants.os.dlopen, L = new Proxy({}, { get: (t, f) => t[f] ??= (...a) => {
+  if (!loaded) { for (const so of files) if (!N.c('dlopen', so, RTLD_NOW | RTLD_GLOBAL)) throw Object.assign(new Error(`Cannot load ${so}: ${need}`), { code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' }); loaded = true; ready?.(); }
+  if (a.length && a[0] === undefined) throw new TypeError('Illegal invocation');
+  const p = N.at(f); if (!p) throw new Error(`${files.at(-1)} has no ${f}`);
+  const r = H.call(p, ...a); return r > 0x7fffffff && r <= 0xffffffff ? r | 0 : r;
+} }); return L; };
+/** N bytes at the address P, and the C string there. */
+N.mem = (p, n) => { const b = new Uint8Array(n); if (n) N.c('memcpy', b, p, n); return b; }; N.cstr = (p) => p ? N.dec(N.mem(p, N.c('strlen', p))) : undefined;
 N.uv = K.uv;
 /** The constant NAME of the system's or a library's headers: `N.C.O_CLOEXEC`. */
 const C = N.C = new Proxy({}, { get(t, k) { const v = t[k] ??= K.constant(k); if (v === undefined) throw new Error('no header defines ' + String(k)); return v; } });
@@ -42,7 +53,7 @@ N.encoding = (name) => N.encodings.indexOf(N.require('internal/util').normalizeE
 N.bytes = (s, e) => {
   switch (e) {
     case 1: return N.enc(s);
-    case 2: case 7: { s = s.split('=', 1)[0].replace(/[^\w+/-]/g, '').replaceAll('_', '/').replaceAll('-', '+'); return Uint8Array.fromBase64(s.length % 4 === 1 ? s.slice(0, -1) : s); }
+    case 2: case 7: { if (e === 2) try { return Uint8Array.fromBase64(s); } catch {} s = s.split('=', 1)[0].replace(/[^\w+/-]/g, '').replaceAll('_', '/').replaceAll('-', '+'); return Uint8Array.fromBase64(s.length % 4 === 1 ? s.slice(0, -1) : s); }
     case 5: { const n = s.search(/[^\da-f]/i); return Uint8Array.fromHex(s.slice(0, (n < 0 ? s.length : n) & ~1)); }
     default: { if (e !== 3 && H.size(s) === s.length) return N.enc(s); const b = new (e === 3 ? Uint16Array : Uint8Array)(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return N.u8(b); }
   }
@@ -60,7 +71,7 @@ N.text = (b, e, a = 0, z = b.length) => {
   }
 };
 /** The error with a CODE that Node's C++ throws: its class and its usual text are in node_errors.h. */
-N.fault = (code, text = K.faultTexts[code]) => Object.assign(new globalThis[K.faults[code]](text), { code });
+N.fault = (code, text = K.faultTexts[code]) => Object.assign(new (globalThis[K.faults[code]] ?? Error)(text), { code });
 /** The error libuv would make: ENO is -errno. */
 N.err = (eno, syscall, path, dest) => {
   const [code, msg] = K.uv[eno] ?? ['UNKNOWN', 'unknown error'], p = (x) => typeof x === 'string' ? x : N.dec(x);
@@ -68,9 +79,11 @@ N.err = (eno, syscall, path, dest) => {
   Object.assign(e, { errno: eno, code, syscall }); if (path != null) e.path = p(path); if (dest != null) e.dest = p(dest); return e;
 };
 // The event loop. later(f): f runs in the next turn and keeps the process alive. watch(fd, events, f): f(revents) when poll(2) reports the fd.
-const loop = N.loop = { due: 0, timerRef: false, later: [], fds: new Map(), closing: [] };
-N.later = (f) => { loop.later.push(f); };
-N.watch = (fd, events, f, handle) => { if (events) loop.fds.set(fd, { fd, events, f, handle }); else loop.fds.delete(fd); };
+const loop = N.loop = { due: 0, jobs: Infinity, timerRef: false, later: [], fds: new Map(), closing: [] };
+/** F in the AsyncLocalStorage values of now; a request's callback also runs under its async hooks, a handle's always in the values of its first watch. */
+const bound = (f, req, home = { frame: N.boot.frame }) => { const g = N.hooked?.(f, req) ?? f; return (...a) => { const was = N.boot.frame; N.boot.frame = home.frame; try { return g(...a); } finally { N.boot.frame = was; } }; }, homes = new WeakMap();
+N.later = (f, req) => { loop.later.push(bound(f, req)); };
+N.watch = (fd, events, f, handle) => { if (!events) { loop.fds.delete(fd); return; } if (handle && !homes.has(handle)) homes.set(handle, { frame: N.boot.frame }); loop.fds.set(fd, { fd, events, f: bound(f, undefined, homes.get(handle)), handle }); };
 const spec = new Uint32Array(4); N.now = () => { N.sys('clock_gettime', C.CLOCK_MONOTONIC, spec); return (spec[0] + spec[1] * 2 ** 32) * 1e3 + spec[2] / 1e6; };
 N.t0 = 0; let at = 0; N.tick = () => at = Math.floor(N.now() - N.t0);
 /** Runs F as libuv's callbacks run: errors go to process 'uncaughtException', then ticks and microtasks are drained. */
@@ -82,31 +95,32 @@ N.drain = () => {
   } catch (e) { N.fatal(e, false); }
 };
 /** Runs the microtasks and tells Node which promises they left rejected; how many. */
-N.micro = () => { const f = N.boot.frame; H.jobs(); N.boot.frame = f; let n = 0; for (const p of H.rejected()) { const [, why, handled] = H.promise(p); if (!handled) { N.onReject(0, p, why); n++; } } return n; };
+N.micro = () => { const f = N.boot.frame, ms = H.jobs(); loop.jobs = ms < 0 ? Infinity : N.now() - N.t0 + ms; N.boot.frame = f; let n = 0; for (const p of H.rejected()) { const [, why, handled] = H.promise(p); if (!handled) { N.onReject(0, p, why); n++; } } return n; };
 N.fatal = (e, fromPromise) => {
   let ok = false, code = 0; try { ok = N.process._fatalException ? N.process._fatalException(e, fromPromise) : false; } catch (e2) { e = e2; code = 7; }
   if (ok) return; N.sys('write', 2, ...((b) => [b, b.length])(N.enc(`Uncaught:\n${N.show(e)}\n`))); N.exit(code || N.process.exitCode || 1);
 };
 N.show = (e) => { try { return N.require('internal/util/inspect').inspect(e); } catch { return String(e?.stack ?? e); } };
-N.exit = (c) => N.sys('exit_group', c | 0);
+N.exit = (c) => { if (N.ending || N.worker) N.unload?.(); N.flush?.(); N.sys('exit_group', c | 0); };
 const alive = () => loop.later.length || loop.closing.length || (loop.due && loop.timerRef) || N.immediateInfo[1] || [...loop.fds.values()].some((w) => w.handle?.refed !== false);
 N.run = () => {
   while (alive()) {
     N.tick();
-    if (loop.due && at >= loop.due) { loop.due = 0; const next = N.enter(N.onTimers, at); if (next) { loop.timerRef = next > 0; loop.due = Math.max(1, Math.abs(next)); } }
+    if (loop.due && at >= loop.due) { loop.due = 0; N.enter(() => { let next; for (;;) try { next = N.onTimers(at); break; } catch (e) { N.fatal(e, false); } if (next) { loop.timerRef = next > 0; loop.due = Math.max(1, Math.abs(next)); } }); } // set before the drain, whose jobs may ask for an earlier one
     for (const f of loop.later.splice(0)) N.enter(f);
     const ws = [...loop.fds.values()], idle = !loop.later.length && !loop.closing.length && !N.immediateInfo[0];
-    const wait = !idle || !alive() ? 0 : loop.due ? Math.max(0, loop.due - Math.floor(N.now() - N.t0)) : -1;
+    const next = Math.min(loop.due || Infinity, loop.jobs), wait = !idle || !alive() ? 0 : next < Infinity ? Math.max(0, Math.ceil(next - Math.floor(N.now() - N.t0))) : -1;
     if (ws.length || wait > 0) {
       const p = new Int32Array(ws.length * 2 || 2); ws.forEach((w, i) => { p[2 * i] = w.fd; p[2 * i + 1] = w.events; });
       if (N.sys('poll', p, ws.length, wait) > 0) { N.tick(); ws.forEach((w, i) => { const got = p[2 * i + 1] >> 16; if (got && loop.fds.get(w.fd) === w) N.enter(w.f, got); }); }
     }
-    if (N.immediateInfo[0]) N.enter(N.onImmediate);
+    if (N.now() - N.t0 >= loop.jobs) N.drain(); // a timed Atomics.waitAsync is over
+    if (N.immediateInfo[0]) do N.enter(N.onImmediate); while (N.immediateInfo[2]); // what a thrown error left undone
     for (const f of loop.closing.splice(0)) N.enter(f);
   }
 };
 // Bindings: each file gives { name: (N) => object }; a binding is what all files give for its name.
-const made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'zlib', 'message', 'bits'];
+const made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'tls', 'zlib', 'message', 'bits', 'napi', 'http2', 'vm', 'wasi'];
 for (const f of files) for (const [n, g] of Object.entries((await import('./' + f + '.mjs')).default)) (make[n] ??= []).push(g);
 const missing = N.missing = new Set();
 const open = (n, o) => new Proxy(o, { get(t, k) { const v = t[k]; if (v !== undefined || k in t || typeof k === 'symbol') return v; missing.add(n + '.' + k); return undefined; } });
@@ -114,28 +128,43 @@ const open = (n, o) => new Proxy(o, { get(t, k) { const v = t[k]; if (v !== unde
 const join = (n, [o = {}, ...more]) => { for (const m of more) for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(m))) { if (Object.hasOwn(o, k)) throw new Error(`${n}.${k} is made twice`); Object.defineProperty(o, k, d); } return o; };
 N.binding = (n) => { if (!made[n]) { if (!make[n]) missing.add(n); made[n] = open(n, join(n, (make[n] ?? []).map((g) => g(N)))); } return made[n]; };
 // Bootstrap, in the order of node's src/node_realm.cc.
-const lazySymbols = () => new Proxy({}, { get: (t, k) => typeof k === 'symbol' ? t[k] : t[k] ??= Symbol(k) });
-N.privateSymbols = lazySymbols(); N.isolateSymbols = lazySymbols(); N.ex = {};
+const lazySymbols = (make = Symbol) => new Proxy({}, { get: (t, k) => typeof k === 'symbol' ? t[k] : t[k] ??= make(k) });
+// V8's private symbols show nowhere: what one holds is kept beside the object.
+const hidden = (k) => { const s = Symbol(k), held = new WeakMap(); Object.defineProperty(Object.prototype, s, { __proto__: null, get() { return held.get(this); }, set(value) { held.set(this, value); }, configurable: true }); return s; };
+N.privateSymbols = lazySymbols(hidden); N.isolateSymbols = lazySymbols(); N.ex = {};
 const P = N.primordials, std = ['exports', 'require', 'module', 'process', 'internalBinding', 'primordials'];
-const ready = {}, compile = N.compile = (id) => ready[id] ?? H.compile('<node>', `function (${(/^internal\/per_context\//.test(id) ? ['exports', 'primordials', 'privateSymbols', 'perIsolateSymbols'] : id === 'internal/bootstrap/realm' ? ['process', 'getLinkedBinding', 'getInternalBinding', 'primordials'] : /^internal\/(main|bootstrap)\//.test(id) ? ['process', 'require', 'internalBinding', 'primordials'] : std)}) {${text[id]}\n}`);
-const site = new Proxy({}, { get: (_, k) => typeof k === 'symbol' ? undefined : () => k === 'getFileName' || k === 'getScriptNameOrSourceURL' ? N.main : /^get(Line|Column)/.test(k) ? 1 : /^is/.test(k) ? false : k === 'toString' ? '<anonymous>' : null }); // no frames in Quench: every call site is the main file
-Error.stackTraceLimit = 10;
-Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace; let s = typeof prep === 'function' ? prep(o, Array(Error.stackTraceLimit).fill(site)) : undefined; Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= `${o.name ?? 'Error'}${o.message ? ': ' + o.message : ''}\n    at <anonymous>`, set: (v) => { s = v; }, configurable: true, enumerable: false }); };
+const compiled = {}, compile = N.compile = (id) => compiled[id] ??= H.compile('<node>', `function (${(/^internal\/per_context\//.test(id) ? ['exports', 'primordials', 'privateSymbols', 'perIsolateSymbols'] : id === 'internal/bootstrap/realm' ? ['process', 'getLinkedBinding', 'getInternalBinding', 'primordials'] : /^internal\/(main|bootstrap)\//.test(id) ? ['process', 'require', 'internalBinding', 'primordials'] : std)}) {${text[id]}\n${more[id] ?? ''}}`);
+N.loading = []; const where = N.where = () => N.loading.at(-1) ?? process.mainModule?.filename ?? process.argv[1] ?? 'node:internal';
+class CallSite { // no frames in Quench: every call site is the CommonJS module being loaded, else the main file
+  #file; constructor(file = where()) { this.#file = file; } getFileName() { return this.#file; } getScriptNameOrSourceURL() { return this.#file; } toString() { return `<anonymous> (${this.#file}:1:1)`; }
+}
+for (const [v, names] of [[1, 'getLineNumber getColumnNumber getEnclosingLineNumber getEnclosingColumnNumber'], [0, 'getPosition'], [null, 'getFunctionName getMethodName getTypeName getPromiseIndex'], [undefined, 'getThis getFunction getEvalOrigin'], ['', 'getScriptHash'], [false, 'isAsync isConstructor isEval isNative isPromiseAll isToplevel']])
+  for (const k of names.split(' ')) Object.defineProperty(CallSite.prototype, k, { __proto__: null, value: { [k]() { return v; } }[k], writable: true, configurable: true });
+Error.stackTraceLimit = 10; let via;
+// Agents (agent-base, in npm and every proxy agent) tell https from http by a frame of node:https in the stack.
+N.framed = (o) => { for (const k of ['get', 'request']) { const f = o[k]; Object.defineProperty(o[k] = function(...a) { const was = via; via = new CallSite('node:https'); try { return f.apply(this, a); } finally { via = was; } }, 'name', { value: k }); } };
+const more = { 'internal/modules/cjs/loader': `
+{ const { Module } = module.exports, resolve = Module._resolveFilename, find = Module._findPath, { found } = internalBinding('modules');
+  Module._resolveFilename = function(request, parent, isMain, options) { return !isMain && options == null && parent?.id && parent.filename && Module._findPath === find && found(parent.filename, request, ObjectKeys(Module._extensions)) || ReflectApply(resolve, this, arguments); }; }`,
+https: "\ninternalBinding('util').framed(module.exports);" };
+Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace, site = new CallSite(); let s = typeof prep === 'function' ? prep(o, Array(Math.min(prep.name === 'ErrorPrepareStackTrace' ? 2 : 10, Error.stackTraceLimit)).fill(site).fill(via ?? site, 1)) : undefined; Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= `${o.name ?? 'Error'}${o.message ? ': ' + o.message : ''}\n    at ${site}`, set: (v) => { s = v; }, configurable: true, enumerable: false }); };
+{ const { get, set } = Object.getOwnPropertyDescriptor(Error.prototype, 'stack'); Object.defineProperty(Error.prototype, 'stack', { get() { if (get.call(this) === undefined || !Object.isExtensible(this)) return get.call(this); Error.captureStackTrace(this); return this.stack; }, set, configurable: true, enumerable: false }); }
 for (const g of ['console', 'performance', 'print', 'require']) delete globalThis[g];
-Object.defineProperty(globalThis, 'WebAssembly', { __proto__: null, value: (await import('./wasm.mjs')).default, writable: true, configurable: true });
+Object.defineProperty(JSON, 'parse', { __proto__: null, value: (await import('./json.mjs')).default(JSON.parse) });
 const process = N.process = new (function process() {})();
 N.slurp = (f, room) => { const fd = N.sys('open', f, 0, 0); if (fd < 0) return fd; const b = N.readAll(fd, room); N.sys('close', fd); return b; };
+N.shared = (await import('./shared.mjs')).default(N);
 for (const f of ['primordials', 'domexception', 'messageport']) compile('internal/per_context/' + f)(N.ex, P, N.privateSymbols, N.isolateSymbols);
 const start = (id) => compile('internal/' + id)(process, N.require, N.binding, P);
 N.env = {}; N.argv = ['node']; N.execArgv = []; N.options = { ...Object.fromEntries(Object.entries(K.options).map(([k, o]) => [k, o.value])), '--experimental-async-context-frame': true }; N.binding('process_methods').patchProcessObject(process);
 compile('internal/bootstrap/realm')(process, N.binding, N.binding, P);
 for (const f of ['node', 'web/exposed-wildcard', 'web/exposed-window-or-worker', 'switches/is_main_thread', 'switches/does_own_process_state']) start('bootstrap/' + f);
 for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'readline', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
-for (const m of ['main/run_main_module', 'main/embedding', 'main/eval_string', 'main/eval_stdin', 'fs/sync_write_stream', 'util/colors', ...['loader', 'assert', 'module_map', 'resolve', 'load', 'module_job'].map((f) => 'modules/esm/' + f)]) ready['internal/' + m] = compile('internal/' + m); // their run reads the options, so only their code is in the snapshot
+if (!dev) for (const id of N.ids) { compile(id); delete text[id]; }
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
-const options = (args) => {
-  const o = N.options, a = [...args], bad = (why) => { const b = N.enc(`${N.argv0}: ${why}\n`); N.sys('write', 2, b, b.length); N.exit(9); };
+const options = (args, o = N.options, wrong) => {
+  const a = [...args], bad = wrong ?? ((why) => { const b = N.enc(`${N.argv0}: ${why}\n`); N.sys('write', 2, b, b.length); N.exit(9); });
   const turn = (k, v) => { if (o[k] === v) return; o[k] = v; if (v !== false) { for (const [x, y] of K.implies) if (x === k) turn(y, true); for (const [x, y] of K.denies) if (x === k) turn(y, false); } };
   let i = 0;
   for (; i < a.length && a[i][0] === '-' && a[i] !== '-'; i++) {
@@ -143,12 +172,18 @@ const options = (args) => {
     let [, k, v] = /^(--?[^=]+)(?:=(.*))?$/s.exec(a[i]); const used = new Set(), alias = (n) => K.aliases[n] && !used.has(n) && used.add(n) && K.aliases[n];
     for (let to; to = v !== undefined && alias(k + '=') || i + 1 < a.length && a[i + 1][0] !== '-' && alias(k + ' <arg>') || alias(k);) { k = to[0]; a.splice(i + 1, 0, ...to.slice(1)); }
     const type = K.options[k]?.type, off = k.startsWith('--no-') && '--' + k.slice(5);
+    if (wrong && (!K.options[k] && !K.options[off] || type === K.constant('kV8Option') || WHOLE.test(k))) { bad(a[i]); continue; }
     if ([undefined, 'kNoOp', 'kV8Option', 'kBoolean'].some((t) => type === (t && K.constant(t)))) { if (off && K.options[off]) turn(off, false); else turn(k, true); continue; }
-    v ??= a[++i]; if (v === undefined) bad(`${k} requires an argument`);
+    v ??= a[++i]; if (v === undefined) { bad(`${k} requires an argument`); break; }
     const was = K.options[k].value; turn(k, Array.isArray(was) ? [...o[k], v] : typeof was === 'number' ? Number(v) : typeof was === 'object' ? { host: v.replace(/:?\d*$/, '') || was.host, port: Number(/\d*$/.exec(v)[0] || was.port) } : v);
   }
   return a.slice(i);
 };
+/** The words of NODE_OPTIONS: a part in double quotes is one word, with backslash escapes. */
+const words = (s = '') => (s.match(/(?:"(?:\\.|[^"\\])*"|[^\s"])+/gs) ?? []).map((w) => w.replace(/"((?:\\.|[^"\\])*)"/gs, (_, q) => q.replace(/\\(.)/gs, '$1')));
+/** The options a Worker cannot have, since they are of the whole process; and those among ARGS (a list, or the text of NODE_OPTIONS) with the ones that do not exist. */
+const WHOLE = /^--(title|trace-event|zero-fill|security-revert|v8-pool|icu-data|openssl-|use-.*-ca$|tls-cipher|secure-heap|(force|enable)-fips|disable-(proto|wasm))/;
+N.wrong = (args) => { const w = []; options(typeof args === 'string' ? words(args) : args, { ...N.options }, (x) => w.push(x)); return w.length ? w : undefined; };
 /** How a program compiled ahead of time finds N.main: a global that is gone before the program runs. */
 const HOOK = '__quench_main';
 /** Runs the program the arguments name, or APP: the wrapped main file of a program compiled ahead of time, which gets all arguments (as in Node's single executables). */
@@ -159,18 +194,22 @@ N.main = (app) => {
   let [me, ...args] = list('cmdline'); if (dev) args.shift(); N.app = app;
   const given = { ...env };
   for (let i = 0, f; !app && args[i]?.[0] === '-'; i++) if (f = /^--env-file(-if-exists)?(?:=(.*))?$/s.exec(args[i])) { const p = f[2] ?? args[++i]; try { N.binding('process_methods').loadEnvFile(p, given); } catch { const b = N.enc(`${me}: ${p}: not found${f[1] ? '. Continuing without it.' : ''}\n`); N.sys('write', 2, b, b.length); if (!f[1]) N.exit(9); } }
-  N.argv0 = me; options((env.NODE_OPTIONS ?? '').split(/\s+/).filter(Boolean)); const rest = app ? args : options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
+  N.argv0 = me; options(words(env.NODE_OPTIONS)); const rest = app ? args : options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
+  // A collection comes by itself once enough was allocated.
+  if (N.execArgv.some((f) => /^--expose[-_]gc$/.test(f))) Object.defineProperty(globalThis, 'gc', { __proto__: null, writable: true, configurable: true, value: function gc() { H.collect(); } });
   N.execPath = me.includes('/') ? N.require('path').resolve(me) : (env.PATH ?? '').split(':').map((d) => d + '/' + me).find(has) ?? N.binding('fs').readlink('/proc/self/exe'); N.argv = app ? [me, N.execPath, ...args] : [me, ...args];
   if (env.QUENCH_WORKER_FD) { // a Worker is a process of its own (message.mjs): Node's files for it go over those for the main thread, which are in the snapshot
-    N.worker = { fd: +env.QUENCH_WORKER_FD, id: +env.QUENCH_WORKER_ID }; delete env.QUENCH_WORKER_FD; delete env.QUENCH_WORKER_ID;
+    N.worker = { fd: +env.QUENCH_WORKER_FD, id: +env.QUENCH_WORKER_ID, name: env.QUENCH_WORKER_NAME }; for (const k of ['FD', 'ID', 'NAME']) delete env['QUENCH_WORKER_' + k];
     for (const f of ['is_not_main_thread', 'does_not_own_process_state']) start('bootstrap/switches/' + f);
   }
   const o = N.options, tty = N.sys('ioctl', 0, C.TCGETS, new Uint8Array(64)) === 0;
-  if (o['--version']) { N.sys('write', 1, process.version + '\n', process.version.length + 1); N.exit(0); }
+  // v8flags (gulp, grunt) asks for V8's options and reads the lines that name one.
+  const said = o['--version'] ? process.version : o['--v8-options'] && 'Options:\n' + Object.keys(K.options).filter((k) => K.options[k].type === K.constant('kV8Option')).map((k) => `  ${k}`).join('\n');
+  if (said) { const b = N.enc(said + '\n'); N.sys('write', 1, b, b.length); N.exit(0); }
   N.enter(() => app ? start('main/embedding')[2]('') : start('main/' + (N.worker ? 'worker_thread' : o['--help'] ? 'print_help' : o['[has_eval_string]'] ? 'eval_string' : o['--check'] ? 'check_syntax' : o['--test'] ? 'test_runner' : args.length && args[0] !== '-' ? 'run_main_module' : tty || o['--interactive'] ? 'repl' : 'eval_stdin')));
   do { N.run(); N.enter(() => process.emit('beforeExit', process.exitCode ?? 0)); } while (alive());
   if (env.QUENCH_MISSING) { const b = N.enc([...missing].join(' ') + '\n'); N.sys('write', 2, b, b.length); }
-  N.enter(() => process.exit());
+  N.ending = true; N.enter(() => process.exit());
 };
 delete globalThis.$262;
 if (dev) N.main(); else { N.boot.main = N.main; Object.defineProperty(globalThis, HOOK, { __proto__: null, value: N.main, configurable: true }); }

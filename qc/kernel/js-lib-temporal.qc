@@ -130,4 +130,4 @@
         (else (throw-range (quote invalid-unit)))))
 (define (digits-step digits) (-> (int) int)
   (cond ((= digits DIGITS-MINUTE) MINUTE-NS) ((= digits DIGITS-AUTO) 1)
-        (else (big-ipow10 (- FRACTION-DIGITS digits)))))
+        (else (pow10 (- FRACTION-DIGITS digits)))))

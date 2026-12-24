@@ -91,4 +91,4 @@ for (const run of [() => fresh.up(24), () => plain.up(24)]) {
   }
   same(wrong, 0);
 }
-print("js hot method ok");
+console.log("js hot method ok");
