@@ -396,8 +396,9 @@ pub fn link(path: &str) -> Result<W, String> {
 fn enter(main: usize) -> W { W(unsafe { std::mem::transmute::<usize, extern "C" fn() -> u64>(main) }()) }
 
 // A program's stack and its roots together stay under 75 MB, however deep it calls.
-const SEG_STACK: usize = 56 << 20;
-const SEG_REGS: usize = 8 << 20;
+// The least frame that holds roots takes 16 bytes of stack and 24 of roots.
+const SEG_STACK: usize = 40 << 20;
+const SEG_REGS: usize = 24 << 20;
 const SEG_PAGE: usize = 64 << 10;
 const SEG_ROOM: usize = 64 << 10;
 const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;

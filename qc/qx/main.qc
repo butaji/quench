@@ -85,7 +85,7 @@
            (if (if (%sys-rename tmp path) 1 (< 0 (%sys-mtime path))) 0 (fail (%symcat "cannot write " path))))))
 (define (in-turn path make)
   (if (if (%lt (%sys-call 20 (list -1 0 0)) 0) (%lt 0 (%sys-call 39 (quote ()))) #f)
-      (let ((turn (%sys-call 2 (list (%symcat path ".turn") 524354 420))))
+      (let ((turn (%sys-call 2 (list (%symbytes (list path ".turn" 0)) 524354 420))))
         (begin (%sys-call 73 (list turn 2)) (make) (%sys-call 3 (list turn))))
       (make)))
 (define STARTED (%sys-clock))
