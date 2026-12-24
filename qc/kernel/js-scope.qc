@@ -64,7 +64,7 @@
 (define (global-met c name rm lex soft) (-> ((or GlobalSite nil) sym Realm LexTable Truth) JSValue) (changes c)
   (let* ((g (realm-g rm)) (l (lex-lookup lex name)))
     (if (not (%null? l)) (lex-read l)
-        (let ((e (own-entry g name)))
+        (let ((e (find g name)))
           (if (%null? e) (if (proto-has g name) (obj-get g name g) (if soft (quote ()) (undeclared name)))
               (begin (if (if (%null? c) #f (dict? g)) (begin (%store c 0 e) (%store c 1 (tbl-count lex))) 0) (entry-get e g)))))))
 (define (undeclared name) (throw-ref (%symcat name " is not defined")))
