@@ -333,6 +333,9 @@
            %bitsf))))
 (define (right-rewrites)
   (quote ((same-width (let ((n (%len b))) (%add n (%len b))) (let ((n (%len b))) (%add n n)))
+          (excluded-parameter
+            (let ((f (fn (y) (if (%eq? (%kind y) (quote int)) 1 2)))) (if (%eq? (%kind x) (quote int)) 0 (f x)))
+            (let ((f (fn (y) (if (quote #f) 1 2)))) (if (%eq? (%kind x) (quote int)) 0 (f x))))
           (captured-late-slot
             (let ((e (%alloc 2))) (let ((a (%slot! e 1 (quote ())))) (let ((f (fn () (%slot e 1)))) (let ((y (mk f))) (let ((w (q f))) (let ((z (%slot! e 1 y))) (h y w f)))))))
             (let ((a (quote ()))) (let ((f (fn () z)) (y (mk f)) (w (q f)) (z y)) (h y w f))))
@@ -388,6 +391,15 @@
           (word-stored (let ((_ (%store b 0 x))) (f (%load b 0))) (let ((_ (%store b 0 x))) (f x))))))
 (define (wrong-rewrites-1)
   (quote ((other-width (let ((n (%len b))) (%add n (%len c))) (let ((n (%len b))) (%add n n)))
+          (excluded-wrong-argument
+            (let ((f (fn (y) (if (%eq? (%kind y) (quote int)) 1 2)))) (if (%eq? (%kind x) (quote int)) 0 (f z)))
+            (let ((f (fn (y) (if (quote #f) 1 2)))) (if (%eq? (%kind x) (quote int)) 0 (f z))))
+          (excluded-extra-call
+            (let ((f (fn (y) (if (%eq? (%kind y) (quote int)) 1 2)))) (if (%eq? (%kind x) (quote int)) (f x) (f x)))
+            (let ((f (fn (y) (if (quote #f) 1 2)))) (if (%eq? (%kind x) (quote int)) (f x) (f x))))
+          (excluded-escape
+            (let ((f (fn (y) (if (%eq? (%kind y) (quote int)) 1 2)))) (if (%eq? (%kind x) (quote int)) (save f) (f x)))
+            (let ((f (fn (y) (if (quote #f) 1 2)))) (if (%eq? (%kind x) (quote int)) (save f) (f x))))
           (captured-early-value
             (let ((e (%alloc 2))) (let ((a (%slot! e 1 (quote ())))) (let ((f (fn () (%slot e 1)))) (let ((y (mk f))) (let ((w (q f))) (let ((z (%slot! e 1 y))) (h y w f)))))))
             (let ((a (quote ()))) (let ((f (fn () y)) (y (mk f)) (w (q f)) (z y)) (h y w f))))
