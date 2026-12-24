@@ -118,8 +118,8 @@
 (define (done-with r) (-> (Results) Done) NORMAL)
 (define (cs-run e sc) (-> (Expr Scope) Act)
   (match e
-    ((Call f as line) (cx-call f (exprs-in as) line sc done-with))
-    ((Method o n as line) (cx-method o n (exprs-in as) line sc done-with))
+    ((Call f as line) (cx-call f (exprs-in as) line 0 sc done-with))
+    ((Method o n as line) (cx-method o n (exprs-in as) line 0 sc done-with))
     (else (let ((c (cx e sc))) (fn (env) (begin (c env) NORMAL))))))
 (define (cstmt s sc post)
   (match s
@@ -184,7 +184,7 @@
 (define FAILED-SITE (%cons NO-POS FAILED-CLOSE))
 (define CLOSE-REC (%cons METAMETHOD (quote __close)))
 (define (tbc-close v err rec) (-> (Value Value Level) Results)
-  (leveled rec (fn () (call-desc (meta-of v (quote __close)) (list2 v err) (meta-site (quote __close) NOSITE)))))
+  (leveled rec (fn () (call-desc (meta-of v (quote __close)) (list2 v err) 0 (meta-site (quote __close) NOSITE)))))
 
 (define (fill f es vals) (-> (Frame (seq int) (seq Value)) int)
   (if (%null? es) 0 (begin (put f (%car es) (first vals)) (fill f (%cdr es) (rest-of vals)))))
@@ -356,7 +356,7 @@
 (define (for-results f st ctl here) (-> (Value Value Value Site) (seq Value))
   (cond ((if (%eq? f NEXT-FN) (block? st) #f) (next-after st ctl))
         ((if (%eq? f IPAIRS-FN) (int? ctl) #f) (ipairs-next st (%add ctl 1)))
-        (else (all-of (leveled here (fn () (call-direct f 2 st ctl (quote ()) (quote ()) here)))))))
+        (else (all-of (leveled here (fn () (call-direct f (%add MANY-N 2) st ctl (quote ()) (quote ()) here)))))))
 (define (for-states vs rs) (%cons (first vs) (%cons (nth vs 1) (%cons (first rs) (%cons (nth vs 3) rs)))))
 (define (for-round v body line sc) (-> (sym Block int Scope) Round)
   (level-loop1 sc body v (fn (lsc) (loop-end-point (cblock (stmts-in body) lsc) lsc (pos-at line sc)))))

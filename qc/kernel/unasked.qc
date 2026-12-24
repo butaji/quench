@@ -2,7 +2,7 @@
 (define UNUSED (quote unused))
 (define (unasked s t)
   (let ((m (ua-reach (ua-calls s (ua-times (hm-new (table-room t)) t) USED (quote ()) t) (list1 USED) (quote ()))))
-    (if (any? (fn (f) (ua-idle? s m (%car f))) (loops-in t)) (ua-drop s m t) t)))
+    (let ((idle (keep (fn (f) (ua-idle? s m (%car f))) (loops-in t)))) (if (%null? idle) t (subst-in (ua-drop s m t) (parts-named (map (fn (f) (%cons (%car f) (quote z~))) idle)))))))
 (define (ua-times m t) (fills m) (begin (tally-in m t 1) m))
 (define (ua-unit? s f) (if (hm-get (%load s SN-FNS) f) (if (hm-get (%load s SN-ESC) f) #f #t) #f))
 (define (ua-idle? s m f) (if (ua-unit? s f) (%eq (names-or m f 0) 0) #f))
