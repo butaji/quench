@@ -58,7 +58,7 @@
 (define (typed-again st t n)
   (let* ((known (fn (e) (known-const st e))) (r (typed-on st t n #t)) (a (watched st r (once-named st (split-asked known r))))
          (q0 (once-named st (kind-paths known (fn (b a) (watched st b a)) a))) (q1 (watched st q0 (once-named st (trails known q0)))) (q (watched st q1 (once-named st (tests-placed q1)))) (s (spans known q)) (m (watched st q (roomed s q))) (p (watched st m (spanned known s m))))
-    (told-on st known (typed-part st r p n) n)))
+    (let ((c (typed-part st r p n))) (if (%lt 0 (occ (quote heap-inner!) c)) (told-on st known c n) (held-again st c s n)))))
 (define (told-on st known t n)
   (let* ((s (spans known t)) (p (watched st t (spanned known s t)))) (held-again st (if (%eq? p t) t (typed-part st t p n)) s n)))
 (define (rare-named st known t n) (told-again st t (once-named st (rare-apart known (quote ()) t)) n))
