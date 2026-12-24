@@ -1,4 +1,3 @@
-(define (born text of) (if (%eq (%symbyte text 0) 37) (fail (list (quote no-name) text)) (case text ((shift let quote fn if reset) (fail (list (quote no-name) text))) (else text))))
 (define (cadr x) (%car (%cdr x)))
 (define (caddr x) (%car (%cdr (%cdr x))))
 (define (cadddr x) (%car (%cdr (%cdr (%cdr x)))))

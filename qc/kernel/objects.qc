@@ -23,7 +23,6 @@
 (define (dict-put-from d n) (-> (Dict int) int) (changes d) (%store d DICT-FROM n))
 (define (keys-put ks i k) (-> (Keys int (or DictKey nil)) (or DictKey nil)) (changes ks) (%store ks i k))
 (define (vals-put vs i v) (-> (Vals int (or DictItem nil)) (or DictItem nil)) (changes vs) (%store vs i v))
-(define (nil-put b i) (changes b) (%store b i (quote ())))
 (define (shape-put-dict sh d) (-> (Shape Dict) Dict) (changes sh) (%store sh SH-DICT d))
 (define (new-dict n) (-> (int) Dict)
   (make-block (keys-block n) (vals-block n) 0 (quote ()) 0))
