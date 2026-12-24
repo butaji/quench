@@ -68,7 +68,7 @@
 (define (site-hit? c o) (-> (Site JSObject) Truth) (same? (%load o T-SHAPE) (%load c SITE-GET)))
 (define (slot-of c o) (-> (Site JSObject) JSValue) (%load (%load o T-SLOTS) (%load c SITE-SLOT)))
 (define (linked? c o) (-> (Site JSObject) Truth) (linked-from? c (%load o 1)))
-(define (linked-from? c from) (-> (Site (or JSObject Sentinel nil)) Truth) (if (same? from (%load c SITE-FROM)) (link-live? (%load c SITE-LINK)) #f))
+(define (linked-from? c from) (-> (Site (or JSObject Sentinel nil)) Truth) (if (%eq? from (%load c SITE-FROM)) (let ((l (%load c SITE-LINK))) (if (%null? l) #f (%load l 0))) #f))
 (define (chain-get c o k recv) (-> (Site JSObject JSKey JSValue) JSValue)
   (let ((p (%load o 1)))
     (cond ((linked-from? c p) (chain-held c recv)) ((if (obj? p) (chain-kin? c p) #f) (%load (%load p T-SLOTS) (%load c SITE-ROOM))) ((if (obj? p) (chain-twin? c p) #f) (chain-held c recv)) (else (let ((m (site-met (%load c SITE-NEXT) o p))) (if (%null? m) (chain-from (site-kept c) p o k recv) (chain-held m recv)))))))
