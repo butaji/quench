@@ -145,7 +145,7 @@
                 ((%eq? op (quote %store)) (Step (nth-id ids 2) (wrote-word w q a b (nth-id ids 2))))
                 ((mem? op (quote (raise %exit %dead))) (Step 0 (quote ())))
                 ((figures? op) (Step (op-id w op ids) q))
-                ((mem? (kid (op-row op) 4) (quote (total quiet acts))) (Step (fresh-id w) q))
+                ((mem? (kid (op-row op) 4) (quote (total quiet asks acts))) (Step (fresh-id w) q))
                 (else (call-step w op ids env in q))))))))
 (define (path-known p) (-> (Path) (seq (pair int int))) (match p ((Path known _ _ _ _) known)))
 (define (call-step w op ids env in p) (-> (Walk sym (seq int) data sym Path) Step) (changes w)
