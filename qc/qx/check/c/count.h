@@ -14,4 +14,5 @@ static __attribute__((noinline)) void count_to(const char *form, ...) {
   vprintf(form, as);
   va_end(as);
 }
-#define printf(form, ...) (count_from(), count_to(form, ##__VA_ARGS__))
+#define IS_PART(form) (!__builtin_strncmp(form, PART "\t", sizeof PART) || !__builtin_strncmp(form, PART " ", sizeof PART))
+#define printf(form, ...) (IS_PART(form) ? (count_from(), count_to(form, ##__VA_ARGS__)) : (void)0)
