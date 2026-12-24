@@ -243,3 +243,8 @@ const template = (o: object): string => `${o}`; // refused
 const added = (o: object): string => "" + o; // refused
 const compared = (a: string, b: number): boolean => a < b; // refused
 const flagged: { ok: true } = { ok: false }; // refused
+const missed = (k: "a" | "b"): number => { switch (k) { case "a": return 1; } }; // refused
+const broken = (k: "a" | "b"): number => { switch (k) { case "a": if (k === "a") break; return 1; case "b": return 2; } }; // refused
+const fallen = (s: { k: "a"; n: number } | { k: "b"; t: string }): string => { switch (s.k) { case "a": s.n; case "b": return s.t; } }; // refused
+const labeled = (): number => { out: { break out; } }; // refused
+const shared = (k: number): void => { switch (k) { case 1: const n = 1; } }; // refused

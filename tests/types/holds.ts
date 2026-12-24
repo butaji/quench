@@ -65,4 +65,28 @@ sure(parsed('"abc"') === 3 && parsed("7") === 7 && parsed("{") === "bad", "parse
 sure(adults.join() === "Ada" && texts.join("") === "ab" && named.length === 2, "lists");
 sure(left === "a" && right === "b" && name === "Bo" && age === 7, "patterns");
 sure(JSON.stringify(Object.keys(totals).length) === "2", "totals");
+type Step = { k: "go"; by: number } | { k: "say"; text: string } | { k: "stop" };
+function told(step: Step): string {
+  switch (step.k) {
+    case "go": return String(step.by);
+    case "say": return step.text;
+    case "stop": return "stop";
+  }
+}
+function sort(x: string | number | boolean): string {
+  switch (typeof x) {
+    case "string": return x;
+    case "number": case "boolean": return String(x);
+    default: { const none: never = x; return none; }
+  }
+}
+function rank(k: "a" | "b"): number {
+  let r = 0;
+  switch (k) { case "a": r = 1; break; case "b": r = 2; }
+  return r;
+}
+let pairs = 0;
+outer: for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { if (j === 1) continue outer; pairs++; }
+sure(told({ k: "go", by: 2 }) + told({ k: "say", text: "x" }) + told({ k: "stop" }) === "2xstop", "switch by a field");
+sure(sort("s") + sort(1) + sort(true) === "s1true" && rank("b") === 2 && pairs === 3, "switch and labels");
 console.log("holds");
