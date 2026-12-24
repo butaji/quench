@@ -365,9 +365,10 @@
 (define (ag-always? v w) (-> (Val Val) truth) (match w ((Known c) (ag-is? v c)) (else (ag-twin? v w))))
 (define (ag-is? v c) (-> (Val any) truth)
   (match v ((Known w) (ag-equal? w c)) ((Two _ a b) (if (pair? c) (if (ag-is? a (%car c)) (ag-is? b (%cdr c)) #f) #f)) (else #f)))
+(define (ag-label? v) (-> (Val) truth) (match v ((Known c) (if (sym? c) (case c ((once new) #t) (else #f)) (head-is? c (quote %of)))) (else #f)))
 (define (ag-label-dropped h as bs) (-> (sym (seq Val) (seq Val)) (seq Val))
   (case h
-    ((%load %slot %store %slot!) (if (%eq (len as) (%add (len bs) 1)) (if (any? (fn (v) (match v ((Known c) (%eq? c (quote once))) (else #f))) (drop as (len bs))) (ag-first as (len bs)) as) as))
+    ((%load %slot %store %slot!) (if (%eq (len as) (%add (len bs) 1)) (if (any? ag-label? (drop as (len bs))) (ag-first as (len bs)) as) as))
     (else as)))
 (define (ag-first as n) (-> ((seq Val) int) (seq Val)) (if (%null? as) as (if (%eq n 0) (quote ()) (%cons (%car as) (ag-first (%cdr as) (%sub n 1))))))
 (define (ag-put-in h as) (-> (sym (seq Val)) (seq Val)) (case h ((%store %slot!) (drop as 2)) ((%poke) (drop as 1)) (else (quote ()))))
