@@ -7,7 +7,7 @@
          (let ((in (fold (fn (b m2) (if (fn-term? (cadr b)) m2 (names-put m2 (%car b) (cadr b)))) m (cadr t))))
            (rd-calls f (caddr t) in (fold (fn (b got) (rd-calls f (cadr b) m got)) acc (cadr t)))))
         ((%eq? (%car t) (quote if)) (rd-calls f (cadddr t) m (rd-calls f (caddr t) (rd-equal m (cadr t)) (rd-calls f (cadr t) m acc))))
-        (else (fold-term (fn (x got) (rd-calls f x m got)) (if (%eq? (%car t) f) (%cons (%cons m (rd-args t)) acc) acc) t))))
+        (else (fold-term (fn (x got) (if (pair? x) (rd-calls f x m got) got)) (if (%eq? (%car t) f) (%cons (%cons m (rd-args t)) acc) acc) t))))
 (define (rd-args t) (cond ((not (pair? t)) (quote ())) ((case (%car t) ((let quote fn shift) #t) (else #f)) (quote ())) (else (%cdr t))))
 (define (rd-equal m c)
   (if (if (pair? c) (%eq? (%car c) (quote %eq)) #f)

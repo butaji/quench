@@ -520,4 +520,5 @@
  (takes kn-because snfacts rterm) (gives kn-ended snfacts) (takes kn-when snfacts rterm) (takes sd-computed? sym rterm) (gives kn-because names) (takes kn-class rterm) (gives kn-class sym)
  (takes kn-ended-all snfacts rterms) (takes kn-empty? rterm) (takes kn-date snfacts rterm) (takes kn-field? sym) (gives kn-place sym) (gives kn-ended-all snfacts) (gives kn-date sym)
  (takes kn-with snfacts rterm names) (takes calm-but? bool rterm) (takes kn-ends snfacts sym) (takes kn-place rterm)
-)
+ (takes told-rooms snfacts rterm) (gives told-rooms snfacts) (takes rooms-in snfacts snfacts rterm) (gives rooms-in rterm) (takes opened-calls snlook rterm) (gives opened-calls rterm) (takes ow-defs snlook rterm namelams) (gives ow-defs namelams) (takes ow-def snlook sym rterm namelams) (gives ow-def namelams) (takes ow-in snlook namelams nameset rterm) (gives ow-in rterm) (takes ow-call snlook namelams nameset rterm) (gives ow-call rterm)
+ (takes ow-taken snlook nameset rlam rterms) (gives ow-taken rterms) (takes ow-arm snlook nameset (seq (pair sym rterm)) rterm) (gives ow-arm rterms) (takes ow-small (seq (pair sym rterm)) rterm) (gives ow-small rterms))
