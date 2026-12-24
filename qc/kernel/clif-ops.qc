@@ -275,6 +275,7 @@
     (%cons (quote %fsqrt) (fn (cx a b as name) (float-word cx (vl cx (list (quote sqrt) (float-of cx a))))))
     (%cons (quote %i2f) (fn (cx a b as name) (float-word cx (vl cx (list (quote fcvt_from_sint) (quote f64) (int-of cx a))))))
     (%cons (quote %f2i) (fn (cx a b as name) (raw-int cx (vl cx (list (quote fcvt_to_sint_sat) (quote i64) (float-of cx a))))))
+    (%cons (quote %fbits) (fn (cx a b as name) (raw-int cx (vl cx (list (quote bitcast) (quote i64) (float-of cx a))))))
     (%cons (quote %f32) (fn (cx a b as name) (float-word cx (vl cx (list (quote fpromote) (quote f64) (vl cx (list (quote fdemote) (quote f32) (float-of cx a))))))))))
 (define (op-mem) (-> () (seq (pair sym (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int)))))
   (list
