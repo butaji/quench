@@ -281,7 +281,7 @@
 (define MANY (quote results))
 (define NONE (%cons MANY (quote ())))
 (define (tailq? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) TAILQ) #f))
-(define (ret-vals r) (-> (Done) Results) (if (pair? r) (cond ((%eq? (%car r) RET) (%cdr r)) ((%eq? (%car r) TAILQ) ((%cdr r))) (else NONE)) NONE))
+(define (returned r) (-> (Done) Results) (if (pair? r) (cond ((%eq? (%car r) RET) (%cdr r)) ((%eq? (%car r) TAILQ) ((%cdr r))) (else NONE)) NONE))
 (define (settled r) (if (tailq? r) (%cons RET ((%cdr r))) r))
 (define (cxm e sc) (-> (Expr Scope) Codes)
   (match e
@@ -526,4 +526,4 @@
         (else (fn (env) (let ((e (capture env cells))) (fn (this n a b c more) (run e this n a b c more)))))))
 (define (self-closure mk) (let* ((cell (box (quote ()))) (f (mk cell))) (begin (%store cell 0 f) f)))
 (define (self-fn info run e) (-> (FnInfo Routine Frame) Value)
-  (fn-reg! (self-closure (fn (cell) (fn (this n a b c more) (ret-vals (frame-call-fn (%load cell 0) run e this n a b c more))))) info e))
+  (fn-reg! (self-closure (fn (cell) (fn (this n a b c more) (returned (frame-call-fn (%load cell 0) run e this n a b c more))))) info e))

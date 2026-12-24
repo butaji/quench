@@ -468,6 +468,6 @@
   (match fx
     ((LuaFacts _ _ self registered _ _ _)
      (cond (self (self-fn info (pended run) ev))
-           (registered (fn-reg! (fn (this n a b c more) (ret-vals (run ev this n a b c more))) info ev))
-           (else (fn (this n a b c more) (ret-vals (run ev this n a b c more))))))))
+           (registered (fn-reg! (fn (this n a b c more) (returned (run ev this n a b c more))) info ev))
+           (else (fn (this n a b c more) (returned (run ev this n a b c more))))))))
 (define (arith-num v) (-> (Value) (or nil int float)) (cond ((num? v) v) ((str? v) (str->number v)) (else (quote ()))))
