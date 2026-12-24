@@ -289,7 +289,7 @@
   (cond ((%null? es) (fn (env) (quote ())))
         ((%eq? (tag (%car es)) (quote Spread))
          (let ((h (cx (kid (%car es) 1) sc)) (t (cx-args (%cdr es) sc)))
-           (fn (env) (let ((vs (iterate-list (h env)))) (app vs (t env))))))
+           (if (%null? (%cdr es)) (fn (env) (iterate-list (h env))) (fn (env) (let ((vs (iterate-list (h env)))) (app vs (t env)))))))
         ((%null? (%cdr es)) (let ((h (cx (%car es) sc))) (fn (env) (%cons (h env) (quote ())))))
         (else (let ((h (cx (%car es) sc)) (t (cx-args (%cdr es) sc)))
                 (fn (env) (let ((v (h env))) (%cons v (t env))))))))
