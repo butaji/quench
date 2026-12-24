@@ -114,5 +114,3 @@
         ((ForIn ForOf) (fold written-in (idents-in (kid t 1) acc) t))
         (else (fold written-in acc t)))
       acc))
-(define (idents-in t acc) (-> (data (seq sym)) (seq sym))
-  (if (pair? t) (if (%eq? (%car t) (quote Ident)) (%cons (name-or-none (kid t 1)) acc) (fold idents-in acc t)) acc))
