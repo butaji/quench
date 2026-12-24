@@ -376,6 +376,8 @@
 (define (drop-is? cx x n) (let ((e (tab-get (counts-in cx DROPPED) x))) (if e (%eq (%cdr e) n) #f)))
 (define (pinned? cx x) (drop-is? cx x 0))
 (define (dropped? cx x) (drop-is? cx x 1))
+(define UNREAD 2)
+(define (never-read? cx x) (drop-is? cx x UNREAD))
 ;; A name that dies before very many calls keeps its slot: what each of them could clear is worth less than writing it down.
 (define MOST-NEXT 32)
 (define (next-of a b) (-> ((seq sym) (seq sym)) (seq sym)) (cond ((%eq? a b) a) ((%eq (at-most? a MOST-NEXT) 0) a) ((%eq (at-most? b MOST-NEXT) 0) b) (else (app (minus a b) b))))
@@ -416,7 +418,7 @@
 (define (mark-gc? cx t) (-> (PCx Expr) int) (match t ((Op _ _) (gc-point? cx t)) ((Fun _ _) 1) (else 0)))
 (define (need-binds cx bs news) (-> (PCx (seq Bind) (seq sym)) (seq sym))
   (if (%null? bs) news
-      (begin (dies! cx (bind-name (%car bs)))
+      (begin (if (%eq (dies! cx (bind-name (%car bs))) 0) (count! cx DROPPED (bind-name (%car bs)) UNREAD) 0)
              (if (gc-point? cx (bind-value (%car bs))) (num! cx PAUSES (%add (num-at cx PAUSES) 1)) 0)
              (need-binds cx (%cdr bs) (need-value cx (bind-name (%car bs)) (bind-value (%car bs)) news)))))
 (define (need-value cx x v news)
