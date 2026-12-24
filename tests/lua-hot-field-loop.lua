@@ -51,3 +51,12 @@ for k=1,60 do both(mk(0),mk(0),200) end
 o=mk(1) a,b=both(o,o,10) assert(a==3070 and b==3070)
 print("field loop ok")
 end main()
+-- A boxed integer is a pointer too: a field read on one must not make the compiled code forget that it is a number.
+do
+  debug.setmetatable(0, { __index = { x = 5 } })
+  local function round(o, n) local s = 0 for i = 1, n do s = s + o.x if o ~= t then s = s + (type(o) == "number" and o % 7 or 1) end end return s end
+  local p = { x = 1, y = 2 }
+  for k = 1, 3000 do round(p, 300) end
+  assert(round(p, 10) == 20 and round(3, 10) == 80 and round((1 << 50) + 3, 10) == 50 + 10 * (((1 << 50) + 3) % 7))
+  debug.setmetatable(0, nil)
+end
