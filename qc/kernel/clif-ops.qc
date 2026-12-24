@@ -1,9 +1,10 @@
 (define (int2 cx a b f) (raw-int cx (f (int-of cx a) (int-of cx b))))
 (define (cmp cx cc a b)
   (let ((x (int-of cx a)) (y (int-of cx b)))
-    (bool->word cx (if (if (%eq? cc (quote eq)) (if (sym? y) (if (tab-get (words-in cx TRIMMED) x) #t #f) #f) #f) (fits-bit cx cc x y) (vl cx (list (quote icmp) cc x y))))))
-(define (fits-bit cx cc x y) (-> (PCx sym (or sym int) (or sym int)) (or sym int))
-  (if (%eq? (untrimmed cx x) y) (vl cx (list (quote icmp) (quote ult) (vl cx (list (quote iadd) y (k! (%shl 1 47)))) (k! (%shl 1 48)))) (vl cx (list (quote icmp) cc x y))))
+    (if (if (%eq? cc (quote eq)) (if (sym? y) (if (tab-get (words-in cx TRIMMED) x) (%eq? (same-word cx TRIMMED x) y) #f) #f) #f)
+        (let ((w (bool->word cx (fits-bit cx y)))) (begin (word! cx FITS w x) w))
+        (bool->word cx (vl cx (list (quote icmp) cc x y))))))
+(define (fits-bit cx y) (-> (PCx (or sym int)) (or sym int)) (vl cx (list (quote icmp) (quote ult) (vl cx (list (quote iadd) y (k! (%shl 1 47)))) (k! (%shl 1 48)))))
 (define (trimmed! cx op v x y) (-> (PCx sym (or sym int) (or sym int) (or sym int)) (or sym int))
   (begin (if (%eq? y 16)
              (case op
@@ -44,7 +45,7 @@
   (let ((v (bx cx w)) (o (object-of cx b (K-BLOCK) (F-BLOCK))))
     (match (block-slot cx b i proven)
       ((SlotAt a off)
-        (let ((known (index-known cx i))) (begin (if (%null? known) 0 (unfill! cx o (%car known))) (emit! cx (list (quote store) (TRUSTED) v a off)) (if (no-pointer? cx w) 0 (barrier! cx o a off v w)) v))))))
+        (let ((known (index-known cx i))) (begin (if (%null? known) 0 (unfill! cx o (%car known))) (emit! cx (list (quote store) (TRUSTED) v a off)) (if (no-pointer? cx w) 0 (barrier! cx o a off v (if (raw? cx w) #t #f))) v))))))
 ;; A block made here with a known size: a slot below it needs no check.
 (define (in-made? cx o n) (-> (PCx (or sym int) (or sym int)) truth)
   (let ((h (tab-get (words-in cx HDRS) o)))

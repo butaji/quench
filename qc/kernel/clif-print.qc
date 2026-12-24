@@ -248,7 +248,7 @@
 (define (patch! cx x) (-> (PCx sym) int)
   (if (%null? (hole-list cx x)) 0
       (let ((v (sym-val cx x)))
-        (begin (map (fn (at) (begin (emit! cx (list (quote store) (TRUSTED) v (%car at) (%cdr at))) (barrier! cx (%car at) (%car at) (%cdr at) v v))) (hole-list cx x))
+        (begin (map (fn (at) (begin (emit! cx (list (quote store) (TRUSTED) v (%car at) (%cdr at))) (barrier! cx (%car at) (%car at) (%cdr at) v #f))) (hole-list cx x))
                (holes! cx x (quote ()))))))
 (define (hole! cx x at) (holes! cx x (%cons at (hole-list cx x))))
 (define (unset? cx x) (let ((b (env-get cx x))) (if b (match (%cdr b) ((EnvUnset _) 1) (else 0)) 0)))
@@ -442,7 +442,7 @@
   (let ((b (env-get cx x)))
     (if b (match (%cdr b)
             ((EnvCap i) (if (%eq? (base-name x) INDEX-NAME) (raw-cap cx x i) (sym-val cx x)))
-            (else (if (env-raw? cx (%cdr b)) (env-word (%cdr b)) (sym-val cx x))))
+            (else (if (env-raw? cx (%cdr b)) (same-word cx WHOLE (env-word (%cdr b))) (sym-val cx x))))
         (sym-val cx x))))
 (define (raw-cap cx x i) (-> (PCx sym int) (or sym int))
   (let* ((key (%symcat x (quote %w))) (e (tab-get (words-in cx LOADS) key)))

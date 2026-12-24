@@ -22,7 +22,7 @@
 (cells FUNCS BLOCKS CUR CUR-HEAD CODES SYMS CODES-SIZE)
 (cells GORDER FNAMES GNAMES LOOP-RAWN LOOP-PARAMS LOOP-STAYS NEXT-CALLS CUR-CAPS COLD-LIVE LISTS-SIZE)
 (cells SLOTTED GBASE FOBJ TOPS CTRS SHARED LIVE RAWS WORD-FACTS SLOTS DROPPED FIXED COUNTS-SIZE)
-(cells INTS FLOATS BOOLS KCONSTS UNBOXED HDRS SIZES CHECKED-SLOTS FETCHED LOADS ORIGIN TRIMMED PCONSTS YOUNG HOME-AT SINCE AGAIN SLOT-WORD ASKED-AT WORDS-SIZE)
+(cells INTS FLOATS BOOLS KCONSTS UNBOXED HDRS SIZES CHECKED-SLOTS FETCHED LOADS ORIGIN TRIMMED WHOLE FITS PCONSTS YOUNG HOME-AT SINCE AGAIN SLOT-WORD ASKED-AT WORDS-SIZE)
 (cells OBJS TESTS OBJS-SIZE)
 (cells NUMS NAMES CODE LISTS COUNTS WORDS OBJECTS RN ENV TINY MADE GROUPS GTAB GFN UNPRINTED HOLES UNDO FRAME FACTS PENDING SHARED-Q LOOP-FLAGS OPTAB ASKS DEATHS TELL ROOTS FIELDS)
 (define (num-at cx i) (%load (%load cx NUMS) i))
@@ -33,6 +33,8 @@
 (define (words-in cx i) (%load (%load cx WORDS) i))
 (define (objs-in cx i) (%load (%load cx OBJECTS) i))
 
+(define UP-MARK "/up")
+(define HALVES-MARK (quote %w))
 (define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t "%" 0))) (if (%lt i 0) x (%slice t 0 i)))))
 (define (stated-name x) (-> (sym) sym)
   (if (%eq (%car (sn-named x)) 7) (base-name x) (let ((e (%find x "%" (%add (%find x "%" 1) 1)))) (if (%lt e 0) x (%slice x 0 e)))))
@@ -82,8 +84,8 @@
         (else (ieq cx (tag-of cx w) (k! t)))))
 (define (float-bits cx w) (vl cx (list (quote iadd) w (k! (%sub 0 (tag-word (FLOAT-TAG)))))))
 (define (float? cx w) (vl cx (list (quote icmp) (quote ult) (float-bits cx w) (k! (tag-word (%sub (TAG-MIN) (FLOAT-TAG)))))))
-(define (untrimmed cx p) (-> (PCx (or sym int)) (or sym int)) (let ((e (tab-get (words-in cx TRIMMED) p))) (if e (%cdr e) p)))
-(define (box cx tag p) (let ((w (vl cx (list (quote bor) (if (%eq tag (TAG-INT)) (untrimmed cx p) p) (k! (tag-word tag)))))) (begin (if (%eq tag (TAG-INT)) (word! cx INTS w p) 0) w)))
+(define (same-word cx cell p) (-> (PCx int (or sym int)) (or sym int)) (let ((e (tab-get (words-in cx cell) p))) (if e (%cdr e) p)))
+(define (box cx tag p) (let ((w (vl cx (list (quote bor) (if (%eq tag (TAG-INT)) (same-word cx TRIMMED p) p) (k! (tag-word tag)))))) (begin (if (%eq tag (TAG-INT)) (word! cx INTS w p) 0) w)))
 (define (tag-of-word w) (%and (%shr w (TAG-SHIFT)) (TAG-INT)))
 (define (small-word? w) (if (%eq? (%kind w) (quote int)) (%eq (tag-of-word w) (TAG-INT)) 0))
 (define (int-fact cx w)
@@ -158,15 +160,15 @@
 (define (young? cx p) (-> (PCx (or sym int)) int) (let ((e (tab-get (words-in cx YOUNG) p))) (if e (%eq? (%cdr e) (num-at cx GC-TURN)) 0)))
 (define (no-pointer? cx w) (cond ((int? w) #t) ((raw? cx w) (small? cx w)) ((%eq (word-fact cx w) FLOAT) #t) ((tab-get (words-in cx FLOATS) w) #t) (else #f)))
 ;; A value that is no pointer needs no note, and before a full collection nothing is logged: both are asked here, before the call.
-;; V holds the number W: when that fits in a word there is no pointer, which is asked before the header is read.
+;; A WHOLE number is a pointer only when it is too large for a word, so it is asked about itself first and never reads the header.
 ;; PAST is a block of its own, so that no edge out of the cold code lies in the hot code.
 ;; What the rare path needs goes through memory, so the common path moves no word into an argument register.
-(define (barrier! cx p at off v w) (-> (PCx (or sym int) (or sym int) int (or sym int) (or sym int)) int)
+(define (barrier! cx p at off v whole) (-> (PCx (or sym int) (or sym int) int (or sym int) truth) int)
   (if (young? cx p) 0
-      (let ((old (label! cx (quote old))) (met (label! cx (quote met))) (noted (label! cx (quote noted))) (past (label! cx (quote past))) (go (label! cx (quote kept))) (int (raw? cx w)))
-        (begin (emit! cx (list (quote brif) (if int (ieq cx (payload cx w) w) (half-is cx p (HDR-HIGH) (HDR-YOUNG))) (list go) (list old)))
+      (let ((old (label! cx (quote old))) (met (label! cx (quote met))) (noted (label! cx (quote noted))) (past (label! cx (quote past))) (go (label! cx (quote kept))))
+        (begin (emit! cx (if whole (list (quote brif) (tagged? cx v (TAG-PTR)) (list old) (list go)) (list (quote brif) (half-is cx p (HDR-HIGH) (HDR-YOUNG)) (list go) (list old))))
                (start! cx old (quote ()) 1)
-               (emit! cx (if int (list (quote brif) (half-is cx p (HDR-HIGH) (HDR-YOUNG)) (list past) (list met)) (list (quote brif) (tagged? cx v (TAG-PTR)) (list met) (list past))))
+               (emit! cx (if whole (list (quote brif) (half-is cx p (HDR-HIGH) (HDR-YOUNG)) (list past) (list met)) (list (quote brif) (tagged? cx v (TAG-PTR)) (list met) (list past))))
                (start! cx past (quote ()) 1)
                (emit! cx (list (quote jump) (list go)))
                (start! cx met (quote ()) 1)
@@ -242,7 +244,10 @@
           (let ((p (object-check cx w kind code))) (begin (obj-fact! cx w (%cons kind p)) p))))))
 (define (true-facts! cx v)
   (let ((e (if (sym? v) (tab-get (objs-in cx TESTS) v) 0)))
-    (if e (let ((x (%cdr (%cdr e)))) (obj-fact! cx x (%cons (%car (%cdr e)) x))) 0)))
+    (if e (let ((x (%cdr (%cdr e)))) (obj-fact! cx x (%cons (%car (%cdr e)) x))) (fits! cx v))))
+(define (fits! cx c) (-> (PCx (or sym int)) int)
+  (let ((e (if (sym? c) (tab-get (words-in cx FITS) c) 0)))
+    (if e (let* ((w (%cdr e)) (n (same-word cx TRIMMED w))) (if (sym? n) (begin (fact! cx WHOLE w n) (raw-small cx n) 0) 0)) 0)))
 (define (object-check cx w kind code)
   (let ((p w))
     (begin (if (num-at cx TYPED) 0
