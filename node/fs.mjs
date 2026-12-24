@@ -12,7 +12,7 @@ export default {
     };
     const kindOf = (path, flags) => { const w = new Uint32Array(64), r = sys('statx', AT, cstr(path), flags, C.STATX_BASIC_STATS, w); return r < 0 ? r : w[7] & C.S_IFMT; };
     const pos = (p) => typeof p === 'bigint' ? Number(p) : typeof p === 'number' && p >= 0 ? p : -1;
-    const rw = (op) => (fd, b, off, len, p) => { const v = new Uint8Array(b.buffer, b.byteOffset + off, len ?? b.byteLength - off); p = pos(p); return p < 0 ? sys(op, fd, v, v.length) : sys(op === 'read' ? 'pread64' : 'pwrite64', fd, v, v.length, p); };
+    const rw = (op) => (fd, b, off, len = b.byteLength - off, p) => { const v = off === 0 && len === b.length ? b : new Uint8Array(b.buffer, b.byteOffset + off, len); p = pos(p); return p < 0 ? sys(op, fd, v, len) : sys(op === 'read' ? 'pread64' : 'pwrite64', fd, v, len, p); };
     const read = rw('read'), write = rw('write');
     const many = (f) => (fd, bs, p) => { let n = 0; p = pos(p); for (const b of bs) { const r = f(fd, b, 0, b.byteLength, p < 0 ? -1 : p + n); if (r < 0) return n || r; n += r; if (r < b.byteLength) break; } return n; };
     const all = (fd, b) => { for (let o = 0; o < b.length;) { const r = write(fd, b, o, b.length - o, -1); if (r < 0) return r; o += r; } return 0; };
@@ -63,7 +63,7 @@ export default {
     for (const k in rows) {
       const [n, paths, f, as = k] = rows[k], none = VOID.test(k), adds = /^(open|write|rename|link|symlink|copy|cp)/.test(k), stats = /^l?stat$/.test(k), fail = (r, a) => N.err(r, as, paths ? a[0] : null, paths === 2 ? a[1] : null), isErr = (r) => typeof r === 'number' && r < 0;
       o[k] = (...a) => {
-        if (!paths) N.require('internal/validators').validateInt32(a[0], 'fd', 0);
+        if (!paths && !(typeof a[0] === 'number' && a[0] >= 0 && a[0] === (a[0] | 0))) N.require('internal/validators').validateInt32(a[0], 'fd', 0);
         if (adds) N.scopes.clear();
         const req = a[n]; // no row's function takes more than its N arguments
         if (req === kUsePromises) return new Promise((ok, no) => { const r = f(a[0], a[1], a[2], a[3], a[4]); N.later(() => isErr(r) ? no(fail(r, a)) : ok(none ? undefined : r)); });
