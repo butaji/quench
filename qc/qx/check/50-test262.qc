@@ -282,7 +282,7 @@
                    (else (begin (say (list "FAIL qx show zero: a part has untyped or impure places\n")) 1))))))))
 (define (zero-line? l) (-> (sym) bool) (if (has-text? " files done" l) (has-text? " 0 untyped or impure places" l) #t))
 (define (PUSH-RED) (-> () sym) (quote tests/push-red.sh))
-(define (law-word? w) (case w ((push-red mix-laws projection-laws pure-core pure-laws compiler-laws printed-laws helper-laws jones-laws jones-speed jones-qc jones-lua jones-js jones-proof facts growth-laws mix-cases awfy-p1 at-once tight class-laws front-laws jones-group shape-group slow-laws cache-laws ts-laws) #t) (else (pair? (residual-groups-for w)))))
+(define (law-word? w) (case w ((mix-laws projection-laws pure-core jones-laws jones-qc jones-js jones-proof jones-group shape-group ts-laws) #t) (else (if (any? (fn (l) (%eq? (%car (push-word l)) w)) (app (PUSH-LAWS) (LATER-LAWS))) #t (pair? (residual-groups-for w))))))
 (define (check-on ws) (-> ((seq sym)) int)
   (if (%null? ws) (main)
       (if (law-word? (%car ws))
