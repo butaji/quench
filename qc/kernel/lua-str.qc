@@ -144,6 +144,7 @@
 (define (lib-rep xs this) (-> ((seq Value) (seq Level)) Value)
   (let* ((s (want-text xs 0 "string.rep" this)) (n (want-int xs 1 "string.rep" this)) (sep (text-arg-or xs 2 "" "string.rep" this)))
     (if (%lt n 1) "" (trep s n sep 2147483647))))
+(define TEXT-MOST 4294967295)
 (define (size-fail) (lua-error "resulting string too large"))
 
 (define (special? c) (case c ((94 36 42 43 63 46 40 91 37 45) #t) (else #f)))

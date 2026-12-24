@@ -1,0 +1,1 @@
+let bad=0;let o={get a(){return 1+this.a}};let ts={toString(){return""+this}};let pr=new Proxy({},{get(t,k,r){return 1+r[k]}});class C{constructor(){new C}};for(let f of [()=>o.a,()=>""+ts,()=>pr.x,()=>new C,()=>{let a=[];a[0]=a;let r=()=>[1].map(r);r()}]){try{f();bad++}catch(e){if(!(e instanceof RangeError))bad++}}print(bad===0?"ok":bad)
