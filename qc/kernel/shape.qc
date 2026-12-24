@@ -32,7 +32,7 @@
    (if (%lt (%load s 2) 0) b
        (let ((m (%sub (%len b) 1))) (let ((a (%store b (index-free b (%and (%load s 8) m) m) s))) (index-fill b (%load s 4)))))))
 (index-free (fn (b i m) (if (%null? (%load b i)) i (index-free b (%and (%add i 1) m) m))))
-(shape-indexed (fn (s) (if (if (%lt (%load s 0) SH-WIDE) #f (%eq (%and (%load s 0) 31) 0)) (%store s SH-INDEX (shape-index-of s)) (quote ()))))
+(shape-indexed (fn (s) (if (if (%lt (%load s 0) SH-WIDE) #f (%eq (%and (%load s 0) 15) 0)) (%store s SH-INDEX (shape-index-of s)) (quote ()))))
 (shapes-at (fn () (%add (%state) (%shl S-SHAPES 3))))
 (shape-changes (quote ((shape-add s k) (kid-add s) (kid-put t) (index-fill b) (shape-indexed s))))
 (shape-add
