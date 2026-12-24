@@ -143,7 +143,7 @@
 (define (loaded cx now at b i stop infn)
   (if (%eq infn 0) (let ((v (map-get (%car now) at 0))) (if (%eq? v MIXED) (stays b) v))
       (let* ((f (map-get (%car cx) at (list 0 0 0))) (v (%car f)) (x (caddr f)))
-        (if (%le (cadr f) stop) (begin (if (bound-after? cx v (if (%eq infn 2) (%sub i 1) i)) (comes-late cx b infn) 0) v)
+        (if (%le (cadr f) (if (%eq infn 2) (%sub i 1) stop)) (begin (if (bound-after? cx v (if (%eq infn 2) (%sub i 1) i)) (comes-late cx b infn) 0) v)
             (if (sym? x) (begin (comes-late cx b infn) x) (stays b))))))
 (define MIXED (quote %mixed))
 (define (split-spine cx cells bs i step stop0 now done)

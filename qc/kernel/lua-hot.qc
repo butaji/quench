@@ -246,7 +246,7 @@
                (let ((h (%load (%load mt T-SLOTS) i)))
                  (if (block? h) (if (shaped? h shape) (if (%lt j 0) (leads? (%cdr steps) h fa) (is-at? h j fa)) #f) #f))
                #f))))))
-(define (callee-env u) (-> ((or nil Callee)) Frame) (if (%null? u) ROOT-FRAME (match u ((Callee _ at _ _) (env-numbered at)))))
+(define (callee-env u) (-> ((or nil Callee)) Frame) (if (%null? u) ROOT-FRAME (match u ((Callee _ at _ _) (%block-at ROOT-FRAME at)))))
 (define (call-seen u run f this n a b c more s) (-> ((or nil Callee) Routine Value (seq Level) int Value Value Value (seq Value) Site) Results)
   (if (%null? u) (call-direct f this n a b c more s)
       (match u ((Callee fa _ _ _) (if (%eq (%addr f) fa) (run (callee-env u) this n a b c more) (call-direct f this n a b c more s))))))
