@@ -108,7 +108,7 @@
       (list (quote let) (list (list x (cr-use w now (cr-put-in w e)))) (if (pair? js) (call-of (%car js) (%cons x now2)) (cr-go st w now2 (kp-body l)))))))
 (define (cr-cold st w now l js e)
   (let ((x (kp-name l)))
-    (cr-out st w (cr-outs w) now (list (quote let) (list (list x e)) (if (pair? js) (call-of (item js 1) (list x)) (kp-body l))))))
+    (cr-out st w (cr-outs w) now (list (quote let) (list (list x e)) (if (pair? js) (head-call (item js 1) (list x)) (kp-body l))))))
 (define (cr-made st w n t)
   (let ((now (map (fn (k) (fresh st (quote s))) (cr-slots w)))) (cr-all st w n now t)))
 (define (cr-all st w n now t)

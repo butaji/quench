@@ -347,7 +347,9 @@
            (%cons x (%cons (%fdiv (%car prog) (%car prog)) (quote ())))
            %bitsf))))
 (define (right-rewrites) (-> () data)
-  (quote ((mark-nobody-sees
+  (quote ((cut-again (let ((a (%shr (%shl x 16) 16))) (let ((b (%shr (%shl a 16) 16))) (if (%eq b a) (f b) (g a)))) (let ((a (%shr (%shl x 16) 16))) (f a)))
+          (cut-wider (let ((a (%shr (%shl x 16) 16))) (f (%shr (%shl a 8) 8))) (f (%shr (%shl x 16) 16)))
+          (mark-nobody-sees
             (let ((f (fn (n) (if (%lt n 2) n (let ((m (%level s))) (let ((v (f (%sub n 1)))) (let ((e (%level-end m s))) (%add v 1)))))))) (f x))
             (let ((f (fn (n) (if (%lt n 2) n (let ((m 0)) (let ((v (f (%sub n 1)))) (let ((e 0)) (%add v 1)))))))) (f x)))
           (mark-left-by-a-tail-call
@@ -438,7 +440,11 @@
           (loaded-once (let ((a (%load b 0))) (%cons a (%load b 0))) (let ((a (%load b 0))) (%cons a a)))
           (word-stored (let ((_ (%store b 0 x))) (f (%load b 0))) (let ((_ (%store b 0 x))) (f x))))))
 (define (wrong-rewrites-1) (-> () data)
-  (quote ((order-has-an-order (if (%lt x 7) (if (%lt 7 x) 1 2) 3) (if (%lt x 7) 1 3))
+  (quote ((cut-narrower (let ((a (%shr (%shl x 8) 8))) (f (%shr (%shl a 16) 16))) (f (%shr (%shl x 8) 8)))
+          (cut-uncut (f (%shr (%shl x 16) 16)) (f x))
+          (cut-lost (f (%shr (%shl x 16) 8)) (f (%shr (%shl (%shr (%shl y 16) 16) 16) 8)))
+          (cut-uneven (let ((a (%shr (%shl x 8) 16))) (f (%shr (%shl a 16) 16))) (f (%shr (%shl x 8) 16)))
+          (order-has-an-order (if (%lt x 7) (if (%lt 7 x) 1 2) 3) (if (%lt x 7) 1 3))
           (raw-write-gives-another-value (g (%poke p 5)) (let ((u (%poke p 5))) (g 6)))
           (written-once-invented (let ((u (%slot! b 2 x))) (g b)) (let ((u (%slot! b 2 x (quote once)))) (g b)))
           (overwritten-elsewhere (let ((s (%slot! b 3 5))) (let ((u (%slot! b 2 x (quote once)))) (g b))) (let ((u (%slot! b 2 x))) (g b)))
