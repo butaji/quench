@@ -562,7 +562,7 @@
       (match r ((Met _) (quote ()))
         (else (if (if (%lt 0 blames) (%lt 0 more) #f) (apart-with st before after fuel own shared2 (%sub more 1))
                   (match r ((Apart why) (list1 why)) (else (list1 (quote "another result"))))))))))
-(define (mix-watched term division) (spec-watched (bta term (heads division)) division))
+(define (mix-watched term division rows) (spec-watched (bta term (heads division) rows) division))
 (define (spec-watched ann division)
   (let* ((issues (make-block (quote ())))
          (check (fn (st before after how)
