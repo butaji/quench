@@ -22,7 +22,7 @@
   (let ((d (if (sym? h) (names-get (sn-defs s) h) (quote ()))))
     (if (pair? d) (let-in st s env h (rd-args t) (cadr d) (caddr d) (cadddr d)) (quote ()))))
 (define (let-in st s env h as own ps b)
-  (if (if (told-opens? st s env as ps b) (%eq (occ h b) 0) #f) (list (bind-actuals ps as b)) (quote ())))
+  (if (if (told-opens? st s env as ps b) (not (said-in? h b)) #f) (list (bind-actuals ps as b)) (quote ())))
 (define (told-opens? st s env as ps b)
   (cond ((asks? b) (if (fits? b SHARE-SIZE) (if (tells? st s (told-params st s env env ps as) (subst b (atoms-for ps as))) #t (parts-read? s ps as b)) #f))
         ((any? (fn (a) (just-made? s a)) as) #t) ((one-step? b) #t) (else (if (fits? b SHARE-SIZE) (parts-read? s ps as b) #f))))

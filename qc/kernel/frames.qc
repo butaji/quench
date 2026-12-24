@@ -229,7 +229,7 @@
       (%cons (bound-loads cx cells now e i stop step) now)))
 (define (split-arm cx cells now t idle i stop end)
   (let ((bs (spine t))) (split-spine cx cells (if idle (idle-tail cx bs) bs) i 0 stop (%cons (%car now) (quote ())) (quote ()) end)))
-(define (idle-name? x rest) (if (%eq? x (quote %tail)) #f (all? (fn (b) (%eq (occ x (cadr b)) 0)) rest)))
+(define (idle-name? x rest) (if (%eq? x (quote %tail)) #f (all? (fn (b) (not (said-in? x (cadr b)))) rest)))
 (define (idle-tail cx bs)
   (if (pair? bs)
       (let ((b (%car bs)))
