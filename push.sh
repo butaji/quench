@@ -9,19 +9,52 @@ CHECK=(./target/release/qx check all lua54 laws heap lua-heap test262 --list tes
 WRITTEN=(qc/qx/quench-limits.qc tests/push-262.txt)
 
 cd "$(git rev-parse --show-toplevel)"
+# One row memo for the project: a row that passed on the same inputs in any tree (the tip's own push included)
+# does not run again; a pass holds while every limit row it measured stays at or above its measured count.
+MEMO=/mnt/project-files/handoff/rewrite/row-memo
+[ -d /mnt/project-files ] || MEMO="${TMPDIR:-/tmp}/quench-row-memo"
+mkdir -p "$MEMO" target
+[ "$(readlink target/qx-row-memo)" = "$MEMO" ] || { rm -rf target/qx-row-memo; ln -s "$MEMO" target/qx-row-memo; }
 # A worktree's tests/lua54, test262, tz, cldr and ucd are symlinks (type changes): they never count as changes.
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
+
+in_conflict() { git diff --name-only --diff-filter=U | grep -qxF "$1"; }
+# The limits file: each row takes the lower count.
+merge_limits() {
+  in_conflict "${WRITTEN[0]}" || return 0
+  awk 'NR==FNR { v[$1]=$2; o[++n]=$1; next } { if (!($1 in v)) o[++n]=$1; if (!($1 in v) || $2+0 < v[$1]+0) v[$1]=$2 }
+       END { printf "("; for (i=1;i<=n;i++) printf "%s(%s %s)", (i>1?" ":""), o[i], v[o[i]]; print ")" }' \
+    <(git show ":3:${WRITTEN[0]}" | rows) <(git show ":2:${WRITTEN[0]}" | rows) > "${WRITTEN[0]}"
+}
+# The type file is a list of groups of forms: a form that one side deleted goes, one that a side added stays.
+# A name that got a different new form on each side is a real conflict.
+SHAPES=qc/shapes.qc
+# One line per form: its group, a tab, the form.
+forms() {
+  git show ":$1:$SHAPES" | tr -s '\n ' '  ' | awk '{ n=length($0); d=0; for (i=1;i<=n;i++) { c=substr($0,i,1)
+    if (c=="(" && ++d==2) at=i
+    if (c==")") { if (d==2) { f=substr($0,at,i-at+1); if (g=="") g=f; else print g "\t" f } if (--d==0) g="" } } }'
+}
+merge_shapes() {
+  in_conflict "$SHAPES" || return 0
+  local d; d=$(mktemp -d)
+  forms 1 > "$d/base"; forms 2 > "$d/ours"; forms 3 > "$d/theirs"
+  awk -F'\t' 'function put(g, f) { if (!(g in group)) { group[g]; order[++n]=g } if (col[g]+length(f) > 200) { text[g]=text[g] "\n"; col[g]=0 } text[g]=text[g] " " f; col[g]+=length(f)+1 }
+       function name(f,  w) { split(f, w, " "); return $1 "\t" w[1] " " w[2] }
+       FILENAME==ARGV[1] { b[$0]; next } FILENAME==ARGV[2] { o[$0]; if (!($0 in b)) mine[name($2)]; next }
+       FILENAME==ARGV[3] { if (($0 in b) && !($0 in o)) { t[$0]; next } if (!($0 in b) && !($0 in o) && (name($2) in mine)) { print "push: changed on both sides: " name($2) > "/dev/stderr"; bad=1 } if (!($0 in t)) { t[$0]; put($1, $2) } next }
+       !($0 in b) && !($0 in t) { t[$0]; put($1, $2) }
+       END { for (i=1;i<=n;i++) print "(" order[i] "\n" text[order[i]] "\n)"; exit bad }' "$d/base" "$d/ours" "$d/theirs" "$d/./ours" > "$d/merged" || return 1
+  cp "$d/merged" "$SHAPES"
+}
 
 merge_tip() {
   git fetch -q origin "$B"
   TESTED=$(git rev-parse "origin/$B")
   if ! git merge -q --no-edit "$TESTED"; then
-    # Two pushes that both lowered limits meet in the one-line limits file: each row takes the lower count.
-    if [ "$(git diff --name-only --diff-filter=U)" = "${WRITTEN[0]}" ]; then
-      awk 'NR==FNR { v[$1]=$2; o[++n]=$1; next } { if (!($1 in v)) o[++n]=$1; if (!($1 in v) || $2+0 < v[$1]+0) v[$1]=$2 }
-           END { printf "("; for (i=1;i<=n;i++) printf "%s(%s %s)", (i>1?" ":""), o[i], v[o[i]]; print ")" }' \
-        <(git show ":3:${WRITTEN[0]}" | rows) <(git show ":2:${WRITTEN[0]}" | rows) > "${WRITTEN[0]}"
-      git add "${WRITTEN[0]}" && git commit -q --no-edit && return 0
+    # Two files take edits from every push on few long lines, so their conflicts are settled entry by entry.
+    if [ -z "$(git diff --name-only --diff-filter=U | grep -vxF -e "${WRITTEN[0]}" -e "$SHAPES")" ] && merge_limits && merge_shapes; then
+      git add "${WRITTEN[0]}" "$SHAPES" && git commit -q --no-edit && return 0
     fi
     git merge --abort || true
     rm -f "${GREEN:-/nonexistent}"; echo "push: merge conflict, nothing pushed"; exit 1
@@ -86,11 +119,17 @@ catch_up() {
   [ "$before" != "$TESTED" ] || return 0
   limits_shrink
   renewing
-  # The check picks its rows from the files of each row's programs that differ from the tip; the tip passed
-  # its own rows, so this covers every row whose inputs the merge changed, ours and theirs together.
-  echo "push: the tip moved; checking the merged tree"
-  ( check ) || { stop_renewing; not_green "push: the check failed on the merged tree"; }
+  # This tree passed the whole push check; commits that landed meanwhile passed theirs (user 12-24 00:19:
+  # "if a few commits landed, and you passed checks - push!"). A clean join is pushed once it builds and
+  # types (qx show zero); a join with conflicts stops above. After the push, run the full check on the new tip:
+  # a row the join made red is repaired by its owner at once.
+  echo "push: the tip moved; the joined tree must build and type"
+  ( joined ) || { stop_renewing; not_green "push: the joined tree does not build or type"; }
   stop_renewing; BASE=$TESTED; green
+}
+joined() {
+  cargo build --release --quiet
+  ./target/release/qx show zero 2>&1 | tail -9
 }
 first_ticket() {
   local now; now=$(date +%s)
@@ -122,8 +161,8 @@ while [ "$(first_ticket)" != "$TICKET" ]; do
   alive_until 300; sleep 5
 done
 trap free_lock EXIT
-# The holder keeps its turn as long as each merged tree passes: a tip moved by a push from outside the queue
-# costs a repeat of only the rows whose inputs it changed, never the turn.
+# The holder keeps its turn as long as each joined tree builds and types: a tip moved by a push from outside
+# the queue costs a build and qx show zero, never the turn.
 while :; do
   catch_up
   git push -q origin "HEAD:$B" 2>/dev/null && { rm -f "$GREEN"; echo "push: done $(git rev-parse --short HEAD)"; exit 0; }
