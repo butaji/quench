@@ -105,8 +105,5 @@
     (match tree
       ((ParseErr why) (not-booted (%symcat path why)))
       (else (let ((r (js-run-p ready (quote ()) parse tree path (quote module)))) (if (%eq? r EMPTY) ready (not-booted (%symcat "node: " (%sys-show r)))))))))
-(define (node-main ready parse) (-> (RunRec (-> (sym sym Goal) ParseOut)) Said) (node-run ready parse (fn () (quote ()))))
-(define (node-run ready parse args) (-> (RunRec (-> (sym sym Goal) ParseOut) (-> () (seq JSValue))) Said)
-  (js-run-with ready (JSProgram (run-rows (run-program ready)) parse "node" (run-lex (run-program ready))) (fn () (begin (host-ask (quote main) (args)) (quote ())))))
-(define (node-linked ready parse parsed path) (-> (RunRec (-> (sym sym Goal) ParseOut) ParseOut sym) Said)
-  (node-run ready parse (fn () (list ((cx (sole-fn (body-of parsed)) (callers-sc (callers-of parsed) (%cons (InModule path) (realm-sc (quote primary))))) (no-env))))))
+(define (node-main ready parse) (-> (RunRec (-> (sym sym Goal) ParseOut)) Said)
+  (js-run-with ready (JSProgram (run-rows (run-program ready)) parse "node" (run-lex (run-program ready))) (fn () (begin (host-ask (quote main) (quote ())) (quote ())))))

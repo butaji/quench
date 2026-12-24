@@ -145,8 +145,11 @@ const options = (args) => {
   }
   return a.slice(i);
 };
+/** How a program compiled ahead of time finds N.main: a global that is gone before the program runs. */
+const HOOK = '__quench_main';
 /** Runs the program the arguments name, or APP: the wrapped main file of a program compiled ahead of time, which gets all arguments (as in Node's single executables). */
 N.main = (app) => {
+  delete globalThis[HOOK];
   const list = (f) => N.dec(N.slurp('/proc/self/' + f, N.page())).split('\0').slice(0, -1), has = (f) => N.sys('access', f, C.X_OK) === 0;
   N.t0 = N.now(); N.binding('performance'); N.milestones.fill(N.t0 * 1e6); N.milestones[0] = Date.now() * 1e3; const env = {}; for (const e of list('environ')) { const i = e.indexOf('=', 1); env[e.slice(0, i)] = e.slice(i + 1); } N.env = env;
   let [me, ...args] = list('cmdline'); if (dev) args.shift(); N.app = app;
@@ -166,4 +169,4 @@ N.main = (app) => {
   N.enter(() => process.exit());
 };
 delete globalThis.$262;
-if (dev) N.main(); else N.boot.main = N.main;
+if (dev) N.main(); else { N.boot.main = N.main; Object.defineProperty(globalThis, HOOK, { __proto__: null, value: N.main, configurable: true }); }
