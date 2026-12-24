@@ -466,7 +466,7 @@
  (takes us-free ownnames nameroom rbinds rterm names) (takes us-fits? usrest int) (takes us-arm _ usloop rterm usrest rbinds _) (gives us-arm uspair)
  (type splitting (pair lastmap (pair hnames (pair bool (pair sxb nil))))) (takes split-end splitting cellmap nows sym rterm int int int)
  (takes split-joined splitting cellmap nows spine ints int int int rbinds) (gives split-joined (pair rbinds nows)) (takes arm-to sxb sym (pair rbinds nows) ints) (gives arm-to rterm)
- (takes named-ats nowmap ints names) (gives named-ats nowmap) (takes any-mixed? ints nows) (takes ats-asked cellmap nowmap ints rbinds) (gives ats-asked ints) (takes at-loaded? cellmap int rterm)
+ (takes named-ats nowmap ints names) (gives named-ats nowmap) (takes any-mixed? ints nows) (takes ats-asked cellmap nowmap rbinds) (gives ats-asked ints) (takes mixed-loads cellmap nowmap rterm ints) (gives mixed-loads ints)
  (takes mixed-alone nows nows nows) (gives mixed-alone int) (takes arm-end rbinds) (gives arm-end rterm) (takes arm-giving rbinds rterm) (gives arm-giving rterm) (gives split-end (pair rbinds nows))
  (gives split-arm (pair rbinds nows))
 )
