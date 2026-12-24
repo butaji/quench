@@ -24,6 +24,7 @@
 (define (lex-decl? cx) (%and cx 256))
 (define (module? cx) (%and cx 512))
 (define (cx-on cx bits) (%or cx bits))
+(define (inside cx) (cx-on cx (ALLOW-IN)))
 (define (cx-off cx bits) (%and cx (%sub (CX-ALL) bits)))
 (define (cx-bits cx bits on) (if on (cx-on cx bits) (cx-off cx bits)))
 
