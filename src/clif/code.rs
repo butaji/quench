@@ -147,9 +147,11 @@ fn flush_icache(addr: usize, len: usize) {
 #[cfg(not(target_arch = "aarch64"))]
 fn flush_icache(_addr: usize, _len: usize) {}
 
-/// Runs WORK over XS on all processors, the ones with the most to do by SIZE first; the answers keep their order.
-pub fn spread<X: Send, Y: Send>(xs: Vec<X>, size: impl Fn(&X) -> usize, work: impl Fn(X) -> Result<Y, String> + Sync) -> Result<Vec<Y>, String> {
-    let n = std::thread::available_parallelism().map_or(1, |n| n.get()).min(xs.len());
+/// Runs WORK over XS on the processors, the ones with the most to do by SIZE first; the answers keep their order.
+/// A thread is started only for GRAIN of SIZE or more, because starting one costs as much as a small function.
+pub fn spread<X: Send, Y: Send>(xs: Vec<X>, grain: usize, size: impl Fn(&X) -> usize, work: impl Fn(X) -> Result<Y, String> + Sync) -> Result<Vec<Y>, String> {
+    let most = xs.len().min(xs.iter().map(&size).sum::<usize>() / grain);
+    let n = if most < 2 { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()).min(most) };
     if n < 2 { return xs.into_iter().map(work).collect() }
     let mut left: Vec<_> = xs.into_iter().enumerate().collect();
     left.sort_by_key(|(_, x)| size(x));
@@ -279,7 +281,7 @@ impl Unit {
         let isa = |f: &Function| &*self.isa[usize::from(f.global_values.len() <= 4)];
         let (names, ops) = (&self.decls, &self.ops);
         let compile = |Built { id, func, file }: Built| Ok((id, stored(isa(&func), &mut Context::for_function(func), names, ops, file.as_deref())?));
-        for (id, body) in spread(funcs, |f| f.func.dfg.num_insts(), compile)? {
+        for (id, body) in spread(funcs, 200, |f| f.func.dfg.num_insts(), compile)? {
             self.bodies[id as usize] = Some(body);
         }
         Ok(())
