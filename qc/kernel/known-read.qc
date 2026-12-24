@@ -42,7 +42,7 @@
       (if (alive? old) (let ((both (keep (fn (g) (pair? (fact-at told (fact-asked g)))) (facts-of old)))) (if (%eq (len both) (len (facts-of old))) 0 (entry-now f both))) (entry-now f told))))))
 (define (entry-now f fs) (-> (Judged (seq Fact)) int) (changes f) (begin (%store f 2 (on-path fs)) (%store f 4 #t) 0))
 (define (told-as ps as q top) (-> ((seq data) (seq data) data bool) data)
-  (let ((p (if top (quote ()) (param-meant ps as q))))
+  (let ((p (if (if top #t (if (sym? q) #f (shut-data? q))) (quote ()) (param-meant ps as q))))
     (cond ((pair? p) (%car p)) ((sym? q) (quote ())) ((shut-data? q) q)
           (else (let ((xs (map (fn (x) (told-as ps as x #f)) (all-kids (kids-from q 1))))) (if (any? (fn (x) (%null? x)) xs) (quote ()) (%cons (kid q 0) xs)))))))
 (define (param-meant ps as q) (-> ((seq data) (seq data) data) (seq data))
