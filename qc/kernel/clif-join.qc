@@ -71,7 +71,7 @@
   (match (%load cx FRAME)
     ((Slots _ _ slots) (let ((kept (over (fn (y acc) (let ((s (tab-get slots y))) (if s (%cons (%cdr s) acc) acc))) (quote ()) live))) (words-forget! cx (nm-set-of kept) 0)))
     (else 0)))
-(define (words-forget! cx kept i) (-> (PCx NameSet int) int)
+(define (words-forget! cx kept i) (-> (PCx SymSet int) int)
   (if (%lt i (num-at cx LOOP-ROOM)) (begin (if (nm-has? kept i) 0 (word! cx SLOT-WORD i EMPTY-SLOT)) (words-forget! cx kept (%add i 1))) 0))
 (define (loop-needs! cx x ps b) (-> (PCx sym (seq sym) Expr) (seq sym))
   (if (calls-itself? x b)

@@ -515,7 +515,7 @@
 (define (float-op? op) (-> (sym) truth) (total-kind? (op-row op) (quote float)))
 (define (used-by op? body ps) (if (%null? ps) ps (used-as op? body (nm-set-of ps) (quote ()))))
 (define (params-with known? ps fs) (if (pair? ps) (if (pair? fs) (if (known? (%car fs)) (%cons (%car ps) (params-with known? (%cdr ps) (%cdr fs))) (params-with known? (%cdr ps) (%cdr fs))) (quote ())) (quote ())))
-(define (used-as op? e ps acc) (-> ((-> (sym) truth) Expr NameSet (seq sym)) (seq sym))
+(define (used-as op? e ps acc) (-> ((-> (sym) truth) Expr SymSet (seq sym)) (seq sym))
   (match e
     ((Name _) acc)
     ((Lit _) acc)
@@ -527,9 +527,9 @@
     ((Apply f es) (used-list op? (%cons f es) ps acc))
     ((Reset _) (fail (quote unrenamed)))
     ((Shift _ _) (fail (quote unrenamed)))))
-(define (used-binds op? bs ps acc) (-> ((-> (sym) truth) (seq Bind) NameSet (seq sym)) (seq sym))
+(define (used-binds op? bs ps acc) (-> ((-> (sym) truth) (seq Bind) SymSet (seq sym)) (seq sym))
   (if (%null? bs) acc (used-binds op? (%cdr bs) ps (used-as op? (bind-value (%car bs)) ps acc))))
-(define (used-list op? es ps acc) (-> ((-> (sym) truth) (seq Expr) NameSet (seq sym)) (seq sym))
+(define (used-list op? es ps acc) (-> ((-> (sym) truth) (seq Expr) SymSet (seq sym)) (seq sym))
   (if (%null? es) acc (used-list op? (%cdr es) ps (used-as op? (%car es) ps acc))))
 
 (define (filter-mem xs pre) (filter-in xs (nm-set-of pre)))

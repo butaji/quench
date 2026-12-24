@@ -1,6 +1,5 @@
 (define (cadr x) (%car (%cdr x)))
 (define (caddr x) (%car (%cdr (%cdr x))))
-(define (cddr x) (%cdr (%cdr x)))
 (define (cadddr x) (%car (%cdr (%cdr (%cdr x)))))
 (define (nth4 x) (cadddr (%cdr x)))
 (define (nth7 x) (nth4 (%cdr (%cdr (%cdr x)))))

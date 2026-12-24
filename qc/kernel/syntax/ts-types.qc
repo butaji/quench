@@ -1,4 +1,4 @@
-(data Known (Known (nums NameSet) (rows NameSet) (own NameSet) (floats NameSet) (ints NameSet) (others NameSet) (given NameSet)))
+(data Known (Known (nums SymSet) (rows SymSet) (own SymSet) (floats SymSet) (ints SymSet) (others SymSet) (given SymSet)))
 (define (float-text? src i n)
   (if (%eq i n) #f
       (let ((c (%symbyte src i)))
@@ -11,7 +11,7 @@
     ((NoTypes) (if compiled (let ((no (NoNames (quote ())))) (let ((k (known-of no no))) (chosen-list body (if script (learn-floats body k) k)))) body))))
 (define (types-in body) (-> ((seq Node)) Types)
   (let ((no (NoNames (quote ())))) (match (fold facts-in (known-of no no) body) ((Known nums rows _ _ _ _ _) (NamesTyped nums rows)))))
-(define (known-of nums rows) (-> (NameSet NameSet) Known) (let ((no (NoNames (quote ())))) (Known nums rows no no no no no)))
+(define (known-of nums rows) (-> (SymSet SymSet) Known) (let ((no (NoNames (quote ())))) (Known nums rows no no no no no)))
 (define (chosen-list ts k) (-> ((seq Node) Known) (seq Node)) (map (fn (t) (chosen-in t k)) ts))
 (define (facts-in t k) (-> (Node Known) Known)
   (if (pair? t)

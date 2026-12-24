@@ -50,14 +50,14 @@
 (define (short-all es d) (-> (Term int) Term) (if (pair? es) (%cons (short (%car es) (%sub d 1)) (short-all (%cdr es) d)) es))
 (define (free-names of e bound acc) (-> ((-> (sym) (or sym nil)) Expr (seq sym) (seq sym)) (seq sym))
   (free-set of e (nm-set-of bound) acc))
-(define (free-set of e bound acc) (-> ((-> (sym) (or sym nil)) Expr NameSet (seq sym)) (seq sym))
+(define (free-set of e bound acc) (-> ((-> (sym) (or sym nil)) Expr SymSet (seq sym)) (seq sym))
   (match e
     ((Name x) (if (nm-has? bound x) acc (let ((n (of x))) (if (%null? n) acc (if (mem? n acc) acc (%cons n acc))))))
     ((Lit _) acc) ((Fun ps b) (free-set of b (nm-fill bound ps) acc)) ((Shift k b) (free-set of b (nm-add bound k) acc))
     ((Let bs b) (let ((in (nm-fill bound (bind-names bs)))) (free-set of b in (fold (fn (c a) (free-set of (bind-value c) in a)) acc bs))))
     ((If a b c) (free-set of a bound (free-set of b bound (free-set of c bound acc)))) ((Do es) (free-in-all of es bound acc)) ((Op _ es) (free-in-all of es bound acc))
     ((Apply f es) (free-set of f bound (free-in-all of es bound acc))) ((Reset b) (free-set of b bound acc))))
-(define (free-in-all of es bound acc) (-> ((-> (sym) (or sym nil)) (seq Expr) NameSet (seq sym)) (seq sym))
+(define (free-in-all of es bound acc) (-> ((-> (sym) (or sym nil)) (seq Expr) SymSet (seq sym)) (seq sym))
   (fold (fn (e a) (free-set of e bound a)) acc es))
 (define (holds-name? x e) (-> (sym Expr) truth)
   (match e

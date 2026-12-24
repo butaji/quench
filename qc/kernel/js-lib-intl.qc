@@ -100,7 +100,7 @@
   (let ((n (intl-length o)))
     (intl-canon-walk o 0 n (quote ()) (quote ()))))
 (define (intl-length o) (-> (JSObject) int) (to-length (js-get o (quote length))))
-(define (intl-canon-walk o i n seen acc) (-> (JSObject int int NameSet (seq sym)) (seq sym))
+(define (intl-canon-walk o i n seen acc) (-> (JSObject int int SymSet (seq sym)) (seq sym))
   (if (%le n i) (rev acc)
       (if (js-has o i)
           (let* ((v (js-get o i)) (tag (intl-canon-element v)))

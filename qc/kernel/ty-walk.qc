@@ -349,7 +349,7 @@
 (define (binds-after x bs) (-> (sym (seq Bind)) (seq Bind)) (if (%null? bs) bs (if (%eq? (bind-name (%car bs)) x) (%cdr bs) (binds-after x (%cdr bs)))))
 (define (last-filled done top) (-> ((seq int) int) int) (if (%null? done) top (last-filled (%cdr done) (if (%lt (%car done) top) top (%add 1 (%car done))))))
 (define (first-unfilled done i) (-> ((seq int) int) int) (first-free (nm-set-of done) i))
-(define (first-free seen i) (-> (NameSet int) int) (if (nm-has? seen i) (first-free seen (%add i 1)) i))
+(define (first-free seen i) (-> (SymSet int) int) (if (nm-has? seen i) (first-free seen (%add i 1)) i))
 (define (zero-at! st t i e) (-> (State Type int Expr) int) (use! st t (Wrote (fresh) i (const! st 0)) (quote unfilled) i e))
 (define (filled st x n e env done) (-> (State sym Expr Expr Env (seq int)) (seq int))
   (match e
@@ -369,7 +369,7 @@
                 (if (steps-loop? (%car to) (if (pair? ends) (Name (%car ends)) n) go (%car ps) body (quote ())) (hands-on? ps (nm-set-of (app to ends)) body) #f) #f)))
         (else #f)))
     (else #f)))
-(define (hands-on? ps kept e) (-> ((seq sym) NameSet Expr) truth)
+(define (hands-on? ps kept e) (-> ((seq sym) SymSet Expr) truth)
   (match e
     ((If _ a _) (hands-on? ps kept a)) ((Let _ b) (hands-on? ps kept b)) ((Do es) (hands-on? ps kept (second es)))
     ((Apply _ as) (all? (fn (q) (if (nm-has? kept (%car q)) (is-name? (%car q) (%cdr q)) #t)) (zip ps as)))

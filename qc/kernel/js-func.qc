@@ -97,7 +97,7 @@
 (define (param-count ps) (-> ((seq Tree)) int)
   (if (%null? ps) 0 (let ((t (if (str-node? (%car ps)) (quote name) (tag (%car ps))))) (if (if (%eq? t (quote DefaultPat)) #t (%eq? t (quote Rest))) 0 (%add 1 (param-count (%cdr ps)))))))
 (define (uses-arguments? body) (tree-any-own? (fn (n) (if (tree-node? n) (ident? n (quote arguments)) #f)) body))
-(define (param-binds ns soft written) (-> ((seq sym) NameSet (seq WordSet)) (seq Bind))
+(define (param-binds ns soft written) (-> ((seq sym) SymSet (seq WordSet)) (seq Bind))
   (map (fn (n) (%cons n (if (nm-has? soft n) (quote soft) (if (%null? written) (quote param) (if (nm-has? (%car written) n) (quote param) (quote once)))))) ns))
 (define (all-written sc params body) (-> (Scope (seq Tree) (seq Tree)) WordSet)
   (let ((t (names-of (quote written) sc))) (if (%null? t) (writes-in body (writes-in params (quote ()))) (%car t))))

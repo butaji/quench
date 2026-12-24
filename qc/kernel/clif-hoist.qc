@@ -53,7 +53,7 @@
   (match a ((Name x) (match b ((Name y) (if (%eq? x y) #t #f)) (else #f))) ((Lit v) (match b ((Lit w) (if (%eq? v w) #t #f)) (else #f))) (else #f)))
 (define (hoist-out h e) (-> (Hoist Expr) Expr)
   (match h ((Hoist k _ _ olds) (unbound-by (nm-set-of olds) (subst-env e (map (fn (x) (Bind x (Name k))) olds))))))
-(define (unbound-by xs e) (-> (NameSet Expr) Expr)
+(define (unbound-by xs e) (-> (SymSet Expr) Expr)
   (let ((go (fn (x) (unbound-by xs x))))
     (match e
       ((Fun ps b) (Fun ps (go b)))

@@ -312,7 +312,7 @@
   (let ((hint (nm-get hints n (quote ()))) (t (nm-get found n (quote ()))))
     (cond ((%null? t) (if (%null? hint) ST-ANY hint)) ((%null? hint) (widened t)) ((all-sub? env t hint) hint) (else (widened t)))))
 (define (lambda? e) (match e ((Arrow _ _ _ _ _) #t) ((FuncExpr _ _ _ _ _ _ _) #t) (else #f)))
-(define (infer-args env names hints ps args binds lambdas) (-> (SEnv NameSet TypeTree (seq SPar) (seq Expr) TypeTree truth) TypeTree)
+(define (infer-args env names hints ps args binds lambdas) (-> (SEnv SymSet TypeTree (seq SPar) (seq Expr) TypeTree truth) TypeTree)
   (if (if (pair? ps) (pair? args) #f)
       (let* ((g (env-g env)) (p (%car ps)) (a (%car args)) (many (par-many? p)) (pt (par-type g p)))
         (infer-args env names hints (if many ps (%cdr ps)) (%cdr args)

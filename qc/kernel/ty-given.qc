@@ -8,7 +8,7 @@
   (let ((e (tab-get (types-in st BLOCKS) (id-of t))))
     (if (pair? e) (parts-in (%cdr e))
         (let ((bs (blocks-under st (list1 t) (quote ()) (quote ())))) (begin (keep-type BLOCKS (id-of t) (union! st (quote part) bs)) bs)))))
-(define (blocks-under st ts seen out) (-> (State (seq Type) NameSet (seq Type)) (seq Type))
+(define (blocks-under st ts seen out) (-> (State (seq Type) SymSet (seq Type)) (seq Type))
   (if (%null? ts) out
       (let* ((t (%car ts)) (more (%cdr ts)) (i (id-of t)))
         (if (nm-has? seen i) (blocks-under st more seen out)
@@ -20,11 +20,11 @@
                 (else (if (%eq (%and (mask-of t) 16) 0) (go (quote ())) (yes (quote ()))))))))))
 (define (any-block? t) (-> (Type) truth) (match t ((Record _ _ _ _ _) #f) (else #t)))
 (define (shares? ps rs) (-> ((seq Type) (seq Type)) truth) (shares-sum? ps (block-sum rs)))
-(define (block-sum ts) (-> ((seq Type)) NameSet) (block-go ts (quote ())))
-(define (block-go ts acc) (-> ((seq Type) NameSet) NameSet)
+(define (block-sum ts) (-> ((seq Type)) SymSet) (block-go ts (quote ())))
+(define (block-go ts acc) (-> ((seq Type) SymSet) SymSet)
   (if (%null? ts) acc
       (block-go (%cdr ts) (match (%car ts) ((Record i c _ _ _) (nm-add (nm-add (nm-add acc (quote " some")) i) c)) (else (nm-add (nm-add acc (quote " some")) (quote " opaque")))))))
-(define (shares-sum? ps rsum) (-> ((seq Type) NameSet) truth)
+(define (shares-sum? ps rsum) (-> ((seq Type) SymSet) truth)
   (cond ((if (%null? ps) #t (not (nm-has? rsum (quote " some")))) #f) ((any? any-block? ps) #t) ((nm-has? rsum (quote " opaque")) #t)
         (else (any? (fn (p) (match p ((Record i c _ _ _) (if (%eq? c (quote block)) (nm-has? rsum i) (nm-has? rsum c))) (else #f))) ps))))
 (define (given-params! st f xs ps) (-> (State sym (seq sym) (seq Type)) (seq Type))
@@ -149,7 +149,7 @@
     (else (if (same? f g) (quote top) (quote apart)))))
 (define (apart-held? st l u) (-> (State Type Type) truth)
   (match l ((Holds _ f _) (match u ((Taken _ g _) (%eq? (how-near! st f g) (quote apart))) (else #f))) (else #f)))
-(define (top-blocks st ts seen out) (-> (State (seq Type) NameSet (seq Type)) (seq Type))
+(define (top-blocks st ts seen out) (-> (State (seq Type) SymSet (seq Type)) (seq Type))
   (if (%null? ts) out
       (let* ((t (%car ts)) (more (%cdr ts)) (i (id-of t)))
         (if (nm-has? seen i) (top-blocks st more seen out)

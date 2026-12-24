@@ -155,7 +155,7 @@
 (define (union! st name parts) (-> (State sym (seq Type)) Type) (Union (fresh) name (Parts (once-each (concat-map unnested parts) (quote ())))))
 (define (unnested t) (-> (Type) (seq Type)) (match t ((Union _ n more) (if (%eq? n (quote part)) (all-of more) (list1 t))) (else (list1 t))))
 (define (once-each ts out) (-> ((seq Type) (seq Type)) (seq Type)) (once-go ts (nm-set-of (map id-of out)) out))
-(define (once-go ts seen out) (-> ((seq Type) NameSet (seq Type)) (seq Type))
+(define (once-go ts seen out) (-> ((seq Type) SymSet (seq Type)) (seq Type))
   (if (%null? ts) (rev out)
       (let ((i (id-of (%car ts)))) (if (nm-has? seen i) (once-go (%cdr ts) seen out) (once-go (%cdr ts) (nm-add seen i) (%cons (%car ts) out))))))
 (define (top? t) (-> (Type) truth) (match t ((Open _ m) (%eq m -1)) (else #f)))

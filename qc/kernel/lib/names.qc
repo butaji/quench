@@ -1,4 +1,4 @@
-(data (NameSet bare) (NoNames (v nil)) (NameSetIs (v (pair (pair int (pair data bool)) (pair NameSet NameSet)))))
+(data (SymSet bare) (NoNames (v nil)) (NameSetIs (v (pair (pair int (pair data bool)) (pair SymSet SymSet)))))
 (define (nm-at t h k)
   (if (%null? t) t
       (let ((e (%car t)))

@@ -6,7 +6,7 @@
                (else (loc-after-u (%cdr subs)))))
         (else (loc-after-u (%cdr subs)))))
 (define (loc-dedupe-u subs) (-> ((seq sym)) (seq sym)) (rev (loc-dd subs (quote ()) #f (quote ()))))
-(define (loc-dd subs seen skip acc) (-> ((seq sym) NameSet bool (seq sym)) (seq sym))
+(define (loc-dd subs seen skip acc) (-> ((seq sym) SymSet bool (seq sym)) (seq sym))
   (cond ((%null? subs) acc)
         ((%eq? (%byte-len (%car subs)) 1) acc)
         ((%eq? (%byte-len (%car subs)) 2)

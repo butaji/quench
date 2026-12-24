@@ -1,6 +1,6 @@
 (data (Eval list) ((Eval = eval) (strict int) (in-fn int) (super-prop int) (super-call int) (in-field int) (privs (seq sym)) (types Types)))
 (data (Goal bare) (Named (name sym)) (InEval (eval Eval)))
-(data (Types list) ((NoTypes = no-types)) ((NamesTyped = names-typed) (nums NameSet) (rows NameSet)))
+(data (Types list) ((NoTypes = no-types)) ((NamesTyped = names-typed) (nums SymSet) (rows SymSet)))
 (define (file-end name n) (-> (sym int) sym) (let ((m (%byte-len name))) (if (%lt m n) "" (%slice name (%sub m n) m))))
 (define (module-file? name) (let ((end (file-end name 4))) (if (%eq? end ".mjs") #t (%eq? end ".mts"))))
 (define (ts-file? name) (if (%eq? (file-end name 3) ".ts") #t (%eq? (file-end name 4) ".mts")))

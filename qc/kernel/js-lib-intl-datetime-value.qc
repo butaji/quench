@@ -103,7 +103,7 @@
 (define (dtf-explicit-any? s) (-> (DtfSlots) bool) (any? (fn (k) (dtf-has? s k)) (DTF-EXPLICIT-KEYS)))
 (define (DTF-EXPLICIT-KEYS) (-> () (seq sym)) (quote (weekday year month day dayPeriod hour minute second fractionalSecondDigits dateStyle timeStyle)))
 (define (dtf-beyond? s added) (-> (DtfSlots (or (seq sym) nil)) bool) (let ((seen (nm-set-of added))) (any? (fn (k) (dtf-beyond-key? s seen k)) (DTF-EXPLICIT-KEYS))))
-(define (dtf-beyond-key? s added k) (-> (DtfSlots NameSet sym) bool) (if (dtf-has? s k) (not (nm-has? added k)) #f))
+(define (dtf-beyond-key? s added k) (-> (DtfSlots SymSet sym) bool) (if (dtf-has? s k) (not (nm-has? added k)) #f))
 (define (dtf-kind-default kind) (case kind ((both instant) (quote all)) (else kind)))
 (define (dtf-day-type? t) (case t ((day) #t) ((weekday) #t) (else #f)))
 (define (dtf-year-type? t) (case t ((year) #t) ((era) #t) (else #f)))

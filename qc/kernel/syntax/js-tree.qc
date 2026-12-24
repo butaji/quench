@@ -113,4 +113,4 @@
 (sig call-args (-> (int Token) (pair (seq Expr) Token)))
 (sig params (-> (int Token) (pair (seq Target) Token)))
 (data Early (Early (strict int ee-is-strict) (in-fn int ee-in-fn) (super-prop int ee-super-prop) (super-call int ee-super-call) (in-field int ee-in-field) (privs (seq (seq sym)) ee-privs) (labels (seq (pair sym int)) ee-labels)
-  (can-break int ee-can-break) (can-continue int ee-can-continue) (can-return int ee-can-return) (gen int ee-in-gen) (async int ee-in-async) (module int ee-in-module) (frames (seq NameSet) ee-frames)))
+  (can-break int ee-can-break) (can-continue int ee-can-continue) (can-return int ee-can-return) (gen int ee-in-gen) (async int ee-in-async) (module int ee-in-module) (frames (seq SymSet) ee-frames)))

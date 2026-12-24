@@ -38,7 +38,7 @@
       ((LaterValue) (match (values-in g open (list1 b) (quote ()) (quote ())) ((AnyValue) (Meets)) (else (Later))))
       ((OneOf xs) (match (values-in g open (list1 b) (quote ()) (quote ())) ((AnyValue) (Meets)) ((LaterValue) (Later))
         ((OneOf ys) (if (any? (fn (x) (any? (fn (y) (alike? x y)) ys)) xs) (Meets) (Apart))))))))
-(define (values-in g open ts seen out) (-> (int IntTab (seq Type) NameSet (seq Type)) Values)
+(define (values-in g open ts seen out) (-> (int IntTab (seq Type) SymSet (seq Type)) Values)
   (if (%null? ts) (OneOf out)
       (let ((t (%car ts)))
         (match t

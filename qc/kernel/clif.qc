@@ -4,9 +4,9 @@
 (define GLOBALS-SIZE 4096)
 (define (at-most? xs n) (if (%null? xs) 1 (if (%lt n 1) 0 (at-most? (%cdr xs) (%sub n 1)))))
 (define (union xs ys) (if (%null? xs) ys (union-scan xs ys (nm-set-of ys))))
-(define (union-scan xs acc s) (-> ((seq sym) (seq sym) NameSet) (seq sym)) (if (%null? xs) acc (union-scan (%cdr xs) (if (nm-has? s (%car xs)) acc (%cons (%car xs) acc)) s)))
+(define (union-scan xs acc s) (-> ((seq sym) (seq sym) SymSet) (seq sym)) (if (%null? xs) acc (union-scan (%cdr xs) (if (nm-has? s (%car xs)) acc (%cons (%car xs) acc)) s)))
 (define (minus xs ys) (if (%null? xs) (quote ()) (minus-scan xs (nm-set-of ys))))
-(define (minus-scan xs s) (-> ((seq sym) NameSet) (seq sym)) (if (%null? xs) (quote ()) (if (nm-has? s (%car xs)) (minus-scan (%cdr xs) s) (%cons (%car xs) (minus-scan (%cdr xs) s)))))
+(define (minus-scan xs s) (-> ((seq sym) SymSet) (seq sym)) (if (%null? xs) (quote ()) (if (nm-has? s (%car xs)) (minus-scan (%cdr xs) s) (%cons (%car xs) (minus-scan (%cdr xs) s)))))
 (define (head? t s) (if (pair? t) (%eq? (%car t) s) 0))
 (define (op? s) (if (sym? s) (%eq (%symbyte s 0) 37) 0))
 
