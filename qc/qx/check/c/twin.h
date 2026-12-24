@@ -3,7 +3,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 static long long work, loops, passes;
+#ifdef PLAIN
+#define W ((void)0)
+#define ENTER W
+#define PASS W
+#else
 #define W work++
+#define ENTER loops++
+#define PASS passes++
+#endif
 #define ADD(a, b) (W, (a) + (b))
 #define SUB(a, b) (W, (a) - (b))
 #define MUL(a, b) (W, (a) * (b))
@@ -20,10 +28,9 @@ static long long work, loops, passes;
 #define TRUE(p) (W, (p) != 0)
 #define FLAG(t) (t)
 #define IF(t) if (W, (t))
-#define ENTER loops++
-#define WHILE(t) while (passes++, W, W, (t))
-#define FOR(i, lo, hi) for (NUM i = (ENTER, lo); W, W, i <= (hi); passes++, W, W, i++)
-#define DOWN(i, hi, lo) for (NUM i = (ENTER, hi); W, W, i >= (lo); passes++, W, W, i--)
+#define WHILE(t) while (PASS, W, W, (t))
+#define FOR(i, lo, hi) for (NUM i = (ENTER, lo); W, W, i <= (hi); PASS, W, W, i++)
+#define DOWN(i, hi, lo) for (NUM i = (ENTER, hi); W, W, i >= (lo); PASS, W, W, i--)
 static void told(void) { if (getenv("WORK")) printf("%lld %lld %lld\n", work, loops, passes); }
 #define MOST(a, b) most(a, b)
 #define LEAST(a, b) least(a, b)
