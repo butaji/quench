@@ -226,7 +226,7 @@
     (reason-probe (quote jones-slot-from-pair)
       (quote (fn (p change) (if (%load (%car p) 0) (let ((u (change p))) (if (%load (%car p) 0) 1 2)) 3))) 1)
     (reason-probe (quote jones-byte-again)
-      (quote (fn (p) (let ((a (%peek8 p))) (if (%peek8 p) a 0)))) 1)
+      (quote (fn (p) (let ((a (%read 1 p))) (if (%read 1 p) a 0)))) 1)
     (reason-probe (quote jones-test-invalidated)
       (quote (fn (b c v) (if (%slot b 0) (let ((u (%store c 0 v))) (if (%load b 0) 1 2)) 3))) 0)
     (reason-probe (quote jones-computed-call)

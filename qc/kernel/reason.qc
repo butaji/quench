@@ -65,7 +65,7 @@
 (define (depends-on-memory? d) (-> (data) truth)
   (cond ((shut-data? d) #f) ((mutable-reading? (kid d 0)) #t) (else (any? (fn (x) (depends-on-memory? x)) (all-kids d)))))
 (define (mutable-reading? h) (-> (data) truth)
-  (case h ((%peek %peek8 %word %get32 %get64 %state) #t) (else (reads-slot? h))))
+  (case h ((%peek %read %word %get32 %get64 %state) #t) (else (reads-slot? h))))
 ;; A pair is immutable. Its source may still depend on a mutable slot.
 (define (reading? h) (-> (data) truth) (case h ((%car %cdr) #t) (else (mutable-reading? h))))
 (define (silent? h) (-> (data) truth) (case h ((%addr %ptr? %kindeq %fbits %bitsf %f32 %clock %symbyte %pause %find %f2sym %sym2f) #t) (else #f)))
