@@ -168,7 +168,7 @@
   (let ((opened (map (fn (d) (if (opens? st d) (opened-later st (%car d) (simp st (cadr d))) (quote ()))) ds)))
     (map2 (fn (d o) (if (pair? o) o (list (%car d) (simp st (cadr d))))) ds opened)))
 (define (opened-later st v e) (begin (if (if (fn-term? e) (opens? st (list v e)) #f) (ask! st (list (quote inline) v (inlinable v e (%eq 0 1)))) 0) (list v e)))
-(define (opens? st d) (if (small-fn? (cadr d)) #t (if (if (fn-term? (cadr d)) (%lt (uses st (%car d)) 3) #f) (if (if (fits? (cadr d) (%mul 2 SHARE-SIZE)) #t (%eq (fn-rank (cadr d)) 2)) (%eq (occ (%car d) (cadr d)) 0) #f) #f)))
+(define (opens? st d) (if (small-fn? (cadr d)) #t (if (if (fn-term? (cadr d)) (%lt (uses st (%car d)) 3) #f) (if (if (fits? (cadr d) (%mul 2 SHARE-SIZE)) #t (%eq (fn-rank (cadr d)) 2)) (not (says-name? (%car d) (cadr d))) #f) #f)))
 (define (nest-lets ds b) (if (%null? ds) b (list (quote let) (list (%car ds)) (nest-lets (%cdr ds) b))))
 (define (pure-exp? e)
   (cond ((not (pair? e)) 1) ((%eq? (%car e) (quote quote)) 1) ((%eq? (%car e) (quote fn)) 1) ((%eq? (%car e) (quote let)) 0) ((%eq? (%car e) (quote shift)) 0)
