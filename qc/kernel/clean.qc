@@ -10,7 +10,7 @@
            (b (idle-gone st (sunk-conses (at-once st (watched st t (trim-units (direct-units t)))))))
            (h (ha-ended st (watched st b (loop-slots st (loops-seen b) b 1)) 8))
            (m (watched st h (once-named st (ends-met st h)))) (known (known-by st))
-           (l (watched st m (loads-named st m 5))) (e (watched st l (arms-told (quote ()) (spanned known (spans known l) l)))))
+           (l (watched st m (loads-named st m 5))) (e (watched st l (arms-told (quote ()) (told-once known (spans known l) l)))))
       (short-names (with-consts st (defined st free (living e)))))))
 (define (fn-row f e) (if (fn-term? e) (list (list f (cadr e) (caddr e))) (quote ())))
 (define (let-rows bs) (concat-map (fn (b) (fn-row (%car b) (cadr b))) bs))
