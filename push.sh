@@ -60,7 +60,7 @@ record_red() {
 # A worktree's tests/lua54, test262, tz, cldr and ucd are symlinks (type changes): they never count as changes.
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
 
-[ -e tests/wast/i32.wast ] || git submodule update -q --init --depth 1 tests/wast
+[ ! -d tests/wast ] || [ -e tests/wast/i32.wast ] || git submodule update -q --init --depth 1 tests/wast
 LOG=target/push-check.log
 say_red
 in_conflict() { git diff --name-only --diff-filter=U | grep -qxF "$1"; }
