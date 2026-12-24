@@ -1,26 +1,39 @@
 // The bindings that need no system: constants, engine questions and hooks into the loop of main.mjs.
-const nop = () => {}, MODULE = /^\s*(import(\s+[\w$]|\s*[{*'"])|export(\s+\w|\s*[{*]))|\bimport\.meta\b/m;
+const nop = () => {}, PLAIN = /^file:\/\/\/[\w@+~./-]*$/, MODULE = /^\s*(import(\s+[\w$]|\s*[{*'"])|export(\s+\w|\s*[{*]))|\bimport\.meta\b/m;
 /** A CommonJS body as a function; and the test for an unmarked file: it has module syntax and is no CommonJS body. */
-const cjs = (e, src, url) => e.H.compile(url, `function (exports, require, module, __filename, __dirname) {${src.replace(/^#!.*/, '')}\n}`), isModule = (e, s) => { if (!MODULE.test(s)) return false; try { cjs(e, s, 'file:///'); return false; } catch { return true; } };
+const href = (e, f) => e.require('internal/url').pathToFileURL(f).href;
+// What told that a file is no module is its compiled function, so the loader that asks for it next gets that one.
+let made;
+const cjs = (e, src, url) => { const m = made; made = undefined; return m?.url === url && m.src === src ? m.fn : e.H.compile(url, `function (exports, require, module, __filename, __dirname) {${src.replace(/^#!.*/, '')}\n}`); };
+const isModule = (e, src, f) => { if (!MODULE.test(src)) return false; try { const url = f ? href(e, f) : 'file:///', fn = cjs(e, src, url); made = { url, src, fn }; return false; } catch { return true; } };
 export default {
  builtins:e=>({builtinIds:e.ids,natives:e.text,config:'{"target_defaults":{},"variables":{}}',compileFunction:e.compile,setInternalLoaders(ib,rq){e.internalBinding=ib;e.require=rq},builtinCategories:{cannotBeRequired:[],canBeRequired:e.ids},hasCachedBuiltins:()=>true}),
  // ES modules: Quench links and runs the graph itself and asks only these three questions; Node's resolver and CommonJS loader answer.
  module_wrap(e) {
   const R = (m) => e.require(m), named = (x) => { const o = { __proto__: null }; if (x !== null && (typeof x === 'object' || typeof x === 'function')) for (const k of Object.keys(x)) try { o[k] = x[k]; } catch {} o.default = x; return o; };
-  const src = (f) => { const b = e.slurp(f); if (typeof b === 'number') throw e.err(b, 'open', f); return e.dec(b).replace(/^#!.*/, ''); }, file = (u) => R('internal/url').fileURLToPath(u);
+  const src = (f) => { const b = e.slurp(f, e.page()); if (typeof b === 'number') throw e.err(b, 'open', f); return e.dec(b).replace(/^#!.*/, ''); }, file = (u) => PLAIN.test(u) ? u.slice(7) : R('internal/url').fileURLToPath(u);
+  // A relative import of a plainly named file is asked of the system directly; what is no such file, or not there, goes to Node's resolver.
+  const dirs = new Map(), reals = new Map(), near = (dir, spec) => {
+   if (spec[0] !== '.' || !/^(\.|\.\.(\/\.\.)*)(\/[\w@+~-][\w@+~.-]*)+$/.test(spec) || !dir.startsWith('file:///') || e.options['--preserve-symlinks']) return;
+   const fs = e.binding('fs'), f = dir.slice(7) + spec, at = f.lastIndexOf('/'), d = f.slice(0, at), kind = fs.linkKind(f); let real = reals.get(d);
+   if (kind === e.C.S_IFREG && real === undefined) reals.set(d, real = fs.realpath(d, 'utf8'));
+   const u = kind === e.C.S_IFREG ? `file://${real === '/' ? '' : real}${f.slice(at)}` : kind === e.C.S_IFLNK && fs.internalModuleStat(f) === 0 ? 'file://' + fs.realpath(f, 'utf8') : ''; if (PLAIN.test(u)) return u;
+  };
   e.H.host(e.boot = {
    resolve(base, spec) {
     if (!/^[a-z]+:/i.test(base)) base = R('internal/url').pathToFileURL(R('path').resolve(base)).href; // [eval] and the like stand in the working directory
-    const key = `${base}\n${spec}`; let u = spec === base ? spec : urls.get(key);
-    if (u === undefined) urls.set(key, u = R('internal/modules/esm/resolve').defaultResolve(spec, { __proto__: null, parentURL: base, conditions: undefined, importAttributes: {} }).url);
+    let dir = dirs.get(base); if (dir === undefined) dirs.set(base, dir = PLAIN.test(base) ? base.slice(0, base.lastIndexOf('/') + 1) : base);
+    const key = `${dir}\n${spec}`; let u = spec === base ? spec : urls.get(key);
+    if (u === undefined) urls.set(key, u = near(dir, spec) ?? R('internal/modules/esm/resolve').defaultResolve(spec, { __proto__: null, parentURL: base, conditions: undefined, importAttributes: {} }).url);
     return u;
    },
    load(key) {
     const [url, type] = key.split('\n'); if (url.startsWith('node:')) return named(R(url.slice(5))); if (texts.has(url)) return texts.get(url);
     if (url.startsWith('data:')) { const m = /^data:([^,]*?)(;base64)?,(.*)$/s.exec(url), t = m[2] ? atob(m[3]) : decodeURIComponent(m[3]); return m[1] === 'application/json' ? { default: JSON.parse(t) } : t; }
     const f = file(url); if (type === 'json') return { default: JSON.parse(src(f)) };
-    const fmt = R('internal/modules/esm/get_format').defaultGetFormatWithoutErrors(new (R('internal/url').URL)(url), { __proto__: null });
-    if (fmt === 'module' || fmt !== 'commonjs' && fmt !== 'json' && isModule(e, src(f))) return src(f);
+    const said = f.endsWith('.mjs') ? 'module' : f.endsWith('.js') ? e.binding('modules').getNearestParentPackageJSONType(f) : 'none';
+    const fmt = said !== 'none' ? said : R('internal/modules/esm/get_format').defaultGetFormatWithoutErrors(new (R('internal/url').URL)(url), { __proto__: null });
+    if (fmt !== 'commonjs' && fmt !== 'json') { const s = src(f); if (fmt === 'module' || isModule(e, s, f)) return s; }
     const x = R('internal/modules/cjs/loader').Module._load(f); const m = named(x); if (x != null && Object.hasOwn(Object(x), '__esModule')) m.__esModule = x.__esModule; return m;
    },
    meta(m, key) { m.url = key.split('\n')[0]; if (m.url.startsWith('file:')) { m.filename = file(m.url); m.dirname = R('path').dirname(m.filename); } m.resolve = (s) => this.resolve(m.url, `${s}`); },
@@ -59,11 +72,11 @@ export default {
  async_context_frame:e=>({getContinuationPreservedEmbedderData:()=>e.boot.frame,setContinuationPreservedEmbedderData(v){e.boot.frame=v}}),
  // A vm context is a realm; the sandbox's properties are copied in before a script and back after it.
  sea:e=>({isSea:()=>!!e.app,isExperimentalSeaWarningNeeded:()=>false}),
- contextify:e=>{const realms=new WeakMap,inRealm=(o,s)=>{const r=realms.get(o),g=r.global;for(const k of Reflect.ownKeys(o))if(typeof k=='string'){const d=Object.getOwnPropertyDescriptor(o,k);if('value'in d)g[k]=o[k];else Object.defineProperty(g,k,{...d,configurable:true})}try{return r.evalScript(s)}finally{for(const k of Object.getOwnPropertyNames(g)){const d=Object.getOwnPropertyDescriptor(g,k);if(d.enumerable||k in o)try{o[k]=g[k]}catch{}}}};return({compileFunctionForCJSLoader(src,file,sea,detect){if(sea)return{canParseAsESM:false,sourceMapURL:undefined,cachedDataRejected:false,function:e.app};let f;try{f=cjs(e,src,e.require('internal/url').pathToFileURL(file).href)}catch(x){if(MODULE.test(src))return{canParseAsESM:true,sourceMapURL:undefined,function:undefined};throw x}return{canParseAsESM:false,sourceMapURL:undefined,function:f}},
-   containsModuleSyntax:s=>isModule(e,s),shouldRetryAsESM:()=>false,startSigintWatchdog:()=>true,stopSigintWatchdog:()=>false,watchdogHasPendingSigint:()=>false,constants:{measureMemory:{mode:{SUMMARY:0,DETAILED:1},execution:{DEFAULT:0,EAGER:1}}},measureMemory:nop,
+  contextify:e=>{const realms=new WeakMap,inRealm=(o,s)=>{const r=realms.get(o),g=r.global;for(const k of Reflect.ownKeys(o))if(typeof k=='string'){const d=Object.getOwnPropertyDescriptor(o,k);if('value'in d)g[k]=o[k];else Object.defineProperty(g,k,{...d,configurable:true})}try{return r.evalScript(s)}finally{for(const k of Object.getOwnPropertyNames(g)){const d=Object.getOwnPropertyDescriptor(g,k);if(d.enumerable||k in o)try{o[k]=g[k]}catch{}}}};return({compileFunctionForCJSLoader(src,file,sea,detect){if(sea)return{canParseAsESM:false,sourceMapURL:undefined,cachedDataRejected:false,function:e.app};let f;try{f=cjs(e,src,href(e,file))}catch(x){if(MODULE.test(src))return{canParseAsESM:true,sourceMapURL:undefined,function:undefined};throw x}return{canParseAsESM:false,sourceMapURL:undefined,function:f}},
+   containsModuleSyntax:(s,f)=>isModule(e,s,f),shouldRetryAsESM:()=>false,startSigintWatchdog:()=>true,stopSigintWatchdog:()=>false,watchdogHasPendingSigint:()=>false,constants:{measureMemory:{mode:{SUMMARY:0,DETAILED:1},execution:{DEFAULT:0,EAGER:1}}},measureMemory:nop,
    ContextifyScript:class ContextifyScript{constructor(s,f,l,c,d,g,x,id){Function(s);this.s=s;this[e.privateSymbols.host_defined_option_symbol]=typeof id=='symbol'?id:Symbol(f)}runInContext(c){return c===null?e.H.evalScript(this.s):inRealm(c,this.s)}},makeContext(o){if(typeof o=='symbol')o={};const r=e.H.createRealm();delete r.global.$262;realms.set(o,r);o[e.privateSymbols.contextify_context_private_symbol]=o;return o},compileFunction:(s,f,l,c,d,g,x,ext,params=[])=>({function:Function(...params,s)})})},
- modules:e=>{const path=()=>e.require('path'),cache=new Map,read=f=>{if(cache.has(f))return cache.get(f);let r;const b=e.slurp(f);if(typeof b!='number'){let j;try{j=JSON.parse(e.dec(b))}catch(x){const{ERR_INVALID_PACKAGE_CONFIG:E}=e.require('internal/errors').codes;throw new E(f,undefined,x.message)}const s=k=>typeof j[k]=='string'?j[k]:undefined,o=k=>j[k]===undefined?undefined:typeof j[k]=='string'?j[k]:JSON.stringify(j[k]);r=[s('name'),s('main'),s('type')=='module'||s('type')=='commonjs'?j.type:'none',o('imports'),o('exports'),f];cache.set(f,r)}return r};
-   const up=f=>{for(let d=path().dirname(f);;d=path().dirname(d)){if(!d.endsWith('/node_modules')){const r=read(path().join(d,'package.json'));if(r)return r}if(d=='/')return undefined}},file=u=>u.startsWith('file:')?e.require('internal/url').fileURLToPath(u):u;
+ modules:e=>{const path=()=>e.require('path'),cache=new Map,read=f=>{if(cache.has(f))return cache.get(f);let r;const b=e.slurp(f,e.page());if(typeof b!='number'){let j;try{j=JSON.parse(e.dec(b))}catch(x){const{ERR_INVALID_PACKAGE_CONFIG:E}=e.require('internal/errors').codes;throw new E(f,undefined,x.message)}const s=k=>typeof j[k]=='string'?j[k]:undefined,o=k=>j[k]===undefined?undefined:typeof j[k]=='string'?j[k]:JSON.stringify(j[k]);r=[s('name'),s('main'),s('type')=='module'||s('type')=='commonjs'?j.type:'none',o('imports'),o('exports'),f];cache.set(f,r)}return r};
+   const above=f=>f[0]!='/'||f.endsWith('/')?path().dirname(f):f.slice(0,f.lastIndexOf('/'))||'/',up=f=>{for(let d=above(f);;d=above(d)){if(d=='/')return read('/package.json');if(!d.endsWith('/node_modules')){const r=read(d+'/package.json');if(r)return r}}},file=u=>u.startsWith('file:')?e.require('internal/url').fileURLToPath(u):u;
    return{readPackageJSON:f=>read(f),getNearestParentPackageJSON:up,getNearestParentPackageJSONType:f=>up(f)?.[2]??'none',getPackageScopeConfig:u=>up(file(u))??'/package.json',getPackageScopeType:u=>up(file(u))?.[2],enableCompileCache:()=>[0],getCompileCacheDir:nop,flushCompileCache:nop,getCompileCacheEntry:nop,saveCompileCacheEntry:nop,cachedCodeTypes:{kStrippedTypeScript:0,kTransformedTypeScript:1,kTransformedTypeScriptWithSourceMaps:2},compileCacheStatus:['FAILED','ENABLED','ALREADY_ENABLED','DISABLED']}},
  permission:e=>({has:()=>true}),
  report:e=>{const s={getDirectory:'',getFilename:'',getCompact:false,getExcludeNetwork:false,getExcludeEnv:false,getSignal:'SIGUSR2',shouldReportOnFatalError:false,shouldReportOnSignal:false,shouldReportOnUncaughtException:false};
