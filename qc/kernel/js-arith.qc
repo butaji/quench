@@ -78,7 +78,7 @@
   (let ((x (to-numeric a)) (y (to-numeric b)))
     (if (if (big? x) #t (big? y)) (throw-type (quote bigint-mix))
         (%shr (to-uint32 x) (%and (to-uint32 y) 31)))))
-(data (Send bare) (SendOf (run (-> (Env JSFn int JSValue) JSValue))))
+(data (Send bare) (SendOf (run (-> (Env JSValue JSValue) JSValue))))
 (sig cx-arg (-> ((seq Tree) int Scope) (-> (Env) JSValue)))
 (define (num-neg x) (-> ((or int float BigInt)) (or int float BigInt)) (if (int? x) (js-neg x) (if (flt? x) (js-neg x) (big-neg x))))
 (define (num-not x) (if (big? x) (big-neg (jbig-add x (jbig-of-int 1))) (%xor (to-int32 x) -1)))
