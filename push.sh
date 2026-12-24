@@ -9,6 +9,12 @@ CHECK=(./target/release/qx check all lua54 laws heap lua-heap test262 --list tes
 WRITTEN=(qc/qx/quench-limits.qc tests/push-262.txt)
 
 cd "$(git rev-parse --show-toplevel)"
+# One row memo for the project: a row that passed on the same inputs in any tree (the tip's own push included)
+# does not run again; a pass holds while every limit row it measured stays at or above its measured count.
+MEMO=/mnt/project-files/handoff/rewrite/row-memo
+[ -d /mnt/project-files ] || MEMO="${TMPDIR:-/tmp}/quench-row-memo"
+mkdir -p "$MEMO" target
+[ "$(readlink target/qx-row-memo)" = "$MEMO" ] || { rm -rf target/qx-row-memo; ln -s "$MEMO" target/qx-row-memo; }
 # A worktree's tests/lua54, test262, tz, cldr and ucd are symlinks (type changes): they never count as changes.
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
 
@@ -84,11 +90,17 @@ catch_up() {
   [ "$before" != "$TESTED" ] || return 0
   limits_shrink
   renewing
-  # The check picks its rows from the files of each row's programs that differ from the tip; the tip passed
-  # its own rows, so this covers every row whose inputs the merge changed, ours and theirs together.
-  echo "push: the tip moved; checking the merged tree"
-  ( check ) || { stop_renewing; not_green "push: the check failed on the merged tree"; }
+  # This tree passed the whole push check; commits that landed meanwhile passed theirs (user 12-24 00:19:
+  # "if a few commits landed, and you passed checks - push!"). A clean join is pushed once it builds and
+  # types (qx show zero); a join with conflicts stops above. After the push, run the full check on the new tip:
+  # a row the join made red is repaired by its owner at once.
+  echo "push: the tip moved; the joined tree must build and type"
+  ( joined ) || { stop_renewing; not_green "push: the joined tree does not build or type"; }
   stop_renewing; BASE=$TESTED; green
+}
+joined() {
+  cargo build --release --quiet
+  ./target/release/qx show zero 2>&1 | tail -9
 }
 first_ticket() {
   local now; now=$(date +%s)
@@ -120,8 +132,8 @@ while [ "$(first_ticket)" != "$TICKET" ]; do
   alive_until 300; sleep 5
 done
 trap free_lock EXIT
-# The holder keeps its turn as long as each merged tree passes: a tip moved by a push from outside the queue
-# costs a repeat of only the rows whose inputs it changed, never the turn.
+# The holder keeps its turn as long as each joined tree builds and types: a tip moved by a push from outside
+# the queue costs a build and qx show zero, never the turn.
 while :; do
   catch_up
   git push -q origin "HEAD:$B" 2>/dev/null && { rm -f "$GREEN"; echo "push: done $(git rev-parse --short HEAD)"; exit 0; }
