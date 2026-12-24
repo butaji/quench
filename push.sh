@@ -65,12 +65,24 @@ record_red() {
   local row v old by; by=$(git log -1 --first-parent --no-merges --invert-grep --grep='^Limits measured' --format='%h %s' | cut -c1-90)
   over "$1" | while read -r row v; do
     old=$(cut -d' ' -f1 "$REPAIRS/$row.red" 2>/dev/null || true)
-    if [ -z "$old" ]; then echo "$v since the push of $by" > "$REPAIRS/$row.red"
+    if [ -z "$old" ]; then echo "$v since ${SINCE:-the push of} $by" > "$REPAIRS/$row.red"
     elif [ "$v" -lt "$old" ]; then sed -i "s/^[0-9]*/$v/" "$REPAIRS/$row.red"; fi
   done
   sed -n 's/^law \([^ ]*\) ok$/\1/p' "$1" | grep -v '^open-' | while read -r row; do rm -f "$REPAIRS/$row.red" "$REPAIRS/$row"; done
   if grep -q '^check: PASS' "$1"; then find "$REPAIRS" -type f ! -name 'open-*.red' -delete; fi
 }
+# A commit that reached the branch past this script can leave rows red that no pushed tip has listed.
+# "bash push.sh measure-tip hot-units facts" runs those parts of the check on the bare tip, in a worktree of its own, and
+# lists what it measures there; nothing else lists a row by hand.
+if [ "${1:-}" = measure-tip ]; then
+  [ $# -gt 1 ] || { echo "push: name the parts of the check to measure"; exit 1; }
+  git fetch -q origin "$B"; HERE=$PWD; T=$PWD/target/tip; LOG=$HERE/target/tip-check.log
+  [ -e "$T/.git" ] || git worktree add -q --detach "$T" "origin/$B"
+  cd "$T"; git checkout -q --force --detach "origin/$B"
+  for s in $(git config -f .gitmodules --get-regexp path | cut -d' ' -f2); do [ -n "$(ls -A "$s" 2>/dev/null)" ] || { rmdir "$s" 2>/dev/null || true; ln -sfn "$HERE/$s" "$s"; }; done
+  cargo build --release --quiet; ./target/release/qx check "${@:2}" 2>&1 | tee "$LOG" || true
+  SINCE="or before" record_red "$LOG"; say_red; exit
+fi
 # A worktree's tests/lua54, test262, tz, cldr and ucd are symlinks (type changes): they never count as changes.
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
 
@@ -87,7 +99,8 @@ join_limits() {
     <(git show "$(git merge-base "$1" "$TESTED"):${WRITTEN[0]}" | rows) <(git show "$1:${WRITTEN[0]}" | rows) <(git show "$TESTED:${WRITTEN[0]}" | rows) > "${WRITTEN[0]}"
 }
 # The type file is a list of groups of forms: a form that one side deleted goes, one that a side added stays.
-# A name that got a different new form on each side is a real conflict.
+# A union type that both sides changed is joined member by member; any other name that got a different new form on each
+# side is a real conflict.
 SHAPES=qc/shapes.qc
 # One line per form: its group, a tab, the form.
 forms() {
@@ -101,8 +114,20 @@ merge_shapes() {
   forms 1 > "$d/base"; forms 2 > "$d/ours"; forms 3 > "$d/theirs"
   awk -F'\t' 'function put(g, f) { if (!(g in group)) { group[g]; order[++n]=g } if (col[g]+length(f) > 200) { text[g]=text[g] "\n"; col[g]=0 } text[g]=text[g] " " f; col[g]+=length(f)+1 }
        function name(f,  w) { split(f, w, " "); return $1 "\t" w[1] " " w[2] }
-       FILENAME==ARGV[1] { b[$0]; next } FILENAME==ARGV[2] { o[$0]; if (!($0 in b)) mine[name($2)]; next }
-       FILENAME==ARGV[3] { if (($0 in b) && !($0 in o)) { t[$0]; next } if (!($0 in b) && !($0 in o) && (name($2) in mine)) { print "push: changed on both sides: " name($2) > "/dev/stderr"; bad=1 } if (!($0 in t)) { t[$0]; put($1, $2) } next }
+       function members(f, m,  i, c, d, at, n) { for (i=1;i<=length(f);i++) { c=substr(f,i,1); if (c=="(") d++
+           if (d==2 && at=="" && substr(f,i,4)=="(or ") { at=i+4; i+=3; continue }
+           if (at!="" && ((c==" " && d==2) || (c==")" && d==2))) { if (i>at) m[++n]=substr(f,at,i-at); at=i+1 }
+           if (c==")") d-- } return n }
+       function union(old, ours, theirs,  A, B, C, na, nb, nc, i, was, us, out) {
+         na=members(old,A); nb=members(ours,B); nc=members(theirs,C); if (!na || !nb || !nc) return ""
+         for (i=1;i<=na;i++) was[A[i]]; for (i=1;i<=nb;i++) us[B[i]]; out=substr(theirs,1,index(theirs,"(or ")+2)
+         for (i=1;i<=nc;i++) if (!(C[i] in was) || (C[i] in us)) { out=out " " C[i]; delete us[C[i]] }
+         for (i=1;i<=nb;i++) if ((B[i] in us) && !(B[i] in was)) out=out " " B[i]
+         return out "))" }
+       FILENAME==ARGV[1] { b[$0]; old[name($2)]=$2; next } FILENAME==ARGV[2] { o[$0]; if (!($0 in b)) mine[name($2)]=$2; next }
+       FILENAME==ARGV[3] { if (($0 in b) && !($0 in o)) { t[$0]; next } if (!($0 in b) && !($0 in o) && (name($2) in mine)) { u=union(old[name($2)], mine[name($2)], $2)
+           if (u!="") { t[$1 "\t" mine[name($2)]]; put($1, u); next }
+           print "push: changed on both sides: " name($2) > "/dev/stderr"; bad=1 } if (!($0 in t)) { t[$0]; put($1, $2) } next }
        !($0 in b) && !($0 in t) { t[$0]; put($1, $2) }
        END { for (i=1;i<=n;i++) print "(" order[i] "\n" text[order[i]] "\n)"; exit bad }' "$d/base" "$d/ours" "$d/theirs" "$d/./ours" > "$d/merged" || return 1
   cp "$d/merged" "$SHAPES"
