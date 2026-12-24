@@ -29,17 +29,31 @@ if [ "${1:-}" = repairing ]; then
   ( set -C; echo "${*:3}, since $(date -u +%H:%M) UTC" > "$REPAIRS/$2" ) 2>/dev/null || echo -n "taken already: "
   cat "$REPAIRS/$2"; exit
 fi
-over() { sed -n 's/^law \([^ ]*\) FAIL \([0-9]*\) > [0-9]*$/\1 \2/p' "$1" | sort -u; }
+# The purity rows of pure-laws expect zero open steps and show as failed until they get there. They do not stop a push
+# while no count rises (user 12-24 13:04): above the count written here, or above the lowest one of a pushed tip.
+# These counts only go down: a row that reached zero stays listed at zero.
+OPEN="open-lua 2 open-js 3 open-qc 2 open-tagged 2 open-linked 1"
+open_most() { [[ " $OPEN " =~ \ $1\ ([0-9]+)\  ]] && echo "${BASH_REMATCH[1]}"; }
+over() {
+  sed -n -e 's/^law \([^ ]*\) FAIL \([0-9]*\) > [0-9]*$/\1 \2/p' \
+    -e 's/^law \(open-[a-z]*\) FAIL \([0-9]*\) unverified, expected zero$/\1 \2/p' -e 's/^law \(open-[a-z]*\) ok$/\1 0/p' "$1" | sort -u
+}
+# What a failed row may measure at most: its listed lowest value; nothing for a row that is not listed.
+at_most() {
+  local listed open; listed=$(cut -d' ' -f1 "$REPAIRS/$1.red" 2>/dev/null || true); open=$(open_most "$1" || true)
+  if [ -n "$open" ] && { [ -z "$listed" ] || [ "$open" -lt "$listed" ]; }; then echo "$open"
+  elif [ -n "$open" ] || rows < "${WRITTEN[0]}" | grep -q "^$1 "; then echo "$listed"; fi
+}
 say_red() {
   local f row
   for f in "$REPAIRS"/*.red; do
-    [ -f "$f" ] || continue
+    [ -f "$f" ] && ! grep -q '^0 ' "$f" || continue
     row=$(basename "$f" .red); echo "push: red on $B: $row at $(cat "$f"): $(who "$row")"
   done
 }
-# Every failed part of the check has failed laws, and each of them is a listed row with a limit, at or below its lowest value.
+# Every failed part of the check has failed laws, and each of them is a listed row with a limit or a purity row, at or below its lowest value.
 excused() {
-  over "$1" | while read -r row v; do rows < "${WRITTEN[0]}" | grep -q "^$row " || continue; echo "$row $v $(cut -d' ' -f1 "$REPAIRS/$row.red" 2>/dev/null)"; done |
+  over "$1" | while read -r row v; do echo "$row $v $(at_most "$row")"; done |
     awk 'NR==FNR { if ($3 != "" && $2+0 <= $3+0) ok["law " $1 " FAIL"]; next }
          /^law .* FAIL/ { n++; if (!(($1 " " $2 " " $3) in ok)) bad=1 }
          /^check: [0-9]+ failing/ { if ($2+0 != n+0) bad=1; if (n) red["rows"]; n=0 }
@@ -54,8 +68,8 @@ record_red() {
     if [ -z "$old" ]; then echo "$v since the push of $by" > "$REPAIRS/$row.red"
     elif [ "$v" -lt "$old" ]; then sed -i "s/^[0-9]*/$v/" "$REPAIRS/$row.red"; fi
   done
-  sed -n 's/^law \([^ ]*\) ok$/\1/p' "$1" | while read -r row; do rm -f "$REPAIRS/$row.red" "$REPAIRS/$row"; done
-  if grep -q '^check: PASS' "$1"; then rm -f "$REPAIRS"/*; fi
+  sed -n 's/^law \([^ ]*\) ok$/\1/p' "$1" | grep -v '^open-' | while read -r row; do rm -f "$REPAIRS/$row.red" "$REPAIRS/$row"; done
+  if grep -q '^check: PASS' "$1"; then find "$REPAIRS" -type f ! -name 'open-*.red' -delete; fi
 }
 # A worktree's tests/lua54, test262, tz, cldr and ucd are symlinks (type changes): they never count as changes.
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
@@ -124,7 +138,7 @@ check() {
   elif excused "$LOG"; then echo "push: only rows that are red on $B already failed, and none of them is worse here"
   else
     git checkout -q -- "${WRITTEN[@]}"
-    over "$LOG" | while read -r row v; do echo "push: $row: $(who "$row")"; done
+    over "$LOG" | while read -r row v; do [ "$v" = 0 ] || echo "push: $row: $(who "$row")"; done
     echo "push: the check did not pass"; exit 1
   fi
   keep_limits
