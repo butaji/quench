@@ -283,7 +283,7 @@
     ((Let bs b) (hot-most cx (%cons b (map bind-value bs))))
     ((If c a o)
      (let* ((x (hot-calls cx a)) (y (hot-calls cx o)) (p (calls-kind x)) (q (calls-kind y)) (both (hot-both x y)))
-       (hot-both (hot-calls cx c) (cond ((if (%eq (%add p q) 1) (not (bare-arm? (if (%eq p 0) a o))) #f) (HotCalls 0 (quote ()))) ((%eq p 0) (HotCalls 0 (calls-hot both))) ((%eq q 0) (HotCalls 0 (calls-hot both))) (else both)))))
+       (hot-both (hot-calls cx c) (cond ((if (%eq (%add p q) 1) (not (plain? (if (%eq p 0) a o))) #f) (HotCalls 0 (quote ()))) ((%eq p 0) (HotCalls 0 (calls-hot both))) ((%eq q 0) (HotCalls 0 (calls-hot both))) (else both)))))
     ((Do es) (hot-most cx es))
     ((Op _ es) (hot-most cx es))
     ((Fun _ b) (HotCalls 0 (calls-hot (hot-calls cx b))))
@@ -294,7 +294,6 @@
     (else (HotCalls 0 (quote ())))))
 (define (hot-most cx es) (-> (PCx (seq Expr)) HotCalls) (fold (fn (e got) (hot-both (hot-calls cx e) got)) (HotCalls 0 (quote ())) es))
 ; An arm that only names a value is no common path beside the call: `a and b` says nothing about how often b runs.
-(define (bare-arm? e) (-> (Expr) truth) (match e ((Name _) #t) ((Lit _) #t) (else #f)))
 (define (hot-both x y) (-> (HotCalls HotCalls) HotCalls) (HotCalls (max-int (calls-kind x) (calls-kind y)) (fold (fn (n got) (if (mem? n got) got (%cons n got))) (calls-hot y) (calls-hot x))))
 (define (tiny-fns! cx e) (-> (PCx Expr) int)
   (match e
