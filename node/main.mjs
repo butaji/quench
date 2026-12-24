@@ -153,8 +153,8 @@ for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'interna
 if (!dev) for (const id of N.ids) { compile(id); delete text[id]; }
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
-const options = (args) => {
-  const o = N.options, a = [...args], bad = (why) => { const b = N.enc(`${N.argv0}: ${why}\n`); N.sys('write', 2, b, b.length); N.exit(9); };
+const options = (args, o = N.options, wrong) => {
+  const a = [...args], bad = wrong ?? ((why) => { const b = N.enc(`${N.argv0}: ${why}\n`); N.sys('write', 2, b, b.length); N.exit(9); });
   const turn = (k, v) => { if (o[k] === v) return; o[k] = v; if (v !== false) { for (const [x, y] of K.implies) if (x === k) turn(y, true); for (const [x, y] of K.denies) if (x === k) turn(y, false); } };
   let i = 0;
   for (; i < a.length && a[i][0] === '-' && a[i] !== '-'; i++) {
@@ -162,12 +162,18 @@ const options = (args) => {
     let [, k, v] = /^(--?[^=]+)(?:=(.*))?$/s.exec(a[i]); const used = new Set(), alias = (n) => K.aliases[n] && !used.has(n) && used.add(n) && K.aliases[n];
     for (let to; to = v !== undefined && alias(k + '=') || i + 1 < a.length && a[i + 1][0] !== '-' && alias(k + ' <arg>') || alias(k);) { k = to[0]; a.splice(i + 1, 0, ...to.slice(1)); }
     const type = K.options[k]?.type, off = k.startsWith('--no-') && '--' + k.slice(5);
+    if (wrong && (!K.options[k] && !K.options[off] || type === K.constant('kV8Option') || WHOLE.test(k))) { bad(a[i]); continue; }
     if ([undefined, 'kNoOp', 'kV8Option', 'kBoolean'].some((t) => type === (t && K.constant(t)))) { if (off && K.options[off]) turn(off, false); else turn(k, true); continue; }
-    v ??= a[++i]; if (v === undefined) bad(`${k} requires an argument`);
+    v ??= a[++i]; if (v === undefined) { bad(`${k} requires an argument`); break; }
     const was = K.options[k].value; turn(k, Array.isArray(was) ? [...o[k], v] : typeof was === 'number' ? Number(v) : typeof was === 'object' ? { host: v.replace(/:?\d*$/, '') || was.host, port: Number(/\d*$/.exec(v)[0] || was.port) } : v);
   }
   return a.slice(i);
 };
+/** The words of NODE_OPTIONS: a part in double quotes is one word, with backslash escapes. */
+const words = (s = '') => (s.match(/(?:"(?:\\.|[^"\\])*"|[^\s"])+/gs) ?? []).map((w) => w.replace(/"((?:\\.|[^"\\])*)"/gs, (_, q) => q.replace(/\\(.)/gs, '$1')));
+/** The options a Worker cannot have, since they are of the whole process; and those among ARGS (a list, or the text of NODE_OPTIONS) with the ones that do not exist. */
+const WHOLE = /^--(title|trace-event|zero-fill|security-revert|v8-pool|icu-data|openssl-|use-.*-ca$|tls-cipher|secure-heap|(force|enable)-fips|disable-(proto|wasm))/;
+N.wrong = (args) => { const w = []; options(typeof args === 'string' ? words(args) : args, { ...N.options }, (x) => w.push(x)); return w.length ? w : undefined; };
 /** How a program compiled ahead of time finds N.main: a global that is gone before the program runs. */
 const HOOK = '__quench_main';
 /** Runs the program the arguments name, or APP: the wrapped main file of a program compiled ahead of time, which gets all arguments (as in Node's single executables). */
@@ -178,12 +184,12 @@ N.main = (app) => {
   let [me, ...args] = list('cmdline'); if (dev) args.shift(); N.app = app;
   const given = { ...env };
   for (let i = 0, f; !app && args[i]?.[0] === '-'; i++) if (f = /^--env-file(-if-exists)?(?:=(.*))?$/s.exec(args[i])) { const p = f[2] ?? args[++i]; try { N.binding('process_methods').loadEnvFile(p, given); } catch { const b = N.enc(`${me}: ${p}: not found${f[1] ? '. Continuing without it.' : ''}\n`); N.sys('write', 2, b, b.length); if (!f[1]) N.exit(9); } }
-  N.argv0 = me; options((env.NODE_OPTIONS ?? '').split(/\s+/).filter(Boolean)); const rest = app ? args : options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
+  N.argv0 = me; options(words(env.NODE_OPTIONS)); const rest = app ? args : options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
   // A collection comes by itself once enough was allocated.
   if (N.execArgv.some((f) => /^--expose[-_]gc$/.test(f))) Object.defineProperty(globalThis, 'gc', { __proto__: null, writable: true, configurable: true, value: function gc() { for (let n = 2 * H.heap()[1] + 2 ** 25; n > 0; n -= 2 ** 20) new Uint8Array(2 ** 20); } });
   N.execPath = me.includes('/') ? N.require('path').resolve(me) : (env.PATH ?? '').split(':').map((d) => d + '/' + me).find(has) ?? N.binding('fs').readlink('/proc/self/exe'); N.argv = app ? [me, N.execPath, ...args] : [me, ...args];
   if (env.QUENCH_WORKER_FD) { // a Worker is a process of its own (message.mjs): Node's files for it go over those for the main thread, which are in the snapshot
-    N.worker = { fd: +env.QUENCH_WORKER_FD, id: +env.QUENCH_WORKER_ID }; delete env.QUENCH_WORKER_FD; delete env.QUENCH_WORKER_ID;
+    N.worker = { fd: +env.QUENCH_WORKER_FD, id: +env.QUENCH_WORKER_ID, name: env.QUENCH_WORKER_NAME }; for (const k of ['FD', 'ID', 'NAME']) delete env['QUENCH_WORKER_' + k];
     for (const f of ['is_not_main_thread', 'does_not_own_process_state']) start('bootstrap/switches/' + f);
   }
   const o = N.options, tty = N.sys('ioctl', 0, C.TCGETS, new Uint8Array(64)) === 0;
