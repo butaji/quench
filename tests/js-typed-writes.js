@@ -6,7 +6,7 @@ for (let i = 0; i < 3000; i++) for (const K of [Uint8Array, Int32Array, Float32A
 for (const K of kinds) out.push(K.name + " " + vals.map(v => { const a = new K(3); try { const r = put(a, 1, v); return (r === v || r !== r) + ":" + f(get(a, 1)) + (get(a, 0) == 0 && get(a, 2) == 0 ? "" : "!"); } catch (e) { return e.name; } }).join(" "));
 for (const K of kinds) { const a = new K(2), v = K.name.startsWith("Big") ? 3n : 3.5; put(a, 2, v); put(a, -1, v); put(a, "1", v); put(a, "-0", v); put(a, 1.5, v); put(a, "x", 9); out.push(K.name + [get(a, 2), get(a, -1), get(a, "1"), get(a, "-0"), get(a, 1.5), get(a, "x"), Object.keys(a)].join()); }
 const b = new ArrayBuffer(16), w = new Int16Array(b, 2, 3), z = new Float32Array(b, 4, 1); put(w, 0, 258.9); put(w, 2, -1.2); put(z, 0, 1.1); out.push(new Uint8Array(b).join());
-const gone = new Int32Array(4); put(gone, 1, 2.5); structuredClone(gone.buffer, { transfer: [gone.buffer] }); put(gone, 1, 7.5); out.push([gone.length, get(gone, 1)].join());
+const gone = new Int32Array(4); put(gone, 1, 2.5); gone.buffer.transfer(); put(gone, 1, 7.5); out.push([gone.length, get(gone, 1)].join());
 const grow = new ArrayBuffer(4, { maxByteLength: 16 }), g = new Uint8Array(grow); put(g, 5, 1.5); grow.resize(8); put(g, 5, 9.9); out.push([g.length, get(g, 5)].join()); grow.resize(2); put(g, 5, 3); out.push([g.length, get(g, 5)].join());
 const h = Object.create(new Int32Array(2)); put(h, 1, 4.5); out.push(Object.keys(h).join() + get(h, 1)); out.push([put([], 0, 1), put({}, 0, 2), put("s", 0, 3), get("abc", 1)].join());
 console.log(out.join("\n"));
