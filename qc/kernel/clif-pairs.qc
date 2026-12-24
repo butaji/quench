@@ -65,7 +65,7 @@
 (define (pairs-from? s e) (-> (Split Expr) truth)
   (match s ((Split ends pairs sizes) (match (ends-of sizes e (quote ())) ((Other) #f) ((Pairs xs made) (if (all-marked? ends xs) (if made #t (any-marked? pairs xs)) #f))))))
 (define (splits? s x) (-> (Split sym) truth) (match s ((Split _ pairs _) (marked? pairs x))))
-(define (halves-name x) (%symcat x (quote %w)))
+(define (halves-name x) (%symcat x HALVES-MARK))
 
 (define (apart? x e last) (-> (sym Expr truth) truth)
   (match e
