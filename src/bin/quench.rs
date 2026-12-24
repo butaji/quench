@@ -37,7 +37,7 @@ unsafe extern "C" fn main(argc: i32, argv: *const *const libc::c_char) -> i32 {
 
 /// The start of a static program, in place of the C library's `__libc_start_main` (build.rs): that one asks the processor 68 questions
 /// to choose copy routines, and in a virtual machine each traps to the host for 5 µs, more than half of a one-line run.
-/// The steps are its own (glibc 2.39, csu/libc-start.c). Without answers the library takes the routines every x86-64 has, on every machine the same.
+/// The steps are its own (glibc 2.39, csu/libc-start.c). Without answers the library takes the routines every x86-64 has. One question stays: a machine with AVX gets the wide copy, four instructions fewer per small copy.
 #[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64"))]
 mod start {
     use libc::c_char;
@@ -54,10 +54,22 @@ mod start {
         static __rela_iplt_end: [[usize; 3]; 0];
         static __init_array_start: [extern "C" fn(i32, Env, Env); 0];
         static __init_array_end: [extern "C" fn(i32, Env, Env); 0];
+        fn __memmove_sse2_unaligned();
+        fn __memmove_avx_unaligned();
         fn _dl_aux_init(aux: Env);
         fn __libc_setup_tls();
         fn __libc_early_init(first: bool);
         fn __libc_init_first(argc: i32, argv: Env, env: Env);
+    }
+
+    /// Whether the processor has AVX and the system keeps its registers.
+    fn wide() -> bool {
+        const KEPT_AND_AVX: u32 = 3 << 27;
+        core::arch::x86_64::__cpuid(1).ecx & KEPT_AND_AVX == KEPT_AND_AVX && {
+            let kept: u32;
+            unsafe { core::arch::asm!("xgetbv", in("ecx") 0, out("eax") kept, out("edx") _, options(nomem, nostack)) };
+            kept & 6 == 6
+        }
     }
 
     #[unsafe(no_mangle)]
@@ -68,10 +80,12 @@ mod start {
             let mut end = env;
             while !(*end).is_null() { end = end.add(1) }
             _dl_aux_init(end.add(1));
+            let (plain, copy) = (__memmove_sse2_unaligned as *const () as usize, if wide() { __memmove_avx_unaligned } else { __memmove_sse2_unaligned } as *const () as usize);
             let mut row = __rela_iplt_start.as_ptr();
             while row != __rela_iplt_end.as_ptr() {
                 let [at, _, choose] = *row;
-                *(at as *mut usize) = std::mem::transmute::<usize, extern "C" fn() -> usize>(choose)();
+                let chosen = std::mem::transmute::<usize, extern "C" fn() -> usize>(choose)();
+                *(at as *mut usize) = if chosen == plain { copy } else { chosen };
                 row = row.add(1);
             }
             __libc_setup_tls();
