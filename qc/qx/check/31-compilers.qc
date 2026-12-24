@@ -6,7 +6,7 @@
 (define (written name t) (let ((f (tmp name))) (begin (%sys-write f t) f)))
 (define (text-job img name data) (list (%symcat (dir-of (qx)) (quote quench)) img (written name data)))
 (define (under-front t) (kid (kid t 0) 2))
-(define (js-applied out) (under-front (under-front (under-front (read-data out)))))
+(define (js-applied out) (under-front (kid (kid (under-front (read-data out)) 1) 2)))
 (define (ann-input ann) (paren (list (paren (list "ann" ann)))))
 (define (specialized how ann givens) (paren (list how ann givens)))
 (define (spec-job maker name how ann givens) (app (text-job maker name (specialized how ann givens)) (list (made-file name))))
