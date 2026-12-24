@@ -8,7 +8,7 @@
 (define (key-of-step key step) (-> (data int) data) (if (int? key) (+ key step) key))
 (define (key-by proof key) (-> (Proof data) data) (match proof ((OfMix _) (key-of-step key P1-KEY)) ((OfRuntime) (key-of-step key P1-KEY)) ((OfCompiler _) (key-of-step key P2-KEY))))
 (define (residual-of lang made) (-> (sym data) Residual)
-  (if (if (pair? made) (let ((a (%cdr made))) (if (pair? a) (let ((b (%cdr a))) (if (pair? b) (let ((c (%cdr b))) (if (%null? c) (head-is? made (quote residual)) #f)) #f)) #f)) #f)
+  (if (lined-residual? made)
       (Residual (kid made 1) (kid made 2)) (fail (cat (list "this is no result of mix, so it cannot be linked as " lang)))))
 (define (residual-term r) (-> (Residual) data) (match r ((Residual term _) term)))
 (define (residual-lines r) (-> (Residual) data) (match r ((Residual _ lines) lines)))
