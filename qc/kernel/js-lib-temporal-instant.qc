@@ -74,7 +74,6 @@
   (if (mag-zero? (big-limbs v)) acc
       (inst-big-limbs (big-div v (jbig-of-int INST-LIMB28))
                       (%cons (mag-int (big-limbs (big-rem v (jbig-of-int INST-LIMB28)))) acc))))
-(define (pad2 n) (-> (int) sym) (%symbytes (digits-codes n 2 (quote ()))))
 (define (inst-parse s)
   (match (iso-parse s)
     ((Iso shape ymd time offset _ _)

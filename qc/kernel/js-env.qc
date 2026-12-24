@@ -61,9 +61,9 @@
   (if (%null? slots) 0
       (begin (if (%eq? (%car slots) NO-SLOT) 0 (begin (env-put e (%car slots) a) 0))
              (let ((left (%cdr slots))) (if (%null? left) 0 (put-direct e left b c (first more) (rest-of more)))))))
-(define (clear-refs env rs) (-> (Env (seq VarRef)) int)
+(define (forget-slots env rs) (-> (Env (seq VarRef)) int)
   (if (%null? rs) 0
-      (match (%car rs) ((VarAt h i _) (begin (env-put (env-up env h) i (quote ())) (clear-refs env (%cdr rs)))))))
+      (match (%car rs) ((VarAt h i _) (begin (env-put (env-up env h) i (quote ())) (forget-slots env (%cdr rs)))))))
 
 (define (late-get e i) (-> (Env int) JSValue) (let ((v (env-get e i))) (if (%eq? v TDZ) (throw-ref (quote tdz)) v)))
 (define (late-put e i v) (-> (Env int JSValue) JSValue) (begin (late-get e i) (env-put e i v)))
@@ -86,6 +86,8 @@
   (%cons (TopLevel (level-names (level-names (quote ()) (map (fn (n) (%cons n (quote entry))) held) 0) lex 0) fixed) sc))
 (define (live-sc live sc) (-> (Names Scope) Scope) (if (%null? live) sc (%cons (Live live) sc)))
 (define (flagged w sc) (-> (sym Scope) Scope) (%cons (Marked w) sc))
+(define (compiled-sc sc) (-> (Scope) Scope) (flagged (quote %compiled) sc))
+(define (compiled? sc) (-> (Scope) Truth) (has-flag-in? sc (quote %compiled)))
 (define (flag-of x) (-> (ScopeItem) sym) (match x ((Marked w) w) (else (quote none))))
 (define (has-flag-in? sc w) (-> (Scope sym) Truth) (if (%null? sc) #f (if (%eq? (flag-of (%car sc)) w) #t (has-flag-in? (%cdr sc) w))))
 (define (strict? sc) (-> (Scope) Truth) (if (%null? sc) #f (match (%car sc) ((Mode strict _) strict) (else (strict? (%cdr sc))))))

@@ -45,7 +45,7 @@
   (if (%eq? (%car q) (quote agpark)) (begin ((%cdr q) (fn (v) (ag-go-on w a k v))) 0) (ag-go-on w a k 0)))
 (define (ag-park reg) (-> ((-> ((-> (JSValue) int)) any)) JSValue) (resume-value (ag-ask (Park reg))))
 (define (ag-yield) (-> () JSValue) (resume-value (ag-ask (Pass 0))))
-(define (ag-ask q) (-> ((or JSValue (pair Mark JSValue) AgentAsk)) (pair sym JSValue)) (shift k (%cons YIELD (%cons q k))))
+(define (ag-ask q) (-> ((or JSValue (pair Mark JSValue) AgentAsk)) (pair sym JSValue)) (yield-out q))
 (define (ag-lift r) (-> (RawStep) JSStep) (match r ((RawAsked q k) (if (pair? q) (ag-lift-ask q k) (Asked q k))) (else r)))
 (define (ag-lift-ask q k)
   (cond ((%eq? (%car q) (quote agpark)) (ag-lift (ag-relay q k))) ((%eq? (%car q) (quote agyield)) (ag-lift (ag-relay q k))) (else (Asked q k))))
