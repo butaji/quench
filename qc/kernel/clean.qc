@@ -177,7 +177,7 @@
   (if (same-code? st c t) t (let* ((known (fn (e) (known-const st e))) (w (watched st t c)) (s (spans known w)) (m (watched st w (roomed s w)))) (typed-part st t (watched st m (spanned known s m)) n))))
 (define (typed-again st t n)
   (let* ((known (fn (e) (known-const st e))) (r (typed-on st t n #t)) (a (watched st r (once-named st (split-asked known r))))
-         (o (watched st a (still-named st a (opened-calls known a)))) (q0 (still-named st o (kind-paths known (fn (b a) (watched st b a)) o))) (q1 (watched st q0 (still-named st q0 (trails known q0)))) (q (watched st q1 (still-named st q1 (tests-placed q1)))) (s (spans known q)) (m (watched st q (roomed s q))) (p (watched st m (spanned known s m))))
+         (o0 (watched st a (still-named st a (opened-calls known a)))) (o (if (qr-learned? o0) (watched st o0 (still-named st o0 (rare-ways st o0))) o0)) (q0 (still-named st o (kind-paths known (fn (b a) (watched st b a)) o))) (q1 (watched st q0 (still-named st q0 (trails known q0)))) (q (watched st q1 (still-named st q1 (tests-placed q1)))) (s (spans known q)) (m (watched st q (roomed s q))) (p (watched st m (spanned known s m))))
     (let ((c (typed-part st r p n))) (if (%lt 0 (occ (quote heap-inner!) c)) (told-on st known c n) (held-again st c s n)))))
 (define (told-on st known t0 n)
   (let* ((t (watched st t0 (one-given t0))) (s (spans known t)) (p (watched st t (spanned known s t))) (u (if (%eq? p t0) t (typed-part st t p n))) (q (watched st u (still-named st u (kind-paths known (fn (b a) (watched st b a)) u)))))
