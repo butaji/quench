@@ -15,8 +15,6 @@
 (define (cx-var name sc) (-> (sym Scope) (-> (Env) JSValue)) (cx-var-of name sc (strict? sc) #f))
 (define (cx-var-of name sc strict soft) (-> (sym Scope Truth Truth) (-> (Env) JSValue)) (cx-var-at (resolve name sc) name sc strict soft))
 (define (cx-var-at r name sc strict soft) (-> ((or VarRef nil) sym Scope Truth Truth) (-> (Env) JSValue))
-  (let ((c (cx-slot-at r name sc strict soft))) (if (soft-kind? (ref-kind r)) (fn (env) (num-out (c env))) c)))
-(define (cx-slot-at r name sc strict soft) (-> ((or VarRef nil) sym Scope Truth Truth) (-> (Env) JSValue))
   (let* ((k (ref-kind r)) (h (ref-hops r)) (i (ref-slot r)))
     (cond ((pair? k) (import-read k))
           ((tdz-kind? k) (fn (env) (late-get (env-up env h) i)))
