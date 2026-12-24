@@ -12,7 +12,7 @@
                (if (fn-term? (kp-value l)) t
                    (let ((c (names-or all (kp-name l) (quote ())))) (if (pair? c) (tr-leave c (kp-value l)) (let-made (cadr l) (tr-rest all (kp-body l)))))) t)))
         (else t)))
-(define (tr-leave c e) (applied (cadr c) (map (fn (p) (if (%eq? p (%car c)) e p)) (caddr c))))
+(define (tr-leave c e) (call-of (cadr c) (map (fn (p) (if (%eq? p (%car c)) e p)) (caddr c))))
 (define (tr-fns st t)
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
         ((fn-term? t) (lambda-of (cadr t) (tr-root st (quote ()) (caddr t))))
@@ -44,7 +44,7 @@
   (let* ((in (%cons r bound)) (used (tr-used body (quote ()))) (c (tr-cut r (keep (fn (x) (pair? (names-get used x))) in) body)) (ends (%car (tr-ends st m e))) (known (%and ends 7)))
     (if (%lt 15 ends)
         (let* ((b (tr-hot st (names-put m r known) in body (%cons c cuts))) (jf (lambda-of (list r) (%car b))) (j (born (name-ended r "%f") jf)))
-          (%cons (bound-in j jf (%car (tr-push st m r e c (fn (m2 x) (%cons (call-to j (list x)) (quote ())))))) (%cdr b)))
+          (%cons (bound-in j jf (%car (tr-push st m r e c (fn (m2 x) (%cons (call-made j (list x)) (quote ())))))) (%cdr b)))
         (tr-push st m r e c (fn (m2 x) (let ((b (tr-hot st (names-put m2 r known) in body (%cons c cuts)))) (%cons (bound-in r x (%car b)) (%cdr b))))))))
 (define (tr-cut r ps body) (list r (born (name-ended r "%g") (lambda-of ps body)) ps body))
 (define (tr-used t got) (cond ((sym? t) (names-put got t 1)) ((not (pair? t)) got) ((%eq? (%car t) (quote quote)) got) (else (fold-term tr-used got t))))

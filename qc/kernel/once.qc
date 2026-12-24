@@ -105,7 +105,7 @@
   (cond ((%eq? (%car t) (quote quote)) t)
         ((%eq? (%car t) (quote let)) (last-let o last t (%car (cadr t)) (%cdr (cadr t))))
         ((%eq? (%car t) (quote fn)) (lambda-of (cadr t) (last-in o last (caddr t))))
-        ((%eq? (%car t) (quote shift)) `(shift ,(cadr t) ,(last-in o last (caddr t))))
+        ((%eq? (%car t) (quote shift)) (shift-of (cadr t) (last-in o last (caddr t))))
         ((%eq? (%car t) (quote if)) (test-of (last-in o last (cadr t)) (last-in o last (caddr t)) (last-in o last (cadddr t))))
         (else (last-value last (load-in t) (last-call o last t (map-op (fn (x) (last-in o last x)) (%car t) t))))))
 (define (last-let o last t b more) (fills o)

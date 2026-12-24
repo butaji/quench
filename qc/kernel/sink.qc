@@ -64,7 +64,7 @@
       (if (case (%car t) ((quote fn) #t) (else #f)) t
           (let* ((u (map-term (fn (x) x) (fn (x) (read-in o x)) t)) (l (load-in u)))
             (cond ((not (pair? u)) u) ((if (pair? l) (is-own? o (cadr l)) #f) (map-get (%cdr (%cdr o)) (caddr l) 0))
-                  ((if (%eq? (%car u) (quote %kind)) (is-own? o (cadr u)) #f) `(quote ptr))
+                  ((if (%eq? (%car u) (quote %kind)) (is-own? o (cadr u)) #f) (constant (quote ptr)))
                   (else u))))
       t))
 (define (idle-use? o t)

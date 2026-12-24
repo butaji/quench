@@ -209,7 +209,7 @@
                     ((not (equal? (kid choice 1) (made-op (quote %eq) (list w v)))) 0)
                     ((not (equal? next (list f (made-op (quote %add) (list i step)) p w))) 0)
                     ((names-get (names-seen (cadddr body) (quote ())) f) 0)
-                    (else (list room (lambda-of ps (test-of test (call-to f (list (made-op (quote %add) (list i step)) p (made-op (quote %add) (list x i)))) (cadddr body)))))))))))
+                    (else (list room (lambda-of ps (test-of test (call-made f (list (made-op (quote %add) (list i step)) p (made-op (quote %add) (list x i)))) (cadddr body)))))))))))
 (define (br-in t bs f e)
   (let* ((ps (cadr e)) (body (caddr e))
          (r (if (if-term? body) (if (%eq (len ps) 3) (br-fast f ps body) 0) 0)))
