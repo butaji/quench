@@ -161,7 +161,7 @@
  (takes ae fxb lterm int) (gives ae-if av) (takes ae-if fxb testnode int (or (lits 0) (pair data nil))) (gives ae-branch av) (takes ae-branch fxb testnode int av) (gives ae-node av)
  (takes ae-node fxb opnode int) (takes part-of _ lterm syms) (gives ae-lam av) (gives ae-op av) (takes ae-op _ sym int avs) (gives dop av)
  (gives ae-cons av) (gives ae-flat av) (gives ae-sel av) (gives ae-sel-again av) (takes ae-sel-again fxb int av (block (rest av))) (gives sel-more (or (lits 0) av))
- (takes sel-more fxb (block (rest av)) int ints ints av truth) (gives ae-call av) (takes ae-call fxb int av avs int lterms) (gives call-cands av) (takes call-cands _ ints avs int int lterms _ av tgts) (gives ae-blk av)
+ (takes sel-more fxb (block (rest av)) int ints ints av avs) (gives join-many av) (takes join-many _ avs) (gives join-pairs avs) (takes join-pairs _ avs) (gives ae-call av) (takes ae-call fxb int av avs int lterms) (gives call-cands av) (takes call-cands _ ints avs int int lterms _ av tgts) (gives ae-blk av)
  (gives ae-alloc av) (gives ae-cell av) (gives join av) (takes join _ av av) (gives upd av) (takes upd _ _ int av)
  (takes force _ av) (takes dyn? av) (takes av-under? av av) (takes av-in? av av) (gives merge ints) (takes merge ints ints)
  (takes covered? ints ints) (takes statics? _ avs) (takes any-bot? avs) (gives grown ints) (takes grown _ ints lterms) (takes sel-of-var? _ lterm)
