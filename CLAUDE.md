@@ -2,7 +2,7 @@
 
 - Everything lands on v2-experimental through push.sh. No direct git push to that branch, merges included.
 - Push to `v2-experimental` only with `bash push.sh` from your worktree, with everything committed. Never `git push` it by hand.
-- push.sh merges the tip and runs the push check (`qx check all lua54 laws heap lua-heap wasm test262 --list tests/push-262.txt`) on the merged tree. It pushes only on `check: PASS`, and it queues behind other pushers. If the tip moves after the check passed, it joins the new commits, pushes once the joined tree builds and types (`qx show zero`), and then runs the check on the pushed tip. A join with conflicts stops.
+- push.sh merges the tip and runs the push check (`qx check all lua54 laws heap lua-heap wasm wast test262 --list tests/push-262.txt`) on the merged tree. It pushes only on `check: PASS`, and it queues behind other pushers. If the tip moves after the check passed, it joins the new commits, pushes once the joined tree builds and types (`qx show zero`), and then runs the check on the pushed tip. A join with conflicts stops.
 - When push.sh ends with `PUSHED, but the check fails on it`, `v2-experimental` is broken: whoever pushed repairs it at once.
 - A speed or size row that is red on the branch is listed with the lowest value measured since it turned red and the push that turned it red. It does not stop a push that measures at or below that value; a push that is worse, a row that is not listed and every other failure stop it. The limit stays, and the row is red until it is back under it.
 - A row that is red on the bare tip but not listed came past push.sh: `bash push.sh measure-tip hot-units facts` measures those parts of the check on the bare tip and lists them.
