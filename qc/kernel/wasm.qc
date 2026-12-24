@@ -19,7 +19,7 @@
 (data (Size bare) (SizeOf (of (pair int int))))
 (data (Host list) ((Host = host) (params int) (run Run)))
 
-(define (tostr v) (if (int? v) (int-text v) v))
+(define (tostr v) (short-text v))
 (define (truthy? v) (not (%eq v 0)))
 (define NO-FLOATS (arr 0 0.0))
 (define (floats-of n) (-> (int) (block (rest float))) (if (%eq n 0) NO-FLOATS (arr n 0.0)))
@@ -75,7 +75,9 @@
     ((Leave _) (quote off)) ((Again _) (quote off)) ((Trap) (quote off)) ((Labeled _ _) (quote some)) ((Repeat _ _) (quote some)) ((Switch _ _ _) (quote some))
     ((If _ a b) (flow-either (flow-seq a (quote on)) (flow-seq b (quote on))))
     (else (quote on))))
-(define (cs-all ss sc) (-> ((seq Stmt) Scope) Act) (if (%null? ss) END (cs-then (flow (%car ss)) (cs (%car ss) sc) (cs-all (%cdr ss) sc))))
+(define (cs-all ss sc) (-> ((seq Stmt) Scope) Act)
+  (if (if (%null? ss) #t (%null? (%cdr ss))) (if (%null? ss) END (cs (%car ss) sc))
+      (let ((how (flow (%car ss))) (run (cs (%car ss) sc))) (case how ((off) run) ((on) (run-then run (cs-all (%cdr ss) sc))) (else (cs-seq run (cs-all (%cdr ss) sc)))))))
 (define (cs s sc) (-> (Stmt Scope) Act)
   (match s
     ((Set p) (let ((put (cput p sc))) (fn (env) (begin (put env env) NORMAL))))

@@ -56,7 +56,7 @@
          (bs (map (fn (b) (list (%car b) (known-body st names (%cdr b)))) (app new (rev group)))) (body (known-put st names main)))
     (if (pair? bs) (list (quote let) bs body) body)))
 (define (lam-lifted st ps)
-  (let ((x (fresh st (quote r)))) (begin (if (pair? ps) (count-put! st R-VARKIN x (kin-in st (%load st R-LAMKIN) (%car ps))) 0) x)))
+  (let ((x (fresh st (quote r)))) (begin (if (pair? ps) (count-put! st (quote varkin) x (kin-in st (%load st R-LAMKIN) (%car ps))) 0) x)))
 (define (applied-at-once t)
   (let ((makers (makers-in t (quote ()))))
     (if (%null? makers) t (let ((ms (kept-back t makers))) (if (any-joined? ms t) (joined ms t) t)))))
