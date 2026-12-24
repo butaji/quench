@@ -97,7 +97,7 @@
     (Script (typed-body body types (if compiled (float-text? src 0 (%byte-len src)) #f)) (if (if (%lt -1 (%find src "caller" 0)) #t (%lt -1 (%find src ".arguments" 0))) (callers-in body) 0) types)))
 (define (callers-in es) (-> (data) int) (if (pair? es) (if (reads-callers? (%car es)) 1 (callers-in (%cdr es))) 0))
 (define (reads-callers? e)
-  (cond ((not (pair? e)) #f) ((%eq? (%car e) (quote Ident)) #f) ((%eq? (%car e) (quote str)) (any-text? (%cdr e))) (else (%eq? (callers-in e) 1))))
+  (cond ((not (pair? e)) #f) ((%eq? (%car e) (quote Ident)) #f) ((case (%car e) ((str Str) #t) (else #f)) (any-text? (%cdr e))) (else (%eq? (callers-in e) 1))))
 (define (any-text? xs) (if (pair? xs) (let ((s (%car xs))) (if (%eq? (%kind s) (quote sym)) (callers-name? s) #f)) #f))
 (define (callers-name? s) (if (names-in? s "caller" 0) #t (names-in? s "arguments" 0)))
 (define (names-in? s name from) (-> (sym sym int) truth)

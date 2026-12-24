@@ -1,4 +1,4 @@
-(data (Word list) ((Word = str) (text sym)))
+(data (Word bare) (Word (v sym)))
 (data (Extent list) ((Extent = str) (whole sym) (from int) (to int)))
 (data (Expr list)
   ((Text = str) (text sym))

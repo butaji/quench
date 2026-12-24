@@ -32,7 +32,7 @@
   (match k ((Known a b own f i o g) (case note ((1) (Known (nm-add a n) b own f i o g)) ((2) (Known a (nm-add b n) own f i o g)) (else k)))))
 (define (node-tag t) (-> (Node) sym) (if (pair? t) (let ((x (%car t))) (if (sym? x) x (quote none))) (quote none)))
 (define (node-at t i) (-> (Node int) Node) (if (pair? t) (nth t i) (quote ())))
-(define (word-in t) (-> (Node) sym) (if (%eq? (node-tag t) (quote str)) (let ((x (node-at t 1))) (if (sym? x) x "")) ""))
+(define (word-in t) (-> (Node) sym) (let ((x (if (%eq? (node-tag t) (quote str)) (node-at t 1) t))) (if (sym? x) x "")))
 (define (word-at t i) (-> (Node int) sym) (word-in (node-at t i)))
 (define (ident-in t) (-> (Node) sym) (if (%eq? (node-tag t) (quote Ident)) (word-at t 1) ""))
 (define (fn-tag? k) (case k ((FuncDecl FuncExpr Arrow) 1) (else 0)))
