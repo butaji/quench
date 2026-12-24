@@ -23,7 +23,7 @@
 (define (sn-holds? env t)
   (let ((x (item (%cdr t) 0)) (k (item (%cdr t) 1)))
     (if (if (sym? x) (%eq? (%kind k) (quote int)) #f)
-        (let ((f (names-or env x SN-ANY))) (if (%eq (%car f) 4) (if (%le 0 k) (%lt k (sn-lo f)) #f) #f))
+        (let ((f (names-or env x SN-ANY))) (if (%eq (%car f) SN-BLOCK) (if (%le 0 k) (%lt k (sn-lo f)) #f) #f))
         #f)))
 (define (sn-tell-way st s env way t) (if (%null? way) t (sn-tell st s (sn-told env (%cdr way)) t)))
 (define (sn-tell-let st s env b bs done t)
@@ -42,7 +42,7 @@
         (else (sn-tell st s env t))))
 (define (sn-decided r t) (if (%null? (%car r)) (if (%null? (%cdr r)) t (quote (quote #f))) (if (%null? (%cdr r)) (quote (quote #t)) t)))
 (define (sn-tell-part st s env way t) (if (%null? way) t (sn-tell-test st s (sn-told env (%cdr way)) t)))
-(define (sn-plain? t) (if (case (%car t) ((%eq? %lt %le %eq) #t) (else #f)) (all? sn-simple? (%cdr t)) #f))
+(define (sn-plain? t) (if (case (%car t) ((%eq? %null? %lt %le %eq) #t) (else #f)) (all? sn-simple? (%cdr t)) #f))
 (define (sn-simple? x) (if (pair? x) (if (%eq? (%car x) (quote %kind)) (atom? (cadr x)) (if (%eq? (%car x) (quote %len)) (atom? (cadr x)) (%eq? (%car x) (quote quote)))) #t))
 
 (define (split-asked known t)

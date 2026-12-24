@@ -64,7 +64,7 @@
 (define (vr-hold m q f x) (cond ((sym? q) (names-put m q (vr-only (names-or m q SN-ANY) (%car f)))) ((sn-closed? f) (kn-put m q f)) (else (kn-word (names-put m x (vr-kinded (%car f))) x (kn-text m q) f))))
 (define (vr-reads held) (keep vr-word? held))
 (define (vr-some n xs) (if (if (%eq n 0) #t (%null? xs)) (quote ()) (%cons (%car xs) (vr-some (%sub n 1) (%cdr xs)))))
-(define (vr-open? known s p b) (let ((k (vr-fact s p))) (if (case k ((1 2 4) #f) (else #t)) (vr-asks? known p b) #f)))
+(define (vr-open? known s p b) (let ((k (vr-fact s p))) (if (if (%lt 2 k) (%lt 0 (%and k 3)) #f) (vr-asks? known p b) #f)))
 (define (vr-fact s x) (let ((k (%car (names-or (sn-facts s) x SN-ANY)))) (if (%eq k 0) KP-ANY k)))
 (define (vr-asks? known p t)
   (cond ((not (pair? t)) #f) ((%eq? (%car t) (quote quote)) #f)
@@ -135,7 +135,7 @@
   (let ((q (%car h)) (f (%cdr h)))
     (if (sym? q) (fold2 (fn (p g yes) (if (%eq? p q) (%eq (%car g) (%car f)) yes)) #f ps facts)
         (let ((g (kn-of env q)))
-          (cond ((not (pair? g)) #f) ((pair? (us-free lost (quote ()) q (quote ()))) #f) ((sn-closed? f) (if (sn-closed? g) (sn-same? f g) #f)) ((sym? (sn-from g q)) (%eq (%and (%car (names-or env (sn-from g q) g)) (%sub 7 (%car f))) 0)) (else #f))))))
+          (cond ((not (pair? g)) #f) ((pair? (us-free lost (quote ()) q (quote ()))) #f) ((sn-closed? f) (if (sn-closed? g) (sn-same? f g) #f)) ((sym? (sn-from g q)) (%eq (%and (%car (names-or env (sn-from g q) g)) (%sub KP-ANY (%car f))) 0)) (else #f))))))
 (define (vr-lost ps as) (fold2 (fn (p a m) (if (%eq? p a) m (names-put m p 1))) (quote ()) ps as))
 (define (vr-single k) (case k ((1 2) k) (else KP-ANY)))
 
