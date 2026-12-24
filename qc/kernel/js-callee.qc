@@ -7,7 +7,7 @@
 (data Look (Look (heat Heat look-heat) (sc Scope) (env (or Env nil)) (path (seq sym))))
 (data Learnt (Learnt (notes (seq SiteNote)) (left int) (found (seq ScopeItem))))
 (define NO-SELF (self-cell))
-(define (instance-new) (-> () Instance) (let ((b (%alloc 3))) (begin (%store b 0 1) (%store b 1 (quote ())) (%store b 2 (quote ())) (heap-weak! b) b)))
+(define (instance-new) (-> () Instance) (let ((b (make-block 1 (quote ()) (quote ())))) (begin (heap-weak! b) b)))
 (define (noted-hot heat hot cold size) (-> (Heat Hot Routine int) Warm) (changes heat)
   (let ((w (warm-new cold (fn-asked heat hot) size heat))) (begin (hots-put heat (%cons hot (hots-in heat))) (armed w (noting heat hot w)))))
 (define (noting heat hot w) (-> (Heat Hot Warm) Routine) (changes heat) (fills w)
