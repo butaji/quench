@@ -66,12 +66,13 @@
              (else (st-refuse env "a call could read a static field that is not set yet: give it a value without calls")))))
     (else 0)))
 (define (field-value v) (-> ((or nil Expr)) (or nil Expr)) (if (%null? v) v (match v ((TsAs op x _) (case op ((unset) (quote ())) ((field) x) (else v))) (else v))))
-(define (quiet? e) (-> (Expr) truth)
+(define (quiet? e) (-> (Expr) truth) (quiet-but? "" e))
+(define (quiet-but? n e) (-> (sym Expr) truth)
   (match e
-    ((Num _) #t) ((Str _ _) #t) ((Bool _) #t) ((Null) #t) ((Ident _ _) #t) ((BigInt _) #t) ((Arrow _ _ _ _ _) #t)
-    ((Unary _ x) (quiet? x)) ((Binary _ a b _) (if (quiet? a) (quiet? b) #f)) ((TsAs _ x _) (quiet? x))
-    ((Array items _) (all? quiet? items))
-    ((Object props _) (all? (fn (p) (match p ((Prop _ v kk _) (if (%eq kk 0) (quiet? v) #f)) (else #f))) props))
+    ((Num _) #t) ((Str _ _) #t) ((Bool _) #t) ((Null) #t) ((Ident w _) (not (%eq? (word-text w) n))) ((BigInt _) #t) ((Arrow _ _ _ _ _) #t)
+    ((Unary _ x) (quiet-but? n x)) ((Binary _ a b _) (if (quiet-but? n a) (quiet-but? n b) #f)) ((TsAs _ x _) (quiet-but? n x))
+    ((Array items _) (all? (fn (x) (quiet-but? n x)) items))
+    ((Object props _) (all? (fn (p) (match p ((Prop _ v kk _) (if (%eq kk 0) (quiet-but? n v) #f)) (else #f))) props))
     ((New f args) (if (%null? args) (%eq? (match f ((TsInst x _) (name-asked x)) (else (name-asked f))) "Map") #f))
     (else #f)))
 

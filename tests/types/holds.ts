@@ -200,4 +200,19 @@ async function fetched(id: number | string): Promise<number | string> { return i
 sure(areaOf(2) === 11 && inArrow(4) === 4 && new Maker().make() === "in", "types and classes inside functions");
 sure(once(1) === 1 && once(1, true).join() === "1,1", "generic overloads");
 fetched("a").then((s: string) => { sure(s === "a", "async overloads"); });
+namespace Geo {
+  export const unit: number = 1;
+  const hidden: number = 2;
+  export type Point = { readonly x: number; readonly y: number };
+  export interface Named { name: string }
+  export enum Axis { X, Y }
+  export class Spot implements Named { name: string = "spot"; at(p: Point): number { return p.x + hidden; } }
+  export function two(): number { return unit + 1; }
+  export namespace Deep { export function three(): number { return two() + 1; } }
+}
+namespace Types { export type Only = string; }
+const spotAt: Geo.Point = { x: 1, y: 2 };
+const spot: Geo.Spot = new Geo.Spot();
+const onlyText: Types.Only = "o";
+sure(Geo.unit + Geo.two() + Geo.Deep.three() === 6 && spot.at(spotAt) === 3 && Geo.Axis.Y === 1 && onlyText + spot.name === "ospot", "namespaces");
 later().then(() => { return pile.size(); }).then((n) => { sure(n === 2, "async methods"); console.log("holds"); });

@@ -337,3 +337,18 @@ async function g_l9(id: number): Promise<number>; async function g_l9(id: string
 function o_l10<T>(x: T): T; function o_l10<T>(x: T, y: T): T[]; function o_l10<T>(x: T, y?: T): T | T[] { return [x]; } // refused
 class Leaky<Inside> { v?: Inside; }
 const leaked = (x: Inside): number => 1; // refused
+namespace Space1 { export const a: number = "x"; } console.log(Space1.a); // refused
+namespace Space2 { const a: number = 1; export const b: number = 2; } console.log(Space2.a); // refused
+namespace Space3 { export const a: number = 1; } const s_n3: string = Space3.a; console.log(s_n3); // refused
+namespace Space4 { type T = number; export const b: number = 2; } const s_n4: Space4.T = 1; console.log(s_n4); // refused
+namespace Space5 { export type T = number; export const b: number = 2; } const s_n5: Space5.T = "x"; console.log(s_n5); // refused
+namespace Space6 { export function f(): number { return b; } export const a: number = f(); const b: number = 2; } console.log(Space6.a); // refused
+namespace Space9 { export const a: number = 1; } Space9.a = 2; // refused
+namespace Space10 { export class C { private x: number = 1; } } console.log(new Space10.C().x); // refused
+namespace Space11 { export namespace M { export function f(): number { return "x"; } } } console.log(Space11.M.f()); // refused
+namespace Space14 { console.log("runs"); export const a: number = 1; } console.log(Space14.a); // refused
+namespace Space15 { export class C { x: number = 1; } } class Far { y: number = 1; } const c_n15: Space15.C = new Far(); console.log(c_n15); // refused
+namespace Space18 { export const a: number = Space18.b; export const b: number = 2; } console.log(Space18.a); // refused
+namespace Space19 { export const o: { b: number } = Space19; export const b: number = 2; } console.log(Space19.o); // refused
+console.log(Hue20.A); enum Hue20 { A } // refused
+const e_n21: { readonly A: Hue21 } = Hue21; console.log(e_n21); enum Hue21 { A } // refused
