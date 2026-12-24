@@ -167,8 +167,8 @@
          (r (match ft
               ((Arrow _ ps out _) (if (any? (fn (p) (match p ((Viewed _ _) #t) (else #f))) ps) (var! st (quote call)) out))
               (else (var! st (quote call)))))
-         (cm (if (lit-name? f (quote mkobj)) (classed-ts st as ts) (quote ()))))
-    (begin (use! st ft (Arrow (fresh) (if (pair? cm) cm ts) r (%load st S-ANSWER)) (quote call) 0 e) (if (lit-name? f (quote mkobj)) (class-made! st as ts r) (if (own-state? st f) (own-only! st (quote state) r) (call-result! st f as env ft r))))))
+         (cm (if (class-maker? st f env as) (classed-ts st as ts) (quote ()))))
+    (begin (use! st ft (Arrow (fresh) (if (pair? cm) cm ts) r (%load st S-ANSWER)) (quote call) 0 e) (if (pair? cm) (class-made! st as ts r) (if (own-state? st f) (own-only! st (quote state) r) (call-result! st f as env ft r))))))
 (define (returns-name? x e) (-> (sym Expr) truth)
   (match e
     ((Name y) (%eq? x y))
@@ -214,7 +214,10 @@
 (define (first-type st ts) (-> (State (seq Type)) Type) (if (%null? ts) (%load st S-ANSWER) (%car ts)))
 (define (classed-ts st as ts) (-> (State (seq Expr) (seq Type)) (seq Type))
   (match (bare (second as)) ((Lit v) (if (pair? (class-at st v)) (if (pair? (nth1 ts 2)) (app (list2 (first-type st ts) (first-type st (if (pair? ts) (%cdr ts) ts))) (list1 (never! st))) (quote ())) (quote ()))) (else (quote ()))))
-(define (lit-name? e n) (match (bare e) ((Name x) (%eq? x n)) (else #f)))
+(define (class-maker? st f env as) (-> (State Expr Env (seq Expr)) truth)
+  (match (bare f)
+    ((Name x) (if (one? (rest-of (rest-of as))) (if (%eq? (plain-name x) (quote mkobj)) (if (%null? (local env x)) (makes-new? st x) #f) #f) #f))
+    (else #f)))
 (define (class-made! st as ts r) (-> (State (seq Expr) (seq Type) Type) Type)
   (let ((c (match (bare (second as)) ((Lit v) (class-at st v)) (else (quote ())))) (made (nth1 ts 2)))
     (if (if (pair? c) (pair? made) #f)
