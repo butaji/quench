@@ -18,7 +18,9 @@
           (kind-cons (%kind (%cons ?a ?b)) (quote list) ((pure ?a) (pure ?b))
                      "a pair is a list, whatever it holds")
           (new-cons (%eq? (%cons ?a ?b) ?c) 0 ((pure ?a) (pure ?b) (const ?c))
-                    "a pair made here is no value that existed before"))))
+                    "a pair made here is no value that existed before")
+          (times-one (%mul ?a 1) ?a ()
+                     "one of something is itself"))))
 
 (define FAILED (quote failed))
 (define (pvar? p) (if (%eq? (%kind p) (quote sym)) (%eq (%symbyte p 0) 63) 0))
