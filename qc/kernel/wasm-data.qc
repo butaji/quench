@@ -3,6 +3,7 @@
 (data (Frame (made frame-new root-frame)) (Frame (inst Inst) (tail (or nil Obj)) (rest slots WVal)))
 (data (Routine bare) (RoutineOf (run (-> (Frame WVal WVal WVal WVal WVal WVal (seq WVal)) WVal Answer))))
 (data (Turn bare) (TurnOf (run DoneRun)))
+(data SiteNote (SiteNote (at int)))
 (data (Control bare) (ControlOf (v WVal)))
 (data (Looked bare) (LookedOf (run (-> (Frame) (seq any)))))
 (data (DoneRun bare) (DoneRunOf (run (-> (Frame WVal WVal WVal WVal WVal WVal (seq WVal)) WVal Answer))))
