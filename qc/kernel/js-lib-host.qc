@@ -52,7 +52,7 @@
 (define (host-rows) (-> () (seq Builtin))
   (list (Builtin "call" 7 (listed (fn (this args nt) (%sys-call (host-int (first args)) (map host-arg (rest-of args))))))
         (bi0 "jobs" 0 this-any (fn (t) (let ((w (cur-world))) (begin (at-expire w) (drain w) (loop-rest w)))))
-        (bi0 "heap" 0 this-any (fn (t) (mkarray (list (%sub (gc-st S-FRONTIER) (gc-st S-HEAP-LO)) (heap-used)))))
+        (bi0 "heap" 0 this-any (fn (t) (mkarray (list (%sub (gc-st S-FRONTIER) (gc-st S-HEAP-LO)) (gc-used)))))
         (bi0 "rejected" 0 this-any (fn (t) (host-rejected (cur-world))))
         (bi1 "promise" 1 this-any arg-any (fn (t v) (host-promise v)))
         (bi1 "entry" 1 this-any arg-any (fn (t f) (host-entry f)))
