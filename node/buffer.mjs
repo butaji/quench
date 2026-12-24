@@ -17,7 +17,7 @@ export default {
   },
   buffer: (N) => {
     const bytes = (s, e) => N.bytes(String(s), e), view = N.u8;
-    const slice = (e) => function(a = 0, z = this.length) { return N.text(this, e, Math.max(0, a), Math.min(z, this.length)); };
+    const slice = (e) => function(a = 0, z = this.length) { if (e === 1 && a === 0 && z === this.length) return N.H.text(this); return N.text(this, e, Math.max(0, a), Math.min(z, this.length)); };
     const put = (e) => function(s, o = 0, n = this.length - o) { return into(this, s, o, n, e); };
     const into = (b, s, o, n, e) => { let x = bytes(s, e); n = Math.min(n, b.length - o); if (x.length > n) { if (e === 1) while (n > 0 && (x[n] & 0xc0) === 0x80) n--; else if (e === 3) n &= ~1; x = x.slice(0, n); } b.set(x, o); return x.length; };
     const at = (h, n, from, dir, step = 1) => {

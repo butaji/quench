@@ -638,7 +638,7 @@
 (os-texts-kept (fn () (let ((t (os-table))) (if (%null? t) (let ((b (%alloc 1024)) (z (%poke (gc-at S-TEXTS) b))) b) t))))
 (os-rest-in (fn () (%peek (gc-at S-REST))))
 (os-header (fn () (%peek (gc-at S-HEADER))))
-(os-kept-types (quote ((sig os-rest-in (-> () (or nil (block int int int)))) (sig os-header (-> () sym)) (sig os-table (-> () (or nil (block (rest (or (lits 0) (pair sym (seq sym)))))))))))
+(os-kept-types (quote ((sig os-rest-in (-> () (or nil (block int int int int)))) (sig os-header (-> () sym)) (sig os-table (-> () (or nil (block (rest (or (lits 0) (pair sym (seq sym)))))))))))
 (os-named
  (fn (t)
    (let ((b (os-texts-kept)) (h (%and (%hash t) 1023)) (all (%load b h)) (row (if (%ptr? all) all (quote ()))) (was (os-named-in row t)))
@@ -664,15 +664,18 @@
          (full (if (%lt STATIC-RESERVE (%sub end (%state))) (os-die (quote "the literals overflow the static region")) 0)) (c (os-entries-in (%car more) table code))
          (at (os-map code (os-paged n) 3)) (ok (if (%eq at code) 0 (os-die (quote "cannot map the code")))) (d (os-words (os-text text) code (%add (os-text text) n))) (t (os-served code)) (e (os-words-in (%car (%cdr (%cdr (%cdr (%cdr more))))) code)) (g (os-runs code n)) (i (gc-set S-CODE-NEXT (os-paged (%add code n)))))
      (%enter (%add code (%get32 text 0))))))
-;; A program that was linked to the running image: the file at P, or the image that follows the running one, or nil when none does. Its key is the running one's, with 1 more for a program and 2 for a compiler.
+;; Where the image stands that a linked program is in: a file from its start, or a pack from one of its images on.
+(os-size-at (fn (fd at) (let ((h (os-part-of fd at (%shl HEAD-WORDS 3)))) (%add OS-PAGE (%add (os-paged (%get64 h HEAD-CODE)) (%add (os-paged (%get64 h HEAD-STATICS)) (%add (os-paged (%get64 h HEAD-HEAP)) (os-paged (%get64 h HEAD-LINES)))))))))
+(os-next-in (fn (rest p) (let ((at (%load rest 1)) (next (if (%eq (%byte-len p) 0) at (%add at (os-size-at (%load rest 0) at))))) (if (%lt next (%load rest 3)) next -1))))
+;; A program that was linked to the running image: the file at P, or the image that follows the running one (no name) or follows that (+), or nil when none does. Its key is the running one's, with 1 more for a program and 2 for a compiler.
 (os.sys-link
  (fn (p)
-   (let ((own (%eq (%byte-len p) 0)) (rest (if own (os-rest-in) (quote ()))) (fd (if own (if (%null? rest) -1 (%load rest 0)) (os-file p TO-READ))) (at (if own (if (%null? rest) 0 (%load rest 1)) 0)) (step (if own (if (%null? rest) 0 (%load rest 2)) 1)))
+   (let ((own (if (%eq (%byte-len p) 0) 1 (%eq? p (quote "+")))) (rest (if own (os-rest-in) (quote ()))) (at (if own (if (%null? rest) -1 (os-next-in rest p)) 0)) (fd (if own (if (%null? rest) -1 (if (%lt at 0) -1 (%load rest 0))) (os-file p TO-READ))) (step (if own (if (%null? rest) 0 (%load rest 2)) 1)))
      (if (%lt fd 0) (if own (quote ()) (os-die (os.symbytes (%cons p (%cons (quote ": ") (%cons (os-error fd) (quote ())))))))
-         (let ((z (if own (%poke (gc-at S-REST) (quote ())) 0)) (head (os-part-of fd at (%shl HEAD-WORDS 3))) (mine (os-header)) (code (%get64 head HEAD-CODE-AT)) (codes (%get64 head HEAD-CODE)) (st (%get64 head HEAD-STATICS-AT)) (sts (%get64 head HEAD-STATICS))
+         (let ((head (os-part-of fd at (%shl HEAD-WORDS 3))) (mine (os-header)) (code (%get64 head HEAD-CODE-AT)) (codes (%get64 head HEAD-CODE)) (st (%get64 head HEAD-STATICS-AT)) (sts (%get64 head HEAD-STATICS))
                (same (if (%eq (%get64 head 0) (%get64 mine 0)) (%eq (%get64 head HEAD-OPS) (%get64 mine HEAD-OPS)) 0)) (y (if same 0 (os-die (quote "the image was built for another quench"))))
                (fits (%eq (%add (%get64 mine HEAD-KEY) step) (%get64 head HEAD-KEY))) (x (if fits 0 (os-die (quote "the program was linked to another runtime"))))
-               (a (os-map-file code codes 3 1048578 fd (%add at OS-PAGE))) (t (os-served code)) (c (os-runs code codes)) (b (os-map-file st sts 3 18 fd (%add at (%add OS-PAGE (os-paged codes))))) (e (gc-set S-CODE-NEXT (os-paged (%add code codes)))) (f (gc-set S-STATICS (os-paged (%add st sts)))) (g (os-close fd)))
+               (a (os-map-file code codes 3 1048578 fd (%add at OS-PAGE))) (t (os-served code)) (c (os-runs code codes)) (b (os-map-file st sts 3 18 fd (%add at (%add OS-PAGE (os-paged codes))))) (e (gc-set S-CODE-NEXT (os-paged (%add code codes)))) (f (gc-set S-STATICS (os-paged (%add st sts)))) (g (if own 0 (os-close fd))))
            (%enter (%add code (%and (%word code) OS-LOW))))))))
 ;; Another program: call -2 starts (FILE WORDS), each word with a 0 at its end, and gives its number, or -errno when no such file is on the path.
 (SYS-FORK 57) (SYS-EXEC 59) (SYS-ACCESS 269)

@@ -17,7 +17,7 @@
 (define (told-in lang r) (if (ran? r) (all-kids (%sys-parse (text-or-empty (%sys-read (facts-file "said" lang))))) (quote ())))
 (define (told-by r) (if (ran? r) (all-kids (%sys-parse (out-of r))) (quote ())))
 (define (asked-laws lang units)
-  (let* ((costs (round-costs units)) (none (%null? units))
+  (let* ((costs (round-costs units)) (none (%null? costs))
          (kinds (map (fn (c) (/ c 1000000)) costs)) (tests (map (fn (c) (%rem (/ c 1000) 1000)) costs)) (again (map (fn (c) (%rem c 1000)) costs)))
     (begin (say (list lang ": the best round of " (itos (len costs)) " loops asks " (itos (total kinds)) " kinds in " (itos (total tests)) " tests, " (itos (total again)) " of them with a known answer\n"))
            (list (asked-law lang units (if none -1 (most again))) (round-law lang "kinds" (if none -1 (most kinds))) (round-law lang "tests" (if none -1 (most tests)))))))
