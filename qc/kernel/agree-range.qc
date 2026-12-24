@@ -30,7 +30,7 @@
         (else e)))
 (define (rg-says env t) (-> ((seq Known-as) any) (seq truth))
   (let ((a (kid t 1)) (b (kid t 2)))
-    (cond ((sym? t) (let ((d (rg-def env t))) (if (%null? d) (quote ()) (rg-says env d)))) ((not (pair? t)) (list1 (ag-true? t))) ((ag-exact? t (quote quote) 2) (list1 (ag-true? a)))
+    (cond ((sym? t) (let ((d (rg-def env t))) (if (%null? d) (quote ()) (rg-says env d)))) ((not (pair? t)) (list1 (qc-true? t))) ((ag-exact? t (quote quote) 2) (list1 (qc-true? a)))
           ((ag-exact? t (quote if) 4) (let ((y (rg-says env a))) (if (pair? y) (rg-says env (if (%car y) b (kid t 3))) (quote ()))))
           ((ag-exact? t (quote %eq?) 3)
            (if (if (ag-exact? a (quote %kind) 2) (if (ag-exact? b (quote quote) 2) (pair? (rg-of env (kid a 1))) #f) #f) (list1 (%eq? (kid b 1) (quote int))) (quote ())))
