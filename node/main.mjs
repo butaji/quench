@@ -96,8 +96,10 @@ N.drain = () => {
     N.onTick();
   } catch (e) { N.fatal(e, false); }
 };
-/** Runs the microtasks and tells Node which promises they left rejected; how many. */
-N.micro = () => { const f = N.boot.frame, ms = H.jobs(); loop.jobs = ms < 0 ? Infinity : N.now() - N.t0 + ms; N.boot.frame = f; let n = 0; for (const p of H.rejected()) { const [, why, handled] = H.promise(p); if (!handled) { N.onReject(0, p, why); n++; } } return n; };
+/** Runs the microtasks and tells Node which promises they left rejected, and which of those told before are handled by now; how many. */
+let told = [];
+N.micro = () => { const f = N.boot.frame, ms = H.jobs(); loop.jobs = ms < 0 ? Infinity : N.now() - N.t0 + ms; N.boot.frame = f; let n = 0; for (const p of H.rejected()) { const [, why, handled] = H.promise(p); if (!handled) { try { if (why instanceof Error) why.stack; } catch {} N.onReject(0, p, why); // read once, the stack is the error's own, which Node asks for
+      n++; told.push(p); } } told = told.filter((p) => { const late = H.promise(p)[2]; if (late) { N.onReject(1, p); n++; } return !late; }); return n; };
 N.fatal = (e, fromPromise) => {
   let ok = false, code = 0; try { ok = N.process._fatalException ? N.process._fatalException(e, fromPromise) : false; } catch (e2) { e = e2; code = 7; }
   if (ok) return; N.sys('write', 2, ...((b) => [b, b.length])(N.enc(`Uncaught:\n${N.show(e)}\n`))); N.exit(code || N.process.exitCode || 1);
@@ -168,7 +170,8 @@ N.env = {}; N.argv = ['node']; N.execArgv = []; N.options = { ...Object.fromEntr
 compile('internal/bootstrap/realm')(process, N.binding, N.binding, P);
 for (const f of ['node', 'web/exposed-wildcard', 'web/exposed-window-or-worker', 'switches/is_main_thread', 'switches/does_own_process_state']) start('bootstrap/' + f);
 for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'readline', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
-if (!dev) for (const id of N.ids) { compile(id); delete text[id]; }
+// Node's files are compiled in the image. Its TypeScript stripper with 3 MB of WebAssembly, acorn and V8's profile tools stay packed until a program asks for them.
+if (!dev) for (const id of N.ids) if (!/^internal\/deps\/(amaro|acorn|v8)\//.test(id)) { compile(id); delete text[id]; }
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
 const options = (args, o = N.options, wrong) => {
