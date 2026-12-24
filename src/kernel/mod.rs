@@ -10,6 +10,14 @@ mod walk;
 use std::collections::HashMap;
 
 pub type Fixed = std::hash::BuildHasherDefault<std::collections::hash_map::DefaultHasher>;
+/// The hash of the tables a program makes at its start: FNV-1a, ended so that a word of zeros in front still spreads.
+pub type Quick = std::hash::BuildHasherDefault<Fnv>;
+#[derive(Default)]
+pub struct Fnv(u64);
+impl std::hash::Hasher for Fnv {
+    fn write(&mut self, bytes: &[u8]) { self.0 = bytes.iter().fold(self.0, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)) }
+    fn finish(&self) -> u64 { self.0 ^ self.0 >> 32 }
+}
 
 use mem::{K_BLOCK, K_CLO, K_INT64, K_PAIR, K_STR};
 pub use mem::{Mem, W, layout};
@@ -53,7 +61,7 @@ pub fn files(group: &str) -> Result<Vec<String>, String> {
 }
 
 pub fn source(rel: &str) -> Result<String, String> {
-    let root = ROOT.get().ok_or("no QC source root was set")?;
+    let root = ROOT.get_or_init(|| std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_string_lossy().into_owned())).unwrap_or_default());
     std::fs::read_to_string(format!("{root}/{rel}")).map_err(|e| format!("{rel}: {e}"))
 }
 
@@ -176,7 +184,7 @@ pub fn copy(m: &Mem, w: W, seen: &mut HashMap<u64, W>) -> W {
     match mem::kind_of(w) {
         K_INT64 => { let b = m.alloc_static(K_INT64, 1); mem::set(b, 1, mem::get(w, 1)); b }
         // A text the running image holds is shared with the code made for it: names are compared by address first.
-        K_STR => if m.is_static(w) { m.keep_str(mem::str_bytes(w), w); w } else { m.static_str(mem::str_bytes(w)) },
+        K_STR => if m.is_static(w) { m.keep_str(mem::str_bytes(w), w); w } else { let s = m.static_str(mem::str_bytes(w)); ops::hash(m, s); s },
         K_PAIR => { let (a, d) = (copy(m, mem::get(w, mem::PAIR_CAR), seen), copy(m, mem::get(w, mem::PAIR_CDR), seen)); m.static_pair(a, d) }
         K_BLOCK => {
             if let Some(&c) = seen.get(&w.0) { return c }

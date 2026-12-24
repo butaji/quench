@@ -498,10 +498,10 @@ impl Func {
                     (Some(s), Store) => now.retain(|h| h.0 != s),
                     (Some(s), _) => for h in &mut now { if h.0 == s && h.2 { h.2 = false; let w = write(self, s, h.1); out.push(w) } },
                     _ if i.calls() => {
-                        now.retain(|h| below(cur) >> h.0 & 1 == 1);
-                        for h in &mut now { if h.2 { h.2 = false; let w = write(self, h.0, h.1); out.push(w) } }
+                        // A place above the top is free for the callee, so its value waits here again.
+                        for h in &mut now { let seen = below(cur) >> h.0 & 1 == 1; if h.2 && seen { let w = write(self, h.0, h.1); out.push(w) } h.2 = !seen }
                     }
-                    (_, SetPin) => { cur = i.imm; now.retain(|h| below(cur) >> h.0 & 1 == 1) }
+                    (_, SetPin) => cur = i.imm,
                     _ => {}
                 }
                 out.push(v);
@@ -973,7 +973,8 @@ impl<'a> Values<'a> {
                 (Mul | And, 0) => int!(0),
                 (Sub, _) => again!(Add, i.a, self.int(k.wrapping_neg())),
                 (Mul, 2..) if k & (k - 1) == 0 => again!(Shl, i.a, self.int(k.trailing_zeros() as i64)),
-                (Add, _) if a.op == Sym => { let mut s = a; s.imm = s.imm.wrapping_add(k); return self.pure(s, loc) }
+                // An odd one stands for the word at its address (code.rs).
+                (Add, _) if a.op == Sym && a.imm & 1 == 0 => { let mut s = a; s.imm = s.imm.wrapping_add(k); return self.pure(s, loc) }
                 (And, _) if mask & !(k as u64) == 0 => return i.a,
                 (And, _) if matches!(a.op, Or | Xor) && inner.is_some_and(|c| c & k == 0) => again!(And, a.a, i.b),
                 (Shl, 0..64) if matches!(a.op, Or | Xor) && inner.is_some_and(|c| c << k == 0) || a.op == And && inner.is_some_and(|c| c << k == -1 << k) => again!(Shl, a.a, i.b),

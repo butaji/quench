@@ -4,7 +4,7 @@
   </a>
 </p>
 
-<h3 align="center">JavaScript and Lua from one definition each, written in QuenchCode.</h3>
+<h3 align="center">JavaScript, Lua and WebAssembly from one definition each, written in QuenchCode.</h3>
 
 <p align="center">
   <a href="https://quench.run">Website</a> ·
@@ -14,24 +14,47 @@
 
 ---
 
-Quench runs JavaScript and Lua from definitions written in **QuenchCode (QC)**, a small pure functional Lisp on a small kernel. Each language is an interpreter in QC. One offline partial evaluator, `mix`, turns those interpreters into compiled code for every language:
+Quench runs JavaScript, Lua and WebAssembly from definitions written in **QuenchCode (QC)**, a small pure functional Lisp on a small kernel. Each language is an interpreter in QC. One offline partial evaluator, `mix`, turns those interpreters into compiled code for every language:
 
 - **P1:** `mix(interpreter, program)` is the program compiled.
 - **P2:** `mix(mix, interpreter)` is a compiler.
 - **P3:** `mix(mix, mix)` is a compiler generator.
 
-All three pass as laws today (`qx check law`). Done means **typed Jones optimal**: a compiled program keeps no interpreter dispatch and no boxing its types rule out. Lua and JS programs do not reach that yet.
+All three pass as laws today (`qx check law`). Done means **typed Jones optimal**: a compiled program keeps no interpreter dispatch and no boxing its types rule out. Small programs on numbers reach it in QC, Lua and JS, with a proof for each (below); most Lua and JS programs do not yet.
+
+### What is proven
+
+`qx check jones-proof` proves typed Jones optimality per program, the same way for every front end. It takes the residual `mix` just made and the program's typed twin in QC, and [Lean](https://lean-lang.org) proves the theorem `Jones` of [proof/Jones.lean](proof/Jones.lean) about the two: on **every** input the twin answers, the residual gives the same answer, at a cost no higher than the twin's plus a stated slack. Cost is the count of `qc/qx/work.qc` taken along the run. A residual with a kind test, an allocation or a runtime call in its kernel cannot even be stated there.
+
+| Front end | Proven | Slack |
+| --- | --- | --- |
+| QC (`mix` of the self-interpreter `eval.qc`) | 16 of 16 | none: Jones's own criterion |
+| Lua | 16 of 16 | none for calls; for loops 4 for each 16,384 of the twin's cost (the collector's safepoint every 4096 passes) |
+| JavaScript | 16 of 16 | none |
+
+The programs are those of `qc/qx/check/jones/` and `qc/qx/check/proof/`: calls with up to three arguments, mutual and nested recursion, helpers, and loops over one, two and three values, one inside the other included. There are two rules, the same for all front ends. In the first (`in_step`) the residual and the twin run in step; a call of the twin may be opened where the residual has it in place, and a loop may test before the pass or after it. The second (`counted`) is a counted loop with safepoints.
+
+**The twin of a JavaScript program is read over doubles.** Doubles are the only numbers JavaScript has, so `n` in the source is a double, and the twin's `%add`, `%le` and `2` become `%fadd`, `%fle` and `2.0`. It is not a proof against the twin on 64-bit integers, which is another program: it gives other answers past 2^53. QC and Lua are compared with the twin as it is written.
+
+What this does not say:
+
+- It is a proof for each program checked, not for all programs of a language, since `mix` itself is not verified. A program with tables, objects or strings in its kernel is outside it, and other programs may keep kind tests.
+- It is about the program specialized ahead of time (`qx show p1`), not about what `quench app.js` compiles while it runs.
+- It is about the function that does the program's work. Startup, the call from outside (converting its arguments and result, and at most one call that only hands them on), `print`, the collector's own work and the machine code the printer makes are outside it.
+- JavaScript gets there only in a script that cannot make or change code behind the compiler's back (no classes, `new`, object literals, `this`, `import()` or computed members, and no standard global but `console`, `Math` and `print`), and only for functions and loops on numbers alone ([js-number.qc](qc/kernel/js-number.qc)). Everything else runs as before.
+
+Trusted are Lean, the semantics in `proof/Jones.lean`, and `read`, `term` and `doubles` in [proof/Cert.lean](proof/Cert.lean), which turn QC text into Lean terms. The rest of `Cert.lean` only guesses, and Lean refuses a wrong guess.
 
 ## Two programs
 
-- **`qx`** is the developer tool: QC goes through `mix` and QS, our own machine code printer, to the `quench` binary. No Cargo and no tests in that path.
+- **`qx`** is the developer tool: QC goes through `mix` and the Cranelift printer to the `quench` binary. No Cargo and no tests in that path.
 - **`quench`** is the runtime that `qx build` writes.
 
 ## Rules
 
 - **Less is more.** Of two designs that do one job, the one with fewer concepts and lines wins.
-- **Rust is small.** It holds the seed, the VM core and QS, the machine code printer. QC never generates Rust.
-- **Shared, not copied.** One `mix`, one analysis engine, one machine code printer (QS), one definition of objects, calls, closures, exceptions and coroutines for JS and Lua.
+- **Rust is small.** It holds the seed, the VM core and a thin Cranelift binding. QC never generates Rust.
+- **Shared, not copied.** One `mix`, one analysis engine, one Cranelift printer, one definition of objects, calls, closures, exceptions and coroutines for JS and Lua.
 - **Facts at the edge.** A fact is proven where a value is written and trusted after that. A write that breaks it retires the code that relied on it. No checks while running.
 - **No slow QC.** `qx` refuses any QC its analysis finds slow ([qc/kernel/LAWS.md](qc/kernel/LAWS.md)).
 - **Size limits, shrink only.** About 24,000 lines: Rust 2,000, QC about 22,000 (of it the language-neutral core 3,500). Binary size, startup and memory limits are laws in [qc/qx/quench-limits.qc](qc/qx/quench-limits.qc).
@@ -44,8 +67,9 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 | --- | --- |
 | Lua | In the `quench` binary. 86 of 86 files of `tests/lua` pass |
 | JavaScript | Parsed by a QC grammar. In the `quench` binary. 54,111 of 54,111 files of test262 pass |
+| WebAssembly | In the `quench` binary: the number, memory, table and control instructions, sign extension, saturating cuts, `memory.copy` and `memory.fill`, results of any count. Imports: `fd_write` and `proc_exit` of WASI, no memory, table or global imports, no SIMD, no reference types. `tests/wasm` gives Node's results, interpreted and specialized |
 | Node.js | Run `quench` under the name `node`. Node v22.24.0's own `lib/*.js` (`tests/node`), unchanged, on the bindings in [`node/`](node): about 3,300 lines. No TLS, RSA/EC keys, HTTP/2 or native addons; a `Worker` is a process, so it shares no memory |
-| `quench` (Lua) | 10.3 MB as `qx build` writes it (5.2 MB stripped), 5.1M instructions and 12.9 MB peak memory to start an empty script (commit 06511c8b83) |
+| `quench` (Lua) | 10.3 MB as `qx build` writes it (5.2 MB stripped) (commit 06511c8b83); 0.19M instructions and 2.9 MB peak memory to start an empty script (commit 370e9d483a) |
 | Speed | Lua on 13 AWFY programs, JIT on: 0.37 to 1.70 times the CPU time of `lua5.4`, geometric mean 0.83; best storage, queens and list, worst deltablue, cd and json. CPU of the program itself: the compiler beside it is not counted (best of 3 runs, commit ab2a49cad0) |
 | Code | Rust 2,560 lines, QC 44,888 lines, both shrinking to the limits |
 
@@ -53,7 +77,7 @@ WebAssembly comes later.
 
 ## TypeScript
 
-`quench app.ts` runs a script and `app.mts` a module, with no build step. Types are not checked and namespaces are refused.
+`quench app.ts` runs with no build step. A `.ts` file that imports or exports is a module, as is every `.mts` file; any other `.ts` file is a script. Running a file does not check its types: `qx types app.ts` does, and refuses what it cannot prove.
 
 `number` makes a program faster and never changes its answers. A variable that the types show to hold a float stays a raw float, so arithmetic skips the whole-number test that JS needs after each step. A value that breaks its annotation takes the JS path ([tests/ts-types.ts](tests/ts-types.ts)).
 
@@ -80,8 +104,10 @@ git submodule update --init tests/node        # Node's sources, for its lib/ and
 target/release/qx build                       # writes target/quench
 target/quench app.lua
 target/quench app.js                         # or app.ts, app.mts
+target/quench app.wasm sum 1 2               # an exported function and its arguments; without a name, _start or main
 ln -s quench target/node && target/node app.js   # the Node API and npm packages
 target/quench aot app.lua app                 # one standalone binary; needs only quench, not this repository
+target/quench aot app.ts app                  # .js, .mjs, .ts, .mts; the modules it imports are linked into the one program
 target/quench aot app.js app                  # the specializer on the closed program, then the same Cranelift printer
 target/quench --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```
@@ -101,8 +127,11 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 | `qx parse LANG FILE` | Parse QC, Lua or JavaScript with the QC grammars |
 | `qx show count [FILE]` | Count untyped places in every program, or in one. One unit is one operand of one operation in one function whose type is not proven; `qx show types FILE` lists them. `misfits` are stores and arguments outside their declared type. `live-functions` get and return values; when that number falls, a lower place count is not real |
 | `qx show call-costs FILE` | Inspect the binding-time analysis of JS or Lua before specialization. Each named entry shows its cached size, whole-call mark and parameter classes. See `whole-mark`, `kept-call?` and `ann-param` for the encoding. These are compiler estimates, not measured instruction counts. |
+| `qx show reasons FILE` | Group the remaining operations by reason and list each one that lacks evidence. |
+| `qx show jones-checked FILE` | Return the Jones cost tuple and the number of unexplained operations in the same residual. The QC, Lua and JS Jones checks require zero unexplained operations for every fixture, including the empty program, before baseline subtraction. |
 | `qx show jones-places FILE` | List the type checker findings for generated JS or Lua functions counted by the second field of `qx show jones FILE`. P1 includes the runtime bindings from the language entry point. An unbound operand in a generated function fails the Jones measurement before baseline subtraction. |
 | `qx check jones-lua` / `qx check jones-js` | Require zero residual syntax and zero untyped places in each fixture, including the empty program and paired QC reference. Separately report positive differences in syntax, untyped places, work and conditionals after subtracting both baselines. Use `qx check jones-speed` for executed instruction budgets. |
+| `qx check jones-proof` | Prove typed Jones optimality of each fixture in QC, Lua and JS, or say what the residual keeps. Needs the `lean` of `proof/lean-toolchain` on `PATH`, so it is not part of the push check. The certificates stay in `target/jones-proof/`. |
 | `qx check residual-laws` | Run all residual checks with one mix image. For shorter runs use `ends-laws`, `parser-p1-laws`, `residual-p1-laws`, `typed-laws` or `step-laws` individually with `qx check`. |
 | `qx prof CMD ARGS` | Instructions per QC function |
 
@@ -110,10 +139,11 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 
 | Path | What it is |
 | ---- | ---------- |
-| [`qc/kernel/`](qc/kernel) | The QC kernel: expander, `mix` (`bta.qc`, `spec.qc`, `clean.qc`), analysis (`facts.qc`, `slow.qc`), printer (`qs.qc`), heap, the shared JS and Lua core (`lang.qc`), the languages, grammars in `syntax/` |
+| [`qc/kernel/`](qc/kernel) | The QC kernel: expander, `mix` (`bta.qc`, `spec.qc`, `clean.qc`), analysis (`facts.qc`, `slow.qc`), printer (`qs.qc`), heap, the core every language shares (`lang.qc`, `frame.qc`, `bytes.qc`), JS and Lua objects (`objects.qc`), the languages, grammars in `syntax/` |
 | [`qc/qx/`](qc/qx) | `qx` in QC: driver, build, checks, limits |
+| [`proof/`](proof) | The Lean theory of typed Jones optimality and the certificate writer |
 | [`node/`](node) | What Node's C++ gives to its JavaScript, in plain JS over one system call: files, sockets, processes, parsers, codecs, hashes. `facts.mjs` reads every number, name and option from Node's sources and the system's headers |
-| [`src/`](src) | Rust: the seeds, the kernel (reader, bytecode VM, memory, system calls), QS (machine code) |
+| [`src/`](src) | Rust: the seeds, the kernel (reader, bytecode VM, memory, system calls), the Cranelift binding |
 | [`tests/`](tests) | The Lua suite, test262 and Node's sources |
 | [`bench/`](bench) | AWFY in Lua (`bench/awfy/bundle` writes the programs to `target/awfy` from the are-we-fast-yet submodule and `scale.patch`), primitives, the JetStream harness, TypeScript against its erased JS |
 | [`blog/`](blog), [`docs/`](docs) | quench.run. A post is one file in `blog/posts`; `target/node blog/post.mjs` writes the whole site to `target/site`, `... post.mjs publish` puts it on `v2-merged`, where it is served from |

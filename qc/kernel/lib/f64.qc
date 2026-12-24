@@ -26,7 +26,7 @@
     (if (%eq ex 0) (%cons fr -1074) (%cons (%add fr (%shl 1 52)) (%sub ex 1075)))))
 (define (fintegral? x) (if (%flt (fabs x) F2-52) #f #t))
 (define (ftrunc x) (if (%flt x F2-52) (if (%flt -4503599627370496.0 x) (ftrunc-small x) x) x))
-(define (ftrunc-small x) (let ((t (%i2f (%f2i x)))) (if (if (%feq t 0.0) (%flt x 0.0) #f) FNEG0 t)))
+(define (ftrunc-small x) (let ((t (%i2f (%f2i x)))) (if (%feq t 0.0) (if (%flt x 0.0) FNEG0 (if (%feq x 0.0) x t)) t)))
 (define (ffloor x) (%ffloor x))
 (define (fceil x)
   (let ((t (ftrunc x))) (if (%flt t x) (let ((u (%fadd t 1.0))) (if (%feq u 0.0) FNEG0 u)) t)))

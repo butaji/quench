@@ -100,7 +100,7 @@
 (define (col-cmp-low x y i nx ny)
   (cond ((%eq? i nx) (if (%eq? i ny) 0 -1))
         ((%eq? i ny) 1)
-        (else (let ((a (intl-lower-code (%symbyte x i))) (b (intl-lower-code (%symbyte y i))))
+        (else (let ((a (lower-code (%symbyte x i))) (b (lower-code (%symbyte y i))))
                 (cond ((%lt a b) -1) ((%lt b a) 1) (else (col-cmp-low x y (%add i 1) nx ny)))))))
 (define (col-cmp-at x y i nx ny)
   (cond ((%eq? i nx) (if (%eq? i ny) 0 -1))

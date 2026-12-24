@@ -220,7 +220,10 @@ impl Unit {
                     let (site, name) = (base + off + offset as usize, &head[name as usize]);
                     let to = at(name);
                     if to == 0 { return Err(format!("no address for {name}")) }
-                    apply(whole, site, to as i64 + addend).map_err(|e| format!("{name} at {site:#x}: {e}"))?;
+                    // An odd address asks for the word there: a literal, which is placed before the code.
+                    let to = to as i64 + addend;
+                    let to = if whole && to & 1 == 1 { unsafe { ((to - 1) as *const i64).read() } } else { to };
+                    apply(whole, site, to).map_err(|e| format!("{name} at {site:#x}: {e}"))?;
                 }
             }
             Ok(())

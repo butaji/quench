@@ -5,7 +5,7 @@ pub const IMAGE_CAPACITY: usize = 1 << 24;
 
 /// A code image starts with the offsets of its entries (main and apply1), then its stubs, then its functions.
 pub const ENTRIES: usize = 2;
-const STUBS_AT: usize = (4 * ENTRIES).next_multiple_of(code::STUB);
+pub const STUBS_AT: usize = (4 * ENTRIES).next_multiple_of(code::STUB);
 
 pub fn emit(base: usize, compile: impl FnOnce(&mut Arena) -> R<[usize; ENTRIES]>) -> R<Vec<u8>> {
     let mut arena = Arena::fixed(base, IMAGE_CAPACITY, STUBS_AT).map_err(|e| e.to_string())?;
