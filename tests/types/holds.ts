@@ -263,6 +263,41 @@ function restItems(): string {
   said.push([join("a", 1, 2), two("b", 3), fs.length].join(" "));
   return said.join("|");
 }
+type Getters<T> = { [K in keyof T as `get${Capitalize<K & string>}`]: () => T[K] };
+type Without<T, D> = { [K in keyof T as Exclude<K, D>]: T[K] };
+type First<T> = T extends readonly [infer H extends string, ...unknown[]] ? H : "none";
+type Param<T> = T extends `/${string}/${infer R}` ? R : never;
+type Mould<T> = new (n: number) => T;
+interface Boxed<T = string, U = T> { v: T; u: U }
+class Tally { static start: number = 2; static twice: number = 0; readonly n: number; constructor(n: number) { this.n = n; } static { Tally.twice = Tally.start * 2; } }
+function demand(x: unknown, why: string): asserts x { if (!x) throw new Error(why); }
+function reshaped(): string {
+  const said: string[] = [];
+  const g: Getters<{ name: string; age: number }> = { getName: () => "ann", getAge: () => 7 };
+  const w: Without<{ a: number; b: string }, "a"> = { b: "b" };
+  const f1: First<["x", 1]> = "x"; const f2: First<[1, "x"]> = "none";
+  const id: Param<"/products/7"> = "7";
+  said.push([g.getName(), g.getAge(), w.b, f1, f2, id].join(" "));
+  const long = (s: string | null): number => { demand(s, "none"); return s.length; };
+  const make = <T,>(m: Mould<T>, n: number): T => new m(n);
+  const t: InstanceType<typeof Tally> = make(Tally, 5);
+  said.push([long("four"), t.n, Tally.twice].join(" "));
+  const add = (a: string, b: number, c?: boolean): string => a + b + (c === true ? "!" : "");
+  const args: Parameters<typeof add> = ["a", 1]; const more: [string, number, boolean] = ["b", 2, true];
+  const r: ReturnType<typeof add> = add(...more);
+  const opt = (...a: [string, number?]): string => a[0] + (a[1] ?? "-");
+  const table = { a: 1, b: "x" } satisfies Record<string, string | number>;
+  const one: number = table.a; const both: ("a" | "b") & ("b" | "c") = "b";
+  const b1: Boxed = { v: "v", u: "u" }; const b2: Boxed<number> = { v: 1, u: 2 };
+  const up: Uppercase<"get" | "post"> = "GET"; const down: Uncapitalize<"Ab"> = "ab"; const text: Extract<string | number, string> = "t";
+  said.push([args.length, r, opt("o"), opt("p", 1), one, both, b1.u, b2.u, up, down, text].join(" "));
+  return said.join("|");
+}
+async function* counted(n: number): AsyncGenerator<number> { for (let i = 0; i < n; i++) yield Promise.resolve(i); }
+async function* doubled(): AsyncGenerator<number, void, unknown> { yield* counted(3); for await (const x of counted(3)) yield x * 2; yield* [9]; }
+async function streamed(): Promise<string> { const said: number[] = []; for await (const x of doubled()) said.push(x); return said.join(" "); }
 sure(templated() === "/ /products/7 /shop/a/b m-left <a> a-b-x-c /PRODUCTS/12 11", "template types");
 sure(restItems() === "3 1 a 1 1 1 2 4 2 3 3 0|a2 b3 2", "the rest of a tuple");
+sure(reshaped() === "ann 7 b x none 7|4 5 4|2 b2! o- p1 1 b u 2 GET ab t", "types made of types");
+streamed().then((t) => { sure(t === "0 1 2 0 2 4 9", "async generators"); });
 later().then(() => { return pile.size(); }).then((n) => { sure(n === 2, "async methods"); console.log("holds"); });

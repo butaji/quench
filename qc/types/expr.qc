@@ -1,5 +1,5 @@
 (data (SBind list) ((SBind = bind) (name sym) (type ST) (open int)))
-(data (SGive list) ((NoGive = none)) ((MustGive = must) (type ST)) ((AnyGive = gives)) ((Guards = guards) (name sym) (type ST)) ((Resolves = resolves) (type ST)) ((Makes = makes) (type ST)) ((Asserts = asserts) (name sym) (type ST)))
+(data (SGive list) ((NoGive = none)) ((MustGive = must) (type ST)) ((AnyGive = gives)) ((Guards = guards) (name sym) (type ST)) ((Resolves = resolves) (type ST)) ((Makes = makes) (type ST)) ((MakesLater = later) (type ST)) ((Asserts = asserts) (name sym) (type ST)))
 (data (BindTree bare) (NoBind (v nil)) (BindAt (v (pair (pair int (pair sym SBind)) (pair BindTree BindTree)))))
 (data (SEnv list) ((SEnv = env) (g Gl) (mod SMod) (pos int) (vars BindTree) (now TypeTree) (tvs TypeTree) (give SGive)))
 (data (SOut list) ((SOut = out) (type ST) (pred (or nil SPred))))
@@ -201,7 +201,9 @@
 
 (define (st-as env op x ty want)
   (case op
-    ((satisfies) (st-must env (st-of env x (quote ())) (st-ty-or env ty)))
+    ((satisfies)
+     (let* ((goal (st-ty-or env ty)) (fits (st-check env x goal)) (own (match (st-open (env-g env) goal) ((SObj _ index) (if (%null? index) index (tried (fn () (st-of env x (quote ())))))) (else (quote ())))))
+       (if (%null? own) fits own)))
     ((!) (let* ((t (st-of env x want)) (some (without (env-g env) t (quote (undefined null))))) (if (all-sub? env t some) t (st-refuse env (cat (list "! says without a check that this is not undefined or null: " (st-show t)))))))
     (else
      (if (if (%null? ty) #f (match ty ((TName n _) (%eq? n (quote const))) (else #f))) (st-const env x)
@@ -308,10 +310,11 @@
   (if (pair? fs) (let ((r (tried (fn () (st-call env (%car fs) args want given))))) (if (%null? r) (first-fit env (%cdr fs) args want given) r)) (quote ())))
 (define (st-args env ps args) (-> (SEnv (seq SPar) (seq Expr)) int)
   (cond ((not (pair? args)) (if (pair? ps) (if (par-loose? (%car ps)) (st-args env (%cdr ps) args) (match (%car ps) ((SPar n x _ _) (if (is? x (quote void)) (st-args env (%cdr ps) args) (st-refuse env (cat (list "an argument is missing: " n))))))) 0))
+        ((if (spread? (%car args)) (if (pair? ps) (not (par-many? (%car ps))) #t) #f) (match (%car args) ((Spread of _) (args-spread env ps of (%cdr args))) (else 0)))
         ((not (pair? ps)) (st-refuse env "there are more arguments than parameters"))
         (else
          (let* ((p (%car ps)) (many (par-many? p)) (want (par-type (env-g env) p)) (a (%car args)))
-           (begin (if (if (spread? a) (not many) #f) (st-refuse env "a spread needs a rest parameter") (st-must env (item-type env a want) want))
+           (begin (st-must env (item-type env a want) want)
                   (st-args env (if many ps (%cdr ps)) (%cdr args)))))))
 (define (st-solve env tps ps ret args want given) (-> (SEnv (seq SPat) (seq SPar) ST (seq Expr) (or nil ST) (seq ST)) TypeTree)
   (let ((names (pat-names tps)) (g (env-g env)))
@@ -386,7 +389,7 @@
     ((MustGive t) (if (is? t (quote void)) (st-of env e (quote ())) (st-check env e t)))
     ((AnyGive) (st-of env e (quote ())))
     ((Resolves t) (if (is? t (quote void)) (st-of env e (quote ())) (st-must env (awaited (env-g env) (st-of env e t)) t)))
-    ((Makes _) (st-check env e ST-UNDEF))
+    ((Makes _) (st-check env e ST-UNDEF)) ((MakesLater _) (st-check env e ST-UNDEF))
     ((Asserts n to) (begin (proved-so env n to) (st-check env e ST-UNDEF)))
     ((Guards n to)
      (let ((t (st-of env e (quote ()))))

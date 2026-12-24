@@ -6,6 +6,9 @@
 //  - JSON.stringify gives undefined for some objects (toJSON), JSON.parse gives unknown.
 // The operators are functions like any other. == and != are left out: they convert.
 interface More<out T> {}
+interface Truthy {}
+type Exclude<T, U> = T extends U ? never : T;
+type Extract<T, U> = T extends U ? T : never;
 interface Operators {
   "typeof"(value: unknown): string;
   "void"(value: unknown): undefined;
@@ -48,8 +51,12 @@ type Printed = string | number | boolean | bigint | null | undefined;
 interface Iterable<out T> {}
 
 // next gives undefined at the end: a generator that returns something else is refused.
-interface Generator<out T> extends Iterable<T> {
+interface Generator<out T, out R = void, out N = unknown> extends Iterable<T> {
   next(): { readonly done: boolean; readonly value: T | undefined };
+}
+interface AsyncIterable<out T> {}
+interface AsyncGenerator<out T, out R = void, out N = unknown> extends AsyncIterable<T> {
+  next(): Promise<{ readonly done: boolean; readonly value: T | undefined }>;
 }
 
 // Promises of promises are one promise when they run, and here too. No other object has then, so await opens nothing else.

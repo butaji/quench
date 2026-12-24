@@ -93,7 +93,7 @@
         (match t
           ((SVar n _) (let ((hit (nm-get b n (quote ())))) (if (%null? hit) t hit)))
           ((SRef n args) (if (%null? args) t (SRef n (map go args))))
-          ((SText ps) (SText (map go ps)))
+          ((SText ps) (texts-joined (map go ps)))
           ((STup items ro) (STup (map go items) ro))
           ((SObj mems index)
            (SObj (mems-map (fn (m) (match m ((SMem n x opt ro) (SMem n (go x) opt ro)))) mems) (if (%null? index) index (match index ((SIdx x ro) (SIdx (go x) ro))))))
@@ -282,7 +282,7 @@
   (if (%null? index) b (match index ((SIdx y _) (infer g names b y (uni (app (map mem-read (mems-in xs)) (if (%null? xi) (quote ()) (match xi ((SIdx x _) (list x)))))))))))
 (define (infer g names binds p a) (-> (Gl NameSet TypeTree ST ST) TypeTree)
   (match p
-    ((SVar n _) (if (nm-has? names n) (bind-more binds n a) binds))
+    ((SVar n x) (if (nm-has? names n) (bind-more binds n (if (ask-fits? g n x a) a ST-NEVER)) binds))
     ((SRef n xs)
      (cond ((not (pair? xs)) binds)
            ((%eq? n (quote Iterable)) (let ((e (ty-elem-of g a))) (if (%null? e) binds (infer g names binds (%car xs) e))))
@@ -291,7 +291,8 @@
      (let* ((fixed (keep (fn (x) (not (match x ((SVar n _) (nm-has? names n)) (else #f)))) ps)) (vars (keep (fn (x) (match x ((SVar n _) (nm-has? names n)) (else #f))) ps))
             (known (uni fixed)) (left (keep (fn (x) (not (sub? g (quote ()) x known))) (parts g a))))
        (fold (fn (v b) (infer g names b v (uni left))) (fold (fn (f b) (infer g names b f a)) binds fixed) vars)))
-    ((STup ps _) (fold (fn (x b) (match (st-open g x) ((STup xs _) (if (%eq (len xs) (len ps)) (infer-all g names b ps xs) b)) (else b))) binds (parts g a)))
+    ((SText ps) (fold (fn (x b) (infer-texts g names b ps x)) binds (parts g a)))
+    ((STup ps _) (fold (fn (x b) (match (st-open g x) ((STup xs _) (infer-items g names b ps xs)) (else b))) binds (parts g a)))
     ((SFun _ ps ret pred)
      (match (as-fun g a)
        ((SFun _ qs r2 pred2)

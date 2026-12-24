@@ -31,6 +31,7 @@
        (begin
          (open-mems env self)
          (setter-fits env c in)
+         (blocks-last env ms)
          (once-each env (own-names (class-type env c)) (quote ()))
          (each (fn (m) (own-fits env m up)) (mems-in own))
          (each (fn (t) (begin (st-must env self (st-ty env t)) 0)) says)
@@ -56,7 +57,12 @@
            (else (match (if (%null? v) (Null) v)
              ((FuncExpr _ ps body gen async _ _) (begin (st-fun (if (%eq st 1) (no-this env) (with-this env self up)) ps body 0 (odd-of gen async) (quote ())) 0))
              (else 0)))))
-    (else (st-refuse env "a static block is not checked yet"))))
+    ((StaticBlock _ _ body _ _) (begin (block-proved (no-this (with-give env (NoGive))) body) 0))))
+(define (blocks-last env ms) (-> (SEnv (seq MemberDef)) int)
+  (fold (fn (m seen)
+    (match m
+      ((StaticBlock _ _ _ _ _) 1)
+      ((MemberDef kind _ _ st _) (if (if (%eq seen 1) (if (str-is? kind (quote field)) (%eq st 1) #f) #f) (st-refuse env "a static block could read the static field below it: put the field first") seen)))) 0 ms))
 (define (static-checked env m) (-> (SEnv MemberDef) int)
   (match m
     ((MemberDef _ key v _ _)

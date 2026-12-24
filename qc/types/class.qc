@@ -39,7 +39,7 @@
   (match c
     ((SClass name _ _ ms tps _ _)
      (TObj (app (if (pair? (unmade env c)) (quote ()) (list (TMem (quote new) "" (TFn tps (ctor-items env c) (TName name (map (fn (p) (TName (tparam-name p) (quote ()))) tps)) 0) 0 0)))
-                  (concat-map (fn (m) (match m ((MemberDef _ _ _ st _) (if (%eq st 1) (member-stated env c m) (quote ()))) (else (st-refuse env "a static block is not checked yet")))) ms))))))
+                  (concat-map (fn (m) (match m ((MemberDef _ _ _ st _) (if (%eq st 1) (member-stated env c m) (quote ()))) (else (quote ())))) ms))))))
 (define (member-stated env c m) (-> (SEnv SClass MemberDef) (seq TMem))
   (match m
     ((MemberDef kind key v st kk)
