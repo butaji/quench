@@ -206,7 +206,7 @@ N.main = (app) => {
   delete globalThis[HOOK];
   const list = (f) => N.dec(N.slurp('/proc/self/' + f, N.page())).split('\0').slice(0, -1), has = (f) => N.sys('access', f, C.X_OK) === 0;
   N.t0 = N.now(); N.binding('performance'); N.milestones.fill(N.t0 * 1e6); N.milestones[0] = Date.now() * 1e3; const env = {}; for (const e of list('environ')) { const i = e.indexOf('=', 1); env[e.slice(0, i)] = e.slice(i + 1); } N.env = env;
-  let [me, ...args] = list('cmdline'); if (dev) args.shift(); N.app = app;
+  let [me, ...args] = H.args(); if (dev || app) args.shift(); N.app = app;
   const given = { ...env };
   for (let i = 0, f; !app && args[i]?.[0] === '-'; i++) if (f = /^--env-file(-if-exists)?(?:=(.*))?$/s.exec(args[i])) { const p = f[2] ?? args[++i]; try { N.binding('process_methods').loadEnvFile(p, given); } catch { const b = N.enc(`${me}: ${p}: not found${f[1] ? '. Continuing without it.' : ''}\n`); N.sys('write', 2, b, b.length); if (!f[1]) N.exit(9); } }
   N.argv0 = me; options(words(env.NODE_OPTIONS)); const rest = app ? args : options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;

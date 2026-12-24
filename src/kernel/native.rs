@@ -6,7 +6,7 @@ use std::cell::Cell;
 use super::image::{Projection, Span};
 use super::mem::{layout, Fault, Mem, W};
 use super::{items, show, write};
-use crate::clif::pages::{self, PAGE};
+use crate::clif::{pages::{self, PAGE}, uses};
 #[cfg(feature = "printer")]
 use crate::clif::{code, print};
 
@@ -19,6 +19,8 @@ thread_local! {
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
     static HOST: Cell<u64> = const { Cell::new(0) };
+    /// The words of its packed heap that a first run used, for the packer of the image that this thread makes.
+    static USED: Cell<Vec<u8>> = const { Cell::new(Vec::new()) };
 }
 
 pub fn bind(m: *const Mem, apply1: usize) -> (*const Mem, usize) { (MEM.replace(m), APPLY1.replace(apply1)) }
@@ -176,7 +178,7 @@ impl Placed {
 
 /// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address and its code into ARENA.
 #[cfg(feature = "printer")]
-fn place(m: &Mem, low: &Lowered, arena: &mut pages::Arena, keep: Option<std::path::PathBuf>, mapped: bool) -> Result<Placed, String> {
+fn place(m: &Mem, low: &Lowered, arena: &mut pages::Arena, keep: Option<std::path::PathBuf>, mapped: bool, order: &[String]) -> Result<Placed, String> {
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     let mut seen = std::collections::HashMap::new();
     for (i, &v) in low.data.iter().enumerate() {
@@ -187,7 +189,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut pages::Arena, keep: Option<std::pat
     for w in m.texts(table.payload()) { super::ops::hash(m, w); }
     let mut module = code::Unit::new([print::isa("false")?, print::isa("true")?], SHIMS.map(|(n, f)| (n, f as usize)), keep, mapped);
     let mut printed = print::print(low.unit, &mut module)?;
-    let linked = module.link(arena, &low.syms)?;
+    let linked = module.link(arena, &low.syms, order)?;
     printed.sort_by_key(|f| linked.addr(f.1));
     let placed = Placed { printed, linked };
     for (i, name) in &low.codes {
@@ -202,7 +204,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut pages::Arena, keep: Option<std::pat
 pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     let low = decode(lowered)?;
     let mut arena = pages::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY).map_err(|e| e.to_string())?;
-    let placed = place(m, &low, &mut arena, None, false)?;
+    let placed = place(m, &low, &mut arena, None, false, &[])?;
     CODE_NEXT.set(arena.seal().map_err(|e| e.to_string())?);
     placed.addr("main").map(enter)
 }
@@ -211,7 +213,7 @@ pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
 #[cfg(not(feature = "printer"))]
 pub fn emit(_: &Mem, _: W) -> Result<W, String> { Err("this runtime has no printer".into()) }
 #[cfg(not(feature = "printer"))]
-pub fn image(_: &[u8], _: W, _: W) -> Result<(Vec<u8>, String, String), String> { Err("this runtime has no printer".into()) }
+pub fn image(_: &[u8], _: W, _: W, _: Option<String>) -> Result<(Vec<u8>, String, String), String> { Err("this runtime has no printer".into()) }
 
 /// An image file. Each part starts on a page boundary, so the loader maps it from the file.
 fn file(head: [u64; 10], code: &[u8], made: [(u64, usize); 3]) -> Vec<u8> {
@@ -227,60 +229,120 @@ fn file(head: [u64; 10], code: &[u8], made: [(u64, usize); 3]) -> Vec<u8> {
 
 /// BY lowers SRC, as `lower_for` takes it. WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` or `typed` for a runtime that programs link to, whose image holds what its definitions made, or (IMPORTS CODE STATICS KEY TEXTS) for a program linked to a runtime, whose texts it uses as its own.
 #[cfg(feature = "printer")]
-pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), String> {
+pub fn image(src: &[u8], world: W, by: W, first: Option<String>) -> Result<(Vec<u8>, String, String), String> {
     let host = super::name(world) == Some("host");
     let base = if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
-    let m = Mem::at(base + STATICS_AFTER);
-    let (imports, code_base, key) = match items(world).into_iter().map(|w| (w, super::int(w))).collect::<Vec<_>>()[..] {
-        [(imports, _), (_, Some(code)), (_, Some(statics)), (_, Some(key)), (texts, _)] => { for t in items(texts) { if let Some(at) = super::int(super::car(super::cdr(t))) { m.keep_str(show(super::car(t)).as_bytes(), W::ptr(at as u64)) } } m.static_from(statics as u64); (imports, code as u64, key as u64) }
-        _ if host => (W::NIL, base, 0),
-        _ => (world, base, 0),
+    let memory = || {
+        let m = Mem::at(base + STATICS_AFTER);
+        let place = match items(world).into_iter().map(|w| (w, super::int(w))).collect::<Vec<_>>()[..] {
+            [(imports, _), (_, Some(code)), (_, Some(statics)), (_, Some(key)), (texts, _)] => { for t in items(texts) { if let Some(at) = super::int(super::car(super::cdr(t))) { m.keep_str(show(super::car(t)).as_bytes(), W::ptr(at as u64)) } } m.static_from(statics as u64); (imports, code as u64, key as u64) }
+            _ if host => (W::NIL, base, 0),
+            _ => (world, base, 0),
+        };
+        (m, place)
     };
-    let at = m.static_next();
-    let (_scratch, low) = lower_for(src, m.state_addr(), at, imports, by)?;
-    let (mut map, mut rows) = (String::new(), Vec::new());
-    let code = crate::clif::image::emit(code_base as usize, |arena| {
-        let placed = place(&m, &low, arena, std::env::current_exe().ok().filter(|exe| (code_base == base || imports != W::NIL) && exe.ends_with("qx")).map(|exe| exe.with_file_name("qx-fn")), true)?;
-        let linked = &placed.linked;
-        map = placed.printed.iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
-        rows = low.exports.iter().map(|&row| {
-            let row = items(row);
-            let addr = |s: String| low.syms.get(&s).ok_or_else(|| format!("clif: no address for {s}"));
-            let label = show(row[2]);
-            let mut texts: Vec<String> = row.iter().map(|&w| write(w)).collect();
-            match show(row[1]).as_str() {
-                "fn" => texts.insert(2, format!("({} {})", addr(format!("fobj:{label}"))?, placed.addr(&label)?)),
-                "helper" => texts.insert(2, placed.addr(&label)?.to_string()),
-                "value" | "pair" => texts.insert(2, addr(format!("g:{label}"))?.to_string()),
-                _ => {}
-            }
-            Ok(format!("({})", texts.join(" ")))
-        }).collect::<Result<Vec<String>, String>>()?;
-        Ok([placed.addr("main")?, placed.addr("kq.apply1")?])
-    })?;
-    let texts = m.texts(at).into_iter().map(|w| format!("({} {})", super::write_text(super::mem::str_bytes(w)), w.payload())).collect::<Vec<_>>().join(" ");
-    let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
-    let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
-    let head = |made: [(u64, usize); 3], start: u64| [at, code.len() as u64, made[0].1 as u64, OPS_FINGERPRINT, code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start];
-    let mut out = file(head(made, 0), &code, made);
-    let end = |n: u64| n.next_multiple_of(PAGE as u64) as i64;
-    let links = if rows.is_empty() { String::new() } else { format!("(({}) {} {} {} ({texts}))", rows.join(" "), end(code_base + code.len() as u64), end(m.static_next()), key as i64) };
+    let (m, (imports, code_base, key)) = memory();
+    let (at, state) = (m.static_next(), m.state_addr());
     drop(m);
-    if super::name(world).is_some() && !host {
-        let path = std::env::temp_dir().join(format!("qx-ready-{}-{:?}.img", std::process::id(), std::thread::current().id()));
-        std::fs::write(&path, &out).map_err(|e| e.to_string())?;
-        let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
-        let _ = std::fs::remove_file(&path);
-        let Done(start, m, _code) = ready?;
+    let (_scratch, low) = lower_for(src, state, at, imports, by)?;
+    // The image before anything ran, with the functions of ORDER first.
+    let printed = |order: &[String]| -> Result<Bare, String> {
+        let (m, _) = memory();
+        let (mut map, mut rows, mut fns) = (String::new(), Vec::new(), Vec::new());
+        let code = crate::clif::image::emit(code_base as usize, |arena| {
+            let placed = place(&m, &low, arena, std::env::current_exe().ok().filter(|exe| (code_base == base || imports != W::NIL) && exe.ends_with("qx")).map(|exe| exe.with_file_name("qx-fn")), true, order)?;
+            let linked = &placed.linked;
+            fns = placed.printed.iter().map(|(n, f, _)| (linked.addr(*f), n.clone())).collect();
+            map = placed.printed.iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
+            rows = low.exports.iter().map(|&row| {
+                let row = items(row);
+                let addr = |s: String| low.syms.get(&s).ok_or_else(|| format!("clif: no address for {s}"));
+                let label = show(row[2]);
+                let mut texts: Vec<String> = row.iter().map(|&w| write(w)).collect();
+                match show(row[1]).as_str() {
+                    "fn" => texts.insert(2, format!("({} {})", addr(format!("fobj:{label}"))?, placed.addr(&label)?)),
+                    "helper" => texts.insert(2, placed.addr(&label)?.to_string()),
+                    "value" | "pair" => texts.insert(2, addr(format!("g:{label}"))?.to_string()),
+                    _ => {}
+                }
+                Ok(format!("({})", texts.join(" ")))
+            }).collect::<Result<Vec<String>, String>>()?;
+            Ok([placed.addr("main")?, placed.addr("kq.apply1")?])
+        })?;
+        let texts = m.texts(at).into_iter().map(|w| format!("({} {})", super::write_text(super::mem::str_bytes(w)), w.payload())).collect::<Vec<_>>().join(" ");
+        let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
+        let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
+        let end = |n: u64| n.next_multiple_of(PAGE as u64) as i64;
+        let links = if rows.is_empty() { String::new() } else { format!("(({}) {} {} {} ({texts}))", rows.join(" "), end(code_base + code.len() as u64), end(m.static_next()), key as i64) };
+        let file = file(head_of(at, &code, code_base, key, made, 0), &code, made);
+        Ok(Bare { file, code, key, fns, map, links })
+    };
+    let bare = printed(&[])?;
+    if host || super::name(world).is_none() { return Ok((bare.file, bare.map, bare.links)) }
+    let path = std::env::temp_dir().join(format!("qx-ready-{}-{:?}.img", std::process::id(), std::thread::current().id()));
+    // What BARE makes before a program starts, packed with the words that are USED first.
+    let started = |bare: &Bare, used: Vec<u8>| -> Result<Vec<u8>, String> {
+        std::fs::write(&path, &bare.file).map_err(|e| e.to_string())?;
+        let Done(start, m, _code) = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || { USED.set(used); run_here(span, |w| w.0) }))?;
         // The log of changed old objects is not in the file, so a program's first collection visits everything.
         m.set_st(super::mem::S_MINORS, W::uint(0));
         // Nothing runs here, so no root is held: the state still has the top of the deepest call that allocated last.
         m.set_st(super::mem::S_REGS_TOP, W::uint(m.st(super::mem::S_REGS_LO).payload() + 8));
         m.set_st(super::mem::S_START, W::uint(m.st(super::mem::S_CURSOR).payload().next_multiple_of(1 << super::mem::LINE_SHIFT)));
         let made = m.made();
-        out = file(head(made, start), &code, made);
-    }
-    Ok((out, map, links))
+        Ok(file(head_of(at, &bare.code, code_base, bare.key, made, start), &bare.code, made))
+    };
+    let made = started(&bare, Vec::new()).and_then(|whole| match first {
+        Some(first) if uses::NOTES > 0 => {
+            std::fs::write(&path, &whole).map_err(|e| e.to_string())?;
+            let (used, called) = used_by(&path.to_string_lossy(), first, &bare.fns)?;
+            let near = printed(&called)?;
+            Ok((started(&near, used)?, near))
+        }
+        _ => Ok((whole, bare)),
+    });
+    let _ = std::fs::remove_file(&path);
+    made.map(|(out, bare)| (out, bare.map, bare.links))
+}
+
+/// An image before anything ran, and where its functions are.
+#[cfg(feature = "printer")]
+struct Bare { file: Vec<u8>, code: Vec<u8>, key: u64, fns: Vec<(usize, String)>, map: String, links: String }
+
+#[cfg(feature = "printer")]
+fn head_of(table: u64, code: &[u8], code_base: u64, key: u64, made: [(u64, usize); 3], start: u64) -> [u64; 10] {
+    [table, code.len() as u64, made[0].1 as u64, OPS_FINGERPRINT, code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start]
+}
+
+/// What the image at PATH uses to run the program FIRST: the words of its heap, a bit for each, and those of its functions FNS that are called, in the order they start.
+/// The run is a process of its own and what it says is dropped.
+#[cfg(feature = "printer")]
+fn used_by(path: &str, first: String, fns: &[(usize, String)]) -> Result<(Vec<u8>, Vec<String>), String> {
+    let span = Span::whole(path)?;
+    let len = (head(&span)?[8] as usize).div_ceil(64);
+    let last = || std::io::Error::last_os_error().to_string();
+    let notes = unsafe { libc::mmap(std::ptr::null_mut(), uses::NOTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED | libc::MAP_ANONYMOUS, -1, 0) };
+    if notes == libc::MAP_FAILED || len > uses::CALLS { return Err(last()) }
+    let none = std::fs::File::options().write(true).open("/dev/null").map_err(|e| e.to_string())?;
+    let mut entries: Vec<usize> = fns.iter().map(|f| f.0).collect();
+    entries.sort_unstable();
+    entries.dedup();
+    let mut status = 0;
+    match unsafe { libc::fork() } {
+        -1 => return Err(last()),
+        0 => unsafe {
+            for fd in [1, 2] { libc::dup2(std::os::fd::AsRawFd::as_raw_fd(&none), fd); }
+            uses::note_at(notes as usize, entries);
+            let ran = run_alone(span, vec!["quench".into(), "--no-jit".into(), first], |w| Ok(show(w)));
+            libc::_exit(ran.is_err().into())
+        },
+        run => unsafe { libc::waitpid(run, &mut status, 0) },
+    };
+    let used = bytes_of((notes as u64, len)).to_vec();
+    let named: std::collections::HashMap<usize, &String> = fns.iter().map(|(at, n)| (*at, n)).collect();
+    let called = unsafe { std::slice::from_raw_parts((notes as usize + uses::CALLS) as *const usize, fns.len()) }.iter().filter_map(|at| named.get(at).map(|n| (*n).clone())).collect();
+    unsafe { libc::munmap(notes, uses::NOTES) };
+    if status == 0 { Ok((used, called)) } else { Err(format!("the first run ended with {status}")) }
 }
 
 fn bytes_of((at, n): (u64, usize)) -> &'static [u8] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(at as *const u8, n) } } }
@@ -404,6 +466,12 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     let code = map_in(&span, &head, Some(&mut m), 0)?;
     APPLY1.set(code.entry(1));
     MEM.set(&m);
+    m.used(&USED.take());
+    let [_, (heap, _), _] = m.made();
+    if uses::noting() {
+        seg_guard();
+        uses::watch(heap as usize, (head[8] as usize).next_multiple_of(PAGE), (head[5] as usize, head[2] as usize), seg_overflow);
+    }
     let w = finish(match START.get() { 0 => enter(code.entry(0)), start => W(start) });
     MEM.set(std::ptr::null());
     Ok(Done(w, m, code))

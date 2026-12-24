@@ -225,6 +225,11 @@ impl Mem {
         [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(S_LINES), ((end - at(S_HEAP_LO)) >> LINE_SHIFT) as usize)]
     }
 
+    /// Tells the packer (heap-packed in qc/kernel/heap.qc) which words of the image, as it packs one that nothing was told of, a first run used.
+    pub fn used(&self, words: &[u8]) {
+        if !words.is_empty() { unsafe { std::ptr::copy_nonoverlapping(words.as_ptr(), (self.maps[4].0 as u64 + layout("PACK-USED")) as *mut u8, words.len()) } }
+    }
+
     /// Maps what `made` gave, as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end.
     pub fn map_made(&self, file: &std::fs::File, mut at: u64, lens: [usize; 3]) -> Result<(), String> {
         let (lo, end) = self.heap();

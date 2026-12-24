@@ -2,6 +2,7 @@ use std::cell::RefCell;
 
 use super::mem::{self, Fault, K_PAIR, Mem, W};
 use super::{items, show as text, write};
+use crate::clif::uses;
 
 thread_local! {
     static ARGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -55,10 +56,10 @@ pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
         "bc" => super::run_source(term.as_bytes(), write),
         "forms" => data().and_then(|(t, _s)| match t[..] { [p, by] => super::native::lower(write(p).as_bytes(), by).map(|t| quoted(&t)), _ => Err("%sys-eval forms: TERM is (PROGRAM BY)".into()) }),
         "image" => data().and_then(|(t, _s)| match t[..] {
-            [out, p, world, by] => super::native::image(write(p).as_bytes(), world, by)
+            [out, p, world, by, ref first @ ..] => super::native::image(write(p).as_bytes(), world, by, first.first().map(|&f| text(f)))
                 .and_then(|made| [("", made.0), (".map", made.1.into_bytes()), (".links", made.2.into_bytes())].iter().filter(|f| !f.1.is_empty()).try_for_each(|(end, b)| std::fs::write(text(out) + end, b)).map_err(|e| format!("{}: {e}", text(out))))
                 .map(|()| "0".to_string()),
-            _ => Err("%sys-eval image: TERM is (OUT PROGRAM WORLD BY)".into()),
+            _ => Err("%sys-eval image: TERM is (OUT PROGRAM WORLD BY) or (OUT PROGRAM WORLD BY FIRST)".into()),
         }),
         "native" => data().and_then(|(t, _s)| { let argv: Vec<String> = t.into_iter().map(text).collect(); super::native::run_file(&argv.first().cloned().unwrap_or_default(), argv, |w| Ok(write(w))) }),
         t => Err(format!("%sys-eval: no tier {t}")),
@@ -80,7 +81,7 @@ pub fn value(m: &Mem, a: &[W]) -> Result<W, Fault> { Ok(heap_read(m, kept(slot(m
 pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
     use std::io::Write;
     let text = if m.is(a[1], mem::K_STR) { mem::str_bytes(a[1]) } else { &bytes(m, a[1]) };
-    let _ = if m.int(a[0]) == Some(2) { std::io::stderr().write_all(text) } else { std::io::stdout().write_all(text) };
+    let _ = uses::by_system((0..text.len()).step_by(8).map(|i| text.as_ptr() as usize + i), || if m.int(a[0]) == Some(2) { std::io::stderr().write_all(text) } else { std::io::stdout().write_all(text) });
     Ok(W::ZERO)
 }
 
@@ -125,7 +126,7 @@ pub fn call(m: &Mem, a: &[W]) -> Result<W, Fault> {
     m.mk_int(match n {
         -2 => unsafe { start(p as *const libc::c_char, q as *const *mut libc::c_char) },
         -1 | 4096.. if let Some(f) = FOREIGN.get() => unsafe { f(n, v) },
-        _ => match unsafe { libc::syscall(n as libc::c_long, p, q, r, s, t, u) } { -1 => -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)), r => r },
+        _ => match uses::by_system(v.map(|x| x as usize), || unsafe { libc::syscall(n as libc::c_long, p, q, r, s, t, u) }) { -1 => -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)), r => r },
     })
 }
 
