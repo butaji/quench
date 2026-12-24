@@ -62,7 +62,7 @@
           (tops-of fx root)
           (let ((a (ann fx root)))
             (begin (map (fn (l) (ann-copy fx l)) (%load (%load fx IDS) COPIED))
-                   (let ((lams (needed-lams a (%load fx LT)))) (list a (lam-trie lams 0) (app inputs (own-inputs fx)) (%load (%load fx NUMS) EXTERN) pins (known-names lams) (quote ())))))))))
+                   (let* ((all (%load fx LT)) (lams (needed-lams a all)) (one (one-of-each (fn (l) (bit? fx l LIFTED)) a lams all))) (list (%car one) (%cons (lam-trie (cadr one) 0) (lam-trie (caddr one) 0)) (app inputs (own-inputs fx)) (%load (%load fx NUMS) EXTERN) pins (known-names lams) (quote ())))))))))
 (define (unit-name fx u) (if (%eq u 0) (quote root) (let ((n (%load (%load fx NAMEOF) u))) (if (%eq? (%kind n) (quote sym)) n u))))
 (define (mix term division) (spec-with unwatched (bta term (heads division)) division))
 (define (spec-reversed ann division) (lined (spec-owned (cadddr ann) unwatched (fn (st) (spec-rounds st ann division 1)))))

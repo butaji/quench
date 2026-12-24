@@ -34,6 +34,7 @@
     ((residual) (app (CORE) (quote (qc/kernel/residual/))))
     ((heap) (app (CORE) (quote (qc/kernel/heap.qc qc/kernel/clif-ops.qc qc/kernel/heap-tests/))))
     ((mix residual-laws) (OFFLINE-READS))
+    ((compilers) (app (program-reads (quote (x.lua x.js prelude mix printer))) (app (OFFLINE-READS) (quote (tests/js-forms.js tests/coroutine-init.lua qc/qx/prof-cmd.qc qc/qx/link.qc src/)))))
     ((jones) (app (program-reads (quote (x.lua x.js prelude mix printer jones))) (app (READS (quote quench)) (app (OFFLINE-READS) (quote (qc/files.qc qc/kernel/ty qc/kernel/expr.qc qc/kernel/tab.qc qc/kernel/ops.qc qc/qx/work.qc qc/qx/jones.qc qc/qx/check/jones/))))))
     ((ts-types) (app (program-reads (quote (types))) (quote (qc/types/ qc/files.qc tests/types/ bench/next-app/server.ts bench/next-app/lib/))))
     ((slow) (app (CORE) (quote (qc/kernel/slow-tests/))))
