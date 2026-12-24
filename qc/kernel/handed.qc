@@ -58,7 +58,7 @@
         (begin (ha-near h here x) (ha-keys h x (put-int k (hm-or (%load h HA-READ) x (quote ()))))))))
 (define (ha-args h here ps as) (fills h)
   (if (if (pair? ps) (pair? as) #f)
-      (begin (ha-arg h here (%car ps) (%car as)) (if (any? (fn (a) (%eq? a (%car as))) (%cdr as)) (ha-twice h (%car as)) 0) (ha-args h here (%cdr ps) (%cdr as)))
+      (begin (ha-arg h here (%car ps) (%car as)) (if (mem? (%car as) (%cdr as)) (ha-twice h (%car as)) 0) (ha-args h here (%cdr ps) (%cdr as)))
       0))
 (define (ha-twice h a) (fills h) (if (sym? a) (ha-bad h a) 0))
 (define (ha-arg h here p a) (fills h) (if (sym? a) (begin (ha-near h here a) (ha-passed (%load h HA-PASS) a p (ha-tick h)) (%store h HA-LINKS (%cons (%cons a p) (%load h HA-LINKS))) 0) (begin (ha-stick h p) (ha-walk h here a))))
