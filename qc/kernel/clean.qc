@@ -334,8 +334,8 @@
 (define (shape-kinds st s) (if (kind-set? s) s (kind-in st s)))
 (define (known-kinds? k) (case k ((none nil) #f) (else #t)))
 (define (kinds-joined a b)
-  (cond ((%eq? a b) a) ((%eq? a (quote none)) a) ((%eq? b (quote none)) b)
-        (else (let ((ma (kinds-mask a)) (mb (kinds-mask b))) (if (if (%eq ma 0) #t (%eq mb 0)) (quote none) (kinds-named (%or ma mb)))))))
+  (if (%eq? a b) a
+        (let ((ma (kinds-mask a)) (mb (kinds-mask b))) (if (if (%eq ma 0) #t (%eq mb 0)) (quote none) (kinds-named (%or ma mb))))))
 (define (kinds-named m) (if (if (%eq (%and m (%sub m 1)) 0) (not (%eq m (kind-bit "nil"))) #f) (bit-name KIND-NAMES m 1) (%symbytes (list 124 m))))
 (define (kinds-apart? a b) (let ((ma (kinds-mask a)) (mb (kinds-mask b))) (if (if (%eq ma 0) #t (%eq mb 0)) #f (%eq (%and ma mb) 0))))
 (define (pair-op st first? s)
