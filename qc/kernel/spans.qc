@@ -203,7 +203,7 @@
           ((case (%car t) ((%lt %le %eq %eq? %kindeq %flt %fle %feq same?) #t) (else #f)) (sn-compared st s env (%car t) (arg-at (%cdr t) 0) (arg-at (%cdr t) 1)))
           (else (sn-truth (sn-walk st s env t))))))
 (define (sn-null st s env a)
-  (if (if-term? a) (sn-test st s env `(if ,(cadr a) ,(made-op (quote %null?) (list (caddr a))) ,(made-op (quote %null?) (list (cadddr a)))))
+  (if (if-term? a) (sn-test st s env (test-of (cadr a) (made-op (quote %null?) (list (caddr a))) (made-op (quote %null?) (list (cadddr a)))))
       (let ((r (sn-walk st s env a))) (%cons (sn-ways-of (quote %null?) (list (%car r)) (list a) #f) (%cdr r)))))
 (define (sn-compared st s env op m n)
   (let* ((a (sn-walk st s env m)) (b (sn-walk st (%cdr a) env n)) (f (%car a)) (g (%car b)))

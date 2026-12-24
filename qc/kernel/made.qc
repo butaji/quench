@@ -2,7 +2,7 @@
   (%cons x (cond ((sym? x) ANY-FACTS) ((not (pair? x)) (value-facts x)) ((%eq? (%car x) (quote quote)) (value-facts (cadr x))) (else ANY-FACTS))))
 (define (value-term v) (-> (data) rterm)
   (cond ((%eq? (%kind v) (quote int)) v) ((flt? v) (if (plain-float? v) v (made-op (quote %bitsf) (list1 (%fbits v))))) (else `(quote ,v))))
-(define (answer-after v as) (-> (rterm rterms) rterm) (fold (fn (a t) (if (if (pair? a) (%eq? (%car a) (quote quote)) #t) t `(if ,a ,t ,t))) v as))
+(define (answer-after v as) (-> (rterm rterms) rterm) (fold (fn (a t) (if (if (pair? a) (%eq? (%car a) (quote quote)) #t) t (test-of a t t))) v as))
 (define (made-op op as) (-> (sym rterms) rterm)
   (let* ((vs (map atom-value as)) (p (proven op (map (fn (v) (%cdr v)) vs) #f)))
     (if (%eq? (%car p) (quote known)) (answer-after (value-term (%car (%cdr p))) as) (activated op vs p))))

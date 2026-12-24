@@ -150,7 +150,7 @@
 (define (fact-text n) (-> (int) sym) (%sys-text n))
 (define (told-with tag ns) (-> (sym (seq int)) sym) (fold (fn (n t) (%symcat t (%symcat (fact-text n) "."))) tag ns))
 (define (facts-written f) (-> (FactSet) sym)
-  (if (facts-same? f ANY-FACTS) ""
+  (if (if (no-value? f) #t (facts-same? f ANY-FACTS)) ""
       (%symcat (told-with FACT-MARK (list1 (facts-kinds f)))
         (%symcat (if (if (has-kind? f KD-INT) (not (if (%eq (facts-low f) INT-LOW) (%eq (facts-high f) INT-FAR) #f)) #f) (told-with "i" (list (facts-low f) (facts-high f))) "")
                  (if (if (has-kind? f KD-BLOCK) (not (if (%eq (facts-room f) 0) (%eq (facts-most f) INT-FAR) #f)) #f) (told-with "b" (list (facts-room f) (facts-most f))) "")))))
@@ -161,7 +161,7 @@
 (define (told-after x i tag) (-> (sym int int) (or nil (pair int int)))
   (cond ((%lt (%symbyte x i) 0) (quote ()))
         ((%eq (%symbyte x i) tag) (%cons (int-told x (%add i 1)) (int-told x (past-told x i))))
-        (else (told-after x (past-told x (past-told x i)) tag))))
+        ((case (%symbyte x i) ((98 105) #t) (else #f)) (told-after x (past-told x (past-told x i)) tag)) (else (quote ()))))
 (define (facts-named x) (-> (sym) FactSet)
   (let ((at (fact-mark-at x)))
     (if (%lt at 1) ANY-FACTS
