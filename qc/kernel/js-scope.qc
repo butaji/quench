@@ -43,7 +43,7 @@
 (define (global-bound? name rm) (-> (sym Realm) Truth) (if (%null? (global-lex-of name rm)) (js-has (realm-g rm) name) #t))
 (define (ref-unbound-base? b) (if (%null? b) #t (%eq? b (quote global))))
 (data (GlobalSite state) (GlobalSite (entry Entry held-entry)))
-(define NO-GLOBAL (let ((e (%alloc 6))) (begin (%store e 0 (quote none)) (%store e 1 (quote ())) (%store e 2 0) (%store e 3 ENTRY-GONE) (%store e 4 (quote ())) (%store e 5 no-code) e)))
+(define NO-GLOBAL (make-block (quote none) (quote ()) 0 ENTRY-GONE (quote ()) no-code))
 (define (global-site) (-> () GlobalSite) (GlobalSite NO-GLOBAL))
 (define (cx-global name sc rm soft) (-> (sym Scope sym Truth) (-> (Env) JSValue))
   (if (%eq? rm (quote primary))

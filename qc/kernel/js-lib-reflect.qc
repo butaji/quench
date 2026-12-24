@@ -89,7 +89,7 @@
 (define (px-locked? e t) (-> ((or Entry nil) JSObject) (or int bool)) (if (px-nonconf? e) #t (not (is-extensible t))))
 (define (px-has-check e t) (-> ((or Entry nil) JSObject) int)
   (if (%null? e) 0 (if (px-locked? e t) (throw-type (quote proxy-invariant)) 0)))
-(define (px-delete p k) (-> (PxPair JSKey) (or int bool))
+(define (px-delete p k) (-> (PxPair JSKey) bool)
   (let* ((t (px-target p)) (trap (px-trap p (quote deleteProperty))))
     (if (%null? trap) (obj-delete t k)
         (if (truthy? (px-run p trap (list t (key-text k))))
