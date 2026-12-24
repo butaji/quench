@@ -1,6 +1,6 @@
 // node:crypto over the system's OpenSSL 3 (libcrypto.so.3, libssl.so.3), which the dynamic loader opens at the first use: N.ssl calls its C functions by name.
 const build = (N) => {
-  const { H, K } = N, C = N.C, found = {}, at = (f) => found[f] ??= H.call(-1, f);
+  const { H, K } = N, { C, at } = N;
   const load = () => {
     const { RTLD_NOW, RTLD_GLOBAL } = K.constants.os.dlopen;
     for (const so of ['libcrypto.so.3', 'libssl.so.3']) if (!H.call(at('dlopen'), so, RTLD_NOW | RTLD_GLOBAL)) throw Object.assign(new Error(`Cannot load ${so}: node:crypto and node:tls need the system's OpenSSL 3`), { code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' });

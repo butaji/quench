@@ -9,6 +9,8 @@ const K = (await import('./facts.mjs')).default((f) => H.read(f[0] === '/' ? f :
 const SYS = {}, N = { K, H, ids: Object.keys(text), text, nop, privateSymbols: 0, primordials: {} };
 /** The system call NAME: its result, or -errno. Strings go as C strings, typed arrays as pointers, arrays of strings as NULL-ended vectors. */
 N.sys = (name, ...a) => H.call(SYS[name] ??= K.constant('__NR_' + name), ...a);
+/** The address of the C function NAME of a loaded library, 0 for none; a call of it; and the address of a view's first byte. */
+const found = {}; N.at = (name) => found[name] ??= H.call(-1, name); N.c = (name, ...a) => H.call(N.at(name), ...a); N.addr = (view) => N.c('memcpy', view, view, 0);
 N.uv = K.uv;
 /** The constant NAME of the system's or a library's headers: `N.C.O_CLOEXEC`. */
 const C = N.C = new Proxy({}, { get(t, k) { const v = t[k] ??= K.constant(k); if (v === undefined) throw new Error('no header defines ' + String(k)); return v; } });
@@ -64,7 +66,7 @@ N.err = (eno, syscall, path, dest) => {
   Object.assign(e, { errno: eno, code, syscall }); if (path != null) e.path = p(path); if (dest != null) e.dest = p(dest); return e;
 };
 // The event loop. later(f): f runs in the next turn and keeps the process alive. watch(fd, events, f): f(revents) when poll(2) reports the fd.
-const loop = N.loop = { due: 0, timerRef: false, later: [], fds: new Map(), closing: [] };
+const loop = N.loop = { due: 0, jobs: Infinity, timerRef: false, later: [], fds: new Map(), closing: [] };
 /** F in the AsyncLocalStorage values of now; a request's callback also runs under its async hooks, a handle's always in the values of its first watch. */
 const bound = (f, req, home = { frame: N.boot.frame }) => { const g = N.hooked?.(f, req) ?? f; return (...a) => { const was = N.boot.frame; N.boot.frame = home.frame; try { return g(...a); } finally { N.boot.frame = was; } }; }, homes = new WeakMap();
 N.later = (f, req) => { loop.later.push(bound(f, req)); };
@@ -80,7 +82,7 @@ N.drain = () => {
   } catch (e) { N.fatal(e, false); }
 };
 /** Runs the microtasks and tells Node which promises they left rejected; how many. */
-N.micro = () => { const f = N.boot.frame; H.jobs(); N.boot.frame = f; let n = 0; for (const p of H.rejected()) { const [, why, handled] = H.promise(p); if (!handled) { N.onReject(0, p, why); n++; } } return n; };
+N.micro = () => { const f = N.boot.frame, ms = H.jobs(); loop.jobs = ms < 0 ? Infinity : N.now() - N.t0 + ms; N.boot.frame = f; let n = 0; for (const p of H.rejected()) { const [, why, handled] = H.promise(p); if (!handled) { N.onReject(0, p, why); n++; } } return n; };
 N.fatal = (e, fromPromise) => {
   let ok = false, code = 0; try { ok = N.process._fatalException ? N.process._fatalException(e, fromPromise) : false; } catch (e2) { e = e2; code = 7; }
   if (ok) return; N.sys('write', 2, ...((b) => [b, b.length])(N.enc(`Uncaught:\n${N.show(e)}\n`))); N.exit(code || N.process.exitCode || 1);
@@ -94,11 +96,12 @@ N.run = () => {
     if (loop.due && at >= loop.due) { loop.due = 0; N.enter(() => { const next = N.onTimers(at); if (next) { loop.timerRef = next > 0; loop.due = Math.max(1, Math.abs(next)); } }); } // set before the drain, whose jobs may ask for an earlier one
     for (const f of loop.later.splice(0)) N.enter(f);
     const ws = [...loop.fds.values()], idle = !loop.later.length && !loop.closing.length && !N.immediateInfo[0];
-    const wait = !idle || !alive() ? 0 : loop.due ? Math.max(0, loop.due - Math.floor(N.now() - N.t0)) : -1;
+    const next = Math.min(loop.due || Infinity, loop.jobs), wait = !idle || !alive() ? 0 : next < Infinity ? Math.max(0, Math.ceil(next - Math.floor(N.now() - N.t0))) : -1;
     if (ws.length || wait > 0) {
       const p = new Int32Array(ws.length * 2 || 2); ws.forEach((w, i) => { p[2 * i] = w.fd; p[2 * i + 1] = w.events; });
       if (N.sys('poll', p, ws.length, wait) > 0) { N.tick(); ws.forEach((w, i) => { const got = p[2 * i + 1] >> 16; if (got && loop.fds.get(w.fd) === w) N.enter(w.f, got); }); }
     }
+    if (N.now() - N.t0 >= loop.jobs) N.drain(); // a timed Atomics.waitAsync is over
     if (N.immediateInfo[0]) N.enter(N.onImmediate);
     for (const f of loop.closing.splice(0)) N.enter(f);
   }
@@ -119,9 +122,13 @@ N.privateSymbols = lazySymbols(hidden); N.isolateSymbols = lazySymbols(); N.ex =
 const P = N.primordials, std = ['exports', 'require', 'module', 'process', 'internalBinding', 'primordials'];
 const compiled = {}, compile = N.compile = (id) => compiled[id] ??= H.compile('<node>', `function (${(/^internal\/per_context\//.test(id) ? ['exports', 'primordials', 'privateSymbols', 'perIsolateSymbols'] : id === 'internal/bootstrap/realm' ? ['process', 'getLinkedBinding', 'getInternalBinding', 'primordials'] : /^internal\/(main|bootstrap)\//.test(id) ? ['process', 'require', 'internalBinding', 'primordials'] : std)}) {${text[id]}\n}`);
 N.loading = []; const where = N.where = () => N.loading.at(-1) ?? process.argv[1] ?? 'node:internal';
-const site = new Proxy(new (class CallSite {})(), { get: (t, k) => k === 'constructor' ? t[k] : k === Symbol.toPrimitive ? () => String(site.toString()) : typeof k === 'symbol' ? undefined : () => k === 'getFileName' || k === 'getScriptNameOrSourceURL' ? where() : /^get(Line|Column)/.test(k) ? 1 : /^is/.test(k) ? false : k === 'toString' ? `<anonymous> (${where()}:1:1)` : null }); // no frames in Quench: every call site is the CommonJS module being loaded, else the main file
+class CallSite { // no frames in Quench: every call site is the CommonJS module being loaded, else the main file
+  #file = where(); getFileName() { return this.#file; } getScriptNameOrSourceURL() { return this.#file; } toString() { return `<anonymous> (${this.#file}:1:1)`; }
+}
+for (const [v, names] of [[1, 'getLineNumber getColumnNumber getEnclosingLineNumber getEnclosingColumnNumber'], [0, 'getPosition'], [null, 'getFunctionName getMethodName getTypeName getPromiseIndex'], [undefined, 'getThis getFunction getEvalOrigin'], ['', 'getScriptHash'], [false, 'isAsync isConstructor isEval isNative isPromiseAll isToplevel']])
+  for (const k of names.split(' ')) Object.defineProperty(CallSite.prototype, k, { __proto__: null, value: { [k]() { return v; } }[k], writable: true, configurable: true });
 Error.stackTraceLimit = 10;
-Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace; let s = typeof prep === 'function' ? prep(o, Array(Math.min(prep.name === 'ErrorPrepareStackTrace' ? 2 : 10, Error.stackTraceLimit)).fill(site)) : undefined; Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= `${o.name ?? 'Error'}${o.message ? ': ' + o.message : ''}\n    at ${site}`, set: (v) => { s = v; }, configurable: true, enumerable: false }); };
+Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace, site = new CallSite(); let s = typeof prep === 'function' ? prep(o, Array(Math.min(prep.name === 'ErrorPrepareStackTrace' ? 2 : 10, Error.stackTraceLimit)).fill(site)) : undefined; Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= `${o.name ?? 'Error'}${o.message ? ': ' + o.message : ''}\n    at ${site}`, set: (v) => { s = v; }, configurable: true, enumerable: false }); };
 { const { get, set } = Object.getOwnPropertyDescriptor(Error.prototype, 'stack'); Object.defineProperty(Error.prototype, 'stack', { get() { if (get.call(this) === undefined || !Object.isExtensible(this)) return get.call(this); Error.captureStackTrace(this); return this.stack; }, set, configurable: true, enumerable: false }); }
 for (const g of ['console', 'performance', 'print', 'require']) delete globalThis[g];
 Object.defineProperty(globalThis, 'WebAssembly', { __proto__: null, value: (await import('./wasm.mjs')).default, writable: true, configurable: true });

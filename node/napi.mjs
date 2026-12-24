@@ -18,7 +18,7 @@ const library = (names, code) => {
   return b;
 };
 const build = (N) => {
-  const { H, K } = N, C = N.C, { Buffer } = N.require('buffer'), found = {}, c = (f, ...a) => H.call(found[f] ??= H.call(-1, f), ...a), addr = (view) => c('memcpy', view, view, 0);
+  const { H, K } = N, { C, c, addr } = N, { Buffer } = N.require('buffer');
   class Status { constructor(n) { this.n = n; } }
   const bad = (n) => { throw new Status(n); }, must = (ok, n = 1) => { if (!ok) bad(n); }, isObject = (v) => (typeof v === 'object' && v !== null) || typeof v === 'function', object = (v) => { must(isObject(v), 2); return v; }, func = (v) => { must(typeof v === 'function', 1); return v; };
   // Memory: words as numbers, bytes copied in and out.
@@ -162,7 +162,8 @@ const build = (N) => {
   };
   const bare = { napi_module_register: () => { registered = int(1); return 0; }, node_module_register: () => { foreign = true; return 0; }, napi_remove_async_cleanup_hook: () => { const n = int(1), i = hooks.findIndex((h) => h.async === n); if (i >= 0) hooks.splice(i, 1); T.delete(n); return 0; }, napi_fatal_error: () => { const [p, n, q, m] = [1, 2, 3, 4].map(int), s = `FATAL ERROR: ${p ? text(p, n) : ''} ${q ? text(q, m) : ''}\n`; N.sys('write', 2, s, H.size(s)); N.process.abort(); } };
   let loaded; const load = () => {
-    if (loaded) return; found.dlerror = H.call(-1, 'dlerror'); const list = Object.entries(K.napi).filter(([n]) => !PARTS[n] && !bare[n]), run = [...list.map(entry), ...Object.values(bare)], code = Uint8Array.fromBase64(CODE), v = new DataView(code.buffer);
+    if (loaded) return; N.at('dlerror'); // looked up now: a lookup clears the error it tells
+    const list = Object.entries(K.napi).filter(([n]) => !PARTS[n] && !bare[n]), run = [...list.map(entry), ...Object.values(bare)], code = Uint8Array.fromBase64(CODE), v = new DataView(code.buffer);
     const [apply, at, held] = H.entry(() => { A[0] = run[A[0]](); }), far = (o, x) => v.setBigUint64(o, BigInt(x), true); far(2, addr(A)); far(94, addr(A)); far(66, at); far(78, apply);
     const so = library([...list.map(([n]) => n), ...Object.keys(bare)], code), fd = N.sys('memfd_create', 'napi', 1); N.sys('write', fd, so, so.length);
     if (!c('dlopen', `/proc/self/fd/${fd}`, C.RTLD_NOW | C.RTLD_GLOBAL)) throw refused(); N.sys('close', fd); loaded = [held, A];
