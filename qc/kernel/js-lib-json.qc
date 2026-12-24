@@ -102,7 +102,7 @@
       (throw-syntax (quote invalid-source))))
 (define (jp-set-member rm s name v meta vend o ks rec)
   (let* ((e (jp-ws s vend)) (c (%symbyte s e)) (key (to-key name)) (ks2 (jp-kid rec key v meta ks)))
-    (begin (def-data o key v 7)
+    (begin (member-add o key v)
            (if (%eq? c 44) (jp-member rm s (%add e 1) o ks2 rec)
                (if (%eq? c 125) (JMembers ks2 (%add e 1)) (throw-syntax (quote invalid-source)))))))
 
