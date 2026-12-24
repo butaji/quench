@@ -4,7 +4,7 @@
   </a>
 </p>
 
-<h3 align="center">JavaScript and Lua from one definition each, written in QuenchCode.</h3>
+<h3 align="center">JavaScript, Lua and WebAssembly from one definition each, written in QuenchCode.</h3>
 
 <p align="center">
   <a href="https://quench.run">Website</a> ·
@@ -14,7 +14,7 @@
 
 ---
 
-Quench runs JavaScript and Lua from definitions written in **QuenchCode (QC)**, a small pure functional Lisp on a small kernel. Each language is an interpreter in QC. One offline partial evaluator, `mix`, turns those interpreters into compiled code for every language:
+Quench runs JavaScript, Lua and WebAssembly from definitions written in **QuenchCode (QC)**, a small pure functional Lisp on a small kernel. Each language is an interpreter in QC. One offline partial evaluator, `mix`, turns those interpreters into compiled code for every language:
 
 - **P1:** `mix(interpreter, program)` is the program compiled.
 - **P2:** `mix(mix, interpreter)` is a compiler.
@@ -67,6 +67,7 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 | --- | --- |
 | Lua | In the `quench` binary. 86 of 86 files of `tests/lua` pass |
 | JavaScript | Parsed by a QC grammar. In the `quench` binary. 54,111 of 54,111 files of test262 pass |
+| WebAssembly | In the `quench` binary: the number, memory, table and control instructions, sign extension, saturating cuts, `memory.copy` and `memory.fill`, results of any count. Imports: `fd_write` and `proc_exit` of WASI, no memory, table or global imports, no SIMD, no reference types. `tests/wasm` gives Node's results, interpreted and specialized |
 | Node.js | Run `quench` under the name `node`. Node v22.24.0's own `lib/*.js` (`tests/node`), unchanged, on the bindings in [`node/`](node): about 3,300 lines. No TLS, RSA/EC keys, HTTP/2 or native addons; a `Worker` is a process, so it shares no memory |
 | `quench` (Lua) | 10.3 MB as `qx build` writes it (5.2 MB stripped) (commit 06511c8b83); 0.19M instructions and 2.9 MB peak memory to start an empty script (commit 370e9d483a) |
 | Speed | Lua on 13 AWFY programs, JIT on: 0.37 to 1.70 times the CPU time of `lua5.4`, geometric mean 0.83; best storage, queens and list, worst deltablue, cd and json. CPU of the program itself: the compiler beside it is not counted (best of 3 runs, commit ab2a49cad0) |
@@ -103,6 +104,7 @@ git submodule update --init tests/node        # Node's sources, for its lib/ and
 target/release/qx build                       # writes target/quench
 target/quench app.lua
 target/quench app.js                         # or app.ts, app.mts
+target/quench app.wasm sum 1 2               # an exported function and its arguments; without a name, _start or main
 ln -s quench target/node && target/node app.js   # the Node API and npm packages
 target/quench aot app.lua app                 # one standalone binary; needs only quench, not this repository
 target/quench aot app.ts app                  # .js, .mjs, .ts, .mts; the modules it imports are linked into the one program
@@ -125,6 +127,8 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 | `qx parse LANG FILE` | Parse QC, Lua or JavaScript with the QC grammars |
 | `qx show count [FILE]` | Count untyped places in every program, or in one. One unit is one operand of one operation in one function whose type is not proven; `qx show types FILE` lists them. `misfits` are stores and arguments outside their declared type. `live-functions` get and return values; when that number falls, a lower place count is not real |
 | `qx show call-costs FILE` | Inspect the binding-time analysis of JS or Lua before specialization. Each named entry shows its cached size, whole-call mark and parameter classes. See `whole-mark`, `kept-call?` and `ann-param` for the encoding. These are compiler estimates, not measured instruction counts. |
+| `qx show reasons FILE` | Group the remaining operations by reason and list each one that lacks evidence. |
+| `qx show jones-checked FILE` | Return the Jones cost tuple and the number of unexplained operations in the same residual. The QC, Lua and JS Jones checks require zero unexplained operations for every fixture, including the empty program, before baseline subtraction. |
 | `qx show jones-places FILE` | List the type checker findings for generated JS or Lua functions counted by the second field of `qx show jones FILE`. P1 includes the runtime bindings from the language entry point. An unbound operand in a generated function fails the Jones measurement before baseline subtraction. |
 | `qx check jones-lua` / `qx check jones-js` | Require zero residual syntax and zero untyped places in each fixture, including the empty program and paired QC reference. Separately report positive differences in syntax, untyped places, work and conditionals after subtracting both baselines. Use `qx check jones-speed` for executed instruction budgets. |
 | `qx check jones-proof` | Prove typed Jones optimality of each fixture in QC, Lua and JS, or say what the residual keeps. Needs the `lean` of `proof/lean-toolchain` on `PATH`, so it is not part of the push check. The certificates stay in `target/jones-proof/`. |
@@ -135,7 +139,7 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 
 | Path | What it is |
 | ---- | ---------- |
-| [`qc/kernel/`](qc/kernel) | The QC kernel: expander, `mix` (`bta.qc`, `spec.qc`, `clean.qc`), analysis (`facts.qc`, `slow.qc`), printer (`qs.qc`), heap, the shared JS and Lua core (`lang.qc`), the languages, grammars in `syntax/` |
+| [`qc/kernel/`](qc/kernel) | The QC kernel: expander, `mix` (`bta.qc`, `spec.qc`, `clean.qc`), analysis (`facts.qc`, `slow.qc`), printer (`qs.qc`), heap, the core every language shares (`lang.qc`, `frame.qc`, `bytes.qc`), JS and Lua objects (`objects.qc`), the languages, grammars in `syntax/` |
 | [`qc/qx/`](qc/qx) | `qx` in QC: driver, build, checks, limits |
 | [`proof/`](proof) | The Lean theory of typed Jones optimality and the certificate writer |
 | [`node/`](node) | What Node's C++ gives to its JavaScript, in plain JS over one system call: files, sockets, processes, parsers, codecs, hashes. `facts.mjs` reads every number, name and option from Node's sources and the system's headers |
