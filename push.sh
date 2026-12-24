@@ -99,7 +99,8 @@ join_limits() {
     <(git show "$(git merge-base "$1" "$TESTED"):${WRITTEN[0]}" | rows) <(git show "$1:${WRITTEN[0]}" | rows) <(git show "$TESTED:${WRITTEN[0]}" | rows) > "${WRITTEN[0]}"
 }
 # The type file is a list of groups of forms: a form that one side deleted goes, one that a side added stays.
-# A name that got a different new form on each side is a real conflict.
+# A union type that both sides changed is joined member by member; any other name that got a different new form on each
+# side is a real conflict.
 SHAPES=qc/shapes.qc
 # One line per form: its group, a tab, the form.
 forms() {
@@ -113,8 +114,20 @@ merge_shapes() {
   forms 1 > "$d/base"; forms 2 > "$d/ours"; forms 3 > "$d/theirs"
   awk -F'\t' 'function put(g, f) { if (!(g in group)) { group[g]; order[++n]=g } if (col[g]+length(f) > 200) { text[g]=text[g] "\n"; col[g]=0 } text[g]=text[g] " " f; col[g]+=length(f)+1 }
        function name(f,  w) { split(f, w, " "); return $1 "\t" w[1] " " w[2] }
-       FILENAME==ARGV[1] { b[$0]; next } FILENAME==ARGV[2] { o[$0]; if (!($0 in b)) mine[name($2)]; next }
-       FILENAME==ARGV[3] { if (($0 in b) && !($0 in o)) { t[$0]; next } if (!($0 in b) && !($0 in o) && (name($2) in mine)) { print "push: changed on both sides: " name($2) > "/dev/stderr"; bad=1 } if (!($0 in t)) { t[$0]; put($1, $2) } next }
+       function members(f, m,  i, c, d, at, n) { for (i=1;i<=length(f);i++) { c=substr(f,i,1); if (c=="(") d++
+           if (d==2 && at=="" && substr(f,i,4)=="(or ") { at=i+4; i+=3; continue }
+           if (at!="" && ((c==" " && d==2) || (c==")" && d==2))) { if (i>at) m[++n]=substr(f,at,i-at); at=i+1 }
+           if (c==")") d-- } return n }
+       function union(old, ours, theirs,  A, B, C, na, nb, nc, i, was, us, out) {
+         na=members(old,A); nb=members(ours,B); nc=members(theirs,C); if (!na || !nb || !nc) return ""
+         for (i=1;i<=na;i++) was[A[i]]; for (i=1;i<=nb;i++) us[B[i]]; out=substr(theirs,1,index(theirs,"(or ")+2)
+         for (i=1;i<=nc;i++) if (!(C[i] in was) || (C[i] in us)) { out=out " " C[i]; delete us[C[i]] }
+         for (i=1;i<=nb;i++) if ((B[i] in us) && !(B[i] in was)) out=out " " B[i]
+         return out "))" }
+       FILENAME==ARGV[1] { b[$0]; old[name($2)]=$2; next } FILENAME==ARGV[2] { o[$0]; if (!($0 in b)) mine[name($2)]=$2; next }
+       FILENAME==ARGV[3] { if (($0 in b) && !($0 in o)) { t[$0]; next } if (!($0 in b) && !($0 in o) && (name($2) in mine)) { u=union(old[name($2)], mine[name($2)], $2)
+           if (u!="") { t[$1 "\t" mine[name($2)]]; put($1, u); next }
+           print "push: changed on both sides: " name($2) > "/dev/stderr"; bad=1 } if (!($0 in t)) { t[$0]; put($1, $2) } next }
        !($0 in b) && !($0 in t) { t[$0]; put($1, $2) }
        END { for (i=1;i<=n;i++) print "(" order[i] "\n" text[order[i]] "\n)"; exit bad }' "$d/base" "$d/ours" "$d/theirs" "$d/./ours" > "$d/merged" || return 1
   cp "$d/merged" "$SHAPES"
