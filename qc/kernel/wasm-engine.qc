@@ -37,10 +37,10 @@
 (define (out-vals n v) (-> (int WVal) (seq GuestVal)) (cond ((%eq n 0) NIL) ((%eq n 1) (list1 v)) (else (match v ((AnObj o) (items-from o 0)) (else NIL)))))
 (define (in-vals vs) (-> ((seq WVal)) WVal)
   (if (%null? vs) 0 (if (%null? (%cdr vs)) (%car vs) (let ((o (obj-new T-MANY (len vs) NIL))) (begin (items-set o 0 vs NIL) o)))))
-(define (ext-call ts x vs) (-> (Types Ext (seq GuestVal)) GuestDone)
+(define (ext-caller ts x) (-> (Types Ext) (-> ((seq GuestVal)) GuestDone))
   (match x
-    ((ExtFunc f) (let ((n (len (type-results (type-row ts (%load f O-TYPE)))))) (tried (fn () (Gave (out-vals n (host-call f vs)))))))
-    (else (Trapped "not a function"))))
+    ((ExtFunc f) (let ((n (len (type-results (type-row ts (%load f O-TYPE)))))) (fn (vs) (tried (fn () (Gave (out-vals n (host-call f vs))))))))
+    (else (fn (vs) (Trapped "not a function")))))
 (define (ext-type ts x) (-> (Types Ext) GuestType)
   (match x
     ((ExtFunc f) (guest-type ts (%load f O-TYPE))) ((ExtGlobal c) (lone-type (%load c 1))) ((ExtTable t) (lone-type (limit-type (%load t 2))))
@@ -78,7 +78,7 @@
       (fn (m) (match m ((WModule _ _ es _ _ _ _ _ _ _) (map offer-of es))))
       custom-sections
       (fn (m xs) (linked m xs h))
-      (fn (x vs) (ext-call ts x vs))
+      (fn (x) (ext-caller ts x))
       (fn (x) (ext-type ts x))
       (fn (t go) (match t ((GuestType ps rs) (ExtFunc (func-new (type-id-of ts t) (host-routine (len ps) go) home)))))
       (fn (low high shared) (ExtMem (mem-new (WLimit #f low high 0 shared))))

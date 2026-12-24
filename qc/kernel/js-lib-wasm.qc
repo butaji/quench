@@ -79,7 +79,7 @@
     (if (%null? o)
         (match ((%load (wasm-engine) E-TYPE) x)
           ((GuestType ps rs)
-           (let ((f (native name (len ps) (fn (this args nt) (fulfilled-with api rs ((%load (wasm-engine) E-CALL) x (to-guests api ps args)))))))
+           (let* ((go ((%load (wasm-engine) E-CALL) x)) (f (native name (len ps) (fn (this args nt) (fulfilled-with api rs (go (to-guests api ps args)))))))
              (begin (def-data f GUEST-PART (JSRef (mkobj NULL (quote wasmtable) x)) 0) (keep-object x f)))))
         o)))
 (define (guest-func v) (-> (JSValue) (or Ext nil))

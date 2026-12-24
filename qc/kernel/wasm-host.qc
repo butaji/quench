@@ -11,7 +11,7 @@
     (offers (-> (WModule) (seq GuestNeed)))
     (sections (-> (WModule sym) (seq sym)))
     (link (-> (WModule (seq Ext)) Linked))
-    (call (-> (Ext (seq GuestVal)) GuestDone))
+    (call (-> (Ext) (-> ((seq GuestVal)) GuestDone)))
     (type-of (-> (Ext) GuestType))
     (host-func (-> (GuestType (-> ((seq GuestVal)) GuestDone)) Ext))
     (memory (-> (int int bool) Ext))
