@@ -21,7 +21,7 @@
 (define (ary-create n) (-> (int) (new JSObject))
   (begin (ary-check-index! n) (let ((a (if (%lt (arr-dense-cap) n) (mkarray (quote ())) (ary-holes n)))) (begin (obj-len-put a n) a))))
 (define (ary-holes n) (-> (int) (new JSObject))
-  (let* ((d (%alloc (if (%lt n 4) 4 n))) (o (mkobj (%load (cur-realm) (R-ARRP)) (quote array) d))) (begin (fill-holes d 0) o)))
+  (mkobj (%load (cur-realm) (R-ARRP)) (quote array) (fill-block (if (%lt n 4) 4 n) HOLE)))
 (define (ary-bound i hi) (-> ((or int float) int) int) (if (int? i) (ary-bound-int i hi) (if (%flt 0.0 i) hi 0)))
 (define (ary-bound-int i hi) (-> (int int) int) (cond ((%lt i 0) 0) ((%lt hi i) hi) (else i)))
 (define (ary-rel i n) (-> ((or int float) int) int) (if (int? i) (if (%lt i 0) (ary-bound-int (%add n i) n) (ary-bound-int i n)) (if (%flt 0.0 i) n 0)))

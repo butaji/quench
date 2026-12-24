@@ -100,9 +100,8 @@
 (define (pm-new-cap c) (-> (JSValue) Capability)
   (begin
     (if (constructor? c) 0 (throw-type (quote not-constructor)))
-    (let ((slots (%alloc 2)))
-      (begin (%store slots 0 (quote ())) (%store slots 1 (quote ()))
-             (let ((exec (native EMPTY 2 (fn (this args nt)
+    (let ((slots (make-block (quote ()) (quote ()))))
+      (begin (let ((exec (native EMPTY 2 (fn (this args nt)
                            (if (if (%null? (%load slots 0)) (%null? (%load slots 1)) #f)
                                (begin (%store slots 0 (first args)) (%store slots 1 (nth args 1)) (quote ()))
                                (throw-type (quote already-set)))))))

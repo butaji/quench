@@ -1,5 +1,5 @@
 (define (data-desc v fl) (mkdesc v (quote ()) (quote ()) (%or fl (%or 16 (%or 128 (%or 256 512))))))
-(define (mkdesc v g s f) (let ((d (%alloc 4))) (%store d 0 v) (%store d 1 g) (%store d 2 s) (%store d 3 f) d))
+(define (mkdesc v g s f) (make-block v g s f))
 (define (desc-has? d b) (-> (Desc int) Truth) (%eq? (%and (%load d 3) b) b))
 (define (accessor-desc? d) (-> (Desc) Truth) (if (desc-has? d 32) #t (desc-has? d 64)))
 (define (data-desc? d) (-> (Desc) Truth) (if (desc-has? d 16) #t (desc-has? d 128)))
