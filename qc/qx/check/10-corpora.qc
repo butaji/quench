@@ -38,6 +38,7 @@
     ((ts-types) (app (program-reads (quote (types))) (quote (qc/types/ qc/files.qc tests/types/ bench/next-app/server.ts bench/next-app/lib/))))
     ((slow) (app (CORE) (quote (qc/kernel/slow-tests/))))
     ((class-tags) (app (CORE) (quote (qc/kernel/ty qc/kernel/expr.qc qc/kernel/tab.qc qc/kernel/surface.qc qc/qx/check/class/))))
+    ((fronts) (app (program-reads (quote (x.lua x.js x.wasm mix))) (app (OFFLINE-READS) (quote (qc/files.qc qc/qx/fronts-pure.qc qc/kernel/ty qc/kernel/expr.qc qc/kernel/tab.qc qc/kernel/ops.qc qc/qx/link.qc qc/qx/check/stages/)))))
     ((shape) (quote (qc/)))
     ((quench) (app (program-reads (quote (x.lua x.js prelude printer))) (app (LUA) (quote (qc/kernel/js qc/qx/js-main.qc qc/kernel/syntax/ qc/qx/check/alloc/ bench/awfy/ bench/are-we-fast-yet)))))
     ((ops) (quote (src/kernel/ops.rs qc/kernel/ops.qc qc/qx/check/39-smoke.qc)))
