@@ -249,6 +249,7 @@
       ((%null?) (if (if (kind-set? a) (set-has? a "nil") (case (kind-in st a) ((none nil) #t) (else #f))) (quote int) (list (quote is) 0)))
       ((%eq?) (eq-shape st a (shape-in-args ss 1)))
       ((%block-at) (shape-kinds st a))
+      ((%poke) (shape-kinds st (shape-in-args ss 1)))
       ((%car %cdr) (pair-op (%eq? h (quote %car)) a))
       ((%load %slot) (slot-read st (kin-seen st (cadr t)) (shape-in-args ss 1)))
       ((%store %slot!) (let ((v (plain (shape-in-args ss 2)))) (begin (slot-feed st (kin-seen st (cadr t)) (shape-in-args ss 1) v) v)))
