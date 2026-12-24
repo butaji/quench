@@ -60,9 +60,10 @@ export default {
     const VOID = /^(access|close|rename|link|symlink|copyFile|unlink|rmdir|f?chmod|[fl]?chown|[fl]?utimes|ftruncate|fsync|fdatasync)$/;
     const o = { kUsePromises, statValues, bigintStatValues, kFsStatsFieldsNumber: 18, FSReqCallback: class FSReqCallback { constructor(big) { this.bigint = big; } } };
     for (const k in rows) {
-      const [n, paths, f, as = k] = rows[k], none = VOID.test(k), stats = /^l?stat$/.test(k), fail = (r, a) => N.err(r, as, paths ? a[0] : null, paths === 2 ? a[1] : null), isErr = (r) => typeof r === 'number' && r < 0;
+      const [n, paths, f, as = k] = rows[k], none = VOID.test(k), adds = /^(open|write|rename|link|symlink|copy|cp)/.test(k), stats = /^l?stat$/.test(k), fail = (r, a) => N.err(r, as, paths ? a[0] : null, paths === 2 ? a[1] : null), isErr = (r) => typeof r === 'number' && r < 0;
       o[k] = (...a) => {
         if (!paths) N.require('internal/validators').validateInt32(a[0], 'fd', 0);
+        if (adds) N.scopes.clear();
         const req = a[n]; // no row's function takes more than its N arguments
         if (req === kUsePromises) return new Promise((ok, no) => { const r = f(a[0], a[1], a[2], a[3], a[4]); N.later(() => isErr(r) ? no(fail(r, a)) : ok(none ? undefined : r)); });
         if (req && typeof req === 'object') { const r = f(a[0], a[1], a[2], a[3], a[4]); N.later(() => { isErr(r) ? req.oncomplete(fail(r, a)) : none ? req.oncomplete(null) : req.oncomplete(null, r); }, req); return; }
