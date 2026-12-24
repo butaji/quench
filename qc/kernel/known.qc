@@ -86,7 +86,7 @@
   (let ((ms (fold (fn (d s) (if (fn-term? (caddr d)) (names-put s (%car d) 2) s)) (quote ()) (%car d))))
     (if (%null? ms) d (%cons (map (fn (d) (%cons (%car d) (%cons (cadr d) (%cons (arms-made st ms (caddr d)) (%cdr (%cdr (%cdr d))))))) (%car d)) (arms-made st ms (%cdr d))))))
 (define (arms-made st ms t)
-  (if (pair? t) (let ((u (map-term (fn (x) x) (fn (x) (arms-made st ms x)) t))) (if (%eq? (%car u) (quote if)) (made-before st u (made-outside (names-set (binders-in (caddr u) (quote ()))) (made-on-way ms (caddr u) (quote ())))) u)) t))
+  (if (pair? t) (let ((u (map-term (fn (x) x) (fn (x) (arms-made st ms x)) t))) (if (if-term? u) (made-before st u (made-outside (names-set (binders-in (caddr u) (quote ()))) (made-on-way ms (caddr u) (quote ())))) u)) t))
 (define (made-before st t es)
   (if (%null? es) t
       (let ((e (%car es)))
