@@ -9,7 +9,7 @@
 (sig ucd-dec-list (-> (sym) (seq int)))
 (define (UCD-ROOT) "tests/ucd/unicodetools/data/ucd/17.0.0/")
 (define (UCD-MAX) 1114111)
-(define data-text (remember (fn (path) (let ((own (%sys-own path))) (if (%null? own) (%sys-read path) (lz-unpacked own))))))
+(define (data-text path) (let ((own (%sys-own path))) (if (%null? own) (%sys-read path) (lz-unpacked own))))
 (define (data-read path)
   (let ((s (data-text path)))
     (if (%null? s) (raise (%symcat (%symcat "missing data file " path) ": run git submodule update --init in tests/")) s)))

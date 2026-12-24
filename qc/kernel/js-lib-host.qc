@@ -58,6 +58,7 @@
         (bi1 "text" 1 this-any arg-any (fn (t u) (host-text u)))
         (Builtin "put" 4 (fn (this n u s at more nt) (host-put u (to-string s) (host-int at) (host-int (first more)))))
         (bi1 "read" 1 this-any arg-str (fn (t f) (%sys-read f)))
+        (bi1 "own" 1 this-any arg-str (fn (t f) (data-text f)))
         (bi1 "list" 1 this-any arg-str (fn (t f) (mkarray (%sys-list f))))
         (bi1 "module" 1 this-any arg-str (fn (t key) (host-module (mod-load (cur-world) key))))
         (bi2 "compile" 2 this-any arg-str arg-str (fn (t path src) (host-compile (realm-mark (cur-realm)) path src)))))

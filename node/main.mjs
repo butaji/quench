@@ -1,12 +1,14 @@
 // Node's own lib/ on Quench: `quench node/main.mjs APP.js [ARGS]`. Every binding below is JS over one system call, $262.call.
 const H = $262, nop = () => {};
 // In development this file is an argument; the image is built at the root of the tree.
-const dev = H.read('/proc/self/cmdline').split('\0').find((a) => a.endsWith('node/main.mjs')), HERE = dev?.slice(0, -8) ?? 'node/', NODE = HERE + '../tests/node/';
-const text = {};
-(function walk(at) { for (const f of H.list(NODE + 'lib/' + at)) if (f.endsWith('.js')) text[at + f.slice(0, -3)] = H.read(NODE + 'lib/' + at + f); else if (!f.includes('.')) walk(at + f + '/'); })('');
-for (const t of Object.values(text)) for (const [, id] of t.matchAll(/'internal\/(deps\/[\w/.-]+)'/g)) { const t = H.read(NODE + id + '.js'); if (t) text['internal/' + id] = t; }
+const dev = H.read('/proc/self/cmdline').split('\0').find((a) => a.endsWith('node/main.mjs')), NODE = (dev?.slice(0, -13) ?? '') + 'tests/node/';
+// Node's files by module name. A program carries them packed: a text is unpacked when its module is compiled, and is not kept.
+const text = {}, file = (id, f) => { const t = H.own(NODE + f); if (t) Object.defineProperty(text, id, { get: () => H.own(NODE + f), enumerable: true, configurable: true }); return t; };
+const deps = [];
+(function walk(at) { for (const f of H.list(NODE + 'lib/' + at)) if (f.endsWith('.js')) deps.push(...file(at + f.slice(0, -3), 'lib/' + at + f).matchAll(/'internal\/(deps\/[\w/.-]+)'/g)); else if (!f.includes('.')) walk(at + f + '/'); })('');
+for (const [, id] of deps) if (!('internal/' + id in text)) file('internal/' + id, id + '.js');
 const K = (await import('./facts.mjs')).default((f) => H.read(f[0] === '/' ? f : NODE + f), 'x86_64');
-const SYS = {}, N = { K, H, ids: Object.keys(text), text, nop, privateSymbols: 0, primordials: {} };
+const SYS = {}, N = { K, H, ids: Object.keys(text), sources: text, nop, privateSymbols: 0, primordials: {} };
 /** The system call NAME: its result, or -errno. Strings go as C strings, typed arrays as pointers, arrays of strings as NULL-ended vectors. */
 N.sys = (name, ...a) => H.call(SYS[name] ??= K.constant('__NR_' + name), ...a);
 N.uv = K.uv;

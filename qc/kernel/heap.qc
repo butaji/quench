@@ -65,7 +65,7 @@
 ;; run may hold what was allocated since the collection, whose lines have no mark yet; so may what follows S-START, and what lies before S-BIG's new place.
 (gc-end
  (fn (n lo ls le)
-   (if (if (%eq (gc-st S-SLIT) 0) (%lt (%add ls (%shr (%mul ROOM-WHOLE (gc-smaller 1 (gc-st S-PACE))) LINE-SHIFT)) le) #f)
+   (if (if (%eq (gc-st S-SLIT) 0) (%lt (%add ls (%shr (%mul ROOM-WHOLE (gc-larger 0 (gc-smaller 1 (gc-st S-PACE)))) LINE-SHIFT)) le) #f)
        (let ((s (gc-set S-SLIT 1)) (b (gc-set S-BIG (gc-st S-FRONTIER)))) (gc-find n (if (%lt lo (gc-st S-START)) (gc-free-end (gc-line (gc-st S-START)) le) ls) lo ls le))
        (let ((s (gc-set S-SLIT 2))) (gc-grow n (gc-st S-FRONTIER))))))
 (gc-slit
@@ -385,7 +385,7 @@
 ;; ones may hold a pointer. A young collection finds the image's changed objects in the log, a full one on the pages the program has written.
 (OLD-PAGE 4096)
 (OLD-RUN 512)
-(heap-seal! (fn () (let ((b (gc-set S-BITS 1))) (heap-full!))))
+(heap-seal! (fn () (let ((b (gc-set S-BITS 1)) (k (gc-set S-PACE 2))) (heap-full!))))
 (gc-old-up (fn (n b) (%sub 0 (%and (%sub 0 n) (%sub 0 b)))))
 (gc-bits (fn (lo bits a) (%add bits (%shr (%sub a lo) 6))))
 (gc-seal
@@ -461,7 +461,10 @@
  (fn (set p ms lo fr lines e)
    (if (%eq set 0) 0
        (let ((x (if (%eq (%and set 1) 0) 0 (gc-words p p ms lo fr lines e)))) (gc-old-some (%shr set 1) (%add p 8) ms lo fr lines e)))))
-(heap-pace! (fn (k) (gc-set S-PACE k)))
+;; An image is built with no more room than the floor between two collections, whatever pace its programs ask for: what is garbage when it is saved is in the file.
+(PACE-SAVED -1)
+(heap-saved! (fn () (gc-set S-PACE PACE-SAVED)))
+(heap-pace! (fn (k) (if (%eq (gc-st S-PACE) PACE-SAVED) 0 (gc-set S-PACE k))))
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes)) (look (gc-set S-LOOK 0))) (gc-set S-BUDGET bytes))))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
 ;; A step that is no part of the program (a compile) runs apart: a finalizer is code of the program, so it waits until the step is over.

@@ -46,7 +46,7 @@
                                     (fn () (written (at "lower.img") (own "aot-lower")))
                                     (fn () (ran (list EXE (%symcat ".aot-compiler-" lang) (at "in") (at "out"))))
                                     (fn () (linked-to lang (one-in (own (%symcat "aot-links-" home))) (kid (one-in (%sys-read (at "out"))) 1) (at "program.img") (at "lower.img")))
-                                    (fn () (let ((r (pack-texts! out (own "aot-seed") (%cons (list "*" (own (%symcat "first." home)) (must-read (at "program.img"))) (if (%eq? lang "js") (list (list "data" (own "data"))) (quote ())))))) (if (%eq? r 0) "" (%sys-text r))))))))
+                                    (fn () (let ((r (pack-texts! out (own "aot-seed") (%cons (list "*" (own (%symcat "first." home)) (must-read (at "program.img"))) (map (fn (part) (list part (own part))) (if (%eq? home "node") (quote ("data" "lib")) (if (%eq? lang "js") (quote ("data")) (quote ())))))))) (if (%eq? r 0) "" (%sys-text r))))))))
           (begin (%sys-run (list (list "rm" "-r" dir)) 60000) (if (%eq? e "") 0 (fail e))))
         (fail made))))
 (define (linked-to lang links made img lower)
