@@ -305,6 +305,7 @@
     (%cons (quote %seg-resume) (fn (cx a b as name) (shim cx (quote kq_seg_resume) (list (bx cx a) (bx cx b)))))
     (%cons (quote %state) (fn (cx a b as name) (k! (%add (tag-word (TAG-INT)) (num-at cx STATE)))))
     (%cons (quote %give) (fn (cx a b as name) (begin (emit! cx (list (quote store) (TRUSTED) (bx cx a) (list (quote %stt)) (%mul 8 (S-SECOND)))) (k! (NIL-WORD)))))
+    (%cons (quote %code) (fn (cx a b as name) (raw-int cx (vl cx (list (quote load) (quote i64) (TRUSTED) (payload cx a) (%mul 8 (CLO-CODE)))))))
     (%cons (quote %given) (fn (cx a b as name) (state-word cx (S-SECOND))))
     (%cons (quote %addr) (fn (cx a b as name) (raw-int cx (vl cx (list (quote iadd) (bx cx a) (k! 0))))))
     (%cons (quote %peek) (fn (cx a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))
