@@ -29,7 +29,7 @@
 (define (js-rem-num x y) (-> ((or int float) (or int float)) (or int float))
   (if (if (int? x) (int? y) #f) (int-rem x y) (float-rem x (tofloat x) (tofloat y))))
 (define (int-rem x y) (-> (int int) (or int float))
-  (if (%eq? y 0) NOTNUM (let ((r (%rem x y))) (if (if (%eq? r 0) (%le 0 x) #t) r NEGZ))))
+  (if (%eq? y 0) NOTNUM (let ((r (%rem x y))) (if (if (%eq? r 0) (%lt x 0) #f) NEGZ r))))
 (define (rem-undef? a b) (-> (float float) truth)
   (if (nan? a) #t (if (nan? b) #t (if (%feq a POSINF) #t (if (%feq a NINF) #t (%feq b 0.0))))))
 (define (float-rem x a b) (-> ((or int float) float float) (or int float))

@@ -112,7 +112,7 @@
     ((<) (fn (env) (js-lt (a env) k))) ((>) (fn (env) (js-gt (a env) k)))
     ((===) (fn (env) (let ((x (a env))) (if (int? x) (bool (%eq x k)) (f x k))))) (else (fn (env) (f (a env) k)))))
 (define (cx-join op lhs h rhs sc) (-> (sym (or Tree nil) Raw Tree Scope) Raw)
-  (let* ((f (case op ((== != === !==) (equal-fn op lhs rhs)) ((* / % **) (if (if (compiled? sc) #t (has-flag-in? sc (quote %repeat))) (binop-fn op) (once-math op))) (else (op-fn op lhs rhs)))) (r (cx-raw rhs sc)) (s (soft-join op h r)))
+  (let* ((f (case op ((== != === !==) (equal-fn op lhs rhs)) (else (op-fn op lhs rhs)))) (r (cx-raw rhs sc)) (s (soft-join op h r)))
     (cond ((not (%null? s)) s)
           ((%eq? op (quote instanceof)) (raw-any (cx-instance (raw-code h) (raw-code r) (sc-realm sc))))
           (else (let ((c (if (compiled? sc) (cx-bin f (raw-code h) (raw-code r)) (cx-op op f rhs (raw-code h) (raw-code r))))) (Raw c (cx-demand op lhs rhs h r c) #f))))))
