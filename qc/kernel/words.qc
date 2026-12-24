@@ -33,7 +33,7 @@
 (define (fits? t n) (-> (data int) int) (%le 0 (room-left t n)))
 (define (room-left t n) (-> (data int) int) (if (%lt n 0) n (if (%eq? (%kind t) (quote list)) (if (label? t) n (room-left (%cdr t) (room-left (%car t) n))) (%sub n 1))))
 (define (label? t) (-> (any) truth) (if (pair? t) (if (%eq? (%car t) (quote quote)) (if (pair? (%cdr t)) (label-word? (%car (%cdr t))) #f) #f) #f))
-(define (label-word? x) (-> (any) truth) (if (pair? x) (%eq? (%car x) (quote %of)) (case x ((once new) #t) (else #f))))
+(define (label-word? x) (-> (any) truth) (if (pair? x) (case (%car x) ((%of %kept) #t) (else #f)) (case x ((once new) #t) (else #f))))
 (define (fail msg) (shift abort (failed msg)))
 (define (failed msg) (list (quote mix-error) (if (pair? msg) (failed-words msg) (failed-word msg))))
 (define (failed-words ms) (if (pair? ms) (%cons (failed-word (%car ms)) (failed-words (%cdr ms))) (quote ())))

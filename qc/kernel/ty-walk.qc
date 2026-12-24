@@ -238,7 +238,7 @@
                     (else (row-type! st e op ts es env))))))))))
 (define (kept-from es n) (-> ((seq Expr) int) (seq Expr)) (if (if (%eq n 0) #t (%null? es)) es (kept-from (%cdr es) (%sub n 1))))
 (define (shapes-met! st t op e labels) (-> (State Type sym Expr (seq Expr)) int)
-  (each (fn (l) (match l ((Lit v) (if (head-is? v (quote %of)) (use! st t (Shaped (fresh) (all-kids (%cdr v))) op 0 e) 0)) (else 0))) labels))
+  (each (fn (l) (match l ((Lit v) (cond ((head-is? v (quote %of)) (use! st t (Shaped (fresh) (all-kids (%cdr v))) op 0 e)) ((head-is? v (quote %kept)) (use! st t (Shaped (fresh) (if (all? (fn (c) (value-record? st (named c))) (all-kids (%cdr v))) (all-kids (%cdr v)) (quote ()))) op 0 e)) (else 0))) (else 0))) labels))
 (data StateWord (StateWord (at (seq int)) (reader sym)))
 (define (state-word st a env) (-> (State Expr Env) StateWord)
   (match a

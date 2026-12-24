@@ -44,6 +44,8 @@
         (CkAloneWrong (quote block-written.qc) "a write into a block of unknown words was accepted")
         (CkAlone (quote written-state.qc))
         (CkAlone (quote shape-named.qc))
+        (CkAlone (quote kept-read.qc))
+        (CkAloneWrong (quote kept-wrong.qc) "a read of a type that changes was said to last for good")
         (CkAloneWrong (quote shape-wrong.qc) "a write named another type than the block has")
         (CkAloneWrong (quote shape-wrong-read.qc) "a read named another type than the block has")
         (CkAloneWrong (quote shape-unknown.qc) "a read named the type of a block that nobody proved")
