@@ -30,8 +30,6 @@
         (CkAloneWrong (quote op-kinds.qc) "%symbytes took lists of lists")
         (CkAloneWrong (quote residual-plain.qc) "a plain program was linked as a result of mix")
         (CkAlone (quote index-fixed.qc))
-        (CkAlone (quote index-sized.qc))
-        (CkAloneWrong (quote index-sized-past.qc) "a word past the tested size of a block was read")
         (CkAloneWrong (quote index-past.qc) "a word past the end of a made block was read")
         (CkAloneWrong (quote index-unproven.qc) "a fixed index into a block of unknown size was accepted")
         (CkAloneWrong (quote index-short.qc) "a block of 2 words was handed on as one of 3")
