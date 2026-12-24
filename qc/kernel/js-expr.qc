@@ -344,7 +344,7 @@
          (let ((o (cx (kid callee 1) sc)) (read (private-reader callee (private-site callee sc) sc)))
            (fn (env) (let* ((ov (o env)) (f (read ov env))) (send env f ov)))))
         ((named-member? callee)
-         (let ((o (cx (kid callee 1) sc)) (k (whole-or (member-name callee))) (g (if (repeats? sc) (method-get callee sc) js-get)))
+         (let* ((o (cx (kid callee 1) sc)) (n (member-name callee)) (k (whole-or n)) (g (if (repeats? sc) (method-get callee sc) (fn (ov kv) (js-get ov n)))))
            (fn (env) (let* ((ov (o env)) (f (g ov k))) (send env f ov)))))
         (else (let ((o (cx (kid callee 1) sc)) (k (member-key callee sc)) (g (method-get callee sc)))
                 (fn (env) (let* ((ov (o env)) (kv (k env)) (f (g ov kv))) (send env f ov)))))))
