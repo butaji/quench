@@ -18,5 +18,5 @@
  (js js-lib qc/kernel/js.qc qc/kernel/js-realm.qc)
  (wasm-parser qc/kernel/lib/list.qc qc/kernel/lib/f64.qc qc/kernel/bytes.qc qc/kernel/wasm-tree.qc qc/kernel/syntax/core.qc qc/kernel/syntax/wasm.qc)
  (wasm qc/kernel/flow.qc qc/kernel/frame.qc qc/kernel/bytes.qc qc/kernel/float-text.qc qc/kernel/wasm-tree.qc qc/kernel/wasm-num.qc qc/kernel/wasm.qc)
- (jones core qc/qx/text.qc qc/qx/work.qc qc/kernel/jumps.qc qc/kernel/origin.qc qc/kernel/reason.qc qc/kernel/balance.qc qc/kernel/known-read.qc qc/kernel/handed-read.qc qc/kernel/held-read.qc qc/kernel/named-read.qc qc/kernel/dead-params.qc qc/kernel/only-way.qc qc/qx/jones.qc)
+ (jones core qc/qx/text.qc qc/qx/work.qc qc/kernel/jumps.qc qc/kernel/origin.qc qc/kernel/reason.qc qc/kernel/balance.qc qc/kernel/known-read.qc qc/kernel/handed-read.qc qc/kernel/held-read.qc qc/kernel/named-read.qc qc/kernel/work-once.qc qc/kernel/dead-params.qc qc/kernel/only-way.qc qc/qx/jones.qc)
  (check qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/pack.qc qc/kernel/lib/names.qc qc/kernel/ops.qc qc/qx/text.qc qc/qx/residual.qc qc/qx/work.qc qc/kernel/jumps.qc))
