@@ -12,6 +12,12 @@ cases = [
     ('let p = Promise.reject("one"); Promise.reject("two"); p.catch(() => {})',
      'Uncaught (in promise) two'),
     ('let p = Promise.reject("one"); Promise.resolve().then(() => p.catch(() => {}))', ''),
+    ('let a = Promise.reject("one"); Promise.reject("two"); '
+     'let c = Promise.reject("three"); Promise.reject("four"); '
+     'Promise.resolve().then(() => { a.catch(() => {}); c.catch(() => {}); })',
+     'Uncaught (in promise) two'),
+    ('let a = Promise.reject("one"); let b = Promise.reject("two"); '
+     'b.catch(() => {}); a.catch(() => {})', ''),
     ('Promise.reject("one"); throw "body"', 'Uncaught body'),
     ('Promise.reject({toString() { throw "oops"; }})', 'Uncaught (in promise) unprintable'),
     ('Promise.reject("one"); Promise.reject({toString() { print("unexpected"); }})',

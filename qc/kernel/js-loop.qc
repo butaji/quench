@@ -10,7 +10,7 @@
 (define (wait-due t) (-> (Wait) int) (match t ((Wait _ _ due _ _) due)))
 (define (wait-drop! w t) (-> (World Wait) int) (changes t)
   (begin (%store t 1 WAIT-GONE) (waits-put! w (keep wait-live? (%load w (W-WAITS))))))
-(define (loop-waits? w) (-> (World) bool) (if (at-timed? w) #t (bool (any? (fn (t) (match t ((Wait _ _ _ holds _) holds))) (%load w (W-WAITS))))))
+(define (loop-waits? w) (-> (World) bool) (if (if (%null? (world-waiters w)) #f (at-timed? w)) #t (let ((ts (%load w (W-WAITS)))) (if (%null? ts) #f (bool (any? (fn (t) (match t ((Wait _ _ _ holds _) holds))) ts))))))
 (define (sooner a b) (-> (int int) int) (cond ((%lt a 0) b) ((%lt b 0) a) ((%lt a b) a) (else b)))
 (define (waits-due w) (-> (World) int)
   (fold (fn (t due) (sooner due (wait-due t)))
