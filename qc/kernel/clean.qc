@@ -7,7 +7,7 @@
     (let* ((t (in-groups st (once-named st (clean st (whole-term d) 8)) 32))
            (b (sunk-conses (at-once st (watched st t (trim-units (direct-units t))))))
            (h (ha-ended st (watched st b (loop-slots st (loops-seen b) b 1)) 8)) (m (watched st h (once-named st (ends-met st h)))) (known (fn (x) (known-const st x))) (e (watched st m (arms-told (spanned known (spans known m) m)))))
-      (short-names (with-consts st (watched st e (known-loads st e)))))))
+      (short-names (with-consts st (watched st e (loads-named st e 5)))))))
 (define (at-once st t) (watched st t (applied-at-once t)))
 (define (direct-entry group b entries)
   (let* ((f (cadr b)) (e (if (fn-term? f) (caddr f) f)))
