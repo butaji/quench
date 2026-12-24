@@ -35,7 +35,7 @@
     ((pair) (let ((a (type-of-term! st (kid t 1)))) (keep-type! st k (cell! st a (type-of-term! st (kid t 2))))))
     ((lits) (keep-type! st k (union! st (quote lits) (consts! st (%cdr t)))))
     ((below) (under! st (int-or-0 (kid t 1)))) ((span) (span! st (int-or-0 (kid t 1)) (int-or-0 (kid t 2))))
-    ((but) (keep-type! st k (But (fresh) (all-kids (%cdr t)))))
+    ((but) (keep-type! st k (But (fresh) (concat-map (fn (x) (if (head-is? x (quote ops)) (map (fn (h) h) (OP-NAMES)) (list1 x))) (all-kids (%cdr t))))))
     ((block) (let ((fs (terms! st (concat-map repeated (fixed-in (%cdr t)))))) (let ((more (map (fn (f) (type-of-term! st (kid f 1))) (rests-in (%cdr t))))) (keep-type! st k (Record (fresh) (quote block) (quote ()) fs more)))))
     ((->) (let ((ps (map (fn (p) (Viewed (fresh) p)) (terms! st (kid t 1))))) (let ((r (type-of-term! st (kid t 2)))) (keep-type! st k (Arrow (fresh) ps r (if (%null? (kids-from t 3)) (raised! st) (type-of-term! st (kid t 3))))))))
     ((new) (type-of-term! st (kid t 1)))
@@ -141,3 +141,4 @@
 (define (static-made! st t) (-> (State Type) int)
   (begin (keep-type STATICS (id-of t) t) (match t ((Union _ _ ps) (each (fn (p) (match p ((Cell _ _ _) (begin (keep-type STATICS (id-of p) p) 0)) ((Record _ _ _ _ _) (begin (keep-type STATICS (id-of p) p) 0)) (else 0))) (all-of ps))) (else 0))))
 (define (admits? a tag) (-> (Type Term) truth) (if (%eq? tag "") #t (any? (fn (p) (takes-lit? p tag)) (flat (list1 a)))))
+(define (OP-NAMES) (-> () (seq Term)) (ops-where (fn (r) #t) OPS))
