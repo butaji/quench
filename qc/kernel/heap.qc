@@ -66,7 +66,7 @@
 ;; lines have no mark yet; so may what follows S-START, and what lies before S-BIG's new place.
 (gc-end
  (fn (n lo ls le)
-   (if (if (%eq (gc-st S-SLIT) 0) (%lt (%add ls (%shr (gc-smaller (%mul ROOM-WHOLE (gc-larger 0 (gc-smaller 1 (gc-st S-PACE)))) (%add (%mul 3 (gc-st S-KEPT)) SLIT-FROM)) LINE-SHIFT)) le) #f)
+   (if (if (%eq (gc-st S-SLIT) 0) (%lt (%add ls (%shr (gc-smaller (%mul ROOM-WHOLE (gc-smaller 1 (gc-st S-PACE))) (%add (%mul 3 (gc-st S-KEPT)) SLIT-FROM)) LINE-SHIFT)) le) #f)
        (let ((s (gc-set S-SLIT 1)) (b (gc-set S-BIG (gc-st S-FRONTIER)))) (gc-find n (if (%lt lo (gc-st S-START)) (gc-free-end (gc-line (gc-st S-START)) le) ls) lo ls le))
        (let ((s (gc-set S-SLIT 2))) (gc-grow n (gc-st S-FRONTIER))))))
 (gc-slit
@@ -446,7 +446,7 @@
 ;; ones may hold a pointer. A young collection finds the image's changed objects in the log, a full one on the pages the program has written.
 (OLD-PAGE 4096)
 (OLD-RUN 512)
-(heap-seal! (fn () (let ((b (gc-set S-BITS 1)) (k (gc-set S-PACE 2))) (heap-full!))))
+(heap-seal! (fn () (let ((b (gc-set S-BITS 1))) (heap-full!))))
 ;; Before it is sealed the image is packed: its live objects move together, in the order they lie, so nothing between them is saved, mapped or read. V is what the
 ;; program starts with; heap-held gives it again. A name that a caller holds across this is stale. The room left behind is cleared, as the seal writes its bits there. The hash of an object is its place: those that
 ;; have been hashed go last, and S-MOVED tells their old places. The room behind the marks holds, in this order, the bits of where objects start, the packed
@@ -460,7 +460,7 @@
  (fn (v)
    (let ((x (%poke (gc-at S-KEEPS) v)) (full (heap-full!))
          (m (gc-st S-MARKS)) (bm (%add m PACK-BITS)) (w (%poke (%sub bm 8) 0)) (lo (gc-st S-HEAP-LO)) (fr (gc-st S-FRONTIER))
-         (t (pack-roots (%add m 8) lo fr bm)) (moved (if (%eq (%word (%sub bm 8)) 0) (pack-move m lo fr bm) 0)) (off (gc-set S-HASHED 0)))
+         (t (pack-roots (%add m 8) lo fr bm)) (moved (if (%eq (%word (%sub bm 8)) 0) (pack-move m lo fr bm) (gc-set S-MOVED 0))))
      (heap-seal!))))
 (heap-held (fn () (%peek (gc-at S-KEEPS))))
 ;; Both passes over the roots: with TOP, a stack, they note what is reached; with 0 they name the new places. Nothing is allocated from the first to the second.
@@ -495,13 +495,13 @@
            0))))
 (pack-move
  (fn (m lo fr bm)
-   (let ((to (%add m PACK-TO)) (d (%sub to lo)) (pairs (%add m PACK-PAIRS)) (pe (pack-hashed (%add m PACK-HASHED) (gc-st S-HASHED) pairs lo fr bm))
+   (let ((to (%add m PACK-TO)) (d (%sub to lo)) (pairs (%add m PACK-PAIRS)) (pe (pack-hashed (%add m PACK-HASHED) (gc-st S-MOVED) pairs lo fr bm))
          (e2 (pack-last pairs pe (pack-walk bm (gc-bits lo bm fr) lo lo bm d) lo d))
          (f (pack-all to (%add e2 d) lo fr (%add d PACK-NEW)))
          (g (pack-roots 0 lo fr (%add d PACK-NEW)))
          (c (pack-copy to lo (%sub e2 lo)))
          (size (%sub pe pairs)) (h (%poke e2 (%or K-BLOCK (%shl (%shr size 3) HDR-SIZE-SHIFT)))) (i (pack-copy pairs (%add e2 8) size))
-         (mv (if (%lt 0 size) (gc-set-at S-MOVED e2) 0)) (end (gc-up (%add (%add e2 8) size) BLOCK-BYTES))
+         (mv (if (%lt 0 size) (gc-set-at S-MOVED e2) (gc-set S-MOVED 0))) (end (gc-up (%add (%add e2 8) size) BLOCK-BYTES))
          (y (gc-zero end fr)) (z (gc-zero (gc-st S-LINES) (gc-line fr))))
      (let ((s1 (gc-set-at S-CURSOR end)) (s2 (gc-set-at S-LIMIT end)) (s3 (gc-set S-SCAN end)) (s4 (gc-set S-BIG end)) (s5 (gc-set S-FRONTIER end))) (gc-set-at S-LOG (%add m 8))))))
 (pack-copy (fn (p q n) (if (%lt 0 n) (let ((x (%poke q (%peek p)))) (pack-copy (%add p 8) (%add q 8) (%sub n 8))) 0)))
@@ -606,10 +606,9 @@
  (fn (set p ms lo fr lines e)
    (if (%eq set 0) 0
        (let ((x (if (%eq (%and set 1) 0) 0 (gc-words p p ms lo fr lines e)))) (gc-old-some (%shr set 1) (%add p 8) ms lo fr lines e)))))
-;; An image is built with no more room than the floor between two collections, whatever pace its programs ask for: what is garbage when it is saved is in the file.
-(PACE-SAVED -1)
-(heap-saved! (fn () (let ((h (gc-set S-HASHED (%add (gc-st S-MARKS) PACK-HASHED)))) (gc-set S-PACE PACE-SAVED))))
-(heap-pace! (fn (k) (if (%eq (gc-st S-PACE) PACE-SAVED) 0 (gc-set S-PACE k))))
+;; Of an image that will be packed, S-MOVED tells first where to note the next object that is hashed.
+(heap-saved! (fn () (gc-set S-MOVED (%add (gc-st S-MARKS) PACK-HASHED))))
+(heap-pace! (fn (k) (gc-set S-PACE k)))
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes)) (look (gc-set S-LOOK 0))) (gc-set S-BUDGET bytes))))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
 ;; A step that is no part of the program (a compile) runs apart: a finalizer is code of the program, so it waits until the step is over.
