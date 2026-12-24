@@ -30,7 +30,7 @@
 (define (whole-of x) (-> (data) data)
   (let ((all (kid (kid x 1) 2))) (if (alone? x) `(let ,(kid all 1) (let ,(kid (kid all 2) 1) ,(kid x 2))) all)))
 (define (alone? x) (-> (data) truth) (%eq? (kid x 0) (quote qc)))
-(define (only-ways-made x) (-> (data) data) (if (form? x (quote residual)) (list (quote residual) (only-ways (kid x 1)) (kid x 2)) (only-ways x)))
+(define (only-ways-made x) (-> (data) data) (if (form? x (quote among)) (list (quote residual) (own-ways (kid x 1)) (kid x 2)) (only-ways x)))
 (define (origins-in x) (-> (data) data) (origin-counts (whole-of x)))
 (define (reasons-in x) (-> (data) data) (said-of (reasons-of (whole-of x) (alone? x))))
 (define (said-of ls) (-> ((seq Left)) data) (list (reason-counts ls) (reasonless ls)))

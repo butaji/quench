@@ -1,0 +1,5 @@
+(define (run-both m x) (-> ((or (pair (lits go) (pair (-> (int) (or int (pair (lits A) int))) nil)) (pair (lits stay) (pair int nil))) int) (or int (pair (lits A) int)))
+  (if (%eq? (%car m) (quote go)) ((first (%cdr m)) x) x))
+(define (first r) (-> ((pair (-> (int) (or int (pair (lits A) int))) nil)) (-> (int) (or int (pair (lits A) int)))) (%car r))
+(define (main y) (-> (int) (or int (pair (lits A) int))) (run-both (%cons (quote go) (%cons (fn (x) (if (%lt x y) x (%cons (quote A) x))) (quote ()))) 1))
+(main 1)
