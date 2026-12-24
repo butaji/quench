@@ -198,7 +198,7 @@
         (split-spine cx cells (%cdr bs) j step stop (%cdr v) (%cons (list x (%car v)) done) end))))
 (define (open-slots cx i now)
   (let ((last (last-asked cx))) (if (caddr cx) (quote ()) (fold (fn (at ks) (if (if (%lt i (map-get last at -1)) (%eq? (map-get (%car now) at 0) MIXED) #f) (put-int at ks) ks)) (quote ()) (%cdr now)))))
-(define (last-asked cx) (%car (%cdr (%cdr (%cdr (%cdr cx))))))
+(define (last-asked cx) (nth4 cx))
 (define (split-join cx cells bs j step stop now done end i after ks)
   (let* ((st (cadddr cx)) (x (%car (%car bs))) (e (cadr (%car bs))) (rest (%cdr bs)) (idle (idle-name? x rest)))
     (if (if (pair? end) (if idle (ends-at-once? rest end) #f) #f)

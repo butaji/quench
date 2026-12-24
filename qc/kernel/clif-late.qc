@@ -101,7 +101,7 @@
     ((Op _ es) (add-mentions x es 0))
     ((Apply f es) (add-mentions x es (match f ((Name y) (if (%eq? x y) 1 0)) (else (mentions x f)))))
     (else 2)))
-(define (add-mentions x es n) (-> (sym (seq Expr) int) int) (if (%null? es) n (add-mentions x (%cdr es) (%add n (mentions x (%car es))))))
+(define (add-mentions x es n) (-> (sym (seq Expr) int) int) (fold (fn (e m) (%add m (mentions x e))) n es))
 (define (call-put x g e) (-> (sym Expr Expr) Expr)
   (match e
     ((Let bs b) (Let (map (fn (c) (Bind (bind-name c) (call-put x g (bind-value c)))) bs) (call-put x g b)))
