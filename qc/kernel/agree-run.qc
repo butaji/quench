@@ -268,10 +268,21 @@
       ((Made _ g bs) (if (if (%eq? h (quote %eq?)) (if (%eq? g (quote %eq?)) (ag-twin? (first-or as v) (first-or bs w)) #f) #f) (ag-words-apart? (last-from v as) (last-from w bs)) #f))
       (else #f)))
     (else #f)))
+(define (ag-other-kind? v w) (-> (Val Val) truth)
+  (match v
+    ((Made _ h as) (match w
+      ((Made _ g bs) (if (if (%eq? h (quote %eq?)) (%eq? g (quote %eq?)) #f)
+                         (match (last-from v as) ((Known c) (ag-of-kind? (first-or as v) (%kind c) (first-or bs w) (last-from w bs))) (else #f)) #f))
+      (else #f)))
+    (else #f)))
+(define (ag-of-kind? x k asked kind) (-> (Val sym Val Val) truth)
+  (match asked
+    ((Made _ h ps) (if (if (%eq? h (quote %kind)) (ag-twin? (first-or ps asked) x) #f) (match kind ((Known c) (not (%eq? c k))) (else #f)) #f))
+    (else #f)))
 (define (ag-words-apart? v w) (-> (Val Val) truth)
   (match v ((Known p) (match w ((Known q) (if (if (plain-word? p) (plain-word? q) #f) (not (%eq? p q)) #f)) (else #f))) (else #f)))
 (define (ag-told v known) (-> (Val (seq Told)) (seq truth))
-  (if (%null? known) (quote ()) (match (%car known) ((Told w yes) (cond ((ag-twin? v w) (list1 (if yes #t #f))) ((if yes (ag-other-word? v w) #f) (list1 #f)) (else (ag-told v (%cdr known))))) (else (ag-told v (%cdr known))))))
+  (if (%null? known) (quote ()) (match (%car known) ((Told w yes) (cond ((ag-twin? v w) (list1 (if yes #t #f))) ((if yes (if (ag-other-word? v w) #t (ag-other-kind? v w)) #f) (list1 #f)) (else (ag-told v (%cdr known))))) (else (ag-told v (%cdr known))))))
 
 (define (ag-ends-of j f seen) (-> (Judge Val Tree) Ends)
   (match f
