@@ -1,7 +1,7 @@
 use crate::clif::R;
 use crate::clif::code::{self, Arena};
 
-pub const IMAGE_CAPACITY: usize = 1 << 24;
+pub const IMAGE_CAPACITY: usize = 1 << 25;
 
 /// A code image starts with the offsets of its entries (main and apply1), then its stubs, then its functions.
 pub const ENTRIES: usize = 2;
