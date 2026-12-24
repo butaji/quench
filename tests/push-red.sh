@@ -17,14 +17,16 @@ if [ "$(cat speed)" -gt 10 ]; then echo "law speed FAIL $(cat speed) > 10"; bad=
 echo "row hot 5 ms"
 if [ "$(cat answer)" = ok ]; then echo "law answer ok"; else echo "law answer FAIL wrong"; bad="$bad laws"; fi
 echo "row laws 5 ms"
+if [ "$(cat open)" = 0 ]; then echo "law open-lua ok"; else echo "law open-lua FAIL $(cat open) unverified, expected zero"; bad="$bad pure-laws"; fi
+echo "row pure-laws 5 ms"
 [ -z "$bad" ] && { echo "check: PASS"; exit 0; }
 echo "check: FAIL in$bad"; exit 1
 Q
 chmod +x qx "$T/bin/cargo"; ln -s ../../qx target/release/qx
-echo 10 > speed; echo ok > answer; git add -A; git commit -qm start; git push -q origin v2-experimental
+echo 10 > speed; echo ok > answer; echo 0 > open; git add -A; git commit -qm start; git push -q origin v2-experimental
 n=0
-try() { # WANT NAME SPEED ANSWER: push a change and compare with "in" or "out"
-  n=$((n+1)); echo "$3" > speed; echo "$4" > answer; echo $n > change; git add -A; git commit -qm "change $n"
+try() { # WANT NAME SPEED ANSWER [OPEN]: push a change and compare with "in" or "out"
+  n=$((n+1)); echo "$3" > speed; echo "$4" > answer; echo "${5:-0}" > open; echo $n > change; git add -A; git commit -qm "change $n"
   local got=in; bash "$PUSH" > "$T/log" 2>&1 || true
   git fetch -q; [ "$(git rev-parse origin/v2-experimental)" = "$(git rev-parse HEAD)" ] || got=out
   [ "$got" = "$1" ] || { cat "$T/log"; echo "push-red: $2: wanted $1, got $got"; exit 1; }
@@ -46,4 +48,14 @@ try out "a wrong answer beside a red row" 12 wrong
 is "the limit stays" "((speed 10))" "$(cat qc/qx/quench-limits.qc)"
 try in "a push that repairs the row" 10 ok; is "a repaired row is unlisted" none "$(red)"
 try out "the row turned red again" 12 ok
+# The count of open purity steps: at most the one in push.sh, then at most the lowest one of a pushed tip.
+rm -f "$QUENCH_SHARED/quench-repairs/open-lua.red"
+try out "more open steps than push.sh allows" 10 ok 3
+try in "open steps that do not rise" 10 ok 2
+try out "a wrong answer beside open steps" 10 wrong 2
+try out "a speed row that turns red beside open steps" 12 ok 2
+try in "fewer open steps" 10 ok 1
+try out "open steps that rise again" 10 ok 2
+try in "no open steps" 10 ok 0
+try out "open steps after none" 10 ok 1
 echo "push-red: ok"
