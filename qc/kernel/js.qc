@@ -140,7 +140,7 @@
         ((%null? v) (quote undefined)) ((%eq? v NULL) (quote null)) ((%eq? v #t) (quote true)) ((%eq? v #f) (quote false))
         ((jsym? v) (throw-type (quote symbol-convert))) ((big? v) (big-to-radix v 10))
         (else (to-string (to-primitive v (quote string))))))
-(define (number-text n) (if (int? n) (dec-text n) (num-str n)))
+(define (number-text n) (if (int? n) (int-text n) (num-str n)))
 (define (tostr v) (to-string v))
 (define (to-object v) (-> (JSValue) JSObject)
   (cond ((obj? v) v) ((nullish? v) (throw-type (quote nullish-convert)))
