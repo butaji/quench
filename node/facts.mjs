@@ -32,7 +32,7 @@ export default (read, arch, used) => {
   for (const f of ['node_version.h', 'amaro_version.h', 'undici_version.h', 'acorn_version.h', 'node_constants.h', 'node_constants.cc', 'node_zlib.cc', 'node_http2.h', 'node_http2_state.h', 'node_http_common.h', 'async_wrap.h', 'util.h', 'env.h', 'base_object.h', 'node_messaging.h', 'inspector_agent.h', 'tracing/trace_event_common.h', 'node_options.h', 'stream_base.h', 'tcp_wrap.h', 'pipe_wrap.h', 'udp_wrap.h', 'cares_wrap.h', 'string_decoder.h', 'node_worker.h', 'node_perf_common.h', 'node_errors.h', 'node_exit_code.h', 'compile_cache.h', 'module_wrap.h', 'crypto/crypto_util.h', 'crypto/crypto_util.cc', 'crypto/crypto_keys.h', 'crypto/crypto_cipher.h', 'crypto/crypto_sig.h', 'crypto/crypto_sig.cc', 'crypto/crypto_ec.h', 'crypto/crypto_rsa.h', 'crypto/crypto_keygen.h', 'handle_wrap.h']) take(src(f));
   take(clean(read('deps/v8/include/v8-promise.h'))); take(src('js_native_api_types.h'));
 
-  defs.set('HAVE_AMARO', { body: '1' }); // Node's type stripper runs on the WebAssembly in wasm.mjs
+  defs.set('HAVE_AMARO', { body: '1' }); // Node's type stripper runs on WebAssembly
   const listed = (t) => known([...t.matchAll(/NODE_DEFINE_(?:STRING_)?CONSTANT\(\s*target,\s*(?:"(\w+)",\s*)?(\w+)\)/g)].map((m) => [m[1] ?? m[2], constant(m[2])]));
   const groups = Object.fromEntries([...src('node_constants.cc').matchAll(/^void Define(\w+)Constants\([^]*?\{([^]*?)^\}/gm)].map((m) => [m[1], listed(m[2])]));
   const zlib = { ...listed(src('node_zlib.cc')), Z_MAX_CHUNK: Infinity, ...Object.fromEntries([...defs.get('BROTLI_DECODER_ERROR_CODES_LIST').body.matchAll(/\((\w+), (\w+), (-?\d+)\)/g)].map(([, a, b, v]) => ['BROTLI_DECODER' + a + b, Number(v)])) };

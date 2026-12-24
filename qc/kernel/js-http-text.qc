@@ -91,7 +91,6 @@
           (else (Refuse 400)))))
 (define (http-head status reason fs) (-> (int sym (seq Field)) sym)
   (tjoin (%cons "HTTP/1.1 " (%cons (int-text status) (%cons " " (%cons reason (%cons CRLF (gather (fn (f more) (match f ((Field _ name value) (%cons name (%cons ": " (%cons value (%cons CRLF more))))))) fs (list CRLF))))))) EMPTY))
-(define (dec-int s i end n) (-> (sym int int int) int) (if (%lt i end) (dec-int s (%add i 1) end (%add (%mul n 10) (%sub (%symbyte s i) 48))) n))
 (define (hex-text n) (-> (int) sym) (let go ((n n) (acc (quote ()))) (let ((cs (%cons (%symbyte "0123456789abcdef" (%and n 15)) acc))) (if (%lt n 16) (%symbytes cs) (go (%shr n 4) cs)))))
 (define (chunk-text s) (-> (sym) sym) (if (%eq (tlen s) 0) EMPTY (tjoin (list (hex-text (tlen s)) CRLF s CRLF) EMPTY)))
 (define LAST-CHUNK "0\r\n\r\n")
