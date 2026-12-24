@@ -105,7 +105,8 @@ fn lower_for(src: &[u8], state: u64, table: u64, world: W, by: W) -> Result<(Mem
         None => format!("(quote {})", super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table} \"\"))", write(by)).as_bytes(), write)?),
     };
     let m = Mem::new();
-    let Some(out) = super::read(&m, text.as_bytes())?.last().map(|&q| super::car(super::cdr(q))) else { return Err("clif: the lowerer wrote nothing".into()) };
+    m.open_whole();
+    let Some(out) = super::read::read_into(&m, true, false, text.as_bytes())?.last().map(|&q| super::car(super::cdr(q))) else { return Err("clif: the lowerer wrote nothing".into()) };
     let low = decode(out)?;
     Ok((m, low))
 }

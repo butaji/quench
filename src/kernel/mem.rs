@@ -178,6 +178,9 @@ impl Mem {
         if cur + bytes > lim { self.alloc(K_PAIR, (bytes / WORD) as usize).map(|_| ()) } else { Ok(()) }
     }
 
+    /// The whole heap at once, for a memory that is read into and dropped.
+    pub fn open_whole(&self) { self.set_st(S_LIMIT, W(self.st(S_HEAP_HI).payload())) }
+
     pub fn alloc(&self, kind: u64, size: usize) -> Result<W, Fault> {
         self.fits(kind, size).ok_or_else(|| match self.st(S_IN_REFILL).payload() {
             _ if size as u64 > HDR_SIZE_MASK => Fault::Error(format!("an object of {size} words is past the largest size")),

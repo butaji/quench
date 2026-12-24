@@ -35,8 +35,10 @@ pub fn print(unit: W, module: &mut Unit) -> R<Vec<(String, FuncId, Vec<String>)>
     let mut fresh = Vec::new();
     for ((head, words, text), (_, id)) in codes.iter().zip(&ids) {
         let Some(mut built) = module.kept(*id, text) else { continue };
+        let mark = m.static_next();
         built.names = items(cdr(*head)).into_iter().map(sym).collect::<R<_>>()?;
         built.func = function(words.map_or_else(|| line(text.lines().nth(1).unwrap_or("")), Ok)?, &ops, module.call_conv())?;
+        m.static_from(mark); // a body holds numbers only, and they are read
         if !module.mapped { built.func.srclocs.clear() }
         fresh.push(built);
     }
