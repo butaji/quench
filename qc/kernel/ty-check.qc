@@ -28,7 +28,11 @@
 (define (keep-scheme! st n s) (-> (State sym Scheme) int) (shift k (KeepScheme n s k)))
 (define (declared-fn! st n e raises) (-> (State sym Expr Type) Type)
   (let ((ts (row-named (%load st S-TAKES) n)) (r (row-named (%load st S-GIVES) n)))
-    (Arrow (fresh) (declared-takes! st (params-of e) (if (pair? ts) (%cdr ts) (quote _))) (if (pair? r) (type-of-term! st (%cdr r)) (var! st n)) raises)))
+    (Arrow (fresh) (declared-takes! st (params-of e) (if (pair? ts) (%cdr ts) (quote _))) (cond ((match e ((Fun _ b) (leaves-early? b)) (else #f)) (never! st)) ((pair? r) (type-of-term! st (%cdr r))) (else (var! st n))) raises)))
+(define (leaves-early? e) (-> (Expr) truth)
+  (match e
+    ((Shift k b) (%null? (free-names (fn (x) (if (%eq? x k) x (quote ()))) b (quote ()) (quote ()))))
+    ((If _ a b) (if (leaves-early? a) (leaves-early? b) #f)) ((Let _ b) (leaves-early? b)) (else #f)))
 (define (untold? st t) (-> (State Term) truth)
   (if (pair? t)
       (case (%car t)

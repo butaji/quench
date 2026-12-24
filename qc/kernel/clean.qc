@@ -369,9 +369,8 @@
 (define (leaf-call st t fs s)
   (let ((h (leaf st (%car t) (quote none))) (as (sent st (%car t) (%cdr t))))
     (let ((call (if (pair? h) (%cons h as) (call-of h as))))
-      (if (if (%eq? fs (quote never)) (pair? s) #f) (list (quote shift) (fresh st (quote k)) call)
       (if (if (pair? fs) (if (pair? s) (equal? (leaf-path fs) (leaf-path s)) #f) #t) call
-          (let* ((r (fresh st (quote r))) (x (fresh st (quote r))) (bs (opened-shape st x fs r))) (nest-lets (%cons (list r call) bs) (leaf-atom st x s))))))))
+          (let* ((r (fresh st (quote r))) (x (fresh st (quote r))) (bs (opened-shape st x fs r))) (nest-lets (%cons (list r call) bs) (leaf-atom st x s)))))))
 (define (leaf-path s)
   (let ((p (parts-of s)))
     (if (pair? p) (if (has-gap? (%car p)) (%cons 1 (leaf-path (part-shape (%car p)))) (if (has-gap? (%cdr p)) (%cons 2 (leaf-path (part-shape (%cdr p)))) (list 0))) (quote ()))))
