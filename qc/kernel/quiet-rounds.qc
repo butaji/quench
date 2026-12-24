@@ -72,7 +72,7 @@
       (let ((r (%car rows)) (more (qr-entry (%cdr rows) in out)))
         (case (%car r) ((load put) (bound-in (cadr r) (caddr r) more)) ((yes) (list (quote if) (caddr r) more out)) (else (list (quote if) (caddr r) out more))))
       in))
-(define (qr-learned? t) (cond ((not (pair? t)) #f) ((quoted? t) #f) ((case (%car t) ((has-shape? held-at? %head) #t) (else #f)) #t) (else (fold-term (fn (a yes) (if yes #t (qr-learned? a))) #f t))))
+(define (qr-learned? t) (cond ((not (pair? t)) #f) ((quoted? t) #f) ((case (%car t) ((has-shape? held-at?) #t) (else #f)) #t) (else (fold-term (fn (a yes) (if yes #t (qr-learned? a))) #f t))))
 (define (qr-leave w) (if (pair? (%load w QR-PUTS)) (call-of (%symcat (%load w QR-ME) (quote %left)) (app (%load w QR-PS) (qr-written w))) (call-of (%load w QR-ME) (%load w QR-PS))))
 (define (qr-or-leave w t) (if (%null? t) (qr-leave w) t))
 (define (qr-op? h) (if (sym? h) (if (inert-op? h) #t (case h ((%addr %block-at %slot %rem %div if same? held-at? has-shape? as-obj) #t) (else #f))) #f))

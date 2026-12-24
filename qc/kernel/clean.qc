@@ -176,7 +176,7 @@
     (bounded-rounds st (rare-named st known (told-again st c (steadied st known v (if (%eq? v h) s2 (spans known v))) n) n))))
 (define (steadied st known v s)
   (let ((cd (still-named st v (counted s v)))) (asked-again st known (still-named st cd (wholes (steady st cd))))))
-(define (asked-again st known t) (if (qr-learned? t) (watched st t (asked-once known (spans known t) t)) t))
+(define (asked-again st known t) (if (ao-twice? t) (watched st t (asked-once known (spans known t) t)) t))
 (define (same-or st t c) (if (same-code? st c t) t c))
 (define (told-again st t c n)
   (if (same-code? st c t) t (let* ((known (fn (e) (known-const st e))) (w (watched st t c)) (s (spans known w)) (m (watched st w (roomed s w)))) (typed-part st t (watched st m (spanned known s m)) n))))
