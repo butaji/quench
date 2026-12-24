@@ -80,12 +80,9 @@
            (let* ((made (value-of (quote bc) (quoted (kept 7)) 14)) (term (p1-entry args (kid made 0)))
                   (img (image-in (PROGRAM-SLOTS) "p1" term (linked-world (names-in term (quote ())) links 0))))
              (if (wrote? (%symcat img ".lines") (%sys-show (kid made 1))) (list runtime img) (fail (%symcat "cannot write the lines of " img)))))))
-(define (unit-names lang) (case lang ((js) (quote (sc kind home params body expr? name))) (else (quote (es strs names a b c d e f ks fr ws seen t)))))
+(define (unit-names lang) (kid (front-part lang (quote unit)) 0))
 (define (unit-root lang)
-  (let ((names (unit-names lang)))
-    (case lang
-      ((js) (realize-free (ex (spec-files (JS-FILES)) (list (list (quote fn) names (list (quote if) (quote (%eq? kind (quote loop))) (quote (js-loop sc body)) (%cons (quote js-unit) names))))) (quote (js-parser-fn js-regex-parse))))
-      (else (realize-free (ex (spec-files (FILES (quote lua))) (list (list (quote fn) names (list (quote if) (quote (%eq? (%car t) (quote localfunc))) (%cons (quote unit-fn) names) (%cons (quote unit-loop) names))))) (quote ()))))))
+  (let ((u (front-part lang (quote unit)))) (realize-free (meaning lang (list (quote fn) (kid u 0) (kid u 1))) (words-in (kid u 2)))))
 (define (table-maker) (ex-raw (in-roots (FILES (quote mix))) (list (list (quote fn) (quote (in)) (list (quote bta-extern) (list (quote offset-named) (list (quote quote) (forms-in "qc/kernel/layout.qc")) (quote (nth in 0))) (quote (nth in 1)))))))
 (define (unit-table lang)
   (let ((root (unit-root lang)) (names (unit-names lang)))
@@ -104,10 +101,7 @@
 (define (linked-apart lang name term)
   (let* ((links (kid (datum-of (%symcat (main-image (%sys-text lang)) ".links")) 1)))
     (image-in (PROGRAM-SLOTS) name term (linked-world (names-in term (quote ())) links APART))))
-(define (AT-ONCE lang)
-  (case lang
-    ((js) (quote (fn () (ran (js-args js-start (quote (policy 1 0.0)) js-parser-fn (%cdr (%cdr (%sys-args))))))))
-    (else (quote (fn () (ran (lua-args lua-ready (quote (policy 1 0.0)) (%cdr (%cdr (%sys-args))))))))))
+(define (AT-ONCE lang) (list (quote fn) (quote ()) (list (quote ran) (app (all-kids (front-part lang (quote first))) (quote ((%cdr (%cdr (%sys-args)))))))))
 (define (at-once-image lang) (linked-apart lang (cat (list (%sys-text lang) "-at-once")) (AT-ONCE lang)))
 (define (rows-by-name rows m)
   (if (%null? rows) m
