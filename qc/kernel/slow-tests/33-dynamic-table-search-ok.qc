@@ -1,3 +1,3 @@
-(define (mem? x xs) (cond ((%null? xs) #f) ((%eq? x (%car xs)) #t) (else (mem? x (%cdr xs)))))
+(after search.qc)
 (define (has-key? x keys) (mem? x keys))
 (has-key? (quote b) (quote (a c)))

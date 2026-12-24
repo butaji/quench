@@ -1,0 +1,6 @@
+(data Kind (Kind (size int)))
+(data Thing (Thing (kind Kind) (count int)))
+(data Text (Text (whole (or sym nil)) (left sym)))
+(define (count-of none v) (-> ((or Kind nil) (or Text Thing)) int)
+  (if (%eq (%addr (%load v 0)) (%addr none)) (%add (%load v 1) 1) -1))
+(count-of (quote ()) (Text (quote ()) (quote b)))

@@ -1,5 +1,3 @@
-(data (Pads bare) (InPads (words (block (times 3 int)))))
-(sig third (-> (Pads) int))
-(define (third p) (%load p 2))
-(define (main n) (third (%alloc 2)))
+(after index.qc)
+(define (main n) (third (make-block 0 0)))
 (main 1)

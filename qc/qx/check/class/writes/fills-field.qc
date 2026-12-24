@@ -1,6 +1,5 @@
-(fills fill1 b)
-(define (fill1 b v) (begin (%store b 0 v) b))
+(after writes-fills.qc)
 (data Rule (Rule (act fn)))
 (define (note r b) (match r ((Rule f) (f b 5))))
 (define (go b) (note (Rule fill1) b))
-(go (%alloc 1))
+(go (fill-block 1 0))
