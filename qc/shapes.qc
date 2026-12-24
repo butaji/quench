@@ -318,7 +318,7 @@
  (gives hole (pair (pair (lits H) (pair int nil)) keys)) (type hst (pair (seq hword) int)) (type hres (pair rterm hst)) (type hbinds (pair rbinds hst)) (takes held-alone hst rterm) (gives held-alone hres) (takes held-in hst rterm)
  (gives held-in hres) (takes held-binds hst rbinds) (gives held-binds hbinds) (takes held-group hst rlets rterm)
  (gives held-group hres) (takes held-out hst rterm) (gives held-out hres) (takes held-if hst rterm rterm rterm) (gives held-if hres) (takes held-let hst sym rterm rterm) (gives held-let hres) (takes held-op hst ropnode)
- (gives held-op hres) (takes held-load (seq hword) rload) (takes held-store hst (or int rstore)) (gives held-store hst) (takes hold hst (seq hword) sym int rterm) (gives hold hst)
+ (gives held-op hres) (takes held-load (seq hword) rload) (takes held-store hst rstore) (gives held-store hst) (takes hold hst (seq hword) sym int rterm) (gives hold hst)
  (type calledby (or nil (block int (seq (pair sym names))))) (gives unasked rterm) (takes unasked LoopSeen rterm) (gives ua-times nameroom) (takes ua-times nameroom rterm) (takes ua-calls LoopSeen nameroom sym _ rterm)
  (takes ua-bind LoopSeen nameroom _ sym rterm) (takes ua-drop LoopSeen nameints rterm) (gives ua-drop rterm) (takes ua-kept LoopSeen nameints rbind) (gives ua-kept rbind) (takes ua-end rterm) (gives ua-end rterm)
  (takes ua-reach _ names nameints) (gives ua-reach nameints) (gives stale-stores rterm) (takes stale-stores rterm) (type deadslots (seq (pair sym int))) (gives st-walk (pair rterm deadslots)) (takes st-walk deadslots rterm)
