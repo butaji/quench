@@ -183,7 +183,7 @@
     (if (callable? tj) (js-call tj v (list1 (key-text k))) v)))
 (define (json-unwrap v) (-> (JSValue) JSValue)
   (if (obj? v)
-      (cond ((cls? v (quote number)) (to-number v))
+      (cond ((cls? v (quote number)) (let ((n (to-number v))) (if (int? n) (whole-num n) n)))
             ((cls? v (quote bigint)) (%load v 3))
             ((cls? v (quote string)) (to-string v))
             ((cls? v (quote boolean)) (%load v 3))
