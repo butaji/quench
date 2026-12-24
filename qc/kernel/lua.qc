@@ -346,7 +346,7 @@
        (if (runs-once? (entries sc)) (field-once (as-reader o) (const-str t sc) d)
            (let ((k (const-str t sc)) (seen (seen-at line t sc)))
              (if (%null? seen)
-                 (let ((c (read-cache line t sc)) (at (column-at t sc)))
+                 (let* ((at (column-at t sc)) (c (read-cache line t at sc)))
                    (match o
                      ((Slot i) (fn (env) (field-get c at (env-get env i) k d)))
                      (else (let ((h (as-reader o))) (fn (env) (field-get c at (h env) k d))))))
@@ -530,7 +530,7 @@
           (let ((sh (record-shape ks))) (fn (env) (let ((t (fill env (inner-table n)))) (begin (obj-shape-put t sh) t))))))))
 (define (cx-inner es sc n)
   (if (%null? es) (fn (env t) t)
-      (let ((h (cx (%car es) sc)) (next (cx-inner (%cdr es) sc n)) (i (%sub (%add 1 n) (len es))))
+      (let ((h (cx (%car es) sc)) (next (cx-inner (%cdr es) sc n)) (i (%sub n (len es))))
         (fn (env t) (begin (inner-put t i (h env)) (next env t))))))
 (define (cx-table-any is fs sc) (-> ((seq Expr) (seq Field) Scope) Code)
   (let ((items (cx-list is sc cxm)) (fields (cxfields fs sc)))

@@ -152,7 +152,7 @@
 (define (site-cache line name sc) (-> (int sym Scope) Cache)
   (let ((hot (hot-of sc)) (c (key-cache name)))
     (if (%null? hot) c (begin (site-noted (sites-now) (SiteNote line name c)) c))))
-(define (read-cache line name sc) (-> (int sym Scope) (or nil Cache)) (if (%null? (hot-of sc)) (quote ()) (site-cache line name sc)))
+(define (read-cache line name column sc) (-> (int sym Size Scope) (or nil Cache)) (if (if (%eq column 0) #f (%null? (hot-of sc))) (quote ()) (site-cache line name sc)))
 (define (seen-at line name sc) (-> (int sym Scope) (or nil SiteFact)) (seen-among (root-seen sc) line name))
 (define (env-reader sc env) (-> (Scope (or Frame nil)) (-> (sym) Value))
   (if (if (%null? env) #t (not (watchable? sc))) (fn (n) (quote ()))

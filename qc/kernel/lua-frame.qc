@@ -62,7 +62,7 @@
 (define (scope-of es root) (-> ((seq Entry) ChunkRoot) Scope) (fold push (Scope (quote ()) root (quote ()) 0) (rev es)))
 (define (column-at k sc) (-> (sym Scope) Size)
   (match (scope-root sc) ((ChunkRoot _ _ _ _ _ _ columns) (if (%null? columns) (as-size (column-of (%load (prog) S-COLUMNS) k)) (column-in columns k 1)))))
-(define (column-in names k i) (-> ((seq sym) sym Size) Size) (if (%null? names) 0 (if (%eq? (%car names) k) i (column-in (%cdr names) k (as-size (%add i 1))))))
+(define (column-in names k i) (-> ((seq sym) sym Size) Size) (if (if (%null? names) #t (%le ROW-WORDS i)) 0 (if (%eq? (%car names) k) i (column-in (%cdr names) k (as-size (%add i 1))))))
 (define (root-seen sc) (-> (Scope) (seq SiteFact)) (match (scope-root sc) ((ChunkRoot _ _ _ _ seen _ _) seen)))
 (define (new-level sc) (-> (Scope) Scope) (push (LevelStart) sc))
 (define (in-loop sc) (-> (Scope) Scope) (push (InLoop) sc))
