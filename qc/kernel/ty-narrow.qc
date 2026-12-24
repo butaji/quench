@@ -234,6 +234,7 @@
         (cond ((%null? es) (claim! st a (lit-test! st v yes) env))
               ((if (%eq? op (quote %kind)) (%lt 0 (kind-mask v)) #f) (claim! st (%car es) (is-kind! st (if yes (kind-mask v) (%sub EVERY-KIND (kind-mask v)))) in))
               ((if (%eq? op (quote %len)) (%eq? (%kind v) (quote int)) #f) (claim! st (%car es) (size-is! st v yes) in))
+              ((if (%eq? op (quote %symbyte)) (if yes #f (if (int? v) (lit-zero? (second es)) #f)) #f) (claim! st (%car es) (none-of! st (map (fn (n) (is-lit! st n)) (OPS-FROM v))) in))
               (else (claim! st a (lit-test! st v yes) env))))
       (else (claim! st a (lit-test! st v yes) env))))))
 (data Picks (Picks (on (seq Path)) (hit (seq Term)) (miss (seq Term)) (others int) (ok int)))
@@ -274,3 +275,5 @@
             (Picks ps hit miss others 0)))
       (else (Picks ps hit miss others 0))))))
 (define (same-side? i n yes) (if (%lt i n) (if yes #t #f) (if yes #f #t)))
+(define (lit-zero? e) (-> (Expr) truth) (match e ((Lit v) (%eq? v 0)) (else #f)))
+(define (OPS-FROM byte) (-> (Term) (seq Term)) (keep (fn (n) (%eq? (%symbyte (named n) 0) byte)) (OP-NAMES)))
