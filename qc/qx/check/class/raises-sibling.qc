@@ -3,7 +3,7 @@
 (sig raises (-> () Step))
 (sig raises (-> (reader) Read))
 (sig shared (-> (int) int never))
-(define (shared n) (%add n 1))
+(define (shared n) (%sub (%mul n 3) 1))
 (define (reader n) (reset (ReadOk (shared n))))
 (define (other n) (shift k (ReadOk (shared n))))
 (begin (reader 1) (other 1))
