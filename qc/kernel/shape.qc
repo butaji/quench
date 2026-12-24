@@ -4,6 +4,7 @@
      (let ((a (%store s 0 n)) (b (%store s 1 k)) (c (%store s 2 slot)) (d (%store s 3 fl)) (e (%store s 4 s)) (f (%store s 5 (quote ()))) (g (%store s 6 (quote ()))) (h (%store s 7 (quote ()))) (j (%store s 8 (%hash k))) (l (%store s 9 (quote ()))) (r (%store s 10 (quote ()))) (w (%store s SH-TWINS (quote ())))) s))))
 (shape-top (fn (n from) (shape-node 0 -1 from n)))
 (ROOT (shape-top 0 0))
+(NO-SHAPE (shape-top 0 0))
 (INNER (shape-top 0 T-WORDS))
 (slot-next (fn (s) (if (%lt (%load s 2) 0) (%and (%load s 3) SH-START) (%add 1 (%load s 2)))))
 (slot-first (fn (s) (%sub (slot-next s) (%load s 0))))

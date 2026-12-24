@@ -1,5 +1,5 @@
 (define (steady-op? h) (-> (sym) truth)
-  (let ((row (op-row h))) (case (kid row 4) ((total quiet asks) (if (%eq? (kid row 5) (quote none)) (not (%eq? (kid row 3) (quote bit))) #f)) (else #f))))
+  (let ((row (op-row h))) (case (kid row 4) ((total quiet asks) (if (%eq? (kid row 5) (quote none)) (not (%eq? (gives-of row) (quote bit))) #f)) (else #f))))
 (define (pure-work? d) (-> (data) truth) (if (shut-data? d) #f (if (sym? (kid d 0)) (steady-op? (atom-name (kid d 0))) #f)))
 (define (once-done? d) (-> (data) truth) (if (shut-data? d) #f (if (if (reading? (kid d 0)) #t (pure-work? d)) (plain-read? d) #f)))
 (define (works-of size t) (-> (int data) IntTab) (let* ((n (tab-new size)) (_ (works-counted n t))) n))

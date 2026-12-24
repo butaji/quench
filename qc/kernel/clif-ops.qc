@@ -401,7 +401,7 @@
 (define (op-coded d) (-> (Term) (seq (pair sym (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int)))))
   (if (pair? d)
       (let ((r (%car d)) (more (op-coded (%cdr d))))
-        (if (%null? (kid r 6)) more (%cons (%cons (name-in-term (kid r 0)) (coded (%eq? (kid (kid r 2) 0) (quote int)) (%eq? (kid r 3) (quote bit)) (name-in-term (kid r 6)))) more)))
+        (if (%null? (kid r 6)) more (%cons (%cons (name-in-term (kid r 0)) (coded (%eq? (kid (kid r 2) 0) (quote int)) (%eq? (gives-of r) (quote bit)) (name-in-term (kid r 6)))) more)))
       (quote ())))
 (define (coded ints? bit? op) (-> (truth truth sym) (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int)))
   (cond (ints? (if bit? (fn (cx a b as name) (cmp cx op a b)) (fn (cx a b as name) (int2 cx a b (fn (x y) (trimmed! cx op (vl cx (list op x y)) x y))))))

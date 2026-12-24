@@ -157,7 +157,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     }),
 ];
 /// Each op's arity, as qc/kernel/ops.qc states it.
-pub const ARITY: [usize; OPS.len()] = { let (mut a, mut i) = ([0; OPS.len()], 0); while i < OPS.len() { a[i] = mem::word_of(include_str!("../../qc/kernel/ops.qc"), OPS[i].0) as usize; i += 1 } a };
+pub const ARITY: [usize; OPS.len()] = { let mut names = [""; OPS.len()]; let mut i = 0; while i < OPS.len() { names[i] = OPS[i].0; i += 1 } let w = mem::words_of(include_str!("../../qc/kernel/ops.qc"), names); let (mut a, mut i) = ([0; OPS.len()], 0); while i < OPS.len() { a[i] = w[i] as usize; i += 1 } a };
 
 fn clock_start() -> &'static std::time::Instant {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();

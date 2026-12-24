@@ -11,10 +11,10 @@
 (define (big-sign v) (%load v 1))
 (define (big-limbs v) (%load v 2))
 (define (big-block sign m)
-  (let ((b (%alloc 3))) (begin (%store b 0 (quote bigint)) (%store b 1 sign) (%store b 2 m) b)))
+  (make-block (quote bigint) sign m))
 (define (big-of sign m) (-> (int Mag) BigInt)
   (let ((n (mag-norm m))) (big-block (if (mag-zero? n) 0 sign) n)))
-(define (mag-room n) (%alloc n))
+(define (mag-room n) (fill-block n 0))
 (define (big-zero) (big-block 0 (mag-room 0)))
 (define (big-truthy? v) (if (big? v) (if (mag-zero? (big-limbs v)) #f #t) #t))
 

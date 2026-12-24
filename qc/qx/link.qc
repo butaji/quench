@@ -4,7 +4,7 @@
 (define (compiler-maker)
   (ex-raw (in-roots (FILES (quote mix))) (list (list (quote fn) (quote (in)) (app (quote (case (%car in)))
     (%cons (list (quote (runtime)) (list (quote let) (list (list (quote made) (table-made 1))) (quote (list (with-kinds (%car made) (nth in 4)) (nth made 1))))) (quote (
-    ((staged) (bta (nth in 1) (quote (ann))))
+    ((staged) (with-kinds (bta (nth in 1) (quote (ann))) (nth in 2)))
     ((compiler) (cadr (spec-lined (nth in 1) (list (list (quote ann) (nth in 2) (quote syntax))))))
     ((spec) (spec-lined (nth in 1) (nth in 2)))
     (else (spec-reversed (nth in 1) (nth in 2)))))))))))
@@ -14,7 +14,7 @@
 (define (interpreter-run-with lang more) (list (%cons (interpreter-with lang more) (interpreted-names lang)) (interpreted-names lang)))
 (data Part (Part (path str) (input (-> () data))))
 (define (facts-part lang more)
-  (if (%eq? lang (quote qc)) (Part (kept-name "facts-mix" (list (specializer) (compiler-maker))) (fn () (list (quote staged) (realize-in-slot (specializer)))))
+  (if (%eq? lang (quote qc)) (Part (kept-name "facts-mix" (list (specializer) (compiler-maker))) (fn () (list (quote staged) (realize-in-slot (specializer)) (given-results "mix"))))
       (let ((run (app (interpreter-run-with lang more) (list (asks-of lang) (runtime-result-kinds lang)))))
         (Part (kept-name (cat (list "facts-" (%sys-text lang))) (list run (compiler-maker))) (fn () (%cons (quote runtime) run))))))
 (define (runtime-result-kinds lang) (given-results (%symcat "x." lang)))

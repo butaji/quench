@@ -33,7 +33,7 @@
         ((%eq? (flow-opt (kid s 3)) (quote off)) (way-branch s (way-rest st join (kid s 2) rest sc) (st (kid s 3) sc) sc))
         (else (join (cstmt s sc) rest))))
 (define (way-rest st join s rest sc) (cond ((%null? s) rest) ((is-fn s) (join (cstmt-opt s sc) rest)) (else (way-then st join s rest sc))))
-(define (way-branch s yes no sc) (cv-undef sc (cx-branch (cx (kid s 1) sc) yes no)))
+(define (way-branch s yes no sc) (cv-undef sc (cx-branch (cx-cond (kid s 1) sc) yes no)))
 (define (value-end env) (quote ()))
 (define (value-join run rest) (fn (env) (let ((r (run env))) (if (%eq? r NORMAL) (rest env) (returned r)))))
 

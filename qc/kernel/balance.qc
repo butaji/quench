@@ -24,7 +24,7 @@
   (cond ((writes-slot? h) (note (quote born) (quote write) d))
         ((reading? h) (if (any? held? (fact-at (facts-of r) (question d))) (quote ()) (note (quote born) (quote input) d)))
         ((%null? (op-row h)) (quote ()))
-        ((case (kid (op-row h) 3) ((bit any raw) #t) (else #f)) (quote ()))
+        ((case (gives-of (op-row h)) ((bit any raw) #t) (else #f)) (quote ()))
         ((writes-none? h) (note (quote born) (quote operation) d)) (else (quote ()))))
 (define (use-notes args needs d) (-> ((seq data) (seq data) data) (seq Left))
   (if (%null? args) (quote ())

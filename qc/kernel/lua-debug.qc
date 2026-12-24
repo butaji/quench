@@ -144,7 +144,7 @@
 (define (hook-flag m bit s) (if (%lt 0 (%and m bit)) s EMPTY))
 (define (hook-mask-name m)
   (%symcat (hook-flag m HOOK-CALL "c") (%symcat (hook-flag m HOOK-RET "r") (hook-flag m HOOK-LINE "l"))))
-(define (hook-thread xs) (co-of (nth xs 0) cur-co))
+(define (hook-thread xs) (%car (co-of (nth xs 0) cur-thread)))
 (define (hook-arg0 xs) (if (pair? (nth xs 0)) 1 0))
 (define (hook-store! c f bits n last) (changes c)
   (begin (%store c CO-HOOK f) (%store c CO-HOOK-MASK bits) (%store c CO-HOOK-COUNT n) (%store c CO-LEFT n) (%store c CO-LAST last)))
