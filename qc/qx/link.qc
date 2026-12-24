@@ -90,7 +90,7 @@
     (if ((data-written data slot) in) (begin (compiled-from lang img (facts lang) in slot) (residual-of (%sys-text lang) (%sys-value slot))) (fail (%symcat "cannot write " in)))))
 (define (among-runtime lang path slot)
   (memo (EXPANDED) (kept-name "among-runtime" (list (base-of path) (interpreter lang) (p1-bindings lang)))
-        (fn (tmp _) (let ((made (one-in (read-text path)))) (%sys-write tmp (%sys-show (list (quote among) (as-made (value-of (quote bc) (quoted (in-runtime lang (quote (%sys-args)) (residual-of (%sys-text lang) made))) slot)) (kid made 2))))))))
+        (fn (tmp _) (let ((made (one-in (read-text path)))) (%sys-write tmp (%sys-show (list (quote among) (value-of (quote bc) (quoted (in-runtime lang (quote (%sys-args)) (residual-of (%sys-text lang) made))) slot) (kid made 2))))))))
 (define (compiled-from lang img ann in slot)
   (let* ((given (read-text in)) (_ (%sys-remove in))
          (path (memo-as "compile" (in-root "target/qx-compiled") (cat (list (itos (mixed (%hash (%symcat img ann)) (%hash given))) ".qc"))
