@@ -72,11 +72,11 @@ pub fn writing<T>(f: impl FnOnce() -> T) -> T {
 }
 
 impl Arena {
-    pub fn fixed(base: usize, capacity: usize, reserved: usize) -> io::Result<Arena> {
+    pub fn fixed(base: usize, capacity: usize) -> io::Result<Arena> {
         // Linux images are sealed after relocation; other systems keep their JIT mapping rules.
         let exec = if cfg!(target_os = "linux") { 0 } else { libc::PROT_EXEC };
         map(base, capacity, libc::PROT_READ | libc::PROT_WRITE | exec, libc::MAP_PRIVATE | fixed_flag() | JIT, None, 0)?;
-        Ok(Arena { base, cur: base + reserved, end: base + capacity })
+        Ok(Arena { base, cur: base + super::image::STUBS_AT, end: base + capacity })
     }
 
     /// Gives back what is not used, makes the rest executable for good and returns the next free page.
