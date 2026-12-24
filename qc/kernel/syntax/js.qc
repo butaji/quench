@@ -86,7 +86,7 @@
     ((await) (if (await-word? cx) (unexpected) (%cons (str-of (quote await)) (nx t))))
     (else (unexpected))))
 
-(define (js-parse src name goal) (-> (sym sym Goal) Script) (match goal ((Again past) (match past ((Past cx at) (again src cx at)) ((Checked inner) (read-again src inner (goal-flag inner name))))) (else (parsed src name goal (%eq? name "unit")))))
+(define (js-parse src name goal) (-> (sym sym Goal) Script) (match goal ((Again past) (match past ((Past cx at) (again src cx at)) ((Trusted inner) (read-again src inner (goal-flag inner name))))) (else (parsed src name goal (%eq? name "unit")))))
 (define (again src cx at) (-> (sym int int) Script)
   (reset (Script (%car (body-until cx (lx-skip (js-src src (if (%and cx (AS-SCRIPT)) 1 0)) at 0 at) (quote }))) 0 (NoTypes))))
 (define (js-parse-whole src name goal) (-> (sym sym Goal) Script) (parsed src name goal #t))
