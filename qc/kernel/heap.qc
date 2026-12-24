@@ -32,7 +32,7 @@
 ;; Compiled code asks for N bytes that do not fit.
 (heap-made
  (fn (n)
-   (let ((big (if (%lt (%shl HDR-SIZE-MASK 3) n) (os-die (%symcat (quote "an object is past the largest size, ") (%sys-text n))) 0)) (r (if (%eq (gc-st S-IN-REFILL) 0) (heap-refill n) 0)) (at (gc-st S-CURSOR)) (end (%add at n)))
+   (let ((big (if (%lt (%shl HDR-SIZE-MASK 3) n) (os-die (%symcat (quote "an object is past the largest size, ") (%sys-text n))) 0)) (r (if (%eq (gc-st S-IN-REFILL) 0) (heap-refill n) 0)) (z (seg-room-shut)) (at (gc-st S-CURSOR)) (end (%add at n)))
      (if (%le end (gc-st S-LIMIT))
          (let ((c (gc-set-at S-CURSOR end)) (m (gc-set S-ALLOCATED (%add (gc-st S-ALLOCATED) (%shr n 3)))) (h (%poke at (%or (%shl (%sub (%shr n 3) 1) HDR-SIZE-SHIFT) K-BLOCK)))) at)
          (let ((busy (gc-st S-IN-REFILL))) (if (%eq busy 0) (heap-made n) (os-dies (if (%eq busy 1) (quote "the collector allocated") (quote "the heap reserve is spent")))))))))

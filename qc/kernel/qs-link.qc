@@ -5,11 +5,28 @@
 (data (OutText state) (OutText (bytes sym) (size int) (at int)))
 (define SHIMS (quote (kq_fault kq_alloc kq_op0 kq_op1 kq_op2 kq_op3 kq_seg_suspend kq_seg_resume)))
 (define STUB 16)
+;; Code that no form can say, printed as bytes: its name, its bytes, where in them the state's words stand, and where the call of kq.apply1.
+(data Printed (Printed (name sym) (bytes (seq int)) (words (seq (pair int int))) (calls (seq int))))
 ;; kq_sys: the system call A0 with A1 to A5, and the state's word S-SIXTH as the sixth. What it gives is the kernel's own answer.
-(define (sys-code) (-> () Compiled)
-  (let ((t (%symbytes (quote (72 137 248 72 137 247 72 137 214 72 137 202 77 137 194 77 137 200 77 139 141 0 0 0 0 15 5 195)))))
-    (begin (put-word! t 21 (%sub (%mul 8 (S-SIXTH)) BIAS) 4) (Compiled (Code (quote kq_sys) t (quote ()) (quote ())) (quote ()) (quote ())))))
-(define (calls-system? ms) (-> ((seq Compiled)) truth) (any? (fn (m) (any? (fn (r) (%eq? (%load r 2) (quote kq_sys))) (%load (%load m 0) 2))) ms))
+;; kq_start: keeps the registers on this stack and their place at A0, and calls the function A2 on the stack that ends at A1, or on this one when A1 is 0. With A3 the top of the roots goes there, and with A4 it is A4 from now on.
+;; kq_switch: keeps them the same way and goes on where the place A1 was kept, giving A2 there.
+;; kq_signal: what the system calls when a guard page is written to. The handler's roots lie at the bottom of its own stack.
+(define (PRINTED) (-> () (seq Printed))
+  (list
+    (Printed (quote kq_sys) (quote (72 137 248 72 137 247 72 137 214 72 137 202 77 137 194 77 137 200 77 139 141 0 0 0 0 15 5 195)) (list (%cons 21 (S-SIXTH))) (quote ()))
+    (Printed (quote kq_start) (quote (85 83 65 84 65 85 65 86 65 87 72 137 39 72 133 201 116 10 73 139 133 0 0 0 0 72 137 1 77 133 192 116 7 77 137 133 0 0 0 0 72 137 215 72 137 242 73 139 181 0 0 0 0 72 131 236 8 72 133 210 116 3 72 137 212 232 0 0 0 0 72 131 196 8 65 95 65 94 65 93 65 92 91 93 195)) (list (%cons 21 (S-REGS-TOP)) (%cons 36 (S-REGS-TOP)) (%cons 49 (S-NIL-WORD))) (quote (66)))
+    (Printed (quote kq_switch) (quote (85 83 65 84 65 85 65 86 65 87 72 137 39 72 133 201 116 10 73 139 133 0 0 0 0 72 137 1 72 137 244 65 95 65 94 65 93 65 92 91 93 72 137 208 195)) (list (%cons 21 (S-REGS-TOP))) (quote ()))
+    (Printed (quote kq_signal) (quote (72 131 236 8 77 139 165 0 0 0 0 73 139 133 0 0 0 0 73 137 133 0 0 0 0 72 139 70 16 73 137 133 0 0 0 0 73 139 133 0 0 0 0 72 139 184 0 0 0 0 73 139 181 0 0 0 0 232 0 0 0 0 77 137 165 0 0 0 0 72 131 196 8 195)) (list (%cons 7 (S-REGS-TOP)) (%cons 14 (S-ALT)) (%cons 21 (S-REGS-TOP)) (%cons 32 (S-FAULT-AT)) (%cons 39 (S-FAR)) (%cons 53 (S-NIL-WORD)) (%cons 65 (S-REGS-TOP))) (quote (58)))
+    (Printed (quote kq_back) (quote (184 15 0 0 0 15 5)) (quote ()) (quote ()))))
+(define (printed-code p) (-> (Printed) Compiled)
+  (let ((t (%symbytes (%load p 1))))
+    (begin (each (fn (w) (put-word! t (%car w) (%sub (%mul 8 (%cdr w)) BIAS) 4)) (%load p 2))
+           (if (%eq? (%load p 0) (quote kq_signal)) (put-word! t 46 (%mul 8 (%add (FAR-OVERFLOW) 1)) 4) 0)
+           (Compiled (Code (%load p 0) t (map (fn (at) (Reloc at #f (quote kq.apply1) -4)) (%load p 3)) (quote ())) (quote ()) (quote ())))))
+(define (printed-for ms) (-> ((seq Compiled)) (seq Compiled))
+  (let ((asked (tab-new 8)))
+    (begin (each (fn (m) (each (fn (r) (begin (tab-set asked (%load r 2) 1) 0)) (%load (%load m 0) 2))) ms)
+           (map printed-code (keep (fn (p) (pair? (tab-get asked (%load p 0)))) (PRINTED))))))
 (define (unit-code cx fs state) (-> (PCx (seq data) int) (seq Compiled))
   (let* ((bs (map (fn (f) (simplified cx f state)) fs)) (z (spare! (block-from (map (fn (b) (%load b 0)) bs)))))
     (map (fn (b) (Compiled (compiled (%load b 0) state) (%load b 1) (%load b 2))) bs)))
@@ -39,7 +56,7 @@
   (concat-map (fn (p) (concat-map (fn (r) (let ((to (place-asked where r))) (if (literal? r to) (list1 (%cons (%add (%load p 1) (%load r 0)) (%sub to 1))) (quote ())))) (%load (%load p 0) 2))) ps))
 (define (place-asked where r) (-> (WhereTab Reloc) int) (%add (place-named where (%load r 2)) (%load r 3)))
 (define (linked-unit ms syms base ranks) (-> ((seq Compiled) (seq data) int (seq sym)) Linked)
-  (let* ((where (tab-new (%add (len ms) (%add (len syms) 16)))) (from (%add STUB (%mul STUB (len SHIMS)))) (ps (placed-from (in-rank (if (calls-system? ms) (app ms (list1 (sys-code))) ms) ranks) from)))
+  (let* ((where (tab-new (%add (len ms) (%add (len syms) 16)))) (from (%add STUB (%mul STUB (len SHIMS)))) (ps (placed-from (in-rank (app ms (printed-for ms)) ranks) from)))
     (begin (each (fn (s) (begin (tab-set where (nm (kid s 0)) (nt (kid s 1))) 0)) syms)
            (shims-at where SHIMS (%add base STUB))
            (each (fn (p) (begin (tab-set where (%load (%load p 0) 0) (%add base (%load p 1))) 0)) ps)

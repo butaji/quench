@@ -312,8 +312,10 @@
     (%cons (quote %ptr?) (fn (cx a b as name) (bool->word cx (tagged? cx (bx cx a) (TAG-PTR)))))))
 (define (op-sys) (-> () (seq (pair sym (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int)))))
   (list
-    (%cons (quote %seg-suspend) (fn (cx a b as name) (shim cx (quote kq_seg_suspend) (list (bx cx a)))))
-    (%cons (quote %seg-resume) (fn (cx a b as name) (shim cx (quote kq_seg_resume) (list (bx cx a) (bx cx b)))))
+    (%cons (quote %seg-start) (fn (cx a b as name) (switched cx (quote kq_start) (words-at as (quote (1 1 0 1 1))))))
+    (%cons (quote %seg-switch) (fn (cx a b as name) (switched cx (quote kq_switch) (words-at as (quote (1 1 0 1))))))
+    (%cons (quote %sig-enter) (fn (cx a b as name) (code-address cx (quote kq_signal))))
+    (%cons (quote %sig-back) (fn (cx a b as name) (code-address cx (quote kq_back))))
     (%cons (quote %syscall) (fn (cx a b as name) (raw-int cx (call-value cx (app (quote (call (system (i64 i64 i64 i64 i64 i64) (i64)) kq_sys)) (map (fn (w) (int-of cx w)) as))))))
     (%cons (quote %state) (fn (cx a b as name) (k! (%add (tag-word (TAG-INT)) (num-at cx STATE)))))
     (%cons (quote %give) (fn (cx a b as name) (begin (emit! cx (list (quote store) (TRUSTED) (bx cx a) (list (quote %stt)) (%mul 8 (S-SECOND)))) (k! (NIL-WORD)))))
@@ -380,6 +382,12 @@
       (let ((i (clamp-hi cx iv j)))
         (let ((n (vl cx (list (quote isub) j i))))
           (str-build cx n (ascii-bit cx sp) (fn (p) (copy-bytes! cx (data-at cx sp i) (data-at cx p (k! 0)) n)) fail))))))
+;; Another stack goes on here, so every root is in its place first.
+(define (switched cx name as) (-> (PCx sym (-> (PCx) (seq (or sym int)))) (or sym int))
+  (let ((ws (as cx))) (begin (root-all! cx) (top-out! cx) (call-value cx (app (list (quote call) (list (quote system) (i64s (len ws)) (quote (i64)) (quote loud)) name) ws)))))
+(define (words-at as raw) (-> ((seq (or sym int)) (seq int)) (-> (PCx) (seq (or sym int))))
+  (fn (cx) (if (%null? as) (quote ()) (if (%null? raw) (quote ()) (%cons (if (%eq (%car raw) 1) (int-of cx (%car as)) (bx cx (%car as))) ((words-at (%cdr as) (%cdr raw)) cx))))))
+(define (code-address cx name) (-> (PCx sym) (or sym int)) (raw-int cx (vl cx (list (quote iadd) (list (quote %sym) name 0) 0))))
 ;; The operations that go on in QC past their short ways.
 (define (far-call cx name as) (-> (PCx sym (seq (or sym int))) (or sym int)) (begin (root-all! cx) (top-out! cx) (far-in cx (far-place name) (map (fn (w) (bx cx w)) as) (if (quiet-op? name) (quote (quiet)) (quote (loud))))))
 (define (far-place name) (-> (sym) int)
