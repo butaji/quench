@@ -124,6 +124,8 @@
 (define (ref-kind r) (-> ((or VarRef nil)) VarKind) (if (%null? r) (quote global) (match r ((VarAt _ _ k) k))))
 (define (ref-hops r) (-> ((or VarRef nil)) int) (if (%null? r) 0 (match r ((VarAt h _ _) h))))
 (define (ref-slot r) (-> ((or VarRef nil)) int) (if (%null? r) 0 (match r ((VarAt _ i _) i))))
+(define (same-level? a b) (-> ((or VarRef nil) (or VarRef nil)) truth)
+  (if (%null? a) #f (if (%null? b) #f (match a ((VarAt n _ _) (match b ((VarAt m _ _) (%eq n m))))))))
 (define (with-kind? k) (-> (VarKind) truth) (if (%eq? k (quote %with)) #t (%eq? k (quote %evalvars))))
 (define (ref-with? r) (-> ((or VarRef nil)) truth) (with-kind? (ref-kind r)))
 (define (slot-sc sc n) (-> (Scope int) Scope)
