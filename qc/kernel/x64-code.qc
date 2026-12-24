@@ -19,7 +19,8 @@
   (let ((l (label-of (%load (o-pool o) 0) k)))
     (if (%le 0 l) (InPool l) (let ((n (label-new! o))) (begin (pool-put! (o-pool o) 0 (%cons (Wide k n) (%load (o-pool o) 0))) (InPool n))))))
 (define (label-of ws k) (-> ((seq Wide) int) int) (if (pair? ws) (if (%eq (w-value (%car ws)) k) (w-label (%car ws)) (label-of (%cdr ws) k)) -1))
-(define (pool! o) (-> (Out) int) (fills o) (begin (room! o (%mul 8 (%add 1 (len (%load (o-pool o) 0))))) (each (fn (w) (begin (land! o (w-label w)) (bs! o (w-value w) 8))) (%load (o-pool o) 0))))
+;; Each constant lies in a move of its own, so whoever reads the code from its start to its end meets instructions only.
+(define (pool! o) (-> (Out) int) (fills o) (begin (room! o (%mul 10 (%add 1 (len (%load (o-pool o) 0))))) (each (fn (w) (begin (b! o 72) (b! o 184) (land! o (w-label w)) (bs! o (w-value w) 8))) (%load (o-pool o) 0))))
 (define (o-buf o) (-> (Out) sym) (buffer-of (o-bufs o) 0))
 (define (buffer-of t k) (-> (Buffer int) sym) (%load t k))
 (define (buffer-put! t k b) (-> (Buffer int sym) int) (fills t) (begin (%store t k b) 0))
