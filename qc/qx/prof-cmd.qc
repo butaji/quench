@@ -40,7 +40,7 @@
 (define (p1-parts file args)
   (let* ((lang (lang-of file))
          (body (kid (compiled lang file 7) 0))
-         (run (list (quote let) (p1-bindings lang) (list (p1-entry args body)))))
+         (run (list (quote let) (p1-bindings lang) (p1-entry args body))))
     (begin (value-of (quote bc) (list (quote %cons) (quote (quote let)) (list (quote %cons) (list (quote %car) (list (quote %cdr) (quoted (interpreter lang)))) (quoted (list run)))) 14)
            (%cons (realize (if (%eq? lang (quote lua)) (lua-front (kept 14)) (js-front (kept 14)))) body))))
 (define (STAMP) (cat (list (itos (%sys-clock)) "." (process-number))))

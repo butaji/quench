@@ -9,7 +9,7 @@
 (data Global (FnGlobal (name sym)) (SlotGlobal (at int) (pair int)) (ConstGlobal (value data)))
 (data Job (Job (name sym) (body Expr) (caps (seq sym))))
 (data SharedJob (SharedJob (name sym) (code int) (n int)))
-(data Ask (AskWant (name sym)) (AskSpawn (job Job)) (AskHelper (job SharedJob)))
+(data Ask (AskWant (name sym)) (AskSpawn (job Job)) (AskHelper (job SharedJob)) (AskOwn (name sym) (job Job)))
 (data (RnTab bare) (RnInTab (words (block (rest (or (lits 0) (seq (pair sym (seq sym)))))))))
 (data (EnvTab bare) (EnvInTab (words (block (rest (or (lits 0) (seq (pair sym EnvVal))))))))
 (data (TinyTab bare) (TinyInTab (words (block (rest (or (lits 0) (seq (pair sym Small))))))))

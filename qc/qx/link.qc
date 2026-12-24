@@ -109,8 +109,8 @@
     (image-in (PROGRAM-SLOTS) name term (linked-world (names-in term (quote ())) links APART))))
 (define (AT-ONCE lang)
   (case lang
-    ((js) (quote (fn () (ran (js-args js-start (quote (policy 1 0.0)) js-parser-fn (%cdr (%cdr (%sys-args))))))))
-    (else (quote (fn () (ran (lua-args lua-ready (quote (policy 1 0.0)) (%cdr (%cdr (%sys-args))))))))))
+    ((js) (quote (ran (js-args js-start (quote (policy 1 0.0)) js-parser-fn (%cdr (%cdr (%sys-args)))))))
+    (else (quote (ran (lua-args lua-ready (quote (policy 1 0.0)) (%cdr (%cdr (%sys-args)))))))))
 (define (at-once-image lang) (linked-apart lang (cat (list (%sys-text lang) "-at-once")) (AT-ONCE lang)))
 (define (rows-by-name rows m)
   (if (%null? rows) m

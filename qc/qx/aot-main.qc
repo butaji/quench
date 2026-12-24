@@ -18,7 +18,7 @@
   (let* ((lang (language file)) (index (pack-index EXE)) (tmp (%symcat out ".part")) (links (one-in (packed EXE index (%symcat "aot.links." lang))))
          (made (kept-value (%sys-eval (quote native) (list (%symcat "aot.compiler." lang) (%sys-show (inputs lang file))) 1))) (e (error-in made (quote mix-error))))
     (if (%eq? e "")
-        (let ((term (started-later (with-argv (GIVEN) (kid made 0)))))
+        (let ((term (with-argv (GIVEN) (kid made 0))))
           (begin (kept-value (%sys-eval (quote image) (list tmp term (linked-world (names-in term (quote ())) links 0) "aot.lower") 1))
                  (let ((r (pack! out (packed EXE index "aot.seed") (list (list "*" (list (packed EXE index (%symcat "first." lang))) tmp))))) (begin (%sys-remove tmp) (if (%eq? r 0) 0 (fail (%sys-text r)))))))
         (fail e))))
