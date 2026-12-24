@@ -79,7 +79,7 @@
          (begin (copy-all! d 0 n to lines (if small 0 (word-at img (%add st S-EPOCH))))
                 (each (fn (s) (copy-words! d (%car s) (%cdr s) img (%car s) #t)) roots)
                 (put-place! img (%add st S-CURSOR) (%add (dn-lo d) used)) (put-place! img (%add st S-LIMIT) end) (put-place! img 8 size) (put-place! img 9 (%shr size LINE-SHIFT))
-                (put-at! img (%add st S-FRONTIER) end) (put-at! img (%add st S-SCAN) end) (put-at! img (%add st S-BIG) (dn-lo d)) (put-at! img (%add st S-SPENT) 0)
+                (put-at! img (%add st S-FRONTIER) end) (put-at! img (%add st S-SCAN) end) (put-at! img (%add st S-START) (%add (dn-lo d) used)) (put-at! img (%add st S-BIG) (dn-lo d)) (put-at! img (%add st S-SPENT) 0)
                 (put-place! img (%add st S-LOG) (%add (word-at img (%add st S-MARKS)) 8)) (put-at! img (%add st S-MINORS) (if small 0 MINORS-MOST)) (put-at! img (%add st S-LIVE) live) (put-at! img (%add st S-KEPT) live)
                 (cat (list (%slice img 0 (%mul 8 heap)) to lines))))))))
 (define (dense! path) (-> (sym) any)

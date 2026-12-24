@@ -15,10 +15,10 @@
               (else (%cons e (%cons l (nm-set r h k v))))))))
 (define (nm-add t k) (if (nm-has? t k) t (nm-put t k #t)))
 (define (nm-fill t ks) (if (%null? ks) t (nm-fill (nm-add t (%car ks)) (%cdr ks))))
-(define (nm-only t ks got)
-  (if (%null? ks) got
-      (let* ((k (%car (%cdr (%car ks)))) (hit (nm-at t (%car (%car ks)) k)))
-        (nm-only t (%car (%cdr ks)) (nm-only t (%cdr (%cdr ks)) (if (%null? hit) got (nm-put got k (%cdr hit))))))))
+(define (nm-only t wanted? acc)
+  (if (%null? t) acc
+      (let* ((k (%car (%cdr (%car t)))) (rest (nm-only (%cdr (%cdr t)) wanted? (nm-only (%car (%cdr t)) wanted? acc))))
+        (if (wanted? k) (nm-put rest k (%cdr (%cdr (%car t)))) rest))))
 (define (nm-set-of ks) (nm-fill (quote ()) ks))
 (define (uniq xs) (uniq-go xs (quote ())))
 (define (uniq-go xs seen)

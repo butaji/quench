@@ -304,7 +304,7 @@
     (if (%car d)
         (let* ((tm (dlp-stage DLP-TIME-SHAPES 0 (%car (%cdr d)) (%car (%cdr (%cdr d))) #t))
                (z (dlp-stage DLP-ZONE-SHAPES 0 (%car (%cdr tm)) (%car (%cdr (%cdr tm))) #t)))
-          (if (if (%car z) (%null? (%car (%cdr z))) #f)
+          (if (%null? (%car (%cdr z)))
               (dlp-assemble (%car (%cdr (%cdr z))))
               NOTNUM))
         NOTNUM)))
