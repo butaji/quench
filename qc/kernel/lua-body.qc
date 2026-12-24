@@ -32,9 +32,17 @@
       (let ((s (%car ss)) (post (known-marks ss (next-sc (%car ss) sc #f (quote ())))))
         (match s
           ((Return es _) (return-now (exprs-in es) sc))
+          ((Local ns es marks) (local-code ns es marks s (%cdr ss) sc post))
           ((Jump _ _ _) (body-code (%cdr ss) post))
           ((If ps) (if (has-return? ps) (arms-code ps sc (body-code (%cdr ss) post)) (then-code (cs-if ps sc) (body-code (%cdr ss) post))))
           (else (then-code (cstmt s sc post) (body-code (%cdr ss) post)))))))
+(define (local-code ns es marks s more sc post) (-> (Names Exprs (seq Mark) Stmt (seq Stmt) Scope Scope) LastAct)
+  (if (%null? more) (then-code (cstmt s sc post) (body-code more post))
+      (match (%car more)
+        ((ForNum _ _ _ _ _ _ _)
+         (let* ((next (%car more)) (after (known-marks more (next-sc next post #f (quote ())))) (tail (body-code (%cdr more) after)))
+           (try-fill (names-in ns) (exprs-in es) marks more sc post (then-code (cstmt s sc post) (then-code (cstmt next post after) tail)) tail)))
+        (else (then-code (cstmt s sc post) (body-code more post))))))
 (define (then-code run rest) (-> (Act LastAct) LastAct) (fn (env) (begin (run env) (rest env))))
 (define (arms-code ps sc rest) (-> ((seq Part) Scope LastAct) LastAct)
   (if (%null? ps) rest
