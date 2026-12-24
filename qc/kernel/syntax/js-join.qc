@@ -2,7 +2,7 @@
 (data ExportRow (ExportRow (name sym) (value Expr)))
 (define (js-joined read src file) (-> ((-> (sym) (or nil sym)) sym sym) Script)
   (if (module-file? file) (reset (files-joined read file src))
-      (let ((tree (js-parse-whole src file (quote script)))) (match tree ((Failed _) (if (ts-file? file) (reset (files-joined read file src)) tree)) (else tree)))))
+      (let ((tree (js-parse-whole src file (quote script)))) (match tree ((Failed message) (if (ts-file? file) (reset (files-joined read file src)) (Failed (cat (list file ": " message))))) (else tree)))))
 (define (files-joined read file src) (-> ((-> (sym) (or nil sym)) sym sym) Script)
   (let* ((parts (rev (join-file read (path-plain file) src (quote ()) (quote ())))) (body (%cons (ExprStmt (Str (Word "use strict") 0) 0) (map (fn (p) (part-stmt parts p)) parts))))
     (script-made body (if (any? (fn (p) (match p ((JoinPart path _ _ _) (ts-file? path)))) parts) (types-in body) (NoTypes)) #t (fold part-callers 0 parts) #t)))

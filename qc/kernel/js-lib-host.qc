@@ -143,7 +143,7 @@
 (define (node-booted bare engine parse) (-> (RunRec (-> () Engine) (-> (sym sym Goal) ParseOut)) RunRec)
   (let* ((ready (engine-in bare engine)) (path "node/main.mjs") (tree (parse (data-read path) path (quote module))))
     (match tree
-      ((ParseErr why) (not-booted (%symcat path why)))
+      ((ParseErr why) (not-booted (parse-said path why)))
       (else (let ((r (js-run-p ready (quote ()) parse tree path (quote module)))) (if (%eq? r EMPTY) ready (not-booted (%symcat "node: " (%sys-show r)))))))))
 (define (node-main ready parse heat) (-> (RunRec (-> (sym sym Goal) ParseOut) (or Heat nil)) Said)
   (js-run-with ready (JSProgram (run-rows (run-program ready)) parse "node" (run-lex (run-program ready))) (fn () (begin (heat-set! (cur-world) heat) (host-ask (quote main) (quote ())) (quote ())))))
