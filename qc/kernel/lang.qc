@@ -4,8 +4,8 @@
 
 (define (finite-num? a) (if (fnan? a) #f (if (finf? a) #f #t)))
 (define (kids e i) (let ((k (kid e i))) (if (pair? k) k (quote ()))))
-(define (slot-empty) (let ((b (%alloc 1))) (begin (%store b 0 (quote ())) b)))
-(define (box v) (let ((b (%alloc 1))) (%store b 0 v) b))
+(define (slot-empty) (make-block (quote ())))
+(define (box v) (make-block v))
 (define (bool c) (if c #t #f))
 (define (args-from-b n b c more) (cond ((%lt n 2) (quote ())) ((%eq n 2) (list1 b)) (else (%cons b (%cons c more)))))
 (define (args-from-c n c more) (if (%lt n 3) (quote ()) (%cons c more)))
@@ -26,7 +26,7 @@
 (define YIELD (quote yield))
 (define (yield-out v) (shift k (%cons YIELD (%cons v k))))
 (define (leveled site run) (let* ((m (%level site)) (r (run)) (u (%level-end m site))) r))
-(define (env-root x) (let ((e (%alloc 2))) (begin (%store e 0 e) (%store e 1 x) e)))
+(define (env-root x) (let ((e (make-block 0 x))) (begin (%store e 0 e) e)))
 (define (same? a b) (%eq (%addr a) (%addr b)))
 
 
