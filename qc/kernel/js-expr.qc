@@ -108,7 +108,7 @@
   (case op
     ((+) (fn (env) (js-add (a env) k))) ((-) (fn (env) (js-sub (a env) k)))
     ((<) (fn (env) (js-lt (a env) k))) ((>) (fn (env) (js-gt (a env) k)))
-    ((===) (fn (env) (js-seq (a env) k))) (else (fn (env) (f (a env) k)))))
+    ((===) (fn (env) (let ((x (a env))) (if (int? x) (bool (%eq x k)) (f x k))))) (else (fn (env) (f (a env) k)))))
 (define (cx-join op lhs h rhs sc) (-> (sym (or Tree nil) Raw Tree Scope) Raw)
   (let* ((f (case op ((== != === !==) (equal-fn op lhs rhs)) (else (op-fn op lhs rhs)))) (r (cx-raw rhs sc)) (s (soft-join op h r)))
     (cond ((not (%null? s)) s)
