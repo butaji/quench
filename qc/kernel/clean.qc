@@ -501,7 +501,7 @@
 (define (leaf-let st x e b s)
   (let ((es (hm-or (%load st R-SHAPES) x (quote none))))
       (if (pair? es)
-          (let ((l (leaf st e es)))
+          (let ((l (leaf st e (unsaid-shape es))))
             (cond
                 ((atom? l) (opened-let st (opened-shape st x es l) x e b s))
                  ((unsaid? st x b) (let-past st x l (leaf st b s)))
