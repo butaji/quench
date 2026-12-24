@@ -147,7 +147,6 @@
     (if (if (%null? (sn-old s)) (pair? (names-get (sn-facts s) h)) #t) s2 (sn-turned (sn-run st (sn-state (sn-facts s2) (sn-old s2) (sn-defs s2) (sn-asks s2) h (sn-live s2) (sn-todo s)) h) (sn-by s)))))
 (define (sn-turned s by) (sn-state (sn-facts s) (sn-old s) (sn-defs s) (sn-asks s) by (sn-live s) (sn-todo s)))
 (define (sn-args st s env as got) (if (pair? as) (let ((r (sn-walk st s env (%car as)))) (sn-args st (%cdr r) env (%cdr as) (%cons (%car r) got))) (%cons (rev got) s)))
-(define OP-FACTS (fold (fn (row m) (names-put m (%car row) (given-fact (kid row 3)))) (quote ()) OPS))
 (define (given-fact gives) (-> (data) snfact)
   (case gives
     ((bit) SN-BIT) ((size) SN-SIZE) ((byte) (sn-int -1 255)) ((fits raw) SN-SMALL) ((float from-int left same) SN-FLOAT) ((site sym) SN-REST)
@@ -163,7 +162,7 @@
     ((%alloc) (if (pair? fs) (if (sn-closed? (%car fs)) (sn-room (max-int 0 (sn-lo (%car fs)))) SN-REST) SN-REST))
     ((%load) (if (pair? fs) (if (if (%eq (%car (%car fs)) 4) (%lt 0 (sn-hi (%car fs))) #f) (sn-int 0 (sn-hi (%car fs))) SN-ANY) SN-ANY))
     (else (row-fact h))))
-(define (row-fact h) (names-or OP-FACTS h SN-ANY))
+(define (row-fact h) (given-fact (kid (op-row h) 3)))
 (define (sn-words fs) (if (pair? fs) (if (%eq (%car (%car fs)) 4) (sn-int (sn-lo (%car fs)) SN-WORD) SN-SIZE) SN-SIZE))
 (define (sn-small? f) (if (sn-closed? f) (if (%le (%sub -1 SN-WORD) (sn-lo f)) (%le (sn-hi f) SN-WORD) #f) #f))
 (define (sn-near? f) (if (%le -2147483648 (sn-lo f)) (%le (sn-hi f) 2147483647) #f))
