@@ -119,7 +119,7 @@
 (define (own-block st b hs t)
   (let ((v (%car b)) (c (cadr t)) (a (caddr t)) (o (cadddr t)))
     (if (if (if (stored-in? v a) #t (stored-in? v o)) (if (only-direct? v a #t) (if (only-direct? v o #t) (only-direct? v c #f) #f) #f) #f)
-        (let ((ws (known-stores v hs (quote ())))) (list (quote if) c (filled-copy st b ws a) (filled-copy st b ws o)))
+        (let ((ws (known-stores v (%cdr hs) (store-known v (%car hs) (quote ()))))) (list (quote if) c (filled-copy st b ws a) (filled-copy st b ws o)))
         t)))
 (define (only-direct? v t owned)
   (cond ((sym? t) (not (%eq? t v)))
@@ -137,10 +137,10 @@
         ((on-block? v (store-in t)) #t)
         (else (fold-term (fn (x in) (if in in (stored-in? v x))) #f t))))
 (define (known-stores v bs got)
-  (if (%null? bs) got
-      (let* ((b (%car bs)) (s (store-in (cadr b))))
-        (known-stores v (%cdr bs)
-          (if (if (pair? s) (%eq? (cadr s) v) #f) (%cons (stored-name (%car b) s) (keep (fn (w) (not (%eq? (caddr w) (caddr s)))) got)) got)))))
+  (if (%null? bs) got (known-stores v (%cdr bs) (store-known v (%car bs) got))))
+(define (store-known v b got)
+  (let ((s (store-in (cadr b))))
+    (if (if (pair? s) (%eq? (cadr s) v) #f) (%cons (stored-name (%car b) s) (keep (fn (w) (not (%eq? (caddr w) (caddr s)))) got)) got)))
 (define (stored-name x s) (if (atom? (cadddr s)) s (list (%car s) (cadr s) (caddr s) x)))
 (define (filled-copy st b ws t)
   (if (%eq (occ (%car b) t) 0) t
