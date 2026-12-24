@@ -1,5 +1,6 @@
 (define (fixpoint fx root)
-  (begin (drain-with fx (fn (u) (run-unit fx u root))) (grow-stops fx (%add (%load (%load fx NUMS) NID) 1) root) (decide fx (%add (%load (%load fx NUMS) NID) 1)) (if (%null? (%load (%load fx IDS) Q)) (drop-idle fx root) 0) (if (%null? (%load (%load fx IDS) Q)) 0 (fixpoint fx root))))
+  (begin (drain-with fx (fn (u) (run-unit fx u root))) (grow-stops fx (%add (%load (%load fx NUMS) NID) 1) root) (decide fx (%add (%load (%load fx NUMS) NID) 1)) (if (settled? fx) (drop-idle fx root) 0) (if (settled? fx) 0 (fixpoint fx root))))
+(define (settled? fx) (if (%null? (%load (%load fx IDS) Q)) (%null? (%load (%load fx IDS) AGAIN)) #f))
 (define (bta term snames) (%cdr (analyzed 0 (with-records term) snames)))
 (define (external-analysis term snames) (analyzed 1 (cut-top term) snames))
 (define (bta-extern term snames) (%cdr (external-analysis term snames)))
@@ -62,7 +63,7 @@
           (tops-of fx root)
           (let ((a (ann fx root)))
             (begin (each (fn (l) (ann-copy fx l)) (%load (%load fx IDS) COPIED))
-                   (let ((lams (needed-lams a (%load fx LT))) (external (%load (%load fx NUMS) EXTERN)))
+                   (let* ((external (%load (%load fx NUMS) EXTERN)) (needed (needed-lams a (%load fx LT))) (lams (if (%eq external 0) needed (known-named fx needed))))
                      (list a (lam-trie lams 0) (app inputs (own-inputs fx)) external pins
                            (if (%eq external 0) (quote ()) (known-names lams)) (quote ())))))))))
 (define (unit-name fx u) (if (%eq u 0) (quote root) (let ((n (%load (%load fx NAMEOF) u))) (if (%eq? (%kind n) (quote sym)) n u))))

@@ -157,7 +157,7 @@
 (define GUEST-APART 201326592)
 (define (linked-apart lang name term)
   (planned-image name (OfRuntime term APART) (image-links (main-image (%sys-text lang)))))
-(define (AT-ONCE lang) (COMPILED-AFTER lang 1))
+(define (AT-ONCE lang) (COMPILED-AFTER lang 1 1))
 (define (at-once-image lang) (linked-apart lang (cat (list (%sys-text lang) "-at-once")) (AT-ONCE lang)))
 (define (rows-by-name rows m)
   (if (%null? rows) m
@@ -169,7 +169,7 @@
         (list (quote let) (quote ((at (fn (i) (%add (%state) (%shl i 3)))) (st (fn (i) (%word (at i))))
                                   (seen (fn (w new) (if (if (%ptr? w) (if (%eq (%addr w) new) #f #t) #f) (if (%lt (%addr w) (st (S-HEAP-LO))) #t (if (%lt (%addr w) (st (S-FRONTIER))) (%eq (%shr (%word (%addr w)) (HDR-MARK-SHIFT)) (st (S-EPOCH))) #t)) #t)))
                                   (unseen (fn (i said room) (if (%eq i (STATE-WORDS)) (quote ()) (if (seen (%peek (at i)) (%addr room)) (unseen (%add i 1) (%cdr said) room) (%car said)))))))
-              (list (quote let) (quote ((floor (%poke (at (S-FLOOR)) (%mul 4 (BLOCK-BYTES)))) (first (%poke (at (S-LOOK)) 0)) (pace (%poke (at (S-PACE)) 0))))
+              (list (quote let) (quote ((floor (%poke (at (S-FLOOR)) (%mul 4 (BLOCK-BYTES)))) (first (%poke (at (S-LOOK)) 0)) (pace (%poke (at (S-PACE)) 1))))
                     (list (quote let) (list (list (quote r) (list run)))
                           (list (quote let) (quote ((due (%poke (at (S-BUDGET)) 0)) (look (%poke (at (S-LOOK)) 0)) (hook (%poke (at (S-HOOK)) 0)) (full (let ((end (%poke (at (S-CURSOR)) (%peek (at (S-LIMIT)))))) 0))))
                                 (list (quote let) (quote ((room (%alloc 1))))
