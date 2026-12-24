@@ -19,7 +19,7 @@
 (define (told-rounds st known t n)
   (let* ((p (reads-apart st t)) (u (redone-on st t p (told-round st known p) (fn (c) (clean st c 8)))))
     (if (%eq? u t) t (let ((m (opened-whole st u))) (if (%eq n 0) m (redone st t m (fn (c) (told-rounds st known c (%sub n 1)))))))))
-(define (told-round st known t) (watched st t (arms-told st (quote ()) (once-named st (told-once (%cons known (choosing st)) (spans known t) t)))))
+(define (told-round st known t) (let* ((s (spans known t)) (r (watched st t (roomed s t)))) (watched st r (arms-told st (quote ()) (once-named st (told-once (%cons known (choosing st)) s r))))))
 (define (fn-row f e) (if (fn-term? e) (list (list f (cadr e) (caddr e))) (quote ())))
 (define (let-rows bs) (concat-map (fn (b) (fn-row (%car b) (cadr b))) bs))
 (define (units-let? t) (if (if (pair? t) (%eq? (%car t) (quote let)) #f) (all? (fn (b) (fn-term? (cadr b))) (cadr t)) #f))
