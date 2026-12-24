@@ -33,4 +33,14 @@ if (1 / z !== -1 / 0) throw "loop signed zero";
 let mixed = 1.0;
 for (let i = 0; i < 2; i++) mixed += "!";
 if (mixed !== "1!!") throw "non-numeric loop";
+let visits = 0;
+let boxed = { valueOf() { visits++; return "8"; } };
+if (id(boxed - 1) !== 7 || id(16 / boxed) !== 2 || id(boxed * 3) !== 24 || visits !== 3)
+  throw "numeric argument conversion";
+if (!Object.is(id(0 * -1), -0) || id(1 / -0) !== -Infinity) throw "literal zero sign";
+if (id(3n - 1n) !== 2n || id("s" + 1) !== "s1") throw "non-number arguments";
+let mixedError = false;
+try { id({ valueOf() { visits++; return 2n; } } - 1); }
+catch (e) { mixedError = e instanceof TypeError; }
+if (!mixedError || visits !== 4) throw "mixed numeric domains";
 console.log("numeric calls ok");

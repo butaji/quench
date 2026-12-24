@@ -331,8 +331,14 @@
           (not-a-number (0.0)
            (%cons x (%cons (%fdiv (%car prog) (%car prog)) (quote ())))
            %bitsf))))
-(define (right-rewrites)
+(define (right-rewrites) (-> () data)
   (quote ((same-width (let ((n (%len b))) (%add n (%len b))) (let ((n (%len b))) (%add n n)))
+          (excluded-parameter
+            (let ((f (fn (y) (if (%eq? (%kind y) (quote int)) 1 2)))) (if (%eq? (%kind x) (quote int)) 0 (f x)))
+            (let ((f (fn (y) (if (quote #f) 1 2)))) (if (%eq? (%kind x) (quote int)) 0 (f x))))
+          (captured-stable-and-late
+            (let ((e (%alloc 3))) (let ((u (%store e 0 source))) (let ((a (%slot! e 1 (quote ())))) (let ((g (fn () (%load e 0)))) (let ((f (fn () (%slot e 1)))) (let ((y (mk f))) (let ((w (%store e 2 y))) (let ((z (%slot! e 1 y))) (h g f w)))))))))
+            (let ((u source)) (let ((a (quote ()))) (let ((g (fn () source))) (let ((f (fn () z)) (y (mk f)) (w y) (z y)) (h g f w))))))
           (captured-late-slot
             (let ((e (%alloc 2))) (let ((a (%slot! e 1 (quote ())))) (let ((f (fn () (%slot e 1)))) (let ((y (mk f))) (let ((w (q f))) (let ((z (%slot! e 1 y))) (h y w f)))))))
             (let ((a (quote ()))) (let ((f (fn () z)) (y (mk f)) (w (q f)) (z y)) (h y w f))))
@@ -386,8 +392,32 @@
                      (let ((go (fn (n v) (if (%eq n 0) v (go (%sub n 1) (%add 1 v)))))) (go x 0)))
           (loaded-once (let ((a (%load b 0))) (%cons a (%load b 0))) (let ((a (%load b 0))) (%cons a a)))
           (word-stored (let ((_ (%store b 0 x))) (f (%load b 0))) (let ((_ (%store b 0 x))) (f x))))))
-(define (wrong-rewrites-1)
+(define (wrong-rewrites-1) (-> () data)
   (quote ((other-width (let ((n (%len b))) (%add n (%len c))) (let ((n (%len b))) (%add n n)))
+          (excluded-wrong-argument
+            (let ((f (fn (y) (if (%eq? (%kind y) (quote int)) 1 2)))) (if (%eq? (%kind x) (quote int)) 0 (f z)))
+            (let ((f (fn (y) (if (quote #f) 1 2)))) (if (%eq? (%kind x) (quote int)) 0 (f z))))
+          (excluded-extra-call
+            (let ((f (fn (y) (if (%eq? (%kind y) (quote int)) 1 2)))) (if (%eq? (%kind x) (quote int)) (f x) (f x)))
+            (let ((f (fn (y) (if (quote #f) 1 2)))) (if (%eq? (%kind x) (quote int)) (f x) (f x))))
+          (excluded-escape
+            (let ((f (fn (y) (if (%eq? (%kind y) (quote int)) 1 2)))) (if (%eq? (%kind x) (quote int)) (save f) (f x)))
+            (let ((f (fn (y) (if (quote #f) 1 2)))) (if (%eq? (%kind x) (quote int)) (save f) (f x))))
+          (captured-shadow
+            (let ((e (%alloc 3))) (let ((u (%store e 0 source))) (let ((a (%slot! e 1 (quote ())))) (let ((g (fn (source) (%load e 0)))) (let ((f (fn () (%slot e 1)))) (let ((y (mk f))) (let ((w (%store e 2 y))) (let ((z (%slot! e 1 y))) (h g f w)))))))))
+            (let ((u source)) (let ((a (quote ()))) (let ((g (fn (source) source))) (let ((f (fn () z)) (y (mk f)) (w y) (z y)) (h g f w))))))
+          (captured-overwritten
+            (let ((e (%alloc 3))) (let ((u (%store e 0 source))) (let ((a (%slot! e 1 (quote ())))) (let ((g (fn () (%load e 0)))) (let ((f (fn () (%slot e 1)))) (let ((y (mk f))) (let ((w (%store e 0 y))) (let ((z (%slot! e 1 y))) (h g f w)))))))))
+            (let ((u source)) (let ((a (quote ()))) (let ((g (fn () source))) (let ((f (fn () z)) (y (mk f)) (w y) (z y)) (h g f w))))))
+          (captured-other-source
+            (let ((e (%alloc 3))) (let ((u (%store e 0 source))) (let ((a (%slot! e 1 (quote ())))) (let ((g (fn () (%load e 0)))) (let ((f (fn () (%slot e 1)))) (let ((y (mk f))) (let ((w (%store e 2 y))) (let ((z (%slot! e 1 y))) (h g f w)))))))))
+            (let ((u source)) (let ((a (quote ()))) (let ((g (fn () other))) (let ((f (fn () z)) (y (mk f)) (w y) (z y)) (h g f w))))))
+          (captured-dynamic-write
+            (let ((e (%alloc 3))) (let ((u (%store e 0 source))) (let ((a (%slot! e 1 (quote ())))) (let ((g (fn () (%load e 0)))) (let ((f (fn () (%slot e 1)))) (let ((y (mk f))) (let ((w (%store e i y))) (let ((z (%slot! e 1 y))) (h g f w)))))))))
+            (let ((u source)) (let ((a (quote ()))) (let ((g (fn () source))) (let ((f (fn () z)) (y (mk f)) (w y) (z y)) (h g f w))))))
+          (captured-outside
+            (let ((e (%alloc 3))) (let ((u (%store e 0 source))) (let ((a (%slot! e 1 (quote ())))) (let ((g (fn () (%load e 0)))) (let ((f (fn () (%slot e 1)))) (let ((y (mk f))) (let ((w (%store e 3 y))) (let ((z (%slot! e 1 y))) (h g f w)))))))))
+            (let ((u source)) (let ((a (quote ()))) (let ((g (fn () source))) (let ((f (fn () z)) (y (mk f)) (w y) (z y)) (h g f w))))))
           (captured-early-value
             (let ((e (%alloc 2))) (let ((a (%slot! e 1 (quote ())))) (let ((f (fn () (%slot e 1)))) (let ((y (mk f))) (let ((w (q f))) (let ((z (%slot! e 1 y))) (h y w f)))))))
             (let ((a (quote ()))) (let ((f (fn () y)) (y (mk f)) (w (q f)) (z y)) (h y w f))))
@@ -720,7 +750,7 @@
             (bound (quote (let ((next (%add sum i))) (walk (%add i 1) next))))
             (bound (quote (let ((next (%sub sum i))) (walk (%add i 1) next))))
             (bound (quote (walk (%add i 1) sum)))))))
-(define (agree-laws img)
+(define (agree-laws img) (-> (sym) (seq Law))
   (let* ((right (right-rewrites)) (wrong (app (all-kids (wrong-rewrites-1)) (app (all-kids (wrong-rewrites-2)) (all-kids (wrong-rewrites-3)))))
          (pairs (app (all-kids right) (all-kids wrong)))
          (outs (run-jobs (list (on-image img (quote agree) (list (quote agree) pairs))
