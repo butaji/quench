@@ -11,7 +11,7 @@
           ((if-term? c) (let ((v (fresh st (quote r) c))) (em-asked st t v c `(if ,v ,(caddr t) ,(cadddr t)) (fn (x) x))))
           ((em-forked? c) (em-if st t (em-args st (rd-args c) (quote ()) (%car c))))
           (else (em-one (map-term (fn (x) x) (fn (x) (ends-met st x)) t))))))
-(define (em-one t) (if (%eq? (%car t) (quote if)) (if (if (pair? (caddr t)) (if (em-jump? (caddr t)) (if (equal? (caddr t) (cadddr t)) (quiet? (cadr t)) #f) #f) #f) (caddr t) t) t))
+(define (em-one t) (if (if (pair? t) (%eq? (%car t) (quote if)) #f) (if (if (pair? (caddr t)) (if (em-jump? (caddr t)) (if (equal? (caddr t) (cadddr t)) (quiet? (cadr t)) #f) #f) #f) (caddr t) t) t))
 (define (em-args st as done h)
   (cond ((%null? as) (call-of h (rev done))) ((atom? (%car as)) (em-args st (%cdr as) (%cons (%car as) done) h))
         (else (let ((y (fresh st (quote r) (%car as)))) `(let ((,y ,(%car as))) ,(em-args st (%cdr as) (%cons y done) h))))))

@@ -189,7 +189,7 @@
 (define (sd-roomy rooms trues t)
   (cond ((sd-atom? t) t)
         ((%eq? (%car t) (quote if)) `(if ,(sd-roomy rooms trues (cadr t)) ,(sd-roomy rooms (sd-trues (cadr t) trues) (caddr t)) ,(sd-roomy rooms trues (cadddr t))))
-        (else (let ((u (map-term (fn (x) x) (fn (x) (sd-roomy rooms trues x)) t))) (if (sd-room? rooms trues t) (sd-unasked u) u)))))
+        (else (let ((u (map-term (fn (x) x) (fn (x) (sd-roomy rooms trues x)) t))) (if (pair? u) (if (sd-room? rooms trues t) (sd-unasked u) u) u)))))
 (define (sd-unasked t) (case (%car t) ((%slot) (made-op (quote %load) (rd-args t))) ((%slot!) (made-op (quote %store) (rd-args t))) (else t)))
 (define (sd-room? rooms trues t) (if (sd-shut? t) #f (let ((e (names-get rooms (name-or-none (nth t 1))))) (if (pair? e) (sd-says? trues (quote %le) (sd-above trues t) (%cdr e)) #f))))
 (define (sd-room a still ns acc) (if (if (pair? ns) (if (pair? (names-get still a)) (not (pair? (assoc-name a acc))) #f) #f) (%cons (%cons a (%car ns)) acc) acc))
