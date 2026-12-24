@@ -47,6 +47,7 @@
 (define (mix-image) (native-job (quote agree)))
 (define (program-in prog) (list (list (quote prog) prog (quote syntax))))
 (define (prog-parts) (list (EVAL-ON-PROG) (program-in (FACT))))
+(define (refusal? o) (-> (sym) truth) (starts? "(mix-error" o))
 (define (term-rows term) (-> (data) data)
   (let ((f (%symcat (%symcat (quote /tmp/qx-rows-) (%sys-text (%and (%hash (%sys-show term)) 1073741823))) (quote .qc))))
     (begin (%sys-write f (%sys-show term))
