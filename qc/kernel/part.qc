@@ -12,7 +12,7 @@
                   (if (pair? new-main) (let ((x (%car (%car new-main)))) (pt-joined c new (keep (fn (d) (not (%eq? (%car d) x))) made) (pt-body made x main))) (pt-joined c new made main)))))))
 (define (pt-kept all leaves) (if (%null? leaves) all (let ((ls (pt-table leaves))) (keep (fn (d) (not (pair? (names-get ls (%car d))))) all))))
 (define (pt-leaves c new) (keep (fn (d) (if (pt-leaf? (cadr d)) (%lt (rd-named (%car d) c 0) 4) #f)) new))
-(define (pt-leaf? e) (if (fits? e SHARE-SIZE) (if (calls-none? (caddr e)) #t #f) #f))
+(define (pt-leaf? e) (if (fits? e COPY-SIZE) (if (calls-none? (caddr e)) #t #f) #f))
 (define (pt-calls? ls t)
   (cond ((sym? t) (pair? (names-get ls t))) ((not (pair? t)) #f) ((%eq? (%car t) (quote quote)) #f) (else (fold-term (fn (x yes) (if yes #t (pt-calls? ls x))) #f t))))
 (define (pt-table ds) (fold (fn (d m) (names-put m (%car d) (cadr d))) (quote ()) ds))

@@ -53,7 +53,7 @@
   (let ((was (names-or (sn-facts s) x SN-NONE)))
     (let ((now (sn-join was f)))
       (if (sn-same? was now) s (sn-state (if (%null? (sn-old s)) (sn-widened (sn-facts s) x now (sn-landed (sn-facts s) was now (sn-wide was now))) (names-put (sn-facts s) x (if (pair? (names-get (sn-defs s) x)) now (sn-in now (names-or (sn-old s) x SN-ANY))))) (sn-old s) (sn-defs s) (sn-asks s) (sn-by s) (sn-live s) (sn-todo s))))))
-(define SN-MARKS 24)
+(define SN-MARKS 256)
 (define (sn-mark-name k) (-> (int) sym) (%symcat (quote %mark) (%sys-text k)))
 (define (sn-landed facts was now wide) (-> (snfacts snfact snfact snfact) snfact)
   (if (if (sn-has? was 1) (if (%lt (sn-hi was) (sn-hi now)) (%lt (sn-hi now) (sn-hi wide)) #f) #f)
