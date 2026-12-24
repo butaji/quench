@@ -24,7 +24,11 @@
           (new-cons (%eq? (%cons ?a ?b) ?c) 0 ((pure ?a) (pure ?b) (const ?c))
                     "a pair made here is no value that existed before")
           (times-one (%mul ?a 1) ?a ()
-                     "one of something is itself"))))
+                     "one of something is itself")
+          (over-one (%div ?a 1) ?a ()
+                    "something shared by one is itself")
+          (left-by-one (%rem ?a 1) 0 ((pure ?a))
+                       "nothing is left when one divides"))))
 
 (define FAILED (quote failed))
 (define (pvar? p) (if (%eq? (%kind p) (quote sym)) (%eq (%symbyte p 0) 63) 0))
