@@ -12,8 +12,9 @@
 (define (job tier kind file args) (-> (sym sym sym (seq (or sym int))) (seq (or sym int)))
   (case tier
     ((bin) (app (list (BIN) file) args))
-    ((run) (if (%eq? kind (quote lua)) (app (tested-run kind) (%cons file args)) (app (list (qx) (quote show) (quote value)) (%cons (if (%eq? kind (quote laws)) (with-lib file) file) args))))
+    ((run) (if (program? kind) (app (tested-run kind) (%cons file args)) (app (list (qx) (quote show) (quote value)) (%cons (if (%eq? kind (quote laws)) (with-lib file) file) args))))
     (else (app (list (qx) (quote show) tier file) args))))
+(define (program? lang) (mem? lang (quote (lua wasm))))
 (define (with-lib f) (let ((t (tmp (base-name f)))) (begin (%sys-write t (cat (map (fn (l) (text-or-empty (%sys-read l))) (app (LIB) (list f))))) t)))
 (define (outcome r)
   (match r
@@ -52,7 +53,7 @@
            ((tested? row tier) (app run (%cons f args)))
            (else (job tier lang f args))))))
 (define (lang-of-row row) (match row ((Corpus _ _ lang _ _ _ _ _ _) lang)))
-(define (tested? row tier) (match row ((Corpus _ _ lang _ _ _ _ chunk _) (if (%null? chunk) (if (%eq? tier (quote run)) (%eq? lang (quote lua)) #f) #t))))
+(define (tested? row tier) (match row ((Corpus _ _ lang _ _ _ _ chunk _) (if (%null? chunk) (if (%eq? tier (quote run)) (program? lang) #f) #t))))
 (define (CELLS) (concat-map cells-of (CORPORA)))
 (define (HANG-MS) 900000)
 (define (spawn js ms) (let ((cpu (%symcat (quote --cpu=) (%symcat (itos (/ (+ ms 999) 1000)) (quote :))))) (%sys-run (map (fn (j) (inner-job j cpu)) js) (HANG-MS))))

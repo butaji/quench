@@ -33,7 +33,7 @@
            (let ((at (%add off (%mul k (kind-size r)))))
              (case (kind-index r)
                ((1 2) (%symbyte b at))
-               ((5) (ty-signed (ty-rd-u4 b at) 32))
+               ((5) (sign-from (ty-rd-u4 b at) 32))
                ((8) (ty-rd-f64 b at))
                (else ((kind-read r) b at))))
            (quote ()))))))
