@@ -354,3 +354,61 @@ class Wide { readonly k: string | number = 1; m(): string | number { return 1; }
 class Narrow extends Wide { readonly k: string = "b"; m(): string { return "c"; } }
 const narrow: Wide = new Narrow();
 sure(new Narrow().k.length + new Narrow().m().length === 2 && narrow.m() === "c", "narrower members in a subclass");
+class Counts extends Map<string, number> { readonly by: number = 2; bump(k: string): number { const n = (this.get(k) ?? 0) + this.by; this.set(k, n); return n; } }
+class Tags<T> extends Set<T> { first(): T | undefined { for (const x of this) return x; return undefined; } }
+const counts = new Counts(); counts.bump("a");
+function totalOf(m: Map<string, number>): number { let t: number = 0; for (const [, v] of m) t += v; return t; }
+abstract class Got { abstract get k(): string; abstract get w(): number; abstract set w(v: number); len(): number { return this.k.length + this.w; } }
+class Given extends Got { #w: number = 1; get k(): string { return "abc"; } get w(): number { return this.#w; } set w(v: number) { this.#w = v; } }
+const given = new Given(); given.w = 5;
+sure(counts.bump("a") === 4 && totalOf(counts) === 4 && [...counts].length === 1 && new Tags(["x"]).first() === "x" && given.len() === 8, "classes that extend Map and Set, abstract accessors");
+type PathB = { c: string; n?: number };
+type PathA = { b?: PathB; k: string | number; xs: readonly number[]; d: { kind: "x"; v: number } | { kind: "y"; w: string } };
+const path_a: PathA = { b: { c: "hey", n: 2 }, k: "s", xs: [1], d: { kind: "x", v: 7 } };
+const path_out: (string | number)[] = [];
+if (path_a.b) path_out.push(path_a.b.c.length);
+if (path_a.b?.n !== undefined) path_out.push(path_a.b.n + 1);
+if (typeof path_a.k === "string") { path_out.push(path_a.k.toUpperCase()); }
+if (path_a.d.kind === "x") path_out.push(path_a.d.v);
+const path_f = (x: PathA): number => { if (!x.b) return 0; const t: string = x.b.c; if (x.b.n === undefined) return 1; return x.b.n + t.length; };
+class PathQ { private p: { n: number } | null = null; #z: string | undefined = undefined; set(): void { this.p = { n: 3 }; this.#z = "zz"; } get(): number { if (this.p === null) return 0; return this.p.n; } z(): number { return this.#z ? this.#z.length : 0; } }
+const path_q = new PathQ(); path_out.push(path_q.get()); path_q.set(); path_out.push(path_q.get(), path_q.z(), path_f(path_a));
+const path_lab = (x: PathA): number => { outer: { if (x.k === 1) break outer; } return x.b && x.b.n ? x.b.n : 0; };
+path_out.push(path_lab(path_a));
+const path_c = (x: { t?: string[] }): number => x.t ? x.t.length : 0; path_out.push(path_c({ t: ["a"] }));
+const path_w = (x: { next: { v: number } | null }): number => { while (x.next !== null) { const v = x.next.v; x.next = null; return v; } return 0; }; path_out.push(path_w({ next: { v: 9 } }));
+sure(path_out.join(" ") === "3 3 S 7 0 3 2 5 2 1 9", "fields narrowed by their path");
+const keyBy = <T, K extends keyof T>(xs: readonly T[], k: K): Map<T[K], T> => new Map(xs.map((x) => [x[k], x] as const));
+const keyGot = keyBy([{ id: 1, n: "a" }], "id"); const keyG1: { id: number; n: string } | undefined = keyGot.get(1);
+type KeyUser = { id: number; name: string };
+const keyPick = <K extends keyof KeyUser>(u: KeyUser, k: K): KeyUser[K] => u[k];
+const keyNm: string = keyPick({ id: 1, name: "x" }, "name"); const keyIdn: number = keyPick({ id: 5, name: "x" }, "id");
+const keyBoth = (u: KeyUser, k: keyof KeyUser): string | number => u[k];
+const keyWide = <K extends keyof KeyUser>(u: KeyUser, k: K): string | number => u[k];
+const keyPut = <K extends keyof KeyUser>(u: KeyUser, k: K, v: KeyUser[K]): void => { u[k] = v; };
+const keyU1: KeyUser = { id: 1, name: "x" }; keyPut(keyU1, "name", "zed"); keyPut(keyU1, "id", 4);
+type KeyEv = { click: { x: number }; key: { code: string } };
+class KeyBus<M> {
+  private readonly hs: { -readonly [K in keyof M]?: ((e: M[K]) => void)[] } = {};
+  on<K extends keyof M>(k: K, h: (e: M[K]) => void): void { (this.hs[k] ??= []).push(h); }
+  emit<K extends keyof M>(k: K, e: M[K]): void { this.hs[k]?.forEach((h) => h(e)); }
+}
+const keyBus = new KeyBus<KeyEv>(); let keySeen: string = ""; keyBus.on("click", (e) => { keySeen += e.x; }); keyBus.on("key", (e) => { keySeen += e.code; }); keyBus.emit("click", { x: 1 }); keyBus.emit("key", { code: "z" });
+type KeyDeep<T> = { [K in keyof T]?: T[K] extends object ? KeyDeep<T[K]> : T[K] };
+type KeyCfg = { a: { b: number; c: string }; d: boolean }; const keyP: KeyDeep<KeyCfg> = { a: { b: 1 } };
+const keyPlucked = <T, K extends keyof T>(xs: readonly T[], k: K): T[K][] => xs.map((x) => x[k]);
+const keyHas = <T extends { id: number }>(xs: readonly T[], id: number): T | undefined => xs.find((x) => x.id === id);
+sure([keyG1?.n, keyNm, keyIdn, keyBoth(keyU1, "id"), keyWide(keyU1, "name"), keySeen, keyP.a?.b, keyPlucked([{ a: 1 }, { a: 2 }], "a").join("+"), keyHas([{ id: 1, z: 2 }], 1)?.z].join(" ") === "a x 5 4 zed 1z 1 1+2 2", "keys and fields of a type that is not known yet");
+type Let_N = { v: number; next: Let_N | null };
+const Let_da = (b: boolean): number => { let m: string; if (b) m = "aa"; else m = "b"; return m.length; };
+const Let_chain: Let_N = { v: 1, next: { v: 2, next: null } };
+const Let_total = (h: Let_N): number => { let c: Let_N | null = h; let t = 0; while (c) { t += c.v; c = c.next; } return t; };
+const Let_first = (s: string | undefined): string => { let x: string | undefined = s; if (!x) x = "none"; return x; };
+const Let_rx = (s: string): number => { const re = /(\d)/g; let m: RegExpMatch | null; let n = 0; while ((m = re.exec(s)) !== null) n += m.index; return n; };
+class Let_L { private p: { n: number } | undefined; get(): number { if (!this.p) this.p = { n: 4 }; return this.p.n; } }
+const Let_par = (a: string | number): number => { if (typeof a === "number") a = String(a); return a.length; };
+const Let_lp = (xs: number[]): number => { let best: number | undefined; for (const x of xs) { if (best === undefined || x > best) best = x; } return best === undefined ? 0 : best; };
+const Let_cal = (s: string | null): number => { let q = s; if (q === null) return 0; Let_first("a"); return q.length; };
+const Let_wn = (): number => { let i: string | undefined; while (i === undefined) { i = "abc"; } return i.length; };
+function* Let_gen(h: Let_N): Generator<number> { let c: Let_N | null = h; while (c) { yield c.v; c = c.next; } }
+sure([Let_total(Let_chain), Let_first(undefined), Let_rx("a1b2"), new Let_L().get(), Let_par(123), Let_lp([1, 5, 2]), Let_cal("four"), Let_wn(), [...Let_gen(Let_chain)].length, Let_da(true), Let_da(false)].join(" ") === "3 none 4 4 3 5 4 3 2 2 1", "let variables narrowed where nothing can change them");

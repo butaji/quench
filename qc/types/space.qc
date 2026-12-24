@@ -26,7 +26,7 @@
     (begin
       (if (%eq same 1) 0 (st-refuse env (cat (list "another " n " is declared: parts of one namespace are not joined yet"))))
       (each (fn (s) (if (quiet-stmt? "" s) 0 (st-refuse (with-pos env (stmt-pos s 0)) "a call in a namespace could read a member that is not set yet: put it in a function"))) body)
-      (flow-in env (st-block (in-mod env (mod-in (env-g env) (space-path (path-of env) n))) body)))))
+      (flow-in env (st-block (in-mod (drop-paths env) (mod-in (env-g env) (space-path (path-of env) n))) body)))))
 (define (quiet-stmt? n s) (-> (sym Stmt) truth)
   (match (stmt-at s)
     ((VarDecl _ ds _) (all? (fn (d) (match d ((Declarator _ v) (if (%null? v) #t (quiet-but? n v))))) ds))

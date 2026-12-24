@@ -30,8 +30,9 @@
     ((MakesLater t) (begin (st-must env (if (%eq star 1) (later-items env (st-of env x (quote ()))) (awaited (env-g env) (st-of env x t))) t) ST-ANY))
     (else (st-refuse env "yield stands outside a generator"))))
 
+(define (forged? n at) (-> (sym int) truth) (if (< at 0) #f (< at (byte-at n 35 at))))
 (define (plain-key env n) (-> (SEnv sym) sym)
-  (cond ((%eq? n (ITERATOR)) (st-refuse env "this name is kept for the symbol"))
+  (cond ((if (%eq? n (ITERATOR)) #t (forged? n (byte-at n 64 0))) (st-refuse env "this name is kept for symbols and private members"))
         ((%eq? n "__proto__") (st-refuse env "__proto__ changes what the object inherits"))
         ((%eq? n "then") (st-refuse env "await takes any object with then for a promise: name the field something else"))
         (else n)))

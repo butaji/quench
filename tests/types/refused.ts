@@ -237,7 +237,7 @@ function unknownError(): never { // refused
 interface Mine extends Dog { // refused
   bark: number;
 }
-let early: string; // refused
+let early: string;
 const twiceNamed = (o: { m(): string }): (() => string) => o.m; // refused
 const template = (o: object): string => `${o}`; // refused
 const added = (o: object): string => "" + o; // refused
@@ -358,7 +358,7 @@ class Err3 extends Error { constructor() { super(1); } } // refused
 class Err4 extends Error { constructor() { this.name = "x"; super("a"); } } // refused
 class Err5 extends Error { code = 1; } const err5: Err5 = new Error("x"); // refused
 const stack6: string = new Error("x").stack; // refused
-class Err7 extends Map<string, number> {} // refused
+class Err7 extends Map<string, number> {}
 { const a: `/p/${number}` = "/p/x"; console.log(a); } // refused
 { const a: `/p/${number}` = "/p/"; console.log(a); } // refused
 { const a: `/p/${number}` = "/p/01"; console.log(a); } // refused
@@ -515,3 +515,89 @@ class Wide1 { k: string | number = 1; m(): string | number { return 1; } }
 class Narrow1 extends Wide1 { k: string = "b"; } // refused
 class Narrow2 extends Wide1 { m(): string | number | boolean { return true; } } // refused
 type Never1 = { a: number } & { a: string }; // refused
+class Counts1 extends Map<string, number> { readonly log: string[] = []; set(k: string, v: number): Map<string, number> { this.log.push(k); return this; } } // refused
+class Counts2 extends Map<string, number> { ok(): number { return this.get(1) ?? 0; } } // refused
+class Counts3 extends Map<string, number> { ok(): number { return 1; } }
+const counts3: Map<string, string> = new Counts3(); // refused
+const counts4 = new Counts3([[1, 2]]); // refused
+const counts5: Counts3 = new Map<string, number>(); // refused
+class Counts6 extends Map { } // refused
+const forged1 = { "#held@lib#library": new Map<string, number>() }; // refused
+abstract class Got1 { abstract get k(): string; }
+class Given1 extends Got1 { a(): number { return 1; } }
+new Given1(); // refused
+type PathA = { b: { c: string } | undefined; k: string | number; xs: number[]; f: () => void };
+const pathWipe = (x: PathA): undefined => { x.b = undefined; return undefined; };
+export const path1 = (a: PathA): string => { if (a.b) { pathWipe(a); return a.b.c; } return ""; }; // refused
+export const path2 = (a: PathA): string => { if (!a.b) return ""; l: { if (a.k === 1) { a.b = undefined; break l; } } return a.b.c; }; // refused
+export const path3 = (a: PathA): string => { if (!a.b) return ""; const g = (): string => a.b.c; a.b = undefined; return g(); }; // refused
+export const path4 = (a: PathA, b: PathA): string => { if (!a.b) return ""; b.b = undefined; return a.b.c; }; // refused
+export const path5 = (a: PathA): string => { if (!a.b) return ""; for (let i = 0; i < 2; i += a.b.c.length) { a.b = undefined; } return ""; }; // refused
+export const path6 = async (a: PathA): Promise<string> => { if (!a.b) return ""; await Promise.resolve(1); return a.b.c; }; // refused
+export const path7 = (a: PathA): 0 | 1 => { if (a.xs.length === 0) { a.xs.push(1); const n: 0 = a.xs.length; return n; } return 1; }; // refused
+export const path8 = (a: PathA): string => { if (!a.b) return ""; try { if (a.k === 1) { a.b = undefined; throw new Error("x"); } } catch (e) { return a.b.c; } return ""; }; // refused
+export const path9 = (a: PathA): string => { if (!a.b) return ""; switch (a.k) { case 1: { if (a.xs.length > 0) { a.b = undefined; break; } break; } default: { return ""; } } return a.b.c; }; // refused
+export const path10 = (a: PathA | undefined): string => { if (a?.b?.c === "x") return "x"; return a.k === 1 ? "a" : "b"; }; // refused
+class PathG { get b(): string | undefined { return Math.random() > 0.5 ? "a" : undefined; } }
+export const path11 = (g: PathG): number => { if (g.b) return g.b.length; return 0; }; // refused
+export const path12 = (a: PathA): string => { const u = (pathWipe(a) ?? a.b); if (a.b && [pathWipe(a), a.b.c].length > 0) return "q"; return ""; }; // refused
+export const path13 = (a: PathA): string => { if (a.b) { const { b = (pathWipe(a), 1) } = { b: 1 }; return a.b.c; } return ""; }; // refused
+export const path14 = (a: PathA): string => { while (a.b) { a.f(); return a.b.c; } return ""; }; // refused
+export const path15 = (a: PathA): string => { if (a.b && (a.b = undefined, true)) return a.b.c; return ""; }; // refused
+export const path16 = (a: PathA, c: PathA): string => { if (a.b) { const a = c; return a.b.c; } return ""; }; // refused
+export const path17 = (a: PathA): string => { if (a.b) { [1].forEach(() => { a.b = undefined; }); return a.b.c; } return ""; }; // refused
+export const path18 = (o: { "b.c": string; b: { c: string | undefined } }): string => { if (o["b.c"]) return o.b.c; return ""; }; // refused
+type KeyU = { a: number; b: string; readonly c: number; m(): number };
+export const keyB1 = <K extends keyof KeyU>(u: KeyU, k: K): number => u[k]; // refused
+export const keyB2 = <K extends "a" | "b">(u: KeyU, k: K, v: KeyU[K]): undefined => { u[k] = v; return undefined; };
+export const keyB3 = (u: KeyU, k: "a" | "b"): undefined => { keyB2(u, k, "x"); return undefined; }; // refused
+export const keyB4 = <K extends "a" | "c">(u: KeyU, k: K, v: KeyU[K]): undefined => { u[k] = v; return undefined; }; // refused
+export const keyB5 = <T, K extends keyof T>(t: T, k: K, v: T[K]): undefined => { t[k] = v; return undefined; }; // refused
+export const keyB6 = <K extends "a" | "b">(u: KeyU, k: K, j: K): undefined => { u[k] = u[j]; return undefined; }; // refused
+const keyGet = <T, K extends keyof T>(t: T, k: K): T[K] => t[k];
+export const keyB7 = (u: KeyU): number => keyGet(u, "m")(); // refused
+export const keyB8 = (u: KeyU): number => keyGet(u, "zz"); // refused
+export const keyB9 = (u: KeyU): number => keyGet(u, "b"); // refused
+export const keyB10 = <T>(t: T, k: string): unknown => t[k]; // refused
+export const keyB11 = <T, S>(t: T, k: keyof S): unknown => t[k]; // refused
+export const keyB12 = <T>(t: T): keyof T => "a"; // refused
+export const keyB13 = <T, K extends keyof T>(t: T, k: K): number => t[k]; // refused
+export const keyB14 = <T, K extends keyof T>(t: T, k: K, j: keyof T): T[K] => t[j]; // refused
+export const keyB15 = <M, K extends keyof M>(hs: { [P in keyof M]?: ((e: M[P]) => void)[] }, k: K, e: M[K]): undefined => { hs[k] = [(x: string) => {}]; return undefined; }; // refused
+export const keyB16 = <M, K extends keyof M>(hs: { [P in keyof M]?: ((e: M[P]) => void)[] }, ks: K[], e: M[K]): undefined => { for (const k of ks) hs[k]?.forEach((h) => h(e)); return undefined; }; // refused
+export const keyB17 = <M, K extends keyof M>(hs: { -readonly [P in keyof M]: M[P] }, k: K): M[K] => hs[k]; // refused
+class KeyC { #p: number = 1; q: number = 2; } 
+export const keyB18: keyof KeyC = "p"; // refused
+export const keyB19 = <T, K extends keyof T>(t: T, k: K): boolean => { if (t[k]) return true; return keyGet(t, k) !== undefined; };
+type Let_S = string | undefined;
+const Let_call = (f: () => void): undefined => { f(); return undefined; };
+export const Let_n1 = (s: Let_S): number => { let x: Let_S = s; if (!x) return 0; Let_call(() => { x = undefined; }); return x.length; }; // refused
+export const Let_n2 = (s: Let_S): number => { let x: Let_S = s; if (!x) return 0; x = undefined; return x.length; }; // refused
+export const Let_n3 = (s: Let_S): number => { let x: Let_S = s; if (!x) return 0; for (let i = 0; i < 2; i += 1) { Let_call(() => { console.log(x.length); }); x = undefined; } return 0; }; // refused
+export const Let_n4 = (s: Let_S): number => { let x: Let_S = s; if (!x) return 0; for (let i = 0; i < 2; i += 1) { const l: number = x.length; x = undefined; } return 0; }; // refused
+export const Let_n5 = (s: Let_S, b: boolean): number => { let x: Let_S = s; if (!x) return 0; l: { if (b) { x = undefined; break l; } } return x.length; }; // refused
+export const Let_n6 = (s: Let_S, b: boolean): number => { let x: Let_S = s; if (!x) return 0; try { if (b) { x = undefined; throw new Error("q"); } } catch (e) { return x.length; } return 0; }; // refused
+export const Let_n7 = (s: Let_S, b: number): number => { let x: Let_S = s; if (!x) return 0; switch (b) { case 1: { x = undefined; break; } default: { b += 1; } } return x.length; }; // refused
+export const Let_n8 = (s: Let_S, b: boolean): number => { let x: Let_S = s; if (b) { x = "a"; } return x.length; }; // refused
+export const Let_n9 = (s: Let_S): number => { let x: Let_S = s; if (!x) return 0; { let x: Let_S = undefined; Let_call(() => { x = "a"; }); } { let x: Let_S = "a"; if (x) { x = undefined; } return x.length; } }; // refused
+let Let_top1: Let_S = "a";
+export const Let_n10 = async (): Promise<number> => { if (!Let_top1) return 0; await Promise.resolve(1); return Let_top1.length; }; // refused
+Let_top1 = undefined;
+export const Let_n11 = (s: Let_S): number => { let x: Let_S = s; const f = (): undefined => { x = undefined; return undefined; }; if (!x) return 0; f(); return x.length; }; // refused
+export const Let_n12 = (s: Let_S): number => { let x: Let_S = s; while (x === undefined) { if (Math.random() > 2) break; x = "a"; } return x.length; }; // refused
+export const Let_n13 = (s: Let_S): number => { let x: Let_S = "a"; const f = (): number => x.length; x = s; return f(); }; // refused
+export const Let_n14 = (s: Let_S, r: Let_S): number => { let x: Let_S = s; if (x && (x = r, true)) return x.length; return 0; }; // refused
+export const Let_n15 = (s: string | number): string => { let x: string | number = 1; x = s; return x.trim(); }; // refused
+class Let_Cx { p: Let_S = "a"; q(): undefined { this.p = undefined; return undefined; } r(): number { this.p = "b"; this.q(); return this.p.length; } } // refused
+export const Let_n16 = (s: Let_S): number => { let x: Let_S = s; if (!x) return 0; const y = [(x = undefined), x.length]; return y.length; }; // refused
+export const Let_n17 = (s: Let_S): number => { let x: Let_S = s; if (!x) return 0; do { console.log(x.length); x = undefined; } while (Math.random() > 0.5); return 0; }; // refused
+export const Let_n18 = (s: Let_S): number => { let x: Let_S = s; if (!x) return 0; const g = function* (): Generator<number> { yield 1; x = undefined; }; for (const k of g()) { console.log(k); } return x.length; }; // refused
+export const Let_n19 = (b: boolean): number => { let m: string; if (b) { m = "a"; } return m.length; }; // refused
+export const Let_n20 = (): number => { let m: string; const f = (): number => m.length; const r = f(); m = "a"; return r; }; // refused
+export const Let_n21 = (): number => { let m: string; const r = g2(); m = "a"; return r; function g2(): number { return m.length; } }; // refused
+let Let_top2: string;
+export const Let_n22 = (): number => Let_top2.length; // refused
+export const Let_23 = (): number => { for (let i: string; Math.random() > 0.5; ) { return i.length; } return 0; }; // refused
+function Let_24(): number { return Let_25().length; } // refused
+let Let_26: string;
+const Let_25 = () => Let_26;
