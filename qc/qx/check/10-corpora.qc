@@ -50,7 +50,7 @@
     ((copies) (quote (qc/ src/)))
     ((aot) (quote (qc/ src/ node/ tests/aot)))
     ((push-red) (quote (push.sh tests/push-red.sh)))
-    ((hot) (app (program-reads (quote (x.lua x.js prelude mix printer))) (quote (qc/kernel/hot.qc qc/qx/link.qc qc/qx/check/hot/ qc/qx/check/facts/ qc/qx/asked.qc qc/qx/warmed.qc src/))))
+    ((hot) (app (program-reads (quote (x.lua x.js prelude mix printer))) (quote (qc/kernel/hot.qc qc/qx/link.qc qc/qx/check/hot/ qc/qx/check/facts/ qc/qx/asked.qc qc/qx/kinds.qc qc/qx/warmed.qc src/))))
     ((vm) (app (program-reads (quote (x.lua x.js prelude printer))) (quote (src/))))
     (else (quote ()))))
 
@@ -58,7 +58,7 @@
   (match row
     ((Corpus _ dir lang pick _ _ _ _ skip)
      (if (%eq? (%kind pick) (quote sym))
-         (map (fn (f) (%symcat dir f)) (keep (fn (f) (if (ends? pick f) (not (%eq? f skip)) #f)) (%sys-list dir)))
+         (map (fn (f) (%symcat dir f)) (keep (fn (f) (if (ends? pick f) (not (%eq? f skip)) #f)) (folder-names dir)))
          (map (fn (s) (cat (list dir s "." lang))) pick)))))
 (define (expected-file f)
   (let ((bs (bytes f)))

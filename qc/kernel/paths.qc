@@ -1,7 +1,7 @@
 (define KP-ANY 255)
 (define (kind-paths st w t) (kp-in st w (kp-loops st t) t))
 (define (kp-loops st t)
-  (fold (fn (d m) (let* ((e (cadr d)) (b (kp-places (fn (p) (vr-asks? st p (caddr e))) (cadr e) 1))) (if (%eq b 0) m (names-put m (%car d) (%sub 0 b))))) (quote ()) (loops-in t)))
+  (fold (fn (d m) (let* ((e (cadr d)) (b (kp-places (fn (p) (%lt 0 (vr-bit st p (caddr e)))) (cadr e) 1))) (if (%eq b 0) m (names-put m (%car d) (%sub 0 b))))) (quote ()) (loops-in t)))
 (define (kp-places is? xs bit) (if (if (%null? xs) #t (%lt KP-PLACES bit)) 0 (%or (if (is? (%car xs)) bit 0) (kp-places is? (%cdr xs) (%mul bit 2)))))
 (define KP-PLACES 1000000)
 (define (kp-mask m x) (let ((e (names-get m x))) (if (pair? e) (if (%lt (%cdr e) 0) KP-ANY (%cdr e)) KP-ANY)))
