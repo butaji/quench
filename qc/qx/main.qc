@@ -153,7 +153,8 @@
         (list (Job l path (apply-image-at base n (ex-raw (in-roots rules) entry) (quote data)) write!
                    (fn (found) (memo-done! path (fn (tmp) (if (%null? found) (%sys-write tmp "ok") (fail (refusal found files)))))))))))) ps)))
 (data Job (Job (label sym) (job-file sym) (img sym) (write (-> (sym) bool)) (done (-> (data) int))) (Spawn (label sym) (argv (seq sym))))
-(define (jobs-run! js) (-> ((seq Job)) int)
+(define (jobs-run! js) (-> ((seq Job)) int) (if (any? (fn (j) (match j ((Spawn _ _) #t) (else #f))) js) (jobs-now! (keep job-due? js)) (jobs-in-turn! js)))
+(define (jobs-in-turn! js) (-> ((seq Job)) int)
   (let* ((asked (map (fn (j) (%cons j (job-turn! j))) js)) (mine (keep (fn (p) (%lt -1 (%cdr p))) asked)))
     (begin (jobs-now! (keep job-due? (map (fn (p) (%car p)) mine)))
            (each (fn (p) (end-turn! (%cdr p))) mine)
