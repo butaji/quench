@@ -47,7 +47,11 @@
        (let ((a (gc-set S-MINORS 0)) (c (gc-collect)) (ls (gc-st S-LINES)))
          (if (gc-find n ls (gc-st S-HEAP-LO) ls (gc-line (gc-st S-FRONTIER))) (let ((r (gc-set S-IN-REFILL 0))) (gc-ready 1)) (gc-spent n)))
        (gc-spent n))))
-(gc-ready (fn (due) (if (%eq due 0) (if (%null? (gc-fins)) 0 (gc-run (gc-hook))) (let ((p (gc-probed)) (w (gc-run (gc-watch)))) (gc-run (gc-hook))))))
+;; While S-QUIET says so no code of the program runs here either: a frame that is not covered yet would be written over. What is due waits.
+(gc-ready
+ (fn (due)
+   (if (%eq due 0) (if (%null? (gc-fins)) 0 (if (%eq (gc-st S-QUIET) 0) (gc-run (gc-hook)) 0))
+       (if (%eq (gc-st S-QUIET) 0) (let ((p (gc-probed)) (w (gc-run (gc-watch)))) (gc-run (gc-hook))) 0))))
 (gc-probed (fn () (if (%eq (gc-st S-PROBED) 1) (let ((x (gc-set S-PROBED 2))) (gc-run (gc-on-probe))) 0)))
 (gc-run (fn (h) (if (%ptr? h) (h) 0)))
 ;; The room at hand went back to the scan when the search began, so it counts as full: else its lines are given out twice.
