@@ -14,4 +14,13 @@ if (1 / zero() !== -1 / 0 || 1 / (id(-0) * id(2)) !== -1 / 0) throw "signed zero
 if (id(0 / 0) === id(0 / 0)) throw "nan";
 let n = 0;
 if (id(n++) + id(n++) !== 1 || n !== 2) throw "argument evaluation";
+let v = 1.0;
+for (let i = 0; i < 4; i++) v = 0.5 * (v + 2 / v);
+if (Math.floor(v * 1000) !== 1414) throw "float recurrence";
+let z = 1.0;
+for (let i = 0; i < 3; i++) z *= -0.0;
+if (1 / z !== -1 / 0) throw "loop signed zero";
+let mixed = 1.0;
+for (let i = 0; i < 2; i++) mixed += "!";
+if (mixed !== "1!!") throw "non-numeric loop";
 console.log("numeric calls ok");
