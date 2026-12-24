@@ -271,7 +271,7 @@
 (define (cache-hit c) (-> (Cache) Cache) (changes c) (let ((m (%load c 3))) (if (%null? m) (let ((n (cache-below c))) (begin (%store c 3 n) n)) m)))
 (define (dict-like? t) (%lt (%load (%load t T-SHAPE) 0) 0))
 (define (field-set c t k v d) (-> (Cache Value Value Value Site) Value)
-  (if (if (block? t) (seen? c t) #f) (if (%null? (%load (%load t T-SLOTS) (%load c 1))) (field-seen c t k v d) (slot-put (%load t T-SLOTS) (%load c 1) v)) (field-settle c t k v d)))
+  (if (if (block? t) (seen? c t) #f) (let ((i (%load c 1)) (ss (%load t T-SLOTS))) (if (%null? (%load ss i)) (field-seen c t k v d) (slot-put ss i v))) (field-settle c t k v d)))
 (define (field-settle c t k v d)
   (begin (quote apart) (if (block? t) (field-put (cache-tree c t) t k v d) (set-index-loop t k v d 0))))
 (define (field-put c t k v d) (-> (Cache LuaTable Value Value Site) Value)
