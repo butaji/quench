@@ -442,7 +442,7 @@
   (let* ((held (listed (caddr f))) (kx (keyed-cells (fn (ks) (skel-cells st ks held)))) (sks (%car kx)))
     (cadr (variant st (%cdr kx) (list (quote L) (cadr f) sks) (fn () (cadddr f)) (quote ()) (fn () (holes-of (map bare-cell sks) (quote ()) held (nth4 f)))
            (fn (names) (let ((cells (rebuild-cells st sks (named-parts names (%cdr (%cdr (%cdr kx)))))))
-                         (with-entry (cadr f) (%cdr (%cdr lt)) (fn (e) (let ((qs (fresh-n st (quote p) (e-count e)))) `(fn ,qs ,(let ((own (entry (e-line e) lt))) (body-with st own (map (fn (q) `(R ,q)) qs) cells lt))))))))))))
+                         (with-entry (cadr f) (%cdr (%cdr lt)) (fn (e) (let ((own (entry (e-line e) lt))) (let ((qs (fresh-n st (quote p) (e-count e)))) `(fn ,qs ,(body-with st own (map (fn (q) `(R ,q)) qs) cells lt))))))))))))
 (define (body-with st e own cells lt) (sp-term st (e-body e) (bind (e-pids e) own (held-env (e-fvs e) cells)) lt))
 (define (cells-of ids b) (if (%null? ids) (quote ()) (at-ids ids (sized (len ids) b) 0)))
 (define (sized n b) (if (%eq? (%len b) n) b (fail (quote too-few-values))))

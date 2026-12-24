@@ -13,9 +13,9 @@
            (g (given st m 2)) (e (read-once st known g 3)))
       (short-names (with-consts st (defined st free (living (idle-gone st e))))))))
 (define (read-once st known t n)
-  (let* ((l (watched st t (once-called (quote ()) (loads-named st t 5)))) (p (watched st l (once-named st (ap-term st l)))) (e (told-round st known p)))
-    (if (same-code? st p e) (opened-whole st (told-round st known l))
-        (let ((o (opened-whole st (clean st e 8)))) (if (%eq n 0) o (read-once st known (watched st o (once-named st (ends-met st o))) (%sub n 1)))))))
+  (let* ((l (watched st t (once-called (quote ()) (loads-named st t 5)))) (p (watched st l (once-named st (ap-term st l)))) (e (told-round st known p)) (same (same-code? st p e))
+         (u (if same (told-round st known l) (clean st e 8))) (o (opened-whole st u)) (m (watched st o (once-named st (ends-met st o)))))
+    (if (if same (%eq? m u) #f) u (if (%eq n 0) m (read-once st known m (%sub n 1))))))
 (define (told-round st known t) (watched st t (arms-told (quote ()) (once-named st (told-once known (spans known t) t)))))
 (define (fn-row f e) (if (fn-term? e) (list (list f (cadr e) (caddr e))) (quote ())))
 (define (let-rows bs) (concat-map (fn (b) (fn-row (%car b) (cadr b))) bs))
@@ -391,7 +391,7 @@
           (let ((l (leaf st e es)))
             (cond
                 ((atom? l) (opened-let st (opened-shape st x es l) x e b s))
-                ((%eq (occ x b) 0) `(let ((,(leaf-name st x es) ,l)) ,(leaf st b s)))
+                ((%eq (occ x b) 0) `(let ((,(if (%eq? l e) x (leaf-name st x es)) ,l)) ,(leaf st b s)))
                 (else
                 (let* ((r (leaf-name st x es)) (bs (opened-shape st x es r))) (nest-lets (%cons (list r l) bs) (leaf st b s))))))
           (if (if (pair? e) (if (%eq? (%car e) (quote %cons)) (if (if (atom? (cadr e)) (atom? (caddr e)) #f) #f (asks-part? x b)) #f) #f) (leaf st (parts-first st x (cadr e) (caddr e) b) s)

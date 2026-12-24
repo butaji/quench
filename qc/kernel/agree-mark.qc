@@ -3,7 +3,7 @@
 (define (mark-names xs) (-> ((seq any)) Tree) (fold (fn (x t) (if (sym? x) (put-name t x (Unset)) t)) (Bare) xs))
 (define (mark-left? t) (-> (any) truth) (head-is? t (quote heap-level-left)))
 (define (mark-quiet-op? calm h) (-> (Tree any) truth)
-  (if (sym? h) (case h ((if same? %store %slot! %level %level-end heap-level-left) #t) (else (if (inert-op? h) #t (mark-has? calm h)))) #f))
+  (if (sym? h) (case h ((if %store %slot! %level %level-end heap-level-left) #t) (else (if (inert-op? h) #t (mark-has? calm h)))) #f))
 (define (mark-quiet? calm t) (-> (Tree any) truth)
   (cond ((not (pair? t)) #t) ((case (%car t) ((quote fn) #t) (else #f)) #t)
         ((%eq? (%car t) (quote let)) (if (all? (fn (b) (mark-quiet? calm (kid b 1))) (all-kids (kid t 1))) (mark-quiet? calm (kid t 2)) #f))

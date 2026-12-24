@@ -81,7 +81,7 @@
 (define (max-day) (-> () int) (cal-days-from-civil 275760 9 13))
 (define (ymd-day iso) (-> (Ymd) int) (match iso ((Ymd y m d) (cal-days-from-civil y m d))))
 (define (ymd-of-day z) (-> (int) Ymd)
-  (let ((l (cal-civil-from-days z))) (if (pair? l) (pd-ymd-y (%car l) (%cdr l)) (incompatible))))
+  (let ((l (cal-civil-from-days z))) (pd-ymd-y (%car l) (%cdr l))))
 (define (pd-ymd-y y l) (if (pair? l) (pd-ymd-m y (%car l) (%cdr l)) (incompatible)))
 (define (pd-ymd-m y m l) (if (pair? l) (Ymd y m (%car l)) (incompatible)))
 (define (ymd-cmp a b) (-> (Ymd Ymd) int)
