@@ -16,19 +16,19 @@ One pinned core, 24 December 2026, `bench.py --seconds 4`:
 
 | | Next on Node | Next on Bun | Quench | Quench, one binary | `server.ts` on Node | `server.ts` on Bun |
 |---|---|---|---|---|---|---|
-| first page, ms | 481 | 498 | 14 | 7 | 110 | 40 |
-| peak MB after the first page | 94 | 93 | 12 | 12 | 74 | 42 |
-| peak MB after the load | 294 | 269 | 49 | 14 | 109 | 76 |
-| req/s `/` | 108 | 180 | 9846 | 10771 | 23640 | 32083 |
-| req/s `/products` | 1336 | 1514 | 13405 | 16322 | 30894 | 41061 |
-| req/s `/products/7` | 1754 | 1783 | 23347 | 26825 | 37375 | 46682 |
-| req/s `/cart` | 158 | 194 | 12908 | 11773 | 29517 | 36777 |
-| req/s `/api/products` | 982 | 1380 | 10116 | 10014 | 27911 | 41045 |
-| req/s `/api/search` | 1085 | 1317 | 5396 | 5166 | 23130 | 27656 |
+| first page, ms | 452 | 478 | 11 | 9 | 103 | 41 |
+| peak MB after the first page | 94 | 93 | 12 | 12 | 74 | 43 |
+| peak MB after the load | 284 | 255 | 53 | 17 | 110 | 78 |
+| req/s `/` | 112 | 171 | 13891 | 12888 | 25723 | 30786 |
+| req/s `/products` | 1434 | 1532 | 18731 | 18509 | 36824 | 45585 |
+| req/s `/products/7` | 1864 | 1864 | 29718 | 28124 | 36402 | 51281 |
+| req/s `/cart` | 132 | 202 | 14687 | 15614 | 28246 | 32885 |
+| req/s `/api/products` | 911 | 1438 | 9742 | 10488 | 30034 | 40658 |
+| req/s `/api/search` | 1155 | 1703 | 5158 | 5987 | 25765 | 26180 |
 
 What this compares: the first two columns run Next's own server, the others run `server.ts`, a small host over the
 same build. Most of the gain in requests is the host's. On the same host code Quench starts sooner and takes less
-memory than Node and Bun, and serves 1.4 to 5.4 times fewer requests per second.
+memory than Node and Bun, and serves 1.2 to 5.1 times fewer requests per second.
 
 What the host does not do: draw a page again after its lifetime (`/api/revalidate` answers 501), draw products that
 were not built (51 to 500 answer 404), compress. Verify within a few minutes of a build: Next redraws, the host does not.
