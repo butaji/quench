@@ -18,6 +18,6 @@
         (if (%eq? (%car t) (quote fn)) (%cons (quote fun) (fn (v) (ev (%car (%cdr (%cdr t))) (%cons (%cons (%car (%car (%cdr t))) v) env) gs)))
         (if (if (%eq? (%kind (%car t)) (quote sym)) (bound? (%car t) env) #t) ((untag (quote fun) (ev (%car t) env gs)) (ev (%car (%cdr t)) env gs))
         (if (prim? (%car t)) (prim (%car t) (untag (quote int) (ev (%car (%cdr t)) env gs)) (untag (quote int) (ev (%car (%cdr (%cdr t))) env gs)))
-            (call (look-def (%car t) gs) (args (%cdr t) env gs) gs))))))))))
-      (call (fn (d vs gs) (ev (%car (%cdr d)) (bind (%car d) vs) gs))))
+            (enter (look-def (%car t) gs) (args (%cdr t) env gs) gs))))))))))
+      (enter (fn (d vs gs) (ev (%car (%cdr d)) (bind (%car d) vs) gs))))
   (fn (prog) (fn (x) (untag (quote int) (ev (quote (main x)) (%cons (%cons (quote x) (%cons (quote int) x)) (quote ())) prog)))))

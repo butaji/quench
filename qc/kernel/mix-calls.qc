@@ -9,6 +9,7 @@
 (define (mix-by how a b) (-> (sym rterm data) any)
   (case how
     ((mix) (mix a (call-givens b)))
+    ((typed) (mix-typed a (call-givens (kid b 0)) (kid b 1)))
     ((mix-extern) (mix-extern a (call-givens b)))
     ((lined) (spec-lined (bta a (heads (call-givens b))) (call-givens b)))
     ((reversed) (spec-reversed (bta a (heads (call-givens b))) (call-givens b)))

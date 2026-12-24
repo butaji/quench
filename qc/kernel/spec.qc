@@ -554,7 +554,7 @@
 (define (sp-app st t env lt)
   (let ((h (%car t)))
     (cond ((%eq? h (quote code)) (as-code st (sp st (cadr t) env lt) lt))
-          ((%eq? h (quote sop)) (sop st (cadr t) (sp-all st (caddr t) env lt)))
+          ((%eq? h (quote sop)) (if (pair? (%cdr (%cdr (%cdr t)))) (sop-site st (cadddr t) (sp-all st (caddr t) env lt)) (sop st (cadr t) (sp-all st (caddr t) env lt))))
           ((%eq? h (quote alloc))
            (let ((from (cadr t)) (vs (sp-all st (caddr t) env lt)))
              (emit-as st (if (sym? from) (%symcat from (quote %)) (quote v)) (applied (quote %alloc) (lift-all st vs lt)) (row-kinds (quote %alloc)))))
@@ -652,3 +652,4 @@
     (let* ((env (begin (ask! st (list (quote const-keys) (pinned (nth4 ann) (quote ())))) (init-env st (caddr ann) svals)))
            (main (begin (ask! st (list (quote stubs) (stub-names (cadr (cadr ann))))) (ask! st (list (quote top) env)) (sp-term st (%car ann) env (cadr ann)))))
       (begin (drain-units st rev) (line! st 0) (%cons (by-reach (%load st R-DEFS) main) main))))
+(define (sop-site st h as) (let ((a (val-at as 0)) (b (val-at as 1))) (if (known-raw? a) (if (known-raw? b) (if (%eq (nm-get (%load st R-ANSWERS) (site-name h) 0) 1) (known-as (%cons (cadr a) (cadr b)) (%cons (caddr a) (caddr b)) 1) (known-cons a b)) (list (quote P) a b)) (list (quote P) a b))))
