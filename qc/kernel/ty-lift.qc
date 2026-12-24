@@ -23,7 +23,7 @@
   (match e
     ((Let bs b) (if (run-begins? bs) (lifted l e env) (let ((env2 (new-names l bs env))) (begin (each (fn (c) (match c ((Bind x v) (lift-out! l x (lifted-top l v env2) env2)))) bs) (lifted-top l b env2)))))
     (else (lifted l e env))))
-(define (run-block? b) (-> (Bind) truth) (match b ((Bind x v) (if (makes-block? v) (if (case (%symbyte x 0) ((33 61 64) #t) (else #f)) (%lt 0 (%find x (quote %) 0)) #f) #f))))
+(define (run-block? b) (-> (Bind) truth) (match b ((Bind x v) (if (makes-block? v) (case (%symbyte x 0) ((33 61 64) #t) (else #f)) #f))))
 (define (run-begins? bs) (-> ((seq Bind)) truth) (any? run-block? bs))
 (define (new-names l bs env) (-> (IntTab (seq Bind) Names) Names)
   (let ((env2 (fold (fn (b acc) (let ((x (bind-name b))) (let ((n (own-name! l x))) (if (if (%eq? n x) (%null? (named-at x env)) #f) acc (match acc ((Names near far) (Names (%cons (%cons x n) near) far))))))) env bs))) (roomy-names env2 (len bs))))
