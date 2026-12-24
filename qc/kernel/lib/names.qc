@@ -27,3 +27,4 @@
   (if (%null? xs) (quote ())
       (if (nm-has? seen (%car xs)) (uniq-go (%cdr xs) seen)
           (%cons (%car xs) (uniq-go (%cdr xs) (nm-add seen (%car xs)))))))
+(define (shown-key t) (-> (data) int) (%hash (%sys-show t)))
