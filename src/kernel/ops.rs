@@ -65,7 +65,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%hash", |m, a| Ok(W::uint(hash(m, a[0])))),
     ("%kind", |m, a| Ok(m.kinds[kind(m, a[0])])),
     ("%symcat", |m, a| m.alloc_cat(sym(m, a[0])?, sym(m, a[1])?).map(|w| ascii_if(w, ascii(m, a[0]) && ascii(m, a[1])))),
-    ("%symbytes", |m, a| m.alloc_str(&bytes_text(m, a[0])?)),
+    ("%symbytes", |m, a| m.alloc_text(bytes_text(m, a[0])?)),
     ("%symbyte", |m, a| { let i = usize::try_from(int(m, a[1])?).unwrap_or(usize::MAX); Ok(W::small(sym(m, a[0])?.get(i).map_or(-1, |&b| i64::from(b))).unwrap_or(W::ZERO)) }),
     ("%find", |m, a| { let (s, n) = (sym(m, a[0])?, sym(m, a[1])?); let from = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len());
         Ok(W::small(text_at(&s[from..], n).map_or(-1, |at| (from + at) as i64)).unwrap_or(W::ZERO)) }),
@@ -83,7 +83,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%put32", |m, a| { let v = int(m, a[2])?; Ok(put(m, a, (v as u32).to_le_bytes())?) }),
     ("%put64", |m, a| { let v = int(m, a[2])?; Ok(put(m, a, v.to_le_bytes())?) }),
     ("%sym2f", |m, a| { let t = std::str::from_utf8(sym(m, a[0])?).unwrap_or(""); Ok(t.parse::<f64>().ok().filter(|_| t.bytes().all(|c| c.is_ascii_digit() || b".eE+-".contains(&c))).map_or(W::NIL, W::float)) }),
-    ("%f2sym", |m, a| m.alloc_str(format!("{:e}", flt(a[0])?).as_bytes())),
+    ("%f2sym", |m, a| m.alloc_text(format!("{:e}", flt(a[0])?).into_bytes())),
     ("%fpow", |_, a| Ok(W::float(flt(a[0])?.powf(flt(a[1])?)))),
     ("%frem", |_, a| Ok(W::float(flt(a[0])? % flt(a[1])?))),
     ("%ffloor", |_, a| Ok(W::float(flt(a[0])?.floor()))),
@@ -97,9 +97,9 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%null?", |_, a| Ok(W::bool(a[0] == W::NIL))),
     ("%exit", |m, a| { let _ = std::io::stdout().flush(); std::process::exit(int(m, a[0])? as i32) }),
     ("%sys-own", |m, a| { use super::image::{Span, entry}; let Some((d, _)) = entry(Span::whole("/proc/self/exe")?, |w| w == b"data")? else { return Ok(W::NIL) };
-        let name = super::sys::arg(a, 0); entry(d, |w| w == name.as_bytes())?.map_or(Ok(W::NIL), |(f, _)| m.alloc_str(&f.read(0, f.len as usize).map_err(|e| e.to_string())?)) }),
-    ("%sys-read", |m, a| std::fs::read(super::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_str(&b))),
-    ("%sys-write", |m, a| std::fs::write(super::sys::arg(a, 0), super::sys::bytes(m, a[1])).map_or_else(|e| m.alloc_str(e.to_string().as_bytes()), |()| Ok(W::ZERO))),
+        let name = super::sys::arg(a, 0); entry(d, |w| w == name.as_bytes())?.map_or(Ok(W::NIL), |(f, _)| m.alloc_text(f.read(0, f.len as usize).map_err(|e| e.to_string())?)) }),
+    ("%sys-read", |m, a| std::fs::read(super::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_text(b))),
+    ("%sys-write", |m, a| std::fs::write(super::sys::arg(a, 0), super::sys::bytes(m, a[1])).map_or_else(|e| m.alloc_text(e.to_string().into_bytes()), |()| Ok(W::ZERO))),
     ("%sys-list", super::sys::list_dir),
     ("%sys-clock", |m, _| m.mk_int(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64))),
     ("%sys-args", super::sys::args),
@@ -109,13 +109,13 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-parse", super::sys::parse),
     ("%sys-eval", super::sys::eval),
     ("%sys-value", super::sys::value),
-    ("%sys-text", |m, a| if a[0].is_small() { digits(m, a[0].small_of()) } else { m.alloc_str(super::show(a[0]).as_bytes()) }),
+    ("%sys-text", |m, a| if a[0].is_small() { digits(m, a[0].small_of()) } else { m.alloc_text(super::show(a[0]).into_bytes()) }),
     ("%sys-set-args", |_, a| {
         super::sys::set_args(super::items(a[0]).into_iter().map(super::show).collect());
         Ok(W::ZERO)
     }),
     ("%sys-cd", |_, a| Ok(super::sys::yes(std::env::set_current_dir(super::sys::arg(a, 0)).is_ok()))),
-    ("%sys-env", |m, a| std::env::var(super::show(a[0])).map_or(Ok(W::NIL), |v| m.alloc_str(v.as_bytes()))),
+    ("%sys-env", |m, a| std::env::var(super::show(a[0])).map_or(Ok(W::NIL), |v| m.alloc_text(v.into_bytes()))),
     ("%sys-out", super::sys::out),
     ("%sys-load", super::sys::load),
     ("%sys-mtime", |m, a| m.mk_int(std::fs::metadata(super::sys::arg(a, 0)).and_then(|md| md.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(-1, |d| d.as_millis() as i64))),
@@ -136,6 +136,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%poke8", |m, a| { unsafe { *(addr(m, a[0])? as *mut u8) = int(m, a[1])? as u8 } Ok(a[1]) }),
     ("%ptr?", |_, a| Ok(W::bool(a[0].is_ptr()))),
     ("%addr", |_, a| Ok(W::uint(a[0].payload()))),
+    ("%block-at", |m, a| Ok(W::ptr(addr(m, a[1])? as u64))),
     ("%state", |m, _| Ok(W::uint(m.state_addr()))),
     ("%madvise", |_, a| { // the pages from A, N bytes of them, are given back, made large or filled, as Linux names it
         unsafe { libc::madvise(a[0].payload() as *mut libc::c_void, a[1].payload() as usize, a[2].payload() as i32) };
