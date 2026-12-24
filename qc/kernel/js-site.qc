@@ -149,7 +149,7 @@
 (define (elem-put-any v k x strict) (-> (JSValue JSValue JSValue Truth) JSValue)
   (cond ((not (if (int? k) (if (%le 0 k) (obj? v) #f) #f)) (js-put v (to-key k) x strict))
         ((if (%eq? (%load v 2) (quote array)) (%lt k (%len (%load v 3))) #f) (elem-fill v (%load v 3) k x strict))
-        ((if (%eq? (%load v 2) (quote typed)) (%eq? (ty-immutable? (ty-buf v)) #f) #f) (ty-elem-put v k x))
+        ((%eq? (%load v 2) (quote typed)) (ty-elem-put v k x strict))
         (else (js-put v (to-key k) x strict))))
 (define OPEN-INDEXED 5)
 (define (open-chain? p) (-> ((or JSObject Sentinel nil)) Truth)
