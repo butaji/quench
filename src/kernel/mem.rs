@@ -79,7 +79,7 @@ impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) }
 
 const KINDS: [&str; 7] = ["int", "float", "ptr", "fn", "sym", "nil", "list"];
 
-pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7], pub made: std::cell::Cell<Vec<u8>> }
+pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], more: RefCell<Vec<(*mut u8, usize)>>, strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7], fixed: bool, pub made: std::cell::Cell<Vec<u8>> }
 
 fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     #[cfg(target_os = "linux")]
@@ -100,7 +100,7 @@ pub fn room() -> u64 {
 
 impl Drop for Mem {
     fn drop(&mut self) {
-        for (p, n) in self.maps { unsafe { libc::munmap(p.cast(), n); } }
+        for (p, n) in self.maps.into_iter().chain(self.more.take()) { unsafe { libc::munmap(p.cast(), n); } }
     }
 }
 
@@ -126,6 +126,7 @@ impl Mem {
     /// The same memory before its state is written: an image brings the state of the program it holds, so a run makes none.
     pub fn reserved(statics: u64) -> Mem {
         let part = |k: u64| if statics == 0 { 0 } else { statics + k * APART };
+        let fixed = statics != 0;
         let bytes = HEAP_RESERVE.min(1 << (63 - room().leading_zeros()));
         let map = |k: u64, n: u64| (map_at(part(k), n), n as usize);
         let (statics, regs) = (map(0, STATIC_RESERVE), map(1, REGS_RESERVE));
@@ -134,7 +135,7 @@ impl Mem {
         for (i, w) in [W::uint(0), W::uint(0), W::NIL].into_iter().enumerate() { unsafe { *(regs.0 as *mut W).add(i) = w } }
         let mut at = statics.0 as u64 + STATE_WORDS as u64 * WORD;
         let kinds = KINDS.map(|k| { let w = W::ptr(at); at += (str_words(k.len()) as u64 + 1) * WORD; w });
-        Mem { state: statics.0.cast(), statics: statics.0.cast(), maps, strs: Default::default(), pairs: Default::default(), made: Default::default(), kinds }
+        Mem { state: statics.0.cast(), statics: statics.0.cast(), maps, more: Default::default(), strs: Default::default(), pairs: Default::default(), made: Default::default(), kinds, fixed }
     }
 
     fn heap(&self) -> (u64, u64) { let (p, n) = self.maps[0]; let lo = (p as u64).next_multiple_of(BLOCK_BYTES); (lo, lo + n as u64 - BLOCK_BYTES) }
@@ -149,7 +150,7 @@ impl Mem {
     pub fn region_offset(&self, a: u64) -> u64 {
         let (lo, hi) = self.heap();
         let sl = self.statics as u64;
-        if (lo..hi).contains(&a) { a - lo } else if (sl..sl + STATIC_RESERVE).contains(&a) { (a - sl) | (1 << 46) } else { a }
+        if (lo..hi).contains(&a) { a - lo } else if (sl..self.static_end()).contains(&a) { (a - sl) | (1 << 46) } else { a }
     }
 
     pub fn static_pair(&self, a: W, d: W) -> W {
@@ -220,10 +221,22 @@ impl Mem {
         Ok(())
     }
 
+    fn static_end(&self) -> u64 { let (p, n) = self.more.borrow().last().copied().unwrap_or(self.maps[2]); p as u64 + n as u64 }
+
+    /// Room for BYTES more of statics: at AT, where they go on without a gap, for memory at fixed addresses, else wherever the system has it.
+    #[cold]
+    fn static_more(&self, at: u64, end: u64, bytes: u64) -> u64 {
+        let n = bytes.next_multiple_of(STATIC_RESERVE);
+        let p = map_at(if self.fixed { at.max(end) } else { 0 }, n);
+        self.more.borrow_mut().push((p, n as usize));
+        if self.fixed { at } else { p as u64 }
+    }
+
     pub fn alloc_static(&self, kind: u64, size: usize) -> W {
         let at = self.static_next();
-        self.static_from(at + (size as u64 + 1) * WORD);
-        assert!(self.static_next() - (self.statics as u64) < STATIC_RESERVE, "the literals overflow the static region");
+        let (bytes, end) = ((size as u64 + 1) * WORD, self.static_end());
+        let at = if at + bytes <= end { at } else { self.static_more(at, end, bytes) };
+        self.static_from(at + bytes);
         unsafe { *(at as *mut u64) = header(kind, size).0 }
         W::ptr(at)
     }
