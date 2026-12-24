@@ -3,7 +3,7 @@
     (if (%null? rows) t (let ((u (watched st t (gv-put st (gv-named rows) t)))) (if (%eq n 0) u (given st u (%sub n 1)))))))
 (define (gv-offered st s f got)
   (if (hm-get (%load s SN-ESC) (%car f)) got
-      (let* ((own (cadr (cadr f))) (ps (names-set own)) (b (caddr (cadr f))) (front (%car (gv-front st ps b (quote ())))) (rs (keep (fn (r) (not (gv-tag? (cadr r) b))) (gv-reads st ps b (if (%eq (occ (%car f) b) 0) front (keep (fn (r) (%le KL-CAR (kl-read st (cadr r)))) front))))))
+      (let* ((own (cadr (cadr f))) (ps (names-set own)) (b (caddr (cadr f))) (front (%car (gv-front st ps b (quote ())))) (rs (keep (fn (r) (not (gv-tag? (cadr r) b))) (gv-reads st ps b front))))
         (if (%null? rs) got (%cons (%cons (%car f) (%cons own (map (fn (r) (list (gv-word st (cadr r)) (%car r) (cadr r))) rs))) got)))))
 (define (gv-tag? r b) (if (case (%car r) ((%car %cdr) #t) (else #f)) (pair? (names-get (gv-tags (list (quote %car) (gv-base r)) (quote ()) b) (quote %))) #f))
 (define (gv-tags r own t)
