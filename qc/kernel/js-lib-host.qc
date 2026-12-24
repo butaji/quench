@@ -74,6 +74,7 @@
         (Builtin "wasi" 4 (listed (fn (this args nt) (host-wasi (map host-texts (take args 3)) (map to-int32 (iterate-list (nth args 3)))))))
         (bi0 "jobs" 0 this-any (fn (t) (let ((w (cur-world))) (begin (at-expire w) (drain w) (loop-rest w)))))
         (bi0 "heap" 0 this-any (fn (t) (mkarray (list (%sub (gc-st S-FRONTIER) (gc-st S-HEAP-LO)) (gc-used)))))
+        (bi0 "args" 0 this-any (fn (t) (mkarray (map utf8-text (%sys-args)))))
         (bi0 "rejected" 0 this-any (fn (t) (host-rejected (cur-world))))
         (bi1 "promise" 1 this-any arg-any (fn (t v) (host-promise v)))
         (bi1 "entry" 1 this-any arg-any (fn (t f) (host-entry f)))
@@ -143,7 +144,7 @@
 (define (node-booted bare engine parse) (-> (RunRec (-> () Engine) (-> (sym sym Goal) ParseOut)) RunRec)
   (let* ((ready (engine-in bare engine)) (path "node/main.mjs") (tree (parse (data-read path) path (quote module))))
     (match tree
-      ((ParseErr why) (not-booted (%symcat path why)))
+      ((ParseErr why) (not-booted (parse-said path why)))
       (else (let ((r (js-run-p ready (quote ()) parse tree path (quote module)))) (if (%eq? r EMPTY) ready (not-booted (%symcat "node: " (%sys-show r)))))))))
 (define (node-main ready parse heat) (-> (RunRec (-> (sym sym Goal) ParseOut) (or Heat nil)) Said)
   (js-run-with ready (JSProgram (run-rows (run-program ready)) parse "node" (run-lex (run-program ready))) (fn () (begin (heat-set! (cur-world) heat) (host-ask (quote main) (quote ())) (quote ())))))
