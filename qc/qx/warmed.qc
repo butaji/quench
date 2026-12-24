@@ -3,7 +3,7 @@
     (list (quote fn) (quote ()) (list (quote ran) (app (map paced (all-kids (front-part lang (quote first)))) (quote ((%cdr (%cdr (%sys-args))))))))))
 (define (warmed-image lang) (linked-apart lang (cat (list (%sys-text lang) "-warmed")) (COMPILED-AFTER lang 1000 45)))
 (define (ASKED-SPEC spec) (-> (data) data)
-  (list (quote let) (list (list (quote asked) (ex-raw (in-roots (FILES (quote asked))) (quote (asked-of)))) (list (quote spec-of) spec))
+  (list (quote let) (list (list (quote asked) (ex-raw (in-roots (FILES (quote asked))) (quote (unit-asks)))) (list (quote spec-of) spec))
     (quote (fn (places nth)
       (let ((spec (spec-of places nth)) (said (%alloc 1)) (to (%sys-env (quote QX_ASKED))))
         (let ((none (%store said 0 (quote ""))))
