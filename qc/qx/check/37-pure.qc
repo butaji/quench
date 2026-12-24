@@ -77,7 +77,7 @@
 (define (checked-function name arg out) (-> (sym sym sym) StepStatus)
   (checked-state (written name (%sys-show (list (quote fn) (list arg) (kid (read-data out) 1))))))
 (define (compiler-state name out) (-> (sym sym) StepStatus)
-  (let ((s (step-state out))) (if (verified-step? s) (checked-state (one-way-file (written name (%sys-show (list (quote fn) (quote (svals)) (kid (read-data out) 1)))))) s)))
+  (let ((s (step-state out))) (if (verified-step? s) (checked-state (written (%symcat name "-one-way") (text-or-empty (%sys-read (one-way-file (written name (%sys-show (list (quote fn) (quote (svals)) (kid (read-data out) 1))))))))) s)))
 (define (one-way-file file) (-> (sym) sym) (text (line (bytes (out-of (run-one (list (qx) (quote show) (quote only-ways) file)))))))
 (define (p1-evidence r out) (-> (Runtime sym) StepStatus)
   (match r ((Runtime n _ _ _ linked)
