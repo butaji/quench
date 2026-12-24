@@ -49,7 +49,7 @@
 (define (p1-run ws) (let ((f (text-in ws 0))) (if (%eq? (lang-of f) (quote qc)) (list (native-image (quote qc) #f f (quote ()))) (linked-image (lang-of f) f (map (fn (a) (one-in a)) (drop ws 1))))))
 (define (count-prof ws)
   (let* ((run (%cons (cat (list (dir-of (EXE)) "quench")) (p1-run ws))) (tool (out-of (first-ran (ran-each (list (list "valgrind" "--version")) 10000)))))
-    (begin (err (list "total " (kept-or! "value" (fold run-part (%hash tool) run) (fn () (counted-run run))) " instructions")) 0)))
+    (begin (err (list "total " (kept-or! "count" (fold run-part (%hash tool) run) (fn () (counted-run run))) " instructions")) 0)))
 (define (run-part part key) (mixed key (if (< 0 (changed-at part)) (file-hash part) (%hash part))))
 (define (counted-run run)
   (let* ((cg (cat (list "/tmp/qx." (STAMP) ".0.cg"))) (cgs (list cg)) (k (callgrind-runs cgs (list run) (quote ())))

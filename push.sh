@@ -19,10 +19,10 @@ MEMO=$SHARED/row-memo
 mkdir -p target
 shared() { mkdir -p "$1" "$(dirname "$2")"; [ "$(readlink "$2")" = "$1" ] || { rm -rf "$2"; ln -s "$1" "$2"; }; }
 shared "$MEMO" target/qx-row-memo
-# The runs inside a row: what a program printed, by the contents of the program, its input, its limits and the runner.
+# The runs inside a row: what a program printed or how many instructions it took, by the contents of the program, its input, its limits and the runner.
 # A row whose sources changed runs again, but a program that came out the same is not run again. Failures are never kept.
 shared "$SHARED/kept-runs" target/qx-kept-runs
-shared "$SHARED/kept-values" target/qx-keep/value
+shared "$SHARED/kept-counts" target/qx-keep/count
 # Rows of one check on several machines. A push check offers its commit in OFFERS/COMMIT; "bash push.sh help", started by a
 # thread in a worktree of its own container, claims a group of the rows below, fetches the commit, builds it and runs them.
 # Only names from HELPED are ever run, so nothing in the shared folder says what to execute. Rows that count
@@ -252,7 +252,7 @@ check() {
   offer; trap withdraw EXIT
   cargo build --release --quiet || { echo "push: the tree does not build"; exit 1; }
   # The small runtime that `quench aot` puts under a program; elsewhere `qx build` packs the full one.
-  [ "$(uname -sm)" != "Linux x86_64" ] || cargo build --quiet --profile aot --features run-only --target x86_64-unknown-linux-musl --bin quench
+  [ "$(uname -sm)" != "Linux x86_64" ] || cargo build --quiet --profile aot --no-default-features --target x86_64-unknown-linux-musl --bin quench
   "${CHECK[@]}" 2>&1 | tee "$LOG" || true
   git checkout -q -- "${WRITTEN[1]}"
   if [ "$(grep '^check: ' "$LOG" | tail -1)" = "check: PASS" ]; then echo "push: the check passed in $(( $(date +%s) - t0 )) s"
