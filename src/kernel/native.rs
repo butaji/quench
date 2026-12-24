@@ -621,14 +621,16 @@ fn seg_guard() {
 fn seg_enter(id: usize, v: u64) -> u64 {
     let m = mem();
     let parent = (m.st(super::mem::S_REGS_LO), m.st(super::mem::S_REGS_TOP));
-    let (lo, top) = seg_with(id, |s| { s.parent = parent; s.regs });
+    let st = segs();
+    let s = &mut st.all[id];
+    s.parent = parent;
+    let (lo, top) = s.regs;
     unsafe { *((lo.payload() - 16) as *mut u64) = parent.0.0; *((lo.payload() - 8) as *mut u64) = parent.1.0 };
     m.set_st(super::mem::S_REGS_LO, W(lo.payload()));
     m.set_st(super::mem::S_REGS_TOP, top);
-    let st = segs();
     st.cur.push(id);
-    std::mem::swap(&mut st.marks, &mut st.all[id].marks);
-    let (save, to) = (&raw mut st.all[id].parent_sp, st.all[id].sp);
+    std::mem::swap(&mut st.marks, &mut s.marks);
+    let (save, to) = (&raw mut s.parent_sp, s.sp);
     let r = unsafe { seg_switch(save, to, v) };
     let st = segs();
     std::mem::swap(&mut st.marks, &mut st.all[id].marks);
