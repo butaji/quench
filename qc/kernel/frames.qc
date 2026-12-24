@@ -172,8 +172,6 @@
 (define (clean st t n)
   (if (%eq n 0) t
       (let ((t2 (cleaned-once st t))) (if (same-code? st t2 t) t (clean st t2 (%sub n 1))))))
-;; A pass gives fresh names, so a round that changed nothing gives the same code under other names. Two terms are the same code when
-;; their names go together one to one, both ways; operations, constants and quoted data are equal as they stand.
 (define (same-code? st a b) (-> (sxb rterm rterm) truth) (if (%eq? a b) #t (let ((n (table-room a))) (names-pair? st (hm-new n) (hm-new n) a b))))
 (define (names-pair? st m w a b) (-> (sxb _ _ any any) truth) (fills m w)
   (cond ((pair? a) (cond ((not (pair? b)) #f) ((%eq? (%car a) (quote quote)) (equal? a b))

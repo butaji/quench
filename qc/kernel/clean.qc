@@ -211,8 +211,6 @@
 (define (placed m x)
   (let ((e (if (sym? x) (names-get m x) 0)))
     (if (pair? e) (if (%lt (caddr e) 2) (cadr e) x) x)))
-;; The shape tables retain the input graph. Reset them after the last leaf
-;; has been rewritten so reachability only needs the new definitions.
 (define (results st ds main)
   (begin (ask! st (list (quote shapes) ds main (table-room (%cons ds main)))) (new-kin st)
          (each (fn (d) (escapes st (caddr d))) ds) (escapes st main) (kin-all st ds main)
