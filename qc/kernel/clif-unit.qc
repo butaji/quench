@@ -69,7 +69,8 @@
   (begin (facts! cx (ints-of (printer-form t) (known-spans t open) open))
          (print-fn cx (name-at cx INIT-NAME) (Fun (quote ()) t) (quote ()))
          (drain! cx)))
-(define (lower term st tab img) (if (head? term (quote world)) (lower-in (if (pair? (kid term 1)) (kid term 1) (quote typed)) (kid term 2) st tab img) (lower-in (quote ()) term st tab img)))
+;; A unit that names nothing of the program is as closed as one that does: no later code can call its functions.
+(define (lower term st tab img) (if (head? term (quote world)) (lower-in (let ((w (kid term 1))) (cond ((pair? w) w) ((%null? w) (quote closed)) (else (quote typed)))) (kid term 2) st tab img) (lower-in (quote ()) term st tab img)))
 (define (change cx r) (-> (PCx PEdit) int) (fills cx)
   (match r
     ((NumPut i v) (begin (%store (%load cx NUMS) i v) 0))
@@ -105,7 +106,7 @@
 (define (ended r) (-> (PEnd) data) (match r ((Done v) v) ((Failed why) (list (quote clif-error) why))))
 (define (lower-in world term st tab img)
   (let* ((n (%add 64 (%shr (atoms-in world (atoms-in term 0)) 2)))
-         (cx (printer-context st tab (quote kq.main) (case world ((open typed) 1) (else 0)) (if (pair? world) 2 (if (%eq? world (quote typed)) 1 0)) img n)))
+         (cx (printer-context st tab (quote kq.main) (case world ((open typed) 1) (else 0)) (if (pair? world) 2 (case world ((typed) 1) ((closed) 2) (else 0))) img n)))
     (ended (reset (Done (lower-work cx world term n))))))
 (define (lower-work cx world term n) (-> (PCx data data int) data)
   (let ((imports (begin (global-slot! cx (quote ())) (global-slot! cx (quote ())) (each (fn (x) (count! cx TOPS x 1)) (quote (main kq.apply1 kq.main))) (group-open! cx (name-at cx INIT-NAME)) (if (pair? world) world (quote ())))))
@@ -118,9 +119,9 @@
           (list (app (rev (code-at cx SYMS)) (app (pads (%mul 2 (num-at cx NFOBJ))) (block-data cx gs)))
                 (lsort (map (fn (c) (resolve cx c)) (code-at cx CODES)) code-less?)
                 (app (import-entries imports) (symtab cx gs))
-                (%cons (quote unit)
+                (%cons (quote unit) (%cons CLIF-NAMES
                        (%cons
-                        (func-out (clif-text cx (list (quote func) (quote main) SIG-ENTRY
+                        (func-out (clif-code cx (list (quote func) (quote main) SIG-ENTRY
                       (list (quote block) (quote entry) (quote ())
                             (list (quote =) (quote none) (quote iconst) (quote i64) (NIL-WORD))
                             (list (quote =) (quote lo) (quote load) (quote i64) (TRUSTED) (k! (num-at cx STATE)) (%mul 8 (S-GLOBALS-LO)))
@@ -138,7 +139,7 @@
                             (list (quote =) (quote r) (quote call) (sig-of 0) (name-at cx INIT-NAME) (quote none))
                             (quote (set_pinned_reg old))
                             (list (quote return) (quote r))))))
-                (%cons (func-out (clif-text cx host)) (map (fn (f) (func-out (all-kids (kid f 1)))) (lsort (code-at cx FUNCS) func-less?)))))
+                (%cons (func-out (clif-code cx host)) (map (fn (f) (func-out (all-kids (kid f 1)))) (lsort (code-at cx FUNCS) func-less?))))))
                 (if (num-at cx OPEN) (exports-of cx t open) (quote ())))))))))))
 (define (func-out e) (-> ((seq data)) data) (if (pair? e) (%cons (%car e) (map (fn (x) (base-of (name-in-term x))) (%cdr e))) e))
 (define (base-of x) (-> (sym) sym)

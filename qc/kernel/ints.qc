@@ -9,7 +9,7 @@
 (define (one-name d) (-> (data) (seq sym)) (if (%eq? (%kind d) (quote sym)) (%cons d (quote ())) (quote ())))
 (define (names-of ds) (-> ((seq data)) (seq sym)) (if (%null? ds) (quote ()) (app (one-name (%car ds)) (names-of (%cdr ds)))))
 (define (over f acc xs) (if (%null? xs) acc (over f (f (%car xs) acc) (%cdr xs))))
-(define (mark-of t x none) (-> (Marks sym int) int) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) none)))
+(define (mark-of t x none) (-> (Marks (or int sym) int) int) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) none)))
 (define (fn-at t x) (-> (FnTab sym) (seq FnAt)) (let ((e (tab-get t x))) (if (pair? e) (%cons (%cdr e) (quote ())) (quote ()))))
 (define (fn-table fns) (-> ((seq FnAt)) FnTab)
   (let ((t (tab-new (len-from fns 0)))) (begin (over (fn (f _) (match f ((FnAt x _ _) (begin (%store t (hash-slot t x) (tab-with t x f)) 0)))) 0 fns) t)))

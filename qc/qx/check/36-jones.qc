@@ -171,7 +171,15 @@
          (r (report-of (run-one (list (qx) (quote show) (quote jones-checked) file)))))
     (Law name (if (bad-cost? (report-cost r)) "missing checked cost"
                   (if (= expected (report-unexplained r)) #t "unexpected number of unexplained operations")))))
+(define (call-answer-law name body answer) (-> (sym data sym) Law)
+  (let* ((file (written name (%sys-show body)))
+         (r (run-one (list (qx) (quote show) (quote reasons) file))))
+    (Law name (if (if (ran? r) (has-text? answer (out-of r)) #f) #t "incorrect evidence at call join"))))
 (define (jones-binding-laws) (app (list
+    (call-answer-law (quote jones-call-conflict)
+      (quote (fn (flag) (let ((helper (fn (x) (if x 1 2)))) (if flag (helper flag) (helper flag))))) "(test join x)")
+    (call-answer-law (quote jones-call-same)
+      (quote (fn (flag) (let ((helper (fn (x) (if x 1 2)))) (if flag (%cons (helper flag) (helper flag)) 0)))) "(test again x)")
     (reason-probe (quote jones-read-then-test)
       (quote (fn (b) (if (%load b 0) 8 9))) 0)
     (reason-probe (quote jones-read-again)
