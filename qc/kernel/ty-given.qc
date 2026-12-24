@@ -31,12 +31,26 @@
 (define (given-param! st f x p) (-> (State sym sym Type) Type)
   (cond ((%null? (blocks-in! st p)) p) ((written-by? st f x) (in! st (var! st REGION) p)) (else (marked-as! st x p))))
 (define (marked-as! st x p) (-> (State sym Type) Type) (let ((v (var! st x))) (begin (below! st p v) (below! st (given! st (given-as st x) #t) v) v)))
+(define (judge-input! st x p) (-> (State sym Type) int) (use! st (given! st (given-as st x) #t) p (quote given) 0 (Name x)))
 (define (judge-params! st f e t) (-> (State sym Expr Type) int)
   (match t
     ((Arrow _ ps _ _)
-      (each (fn (q) (match (%cdr q) ((Var _ _ _ _ _) (if (written-by? st f (%car q)) 0 (begin (at-place! st (quote given) 0 (Name (%car q))) (below! st (given! st (given-as st (%car q)) #t) (%cdr q))))) (else 0)))
-            (zip (params-of e) ps)))
+      (each (fn (q) (match (%cdr q) ((Var _ _ _ _ _) (if (written-by? st f (%car q)) 0 (judge-input! st (%car q) (%cdr q)))) (else 0))) (zip (params-of e) ps)))
     (else 0)))
+(define (judge-entry! st result) (-> (State Type) int) (judge-handed! st (list1 result) (tab-new 32)))
+(define (judge-handed! st todo seen) (-> (State (seq Type) IntTab) int) (fills seen)
+  (if (%null? todo) 0
+      (let* ((t (%car todo)) (i (id-of t)))
+        (if (pair? (tab-get seen i)) (judge-handed! st (%cdr todo) seen)
+            (begin (%store seen (hash-slot seen i) (tab-with seen i 1)) (judge-inputs! st t)
+                   (judge-handed! st (app (handed-parts t) (%cdr todo)) seen))))))
+(define (judge-inputs! st t) (-> (State Type) int)
+  (match t ((Arrow _ ps _ _) (each (fn (p) (match p ((Var _ x _ _ _) (judge-input! st x p)) (else 0))) ps)) (else 0)))
+(define (handed-parts t) (-> (Type) (seq Type))
+  (match t
+    ((Arrow _ _ r a) (list2 r a)) ((Var _ _ _ _ _) (lows-of t)) ((Cell _ a b) (list2 a b)) ((Union _ _ parts) (all-of parts))
+    ((Viewed _ x) (list1 x)) ((In _ _ x) (list1 x)) ((Record _ _ _ fs rest) (app fs rest))
+    ((Words _ _ _ every slots) (%cons every (map (fn (w) (match w ((Word _ x) x))) (%load slots 0)))) (else (quote ()))))
 (data Param (Param (is Type) (as Type) (blocks (seq Type)) (filled bool)))
 (define (signed! st f xs t) (-> (State sym (seq sym) Type) Scheme)
   (match t

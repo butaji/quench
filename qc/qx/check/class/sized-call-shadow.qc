@@ -1,6 +1,6 @@
-(define (make-small n) (let ((s (%alloc 1))) (begin (%store s 0 (%add n 1)) s)))
+(define (make-small n) (make-block (%add n 1)))
 (define (make n)
-  (let ((b (%alloc n)))
+  (let ((b (fill-block n 0)))
     (begin (let fill ((i 0)) (if (%lt i n) (begin (%store b i 0) (fill (%add i 1))) 0)) (let ((b (make-small 1))) b))))
 (define (main n) (let ((b (make 8))) (%load b 7)))
 (main 5)
