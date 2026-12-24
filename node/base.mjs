@@ -7,7 +7,7 @@ let made;
 const cjs = (e, src, url) => { const m = made; made = undefined; return m?.url === url && m.src === src ? m.fn : e.H.compile(url, `function (exports, require, module, __filename, __dirname) {${src.replace(/^#!.*/, '')}\n}`); };
 const isModule = (e, src, f) => { if (!MODULE.test(src)) return false; try { const url = f ? href(e, f) : 'file:///', fn = cjs(e, src, url); made = { url, src, fn }; return false; } catch { return true; } };
 export default {
- builtins:e=>({builtinIds:e.ids,natives:e.text,config:'{"target_defaults":{},"variables":{}}',compileFunction:e.compile,setInternalLoaders(ib,rq){e.internalBinding=ib;e.require=rq},builtinCategories:{cannotBeRequired:[],canBeRequired:e.ids},hasCachedBuiltins:()=>true}),
+ builtins:e=>({builtinIds:e.ids,natives:e.sources,config:'{"target_defaults":{},"variables":{}}',compileFunction:e.compile,setInternalLoaders(ib,rq){e.internalBinding=ib;e.require=rq},builtinCategories:{cannotBeRequired:[],canBeRequired:e.ids},hasCachedBuiltins:()=>true}),
  // ES modules: Quench links and runs the graph itself and asks only these three questions; Node's resolver and CommonJS loader answer.
  module_wrap(e) {
   const R = (m) => e.require(m), named = (x) => { const o = { __proto__: null }; if (x !== null && (typeof x === 'object' || typeof x === 'function')) for (const k of Object.keys(x)) try { o[k] = x[k]; } catch {} o.default = x; return o; };
