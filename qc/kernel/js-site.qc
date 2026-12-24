@@ -81,7 +81,7 @@
     (if (if (%null? e) #f (if (%eq? o (%load c SITE-HOLDER)) (entry-live? e) #f)) (entry-get e recv) (site-get c o k recv))))
 (define (length-at c v) (if (obj? v) (if (%eq? (%load v 2) (quote array)) (%load v 5) (length-of c v)) (if (text? v) (u16-len v) (js-get v (quote length)))))
 (define (length-of c o)
-  (begin (quote apart) (if (if (site-ready? c o (quote length)) (site-hit? c o) #f) (slot-of c o) (obj-get o (quote length) o))))
+  (begin (quote apart) (if (if (site-ready? c o (quote length)) (site-hit? c o) #f) (slot-of c o) (site-held-get c o (quote length) o))))
 (define (length-put-at c v x strict)
   (if (if (obj? v) (if (site-ready? c v (quote length)) (write-hit? c v) #f) #f) (begin (slot-put (%load v T-SLOTS) (%load c SITE-SLOT) x) x)
       (js-put v (quote length) x strict)))
