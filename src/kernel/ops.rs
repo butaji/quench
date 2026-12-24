@@ -92,7 +92,10 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-eval", super::sys::eval),
     ("%sys-value", super::sys::value),
     ("%sys-text", |m, a| if a[0].is_small() { digits(m, a[0].small_of()) } else { m.alloc_str(super::show(a[0]).as_bytes()) }),
-    ("%sys-set-args", |_, a| { super::sys::set_args(&super::items(a[0]).into_iter().map(super::show).collect::<Vec<_>>()); Ok(W::ZERO) }),
+    ("%sys-set-args", |_, a| {
+        super::sys::set_args(super::items(a[0]).into_iter().map(super::show).collect());
+        Ok(W::ZERO)
+    }),
     ("%sys-cd", |_, a| Ok(super::sys::yes(std::env::set_current_dir(super::sys::arg(a, 0)).is_ok()))),
     ("%sys-env", |m, a| std::env::var(super::show(a[0])).map_or(Ok(W::NIL), |v| m.alloc_str(v.as_bytes()))),
     ("%sys-out", super::sys::out),
