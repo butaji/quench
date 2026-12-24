@@ -1,3 +1,4 @@
+(data (Tree bare) (Leaf (v (or int float sym nil))) (Branch (v (pair Tree (seq Tree)))))
 (define WAIT-MOST 8192)
 (define OF-ARGUMENTS 1)
 (define OF-HOME 2)
