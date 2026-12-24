@@ -1,0 +1,10 @@
+true
+{"children":2.5}
+{"children":{"type":"i","props":{"children":"big"},"key":null}}
+{"children":["one two   three",{"type":"br","props":{},"key":null}," four"," ","t5"," / ","a>b"," it's \"fine\" // not a comment"]}
+{"title":"a < b \"q\"","alt":"😀","x":true,"y":"z","on:click":"n"}
+{"children":"A♥&unknown;& &amp;"}
+{"b":{"type":"i","props":{},"key":null}}
+{}
+{"class":"x & y","data-n":2,"aria-label":"it\"s\ntwo","hidden":true,"children":["Hello,   world © &nope; é",[{"type":"li","props":{"title":"a","children":["a"," ","!"]},"key":null},{"type":"li","props":{"title":"b","children":["b"," ","!"]},"key":null}],{"type":"","props":{"children":[{"type":"b","props":{"children":"1"},"key":null},{"type":"i","props":{},"key":null}]},"key":null},{"type":"my-tag","props":{"a:b":"c"},"key":null}," tail"]} k
+{"children":1} {"children":[2,{"type":"","props":{},"key":null}]}
