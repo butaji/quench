@@ -7,7 +7,7 @@
     ((staged) (bta (nth in 1) (quote (ann))))
     ((spec) (spec-lined (proven-ann (nth in 1)) (spec-givens (nth in 2))))
     ((reversed) (spec-reversed (proven-ann (nth in 1)) (spec-givens (nth in 2))))
-    ((finish) (finish-staged (nth in 1)))
+    ((clean) (finish-term (nth in 1)))
     ((compiler) (spec-lined (proven-ann (nth in 1)) (list (list (quote ann) (%car (nth in 2))))))
     (else (fail (quote unknown-maker-request)))))))))
 (define (cleaner) (ex-raw (in-roots (FILES (quote specializer))) (quote ((fn (staged) (finish-staged staged))))))

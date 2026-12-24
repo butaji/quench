@@ -10,3 +10,7 @@
   (lined (spec-owned 0 unwatched (cadr r) (fn (st) (begin (st-lifted st (caddr r)) (finish st (cadddr r) (nth4 r)))))))
 (define (st-lifted st rows)
   (cond ((%null? rows) 0) ((%eq? (lift-const st (cadr (%car rows))) (%car (%car rows))) (st-lifted st (%cdr rows))) (else (fail (quote constant-of-another-name)))))
+(define (finish-term t)
+  (if (%null? (named-twice (let-over (cadr t) (caddr t))))
+      (cadr (finish-staged (list (quote staged) (quote ()) (quote ()) (map (fn (b) (list (%car b) (cadr (cadr b)) (caddr (cadr b)) 0)) (cadr t)) (caddr t))))
+      (fail (quote duplicate-residual-binder))))

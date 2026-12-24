@@ -122,7 +122,7 @@
  (gives init-reads (pair ints readmap)) (takes args-of usenode) (gives args-of lterms) (gives positions-with ints) (takes positions-with summ _) (gives arg0 arg) (takes arg0 usenode)
  (gives second-arg arg) (takes second-arg usenode) (takes var-id arg) (takes op-name arg) (takes call-head arg) (takes int-const? arg) (takes op-on? _ _ arg) (takes call-of? _ arg)
  (takes write-target lterm _) (takes reads-var? arg _) (takes lam-bound lamnode) (gives lam-bound ints) (takes walked-args callnode _ _) (gives walked-args (seq arg))
- (takes spec-drained sxb annp division int) (gives spec-drained (pair hdefs rterm)) (type stconsts (seq (pair sym (pair any nil)))) (type stagedcode (pair (lits staged) (pair (seq (pair sym (pair int nil))) (pair stconsts (pair hdefs (pair rterm nil)))))) (gives spec-staged stagedcode) (takes st-consts sxb hdefs rterm) (gives st-consts stconsts) (takes st-named sxb rterm (pair namesyms stconsts)) (gives st-named (pair namesyms stconsts)) (takes st-lifted sxb stconsts) (takes finish-staged stagedcode) (takes spec-staged annp division) 
+ (takes spec-drained sxb annp division int) (gives spec-drained (pair hdefs rterm)) (type stconsts (seq (pair sym (pair any nil)))) (type stagedcode (pair (lits staged) (pair (seq (pair sym (pair int nil))) (pair stconsts (pair hdefs (pair rterm nil)))))) (gives spec-staged stagedcode) (takes st-consts sxb hdefs rterm) (gives st-consts stconsts) (takes st-named sxb rterm (pair namesyms stconsts)) (gives st-named (pair namesyms stconsts)) (takes st-lifted sxb stconsts) (takes finish-staged stagedcode) (takes finish-term (pair (lits let) (pair allfns (pair rterm nil)))) (takes spec-staged annp division) 
  
  
  (takes let-over rbinds rterm) (gives let-over rterm) 
