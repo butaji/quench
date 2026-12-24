@@ -533,9 +533,9 @@
              (begin (if (%eq (num-at cx LOOP-FRAMED) 1) (frame-renew! cx es) (frame-leave! cx as)) (emit! cx (list (quote jump) (%cons (name-at cx LOOP-HEAD) (moving cx as)))))))
           ((if (gives-raw? mask) (%eq (num-at cx GIVES-RAW) 0) #f) (give-word cx (Apply f es)))
           (else
-           (let* ((as (end-args cx fv es (raw-flags mask n))) (code (call-code cx f fv n)))
+           (let* ((as (end-args cx fv es (raw-flags mask n))) (code (if d (begin (want! cx d) 0) (fn-code cx fv n))))
              (begin (frame-leave! cx (%cons code (%cons fv as))) (at! cx (quote call))
-                    (emit! cx (app (list (quote return_call_indirect) (sig-with mask n) code fv) as))))))))
+                    (emit! cx (app (if d (list (quote return_call) (sig-with mask n) d fv) (list (quote return_call_indirect) (sig-with mask n) code fv)) as))))))))
 (define (atoms-in d n) (if (pair? d) (atoms-in (%cdr d) (atoms-in (%car d) n)) (%add n 1)))
 (define (prune-top e n)
   (let ((defs (tab-new (min-int n RENAME-SIZE))) (live (tab-new (min-int n RENAME-SIZE))))

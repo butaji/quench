@@ -4,7 +4,6 @@
 (define (truth cx v)
   (if (raw? cx v) (vl cx (list (quote icmp) (quote ne) v (k! 0)))
       (vl cx (list (quote band) (vl cx (list (quote icmp) (quote ne) v (k! (tag-word (TAG-INT))))) (vl cx (list (quote icmp) (quote ne) v (k! (FALSE-WORD))))))))
-(define (call-code cx x f n) (let ((d (direct-code cx x n))) (if d (begin (want! cx d) (vl cx (list (quote func_addr) (sig-with (mask-at cx d) n) d))) (fn-code cx f n))))
 (define (fn-code cx f n) (vl cx (list (quote load) (quote i64) (TRUSTED) (object-of cx f (K-CLO) (%add (F-FN) (%mul 16 n))) (%mul 8 (CLO-CODE)))))
 
 (define (kind-expr e) (-> (Expr) KindT)
