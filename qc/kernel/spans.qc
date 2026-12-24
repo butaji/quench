@@ -231,7 +231,7 @@
 (define SN-MAIN (quote %main))
 (define (spans st t)
   (let ((s (sn-settled st (sn-later (sn-state (names-put (quote ()) SN-MAIN NEVER-FACTS) (quote ()) (names-put (quote ()) SN-MAIN (list (quote ()) (quote ()) t)) (quote ()) SN-MAIN (list SN-MAIN) (quote ())) SN-MAIN))))
-    (rounds-told st (if (pair? (names-get (sn-facts s) SN-GUESSED)) (sn-exact st (sn-exact st s (sn-live s)) (sn-live s)) (sn-state (sn-facts s) (sn-facts s) (sn-defs s) (quote ()) SN-MAIN (quote ()) (quote ()))) (sn-live s))))
+    (let ((facts (sn-facts s)) (live (sn-live s))) (rounds-told st (if (pair? (names-get facts SN-GUESSED)) (sn-exact st (sn-exact st s live) live) (sn-state facts facts (sn-defs s) (quote ()) SN-MAIN (quote ()) (quote ()))) live))))
 (define (sn-settled st s)
   (let ((fs (sn-todo s)))
     (if (%null? fs) s (sn-settled st (sn-round st (sn-state (sn-facts s) (sn-old s) (sn-defs s) (sn-asks s) (sn-by s) (sn-live s) (quote ())) (rev fs) (quote ()))))))

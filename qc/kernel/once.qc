@@ -106,7 +106,7 @@
         ((%eq? (%car t) (quote fn)) `(fn ,(cadr t) ,(last-in o last (caddr t))))
         ((%eq? (%car t) (quote shift)) `(shift ,(cadr t) ,(last-in o last (caddr t))))
         ((%eq? (%car t) (quote if)) `(if ,(last-in o last (cadr t)) ,(last-in o last (caddr t)) ,(last-in o last (cadddr t))))
-        (else (last-value last (load-in t) (last-call o last t (map-op (fn (x) (last-in o last x)) t))))))
+        (else (last-value last (load-in t) (last-call o last t (map-op (fn (x) (last-in o last x)) (%car t) t))))))
 (define (last-let o last t b more) (fills o)
   (let* ((in (fn (b) (list (%car b) (last-fn o last (%car b) (cadr b))))) (b1 (in b)))
     `(let ,(%cons b1 (map in more)) ,(last-in o (if (pair? more) last (last-stored o last (%car b) (store-in (cadr b1)))) (caddr t)))))
