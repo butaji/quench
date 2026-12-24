@@ -65,7 +65,7 @@ record_red() {
   local row v old by; by=$(git log -1 --first-parent --no-merges --invert-grep --grep='^Limits measured' --format='%h %s' | cut -c1-90)
   over "$1" | while read -r row v; do
     old=$(cut -d' ' -f1 "$REPAIRS/$row.red" 2>/dev/null || true)
-    if [ -z "$old" ]; then echo "$v since the push of $by" > "$REPAIRS/$row.red"
+    if [ -z "$old" ]; then echo "$v since ${SINCE:-the push of} $by" > "$REPAIRS/$row.red"
     elif [ "$v" -lt "$old" ]; then sed -i "s/^[0-9]*/$v/" "$REPAIRS/$row.red"; fi
   done
   sed -n 's/^law \([^ ]*\) ok$/\1/p' "$1" | grep -v '^open-' | while read -r row; do rm -f "$REPAIRS/$row.red" "$REPAIRS/$row"; done
@@ -81,7 +81,7 @@ if [ "${1:-}" = measure-tip ]; then
   cd "$T"; git checkout -q --force --detach "origin/$B"
   for s in $(git config -f .gitmodules --get-regexp path | cut -d' ' -f2); do [ -n "$(ls -A "$s" 2>/dev/null)" ] || { rmdir "$s" 2>/dev/null || true; ln -sfn "$HERE/$s" "$s"; }; done
   cargo build --release --quiet; ./target/release/qx check "${@:2}" 2>&1 | tee "$LOG" || true
-  record_red "$LOG"; say_red; exit
+  SINCE="or before" record_red "$LOG"; say_red; exit
 fi
 # A worktree's tests/lua54, test262, tz, cldr and ucd are symlinks (type changes): they never count as changes.
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
