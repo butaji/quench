@@ -406,7 +406,7 @@
   (let ((h (leaf st (%car t) (quote none))) (as (sent st (%car t) (%cdr t))))
     (let ((call (applied h as)))
       (if (if (pair? fs) (if (pair? s) (equal? (leaf-path fs) (leaf-path s)) #f) #t) call
-          (let* ((r (fresh st (quote r) call)) (x (fresh st (quote r) r)) (bs (opened-shape st x fs r))) (nest-lets (%cons (list r call) bs) (leaf-atom st x s)))))))
+          (let* ((r (fresh st (quote r) call)) (x (fresh st (quote r) r)) (bs (opened-shape st x fs r))) (nest-lets (%cons (list r call) bs) (leaf-atom st (if (is-shape? fs) (cadr fs) x) s)))))))
 (define (leaf-path s)
   (let ((p (parts-of s)))
     (if (pair? p) (if (has-gap? (%car p)) (%cons 1 (leaf-path (part-shape (%car p)))) (if (has-gap? (%cdr p)) (%cons 2 (leaf-path (part-shape (%cdr p)))) (list 0))) (quote ()))))
