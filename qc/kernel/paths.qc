@@ -121,7 +121,7 @@
         (else (case (%car t) ((%kind %load %car %cdr %null? %eq?) (all? (fn (x) (if (%eq? x r) #t (kp-reads? r x))) (%cdr t))) (else (all? (fn (x) (kp-reads? r x)) t))))))
 (define (kp-worth? st m r e v rest)
   (if (kp-asks? st (if (kp-made? e (quote ())) KP-ANY KP-NUMBERS) r v)
-      (let ((n (kp-ends e))) (if (%lt 1 n) (if (%lt n 9) (if (%lt (kp-unknown st m e) n) (if (fits? v KP-SIZE) (%eq (occ r rest) 0) #f) #f) #f) #f))
+      (let ((n (kp-ends e))) (if (%lt 1 n) (if (%lt n 9) (if (%lt (kp-unknown st m e) n) (if (fits? v KP-SIZE) (not (says-name? r rest)) #f) #f) #f) #f))
       #f))
 (define KP-NUMBERS 3)
 (define KP-SIZE 400)
