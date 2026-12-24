@@ -96,7 +96,7 @@
 (define (steps-routine b known) (-> (Round (or nil int)) DoneRun)
   (fn (env this n i last st more)
     (let ((by (if (int? known) known st)))
-      (if (ints? i last) (if (int? by) (int-strips i last by b env) NORMAL) NORMAL))))
+      (if (ints? i last) (if (int? by) (unbroken (int-loop i last by b env)) NORMAL) NORMAL))))
 
 (define (entered p cold) (-> (Spot DoneRun) int) (fills p) (let ((n (%sub (%load p 3) 1))) (begin (%store p 3 n) (if (%eq n 0) (begin (%store p 0 cold) 0) 0))))
 (define (loop-spot hot from sc) (-> ((pair Heat sym) int Scope) Spot)
