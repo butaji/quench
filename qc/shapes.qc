@@ -410,7 +410,7 @@
  (type sdrooms (seq (pair sym sym))) (takes sd-fitting sdpairs rterm rterm) (gives sd-fitting rterm) (takes sd-trues rterm rterms) (gives sd-trues rterms) (takes sd-says? rterms sym rterm rterm)
  (takes sd-above rterms rterm) (gives sd-above sym) (takes sd-less-one rterm) (gives sd-less-one sym) (takes sd-limit nameset sym rterm) (gives sd-limit names)
  (takes sd-rooms rterms nameset nameset rterm sdrooms) (gives sd-rooms sdrooms) (takes sd-room sym nameset names sdrooms) (gives sd-room sdrooms) (takes sd-room? namesyms2 rterms rterm)
- (takes sd-unasked rterm) (gives sd-unasked rterm) (takes sd-roomy namesyms2 rterms rterm) (gives sd-roomy rterm) (takes sd-again _ sdfacts rterms) (gives sd-again rterm) (takes sd-live sdfacts)
+ (takes sd-unasked rterm) (gives sd-unasked rterm) (takes sd-roomy namesyms2 rterms rterm) (gives sd-roomy rterm) (takes sd-held _ sdfacts rterms sdfacts) (gives sd-held sdheld) (takes sd-askable? _ rterms) (takes sd-again _ sdfacts rterms) (gives sd-again rterm) (takes sd-live sdfacts)
  (gives sd-live sdnews) (takes sd-word _ sdfacts slotkey) (gives sd-word rterm) (takes sd-guards _ sdfacts) (gives sd-guards sdpairs) (takes sd-own? _ rterm) (takes sd-guarded sdpairs rterm rterm)
  (takes sd-entry _ sdfacts rterm) (gives sd-entry rterm) (takes sd-pair-of rterm) (gives sd-pair-of (or int sdpair)) (takes sd-pair? (or int sdpair) nameset) (takes sd-counts nameset rterm)
  (takes sd-apart nameset rterm sdpairs) (gives sd-apart sdpairs) (takes sd-differ nameset rterm) (gives sd-differ rterm) (gives sd-guarded rterm) (takes sd-stores rterm rterms) (gives sd-stores rterms)
