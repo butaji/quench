@@ -60,8 +60,8 @@ impl Comp<'_> {
             (Some(op), args) if op.starts_with('%') => {
                 let i = super::ops::find(op).ok_or_else(|| format!("unknown op {op}"))?;
                 let arity = super::ops::ARITY[i];
-                if arity != args.len() { return Err(format!("{op} takes {arity} operands, got {}", args.len())) }
-                Ok(N::Op(i, self.terms(args)?))
+                if arity != args.len() && !(arity + 1 == args.len() && matches!(op, "%load" | "%slot" | "%store" | "%slot!")) { return Err(format!("{op} takes {arity} operands, got {}", args.len())) }
+                Ok(N::Op(i, self.terms(&args[..arity])?))
             }
             _ => Ok(N::App(self.terms(&form)?)),
         }
