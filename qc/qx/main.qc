@@ -466,7 +466,7 @@
         (else (show-program ws))))
 (define (show-program ws)
   (let* ((step (text-in ws 0)) (pre (if (%eq? (text-in ws 1) "-e") (text-in ws 2) #f)) (r (drop ws (if pre 3 1))))
-    (if (pair? r) (show-step step pre (text-in r 0) (map (fn (a) (one-in a)) (%cdr r)))
+    (if (pair? r) (show-step step pre (text-in r 0) (%cdr r))
         (fail "usage: qx show zero|alone|stages|stage-types|tree|qc|free|residual|why|p1|analysis|maker|compiler|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked|reasons|asked|asked-unit|typed|forms|value|image|native FILE [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
@@ -477,8 +477,9 @@
   (cond ((%eq? step "alone") (out (typed-list file))) ((if (%eq? step "native") (program-of file) #f) (say (list (tool-image file)))) (else (show-file step pre file args))))
 (define (tool-image name)
   (cached-image name (list (quote let) (list (list (quote f) (program-of name)) (quote (a (%sys-args)))) (list (quote begin) (list (quote %sys-out) 1 (list (quote %sys-show) (list (quote reset) (list (quote f) (READ-IN))))) (quote (%exit 0))))))
-(define (show-file step pre file args)
-  (let ((lang (lang-of file)))
+(define (show-file step pre file words)
+  (let* ((lang (lang-of file))
+         (args (if (or (%eq? lang (quote qc)) (%eq? step (quote stages))) (map (fn (a) (one-in a)) words) words)))
     (case step
       ((tree) (show-data (value-of (quote bc) (quoted (file-tree! lang file 2)) 3)))
       ((qc) (show-data (value-of (quote bc) (quoted (file-term! lang pre file args)) 7)))
