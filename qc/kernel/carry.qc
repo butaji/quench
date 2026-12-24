@@ -7,7 +7,7 @@
 (define (cr-fn w) (%car w))
 (define (cr-at w) (%car (%car (%cdr (%cdr w)))))
 (define (cr-held? w k) (cr-bit? (%car (%cdr (%cdr (%cdr w)))) k))
-(define (cr-slots w) (%car (%cdr (%cdr (%cdr (%cdr w))))))
+(define (cr-slots w) (nth4 w))
 (define (cr-outs w) (%cdr (%cdr (%cdr (%cdr (%cdr w))))))
 (define (cr-way w) (%cdr (%car (%cdr (%cdr w)))))
 (define (cr-own? w) (%lt CR-KEPT (cr-way w)))

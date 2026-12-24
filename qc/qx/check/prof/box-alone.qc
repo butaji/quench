@@ -1,3 +1,2 @@
-(define (tag n) (%shl n 48))
-(define (kept n l) (if (%lt 0 n) (kept (%sub n 1) (%cons (tag n) l)) l))
-(kept 3 (quote ()))
+(define (sum n) (if (%lt 0 n) (%add (%shl n 48) (sum (%sub n 1))) 0))
+(%cons (sum 3) (quote ()))
