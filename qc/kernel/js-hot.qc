@@ -35,9 +35,10 @@
            (if (%null? heat) ((fn-shell kind home params body expr? name sc) (quote ()))
                (deferred (wrapped? kind sc) (fn () (hot-cfn heat types kind home params body expr? name sc text)))))
           (else ((fn-shell kind home params body expr? name sc) (quote ())))))))
+(define (fn-asked heat met text types kind home name sc) (-> (Heat (seq SiteNote) sym Types sym sym (or sym nil) Scope) Asked) (fn (a b c) (fn-unit (met-within heat (own-node text (eval-goal sc types) FN-WAYS) met) kind home name sc)))
 (define (hot-cfn heat types kind home params body expr? name sc text) (-> (Heat Types sym sym (seq Tree) Tree Truth (or sym nil) Scope sym) Routine)
   (let* ((was (sites-put heat (quote ()))) (shell (fn-shell kind home params body expr? name sc)) (cold (shell (quote ()))) (met (sites-put heat was)))
-    (shell (called heat cold (fn (a b c) (fn-unit (met-within heat (own-node text (eval-goal sc types) FN-WAYS) met) kind home name sc)) (%byte-len text)))))
+    (shell (called heat cold (fn-asked heat met text types kind home name sc) (%byte-len text)))))
 (data (Later state) (Later (made (or nil Routine)) (make (-> () Routine))))
 (data (FirstRun state) (FirstRun (run (or nil JSFn))))
 (define (deferred kept make) (-> (Truth (-> () Routine)) Routine)
@@ -79,13 +80,14 @@
 (define (js-unit sc kind home params body expr? name) (-> (Scope sym sym (seq Tree) Tree Truth (or sym nil)) (-> (Routine) Routine))
   (let* ((made ((fn-shell kind home params body expr? name (compiled-sc sc)) (quote ()))) (mk (if (if (ctor-home? home) #t (wrapped? kind sc)) made (settling made)))) (fn (cold) mk)))
 (define (other-loop heat cold unit size) (-> (Heat Turn Looked int) Turn) cold)
+(define (loop-asked heat met text types sc) (-> (Heat (seq SiteNote) sym Types Scope) Looked) (fn (env) (loop-unit (met-within heat (own-node text (eval-goal sc types) LOOP-WAYS) met) sc)))
 (define (loop-hot s sc labels go) (-> (Tree Scope (seq sym) (-> (Env (or nil Spot)) Completion)) Turn)
   (let ((hot (heated sc)) (text (node-text s)) (plain (fn (env) (go env (quote ())))))
     (if (if (%null? hot) #t (if (pair? labels) #t (%null? text))) plain
         (match hot
           ((Heated heat types)
            (if (if (%null? heat) #t (tree-any? pause-node? (list1 s))) plain
-               (let ((met (sites-in heat))) (spun heat (spot-new heat (fn (env) (loop-unit (met-within heat (own-node text (eval-goal sc types) LOOP-WAYS) met) sc)) (%byte-len text)) plain go))))
+               (let ((met (sites-in heat))) (spun heat (spot-new heat (loop-asked heat met text types sc) (%byte-len text)) plain go))))
           (else plain)))))
 (define (pause-node? n) (if (tree-node? n) (case (tag n) ((Yield Await ForOf) #t) (else #f)) #f))
 (define (loop-unit t sc) (-> ((or Tree nil) Scope) (seq any))
