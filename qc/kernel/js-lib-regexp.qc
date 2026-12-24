@@ -215,7 +215,7 @@
       (if (%eq? (%load rx 1) (rx-proto (cur-realm)))
           (match (rx-cell (cur-realm))
             ((LegCell _ _ gs sh)
-             (if (same? (%load rx T-SHAPE) sh)
+             (if (same? sh (%load rx T-SHAPE))
                  (if (int? (js-get-at LAST-SITE rx (quote lastIndex))) (if (%eq (rx-has (rxd-bits (rx-data rx)) (%or RXF-Y RXF-D)) 0) (words-held? gs) #f) #f) #f)))
           #f)
       #f))
