@@ -24,7 +24,15 @@
   (let ((o (%load g SEEN-OBJ))) (if (same? (%load o T-SHAPE) (%load g SEEN-SHAPE)) (%eq? (%load (%load o T-SLOTS) (%load g SEEN-SLOT)) (%load g SEEN-RAW)) (prop-again? g o (%load g SEEN-KEY)))))
 (define (prop-again? g o k) (-> (PropSeen JSObject JSKey) Truth)
   (begin (quote apart) (let ((e (find o k))) (if (if (%null? e) #f (%eq? (guard-word e) (%load g SEEN-WORD))) (seen-place g o k) #f))))
-(define (words-held? gs) (-> ((seq PropSeen)) Truth) (if (%null? gs) #t (if (prop-held? (%car gs)) (words-held? (%cdr gs)) #f)))
+(define (words-held? gs) (-> ((seq PropSeen)) Truth)
+  (if (%null? gs) #t
+      (let* ((g (%car gs)) (o (%load g SEEN-OBJ))) (if (prop-held? g) (beside-held? (%cdr gs) o (%load o T-SHAPE) (%load o T-SLOTS)) #f))))
+(define (beside-held? gs o sh slots)
+  (if (%null? gs) #t
+      (let ((g (%car gs)))
+        (if (if (%eq? (%load g SEEN-OBJ) o) (same? (%load g SEEN-SHAPE) sh) #f)
+            (if (%eq? (%load slots (%load g SEEN-SLOT)) (%load g SEEN-RAW)) (beside-held? (%cdr gs) o sh slots) (words-held? gs))
+            (words-held? gs)))))
 (define (layout-seen o) (-> (JSObject) LayoutSeen)
   (let ((d (dict-of o))) (if (%null? d) (LayoutSeen o (%load o 1) (%load o T-SHAPE) d 0) (LayoutSeen o (%load o 1) (%load o T-SHAPE) (%load d DICT-KEYS) (%load d DICT-USED)))))
 (define (layouts-held? ls) (-> ((seq LayoutSeen)) Truth)
