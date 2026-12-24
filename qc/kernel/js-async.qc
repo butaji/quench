@@ -248,7 +248,7 @@
   (match rec ((IterRec it next _ _)
     (cond ((%eq? mode NEXT) (need-obj (js-call next it args)))
           ((%eq? mode THROW)
-           (let ((m (js-get-at THROW-SITE it (quote throw))))
+           (let ((m (js-get it (quote throw))))
              (if (nullish? m) (begin (iter-close rec #f) (throw-type (quote iterator-protocol)))
                  (need-obj (js-call m it args)))))
           (else
@@ -331,7 +331,7 @@
      (let* ((mode (%car m)) (x (%cdr m)))
        (cond ((%eq? mode NEXT) (ag-yresult rec (await-value (js-call next it (list1 x))) #f))
              ((%eq? mode THROW)
-              (let ((t (js-get-at THROW-SITE it (quote throw))))
+              (let ((t (js-get it (quote throw))))
                 (if (nullish? t) (begin (iter-close rec #t) (throw-type (quote iterator-protocol)))
                     (ag-yresult rec (await-value (js-call t it (list1 x))) #f))))
              (else
