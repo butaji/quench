@@ -4,7 +4,7 @@
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
         ((if (%eq? (%car t) (quote let)) (pair? (lone-let t)) #f) (let ((b (%car (cadr t)))) (once-let m (%car b) (once-words m (cadr b)) (caddr t))))
         (else (once-read m (map-term (fn (x) x) (fn (x) (once-words m x)) t)))))
-(define (once-key b i) (%symcat b (%symcat " " (%sys-text (slot-key i)))))
+(define (once-key b i) (%symcat b (%symcat " " (%sys-text i))))
 (define (once-read m t)
   (let ((l (load-in t))) (if (pair? l) (let ((b (cadr l))) (if (if (sym? b) (once-marked? (%cdr (%cdr (%cdr l)))) #f) (names-or m (once-key b (caddr l)) t) t)) t)))
 (define (once-marked? more) (if (pair? more) (equal? (%car more) `(quote ,ONCE)) #f))

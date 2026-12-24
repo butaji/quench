@@ -10,9 +10,10 @@
     (if (%null? now) ends
         (let ((more (fold (fn (r m) (names-put m (%car r) ENDS)) ends now)))
           (ends-more (keep (fn (r) (not (pair? (names-get more (%car r))))) rows) more)))))
+(define (ends-start own f) (begin (quote apart) (list (quote ()) own (quote ()) (quote ()) (quote ()) f)))
 (define (ends-row d)
   (let* ((f (%car d)) (ps (cadr (cadr d))) (own (%car (fold (fn (p s) (%cons (names-put (%car s) p (%cdr s)) (%add (%cdr s) 1))) (%cons (quote ()) 0) ps))))
-    (let ((c (ends-in (list (quote ()) own (quote ()) (quote ()) (quote ()) f) (caddr (cadr d)) (%cons (quote ()) (range 0 (%mul 2 (len ps)))))))
+    (let ((c (ends-in (ends-start own f) (caddr (cadr d)) (%cons (quote ()) (range 0 (%mul 2 (len ps)))))))
       (if (any? (fn (g) (%eq? g (quote %))) (%car c)) (quote ()) (list1 (%cons f (%car c)))))))
 (define (ends-in p t c)
   (cond ((not (pair? t)) c) ((%eq? (%car t) (quote quote)) c)

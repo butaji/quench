@@ -23,5 +23,8 @@
         (concat-map (fn (x) (let ((f (text-or-empty x))) (if (ends? ".qc" f) (list f) (group-files rows f)))) (kids-from (%car own) 1)))))
 (define (HEAP-ROOM) 268435456)
 (define (JOB-MS) 60000)
+(define (driver-key root) (-> (str) int)
+  (fold (fn (f h) (%rem (+ (* h 31) (%hash (text-or-empty (%sys-read (cat (list root "/" (%sys-text f))))))) 140737488355327)) 7
+        (kids-from (kid (one-in (%sys-read (cat (list root "/qc/files.qc")))) 0) 1)))
 (define (text-in d i) (%sys-text (kid d i)))
 (define (leaves t) (-> (data) int) (if (%eq? (%kind t) (quote list)) (+ (leaves (%car t)) (leaves (%cdr t))) 1))
