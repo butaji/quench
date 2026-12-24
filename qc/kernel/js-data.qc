@@ -31,7 +31,7 @@
 (data (Getset (made getset)) (Getset (get (or JSObject nil)) (set (or JSObject nil))))
 (data FieldInit (FieldInit (run (-> (JSValue) int)) (start (or Start nil))))
 (data (Slots (made slots-room slots-of NO-SLOTS two-slots slots-list)) (Slots (rest items JSValue)))
-(data (Dense (made mkarray-in mkarray-of dense-grown array-proto NO-DENSE ary-holes)) (Dense (rest items JSValue)))
+(data (Dense (made mkarray-in mkarray-of mkarray1 dense2 dense3 dense-grown array-proto NO-DENSE ary-holes)) (Dense (rest items JSValue)))
 (data (Margs (made margs-vec)) (Margs (env Env) (rest slots int)))
 (data RawArgs (RawArgs (count int args-count) (values (seq JSValue)) (self (or SelfCell nil)) (env Env) (slots (seq int))))
 (data (Cell (made box)) (Cell (value (or JSValue nil))))
