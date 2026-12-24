@@ -1,6 +1,7 @@
 (sig HOT-UNITS (-> () sym))
 (define (HOT-UNITS) (quote qc/qx/check/hot/hot-units.js))
-(define (interpreted rounds) (-> (str) (seq (or sym int))) (app (list "valgrind" "--tool=callgrind" "--callgrind-out-file=/dev/null") (app (tested-run (quote lua)) (list "--no-jit" "qc/qx/check/hot/interpret.lua" rounds))))
+(define (in-this-tree f) (-> (sym) sym) (%slice f (%sub (%byte-len (qx)) (%byte-len "target/release/qx")) (%byte-len f)))
+(define (interpreted rounds) (-> (str) (seq (or sym int))) (app (list "valgrind" "--tool=callgrind" "--callgrind-out-file=/dev/null") (app (map in-this-tree (tested-run (quote lua))) (list "--no-jit" "qc/qx/check/hot/interpret.lua" rounds))))
 (define (rounds-cost short long) (-> (Ran Ran) int)
   (if (if (passes? "ok" (outcome short)) (passes? "ok" (outcome long)) #f) (%sub (number-after "Collected :" (err-of long)) (number-after "Collected :" (err-of short))) -1))
 (sig hot-units-laws (-> () (seq Law)))
