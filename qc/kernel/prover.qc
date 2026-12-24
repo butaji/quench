@@ -179,7 +179,7 @@
   (cond ((%eq? n (quote any)) #t) ((%eq? n (quote near-whole)) (whole-facts? f 0))
         ((pair? n) (case (%car n)
           ((or) (whole-facts? f M-MINUS)) ((pow2) (power-within? f 0)) ((mask) (power-within? f 1)) ((pow2-float) (float-power? f)) ((but) (if (%eq (facts-kinds f) KD-INT) (not (allows? f (kid n 1))) #f))
-          ((span) (ints-inside? f (facts-high (form-facts (kid n 1) of)) (facts-low (form-facts (kid n 2) of)))) ((below) (ints-inside? f 0 (facts-low (form-facts (kid n 1) of)))) (else #f)))
+          ((least) (if (%eq (facts-kinds f) KD-INT) (%le (facts-low (value-facts (kid n 1))) (facts-low f)) #f)) ((span) (ints-inside? f (facts-high (form-facts (kid n 1) of)) (facts-low (form-facts (kid n 2) of)))) ((below) (ints-inside? f 0 (facts-low (form-facts (kid n 1) of)))) (else #f)))
         (else (if (pair? (facts-one f)) (facts-same? f (value-facts n)) #f))))
 (define (ints-inside? f low end) (-> (FactSet int int) truth) (if (%eq (facts-kinds f) KD-INT) (if (%le low (facts-low f)) (%lt (facts-high f) end) #f) #f))
 (define (form-facts e of) (-> (data (-> (sym) FactSet)) FactSet)
