@@ -6,8 +6,6 @@ pub const PAGE: usize = 1 << 14;
 pub const PAGE: usize = 1 << 12;
 const FUNC_ALIGN: usize = 16;
 
-pub type FuncId = u32;
-
 /// A stub jumps to the host address in its last eight bytes. Code reaches the host through the stubs its unit starts with, so an image has its host addresses in one page.
 pub const STUB: usize = 16;
 #[cfg(target_arch = "x86_64")]
@@ -73,13 +71,6 @@ pub fn writing<T>(f: impl FnOnce() -> T) -> T {
 }
 
 impl Arena {
-    pub fn fixed(base: usize, capacity: usize, reserved: usize) -> io::Result<Arena> {
-        // Linux images are sealed after relocation; other systems keep their JIT mapping rules.
-        let exec = if cfg!(target_os = "linux") { 0 } else { libc::PROT_EXEC };
-        map(base, capacity, libc::PROT_READ | libc::PROT_WRITE | exec, libc::MAP_PRIVATE | fixed_flag() | JIT, None, 0)?;
-        Ok(Arena { base, cur: base + reserved, end: base + capacity })
-    }
-
     /// Maps `len` bytes of `file` at `offset` as the whole arena. The mapping is private and copy-on-write, so pages that are only read stay clean file pages.
     pub fn file(base: usize, file: &std::fs::File, offset: u64, len: usize) -> io::Result<Arena> {
         let len = len.next_multiple_of(PAGE);
@@ -106,11 +97,7 @@ impl Arena {
         Ok(at)
     }
 
-    pub fn used(&self) -> usize {
-        self.cur - self.base
-    }
-
-    pub fn alloc(&mut self, size: usize) -> io::Result<usize> {
+    fn alloc(&mut self, size: usize) -> io::Result<usize> {
         let addr = self.cur.next_multiple_of(FUNC_ALIGN);
         if addr + size > self.end {
             return Err(io::Error::other("the image region is full"));

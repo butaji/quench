@@ -1,5 +1,4 @@
-use crate::qs::R;
-use crate::qs::code::{self, Arena};
+use super::code::{self, Arena};
 
 /// A code image starts with the offsets of its entries (main and apply1), then its stubs, then its functions.
 pub const ENTRIES: usize = 2;
@@ -13,9 +12,9 @@ impl Executable {
 }
 
 /// # Safety
-/// `arena` must own a writable, trusted code image produced by `emit` with as many `hosts`, and no thread may
+/// `arena` must own a writable, trusted code image that the lowerer printed with as many `hosts`, and no thread may
 /// execute the code before this returns.
-pub unsafe fn start(arena: Arena, hosts: impl Iterator<Item = usize>) -> R<Executable> {
+pub unsafe fn start(arena: Arena, hosts: impl Iterator<Item = usize>) -> Result<Executable, String> {
     let base = arena.base();
     let entries = std::array::from_fn(|i| base + unsafe { ((base + 4 * i) as *const u32).read_unaligned() } as usize);
     code::write_stubs(base + STUBS_AT, hosts);

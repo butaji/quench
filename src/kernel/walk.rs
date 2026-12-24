@@ -1,8 +1,8 @@
 use std::cell::{Cell, RefCell};
 
 use super::mem::{self, CLO_CAPS, CLO_CODE, Fault, K_CLO, K_PAIR, K_STR, Mem, PAIR_CAR, PAIR_CDR, S_ALLOCATED, S_IN_REFILL, S_REFILL, S_REGS_TOP, TAG_CONST, TAG_MIN, TAG_SHIFT, W};
-use crate::qs::code::Arena;
-use crate::qs::ir::{Block, Conv, EQ, Edge, Func, Ins, NO, Op, UGE, ULT, V};
+use super::code::Arena;
+use super::emit::{Block, EQ, Func, Ins, NO, Op, UGE, ULT, V, print};
 use super::ops::OPS;
 use super::{items_to, name, show};
 
@@ -159,28 +159,23 @@ extern "C" fn first(f: W) -> usize {
     let (p, m) = ctx();
     let cell = mem::get(f, CLO_CODE).payload() as usize;
     let k = (cell - p.entries.as_ptr() as usize) / size_of::<usize>();
-    let at = place(&mut p.arena.borrow_mut(), Print::func(&p.codes[k], m), m).unwrap_or_else(|e| panic!("walk: {e}"));
+    let at = print(&Print::func(&p.codes[k], m), &mut p.arena.borrow_mut()).unwrap_or_else(|e| panic!("walk: {e}"));
     p.entries[k].set(at);
     at
-}
-
-fn place(arena: &mut Arena, f: Func, m: &Mem) -> Result<usize, String> {
-    let code = crate::qs::compile(vec![(f, vec!["f".into()])], m.state_addr() as i64, false)?.pop().ok_or("no code")?;
-    arena.put(&code.bytes).map_err(|e| e.to_string())
 }
 
 /// Prints a function of (FRAME, OPERANDS). Its frame is on the roots: its operands, the names it binds, and what waits for the rest of a form.
 struct Print<'m> { f: Func, at: usize, slots: usize, mem: &'m Mem }
 
 impl Print<'_> {
-    fn new(params: i64, conv: Conv, slots: usize, mem: &Mem) -> Print<'_> {
-        let mut p = Print { f: Func::new(conv), at: 0, slots, mem };
+    fn new(params: usize, slots: usize, mem: &Mem) -> Print<'_> {
+        let mut p = Print { f: Func::default(), at: 0, slots, mem };
         p.block();
-        for k in 0..params { let v = p.f.make(Ins::new(Op::Param, NO, NO, k)); p.f.blocks[0].params.push(v) }
+        for _ in 0..params { let v = p.make(Op::Param, NO, NO, 0); p.f.params.push(v) }
         p
     }
     fn func(c: &Code, mem: &Mem) -> Func {
-        let mut p = Print::new(2, Conv::Tail, c.slots, mem);
+        let mut p = Print::new(2, c.slots, mem);
         let (fail, n, ok, bad) = (p.block(), p.k(c.params as i64), p.block(), p.block());
         p.test(EQ, 1, n, ok, bad);
         p.cold(bad);
@@ -195,25 +190,26 @@ impl Print<'_> {
         p.act(Op::Ret, e);
         p.f
     }
-    fn ins(&mut self, i: Ins) -> V { let v = self.f.make(i); self.f.blocks[self.at].body.push(v); v }
-    fn act(&mut self, op: Op, a: V) -> V { self.ins(Ins::new(op, a, NO, 0)) }
-    fn v(&mut self, op: Op, a: V, b: V) -> V { self.ins(Ins::new(op, a, b, 0)) }
-    fn cmp(&mut self, cc: u8, a: V, b: V) -> V { self.ins(Ins { cc, ..Ins::new(Op::Icmp, a, b, 0) }) }
-    fn k(&mut self, k: i64) -> V { self.ins(Ins::new(Op::Const, NO, NO, k)) }
+    fn make(&mut self, op: Op, a: V, b: V, imm: i64) -> V { self.f.ins.push(Ins { op, a, b, cc: 0, imm, args: Vec::new() }); self.f.ins.len() as V - 1 }
+    fn ins(&mut self, op: Op, a: V, b: V, imm: i64) -> V { let v = self.make(op, a, b, imm); self.f.blocks[self.at].body.push(v); v }
+    fn act(&mut self, op: Op, a: V) -> V { self.ins(op, a, NO, 0) }
+    fn v(&mut self, op: Op, a: V, b: V) -> V { self.ins(op, a, b, 0) }
+    fn shift(&mut self, op: Op, a: V, by: u32) -> V { self.ins(op, a, NO, by as i64) }
+    fn cmp(&mut self, cc: u8, a: V, b: V) -> V { let v = self.v(Op::Icmp, a, b); self.f.ins[v as usize].cc = cc; v }
+    fn k(&mut self, k: i64) -> V { self.ins(Op::Const, NO, NO, k) }
     fn w(&mut self, w: W) -> V { self.k(w.0 as i64) }
     /// Word K of the block at A.
-    fn load(&mut self, a: V, k: i64) -> V { self.ins(Ins::new(Op::Load, a, NO, 8 * k)) }
-    fn kind(&mut self, a: V) -> V { self.ins(Ins { size: 1, ..Ins::new(Op::Load, a, NO, 0) }) }
-    fn store(&mut self, a: V, k: i64, c: V) { self.ins(Ins { c, ..Ins::new(Op::Store, a, NO, 8 * k) }); }
+    fn load(&mut self, a: V, k: i64) -> V { self.ins(Op::Load, a, NO, 8 * k) }
+    fn kind(&mut self, a: V) -> V { self.act(Op::Kind, a) }
+    fn store(&mut self, a: V, k: i64, c: V) { self.ins(Op::Store, a, c, 8 * k); }
     fn block(&mut self) -> usize { self.f.blocks.push(Block::default()); self.f.blocks.len() - 1 }
     fn start(&mut self, b: usize) { self.at = b }
     fn cold(&mut self, b: usize) { self.at = b; self.f.blocks[b].cold = true }
     /// Block B with one parameter.
-    fn join(&mut self, b: usize) -> V { self.at = b; let v = self.f.make(Ins::new(Op::Param, NO, NO, 0)); self.f.blocks[b].params.push(v); v }
+    fn join(&mut self, b: usize) -> V { self.at = b; let v = self.make(Op::Param, NO, NO, 0); self.f.blocks[b].param = Some(v); v }
     fn put(&mut self, slot: usize, v: V) { self.store(0, slot as i64, v) }
-    fn edge(&mut self, to: usize, xs: &[V]) { let args = self.f.list(xs); self.f.blocks[self.at].succ.push(Edge { to: to as u32, args }) }
-    fn jump(&mut self, to: usize, xs: &[V]) { self.act(Op::Jump, NO); self.edge(to, xs) }
-    fn test(&mut self, cc: u8, a: V, b: V, yes: usize, no: usize) { let t = self.cmp(cc, a, b); self.act(Op::Brif, t); self.edge(yes, &[]); self.edge(no, &[]) }
+    fn jump(&mut self, to: usize, x: Option<V>) { self.act(Op::Jump, NO); self.f.blocks[self.at].to.push((to, x)) }
+    fn test(&mut self, cc: u8, a: V, b: V, yes: usize, no: usize) { let t = self.cmp(cc, a, b); self.act(Op::Brif, t); self.f.blocks[self.at].to.extend([(yes, None), (no, None)]) }
 
     /// Tells the collector that the first N slots of the frame are in use.
     fn root(&mut self, n: usize) {
@@ -221,8 +217,8 @@ impl Print<'_> {
         let (t, st) = (self.v(Op::Add, 0, up), self.k(self.mem.state_addr() as i64));
         self.store(st, S_REGS_TOP as i64, t);
     }
-    fn call(&mut self, f: usize, xs: &[V]) -> V { let f = self.k(f as i64); self.enter(Op::CallInd, Conv::Host, f, xs) }
-    fn enter(&mut self, op: Op, conv: Conv, a: V, xs: &[V]) -> V { let args = self.f.list(xs); self.ins(Ins { conv, args, ..Ins::new(op, a, NO, 0) }) }
+    fn call(&mut self, f: usize, xs: &[V]) -> V { let f = self.k(f as i64); self.enter(Op::Call, f, xs) }
+    fn enter(&mut self, op: Op, a: V, xs: &[V]) -> V { let v = self.act(op, a); self.f.ins[v as usize].args = xs.to_vec(); v }
     /// The value V of a call, unless it is a fault: the function ends with that.
     fn sound(&mut self, v: V) -> V {
         let (bad, on) = (self.w(FAULT), self.block());
@@ -263,7 +259,7 @@ impl Print<'_> {
                 let (yes, no, join) = (self.block(), self.block(), self.block());
                 self.branch(&b[0], d, yes, no);
                 let mut joined = false;
-                for (at, e) in [(yes, &b[1]), (no, &b[2])] { self.start(at); if let Some(v) = self.eval(e, d, tail) { self.jump(join, &[v]); joined = true } }
+                for (at, e) in [(yes, &b[1]), (no, &b[2])] { self.start(at); if let Some(v) = self.eval(e, d, tail) { self.jump(join, Some(v)); joined = true } }
                 joined.then(|| self.join(join))
             }
             N::Let(first, inits, patches, body) => {
@@ -299,12 +295,12 @@ impl Print<'_> {
                 if tail {
                     let vs: Vec<V> = (0..=n).map(|j| self.load(0, (at + j) as i64)).collect();
                     for (j, v) in vs.into_iter().enumerate() { self.store(0, j as i64 - 1, v) }
-                    self.enter(Op::Tail, Conv::Tail, code, &[0, count]);
+                    self.enter(Op::Tail, code, &[0, count]);
                     return None
                 }
                 let up = self.k(8 * (at as i64 + 1));
                 let frame = self.v(Op::Add, 0, up);
-                let r = self.enter(Op::CallInd, Conv::Tail, code, &[frame, count]);
+                let r = self.enter(Op::Call, code, &[frame, count]);
                 Some(self.sound(r))
             }
         }
@@ -322,10 +318,10 @@ impl Print<'_> {
             for (at, e) in [(a, &b[1]), (o, &b[2])] { self.start(at); self.branch(e, d, yes, no) }
             return
         }
-        if let N::K(w) = c { return self.jump(if w.truthy() { yes } else { no }, &[]) }
+        if let N::K(w) = c { return self.jump(if w.truthy() { yes } else { no }, None) }
         let v = self.value(c, d);
         for falsy in [W::ZERO, W::FALSE] { let (k, on) = (self.w(falsy), self.block()); self.test(EQ, v, k, no, on); self.start(on) }
-        self.jump(yes, &[]);
+        self.jump(yes, None);
     }
 
     /// The operation I: what is usual in place, the rest in `op`.
@@ -348,7 +344,7 @@ impl Print<'_> {
     fn op_of(&mut self, i: usize, xs: Vec<V>, at: usize) -> V {
         let (slow, join) = (self.block(), self.block());
         let quick = self.quick(OPS[i].0, &xs, slow);
-        if let Some(v) = quick { self.jump(join, &[v]) } else { self.jump(slow, &[]) }
+        if let Some(v) = quick { self.jump(join, Some(v)) } else { self.jump(slow, None) }
         if quick.is_some() { self.cold(slow) } else { self.start(slow) }
         for (j, &x) in xs.iter().enumerate() { self.put(at + j, x) }
         self.root(at + xs.len());
@@ -356,16 +352,16 @@ impl Print<'_> {
         let (i, args, n) = (self.k(i as i64), self.v(Op::Add, 0, up), self.k(xs.len() as i64));
         let r = self.call(op as *const () as usize, &[i, args, n]);
         self.sound(r);
-        self.jump(join, &[r]);
+        self.jump(join, Some(r));
         self.join(join)
     }
-    fn truth(&mut self, cc: u8, a: V, b: V) -> V { let (t, int) = (self.cmp(cc, a, b), self.k(INT)); let t = self.act(Op::Same, t); self.v(Op::Or, t, int) }
+    fn truth(&mut self, cc: u8, a: V, b: V) -> V { let (t, int) = (self.cmp(cc, a, b), self.k(INT)); self.v(Op::Or, t, int) }
     fn need(&mut self, cc: u8, a: V, b: V, slow: usize) { let on = self.block(); self.test(cc, a, b, on, slow); self.start(on) }
     fn quick(&mut self, name: &str, xs: &[V], slow: usize) -> Option<V> {
         let ints = |p: &mut Self| {
-            let (both, int, by) = (p.v(Op::And, xs[0], xs[1]), p.k(INT), p.k(64 - TAG_SHIFT as i64));
+            let (both, int) = (p.v(Op::And, xs[0], xs[1]), p.k(INT));
             p.need(UGE, both, int, slow);
-            [xs[0], xs[1]].map(|x| p.v(Op::Shl, x, by))
+            [xs[0], xs[1]].map(|x| p.shift(Op::Shl, x, 64 - TAG_SHIFT))
         };
         match name {
             "%car" | "%cdr" => {
@@ -385,26 +381,26 @@ impl Print<'_> {
                 let up = self.v(Op::Sub, xs[0], raise);
                 self.need(UGE, up, floats, slow);
                 let one = self.w(W::bool(true));
-                self.jump(end, &[one]);
+                self.jump(end, Some(one));
                 self.start(not);
-                let (by, tag, zero) = (self.k(TAG_SHIFT as i64), self.k(TAG_CONST as i64), self.w(W::ZERO));
-                let [a, b] = [xs[0], xs[1]].map(|x| self.v(Op::Shr, x, by));
+                let (tag, zero) = (self.k(TAG_CONST as i64), self.w(W::ZERO));
+                let [a, b] = [xs[0], xs[1]].map(|x| self.shift(Op::Shr, x, TAG_SHIFT));
                 let (other, last) = (self.block(), self.block());
                 self.test(EQ, a, tag, other, last);
                 self.start(last);
                 self.test(EQ, b, tag, other, slow);
                 self.start(other);
-                self.jump(end, &[zero]);
+                self.jump(end, Some(zero));
                 Some(self.join(end))
             }
             "%lt" | "%le" | "%eq" => { let [a, b] = ints(self); Some(self.truth(match name { "%lt" => 12, "%le" => 14, _ => EQ }, a, b)) }
             "%add" | "%sub" => {
                 let ys = ints(self);
-                let (by, int) = (self.k(64 - TAG_SHIFT as i64), self.k(INT));
-                let [a, b] = ys.map(|y| self.v(Op::Sar, y, by));
+                let (by, int) = (64 - TAG_SHIFT, self.k(INT));
+                let [a, b] = ys.map(|y| self.shift(Op::Sar, y, by));
                 let r = self.v(if name == "%add" { Op::Add } else { Op::Sub }, a, b);
-                let cut = self.v(Op::Shl, r, by);
-                let cut = self.v(Op::Sar, cut, by);
+                let cut = self.shift(Op::Shl, r, by);
+                let cut = self.shift(Op::Sar, cut, by);
                 self.need(EQ, cut, r, slow);
                 Some(self.v(Op::Or, r, int))
             }
@@ -415,13 +411,13 @@ impl Print<'_> {
 
 /// How the host enters code, and how code asks for the code of a function it calls first.
 fn doors(mem: &Mem) -> [Func; 2] {
-    let mut enter = Print::new(3, Conv::Host, 0, mem);
-    let r = enter.enter(Op::CallInd, Conv::Tail, 0, &[1, 2]);
+    let mut enter = Print::new(3, 0, mem);
+    let r = enter.enter(Op::Call, 0, &[1, 2]);
     enter.act(Op::Ret, r);
-    let mut lazy = Print::new(2, Conv::Tail, 0, mem);
+    let mut lazy = Print::new(2, 0, mem);
     let f = lazy.load(0, -1);
     let code = lazy.call(first as *const () as usize, &[f]);
-    lazy.enter(Op::Tail, Conv::Tail, code, &[0, 1]);
+    lazy.enter(Op::Tail, code, &[0, 1]);
     [enter.f, lazy.f]
 }
 
@@ -430,7 +426,7 @@ pub fn run(form: W, mem: Mem, say: fn(W) -> String) -> Result<String, String> {
     let N::Fn(k, _) = c.func(&[form_param(&mem)], form)? else { unreachable!("a program is a function") };
     let codes = c.codes;
     let mut arena = Arena::anywhere(1 << 26).map_err(|e| e.to_string())?;
-    let [enter, lazy] = doors(&mem).map(|f| place(&mut arena, f, &mem));
+    let [enter, lazy] = doors(&mem).map(|f| print(&f, &mut arena));
     let (enter, lazy) = (enter?, lazy?);
     let p = Prog { entries: codes.iter().map(|_| Cell::new(lazy)).collect(), codes, arena: RefCell::new(arena), enter };
     let saved = (CTX.replace((&p, &mem)), super::native::bind(&mem, apply1 as *const () as usize));

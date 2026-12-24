@@ -4,7 +4,7 @@ use std::cell::Cell;
 use super::image::Span;
 use super::mem::{layout, Fault, Mem, W};
 use super::{items, show, write};
-use crate::qs::code;
+use super::{code, start};
 
 thread_local! {
     static MEM: Cell<*const Mem> = const { Cell::new(std::ptr::null()) };
@@ -192,7 +192,7 @@ const STATICS_AFTER: u64 = 0x0800_0000_0000;
 const MAGIC: &[u8; 8] = b"QKNATIV7";
 /// Header bytes: magic, then table, code length, static length, ops fingerprint, code address, static address, runtime key, heap length, line marks length, and the function to start with, 0 for the main entry, or the length of an answer of `emit`.
 const HEAD: usize = 88;
-const PAGE: usize = crate::qs::code::PAGE;
+const PAGE: usize = code::PAGE;
 
 /// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address, for code at CODE.
 fn place(m: &Mem, low: &Lowered, code: u64) -> Result<(), String> {
@@ -399,7 +399,7 @@ fn head(span: &Span) -> Option<[u64; HEAD / 8]> {
 }
 
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
-fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::qs::image::Executable, String> {
+fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<start::Executable, String> {
     let head = head(span).ok_or("not a native image")?;
     let word = |i: usize| head[i];
     let (table, code_len, statics_len) = (word(1), word(2), word(3));
@@ -428,11 +428,11 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::qs::image::Ex
         START.set(word(10));
         code_from(m, word(5) + code_len);
     } else {
-        crate::qs::code::map_file(word(6) as usize, &span.file, span.at + st_at as u64, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
+        code::map_file(word(6) as usize, &span.file, span.at + st_at as u64, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         code_from(mem(), word(5) + code_len);
         mem().static_from((word(6) + statics_len).next_multiple_of(PAGE as u64));
     }
-    unsafe { crate::qs::image::start(arena, SHIMS.into_iter().map(|s| s.1 as usize)) }
+    unsafe { start::start(arena, SHIMS.into_iter().map(|s| s.1 as usize)) }
 }
 
 #[inline(never)]

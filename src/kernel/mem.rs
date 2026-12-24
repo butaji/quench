@@ -196,8 +196,8 @@ impl Mem {
     pub fn map_made(&self, file: &std::fs::File, mut at: u64, lens: [usize; 3]) -> Result<(), String> {
         let end = self.st(S_HEAP_HI);
         for ((to, _), len) in self.made().into_iter().zip(lens) {
-            crate::qs::code::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())?;
-            at += len.next_multiple_of(crate::qs::code::PAGE) as u64;
+            super::code::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())?;
+            at += len.next_multiple_of(super::code::PAGE) as u64;
         }
         self.set_st(S_HEAP_HI, end);
         // The log of changed old objects is not in the file, so the first collection visits everything.

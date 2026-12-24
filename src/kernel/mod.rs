@@ -1,5 +1,8 @@
 
-pub(crate) mod mem;
+mod code;
+mod emit;
+mod mem;
+mod start;
 pub mod native;
 mod ops;
 mod read;
