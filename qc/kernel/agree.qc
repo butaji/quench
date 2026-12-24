@@ -387,7 +387,7 @@
 (define SIZE-MOST 200000)
 (define (term-size t) (if (pair? t) (%add (term-size (%car t)) (term-size (%cdr t))) 1))
 (define (ag-gave-up? why) (-> (sym) truth) (case why ((too-long opened-too-often many-shapes kind-of-a-word) #t) (else #f)))
-(define (ag-say what why) (-> (sym sym) int) (begin (%sys-out 2 (%symcat (quote "mix: ") (%symcat what (%symcat why (%symbytes (quote (10))))))) 0))
+(define (ag-say what why) (-> (sym sym) int) (begin (%sys-out 2 (%symcat (quote "mix: ") (%symcat what (%symcat why "\n")))) 0))
 (define (apart-plain st before after) (-> (sxb any any) (seq sym))
   (if (if (ag-ranged? before after) #t (ag-carried? before after)) (quote ()) (ag-compare st before after)))
 (define (ag-compare st before after) (-> (sxb any any) (seq sym))
