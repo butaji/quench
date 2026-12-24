@@ -119,7 +119,7 @@
 (define (sole-fn ss) (-> ((seq Tree)) (or Tree nil))
   (if (%null? ss) (quote ())
       (if (%null? (%cdr ss)) (if (%eq? (tag (%car ss)) (quote ExprStmt)) (let ((x (kid (%car ss) 1))) (if (%eq? (tag x) (quote FuncExpr)) x (quote ()))) (quote ())) (quote ()))))
-(define (warm-realm-sc m) (-> (sym) Scope) (heated-sc (world-heat (cur-world)) (NoTypes) (realm-sc m)))
+(define (warm-realm-sc m) (-> (sym) Scope) (folding-sc (world-heat (cur-world)) (NoTypes) (realm-sc m)))
 (define (dynamic-fn-of m src) (-> (sym sym) JSValue)
   (let* ((u (parse-script m (tsym-tree (list "(" src ")")) (quote script))) (e (sole-fn (%car u))))
     (if (%null? e)

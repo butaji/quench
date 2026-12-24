@@ -21,6 +21,7 @@
   ((FuncExpr = FuncExpr) (name (or nil Word)) (params (seq Target)) (body (seq Stmt)) (gen int) (async int) (text (or nil sym)) (method int))
   ((Arrow = Arrow) (params (seq Target)) (body (seq Stmt)) (expr int) (async int) (text sym))
   ((Class = Class) (name (or nil Word)) (super (or nil Expr)) (ctor (or nil Expr)) (members (seq MemberDef)) (privs (seq Word)) (text sym))
+  ((Folded = Folded) (names (seq Word)) (writes Expr) (marks (seq Expr)) (callers int))
   ((Typed = Typed) (of Expr) (note int))
   ((Unary = Unary) (op Word) (of Expr))
   ((Update = Update) (op Word) (prefix int) (target Target))
