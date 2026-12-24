@@ -159,7 +159,7 @@
 
 (define (set-local v i) (changes v)
   (let* ((t (at-least (%load v V-LOCALS) i "local")) (e (pop-of v t)))
-    (begin (if (%lt 0 (%and F-EFFECT (ent-flags e))) (settle-effects v) 0) (settle v F-TEMP i)
+    (begin (if (%lt 0 (%and F-EFFECT (ent-flags e))) (settle-effects v) 0) (settle v (if (%lt 0 (%and F-LAZY (ent-flags e))) (%or F-TEMP F-EFFECT) F-TEMP) i)
       (if (home? (ent-expr e) i) 0 (emit v (WSet i (ent-expr e))))
       (if (%eq (%load (%load v V-INITS) i) 0) (begin (%store (%load v V-INITS) i 1) (%store v V-UNDO (%cons i (%load v V-UNDO))) 0) 0)
       t)))

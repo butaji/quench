@@ -3,6 +3,11 @@ const nop = () => {}, PLAIN = /^file:\/\/\/[\w@+~./-]*$/, MODULE = /(?:^|[;}])\s
 /** A CommonJS body as a function; and the test for an unmarked file: it has module syntax and is no CommonJS body. */
 // A path of plain names is its own URL; only another one needs the parser.
 const NAMES = /^(?:\/(?!\.{1,2}(?:\/|$))[\w@+.-]+)+$/, href = (e, f) => NAMES.test(f) ? 'file://' + f : e.require('internal/url').pathToFileURL(f).href;
+// Text that starts with an import declaration is a module and nothing else: no CommonJS body has to be tried first. (`import x = require()` is TypeScript's own.)
+const LEADS = /^(?:#!.*)?(?:\s|\/\/.*|\/\*[^]*?\*\/)*import(?:\s*[{*'"]|\s+(?![\w$]+\s*=)[\w$])/;
+/** Built-in modules whose exports are the same in every run: they are linked in the image. */
+export const FIXED = ['buffer', 'child_process', 'events', 'fs', 'os', 'path', 'stream', 'url', 'util'];
+const fixed = new Map(FIXED.flatMap((m) => [[m, m], ['node:' + m, m]]));
 // What told that a file is no module is its compiled function, so the loader that asks for it next gets that one.
 let made;
 // A relative request is asked of the system directly: the real path of that file, or with one of EXTS after its name. A TypeScript file's request is then found by the rule the type checker uses (no ending, tsconfig's paths); anything else goes to Node's resolver.
@@ -22,6 +27,7 @@ export default {
   const dirs = new Map(), near = (base, spec) => { const f = PLAIN.test(base) && /^[\w@+~./-]+$/.test(spec) && found(e, base.slice(7), spec, []), u = `file://${f}`; if (f && PLAIN.test(u)) return u; };
   // With hooks (module.register starts a thread for them, module.registerHooks fills a list), Node's own loader answers.
   const hooked = () => (e.hooks || R('internal/modules/customization_hooks').loadHooks.length || R('internal/modules/customization_hooks').resolveHooks.length) && R('internal/modules/esm/loader').getOrInitializeCascadedLoader(), said = new Map();
+  let ready, synced = false; // the text of the main module, which is read before it is asked for; whether a program changed what built-in modules export
   e.H.host(e.boot = {
    // import() in a text of node:vm is answered by the callback given with that text.
    imports(base, spec, o) { const at = /^vm:(\d+)\n/.exec(base); if (at) return e.importing(e.origins[at[1]], `${spec}`, { __proto__: null, ...o?.with }, base.slice(at[0].length)); },
@@ -29,13 +35,14 @@ export default {
     if (base === 'node' && process.argv[1]) base = e.where(); // a text given to Function stands in the module that runs it
     if (!/^[a-z]+:/i.test(base)) base = R('internal/url').pathToFileURL(R('path').resolve(base)).href; // [eval] and the like stand in the working directory
     const by = hooked(); if (by && spec !== base) { const { url, format } = by.resolveSync(spec, base); said.set(url, format); return url; }
+    if (fixed.has(spec)) return (synced ? 'builtin:' : 'node:') + fixed.get(spec);
     let dir = dirs.get(base); if (dir === undefined) dirs.set(base, dir = PLAIN.test(base) ? base.slice(0, base.lastIndexOf('/') + 1) : base);
     const key = `${dir}\n${spec}${TYPED.test(base) ? '\n' : ''}`; let u = spec === base ? spec : urls.get(key);
     if (u === undefined) urls.set(key, u = near(base, spec) ?? R('internal/modules/esm/resolve').defaultResolve(spec, { __proto__: null, parentURL: base, conditions: undefined, importAttributes: {} }).url);
     return u;
    },
    load(key) {
-    const [url, type] = key.split('\n'); if (url.startsWith('node:')) return named(R(url.slice(5))); if (texts.has(url)) return texts.get(url);
+    const [url, type] = key.split('\n'); if (ready?.url === url) { const s = ready.src; ready = undefined; return s; } if (url.startsWith('node:')) return named(R(url.slice(5))); if (url.startsWith('builtin:')) return named(R(url.slice(8))); if (texts.has(url)) return texts.get(url);
     const by = hooked(); if (by) { const w = by.loadAndTranslateForRequireInImportedCJS(url, { format: said.get(url), importAttributes: type ? { type } : {} }); if (texts.has(url)) return texts.get(url); w.start(); return w.names; }
     if (url.startsWith('data:')) { const m = /^data:([^,]*?)(;base64)?,(.*)$/s.exec(url), t = m[2] ? atob(m[3]) : decodeURIComponent(m[3]); return m[1] === 'application/json' ? { default: JSON.parse(t) } : t; }
     const f = file(url); if (type === 'json') return { default: JSON.parse(src(f)) };
@@ -44,7 +51,7 @@ export default {
     if (fmt !== 'commonjs' && fmt !== 'json') { const s = src(f); if (fmt?.startsWith('module') || fmt !== 'commonjs-typescript' && isModule(e, s, f)) return s; }
     const x = R('internal/modules/cjs/loader').Module._load(f); const m = named(x); if (x != null && Object.hasOwn(Object(x), '__esModule')) m.__esModule = x.__esModule; return m;
    },
-   meta(m, key) { m.url = key.split('\n')[0]; if (m.url.startsWith('file:')) { m.filename = file(m.url); m.dirname = R('path').dirname(m.filename); } m.resolve = (s) => this.resolve(m.url, `${s}`); },
+   meta(m, key) { m.url = key.split('\n')[0]; if (m.url.startsWith('file:')) { m.filename = file(m.url); m.dirname = R('path').dirname(m.filename); } m.resolve = (s) => { try { return this.resolve(m.url, `${s}`); } catch (x) { if (x.code === 'ERR_MODULE_NOT_FOUND' && x.url) return x.url; throw x; } }; },
   });
   const texts = new Map(), urls = new Map(), kLinked = 2, kEvaluated = 4, kErrored = 5;
   class ModuleWrap {
@@ -54,7 +61,18 @@ export default {
    start() { if (this.status < kEvaluated) try { if (this.run) this.run(); else [this.names, this.wait] = e.H.module(this.url); this.status = kEvaluated; } catch (x) { this.status = kErrored; this.error = x; } if (this.status === kErrored) throw this.error; return this.wait; }
    async evaluate() { await this.start(); } evaluateSync(f, parent) { const p = this.start(); if (p && (e.H.jobs(), e.H.promise(p)[0]) === 'rejected') throw e.H.promise(p)[1]; if (p && e.H.promise(p)[0] === 'pending') { const { ERR_REQUIRE_ASYNC_MODULE: E } = R('internal/errors').codes; throw new E(f, parent); } return this.names; }
   }
-  return { kUninstantiated: 0, kInstantiating: 1, kInstantiated: kLinked, kEvaluating: 3, kEvaluated, kErrored, ModuleWrap, setImportModuleDynamicallyCallback(f) { e.importing = f; }, setInitializeImportMetaObjectCallback: nop, createRequiredModuleFacade: (w) => Object.freeze(Object.assign(Object.create(null), w.names, { __esModule: true })) };
+  // The options that have a say in how the main file is found and loaded, and what each is by itself.
+  const asked = ['--import', '--require', '--experimental-loader', '--entry-url', '--experimental-default-type', '--preserve-symlinks', '--preserve-symlinks-main', '--inspect-brk', '--enable-source-maps', '--experimental-strip-types', '--experimental-transform-types', '--experimental-detect-module'];
+  /** The URL of the file MAIN when it is a module for sure and none of those options was given. Any other main file goes through Node's loaders. */
+  const mainModule = (main) => {
+   if (typeof main !== 'string' || asked.some((k) => { const v = e.options[k]; return Array.isArray(v) ? v.length : v !== e.K.options[k].value; })) return;
+   const f = e.H.find(main, './' + main.slice(main.lastIndexOf('/') + 1), []), end = f && /\.(m?)[jt]s$/.exec(f); if (!end || f.includes('/node_modules/')) return;
+   const type = end[1] ? 'module' : e.binding('modules').getNearestParentPackageJSONType(f); if (type === 'commonjs') return;
+   const b = e.slurp(f, e.page()); if (typeof b === 'number') return;
+   const s = e.dec(b); if (type !== 'module' && !LEADS.test(s)) return;
+   ready = { url: href(e, f), src: s.replace(/^#!.*/, '') }; return ready.url;
+  };
+  return { mainModule, runModule: (url) => e.H.module(url)[1], syncBuiltins() { synced = true; }, kUninstantiated: 0, kInstantiating: 1, kInstantiated: kLinked, kEvaluating: 3, kEvaluated, kErrored, ModuleWrap, setImportModuleDynamicallyCallback(f) { e.importing = f; }, setInitializeImportMetaObjectCallback: nop, createRequiredModuleFacade: (w) => Object.freeze(Object.assign(Object.create(null), w.names, { __esModule: true })) };
  },
  errors:e=>({getErrorSourcePositions:()=>({sourceLine:'',startColumn:0}),noSideEffectsToString:String,triggerUncaughtException(x,p){e.fatal(x,p)},exitCodes:{kNoFailure:0,kGenericUserError:1},setPrepareStackTraceCallback:nop,setGetSourceMapErrorSource:nop,setSourceMapsEnabled:nop,setMaybeCacheGeneratedSourceMap:nop,setEnhanceStackForFatalException:nop}),
  constants:e=>{const fix=o=>{for(const[k,v]of Object.entries(o))typeof v=='object'?fix(v):Object.defineProperty(o,k,{writable:false,configurable:false})},c=e.K.constants;fix(c);return c}, // each constant is fixed; Node's lib adds its own beside them
