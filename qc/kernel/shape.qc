@@ -16,16 +16,18 @@
          (if (if (%eq (%load p 8) h) (%eq? (%load p 1) k) #f) p
              (if (%lt (%load p 2) 0) p (shape-with (%load p 4) k h)))))))
 (shapes-at (fn () (%add (%state) (%shl S-SHAPES 3))))
-(shape-changes (quote ((shape-add s k) (kid-add s) (kid-put t))))
+(shape-changes (quote ((shape-add s k) (shape-grow s k) (shape-named k s) (kid-add s) (kid-put t))))
 (shape-add
  (fn (s k fl)
    (let ((t (kid-find (%load s 5) k (%hash k) fl)))
      (if (%null? t)
-         (if (%lt (%word (shapes-at)) SHAPE-LIMIT)
-             (let ((c (shape-node k (slot-next s) fl (%add 1 (%load s 0)))))
-               (let ((p (%store c 4 s)) (m (kid-add s c)) (n (%poke (shapes-at) (%add 1 (%word (shapes-at)))))) c))
-             (quote ()))
+         (if (%lt (%word (shapes-at)) SHAPE-LIMIT) (shape-grow s k fl) (quote ()))
          t))))
+(shape-named (fn (k s) (let ((t (kid-find (%load s 5) k (%hash k) 0))) (if (%null? t) (shape-grow s k 0) t))))
+(shape-grow
+ (fn (s k fl)
+   (let ((c (shape-node k (slot-next s) fl (%add 1 (%load s 0)))))
+     (let ((p (%store c 4 s)) (m (kid-add s c)) (n (%poke (shapes-at) (%add 1 (%word (shapes-at)))))) c))))
 (kid-find
  (fn (t k h fl)
    (if (%null? t) (quote ())
