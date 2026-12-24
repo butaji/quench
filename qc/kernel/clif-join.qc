@@ -4,7 +4,7 @@
 (define (joins-left t bad) (-> (data Marks) Marks) (fills bad)
   (let* ((at (tab-new 64)) (lost (joins-lost t #t 1 at bad))) (if (%eq lost 0) (join-marks t (tab-new 64) bad) (joins-left t bad))))
 (define (join-marks t at bad) (-> (data Marks Marks) Marks) (fills at)
-  (begin (each (fn (b) (if (pair? b) (let ((x (%car b))) (if (%eq (mark-of bad x 0) 1) 0 (tab-set at x 1))) 0)) (fns-at t (quote ()))) at))
+  (begin (each (fn (b) (let ((x (%car b))) (if (%eq (mark-of bad x 0) 1) 0 (tab-set at x 1)))) (fns-at t (quote ()))) at))
 (define (fns-at t acc) (-> (data (seq (pair sym int))) (seq (pair sym int)))
   (cond ((atom? t) acc)
         ((%eq? (%car t) (quote let)) (fns-at (kid t 2) (over (fn (b out) (let ((e (kid b 1))) (if (head-is? e (quote fn)) (over (fn (x more) (%cons (%cons x 1) more)) (fns-at (kid e 2) out) (one-name (kid b 0))) (fns-at e out)))) acc (binds t))))

@@ -13,7 +13,7 @@
         (Corpus (quote lua54) (quote tests/lua54/testes/) (quote lua) (quote .lua) (WantRight) (quote (run)) (quote ()) "_port = true; _soft = true;" (quote all.lua))))
 
 (define (FILES g) (files-in (%sys-read (quote qc/files.qc)) g))
-(define (CORE) (app (FILES (quote rules)) (quote (qc/kernel/surface.qc qc/files.qc))))
+(define (CORE) (app (FILES (quote rules)) (quote (qc/kernel/surface.qc qc/files.qc qc/fronts.qc))))
 (define (LUA) (app (CORE) (app (concat-map FILES (quote (lua lua-parser printer))) (quote (qc/kernel/lua qc/kernel/lang.qc qc/kernel/lib/ qc/qx/lua-main.qc qc/kernel/heap.qc qc/kernel/shape.qc qc/kernel/layout.qc)))))
 (define (OFFLINE-READS) (app (CORE) (app (FILES (quote agree)) (quote (qc/kernel/eval.qc qc/kernel/tagged.qc)))))
 (define (program-reads ws) (-> ((seq sym)) (seq sym))
@@ -37,6 +37,7 @@
     ((qx) (app (READS (quote quench)) (quote (qc/qx/main.qc qc/qx/basics.qc qc/qx/prof-cmd.qc qc/qx/prof.qc qc/qx/check/prof/))))
     ((qx-cache) (app (CORE) (quote (qc/qx/main.qc qc/qx/basics.qc qc/qx/check/38-cache.qc))))
     ((rust) (quote (src/)))
+    ((copies) (quote (qc/ src/)))
     ((hot) (app (program-reads (quote (x.lua x.js prelude printer))) (quote (qc/kernel/hot.qc qc/qx/check/hot/ src/))))
     ((vm) (app (program-reads (quote (x.lua x.js prelude printer))) (quote (src/))))
     (else (quote ()))))

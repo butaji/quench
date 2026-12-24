@@ -17,7 +17,7 @@
            (%sys-rename tmp path) 0)))
 (define (job-key cx name t caps bs ix) (-> (PCx sym Expr (seq sym) (seq sym) Marks) sym)
   (let ((gs (firsts (globals-of ix t (quote ())))))
-    (dec (dh (list name (name-at cx IMG) (num-at cx OPEN) (num-at cx TYPED) (num-at cx STATE) (len caps) (map (fn (x) (fact-key cx x)) bs) (map (fn (g) (iface cx g)) gs))
+    (dec (dh (list name (raw-mask (%load cx FACTS) name) (name-at cx IMG) (num-at cx OPEN) (num-at cx TYPED) (num-at cx STATE) (len caps) (map (fn (x) (if (pair? (made-in cx x)) x (fact-key cx x))) bs) (map (fn (g) (iface cx g)) gs))
              (canon-hash ix t 1)))))
 (define (binders-of e acc) (-> (Expr (seq sym)) (seq sym))
   (match e
@@ -57,7 +57,7 @@
         ((%eq? d #f) (H h 24))
         ((%eq? (%kind d) (quote float)) (H (H h 26) (%fbits d)))
         (else (H (H h 25) (%hash d)))))
-(define (fact-key cx x) (%add (%mul 2 (int-level (%load cx FACTS) x)) (if (quiet? (%load cx FACTS) x) 1 0)))
+(define (fact-key cx x) (%add (%mul 16 (raw-mask (%load cx FACTS) x)) (%add (%mul 2 (int-level (%load cx FACTS) x)) (if (quiet? (%load cx FACTS) x) 1 0))))
 (define (iface cx g)
   (let ((e (tab-get (%load cx GTAB) g)) (f (tab-get (%load cx GFN) g)) (j (tab-get (%load cx UNPRINTED) g)))
     (list g (if e (match (%cdr e) ((FnGlobal h) h) ((SlotGlobal _ p) (case p ((0) (quote %slot)) ((1) (quote %pair)) (else (quote %lit)))) ((ConstGlobal v) (list (quote quote) v))) 0)
