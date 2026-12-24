@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::os::fd::AsRawFd;
 
-const MAGIC: &[u8; 8] = b"QNCHIMG2";
+const MAGIC: [u8; 8] = super::mem::layout("PACK-MAGIC").to_le_bytes();
 /// The length of the index and the magic end the file.
 const TAIL: usize = 16;
 
@@ -22,9 +22,7 @@ impl Span {
     /// N bytes of the span from AT on.
     pub fn read(&self, at: usize, n: usize) -> std::io::Result<Vec<u8>> {
         let (mut b, from) = (Vec::<u8>::with_capacity(n), (self.at + at as u64) as libc::off_t);
-        if unsafe { libc::pread(self.file.as_raw_fd(), b.as_mut_ptr().cast(), n, from) } != n as isize { return Err(std::io::ErrorKind::UnexpectedEof.into()) }
-        unsafe { b.set_len(n) };
-        Ok(b)
+        if unsafe { libc::pread(self.file.as_raw_fd(), b.as_mut_ptr().cast(), n, from) } == n as isize { unsafe { b.set_len(n) }; Ok(b) } else { Err(std::io::ErrorKind::UnexpectedEof.into()) }
     }
 }
 
@@ -32,7 +30,7 @@ impl Span {
 pub fn program(exe: &str, ext: &str) -> Result<Option<(Span, bool)>, String> {
     let mut whole = Span::whole(exe)?;
     let before = |end: usize, n: usize| (whole.len as usize).checked_sub(end + n).and_then(|at| whole.read(at, n).ok());
-    let Some(tail) = before(0, TAIL).filter(|t| t.ends_with(MAGIC)) else { return Ok(None) };
+    let Some(tail) = before(0, TAIL).filter(|t| t.ends_with(&MAGIC)) else { return Ok(None) };
     let index = tail.first_chunk().and_then(|&n| before(TAIL, usize::from_le_bytes(n))).ok_or("image: invalid archive length")?;
     for line in index.split(|&c| c == b'\n') {
         let mut parts = line.split(|&c| c == b'\t');

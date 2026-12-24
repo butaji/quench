@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 use std::io;
 
@@ -63,15 +62,6 @@ pub fn map_file(addr: usize, file: &std::fs::File, offset: u64, len: usize, repl
     map(addr, len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | if replace { libc::MAP_FIXED } else { fixed_flag() }, Some(file), offset)
 }
 
-/// A new file that has no name on disk.
-pub fn unnamed() -> io::Result<std::fs::File> {
-    #[cfg(target_os = "linux")]
-    let fd = unsafe { libc::memfd_create(c"code".as_ptr(), libc::MFD_CLOEXEC) };
-    #[cfg(not(target_os = "linux"))]
-    let fd = unsafe { libc::fileno(libc::tmpfile()) };
-    if fd < 0 { Err(io::Error::last_os_error()) } else { Ok(unsafe { std::os::fd::FromRawFd::from_raw_fd(fd) }) }
-}
-
 pub fn writing<T>(f: impl FnOnce() -> T) -> T {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     unsafe { libc::pthread_jit_write_protect_np(0) };
@@ -87,6 +77,15 @@ impl Arena {
         let exec = if cfg!(target_os = "linux") { 0 } else { libc::PROT_EXEC };
         map(base, capacity, libc::PROT_READ | libc::PROT_WRITE | exec, libc::MAP_PRIVATE | fixed_flag() | JIT, None, 0)?;
         Ok(Arena { base, cur: base + reserved, end: base + capacity })
+    }
+
+    /// Gives back what is not used, makes the rest executable for good and returns the next free page.
+    pub fn seal(self) -> io::Result<usize> {
+        let end = self.end;
+        let mut kept = std::mem::ManuallyDrop::new(self);
+        kept.end = kept.cur.next_multiple_of(PAGE);
+        unsafe { libc::munmap(kept.end as *mut _, end - kept.end) };
+        kept.make_executable().map(|()| kept.end)
     }
 
     /// Maps `len` bytes of `file` at `offset` as the whole arena. The mapping is private and copy-on-write, so pages that are only read stay clean file pages.
@@ -220,7 +219,7 @@ impl Body {
 }
 
 pub struct Unit {
-    isa: OwnedTargetIsa,
+    isa: [OwnedTargetIsa; 2],
     decls: Vec<String>,
     names: HashMap<String, FuncId>,
     shims: Vec<(&'static str, usize)>,
@@ -243,7 +242,7 @@ impl Linked {
 }
 
 impl Unit {
-    pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>, mapped: bool) -> Unit {
+    pub fn new(isa: [OwnedTargetIsa; 2], shims: impl IntoIterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>, mapped: bool) -> Unit {
         Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), ops: Vec::new(), keep, mapped }
     }
     /// The file that keeps the body of a function with this text, if this unit keeps bodies.
@@ -261,7 +260,7 @@ impl Unit {
     pub fn op_id(&mut self, name: &str) -> u32 { self.ops.iter().position(|n| n == name).unwrap_or_else(|| { self.ops.push(name.to_string()); self.ops.len() - 1 }) as u32 }
 
     pub fn make_signature(&self) -> Signature {
-        Signature::new(self.isa.default_call_conv())
+        Signature::new(self.isa[0].default_call_conv())
     }
 
     pub fn declare(&mut self, name: &str) -> FuncId {
@@ -276,9 +275,10 @@ impl Unit {
     }
 
     pub fn define_all(&mut self, funcs: Vec<Built>) -> Result<(), String> {
-        let isa = &*self.isa;
+        // LICM moves every static address out of its loop, where it is spilled, so only a function with few is compiled with it.
+        let isa = |f: &Function| &*self.isa[usize::from(f.global_values.len() <= 4)];
         let (names, ops) = (&self.decls, &self.ops);
-        let compile = |Built { id, func, file }: Built| Ok((id, stored(isa, &mut Context::for_function(func), names, ops, file.as_deref())?));
+        let compile = |Built { id, func, file }: Built| Ok((id, stored(isa(&func), &mut Context::for_function(func), names, ops, file.as_deref())?));
         for (id, body) in spread(funcs, |f| f.func.dfg.num_insts(), compile)? {
             self.bodies[id as usize] = Some(body);
         }
@@ -286,7 +286,6 @@ impl Unit {
     }
 
     pub fn link(self, mem: &mut Arena, data: &HashMap<String, usize>) -> Result<Linked, String> {
-        // The functions that programs execute most come first and together, so a run touches few pages.
         let rank: HashMap<&str, usize> = self.keep.iter().flat_map(|_| include_str!("../image.order").lines()).zip(0..).collect();
         let mut order: Vec<usize> = (0..self.bodies.len()).collect();
         order.sort_by_key(|&i| rank.get(&*self.decls[i]).copied().unwrap_or(usize::MAX));
