@@ -385,7 +385,7 @@
     (cond ((not (same-value-num n (to-number x))) (throw-range (quote invalid-length)))
           ((%eq? (%and (%load o 6) 2) 2) (%eq? n (%load o 5)))
           (else (arr-set-length o n)))))
-(define (same-value-num a b) (if (num? b) (num-seq a b) #f))
+(define (same-value-num a b) (-> ((or int float) JSValue) Truth) (if (num? b) (num-seq a b) #f))
 (define (create-on recv k x) (-> (JSValue JSKey JSValue) Truth)
   (if (obj? recv)
       (if (%eq? (%load recv 2) (quote proxy)) (proxy-create-on recv k x)
