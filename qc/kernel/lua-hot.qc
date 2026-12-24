@@ -200,7 +200,7 @@
 (define (class-seen heat read as) (-> (Heat (-> (sym) Value) any) (seq any)) (changes heat)
   (let ((of (kid as 2)) (rec (kid as 1)))
     (let ((mt (if (if (pair? of) (%eq? (%car of) (quote name)) #f) (read-name read (kid of 1)) (quote ()))) (ks (if (if (pair? rec) (record? rec) #f) (field-names (record-fields rec)) (quote ()))))
-     (let ((s (if (if (%null? ks) #f (%eq (len ks) (len (record-fields rec)))) (record-shape INNER ks) (quote ()))))
+     (let ((s (if (if (%null? ks) #f (%eq (len ks) (len (record-fields rec)))) (record-shape INNER ks 0) (quote ()))))
       (if (if (%null? s) #f (block? mt))
           (let ((m (%load mt T-SHAPE)))
             (let ((e (if (flagged? m SH-SOLE) (assoc-name s (%load m SH-TWINS)) (quote ()))))
