@@ -19,7 +19,7 @@
         (%cons (%cons (quote %hash) (fn (a) (%hash a))) (%cons (%cons (quote %symcat) (fn (a b) (%symcat a b)))
         (%cons (%cons (quote %symbytes) (fn (a) (%symbytes a))) (%cons (%cons (quote %symbyte) (fn (s i) (%symbyte s i)))
         (%cons (%cons (quote %find) (fn (a b c) (%find a b c))) (%cons (%cons (quote %slice) (fn (a b c) (%slice a b c)))
-        (%cons (%cons (quote %read) (fn (n a) (case n ((1) (%read 1 a)) ((2) (%read 2 a)) ((4) (%read 4 a)) (else (%read 8 a))))) (%cons (%cons (quote %addr) (fn (a) (%addr a)))
+        (%cons (%cons (quote %read) (fn (n a) (if (%eq n 1) (%read 1 a) (if (%eq n 2) (%read 2 a) (if (%eq n 4) (%read 4 a) (%read 8 a)))))) (%cons (%cons (quote %addr) (fn (a) (%addr a)))
         (%cons (%cons (quote %byte-len) (fn (a) (%byte-len a))) (%cons (%cons (quote %sym2f) (fn (a) (%sym2f a)))
         (%cons (%cons (quote %f2sym) (fn (a) (%f2sym a))) (%cons (%cons (quote %bytes-new) (fn (n) (%bytes-new n)))
         (%cons (%cons (quote %byte-set) (fn (s i b) (%byte-set s i b)))
