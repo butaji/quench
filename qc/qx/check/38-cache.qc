@@ -8,7 +8,7 @@
   (match e
     ((CacheEdit _ _ cmd)
      (list (quote sh) (quote -c)
-           (cat (list (quote "R=$(pwd); T=$(mktemp -d); cp -r qc $T/ && mkdir -p $T/target && ln -s $R/target/qx-image $T/target/qx-image && ln -s $R/target/qx-expand $T/target/qx-expand && ln -s $R/target/qx-slow $T/target/qx-slow && cd $T && ")
+           (cat (list (quote "R=$(pwd); T=$(mktemp -d); cp -r qc $T/ && mkdir -p $T/target && ln -s $R/target/qx-image $T/target/qx-image && ln -s $R/target/qx-expand $T/target/qx-expand && ln -s $R/target/qx-slow $T/target/qx-slow && mkdir $T/target/qx-typed && { cp $R/target/qx-typed/*.kept $T/target/qx-typed/ 2>/dev/null || :; } && cd $T && ")
                       cmd (quote " && printf 'print(\"hi\", 1+2)\\n' > p.lua && ") (qx) (quote " run p.lua; s=$?; cd $R; rm -rf $T; exit $s")))))))
 (define (p1-job k)
   (list (quote sh) (quote -c)
