@@ -210,7 +210,7 @@
         (date-finish y (%sub m 1) d (%cdr hr) (%cdr mn) (%cdr sc) (%cdr fr) (date-tz s (%car fr) len #t)))))
 
 (define (date-parse s)
-  (let* ((t (ttrim s ws?)) (n (tlen t)) (a (date-parse-iso t n)))
+  (let* ((t (sp-trim s)) (n (tlen t)) (a (date-parse-iso t n)))
     (if (nan? a) (date-parse-rest t n) a)))
 (define (date-parse-rest t n)
   (let ((b (date-parse-tostring t n)))
@@ -239,7 +239,7 @@
           (else (%cons (dlp-tok 2 c 1) (%add p 1))))))
 (define (dlp-tokens s p n)
   (cond ((%le n p) (quote ()))
-        ((ws? (tcode s p)) (dlp-tokens s (%add p 1) n))
+        ((%lt 0 (sp-ws-width s p)) (dlp-tokens s (sp-skip-ws s p) n))
         (else (let ((r (dlp-scan s p n))) (%cons (%car r) (dlp-tokens s (%cdr r) n))))))
 
 (define DLP-DATE-SHAPES "M/D/y|Y/M/D|W,ND,y|W,DN,y|DyN|NYD|YND|YDN|")

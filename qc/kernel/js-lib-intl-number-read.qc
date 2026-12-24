@@ -2,7 +2,7 @@
 (define (nf-read x) (-> (JSValue) NumIn)
   (let ((p (if (num? x) x (to-primitive x (quote number)))))
     (cond ((big? p) (Huge p))
-          ((str? p) (nf-read-text (trim-codes (codes-from (flat p) 0)) (to-number p)))
+          ((str? p) (nf-read-text (codes-from (sp-trim (flat p)) 0) (to-number p)))
           (else (Plain (to-number p))))))
 (define (nf-read-text cs n) (-> ((seq int) (or int float)) NumIn)
   (cond ((nan? n) (Plain n))

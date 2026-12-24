@@ -1,6 +1,6 @@
 use std::io::Write;
 
-use super::mem::{self, layout, Fault, K_BLOCK, K_CLO, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
+use super::mem::{self, layout, Fault, K_BLOCK, K_CLO, K_INT64, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
 use super::show;
 use super::native::fault_text;
 
@@ -47,10 +47,8 @@ pub const OPS: &[(&str, OpFn)] = &[
     }),
     ("%copy", |m, a| {
         let k = if m.is(a[0], K_STR) { K_STR } else { mem::kind_of(block(m, a[0])?) };
-        let n = mem::size_of(a[0]);
-        let b = m.alloc(k, n)?;
-        for i in 1..=n { mem::set(b, i, mem::get(a[0], i)) }
-        Ok(b)
+        let n = mem::size_of(a[0]); let b = m.alloc(k, n)?;
+        for i in 1..=n { mem::set(b, i, mem::get(a[0], i)) } Ok(b)
     }),
     ("%load", |m, a| Ok(mem::get(a[0], cell(m, a[0], a[1])?))),
     ("%store", |m, a| { m.put(a[0], cell(m, a[0], a[1])?, a[2]); Ok(a[2]) }),
@@ -70,7 +68,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%symbytes", |m, a| m.alloc_text(bytes_text(m, a[0])?)),
     ("%symbyte", |m, a| { let i = usize::try_from(int(m, a[1])?).unwrap_or(usize::MAX); Ok(W::small(sym(m, a[0])?.get(i).map_or(-1, |&b| i64::from(b))).unwrap_or(W::ZERO)) }),
     ("%find", |m, a| { let (s, n) = (sym(m, a[0])?, sym(m, a[1])?); let from = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len());
-        Ok(W::small(s[from..].windows(n.len().max(1)).position(|w| w.first() == n.first() && w == n).map_or(-1, |i| (i + from) as i64)).unwrap_or(W::ZERO)) }),
+        Ok(W::small(text_at(&s[from..], n).map_or(-1, |at| (from + at) as i64)).unwrap_or(W::ZERO)) }),
     ("%slice", |m, a| { let s = sym(m, a[0])?; let j = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len()); let i = usize::try_from(int(m, a[1])?).unwrap_or(0).min(j);
         m.alloc_str(&s[i..j]).map(|w| ascii_if(w, ascii(m, a[0]))) }),
     ("%byte-len", |m, a| Ok(W::uint(sym(m, a[0])?.len() as u64))),
@@ -78,8 +76,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%byte-set", |m, a| {
         let i = usize::try_from(int(m, a[1])?).ok().filter(|&i| i < sym(m, a[0]).map_or(0, <[u8]>::len)).ok_or("string index out of range")?;
         unsafe { *mem::slot_ptr(a[0], mem::STR_BYTES).cast::<u8>().add(i) = int(m, a[2])? as u8 }
-        mem::set(a[0], STR_HASH, W::ZERO);
-        Ok(a[2])
+        mem::set(a[0], STR_HASH, W::ZERO); Ok(a[2])
     }),
     ("%get32", |m, a| { let v = wide(m, a)?; m.mk_int(i64::from(u32::from_le_bytes(v))) }),
     ("%get64", |m, a| { let v = wide(m, a)?; m.mk_int(i64::from_le_bytes(v)) }),
@@ -99,8 +96,10 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%cons", |m, a| { let p = m.alloc(K_PAIR, 2)?; mem::set(p, mem::PAIR_CAR, a[0]); mem::set(p, mem::PAIR_CDR, a[1]); Ok(p) }),
     ("%null?", |_, a| Ok(W::bool(a[0] == W::NIL))),
     ("%exit", |m, a| { let _ = std::io::stdout().flush(); std::process::exit(int(m, a[0])? as i32) }),
-    ("%sys-own", |m, a| { use super::image::{Span, entry}; let Some((d, _)) = entry(Span::whole("/proc/self/exe")?, |w| w == b"data")? else { return Ok(W::NIL) };
-        let name = super::sys::arg(a, 0); entry(d, |w| w == name.as_bytes())?.map_or(Ok(W::NIL), |(f, _)| m.alloc_text(f.read(0, f.len as usize).map_err(|e| e.to_string())?)) }),
+    ("%sys-own", |m, a| { use super::image::{Span, entry}; let name = super::sys::arg(a, 0); let named = |of| entry(of, |w| w == name.as_bytes()); let whole = || Span::whole("/proc/self/exe");
+        let mut own = named(whole()?)?;
+        for part in [&b"data"[..], b"lib"] { if own.is_none() { own = entry(whole()?, |w| w == part)?.map_or(Ok(None), |(d, _)| named(d))? } }
+        own.map_or(Ok(W::NIL), |(f, _)| m.alloc_text(f.read(0, f.len as usize).map_err(|e| e.to_string())?)) }),
     ("%sys-read", |m, a| std::fs::read(super::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_text(b))),
     ("%sys-write", |m, a| std::fs::write(super::sys::arg(a, 0), super::sys::bytes(m, a[1])).map_or_else(|e| m.alloc_text(e.to_string().into_bytes()), |()| Ok(W::ZERO))),
     ("%sys-list", super::sys::list_dir),
@@ -131,12 +130,17 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-keep", |m, a| { m.keep_str(mem::str_bytes(a[0]), a[0]); Ok(a[0]) }),
     ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
     ("%sys-call", |m, a| super::sys::call(m, a)),
-    ("%clock", |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
+    ("%clock", |_, _| {
+        let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
+        Ok(W::float(t.tv_sec as f64 + t.tv_nsec as f64 * 1e-9))
+    }),
     ("%peek", |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
     ("%word", |m, a| Ok(W::uint(unsafe { *(addr(m, a[0])? as *const W) }.payload()))),
     ("%poke", |m, a| { unsafe { *(addr(m, a[0])? as *mut u64) = a[1].0 } Ok(a[1]) }),
     ("%peek8", |m, a| Ok(W::uint(u64::from(unsafe { *(addr(m, a[0])? as *const u8) })))),
     ("%poke8", |m, a| { unsafe { *(addr(m, a[0])? as *mut u8) = int(m, a[1])? as u8 } Ok(a[1]) }),
+    ("%fetch", |_, _| Ok(W::ZERO)),
     ("%ptr?", |_, a| Ok(W::bool(a[0].is_ptr()))),
     ("%addr", |_, a| Ok(W::uint(if a[0].is_ptr() { a[0].payload() } else { 0 }))),
     ("%block-at", |m, a| Ok(W::ptr(addr(m, a[1])? as u64))),
@@ -152,14 +156,12 @@ pub const OPS: &[(&str, OpFn)] = &[
         map.chunks_exact_mut(8).for_each(|w| { let own = read && (w[7] & 0x20 != 0 || w[7] & 0xc0 == 0); w.copy_from_slice(&u64::from(!own).to_le_bytes()) });
         Ok(W::ZERO)
     }),
+    // A program chooses the number in a boxed integer, so a head is an object or nothing.
+    ("%head", |_, a| if a[0].is_ptr() { let w = mem::get(a[0], 1); Ok(if w.is_ptr() && mem::kind_of(a[0]) != K_INT64 { w } else { W::NIL }) } else { Err(fault_text(const { layout("F-BLOCK") }, a[0]).into()) }),
+    ("%as-block", |m, a| Ok(block(m, a[0])?)),
 ];
 /// Each op's arity, as qc/kernel/ops.qc states it.
 pub const ARITY: [usize; OPS.len()] = { let (mut a, mut i) = ([0; OPS.len()], 0); while i < OPS.len() { a[i] = mem::word_of(include_str!("../../qc/kernel/ops.qc"), OPS[i].0) as usize; i += 1 } a };
-
-fn clock_start() -> &'static std::time::Instant {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now)
-}
 
 pub fn find(name: &str) -> Option<usize> {
     OPS.iter().position(|(n, _)| *n == match name { "%slot" => "%load", "%slot!" => "%store", _ => name })
@@ -234,6 +236,13 @@ pub fn hash(m: &Mem, w: W) -> u64 {
 }
 
 fn ascii(m: &Mem, w: W) -> bool { m.is(w, K_STR) && mem::get(w, STR_HASH).0 >> 56 == 1 }
+/// Where `n` starts in `s`: a short text by the machine's search for its rarest byte, a long one by the C library's.
+fn text_at(s: &[u8], n: &[u8]) -> Option<usize> {
+    let rare = n.iter().position(|b| !b" etaoinsrlduc".contains(b)).unwrap_or(0); let at = |p: *mut libc::c_void| (!p.is_null()).then(|| p as usize - s.as_ptr() as usize);
+    if n.is_empty() || n.len() > 16 { return if n.is_empty() { None } else { at(unsafe { libc::memmem(s.as_ptr().cast(), s.len(), n.as_ptr().cast(), n.len()) }) } }
+    let next = |i: usize| s.get(i..).and_then(|r| at(unsafe { libc::memchr(r.as_ptr().cast(), n[rare].into(), r.len()) }));
+    std::iter::successors(next(rare), |&i| next(i + 1)).map(|i| i - rare).find(|&i| s[i..].starts_with(n))
+}
 fn ascii_if(w: W, yes: bool) -> W { if yes { mem::set(w, STR_HASH, W(1 << 56)) } w }
 const HASH_SEED: u64 = mem::layout("HASH-SEED");
 const HASH_STEP: u64 = mem::layout("HASH-STEP");

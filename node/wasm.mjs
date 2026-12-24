@@ -1,9 +1,10 @@
 // WebAssembly for engines without one. A module is decoded and every function
-// body is checked and translated to JS source when the module is built; the
+// body is checked and translated to JS source when the module is built (over
+// LAZY bytes of code, on the function's first call); the
 // source is compiled with Function on the function's first call.
 // Values: i32 = int32 number, i64 = BigInt, f32/f64 = number, funcref = wasm
 // function object or null, externref = any JS value.
-const PAGE = 65536, OOB = 'memory access out of bounds', TOOB = 'table index is out of bounds';
+const LAZY = 1 << 18, PAGE = 65536, OOB = 'memory access out of bounds', TOOB = 'table index is out of bounds';
 const SIGM = 'null function or function signature mismatch';
 const VT = { 0x7f: 'i', 0x7e: 'l', 0x7d: 'f', 0x7c: 'd', 0x70: 'F', 0x6f: 'X', 0x7b: 'v' };
 const NAME = { i: 'i32', l: 'i64', f: 'f32', d: 'f64', F: 'funcref', X: 'externref', v: 'v128' };
@@ -192,7 +193,7 @@ function parse(b) {
           const br = rd(b, s.p, e), locs = [];
           vec(br, br => { const c = u32(br), t = vt(br); if (locs.length + c > 50000) bad('too many locals'); for (let j = 0; j < c; j++) locs.push(t) });
           const abs = M.nimpF + k;
-          M.src.push(translate(M, abs, M.types[M.fn[abs]], locs, br));
+          const made = () => translate(M, abs, M.types[M.fn[abs]], locs, br); M.src.push(end - r.p > LAZY ? made : made());
           s.p = e;
         }
         break;
@@ -212,17 +213,16 @@ function parse(b) {
 // Operand stack entries are { t, e, lz }: e is a JS expression, lz means it is
 // pure and not yet stored. Eager results go to slot s<depth>. Before any
 // statement that overwrites a slot, or a local, every lazy entry is stored.
-const REF = 'U8=R.m.u8;DV=R.m.dv;';
 const TRAP = new Set([0x6d, 0x6e, 0x6f, 0x70, 0x7f, 0x80, 0x81, 0x82, 0xa8, 0xa9, 0xaa, 0xab, 0xae, 0xaf, 0xb0, 0xb1]);
 const NUM = {
-  0x45: ['i>i', '(!$0|0)'], 0x46: ['ii>i', '($0===$1)|0'], 0x47: ['ii>i', '($0!==$1)|0'], 0x48: ['ii>i', '($0<$1)|0'],
-  0x49: ['ii>i', '(($0>>>0)<($1>>>0))|0'], 0x4a: ['ii>i', '($0>$1)|0'], 0x4b: ['ii>i', '(($0>>>0)>($1>>>0))|0'],
-  0x4c: ['ii>i', '($0<=$1)|0'], 0x4d: ['ii>i', '(($0>>>0)<=($1>>>0))|0'], 0x4e: ['ii>i', '($0>=$1)|0'], 0x4f: ['ii>i', '(($0>>>0)>=($1>>>0))|0'],
-  0x50: ['l>i', '($0===0n)|0'], 0x51: ['ll>i', '($0===$1)|0'], 0x52: ['ll>i', '($0!==$1)|0'], 0x53: ['ll>i', '($0<$1)|0'],
-  0x54: ['ll>i', '(H.U($0)<H.U($1))|0'], 0x55: ['ll>i', '($0>$1)|0'], 0x56: ['ll>i', '(H.U($0)>H.U($1))|0'],
-  0x57: ['ll>i', '($0<=$1)|0'], 0x58: ['ll>i', '(H.U($0)<=H.U($1))|0'], 0x59: ['ll>i', '($0>=$1)|0'], 0x5a: ['ll>i', '(H.U($0)>=H.U($1))|0'],
-  0x5b: ['ff>i', '($0===$1)|0'], 0x5c: ['ff>i', '($0!==$1)|0'], 0x5d: ['ff>i', '($0<$1)|0'], 0x5e: ['ff>i', '($0>$1)|0'], 0x5f: ['ff>i', '($0<=$1)|0'], 0x60: ['ff>i', '($0>=$1)|0'],
-  0x61: ['dd>i', '($0===$1)|0'], 0x62: ['dd>i', '($0!==$1)|0'], 0x63: ['dd>i', '($0<$1)|0'], 0x64: ['dd>i', '($0>$1)|0'], 0x65: ['dd>i', '($0<=$1)|0'], 0x66: ['dd>i', '($0>=$1)|0'],
+  0x45: ['i>i', '$0?0:1'], 0x46: ['ii>i', '$0===$1?1:0'], 0x47: ['ii>i', '$0!==$1?1:0'], 0x48: ['ii>i', '$0<$1?1:0'],
+  0x49: ['ii>i', '($0>>>0)<($1>>>0)?1:0'], 0x4a: ['ii>i', '$0>$1?1:0'], 0x4b: ['ii>i', '($0>>>0)>($1>>>0)?1:0'],
+  0x4c: ['ii>i', '$0<=$1?1:0'], 0x4d: ['ii>i', '($0>>>0)<=($1>>>0)?1:0'], 0x4e: ['ii>i', '$0>=$1?1:0'], 0x4f: ['ii>i', '($0>>>0)>=($1>>>0)?1:0'],
+  0x50: ['l>i', '$0===0n?1:0'], 0x51: ['ll>i', '$0===$1?1:0'], 0x52: ['ll>i', '$0!==$1?1:0'], 0x53: ['ll>i', '$0<$1?1:0'],
+  0x54: ['ll>i', 'H.U($0)<H.U($1)?1:0'], 0x55: ['ll>i', '$0>$1?1:0'], 0x56: ['ll>i', 'H.U($0)>H.U($1)?1:0'],
+  0x57: ['ll>i', '$0<=$1?1:0'], 0x58: ['ll>i', 'H.U($0)<=H.U($1)?1:0'], 0x59: ['ll>i', '$0>=$1?1:0'], 0x5a: ['ll>i', 'H.U($0)>=H.U($1)?1:0'],
+  0x5b: ['ff>i', '$0===$1?1:0'], 0x5c: ['ff>i', '$0!==$1?1:0'], 0x5d: ['ff>i', '$0<$1?1:0'], 0x5e: ['ff>i', '$0>$1?1:0'], 0x5f: ['ff>i', '$0<=$1?1:0'], 0x60: ['ff>i', '$0>=$1?1:0'],
+  0x61: ['dd>i', '$0===$1?1:0'], 0x62: ['dd>i', '$0!==$1?1:0'], 0x63: ['dd>i', '$0<$1?1:0'], 0x64: ['dd>i', '$0>$1?1:0'], 0x65: ['dd>i', '$0<=$1?1:0'], 0x66: ['dd>i', '$0>=$1?1:0'],
   0x67: ['i>i', 'Math.clz32($0)'], 0x68: ['i>i', 'H.ctz($0)'], 0x69: ['i>i', 'H.pop($0)'],
   0x6a: ['ii>i', '(($0+$1)|0)'], 0x6b: ['ii>i', '(($0-$1)|0)'], 0x6c: ['ii>i', 'Math.imul($0,$1)'],
   0x6d: ['ii>i', 'H.ds($0,$1)'], 0x6e: ['ii>i', 'H.du($0,$1)'], 0x6f: ['ii>i', 'H.rs($0,$1)'], 0x70: ['ii>i', 'H.ru($0,$1)'],
@@ -253,25 +253,27 @@ const SAT = [['f>i', 'H.ss32($0)'], ['f>i', 'H.su32($0)'], ['d>i', 'H.ss32($0)']
 const V = { 14: ['vv>v', 'H.v((i)=>$0[i]??0,$1)'], 15: ['i>v', 'new Uint8Array(16).fill($0)'], 77: ['v>v', 'H.v(x=>~x,$0)'], 82: ['vvv>v', 'H.v((x,y)=>x|y,H.v((x,y)=>x&y,$0,$2),H.v((x,y)=>x&~y,$1,$2))'],
   83: ['v>i', '($0.some(x=>x)|0)'], 99: ['v>i', '($0.every(x=>x)|0)'], 100: ['v>i', 'H.mask($0)'], 107: ['vi>v', 'H.v(x=>x<<($1&7),$0)'], 108: ['vi>v', 'H.v(x=>x<<24>>24>>($1&7),$0)'], 109: ['vi>v', 'H.v(x=>x>>($1&7),$0)'] };
 for (const [n, e] of [[78, 'x&y'], [79, 'x&~y'], [80, 'x|y'], [81, 'x^y'], [110, 'x+y'], [113, 'x-y'], [35, '-(x===y)'], [36, '-(x!==y)'], ...['<', '>', '<=', '>='].flatMap((o, i) => [[37 + 2 * i, `-(x<<24${o}y<<24)`], [38 + 2 * i, `-(x${o}y)`]])]) V[n] = ['vv>v', `H.v((x,y)=>${e},$0,$1)`];
-// [result type, size, template]; $E is the checked address.
+// [result type, size, template]; $E is the checked address. Aligned words go through typed arrays, which are faster than a DataView.
 const LD = {
-  0x28: ['i', 4, 'DV.getInt32($E,true)'], 0x29: ['l', 8, 'DV.getBigInt64($E,true)'], 0x2a: ['f', 4, 'DV.getFloat32($E,true)'], 0x2b: ['d', 8, 'DV.getFloat64($E,true)'],
+  0x28: ['i', 4, '$E&3?DV.getInt32($E,true):I32[$E>>>2]'], 0x29: ['l', 8, 'DV.getBigInt64($E,true)'], 0x2a: ['f', 4, '$E&3?DV.getFloat32($E,true):F32[$E>>>2]'], 0x2b: ['d', 8, '$E&7?DV.getFloat64($E,true):F64[$E>>>3]'],
   0x2c: ['i', 1, '(U8[$E]<<24>>24)'], 0x2d: ['i', 1, 'U8[$E]'], 0x2e: ['i', 2, 'DV.getInt16($E,true)'], 0x2f: ['i', 2, 'DV.getUint16($E,true)'],
   0x30: ['l', 1, 'BigInt(U8[$E]<<24>>24)'], 0x31: ['l', 1, 'BigInt(U8[$E])'], 0x32: ['l', 2, 'BigInt(DV.getInt16($E,true))'], 0x33: ['l', 2, 'BigInt(DV.getUint16($E,true))'],
-  0x34: ['l', 4, 'BigInt(DV.getInt32($E,true))'], 0x35: ['l', 4, 'BigInt(DV.getUint32($E,true))'],
+  0x34: ['l', 4, 'BigInt(DV.getInt32($E,true))'], 0x35: ['l', 4, 'BigInt(DV.getUint32($E,true))'], 0xfd00: ['v', 16, 'U8.slice($E,$E+16)'],
 };
 // [value type, size, statement]; the address is the first operand, the value the second.
 const ST = {
-  0x36: ['i', 4, 'DV.setInt32($E,$1,true)'], 0x37: ['l', 8, 'DV.setBigInt64($E,$1,true)'], 0x38: ['f', 4, 'DV.setFloat32($E,$1,true)'], 0x39: ['d', 8, 'DV.setFloat64($E,$1,true)'],
+  0x36: ['i', 4, '$E&3?DV.setInt32($E,$1,true):I32[$E>>>2]=$1'], 0x37: ['l', 8, 'DV.setBigInt64($E,$1,true)'], 0x38: ['f', 4, '$E&3?DV.setFloat32($E,$1,true):F32[$E>>>2]=$1'], 0x39: ['d', 8, '$E&7?DV.setFloat64($E,$1,true):F64[$E>>>3]=$1'],
   0x3a: ['i', 1, 'U8[$E]=$1'], 0x3b: ['i', 2, 'DV.setInt16($E,$1,true)'],
-  0x3c: ['l', 1, 'U8[$E]=Number(BigInt.asUintN(8,$1))'], 0x3d: ['l', 2, 'DV.setInt16($E,Number(BigInt.asIntN(16,$1)),true)'], 0x3e: ['l', 4, 'DV.setInt32($E,Number(BigInt.asIntN(32,$1)),true)'],
+  0x3c: ['l', 1, 'U8[$E]=Number(BigInt.asUintN(8,$1))'], 0x3d: ['l', 2, 'DV.setInt16($E,Number(BigInt.asIntN(16,$1)),true)'], 0x3e: ['l', 4, 'DV.setInt32($E,Number(BigInt.asIntN(32,$1)),true)'], 0xfd0b: ['v', 16, 'U8.set($1,$E)'],
 };
+/** The loads and stores of a memory, each a function m<opcode>(address, offset, value), and set(), which takes the buffer that it has now. */
+const access = new Function('H', 'OOB', `return m=>{let U8,DV,I32,F32,F64,n;return {set(){const b=m.b;U8=m.u8;DV=m.dv;I32=new Int32Array(b);F32=new Float32Array(b);F64=new Float64Array(b);n=m.n},${[LD, ST].flatMap(T => Object.entries(T).map(([op, [, size, tpl]]) => `m${op}(a,o,v){const e=(a>>>0)+o;if(e+${size}>n)H.tr(OOB);${T === LD ? 'return ' : ''}${tpl.replaceAll('$E', 'e').replaceAll('$1', 'v')}}`))}}}`)(H, OOB);
 
 function translate(M, fi, ft, locs, br) {
   const LT = ft.p.concat(locs), out = [], st = [];
   const fs = [{ k: 'func', n: -1, b: 0, pt: [], rt: ft.r, u: false, pu: false, live: true, in: 0 }];
-  const load = ([t, size, tpl]) => { const off = memArg(size); eager(t, ['i'], tpl.replace('$E', () => `R.ck(($0>>>0)+${off},${size})`)) };
-  const store = ([t, size, tpl]) => { const off = memArg(size); stmt(['i', t], tpl.replace('$E', () => `R.ck(($0>>>0)+${off},${size})`)) };
+  const load = op => { const [t, size] = LD[op]; eager(t, ['i'], `m${op}($0,${memArg(size)})`) };
+  const store = op => { const [t, size] = ST[op]; stmt(['i', t], `m${op}($0,${memArg(size)},$1)`) };
   let maxh = 0, lbl = 0, done = false;
   const top = () => fs[fs.length - 1];
   const E = s => { if (!top().u) out.push(s) };
@@ -286,6 +288,8 @@ function translate(M, fi, ft, locs, br) {
   const pops = ts => ts.map((_, i) => pop(ts[ts.length - 1 - i])).reverse().map(x => x.e);
   const flush = () => st.forEach((x, i) => { if (x.lz) { E(`s${i}=${x.e};`); x.e = 's' + i; x.lz = false } });
   const P = x => /^\w+$/.test(x) ? x : `(${x})`;
+  /** X, a value that is only tested, without the 1 and 0 that a comparison is made of. */
+  const test = x => x.endsWith('?1:0') ? x.slice(0, -4) : !x.endsWith('?0:1') ? P(x) : '!' + P(test(x[0] === '(' ? x.slice(1, -5) : x.slice(0, -4)));
   const sub = (tpl, a) => tpl.replace(/\$(\d)/g, (_, i) => P(a[i]));
   const pure = (t, ts, tpl) => push(t, sub(tpl, pops(ts)), true);
   const eager = (t, ts, tpl) => { const a = pops(ts); flush(); const m = st.length; E(`s${m}=${sub(tpl, a)};`); push(t, 's' + m, false) };
@@ -343,7 +347,7 @@ function translate(M, fi, ft, locs, br) {
     flush();
     const n = t2.r.length, rhs = `${callee}(${a})`;
     const lhs = n === 0 ? '' : n === 1 ? `s${m}=` : `[${t2.r.map((_, i) => 's' + (m + i))}]=`;
-    E(lhs + rhs + ';' + (M.mem.length ? REF : ''));
+    E(lhs + rhs + ';');
     t2.r.forEach((t, i) => push(t, 's' + (m + i), false));
   };
   const bt = () => {
@@ -365,8 +369,8 @@ function translate(M, fi, ft, locs, br) {
       (TRAP.has(op) ? eager : pure)(res, [...ins], tpl);
       continue;
     }
-    if (LD[op]) { load(LD[op]); continue }
-    if (ST[op]) { store(ST[op]); continue }
+    if (LD[op]) { load(op); continue }
+    if (ST[op]) { store(op); continue }
     switch (op) {
       case 0x00: E('H.tr("unreachable");'); markDead(); break;
       case 0x01: break;
@@ -374,7 +378,7 @@ function translate(M, fi, ft, locs, br) {
       case 0x03: open('loop', bt()).live && out.push(`B${top().n}:for(;;){`); break;
       case 0x04: {
         const bk = bt(), c = pop('i').e, fr = open('if', bk);
-        if (fr.live) { fr.pt.forEach((_, i) => out.push(`var q${fr.n}_${i}=s${fr.b + i};`)); out.push(`B${fr.n}:if(${P(c)}){`) }
+        if (fr.live) { fr.pt.forEach((_, i) => out.push(`var q${fr.n}_${i}=s${fr.b + i};`)); out.push(`B${fr.n}:if(${test(c)}){`) }
         break;
       }
       case 0x05: {
@@ -394,7 +398,7 @@ function translate(M, fi, ft, locs, br) {
         } else endFrame();
         break;
       case 0x0c: { const d = depth(); checkTop(lblTypes(d)); flush(); E(brStr(d)); markDead(); break }
-      case 0x0d: { const d = depth(), c = pop('i').e; checkTop(lblTypes(d)); flush(); E(`if(${P(c)}){${brStr(d)}}`); break }
+      case 0x0d: { const d = depth(), c = pop('i').e; checkTop(lblTypes(d)); flush(); E(`if(${test(c)}){${brStr(d)}}`); break }
       case 0x0e: {
         const n = u32(br);
         if (n > br.e - br.p) bad('br_table vector exceeds body');
@@ -419,7 +423,7 @@ function translate(M, fi, ft, locs, br) {
         if (op === 0x1c) { if (u32(br) !== 1) bad('invalid select arity'); vt(br) }
         const c = pop('i'), v2 = pop(), v1 = pop();
         if (v1.t !== v2.t && v1.t !== 'any' && v2.t !== 'any') bad('type mismatch in select');
-        push(v1.t === 'any' ? v2.t : v1.t, `(${P(c.e)}?${P(v1.e)}:${P(v2.e)})`, true);
+        push(v1.t === 'any' ? v2.t : v1.t, `(${test(c.e)}?${P(v1.e)}:${P(v2.e)})`, true);
         break;
       }
       case 0x20: { const i = lidx(); push(LT[i], 'l' + i, true); break }
@@ -430,7 +434,7 @@ function translate(M, fi, ft, locs, br) {
       case 0x25: { const x = tidx(); eager(M.tbl[x].et, ['i'], `R.tg(${x},$0)`); break }
       case 0x26: { const x = tidx(); stmt(['i', M.tbl[x].et], `R.ts(${x},$0,$1)`); break }
       case 0x3f: { needMem(); if (u8(br)) bad('zero byte expected'); eager('i', [], 'R.m.n/65536'); break }
-      case 0x40: { needMem(); if (u8(br)) bad('zero byte expected'); eager('i', ['i'], 'R.mg($0)'); E(REF); break }
+      case 0x40: { needMem(); if (u8(br)) bad('zero byte expected'); eager('i', ['i'], 'R.mg($0)'); break }
       case 0x41: push('i', String(Number(BigInt.asIntN(32, sleb(br)))), true); break;
       case 0x42: push('l', `${BigInt.asIntN(64, sleb(br))}n`, true); break;
       case 0x43: push('f', numLit(fbytes(br, 4).getFloat32(0, true)), true); break;
@@ -439,7 +443,7 @@ function translate(M, fi, ft, locs, br) {
       case 0xd1: {
         const x = pop();
         if (x.t !== 'any' && x.t !== 'F' && x.t !== 'X') bad('ref.is_null needs a reference');
-        push('i', `(${P(x.e)}===null)|0`, true);
+        push('i', `${P(x.e)}===null?1:0`, true);
         break;
       }
       case 0xd2: { const f = idx(u32(br), M.fn.length); push('F', `R.x[${f}]`, true); break }
@@ -464,8 +468,8 @@ function translate(M, fi, ft, locs, br) {
       }
       case 0xfd: {
         const n = u32(br), bs = () => { const v = fbytes(br, 16); return `[${new Uint8Array(v.buffer, v.byteOffset, 16)}]` };
-        if (n === 0) load(['v', 16, 'new Uint8Array(U8.buffer,$E,16).slice()']);
-        else if (n === 11) store(['v', 16, 'U8.set($1,$E)']);
+        if (n === 0) load(0xfd00);
+        else if (n === 11) store(0xfd0b);
         else if (n === 12) push('v', `new Uint8Array(${bs()})`, true);
         else if (n === 13) pure('v', ['v', 'v'], `H.shuf($0,$1,${bs()})`);
         else if (n === 21 || n === 22) { const l = idx(u8(br), 16); pure('i', ['v'], n === 21 ? `($0[${l}]<<24>>24)` : `$0[${l}]`) }
@@ -483,15 +487,14 @@ function translate(M, fi, ft, locs, br) {
   const slots = Array.from({ length: maxh + 1 }, (_, i) => 's' + i);
   let src = `let ${slots};`;
   if (locs.length) src += `let ${locs.map((t, i) => `l${ft.p.length + i}=${ZERO[t]}`)};`;
-  if (M.mem.length) src += 'let U8=R.m.u8,DV=R.m.dv;';
   return src + out.join('');
 }
 
 // Compiles a translated body (lazily, on the first call).
-const build = (src, np, R) => new Function('R', 'H', `return function(${Array.from({ length: np }, (_, i) => 'l' + i)}){${src}}`)(R, H);
+const build = (src, np, R) => new Function('R', 'H', `${R.m ? `const {${[...new Set(src.match(/\bm\d+\b/g))]}}=R.m.io;` : ''}return function(${Array.from({ length: np }, (_, i) => 'l' + i)}){${src}}`)(R, H);
 
 // ---- memory and table objects.
-function memSet(m, b) { m.b = b; m.u8 = new Uint8Array(b); m.dv = new DataView(b); m.n = b.byteLength }
+function memSet(m, b) { m.b = b; m.u8 = new Uint8Array(b); m.dv = new DataView(b); m.n = b.byteLength; (m.io ??= access(m)).set() }
 function memGrow(m, d) {
   const old = m.n / PAGE, nw = old + d;
   if (nw > (m.max ?? 65536)) return -1;
@@ -578,12 +581,11 @@ const hostFn = (fn, ft) => {
 const exportFn = (R, j, ft) => {
   const x = (...a) => R.f[j](...ft.p.map((t, i) => CV[t](a[i])));
   SIG.set(x, ft.k);
-  return x;
+  return Object.defineProperties(x, { length: { value: ft.p.length, configurable: true }, name: { value: String(j), configurable: true } });
 };
 function link(M, imp) {
   const R = { f: [], x: [], g: [], tb: [], m: null, dd: M.data.map(d => d.bytes), ed: [] };
   if (M.imp.length && (imp === null || (typeof imp !== 'object' && typeof imp !== 'function'))) throw new TypeError('WebAssembly.Instance(): Imports argument must be present and must be an object');
-  R.ck = (e, n) => { if (e + n > R.m.n) H.tr(OOB); return e };
   R.mg = d => memGrow(R.m, d >>> 0);
   R.mi = (k, d, s, n) => { d >>>= 0; s >>>= 0; n >>>= 0; const seg = R.dd[k]; if (s + n > seg.length || d + n > R.m.n) H.tr(OOB); R.m.u8.set(seg.subarray(s, s + n), d) };
   R.mc = (d, s, n) => { d >>>= 0; s >>>= 0; n >>>= 0; if (s + n > R.m.n || d + n > R.m.n) H.tr(OOB); R.m.u8.copyWithin(d, s, s + n) };
@@ -623,7 +625,7 @@ function link(M, imp) {
   M.src.forEach((src, k) => {
     const j = M.nimpF + k, ft = M.types[M.fn[j]];
     R.x.push(exportFn(R, j, ft));
-    R.f.push((...a) => (R.f[j] = build(src, ft.p.length, R))(...a));
+    R.f.push((...a) => (R.f[j] = build(typeof src === 'function' ? src() : src, ft.p.length, R))(...a));
   });
   M.tdef.forEach(t => R.tb.push(newTable(t)));
   M.mdef.forEach(l => { R.m = Object.create(Memory.prototype); R.m.max = l.max; memSet(R.m, new ArrayBuffer(l.min * PAGE)) });
@@ -659,7 +661,7 @@ const toBytes = b => {
   throw new TypeError('WebAssembly.Module(): Argument 0 must be a buffer source');
 };
 class Module {
-  constructor(bytes) { MOD.set(this, parse(toBytes(bytes))) }
+  constructor(bytes) { const b = toBytes(bytes); MOD.set(this, parse(b.length > LAZY ? b.slice() : b)) }
   static exports(m) { return modOf(m).exp.map(e => ({ name: e.n, kind: KIND[e.k] })) }
   static imports(m) { return modOf(m).imp.map(e => ({ module: e.m, name: e.n, kind: KIND[e.k] })) }
   static customSections(m, name) {

@@ -30,4 +30,29 @@ const got = ['é'.normalize('NFD').length, 'straße'.toUpperCase(), /\p{Script=G
 const want = '2|STRASSE|true|true|1.234,5|12/31/1969, 7:00:00 PM|1/1/2513 BE|abc|97,97,97,1,2,3,97|{"a\\nbé":"x\\ty","empty":"","é":"😀!"}';
 console.log(got === want ? 'own data ok' : got);
 J
-timeout 20 "$Q/node" main.mjs && "$Q/quench" data.js && "$Q/node" data.js
+timeout 20 "$Q/quench-dev" main.mjs && "$Q/quench-dev" data.js && "$Q/quench-dev" --no-jit data.js
+# A forked process gets messages and an open socket; a native addon calls JS back, throws, and works on a thread.
+cat > fork.js <<'J'
+const net = require('net'), cp = require('child_process');
+if (process.argv[2]) process.on('message', (m, socket) => { socket.end(m.text); process.disconnect(); });
+else net.createServer({ pauseOnConnect: true }, function (s) { this.close(); const c = cp.fork(__filename, ['child']); c.send({ text: 'passed' }, s); c.on('exit', (code) => { if (code) throw new Error('fork ' + code); }); })
+  .listen(0, function () { let got = ''; net.connect(this.address().port).on('data', (d) => got += d).on('end', () => { if (got !== 'passed') throw new Error('fork got ' + got); console.log('fork ok'); }); });
+J
+"$Q/quench-dev" fork.js
+cat > addon.c <<'C'
+#include <stddef.h>
+typedef void *P; typedef struct { P env, done, work; int in, out; } Job; static Job job;
+int napi_get_cb_info(P, P, size_t *, P *, P *, P *), napi_call_function(P, P, P, size_t, const P *, P *), napi_create_double(P, double, P *), napi_get_value_int32(P, P, int *), napi_create_string_utf8(P, const char *, size_t, P *), napi_throw_error(P, const char *, const char *), napi_create_function(P, const char *, size_t, P, P, P *), napi_set_named_property(P, P, const char *, P), napi_create_promise(P, P *, P *), napi_resolve_deferred(P, P, P), napi_create_async_work(P, P, P, P, P, P, P *), napi_queue_async_work(P, P), napi_delete_async_work(P, P);
+static P twice(P env, P info) { size_t n = 1; P f, self, x, r = 0; napi_get_cb_info(env, info, &n, &f, &self, 0); napi_create_double(env, 1.5, &x); if (!napi_call_function(env, self, f, 1, &x, &r)) napi_call_function(env, self, f, 1, &r, &r); return r; }
+static P fail(P env, P info) { napi_throw_error(env, "E_ADDON", "from C"); return 0; }
+static void square(P env, P d) { Job *j = d; j->out = j->in * j->in; }
+static void done(P env, int status, P d) { Job *j = d; P v; napi_create_double(env, j->out, &v); napi_resolve_deferred(env, j->done, v); napi_delete_async_work(env, j->work); }
+static P later(P env, P info) { size_t n = 1; P x, p, name; napi_get_cb_info(env, info, &n, &x, 0, 0); napi_get_value_int32(env, x, &job.in); napi_create_promise(env, &job.done, &p); napi_create_string_utf8(env, "square", 6, &name); napi_create_async_work(env, 0, name, square, done, &job, &job.work); napi_queue_async_work(env, job.work); return p; }
+P napi_register_module_v1(P env, P exports) { P f; napi_create_function(env, "twice", 5, twice, 0, &f); napi_set_named_property(env, exports, "twice", f); napi_create_function(env, "fail", 4, fail, 0, &f); napi_set_named_property(env, exports, "fail", f); napi_create_function(env, "later", 5, later, 0, &f); napi_set_named_property(env, exports, "later", f); return exports; }
+C
+cc -shared -fPIC -w addon.c -o addon.node
+cat > addon.js <<'J'
+const a = require('./addon.node'), why = (f) => { try { return f(); } catch (e) { return e.code ?? e.message; } };
+a.later(12).then((n) => { const got = [a.twice((x) => x * 2), why(a.fail), why(() => a.twice(() => { throw new Error('from JS'); })), n].join(); if (got !== '6,E_ADDON,from JS,144') throw new Error('addon ' + got); console.log('addon ok'); });
+J
+"$Q/quench-dev" addon.js
