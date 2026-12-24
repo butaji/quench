@@ -60,7 +60,7 @@ pub fn files(group: &str) -> Result<Vec<String>, String> {
 }
 
 pub fn source(rel: &str) -> Result<String, String> {
-    let root = ROOT.get().ok_or("no QC source root was set")?;
+    let root = ROOT.get_or_init(|| std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_string_lossy().into_owned())).unwrap_or_default());
     std::fs::read_to_string(format!("{root}/{rel}")).map_err(|e| format!("{rel}: {e}"))
 }
 
@@ -180,7 +180,7 @@ pub fn copy(m: &Mem, w: W, seen: &mut HashMap<u64, W>) -> W {
     match mem::kind_of(w) {
         K_INT64 => { let b = m.alloc_static(K_INT64, 1); mem::set(b, 1, mem::get(w, 1)); b }
         // A text the running image holds is shared with the code made for it: names are compared by address first.
-        K_STR => if m.is_static(w) { m.keep_str(mem::str_bytes(w), w); w } else { m.static_str(mem::str_bytes(w)) },
+        K_STR => if m.is_static(w) { m.keep_str(mem::str_bytes(w), w); w } else { let s = m.static_str(mem::str_bytes(w)); ops::hash(m, s); s },
         K_PAIR => { let (a, d) = (copy(m, mem::get(w, mem::PAIR_CAR), seen), copy(m, mem::get(w, mem::PAIR_CDR), seen)); m.static_pair(a, d) }
         K_BLOCK => {
             if let Some(&c) = seen.get(&w.0) { return c }

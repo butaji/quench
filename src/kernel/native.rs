@@ -72,24 +72,27 @@ extern "C" fn kq_box_last(i: i64) -> u64 {
     w.0
 }
 
-fn datum(a: u64) -> W {
-    W(unsafe { *(a as *const u64) })
-}
+fn datum(a: u64) -> W { W(unsafe { *(a as *const u64) }) }
 
 /// Compiled code comes here only when BYTES do not fit, so the refill is first.
 extern "C" fn kq_alloc(bytes: u64) -> u64 {
     if mem().st(super::mem::S_REFILL).is_ptr() && mem().st(super::mem::S_IN_REFILL).payload() == 0 { refill(bytes) }
-    retry(|m| m.alloc(super::mem::K_BLOCK, bytes as usize / 8 - 1)).payload()
+    let (kind, size) = (super::mem::K_BLOCK, bytes as usize / 8 - 1);
+    mem().fits(kind, size).unwrap_or_else(|| retry(|m| m.alloc(kind, size))).payload()
 }
 
+#[inline(always)]
 fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
-    loop {
-        match f(mem()) {
-            Ok(w) => return w,
-            Err(Fault::Error(e)) => die(&e),
-            Err(Fault::Refill(bytes)) => refill(bytes),
-        }
-    }
+    loop { match f(mem()) { Ok(w) => return w, Err(e) => if let Some(w) = roomed(e) { return w } } }
+}
+
+/// Makes the room that an op found missing, and places there the text it had finished.
+#[cold]
+#[inline(never)]
+fn roomed(e: Fault) -> Option<W> {
+    let (made, bytes) = match e { Fault::Error(e) => die(&e), Fault::Refill(n) => (mem().made.take(), n) };
+    refill(bytes);
+    (!made.is_empty()).then(|| retry(|m| m.alloc_str(&made)))
 }
 
 fn refill(bytes: u64) {
@@ -117,7 +120,7 @@ const SHIMS: [(&str, *const ()); 11] = {
 /// What the lowerer gives, as words of the scratch memory it was read into.
 struct Lowered { data: Vec<W>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: W, exports: Vec<W> }
 
-/// Lowers SRC, a whole program when WORLD is a list of imports, with BY: the path of a lowerer image, or the lowering function's term to walk. The result lives in the returned memory.
+/// Lowers SRC, a whole program when WORLD is a list of imports, with BY: the path of a lowerer image (run by the quench kept beside it, if there is one), or the lowering function's term to walk. The result lives in the returned memory.
 fn lower_for(src: &[u8], state: u64, table: u64, world: W, by: W) -> Result<(Mem, Lowered), String> {
     let whole = if super::pair(world) { std::str::from_utf8(src).map_err(|e| e.to_string())?.to_string() } else { whole_program(src)? };
     let whole = if world == W::NIL { whole } else { format!("(world {} {whole}\n)", write(world)) };
@@ -142,7 +145,7 @@ fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) ->
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let (input, output) = (dir.join("in.qc"), dir.join("out.qc"));
     std::fs::write(&input, whole).map_err(|e| e.to_string())?;
-    let quench = std::env::current_exe().map_err(|e| e.to_string()).map(|exe| if exe.ends_with("qx") { exe.with_file_name("quench") } else { exe })?;
+    let quench = Some(image.with_extension("quench")).filter(|own| own.exists()).map_or_else(|| std::env::current_exe().map_err(|e| e.to_string()).map(|exe| if exe.ends_with("qx") { exe.with_file_name("quench") } else { exe }), Ok)?;
     let run = std::process::Command::new(quench).arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output).output().map_err(|e| e.to_string())?;
     let text = std::fs::read(&output);
     let _ = std::fs::remove_dir_all(&dir);
@@ -213,7 +216,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
 /// Prints LOWERED, a program linked to the running image whose table is the next static address, into the running process and returns what it evaluates to.
 pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     let low = decode(lowered)?;
-    let mut arena = code::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY, 0).map_err(|e| e.to_string())?;
+    let mut arena = code::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY).map_err(|e| e.to_string())?;
     let placed = place(m, &low, &mut arena, None, false)?;
     CODE_NEXT.set(arena.seal().map_err(|e| e.to_string())?);
     placed.addr("main").map(enter)
@@ -237,7 +240,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     let base = if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
     let m = Mem::at(base + STATICS_AFTER);
     let (imports, code_base, key) = match items(world).into_iter().map(|w| (w, super::int(w))).collect::<Vec<_>>()[..] {
-        [(imports, _), (_, Some(code)), (_, Some(statics)), (_, Some(key)), (texts, _)] => { for t in items(texts) { if let Some(at) = super::int(super::cdr(t)) { m.keep_str(show(super::car(t)).as_bytes(), W::ptr(at as u64)) } } m.static_from(statics as u64); (imports, code as u64, key as u64) }
+        [(imports, _), (_, Some(code)), (_, Some(statics)), (_, Some(key)), (texts, _)] => { for t in items(texts) { if let Some(at) = super::int(super::car(super::cdr(t))) { m.keep_str(show(super::car(t)).as_bytes(), W::ptr(at as u64)) } } m.static_from(statics as u64); (imports, code as u64, key as u64) }
         _ if host => (W::NIL, base, 0),
         _ => (world, base, 0),
     };
@@ -245,7 +248,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     let (_scratch, low) = lower_for(src, m.state_addr(), at, imports, by)?;
     let (mut map, mut rows) = (String::new(), Vec::new());
     let code = crate::clif::image::emit(code_base as usize, |arena| {
-        let placed = place(&m, &low, arena, std::env::current_exe().ok().filter(|exe| exe.ends_with("qx")).map(|exe| exe.with_file_name("qx-fn")), true)?;
+        let placed = place(&m, &low, arena, std::env::current_exe().ok().filter(|exe| (code_base == base || imports != W::NIL) && exe.ends_with("qx")).map(|exe| exe.with_file_name("qx-fn")), true)?;
         let linked = &placed.linked;
         map = placed.printed.iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
         rows = low.exports.iter().map(|&row| {
@@ -262,7 +265,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         }).collect::<Result<Vec<String>, String>>()?;
         Ok([placed.addr("main")?, placed.addr("kq.apply1")?])
     })?;
-    let texts = m.texts(at).into_iter().map(|w| format!("({} . {})", super::write_text(super::mem::str_bytes(w)), w.payload())).collect::<Vec<_>>().join(" ");
+    let texts = m.texts(at).into_iter().map(|w| format!("({} {})", super::write_text(super::mem::str_bytes(w)), w.payload())).collect::<Vec<_>>().join(" ");
     let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
     let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
     let head = |made: [(u64, usize); 3], start: u64| [at, code.len() as u64, made[0].1 as u64, OPS_FINGERPRINT, code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start];
@@ -276,6 +279,10 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
         let _ = std::fs::remove_file(&path);
         let Done(start, m, _code) = ready?;
+        // The log of changed old objects is not in the file, so a program's first collection visits everything.
+        m.set_st(super::mem::S_MINORS, W::uint(0));
+        // Nothing runs here, so no root is held: the state still has the top of the deepest call that allocated last.
+        m.set_st(super::mem::S_REGS_TOP, W::uint(m.st(super::mem::S_REGS_LO).payload() + 8));
         m.set_st(super::mem::S_START, W::uint(m.st(super::mem::S_CURSOR).payload().next_multiple_of(1 << super::mem::LINE_SHIFT)));
         let made = m.made();
         out = file(head(made, start), &code, made);
@@ -413,12 +420,13 @@ const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
 // What a segment really touches: its top frame, its first roots page and the stack pages a body uses.
 const SEG_TOUCH: u64 = super::mem::layout("SEG-TOUCH");
 
-struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W), f: u64, out: Option<(u64, u64)>, k: u64, gcs: u64, queued: bool, marks: Vec<Mark> }
+struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W), f: u64, out: Option<(u64, u64)>, k: u64, gcs: u64, queued: bool, marks: *const Mark, under: Option<usize> }
 
 // All segment state of this thread in one record, reached without a borrow: a QC call made while
 // it is in use may switch segments, so no access lives across apply1 or seg_switch.
-struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, marks: Vec<Mark>, room: Option<usize> }
-thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new(), room: None }) }; }
+// FREE and CUR are chains through `under`, and MARKS one through the frames that made the marks, so a run allocates no list for them.
+struct Segs { all: Vec<Seg>, free: Option<usize>, cur: Option<usize>, swept: u64, susp: Vec<usize>, marks: *const Mark, room: Option<usize>, tight: u64 }
+thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: None, cur: None, swept: 0, susp: Vec::new(), marks: std::ptr::null(), room: None, tight: 0 }) }; }
 #[allow(clippy::mut_from_ref)]
 fn segs() -> &'static mut Segs { SEGS.with(|s| unsafe { &mut *s.get() }) }
 
@@ -449,7 +457,11 @@ unsafe extern "C" fn seg_switch(save: *mut u64, to: u64, v: u64) -> u64 {
 // A mark: where an open %seg-mark saved its stack pointer, and its roots top, whose slot holds the reader value
 // it replaced (a root, so a collection keeps it current). MARKS holds the running segment's marks; seg_enter
 // swaps them with the entered segment's own.
-struct Mark { save: u64, top: W }
+struct Mark { sp: u64, top: W, under: *const Mark }
+
+fn mark_last() -> Option<&'static Mark> { unsafe { segs().marks.as_ref() } }
+
+fn mark_pop() -> Option<&'static Mark> { mark_last().inspect(|m| segs().marks = m.under) }
 
 fn reader_slot() -> *mut u64 { mem().st(super::mem::S_REGS_LO).payload() as *mut u64 }
 
@@ -460,18 +472,17 @@ fn mark_close(m: &Mark) {
 
 extern "C" fn mark_body(f: u64) -> u64 {
     let r = apply1(f, W::NIL.0);
-    let m = segs().marks.pop().unwrap();
-    mark_close(&m);
+    mark_close(mark_pop().unwrap());
     r
 }
 
 pub fn seg_mark(v: W, f: W) -> W {
-    let mut sp = 0u64;
     let top = mem().st(super::mem::S_REGS_TOP);
     unsafe { *(top.payload() as *mut u64) = *reader_slot(); *reader_slot() = v.0 };
     mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
-    segs().marks.push(Mark { save: &raw mut sp as u64, top });
-    W(unsafe { seg_switch(&raw mut sp, 0, f.0) })
+    let mut mark = Mark { sp: 0, top, under: segs().marks };
+    segs().marks = &raw const mark;
+    W(unsafe { seg_switch(&raw mut mark.sp, 0, f.0) })
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -480,7 +491,7 @@ const SEG_FRAME: (usize, usize) = (64, 48);
 const SEG_FRAME: (usize, usize) = (160, 88);
 
 fn seg_with<R>(id: usize, f: impl FnOnce(&mut Seg) -> R) -> R { f(&mut segs().all[id]) }
-fn seg_cur() -> usize { *segs().cur.last().unwrap_or_else(|| die("shift outside reset")) }
+fn seg_cur() -> usize { segs().cur.unwrap_or_else(|| die("shift outside reset")) }
 fn apply1(f: u64, x: u64) -> u64 {
     let apply: extern "C" fn(u64, u64) -> u64 = unsafe { std::mem::transmute(APPLY1.get()) };
     apply(f, x)
@@ -508,7 +519,7 @@ fn seg_sweep() {
     susp.retain(|&id| {
         let seg = &mut all[id];
         let dead = seg.k == 0 || (seg.gcs < gcs && super::mem::get(W(seg.k), 0).payload() >> super::mem::HDR_MARK_SHIFT != epoch);
-        if dead { if seg.k != 0 { seg.k = 0; free.push(id) } seg.queued = false }
+        if dead { if seg.k != 0 { seg.k = 0; seg.under = free.replace(id) } seg.queued = false }
         !dead
     });
 }
@@ -516,23 +527,33 @@ fn seg_sweep() {
 // A segment counts as allocated from its start until it ends by itself, so dropped ones bring the next collection nearer whether they were new or used again.
 fn seg_spent(change: impl FnOnce(u64, u64) -> u64) { mem().set_st(super::mem::S_SPENT, W::uint(change(mem().st(super::mem::S_SPENT).payload(), SEG_TOUCH))) }
 
-fn seg_new(f: u64) -> usize {
+// With no address space left for a stack, everything is collected once: the stacks of dead continuations are used again.
+#[inline(always)]
+fn seg_new(f: u64) -> Result<usize, Fault> {
     seg_spent(u64::saturating_add);
-    if segs().free.is_empty() { seg_sweep() }
-    let id = segs().free.pop().unwrap_or_else(|| {
+    let st = segs();
+    if st.free.is_none() && !st.susp.is_empty() { seg_sweep() }
+    let id = if let Some(id) = st.free { st.free = st.all[id].under; id } else {
         let p = unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
         if p == libc::MAP_FAILED {
+            let next = mem().st(super::mem::S_GCS).payload() + 1;
+            if st.tight < next {
+                st.tight = next + 1;
+                mem().set_st(super::mem::S_MINORS, W::uint(0));
+                mem().set_st(super::mem::S_SPENT, mem().st(super::mem::S_BUDGET));
+                return Err(Fault::Refill(SEG_TOUCH));
+            }
             let h = mem().st(super::mem::S_OVERFLOW);
             if mem().is(h, super::mem::K_CLO) { apply1(h.0, W::NIL.0); }
             die("cannot map a stack segment")
         }
         unsafe { libc::mprotect(p, SEG_PAGE, libc::PROT_NONE); libc::mprotect(p.cast::<u8>().add(SEG_PAGE + SEG_REGS).cast(), SEG_PAGE, libc::PROT_NONE) };
-        let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: None, k: 0, gcs: 0, queued: false, marks: Vec::new() };
-        segs().all.push(seg);
-        segs().all.len() - 1
-    });
+        let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: None, k: 0, gcs: 0, queued: false, marks: std::ptr::null(), under: None };
+        st.all.push(seg);
+        st.all.len() - 1
+    };
     seg_init(id, f);
-    id
+    Ok(id)
 }
 
 // A frame below top that seg_switch enters by returning into seg_main.
@@ -547,7 +568,7 @@ fn seg_init(id: usize, f: u64) {
         let sp = seg_frame(((s.base + SEG_BYTES) & !15) as u64);
         let r = (s.base + SEG_PAGE + 16) as u64;
         (s.sp, s.regs, s.f, s.out) = (sp as u64, (W::uint(r), W::uint(r + 8)), f, None);
-        s.marks.clear();
+        s.marks = std::ptr::null();
     });
 }
 
@@ -560,7 +581,7 @@ fn room_open(stack: Option<usize>) {
 
 extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
     let addr = unsafe { (*info).si_addr() } as usize;
-    let id = segs().cur.last().copied();
+    let id = segs().cur;
     let h = mem().st(super::mem::S_OVERFLOW);
     let Some(id) = id.filter(|&i| (segs().all[i].base..segs().all[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)) else { die("segmentation fault") };
     if !mem().is(h, super::mem::K_CLO) { die("stack overflow") }
@@ -572,11 +593,11 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
     // A mark too near the end of the stack or of the roots could not hold the handler: it is closed and the next one takes the error.
     // So is a mark whose own switch overflowed before it saved its stack pointer (still 0).
     let (lo, hi) = seg_with(id, |s| (s.base + 2 * SEG_PAGE + SEG_REGS, s.base + SEG_PAGE + SEG_REGS));
-    let room = |m: &Mark| (unsafe { *(m.save as *const u64) } as usize).checked_sub(lo).is_some_and(|n| n >= SEG_ROOM) && hi - m.top.payload() as usize >= SEG_ROOM / 8;
-    while segs().marks.last().is_some_and(|x| !room(x)) { let m = segs().marks.pop().unwrap(); mark_close(&m) }
-    if let Some(&Mark { save, top }) = segs().marks.last() {
+    let room = |m: &Mark| (m.sp as usize).checked_sub(lo).is_some_and(|n| n >= SEG_ROOM) && hi - m.top.payload() as usize >= SEG_ROOM / 8;
+    while let Some(m) = mark_last().filter(|m| !room(m)) { mark_pop(); mark_close(m) }
+    if let Some(&Mark { sp, top, .. }) = mark_last() {
         mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
-        let sp = seg_frame((unsafe { *(save as *const u64) } - 256) & !15);
+        let sp = seg_frame((sp - 256) & !15);
         seg_with(id, |s| s.f = h.0);
         unsafe { seg_switch(&mut 0u64, sp, 0) };
     }
@@ -610,43 +631,45 @@ fn seg_guard() {
 fn seg_enter(id: usize, v: u64) -> u64 {
     let m = mem();
     let parent = (m.st(super::mem::S_REGS_LO), m.st(super::mem::S_REGS_TOP));
-    let (lo, top) = seg_with(id, |s| { s.parent = parent; s.regs });
+    let st = segs();
+    let s = &mut st.all[id];
+    s.parent = parent;
+    let (lo, top) = s.regs;
     unsafe { *((lo.payload() - 16) as *mut u64) = parent.0.0; *((lo.payload() - 8) as *mut u64) = parent.1.0 };
     m.set_st(super::mem::S_REGS_LO, W(lo.payload()));
     m.set_st(super::mem::S_REGS_TOP, top);
-    let st = segs();
-    st.cur.push(id);
-    std::mem::swap(&mut st.marks, &mut st.all[id].marks);
-    let (save, to) = (&raw mut st.all[id].parent_sp, st.all[id].sp);
+    s.under = st.cur.replace(id);
+    std::mem::swap(&mut st.marks, &mut s.marks);
+    let (save, to) = (&raw mut s.parent_sp, s.sp);
     let r = unsafe { seg_switch(save, to, v) };
     let st = segs();
     std::mem::swap(&mut st.marks, &mut st.all[id].marks);
-    st.cur.pop();
+    st.cur = st.all[id].under;
     m.set_st(super::mem::S_REGS_LO, parent.0);
     m.set_st(super::mem::S_REGS_TOP, parent.1);
     match seg_with(id, |s| s.out.take()) {
         Some((g, k)) => apply1(g, k),
-        None => { segs().free.push(id); seg_spent(u64::saturating_sub); r }
+        None => { let st = segs(); st.all[id].under = st.free.replace(id); seg_spent(u64::saturating_sub); r }
     }
 }
 
-pub fn seg_run(f: W) -> W { seg_bind(seg_ask(), f) }
+pub fn seg_run(f: W) -> Result<W, Fault> { seg_bind(seg_ask(), f) }
 
 pub fn seg_ask() -> W { W(unsafe { *(mem().st(super::mem::S_REGS_LO).payload() as *const u64) }) }
 
-pub fn seg_bind(v: W, f: W) -> W {
+pub fn seg_bind(v: W, f: W) -> Result<W, Fault> {
     seg_guard();
-    let id = seg_new(f.0);
+    let id = seg_new(f.0)?;
     unsafe { *(seg_with(id, |s| s.regs.0).payload() as *mut u64) = v.0 };
-    W(seg_enter(id, 0))
+    Ok(W(seg_enter(id, 0)))
 }
 
 // An exit gives g's value to the innermost mark of the running segment; with none it leaves the segment with it.
 pub fn seg_exit(g: W) -> ! {
     let r = apply1(g.0, W::NIL.0);
-    let Some(m) = segs().marks.pop() else { seg_leave(seg_cur(), r) };
-    mark_close(&m);
-    unsafe { seg_switch(&mut 0u64, *(m.save as *const u64), r) };
+    let Some(m) = mark_pop() else { seg_leave(seg_cur(), r) };
+    mark_close(m);
+    unsafe { seg_switch(&mut 0u64, m.sp, r) };
     unreachable!()
 }
 
