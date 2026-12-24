@@ -202,7 +202,7 @@
  (fn (minors grown spent live kept)
    (if (%lt (%mul (%shr spent 10) (%shr kept 10)) (%mul (%shr grown 10) (%shr (%add kept (gc-full-room kept (gc-st S-FLOOR))) 10)))
        (let ((n (gc-larger 1 (gc-smaller DULL-MOST (%mul 2 (gc-st S-DULL))))) (x (gc-set S-DULL n)) (y (gc-set S-ALONE n)) (z (gc-set S-MINORS 0))) 0)
-       (let ((x (gc-set S-DULL 0)) (last (%lt (gc-rest-room live kept) (gc-larger GROW-BYTES (%shr kept 2)))) (y (gc-set S-MINORS (if last 0 (%sub minors 1))))) (if last 1 0)))))
+       (let ((x (gc-set S-DULL 0)) (last (%lt (gc-rest-room live kept) (gc-larger GROW-BYTES (%shr (gc-smaller kept (gc-full-room kept 0)) 1)))) (y (gc-set S-MINORS (if last 0 (%sub minors 1))))) (if last 1 0)))))
 (gc-older
  (fn (kept)
    (let ((k (gc-set S-KEPT kept)) (n (gc-st S-ALONE)))

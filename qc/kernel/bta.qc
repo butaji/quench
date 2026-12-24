@@ -509,9 +509,11 @@
 (define (init-of fx t) (if (%eq? (%car t) (quote V)) (let ((e (%load (%load fx INITN) (cadr t)))) (if (%eq? (%kind e) (quote list)) (init-of fx e) t)) t))
 (define (bind-params fx ps as) (if (if (%null? ps) 1 (%null? as)) 0 (begin (upd fx A1 (%car ps) (%car as)) (bind-params fx (%cdr ps) (%cdr as)))))
 (define (reach fx edges todo target) (begin (int! fx RWALK (%add (%load (%load fx NUMS) RWALK) 1)) (reach-from fx edges todo target)))
+(define (reached? fx x) (%eq (%load (%load (%load fx COLS) RVIS) x) (%load (%load fx NUMS) RWALK)))
+(define (not-reached fx xs todo) (if (%null? xs) todo (not-reached fx (%cdr xs) (if (reached? fx (%car xs)) todo (%cons (%car xs) todo)))))
 (define (reach-from fx edges todo target)
   (if (%null? todo) 0
       (let ((x (%car todo)))
         (if (%eq x target) 1
-            (if (%eq (%load (%load (%load fx COLS) RVIS) x) (%load (%load fx NUMS) RWALK)) (reach-from fx edges (%cdr todo) target)
-                (begin (int-at! fx RVIS x (%load (%load fx NUMS) RWALK)) (reach-from fx edges (app (%load edges x) (%cdr todo)) target)))))))
+            (if (reached? fx x) (reach-from fx edges (%cdr todo) target)
+                (begin (int-at! fx RVIS x (%load (%load fx NUMS) RWALK)) (reach-from fx edges (not-reached fx (%load edges x) (%cdr todo)) target)))))))

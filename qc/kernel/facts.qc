@@ -1,6 +1,6 @@
 (cells NUMS IDS COLS ROWS AVS INITN INFO NAMEOF FREES DSEEN GROUPS NODE WHYS CELLK HOME COPIES TGT SELS LT TOLD FX-SIZE)
 (cells NID CUR RWALK WALK VISIT FULL RSTAMP EXTERN CAP AHEAD AHEAD-WALK ROUND NUMS-SIZE)
-(cells Q COPIED CALLS LOOSE OWN IDS-SIZE)
+(cells Q AGAIN COPIED CALLS LOOSE OWN IDS-SIZE)
 (cells ENCL LINE SINCE INQ OWNER SCORE THREAD CLASH CYCLIC GROUP LINED WALKS DOORS IDLE FL RVIS VIS NS WHY SELF GIVES RAISES HEEDS HOLDS FIXED CELLI LEAF COPY-OF MADE-AT FIRST-OF DSTAMP SLEAF WORLD RN RNS TOPS BY-NAME WHOLE COLS-SIZE) 
 (cells DEPS EQS RESETS EDGES LEANS ROWS-SIZE)
 (cells A1 A2 AVS-SIZE)
@@ -68,7 +68,11 @@
            (%store fx NODE (wider (%load fx NODE) was n NO-CALL)) (%store fx CELLK (more-room (%load fx CELLK) was n)) (%store fx HOME (more-room (%load fx HOME) was n))
            (%store fx COPIES (wider (%load fx COPIES) was n (quote ()))) (%store fx TGT (wider (%load fx TGT) was n (quote ()))) (%store fx SELS (wider (%load fx SELS) was n (quote ())))
            0)))
-(define (enq fx u) (if (%eq (%load (%load (%load fx COLS) INQ) u) 1) 0 (begin (int-at! fx INQ u 1) (ints! fx Q (%cons u (%load (%load fx IDS) Q))))))
+(define EAGER-RUNS 64)
+(define (runs-of fx u) (%load (%load (%load fx COLS) INQ) u))
+(define (enq fx u)
+  (let* ((was (runs-of fx u)) (to (if (%lt was (%mul 2 EAGER-RUNS)) Q AGAIN)))
+    (if (%eq (%and was 1) 1) 0 (begin (int-at! fx INQ u (%add was 1)) (ints! fx to (%cons u (%load (%load fx IDS) to)))))))
 (define (subscribed? id u xs)
   (if (%null? xs) 0
       (let ((edge (%car xs)))
@@ -76,7 +80,7 @@
             1 (subscribed? id u (%cdr xs))))))
 (define (first-time? fx id u)
   (begin
-    (if (%eq (%len (%load fx DSEEN)) 0) (new-seen! fx (pow2-above (%mul 2 (%len (%load fx INFO))) 8)) 0)
+    (if (%eq (%len (%load fx DSEEN)) 0) (new-seen! fx (pow2-above (%mul 16 (%len (%load fx INFO))) 8)) 0)
     (let* ((b (%and (%add (%mul id 40503) u) (%sub (%len (%load fx DSEEN)) 1)))
            (edges (%load (%load fx DSEEN) b)))
       (if (subscribed? id u edges) 0
@@ -86,9 +90,12 @@
 (define (rd fx arr id)
   (let ((u (%load (%load fx NUMS) CUR)) (us (%load (%load (%load fx ROWS) DEPS) id)))
     (begin (if (if (%null? us) #f (%eq (%car us) u)) 0 (subscribe fx id u)) (%load arr id))))
+(define (drained? fx) (if (%null? (%load (%load fx IDS) Q)) (%null? (%load (%load fx IDS) AGAIN)) #f))
+(define (next-round fx) (begin (ints! fx Q (rev (%load (%load fx IDS) AGAIN))) (ints! fx AGAIN (quote ()))))
 (define (drain-with fx run)
-  (let ((q (%load (%load fx IDS) Q))) (if (%null? q) 0
-      (let ((u (%car q))) (begin (ints! fx Q (%cdr q)) (int-at! fx INQ u 2) (int! fx CUR u) (run u) (drain-with fx run))))))
+  (let ((q (%load (%load fx IDS) Q)))
+    (cond ((drained? fx) 0) ((%null? q) (begin (next-round fx) (drain-with fx run)))
+          (else (let ((u (%car q))) (begin (ints! fx Q (%cdr q)) (int-at! fx INQ u (%add (runs-of fx u) 1)) (int! fx CUR u) (run u) (drain-with fx run)))))))
 
 (define (st-nid st) (%car st))
 (define (st-frees st) (cadr st))
