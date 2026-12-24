@@ -86,7 +86,7 @@
   (let ((i (%load s 2)))
     (cond ((%lt i 0) (chain-seek c (%load p 1) k))
           ((%lt (%load s 3) SH-ACCESSOR) (chain-hold c p (quote ()) i))
-          (else (chain-hold c p (new-entry k (quote ()) 0) (%sub -2 i))))))
+          (else (chain-hold c p (entry-of k (quote ()) 0 ENTRY-GONE (quote ())) (%sub -2 i))))))
 (define (chain-hold c h e i) (-> (Site (or JSObject nil) (or Entry nil) int) Truth) (begin (site-put-holder c h) (site-put-entry c e) (site-put-room c i) #t))
 (define (site-absent? c o) (-> (Site JSObject) Truth) (if (same? (%load o T-SHAPE) (%load c SITE-SHAPE)) (%lt (%load c SITE-SLOT) 0) #f))
 (define (site-up-get c o k) (-> (Site JSObject JSKey) JSValue)
