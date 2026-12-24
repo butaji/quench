@@ -122,30 +122,33 @@
 (define (young! cx p) (-> (PCx (or sym int)) int) (fact! cx YOUNG p (num-at cx GC-TURN)))
 (define (young? cx p) (-> (PCx (or sym int)) int) (let ((e (tab-get (words-in cx YOUNG) p))) (if e (%eq? (%cdr e) (num-at cx GC-TURN)) 0)))
 (define (no-pointer? cx w) (cond ((int? w) #t) ((raw? cx w) (%eq (word-fact cx w) SMALL-INT)) ((%eq (word-fact cx w) FLOAT) #t) ((tab-get (words-in cx FLOATS) w) #t) (else #f)))
+;; A value that is no pointer needs no note, and before a full collection nothing is logged: both are asked here, before the call.
+;; PAST is a block of its own, so that no edge out of the cold code lies in the hot code.
 ;; What the rare path needs goes through memory, so the common path moves no word into an argument register.
 (define (barrier! cx p at off v) (-> (PCx (or sym int) (or sym int) int (or sym int)) int)
   (if (young? cx p) 0
-      (let ((old (label! cx (quote old))) (go (label! cx (quote kept))))
+      (let ((old (label! cx (quote old))) (met (label! cx (quote met))) (noted (label! cx (quote noted))) (past (label! cx (quote past))) (go (label! cx (quote kept))))
         (begin (emit! cx (list (quote brif) (half-is cx p (HDR-HIGH) (HDR-YOUNG)) (list go) (list old)))
                (start! cx old (quote ()) 1)
+               (emit! cx (list (quote brif) (tagged? cx v (TAG-PTR)) (list met) (list past)))
+               (start! cx past (quote ()) 1)
+               (emit! cx (list (quote jump) (list go)))
+               (start! cx met (quote ()) 1)
+               (emit! cx (list (quote brif) (vl cx (list (quote load) (quote i32) (TRUSTED) (list (quote %stt)) (%mul 8 (S-MINORS)))) (list noted) (list past)))
+               (start! cx noted (quote ()) 1)
                (state-set! cx (S-OLD) p) (state-set! cx (S-OLD-AT) (if (%eq off 0) at (vl cx (list (quote iadd) at (k! off))))) (state-set! cx (S-OLD-NEW) v)
                (shared-emit! cx (quote kq.old) -1 (quote ()))
                (emit! cx (list (quote jump) (list go)))
                (start! cx go (quote ()) 0)))))
 ;; HDR-YOUNG is the high half of a header without a mark; blocks past 2^24 words never match it and are told apart here.
 ;; A marked object now holds V at the address AT: a small one goes to the log and loses its mark, of a large one the slot goes, when V is young.
-;; No log is needed when the next collection is a full one.
-(define (log-body cx p at v) (-> (PCx (or sym int) (or sym int) (or sym int)) (or sym int))
-  (branch-word cx (ieq cx (state-word cx (S-MINORS)) (k! (tag-word (TAG-INT)))) (fn () (k! 0)) (fn () (log-old cx p at v))))
 ;; A word left here for a helper: the collector must not find it later.
 (define (state-taken cx i) (let* ((w (state-word cx i)) (z (state-set! cx i (k! 0)))) w))
-(define (log-old cx p at v) (-> (PCx (or sym int) (or sym int) (or sym int)) (or sym int))
+(define (log-body cx p at v) (-> (PCx (or sym int) (or sym int) (or sym int)) (or sym int))
   (branch-word cx (vl cx (list (quote icmp) (quote ule) (size-of-block cx p) (k! (LOGGED-WHOLE))))
     (fn () (begin (log! cx p) (emit! cx (list (quote istore8) (TRUSTED) (k! 0) p (HDR-MARK-BYTE))) (k! 0)))
-    (fn () (branch-word cx (tagged? cx v (TAG-PTR))
-             (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) p (HDR-MARK-BYTE)))
-                      (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) v (HDR-MARK-BYTE))) (fn () (k! 0)) (fn () (log! cx (bit-or cx at (k! (LOG-SLOT)))))))
-                      (fn () (k! 0))))
+    (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) p (HDR-MARK-BYTE)))
+             (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) v (HDR-MARK-BYTE))) (fn () (k! 0)) (fn () (log! cx (bit-or cx at (k! (LOG-SLOT)))))))
              (fn () (k! 0))))))
 ;; A log longer than the young room (one slot written over and over) starts again, and the next collection is a full one, which needs no log.
 (define (log! cx w)
