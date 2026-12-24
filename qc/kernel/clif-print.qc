@@ -170,7 +170,7 @@
            (map (fn (b) (main-fn! cx (bind-name b) (bind-value b))) fns)
            (map (fn (b) (if (if (const-term? (bind-value b)) #t (pair-term? (bind-value b))) 0 (begin (bind! cx (bind-name b) (under-let cx (bind-name b) (fn () (value cx (bind-value b))))) (global-store! cx (bind-name b))))) vals)
            0)))
-(define (cons-term? e) (-> (Expr) truth) (match e ((Op o _) (%eq? o (quote %cons))) (else #f)))
+(define (cons-term? e) (-> (Expr) truth) (match e ((Op o _) (%eq? o (quote %cons))) (else (pair-term? e))))
 (define PLACED 2)
 (define (pair-term? e) (-> (Expr) truth) (match e ((Lit v) (match v ((Both _) #t) (else #f))) (else #f)))
 (define (datum-of e) (-> (Expr) data) (match e ((Lit v) (match v ((Both p) p) (else (fail (quote not-a-pair))))) (else (fail (quote not-a-pair)))))

@@ -182,7 +182,7 @@
   (let ((x (bind-name b)) (e (bind-value b)))
     (match e
       ((Fun ps _) (list (base-name x) (quote fn) x (len ps) (small-of cx x)))
-      (else (if (const-term? e) (list (base-name x) (quote const) (printer-form e) x) (list (base-name x) (if (if (cons-term? e) #t (pair-term? e)) (quote pair) (quote value)) x))))))
+      (else (if (const-term? e) (list (base-name x) (quote const) (printer-form e) x) (list (base-name x) (if (cons-term? e) (quote pair) (quote value)) x))))))
 (define (exports-of cx t open) (-> (PCx Expr Marks) (seq data))
   (match t
     ((Let bs b) (over (fn (c acc) (if (if (fn? (bind-value c)) (%eq (mark-of open (bind-name c) 0) 1) #t) (%cons (export-of cx c) acc) acc)) (exports-of cx b open) (rev bs)))
