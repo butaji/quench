@@ -96,8 +96,10 @@ N.drain = () => {
     N.onTick();
   } catch (e) { N.fatal(e, false); }
 };
-/** Runs the microtasks and tells Node which promises they left rejected; how many. */
-N.micro = () => { const f = N.boot.frame, ms = H.jobs(); loop.jobs = ms < 0 ? Infinity : N.now() - N.t0 + ms; N.boot.frame = f; let n = 0; for (const p of H.rejected()) { const [, why, handled] = H.promise(p); if (!handled) { N.onReject(0, p, why); n++; } } return n; };
+/** Runs the microtasks and tells Node which promises they left rejected, and which of those told before are handled by now; how many. */
+let told = [];
+N.micro = () => { const f = N.boot.frame, ms = H.jobs(); loop.jobs = ms < 0 ? Infinity : N.now() - N.t0 + ms; N.boot.frame = f; let n = 0; for (const p of H.rejected()) { const [, why, handled] = H.promise(p); if (!handled) { try { if (why instanceof Error) why.stack; } catch {} N.onReject(0, p, why); // read once, the stack is the error's own, which Node asks for
+      n++; told.push(p); } } told = told.filter((p) => { const late = H.promise(p)[2]; if (late) { N.onReject(1, p); n++; } return !late; }); return n; };
 N.fatal = (e, fromPromise) => {
   let ok = false, code = 0; try { ok = N.process._fatalException ? N.process._fatalException(e, fromPromise) : false; } catch (e2) { e = e2; code = 7; }
   if (ok) return; N.sys('write', 2, ...((b) => [b, b.length])(N.enc(`Uncaught:\n${N.show(e)}\n`))); N.exit(code || N.process.exitCode || 1);

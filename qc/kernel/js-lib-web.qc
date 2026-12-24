@@ -4,7 +4,7 @@
 (class messageport Port)
 (define (install-web r g) (-> (Realm JSObject) JSObject)
   (begin
-    (def-data g "global" g 5)
+    (def-data g "global" g 7)
     (def-builtins-in r g (list (bi1 "queueMicrotask" 1 this-any arg-any (fn (t f) (if (callable? f) (begin (pm-enqueue r (fn () (js-call f (quote ()) (quote ())))) (quote ())) (throw-type (quote not-callable)))))))
     (made-class r g "TextEncoder" (list (bi1 "encode" 1 this-encoder arg-any (fn (o v) (bytes-object r (kind-proto r (kind-named (quote Uint8))) (utf8-of (if (nullish? v) "" (to-string v)))))))
                 (fn (p args) (mkobj p (quote textencoder) (quote ()))))

@@ -12,3 +12,16 @@ for (const x of e) print(String(x), x | 0, x >>> 0, ~~x, x << 1, x >> 1, x ^ 5);
 const i8 = new Int8Array(e), u8 = new Uint8Array(e), u8c = new Uint8ClampedArray(e), i16 = new Int16Array(e), i32 = new Int32Array(e), u32a = new Uint32Array(e);
 print(i8.join()); print(u8.join()); print(u8c.join()); print(i16.join()); print(i32.join()); print(u32a.join());
 let s = 0; for (let r = 0; r < 300; r++) for (let i = 0; i < 24; i++) { i32[i % 24] = e[i] * 1.5; s = (s + i32[i] + ((e[i] * 0.75) | 0)) | 0; } print(s);
+function checkScale(x) {
+  const expected = x * Number("1000");
+  let product = x;
+  product *= 1000;
+  if (!Object.is(1000 * x, expected) || !Object.is(x * 1000, expected) || !Object.is(product, expected)) {
+    throw Error("scale " + x);
+  }
+}
+for (const v of [0, -0, 1, -1, 0.25, 2147483647, -2147483648, 2147483648, 2 ** 47, Infinity, NaN, "2", null]) checkScale(v);
+function zeroProducts(x) {
+  if (!Object.is(0 * x, -0) || !Object.is(x * 0, -0)) throw Error("lost negative zero");
+}
+zeroProducts(-1);
