@@ -25,7 +25,7 @@
 (data (Entry (made entry-of)) (Entry (key JSKey) (value JSValue) (flags int) (place int) (pair (or Getset nil)) (run JSFn)))
 (data (Getset (made getset)) (Getset (get JSValue) (set JSValue)))
 (data (Slots (made slots-room slots-of NO-SLOTS two-slots slots-list)) (Slots (rest items JSValue)))
-(data (Dense (made mkarray-in arr-put-dense array-proto NO-DENSE ary-holes)) (Dense (rest items JSValue)))
+(data (Dense (made mkarray-in dense-new arr-put-dense array-proto NO-DENSE ary-holes)) (Dense (rest items JSValue)))
 (data (Margs (made margs-vec)) (Margs (env Env) (rest slots int)))
 (data RawArgs (RawArgs (count int args-count) (values (seq JSValue)) (self (or SelfCell nil)) (env Env) (slots (seq int))))
 (data (Cell (made box)) (Cell (value (or JSValue nil))))

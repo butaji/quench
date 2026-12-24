@@ -201,7 +201,9 @@ impl Mem {
     pub fn static_from(&self, at: u64) { self.set_st(S_STATICS, W::uint(at)) }
 
     /// The memory a program has made: its state and statics, its heap up to the frontier and the marks of that heap's lines.
+    /// The log of changed old objects is not in it, so a run's first collection visits everything.
     pub fn made(&self) -> [(u64, usize); 3] {
+        self.set_st(S_MINORS, W::uint(0));
         let at = |s: usize| self.st(s).payload();
         let (lo, end) = (at(S_HEAP_LO), at(S_FRONTIER));
         [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(S_LINES), ((end - lo) >> LINE_SHIFT) as usize)]
@@ -215,8 +217,6 @@ impl Mem {
             at += len.next_multiple_of(crate::clif::code::PAGE) as u64;
         }
         self.set_st(S_HEAP_HI, W::uint(end));
-        // The log of changed old objects is not in the file, so the first collection visits everything, unless nothing was in it (qc/qx/dense.qc).
-        if self.st(S_LOG).payload() != self.st(S_MARKS).payload() + WORD { self.set_st(S_MINORS, W::uint(0)) }
         Ok(())
     }
 
