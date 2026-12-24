@@ -168,6 +168,8 @@
             (list "selected-owner" (dispatch "mcall" "((5 4))") (quote (residual (foo) ())))
             (list "selected-self" (dispatch "mcall" "((5 5))") (quote (residual (foo) ())))
             (list "missing-mode" (modes "mcall" "(7)" "()") (quote (mix-error parameter-modes)))
+            (list "invalid-mode" (modes "ucall" "(7)" "(3)") (quote (mix-error parameter-modes)))
+            (list "negative-mode" (modes "mcall" "(7)" "(-1)") (quote (mix-error parameter-modes)))
             (list "extra-mode" (modes "ucall" "()" "(0)") (quote (mix-error parameter-modes)))
             (list "redirect-ucall" (redirect "ucall") (quote (mix-error candidate-arity)))
             (list "redirect-mcall" (redirect "mcall") (quote (mix-error candidate-arity)))
