@@ -11,7 +11,7 @@
 (os.bytes-new
  (fn (n)
    (let ((b (%alloc (%add (%shr (%add n 7) 3) 2))) (a (%addr b)) (e (%add a (%add 24 (%and (%add n 7) -8)))) (z (os-zeros (%add a 24) e)) (k (os-kind! a K-STR)) (l (%poke (%add a WORD-BYTES) n)))
-     (%block-at "" a))))
+     (%block-at (quote "") a))))
 (os-words (fn (from to e) (if (%lt from e) (let ((w (%poke to (%peek from)))) (os-words (%add from WORD-BYTES) (%add to WORD-BYTES) e)) 0)))
 (os.copy
  (fn (b)
@@ -26,10 +26,10 @@
    (if (%eq? (%kind xs) (quote list))
        (let ((x (%car xs)))
          (if (%eq? (%kind x) (quote sym)) (let ((n (%byte-len x)) (m (os-move x 0 to at n))) (os-pour (%cdr xs) to (%add at n)))
-             (let ((ok (if (%lt x 0) 0 (%lt x 256))) (b (if ok (%byte-set to at x) (os-die "symbol byte out of range")))) (os-pour (%cdr xs) to (%add at 1)))))
+             (let ((ok (if (%lt x 0) 0 (%lt x 256))) (b (if ok (%byte-set to at x) (os-die (quote "symbol byte out of range"))))) (os-pour (%cdr xs) to (%add at 1)))))
        to)))
 (os.symbytes (fn (xs) (let ((n (os-size xs 0))) (os-pour xs (os.bytes-new n) 0))))
-(os-real (fn (s) (if (%ptr? s) s (if (%eq? s #t) "#t" "#f"))))
+(os-real (fn (s) (if (%ptr? s) s (if (%eq? s (quote #t)) (quote "#t") (quote "#f")))))
 (os.find
  (fn (s n from)
    (let ((t (os-real s)) (w (os-real n)) (ln (%byte-len w)) (last (%sub (%byte-len t) ln)))
@@ -42,7 +42,7 @@
              (let ((r (os-near s n ln last i (%add i 8)))) (if (%lt r 0) (os-find s n ln last (%add i 8) first) r)))))))
 (os-near (fn (s n ln last i e) (if (if (%lt i e) (%lt last i) 1) -1 (if (%eq (%symbyte s i) (%symbyte n 0)) (if (os-same s (%add i 1) n 1 ln) i (os-near s n ln last (%add i 1) e)) (os-near s n ln last (%add i 1) e)))))
 (os-same (fn (s i n j ln) (if (%lt j ln) (if (%eq (%symbyte s i) (%symbyte n j)) (os-same s (%add i 1) n (%add j 1) ln) 0) 1)))
-(os-die (fn (why) (let ((w (os.sys-out 1 (%symcat "error: " why)))) (os.exit 1))))
+(os-die (fn (why) (let ((w (os.sys-out 1 (%symcat (quote "error: ") why)))) (os.exit 1))))
 (os.exit (fn (n) (let ((r (%syscall SYS-EXIT n 0 0 0 0))) (os.exit n))))
 (os-shown (fn (x) (if (%eq? (%kind x) (quote sym)) (os-real x) (%sys-text x))))
 (os-path (fn (p) (os.symbytes (%cons (os-shown p) (quote (0))))))
@@ -72,16 +72,16 @@
    (let ((fd (os-open p TO-WRITE)))
      (if (%lt fd 0) (os-error fd) (let ((r (os-put fd (os-shown x) 0)) (c (os-close fd))) (if (%lt r 0) (os-error r) 0))))))
 (OS-ERRORS (quote ((1 . "Operation not permitted") (2 . "No such file or directory") (13 . "Permission denied") (17 . "File exists") (20 . "Not a directory") (21 . "Is a directory") (24 . "Too many open files") (28 . "No space left on device") (30 . "Read-only file system") (36 . "File name too long"))))
-(os-named (fn (n xs) (if (%null? xs) "Input/output error" (if (%eq (%car (%car xs)) n) (%cdr (%car xs)) (os-named n (%cdr xs))))))
-(os-error (fn (r) (let ((n (%sub 0 r))) (os.symbytes (%cons (os-named n OS-ERRORS) (%cons " (os error " (%cons (%sys-text n) (quote (")")))))))))
+(os-named (fn (n xs) (if (%null? xs) (quote "Input/output error") (if (%eq (%car (%car xs)) n) (%cdr (%car xs)) (os-named n (%cdr xs))))))
+(os-error (fn (r) (let ((n (%sub 0 r))) (os.symbytes (%cons (os-named n OS-ERRORS) (%cons (quote " (os error ") (%cons (%sys-text n) (quote (")")))))))))
 (os-ok (fn (r) (%lt -1 r)))
 (os.sys-remove (fn (p) (let ((path (os-path p))) (os-ok (%syscall SYS-UNLINK HERE (os-text path) 0 0 0)))))
 (os.sys-rename (fn (p q) (let ((from (os-path p)) (to (os-path q))) (os-ok (%syscall SYS-RENAME HERE (os-text from) HERE (os-text to) 0)))))
 (os.sys-cd (fn (p) (let ((path (os-path p))) (os-ok (%syscall SYS-CHDIR (os-text path) 0 0 0 0)))))
 (os-held (fn (fd) (let ((r (%syscall SYS-FLOCK fd 2 0 0 0))) (if (%eq r -4) (os-held fd) (os-ok r)))))
-(os.sys-lock (fn (p) (let ((fd (os-open p TO-WRITE))) (if (%lt fd 0) #f (os-held fd)))))
+(os.sys-lock (fn (p) (let ((fd (os-open p TO-WRITE))) (if (%lt fd 0) (quote #f) (os-held fd)))))
 (os.sys-clock (fn () (let ((b (os.bytes-new 16)) (r (%syscall SYS-CLOCK 0 (os-text b) 0 0 0))) (%add (%mul (%get64 b 0) 1000) (%div (%get64 b 8) 1000000)))))
-(os.sys-env (fn (x) (let ((all (os.sys-read "/proc/self/environ"))) (if (%null? all) all (os-var all (os.symbytes (%cons (os-shown x) (quote ("=")))) 0)))))
+(os.sys-env (fn (x) (let ((all (os.sys-read (quote "/proc/self/environ")))) (if (%null? all) all (os-var all (os.symbytes (%cons (os-shown x) (quote ("=")))) 0)))))
 (os-var
  (fn (all x at)
    (if (%lt at (%byte-len all))
@@ -98,7 +98,7 @@
  (fn (b at end got)
    (if (%lt at end)
        (let ((from (%add at 19)) (x (%slice b from (os.find b (quote-zero) from))) (next (%add at (%add (%symbyte b (%add at 16)) (%shl (%symbyte b (%add at 17)) 8)))))
-         (os-entries b next end (if (if (%eq? x ".") 1 (%eq? x "..")) got (%cons x got))))
+         (os-entries b next end (if (if (%eq? x (quote ".")) 1 (%eq? x (quote ".."))) got (%cons x got))))
        got)))
 (os-count (fn (xs n) (if (%null? xs) n (os-count (%cdr xs) (%add n 1)))))
 (os-drop (fn (xs n) (if (%lt 0 n) (os-drop (%cdr xs) (%sub n 1)) xs)))
@@ -113,9 +113,9 @@
 (os.madvise (fn (a n how) (let ((r (%syscall SYS-MADVISE a n how 0 0))) 0)))
 ;; Of the N pages from A: 1 in the word at TO + 8i when page i is no longer the image's own, by Linux's page map, and for every page without one.
 (os.written
- (fn (a n to)
-   (let ((path (os-path "/proc/self/pagemap")) (fd (%syscall SYS-OPEN HERE (os-text path) TO-READ 0 0)) (size (%shl n 3))
-         (r (if (%lt fd 0) 0 (%syscall SYS-PREAD fd to size (%shl (%shr a 12) 3) 0))) (c (if (%lt fd 0) 0 (os-close fd))))
+ (fn (a n to) ;; the collector asks this, so nothing here takes memory, not even a box for a number that a function gives
+   (let ((path (quote "/proc/self/pagemap\x00")) (fd (%syscall SYS-OPEN HERE (os-text path) TO-READ 0 0)) (size (%shl n 3))
+         (r (if (%lt fd 0) 0 (%syscall SYS-PREAD fd to size (%shl (%shr a 12) 3) 0))) (c (if (%lt fd 0) #f (%eq (%syscall SYS-CLOSE fd 0 0 0 0) 0))))
      (os-pages to (%add to size) (%eq r size)))))
 (os-pages
  (fn (p e read)

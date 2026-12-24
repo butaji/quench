@@ -12,7 +12,7 @@
   (%symbytes 1 ((seq (or int sym))) sym total text os) (%sys-text 1 () sym runs text) (%sys-show 1 () sym runs text) (%f2sym 1 (float) sym acts text) (%bytes-new 1 (int) sym acts bytes os) (%byte-set 3 (sym int int) int acts none) (%get32 2 (sym int) int acts none) (%get64 2 (sym int) int acts none) (%put32 3 (sym int int) int acts none) (%put64 3 (sym int int) int acts none)
   (%fbits 1 (float) int total none) (%bitsf 1 (int) float acts none) (%f32 1 (float) float acts none) (%sym2f 1 (sym) maybe-float acts none) (%clock 0 () float acts none)
   (%sys-parse 1 (sym) data runs data) (%sys-args 0 () argv runs data) (%sys-list 1 (sym) texts runs data os) (%sys-value 1 (int) data runs data) (%sys-result 2 (int int) column runs data) (%sys-read 1 (sym) maybe-sym runs text os) (%sys-own 1 (sym) maybe-sym runs text) (%sys-env 1 (sym) maybe-sym runs text os)
-  (%sys-write 2 (sym sym) failure runs none os) (%sys-run 2 ((seq (seq (or sym int))) int) int runs none) (%sys-clock 0 () int runs none os) (%sys-call 2 (int top) int runs none os) (%syscall 6 (int int int int int int) int runs none) (%sys-mtime 1 (sym) int runs none os) (%sys-allocated 0 () int runs none) (%sys-set-args 1 ((seq sym)) int runs none) (%sys-out 2 (int sym) int runs none os)
+  (%sys-write 2 (sym sym) failure runs none os) (%sys-run 2 ((seq (seq (or sym int))) int) int runs none) (%sys-clock 0 () int runs none os) (%sys-call 2 (int top) int runs none os) (%syscall 6 (int int int int int int) int acts none) (%sys-mtime 1 (sym) int runs none os) (%sys-allocated 0 () int runs none) (%sys-set-args 1 ((seq sym)) int runs none) (%sys-out 2 (int sym) int runs none os)
   (%sys-eval 3 (sym top int) truth runs none) (%sys-load 3 ((seq sym) top int) truth runs none) (%sys-save 2 (int sym) truth runs none) (%sys-cd 1 (sym) truth runs none os) (%sys-remove 1 (sym) truth runs none os) (%sys-lock 1 (sym) truth runs none os) (%sys-link 1 (sym) never runs none) (%sys-emit 1 (top) never runs none) (%sys-keep 1 (sym) sym runs text) (%sys-rename 2 (sym sym) truth runs none os) (%exit 1 (int) never acts none os))))
 (define (plain-slot h) (case h ((%slot) (quote %load)) ((%slot!) (quote %store)) (else h)))
 (define (ops-where ok? rows) (-> ((-> (data) truth) data) (seq sym)) (map (fn (r) (name-or-none (kid r 0))) (keep ok? (all-kids rows))))
@@ -26,6 +26,5 @@
 (define (op-acts h) (kid (op-row h) 4))
 (define (inert-op? h) (case (op-acts h) ((total quiet) #t) (else #f)))
 (define BIT-OPS (keep (fn (h) (%eq? (op-acts h) (quote total))) (ops-giving OPS (quote (bit)))))
-;; An op marked `os` is the function os.NAME of qc/kernel/os.qc in a printed program.
 (define (body-op? h) (-> (sym) truth) (%eq? (kid (op-row h) 6) (quote os)))
 (define (body-name h) (-> (sym) sym) (%symcat "os." (%slice h 1 (%byte-len h))))
