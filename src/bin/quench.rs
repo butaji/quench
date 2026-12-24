@@ -4,7 +4,7 @@ use ql::libc;
 
 use std::io::Write;
 
-#[cfg(not(feature = "run-only"))]
+#[cfg(feature = "printer")]
 use ql::kernel::native::again;
 use ql::kernel::{image, native::run_alone, outcome};
 
@@ -26,7 +26,7 @@ fn run(args: Vec<String>) -> Result<String, String> {
         (Some(span), _) if span.following == image::Projection::Program => run_alone(span, [&args[..1], &[String::new()], &args[1..]].concat(), |w| end(outcome(w))),
         (_, Some(file)) if ext == "img" => run_alone(image::Span::whole(file)?, args[1..].to_vec(), |w| end(outcome(w))),
         // `quench aot` asks a runtime for its image with less in it: .aot-keep OUT RUNTIME NAMES...
-        #[cfg(not(feature = "run-only"))]
+        #[cfg(feature = "printer")]
         _ if ext == "aot-keep" => {
             let [out, runtime, names @ ..] = &args[2..] else { return Err("usage: quench .aot-keep OUT RUNTIME [NAMES...]".into()) };
             let (span, _) = image::entry(image::Span::whole(&exe)?, |w| w == runtime.as_bytes())?.ok_or_else(|| format!("this quench holds no {runtime}"))?;
