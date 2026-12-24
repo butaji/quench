@@ -491,6 +491,7 @@
       ((applied) (show-data (applied file (text-in args 0))))
       ((stages) (if (%null? args) (begin (say-impure lang (quote run) (made-facts lang args)) (if (units? lang) (say-impure lang (quote unit) (made-table lang)) 0)) (pure! lang (quote run) (made-facts lang (words-in args)))))
       ((compiler) (say (list (compiler lang))))
+      ((unit-made) (say (list (unit-made-file lang))))
       ((images) (say (between (program-images (%sys-text lang)) (nl))))
       ((p1-value) (say-value (value-of (quote native) (linked-image lang file args) 0)))
       ((p1-image) (say (list (text-in (linked-image lang file args) 1))))
