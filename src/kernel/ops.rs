@@ -139,7 +139,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%poke8", |m, a| { unsafe { *(addr(m, a[0])? as *mut u8) = int(m, a[1])? as u8 } Ok(a[1]) }),
     ("%fetch", |_, _| Ok(W::ZERO)),
     ("%ptr?", |_, a| Ok(W::bool(a[0].is_ptr()))),
-    ("%addr", |_, a| Ok(W::uint(a[0].payload()))),
+    ("%addr", |_, a| Ok(W::uint(if a[0].is_ptr() { a[0].payload() } else { 0 }))),
     ("%block-at", |m, a| Ok(W::ptr(addr(m, a[1])? as u64))),
     ("%state", |m, _| Ok(W::uint(m.state_addr()))),
     ("%madvise", |_, a| { // the pages from A, N bytes of them, are given back, made large or filled, as Linux names it
