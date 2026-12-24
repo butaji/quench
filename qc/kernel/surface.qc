@@ -292,20 +292,22 @@
       (h-list (fn (bx e) (listout (exs bx (drop e 1)))))
       (h-make-block
        (fn (bx e)
+         (if (some (fn (a) (if (pair? a) (names? (quote itself%) a) 0)) (tl e)) (refused (quote the-activator-mark-itself-stands-only-as-a-whole-word) e)
          (let ((ins (counted (tl e) 0)))
            (let ((held (keep (fn (p) (not (atom? (hd p)))) ins)))
-             (let ((fill (map (fn (p) (l4 (quote %store) (quote block%) (%cdr p) (if (atom? (hd p)) (hd p) (arg-name (%cdr p))))) ins)))
+             (let ((fill (map (fn (p) (l4 (quote %store) (quote block%) (%cdr p) (if (%eq? (hd p) (quote itself%)) (quote block%) (if (atom? (hd p)) (hd p) (arg-name (%cdr p)))))) ins)))
                (ex bx (lets (map (fn (p) (l2 (arg-name (%cdr p)) (hd p))) held)
-                            (l3 (quote let) (l1 (l2 (quote block%) (l2 (quote %alloc) (len ins)))) (%cons (quote begin) (snoc fill (quote block%)))))))))))
+                            (l3 (quote let) (l1 (l2 (quote block%) (l2 (quote %alloc) (len ins)))) (%cons (quote begin) (snoc fill (quote block%))))))))))))
       (h-fill-block
        (fn (bx e)
+         (if (some (fn (a) (if (pair? a) (names? (quote itself%) a) 0)) (tl e)) (refused (quote the-activator-mark-itself-stands-only-as-a-whole-word) e)
          (if (if (%eq? (nth e 2) 0) (%null? (drop e 3)) 0) (l2 (quote %alloc) (ex bx (nth e 1)))
          (let ((held (fn (x name) (if (atom? x) x name))) (row (fn (x name) (if (atom? x) (quote ()) (l1 (l2 name x)))))
                (heads (counted (drop e 3) 0)) (zero? (%eq? (nth e 2) 0)) (size (nth e 1)))
            (let ((after (if (if (pair? heads) (if (pair? size) (%eq? (%car size) (quote %add)) 0) 0) (if (atom? (nth size 1)) (atom? (nth size 2)) 0) 0)))
              (let ((n (if (if zero? 1 after) size (held size (quote fill%n)))) (v (held (nth e 2) (quote fill%v)))
                    (firsts (keep (fn (p) (not (atom? (hd p)))) heads)))
-               (let ((put (map (fn (p) (l4 (quote %store) (quote block%) (%cdr p) (if (atom? (hd p)) (hd p) (arg-name (%cdr p))))) heads)))
+               (let ((put (map (fn (p) (l4 (quote %store) (quote block%) (%cdr p) (if (%eq? (hd p) (quote itself%)) (quote block%) (if (atom? (hd p)) (hd p) (arg-name (%cdr p)))))) heads)))
                  (ex bx (lets (if (if zero? 1 after) (quote ()) (row size (quote fill%n)))
                           (lets (row (nth e 2) (quote fill%v))
                             (lets (map (fn (p) (l2 (arg-name (%cdr p)) (hd p))) firsts)
@@ -315,7 +317,7 @@
                                              (snoc put (l3 (quote let) (l1 (l2 (quote fill%) (l3 (quote fn) (quote (fill%i))
                                                                                 (l4 (quote if) (l3 (quote %lt) (quote fill%i) (if after (nth size 2) n))
                                                                                     (l3 (quote begin) (l4 (quote %store) (quote block%) (if after (l3 (quote %add) (nth size 1) (quote fill%i)) (quote fill%i)) v) (quote (fill% (%add fill%i 1)))) (quote block%)))))
-                                                              (l2 (quote fill%) (if after 0 (len heads)))))))))))))))))))
+                                                              (l2 (quote fill%) (if after 0 (len heads))))))))))))))))))))
       (filled-later?
        (fn (x)
          (if (pair? x)
@@ -331,6 +333,10 @@
                  (if (%eq? (%car e) (quote fn)) 0
                      (if (if (%eq? (%car e) (quote %store)) (if (%eq? (nth e 1) n) (%eq? (%kind (nth e 2)) (quote int)) 0) 0) 1 (some (fn (y) (stored-at? n y)) e))))
              0)))
+      (names?
+       (fn (x e)
+         (if (pair? e) (if (if (%eq? (%car e) (quote quote)) 1 (if (%eq? (%car e) (quote make-block)) 1 (%eq? (%car e) (quote fill-block)))) 0 (some (fn (y) (names? x y)) e)) (%eq? e x))))
+      (hand-made? (fn (x) (allocs? x)))
       (allocs?
        (fn (x)
          (if (pair? x)
@@ -570,7 +576,7 @@
       (def-push
        (fn (bx f acc)
          (if (pair? f)
-             (if (%eq? (%car f) (quote define)) (if (allocs? f) (refused (quote a-block-is-made-only-by-the-activator-make-block-or-fill-block) (nth f 1)) (if (filled-later? f) (refused (quote a-block-of-the-activator-is-filled-again-at-a-fixed-place-use-make-block) (nth f 1))
+             (if (%eq? (%car f) (quote define)) (if (hand-made? f) (refused (quote a-block-is-made-only-by-the-activator-make-block-or-fill-block) (nth f 1)) (if (filled-later? f) (refused (quote a-block-of-the-activator-is-filled-again-at-a-fixed-place-use-make-block) (nth f 1))
                  (if (pair? (nth f 1))
                      (%cons (l2 (hd (nth f 1)) (fn-out bx (tl (nth f 1)) (types-given (drop f 2)) (past-facts (drop f 2)))) acc)
                      (%cons (l2 (nth f 1) (ex bx (nth f 2))) acc))))
@@ -606,8 +612,10 @@
          (if (%eq? (mode prog) (quote %qx-info)) (l2 (shared (tl prog)) (keep notdef (tl prog)))
          (if (%eq? (mode prog) (quote %qx-part)) (bind-list (boxes prog) (rev (defs (boxes prog) (tl prog) (quote ())) (quote ())))
          (if (%eq? (mode prog) (quote %qx-body)) (seqx (boxes prog) (tl prog))
-         (let ((bx (root (shared prog))))
-           (let ((body (seqx bx (keep notdef prog))))
+         (let ((bx (root (shared prog))) (top (keep notdef prog)))
+           (let ((body (if (if (some (fn (f) (if (pair? f) (%eq? (%car f) (quote define)) 0)) prog) (some hand-made? top) 0)
+                           (refused (quote a-block-is-made-only-by-the-activator-make-block-or-fill-block) (hd (keep hand-made? top)))
+                           (seqx bx top))))
              (binds bx
                     (prune (%cons (l2 (quote append%)
                                       (quote (fn (a b) (if (%null? a) b (%cons (%car a) (append% (%cdr a) b))))))
