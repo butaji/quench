@@ -38,7 +38,7 @@
     (if (if (%lt 3 k) (tr-worth? st m r e body) #f) (tr-split st m bound r e body cuts)
       (let ((b (tr-hot st (names-put m r k) (%cons r bound) body cuts))) (%cons (bound-in r e (%car b)) (%cdr b))))))
 (define (tr-worth? st m r e body)
-  (if (if-term? (tr-tail e)) (let ((n (tr-ends st m e))) (if (%lt 7 (%car n)) (if (%lt 0 (%cdr n)) (vr-asks? st r body) #f) #f)) #f))
+  (if (if-term? (tr-tail e)) (let ((n (tr-ends st m e))) (if (%lt 7 (%car n)) (if (%lt 0 (%cdr n)) (%lt 0 (vr-bit st r body)) #f) #f)) #f))
 (define (tr-tail e) (let ((l (lone-let e))) (if (pair? l) (tr-tail (kp-body l)) e)))
 (define (tr-split st m bound r e body cuts)
   (let* ((in (%cons r bound)) (used (tr-used body (quote ()))) (c (tr-cut r (keep (fn (x) (pair? (names-get used x))) in) body)) (ends (%car (tr-ends st m e))) (known (%and ends 7)))

@@ -396,7 +396,7 @@
  (gives vr-only snfact) (type vrpart (pair names names)) (type vrin (-> (snfacts rterm) rterm))
  (takes vr-walk snlook snst sym vrat (or nil vrpart) snfacts rterm) (takes vr-if snlook snst vrin snfacts snfacts rif)
  (takes vr-mixed? snlook snst snfacts rterm) (takes vr-parts? snlook snst sym vrpart snfacts _)
- (takes vr-handed? sym names names sym rterm) (takes vr-parted snlook snst vrin snfacts rterm sym rterm) (gives vr-parted rterm)
+ (takes vr-handed? sym names nameset sym rterm) (takes vr-parted snlook snst vrin snfacts rterm sym rterm) (gives vr-parted rterm)
  (takes vr-named snlook snst vrin snfacts sym rterm (-> (snfacts) rterm)) (gives vr-named rterm)
  (takes vr-lifted snlook snst sym vrpart snfacts rterms) (gives vr-lifted (or nil rterm))
  (takes vr-mixed-at snlook snst vrpart snfacts names rterms int) (gives vr-mixed-at int)
