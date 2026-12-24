@@ -442,7 +442,7 @@
   (let ((b (env-get cx x)))
     (if b (match (%cdr b)
             ((EnvCap i) (if (%eq? (base-name x) INDEX-NAME) (raw-cap cx x i) (sym-val cx x)))
-            (else (if (env-raw? cx (%cdr b)) (whole-of cx (env-word (%cdr b))) (sym-val cx x))))
+            (else (if (env-raw? cx (%cdr b)) (same-word cx WHOLE (env-word (%cdr b))) (sym-val cx x))))
         (sym-val cx x))))
 (define (raw-cap cx x i) (-> (PCx sym int) (or sym int))
   (let* ((key (%symcat x (quote %w))) (e (tab-get (words-in cx LOADS) key)))
