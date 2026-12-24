@@ -453,7 +453,7 @@
 (define (CHECK-FILES) (app (FILES (quote check)) (program-files "qc/qx/check/")))
 (define (TYPES-FILES) (in-roots (FILES (quote types))))
 (define (cmd-types ws) (if (%null? ws) (fail "usage: qx types FILE.ts...") (say-failed (qc-value (TYPES-FILES) (app (in-roots (quote ("qc/types/lib.d.ts"))) ws)))))
-(define (cmd-check ws) (begin (if (go-in (ROOT)) 0 (fail "cannot enter the tree")) (trim-caches!) (say-failed (qc-value (CHECK-FILES) ws))))
+(define (cmd-check ws) (begin (if (go-in (ROOT)) 0 (fail "cannot enter the tree")) (trim-caches!) (say-failed (value-of (quote native) (%cons (image-in (PROGRAM-SLOTS) "check" (ex (CHECK-FILES) (quote ())) (quote host)) (%cons (EXE) ws)) 1))))
 (define (LANGS) (-> () (seq (pair sym (pair sym (seq sym))))) (app (map (fn (r) (let ((ends (part-named (kids-from r 1) (quote ends)))) (%cons (bind-name r) (%cons (bind-name ends) (words-in (kids-from ends 1)))))) (FRONTS)) (quote ((node node)))))
 (define (langs-of f) (keep (fn (l) (any? (fn (e) (ends? (%symcat "." e) f)) (%cdr l))) (LANGS)))
 (define (lang-of f) (let ((ls (langs-of f))) (if (%null? ls) (fail (cat (list f ": not a .qc, .lua, .js, .ts, .wasm, .wat or .wast file"))) (%car (%car ls)))))

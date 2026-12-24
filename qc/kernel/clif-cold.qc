@@ -1,0 +1,23 @@
+; An arm that can't end without a call of a helper outside the unit, or of a rare function, while the other arm can, is the rare one. A block reached only through such
+; an arm is cold: it lies behind the hot code and the registers are given out for the hot blocks first.
+(define (cold-marked cx bs) (-> (PCx (seq data)) (seq data))
+  (if (any? (fn (b) (helps? cx b)) bs)
+      (let* ((n (len bs)) (rare (tab-new n)) (hot (tab-new n)) (at (tab-new n)))
+        (begin (each (fn (b) (tab-set at (nm (kid b 1)) b)) bs)
+               (each (fn (b) (if (if (helps? cx b) #t (all-rare? rare (exits-of b))) (tab-set rare (nm (kid b 1)) 1) 0)) (rev bs))
+               (if (pair? bs) (reach! at rare hot (nm (kid (%car bs) 1))) 0)
+               (map (fn (b) (if (if (cold? b) #t (if (tab-get hot (nm (kid b 1))) #t #f)) b (app (list (kid b 0) (kid b 1) (kid b 2) (quote cold)) (stmts-of b)))) bs)))
+      bs))
+(define (stmts-of b) (-> (data) (seq data)) (items-from b (if (cold? b) 4 3)))
+(define (helps? cx b) (-> (PCx data) truth) (any? (fn (i) (helper-call? cx i)) (stmts-of b)))
+(define (helper-call? cx i) (-> (PCx data) truth)
+  (let ((c (if (%eq? (nm (kid i 0)) (quote =)) (kids-from i 2) i)))
+    (case (nm (kid c 0)) ((call return_call) (if (%lt (mark-of (counts-in cx FOBJ) (nm (kid c 2)) 0) 0) #t (%eq? (%slice (nm (kid c 2)) 0 8) "kq.rare."))) (else #f))))
+(define (exits-of b) (-> (data) (seq sym))
+  (let ((i (last-of (stmts-of b))))
+    (if (pair? i) (case (nm (kid i 0)) ((jump) (list (nm (kid (kid i 1) 0)))) ((brif) (list (nm (kid (kid i 2) 0)) (nm (kid (kid i 3) 0)))) (else (quote ()))) (quote ()))))
+(define (all-rare? rare xs) (if (pair? xs) (all? (fn (x) (if (tab-get rare x) #t #f)) xs) #f))
+(define (reach! at rare hot x) (fills hot)
+  (if (tab-get hot x) 0
+      (let* ((b (tab-get at x)) (xs (if b (exits-of (%cdr b)) (quote ()))) (hots (keep (fn (y) (if (tab-get rare y) #f #t)) xs)))
+        (begin (tab-set hot x 1) (each (fn (y) (reach! at rare hot y)) (if (pair? hots) hots xs)) 0))))
