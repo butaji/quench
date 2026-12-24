@@ -63,7 +63,7 @@
       b))
 (define (test-in e) (match e ((Let bs b) (tested-by bs b)) (else e)))
 (define (only-tests? e)
-  (match e ((Lit _) #t) ((If c a o) (if (only-tests? c) (if (only-tests? a) (only-tests? o) #f) #f)) ((Op op es) (if (%eq? op (quote %kindeq)) (all? plain? es) #f)) (else #f)))
+  (match e ((Lit _) #t) ((If c a o) (if (only-tests? c) (if (only-tests? a) (only-tests? o) #f) #f)) ((Op op es) (case op ((%kindeq %eq %lt %le) (all? plain? es)) (else #f))) (else #f)))
 (define (in-turn ts) (if (pair? ts) (if (pair? (%cdr ts)) (list (quote let) (list (list (quote %turn) (%car ts))) (in-turn (%cdr ts))) (%car ts)) (quote (quote ()))))
 (define (given-names open t)
   (if (pair? t) (if (%eq? (%car t) (quote let)) (list (quote let) (cadr t) (list (quote let) (list (list (quote %turn) (fold (fn (b acc) (if (%eq (mark-of open (%car b) 0) 1) (list (quote %cons) (%car b) acc) acc)) (quote (quote ())) (cadr t)))) (given-names open (caddr t)))) t) t))
