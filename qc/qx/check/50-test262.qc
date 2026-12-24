@@ -213,7 +213,7 @@
     ((parser-p1-laws) (check-laws (residual-laws (residual-groups-for w))))
     ((at-once) (check-laws (at-once-laws)))
     ((tight) (check-laws (tight-laws)))
-    ((pure-laws) (check-laws (app (pure-laws) (stage-laws))))
+    ((pure-laws) (check-laws (app (pure-laws) (app (closed-laws) (stage-laws)))))
     ((class-laws) (check-laws (class-laws)))
     ((types) (check-laws (types-laws ws)))
     ((jones-group) (check-laws (app (growth-laws) (jones-laws))))
