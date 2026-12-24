@@ -15,7 +15,7 @@
   (match e
     ((Name x) (type-of-name! st x env facts))
     ((Lit v) (data-type! st v))
-    ((Let bs b) (if (code-mark? bs) (as-code! st (type-of-expr! st b env facts)) (type-of-let! st bs b env facts)))
+    ((Let bs b) (if (code-mark? bs) (sealed! st (quote code) (type-of-expr! st b env facts)) (type-of-let! st bs b env facts)))
     ((If a b c) (type-of-if! st a b c env facts))
     ((Do es) (type-of-last! st es env facts))
     ((Reset b) (let ((a (raised! st))) (begin (use! st (type-of-body! st b env facts a) a (quote reset-body) 0 e) (if (pair? (stated-raises st (%load st S-FN))) (Viewed (fresh) a) a))))
@@ -104,7 +104,7 @@
               (begin (if (pair? l) (match (%car l) ((Bound t _ _ _ _) (match t ((Arrow _ ps r a) (fn-fits! st x (type-of-body! st b (with-params! st xs ps env) facts a) r)) (else 0)))) 0)
                      (fns-typed! st (%cdr bs) env facts))))
           (else (fns-typed! st (%cdr bs) env facts)))))))
-(define (fn-fits! st x u r) (-> (State sym Type Type) int) (begin (at-place! st (quote result) 0 (Name x)) (below! st u r)))
+(define (fn-fits! st x u r) (-> (State sym Type Type) int) (begin (at-place! st (quote result) 0 (Name x)) (below! st u (own-seal! st x r))))
 (define (type-of-if! st a b c env facts) (-> (State Expr Expr Expr Env Facts) Type)
   (let ((r (var! st (quote either)))) (begin (join-if! st a b c env facts r) r)))
 (define (join-if! st a b c env facts r) (-> (State Expr Expr Expr Env Facts Type) int)
