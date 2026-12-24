@@ -314,7 +314,11 @@
                  (else (let* ((run (%load (%load rows 3) at)) (x (a env)) (y (b env)) (z (c env))) (run x y z)))))))))))
 (define (cx-call-entry i es sc) (-> (int (seq Tree) Scope) (-> (Env) JSValue))
   (let ((n (len es)) (a (cx-arg es 0 sc)) (b (cx-arg es 1 sc)) (c (cx-arg es 2 sc)) (more (cx-args (drop es 3) sc)))
-    (fn (env) (let* ((run (%load (top-get env i) 5)) (x (a env)) (y (b env)) (z (c env)) (rest (more env))) (run (quote ()) n x y z rest (quote ()))))))
+    (case n
+      ((0) (fn (env) ((%load (top-get env i) 5) (quote ()) 0 (quote ()) (quote ()) (quote ()) (quote ()) (quote ()))))
+      ((1) (fn (env) (let* ((run (%load (top-get env i) 5)) (x (a env))) (run (quote ()) 1 x (quote ()) (quote ()) (quote ()) (quote ())))))
+      ((2) (fn (env) (let* ((run (%load (top-get env i) 5)) (x (a env)) (y (b env))) (run (quote ()) 2 x y (quote ()) (quote ()) (quote ())))))
+      (else (fn (env) (let* ((run (%load (top-get env i) 5)) (x (a env)) (y (b env)) (z (c env)) (rest (more env))) (run (quote ()) n x y z rest (quote ()))))))))
 (define (cx-call-ref name sc)
   (let ((r (resolve name sc)))
     (if (ref-with? r)
