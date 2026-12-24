@@ -152,7 +152,7 @@ fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) ->
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let (input, output) = (dir.join("in.qc"), dir.join("out.qc"));
     std::fs::write(&input, whole).map_err(|e| e.to_string())?;
-    let quench = Some(image.with_extension("quench")).filter(|own| own.exists()).map_or_else(|| std::env::current_exe().map_err(|e| e.to_string()).map(|exe| if exe.ends_with("qx") { exe.with_file_name("quench") } else { exe }), Ok)?;
+    let quench = Some(image.with_extension("quench")).filter(|own| own.exists()).or_else(|| std::env::current_exe().ok().filter(|exe| exe.ends_with("qx")).map(|exe| exe.with_file_name("quench"))).map_or_else(|| own_exe().map(Into::into), Ok)?;
     let run = std::process::Command::new(quench).arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output).output().map_err(|e| e.to_string())?;
     let text = std::fs::read(&output);
     if text.is_ok() { let _ = std::fs::remove_dir_all(&dir); }
@@ -439,6 +439,9 @@ unsafe impl Send for Done {}
 const STACK_BYTES: usize = 1 << 32;
 
 pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> { run_image(Span::whole(path)?, args, say) }
+
+/// What starts this program again, also when a build has put another file at its path.
+pub fn own_exe() -> Result<String, String> { if cfg!(target_os = "linux") { Ok("/proc/self/exe".into()) } else { std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).map_err(|e| e.to_string()) } }
 
 /// Runs IMAGE and gives its value as SAY makes it a text.
 pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {

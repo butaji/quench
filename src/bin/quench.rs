@@ -29,7 +29,7 @@ fn node(exe: &str, args: Vec<String>) -> Result<String, String> {
 
 fn run(args: Vec<String>) -> Result<String, String> {
     // On Linux the running file has a fixed name: a run asks for no path, and its counts are the same in every folder.
-    let exe = if cfg!(target_os = "linux") { "/proc/self/exe".into() } else { std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned() };
+    let exe = ql::kernel::native::own_exe()?;
     let rest = match args.get(1..).unwrap_or_default() { [m, rest @ ..] if m == "--no-jit" => rest, all => all };
     let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.iter().find(|a| !a.starts_with("--")).or(all.first()) };
     let ext = if cfg!(node_seed) { ASKS_NODE } else { file.map_or("", |f| f.rsplit_once('.').map_or(f, |(_, e)| e)) };
