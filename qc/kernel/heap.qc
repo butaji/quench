@@ -449,7 +449,7 @@
 (heap-seal! (fn () (let ((b (gc-set S-BITS 1))) (heap-full!))))
 ;; Before it is sealed the image is packed: its live objects move together, in the order they lie, so nothing between them is saved, mapped or read. V is what the
 ;; program starts with; heap-held gives it again. A name that a caller holds across this is stale. The room left behind is cleared, as the seal writes its bits there. The hash of an object is its place: those that
-;; have been hashed go last, and S-MOVED tells their old places. The room behind the marks holds, in this order, the bits of where objects start, the packed
+;; have been hashed go last, and S-MOVED tells their old places. Both places are read only here and at the seal: what is sealed stays. The room behind the marks holds, in this order, the bits of where objects start, the packed
 ;; objects, the pairs for S-MOVED and the places that were hashed. A reader that waits (K-KONT) has its stack elsewhere: then nothing moves.
 (PACK-BITS 1073741824)
 (PACK-TO 2147483648)
@@ -458,7 +458,7 @@
 (PACK-NEW 3221225472)
 (heap-packed
  (fn (v)
-   (let ((x (%poke (gc-at S-KEEPS) v)) (full (heap-full!))
+   (let ((full (heap-full!)) (x (%poke (gc-at S-KEEPS) v))
          (m (gc-st S-MARKS)) (bm (%add m PACK-BITS)) (w (%poke (%sub bm 8) 0)) (lo (gc-st S-HEAP-LO)) (fr (gc-st S-FRONTIER))
          (t (pack-roots (%add m 8) lo fr bm)) (moved (if (%eq (%word (%sub bm 8)) 0) (pack-move m lo fr bm) (gc-set S-MOVED 0))))
      (heap-seal!))))
@@ -467,7 +467,7 @@
 (pack-root (fn (p last top lo fr bm) (if (%eq top 0) (pack-refs p last lo fr bm) (pack-seen p last top top lo fr bm))))
 (pack-roots
  (fn (top lo fr bm)
-   (let ((b (pack-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) top lo fr bm)) (c (pack-root (gc-at S-REFILL) (gc-at S-WATCH) top lo fr bm))
+   (let ((b (pack-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) top lo fr bm)) (c (pack-root (gc-at S-REFILL) (gc-at S-WATCH) top lo fr bm)) (k (pack-root (gc-at S-KEEPS) (gc-at S-KEEPS) top lo fr bm))
          (d (pack-root (gc-at S-FIN-READY) (gc-at S-FIN-READY) top lo fr bm)) (e (pack-root (gc-at S-FIN-NEW) (gc-at S-FIN-NEW) top lo fr bm)))
      (pack-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) top lo fr bm))))
 (pack-regs
@@ -542,6 +542,7 @@
          (t3 (gc-seal-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) ms lo bits e))
          (t4 (gc-seal-words (gc-at S-FIN-READY) (gc-at S-FIN-READY) ms ms lo bits e))
          (t5 (gc-seal-words (gc-at S-FIN-NEW) (gc-at S-FIN-NEW) ms ms lo bits e))
+         (t6 (gc-seal-words (gc-at S-MOVED) (gc-at S-KEEPS) ms ms lo bits e))
          (z (gc-zero (gc-st S-LINES) (gc-line bits)))
          (young (gc-old-up (%add weak (%shl (%add (%word weak) 1) 3)) BLOCK-BYTES))
          (s0 (gc-set S-BASE lo)) (s1 (gc-set S-HEAP-LO young)) (s2 (gc-set S-FRONTIER young)) (s3 (gc-set S-SCAN young)) (s4 (gc-set S-BIG young))
