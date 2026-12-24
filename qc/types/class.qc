@@ -25,8 +25,8 @@
           (else (hidden-name (path-of env) name n ""))))))
 (define (protected-in env super n) (-> (SEnv (or nil Expr) sym) sym)
   (if (%null? super) ""
-      (let* ((h (class-home env (super-name env super))) (c (class-at h (super-name env super))))
-        (match c ((SClass _ up _ ms _ _ _) (if (marked? ms n 0 (quote protected)) (own-named h c n) (protected-in h up n)))))))
+      (match (super-far env super)
+        ((ClassAt h c) (match c ((SClass _ up _ ms _ _ _) (if (marked? ms n 0 (quote protected)) (own-named h c n) (protected-in h up n))))))))
 (define (path-of env) (match (env-mod env) ((SMod path _ _ _ _ _ _ _) path)))
 
 (define (class-type env c) (-> (SEnv SClass) Ty)
@@ -83,7 +83,7 @@
   (match c
     ((SClass _ super ctor _ _ given _)
      (if (if (%null? ctor) (not (%null? super)) #f)
-         (if (%null? given) (let ((h (class-home env (super-name env super)))) (ctor-items h (class-at h (super-name env super)))) (st-refuse env "a class that extends a class with type arguments needs its own constructor"))
+         (if (%null? given) (match (super-far env super) ((ClassAt h c) (ctor-items h c))) (st-refuse env "a class that extends a class with type arguments needs its own constructor"))
          (map (fn (p) (item-stated env p 0)) (ctor-params c))))))
 (define (param-fields env c) (-> (SEnv SClass) (seq TMem))
   (concat-map (fn (p)
@@ -94,13 +94,16 @@
 (define (class-found env n) (-> (SEnv sym) (seq SClass))
   (match (env-mod env) ((SMod _ _ _ _ vals _ _ _)
     (concat-map (fn (d) (match d ((SVal _ s) (match s ((ClassDecl c) (list (class-of env c))) (else (quote ())))))) (nm-get vals n (quote ()))))))
-(define (class-home env n) (-> (SEnv sym) SEnv)
-  (if (pair? (class-found env n)) env
-      (match (env-mod env) ((SMod path _ _ _ _ links _ _)
-        (let ((l (nm-get links n (quote ()))))
-          (if (%null? l) (if (inner-path? path) (class-home (mod-env (env-g env) (mod-in (env-g env) (outer-path path))) n) (let ((lib (mod-env (env-g env) (mod-in (env-g env) "")))) (if (pair? (class-found lib n)) lib (st-refuse env (cat (list n " is no class of the program"))))))
-              (match l ((SLink from name) (if (%eq? name n) (class-home (mod-env (env-g env) (mod-in (env-g env) from)) n) (st-refuse env "a class imported by another name cannot be extended yet"))))))))))
-(define (class-at env n) (-> (SEnv sym) SClass) (let ((found (class-found env n))) (if (pair? found) (%car found) (st-refuse env (cat (list n " is no class of the program"))))))
+(data ClassAt (ClassAt (env SEnv) (of SClass)))
+(define (class-far env n) (-> (SEnv sym) ClassAt)
+  (let ((found (class-found env n)) (g (env-g env)) (none (fn () (st-refuse env (cat (list n " is no class of the program"))))))
+    (if (pair? found) (ClassAt env (%car found))
+        (match (env-mod env) ((SMod path _ _ _ _ links _ _)
+          (let ((l (nm-get links n (quote ()))))
+            (if (%null? l)
+                (let ((far (mod-env g (mod-in g (if (inner-path? path) (outer-path path) ""))))) (if (if (inner-path? path) #t (pair? (class-found far n))) (class-far far n) (none)))
+                (match l ((SLink from name) (match (given g from name (quote ())) ((SLink p k) (if (if (%eq? k "") #t (%eq? k "*")) (none) (class-far (mod-env g (mod-in g p)) k)))))))))))))
+(define (super-far env super) (-> (SEnv Expr) ClassAt) (class-far env (super-name env super)))
 
 (define (tps-said c) (-> (Expr) (seq TParam))
   (match c ((Class _ _ _ ms _ _) (if (pair? ms) (match (said-of (%car ms)) ((STaken tps _ _) tps)) (quote ()))) (else (quote ()))))
@@ -113,5 +116,5 @@
 (define (unmade env c) (-> (SEnv SClass) (seq sym))
   (match c
     ((SClass _ super _ _ _ _ _)
-     (let ((made (nm-set-of (kind-names c (quote method)))) (above (if (%null? super) (quote ()) (let ((h (class-home env (super-name env super)))) (unmade h (class-at h (super-name env super)))))))
+     (let ((made (nm-set-of (kind-names c (quote method)))) (above (if (%null? super) (quote ()) (match (super-far env super) ((ClassAt h c) (unmade h c))))))
        (app (kind-names c (quote abstract)) (keep (fn (n) (not (nm-has? made n))) above))))))

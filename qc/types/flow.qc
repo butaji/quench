@@ -35,12 +35,3 @@
 
 (define (stars-of path ss) (-> (sym (seq Stmt)) (seq sym))
   (concat-map (fn (s) (match (stmt-at s) ((ExportAll from name) (if (%null? name) (list (path-at path (word-text from))) (quote ()))) (else (quote ())))) ss))
-(define (star-with g m n seen) (-> (Gl SMod sym NameSet) sym)
-  (match m ((SMod path _ body _ _ _ _ _) (if (%eq? n (quote default)) "" (first-giving g (stars-of path body) n (nm-add seen path))))))
-(define (first-giving g ps n seen) (-> (Gl (seq sym) sym NameSet) sym)
-  (if (pair? ps) (if (gives? g (%car ps) n seen) (%car ps) (first-giving g (%cdr ps) n seen)) ""))
-(define (gives? g path n seen) (-> (Gl sym sym NameSet) truth)
-  (if (nm-has? seen path) #f
-      (match (mod-in g path)
-        ((SMod _ _ _ types vals links _ _)
-         (if (nm-has? vals n) #t (if (nm-has? types n) #t (if (nm-has? links n) #t (not (%eq? (star-with g (mod-in g path) n seen) "")))))))))
