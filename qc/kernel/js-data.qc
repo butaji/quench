@@ -53,7 +53,7 @@
 (data LayoutSeen (LayoutSeen (obj JSObject) (proto any) (shape Shape) (keys any) (used int)))
 (cells SEEN-OBJ SEEN-KEY SEEN-SHAPE SEEN-SLOT SEEN-RAW SEEN-WORD)
 (data (PropSeen state) (PropSeen (obj JSObject) (key JSKey) (shape (or Shape nil)) (slot int) (raw any) (word any)))
-(data IterHeld (IterHeld (words (seq PropSeen)) (layouts (seq LayoutSeen)) (arr JSObject) (str JSObject) (map JSObject) (set JSObject)))
+(data IterHeld (IterHeld (species PropSeen) (words (seq PropSeen)) (layouts (seq LayoutSeen)) (arr JSObject) (str JSObject) (map JSObject) (set JSObject)))
 (data GlobalBindings (GlobalBindings (lex (or LexTable nil) bindings-lex) (dict Dict bindings-dict)))
 (data (Realm state) (Realm
   (global (class object)) (bindings GlobalBindings realm-bindings) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (iters (or IterHeld nil))

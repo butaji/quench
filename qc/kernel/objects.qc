@@ -45,6 +45,7 @@
           (if (%lt i 0) (shape-put o k v) (begin (if (slot-kept? sh i) (shape-loosen! o) 0) (slot-put (%load o T-SLOTS) i v))))
         (dict-set d k v))))
 (define (slot-kept? sh i) (-> (Shape int) truth) (if (%null? (%load (shape-root sh) SH-FROM)) #f (%eq (%and (%load (shape-for sh i) 3) SH-KEPT) SH-KEPT)))
+(define (kept-at? at) (-> (Shape) truth) (if (%null? (%load (shape-root at) SH-FROM)) #f (%eq (%and (%load at 3) SH-KEPT) SH-KEPT)))
 (define (shape-start s) (-> (Shape) (new Shape)) (shape-top 0 (%or (slot-first s) (%and (%load s 3) SH-OF))))
 (define (shape-loosen! o) (changes o)
   (let ((t (shape-loose (%load o T-SHAPE)))) (if (%null? t) (begin (to-dict o) 0) (begin (obj-shape-put o t) 0))))
