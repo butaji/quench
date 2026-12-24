@@ -45,6 +45,35 @@ What this does not say:
 
 Trusted are Lean, the semantics in `proof/Jones.lean`, and `read`, `term` and `doubles` in [proof/Cert.lean](proof/Cert.lean), which turn QC text into Lean terms. The rest of `Cert.lean` only guesses, and Lean refuses a wrong guess.
 
+## 50 TypeScript apps against Bun and Node
+
+[bench/ts/apps](bench/ts/apps) holds 50 small command-line programs of the kinds people write: a commit hook, a CSV report, a webhook signature check, a rate limiter, an i18n catalogue, a cron calculator. Each reads a small file from `bench/ts/data`, and all three runtimes must print the same. The goal for each app, against the better of Bun and Node: at most 0.75 of the startup time, 0.25 of the memory and 0.5 of the time for the whole job.
+
+| | Apps that meet the goal | Mean ratio | Worst app | Quench | Bun 1.4.5 | Node 22.24 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Startup (`--help`) | 50 of 50 | 0.17 | 0.21 | 1.5 ms | 8.9 ms | 72.6 ms |
+| Peak memory | 50 of 50 | 0.15 | 0.19 | 4.2 MB | 27.9 MB | 59.9 MB |
+| Whole job | 50 of 50 | 0.24 | 0.35 | 2.3 ms | 9.6 ms | 73.4 ms |
+
+Compiled first with `quench aot`, the mean ratios are 0.09, 0.14 and 0.16; compiling is not counted.
+
+These are medians of 15 runs on one 4-core Linux machine (24 December 2026), means over the apps; ratios are geometric means. `python3 bench/ts/run.py [--aot]` repeats them. `python3 bench/ts/order.py` renews the link orders that memory depends on.
+
+**The lead is in short jobs.** On the same programs with larger inputs it shrinks and turns round (whole job, ms, median of 5):
+
+| | Input | Quench | Bun | Node |
+| --- | --- | --- | --- | --- |
+| CSV report | 10x | 13.0 | 13.4 | 96.1 |
+| | 100x | 139.2 | 37.0 | 104.3 |
+| Access log | 10x | 8.2 | 12.6 | 93.6 |
+| | 100x | 71.0 | 34.4 | 96.9 |
+| Cache simulation | 10x | 11.8 | 13.1 | 96.5 |
+| | 100x | 107.9 | 39.3 | 92.8 |
+| Payment check | 10x | 17.8 | 12.1 | 90.2 |
+| | 100x | 174.6 | 26.8 | 120.9 |
+
+At 100 times the input Bun is 2 to 6.5 times faster than Quench, and Node is faster on three of the four.
+
 ## Two programs
 
 - **`qx`** is the developer tool: QC goes through `mix` and the Cranelift printer to the `quench` binary. No Cargo and no tests in that path.
