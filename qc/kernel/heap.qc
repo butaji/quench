@@ -60,7 +60,7 @@
 (gc-used-end (fn (l full) (if (%eq (%word l) full) (gc-used-end (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-used-end (%add l 1) full) l))))
 ;; A gap under six lines is passed over: opening it costs more than the room it gives. A word shows six lines at once; the search
 ;; goes on behind the last used one of them, so no line of a full stretch is looked at alone.
-(gc-hole (fn (l) (let ((w (%word l))) (if (%eq w 0) l (gc-hole (%add l (gc-past w)))))))
+(gc-hole (fn (l) (let ((w (%word l))) (if (%lt 0xffffffffff w) (gc-hole (%add l 6)) (if (%eq w 0) l (gc-hole (%add l (gc-past w))))))))
 ;; A heap that is large for what it keeps (any heap when the pace is 0, as in the tests) looks a second time before it grows, for the
 ;; gaps that were passed over: free runs of two to five lines. A longer run may hold what was allocated since the collection, whose
 ;; lines have no mark yet; so may what follows S-START, and what lies before S-BIG's new place.

@@ -669,9 +669,6 @@
         (if (if (%null? (%cdr bs)) (%eq? body x) 0) e
             (list (quote let) (list (list x e)) (tidy-let (%cdr bs) body))))))
 (define (atom? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote quote)) 1))
-(define (written-in? x t) (either-in? x x t))
-(define (either-in? x y t)
-  (cond ((pair? t) (if (%eq? (%car t) (quote quote)) #f (if (either-in? x y (%car t)) #t (either-in? x y (%cdr t))))) ((%eq? t x) #t) (else (%eq? t y))))
 (define (occ x t)
   (cond ((%eq? (%kind t) (quote sym)) (if (%eq? t x) 1 0))
         ((%eq? (%kind t) (quote list)) (if (%eq? (%car t) (quote quote)) 0 (%add (occ x (%car t)) (occ x (%cdr t)))))

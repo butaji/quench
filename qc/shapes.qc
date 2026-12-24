@@ -463,7 +463,7 @@
  (takes sd-fixed? nameset rterm) (takes sd-given sym nameset rterm sdheld) (gives sd-given sdheld) (takes sd-granted sdheld rterm) (gives sd-granted rterm) (takes sd-asked sdheld rterm rterm)
  (gives sd-asked rterm) (takes sd-read-of _ slotkey) (gives sd-read-of rterm) (takes sd-of-shape? sym rterm) (takes sd-ready? _ sdfacts sdfacts) (takes sd-store-key (or int rstore))
  (gives sd-store-key slotkey) (takes sd-kept-way _ sdfacts sym (or int rif) rterm) (gives sd-kept-way rterm) (takes sd-unless _ rterm rterm) (gives sd-unless rterm)
- (takes sd-copied _ sym rlam sym sdfacts nameset slotkeys slotkeys) (takes either-in? _ _ any) (takes written-in? _ any)
+ (takes sd-copied _ sym rlam sym sdfacts nameset slotkeys slotkeys)
 )
 ((writes)
  (type tests (seq (pair lterm bool))) (type lplace (pair (or sym int) (pair lterm tests))) (type lplaces (seq lplace)) (type fnor (or lamnode (lits #f))) (type asks (seq (pair int int)))

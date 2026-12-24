@@ -4,7 +4,7 @@
   (if (pair? xs) (if (pair? vs) (%cons (Bind (%car xs) (%car vs)) (binds-zip (%cdr xs) (%cdr vs))) (quote ())) (quote ())))
 (define (rename cx e) (-> (PCx Expr) Expr)
   (match e
-    ((Name x) (let* ((st (rn-stack cx x)) (y (if (%null? st) x (%car st))) (v (fixed-now cx y))) (if (%eq (wide? v) 1) (Lit (Number v)) (Name y))))
+    ((Name x) (let ((st (rn-stack cx x))) (if (%null? st) e (let ((v (fixed-now cx (%car st)))) (if (%eq (wide? v) 1) (Lit (Number v)) (Name (%car st)))))))
     ((Lit _) e)
     ((Fun ps b) (let ((nps (map (fn (p) (fresh cx p)) ps)))
                   (begin (rn-pushes! cx ps nps)
