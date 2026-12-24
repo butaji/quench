@@ -144,7 +144,7 @@
     (if (if (%eq unit 2) #t (%null? as)) (quote ())
         (let ((a (%car as)) (b (last-from (%car as) (%cdr as))))
           (cond ((if (ag-is? b unit) (ag-int-like? j a) #f) (list1 a)) ((if (case h ((%add %or %xor %mul) (ag-is? a unit)) (else #f)) (ag-int-like? j b) #f) (list1 b)) (else (quote ())))))))
-(define (ag-int-like? j a) (-> (Judge Val) truth) (case (ag-kind-word j a) ((int) #t) ((none) (match a ((Thing _) #t) (else #f))) (else #f)))
+(define (ag-int-like? j a) (-> (Judge Val) truth) (let ((k (ag-kind-word j a))) (case k ((int) #t) ((none) (match a ((Thing _) #t) (else #f))) (else (if (kind-set? k) (kinds-hold? k (quote int)) #f)))))
 (define (ag-worked j h as) (-> (Judge sym (seq Val)) (seq Val))
   (if (%null? as) as
       (let ((a (%car as)) (more (%cdr as)))
@@ -170,7 +170,7 @@
 (define (ag-kind-val j a as) (-> (Judge Val (seq Val)) Val)
   (match a
     ((Two _ _ _) (Known (quote list))) ((Known v) (Known (%kind v))) ((Shut _ _ _ _) (Known (quote fn))) ((Cell _) (Known (quote ptr)))
-    ((Thing x) (match ((%load j J-KIND) x) ((Sort k _) (Known k)) (else (ag-made j (quote %kind) as))))
+    ((Thing x) (match ((%load j J-KIND) x) ((Sort k _) (if (kind-set? k) (ag-made j (quote %kind) as) (Known k))) (else (ag-made j (quote %kind) as))))
     ((Made _ g _) (let ((k (ag-op-kind g))) (if (%eq? k (quote none)) (ag-made j (quote %kind) as) (Known k))))))
 (define (ag-null-val j a as) (-> (Judge Val (seq Val)) Val)
   (match a
@@ -260,7 +260,7 @@
             (else
               (if (if (%eq? yes 1) (if (%eq? no 0) (ag-bit-result? v) #f) #f)
                   (ag-give j v (%cdr k) known)
-                  (let ((r (ag-told v known)))
+                  (let ((r (ag-settled j v known)))
                     (if (%null? r) (Fork v yes no env (%cdr k)) (ag-run j (if (%car r) yes no) env (%cdr k) known))))))))))
 (define (ag-other-word? v w) (-> (Val Val) truth)
   (match v
@@ -286,6 +286,27 @@
   (match v ((Known p) (match w ((Known q) (if (if (plain-word? p) (plain-word? q) #f) (not (%eq? p q)) #f)) (else #f))) (else #f)))
 (define (ag-told v known) (-> (Val (seq Told)) (seq truth))
   (if (%null? known) (quote ()) (match (%car known) ((Told w yes) (cond ((ag-twin? v w) (list1 (if yes #t #f))) ((if yes (if (ag-other-word? v w) #t (ag-other-kind? v w)) #f) (list1 #f)) (else (ag-told v (%cdr known))))) (else (ag-told v (%cdr known))))))
+(define (ag-settled j v known) (-> (Judge Val (seq Told)) (seq truth)) (let ((r (ag-told v known))) (if (%null? r) (ag-by-kinds j v known) r)))
+(define (ag-by-kinds j v known) (-> (Judge Val (seq Told)) (seq truth))
+  (let ((asked (ag-asked-kind v)))
+    (if (%null? asked) (quote ())
+        (match (%cdr (%car asked))
+          ((Thing x) (match ((%load j J-KIND) x)
+            ((Sort s _) (if (kind-set? s) (ag-only-kind (kind-bit (%car (%car asked))) (ag-kinds-left (kinds-mask s) x known)) (quote ())))
+            (else (quote ()))))
+          (else (quote ()))))))
+(define (ag-only-kind bit left) (-> (int int) (seq truth)) (cond ((%eq (%and bit left) 0) (list1 #f)) ((%eq bit left) (list1 #t)) (else (quote ()))))
+(define (ag-kinds-left m x known) (-> (int sym (seq Told)) int)
+  (fold (fn (t m) (match t ((Told w yes) (if yes m (let ((asked (ag-asked-kind w))) (if (%null? asked) m (match (%cdr (%car asked)) ((Thing y) (if (%eq? x y) (%sub m (%and m (kind-bit (%car (%car asked))))) m)) (else m)))))) (else m))) m known))
+(define (ag-asked-kind v) (-> (Val) (seq (pair sym Val)))
+  (match v
+    ((Made _ h as)
+      (if (%eq? h (quote %eq?))
+          (match (first-or as v)
+            ((Made _ g ps) (if (%eq? g (quote %kind)) (match (last-from v as) ((Known c) (if (sym? c) (list1 (%cons c (first-or ps v))) (quote ()))) (else (quote ()))) (quote ())))
+            (else (quote ())))
+          (quote ())))
+    (else (quote ()))))
 
 (define (ag-ends-of j f seen) (-> (Judge Val Tree) Ends)
   (match f
@@ -332,7 +353,7 @@
   (let ((at (fn (i) (ag-ends j (kid t i) env seen))))
     (cond ((%eq? h (quote if)) (ag-join (at 2) (at 3)))
           ((%eq? h (quote let)) (ag-ends j (kid t 2) (fold (fn (b in) (ag-end-bind j b in seen)) (ag-ahead j (all-kids (kid t 1)) env) (all-kids (kid t 1))) seen))
-          ((%eq? h (quote fn)) (OfKind (quote fn))) ((%eq? h (quote shift)) (Many)) ((%eq? h (quote begin)) (Many))
+          ((%eq? h (quote fn)) (OfKind (quote fn))) ((%eq? h (quote shift)) (let ((k (kid t 1))) (if (sym? k) (if (%eq (occ k (kid t 2)) 0) (Loop (quote ())) (Many)) (Many)))) ((%eq? h (quote begin)) (Many))
           ((%eq? h (quote %cons)) (ag-half-end (ag-end-val j (at 1)) (ag-end-val j (at 2))))
           (else (ag-ends-call j t h env seen)))))
 (define (ag-ends-call j t h env seen) (-> (Judge any any Tree Tree) Ends)
@@ -350,7 +371,7 @@
           ((%eq? (%car e) (quote quote)) (bind-val env x (Known (kid e 1))))
           ((%eq? (%car e) (quote fn)) (bind-val env x (ag-kinded j (quote fn))))
           (else (bind-val env x (if (%lt (%load j J-MODE) 1) (ag-op-val j (%car e)) (ag-end-val j (ag-ends j e env seen))))))))
-(define (ag-one-kind k) (-> (sym) sym) (case k ((int float sym list ptr fn) k) (else (quote none))))
+(define (ag-one-kind k) (-> (sym) sym) (case k ((int float sym list ptr fn) k) (else (if (kind-set? k) k (quote none)))))
 (define (ag-op-val j h) (-> (Judge any) Val) (let ((k (if (op-head? h) (ag-op-kind h) (ag-one-kind ((%load j J-GIVES) (name-or-none h)))))) (if (%eq? k (quote none)) (ag-thing j) (ag-kinded j k))))
 (define (ag-half-only first c w) (-> (int any any) Ends)
   (if (pair? w) (if (ag-equal? c (if (%eq first 1) (%car w) (%cdr w))) (Halfway first c) (OfKind (quote list))) (Many)))
