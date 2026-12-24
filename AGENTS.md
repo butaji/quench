@@ -1,77 +1,102 @@
 # Quench: Typed Reactive Partial Evaluator
 
-**Reactive** means never guarded: facts are never checked twice. The building blocks are fractal and typed, so facts can be trusted, travel with their values and are never lost.
+GOAL: Build Quench from fractal, typed blocks that can be fully trusted. Facts travel with values: never lost, never guarded, never checked twice.
 
-This file is the goal, the plan and the rules. Swarms of small models (Luna, Haiku) work on the stages in parallel.
+## Terms
+- QC (QuenchCode): typed, pure, functional Lisp dialect. The language everything is defined in.
+- QX = P3: optimizes SYSTEM programs. Runs the Futamura blocks (meta-optimizers, meta-specializers), produces fusions, supersets, kernels, stencils. Builds the Quench binary and controls everything in it.
+- Quench = P1-P2: optimizes USER programs at runtime.
+- QS: memory management. Responsible for its full cycle and efficiency.
+- P1 = mix(interpreter, program). P2 = mix(mix, interpreter). P3 = mix(mix, mix).
 
-## Who does what
+## Laws (every stage, every change)
+1. Reactive: a fact is proven once. No guards, no re-checks.
+2. A value always travels with its facts. QX/QC fails at every execution level on a value without facts, by design.
+3. QC cannot express slow or inefficient code, by language design.
+4. QX refuses every inefficiency in QC that its analysis can find.
+5. Zero glue between blocks and layers. Everything is unified, fractal, recursive, joined by Kleisli composition.
+6. Keep the purity of Futamura and Ershov.
+7. Less is more: the Quench binary is minimal on all attributes.
+8. DRY, SSOT: fix the cause in the foundation, not the symptom.
+9. QC never generates Rust.
 
-- **qx is P3.** It optimizes system programs: the Futamura blocks (meta-optimizers, meta-specializers) and the fusions, supersets, kernels and stencils made from them. It produces the full-featured `quench` binary with every AOT and partial evaluation optimization it can make, as close to instantly as possible.
-- **quench is P1 and P2.** It optimizes user programs while they run.
-- qx controls everything about the `quench` binary, so that binary must be "less is more" on every attribute.
+## How to work
+- Luna/Haiku swarms work on the stages in parallel. One agent = one task = one measured result.
+- Order tasks by Reach x Impact x Confidence / Effort.
+- Loop: measure -> find the root cause -> fix it in the foundation -> prove -> measure again.
+- Build from the bottom up, following the big picture.
+- Follow [Checks and pushes](#checks-and-pushes) below for checks and pushes.
 
-## Stage 0: development is instant
+## Stage 0. Instant development
+- Remove all bottlenecks: everything slow becomes instant.
+- QX runs as instantly as possible, with every AOT/PE optimization it can make applied to itself.
+- QX builds the full-featured Quench binary in the most efficient way possible, so that Quench runs any user program as efficiently as possible.
+- QX analyzes JS and Lua user programs, finds where our algorithms turn them into slow code, and we fix those algorithms.
 
-Remove every bottleneck. Everything slow must become instant.
+Done when: build, check and analysis are instant, and QX names the cause of any slow code we generate.
 
-- QC allows nothing slow or inefficient, by its language design.
-- qx refuses everything slow or inefficient in QC that its analysis can find.
-- qx can analyze JS and Lua user programs, find where our algorithms turn them into slow code, and that is then fixed in the algorithms.
+## Stage 1. Pure, proven foundation
+- Pure P1-P3 and Typed Jones Optimality for JS, Lua and QC, defined in QC.
+- All front-end parsing is defined in QC and shares as much as possible.
+- Generated compilers are the cheapest and most efficient possible, proven.
+- Pure mix, for parallel compilation.
+- Rust lives only in QX, metacircular API included, and shrinks to the seed. Rust interop limits us: move as much as possible to QC without losing efficiency.
+- Remove all glue and mismatches between QC, Rust, Cranelift and LLVM (execution models, APIs).
+- Analyze QC's implementation and usage, then optimize, reduce, simplify and unify both.
+- Enforce Law 2 by design.
 
-## Stage 1: deliver and verify
+Done when: `qx check pure-laws`, `jones-lua`, `jones-js` and `jones-proof` pass with zero open steps, and `qx show zero` reports 0 untyped or impure places.
 
-- All Rust is only in qx, the metacircular API included.
-- Rust holds only the seed. No other Rust: Rust interop limits us.
-- P1 to P3 are pure and typed Jones optimality holds, for JS, Lua and QC. Both are defined in QC, a typed pure functional Lisp dialect.
-- All front-end parsing is defined in QC, and the front-ends share as much as possible.
-- The compilers we generate are the cheapest and most efficient possible, and that is proven.
-- Zero glue between blocks and layers. Everything is unified.
-- Composition is Kleisli composition, fractal and recursive.
-- `mix` is pure, so compilation can run in parallel.
-- No glue and no mismatch between the execution models and APIs of QC, Rust, Cranelift and LLVM.
-- QC itself and the way it is used are analyzed, optimized, reduced, simplified and unified.
-- As much code as possible moves from Rust to QC, as long as efficiency does not drop.
-- QC never generates Rust.
-- **A value must travel with its facts.** qx and QC fail, at every execution level, on a value that has no facts. This holds by design.
+## Stage 2. Win every benchmark
+| Metric  | Lua on AWFY, vs Lua 5.4 and LuaJIT | JS on JetStream, vs Bun, Node and QuickJS |
+|---------|------------------------------------|-------------------------------------------|
+| Startup | < 0.75x                            | < 0.75x                                   |
+| Memory  | < 0.75x                            | < 0.25x                                   |
+| Speed   | > 2.0x                             | > 2.0x                                    |
 
-## Stage 2: win every benchmark
+JS speed is compared with Bun and Node only, because QuickJS has no JIT.
 
-Lua on AWFY and JS on JetStream, mostly with Futamura primitives and very rarely with core fixes, until each bench reaches:
+- Win one bench at a time, mostly through Futamura primitives. Core fixes are very rare.
+- Work on 3 levels:
+  1. Algorithm primitives: spot and fix issues as precisely as possible.
+  2. Benches: track the comparison.
+  3. Global paradigms and principles: push DRY/SSOT and think in foundations.
 
-| | Lua | JS |
-| --- | --- | --- |
-| Compared with | Lua 5.4, LuaJIT | Bun, Node (not QuickJS: it has no JIT) |
-| Startup | < 0.75x | < 0.75x |
-| Memory | < 0.75x | < 0.25x |
-| Speed | > 2.0x | > 2.0x |
+Done when: each bench meets every target on its own. Averages do not count.
 
-Any concept or principle that improves design and performance is welcome, as long as Futamura and Ershov purity stays. Win one bench at a time, on three levels:
+## Stage 3. VM problems impossible by design
+- Research all typical problems of JS and dynamic-language VMs: memory leaks, GC overhead and all the others.
+- Use the type system to make each one impossible in Quench.
 
-- small algorithm primitives, to find and fix issues as precisely as possible;
-- whole benches, to track the comparison;
-- global paradigms and principles, to push DRY and SSOT and think from the foundations.
+Done when: each problem found has a type or law that rejects it, and a test that shows the rejection.
 
-## Stage 3: typical VM problems are impossible by design
+## Stage 4. Fold the codebase
+- Apply the best concepts and principles to reduce LOC: more unified, simpler, more efficient.
+- Add or change QC concepts where that helps. QC stays a pure language.
 
-Research all the typical problems of JS and other dynamic-language VMs, such as memory leaks and garbage collection overhead. Not just those two: find them all, and make them impossible by design, with type systems.
+Done when: LOC is down and no check or benchmark got worse.
 
-## Stage 4: fewer lines
+## Stage 5. Measure every step
+- Break all execution flows into exact steps and measure each one. Go deep and gather everything.
+- Join the pieces into one big picture and solve it from the foundations, bottom up.
+- Cut all waste and seams. Get maximum leverage from Futamura principles and QC's flexibility.
 
-Apply the best concepts and principles to fold and reduce the lines of this codebase, and make it more unified, simpler and more efficient. Introduce or change QC concepts where that needs it, but keep QC a pure language.
+Done when: every step is measured, and is either necessary or gone.
 
-## Stage 5: every step measured
+## Stage 6. Optimality built in
+- Build P1-P3, Typed Jones Optimality and Generalized Partial Computation into the principles, type system and runtime execution, by design.
+- Use QC's types and facts to measure how many static and dynamic (unknown) facts are folded in and produced.
 
-- Break all execution flows down into exact steps with measurements. Go deep, zoom into each step, gather everything, and cut all waste and seams.
-- Then get the most out of the Futamura principles and the flexibility of QC.
-- Gather the little pieces into one big picture and solve it from the foundations: bottom up, following the big picture.
-- Every inefficiency must be solved, in the order of Reach x Impact x Confidence / Effort.
+Done when: the types enforce optimality, and every build reports its static and dynamic fact counts.
 
-## Stage 6: the theory is built in
+## Stage 7. Seed-only Rust, proven memory
+- Rust is only the seed of QC: it lets QC compile QX/QC. Nothing else.
+- QS owns the full cycle of memory management and its efficiency.
+- QS x GC is valid by definition, proven.
 
-- Put P1 to P3, typed Jones optimality and generalized partial computation into principles, type systems and runtime execution, so that they are built in by design.
-- QC has types and facts, so measure how many static and dynamic (unknown) facts are folded in and how many are produced.
+Done when: no Rust exists outside the seed, and the QS x GC proof passes.
 
-## Rules for anyone who pushes
+## Checks and pushes
 
 - No GitHub CI: no workflow files on any branch. The check in push.sh is the check.
 - Everything lands on v2-experimental through push.sh. No direct git push to that branch, merges included.

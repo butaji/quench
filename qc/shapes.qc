@@ -17,7 +17,7 @@
  (gives sn-values (pair (or nil (pair snfacts nil)) snst)) (takes sn-if snlook sntest snfacts rterm rterm) (gives sn-if snrun) (takes sn-branch snlook snst snfacts snway rterm) (gives sn-branch snrun)
  (takes sn-test snlook snst snfacts rterm) (gives sn-test sntest) (takes sn-either snlook sntest snfacts rterm rterm) (gives sn-either sntest) (takes sn-tried snlook snst snfacts snway rterm)
  (gives sn-tried sntest) (takes sn-kinds snlook snst snfacts rterm rterm rterm) (gives sn-kinds sntest) (takes sn-kinds-of snrun rterm) (gives sn-kinds-of sntest)
- (takes sn-clear snlook snfacts rterm snfact) (gives sn-clear snway) (takes sn-parts snlook snfacts rterm) (gives sn-parts snfact) (takes sn-in-low snlook snfacts sym int) (gives sn-in-low snway) (takes sn-parted snlook snfacts sym rterm) (gives sn-parted snfacts) (gives sn-part snfact) (takes sn-with-word int rterms (or nil (pair any nil))) (gives sn-with-word snfact) (takes sn-part int int rterms) (takes sn-names rterms) (gives sn-names (seq sym)) (takes sn-pair snlook snst snfacts rterm rterm (-> (snfact snfact) snways)) (gives sn-pair sntest) (takes sn-op snlook snst snfacts ropnode) (gives sn-op snrun) (gives residual rterm)
+ (takes sn-pair snlook snst snfacts rterm rterm (-> (snfact snfact) snways)) (gives sn-pair sntest) (takes sn-op snlook snst snfacts ropnode) (gives sn-op snrun) (gives residual rterm)
  (takes in-turn rterms) (gives in-turn rterm) (takes given-names _ rterm) (gives given-names rterm) (takes quoted-value snfacts rterm) (takes fixed-ints _ snfacts) (gives fixed-ints snfacts)
  (takes call-of rterm rterms) (gives call-of ropnode) (takes sn-made sym (seq snfact)) (gives sn-made snfact) (takes sn-args snlook snst snfacts rterms (seq snfact))
  (gives sn-args (pair (seq snfact) snst)) (takes sn-run snlook snst sym) (gives sn-run snst)
@@ -448,7 +448,7 @@
  (takes vr-copy snlook snst vrhome vrat rlam names helds names names sym ints) (takes vr-goes? vrhome rterm) (takes vr-held snlook snst vrhome rlam rterms) (takes vr-home sym (or sym nil) vrhomes)
  (takes vr-homes nameset (or sym nil) rterm vrhomes) (takes vr-if snlook snst vrhome vrat snfacts snfacts rif) (takes vr-in snlook snst vrhome vrat snfacts rterm)
  (takes vr-loop _ snlook snst vrhome rlam rterm) (takes vr-made snlook snst vrhome rlam names helds rbinds rterm) (takes vr-turn _ snlook snst nameset vrhome rlam (pair namelams rterm))
- (takes vr-usual _ snlook snst vrhome rlam) (takes vr-walk snlook snst vrhome vrat snfacts rterm) (takes vr-whole vrhome) (type vrhome (pair sym nameset))
+ (takes vr-usual _ snlook snst vrhome rlam) (takes vr-walk snlook snst vrhome vrat snfacts rterm) (takes vr-whole vrhome) (type ctup (pair sym (pair rterm nil)))   (type vrhome (pair sym nameset))
  (type vrhomes (or nil (block int (seq (pair sym names))) (pair vrhomes vrhomes))) (type crjob (pair crloop int)) (type crjobs (seq crjob))
  (type namebinds (or nil (block int (seq (pair sym rbind))) (pair namebinds namebinds))) (takes cr-each _ crjobs rbinds) (gives cr-each namebinds) (takes cr-now namebinds rbind) (gives cr-now rbind)
  (takes cr-tried _ crloop int rbinds namebinds) (gives cr-tried namebinds) (type symrows (seq (pair sym sym))) (type symtab (block (rest (or (lits 0) symrows)))) (takes kinds-held symtab symrows)
@@ -485,4 +485,27 @@
  (takes kn-because snfacts rterm) (gives kn-ended snfacts) (takes kn-when snfacts rterm) (takes sd-computed? sym rterm) (gives kn-because names) (takes kn-class rterm) (gives kn-class sym)
  (takes kn-ended-all snfacts rterms) (takes kn-empty? rterm) (takes kn-date snfacts rterm) (takes kn-field? sym) (gives kn-place sym) (gives kn-ended-all snfacts) (gives kn-date sym)
  (takes kn-with snfacts rterm names) (takes calm-but? bool rterm) (takes kn-ends snfacts sym) (takes kn-place rterm)
-)
+
+     
+     
+     
+     (takes kn-live? snfacts rterm) (takes kn-size-test? rterm)
+ (takes calm-by? rterms) (takes us-said? rterm _) (takes us-values rterm) (gives us-values names) (takes us-closed ownnames rterm) (gives us-closed rterm) (takes us-given ownnames rlet)
+ (gives us-given rterm) (takes us-fed sym names rterm) (gives us-fed rterm) (takes us-called? sym rterm)
+     
+    
+    
+   (takes told-rooms snfacts rterm) (gives told-rooms snfacts) (takes rooms-in snfacts snfacts rterm)
+ (gives rooms-in rterm) (takes opened-calls snlook rterm) (gives opened-calls rterm) (takes ow-defs snlook rterm namelams) (gives ow-defs namelams) (takes ow-def snlook sym rterm namelams)
+ (gives ow-def namelams) (takes ow-in snlook namelams nameset rterm) (gives ow-in rterm) (takes ow-call snlook namelams nameset rterm) (gives ow-call rterm)
+ (takes ow-taken snlook nameset rlam rterms) (gives ow-taken rterms) (takes ow-arm snlook nameset (seq (pair sym rterm)) rterm) (gives ow-arm rterms) (takes ow-small (seq (pair sym rterm)) rterm)
+ (gives ow-small rterms) (takes wholes rterm) (gives wholes rterm) (takes arg-under sym rterm) (gives arg-under rterm) (takes lead-term rterms)
+ (gives lead-term rterm) (takes whole-pair rterm rterm) (gives whole-pair (or nil (pair sym sym))) (takes whole-asked rterm) (gives whole-asked (or nil (pair sym sym)))
+ (takes whole-bound sym rterm rterm) (gives whole-bound rterm) (takes read-float sym sym rterm) (gives read-float rterm) (takes same-float sym sym rterm rterm (-> () rterm))
+ (gives same-float rterm) (takes floated sym sym rterm) (gives floated rterm) (takes kind-wanted sym rterm) (gives kind-wanted sym) (takes kind-of? sym rterm) (takes number-named rterm)
+ (gives number-named sym)    
+     
+      
+  
+ 
+ )
