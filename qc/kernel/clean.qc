@@ -123,7 +123,7 @@
          (settle st (%cons (list 0 (quote ()) main) ds)) (each (fn (d) (shape-of st (caddr d))) ds) (shape-of st main)
          (let ((to (leaf st (if (%null? ds) (known-called st main) main) (quote none)))) (by-part st (%cons (by-reach (map (fn (d) (result-def st d)) ds) to) to)))))
 (define (by-part st d)
-  (let ((m (concat-map (fn (x) (let ((s (called-shape st x))) (if (pair? s) (list1 (%cons x (part-text st s))) (quote ())))) (app (map (fn (d) (%car d)) (%car d)) (map (fn (b) (%car b)) (loops-in (whole-term d)))))))
+  (let ((m (concat-map (fn (x) (let ((s (called-shape st x))) (if (pair? s) (list1 (%cons x (part-text st s))) (quote ())))) (fold (fn (d ns) (%cons (%car d) ns)) (map (fn (b) (%car b)) (loops-in (whole-term d))) (rev (%car d))))))
     (if (%null? m) d
         (let ((t (parts-named m))) (%cons (map (fn (d) (%cons (hm-or t (%car d) (%car d)) (%cons (cadr d) (%cons (subst-in (caddr d) t) (%cdr (%cdr (%cdr d))))))) (%car d)) (subst-in (%cdr d) t))))))
 (define (parts-named m) (hm-of (map (fn (e) (%cons (%car e) (if (owned-name? (%car e)) (stem-with (%car e) (%cdr e)) (%car e)))) m) (%add 1 (len m))))
