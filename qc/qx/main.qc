@@ -330,7 +330,7 @@
 (define (mix-input file) (let ((lang (lang-of file))) (list (%cons (interpreter lang) (interpreted-names lang)) (given (source-of lang file)))))
 (define (mix-image root)
   (apply-image (cat (list "mix-" root))
-               (list (quote let) (list (list (quote mix) (ex-raw (in-roots (FILES (quote mix))) (list root)))) (quote (fn (x) (mix (%car x) (call-givens (%car (%cdr x)))))))
+               (ex-raw (in-roots (FILES (quote agree))) (list (list (quote fn) (quote (x)) (list root (quote (%car x)) (quote (call-givens (%car (%cdr x))))))))
                (quote data)))
 (define (mix-run root data slot) (mixed-or-fail (run-image (mix-image root) data #t slot)))
 (define (mixed-or-fail r)

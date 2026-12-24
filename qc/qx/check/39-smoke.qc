@@ -82,8 +82,9 @@
   (Law name (if (if (ran? r) (if (< 0 (%byte-len (text-or-empty (stream-of r at)))) (has-text? needle (stream-of r at)) #f) #f) #t
                 (cat (list (quote "printed ") (shorten (out-of r)) (quote " ") (shorten (err-of r)))))))
 (define (CRASH-JOBS) (quote ((sh -c "echo testing; exit 1") (sh -c "printf 'testing\nerror: segmentation fault'; exit 1") (sh -c "echo testing; kill -SEGV $$") (sh -c "exec sleep 5"))))
+(define (CRASH-MS) 1000)
 (define (crash-laws)
-  (let ((rs (run-all (CRASH-JOBS))))
+  (let ((rs (run-within (CRASH-JOBS) (CRASH-MS))))
     (list (Law (quote crash-counts-as-failed)
                (let ((bad (keep (fn (r) (if (crashed? r) (passes? (quote ok) (outcome r)) #t)) rs)))
                  (if (%null? bad) #t (cat (list (itos (len bad)) (quote " of ") (itos (len rs)) (quote " crashing jobs passed: ") (shorten (%sys-show (outcome (%car bad))))))))))))
