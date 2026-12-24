@@ -443,7 +443,7 @@
      (if (one? bs)
          (let ((x (bind-name (%car bs))) (v (bind-value (%car bs))))
            (if (%eq (gc-point? cx v) 0) (lone-bump cx b (%cons x own))
-               (if (%eq (gc-point? cx b) 0) (map (fn (xs) (app xs (free-p b (fn (y) (if (mem? y own) 1 0))))) (lone-bump cx v (quote ()))) (quote ()))))
+               (if (%eq (gc-point? cx b) 0) (map (fn (xs) (union xs (free-p b (fn (y) (if (mem? y own) 1 0))))) (lone-bump cx v own)) (quote ()))))
          (quote ())))
     (else (quote ()))))
 (define (lone-value bs) (-> ((seq Bind)) (seq Expr)) (if (pair? bs) (if (%null? (%cdr bs)) (list (bind-value (%car bs))) (quote ())) (quote ())))
