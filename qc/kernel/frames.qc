@@ -236,7 +236,7 @@
 (define (arm-with a at) (unspine (if (%lt at 0) (%car a) (ends-with (%car a) (map-get (%car (%cdr a)) at 0)))))
 (define (ends-with bs v) (if (pair? bs) (if (%null? (%cdr bs)) (list (list (quote %tail) v)) (%cons (%car bs) (ends-with (%cdr bs) v))) bs))
 (define (lone-apart cx i a b)
-  (let* ((last (last-asked cx)) (apart (fn (at) (if (%lt i (map-get last at -1)) (not (%eq? (map-get (%car a) at 0) (map-get (%car b) at 0))) #f))) (ks (fold (fn (at ks) (if (apart at) (put-int at ks) ks)) (quote ()) (app (%cdr a) (%cdr b)))))
+  (let* ((last (nth4 cx)) (apart (fn (at) (if (%lt i (map-get last at -1)) (not (%eq? (map-get (%car a) at 0) (map-get (%car b) at 0))) #f))) (ks (fold (fn (at ks) (if (apart at) (put-int at ks) ks)) (quote ()) (app (%cdr a) (%cdr b)))))
     (if (one? ks) (let ((at (%car ks))) (if (if (%eq? (map-get (%car a) at 0) MIXED) #t (%eq? (map-get (%car b) at 0) MIXED)) -1 at)) -1)))
 (define (last-loads cells bs i m) (if (pair? bs) (last-loads cells (%cdr bs) (%add i 1) (loads-at cells (cadr (%car bs)) i m)) m))
 (define (loads-at cells t i m)
