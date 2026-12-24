@@ -60,7 +60,7 @@ pub fn files(group: &str) -> Result<Vec<String>, String> {
 }
 
 pub fn source(rel: &str) -> Result<String, String> {
-    let root = ROOT.get().ok_or("no QC source root was set")?;
+    let root = ROOT.get_or_init(|| std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_string_lossy().into_owned())).unwrap_or_default());
     std::fs::read_to_string(format!("{root}/{rel}")).map_err(|e| format!("{rel}: {e}"))
 }
 
@@ -88,6 +88,11 @@ pub fn run_source(src: &[u8], say: fn(W) -> String) -> Result<String, String> {
 /// A value an entry returns: (error . WHY) is a failure, anything else is its text.
 pub fn outcome(w: W) -> Result<String, String> {
     if name(car(w)) == Some("error") { Err(show(cdr(w))) } else { Ok(show(w)) }
+}
+
+/// A name that is written as it stands: no other reading starts with its first byte, and no byte of it ends a word.
+fn plain(b: &[u8]) -> bool {
+    b.first().is_some_and(|c| (c.is_ascii_alphabetic() && !b"iInN".contains(c)) || *c == b'%') && b.iter().all(|c| c.is_ascii_graphic() && !matches!(c, b'(' | b')' | b'"' | b';' | b'\'' | b'`' | b',' | b'\\'))
 }
 
 fn needs_literal(s: &str) -> bool {
@@ -139,11 +144,20 @@ impl Writer<'_> {
     }
 
     fn text(&mut self, b: &[u8]) {
+        if !self.readable {
+            return match std::str::from_utf8(b) { Ok(s) => self.out.push_str(s), Err(_) => self.out.push_str(&String::from_utf8_lossy(b)) }
+        }
+        self.word(b)
+    }
+
+    /// B as it reads back: apart from `text`, so that showing a text sets up nothing for this.
+    #[inline(never)]
+    fn word(&mut self, b: &[u8]) {
+        if plain(b) { return self.out.extend(b.iter().map(|&c| c as char)) }
         match std::str::from_utf8(b) {
-            Ok(s) if self.readable && needs_literal(s) => { self.out.push('"'); self.out.push_str(&s.replace('\\', "\\\\").replace('"', "\\\"")); self.out.push('"') }
+            Ok(s) if needs_literal(s) => { self.out.push('"'); self.out.push_str(&s.replace('\\', "\\\\").replace('"', "\\\"")); self.out.push('"') }
             Ok(s) => self.out.push_str(s),
-            Err(_) if self.readable => { self.out.push('"'); for &c in b { if c == b'"' || c == b'\\' { self.out.push('\\'); self.out.push(c as char) } else if (32..127).contains(&c) { self.out.push(c as char) } else { self.out.push_str(&format!("\\x{c:02x}")) } } self.out.push('"') }
-            Err(_) => self.out.push_str(&String::from_utf8_lossy(b)),
+            Err(_) => { self.out.push('"'); for &c in b { if c == b'"' || c == b'\\' { self.out.push('\\'); self.out.push(c as char) } else if (32..127).contains(&c) { self.out.push(c as char) } else { self.out.push_str(&format!("\\x{c:02x}")) } } self.out.push('"') }
         }
     }
 

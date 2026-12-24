@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use super::image::Span;
+use super::image::{Projection, Span};
 use super::mem::{layout, Fault, Mem, W};
 use super::{items, show, write};
 use crate::clif::{code::{self, PAGE}, print};
@@ -48,30 +48,6 @@ extern "C" fn kq_fault(code: u64, w: u64) {
     die(&fault_text(code, W(w)))
 }
 
-extern "C" fn kq_unbox64(w: u64) -> i64 {
-    mem().int(W(w)).unwrap_or_else(|| die(&fault_text(const { layout("F-INT") }, W(w))))
-}
-
-extern "C" fn kq_box64(i: i64) -> u64 {
-    let quiet = mem().st(super::mem::S_QUIET);
-    mem().set_st(super::mem::S_QUIET, W::uint(1));
-    let w = retry(|m| m.mk_int(i)).0;
-    mem().set_st(super::mem::S_QUIET, quiet);
-    w
-}
-
-/// A box that is a function's result or a loop's next argument: what lives on is among the roots, so this one may collect.
-/// The second half of a result, which a finalizer could overwrite, is held there too.
-extern "C" fn kq_box_last(i: i64) -> u64 {
-    let (top, slot) = (mem().st(super::mem::S_REGS_TOP), super::mem::S_SECOND);
-    unsafe { *(top.payload() as *mut u64) = mem().st(slot).0 };
-    mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
-    let w = retry(|m| m.mk_int(i));
-    mem().set_st(slot, W(unsafe { *(top.payload() as *const u64) }));
-    mem().set_st(super::mem::S_REGS_TOP, top);
-    w.0
-}
-
 fn datum(a: u64) -> W { W(unsafe { *(a as *const u64) }) }
 
 /// Compiled code comes here only when BYTES do not fit, so the refill is first.
@@ -111,16 +87,16 @@ fn op(slot: u64, args: &[u64]) -> u64 {
 extern "C" fn kq_op(slot: u64, a: u64, b: u64, c: u64) -> u64 { op(slot, &[a, b, c]) }
 extern "C" fn kq_seg_suspend(g: u64) -> u64 { retry(|m| seg_suspend(m, W(g))).0 }
 
-const SHIMS: [(&str, *const ()); 11] = {
+const SHIMS: [(&str, *const ()); 8] = {
     macro_rules! shims { ($($name:ident: $f:ident),*) => { [$((stringify!($name), $f as *const ())),*] } }
-    shims!(kq_fault: kq_fault, kq_unbox64: kq_unbox64, kq_box64: kq_box64, kq_box_last: kq_box_last, kq_alloc: kq_alloc,
+    shims!(kq_fault: kq_fault, kq_alloc: kq_alloc,
         kq_op0: kq_op, kq_op1: kq_op, kq_op2: kq_op, kq_op3: kq_op, kq_seg_suspend: kq_seg_suspend, kq_seg_resume: seg_resume)
 };
 
 /// What the lowerer gives, as words of the scratch memory it was read into.
 struct Lowered { data: Vec<W>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: W, exports: Vec<W> }
 
-/// Lowers SRC, a whole program when WORLD is a list of imports, with BY: the path of a lowerer image, or the lowering function's term to walk. The result lives in the returned memory.
+/// Lowers SRC, a whole program when WORLD is a list of imports, with BY: the path of a lowerer image (run by the quench kept beside it, if there is one), or the lowering function's term to walk. The result lives in the returned memory.
 fn lower_for(src: &[u8], state: u64, table: u64, world: W, by: W) -> Result<(Mem, Lowered), String> {
     let whole = if super::pair(world) { std::str::from_utf8(src).map_err(|e| e.to_string())?.to_string() } else { whole_program(src)? };
     let whole = if world == W::NIL { whole } else { format!("(world {} {whole}\n)", write(world)) };
@@ -145,7 +121,7 @@ fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) ->
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let (input, output) = (dir.join("in.qc"), dir.join("out.qc"));
     std::fs::write(&input, whole).map_err(|e| e.to_string())?;
-    let quench = std::env::current_exe().map_err(|e| e.to_string()).map(|exe| if exe.ends_with("qx") { exe.with_file_name("quench") } else { exe })?;
+    let quench = Some(image.with_extension("quench")).filter(|own| own.exists()).map_or_else(|| std::env::current_exe().map_err(|e| e.to_string()).map(|exe| if exe.ends_with("qx") { exe.with_file_name("quench") } else { exe }), Ok)?;
     let run = std::process::Command::new(quench).arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output).output().map_err(|e| e.to_string())?;
     let text = std::fs::read(&output);
     let _ = std::fs::remove_dir_all(&dir);
@@ -193,6 +169,7 @@ impl Placed {
 
 /// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address and its code into ARENA.
 fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path::PathBuf>, mapped: bool) -> Result<Placed, String> {
+    if cfg!(feature = "run-only") { return Err("this runtime has no printer".into()) }
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     let mut seen = std::collections::HashMap::new();
     for (i, &v) in low.data.iter().enumerate() {
@@ -353,14 +330,14 @@ fn head(span: &Span) -> Result<[u64; HEAD / 8], String> {
     span.words().ok().filter(|b: &[u64; HEAD / 8]| b[0] == u64::from_le_bytes(*MAGIC)).ok_or_else(|| "not a native image".into())
 }
 
-/// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
-fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
+/// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to and, added to it, the STEP that was proved: 1 a program (P1), 2 the runtime's compiler (P2).
+fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>, step: u64) -> Result<crate::clif::image::Executable, String> {
     let word = |i: usize| head[i];
     let (table, code_len, statics_len) = (word(1), word(2), word(3));
     if word(4) != OPS_FINGERPRINT {
         return Err("the image was built for another quench".into());
     }
-    if runtime.is_none() && KEY.get() != head[7] || runtime.is_some() != [CODE_BASE, HOST_BASES[0], HOST_BASES[1]].contains(&head[5]) {
+    if runtime.is_none() && KEY.get() + step != head[7] || runtime.is_some() != [CODE_BASE, HOST_BASES[0], HOST_BASES[1]].contains(&head[5]) {
         return Err("the program was linked to another runtime".into());
     }
     if [code_len, statics_len, word(8), word(9)].iter().any(|&n| n > span.len) { return Err("not a native image".into()) }
@@ -372,7 +349,7 @@ fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>) -> Res
     if runtime.is_some() {
         TABLE.set(table);
         KEY.set(head[7]);
-        let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end, len: span.len - end };
+        let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end, len: span.len - end, following: span.following };
         REST.set((rest.len > 0).then_some(rest));
     }
     CODE_NEXT.set((head[5] + code_len).next_multiple_of(PAGE as u64) as usize);
@@ -393,7 +370,7 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     let base = Some(head[5]).filter(|b| HOST_BASES.contains(b));
     HOST.set(base.unwrap_or(0));
     let mut m = Mem::reserved(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
-    let code = map_in(&span, &head, Some(&mut m))?;
+    let code = map_in(&span, &head, Some(&mut m), 0)?;
     APPLY1.set(code.entry(1));
     MEM.set(&m);
     let w = finish(match START.get() { 0 => enter(code.entry(0)), start => W(start) });
@@ -404,7 +381,8 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
 /// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
 pub fn link(path: &str) -> Result<W, String> {
     let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
-    let code = std::mem::ManuallyDrop::new(map_in(&span, &head(&span)?, None)?);
+    let step = if path.is_empty() { span.following } else { Projection::Program };
+    let code = std::mem::ManuallyDrop::new(map_in(&span, &head(&span)?, None, step as u64)?);
     Ok(enter(code.entry(0)))
 }
 

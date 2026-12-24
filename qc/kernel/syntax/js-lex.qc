@@ -1,5 +1,4 @@
 (data Escaped (Escaped (next int) (codes (seq (or int sym))) (bad int)))
-(sig take-until (-> (int (seq int)) (seq int)))
 (sig num-norm (-> ((or int float)) (or int float)))
 (define (js-keyword? x) (case x ((await break case catch class const continue debugger default delete do else enum export
   extends false finally for function if import in instanceof new null return super switch this throw true try
@@ -54,7 +53,7 @@
 (define (lx-skip s p nl pe) (-> (Source int int int) Token)
   (let ((c (byte s p)))
     (cond ((%eq c 32) (lx-skip s (%add p 1) nl pe))
-          ((%lt 127 c) (lx-skip-wide s p (cp-at s p) nl pe))
+          ((%lt 64 c) (if (%lt 127 c) (lx-skip-wide s p (cp-at s p) nl pe) (lx-token s p c (%and nl 1) pe)))
           ((%lt c 0) (tok (quote <eof>) p p pe (%and nl 1) 0 s))
           ((newline? c) (lx-skip s (%add p 1) 1 pe))
           ((space? c) (lx-skip s (%add p 1) nl pe))

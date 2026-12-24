@@ -5,7 +5,7 @@
 # runs on the pushed tip.
 set -euo pipefail
 B=v2-experimental
-CHECK=(./target/release/qx check all lua54 laws heap lua-heap test262 --list tests/push-262.txt)
+CHECK=(./target/release/qx check all lua54 laws heap lua-heap wasm test262 --list tests/push-262.txt)
 # Files the check itself writes back. The limits file only ever goes down (a row writes a lower count it measured):
 # after a green check its lowered rows are committed and go out with this push; otherwise both are restored.
 WRITTEN=(qc/qx/quench-limits.qc tests/push-262.txt)
@@ -13,13 +13,55 @@ WRITTEN=(qc/qx/quench-limits.qc tests/push-262.txt)
 cd "$(git rev-parse --show-toplevel)"
 # One row memo for the project: a row that passed on the same inputs in any tree (the tip's own push included)
 # does not run again; a pass holds while every limit row it measured stays at or above its measured count.
-MEMO=/mnt/project-files/handoff/rewrite/row-memo
-[ -d /mnt/project-files ] || MEMO="${TMPDIR:-/tmp}/quench-row-memo"
+SHARED=${QUENCH_SHARED:-/mnt/project-files/handoff/rewrite}
+[ -n "${QUENCH_SHARED:-}" ] || [ -d /mnt/project-files ] || SHARED="${TMPDIR:-/tmp}/quench-shared"
+MEMO=$SHARED/row-memo
 mkdir -p "$MEMO" target
 [ "$(readlink target/qx-row-memo)" = "$MEMO" ] || { rm -rf target/qx-row-memo; ln -s "$MEMO" target/qx-row-memo; }
+# Rows that are red on the branch. ROW.red holds the lowest value measured on a pushed tip since the row turned red, and
+# the push that turned it red; ROW names who repairs it (bash push.sh repairing ROW WHO). A speed or size row
+# ("measured > limit") that is listed does not stop a push that measures at or below that lowest value: comparing with
+# the newest tip instead would let the row climb join by join. Its limit stays, so it is red until it is back under it.
+# Every other failure stops the push, also a row that this push turned red. A pushed tip that passes a row unlists it.
+REPAIRS=$SHARED/quench-repairs; mkdir -p "$REPAIRS"
+who() { cat "$REPAIRS/$1" 2>/dev/null || echo "nobody repairs it; take it: bash push.sh repairing $1 YOUR-THREAD"; }
+if [ "${1:-}" = repairing ]; then
+  ( set -C; echo "${*:3}, since $(date -u +%H:%M) UTC" > "$REPAIRS/$2" ) 2>/dev/null || echo -n "taken already: "
+  cat "$REPAIRS/$2"; exit
+fi
+over() { sed -n 's/^law \([^ ]*\) FAIL \([0-9]*\) > [0-9]*$/\1 \2/p' "$1" | sort -u; }
+say_red() {
+  local f row
+  for f in "$REPAIRS"/*.red; do
+    [ -f "$f" ] || continue
+    row=$(basename "$f" .red); echo "push: red on $B: $row at $(cat "$f"): $(who "$row")"
+  done
+}
+# Every failed part of the check has failed laws, and each of them is a listed row with a limit, at or below its lowest value.
+excused() {
+  over "$1" | while read -r row v; do rows < "${WRITTEN[0]}" | grep -q "^$row " || continue; echo "$row $v $(cut -d' ' -f1 "$REPAIRS/$row.red" 2>/dev/null)"; done |
+    awk 'NR==FNR { if ($3 != "" && $2+0 <= $3+0) ok["law " $1 " FAIL"]; next }
+         /^law .* FAIL/ { n++; if (!(($1 " " $2 " " $3) in ok)) bad=1 }
+         /^check: [0-9]+ failing/ { if ($2+0 != n+0) bad=1; if (n) red["rows"]; n=0 }
+         /^row / { if (n && !/killed/) red[$2]; n=0 }
+         /^check: FAIL in / { said=1; for (i=4;i<=NF;i++) if (!($i in red)) bad=1 }
+         END { exit bad || !said }' - "$1"
+}
+record_red() {
+  local row v old by; by=$(git log -1 --first-parent --no-merges --invert-grep --grep='^Limits measured' --format='%h %s' | cut -c1-90)
+  over "$1" | while read -r row v; do
+    old=$(cut -d' ' -f1 "$REPAIRS/$row.red" 2>/dev/null || true)
+    if [ -z "$old" ]; then echo "$v since the push of $by" > "$REPAIRS/$row.red"
+    elif [ "$v" -lt "$old" ]; then sed -i "s/^[0-9]*/$v/" "$REPAIRS/$row.red"; fi
+  done
+  sed -n 's/^law \([^ ]*\) ok$/\1/p' "$1" | while read -r row; do rm -f "$REPAIRS/$row.red" "$REPAIRS/$row"; done
+  if grep -q '^check: PASS' "$1"; then rm -f "$REPAIRS"/*; fi
+}
 # A worktree's tests/lua54, test262, tz, cldr and ucd are symlinks (type changes): they never count as changes.
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
 
+LOG=target/push-check.log
+say_red
 in_conflict() { git diff --name-only --diff-filter=U | grep -qxF "$1"; }
 # The limits file of a joined tree is the tip's: a count measured on one side alone may be out of reach for the
 # joined code, so only a check on the joined tree lowers it. Rows that this side added or deleted stay so.
@@ -74,12 +116,17 @@ merge_tip() {
 check() {
   local t0; t0=$(date +%s)
   cargo build --release --quiet || { echo "push: the tree does not build"; exit 1; }
-  local log; log=$(mktemp)
-  local ok=1
-  "${CHECK[@]}" 2>&1 | tee "$log" || ok=0
+  # The small runtime that `quench aot` puts under a program; elsewhere `qx build` packs the full one.
+  [ "$(uname -sm)" != "Linux x86_64" ] || cargo build --quiet --profile aot --features run-only --target x86_64-unknown-linux-musl --bin quench
+  "${CHECK[@]}" 2>&1 | tee "$LOG" || true
   git checkout -q -- "${WRITTEN[1]}"
-  [ "$ok" = 1 ] && [ "$(grep '^check: ' "$log" | tail -1)" = "check: PASS" ] || { git checkout -q -- "${WRITTEN[@]}"; echo "push: the check did not pass"; exit 1; }
-  echo "push: the check passed in $(( $(date +%s) - t0 )) s"
+  if [ "$(grep '^check: ' "$LOG" | tail -1)" = "check: PASS" ]; then echo "push: the check passed in $(( $(date +%s) - t0 )) s"
+  elif excused "$LOG"; then echo "push: only rows that are red on $B already failed, and none of them is worse here"
+  else
+    git checkout -q -- "${WRITTEN[@]}"
+    over "$LOG" | while read -r row v; do echo "push: $row: $(who "$row")"; done
+    echo "push: the check did not pass"; exit 1
+  fi
   keep_limits
 }
 
@@ -110,8 +157,7 @@ limits_shrink() {
 # what landed in the last moments. GREEN (in this worktree's git dir) keeps the checked tree, its base and
 # the ticket: push.sh started again on that tree (e.g. after a cut-off wait) skips the check and keeps its place.
 # Sessions of the project share the queue in its project folder; elsewhere the queue is this machine's own.
-QUEUE=/mnt/project-files/handoff/rewrite/push-queue
-[ -d /mnt/project-files ] || QUEUE="${TMPDIR:-/tmp}/quench-push-queue"
+QUEUE=$SHARED/push-queue
 GREEN="$(git rev-parse --absolute-git-dir)/push-green"
 TICKET=""; BASE=""; RENEW=""
 alive_until() { [ -z "$TICKET" ] || echo $(( $(date +%s) + $1 )) > "$TICKET"; }
@@ -141,10 +187,12 @@ joined() {
 # After a push of a joined tree: the check on it, outside the queue. Lower counts it measures are pushed while the
 # tip is still the checked tree; otherwise the next check measures them on the newer tip.
 check_pushed() {
-  [ "$BASE" != "$TESTED" ] || return 0
+  [ "$BASE" != "$TESTED" ] || { record_red "$LOG"; return 0; }
   echo "push: checking the pushed tip"
   local pushed; pushed=$(git rev-parse HEAD)
-  ( check ) || { echo "push: PUSHED, but the check fails on it: repair $B now"; exit 1; }
+  local ok=1; ( check ) || ok=0
+  record_red "$LOG"; say_red
+  [ "$ok" = 1 ] || { echo "push: PUSHED, but the check fails on it: repair $B now"; exit 1; }
   [ "$(git rev-parse HEAD)" = "$pushed" ] || git push -q origin "HEAD:$B" 2>/dev/null || { git reset -q --hard "$pushed"; echo "push: the tip moved; the next check lowers the limits"; }
 }
 first_ticket() {

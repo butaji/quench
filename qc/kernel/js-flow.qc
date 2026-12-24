@@ -7,10 +7,6 @@
     ((Block) (flow-seq (kids-of (kid s 1)) (quote on)))
     (else (quote some))))
 (define (flow-opt s) (-> ((or Tree nil)) sym) (if (%null? s) (quote on) (flow s)))
-(define (flow-either a b) (-> (sym sym) sym) (if (%eq? a b) a (quote some)))
-(define (flow-seq ss so) (-> ((seq Tree) sym) sym)
-  (if (%null? ss) so
-      (let ((f (flow (%car ss)))) (cond ((%eq? f (quote off)) f) ((%eq? f (quote on)) (flow-seq (%cdr ss) so)) (else (flow-seq (%cdr ss) f))))))
 
 (define (way-block stmts ss sc)
   (let ((ns (lexical-decls ss)))
@@ -37,7 +33,7 @@
         ((%eq? (flow-opt (kid s 3)) (quote off)) (way-branch s (way-rest st join (kid s 2) rest sc) (st (kid s 3) sc) sc))
         (else (join (cstmt s sc) rest))))
 (define (way-rest st join s rest sc) (cond ((%null? s) rest) ((is-fn s) (join (cstmt-opt s sc) rest)) (else (way-then st join s rest sc))))
-(define (way-branch s yes no sc) (cv-undef sc (cx-branch (cx (kid s 1) sc) yes no)))
+(define (way-branch s yes no sc) (cv-undef sc (js-branch (kid s 1) sc yes no)))
 (define (value-end env) (quote ()))
 (define (value-join run rest) (fn (env) (let ((r (run env))) (if (%eq? r NORMAL) (rest env) (returned r)))))
 

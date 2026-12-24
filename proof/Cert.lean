@@ -5,7 +5,7 @@ Writes the certificate of one program: `lean --run proof/Cert.lean RESIDUAL TWIN
 program and the typed program it was made from, finds the function that does the program's work, and prints a
 Lean file that states and proves `Jones` about the two. Nothing here is trusted: a wrong guess is a proof
 that Lean refuses. What is trusted is `term`, which reads QC into `E`, `doubles`, which reads the program over
-JavaScript's numbers, and the semantics in `Jones.lean`.
+JavaScript's numbers, `foldedWord`, which extracts a literal kernel passed to a call, and the semantics in `Jones.lean`.
 When no function of the residual is the program's, it says what stands in the way and exits with 2.
 -/
 inductive S | atom (s : String) | list (xs : List S) deriving Inhabited, BEq
@@ -14,14 +14,15 @@ partial def S.show : S → String
   | .atom s => s
   | .list xs => "(" ++ " ".intercalate (xs.map S.show) ++ ")"
 
-/-- Reads the first term. Texts keep their quotes. -/
-def read (bytes : ByteArray) : S := Id.run do
+/-- Require exactly one complete term. Texts keep their quotes. -/
+def read (bytes : ByteArray) : Option S := Id.run do
   let mut open_ : Array (Array S) := #[#[]]
   let mut i := 0
   while i < bytes.size do
     let c := bytes[i]!
     if c == 40 then open_ := open_.push #[]; i := i + 1
     else if c == 41 then
+      if open_.size ≤ 1 then return none
       let top := S.list open_.back!.toList
       open_ := open_.pop
       open_ := open_.modify (open_.size - 1) (·.push top)
@@ -32,11 +33,20 @@ def read (bytes : ByteArray) : S := Id.run do
       if c == 34 then
         i := i + 1
         while i < bytes.size && bytes[i]! != 34 do i := i + (if bytes[i]! == 92 then 2 else 1)
+        if i ≥ bytes.size then return none
         i := i + 1
       else while i < bytes.size && bytes[i]! > 32 && bytes[i]! != 40 && bytes[i]! != 41 do i := i + 1
-      let atom := S.atom (String.fromUTF8! (bytes.extract start i))
+      let some text := String.fromUTF8? (bytes.extract start i) | return none
+      let atom := S.atom text
       open_ := open_.modify (open_.size - 1) (·.push atom)
-  return open_[0]![0]!
+  let #[#[term]] := open_ | return none
+  return some term
+
+#guard read "(x) extra".toUTF8 == none
+#guard read "(x))".toUTF8 == none
+#guard read "((x)".toUTF8 == none
+#guard read "\"x".toUTF8 == none
+#guard read "(x)".toUTF8 == some (.list [.atom "x"])
 
 structure Fn where
   params : List String
@@ -206,7 +216,9 @@ partial def same (P : Array (String × T)) (row : String × String) (r t : T) : 
     modify fun m => { m with slot := some (p, i) }
     same v t
   | r, .call g bs => do
-    guard (!recurs P g)
+    -- A residual can inline a whole mutual cycle up to its back edge.
+    -- The current row proves that edge. Only open acyclic helpers before it.
+    guard (g != row.2 && !recurs (P.filter (·.1 != row.2)) g)
     modify fun m => { m with opened := g :: m.opened }
     same r ((← P.toList.lookup g).over bs)
   | r, t => if r == t then pure () else failure
@@ -375,10 +387,106 @@ def whyNot (fns : Fns) (twin : S) : String := Id.run do
   let n (w : String) := ws.count w
   return s!"{f} keeps " ++ ", ".intercalate (marks.filterMap fun (w, what) => if n w == 0 then none else some s!"{n w} {what}")
 
+/-- Only follow the executed entry spine. In particular, a literal in a
+    quotation, uncalled function or alternative is not a folded answer. -/
+partial def entryBinds (s : S) : List (String × S × S) :=
+  match s with
+  | .list [.atom "let", .list bs, body] =>
+    bs.flatMap (fun b => match b with
+      | .list [.atom x, e] => (x, e, body) :: entryBinds e
+      | _ => []) ++ entryBinds body
+  | .list (.list [.atom "fn", _, body] :: _) => entryBinds body
+  | .list [.list [.atom "let", .list [.list [.atom "argv", _]], body]] => enter body
+  | .list [.atom "%seg-bind", _, .list [.atom "fn", _, body]]
+  | .list [.atom "%seg-mark", _, .list [.atom "fn", _, body]] => entryBinds body
+  | _ => []
+where
+  enter : S → List (String × S × S)
+    | .list [.atom "let", _, body] => enter body
+    | .list [.atom "fn", .list [], body] => entryBinds body
+    | _ => []
+
+/-- The arithmetic kernel ends at the argument passed to the dynamic call.
+    Both call paths must consume the same read directly. The surrounding
+    I/O and exception behavior are outside the arithmetic theorem. -/
+def passedWord (arg : String) : S → Bool
+  | .list [.atom "if", _, .list [.atom "if", _,
+      .list (.list [.atom "%load", .atom f, .atom "3"] :: args),
+      .list (.atom "call-other" :: .atom g :: rest)], .list [.atom "throw-type", _]] =>
+    match args with
+    | .atom _ :: .atom "1" :: .atom x :: pad =>
+      f == g && args.dropLast == rest && x == arg && pad == List.replicate 4 (.list [.atom "quote", .list []])
+    | _ => false
+  | _ => false
+
+private def callProbe (direct fallback : String) : Bool :=
+  let pad := List.replicate 3 (S.list [.atom "quote", .list []])
+  let args (x : String) := [S.atom "self", .atom "1", .atom x] ++ pad
+  let fast := S.list (.list [.atom "%load", .atom "f", .atom "3"] :: args direct ++ pad.take 1)
+  let slow := S.list (.atom "call-other" :: .atom "f" :: args fallback)
+  passedWord "result" (.list [.atom "if", .atom "ptr", .list [.atom "if", .atom "fn?", fast, slow],
+    .list [.atom "throw-type", .atom "error"]])
+
+#guard callProbe "result" "result"
+#guard !(callProbe "result" "other")
+#guard !(callProbe "other" "result")
+#guard !(callProbe "other" "other")
+
+/-- Follow the lexical continuation of the store, allowing only the
+    callee lookup between the initialization and its use. -/
+partial def delivered (env index : String) : S → Bool
+  | .list [.atom "let", .list [.list [.atom arg, .list [.atom "%slot", .atom x, .atom i]]],
+        .list [.atom "let", .list [.list [_, call]], _]] =>
+    x == env && i == index && arg != env && passedWord arg call
+  | .list [.atom "let", .list [.list [.atom x, .list (.atom op :: args)]], body] =>
+    x != env && ["seg-run-rec", "global-met", "js-get"].contains op &&
+      !(args.flatMap words).contains env && delivered env index body
+  | _ => false
+
+/-- The residual kernel is now a literal. Identify the single initialized
+    lexical slot whose result is read, excluding setup stores and other data. -/
+def foldedWord (r : S) : Option Nat := do
+  let binds := entryBinds r
+  let [answer] := binds.filterMap (fun (_, e, body) => do
+    let .list [.atom "%slot!", .atom env, .atom index, .atom word] := e | none
+    let value ← word.toNat?
+    let [(_, .list [.atom "%alloc", .atom size], _)] := binds.filter (·.1 == env) | none
+    guard ((← index.toNat?) < (← size.toNat?))
+    let access := binds.filterMap fun (_, t, _) => match t with
+      | .list (.atom op :: .atom x :: .atom k :: rest) =>
+        if x == env && k == index && ["%slot!", "%slot", "%store", "%load"].contains op
+        then some (op, rest) else none
+      | _ => none
+    guard (access == [("%slot!", [.atom "TDZ"]), ("%slot!", [.atom word]), ("%slot", [])])
+    guard (delivered env index body)
+    return value) | none
+  return answer
+
+/-- For a closed exact-integer computation, compare to the original typed
+    integer program. Lean checks its full body by definitional equality. -/
+def progression (r t : S) : Option String := do
+  let value ← foldedWord r
+  let .list [.atom "let", .list [.list [.atom name, .list [.atom "fn", .list [_, _, _], _]]], .list [.atom g, .atom lo, .atom hi, .atom init]] := t | none
+  guard (name == g)
+  let a ← lo.toNat?
+  let b ← hi.toNat?
+  let s ← init.toNat?
+  let P ← closed (gather t ({}, #[])).1 g
+  let #[(_, .ite _ (.call _ [.op "add" [_, stride], _, _]) _)] := P | none
+  let d ← int? stride
+  guard (d > 0 && a < 2^47)
+  return prog "T" P (fun e => e.text (index P)) ++
+    s!"def R : Prog := [.lit (.int {value})]\n" ++
+    s!"def entry := Progression.row {a} {b} {s}\n" ++
+    "theorem optimal : Jones R T entry {} := by\n" ++
+    s!"  exact Progression.folded {a} {b} {d} {s} {value} (by decide) (by decide) (by decide) (by decide) (by decide)\n" ++
+    s!"theorem starts (M : Model) : entry.args M [] [.int {a}, .int {b}, .int {s}] := ⟨rfl, rfl⟩\n"
+
 def main (args : List String) : IO UInt32 := do
   let (residual :: twin :: over) := args | IO.eprintln "usage: Cert RESIDUAL TWIN [doubles]"; return 1
-  let r := read (← IO.FS.readBinFile residual)
-  let some t := (if over == ["doubles"] then doubles else some) (read (← IO.FS.readBinFile twin))
+  let some r := read (← IO.FS.readBinFile residual) | IO.eprintln "invalid residual"; return 2
+  let some source := read (← IO.FS.readBinFile twin) | IO.eprintln "invalid twin"; return 2
+  let some t := (if over == ["doubles"] then doubles else some) source
     | IO.println "the program does with its numbers what doubles do not have"; return 2
   let tf := (gather t ({}, #[])).1
   let .list [_, defs, tmain] := t | IO.eprintln "the program is no let"; return 1
@@ -395,7 +503,10 @@ def main (args : List String) : IO UInt32 := do
     -- a call the function makes itself is not the program's call of it
     if R.any fun (g, _) => (gather rf[g]!.body ({}, #[])).2.any fun c => c.1 == f && c.2 == as then continue
     if let some cert := counted R P as bs <|> inStep R P f g as bs then
-      IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n")
+      IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
       return 0
+  if let some cert := progression r source then
+    IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
+    return 0
   IO.println (whyNot rf defs)
   return 2
