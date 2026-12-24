@@ -20,6 +20,12 @@ check("while", function() local i, s = 0, 0 while i <= 2000000 do i = i + 1 if i
 check("repeat", function() local i = 0 repeat local j = i i = i + 1 until j == 2000000 return i end, 2000001)
 check("return", function() for i = 1, 1 << 40 do if i == 2000000 then return i end end end, 2000000)
 check("closures", function() local last for i = 1, 300000 do last = function() return i end end return last() end, 300000)
+local grown = 0
+do
+  local p = 1.0
+  while p < 1e30 or grown < 8000000 do p = p * 1.00001 grown = grown + 1 end
+end
+assert(grown == 8000000, "one float grows, one int counts")
 local text = "a text of more than forty bytes is one object in the whole program"
 check("text", function()
   local t for i = 1, 3000000 do t = "a text of more than forty bytes is one object in the whole program" end return string.format("%p", t)
