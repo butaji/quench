@@ -1,5 +1,4 @@
 (data (Value bare) (NilValue (v nil)) (IntValue (v int)) (FloatValue (v float)) (WordValue (v sym)) (FnValue (v (-> ((seq Level) int Value Value Value (seq Value)) Results Answer))) (ThreadValue (v (or (pair Coroutine nil) (pair (lits lua-info) (pair FnInfo (or nil Frame)))))) (TableValue (v LuaTable)))
-(data (FnRun bare) (FnRunOf (run (-> ((seq Level) int Value Value Value (seq Value)) Results Answer))))
 (data (Results bare) (ResultsAre (v (or Value (pair (lits results) (seq Value))))))
 (data (LuaTable (made table0 inner-table)) (LuaTable (shape Shape) (meta (or nil LuaTable)) (array Items) (count int) (slots Slots) (rest inner Value)))
 (define (str? v) (if (%eq? (%kind v) (quote sym)) (if (%eq? v #t) #f (not (%eq? v #f))) #f))
