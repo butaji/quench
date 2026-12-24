@@ -252,7 +252,7 @@ check() {
   offer; trap withdraw EXIT
   cargo build --release --quiet || { echo "push: the tree does not build"; exit 1; }
   # The small runtime that `quench aot` puts under a program; elsewhere `qx build` packs the full one.
-  [ "$(uname -sm)" != "Linux x86_64" ] || cargo build --quiet --profile aot --no-default-features --target x86_64-unknown-linux-musl --bin quench
+  [ "$(uname -sm)" != "Linux x86_64" ] || cargo build --quiet --profile aot --no-default-features --target x86_64-unknown-linux-musl --bin quench || { echo "push: the runtime of aot programs does not build"; exit 1; }
   "${CHECK[@]}" 2>&1 | tee "$LOG" || true
   git checkout -q -- "${WRITTEN[1]}"
   if [ "$(grep '^check: ' "$LOG" | tail -1)" = "check: PASS" ]; then echo "push: the check passed in $(( $(date +%s) - t0 )) s"
