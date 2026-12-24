@@ -303,7 +303,8 @@
 (define MANY (quote results))
 (define NONE (%cons MANY (quote ())))
 (define (tailq? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) TAILQ) #f))
-(define (ret-vals r) (-> (Done) Results) (if (pair? r) (cond ((%eq? (%car r) RET) (%cdr r)) ((%eq? (%car r) TAILQ) (begin (heap-level-left) ((%cdr r)))) (else NONE)) NONE))
+(define (level-left run) (-> ((-> () Results)) Results) (begin (heap-level-left) (run)))
+(define (ret-vals r) (-> (Done) Results) (if (pair? r) (cond ((%eq? (%car r) RET) (%cdr r)) ((%eq? (%car r) TAILQ) (level-left (%cdr r))) (else NONE)) NONE))
 (define (settled r) (if (tailq? r) (%cons RET ((%cdr r))) r))
 (define (cxm e sc) (-> (Expr Scope) Codes)
   (match e
