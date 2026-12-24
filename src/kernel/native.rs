@@ -79,7 +79,8 @@ fn datum(a: u64) -> W {
 /// Compiled code comes here only when BYTES do not fit, so the refill is first.
 extern "C" fn kq_alloc(bytes: u64) -> u64 {
     if mem().st(super::mem::S_REFILL).is_ptr() && mem().st(super::mem::S_IN_REFILL).payload() == 0 { refill(bytes) }
-    retry(|m| m.alloc(super::mem::K_BLOCK, bytes as usize / 8 - 1)).payload()
+    let (kind, size) = (super::mem::K_BLOCK, bytes as usize / 8 - 1);
+    mem().fits(kind, size).unwrap_or_else(|| retry(|m| m.alloc(kind, size))).payload()
 }
 
 fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
@@ -237,7 +238,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String, Ve
     let base = if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
     let m = Mem::at(base + STATICS_AFTER);
     let (imports, code_base, key) = match items(world).into_iter().map(|w| (w, super::int(w))).collect::<Vec<_>>()[..] {
-        [(imports, _), (_, Some(code)), (_, Some(statics)), (_, Some(key)), (texts, _)] => { for t in items(texts) { if let Some(at) = super::int(super::cdr(t)) { m.keep_str(show(super::car(t)).as_bytes(), W::ptr(at as u64)) } } m.static_from(statics as u64); (imports, code as u64, key as u64) }
+        [(imports, _), (_, Some(code)), (_, Some(statics)), (_, Some(key)), (texts, _)] => { for t in items(texts) { if let Some(at) = super::int(super::car(super::cdr(t))) { m.keep_str(show(super::car(t)).as_bytes(), W::ptr(at as u64)) } } m.static_from(statics as u64); (imports, code as u64, key as u64) }
         _ if host => (W::NIL, base, 0),
         _ => (world, base, 0),
     };
@@ -262,7 +263,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String, Ve
         }).collect::<Result<Vec<String>, String>>()?;
         Ok([placed.addr("main")?, placed.addr("kq.apply1")?])
     })?;
-    let texts = m.texts(at).into_iter().map(|w| format!("({} . {})", super::write_text(super::mem::str_bytes(w)), w.payload())).collect::<Vec<_>>().join(" ");
+    let texts = m.texts(at).into_iter().map(|w| format!("({} {})", super::write_text(super::mem::str_bytes(w)), w.payload())).collect::<Vec<_>>().join(" ");
     let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
     let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
     let head = |made: [(u64, usize); 3], start: u64| [at, code.len() as u64, made[0].1 as u64, OPS_FINGERPRINT, code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start];
