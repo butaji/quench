@@ -98,7 +98,10 @@
              (else d))))
     (else d)))
 (define (scalar-bound r x e) (-> (OnPath data data) OnPath)
-  (cond ((not (shut-data? e)) r)
+  ;; Use no incoming assumptions here. A loop update can depend on a
+  ;; parameter that only looks constant on the first trip.
+  (cond ((not (shut-data? e))
+         (if (fixed-scalar? (NOWHERE) e) (learned r (list 0 x) (%sys-show e)) r))
         (else (let ((v (if (pair? e) (kid e 1) e)))
                 (if (if (int? v) #t (sym? v)) (learned r (list 0 x) (%sys-show (list v))) r)))))
 ;; A closed scalar calculation cannot be justified by a runtime input.
