@@ -62,7 +62,7 @@
   (match t
     ((Cell _ a b) (if (%eq (seal-of st t) s) (cell! st a b) t))
     ((Kinds _ m) (if (%eq (seal-of st t) s) (kinds! st m) t))
-    ((Union _ n ps) (let ((ts (all-of ps))) (if (any? (fn (x) (%eq (seal-of st x) s)) ts) (union! st n (map (fn (x) (unsealed! st s x)) ts)) t)))
+    ((Union _ n ps) (let ((ts (flat (all-of ps)))) (if (any? (fn (x) (%eq (seal-of st x) s)) ts) (union! st n (map (fn (x) (unsealed! st s x)) ts)) t)))
     (else t)))
 (define (seal-fits? st l u) (-> (State Type Type) truth) (let ((s (seal-of st u))) (if (%eq s 0) #t (%eq s (seal-of st l)))))
 (define (still-static! st from to) (-> (State Type Type) Type) (if (static? st from) (keep-type STATICS (id-of to) to) to))

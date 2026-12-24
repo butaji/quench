@@ -84,7 +84,7 @@
        (if (nullish? ret) 0
            (let ((r (js-call ret it (quote ()))))
              (let ((r2 (if async (await-value r) r))) (if (obj? r2) 0 (throw-type (quote not-object))))))))))
-(define (iter-close-quiet rec async) (-> (IterRec bool) int) (attempt (fn () (iter-close-now rec async)) (fn (c) 0) (fn (why) 0)))
+(define (iter-close-quiet rec async) (-> (IterRec bool) int) (begin (%seg-mark (%seg-ask) (fn (u) (begin (iter-close-now rec async) 0))) 0))
 (define (iter-close-now rec async) (-> (IterRec bool) sym)
   (match rec
     ((IterRec it _ _)
@@ -98,9 +98,9 @@
   (if (if (arr-held? v) (dense? v) #f) (arr-list v)
       (iter-all (iterator-by v m))))
 (define (iter-all rec) (-> (IterRec) (seq JSValue)) (let ((x (iter-step rec #f))) (if (%eq? x DONE) (quote ()) (%cons x (iter-all rec)))))
-(define (two-slots a b) (-> (JSValue JSValue) Slots) (let ((s (%alloc 2))) (begin (slot-put s 0 a) (slot-put s 1 b) s)))
+(define (two-slots a b) (-> (JSValue JSValue) Slots) (make-block a b))
 (define (step-result v) (-> (JSValue) JSObject) (if (%eq? v DONE) (iter-result (quote ()) #t) (iter-result v #f)))
-(define (slots-list vs) (-> ((seq JSValue)) Slots) (fill-list (%alloc (len vs)) vs 0))
+(define (slots-list vs) (-> ((seq JSValue)) Slots) (fill-list (slots-of (len vs)) vs 0))
 (define (iter-result v done) (-> (JSValue bool) JSObject)
   (let* ((r (cur-realm)) (o (plain-object-in r)))
     (begin (obj-slots-put o (two-slots v done)) (obj-shape-put o (%load (%load r (R-RESULT)) T-SHAPE)) o)))

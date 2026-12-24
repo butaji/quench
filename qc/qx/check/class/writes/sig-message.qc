@@ -4,4 +4,4 @@
 (sig serve (-> (Ask) int))
 (define (serve r) (match r ((Put b k) (begin (%store b 0 7) (serve (k 0)))) ((Done n) n)))
 (define (go b) (serve (reset (Done (send b)))))
-(go (%alloc 1))
+(go (fill-block 1 0))

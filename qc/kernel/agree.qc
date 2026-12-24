@@ -454,7 +454,7 @@
 (define (ag-both-end a b) (-> (Ends Ends) Ends)
   (match a ((Only _) a) ((Either _ _) (match b ((Only _) b) (else a))) ((OfKind _) (match b ((Only _) b) ((Either _ _) b) ((Halfway _ _) b) (else a))) ((Halfway _ _) (match b ((Only _) b) (else a))) (else b)))
 (define (ag-op-kind h) (-> (sym) sym)
-  (let* ((row (op-row h)) (gives (name-or-none (kid row 3))))
+  (let* ((row (op-row h)) (gives (name-or-none (gives-of row))))
     (case gives
       ((add sub mul div rem and or shl shr bit byte size int) (quote int)) ((float from-int left) (quote float)) ((sym) (quote sym))
       ((same) (if (%eq? (kid (kid row 2) 0) (quote float)) (quote float) (quote none)))
