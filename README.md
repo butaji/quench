@@ -29,7 +29,7 @@ All three pass as laws today (`qx check law`). Done means **typed Jones optimal*
 | Front end | Proven | Slack |
 | --- | --- | --- |
 | QC (`mix` of the self-interpreter `eval.qc`) | 16 of 16 | none: Jones's own criterion |
-| Lua | 16 of 16 | none for calls; for loops 8 for each 16,384 of the twin's cost (the collector's safepoint every 4096 passes) |
+| Lua | 16 of 16 | none for calls; for loops 4 for each 16,384 of the twin's cost (the collector's safepoint every 4096 passes) |
 | JavaScript | 16 of 16 | none |
 
 The programs are those of `qc/qx/check/jones/` and `qc/qx/check/proof/`: calls with up to three arguments, mutual and nested recursion, helpers, and loops over one, two and three values, one inside the other included. There are two rules, the same for all front ends. In the first (`in_step`) the residual and the twin run in step; a call of the twin may be opened where the residual has it in place, and a loop may test before the pass or after it. The second (`counted`) is a counted loop with safepoints.

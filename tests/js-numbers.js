@@ -45,3 +45,6 @@ is("before", [viaTwice(3)], "7");
 twice = function (a) { return a * 100; };
 is("after", [viaTwice(3)], "301");
 console.log(failed ? failed + " wrong" : "js numbers ok");
+// The rest of a division, its numbers read from a table so that the compiler does not know them.
+for (const [x, y, want] of [[1.5, 4294967296, 1.5], [1, 0.75, 0.25], [5e9, 3, 2], [-1.5, 1, -0.5], [1.5, Infinity, 1.5], [7, 0, NaN], [Infinity, 2, NaN], [-4, 2, -0], [1, 9007199254740991, 1]])
+  if (!Object.is(x % y, want)) throw new Error(x + " % " + y + " gave " + x % y);

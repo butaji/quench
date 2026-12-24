@@ -280,7 +280,7 @@ def counted (R P : Array (String × T)) (as bs : List S) : Option String := do
     s!"def arg (i e : Int) (s : {σ}) : List Val := [{", ".intercalate args}]\n" ++
     s!"def ans (s : {σ}) : Val := {(place last (·.1)).getD "s"}\n" ++
     s!"def row : Row := \{ f := 0, g := 0, args := fun _ => loopArgs {first} {n} at_ arg }\n" ++
-    s!"theorem optimal : Jones R T row \{ per := 8, every := 16384 } := by by_counting R T at_ arg ans {first} {n} {tuple (pairs.map fun _ => "?_")}\n" ++
+    s!"theorem optimal : Jones R T row \{ per := 4, every := 16384 } := by by_counting R T at_ arg ans {first} {tuple (pairs.map fun _ => "?_")}\n" ++
     s!"theorem starts (M : Model) (x : Val) : row.args M [{", ".intercalate (as.map given)}] [{", ".intercalate (bs.map given)}] :=\n" ++
     s!"  ⟨{first}, {strip}, {tuple (pairs.map fun (k, _) => ((bs[k]?).map given).getD "x")}, by decide, by decide, by decide, by decide, rfl, rfl⟩\n"
 

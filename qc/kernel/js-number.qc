@@ -277,7 +277,7 @@
       ((1) (fn (env) (let ((x (a env))) (if (num? x) (float-out (num-call k prog (tofloat x) 0.0 0.0)) ((%load (%load (rows-of env) 1) at) x)))))
       ((2) (fn (env) (let* ((x (a env)) (y (b env))) (if (if (num? x) (num? y) #f) (float-out (num-call k prog (tofloat x) (tofloat y) 0.0)) ((%load (%load (rows-of env) 2) at) x y)))))
       (else (fn (env) (let* ((x (a env)) (y (b env)) (z (c env))) (if (if (num? x) (if (num? y) (num? z) #f) #f) (float-out (num-call k prog (tofloat x) (tofloat y) (tofloat z))) ((%load (%load (rows-of env) 3) at) x y z))))))))
-(define (top-here? sc) (-> (Scope) truth) (if (%null? sc) #f (match (%car sc) ((TopLevel _ _) #t) (else (if (%eq? (level-size (%car sc)) 0) (top-here? (%cdr sc)) #f)))))
+(define (top-here? sc) (-> (Scope) truth) (if (%null? sc) #f (match (%car sc) ((TopLevel _ _) #t) ((Level _ binds) (if (%null? binds) (top-here? (%cdr sc)) #f)) (else (if (%eq? (level-size (%car sc)) 0) (top-here? (%cdr sc)) #f)))))
 (define (num-span ss sc) (-> ((seq Tree) Scope) (or Chunk nil))
   (if (%null? (words-of sc)) (quote ()) (if (top-here? sc) (span-lets ss ss (quote ()) (no-vars) (numbers-of sc) (words-of sc)) (quote ()))))
 (define (span-lets ss all names vs fs words) (-> ((seq Tree) (seq Tree) (seq sym) NumVars NumFns WordTally) (or Chunk nil))
