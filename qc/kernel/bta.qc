@@ -306,7 +306,7 @@
 (define (av-bt a) (if (dyn? a) (quote D) (if (%null? (caddr a)) (quote S) (quote P))))
 (define (mix-why term division)
   (let ((r (external-analysis term (heads division))))
-    (cval-in (%car (spec-owned (cadddr (%cdr r)) unwatched
+    (cval-in (%car (spec-owned (cadddr (%cdr r)) unwatched (ann-kinds (%cdr r))
       (fn (st) (begin (spec-rounds st (%cdr r) division 0) (%cons (list (quote quote) (list (quote calls) (rev (%load (%car r) WHYS)) (quote lifts) (rev (%load st R-LIFTS)))) (quote ())))))))))
 (define (cval-in t) (if (pair? t) (item t 1) (quote ())))
 (define (extern-top? fx l) (if (%eq (%load (%load fx NUMS) EXTERN) 0) 0 (%eq? (%kind (bta-top fx l)) (quote sym))))
