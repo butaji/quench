@@ -91,7 +91,7 @@
            (match tree
              ((Error m) (lua-raise m))
              (else (let ((chunk (main-chunk tree (quote ()) (quote ()) live fx #f)))
-                     (begin (call-value chunk (quote ()) (quote ()))
+                     (begin (call-value chunk (quote ()) args)
                             (fin-drain!) (fin-close-from (%load (prog) S-FIN-LAST))
                             (quote ()))))))))
 (define (program-end o) (-> (Outcome) Ending) (if (%eq? (%car o) OK) EMPTY o))
