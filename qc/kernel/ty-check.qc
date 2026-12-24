@@ -1,4 +1,5 @@
-(define (tab-keys t) (concat-map (fn (i) (let ((b (%load t i))) (if (pair? b) (map (fn (e) (%car e)) b) (quote ())))) (range 0 (%len t))))
+(define (tab-rows t i acc) (if (%lt i 0) acc (let ((b (%load t i))) (tab-rows t (%sub i 1) (if (pair? b) (app b acc) acc)))))
+(define (tab-keys t) (map (fn (e) (%car e)) (tab-rows t (%sub (%len t) 1) (quote ()))))
 (define (closed? st n e) (-> (State sym Expr) truth)
   (match e
     ((Fun ps _) (if (pair? (row-named (%load st S-GIVES) n)) (let ((ts (row-named (%load st S-TAKES) n))) (if (pair? ts) (if (%eq (len (%cdr ts)) (len ps)) (not (any? (fn (t) (untold? st t)) (all-kids (%cdr ts)))) #f) #f)) #f))
@@ -107,7 +108,7 @@
   (match t ((Let bs b) (app bs (all-binds b)))
            ((Apply f es) (match f ((Fun xs b) (if (%eq (len xs) (len es)) (app (map (fn (p) (Bind (%car p) (%cdr p))) (zip xs es)) (all-binds b)) (quote ()))) (else (quote ())))) (else (quote ()))))
 (define (ops-in rows) (-> ((seq Term)) OpTab)
-  (let ((t (tab-new 256))) (begin (each (fn (r) (let ((n (named (kid r 0)))) (%store t (hash-slot t n) (tab-with t n (OpRow (all-kids (kid r 2)) (named (kid r 3))))))) rows) t)))
+  (let ((t (tab-new 256))) (begin (each (fn (r) (let ((n (named (kid r 0)))) (%store t (hash-slot t n) (tab-with t n (OpRow (all-kids (kid r 2)) (named (gives-of r))))))) rows) t)))
 (define (state-for c ops rows program tied) (-> (Tally OpTab (seq Term) Expr ExprTab) State)
   (let ((v (fn (name) (begin (shift k (Unit-is name k)) (shift k (NewVar name 0 (quote ()) k))))))
     (State c ops (rows-in (quote type) rows) (rows-in (quote takes) rows) (rows-in (quote gives) rows) (rows-in (quote fills) rows) (rows-in (quote changes) rows) (exprs-in-binds (rev (all-binds program))) (v (quote bound)) 0 (quote main) (v (quote answer)) program tied)))

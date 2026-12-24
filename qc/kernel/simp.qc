@@ -53,7 +53,7 @@
               (cond ((writes-slot? (%car e)) (steps? (caddr l) open)) ((%eq? (%car e) (quote %alloc)) (steps? (caddr l) 1)) ((if (reads-slot? (%car e)) #t (pure-op? e)) (steps? (caddr l) open)) (else 0))
               0))
         (if (atom? b) open 0))))
-(define (later? b) (if (fn-term? b) (if (pair? (caddr b)) (all-atoms? (caddr b)) #f) #f))
+(define (later? b) (if (fn-term? b) (if (pair? (caddr b)) (if (all-atoms? (caddr b)) #t (fits? b SHARE-SIZE)) #f) #f))
 (define (all-atoms? xs) (if (pair? xs) (if (atom? (%car xs)) (all-atoms? (%cdr xs)) 0) 1))
 (define (table-room t) (%shr (cells-in t 0) 3))
 (define (cells-in t n) (if (if (pair? t) (not (label? t)) #f) (cells-in (%cdr t) (cells-in (%car t) (%add n 1))) n))

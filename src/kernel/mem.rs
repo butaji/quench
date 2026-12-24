@@ -4,24 +4,39 @@ pub(super) const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
 
 pub const fn layout(name: &str) -> u64 { word_of(LAYOUT, name) }
 
-/// The number right after "(NAME " in the QC source SRC.
-pub const fn word_of(src: &str, name: &str) -> u64 {
-    let (src, key) = (src.as_bytes(), name.as_bytes());
-    let mut i = 0;
-    'scan: while i + key.len() + 2 < src.len() {
-        if src[i] == b'(' && src[i + key.len() + 1] == b' ' {
-            let mut j = 0;
-            while j < key.len() {
-                if src[i + 1 + j] != if key[j] == b'_' { b'-' } else { key[j] } { i += 1; continue 'scan }
-                j += 1;
+/// The number N of the first "(NAME N" in the QC source SRC.
+pub const fn word_of(src: &str, name: &str) -> u64 { words_of(src, [name])[0] }
+
+/// The number N of the first "(NAME N" of each name, in one walk of SRC (one name: word_of).
+pub const fn words_of<const N: usize>(src: &str, names: [&str; N]) -> [u64; N] {
+    let src = src.as_bytes();
+    let (mut out, mut seen, mut i) = ([0u64; N], [false; N], 0);
+    while i < src.len() {
+        if src[i] == b'(' {
+            let mut e = i + 1;
+            while e < src.len() && src[e] != b' ' && src[e] != b'(' && src[e] != b')' && src[e] != b'\n' { e += 1 }
+            if e + 1 < src.len() && src[e] == b' ' && src[e + 1].is_ascii_digit() {
+                let mut n = 0;
+                while n < N {
+                    let key = names[n].as_bytes();
+                    if !seen[n] && key.len() == e - i - 1 {
+                        let mut j = 0;
+                        while j < key.len() && src[i + 1 + j] == if key[j] == b'_' { b'-' } else { key[j] } { j += 1 }
+                        if j == key.len() {
+                            let (mut k, mut v) = (e + 1, 0u64);
+                            while k < src.len() && src[k].is_ascii_digit() { v = v * 10 + (src[k] - b'0') as u64; k += 1 }
+                            out[n] = v; seen[n] = true;
+                        }
+                    }
+                    n += 1;
+                }
             }
-            let (mut k, mut v) = (i + key.len() + 2, 0u64);
-            while src[k].is_ascii_digit() { v = v * 10 + (src[k] - b'0') as u64; k += 1 }
-            return v;
         }
         i += 1;
     }
-    panic!("a QC table does not bind a name the VM core reads")
+    let mut n = 0;
+    while n < N { if !seen[n] { panic!("a QC table does not bind a name the VM core reads") } n += 1 }
+    out
 }
 
 /// Each name is a row of layout.qc, spelled with _ for -.
