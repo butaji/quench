@@ -79,7 +79,7 @@
 (define (seen-node kn t)
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
         ((%eq? (%car t) (quote let)) (seen-let kn t (%car (cadr t)) (%cdr (cadr t))))
-        ((%eq? (%car t) (quote fn)) (list (quote fn) (cadr t) (known-loads (caddr t))))
+        ((%eq? (%car t) (quote fn)) (kept-let t (list (quote fn) (cadr t) (known-loads (caddr t)))))
         ((%eq? (%car t) (quote shift)) (list (quote shift) (cadr t) (known-loads (caddr t))))
         ((%eq? (%car t) (quote if)) (let ((after (if (quiet? (cadr t)) kn (quote ())))) (list (quote if) (seen-in kn (cadr t)) (seen-in after (caddr t)) (seen-in after (cadddr t)))))
         (else (seen-value kn (load-in t) (let ((here (if (quiet-start? (%cdr t)) kn (quote ())))) (map-op (fn (x) (seen-in here x)) t))))))
