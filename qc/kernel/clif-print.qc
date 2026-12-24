@@ -378,7 +378,7 @@
              (m (begin (if (%null? (dead-at cx x)) 0 (deaths! cx x dead)) (max-int top (frame-slots cx (bind-value (%car bs)) slots own spare i)))))
         (if (tab-get (counts-in cx SLOTTED) x)
             (if (%null? spare) (begin (slot-for! slots own x i) (frame-lets cx (%cdr bs) body slots own spare (%add i 1) (max-int m (%add i 1))))
-                (begin (slot-for! slots own x (%car spare)) (frame-lets cx (%cdr bs) body slots own (%cdr spare) i m)))
+                (let* ((s (%car spare)) (past (tab-at own s)) (r (begin (slot-for! slots own x s) (frame-lets cx (%cdr bs) body slots own (%cdr spare) i m)))) (begin (tab-set own s past) r)))
             (frame-lets cx (%cdr bs) body slots own spare i m)))))
 (define (in-use? s free i) (if (%lt s i) (if (mem? s free) #f #t) #f))
 (define (dead-slotted slots own free i xs)
