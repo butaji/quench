@@ -7,9 +7,9 @@
 (define (tbl-mask b) (%sub (%len b) 1))
 (define (tbl-body cap) (let ((b (%alloc cap))) (let blank ((i 0)) (if (%lt i cap) (begin (%store b i (quote ())) (blank (%add i 1))) b))))
 (define (tbl-cap-for n c) (if (%lt (%mul (TBL-LOAD-NUM) c) (%mul (TBL-LOAD-DEN) n)) (tbl-cap-for n (%mul 2 c)) c))
-(define (tbl-new n)
-  (let* ((b (tbl-body (tbl-cap-for n 8))) (t (%alloc 2)))
-    (begin (%store t 0 0) (%store t 1 b) t)))
+(define (tbl-new n) (tbl-on (tbl-body (tbl-cap-for n 8))))
+(define (tbl-just n) (tbl-on (tbl-body (tbl-cap-for n 2))))
+(define (tbl-on b) (let ((t (%alloc 2))) (begin (%store t 0 0) (%store t 1 b) t)))
 
 (define (tbl-probe b k i mask eq hit miss)
   (let ((e (%load b i)))

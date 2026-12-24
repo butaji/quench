@@ -29,7 +29,7 @@ pub fn write_stubs(at: usize, hosts: impl Iterator<Item = usize>) {
 
 pub struct Arena {
     base: usize,
-    cur: usize,
+    used: usize,
     end: usize,
 }
 
@@ -72,19 +72,17 @@ pub fn writing<T>(f: impl FnOnce() -> T) -> T {
 }
 
 impl Arena {
-    pub fn fixed(base: usize, capacity: usize) -> io::Result<Arena> {
+    fn fixed(base: usize, used: usize) -> io::Result<Arena> {
         // Linux images are sealed after relocation; other systems keep their JIT mapping rules.
         let exec = if cfg!(target_os = "linux") { 0 } else { libc::PROT_EXEC };
-        map(base, capacity, libc::PROT_READ | libc::PROT_WRITE | exec, libc::MAP_PRIVATE | fixed_flag() | JIT, None, 0)?;
-        Ok(Arena { base, cur: base + super::image::STUBS_AT, end: base + capacity })
+        let end = base + used.next_multiple_of(PAGE);
+        map(base, end - base, libc::PROT_READ | libc::PROT_WRITE | exec, libc::MAP_PRIVATE | fixed_flag() | JIT, None, 0)?;
+        Ok(Arena { base, used, end })
     }
 
-    /// Gives back what is not used, makes the rest executable for good and returns the next free page.
+    /// Makes the code executable for good and returns the next free page.
     pub fn seal(self) -> io::Result<usize> {
-        let end = self.end;
-        let mut kept = std::mem::ManuallyDrop::new(self);
-        kept.end = kept.cur.next_multiple_of(PAGE);
-        unsafe { libc::munmap(kept.end as *mut _, end - kept.end) };
+        let kept = std::mem::ManuallyDrop::new(self);
         kept.make_executable().map(|()| kept.end)
     }
 
@@ -92,17 +90,10 @@ impl Arena {
     pub fn file(base: usize, file: &std::fs::File, offset: u64, len: usize) -> io::Result<Arena> {
         let len = len.next_multiple_of(PAGE);
         map_file(base, file, offset, len, false)?;
-        Ok(Arena { base, cur: base + len, end: base + len })
+        Ok(Arena { base, used: len, end: base + len })
     }
 
-    pub fn used(&self) -> usize { self.cur - self.base }
-
-    pub fn alloc(&mut self, size: usize) -> io::Result<usize> {
-        let addr = self.cur.next_multiple_of(FUNC_ALIGN);
-        if addr + size > self.end { return Err(io::Error::other("the image region is full")) }
-        self.cur = addr + size;
-        Ok(addr)
-    }
+    pub fn used(&self) -> usize { self.used }
 
     pub(super) fn base(&self) -> usize { self.base }
 
@@ -291,7 +282,7 @@ impl Unit {
         Ok(())
     }
 
-    pub fn link(self, mem: &mut Arena, data: &HashMap<String, usize>) -> Result<Linked, String> {
+    pub fn link(self, base: usize, data: &HashMap<String, usize>) -> Result<(Arena, Linked), String> {
         let rank: HashMap<&str, usize> = self.keep.iter().flat_map(|_| include_str!("../image.order").lines()).zip(0..).collect();
         let mut order: Vec<usize> = (0..self.bodies.len()).collect();
         order.sort_by_key(|&i| rank.get(&*self.decls[i]).copied().unwrap_or(usize::MAX));
@@ -300,7 +291,8 @@ impl Unit {
             offs[i] = size.next_multiple_of(FUNC_ALIGN);
             size = offs[i] + b.code.len();
         }
-        let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
+        let arena = Arena::fixed(base, super::image::STUBS_AT.next_multiple_of(FUNC_ALIGN) + size).map_err(|e| format!("code: {e}"))?;
+        let base = arena.base + arena.used - size;
         let at = |name: &str| self.names.get(name).and_then(|&f| self.bodies[f as usize].as_ref().map(|b| base + offs[f as usize] + if b.code.starts_with(&NO_FRAME) { 4 } else { 0 })).or_else(|| self.shims.iter().position(|s| s.0 == name).map(|k| base + STUB * k)).or_else(|| data.get(name).copied()).unwrap_or(0);
         let runs: Vec<Vec<(usize, String)>> = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|(r, op)| (base + offs[i] + *r as usize, op.clone())).collect()).collect();
         write_stubs(base, self.shims.iter().map(|s| s.1));
@@ -320,7 +312,7 @@ impl Unit {
             Ok(())
         })?;
         flush_icache(base, size);
-        Ok(Linked { addrs: self.decls.iter().map(|n| at(n)).collect(), runs })
+        Ok((arena, Linked { addrs: self.decls.iter().map(|n| at(n)).collect(), runs }))
     }
 }
 
