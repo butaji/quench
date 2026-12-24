@@ -1,5 +1,5 @@
 (data (Decoded state) (Decoded (trees (seq WTree))))
-(define (reason t) (match t ((ThrownIs x) (if (%eq? (%car x) (quote throw)) "uncaught exception" (%cdr x)))))
+(define (reason t) (match (raised t) ((RaisedIs x) (if (%eq? (%car x) (quote throw)) "uncaught exception" (%cdr x)))))
 (define (wasm-parse text name goal) (-> (sym sym sym) WTree)
   (let ((box (Decoded (quote ()))))
     (match (reset (begin (%store box 0 (list1 (program-in text))) (%cons OK 0)))

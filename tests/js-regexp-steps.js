@@ -13,7 +13,8 @@ const rows = [
   [/[^\s,]{2,3}?é/u, "a, bcdé", "3:bcdé"],
   [/\bx.{0,2}$/m, "ax\nx1\n", "3:x1"],
   [/(x+x+)+y/, "x".repeat(40), "no"],
-  [/(?:a|a)*(?:a|a)*c/, "a".repeat(200), "no"]
+  [/(?:a|a)*(?:a|a)*c/, "a".repeat(200), "no"],
+  [/(?:a|a)*?(?:ab?|a)+(?:a|a)*c/, "a".repeat(600), "no"]
 ];
 for (const [re, text, want] of rows) {
   const m = re.exec(text), got = m ? m.index + ":" + m.join() : "no";

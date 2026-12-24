@@ -104,7 +104,6 @@ pub const OPS: &[(&str, OpFn)] = &[
         own.map_or(Ok(W::NIL), |(f, _)| m.alloc_text(f.read(0, f.len as usize).map_err(|e| e.to_string())?)) }),
     ("%sys-read", |m, a| std::fs::read(super::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_text(b))),
     ("%sys-write", |m, a| std::fs::write(super::sys::arg(a, 0), super::sys::bytes(m, a[1])).map_or_else(|e| m.alloc_text(e.to_string().into_bytes()), |()| Ok(W::ZERO))),
-    ("%sys-list", super::sys::list_dir),
     ("%sys-clock", |m, _| m.mk_int(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64))),
     ("%sys-args", super::sys::args),
     ("%sys-show", super::sys::show),
@@ -116,19 +115,15 @@ pub const OPS: &[(&str, OpFn)] = &[
         super::sys::set_args(super::items(a[0]).into_iter().map(super::show).collect());
         Ok(W::ZERO)
     }),
-    ("%sys-cd", |_, a| Ok(super::sys::yes(std::env::set_current_dir(super::sys::arg(a, 0)).is_ok()))),
     ("%sys-env", |m, a| std::env::var(super::show(a[0])).map_or(Ok(W::NIL), |v| m.alloc_text(v.into_bytes()))),
     ("%sys-out", super::sys::out),
     ("%sys-load", super::sys::load),
-    ("%sys-mtime", |m, a| m.mk_int(std::fs::metadata(super::sys::arg(a, 0)).and_then(|md| md.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(-1, |d| d.as_millis() as i64))),
     ("%sys-save", super::sys::save),
-    ("%sys-remove", |_, a| Ok(super::sys::yes(std::fs::remove_file(super::sys::arg(a, 0)).is_ok()))),
     ("%sys-allocated", |m, _| m.mk_int(super::allocated_words() as i64)),
-    ("%sys-lock", super::sys::lock),
     ("%sys-link", |_, a| super::native::link(&super::sys::arg(a, 0)).map_err(Fault::Error)),
     ("%sys-emit", |m, a| super::native::emit(m, a[0]).map_err(Fault::Error)),
+    ("%sys-enter", |m, a| Ok(super::native::enter(m.int(a[0]).ok_or("%sys-enter: the code is at an int")? as usize))),
     ("%sys-keep", |m, a| { m.keep_str(mem::str_bytes(a[0]), a[0]); Ok(a[0]) }),
-    ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
     ("%sys-call", |m, a| super::sys::call(m, a)),
     ("%clock", |_, _| {
         let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };

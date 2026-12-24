@@ -12,7 +12,7 @@ export default {
     };
     const kindOf = (path, flags) => { const w = new Uint32Array(64), r = sys('statx', AT, cstr(path), flags, C.STATX_BASIC_STATS, w); return r < 0 ? r : w[7] & C.S_IFMT; };
     const pos = (p) => typeof p === 'bigint' ? Number(p) : typeof p === 'number' && p >= 0 ? p : -1;
-    const rw = (op) => (fd, b, off, len, p) => { const v = new Uint8Array(b.buffer, b.byteOffset + off, len ?? b.byteLength - off); p = pos(p); return p < 0 ? sys(op, fd, v, v.length) : sys(op === 'read' ? 'pread64' : 'pwrite64', fd, v, v.length, p); };
+    const rw = (op) => (fd, b, off, len = b.byteLength - off, p) => { const v = off === 0 && len === b.length ? b : new Uint8Array(b.buffer, b.byteOffset + off, len); p = pos(p); return p < 0 ? sys(op, fd, v, len) : sys(op === 'read' ? 'pread64' : 'pwrite64', fd, v, len, p); };
     const read = rw('read'), write = rw('write');
     const many = (f) => (fd, bs, p) => { let n = 0; p = pos(p); for (const b of bs) { const r = f(fd, b, 0, b.byteLength, p < 0 ? -1 : p + n); if (r < 0) return n || r; n += r; if (r < b.byteLength) break; } return n; };
     const all = (fd, b) => { for (let o = 0; o < b.length;) { const r = write(fd, b, o, b.length - o, -1); if (r < 0) return r; o += r; } return 0; };
@@ -35,7 +35,8 @@ export default {
         if (r === -C.EEXIST) { const s = statx(d, AT, 0); return isDir(s) ? (todo.length ? -C.EEXIST : undefined) : todo.length ? -C.ENOTDIR : -C.EEXIST; } if (r !== -C.ENOENT) return r; todo.push(d); const up = N.require('path').dirname(d); if (up === d) return r; d = up; }
     };
     const realpath = (p, encoding) => { const fd = sys('open', cstr(p), C.O_PATH | C.O_CLOEXEC, 0); if (fd < 0) return fd; const r = link(`/proc/self/fd/${fd}`); sys('close', fd); return typeof r === 'number' ? r : name(r, encoding); };
-    const copyFile = (a, b, mode) => {
+    const modeOf = (m) => { if (m == null) return 0; N.require('internal/validators').validateInteger(m, 'mode', 0, 7); return m; }; // access and copyFile: three bits
+    const copyFile = (a, b, mode) => { mode = modeOf(mode);
       const i = sys('open', cstr(a), C.O_CLOEXEC, 0); if (i < 0) return i; const st = statx(null, i, EMPTY); if (isDir(st)) { sys('close', i); return -C.EISDIR; }
       const o = sys('open', cstr(b), C.O_WRONLY | C.O_CREAT | C.O_CLOEXEC | (mode & C.UV_FS_COPYFILE_EXCL ? C.O_EXCL : 0), st[1] & 0o777); if (o < 0) { sys('close', i); return o; }
       const to = statx(null, o, EMPTY); let r = 0; if (to[7] !== st[7] || to[0] !== st[0]) { r = sys('ftruncate', o, 0); const buf = new Uint8Array(65536); for (let n; r >= 0 && (n = sys('read', i, buf, 65536)) !== 0;) r = n < 0 ? n : all(o, buf.subarray(0, n)); }
@@ -43,7 +44,7 @@ export default {
     };
     // [arguments before the request, how the error names its paths, the call]
     const rows = {
-      access: [2, 1, (p, m) => sys('access', cstr(p), m)], open: [3, 1, (p, f, m) => sys('open', cstr(p), f | C.O_CLOEXEC, m)], close: [1, 0, (fd) => sys('close', fd)],
+      access: [2, 1, (p, m) => sys('access', cstr(p), modeOf(m))], open: [3, 1, (p, f, m) => sys('open', cstr(p), f | C.O_CLOEXEC, m)], close: [1, 0, (fd) => sys('close', fd)],
       openFileHandle: [3, 1, (p, f, m) => { const fd = sys('open', cstr(p), f | C.O_CLOEXEC, m); return fd < 0 ? fd : new FileHandle(fd); }, 'open'],
       read: [5, 0, read], readBuffers: [3, 0, many(read), 'read'], writeBuffer: [5, 0, write, 'write'], writeBuffers: [3, 0, many(write), 'write'],
       writeString: [4, 0, (fd, s, p, e) => { const b = bytesOf(s, e); return write(fd, b, 0, b.length, p); }, 'write'],
@@ -62,7 +63,7 @@ export default {
     for (const k in rows) {
       const [n, paths, f, as = k] = rows[k], none = VOID.test(k), adds = /^(open|write|rename|link|symlink|copy|cp)/.test(k), stats = /^l?stat$/.test(k), fail = (r, a) => N.err(r, as, paths ? a[0] : null, paths === 2 ? a[1] : null), isErr = (r) => typeof r === 'number' && r < 0;
       o[k] = (...a) => {
-        if (!paths) N.require('internal/validators').validateInt32(a[0], 'fd', 0);
+        if (!paths && !(typeof a[0] === 'number' && a[0] >= 0 && a[0] === (a[0] | 0))) N.require('internal/validators').validateInt32(a[0], 'fd', 0);
         if (adds) N.scopes.clear();
         const req = a[n]; // no row's function takes more than its N arguments
         if (req === kUsePromises) return new Promise((ok, no) => { const r = f(a[0], a[1], a[2], a[3], a[4]); N.later(() => isErr(r) ? no(fail(r, a)) : ok(none ? undefined : r)); });

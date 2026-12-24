@@ -1,0 +1,20 @@
+// Objects of one shape print from one list of fields. Whatever changes an object or its shape while it is printed is seen.
+const out = [], say = (...a) => out.push(a.map(x => { try { return JSON.stringify(typeof x === "function" ? x() : x); } catch (e) { return e.name; } }).join(" "));
+const P = (x, y) => ({ x, y });
+say([P(1, 2), P("", "a\"b\n\u0001"), P(undefined, 3), P(3, undefined), P(undefined, () => 1), P(null, Symbol()), P([], {}), P(-0, 1e21), P(NaN, 0.1)]);
+const hid = P(1, 2); Object.defineProperty(hid, "x", { enumerable: false }); say([P(1, 2), hid, P(4, 5)]);
+let n = 0; const got = { a: 1, get b() { n++; return n; }, c: 3 }; say([got, got], n);
+const cut = { a: { toJSON() { delete cut.b; cut.d = 9; return 1; } }, b: 2, c: 3 }; say(cut, cut);
+const hide = { a: { toJSON() { Object.defineProperty(hide, "b", { enumerable: false }); return 1; } }, b: 2 }; say(hide, hide);
+const turn = { get a() { Object.defineProperty(this, "b", { get: () => "late" }); return 1; }, b: 2 }; say(turn);
+const mixed = { b: 1, 2: "two", a: 3, 0: "zero", [Symbol("s")]: 4, "": 5, "é\n": 6 }; say(mixed, [mixed, mixed]);
+say({ x: 1, y: { x: 2, y: [P(1, [P(2, 3)])] } }); out.push(JSON.stringify([P(1, 2), P(undefined, [1, {}, []]), {}], null, 2), JSON.stringify([P(1, 2), P(3, 4)], ["y", "x", "y"], "--"), JSON.stringify([P(1, 2)], (k, v) => k === "x" ? undefined : v), JSON.stringify([P(1, P(3, 4)), P(1, 2)], function (k, v) { return typeof v === "number" ? v + (this.y === 2 ? 10 : 0) : v; }, 1));
+class T { constructor(v) { this.v = v; } } class J extends T { toJSON(k) { return "J" + k + this.v; } } say([new T(1), new J(2), new T(3), { k: new J(4) }]);
+T.prototype.toJSON = function () { return "T" + this.v; }; say([new T(1), new J(2)]); delete T.prototype.toJSON; say([new T(1)]);
+Object.prototype.toJSON = function () { return 7; }; say(P(1, 2), [P(1, 2)]); delete Object.prototype.toJSON; say(P(1, 2), [P(1, 2)]);
+Array.prototype.toJSON = () => "arr"; say([1], P([2], 1)); delete Array.prototype.toJSON; say([1], P([2], 1));
+Object.prototype.extra = 1; say(P(1, 2)); delete Object.prototype.extra;
+const big = {}; for (let i = 0; i < 60; i++) big["k" + i] = i; say([big, big]); delete big.k3; big.k3 = "last"; say([big, big]);
+const ring = P(1, 2); ring.y = [ring]; say(ring, () => 1n, [new Date(0), /a/, new Map([[1, 2]]), new Error("e"), new Number(3), new String("s"), new Boolean(false), Object(Symbol())]);
+class F { #p = 1; q = 2; static s = 3; } say([new F(), F], new Uint8Array([1, 2]), (function () { return arguments; })(1, 2), new Proxy(P(1, 2), {}), Object.create(P(1, 2), { z: { value: 1, enumerable: true } }));
+console.log(out.join("\n"));

@@ -41,13 +41,6 @@ pub fn bytes(m: &Mem, w: W) -> std::borrow::Cow<'static, [u8]> { if m.is(w, mem:
 
 pub fn arg(a: &[W], i: usize) -> String { text(a[i]) }
 
-pub fn list_dir(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let Ok(dir) = std::fs::read_dir(arg(a, 0)) else { return Ok(W::NIL) };
-    let mut names: Vec<String> = dir.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    strs(m, &names)
-}
-
 pub fn args(m: &Mem, _: &[W]) -> Result<W, Fault> { ARGS.with_borrow(|a| strs(m, a)) }
 
 pub fn show(m: &Mem, a: &[W]) -> Result<W, Fault> { m.alloc_text(write(a[0]).into_bytes()) }
@@ -99,8 +92,6 @@ pub fn load(m: &Mem, a: &[W]) -> Result<W, Fault> {
     Ok(done(slot, r))
 }
 
-pub fn lock(_: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::File::create(arg(a, 0)).and_then(|f| { f.lock()?; std::mem::forget(f); Ok(()) }).is_ok())) }
-
 pub fn save(m: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::write(arg(a, 1), kept(slot(m, a[0], "%sys-save")?)).is_ok())) }
 
 /// A word as the kernel takes it: an int, the bytes of a string, (STR . OFFSET) into them, or a list as an array that ends in 0.
@@ -113,17 +104,27 @@ fn raw(m: &Mem, w: W, held: &mut Vec<Vec<i64>>) -> i64 {
     held[held.len() - 1].as_ptr() as i64
 }
 
+/// Call -1 and calls of functions, which only a dynamic program has: its binary sets them, so one library serves both.
+pub static FOREIGN: std::sync::OnceLock<unsafe fn(i64, [i64; 10]) -> i64> = std::sync::OnceLock::new();
+
+/// Finds the function a name stands for (call -1), or calls the one at the address N.
+///
+/// # Safety
+/// N is -1 and V[0] a C string, or N is the address of a C function that takes V.
+pub unsafe fn foreign(n: i64, v: [i64; 10]) -> i64 {
+    let [p, q, r, s, t, u, w, x, y, z] = v;
+    if n == -1 { return unsafe { libc::dlsym(libc::RTLD_DEFAULT, p as *const libc::c_char) as i64 } }
+    unsafe { std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64>(n as usize)(p, q, r, s, t, u, w, x, y, z) }
+}
+
 /// The system call A[0] (what it gives, or -errno), or the C function at the address A[0]. Call -2 starts the program A[1] = (FILE ARGV), found on the path, and gives its number. Call -1 gives the address of the function a name stands for, 0 for none: only a dynamic program has any.
 pub fn call(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let (mut held, mut v, n) = (Vec::new(), [0i64; 10], m.int(a[0]).ok_or("%sys-call: the number is an int")?);
     for (to, w) in v.iter_mut().zip(items(a[1])) { *to = raw(m, w, &mut held) }
-    let [p, q, r, s, t, u, _w, _x, _y, _z] = v;
+    let [p, q, r, s, t, u, ..] = v;
     m.mk_int(match n {
         -2 => unsafe { start(p as *const libc::c_char, q as *const *mut libc::c_char) },
-        #[cfg(not(target_feature = "crt-static"))]
-        -1 => unsafe { libc::dlsym(libc::RTLD_DEFAULT, p as *const libc::c_char) as i64 },
-        #[cfg(not(target_feature = "crt-static"))]
-        4096.. => unsafe { std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64>(n as usize)(p, q, r, s, t, u, _w, _x, _y, _z) },
+        -1 | 4096.. if let Some(f) = FOREIGN.get() => unsafe { f(n, v) },
         _ => match unsafe { libc::syscall(n as libc::c_long, p, q, r, s, t, u) } { -1 => -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)), r => r },
     })
 }
