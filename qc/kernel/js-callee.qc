@@ -107,7 +107,9 @@
   (if (%null? t) t
       (Callee (HeldAt (int-of-kid t 1)) (int-of-kid t 2) (int-of-kid t 3)
         ((fn-shell (name-of (kid t 4)) (name-of (kid t 5)) (kids t 6) (kid t 7) (flag? (kid t 8)) (sym-or-none (kid t 9)) (opened-sc (int-of-kid t 1) sc)) (quote ())))))
-(define (caller-of call u) (if (%null? u) call (fn (f this n a b c more) (call-seen u f this n a b c more))))
-(define (call-seen u f this n a b c more) (-> (Callee JSValue JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue)
-  (match u ((Callee who env self run)
-    (if (at? (%addr f) who) ((run (%block-at EMPTY-ENV env) (quote ()) (%block-at NO-SELF self)) this n a b c more (quote ())) (call-far f this n a b c more)))))
+(define (caller-of call u) (if (%null? u) call (body-met u)))
+(define (body-met u) (-> (Callee) (-> (JSValue JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue))
+  (match u
+    ((Callee who env self run)
+     (fn (f this n a b c more)
+       (if (at? (%addr f) who) ((run (%block-at EMPTY-ENV env) (quote ()) (%block-at NO-SELF self)) this n a b c more (quote ())) (call-far f this n a b c more))))))
