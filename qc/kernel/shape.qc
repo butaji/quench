@@ -12,7 +12,7 @@
 (shape-walk
  (fn (s k h)
    (if (if (%eq (%load s 8) h) (%eq? (%load s 1) k) #f) s
-       (let ((p (%load s 4))) (if (%eq (%addr p) (%addr s)) s (shape-walk p k h))))))
+       (let ((p (%load s 4))) (if (%lt (%load p 2) 0) p (shape-walk p k h))))))
 (shapes-at (fn () (%add (%state) (%shl S-SHAPES 3))))
 (shape-changes (quote ((shape-add s k) (kid-add s) (kid-put t))))
 (shape-add
