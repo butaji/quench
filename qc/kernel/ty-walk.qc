@@ -41,7 +41,7 @@
 (define (vars-for! st xs) (-> (State (seq sym)) (seq Type)) (map (fn (x) (var! st x)) xs))
 (define (type-of-body! st b env facts a) (-> (State Expr Env Facts Type) Type) (type-of-expr! (for-answer st a) b env facts))
 (define (type-of-fn! st xs b env facts) (-> (State (seq sym) Expr Env Facts) Type)
-  (let ((ps (vars-for! st xs)) (a (raised! st))) (Arrow (fresh) ps (type-of-body! st b (with-params! st xs ps env) facts a) a)))
+  (let* ((ps (vars-for! st xs)) (a (raised! st)) (outer (steps! 0)) (r (type-of-body! st b (with-params! st xs ps env) facts a))) (begin (steps! outer) (Arrow (fresh) ps r a))))
 (define (type-of-let! st bs body env facts) (-> (State (seq Bind) Expr Env Facts) Type)
   (let* ((env2 (let-env! st bs body env facts)) (t (type-of-expr! st body env2 facts))) (begin (ways-typed! st bs env2 facts) t)))
 (define (way? bs) (-> ((seq Bind)) truth)
