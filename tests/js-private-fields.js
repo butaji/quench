@@ -18,5 +18,7 @@ const plain = { k: 1 }; new F(plain); out.push(F.r(plain)); try { new F(plain); 
 class Z { constructor(o) { return o; } } class Y extends Z { f = 3; } const fz = Object.preventExtensions({}); try { new Y(fz); } catch (e) { out.push(e.constructor.name); }
 class A2 extends Array { #q = 7; w = 8; q() { return this.#q + this.w + this.length; } } out.push(new A2(3).q(), new A2(1, 2).q());
 class R { f = 1; } Object.defineProperty(R.prototype, "f", { set() { out.push("bad"); }, configurable: true }); out.push(new R().f, new R().f);
+class M { #v; constructor(v) { this.#v = v; } #m(x) { return this.#v * x; } get #two() { return this.#v + 2; } set #two(x) { this.#v = x; } #late() { return this.#two; } go() { this.#two = this.#m(3) - 1; return this.#late(); } static kind(o) { return #m in o; } }
+let sum = 0; for (let i = 0; i < 20000; i++) sum += new M(i).go(); out.push(sum, M.kind(new M(1)), M.kind({}));
 const text = out.join(" ");
-console.log(text === "270009 pqp sp6 b,px,c b,qx z! z q true false true TypeError TypeError TypeError TypeError 1 TypeError TypeError 18 17 1 1" ? "js private fields ok" : text);
+console.log(text === "270009 pqp sp6 b,px,c b,qx z! z q true false true TypeError TypeError TypeError TypeError 1 TypeError TypeError 18 17 1 1 599990000 true false" ? "js private fields ok" : text);
