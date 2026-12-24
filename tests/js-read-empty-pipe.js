@@ -6,4 +6,4 @@ for (let i = 1; i <= 6000; i++) {
   if (readFileSync(dir + '/pipe', 'utf8') !== '') throw new Error('text from nowhere')
   writeFileSync(dir + '/done', 'x'.repeat(i % 9) + '\n')
 }
-console.log('ok')
+console.log('js empty pipe ok')

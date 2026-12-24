@@ -12,30 +12,30 @@ export default {
       3: (b) => { const odd = b.length % 2, h = b[b.length - 1 - odd]; return b.length > 1 && h >= 0xd8 && h < 0xdc ? [2 + odd, 2 - odd] : [odd, odd]; }, 2: (b) => [b.length % 3, (3 - b.length % 3) % 3], 7: (b) => [b.length % 3, (3 - b.length % 3) % 3] };
     const say = (st, b) => N.text(b, st[kEnc]);
     return { encodings: N.encodings, ...N.K.pick(['kIncompleteCharactersStart', 'kIncompleteCharactersEnd']), kMissingBytes: kMissing, kBufferedBytes: kHave, kEncodingField: kEnc, kNumFields: 7, kSize: 7,
-      decode(st, v) { if (typeof v === 'string') return v; let b = N.u8(v); if (st[kHave]) b = N.join([st.subarray(0, st[kHave]), b]); const [keep, miss] = tail[st[kEnc]]?.(b) ?? [0, 0]; const s = say(st, b.subarray(0, b.length - keep)); st.set(b.subarray(b.length - keep)); st[kHave] = keep; st[kMissing] = miss; return s; },
+      decode(st, v) { if (typeof v === 'string') return v; let b = N.u8(v); if (st[kHave]) b = N.join([st.subarray(0, st[kHave]), b]); const [keep, miss] = tail[st[kEnc]]?.(b) ?? [0, 0]; const s = say(st, N.part(b, 0, b.length - keep)); if (keep) st.set(b.subarray(b.length - keep)); st[kHave] = keep; st[kMissing] = miss; return s; },
       flush(st) { const b = st.slice(0, st[kEnc] === 3 ? st[kHave] & ~1 : st[kHave]); st[kHave] = st[kMissing] = 0; return say(st, new Uint8Array(b)); } };
   },
   buffer: (N) => {
     const bytes = (s, e) => N.bytes(String(s), e), view = N.u8;
     const slice = (e) => function(a = 0, z = this.length) { return N.text(this, e, Math.max(0, a), Math.min(z, this.length)); };
     const put = (e) => function(s, o = 0, n = this.length - o) { return into(this, s, o, n, e); };
-    const into = (b, s, o, n, e) => { let x = bytes(s, e); n = Math.min(n, b.length - o); if (x.length > n) { if (e === 1) while (n > 0 && (x[n] & 0xc0) === 0x80) n--; else if (e === 3) n &= ~1; x = x.slice(0, n); } b.set(x, o); return x.length; };
-    const at = (h, n, from, dir, step = 1) => { if (from < 0) from += h.length; if (from < 0) { if (!dir) return -1; from = 0; } if (!n.length) return Math.min(from, h.length); let i = dir ? from : Math.min(from, h.length - n.length); for (; dir ? i + n.length <= h.length : i >= 0; i += dir ? 1 : -1) { if ((i % step) === 0 || step === 1) { let k = 0; while (k < n.length && h[i + k] === n[k]) k++; if (k === n.length) return i; } } return -1; };
+    const into = (b, s, o, n, e) => { let x = bytes(s, e); n = Math.min(n, b.length - o); if (x.length > n) { if (e === 3) n &= ~1; x = x.slice(0, n); } b.set(x, o); return x.length; };
+    const seek = Uint8Array.prototype.indexOf, at = (h, n, from, dir, step = 1) => { if (from < 0) from += h.length; if (from < 0) { if (!dir) return -1; from = 0; } if (!n.length) return Math.min(from, h.length); let i = dir ? from : Math.min(from, h.length - n.length); for (; dir ? i + n.length <= h.length : i >= 0; i += dir ? 1 : -1) { if (dir && step === 1) { i = seek.call(h, n[0], i); if (i < 0 || i + n.length > h.length) return -1; } if ((i % step) === 0 || step === 1) { let k = 0; while (k < n.length && h[i + k] === n[k]) k++; if (k === n.length) return i; } } return -1; };
     const cmp = (a, b) => { const n = Math.min(a.length, b.length); for (let i = 0; i < n; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; return Math.sign(a.length - b.length); };
     const swap = (n) => (b) => { for (let i = 0; i + n <= b.length; i += n) b.subarray(i, i + n).reverse(); return b; };
     return {
       kMaxLength: 2 ** 53 - 1, kStringMaxLength: 536870888, setBufferPrototype() {}, getZeroFillToggle() {}, createUnsafeArrayBuffer: (n) => new ArrayBuffer(n), byteLengthUtf8: (s) => N.H.size(s.toWellFormed()),
       utf8Slice: slice(1), latin1Slice: slice(4), asciiSlice: slice(0), hexSlice: slice(5), base64Slice: slice(2), base64urlSlice: slice(7), ucs2Slice: slice(3),
-      base64Write: put(2), base64urlWrite: put(7), hexWrite: put(5), ucs2Write: put(3), utf8WriteStatic: (b, s, o = 0, n = b.length) => into(b, s, o, n, 1), latin1WriteStatic: (b, s, o = 0, n = b.length) => into(b, s, o, n, 4), asciiWriteStatic: (b, s, o = 0, n = b.length) => into(b, s, o, n, 0),
+      base64Write: put(2), base64urlWrite: put(7), hexWrite: put(5), ucs2Write: put(3), utf8WriteStatic: (b, s, o = 0, n = b.length) => N.H.put(b, s, o, n), latin1WriteStatic: (b, s, o = 0, n = b.length) => into(b, s, o, n, 4), asciiWriteStatic: (b, s, o = 0, n = b.length) => into(b, s, o, n, 0),
       compare: (a, b) => cmp(view(a), view(b)), compareOffset: (a, b, ts, ss, tl, sl) => cmp(view(a).subarray(ss, ss + sl), view(b).subarray(ts, ts + tl)),
       copy: (s, t, ts, ss, n) => { view(t).set(view(s).subarray(ss, ss + n), ts); return n; }, copyArrayBuffer: (d, o, s, so, n) => new Uint8Array(d, o, n).set(new Uint8Array(s, so, n)),
-      fill(b, v, a, z, e) { if (a < 0 || z > b.length) return -2; if (a >= z) return; if (typeof v === 'number') { view(b).fill(v & 255, a, z); return; } const x = typeof v === 'string' ? bytes(v, Math.abs(N.encoding(e))) : view(v); if (!x.length) return -1; for (let i = a; i < z; i++) b[i] = x[(i - a) % x.length]; },
+      fill(b, v, a, z, e) { if (a < 0 || z > b.length) return -2; if (a >= z) return; if (typeof v === 'number') { view(b).fill(v & 255, a, z); return; } const x = typeof v === 'string' ? bytes(v, Math.abs(N.encoding(e))) : view(v); if (!x.length) return -1; const to = view(b).subarray(a, z); let n = Math.min(x.length, z - a); to.set(x.subarray(0, n)); for (; n < z - a; n *= 2) to.copyWithin(n, 0, n); },
       indexOfString: (b, s, o, e, d) => at(b, bytes(s, e), o, d, e === 3 ? 2 : 1), indexOfBuffer: (b, v, o, e, d) => at(b, view(v), o, d, e === 3 ? 2 : 1), indexOfNumber: (b, v, o, d) => at(b, [v & 255], o, d),
       swap16: swap(2), swap32: swap(4), swap64: swap(8), isAscii: (b) => view(b).every((c) => c < 128), isUtf8: (b) => isUtf8(N, view(b)),
       btoa(s) { for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) > 255) return -1; return N.text(bytes(s, 4), 2); }, atob(s) { s = s.replace(/[\t\n\f\r ]/g, ''); if (s.length % 4 === 0) s = s.replace(/==?$/, ''); if (s.length % 4 === 1) return -3; if (/[^A-Za-z0-9+/]/.test(s)) return -1; return N.text(N.bytes(s, 2), 4); },
     };
   },
-  encoding_binding: (N) => { const r = new Uint32Array(2); return { encodeIntoResults: r, encodeUtf8String: (s) => N.enc(s), encodeInto(s, d) { let i = 0, o = 0; for (const c of s) { const b = N.enc(c); if (o + b.length > d.length) break; d.set(b, o); o += b.length; i += c.length; } r[0] = i; r[1] = o; },
+  encoding_binding: (N) => { const r = new Uint32Array(2); return { encodeIntoResults: r, encodeUtf8String: (s) => N.enc(s), encodeInto(s, d) { const n = r[1] = N.H.put(d, s, 0, d.length); r[0] = n === N.H.size(s) ? s.length : N.dec(d.subarray(0, n)).length; },
     decodeUTF8: (v, keepBom, fatal) => { const s = utf8(N, N.u8(v), fatal); return !keepBom && s[0] === '\ufeff' ? s.slice(1) : s; },
     toASCII: (s) => s, toUnicode: (s) => s, decodeWindows1252: (v) => win1252(N, N.u8(v)) }; },
   // Text decoders with state: a character cut by the end of a chunk waits for the next one.
