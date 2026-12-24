@@ -1,5 +1,5 @@
 (data Raw (Raw (code (-> (Env) JSValue) raw-code) (flo (-> (Env) JSValue) soft-of) (soft bool raw-soft?)))
-(define (soften v) (-> (JSValue) JSValue) (if (flt? v) v (if (int? v) (%i2f v) v)))
+(define (soften v) (-> (JSValue) JSValue) (if (int? v) (%i2f v) v))
 (define (soft-kind? k) (-> (VarKind) bool) (case (if (pair? k) (quote none) k) ((soft soft-let soft-const soft-const-live) #t) (else #f)))
 (define (bare-kind k) (-> (VarKind) VarKind)
   (case (if (pair? k) (quote none) k) ((soft-let) (quote let)) ((soft-const) (quote const)) ((soft-const-live) (quote const-live)) ((soft) (quote param)) (else k)))
