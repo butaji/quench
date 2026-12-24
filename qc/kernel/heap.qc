@@ -60,7 +60,7 @@
 (gc-used-end (fn (l full) (if (%eq (%word l) full) (gc-used-end (%add l 6) full) (if (%lt 0 (%read 1 l)) (gc-used-end (%add l 1) full) l))))
 ;; A gap under six lines is passed over: opening it costs more than the room it gives. A word shows six lines at once; the search
 ;; goes on behind the last used one of them, so no line of a full stretch is looked at alone.
-(gc-hole (fn (l) (let ((w (%word l))) (if (%eq w 0) l (gc-hole (%add l (gc-past w)))))))
+(gc-hole (fn (l) (let ((w (%word l))) (if (%lt 0xffffffffff w) (gc-hole (%add l 6)) (if (%eq w 0) l (gc-hole (%add l (gc-past w))))))))
 ;; A heap that is large for what it keeps (any heap when the pace is 0, as in the tests) looks a second time before it grows, for the
 ;; gaps that were passed over: free runs of two to five lines. A longer run may hold what was allocated since the collection, whose
 ;; lines have no mark yet; so may what follows S-START, and what lies before S-BIG's new place.
@@ -164,12 +164,10 @@
          (t1 (gc-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) ms lo fr lines e))
          (t3 (gc-words (gc-at S-REFILL) (gc-at S-WATCH) ms lo fr lines e))
          (t4 (gc-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) ms lo fr lines e))
-         (d1 (gc-settle ms lo fr lines e)) (held (gc-st S-LIVE))
-         (t5 (gc-mark-slot (gc-at S-FIN-READY) ms lo fr lines e))
-         (fin (gc-fin-scan (gc-new-fins) (quote ()) (gc-fins) (gc-fins) ms lo fr lines e))
-         (dying (%sub (gc-st S-LIVE) held))
+         (d1 (gc-settle ms lo fr lines e))
          (wr (gc-wait-init fr))
          (eph (gc-eph-all 0 ms lo fr lines e))
+         (dying (if (if (gc-pair? (gc-new-fins)) 1 (gc-pair? (gc-fins))) (gc-dying (%word (gc-weak-cnt)) (gc-st S-LIVE) ms lo fr lines e) 0))
          (wcz (gc-zero fr (gc-rec fr (%word fr))))
          (wcl (gc-weak-clear 0 (%word (gc-weak-cnt)) ms lo fr lines e))
          (own (%sub (gc-st S-LIVE) dying))
@@ -184,7 +182,6 @@
      (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS))))) (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (%eq? (gc-fins) ready))))))
 ;; What a shared helper was given it has read by now; the places from S-GIVEN to S-RING-AT hold nothing else.
 (gc-clear (fn (i) (if (%eq i S-RING-AT) 0 (let ((x (gc-set i 0))) (gc-clear (%add i 1))))))
-(MINORS-MOST 64)
 (DULL-MOST 16)
 (YOUNG-ROOM 2097152)
 (gc-larger (fn (a b) (if (%lt a b) b a)))
@@ -633,6 +630,13 @@
    (if (if (gc-pair? l) (%eq? l stop) 1) 0
        (let ((t (gc-mark-slot (%add (%addr l) (%shl PAIR-CAR 3)) ms lo fr lines e)))
          (gc-fin-revive (%cdr l) stop ms lo fr lines e)))))
+(gc-dying
+ (fn (weak held ms lo fr lines e)
+   (let ((t (gc-mark-slot (gc-at S-FIN-READY) ms lo fr lines e))
+         (fin (gc-fin-scan (gc-new-fins) (quote ()) (gc-fins) (gc-fins) ms lo fr lines e))
+         (woken (gc-fired ms lo fr lines e))
+         (eph (gc-eph-all weak ms lo fr lines e)))
+     (%sub (gc-st S-LIVE) held))))
 (heap-boot (let ((b (gc-set S-FLOOR MIN-BUDGET)) (k (gc-set S-PACE 2)) (n (%poke (gc-at S-FIN-NEW) (quote ()))) (r (%poke (gc-at S-FIN-READY) (quote ())))) (%poke (gc-at S-REFILL) heap-refill)))
 (on-overflow (fn (f) (%poke (gc-at S-OVERFLOW) f)))
 (on-nomem (fn (f) (%poke (gc-at S-NOMEM) f)))

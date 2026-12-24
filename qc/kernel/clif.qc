@@ -261,7 +261,7 @@
 (define (kind-byte cx p) (vl cx (list (quote uload8) (TRUSTED) p 0)))
 (define (is-kind cx k kind) (if (%eq kind (K-BLOCK)) (ieq cx (vl cx (list (quote band) k (k! 126))) (k! 0)) (ieq cx k (k! kind))))
 (define (header-size cx p)
-  (let ((h (tab-get (words-in cx HDRS) p)))
+  (let ((h (if (tab-get (words-in cx SIZES) p) #f (tab-get (words-in cx HDRS) p))))
     (if h (size-in cx (%cdr h)) (size-of-block cx p))))
 (define (size-of-block cx p)
   (let ((e (tab-get (words-in cx SIZES) p)))
@@ -302,7 +302,7 @@
              (emit! cx (list (quote jump) (list join cur)))
              (start! cx join (list r) 0)
              (emit! cx (list (quote store) (TRUSTED) h r 0))
-             (fact! cx HDRS r h) (young! cx r)
+             (fact! cx HDRS r h) (if (int? n) 0 (fact! cx SIZES r n)) (young! cx r)
              r))))
 (define (new-word cx kind p) (begin (obj-fact! cx p (%cons kind p)) p))
 

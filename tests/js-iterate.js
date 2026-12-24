@@ -74,4 +74,4 @@ same(out, "964603,442148,1,50001,59999,0,t59998,2,6055111");
   for (let r = 0; r < 3000; r++) for (const x of eq) for (const y of eq) if (x === y) hits++;
   same(hits, 39000);
 }
-print("js iterate ok");
+console.log("js iterate ok");
