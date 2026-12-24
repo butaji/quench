@@ -169,8 +169,7 @@
          (limit (kid test 2)) (a (lone-let (caddr body))) (b (lone-let (kid a 2)))
          (add (kid (kid (kid a 1) 0) 1)) (cut (kid (kid (kid b 1) 0) 1))
          (k (kid cut 2)) (choice (kid b 2)) (next (kid choice 2)) (step (kid (kid next 1) 2)))
-    (cond ((not (sym? i)) 0) ((not (sym? x)) 0) ((not (sym? p)) 0)
-          ((not (%eq? (%kind step) (quote int))) 0)
+    (cond ((not (%eq? (%kind step) (quote int))) 0)
           ((not (int-to? limit 1073741823)) 0)
           ((not (equal? test (list (quote %le) i limit))) 0)
           ((not (if (pair? a) (if (pair? b) (if-term? choice) #f) #f)) 0)
@@ -185,7 +184,7 @@
                     ((not (equal? next (list f (list (quote %add) i step) p w))) 0)
                     ((names-get (names-seen (cadddr body) (quote ())) f) 0)
                     (else (list room (list (quote fn) ps
-                            (list (quote if) test (call-of f (list (list (quote %add) i step) p (list (quote %add) x i))) (cadddr body)))))))))))
+                            (list (quote if) test (head-call f (list (list (quote %add) i step) p (list (quote %add) x i))) (cadddr body)))))))))))
 (define (br-in t f e)
   (let* ((ps (cadr e)) (body (caddr e))
          (r (if (if-term? body) (if (%eq (len ps) 3) (br-fast f ps body) 0) 0)))

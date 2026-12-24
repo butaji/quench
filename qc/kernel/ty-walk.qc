@@ -8,8 +8,9 @@
   (cond ((%eq? (%kind q) (quote int)) (if (if (%eq q 0) #t (%eq q 1)) (const! st q) (kinds! st 1)))
         ((%eq? (%kind q) (quote float)) (kinds! st (float-side q)))
         ((%null? q) (kinds! st 64))
-        ((pair? q) (cell! st (data-type! st (%car q)) (data-type! st (%cdr q))))
+        ((pair? q) (data-cell! st (data-type! st (%car q)) (data-type! st (%cdr q))))
         (else (const! st q))))
+(define (data-cell! st a b) (-> (State Type Type) Type) (once! st MASKS (pair-key a b) (fn (i) (Cell i a b))))
 (define (type-of-expr! st e env facts) (-> (State Expr Env Facts) Type)
   (match e
     ((Name x) (type-of-name! st x env facts))
@@ -284,7 +285,7 @@
     ((Op op es) (if (%eq? (plain-slot op) (quote %store)) (stored st x es env done) done))
     ((Let bs b) (if (if (loop-fills? x n bs b done (quote ())) #t (after-head? st x n bs b env done)) (%cons -1 done) (filled-by st x n (app (map bind-value bs) (list1 b)) env done)))
     ((If c _ b) (if (is-empty? n c) (filled st x n b env done) done))
-    ((Apply f as) (if (called-fills? st x n f as done) (%cons -1 done) done))
+    ((Apply f as) (if (called-fills? st x n f as done) (%cons -1 done) (filled-by st x n as env done)))
     (else done)))
 (define (called-fills? st x n f as done) (-> (State sym Expr Expr (seq Expr) (seq int)) truth)
   (match f
