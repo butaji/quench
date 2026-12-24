@@ -156,7 +156,11 @@ fs: `
 'internal/modules/cjs/loader': `
 { const { Module } = module.exports, resolve = Module._resolveFilename, find = Module._findPath, { found } = internalBinding('modules');
   Module._resolveFilename = function(request, parent, isMain, options) { return !isMain && options == null && parent?.id && parent.filename && Module._findPath === find && found(parent.filename, request, ObjectKeys(Module._extensions)) || ReflectApply(resolve, this, arguments); }; }`,
-https: "\ninternalBinding('util').framed(module.exports);" };
+https: "\ninternalBinding('util').framed(module.exports);",
+// The engine reads TypeScript itself, by the file's name, and keeps what its types say: Node's stripper would take 3 MB of WebAssembly to throw that away. A source map still comes from it.
+'internal/modules/typescript': `
+{ const strip = module.exports.stripTypeScriptModuleTypes;
+  module.exports.stripTypeScriptModuleTypes = (source, filename) => getOptionValue('--enable-source-maps') || isUnderNodeModules(filename) ? strip(source, filename) : source; }` };
 Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace, site = new CallSite(); let s = typeof prep === 'function' ? prep(o, Array(Math.min(prep.name === 'ErrorPrepareStackTrace' ? 2 : 10, Error.stackTraceLimit)).fill(site).fill(via ?? site, 1)) : undefined; Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= `${o.name ?? 'Error'}${o.message ? ': ' + o.message : ''}\n    at ${site}`, set: (v) => { s = v; }, configurable: true, enumerable: false }); };
 { const { get, set } = Object.getOwnPropertyDescriptor(Error.prototype, 'stack'); Object.defineProperty(Error.prototype, 'stack', { get() { if (get.call(this) === undefined || !Object.isExtensible(this)) return get.call(this); Error.captureStackTrace(this); return this.stack; }, set, configurable: true, enumerable: false }); }
 for (const g of ['console', 'performance', 'print', 'require']) delete globalThis[g];
@@ -171,7 +175,8 @@ compile('internal/bootstrap/realm')(process, N.binding, N.binding, P);
 for (const f of ['node', 'web/exposed-wildcard', 'web/exposed-window-or-worker', 'switches/is_main_thread', 'switches/does_own_process_state']) start('bootstrap/' + f);
 for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'readline', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
 // Node's files are compiled in the image. Its TypeScript stripper with 3 MB of WebAssembly, acorn and V8's profile tools stay packed until a program asks for them.
-if (!dev) for (const id of N.ids) if (!/^internal\/deps\/(amaro|acorn|v8)\//.test(id)) { compile(id); delete text[id]; }
+const needs = {};
+if (!dev) for (const id of N.ids) if (!(id in compiled) && !/^internal\/deps\/(amaro|acorn|v8)\//.test(id)) { needs[id] = [...text[id].matchAll(/^\S.*require\('([\w/.-]+)'\)/gm)].map((m) => m[1]); compile(id); }
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
 const options = (args, o = N.options, wrong) => {
@@ -222,5 +227,11 @@ N.main = (app) => {
   if (env.QUENCH_MISSING) { const b = N.enc([...missing].join(' ') + '\n'); N.sys('write', 2, b, b.length); }
   N.ending = true; N.enter(() => process.exit());
 };
+/** The image of a program compiled ahead of time keeps Node's files that its start and the modules it NAMES load; the others are packed text again, compiled when one is asked for. */
+const keep = (...names) => {
+  const kept = {}, walk = (id) => { if (id in needs && !kept[id]) { kept[id] = true; needs[id].forEach(walk); } };
+  ['internal/main/embedding', ...names.some((n) => n.endsWith('worker_threads')) ? ['internal/main/worker_thread'] : [], ...names.map((n) => n.replace(/^node:/, ''))].forEach(walk);
+  for (const id in compiled) if (!kept[id]) delete compiled[id]; for (const id in needs) delete needs[id];
+};
 delete globalThis.$262;
-if (dev) N.main(); else { N.boot.main = N.main; Object.defineProperty(globalThis, HOOK, { __proto__: null, value: N.main, configurable: true }); }
+if (dev) N.main(); else { N.boot.main = N.main; N.boot.keep = keep; Object.defineProperty(globalThis, HOOK, { __proto__: null, value: N.main, configurable: true }); }
