@@ -65,11 +65,15 @@
          (drain! cx)))
 ;; A term alone is a program; (world typed TERM) is a typed one, open to others; (world () TERM) is a unit alone; (world IMPORTS TERM) is a program linked to a runtime; (world (proven IMPORT ...) TERM) is a unit whose tests were proven needless.
 (define (lower term st tab code ranks) (-> (data int int int data) data)
+  (in-world term (fn (imports open typed body)
+    (let* ((n (printer-room imports body)) (cx (printer-context st tab (quote kq.main) open typed code n)))
+      (ended (reset (Done (lower-work cx imports body (map nm (all-kids ranks)) n))))))))
+(define (in-world term k) (-> (data (-> ((seq data) int int data) data)) data)
   (if (head? term (quote world))
       (let ((w (kid term 1)) (body (kid term 2)))
-        (cond ((sym? w) (lower-in (quote ()) 1 1 body st tab code ranks)) ((head? w (quote proven)) (lower-in (all-kids (kids-from w 1)) 0 2 body st tab code ranks))
-              ((%null? w) (lower-in (quote ()) 0 0 body st tab code ranks)) (else (lower-in (all-kids w) 0 1 body st tab code ranks))))
-      (lower-in (quote ()) 0 0 term st tab code ranks)))
+        (cond ((sym? w) (k (quote ()) 1 1 body)) ((head? w (quote proven)) (k (all-kids (kids-from w 1)) 0 2 body)) ((%null? w) (k (quote ()) 0 0 body)) (else (k (all-kids w) 0 1 body))))
+      (k (quote ()) 0 0 term)))
+(define (printer-room imports body) (-> ((seq data) data) int) (%add 64 (%shr (atom-count imports (atom-count body 0)) 2)))
 (define (change cx r) (-> (PCx PEdit) int) (fills cx)
   (match r
     ((NumPut i v) (begin (%store (%load cx NUMS) i v) 0))
@@ -98,10 +102,6 @@
     ((FnOpen n) (begin (fn-tables! cx n) 0))
     ((EnvOpen n) (begin (%store cx ENV (tab-new n)) 0))))
 (define (ended r) (-> (PEnd) data) (match r ((Done v) v) ((Failed why) (list (quote qs-error) why))))
-(define (lower-in imports open typed term st tab code ranks)
-  (let* ((n (%add 64 (%shr (atom-count imports (atom-count term 0)) 2)))
-         (cx (printer-context st tab (quote kq.main) open typed code n)))
-    (ended (reset (Done (lower-work cx imports term (map nm (all-kids ranks)) n))))))
 ;; An operation's row says which of its operands are numbers: its body reads them as such once, and what the body calls knows it.
 (define (typed-bodies t) (-> (Expr) Expr)
   (match t
@@ -122,8 +122,9 @@
 (define (funcs-of cx) (-> (PCx) (seq data)) (map (fn (f) (kid f 1)) (lsort (code-at cx FUNCS) func-less?)))
 ;; The functions of a unit before they become bytes.
 (define (unit-forms term) (-> (data) data)
-  (let* ((n (%add 64 (%shr (atom-count term 0) 2))) (cx (printer-context 8 8 (quote kq.main) 0 0 4096 n)))
-    (ended (reset (Done (begin (print-init! cx (read-in! cx (quote ()) term n) (marked (quote ()))) (funcs-of cx)))))))
+  (in-world term (fn (imports open typed body)
+    (let* ((n (printer-room imports body)) (cx (printer-context 8 8 (quote kq.main) open typed 4096 n)))
+      (ended (reset (Done (begin (print-init! cx (read-in! cx imports body n) (marked (quote ()))) (funcs-of cx)))))))))
 (define (lower-work cx imports term ranks n) (-> (PCx (seq data) data (seq sym) int) data)
   (let ((t (read-in! cx imports term n)))
       (let ((open (if (num-at cx OPEN) (open-fns cx term t) (marked (quote ())))))

@@ -102,10 +102,11 @@
 ;; What the kernel takes: an int, the bytes of a string, (STR . OFFSET) into them, or a list as an array of words that ends in 0. All memory is made before an address is taken.
 (os.sys-call
  (fn (no xs)
-   (if (%lt no 0) (if (%eq no -2) (os-started (%car xs) (%car (%cdr xs))) 0)
+   (if (%lt no 0) (if (%eq no -2) (os-started (%car xs) (%car (%cdr xs))) (if (%eq no -1) (os-c-named (%car xs)) 0))
    (let ((ys (os-ready xs)) (y2 (os-next ys)) (y3 (os-next y2)) (y4 (os-next y3)) (y5 (os-next y4)) (y6 (os-next y5)))
+     (if (%lt C-FROM no) (os-c no ys)
      (if (%null? y6) (%syscall no (os-arg ys) (os-arg y2) (os-arg y3) (os-arg y4) (os-arg y5))
-         (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 (os-arg y6)))) (r (%syscall no (os-arg ys) (os-arg y2) (os-arg y3) (os-arg y4) (os-arg y5))) (z (%poke (gc-at S-SIXTH) (%block-at 0 0)))) r))))))
+         (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 (os-arg y6)))) (r (%syscall no (os-arg ys) (os-arg y2) (os-arg y3) (os-arg y4) (os-arg y5))) (z (%poke (gc-at S-SIXTH) (%block-at 0 0)))) r)))))))
 (os-next (fn (xs) (if (%null? xs) xs (%cdr xs))))
 (os-arg (fn (xs) (if (%null? xs) 0 (os-raw (%car xs)))))
 (os-part? (fn (x) (if (%eq? (%kind x) (quote list)) (%eq? (%kind (%cdr x)) (quote int)) 0)))
@@ -113,6 +114,48 @@
 (os-ready (fn (xs) (if (%null? xs) xs (let ((x (%car xs)) (y (if (%eq? (%kind x) (quote list)) (if (os-part? x) x (os-array (os-ready x))) (if (%null? x) (os.bytes-new 8) x)))) (%cons y (os-ready (%cdr xs)))))))
 (os-array (fn (xs) (let ((t (os.bytes-new (%shl (%add (os-count xs 0) 1) 3)))) (os-row xs t 0))))
 (os-row (fn (xs t i) (if (%null? xs) t (let ((w (%put64 t i (os-raw (%car xs))))) (os-row (%cdr xs) t (%add i 8))))))
+;; C. This program has no C library. The first time a name is asked for, the system's own loader is mapped and started as the system starts it, on a stack of its own
+;; and with a program of two parts: it needs the C library, and it wants the address of dlsym in the word C-SLOT. Then the loader goes on in kq_c_back, and any library opens by dlopen.
+(C-FROM 4095) (C-ROOM 16777216) (C-TOP 8388608) (C-DYNAMIC 256) (C-SYMBOLS 512) (C-WANTED 640) (C-SLOT 704) (C-TEXTS 768) (C-NAME 1024) (C-PATH 1088) (C-AUX 2048) (C-ENV 16384) (C-ENV-MOST 4194304)
+(os-loader (fn () (quote "/lib64/ld-linux-x86-64.so.2")))
+(os-c-named (fn (name) (let ((at (if (%eq (gc-st S-C) 0) (os-c-start) (gc-st S-C)))) (if (%lt 0 at) (os-c at (os-ready (%cons 0 (%cons name (quote ()))))) 0))))
+;; What the call takes is held until it is over: a callback may collect.
+(os-c (fn (at ys) (let ((t (os.bytes-new 80)) (w (os-c-words t ys 0)) (r (%c-call at (os-text t))) (z (%poke (gc-at S-SECOND) (%cons t ys)))) r)))
+(os-c-words (fn (t ys i) (if (if (%null? ys) 1 (%eq i 80)) t (let ((w (%put64 t i (os-raw (%car ys))))) (os-c-words t (%cdr ys) (%add i 8))))))
+(os-word! (fn (at n) (%poke at (%block-at 0 n))))
+(os-two! (fn (at a b) (let ((x (os-word! at a)) (y (os-word! (%add at 8) b))) (%add at 16))))
+(os-part! (fn (at how from size) (let ((a (os-two! at how 0)) (b (os-two! a from from)) (c (os-two! b size size)) (d (os-word! c 8))) (%add c 8))))
+(os-text! (fn (at t) (os-words (os-text t) at (%add (os-text t) (%byte-len t)))))
+(os-loaded
+ (fn (fd head i n base)
+   (if (%eq i n) base
+       (let ((p (%add (%get64 head 32) (%mul 56 i))) (how (%shr (%get64 head p) 32)) (at (%get64 head (%add p 16))) (low (%and at 4095)) (size (%get64 head (%add p 32)))
+             (prot (%or (%and (%shr how 2) 1) (%or (%and how 2) (%shl (%and how 1) 2))))
+             (m (if (%eq (%get32 head p) 1) (os-map-file (%add base (%sub at low)) (%add size low) prot 18 fd (%sub (%get64 head (%add p 8)) low)) 0))
+             (z (if (%eq m 0) 0 (if (%lt size (%get64 head (%add p 40))) (os-blanked (%add base (%add at size)) (%add m (os-paged (%add size low)))) 0))))
+         (os-loaded fd head (%add i 1) n base)))))
+(os-blanked (fn (p e) (if (%lt p e) (let ((w (%write 1 p 0))) (os-blanked (%add p 1) e)) 0)))
+(os-span (fn (head i n most) (if (%eq i n) most (let ((p (%add (%get64 head 32) (%mul 56 i))) (e (if (%eq (%get32 head p) 1) (%add (%get64 head (%add p 16)) (%get64 head (%add p 40))) 0))) (os-span head (%add i 1) n (if (%lt most e) e most))))))
+(os-read-in (fn (path at e) (let ((fd (os-file path TO-READ)) (end (os-read-on fd at e)) (z (os-close fd))) end)))
+(os-read-on (fn (fd at e) (let ((n (if (%lt at e) (%syscall SYS-READ fd at (%sub e at) 0 0) 0))) (if (%lt 0 n) (os-read-on fd (%add at n) e) at))))
+;; The words of the first stack: where each variable of the environment starts, and then what the system says of this process, with the loader and its program in place of ours.
+(os-vars! (fn (to at e fresh) (if (%lt at e) (os-vars! (if fresh (let ((w (os-word! to at))) (%add to 8)) to) (%add at 1) e (%eq (%read 1 at) 0)) (let ((w (os-word! to 0))) (%add to 8)))))
+(os-aux! (fn (to at m base) (let ((k (%word at)) (v (%word (%add at 8))) (n (os-two! to k (if (%eq k 3) m (if (%eq k 5) 4 (if (%eq k 7) base (if (%eq k 9) (%c-back) v))))))) (if (%eq k 0) n (os-aux! n (%add at 16) m base)))))
+(os-c-start
+ (fn ()
+   (let ((fd (os-file (os-loader) TO-READ)))
+     (if (%lt fd 0) 0
+         (let ((head (os-part-of fd 0 4096)) (n (%and (%shr (%get64 head 56) 0) 65535)) (base (os-map 0 (os-paged (os-span head 0 n 0)) 3)) (l (os-loaded fd head 0 n base)) (z (os-close fd))
+               (m (os-map 0 C-ROOM 3)) (top (%add m C-TOP)) (dyn (%add m C-DYNAMIC)) (texts (%add m C-TEXTS)) (name (%add m C-NAME))
+               (p1 (os-part! m 25769803777 m C-ROOM)) (p2 (os-part! p1 25769803778 dyn 176)) (p3 (os-part! p2 27455186257 0 0)) (path (%add m C-PATH)) (pt (os-text! path (os-path (os-loader)))) (p4 (os-part! p3 17179869187 path 28))
+               (t (os-text! texts (os.symbytes (quote (0 "libc.so.6" 0 "libdl.so.2" 0 "libpthread.so.0" 0 "dlsym" 0 0 0 0)))))
+               (d1 (os-two! dyn 1 1)) (d2 (os-two! d1 1 11)) (d3 (os-two! d2 1 22)) (d4 (os-two! d3 5 texts)) (d5 (os-two! d4 6 (%add m C-SYMBOLS))) (d6 (os-two! d5 10 48)) (d7 (os-two! d6 11 24))
+               (d8 (os-two! d7 7 (%add m C-WANTED))) (d9 (os-two! d8 8 24)) (d10 (os-two! d9 9 24))
+               (s (os-word! (%add m (%add C-SYMBOLS 24)) 77309411366)) (r (os-two! (%add m C-WANTED) (%add m C-SLOT) 4294967302)) (nm (os-text! name (os.symbytes (quote ("quench" 0 0)))))
+               (env (%add m C-ENV)) (ee (os-read-in (quote "/proc/self/environ") env (%add env C-ENV-MOST))) (aux (%add m C-AUX)) (ae (os-read-in (quote "/proc/self/auxv") aux (%add m C-ENV)))
+               (a1 (os-two! top 1 name)) (a2 (os-word! a1 0)) (vars (os-vars! (%add a1 8) env ee 1)) (a3 (os-aux! vars aux m base))
+               (e (os-word! (%sub top 8) (%add base (%get64 head 24)))) (go (%seg-switch (%add name 8) (%sub top 56) (quote ()))) (at (%word (%add m C-SLOT))) (k (gc-set S-C (%block-at 0 at))))
+           at)))))
 ;; Numbers. A float is taken apart as its bits: 52 of fraction, 11 of exponent, the sign.
 (OS-FRACTION 4503599627370495) (OS-ONE 4503599627370496) (OS-MAG 9223372036854775807) (OS-LOW 4294967295)
 (os.clock (fn () (let ((b (os.bytes-new 16)) (r (%syscall SYS-CLOCK 3 (os-text b) 0 0 0))) (%fadd (%i2f (%get64 b 0)) (%fdiv (%i2f (%get64 b 8)) 1e9)))))

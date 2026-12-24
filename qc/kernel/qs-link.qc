@@ -11,6 +11,8 @@
 ;; kq_start: keeps the registers on this stack and their place at A0, and calls the function A2 on the stack that ends at A1, or on this one when A1 is 0. With A3, that is the frame the collector goes on in behind the call.
 ;; kq_switch: keeps them the same way and goes on where the place A1 was kept, giving A2 there.
 ;; kq_here: where the caller's frame lies. While the caller waits for a call, the word below it is where that call goes on, and the frame's map lies there.
+;; kq_c: the C function at A0 with the ten words at A1: six in registers and four on the stack, which is where C looks for them.
+;; kq_c_back: where the system's loader goes on when its program is ready. The program's name ends in the place of the stack to go back to, as kq_switch kept it.
 ;; kq_signal: what the system calls when a guard page is written to.
 (define (PRINTED) (-> () (seq Printed))
   (list
@@ -19,7 +21,9 @@
     (Printed (quote kq_switch) (quote (85 83 65 84 65 85 65 86 65 87 72 137 39 72 137 244 65 95 65 94 65 93 65 92 91 93 72 137 208 195)) (quote ()) (quote ()))
     (Printed (quote kq_signal) (quote (72 131 236 8 72 139 70 16 73 137 133 0 0 0 0 73 139 133 0 0 0 0 72 139 184 0 0 0 0 73 139 181 0 0 0 0 232 0 0 0 0 72 131 196 8 195)) (list (%cons 11 (S-FAULT-AT)) (%cons 18 (S-FAR)) (%cons 32 (S-NIL-WORD))) (quote (37)))
     (Printed (quote kq_here) (quote (72 141 68 36 8 195)) (quote ()) (quote ()))
-    (Printed (quote kq_back) (quote (184 15 0 0 0 15 5)) (quote ()) (quote ()))))
+    (Printed (quote kq_back) (quote (184 15 0 0 0 15 5)) (quote ()) (quote ()))
+    (Printed (quote kq_c) (quote (85 72 137 229 72 131 228 240 255 118 72 255 118 64 255 118 56 255 118 48 73 137 251 72 139 62 72 139 86 16 72 139 78 24 76 139 70 32 76 139 78 40 72 139 118 8 49 192 65 255 211 201 195)) (quote ()) (quote ()))
+    (Printed (quote kq_c_back) (quote (72 139 68 36 8 72 139 96 8 65 95 65 94 65 93 65 92 91 93 195)) (quote ()) (quote ()))))
 (define (printed-code p) (-> (Printed) Compiled)
   (let ((t (%symbytes (%load p 1))))
     (begin (each (fn (w) (put-word! t (%car w) (%sub (%mul 8 (%cdr w)) BIAS) 4)) (%load p 2))

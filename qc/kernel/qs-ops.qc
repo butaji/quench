@@ -322,6 +322,8 @@
     (%cons (quote %enter-with) (fn (cx a b as name) (let ((at (int-of cx a)) (ws ((words-at (if (%null? as) as (%cdr as)) (quote (0 0))) cx))) (call-value cx (app (list (quote call_indirect) (quote (system (i64 i64) (i64) loud)) at) ws)))))
     (%cons (quote %sig-enter) (fn (cx a b as name) (code-address cx (quote kq_signal))))
     (%cons (quote %sig-back) (fn (cx a b as name) (code-address cx (quote kq_back))))
+    (%cons (quote %c-call) (fn (cx a b as name) (raw-int cx (switched cx (quote kq_c) (words-at as (quote (1 1)))))))
+    (%cons (quote %c-back) (fn (cx a b as name) (code-address cx (quote kq_c_back))))
     (%cons (quote %syscall) (fn (cx a b as name) (raw-int cx (call-value cx (app (quote (call (system (i64 i64 i64 i64 i64 i64) (i64)) kq_sys)) (map (fn (w) (int-of cx w)) as))))))
     (%cons (quote %state) (fn (cx a b as name) (k! (%add (tag-word (TAG-INT)) (num-at cx STATE)))))
     (%cons (quote %here) (fn (cx a b as name) (raw-int cx (call-value cx (quote (call (system () (i64) loud) kq_here))))))
