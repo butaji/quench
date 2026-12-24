@@ -97,7 +97,7 @@
 (define (st-names st) (nth4 st))
 (define (st-inits st) (nth4 (%cdr st)))
 (define (st-infos st) (nth4 (%cdr (%cdr st))))
-(define (st-groups st) (nth4 (%cdr (%cdr (%cdr st)))))
+(define (st-groups st) (nth7 st))
 (define (st-pack nid frees lines encls names inits infos groups) (list nid frees lines encls names inits infos groups))
 (define (pass-start) (st-pack 0 (quote ()) (quote ()) (quote ()) (quote ()) (quote ()) (quote ()) (quote ())))
 (define (new-id line st)

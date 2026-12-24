@@ -6,6 +6,7 @@
 (define (same-parts? a b d)
   (cond ((not (pair? a)) (if (same-atom? a b) #t #f)) ((%eq? a b) #t) ((%eq d 0) #f) ((not (pair? b)) #f)
         ((same-parts? (%car a) (%car b) (%sub d 1)) (same-parts? (%cdr a) (%cdr b) d)) (else #f)))
+(define (equality-op? h) (-> (any) truth) (case h ((%eq %feq %eq?) #t) (else #f)))
 (define (same-part? a b) (if (pair? a) (%eq? a b) (if (same-atom? a b) #t #f)))
 (define (map-same f xs)
   (if (pair? xs)

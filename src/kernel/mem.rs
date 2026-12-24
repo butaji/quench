@@ -79,16 +79,17 @@ impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) }
 
 const KINDS: [&str; 7] = ["int", "float", "ptr", "fn", "sym", "nil", "list"];
 
-pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7], pub made: std::cell::Cell<Vec<u8>> }
+pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 4], piece: std::cell::Cell<(*mut u8, usize)>, strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7], pub made: std::cell::Cell<Vec<u8>> }
 
-fn map_at(addr: u64, bytes: u64) -> *mut u8 {
+/// BYTES of memory at ADDR, or without EXACT rather there than elsewhere. At 0 the system chooses.
+fn map_at(addr: u64, bytes: u64, exact: bool) -> *mut u8 {
     #[cfg(target_os = "linux")]
-    let fixed = if addr == 0 { 0 } else { libc::MAP_FIXED_NOREPLACE };
+    let fixed = if addr == 0 || !exact { 0 } else { libc::MAP_FIXED_NOREPLACE };
     #[cfg(not(target_os = "linux"))]
     let fixed = 0;
     let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | fixed;
     let p = unsafe { libc::mmap(addr as *mut _, bytes as usize, libc::PROT_READ | libc::PROT_WRITE, flags, -1, 0) };
-    assert!(p != libc::MAP_FAILED && (addr == 0 || p as u64 == addr), "cannot reserve {bytes} bytes at {addr:#x}");
+    assert!(p != libc::MAP_FAILED && (addr == 0 || !exact || p as u64 == addr), "cannot reserve {bytes} bytes at {addr:#x}");
     p.cast()
 }
 
@@ -100,7 +101,9 @@ pub fn room() -> u64 {
 
 impl Drop for Mem {
     fn drop(&mut self) {
-        for (p, n) in self.maps { unsafe { libc::munmap(p.cast(), n); } }
+        let mut piece = self.piece.get();
+        while piece.0 != self.statics.cast() { let (p, n) = piece; unsafe { piece = p.cast::<(*mut u8, usize)>().read(); libc::munmap(p.cast(), n); } }
+        for (p, n) in self.maps.into_iter().chain([piece]) { unsafe { libc::munmap(p.cast(), n); } }
     }
 }
 
@@ -113,7 +116,7 @@ impl Mem {
         let ((lo, hi), at) = (m.heap(), |k: usize| m.maps[k].0 as u64);
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
         for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, hi),
-            (S_LINES, at(1)), (S_REGS_LO, at(3) + 16), (S_REGS_TOP, at(3) + 24), (S_MARKS, at(4)), (S_LOG, at(4) + 8), (S_EPOCH, 1),
+            (S_LINES, at(1)), (S_REGS_LO, at(2) + 16), (S_REGS_TOP, at(2) + 24), (S_MARKS, at(3)), (S_LOG, at(3) + 8), (S_EPOCH, 1),
             (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0), (S_STATICS, m.kinds[0].payload())] {
             m.set_st(s, if s == S_CURSOR || s == S_LIMIT || s == S_REGS_LO || s == S_LOG { W(v) } else { W::uint(v) });
         }
@@ -127,14 +130,14 @@ impl Mem {
     pub fn reserved(statics: u64) -> Mem {
         let part = |k: u64| if statics == 0 { 0 } else { statics + k * APART };
         let bytes = HEAP_RESERVE.min(1 << (63 - room().leading_zeros()));
-        let map = |k: u64, n: u64| (map_at(part(k), n), n as usize);
+        let map = |k: u64, n: u64| (map_at(part(k), n, true), n as usize);
         let (statics, regs) = (map(0, STATIC_RESERVE), map(1, REGS_RESERVE));
         // A search for a hole stops at the first free line, which for a full heap is the one after its last.
-        let maps = [map(2, bytes + BLOCK_BYTES), map(3, (bytes + BLOCK_BYTES) >> LINE_SHIFT), statics, regs, map(4, bytes / 2)];
+        let maps = [map(2, bytes + BLOCK_BYTES), map(3, (bytes + BLOCK_BYTES) >> LINE_SHIFT), regs, map(4, bytes / 2)];
         for (i, w) in [W::uint(0), W::uint(0), W::NIL].into_iter().enumerate() { unsafe { *(regs.0 as *mut W).add(i) = w } }
         let mut at = statics.0 as u64 + STATE_WORDS as u64 * WORD;
         let kinds = KINDS.map(|k| { let w = W::ptr(at); at += (str_words(k.len()) as u64 + 1) * WORD; w });
-        Mem { state: statics.0.cast(), statics: statics.0.cast(), maps, strs: Default::default(), pairs: Default::default(), made: Default::default(), kinds }
+        Mem { state: statics.0.cast(), statics: statics.0.cast(), maps, piece: statics.into(), strs: Default::default(), pairs: Default::default(), made: Default::default(), kinds }
     }
 
     fn heap(&self) -> (u64, u64) { let (p, n) = self.maps[0]; let lo = (p as u64).next_multiple_of(BLOCK_BYTES); (lo, lo + n as u64 - BLOCK_BYTES) }
@@ -149,7 +152,7 @@ impl Mem {
     pub fn region_offset(&self, a: u64) -> u64 {
         let (lo, hi) = self.heap();
         let sl = self.statics as u64;
-        if (lo..hi).contains(&a) { a - lo } else if (sl..sl + STATIC_RESERVE).contains(&a) { (a - sl) | (1 << 46) } else { a }
+        if (lo..hi).contains(&a) { a - lo } else if (sl..self.static_end()).contains(&a) { (a - sl) | (1 << 46) } else { a }
     }
 
     pub fn static_pair(&self, a: W, d: W) -> W {
@@ -220,10 +223,24 @@ impl Mem {
         Ok(())
     }
 
+    fn static_end(&self) -> u64 { let (p, n) = self.piece.get(); p as u64 + n as u64 }
+
+    /// Room for BYTES more of statics from AT on, without a gap where the addresses after them are free, as after fixed ones; else in a new piece, which starts with the piece before it.
+    #[cold]
+    fn static_more(&self, at: u64, bytes: u64) -> u64 {
+        let (piece, next, n) = (self.piece.get(), at.max(self.static_end()), (bytes + 2 * WORD).next_multiple_of(STATIC_RESERVE));
+        let p = map_at(next, n, false);
+        if p as u64 == next { self.piece.set((piece.0, (next + n) as usize - piece.0 as usize)); return at }
+        unsafe { p.cast::<(*mut u8, usize)>().write(piece) }
+        self.piece.set((p, n as usize));
+        p as u64 + 2 * WORD
+    }
+
     pub fn alloc_static(&self, kind: u64, size: usize) -> W {
         let at = self.static_next();
-        self.static_from(at + (size as u64 + 1) * WORD);
-        assert!(self.static_next() - (self.statics as u64) < STATIC_RESERVE, "the literals overflow the static region");
+        let (bytes, end) = ((size as u64 + 1) * WORD, self.static_end());
+        let at = if at + bytes <= end { at } else { self.static_more(at, bytes) };
+        self.static_from(at + bytes);
         unsafe { *(at as *mut u64) = header(kind, size).0 }
         W::ptr(at)
     }
