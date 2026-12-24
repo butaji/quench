@@ -73,4 +73,7 @@
          (ran (run-jobs (app (key-jobs) (concat jobs))))
          (p3 (step-state (TOO-LARGE))) (keys (len (key-jobs))) (steps (in-groups (drop ran keys) (+ 2 (len (WRONGS))))))
     (app (concat-map (fn (p) (runtime-laws (steps-of (%car p) (%car (%cdr p)) (%cdr (%cdr p))) p3)) (zip rs (zip rows steps)))
-         (app (key-laws (take ran keys)) (list (unproved-law) (nameless-law))))))
+         (app (key-laws (take ran keys)) (list (unproved-law) (nameless-law) (applied-anywhere-law))))))
+(define (applied-anywhere-law) (-> () Law)
+  (refused (quote pure-applied-anywhere) "slow QC refused" (text-nth (run-jobs (list (applied-to (written (quote slow-compiler) (%sys-show (SLOW-COMPILER))) (written (quote slow-compiler-in) "(quote (a b c a))")))) 0)))
+(define (SLOW-COMPILER) (quote (let ((has? (fn (x ys) (if (%null? ys) #f (if (%eq? x (%car ys)) #t (has? x (%cdr ys)))))) (count (fn (xs ys) (if (%null? xs) 0 (%add (if (has? (%car xs) ys) 1 0) (count (%cdr xs) ys)))))) (count svals svals))))
