@@ -24,10 +24,14 @@ if [ "${1:-}" = repairing ]; then
   ( set -C; echo "${*:3}, since $(date -u +%H:%M) UTC" > "$REPAIRS/$2" ) 2>/dev/null || echo -n "taken already: "
   cat "$REPAIRS/$2"; exit
 fi
+# A row that fails on a pushed tip is marked red-ROW with the first tip it failed on, so that a later check
+# failing on the same row says at once that the main branch is red there too, and who is on it.
 repairs() {
-  sed -n 's/^law \([^ ]*\) FAIL.*/\1/p' "$1" | sort -u | while read -r row; do
+  sed -n 's/^law \([^ ]*\) FAIL.*/\1/p' "$1" | sort -u > target/push-failed
+  while read -r row; do
+    [ ! -f "$REPAIRS/red-$row" ] || echo "push: $row is red on $B too, since $(cat "$REPAIRS/red-$row")"
     echo "push: $row: $(cat "$REPAIRS/$row" 2>/dev/null || echo "nobody is on it; if the tip fails it too, take it: bash push.sh repairing $row YOUR-THREAD")"
-  done
+  done < target/push-failed
 }
 # A worktree's tests/lua54, test262, tz, cldr and ucd are symlinks (type changes): they never count as changes.
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
@@ -156,7 +160,9 @@ check_pushed() {
   [ "$BASE" != "$TESTED" ] || { rm -f "$REPAIRS"/*; return 0; }
   echo "push: checking the pushed tip"
   local pushed; pushed=$(git rev-parse HEAD)
-  ( check ) || { echo "push: PUSHED, but the check fails on it: repair $B now"; exit 1; }
+  ( check ) || {
+    while read -r row; do ( set -C; echo "$(git log -1 --format='%h "%s"' "$pushed")" > "$REPAIRS/red-$row" ) 2>/dev/null || true; done < target/push-failed
+    echo "push: PUSHED, but the check fails on it: repair $B now"; exit 1; }
   rm -f "$REPAIRS"/*
   [ "$(git rev-parse HEAD)" = "$pushed" ] || git push -q origin "HEAD:$B" 2>/dev/null || { git reset -q --hard "$pushed"; echo "push: the tip moved; the next check lowers the limits"; }
 }
