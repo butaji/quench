@@ -72,7 +72,7 @@
 (define (vr-asks? known p t)
   (cond ((not (pair? t)) #f) ((%eq? (%car t) (quote quote)) #f)
         ((if (%eq? (%car t) (quote %null?)) (%eq? (cadr t) p) #f) #t)
-        ((let ((a (kp-asked known t))) (if (pair? a) (%eq? (%car (%car a)) p) #f)) #t)
+        ((let ((a (kp-asked known t))) (if (pair? a) (if (%eq? (%car (%car a)) p) (%lt 0 (%and (%cdr (%car a)) KP-NUMBERS)) #f) #f)) #t)
         (else (fold-term (fn (x yes) (if yes #t (vr-asks? known p x))) #f t))))
 (define (vr-ways n) (if (%eq n 0) (list (quote ())) (let ((more (vr-ways (%sub n 1)))) (concat-map (fn (k) (map (fn (ks) (%cons k ks)) more)) (list 1 2 KP-ANY)))))
 (define (vr-params s ps env) (fold (fn (p m2) (names-put m2 p (names-or (sn-facts s) p SN-ANY))) env ps))
