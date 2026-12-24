@@ -111,7 +111,7 @@
          (lz (gc-set-at S-LOG log))
          (t1 (gc-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) ms lo fr lines e))
          (t3 (gc-words (gc-at S-REFILL) (gc-at S-WATCH) ms lo fr lines e))
-         (t4 (gc-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) ms lo fr lines e))
+         (t4 (gc-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) (if all 0 (gc-st S-SEALED)) ms lo fr lines e))
          (held (gc-st S-LIVE))
          (t5 (gc-words (gc-at S-FIN-READY) (gc-at S-FIN-READY) ms lo fr lines e))
          (fin (gc-fin-scan (gc-new-fins) (quote ()) (gc-fins) (gc-fins) ms lo fr lines e))
@@ -174,9 +174,9 @@
      (if (%eq pl 0) t (gc-regs pl (%word (%sub rl 8)) t lo fr lines e)))))
 (gc-zero (fn (l end) (if (%lt l end) (let ((y (%poke l 0)) (z (gc-raw l))) (gc-fill l end (%peek l))) 0)))
 (gc-fill (fn (l end w) (if (%lt l end) (let ((a (%poke l w)) (b (%poke (%add l 8) w)) (c (%poke (%add l 16) w)) (d (%poke (%add l 24) w))) (gc-fill (%add l 32) end w)) 0)))
-(gc-globals
- (fn (from to top lo fr lines e)
-   (if (%eq from 0) top (gc-globals (%word from) (%word (%add from 8)) (gc-words from (%sub to 8) top lo fr lines e) lo fr lines e))))
+(gc-globals ;; the constants of the start state are written before the program starts: only a full collection reads them again
+ (fn (from to end top lo fr lines e)
+   (if (%eq from end) top (gc-globals (%word from) (%word (%add from 8)) end (gc-words from (%sub to 8) top lo fr lines e) lo fr lines e))))
 (statics-next (fn () (gc-st S-STATICS)))
 (gc-size (fn (h) (%shl (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK) 3)))
 (gc-trace
