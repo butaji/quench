@@ -1,6 +1,6 @@
 (data (UsesTab bare) (InUses (words (block (rest (or (lits 0) (seq (pair (or int sym) (seq sym)))))))))
 (data ParamUse (ParamUse (own UsesTab use-own) (live IntTab use-live) (from UsesTab use-from)))
-(define (used-params t) (-> (data) data) (let* ((bound (tab-new 1024)) (_ (bound-counted bound t))) (without-dead bound t)))
+(define (used-params size t) (-> (int data) data) (let* ((bound (tab-new size)) (_ (bound-counted bound t))) (without-dead bound t)))
 (define (without-dead bound t) (-> (IntTab data) data)
   (let* ((rows (fn-rows t)) (n (%add 8 (%mul 4 (len rows)))) (u (ParamUse (tab-new n) (tab-new n) (tab-new n))))
     (begin (each (fn (b) (let ((x (atom-name (kid b 0)))) (if (%eq (times-bound bound x) 1) (tab-set (use-own u) x (map atom-name (all-kids (kid (kid b 1) 1)))) 0))) rows)

@@ -67,3 +67,6 @@
 (define (handed-facts hs x) (-> (HandedTab data) OnPath)
   (let ((e (tab-get hs (atom-name x))))
     (if (pair? e) (fold (fn (b r) (learned r (kid b 0) (atom-name (kid b 1)))) (on-path (quote ())) (map2 (fn (q n) (list q n)) (handed-due (%cdr e)) (handed-names (%cdr e)))) (on-path (quote ())))))
+(define (known-program t o) (-> (data Origins) Program)
+  (let* ((rows (fn-rows t)) (funs (tab-new (%add 1 (len rows)))))
+    (begin (each (fn (b) (tab-set funs (atom-name (kid b 0)) (Judged (kid (kid b 1) 1) (kid (kid b 1) 2) (NOWHERE) (Input) #f (quote ())))) rows) (Fns funs (tab-new 1) o))))

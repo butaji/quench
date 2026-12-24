@@ -56,7 +56,7 @@
     ((Named ns e) (if (if (shut-data? d) #f (reading? (kid d 0))) (let ((x (%symcat (quote read%) (%sys-text (next-mark ms))))) (Named (app ns (list1 (list x e))) x)) (Named ns e)))))
 (define (used-counted n d) (-> (IntTab data) int) (fills n)
   (cond ((sym? d) (name-bound n d)) ((shut-data? d) 0) (else (begin (each (fn (x) (used-counted n x)) (all-kids d)) 0))))
-(define (names-put-back d) (-> (data) data) (let ((n (tab-new 1024))) (begin (used-counted n d) (put-back n (quote ()) d))))
+(define (names-put-back size d) (-> (int data) data) (let ((n (tab-new size))) (begin (used-counted n d) (put-back n (quote ()) d))))
 (define (put-back n same d) (-> (IntTab (seq (pair sym data)) data) data)
   (cond ((sym? d) (back-for same d)) ((shut-data? d) d)
         ((if (form? d (quote let)) (own-read? n (kid (kid d 1) 0)) #f) (put-back n (%cons (%cons (atom-name (kid (kid (kid d 1) 0) 0)) (put-back n same (kid (kid (kid d 1) 0) 1))) same) (kid d 2)))
