@@ -55,7 +55,7 @@
         (else (let ((k (fold (fn (x k) (gv-in st tab m k x)) kn (if (sym? (%car t)) (%cdr t) t))) (w (kl-read st t)))
           (cond ((%le 0 w) (kl-put k w (kl-base t) 1))
                 ((writes-slot? (%car t)) (gv-written st k (kl-base t) (kl-key st (kl-slot t)))) ((kl-calm-op? t) k)
-                (else (begin (gv-call st m k (names-or tab (%car t) (quote ())) (%cdr t)) (kl-pairs k))))))))
+                (else (begin (gv-call st m k (names-or tab (%car t) (quote ())) (%cdr t)) (kl-kept k (wrote-by (%load st R-WROTE) (%car t))))))))))
 (define (gv-written st k b at) (if (%lt at 0) (kl-pairs k) (let ((k2 (map-put k at (quote ())))) (if (sym? b) (kl-put k2 at b 1) k2))))
 (define (gv-bound st tab m kn x e) (fills m)
   (if (fn-term? e)
