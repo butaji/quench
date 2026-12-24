@@ -1,9 +1,14 @@
+// Only the printer uses what reads a lowered program and writes an image.
+#![cfg_attr(not(feature = "printer"), allow(dead_code))]
+
 use std::cell::Cell;
 
 use super::image::{Projection, Span};
 use super::mem::{layout, Fault, Mem, W};
 use super::{items, show, write};
-use crate::clif::{code::{self, PAGE}, print};
+use crate::clif::pages::{self, PAGE};
+#[cfg(feature = "printer")]
+use crate::clif::{code, print};
 
 thread_local! {
     static MEM: Cell<*const Mem> = const { Cell::new(std::ptr::null()) };
@@ -159,8 +164,10 @@ const MAGIC: &[u8; 8] = b"QKNATIV4";
 const HEAD: usize = 88;
 
 /// A program in memory: where its functions are.
+#[cfg(feature = "printer")]
 struct Placed { printed: Vec<(String, code::FuncId, Vec<String>)>, linked: code::Linked }
 
+#[cfg(feature = "printer")]
 impl Placed {
     fn addr(&self, name: &str) -> Result<usize, String> {
         self.printed.iter().find(|(n, _, _)| n == name).map(|f| self.linked.addr(f.1)).ok_or_else(|| format!("clif: no {name}"))
@@ -168,8 +175,8 @@ impl Placed {
 }
 
 /// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address and its code into ARENA.
-fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path::PathBuf>, mapped: bool) -> Result<Placed, String> {
-    if cfg!(feature = "run-only") { return Err("this runtime has no printer".into()) }
+#[cfg(feature = "printer")]
+fn place(m: &Mem, low: &Lowered, arena: &mut pages::Arena, keep: Option<std::path::PathBuf>, mapped: bool) -> Result<Placed, String> {
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     let mut seen = std::collections::HashMap::new();
     for (i, &v) in low.data.iter().enumerate() {
@@ -191,13 +198,20 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
 }
 
 /// Prints LOWERED, a program linked to the running image whose table is the next static address, into the running process and returns what it evaluates to.
+#[cfg(feature = "printer")]
 pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     let low = decode(lowered)?;
-    let mut arena = code::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY).map_err(|e| e.to_string())?;
+    let mut arena = pages::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY).map_err(|e| e.to_string())?;
     let placed = place(m, &low, &mut arena, None, false)?;
     CODE_NEXT.set(arena.seal().map_err(|e| e.to_string())?);
     placed.addr("main").map(enter)
 }
+
+/// Without the printer a runtime only runs what is printed already: the one that `quench aot` puts under a program.
+#[cfg(not(feature = "printer"))]
+pub fn emit(_: &Mem, _: W) -> Result<W, String> { Err("this runtime has no printer".into()) }
+#[cfg(not(feature = "printer"))]
+pub fn image(_: &[u8], _: W, _: W) -> Result<(Vec<u8>, String, String), String> { Err("this runtime has no printer".into()) }
 
 /// An image file. Each part starts on a page boundary, so the loader maps it from the file.
 fn file(head: [u64; 10], code: &[u8], made: [(u64, usize); 3]) -> Vec<u8> {
@@ -212,6 +226,7 @@ fn file(head: [u64; 10], code: &[u8], made: [(u64, usize); 3]) -> Vec<u8> {
 }
 
 /// BY lowers SRC, as `lower_for` takes it. WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` or `typed` for a runtime that programs link to, whose image holds what its definitions made, or (IMPORTS CODE STATICS KEY TEXTS) for a program linked to a runtime, whose texts it uses as its own.
+#[cfg(feature = "printer")]
 pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), String> {
     let host = super::name(world) == Some("host");
     let base = if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
@@ -257,15 +272,33 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
         let _ = std::fs::remove_file(&path);
         let Done(start, m, _code) = ready?;
-        // The log of changed old objects is not in the file, so a program's first collection visits everything.
-        m.set_st(super::mem::S_MINORS, W::uint(0));
-        // Nothing runs here, so no root is held: the state still has the top of the deepest call that allocated last.
-        m.set_st(super::mem::S_REGS_TOP, W::uint(m.st(super::mem::S_REGS_LO).payload() + 8));
-        m.set_st(super::mem::S_START, W::uint(m.st(super::mem::S_CURSOR).payload().next_multiple_of(1 << super::mem::LINE_SHIFT)));
-        let made = m.made();
+        let made = at_rest(&m);
         out = file(head(made, start), &code, made);
     }
     Ok((out, map, links))
+}
+
+/// What the program that filled M made, once it has ended: the image's next run starts from it.
+fn at_rest(m: &Mem) -> [(u64, usize); 3] {
+    // The log of changed old objects is not in the file, so a program's first collection visits everything.
+    m.set_st(super::mem::S_MINORS, W::uint(0));
+    // Nothing runs here, so no root is held: the state still has the top of the deepest call that allocated last.
+    m.set_st(super::mem::S_REGS_TOP, W::uint(m.st(super::mem::S_REGS_LO).payload() + 8));
+    m.set_st(super::mem::S_START, W::uint(m.st(super::mem::S_CURSOR).payload().next_multiple_of(1 << super::mem::LINE_SHIFT)));
+    m.made()
+}
+
+/// The runtime IMAGE again, holding what it holds after it ran with ARGS, which gives what its programs start with. Its code and its statics stay in their places, so a program linked to it fits both.
+pub fn again(image: Span, args: Vec<String>) -> Result<Vec<u8>, String> {
+    let was = head(&image)?;
+    let (code_at, _, _) = parts_of(&was, image.len).ok_or("not a native image")?;
+    let code = image.read(code_at as usize, was[2] as usize).map_err(|e| e.to_string())?;
+    let Done(start, m, _code) = run_with(args, move || run_here(image, value))?;
+    let made = at_rest(&m);
+    if made[0].1.next_multiple_of(PAGE) != (was[3] as usize).next_multiple_of(PAGE) { return Err("the runtime made statics where its programs have theirs".into()) }
+    let mut now: [u64; HEAD / 8 - 1] = std::array::from_fn(|i| was[i + 1]);
+    (now[2], now[7], now[8], now[9]) = (made[0].1 as u64, made[1].1 as u64, made[2].1 as u64, start);
+    Ok(file(now, &code, made))
 }
 
 fn bytes_of((at, n): (u64, usize)) -> &'static [u8] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(at as *const u8, n) } } }
@@ -369,12 +402,12 @@ fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>, step: 
         REST.set(Rest::of(span, end));
     }
     CODE_NEXT.set((head[5] + code_len).next_multiple_of(PAGE as u64) as usize);
-    let arena = code::Arena::file(head[5] as usize, &span.file, span.at + code_at, code_len as usize).map_err(|e| e.to_string())?;
+    let arena = pages::Arena::file(head[5] as usize, &span.file, span.at + code_at, code_len as usize).map_err(|e| e.to_string())?;
     if let Some(m) = runtime {
         m.map_made(&span.file, span.at + st_at, [statics_len as usize, head[8] as usize, head[9] as usize])?;
         START.set(head[10]);
     } else {
-        crate::clif::code::map_file(head[6] as usize, &span.file, span.at + st_at, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
+        crate::clif::pages::map_file(head[6] as usize, &span.file, span.at + st_at, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((head[6] + statics_len).next_multiple_of(PAGE as u64));
     }
     unsafe { crate::clif::image::start(arena, SHIMS[..SHIMS.len() - 1].iter().map(|s| s.1 as usize)) }
