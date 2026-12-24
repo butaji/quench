@@ -183,7 +183,7 @@
         (let ((from (ary-index i0 n 0)))
           (if (if (same-word? x) (all-held? o n) #f) (JSInt (word-place (dense-of o) x from n))
               (match (ary-seek o from n 1 #t (fn (k v) (bool (js-seq v x)))) ((SeekHit k v) (JSInt k)) ((SeekMiss) (JSInt -1))))))))
-(define (ap-join o s0) (-> (JSObject JSValue) JSValue) (let* ((n (ary-len o)) (sep (if (%null? s0) "," (to-string s0))))
+(define (ap-join o s0) (-> (JSObject JSValue) JSValue) (let* ((n (ary-len o)) (sep (if (%null? s0) "," (to-string s0))) (_ (if (%lt 0 n) (tsize (%sub n 1) (tlen sep) TEXT-MOST) 0)))
     (JSText (text-all (rev (ary-texts o 0 n item-text (quote ()))) sep))))
 (define (ap-to-locale-string o loc opt) (-> (JSObject JSValue JSValue) JSValue)
   (JSText (join-text "," (rev (ary-texts o 0 (ary-len o) (fn (v) (ary-locale-item v loc opt)) (quote ()))))))

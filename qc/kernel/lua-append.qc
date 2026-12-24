@@ -42,7 +42,7 @@
   (let* ((x (%load env F-EXTRA)) (rs (%load x X-ROPES)) (r (value-in i rs)))
     (if (%null? r) 0 (begin (ropes-put x (ropes-but i rs)) (env-put env i (coll-text (%car r))) 0))))
 (define (coll-text parts) (tsym-tree (rev-onto parts (quote ()))))
-(define (coll-grow parts n q) (-> ((seq sym) int sym) (pair (seq sym) int)) (%cons (%cons q parts) (tsize (+ n (tlen q)) 1 HDR-SIZE-MASK)))
+(define (coll-grow parts n q) (-> ((seq sym) int sym) (pair (seq sym) int)) (%cons (%cons q parts) (tsize (+ n (tlen q)) 1 TEXT-MOST)))
 (define (coll-add env i v da db) (-> (Frame int Value Site Site) int)
   (let* ((x (%load env F-EXTRA)) (rs (%load x X-ROPES)) (r (value-in i rs)))
     (cond ((not (concat-ok? v)) (begin (coll-flush env i) (env-put env i (concat-apply (env-get env i) v da db)) 0))
