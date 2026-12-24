@@ -45,7 +45,7 @@
 (define (join! cx x ps b rest inner go) (-> (PCx sym (seq sym) Expr Expr bool (-> (Expr) int)) int)
   (let ((at (num-at cx CALL-TURN)) (mem (num-at cx MEM-TURN)) (fl (join-flags cx ps b)) (label (label! cx (quote join))) (cps (map (fn (p) (canon-name cx p)) ps)))
     (begin (if (loop-pauses? cx x b) (if (open-frame? (%load cx FRAME)) 0 (frame-by! cx (Let (list (Bind x (Fun ps b))) rest) (quote ()))) 0)
-           (env-put! cx x (EnvJoin label fl (free-p (Fun ps b) (fn (y) (held? cx y))) (open-frame? (%load cx FRAME)) inner (minus (dead-at cx (join-back x)) ps)))
+           (env-put! cx x (EnvJoin label fl (lasts cx (Fun ps b)) (open-frame? (%load cx FRAME)) inner (minus (dead-at cx (join-back x)) ps)))
            (scoped cx (fn () (go rest)))
            (called-since! cx at mem)
            (start! cx label (loop-heads cps fl) 0) (if (calls-itself? x b) (loop-starts! cx x ps b) 0)
