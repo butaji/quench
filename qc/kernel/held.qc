@@ -48,7 +48,7 @@
 (define (held-both xs ys) (let ((m (name-set (map (fn (w) (cadddr w)) ys)))) (keep (fn (w) (hm-get m (cadddr w))) xs)))
 (define (held-let st x e b)
   (let* ((re (held-in st e)) (l (load-in (%car re))) (s1 (%cdr re))
-         (s2 (if (pair? l) (let ((bl (cadr l))) (if (sym? bl) (hold s1 (%car s1) bl (slot-key (caddr l)) x) s1)) s1))
+         (s2 (if (pair? l) (let ((bl (cadr l))) (if (sym? bl) (hold s1 (%car s1) bl (caddr l) x) s1)) s1))
          (rb (held-in s2 b)) (sb (%cdr rb)))
     (%cons `(let ((,x ,(%car re))) ,(%car rb)) (%cons (keep (fn (w) (if (%eq? (%car w) x) 0 (not (%eq? (caddr w) x)))) (%car sb)) (%cdr sb)))))
 (define (held-op st t)
