@@ -90,7 +90,7 @@
   (if (if (pair? ls) (pair? us) #f) (%cons (%cons (%car ls) (%car us)) (crossed (%cdr ls) (%cdr us) more)) more))
 (define (met-union! st l u parts more) (-> (State Type Type (seq Type) Pairs) Pairs)
   (match l
-    ((Cell _ h t) (let ((cells (keep cell? parts))) (if (if (pair? cells) (pair? (%cdr cells)) #f) (%cons (%cons h (Headed (fresh) u t)) more) (one-part! st l u cells (open-part? parts 8) more))))
+    ((Cell i h t) (let ((cells (keep cell? parts))) (cond ((any? (fn (p) (%eq (id-of p) i)) cells) more) ((if (pair? cells) (pair? (%cdr cells)) #f) (%cons (%cons h (Headed (fresh) u t)) more)) (else (one-part! st l u cells (open-part? parts 8) more)))))
     ((But _ _) (fits! (any? (fn (p) (match p ((But _ ms) (fits-but? l ms)) (else (open-of? p 4)))) parts) st l u more))
     ((Const _ v) (fits! (any? (fn (p) (takes-lit? p v)) parts) st l u more))
     ((Below _ _ _) (fits! (any? (fn (p) (fits-below? l p)) parts) st l u more))
