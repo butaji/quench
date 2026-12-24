@@ -41,7 +41,9 @@
   (case op
     ((iadd isub imul sdiv srem band bor bxor ishl ushr sshr fadd fsub fmul fdiv) (let* ((x (bd-val! d (kid a 0))) (y (bd-val! d (kid a 1)))) (bd-form! d op x y 0)))
     ((bitcast) (let ((x (bd-val! d (kid a 1)))) (bd-form! d (if (%eq? (kid a 0) (quote f64)) (quote tof) (quote toi)) x (no-for d) 0)))
-    ((uextend fcvt_from_sint fcvt_to_sint_sat fdemote fpromote) (let ((x (bd-val! d (kid a 1)))) (bd-form! d op x (no-for d) 0)))
+    ((ireduce) (let ((x (bd-val! d (kid a 1)))) (bd-low! d x)))
+    ((uextend) (let ((x (bd-val! d (kid a 1)))) (if (op-is? x (quote band)) (bd-low! d x) (bd-form! d op x (no-for d) 0))))
+    ((fcvt_from_sint fcvt_to_sint_sat fdemote fpromote) (let ((x (bd-val! d (kid a 1)))) (bd-form! d op x (no-for d) 0)))
     ((iconst) (bd-form! d (quote const) (no-for d) (no-for d) (if (%eq? (kid a 0) (quote i32)) (%and (nt (kid a 1)) 4294967295) (nt (kid a 1)))))
     ((f64const) (let ((x (kid a 0))) (bd-float! d (bd-form! d (quote const) (no-for d) (no-for d) (if (%eq? (%kind x) (quote float)) (%fbits x) (nt x))))))
     ((ineg floor sqrt) (let ((x (bd-val! d (kid a 0)))) (bd-form! d op x (no-for d) 0)))
@@ -55,6 +57,7 @@
     ((call) (let* ((xs (bd-vals! d (kids-from a 2))) (v (bd-callee! d op (kid a 1)))) (bd-given! d (bd-call! d v (sig-way (kid a 0)) xs) (kid a 0))))
     ((call_indirect) (let* ((f (bd-val! d (kid a 1))) (xs (bd-vals! d (kids-from a 2)))) (bd-given! d (bd-call! d (bd-form! d op f (no-for d) 0) (sig-way (kid a 0)) xs) (kid a 0))))
     (else (fail (list (quote no-machine-op) op)))))
+(define (bd-low! d x) (-> (Build Ins) Ins) (changes d) (let ((k (bd-const! d 4294967295))) (bd-form! d (quote band) x k 0)))
 (define (bd-callee! d op name) (-> (Build sym data) Ins) (changes d) (let ((v (bd-form! d op (no-for d) (no-for d) 0))) (begin (%store v I-NAME (nm name)) v)))
 (define (bd-act! d op a) (-> (Build sym Ins) Ins) (changes d) (bd-out! d (bd-form! d op a (no-for d) 0)))
 (define (bd-stmt! d i) (-> (Build data) int) (changes d)
