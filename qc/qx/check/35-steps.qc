@@ -15,6 +15,7 @@
            (bad (keep (fn (l) (has-text? "not confirmed: " l)) lines))
            (issues (app bad missed))
            (result (cond ((not (ran? r)) (outcome r)) ((%null? issues) #t)
+                         ((not (prefix? (bytes "(mix-error unverified-cleanup ") (bytes (out-of r)))) "unverified residual escaped")
                          (else (cat (list (len issues) " steps, first " (%car issues)))))))
       (StepEvidence (Law (%symcat (quote "mix-steps ") name) result)
                     (map (fn (why) (cat (list name " " why))) missed))))))
