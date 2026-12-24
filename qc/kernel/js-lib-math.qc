@@ -35,7 +35,7 @@
 
 (define (math-multi-rows)
   (list (bi2 "atan2" 2 this-any arg-flt arg-flt (fn (t y x) (math-num (m-atan2 y x))))
-        (bi2 "pow" 2 this-any arg-flt arg-flt (fn (t x y) (math-num (math-pow x y))))
+        (bi2 "pow" 2 this-any arg-num arg-num (fn (t x y) (js-pow-num x y)))
         (known-row "imul" 2 KNOWN-MATH)
         (bi1 "clz32" 1 this-any arg-uint32 (fn (t n) (- UINT32-BITS (int-bits n))))
         (known-row "max" 2 KNOWN-MATH)
@@ -51,13 +51,6 @@
   (if (fneg0? x) x
       (let* ((f (ffloor x)) (r (if (%flt (%fsub x f) 0.5) f (%fadd f 1.0))))
         (if (if (%feq r 0.0) (%flt x 0.0) #f) FNEG0 r))))
-(define (math-pow x y)
-  (cond ((fnan? y) NOTNUM)
-        ((%feq y 0.0) 1.0)
-        ((fnan? x) NOTNUM)
-        ((if (%feq (fabs x) 1.0) (finf? y) #f) NOTNUM)
-        ((finf? y) (if (%flt 1.0 (fabs x)) (if (%flt y 0.0) 0.0 y) (if (%flt y 0.0) POSINF 0.0)))
-        (else (m-pow x y))))
 (define (math-best step better init xs) (-> ((-> (float float) float) (-> (int int) Truth) float (seq JSValue)) (or int float))
   (if (if (%null? xs) #f (int? (%car xs))) (math-best-int step better (%car xs) (%cdr xs)) (math-num (fold-left step init (arg-rest-flt xs)))))
 (define (math-best-int step better m xs) (-> ((-> (float float) float) (-> (int int) Truth) int (seq JSValue)) (or int float))
