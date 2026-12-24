@@ -14,7 +14,7 @@
         (let ((o (cadr s)) (v (cadddr s)))
           (cond ((not (if (sym? o) (once-marked? (%cdr (%cdr (%cdr (%cdr s))))) #f)) (once-body m x e b))
                 ((atom? v) (once-body (names-put m (once-key o (caddr s)) v) x e b))
-                (else (let ((n (%symcat x "~"))) `(let ((,n ,v)) ,(once-body (names-put m (once-key o (caddr s)) n) x `(,(%car s) ,o ,(caddr s) ,n (quote ,ONCE)) b))))))
+                (else (let ((n (born (%symcat x "~") v))) `(let ((,n ,v)) ,(once-body (names-put m (once-key o (caddr s)) n) x `(,(%car s) ,o ,(caddr s) ,n (quote ,ONCE)) b))))))
         (once-body m x e b))))
 (define (once-body m x e b) `(let ((,x ,e)) ,(once-words m b)))
 (define (hold st ws b i v) (let ((n (%add 1 (%cdr st)))) (%cons (%cons (list b i v n) ws) n)))

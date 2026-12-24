@@ -454,11 +454,11 @@
       (type-named
        (fn (t x)
          (if (pair? x)
-             (if (%eq? (hd x) (quote ->)) (types-named t (%cons (nth x 2) (nth x 1))) (if (names-none? (hd x)) 0 (types-named t (if (%eq? (hd x) (quote times)) (tl (tl x)) (tl x)))))
+             (if (%eq? (hd x) (quote ->)) (types-named t (%cons (nth x 2) (nth x 1))) (if (names-none? (hd x)) 0 (types-named t (if (if (%eq? (hd x) (quote times)) 1 (%eq? (hd x) (quote sealed))) (tl (tl x)) (tl x)))))
              (if (lookup kind-table x) 0 (if (lookup t x) 0 (if (if (%eq? x (quote any)) 1 (%eq? x (quote data))) 0 (refused (quote unknown-type) x)))))))
       (kind-rows (quote ((int int) (float float) (sym sym) (nil "nil") ("nil" "nil") (fn fn) (list list) (block ptr) (str sym) (bool bool))))
       (kind-table (hashed kind-rows))
-      (form-kinds (hashed (quote ((seq "nil") (below int) (span int) (-> fn) (pair list) (code list) (block ptr) (lits sym) (quote "nil") (class ptr)))))
+      (form-kinds (hashed (quote ((seq "nil") (below int) (span int) (-> fn) (pair list) (code list) (sealed list) (block ptr) (lits sym) (quote "nil") (class ptr)))))
       (kinds-named
        (fn (t x en acc)
          (if en

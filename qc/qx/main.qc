@@ -550,7 +550,7 @@
 (define (layout-fns) (map (fn (b) (list (kid b 0) (list (quote fn) (quote ()) (kid b 1)))) (forms-in "qc/kernel/layout.qc")))
 (define (with-heap term)
   (list (quote let) (app (forms-in "qc/kernel/layout.qc") (forms-in "qc/kernel/shape.qc")) (list (quote let) (forms-in "qc/kernel/heap.qc") term)))
-(define (as-made t) (-> (data) data) (cond ((not (pair? t)) t) ((head-is? t (quote code)) (as-made (kid t 1))) (else (%cons (as-made (%car t)) (as-made (%cdr t))))))
+(define (as-made t) (-> (data) data) (cond ((not (pair? t)) t) ((head-is? t (quote code)) (as-made (kid t 1))) ((head-is? t (quote sealed)) (as-made (kid t 2))) (else (%cons (as-made (%car t)) (as-made (%cdr t))))))
 (define (p1-jones step lang file args)
   (let* ((qc? (%eq? lang (quote qc)))
          (parts (if qc? (%cons (file-term! lang #f file args) (quote ())) (p1-parts file args)))

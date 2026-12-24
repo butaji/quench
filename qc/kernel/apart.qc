@@ -28,5 +28,5 @@
 (define (ap-free? here e) (%null? (unit-refs e (name-set here) (quote ()))))
 (define (ap-arm st here a)
   (if (if (atom? a) #t (one-step? a)) (%cons (quote ()) a)
-      (let* ((r (ap-body st here a)) (j (fresh st (quote j))) (used (name-set (unit-refs (%cdr r) (name-set here) (quote ())))) (ps (keep (fn (x) (counted-in? used x)) here)))
-        (%cons (app (%car r) (list (list j `(fn ,ps ,(%cdr r))))) (call-of j ps)))))
+      (let* ((r (ap-body st here a)) (used (name-set (unit-refs (%cdr r) (name-set here) (quote ())))) (ps (keep (fn (x) (counted-in? used x)) here)) (arm `(fn ,ps ,(%cdr r))) (j (fresh st (quote j) arm)))
+        (%cons (app (%car r) (list (list j arm))) (call-of j ps)))))

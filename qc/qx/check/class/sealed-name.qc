@@ -1,0 +1,7 @@
+(data (Fact bare) (IsFact (any (sealed fact (pair sym (pair int nil))))))
+(data (Name bare) (IsName (any (sealed born sym))))
+(define (fact kind n) (-> (sym int) Fact) (list kind n))
+(define (born kind) (-> (sym) Name) (%symcat (quote v) kind))
+(define (kind-in f) (-> (Fact) sym) (%car f))
+(define (bound x n) (-> (Name int) Fact) (fact x n))
+(kind-in (bound (quote v1) 1))
