@@ -225,6 +225,7 @@
     ((c-alike) (check-laws (c-laws)))
     ((c-seeds) (c-seeds-main ws))
     ((c-layers) (c-layers-main ws))
+    ((c-parts) (c-parts-main ws))
     ((vm) (vm-main ws))
     ((shape-form) (each check-shape ws))
     (else (let ((gs (residual-groups-for w))) (if (%null? gs) (main) (check-laws (residual-laws gs)))))))

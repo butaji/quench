@@ -29,7 +29,28 @@ static void told(void) { if (getenv("WORK")) printf("%lld %lld %lld\n", work, lo
 #define LEAST(a, b) least(a, b)
 #define SIZE(a) size(a)
 static void show_real(double x) { if (x != x) puts("nan"); else printf("%.17g\n", x); told(); }
+#ifdef WHOLE
+typedef int64_t NUM;
+static void show(NUM x) { printf("%lld\n", (long long)x); told(); }
+#define MOD(a, b) (W, (a) % (b))
+#define DIV(a, b) (W, (a) / (b))
+#define BAND(a, b) (W, (a) & (b))
+#define BOR(a, b) (W, (a) | (b))
+#define XOR(a, b) (W, (a) ^ (b))
+#define SHL(a, b) (W, (a) << (b))
+#define SHR(a, b) (W, (a) >> (b))
+#define PICK(t, a, b) (W, (t) ? (a) : (b))
+#define REAL(a) (W, (double)(a))
 #ifdef LUA
+typedef int64_t NUMBER;
+#define REM MOD
+#define HALF(a) DIV(a, 2)
+#else
+typedef double NUMBER;
+#define REM(a, b) (W, fmod(a, b))
+#define HALF(a) FDIV(a, 2.0)
+#endif
+#elif defined LUA
 typedef int64_t NUM;
 static void say(const char *t, NUM x, const char *u) { printf("%s%lld%s", t, (long long)x, u); }
 static NUM most(NUM a, NUM b) { W; W; return a < b ? b : a; }
