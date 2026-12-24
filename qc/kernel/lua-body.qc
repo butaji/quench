@@ -34,7 +34,6 @@
           ((Return es _) (return-now (exprs-in es) sc))
           ((Jump _ _ _) (body-code (%cdr ss) post))
           ((If ps) (if (has-return? ps) (arms-code ps sc (body-code (%cdr ss) post)) (then-code (cs-if ps sc) (body-code (%cdr ss) post))))
-          ((Assign ts es before line) (cs-assign (match ts ((Targets xs) xs)) (exprs-in es) before line sc (body-code (%cdr ss) post)))
           (else (then-code (cstmt s sc post) (body-code (%cdr ss) post)))))))
 (define (then-code run rest) (-> (Act LastAct) LastAct) (fn (env) (begin (run env) (rest env))))
 (define (arms-code ps sc rest) (-> ((seq Part) Scope LastAct) LastAct)
