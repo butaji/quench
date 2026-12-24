@@ -91,7 +91,7 @@ const alive = () => loop.later.length || loop.closing.length || (loop.due && loo
 N.run = () => {
   while (alive()) {
     N.tick();
-    if (loop.due && at >= loop.due) { loop.due = 0; const next = N.enter(N.onTimers, at); if (next) { loop.timerRef = next > 0; loop.due = Math.max(1, Math.abs(next)); } }
+    if (loop.due && at >= loop.due) { loop.due = 0; N.enter(() => { const next = N.onTimers(at); if (next) { loop.timerRef = next > 0; loop.due = Math.max(1, Math.abs(next)); } }); } // set before the drain, whose jobs may ask for an earlier one
     for (const f of loop.later.splice(0)) N.enter(f);
     const ws = [...loop.fds.values()], idle = !loop.later.length && !loop.closing.length && !N.immediateInfo[0];
     const wait = !idle || !alive() ? 0 : loop.due ? Math.max(0, loop.due - Math.floor(N.now() - N.t0)) : -1;

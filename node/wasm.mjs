@@ -579,7 +579,7 @@ const hostFn = (fn, ft) => {
 const exportFn = (R, j, ft) => {
   const x = (...a) => R.f[j](...ft.p.map((t, i) => CV[t](a[i])));
   SIG.set(x, ft.k);
-  return x;
+  return Object.defineProperties(x, { length: { value: ft.p.length, configurable: true }, name: { value: String(j), configurable: true } });
 };
 function link(M, imp) {
   const R = { f: [], x: [], g: [], tb: [], m: null, dd: M.data.map(d => d.bytes), ed: [] };
