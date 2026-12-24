@@ -577,6 +577,7 @@
       ((roots) (begin (roots-of (main-recipe (%sys-text lang)) (quote typed)) (if (units? lang) (match (link-plan (unit-source lang as-it-is as-it-is) (image-links (main-image (%sys-text lang)))) ((LinkPlan term world) (roots-of term world))) 0)))
       ((units) (say (list (unit-compiler-image lang))))
       ((at-once) (say (list (unit-compiler-image lang) "\n" (at-once-image lang) "\n" (tight-image lang))))
+      ((uncollected) (say (list (unit-compiler-image lang) "\n" (uncollected-image lang "" (AT-ONCE lang)) "\n" (uncollected-image lang "-no-jit" (RUN-PACED lang (quoted (quote ())))))))
       ((warmed) (say (list (unit-compiler-image lang) "\n" (asked-units-image lang) "\n" (warmed-image lang))))
       ((lowered) (say (list (lowered-image (%sys-text lang)))))
       ((native) (say (list (native-image lang pre file args))))
