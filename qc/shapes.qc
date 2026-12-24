@@ -205,7 +205,7 @@
  (gives entry lament) (takes pd-bts ints _) (takes env-of sxb inputs _ entry-ids _) (type given (pair any (or nil (pair (lits syntax) nil)))) (type givenrow (pair any given)) (type division (seq givenrow))
  (type rdef (pair sym (pair names (pair rterm any)))) (type rdefs (seq rdef)) (type defsmain (pair rdefs rterm)) (gives finish (pair rterm rnames)) (gives spec-named (pair rterm rnames))
  (takes spec-owned int (-> (sxb rterm rterm) (seq sym)) (seq (pair sym (pair int nil))) (-> (sxb) (pair rterm rnames))) (gives typed-again rterm) (gives held-again rterm)
- (takes told-again sxb rterm rterm int) (takes typed-part sxb rterm rterm int) (gives typed-part rterm) (takes same-or rterm rterm) (gives same-or rterm) (type topfns (pair allfns rterm))
+ (takes told-again sxb rterm rterm int) (takes typed-part sxb rterm rterm int) (gives typed-part rterm) (takes same-or sxb rterm rterm) (gives same-or rterm) (type topfns (pair allfns rterm))
  (takes top-fns rterm allfns) (gives top-fns topfns) (takes pt-table allfns) (gives pt-table nbvals) (takes pt-joined rterm allfns allfns rterm) (gives pt-joined rterm)
  (takes pt-put rterm nbvals nbvals rterm) (gives pt-put rterm) (takes pt-now rbind nbvals nbvals) (gives pt-now rterm) (takes pt-same? nbvals (pair sym (pair rlam nil))) (takes pt-refs allfns)
  (gives pt-refs rterm) (takes pt-made allfns rterm allfns) (gives pt-made allfns) (takes pt-cell rterm) (takes pt-one (pair sym (pair rlam nil)) rterm allfns) (gives pt-one allfns)
