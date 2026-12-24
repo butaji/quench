@@ -39,6 +39,8 @@
     ((block) (let ((fs (terms! st (concat-map repeated (fixed-in (%cdr t)))))) (let ((more (map (fn (f) (type-of-term! st (kid f 1))) (rests-in (%cdr t))))) (keep-type! st k (Record (fresh) (quote block) (quote ()) fs more)))))
     ((->) (let ((ps (map (fn (p) (Viewed (fresh) p)) (terms! st (kid t 1))))) (let ((r (type-of-term! st (kid t 2)))) (keep-type! st k (Arrow (fresh) ps r (if (%null? (kids-from t 3)) (raised! st) (type-of-term! st (kid t 3))))))))
     ((new) (type-of-term! st (kid t 1)))
+    ((after) (keep-type! st k (union! st (quote part) (concat-map (fn (p) (match p ((Cell _ a b) (if (admits? a (kid t 1)) (list1 b) (quote ()))) (else (quote ())))) (flat (list1 (type-of-term! st (kid t 2))))))))
+    ((ahead) (keep-type! st k (union! st (quote part) (concat-map (fn (p) (match p ((Cell _ a _) (list1 a)) (else (quote ())))) (flat (list1 (type-of-term! st (kid t 1))))))))
     ((class) (let ((c (class-at st (kid t 1)))) (if (pair? c) (%car c) (unknown-type! st k))))
     (else (if (%eq? (%car t) (quote quote)) (kinds! st 64) (unknown-type! st k)))))
 (define (terms! st ts) (-> (State Term) (seq Type)) (if (pair? ts) (let ((a (type-of-term! st (%car ts)))) (%cons a (terms! st (%cdr ts)))) (quote ())))
@@ -125,3 +127,4 @@
   (each (fn (r) (if (%eq? (kid r 0) (quote stored)) (each (fn (n) (each (fn (p) (begin (keep-type STATICS (%sub 0 (id-of p)) p) 0)) (match (named-type! st n) ((Union _ _ ps) (all-of ps)) (else (quote ()))))) (term-names (kids-from r 1))) 0)) rows))
 (define (static-made! st t) (-> (State Type) int)
   (begin (keep-type STATICS (id-of t) t) (match t ((Union _ _ ps) (each (fn (p) (match p ((Cell _ _ _) (begin (keep-type STATICS (id-of p) p) 0)) ((Record _ _ _ _ _) (begin (keep-type STATICS (id-of p) p) 0)) (else 0))) (all-of ps))) (else 0))))
+(define (admits? a tag) (-> (Type Term) truth) (if (%eq? tag "") #t (any? (fn (p) (match p ((Const _ v) (%eq? v tag)) (else #t))) (flat (list1 a)))))
