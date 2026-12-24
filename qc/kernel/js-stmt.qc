@@ -192,7 +192,7 @@
     (cond (async (fn (env) (for-of-loop (get-async-iterator (it (env-in room env))) bind b env room labels #t use)))
           (use (fn (env) (for-of-loop (get-iterator (it (env-in room env))) bind b env room labels #f use)))
           (else (fn (env) (let ((v (it (env-in room env))))
-                  (if (arr-held? v) (arr-of-loop v bind b env room labels) (for-of-loop (iterator-of v miss) bind b env room labels #f #f))))))))
+                  (if (arr-held? v) (arr-of-loop v bind b env room labels) (for-of-loop (named-iterator v miss) bind b env room labels #f #f))))))))
 (define (arr-of-loop a bind b env room labels) (-> (JSObject (-> (Env JSValue) any) (-> (Env) Completion) Env Room (seq sym)) Completion)
   (let ((at (slot-empty)))
     (match (try-stmt (fn (e) (arr-of-steps a 0 bind b e room labels at)) env)

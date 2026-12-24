@@ -56,7 +56,7 @@
   (if (arr-held? v) (iter-record (array-iterator v (quote values)) (arr-next (%load (cur-realm) (R-ITERS))))
       (iterator-by v (iter-method v))))
 (define (iter-method v) (-> (JSValue) JSValue) (if (nullish? v) (quote ()) (js-get-at ITER-SITE v SYM-ITER)))
-(define (iterator-of v miss) (-> (JSValue (-> () never)) IterRec) (let ((m (iter-method v))) (if (callable? m) (iterator-by v m) (miss))))
+(define (named-iterator v miss) (-> (JSValue (-> () never)) IterRec) (let ((m (iter-method v))) (if (callable? m) (iterator-by v m) (miss))))
 (define (iterator-by v m) (-> (JSValue JSValue) IterRec)
   (if (callable? m)
       (let ((it (js-call m v (quote ()))))
