@@ -168,7 +168,7 @@
  (takes first-cell lterms) (gives new-home ints) (takes ann-op _ opnode) (takes ann-call _ callnode int) (takes ae-blk fxb opnode int) (takes ae-cell fxb opnode int int) (gives ann-op aterm)
  (gives ann-call aterm) (gives ann-var aterm) (gives ann-field aterm) (gives ann-fields aterms)
  (type binding-mode (lits 0 1 2)) (type whole-mode (lits 0 1 2 4 5 6)) (type result-mode (lits 0 1))
- (type lament (pair int (pair ints (pair aterm (pair ints (pair (seq binding-mode) (pair nameval (pair whole-mode (pair int (pair result-mode nil)))))))))) (type abind (pair int (pair aterm nil))) (type abinds (seq abind))
+ (type entry-name (or sym (lits 0))) (type lament (pair int (pair ints (pair aterm (pair ints (pair (seq binding-mode) (pair entry-name (pair whole-mode (pair int (pair result-mode nil)))))))))) (type abind (pair int (pair aterm nil))) (type abinds (seq abind))
  (type inputs (seq (pair int (pair (or sym int) (pair int nil))))) (type annp (pair aterm (pair trie (pair inputs (pair int (pair pins (pair knowns (pair (seq (pair sym (pair int nil))) nil))))))))
  (takes spec annp division) (takes ann-kinds annp) (gives ann-kinds (seq (pair sym (pair int nil)))) (takes run-unit fxb int lterm) (takes grow-stops fxb int lterm) (takes decide fxb int) (takes drop-idle fxb lterm) (takes fixpoint fxb lterm)
  (gives analysis annp) (type pins (seq (pair data (pair sym nil)))) (takes pin-key data) (takes pin-data data) (gives pins-in pins) (takes pins-in data) (takes pin? data) (takes made-by (seq (pair sym (pair data nil))) data) (gives made-by data)
