@@ -67,7 +67,7 @@
                            (if (%eq external 0) (quote ()) (known-names lams)) (quote ())))))))))
 (define (unit-name fx u) (if (%eq u 0) (quote root) (let ((n (%load (%load fx NAMEOF) u))) (if (%eq? (%kind n) (quote sym)) n u))))
 (define (mix term division) (spec-with unwatched (bta term (heads division)) division))
-(define (spec-reversed ann division) (lined (spec-owned (cadddr ann) unwatched (ann-kinds ann) (fn (st) (spec-rounds st (proven-ann ann) division 1)))))
+(define (spec-reversed ann division) (lined (spec-owned (cadddr ann) unwatched (ann-kinds ann) (fn (st) (spec-rounds st ann division 1)))))
 (define (mix-extern term division) (spec-with unwatched (bta-extern term (heads division)) division))
 (define (given-tail row) (-> (data) (pair data (or nil (pair (lits syntax) nil))))
   (cond ((not (pair? row)) (fail (quote missing-input-value)))
