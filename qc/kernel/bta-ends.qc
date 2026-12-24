@@ -180,7 +180,7 @@
                      ((pair? (hm-get seen (%car todo))) (go (%cdr todo)))
                      (else (let ((x (%car todo)))
                              (begin (hm-put seen x 1)
-                                    (go (fold (fn (e acc) (if (%eq? (%car e) x) (%cons (%cdr e) acc) acc)) (%cdr todo) (hm-bucket users (hash-slot users x)))))))))))
+                                    (go (fold (fn (e acc) (if (%eq? (%car e) x) (%cons (%cdr e) acc) acc)) (%cdr todo) (rows-at users (hash-slot users x)))))))))))
     (go roots)))
 (define (none-of? allocs e) (%null? (mentions allocs e (quote ()))))
 (define (fixed-init? allocs v) (if (pair? v) (if (%eq? (%car v) (quote fn)) 1 (if (%eq? (%car v) (quote quote)) 1 (none-of? allocs v))) (none-of? allocs v)))
