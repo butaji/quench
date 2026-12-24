@@ -40,7 +40,6 @@
 (define (IN) (quote (%car (%cdr (%car (%sys-parse (%symcat "(quote " (%symcat (%sys-read (%car (%cdr (%sys-args)))) ")"))))))))
 (define (say-term t) (list (quote begin) (list (quote %sys-out) 1 (list (quote %sys-show) t)) (quote (%exit 0))))
 (define (native-job f) (job (quote native) (quote qc) f (quote ())))
-(define (native-term name t) (let ((f (tmp name))) (begin (%sys-write f (%sys-show t)) (native-job f))))
 (define (image-of o)
   (let ((path (text (line (bytes o)))))
     (if (ends? (quote .img) path) path
