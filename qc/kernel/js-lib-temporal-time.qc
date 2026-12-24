@@ -1,5 +1,5 @@
-(define TT-COLON (%symbytes (quote (58))))
-(define TT-DOT (%symbytes (quote (46))))
+(define TT-COLON ":")
+(define TT-DOT ".")
 (define (install-plain-time r T) (-> (Realm JSObject) JSObject)
   (let* ((P (%load r (R-TTP)))
          (D (ctor T (quote PlainTime) 0 P (fn (this args nt) (tt-construct args nt)))))

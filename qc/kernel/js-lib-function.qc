@@ -10,14 +10,14 @@
       (let ((thrower (make-throw-type-error r)))
         (begin (def-accessor fp (quote caller) thrower thrower 4)
                (def-accessor fp (quote arguments) thrower thrower 4)))
-      (def-data fp SYM-HASINST (native-in r "[Symbol.hasInstance]" 1 (run1 this-any arg-any (fn (t v) (bool (if (callable? t) (ordinary-has-instance t v) #f))))) 0)
+      (def-data fp SYM-HASINST (native-fn-in r "[Symbol.hasInstance]" 1 (run1 this-any arg-any (fn (t v) (bool (if (callable? t) (ordinary-has-instance t v) #f))))) 0)
       (let ((f (js-get fp SYM-HASINST))) (if (obj? f) (realm-hasinst! r f) 0))
       F)))
 
 (define (function-proto-rows)
-  (list (bi2 "call" 1 this-any arg-any arg-rest (fn (t this-arg xs) (js-call t this-arg xs)))
+  (list (br2 "call" 1 this-any arg-any (fn (t this-arg xs) (js-call t this-arg xs)))
         (bi2 "apply" 2 this-any arg-any arg-any (fn (t this-arg arr) (js-call t this-arg (array-like-list arr))))
-        (bi2 "bind" 1 this-any arg-any arg-rest (fn (t this-arg xs) (if (obj? t) (bind-fn t this-arg xs) (throw-type (quote not-callable)))))
+        (br2 "bind" 1 this-any arg-any (fn (t this-arg xs) (if (obj? t) (bind-fn t this-arg xs) (throw-type (quote not-callable)))))
         (bi0 "toString" 0 this-any (fn (t) (if (callable? t) (fn-source t) (throw-type (quote not-callable)))))))
 
 (define (fn-source f) (let ((e (find f SRC-KEY))) (if (%null? e) (native-source f) (%load e 1))))
@@ -55,7 +55,7 @@
         (begin (%store self 0 b) (def-data b BOUND-TARGET f 0) (set-proto b (get-proto f))
                (let ((l (if (has-own? f (quote length)) (js-get f (quote length)) 0)))
                  (def-data b (quote length) (bound-length l (len args)) 4))
-               (let ((n (js-get f (quote name)))) (def-data b (quote name) (%symcat (%symbytes (quote (98 111 117 110 100 32))) (if (str? n) (flat n) EMPTY)) 4))
+               (let ((n (js-get f (quote name)))) (def-data b (quote name) (%symcat "bound " (if (str? n) (flat n) EMPTY)) 4))
                b))))
 (define (bound-length l n)
   (if (not (num? l)) 0

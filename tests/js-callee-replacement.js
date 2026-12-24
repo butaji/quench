@@ -41,4 +41,19 @@ Object.defineProperty(obj, "empty", { get: undefined, set: undefined });
 if (obj.empty !== undefined || Reflect.set(obj, "empty", 1))
   throw new Error("missing accessor");
 expectTypeError(() => Object.defineProperty(obj, "bad", { get: 42 }));
+// One method call site sees a primitive, a plain object, and callable proxies.
+function send(receiver) { return receiver.method(1, 2, 3, 4); }
+const receiver = { method: 1 };
+expectTypeError(() => send(receiver));
+receiver.method = {};
+expectTypeError(() => send(receiver));
+receiver.method = new Proxy(original, {
+  apply(fn, self, args) {
+    if (self !== receiver || args.join() !== "1,2,3,4") throw Error("proxy call");
+    return fn(args[3]);
+  }
+});
+if (send(receiver) !== 5) throw Error("method proxy");
+receiver.method = original;
+if (send(receiver) !== 2) throw Error("method restore");
 console.log("callee replacement passed");

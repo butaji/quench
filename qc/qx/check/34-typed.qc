@@ -138,7 +138,7 @@
 (define (typed-run-laws img)
   (let* ((rs (typed-runs))
          (jobs (map (fn (r) (match r ((TRun name _ _ ev prog)
-                   (on-image img (%symcat (quote typed-) name) (list (quote mix) ev (list (list (quote prog) prog))))))) rs))
+                   (on-image img (%symcat (quote typed-) name) (list (quote mix) ev (program-in prog)))))) rs))
          (outs (run-all jobs)))
     (if (if (= (len rs) (len outs)) (all? (fn (r) (if (ran? r) (< 0 (%byte-len (out-of r))) #f)) outs) #f)
         (let ((rows (map (fn (p) (match (%car p) ((TRun name code sample _ _) (TRow name code sample (out-of (%cdr p)))))) (zip rs outs))))

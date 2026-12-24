@@ -49,4 +49,18 @@ local function returns_from_repeat()
 end
 expect(returns_from_repeat(), 2, "repeat return")
 
+-- Check exits in both the polling chunk and the final chunk.
+local function stride(limit, stop)
+    local count = 0
+    for index = 8193, limit, -2 do
+        count = count + 1
+        if index == stop then break end
+    end
+    return count
+end
+expect(stride(3), 4096, "exact chunk")
+expect(stride(1), 4097, "final chunk")
+expect(stride(1, 5), 4095, "break before poll")
+expect(stride(-1, 1), 4097, "break after poll")
+
 print("loop completion ok")

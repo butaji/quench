@@ -20,7 +20,7 @@
          (inst-getter P (quote epochNanoseconds) (fn (t) (sb->big (inst-ns t))))
          P))
 (define (inst-getter o name f)
-  (def-accessor o name (native (%symcat "get " name) 0 (run0 this-any f)) (quote ()) 4))
+  (def-accessor o name (native-fn (%symcat "get " name) 0 (run0 this-any f)) (quote ()) 4))
 (define (inst-static-rows r)
   (list (bi1 "from" 1 this-any arg-any (fn (t v) (inst-object r (inst-arg v))))
         (bi1 "fromEpochMilliseconds" 1 this-any arg-any (fn (t v) (inst-object r (inst-from-ms v))))
@@ -74,7 +74,6 @@
   (if (mag-zero? (big-limbs v)) acc
       (inst-big-limbs (big-div v (jbig-of-int INST-LIMB28))
                       (%cons (mag-int (big-limbs (big-rem v (jbig-of-int INST-LIMB28)))) acc))))
-(define (pad2 n) (-> (int) sym) (%symbytes (digits-codes n 2 (quote ()))))
 (define (inst-parse s)
   (match (iso-parse s)
     ((Iso shape ymd time offset _ _)

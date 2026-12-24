@@ -12,8 +12,9 @@
 (define (job tier kind file args) (-> (sym sym sym (seq (or sym int))) (seq (or sym int)))
   (case tier
     ((bin) (app (list (BIN) file) args))
-    ((run) (if (%eq? kind (quote lua)) (app (tested-run kind) (%cons file args)) (app (list (qx) (quote show) (quote value)) (%cons (if (%eq? kind (quote laws)) (with-lib file) file) args))))
+    ((run) (if (program? kind) (app (tested-run kind) (%cons file args)) (app (list (qx) (quote show) (quote value)) (%cons (if (%eq? kind (quote laws)) (with-lib file) file) args))))
     (else (app (list (qx) (quote show) tier file) args))))
+(define (program? lang) (mem? lang (quote (lua wasm))))
 (define (with-lib f) (let ((t (tmp (base-name f)))) (begin (%sys-write t (cat (map (fn (l) (text-or-empty (%sys-read l))) (app (LIB) (list f))))) t)))
 (define (outcome r)
   (match r
@@ -43,13 +44,16 @@
 (define (cells-of row)
   (match row
     ((Corpus name _ _ _ _ tiers _ _ _)
-     (map (fn (tier) (Cell name tier (map (fn (f) (Case f (want-of row f) (job-in row tier f))) (files row))))
+     (map (fn (tier) (let ((run (if (tested? row tier) (tested-run (lang-of-row row)) (quote ())))) (Cell name tier (map (fn (f) (Case f (want-of row f) (job-in row tier f run))) (files row)))))
           (keep (fn (tier) (picked? name tier)) tiers)))))
-(define (job-in row tier f)
+(define (job-in row tier f run)
   (match row
     ((Corpus _ dir lang _ _ _ args chunk _)
-     (if (%null? chunk) (job tier lang f args)
-         (%cons dir (app (tested-run lang) (app (list (quote -e) chunk (%slice f (%byte-len dir) (%byte-len f))) args)))))))
+     (cond ((not (%null? chunk)) (%cons dir (app run (app (list (quote -e) chunk (%slice f (%byte-len dir) (%byte-len f))) args))))
+           ((tested? row tier) (app run (%cons f args)))
+           (else (job tier lang f args))))))
+(define (lang-of-row row) (match row ((Corpus _ _ lang _ _ _ _ _ _) lang)))
+(define (tested? row tier) (match row ((Corpus _ _ lang _ _ _ _ chunk _) (if (%null? chunk) (if (%eq? tier (quote run)) (program? lang) #f) #t))))
 (define (CELLS) (concat-map cells-of (CORPORA)))
 (define (HANG-MS) 900000)
 (define (spawn js ms) (let ((cpu (%symcat (quote --cpu=) (%symcat (itos (/ (+ ms 999) 1000)) (quote :))))) (%sys-run (map (fn (j) (inner-job j cpu)) js) (HANG-MS))))

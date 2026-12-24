@@ -12,7 +12,7 @@
 (define (passed-plain! st l t) (-> (State Type Test) (seq Type))
   (match t
     ((IsKind _ m) (kind-passed! st l m (%and (mask-of l) m)))
-    ((IsLit _ v) (match l ((Const _ w) (when-is (same-lit? v w) l)) ((But _ _) (if (takes-lit? l v) (list1 (const! st v)) (quote ()))) (else (if (open-of? l (lit-mask v)) (list1 (const! st v)) (quote ())))))
+    ((IsLit _ v) (match l ((Const _ w) (when-is (same-lit? v w) l)) ((But _ _) (if (takes-lit? l v) (list1 (const! st v)) (quote ()))) ((Below _ _) (if (takes-lit? l v) (list1 (const! st v)) (quote ()))) (else (if (open-of? l (lit-mask v)) (list1 (const! st v)) (quote ())))))
     ((NotLit _ v) (match l ((Const _ w) (when-is (not (same-lit? v w)) l)) (else (list1 (if (if (%eq (mask-of l) 4) (%eq (lit-mask v) 4) #f) (sym-but! st l v (test-id t)) l)))))
     ((Truthy _) (match l ((Const _ v) (when-is (not (falsy-lit? v)) l)) (else (list1 l))))
     ((Falsy _) (match l ((Const _ v) (when-is (falsy-lit? v) l)) (else (falsy-parts! st (mask-of l)))))
@@ -60,7 +60,7 @@
   (let ((k (%add (%mul a 536870912) b)) (m (types-in st MEMO)))
     (let ((e (tab-get m k))) (if (pair? e) (%cdr e) (keep-type MEMO k (make))))))
 (define (new-part! st l y t head) (-> (State Type Type Test truth) Type)
-  (memo! st (%add (%mul 2 (id-of l)) (if head 1 0)) (test-id t) (fn () (match l ((Cell _ a b) (if head (cell! st y b) (cell! st a y))) (else l)))))
+  (memo! st (%add (%mul 2 (id-of l)) (if head 1 0)) (test-id t) (fn () (match l ((Cell _ a b) (still-static! st l (if head (cell! st y b) (cell! st a y)))) (else l)))))
 (define (var-passed! st x t) (-> (State Type Test) Type)
   (match x ((Var i n g _ done)
              (let ((e (tab-get (types-in st MEMO) (%add (%mul i 536870912) (test-id t)))))

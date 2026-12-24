@@ -15,7 +15,7 @@ thread_local! {
     static KEPT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
-pub fn set_args(args: &[String]) { ARGS.with(|a| *a.borrow_mut() = args.to_vec()) }
+pub fn set_args(args: Vec<String>) { ARGS.set(args) }
 
 pub fn yes(ok: bool) -> W { if ok { W::TRUE } else { W::FALSE } }
 
@@ -34,13 +34,14 @@ pub fn parse(m: &Mem, a: &[W]) -> Result<W, Fault> { let forms = heap_read(m, &b
 
 /// A heap list of XS, in room reserved before.
 fn cons_all(m: &Mem, xs: Vec<W>) -> Result<W, Fault> {
-    xs.into_iter().rev().try_fold(W::NIL, |d, a| { let w = m.alloc(K_PAIR, 2)?; mem::set(w, mem::PAIR_CAR, a); mem::set(w, mem::PAIR_CDR, d); Ok(w) })
+    xs.into_iter().rev().try_fold(W::NIL, |d, a| cons(m, a, d))
 }
+
+fn cons(m: &Mem, a: W, d: W) -> Result<W, Fault> { let w = m.alloc(K_PAIR, 2)?; mem::set(w, mem::PAIR_CAR, a); mem::set(w, mem::PAIR_CDR, d); Ok(w) }
 
 fn strs(m: &Mem, xs: &[String]) -> Result<W, Fault> {
     m.reserve(xs.iter().map(|x| mem::str_words(x.len()) as u64 + 4).sum::<u64>() * mem::WORD)?;
-    let xs = xs.iter().map(|x| m.alloc_str(x.as_bytes())).collect::<Result<Vec<W>, Fault>>()?;
-    cons_all(m, xs)
+    xs.iter().rev().try_fold(W::NIL, |rest, x| cons(m, m.alloc_str(x.as_bytes())?, rest))
 }
 
 pub fn bytes(m: &Mem, w: W) -> std::borrow::Cow<'static, [u8]> { if m.is(w, mem::K_STR) { mem::str_bytes(w).into() } else { text(w).into_bytes().into() } }
@@ -54,9 +55,9 @@ pub fn list_dir(m: &Mem, a: &[W]) -> Result<W, Fault> {
     strs(m, &names)
 }
 
-pub fn args(m: &Mem, _: &[W]) -> Result<W, Fault> { strs(m, &ARGS.with(|a| a.borrow().clone())) }
+pub fn args(m: &Mem, _: &[W]) -> Result<W, Fault> { ARGS.with_borrow(|a| strs(m, a)) }
 
-pub fn show(m: &Mem, a: &[W]) -> Result<W, Fault> { m.alloc_str(write(a[0]).as_bytes()) }
+pub fn show(m: &Mem, a: &[W]) -> Result<W, Fault> { m.alloc_text(write(a[0]).into_bytes()) }
 
 fn drain(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
     std::thread::spawn(move || { let mut b = Vec::new(); let _ = r.read_to_end(&mut b); String::from_utf8_lossy(&b).into_owned() })
@@ -103,15 +104,14 @@ pub fn run(m: &Mem, a: &[W]) -> Result<W, Fault> {
         hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     });
     ran.sort_by_key(|(i, _)| *i);
-    let n = ran.len();
     RAN.with(|r| *r.borrow_mut() = ran.into_iter().map(|(_, r)| r).collect());
-    m.mk_int(n as i64)
+    m.mk_int(jobs.len() as i64)
 }
 
 pub fn result(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let (i, f) = (m.int(a[0]).ok_or("job index")? as usize, m.int(a[1]).ok_or("field")?);
     let v = RAN.with(|r| r.borrow().get(i).map(|Ran(st, us, o, e, rss)| match f { 0 => Ok(*st), 1 => Ok(us / 1000), 2 => Err(o.clone()), 3 => Err(e.clone()), 4 => Ok(*rss), _ => Ok(*us) }));
-    v.ok_or("no such job")?.map_or_else(|t| m.alloc_str(t.as_bytes()), |n| m.mk_int(n))
+    v.ok_or("no such job")?.map_or_else(|t| m.alloc_text(t.into_bytes()), |n| m.mk_int(n))
 }
 
 /// Runs TERM, with each (%sys-kept N) in it replaced by what slot N keeps, on a tier, and keeps the value it gives in SLOT.
@@ -132,25 +132,19 @@ pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
         "native" => data().and_then(|(t, _s)| { let argv: Vec<String> = t.into_iter().map(text).collect(); super::native::run_file(&argv.first().cloned().unwrap_or_default(), argv, |w| Ok(write(w))) }),
         t => Err(format!("%sys-eval: no tier {t}")),
     };
-    keep(slot, r.as_ref().map_or_else(|e| quoted(e), String::clone));
-    Ok(yes(r.is_ok()))
+    Ok(done(slot, r))
 }
 
 fn quoted(e: &str) -> String { super::write_text(e.as_bytes()) }
+
+/// Keeps a result or the text of its error, and says which.
+fn done(slot: usize, r: Result<String, String>) -> W { let ok = r.is_ok(); keep(slot, r.unwrap_or_else(|e| quoted(&e))); yes(ok) }
 
 fn keep(slot: usize, v: String) {
     KEPT.with(|k| { let mut k = k.borrow_mut(); if k.len() <= slot { k.resize(slot + 1, String::new()) } k[slot] = v })
 }
 
 pub fn value(m: &Mem, a: &[W]) -> Result<W, Fault> { Ok(heap_read(m, kept(slot(m, a[0], "%sys-value")?).as_bytes(), true)?.first().copied().unwrap_or(W::NIL)) }
-
-/// Keeps in a slot the next text that a program asks this compiler with, if there is one.
-pub fn asked(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let (mut from, mut n, mut b) = (std::io::stdin().lock(), [0; 8], Vec::new());
-    let whole = from.read_exact(&mut n).is_ok() && { b.resize(usize::from_le_bytes(n), 0); from.read_exact(&mut b).is_ok() };
-    keep(slot(m, a[0], "%sys-asked")?, String::from_utf8(b).unwrap_or_default());
-    Ok(yes(whole))
-}
 
 pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
     use std::io::Write;
@@ -164,8 +158,7 @@ pub fn load(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let (slot, s) = (slot(m, a[2], "%sys-load")?, Mem::new());
     let read = items(a[0]).into_iter().map(text).map(|p| std::fs::read(&p).map_err(|e| e.to_string()).and_then(|t| super::read(&s, &t)).map_err(|e| format!("{p}: {e}"))).collect::<Result<Vec<_>, String>>();
     let r = read.map(|fs| { let mut forms = fs.concat(); forms.extend(items(a[1])); if a[1] == W::FALSE && forms.len() == 1 { write(forms[0]) } else { format!("({})", forms.into_iter().map(write).collect::<Vec<_>>().join(" ")) } });
-    keep(slot, r.as_ref().map_or_else(|e| quoted(e), String::clone));
-    Ok(yes(r.is_ok()))
+    Ok(done(slot, r))
 }
 
 pub fn lock(_: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::File::create(arg(a, 0)).and_then(|f| { f.lock()?; std::mem::forget(f); Ok(()) }).is_ok())) }

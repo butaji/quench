@@ -16,13 +16,6 @@
 -    Planner.projection_test(inner_iterations)
 +    Planner.chain_test(inner_iterations * self.scale)
 +    Planner.projection_test(inner_iterations * self.scale)
---- a/hashindextable-53.lua
-+++ b/hashindextable-53.lua
-@@ -0,0 +1,2 @@
-+-- Parse the 5.3 operators only when this module is requested.
-+return assert(load([==[
-@@ -42,0 +45 @@
-+]==]))()
 --- a/havlak.lua
 +++ b/havlak.lua
 @@ -623 +623 @@
@@ -48,13 +41,6 @@
 +    local result = self:tail(self:make_list(15 * self.scale),
 +                             self:make_list(10 * self.scale),
 +                             self:make_list(6 * self.scale))
---- a/mandelbrot-fn-53.lua
-+++ b/mandelbrot-fn-53.lua
-@@ -0,0 +1,2 @@
-+-- Parse the 5.3 operators only when this module is requested.
-+return assert(load([==[
-@@ -71,0 +74 @@
-+]==]))()
 --- a/mandelbrot.lua
 +++ b/mandelbrot.lua
 @@ -56 +56,2 @@
@@ -127,11 +113,12 @@
 @@ -110 +110 @@
 -        count   = 10000,
 +        count   = count,
-@@ -280 +280 @@
+@@ -280,3 +280,4 @@
 -function Scheduler.new ()
 +function Scheduler.new (idle_count)
-@@ -281,0 +282 @@
+     local obj = {
 +        idle_count = idle_count,
+         -- init tracing
 @@ -356 +357 @@
 -                     IdleTaskDataRecord.new(),
 +                     IdleTaskDataRecord.new(self.idle_count),

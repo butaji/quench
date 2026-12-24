@@ -166,7 +166,7 @@ fn eval(p: &Prog, m: &Mem, mut n: &N, fb: *mut W, tail: bool) -> Result<W, Strin
             }
             N::If(b) => n = if eval(p, m, &b[0], fb, false)?.truthy() { &b[1] } else { &b[2] },
             N::Let(first, inits, patches, body) => {
-                let patch = || for &(c, j, s) in patches.iter() { mem::set(unsafe { *fb.add(first + c) }, CLO_CAPS + j, unsafe { *fb.add(s) }) };
+                let patch = || for &(c, j, s) in patches.iter() { m.put(unsafe { *fb.add(first + c) }, CLO_CAPS + j, unsafe { *fb.add(s) }) };
                 for fns in [true, false] {
                     for (i, e) in inits.iter().enumerate().filter(|(_, e)| matches!(e, N::Fn(..)) == fns) { let v = eval(p, m, e, fb, false)?; unsafe { *fb.add(first + i) = v } if !fns { patch() } }
                     if fns { patch() }

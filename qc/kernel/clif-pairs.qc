@@ -5,10 +5,10 @@
 (define (ends-of sizes e known) (-> (Marks Expr (seq Expr)) Ends)
   (match e
     ((Name x) (ends-at sizes x known))
-    ((Let _ b) (ends-of sizes b (%cons e known)))
+    ((Let bs b) (match (join-in bs) ((Join _ _ j) (ends-both (ends-of sizes j known) (ends-of sizes b known))) (else (ends-of sizes b (%cons e known)))))
     ((If _ a o) (ends-both (ends-of sizes a known) (ends-of sizes o known)))
     ((Op op _) (case op ((%cons) (Pairs (quote ()) #t)) ((%seg-exit) (Pairs (quote ()) #f)) (else (Other))))
-    ((Apply f es) (match f ((Name g) (if (%eq (mark-of sizes g -1) (len es)) (Pairs (list g) #f) (Other))) (else (Other))))
+    ((Apply f es) (match f ((Name g) (cond ((%eq (mark-of sizes g -1) (len es)) (Pairs (list g) #f)) ((join-name? g) (Pairs (quote ()) #f)) (else (Other)))) (else (Other))))
     (else (Other))))
 (define (ends-at sizes x known) (-> (Marks sym (seq Expr)) Ends)
   (if (%null? known) (Other)
@@ -61,10 +61,10 @@
 (define (makers ends all known) (-> (Marks (seq (pair sym (pair bool (seq sym)))) (seq sym)) Marks)
   (let* ((at (marked known)) (next (over (fn (p acc) (if (if (%car (%cdr p)) #t (any-marked? at (%cdr (%cdr p)))) (%cons (%car p) acc) acc)) (quote ()) all)))
     (if (%eq (len next) (len known)) at (makers ends all next))))
-(define (any-marked? at xs) (-> (Marks (seq sym)) truth) (if (%null? xs) #f (if (%eq (mark-of at (%car xs) 0) 1) #t (any-marked? at (%cdr xs)))))
+(define (any-marked? at xs) (-> (Marks (seq sym)) truth) (any? (fn (x) (marked? at x)) xs))
 (define (pairs-from? s e) (-> (Split Expr) truth)
   (match s ((Split ends pairs sizes) (match (ends-of sizes e (quote ())) ((Other) #f) ((Pairs xs made) (if (all-marked? ends xs) (if made #t (any-marked? pairs xs)) #f))))))
-(define (splits? s x) (-> (Split sym) truth) (match s ((Split _ pairs _) (%eq (mark-of pairs x 0) 1))))
+(define (splits? s x) (-> (Split sym) truth) (match s ((Split _ pairs _) (marked? pairs x))))
 (define (halves-name x) (%symcat x (quote %w)))
 
 (define (apart? x e last) (-> (sym Expr truth) truth)
@@ -118,6 +118,7 @@
 (define (halved-let cx s x v b env give) (-> (PCx Split sym Expr Expr (seq Part) truth) Expr)
   (let ((plain (fn () (Let (list (Bind x (halved cx s v env #f))) (halved cx s b env give)))))
     (match v
+      ((Fun ps j) (if (join-name? x) (Let (list (Bind x (Fun ps (halved cx s j env give)))) (halved cx s b env give)) (plain)))
       ((Op op es)
         (cond ((half-op? op) (match (part-half op es env) ((Op _ _) (plain)) (else (halved cx s b (%cons (Same x (part-half op es env)) env) give))))
               ((if (%eq? op (quote %cons)) (apart? x b give) #f)

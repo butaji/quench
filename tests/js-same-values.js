@@ -32,3 +32,21 @@ try {
 } catch (e) {
   if (!(e instanceof RangeError)) throw e;
 }
+let text = JSON.stringify([1, null, , { a: null }]);
+if (text !== '[1,null,null,{"a":null}]') throw new Error("null in a constant list: " + text);
+// null and a hole are one object each: a literal that holds them must hold those, not a copy.
+const held = [1, null, , 3];
+if (held[1] !== null || typeof held[2] !== "undefined" || 2 in held || Object.keys(held).join() !== "0,1,3") throw new Error("null or a hole in a literal was copied");
+
+function zeroOnRight(x) { return x === 0; }
+function zeroOnLeft(x) { return 0 !== x; }
+function numericCase(x) { switch (x) { case 0: return true; default: return false; } }
+for (const x of [0, -0, 0.5, NaN, Infinity, "0", false, null, undefined, 0n, {}, new Number(0)]) {
+  const zero = Object.is(x, 0) || Object.is(x, -0);
+  if (zeroOnRight(x) !== zero || zeroOnLeft(x) === zero || numericCase(x) !== zero)
+    throw new Error("strict numeric equality");
+}
+let calls = 0;
+function nextNumber() { calls++; return 0.5; }
+if (0.5 !== nextNumber() || nextNumber() !== 0.5 || calls !== 2) throw new Error("numeric literal evaluation");
+if (!(0 == "0") || 0 === "0") throw new Error("loose and strict equality");

@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 use std::io;
 
@@ -6,7 +5,7 @@ use cranelift_codegen::Context;
 use cranelift_codegen::RelocTarget;
 use cranelift_codegen::binemit::Reloc;
 use cranelift_codegen::control::ControlPlane;
-use cranelift_codegen::ir::{ExternalName, Function, Signature};
+use cranelift_codegen::ir::{ExternalName, Function};
 use cranelift_codegen::isa::OwnedTargetIsa;
 
 #[cfg(target_os = "macos")]
@@ -63,15 +62,6 @@ pub fn map_file(addr: usize, file: &std::fs::File, offset: u64, len: usize, repl
     map(addr, len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | if replace { libc::MAP_FIXED } else { fixed_flag() }, Some(file), offset)
 }
 
-/// A new file that has no name on disk.
-pub fn unnamed() -> io::Result<std::fs::File> {
-    #[cfg(target_os = "linux")]
-    let fd = unsafe { libc::memfd_create(c"code".as_ptr(), libc::MFD_CLOEXEC) };
-    #[cfg(not(target_os = "linux"))]
-    let fd = unsafe { libc::fileno(libc::tmpfile()) };
-    if fd < 0 { Err(io::Error::last_os_error()) } else { Ok(unsafe { std::os::fd::FromRawFd::from_raw_fd(fd) }) }
-}
-
 pub fn writing<T>(f: impl FnOnce() -> T) -> T {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     unsafe { libc::pthread_jit_write_protect_np(0) };
@@ -82,11 +72,20 @@ pub fn writing<T>(f: impl FnOnce() -> T) -> T {
 }
 
 impl Arena {
-    pub fn fixed(base: usize, capacity: usize, reserved: usize) -> io::Result<Arena> {
+    pub fn fixed(base: usize, capacity: usize) -> io::Result<Arena> {
         // Linux images are sealed after relocation; other systems keep their JIT mapping rules.
         let exec = if cfg!(target_os = "linux") { 0 } else { libc::PROT_EXEC };
         map(base, capacity, libc::PROT_READ | libc::PROT_WRITE | exec, libc::MAP_PRIVATE | fixed_flag() | JIT, None, 0)?;
-        Ok(Arena { base, cur: base + reserved, end: base + capacity })
+        Ok(Arena { base, cur: base + super::image::STUBS_AT, end: base + capacity })
+    }
+
+    /// Gives back what is not used, makes the rest executable for good and returns the next free page.
+    pub fn seal(self) -> io::Result<usize> {
+        let end = self.end;
+        let mut kept = std::mem::ManuallyDrop::new(self);
+        kept.end = kept.cur.next_multiple_of(PAGE);
+        unsafe { libc::munmap(kept.end as *mut _, end - kept.end) };
+        kept.make_executable().map(|()| kept.end)
     }
 
     /// Maps `len` bytes of `file` at `offset` as the whole arena. The mapping is private and copy-on-write, so pages that are only read stay clean file pages.
@@ -96,15 +95,11 @@ impl Arena {
         Ok(Arena { base, cur: base + len, end: base + len })
     }
 
-    pub fn used(&self) -> usize {
-        self.cur - self.base
-    }
+    pub fn used(&self) -> usize { self.cur - self.base }
 
     pub fn alloc(&mut self, size: usize) -> io::Result<usize> {
         let addr = self.cur.next_multiple_of(FUNC_ALIGN);
-        if addr + size > self.end {
-            return Err(io::Error::other("the image region is full"));
-        }
+        if addr + size > self.end { return Err(io::Error::other("the image region is full")) }
         self.cur = addr + size;
         Ok(addr)
     }
@@ -112,18 +107,13 @@ impl Arena {
     pub(super) fn base(&self) -> usize { self.base }
 
     pub(super) fn make_executable(&self) -> io::Result<()> {
-        let len = self.end - self.base;
-        if unsafe { libc::mprotect(self.base as *mut _, len, libc::PROT_READ | libc::PROT_EXEC) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
+        let done = unsafe { libc::mprotect(self.base as *mut _, self.end - self.base, libc::PROT_READ | libc::PROT_EXEC) };
+        if done == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
     }
 }
 
 impl Drop for Arena {
-    fn drop(&mut self) {
-        unsafe { libc::munmap(self.base as *mut _, self.end - self.base) };
-    }
+    fn drop(&mut self) { unsafe { libc::munmap(self.base as *mut _, self.end - self.base) }; }
 }
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -148,36 +138,68 @@ fn flush_icache(addr: usize, len: usize) {
 #[cfg(not(target_arch = "aarch64"))]
 fn flush_icache(_addr: usize, _len: usize) {}
 
-fn compile_part(isa: &dyn cranelift_codegen::isa::TargetIsa, part: &[Built], names: &[String], ops: &[String]) -> Result<Vec<(FuncId, Body)>, String> {
-    let mut ctx = Context::new();
-    let mut out = Vec::with_capacity(part.len());
-    for Built { id, func, file } in part {
-        ctx.func = func.clone();
-        out.push((*id, stored(isa, &mut ctx, names, ops, file.as_deref())?));
-        ctx.clear();
-    }
-    Ok(out)
+/// Runs WORK over XS on the processors, the ones with the most to do by SIZE first; the answers keep their order.
+/// A thread is started only for GRAIN of SIZE or more, because starting one costs as much as a small function.
+pub fn spread<X: Send, Y: Send>(xs: Vec<X>, grain: usize, size: impl Fn(&X) -> usize, work: impl Fn(X) -> Result<Y, String> + Sync) -> Result<Vec<Y>, String> {
+    let most = xs.len().min(xs.iter().map(&size).sum::<usize>() / grain);
+    let n = if most < 2 { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()).min(most) };
+    if n < 2 { return xs.into_iter().map(work).collect() }
+    let mut left: Vec<_> = xs.into_iter().enumerate().collect();
+    left.sort_by_key(|(_, x)| size(x));
+    let left = std::sync::Mutex::new(left);
+    let take = || left.lock().ok()?.pop();
+    let run = || std::iter::from_fn(take).map(|(i, x)| Ok((i, work(x)?))).collect::<Result<Vec<_>, String>>();
+    let parts = std::thread::scope(|s| {
+        let others: Vec<_> = (1..n).map(|_| s.spawn(run)).collect();
+        let own = run();
+        others.into_iter().map(|p| p.join().map_err(|_| "clif: a compile thread panicked".to_string())?).chain([own]).collect::<Result<Vec<_>, _>>()
+    })?;
+    let mut done: Vec<_> = parts.into_iter().flatten().collect();
+    done.sort_by_key(|(i, _)| *i);
+    Ok(done.into_iter().map(|(_, y)| y).collect())
 }
 
 const KINDS: [Reloc; 6] = [Reloc::Abs8, Reloc::Abs4, Reloc::X86PCRel4, Reloc::X86CallPCRel4, Reloc::X86CallPLTRel4, Reloc::Arm64Call];
 
-pub struct Built { pub id: FuncId, pub func: Function, file: Option<std::path::PathBuf> }
+/// A function to compile. Its names say what its references and its source locations point at.
+pub struct Built { pub id: FuncId, pub func: Function, pub names: Vec<&'static str>, file: Option<std::path::PathBuf> }
+
+const FRAME: [u8; 4] = [0x55, 0x48, 0x89, 0xe5];
+const UNFRAME: [u8; 4] = [0x48, 0x89, 0xec, 0x5d];
+const NO_FRAME: [u8; 4] = [0x90; 4];
+
+/// A function that calls nothing and keeps nothing on the stack needs no frame, but Cranelift makes one for each. Such a body is entered
+/// behind the code that makes the frame, and each way out is moved over the code that drops it. A body whose ways out are not all found stays.
+fn frameless(f: &Function, code: &mut [u8], relocs: &mut [(u32, Reloc, String, i64)]) {
+    let ops: Vec<_> = f.layout.blocks().flat_map(|b| f.layout.block_insts(b)).map(|i| f.dfg.insts[i].opcode()).collect();
+    let sub_rsp = code.get(4..7).is_some_and(|c| matches!(c, [0x48, 0x81 | 0x83, 0xec]));
+    if !code.starts_with(&FRAME) || sub_rsp || f.signature.params.len() > 6 || ops.iter().any(|o| o.is_call() && !o.is_terminator()) { return }
+    let way = |c: &[u8]| match c { [0xc3, ..] => 1, [0xff, 0xe0..=0xe7, ..] => 2, [0x41, 0xff, 0xe0..=0xe7, ..] => 3, [0xe9, ..] => 5, _ => 0 };
+    let outs: Vec<_> = (0..code.len()).filter(|&i| code[i..].starts_with(&UNFRAME)).map(|i| (i, way(&code[i + 4..]))).collect();
+    if outs.len() != ops.iter().filter(|o| o.is_return()).count() || outs.iter().any(|o| o.1 == 0) { return }
+    for (i, n) in outs {
+        code.copy_within(i + 4..i + 4 + n, i);
+        for r in relocs.iter_mut().filter(|r| n == 5 && r.0 as usize == i + 5) { r.0 -= 4 }
+    }
+    code[..4].copy_from_slice(&NO_FRAME);
+}
 
 /// FILE is where the body of a function with this text is kept: see `Unit::kept`.
-fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names: &[String], ops: &[String], file: Option<&std::path::Path>) -> Result<Body, String> {
+fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names: &[&str], file: Option<&std::path::Path>) -> Result<Body, String> {
     ctx.compile(isa, &mut ControlPlane::default()).map_err(|e| format!("{}: {:?}", e.func.name, e.inner))?;
     let compiled = ctx.compiled_code().ok_or("a function without compiled code")?;
-    let code = compiled.code_buffer().to_vec();
+    let mut code = compiled.code_buffer().to_vec();
     let runs = compiled.buffer.get_srclocs_sorted().iter().map(|s| (s.start, s.loc.as_abs())).filter(|r| !r.1.is_default()).fold(Vec::<(u32, u32)>::new(), |mut v, (at, op)| { if v.last().is_none_or(|l| l.1 != op.bits()) { v.push((at, op.bits())) } v });
-    let runs = runs.into_iter().map(|(at, k)| (at, ops[(k & 0xffff) as usize].clone() + &if k >> 16 > 0 { format!("#{}", k >> 16) } else { String::new() })).collect();
+    let runs = runs.into_iter().map(|(at, k)| (at, names[(k & 0xffff) as usize].to_string() + &if k >> 16 > 0 { format!("#{}", k >> 16) } else { String::new() })).collect();
     let mut relocs = Vec::new();
     for r in compiled.buffer.relocs() {
         let RelocTarget::ExternalName(ExternalName::User(reff)) = &r.target else {
             return Err(format!("{}: relocation target {:?} is not a unit function", ctx.func.name, r.target));
         };
         let n = ctx.func.params.user_named_funcs().get(*reff).ok_or_else(|| format!("{}: a reference to an unknown function or symbol", ctx.func.name))?;
-        relocs.push((r.offset, r.kind, if n.namespace == 1 { &ops[n.index as usize] } else { &names[n.index as usize] }.clone(), r.addend));
+        relocs.push((r.offset, r.kind, names[n.index as usize].to_string(), r.addend));
     }
+    if compiled.buffer.frame_layout().is_some_and(|f| f.frame_to_fp_offset == 0) { frameless(&ctx.func, &mut code, &mut relocs) }
     let body = Body { code, relocs, runs };
     if let Some(file) = file {
         let _ = std::fs::create_dir_all(file.with_file_name("")).and_then(|()| std::fs::write(file, body.words()));
@@ -212,13 +234,14 @@ impl Body {
 }
 
 pub struct Unit {
-    isa: OwnedTargetIsa,
+    isa: [OwnedTargetIsa; 2],
     decls: Vec<String>,
     names: HashMap<String, FuncId>,
     shims: Vec<(&'static str, usize)>,
     bodies: Vec<Option<Body>>,
-    ops: Vec<String>,
     keep: Option<std::path::PathBuf>,
+    /// Whether the map of what each run of code does is wanted.
+    pub mapped: bool,
 }
 
 pub struct Linked {
@@ -227,14 +250,12 @@ pub struct Linked {
 }
 
 impl Linked {
-    pub fn addr(&self, id: FuncId) -> usize {
-        self.addrs[id as usize]
-    }
+    pub fn addr(&self, id: FuncId) -> usize { self.addrs[id as usize] }
 }
 
 impl Unit {
-    pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>) -> Unit {
-        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), ops: Vec::new(), keep }
+    pub fn new(isa: [OwnedTargetIsa; 2], shims: impl IntoIterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>, mapped: bool) -> Unit {
+        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), keep, mapped }
     }
     /// The file that keeps the body of a function with this text, if this unit keeps bodies.
     fn file(&self, text: &str) -> Option<std::path::PathBuf> {
@@ -246,18 +267,13 @@ impl Unit {
     pub fn kept(&mut self, id: FuncId, text: &str) -> Option<Built> {
         let file = self.file(text);
         self.bodies[id as usize] = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| Body::read(&b));
-        self.bodies[id as usize].is_none().then_some(Built { id, func: Function::new(), file })
+        self.bodies[id as usize].is_none().then_some(Built { id, func: Function::new(), names: Vec::new(), file })
     }
-    pub fn op_id(&mut self, name: &str) -> u32 { self.ops.iter().position(|n| n == name).unwrap_or_else(|| { self.ops.push(name.to_string()); self.ops.len() - 1 }) as u32 }
-
-    pub fn make_signature(&self) -> Signature {
-        Signature::new(self.isa.default_call_conv())
-    }
+    pub fn call_conv(&self) -> cranelift_codegen::isa::CallConv { self.isa[0].default_call_conv() }
+    pub fn keeps(&self) -> bool { self.keep.is_some() }
 
     pub fn declare(&mut self, name: &str) -> FuncId {
-        if let Some(&id) = self.names.get(name) {
-            return id;
-        }
+        if let Some(&id) = self.names.get(name) { return id }
         let id = self.decls.len() as FuncId;
         self.decls.push(name.to_string());
         self.bodies.push(None);
@@ -266,22 +282,16 @@ impl Unit {
     }
 
     pub fn define_all(&mut self, funcs: Vec<Built>) -> Result<(), String> {
-        let n = if self.keep.is_some() { std::thread::available_parallelism().map_or(1, |n| n.get()) } else { 1 };
-        let chunk = funcs.len().div_ceil(n).max(1);
-        let isa = &*self.isa;
-        let (names, ops) = (&self.decls, &self.ops);
-        let bodies: Vec<Vec<(FuncId, Body)>> = std::thread::scope(|s| {
-            let parts: Vec<_> = funcs.chunks(chunk).map(|part| s.spawn(move || compile_part(isa, part, names, ops))).collect();
-            parts.into_iter().map(|p| p.join().map_err(|_| "clif: a compile thread panicked".to_string())?).collect::<Result<_, String>>()
-        })?;
-        for (id, body) in bodies.into_iter().flatten() {
+        // LICM moves every static address out of its loop, where it is spilled, so only a function with few is compiled with it.
+        let isa = |f: &Function| &*self.isa[usize::from(f.global_values.len() <= 4)];
+        let compile = |Built { id, func, names, file }: Built| Ok((id, stored(isa(&func), &mut Context::for_function(func), &names, file.as_deref())?));
+        for (id, body) in spread(funcs, 200, |f| f.func.dfg.num_insts(), compile)? {
             self.bodies[id as usize] = Some(body);
         }
         Ok(())
     }
 
     pub fn link(self, mem: &mut Arena, data: &HashMap<String, usize>) -> Result<Linked, String> {
-        // The functions that programs execute most come first and together, so a run touches few pages.
         let rank: HashMap<&str, usize> = self.keep.iter().flat_map(|_| include_str!("../image.order").lines()).zip(0..).collect();
         let mut order: Vec<usize> = (0..self.bodies.len()).collect();
         order.sort_by_key(|&i| rank.get(&*self.decls[i]).copied().unwrap_or(usize::MAX));
@@ -291,7 +301,7 @@ impl Unit {
             size = offs[i] + b.code.len();
         }
         let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
-        let at = |name: &str| self.names.get(name).and_then(|&f| self.bodies[f as usize].as_ref().map(|_| base + offs[f as usize])).or_else(|| self.shims.iter().position(|s| s.0 == name).map(|k| base + STUB * k)).or_else(|| data.get(name).copied()).unwrap_or(0);
+        let at = |name: &str| self.names.get(name).and_then(|&f| self.bodies[f as usize].as_ref().map(|b| base + offs[f as usize] + if b.code.starts_with(&NO_FRAME) { 4 } else { 0 })).or_else(|| self.shims.iter().position(|s| s.0 == name).map(|k| base + STUB * k)).or_else(|| data.get(name).copied()).unwrap_or(0);
         let runs: Vec<Vec<(usize, String)>> = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|(r, op)| (base + offs[i] + *r as usize, op.clone())).collect()).collect();
         write_stubs(base, self.shims.iter().map(|s| s.1));
         writing(|| -> Result<(), String> {
@@ -301,7 +311,10 @@ impl Unit {
                 for (offset, kind, name, addend) in &b.relocs {
                     let (site, to) = (base + off + *offset as usize, at(name));
                     if to == 0 { return Err(format!("no address for {name}")) }
-                    apply(*kind, site, (to as i64 + addend) as isize).map_err(|e| format!("relocation {kind:?} at {site:#x}: {e}"))?;
+                    // An odd address asks for the word there: a literal, which is placed before the code.
+                    let what = to as i64 + addend;
+                    let what = if what & 1 == 1 && *kind == Reloc::Abs8 { unsafe { ((what - 1) as *const i64).read() } } else { what };
+                    apply(*kind, site, what as isize).map_err(|e| format!("relocation {kind:?} at {site:#x}: {e}"))?;
                 }
             }
             Ok(())
@@ -315,9 +328,7 @@ fn apply(kind: Reloc, site: usize, what: isize) -> Result<(), String> {
     let bytes: Vec<u8> = match kind {
         Reloc::Abs8 => (what as u64).to_le_bytes().to_vec(),
         Reloc::Abs4 => u32::try_from(what).map_err(|e| e.to_string())?.to_le_bytes().to_vec(),
-        Reloc::X86PCRel4 | Reloc::X86CallPCRel4 | Reloc::X86CallPLTRel4 => {
-            i32::try_from(what - site as isize).map_err(|e| e.to_string())?.to_le_bytes().to_vec()
-        }
+        Reloc::X86PCRel4 | Reloc::X86CallPCRel4 | Reloc::X86CallPLTRel4 => i32::try_from(what - site as isize).map_err(|e| e.to_string())?.to_le_bytes().to_vec(),
         Reloc::Arm64Call => {
             let diff = (what - site as isize) >> 2;
             if diff >> 25 != -1 && diff >> 25 != 0 {

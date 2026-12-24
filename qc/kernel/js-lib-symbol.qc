@@ -11,7 +11,7 @@
 (define (sym-new nt desc) (-> ((or JSObject nil) JSValue) JSValue)
   (if (%null? nt) (Own (if (%null? desc) (quote ()) (to-string desc)))
       (throw-type (quote not-constructor))))
-(define (symbol-text s) (%symcat (%symcat (%symbytes (quote (83 121 109 98 111 108 40))) (let ((d (%cdr s))) (if (%null? d) EMPTY d))) (%symbytes (quote (41)))))
+(define (symbol-text s) (%symcat (%symcat "Symbol(" (let ((d (%cdr s))) (if (%null? d) EMPTY d))) ")"))
 
 (define (sym-for-row t k) (-> (JSValue sym) JSValue) (sym-for (cur-world) k))
 (define (sym-key-row t s) (-> (JSValue JSValue) JSValue) (sym-key-for s))
