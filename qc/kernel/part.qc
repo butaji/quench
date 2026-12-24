@@ -31,7 +31,7 @@
   (let ((x (%car d)))
     (cond ((fn-term? e) (%cons (list x e) more)) ((%eq? e x) more) (else (let ((ps (cadr (cadr d)))) (%cons (list x `(fn ,ps ,(applied e ps))) more))))))
 (define (pt-body ds x none) (let ((b (keep (fn (d) (%eq? (%car d) x)) ds))) (if (pair? b) (caddr (cadr (%car b))) none)))
-(define GROUP-ROOM 300000)
+(define GROUP-ROOM 40000)
 (define (cut-groups ds room g gs)
   (if (%null? ds) (rev (%cons (rev g) gs))
       (let ((left (room-left (%car ds) room)))
