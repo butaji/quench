@@ -17,6 +17,18 @@ MEMO=/mnt/project-files/handoff/rewrite/row-memo
 [ -d /mnt/project-files ] || MEMO="${TMPDIR:-/tmp}/quench-row-memo"
 mkdir -p "$MEMO" target
 [ "$(readlink target/qx-row-memo)" = "$MEMO" ] || { rm -rf target/qx-row-memo; ln -s "$MEMO" target/qx-row-memo; }
+# One file per red row that a session is repairing: bash push.sh repairing ROW WHO takes it, a failed check names
+# them, and a pushed tip that passes clears them.
+REPAIRS=$(dirname "$MEMO")/quench-repairs; mkdir -p "$REPAIRS"
+if [ "${1:-}" = repairing ]; then
+  ( set -C; echo "${*:3}, since $(date -u +%H:%M) UTC" > "$REPAIRS/$2" ) 2>/dev/null || echo -n "taken already: "
+  cat "$REPAIRS/$2"; exit
+fi
+repairs() {
+  sed -n 's/^law \([^ ]*\) FAIL.*/\1/p' "$1" | sort -u | while read -r row; do
+    echo "push: $row: $(cat "$REPAIRS/$row" 2>/dev/null || echo "nobody is on it; if the tip fails it too, take it: bash push.sh repairing $row YOUR-THREAD")"
+  done
+}
 # A worktree's tests/lua54, test262, tz, cldr and ucd are symlinks (type changes): they never count as changes.
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
 
@@ -80,7 +92,7 @@ check() {
   local ok=1
   "${CHECK[@]}" 2>&1 | tee "$log" || ok=0
   git checkout -q -- "${WRITTEN[1]}"
-  [ "$ok" = 1 ] && [ "$(grep '^check: ' "$log" | tail -1)" = "check: PASS" ] || { git checkout -q -- "${WRITTEN[@]}"; echo "push: the check did not pass"; exit 1; }
+  [ "$ok" = 1 ] && [ "$(grep '^check: ' "$log" | tail -1)" = "check: PASS" ] || { git checkout -q -- "${WRITTEN[@]}"; repairs "$log"; echo "push: the check did not pass"; exit 1; }
   echo "push: the check passed in $(( $(date +%s) - t0 )) s"
   keep_limits
 }
@@ -143,10 +155,11 @@ joined() {
 # After a push of a joined tree: the check on it, outside the queue. Lower counts it measures are pushed while the
 # tip is still the checked tree; otherwise the next check measures them on the newer tip.
 check_pushed() {
-  [ "$BASE" != "$TESTED" ] || return 0
+  [ "$BASE" != "$TESTED" ] || { rm -f "$REPAIRS"/*; return 0; }
   echo "push: checking the pushed tip"
   local pushed; pushed=$(git rev-parse HEAD)
   ( check ) || { echo "push: PUSHED, but the check fails on it: repair $B now"; exit 1; }
+  rm -f "$REPAIRS"/*
   [ "$(git rev-parse HEAD)" = "$pushed" ] || git push -q origin "HEAD:$B" 2>/dev/null || { git reset -q --hard "$pushed"; echo "push: the tip moved; the next check lowers the limits"; }
 }
 first_ticket() {
