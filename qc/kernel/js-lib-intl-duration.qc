@@ -104,7 +104,7 @@
        (def-data o "numberingSystem" num 7)
        (def-data o "style" style 7)
        (df-fill-units o units 0)
-       (if (%null? fd) o (begin (def-data o "fractionalDigits" fd 7) o))))))
+       (if (%null? fd) o (begin (def-data o "fractionalDigits" (whole-num fd) 7) o))))))
 (define (df-fill-units o U i)
   (if (%eq? i 10) o
       (match (dur-unit-at U i)
