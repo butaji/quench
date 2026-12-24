@@ -3,7 +3,7 @@
 (define (clamp-length n) (-> ((or int float)) int) (if (flt? n) (if (%flt n 0.0) 0 SAFE-MAX) (if (%le n 0) 0 (if (%lt SAFE-MAX n) SAFE-MAX n))))
 (define (safe? n) (-> (int) truth) (if (%lt n (%sub 0 SAFE-MAX)) #f (%le n SAFE-MAX)))
 (define (nan? v) (if (flt? v) (if (%feq v v) #f #t) #f))
-(define (whole-num n) (-> (int) (or int float)) (let ((w (%shr (%shl n 16) 16))) (if (%eq w n) w (%i2f n))))
+(define (whole-num n) (-> (int) (or int float)) (let ((w (%shr (%shl n 16) 16))) (if (%eq w n) n (%i2f n))))
 (define (num-word f) (-> ((or int float)) (or int float)) (let ((n (num-norm f))) (if (int? n) (whole-num n) n)))
 (define (js-add-num x y) (-> ((or int float) (or int float)) (or int float))
   (if (if (int? x) (int? y) #f)
