@@ -19,6 +19,7 @@
 (define (deaths! cx x v) (tell! cx (DeathsPut x v)))
 (define (undo! cx v) (tell! cx (UndoPut v)))
 (define (frame! cx v) (tell! cx (FramePut v)))
+(define (roots! cx v) (tell! cx (RootsPut v)))
 (define (facts! cx v) (tell! cx (FactsPut v)))
 (define (pending! cx v) (tell! cx (PendingPut v)))
 (define (shared! cx v) (tell! cx (SharedPut v)))
