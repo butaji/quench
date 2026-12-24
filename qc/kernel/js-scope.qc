@@ -35,7 +35,7 @@
 (define (with-put o name v strict) (let ((still (if (obj? o) (js-has o name) #f))) (if (if strict (not still) #f) (undeclared name) (js-put o name v strict))))
 (define (realm-lex rm) (-> (Realm) LexTable)
   (let ((own (%load rm (R-GLOBAL-LEX)))) (if (%null? own) (run-lex (run-program (seg-run-rec))) own)))
-(define (realm-g rm) (%load rm (R-GLOBAL)))
+(define (realm-g rm) (-> (Realm) (class object)) (%load rm (R-GLOBAL)))
 (define (global-lex-of name rm) (lex-lookup (realm-lex rm) name))
 (define (lex-lookup lex name) (-> (LexTable sym) (or GlobalLex nil)) (tbl-get lex name (quote ())))
 (define (lex-assign l v) (-> (GlobalLex JSValue) JSValue)
