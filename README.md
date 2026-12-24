@@ -50,7 +50,7 @@ Trusted are Lean, the semantics in `proof/Jones.lean`, and the extraction of QC 
 ## Two programs
 
 - **`qx`** is the developer tool: QC goes through `mix` and the Cranelift printer to the `quench` binary. No Cargo and no tests in that path.
-- **`quench`** is the runtime that `qx build` writes. It has two modes: the default and `--no-jit`. Node's API is not a mode of it: **`node`** is a separate program, from `qx build node`.
+- **`quench`** is the runtime that QX packages. It has two modes: the default and `--no-jit`. Node's API is not a mode of it: **`node`** is a separate program. Release builds currently fail because the linked compiler retains its interpreter annotation. Use `qx build-dev` and `qx build-dev node` for local testing.
 
 ## Rules
 
@@ -104,16 +104,16 @@ cd quench
 cargo build --release --bin qx --bin quench   # the Rust seed, once
 cargo build --profile aot --features run-only --target x86_64-unknown-linux-musl --bin quench   # optional, x86-64 Linux: the 0.7 MB runtime of aot programs
 git submodule update --init tests/node        # Node's sources, for its lib/ and headers
-target/release/qx build                       # writes target/quench, a static program
-target/release/qx build node                  # writes target/node, linked to the system's C library so that it can load OpenSSL 3
-target/quench app.lua
-target/quench app.js                         # or app.ts, app.mts
-target/node app.js                           # the Node API and npm packages
-target/quench app.wasm sum 1 2               # an exported function and its arguments; without a name, _start or main
-target/quench aot app.lua app                 # one standalone binary; needs only quench, not this repository
-target/quench aot app.ts app                  # .js, .mjs, .ts, .mts; the modules it imports are linked into the one program
-target/quench aot app.js app                  # the specializer on the closed program, then the same Cranelift printer; a program that asks for more of Node than fs, http and env gets the whole Node API
-target/quench --no-jit app.lua                # the second mode: no machine code is made while the program runs
+target/release/qx build-dev                       # writes target/quench-dev, a static program
+target/release/qx build-dev node                  # writes target/node-dev, linked to the system's C library so that it can load OpenSSL 3
+target/quench-dev app.lua
+target/quench-dev app.js                         # or app.ts, app.mts
+target/quench-dev app.wasm sum 1 2               # an exported function and its arguments; without a name, _start or main
+target/node-dev app.js                           # the Node API and npm packages
+target/quench-dev aot app.lua app                 # one standalone binary; needs only quench, not this repository
+target/quench-dev aot app.ts app                  # .js, .mjs, .ts, .mts; the modules it imports are linked into the one program
+target/quench-dev aot app.js app                  # the specializer on the closed program, then the same Cranelift printer; a program that asks for more of Node than fs, http and env gets the whole Node API
+target/quench-dev --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```
 
 ## `qx`
@@ -122,9 +122,11 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 
 | Command | What it does |
 | ------- | ------------ |
-| `qx build [OUT [lua\|js...]]` | Write the `quench` binary, with Lua and JavaScript in it, or only with the named ones |
-| `qx build node [OUT]` | Write the `node` binary (Linux x86-64; it needs glibc, and OpenSSL 3 for `crypto` and `tls`) |
+| `qx build [OUT [LANG...]]` | Refuse an unproved unit compiler before caching images or replacing the output. Run `qx check pure-laws` for outstanding obligations. |
+| `qx build-dev [LANG...]` | Write an unverified diagnostic runtime to `target/quench-dev`. Omit languages for the full development build. |
+| `qx build node [OUT]`, `qx build-dev node [OUT]` | Write the `node` binary to `target/node` or `target/node-dev`, each under the rule of its command (Linux x86-64; it needs glibc, and OpenSSL 3 for `crypto` and `tls`) |
 | `qx check [WORD...]` | Run the checks, all QC programs in [qc/qx/check/](qc/qx/check) (`law`, `lua-suite`, `test262`, ...) |
+| `qx check pure-core` | Exercise self-application, P1–P3 and Typed Jones evidence on the QC and tagged interpreters. This focused check omits linked images. Use `qx check pure-laws` for the full suite. |
 | `qx check projection-laws` | Check shared specialization inputs, function metadata and syntax escapes without building all language images |
 | `qx check pure-laws` | Run the shared checks and test direct P1, P2 generation, P3 self-application and linked compiler evidence |
 | `qx check random lua\|js [COUNT] [SEED]` | Run random programs through the interpreter and P1, and shrink the first one that prints otherwise |
