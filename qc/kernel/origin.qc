@@ -241,7 +241,7 @@
           ((let) (built-let b (all-kids (kid d 1)) (kid d 2)))
           ((if) (let* ((t (built-test b (kid d 1) (site-of (kid d 4)))) (x (built b (kid d 2)))) (Choice t x (built b (kid d 3)))))
           ((fn) (let ((h (home-made b))) (begin (built-fn b h d) (Closed (cell-id (home-answer h))))))
-          ((shift) (let* ((x (atom-name (kid d 1))) (was (tab-get (build-known b) x)) (v (var-named b x)) (e (built b (kid d 2)))) (begin (known-back b x was) (Grab v e (inside? x (kid d 2))))))
+          ((shift) (let* ((x (atom-name (kid d 1))) (was (tab-get (build-known b) x)) (v (var-named b x)) (e (built b (kid d 2)))) (begin (known-back b x was) (Grab v e (if (inside? x (kid d 2)) #t #f)))))
           ((reset) (Fence (built b (kid d 1))))
           (else (if (own-call? d) (built-call b d) (built-op b (atom-name (kid d 0)) d)))))))
 (define (known-back b x was) (-> (Build sym (or (lits 0) (pair (or int sym) Known))) int) (if (pair? was) (known-as b x (%cdr was)) 0))
