@@ -1,4 +1,4 @@
-(data (Shape (made shape-node)) (Shape (count int) (key ShapeKey) (slot int) (flags int) (parent Shape) (next (or Shape nil)) (dict (or Dict nil)) (side (or ShapeSide nil)) (hash int) (lo (or Shape nil)) (hi (or Shape nil)) (twins (seq (pair (or ShapeKey Shape) Shape)))))
+(data (Shape (made shape-node)) (Shape (count int) (key ShapeKey) (slot int) (flags int) (parent Shape) (next (or Shape nil)) (dict (or Dict nil)) (side (or ShapeSide nil)) (hash int) (lo (or Shape nil)) (hi (or Shape nil)) (twins (seq (pair (or ShapeKey Shape) Shape))) (names int)))
 (data (WeakBody (made wt-blank)) (WeakBody (mode int) (rest items (or WeakItem nil))))
 (data (WeakTab (made wt-of)) (WeakTab (body WeakBody) (used int)))
 (data (Dict (made new-dict)) (Dict (keys Keys) (vals Vals) (used int) (far (or Avl nil)) (from int)))
