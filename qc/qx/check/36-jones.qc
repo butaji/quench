@@ -163,6 +163,14 @@
     (Law name (if (bad-cost? (report-cost r)) "missing checked cost"
                   (if (= expected (report-unexplained r)) #t "unexpected number of unexplained operations")))))
 (define (jones-binding-laws) (app (list
+    (reason-probe (quote jones-read-then-test)
+      (quote (fn (b) (if (%load b 0) 8 9))) 0)
+    (reason-probe (quote jones-read-again)
+      (quote (fn (b) (let ((a (%load b 0))) (if (%slot b 0) a 9)))) 1)
+    (reason-probe (quote jones-test-again)
+      (quote (fn (b) (if (%slot b 0) (if (%load b 0) 1 2) 3))) 2)
+    (reason-probe (quote jones-test-invalidated)
+      (quote (fn (b c v) (if (%slot b 0) (let ((u (%store c 0 v))) (if (%load b 0) 1 2)) 3))) 0)
     (reason-probe (quote jones-computed-call)
       (quote (fn (b) (let ((a (%load b 0))) ((%load b 0) a)))) 1)
     (reason-probe (quote jones-computed-call-order)
