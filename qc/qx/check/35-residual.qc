@@ -135,7 +135,7 @@
   (fn (n) ((%car (mk 0 n (quote ()))) 10)))))))
 (define (ends-cases) (-> () data)
   (quote ((fixed-answer-in-a-larger-one (1 2 9)
-           (fn (x) (let ((b (%alloc 1))) (let ((g (fn (n) (let ((f (fn (m) (if (%lt m 1) (quote (s 5 6)) (let ((u (%store b 0 (%add n (%load b 0))))) (f (%sub m 1))))))) (if (%lt n 3) (f n) (if (%lt n 9) (g (%sub n 1)) (%cons (quote s) (%cons n (quote (7)))))))))) (let ((p (g x))) (let ((q (g (%add x 5)))) (%cons (%load b 0) (%cons (%car (%cdr p)) (%car (%cdr q))))))))))
+           (fn (d) (let ((b (%alloc 1))) (let ((g (fn (n) (let ((f (fn (m) (if (%lt m 1) (quote (s 5 6)) (let ((u (%store b 0 (%add n (%load b 0))))) (f (%sub m 1))))))) (if (%lt n 3) (f n) (if (%lt n 9) (g (%sub n 1)) (%cons (quote s) (%cons n (quote (7)))))))))) (let ((p (g d))) (let ((q (g (%add d 5)))) (%cons (%load b 0) (%cons (%car (%cdr p)) (%car (%cdr q))))))))))
           (names-by-recursion (() (1 2 3) ((a b) (let (c d)) (e)) ((1 2) (3 4 5)))
            (fn (d) (let ((bi (fn (t acc) (if (%eq? (%kind t) (quote list)) (bs t acc) (%cons t acc)))) (bs (fn (ts acc) (if (%null? ts) acc (bs (%cdr ts) (bi (%car ts) acc)))))) (bi d (quote ())))))
           (names-by-fold (() (1 2 3) ((a b) (let (c d)) (e)) ((1 2) (3 4 5)))
