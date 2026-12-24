@@ -3,7 +3,7 @@
 (define (put-in! st t at v to e) (-> (State Type int Type Expr Expr) int)
   (let ((own (if (made-now? to) (match t ((In _ r x) (match x ((Record _ _ _ fs rest) (let ((fs2 (words-from fs rest at))) (begin (each (fn (f) (begin (below! st v (Joins (fresh) f r)) (below! st v (Ties (fresh) r)))) fs2) fs2))) (else (quote ())))) ((Record _ _ _ fs rest) (words-from fs rest at)) (else (quote ()))) (quote ()))))
     (if (pair? own) (each (fn (f) (use! st v f (quote %store) 2 e)) own) (use! st t (Wrote (fresh) at v) (quote %store) 0 e))))
-(define (made-now? to) (-> (Expr) truth) (match (bare to) ((Name n) (case (%symbyte n 0) ((61 43) #t) (else #f))) (else #f)))
+(define (made-now? to) (-> (Expr) truth) (match (bare to) ((Name n) (if (%eq (%symbyte n 0) 61) #t (%eq (%find n (quote made%) 0) 0))) (else #f)))
 (define (data-type! st q) (-> (State Term) Type)
   (cond ((%eq? (%kind q) (quote int)) (cond ((if (%eq q 0) #t (%eq q 1)) (const! st q)) ((if (%le JS-INT-LOW q) (%lt q SIZE-TOP) #f) (span! st q (%add q 1))) (else (kinds! st 1))))
         ((%eq? (%kind q) (quote float)) (kinds! st (float-side q)))
