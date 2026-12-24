@@ -212,7 +212,7 @@ fn file(head: [u64; 10], code: &[u8], made: [(u64, usize); 3]) -> Vec<u8> {
 }
 
 /// BY lowers SRC, as `lower_for` takes it. WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` or `typed` for a runtime that programs link to, whose image holds what its definitions made, or (IMPORTS CODE STATICS KEY TEXTS) for a program linked to a runtime, whose texts it uses as its own.
-pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String, Vec<u64>), String> {
+pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), String> {
     let host = super::name(world) == Some("host");
     let base = if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
     let m = Mem::at(base + STATICS_AFTER);
@@ -251,16 +251,12 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String, Ve
     let end = |n: u64| n.next_multiple_of(PAGE as u64) as i64;
     let links = if rows.is_empty() { String::new() } else { format!("(({}) {} {} {} ({texts}))", rows.join(" "), end(code_base + code.len() as u64), end(m.static_next()), key as i64) };
     drop(m);
-    let mut pins = Vec::new();
     if super::name(world).is_some() && !host {
         let path = std::env::temp_dir().join(format!("qx-ready-{}-{:?}.img", std::process::id(), std::thread::current().id()));
         std::fs::write(&path, &out).map_err(|e| e.to_string())?;
-        let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || { super::ops::HASHED.set(Some(Vec::new())); run_here(span, |w| w.0).map(|d| (d, super::ops::HASHED.take().unwrap_or_default())) }));
+        let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
         let _ = std::fs::remove_file(&path);
-        let (Done(start, m, _code), hashed) = ready?;
-        pins = hashed;
-        pins.sort_unstable();
-        pins.dedup();
+        let Done(start, m, _code) = ready?;
         // The log of changed old objects is not in the file, so a program's first collection visits everything.
         m.set_st(super::mem::S_MINORS, W::uint(0));
         // Nothing runs here, so no root is held: the state still has the top of the deepest call that allocated last.
@@ -269,7 +265,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String, Ve
         let made = m.made();
         out = file(head(made, start), &code, made);
     }
-    Ok((out, map, links, pins))
+    Ok((out, map, links))
 }
 
 fn bytes_of((at, n): (u64, usize)) -> &'static [u8] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(at as *const u8, n) } } }
@@ -314,7 +310,7 @@ fn value(w: W) -> u64 { if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 } }
 
 fn is_fn(w: W) -> bool { w.is_ptr() && super::mem::kind_of(w) == super::mem::K_CLO }
 
-fn run_with<T: Send + 'static>(args: Vec<String>, run: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send + 'static) -> Result<Done, String> {
     let run = std::thread::Builder::new()
         .stack_size(STACK_BYTES.min(super::mem::room() as usize))
         .spawn(move || { super::sys::set_args(args); run() })

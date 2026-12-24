@@ -96,8 +96,10 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%cons", |m, a| { let p = m.alloc(K_PAIR, 2)?; mem::set(p, mem::PAIR_CAR, a[0]); mem::set(p, mem::PAIR_CDR, a[1]); Ok(p) }),
     ("%null?", |_, a| Ok(W::bool(a[0] == W::NIL))),
     ("%exit", |m, a| { let _ = std::io::stdout().flush(); std::process::exit(int(m, a[0])? as i32) }),
-    ("%sys-own", |m, a| { use super::image::{Span, entry}; let Some((d, _)) = entry(Span::whole("/proc/self/exe")?, |w| w == b"data")? else { return Ok(W::NIL) };
-        let name = super::sys::arg(a, 0); entry(d, |w| w == name.as_bytes())?.map_or(Ok(W::NIL), |(f, _)| m.alloc_text(f.read(0, f.len as usize).map_err(|e| e.to_string())?)) }),
+    ("%sys-own", |m, a| { use super::image::{Span, entry}; let name = super::sys::arg(a, 0); let named = |of| entry(of, |w| w == name.as_bytes()); let whole = || Span::whole("/proc/self/exe");
+        let mut own = named(whole()?)?;
+        for part in [&b"data"[..], b"lib"] { if own.is_none() { own = entry(whole()?, |w| w == part)?.map_or(Ok(None), |(d, _)| named(d))? } }
+        own.map_or(Ok(W::NIL), |(f, _)| m.alloc_text(f.read(0, f.len as usize).map_err(|e| e.to_string())?)) }),
     ("%sys-read", |m, a| std::fs::read(super::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_text(b))),
     ("%sys-write", |m, a| std::fs::write(super::sys::arg(a, 0), super::sys::bytes(m, a[1])).map_or_else(|e| m.alloc_text(e.to_string().into_bytes()), |()| Ok(W::ZERO))),
     ("%sys-list", super::sys::list_dir),
@@ -216,9 +218,6 @@ fn digits(m: &Mem, n: i64) -> Result<W, Fault> {
     m.alloc_str(&text[at - usize::from(n < 0)..]).map(|w| ascii_if(w, true))
 }
 
-// What a program that an image keeps has hashed by its address: packing the heap leaves it in place (qc/qx/dense.qc).
-thread_local! { pub static HASHED: std::cell::RefCell<Option<Vec<u64>>> = const { std::cell::RefCell::new(None) }; }
-
 pub fn hash(m: &Mem, w: W) -> u64 {
     const MASK: u64 = (1 << 47) - 1;
     if let Some(i) = m.int(w) { return mix(i as u64) & MASK }
@@ -233,9 +232,7 @@ pub fn hash(m: &Mem, w: W) -> u64 {
         return h;
     }
     if w.is_float() { return mix(if w.as_float() == 0.0 { 0 } else { w.0 }) & MASK }
-    if !w.is_ptr() { return 0 }
-    HASHED.with_borrow_mut(|h| if let Some(h) = h { h.push(w.payload()) });
-    mix(m.region_offset(w.payload())) & MASK
+    if w.is_ptr() { mix(m.region_offset(w.payload())) & MASK } else { 0 }
 }
 
 fn ascii(m: &Mem, w: W) -> bool { m.is(w, K_STR) && mem::get(w, STR_HASH).0 >> 56 == 1 }
