@@ -17,7 +17,7 @@
 (define (inner-table n)
   (let ((t (%alloc (%add T-WORDS n))))
     (begin (%store t T-SHAPE INNER) (%store t T-META (quote ())) (%store t T-ARRAY NO-ITEMS) (%store t T-N 0)
-           (%store t T-SLOTS NO-SLOTS) (heap-inner! t T-SLOTS))))
+           (%store t T-SLOTS NO-SLOTS) (heap-inner! t T-SLOTS) t)))
 (define (inner-put t i v) (changes t) (%store t (%add T-WORDS i) v))
 (define (record-shape ks) (-> ((seq ShapeKey)) Shape) (fold shape-named INNER ks))
 (define (literal-room n) (-> (int) Items) (%alloc n))

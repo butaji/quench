@@ -14,7 +14,7 @@
 (define (us-small? t) (fits? t US-SMALL))
 (define (us-gains? w t) (if (us-small? t) #t (not (us-ends? (%car w) t))))
 (define (us-worth w c t shared) (if (if (us-gains? w t) #t (us-meets? (us-lives (%cdr w) c) (us-lives (%cdr w) t))) t shared))
-(define (us-meets? xs ys) (any? (fn (x) (mem? x ys)) xs))
+(define (us-meets? xs ys) (let ((m (names-set ys))) (any? (fn (x) (pair? (names-get m x))) xs)))
 (define (us-own t m)
   (cond ((not (pair? t)) m) ((%eq? (%car t) (quote quote)) m)
         (else (fold-term (fn (x got) (us-own x got)) (us-naming (names-bound t) m) t))))
