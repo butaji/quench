@@ -202,9 +202,9 @@
 ;; it is young and again in the full collections its growth brings about: they pay when grown / spent < kept / (room + kept).
 (gc-younger
  (fn (minors grown spent kept room rest)
-   (if (%lt (%mul (%shr spent 10) (%shr kept 10)) (%mul (%shr grown 10) (%shr (%add kept room) 10)))
+   (if (%lt (%mul (%shr spent 12) kept) (%mul (%shr grown 12) (%add kept room)))
        (let ((n (gc-larger 1 (gc-smaller DULL-MOST (%mul 2 (gc-st S-DULL))))) (x (gc-set S-DULL n)) (y (gc-set S-ALONE n)) (z (gc-set S-MINORS 0))) 0)
-       (let ((x (gc-set S-DULL 0))) (if (%lt rest (%shr room 2)) (let ((y (gc-set S-MINORS 0))) 1) (let ((y (gc-set S-MINORS (%sub minors 1)))) 0))))))
+       (let ((x (gc-set S-DULL 0))) (if (if (%lt rest GROW-BYTES) #t (if (%lt rest (%shr kept 2)) (%lt rest (%shr room 2)) #f)) (let ((y (gc-set S-MINORS 0))) 1) (let ((y (gc-set S-MINORS (%sub minors 1)))) 0))))))
 (gc-older
  (fn (kept)
    (let ((k (gc-set S-KEPT kept)) (n (gc-st S-ALONE)))

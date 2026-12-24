@@ -7,7 +7,7 @@ const NAMES = /^(?:\/(?!\.{1,2}(?:\/|$))[\w@+.-]+)+$/, href = (e, f) => NAMES.te
 let made;
 // A relative request is asked of the system directly: the real path of that file, or with one of EXTS after its name. A TypeScript file's request is then found by the rule the type checker uses (no ending, tsconfig's paths); anything else goes to Node's resolver.
 const TYPED = /\.(?:[cm]?ts|tsx)$/;
-const found = (e, from, spec, exts) => (spec[0] === '.' && (spec[1] === '/' || spec[1] === '.' && spec[2] === '/') && !/\/\.{0,2}$/.test(spec) && !e.options['--preserve-symlinks'] ? e.H.find(from, spec, exts) : undefined) ?? (TYPED.test(from) ? e.H.typed(from, spec) ?? undefined : undefined);
+const found = (e, from, spec, exts) => (spec[0] === '.' && (spec[1] === '/' || spec[1] === '.' && spec[2] === '/') && !/\/\.{0,2}$/.test(spec) && !e.options['--preserve-symlinks'] ? e.H.find(from, spec, exts) : undefined) ?? (TYPED.test(from) ? e.H.find(from, spec) ?? undefined : undefined);
 const cjs = (e, src, url) => { const m = made; made = undefined; return m?.url === url && m.src === src ? m.fn : e.H.compile(url, `function (exports, require, module, __filename, __dirname) {${src.replace(/^#!.*/, '')}\n}`); };
 // A text that CommonJS refuses is a module when it has module syntax, or when only the wrapper is in its way: it declares one of the wrapper's names, or awaits at its top.
 const ONLY_COMMON = /\bawait\b|\b(?:let|const|class)\b[^;]*?\b(?:exports|require|module|__(?:file|dir)name)\b/;
