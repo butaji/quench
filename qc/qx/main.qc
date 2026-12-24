@@ -394,9 +394,9 @@
         (fn (tmp path)
           (let* ((by (lower)) (term (real-term (realize-in recipe (quote ()) slots)))
                  (ends (if (if (%eq? (%kind world) (quote sym)) (not (%eq? world (quote host))) #f) (list "" ".map" ".links") (list "" ".map")))
-                 (key (mixed (made-key (EXE)) (mixed (if (sym? by) (made-key by) (recipe-key by)) (recipe-key (list term world))))) (same (keep-read "image" key)))
-            (begin (if (if (%null? same) #f (copied? same tmp ends)) 0
-                       (begin (run! (quote image) (list tmp term world by) 17) (keep-put! "image" key path)))
+                 (key (mixed (hashes (in-roots (PRELUDE)) (made-key (EXE))) (mixed (if (sym? by) (made-key by) (recipe-key by)) (recipe-key (list term world))))) (same (keep-read "image" key)))
+            (begin (if (if (%null? same) #f (copied? (cat (list (IMAGES) "/" same)) tmp ends)) 0
+                       (begin (run! (quote image) (list tmp term world by) 17) (keep-put! "image" key file)))
                    (each (fn (end) (if (rename-file (%symcat tmp end) (%symcat path end)) 0 (fail (%symcat "cannot write " path)))) (%cdr ends)))))))
 (define (copied? from to ends) (-> (str str (seq str)) bool)
   (all? (fn (end) (if (< 0 (changed-at (%symcat from end))) (= 0 (status-of (ran-one (list "cp" (%symcat from end) (%symcat to end)) 60000))) #f)) ends))
@@ -453,7 +453,7 @@
 (define (CHECK-FILES) (app (FILES (quote check)) (program-files "qc/qx/check/")))
 (define (TYPES-FILES) (in-roots (FILES (quote types))))
 (define (cmd-types ws) (if (%null? ws) (fail "usage: qx types FILE.ts...") (say-failed (qc-value (TYPES-FILES) (app (in-roots (quote ("qc/types/lib.d.ts"))) ws)))))
-(define (cmd-check ws) (begin (if (go-in (ROOT)) 0 (fail "cannot enter the tree")) (trim-caches!) (say-failed (qc-value (CHECK-FILES) ws))))
+(define (cmd-check ws) (begin (if (go-in (ROOT)) 0 (fail "cannot enter the tree")) (trim-caches!) (say-failed (value-of (quote native) (%cons (image-in (PROGRAM-SLOTS) "check" (ex (CHECK-FILES) (quote ())) (quote host)) (%cons (EXE) ws)) 1))))
 (define (LANGS) (-> () (seq (pair sym (pair sym (seq sym))))) (app (map (fn (r) (let ((ends (part-named (kids-from r 1) (quote ends)))) (%cons (bind-name r) (%cons (bind-name ends) (words-in (kids-from ends 1)))))) (FRONTS)) (quote ((node node)))))
 (define (langs-of f) (keep (fn (l) (any? (fn (e) (ends? (%symcat "." e) f)) (%cdr l))) (LANGS)))
 (define (lang-of f) (let ((ls (langs-of f))) (if (%null? ls) (fail (cat (list f ": not a .qc, .lua, .js, .ts, .wasm, .wat or .wast file"))) (%car (%car ls)))))

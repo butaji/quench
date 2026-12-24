@@ -14,7 +14,6 @@ thread_local! {
     static MEM: Cell<*const Mem> = const { Cell::new(std::ptr::null()) };
     static TABLE: Cell<u64> = const { Cell::new(0) };
     static APPLY1: Cell<usize> = const { Cell::new(0) };
-    static CODE_NEXT: Cell<usize> = const { Cell::new(0) };
     static REST: Cell<Option<Rest>> = const { Cell::new(None) };
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
@@ -198,14 +197,14 @@ fn place(m: &Mem, low: &Lowered, arena: &mut pages::Arena, keep: Option<std::pat
     Ok(placed)
 }
 
-/// Prints LOWERED, a program linked to the running image whose table is the next static address, into the running process and returns what it evaluates to.
+/// Prints LOWERED, a program linked to the running image whose table is the next static address, into the running process and returns where its code starts.
 #[cfg(feature = "printer")]
 pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     let low = decode(lowered)?;
-    let mut arena = pages::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY).map_err(|e| e.to_string())?;
+    let mut arena = pages::Arena::fixed(m.st(super::mem::S_CODE).payload() as usize, crate::clif::image::IMAGE_CAPACITY).map_err(|e| e.to_string())?;
     let placed = place(m, &low, &mut arena, None, false)?;
-    CODE_NEXT.set(arena.seal().map_err(|e| e.to_string())?);
-    placed.addr("main").map(enter)
+    m.set_st(super::mem::S_CODE, W::uint(arena.seal().map_err(|e| e.to_string())? as u64));
+    placed.addr("main").map(|main| W::uint(main as u64))
 }
 
 /// Without the printer a runtime only runs what is printed already: the one that `quench aot` puts under a program.
@@ -260,6 +259,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         Ok([placed.addr("main")?, placed.addr("kq.apply1")?])
     })?;
     let texts = m.texts(at).into_iter().map(|w| format!("({} {})", super::write_text(super::mem::str_bytes(w)), w.payload())).collect::<Vec<_>>().join(" ");
+    m.set_st(super::mem::S_CODE, W::uint((code_base + code.len() as u64).next_multiple_of(PAGE as u64)));
     let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
     let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
     let head = |made: [(u64, usize); 3], start: u64| [at, code.len() as u64, made[0].1 as u64, OPS_FINGERPRINT, code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start];
@@ -402,12 +402,12 @@ fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>, step: 
         KEY.set(head[7]);
         REST.set(Rest::of(span, end));
     }
-    CODE_NEXT.set((head[5] + code_len).next_multiple_of(PAGE as u64) as usize);
     let arena = pages::Arena::file(head[5] as usize, &span.file, span.at + code_at, code_len as usize).map_err(|e| e.to_string())?;
     if let Some(m) = runtime {
         m.map_made(&span.file, span.at + st_at, [statics_len as usize, head[8] as usize, head[9] as usize])?;
         START.set(head[10]);
     } else {
+        mem().set_st(super::mem::S_CODE, W::uint((head[5] + code_len).next_multiple_of(PAGE as u64)));
         crate::clif::pages::map_file(head[6] as usize, &span.file, span.at + st_at, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((head[6] + statics_len).next_multiple_of(PAGE as u64));
     }
@@ -448,7 +448,7 @@ fn linked(span: &Span, step: Projection) -> Result<W, String> {
 }
 
 /// Runs the code of a program from its entry on.
-fn enter(main: usize) -> W { W(unsafe { std::mem::transmute::<usize, extern "C" fn() -> u64>(main) }()) }
+pub fn enter(main: usize) -> W { W(unsafe { std::mem::transmute::<usize, extern "C" fn() -> u64>(main) }()) }
 
 // A program's stack and its roots together stay under 75 MB, however deep it calls.
 const SEG_STACK: usize = 56 << 20;

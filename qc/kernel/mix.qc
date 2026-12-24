@@ -69,7 +69,7 @@
           (tops-of fx root)
           (let ((a (ann fx root)))
             (begin (each (fn (l) (ann-copy fx l)) (%load (%load fx IDS) COPIED))
-                   (let ((lams (needed-lams a (%load fx LT))) (external (%load (%load fx NUMS) EXTERN)))
+                   (let* ((external (%load (%load fx NUMS) EXTERN)) (needed (needed-lams a (%load fx LT))) (lams (if (%eq external 0) needed (known-named fx needed))))
                      (list a (lam-tries (lam-trie lams 0)) (app inputs (own-inputs fx)) external pins
                            (if (%eq external 0) (quote ()) (known-names lams)) (quote ())))))))))
 (define (unit-name fx u) (if (%eq u 0) (quote root) (let ((n (%load (%load fx NAMEOF) u))) (if (%eq? (%kind n) (quote sym)) n u))))
