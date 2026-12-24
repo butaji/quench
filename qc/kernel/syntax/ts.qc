@@ -150,10 +150,9 @@
 (define (ts-names-of s) (-> (Stmt) (seq sym)) (ee-var-names (list s) (heads (ee-lex (list s) 2))))
 
 (define (ts-as? t limit) (if (if (%lt limit 8) (if (nm? t (quote as)) 1 (nm? t (quote satisfies))) 0) (not (nl? t)) 0))
-(define (ts-binary cx t limit e seed steps) (-> (int Token int Expr (or nil Expr) (seq Steps)) (pair Expr Token))
-  (let* ((u (nx t)) (r (if (tk? u (quote const)) (%cons (TName (quote const) (quote ())) (nx u)) (ts-type cx u))))
-    (if (typed? t) (binary-go cx (%cdr r) limit (TsAs (tword t) (close-chain e seed steps) (%car r)) (quote ()) (quote ()))
-        (binary-go cx (%cdr r) limit e seed steps))))
+(define (ts-climbed cx d limit r) (-> (int int int (pair Expr Token)) (pair Expr Token))
+  (let* ((t (%cdr r)) (u (nx t)) (of (if (tk? u (quote const)) (%cons (TName (quote const) (quote ())) (nx u)) (ts-type cx u))))
+    (climb-on cx d limit (%cons (if (typed? t) (TsAs (tword t) (chain-closed (%car r)) (%car of)) (%car r)) (%cdr of)))))
 (define (ts-assert cx t) (-> (int Token) (pair Expr Token))
   (let* ((k (tk? (nx t) (quote const))) (r (if k (%cons (TName (quote const) (quote ())) (nx (nx t))) (ts-type cx (nx t)))) (e (unary cx (ts-close (%cdr r)))))
     (%cons (if (typed? t) (TsAs (quote as) (%car e) (%car r)) (%car e)) (%cdr e))))

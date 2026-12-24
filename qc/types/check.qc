@@ -125,7 +125,7 @@
        (match s
          ((TsDecl _ _ _ ty) (st-ty env ty))
          ((FuncDecl _ ps _ _ _ _ _) (sig-stated env n ps))
-         ((VarDecl kind ds _) (let ((b (bind-of (fold (fn (x e) (more-vars e (decl-binds e kind x))) (with-now env (quote ())) (keep (fn (x) (match x ((Declarator p _) (mem? n (target-names p))))) ds)) n))) (if (%null? b) (st-refuse env (cat (list n " has no type"))) (match b ((SBind _ t _) t)))))
+         ((VarDecl kind ds _) (let ((b (env-bind (fold (fn (x e) (more-vars e (decl-binds e kind x))) (with-now env (quote ())) (keep (fn (x) (match x ((Declarator p _) (mem? n (target-names p))))) ds)) n))) (if (%null? b) (st-refuse env (cat (list n " has no type"))) (match b ((SBind _ t _) t)))))
          (else (st-refuse env (cat (list n " is not checked yet")))))))))
 (define (sig-stated env n ps0) (-> (SEnv sym (seq Target)) ST)
   (match (sig-of ps0)
@@ -167,7 +167,7 @@
     ((FuncDecl w ps _ _ _ _ _) (let ((n (if (%null? w) (quote default) (word-text w)))) (reset (GotBinds (list (SBind n (sig-stated (with-pos env (stmt-pos s 0)) n ps) 0))))))
     (else (GotBinds (quote ())))))
 (define (declared-env start end ss) (-> (SEnv SEnv (seq Stmt)) SEnv)
-  (more-vars start (concat-map (fn (s) (match (stmt-at s) ((VarDecl _ ds _) (concat-map (fn (n) (let ((b (bind-of end n))) (if (%null? b) (quote ()) (list b)))) (names-declared ds))) (else (quote ())))) ss)))
+  (more-vars start (concat-map (fn (s) (match (stmt-at s) ((VarDecl _ ds _) (concat-map (fn (n) (let ((b (env-bind end n))) (if (%null? b) (quote ()) (list b)))) (names-declared ds))) (else (quote ())))) ss)))
 (define (body-errs env ps body odd) (-> (SEnv (seq Target) (seq Stmt) int) (seq sym))
   (match (reset (Proved (st-fun env ps body 0 odd (quote ())))) ((Refused why) (list why)) (else (quote ()))))
 (define (st-each env ss gives errs) (-> (SEnv (seq Stmt) (seq ST) (seq sym)) Outcome)

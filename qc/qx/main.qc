@@ -327,9 +327,10 @@
 (define (cached-image name recipe) (image-in (PROGRAM-SLOTS) name recipe (quote ())))
 (define (image-file name recipe) (cat (list name "." (itos (mixed (recipe-key recipe) (%hash (LOWERER)))) ".img")))
 (define (image-in slots name recipe world) (image-at slots name (image-file name (if (%null? world) recipe (list recipe world))) recipe world))
-(define (image-at slots name file recipe world)
+(define (image-at slots name file recipe world) (image-by lowerer! slots name file recipe world))
+(define (image-by lower slots name file recipe world)
   (memo (IMAGES) file
-        (fn (tmp path) (begin (let ((by (lowerer!))) (run! (quote image) (list tmp (real-term (realize-in recipe (quote ()) slots)) world by) 17))
+        (fn (tmp path) (begin (let ((by (lower))) (run! (quote image) (list tmp (real-term (realize-in recipe (quote ()) slots)) world by) 17))
                               (each (fn (end) (if (%sys-rename (%symcat tmp end) (%symcat path end)) 0 (fail (%symcat "cannot write " path)))) (if (if (%eq? (%kind world) (quote sym)) (not (%eq? world (quote host))) #f) (list ".map" ".links") (list ".map")))))))
 (define (LOWERER) (%seg-ask))
 (define (lowerer!)
