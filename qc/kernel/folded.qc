@@ -2,7 +2,7 @@
 (define (told-out st t again) (-> (sxb rterm _) rterm)
   (let* ((known (known-by st)) (r (told-everywhere st known t)) (e (%car r)) (u (if (same-fns? st t e) (at-ease st t (eased st t)) e)))
     (if (same-fns? st t u) t
-        (let* ((in (%cons (%car known) (%cons (cadr known) (%cdr r)))) (v (again st t u (fn (c) (folds-on st in again c)))))
+        (let* ((in (%cons (%car known) (%cons (cadr known) (%cdr r)))) (v (once-named st (again st t u (fn (c) (folds-on st in again c))))))
           (told-out st (redone st v (living (idle-gone st (unfolded-on st v))) (fn (c) (eased st c))) redone-near)))))
 (define (folds-on st known again t) (-> (sxb snlook _ rterm) rterm)
   (let ((e (%car (told-everywhere st known (eased st t))))) (if (same-fns? st t e) t (again st t e (fn (c) (folds-on st known again c))))))
