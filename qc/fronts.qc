@@ -15,5 +15,5 @@
   (unit (sc kind home params body expr? name)
     (if (%eq? kind (quote loop)) (js-loop sc body) (js-unit sc kind home params body expr? name)) (js-parser-fn js-regex-parse))
   (first js-args js-start (quote (policy 1 0.0)) js-parser-fn)
-  (pure (asks fn-asked loop-asked) (stored EvalAt) (gives staged-js-tree ParseOut) (gives staged-js-start RunRec) (gives staged-js-path sym) (takes js-parser-fn sym sym Goal) (gives js-parser-fn ParseOut) (static Tree Scope ScopeItem)))
+  (pure (asks fn-asked loop-asked eval-at callers-parse) (stored EvalAt Heat) (gives staged-js-tree ParseOut) (gives staged-js-start RunRec) (gives staged-js-path sym) (takes js-parser-fn sym sym Goal) (gives js-parser-fn ParseOut) (static Tree Scope ScopeItem)))
  (qc (ends qc) (parser qc-parser qc-parse)))
