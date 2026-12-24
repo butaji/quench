@@ -336,6 +336,8 @@
           (call-argument-kind
             (let ((f (fn (x y) (if (p y) x (%fadd (f (%fsub x 1.0) y) 1.0))))) (let ((a (f z y))) (let ((r (f (%i2f n) y))) (use a r (%kind r)))))
             (let ((f (fn (x y) (if (p y) x (%fadd (f (%fsub x 1.0) y) 1.0))))) (let ((a (f z y))) (let ((r (f (%i2f n) y))) (use a r (quote float))))))
+          (overwritten-slot (let ((v (%slot! a 1 x))) (let ((w (%slot! a 1 y))) (use v w)))
+                            (let ((w (%slot! a 1 y))) (use x w)))
           (unused-slot (let ((v (%slot (%load root 1) 0))) (f x)) (f x))
           (kind-of-blocks (let ((g (fn (a) (if (p a) (h (%kind a)) (f a))))) (let ((a (%alloc 1))) (let ((b (%alloc 2))) (q (g a) (g b))))) (let ((g (fn (a) (if (p a) (h (quote ptr)) (f a))))) (let ((a (%alloc 1))) (let ((b (%alloc 2))) (q (g a) (g b))))))
           (late-name (let ((e (%alloc 1))) (let ((_ (%store e 0 (quote ())))) (let ((f (fn (a) (g a (%load e 0))))) (let ((y (mk f))) (let ((z (%store e 0 y))) (h y)))))) (let ((f (fn (a) (g a y))) (y (mk f))) (h y)))
@@ -384,6 +386,11 @@
 (define (wrong-rewrites-1)
   (quote ((other-width (let ((n (%len b))) (%add n (%len c))) (let ((n (%len b))) (%add n n)))
           (changed-test (if (if (%eq (%load x 0) 7) (%store x 0 0) (quote #f)) 1 (if (%eq (%load x 0) 7) 2 3)) (if (%eq (%load x 0) 7) (if (%store x 0 0) 1 2) 3))
+          (different-destination (let ((v (%store a 1 x))) (let ((w (%store b 1 y))) w)) (%store b 1 y))
+          (different-slot (let ((v (%slot! a 1 x))) (let ((w (%slot! a 0 y))) w)) (%slot! a 0 y))
+          (observed-write (let ((v (%slot! a 1 x))) (let ((w (%slot! a 1 (%load a 1)))) w)) (%slot! a 1 (%load a 1)))
+          (dropped-effect (let ((v (%store a 1 (emit x)))) (let ((w (%store a 1 y))) w)) (%store a 1 y))
+          (changed-write-result (let ((v (%slot! a 1 x))) (let ((w (%slot! a 1 y))) v)) (%slot! a 1 y))
           (slot-argument-effect (let ((v (%slot b (f x)))) 0) 0)
           (changed-recursive-kind
             (let ((f (fn (x y) (if (p y) x (f 1 y))))) (let ((a (f (%i2f z) y))) (let ((r (f (%i2f n) y))) (use a r (%kind r)))))
