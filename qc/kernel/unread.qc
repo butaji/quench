@@ -40,7 +40,7 @@
 (define (un-level! s x l) (let ((e (names-get (%car s) x))) (if (if (pair? e) (%eq? (%cdr e) l) #f) s (%cons (names-put (%car s) x l) 1))))
 (define (un-pure? cx lv e)
   (cond ((not (pair? e)) #t) ((%eq? (%car e) (quote quote)) #t) ((%eq? (%car e) (quote fn)) #f) ((%eq? (%car e) (quote let)) (if (all? (fn (b) (un-pure? cx lv (cadr b))) (cadr e)) (un-pure? cx lv (caddr e)) #f)) ((%eq? (%car e) (quote shift)) #f)
-        ((if (pure-op? e) #t (case (%car e) ((if %car %cdr) #t) (else #f))) (all? (fn (x) (un-pure? cx lv x)) (%cdr e)))
+        ((if (if (pure-op? e) #t (reads-slot? (%car e))) #t (case (%car e) ((if %car %cdr) #t) (else #f))) (all? (fn (x) (un-pure? cx lv x)) (%cdr e)))
         (else #f)))
 (define (un-read cx lv r by t)
   (cond ((sym? t) (let ((c (names-get (%car r) t))) (if (pair? c) (reads! r by (%cdr c)) r)))
