@@ -6,9 +6,9 @@ pub mod image;
 pub mod sys;
 mod walk;
 
-use std::collections::HashMap;
-
 pub type Fixed = std::hash::BuildHasherDefault<std::collections::hash_map::DefaultHasher>;
+/// Every map of this program: without a random seed, so that equal runs do equal work.
+pub type Map<K, V> = std::collections::HashMap<K, V, Fixed>;
 /// The hash of the tables a program makes at its start: FNV-1a, ended so that a word of zeros in front still spreads.
 pub type Quick = std::hash::BuildHasherDefault<Fnv>;
 #[derive(Default)]
@@ -116,7 +116,7 @@ pub fn write_text(b: &[u8]) -> String { let mut out = String::new(); Writer { ou
 pub fn write_kept(w: W, kept: &[String], out: &mut String) { Writer { out, readable: true, kept, labels: None }.go(w) }
 
 /// Blocks reached more than once inside a block get a label, so shared and cyclic data keep their shape.
-struct Writer<'a> { out: &'a mut String, readable: bool, kept: &'a [String], labels: Option<(HashMap<u64, u32>, HashMap<u64, u32>)> }
+struct Writer<'a> { out: &'a mut String, readable: bool, kept: &'a [String], labels: Option<(Map<u64, u32>, Map<u64, u32>)> }
 
 impl Writer<'_> {
     fn go(&mut self, w: W) {
@@ -164,7 +164,7 @@ impl Writer<'_> {
 
     fn block(&mut self, w: W) {
         let top = self.labels.is_none();
-        if top { let mut seen = HashMap::new(); scan(w, &mut seen); self.labels = Some((seen, HashMap::new())) }
+        if top { let mut seen = Map::default(); scan(w, &mut seen); self.labels = Some((seen, Map::default())) }
         let Some((seen, labels)) = self.labels.as_mut() else { return };
         if let Some(l) = labels.get(&w.0) { self.out.push_str(&format!("#{l}#")) } else {
             if seen.get(&w.0).is_some_and(|&n| n > 1) { let l = labels.len() as u32; labels.insert(w.0, l); self.out.push_str(&format!("#{l}=")) }
@@ -176,7 +176,7 @@ impl Writer<'_> {
     }
 }
 
-fn scan(w: W, seen: &mut HashMap<u64, u32>) {
+fn scan(w: W, seen: &mut Map<u64, u32>) {
     if !w.is_ptr() { return }
     match mem::kind_of(w) {
         K_PAIR => { scan(mem::get(w, mem::PAIR_CAR), seen); scan(mem::get(w, mem::PAIR_CDR), seen) }
@@ -190,7 +190,7 @@ fn scan(w: W, seen: &mut HashMap<u64, u32>) {
 }
 
 /// W, wherever it lives, as words of M's static region: a block reached twice is copied once.
-pub fn copy(m: &Mem, w: W, seen: &mut HashMap<u64, W>) -> W {
+pub fn copy(m: &Mem, w: W, seen: &mut Map<u64, W>) -> W {
     if !w.is_ptr() { return w }
     match mem::kind_of(w) {
         K_INT64 => { let b = m.alloc_static(K_INT64, 1); mem::set(b, 1, mem::get(w, 1)); b }
