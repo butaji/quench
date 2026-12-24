@@ -125,3 +125,4 @@ By call sites in qc/kernel: `kid` 607, `nth` 121, `arg` 82, `len` 73 (lists), `m
 - `eq-rest` (clif-ops.qc): Of two objects whose second words are equal: a text's length, a wide integer's value, a pair's first.
 - `eq-unlike` (clif-ops.qc): Of two words that are not both pointers and not the same: only floats can still be equal, 0 and -0.
 - `text-guard` (clif-ops.qc): An op on text takes a sym. In a proven program that is a string or one of #t and #f, so the word's tag tells them apart.
+- `cell-text!` (clif-text.qc): A cold block reaches the runtime's state through an address of its own. Cranelift rebuilds a constant where it is read, but not the second copy it makes when two branches read the same one: in a loop that copy holds a register through every round.

@@ -47,9 +47,9 @@
                 (if (obj? ov) (bool (not (%null? (find ov kv)))) (throw-type (quote not-object)))))))
 
 (define (super-get-from base k recv) (-> ((or JSObject Sentinel nil) JSKey JSValue) JSValue)
-  (cond ((obj? base) (obj-get base k recv)) (else (throw-type (quote nullish-access)))))
+  (cond ((proto-object? base) (obj-get base k recv)) (else (throw-type (quote nullish-access)))))
 (define (super-set-to base k x recv strict) (-> ((or JSObject Sentinel nil) JSKey JSValue JSValue Truth) JSValue)
-  (cond ((obj? base) (if (obj-set base k x recv) x (if strict (throw-type (quote readonly)) x)))
+  (cond ((proto-object? base) (if (obj-set base k x recv) x (if strict (throw-type (quote readonly)) x)))
         (else (throw-type (quote nullish-access)))))
 (define (super-base home) (-> (JSValue) (or JSObject Sentinel nil)) (if (obj? home) (get-proto home) (quote ())))
 (define (cx-super-this sc) (-> (Scope) (-> (Env) JSValue))
