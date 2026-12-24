@@ -3,11 +3,16 @@
 (define (late-parts cx e) (-> (PCx Expr) Expr)
   (match e
     ((Fun ps b) (Fun ps (late-body cx ps (late-parts cx b))))
-    ((Let bs b) (Let (map (fn (c) (Bind (bind-name c) (late-parts cx (bind-value c)))) bs) (late-parts cx b)))
+    ((Let bs b) (Let (map (fn (c) (Bind (bind-name c) (match (join-in (list c)) ((Join _ ps j) (Fun ps (late-parts cx j))) (else (late-parts cx (bind-value c)))))) bs) (late-parts cx b)))
     ((If c a o) (If c (late-parts cx a) (late-parts cx o)))
     (else e)))
 (define (late-body cx ps b) (-> (PCx (seq sym) Expr) Expr)
-  (if (calls-none? b) b (let ((r (late-tail cx ps (quote ()) b))) (if (calls-none? r) r b))))
+  (if (if (calls-none? b) #t (holds-join? b)) b (let ((r (late-tail cx ps (quote ()) b))) (if (calls-none? r) r b))))
+(define (holds-join? e) (-> (Expr) truth)
+  (match e
+    ((Let bs b) (if (any? (fn (c) (if (join-name? (bind-name c)) #t (holds-join? (bind-value c)))) bs) #t (holds-join? b)))
+    ((If _ a o) (if (holds-join? a) #t (holds-join? o)))
+    (else #f)))
 (define (calls-none? e) (-> (Expr) truth)
   (match e
     ((Let bs b) (if (all? (fn (c) (call-free? (bind-value c))) bs) (calls-none? b) #f))
