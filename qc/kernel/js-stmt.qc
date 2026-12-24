@@ -78,7 +78,7 @@
     (fn (env) (begin (s1 env (c env)) NORMAL))))
 (define (csk-return s sc)
   (let ((v (return-value (kid s 1) sc))) (fn (env) (%cons RET (v env)))))
-(define (csk-if s sc) (cx-branch (cx (kid s 1) sc) (cstmt-opt (kid s 2) sc) (cstmt-opt (kid s 3) sc)))
+(define (csk-if s sc) (js-branch (kid s 1) sc (cstmt-opt (kid s 2) sc) (cstmt-opt (kid s 3) sc)))
 (define (csk-while s sc labels)
   (let ((c (cx (kid s 1) sc)) (b (cstmt-opt (kid s 2) sc)))
     (loop-hot s sc labels (fn (env p) (loop-while c b env labels (heat-in p))))))
