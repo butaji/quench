@@ -1,4 +1,5 @@
-(define (tab-keys t) (concat-map (fn (i) (let ((b (%load t i))) (if (pair? b) (map (fn (e) (%car e)) b) (quote ())))) (range 0 (%len t))))
+(define (tab-rows t i acc) (if (%lt i 0) acc (let ((b (%load t i))) (tab-rows t (%sub i 1) (if (pair? b) (app b acc) acc)))))
+(define (tab-keys t) (map (fn (e) (%car e)) (tab-rows t (%sub (%len t) 1) (quote ()))))
 (define (closed? st n e) (-> (State sym Expr) truth)
   (match e
     ((Fun ps _) (if (pair? (row-named (%load st S-GIVES) n)) (let ((ts (row-named (%load st S-TAKES) n))) (if (pair? ts) (if (%eq (len (%cdr ts)) (len ps)) (not (any? (fn (t) (untold? st t)) (all-kids (%cdr ts)))) #f) #f)) #f))

@@ -30,7 +30,7 @@
 (define (far-names env) (-> (Names) Names)
   (match env ((Names near far)
     (if (%null? near) env
-        (let* ((olds (concat-map (fn (i) (let ((b (%load far i))) (if (pair? b) b (quote ())))) (range 0 (%len far)))) (t (tab-new (%add (len olds) (len near))))
+        (let* ((olds (tab-rows far (%sub (%len far) 1) (quote ()))) (t (tab-new (%add (len olds) (len near))))
                (put (fn (x n) (%store t (hash-slot t x) (tab-with t x n)))))
           (begin (each (fn (e) (put (%car e) (%cdr e))) olds) (each (fn (e) (put (%car e) (%cdr e))) (rev near)) (Names (quote ()) t)))))))
 (define (named-at x env) (-> (sym Names) (seq (or sym (lits 0))))

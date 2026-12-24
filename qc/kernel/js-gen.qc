@@ -84,7 +84,7 @@
        (if (nullish? ret) 0
            (let ((r (js-call ret it (quote ()))))
              (let ((r2 (if async (await-value r) r))) (if (obj? r2) 0 (throw-type (quote not-object))))))))))
-(define (iter-close-quiet rec async) (-> (IterRec bool) int) (attempt (fn () (iter-close-now rec async)) (fn (c) 0) (fn (why) 0)))
+(define (iter-close-quiet rec async) (-> (IterRec bool) int) (begin (%seg-mark (%seg-ask) (fn (u) (begin (iter-close-now rec async) 0))) 0))
 (define (iter-close-now rec async) (-> (IterRec bool) sym)
   (match rec
     ((IterRec it _ _)

@@ -8,6 +8,8 @@
         (CkAloneWrong (quote narrowed-data.qc) "a test of a declared field made its record impossible")
         (CkAlone (quote part-first.qc))
         (CkAloneWrong (quote part-first-wrong.qc) "a part read before its tag kept the kinds of another variant")
+        (CkAlone (quote same-block.qc))
+        (CkAloneWrong (quote same-block-nil.qc) "two empty places were taken for the same block")
         (CkAlone (quote opened-type.qc))
         (CkAloneWrong (quote opened-type-wrong.qc) "an opened body kept a written type that its value does not have")
         (CkAlone (quote handed-type.qc))
