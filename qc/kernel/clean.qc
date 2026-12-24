@@ -46,7 +46,7 @@
 (define (typed-on st t n opened)
   (let* ((k (slots-read st t)) (u (if (if opened #t (not (%eq? k t))) (resulted st k) k)))
     (if (%eq? u t) t
-        (let ((r (clean st u))) (if (if (%eq n 0) #t (same-code? st r t)) r (typed-on st r (%sub n 1) (not (%eq? u k))))))))
+        (let ((r (clean st u 8))) (if (if (%eq n 0) #t (same-code? st r t)) r (typed-on st r (%sub n 1) (not (%eq? u k))))))))
 (define (resulted st t) (%cdr (cleaned st (fn (d) (results st (%car d) (%cdr d))) (%cons (quote ()) t))))
 
 (define (with-consts st t)
