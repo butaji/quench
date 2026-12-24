@@ -104,7 +104,7 @@
           ((%eq? h (quote let)) (walk-let p r (all-kids (kid d 1)) (kid d 2)))
           ((%eq? h (quote if)) (walk-if p r d))
           ((%eq? h (quote fn)) (then (walked r (one (quote closure) (Leaves (quote value)) (kid d 1))) (fn (s) (walked s (left-in (walk p (on-path (quote ())) (kid d 2)))))))
-          (else (then (walk-all p r (all-kids (kids-from d 1))) (fn (s) (operated p s d)))))))
+          (else (then (walk-all p r (all-kids (if (sym? h) (kids-from d 1) d))) (fn (s) (operated p s d)))))))
 (define (operated p r d) (-> (Program OnPath data) Walked)
   (let ((h (kid d 0)))
     (cond ((reading? h) (walked (learned r d (quote yes)) (one (quote read) (reason-of (program-births p) r d) d)))
