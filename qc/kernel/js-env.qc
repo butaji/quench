@@ -29,7 +29,8 @@
   ((InnerNames = inner) (names WordSet))
   ((InModule = module) (path sym))
   ((OfRealm = realm) (mark sym))
-  ((Heated = heated) (heat (or Heat nil)) (types Types)))
+  ((Heated = heated) (heat (or Heat nil)) (types Types))
+  ((Callees = callees) (them (seq CalleeSc))))
 (data (Scope bare) (ScopeOf (v (seq ScopeItem))))
 
 (cells F-UP F-TOP F-SLOTS)

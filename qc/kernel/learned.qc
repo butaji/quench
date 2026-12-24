@@ -11,8 +11,6 @@
 (define (hot-kept h) (-> (Hot) int) (changes learning) (let ((l (learning))) (begin (%store l 0 (%cons h (%load l 0))) 0)))
 (define (env-kept env) (-> (Frame) int) (changes learning)
   (let ((l (learning))) (begin (if (any? (fn (e) (same? e env)) (%load l 1)) 0 (%store l 1 (%cons env (%load l 1)))) (%addr env))))
-(define INLINE-ROOM 400)
-(define (less-nodes t n) (if (pair? t) (if (%lt n 1) n (less-nodes (%cdr t) (less-nodes (%car t) (%sub n 1)))) n))
 (define (sites-into sites) (-> (Sites) Sites) (changes learning) (%store (learning) 2 sites))
 (define (sites-now) (-> () Sites) (%load (learning) 2))
 (define (site-noted sites n) (changes sites) (%store sites 0 (%cons n (%load sites 0))))
