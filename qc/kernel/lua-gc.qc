@@ -1,5 +1,4 @@
 (define GC-KB 1024.0)
-(define (gc-used) (let ((d (%sub (gc-st S-SPENT) (%add (gc-st S-LOST) (%sub (gc-st S-LIMIT) (gc-st S-CURSOR)))))) (if (%lt d 0) 0 d)))
 (define (gc-switch-mode mode) (changes prog) (let ((old (%load (prog) S-GC-MODE))) (begin (%store (prog) S-GC-MODE mode) (list1 old))))
 (define (gc-set-running on) (changes prog) (begin (%store (prog) S-GC-ON on) (gc-set S-QUIET (if on 0 1)) (list1 0)))
 (define GC-PAUSE-DEFAULT 200)
