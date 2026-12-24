@@ -86,7 +86,10 @@
            (gc-free-end (%add l 48) le) (gc-free-six l le))
        (gc-free-six l le))))
 (gc-free-six (fn (l le) (if (%lt (%add l 5) le) (let ((w (%word l))) (if (%eq w 0) (gc-free-six (%add l 6) le) (%add l (gc-before w)))) (gc-free-next l le))))
-(gc-before (fn (w) (%sub (gc-past (%and w (%sub 0 w))) 1)))
+(gc-before
+ (fn (w)
+   (if (%eq (%and w 0xffffff) 0) (if (%eq (%and w 0xffffffff) 0) (if (%eq (%and w 0xffffffffff) 0) 5 4) 3)
+       (if (%eq (%and w 0xffff) 0) 2 (if (%eq (%and w 0xff) 0) 1 0)))))
 (gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%read 1 l)) l (gc-free-next (%add l 1) le)) le)))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
