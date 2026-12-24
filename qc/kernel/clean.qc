@@ -234,7 +234,8 @@
                 (defs (map (fn (d) (result-def st d)) ds)))
            (begin (ask! st (list (quote shapes) (quote ()) 0 1)) (%cons (by-reach defs to) to)))))
 (define (result-def st d)
-  (let ((ps (map (fn (p) (leaf-param st p)) (cadr d)))) (list (%car d) (map (fn (p) (%car p)) ps) (unpacked st ps (caddr d) (hm-or (%load st R-RESULTS) (%car d) (quote none))))))
+  (let ((ps (map (fn (p) (leaf-param st p)) (cadr d)))) (list (%car d) (map (fn (p) (%car p)) ps) (unpacked st ps (caddr d) (unsaid-shape (hm-or (%load st R-RESULTS) (%car d) (quote none)))))))
+(define (unsaid-shape s) (if (atom-shape? s) (list (quote is) 0) s))
 (define (leaf-param st p)
   (let ((s (hm-or (%load st R-SHAPES) p (quote none))))
     (if (pair? s) (let ((r (fresh st (quote r)))) (%cons r (opened-shape st p s r))) (list p))))
@@ -480,7 +481,7 @@
   (case known ((never) c) ((yes) (after st c (leaf st (caddr t) s))) ((no) (after st c (leaf st (cadddr t) s))) (else (list (quote if) c (leaf st (caddr t) s) (leaf st (cadddr t) s)))))
 (define (after st c b) (if (atom? c) b (list (quote let) (list (list (fresh st (quote r)) c)) b)))
 (define (leaf-atom st t s)
-  (cond ((not (pair? s)) t) ((atom-shape? s) 0) ((unreached? st t) 0)
+  (cond ((not (pair? s)) t) ((atom-shape? s) (constant-in s)) ((unreached? st t) 0)
         (else (let ((v (if (const? st t) (cval st t) 0)) (fs (if (sym? t) (tab-get (%load st R-FIELDS) t) 0)))
           (cond ((pair? v) (leaf-of (fn (t s) (leaf-atom st t s)) s (part-read st t v #t) (part-read st t v #f))) ((pair? fs) (leaf-of (fn (t s) (leaf-atom st t s)) s (%car (%cdr fs)) (%cdr (%cdr fs)))) (else (fail (list (quote no-fields) t))))))))
 (define (unreached? st t) (if (sym? t) (%eq? (hm-or (%load st R-SHAPES) t (quote none)) (quote never)) 0))
@@ -492,7 +493,7 @@
 (define (leaf-call st t fs s)
   (let ((h (leaf st (%car t) (quote none))) (as (sent st (%car t) (%cdr t))))
     (let ((call (if (pair? h) (%cons h as) (call-of h as))))
-      (if (if (pair? fs) (if (pair? s) (equal? (leaf-path fs) (leaf-path s)) #f) #t) call
+      (if (if (pairs? fs) (if (pair? s) (equal? (leaf-path fs) (leaf-path s)) #f) (if (atom-shape? fs) (if (pair? (def-of st (%car t))) (if (pair? s) (%eq? (constant-in s) 0) #f) (not (pairs? s))) #t)) call
           (let* ((r (fresh st (quote r))) (x (fresh st (quote r))) (bs (opened-shape st x fs r))) (nest-lets (%cons (list r call) bs) (leaf-atom st x s)))))))
 (define (leaf-path s)
   (let ((p (parts-of s)))
