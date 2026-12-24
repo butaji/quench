@@ -155,7 +155,7 @@
 (define (sd-first st me lam xs ok stores)
   (if (pair? xs) (let ((r (sd-loop st me lam (%car xs) ok stores))) (if (pair? r) r (sd-first st me lam (%cdr xs) ok stores))) (%cons (list me lam) (quote ()))))
 (define (sd-walker st x me lam it want bases fast apart ints rooms)
-  (let ((w (%alloc 13))) (begin (%store w SD-WORDS (if (sd-computed? x (caddr lam)) 0 1)) (%store w SD-ST st) (%store w SD-X x) (%store w SD-ME me) (%store w SD-PS (cadr lam)) (%store w SD-IT it) (%store w SD-WANT want) (%store w SD-BASES bases) (%store w SD-FAST fast) (%store w SD-BEST NO-FACTS) (%store w SD-ROOMS rooms) (%store w SD-APART apart) (%store w SD-INTS ints) w)))
+  (make-block st x me (cadr lam) it want bases fast NO-FACTS apart ints rooms (if (sd-computed? x (caddr lam)) 0 1)))
 (define (sd-again w f as) (changes w)
   (let ((want (%load w SD-WANT)) (back (call-of (%load w SD-ME) as)))
     (begin (if (%lt (len (sd-reads (%load w SD-BEST))) (len (sd-reads f))) (%store w SD-BEST f) 0)

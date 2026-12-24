@@ -53,7 +53,7 @@
           (else (walks fx (caddr t))))))
 
 (define (groups-in es roots n)
-  (let ((low (zero-block n)) (groups (zero-block n)) (open (zero-block n)) (seen (%alloc 2)))
+  (let ((low (zero-block n)) (groups (zero-block n)) (open (zero-block n)) (seen (make-block 0 0)))
     (let ((close (fn (u) (let* ((at (%sub (%load seen 1) 1)) (v (%load open at))) (begin (%store seen 1 at) (%store groups v u) (if (%eq v u) 0 (close u)))))))
       (let ((visit (fn (u)
               (if (%lt 0 (%load low u)) (if (%eq (%load groups u) 0) (%load low u) (%load seen 0))
