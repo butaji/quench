@@ -142,7 +142,9 @@
 (define (early-branch-laws maker) (-> (sym) (seq Law))
   (let ((answer (quote (residual 42 ()))))
     (projection-examples maker
-      (list (list "early-pair-test" "((dif (v 1) (k 42) (v 1)) () ((1 src 1)) 0 () () ())" answer)
+      (list (list "static-test-needs-fact" "((sif (v 2) (k 42) (k 9)) () ((1 src 1) (2 flag 0)) 0 () () ())" (quote (mix-error dynamic-test)))
+            (list "static-dead-escape" "((sif (k 0) (v 1) (k 42)) () ((1 src 1)) 0 () () ())" answer)
+            (list "early-pair-test" "((dif (v 1) (k 42) (v 1)) () ((1 src 1)) 0 () () ())" answer)
             (list "early-disjoint" "((dif (dop %eq? ((v 1) (k token))) (v 1) (k 42)) () ((1 src 1)) 0 () () ())" answer))
       "((src (alive x) syntax))")))
 (define (branch-laws maker) (-> (sym) (seq Law))
