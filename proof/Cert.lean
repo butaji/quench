@@ -458,24 +458,21 @@ private def calleeLookup (e : S) : Bool :=
 
 /-- Follow the lexical continuation of the store, allowing only the
     callee lookup between the initialization and its use. -/
-partial def delivered (env index load : String) : S → Bool
+partial def delivered (accept : String → S → Bool) (env index load : String) : S → Bool
   | .list [.atom "let", .list [.list [.atom x, e]], body] =>
     if x == env then false
     else if e == .list [.atom load, .atom env, .atom index] then
-      match body with
-      | .list [.atom "let", .list [.list [_, call]], _] => passedWord x call
-      | _ => false
-    else calleeLookup e && !(words e).contains env && delivered env index load body
+      accept x body
+    else calleeLookup e && !(words e).contains env && delivered accept env index load body
   | _ => false
 
 /-- The residual kernel is now a literal. Identify the single initialized
     lexical slot whose result is read, excluding setup stores and other data. -/
-def foldedWord (r : S) : Option Nat := do
+def foldedLiteral (accept : String → S → Bool) (r : S) : Option String := do
   let binds := entryBinds r
   let [answer] := binds.filterMap (fun (_, e, body) => do
     let .list [.atom store, .atom env, .atom index, .atom word] := e | none
     let load ← [("%slot!", "%slot"), ("%store", "%load")].lookup store
-    let value ← word.toNat?
     let [(_, .list [.atom "%alloc", .atom size], _)] := binds.filter (·.1 == env) | none
     guard ((← index.toNat?) < (← size.toNat?))
     let access := binds.filterMap fun (_, t, _) => match t with
@@ -484,9 +481,17 @@ def foldedWord (r : S) : Option Nat := do
         then some (op, rest) else none
       | _ => none
     guard (access == [(store, [.atom "TDZ"]), (store, [.atom word]), (load, [])])
-    guard (delivered env index load body)
-    return value) | none
+    guard (delivered accept env index load body)
+    return word) | none
   return answer
+
+private def directCall (x : String) (body : S) : Bool :=
+  match body with
+  | .list [.atom "let", .list [.list [_, call]], _] => passedWord x call
+  | _ => false
+
+def foldedWord (r : S) : Option Nat := do
+  (← foldedLiteral directCall r).toNat?
 
 private def slotProbe (store load index : String) (overwrite : Bool := false) : Option Nat :=
   let bind (x : String) (e next : S) := S.list [.atom "let", .list [.list [.atom x, e]], next]
@@ -523,6 +528,67 @@ def progression (r t : S) : Option String := do
     s!"  exact Progression.folded {a} {b} {d} {s} {value} (by decide) (by decide) (by decide) (by decide) (by decide)\n" ++
     s!"theorem starts (M : Model) : entry.args M [] [.int {a}, .int {b}, .int {s}] := ⟨rfl, rfl⟩\n"
 
+/-- Decimal input is converted as a rational inside Lean. -/
+def decimal (s : String) : Option String := do
+  let [a,b] := s.splitOn "." | none
+  guard (s.length ≤ 40 && !a.isEmpty && !b.isEmpty)
+  let n ← (a ++ b).toNat?
+  guard (n > 0)
+  return s!"(Normal.literal {n} {10^b.length})"
+
+private def scaled (expected arg : String) (body : S) : Bool := Id.run do
+  let .list [.atom "let", .list [.list [.atom product, e]],
+      .list [.atom "let", .list [.list [.atom rounded, inner]],
+      .list [.atom "let", .list [.list [_, outer]], _]]] := body | return false
+  let kind (k : String) := S.list [.atom "%eq?", .list [.atom "%kind", .atom arg],
+    .list [.atom "quote", .atom k]]
+  let .list [.atom "if", ints, _, .list [.atom "if", floats,
+      .list [.atom "%fmul", .atom scale, .atom input], _]] := e | return false
+  return ints == kind "int" && floats == kind "float" && input == arg &&
+    scale == expected && passedWord product inner && passedWord rounded outer
+
+private def scaledProbe (input fallback : String) : S :=
+  let kind (k : String) := S.list [.atom "%eq?", .list [.atom "%kind", .atom "x"],
+    .list [.atom "quote", .atom k]]
+  let e := S.list [.atom "if", kind "int", .atom "ints", .list [.atom "if", kind "float",
+    .list [.atom "%fmul", .atom "2.0", .atom input], .atom "other"]]
+  let bind (x : String) (e next : S) := S.list [.atom "let", .list [.list [.atom x, e]], next]
+  bind "p" e (bind "r" (probeCall "p" fallback) (bind "out" (probeCall "r" "r") (.atom "out")))
+
+#guard scaled "2.0" "x" (scaledProbe "x" "p")
+#guard !(scaled "3.0" "x" (scaledProbe "x" "p"))
+#guard !(scaled "2.0" "x" (scaledProbe "y" "p"))
+#guard !(scaled "2.0" "x" (scaledProbe "x" "q"))
+#guard (decimal "0.0").isNone
+#guard (decimal "1.2.3").isNone
+
+partial def fixedBody : T → Option String
+  | .var 1 => some ".input"
+  | .real s => do return s!".lit {← decimal s}"
+  | .op op [a,b] => do
+    let name ← [("fmul","mul"),("fadd","add"),("fdiv","div")].lookup op
+    return s!".bin .{name} ({← fixedBody a}) ({← fixedBody b})"
+  | _ => none
+
+def fixedPoint (r t : S) : Option String := do
+  let .list [.atom "let", .list [.list [.atom g, .list [.atom "fn", .list [_, _], _]]], main] := t | none
+  let .list [.atom "%f2i", .list [.atom "%fmul", .atom scale,
+      .list [.atom called, .atom "0", .atom start]]] := main | none
+  guard (g == called && (decimal scale).isSome)
+  let y ← decimal (← foldedLiteral (scaled scale) r)
+  let x ← decimal start
+  let P ← closed (gather t ({}, #[])).1 g
+  let #[(_, .ite (.op "lt" [.var 0, bound]) (.call f [.op "add" [.var 0, inc], step]) (.var 1))] := P | none
+  let n ← int? bound
+  guard (f == g && inc == int 1 && n > 0 && n ≤ 2^53)
+  let b ← fixedBody step
+  return s!"def step : Fixed.Body := {b}\n" ++
+    s!"def T := Fixed.loop step {n}\ndef R : Prog := [.lit (.normal {y})]\n" ++
+    s!"def entry := Fixed.row {x}\n" ++
+    "theorem optimal : Jones R T entry {} := by\n" ++
+    s!"  exact Fixed.folded step {n} {min 8 n} {x} {y} (by decide) (by decide) (by decide) (by decide) (by decide +kernel)\n" ++
+    s!"theorem starts (M : Model) : entry.args M [] [.int 0, .normal {x}] := ⟨rfl, rfl⟩\n"
+
 def main (args : List String) : IO UInt32 := do
   let (residual :: twin :: over) := args | IO.eprintln "usage: Cert RESIDUAL TWIN [doubles]"; return 1
   let some r := read (← IO.FS.readBinFile residual) | IO.eprintln "invalid residual"; return 2
@@ -546,7 +612,7 @@ def main (args : List String) : IO UInt32 := do
     if let some cert := counted R P as bs <|> inStep R P f g as bs then
       IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
       return 0
-  if let some cert := progression r source then
+  if let some cert := progression r source <|> fixedPoint r source then
     IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
     return 0
   IO.println (whyNot rf defs)
