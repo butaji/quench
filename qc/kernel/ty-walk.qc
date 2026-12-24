@@ -162,7 +162,7 @@
 (define (own-state? st f) (-> (State Expr) truth) (match f ((Name x) (told-of (%load st S-CHANGES) (%load st S-FN) x)) (else #f)))
 (define (first-type st ts) (-> (State (seq Type)) Type) (if (%null? ts) (%load st S-ANSWER) (%car ts)))
 (define (classed-ts st as ts) (-> (State (seq Expr) (seq Type)) (seq Type))
-  (match (second as) ((Lit v) (if (pair? (class-at st v)) (if (pair? (nth1 ts 2)) (app (list2 (first-type st ts) (first-type st (if (pair? ts) (%cdr ts) ts))) (list1 (any! st))) (quote ())) (quote ()))) (else (quote ()))))
+  (match (bare (second as)) ((Lit v) (if (pair? (class-at st v)) (if (pair? (nth1 ts 2)) (app (list2 (first-type st ts) (first-type st (if (pair? ts) (%cdr ts) ts))) (list1 (never! st))) (quote ())) (quote ()))) (else (quote ()))))
 (define (lit-name? e n) (match (bare e) ((Name x) (%eq? x n)) (else #f)))
 (define (class-made! st as ts r) (-> (State (seq Expr) (seq Type) Type) Type)
   (let ((c (match (bare (second as)) ((Lit v) (class-at st v)) (else (quote ())))) (made (nth1 ts 2)))
