@@ -209,7 +209,7 @@
     ((growth-laws) (check-laws (growth-laws)))
     ((mix-cases) (check-laws (mix-case-run)))
     ((awfy-p1) (check-laws (awfy-p1-laws)))
-    ((hot-units) (check-laws (hot-units-laws)))
+    ((hot-units) (check-laws (app (hot-units-laws) (warm-laws))))
     ((copies) (check-laws (copies-laws)))
     ((aot) (check-laws (aot-laws)))
     ((facts) (check-laws (facts-laws)))
