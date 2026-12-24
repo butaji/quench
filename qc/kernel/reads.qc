@@ -1,4 +1,3 @@
-;; What a slot is known to hold on the way here: its number to the names it was read from or written to. A write to a number ends that number for every other block, a call ends all.
 (define (known-loads st t) (let ((w (kl-times st (quote ()) t))) (if (%null? (map-get w KL-TWICE (quote ()))) t (kl-in st w (quote ()) t))))
 (define KL-TWICE -1)
 (define (kl-base t) (arg (rd-args t) 0))
@@ -13,7 +12,6 @@
         (else (let ((w2 (fold-term (fn (x a) (kl-times st a x)) w t)) (k (kl-read st t)))
           (if (%le 0 k) (kl-counted w2 k (kl-base t))
               (if (if (writes-slot? (%car t)) (sym? (kl-base t)) #f) (let ((k (kl-key st (kl-slot t)))) (if (%lt k 0) w2 (kl-written w2 k (kl-base t)))) w2))))))
-;; Without a slot of one block that is met twice there is nothing to know.
 (define (kl-counted w k b) (let ((n (int-or-0 (kl-at w k b)))) (kl-met (kl-put w k b (%add 1 n)) (%add n (int-or-0 (kl-at w (%sub -2 k) b))))))
 (define (kl-written w k b) (kl-met (kl-put w (%sub -2 k) b 1) (int-or-0 (kl-at w k b))))
 (define (kl-met w n) (if (%eq n 0) w (map-put w KL-TWICE (names-put (quote ()) (quote twice) 1))))
@@ -47,7 +45,6 @@
   (if (%null? more) (kl-bound st w kn (%car d) (kl-made st w kn (cadr d)) (caddr t))
       (let ((b (fn (b) (list (%car b) (kl-in st w (quote ()) (cadr b))))))
         (list (quote let) (%cons (b d) (map b more)) (kl-in st w (if (all? (fn (b) (fn-term? (cadr b))) (%cons d more)) kn (quote ())) (caddr t))))))
-;; A read that is asked for once more further on, and that nothing can keep from happening here, gets a name of its own.
 (define (kl-bound st w kn x e body)
   (let ((r (if (pair? e) (kl-first st w e) (quote ()))))
     (if (pair? r) (kl-named st kn r (fn (y k) (kl-bound st w k x (kl-made st w k (kl-swap r y e)) body)))
@@ -57,7 +54,6 @@
     (if (pair? r) (kl-named st kn r (fn (y k) (kl-if st w k (kl-in st (quote ()) k (kl-swap r y c)) a b)))
         (kl-arms st w kn c a b))))
 (define (kl-arms st w kn c a b) (let ((k (kl-ended st kn c))) (list (quote if) c (kl-in st w k a) (kl-in st w k b))))
-;; What a name is given asks its first question where the name stands, so a read in it is named before the name is.
 (define (kl-made st w kn e) (if (if-term? e) (kept-let e (kl-arms st w kn (kl-in st (quote ()) kn (cadr e)) (caddr e) (cadddr e))) (kl-in st w kn e)))
 (define (kl-named st kn r go) (let ((y (fresh st (quote r)))) (list (quote let) (list (list y r)) (go y (kl-put kn (kl-read st r) (kl-base r) y)))))
 (define (kl-swap r y t) (cond ((not (pair? t)) t) ((%eq? t r) y) (else (map-term (fn (x) x) (fn (x) (kl-swap r y x)) t))))

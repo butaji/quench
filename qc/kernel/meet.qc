@@ -1,4 +1,3 @@
-;; A name that some ends of its value settle, asked right after: each settled end goes straight on, and only the others ask. What follows stands once, as a local function called last.
 (define (ends-met st t) (if (pair? t) (kept-let t (em-node st t)) t))
 (define (em-node st t)
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
@@ -6,7 +5,6 @@
         ((%eq? (%car t) (quote if)) (em-under st t))
         ((if (sym? (%car t)) (any? em-branches? (rd-args t)) #f) (ends-met st (em-args st (rd-args t) (quote ()) (%car t))))
         (else (em-under st t))))
-;; An argument with ends of its own is named first, so that a join inside it is asked last.
 (define (em-branches? a) (if (if-term? a) #t (let ((l (lone-let a))) (if (pair? l) (em-branches? (caddr l)) #f))))
 (define (em-args st as done h)
   (cond ((%null? as) (applied h (rev done))) ((atom? (%car as)) (em-args st (%cdr as) (%cons (%car as) done) h))

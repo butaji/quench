@@ -17,7 +17,6 @@
             (subst (caddr f) (zip (cadr f) (rd-args t)))
             (map-term (fn (x) x) (fn (x) (direct-calls entries x)) t)))
       t))
-;; Runs on a term where every name is bound once, so an argument put in place of a parameter means the same there.
 (define (direct-units t) (let ((entries (direct-entries t))) (if (pair? entries) (direct-calls entries t) t)))
 (define (direct-entries t)
   (if (if (pair? t) (if (%eq? (%car t) (quote let)) (all? (fn (b) (fn-term? (cadr b))) (cadr t)) #f) #f)

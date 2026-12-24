@@ -1,7 +1,5 @@
-;; Why an operation is still in a result of mix. The language is no input: a residual term is judged by its own facts alone.
 (data Reason (Input) (Range) (Effect (ender sym)) (Leaves (into sym)) (Stays (why sym)) (Jumps) (Without (lost sym)))
 (data Left (Left (kind sym left-kind) (why Reason left-why) (place data left-place)))
-;; ENDED is the empty name while the answer to ASKED still holds, else the operation that ended it.
 (data Fact (Fact (id int fact-id) (asked data fact-asked) (reads bool fact-reads) (answer sym fact-answer) (ended sym fact-ended)))
 (data OnPath (Here (facts (seq Fact)) (alive bool)))
 (data (Judged state) (Judged (params data) (body data) (entry OnPath) (stays Reason) (waits bool) (left (seq Left))))
@@ -25,7 +23,6 @@
   (cond ((%null? fs) fs) ((%lt id (fact-id (%car fs))) (quote ()))
         ((if (%eq id (fact-id (%car fs))) (same-question? (%car fs) q) #f) (list1 (%car fs)))
         (else (fact-find (%cdr fs) id q))))
-;; Joined paths: an answer known on one of them is known, for the test is repeated on that path.
 (define (merged as bs) (-> ((seq Fact) (seq Fact)) (seq Fact))
   (cond ((%null? as) (map partly bs)) ((%null? bs) (map partly as)) ((%eq? as bs) as)
         (else (let ((a (fact-id (%car as))) (b (fact-id (%car bs))))
@@ -53,7 +50,6 @@
   (cond ((shut-data? d) #f) ((reading? (kid d 0)) #t) (else (any? (fn (x) (reads? x)) (all-kids d)))))
 (define (reading? h) (-> (data) truth) (case h ((%load %slot %car %cdr %peek %word %get32 %get64 %state) #t) (else #f)))
 (define (silent? h) (-> (data) truth) (case h ((%addr %ptr? %kindeq %fbits %bitsf %f32 %clock %symbyte %pause %find %f2sym %sym2f) #t) (else #f)))
-;; A write ends the answers read from the slot it writes; whatever may write anywhere ends all that were read.
 (define (ended r by hit) (-> (OnPath sym (-> (data) truth)) OnPath)
   (match r ((Here fs live) (Here (map (fn (f) (if (if (if (held? f) (fact-reads f) #f) (hit (fact-asked f)) #f) (Fact (fact-id f) (fact-asked f) #t (fact-answer f) by) f)) fs) live))))
 (define (slot-hit? at d) (-> (data data) truth)
@@ -64,12 +60,10 @@
         (else (any? (fn (x) (slot-hit? at x)) (all-kids d)))))
 (define (first-asked bs d) (-> (Births data) Reason)
   (if (if (range? d) #t (reading? (kid d 0))) (if (range? d) (Range) (Input)) (let ((b (born-in bs d))) (if (%eq? b (quote "")) (Input) (Without b)))))
-;; Where a name comes from: a slot, a call and a parameter lose what was known of the value; the rest is new here.
 (data (Births bare) (InBirths (words (block (rest (or (lits 0) (seq (pair (or int sym) sym))))))))
 (define (born-in bs d) (-> (Births data) sym)
   (cond ((sym? d) (let ((e (tab-get bs (name-in d)))) (if (pair? e) (%cdr e) (quote "")))) ((shut-data? d) (quote "")) (else (first-name (map (fn (x) (born-in bs x)) (all-kids d))))))
 (define (births t) (-> (data) Births) (births-from (tab-new 1) 0 t))
-;; A value that is another name was born where that name was; names of names need another round.
 (define (births-from old n t) (-> (Births int data) Births)
   (let* ((rows (birth-rows old t (quote ()))) (m (len rows)) (b (tab-new (%add 1 m)))) (begin (each (fn (r) (tab-set b (%car r) (%cdr r))) rows) (if (%eq m n) b (births-from b m t)))))
 (define (birth-rows bs d acc) (-> (Births data (seq (pair sym sym))) (seq (pair sym sym)))
@@ -127,7 +121,6 @@
   (cond ((%eq? a b) #t) ((%null? a) #f) ((%null? b) #f)
         ((%eq? (%car a) (%car b)) (same-facts? (%cdr a) (%cdr b))) (else #f)))
 (define (starts-as? s c) (-> (sym int) truth) (if (%lt 0 (%byte-len s)) (%eq (%symbyte s 0) c) #f))
-;; What the caller knows about its arguments, said about the parameters. An answer about a name the callee can't see stays behind.
 (define (passed ps as fs) (-> (data (seq data) (seq Fact)) (seq Fact))
   (let ((names (all-kids ps)))
     (fold (fn (f got) (let ((q (as-params names as (fact-asked f)))) (if (%null? q) got (with-fact (Fact (text-key q) q (fact-reads f) (fact-answer f) (fact-ended f)) got)))) (quote ()) fs)))
@@ -168,12 +161,10 @@
         (if (own-name? p x) (walk-let p r (%cdr bs) body)
             (match (walk p r e) ((Walked y n ls)
               (let ((s (Walked (empty-known (joined y n) x e) (NOWHERE) (app (made x e body) ls)))) (then s (fn (t) (walk-let p t (%cdr bs) body))))))))))
-;; A name that an arm gives a fixed value has its emptiness decided there.
 (define (empty-known r x e) (-> (OnPath data data) OnPath) (if (fixed-arm? e) (learned r (list (quote %null?) x) (quote fixed)) r))
 (define (fixed-arm? e) (-> (data) truth) (if (form? e (quote if)) (if (fixed-end? (kid e 2)) #t (fixed-end? (kid e 3))) #f))
 (define (fixed-end? e) (-> (data) truth) (if (form? e (quote quote)) #t (fixed-arm? e)))
 (define (own-name? p x) (-> (Program data) truth) (pair? (tab-get (program-funs p) (name-in x))))
-;; A block, pair, text or float word made here has a reason only where it leaves: it is stored, returned or handed on.
 (define (made x e body) (-> (data data data) (seq Left))
   (let ((k (maker (kid e 0))))
     (if (%eq? k (quote "")) (quote ()) (let ((to (goes x body #t))) (one k (if (%eq? to (quote "")) (Without (quote inside)) (Leaves to)) e)))))
@@ -204,8 +195,6 @@
            (each (fn (b) (tab-set calls (at b) (uniq (names-in-fns own (kid (kid b 1) 2) (quote ()))))) rows)
            (each (fn (b) (tab-set funs (at b) (Judged (kid (kid b 1) 1) (kid (kid b 1) 2) (NOWHERE) (stays-for (again? calls (at b)) (jumps? bad (at b)) (count-at doors (at b)) (kid (kid b 1) 2)) #f (quote ())))) rows)
            (Fns funs own))))
-;; A call stays for its size where opening every one of its places would copy a body that mix itself keeps shared.
-;; A local function called only last, from the place it is made in, is no call: printed code jumps there.
 (define (stays-for again jumps doors body) (-> (truth truth int data) Reason)
   (cond (jumps (Jumps)) (again (Stays (quote recursion))) ((if (%lt 1 doors) (not (fits? body SHARE-SIZE)) #f) (Stays (quote size))) (else (Without (quote call)))))
 (define (count-doors doors d) (-> (IntTab data) int) (changes doors)
@@ -237,7 +226,6 @@
 (define (again? calls n) (-> (CallTab sym) truth) (mem? n (reach-from calls (tab-list calls n) (quote ()))))
 (define (reach-from calls todo seen) (-> (CallTab (seq sym) (seq sym)) (seq sym))
   (cond ((%null? todo) seen) ((mem? (%car todo) seen) (reach-from calls (%cdr todo) seen)) (else (reach-from calls (app (tab-list calls (%car todo)) (%cdr todo)) (%cons (%car todo) seen)))))
-;; A function is walked again when a caller tells it more: a loop learns what its own round knows.
 (define (settle p fs) (-> (Program (seq Judged)) int)
   (if (%eq (fold (fn (f k) (%add k (walked-again p f))) 0 fs) 0) (if (%eq (fold (fn (f k) (%add k (as-value f))) 0 fs) 0) 0 (settle p fs)) (settle p fs)))
 (define (as-value f) (-> (Judged) int) (changes f)
