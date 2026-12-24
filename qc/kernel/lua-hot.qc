@@ -165,7 +165,7 @@
   (if (%null? ns) got
       (let* ((name (hd (%car ns))) (line (tl (%car ns))) (f (if (sym? name) (held-code (read name)) (quote ()))) (u (if (%null? f) f (callee-of (look-after look got) f))))
         (calls-seen look read (%cdr ns) (if (%null? u) got (if (int? line) (%cons (list (quote seen) (cell-no line) name 0 -1 (quote ()) u (quote ())) got) got))))))
-(define (call-known callee line sc) (-> (Expr int Scope) (or nil Callee)) (match callee ((Name n) (callee-in (seen-at (cell-no line) n sc))) (else (quote ()))))
+(define (call-known callee line sc) (-> (Expr int Scope) (or nil Callee)) (match callee ((Name n) (callee-in (seen-at (cell-no line) n sc))) ((Index _ key at) (match key ((Str t) (callee-in (seen-at at (const-str t sc) sc))) (else (quote ())))) (else (quote ()))))
 (define (site-uses t got) (-> (any (seq int)) (seq int))
   (if (pair? t)
       (site-uses (%cdr t) (site-uses (%car t) (case (%car t) ((index) (use-at (kid (kid t 2) 1) (kid t 3) got)) ((method) (use-at (kid t 2) (kid t 4) got)) (else got))))
