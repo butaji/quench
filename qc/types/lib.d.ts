@@ -256,13 +256,17 @@ interface WeakRefConstructor {
 }
 declare const WeakRef: WeakRefConstructor;
 
-interface RegExpMatch extends ReadonlyArray<string | undefined> {
+interface RegExpMatchArray extends ReadonlyArray<string | undefined> {
   readonly 0: string;
+  readonly groups?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly index?: number;
+  readonly input?: string;
+}
+interface RegExpMatch extends RegExpMatchArray {
   readonly groups: Readonly<Record<string, string | undefined>> | undefined;
   readonly index: number;
   readonly input: string;
 }
-type RegExpMatchArray = RegExpMatch;
 type RegExpExecArray = RegExpMatch;
 interface ArrayBuffer {
   readonly byteLength: number;
@@ -381,7 +385,7 @@ interface String extends Iterable<string> {
   indexOf(part: string, from?: number): number;
   lastIndexOf(part: string, from?: number): number;
   localeCompare(other: string): number;
-  match(what: string | RegExp): ReadonlyArray<string | undefined> | null;
+  match(what: string | RegExp): RegExpMatchArray | null;
   matchAll(what: RegExp): IterableIterator<RegExpMatch>;
   normalize(form?: "NFC" | "NFD" | "NFKC" | "NFKD"): string;
   padEnd(length: number, fill?: string): string;

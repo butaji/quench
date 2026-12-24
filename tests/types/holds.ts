@@ -469,3 +469,8 @@ const Ri_sum = (ns: number[]): number => { let t = 0; for (let i = 0; i < ns.len
 const [Ri_first, , Ri_third] = Ri_ps; const { name: Ri_name } = Ri_ps[1]; Ri_ps[1].name += "!"; const Ri_fs = [(n: number) => n + 1];
 sure([Ri_ps[0].name, Ri_ps[0].tags[0].length, Ri_ps[0].at!.x, Ri_first.name, Ri_name, Ri_ps[1].name, Ri_sum(Ri_ns), Ri_ns[0] < Ri_ns[1], "n" + Ri_ns[0], Ri_fs[0](1), Number.isNaN(Ri_ns[9] + 1), Ri_miss(() => Ri_ps[7].name), Ri_miss(() => Ri_ps[1].at!.x), Ri_miss(() => Ri_third.name), Ri_miss(() => Ri_fs[3](1)), Ri_miss(() => { const { name } = Ri_ps[8]; return name; })].join(" ")
   === "a 1 2 a b b! 14 true n3 2 true threw threw threw threw threw", "a read that may miss is used where a miss throws, and in arithmetic");
+const Rj_a = (xs: number[]): number => { let i = 0; for (;;) { if (xs[i] === 3) return i; i++; if (i > 9) throw new Error("no"); } };
+const Rj_b = (n: number): string => { while (true) { switch (n) { case 1: break; default: return "d"; } n = 2; } };
+sure(Rj_a([1, 3]) === 1 && Rj_b(1) === "d", "a loop that only a return leaves");
+const Rj_m = (s: string, re: RegExp): string => { let m: RegExpMatchArray | null; m = s.match(re); return m ? `${m[0]}${m.index ?? "none"}` : ""; };
+sure(Rj_m("ab", /b/) === "b1" && Rj_m("ab", /b/g) === "bnone" && ("ab".match(/b/)?.index ?? 0) + 1 === 2, "a match with g has no index");

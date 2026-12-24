@@ -709,3 +709,7 @@ export const Ri_11: string = (undefined as string | undefined) as string; // ref
 { const r = Ri_s[5]; const t: string = r; console.log(t); } // refused
 { const [r] = Ri_s; const t: string = r; console.log(t); } // refused
 export const Ri_12 = (s: (string | undefined)[]): number => s[0].length; // refused
+export const Rj_a = (n: number): number => { for (;;) { if (n > 1) return n; if (n < 0) break; n++; } }; // refused
+export const Rj_b = (n: number): number => { out: for (;;) { for (;;) { if (n > 1) break out; n++; } } }; // refused
+export const Rj_c = (n: number): number => { while (n < 3) { if (n === 2) return n; n++; } }; // refused
+export const Rj_d = (s: string, re: RegExp): number | undefined => { const m = s.match(re); return m ? m.index + 1 : 0; }; // refused

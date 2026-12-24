@@ -281,11 +281,11 @@
 (define (st-loop env0 s) (-> (SEnv Stmt) Outcome)
  (let ((env (loop-scoped (drop-by env0 s) s)))
   (match s
-    ((While c body _ _) (begin (st-of env c (quote ())) (flow-of (if (leaves-switch? body) env (facts env c #f)) 1 (list (inside (facts env c #t) body)))))
+    ((While c body _ _) (begin (st-of env c (quote ())) (flow-of (if (leaves-switch? body) env (facts env c #f)) (loop-ends c body) (list (inside (facts env c #t) body)))))
     ((DoWhile body c _ _) (let ((f (inside env body))) (begin (st-of env c (quote ())) (flow-of env 1 (list f)))))
     ((For init c step body _ _)
      (let* ((e (if (%null? init) env (for-start env init))) (in (if (%null? c) e (begin (st-of e c (quote ())) (facts e c #t)))))
-       (begin (if (%null? step) 0 (begin (st-of (drop-by in s) step (quote ())) 0)) (flow-of env 1 (list (inside in body))))))
+       (begin (if (%null? step) 0 (begin (st-of (drop-by in s) step (quote ())) 0)) (flow-of env (loop-ends c body) (list (inside in body))))))
     ((ForOf target of body await _)
      (let ((e (let ((x (st-of env of (quote ())))) (if (%eq await 1) (later-items env x) (st-items env x)))))
        (match target
