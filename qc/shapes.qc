@@ -408,7 +408,7 @@
  (takes vr-closed (-> (ints) rlam) int (seq vrway) nameset nameset (seq rbind)) (takes vr-copy snlook snst sym vrat rlam names helds names names sym ints) (gives vr-copy rlam) (takes vr-only snfact int)
  (gives vr-only snfact) (type vrpart (pair names names)) (type vrin (-> (snfacts rterm) rterm))
  (takes vr-walk snlook snst sym vrat (or nil vrpart) snfacts rterm) (takes vr-if snlook snst vrin snfacts snfacts rif)
- (takes vr-mixed? snlook snst snfacts rterm) (takes vr-parts? snlook snst sym vrpart snfacts _)
+ (takes vr-mixed? snlook snst snfacts rterm) (takes vr-live snlook snst snfacts rterm) (gives vr-live int) (takes vr-with snlook snst snfacts sym rterm) (gives vr-with snfacts) (takes vr-parts? snlook snst sym vrpart snfacts _)
  (takes vr-handed? sym names nameset sym rterm) (takes vr-parted snlook snst vrin snfacts rterm sym rterm) (gives vr-parted rterm)
  (takes vr-named snlook snst vrin snfacts sym rterm (-> (snfacts) rterm)) (gives vr-named rterm)
  (takes vr-lifted snlook snst sym vrpart snfacts rterms) (gives vr-lifted (or nil rterm))
