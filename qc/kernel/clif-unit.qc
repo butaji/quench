@@ -105,7 +105,7 @@
     ((FlagsPut v) (begin (%store cx LOOP-FLAGS v) 0))
     ((AsksPut v) (begin (%store cx ASKS v) 0))
     ((FnOpen n) (begin (fn-tables! cx n) 0))
-    ((EnvOpen n) (begin (%store cx ENV (tab-new n)) (word-tables! cx (min-int n RENAME-SIZE))))
+    ((EnvOpen n) (begin (%store cx ENV (tab-new n)) (word-tables! cx (min-int n 64))))
     ((SlotsOpen n) (begin (slot-tables! cx n) 0))))
 (define (ended r) (-> (PEnd) data) (match r ((Done v) v) ((Failed why) (list (quote clif-error) why))))
 (define (lower-in world term st tab img)
