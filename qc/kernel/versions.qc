@@ -51,7 +51,7 @@
 (define (kn-ask t acc) (if (if (pair? t) (kn-part? t) #f) (let ((k (%sys-text t))) (if (pair? (names-get (%car acc) k)) acc (%cons (names-put (%car acc) k 1) (%cons t (%cdr acc))))) acc))
 (define (vr-held known s f e asks)
   (let* ((own (us-own e (quote ()))) (all (app (cadr e) asks)) (at (fn (env as new) (call-of VR-HELD (map (vr-coded env own (vr-same (cadr e) as)) all)))))
-    (vr-read all (fold (fn (h best) (if (%lt (vr-known best) (vr-known h)) h best)) (quote ()) (vr-ends (vr-walk known s f at (quote ()) (vr-start s (cadr e) (quote ()) (quote ())) (caddr e)) (quote ()))))))
+    (vr-read all (fold (fn (h best) (if (%le (vr-known best) (vr-known h)) h best)) (quote ()) (vr-ends (vr-walk known s f at (quote ()) (vr-start s (cadr e) (quote ()) (quote ())) (caddr e)) (quote ()))))))
 (define VR-HELD (quote %held))
 (define (vr-known code) (len (keep (fn (c) (%lt 0 (int-or-0 c))) code)))
 (define (vr-ends t acc)
