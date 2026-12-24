@@ -2,7 +2,7 @@
 (define (STEP-FILES) (app (quote (tests/js-forms.js tests/coroutine-init.lua)) (concat-map (fn (n) (list (%symcat n ".lua") (%symcat n ".js"))) (JONES))))
 (define (free-job file) (job (quote free) (if (ends? (quote .js) file) (quote js) (quote lua)) file (quote ())))
 (define (watched-file img n file term) (Watched file (text-job img (cat (list (quote steps-) (itos n))) (%symcat "(extern-watched " (%slice term 1 (%byte-len term))))))
-(define (watched-case img c) (let ((name (%symcat (quote mix-case-) (name-in c)))) (Watched name (on-image img (%symcat (quote steps-) name) (list (quote watched) (kid c 2) (list (list (quote prog) (kid c 1))))))))
+(define (watched-case img c) (let ((name (%symcat (quote mix-case-) (name-in c)))) (Watched name (on-image img (%symcat (quote steps-) name) (asked (quote watched) (list (kid c 2) (list (list (quote prog) (kid c 1)))))))))
 (define (watched-all img)
   (let ((files (STEP-FILES)))
     (app (map (fn (p) (watched-file img (%car (%cdr p)) (%car p) (%cdr (%cdr p)))) (zip files (zip (range 0 (len files)) (run-jobs (map free-job files)))))

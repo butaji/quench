@@ -222,7 +222,7 @@
  (gives kin-out int) (gives args-into int) (gives kin-group int) (gives kin-key int) (gives makes? bool) (gives made-count int) (gives same-call? bool) (gives cr-own? int) (gives cr-apart? bool) (gives cr-some? bool)
  (gives cr-step rterm) (gives name-stem rterm) (gives fixed-place int) (gives alloc-size int) (gives renamed? bool) (gives sd-shut? bool) (gives sd-leaves? bool) (gives sd-counted rterm)
  (gives sd-room? bool) (gives sd-pair-in (or int sdpair)) (gives ha-before? bool) (gives plain-use? bool) (gives last-made? bool) (gives ls-final-room? bool) (gives ls-asked-end? bool) (gives leaf-tests rterm) (gives first-arg int)
- (gives kn-number? bool) (gives vr-open? bool) (gives un-unit? bool) (gives un-pure? bool) (gives quiet-start? bool) (gives mix rterm) (gives mix-typed rterm)  
+ (gives kn-number? bool) (gives vr-open? bool) (gives un-unit? bool) (gives un-pure? bool) (gives quiet-start? bool) (gives mix rterm)  
   (gives unit-new rterms)   (gives slot-told? truth)   
    (gives sd-splits? truth) (gives is-own? truth) (gives only-direct? truth) (gives branch-or-let? truth) 
     (gives fresh-each bnames) (gives can-forward? (or bool int)) (gives cons-atoms? (or bool int))
