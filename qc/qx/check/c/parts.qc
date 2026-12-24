@@ -55,9 +55,13 @@
   "function primes(n) { let c = 0; for (let i = 2; i <= n; i++) { let p = 1; for (let d = 2; d * d <= i; d++) if (i % d === 0) { p = 0; break; } c = c + p; } return c; }"
   "static NUM primes(NUM n) { NUM c = 0; FOR (i, 2, n) { NUM p = 1, d = 2; ENTER; WHILE (!LT(i, MUL(d, d))) { IF (EQ(MOD(i, d), 0)) { p = 0; break; } d = ADD(d, 1); } c = ADD(c, p); } return c; }")
 (gcds whole 60
-  "local function gcds_f(a, b) while b ~= 0 do a, b = b, a % b end return a end\nlocal function gcds(n) local s = 0 for i = 1, n do for j = 1, n do s = s + gcds_f(i, j) end end return s end"
-  "function gcds_f(a, b) { while (b !== 0) { const t = a % b; a = b; b = t; } return a; }\nfunction gcds(n) { let s = 0; for (let i = 1; i <= n; i++) for (let j = 1; j <= n; j++) s = s + gcds_f(i, j); return s; }"
-  "static NUM gcds_f(NUM a, NUM b) { ENTER; WHILE (!EQ(b, 0)) { NUM t = MOD(a, b); a = b; b = t; } return a; }\nstatic NUM gcds(NUM n) { NUM s = 0; FOR (i, 1, n) FOR (j, 1, n) s = ADD(s, CALL(gcds_f(i, j))); return s; }")
+  "local function gcds(n) local s = 0 for i = 1, n do for j = 1, n do local a, b = i, j while b ~= 0 do a, b = b, a % b end s = s + a end end return s end"
+  "function gcds(n) { let s = 0; for (let i = 1; i <= n; i++) for (let j = 1; j <= n; j++) { let a = i, b = j; while (b !== 0) { const t = a % b; a = b; b = t; } s = s + a; } return s; }"
+  "static NUM gcds(NUM n) { NUM s = 0; FOR (i, 1, n) FOR (j, 1, n) { NUM a = i, b = j; ENTER; WHILE (!EQ(b, 0)) { NUM t = MOD(a, b); a = b; b = t; } s = ADD(s, a); } return s; }")
+(gcd_calls whole 60
+  "local function gcds_f(a, b) while b ~= 0 do a, b = b, a % b end return a end\nlocal function gcd_calls(n) local s = 0 for i = 1, n do for j = 1, n do s = s + gcds_f(i, j) end end return s end"
+  "function gcds_f(a, b) { while (b !== 0) { const t = a % b; a = b; b = t; } return a; }\nfunction gcd_calls(n) { let s = 0; for (let i = 1; i <= n; i++) for (let j = 1; j <= n; j++) s = s + gcds_f(i, j); return s; }"
+  "static NUM gcds_f(NUM a, NUM b) { ENTER; WHILE (!EQ(b, 0)) { NUM t = MOD(a, b); a = b; b = t; } return a; }\nstatic NUM gcd_calls(NUM n) { NUM s = 0; FOR (i, 1, n) FOR (j, 1, n) s = ADD(s, CALL(gcds_f(i, j))); return s; }")
 (power_mod whole 100
   "local function power_mod(n) local s = 0 for i = 1, n do local b, e, r = i, 65537, 1 while e > 0 do if e % 2 == 1 then r = r * b % 10007 end b = b * b % 10007 e = e // 2 end s = s + r end return s end"
   "function power_mod(n) { let s = 0; for (let i = 1; i <= n; i++) { let b = i, e = 65537, r = 1; while (e > 0) { if (e % 2 === 1) r = r * b % 10007; b = b * b % 10007; e = Math.floor(e / 2); } s = s + r; } return s; }"
