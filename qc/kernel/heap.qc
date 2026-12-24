@@ -1,5 +1,5 @@
 (K-WEAK 129)
-(heap-changes (quote ((heap-weak! b) (heap-behead! b) (heap-inner! b) (gc-zero l) (gc-fill l) (gc-mark-new a lines top) (gc-trace lines top) (gc-lines l) (gc-wait-init fr) (gc-wait fr ka) (gc-wake a) (gc-fired fr) (gc-weak-pairs a) (gc-put! c))))
+(heap-changes (quote ((heap-weak! b) (heap-behead! b) (heap-inner! b) (gc-zero l) (gc-fill l) (gc-mark-new a lines top) (gc-trace lines top) (gc-trace-near lines top) (gc-trace-far lines top) (gc-lines l) (gc-wait-init fr) (gc-wait fr ka) (gc-wake a) (gc-fired fr) (gc-weak-pairs a) (gc-put! c))))
 (K-WAIT 8)
 (gc-raw (fn (p) (let ((a (%poke8 (%add p 6) 0))) (%poke8 (%add p 7) 0))))
 (gc-blank? (fn (w) (if (%ptr? w) (%eq (%addr w) 0) 0)))
@@ -78,8 +78,7 @@
                  (if (%lt 0 (%peek8 l)) (gc-slit (%add l 1) le full)
                      (if (%lt 0 (%peek8 (%add l 1))) (gc-slit (%add l 2) le full) l)))))
        le)))
-;; The place after the last used one of six lines, by arithmetic: a branch on it is guessed wrong half of the time.
-(gc-past (fn (w) (%sub (%sub (%sub 1 (%shr (%sub 0xff w) 48)) (%add (%shr (%sub 0xffff w) 48) (%shr (%sub 0xffffff w) 48))) (%add (%shr (%sub 0xffffffff w) 48) (%shr (%sub 0xffffffffff w) 48)))))
+(gc-past (fn (w) (if (%lt 0xffffffffff w) 6 (if (%lt 0xffffffff w) 5 (if (%lt 0xffffff w) 4 (if (%lt 0xffff w) 3 (if (%lt 0xff w) 2 1)))))))
 ;; Long gaps are walked 48 lines at once, their rest six lines at once.
 (gc-free-end
  (fn (l le)
@@ -161,7 +160,7 @@
          (t1 (gc-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) ms lo fr lines e))
          (t3 (gc-words (gc-at S-REFILL) (gc-at S-WATCH) ms lo fr lines e))
          (t4 (gc-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) ms lo fr lines e))
-         (d1 (gc-drain 0 ms lo fr lines e)) (held (gc-st S-LIVE))
+         (d1 (gc-settle ms lo fr lines e)) (held (gc-st S-LIVE))
          (t5 (gc-mark-slot (gc-at S-FIN-READY) ms lo fr lines e))
          (fin (gc-fin-scan (gc-new-fins) (quote ()) (gc-fins) (gc-fins) ms lo fr lines e))
          (dying (%sub (gc-st S-LIVE) held))
@@ -251,15 +250,13 @@
 (gc-size (fn (h) (%shl (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK) 3)))
 ;; What is found waits in a ring until RING more are found, and its header is fetched at once: so many headers come from memory at
 ;; the same time, and each is there when it is judged. An empty place holds the address of a word that looks marked. A heap that
-;; fits in the processor's cache has nothing to wait for: there S-RING-AT is below zero and no ring is used.
+;; fits in the processor's cache has nothing to wait for: there S-RING-AT is below zero and gc-trace-near judges each word at once.
 (RING-FROM 16777216)
 (RING 16)
 (LIVE-MASK 70368744177663)
 (gc-turn
  (fn (a)
-   (let ((i (gc-st S-RING-AT)))
-     (if (%lt i 0) a
-         (let ((at (%add (gc-at S-RING) i)) (old (%word at)) (t (%fetch a)) (u (%fetch (%add a 56))) (x (%poke at a)) (n (gc-set S-RING-AT (%and (%add i 8) (%sub (%shl RING 3) 1))))) old)))))
+   (let ((i (gc-st S-RING-AT)) (at (%add (gc-at S-RING) i)) (old (%word at)) (t (%fetch a)) (u (%fetch (%add a 56))) (x (%poke at a)) (n (gc-set S-RING-AT (%and (%add i 8) (%sub (%shl RING 3) 1))))) old)))
 (gc-ring-open (fn (mark) (let ((none (%poke (gc-at S-RING-NONE) (%shl mark HDR-MARK-SHIFT))) (at (gc-set S-RING-AT (if (%lt (%sub (gc-st S-FRONTIER) (gc-st S-HEAP-LO)) RING-FROM) -1 0)))) (if (%eq (gc-st S-RING) 0) (gc-ring-clear 0) 1))))
 (gc-ring-clear (fn (i) (if (%lt i RING) (let ((x (%poke (%add (gc-at S-RING) (%shl i 3)) (gc-at S-RING-NONE)))) (gc-ring-clear (%add i 1))) 1)))
 (gc-drain
@@ -269,23 +266,38 @@
          (if (%eq (%shr h HDR-MARK-SHIFT) e) (gc-drain (%add n 1) ms lo fr lines e)
              (let ((t (gc-trace 8 0 (gc-mark-new a (if (%eq (%and h 255) K-WAIT) (gc-wake a h) h) ms lo lines e) ms lo fr lines e))) (gc-drain 0 ms lo fr lines e))))
        1)))
+(gc-settle (fn (ms lo fr lines e) (if (%lt (gc-st S-RING-AT) 0) 1 (gc-drain 0 ms lo fr lines e))))
 (gc-trace
  (fn (p last top base lo fr lines e)
+   (if (%lt (gc-st S-RING-AT) 0) (gc-trace-near p last top base lo fr lines e) (gc-trace-far p last top base lo fr lines e))))
+(gc-trace-far
+ (fn (p last top base lo fr lines e)
    (if (%le p last)
-       (let ((came (%addr (%peek p))) (next (%add p 8)))
-         (if (if (%lt came lo) 0 (%lt came fr))
-             (let ((a (gc-turn came)) (h (%word a)))
-               (if (%eq (%shr h HDR-MARK-SHIFT) e) (gc-trace next last top base lo fr lines e)
+       (let ((came (%addr (%peek p))))
+         (gc-trace-far (%add p 8) last
+           (if (if (%lt came lo) 0 (%lt came fr))
+               (let ((a (gc-turn came)) (h (%word a)))
+                 (if (%eq (%shr h HDR-MARK-SHIFT) e) top (gc-mark-new a (if (%eq (%and h 255) K-WAIT) (gc-wake a h) h) top lo lines e)))
+               top)
+           base lo fr lines e))
+       (if (%lt base top) (let ((a (%word (%sub top 8)))) (gc-trace-far (%add a 8) (%add a (gc-size (%word a))) (%sub top 8) base lo fr lines e)) top))))
+(gc-trace-near
+ (fn (p last top base lo fr lines e)
+   (if (%le p last)
+       (let ((a (%addr (%peek p))) (next (%add p 8)))
+         (if (if (%lt a lo) 0 (%lt a fr))
+             (let ((h (%word a)))
+               (if (%eq (%shr h HDR-MARK-SHIFT) e) (gc-trace-near next last top base lo fr lines e)
                    (let ((k (%and h 255)) (n (%shl (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK) 3)) (off (%sub a lo)) (l (%shr off LINE-SHIFT)) (l1 (%shr (%add off n) LINE-SHIFT)))
                      (if (%and (%le k K-SCANNED-MAX) (%lt (%sub l1 l) 2))
                          (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%word (gc-at S-RING-NONE))))) (ls (%poke8 (%add lines l) e)) (le (%poke8 (%add lines l1) e)) (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%and (%add (%word lp) (%add n 8)) LIVE-MASK))) (t (%poke top a)))
-                           (gc-trace next last (%add top 8) base lo fr lines e))
+                           (gc-trace-near next last (%add top 8) base lo fr lines e))
                          (let ((t (gc-mark-new a (if (%eq k K-WAIT) (gc-wake a h) h) top lo lines e)))
-                           (gc-trace next last t base lo fr lines e))))))
-             (gc-trace next last top base lo fr lines e)))
+                           (gc-trace-near next last t base lo fr lines e))))))
+             (gc-trace-near next last top base lo fr lines e)))
        (if (%lt base top)
            (let ((t (%sub top 8)) (a (%word t)))
-             (gc-trace (%add a 8) (%add a (gc-size (%word a))) t base lo fr lines e))
+             (gc-trace-near (%add a 8) (%add a (gc-size (%word a))) t base lo fr lines e))
            top))))
 (gc-words (fn (p last ms lo fr lines e) (gc-trace p last ms ms lo fr lines e)))
 (gc-mark-new
@@ -331,7 +343,7 @@
 (gc-mark-slot
  (fn (p ms lo fr lines e)
    (if (gc-marked? (%peek p) lo fr e) 0
-       (let ((t (gc-words p p ms lo fr lines e))) (gc-drain 0 ms lo fr lines e)))))
+       (let ((t (gc-words p p ms lo fr lines e))) (gc-settle ms lo fr lines e)))))
 (gc-str?
  (fn (w lo fr)
    (let ((a (%addr w))) (if (%lt a lo) 0 (if (%lt a fr) (%eq (%and (%word a) 255) K-STR) 0)))))
