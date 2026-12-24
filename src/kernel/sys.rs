@@ -41,7 +41,7 @@ fn cons(m: &Mem, a: W, d: W) -> Result<W, Fault> { let w = m.alloc(K_PAIR, 2)?; 
 
 fn strs(m: &Mem, xs: &[String]) -> Result<W, Fault> {
     m.reserve(xs.iter().map(|x| mem::str_words(x.len()) as u64 + 4).sum::<u64>() * mem::WORD)?;
-    xs.iter().rev().try_fold(W::NIL, |d, x| cons(m, m.alloc_str(x.as_bytes())?, d))
+    xs.iter().rev().try_fold(W::NIL, |rest, x| cons(m, m.alloc_str(x.as_bytes())?, rest))
 }
 
 pub fn bytes(m: &Mem, w: W) -> std::borrow::Cow<'static, [u8]> { if m.is(w, mem::K_STR) { mem::str_bytes(w).into() } else { text(w).into_bytes().into() } }
