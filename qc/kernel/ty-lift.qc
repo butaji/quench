@@ -43,7 +43,7 @@
     (let ((out (keep (fn (b) (among? fs b)) bs)) (stay (keep (fn (b) (not (among? fs b))) bs)))
       (let ((env2 (new-names l out (roomy-names (local-names (bind-names stay) env) (len stay)))))
         (begin (each (fn (b) (match b ((Bind x v) (lift-out! l x (lifted l v env2) env2)))) out)
-               (if (%null? stay) (lifted l body env2)
+               (if (if (%null? stay) (not (fn? body)) #f) (lifted l body env2)
                    (let ((bs2 (map (fn (b) (match b ((Bind x v) (Bind x (lifted l v env2))))) stay))) (Let bs2 (lifted l body env2)))))))))
 (define (among? fs b) (-> (Refs Bind) truth) (pair? (tab-get fs (bind-name b))))
 (define (liftable? e) (match e ((Fun _ _) #t) ((Lit _) #t) (else #f)))
