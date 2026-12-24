@@ -24,7 +24,7 @@
         (CkAlone (quote filled.qc))
         (CkAlone (quote fill-start.qc))
         (CkAloneWrong (quote fill-start-wrong.qc) "a block read as text was started with 0")
-        (CkAloneWrong (quote filled-again.qc) "a block made by fill-block was written again at fixed places instead of being made by make-block")
+        (CkAloneWrong (quote filled-again.qc) "a block made by fill-block was written again at fixed places instead of being made by the activator make-block")
         (CkAlone (quote filled-slot.qc))
         (CkAloneWrong (quote unfilled-slot.qc) "an indexed write to another slot left the head uninitialized")
         (CkAlone (quote raises-part.qc))

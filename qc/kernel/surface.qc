@@ -568,7 +568,7 @@
       (def-push
        (fn (bx f acc)
          (if (pair? f)
-             (if (%eq? (%car f) (quote define)) (if (allocs? f) (refused (quote a-block-is-made-by-make-block-or-fill-block) (nth f 1)) (if (filled-later? f) (refused (quote a-block-of-fill-block-is-filled-again-at-a-fixed-place-use-make-block) (nth f 1))
+             (if (%eq? (%car f) (quote define)) (if (allocs? f) (refused (quote a-block-is-made-only-by-the-activator-make-block-or-fill-block) (nth f 1)) (if (filled-later? f) (refused (quote a-block-of-the-activator-is-filled-again-at-a-fixed-place-use-make-block) (nth f 1))
                  (if (pair? (nth f 1))
                      (%cons (l2 (hd (nth f 1)) (fn-out bx (tl (nth f 1)) (types-given (drop f 2)) (past-facts (drop f 2)))) acc)
                      (%cons (l2 (nth f 1) (ex bx (nth f 2))) acc))))
