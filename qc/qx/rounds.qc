@@ -54,7 +54,7 @@
 (define (source-line s end) (-> (str int) int) (let loop ((i 0) (n 1)) (let ((e (%find s (nl) i))) (if (if (< e 0) #t (not (< e end))) n (loop (+ e 1) (+ n 1))))))
 (define (lines-in t got) (-> (data (seq int)) (seq int))
   (cond ((not (pair? t)) got) ((if (sym? (%car t)) (int? (%cdr t)) #f) (%cons (int-in (%cdr t)) got)) (else (lines-in (%cdr t) (lines-in (%car t) got)))))
-(define (SETTLED) "mkdir -p $0.d; cd $0.d; valgrind --tool=callgrind --instr-atstart=no --collect-jumps=yes --dump-instr=yes --dump-line=no --callgrind-out-file=$0 $@ & p=$!; n=0; q=0; was=0; while [ $n -lt 100 ] && [ $q -lt 16 ] && kill -0 $p; do sleep 0.5; now=$(ls | wc -l); if [ $now = 0 ]; then q=0; elif [ $now = $was ]; then q=$((q+1)); else q=0; fi; was=$now; n=$((n+1)); done; callgrind_control -i on $p; n=0; while [ $n -lt 24 ] && kill -0 $p; do sleep 0.5; n=$((n+1)); done; kill $p; wait $p; exit 0")
+(define (SETTLED) "mkdir -p $0.d; cd $0.d; valgrind --tool=callgrind --instr-atstart=no --collect-jumps=yes --dump-instr=yes --dump-line=no --callgrind-out-file=$0 $@ & p=$!; ran() { set -- $(cat /proc/$p/stat); echo $((${14:-0})); }; from=0; was=0; while kill -0 $p && [ $(ran) -lt 5000 ] && [ $(($(ran)-from)) -lt 1000 ]; do sleep 0.5; now=$(ls | wc -l); if [ $now = 0 ] || [ $now != $was ]; then from=$(ran); fi; was=$now; done; callgrind_control -i on $p; from=$(ran); while kill -0 $p && [ $(($(ran)-from)) -lt 300 ]; do sleep 0.5; done; kill $p; wait $p; exit 0")
 (define (counted cg) (-> (str) int) (let* ((t (%sys-read cg)) (s (if (%null? t) "" (%sys-text t))) (j (%find s "summary: " 0))) (if (< j 0) 0 (dec s (+ j 9) 0))))
 (define (profiled! cg argv)
   (begin (ran-one (app (list "sh" "-c" (SETTLED) cg) argv) 600000)
