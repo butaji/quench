@@ -33,6 +33,7 @@
     ((wasm) (app (program-reads (quote (x.wasm prelude mix printer))) (app (CORE) (quote (tests/wasm/ qc/qx/link.qc src/)))))
     ((laws) (app (CORE) (app (LIB) (quote (qc/kernel/laws.qc qc/kernel/kernel-laws.qc)))))
     ((residual) (app (CORE) (quote (qc/kernel/residual/))))
+    ((machine) (app (READS (quote heap)) (app (program-reads (quote (prelude printer))) (quote (src/ qc/qx/check/random/ qc/qx/check/46-random.qc)))))
     ((heap) (app (CORE) (quote (qc/kernel/heap.qc qc/kernel/os.qc qc/kernel/qs-ops.qc qc/kernel/heap-tests/))))
     ((mix residual-laws) (OFFLINE-READS))
     ((jones) (app (program-reads (quote (x.lua x.js prelude mix printer jones))) (app (READS (quote quench)) (app (OFFLINE-READS) (quote (qc/files.qc qc/kernel/ty qc/kernel/expr.qc qc/kernel/tab.qc qc/kernel/ops.qc qc/qx/work.qc qc/qx/jones.qc qc/qx/check/jones/))))))
