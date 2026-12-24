@@ -175,7 +175,7 @@
 (define (told-again st t s0 c n)
   (if (same-code? st c t) t (let* ((known (fn (e) (known-const st e))) (w (watched st t c)) (s (spans-after known s0 w)) (m (watched st w (roomed s w)))) (typed-part st t (watched st m (spanned known s m)) n))))
 (define (typed-again st t n)
-  (let* ((known (fn (e) (known-const st e))) (r (typed-on st t n #t)) (a (watched st r (once-named st (split-asked known r))))
+  (let* ((known (fn (e) (known-const st e))) (r (results-again st (typed-on st t n #t) n)) (a (watched st r (once-named st (split-asked known r))))
          (o (watched st a (still-named st a (opened-calls known a)))) (q0 (still-named st o (kind-paths known (fn (b a) (watched st b a)) o))) (q1 (watched st q0 (still-named st q0 (trails known q0)))) (q (watched st q1 (still-named st q1 (tests-placed q1)))) (s (spans known q)) (m (watched st q (roomed s q))) (p (watched st m (spanned known s m))))
     (held-again st (typed-part st r p n) s n)))
 (define (rare-named st known t s n) (told-again st t s (once-named st (rare-apart known (quote ()) t)) n))
@@ -187,7 +187,8 @@
 (define (typed-on st t n opened)
   (let* ((k (slots-read st t)) (u (if (if opened #t (not (%eq? k t))) (resulted st k) k)))
     (if (%eq? u t) t
-        (let ((r (clean st u 8))) (if (if (%eq n 0) #t (same-code? st r t)) r (typed-on st r (%sub n 1) (not (%eq? u k))))))))
+        (let ((r (clean st u 8))) (if (if (%eq n 0) #t (same-code? st r t)) r (typed-part st t r (%sub n 1)))))))
+(define (results-again st t n) (let ((u (typed-part st t (resulted st t) n))) (typed-part st u (slots-read st u) n)))
 (define (resulted st t) (%cdr (cleaned st (fn (d) (results st (%car d) (%cdr d))) (%cons (quote ()) t))))
 
 (define (with-consts st t)

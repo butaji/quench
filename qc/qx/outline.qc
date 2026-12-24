@@ -82,7 +82,7 @@
       (match (cut-in (Within (name-or-none (kid (%car bs) 0)) (quote ())) (kid (%car bs) 1) made)
         ((Cut e _ made2) (match (cut-fns (%cdr bs) made2) ((Cuts more _ made3) (Cuts (%cons (list (kid (%car bs) 0) e) more) 0 made3)))))))
 (define (in-pieces t) (-> (data) data)
-  (if (if (head-is? t (quote let)) (all? (fn (b) (head-is? (kid b 1) (quote fn))) (all-kids (kid t 1))) #f)
+  (if (if (head-is? t (quote let)) (all? (fn (b) (set-value? (kid b 1))) (all-kids (kid t 1))) #f)
       (match (cut-fns (all-kids (kid t 1)) (quote ()))
         ((Cuts bs _ made) (list (quote let) (app bs made) (in-pieces (kid t 2)))))
       t))

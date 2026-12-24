@@ -356,7 +356,7 @@
   (fold (fn (f acc) (sn-run st acc f)) (sn-state facts (sn-facts s) (caddr s) (quote ()) SN-MAIN (quote ()) (quote ())) fs))
 (define (spans-after st s t)
   (let ((now (sn-settled st (sn-later (sn-state (sn-facts s) (quote ()) (names-put (caddr s) SN-MAIN (list (quote ()) (quote ()) t)) (sn-asks s) SN-MAIN (sn-live s) (quote ())) SN-MAIN))))
-    (let ((e (if (pair? (names-get (sn-facts now) SN-GUESSED)) (sn-exact-reached st (sn-exact-reached st now)) (sn-state (sn-facts now) (sn-facts now) (caddr now) (sn-asks now) SN-MAIN (sn-live now) (quote ()))))) (rounds-told st e (sn-live e)))))
+    (let ((e (sn-exact-reached st now))) (rounds-told st e (sn-live e)))))
 (define (sn-exact-reached st s)
   (sn-reach st (sn-later (sn-state (names-put (quote ()) SN-MAIN SN-NONE) (sn-facts s) (caddr s) (quote ()) SN-MAIN (list SN-MAIN) (quote ())) SN-MAIN) (quote ())))
 (define (sn-reach st s seen)
