@@ -19,3 +19,10 @@ function both(n) { let s = 0.5, t = 65536; for (let i = 1; i < n; i++) { s = sam
 function wide(n) { let s = 0; for (let i = 0; i < n; i++) s = ((s << 5) - s + i) | 0; return s; }
 function root(n) { let c = 0; for (let d = -3; d * d < n; d++) c = c + n % (d + 0.5); return c; }
 console.log(both(64), wide(100), root(50), Object.is(neg(5), -0));
+const edges = [0, -0, 0.5, 1, -1, 3, -3, 2 ** 31, 2 ** 53 - 1, 2 ** 53, 2 ** 53 + 2, -(2 ** 53), 2 ** 63, 2 ** 64, 1e300, 5e-324, Infinity, -Infinity, NaN];
+function rem(x, y) { return x % y; }
+function shown(x) { return Object.is(x, -0) ? "-0" : "" + x; }
+const all = [];
+for (const x of edges) for (const y of edges) all.push(shown(rem(x + 0.0, y)));
+for (const x of edges) all.push(shown(x % 7), shown(x % 0.5), shown(x % 9007199254740992), shown(x % 9007199254740991));
+console.log(all.join(" "));
