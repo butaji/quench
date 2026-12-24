@@ -165,14 +165,18 @@ fn pair(m: &Mem, w: W) -> Result<W, String> { if m.is(w, K_PAIR) { Ok(w) } else 
 fn bytes_text(m: &Mem, bytes: W) -> Result<W, Fault> {
     let (mut w, mut len) = (bytes, 0);
     for x in super::each(&mut w) {
-        len += if m.is(x, K_STR) { mem::str_bytes(x).len() } else { u8::try_from(int(m, x)?).map_err(|_| "symbol byte out of range")?; 1 }
+        len += if m.is(x, K_STR) { mem::str_bytes(x).len() } else { 1 }
     }
     let (made, mut w) = (m.alloc_bytes(len)?, bytes);
     let mut to = mem::slot_ptr(made, mem::STR_BYTES).cast::<u8>();
     for x in super::each(&mut w) {
-        let one = [m.int(x).unwrap_or(0) as u8];
-        let part = if m.is(x, K_STR) { mem::str_bytes(x) } else { &one };
-        unsafe { std::ptr::copy_nonoverlapping(part.as_ptr(), to, part.len()); to = to.add(part.len()) }
+        if m.is(x, K_STR) {
+            let part = mem::str_bytes(x);
+            unsafe { std::ptr::copy_nonoverlapping(part.as_ptr(), to, part.len()); to = to.add(part.len()) }
+        } else {
+            let byte = u8::try_from(int(m, x)?).map_err(|_| "symbol byte out of range")?;
+            unsafe { *to = byte; to = to.add(1) }
+        }
     }
     Ok(made)
 }
