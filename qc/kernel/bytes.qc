@@ -1,4 +1,4 @@
-(define (wrap32 n) (-> (int) int) (%shr (%shl n 32) 32))
+(define (wrap32 n) (-> (int) (span -2147483648 2147483648)) (%shr (%shl n 32) 32))
 (define (ty-rd-u2 b o) (-> (sym int) int) (%or (%symbyte b o) (%shl (%symbyte b (%add o 1)) 8)))
 (define (ty-rd-u4 b o) (-> (sym int) int) (%get32 b o))
 (define (ty-rd-u8 b o) (-> (sym int) int) (%get64 b o))
