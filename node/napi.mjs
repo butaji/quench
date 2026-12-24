@@ -1,9 +1,10 @@
 // Node-API: native addons call the C functions below. K.napi gives their names and parameters, read from Node's headers; here is only what each one does.
 // A shared object written at the first dlopen exports the names. Each jumps into the engine with its arguments copied to A; its status goes back the same way.
-const CODE = 'SbsREREREREREUmJA0mJewhJiXMQSYlTGEmJSyBNiUMoTYlLMPJBDxFDYEiNdCQISY17OLkFAAAA80ilSIPsCEi/IiIiIiIiIiIx9ki4MzMzMzMzMzP/0EiDxAhJuxERERERERERSWMDw0iJ+EiJ90iJ1kiJykyJwU2JyEiD7Aj/0EiDxAhIweAQSMH4EMNTSIn7SIt7EEiLcxj/UwhIid8x9ltqA1iDfwQAdRdWV1CLP0iJ5moYWmoBWA8FSIPEGDHAw2oQWMMxwOvbagFY69ZqAljr0UiLRwhIiQYxwMM=';
+const CODE = 'SbsREREREREREUmJA0mJewhJiXMQSYlTGEmJSyBNiUMoTYlLMPJBDxFDYEiNdCQISY17OLkFAAAA80ilSIPsCEi/IiIiIiIiIiIx9ki4MzMzMzMzMzP/0EiDxAhJuxERERERERERSYsDw0iJ+EiJ90iJ1kiJykyJwU2JyEiD7Aj/0EiDxAhIweAQSMH4EMNTSIn7SIt7EEiLcxj/UwhIid8x9ltqA1iDfwQAdRdWV1CLP0iJ5moYWmoBWA8FSIPEGDHAw2oQWMMxwOvbagFY69ZqAljr0UiLRwhIiQYxwMNIi38gMfbp3f///w==';
 // Where CODE's parts begin: enter copies the arguments (the frame's address stands at 2 and 94, the closure at 66, the engine's entry at 78); call(f, ...args) keeps f's result in 48 bits;
-// work(w) runs an async work on its thread; the last four are the functions any thread may call: they write {kind, handle, data} to the pipe of the main thread.
-const PARTS = { quench_call: 106, quench_work: 143, napi_call_threadsafe_function: 200, napi_acquire_threadsafe_function: 204, napi_release_threadsafe_function: 209, napi_get_threadsafe_function_context: 214 };
+// work(w) runs an async work on its thread; the last four are the functions any thread may call: they write {kind, handle, data} to the pipe of the main thread; uv_async_send does it for the function whose address its handle keeps.
+const PARTS = { quench_call: 106, quench_work: 143, napi_call_threadsafe_function: 200, napi_acquire_threadsafe_function: 204, napi_release_threadsafe_function: 209, napi_get_threadsafe_function_context: 214, uv_async_send: 224 }, MUTEX = ['init', 'destroy', 'lock', 'unlock'];
+MUTEX.forEach((n, i) => { PARTS['uv_mutex_' + n] = 235 + 14 * i; }); // libuv's mutex is pthread's: xor esi, esi; mov rax, pthread's; jmp rax
 /** The shared object with the functions NAMES: number i enters the engine with i in rax. */
 const library = (names, code) => {
   const all = [...names, ...Object.keys(PARTS)], syms = 288, strs = syms + 24 * (all.length + 1), text = '\0' + all.join('\0') + '\0', hash = strs + text.length + 7 & ~7, at = hash + 16 + 4 * all.length + 15 & ~15, stubs = at + code.length, dyn = stubs + 10 * names.length + 4095 & ~4095;
@@ -19,8 +20,9 @@ const library = (names, code) => {
 };
 /** Loads a shared object whose functions named as FNS's run those: the arguments come in the frame A, the number a function returns goes back. */
 export const natives = (N, A, fns, flags = 0) => {
-  const run = Object.values(fns), code = Uint8Array.fromBase64(CODE), v = new DataView(code.buffer), far = (o, x) => v.setBigUint64(o, BigInt(x), true);
-  const [apply, at, held] = N.H.entry(() => { A[0] = run[A[0]](); }); far(2, N.addr(A)); far(94, N.addr(A)); far(66, at); far(78, apply); (N.stubs ??= []).push(held, A);
+  const run = Object.values(fns), code = new Uint8Array(235 + 14 * MUTEX.length), v = new DataView(code.buffer), far = (o, x) => v.setBigUint64(o, BigInt(x), true);
+  code.set(Uint8Array.fromBase64(CODE)); MUTEX.forEach((n, i) => { code.set([0x31, 0xf6, 0x48, 0xb8], 235 + 14 * i); far(239 + 14 * i, N.c('dlsym', 0, `pthread_mutex_${n}\0`)); code.set([0xff, 0xe0], 247 + 14 * i); });
+  const [apply, at, held] = N.H.entry(() => { const r = run[A[0]](); A[0] = r; A[1] = Math.floor(r / 2 ** 32); }); far(2, N.addr(A)); far(94, N.addr(A)); far(66, at); far(78, apply); (N.stubs ??= []).push(held, A);
   const so = library(Object.keys(fns), code), fd = N.sys('memfd_create', 'natives', 1); N.sys('write', fd, so, so.length);
   const lib = N.c('dlopen', `/proc/self/fd/${fd}`, N.C.RTLD_NOW | flags); if (!lib) throw new Error(N.cstr(N.c('dlerror'))); N.sys('close', fd); return lib;
 };
@@ -36,12 +38,12 @@ const build = (N) => {
   const text = (p, n = -1, enc = 'utf8') => { must((p || !n) && n >= -1 && n < 2 ** 31); if (!p) return ''; if (enc !== 'utf16le') return bytes(p, n < 0 ? c('strlen', p) : n).toString(enc); if (n < 0) for (n = 0; bytes(p + 2 * n, 2).readUInt16LE(); n++); return bytes(p, 2 * n).toString(enc); };
   const kept = [], keep = (b) => { kept.push(b); return addr(b); }, room = (...xs) => { const p = c('malloc', 8 * xs.length); xs.forEach((x, i) => put(p + 8 * i, 'int64', x)); return p; };
   // Values: a handle is an index of V; a scope is the length V had, and what a closed one held goes when the next handle is made: addons return such a handle. T holds what C names by a number: references, promises, works.
-  const V = [undefined], T = new Map(), envs = [undefined], settle = () => { if (shut) { V.length = shut; shut = 0; } }, hand = (v) => { settle(); return V.push(v) - 1; }; let last = 0, shut = 0;
+  const V = [undefined], T = new Map(), envs = [undefined], settle = () => { if (shut) { V.length = shut; shut = 0; } }, hand = (v) => { settle(); return V.push(v) - 1; }; let last = 0, shut = 0, now;
   const id = (o) => { T.set(++last, o); return last; }, of = (n) => T.get(n) ?? bad(1);
   /** Calls the C function F of the addon ENV in a scope of its own, with a handle for each [value] among the arguments; throws what it left pending. */
-  const native = (env, f, ...a) => {
-    settle(); const n = V.length; let r; env.last = 0;
-    try { r = V[c('quench_call', f, env.id, ...a.map((x) => Array.isArray(x) ? hand(x[0]) : x)) >>> 0]; } finally { V.length = n; shut = 0; }
+  const native = (env, f, ...a) => call(env, f, env.id, ...a), call = (env, f, ...a) => {
+    settle(); const n = V.length, was = now; let r; env.last = 0; now = env;
+    try { r = V[c('quench_call', f, ...a.map((x) => Array.isArray(x) ? hand(x[0]) : x)) >>> 0]; } finally { V.length = n; shut = 0; now = was; }
     if (env.pending) { const [e] = env.pending; env.pending = undefined; throw e; }
     return r;
   };
@@ -83,7 +85,7 @@ const build = (N) => {
   const pipe = new Int32Array(2), handle = { live: 0, get refed() { return this.live > 0; } }; let running = 0; const waiting = [];
   const hold = (t, on) => { if (t.held !== on) { t.held = on; handle.live += on ? 1 : -1; } };
   const start = () => { while (running < 4 && waiting.length) { const w = waiting.shift(), t = new BigUint64Array(1); running++; w.state = 'runs'; const r = c('pthread_create', t, 0, c('dlsym', 0, 'quench_work\0'), w.at); must(!r, 9); c('pthread_detach', Number(t[0])); } };
-  const ended = (w, status) => { hold(w, false); w.state = 'done'; if (w.complete) native(w.env, w.complete, status, w.data); };
+  const ended = (w, status) => { hold(w, false); w.state = 'done'; w.complete?.(status); }, queue = (w) => { T.set(w.at, w); w.state = 'waits'; hold(w, true); waiting.push(w); start(); };
   const release = (t, abort) => { if (t.closing) return; if (!abort && --t.threads > 0) return; t.closing = true; put(t.at + 4, 'int32', 1); N.later(() => { hold(t, false); if (t.finalizer) native(t.env, t.finalizer, t.finalData, t.context); }); };
   const got = ([what, at, data]) => {
     const t = T.get(at); if (!t) return;
@@ -142,9 +144,9 @@ const build = (N) => {
     get_value_bigint_words: (env, v, sign, count, to) => { bigint(v); must(count); const all = []; for (let x = v < 0n ? -v : v; x; x >>= 64n) all.push(BigInt.asUintN(64, x)); if (to) { const n = Math.min(words(count, 1)[0], all.length); if (n) c('memcpy', to, BigUint64Array.from(all), 8 * n); put(sign, 'int32', +(v < 0n)); } put(count, 'int64', all.length); },
     set_instance_data: (env, data, cb, hint) => { env.data = data; env.ends.delete(env.end); if (cb) env.ends.add(env.end = () => native(env, cb, data, hint)); }, get_instance_data: (env, to) => { must(to); put(to, 'int64', env.data ?? 0); },
     type_tag_object: (env, o, p) => { object(o); must(!tags.has(o)); tags.set(o, bytes(p, 16).toString('hex')); }, check_object_type_tag: (env, o, p) => tags.get(object(o)) === bytes(p, 16).toString('hex'), object_freeze: (env, o) => { Object.freeze(object(o)); }, object_seal: (env, o) => { Object.seal(object(o)); },
-    async_init: () => 1, async_destroy: nop, open_callback_scope: () => 1, close_callback_scope: nop, get_uv_event_loop: () => bad(9), fatal_exception: (env, e) => { N.fatal(e, false); }, get_module_file_name: (env) => env.file ??= keep(N.enc(N.require('internal/url').pathToFileURL(env.path).href + '\0')),
+    async_init: () => 1, async_destroy: nop, open_callback_scope: () => 1, close_callback_scope: nop, get_uv_event_loop: (env) => env.id, fatal_exception: (env, e) => { N.fatal(e, false); }, get_module_file_name: (env) => env.file ??= keep(N.enc(N.require('internal/url').pathToFileURL(env.path).href + '\0')),
     add_env_cleanup_hook: (env, f, arg) => { must(f); hooks.push([f, arg]); }, remove_env_cleanup_hook: (env, f, arg) => { const i = hooks.findIndex((h) => h[0] === f && h[1] === arg); if (i >= 0) hooks.splice(i, 1); }, add_async_cleanup_hook: (env, f, arg, result) => { must(f); const h = [f, arg], n = id(h); h.async = n; hooks.push(h); put(result, 'int64', n); },
-    create_async_work: (env, resource, name, execute, complete, data) => { must(execute); listen(); const at = room(pipe[1], execute, env.id, data), w = { env, at, complete, data }; T.set(at, w); return at; }, queue_async_work: (env, at) => { const w = of(at); w.state = 'waits'; hold(w, true); waiting.push(w); start(); },
+    create_async_work: (env, resource, name, execute, complete, data) => { must(execute); listen(); const at = room(pipe[1], execute, env.id, data), w = { at, complete: complete && ((status) => native(env, complete, status, data)) }; T.set(at, w); return at; }, queue_async_work: (env, at) => queue(of(at)),
     delete_async_work: (env, at) => { of(at); T.delete(at); c('free', at); }, cancel_async_work: (env, at) => { const w = of(at), i = waiting.indexOf(w); must(i >= 0, 9); waiting.splice(i, 1); N.later(() => ended(w, 11)); },
     create_threadsafe_function: (env, f, resource, name, max, threads, finalData, finalizer, context, js) => { must(threads > 0); if (f === undefined) must(js); else func(f); listen(); const at = room(pipe[1], context), t = { env, at, f, threads, finalData, finalizer, context, js }; T.set(at, t); hold(t, true); return at; },
     ref_threadsafe_function: (env, at) => hold(of(at), true), unref_threadsafe_function: (env, at) => hold(of(at), false),
@@ -168,10 +170,21 @@ const build = (N) => {
     };
   };
   const bare = { napi_module_register: () => { registered = int(1); return 0; }, node_module_register: () => { foreign = true; return 0; }, napi_remove_async_cleanup_hook: () => { const n = int(1), i = hooks.findIndex((h) => h.async === n); if (i >= 0) hooks.splice(i, 1); T.delete(n); return 0; }, napi_fatal_error: () => { const [p, n, q, m] = [1, 2, 3, 4].map(int), s = `FATAL ERROR: ${p ? text(p, n) : ''} ${q ? text(q, m) : ''}\n`; N.sys('write', 2, s, H.size(s)); N.process.abort(); } };
+  // libuv, as far as addons call it beside Node-API: a loop is its addon's number; U holds what we keep for a handle.
+  const U = new Map(), alive = (t, on) => hold(t, (t.active = on) && !t.weak), stop = (t) => { if (t.fd !== undefined) N.watch(t.fd, 0); alive(t, false); return 0; }, ref = (weak) => () => { const t = U.get(int(1)); if (t) { t.weak = weak; alive(t, t.active); } return 0; };
+  const POLL = [[1, 1], [2, 4], [4, 0x2000], [8, 2]], polled = (from, to, x) => POLL.reduce((r, p) => x & p[from] ? r | p[to] : r, 0), born = (loop, h, t) => { listen(); U.set(h, t); put(h + 8, 'int64', loop); return 0; };
+  const uv = {
+    uv_default_loop: () => (now ?? envs.at(-1)).id, uv_strerror: () => messages[A[2] | 0] ??= keep(N.enc((N.uv[A[2] | 0]?.[1] ?? `Unknown system error ${A[2] | 0}`) + '\0')), uv_ref: ref(false), uv_unref: ref(true),
+    uv_async_init: () => { const [loop, h, f] = [1, 2, 3].map(int), env = envs[loop]; listen(); const at = room(pipe[1], 0), t = { env, at, held: false, f: () => call(env, f, h) }; T.set(at, t); born(loop, h, t); put(h + 32, 'int64', at); alive(t, true); return 0; },
+    uv_poll_init: () => { const loop = int(1); return born(loop, int(2), { env: envs[loop], fd: A[6] | 0, held: false, get refed() { return this.held; } }); }, uv_poll_stop: () => stop(U.get(int(1))),
+    uv_poll_start: () => { const h = int(1), events = polled(0, 1, A[4]), f = int(3), t = U.get(h); N.watch(t.fd, events, (r) => call(t.env, f, h, 0, polled(1, 0, r & (C.POLLERR | C.POLLHUP) ? r | events : r)), t); alive(t, true); return 0; },
+    uv_close: () => { const h = int(1), f = int(2), t = U.get(h); stop(t); U.delete(h); T.delete(t.at); if (t.at) put(t.at + 4, 'int32', 1); N.later(() => { if (f) call(t.env, f, h); }); return 0; },
+    uv_queue_work: () => { const [loop, req, work, done] = [1, 2, 3, 4].map(int); listen(); const at = room(pipe[1], work, req, 0); queue({ at, complete: (status) => { T.delete(at); c('free', at); if (done) call(envs[loop], done, req, status && -C.ECANCELED); } }); return 0; },
+  };
   let loaded; const load = () => {
     if (loaded) return; text(c('strerror', 0)); N.at('dlerror'); // both are looked up now: a lookup clears the error that dlerror tells
     const list = Object.entries(K.napi).filter(([n]) => !PARTS[n] && !bare[n]);
-    natives(N, A, { ...Object.fromEntries(list.map((l) => [l[0], entry(l)])), ...bare }, C.RTLD_GLOBAL); loaded = true;
+    natives(N, A, { ...Object.fromEntries(list.map((l) => [l[0], entry(l)])), ...bare, ...uv }, C.RTLD_GLOBAL); loaded = true;
   };
   const refused = () => Object.assign(new Error(text(c('dlerror'))), { code: 'ERR_DLOPEN_FAILED' }), inits = new Map();
   N.unload = () => { while (hooks.length) { const [f, arg] = hooks.at(-1), h = hooks.pop(); if (h.async) c('quench_call', f, h.async, arg); else c('quench_call', f, arg); } for (const env of envs) for (const f of [...env?.ends ?? []].reverse()) f(); };
