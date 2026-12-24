@@ -151,7 +151,7 @@
  (gives ae-call av) (takes ae-call fxb int av avs int lterms) (gives call-cands av) (takes call-cands _ ints avs int int lterms _ av tgts) (gives ae-blk av) (gives ae-alloc av) (gives ae-cell av)
  (gives join av) (takes join _ av av) (gives upd av) (takes upd _ _ int av) (takes force _ av) (takes dyn? av) (takes av-under? av av) (takes av-in? av av) (gives merge ints) (takes merge ints ints)
  (takes covered? ints ints) (takes statics? _ avs) (takes any-bot? avs) (gives grown ints) (takes grown _ ints lterms) (takes sel-of-var? _ lterm) (takes any-sel? _ lterms) (takes selector-fn? _ lterm)
- (takes no-build? _ lterm) (takes all-no-build? _ lterms) (takes call-no-build? _ callnode) (takes fn-tail? _ lterm) (takes fixed-term? _ lterm) (gives body-of lterm) (takes plain? _ lterm)
+ (takes no-build? _ lterm) (takes all-no-build? _ lterms) (takes call-no-build? _ callnode) (takes fn-tail? _ lterm) (takes fixed-term? _ lterm) (gives body-of lterm) (takes call-mark? lterm) (takes mark-names lterm) (takes syms-in any) (gives kept-names (seq sym)) (gives mark-names (seq sym)) (takes handed-args _ ints avs (seq sym)) (gives handed-args avs) (takes plain? _ lterm)
  (takes plain-head? _ lterm) (takes plain-all? _ lterms) (gives called-whole? truth) (takes by-name? fxb int) (takes called-whole? fxb int) (takes own-size fxb int) (gives by-name? int)
  (gives own-size int) (gives endless? truth) (takes endless? fxb int) (takes raises-by? _ lterm) (takes named-in? int lterm) (takes head-fn _ lterm) (gives head-fn int) (takes heeded? _ int int lterm)
  (takes heeded-by? _ int int int (seq int) lterms) (takes consed? int lterm) (takes back-to? fxb int int) (gives back-to? truth) (takes tops-called fxb lterm ints) (gives tops-called ints)
