@@ -251,7 +251,7 @@
           (else FEW-COST)))))
 (define (address-part? op es) (-> (sym (seq Expr)) truth)
   (case op
-    ((%state %addr) #t)
+    ((%state %addr %level-end) #t)
     ((%shl) (lit-int? (nth-expr es 1)))
     (else (if (%null? es) #t #f))))
 (define (lit-int? e) (-> (Expr) truth) (match e ((Lit v) (if (%eq? (%kind v) (quote int)) #t #f)) (else #f)))
@@ -264,7 +264,7 @@
     (else 0)))
 (define (inline cx e d) (-> (PCx Expr int) Expr)
   (match e
-    ((Let bs b) (Let (map (fn (c) (Bind (bind-name c) (inline cx (bind-value c) d))) bs) (inline cx b d)))
+    ((Let bs b) (once-opened cx (map (fn (c) (Bind (bind-name c) (inline cx (bind-value c) d))) bs) (inline cx b d)))
     ((If c a o) (If c (inline cx a d) (inline cx o d)))
     ((Fun ps b) (Fun ps (inline cx b d)))
     ((Apply f args) (inline-call cx e (callee-tiny cx f) d))
