@@ -139,6 +139,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%poke", |m, a| { unsafe { *(addr(m, a[0])? as *mut u64) = a[1].0 } Ok(a[1]) }),
     ("%peek8", |m, a| Ok(W::uint(u64::from(unsafe { *(addr(m, a[0])? as *const u8) })))),
     ("%poke8", |m, a| { unsafe { *(addr(m, a[0])? as *mut u8) = int(m, a[1])? as u8 } Ok(a[1]) }),
+    ("%fetch", |_, _| Ok(W::ZERO)),
     ("%ptr?", |_, a| Ok(W::bool(a[0].is_ptr()))),
     ("%addr", |_, a| Ok(W::uint(if a[0].is_ptr() { a[0].payload() } else { 0 }))),
     ("%block-at", |m, a| Ok(W::ptr(addr(m, a[1])? as u64))),
