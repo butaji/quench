@@ -30,7 +30,6 @@
 (define (same? a b) (%eq (%addr a) (%addr b)))
 
 
-(define (ret? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) RET) #f))
 (define (ints? a b) (if (%eq? (%kind a) (quote int)) (%eq? (%kind b) (quote int)) #f))
 (define (flts? a b) (if (%eq? (%kind a) (quote float)) (%eq? (%kind b) (quote float)) #f))
 (define (num? v) (if (int? v) #t (flt? v)))
