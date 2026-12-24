@@ -14,6 +14,7 @@
                                 (if clear (%null? faults) (pair? faults))) #t "incorrect stage evidence"))))))
     (list (check (quote stage-unbound) (quote missing) #f)
           (check (quote stage-lift-unknown) (quote (%lift missing)) #f)
+          (check (quote stage-bad-operand) (quote (%add 1 (quote text))) #f)
           (check (quote stage-closed) (quote (quote needs-type)) #t))))
 (define (front-laws) (-> () (seq Law))
   (let ((rs (run-all (map stage-job (app (IMPURE-FRONTS) (quote (lua-used-up)))))))
