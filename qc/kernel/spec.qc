@@ -581,6 +581,7 @@
 (define (obey st e) (fills st)
   (case (%car e)
     ((tick) (%store st R-NCTR (%add (%load st R-NCTR) 1)))
+    ((from) (%store st R-NCTR (cadr e)))
     ((buf) (%store st R-BUF (cadr e)))
     ((pairs) (%store st R-PAIRS (cadr e)))
     ((unit) (unit-new st (cadr e) (caddr e)))

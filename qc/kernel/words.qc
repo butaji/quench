@@ -59,4 +59,6 @@
   (let* ((n (%len m)) (w (hm-new (%mul 4 n)))
          (go (fn (b) (if (%lt b n) (begin (each (fn (e) (hm-put w (%car e) (%cdr e))) (hm-bucket m b)) (go (%add b 1))) w))))
     (go 0)))
+(define (hm-names m) (hm-names-from m 0 (quote ())))
+(define (hm-names-from m i acc) (if (%lt i (%len m)) (hm-names-from m (%add i 1) (fold (fn (e a) (%cons (%car e) a)) acc (hm-bucket m i))) acc))
 (define (arg xs i) (item-or xs i 0))
