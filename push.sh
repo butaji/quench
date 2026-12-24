@@ -5,7 +5,7 @@
 # runs on the pushed tip.
 set -euo pipefail
 B=v2-experimental
-CHECK=(./target/release/qx check all lua54 laws heap lua-heap wasm test262 --list tests/push-262.txt)
+CHECK=(./target/release/qx check all lua54 laws heap lua-heap wasm wast test262 --list tests/push-262.txt)
 # Files the check itself writes back. The limits file only ever goes down (a row writes a lower count it measured):
 # after a green check its lowered rows are committed and go out with this push; otherwise both are restored.
 WRITTEN=(qc/qx/quench-limits.qc tests/push-262.txt)
@@ -19,6 +19,8 @@ mkdir -p "$MEMO" target
 [ "$(readlink target/qx-row-memo)" = "$MEMO" ] || { rm -rf target/qx-row-memo; ln -s "$MEMO" target/qx-row-memo; }
 # A worktree's tests/lua54, test262, tz, cldr and ucd are symlinks (type changes): they never count as changes.
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
+
+[ -e tests/wast/i32.wast ] || git submodule update -q --init --depth 1 tests/wast
 
 in_conflict() { git diff --name-only --diff-filter=U | grep -qxF "$1"; }
 # The limits file of a joined tree is the tip's: a count measured on one side alone may be out of reach for the
