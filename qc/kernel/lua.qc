@@ -219,7 +219,7 @@
         ((%eq? v #t) (quote true))
         ((%eq? v #f) (quote false))
         ((flt? v) (%symbytes (float-str v)))
-        ((list? v) (quote thread))
+        ((pair? v) (quote thread))
         (else (quote table))))
 (define (concat-ok? v) (if (str? v) #t (num? v)))
 (define (concat-part v) (if (str? v) v (tostr v)))
