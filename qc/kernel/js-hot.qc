@@ -196,7 +196,7 @@
 (define (held-code v) (-> (Value) (or nil JSObject)) (if (js-fn? v) v (quote ())))
 (define (hot-of? f h) (-> (Value Hot) bool) (let ((g (%load h 1))) (if (%null? g) #f (if (%eq? f g) #t #f))))
 (define (body-cost look written) (-> (Look Written) int) (let ((n (%shr (extent-size (written-text written)) 2))) (if (%lt n INLINE-ROOM) n INLINE-ROOM)))
-(define (callee-from look written who at) (-> (Look Written Held int) any)
+(define (callee-from look written who env) (-> (Look Written Held Frame) any)
   (match look
     ((Look heat _ _ left path)
      (match written
@@ -205,7 +205,8 @@
           (if (if (mem? mark path) #t (if alone (%lt (%mul 16 left) (extent-size text)) #t)) (quote ())
               (let* ((t (written-tree written)) (rest (less-nodes t left)))
                 (if (%lt 0 rest)
-                    (list (quote callee) who at (list (quote code) (app (fn-unit t kind home name sc) (list1 (if (%null? fields) fields (start-known heat (fields (%block-at EMPTY-ENV at))))))) (seen-in (Look heat (quote ()) EMPTY rest (%cons mark path)) sites (tl t)))
+                    (let ((at (env-kept heat env)))
+                      (list (quote callee) who at (list (quote code) (app (fn-unit t kind home name sc) (list1 (if (%null? fields) fields (start-known heat (fields (%block-at EMPTY-ENV at))))))) (seen-in (Look heat (quote ()) EMPTY rest (%cons mark path)) sites (tl t))))
                     (quote ()))))))))))
 (define (fixed-callee look f) (-> (Look Value) any)
   (let ((i (known-code f))) (if (%eq i 0) (quote ()) (list (quote callee) (block-held (look-heat look) f) (%sub 0 i) (quote (code ())) (quote ())))))
