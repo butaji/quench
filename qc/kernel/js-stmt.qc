@@ -103,11 +103,11 @@
 (define (cx-step e sc) (if (if (%null? e) #f (%eq? (tag e) (quote Update))) (cx-counted e #f sc) (cx-opt e sc)))
 (define (for-parts s sc k)
   (let* ((init (kid s 1)) (ns (if (%null? init) (quote ()) (lexical-decls (list1 init)))) (at (block-at ns (list1 s) sc)) (sc2 (block-names ns at sc)) (sc3 (live-sc (live-names ns sc2 (quote ())) sc2)))
-    (k init (block-room ns at) sc2 (if (%null? (kid s 2)) (cx-const #t) (cx (kid s 2) sc3)) (cx-step (kid s 3) sc3) (cstmt-opt (kid s 4) sc3) (if (%eq at NO-SLOT) (loop-fresh? ns s) #f))))
-(define (cs-for s sc labels)
+    (k (block-room ns at) sc2 (if (%null? (kid s 2)) (cx-const #t) (cx (kid s 2) sc3)) (cx-step (kid s 3) sc3) (cstmt-opt (kid s 4) sc3) (if (%eq at NO-SLOT) (loop-fresh? ns s) #f))))
+(define (cs-for s sc labels) (-> (Tree Scope (seq sym)) (-> (Env) Completion))
   (for-parts s sc
-    (fn (init room sc2 t u b fresh)
-      (let ((i (if (%null? init) END
+    (fn (room sc2 t u b fresh)
+      (let* ((init (kid s 1)) (i (if (%null? init) END
                    (if (%eq? (tag init) (quote VarDecl)) (cstmt init sc2)
                        (let ((c (cx init sc2))) (fn (env) (begin (c env) NORMAL)))))))
         (if (if (%null? init) #f (using-stmt? init))
@@ -116,7 +116,7 @@
             (let ((run (loop-hot s sc labels (fn (env p) (loop-for t u b env labels fresh p)))))
               (fn (env) (let ((env2 (env-in room env))) (begin (i env2) (run (if fresh (env-copy env2) env2)))))))))))
 (define (for-again s sc) (-> (Tree Scope) (-> (Env) Completion))
-  (for-parts s sc (fn (init room sc2 t u b fresh) (fn (env) (loop-for t u b env (quote ()) fresh (quote ()))))))
+  (for-parts s sc (fn (room sc2 t u b fresh) (fn (env) (loop-for t u b env (quote ()) fresh (quote ()))))))
 (define (loop-fresh? ns s) (if (%null? ns) #f (if (%eq? (bare-kind (sc-kind (%car ns))) (quote const)) #f (tree-any? loop-capture-node? (list1 s)))))
 (define (loop-capture-node? n)
   (if (tree-node? n)
