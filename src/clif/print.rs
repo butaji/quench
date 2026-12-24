@@ -45,7 +45,7 @@ pub fn print(unit: W, module: &mut Unit) -> R<Vec<(String, FuncId, Vec<String>)>
 }
 
 /// Builds the function of WORDS: how many blocks it has, then what follows, one after another. Signatures (the first is its own), functions, symbols,
-/// blocks and values are numbered as they come, and NAMES by place. A type is its width, below 0 for a float; a list is its length and its items.
+/// blocks and values are numbered as they come, and NAMES by place. A type is its width, below 0 for a float (-128 is two of them); a list is its length and its items.
 ///   -1 BLOCK COLD (TYPE...)   -2 CONVENTION (TYPE...) (TYPE...)   -3 SIGNATURE NAME   -4 NAME OFFSET   -5 NAME LET, where the code from here on is from
 ///   -6 INT, a constant for the whole function   OP TYPE OPERAND..., in the order of the instruction's fields; type 0 is the type of its first value
 fn function(mut words: W, ops: &[(&str, Opcode)], system: CallConv) -> R<Function> {
@@ -53,7 +53,7 @@ fn function(mut words: W, ops: &[(&str, Opcode)], system: CallConv) -> R<Functio
     let (mut f, mut at, mut first, mut loc) = (Function::new(), Block::from_u32(0), None, SourceLoc::default());
     macro_rules! n { ($t:ty) => { ws.next().unwrap_or(0) as $t } }
     macro_rules! list { ($x:expr) => { (0..n!(u32)).map(|_| $x).collect::<Vec<_>>() } }
-    macro_rules! ty { () => { match n!(i16) { 0 => types::INVALID, -64 => types::F64, -32 => types::F32, n => Type::int(n as u16).unwrap_or(types::INVALID) } } }
+    macro_rules! ty { () => { match n!(i16) { 0 => types::INVALID, -64 => types::F64, -32 => types::F32, -128 => types::F64X2, n => Type::int(n as u16).unwrap_or(types::INVALID) } } }
     macro_rules! val { () => { Value::from_u32(n!(u32)) } }
     macro_rules! vals { () => { { let vs = list!(val!()); ValueList::from_slice(&vs, &mut f.dfg.value_lists) } } }
     macro_rules! to { () => { { let (b, vs) = (Block::from_u32(n!(u32)), list!(BlockArg::Value(val!()))); BlockCall::new(b, vs, &mut f.dfg.value_lists) } } }
@@ -98,6 +98,8 @@ fn function(mut words: W, ops: &[(&str, Opcode)], system: CallConv) -> R<Functio
             F::Binary => I::Binary { opcode, args: [val!(), val!()] },
             F::UnaryImm => I::UnaryImm { opcode, imm: n!(i64).into() },
             F::UnaryIeee64 => I::UnaryIeee64 { opcode, imm: Ieee64::with_bits(n!(u64)) },
+            F::UnaryConst => { let lane = n!(u64).to_le_bytes(); I::UnaryConst { opcode, constant_handle: f.dfg.constants.insert([lane, lane].concat().into()) } }
+            F::BinaryImm8 => I::BinaryImm8 { opcode, arg: val!(), imm: n!(u8) },
             F::UnaryGlobalValue => I::UnaryGlobalValue { opcode, global_value: GlobalValue::from_u32(n!(u32)) },
             F::IntCompare => I::IntCompare { opcode, cond: cc!(), args: [val!(), val!()] },
             F::FloatCompare => I::FloatCompare { opcode, cond: cc!(), args: [val!(), val!()] },

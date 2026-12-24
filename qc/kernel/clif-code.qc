@@ -4,7 +4,7 @@
 (define CLIF-OPS (quote (
   (iadd 1 0 v v) (isub 1 0 v v) (imul 1 0 v v) (sdiv 1 0 v v) (srem 1 0 v v) (band 1 0 v v) (bor 1 0 v v) (bxor 1 0 v v) (ishl 1 0 v v) (ushr 1 0 v v) (sshr 1 0 v v)
   (fadd 1 0 v v) (fsub 1 0 v v) (fmul 1 0 v v) (fdiv 1 0 v v) (icmp 1 0 c v v) (fcmp 1 0 c v v) (ineg 1 0 v) (floor 1 0 v) (sqrt 1 0 v)
-  (bitcast 1 t 0 v) (uextend 1 t v) (ireduce 1 t v) (fcvt_from_sint 1 t v) (fcvt_to_sint_sat 1 t v) (fdemote 1 t v) (fpromote 1 t v) (iconst 1 t i) (f64const 1 0 x)
+  (bitcast 1 t 0 v) (uextend 1 t v) (ireduce 1 t v) (fcvt_from_sint 1 t v) (fcvt_to_sint_sat 1 t v) (fdemote 1 t v) (fpromote 1 t v) (iconst 1 t i) (f64const 1 0 x) (vconst 1 -128 x) (extractlane 1 0 v i)
   (load 1 t f v i) (uload8 1 64 f v i) (uload32 1 64 f v i) (store 0 0 f v v i) (istore8 0 0 f v v i) (istore32 0 0 f v v i) (get_pinned_reg 1 64) (set_pinned_reg 0 0 v)
   (symbol_value 1 64 y) (func_addr 1 64 r) (call sig 0 r *) (call_indirect sig 0 s *) (return_call 0 0 r *) (return_call_indirect 0 0 s *) (return 0 0 *) (jump 0 0 b)
   (brif 0 0 v b b) (trap 0 0 i))))
