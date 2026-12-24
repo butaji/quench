@@ -265,27 +265,15 @@
     (if (if (scalar-literal? e) (plain? sc) #f) (store-literal o key sc (scalar-value e) d tail)
         (let ((k (operand key sc))) (store-item o k (assign-traced (list1 e) before line sc (cx e sc)) d tail)))))
 (define (store-literal o key sc v d tail)
-  (match o
-    ((Slot i)
-     (match (index-key key sc)
-       ((OffsetKey j delta slow)
-        (fn (env) (let* ((ov (env-get env i)) (x (env-get env j)) (kv (if (int? x) (%add x delta) (slow x))))
-                    (begin (if (in-items? ov kv) (item-put ov kv v) (set-index-far ov kv v d)) (tail env)))))
-       ((PlainKey k)
-        (match k
-          ((Slot j) (fn (env) (let ((ov (env-get env i)) (kv (env-get env j))) (begin (if (in-items? ov kv) (item-put ov kv v) (set-index-far ov kv v d)) (tail env)))))
-          (else (let ((read (as-reader k))) (fn (env) (let ((ov (env-get env i))) (begin (set-index-non-nil ov (read env) v d) (tail env))))))))))
-    (else
-     (let ((read (as-reader o)) (h (as-reader (operand key sc)))) (fn (env) (let* ((ov (read env)) (kv (h env))) (begin (set-index-non-nil ov kv v d) (tail env))))))))
-(define (store-item o k h d tail)
-  (match o
-    ((Slot i)
-     (match k
-       ((Slot j) (fn (env) (let* ((ov (env-get env i)) (kv (env-get env j))) (begin (set-index ov kv (h env) d) (tail env)))))
-       ((Fixed only) (let ((key (%car only))) (fn (env) (let ((ov (env-get env i))) (begin (set-index ov key (h env) d) (tail env))))))
-       ((Access key) (fn (env) (let* ((ov (env-get env i)) (kv (key env))) (begin (set-index ov kv (h env) d) (tail env)))))))
-    (else
-     (let ((read (as-reader o)) (key (as-reader k))) (fn (env) (let* ((ov (read env)) (kv (key env))) (begin (set-index ov kv (h env) d) (tail env))))))))
+  (match (index-key key sc)
+    ((OffsetKey j delta slow) (store-at (as-reader o) (fn (env) (let ((x (env-get env j))) (if (int? x) (%add x delta) (slow x)))) (cx-const v) d tail))
+    ((PlainKey k) (store-item o k (cx-const v) d tail))))
+(define (store-item o k h d tail) (store-at (as-reader o) (as-reader k) h d tail))
+(define (store-at table key h d tail)
+  (fn (env)
+    (let* ((ov (table env)) (kv (key env)) (v (h env)))
+      (begin (cond ((%null? v) (set-index-loop ov kv v d 0)) ((in-items? ov kv) (item-put ov kv v)) ((next-item? ov kv) (item-add ov kv v)) (else (set-index-far ov kv v d)))
+             (tail env)))))
 (define (cs-field-set of t at h sc tail)
   (let ((o (cx of sc)) (k (const-str t sc)) (d (site-at at of sc)) (c (site-cache at t sc)) (seen (seen-at at t sc)))
     (cond ((if (%null? seen) #f (own-slot? seen)) (fn (env) (let ((ov (o env))) (begin (field-to seen c ov k (h env) d) (tail env)))))
