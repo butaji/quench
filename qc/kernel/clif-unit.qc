@@ -179,7 +179,7 @@
 (define (import-entries is) (if (pair? is) (app (import-entry (%car is)) (import-entries (%cdr is))) (quote ())))
 (define (small-of cx x) (-> (PCx sym) data)
   (let ((e (tab-get (%load cx TINY) x)))
-    (if e (match (%cdr e) ((Small f _) (source-form (printer-form f))) (else (quote ()))) (quote ()))))
+    (if e (match (%cdr e) ((Small f size) (if (%lt size FEW-COST) (source-form (printer-form f)) (quote ()))) (else (quote ()))) (quote ()))))
 (define (source-form t) (-> (data) data)
   (cond ((atom? t) t) ((head? t (quote quote)) t) ((head? t (quote call)) (map source-form (%cdr t))) (else (%cons (source-op (%car t)) (map source-form (%cdr t))))))
 (define (source-op h) (cond ((%eq? h (quote %load)) (quote %slot)) ((%eq? h (quote %store)) (quote %slot!)) (else (source-form h))))
