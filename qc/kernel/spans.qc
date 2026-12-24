@@ -233,7 +233,7 @@
     ((%cons) SN-A-LIST) ((%kind) SN-A-SYM) ((%alloc) (if (pair? fs) (sn-laid (%car fs)) (sn-room 0)))
     ((%load) (if (pair? fs) (if (if (%eq (%car (%car fs)) SN-BLOCK) (%lt 0 (sn-hi (%car fs))) #f) (sn-int 0 (sn-hi (%car fs))) SN-ANY) SN-ANY))
     (else (row-fact h))))
-(define (row-fact h) (given-fact (kid (op-row h) 3)))
+(define (row-fact h) (given-fact (gives-of (op-row h))))
 (define (sn-words fs)
   (if (pair? fs) (let ((n (sn-size (%car fs)))) (cond ((%le 0 n) (sn-int n n)) ((%eq (%car (%car fs)) SN-BLOCK) (sn-int (sn-lo (%car fs)) SN-WORD)) (else SN-SIZE))) SN-SIZE))
 (define (sn-small? f) (if (sn-closed? f) (if (%le (%sub -1 SN-WORD) (sn-lo f)) (%le (sn-hi f) SN-WORD) #f) #f))
