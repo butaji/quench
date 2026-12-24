@@ -15,7 +15,7 @@
 (changes fin-unhooked st)
 (define (fin-unhooked st was o) (begin (%store st CO-BUSY #t) (fin-protected o) (%store st CO-BUSY was) 0))
 (define (fin-protected o)
-  (protected (native (fn (args) (let ((h (meta-of o (quote __gc)))) (if (%null? h) h (leveled (meta-rec (quote ____gc) C-POS) (fn () (all-of (call-desc h (list1 o) NOSITE))))))))
+  (protected (native (fn (args) (let ((h (meta-of o (quote __gc)))) (if (%null? h) h (leveled (meta-rec (quote ____gc) C-POS) (fn () (all-of (call-desc h (list1 o) MANY-N NOSITE))))))))
              (quote ()) XP-NONE))
 (sig gc-fins (-> () (seq Value)))
 (define (fin-run! n)

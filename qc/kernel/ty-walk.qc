@@ -289,8 +289,10 @@
   (match c ((Op op es) (if (%eq? op (quote %eq)) (if (same-end? n (first-of es)) (match (second es) ((Lit v) (%eq? v 0)) (else #f)) #f) #f)) (else #f)))
 (define (filled-by st x n es env done) (-> (State sym Expr (seq Expr) Env (seq int)) (seq int))
   (if (%null? es) done
-      (let ((now (filled st x n (%car es) env done)))
-        (if (if (used-in? x (%car es)) (%eq (len now) (len done)) #f) done (filled-by st x n (%cdr es) env now)))))
+      (if (%null? (%cdr es)) (filled st x n (%car es) env done)
+          (if (used-in? x (%car es))
+              (let ((now (filled st x n (%car es) env done))) (if (%eq (len now) (len done)) done (filled-by st x n (%cdr es) env now)))
+              (filled-by st x n (%cdr es) env done)))))
 (define (used-in? x e) (-> (sym Expr) truth) (match e ((Fun _ _) #f) (else (if (holds-name? x e) #t #f))))
 (define (stored st x es env done) (-> (State sym (seq Expr) Env (seq int)) (seq int))
   (let ((i (index-in st (second es) env 9)))
