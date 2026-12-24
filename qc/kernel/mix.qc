@@ -57,7 +57,7 @@
       (let* ((sset (name-set snames))
              (inputs (map (fn (f)
                             (let ((id (%cdr f)) (name (%car f)))
-                              (let ((is-static (if (%eq? (%kind (hm-get sset name)) (quote list)) 1 0)))
+                              (let ((is-static (if (%eq? (%kind (tab-get sset name)) (quote list)) 1 0)))
                                 (begin (av-at! fx A1 id (if is-static DAT DYN))
                                        (list id name is-static))))) (%load fx FREES))))
         (begin

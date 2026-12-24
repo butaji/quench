@@ -87,19 +87,23 @@
                                  (run-term (quote off-p1-5) (list (quote let) (quote ((x 5))) (kid (read-data p1) 1)))
                                  (run-term (quote off-p1-10) (list (quote let) (quote ((x 10))) (kid (read-data p1) 1)))))))
           (Half (Made (text-nth t 0) (text-nth t 1) (text-nth t 2) (text-nth t 3)) (made (quote off-p2) (text-nth t 4)) (made (quote off-p2r) (text-nth t 5)) (text-nth t 6) (text-nth t 7) (drop t 8))))))))
+(define (target-of name made comp in ran) (-> (sym sym sym sym sym) sym)
+  (if (%eq? made comp) ran (text-nth (projection-jobs (list (compiled-by name made in))) 0)))
 (define (compiler-laws)
-  (let* ((s (laws-subject)) (m (laws-small s)) (h (laws-half s m)))
+  (let* ((s (laws-subject)) (m (laws-small s)) (h (laws-half s m)) (sum (%sys-show (program-in (FACT)))))
     (match s
       ((Subject _ _ _ js-in lua-in _ _ _)
-       (match h
-         ((Half d p2 _ _ _ _)
-          (match d
+       (match m
+        ((Small _ _ _ _ _ _ lua-comp js-comp _ _)
+         (match h
+          ((Half d p2 _ lua-run js-run _)
+           (match d
             ((Made _ lua-made js-made small-made)
-             (let ((rs (projection-jobs (list (compiled-by (quote comp-js-self) js-made js-in)
-                                        (compiled-by (quote comp-lua-self) lua-made lua-in)
-                                        (compiled-by (quote off-target-self) small-made (%sys-show (program-in (FACT))))
-                                        (compiled-by (quote off-target) p2 (%sys-show (program-in (FACT))))))))
-               (app (compiler-verdicts s m h (text-nth rs 3)) (generated-target-laws m rs)))))))))))
+             (let* ((target (text-nth (projection-jobs (list (compiled-by (quote off-target) p2 sum))) 0))
+                    (rs (list (target-of (quote comp-js-self) js-made js-comp js-in js-run)
+                              (target-of (quote comp-lua-self) lua-made lua-comp lua-in lua-run)
+                              (target-of (quote off-target-self) small-made p2 sum target))))
+               (app (compiler-verdicts s m h target) (generated-target-laws m rs)))))))))))))
 (define (generated-target-laws m rs)
   (match m ((Small _ _ _ p1 _ _ _ _ lua-p1 js-p1)
       (list (Law (quote js-p3-target) (same-term (quote target:) (text-nth rs 0) js-p1))
