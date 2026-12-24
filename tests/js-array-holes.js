@@ -1,35 +1,19 @@
-// Empty slots of an array: read through the prototype chain only when something there has an index.
-const same = (what, got, want) => { if (!Object.is(got, want)) throw new Error(what + ': ' + String(got) + ' is not ' + String(want)); };
-const read = (a, i) => a[i], write = (a, i, x) => { 'use strict'; a[i] = x; }, loose = (a, i, x) => { a[i] = x; };
-const throws = (what, f) => { let e = null; try { f(); } catch (x) { e = x; } same(what, e instanceof TypeError, true); };
-const big = new Array(200000);
-same('a large array is empty', read(big, 150000), undefined);
-same('nothing is in it', 150000 in big, false);
-for (let i = 0; i < 200000; i += 7) write(big, i, i);
-same('it keeps its length', big.length, 200000);
-same('its keys', Object.keys(big).length, 28572);
-same('a filled slot', read(big, 199997), 199997);
-same('an empty one', read(big, 199998), undefined);
-const cut = [1, , 3]; cut.length = 2; write(cut, 1, 5); write(cut, 2, 6);
-same('past the length', cut.join(), '1,5,6');
-const still = Object.freeze([1, , 3]);
-throws('frozen', () => write(still, 1, 2)); loose(still, 1, 2); same('unchanged', 1 in still, false);
-const closed = Object.preventExtensions([1, , 3]);
-throws('closed', () => write(closed, 1, 2)); same('still empty', 1 in closed, false);
-const own = [1, , 3]; Object.setPrototypeOf(own, { __proto__: Array.prototype, 1: 'up' });
-same('an index one level up', read(own, 1), 'up'); write(own, 1, 'mine'); same('its own', own.hasOwnProperty(1), true);
-let set = 0; const heard = [1, , 3]; Object.setPrototypeOf(heard, { get 1() { return 'got'; }, set 1(x) { set = x; } });
-same('a getter up', read(heard, 1), 'got'); write(heard, 1, 9); same('a setter up', set, 9); same('not its own', heard.hasOwnProperty(1), false);
-const seen = []; const far = [, 1]; Object.setPrototypeOf(far, new Proxy({}, { get(t, k) { seen.push(k); return 'far'; }, set(t, k, v) { seen.push('=' + k); return true; } }));
-same('a proxy up', read(far, 0), 'far'); write(far, 0, 1); same('it was asked', seen.join(), '0,=0'); same('and kept it', Object.hasOwn(far, 0), false);
-const text = [, 1]; Object.setPrototypeOf(text, new String('xy')); same('a string up', read(text, 0), 'x');
-const typed = [, 1]; Object.setPrototypeOf(typed, new Uint8Array([7])); same('a typed array up', read(typed, 0), 7);
-const late = [, 1]; same('before', read(late, 0), undefined);
-Array.prototype[0] = 'all'; same('Array.prototype has an index', read(late, 0), 'all'); delete Array.prototype[0];
-Object.prototype[0] = 'top'; same('Object.prototype has one', read(late, 0), 'top'); delete Object.prototype[0];
-same('and no more', read(late, 0), undefined);
-const joined = 'ab' + String.fromCharCode(99) + 'defghijklmnopqrstuvwxyz'.slice(0, 20);
-const which = (v) => { switch (v) { case 1: return 'one'; case '1': return 'text'; case true: return 'yes'; case NaN: return 'never'; case 0: return 'zero'; case 'abcdefghijklmnopqrstuvw': return 'long'; case 10n: return 'big'; case null: return 'null'; default: return 'none'; } };
-same('switch', [1, '1', 1.0, true, 'true', NaN, -0, joined, 5n * 2n, null, undefined].map(which).join(), 'one,text,one,yes,none,none,zero,long,big,null,none');
-same('a joined text', (joined + 'x') === 'abcdefghijklmnopqrstuvwx', true);
-console.log('js array holes ok');
+// Writes past the end, into holes, and into frozen or watched arrays keep their meaning on the short path.
+let log=[];
+function put(a,k,v){ 'use strict'; try { a[k]=v; return 'ok' } catch(e){ return e.constructor.name } }
+function run(n){
+  let a=[]; for(let i=0;i<n;i++) put(a,i,i); let b=[]; put(b,n,1);
+  let f=Object.freeze([1,2,3]), s=Object.seal([1]), p=Object.preventExtensions([1,,3]);
+  let l=[1]; Object.defineProperty(l,'length',{writable:false});
+  let c=[1,2,3]; delete c[1]; put(c,1,9); let d=[1,2,3]; d.length=1; put(d,1,7);
+  let h=[5]; h.length=10; put(h,4,1);
+  return [a.length,b.length,Object.keys(b).length,put(f,0,1),put(f,3,1),put(s,1,1),put(p,1,1),put(p,3,1),put(l,1,1),l.length,c.join(),d.join(),h.length,h.join(),put([],-1,1)].join('|');
+}
+for(let i=0;i<3000;i++) run(i%40); let out=[]; const say=(...x)=>out.push(x.join(' ')); say(run(37));
+Object.defineProperty(Array.prototype,'2',{set(v){log.push(v)},get(){return 'P'},configurable:true});
+let z=[1,2]; put(z,2,'x'); say(z.length, log.join(), z[2]); delete Array.prototype[2];
+class S extends Array{ set 1(v){log.push('S'+v)} } let q=new S(); put(q,0,1); put(q,1,2); say(q.length, log.join());
+Object.prototype[3]='o'; let y=[1,,3]; say(y[3], put(y,3,4), y.length); delete Object.prototype[3];
+const want=['37|38|1|TypeError|TypeError|TypeError|TypeError|TypeError|TypeError|1|1,9,3|1,7|10|5,,,,1,,,,,|ok','2 x P','1 x,S2','o ok 4'];
+if(out.join()!==want.join()) throw new Error(out.join('\n'));
+console.log('ok');
