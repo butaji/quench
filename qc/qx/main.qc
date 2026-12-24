@@ -487,7 +487,7 @@
          (if (= (status-of r) 0) (in-root "target/release/quench-open") (fail (err-of r)))))
 (define (pack-to o seed parts aot?)
   (let ((t0 (%sys-clock)) (ls (app (if aot? (list "js") (quote ())) (map build-name parts))))
-    (begin (judged-all! (app (if aot? (list "aot" "mix") (list "mix")) (app (map (fn (l) (%symcat "x." l)) ls) (TOOL-PROGRAMS))) (concat-map lower-ahead ls))
+    (begin (judged-all! (app (if aot? (list "aot" "mix") (list "mix")) (app (map (fn (l) (%symcat "x." l)) ls) (TOOL-PROGRAMS))) (app (concat-map lower-ahead ls) (concat-map (fn (l) (front-jobs (parsed-as (lang-of (%symcat "x." l))))) ls)))
            (parts-ahead! ls aot?)
            (let ((r (pack! o seed (app (if aot? (aot-parts) (quote ())) (app (map pack-part parts) (own-archives)))))) (if (%eq? r 0) 0 (fail (%sys-text r))))
            (each (fn (l) (say-facts (langs-of (%symcat "x." l)))) ls)
