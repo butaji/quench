@@ -1,6 +1,9 @@
 // The names, numbers and texts Node takes from C and C++, each read where it is defined: Node's sources, its libraries' headers, the system's headers.
 // read(file): the text of a file, under Node's tree or absolute; undefined when there is none. arch: the machine, as in /usr/include/ARCH-linux-gnu.
 // used: the text of the bindings. The constants they name are the ones worked out here, once; the headers are then let go.
+const known = (pairs) => Object.fromEntries(pairs.filter(([, v]) => v !== undefined));
+// Made out here, because a function keeps the whole scope it is made in: in there it would keep the headers.
+const lookup = (table) => ({ constant: (n) => table[n], pick: (names) => known(names.map((n) => [n, table[n]])) });
 export default (read, arch, used) => {
   const defs = new Map(), clean = (t) => t.replace(/\\\r?\n/g, ' ').replace(/\/\*[^]*?\*\//g, ' ').replace(/(^|[^:"])\/\/.*$/gm, '$1'), src = (f) => clean(read('src/' + f));
   /** Takes in the macros, enums and constants of the text T. In one text the last definition of a name stands (the #else), of two texts the first. */
@@ -20,7 +23,7 @@ export default (read, arch, used) => {
     return Function(`return ${js}`)();
   };
   const attempt = (e) => { try { const v = value(e); return typeof v === 'bigint' ? Number(v) : v; } catch { return undefined; } }, constant = (n) => defs.has(n) ? attempt(defs.get(n).body) : undefined;
-  const known = (pairs) => Object.fromEntries(pairs.filter(([, v]) => v !== undefined)), pick = (names) => known(names.map((n) => [n, constant(n)]));
+  const pick = (names) => known(names.map((n) => [n, constant(n)]));
   const args = (s) => [...s.matchAll(/((?:"(?:[^"\\]|\\.)*"\s*)+)|[^,"\s][^,"]*/g)].map((a) => a[1] ? texts(a[1]) : a[0].trim());
   /** The rows of the X-macro NAME: V(A, B...) gives [A, B...]. */
   const rows = (name) => [...(defs.get(name)?.body ?? '').matchAll(/\b(\w+)\(((?:"(?:[^"\\]|\\.)*"|[^()"])*)\)/g)].flatMap(([, m, a]) => m === 'V' || m === 'XX' ? [args(a)] : rows(m));
@@ -58,7 +61,7 @@ export default (read, arch, used) => {
   const napi = Object.fromEntries(['js_native_api.h', 'node_api.h'].flatMap((f) => [...src(f).replace(/^\s*#.*$/gm, '').matchAll(/NAPI_CDECL\s+((?:napi|node_api)_\w+)\(([^)]*)\);/g)].map(([, n, ps]) => [n, ps.split(',').map((p) => /^(?:const )?(?:struct )?(\w+(?: ?\*+)?) ?(\*?)(\w+)$/.exec(p.replace(/\s+/g, ' ').trim())?.slice(1)).map((m) => [(m[0] + m[1]).replace(/ /g, ''), m[2]])])));
   return {
     napi, napiMessages: [, ...[...read('src/js_native_api_v8.cc').match(/error_messages\[\] = \{([^]*?)\}/)[1].matchAll(/"([^"]*)"/g)].map((m) => m[1])],
-    constant: (n) => table[n], pick: (names) => known(names.map((n) => [n, table[n]])), uv, sslLibs: byValue(rows('OSSL_ERROR_CODES_MAP').map(([n]) => 'ERR_LIB_' + n), 8), verifyErrors: byValue([...defs.keys()].filter((n) => /^X509_V_ERR_[A-Z_]+$/.test(n)), 11), blockedKeys: src('crypto/crypto_context.cc').match(/kBlockedSPKIs\[\] = \{([^]*?)\n\};/)[1].replace(/\/\/.*/g, '').match(/\{[^}]*\}/g).map((m) => m.match(/(?<=0x)\w\w/g).join('')), rootCerts: texts(read('src/node_root_certs.h')).replaceAll('\\n', '\n').match(/-----BEGIN[^]*?-----END CERTIFICATE-----/g), faults: Object.fromEntries(rows('ERRORS_WITH_CODE')), faultTexts: Object.fromEntries(rows('PREDEFINED_ERROR_MESSAGES')), http2, http2Hidden: known(named('HTTP2_HIDDEN_CONSTANTS', '')), http2Errors: rows('HTTP2_ERROR_CODES').map(([n]) => n), methods: list('HTTP_METHOD_MAP'), allMethods: list('HTTP_ALL_METHOD_MAP'), providers: Object.fromEntries(rows('NODE_ASYNC_PROVIDER_TYPES').map(([n], i) => [n, i])),
+    ...lookup(table), uv, sslLibs: byValue(rows('OSSL_ERROR_CODES_MAP').map(([n]) => 'ERR_LIB_' + n), 8), verifyErrors: byValue([...defs.keys()].filter((n) => /^X509_V_ERR_[A-Z_]+$/.test(n)), 11), blockedKeys: src('crypto/crypto_context.cc').match(/kBlockedSPKIs\[\] = \{([^]*?)\n\};/)[1].replace(/\/\/.*/g, '').match(/\{[^}]*\}/g).map((m) => m.match(/(?<=0x)\w\w/g).join('')), rootCerts: texts(read('src/node_root_certs.h')).replaceAll('\\n', '\n').match(/-----BEGIN[^]*?-----END CERTIFICATE-----/g), faults: Object.fromEntries(rows('ERRORS_WITH_CODE')), faultTexts: Object.fromEntries(rows('PREDEFINED_ERROR_MESSAGES')), http2, http2Hidden: known(named('HTTP2_HIDDEN_CONSTANTS', '')), http2Errors: rows('HTTP2_ERROR_CODES').map(([n]) => n), methods: list('HTTP_METHOD_MAP'), allMethods: list('HTTP_ALL_METHOD_MAP'), providers: Object.fromEntries(rows('NODE_ASYNC_PROVIDER_TYPES').map(([n], i) => [n, i])),
     constants: { os, fs: groups.Fs, crypto: groups.Crypto, zlib, trace: groups.Trace, internal: groups.Internal }, options, aliases: Object.fromEntries(pairs('AddAlias').map(([a, ...to]) => [a, to])), implies: pairs('Implies'), denies: pairs('ImpliesNot'),
     versions: { node: dotted('NODE_MAJOR_VERSION', 'NODE_MINOR_VERSION', 'NODE_PATCH_VERSION'), uv: dotted('UV_VERSION_MAJOR', 'UV_VERSION_MINOR', 'UV_VERSION_PATCH'), modules: String(constant('NODE_MODULE_VERSION')), napi: String(constant('NODE_API_SUPPORTED_VERSION_MAX')), openssl: constant('OPENSSL_VERSION_STR'), v8: dotted('V8_MAJOR_VERSION', 'V8_MINOR_VERSION', 'V8_BUILD_NUMBER', 'V8_PATCH_LEVEL') + /v8_embedder_string': '([^']*)/.exec(read('common.gypi'))[1], ...known(['amaro', 'undici', 'acorn', 'zlib'].map((n) => [n, constant(n.toUpperCase() + '_VERSION')])) }, lts: constant('NODE_VERSION_LTS_CODENAME'),
   };
