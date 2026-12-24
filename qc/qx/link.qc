@@ -152,4 +152,4 @@
          (all (map (fn (t) (worked-out t (quote ()))) (all-kids (value-of (quote bc) (quoted (realize (list (kid parts 0) (kid parts 1) (lowered (kid parts 2))))) 14))))
          (used (names-in all (quote ()))))
     (image-in (PROGRAM-SLOTS) (cat (list (%sys-text lang) name)) (app all (list table (quoted (unit-names as)) (quoted (rows-by-name (map (fn (r) r) rows) (quote ())))))
-      (linked-world (OfRuntime) used links 0))))
+      (linked-world (Unproved "quench's run-time compiler holds the annotation of its interpreter") used links 0))))
