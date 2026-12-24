@@ -32,8 +32,8 @@
   (list (bi2 (%symcat "get" (kind-base r)) 1 this-any arg-any arg-any (fn (d i le) (dv-get (dv-this rm d) i le r)))
         (bi3 (%symcat "set" (kind-base r)) 2 this-any arg-any arg-any arg-any (fn (d i v le) (dv-set (dv-this rm d) i v le r)))))
 (define (dv-buffer-of r d) (-> (Realm JSValue) JSValue) (dv-buf (dv-rec (dv-this r d))))
-(define (dv-byte-length r d) (-> (Realm JSValue) JSValue) (let ((v (dv-rec (dv-this r d)))) (if (dv-oob? v) 0 (dv-len v))))
-(define (dv-byte-offset r d) (-> (Realm JSValue) JSValue) (let ((v (dv-rec (dv-this r d)))) (if (dv-oob? v) 0 (dv-off v))))
+(define (dv-byte-length r d) (-> (Realm JSValue) JSValue) (let ((v (dv-rec (dv-this r d)))) (whole-num (if (dv-oob? v) 0 (dv-len v)))))
+(define (dv-byte-offset r d) (-> (Realm JSValue) JSValue) (let ((v (dv-rec (dv-this r d)))) (whole-num (if (dv-oob? v) 0 (dv-off v)))))
 (define (dv-install r g) (-> (Realm JSObject) JSObject)
   (let* ((P (%load r (R-DVP)))
          (V (def-ctor g (bc3 (quote DataView) 1 P arg-any arg-any arg-any

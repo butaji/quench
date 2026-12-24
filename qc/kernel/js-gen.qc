@@ -103,7 +103,7 @@
        (if (nullish? ret) 0
            (let ((r (js-call ret it (quote ()))))
              (let ((r2 (if async (await-value r) r))) (if (obj? r2) 0 (throw-type (quote not-object))))))))))
-(define (iter-close-quiet rec async) (-> (IterRec bool) int) (attempt (fn () (iter-close-now rec async)) (fn (c) 0) (fn (why) 0)))
+(define (iter-close-quiet rec async) (-> (IterRec bool) int) (begin (%seg-mark (%seg-ask) (fn (u) (begin (iter-close-now rec async) 0))) 0))
 (define (iter-close-now rec async) (-> (IterRec bool) sym)
   (match rec
     ((IterRec it _ _ _)
@@ -119,7 +119,7 @@
 (define (iter-all rec) (-> (IterRec) (seq JSValue)) (let ((x (iter-step rec #f))) (if (%eq? x DONE) (quote ()) (%cons x (iter-all rec)))))
 (define (two-slots a b) (-> (JSValue JSValue) Slots) (make-block a b))
 (define (step-result v) (-> (JSValue) JSObject) (if (%eq? v DONE) (iter-result (quote ()) #t) (iter-result v #f)))
-(define (slots-list vs) (-> ((seq JSValue)) Slots) (fill-list (fill-block (len vs) 0) vs 0))
+(define (slots-list vs) (-> ((seq JSValue)) Slots) (fill-list (slots-of (len vs)) vs 0))
 (define (iter-result v done) (-> (JSValue bool) JSObject)
   (let* ((r (cur-realm)) (o (plain-object-in r)))
     (begin (obj-slots-put o (two-slots v done)) (obj-shape-put o (%load (%load r (R-RESULT)) T-SHAPE)) o)))
@@ -179,4 +179,4 @@
 (define (rethrow v) (-> ((or JSValue (pair Mark JSValue))) never) (raise v))
 (define (unmarked v) (-> ((or JSValue (pair Mark JSValue))) JSValue) (if (pair? v) (if (pair? (%car v)) (match (%car v) ((GuestTrap why) (trapped-here why)) ((GuestThrow x) (exception-here x)) (else (%cdr v))) v) v))
 (define (why-of r) (-> (RawStep) JSValue) (match r ((RawFailed e) (unmarked e)) ((RawAsked _ _) (throw-type (quote cannot-block))) ((RawEnded v) v)))
-(define (cx-await e sc) (let ((v (cx (kid e 1) sc))) (fn (env) (await-value (v env)))))
+(define (cx-await e sc) (-> (Tree Scope) (-> (Env) JSValue)) (let ((v (cx (kid e 1) sc))) (fn (env) (await-value (v env)))))
