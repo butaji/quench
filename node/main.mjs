@@ -14,7 +14,9 @@ N.uv = K.uv;
 const C = N.C = new Proxy({}, { get(t, k) { const v = t[k] ??= K.constant(k); if (v === undefined) throw new Error('no header defines ' + String(k)); return v; } });
 /** UTF-8 bytes of a string, and back (a bad sequence becomes U+FFFD). */
 N.enc = (s) => { s = String(s).toWellFormed(); return H.bytes(new Uint8Array(H.size(s)), s); };
-N.dec = (b, a = 0, z = b.length) => H.text(b.subarray(a, z));
+N.dec = (b, a = 0, z = b.length) => H.text(N.part(b, a, z));
+/** B from A to Z, which is B itself when that is all of it: a view costs more than the few bytes most calls read. */
+N.part = (b, a, z) => a === 0 && z === b.length ? b : b.subarray(a, z);
 /** The bytes of any view or buffer, never a Buffer, whose slice() shares memory; many byte arrays as one. */
 N.u8 = (v) => ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : new Uint8Array(v);
 /** The two ends of a unix stream socket, for a pipe that goes both ways; and FD, made non-blocking or, when not ON, blocking. */
@@ -44,7 +46,7 @@ N.bytes = (s, e) => {
   }
 };
 N.text = (b, e, a = 0, z = b.length) => {
-  b = N.u8(b).subarray(a, z);
+  b = N.part(N.u8(b), a, z);
   switch (e) {
     case 1: return N.dec(b);
     case 2: case 7: return b.toBase64({ alphabet: e === 7 ? 'base64url' : 'base64', omitPadding: e === 7 });

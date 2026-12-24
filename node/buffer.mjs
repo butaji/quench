@@ -12,7 +12,7 @@ export default {
       3: (b) => { const odd = b.length % 2, h = b[b.length - 1 - odd]; return b.length > 1 && h >= 0xd8 && h < 0xdc ? [2 + odd, 2 - odd] : [odd, odd]; }, 2: (b) => [b.length % 3, (3 - b.length % 3) % 3], 7: (b) => [b.length % 3, (3 - b.length % 3) % 3] };
     const say = (st, b) => N.text(b, st[kEnc]);
     return { encodings: N.encodings, ...N.K.pick(['kIncompleteCharactersStart', 'kIncompleteCharactersEnd']), kMissingBytes: kMissing, kBufferedBytes: kHave, kEncodingField: kEnc, kNumFields: 7, kSize: 7,
-      decode(st, v) { if (typeof v === 'string') return v; let b = N.u8(v); if (st[kHave]) b = N.join([st.subarray(0, st[kHave]), b]); const [keep, miss] = tail[st[kEnc]]?.(b) ?? [0, 0]; const s = say(st, b.subarray(0, b.length - keep)); st.set(b.subarray(b.length - keep)); st[kHave] = keep; st[kMissing] = miss; return s; },
+      decode(st, v) { if (typeof v === 'string') return v; let b = N.u8(v); if (st[kHave]) b = N.join([st.subarray(0, st[kHave]), b]); const [keep, miss] = tail[st[kEnc]]?.(b) ?? [0, 0]; const s = say(st, N.part(b, 0, b.length - keep)); if (keep) st.set(b.subarray(b.length - keep)); st[kHave] = keep; st[kMissing] = miss; return s; },
       flush(st) { const b = st.slice(0, st[kEnc] === 3 ? st[kHave] & ~1 : st[kHave]); st[kHave] = st[kMissing] = 0; return say(st, new Uint8Array(b)); } };
   },
   buffer: (N) => {
