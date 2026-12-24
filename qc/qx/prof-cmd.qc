@@ -40,7 +40,7 @@
 (define (p1-parts file args)
   (let* ((lang (lang-of file))
          (made (compiled lang file 7))
-         (run (list (quote let) (p1-bindings lang) (p1-entry (quoted args) made))))
+         (run (list (quote let) (p1-bindings lang) (list (quote let) (list (list (quote program) (list (quote fn) (quote ()) (p1-entry (quoted args) made)))) (quote (program))))))
     (begin (value-of (quote bc) (list (quote %cons) (quote (quote let)) (list (quote %cons) (list (quote %car) (list (quote %cdr) (quoted (interpreter lang)))) (quoted (list run)))) 14)
            (%cons (realize (with-parsers lang (kept 14))) (residual-term made)))))
 (define (STAMP) (itos (+ 100000000000000 (+ (* (%rem (%sys-clock) 1073741824) 32768) (%rem (dec (process-number) 0 0) 32768)))))
