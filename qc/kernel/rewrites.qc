@@ -11,7 +11,7 @@
         (%cons (quote ends) (fn (st t) (once-named st (ends-met st t))))
         (%cons (quote given) (fn (st t) (given st t 2)))
         (%cons (quote reads) (fn (st t) (loads-named st t 5)))
-        (%cons (quote told) (fn (st t) (told-once (known-by st) (spans (known-by st) t) t)))
+        (%cons (quote told) (fn (st t) (told-once (%cons (known-by st) (choosing st)) (spans (known-by st) t) t)))
         (%cons (quote unread) (fn (st t) (idle-gone st t)))))
 (define (ops-left t n)
   (if (pair? t) (fold-term (fn (e n) (ops-left e n)) (if (if (%eq? (%car t) (quote quote)) #t (if (%eq? (%car t) (quote let)) #t (%eq? (%car t) (quote fn)))) n (%add n 1)) t) n))

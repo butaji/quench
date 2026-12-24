@@ -63,7 +63,7 @@
   (if (pair? t)
       (if (case (%car t) ((quote fn) #t) (else #f)) t
           (let* ((u (map-term (fn (x) x) (fn (x) (read-in o x)) t)) (l (load-in u)))
-            (cond ((if (pair? l) (is-own? o (cadr l)) #f) (map-get (%cdr (%cdr o)) (slot-key (caddr l)) 0))
+            (cond ((not (pair? u)) u) ((if (pair? l) (is-own? o (cadr l)) #f) (map-get (%cdr (%cdr o)) (slot-key (caddr l)) 0))
                   ((if (%eq? (%car u) (quote %kind)) (is-own? o (cadr u)) #f) `(quote ptr))
                   (else u))))
       t))
