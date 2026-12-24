@@ -256,7 +256,7 @@ slot-next
 nth
 cx-global
 gc-hole
-shape-with
+shape-walk
 call-direct
 tbl-find
 tbl-id-hash

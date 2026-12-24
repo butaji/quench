@@ -109,7 +109,7 @@
   (let* ((s (%load o T-SHAPE)) (t (if (if (dict? o) #f (%lt (shape-slot-of s k) 0)) (named-shape s k) (quote ()))))
     (if (%null? t) (begin (def-data o k x 7) #t)
         (begin (site-put-shape c s) (site-put-grown c t) (site-put-room c (%load t 2)) (site-grown o t (%load t 2) x)))))
-(define (named-shape s k) (-> (Shape JSKey) (or Shape nil)) (if (if (int? k) #f (%lt (shape-count s) NAMED-MAX)) (shape-add s k 7) (quote ())))
+(define (named-shape s k) (-> (Shape JSKey) (or Shape nil)) (if (if (int? k) #f (%lt (shape-count s) NAMED-MAX)) (wide-shape s k 7) (quote ())))
 (define (site-grown o t n x) (if (%null? t) #f (begin (slot-put (room-for o n) n x) (obj-shape-put o t) #t)))
 (define (site-add c o k x)
   (let ((t (%load c SITE-GROWN)))

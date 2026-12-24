@@ -1,6 +1,8 @@
 (data (SelfCell state) (SelfCell (self (or JSObject nil)) (hot (or JSFn nil))))
 (data (Truth bare) (Truth (v (or int bool))))
 (data (ShapeKey bare) (ShapeKey (v JSKey)))
+(data (ShapeIndex (made index-block)) (ShapeIndex (rest shapes (or Shape nil))))
+(data (ShapeSide bare) (ShapeSide (index ShapeIndex)))
 (data (Tree bare) (Leaf (v (or int float sym nil))) (Branch (v (pair Tree (seq Tree)))))
 (data (JSValue bare) (JSInt (v int)) (JSNum (v float)) (JSText (v sym)) (JSUndef (v nil)) (JSBool (v bool)) (JSRef (v (or JSObject BigInt Joined))) (JSMark (v (or JSSymbol Sentinel PrivKey))))
 (data (JSSymbol list) ((Own = symbol) (rest text (or sym nil))) ((Registered = shared) (rest text (or sym nil))))
