@@ -58,7 +58,7 @@
          (say-rows (by-name (sort-by-name (map (fn (r) (list (kind-of (%sys-text (%car r)) (KINDS)) (%car (%cdr r)) 0)) rows)) (quote ())) 9)))
 (define (vec-fill b xs i) (fills b) (if (%null? xs) b (begin (%store b i (%car xs)) (vec-fill b (%cdr xs) (+ i 1)))))
 (define (vec-at a i) (%load a i))
-(define (vec-of xs) (vec-fill (%alloc (len-from xs 0)) xs 0))
+(define (vec-of xs) (vec-fill (fill-block (len-from xs 0) 0) xs 0))
 (define (map-vec ls)
   (let ((rows (map-rows ls)))
     (list (len-from rows 0) (vec-of (map (fn (r) (match r ((MapRow a _ _ _) a))) rows)) (vec-of (map (fn (r) (match r ((MapRow _ f _ _) f))) rows)) (vec-of (map (fn (r) (match r ((MapRow _ _ op _) op))) rows)) (vec-of (map (fn (r) (match r ((MapRow _ _ _ nm) nm))) rows)))))
