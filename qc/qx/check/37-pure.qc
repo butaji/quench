@@ -151,4 +151,7 @@
     (if (not (= (len ran) (+ keys (* (len rs) (+ 1 (len (WRONGS)))))))
         (list (Law (quote pure-complete) "missing projection results"))
         (app (concat-map (fn (p) (runtime-laws (steps-of (%car p) (%car (%car (%cdr p))) (%cdr (%car (%cdr p))) (%cdr (%cdr p))) p3)) (zip rs (zip (zip rows (drop whole 1)) steps)))
-             (app (key-laws (take ran keys)) (app (app (pin-laws maker) (branch-laws maker)) (list (unproved-law) (nameless-law))))))))
+             (app (key-laws (take ran keys)) (app (app (pin-laws maker) (branch-laws maker)) (list (unproved-law) (nameless-law) (applied-anywhere-law))))))))
+(define (applied-anywhere-law) (-> () Law)
+  (refused (quote pure-applied-anywhere) "slow QC refused" (text-nth (run-jobs (list (applied-to (written (quote slow-compiler) (%sys-show (SLOW-COMPILER))) (written (quote slow-compiler-in) "(quote (a b c a))")))) 0)))
+(define (SLOW-COMPILER) (quote (let ((has? (fn (x ys) (if (%null? ys) #f (if (%eq? x (%car ys)) #t (has? x (%cdr ys)))))) (count (fn (xs ys) (if (%null? xs) 0 (%add (if (has? (%car xs) ys) 1 0) (count (%cdr xs) ys)))))) (count svals svals))))
