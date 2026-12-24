@@ -1,0 +1,8 @@
+(data (Nums bare) (InNums (words (block (rest int)))))
+(data (Rows bare) (InRows (words (block (rest (seq int))))))
+(define (rows-new n) (-> (int) Rows) (InRows (arr n (quote ()))))
+(define (row-of t k) (-> (Rows int) (seq int)) (%load t k))
+(define (row-put! t k xs) (-> (Rows int (seq int)) int) (fills t) (begin (%store t k xs) 0))
+(define (num-of t k) (-> (Nums int) int) (%load t k))
+(define (num-put! t k v) (-> (Nums int int) int) (fills t) (begin (%store t k v) 0))
+(define (nums-of n v) (-> (int int) Nums) (InNums (arr n v)))

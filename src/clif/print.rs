@@ -1,6 +1,6 @@
 use crate::clif::R;
 use crate::clif::code::{FuncId, Unit};
-use crate::kernel::{Mem, W, car, cdr, each, int, items, name, read, write};
+use crate::kernel::{Mem, W, bytes, car, cdr, each, int, items, name, read, write};
 use cranelift_codegen::ir::immediates::Ieee64;
 use cranelift_codegen::ir::{AbiParam, AliasRegionData, Block, BlockArg, BlockCall, ExtFuncData, ExternalName, FuncRef, Function, GlobalValue, GlobalValueData, InstructionData, instructions::InstructionFormat, MemFlagsData, Opcode, SigRef, Signature, SourceLoc, TrapCode, Type, UserExternalName, Value, ValueList, types};
 use cranelift_codegen::isa::CallConv;
@@ -34,6 +34,11 @@ pub fn print(unit: W, module: &mut Unit) -> R<Vec<(String, FuncId, Vec<String>)>
     let ids = codes.iter().map(|c| sym(car(c.0)).map(|n| (n.to_string(), module.declare(n)))).collect::<R<Vec<_>>>()?;
     let mut fresh = Vec::new();
     for ((head, words, text), (_, id)) in codes.iter().zip(&ids) {
+        if let Some((code, parts)) = words.and_then(|w| Some((bytes(car(w))?, items(cdr(w))))) {
+            let (names, ints) = (items(cdr(*head)), |w| items(w).into_iter().map(|n| int(n).unwrap_or(0)).collect::<Vec<_>>());
+            module.made(*id, code.to_vec(), &ints(parts[0]), &ints(parts[1]), |i| sym(names[i as usize]))?;
+            continue
+        }
         let Some(mut built) = module.kept(*id, text) else { continue };
         built.names = items(cdr(*head)).into_iter().map(sym).collect::<R<_>>()?;
         built.func = function(words.map_or_else(|| line(text.lines().nth(1).unwrap_or("")), Ok)?, &ops, module.call_conv())?;

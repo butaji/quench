@@ -199,13 +199,16 @@ fn frameless(f: &Function, code: &mut [u8], relocs: &mut [(u32, Reloc, String, i
     code[..4].copy_from_slice(&NO_FRAME);
 }
 
+/// The operation OP of the LETth part of a function, for the map.
+fn from(op: &str, part: i64) -> String { if part > 0 { format!("{op}#{part}") } else { op.to_string() } }
+
 /// FILE is where the body of a function with this text is kept: see `Unit::kept`.
 fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names: &[&str], file: Option<&std::path::Path>) -> Result<Body, String> {
     ctx.compile(isa, &mut ControlPlane::default()).map_err(|e| format!("{}: {:?}", e.func.name, e.inner))?;
     let compiled = ctx.compiled_code().ok_or("a function without compiled code")?;
     let mut code = compiled.code_buffer().to_vec();
     let runs = compiled.buffer.get_srclocs_sorted().iter().map(|s| (s.start, s.loc.as_abs())).filter(|r| !r.1.is_default()).fold(Vec::<(u32, u32)>::new(), |mut v, (at, op)| { if v.last().is_none_or(|l| l.1 != op.bits()) { v.push((at, op.bits())) } v });
-    let runs = runs.into_iter().map(|(at, k)| (at, names[(k & 0xffff) as usize].to_string() + &if k >> 16 > 0 { format!("#{}", k >> 16) } else { String::new() })).collect();
+    let runs = runs.into_iter().map(|(at, k)| (at, from(names[(k & 0xffff) as usize], i64::from(k >> 16)))).collect();
     let mut relocs = Vec::new();
     for r in compiled.buffer.relocs() {
         let RelocTarget::ExternalName(ExternalName::User(reff)) = &r.target else {
@@ -283,6 +286,13 @@ impl Unit {
         let file = self.file(text);
         self.bodies[id as usize] = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| Body::read(&b));
         self.bodies[id as usize].is_none().then_some(Built { id, func: Function::new(), names: Vec::new(), file })
+    }
+    /// Function ID as QC made it: its code, AT KIND ADDEND NAME for each place that names another, and AT OP for each run of code; NAME turns a number into a name.
+    pub fn made(&mut self, id: FuncId, code: Vec<u8>, relocs: &[i64], runs: &[i64], name: impl Fn(i64) -> Result<&'static str, String>) -> Result<(), String> {
+        let relocs = relocs.chunks_exact(4).map(|r| Ok((r[0] as u32, KINDS[r[1] as usize], name(r[3])?.to_string(), r[2]))).collect::<Result<_, String>>()?;
+        let runs = runs.chunks_exact(2).map(|r| Ok((r[0] as u32, from(name(r[1] & 0xffff)?, r[1] >> 16)))).collect::<Result<_, String>>()?;
+        self.bodies[id as usize] = Some(Body { code, relocs, runs });
+        Ok(())
     }
     pub fn call_conv(&self) -> cranelift_codegen::isa::CallConv { self.isa[0].default_call_conv() }
     pub fn keeps(&self) -> bool { self.keep.is_some() }

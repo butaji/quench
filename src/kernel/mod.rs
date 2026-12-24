@@ -44,7 +44,8 @@ pub fn cdr(w: W) -> W { if pair(w) { mem::get(w, mem::PAIR_CDR) } else { W::NIL 
 
 pub fn items(w: W) -> Vec<W> { items_to(w).0 }
 
-pub fn name(w: W) -> Option<&'static str> { if w.is_ptr() && mem::kind_of(w) == K_STR { std::str::from_utf8(mem::str_bytes(w)).ok() } else { None } }
+pub fn bytes(w: W) -> Option<&'static [u8]> { (w.is_ptr() && mem::kind_of(w) == K_STR).then(|| mem::str_bytes(w)) }
+pub fn name(w: W) -> Option<&'static str> { std::str::from_utf8(bytes(w)?).ok() }
 
 #[inline(always)]
 pub fn int(w: W) -> Option<i64> { if w.is_small() { Some(w.small_of()) } else if w.is_ptr() && mem::kind_of(w) == K_INT64 { Some(mem::get(w, 1).0 as i64) } else { None } }
