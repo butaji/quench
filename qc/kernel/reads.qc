@@ -57,7 +57,7 @@
 (define (kl-twice? w) (not (%null? (map-get w KL-TWICE (quote ())))))
 (define (kl-passed w) (if (kl-twice? w) (quote ()) w))
 (define (kl-within st w x) (if (if (%null? w) #t (kl-twice? w)) (kl-times st (quote ()) x) w))
-(define (kl-op st w kn t) (kl-value st kn (let ((here (if (quiet-start? (%cdr t)) kn (kl-ended-all st kn (%cdr t))))) (map-op (fn (x) (kl-scoped st w here x)) t))))
+(define (kl-op st w kn t) (kl-value st kn (let ((here (if (quiet-start? (%cdr t)) kn (kl-ended-all st kn (%cdr t))))) (map-op (fn (x) (kl-scoped st w here x)) (%car t) t))))
 (define (kl-scoped st w kn x) (if (pair? x) (let ((u (kl-within st w x))) (if (%null? u) x (kl-in st u kn x))) x))
 (define (kl-end st w kn t)
   (let ((r (if (kl-twice? w) (kl-first st w t) (quote ()))))

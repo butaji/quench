@@ -29,7 +29,7 @@
         (else (%cons (%cons (%car t) (%car c)) (%cdr c)))))
 (define (ends-let p bs body c)
   (if (pair? bs)
-      (let ((x (%car (%car bs))) (e (cadr (%car bs)))) (ends-let (end-bound p x e (part-below p e)) (%cdr bs) body (ends-in p e c)))
+      (let* ((b (%car bs)) (x (%car b)) (e (cadr b))) (ends-let (end-bound p x e (part-below p e)) (%cdr bs) body (ends-in p e c)))
       (ends-in p body c)))
 (define (end-bound p x e i)
   (list (%cons (%cons x e) (%car p)) (cadr p) (if (%lt i 0) (caddr p) (names-put (caddr p) x i)) (cadddr p) (names-put (nth4 p) x (counted-to p e)) (item p 5)))
