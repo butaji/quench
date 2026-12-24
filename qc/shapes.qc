@@ -154,7 +154,7 @@
  (takes plain-head? _ lterm) (takes plain-all? _ lterms) (gives called-whole? truth) (takes by-name? fxb int) (takes called-whole? fxb int) (takes own-size fxb int) (gives by-name? int)
  (gives own-size int) (gives endless? truth) (takes endless? fxb int) (takes raises-by? _ lterm) (takes named-in? int lterm) (takes head-fn _ lterm) (gives head-fn int) (takes heeded? _ int int lterm)
  (takes heeded-by? _ int int int (seq int) lterms) (takes consed? int lterm) (takes back-to? fxb int int) (gives back-to? truth) (takes tops-called fxb lterm ints) (gives tops-called ints)
- (takes handed? _ (seq int) avs) (takes handed-all? _ int _ (seq int) avs) (takes calls? _ int lterm) (takes fills? _ int lterm) (takes plain-bound? _ lterm) (takes apart-plain? _ int lterm) (takes init-store lterm int) (takes alloc1? lterm) (takes cell-inits _ lterm)
+ (takes handed? _ (seq int) avs) (takes handed-all? _ int _ (seq int) avs) (takes calls? _ int lterm) (takes init-store lterm int) (takes alloc1? lterm) (takes cell-inits _ lterm)
  (takes cell-binds _ lbinds) (takes cell-target lterm) (gives cell-target int) (takes cell-uses _ lterm) (takes known _ lterm) (takes known-load _ opnode int) (gives sig ints) (takes sig avs)
  (gives ones ints) (gives home-sig ints) (takes home-sig _ int avs) (takes carries? avs) (gives site-key ints) (takes closed-in? _ int int lterm) (takes closed-all? _ int int lterms)
  (takes closed-callee? _ int int lterm) (takes leaf-scan _ lterm int) (takes leaf-kids _ lterms int) (takes maker-ref? _ lterm) (gives copy lterm) (takes copy _ lterm int) (gives copy-binds lbinds)

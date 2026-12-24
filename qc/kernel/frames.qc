@@ -161,7 +161,7 @@
   (let ((val (stored-value x v b)))
     (if (%lt at 0) m (let ((f (map-get m at 0))) (map-put m at (list val i (only-store st x v (if (pair? f) (caddr f) 0))))))))
 (define (only-store st x v once) (if (%eq? once 0) (if (if (const? st v) (%null? (cval st v)) #f) 0 x) 1))
-(define (harmless? e) (if (atom? e) 1 (if (fn-term? e) 1 (if (%eq? (%car e) (quote %alloc)) 1 (writes-slot? (%car e))))))
+(define (harmless? e) (if (atom? e) 1 (if (fn-term? e) 1 (if (%eq? (%car e) (quote %alloc)) 1 (if (writes-slot? (%car e)) (all? pure-exp? (%cdr e)) 0)))))
 (define (first-harm bs i) (if (%null? bs) i (if (harmless? (cadr (%car bs))) (first-harm (%cdr bs) (%add i 1)) i)))
 (define (positions bs i m) (if (pair? bs) (positions (%cdr bs) (%add i 1) (names-put m (%car (%car bs)) i)) m))
 (define (bound-after? cx v i) (if (sym? v) (let ((h (names-get (cadr cx) v))) (if (pair? h) (%lt i (%cdr h)) #f)) #f))
