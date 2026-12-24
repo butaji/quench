@@ -48,7 +48,7 @@
     (begin (%store st CO-STATUS status) (%store st CO-NEXT (fn (go) (%cons OK (call-value body (quote ()) (go))))) (%store st CO-FRESH fresh)
            (%store st CO-ERR (quote ())) (%store st CO-HOOK (quote ())) (%store st CO-HOOK-MASK 0) (%store st CO-HOOK-COUNT 0) (%store st CO-LAST (quote ())) (%store st CO-BUSY #f) (%store st CO-LEFT 0) (%store st CO-FRAMES (quote ())) (%store st CO-THIS (quote ()))
            (%store st CO-SELF (%cons st (quote ()))) st)))
-(define (co-of v other) (-> (Value (-> () Coroutine Answer)) Coroutine) (let ((st (if (list? v) (%car v) 0))) (if (%eq? (%kind st) (quote ptr)) st (other))))
+(define (co-of v other) (-> (Value (-> () Coroutine Answer)) Coroutine) (let ((st (if (pair? v) (%car v) 0))) (if (%eq? (%kind st) (quote ptr)) st (other))))
 (define (want-co xs n fname this) (-> ((seq Value) int sym (seq Level)) Coroutine) (co-of (nth xs n) (fn () (want-error xs n fname "coroutine" this))))
 (define (co-status c) (%load c CO-STATUS))
 (define (co-set! c s) (changes c) (%store c CO-STATUS s))

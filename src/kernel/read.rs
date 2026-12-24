@@ -6,9 +6,6 @@ const DELIMITERS: &[u8] = b"()';\"`,";
 
 const PREFIXES: &[(&str, &str)] = &[("'", "quote"), ("`", "quasiquote"), (",@", "unquote-splicing"), (",", "unquote")];
 
-const ARITY: &[(&str, usize, usize)] =
-    &[("if", 3, 4), ("quote", 2, 2), ("fn", 3, usize::MAX), ("let", 3, usize::MAX), ("reset", 2, usize::MAX), ("shift", 3, usize::MAX)];
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode { Code, Data, Template }
 
@@ -33,13 +30,6 @@ pub fn read_into(m: &Mem, heap: bool, data: bool, src: &[u8]) -> Result<Vec<W>, 
     let mut forms = Vec::new();
     while r.skip_blank() { forms.push(r.form()?) }
     Ok(forms)
-}
-
-fn arity(head: Option<&str>, n: usize, line: u32) -> Result<(), String> {
-    match ARITY.iter().find(|(name, ..)| Some(*name) == head) {
-        Some(&(name, lo, hi)) if !(lo..=hi).contains(&n) => Err(format!("qc read: line {line}: malformed {name}: {} operands", n - 1)),
-        _ => Ok(()),
-    }
 }
 
 impl Reader<'_, '_> {
@@ -130,13 +120,12 @@ impl Reader<'_, '_> {
     }
 
     fn list(&mut self) -> Result<W, String> {
-        let (outer, line) = (self.mode, self.line);
+        let outer = self.mode;
         let (mut items, mut dot) = (Vec::new(), None);
         let result = loop {
             if !self.skip_blank() { break Err(self.error("unclosed '('")) }
             if self.peek() == Some(b')') {
                 self.pos += 1;
-                if outer == Mode::Code && let Err(e) = arity(items.first().and_then(|&h| super::name(h)), items.len(), line) { break Err(e) }
                 // As data, a bare dot before the last form makes that form the tail.
                 let tail = if outer == Mode::Data && dot.is_some_and(|d| d > 0 && d + 2 == items.len()) { items.drain(items.len() - 2..).next_back() } else { None };
                 break self.list_of(items, tail.unwrap_or(W::NIL));

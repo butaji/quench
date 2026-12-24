@@ -1,7 +1,7 @@
 (define (call-of f as)
   (if (sym? f)
       (case f
-        ((%car reset %cdr %null? %kind %alloc) (list f (kid as 0)))
+        ((%car reset %cdr %null? %kind %len %alloc) (list f (kid as 0)))
         ((%cons) (list (quote %cons) (kid as 0) (kid as 1)))
         ((%eq?) (list (quote %eq?) (kid as 0) (kid as 1)))
         ((%load %slot) (list f (kid as 0) (kid as 1)))
@@ -16,5 +16,4 @@
           ((%eq? h (quote let)) (f (caddr t) (fold (fn (b s) (f (cadr b) (f (%car b) s))) s (cadr t))))
           ((%eq? h (quote fn)) (f (caddr t) (fold f s (cadr t))))
           (else (fold f s t)))))
-(define (reads-slot? h) (case h ((%load %slot) #t) (else #f)))
 (define (writes-slot? h) (case h ((%store %slot!) #t) (else #f)))

@@ -263,7 +263,7 @@
 (define (this-big this) (-> (JSValue) BigInt)
   (cond ((big? this) this) ((cls? this (quote bigint)) (%load this 3)) (else (throw-type (quote not-a-bigint)))))
 (define (bigint-proto-rows)
-  (list (bi1 "toString" 0 this-any arg-rest bigint-to-string)
+  (list (br1 "toString" 0 this-any bigint-to-string)
         (bi0 "valueOf" 0 this-any this-big)))
 (define (radix-of v) (-> (JSValue) int)
   (if (%null? v) 10
