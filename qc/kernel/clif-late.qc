@@ -22,10 +22,10 @@
 (define (late-tail cx xs ns e) (-> (PCx (seq sym) (seq sym) Expr) Expr)
   (match e
     ((Let bs b)
-     (cond ((if (one-bind? bs) (lit? (bind-value (%car bs))) #f) (late-tail cx xs ns (known-in (inline-body cx b bs))))
-           ((if (one-bind? bs) (truth-if? (bind-value (%car bs))) #f) (late-bind cx xs ns (bind-name (%car bs)) (bind-value (%car bs)) b))
+     (cond ((if (one? bs) (lit? (bind-value (%car bs))) #f) (late-tail cx xs ns (known-in (inline-body cx b bs))))
+           ((if (one? bs) (truth-if? (bind-value (%car bs))) #f) (late-bind cx xs ns (bind-name (%car bs)) (bind-value (%car bs)) b))
            ((all? (fn (c) (call-free? (bind-value c))) bs) (Let bs (late-tail cx (app (bind-names bs) xs) (number-names bs ns) b)))
-           ((one-bind? bs) (late-bind cx xs ns (bind-name (%car bs)) (bind-value (%car bs)) b))
+           ((one? bs) (late-bind cx xs ns (bind-name (%car bs)) (bind-value (%car bs)) b))
            (else e)))
     ((If c a o) (If c (late-tail cx xs ns a) (if (among? c ns) (apart-of xs (late-tail cx xs ns o)) (late-tail cx xs ns o))))
     (else e)))
@@ -37,7 +37,6 @@
 (define (again-bound cx x o b) (-> (PCx sym Expr Expr) Expr) (let ((y (fresh cx x))) (Let (list (Bind y o)) (inline-body cx b (list (Bind x (Name y)))))))
 (define (among? c ns) (-> (Expr (seq sym)) truth) (match c ((Name y) (if (mem? y ns) #t #f)) (else #f)))
 (define (number-names bs ns) (-> ((seq Bind) (seq sym)) (seq sym)) (fold (fn (c acc) (if (number-test? (bind-value c)) (%cons (bind-name c) acc) acc)) ns bs))
-(define (one-bind? bs) (-> ((seq Bind)) truth) (if (pair? bs) (%null? (%cdr bs)) #f))
 (define (apart-of xs o) (-> ((seq sym) Expr) Expr)
   (if (calls-none? o) o
       (let ((ps (free-p o (fn (x) (if (mem? x xs) 1 0))))) (if (%lt LATE-WORDS (len ps)) o (Apply (Fun ps o) (map (fn (p) (Name p)) ps))))))
@@ -59,7 +58,7 @@
 (define (known-in e) (-> (Expr) Expr)
   (match e
     ((If c a o) (match (known-in c) ((Lit v) (known-in (if (false-lit? v) o a))) (else (If (known-in c) (known-in a) (known-in o)))))
-    ((Let bs b) (if (if (one-bind? bs) (closed-bind? (%car bs)) #f) (known-in (subst-env b (map known-bind bs))) (Let (map known-bind bs) (known-in b))))
+    ((Let bs b) (if (if (one? bs) (closed-bind? (%car bs)) #f) (known-in (subst-env b (map known-bind bs))) (Let (map known-bind bs) (known-in b))))
     ((Op op es) (if (if (%eq? op (quote %eq?)) #t (%eq? op (quote %null?))) (known-op op es e) e))
     (else e)))
 (define (known-bind b) (-> (Bind) Bind) (Bind (bind-name b) (known-in (bind-value b))))

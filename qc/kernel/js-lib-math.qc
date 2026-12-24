@@ -39,9 +39,9 @@
         (bi2 "pow" 2 this-any arg-flt arg-flt (fn (t x y) (math-num (math-pow x y))))
         (bi2 "imul" 2 this-any arg-int32 arg-int32 (fn (t a b) (wrap32 (%mul a b))))
         (bi1 "clz32" 1 this-any arg-uint32 (fn (t n) (- UINT32-BITS (int-bits n))))
-        (bi1 "max" 2 this-any arg-rest (fn (t xs) (math-best math-max-step (fn (a b) (%lt b a)) NINF xs)))
-        (bi1 "min" 2 this-any arg-rest (fn (t xs) (math-best math-min-step (fn (a b) (%lt a b)) POSINF xs)))
-        (bi1 "hypot" 2 this-any arg-rest-flt (fn (t xs) (math-num (math-hypot xs))))
+        (br1 "max" 2 this-any (fn (t xs) (math-best math-max-step (fn (a b) (%lt b a)) NINF xs)))
+        (br1 "min" 2 this-any (fn (t xs) (math-best math-min-step (fn (a b) (%lt a b)) POSINF xs)))
+        (br1 "hypot" 2 this-any (fn (t xs) (math-num (math-hypot (arg-rest-flt xs)))))
         (bi1 "sumPrecise" 1 this-any arg-any (fn (t v) (math-num (sum-floats (map tofloat (sum-items v))))))
         (math-random-row)))
 

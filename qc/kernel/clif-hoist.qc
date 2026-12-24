@@ -10,7 +10,7 @@
   (match e
     ((Fun ps b) (hoisted cx tops e))
     ((Let bs b) (let ((in (hoist-in cx tops b)))
-                  (if (if (one-bind? bs) (if (anf-temp? (bind-name (%car bs))) (match (bind-value (%car bs)) ((Fun _ _) #t) (else #f)) #f) #f)
+                  (if (if (one? bs) (if (anf-temp? (bind-name (%car bs))) (match (bind-value (%car bs)) ((Fun _ _) #t) (else #f)) #f) #f)
                       (Let (list (Bind (bind-name (%car bs)) (hoisted cx tops (bind-value (%car bs))))) in)
                       (Let (map (fn (c) (Bind (bind-name c) (match (bind-value c) ((Fun _ _) (bind-value c)) (else (hoist-in cx tops (bind-value c)))))) bs) in))))
     ((If c a o) (If c (hoist-in cx tops a) (hoist-in cx tops o)))

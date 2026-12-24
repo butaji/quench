@@ -20,7 +20,7 @@
          (inst-getter P (quote epochNanoseconds) (fn (t) (sb->big (inst-ns t))))
          P))
 (define (inst-getter o name f)
-  (def-accessor o name (native (%symcat "get " name) 0 (run0 this-any f)) (quote ()) 4))
+  (def-accessor o name (native-fn (%symcat "get " name) 0 (run0 this-any f)) (quote ()) 4))
 (define (inst-static-rows r)
   (list (bi1 "from" 1 this-any arg-any (fn (t v) (inst-object r (inst-arg v))))
         (bi1 "fromEpochMilliseconds" 1 this-any arg-any (fn (t v) (inst-object r (inst-from-ms v))))

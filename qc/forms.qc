@@ -1,6 +1,7 @@
 ((lua
   (cx-branch 0 (c (site 0 (f (order-at 0))))))
  (js
+  (open js-method-at js-get-at js-put-at site-up-get site-absent? site-hit? linked-from? plain-env args-put stays-cold? call-direct this-put)
   (cx-named-get 0 (o (ref-reader 0)))
   (cx-named-get 0 (o (ref-reader 1)))
   (cx-member 0 (o (ref-reader 0)) (k (ref-reader 0)) (g elem-get))
@@ -41,4 +42,5 @@
   (cx-call-member 3 (o (ref-reader 0)) (k (cx-const 0)) (g (member-by 2 (get js-method-at))) (send (cx-send 1)))
   (cx-call-member 3 (o (ref-reader 0)) (k (cx-const 0)) (g (member-by 2 (get js-method-at))) (send (cx-send 2 (a (ref-reader 0)))))
   (cx-call-member 3 (k (cx-const 0)) (g (member-by 2 (get js-method-at))) (send (cx-send 2)))
-  (cx-call-member 3 (o (ref-reader 0)) (k (cx-const 0)) (g (member-by 2 (get js-method-at))) (send (cx-send 3)))))
+  (cx-call-member 3 (o (ref-reader 0)) (k (cx-const 0)) (g (member-by 2 (get js-method-at))) (send (cx-send 3)))
+  (cfn-plain 2)))
