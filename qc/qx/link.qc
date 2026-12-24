@@ -121,6 +121,13 @@
 (define (table-part lang) (-> (sym) Part)
   (let* ((root (unit-root lang)) (names (unit-names lang)) (in (list (%cons root names) names (asks-of (unit-front lang)) (ending-kinds lang))))
     (Part (cat (list (%sys-text lang) "-unit-table." (itos (recipe-key (list in (table-maker)))) ".qc")) (fn () in))))
+(define (facts-line lang) (-> (sym) str)
+  (match (table-part lang) ((Part file _)
+    (let* ((t (text-or-empty (%sys-read (in-expanded file)))) (known (times-in t "(sif " 0 0)) (unknown (times-in t "(dif " 0 0)))
+      (if (= 0 (+ known unknown)) (cat (list "facts of " (%sys-text lang) ": not counted, its table is not on this disk\n"))
+        (cat (list "facts of " (%sys-text lang) ": of " (itos (+ known unknown)) " tests, " (itos known) " are decided when a program is specialized, " (itos unknown) " wait for a value\n")))))))
+(define (times-in t needle at n) (-> (sym sym int int) int)
+  (let ((i (%find t needle at))) (if (< i 0) n (times-in t needle (+ i (%byte-len needle)) (+ n 1)))))
 (define (made-table lang) (-> (sym) str)
   (match (table-part lang) ((Part file input)
     (memo (EXPANDED) file
