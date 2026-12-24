@@ -25,7 +25,7 @@
   (map (fn (key) (app (list "sh" "-c" (ROUND-SH) "steps" (steps-file key)) (steps-run "plain" lang ls (%cdr key))))
        (keep (fn (key) (%eq? (%car key) lang)) (step-keys))))
 (define (ROUND-SH) (-> () sym)
-  "o=$1; shift; rm -f \"$o\" \"$o\".*; mkfifo \"$o.go\" || exit 1; (sh -c 'echo $$ > \"$0.pid\"; exec env -i PATH=/usr/bin:/bin valgrind --tool=callgrind --instr-atstart=no --dump-before=ql::kernel::sys::out \"--callgrind-out-file=$0\" \"$@\" \"$0.go\"' \"$o\" \"$@\"; r=$?; : <> \"$o.go\"; exit $r) & exec 3> \"$o.go\"; env -i /usr/bin/vgdb --pid=$(cat \"$o.pid\") instrumentation on >&2; v=$?; exec 3>&-; wait $! && exit $v")
+  "o=$1; shift; rm -f \"$o\" \"$o\".*; mkfifo \"$o.go\" || exit 1; (sh -c 'echo $$ > \"$0.pid\"; exec env -i PATH=/usr/bin:/bin valgrind --tool=callgrind --instr-atstart=no --dump-before=ql::kernel::sys::out \"--callgrind-out-file=$0\" \"$@\" \"$0.go\"' \"$o\" \"$@\"; r=$?; : <> \"$o.go\"; exit $r) & exec 3> \"$o.go\"; p=$(cat \"$o.pid\"); for k in 1 2 3; do env -i /usr/bin/timeout 5 /usr/bin/vgdb --pid=$p instrumentation on >&2; v=$?; [ $v = 0 ] && break; done; [ $v = 0 ] || kill $p; exec 3>&-; wait $! && exit $v")
 (define (pair-laws costs) (let* ((rows (per-round costs)) (n (len (STEPS)))) (begin (say-ratios (STEPS) (take rows n) (drop rows n)) (step-rows (STEPS) (take rows n) (drop rows n)))))
 (define (per-round costs) (map (fn (c) (/ c 100000)) costs))
 (define (say-ratios names ls js)
