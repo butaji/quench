@@ -1,5 +1,5 @@
-(define (one-of r) (-> (Results) Value) (if (%eq? (%kind r) (quote list)) (if (%null? r) r (if (%eq? (%car r) MANY) (first (%cdr r)) r)) r))
-(define (all-of r) (if (%eq? (%kind r) (quote list)) (if (%null? r) (list1 r) (if (%eq? (%car r) MANY) (%cdr r) (list1 r))) (list1 r)))
+(define (one-of r) (-> (Results) Value) (if (%eq? (%kind r) (quote list)) (if (%eq? (%car r) MANY) (first (%cdr r)) r) r))
+(define (all-of r) (begin (quote apart) (if (%eq? (%kind r) (quote list)) (if (%eq? (%car r) MANY) (%cdr r) (list1 r)) (list1 r))))
 (define (results vs) (if (%null? vs) NONE (if (%null? (%cdr vs)) (%car vs) (several vs))))
 (define (several vs) (-> ((seq Value)) Results) (%cons MANY vs))
 (define (call-fn f this args) (spread (fn (n a b c more) (f this n a b c more)) args))

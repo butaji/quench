@@ -41,7 +41,7 @@
 (define (cldr-plain subs)
   (if (%null? subs) subs (if (%eq? (tlen (%car subs)) 1) (quote ()) (%cons (%car subs) (cldr-plain (%cdr subs))))))
 (define (cldr-dir-of subs) (-> ((seq sym)) sym)
-  (let* ((tag (tjoin subs "-")) (got (tbl-get (cldr-likely) tag tag)) (full (if (%eq? (%kind got) (quote sym)) got tag)))
+  (let* ((tag (tjoin subs "-")) (full (tbl-get (cldr-likely) tag tag)))
     (cldr-first-dir (list tag (tjoin (take (tsplit full "-") 2) "-") (tjoin (take subs 1) "-")))))
 (define (cldr-first-dir tags)
   (cond ((%null? tags) "en") ((cldr-has? (%car tags)) (%car tags)) (else (cldr-first-dir (%cdr tags)))))

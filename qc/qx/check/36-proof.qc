@@ -6,7 +6,7 @@
 (define (proof-path name lang ext) (-> (sym sym sym) sym) (cat (list (PROOFS) (base-name name) "-" lang ext)))
 (define (own-call t own?) (-> (data (-> (data) bool)) data)
   (if (%eq? (%kind t) (quote list))
-      (cond ((%null? t) t) ((%eq? (%car t) (quote quote)) (quote ())) ((own? (%car t)) t)
+      (cond ((%eq? (%car t) (quote quote)) (quote ())) ((own? (%car t)) t)
             (else (let ((c (own-call (%car t) own?))) (if (%null? c) (own-call (%cdr t) own?) c))))
       (quote ())))
 (define (on-input twin) (-> (data) data)
