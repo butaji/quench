@@ -290,6 +290,7 @@
   (if (pair? t) (let ((whole (kid t 1))) (if (sym? whole) (Excerpt (%cons whole (%cons (fact-at t 2) (fact-at t 3)))) (quote ()))) (quote ())))
 (define (source-in t sc) (-> (Tree Scope) (or sym Sentinel nil)) (let ((x (extent-in t))) (if (%null? x) x (if (compiled? sc) (extent-text x) x))))
 (define (extent-text x) (-> (JSValue) sym) (if (pair? x) (match x ((Excerpt p) (%slice (%car p) (%car (%cdr p)) (%cdr (%cdr p)))) (else EMPTY)) (if (sym? x) x EMPTY)))
+(define (extent-from x) (-> (Sentinel) int) (match x ((Excerpt p) (%car (%cdr p))) (else 0)))
 (define (extent-size x) (-> (Sentinel) int) (match x ((Excerpt p) (%sub (%cdr (%cdr p)) (%car (%cdr p)))) (else 0)))
 (define (set-src r f src) (-> (Realm JSObject (or sym Sentinel nil)) JSObject) (if (%null? src) f (begin (add-as f (fn-shape r FN-SRC) SRC-KEY src) f)))
 (define (self-cell) (-> () SelfCell) (SelfCell (quote ()) (quote ())))

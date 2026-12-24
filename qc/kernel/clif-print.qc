@@ -161,7 +161,7 @@
 (define (call-printed cx f es) (-> (PCx Expr (seq Expr)) (or sym int))
   (let ((fv (atom-val cx f)) (as (map (fn (a) (atom-val cx a)) es)))
     (let ((d (direct-code cx f (len as))))
-      (if (if d (%eq (mark-of (counts-in cx RARE) d 0) 1) #f) (rare-call cx d as) (begin (at! cx (quote call)) (if (gc-point? cx (Apply f es)) (root-all! cx) 0)
+      (if (if d (if (%eq (mark-of (counts-in cx RARE) d 0) 1) #t (%eq (mark-of (counts-in cx ASIDE) d 0) 1)) #f) (rare-call cx d as) (begin (at! cx (quote call)) (if (gc-point? cx (Apply f es)) (root-all! cx) 0)
              (if d (begin (want! cx d) (direct-call cx d fv as))
                  (app-call cx (fn-code cx fv (len as)) fv as)))))))
 ; A rare function is called through a helper that keeps every register and finds its arguments in the state: a value that stays in use is bound to no register by the call.
@@ -285,7 +285,7 @@
 (define (patch! cx x) (-> (PCx sym) int)
   (if (%null? (hole-list cx x)) 0
       (let ((v (sym-val cx x)))
-        (begin (map (fn (at) (begin (emit! cx (list (quote store) (TRUSTED) v (%car at) (%cdr at))) (barrier! cx (%car at) (%car at) (%cdr at) v))) (hole-list cx x))
+        (begin (map (fn (at) (begin (emit! cx (list (quote store) (TRUSTED) v (%car at) (%cdr at))) (barrier! cx (%car at) (%car at) (%cdr at) v #f))) (hole-list cx x))
                (holes! cx x (quote ()))))))
 (define (hole! cx x at) (holes! cx x (%cons at (hole-list cx x))))
 (define (unset? cx x) (let ((b (env-get cx x))) (if b (match (%cdr b) ((EnvUnset _) 1) (else 0)) 0)))
@@ -636,7 +636,7 @@
            (func! cx name (sig-shared code n)))))
 (define (arg-at as i) (-> ((seq (or int sym)) int) (or int sym)) (cond ((not (pair? as)) 0) ((%eq i 0) (%car as)) (else (arg-at (%cdr as) (%sub i 1)))))
 (define (func! cx name sig)
-  (begin (close! cx) (code! cx FUNCS (%cons (list name (clif-code cx (%cons (quote func) (%cons name (%cons sig (rev (code-at cx BLOCKS))))))) (code-at cx FUNCS)))))
+  (begin (close! cx) (code! cx FUNCS (%cons (list name (clif-code cx (%cons (quote func) (%cons name (%cons sig (cold-marked cx (rev (code-at cx BLOCKS)))))))) (code-at cx FUNCS)))))
 (define (shim-op cx name as) (shim cx (%symcat (quote kq_op) (num->sym-digits (if (%null? as) 1 (len as)))) (%cons (op-index cx name) (if (%null? as) (list (k! 0)) (map (fn (w) (bx cx w)) as)))))
 (define (op cx name as)
   (begin (at! cx name) (let ((a (if (%null? as) 0 (%car as))) (b (if (%null? as) 0 (if (%null? (%cdr as)) 0 (cadr as)))))
