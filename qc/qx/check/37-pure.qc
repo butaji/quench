@@ -147,7 +147,7 @@
 (define (entry-laws maker) (-> (sym) (seq Law))
   (let* ((leaf "(5 () (k 42) () () foo 1 0 0)")
          (fork "( (4 () (k 11) () () bar 1 0 0) 5 () (k 42) () () foo 1 0 0)")
-         (lookup (fn (id tree) (cat (list "((ucall (lam " id " ()) ((" id " " id ")) ()) (" tree " ()) () 0 () () ())")))))
+         (lookup (fn (id tree) (cat (list "((ucall (lam " id " () (k ())) ((" id " " id ")) ()) (" tree " ()) () 0 () () ())")))))
     (projection-examples maker
       (list (list "valid-leaf" (lookup "5" fork) (quote (residual 42 ())))
             (list "missing-leaf" (lookup "6" leaf) (quote (mix-error (no-lambda 6))))
