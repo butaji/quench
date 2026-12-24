@@ -185,7 +185,7 @@
 (define (calls-none? t) (-> (rterm) truth)
   (if (not (pair? t)) #t
       (case (%car t)
-        ((quote) #t) ((fn shift reset) #f) ((if) (all? calls-none? (%cdr t)))
+        ((quote) #t) ((fn shift reset) #f) ((if %rem %div) (all? calls-none? (%cdr t)))
         ((let) (if (calls-none? (caddr t)) (all? (fn (b) (calls-none? (cadr b))) (cadr t)) #f))
         (else (if (sym? (%car t)) (if (%null? (op-acts (%car t))) #f (all? calls-none? (%cdr t))) #f)))))
 (define (twice-worked? e n) (-> (rterm int) truth) (if (%lt n 4) (if (fn-term? e) (if (fits? e SHARE-SIZE) (calls-none? (caddr e)) #f) #f) #f))
