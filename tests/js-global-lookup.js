@@ -10,6 +10,18 @@ Object.defineProperty(root, "globalLookupProbe", {
   }
 });
 if (read() !== 1 || read() !== 2) throw Error("cached getter");
+Object.defineProperty(root, "globalLookupProbe", {
+  configurable: true,
+  get() {
+    delete root.globalLookupProbe;
+    root.globalLookupProbe = 42;
+    if (read() !== 42) throw Error("stale reentrant read");
+    return 41;
+  }
+});
+if (read() !== 41 || read() !== 42) throw Error("getter replaced itself");
+Object.defineProperty(root, "globalLookupProbe", { configurable: true, set(v) {} });
+if (read() !== undefined) throw Error("setter-only global");
 delete root.globalLookupProbe;
 if (typeof globalLookupProbe !== "undefined") throw Error("stale binding");
 const proto = Object.create(oldProto);
