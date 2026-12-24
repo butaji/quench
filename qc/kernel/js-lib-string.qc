@@ -169,8 +169,10 @@
         (if (%null? d) (%cons c acc) (sp-nf-expand d compat? acc)))))
 (define (sp-nf-expand xs compat? acc)
   (if (%null? xs) acc (sp-nf-expand (%cdr xs) compat? (sp-nf-one (%car xs) compat? acc))))
-(define (sp-nf-insert c k xs) (-> (int int (seq int)) (seq int)) (if (%null? xs) (list1 c) (if (< (ucd-ccc (%car xs)) k) (%cons (%car xs) (sp-nf-insert c k (%cdr xs))) (%cons c xs))))
-(define (sp-nf-sorted run) (-> ((seq int)) (seq int)) (fold (fn (c acc) (sp-nf-insert c (ucd-ccc c) acc)) (quote ()) run))
+(define (sp-nf-sorted run) (-> ((seq int)) (seq int))
+  (if (%null? run) run
+      (if (%null? (%cdr run)) run
+          (map (fn (p) (%cdr p)) (lsort (fold (fn (c acc) (%cons (%cons (ucd-ccc c) c) acc)) (quote ()) run) span-lt)))))
 (define (sp-nf-flush run out) (-> ((seq int) (seq int)) (seq int))
   (rev-onto (sp-nf-sorted run) out))
 (define (sp-nf-order-go xs run out) (-> ((seq int) (seq int) (seq int)) (seq int))
