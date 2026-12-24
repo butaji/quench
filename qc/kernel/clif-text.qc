@@ -110,6 +110,7 @@
       ((store istore8 istore32) (let* ((x (val! c (kid a 1))) (p (cell-text! c (kid a 2) (kid a 3)))) (inst! c (list op CT-SP (flags-text (kid a 0)) CT-SP x CT-CM p))))
       ((return) (let ((xs (vals! c a))) (inst! c (if (pair? xs) (list op CT-SP (cat-all (between xs CT-CM))) (list op)))))
       ((return_call_indirect) (let* ((s (sig-ref! c (kid a 0))) (f (val! c (kid a 1))) (xs (vals! c (kids-from a 2)))) (inst! c (list op CT-SP s CT-CM f (args-text xs)))))
+      ((return_call) (let* ((f (fn-ref! c (kid a 0) (nm (kid a 1)))) (xs (vals! c (kids-from a 2)))) (inst! c (list op CT-SP f (args-text xs)))))
       ((jump) (inst! c (list op CT-SP (target! c (kid a 0)))))
       ((set_pinned_reg) (let ((x (val! c (kid a 0)))) (inst! c (list op CT-SP x))))
       ((brif) (let* ((x (val! c (kid a 0))) (t (target! c (kid a 1))) (e (target! c (kid a 2)))) (inst! c (list op CT-SP x CT-CM t CT-CM e))))
