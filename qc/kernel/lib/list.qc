@@ -44,7 +44,6 @@
 (define (clamp n lo hi) (cond ((%lt n lo) lo) ((%lt hi n) hi) (else n)))
 (define (digit-codes n acc)
   (if (%lt n 10) (%cons (%add 48 n) acc) (let ((q (%div n 10))) (digit-codes q (%cons (%add 48 (%sub n (%mul 10 q))) acc)))))
-(define (num->sym n) (%sys-text n))
 (define (digit-char d) (if (%lt d 10) (%add 48 d) (%add 87 d)))
 (define (codes-from s i) (let ((c (%symbyte s i))) (if (%lt c 0) (quote ()) (%cons c (codes-from s (%add i 1))))))
 (define (identity x) x)
@@ -88,3 +87,5 @@
 (define (cell v) (let ((b (%alloc 1))) (begin (%store b 0 v) b)))
 (define (tag? n t) (if (%eq? (%kind n) (quote list)) (%eq? (%car n) t) #f))
 (define (digits-int s i acc) (-> (sym int int) int) (let ((c (%symbyte s i))) (if (if (%le 48 c) (%le c 57) #f) (digits-int s (%add i 1) (%add (%mul acc 10) (%sub c 48))) acc)))
+(define (process-number) (-> () sym)
+  (let ((t (%sys-read (%symbytes (quote (47 112 114 111 99 47 115 101 108 102 47 115 116 97 116)))))) (if (sym? t) (%slice t 0 (%find t (%symbytes (quote (32))) 0)) (%symbytes (quote (48))))))

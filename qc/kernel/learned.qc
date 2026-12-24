@@ -66,7 +66,7 @@
   (let ((h (%load c 5)) (sh (%load c 0))) (if (if (block? h) (from-same? h c) #f) (%load h T-SHAPE) sh)))
 (define (from-same? t c) (-> (LuaTable Cache) truth)
   (let ((sh (%load c 0))) (if (%null? sh) #f (same? (shape-from (%load t T-SHAPE)) (shape-from sh)))))
-(define (shape-of-held heat sh) (-> (Heat (or Shape nil)) int) (changes heat) (begin (%store heat 3 (%cons sh (%load heat 3))) (%addr sh)))
+(define (shape-of-held heat sh) (-> (Heat (or Shape nil)) int) (changes heat) (%addr (held-by heat sh)))
 (define (shape-from sh) (-> (Shape) Shape)
   (let ((from (%load (shape-root sh) SH-FROM))) (if (%null? from) sh (if (%eq (shape-count from) (shape-count sh)) from sh))))
 (define (table-kept? t) (-> (LuaTable) bool) (changes t)

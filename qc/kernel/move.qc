@@ -183,7 +183,7 @@
              (given-mask w env gone (%cons x before) (%cdr as) want (%add j 1))))))
 
 (define (own-name g m) (-> (sym int) sym)
-  (let ((b (base-name g)) (t (%sys-text g))) (%symcat (%symcat b (%symcat (quote $own) (num->sym m))) (%slice t (%byte-len b) (%byte-len t)))))
+  (let ((b (base-name g)) (t (%sys-text g))) (%symcat (%symcat b (%symcat (quote $own) (dec m))) (%slice t (%byte-len b) (%byte-len t)))))
 (define (wanted-at w env gone t) (-> (Ways (seq Holder) (-> (sym) truth) data) (seq Want))
   (over (fn (d acc) (match d ((FnAt g _ _) (let ((want (want-of w g))) (let ((m (if (%eq want 0) 0 (given-mask w env gone (quote ()) (args-of t) want 0)))) (if (%eq m 0) acc (%cons (Want g m) acc))))))) (quote ()) (known-fn w t)))
 (data Taken (Taken (term data) (sites (seq Want))))

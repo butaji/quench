@@ -1,4 +1,3 @@
-
 use std::io::Write;
 
 use super::mem::{self, layout, Fault, K_BLOCK, K_CLO, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
@@ -112,11 +111,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-lock", super::sys::lock),
     ("%sys-link", |_, a| super::native::link(&super::sys::arg(a, 0)).map_err(Fault::Error)),
     ("%sys-emit", |m, a| super::native::emit(m, a[0]).map_err(Fault::Error)),
-    ("%sys-beside", |_, a| Ok(super::sys::yes(super::native::beside(a[0]).is_ok()))),
-    ("%sys-ask", |_, a| Ok(super::sys::yes(super::native::ask(super::write(a[0]).as_bytes())))),
-    ("%sys-asked", super::sys::asked),
-    ("%sys-told", |_, _| Ok(W::uint(super::native::told().unwrap_or(1)))),
-    ("%sys-keep", |m, a| { keep(m, a[0], a[1]); Ok(a[0]) }),
+    ("%sys-keep", |m, a| { m.keep_str(mem::str_bytes(a[0]), a[0]); Ok(a[0]) }),
     ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
     ("%sys-call", |m, a| super::sys::call(m, a)),
     ("%clock", |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
@@ -163,7 +158,7 @@ pub fn cell(m: &Mem, p: W, i: W) -> Result<usize, String> {
 fn pair(m: &Mem, w: W) -> Result<W, String> { if m.is(w, K_PAIR) { Ok(w) } else { Err(fault_text(const { layout("F-PAIR") }, w)) } }
 
 fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
-    let mut text = Vec::new();
+    let mut text = Vec::with_capacity(32);
     for x in super::each(&mut w) {
         if m.is(x, K_STR) { text.extend_from_slice(mem::str_bytes(x)) } else { text.push(u8::try_from(int(m, x)?).map_err(|_| "symbol byte out of range")?) }
     }
@@ -190,8 +185,6 @@ fn kind(m: &Mem, w: W) -> usize {
         }
     }
 }
-
-pub fn keep(m: &Mem, text: W, at: W) { if let (Some(t), Some(at)) = (super::name(text), super::int(at)) { m.keep_str(t.as_bytes(), W::ptr(at as u64)) } }
 
 fn digits(m: &Mem, n: i64) -> Result<W, Fault> {
     let (mut text, mut at, mut left) = ([b'-'; 20], 20, n.unsigned_abs());
