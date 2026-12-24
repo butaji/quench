@@ -521,7 +521,7 @@
 (define (loop-args cx as fl) (map2 (fn (a k) (as-raw cx (if (%eq k 0) (atom-val cx a) (arg-val cx a)) k)) as fl))
 (define (print-fn cx name t0 caps) (-> (PCx sym Expr (seq sym)) int)
   (begin
-    (fn-open! cx 1) (names! cx CUR-CAPS caps) (num! cx LOUD (if (noalloc-fn? cx name) 0 1)) (num! cx HOMES 0)
+    (fn-open! cx 1) (names! cx CUR-CAPS caps) (num! cx LOUD (if (noalloc-fn? cx name) 0 1)) (num! cx IN-MAIN (if (%eq? name (name-at cx INIT-NAME)) 1 0)) (num! cx HOMES 0)
   (let ((rb (body-of-fn t0)))
   (let ((self (fresh cx (quote self))) (ps (params-of t0)))
   (let ((cps (map (fn (x) (canon-name cx x)) ps)))
@@ -543,7 +543,6 @@
              (start! cx (name-at cx LOOP-HEAD) (moving cx (loop-heads cps (%load cx LOOP-FLAGS))) 0)
              (words-have! cx cps (param-facts cx ps)) (if (%eq (num-at cx LOOP-FRAMED) 1) (called! cx) 0)
              (bind-each! cx (moving cx ps) (loop-words cx (moving cx cps) (moving cx (%load cx LOOP-FLAGS))))
-             (num! cx IN-MAIN (if (%eq? name (name-at cx INIT-NAME)) 1 0))
              (map-i (fn (c i) (env-put! cx c (EnvCap i))) caps 0)
              (tail cx (body-of-fn t0))
              (func! cx name (sig-with mask (len ps)))))))))))
