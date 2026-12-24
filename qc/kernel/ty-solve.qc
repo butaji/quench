@@ -14,7 +14,7 @@
 (define (told-size? fs n) (-> ((seq Fault) sym) truth)
   (if (pair? fs) (match (%car fs) ((Fault p _ _) (match p ((Place f op _ _) (if (%eq? op (quote needs-type)) (%eq? f n) #f))))) #f))
 (define (step! st l u more) (-> (State Type Type Pairs) Pairs)
-  (cond ((%eq (id-of l) (id-of u)) more) ((if (share-up? u) (idle? st l u) #f) more) ((top? u) more) ((bottom? l) more) ((if (plain-low? l) (plain-up? u (open-low? l)) #f) (met-one! st l u more)) ((linked l u) more) (else (met! st l u more))))
+  (cond ((%eq (id-of l) (id-of u)) more) ((if (share-up? u) (idle? st l u) #f) more) ((top? u) more) ((bottom? l) more) ((if (plain-low? l) (plain-up? u (open-low? l)) #f) (met-one! st l u more)) ((settled? st l u) more) ((linked l u) more) (else (met! st l u more))))
 (define (plain-low? l) (-> (Type) truth) (match l ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Below _ _) #t) ((Open _ _) #t) (else #f)))
 (define (open-low? l) (-> (Type) truth) (match l ((Open _ _) #t) (else #f)))
 (define (plain-up? u open) (-> (Type truth) truth)
@@ -23,7 +23,9 @@
 (define (below-all st l us more) (-> (State Type (seq Type) Pairs) Pairs) (fold (fn (u acc) (if (settled? st l u) acc (%cons (%cons l u) acc))) more us))
 (define (settled? st l u) (-> (State Type Type) truth)
   (if (if (%eq (id-of l) (id-of u)) #t (if (bottom? l) #t (if (share-up? u) (idle? st l u) #f))) #t
-      (let ((t (%load (%load st S-COUNTS) C-PAIRS)) (k (pair-key l u))) (%eq (%load t (pair-slot t k (%and (%hash k) (%sub (%len t) 1)))) k))))
+      (let ((t (%load (%load st S-COUNTS) C-PAIRS)) (k (pair-key l u)))
+        (if (%eq (%load t (pair-slot t k (%and (%hash k) (%sub (%len t) 1)))) k) #t
+            (let ((e (tab-get (types-in st WHOLES) (id-of l)))) (if (pair? e) (settled? st (%cdr e) u) #f))))))
 (define (idle? st l u) (-> (State Type Type) truth) (if (markless? l) #t (apart-held? st l u)))
 (define (markless? l) (-> (Type) truth)
   (match l ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Below _ _) #t) ((Open _ _) #t) ((Record _ _ _ _ _) #t) ((Union _ n _) (not (%eq? n (quote part)))) ((Cell _ a b) (if (markless? a) (markless? b) #f)) (else #f)))
