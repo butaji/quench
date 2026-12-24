@@ -250,8 +250,8 @@
   (mk-table (list (%cons (quote traceback) (native (fn (xs) (dbg-traceback xs))))
                   (%cons (quote getinfo) (native (fn (xs) (dbg-getinfo xs))))
                   (%cons (quote sethook) (native (fn (xs) (dbg-sethook xs)))) (row 'gethook dbg-gethook)
-                  (%cons (quote getlocal) (native (fn (xs) (dbg-getlocal xs)))) (%cons (quote setlocal) (native (fn (xs) (dbg-setlocal xs)))) (one-at 'getmetatable dbg-getmetatable) (one-at 'setmetatable dbg-setmetatable)
-                  (row 'getupvalue dbg-getupvalue) (row 'setupvalue dbg-setupvalue) (one 'upvalueid dbg-upvalueid) (row-at 'upvaluejoin dbg-upvaluejoin) (one-at 'setuservalue dbg-setuservalue) (row 'getuservalue dbg-getuservalue) (one 'getregistry dbg-getregistry))))
+                  (%cons (quote getlocal) (native (fn (xs) (dbg-getlocal xs)))) (%cons (quote setlocal) (native (fn (xs) (dbg-setlocal xs)))) (one 'getmetatable dbg-getmetatable) (one 'setmetatable dbg-setmetatable)
+                  (row 'getupvalue dbg-getupvalue) (row 'setupvalue dbg-setupvalue) (one 'upvalueid dbg-upvalueid) (row 'upvaluejoin dbg-upvaluejoin) (one 'setuservalue dbg-setuservalue) (row 'getuservalue dbg-getuservalue) (one 'getregistry dbg-getregistry))))
 
 (define (dbg-cap f i)
   (let* ((a (%addr f)) (n (%and (%shr (%word a) HDR-SIZE-SHIFT) HDR-SIZE-MASK)))

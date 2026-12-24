@@ -26,6 +26,7 @@
 (define YIELD (quote yield))
 (define (yield-out v) (shift k (%cons YIELD (%cons v k))))
 (define (leveled site run) (let* ((m (%level site)) (r (run)) (u (%level-end m site))) r))
+(define (env-root x) (let ((e (%alloc 2))) (begin (%store e 0 e) (%store e 1 x) e)))
 (define (same? a b) (%eq (%addr a) (%addr b)))
 
 
