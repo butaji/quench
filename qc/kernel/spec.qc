@@ -78,7 +78,7 @@
 (define (known-raw? a) (case (%car a) ((S E) #t) (else #f)))
 (define (raw v) (case (%car v) ((S E) (%car (%cdr v))) (else (fail (list (quote not-static) v)))))
 (define (bind ids vs env) (if (if (%null? ids) 1 (%null? vs)) env (%cons (%cons (%car ids) (val-cell (%car vs))) (bind (%cdr ids) (%cdr vs) env))))
-(define (truthy-k v) (if (%eq? v 0) 0 (if (%eq? v (quote #f)) 0 1)))
+(define (truthy-k v) (if (qc-true? v) 1 0))
 (define (truthy v)
   (let ((t (%car v)))
     (if (%eq? t (quote S)) (truthy-k (%car (%cdr v)))
