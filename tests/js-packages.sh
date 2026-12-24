@@ -31,6 +31,17 @@ const want = '2|STRASSE|true|true|1.234,5|12/31/1969, 7:00:00 PM|1/1/2513 BE|abc
 console.log(got === want ? 'own data ok' : got);
 J
 timeout 20 "$Q/quench-dev" main.mjs && "$Q/quench-dev" data.js && "$Q/quench-dev" --no-jit data.js
+# A plain file that only the CommonJS wrapper refuses is a module: it declares one of the wrapper's names, or awaits at its top.
+kind() { printf '%s\n' "$1" > plain.js; got=$("$Q/quench-dev" plain.js 2>&1 | grep -m1 -o "^$2\|SyntaxError\|ReferenceError" || true); [ "$got" = "$2" ] || { echo "plain file: $1: $got, not $2"; exit 1; }; }
+kind 'let module = {}; console.log(typeof this, typeof require)' 'undefined undefined'
+kind 'const c = 1, exports = 2; console.log(typeof this)' undefined
+kind 'let module = 1; await 1; console.log(typeof this)' undefined
+kind 'var module = 1; console.log(typeof this)' object
+kind 'async function f() { await 1 } console.log(typeof this, typeof require)' 'object function'
+kind 'let module = {}; require("fs")' ReferenceError
+kind 'let module = {}; let module = 2' SyntaxError
+kind 'let module = 1; return 3' SyntaxError
+echo 'plain files ok'
 # A forked process gets messages and an open socket; a native addon calls JS back, throws, and works on a thread.
 cat > fork.js <<'J'
 const net = require('net'), cp = require('child_process');

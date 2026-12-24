@@ -4,6 +4,8 @@ use ql::libc;
 
 use std::io::Write;
 
+#[cfg(feature = "printer")]
+use ql::kernel::native::again;
 use ql::kernel::{image, native::run_alone, outcome};
 
 /// Ends the process with the program's answer: the system takes its memory and its thread back faster than they are given back one by one.
@@ -23,6 +25,13 @@ fn run(args: Vec<String>) -> Result<String, String> {
         // `quench aot` packs one program behind its runtime: the empty name asks that runtime for it.
         (Some(span), _) if span.following == image::Projection::Program => run_alone(span, [&args[..1], &[String::new()], &args[1..]].concat(), |w| end(outcome(w))),
         (_, Some(file)) if ext == "img" => run_alone(image::Span::whole(file)?, args[1..].to_vec(), |w| end(outcome(w))),
+        // `quench aot` asks a runtime for its image with less in it: .aot-keep OUT RUNTIME NAMES...
+        #[cfg(feature = "printer")]
+        _ if ext == "aot-keep" => {
+            let [out, runtime, names @ ..] = &args[2..] else { return Err("usage: quench .aot-keep OUT RUNTIME [NAMES...]".into()) };
+            let (span, _) = image::entry(image::Span::whole(&exe)?, |w| w == runtime.as_bytes())?.ok_or_else(|| format!("this quench holds no {runtime}"))?;
+            std::fs::write(out, again(span, [&args[..2], names].concat())?).map(|()| String::new()).map_err(|e| format!("{out}: {e}"))
+        }
         // A tool that `quench aot` calls by its name in this file gets the arguments of an image: itself first.
         (Some(span), _) if ext.starts_with("aot-") => run_alone(span, args[1..].to_vec(), |w| end(outcome(w))),
         (Some(span), _) => run_alone(span, args, |w| end(outcome(w))),

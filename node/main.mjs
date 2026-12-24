@@ -9,22 +9,24 @@ const deps = [];
 for (const [, id] of deps) if (!('internal/' + id in text)) file('internal/' + id, id + '.js');
 const K = (await import('./facts.mjs')).default((f) => H.read(f[0] === '/' ? f : NODE + f), 'x86_64', H.list(HERE).filter((f) => f.endsWith('.mjs')).map((f) => H.read(HERE + f)).join('\n'));
 const SYS = {}, N = { K, H, ids: Object.keys(text), nop, privateSymbols: 0, primordials: {} };
+/** O, which asks MISS for a name it does not have. The proxy stands behind the object, so a name it has is read as of any object. */
+const lazy = (miss, o = {}) => Object.setPrototypeOf(o, new Proxy(Object.getPrototypeOf(o) ?? Object.create(null), { get(t, k, self) { const v = Reflect.get(t, k, self); return v !== undefined || typeof k === 'symbol' || k in t ? v : miss(k, o); } }));
 /** The system call NAME: its result, or -errno. Strings go as C strings, typed arrays as pointers, arrays of strings as NULL-ended vectors. */
 N.sys = (name, a, b, c, d, e, f) => { const n = SYS[name] ??= K.constant('__NR_' + name); return d === undefined && e === undefined ? H.call(n, a, b, c) : H.call(n, a, b, c, d, e, f); };
 /** The address of the C function NAME of a loaded library, 0 for none; a call of it; and the address of a view's first byte. */
 const found = {}; N.at = (name) => found[name] ??= H.call(-1, name); N.c = (name, ...a) => H.call(N.at(name), ...a); N.addr = (view) => N.c('memcpy', view, view, 0);
 /** L.NAME(...args) calls the C function NAME of the system's libraries FILES, which the dynamic loader opens at the first use, before READY. Arguments go as in N.sys; a list is an array of words. A 32-bit result is an int. */
-N.library = (files, need, ready) => { let loaded; const { RTLD_NOW, RTLD_GLOBAL } = K.constants.os.dlopen, L = new Proxy({}, { get: (t, f) => t[f] ??= (...a) => {
+N.library = (files, need, ready) => { let loaded; const { RTLD_NOW, RTLD_GLOBAL } = K.constants.os.dlopen, L = lazy((f) => L[f] = (...a) => {
   if (!loaded) { for (const so of files) if (!N.c('dlopen', so, RTLD_NOW | RTLD_GLOBAL)) throw Object.assign(new Error(`Cannot load ${so}: ${need}`), { code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' }); loaded = true; ready?.(); }
   if (a.length && a[0] === undefined) throw new TypeError('Illegal invocation');
   const p = N.at(f); if (!p) throw new Error(`${files.at(-1)} has no ${f}`);
   const r = H.call(p, ...a); return r > 0x7fffffff && r <= 0xffffffff ? r | 0 : r;
-} }); return L; };
+}); return L; };
 /** N bytes at the address P, and the C string there. */
 N.mem = (p, n) => { const b = new Uint8Array(n); if (n) N.c('memcpy', b, p, n); return b; }; N.cstr = (p) => p ? N.dec(N.mem(p, N.c('strlen', p))) : undefined;
 N.uv = K.uv;
 /** The constant NAME of the system's or a library's headers: `N.C.O_CLOEXEC`. */
-const C = N.C = new Proxy({}, { get(t, k) { const v = t[k] ??= K.constant(k); if (v === undefined) throw new Error('no header defines ' + String(k)); return v; } });
+const C = N.C = lazy((k, o) => { const v = K.constant(k); if (v === undefined) throw new Error('no header defines ' + k); return o[k] = v; });
 /** UTF-8 bytes of a string, and back (a bad sequence becomes U+FFFD). */
 N.enc = (s) => { s = String(s).toWellFormed(); return H.bytes(new Uint8Array(H.size(s)), s); };
 N.dec = (b, a = 0, z = b.length) => H.text(N.part(b, a, z));
@@ -127,12 +129,12 @@ N.run = () => {
 const { FIXED } = await import('./base.mjs'), made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'tls', 'zlib', 'message', 'bits', 'napi', 'http2', 'vm', 'wasi'];
 for (const f of files) for (const [n, g] of Object.entries((await import('./' + f + '.mjs')).default)) (make[n] ??= []).push(g);
 const missing = N.missing = new Set();
-const open = (n, o) => new Proxy(o, { get(t, k) { const v = t[k]; if (v !== undefined || k in t || typeof k === 'symbol') return v; missing.add(n + '.' + k); return undefined; } });
+const open = (n, o) => lazy((k) => { missing.add(n + '.' + k); }, o);
 // Files that make a binding together each add their own names to it.
 const join = (n, [o = {}, ...more]) => { for (const m of more) for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(m))) { if (Object.hasOwn(o, k)) throw new Error(`${n}.${k} is made twice`); Object.defineProperty(o, k, d); } return o; };
 N.binding = (n) => { if (!made[n]) { if (!make[n]) missing.add(n); made[n] = open(n, join(n, (make[n] ?? []).map((g) => g(N)))); } return made[n]; };
 // Bootstrap, in the order of node's src/node_realm.cc.
-const lazySymbols = (make = Symbol) => new Proxy({}, { get: (t, k) => typeof k === 'symbol' ? t[k] : t[k] ??= make(k) });
+const lazySymbols = (make = Symbol) => lazy((k, o) => o[k] = make(k));
 // V8's private symbols show nowhere: what one holds is kept beside the object.
 const hidden = (k) => { const s = Symbol(k), held = new WeakMap(); Object.defineProperty(Object.prototype, s, { __proto__: null, get() { return held.get(this); }, set(value) { held.set(this, value); }, configurable: true }); return s; };
 N.privateSymbols = lazySymbols(hidden); N.isolateSymbols = lazySymbols(); N.ex = {};
@@ -185,7 +187,8 @@ compile('internal/bootstrap/realm')(process, N.binding, N.binding, P);
 for (const f of ['node', 'web/exposed-wildcard', 'web/exposed-window-or-worker', 'switches/is_main_thread', 'switches/does_own_process_state']) start('bootstrap/' + f);
 for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'readline', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
 // Node's files are compiled in the image. Its TypeScript stripper with 3 MB of WebAssembly, acorn and V8's profile tools stay packed until a program asks for them.
-if (!dev) for (const id of N.ids) if (!/^internal\/deps\/(amaro|acorn|v8)\//.test(id)) { compile(id); delete text[id]; }
+const needs = {};
+if (!dev) for (const id of N.ids) if (!(id in compiled) && !/^internal\/deps\/(amaro|acorn|v8)\//.test(id)) { needs[id] = [...text[id].matchAll(/^\S.*require\('([\w/.-]+)'\)/gm)].map((m) => m[1]); compile(id); }
 if (!dev) for (const m of FIXED) H.module('node:' + m);
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
@@ -240,5 +243,11 @@ N.main = (app) => {
   if (main && process.exitCode === undefined && H.promise(main)[0] === 'pending') { process.exitCode = 13; const b = N.enc(`Warning: Detected unsettled top-level await at ${N.require('url').pathToFileURL(process.argv[1]).href}\n`); N.sys('write', 2, b, b.length); }
   N.ending = true; N.enter(() => process.exit());
 };
+/** The image of a program compiled ahead of time keeps Node's files that its start and the modules it NAMES load; the others are packed text again, compiled when one is asked for. */
+const keep = (...names) => {
+  const kept = {}, walk = (id) => { if (id in needs && !kept[id]) { kept[id] = true; needs[id].forEach(walk); } };
+  ['internal/main/embedding', ...names.some((n) => n.endsWith('worker_threads')) ? ['internal/main/worker_thread'] : [], ...names.map((n) => n.replace(/^node:/, ''))].forEach(walk);
+  for (const id in compiled) if (!kept[id]) delete compiled[id]; for (const id in needs) delete needs[id];
+};
 delete globalThis.$262;
-if (dev) N.main(); else { N.boot.main = N.main; Object.defineProperty(globalThis, HOOK, { __proto__: null, value: N.main, configurable: true }); }
+if (dev) N.main(); else { N.boot.main = N.main; N.boot.keep = keep; Object.defineProperty(globalThis, HOOK, { __proto__: null, value: N.main, configurable: true }); }
