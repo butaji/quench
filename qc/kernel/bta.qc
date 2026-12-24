@@ -273,6 +273,7 @@
     ((A) (let ((l (head-fn fx (caddr t)))) (if (%eq? l 0) #f (stays-call? fx l))))
     (else #f)))
 (define (plain-fn? fx l) (let ((body (body-of fx l))) (if (if (guards? fx body) (not (fits? body (%mul 4 SHARE-SIZE))) #t) (plain-small? fx l body) 1)))
+(define (plain-kept? fx l) (let ((known (%load (%load (%load fx COLS) PLAIN) l))) (if (%eq known 0) (let ((now (if (plain-fn? fx l) 1 2))) (begin (int-at! fx PLAIN l now) (%eq now 1))) (%eq known 1))))
 (define (plain-small? fx l body) (if (if (fits? body COPY-SIZE) (%lt COPY-SIZE (copy-size fx body 0)) (if (branches? body) (not (if (fits? body (%mul 5 SHARE-SIZE)) (test-tree? body) #f)) #f)) 0 (if (calls? fx l body) 0 (plain? fx body))))
 (define (copy-size fx t n)
   (cond ((%lt COPY-SIZE n) n)
@@ -494,8 +495,8 @@
              (each-int (fn (u) (if (if (%eq u 0) #t (if (bit? fx u LIFTED) #t (if (lam? (%load (%load fx INITN) u)) (extern-top? fx u) #f))) (from u) 0)) 0 n)
              (keep (fn (c) (%eq (%load seen (enclosing fx c)) 1)) (%load (%load fx IDS) CALLS))))))
 (define (crowd fx)
-  (let* ((cs (reached-calls fx (%len (%load fx HOME)))) (used (arr (%len (%load fx HOME)) (quote ()))))
-    (begin (each (fn (c) (each (fn (p) (if (mem? (cadr p) (%load used (%car p))) 0 (%store used (%car p) (%cons (cadr p) (%load used (%car p)))))) (%load (%load fx TGT) c))) cs)
+  (let* ((cs (reached-calls fx (%len (%load fx HOME)))) (used (arr (%len (%load fx HOME)) (quote ()))) (listed (zero-block (%len (%load fx HOME)))))
+    (begin (each (fn (c) (each (fn (p) (if (%eq (%load listed (cadr p)) (%car p)) 0 (if (mem? (cadr p) (%load used (%car p))) 0 (begin (%store listed (cadr p) (%car p)) (%store used (%car p) (%cons (cadr p) (%load used (%car p)))))))) (%load (%load fx TGT) c))) cs)
            (if (%eq (fold (fn (c n) (fold (fn (p n) (if (crowded? fx (%car p) (%load used (%car p))) (%add n 1) n)) n (%load (%load fx TGT) c))) 0 cs) 0) 0
                (each (fn (c) (if (any? (fn (p) (bit? fx (%car p) CROWDED)) (%load (%load fx TGT) c)) (enq fx (enclosing fx c)) 0)) cs)))))
 (define (crowded? fx l ls)
