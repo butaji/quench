@@ -140,6 +140,7 @@
          (for-all (upto 30) (fn (n) (and (= (%car (%cdr (%cons 1 (%cons n (quote ()))))) n)
                                          (%null? (%cdr (%cons n (quote ())))) (%eq? (%kind (%cons n (quote ()))) (quote list))))))
     (law (quote alloc-length) (for-all (upto 40) (fn (n) (= (%len (%alloc n)) n))))
+    (law (quote grown-keeps-and-fills) (for-all (upto 12) (fn (n) (for-all (upto 20) (fn (m) (let ((b (%grown (arr n 7) m (quote x)))) (and (= (%len b) m) (for-all (upto m) (fn (i) (%eq? (%load b i) (if (< i n) 7 (quote x)))))))))))
     (law (quote array-sum-squares) (for-all (upto 30) (fn (k) (let ((n (+ k 1))) (= (* 6 (lq-sumsq n)) (* (- n 1) (* n (- (* 2 n) 1))))))))
     (law (quote quasi-splice)
          (for-all (upto 20) (fn (n) (lq-same `(1 ,@(upto n) ,n) (app (list 1) (app (upto n) (list n)))))))

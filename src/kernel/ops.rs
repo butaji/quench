@@ -17,6 +17,11 @@ fn put<const N: usize>(m: &Mem, a: &[W], v: [u8; N]) -> Result<W, String> {
     Ok(a[2])
 }
 
+fn made(m: &Mem, kind: u64, n: usize, at: impl Fn(usize) -> W) -> Result<W, Fault> {
+    let b = m.alloc(kind, n)?;
+    for i in 1..=n { mem::set(b, i, at(i)) } Ok(b)
+}
+
 pub const OPS: &[(&str, OpFn)] = &[
     ("%add", |m, a| m.mk_int(int(m, a[0])?.wrapping_add(int(m, a[1])?))),
     ("%sub", |m, a| m.mk_int(int(m, a[0])?.wrapping_sub(int(m, a[1])?))),
@@ -41,14 +46,15 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%i2f", |m, a| Ok(W::float(int(m, a[0])? as f64))),
     ("%f2i", |m, a| m.mk_int(flt(a[0])? as i64)),
     ("%alloc", |m, a| {
-        let n = usize::try_from(int(m, a[0])?).map_err(|_| "negative block size")?;
-        let b = m.alloc(K_BLOCK, n)?;
-        for i in 1..=n { mem::set(b, i, W::ZERO) } Ok(b)
+        made(m, K_BLOCK, usize::try_from(int(m, a[0])?).map_err(|_| "negative block size")?, |_| W::ZERO)
+    }),
+    ("%grown", |m, a| {
+        let k = mem::size_of(block(m, a[0])?);
+        made(m, K_BLOCK, usize::try_from(int(m, a[1])?).map_err(|_| "negative block size")?, |i| if i <= k { mem::get(a[0], i) } else { a[2] })
     }),
     ("%copy", |m, a| {
         let k = if m.is(a[0], K_STR) { K_STR } else { mem::kind_of(block(m, a[0])?) };
-        let n = mem::size_of(a[0]); let b = m.alloc(k, n)?;
-        for i in 1..=n { mem::set(b, i, mem::get(a[0], i)) } Ok(b)
+        made(m, k, mem::size_of(a[0]), |i| mem::get(a[0], i))
     }),
     ("%load", |m, a| Ok(mem::get(a[0], cell(m, a[0], a[1])?))),
     ("%store", |m, a| { m.put(a[0], cell(m, a[0], a[1])?, a[2]); Ok(a[2]) }),

@@ -90,7 +90,7 @@
   (let ((b (%load t T-ARRAY)) (cap (ta-cap t)))
     (cond ((%lt n cap) b)
           ((ta-sparse? b n (%add 1 (%shr n 6))) (ta-compact! t n))
-          (else (let ((nb (%alloc (%add 4 (%mul 2 cap))))) (begin (copy-words b nb 0 n) (%store t T-ARRAY nb) nb))))))
+          (else (let ((nb (%grown b (%add 4 (%mul 2 cap)) 0))) (begin (%store t T-ARRAY nb) nb))))))
 (define (ta-sparse? b n step) (%lt (%mul 2 (%mul step (ta-live b 0 n step 0))) n))
 (define (ta-live b i n step acc)
   (if (%le n i) acc (ta-live b (%add i step) n step (if (%null? (%load b i)) acc (%add acc 1)))))
