@@ -457,7 +457,7 @@ fn run_alone_after<B: FnOnce(&Mem, &[u64; HEAD / 8])>(before: B, image: Span, ar
     if low == libc::MAP_FAILED || unsafe { libc::mprotect(low, SEG_PAGE, libc::PROT_NONE) } != 0 { return Err(std::io::Error::last_os_error().to_string()) }
     super::sys::set_args(args);
     let mut call = Call(Some((before, image, say)), Err(String::new()));
-    unsafe { on_stack(low as u64 + bytes as u64, body, &mut call) };
+    unsafe { on_stack(low as u64 + bytes as u64, body, &mut call); libc::munmap(low, bytes) };
     call.1
 }
 
