@@ -73,7 +73,6 @@
 
 (define (need-fn f) (-> (JSValue) JSObject) (if (callable? f) f (throw-type (quote not-callable))))
 (define (need-obj r) (if (obj? r) r (throw-type (quote not-object))))
-(define (sort xs less) (lsort xs less))
 
 (define (obj? v) (-> (JSValue) Truth) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) O-WORDS) #f))
 (define (jsym? v) (if (%eq? (%kind v) (quote list)) (if (%eq? (%car v) (quote symbol)) #t (%eq? (%car v) (quote shared))) #f))
@@ -442,7 +441,7 @@
 (define (shape-keys s kind? acc)
   (if (%lt (%load s 2) 0) acc (shape-keys (%load s 4) kind? (if (kind? (%load s 1)) (%cons (%load s 1) acc) acc))))
 (define (entry-keys es front)
-  (let ((ints (sort (index-keys es) (fn (a b) (%lt a b)))) (named (fn (kind?) (map entry-key (sort (keep (fn (e) (kind? (%load e 0))) es) by-seq)))))
+  (let ((ints (lsort (index-keys es) (fn (a b) (%lt a b)))) (named (fn (kind?) (map entry-key (lsort (keep (fn (e) (kind? (%load e 0))) es) by-seq)))))
     (app ints (app front (app (named str?) (named jsym?))))))
 (define (index-keys es) (if (%null? es) (quote ()) (let ((k (entry-key (%car es)))) (if (int? k) (%cons k (index-keys (%cdr es))) (index-keys (%cdr es))))))
 (define (count-keys i n) (-> (int int) (seq JSKey)) (if (%lt i n) (%cons i (count-keys (%add i 1) n)) (quote ())))

@@ -179,9 +179,6 @@
   (case c ((94 36 92 46 42 43 63 40 41 91 93 123 125 124 47) 1) (else 0)))
 (define (rxe-punct? c)
   (case c ((44 45 61 60 62 35 38 33 37 58 59 64 126 39 96 34) 1) (else 0)))
-(define (rxe-space? c)
-  (cond ((%eq c 32) 1) ((%eq c 160) 1) ((%eq c 5760) 1) ((re-in? c 8192 8202) 1) ((re-in? c 8232 8233) 1)
-        ((%eq c 8239) 1) ((%eq c 8287) 1) ((%eq c 12288) 1) ((%eq c 65279) 1) (else 0)))
 (define (rxe-alnum? c) (if (re-in? c 48 57) 1 (if (re-in? c 65 90) 1 (re-in? c 97 122))))
 (define (rxe-escape c first)
   (cond ((if first (rxe-alnum? c) 0) (rxe-hex-text RXE-X c 2))
@@ -189,7 +186,7 @@
         ((%eq (rxe-syntax? c) 1) (rxe-pair RXE-BACKSLASH c))
         ((%eq (rxe-punct? c) 1) (rxe-hex-text RXE-X c 2))
         ((u16-surrogate? c) (rxe-hex-text RXE-U c 4))
-        ((%eq (rxe-space? c) 1) (if (%lt c RXE-BYTE-LIMIT) (rxe-hex-text RXE-X c 2) (rxe-hex-text RXE-U c 4)))
+        ((js-blank? c) (if (%lt c RXE-BYTE-LIMIT) (rxe-hex-text RXE-X c 2) (rxe-hex-text RXE-U c 4)))
         (else (quote ()))))
 (define (rxe-run s i acc)
   (if (%lt (%symbyte s i) 0) acc
