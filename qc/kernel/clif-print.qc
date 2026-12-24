@@ -158,12 +158,12 @@
 (define (call-printed cx f es) (-> (PCx Expr (seq Expr)) (or sym int))
   (let ((fv (atom-val cx f)) (as (map (fn (a) (atom-val cx a)) es)))
     (let ((d (direct-code cx f (len as))))
-      (if (if d (%eq (mark-of (counts-in cx RARE) d 0) 1) #f) (rare-call cx d as) (begin (at! cx (quote call)) (if (gc-point? cx (Apply f es)) (root-all! cx) 0)
+      (if (if d (if (%eq (mark-of (counts-in cx RARE) d 0) 1) (%le (len as) RARE-ARGS) #f) #f) (rare-call cx d as) (begin (at! cx (quote call)) (if (gc-point? cx (Apply f es)) (root-all! cx) 0)
              (if d (begin (want! cx d) (direct-call cx d fv as))
                  (app-call cx (fn-code cx fv (len as)) fv as)))))))
-; A function marked apart runs rarely: it is called through a helper that keeps every register, so the way past the call pays nothing for it.
+; A rare function is called through a helper that keeps every register and finds its arguments in the state: a value that stays in use is bound to no register by the call.
 (define (rare-call cx d as) (-> (PCx sym (seq (or sym int))) (or sym int))
-  (begin (at! cx (quote call)) (shared-emit! cx (%symcat (quote kq.rare.) d) RARE-CALL as) (gc-turn! cx) (state-word cx (S-RESULT))))
+  (begin (at! cx (quote call)) (map-i (fn (w i) (state-set! cx (%add (S-RARE-ARGS) i) w)) as 0) (shared-emit! cx (%symcat (quote kq.rare.) d) (%sub RARE-CALL (len as)) (quote ())) (gc-turn! cx) (state-word cx (S-RESULT))))
 (define (rare-body cx name ps) (-> (PCx sym (seq (or sym int))) (or sym int))
   (let ((d (%slice name 8 (%byte-len name)))) (begin (want! cx d) (direct-call cx d (static-closure cx d) ps))))
 (define (direct-call cx d fv as) (-> (PCx sym (or sym int) (seq (or sym int))) (or sym int))

@@ -3,7 +3,7 @@
 (define (facts-laws)
   (let ((ls (warmed-of "lua")) (js (warmed-of "js")))
     (let* ((rs (run-all (app (list (asked-job "lua" ls) (asked-job "js" js)) (app (step-jobs "lua" ls) (step-jobs "js" js)))))
-           (rounds (let ((gl (collector-of "lua")) (gj (collector-of "js"))) (map (fn (l) (printed-cost (%symcat (steps-file l) ".4") (if (%eq? (%car l) "lua") gl gj))) (step-keys)))))
+           (rounds (let ((gl (collector-of "lua")) (gj (collector-of "js"))) (map (fn (l) (printed-cost (%symcat (steps-file l) ".8") (if (%eq? (%car l) "lua") gl gj))) (step-keys)))))
       (app (list (asked-law "lua" (ran-nth rs 0)) (asked-law "js" (ran-nth rs 1))) (if (all? ran? rs) (pair-laws rounds) (list (Law (quote steps-run) (quote not-measured))))))))
 (define (facts-file kind lang) (cat (list (dir-of (qx)) "qx-facts-" kind "-" lang ".img")))
 (define (warmed-of lang) (-> (sym) (seq (seq int)))
