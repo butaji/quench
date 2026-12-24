@@ -2,7 +2,6 @@
 (define F16-MIN-QE -24)
 (define F16-MAX 65504.0)
 (define RNG-SHIFT 11)
-(define UINT32-BITS 32)
 
 (define (install-math r g)
   (let ((M (plain-object-in r)))
@@ -37,7 +36,7 @@
   (list (bi2 "atan2" 2 this-any arg-flt arg-flt (fn (t y x) (math-num (m-atan2 y x))))
         (bi2 "pow" 2 this-any arg-flt arg-flt (fn (t x y) (math-num (math-pow x y))))
         (known-row "imul" 2 KNOWN-MATH)
-        (bi1 "clz32" 1 this-any arg-uint32 (fn (t n) (- UINT32-BITS (int-bits n))))
+        (bi1 "clz32" 1 this-any arg-uint32 (fn (t n) (clz32 n)))
         (known-row "max" 2 KNOWN-MATH)
         (known-row "min" 2 KNOWN-MATH)
         (br1 "hypot" 2 this-any (fn (t xs) (math-num (math-hypot (arg-rest-flt xs)))))
@@ -63,14 +62,10 @@
 (define (math-best-int step better m xs) (-> ((-> (float float) float) (-> (int int) Truth) int (seq JSValue)) (or int float))
   (if (%null? xs) m
       (let ((x (%car xs))) (if (int? x) (math-best-int step better (if (better x m) x m) (%cdr xs)) (math-num (fold-left step (%i2f m) (arg-rest-flt xs)))))))
-(define (math-max-step acc x)
-  (cond ((fnan? acc) acc) ((fnan? x) x) ((%flt acc x) x) ((%flt x acc) acc) ((neg-zero? acc) x) (else acc)))
-(define (math-min-step acc x)
-  (cond ((fnan? acc) acc) ((fnan? x) x) ((%flt x acc) x) ((%flt acc x) acc) ((neg-zero? x) x) (else acc)))
 (define (math-hypot xs)
   (cond ((any? finf? xs) POSINF)
         ((any? fnan? xs) NOTNUM)
-        (else (let ((m (fold-left math-max-step 0.0 (map fabs xs))))
+        (else (let ((m (fold-left fmax 0.0 (map fabs xs))))
                 (if (%feq m 0.0) 0.0 (%fmul m (%fsqrt (fold (fn (x acc) (let ((q (%fdiv x m))) (%fadd acc (%fmul q q)))) 0.0 xs))))))))
 
 (define (math-f16round x)
