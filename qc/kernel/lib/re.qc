@@ -266,7 +266,7 @@
   (let ((c (%symbyte s i)))
     (if (%lt c 0) i
         (case (%load t c)
-          ((0) (re-reach t hs s (%add i (if u (re-cp-width c) 1)) u))
+          ((0) (re-reach t hs s (if (if (%lt c 128) #t (not u)) (%add i 1) (%add i (re-cp-width c))) u))
           ((1) i)
           (else (begin (re-mark t c hs) (re-reach t hs s i u)))))))
 (define (re-scan step size end r m s i0 anchored last u starts)
