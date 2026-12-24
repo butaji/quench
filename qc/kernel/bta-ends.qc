@@ -43,7 +43,7 @@
         ((%eq (%load (%load (%load fx COLS) RVIS) (%car todo)) (%load (%load fx NUMS) RWALK)) (reached-from fx (%cdr todo) us acc))
         (else (let ((x (%car todo))) (begin (int-at! fx RVIS x (%load (%load fx NUMS) RWALK)) (reached-from fx (rev-onto (%load us x) (%cdr todo)) us (%cons x acc)))))))
 (define (ann-lam fx l ps body fvs) (ann-fn fx l ps body (captured-by fx fvs)))
-(define (ann-fn fx l ps body held) (lams! fx (%cons (list l ps (ann fx body) held (map (fn (p) (ann-param fx p)) ps) (extern-name fx l) (whole-mark fx l) (line-place fx ps 1) (if (%null? held) (known-result? fx (%load (%load (%load fx AVS) A1) l)) 0)) (%load fx LT))))
+(define (ann-fn fx l ps body held) (lams! fx (%cons (list l ps (ann fx body) held (map (fn (p) (ann-param fx p)) ps) (plan-lift fx l) (whole-mark fx l) (line-place fx ps 1) (if (%null? held) (known-result? fx (%load (%load (%load fx AVS) A1) l)) 0)) (%load fx LT))))
 (define (lams-in t acc)
   (cond ((not (pair? t)) acc)
         ((%eq? (%car t) (quote k)) acc)
