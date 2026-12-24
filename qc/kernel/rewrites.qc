@@ -1,6 +1,6 @@
 (define (cheaper-of now was) (if (%eq? now was) was (if (cheaper? was now) now (if (%lt (ops-left now 0) (ops-left was 0)) (if (cheaper? now was) was now) was))))
-(define (rested t) (%car (spec-owned unwatched (quote ()) (fn (st) (let ((free (names-free t))) (folded st free (at-rest st (once-named st t))))))))
-(define (at-rest st t) (let ((u (fold (fn (row t) (cheaper-of ((%cdr row) st t) t)) t (REWRITES)))) (if (%eq? u t) t (at-rest st u))))
+(define (rewritten t) (%car (spec-owned unwatched (quote ()) (fn (st) (let ((free (names-free t))) (folded st free (rewrite-rest st (once-named st t))))))))
+(define (rewrite-rest st t) (let ((u (fold (fn (row t) (cheaper-of ((%cdr row) st t) t)) t (REWRITES)))) (if (%eq? u t) t (rewrite-rest st u))))
 (define (rewrites-left t)
   (map (fn (row) (let ((u ((%cdr row) (spec-context unwatched (quote ())) t))) (list (%car row) (ops-left t 0) (ops-left u 0)))) (REWRITES)))
 (define (REWRITES)

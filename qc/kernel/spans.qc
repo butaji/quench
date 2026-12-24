@@ -33,7 +33,6 @@
 (define (sn-given-to s f ps as)
   (let ((s2 (sn-reached s f)))
     (let ((s3 (fold2 (fn (p a acc) (sn-met acc p a)) s2 ps as))) (if (fold2 (fn (p a new) (if new #t (sn-news? s2 p a))) #f ps as) (sn-later s3 f) s3))))
-(define (fold2 g acc xs ys) (if (if (pair? xs) (pair? ys) #f) (fold2 g (g (%car xs) (%car ys) acc) (%cdr xs) (%cdr ys)) acc))
 (define (sn-params s f) (let ((e (names-get (sn-defs s) f))) (if (pair? e) (cadr (%cdr e)) (quote ()))))
 (define (sn-escaped s f) (let ((ps (sn-params s f))) (sn-given s f ps (map (fn (p) ANY-FACTS) ps))))
 (define (sn-asked s f) (sn-state (sn-facts s) (sn-old s) (sn-defs s) (names-put (sn-asks s) f (%cons (sn-by s) (names-or (sn-asks s) f (quote ())))) (sn-by s) (sn-live s) (sn-todo s)))
