@@ -462,3 +462,10 @@ const Rh_m = (s: string): string[] => { const out: string[] = s.match(/[a-z]+/g)
 const Rh_c = (n: number): number => { const even = (k: number): boolean => k === 0 || odd(k - 1); const odd = (k: number): boolean => k !== 0 && even(k - 1); return even(n) ? 1 : 0; };
 const Rh_p: { a?: Record<string, number> } = { a: { k: 1 } }; const Rh_k = Object.entries(Rh_p.a ?? {}).map(([k, v]) => `${k}${[v, 1].reduce((a, b) => a + b, 0)}`);
 sure([Rh_s(() => null).parse("a").ok, new Rh_Q().go({ where: "a" }), Rh_l?.body === Rh_b ? Rh_l.body : "", Rh_e.length, Rh_u[0], Rh_w.join("-"), Rh_m("ab 1").join("-"), Rh_c(4), Rh_k.join()].join(" ") === "true where a x 0 44 2-4-6 ab-1 1 k2", "callbacks with a body, typed arrays, matches, arrows that call later ones");
+interface Ri_P { name: string; tags: string[]; at?: { x: number } | null }
+const Ri_ps: Ri_P[] = [{ name: "a", tags: ["t"], at: { x: 2 } }, { name: "b", tags: [], at: null }], Ri_ns = [3, 4];
+const Ri_miss = (go: () => unknown): string => { try { go(); return "went on"; } catch (e) { return e instanceof TypeError ? "threw" : "other"; } };
+const Ri_sum = (ns: number[]): number => { let t = 0; for (let i = 0; i < ns.length; i++) t += ns[i] * 2; return t; };
+const [Ri_first, , Ri_third] = Ri_ps; const { name: Ri_name } = Ri_ps[1]; Ri_ps[1].name += "!"; const Ri_fs = [(n: number) => n + 1];
+sure([Ri_ps[0].name, Ri_ps[0].tags[0].length, Ri_ps[0].at!.x, Ri_first.name, Ri_name, Ri_ps[1].name, Ri_sum(Ri_ns), Ri_ns[0] < Ri_ns[1], "n" + Ri_ns[0], Ri_fs[0](1), Number.isNaN(Ri_ns[9] + 1), Ri_miss(() => Ri_ps[7].name), Ri_miss(() => Ri_ps[1].at!.x), Ri_miss(() => Ri_third.name), Ri_miss(() => Ri_fs[3](1)), Ri_miss(() => { const { name } = Ri_ps[8]; return name; })].join(" ")
+  === "a 1 2 a b b! 14 true n3 2 true threw threw threw threw threw", "a read that may miss is used where a miss throws, and in arithmetic");

@@ -41,7 +41,7 @@
            (let ((ts (keep (fn (x) (not (nullish? x))) (parts (env-g env) t))))
              (if (pair? ts) (all? (fn (x) (match (if (quiet-library? x) x (st-open (env-g env) x)) ((SObj ms _) (let ((m (nm-or-nil ms (shown-name env x (key-text key))))) (if (%null? m) #t (< (mem-hold m) most)))) (else #f))) ts) #f)))))
     (else #f)))
-(define (nullish? t) (-> (ST) truth) (match t ((SPrim n) (case n ((undefined null short) #t) (else #f))) (else #f)))
+(define (nullish? t) (-> (ST) truth) (match t ((SPrim n) (case (plain-word n) ((undefined null short) #t) (else #f))) (else #f)))
 (define (some-at env e) (-> (SEnv Expr) SEnv) (narrow-at (narrow-at env e (IsOne ST-UNDEF) #f) e (IsOne ST-NULL) #f))
 (define (chain-some env e) (-> (SEnv Expr) SEnv)
   (match e

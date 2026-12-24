@@ -20,7 +20,7 @@ function basics(n: number, s: string, u: unknown): void {
 function untyped(x: any): void {} // refused
 function claims(u: unknown, s: string | undefined): void {
   const a = u as string; // refused
-  const b = s!; // refused
+  const b: string = s!; // refused
 }
 function mutableArrays(dogs: Dog[]): void {
   const animals: Animal[] = dogs; // refused
@@ -692,3 +692,20 @@ class Rh_Q { q: { where?: string } = {}; clear(): string { this.q.where = undefi
 const Rh_l: { body: string } | undefined = [{ body: "x" }].at(-1); const Rh_b = undefined as string | undefined; if (Rh_l?.body === Rh_b) console.log(Rh_l.body); // refused
 export const Rh_c = (): number => { const a = (): string => b(); const b = (): number => 1; return a().length; }; // refused
 export const Rh_t: { parse(v: unknown): { ok: true; value: string } } = { parse: (v) => { return { ok: true, value: v }; } }; // refused
+const Ri_n = [1, 2], Ri_b = [1n], Ri_s = ["a"], Ri_o: { v?: { n: number } } = {};
+export const Ri_1: number = Ri_n[5]; // refused
+export const Ri_2: string = Ri_s[5] + Ri_s[6]; // refused
+export const Ri_3: bigint = Ri_b[5] + Ri_b[6]; // refused
+export const Ri_4: bigint = -Ri_b[5]; // refused
+export const Ri_5: { n: number } = Ri_o.v!; // refused
+Ri_o.v.n; // refused
+export const Ri_6: number[] = [Ri_n[5]]; // refused
+Ri_n.push(Ri_n[5]); // refused
+export const Ri_7 = { ...Ri_s[5] }; // refused
+export const Ri_8 = (m: Map<string, number>): number => m.get("a")!; // refused
+export const Ri_9 = (r: Record<string, { n: number }>): number => r["a"]?.n; // refused
+export const Ri_10 = (x: { v?: { n: number } } | null): { n: number } => x!.v; // refused
+export const Ri_11: string = (undefined as string | undefined) as string; // refused
+{ const r = Ri_s[5]; const t: string = r; console.log(t); } // refused
+{ const [r] = Ri_s; const t: string = r; console.log(t); } // refused
+export const Ri_12 = (s: (string | undefined)[]): number => s[0].length; // refused
