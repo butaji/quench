@@ -60,7 +60,7 @@
       (reply-all xs sc)))
 (define (reply-all xs sc) (-> ((seq Expr) Scope) Reply) (let ((vs (cx-list xs sc cxm))) (fn (env) (results (vs env)))))
 (define (reply-call callee args line sc) (-> (Expr (seq Expr) int Scope) Reply)
-  (if (listed? args sc) (reply-listed callee args line sc)
+  (if (list-for? callee args sc) (reply-listed callee args line sc)
       (let ((kn (known-callee callee sc))) (if (%lt kn 0) (reply-any callee args line sc) (reply-known kn callee args line sc)))))
 (define (tail-start line sc) (-> (int Scope) Callers) (list1 (%cons (pos-at line sc) TAIL-NAME)))
 (define (reply-known kn callee args line sc) (-> (int Expr (seq Expr) int Scope) Reply)
