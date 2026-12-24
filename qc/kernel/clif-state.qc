@@ -11,6 +11,7 @@
 (define (rn! cx x v) (tell! cx (RnPut x v)))
 (define (env! cx x v) (tell! cx (EnvPut x v)))
 (define (tiny! cx x v) (tell! cx (TinyPut x v)))
+(define (made! cx x v) (tell! cx (MadePut x v)))
 (define (group! cx x v) (tell! cx (GroupPut x v)))
 (define (global! cx x v) (tell! cx (GlobalPut x v)))
 (define (fn-is! cx x v) (tell! cx (FnPut x v)))
