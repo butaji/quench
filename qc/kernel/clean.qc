@@ -512,7 +512,7 @@
         (if (pair? f) (case (%car t) ((%car) (%car (%cdr f))) ((%cdr) (%cdr (%cdr f))) ((%null?) 0) (else (list (quote quote) (quote list)))) t)) t))
 (define NB-ROOM 64)
 (define (short-names t)
-  (let* ((bs (unit-binds t (quote ()))) (outer (nb-outer t (quote ()))) (all (nb-binders t 0)) (size (nb-size 16 (%add (%mul 16 (len bs)) (%shr all 3))))
+  (let* ((bs (unit-binds t (quote ()))) (outer (nb-outer t (quote ()))) (all (nb-binders t 0)) (size (nb-size 16 (%add (%mul 12 (len bs)) (%shr all 3))))
          (k (nb-rooms (%add (len outer) (nb-binders (nb-main t) (fold (fn (b n) (nb-binders (cadr b) n)) 0 outer)))))
          (known (fold (fn (b m) (names-put m (%car b) (cadr b))) (quote ()) outer))
          (s (fold (fn (b s) (nb-place known size b s)) (list (lasting-names bs) (quote ()) (nb-take (quote ()) 0 k)) (rev bs)))
