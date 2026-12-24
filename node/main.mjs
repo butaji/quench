@@ -172,6 +172,8 @@ fs: `
       try { await undefined; await runModule(url); } catch (err) { if (hasUncaughtExceptionCaptureCallback()) process._fatalException(err); else triggerUncaughtException(err, true); }
     })();
   }; }`,
+// This one export would load the worker module, which keeps for good whether this is the main thread.
+util: "\nObjectDefineProperty(module.exports, 'setTraceSigInt', { __proto__: null, value: function setTraceSigInt(on) { require('internal/util/trace_sigint').setTraceSigInt(on); }, enumerable: true, writable: true, configurable: true });",
 https: "\ninternalBinding('util').framed(module.exports);",
 // The engine reads TypeScript itself, by the file's name, and keeps what its types say: Node's stripper would take 3 MB of WebAssembly to throw that away. A source map still comes from it.
 'internal/modules/typescript': `
@@ -194,6 +196,7 @@ for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'readlin
 const needs = {};
 if (!dev) for (const id of N.ids) if (!(id in compiled) && !/^internal\/deps\/(amaro|acorn|v8)\//.test(id)) { needs[id] = [...text[id].matchAll(/^\S.*require\('([\w/.-]+)'\)/gm)].map((m) => m[1]); compile(id); }
 if (!dev) for (const m of FIXED) H.module('node:' + m);
+if (process.moduleLoadList.includes('NativeModule internal/worker')) throw new Error('The image holds which thread it is.');
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
 const options = (args, o = N.options, wrong) => {
