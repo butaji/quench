@@ -14,6 +14,6 @@
  (js-joiner js-parser qc/kernel/syntax/js-join.qc)
  (types js-parser qc/types/type.qc qc/types/expr.qc qc/types/check.qc)
  (js-lib qc/kernel/frame.qc qc/kernel/lib/u16-text.qc qc/kernel/lib/ucd-pack.qc qc/kernel/lib/sbig.qc qc/kernel/lib/tz.qc qc/kernel/lib/tz-zone.qc qc/kernel/lib/ucd.qc qc/kernel/lib/cldr.qc qc/kernel/lib/rx-tree.qc qc/kernel/lib/uni-index.qc qc/kernel/lib/re-vset.qc)
- (js js-lib qc/kernel/js.qc qc/kernel/js-realm.qc)
+ (js js-lib qc/kernel/js.qc qc/kernel/js-realm.qc qc/kernel/learned.qc)
  (jones qc/qx/text.qc qc/qx/work.qc qc/qx/jones.qc)
  (check qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/pack.qc qc/kernel/lib/names.qc qc/kernel/ops.qc qc/qx/text.qc qc/qx/work.qc))
