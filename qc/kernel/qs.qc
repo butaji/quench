@@ -39,7 +39,7 @@
 (define (fresh cx base) (fresh-as cx base (name-at cx FMARK)))
 (define (anf-temp cx base) (fresh-as cx base (quote %q)))
 (define (fresh-as cx base m) (begin (num! cx NCTR (%add (num-at cx NCTR) 1)) (%symcat base (%symcat m (%sys-text (num-at cx NCTR))))))
-(define (dec k) (%symbytes (digit-codes k (quote ()))))
+(define (dec k) (%sys-text k))
 (define (top-name cx x) (-> (PCx sym) sym)
   (let ((b (base-name x)) (e (tab-get (counts-in cx TOPS) (base-name x))))
     (let ((k (if e (%add (%cdr e) 1) 1)))

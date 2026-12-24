@@ -105,9 +105,23 @@
   (let* ((n (%add 64 (%shr (atoms-in world (atoms-in term 0)) 2)))
          (cx (printer-context st tab (quote kq.main) (case world ((open typed) 1) (else 0)) (if (pair? world) 2 (if (%eq? world (quote typed)) 1 0)) code n)))
     (ended (reset (Done (lower-work cx world term (map nm ranks) n))))))
+;; An operation's row says which of its operands are numbers: its body reads them as such once, and what the body calls knows it.
+(define (typed-bodies t) (-> (Expr) Expr)
+  (match t
+    ((Let bs b) (Let (map (fn (d) (let ((x (bind-name d))) (if (starts-os? x) (Bind x (typed-body (operand-kinds x) (bind-value d))) d))) bs) (typed-bodies b)))
+    (else t)))
+(define (starts-os? x) (-> (sym) truth) (if (%lt 3 (%byte-len x)) (%eq? (%slice x 0 3) "os.") #f))
+(define (operand-kinds x) (-> (sym) (seq data)) (all-kids (kid (op-row (%symcat "%" (%slice x 3 (%byte-len x)))) 2)))
+(define (typed-body ks e) (-> ((seq data) Expr) Expr)
+  (match e ((Fun ps b) (if (mem? (quote int) ks) (Fun (map2-short (fn (p k) (if (%eq? k (quote int)) (as-given p) p)) ps ks) (read-ints ps ks b)) e)) (else e)))
+(define (map2-short f ps ks) (-> ((-> (sym data) sym) (seq sym) (seq data)) (seq sym)) (if (%null? ps) ps (if (%null? ks) ps (%cons (f (%car ps) (%car ks)) (map2-short f (%cdr ps) (%cdr ks))))))
+(define (as-given p) (-> (sym) sym) (%symcat p "%g"))
+(define (read-ints ps ks b) (-> ((seq sym) (seq data) Expr) Expr)
+  (if (if (%null? ps) #t (%null? ks)) b
+      (let ((rest (read-ints (%cdr ps) (%cdr ks) b))) (if (%eq? (%car ks) (quote int)) (Let (list (Bind (%car ps) (Op (quote %or) (list (Name (as-given (%car ps))) (Lit (Number 0)))))) rest) rest))))
 (define (lower-work cx world term ranks n) (-> (PCx data data (seq sym) int) data)
   (let ((imports (begin (global-slot! cx (quote ())) (global-slot! cx (quote ())) (each (fn (x) (count! cx TOPS x 1)) (quote (main kq.apply1 kq.main))) (group-open! cx (name-at cx INIT-NAME)) (if (pair? world) world (quote ())))))
-    (let ((t (begin (map (fn (i) (import! cx i)) imports) (let ((u (rename cx (expr-of term printer-op?)))) (begin (map (fn (i) (rn-pop! cx (name-in-term (kid i 0)))) imports) (prep cx (prune-top u n (if (%eq (num-at cx OPEN) 0) (quote ()) (os-names u))) (rows-of u)))))))
+    (let ((t (begin (map (fn (i) (import! cx i)) imports) (let ((u (typed-bodies (rename cx (expr-of term printer-op?))))) (begin (map (fn (i) (rn-pop! cx (name-in-term (kid i 0)))) imports) (prep cx (prune-top u n (if (%eq (num-at cx OPEN) 0) (quote ()) (os-names u))) (rows-of u)))))))
       (let ((open (if (num-at cx OPEN) (open-fns cx term t) (marked (quote ())))))
       (begin (print-init! cx t open) (fobjs-in-order! cx)
         (let ((host (apply1 cx)) (start (fn () (list (quote func) (quote main) SIG-ENTRY

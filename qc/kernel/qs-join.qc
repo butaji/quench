@@ -40,7 +40,7 @@
   (if (if (pair? bs) (%null? (%cdr bs)) #f) (match (bind-value (%car bs)) ((Fun ps b) (if (join-name? (bind-name (%car bs))) (Join (bind-name (%car bs)) ps b) (NoJoin))) (else (NoJoin))) (NoJoin)))
 (define (join-next x) (-> (sym) sym) (%symcat x (quote %x)))
 (define (join-flags cx ps b) (-> (PCx (seq sym) Expr) (seq int))
-  (let* ((fs (param-facts cx ps)) (ints (used-by (PREFIX-OPS) b (params-with int-fact? ps fs))))
+  (let* ((fs (param-facts cx ps)) (ints (used-by (INT-OPS) b (params-with int-fact? ps fs))))
     (map2 (fn (p f) (cond ((%eq f FLOAT) RAW-FLOAT) ((mem? p ints) RAW-INT) (else 0))) ps fs)))
 (define (join! cx x ps b rest inner go) (-> (PCx sym (seq sym) Expr Expr bool (-> (Expr) int)) int)
   (let ((at (num-at cx CALL-TURN)) (fl (join-flags cx ps b)) (label (label! cx (quote join))) (cps (map (fn (p) (canon-name cx p)) ps)))

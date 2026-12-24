@@ -11,7 +11,7 @@
 (define (run-onto s a b back) (if (%lt a b) (%cons (text-in s a b) back) back))
 (define (text-built back) (-> ((seq (or int sym))) sym)
   (if (pair? back) (if (%null? (%cdr back)) (if (sym? (%car back)) (%car back) (%symbytes back)) (%symbytes (rev-onto back (quote ())))) (%symbytes back)))
-(define (int-text n) (if (%lt n 0) (%symcat (tk1 45) (int-text (%sub 0 n))) (%symbytes (digit-codes n (quote ())))))
+(define (int-text n) (%sys-text n))
 (define (cat xs) (if (%null? xs) (%symbytes (quote ())) (%symcat (%car xs) (cat (%cdr xs)))))
 (define (fail msg) (shift k (%cons (quote error) msg)))
 (define (parse-run thunk) (reset (thunk)))

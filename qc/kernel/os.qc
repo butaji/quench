@@ -299,12 +299,14 @@
 (os-all-digits (fn (s i b xs n) (if (%lt i b) (let ((c (%symbyte s i))) (if (%eq c 46) (os-all-digits s (%add i 1) b xs n) (os-all-digits s (%add i 1) b (os-large-by xs 10 (%sub c 48)) (%add n 1)))) (%cons xs n))))
 ;; Data as text. A text goes as it is, or, to be read back (READ 1), in quotes where its bytes would read as something else.
 ;; What is written so far is (PARTS . SEEN): the parts from the last one on, and the blocks written, as a tree by their address.
-(os.sys-text (fn (x) (if (%eq? (%kind x) (quote sym)) (os-real x) (os-said (os-say x 0 (%cons (quote ()) (quote ())))))))
+(os.sys-text (fn (x) (if (%eq? (%kind x) (quote sym)) (os-real x) (if (%eq? (%kind x) (quote int)) (os-int-text x) (os-said (os-say x 0 (%cons (quote ()) (quote ()))))))))
 (os.sys-show (fn (x) (os-said (os-say x 1 (%cons (quote ()) (quote ()))))))
 (os-said (fn (w) (os.symbytes (os-labels (os-turned (%car w) (quote ())) (if (%null? (%cdr w)) (quote ()) (os-again (%car w) (quote ()))) (quote ()) 0 (quote ())))))
 (os-and (fn (part w) (%cons (%cons part (%car w)) (%cdr w))))
 (os-turned (fn (xs got) (if (%null? xs) got (os-turned (%cdr xs) (%cons (%car xs) got)))))
-(os-int-text (fn (n) (os.symbytes (if (%lt n 0) (%cons 45 (os-int-codes n (quote ()))) (os-int-codes n (quote ()))))))
+(os-int-text (fn (n0) (let ((n (%or n0 0)) (k (os-int-len n 1)) (t (os.bytes-new (if (%lt n 0) (%add k 1) k))) (s (if (%lt n 0) (%byte-set t 0 45) 0)) (d (os-int-end t (%sub (%byte-len t) 1) n))) t)))
+(os-int-len (fn (n k) (if (if (%lt n 10) (%lt -10 n) 0) k (if (if (%lt n 100) (%lt -100 n) 0) (%add k 1) (os-int-len (%div n 100) (%add k 2))))))
+(os-int-end (fn (t at n) (let ((q (%div n 10)) (d (%sub n (%mul q 10))) (b (%byte-set t at (%add 48 (if (%lt d 0) (%sub 0 d) d))))) (if (%eq q 0) t (os-int-end t (%sub at 1) q)))))
 (os-int-codes (fn (n got) (let ((q (%div n 10)) (d (%sub n (%mul q 10))) (more (%cons (%add 48 (if (%lt d 0) (%sub 0 d) d)) got))) (if (%eq q 0) more (os-int-codes q more)))))
 (os-say
  (fn (x read w)
