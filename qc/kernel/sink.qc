@@ -150,7 +150,7 @@
   (if (%eq (occ (%car b) t) 0) t
       (subst `(let ,(list1 b) ,(stored-again st ws t)) (list1 (%cons (%car b) (fresh-like st (quote v) (%car b)))))))
 (define (stored-again st ws t) (if (%null? ws) t `(let ((,(fresh st (quote v)) ,(%car ws))) ,(stored-again st (%cdr ws) t))))
-(define (cons-atoms? e) (if (pair? e) (if (%eq? (%car e) (quote %cons)) (all-atoms? (%cdr e)) #f) #f))
+(define (cons-atoms? e) (if (pair? e) (if (%eq? (%car e) (quote %cons)) (all? (fn (x) (if (atom? x) #t (cons-atoms? x))) (rd-args e)) #f) #f))
 (define (sunk-conses t) (sunk (quote ()) t))
 (define (sunk ws t)
   (if (pair? t)
@@ -170,7 +170,7 @@
 (define (sunk-past ws b body)
   (let* ((e (cadr b)) (now (used-of ws e)) (later (but-for ws now)))
     (if (if (cons-atoms? e) #t (to-float? e)) (bound-first now (sunk (%cons b later) body))
-        (let* ((again (if (branch-or-let? e) (used-of now body) now)) (inside (but-for now again)))
+        (let* ((again (if (if (branch-or-let? e) #t (pair? (sinking now e))) (used-of now body) now)) (inside (but-for now again)))
           (bound-first again `(let ((,(%car b) ,(sunk inside e))) ,(sunk later body)))))))
 (define (to-float? e) (if (if-term? e) (let ((a (caddr e))) (if (pair? a) (if (%eq? (%car a) (quote %i2f)) (equal? (%cdr a) (list1 (cadddr e))) #f) #f)) #f))
 (define (asks-other? e c) (if (if-term? e) (not (equal? (cadr e) c)) #f))

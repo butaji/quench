@@ -32,7 +32,7 @@
         ((kl-calm? t) (kl-ended-all st kn (%cdr t))) (else (kl-pairs kn))))
 (define (kl-ended-all st kn ts) (fold (fn (x k) (kl-ended st k x)) kn ts))
 (define (kl-calm? t) (if (not (pair? t)) #t (kl-calm-op? t)))
-(define (kl-calm-op? t) (if (if (pure-op? t) #t (reads-slot? (%car t))) #t (case (%car t) ((%alloc %car %cdr same?) #t) (else #f))))
+(define (kl-calm-op? t) (if (case (%car t) ((%alloc %car %cdr same?) #t) (else (reads-slot? (%car t)))) #t (pure-op? t)))
 (define (kl-stored x e) (let ((v (arg (rd-args e) 2))) (if (atom? v) v x)))
 (define (kl-after st kn x e)
   (let ((k (kl-read st e)))
