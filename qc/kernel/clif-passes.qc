@@ -120,7 +120,7 @@
 (define (uses? x t) (cond ((sym? t) (%eq? t x)) ((head? t (quote quote)) 0) ((pair? t) (if (uses? x (%car t)) 1 (uses? x (%cdr t)))) (else 0)))
 (define (canon-name cx x)
   (let ((k (num-at cx CK)))
-    (begin (num! cx CK (%add (num-at cx CK) 1)) (%symcat (stated-name x) (%symcat (quote %c) (num->sym k))))))
+    (begin (num! cx CK (%add (num-at cx CK) 1)) (%symcat (stated-name x) (%symcat (quote %c) (dec k))))))
 (define (gsub cx e glob) (-> (PCx Expr int) Expr)
   (match e
     ((Name x) (Name (let ((st (rn-stack cx x))) (if (%null? st) x (%car st)))))
