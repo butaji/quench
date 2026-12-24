@@ -16,7 +16,7 @@
 (define (spec-steps ann svals)
   (let* ((kinds (ann-kinds ann)) (st (spec-context unwatched kinds)) (r (spec-drained st ann svals 0)))
     (step-made st kinds (hm-names (names-free (whole-term r))) (whole-opened st (%car r) (%cdr r)))))
-(define (told-state st n consts) (begin (ask! st (list (quote from) n)) (each (fn (c) (ask! st (list (quote const) (%car c) (cadr c)))) consts) st))
+(define (told-state st n consts) (fills st) (begin (ask! st (list (quote from) n)) (each (fn (c) (ask! st (list (quote const) (%car c) (cadr c)))) consts) st))
 (define (group-step g)
   (let* ((st (told-state (spec-context unwatched (%car g)) (cadr g) (caddr g))) (made (group-typed st (cadddr g) 32)))
     (list (fns-consts st made) made)))

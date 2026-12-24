@@ -17,4 +17,4 @@
 (define (wr-joined now r)
   (let* ((e (%cdr r)) (n (fold (fn (f n) (%or n (wrote-by now f))) (%car e) (%cdr e)))) (if (%eq n (%car e)) r (%cons (%car r) (%cons n (%cdr e))))))
 (define (wrote-by now f) (if (sym? f) (let ((n (names-or now f SLOTS-ANY))) (if (%eq? (%kind n) (quote int)) n SLOTS-ANY)) SLOTS-ANY))
-(define (writes-noted st t) (begin (ask! st (list (quote wrote) (writes-of st t))) t))
+(define (writes-noted st t) (fills st) (begin (ask! st (list (quote wrote) (writes-of st t))) t))
