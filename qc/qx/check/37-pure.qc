@@ -412,7 +412,9 @@
     (quote ((missing-residual-argument "(let ((g (fn (x) 42))) (g))" (mix-error residual-arity))
             (extra-residual-argument "(let ((g (fn (x) 42))) (g 2 3))" (mix-error residual-arity))
             (exact-residual-argument "(let ((g (fn (x) 42))) (g 2))" 42)
-            (refine-call-chain "(let ((a (fn (x) (c x))) (b (fn (x) (d x))) (c (fn (x) (e x))) (d (fn (x) (f x))) (e (fn (x) (%add x 1))) (f (fn (x) (%sub x 1)))) (if p (a x) (b x)))"
+            (refine-recursive-units "(let ((a (fn (xa) (b (%sub xa 1)))) (b (fn (xb) (if xb (a xb) 17))) (c (fn (xc) (c (%add xc 1)))) (d (fn (xd) (a xd)))) (if y (d x) (c x)))"
+                     (let ((a (fn (xa) (if (%sub xa 1) (a (%sub xa 1)) 0))) (c (fn () (c)))) (if y (let ((v%1 (a x))) 17) (c))))
+            (refine-call-chain "(let ((a (fn (xa) (c xa))) (b (fn (xb) (d xb))) (c (fn (xc) (e xc))) (d (fn (xd) (f xd))) (e (fn (xe) (%add xe 1))) (f (fn (xf) (%sub xf 1)))) (if p (a x) (b x)))"
                      (if p (%add x 1) (%sub x 1)))
             (share-head "(let () (%cons (%car p) (%car p)))"
                      (let ((v%1 (%car p))) (%cons v%1 v%1)))
