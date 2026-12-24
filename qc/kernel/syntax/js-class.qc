@@ -46,7 +46,7 @@
   (if (tk? t (quote <private>)) (nx t) (%cdr (ident-name t))))
 (define (class-member cx t count) (-> (int Token int) (pair Made Token))
   (let* ((dec (tk? t (quote @))) (u0 (if dec (decorators cx t) t)) (u (ts-past-mods u0)))
-    (if (if (ts-ambient-member? u0) 1 (ts-index? u)) (ts-no-member cx (ts-unbodied u0))
+    (if (if (ts-ambient-member? u0) 1 (ts-index? u)) (let ((r (ts-no-member cx (ts-unbodied u0)))) (if (typed? t) (%cons (ts-marked-all (ts-mods u0) (%car r)) (%cdr r)) r))
         (let ((r (if (cls-modifier? u (quote static))
                      (class-static cx (tstart t) dec (nx u) count)
                      (class-member-rest cx u (tstart t) 0 count))))

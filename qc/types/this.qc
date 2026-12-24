@@ -27,7 +27,7 @@
 (define (class-checked env c self up own) (-> (SEnv SClass ST MemTree MemTree) Outcome)
   (match c
     ((SClass _ _ _ ms _ _ says)
-     (let ((in (more-vars env (hidden-binds own up))) (above (SObj (mems-held (fn (h) (%eq h (METHOD))) up) (quote ()))))
+     (let ((in (more-vars env (hidden-binds own up))) (above (SObj (runs-above env c (mems-held (fn (h) (%eq h (METHOD))) up)) (quote ()))))
        (begin
          (open-mems env self)
          (once-each env (own-names (class-type env c)) (quote ()))
@@ -35,6 +35,8 @@
          (each (fn (t) (begin (st-must env self (st-ty env t)) 0)) says)
          (flow-of env 1 (%cons (st-tried (fn () (begin (made-checked in c own (mems-held (fn (h) (< h (METHOD))) up)) 0)))
                                (map (fn (m) (st-tried (fn () (member-checked in c m self above)))) ms))))))))
+(define (runs-above env c ms) (-> (SEnv SClass MemTree) MemTree)
+  (match c ((SClass _ super _ _ _ _ _) (if (%null? super) ms (let* ((h (class-home env (super-name env super))) (out (nm-set-of (unmade h (class-at h (super-name env super)))))) (mems-of (keep (fn (m) (not (nm-has? out (js-name (mem-name m))))) (mems-in ms))))))))
 (define (st-tried go) (-> ((-> () int)) Outcome) (reset (begin (go) (GotBinds (quote ())))))
 (define (hidden-binds own up) (-> (MemTree MemTree) (seq SBind))
   (concat-map (fn (m) (let* ((h (mem-name m)) (n (js-name h))) (if (if (%eq? h n) (has-at? "#" h 0) #t) (list (SBind (hidden-key (if (has-at? "#" h 0) (%slice h 0 (byte-at h 64 0)) n)) (SLit (quote string) h) 0)) (quote ()))))
@@ -100,7 +102,8 @@
 (define (props-set env c own ps) (-> (SEnv SClass MemTree (seq Target)) (seq SMem))
   (concat-map (fn (p) (let ((ws (param-words p))) (if (%null? ws) (quote ()) (let ((m (nm-or-nil own (param-named env c (plain-name (bare-param p)) ws)))) (if (%null? m) (quote ()) (list m)))))) ps))
 (define (super-made env super) (-> (SEnv Expr) ST)
-  (let ((t (type-named env (super-name env super)))) (let ((m (mem-of (env-g env) t "new()"))) (if (%null? m) (st-refuse env "a class extends a class") (mem-type m)))))
+  (let* ((h (class-home env (super-name env super))) (c (class-at h (super-name env super))))
+    (match c ((SClass name _ _ _ tps _ _) (st-ty h (TFn tps (ctor-items h c) (TName name (map (fn (p) (TName (tparam-name p) (quote ()))) tps)) 0))))))
 (define (after-super env in body own f given seen) (-> (SEnv SEnv (seq Stmt) MemTree ST (seq ST) (-> () MemTree)) MemTree)
   (if (pair? body)
       (match (stmt-expr (%car body))

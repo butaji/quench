@@ -148,4 +148,19 @@ function which(x: Block | string): string { return x instanceof Block ? "block" 
 sure(solids.map((x) => x.area()).join() === "9,3" && new Block(2).grown(3).area() === 12 && new Disc(2).said() === "0c", "classes that extend");
 sure([...pile.map((n) => "n" + n).all()].join() === "n1,n2" && pile.last === 2 && Block.made === 1, "generic classes");
 sure(which(new Block(2)) === "block4" && which("t") === "t" && new Block(1).same(new Block(1)), "private names");
+enum Hue { Red, Green = 5, Blue, Name = "n", Neg = -2, Bit = 1 << 3 }
+function hue(c: Hue): string { switch (c) { case Hue.Red: return "r"; case Hue.Green: return "g"; case Hue.Blue: return "b"; case Hue.Name: case Hue.Neg: case Hue.Bit: return "x"; } }
+function pickOne(a: number): number; function pickOne(a: string, b?: string): string;
+function pickOne(a: number | string, b?: string): number | string { return typeof a === "number" ? a + 1 : a + (b ?? "-"); }
+function mustText(x: unknown): asserts x is string { if (typeof x !== "string") throw new Error("no"); }
+const anything: unknown = "hey"; mustText(anything); const size: number = anything.length;
+type Maybe<T> = { [K in keyof T]?: T[K] }; type Fixed<T> = { readonly [K in keyof T]: T[K] }; type Flags<K extends string> = { [P in K]: boolean };
+type ItemOf<T> = T extends readonly (infer U)[] ? U : never; type Out<F> = F extends (...a: never[]) => infer R ? R : never; type NotNull<T> = T extends null | undefined ? never : T;
+const part: Maybe<{ a: number; b: string }> = { a: 1 }; const flags: Flags<"x" | "y"> = { x: true, y: false };
+const three: ItemOf<number[]> = 3; const text: NotNull<string | null> = "s"; const four: Out<() => number> = 4;
+abstract class Animal { abstract sound(): string; protected abstract legs(): number; said(): string { return this.sound() + this.legs(); } }
+class Dog extends Animal { sound(): string { return "woof"; } protected legs(): number { return 4; } }
+const pet: Animal = new Dog();
+sure(hue(Hue.Blue) === "b" && Hue.Blue === 6 && Hue.Bit === 8 && pickOne(1) === 2 && pickOne("a", "b") === "ab" && size === 3, "enums and overloads");
+sure(part.b === undefined && flags.x && three + four === 7 && text === "s" && pet.said() === "woof4", "types made of types, abstract classes");
 later().then(() => { return pile.size(); }).then((n) => { sure(n === 2, "async methods"); console.log("holds"); });

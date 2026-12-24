@@ -38,7 +38,7 @@
 (define (class-value env c) (-> (SEnv SClass) Ty)
   (match c
     ((SClass name _ _ ms tps _ _)
-     (TObj (%cons (TMem (quote new) "" (TFn tps (ctor-items env c) (TName name (map (fn (p) (TName (tparam-name p) (quote ()))) tps)) 0) 0 0)
+     (TObj (app (if (pair? (unmade env c)) (quote ()) (list (TMem (quote new) "" (TFn tps (ctor-items env c) (TName name (map (fn (p) (TName (tparam-name p) (quote ()))) tps)) 0) 0 0)))
                   (concat-map (fn (m) (match m ((MemberDef _ _ _ st _) (if (%eq st 1) (member-stated env c m) (quote ()))) (else (st-refuse env "a static block is not checked yet")))) ms))))))
 (define (member-stated env c m) (-> (SEnv SClass MemberDef) (seq TMem))
   (match m
@@ -51,7 +51,8 @@
                 ((marked? ms n st (quote sure)) (st-refuse env (cat (list "! says without a check that " n " is set: give it a value"))))
                 ((str-is? kind (quote field)) (list (TMem (quote prop) (plain-key env shown) (field-ty env n v) opt (if (marked? ms n st (quote readonly)) 1 0))))
                 ((str-is? kind (quote method)) (list (TMem (quote method) (plain-key env shown) (method-ty env n v) 0 0)))
-                ((str-is? kind (quote get)) (list (TMem (quote get) (plain-key env shown) (match (method-ty env n v) ((TFn _ _ ret _) ret) (else (TName (quote unknown) (quote ())))) 0 0)))
+                ((str-is? kind (quote get)) (list (TMem (quote get) (plain-key env shown) (match (method-ty env n v) ((TFn tps ps ret _) (TFn tps ps ret 0)) (else (TName (quote unknown) (quote ())))) 0 0)))
+                ((str-is? kind (quote abstract)) (list (TMem (quote method) (plain-key env shown) (abstract-ty env v) 0 0)))
                 (else (st-refuse env "setters are not checked yet: use a method")))))))
     (else (quote ()))))
 (define (field-ty env n v) (-> (SEnv sym (or nil Expr)) Ty)
@@ -104,3 +105,12 @@
   (match c ((Class _ _ _ ms _ _) (if (pair? ms) (match (said-of (%car ms)) ((STaken tps _ _) tps)) (quote ()))) (else (quote ()))))
 (define (class-decl-type g q pos ty) (-> (Gl sym int Ty) Ty)
   (match ty ((TLit c) (let ((env (with-pos (mod-env g (mod-in g (home-of q))) pos))) (class-type env (class-of env c)))) (else ty)))
+(define (abstract-ty env v) (-> (SEnv (or nil Expr)) Ty)
+  (if (%null? v) (st-refuse env "an abstract member needs a type") (match v ((TsAs _ _ ty) (if (%null? ty) (st-refuse env "an abstract member needs a type") ty)) (else (st-refuse env "an abstract member needs a type")))))
+(define (kind-names c w) (-> (SClass sym) (seq sym))
+  (match c ((SClass _ _ _ ms _ _ _) (concat-map (fn (m) (match m ((MemberDef k key _ st _) (if (if (str-is? k w) (%eq st 0) #f) (list (key-text key)) (quote ()))) (else (quote ())))) ms))))
+(define (unmade env c) (-> (SEnv SClass) (seq sym))
+  (match c
+    ((SClass _ super _ _ _ _ _)
+     (let ((made (nm-set-of (kind-names c (quote method)))) (above (if (%null? super) (quote ()) (let ((h (class-home env (super-name env super)))) (unmade h (class-at h (super-name env super)))))))
+       (app (kind-names c (quote abstract)) (keep (fn (n) (not (nm-has? made n))) above))))))

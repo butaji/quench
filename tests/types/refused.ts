@@ -296,3 +296,21 @@ class Kind27 { x: number; constructor() { const f27 = (): number => this.x; cons
 class Kind28 { then(): number { return 1; } } console.log(new Kind28()); // refused
 class Kind30 { x: number = 1; constructor(public x: string) { } } console.log(new Kind30("q")); // refused
 class Kind32 { constructor(x: number) { console.log(x); } } class Next32 extends Kind32 { } console.log(new Next32()); // refused
+enum Cx1 { A, B } const c_1: Cx1 = 7; // refused
+enum Cx2 { A, B } const s_2: string = Cx2.A; // refused
+enum Cx3 { A, B } const f_3 = (c: Cx3): number => { switch (c) { case Cx3.A: return 1; } }; // refused
+enum Cx4 { A = "a", B = "b" } const c_4: Cx4.A = "b"; // refused
+function f_5(a: number): number; function f_5(a: string): string; function f_5(a: number | string): number | string { return "x"; } // refused
+function f_6(a: number): number; function f_6(a: number | string): number { return typeof a === "number" ? a : 1; } console.log(f_6("x")); // refused
+function f_7(a: number): number; function f_7(a: number, b: number): number; function f_7(a: number, b?: number): number { return a + b; } // refused
+function g8(a: number): number // refused
+function is_9(x: unknown): asserts x is string { if (typeof x === "number") throw new Error("no"); } // refused
+function is_10(x: unknown): asserts x is string { if (typeof x === "number") return; if (typeof x !== "string") throw new Error("no"); } // refused
+const guard_11 = (x: unknown): x is string => typeof x === "string"; const sure_11: (x: unknown) => asserts x is string = guard_11; // refused
+type Mx12<T> = { [K in keyof T]?: T[K] }; const m_12: Mx12<{ a: number }> = {}; const n_12: number = m_12.a; // refused
+type Rx13<T> = { readonly [K in keyof T]: T[K] }; const m_13: Rx13<{ a: number }> = { a: 1 }; m_13.a = 2; // refused
+type Ex14<T> = T extends readonly (infer U)[] ? U : never; const e_14: Ex14<number[]> = "x"; // refused
+abstract class Ax15 { abstract m(): number; } console.log(new Ax15()); // refused
+abstract class Ax16 { abstract m(): number; } class Bx16 extends Ax16 { } console.log(new Bx16()); // refused
+abstract class Ax17 { abstract m(): number; } class Bx17 extends Ax17 { m(): string { return ""; } } console.log(new Bx17()); // refused
+abstract class Ax18 { abstract m(): number; } class Bx18 extends Ax18 { m(): number { return super.m(); } } console.log(new Bx18()); // refused
