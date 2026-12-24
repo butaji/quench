@@ -22,9 +22,7 @@ impl Span {
     /// N bytes of the span from AT on.
     pub fn read(&self, at: usize, n: usize) -> std::io::Result<Vec<u8>> {
         let (mut b, from) = (Vec::<u8>::with_capacity(n), (self.at + at as u64) as libc::off_t);
-        if unsafe { libc::pread(self.file.as_raw_fd(), b.as_mut_ptr().cast(), n, from) } != n as isize { return Err(std::io::ErrorKind::UnexpectedEof.into()) }
-        unsafe { b.set_len(n) };
-        Ok(b)
+        if unsafe { libc::pread(self.file.as_raw_fd(), b.as_mut_ptr().cast(), n, from) } == n as isize { unsafe { b.set_len(n) }; Ok(b) } else { Err(std::io::ErrorKind::UnexpectedEof.into()) }
     }
 }
 
