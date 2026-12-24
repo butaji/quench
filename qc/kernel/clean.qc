@@ -437,7 +437,7 @@
     (nest-lets (app (%cdr ra) (app (%cdr rd) (list (list x (made-op (quote %cons) (list (%car ra) (%car rd))))))) b)))
 (define (part-first st e) (if (atom? e) (list e) (let ((r (fresh st (quote r) e))) (%cons r (list (list r e))))))
 (define (opened-let st bs x e b s)
-  (let ((b2 (leaf st b s))) (if (if (same-built? st (built-whole bs (quote ())) e) (all? (fn (o) (if (%eq? (%car o) x) #t (not (occurs? (%car o) b2)))) bs) #f) `(let ((,x ,e)) ,b2) (nest-lets bs b2))))
+  (let ((b2 (leaf st b s))) (if (if (same-built? st (built-whole bs (quote ())) e) (not (any-named? (fold (fn (o m) (if (%eq? (%car o) x) m (names-put m (%car o) 1))) (quote ()) bs) b2)) #f) `(let ((,x ,e)) ,b2) (nest-lets bs b2))))
 (define (built-whole bs m)
   (if (pair? bs) (let* ((o (%car bs)) (e (subst (cadr o) m))) (if (pair? (%cdr bs)) (built-whole (%cdr bs) (%cons (%cons (%car o) e) m)) e)) 0))
 (define (same-built? st a b)
@@ -630,6 +630,8 @@
         (if (if (%null? (%cdr bs)) (%eq? body x) 0) e
             `(let ((,x ,e)) ,(tidy-let (%cdr bs) body))))))
 (define (atom? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote quote)) 1))
+(define (any-named? m t)
+  (cond ((sym? t) (not (%null? (names-get m t)))) ((not (pair? t)) #f) ((%eq? (%car t) (quote quote)) #f) ((any-named? m (%car t)) #t) (else (any-named? m (%cdr t)))))
 (define (occurs? x t)
   (cond ((sym? t) (%eq? t x)) ((not (pair? t)) #f) ((%eq? (%car t) (quote quote)) #f) ((occurs? x (%car t)) #t) (else (occurs? x (%cdr t)))))
 (define (occ x t)
