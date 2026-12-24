@@ -271,7 +271,7 @@
 (define (file-tree! lang file slot) (begin (parser! lang (ROOT) 1) (tree-or-fail 1 (chunk-src (read-text file)) file slot)))
 (define (file-tree-pre! lang file pre slot) (begin (parser! lang (ROOT) 1) (tree-or-fail 1 (cat (list pre " " (chunk-src (read-text file)))) file slot)))
 (define (spec-files files)
-  (let ((lone (tbl-set-of (%cons "qc/kernel/lib/f64.qc" (FILES (quote js-lib))))))
+  (let ((lone (tbl-set-of (%cons "qc/kernel/lib/f64.qc" (concat-map FILES (quote (objects js-lib)))))))
     (in-roots (app (list "qc/kernel/lang.qc" "qc/kernel/lib/f64.qc") (app (keep (fn (f) (not (tbl-has? lone f))) (program-files-in "qc/kernel/lib")) files)))))
 (define (program-files-in dir) (map (fn (n) (cat (list dir "/" n))) (keep (fn (n) (ends? ".qc" n)) (%sys-list (in-root dir)))))
 (define (LANG-FILES lang)

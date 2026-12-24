@@ -1,5 +1,4 @@
 (data Escaped (Escaped (next int) (codes (seq (or int sym))) (bad int)))
-(sig take-until (-> (int (seq int)) (seq int)))
 (sig num-norm (-> ((or int float)) (or int float)))
 (define (js-keyword? x) (case x ((await break case catch class const continue debugger default delete do else enum export
   extends false finally for function if import in instanceof new null return super switch this throw true try
