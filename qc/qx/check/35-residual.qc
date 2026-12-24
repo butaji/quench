@@ -333,6 +333,10 @@
            %bitsf))))
 (define (right-rewrites)
   (quote ((same-width (let ((n (%len b))) (%add n (%len b))) (let ((n (%len b))) (%add n n)))
+          (call-argument-kind
+            (let ((f (fn (x y) (if (p y) x (%fadd (f (%fsub x 1.0) y) 1.0))))) (let ((a (f z y))) (let ((r (f (%i2f n) y))) (use a r (%kind r)))))
+            (let ((f (fn (x y) (if (p y) x (%fadd (f (%fsub x 1.0) y) 1.0))))) (let ((a (f z y))) (let ((r (f (%i2f n) y))) (use a r (quote float))))))
+          (unused-slot (let ((v (%slot (%load root 1) 0))) (f x)) (f x))
           (kind-of-blocks (let ((g (fn (a) (if (p a) (h (%kind a)) (f a))))) (let ((a (%alloc 1))) (let ((b (%alloc 2))) (q (g a) (g b))))) (let ((g (fn (a) (if (p a) (h (quote ptr)) (f a))))) (let ((a (%alloc 1))) (let ((b (%alloc 2))) (q (g a) (g b))))))
           (late-name (let ((e (%alloc 1))) (let ((_ (%store e 0 (quote ())))) (let ((f (fn (a) (g a (%load e 0))))) (let ((y (mk f))) (let ((z (%store e 0 y))) (h y)))))) (let ((f (fn (a) (g a y))) (y (mk f))) (h y)))
           (late-dead-escape
@@ -380,6 +384,17 @@
 (define (wrong-rewrites-1)
   (quote ((other-width (let ((n (%len b))) (%add n (%len c))) (let ((n (%len b))) (%add n n)))
           (changed-test (if (if (%eq (%load x 0) 7) (%store x 0 0) (quote #f)) 1 (if (%eq (%load x 0) 7) 2 3)) (if (%eq (%load x 0) 7) (if (%store x 0 0) 1 2) 3))
+          (slot-argument-effect (let ((v (%slot b (f x)))) 0) 0)
+          (changed-recursive-kind
+            (let ((f (fn (x y) (if (p y) x (f 1 y))))) (let ((a (f (%i2f z) y))) (let ((r (f (%i2f n) y))) (use a r (%kind r)))))
+            (let ((f (fn (x y) (if (p y) x (f 1 y))))) (let ((a (f (%i2f z) y))) (let ((r (f (%i2f n) y))) (use a r (quote float))))))
+          (unrelated-call-kind
+            (let ((f (fn (x y) (if (p y) x 0.0)))) (let ((a (f (%i2f z) y))) (let ((r (f n y))) (use a r (%kind r)))))
+            (let ((f (fn (x y) (if (p y) x 0.0)))) (let ((a (f (%i2f z) y))) (let ((r (f n y))) (use a r (quote float))))))
+          (unknown-return-kind
+            (let ((f (fn (x y) (if (p y) x (g y))))) (let ((a (f (%i2f z) y))) (let ((r (f (%i2f n) y))) (use a r (%kind r)))))
+            (let ((f (fn (x y) (if (p y) x (g y))))) (let ((a (f (%i2f z) y))) (let ((r (f (%i2f n) y))) (use a r (quote float))))))
+          (slot-write (let ((v (%slot! b 0 x))) 0) 0)
           (non-unit-product (%mul x 2) x)
           (replaced-factor (%mul x 1) y)
           (dropped-effect-product (%mul x (let ((_ (emit x))) 1)) x)
@@ -708,7 +723,11 @@
                                     (e (%store c 3 0)) (f (%store c 4 0))) c))))
                     (choose (fn (x flag) (if flag (make x 7) (make x 8)))))
                 (fn (x) (%cons (choose x #t) (choose x #f)))) x))
-      "(%cons (make x 7) (make x 8))"))
+      "(%cons (make x 7) (make x 8))")
+    (extern-law img (quote mix-own-constant)
+      (quote (let ((OWN (%cons (quote own) 0)) (TAIL (%cons 1 (quote own))))
+               (fn (x) (%cons (%cons OWN (quote ())) (%cons 1 (%cons (%cons 2 (%cons OWN (quote ()))) (%cons TAIL x)))))))
+      "(let ((v%1 (%cons OWN (quote ()))) (v%2 (%cons 2 v%1))) (fn (v%3) (%cons v%1 (%cons 1 (%cons v%2 (%cons TAIL v%3))))))"))
     (app (agree-laws img) (mix-case-laws-of img))))
 (define (mix-cases) (app (all-kids (mix-cases-1)) (app (all-kids (mix-cases-2)) (all-kids (mix-cases-3)))))
 (define (mix-case-laws-of img)
