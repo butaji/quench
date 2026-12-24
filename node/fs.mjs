@@ -41,7 +41,6 @@ export default {
       const to = statx(null, o, EMPTY); let r = 0; if (to[7] !== st[7] || to[0] !== st[0]) { r = sys('ftruncate', o, 0); const buf = new Uint8Array(65536); for (let n; r >= 0 && (n = sys('read', i, buf, 65536)) !== 0;) r = n < 0 ? n : all(o, buf.subarray(0, n)); }
       sys('close', i); sys('close', o); return r < 0 ? r : 0;
     };
-    const file = (fd, f) => { if (typeof fd === 'number') return f(fd); };
     // [arguments before the request, how the error names its paths, the call]
     const rows = {
       access: [2, 1, (p, m) => sys('access', cstr(p), m)], open: [3, 1, (p, f, m) => sys('open', cstr(p), f | C.O_CLOEXEC, m)], close: [1, 0, (fd) => sys('close', fd)],
@@ -66,7 +65,7 @@ export default {
         if (!paths) N.require('internal/validators').validateInt32(a[0], 'fd', 0);
         const req = a[n], v = a.slice(0, n);
         if (req === kUsePromises) return new Promise((ok, no) => { const r = f(...v); N.later(() => isErr(r) ? no(fail(r, v)) : ok(VOID.test(k) ? undefined : r)); });
-        if (req && typeof req === 'object') { const r = f(...v); N.later(() => { const d = N.require('internal/async_hooks'); isErr(r) ? req.oncomplete(fail(r, v)) : VOID.test(k) ? req.oncomplete(null) : req.oncomplete(null, r); }, req); return; }
+        if (req && typeof req === 'object') { const r = f(...v); N.later(() => { isErr(r) ? req.oncomplete(fail(r, v)) : VOID.test(k) ? req.oncomplete(null) : req.oncomplete(null, r); }, req); return; }
         const r = f(...v);
         if (!isErr(r)) return VOID.test(k) ? undefined : r;
         const last = a[n + 1]; if (/^l?stat$/.test(k) && last === false && (r === -C.ENOENT || r === -C.ENOTDIR) || k === 'fstat' && last === true) return undefined;

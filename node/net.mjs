@@ -204,7 +204,7 @@ const build = (N) => {
     connect(ip, port) { const v6 = ip.includes(':'), e = this.fdOf(v6); if (e < 0) return e; const sa = v6 ? sa6(ip, port) : sa4(ip, port); return sys('connect', this.fd, sa, sa.length); }
     disconnect() { return sys('connect', this.fd, new Uint8Array(16), 16); }
     send(req, list, n, ...r) {
-      const [port, ip, hasCb] = r.length === 3 ? r : [0, null, r[0]];
+      const [port, ip] = r.length === 3 ? r : [0, null, r[0]];
       if (this.fd < 0) return -C.EBADF;
       const data = N.join(list);
       const res = ip ? (ip.includes(':') ? sendto(this.fd, data, sa6(ip, port)) : sendto(this.fd, data, sa4(ip, port))) : sys('write', this.fd, data, data.length);

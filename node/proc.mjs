@@ -80,7 +80,7 @@ const rss = (N) => +rd(N, '/proc/self/statm').split(' ')[1] * 4096;
 
 export default {
   process_methods(N) {
-    const { sys } = N, cred = {}, buf = new ArrayBuffer(24), u = new Uint32Array(buf), b64 = new BigInt64Array(buf);
+    const { sys } = N, buf = new ArrayBuffer(24), u = new Uint32Array(buf), b64 = new BigInt64Array(buf);
     const ns = () => { const t = new BigInt64Array(2); sys('clock_gettime', 1, t); return t; };
     const usage = (who, a) => { const b = new BigInt64Array(18); sys('getrusage', who, b); a[0] = Number(b[0]) * 1e6 + Number(b[1]); a[1] = Number(b[2]) * 1e6 + Number(b[3]); for (let i = 2; i < a.length; i++) a[i] = Number(b[i + 2]); };
     return {

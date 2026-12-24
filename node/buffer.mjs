@@ -27,7 +27,7 @@ export default {
     };
     const swap = (n) => (b) => { for (let i = 0; i + n <= b.length; i += n) for (let p = i, q = i + n - 1; p < q; p++, q--) { const c = b[p]; b[p] = b[q]; b[q] = c; } return b; }, cmp = (a, b) => differ(N, a, b);
     return {
-      kMaxLength: 2 ** 53 - 1, kStringMaxLength: 536870888, setBufferPrototype() {}, getZeroFillToggle() {}, createUnsafeArrayBuffer: (n) => new ArrayBuffer(n), byteLengthUtf8: (s) => N.H.size(s.toWellFormed()),
+      kMaxLength: 2 ** 53 - 1, kStringMaxLength: 536870888, setBufferPrototype() {}, createUnsafeArrayBuffer: (n) => new ArrayBuffer(n), byteLengthUtf8: (s) => N.H.size(s.toWellFormed()),
       utf8Slice: slice(1), latin1Slice: slice(4), asciiSlice: slice(0), hexSlice: slice(5), base64Slice: slice(2), base64urlSlice: slice(7), ucs2Slice: slice(3),
       base64Write: put(2), base64urlWrite: put(7), hexWrite: put(5), ucs2Write: put(3), utf8WriteStatic: (b, s, o = 0, n = b.length) => into(b, s, o, n, 1), latin1WriteStatic: (b, s, o = 0, n = b.length) => into(b, s, o, n, 4), asciiWriteStatic: (b, s, o = 0, n = b.length) => into(b, s, o, n, 0),
       compare: (a, b) => cmp(view(a), view(b)), compareOffset: (a, b, ts, ss, tl, sl) => cmp(view(a).subarray(ss, ss + sl), view(b).subarray(ts, ts + tl)),

@@ -156,7 +156,7 @@ const build = (N) => {
   const LOOSE = /wrap$|finalizer|call_function|make_callback|value_string|delete_|reference_/, OUT = { 'napi_value*': [(v) => hand(v), 'int64'], 'bool*': [(v) => v, 'bool'], 'double*': [(v) => v, 'double'], 'int32_t*': [(v) => v, 'int32'], 'uint32_t*': [(v) => v, 'int32'], 'napi_valuetype*': [(v) => v, 'int32'] };
   /** One function as the engine enters it: reads the arguments by their types, runs, writes the result. */
   const entry = ([name, params]) => {
-    const short = name.replace(/^(node_api|napi)_/, ''), f = F[short], runs = RUNS.test(short), values = [], at = params.findIndex(([, n]) => /^(result|promise|is_\w+|adjusted_value|remove_handle|version|loop)$/.test(n)), out = OUT[params[at]?.[0]] ?? [(v) => v, 'int64'];
+    const short = name.replace(/^(node_api|napi)_/, ''), f = F[short], runs = RUNS.test(short), at = params.findIndex(([, n]) => /^(result|promise|is_\w+|adjusted_value|remove_handle|version|loop)$/.test(n)), out = OUT[params[at]?.[0]] ?? [(v) => v, 'int64'];
     let ints = 1; const read = params.slice(1).map(([type, n]) => { if (type === 'double') return () => float[12]; const i = ++ints; return type === 'napi_value' ? /^(code|description|async_\w+|func|resource_object)$/.test(n) && short !== 'call_function' ? () => V[int(i)] : () => { const h = int(i); must(h > 0 && h < V.length); return V[h]; } : /^(size_t|int64_t)$|\*$|^(napi|node_api)_(ref|deferred|\w*scope|async\w*|callback\w*|\w*finalize|\w*hook\w*|threadsafe\w*)$/.test(type) ? () => int(i) : () => A[2 * i] | 0; });
     return () => {
       const env = envs[int(1)]; if (!env) return 1; if (runs && env.pending) return env.last = 10;
