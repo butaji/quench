@@ -7,8 +7,8 @@
     (begin
       (def-builtins E (list (bi1 "isError" 1 this-any arg-any (fn (t v) (bool (cls? v (quote error)))))))
       (def-builtins ep (list (bi0 "toString" 0 this-any (fn (t) (error-to-string t)))))
-      (def-accessor ep (quote stack) (native-in r "get stack" 0 (run0 this-any (fn (t) (error-stack-get t))))
-                                       (native-in r "set stack" 1 (run1 this-any arg-any (fn (t v) (error-stack-set r t v)))) 4)
+      (def-accessor ep (quote stack) (native-fn-in r "get stack" 0 (run0 this-any (fn (t) (error-stack-get t))))
+                                       (native-fn-in r "set stack" 1 (run1 this-any arg-any (fn (t v) (error-stack-set r t v)))) 4)
       (install-native-errors r g E (native-error-rows))
       (set-proto (install-error-ctor g (quote AggregateError) 2 (%load r (R-AGGERRP)) (aggregate-run r)) E)
       g)))
