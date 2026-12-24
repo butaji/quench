@@ -7,5 +7,5 @@
             (let ((asks (if (if (module-file? file) #t (if (%null? (%cdr argv)) #f (%eq? (%car (%cdr argv)) (quote module)))) (quote module) (quote script))))
               (let* ((first (parse src file asks)) (goal (if (if (%eq? asks (quote script)) (if (ts-file? file) (failed? first) #f) #f) (quote module) asks)) (tree (if (%eq? goal asks) first (parse src file goal))))
                 (if (failed? tree) (%cons (quote error) (%symcat "Uncaught SyntaxError: " (%sys-text (%cdr tree))))
-                    (js-run-p ready (if (%null? policy) policy (heat-new (hot-compiler policy "x.js") policy)) parse tree file goal))))))))
+                    (js-run-p ready (heat-by policy "x.js") parse tree file goal))))))))
 (let ((js-start (js-ready js-parser-fn))) (fn (start) (let ((p (linked-program))) (if (%null? p) (ran (quench-js js-start js-parser-fn)) (run-linked p)))))

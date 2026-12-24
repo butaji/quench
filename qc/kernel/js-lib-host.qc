@@ -74,7 +74,7 @@
 (define (host-module rec) (-> (ModRec) JSValue) (let ((p (mod-eval rec (quote ())))) (mkarray (list (%load rec 2) p))))
 (define (host-compile m path src) (-> (sym sym sym) JSValue)
   (let* ((u (parse-script m (tsym-tree (list "(" src "\n)")) (quote script))) (e (sole-fn (%car u))))
-    (if (%null? e) (throw-syntax (quote invalid-source)) ((cx e (callers-sc (%cdr u) (%cons (InModule path) (realm-sc m)))) (no-env)))))
+    (if (%null? e) (throw-syntax (quote invalid-source)) ((cx e (callers-sc (%cdr u) (heated-sc (world-heat (cur-world)) (NoTypes) (%cons (InModule path) (realm-sc m))))) (no-env)))))
 (define (host-bytes u s) (-> (JSValue sym) JSValue)
   (if (cls? u (quote typed)) (begin (ty-copy (ty-bytes u) (ty-off u) s 0 (min-int (ty-len u) (%byte-len s))) u) (quote ())))
 (define (host-text u) (-> (JSValue) JSValue)
@@ -101,5 +101,5 @@
     (match tree
       ((ParseErr why) (not-booted (%symcat path why)))
       (else (let ((r (js-run-p ready (quote ()) parse tree path (quote module)))) (if (%eq? r EMPTY) ready (not-booted (%symcat "node: " (%sys-show r)))))))))
-(define (node-main ready parse) (-> (RunRec (-> (sym sym Goal) ParseOut)) Said)
-  (js-run-with ready (JSProgram (run-rows (run-program ready)) parse "node" (run-lex (run-program ready))) (fn () (begin (host-ask (quote main) (quote ())) (quote ())))))
+(define (node-main ready parse heat) (-> (RunRec (-> (sym sym Goal) ParseOut) (or Heat nil)) Said)
+  (js-run-with ready (JSProgram (run-rows (run-program ready)) parse "node" (run-lex (run-program ready))) (fn () (begin (heat-set! (cur-world) heat) (host-ask (quote main) (quote ())) (quote ())))))

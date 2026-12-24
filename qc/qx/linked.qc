@@ -7,6 +7,7 @@
                  (begin (if (%load asks 1) #t (%store asks 1 (%sys-beside (beside-words lang))))
                         (%store asks 0 (app (%load asks 0) (list (%cons unit done)))) 0))
              (turned asks wait)))))
+(define (heat-by policy lang) (if (%null? policy) policy (heat-new (hot-compiler policy lang) policy)))
 (define (beside-words lang)
   (let ((exe (%car (%sys-args)))) (if (img-name? exe) (list exe "--compile") (list "--compile" lang))))
 (define (turned asks wait) (-> (Asks bool) int) (changes asks)
