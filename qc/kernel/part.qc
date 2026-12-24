@@ -20,7 +20,7 @@
       (if (%eq? (%car t) (quote let)) (if (all? (fn (b) (fn-term? (cadr b))) (cadr t)) (top-fns (caddr t) (fold (fn (b r) (let ((e (cadr b))) (if (fn-term? e) (%cons (list (%car b) e) r) r))) bs (cadr t))) (%cons bs t)) (%cons bs t))
       (%cons bs t)))
 (define (pt-same? was d) (let ((e (names-get was (%car d)))) (if (pair? e) (if (equal? (%cdr e) (cadr d)) #t #f) #f)))
-(define (pt-refs ds) (if (pair? ds) `(%cons ,(%car (%car ds)) ,(pt-refs (%cdr ds))) (quote (quote ()))))
+(define (pt-refs ds) (if (pair? ds) `(%cons ,(%car (%car ds)) ,(pt-refs (%cdr ds))) `(quote ())))
 (define (pt-made ds refs bs)
   (if (pair? ds)
       (let ((d (%car ds)) (l (pt-cell refs)))

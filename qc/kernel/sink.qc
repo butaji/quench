@@ -14,7 +14,7 @@
                  (owned-reads (%cdr bs)
                    (if (pair? o) (%cons (with-cell o (slot-key (caddr s)) (if (if (atom? v) #t (%eq? (%car v) (quote %block-at))) v x)) (but-own left (cadr s))) left)
                    (if (quiet? v) es (no-es))
-                   (%cons (list2 x (list (%car s) (cadr s) (caddr s) v)) done))))
+                   (%cons (list2 x `(,(%car s) ,(cadr s) ,(caddr s) ,v)) done))))
               (else
                (let* ((left (still-own os e)) (read (read-es es (read-by os e))) (here (tbl-set-of (map (fn (o) (%car o)) left))))
                  (owned-reads (%cdr bs) left (if (untouching? read) (fold (fn (o es) (if (tbl-has? here (%car o)) es (es-add o es))) es os) (if (given-only? os read) (fold (fn (o es) (if (tbl-has? here (%car o)) es (es-add o es))) (no-es) (rev os)) (no-es))) (%cons (list2 x read) done))))))))
@@ -64,7 +64,7 @@
       (if (case (%car t) ((quote fn) #t) (else #f)) t
           (let* ((u (map-term (fn (x) x) (fn (x) (read-in o x)) t)) (l (load-in u)))
             (cond ((if (pair? l) (is-own? o (cadr l)) #f) (map-get (%cdr (%cdr o)) (slot-key (caddr l)) 0))
-                  ((if (%eq? (%car u) (quote %kind)) (is-own? o (cadr u)) #f) (quote (quote ptr)))
+                  ((if (%eq? (%car u) (quote %kind)) (is-own? o (cadr u)) #f) `(quote ptr))
                   (else u))))
       t))
 (define (idle-use? o t)
@@ -145,7 +145,7 @@
 (define (known-stores v bs got)
   (let* ((b (%car bs)) (s (store-in (cadr b))) (now (if (if (pair? s) (%eq? (cadr s) v) #f) (%cons (stored-name (%car b) s) (keep (fn (w) (not (%eq? (caddr w) (caddr s)))) got)) got)))
     (if (pair? (%cdr bs)) (known-stores v (%cdr bs) now) now)))
-(define (stored-name x s) (if (atom? (cadddr s)) s (list (%car s) (cadr s) (caddr s) x)))
+(define (stored-name x s) (if (atom? (cadddr s)) s `(,(%car s) ,(cadr s) ,(caddr s) ,x)))
 (define (filled-copy st b ws t)
   (if (%eq (occ (%car b) t) 0) t
       (subst `(let ,(list1 b) ,(stored-again st ws t)) (list1 (%cons (%car b) (fresh-like st (quote v) (%car b)))))))

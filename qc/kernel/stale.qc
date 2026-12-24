@@ -20,7 +20,7 @@
   (let* ((s (store-in t)) (b (if (pair? s) (cadr s) 0)))
     (if (if (pair? s) (sym? b) #f)
         (let* ((k (slot-key (caddr s))) (v (st-walk (%cons (%cons b k) d) (cadddr s))))
-          (%cons (if (st-over? d b k) (%car v) (kept-let t (list (%car s) b (caddr s) (%car v)))) (%cdr v)))
+          (%cons (if (st-over? d b k) (%car v) (kept-let t `(,(%car s) ,b ,(caddr s) ,(%car v)))) (%cdr v)))
         (let* ((as (st-args (st-after d t) (%cdr t))) (h (st-walk (%cdr as) (%car t))))
           (%cons (kept-let t (applied (%car h) (%car as))) (%cdr h))))))
 (define (st-args d as)

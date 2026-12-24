@@ -15,7 +15,7 @@
   (if (only-in? st v (cadr b))
       (let ((t (leaf-tests st v (cadr b) e))) (if (%eq? t (quote none)) whole `(if ,t ,(caddr b) ,(cadddr b)))) whole))
 (define (leaf-tests st v t a)
-  (cond ((const? st a) (case (verdict st (told st v t a)) ((yes) (quote (quote #t))) ((no) (quote (quote #f))) (else (quote none))))
+  (cond ((const? st a) (case (verdict st (told st v t a)) ((yes) `(quote #t)) ((no) `(quote #f)) (else (quote none))))
         ((not (pair? a)) (quote none))
         ((%eq? (%car a) (quote let)) (let ((r (leaf-tests st v t (caddr a)))) (if (%eq? r (quote none)) r `(let ,(cadr a) ,r))))
         ((%eq? (%car a) (quote if)) (let ((p (leaf-tests st v t (caddr a))) (q (leaf-tests st v t (cadddr a)))) (cond ((%eq? p (quote none)) p) ((%eq? q (quote none)) q) (else `(if ,(cadr a) ,p ,q)))))

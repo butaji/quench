@@ -368,7 +368,7 @@
       (if (pairs? s) (leaf-of (fn (t s) (leaf-read st t s)) s `(%car ,t) `(%cdr ,t)) t)))
 (define (leaf-call st t fs s)
   (let ((h (leaf st (%car t) (quote none))) (as (sent st (%car t) (%cdr t))))
-    (let ((call (if (pair? h) (%cons h as) (call-of h as))))
+    (let ((call (applied h as)))
       (if (if (pair? fs) (if (pair? s) (equal? (leaf-path fs) (leaf-path s)) #f) #t) call
           (let* ((r (fresh st (quote r))) (x (fresh st (quote r))) (bs (opened-shape st x fs r))) (nest-lets (%cons (list r call) bs) (leaf-atom st x s)))))))
 (define (leaf-path s)
@@ -400,7 +400,7 @@
 (define (known-field st t)
   (if (case (%car t) ((%car %cdr %null? %kind) 1) (else 0))
       (let ((f (if (sym? (cadr t)) (hm-get (%load st R-FIELDS) (cadr t)) 0)))
-        (if (pair? f) (case (%car t) ((%car) (%car (%cdr f))) ((%cdr) (%cdr (%cdr f))) ((%null?) 0) (else `(quote ,(quote list)))) t)) t))
+        (if (pair? f) (case (%car t) ((%car) (%car (%cdr f))) ((%cdr) (%cdr (%cdr f))) ((%null?) 0) (else `(quote list))) t)) t))
 (define NB-ROOM 64)
 (define (short-names t)
   (let* ((bs (unit-binds t (quote ()))) (outer (nb-outer t (quote ()))) (all (nb-binders t 0)) (size (nb-size 16 (%add (%mul 16 (len bs)) (%shr all 3))))

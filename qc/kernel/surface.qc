@@ -450,7 +450,7 @@
                    (if r (with (nth r 1) (if (%eq? (hd x) (quote seq)) (with (quote list) acc) acc)) (refused (quote unknown-type) x))))
              (let ((k (lookup kind-table x))) (if k (with (nth k 1) acc) (kinds-named t x (lookup t x) acc))))))
       (types-named (fn (t xs) (if (pair? xs) (let ((_ (type-named t (hd xs)))) (types-named t (tl xs))) 0)))
-      (names-none? (fn (h) (if (if (%eq? h (quote lits)) 1 (if (%eq? h (quote below)) 1 (%eq? h (quote span)))) 1 (if (%eq? h (quote quote)) 1 (%eq? h (quote class))))))
+      (names-none? (fn (h) (if (if (if (%eq? h (quote lits)) 1 (%eq? h (quote but))) 1 (if (%eq? h (quote below)) 1 (%eq? h (quote span)))) 1 (if (%eq? h (quote quote)) 1 (%eq? h (quote class))))))
       (type-named
        (fn (t x)
          (if (pair? x)
