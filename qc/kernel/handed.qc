@@ -88,7 +88,7 @@
   (map (fn (q) (list (hm-or (%load h HA-NEW) q q) (ha-version st h q own body))) (keep (fn (q) (pair? (hm-get (%load h HA-NEW) q))) own)))
 (define (word-named q k) (if (owned-name? q) (stem-with q (if (%eq k 0) (quote b~) (%symbytes (%cons 122 (digits-on k (list1 126)))))) q))
 (define (ha-version st h q own body)
-  (let* ((ks (hm-or (%load h HA-READ) q (quote ()))) (names (map (fn (k) (fresh-like st (quote w) (word-named q k))) ks)) (ws (words-put (quote ()) ks names)) (ps (map (fn (p) (%cons p (fresh-like st (quote v) p))) own)) (b (ha-in st h (ha-worded h q ws body))))
+  (let* ((ks (hm-or (%load h HA-READ) q (quote ()))) (names (map (fn (k) (fresh-of st (quote w) (word-named q k) (quote (rest 0)))) ks)) (ws (words-put (quote ()) ks names)) (ps (map (fn (p) (%cons p (fresh-like st (quote v) p))) own)) (b (ha-in st h (ha-worded h q ws body))))
     `(fn ,(concat-map (fn (p) (if (%eq? (%car p) q) names (list (%cdr p)))) ps) ,(subst b (app ps (renames st b))))))
 (define (ha-worded h q ws t)
   (let ((l (load-in t)))

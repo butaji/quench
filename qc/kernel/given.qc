@@ -13,7 +13,7 @@
         (else (fold-term (fn (x m) (gv-tags r m x)) own t))))
 (define (gv-names? r own x) (if (sym? x) (pair? (names-get own x)) (equal? r x)))
 (define (gv-word st t)
-  (let* ((p (gv-base t)) (k (kl-read st t)) (x (fresh-like st (quote w) p)))
+  (let* ((p (gv-base t)) (k (kl-read st t)) (x (fresh-of st (quote w) p t)))
     (cond ((%lt k KL-CAR) (word-named x k)) ((owned-name? p) (stem-with x (if (%eq k KL-CAR) (quote a~) (quote d~)))) (else x))))
 (define (gv-more r rs) (if (any? (fn (q) (equal? (cadr r) (cadr q))) rs) rs (%cons r rs)))
 (define (gv-front st ps t got)

@@ -84,7 +84,7 @@
               (fold-term (fn (x g) (lent-reads st ps x g)) got t))))))
 (define (lent-base l) (let ((b (cadr l))) (if (sym? b) b (quote p))))
 (define (lent-more st p k got)
-  (if (any? (fn (r) (if (%eq? (%car r) p) (%eq (cadr r) k) #f)) got) got (%cons (list p k (word-named (fresh-like st (quote w) p) k)) got)))
+  (if (any? (fn (r) (if (%eq? (%car r) p) (%eq (cadr r) k) #f)) got) got (%cons (list p k (word-named (fresh-of st (quote w) p (quote (rest 0))) k)) got)))
 (define (lent-to o f) (let ((e (names-get (%load o ON-LENT) f))) (if (pair? e) (%cdr (%cdr e)) (quote ()))))
 (define (last-fn o last f e) (fills o)
   (if (fn-term? e)
