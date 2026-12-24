@@ -234,7 +234,7 @@
 (define (dbg-setmetatable xs this) (-> ((seq Value) (seq Level)) Value)
   (let ((v (want-any xs 0 "setmetatable" this)))
     (let ((mt (want-meta xs this)))
-      (begin (if (block? v) (set-meta! v mt) (type-meta-put v mt)) v))))
+      (begin (if (block? v) (set-meta! v mt) (type-meta! v mt)) v))))
 
 (define (weak-keys-table mt) (let ((t (weak-table MODE-KEYS))) (begin (%store t T-META mt) t)))
 (define (make-registry loaded)

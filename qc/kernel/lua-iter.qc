@@ -2,7 +2,7 @@
   (fn (this n a b c more) (results (ipairs-next a (%add 1 (if (int? b) b (want-int (args-list n a b c more) 1 "ipairs" this)))))))
 (define NEXT-FN (fn (this n a b c more) (results (next-after (if (block? a) a (want-table (args-list n a b c more) 0 "next" this)) b))))
 (define (lib-ipairs xs this) (-> ((seq Value) (seq Level)) (seq Value)) (list3 IPAIRS-FN (want-any xs 0 "ipairs" this) 0))
-(define (ipairs-next t i) (-> (Value int) (seq Value)) (let ((v (index t i))) (if (%null? v) (list1 (quote ())) (%cons i (list1 v)))))
+(define (ipairs-next t i) (-> (Value int) (seq Value)) (let ((v (index-apply t i NOSITE))) (if (%null? v) (list1 (quote ())) (%cons i (list1 v)))))
 (define (next-after t k) (-> (LuaTable Value) (seq Value)) (next-from t (if (%null? k) 0 (key-pos t (norm-key k)))))
 (define (key-pos t k) (-> (LuaTable Value) int)
   (if (in-run? k (%load t T-N)) k
