@@ -87,9 +87,9 @@ extern "C" fn kq_op(slot: u64, a: u64, b: u64, c: u64) -> u64 { op(slot, &[a, b,
 extern "C" fn kq_seg_suspend(g: u64) -> u64 { retry(|m| seg_suspend(m, W(g))).0 }
 
 const SHIMS: [(&str, *const ()); 8] = {
-    macro_rules! shims { ($($name:ident: $f:ident),*) => { [$((stringify!($name), $f as *const ())),*] } }
+    macro_rules! shims { ($($name:ident: $f:expr),*) => { [$((stringify!($name), $f as *const ())),*] } }
     shims!(kq_fault: kq_fault, kq_alloc: kq_alloc,
-        kq_op0: kq_op, kq_op1: kq_op, kq_op2: kq_op, kq_op3: kq_op, kq_seg_suspend: kq_seg_suspend, kq_seg_resume: seg_resume)
+        kq_op1: kq_op, kq_op2: kq_op, kq_op3: kq_op, kq_seg_suspend: kq_seg_suspend, kq_seg_resume: seg_resume, kq_fetch: 0)
 };
 
 /// What the lowerer gives, as words of the scratch memory it was read into.
@@ -123,8 +123,8 @@ fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) ->
     let quench = Some(image.with_extension("quench")).filter(|own| own.exists()).map_or_else(|| std::env::current_exe().map_err(|e| e.to_string()).map(|exe| if exe.ends_with("qx") { exe.with_file_name("quench") } else { exe }), Ok)?;
     let run = std::process::Command::new(quench).arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output).output().map_err(|e| e.to_string())?;
     let text = std::fs::read(&output);
-    let _ = std::fs::remove_dir_all(&dir);
-    let text = text.map_err(|_| format!("clif: the lowerer failed ({}): {}{}", run.status, String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr)))?;
+    if text.is_ok() { let _ = std::fs::remove_dir_all(&dir); }
+    let text = text.map_err(|_| format!("clif: the lowerer failed on {} ({}): {}{}", input.display(), run.status, String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr)))?;
     String::from_utf8(text).map_err(|e| e.to_string())
 }
 
@@ -361,7 +361,7 @@ fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>, step: 
         crate::clif::code::map_file(head[6] as usize, &span.file, span.at + st_at, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((head[6] + statics_len).next_multiple_of(PAGE as u64));
     }
-    unsafe { crate::clif::image::start(arena, SHIMS.into_iter().map(|s| s.1 as usize)) }
+    unsafe { crate::clif::image::start(arena, SHIMS[..SHIMS.len() - 1].iter().map(|s| s.1 as usize)) }
 }
 
 #[inline(never)]
@@ -561,7 +561,7 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
     let addr = unsafe { (*info).si_addr() } as usize;
     let id = segs().cur;
     let h = mem().st(super::mem::S_OVERFLOW);
-    let Some(id) = id.filter(|&i| (segs().all[i].base..segs().all[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)) else { die("segmentation fault") };
+    let Some(id) = id.filter(|&i| (segs().all[i].base..segs().all[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)) else { die(&format!("segmentation fault at {addr:x}")) };
     if !mem().is(h, super::mem::K_CLO) { die("stack overflow") }
     // A collection that began at the end of the stack finishes in the guard's room: no handler ever sees a heap in the middle of one.
     let stack = seg_with(id, |s| s.base + SEG_PAGE + SEG_REGS);

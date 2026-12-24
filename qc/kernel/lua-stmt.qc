@@ -275,7 +275,7 @@
       (begin (cond ((%null? v) (set-index-loop ov kv v d 0)) ((in-items? ov kv) (item-put ov kv v)) ((next-item? ov kv) (item-add ov kv v)) (else (set-index-far ov kv v d)))
              (tail env)))))
 (define (cs-field-set of t at h sc tail)
-  (let ((o (cx of sc)) (k (const-str t sc)) (d (site-at at of sc)) (c (site-cache at t sc)) (seen (seen-at at t sc)))
+  (let ((o (cx of sc)) (k (const-str t sc)) (d (site-at at of sc)) (c (site-cache (put-line at) t sc)) (seen (seen-at (put-line at) t sc)))
     (cond ((if (%null? seen) #f (own-slot? seen)) (fn (env) (let ((ov (o env))) (begin (field-to seen c ov k (h env) d) (tail env)))))
           ((%eq? tail END)
            (match (operand of sc) ((Slot i) (fn (env) (begin (field-set c (env-get env i) k (h env) d) NORMAL))) (else (fn (env) (begin (field-set c (o env) k (h env) d) NORMAL)))))
