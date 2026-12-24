@@ -29,3 +29,8 @@
 	path = tests/node
 	url = https://github.com/nodejs/node.git
 	shallow = true
+[submodule "tests/wasi"]
+	path = tests/wasi
+	url = https://github.com/WebAssembly/wasi-testsuite.git
+	branch = prod/testsuite-base
+	shallow = true
