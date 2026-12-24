@@ -106,6 +106,7 @@
                                (run-term (quote off-p1-5) (list (quote let) (quote ((x 5))) (kid (read-data p1) 1)))
                                (run-term (quote off-p1-10) (list (quote let) (quote ((x 10))) (kid (read-data p1) 1)))
                                (spec-job maker (quote tagged-p2) "spec" spec-ann (ann-input tagged-ann)))))))))
+(define (prover-law) (-> () Law) (let ((bad (prover-faults))) (Law (quote prover) (if (%null? bad) #t (shorten (%sys-show bad))))))
 (define (compiler-laws)
   (let* ((s (laws-subject)) (m (laws-small s)) (t (laws-half s m)) (p2 (made (quote off-p2) (text-nth t 0)))
          (tagged-p2 (made (quote tagged-p2) (text-nth t 7)))
@@ -138,7 +139,7 @@
   tests/js-array-walks.js
   tests/js-switch-many.js
   tests/js-array-holes.js
-  tests/lua-class-each.lua
+  tests/lua-class-each.lua tests/lua-text-order.lua
   tests/lua-dict-miss.lua tests/lua-empty-fields.lua tests/lua-call-results.lua
   tests/js-dict-miss.js
   tests/lua-mixed-numbers.lua

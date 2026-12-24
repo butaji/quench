@@ -1,7 +1,7 @@
 (define (live t) (-> (any) any) (let ((fs (live-known t))) (live-kept t fs (live-marks t fs (Bare)))))
 (define (live-known t) (-> (any) Tree) (fold (fn (f in) (put-name in (live-ends-key f) (Unset))) (live-functions t (plain-escapes t (Bare)) (Bare)) (ending-names (code-read t))))
 (define (code-read t) (-> (any) rterm)
-  (cond ((sym? t) t) ((int? t) t) ((not (pair? t)) `(quote 0))
+  (cond ((sym? t) t) ((int? t) t) ((not (pair? t)) `(quote ,(if (%eq? (%kind t) (quote float)) t 0)))
         (else (case (%car t)
           ((quote) `(quote 0))
           ((let) (let-over (map (fn (b) (let ((e (code-read (kid b 1)))) (list (born (ag-bound b) e) e))) (all-kids (kid t 1))) (code-read (kid t 2))))

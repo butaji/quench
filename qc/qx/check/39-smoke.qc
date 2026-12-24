@@ -99,4 +99,4 @@
 (define (all-blank? t n) (if (= n 0) #t (if (= (%symbyte t (- n 1)) 32) (all-blank? t (- n 1)) #f)))
 (define (op-row-laws)
   (let* ((rows (text (bytes (%sys-read (quote qc/kernel/ops.qc))))) (missing (keep (fn (o) (< (%find rows (cat (list "(" o " ")) 0) 0)) (rust-ops))))
-    (list (Law (quote every-op-has-a-type-row) (if (%null? missing) #t (cat (list (quote "ops with no row in ops.qc OPS, so their results are untyped: ") (%sys-show missing))))))))
+    (%cons (Law (quote every-op-has-a-type-row) (if (%null? missing) #t (cat (list (quote "ops with no row in ops.qc OPS, so their results are untyped: ") (%sys-show missing))))) (op-price-laws))))

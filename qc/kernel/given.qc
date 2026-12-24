@@ -5,7 +5,7 @@
   (if (hm-get (%load s SN-ESC) (%car f)) got
       (let* ((own (cadr (cadr f))) (ps (names-set own)) (b (caddr (cadr f))) (front (%car (gv-front st ps b (quote ())))) (rs (keep (fn (r) (not (gv-tag? (cadr r) b))) (gv-reads st ps b front))))
         (if (%null? rs) got (%cons (%cons (%car f) (%cons own (map (fn (r) (list (gv-word st (cadr r)) (%car r) (cadr r))) rs))) got)))))
-(define (gv-tag? r b) (if (case (%car r) ((%car %cdr) #t) (else #f)) (pair? (names-get (gv-tags `(%car ,(gv-base r)) (quote ()) b) (quote %))) #f))
+(define (gv-tag? r b) (if (case (%car r) ((%car %cdr) #t) (else #f)) (pair? (names-get (gv-tags (made-op (quote %car) (list (gv-base r))) (quote ()) b) (quote %))) #f))
 (define (gv-tags r own t)
   (cond ((not (pair? t)) own) ((%eq? (%car t) (quote quote)) own)
         ((%eq? (%car t) (quote let)) (gv-tags r (fold (fn (b m) (if (equal? r (cadr b)) (names-put m (%car b) 1) (gv-tags r m (cadr b)))) own (cadr t)) (caddr t)))
@@ -65,7 +65,7 @@
 (define (gv-call st m kn row as) (fills m) (if (pair? row) (let* ((given (%cdr row)) (at (gv-args (%car given) as))) (each (fn (r) (gv-met st m kn r (names-or at (gv-base (caddr r)) 0))) (%cdr given))) 0))
 (define (gv-args ps as) (fold2 (fn (p a m) (names-put m p a)) (quote ()) ps as))
 (define (gv-met st m kn r a) (fills m)
-  (begin (hm-push m (%car r) (if (sym? a) (let ((h (kl-at kn (kl-read st (caddr r)) a))) (if (%null? h) 0 h)) GV-UNNAMED)) 0))
+  (begin (hm-push m (%car r) (if (sym? a) (names-or (kl-held kn (kl-read st (caddr r))) a 0) GV-UNNAMED)) 0))
 (define (gv-put st tab t)
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
         ((%eq? (%car t) (quote let))

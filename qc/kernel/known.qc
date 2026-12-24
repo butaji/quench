@@ -15,7 +15,7 @@
 (define (idle-out fns t)
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
         (else (let ((l (lone-let t)))
-                (if (if (pair? l) (if (if (makes? fns (cadr (%car (cadr l)))) (made-in? fns (cadr (%car (cadr l)))) #f) (%eq (occ (%car (%car (cadr l))) (caddr l)) 0) #f) #f) (idle-out fns (caddr l))
+                (if (if (pair? l) (if (if (makes? fns (cadr (%car (cadr l)))) (made-in? fns (cadr (%car (cadr l)))) #f) (not (occurs? (%car (%car (cadr l))) (caddr l))) #f) #f) (idle-out fns (caddr l))
                     (map-term (fn (x) x) (fn (x) (idle-out fns x)) t))))))
 (define (names-set xs) (fold (fn (x m) (names-put m x 1)) (quote ()) xs))
 (define (closed-lam? within t) (closed-in-term? within (names-set (binders-in t (quote ()))) t))
