@@ -265,6 +265,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         Ok([placed.addr("main")?, placed.addr("kq.apply1")?])
     })?;
     let texts = m.texts(at).into_iter().map(|w| format!("({} {})", super::write_text(super::mem::str_bytes(w)), w.payload())).collect::<Vec<_>>().join(" ");
+    m.set_st(super::mem::S_CODE, W::uint((code_base + code.len() as u64).next_multiple_of(PAGE as u64)));
     let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
     let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
     let head = |made: [(u64, usize); 3], start: u64| [at, code.len() as u64, made[0].1 as u64, OPS_FINGERPRINT, code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start];
@@ -374,14 +375,12 @@ fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>, step: 
         let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end, len: span.len - end };
         REST.set((rest.len > 0).then_some(rest));
     }
-    let next = (head[5] + code_len).next_multiple_of(PAGE as u64);
     let arena = code::Arena::file(head[5] as usize, &span.file, span.at + code_at, code_len as usize).map_err(|e| e.to_string())?;
     if let Some(m) = runtime {
         m.map_made(&span.file, span.at + st_at, [statics_len as usize, head[8] as usize, head[9] as usize])?;
-        m.set_st(super::mem::S_CODE, W::uint(next));
         START.set(head[10]);
     } else {
-        mem().set_st(super::mem::S_CODE, W::uint(next));
+        mem().set_st(super::mem::S_CODE, W::uint((head[5] + code_len).next_multiple_of(PAGE as u64)));
         crate::clif::code::map_file(head[6] as usize, &span.file, span.at + st_at, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((head[6] + statics_len).next_multiple_of(PAGE as u64));
     }
