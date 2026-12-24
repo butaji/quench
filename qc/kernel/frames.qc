@@ -136,7 +136,7 @@
     (if (%null? gone) (unspine bs)
         (let ((r (reset (list (quote whole) (split-all st cells bs late)))))
           (cond ((%eq? (%car r) (quote kept)) (split st (keep-block cells (cadr r)) bs gone late))
-                ((%eq? (%car r) (quote late)) (split st cells bs gone #t))
+                ((if late #f (%eq? (%car r) (quote late))) (split st cells bs gone #t))
                 (else (cadr r)))))))
 (define (split-all st cells bs late)
   (let ((cx (list (final-stores st cells bs 1 (quote ())) (positions bs 0 (quote ())) late st (last-loads cells bs 0 (quote ())))))
@@ -251,7 +251,7 @@
 (define (stored-too now at v) (if (%lt at 0) now (%cons (map-put (%car now) at v) (%cons at (%cdr now)))))
 (define (clean st t n)
   (if (%eq n 0) t
-      (let ((t2 (cleaned-once st t))) (if (same-code? st t2 t) t (clean st t2 (%sub n 1))))))
+      (let ((t2 (cleaned-once st t))) (if (same-code? st t2 t) t (redone st t t2 (fn (t) (clean st t (%sub n 1))))))))
 (define (marks-gone calm t)
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
         ((%eq? (%car t) (quote let))
