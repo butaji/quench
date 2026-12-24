@@ -7,7 +7,7 @@
     (if (%eq? (%car t) (quote localfunc)) (unit-fn es strs names a b c d e f ks fr ws seen t) (unit-loop es strs names a b c d e f ks fr ws seen t)) ())
   (first lua-args lua-ready (quote (policy 1 0.0)))
   (pure (asks fn-asked loop-asked) (stored Written) (gives staged-lua-tree Chunk) (gives staged-lua-ready LuaProgram) (gives staged-argv (seq sym)) (static Expr Exprs Field Fields Block Target Targets Arm Part Stmt Chunk Scope ChunkRoot)))
- (js (ends js mjs ts mts) (parser js-parser js-parse-whole)
+ (js (ends js mjs cjs ts mts tsx) (parser js-parser js-parse-whole)
   (parts (js-parser-fn js-parse (src name goal)) (js-regex-parse js-regex-parse (pat fl)))
   (guest wasm-engine-fn wasm (heat) (engine-new (hot-of heat)))
   (given js-tree js-path)
