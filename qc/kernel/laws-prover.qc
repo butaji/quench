@@ -36,8 +36,10 @@
   (let ((j (facts-join a b)) (m (facts-meet a b)) (w (facts-wider a b)))
     (all? (fn (v) (if (if (allows? a v) (allows? b v) #f) (if (allows? j v) (if (allows? m v) (allows? w v) #f) #f) (if (if (allows? a v) #t (allows? b v)) (if (allows? j v) (allows? w v) #f) #t))) vs)))
 (define (told-apart?) (-> () truth)
-  (let* ((fs (list2 (value-facts 1) (value-facts 2))) (p (proven (quote %add) fs #f)) (no? (fn (op gs) (not (proven-for? p op gs)))))
-    (if (proven-for? p (quote %add) fs) (if (no? (quote %sub) fs) (if (no? (quote %add) (list2 (value-facts 1) (value-facts 3))) (no? (quote %add) (list1 (value-facts 1))) #f) #f) #f)))
+  (let* ((fs (list2 (facts-ints 0 9) (value-facts 2))) (p (proven (quote %add) fs #f)) (q (proven (quote %add) (list2 (value-facts 1) (value-facts 2)) #f)))
+    (if (%eq? (%car p) (quote known)) #f
+        (let ((no? (fn (op gs) (not (proven-for? p op gs)))))
+          (if (proven-for? p (quote %add) fs) (if (no? (quote %sub) fs) (if (no? (quote %add) (list2 (facts-ints 0 9) (value-facts 3))) (if (no? (quote %add) (list1 (facts-ints 0 9))) (%eq? (%car q) (quote known)) #f) #f) #f) #f)))))
 (define (prover-faults) (-> () (seq data))
   (let ((is (fitted-all (law-ints))) (fs (fitted-all (law-floats))) (os (fitted-all (law-others))))
     (app (if (if (sets-right?) (told-apart?) #f) (quote ()) (list1 (quote sets)))
