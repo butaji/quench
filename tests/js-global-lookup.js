@@ -27,4 +27,12 @@ try {
   Object.setPrototypeOf(root, oldProto);
   delete root.globalLookupProbe;
 }
+root.globalLookupProbe = 17;
+for (let i = 0; i < 1024; i++) root["globalGrowth" + i] = i;
+if (read() !== 17 || globalGrowth1023 !== 1023) throw Error("dictionary growth");
+delete root.globalLookupProbe;
+root.globalLookupProbe = 23;
+if (read() !== 23) throw Error("replaced after growth");
+delete root.globalLookupProbe;
+for (let i = 0; i < 1024; i++) delete root["globalGrowth" + i];
 console.log("global lookup ok");
