@@ -93,7 +93,7 @@
  (fn (n from lo ls le)
    (let ((l (if (%eq (gc-st S-SLIT) 1) (gc-slit from le (gc-lines-full (gc-st S-EPOCH))) (gc-hole from))))
      (if (%lt l le)
-         (let ((most (%add l (%shr (gc-up (gc-larger n 8192) LINE-BYTES) LINE-SHIFT)))
+         (let ((most (%add l (%shr (gc-up (gc-larger n (gc-larger GROW-BYTES (%sub (gc-st S-BUDGET) (gc-st S-SPENT)))) LINE-BYTES) LINE-SHIFT)))
                (e (gc-free-end (%add l 1) (gc-smaller most le))) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)) (own (if (%eq e le) (gc-tail room) room)))
            (if (%le n own) (gc-take a (%add a room))
                (if (%eq e le) (gc-grow (%add n (%sub room own)) a)
