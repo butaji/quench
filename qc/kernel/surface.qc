@@ -304,6 +304,20 @@
                         (l3 (quote let) (l1 (l2 (quote block%) (quote (%alloc fill%n))))
                             (l3 (quote let) (l1 (l2 (quote fill%) (quote (fn (i) (if (%lt i fill%n) (begin (%store block% i fill%v) (fill% (%add i 1))) block%)))))
                                 (quote (fill% 0)))))))))
+      (filled-later?
+       (fn (x)
+         (if (pair? x)
+             (if (%eq? (%car x) (quote quote)) 0
+                 (if (if (if (%eq? (%car x) (quote let)) 1 (%eq? (%car x) (quote let*))) (pair? (nth x 1)) 0)
+                     (if (some (fn (b) (if (pair? b) (if (pair? (nth b 1)) (if (%eq? (hd (nth b 1)) (quote fill-block)) (some (fn (y) (stored-at? (hd b) y)) x) 0) 0) 0)) (nth x 1)) 1 (some filled-later? x))
+                     (some filled-later? x)))
+             0)))
+      (stored-at?
+       (fn (n e)
+         (if (pair? e)
+             (if (%eq? (%car e) (quote quote)) 0
+                 (if (if (%eq? (%car e) (quote %store)) (if (%eq? (nth e 1) n) (%eq? (%kind (nth e 2)) (quote int)) 0) 0) 1 (some (fn (y) (stored-at? n y)) e)))
+             0)))
       (allocs?
        (fn (x)
          (if (pair? x)
@@ -533,10 +547,10 @@
       (def-push
        (fn (bx f acc)
          (if (pair? f)
-             (if (%eq? (%car f) (quote define)) (if (allocs? f) (refused (quote a-block-is-made-by-make-block-or-fill-block) (nth f 1))
+             (if (%eq? (%car f) (quote define)) (if (allocs? f) (refused (quote a-block-is-made-by-make-block-or-fill-block) (nth f 1)) (if (filled-later? f) (refused (quote a-block-of-fill-block-is-filled-again-at-a-fixed-place-use-make-block) (nth f 1))
                  (if (pair? (nth f 1))
                      (%cons (l2 (hd (nth f 1)) (fn-out bx (tl (nth f 1)) (types-given (drop f 2)) (past-facts (drop f 2)))) acc)
-                     (%cons (l2 (nth f 1) (ex bx (nth f 2))) acc)))
+                     (%cons (l2 (nth f 1) (ex bx (nth f 2))) acc))))
                  (if (%eq? (%car f) (quote block))
                      (%cons (l2 (%symcat (name (nth f 1)) (quote -spec)) (spec f))
                             (%cons (l2 (nth f 1)
