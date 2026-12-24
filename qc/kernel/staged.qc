@@ -19,7 +19,7 @@
 (define (lifted fx t want e) (if want (list (if (made-running? fx t) (quote %runs) (quote %lift)) e) e))
 (define (made-running? fx t)
   (case (%car t)
-    ((V) (let ((a (%load (%load (%load fx AVS) A1) (cadr t)))) (if (dyn? a) #t (%eq (any-bot? (list1 a)) 1)))) ((R H) #t) ((O) (bit? fx (caddr t) DOP))
+    ((V) (let ((a (%load (%load (%load fx AVS) A1) (cadr t)))) (if (dyn? a) #t (no-value? a)))) ((R H) #t) ((O) (bit? fx (caddr t) DOP))
     ((A) (if (bit? fx (cadr t) DCALL) #t (any? (fn (p) (run-time? fx (cadr p))) (%load (%load fx TGT) (cadr t))))) (else #f)))
 (define (at-run? fx l) (%eq (%load (%load (%load fx COLS) RVIS) l) (%load (%load fx NUMS) RWALK)))
 (define (run-level fx asks t)
