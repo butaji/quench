@@ -423,6 +423,7 @@
                 (let ((vs (map (fn (k) (if (%eq? k (quote none)) (ag-thing j) (ag-kinded j k))) ks)))
                   (begin ((%load j J-LOOK) 1) (ag-ends j body (ag-bind-args env ps vs) (Bare))))
                 e)))
+        ((Thing h) (let ((k (ag-one-kind ((%load j J-GIVES) h)))) (if (%eq? k (quote none)) e (OfKind k))))
         (else e)))
       (else e))))
 (define (ag-calls-kin j a b known m) (-> (Judge Stop Stop (seq Told) Tree) Met)
