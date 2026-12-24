@@ -31,7 +31,7 @@
   (let ((h (%car t)))
     (cond ((case h ((%load %slot %store %slot!) 1) (else 0)) (let ((as (held-seq st (%cdr t)))) (%cons (call-of h (%car as)) (%cdr as))))
           ((case h ((%cons %eq?) 1) (else 0)) (let* ((a (held-in st (cadr t))) (b (held-in (%cdr a) (caddr t)))) (%cons (list h (%car a) (%car b)) (%cdr b))))
-          ((case h ((%car reset %cdr %null? %kind %alloc) 1) (else 0)) (let ((a (held-in st (cadr t)))) (%cons (list h (%car a)) (%cdr a))))
+          ((case h ((%car %cdr %null? %kind %alloc) 1) (else 0)) (let ((a (held-in st (cadr t)))) (%cons (list h (%car a)) (%cdr a))))
           ((not (sym? h)) (let* ((g (held-in st h)) (as (held-seq (%cdr g) (%cdr t)))) (%cons (applied (%car g) (%car as)) (%cdr as))))
           ((op-head? h) (let ((as (held-seq st (%cdr t)))) (%cons (call-of h (%car as)) (%cdr as))))
           (else (let* ((g (held-in st h)) (as (held-seq (%cdr g) (%cdr t)))) (%cons (applied (%car g) (%car as)) (%cdr as)))))))
