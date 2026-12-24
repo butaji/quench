@@ -120,5 +120,5 @@
 (define (shared-asked! cx name code n) (begin (ask! cx (AskHelper (SharedJob name code n))) (helper! cx (SharedJob name code n))))
 (define (shared-call cx name as) (begin (shared-emit! cx name -1 as) (state-word cx (S-RESULT))))
 ; A shared helper that keeps every register finds its arguments in the state: a value that stays in use is bound to no register by the call.
-(define (given? code n) (-> (int int) truth) (if (%lt code 0) (%le n GIVEN-MOST) #f))
+(define (given? code n) (-> (int int) truth) (if (%lt code 0) (%le n (%sub (S-RING-AT) (S-GIVEN))) #f))
 (define (sig-shared code n) (-> (int int) data) (list (if (%lt code 0) (quote keep) (quote tail)) (i64s (if (given? code n) 0 n)) (quote ())))
