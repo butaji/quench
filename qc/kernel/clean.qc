@@ -7,7 +7,7 @@
          (d (if (not (twins? (%car e))) e (cleaned st (fn (d) (share-same st (%car d) (%cdr d))) e))))
     (let* ((t (typed-again st (once-named st (clean st (whole-term d) 8)) 32))
            (b (once-named st (sunk-conses (at-once st (watched st t (trim-units (direct-units st t))))))))
-      (let ((r (watched st b (loop-slots st (loops-seen b) b 1)))) (short-names (with-consts st (watched st r (shared-fields st r))))))))
+      (let* ((l (watched st b (loop-slots st (loops-seen b) b 1))) (r (watched st l (globals-named l)))) (short-names (with-consts st (watched st r (shared-fields st r))))))))
 (define (before-field? t) (-> (rterm) truth)
   (or (atom? t)
       (and (sym? (%car t))

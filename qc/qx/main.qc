@@ -346,7 +346,7 @@
     (if (if (%eq? (%kind r) (quote list)) (%eq? (%car r) (quote mix-error)) #f) (fail (%symcat "error: " (%sys-text (%cdr r)))) r))
 (define (IMAGES) (in-root "target/qx-image"))
 (define (main-file lang) (cat (list "qc/qx/" lang "-main.qc")))
-(define (main-run lang) (ex (app (front-files (parsed-as lang)) (list (in-root "qc/qx/linked.qc") (in-root "qc/qx/shebang.qc") (in-root (main-file (%sys-text lang))))) (quote ())))
+(define (main-run lang) (ex (app (front-files (parsed-as lang)) (app (list (in-root "qc/qx/linked.qc") (in-root "qc/qx/shebang.qc") (in-root (main-file (%sys-text lang)))) (if (%eq? (parsed-as lang) (quote js)) (list (in-root "qc/qx/helper.qc")) (quote ())))) (quote ())))
 (define (main-term name) (let ((lang (lang-of (cat (list "x." name))))) (with-forms name (with-parsers lang (main-run lang)))))
 (define (with-forms lang term) (list (quote let) (list (list (quote FORMS) (quoted (form-rows (lang-of (cat (list "x." lang))))))) term))
 (define (form-rows g) (concat-map (fn (r) (if (%eq? (kid r 0) g) (kids-from r 1) (quote ()))) (all-kids (one-in (read-text (in-root "qc/forms.qc"))))))
