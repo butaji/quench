@@ -23,3 +23,4 @@
         (concat-map (fn (x) (let ((f (text-or-empty x))) (if (ends? ".qc" f) (list f) (group-files rows f)))) (kids-from (%car own) 1)))))
 (define (HEAP-ROOM) 268435456)
 (define (text-in d i) (%sys-text (kid d i)))
+(define (leaves t) (-> (data) int) (if (%eq? (%kind t) (quote list)) (+ (leaves (%car t)) (leaves (%cdr t))) 1))

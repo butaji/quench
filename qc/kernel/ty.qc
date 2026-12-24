@@ -47,7 +47,7 @@
   (NotRecord (tid int) (name sym)))
 (data Place (Place (in sym) (op sym) (arg int) (expr Expr)))
 (data Fault (Fault (at Place) (got Type) (want Type)))
-(data Twin (Twin (at Place) (left Type) (right Type)))
+(data Twin (Twin (at Place) (left Type) (right Type)) (Asked (at Place) (on Type) (yes Test) (no Test)))
 (data Scheme (Scheme (type Type) (vars (seq Type))))
 (data (Ints bare) (IntWords (words (block (rest int)))))
 (data (TypeTab bare) (Types (words (block (rest (or (lits 0) (seq (pair Term Type))))))))
