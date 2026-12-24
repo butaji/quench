@@ -169,7 +169,7 @@ impl Mem {
 
     /// A text of N zero bytes. The whole pages of a big one are mapped anew: the system hands them out zeroed, each when it is first used.
     pub fn alloc_zeros(&self, n: usize) -> Result<W, Fault> {
-        use crate::clif::code::{map_zeros, PAGE};
+        use crate::clif::pages::{map_zeros, PAGE};
         let w = self.alloc(K_STR, str_words(n))?;
         fill_str(w, &[], &[]);
         set(w, STR_LEN, W::uint(n as u64));
@@ -229,8 +229,8 @@ impl Mem {
     pub fn map_made(&self, file: &std::fs::File, mut at: u64, lens: [usize; 3]) -> Result<(), String> {
         let (lo, end) = self.heap();
         for (to, len) in [self.statics as u64, lo, self.maps[1].0 as u64].into_iter().zip(lens) {
-            crate::clif::code::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())?;
-            at += len.next_multiple_of(crate::clif::code::PAGE) as u64;
+            crate::clif::pages::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())?;
+            at += len.next_multiple_of(crate::clif::pages::PAGE) as u64;
         }
         self.set_st(S_HEAP_HI, W::uint(end));
         Ok(())

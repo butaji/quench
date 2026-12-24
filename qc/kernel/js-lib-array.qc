@@ -190,7 +190,6 @@
       (if (if (%eq? n 1) (if (cls? this (quote array)) (push-fits? this (%load this 5)) #f) #f)
           (let ((k (%load this 5))) (begin (dense-put (%load this 3) k (flat a)) (obj-len-put this (%add k 1)) (JSInt (%add k 1))))
           (all this n a b c nt)))))
-(define (push-fits? o k) (-> ((class array) int) Truth) (if (%eq (%load o 6) OPEN-INDEXED) (if (%lt k (%len (%load o 3))) (open-chain? (%load o 1)) #f) #f))
 (define (ap-push o xs) (-> (JSObject (seq JSValue)) JSValue) (if (cls? o (quote array)) (if (arr-appends? o) (JSInt (arr-push-all o xs)) (ap-push-any o xs)) (ap-push-any o xs)))
 (define (arr-appends? o) (-> ((class array)) bool)
   (if (if (%eq (%and (%load o 6) 3) 1) (if (dense? o) (%le (%load o 5) (%len (%load o 3))) #f) #f) (not (chain-has-index? (%load o 1))) #f))
