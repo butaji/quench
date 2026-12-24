@@ -282,7 +282,7 @@
  (type nows (pair nowmap (seq int))) (takes split-spine splitting cellmap rbinds int int int nows rbinds) (gives split-spine (pair rbinds nows)) (takes split-end splitting cellmap nows rterm int int)
  (gives split-end (pair rterm nows)) (takes split-arm splitting cellmap nows rterm int int) (gives split-arm (pair rterm nows)) (takes joined-now nows nows nows) (gives joined-now nows) (takes check-end cellmap rterm)
  (gives check-end cellmap) (takes arm-stores cellmap rterm lastmap) (gives arm-stores lastmap) (takes stored-now nowmap int rterm) (takes stored-too nows int rterm) (gives stored-too nows) (gives stored-now nowmap)
- (takes emit _ rterm) (takes faulted _ rterm) (gives faulted val) (gives scope-term rterm) (gives sp-term rterm) (type hdef (pair sym (pair names (pair rterm (pair int nil))))) (type hdefs (seq hdef)) (takes by-hash hdefs)
+ (takes emit _ rterm) (takes buf-bind sxb sym rterm) (gives buf-bind sym) (takes named-v sxb rterm) (gives named-v sym) (takes faulted _ rterm) (gives faulted val) (gives scope-term rterm) (gives sp-term rterm) (type hdef (pair sym (pair names (pair rterm (pair int nil))))) (type hdefs (seq hdef)) (takes by-hash hdefs)
  (gives by-hash hdefs) (takes merge-defs hdefs hdefs) (gives merge-defs hdefs) (takes halves hdefs hdefs hdefs) (gives halves (pair hdefs hdefs)) (gives un-level int) (gives un-params names) (takes un-call? _ _)
  (gives un-drop rterm) (gives un-dropped rterm) (gives un-kept rterms) (takes leaves? rterm) (gives held-load rterm) (type hword (pair sym (pair int (pair rterm (pair int nil))))) (takes held-both (seq hword) (seq hword))
  (takes loops-seen rterm) (takes slot-op rterm) (gives slot-op (or int rload rstore)) (gives ls-first rterm) (gives ls-param rterm) (gives ls-try rterm)
