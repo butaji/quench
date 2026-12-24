@@ -61,21 +61,20 @@
 ;; A gap under twelve lines is passed over: opening it costs more than the room it gives. A word shows six lines at once; the search
 ;; goes on behind the last used one of the twelve, so no line of a full stretch is looked at alone.
 (gc-hole (fn (l) (let ((v (%word (%add l 6)))) (if (%eq v 0) (let ((w (%word l))) (if (%eq w 0) l (gc-hole (%add l (gc-past w))))) (gc-hole (%add l (%add 6 (gc-past v))))))))
-;; A heap that already has room for what lives and for what it may still take looks a second time before it grows, for the gaps that were passed over: free runs of two to eleven lines. A longer
+;; A heap that already has room for what lives and for what it may still take looks a second time before it grows, for the gaps that were passed over: free runs of six to eleven lines. A longer
 ;; run may hold what was allocated since the collection, whose lines have no mark yet; so may what follows S-START, and what lies before S-BIG's new place.
 (gc-end
  (fn (n lo ls le)
    (if (if (%eq (gc-st S-SLIT) 0) (%lt (%add (gc-st S-LIVE) (gc-st S-BUDGET)) (%shl (%sub le ls) LINE-SHIFT)) #f)
        (let ((s (gc-set S-SLIT 1)) (b (gc-set S-BIG (gc-st S-FRONTIER)))) (gc-find n (if (%lt lo (gc-st S-START)) (gc-free-end (gc-line (gc-st S-START)) le) ls) lo ls le))
        (let ((s (gc-set S-SLIT 2))) (gc-grow n (gc-st S-FRONTIER))))))
+;; The gaps of six to eleven lines: a smaller one costs more than it gives on any look.
 (gc-slit
- (fn (l le full)
+ (fn (l le)
    (if (%lt l le)
        (let ((w (%word l)))
-         (if (%eq w full) (gc-slit (%add l 6) le full)
-             (if (%eq w 0) (let ((e (gc-free-end l le))) (if (if (%lt e le) (%lt e (%add l 12)) #f) l (gc-slit e le full)))
-                 (if (%lt 0 (%peek8 l)) (gc-slit (%add l 1) le full)
-                     (if (%lt 0 (%peek8 (%add l 1))) (gc-slit (%add l 2) le full) l)))))
+         (if (%eq w 0) (let ((e (gc-free-end l le))) (if (if (%lt e le) (%lt e (%add l 12)) #f) l (gc-slit e le)))
+             (gc-slit (%add l (gc-past w)) le)))
        le)))
 (gc-past (fn (w) (if (%lt 0xffffffffff w) 6 (if (%lt 0xffffffff w) 5 (if (%lt 0xffffff w) 4 (if (%lt 0xffff w) 3 (if (%lt 0xff w) 2 1)))))))
 ;; Long gaps are walked 48 lines at once, their rest six lines and then one at a time.
@@ -89,7 +88,7 @@
 (gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-next (%add l 1) le)) le)))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
-   (let ((l (if (%eq (gc-st S-SLIT) 1) (gc-slit from le (gc-lines-full (gc-st S-EPOCH))) (gc-hole from))))
+   (let ((l (if (%eq (gc-st S-SLIT) 1) (gc-slit from le) (gc-hole from))))
      (if (%lt l le)
          (let ((most (%add l (%shr (gc-up (gc-larger n (gc-larger GROW-BYTES (%sub (gc-st S-BUDGET) (gc-st S-SPENT)))) LINE-BYTES) LINE-SHIFT)))
                (e (gc-free-end (%add l 1) (gc-smaller most le))) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)) (own (if (%eq e le) (gc-tail room) room)))
