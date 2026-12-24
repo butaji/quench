@@ -26,7 +26,7 @@
   (let* ((how (closed-names st bs)) (at (exprs-in-binds bs)) (rows (tab-new (len bs))) (frees (tab-new (len bs))))
     (begin
       (each (fn (b) (let ((x (bind-name b))) (%store frees (hash-slot frees x) (tab-with frees x (all-free (bind-value b)))))) bs)
-      (let* ((refs (fn (x) (names-at frees x)))
+      (let* ((refs (fn (x) (tab-list frees x)))
              (sig-of (fn (x) (list3 x (count-at how x) (sig-text st x))))
              (face (fn (x) (let ((r (tab-get rows x))) (if (%eq (count-at how x) OPEN) (if (pair? r) (list2 x (%cdr (%cdr r))) (list2 x OPEN)) (sig-of x)))))
              (used (fn (xs) (concat-map (fn (x) (let ((r (tab-get rows x))) (if (pair? r) (if (%eq (count-at how x) OPEN) (list1 (%car (%cdr r))) (quote ())) (quote ())))) xs)))
@@ -38,7 +38,6 @@
                    (quote ()) (rings-by bs (fn (x) (keep (fn (y) (if (pair? (tab-get at y)) (%eq (count-at how y) OPEN) #f)) (refs x)))))))
         (rev (%cons (unit MAIN-UNIT (quote ()) (all-free main) (list2 (sig-text st (quote main)) (text-key (raw-of main))) (len-of-units made)) made))))))
 (define (len-of-units us) (-> ((seq Unit)) int) (if (%null? us) 0 (%add 1 (%load (%car us) 4))))
-(define (names-at t x) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) (quote ()))))
 (define (ints-at t i) (-> (Links int) (seq int)) (let ((x (%load t i))) (if (pair? x) x (quote ()))))
 (define (ties ks at) (-> ((seq Kept) UnitTab) (seq Tied))
   (let* ((t (tab-new 1024))

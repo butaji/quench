@@ -103,4 +103,4 @@ for (const run of [() => fresh.up(24), () => plain.up(24)]) {
   for (let i = 0; i < 400; i++) for (let y = 0; y < 50; y++) for (let x = 0; x < 40; x++) { const p = view.at(x, y); sum += p.x + p.y; }
   if (Math.round(sum) !== 5636000) throw new Error('a whole product handed to a method: ' + sum);
 }
-print("js hot method ok");
+console.log("js hot method ok");
