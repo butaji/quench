@@ -37,7 +37,7 @@ pub fn print(unit: W, module: &mut Unit) -> R<Vec<(String, FuncId, Vec<String>)>
         heads.push(items[1..].iter().map(|&n| sym(n).map(str::to_string)).collect::<R<Vec<String>>>()?);
     }
     let todo: Vec<_> = texts.iter().zip(&ids).zip(&heads).filter_map(|((t, &(_, id)), names)| Some((module.kept(id, t)?, t, names))).collect();
-    let read = code::spread(todo, |f| f.1.len(), |(built, t, names)| {
+    let read = code::spread(todo, 20000, |f| f.1.len(), |(built, t, names)| {
         let func = cranelift_reader::parse_functions(&t[t.find('\n').unwrap_or(0)..]).map_err(|e| format!("{e}\n{t}"))?.pop().ok_or("an empty function")?;
         Ok((built, func, names))
     })?;

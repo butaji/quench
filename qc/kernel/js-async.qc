@@ -218,7 +218,7 @@
 (define (pm-await v cont) (-> (JSValue (-> (sym JSValue) any)) int)
   (let* ((r (cur-realm)) (go (if (%eq? r (home-realm)) cont (fn (m x) (in-realm r (fn () (begin (cont m x) (quote ()))))))))
     (pm-watch v (fn (x) (go NEXT x)) (fn (x) (go THROW x)))))
-(define (await-value v) (-> (JSValue) JSValue) (resume-value (shift k (%cons YIELD (%cons (%cons AWAITM v) k)))))
+(define (await-value v) (-> (JSValue) JSValue) (resume-value (yield-out (%cons AWAITM v))))
 (define (async-start thunk) (-> ((-> () JSValue)) (class promise))
   (let ((p (pm-now)))
     (begin (af-run p (fn (m) (Ended (thunk))) (%cons NEXT (quote ()))) p)))
@@ -344,7 +344,7 @@
 (define (ag-yresult rec r ret?) (-> (IterRec JSValue bool) JSValue)
   (if (obj? r)
       (let* ((done (truthy? (js-get r (quote done)))) (v (js-get r (quote value))))
-        (cond ((not done) (ag-ystep rec (shift k (%cons YIELD (%cons (%cons YSTARM v) k)))))
+        (cond ((not done) (ag-ystep rec (yield-out (%cons YSTARM v))))
               (ret? (gen-gone v)) (else v)))
       (throw-type (quote not-object))))
 
