@@ -1,7 +1,7 @@
 (data Proof (Proof (lang sym) (name sym) (residual sym) (twin sym)))
 (define (PROOFS) (-> () sym) (quote target/jones-proof/))
 (define (PROVEN-FILES) (-> () (seq sym))
-  (app (JONES) (map (fn (f) (%symcat "qc/qx/check/proof/" (%slice f 0 (- (%byte-len f) 3)))) (keep (fn (f) (ends? (quote .qc) f)) (%sys-list "qc/qx/check/proof/")))))
+  (app (JONES) (map (fn (f) (%symcat "qc/qx/check/proof/" (%slice f 0 (- (%byte-len f) 3)))) (keep (fn (f) (ends? (quote .qc) f)) (folder-names "qc/qx/check/proof/")))))
 (define (lean-job args) (-> ((seq sym)) (seq sym)) (app (list "env" (%symcat "LEAN_PATH=" (PROOFS)) "lean") args))
 (define (proof-path name lang ext) (-> (sym sym sym) sym) (cat (list (PROOFS) (base-name name) "-" lang ext)))
 (define (own-call t own?) (-> (data (-> (data) bool)) data)

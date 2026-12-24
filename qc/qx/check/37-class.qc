@@ -54,7 +54,7 @@
 (define (class-file c)
   (match c ((CkAlone f) f) ((CkRun f _) f) ((CkAloneWrong f _) f) ((CkWrites f) f) ((CkLong f) f)))
 (define (write-case n) (let ((f (cat (list "writes/" n)))) (if (= (%find n "ok-" 0) 0) (CkAlone f) (CkWrites f))))
-(define (WRITE-CASES) (map write-case (%sys-list "qc/qx/check/class/writes")))
+(define (WRITE-CASES) (map write-case (folder-names "qc/qx/check/class/writes")))
 (define (class-law-name c)
   (match c ((CkRun f _) (%symcat (quote class-run-) f)) (else (%symcat (quote class-) (class-file c)))))
 (define (long-value n x) (if (= n 0) x (long-value (- n 1) (cat (list "(%cons (swap (dup 1)) " x ")")))))
