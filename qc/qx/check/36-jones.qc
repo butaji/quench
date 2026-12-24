@@ -11,8 +11,6 @@
 (define (JONES-JOBS names ext) (map (fn (n) (list (qx) (quote show) (quote jones-checked) (%symcat n ext))) names))
 (define (missing-cost) (-> () JonesCost) (JonesCost -1 -1 -1 -1))
 (data JonesReport (JonesReport (cost JonesCost report-cost) (unexplained int report-unexplained)))
-(define (exact-fields? xs n) (-> (data int) truth)
-  (cond ((= n 0) (%null? xs)) ((pair? xs) (exact-fields? (%cdr xs) (- n 1))) (else #f)))
 (define (cost-fields t) (-> (data) JonesCost)
   (if (if (exact-fields? t 4) (all? (fn (v) (if (int? v) (not (< v 0)) #f)) (all-kids t)) #f)
       (let ((s (int-in (kid t 0)))) (JonesCost s (int-in (kid t 1)) (+ s (int-in (kid t 2))) (int-in (kid t 3))))
