@@ -24,7 +24,7 @@
 (define (small-fn? e)
   (if (if (pair? e) (%eq? (%car e) (quote fn)) #f) (small-body? (caddr e)) 0))
 (define (small-body? b)
-  (cond ((atom? b) 1) ((later? b) 1) ((pair? (lone-let b)) (if (fits? b SHARE-SIZE) (if (call-only? (lone-let b)) 1 (steps? b (if (fits? b STEPS-SIZE) 1 0))) 0))
+  (cond ((atom? b) 1) ((later? b) 1) ((fn-term? b) (if (atom? (caddr b)) 1 0)) ((pair? (lone-let b)) (if (fits? b SHARE-SIZE) (if (call-only? (lone-let b)) 1 (steps? b (if (fits? b STEPS-SIZE) 1 0))) 0))
         ((pair? b) (if (nest-call? b) 1 (if (leaf-if? b) 1 (if (if (pure-op? b) 1 (reads-slot? (%car b))) (all-atoms? (%cdr b)) 0)))) (else 0)))
 (define NEST-SIZE 8)
 (define (nest-call? b) (if (if (fits? b NEST-SIZE) (nest? b) #f) #t (passes-on? b)))
