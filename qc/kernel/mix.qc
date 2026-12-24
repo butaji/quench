@@ -62,7 +62,7 @@
           (tops-of fx root)
           (let ((a (ann fx root)))
             (begin (map (fn (l) (ann-copy fx l)) (%load (%load fx IDS) COPIED))
-                   (let* ((all (%load fx LT)) (lams (needed-lams a all)) (one (one-of-each (fn (l) (bit? fx l LIFTED)) a lams all))) (list (%car one) (let ((at (bases-of (app (cadr one) (caddr one))))) (%cons (lam-trie (with-bases at (cadr one)) 0) (lam-trie (with-bases at (caddr one)) 0))) (app inputs (own-inputs fx)) (%load (%load fx NUMS) EXTERN) pins (known-names lams) (quote ())))))))))
+                   (let* ((all (%load fx LT)) (lams (needed-lams a all)) (one (one-of-each (fn (l) (bit? fx l LIFTED)) a lams all))) (list (%car one) (let ((at (bases-of (cadr one)))) (%cons (lam-trie (with-bases at (cadr one)) 0) (%cons (lam-trie (caddr one) 0) (lam-trie (keep (fn (e) (not (sym? (e-name e)))) (caddr one)) 0)))) (app inputs (own-inputs fx)) (%load (%load fx NUMS) EXTERN) pins (known-names lams) (quote ())))))))))
 (define (bases-of es)
   (hm-of (concat-map (fn (e) (let ((n (e-owner e))) (if (sym? n) (param-bases n (e-pids e) 0) (quote ())))) es) (%add 1 (len es))))
 (define (with-bases at es)
