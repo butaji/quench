@@ -1,5 +1,5 @@
 (define (printer-context st tab init open typed img n)
-  (make-block
+  (PCx
     (nums-new st tab open typed)
     (texts-new init img)
     (codes-new)
@@ -70,7 +70,7 @@
          (drain! cx)))
 ;; A unit that names nothing of the program is as closed as one that does: no later code can call its functions.
 (define (lower term st tab img) (if (head? term (quote world)) (lower-in (let ((w (kid term 1))) (cond ((pair? w) w) ((%null? w) (quote closed)) (else (quote typed)))) (kid term 2) st tab img) (lower-in (quote ()) term st tab img)))
-(define (change cx r) (-> (PCx PEdit) int) (fills cx)
+(define (change cx r) (-> (PCx PEdit) int) (changes cx)
   (match r
     ((NumPut i v) (begin (%store (%load cx NUMS) i v) 0))
     ((NamePut i v) (begin (%store (%load cx NAMES) i v) 0))

@@ -48,7 +48,7 @@
 (define (want-co xs n fname) (-> ((seq Value) int sym) LuaThread) (co-of (nth xs n) (fn () (want-error xs n fname "coroutine"))))
 (define (co-status c) (%load c CO-STATUS))
 (define (co-set! c s) (changes c) (%store c CO-STATUS s))
-(define (co-main? c) (-> (LuaThread) bool) (%eq? (%car c) (%car (%load (prog) S-MAIN))))
+(define (co-main? c) (-> (LuaThread) truth) (%eq? (%car c) (%car (%load (prog) S-MAIN))))
 
 (define CO-NEST-MAX 200)
 (define (co-run c go) (-> (LuaThread (-> () (seq Value) Answer)) Resumed)
