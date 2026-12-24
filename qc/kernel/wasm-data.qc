@@ -21,7 +21,7 @@
 (data Ext (ExtFunc (func Obj)) (ExtTable (table Table)) (ExtMem (mem Mem)) (ExtGlobal (cell Cell)) (ExtTag (tag Obj)))
 (data (Exports bare) (ExportsAre (of (seq (pair sym Ext)))))
 (data (Inst state)
-  (Inst (mem (or nil Mem)) (funcs (block (rest Obj))) (mems (block (rest Mem))) (globals (block (rest Cell))) (tables (block (rest Table))) (tags (block (rest Obj)))
+  (Inst (mem Mem) (funcs (block (rest Obj))) (mems (block (rest Mem))) (globals (block (rest Cell))) (tables (block (rest Table))) (tags (block (rest Obj)))
     (types Types) (elems (block (rest (block (rest WVal))))) (datas (block (rest (pair int int)))) (text sym) (exports (seq (pair sym Ext))) (mod WMod) (deep int)))
 (define I-MEM 0) (define I-FUNCS 1) (define I-MEMS 2) (define I-GLOBALS 3) (define I-TABLES 4) (define I-TAGS 5) (define I-TYPES 6) (define I-ELEMS 7) (define I-DATAS 8) (define I-TEXT 9) (define I-EXPORTS 10) (define I-MOD 11) (define I-DEEP 12)
 (define O-TYPE 0) (define O-RUN 1) (define O-HOME 2) (define O-ITEMS 3)

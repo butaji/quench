@@ -53,8 +53,6 @@
       (begin (on-overflow (fn (u) (trap "call stack exhausted"))) (on-nomem (fn (u) (trap "out of memory")))
         (match r ((Gave vs) (in-vals vs)) ((Trapped why) (trap why)) ((Threw x) (raise-with (%cons (quote throw) x))))))))
 (define (type-id-of ts t) (-> (Types GuestType) int) (changes ts) (match t ((GuestType ps rs) (intern ts (list1 (WType K-FUNC ps rs -1 #t))))))
-(define (plain-home ts) (-> (Types) Frame)
-  (root-frame (Inst (quote ()) (%alloc 0) (%alloc 0) (%alloc 0) (%alloc 0) (%alloc 0) ts (%alloc 0) (%alloc 0) "" (quote ()) (mod-new ts) 0)))
 (define (ext-bytes x) (-> (Ext) sym) (match x ((ExtMem m) (%load m 0)) (else "")))
 (define (ext-size x) (-> (Ext) int) (match x ((ExtMem m) (%load m 1)) ((ExtTable t) (%load t 1)) (else 0)))
 (define (ext-grow x by v) (-> (Ext int GuestVal) int) (match x ((ExtMem m) (mem-grow m by)) ((ExtTable t) (table-grow t v by)) (else -1)))
