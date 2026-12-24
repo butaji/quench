@@ -206,7 +206,9 @@ partial def same (P : Array (String × T)) (row : String × String) (r t : T) : 
     modify fun m => { m with slot := some (p, i) }
     same v t
   | r, .call g bs => do
-    guard (!recurs P g)
+    -- A residual can inline a whole mutual cycle up to its back edge.
+    -- The current row proves that edge. Only open acyclic helpers before it.
+    guard (g != row.2 && !recurs (P.filter (·.1 != row.2)) g)
     modify fun m => { m with opened := g :: m.opened }
     same r ((← P.toList.lookup g).over bs)
   | r, t => if r == t then pure () else failure
@@ -395,7 +397,7 @@ def main (args : List String) : IO UInt32 := do
     -- a call the function makes itself is not the program's call of it
     if R.any fun (g, _) => (gather rf[g]!.body ({}, #[])).2.any fun c => c.1 == f && c.2 == as then continue
     if let some cert := counted R P as bs <|> inStep R P f g as bs then
-      IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n")
+      IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
       return 0
   IO.println (whyNot rf defs)
   return 2
