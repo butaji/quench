@@ -116,8 +116,8 @@
          (r (match ft
               ((Arrow _ ps out _) (if (any? (fn (p) (match p ((Viewed _ _) #t) (else #f))) ps) (var! st (quote call)) out))
               (else (var! st (quote call)))))
-         (cm (if (lit-name? f (quote mkobj)) (classed-ts st as ts) (quote ()))))
-    (begin (use! st ft (Arrow (fresh) (if (pair? cm) cm ts) r (%load st S-ANSWER)) (quote call) 0 e) (if (lit-name? f (quote mkobj)) (class-made! st as ts r) (if (own-state? st f) (own-only! st (quote state) r) (call-result! st f as env ft r))))))
+         (cm (if (class-maker? st f env as) (classed-ts st as ts) (quote ()))))
+    (begin (use! st ft (Arrow (fresh) (if (pair? cm) cm ts) r (%load st S-ANSWER)) (quote call) 0 e) (if (pair? cm) (class-made! st as ts r) (if (own-state? st f) (own-only! st (quote state) r) (call-result! st f as env ft r))))))
 (define (returns-name? x e) (-> (sym Expr) truth)
   (match e
     ((Name y) (%eq? x y))
@@ -163,7 +163,12 @@
 (define (first-type st ts) (-> (State (seq Type)) Type) (if (%null? ts) (%load st S-ANSWER) (%car ts)))
 (define (classed-ts st as ts) (-> (State (seq Expr) (seq Type)) (seq Type))
   (match (bare (second as)) ((Lit v) (if (pair? (class-at st v)) (if (pair? (nth1 ts 2)) (app (list2 (first-type st ts) (first-type st (if (pair? ts) (%cdr ts) ts))) (list1 (never! st))) (quote ())) (quote ()))) (else (quote ()))))
-(define (lit-name? e n) (match (bare e) ((Name x) (%eq? x n)) (else #f)))
+(define (class-maker? st f env as) (-> (State Expr Env (seq Expr)) truth)
+  (match (bare f)
+    ((Name x)
+      (and (one? (rest-of (rest-of as))) (%eq? (plain-name x) (quote mkobj))
+           (%null? (local env x)) (makes-new? st x)))
+    (else #f)))
 (define (class-made! st as ts r) (-> (State (seq Expr) (seq Type) Type) Type)
   (let ((c (match (bare (second as)) ((Lit v) (class-at st v)) (else (quote ())))) (made (nth1 ts 2)))
     (if (if (pair? c) (pair? made) #f)
@@ -298,7 +303,7 @@
              (one? values) (kept? x (%car values)))
         (%cons (%car i) done) done)))
 (define (kept? x e) (-> (sym Expr) truth)
-  (match e ((Name _) #t) ((Op op es) (if (%eq? op (quote %cons)) (all? (fn (v) (kept? x v)) es) (not (used-in? x e)))) (else (not (used-in? x e)))))
+  (match (bare e) ((Name _) #t) ((Op op es) (if (%eq? op (quote %cons)) (all? (fn (v) (kept? x v)) es) (not (used-in? x e)))) (else (not (used-in? x e)))))
 (define (after-head? st x n bs b env done) (-> (State sym Expr (seq Bind) Expr Env (seq int)) truth)
   (match n
     ((Op op es)
@@ -315,7 +320,7 @@
             (else #f))))
       #f))
 (define (starts-loop? go b done) (-> (sym Expr (seq int)) truth)
-  (match (bare b) ((Apply f as) (if (is-name? go f) (match (first-of as) ((Lit v) (if (%eq? (%kind v) (quote int)) (if (%le 0 v) (%le v (first-unfilled done 0)) #f) #f)) (else #f)) #f)) (else #f)))
+  (match (bare b) ((Apply f as) (if (is-name? go f) (match (bare (first-of as)) ((Lit v) (if (%eq? (%kind v) (quote int)) (if (%le 0 v) (%le v (first-unfilled done 0)) #f) #f)) (else #f)) #f)) (else #f)))
 (define (steps-loop? x n go i body head) (-> (sym Expr sym sym Expr (seq Expr)) truth)
   (match body
     ((If c a _) (if (below-end-of? i n c)
@@ -329,7 +334,7 @@
   (match e ((Op op es) (if (%eq? (plain-slot op) (quote %store)) (if (is-name? x (bare (first-of es))) (if (same-end? (if (pair? head) (Op (quote %add) (list2 (%car head) (Name i))) (Name i)) (second es)) (all? (fn (v) (not (used-in? x v))) (rest-of es)) #f) #f) #f)) (else #f)))
 (define (goes-on? go i e) (-> (sym sym Expr) truth) (match e ((Apply f as) (if (is-name? go f) (next-of? i (first-of as)) #f)) (else #f)))
 (define (below-end-of? i n c) (-> (sym Expr Expr) truth)
-  (match c ((Op op es) (if (%eq? op (quote %lt)) (if (is-name? i (first-of es)) (if (holds-name? i n) #f (same-end? n (second es))) #f) #f)) (else #f)))
+  (match (bare c) ((Op op es) (if (%eq? op (quote %lt)) (if (is-name? i (bare (first-of es))) (if (holds-name? i n) #f (same-end? n (bare (second es)))) #f) #f)) (else #f)))
 (define (same-end? a b) (-> (Expr Expr) truth)
   (match a
     ((Name x) (is-name? x b))
@@ -337,4 +342,4 @@
     ((Op op es) (match b ((Op op2 es2) (if (if (%eq? op op2) (%eq (len es) (len es2)) #f) (all? (fn (p) (same-end? (%car p) (%cdr p))) (zip es es2)) #f)) (else #f)))
     (else #f)))
 (define (next-of? i e) (-> (sym Expr) truth)
-  (match e ((Op op es) (if (%eq? op (quote %add)) (if (is-name? i (first-of es)) (match (second es) ((Lit v) (%eq? v 1)) (else #f)) #f) #f)) (else #f)))
+  (match (bare e) ((Op op es) (if (%eq? op (quote %add)) (if (is-name? i (bare (first-of es))) (match (bare (second es)) ((Lit v) (%eq? v 1)) (else #f)) #f) #f)) (else #f)))
