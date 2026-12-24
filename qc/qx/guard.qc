@@ -2,6 +2,8 @@
 (define (types-jobs w r term)
   (let ((path (types-path w r))) (if (< 0 (%sys-mtime path)) (quote ()) (list (alone-job path w r (term) (fn (ls) (memo-done! path (fn (tmp) (%sys-write tmp (cat (map (fn (l) (cat (list l (nl)))) ls)))))))))))
 (define (typed-list w) (let ((r (typed-recipe w))) (begin (jobs-run! (types-jobs w r (fn () (realize r)))) (read-text (types-path w r)))))
+(define (kinds-path path) (cat (list path ".kinds")))
+(define (given-results w) (let ((r (typed-recipe w))) (begin (jobs-run! (types-jobs w r (fn () (realize r)))) (one-in (read-text (kinds-path (types-path w r)))))))
 (define (parts-of w) (if (program-of w) (list w) (let ((l (source-kind w))) (if (%eq? l (quote qc)) (list w) (list w (parser-group l))))))
 (define (judge-jobs! ws n more)
   (if (%null? ws) (jobs-run! more)
