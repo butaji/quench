@@ -193,7 +193,6 @@
     (begin (%sys-run (list (list "mkdir" "-p" (dir-of path))) 10000) (write! tmp)
            (if (if (%sys-rename tmp path) 1 (< 0 (%sys-mtime path))) 0 (fail (%symcat "cannot write " path))))))
 (define (data-in data) (fn (in) (wrote? in (cat (spliced (%sys-show data) 0 in (quote ()))))))
-(define (wrote? file text) (if (%eq? 0 (%sys-write file text)) #t #f))
 (define (spliced t i in acc) (-> (str int str (seq str)) (seq str))
   (let ((k (%find t "(%sys-kept " i)) (x (%find t "(%qx-text " i)))
     (if (if (< k 0) (< x 0) #f) (rev-onto (%cons (%slice t i (%byte-len t)) acc) (quote ()))

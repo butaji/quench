@@ -4,7 +4,7 @@
 (data Made (Made (self sym) (lua sym) (js sym) (small sym) (target sym)))
 (define (paren xs) (%symcat "(" (%symcat (cat (map (fn (x) (%symcat (text-or-empty x) " ")) xs)) ")")))
 (define (projection-write path t) (-> (sym sym) sym)
-  (if (proof-write! path t) path (die (%symcat "cannot write projection file " path))))
+  (if (wrote? path t) path (die (%symcat "cannot write projection file " path))))
 (define (written name t) (projection-write (tmp name) t))
 (define (text-job img name data) (kept-job img (written name data)))
 (define (kept-job img f) (-> (sym sym) (seq sym)) (list "sh" "-c" (KEPT-SH) "kept" (%symcat (dir-of (qx)) (quote quench)) img f))
