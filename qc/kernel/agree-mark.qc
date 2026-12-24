@@ -1,5 +1,5 @@
 (data CallMarks (CallMarks (calm Tree) (leaves Tree) (read Tree)))
-(define (mark-has? t x) (-> (Tree any) truth) (if (sym? x) (match (at-name t x) ((Unset) #t) (else #f)) #f))
+(define (mark-has? t x) (-> (Tree any) truth) (if (sym? x) (tree-has? t x) #f))
 (define (mark-names xs) (-> ((seq any)) Tree) (fold (fn (x t) (if (sym? x) (put-name t x (Unset)) t)) (Bare) xs))
 (define (mark-left? t) (-> (any) truth) (head-is? t (quote heap-level-left)))
 (define (mark-quiet-op? calm h) (-> (Tree any) truth)

@@ -70,7 +70,7 @@
       (else (if (sym? x) (list (quote if) c (arms-told (ask-put m x c (quote yes)) a) (arms-told (ask-put m x c (quote no)) b)) (list (quote if) c (arms-told m a) (arms-told m b)))))))
 (define (ask-put m x c way) (names-put m x (%cons (list c way) (names-or m x (quote ())))))
 (define (ask-known as c) (if (pair? as) (if (equal? (%car (%car as)) c) (cadr (%car as)) (ask-known (%cdr as) c)) (quote none)))
-(define (ask-pure? c) (if (atom? c) #t (if (%eq? (%car c) (quote quote)) #t (if (pure-op? c) (all? ask-pure? (rd-args c)) #f))))
+(define (ask-pure? c) (if (atom? c) #t (if (pure-op? c) (all? ask-pure? (rd-args c)) #f)))
 (define (ask-name c) (if (if (pair? c) (ask-pure? c) #f) (ask-first (rd-args c)) (quote ())))
 (define (ask-first as)
   (if (pair? as) (let ((a (%car as)) (r (ask-first (%cdr as)))) (cond ((not (pair? a)) (if (sym? a) a r)) ((%eq? (%car a) (quote quote)) r) (else (if (%null? r) (ask-name a) r)))) (quote ())))
