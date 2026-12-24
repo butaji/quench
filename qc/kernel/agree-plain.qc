@@ -94,6 +94,7 @@
   (case (kid t 0)
     ((%slot) (if (plain-roomy? t k) (%cons (quote %load) (ag-rest u)) u))
     ((%slot!) (if (plain-roomy? t k) (%cons (quote %store) (ag-rest u)) u))
+    ((%mul) (if (%eq? (kid u 2) 1) (kid u 1) u))
     (else u)))
 (define (plain-roomy? t k) (-> (any Tree) truth)
   (let ((at (ag-place t 2)))
