@@ -32,9 +32,8 @@
   (let ((rs (run-all (list j)))) (if (%null? rs) (begin (say (list "a job did not start")) (%exit 1)) (%car rs))))
 (define (run-jobs js) (-> ((seq (seq (or sym int)))) (seq sym)) (map outcome (run-all js)))
 (define (ran-nth rs i) (if (%null? rs) (Ran -1 0 "" "" 0) (if (= i 0) (%car rs) (ran-nth (%cdr rs) (- i 1)))))
-; Inside the tree: checks of two trees may run at once.
-(define (in-tree name) (cat (list (dir-of (qx)) "qx-check-" name)))
-(define (tmp name) (in-tree (%symcat name (quote .qc))))
+(define (tree-tmp name) (cat (list "/tmp/qx-check-" (itos (%hash (qx))) "-" name)))
+(define (tmp name) (tree-tmp (%symcat name (quote .qc))))
 (define (run-term name t)
   (let ((f (tmp name))) (%sys-write f (%sys-show t)) (job (quote run) (quote qc) f (quote ()))))
 

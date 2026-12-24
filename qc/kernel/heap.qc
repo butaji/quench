@@ -157,7 +157,6 @@
          (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0))
          (sc (gc-set S-SCAN start)) (sw (gc-set S-SLIT 0)))
      (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS))))) (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (%eq? (gc-fins) ready))))))
-(MINORS-MOST 64)
 (DULL-MOST 16)
 (YOUNG-ROOM 2097152)
 (gc-larger (fn (a b) (if (%lt a b) b a)))

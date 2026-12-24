@@ -31,7 +31,6 @@
     ((If _ a o) (if (has-fn? a) #t (has-fn? o)))
     (else #f)))
 (data Weave (Weave (self sym) (count int) (worker sym) (held (seq sym))))
-; The worker has a base name of its own: compiled units find a runtime function by its base name.
 (define (linking cx f ps b more) (-> (PCx sym (seq sym) Expr (seq Bind)) (seq Bind))
   (let* ((w (fresh cx (%symcat (base-name f) (quote /end)))) (h (fresh cx (quote head))) (l (fresh cx (quote last))) (qs (map (fn (p) (fresh cx p)) ps)) (n (len ps)))
     (%cons (Bind f (Fun ps (woven cx (Weave f n w (quote ())) b)))
