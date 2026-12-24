@@ -557,8 +557,6 @@
         (else -1)))
 (define (ag-exact? e h n) (-> (any sym int) truth) (if (head-is? e h) (%eq (len (all-kids e)) n) #f))
 
-;; A nonescaping local function called only on a false edge inherits
-;; the excluded kind of the actual argument. No heap facts cross the call.
 (data ExcludedKind (ExcludedKind (parameter sym excluded-name) (test any excluded-test)))
 (define (ag-kind-test? c x) (-> (any sym) truth)
   (cond ((not (ag-exact? c (quote %eq?) 3)) #f)
