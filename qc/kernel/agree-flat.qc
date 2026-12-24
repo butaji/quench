@@ -46,7 +46,7 @@
 (define (flat-words t r) (-> (any Tree) Tree)
   (cond ((sym? t) (match (at-name r t) ((Unset) r) (else (put-name r t (Unset))))) ((not (pair? t)) r) ((%eq? (%car t) (quote quote)) r)
         (else (fold flat-words r t))))
-(define (flat-has? r b) (-> (Tree any) truth) (match (at-name r (ag-bound b)) ((Unset) #t) (else #f)))
+(define (flat-has? r b) (-> (Tree any) truth) (tree-has? r (ag-bound b)))
 (define (flat-reach fs want) (-> ((seq any) Tree) Tree)
   (let* ((in (keep (fn (b) (flat-has? want b)) fs)) (more (fold (fn (b r) (flat-words (kid b 1) r)) want in)))
     (if (%eq (len in) (len (keep (fn (b) (flat-has? more b)) fs))) more (flat-reach fs more))))
