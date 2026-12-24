@@ -203,7 +203,9 @@
 
 (define (emit! cx i)
   (let ((j (if (%eq (num-at cx HOMES) 0) i (with-homes cx i))))
-    (begin (match (%load cx ROOTS) ((Roots want held top es) (leaves! cx i (Roots want held top es))) (else 0)) (code! cx CUR (%cons j (code-at cx CUR))))))
+    (begin (match (%load cx ROOTS) ((Roots want held top es) (leaves! cx i (Roots want held top es))) (else 0)) (if (writes? i) (wrote! cx) 0) (code! cx CUR (%cons j (code-at cx CUR))))))
+(define (writes? i) (-> (data) truth)
+  (if (pair? i) (case (%car i) ((brif jump return trap at) #f) ((=) (let ((e (kid i 2))) (if (pair? e) (case (%car e) ((call call_indirect) #t) (else #f)) #f))) (else #t)) #f))
 (define (with-homes cx i) (-> (PCx data) data)
   (cond ((head? i (quote at)) i)
         ((if (head? i (quote jump)) #t (head? i (quote brif))) (words-here cx i #t))

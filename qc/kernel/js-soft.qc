@@ -67,7 +67,7 @@
   (let* ((t (kid e 1)) (o (cx (kid t 1) sc)) (k (member-key t sc)) (g (member-get t sc)) (x (cx-soft (kid (kids e 2) 0) sc)) (rm (sc-realm sc)))
     (fn (env) (let* ((ov (o env)) (kv (k env)) (f (g ov kv)) (v (x env)))
                 (if (if (flt? v) (%eq? f (%load (realm-here rm) (R-SQRT))) #f) (%fsqrt v)
-                    (soften (call-direct f ov 1 v (quote ()) (quote ()) (quote ()))))))))
+                    (soften (call-direct f ov 1 v (quote ()) (quote ()))))))))
 (define (soft-target? e sc)
   (let ((t (kid e 2)))
     (if (if (%eq? (tag t) (quote Ident)) (soft-name? (name-of (kid t 1)) sc) #f)
