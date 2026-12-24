@@ -16,7 +16,7 @@
 (data (WordSet bare) (WordsAre (v (or nil (pair (pair int (pair sym bool)) (pair WordSet WordSet))))))
 (data (WordSlots bare) (WordSlotsAre (words (block (rest (or nil (pair sym (lits #t))))))))
 (data (WordTab bare) (WordTabIs (words (block int WordSlots))))
-(data LeanTarget (RowTarget (fixed Fixed)) (NumTarget (name sym)))
+(data (LeanTarget list) ((RowTarget = row-target) (fixed Fixed)) ((NumTarget = num-target) (name sym)))
 (data (ScopeItem list)
   ((Level = level) (names Names) (binds (seq Bind)))
   ((TopLevel = top) (names Names) (fixed FixedNames))
