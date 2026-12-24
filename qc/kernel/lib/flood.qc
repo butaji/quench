@@ -23,9 +23,9 @@
 (define (key-addr-lt a b) (bool (%lt (%addr a) (%addr b))))
 
 (define (level-of n) (if (%null? n) 0 (match n ((AvlNode _ _ _ _ lv) lv))))
-(define (tree-find n k)
-  (if (%null? n) -1
-      (match n ((AvlNode nk i l r _) (if (%eq? nk k) i (tree-find (if (key-lt k nk) l r) k))))))
+(define (tree-find n k miss)
+  (if (%null? n) miss
+      (match n ((AvlNode nk i l r _) (if (%eq? nk k) i (tree-find (if (key-lt k nk) l r) k miss))))))
 (define (rot-left k i l r lv)
   (match l ((AvlNode lk li ll lr llv) (AvlNode lk li ll (AvlNode k i lr r lv) llv))))
 (define (rot-right k i l r lv)
