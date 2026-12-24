@@ -153,7 +153,7 @@
   (case (%car v) ((S) (raw-kinds (raw v))) ((P) (kind-bit (quote list))) ((B Q) (kind-bit (quote ptr))) ((R) (late-kinds v)) (else (kind-bit (quote fn)))))
 (define (raw-kinds x) (if (%null? x) (kind-bit "nil") (kind-bit (%kind x))))
 (define (one-kind? ks) (if (%eq ks NO-KINDS) #f (%eq (%and ks (%sub ks 1)) 0)))
-(define (kind-named ks) (if (%eq ks (kind-bit "nil")) (%kind (quote ())) (bit-name KIND-NAMES ks 1)))
+(define (kind-named ks) (bit-name KIND-NAMES ks 1))
 (define (int-op h a b)
   (case h
     ((%add) (%add a b)) ((%sub) (%sub a b)) ((%mul) (%mul a b)) ((%and) (%and a b)) ((%or) (%or a b)) ((%xor) (%xor a b)) ((%shl) (%shl a b)) ((%shr) (%shr a b))
