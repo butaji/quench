@@ -112,6 +112,8 @@
   (if (if (block? t) (seen? c t) #f) (let ((v (%load (%load t T-SLOTS) (%load c 1)))) (if (%null? v) (field-missing c t k d) v)) (field-seek c t k d)))
 (define (method-get c t k d) (-> (Cache Value Value Site) Value)
   (if (if (block? t) (seen? c t) #f) (let ((held (%load c 6))) (if (%null? held) (let ((v (slot-at t (%load c 1)))) (if (%null? v) (method-own c t k d) v)) held)) (method-miss c t k d)))
+(define (method-any c t k d) (-> (Cache Value Value Site) Value) (begin (quote apart) (method-get c t k d)))
+(define (method-by unit c t k d) (-> (truth Cache Value Value Site) Value) (if unit (method-any c t k d) (method-get c t k d)))
 (define (method-miss c t k d) (-> (Cache Value Value Site) Value) (begin (quote apart) (method-seek c t k d)))
 (define (slot-at t i) (-> (LuaTable int) Value) (if (%lt i 0) (quote ()) (%load (%load t T-SLOTS) i)))
 (define (method-own c t k d) (-> (Cache LuaTable Value Site) Value) (begin (quote apart) (let ((v (if (%lt (%load c 1) 0) (class-above c t) (quote ())))) (if (%null? v) (method-seek c t k d) v))))
