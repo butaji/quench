@@ -70,12 +70,12 @@
   (if (%null? subs) subs
     (let ((rest (%cdr subs)))
       (if (if (%null? rest) #t (if (loc-script? (%car rest)) #t (loc-region? (%car rest)))) subs
-          (intl-gf-scan (intl-lower (%car subs)) rest (quote ()) subs)))))
+          (intl-gf-scan (tlower (%car subs)) rest (quote ()) subs)))))
 (define (intl-gf-scan lang vs before orig)
   (cond ((%null? vs) orig)
         ((%eq? (%byte-len (%car vs)) 1) orig)
-        ((tbl-has? INTL-GF-TABLE (%symcat (%symcat lang "-") (intl-lower (%car vs))))
-         (app (intl-split (tbl-get INTL-GF-TABLE (%symcat (%symcat lang "-") (intl-lower (%car vs))) EMPTY))
+        ((tbl-has? INTL-GF-TABLE (%symcat (%symcat lang "-") (tlower (%car vs))))
+         (app (intl-split (tbl-get INTL-GF-TABLE (%symcat (%symcat lang "-") (tlower (%car vs))) EMPTY))
               (app (rev before) (%cdr vs))))
         (else (intl-gf-scan lang (%cdr vs) (%cons (%car vs) before) orig))))
 
