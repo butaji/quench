@@ -93,7 +93,7 @@
   (let ((s (%load (%load (env-out env) I-DATAS) d))) (if (span-ok? from n (%sub (%cdr s) (%car s))) (%add (%car s) from) (out-of-bounds))))
 (define (elem-span env e from n why) (-> (Frame int int int sym) (block (rest WVal)))
   (let ((b (%load (%load (env-out env) I-ELEMS) e))) (if (span-ok? from n (%len b)) b (trap why))))
-(define NO-ITEMS (%alloc 0))
+(define NO-ITEMS (make-block))
 (define TABLE-WHY "out of bounds table access")
 (define (wide-spot m a n) (-> (Mem WVal int) int) (let ((i (index-in (wide? (%load m 1)) (int-or-0 a)))) (if (span-ok? i n (mem-size m)) i (out-of-bounds))))
 (define (args-2 vs) (first (rest-of vs))) (define (args-3 vs) (args-2 (rest-of vs)))

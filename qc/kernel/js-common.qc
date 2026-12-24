@@ -33,7 +33,7 @@
   (let ((rec (mod-block w path (mod-namespace) (quote ()))))
     (begin (mod-enter! w path rec) (set-compiled! rec #f (quote ()) (quote ()) (fn () (common-filled rec (common-exports (home-realm) path))) (fn () (set-linked! rec 1))) rec)))
 (define (common-filled rec v) (-> (ModRec JSValue) any)
-  (let ((ks (if (obj? v) (map to-string (keep (fn (k) (if (jsym? k) #f (not (%eq? k (quote default))))) (own-keys v))) (quote ()))))
+  (let ((ks (if (obj? v) (map (fn (k) (to-string (whole-or k))) (keep (fn (k) (if (jsym? k) #f (not (%eq? k (quote default))))) (own-keys v))) (quote ()))))
     (begin (mod-own! rec (quote default) (quote default) v)
            (if (obj? v) (each (fn (k) (mod-own! rec k k (js-get v k))) ks) 0)
            (fill-defs (%load rec 2) (lsort (%cons (%cons (quote default) (fn () v)) (map (fn (k) (%cons k (fn () (if (obj? v) (js-get v k) v)))) ks)) pair-less)))))

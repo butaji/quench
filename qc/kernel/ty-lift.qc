@@ -23,8 +23,17 @@
 (define (lifted-all l es env) (-> (IntTab (seq Expr) Names) (seq Expr)) (map (fn (e) (lifted l e env)) es))
 (define (lifted-top l e env) (-> (IntTab Expr Names) Expr)
   (match e
-    ((Let bs b) (let ((env2 (new-names l bs env))) (begin (each (fn (c) (match c ((Bind x v) (lift-out! l x (lifted-top l v env2) env2)))) bs) (lifted-top l b env2))))
+    ((Let bs b)
+      (if (if (one? bs) (if (makes-block? (bind-value (%car bs))) (fills-only? (bind-name (%car bs)) b) #f) #f) (lifted l e env)
+          (let ((env2 (new-names l bs env))) (begin (each (fn (c) (match c ((Bind x v) (lift-out! l x (lifted-top l v env2) env2)))) bs) (lifted-top l b env2)))))
     (else (lifted l e env))))
+(define (fills-only? x e) (-> (sym Expr) truth)
+  (match e
+    ((Name y) (%eq? x y))
+    ((Let bs b) (if (one? bs) (match (%car bs) ((Bind go v) (match v ((Fun _ _) (loop-start? go b)) (else (if (%eq? x go) #f (if (store-to? x v) (fills-only? x b) #f)))))) #f))
+    (else #f)))
+(define (loop-start? go e) (-> (sym Expr) truth) (match e ((Apply f _) (is-name? go f)) (else #f)))
+(define (store-to? x e) (-> (sym Expr) truth) (match e ((Op op es) (if (%eq? (plain-slot op) (quote %store)) (is-name? x (first-of es)) #f)) (else #f)))
 (data Filled (NotFilled) (Filled (before (seq (seq Bind))) (stores (seq (seq Bind))) (after Expr)))
 (define (made-whole e) (-> (Expr) Expr)
   (match e

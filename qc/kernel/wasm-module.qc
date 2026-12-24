@@ -4,7 +4,7 @@
   (Parts (imports (seq WImport)) (exports (seq WExport)) (start int) (globals (seq WGlobalDef)) (tables (seq WTableDef)) (elems (seq WElem)) (datas (seq WData)) (codes (seq (pair int int))) (count int)))
 (define P-IMPORTS 0) (define P-EXPORTS 1) (define P-START 2) (define P-GLOBALS 3) (define P-TABLES 4) (define P-ELEMS 5) (define P-DATAS 6) (define P-CODES 7) (define P-COUNT 8)
 (define REL 1099511627776)
-(define NO-IDS (%alloc 0))
+(define NO-IDS (make-block))
 (define (grown b xs) (block-from (list-back b (%sub (%len b) 1) xs)))
 
 (define (storage-type m r) (-> (WMod Rd) int) (changes r) (let ((b (peek-u8 r))) (if (within? b 119 120) (u8 r) (value-type m r))))
@@ -171,7 +171,7 @@
           (if (%eq (%load r 0) end) 0 (wasm-bad "section size mismatch")) (%store r R-END stop) (sections m p r stop (if (%eq id 0) last rank))))
       0))
 (define (module-of text ts) (-> (sym Types) WModule) (changes ts)
-  (let* ((r (rd-new text)) (m (WMod ts NO-IDS NO-IDS (%alloc 0) (%alloc 0) NO-IDS NO-IDS -1 NO-IDS (quote ()))) (p (Parts (quote ()) (quote ()) -1 (quote ()) (quote ()) (quote ()) (quote ()) (quote ()) 0)))
+  (let* ((r (rd-new text)) (m (WMod ts NO-IDS NO-IDS (make-block) (make-block) NO-IDS NO-IDS -1 NO-IDS (quote ()))) (p (Parts (quote ()) (quote ()) -1 (quote ()) (quote ()) (quote ()) (quote ()) (quote ()) 0)))
     (begin (if (%eq? (rd-text r 4) (%symbytes (quote (0 97 115 109)))) 0 (wasm-bad "magic header not detected"))
       (if (%eq (word-le r 4 0 0) 1) 0 (wasm-bad "unknown binary version"))
       (sections m p r (rd-end r) 0)
