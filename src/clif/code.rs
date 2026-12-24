@@ -63,6 +63,20 @@ pub fn map_file(addr: usize, file: &std::fs::File, offset: u64, len: usize, repl
     map(addr, len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | if replace { libc::MAP_FIXED } else { fixed_flag() }, Some(file), offset)
 }
 
+/// Maps fresh zero pages over what is at `addr`.
+pub fn map_zeros(addr: usize, len: usize) -> io::Result<()> {
+    map(addr, len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_NORESERVE | libc::MAP_FIXED, None, 0)
+}
+
+/// A new file that has no name on disk.
+pub fn unnamed() -> io::Result<std::fs::File> {
+    #[cfg(target_os = "linux")]
+    let fd = unsafe { libc::memfd_create(c"code".as_ptr(), libc::MFD_CLOEXEC) };
+    #[cfg(not(target_os = "linux"))]
+    let fd = unsafe { libc::fileno(libc::tmpfile()) };
+    if fd < 0 { Err(io::Error::last_os_error()) } else { Ok(unsafe { std::os::fd::FromRawFd::from_raw_fd(fd) }) }
+}
+
 pub fn writing<T>(f: impl FnOnce() -> T) -> T {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     unsafe { libc::pthread_jit_write_protect_np(0) };

@@ -72,7 +72,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%slice", |m, a| { let s = sym(m, a[0])?; let j = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len()); let i = usize::try_from(int(m, a[1])?).unwrap_or(0).min(j);
         m.alloc_str(&s[i..j]).map(|w| ascii_if(w, ascii(m, a[0]))) }),
     ("%byte-len", |m, a| Ok(W::uint(sym(m, a[0])?.len() as u64))),
-    ("%bytes-new", |m, a| { let n = usize::try_from(int(m, a[0])?).ok().filter(|&n| (n as u64) < mem::HDR_SIZE_MASK).ok_or("bad string size")?; m.alloc_str(&vec![0; n]) }),
+    ("%bytes-new", |m, a| { let n = usize::try_from(int(m, a[0])?).ok().filter(|&n| (n as u64) < mem::HDR_SIZE_MASK).ok_or("bad string size")?; m.alloc_zeros(n) }),
     ("%byte-set", |m, a| {
         let i = usize::try_from(int(m, a[1])?).ok().filter(|&i| i < sym(m, a[0]).map_or(0, <[u8]>::len)).ok_or("string index out of range")?;
         unsafe { *mem::slot_ptr(a[0], mem::STR_BYTES).cast::<u8>().add(i) = int(m, a[2])? as u8 }
@@ -89,6 +89,8 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%ffloor", |_, a| Ok(W::float(flt(a[0])?.floor()))),
     ("%fsqrt", |_, a| Ok(W::float(flt(a[0])?.sqrt()))),
     ("%f32", |_, a| Ok(W::float(f64::from(flt(a[0])? as f32)))),
+    ("%sbits", |m, a| m.mk_int(i64::from((flt(a[0])? as f32).to_bits()))),
+    ("%single", |m, a| Ok(W::float(f64::from(f32::from_bits(int(m, a[0])? as u32))))),
     ("%fbits", |m, a| m.mk_int(flt(a[0])?.to_bits() as i64)),
     ("%bitsf", |m, a| Ok(W::float(f64::from_bits(int(m, a[0])? as u64)))),
     ("%car", |m, a| Ok(mem::get(pair(m, a[0])?, mem::PAIR_CAR))),
@@ -138,8 +140,8 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%peek", |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
     ("%word", |m, a| Ok(W::uint(unsafe { *(addr(m, a[0])? as *const W) }.payload()))),
     ("%poke", |m, a| { unsafe { *(addr(m, a[0])? as *mut u64) = a[1].0 } Ok(a[1]) }),
-    ("%peek8", |m, a| Ok(W::uint(u64::from(unsafe { *(addr(m, a[0])? as *const u8) })))),
-    ("%poke8", |m, a| { unsafe { *(addr(m, a[0])? as *mut u8) = int(m, a[1])? as u8 } Ok(a[1]) }),
+    ("%read", |m, a| { let (n, mut b) = (int(m, a[0])? as usize, [0; 8]); unsafe { std::ptr::copy_nonoverlapping(addr(m, a[1])? as *const u8, b.as_mut_ptr(), n) } m.mk_int(i64::from_le_bytes(b)) }),
+    ("%write", |m, a| { let b = int(m, a[2])?.to_le_bytes(); unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), addr(m, a[1])? as *mut u8, int(m, a[0])? as usize) } Ok(a[2]) }),
     ("%fetch", |_, _| Ok(W::ZERO)),
     ("%ptr?", |_, a| Ok(W::bool(a[0].is_ptr()))),
     ("%addr", |_, a| Ok(W::uint(if a[0].is_ptr() { a[0].payload() } else { 0 }))),
@@ -183,8 +185,10 @@ pub fn cell(m: &Mem, p: W, i: W) -> Result<usize, String> {
 
 fn pair(m: &Mem, w: W) -> Result<W, String> { if m.is(w, K_PAIR) { Ok(w) } else { Err(fault_text(const { layout("F-PAIR") }, w)) } }
 
+/// Bytes that hold the text of any number, so a number's text is one allocation.
+const NUMBER_TEXT: usize = 32;
 fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
-    let mut text = Vec::with_capacity(32);
+    let mut text = Vec::with_capacity(NUMBER_TEXT);
     for x in super::each(&mut w) {
         if m.is(x, K_STR) { text.extend_from_slice(mem::str_bytes(x)) } else { text.push(u8::try_from(int(m, x)?).map_err(|_| "symbol byte out of range")?) }
     }

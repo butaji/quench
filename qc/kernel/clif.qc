@@ -21,7 +21,7 @@
 (cells FMARK CUR-TOP CUR-SELF LOOP-HEAD LOOP-NAME INIT-NAME KEEP IMG CUR-LET NAMES-SIZE)
 (cells FUNCS BLOCKS CUR CUR-HEAD CODES SYMS CODES-SIZE)
 (cells GORDER FNAMES GNAMES LOOP-RAWN LOOP-PARAMS LOOP-STAYS NEXT-CALLS CUR-CAPS COLD-LIVE LISTS-SIZE)
-(cells SLOTTED GBASE FOBJ TOPS CTRS SHARED LIVE RAWS WORD-FACTS SLOTS DROPPED FIXED RARE ROOMS COUNTS-SIZE)
+(cells SLOTTED GBASE FOBJ TOPS CTRS SHARED LIVE RAWS WORD-FACTS SLOTS DROPPED GONE FIXED RARE ROOMS COUNTS-SIZE)
 (cells INTS FLOATS BOOLS KCONSTS UNBOXED HDRS SIZES CHECKED-SLOTS FETCHED LOADS ORIGIN TRIMMED PCONSTS YOUNG HOME-AT SINCE AGAIN SLOT-WORD ASKED-AT ASKED-MEM SLOT-READ READ-SINCE WORDS-SIZE)
 (cells OBJS TESTS OBJS-SIZE)
 (cells NUMS NAMES CODE LISTS COUNTS WORDS OBJECTS RN ENV TINY MADE GROUPS GTAB GFN UNPRINTED HOLES UNDO FRAME FACTS PENDING SHARED-Q LOOP-FLAGS OPTAB ASKS DEATHS TELL ROOTS FIELDS)
@@ -39,7 +39,8 @@
 (define (stated-name x) (-> (sym) sym)
   (if (%eq (%car (sn-named x)) 7) (base-name x) (let ((e (%find x "%" (%add (%find x "%" 1) 1)))) (if (%lt e 0) x (%slice x 0 e)))))
 (define (fresh cx base) (fresh-as cx base (name-at cx FMARK)))
-(define (anf-temp cx base) (fresh-as cx base (quote %q)))
+(define TEMP-MARK "%q")
+(define (anf-temp cx base) (fresh-as cx base TEMP-MARK))
 (define (fresh-as cx base m) (begin (num! cx NCTR (%add (num-at cx NCTR) 1)) (%symcat base (%symcat m (%sys-text (num-at cx NCTR))))))
 (define (dec k) (%symbytes (digit-codes k (quote ()))))
 (define (top-name cx x) (-> (PCx sym) sym)
@@ -67,9 +68,9 @@
 (define (sig-of n) (list (quote tail) (i64s (%add n 1)) (quote (i64))))
 (define (sig-with mask n) (-> (int int) data)
   (if (%eq mask 0) (sig-of n) (list (quote tail) (%cons (quote i64) (map (fn (k) (if (%eq k 0) (quote i64) (quote f64))) (raw-flags mask n))) (list (if (gives-raw? mask) (quote f64) (quote i64))))))
+(define (gives-raw? mask) (-> (int) truth) (%eq (%and mask 1) 1))
 (define (raw-flags mask n) (-> (int int) (seq int)) (if (%eq mask 0) (quote ()) (raw-flags-from (%shr mask 1) n)))
 (define (raw-flags-from bits n) (-> (int int) (seq int)) (if (%eq n 0) (quote ()) (%cons (if (%eq (%and bits 1) 1) RAW-FLOAT 0) (raw-flags-from (%shr bits 1) (%sub n 1)))))
-(define (gives-raw? mask) (-> (int) truth) (%eq (%and mask 1) 1))
 (define (mask-at cx d) (-> (PCx (or sym (lits 0))) int) (if (sym? d) (raw-mask (%load cx FACTS) d) 0))
 (define (i64s n) (if (%eq n 0) (quote ()) (%cons (quote i64) (i64s (%sub n 1)))))
 
@@ -314,6 +315,15 @@
   (begin (name-word! cx x v)
          (let ((f (%load cx FRAME)))
            (match f ((Slots _ _ slots) (let ((s (tab-get slots x))) (if (if s (raw? cx v) 1) 0 (frame-word! cx f v (%cdr s))))) (else 0)))))
+(define (gone? cx x) (-> (PCx sym) truth) (if (tab-get (counts-in cx GONE) x) #t #f))
+(define (never-back? cx e) (-> (PCx Expr) truth)
+  (match e
+    ((Op op _) (%eq? op (quote %seg-exit))) ((Apply f _) (match f ((Name x) (gone? cx x)) (else #f)))
+    ((Let _ b) (never-back? cx b)) ((If _ a o) (if (never-back? cx a) (never-back? cx o) #f)) (else #f)))
+(define (gone-fns! cx e) (-> (PCx Expr) int)
+  (match e
+    ((Let bs b) (begin (each (fn (c) (match (bind-value c) ((Fun _ d) (begin (gone-fns! cx d) (if (never-back? cx d) (count! cx GONE (bind-name c) 1) 0))) (else (gone-fns! cx (bind-value c))))) bs) (gone-fns! cx b)))
+    (else 0)))
 (define (gc-point? cx e) (-> (PCx Expr) int)
   (match e
     ((Name _) 0)
@@ -326,7 +336,7 @@
     ((Do es) (call-gc-sym? cx (quote begin) es))
     ((Reset _) (fail (quote unrenamed)))
     ((Shift _ _) (fail (quote unrenamed)))))
-(define (call-gc-sym? cx x es) (-> (PCx sym (seq Expr)) int) (if (noalloc-fn? cx x) (if (any? wide-lit-e? es) 1 0) 1))
+(define (call-gc-sym? cx x es) (-> (PCx sym (seq Expr)) int) (if (if (noalloc-fn? cx x) #t (gone? cx x)) (if (any? wide-lit-e? es) 1 0) 1))
 (define (wide-lit-e? e) (-> (Expr) int) (match e ((Lit v) (match v ((Number i) (wide? i)) (else 0))) (else 0)))
 
 (define (any-gc? cx bs) (-> (PCx (seq Bind)) bool) (any? (fn (b) (gc-point? cx (bind-value b))) bs))
@@ -359,7 +369,7 @@
 (define (dead-each! cx x calls)
   (if (%null? calls) 0
       (let ((ds (dead-at cx (%car calls))))
-        (begin (if (if (pinned? cx x) #t (mem? x ds)) 0 (begin (deaths! cx (%car calls) (%cons x ds)) (count! cx DROPPED x 1)))
+        (begin (if (if (pinned? cx x) #t (if (dropped? cx x) (mem? x ds) #f)) 0 (begin (deaths! cx (%car calls) (%cons x ds)) (count! cx DROPPED x 1)))
                (dead-each! cx x (%cdr calls))))))
 (define (last-use! cx xs news)
   (if (%null? xs) news
@@ -569,7 +579,6 @@
            (let* ((as (end-args cx fv es (raw-flags mask n))) (code (if d (begin (want! cx d) 0) (fn-code cx fv n))))
              (begin (frame-leave! cx (%cons code (%cons fv as))) (at! cx (quote call))
                     (emit! cx (app (if d (list (quote return_call) (sig-with mask n) d fv) (list (quote return_call_indirect) (sig-with mask n) code fv)) as))))))))
-(define (atoms-in d n) (if (pair? d) (atoms-in (%cdr d) (atoms-in (%car d) n)) (%add n 1)))
 (define (prune-top e n)
   (let ((defs (tab-new (min-int n RENAME-SIZE))) (live (tab-new (min-int n RENAME-SIZE))))
     (begin (live-all! (syms-of defs e (quote ())) defs live) (keep-live live e))))

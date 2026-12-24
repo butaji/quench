@@ -120,7 +120,7 @@ N.run = () => {
   }
 };
 // Bindings: each file gives { name: (N) => object }; a binding is what all files give for its name.
-const made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'tls', 'zlib', 'message', 'bits', 'napi', 'http2', 'vm'];
+const made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'tls', 'zlib', 'message', 'bits', 'napi', 'http2', 'vm', 'wasi'];
 for (const f of files) for (const [n, g] of Object.entries((await import('./' + f + '.mjs')).default)) (make[n] ??= []).push(g);
 const missing = N.missing = new Set();
 const open = (n, o) => new Proxy(o, { get(t, k) { const v = t[k]; if (v !== undefined || k in t || typeof k === 'symbol') return v; missing.add(n + '.' + k); return undefined; } });
@@ -151,7 +151,6 @@ Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace, site = 
 { const { get, set } = Object.getOwnPropertyDescriptor(Error.prototype, 'stack'); Object.defineProperty(Error.prototype, 'stack', { get() { if (get.call(this) === undefined || !Object.isExtensible(this)) return get.call(this); Error.captureStackTrace(this); return this.stack; }, set, configurable: true, enumerable: false }); }
 for (const g of ['console', 'performance', 'print', 'require']) delete globalThis[g];
 Object.defineProperty(JSON, 'parse', { __proto__: null, value: (await import('./json.mjs')).default(JSON.parse) });
-Object.defineProperty(globalThis, 'WebAssembly', { __proto__: null, value: (await import('./wasm.mjs')).default, writable: true, configurable: true });
 const process = N.process = new (function process() {})();
 N.slurp = (f, room) => { const fd = N.sys('open', f, 0, 0); if (fd < 0) return fd; const b = N.readAll(fd, room); N.sys('close', fd); return b; };
 N.shared = (await import('./shared.mjs')).default(N);
