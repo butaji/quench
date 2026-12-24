@@ -86,7 +86,7 @@
   (cond ((not (pair? t)) 0) ((%eq? (%car t) (quote quote)) 0)
         ((if (%eq? (%car t) (quote %null?)) (%eq? (cadr t) p) #f) KP-ANY)
         (else (let ((a (kp-asked known t)))
-                (if (if (pair? a) (%eq? (%car (%car a)) p) #f) (%cdr (%car a))
+                (if (if (pair? a) (if (%eq? (%car (%car a)) p) (%lt 0 (%and (%cdr (%car a)) KP-NUMBERS)) #f) #f) (%cdr (%car a))
                     (fold-term (fn (x b) (if (case b ((1 2) #t) (else #f)) b (let ((n (vr-bit known p x))) (if (%lt 0 n) n b)))) 0 t))))))
 (define (vr-ways n) (if (%eq n 0) (list (quote ())) (let ((more (vr-ways (%sub n 1)))) (concat-map (fn (k) (map (fn (ks) (%cons k ks)) more)) (list 1 2 KP-ANY)))))
 (define (vr-params s ps env) (fold (fn (p m2) (names-put m2 p (names-or (sn-facts s) p SN-ANY))) env ps))
