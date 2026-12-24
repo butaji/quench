@@ -50,6 +50,7 @@
     ((uload8) (bd-load! d 1 (kid a 0) #f (kid a 1) (kid a 2)))
     ((uload32) (bd-load! d 4 (kid a 0) #f (kid a 1) (kid a 2)))
     ((get_pinned_reg) (bd-form! d op (no-for d) (no-for d) 0))
+    ((word-in) (let ((v (bd-callee! d (quote word) (kid a 0)))) (begin (%store v I-IMM (nt (kid a 1))) v)))
     ((func_addr) (bd-callee! d (quote func) (kid a 1)))
     ((call) (let* ((xs (bd-vals! d (kids-from a 2))) (v (bd-callee! d op (kid a 1)))) (bd-given! d (bd-call! d v (sig-way (kid a 0)) xs) (kid a 0))))
     ((call_indirect) (let* ((f (bd-val! d (kid a 1))) (xs (bd-vals! d (kids-from a 2)))) (bd-given! d (bd-call! d (bd-form! d op f (no-for d) 0) (sig-way (kid a 0)) xs) (kid a 0))))

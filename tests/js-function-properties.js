@@ -10,7 +10,7 @@ check(sample, "prototype", sample.prototype, true, false);
 check(sample.prototype, "constructor", sample, true, true);
 for (const key of ["caller", "arguments"]) {
   const d = Object.getOwnPropertyDescriptor(sample, key);
-  if (!d || d.value !== null || d.writable || d.enumerable) throw Error(key);
+  if (!d || d.value !== null || d.writable || d.enumerable || d.configurable) throw Error(key);
 }
 if (sample.toString() !== "function sample(a, b) { return a + b; }") throw Error("source");
 function* sequence() { yield 1; }

@@ -76,7 +76,7 @@ WebAssembly comes later.
 
 ## TypeScript
 
-`quench app.ts` runs a script and `app.mts` a module, with no build step. Types are not checked and namespaces are refused.
+`quench app.ts` runs with no build step. A `.ts` file that imports or exports is a module, as is every `.mts` file; any other `.ts` file is a script. Running a file does not check its types: `qx types app.ts` does, and refuses what it cannot prove.
 
 `number` makes a program faster and never changes its answers. A variable that the types show to hold a float stays a raw float, so arithmetic skips the whole-number test that JS needs after each step. A value that breaks its annotation takes the JS path ([tests/ts-types.ts](tests/ts-types.ts)).
 
@@ -105,6 +105,7 @@ target/quench app.lua
 target/quench app.js                         # or app.ts, app.mts
 ln -s quench target/node && target/node app.js   # the Node API and npm packages
 target/quench aot app.lua app                 # one standalone binary; needs only quench, not this repository
+target/quench aot app.ts app                  # .js, .mjs, .ts, .mts; the modules it imports are linked into the one program
 target/quench aot app.js app                  # the specializer on the closed program, then the same QS printer
 target/quench --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```

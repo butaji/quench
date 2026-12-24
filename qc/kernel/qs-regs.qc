@@ -34,7 +34,7 @@
 (define HOMED -2)
 (define (homed? v) (-> (Ins) truth) (%eq (%load v I-SPOT) HOMED))
 (define (remade? g v) (-> (Gx Ins) truth) (if (homed? v) #t (made-again? g v)))
-(define (made-again? g v) (-> (Gx Ins) truth) (case (i-op v) ((const sym func fconst) #t) ((get_pinned_reg) (%load (%load g G-F) F-TRACKED)) (else #f)))
+(define (made-again? g v) (-> (Gx Ins) truth) (case (i-op v) ((const sym word func fconst) #t) ((get_pinned_reg) (%load (%load g G-F) F-TRACKED)) (else #f)))
 (define (i-reg v) (-> (Ins) int) (%load v I-REG))
 (define (has-reg? v) (-> (Ins) truth) (not (%eq (%load v I-REG) NO-REG)))
 (define (folded? v) (-> (Ins) truth) (%load v I-FOLDED))
@@ -69,7 +69,7 @@
 (define (reads-onto g v more) (-> (Gx Ins (seq Ins)) (seq Ins))
   (case (i-op v)
     ((load store) (let ((c (if (if (none? (i-c v)) #t (imm? v (i-c v))) more (read-onto g (i-c v) more)))) (let ((b (read-onto g (i-b v) c))) (if (pin-form? g (i-a v)) b (read-onto g (i-a v) b)))))
-    ((sym func const fconst fheld param) more)
+    ((sym word func const fconst fheld param) more)
     ((call call_indirect tail) (kept-onto g (i-args v) (if (if (none? (i-a v)) #t (remade? g (i-a v))) more (read-onto g (i-a v) more))))
     (else (if (if (op-is? v (quote iadd)) (if (pin-form? g (i-a v)) (imm? v (i-b v)) #f) #f) more
               (read-onto g (i-a v) (if (if (none? (i-b v)) #t (if (imm? v (i-b v)) #t (if (%le 0 (high-test v)) #t (by-const? v)))) more (read-onto g (i-b v) more)))))))

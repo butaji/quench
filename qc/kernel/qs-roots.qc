@@ -96,7 +96,7 @@
                                     (each (fn (e) (each (fn (x) (unread! x)) (edge-args e))) (%load b B-SUCC)))) f)
          (each-ordered (fn (b) (each (fn (v) (if (acts? v) (begin (%store v I-BOOL #t) 0) 0)) (%load b B-BODY))) f)
          (each-ordered (fn (b) (each (fn (v) (if (acts? v) (reads-from! f v) 0)) (%load b B-BODY))) f)
-         (each-block (fn (b) (begin (%store b B-BODY (keep (fn (v) (if (%load v I-BOOL) (case (i-op v) ((const sym func) #f) (else #t)) #f)) (%load b B-BODY))) 0)) f)
+         (each-block (fn (b) (begin (%store b B-BODY (keep (fn (v) (if (%load v I-BOOL) (case (i-op v) ((const sym word func) #f) (else #t)) #f)) (%load b B-BODY))) 0)) f)
          (each-int (fn (k) (let ((b (order-at f k)))
                              (if (if (all? (fn (w) (if (%lt (%load (%car w) B-AT) 0) #t (%load (%car w) B-COLD))) (%load b B-PREDS)) #t (op-is? (last-ins (%load b B-BODY)) (quote trap))) (begin (%store b B-COLD #t) 0) 0))) 1 (order-len f))
          (each-ordered (fn (b) (test-again! f b)) f)))

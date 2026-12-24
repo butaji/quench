@@ -307,7 +307,7 @@
 (define (named-in vs name) (-> (Vs sym) (seq Ins)) (let ((e (tab-get (%load vs VS-NAMED) name))) (if (pair? e) (%cdr e) (quote ()))))
 (define (cheap? vs op a b) (-> (Vs sym Ins Ins) truth) (case op ((iadd band bor bxor ishl ushr sshr icmp) (if (konst? b) (not (%eq? a (%load vs VS-PIN))) #f)) (else #f)))
 (define (found-or-made! vs op cc a b imm name loc own) (-> (Vs sym int Ins Ins int sym int (seq Ins)) Ins) (changes vs)
-  (let* ((fixed (case op ((sym func) #t) (else #f))) (w (seen-form (if fixed (named-in vs name) (%load (i-num a) I-CHAIN)) op cc (i-num b) imm)) (old (if (some? w) (if (over? vs (%load w I-HOME)) w (no-in vs)) (no-in vs))))
+  (let* ((fixed (case op ((sym word func) #t) (else #f))) (w (seen-form (if fixed (named-in vs name) (%load (i-num a) I-CHAIN)) op cc (i-num b) imm)) (old (if (some? w) (if (over? vs (%load w I-HOME)) w (no-in vs)) (no-in vs))))
     (if (none? old) (made-form! vs op cc a b imm name loc own fixed old)
         (let ((x (if (op-is? w (quote sshr)) (at-over vs (%load (i-num w) I-WHOLE)) (no-in vs))))
           (cond ((some? x) x)

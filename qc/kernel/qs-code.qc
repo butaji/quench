@@ -60,7 +60,7 @@
 (define (reloc! g at whole name more) (-> (Gx int bool sym int) int) (changes g) (begin (%store g G-RELOCS (%cons (Reloc at whole name more) (%load g G-RELOCS))) 0))
 (define (make! g d v) (-> (Gx int Ins) int) (changes g)
   (case (i-op v)
-    ((sym) (begin (big! g d 0) (reloc! g (%sub (g-num g GN-AT) 8) #t (%load v I-NAME) (i-imm v))))
+    ((sym word) (begin (big! g d 0) (reloc! g (%sub (g-num g GN-AT) 8) #t (%load v I-NAME) (i-imm v))))
     ((func) (begin (byte! g (%or 72 (%shl (%shr d 3) 2))) (byte! g 141) (byte! g (%or (%shl (%and d 7) 3) 5)) (near! g (%load v I-NAME))))
     ((get_pinned_reg) (lea-disp! g d R-PIN (%sub 0 (g-num g GN-OFF))))
     (else (number! g d (i-imm v)))))

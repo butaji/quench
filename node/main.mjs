@@ -21,6 +21,17 @@ N.u8 = (v) => ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.b
 N.pair = () => { const p = new Int32Array(2); N.sys('socketpair', 1, 1 | C.O_CLOEXEC, 0, p); return p; };
 N.nonblock = (fd, on = true) => { const f = N.sys('fcntl', fd, C.F_GETFL, 0); N.sys('fcntl', fd, C.F_SETFL, on ? f | C.O_NONBLOCK : f & ~C.O_NONBLOCK); return fd; };
 N.join = (parts) => { const r = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { r.set(p, o); o += p.length; } return r; };
+/** All that is left to read in FD, or -errno: once B is full, the room for the rest is taken at once. What is decoded at once is read into the one N.page(). */
+N.page = () => N.held ??= new Uint8Array(65536);
+N.readAll = (fd, b = new Uint8Array(16384)) => {
+  let size = 0;
+  for (let n; (n = N.sys('read', fd, b.subarray(size), b.length - size)) !== 0;) {
+    if (n < 0) return n; size += n; if (size < b.length) continue;
+    const at = N.sys('lseek', fd, 0, 1), rest = at < 0 ? 0 : N.sys('lseek', fd, 0, 2) - at; if (at >= 0) N.sys('lseek', fd, at, 0);
+    const c = new Uint8Array(rest > 0 ? size + rest + 1 : size * 4); c.set(b); b = c;
+  }
+  return b.subarray(0, size);
+};
 /** Node's encodings by number; the number of a name; the bytes of the string S in one of them, and the text of bytes. */
 N.encodings = ['ascii', 'utf8', 'base64', 'utf16le', 'latin1', 'hex', 'buffer', 'base64url'];
 N.encoding = (name) => N.encodings.indexOf(N.require('internal/util').normalizeEncoding(name));
@@ -102,21 +113,21 @@ N.binding = (n) => { if (!made[n]) { if (!make[n]) missing.add(n); made[n] = ope
 const lazySymbols = () => new Proxy({}, { get: (t, k) => typeof k === 'symbol' ? t[k] : t[k] ??= Symbol(k) });
 N.privateSymbols = lazySymbols(); N.isolateSymbols = lazySymbols(); N.ex = {};
 const P = N.primordials, std = ['exports', 'require', 'module', 'process', 'internalBinding', 'primordials'];
-const compile = N.compile = (id) => H.compile('<node>', `function (${(/^internal\/per_context\//.test(id) ? ['exports', 'primordials', 'privateSymbols', 'perIsolateSymbols'] : id === 'internal/bootstrap/realm' ? ['process', 'getLinkedBinding', 'getInternalBinding', 'primordials'] : /^internal\/(main|bootstrap)\//.test(id) ? ['process', 'require', 'internalBinding', 'primordials'] : std)}) {${text[id]}\n}`);
+const ready = {}, compile = N.compile = (id) => ready[id] ?? H.compile('<node>', `function (${(/^internal\/per_context\//.test(id) ? ['exports', 'primordials', 'privateSymbols', 'perIsolateSymbols'] : id === 'internal/bootstrap/realm' ? ['process', 'getLinkedBinding', 'getInternalBinding', 'primordials'] : /^internal\/(main|bootstrap)\//.test(id) ? ['process', 'require', 'internalBinding', 'primordials'] : std)}) {${text[id]}\n}`);
 const site = new Proxy({}, { get: (_, k) => typeof k === 'symbol' ? undefined : () => k === 'getFileName' || k === 'getScriptNameOrSourceURL' ? N.main : /^get(Line|Column)/.test(k) ? 1 : /^is/.test(k) ? false : k === 'toString' ? '<anonymous>' : null }); // no frames in Quench: every call site is the main file
 Error.stackTraceLimit = 10;
 Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace; let s = typeof prep === 'function' ? prep(o, Array(Error.stackTraceLimit).fill(site)) : undefined; Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= `${o.name ?? 'Error'}${o.message ? ': ' + o.message : ''}\n    at <anonymous>`, set: (v) => { s = v; }, configurable: true, enumerable: false }); };
 for (const g of ['console', 'performance', 'print', 'require']) delete globalThis[g];
 Object.defineProperty(globalThis, 'WebAssembly', { __proto__: null, value: (await import('./wasm.mjs')).default, writable: true, configurable: true });
 const process = N.process = new (function process() {})();
-N.slurp = (f) => { const fd = N.sys('open', f, 0, 0); if (fd < 0) return fd; let b = new Uint8Array(16384), size = 0; for (let n; (n = N.sys('read', fd, b.subarray(size), b.length - size)) > 0;) { size += n; if (size === b.length) { const c = new Uint8Array(size * 4); c.set(b); b = c; } } N.sys('close', fd); return b.subarray(0, size); };
+N.slurp = (f, room) => { const fd = N.sys('open', f, 0, 0); if (fd < 0) return fd; const b = N.readAll(fd, room); N.sys('close', fd); return b; };
 for (const f of ['primordials', 'domexception', 'messageport']) compile('internal/per_context/' + f)(N.ex, P, N.privateSymbols, N.isolateSymbols);
 const start = (id) => compile('internal/' + id)(process, N.require, N.binding, P);
-const defaults = () => ({ ...Object.fromEntries(Object.entries(K.options).map(([k, o]) => [k, o.value])), '--experimental-async-context-frame': true });
-N.env = {}; N.argv = ['node']; N.execArgv = []; N.options = defaults(); N.binding('process_methods').patchProcessObject(process);
+N.env = {}; N.argv = ['node']; N.execArgv = []; N.options = { ...Object.fromEntries(Object.entries(K.options).map(([k, o]) => [k, o.value])), '--experimental-async-context-frame': true }; N.binding('process_methods').patchProcessObject(process);
 compile('internal/bootstrap/realm')(process, N.binding, N.binding, P);
 for (const f of ['node', 'web/exposed-wildcard', 'web/exposed-window-or-worker', 'switches/is_main_thread', 'switches/does_own_process_state']) start('bootstrap/' + f);
 for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
+for (const m of ['main/run_main_module', 'main/eval_string', 'main/eval_stdin', 'fs/sync_write_stream', 'util/colors', ...['loader', 'assert', 'module_map', 'resolve', 'load', 'module_job'].map((f) => 'modules/esm/' + f)]) ready['internal/' + m] = compile('internal/' + m); // their run reads the options, so only their code is in the snapshot
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
 const options = (args) => {
@@ -135,12 +146,12 @@ const options = (args) => {
   return a.slice(i);
 };
 N.main = () => {
-  const list = (f) => N.dec(N.slurp('/proc/self/' + f)).split('\0').slice(0, -1), has = (f) => N.sys('access', f, C.X_OK) === 0;
+  const list = (f) => N.dec(N.slurp('/proc/self/' + f, N.page())).split('\0').slice(0, -1), has = (f) => N.sys('access', f, C.X_OK) === 0;
   N.t0 = N.now(); N.binding('performance'); N.milestones.fill(N.t0 * 1e6); N.milestones[0] = Date.now() * 1e3; const env = {}; for (const e of list('environ')) { const i = e.indexOf('=', 1); env[e.slice(0, i)] = e.slice(i + 1); } N.env = env;
   let [me, ...args] = list('cmdline'); if (dev) args.shift();
   const given = { ...env };
   for (let i = 0, f; args[i]?.[0] === '-'; i++) if (f = /^--env-file(-if-exists)?(?:=(.*))?$/s.exec(args[i])) { const p = f[2] ?? args[++i]; try { N.binding('process_methods').loadEnvFile(p, given); } catch { const b = N.enc(`${me}: ${p}: not found${f[1] ? '. Continuing without it.' : ''}\n`); N.sys('write', 2, b, b.length); if (!f[1]) N.exit(9); } }
-  N.argv0 = me; N.options = defaults(); options((env.NODE_OPTIONS ?? '').split(/\s+/).filter(Boolean)); const rest = options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
+  N.argv0 = me; options((env.NODE_OPTIONS ?? '').split(/\s+/).filter(Boolean)); const rest = options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
   N.execPath = me.includes('/') ? N.require('path').resolve(me) : (env.PATH ?? '').split(':').map((d) => d + '/' + me).find(has) ?? N.binding('fs').readlink('/proc/self/exe'); N.argv = [me, ...args];
   if (env.QUENCH_WORKER_FD) { // a Worker is a process of its own (message.mjs): Node's files for it go over those for the main thread, which are in the snapshot
     N.worker = { fd: +env.QUENCH_WORKER_FD, id: +env.QUENCH_WORKER_ID }; delete env.QUENCH_WORKER_FD; delete env.QUENCH_WORKER_ID;
