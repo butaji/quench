@@ -389,7 +389,7 @@
           (let ((l (leaf st e es)))
             (cond
                 ((atom? l) (opened-let st (opened-shape st x es l) x e b s))
-                ((%eq (occ x b) 0) `(let ((,(leaf-name st x es) ,l)) ,(leaf st b s)))
+                ((%eq (occ x b) 0) `(let ((,(if (%eq? l e) x (leaf-name st x es)) ,l)) ,(leaf st b s)))
                 (else
                 (let* ((r (leaf-name st x es)) (bs (opened-shape st x es r))) (nest-lets (%cons (list r l) bs) (leaf st b s))))))
           (if (if (pair? e) (if (%eq? (%car e) (quote %cons)) (if (if (atom? (cadr e)) (atom? (caddr e)) #f) #f (asks-part? x b)) #f) #f) (leaf st (parts-first st x (cadr e) (caddr e) b) s)
