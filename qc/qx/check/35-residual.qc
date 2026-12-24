@@ -281,6 +281,8 @@
            gone %eq))))
 (define (mix-cases-3) (-> () data)
   (quote ((unread-and-it-ends 0 (let ((sum (fn (t n) (if (%eq? (%kind t) (quote list)) (sum (%cdr t) (sum (%car t) (%add n 71))) (%cons (quote goes) n))))) (let ((u (sum x p))) (%cons x x))) gone %kind)
+          (unread-and-up-and-down-take-turns 0 (let ((up (fn (i d) (if (%lt i 1) (%cons (quote goes) i) (if (%eq? d 0) (if (%lt i 100) (up (%add i 1) 1) i) (up (%sub i 1) 0)))))) (let ((u (up x p))) (%cons x x))) %sub)
+          (unread-and-its-count-has-a-name 0 (let ((up (fn (b i) (if (%lt i (%len b)) (let ((j (%add i 1))) (up b j)) (%cons (quote goes) i))))) (let ((u (up x p))) (%cons x x))) gone %len)
           (unread-and-it-counts 0 (let ((up (fn (b i) (if (%lt i (%len b)) (up b (%add i 1)) (%cons (quote goes) i))))) (let ((u (up x p))) (%cons x x))) gone %len)
           (unread-and-it-never-ends 0 (let ((on (fn (t n) (if (%eq? (%kind t) (quote list)) (on t (%add n 1)) (%cons (quote stays) n))))) (let ((u (on x p))) (%cons x x))) %kind)
           (unread-and-its-step-is-unknown 0 (let ((up (fn (b i s) (if (%lt i (%len b)) (up b (%add i s) s) (%cons (quote stays) i))))) (let ((u (up x p x))) (%cons x x))) %len)
