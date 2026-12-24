@@ -1,5 +1,6 @@
 (define (GIVEN) (quote (%cdr (%cdr (%sys-args)))))
 (data LinkSource (OfMix (argv data) (result Residual)) (OfRuntime (body data) (away int))
+                 (Unproved (why str) (prepare (-> (data) LinkPlan)))
                  (OfCompiler (compiler Residual) (ends Residual) (prepare (-> (data) LinkPlan))))
 (data LinkPlan (LinkPlan (term data) (world data)))
 (define P1-KEY 1) (define P2-KEY 2)
@@ -7,6 +8,7 @@
   (match source
     ((OfMix argv r) (program-plan (p1-entry argv r) links 0))
     ((OfRuntime term away) (program-plan term links away))
+    ((Unproved _ prepare) (prepare links))
     ((OfCompiler _ _ prepare) (prepare links))))
 (define (program-plan term links away) (-> (data data int) LinkPlan)
   (LinkPlan term (linked-world P1-KEY term links away)))
