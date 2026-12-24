@@ -31,7 +31,7 @@ layouts! {
     pub u64: TAG_MIN TAG_CONST TAG_INT HDR_SIZE_MASK K_BLOCK K_PAIR K_CLO K_INT64 K_STR K_KONT;
     pub u32: HDR_SIZE_SHIFT LINE_SHIFT;
     pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_START S_CURSOR
-        S_BUDGET S_CODE S_MINORS S_OVERFLOW S_ALLOCATED;
+        S_BUDGET S_CODE S_MINORS S_OVERFLOW S_ALLOCATED S_MOVED;
     u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
     usize: S_LIMIT S_HEAP_LO S_STATICS S_FRONTIER S_LINES S_MARKS S_SCAN S_LOG;
     pub(super) usize: STATE_WORDS S_HEAP_HI;
@@ -148,8 +148,8 @@ impl Mem {
 
     pub fn region_offset(&self, a: u64) -> u64 {
         let (lo, hi) = self.heap();
-        let sl = self.statics as u64;
-        if (lo..hi).contains(&a) { a - lo } else if (sl..sl + STATIC_RESERVE).contains(&a) { (a - sl) | (1 << 46) } else { a }
+        let (sl, t) = (self.statics as u64, self.st(S_MOVED));
+        if (lo..hi).contains(&a) { if t.payload() == 0 { a - lo } else if t.is_ptr() { moved(t, a).unwrap_or(a - lo) } else { unsafe { *(t.payload() as *mut W) = W::uint(a) }; self.set_st(S_MOVED, W::uint(t.payload() + WORD)); a - lo } } else if (sl..sl + STATIC_RESERVE).contains(&a) { (a - sl) | (1 << 46) } else { a }
     }
 
     pub fn static_pair(&self, a: W, d: W) -> W {
@@ -257,6 +257,8 @@ impl Mem {
 impl Default for Mem { fn default() -> Mem { Mem::new() } }
 
 #[inline(always)] pub const fn header(kind: u64, size: usize) -> W { W::uint(kind | ((size as u64) << HDR_SIZE_SHIFT)) }
+/// The place of A when its hash was first taken, if A moved since: T has pairs of the new place and the old one, by the new place (heap-packed in qc/kernel/heap.qc).
+fn moved(t: W, a: u64) -> Option<u64> { let (n, at) = (size_of(t) / 2, |i: usize| get(t, i).payload()); if a < at(1) || at(2 * n - 1) < a { return None } let (mut l, mut h) = (0, n - 1); while l < h { let c = (l + h) / 2; if at(2 * c + 1) < a { l = c + 1 } else { h = c } } (at(2 * l + 1) == a).then(|| at(2 * l + 2)) }
 #[inline(always)] pub fn kind_of(w: W) -> u64 { get(w, 0).payload() & 0xFF }
 #[inline(always)] pub fn size_of(w: W) -> usize { ((get(w, 0).payload() >> HDR_SIZE_SHIFT) & HDR_SIZE_MASK) as usize }
 #[inline(always)] pub fn get(w: W, i: usize) -> W { W(unsafe { *w.at().add(i) }) }
