@@ -398,7 +398,7 @@
  (type keys (pair valcells (pair int (pair seenmap (pair int (pair ints (pair ratoms (pair int (pair hnames nil))))))))) (takes skel sxb keys val) (takes skel-all sxb keys (seq val)) (takes skel-cells sxb keys _)
  (takes skel-cell sxb keys _) (takes seen-get keys (block val int)) (takes seen-put keys (block val int) int) (takes hole keys _) (gives skel-all (pair (seq skelv) keys)) (gives skel-cells (pair skelcells keys)) (gives skel-cell (pair skelcell keys))
  (gives seen-put keys) (gives seen-get (or (lits 0) (pair any int)))
- (takes variant sxb (pair ratoms (pair ints valcells)) (or (pair (lits L) (pair int (pair skelcells nil))) (pair (lits M) (pair int (pair (pair (seq skelv) skelcells) nil)))) int (or sym nil) (seq holed) syms _) (takes keyed _) (gives skel (pair skelv keys))
+ (takes variant sxb (pair ratoms (pair ints valcells)) (or (pair (lits L) (pair int (pair skelcells nil))) (pair (lits M) (pair int (pair (pair (seq skelv) skelcells) nil)))) _ (or sym nil) _ _) (takes keyed _) (gives skel (pair skelv keys))
  (gives hole (pair (pair (lits H) (pair int nil)) keys)) (type hst (pair (seq hword) int)) (type hres (pair rterm hst)) (type hbinds (pair rbinds hst)) (takes held-alone hst rterm) (gives held-alone hres) (takes held-in hst rterm)
  (gives held-in hres) (takes held-sub hst _) (gives held-sub (pair rnode hst)) (takes held-seq hst rterms) (gives held-seq (pair rterms hst)) (takes held-binds hst rbinds) (gives held-binds hbinds) (takes held-group hst rlets rterm)
  (gives held-group hres) (takes held-out hst rterm) (gives held-out hres) (takes held-if hst rterm rterm rterm) (gives held-if hres) (takes held-let hst sym rterm rterm) (gives held-let hres) (takes held-op hst rnode)
