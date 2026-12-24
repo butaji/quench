@@ -40,10 +40,12 @@
          (next (%add (gc-st S-SPENT) LOOK-BYTES)) (most (gc-st S-BUDGET)) (s (gc-set S-LOOK (if (%lt most next) most next)))) 1)))
 ;; What a finalizer can see is exact: when a young collection finds dead objects that have one, everything is collected first. Those found earlier may wait long: JS calls them when it is idle.
 (gc-exact (fn () (if (%eq (gc-collect) 0) (let ((a (gc-set S-MINORS 0)) (d (gc-collect))) 1) 1)))
+;; No room: everything is collected, and the search starts at the first line again.
 (gc-short
  (fn (n)
-   (if (if (%lt 0 (gc-st S-SPENT)) (%eq (gc-st S-QUIET) 0) #f)
-       (let ((a (gc-set S-MINORS 0)) (r (gc-set S-SPENT (gc-st S-BUDGET)))) (heap-refill n))
+   (if (%eq (gc-st S-QUIET) 0)
+       (let ((a (gc-set S-MINORS 0)) (c (gc-collect)) (ls (gc-st S-LINES)))
+         (if (gc-find n ls (gc-st S-HEAP-LO) ls (gc-line (gc-st S-FRONTIER))) (let ((r (gc-set S-IN-REFILL 0))) (gc-ready 1)) (gc-spent n)))
        (gc-spent n))))
 (gc-ready (fn (due) (if (%eq due 0) (if (%null? (gc-fins)) 0 (gc-run (gc-hook))) (let ((p (gc-probed)) (w (gc-run (gc-watch)))) (gc-run (gc-hook))))))
 (gc-probed (fn () (if (%eq (gc-st S-PROBED) 1) (let ((x (gc-set S-PROBED 2))) (gc-run (gc-on-probe))) 0)))
@@ -457,4 +459,4 @@
 (HEAP-FIRST 67108864)
 (GROW-BYTES 65536)
 (heap-on-probe! (fn (f) (%poke (gc-at S-PROBE) f)))
-(heap-cap! (fn (bytes) (let ((lo (gc-st S-HEAP-LO))) (gc-set S-HEAP-HI (%add lo (if (%lt bytes HEAP-RESERVE) bytes HEAP-RESERVE))))))
+(heap-cap! (fn (bytes) (gc-set S-HEAP-HI (gc-smaller (gc-st S-HEAP-HI) (%add (gc-st S-HEAP-LO) bytes)))))

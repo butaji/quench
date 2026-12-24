@@ -3,7 +3,7 @@
 (define (NEAR-SIZE) 16)
 (define (show-copies)
   (let* ((all (concat (map defs-of (qc-files "qc")))) (ds (keep (fn (d) (< (- (COPY-SIZE) 1) (def-size d))) all))
-         (used (tbl-set-of (app (rust-names) (map (fn (a) (%sys-text a)) (concat (map def-uses all))))))
+         (used (tbl-set-of (app (rust-names) (concat-map (fn (d) (map (fn (a) (%sys-text a)) (def-uses d))) all))))
          (first-of (near-firsts ds))
          (gone (keep (fn (d) (if (%eq? (def-name d) "") #f (not (tbl-has? used (def-name d))))) all))
          (first (tbl-of (rev-onto (map (fn (d) (%cons (def-key d) (def-label d))) ds) (quote ()))))

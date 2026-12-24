@@ -1,1 +1,1 @@
-(let ((node-start (node-booted (js-ready js-parser-fn) (fn () (wasm-engine-fn (quote ()))) js-parser-fn))) (begin (heap-seal!) (fn (start) (ran (node-main node-start js-parser-fn)))))
+(let ((node-start (node-booted (js-ready js-parser-fn) (fn () (wasm-engine-fn (quote ()))) js-parser-fn))) (begin (heap-seal!) (fn (start) (ran (asked (fn (policy args) (node-main node-start js-parser-fn (if (%null? policy) policy (hot-heat policy "")))))))))

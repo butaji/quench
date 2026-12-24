@@ -1,0 +1,245 @@
+// Each line marked "refused" must be refused, and no other: what TypeScript lets through, or could, and what then breaks at run time.
+type Animal = { name: string };
+type Dog = { name: string; bark: string };
+type Shape = { kind: "circle"; r: number } | { kind: "square"; side: number };
+type Maybe = { a: number; b?: string };
+declare const magic: number; // refused
+
+function basics(n: number, s: string, u: unknown): void {
+  const a: string = n; // refused
+  const b = s - 1; // refused
+  const c = u.length; // refused
+  const d = s.missing; // refused
+  const e = n(); // refused
+  const f = n == 1; // refused
+  s.charAt("0"); // refused
+  s.charAt(); // refused
+  s.charAt(0, 1); // refused
+  missing(1); // refused
+}
+function untyped(x: any): void {} // refused
+function claims(u: unknown, s: string | undefined): void {
+  const a = u as string; // refused
+  const b = s!; // refused
+}
+function mutableArrays(dogs: Dog[]): void {
+  const animals: Animal[] = dogs; // refused
+  const ok: readonly Animal[] = dogs;
+}
+function mutableFields(box: { of: Dog }): void {
+  const wide: { of: Animal } = box; // refused
+  const ok: { readonly of: Animal } = box;
+}
+function throughReadonly(box: { readonly of: number }): void {
+  const open: { of: number } = box; // refused
+  box.of = 2; // refused
+}
+function lostField(): void {
+  const both = { a: 1, b: 2 };
+  const one: { a: number } = both;
+  const wrong: Maybe = one; // refused
+  const right: Maybe = { a: 1 };
+}
+function indexed(xs: number[], r: Record<string, number>, k: string): void {
+  const a: number = xs[0]; // refused
+  const b: number | undefined = xs[0];
+  const c = r[k]; // refused
+  xs[5] = 1; // refused
+  r[k] = 1;
+}
+function parameters(): void {
+  const dog = (d: Dog): string => d.bark.trim();
+  const any: (a: Animal) => string = dog; // refused
+  const twice = (n?: number): number => (n ?? 0) * 2;
+  const none: () => number = twice; // refused
+  const wrapped: () => number = () => twice();
+}
+function detached(s: string, m: Map<string, number>): void {
+  const up = s.toUpperCase; // refused
+  const { get } = m; // refused
+  const ok = (): string => s.toUpperCase();
+}
+function reassigned(start: string | undefined): void {
+  let x: string | undefined = start;
+  if (x !== undefined) {
+    x = undefined;
+    x.trim(); // refused
+  }
+}
+function changedField(o: { x: string | undefined }, change: () => void): void {
+  if (o.x !== undefined) {
+    change();
+    o.x.trim(); // refused
+  }
+}
+const isText = (v: unknown): v is string => typeof v === "number"; // refused
+const isLong = (v: string | number): v is string => typeof v === "string" && v.length > 3; // refused
+const isWord = (v: unknown): v is string => typeof v === "string";
+function falls(n: number): string { // refused
+  if (n > 1) return "x";
+}
+function wrongReturn(n: number): string {
+  return n; // refused
+}
+function shadowed<T>(x: T): void {
+  function inner<T>(y: T): T {
+    return x; // refused
+  }
+  inner(1);
+}
+function invents<T>(): T {
+  return 1; // refused
+}
+function bounded<T extends { id: number }>(x: T): number {
+  return x.id;
+}
+bounded({ name: "x" }); // refused
+bounded({ id: 1 });
+function area(s: Shape): number {
+  const wrong = s.r; // refused
+  return s.kind === "circle" ? s.r * s.r : s.side * s.side;
+}
+function circle(s: Shape): number {
+  return s.kind === "square" ? s.r : 0; // refused
+}
+function inherited(o: { toString?: number }): void {
+  const n = o.toString; // refused
+}
+function spreads(o: { a: number }): void {
+  const wrong: { b: string; a: number } = { b: "x", ...o }; // refused
+  const right: { b: string; a: number } = { ...o, b: "x" };
+}
+function zero(n: 0 | 1): void {
+  const x = -0;
+  const s: "never" = x; // refused
+}
+function names(o: { a: number }): void {
+  for (const k in o) k.trim(); // refused
+  const vs: (readonly [string, number])[] = Object.entries(o); // refused
+  const us = Object.entries(o).map(([k, v]) => v);
+}
+function json(text: string, o: object): void {
+  const parsed: { a: number } = JSON.parse(text); // refused
+  const s: string = JSON.stringify(o); // refused
+}
+function caught(): void {
+  try {
+    basics(1, "", 2);
+  } catch (e) {
+    e.message; // refused
+  }
+}
+const loop = () => loop(); // refused
+type Circle = Circle | string; // refused
+const counted: [number, string] = [1]; // refused
+const pairs = new Map([["a", 1]]);
+const got: number = pairs.get("a"); // refused
+class Old {} // refused
+export let shared = 1; // refused
+function mutableMaps(dogs: Map<string, Dog>, kept: Set<Dog>): void {
+  const wide: Map<string, Animal> = dogs; // refused
+  const wider: Set<Animal> = kept; // refused
+  const ok: ReadonlyMap<string, Animal> = dogs;
+}
+function eitherField(o: { a: number } | { a: string }): void {
+  o.a = 1; // refused
+}
+function lostOptional(o: { a?: string }): void {
+  const n: { a: number } = { a: 1, ...o }; // refused
+  const s: string = o.a; // refused
+  const { a = "x" } = o;
+  a.trim();
+}
+function maybeText(yes: boolean, n: number, s: string): void {
+  const a: string = yes && s; // refused
+  const b: string = n && s; // refused
+  const c: number = n || s; // refused
+  const d: string = s || "x";
+}
+function nullObject(v: object | null | string): void {
+  if (typeof v === "object") {
+    const o: object = v; // refused
+  } else v.trim();
+}
+function voids(run: () => void): void {
+  const a: undefined = run(); // refused
+  const b: string = run(); // refused
+}
+function negated(v: string | number): void {
+  if (!isWord(v)) v.toFixed(); else v.trim();
+  if (isWord(v)) v.toFixed(); // refused
+}
+function frozen(xs: readonly number[], t: readonly [number, string], u: [number, string]): void {
+  xs.push(1); // refused
+  const a: number[] = xs; // refused
+  const b: [number, string] = t; // refused
+  const c: (number | string)[] = u; // refused
+  t[2]; // refused
+  u[0] = 1; // refused
+  const d: string = t[0]; // refused
+}
+function later(start: string | undefined): () => string {
+  let x = start;
+  if (x === undefined) x = "a";
+  return () => x; // refused
+}
+function hoisted(start: string | undefined): void {
+  const x = start;
+  if (x === undefined) return;
+  function use(): string {
+    return x; // refused
+  }
+  use();
+}
+function calls(f: ((n: number) => string) | undefined, g: <T>(x: T) => T): void {
+  f(1); // refused
+  f?.(1).trim();
+  const a: string = f?.(1); // refused
+  const b: (x: number) => string = g; // refused
+  const c: (x: number) => number = g;
+}
+function chained(o: { in?: { s: string } }): void {
+  o.in.s; // refused
+  const a: string = o.in?.s; // refused
+  const b: string = o.in?.s ?? "x";
+  const c: string = o.in?.s.trim(); // refused
+}
+function invariant(f: (xs: Animal[]) => void, dogs: Dog[]): void {
+  f(dogs); // refused
+  const takes: (xs: Dog[]) => void = f; // refused
+}
+function sorted(xs: string[]): void {
+  xs.sort((a, b) => a); // refused
+  xs.reduce((n, x) => n + x, 0);
+  xs.map((x) => x.length).push("x"); // refused
+  xs.filter((x) => x.length > 1).map((x) => x.nope); // refused
+}
+function widened(): void {
+  let n = 1;
+  n = 2;
+  n = "x"; // refused
+  const o = { a: 1 };
+  o.a = 2;
+  o.a = "x"; // refused
+  o.b = 1; // refused
+}
+function written(o: { [k: string]: { a: number } }, k: string): void {
+  o[k] = { a: 1 }; // refused
+}
+function keys(o: Dog, k: keyof Animal): void {
+  const a: string = o[k];
+  const b: Dog["bark"] = 1; // refused
+  const p: Pick<Dog, "bark"> = { name: "x" }; // refused
+  const q: Omit<Dog, "bark"> = { name: "x" };
+}
+function unknownError(): never { // refused
+}
+interface Mine extends Dog { // refused
+  bark: number;
+}
+let early: string; // refused
+const twiceNamed = (o: { m(): string }): (() => string) => o.m; // refused
+const template = (o: object): string => `${o}`; // refused
+const added = (o: object): string => "" + o; // refused
+const compared = (a: string, b: number): boolean => a < b; // refused
+const flagged: { ok: true } = { ok: false }; // refused

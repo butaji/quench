@@ -14,7 +14,7 @@
   (if (pair? back) (if (%null? (%cdr back)) (if (sym? (%car back)) (%car back) (%symbytes back)) (%symbytes (rev-onto back (quote ())))) (%symbytes back)))
 (define (int-text n) (if (%lt n 0) (%symcat (tk1 45) (int-text (%sub 0 n))) (%symbytes (digit-codes n (quote ())))))
 (define (cat xs) (if (%null? xs) (%symbytes (quote ())) (%symcat (%car xs) (cat (%cdr xs)))))
-(define (fail msg) (raise-with msg))
+(define (fail msg) (shift k (%cons (quote error) msg)))
 (define (parse-run thunk) (reset (thunk)))
 (define MAXINT 9223372036854775807)
 (define (pow2 e) (if (%lt e 0) (%fdiv (pow2 (%add e 1)) 2.0) (if (%eq e 0) 1.0 (%fmul (pow2 (%sub e 1)) 2.0))))

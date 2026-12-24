@@ -1,5 +1,7 @@
 (define (env-up e n) (if (%lt n 2) (if (%eq n 0) e (%load e F-UP)) (env-up (%load (%load e F-UP) F-UP) (%sub n 2))))
 (define (env-out e) (%load e F-UP))
+(define (env-get e i) (%load e (%add F-SLOTS i)))
+(define (env-put e i v) (changes e) (begin (%store e (%add F-SLOTS i) v) v))
 (define (slot-reader h i)
   (case h
     ((0) (fn (env) (env-get env i)))
