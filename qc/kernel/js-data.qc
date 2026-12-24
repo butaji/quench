@@ -10,6 +10,7 @@
 (data (JSObject (made mkobj)) (JSObject (shape Shape) (proto (or JSObject Sentinel nil)) (cls sym) (data any) (slots Slots) (len int) (flags int)))
 (define (str? v) (-> (any) truth)
   (if (%eq? (%kind v) (quote sym)) (if (%eq? v #t) #f (not (%eq? v #f))) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) 6) #f)))
+(class object nil)
 (class array Dense)
 (class string sym)
 (class number (or int float))
@@ -46,7 +47,7 @@
 (data LayoutSeen (LayoutSeen (obj JSObject) (proto any) (shape Shape) (keys any) (used int)))
 (data IterHeld (IterHeld (words (seq (pair Entry any))) (layouts (seq LayoutSeen)) (arr JSObject) (str JSObject) (map JSObject) (set JSObject)))
 (data (Realm state) (Realm
-  (global JSObject) (global-lex (or LexTable nil)) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (iters (or IterHeld nil))
+  (global (class object)) (global-lex (or LexTable nil)) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (iters (or IterHeld nil))
   (arrvals (or JSObject nil)) (agent (or Cell nil)) (objp JSObject)
   (funcp JSObject) (arrp JSObject) (errp JSObject) (typeerrp JSObject) (referrp JSObject) (rangeerrp JSObject) (syntaxerrp JSObject) (evalerrp JSObject)
   (urierrp JSObject) (aggerrp JSObject) (nump JSObject) (boolp JSObject) (strp JSObject) (symp JSObject) (bigintp JSObject) (promp JSObject)
