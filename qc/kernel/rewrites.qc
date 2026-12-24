@@ -1,3 +1,4 @@
+(define (cheaper-of now was) (if (%eq? now was) was (if (cheaper? was now) now (if (%lt (ops-left now 0) (ops-left was 0)) (if (cheaper? now was) was now) was))))
 (define (rested t) (%car (spec-owned unwatched (quote ()) (fn (st) (%cons (at-rest st t) (quote ()))))))
 (define (at-rest st t) (let ((u (fold (fn (row t) (cheaper-of ((%cdr row) st t) t)) t (REWRITES)))) (if (%eq? u t) t (at-rest st u))))
 (define (rewrites-left t)
