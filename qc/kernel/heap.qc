@@ -28,7 +28,7 @@
 (heap-refill
  (fn (n)
    (let ((busy (gc-set S-IN-REFILL 1)) (left (gc-leave (gc-st S-CURSOR) (gc-st S-LIMIT))))
-     (if (%lt (gc-st S-SPENT) (gc-st S-LOOK)) (gc-room n 0) (gc-room n (gc-due))))))
+     (if (if (%lt (gc-st S-SPENT) (gc-st S-LOOK)) #t (gc-hidden?)) (gc-room n 0) (gc-room n (gc-due))))))
 (gc-room
  (fn (n due)
    (let ((lo (gc-st S-HEAP-LO)) (ls (gc-st S-LINES)) (scan (gc-st S-SCAN)) (fr (gc-st S-FRONTIER)) (le (%add ls (%shr (%sub fr lo) LINE-SHIFT)))
@@ -47,7 +47,12 @@
        (let ((a (gc-set S-MINORS 0)) (c (gc-collect)) (ls (gc-st S-LINES)))
          (if (gc-find n ls (gc-st S-HEAP-LO) ls (gc-line (gc-st S-FRONTIER))) (let ((r (gc-set S-IN-REFILL 0))) (gc-ready 1)) (gc-spent n)))
        (gc-spent n))))
-(gc-ready (fn (due) (if (%eq due 0) (if (%null? (gc-fins)) 0 (gc-run (gc-hook))) (let ((p (gc-probed)) (w (gc-run (gc-watch)))) (gc-run (gc-hook))))))
+;; A box made where not all roots are known runs no code either: a hook's frames would lie over them. What is due waits for the next search.
+(gc-hidden? (fn () (%eq (gc-st S-QUIET) QUIET-BOX)))
+(gc-ready
+ (fn (due)
+   (if (gc-hidden?) 0
+       (if (%eq due 0) (if (%null? (gc-fins)) 0 (gc-run (gc-hook))) (let ((p (gc-probed)) (w (gc-run (gc-watch)))) (gc-run (gc-hook)))))))
 (gc-probed (fn () (if (%eq (gc-st S-PROBED) 1) (let ((x (gc-set S-PROBED 2))) (gc-run (gc-on-probe))) 0)))
 (gc-run (fn (h) (if (%ptr? h) (h) 0)))
 ;; The room at hand went back to the scan when the search began, so it counts as full: else its lines are given out twice.

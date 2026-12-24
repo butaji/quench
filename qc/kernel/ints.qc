@@ -5,6 +5,7 @@
 (data Calls (Loud) (Quiet (names (seq sym))))
 (cells NOT-INT SOME-INT SMALL-INT FLOAT NEVER-SEEN SHORT-INT PLUS-SMALL PLUS-INT)
 (define SHORT-MOST 2147483647)
+(define OPEN-ABOVE 2305843009213693952)
 (define (items-from d n) (-> (data int) (seq data)) (if (%eq n 0) (all-kids d) (if (pair? d) (items-from (%cdr d) (%sub n 1)) (quote ()))))
 (define (one-name d) (-> (data) (seq sym)) (if (%eq? (%kind d) (quote sym)) (%cons d (quote ())) (quote ())))
 (define (names-of ds) (-> ((seq data)) (seq sym)) (if (%null? ds) (quote ()) (app (one-name (%car ds)) (names-of (%cdr ds)))))
@@ -62,7 +63,7 @@
   (cond ((%eq? (kid t 0) (quote let)) (tail-calls (kid t 2) acc)) ((%eq? (kid t 0) (quote if)) (tail-calls (kid t 2) (tail-calls (kid t 3) acc)))
         ((%eq? (kid t 0) (quote call)) (app (one-name (kid t 1)) acc)) (else acc)))
 (define (level-of k lo hi) (-> (int int int) int)
-  (case k ((0) NEVER-SEEN) ((1) (if (if (%le 0 lo) (%le hi SHORT-MOST) #f) SHORT-INT (if (if (fits-word? lo) (fits-word? hi) #f) (if (%le 0 lo) PLUS-SMALL SMALL-INT) (if (%le 0 lo) PLUS-INT SOME-INT)))) ((2) FLOAT) (else NOT-INT)))
+  (case k ((0) NEVER-SEEN) ((1) (if (if (%le 0 lo) (%le hi SHORT-MOST) #f) SHORT-INT (if (if (fits-word? lo) (fits-word? hi) #f) (if (%le 0 lo) PLUS-SMALL SMALL-INT) (if (if (%le 0 lo) (%lt hi OPEN-ABOVE) #f) PLUS-INT SOME-INT)))) ((2) FLOAT) (else NOT-INT)))
 ;; The facts of a function's name are of what it gives back; the name itself is a pointer.
 (define (ints-of t level open) (-> (data (-> (sym) int) Marks) Ints)
   (let* ((fns (fns-in t (quote ()))) (named (marked (map (fn (f) (fn-name f)) fns))))

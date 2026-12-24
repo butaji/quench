@@ -531,7 +531,7 @@
 ; A box made where the collector does not know all roots: it takes memory, but never collects.
 (define (quiet-box cx i) (-> (PCx (or int sym)) (or int sym))
   (let ((was (state-word cx (S-QUIET))))
-    (begin (state-set! cx (S-QUIET) (k! (%add (tag-word (TAG-INT)) 1)))
+    (begin (state-set! cx (S-QUIET) (k! (%add (tag-word (TAG-INT)) (QUIET-BOX))))
            (let ((p (new-box cx i))) (begin (state-set! cx (S-QUIET) was) p)))))
 ; A box that is a function's result or a loop's next argument: what lives on is WS, so this one may collect.
 ; The second half of a result, which a finalizer could overwrite, is held there too.
