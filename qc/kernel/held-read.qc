@@ -37,7 +37,7 @@
 (define (words-once rs d) (-> (Reads data) int)
   (let ((h (kid d 0)))
     (cond ((not (sym? h)) (words-at rs d)) ((writes-slot? h) (word-bits (fixed-slot (kid d 2)))) ((writes-none? h) 0)
-          ((starts-as? (atom-name h) 37) STIRRED) ((%eq? h (quote reset)) STIRRED) (else (words-at rs d)))))
+          ((starts-as? (atom-name h) 37) (if (stirs? h) STIRRED 0)) ((%eq? h (quote reset)) STIRRED) (else (words-at rs d)))))
 (define (words-at rs d) (-> (Reads data) int) (let ((s (site-of (last-of (all-kids d))))) (if (int? s) (%load (reads-ends rs) s) STIRRED)))
 (define (held-past h m) (-> (HeldBy int) HeldBy) (if (%eq m 0) h (match h ((HeldBy r same) (HeldBy (ended-by r (quote call) m) same)))))
 (define (read-before rs h d) (-> (Reads HeldBy data) data)

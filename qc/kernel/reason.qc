@@ -134,7 +134,7 @@
                     (walked (learned r q (quote yes)) (one (quote read) (read-reason (reason-of (program-births p) r d q)) d))))
           ((writes-slot? h) (walked (learned (ended-by r h (word-bits (fixed-slot (kid d 2)))) (question `(%load ,(kid d 1) ,(kid d 2))) (quote yes)) (quote ())))
           ((if (sym? h) (writes-none? h) #f) (walked r (quote ())))
-          ((sym? h) (if (starts-as? (atom-name h) 37) (walked (ended-by r (atom-name h) STIRRED) (quote ())) (called p r (atom-name h) d)))
+          ((sym? h) (if (starts-as? (atom-name h) 37) (walked (if (stirs? (atom-name h)) (ended-by r (atom-name h) STIRRED) r) (quote ())) (called p r (atom-name h) d)))
           (else (walked (ended-by r (quote call) (words-ended p d)) (one (quote call) (Input) d))))))
 (define (called p r h d) (-> (Program OnPath sym data) Walked)
   (let ((e (tab-get (program-funs p) h)))

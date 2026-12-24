@@ -306,7 +306,7 @@
             ((%cons) (Pairing x y)) ((%car) (part-built x #f)) ((%cdr) (part-built x #t)) ((%kind) (KindOf x)) ((%copy) x)
             ((%seg-ask) (RunAsked)) ((%seg-bind) (Within x y #f)) ((%seg-mark) (Within x y #t))
             ((%alloc) (NewBlock (new-space b) x)) ((%load %slot) (WayWord x (fixed-slot (kid d 2)) y)) ((%store %slot!) (Write x (fixed-slot (kid d 2)) y (item-or es 2 none)))
-            (else (let ((row (op-row h))) (if (inert-op? h) (Plain (made-worth b row) es) (Loose (made-worth b row) es (if (writes-none? h) #f #t))))))))))
+            (else (let ((row (op-row h))) (if (inert-op? h) (Plain (made-worth b row) es) (Loose (made-worth b row) es (stirs? h))))))))))
 (define (part-built e tail) (-> (Ex bool) Ex) (match e ((WayAt v path) (WayAt v (app path (list1 tail)))) (else (Part e tail))))
 (define (made-worth b row) (-> (Build data) Worth)
   (let ((sh (build-shelf b)))
