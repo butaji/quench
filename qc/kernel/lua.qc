@@ -344,12 +344,13 @@
     (match key
       ((Str t)
        (if (runs-once? (entries sc)) (field-once (as-reader o) (const-str t sc) d)
-           (let ((k (const-str t sc)) (c (site-cache line t sc)) (at (column-at t sc)) (seen (seen-at line t sc)))
+           (let ((k (const-str t sc)) (seen (seen-at line t sc)))
              (if (%null? seen)
-                 (match o
-                   ((Slot i) (fn (env) (field-get c at (env-get env i) k d)))
-                   (else (let ((h (as-reader o))) (fn (env) (field-get c at (h env) k d)))))
-                 (let ((h (as-reader o)))
+                 (let ((c (read-cache line t sc)) (at (column-at t sc)))
+                   (match o
+                     ((Slot i) (fn (env) (field-get c at (env-get env i) k d)))
+                     (else (let ((h (as-reader o))) (fn (env) (field-get c at (h env) k d))))))
+                 (let ((h (as-reader o)) (c (site-cache line t sc)))
                    (if (always-own? seen) (fn (env) (field-of seen c (h env) k d)) (fn (env) (field-up seen c (h env) k d))))))))
       (else
        (match o
