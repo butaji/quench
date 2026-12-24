@@ -113,10 +113,11 @@
 (define (linked-apart lang name term)
   (let* ((links (kid (datum-of (%symcat (main-image (%sys-text lang)) ".links")) 1)))
     (image-in (PROGRAM-SLOTS) name term (linked-world (names-in term (quote ())) links APART))))
-(define (AT-ONCE lang)
-  (case lang
-    ((js) (quote (fn () (ran (js-args js-start (quote (policy 1 0.0)) js-parser-fn (%cdr (%cdr (%sys-args))))))))
-    (else (quote (fn () (ran (lua-args lua-ready (quote (policy 1 0.0)) (%cdr (%cdr (%sys-args))))))))))
+(define (AT-ONCE lang) (COMPILED-AFTER lang 1))
+(define (COMPILED-AFTER lang every) (-> (sym int) data)
+  (let ((policy (quoted (list (quote policy) every 0.0))) (args (quote (%cdr (%cdr (%sys-args))))))
+    (list (quote fn) (quote ())
+          (list (quote ran) (if (%eq? (%sys-text lang) "js") (list (quote js-args) (quote js-start) policy (quote js-parser-fn) args) (list (quote lua-args) (quote lua-ready) policy args))))))
 (define (at-once-image lang) (linked-apart lang (cat (list (%sys-text lang) "-at-once")) (AT-ONCE lang)))
 (define (rows-by-name rows m)
   (if (%null? rows) m
@@ -135,6 +136,7 @@
                                       (list (quote let) (list (list (quote bad) (list (quote unseen) 2 (quoted (map UNSEEN (range 2 64))) (quote room))))
                                             (quote (if (%null? bad) r (%cons (quote error) bad)))))))))))
 (define (UNSEEN i) (cat (list "a fixed place holds a value that the collector does not see: S-" (itos i))))
+(define (warmed-image lang) (linked-apart lang (cat (list (%sys-text lang) "-warmed")) (COMPILED-AFTER lang 1000)))
 (define (tight-image lang) (linked-apart lang (cat (list (%sys-text lang) "-tight")) (list (quote fn) (quote ()) (TIGHT (AT-ONCE lang)))))
 (define (known-linked known rows) (-> ((seq data) (seq data)) (seq data))
   (let ((fns (tbl-set-of (map (fn (r) (kid r 0)) (keep (fn (r) (%eq? (kid r 1) (quote fn))) rows)))))

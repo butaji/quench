@@ -236,7 +236,7 @@
       1))
 (data PushLaw (PushLaw (word sym) (reads sym) (limits sym)))
 (define (PUSH-LAWS)
-  (list (PushLaw (quote at-once) (quote at-once) "") (PushLaw (quote jones-speed) (quote jones) "jones-") (PushLaw (quote awfy-p1) (quote awfy) "p1-ir-") (PushLaw (quote hot-units) (quote hot) "hot-units-") (PushLaw (quote parser-p1-laws) (quote mix) "")
+  (list (PushLaw (quote at-once) (quote at-once) "") (PushLaw (quote jones-speed) (quote jones) "jones-") (PushLaw (quote awfy-p1) (quote awfy) "p1-ir-") (PushLaw (quote hot-units) (quote hot) "hot-units-") (PushLaw (quote facts) (quote hot) "facts-") (PushLaw (quote parser-p1-laws) (quote mix) "")
         (PushLaw (quote mix-cases) (quote mix) "")))
 (define (LATER-LAWS)
   (list (PushLaw (quote tight) (quote at-once) "") (PushLaw (quote compiler-laws) (quote mix) "") (PushLaw (quote printed-laws) (quote mix) "") (PushLaw (quote growth-laws) (quote mix) "") (PushLaw (quote jones-lua) (quote jones) "jones-")

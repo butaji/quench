@@ -9,9 +9,15 @@ function floats(n) { let s = 0.5; for (let i = 1; i <= n; i++) s = s * 0.5 + i; 
 function array(n) { const a = []; let s = 0; for (let i = 0; i < n; i++) a[i] = i * 2; for (let i = 0; i < n; i++) s = s + a[i]; return s }
 function joined(n) { let s = 0, k = 0; for (let i = 1; i <= n; i++) { if (i % 2 === 0) k = i; else k = k + 1; s = s + k } return s }
 function closures(n) { let s = 0; const up = k => { s = s + k }; for (let i = 1; i <= n; i++) up(i); return s }
-let out
-for (let r = 0; r < 40; r++) {
+function run(n) {
   const p = new Point(1, 2)
-  out = [count(500), fields(p, 500), methods(p, 500), floats(500), array(500), joined(500), closures(500)]
+  return [count(n), fields(p, n), methods(p, n), floats(n), array(n), joined(n), closures(n)]
 }
-console.log(out.join(' '))
+const steps = { count, floats, array, joined, closures, fields: n => fields(new Point(1, 2), n), methods: n => methods(new Point(1, 2), n) }
+const [name, calls] = process.argv.slice(-2)
+if (steps[name]) { const step = steps[name]; let r; for (let k = 0; k < Number(calls); k++) r = step(500); console.log(r) }
+else {
+  let out
+  for (let r = 0; r < 40; r++) out = run(500)
+  console.log(out.join(' '))
+}

@@ -9,9 +9,18 @@ local function floats(n) local s = 0.5 for i = 1, n do s = s * 0.5 + i end retur
 local function array(n) local a, s = {}, 0 for i = 1, n do a[i] = i * 2 end for i = 1, n do s = s + a[i] end return s end
 local function joined(n) local s, k = 0, 0 for i = 1, n do if i % 2 == 0 then k = i else k = k + 1 end s = s + k end return s end
 local function closures(n) local s = 0 local function up(k) s = s + k end for i = 1, n do up(i) end return s end
-local out = {}
-for r = 1, 40 do
+local function run(n)
   local p = Point.new(1, 2)
-  out = {count(500), fields(p, 500), methods(p, 500), floats(500), array(500), joined(500), closures(500)}
+  return {count(n), fields(p, n), methods(p, n), floats(n), array(n), joined(n), closures(n)}
 end
-print(table.concat(out, " "))
+local steps = {count = count, floats = floats, array = array, joined = joined, closures = closures,
+  fields = function(n) return fields(Point.new(1, 2), n) end, methods = function(n) return methods(Point.new(1, 2), n) end}
+if arg[1] then
+  local step, r = steps[arg[1]]
+  for k = 1, tonumber(arg[2]) do r = step(500) end
+  print(r)
+else
+  local out
+  for r = 1, 40 do out = run(500) end
+  print(table.concat(out, " "))
+end
