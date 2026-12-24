@@ -391,7 +391,8 @@ pub const OPS_FINGERPRINT: u64 = {
 
 /// The header words of an image.
 fn head(span: &Span) -> Result<[u64; HEAD / 8], String> {
-    let b = span.read(0, HEAD).ok().filter(|b| b.starts_with(MAGIC)).ok_or("not a native image")?;
+    let mut b = [0; HEAD];
+    std::os::unix::fs::FileExt::read_exact_at(&span.file, &mut b, span.at).ok().filter(|_| b.starts_with(MAGIC)).ok_or("not a native image")?;
     Ok(std::array::from_fn(|i| u64::from_le_bytes(b.as_chunks().0[i])))
 }
 

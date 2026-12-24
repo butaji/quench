@@ -75,7 +75,7 @@
 (define BOUND-TARGET (mk-privkey (quote target)))
 (define (bound-fn? f) (let ((k (%load f 5))) (if (%eq k FN-BOUND) #t (%eq k FN-BOUND-CTOR))))
 (define (bound-target f) (-> (JSObject) JSObject) (to-object (js-get f BOUND-TARGET)))
-(define (proto-chain-has? o p) (if (obj? o) (if (%eq? o p) #t (proto-chain-has? (get-proto o) p)) #f))
+(define (proto-chain-has? o p) (if (proto-object? o) (if (%eq? o p) #t (proto-chain-has? (get-proto o) p)) #f))
 
 (define (simple-params? ps) (if (%null? ps) #t (if (str-node? (%car ps)) (simple-params? (%cdr ps)) #f)))
 (define (param-count ps) (-> ((seq Tree)) int)
