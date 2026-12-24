@@ -26,6 +26,7 @@
                  ((%eq? h (quote fn)) (tokens st (caddr t) names at (%cons 0 (fold (fn (p acc) (tokens st p names at acc)) (%cons h on) (cadr t)))))
                  ((unit? h names) (tokens-of st (%cdr t) -1 names at (%cons (%cons (quote R) h) on)))
                  ((%eq? h (quote %cons)) (tokens-of st t -1 names at (tag-told (cadr t) on)))
+                 ((%eq? h (quote %eq?)) (tokens-of st t -1 names at (tag-told (cadr t) (tag-told (caddr t) on))))
                  (else (tokens-of st t (fixed-place h) names at on)))))
         ((sym? t) (cond ((const-of st t) (%cons (%cons (quote K) t) acc))
                  ((unit? t names) (fail (list (quote unit-as-value) t)))

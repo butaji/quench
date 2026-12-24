@@ -9,7 +9,7 @@
 (define (made-here? e) (if (pair? e) (%eq? (%car e) (quote %alloc)) #f))
 (define (sn-tell st s env t)
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
-        ((%eq? (%car t) (quote let)) (sn-tell-let st (sn-defined s env (cadr t)) env (%car (cadr t)) (%cdr (cadr t)) (quote ()) (caddr t)))
+        ((%eq? (%car t) (quote let)) (sn-tell-let st (sn-defined s env (%car (cadr t)) (%cdr (cadr t))) env (%car (cadr t)) (%cdr (cadr t)) (quote ()) (caddr t)))
         ((%eq? (%car t) (quote if))
          (let ((r (sn-test st s env (cadr t))))
            (list (quote if) (sn-tell-test st s env (cadr t)) (sn-tell-way sn-tell st s env (%car (%car r)) (caddr t)) (sn-tell-way sn-tell st s env (%cdr (%car r)) (cadddr t)))))
