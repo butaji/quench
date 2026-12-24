@@ -229,6 +229,21 @@ impl Mem {
         [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(S_LINES), ((end - at(S_HEAP_LO)) >> LINE_SHIFT) as usize)]
     }
 
+    /// Tells the packer (heap-packed in qc/kernel/heap.qc) which words of the image, as it packs one that nothing was told of, the first RUNS used, a bit for each:
+    /// one table for the words that all of them used, one for those that all but one used, and so on.
+    pub fn used(&self, runs: &[Vec<u8>]) {
+        let Some(len) = runs.first().map(Vec::len) else { return };
+        let (tiers, room) = (layout("PACK-TIERS") as usize, layout("PACK-TIER") as usize);
+        assert!(runs.len() <= tiers && len <= room, "the packer has no room for what the first runs used");
+        for tier in 0..tiers {
+            let table = unsafe { std::slice::from_raw_parts_mut((self.maps[4].0 as u64 + layout("PACK-USED")) as *mut u8, tiers * room) }[tier * room..].as_mut_ptr();
+            for i in (0..len).filter(|&i| runs.iter().any(|r| r[i] != 0)) {
+                let bits = (0..8).filter(|b| runs.iter().filter(|r| r[i] >> b & 1 != 0).count() + tier >= runs.len().max(1)).filter(|b| runs.iter().any(|r| r[i] >> b & 1 != 0)).fold(0, |bits, b| bits | 1 << b);
+                unsafe { *table.add(i) = bits }
+            }
+        }
+    }
+
     /// Maps what `made` gave, as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end.
     pub fn map_made(&self, file: &std::fs::File, mut at: u64, lens: [usize; 3]) -> Result<(), String> {
         let (lo, end) = self.heap();
