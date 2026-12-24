@@ -377,10 +377,67 @@ def whyNot (fns : Fns) (twin : S) : String := Id.run do
   let n (w : String) := ws.count w
   return s!"{f} keeps " ++ ", ".intercalate (marks.filterMap fun (w, what) => if n w == 0 then none else some s!"{n w} {what}")
 
+/-- Only follow the executed entry spine. In particular, a literal in a
+    quotation, uncalled function or alternative is not a folded answer. -/
+partial def entryBinds (s : S) : List (String × S) :=
+  match s with
+  | .list [.atom "let", .list bs, body] =>
+    bs.flatMap (fun b => match b with
+      | .list [.atom x, e] => (x, e) :: entryBinds e
+      | _ => []) ++ entryBinds body
+  | .list (.list [.atom "fn", _, body] :: _) => entryBinds body
+  | .list [.list [.atom "let", .list [.list [.atom "argv", _]], body]] => enter body
+  | .list [.atom "%seg-bind", _, .list [.atom "fn", _, body]]
+  | .list [.atom "%seg-mark", _, .list [.atom "fn", _, body]] => entryBinds body
+  | _ => []
+where
+  enter : S → List (String × S)
+    | .list [.atom "let", _, body] => enter body
+    | .list [.atom "fn", .list [], body] => entryBinds body
+    | _ => []
+
+/-- The residual kernel is now a literal. Identify the single initialized
+    lexical slot whose result is read, excluding setup stores and other data. -/
+def foldedWord (r : S) : Option Nat := do
+  let binds := entryBinds r
+  let [answer] := binds.filterMap (fun (_, e) => do
+    let .list [.atom "%slot!", .atom env, .atom index, .atom word] := e | none
+    let value ← word.toNat?
+    let some (.list [.atom "%alloc", .atom size]) := binds.lookup env | none
+    guard ((← index.toNat?) < (← size.toNat?))
+    let access := binds.filterMap fun (_, t) => match t with
+      | .list (.atom op :: .atom x :: .atom k :: rest) =>
+        if x == env && k == index && ["%slot!", "%slot", "%store", "%load"].contains op
+        then some (op, rest) else none
+      | _ => none
+    guard (access == [("%slot!", [.atom "TDZ"]), ("%slot!", [.atom word]), ("%slot", [])])
+    return value) | none
+  return answer
+
+/-- For a closed exact-integer computation, compare to the original typed
+    integer program. Lean checks its full body by definitional equality. -/
+def progression (r t : S) : Option String := do
+  let value ← foldedWord r
+  let .list [.atom "let", _, .list [.atom g, .atom lo, .atom hi, .atom init]] := t | none
+  let a ← lo.toNat?
+  let b ← hi.toNat?
+  let s ← init.toNat?
+  let P ← closed (gather t ({}, #[])).1 g
+  let #[(_, .ite _ (.call _ [.op "add" [_, stride], _, _]) _)] := P | none
+  let d ← int? stride
+  guard (d > 0 && a < 2^47)
+  return prog "T" P (fun e => e.text (index P)) ++
+    s!"def R : Prog := [.lit (.int {value})]\n" ++
+    s!"def entry := Progression.row {a} {b} {s}\n" ++
+    "theorem optimal : Jones R T entry {} := by\n" ++
+    s!"  exact Progression.folded {a} {b} {d} {s} {value} (by decide) (by decide) (by decide) (by decide) (by decide)\n" ++
+    s!"theorem starts (M : Model) : entry.args M [] [.int {a}, .int {b}, .int {s}] := ⟨rfl, rfl⟩\n"
+
 def main (args : List String) : IO UInt32 := do
   let (residual :: twin :: over) := args | IO.eprintln "usage: Cert RESIDUAL TWIN [doubles]"; return 1
   let r := read (← IO.FS.readBinFile residual)
-  let some t := (if over == ["doubles"] then doubles else some) (read (← IO.FS.readBinFile twin))
+  let source := read (← IO.FS.readBinFile twin)
+  let some t := (if over == ["doubles"] then doubles else some) source
     | IO.println "the program does with its numbers what doubles do not have"; return 2
   let tf := (gather t ({}, #[])).1
   let .list [_, defs, tmain] := t | IO.eprintln "the program is no let"; return 1
@@ -399,5 +456,8 @@ def main (args : List String) : IO UInt32 := do
     if let some cert := counted R P as bs <|> inStep R P f g as bs then
       IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
       return 0
+  if let some cert := progression r source then
+    IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
+    return 0
   IO.println (whyNot rf defs)
   return 2
