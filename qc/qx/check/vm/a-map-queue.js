@@ -1,0 +1,1 @@
+var N=20000;let m=new Map;for(let i=0;i<N;i++)m.set(i,i);let n=0;for(let i=0;i<N;i++){let k=m.keys().next().value;m.delete(k);m.set(N+i,i);n+=k}print(n===N*(N-1)/2?"ok":n)
