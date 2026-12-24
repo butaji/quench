@@ -81,7 +81,7 @@
 (data (HotKey bare) (HotKeyOf (v JSObject)))
 (data (HotHeld bare) (HotHeldOf (v Env)))
 (data (CalleeCode bare) (CalleeCodeOf (parts (seq any))))
-(data Written (Written (text sym written-text) (sites Sites written-sites)))
+(data Written (Written (text sym written-text) (sites Sites written-sites) (kind sym) (home sym) (name (or sym nil)) (goal Goal) (sc Scope) (alone Truth)))
 (data (Looked bare) (LookedOf (run (-> (Env) (seq any)))))
 (data (Shell bare) (ShellOf (run (-> ((or nil Warm)) Routine))))
 (sig kid (-> (Tree int) Tree))
