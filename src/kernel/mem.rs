@@ -200,6 +200,9 @@ impl Mem {
 
     pub fn static_from(&self, at: u64) { self.set_st(S_STATICS, W::uint(at)) }
 
+    /// The log of changed old objects is not in an image: unless it is empty, the first collection of a run visits everything.
+    pub fn saved(&self) { if self.st(S_LOG).payload() != self.st(S_MARKS).payload() + WORD { self.set_st(S_MINORS, W::uint(0)) } }
+
     /// The memory a program has made: its state and statics, its heap up to the frontier and the marks of that heap's lines.
     pub fn made(&self) -> [(u64, usize); 3] {
         let at = |s: usize| self.st(s).payload();
@@ -215,8 +218,6 @@ impl Mem {
             at += len.next_multiple_of(crate::clif::code::PAGE) as u64;
         }
         self.set_st(S_HEAP_HI, W::uint(end));
-        // The log of changed old objects is not in the file: unless it was empty, the first collection visits everything.
-        if self.st(S_LOG).payload() != self.st(S_MARKS).payload() + WORD { self.set_st(S_MINORS, W::uint(0)) }
         Ok(())
     }
 

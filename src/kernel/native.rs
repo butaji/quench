@@ -326,6 +326,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
         let _ = std::fs::remove_file(&path);
         let Done(start, m, _code) = ready?;
+        m.saved();
         let made = m.made();
         out = file(head(made, start), &code, made);
     }
