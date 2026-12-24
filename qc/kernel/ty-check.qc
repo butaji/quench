@@ -58,7 +58,7 @@
 (define (first-type! st n e) (-> (State sym Expr) Type)
   (let ((g (if (closed? st n e) (tab-get (%load (%load st S-COUNTS) C-GLOBALS) n) 0)))
     (if (pair? g) (match (%cdr g) ((Scheme t _) (declared-fn! st n e (arrow-raises t))))
-        (known! st n (if (fn? e) (declared-fn! st n e (own-raises! st n (fn () (raised! st)))) (let ((m (row-named (types-in st MAKERS) n))) (if (pair? m) (%cdr m) (match e ((Lit v) (data-type! st v)) (else (var! st n))))))))))
+        (known! st n (if (fn? e) (declared-fn! st n e (own-raises! st n (fn () (raised! st)))) (let ((m (row-named (types-in st MAKERS) n))) (if (pair? m) (%cdr m) (match e ((Lit v) (literal! st v)) (else (var! st n))))))))))
 (define (check-one! base m) (-> (State Member) int)
   (match m ((Member n e t)
     (let ((st (for-fn base n)))
