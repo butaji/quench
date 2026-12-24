@@ -151,7 +151,7 @@
 (define (kn-reasoned env x ks) (if (%null? ks) env (names-put env (%symcat "?" x) (list SN-ALL 0 0 (quote ()) ks))))
 (define (kn-because env t)
   (if (pair? t) (if (%eq? (%car t) (quote %null?)) (let* ((as (rd-args t)) (x (if (pair? as) (%car as) (quote ())))) (if (sym? x) (let ((e (names-get env (%symcat "?" x)))) (if (pair? e) (sn-atoms (%cdr e)) (quote ()))) (quote ()))) (quote ())) (quote ())))
-(define (kn-when env e)
+(define (kn-when env e) (-> (snfacts rterm) names)
   (if (if-term? e)
       (cond ((not (calm? (cadr e))) (quote ())) ((kn-empty? (cadddr e)) (kn-with env (cadr e) (kn-when env (caddr e)))) ((kn-empty? (caddr e)) (kn-when env (cadddr e))) (else (quote ()))) (quote ())))
 (define (sd-no? t) (if (if (pair? t) (%eq? (%car t) (quote quote)) #f) (%eq? (cadr t) (quote #f)) #f))
