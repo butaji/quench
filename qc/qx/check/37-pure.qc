@@ -174,7 +174,7 @@
           (blocked "missing-compiler-evidence" (checked-output compiler yes open) (verified-output target yes))
           (blocked "failed-reproduction" code (verified-output target (OpenStep "different output"))))))
 (define (reproduction-laws) (-> () (seq Law))
-  (let ((compiler "(residual (quote (staged () () () 42)) ())"))
+  (let ((compiler "(residual (quote (staged () () () () 42)) ())"))
     (list (Law (quote exact-projection)
             (if (verified-step? (reproduces "same-target" compiler "()" "(residual 42 ())")) #t "rejected identical target"))
           (Law (quote different-projection)
