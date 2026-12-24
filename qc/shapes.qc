@@ -153,7 +153,7 @@
  (takes covered? ints ints) (takes statics? _ avs) (takes any-bot? avs) (takes no-value? av) (gives grown ints) (takes grown _ ints lterms) (takes sel-of-var? _ lterm) (takes any-sel? _ lterms) (takes selector-fn? _ lterm)
  (takes no-build? _ lterm) (takes all-no-build? _ lterms) (takes call-no-build? _ callnode) (takes fn-tail? _ lterm) (takes fixed-term? _ lterm) (gives body-of lterm) (takes plain? _ lterm)
  (takes plain-head? _ lterm) (takes plain-all? _ lterms) (gives called-whole? truth) (takes by-name? fxb int) (takes called-whole? fxb int) (takes own-size fxb int) (gives by-name? int)
- (gives own-size int) (gives endless? truth) (takes endless? fxb int) (takes raises-by? _ lterm) (takes named-in? int lterm) (takes head-fn _ lterm) (gives head-fn int) (takes heeded? _ int int lterm)
+ (gives own-size int) (gives endless? truth) (takes endless? fxb int) (takes raises-by? _ lterm) (takes staged _ _ lterm _) (takes named-in? int lterm) (takes head-fn _ lterm) (gives head-fn int) (takes heeded? _ int int lterm)
  (takes heeded-by? _ int int int (seq int) lterms) (takes consed? int lterm) (takes back-to? fxb int int) (gives back-to? truth) (takes tops-called fxb lterm ints) (gives tops-called ints)
  (takes handed? _ (seq int) avs) (takes handed-all? _ int _ (seq int) avs) (takes calls? _ int lterm) (takes init-store lterm int) (takes alloc1? lterm) (takes cell-inits _ lterm)
  (takes cell-binds _ lbinds) (takes cell-target lterm) (gives cell-target int) (takes cell-uses _ lterm) (takes known _ lterm) (takes known-load _ opnode int) (gives sig ints) (takes sig avs)

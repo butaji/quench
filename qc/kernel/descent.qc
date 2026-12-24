@@ -81,7 +81,7 @@
             0))))
 (define (decide-memo fx c)
   (if (if (bit? fx c CTX) (if (bit? fx c MEMO) 0 1) 0) (if (descends? fx c) (int-at! fx WALKS (%load (%load (%load fx COLS) GROUP) (%load (%load (%load fx COLS) ENCL) c)) 1) (set-bit fx c MEMO)) (if (gains-nothing-at? fx c) (set-bit fx c SHARE) 0)))
-(define (group-of fx u) (%load (%load (%load fx COLS) GROUP) u))
+(define (group-of fx u) (let ((gs (%load (%load fx COLS) GROUP))) (if (%lt u (%len gs)) (%load gs u) 0)))
 (define (mark-ahead fx e g) (if (if (%eq (%load (%load fx NUMS) AHEAD) g) (%eq (%load (%load fx NUMS) AHEAD-WALK) (%load (%load fx NUMS) RWALK)) 0) 0 (begin (reach fx (%load (%load fx ROWS) EDGES) (list e) (%sub 0 1)) (int! fx AHEAD g) (int! fx AHEAD-WALK (%load (%load fx NUMS) RWALK)))))
 (define (remade? fx x e) (let ((u (%load (%load (%load fx COLS) ENCL) x)) (g (group-of fx e))) (if (%eq u 0) 0 (if (%eq (group-of fx u) g) 1 (begin (mark-ahead fx e g) (%eq (%load (%load (%load fx COLS) RVIS) u) (%load (%load fx NUMS) RWALK)))))))
 (define (gen-remade fx c) (if (bit? fx c MEMO) (each (fn (p) (gen-captured fx (cadr p) (%load (%load (%load fx COLS) ENCL) c))) (%load (%load fx TGT) c)) 0))
