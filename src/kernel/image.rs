@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::os::fd::AsRawFd;
 
-const MAGIC: &[u8; 8] = b"QNCHIMG2";
+const MAGIC: [u8; 8] = super::mem::layout("PACK-MAGIC").to_le_bytes();
 /// The length of the index and the magic end the file.
 const TAIL: usize = 16;
 
@@ -22,24 +22,22 @@ impl Span {
     /// N bytes of the span from AT on.
     pub fn read(&self, at: usize, n: usize) -> std::io::Result<Vec<u8>> {
         let (mut b, from) = (Vec::<u8>::with_capacity(n), (self.at + at as u64) as libc::off_t);
-        if unsafe { libc::pread(self.file.as_raw_fd(), b.as_mut_ptr().cast(), n, from) } != n as isize { return Err(std::io::ErrorKind::UnexpectedEof.into()) }
-        unsafe { b.set_len(n) };
-        Ok(b)
+        if unsafe { libc::pread(self.file.as_raw_fd(), b.as_mut_ptr().cast(), n, from) } == n as isize { unsafe { b.set_len(n) }; Ok(b) } else { Err(std::io::ErrorKind::UnexpectedEof.into()) }
     }
 }
 
-/// The program for files that end with EXT, if EXE holds one.
-pub fn program(exe: &str, ext: &str) -> Result<Option<Span>, String> {
+/// The first program EXE holds that is for every file (named *) or for files that end with EXT, and whether it is for every file.
+pub fn program(exe: &str, ext: &str) -> Result<Option<(Span, bool)>, String> {
     let mut whole = Span::whole(exe)?;
     let before = |end: usize, n: usize| (whole.len as usize).checked_sub(end + n).and_then(|at| whole.read(at, n).ok());
-    let Some(tail) = before(0, TAIL).filter(|t| t.ends_with(MAGIC)) else { return Ok(None) };
+    let Some(tail) = before(0, TAIL).filter(|t| t.ends_with(&MAGIC)) else { return Ok(None) };
     let index = tail.first_chunk().and_then(|&n| before(TAIL, usize::from_le_bytes(n))).ok_or("image: invalid archive length")?;
-    for line in std::str::from_utf8(&index).map_err(|_| "image: a bad index")?.lines() {
-        let mut parts = line.split('\t');
-        if let (Some(names), Some(at), Some(len)) = (parts.next(), parts.next(), parts.next()) && names.split(' ').any(|w| w == ext) {
-            (whole.at, whole.len) = (at.parse().map_err(|_| "image: a bad place")?, len.parse().map_err(|_| "image: a bad length")?);
-            return Ok(Some(whole));
-        }
+    for line in index.split(|&c| c == b'\n') {
+        let mut parts = line.split(|&c| c == b'\t');
+        let Some(name) = parts.next().and_then(|names| names.split(|&c| c == b' ').find(|&w| w == b"*" || !w.is_empty() && w == ext.as_bytes())) else { continue };
+        let mut number = |what: &str| parts.next().and_then(|n| std::str::from_utf8(n).ok()?.parse().ok()).ok_or_else(|| format!("image: a bad {what}"));
+        (whole.at, whole.len) = (number("place")?, number("length")?);
+        return Ok(Some((whole, name == b"*")));
     }
     Ok(None)
 }

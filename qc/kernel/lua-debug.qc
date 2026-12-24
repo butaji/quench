@@ -234,7 +234,7 @@
 (define (dbg-setmetatable xs this) (-> ((seq Value) (seq Level)) Value)
   (let ((v (want-any xs 0 "setmetatable" this)))
     (let ((mt (want-meta xs this)))
-      (begin (if (block? v) (set-meta! v mt) (set-own (%load (prog) S-TYPE-MTS) (type-slot v) mt)) v))))
+      (begin (if (block? v) (set-meta! v mt) (type-meta! v mt)) v))))
 
 (define (weak-keys-table mt) (let ((t (weak-table MODE-KEYS))) (begin (%store t T-META mt) t)))
 (define (make-registry loaded)
@@ -404,12 +404,10 @@
     (else (quote ()))))
 (define (point-at pos sc h)
   (if (hooked? sc)
-      (let ((up (caller-reader sc)))
-        (fn (env) (begin (hook-stmt! pos (up env)) (h env))))
+      (fn (env) (begin (hook-stmt! pos (caller-of env)) (h env)))
       h))
 (define (after-at pos sc h)
-  (let ((up (caller-reader sc)))
-    (fn (env) (let ((r (h env))) (begin (hook-stmt! pos (up env)) r)))))
+  (fn (env) (let ((r (h env))) (begin (hook-stmt! pos (caller-of env)) r))))
 (define (emits? e sc)
   (match e
     ((Num _ _) #f) ((Str _) #f)
