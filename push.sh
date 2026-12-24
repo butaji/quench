@@ -175,13 +175,17 @@ fi
 # A worktree's tests/lua54, test262, tz, cldr and ucd are symlinks (type changes): they never count as changes.
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
 
-# A `git commit -a` in such a worktree takes the links in place of the submodules: a tree like that breaks every other clone.
-links_committed() {
-  local s; for s in $(git config -f .gitmodules --get-regexp path | cut -d' ' -f2); do
-    [ "$(git ls-tree HEAD "$s" | cut -d' ' -f1)" != 120000 ] || { echo "push: a commit replaced the submodule $s with a link: git checkout <a good commit> -- $s, then commit"; return 0; }
-  done; return 1
+# A second worktree often links its test folders to another tree's. Committed ("git commit -a"), such a link replaces the submodule
+# for everybody, and the checks then read whatever stands at that path, or nothing.
+submodules_kept() {
+  local s lost=""
+  for s in $(git config --blob HEAD:.gitmodules --get-regexp path 2>/dev/null | cut -d' ' -f2); do
+    [ "$(git ls-tree HEAD "$s" | cut -c1-6)" = 160000 ] || lost="$lost $s"
+  done
+  [ -z "$lost" ] || { echo "push: no submodule any more in this commit:$lost, nothing pushed"
+    echo "push: put each back: git update-index --add --cacheinfo 160000,COMMIT,FOLDER, with COMMIT from git log --raw -- FOLDER"; exit 1; }
 }
-! links_committed || exit 1
+submodules_kept
 
 [ ! -d tests/wast ] || [ -e tests/wast/i32.wast ] || git submodule update -q --init --depth 1 tests/wast
 LOG=target/push-check.log
@@ -281,16 +285,6 @@ keep_limits() {
 
 # Limits only shrink: no row of the merged tree may stand above the same row on the tip.
 rows() { grep -o '([a-z0-9-]* [0-9][0-9]*)' | tr -d '()'; }
-# A second worktree often links its test folders to another tree's. Committed ("git commit -a"), such a link replaces the submodule
-# for everybody, and the checks then read whatever stands at that path, or nothing.
-submodules_kept() {
-  local s lost=""
-  for s in $(git config --blob HEAD:.gitmodules --get-regexp path 2>/dev/null | cut -d' ' -f2); do
-    [ "$(git ls-tree HEAD "$s" | cut -c1-6)" = 160000 ] || lost="$lost $s"
-  done
-  [ -z "$lost" ] || { echo "push: no submodule any more in this commit:$lost, nothing pushed"
-    echo "push: put each back: git update-index --add --cacheinfo 160000,COMMIT,FOLDER, with COMMIT from git log --raw -- FOLDER"; exit 1; }
-}
 limits_shrink() {
   submodules_kept
   local raised
