@@ -23,7 +23,7 @@
   (%peek8 1 (int) byte memory none () () 22) (%poke8 2 (int int) int acts none () () 1) (%addr 1 () raw asks none () ((((%block-at x (y (span -140737488355328 140737488355328)))) any y)) 1) (%block-at 2 (top int) same total none () () 1)
   (%state 0 () raw memory none () () 1) (%madvise 3 (int int int) madvise acts none () () 823) (%pause 0 () int acts none () () 8) (%level 1 () any marks none () () 2)
   (%level-end 2 () int marks none () () 1) (%roots 0 () raw asks none () () 1) (%written 3 (int int int) written acts none () () 12113) (%seg-run 1 () seg runs none () () 1169)
-  (%seg-bind 2 () seg runs none () () 814) (%seg-ask 0 () seg runs none () () 14) (%seg-exit 1 () seg runs none () () 496) (%seg-suspend 1 () seg runs none () () 469)
+  (%seg-bind 2 () seg runs none () () 814) (%seg-ask 0 () seg asks none () () 14) (%seg-exit 1 () seg runs none () () 496) (%seg-suspend 1 () seg runs none () () 469)
   (%seg-resume 2 () seg runs none () () 431) (%seg-mark 2 () seg runs none () () 126) (%cons 2 () site total pair () () 27) (%alloc 1 (int) site quiet block () () (19 4 answer))
   (%copy 1 () copy asks copy () () (154 4 1)) (%kind 1 () kind total none () () 5) (%symcat 2 (sym sym) sym total text () () (202 3 answer)) (%slice 3 (sym int int) sym quiet text () () (131 4 answer))
   (%hash 1 () int total none () () 17) (%find 3 (sym sym int) int asks none () () (174 25 1)) (%symbytes 1 ((seq (or int sym))) sym total text () () (391 144 answer)) (%sys-text 1 () sym runs text () () (197 7 1))
