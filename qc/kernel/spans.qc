@@ -165,7 +165,7 @@
           (else (sn-op st s env t))))
 (define (sn-binds st s env bs) (sn-values st (sn-defined s env (%car bs) (%cdr bs)) env bs))
 (define (sn-defined s env b bs) (let ((s2 (sn-defined-one s env (%car b) (cadr b)))) (if (pair? bs) (sn-defined s2 env (%car bs) (%cdr bs)) s2)))
-(define (sn-defined-one s env x e) (if (if (pair? e) (%eq? (%car e) (quote fn)) #f) (sn-def s x (cadr e) (caddr e) env) s))
+(define (sn-defined-one s env x e) (cond ((not (pair? e)) s) ((%eq? (%car e) (quote fn)) (sn-def s x (cadr e) (caddr e) env)) ((%eq? (%car e) (quote %alloc)) (sn-def s x (quote ()) e env)) (else s)))
 (define (sn-values st s env bs)
   (cond ((%null? bs) (%cons (list env) s))
         ((fn-term? (cadr (%car bs))) (sn-values st s env (%cdr bs)))
