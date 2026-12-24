@@ -22,7 +22,7 @@
     (at-once-of (quote tight-) (concat-map (fn (f) (map (fn (far) (cat (list f (if (%eq? far "") "" "-") far))) (STARTS))) fs) rs)))
 (define (STARTS) (-> () (seq sym)) (list "" "starts-three-words-later" "starts-at-the-next-line-of-the-heap-and-three-words-later-than-that"))
 (define (lua-suite) (-> () (seq sym))
-  (let ((fs (keep (fn (f) (if (ends? (quote .lua) f) (not (%eq? f (quote all.lua))) #f)) (%sys-list "tests/lua54/testes/")))) (if (%null? fs) (die "tests/lua54 has no files: is the submodule checked out?") fs)))
+  (let ((fs (keep (fn (f) (if (ends? (quote .lua) f) (not (%eq? f (quote all.lua))) #f)) (folder-names "tests/lua54/testes/")))) (if (%null? fs) (die "tests/lua54 has no files: is the submodule checked out?") fs)))
 (define (AT-ONCE-MS) (-> () sym) (%symcat (dir-of (qx)) (quote qx-at-once.ms)))
 (define (ms-rows path) (-> (sym) (seq (pair sym int))) (map (fn (r) (%cons (text-or-empty (kid r 0)) (int-in (kid r 1)))) (one-in (text-or-empty (%sys-read path)))))
 (define (most-ms a b) (-> (int int) int) (if (< a b) b a))

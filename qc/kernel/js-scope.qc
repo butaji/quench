@@ -47,7 +47,7 @@
 (define (global-site) (-> () GlobalSite) (GlobalSite NO-GLOBAL))
 (define (cx-global name sc rm soft) (-> (sym Scope sym Truth) (-> (Env) JSValue))
   (if (%eq? rm (quote primary))
-      (if (has-flag-in? sc (quote %repeat))
+      (if (repeats? sc)
           (let ((c (global-site))) (fn (env) (global-at c name soft)))
           (fn (env) (let ((run (seg-run-rec))) (global-met (quote ()) name (%hash name) (run-prim run) (primary-lex run) soft))))
       (fn (env) (let ((r (realm-here rm))) (global-met (quote ()) name (%hash name) r (realm-lex r) soft)))))
