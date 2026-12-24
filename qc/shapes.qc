@@ -339,6 +339,7 @@
  (takes un-drop _ livest rterm) (takes un-dropped _ livest rterm) (takes un-kept _ livest names rterms) (type nints (block (rest (or (lits 0) (seq (pair rterm int))))))
  (type fnmap (block (rest (or (lits 0) (seq (pair sym names)))))) (type famset (or nil (block int (seq (pair rterm int))) (pair famset famset)))
  (type nlists (block (rest (or (lits 0) (seq (pair rterm (seq rterm))))))) (type nowners (block (rest (or (lits 0) (seq (pair rterm (or sym int))))))) (type allfns (seq (pair sym (pair rlam nil))))
+ (takes args-named _ spine) (gives args-named spine) (takes arg-named _ rterm) (gives arg-named rterm) (takes loud-arg rterms) (gives loud-arg rterm) (takes sets-slot? rterm)
  (type nkeys (block (rest (or (lits 0) (seq (pair rterm (seq int))))))) (type npasses (block (rest (or (lits 0) (seq (pair rterm (seq (pair sym int))))))))
  (type nsyms (block (rest (or (lits 0) (seq (pair rterm sym)))))) (type Handing (block nints fnmap nkeys nkeys nints nints npasses nsyms nints int names))
  (gives ha-seen Handing) (takes ha-seen rterm) (takes handed _ rterm) (gives handed rterm) (takes ha-ended _ rterm int) (gives ha-ended rterm) (takes ha-fn Handing sym names) (gives ha-fn int) (takes ha-more nkeys _ int) (gives ha-more int) (takes ha-passed npasses _ sym int) (takes ha-arg Handing int sym rterm) (gives ha-arg int) (gives ha-passed int) (takes ha-any? _ Handing) (gives ha-any? truth) (takes ha-names Handing rterm) (gives ha-names int)
