@@ -141,5 +141,5 @@
   (cond ((not (pair? e)) #t) ((head-is? e (quote quote)) #t) ((head-is? e (quote fn)) #t)
         ((head-is? e (quote let)) (if (all? (fn (b) (plain-still? (kid b 1))) (all-kids (kid e 1))) (plain-still? (kid e 2)) #f))
         ((head-is? e (quote if)) (all? plain-still? (ag-rest e)))
-        ((if (reads-slot? (%car e)) #t (case (%car e) ((%cons %car %cdr %alloc %len) #t) (else (ag-pure? (name-or-none (kid e 0)))))) (all? plain-still? (ag-rest e)))
+        ((if (reads-slot? (%car e)) #t (case (%car e) ((%cons %car %cdr %alloc %len %block-at) #t) (else (ag-pure? (name-or-none (kid e 0)))))) (all? plain-still? (ag-rest e)))
         (else #f)))
