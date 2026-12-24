@@ -21,7 +21,6 @@
 (define (offline-file name files tail)
   (let ((f (tmp name)))
     (begin (%sys-write f (cat (app (map (fn (g) (%symcat (text-or-empty (%sys-read g)) (text (quote (10))))) files) (list tail)))) f)))
-(define (leaves v) (-> (data) int) (if (%eq? (%kind v) (quote list)) (sum (map leaves v)) 1))
 (define (count x xs) (len (keep (fn (y) (%eq? x y)) xs)))
 (define (EVAL-ON-PROG) (list (quote let) (list (list (quote run) (EVAL))) (quote ((run prog) x))))
 (define (p1-verdict p1 v5 v10) (-> (data sym sym) (or bool sym))
