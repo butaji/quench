@@ -9,10 +9,10 @@
       (let* ((x (%car (%car bs))) (e (cadr (%car bs))) (s (store-in e)) (o (if (pair? s) (own-of os (cadr s)) (quote ()))) (i (inner-in e)) (in (if (pair? i) (own-of os (cadr i)) (quote ()))))
         (cond ((alloc-n? e) (owned-reads (%cdr bs) (%cons (%cons x (%cons NOT-YET (quote ()))) os) es (%cons (%car bs) done)))
               ((if (pair? i) (pair? in) #f) (owned-reads (%cdr bs) (%cons (with-cell (%cons (%car in) (%cons x (%cdr (%cdr in)))) (slot-key (caddr i)) x) (but-own os (cadr i))) es (%cons (%car bs) done)))
-              ((if (pair? o) (if (pair? s) (%le 0 (slot-key (caddr s))) #f) #f)
+              ((if (pair? o) (if (pair? s) (%le 0 (caddr s)) #f) #f)
                (let* ((v (read-es es (read-by os (cadddr s)))) (left (still-own os (cadddr s))) (o (own-of left (cadr s))))
                  (owned-reads (%cdr bs)
-                   (if (pair? o) (%cons (with-cell o (slot-key (caddr s)) (if (if (atom? v) #t (%eq? (%car v) (quote %block-at))) v x)) (but-own left (cadr s))) left)
+                   (if (pair? o) (%cons (with-cell o (caddr s) (if (if (atom? v) #t (%eq? (%car v) (quote %block-at))) v x)) (but-own left (cadr s))) left)
                    (if (quiet? v) es (no-es))
                    (%cons (list2 x (made-op (%car s) (list (cadr s) (caddr s) v))) done))))
               (else
@@ -63,7 +63,7 @@
   (if (pair? t)
       (if (case (%car t) ((quote fn) #t) (else #f)) t
           (let* ((u (map-term (fn (x) x) (fn (x) (read-in o x)) t)) (l (load-in u)))
-            (cond ((not (pair? u)) u) ((if (pair? l) (is-own? o (cadr l)) #f) (map-get (%cdr (%cdr o)) (slot-key (caddr l)) 0))
+            (cond ((not (pair? u)) u) ((if (pair? l) (is-own? o (cadr l)) #f) (map-get (%cdr (%cdr o)) (caddr l) 0))
                   ((if (%eq? (%car u) (quote %kind)) (is-own? o (cadr u)) #f) `(quote ptr))
                   (else u))))
       t))
