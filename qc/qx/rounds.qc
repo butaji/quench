@@ -13,9 +13,9 @@
               (let ((out (%sys-write (quote from) (%sys-show (%cons (fact facts (quote name)) (%cons (if loop (text-of (fact facts (quote body)) (quote ())) (quote ())) (%cons code (quote ())))))))) code)))))))))
 (define (telling-quench lang) (-> (sym) str)
   (let* ((main (main-image (%sys-text lang))) (units (unit-image lang "-told-units" told-spec told-unit)) (out (%symcat units ".quench")))
-    (if (< 0 (%sys-mtime out)) out
+    (if (< 0 (changed-at out)) out
         (let* ((own (cat (list out "." (STAMP)))) (r (pack! own (cat (list (dir-of (EXE)) "quench")) (list (list (exts-of lang) main units)))))
-          (if (%eq? r 0) (begin (%sys-rename own out) out) (fail (%sys-text r)))))))
+          (if (%eq? r 0) (begin (rename-file own out) out) (fail (%sys-text r)))))))
 (define (exts-of lang) (text-in (map (fn (l) (spaced (%cdr l))) (keep (fn (l) (%eq? (%car l) lang)) (LANGS))) 0))
 (define (fold-min xs) (let loop ((xs (%cdr xs)) (m (%car xs))) (if (%null? xs) m (loop (%cdr xs) (if (< (%car xs) m) (%car xs) m)))))
 (define (fold-max xs) (let loop ((xs (%cdr xs)) (m (%car xs))) (if (%null? xs) m (loop (%cdr xs) (if (< m (%car xs)) (%car xs) m)))))
@@ -23,7 +23,7 @@
 (define (code-base s) (le-word s 40))
 (define (page-end n) (* 4096 (/ (+ n 4095) 4096)))
 (data Told (Told (at int told-at) (code int told-code) (key str told-key) (program data told-program) (from data told-from)))
-(define (units-told dir) (-> (str) (seq Told)) (last-told (msort (fn (a b) (< (told-at a) (told-at b))) (map (fn (f) (told-in dir f)) (keep (fn (f) (starts? "unit." f)) (texts-in (%sys-list dir)))))))
+(define (units-told dir) (-> (str) (seq Told)) (last-told (msort (fn (a b) (< (told-at a) (told-at b))) (map (fn (f) (told-in dir f)) (keep (fn (f) (starts? "unit." f)) (texts-in (folder-names dir)))))))
 (define (told-in dir f) (-> (str str) Told)
   (let ((dot (%find f "." 5))) (Told (int-in (one-in (%slice f (+ dot 1) (%byte-len f)))) (int-in (one-in (read-text (cat (list dir "/code." (%slice f (+ dot 1) (%byte-len f))))))) (%slice f 5 dot) (shown-in (cat (list dir "/" f))) (kid (shown-in (cat (list dir "/from." (%slice f (+ dot 1) (%byte-len f))))) 1))))
 (define (shown-in path) (-> (str) data) (one-in (cat (list "(quote " (read-text path) ")"))))

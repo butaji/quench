@@ -445,9 +445,9 @@
  (type sask (or (pair (lits tick) nil) (pair (lits natives) (pair natives nil)) (pair (lits pairs) (pair memomap nil)) (pair (lits buf) (pair (seq rbind) nil)) (pair (lits unit) (pair sym (pair int (pair captures nil)))) (pair (lits line) (pair int nil)) (pair (lits captures) (pair captures nil)) (pair (lits defs) (pair hdefs nil)) (pair (lits pending) (pair (seq pending) nil)) (pair (lits drained) nil) (pair (lits lifts) (pair list nil)) (pair (lits memo) (pair memomap nil)) (pair (lits const-keys) (pair memomap nil)) (pair (lits made) (pair (block val int) nil)) (pair (lits known) (pair sym (pair known nil))) (pair (lits const) (pair sym (pair (pair any rterm) nil))) (pair (lits shapes) (pair rdefs (pair rterm (pair int nil)))) (pair (lits simp) (pair int nil)) (pair (lits rewrites) (pair int nil)) (pair (lits framed) (pair sym (pair rterm nil))) (pair (lits again) (pair (seq udef) nil)) (pair (lits turn) (pair udef (pair int nil))) (pair (lits new-kin) nil) (pair (lits count) (pair count-target (pair nameval (pair int nil)))) (pair (lits term) (pair term-target (pair sym (pair rterm nil)))) (pair (lits shape) (pair shape-target (pair nameval (pair shape nil)))) (pair (lits fed) (pair nameval (pair shape nil))) (pair (lits field) (pair sym (pair (pair rterm rterm) nil))) (pair (lits inline) (pair sym (pair inl nil))) (pair (lits readers) (pair nameval (pair (seq udef) nil))) (pair (lits kin) (pair int (pair kinrow nil))) (pair (lits tally) (pair rterm (pair int nil))) (pair (lits block) (pair int nil)) (pair (lits put) (pair int (pair int (pair val nil)))) (pair (lits tops) (pair env nil)) (pair (lits entry) (pair int (pair (pair trie lament) nil)))))
  (gives vr-around nameset) (gives vr-home vrhomes) (gives vr-homes vrhomes) (gives vr-in rterm) (gives vr-turn (pair namelams rterm)) (gives vr-whole vrhome) (takes vr-around vrhomes names nameset)
  (takes vr-away? vrhome rbind) (takes vr-called vrhome nameset rterm nameset) (takes vr-closed vrhome (-> (ints) rlam) int (seq vrway) nameset nameset (seq rbind))
- (takes vr-copy snlook snst vrhome vrat vrpart rlam names helds names names sym ints) (takes vr-goes? vrhome rterm)  (takes vr-home sym (or sym nil) vrhomes)
+ (takes vr-copy snlook snst vrhome vrat rlam vrpart names helds names names sym ints) (takes vr-goes? vrhome rterm)  (takes vr-home sym (or sym nil) vrhomes)
  (takes vr-homes nameset (or sym nil) rterm vrhomes) (takes vr-if snlook snst vrin snfacts snfacts rif) (takes vr-in snlook snst vrhome vrat (or nil vrpart) snfacts rterm)
- (takes vr-loop _ snlook snst vrhome rlam rterm) (takes vr-made snlook snst vrhome rlam names vrpart helds rbinds rterm) (takes vr-turn _ snlook snst nameset vrhome rlam (pair namelams rterm))
+ (takes vr-loop _ snlook snst vrhome rlam rterm) (takes vr-made snlook snst vrhome rlam names helds rbinds rterm) (takes vr-turn _ snlook snst nameset vrhome rlam (pair namelams rterm))
  (takes vr-usual _ snlook snst vrhome rlam) (takes vr-walk snlook snst vrhome vrat (or nil vrpart) snfacts rterm) (takes vr-whole vrhome) (type ctup (pair sym (pair rterm nil)))   (type vrhome (pair sym nameset))
  (type vrhomes (or nil (block int (seq (pair sym names))) (pair vrhomes vrhomes))) (type crjob (pair crloop int)) (type crjobs (seq crjob))
  (type namebinds (or nil (block int (seq (pair sym rbind))) (pair namebinds namebinds))) (takes cr-each _ crjobs rbinds) (gives cr-each namebinds) (takes cr-now namebinds rbind) (gives cr-now rbind)
@@ -486,14 +486,14 @@
  (gives ct-tests rterms) (takes ct-ups snfacts names rdsteps rterm) (gives ct-ups (seq ctup)) (takes ct-top nameset sym rterm) (gives ct-top (or nil (pair rterm nil)))
  (takes ct-sum? snfacts nameset sym rdstep) (takes ct-ranges snfacts (seq ctup) names) (gives ct-ranges rterms) (takes ct-range snfacts rterm int int) (gives ct-range rterms)
  (takes used-in rowned rterm) (gives used-in int) (takes sd-unmeasured rterm) (gives sd-unmeasured rterm) (takes slot-store? rterm _) (takes vr-helds snlook snst vrhome rlam rterms)
- (gives vr-helds (seq helds)) (takes vr-best int (seq rterms)) (gives vr-best (seq rterms)) (takes vr-first snlook snst vrhome rlam names vrpart (seq helds) rbinds rterm)
+ (gives vr-helds (seq helds)) (takes vr-best int (seq rterms)) (gives vr-best (seq rterms)) (takes vr-first snlook snst vrhome rlam names (seq helds) rbinds rterm)
  (gives vr-first (or nil rterm)) (type vrpart (pair names nameset)) (type vrin (-> (snfacts rterm) rterm)) (takes vr-mixed? snlook snst snfacts rterm)
  (takes vr-live snlook snst snfacts rterm) (gives vr-live int) (takes vr-with snlook snst snfacts sym rterm) (gives vr-with snfacts) (takes vr-parts? snlook snst sym vrpart snfacts _)
  (takes vr-handed? sym names nameset sym rterm) (takes vr-parted snlook snst vrin snfacts rterm sym rterm) (gives vr-parted rterm)
  (takes vr-named snlook snst vrin snfacts sym rterm (-> (snfacts) rterm)) (gives vr-named rterm) (takes vr-lifted snlook snst sym vrpart snfacts rterms) (gives vr-lifted (or nil rterm))
  (takes vr-mixed-at snlook snst vrpart snfacts names rterms int) (gives vr-mixed-at int) (takes opened-as sym rterm) (gives opened-as rterm) (takes vr-in-order sym int int rterms rterms)
  (gives vr-in-order rterm) (takes vr-bit snlook sym rterm) (gives vr-bit int) (takes vr-entered snlook snst sym names names ints snfacts rterms rterms) (gives vr-entered rterm)
- (takes vr-told ints ints rterms) (gives vr-told ints) (takes vr-tests ints ints rterms) (gives vr-tests rterms) (takes vr-kept sym (seq rbind) rbinds rterm) (gives vr-kept (or nil rterm))
+ (takes vr-told ints ints rterms) (gives vr-told ints) (takes vr-tests ints ints rterms) (gives vr-tests rterms) (takes vr-kept sym (seq rbind) rbinds (-> () rterm)) (gives vr-kept (or nil rterm))
  (takes vr-unmade sym (seq vrway) (seq rbind))
  (gives mixed-loads ints) (takes mixed-alone nows nows nows) (gives mixed-alone int) (takes arm-end rbinds) (gives arm-end rterm) (takes arm-giving rbinds rterm) (gives arm-giving rterm)
  (gives split-end (pair rbinds nows)) (gives split-arm (pair rbinds nows))
@@ -542,4 +542,5 @@
       
   
  
- )
+ 
+ (gives vr-back rterm) (gives vr-back-in rterm) (takes vr-back _ rterm) (takes vr-back-in vrhome _ rterm))
