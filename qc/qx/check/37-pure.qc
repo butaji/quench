@@ -2,7 +2,7 @@
 (define (small-runtime name interp prog) (-> (sym data data) Runtime)
   (Runtime name (list "true") (fn (_) (%sys-show (program-in prog)))
            (fn (img) (on-image img (%symcat "facts-" name) (list (quote bta) (list (quote let) (list (list (quote run) interp)) (quote ((run prog) x))) (quote (prog))))) #f))
-(define (whole-runtime name) (-> (sym) Runtime) (Runtime name (job (quote free) name (SUM-IN name) (quote ())) rows-in (fn (_) (facts-job (%symcat "x." name))) #t))
+(define (whole-runtime name) (-> (sym) Runtime) (Runtime name (job (quote free) name (SUM-IN name) (quote ())) main-of (fn (_) (facts-job (%symcat "x." name))) #t))
 (define (SUM-IN lang) (-> (sym) sym) (%symcat "qc/qx/check/jones/01-sum." lang))
 (define (RUNTIMES) (-> () (seq Runtime))
   (list (whole-runtime "lua") (whole-runtime "js")

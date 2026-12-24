@@ -14,7 +14,6 @@
 (define (same-term what got want) (if (%eq? (%slice want 0 15) "(residual (let ") (same-or what got want) (%symcat (quote not-a-residual:) (shorten want))))
 (define (compiled-by name compiler in) (job (quote run) (quote qc) (written name (cat (list "(begin (heap-budget! " (HEAP-ROOM) ") (let ((svals (quote " in "))) " (main-of compiler) "))"))) (quote ())))
 (define (GROWS) (quote (let ((fold (fn (f acc xs) (if (%null? xs) acc (fold f (f (%car xs) acc) (%cdr xs))))) (last-digit (fn (n acc) (%cons (%rem n 10) acc)))) (fold last-digit (quote ()) x))))
-(define (rows-in o) (-> (sym) sym) (%sys-show (kid (read-data o) 1)))
 (define (residual? got) (if (if (%eq? (%slice got 0 5) "(let ") #t (%eq? (%slice got 0 15) "(residual (let ")) #t (shorten got)))
 (define (JS-PROGRAM) (quote tests/js-forms.js))
 (define (facts-job file) (list (qx) (quote show) (quote analysis) file))
@@ -33,7 +32,7 @@
                            (job (quote free) (quote lua) (quote tests/coroutine-init.lua) (quote ()))
                            (facts-job (quote qc/kernel/spec.qc))
                            (list (qx) (quote show) (quote maker) (quote x.lua))))))
-    (Subject (image-of (text-nth t 0)) (image-of (text-nth t 5)) (text-nth t 1) (rows-in (text-nth t 2)) (rows-in (text-nth t 3)) (facts-text (text-nth t 4)))))
+    (Subject (image-of (text-nth t 0)) (image-of (text-nth t 5)) (text-nth t 1) (main-of (text-nth t 2)) (main-of (text-nth t 3)) (facts-text (text-nth t 4)))))
 (define (laws-small s)
   (match s
     ((Subject img maker _ _ _ spec-ann)
