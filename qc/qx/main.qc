@@ -496,7 +496,7 @@
   (let ((t0 (%sys-clock)) (ls (app (if aot? (list "js") (quote ())) (map build-name parts))))
     (begin (judged-all! (app (if aot? (list "aot" "mix") (list "mix")) (app (map (fn (l) (%symcat "x." l)) ls) (TOOL-PROGRAMS))) (concat-map lower-ahead ls))
            (parts-ahead! ls aot?)
-           (let ((r (pack! o seed (app (if aot? (aot-parts) (quote ())) (app (map pack-part parts) (own-archives)))))) (if (%eq? r 0) 0 (fail (%sys-text r))))
+           (let* ((tmp (cat (list o "." (itos t0) "." (process-number)))) (r (pack! tmp seed (app (if aot? (aot-parts) (quote ())) (app (map pack-part parts) (own-archives)))))) (if (if (%eq? r 0) (%sys-rename tmp o) #f) 0 (fail (cat (list "cannot write " o)))))
            (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
 (define (aot-term lua js) (list (list (quote fn) (quote (lua-parser-fn js-joined aot-langs)) (ex (in-roots (FILES (quote aot))) (quote ()))) lua js (list (quote quote) (AOT-LANGS))))
 (define (AOT-LANGS) (keep (fn (l) (mem? (%car l) (quote ("lua" "js")))) (LANGS)))

@@ -143,7 +143,13 @@ for (const [v, names] of [[1, 'getLineNumber getColumnNumber getEnclosingLineNum
 Error.stackTraceLimit = 10; let via;
 // Agents (agent-base, in npm and every proxy agent) tell https from http by a frame of node:https in the stack.
 N.framed = (o) => { for (const k of ['get', 'request']) { const f = o[k]; Object.defineProperty(o[k] = function(...a) { const was = via; via = new CallSite('node:https'); try { return f.apply(this, a); } finally { via = was; } }, 'name', { value: k }); } };
-const more = { 'internal/modules/cjs/loader': `
+const more = {
+// The engine reads types itself, by the file's name: the loader gives it the text as it is.
+'internal/modules/typescript': `
+{ const strip = module.exports.stripTypeScriptModuleTypes, { typed } = internalBinding('modules');
+  module.exports.stripTypeScriptModuleTypes = (source, file) => typed(file) ? source : strip(source, file); }`,
+'internal/modules/esm/formats': "\nextensionFormatMap['.tsx'] = 'module-typescript';",
+'internal/modules/cjs/loader': `
 { const { Module } = module.exports, resolve = Module._resolveFilename, find = Module._findPath, { found } = internalBinding('modules');
   Module._resolveFilename = function(request, parent, isMain, options) { return !isMain && options == null && parent?.id && parent.filename && Module._findPath === find && found(parent.filename, request, ObjectKeys(Module._extensions)) || ReflectApply(resolve, this, arguments); }; }`,
 https: "\ninternalBinding('util').framed(module.exports);" };
