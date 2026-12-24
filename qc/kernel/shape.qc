@@ -11,8 +11,8 @@
 (shape-slot (fn (s k) (%load (shape-walk s k (%hash k)) 2)))
 (shape-walk
  (fn (s k h)
-   (if (%lt (%load s 2) 0) s
-       (if (if (%eq (%load s 8) h) (%eq? (%load s 1) k) #f) s (shape-walk (%load s 4) k h)))))
+   (let ((p (%load s 4)))
+     (if (%eq (%addr p) (%addr s)) s (if (if (%eq (%load s 8) h) (%eq? (%load s 1) k) #f) s (shape-walk p k h))))))
 (shapes-at (fn () (%add (%state) (%shl S-SHAPES 3))))
 (shape-changes (quote ((shape-add s k) (kid-add s) (kid-put t))))
 (shape-add
@@ -23,7 +23,7 @@
            (let ((n (%word (shapes-at))))
              (if (%lt n SHAPE-LIMIT)
                  (let ((c (shape-node k (slot-next s) fl (%add 1 (%load s 0)) h)))
-                   (let ((p (%store c 4 s)) (m (kid-add s c)) (w (%poke (shapes-at) (%add 1 n)))) c))
+                   (let ((p (%store c 4 s))) (if (%null? (kid-add s c)) (quote ()) (let ((w (%poke (shapes-at) (%add 1 n)))) c))))
                  (quote ())))
            t)))))
 (kid-find
@@ -33,12 +33,12 @@
          (if (%eq u h)
              (if (if (%eq (%load t 3) fl) (%eq? (%load t 1) k) #f) t (kid-find (%load t 10) k h fl))
              (kid-find (if (%lt h u) (%load t 9) (%load t 10)) k h fl))))))
-(kid-add (fn (s c) (let ((t (%load s 5))) (if (%null? t) (%store s 5 c) (kid-put t c)))))
+(kid-add (fn (s c) (let ((t (%load s 5))) (if (%null? t) (%store s 5 c) (kid-put t c KIDS-DEEP)))))
 (kid-put
- (fn (t c)
+ (fn (t c n)
    (if (%lt (%load c 8) (%load t 8))
-       (let ((l (%load t 9))) (if (%null? l) (%store t 9 c) (kid-put l c)))
-       (let ((r (%load t 10))) (if (%null? r) (%store t 10 c) (kid-put r c))))))
+       (let ((l (%load t 9))) (if (%null? l) (%store t 9 c) (if (%lt n 1) (quote ()) (kid-put l c (%sub n 1)))))
+       (let ((r (%load t 10))) (if (%null? r) (%store t 10 c) (if (%lt n 1) (quote ()) (kid-put r c (%sub n 1))))))))
 (shape-for (fn (s i) (if (%eq (%load s 2) i) s (shape-for (%load s 4) i))))
 (shape-root (fn (s) (if (%lt (%load s 2) 0) s (shape-root (%load s 4)))))
 (shape-replaced (fn (s k fl) (if (%lt (%load s 0) SH-WIDE) (shape-replay (shape-root s) (shape-line s (quote ())) k fl) (quote ()))))
