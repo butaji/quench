@@ -104,15 +104,14 @@
  (fn (at end)
    (if (if (%lt end (%add at HOLE-ROOM)) 1 (if (%eq end (gc-st S-SCAN)) 0 1)) (gc-set S-LOST (%add (gc-st S-LOST) (%sub end at)))
        (let ((a (gc-up at LINE-BYTES)) (s (gc-set S-SCAN a)) (l (gc-set S-LOST (%add (gc-st S-LOST) (%sub a at))))) (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub end a)))))))
-;; An object that fits no gap at hand looks only where a stretch of BIG-LINES starts: the small gaps between are left to small objects, unmeasured.
 (gc-find-big
  (fn (n from lo ls le)
-   (let ((l (gc-up from BIG-LINES)))
+   (let ((l (gc-used-end from (gc-lines-full (gc-st S-EPOCH)))))
      (if (%lt l le)
-         (let ((e (gc-free-end l (gc-smaller le (%add l (%shr (gc-big-room n) LINE-SHIFT)))))
+         (let ((most (%add l (%shr (gc-big-room n) LINE-SHIFT))) (e (gc-free-end (%add l 1) (if (%lt most le) most le)))
                (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
            (if (%le n room) (gc-take-big n a (%add a room))
-               (if (%eq e le) (gc-grow-big n a) (gc-find-big n (%add e 1) lo ls le))))
+               (if (%eq e le) (gc-grow-big n a) (gc-find-big n e lo ls le))))
          (gc-grow-big n (gc-st S-FRONTIER))))))
 (gc-grow-big
  (fn (n a) (let ((scan (gc-st S-SCAN))) (if (%eq (gc-grow n a) 0) 0 (let ((s (gc-set S-SCAN scan)) (all (gc-st S-LIMIT)) (end (gc-smaller all (%add a (gc-big-room n)))) (u (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub all end))))) (gc-own n a end))))))
