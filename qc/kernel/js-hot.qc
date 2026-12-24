@@ -65,7 +65,7 @@
 (define (sampled heat w) (changes heat) (fills w)
   (fn (env home cb) ((ticked heat w (quote ()) (quote ()) (quote ())) env home cb)))
 (define (stays-cold? w) (-> (Warm) truth) (changes w)
-  (if (%eq? (%load w 0) (%load w 2)) #t (let ((heat (%load w 6))) (if (%null? heat) #f (ticking heat)))))
+  (if (%eq (%addr (%load w 0)) (%addr (%load w 2))) #t (let ((heat (%load w 6))) (if (%null? heat) #f (ticking heat)))))
 (define (own-node text goal ways) (-> (sym Goal (seq (pair sym sym))) (or Tree nil))
   (if (%null? ways) (quote ())
       (let ((n (node-with (own-trees (%symcat (%car (%car ways)) (%symcat text (%cdr (%car ways)))) goal) text))) (if (%null? n) (own-node text goal (%cdr ways)) n))))
