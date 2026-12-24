@@ -279,6 +279,10 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
         let _ = std::fs::remove_file(&path);
         let Done(start, m, _code) = ready?;
+        // The log of changed old objects is not in the file, so a program's first collection visits everything.
+        m.set_st(super::mem::S_MINORS, W::uint(0));
+        // Nothing runs here, so no root is held: the state still has the top of the deepest call that allocated last.
+        m.set_st(super::mem::S_REGS_TOP, W::uint(m.st(super::mem::S_REGS_LO).payload() + 8));
         m.set_st(super::mem::S_START, W::uint(m.st(super::mem::S_CURSOR).payload().next_multiple_of(1 << super::mem::LINE_SHIFT)));
         let made = m.made();
         out = file(head(made, start), &code, made);
