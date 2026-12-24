@@ -79,8 +79,8 @@ fn datum(a: u64) -> W {
 /// Compiled code comes here only when BYTES do not fit, so the refill is first.
 extern "C" fn kq_alloc(bytes: u64) -> u64 {
     if mem().st(super::mem::S_REFILL).is_ptr() && mem().st(super::mem::S_IN_REFILL).payload() == 0 { refill(bytes) }
-    let size = bytes as usize / 8 - 1;
-    mem().take(super::mem::K_BLOCK, size).unwrap_or_else(|| retry(|m| m.alloc(super::mem::K_BLOCK, size))).payload()
+    let (kind, size) = (super::mem::K_BLOCK, bytes as usize / 8 - 1);
+    mem().fits(kind, size).unwrap_or_else(|| retry(|m| m.alloc(kind, size))).payload()
 }
 
 fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
@@ -238,7 +238,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     let base = if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
     let m = Mem::at(base + STATICS_AFTER);
     let (imports, code_base, key) = match items(world).into_iter().map(|w| (w, super::int(w))).collect::<Vec<_>>()[..] {
-        [(imports, _), (_, Some(code)), (_, Some(statics)), (_, Some(key)), (texts, _)] => { for t in items(texts) { if let Some(at) = super::int(super::cdr(t)) { m.keep_str(show(super::car(t)).as_bytes(), W::ptr(at as u64)) } } m.static_from(statics as u64); (imports, code as u64, key as u64) }
+        [(imports, _), (_, Some(code)), (_, Some(statics)), (_, Some(key)), (texts, _)] => { for t in items(texts) { if let Some(at) = super::int(super::car(super::cdr(t))) { m.keep_str(show(super::car(t)).as_bytes(), W::ptr(at as u64)) } } m.static_from(statics as u64); (imports, code as u64, key as u64) }
         _ if host => (W::NIL, base, 0),
         _ => (world, base, 0),
     };
@@ -263,7 +263,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         }).collect::<Result<Vec<String>, String>>()?;
         Ok([placed.addr("main")?, placed.addr("kq.apply1")?])
     })?;
-    let texts = m.texts(at).into_iter().map(|w| format!("({} . {})", super::write_text(super::mem::str_bytes(w)), w.payload())).collect::<Vec<_>>().join(" ");
+    let texts = m.texts(at).into_iter().map(|w| format!("({} {})", super::write_text(super::mem::str_bytes(w)), w.payload())).collect::<Vec<_>>().join(" ");
     let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
     let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
     let head = |made: [(u64, usize); 3], start: u64| [at, code.len() as u64, made[0].1 as u64, OPS_FINGERPRINT, code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start];
@@ -344,8 +344,7 @@ pub const OPS_FINGERPRINT: u64 = {
 
 /// The header words of an image.
 fn head(span: &Span) -> Result<[u64; HEAD / 8], String> {
-    let b = span.read(0, HEAD).ok().filter(|b| b.starts_with(MAGIC)).ok_or("not a native image")?;
-    Ok(std::array::from_fn(|i| u64::from_le_bytes(b.as_chunks().0[i])))
+    span.words().ok().filter(|b: &[u64; HEAD / 8]| b[0] == u64::from_le_bytes(*MAGIC)).ok_or_else(|| "not a native image".into())
 }
 
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
@@ -419,9 +418,8 @@ struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W),
 
 // All segment state of this thread in one record, reached without a borrow: a QC call made while
 // it is in use may switch segments, so no access lives across apply1 or seg_switch.
-// Nothing runs when its thread ends, so a use asks no destructor whether it is still there.
 struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, marks: Vec<Mark>, room: Option<usize> }
-thread_local! { static SEGS: std::mem::ManuallyDrop<std::cell::UnsafeCell<Segs>> = const { std::mem::ManuallyDrop::new(std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new(), room: None })) }; }
+thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new(), room: None }) }; }
 #[allow(clippy::mut_from_ref)]
 fn segs() -> &'static mut Segs { SEGS.with(|s| unsafe { &mut *s.get() }) }
 

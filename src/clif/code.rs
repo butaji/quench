@@ -276,7 +276,7 @@ impl Unit {
 
     pub fn define_all(&mut self, funcs: Vec<Built>) -> Result<(), String> {
         // LICM moves every static address out of its loop, where it is spilled, so only a function with few is compiled with it.
-        let isa = |f: &Function| &*self.isa[usize::from(f.global_values.len() <= 3)];
+        let isa = |f: &Function| &*self.isa[usize::from(f.global_values.len() <= 4)];
         let (names, ops) = (&self.decls, &self.ops);
         let compile = |Built { id, func, file }: Built| Ok((id, stored(isa(&func), &mut Context::for_function(func), names, ops, file.as_deref())?));
         for (id, body) in spread(funcs, |f| f.func.dfg.num_insts(), compile)? {
