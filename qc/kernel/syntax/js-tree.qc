@@ -27,6 +27,7 @@
   ((Binary = Binary) (op Word) (left Expr) (right Expr) (paren int))
   ((Logical = Logical) (op Word) (left Expr) (right Expr) (paren int))
   ((BinaryChain = BinaryChain) (seed Expr) (steps Steps))
+  ((Open = Open) (seed Expr) (steps (seq Steps)))
   ((PrivStr = PrivStr) (name Word))
   ((Assign = Assign) (op Word) (target Target) (value Expr) (paren int))
   ((Cond = Cond) (test Expr) (yes Expr) (no Expr))

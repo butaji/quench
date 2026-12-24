@@ -168,11 +168,11 @@
       (%cons (RxRep atom lo hi 0) (%add p 1))
       (%cons (RxRep atom lo hi 1) p)))
 (define (rx-brace-end s p)
-  (let ((a (digits-end s (%add p 1))))
+  (let ((a (class-end s (%add p 1) (DIGIT))))
     (if (%eq a (%add p 1)) -1
         (if (%eq (byte s a) 125) (%add a 1)
             (if (%eq (byte s a) 44)
-                (let ((b (digits-end s (%add a 1)))) (if (%eq (byte s b) 125) (%add b 1) -1))
+                (let ((b (class-end s (%add a 1) (DIGIT)))) (if (%eq (byte s b) 125) (%add b 1) -1))
                 -1)))))
 (define (rx-quant-braced g p)
   (let* ((s (g-src g)) (e (rx-brace-end s p)) (r (rx-num s (%add p 1) 0))

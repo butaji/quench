@@ -130,7 +130,7 @@
   (if (tk? t SEMI) 1 (if (tk? t (quote })) 1 (if (tk? t (quote <eof>)) 1 (if (nl? t) (not (expr-goes-on? cx t)) 0)))))
 (define (expr-goes-on? cx t)
   (let ((k (tkind t)))
-    (if (%lt 0 (bin-prio cx k)) 1 (if (assign-op? k) 1 (if (%eq? k LP) 1 (if (%eq? k COMMA) 1 (case k ((? ?. [ <template>) 1) (else (%eq? k (quote .))))))))))
+    (if (%lt 0 (binds cx t)) 1 (if (assign-op? k) 1 (if (%eq? k LP) 1 (if (%eq? k COMMA) 1 (case k ((? ?. [ <template>) 1) (else (%eq? k (quote .))))))))))
 (define (stmts-until cx t end) (-> (int Token sym) (pair (seq Stmt) Token))
   (let ((r (stmts-go cx t end (%eq? end (quote <eof>)) (quote ())))) (%cons (rev (%car r)) (%cdr r))))
 (define (stmts-go cx t end top xs)
