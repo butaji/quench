@@ -82,7 +82,7 @@ partial def term (fns : Fns) (env : List String) : S → Except String T
     | some i, _ => pure (.var i)
     | _, some n => pure n
     | _, _ => throw s!"reads {a}"
-  | .list [.atom "gc-point"] => pure .poll
+  | .list [.atom "%pause"] => pure .poll
   | .list [.atom "if", c, a, b] => return .ite (← term fns env c) (← term fns env a) (← term fns env b)
   | .list [.atom "let", .list [], b] => term fns env b
   | .list [.atom "let", .list (.list [.atom x, v] :: bs), b] => match v with

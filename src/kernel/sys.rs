@@ -15,7 +15,7 @@ thread_local! {
     static KEPT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
-pub fn set_args(args: &[String]) { ARGS.with(|a| *a.borrow_mut() = args.to_vec()) }
+pub fn set_args(args: Vec<String>) { ARGS.set(args) }
 
 pub fn yes(ok: bool) -> W { if ok { W::TRUE } else { W::FALSE } }
 
@@ -34,13 +34,14 @@ pub fn parse(m: &Mem, a: &[W]) -> Result<W, Fault> { let forms = heap_read(m, &b
 
 /// A heap list of XS, in room reserved before.
 fn cons_all(m: &Mem, xs: Vec<W>) -> Result<W, Fault> {
-    xs.into_iter().rev().try_fold(W::NIL, |d, a| { let w = m.alloc(K_PAIR, 2)?; mem::set(w, mem::PAIR_CAR, a); mem::set(w, mem::PAIR_CDR, d); Ok(w) })
+    xs.into_iter().rev().try_fold(W::NIL, |d, a| cons(m, a, d))
 }
+
+fn cons(m: &Mem, a: W, d: W) -> Result<W, Fault> { let w = m.alloc(K_PAIR, 2)?; mem::set(w, mem::PAIR_CAR, a); mem::set(w, mem::PAIR_CDR, d); Ok(w) }
 
 fn strs(m: &Mem, xs: &[String]) -> Result<W, Fault> {
     m.reserve(xs.iter().map(|x| mem::str_words(x.len()) as u64 + 4).sum::<u64>() * mem::WORD)?;
-    let xs = xs.iter().map(|x| m.alloc_str(x.as_bytes())).collect::<Result<Vec<W>, Fault>>()?;
-    cons_all(m, xs)
+    xs.iter().rev().try_fold(W::NIL, |rest, x| cons(m, m.alloc_str(x.as_bytes())?, rest))
 }
 
 pub fn bytes(m: &Mem, w: W) -> std::borrow::Cow<'static, [u8]> { if m.is(w, mem::K_STR) { mem::str_bytes(w).into() } else { text(w).into_bytes().into() } }
@@ -54,7 +55,7 @@ pub fn list_dir(m: &Mem, a: &[W]) -> Result<W, Fault> {
     strs(m, &names)
 }
 
-pub fn args(m: &Mem, _: &[W]) -> Result<W, Fault> { strs(m, &ARGS.with(|a| a.borrow().clone())) }
+pub fn args(m: &Mem, _: &[W]) -> Result<W, Fault> { ARGS.with_borrow(|a| strs(m, a)) }
 
 pub fn show(m: &Mem, a: &[W]) -> Result<W, Fault> { m.alloc_str(write(a[0]).as_bytes()) }
 

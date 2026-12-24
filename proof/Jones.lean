@@ -36,7 +36,7 @@ inductive E
   | call (f : Nat) (as : List E)
   | load (p : E) (i : Int)
   | store (p : E) (i : Int) (v : E)
-  | poll                 -- (gc-point)
+  | poll                 -- (%pause)
 
 abbrev Prog := List E
 abbrev Heap := Nat → Int → Val
