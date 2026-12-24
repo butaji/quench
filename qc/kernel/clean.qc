@@ -13,7 +13,7 @@
     (if (if (pair? e) (if (sym? (%car e)) (if (names-get group (%car e))
           (if (%eq? (%car e) (%car b)) #f (all? atom? (%cdr e))) #f) #f) #f)
         (names-put entries (%car b) f) entries)))
-(define (to-core? old entries g) (let ((e (names-or entries g 0))) (if (pair? e) (%null? (names-get old (%car (caddr e)))) #f)))
+(define (to-core? old entries g) (let ((e (names-or entries g 0))) (if (pair? e) (not (pair? (names-get old (%car (caddr e))))) #f)))
 (define (direct-calls old entries t)
   (if (pair? t)
       (let ((f (if (sym? (%car t)) (names-or entries (%car t) 0) 0)))

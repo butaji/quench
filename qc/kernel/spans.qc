@@ -383,5 +383,5 @@
 (define (sn-even? as bs) (-> ((seq (pair sym snfact)) (seq (pair sym snfact))) bool) (if (if (pair? as) (pair? bs) #f) (if (sn-same? (%cdr (%car as)) (%cdr (%car bs))) (sn-even? (%cdr as) (%cdr bs)) #f) #t))
 (define (sn-resulted st s n) (-> (snlook snst int) snst) (sn-steady st s (map (fn (f) (%cons f SN-NONE)) (sn-live s)) n))
 (define (sn-steady st s rs n) (-> (snlook snst (seq (pair sym snfact)) int) snst)
-  (let* ((now (sn-put-back s rs)) (next (sn-gave (sn-facts (sn-exact st now (sn-live s))) rs)))
+  (let* ((now (sn-put-back s rs)) (next (sn-gave (sn-facts (sn-exact st now (map (fn (r) (%car r)) rs))) rs)))
     (cond ((sn-even? rs next) now) ((%eq n 0) s) (else (sn-steady st s next (%sub n 1))))))
