@@ -27,7 +27,7 @@
   (let ((r (root st c)))
     (if (%eq r OUT) r
         (let* ((row (kin-at st r)) (up (%load row K-UP)) (as (%load row K-ARGS)) (q (%load row K-RES)) (ss (%load row K-SHAPES)) (s (%load row K-SHAPE)) (key (%load row K-KEY)) (n (%load row K-SIZE))) (if (%eq q 0) (let ((v (new-kin st))) (begin (kin-put! st r (kin-row up as v ss s key n (%load row K-LAM))) v)) q)))))
-(define (kin-in st m x) (let ((e (hm-get m x))) (if (pair? e) (%cdr e) OUT)))
+(define (kin-in st m x) (let ((e (tab-get m x))) (if (pair? e) (%cdr e) OUT)))
 (define (kin-all st ds main)
   (begin (each (fn (d) (begin (count-put! st (quote reskin) (%car d) (new-kin st)) (each (fn (p) (count-put! st (quote varkin) p (new-kin st))) (cadr d)))) ds)
          (each (fn (d) (one-kin st (kin-in st (%load st R-RESKIN) (%car d)) (kin st (caddr d)))) ds) (one-kin st OUT (kin st main))))
@@ -37,7 +37,7 @@
         (cond ((%eq? h (quote quote)) 0)
               ((%eq? h (quote let)) (begin (kin-binds st (cadr t)) (kin st (caddr t))))
               ((%eq? h (quote if)) (begin (kin st (cadr t)) (one-kin st (kin st (caddr t)) (kin st (cadddr t)))))
-              ((%eq? h (quote fn)) (let ((ps (cadr t))) (if (%null? ps) (one-kin st OUT (kin st (caddr t))) (kin-lambda st t (hm-get (%load st R-LAMKIN) (%car ps))))))
+              ((%eq? h (quote fn)) (let ((ps (cadr t))) (if (%null? ps) (one-kin st OUT (kin st (caddr t))) (kin-lambda st t (tab-get (%load st R-LAMKIN) (%car ps))))))
               ((%eq? h (quote shift)) (begin (count-put! st (quote varkin) (cadr t) OUT) (one-kin st OUT (kin st (caddr t)))))
               (else (kin-op st t))))
       (if (sym? t) (kin-sym st t) 0)))

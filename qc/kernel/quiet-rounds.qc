@@ -8,7 +8,7 @@
       (let ((still (sd-steady (sd-calls f (caddr e) (quote ())) (cadr e)))) (qr-tried (qr-new st f (cadr e) (%symcat f (quote %quiet)) still (qr-puts st still (caddr e) (quote ()))) still (cadr e) (caddr e) defs t)) t))
 (define (qr-tried w still ps body defs t)
   (let* ((b (qr-walk w (quote ()) (quote ()) body)) (puts (%load w QR-PUTS)) (met (keep (fn (r) (sym? (qr-known w (qr-place-of r)))) puts)))
-    (cond ((not (if (pair? (%load w QR-SHAPED)) (says-name? (%load w QR-IT) b) #f)) t)
+    (cond ((if (%null? (%load w QR-SHAPED)) #t (not (says-name? (%load w QR-IT) b))) t)
           ((%eq (len met) (len puts)) (qr-put w ps b defs t))
           (else (qr-tried (qr-new (%load w QR-ST) (%load w QR-ME) ps (%load w QR-IT) still met) still ps body defs t)))))
 (define (qr-new st f ps it still puts)

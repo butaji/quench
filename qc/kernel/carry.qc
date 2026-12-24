@@ -144,10 +144,10 @@
          (let ((one (fn (b) (kept-let b (cr-moved-bind st m own b)))))
            (kept-let t (list (quote let) (%cons (one (%car (cadr t))) (map one (%cdr (cadr t)))) (cr-moved st m own (caddr t))))))
         (else
-          (let ((d (if (if (sym? (%car t)) (not (%eq? (%car t) own)) #f) (hm-get m (%car t)) 0)) (u (map-term (fn (x) x) (fn (x) (cr-moved st m own x)) t)))
+          (let ((d (if (if (sym? (%car t)) (not (%eq? (%car t) own)) #f) (tab-get m (%car t)) 0)) (u (map-term (fn (x) x) (fn (x) (cr-moved st m own x)) t)))
             (if (pair? d) (cr-called st (%car (%cdr d)) (cr-args (%car (%cdr d)) u)) u)))))
 (define (cr-moved-bind st m own b)
-  (let ((d (hm-get m (%car b))))
+  (let ((d (tab-get m (%car b))))
     (if (pair? d) (list (%car b) (cr-moved st m (%car b) (%cdr (%cdr d)))) (list (%car b) (cr-moved st m own (cadr b))))))
 (define (cr-called st w as)
   (let ((b (nth as (cr-at w))) (r (fresh st (quote r))) (outs (cr-outs w)))

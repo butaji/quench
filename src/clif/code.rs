@@ -163,8 +163,9 @@ impl Unit {
         Ok(())
     }
 
-    pub fn link(self, mem: &mut Arena, data: &HashMap<String, usize>) -> Result<Linked, String> {
-        let rank: HashMap<&str, usize> = self.keep.iter().flat_map(|_| include_str!("../image.order").lines()).zip(0..).collect();
+    /// The functions that FIRST names come first, in its order.
+    pub fn link(self, mem: &mut Arena, data: &HashMap<String, usize>, first: &[String]) -> Result<Linked, String> {
+        let rank: HashMap<&str, usize> = first.iter().map(|n| &**n).zip(0..).collect();
         let mut order: Vec<usize> = (0..self.bodies.len()).collect();
         order.sort_by_key(|&i| rank.get(&*self.decls[i]).copied().unwrap_or(usize::MAX));
         let (mut offs, mut size) = (vec![0usize; self.bodies.len()], STUB * self.shims.len());
