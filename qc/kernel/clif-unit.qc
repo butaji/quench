@@ -36,7 +36,7 @@
          (%store cx WORDS (words-new 64)) (%store cx OBJECTS (objects-new 64))
          (%store cx ENV (tab-new n)) (%store cx HOLES (tab-new (min-int n HOLES-SIZE))) (%store cx UNDO (quote ())) (%store cx ASKS (quote ())) (%store cx ROOTS (NoRoots)) 0))
 (define (slot-tables! cx n) (-> (PCx int) int) (fills cx)
-  (begin (%store (%load cx COUNTS) SLOTTED (tab-new n)) (%store (%load cx COUNTS) LIVE (tab-new n)) (%store (%load cx COUNTS) DROPPED (tab-new 64)) (%store cx DEATHS (tab-new 64)) (%store (%load cx NUMS) PAUSES 1) 0))
+  (begin (%store (%load cx COUNTS) SLOTTED (tab-new n)) (%store (%load cx COUNTS) LIVE (tab-new n)) (%store (%load cx COUNTS) DROPPED (tab-new n)) (%store cx DEATHS (tab-new n)) (%store (%load cx NUMS) PAUSES 1) 0))
 (define (prep cx e rows) (-> (PCx Expr (seq data)) Expr)
   (let ((u (pairs-apart cx (gsub cx (expr-of (handed-over cx (printer-form (anf-tail cx (beta e)))) printer-op?) 1)))) (begin (tiny-fns! cx u) (late-parts cx (forms-in cx (hoists-in cx (inline cx u 0)) rows)))))
 (define (known-spans t open) (-> (Expr Marks) (-> (sym) int))

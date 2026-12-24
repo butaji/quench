@@ -2,7 +2,7 @@
 ; an arm is cold: it lies behind the hot code and the registers are given out for the hot blocks first.
 (define (cold-marked cx bs) (-> (PCx (seq data)) (seq data))
   (if (any? (fn (b) (helps? cx (stmts-of b))) bs)
-      (let* ((rare (tab-new 16)) (hot (tab-new 16)) (at (tab-new 16)))
+      (let* ((n (len bs)) (rare (tab-new n)) (hot (tab-new n)) (at (tab-new n)))
         (begin (each (fn (b) (tab-set at (nm (kid b 1)) b)) bs)
                (each (fn (b) (if (if (helps? cx (stmts-of b)) #t (all-rare? rare (exits-of b))) (tab-set rare (nm (kid b 1)) 1) 0)) (rev bs))
                (if (pair? bs) (reach! at rare hot (nm (kid (%car bs) 1))) 0)

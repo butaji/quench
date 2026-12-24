@@ -333,7 +333,7 @@
 (define (dead-each! cx x calls)
   (if (%null? calls) 0
       (let ((ds (dead-at cx (%car calls))))
-        (begin (if (if (pinned? cx x) #t (mem? x ds)) 0 (begin (deaths! cx (%car calls) (%cons x ds)) (count! cx DROPPED x 1)))
+        (begin (if (if (pinned? cx x) #t (if (drop-is? cx x 1) (mem? x ds) #f)) 0 (begin (deaths! cx (%car calls) (%cons x ds)) (count! cx DROPPED x 1)))
                (dead-each! cx x (%cdr calls))))))
 (define (last-use! cx xs news)
   (if (%null? xs) news
