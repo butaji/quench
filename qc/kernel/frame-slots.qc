@@ -1,2 +1,2 @@
-(define (slot env i) (%load env (%add F-SLOTS i)))
-(define (frame-put env i v) (changes env) (%store env (%add F-SLOTS i) v))
+(define (env-get e i) (%load e (%add F-SLOTS i)))
+(define (env-put e i v) (changes e) (begin (%store e (%add F-SLOTS i) v) v))
