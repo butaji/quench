@@ -349,6 +349,19 @@
           (mark-left-by-a-tail-call
             (let ((f (fn (n) (if (%lt n 2) n (let ((l (heap-level-left))) (f (%sub n 1))))))) (let ((m (%level s))) (let ((v (f x))) (let ((e (%level-end m s))) (g v)))))
             (let ((f (fn (n) (if (%lt n 2) n (let ((l 0)) (f (%sub n 1))))))) (let ((m 0)) (let ((v (f x))) (let ((e 0)) (g v))))))
+          (overwritten-behind-a-call
+            (let ((f (fn (c) (let ((u (%slot! c 2 1))) c)))) (let ((c (f b))) (let ((u (%slot! c 2 x (quote once)))) (g b)))) (let ((u (%slot! b 2 x))) (g b)))
+          (cell-filled-in-a-branch
+            (let ((c (%alloc 1))) (let ((i (%store c 0 (quote ())))) (let ((r (if (%null? (%load c 0)) (let ((v (g x))) (let ((u (%store c 0 v))) v)) (%load c 0)))) (let ((s (if (%eq? r x) (g 1) (g 2)))) (h s r)))))
+            (let ((r (g x))) (let ((s (if (%eq? r x) (g 1) (g 2)))) (h s r))))
+          (both-arms-the-same (let ((y (if (%eq? (g b) 1) x x))) (g y)) (let ((u (g b))) (g x)))
+          (place-surely-there (let ((c (%alloc 3))) (let ((s (%slot! c 2 x))) (g c))) (let ((c (%alloc 3))) (let ((s (%store c 2 x))) (g c))))
+          (block-made-where-used
+            (let ((c (%alloc 2))) (let ((s (%store c 0 x))) (let ((s2 (%store c 1 5))) (let ((v (g 1))) (if (%eq? v 1) (h c v) 0)))))
+            (let ((v (g 1))) (if (%eq? v 1) (let ((c (%alloc 2))) (let ((s (%store c 0 x))) (let ((s2 (%store c 1 5))) (h c v)))) 0)))
+          (slot-filled-before-anyone-looks
+            (let ((c (%alloc 2))) (let ((s (%store c 0 x))) (let ((s2 (%store c 1 (g 1)))) (let ((k (fn (n) (h n (%load c 0))))) (save k)))))
+            (let ((s2 (g 1))) (let ((k (fn (n) (h n x)))) (save k))))
           (equality-has-no-order (if (%eq x 7) (if (%eq 7 x) 1 2) 3) (if (%eq x 7) 1 3))
           (raw-write-gives-its-value (g (%poke p 5)) (let ((u (%poke p 5))) (g 5)))
           (written-once-forgotten (let ((u (%slot! b 2 x (quote once)))) (g b)) (let ((u (%slot! b 2 x))) (g b)))
@@ -438,6 +451,25 @@
           (outer-mark-left
             (let ((f (fn (n) (if (%lt n 2) n (let ((l (heap-level-left))) (f (%sub n 1))))))) (let ((m (%level s))) (let ((v (f x))) (let ((e (%level-end m s))) (g (f v))))))
             (let ((f (fn (n) (if (%lt n 2) n (let ((l 0)) (f (%sub n 1))))))) (let ((m 0)) (let ((v (f x))) (let ((e 0)) (g (f v)))))))
+          (branch-write-forgotten
+            (let ((c (%alloc 1))) (let ((i (%store c 0 1))) (let ((u (if (%eq? (g x) 1) (%store c 0 2) 0))) (g (%load c 0))))) (let ((u (g x))) (g 1)))
+          (branch-write-taken-for-sure
+            (let ((c (%alloc 1))) (let ((i (%store c 0 1))) (let ((u (if (%eq? (g x) 1) (%store c 0 2) 0))) (g (%load c 0))))) (let ((u (g x))) (g 2)))
+          (closure-after-a-branch-write
+            (let ((c (%alloc 1))) (let ((i (%store c 0 1))) (let ((k (fn (n) (h n (%load c 0))))) (let ((u (if (%eq? (g x) 1) (let ((w (%store c 0 2))) (save k)) 0))) (save k)))))
+            (let ((k (fn (n) (h n 2)))) (let ((u (if (%eq? (g x) 1) (save k) 0))) (save k))))
+          (arms-not-the-same (let ((y (if (%eq? (g b) 1) x 7))) (g y)) (let ((u (g b))) (g x)))
+          (place-not-there (let ((c (%alloc 3))) (let ((s (%slot! c 3 x))) (g c))) (let ((c (%alloc 3))) (let ((s (%store c 3 x))) (g c))))
+          (place-unknown (let ((s (%slot! b 2 x))) (g b)) (let ((s (%store b 2 x))) (g b)))
+          (word-read-after-the-call
+            (let ((c (%alloc 1))) (let ((s (%store c 0 (%load b 0)))) (let ((v (g 1))) (if (%eq? v 1) (h c v) 0))))
+            (let ((v (g 1))) (if (%eq? v 1) (let ((c (%alloc 1))) (let ((s (%store c 0 (%load b 0)))) (h c v))) 0)))
+          (slot-changed-after-a-look
+            (let ((c (%alloc 1))) (let ((s (%store c 0 1))) (let ((k (fn (n) (h n (%load c 0))))) (let ((u (save k))) (let ((s2 (%store c 0 2))) (save k))))))
+            (let ((k (fn (n) (h n 2)))) (let ((u (save k))) (save k))))
+          (write-read-later-dropped
+            (let ((c (%alloc 2))) (let ((s (%store c 0 x))) (let ((k (fn (n) (h n (%load c 0))))) (save k)))) (let ((c (%alloc 2))) (let ((k (fn (n) (h n (%load c 0))))) (save k))))
+          (overwritten-but-seen (let ((u (%slot! b 2 1))) (let ((v (g b))) (let ((w (%slot! b 2 x))) v))) (let ((v (g b))) (let ((w (%slot! b 2 x))) v)))
           (mark-seen-by-a-call (let ((m (%level s))) (let ((v (f x))) (let ((e (%level-end m s))) v))) (let ((m 0)) (let ((v (f x))) (let ((e 0)) v))))
           (mark-seen-in-a-loop
             (let ((f (fn (n) (if (%lt n 2) (g n) (let ((m (%level s))) (let ((v (f (%sub n 1)))) (let ((e (%level-end m s))) (%add v 1)))))))) (f x))
