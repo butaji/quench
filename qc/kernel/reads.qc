@@ -61,7 +61,7 @@
   (let ((r (if (kl-twice? w) (kl-first st w t) (quote ()))))
     (if (pair? r) (kl-named st kn r (fn (y k) (kl-end st w k (kl-swap r y t))))
         (let ((o (if (kl-twice? w) (kl-spilled st w t) (quote ())))) (if (pair? o) (kl-node st w kn o) (kl-in st (kl-passed w) kn t))))))
-(define (kl-value st kn t) (let ((k (kl-read st t))) (if (%lt k 0) t (let ((v (kl-at kn k (kl-base t)))) (if (%null? v) t v)))))
+(define (kl-value st kn t) (let ((k (kl-read st t))) (if (%lt k 0) t (names-or (kl-held kn k) (kl-base t) t))))
 (define (kl-let st w kn t d more)
   (if (%null? more) (let ((in (kl-inner (cadr d)))) (if (pair? in) (kl-node st w kn `(let ,(cadr in) (let ((,(%car d) ,(caddr in))) ,(caddr t)))) (kl-bound st w kn (%car d) (kl-made st w kn (cadr d)) (caddr t))))
       (let ((b (fn (b) (list (%car b) (kl-in st w (quote ()) (cadr b))))))
