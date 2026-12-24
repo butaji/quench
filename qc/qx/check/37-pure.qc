@@ -332,7 +332,7 @@
             (list "line-outside" (lookup "5" "(5 (7) (k 42) () (0) foo 1 2 0)") (quote (mix-error line-parameter)))
             (list "line-last" (lookup "5" "(5 (7 8) (k 42) () (0 2) foo 6 2 1)") (quote (residual (quote fn) ())))
             (list "whole-reserved" (lookup "5" "(5 () (k 42) () () foo 3 0 0)") (quote (mix-error whole-mode)))
-            (list "whole-high" (lookup "5" "(5 () (k 42) () () foo 8 0 0)") (quote (mix-error whole-mode)))
+            (list "whole-high" (lookup "5" "(5 () (k 42) () () foo 16 0 0)") (quote (mix-error whole-mode)))
             (list "result-invalid" (lookup "5" "(5 () (k 42) () () foo 1 0 2)") (quote (mix-error result-mode)))
             (list "result-captured" (lookup "5" "(5 () (k 42) (6) () foo 1 0 1)") (quote (mix-error captured-result)))
             (list "redirect-parameters" "((ucall (lam 5) ((5 4)) ()) ((4 7 (k 11) () () bar 1 0 0) 5 () (k 42) () () foo 1 0 0) () 0 () () ())" (quote (mix-error invalid-entry-id)))
