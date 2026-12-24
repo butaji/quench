@@ -109,8 +109,7 @@
 (define (start-of place) (int-in (kid place 0)))
 (define (vma-of place) (- (start-of place) (int-in (kid place 1))))
 (define (disassembled place from to)
-  (begin (%sys-run (list (app (list "objdump" "-D" "-b" "binary" "-m" "i386:x86-64" (%symcat "--adjust-vma=0x" (hexs (vma-of place))) (%symcat "--start-address=0x" (hexs from))) (app (if (= to 0) (quote ()) (list (%symcat "--stop-address=0x" (hexs to)))) (list (text-in place 2))))) 60000)
-         (%sys-result 0 2)))
+  (out-of (ran-one (app (list "objdump" "-D" "-b" "binary" "-m" "i386:x86-64" (%symcat "--adjust-vma=0x" (hexs (vma-of place))) (%symcat "--start-address=0x" (hexs from))) (app (if (= to 0) (quote ()) (list (%symcat "--stop-address=0x" (hexs to)))) (list (text-in place 2)))) 60000)))
 (define (hot-list m hot)
   (let* ((a (%car (%cdr m))) (n (%car m)))
     (list (vec-of (app (map (fn (i) (name-at (%load a i) m "?")) (range 0 n)) (list "other code"))) n
@@ -369,4 +368,4 @@
                            (map (fn (k) (let ((n (int-in (tget t k))))
                                           (cat (list prog (tab) (if (%eq? mode "") "jit" "no-jit") (tab) (text-in k 0) (tab) (text-in k 1) (tab) (itos (calls-of (text-in k 1))) (tab) (itos n) (tab) (tenths (/ (* 1000 n) (if (= total 0) 1 total))) "%" (tab) (text-in k 2) (nl)))))
                                 ks)))))
-    (begin (%sys-run (list (list "mkdir" "-p" "target/qx-steps")) 10000) (%sys-write out body) out)))
+    (begin (make-dir "target/qx-steps") (%sys-write out body) out)))

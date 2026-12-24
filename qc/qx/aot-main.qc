@@ -39,7 +39,7 @@
         (%cons lang (list (list (quote lua-tree) (parsed (lua-parser-fn (no-shebang src) file (quote script))) (quote syntax)))))))
 (define (own name) (let ((t (%sys-own name))) (if (%null? t) (fail (%symcat "this quench holds no " name)) t)))
 (define (temp-base) (let ((d (%sys-env "TMPDIR"))) (if (%null? d) "/tmp" d)))
-(define (ran argv) (begin (%sys-run (list argv) 3600000) (if (%eq? (%sys-result 0 0) 0) "" (cat (list "failed: " (%sys-text (%sys-result 0 2)) (%sys-text (%sys-result 0 3)))))))
+(define (ran argv) (let ((r (ran-one argv 3600000))) (if (%eq? (status-of r) 0) "" (cat (list "failed: " (out-of r) (err-of r))))))
 (define (written f t) (if (%eq? 0 (%sys-write f t)) "" (%symcat "cannot write " f)))
 (define (first-error steps) (if (pair? steps) (let ((e ((%car steps)))) (if (%eq? e "") (first-error (%cdr steps)) e)) ""))
 (define (aot file out)
@@ -51,7 +51,7 @@
                                     (fn () (ran (list EXE (%symcat ".aot-compiler-" lang) (at "in") (at "out"))))
                                     (fn () (linked-to (one-in (own (%symcat "aot-links-" home))) (read-mix-output (must-read (at "out"))) (at "program.img") (at "lower.img")))
                                     (fn () (let ((r (pack-texts! out (own "aot-seed") (%cons (list "*" (own (%symcat "first." home)) (must-read (at "program.img"))) (map (fn (part) (list part (own part))) (if (%eq? home "node") (quote ("data" "lib")) (if (%eq? lang "js") (quote ("data")) (quote ())))))))) (if (%eq? r 0) "" (%sys-text r))))))))
-          (begin (%sys-run (list (list "rm" "-r" dir)) 60000) (if (%eq? e "") 0 (fail e))))
+          (begin (ran-one (list "rm" "-r" dir) 60000) (if (%eq? e "") 0 (fail e))))
         (fail made))))
 (define (linked-to links output img lower)
   (match output
