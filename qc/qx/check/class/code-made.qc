@@ -8,5 +8,4 @@
 (define (first a) (-> (Code) Code) `(%car ,a))
 (define (block n) (-> (Code) Code) `(%alloc ,n))
 (define (called as) (-> ((seq Code)) Code) `(f ,@as))
-(define (head-text c) (-> (Code) sym) (if (%eq? (%kind c) (quote list)) (quote made) (quote atom)))
 (list (head-text (test (first (quote x)) (named (quote y) (constant 1) (sum (quote y) 2)) (block 3))) (called (list 1 2)) (function (list (quote x)) (pair-of 1 2)))

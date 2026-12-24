@@ -10,9 +10,6 @@
 (define (proven-one p) (-> (Proven) (or nil (pair data nil))) (if (%eq? (%car p) (quote known)) (list1 (%car (%cdr p))) (quote ())))
 (define (proven-for? p op fs) (-> (Unanswered sym (seq FactSet)) truth) (let ((q (%cdr (%cdr p)))) (if (%eq? (%car q) op) (same-facts-all? (%cdr q) fs) #f)))
 (define (same-facts-all? xs ys) (-> ((seq FactSet) (seq FactSet)) truth) (if (pair? xs) (if (pair? ys) (if (%eq? (%car xs) (%car ys)) (same-facts-all? (%cdr xs) (%cdr ys)) #f) #f) (%null? ys)))
-(define (needs-met? ns fs) (-> ((seq data) (seq FactSet)) truth)
-  (if (if (pair? ns) (pair? fs) #f) (if (%eq (%and (facts-kinds (%car fs)) (%xor KD-ALL (need-kinds (%car ns)))) 0) (needs-met? (%cdr ns) (%cdr fs)) #f) #t))
-(define (need-kinds n) (-> (data) int) (case n ((int) KD-INT) ((float) KD-FLOAT) ((sym) KD-SYM) ((list) KD-LIST) ((ptr) KD-BLOCK) ((number) 3) (else KD-ALL)))
 (define (fact-at-place fs i) (-> ((seq FactSet) int) FactSet) (if (%null? fs) ANY-FACTS (if (%eq i 0) (%car fs) (fact-at-place (%cdr fs) (%sub i 1)))))
 (define (made-facts op fs same) (-> (sym (seq FactSet) truth) FactSet)
   (if (any? no-value? fs) NEVER-FACTS

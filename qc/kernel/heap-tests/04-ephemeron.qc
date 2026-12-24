@@ -1,5 +1,4 @@
-(define (churn n) (if (%eq n 0) 0 (begin (fill-block 4097 0) (churn (%sub n 1)))))
-(define (wref w i) (%peek (%add (%addr w) (%shl (%add i 1) 3))))
+(after openings/shared.qc)
 (define (mk-eph k2 v)
   (make-block 1 (fill-block 1 0) (fill-block 1 0) k2 v))
 (define (mk-mode2)

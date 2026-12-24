@@ -31,7 +31,6 @@
         ((%eq? (%kind x) (quote int)) (%rem (%add (%mul h m) (%rem (%hash x) p)) p))
         (else (%rem (%add (%mul h m) (%rem (%add (atom-hash x) (const-code x)) p)) p))))
 (define (kind-bit k) (bit-in KIND-NAMES k 1))
-(define (digits-on n after) (if (%lt n 10) (%cons (%add 48 n) after) (digits-on (%div n 10) (%cons (%add 48 (%rem n 10)) after))))
 (define (atom-hash x) (%hash (if (flt? x) (%fbits x) x)))
 (define (const-code x) (if (%eq? x (quote #t)) 1 (if (%eq? x (quote #f)) 2 (if (%null? x) 3 (if (flt? x) 4 0)))))
 (define KIND-NAMES (list (quote int) (quote float) (quote sym) (quote list) (quote ptr) (quote fn) "nil"))

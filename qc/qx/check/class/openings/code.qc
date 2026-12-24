@@ -7,3 +7,4 @@
     (code (pair (lits %cons %add) (pair Code (pair Code nil))))
     (code (pair (lits %car %alloc) (pair Code nil)))
     (code (pair (but quote if let fn %cons %add %car %alloc) (seq Code)))))))
+(define (head-text c) (-> (Code) sym) (if (%eq? (%kind c) (quote list)) (quote made) (quote atom)))

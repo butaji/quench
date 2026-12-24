@@ -1,4 +1,4 @@
-(define (churn n) (if (%eq n 0) 0 (begin (fill-block 4097 0) (churn (%sub n 1)))))
+(after openings/shared.qc)
 (define (churn-to s0 n) (if (%lt (%sub (gc-st S-GCS) s0) n) (begin (churn 3000) (churn-to s0 n)) 0))
 (define (mk v) (make-block v))
 (define (val b i) (%load (%load b i) 0))

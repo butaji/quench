@@ -178,7 +178,7 @@
  (takes direct-entry _ rbind _) (takes kept-call? _ int) (takes stem-name? sym) (takes e-owner anylam) (takes line-in val) (takes pure-op? rterm) (takes cr-at crloop) (takes closure-class _ int)
  (takes ls-final-step _ _ rterm) (takes heard fxb) (takes kind-bit rterm) (takes bta-extern _ syms) (takes float-fn sym _) (takes column-name sym _)
  (takes truthy-k data)  (takes datum data) (takes spec-with (-> (sxb rterm rterm sym) (seq sym)) _ division) (takes spec-named (-> (sxb rterm rterm sym) (seq sym)) annp division) (takes unit-new sxb _ _)
- (takes heap-kind? rterm) (takes calm-binds? spine) (takes vr-single rterm)  (takes numbered (seq sym)) (takes class-of _ rterm) (takes picked-arm rterm rif) (takes digits-on int _)
+ (takes heap-kind? rterm) (takes calm-binds? spine) (takes vr-single rterm)  (takes numbered (seq sym)) (takes class-of _ rterm) (takes picked-arm rterm rif)
  (takes int-op sym int int) (takes known-part? sym val) (takes key-name _ data int) (takes has-pct? sym int) (takes int-in? int cellnos) (takes sd-place _ sym rterm) (takes ha-before? Handing rterm int) (takes ls-put int _ _)
  (takes bit-of anylam int) (takes part-hash int _) (takes terms-at _ int) (takes un-unit? _ sym) (takes sym-bytes sym int) (takes on-entry _ tables _) (takes in-reach _ _ (seq sym) _ _) (takes lasting-name _ sym int)
  (takes least-groups _ int _ _ rbinds) (takes sd-counted _ sdfacts rterms _ _ _) (takes bit-in _ rterm _) (takes on-way _ _ rterm)

@@ -57,7 +57,7 @@
     ((SlowPass _) (if (ran? r) #t (shorten (err-of r))))
     ((SlowFail _ rule)
      (if (if (ran? r) #f (has-text? (%symcat rule (quote " ")) (err-of r))) #t (cat (list (quote "want ") rule (quote ", got ") (shorten (err-of r))))))))
-(define (slow-job c) (list (qx) (quote show) (quote value) (%symcat (quote qc/kernel/slow-tests/) (slow-file c))))
+(define (slow-job c) (list (qx) (quote show) (quote value) (opened (quote qc/kernel/slow-tests/) (slow-file c))))
 (define (slow-laws)
   (let* ((cs (SLOW-CASES)) (rs (run-all (map slow-job cs))))
     (map (fn (p) (Law (%symcat (quote slow-) (slow-file (%car p))) (slow-verdict (%car p) (%cdr p)))) (zip cs rs))))
