@@ -168,7 +168,7 @@
            (map (fn (b) (begin (drop-dead! cx (dead-at cx (bind-name b))) (let ((v (under-let cx (bind-name b) (fn () (value cx (bind-value b)))))) (begin (bind! cx (bind-name b) v) (word-has! cx v (int-level (%load cx FACTS) (bind-name b))))) (patch! cx (bind-name b)))) vals)
            0)))
 (define (under-let cx x f) (if (anf-temp? x) (f) (if (%eq? (base-of x) (quote _)) (f) (under-name cx x f))))
-(define (anf-temp? x) (let ((j (last-at x (%symbytes (quote (37))) 0 -1))) (if (%lt j 0) #f (%eq (%symbyte x (%add j 1)) 113))))
+(define (anf-temp? x) (let ((j (last-at x "%" 0 -1))) (if (%lt j 0) #f (%eq (%symbyte x (%add j 1)) 113))))
 (define (under-name cx x f) (let ((was (name-at cx CUR-LET))) (begin (name! cx CUR-LET x) (let ((v (f))) (begin (name! cx CUR-LET was) v)))))
 (define (main-lets cx bs) (-> (PCx (seq Bind)) int)
   (let ((fns (fn-binds bs)) (vals (other-binds bs)))

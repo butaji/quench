@@ -137,7 +137,7 @@
                 (if (num-at cx OPEN) (exports-of cx t open) (quote ())))))))))))
 (define (func-out e) (-> (data) data) (%cons (kid e 0) (%cons (kid e 1) (map (fn (x) (base-of (name-in-term x))) (kids-from e 2)))))
 (define (base-of x) (-> (sym) sym)
-  (let ((j (last-at x (%symbytes (quote (37))) 0 -1))) (if (if (%lt j 0) #f (if (lower-at? x (%add j 1)) (digits-from? x (%add j 2)) #f)) (base-of (%slice x 0 j)) x)))
+  (let ((j (last-at x "%" 0 -1))) (if (if (%lt j 0) #f (if (lower-at? x (%add j 1)) (digits-from? x (%add j 2)) #f)) (base-of (%slice x 0 j)) x)))
 (define (last-at t s i at) (-> (sym sym int int) int) (let ((j (%find t s i))) (if (%lt j 0) at (last-at t s (%add j 1) j))))
 (define (lower-at? x i) (-> (sym int) truth) (let ((c (%symbyte x i))) (if (%lt c 97) #f (%lt c 123))))
 (define (digits-from? t i) (-> (sym int) truth) (if (%lt i (%byte-len t)) (all-digits? t i) #f))

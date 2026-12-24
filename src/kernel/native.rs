@@ -132,7 +132,7 @@ fn lower_for(src: &[u8], state: u64, table: u64, world: W, by: W) -> Result<(Mem
         }
         None => {
             let text = super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table} \"\"))", write(by)).as_bytes(), write)?;
-            *super::read(&m, text.as_bytes())?.last().ok_or("clif: the lowerer gave nothing")?
+            super::car(super::cdr(*super::read(&m, format!("(quote {text}\n)").as_bytes())?.last().ok_or("clif: the lowerer gave nothing")?))
         }
     };
     let low = decode(out)?;
