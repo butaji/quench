@@ -47,7 +47,9 @@
       (throw-type (quote not-iterable))))
 (define (iter-record it next) (-> (JSValue JSValue) IterRec) (IterRec it next #f (arr-direct it next (%load (cur-realm) (R-ITERS)))))
 (define (arr-direct it next h) (-> (JSValue JSValue (or IterHeld nil)) (or ArrState nil))
-  (if (%null? h) h (if (cls? it (quote arrayiter)) (if (%eq? next (arr-next h)) (%load it 3) (quote ())) (quote ()))))
+  (if (%null? h) h
+      (match h ((IterHeld _ _ a s _ _)
+        (cond ((%eq? next a) (if (cls? it (quote arrayiter)) (%load it 3) (quote ()))) ((%eq? next s) (if (cls? it (quote stringiter)) (%load it 3) (quote ()))) (else (quote ())))))))
 (define (iter-mark! rec done) (-> (IterRec bool) int) (changes rec) (begin (%store rec 2 done) 0))
 (define (iter-step rec async) (-> (IterRec bool) JSValue)
   (match rec
@@ -63,9 +65,8 @@
   (let ((h (%load (cur-realm) (R-ITERS))))
     (if (%null? h) HOLE
         (match h
-          ((IterHeld _ _ _ s m t)
-           (cond ((%eq? next s) (if (cls? it (quote stringiter)) (arr-iter-next (%load it 3)) HOLE))
-                 ((%eq? next m) (if (cls? it (quote mapiter)) (col-iter-next (%load it 3)) HOLE))
+          ((IterHeld _ _ _ _ m t)
+           (cond ((%eq? next m) (if (cls? it (quote mapiter)) (col-iter-next (%load it 3)) HOLE))
                  ((%eq? next t) (if (cls? it (quote setiter)) (col-iter-next (%load it 3)) HOLE))
                  (else HOLE)))))))
 (define (gen-next? it next) (if (%eq? next (%load (cur-realm) (R-GENNEXT))) (cls? it (quote generator)) #f))
