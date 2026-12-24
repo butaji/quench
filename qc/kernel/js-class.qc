@@ -133,7 +133,7 @@
 (define (derived-check r) (-> (JSValue) JSValue)
   (cond ((obj? r) r) ((%eq? r TDZ) (throw-ref (quote this-unbound))) (else (throw-type (quote not-object)))))
 (define (derived-run run) (-> (JSFn) JSFn) (fn (this n a b c more nt) (derived-check (run this n a b c more nt))))
-(define (own-privkey name) (-> (sym) PrivKey) (mk-privkey (%copy name)))
+(define (own-privkey name) (-> (sym) PrivKey) (begin (quote apart) (mk-privkey (%copy name))))
 (define (class-env room privs env) (-> (Room (seq PrivKey) Env) Env) (let ((e (env-in room env))) (begin (put-privs e 0 privs) e)))
 (define (put-privs e i ks) (-> (Env int (seq PrivKey)) int) (if (%null? ks) 0 (begin (env-put e i (%car ks)) (put-privs e (%add i 1) (%cdr ks)))))
 (data ClassState (ClassState (proto JSObject) (F JSObject) (itmpl (seq Tmpl)) (stmpl (seq Tmpl)) (ielems (seq ClassElem)) (selems (seq ClassElem))))
