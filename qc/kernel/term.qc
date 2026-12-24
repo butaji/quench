@@ -5,7 +5,7 @@
     ((%car reset %cdr %null? %kind %len %alloc) (list f (kid as 0)))
     ((%cons) (list (quote %cons) (kid as 0) (kid as 1)))
     ((%eq?) (list (quote %eq?) (kid as 0) (kid as 1)))
-    ((%load %slot) (%cons f (%cons (kid as 0) (%cons (kid as 1) (past as 2)))))
+    ((%load %slot heap-inner!) (%cons f (%cons (kid as 0) (%cons (kid as 1) (past as 2)))))
     ((%store %slot!) (%cons f (%cons (kid as 0) (%cons (kid as 1) (%cons (kid as 2) (past as 3))))))
     ((shift let quote fn if) (fail (list (quote not-a-call) f)))
     (else (%cons f as))))

@@ -23,7 +23,7 @@
     (else (block-passed! st l t))))
 (define (block-passed! st l t) (-> (State Type Test) (seq Type))
   (match t
-    ((SizeIs _ n) (match l ((Record _ _ _ fs more) (when-is (if (%null? more) (%eq (len fs) n) #t) l)) (else (when-is (open-block? l) l))))
+    ((SizeIs i n) (match l ((Record _ _ _ fs more) (if (%null? more) (when-is (%eq (len fs) n) l) (list1 (memo! st (%mul 2 (id-of l)) i (fn () (sized-record! st l n)))))) (else (when-is (open-block? l) l))))
     ((SizeNot _ n) (match l ((Record _ _ _ fs more) (when-is (if (%null? more) (not (%eq (len fs) n)) #t) l)) (else (list1 l))))
     ((WordIs _ at x) (word-passed! st l at x))
     ((IsRecord _ n) (match l ((Record _ c _ _ _) (when-is (%eq? c n) l)) (else (when-is (open-block? l) l))))
