@@ -47,8 +47,9 @@
 (data Act (Act (callee JSObject act-callee) (count int) (a JSValue) (b JSValue) (c JSValue) (more (seq JSValue)) (caller (or JSObject Sentinel) act-caller) (up (or Act nil) act-up)))
 (data LayoutSeen (LayoutSeen (obj JSObject) (proto any) (shape Shape) (keys any) (used int)))
 (data IterHeld (IterHeld (words (seq (pair Entry any))) (layouts (seq LayoutSeen)) (arr JSObject) (str JSObject) (map JSObject) (set JSObject)))
+(data GlobalBindings (GlobalBindings (lex (or LexTable nil) bindings-lex) (dict Dict bindings-dict)))
 (data (Realm state) (Realm
-  (global (class object)) (global-lex (or LexTable nil)) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (iters (or IterHeld nil))
+  (global (class object)) (bindings GlobalBindings realm-bindings) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (iters (or IterHeld nil))
   (arrvals (or JSObject nil)) (agent (or Cell nil)) (objp JSObject)
   (funcp JSObject) (arrp JSObject) (errp JSObject) (typeerrp JSObject) (referrp JSObject) (rangeerrp JSObject) (syntaxerrp JSObject) (evalerrp JSObject)
   (urierrp JSObject) (aggerrp JSObject) (nump JSObject) (boolp JSObject) (strp JSObject) (symp JSObject) (bigintp JSObject) (promp JSObject)
