@@ -70,7 +70,7 @@
 (define (look-after look got) (-> (Look (seq any)) Look) (match look ((Look heat tree source left path) (Look heat tree source (room-left got left) path))))
 (define (room-left got n) (-> ((seq any) int) int) (if (%null? got) n (if (%lt n 1) n (room-left (%cdr got) (less-nodes (piece (%car got) 6) n)))))
 (define (callee-of look f) (-> (Look Value) any)
-  (let ((h (hot-held f))) (if (%null? h) (quote ()) (let ((env (hot-env h))) (if (%null? env) (quote ()) (callee-from look (%load (named h f) 2) (HeldAt (%addr f)) (env-kept env)))))))
+  (let ((h (hot-held f))) (if (%null? h) (fixed-callee look f) (let ((env (hot-env h))) (if (%null? env) (quote ()) (callee-from look (%load (named h f) 2) (HeldAt (%addr f)) (env-kept env)))))))
 (define (hot-held v) (-> (Value) (or nil Hot)) (let ((f (held-code v))) (if (%null? f) f (hot-among f (%load (learning) 0)))))
 (define (hot-among f hs) (-> (Value (seq Hot)) (or nil Hot))
   (if (%null? hs) (quote ())

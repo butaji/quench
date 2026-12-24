@@ -56,10 +56,10 @@
   (if (%null? ns) 0
       (begin (match (var-home (%car ns) sc) ((LocalHome) (throw-syntax (quote eval-declaration))) (else 0))
              (param-var-scan (%cdr ns) sc))))
-(define (note-global-lex lex env table initial) (-> ((seq Bind) Env LexTable bool) int) (changes table)
+(define (note-global-lex r lex env table initial) (-> (Realm (seq Bind) Env LexTable bool) int) (changes table)
   (let ((put (if initial
                  (fn (n v) (begin (tbl-place! (%load table 1) (%cons n v) tbl-id-hash) 0))
-                 (fn (n v) (begin (tbl-put! table n v) 0)))))
+                 (fn (n v) (begin (tbl-put! table n v) (global-hidden r n))))))
     (let go ((todo lex) (i 0))
       (if (%null? todo) (if initial (%store table 0 i) 0)
           (let* ((d (%car todo)) (k (sc-kind d)))

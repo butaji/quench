@@ -138,7 +138,7 @@
          (code (script-code ss names extra (top-names lex held indexed sc)))
          (entries (declare-vars held r global-fns indexed))
          (env (if (if (%null? held) (%null? fixed) #f) (env-in room EMPTY-ENV) (top-env room (tops-of rows entries)))))
-    (begin (if (%null? lex) 0 (note-global-lex lex env table initial)) (code (env-in room2 env)))))
+    (begin (if (%null? lex) 0 (note-global-lex r lex env table initial)) (code (env-in room2 env)))))
 (define (top-env room top) (-> (Room Tops) Env) (match room ((Room n from starts) (put-starts (env-at n EMPTY-ENV top) from starts))))
 (define (script-code ss names extra tops) (-> ((seq Tree) (seq sym) int Scope) (-> (Env) JSValue))
   (let* ((sc2 (host-names names extra (flagged (quote %varscope) tops))) (run (script-stmts (hoist-first ss) sc2)))

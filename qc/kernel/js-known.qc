@@ -12,6 +12,11 @@
     ((9) (fn (this n a b c nt) (if (%eq? n 2) (arith min-int min-floats min-rest a b) (min-all (args-list n a b c)))))
     (else no-code)))
 (define (known-at name rows) (-> (sym (seq (pair sym int))) int) (cond ((%null? rows) 0) ((%eq? name (%car (%car rows))) (%cdr (%car rows))) (else (known-at name (%cdr rows)))))
+(define (known-marked o rows) (-> (JSObject (seq (pair sym int))) int)
+  (if (%null? rows) 0
+      (let ((f (js-get o (%car (%car rows))))) (begin (if (js-fn? f) (code-marked f (%sub 0 (%cdr (%car rows)))) 0) (known-marked o (%cdr rows))))))
+(define (code-marked f i) (-> (JSObject int) int) (changes f) (begin (%store f 5 i) 0))
+(define (known-code f) (-> (Value) int) (if (js-fn? f) (let ((i (%load f 5))) (if (%lt i 0) (%sub 0 i) 0)) 0))
 (define (known-row name n rows) (-> (sym int (seq (pair sym int))) Builtin) (Builtin name n (known-run (known-at name rows))))
 (define (num-asked-of v) (-> (JSValue) (or int float)) (begin (quote apart) (to-number v)))
 (define (abs-num v) (-> (JSValue) JSValue) (if (int? v) (abs-int v) (if (flt? v) (abs-float v) (abs-rest (num-asked-of v)))))
