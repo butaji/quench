@@ -38,7 +38,7 @@
 (data (Cell (made box)) (Cell (value (or JSValue nil))))
 (data (PxPair state) (PxPair (target JSObject px-target) (handler (or JSObject Sentinel) px-handler) (run JSFn)))
 (data (Desc (made mkdesc)) (Desc (value JSValue) (get (or JSObject nil)) (set (or JSObject nil)) (flags int)))
-(data (DictKey bare) (KeyIs (v JSValue)))
+(data (DictKey bare) (AnyInt (v int)) (AnyNum (v float)) (AnySym (v sym)) (AnyNil (v nil)) (AnyBool (v bool)) (AnyRef (v (or JSObject BigInt Joined))) (AnyMark (v (or JSSymbol PrivKey Sentinel))))
 (data (Inside bare) (InInt (v int)) (InNum (v float)) (InSym (v sym)) (InBool (v bool)) (InNil (v nil)) (InMark (v (or JSSymbol Sentinel PrivKey))) (InFn (v fn)) (InBlock (v block)))
 (data (DictItem bare) (ItemEntry (v Entry)) (ItemIndex (v int)) (ItemNone (v nil)))
 (data (WeakItem bare) (WeakIs (v JSValue)))
