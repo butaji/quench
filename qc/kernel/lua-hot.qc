@@ -147,7 +147,7 @@
 (define (site-cache line name sc) (-> (int sym Scope) Cache)
   (let ((hot (hot-of sc)) (c (key-cache)))
     (if (%null? hot) c (begin (site-noted (sites-now) (Noted line name c)) c))))
-(define (seen-at line name sc) (-> (int sym Scope) (or nil SiteFact)) (match (scope-root sc) ((ChunkRoot _ _ _ _ seen _) (seen-among seen line name))))
+(define (seen-at line name sc) (-> (int sym Scope) (or nil SiteFact)) (seen-among (root-seen sc) line name))
 (define (env-reader sc env) (-> (Scope (or Frame nil)) (-> (sym) Value))
   (if (if (%null? env) #t (not (watchable? sc))) (fn (n) (quote ()))
       (fn (n) (let ((a (addr n sc))) (if (%null? a) a (slot (up env (as-size (%car a))) (%cdr a)))))))

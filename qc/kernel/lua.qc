@@ -489,7 +489,7 @@
 (define (record-values fs) (if (%null? fs) (quote ()) (%cons (match (%car fs) ((Field _ v) v)) (record-values (%cdr fs)))))
 (define (cx-record fs sc) (-> ((seq Field) Scope) Code)
   (let* ((n (len fs)) (ks (record-keys fs sc)) (fill (cx-inner (record-values fs) sc n)) (c (key-cache)))
-    (let ((at (match (scope-root sc) ((ChunkRoot _ _ _ _ seen _) (record-at seen 0 ks)))))
+    (let ((at (record-at (root-seen sc) 0 ks)))
       (if (%lt 0 at) (fn (env) (let ((t (fill env (inner-table n)))) (begin (obj-shape-put t (%block-at INNER at)) t)))
           (fn (env) (record-done c ks (fill env (inner-table n))))))))
 (define (cx-inner es sc n)

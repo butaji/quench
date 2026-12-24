@@ -59,6 +59,7 @@
 
 (define (entries sc) (-> (Scope) (seq Entry)) (match sc ((Scope es _) es)))
 (define (scope-root sc) (-> (Scope) ChunkRoot) (match sc ((Scope _ root) root)))
+(define (root-seen sc) (-> (Scope) (seq SiteFact)) (match (scope-root sc) ((ChunkRoot _ _ _ _ seen _) seen)))
 (define (push e sc) (-> (Entry Scope) Scope) (match sc ((Scope es root) (Scope (%cons e es) root))))
 (define (new-level sc) (-> (Scope) Scope) (push (LevelStart) sc))
 (define (in-loop sc) (-> (Scope) Scope) (push (InLoop) sc))
