@@ -72,7 +72,10 @@
         (if (if (head? x (quote =)) (%eq? (kid x 1) a) #f) (if (head? (kid x 2) (quote iadd)) (%eq? (kid (kid x 2) 1) o) #f) (part-of? a (%cdr xs) o)))))
 (define (without-fill xs o off) (-> ((seq data) (or sym int) int) (seq data))
   (if (%null? xs) xs (if (fill-of? (%car xs) o off) (%cdr xs) (%cons (%car xs) (without-fill (%cdr xs) o off)))))
-(define (shim cx name as) (begin (root-all! cx) (top-out! cx) (call-value cx (app (list (quote call) (list (quote system) (i64s (len as)) (quote (i64))) name) as))))
+(define (shim cx name as) (shim-by cx name as (quote (loud))))
+;; The machine code is told which operations never collect.
+(define (shim-by cx name as how) (-> (PCx sym (seq data) (seq data)) (or sym int))
+  (begin (root-all! cx) (top-out! cx) (call-value cx (app (list (quote call) (app (list (quote system) (i64s (len as)) (quote (i64))) how) name) as))))
 
 (define (branch-word cx c then-f else-f)
   (let ((yes (label! cx (quote yes))) (no (label! cx (quote no))) (join (label! cx (quote join))) (r (fresh cx (quote r))))
@@ -516,6 +519,7 @@
     ((kq.hash) (fn (ps a b c) (hash-body cx ps a)))
     ((kq.unbox) (fn (ps a b c) (vl cx (list (quote load) (quote i64) (TRUSTED) (object-check cx a (K-INT64) (F-INT)) 8))))
     ((kq.box) (fn (ps a b c) (quiet-box cx a)))
+    ((kq.room) (fn (ps a b c) (quiet-room cx a)))
     ((kq.refill) (fn (ps a b c) (begin (top-out! cx) (vl cx (list (quote call) (quote (system (i64) (i64))) (quote kq_alloc) a)))))
     ((kq.old) (fn (ps a b c) (log-body cx (state-taken cx (S-OLD)) (state-taken cx (S-OLD-AT)) (state-taken cx (S-OLD-NEW)))))
     (else (if (%eq code BOXES-LAST) (fn (ps a b c) (rooted-box cx (drop ps 1) a)) (fault-body cx code)))))

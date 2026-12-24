@@ -35,7 +35,7 @@
 (define (bd-load! d size flags float p off) (-> (Build int data bool data data) Ins) (changes d)
   (let* ((a (bd-val! d p)) (v (bd-form! d (quote load) a (no-for d) (nt off)))) (begin (%store v I-SIZE size) (%store v I-FIXED (trusted? flags)) (if float (bd-float! d v) v))))
 (define (bd-float! d v) (-> (Build Ins) Ins) (changes d v) (begin (%store v I-SPOT -2) (bd-out! d v) (bd-form! d (quote tof) v (no-for d) 0)))
-(define (bd-given! d v s) (-> (Build Ins data) Ins) (changes v) (begin (%store v I-CC (gives-float s)) v))
+(define (bd-given! d v s) (-> (Build Ins data) Ins) (changes v) (begin (%store v I-CC (gives-float s)) (%store v I-FIXED (if (if (op-is? v (quote tail)) (%null? (all-kids (kid s 2))) (%eq? (kid s 3) (quote quiet))) #t #f)) v))
 (define (bd-call! d v way args) (-> (Build Ins int (seq Ins)) Ins) (changes d v) (begin (%store v I-WAY way) (%store v I-ARGS args) v))
 (define (bd-rhs! d op a) (-> (Build sym data) Ins) (changes d)
   (case op
@@ -52,7 +52,7 @@
     ((uload8) (bd-load! d 1 (kid a 0) #f (kid a 1) (kid a 2)))
     ((uload32) (bd-load! d 4 (kid a 0) #f (kid a 1) (kid a 2)))
     ((get_pinned_reg) (bd-form! d op (no-for d) (no-for d) 0))
-    ((word-in) (let ((v (bd-callee! d (quote word) (kid a 0)))) (begin (%store v I-IMM (nt (kid a 1))) v)))
+    ((word-in) (let ((v (bd-callee! d (quote word) (kid a 0)))) (begin (%store v I-KIND KIND-KEPT) (%store v I-IMM (nt (kid a 1))) v)))
     ((func_addr) (bd-callee! d (quote func) (kid a 1)))
     ((call) (let* ((xs (bd-vals! d (kids-from a 2))) (v (bd-callee! d op (kid a 1)))) (bd-given! d (bd-call! d v (sig-way (kid a 0)) xs) (kid a 0))))
     ((call_indirect) (let* ((f (bd-val! d (kid a 1))) (xs (bd-vals! d (kids-from a 2)))) (bd-given! d (bd-call! d (bd-form! d op f (no-for d) 0) (sig-way (kid a 0)) xs) (kid a 0))))
@@ -64,6 +64,7 @@
   (let ((op (nm (kid i 0))) (a (kids-from i 1)))
     (case op
       ((=) (let ((v (bd-rhs! d (nm (kid i 2)) (kids-from i 3)))) (begin (bd-out! d v) (tab-set (%load d BD-VALS) (nm (kid i 1)) v))))
+      ((is) (told-kind! (bd-val! d (kid a 0)) (nt (kid a 1))))
       ((at) (let* ((n (bd-name! d (nm (kid a 0)))) (l (bd-let! d (nm (kid a 1))))) (begin (%store d BD-LOC (%add 1 (%add n (%shl l 16)))) 0)))
       ((store istore8 istore32)
        (let* ((x (bd-val! d (kid a 1))) (p (bd-val! d (kid a 2))) (v (bd-form! d (quote store) p (no-for d) (nt (kid a 3)))))

@@ -283,7 +283,9 @@
 (define (env-put! cx x v) (-> (PCx sym EnvVal) int) (env! cx x v))
 (define (env-word v) (match v ((EnvWord w) w) (else (fail (quote frame-of-unbound-word)))))
 (define (env-raw? cx v) (match v ((EnvWord w) (raw? cx w)) (else 0)))
-(define (name-word! cx x v) (-> (PCx sym (or sym int)) int) (begin (env-put! cx x (EnvWord v)) (word-has! cx v (int-level (%load cx FACTS) x))))
+(define (name-word! cx x v) (-> (PCx sym (or sym int)) int) (begin (env-put! cx x (EnvWord v)) (kind-said! cx x v) (word-has! cx v (int-level (%load cx FACTS) x))))
+(define (kind-said! cx x v) (-> (PCx sym (or sym int)) int)
+  (if (sym? v) (emit! cx (list (quote is) v (cond ((raw? cx v) KIND-RAW) ((points? cx x) KIND-REF) (else KIND-NUMBER)))) 0))
 (define (bind! cx x v) (-> (PCx sym (or sym int)) int)
   (begin (name-word! cx x v)
          (let ((f (%load cx FRAME)))
@@ -485,21 +487,22 @@
 (define BOXES-LAST -2)
 (define (new-box cx i) (-> (PCx (or int sym)) (or int sym)) (box-in cx i (alloc-words cx (k! 1) (K-INT64))))
 (define (box-in cx i p) (-> (PCx (or int sym) (or sym int)) (or int sym)) (begin (emit! cx (list (quote store) (TRUSTED) i p 8)) p))
-; A box made where the collector does not know all roots: it takes memory, but never collects. Making room writes on the roots too,
-; so it stands above every place that a frame may hold uncovered.
+; A box made where the collector does not know all roots: it takes memory, but never collects.
 (define (quiet-box cx i) (-> (PCx (or int sym)) (or int sym))
-  (box-in cx i (alloc-by cx (k! 1) (K-INT64)
-    (fn (bytes)
-      (let* ((top (vl cx (list (quote get_pinned_reg)))) (was (state-word cx (S-QUIET))))
-        (begin (state-set! cx (S-QUIET) (k! (%add (tag-word (TAG-INT)) 2)))
-               (emit! cx (list (quote set_pinned_reg) (vl cx (list (quote iadd) top (k! (%mul 8 LAZY-ROOM))))))
-               (let ((p (made-room cx bytes)))
-                 (begin (emit! cx (list (quote set_pinned_reg) top)) (state-set! cx (S-QUIET) was) p))))))))
+  (box-in cx i (alloc-by cx (k! 1) (K-INT64) (fn (bytes) (shared-call cx (quote kq.room) (list bytes))))))
+; Room that never collects. Making it writes on the roots too, so it stands above every place that a frame may hold uncovered.
+(define (quiet-room cx bytes) (-> (PCx (or int sym)) (or int sym))
+  (let* ((top (vl cx (list (quote get_pinned_reg)))) (was (state-word cx (S-QUIET))))
+    (begin (state-set! cx (S-QUIET) (k! (%add (tag-word (TAG-INT)) 2)))
+           (emit! cx (list (quote set_pinned_reg) (vl cx (list (quote iadd) top (k! (%mul 8 LAZY-ROOM))))))
+           (top-out! cx)
+           (let ((p (vl cx (list (quote call) (quote (system (i64) (i64) quiet)) (quote kq_alloc) bytes))))
+             (begin (emit! cx (list (quote set_pinned_reg) top)) (state-set! cx (S-QUIET) was) p)))))
 ; A box that is a function's result or a loop's next argument: what lives on is WS, so this one may collect.
 ; The second half of a result, which a finalizer could overwrite, is held there too.
 (define (rooted-box cx ws i) (-> (PCx (seq (or int sym)) (or int sym)) (or int sym))
   (let* ((top (vl cx (list (quote get_pinned_reg)))) (second (state-word cx (S-SECOND))))
-    (begin (map-i (fn (w i) (emit! cx (list (quote store) (TRUSTED) w top (%mul 8 i)))) (%cons second ws) 0)
+    (begin (emit! cx (list (quote is) second KIND-REF)) (map-i (fn (w i) (emit! cx (list (quote store) (TRUSTED) w top (%mul 8 i)))) (%cons second ws) 0)
            (emit! cx (list (quote set_pinned_reg) (vl cx (list (quote iadd) top (k! (%mul 8 (%add 1 (len ws))))))))
            (let ((p (new-box cx i)))
              (begin (emit! cx (list (quote set_pinned_reg) top)) (state-set! cx (S-SECOND) second) p)))))
