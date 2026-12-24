@@ -497,7 +497,8 @@
 (define (assoc-sig g al) (if (%null? al) 0 (if (equal? (%car (%car al)) g) (%car al) (assoc-sig g (%cdr al)))))
 
 (define (rn fx id) (if (%eq (%load (%load (%load fx COLS) RNS) id) (%load (%load fx NUMS) RSTAMP)) (%load (%load (%load fx COLS) RN) id) id))
-(define (rn-new fx id) (let ((i (fx-id fx))) (begin (int-at! fx RN id i) (int-at! fx RNS id (%load (%load fx NUMS) RSTAMP)) (int-at! fx LINE i (%load (%load (%load fx COLS) LINE) id)) (if (%eq (%load (%load (%load fx COLS) LINED) id) 0) 0 (int-at! fx LINED i 1)) i)))
+(define (rn-new fx id) (let ((i (fx-id fx))) (begin (int-at! fx RN id i) (int-at! fx RNS id (%load (%load fx NUMS) RSTAMP)) (int-at! fx LINE i (%load (%load (%load fx COLS) LINE) id)) (same-mark! fx LINED id i) (same-mark! fx TYPED id i) i)))
+(define (same-mark! fx c id i) (let ((m (%load (%load (%load fx COLS) c) id))) (if (%eq m 0) 0 (int-at! fx c i m))))
 (define (copy-lam fx l)
   (let ((info (%load (%load fx INFO) l)))
     (begin (int! fx RSTAMP (%add (%load (%load fx NUMS) RSTAMP) 1))
