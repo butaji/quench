@@ -94,7 +94,7 @@
 (define (run-time? fx x) (dyn? (%load (%load (%load fx AVS) A1) x)))
 (define (gains-nothing-at? fx c) (if (%null? (%load (%load fx TGT) c)) 0 (all? (fn (p) (if (plain-top? fx (%car p)) 0 (if (run-time? fx (cadr p)) (gains-nothing? fx (cadr p)) 0))) (%load (%load fx TGT) c))))
 (define (plain-top? fx l) (if (extern-top? fx l) (plain-fn? fx l) 0))
-(define (gains-nothing? fx l) (if (all? (fn (x) (run-time? fx x)) (%car (%load (%load fx INFO) l))) (big-fn? fx l) 0))
+(define (gains-nothing? fx l) (if (if (%eq (%load (%load fx NUMS) EXTERN) 0) #t (all? (fn (x) (run-time? fx x)) (%car (%load (%load fx INFO) l)))) (big-fn? fx l) 0))
 (define (big-fn? fx l) (if (fits? (cadr (%load (%load fx INFO) l)) (if (%eq (%load (%load fx NUMS) EXTERN) 0) CALL-SIZE SHARE-SIZE)) 0 1))
 (define (one-stage? fx l) (if (all? (fn (p) (if (if (%eq (%load (%load fx NUMS) EXTERN) 0) #t (run-time? fx p)) 1 (begin (int! fx VISIT (%add (%load (%load fx NUMS) VISIT) 1)) (av-static? fx (%load (%load (%load fx AVS) A1) p))))) (%car (%load (%load fx INFO) l))) (big-fn? fx l) 0))
 (define (count-door fx c) (each (fn (p) (add-at fx DOORS (cadr p))) (%load (%load fx TGT) c)))
