@@ -61,7 +61,7 @@
   (let ((k (%add (%mul a 536870912) b)) (m (types-in st MEMO)))
     (let ((e (tab-get m k))) (if (pair? e) (%cdr e) (keep-type MEMO k (make))))))
 (define (new-part! st l y t head) (-> (State Type Type Test truth) Type)
-  (memo! st (%sub 0 (%add (%mul 2 (id-of l)) (if head 1 0))) (test-id t) (fn () (match l ((Cell _ a b) (part-of! (still-static! st l (if head (cell! st y b) (cell! st a y))) l)) (else l)))))
+  (memo! st (%sub 0 (%add (%mul 2 (id-of l)) (if head 1 0))) (test-id t) (fn () (match l ((Cell _ a b) (part-of! (still-code! st l (still-static! st l (if head (cell! st y b) (cell! st a y)))) l)) (else l)))))
 (define (var-passed! st x t) (-> (State Type Test) Type)
   (match x ((Var i n g _ done)
              (let ((e (tab-get (types-in st MEMO) (%add (%mul i 536870912) (test-id t)))))
