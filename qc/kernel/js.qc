@@ -43,7 +43,7 @@
                (if (%null? t) (begin (js-to-dict o) (entry-copy! e (find o (%load e 0)))) (begin (link-moved o) (obj-shape-put o t)))))))
 (define (grown-shape o k fl) (-> (JSObject JSKey int) (or Shape nil))
   (let ((s (%load o T-SHAPE)))
-    (if (dict? o) (quote ()) (if (if (int? k) #f (%lt (shape-count s) SHAPE-MAX)) (shape-add s k fl) (quote ())))))
+    (if (dict? o) (quote ()) (if (if (int? k) #f (%lt (shape-count s) (if (%eq fl 7) SHAPE-MAX NAMED-MAX))) (shape-add s k fl) (quote ())))))
 (define (slot-add o t v) (-> (JSObject Shape JSValue) Shape)
   (let ((n (%load t 2))) (begin (link-moved o) (slot-put (room-for o n) n v) (obj-shape-put o t))))
 (define (add-entry o n) (-> (JSObject Entry) any)
