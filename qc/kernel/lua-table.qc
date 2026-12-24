@@ -164,7 +164,6 @@
                      (quote ())))
                (quote ())))))))
 (define (field-kind c t k d) (let ((mt (meta-table t))) (if (%null? mt) (index-loop t k d 0) (field-above (cache-hit c) mt t k d))))
-(define (field-own c t) (if (seen? c t) (%load (%load t T-SLOTS) (%load c 1)) (quote ())))
 (define (seen? c t) (same? (%load t T-SHAPE) (%load c 0)))
 (define (field-seek c t k d)
   (begin (quote apart)
