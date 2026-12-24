@@ -86,7 +86,7 @@
 (define (in-turn path make) (let ((turn (turn! path 2))) (begin (make) (end-turn! turn))))
 (define (turn! path how) (-> (str int) int)
   (if (if (%lt (%sys-call 20 (list -1 0 0)) 0) (%lt 0 (%sys-call 39 (quote ()))) #f)
-      (let ((turn (%sys-call 2 (list (cat (list path ".turn" (%symbytes (list 0)))) 524354 420))))
+      (let ((turn (%sys-call 2 (list (%symbytes (list path ".turn" 0)) 524354 420))))
         (if (if (%lt turn 0) #f (%lt (%sys-call 73 (list turn how)) 0)) (begin (end-turn! turn) -1) turn))
       0))
 (define (end-turn! turn) (if (%lt 0 turn) (%sys-call 3 (list turn)) 0))
