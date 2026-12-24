@@ -252,10 +252,11 @@
 (define (ag-always? v w) (-> (Val Val) truth) (match w ((Known c) (ag-is? v c)) (else (ag-twin? v w))))
 (define (ag-is? v c) (-> (Val any) truth)
   (match v ((Known w) (ag-equal? w c)) ((Two _ a b) (if (pair? c) (if (ag-is? a (%car c)) (ag-is? b (%cdr c)) #f) #f)) (else #f)))
+(define (ag-put-in h as) (-> (sym (seq Val)) (seq Val)) (case h ((%store %slot!) (drop as 2)) ((%poke) (drop as 1)) (else (quote ()))))
 (define (ag-acted j h as bs r k k2 known) (-> (Judge sym (seq Val) (seq Val) Met (seq Frame) (seq Frame) (seq Told)) Met)
-  (let ((a (if (writes-slot? h) (drop as 2) (quote ()))) (b (if (writes-slot? h) (drop bs 2) (quote ()))))
+  (let ((a (ag-put-in h as)) (b (ag-put-in h bs)))
     (if (if (pair? a) (pair? b) #f) (match r ((Met m) (if (if (%null? k) (%null? k2) #f) r (let ((now (ag-after-act j h as bs (%car a) (%car b) known))) (ag-meet j (ag-give j (%car a) k now) (ag-give j (%car b) k2 now) now m)))) (else r))
-        (match r ((Met m) (if (if (%null? k) (%null? k2) #f) r (let* ((v (ag-thing j)) (now (ag-after-act j h as bs v v known))) (ag-meet j (ag-give j v k now) (ag-give j v k2 now) now m)))) (else r)))))
+        (match r ((Met m) (if (if (%null? k) (%null? k2) #f) r (let* ((v (case h ((%block-at) (if (pair? as) (ag-as-kind j (%car as)) (ag-thing j))) (else (ag-thing j)))) (now (ag-after-act j h as bs v v known))) (ag-meet j (ag-give j v k now) (ag-give j v k2 now) now m)))) (else r)))))
 (define (ag-with j r k k2 known) (-> (Judge Met (seq Frame) (seq Frame) (seq Told)) Met) (match r ((Met m) (ag-on j k k2 known m)) (else r)))
 (define (ag-calls j a b known m) (-> (Judge Stop Stop (seq Told) Tree) Met)
   (if (if (ag-lends? j a m) #t
