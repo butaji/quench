@@ -19,7 +19,7 @@
           (Proof (quote js) name (proof-path name (quote js) ".p1") twin))))
 (define (self-job img name twin) (-> (sym sym data) (seq (or sym int)))
   (on-image img (%symcat "proof-" (base-name name))
-    (list (quote mix) (EVAL-ON-PROG) (list (list (quote prog) (list (quote let) (kid twin 1) (list (quote fn) (quote (x)) (on-input twin))))))))
+    (list (quote mix) (EVAL-ON-PROG) (program-in (list (quote let) (kid twin 1) (list (quote fn) (quote (x)) (on-input twin)))))))
 (define (residual-jobs names lang) (-> ((seq sym) sym) (seq (seq (or sym int)))) (map (fn (n) (list (qx) (quote show) (quote p1) (cat (list n "." lang)))) names))
 (define (keep-residuals! names lang rs) (-> ((seq sym) sym (seq Ran)) int) (begin (each (fn (p) (keep-out! (proof-path (%car p) lang ".p1") (%cdr p))) (zip names rs)) 0))
 (define (keep-out! path r) (-> (sym Ran) int) (begin (%sys-write path (if (ran? r) (out-of r) "()")) 0))
