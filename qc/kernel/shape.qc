@@ -58,7 +58,7 @@
        (let ((r (%load t 10))) (if (%null? r) (%store t 10 c) (kid-put r c))))))
 (shape-for (fn (s i) (if (%eq (%load s 2) i) s (shape-for (%load s 4) i))))
 (shape-root (fn (s) (if (%lt (%load s 2) 0) s (shape-root (%load s 4)))))
-(shape-replaced (fn (s k fl) (shape-replay (shape-root s) (shape-line s (quote ())) k fl)))
+(shape-replaced (fn (s k fl) (if (%lt (%load s 0) SH-WIDE) (shape-replay (shape-root s) (shape-line s (quote ())) k fl) (quote ()))))
 (shape-replay
  (fn (t ss k fl)
    (if (if (%null? ss) #t (%null? t)) t
