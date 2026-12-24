@@ -2,7 +2,6 @@ use std::cell::RefCell;
 
 use super::mem::{self, Fault, K_PAIR, Mem, W};
 use super::{items, show as text, write};
-use crate::clif::uses;
 
 thread_local! {
     static ARGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -81,7 +80,7 @@ pub fn value(m: &Mem, a: &[W]) -> Result<W, Fault> { Ok(heap_read(m, kept(slot(m
 pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
     use std::io::Write;
     let text = if m.is(a[1], mem::K_STR) { mem::str_bytes(a[1]) } else { &bytes(m, a[1]) };
-    let _ = uses::by_system((0..text.len()).step_by(8).map(|i| text.as_ptr() as usize + i), || if m.int(a[0]) == Some(2) { std::io::stderr().write_all(text) } else { std::io::stdout().write_all(text) });
+    let _ = if m.int(a[0]) == Some(2) { std::io::stderr().write_all(text) } else { std::io::stdout().write_all(text) };
     Ok(W::ZERO)
 }
 
@@ -126,7 +125,7 @@ pub fn call(m: &Mem, a: &[W]) -> Result<W, Fault> {
     m.mk_int(match n {
         -2 => unsafe { start(p as *const libc::c_char, q as *const *mut libc::c_char) },
         -1 | 4096.. if let Some(f) = FOREIGN.get() => unsafe { f(n, v) },
-        _ => match uses::by_system(v.map(|x| x as usize), || unsafe { libc::syscall(n as libc::c_long, p, q, r, s, t, u) }) { -1 => -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)), r => r },
+        _ => match unsafe { libc::syscall(n as libc::c_long, p, q, r, s, t, u) } { -1 => -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)), r => r },
     })
 }
 
