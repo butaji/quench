@@ -28,7 +28,7 @@
 (define (words-in cx i) (%load (%load cx WORDS) i))
 (define (objs-in cx i) (%load (%load cx OBJECTS) i))
 
-(define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t (%symbytes (quote (37))) 0))) (if (%lt i 0) x (%slice t 0 i)))))
+(define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t "%" 0))) (if (%lt i 0) x (%slice t 0 i)))))
 (define (stated-name x) (-> (sym) sym)
   (if (%eq (%car (sn-named x)) 7) (base-name x) (let ((e (%find x "%" (%add (%find x "%" 1) 1)))) (if (%lt e 0) x (%slice x 0 e)))))
 (define (fresh cx base) (fresh-as cx base (name-at cx FMARK)))

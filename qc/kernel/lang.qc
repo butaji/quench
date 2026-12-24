@@ -1,5 +1,5 @@
 (define NORMAL (quote normal)) (define BREAK (quote break)) (define CONT (quote continue)) (define RET (quote return))
-(define NL (%symbytes (quote (10)))) (define EMPTY (%symbytes (quote ())))
+(define NL "\n") (define EMPTY "")
 (define (tab-text) (%symbytes (quote (9))))
 
 (define (finite-num? a) (if (fnan? a) #f (if (finf? a) #f #t)))
