@@ -67,7 +67,7 @@
   (let ((up-to (as-size (known-depth callee sc))) (r0 (tail-start line sc)) (n (len args))
         (a (cx-arg args 0 sc)) (b (cx-arg args 1 sc)) (c (cx-arg args 2 sc)) (more (cx-list (drop args 3) sc cx-one)) (run (known-run kn sc)))
     (fn (env) (let* ((this (tail-this (caller-of env) r0)) (av (a env)) (bv (b env)) (cv (c env)) (vs (more env)))
-                (run (up env up-to) this n av bv cv vs)))))
+                (run (env-up env up-to) this n av bv cv vs)))))
 (define (reply-any callee args line sc) (-> (Expr (seq Expr) int Scope) Reply)
   (let ((r0 (tail-start line sc)) (f (cx callee sc)) (n (len args))
         (a (cx-arg args 0 sc)) (b (cx-arg args 1 sc)) (c (cx-arg args 2 sc)) (more (cx-list (drop args 3) sc cx-one)) (s (site-at line callee sc)))
