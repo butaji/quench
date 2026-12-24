@@ -5,7 +5,7 @@
   (if (proof-write! path t) path (die (%symcat "cannot write projection file " path))))
 (define (written name t) (projection-write (tmp name) t))
 (define (text-job img name data) (list (%symcat (dir-of (qx)) (quote quench)) img (written name data)))
-(define (ann-input ann) (paren (list (paren (list "ann" ann)))))
+(define (ann-input ann) (-> (sym) sym) (paren (list (paren (list "ann" ann "syntax")))))
 (define (specialized how ann givens) (paren (list how ann givens)))
 (define (spec-job maker name how ann givens)
   (app (text-job maker name (specialized how ann givens)) (list (projection-write (made-file name) ""))))
