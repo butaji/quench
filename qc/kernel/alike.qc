@@ -10,7 +10,7 @@
 (define (alike-row st d names)
   (let* ((ps (%car (%cdr d))) (body (%car (%cdr (%cdr d)))) (at (numbered (app ps (binders-in body (quote ())))))
          (ts (tokens st body names at (tokens-of st ps -1 names at (quote ())))))
-    (%cons d (%cons (leaves-in (quote K) ts) (%cons (leaves-in (quote R) ts) (hash-name (quote k) (if (owned-name? (%car d)) (%cons (name-stem (%car d)) ts) (key-tokens ts))))))))
+    (%cons d (%cons (leaves-in (quote K) ts) (%cons (leaves-in (quote R) ts) (hash-name (quote k) (if (owned-name? (%car d)) (%cons (name-stem (%car d)) (key-tokens ts)) (key-tokens ts))))))))
 (define (name-stem x) (%slice x 0 (%find x (quote %) 1)))
 (define (numbered xs) (let ((m (hm-new (%add 1 (len xs))))) (begin (fold (fn (x i) (begin (hm-put m x i) (%add i 1))) 0 xs) m)))
 (define (leaves-in tag ts) (fold (fn (t acc) (if (pair? t) (if (%eq? (%car t) tag) (%cons (%cdr t) acc) acc) acc)) (quote ()) ts))
