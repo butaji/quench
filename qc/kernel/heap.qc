@@ -29,11 +29,12 @@
    (let ((busy (gc-set S-IN-REFILL 1))
          (due (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (if (%eq (gc-st S-QUIET) 0) (gc-due) 0)))
          (left (if (%eq due 0) (gc-leave (gc-st S-CURSOR) (gc-st S-LIMIT)) 0))
-         (lo (gc-st S-HEAP-LO)) (ls (gc-st S-LINES))
-         (ok (gc-find n (%add ls (%shr (%sub (gc-st S-SCAN) lo) LINE-SHIFT)) lo ls (%add ls (%shr (%sub (gc-st S-FRONTIER) lo) LINE-SHIFT)))))
+         (ok (if (gc-room n) 1 (if (%eq (gc-st S-QUIET) 0) (let ((a (gc-set S-MINORS 0)) (c (gc-collect))) (gc-room n)) 0))))
      (if ok (let ((r (gc-set S-IN-REFILL 0))) (gc-ready due)) (gc-spent n)))))
+(gc-room (fn (n) (let ((lo (gc-st S-HEAP-LO)) (ls (gc-st S-LINES))) (gc-find n (%add ls (%shr (%sub (gc-st S-SCAN) lo) LINE-SHIFT)) lo ls (%add ls (%shr (%sub (gc-st S-FRONTIER) lo) LINE-SHIFT))))))
 ;; What a finalizer can see is exact: when a young collection finds dead objects that have one, everything is collected first.
-(gc-due (fn () (let ((all (%lt (gc-st S-MINORS) 1)) (c (gc-collect))) (if (if all 1 (%null? (gc-fins))) 1 (let ((a (gc-set S-MINORS 0)) (d (gc-collect))) 1)))))
+;; Only those it found itself count: the ones that already waited stay where they were, at the same address.
+(gc-due (fn () (let ((all (%lt (gc-st S-MINORS) 1)) (was (gc-st S-FIN-READY)) (c (gc-collect))) (if (if all 1 (%eq (gc-st S-FIN-READY) was)) 1 (let ((a (gc-set S-MINORS 0)) (d (gc-collect))) 1)))))
 (gc-ready (fn (due) (let ((p (if (%eq (gc-st S-PROBED) 1) (let ((x (gc-set S-PROBED 2))) (gc-run (gc-on-probe))) 0))) (if (if (%eq due 0) (%null? (gc-fins)) #f) 0 (gc-run (gc-hook))))))
 (gc-run (fn (h) (if (%ptr? h) (h) 0)))
 (gc-spent
@@ -339,4 +340,4 @@
 (HEAP-FIRST 67108864)
 (GROW-BYTES 65536)
 (heap-on-probe! (fn (f) (%poke (gc-at S-PROBE) f)))
-(heap-cap! (fn (bytes) (let ((lo (gc-st S-HEAP-LO))) (gc-set S-HEAP-HI (%add lo (if (%lt bytes HEAP-RESERVE) bytes HEAP-RESERVE))))))
+(heap-cap! (fn (bytes) (gc-set S-HEAP-HI (gc-smaller (gc-st S-HEAP-HI) (%add (gc-st S-HEAP-LO) bytes)))))

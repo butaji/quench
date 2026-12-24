@@ -466,8 +466,8 @@ struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W),
 
 // All segment state of this thread in one record, reached without a borrow: a QC call made while
 // it is in use may switch segments, so no access lives across apply1 or seg_switch.
-struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, marks: Vec<Mark>, room: Option<usize> }
-thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new(), room: None }) }; }
+struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, marks: Vec<Mark>, room: Option<usize>, tight: bool }
+thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new(), room: None, tight: false }) }; }
 #[allow(clippy::mut_from_ref)]
 fn segs() -> &'static mut Segs { SEGS.with(|s| unsafe { &mut *s.get() }) }
 
@@ -565,12 +565,18 @@ fn seg_sweep() {
 // A segment counts as allocated from its start until it ends by itself, so dropped ones bring the next collection nearer whether they were new or used again.
 fn seg_spent(change: impl FnOnce(u64, u64) -> u64) { mem().set_st(super::mem::S_SPENT, W::uint(change(mem().st(super::mem::S_SPENT).payload(), SEG_TOUCH))) }
 
-fn seg_new(f: u64) -> usize {
-    seg_spent(u64::saturating_add);
+// With no address space left for a stack, everything is collected once: the stacks of dead continuations are used again.
+fn seg_new(f: u64) -> Result<usize, Fault> {
     if segs().free.is_empty() { seg_sweep() }
-    let id = segs().free.pop().unwrap_or_else(|| {
+    let id = if let Some(id) = segs().free.pop() { id } else {
         let p = unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
         if p == libc::MAP_FAILED {
+            if !std::mem::replace(&mut segs().tight, true) {
+                mem().set_st(super::mem::S_MINORS, W::uint(0));
+                mem().set_st(super::mem::S_SPENT, mem().st(super::mem::S_BUDGET));
+                return Err(Fault::Refill(SEG_TOUCH));
+            }
+            segs().tight = false;
             let h = mem().st(super::mem::S_OVERFLOW);
             if mem().is(h, super::mem::K_CLO) { apply1(h.0, W::NIL.0); }
             die("cannot map a stack segment")
@@ -579,9 +585,11 @@ fn seg_new(f: u64) -> usize {
         let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: None, k: 0, gcs: 0, queued: false, marks: Vec::new() };
         segs().all.push(seg);
         segs().all.len() - 1
-    });
+    };
+    segs().tight = false;
+    seg_spent(u64::saturating_add);
     seg_init(id, f);
-    id
+    Ok(id)
 }
 
 // A frame below top that seg_switch enters by returning into seg_main.
@@ -679,15 +687,15 @@ fn seg_enter(id: usize, v: u64) -> u64 {
     }
 }
 
-pub fn seg_run(f: W) -> W { seg_bind(seg_ask(), f) }
+pub fn seg_run(f: W) -> Result<W, Fault> { seg_bind(seg_ask(), f) }
 
 pub fn seg_ask() -> W { W(unsafe { *(mem().st(super::mem::S_REGS_LO).payload() as *const u64) }) }
 
-pub fn seg_bind(v: W, f: W) -> W {
+pub fn seg_bind(v: W, f: W) -> Result<W, Fault> {
     seg_guard();
-    let id = seg_new(f.0);
+    let id = seg_new(f.0)?;
     unsafe { *(seg_with(id, |s| s.regs.0).payload() as *mut u64) = v.0 };
-    W(seg_enter(id, 0))
+    Ok(W(seg_enter(id, 0)))
 }
 
 // An exit gives g's value to the innermost mark of the running segment; with none it leaves the segment with it.
