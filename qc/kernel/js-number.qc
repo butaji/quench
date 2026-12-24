@@ -36,7 +36,7 @@
 (define (tallied t n) (-> (WordTally sym) int) (nm-get t n 0))
 (define (word-tally t acc) (-> (Tree WordTally) WordTally)
   (cond ((sym? t) (nm-put acc t (%add 1 (tallied acc t)))) ((not (pair? t)) acc) ((%eq? (%car t) (quote extent)) acc) (else (words-tally (if (sym? (%car t)) (%cdr t) t) acc))))
-(define (words-tally ts acc) (-> (Tree WordTally) WordTally) (if (pair? ts) (words-tally (%cdr ts) (word-tally (%car ts) acc)) acc))
+(define (words-tally ts acc) (-> (Tree WordTally) WordTally) (fold word-tally acc ts))
 (define (any-node? p e) (-> ((-> (Tree) truth) Tree) truth) (if (pair? e) (if (p e) #t (any-node-in? p e)) #f))
 (define (any-node-in? p es) (-> ((-> (Tree) truth) Tree) truth) (if (pair? es) (if (any-node? p (%car es)) #t (any-node-in? p (%cdr es))) #f))
 (define (callees-in t acc) (-> (Tree WordTally) WordTally)

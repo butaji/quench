@@ -258,7 +258,7 @@
             (case h ((Ident ExpSpec) (ts-used-name (%cdr e) seen)) ((str extent Import ExportFrom) seen) (else (ts-used-in (%cdr e) seen)))
             (ts-used-in e seen)))
       seen))
-(define (ts-used-in es seen) (-> (data NameSet) NameSet) (if (pair? es) (ts-used-in (%cdr es) (ts-used (%car es) seen)) seen))
+(define (ts-used-in es seen) (-> (data NameSet) NameSet) (fold ts-used seen es))
 (define (ts-used-name es seen) (-> (data NameSet) NameSet) (if (pair? es) (let ((s (%car es))) (if (%eq? (%kind s) (quote sym)) (nm-add seen s) seen)) seen))
 (define (ts-placed t top r) (-> (Token int (pair Stmt Token)) (pair Stmt Token))
   (if (if top 1 (typed? t)) r (match (%car r) ((TsDecl _ _ _ ty) (%cons (shape-of ty) (%cdr r))) ((TsSpace name made) (%cons (ts-space-node name made (NoNames (quote ()))) (%cdr r))) (else r))))

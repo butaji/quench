@@ -5,8 +5,6 @@
 (data (CodeSlots bare) (CodeWords (words (block (rest (or nil (pair int int)))))))
 (data (CodeTable bare) (CodeIn (words (block int CodeSlots))))
 (sig ucd-dec-list (-> (sym) (seq int)))
-(define (UCD-ROOT) "tests/ucd/unicodetools/data/ucd/17.0.0/")
-(define (UCD-MAX) 1114111)
 (define data-text (remember (fn (path) (let ((own (%sys-own path))) (if (%null? own) (%sys-read path) own)))))
 (define (data-read path)
   (let ((s (data-text path)))
