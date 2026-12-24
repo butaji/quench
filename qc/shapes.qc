@@ -415,7 +415,7 @@
  (takes vr-named snlook snst vrin snfacts sym rterm (-> (snfacts) rterm)) (gives vr-named rterm)
  (takes vr-lifted snlook snst sym vrpart snfacts rterms) (gives vr-lifted (or nil rterm))
  (takes vr-mixed-at snlook snst vrpart snfacts names rterms int) (gives vr-mixed-at int)
- (takes vr-replaced rterms int sym) (gives vr-replaced rterms)
+ (takes vr-in-order sym int int rterms rterms) (gives vr-in-order rterm)
  (takes vr-bit snlook sym rterm) (gives vr-bit int) (takes vr-entered snlook snst sym names names ints snfacts rterms rterms) (gives vr-entered rterm)
  (takes vr-told ints ints rterms) (gives vr-told ints) (takes vr-tests ints ints rterms) (gives vr-tests rterms) (takes vr-kept sym (seq rbind) rbinds rterm) (gives vr-kept (or nil rterm)) (takes vr-unmade sym (seq vrway) (seq rbind)) (gives vr-if rterm) (takes vr-under snfacts snway)
  (gives vr-under snfacts) (takes vr-call snlook snst sym names names helds sym snfacts rterms rterms) (takes vr-holds? snfacts names nameset (seq snfact) heldf)
