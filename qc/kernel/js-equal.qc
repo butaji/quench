@@ -11,7 +11,7 @@
 (define (no-num a b) #f)
 (define (num-same a b) (-> (JSValue JSValue) Truth) (arith tbl-id-eq is-floats no-num a b))
 (define (equal-by l r text any) (-> ((or Tree nil) Tree (-> (JSValue JSValue) Truth) (-> (JSValue JSValue) Truth)) (-> (JSValue JSValue) Truth))
-  (cond ((flat-text? r) (if (flat-text? l) (fn (a b) (%eq? a b)) (fn (a b) (text a b)))) ((flat-text? l) (fn (a b) (text b a))) (else (fn (a b) (any a b)))))
+  (cond ((flat-text? r) (if (flat-text? l) (fn (a b) (%eq? a b)) (fn (a b) (text a b)))) ((flat-text? l) (fn (a b) (text b a))) (else (fn (a b) (if (if (int? a) (int? b) #f) (%eq a b) (any a b))))))
 (define (equal-fn op l r) (-> (sym (or Tree nil) Tree) (-> (JSValue JSValue) JSValue))
   (let ((same (case op ((=== !==) (if (if (num-lit? l) #t (num-lit? r)) num-same (equal-by l r text-seq js-seq))) (else (equal-by l r text-loose js-loose)))))
     (case op ((=== ==) (fn (a b) (bool (same a b)))) (else (fn (a b) (not (same a b)))))))
