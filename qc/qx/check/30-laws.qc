@@ -46,7 +46,8 @@
     (if (ends? (quote .img) path) path
         (begin (say (list (quote "native image build failed: ") (text (bytes o)))) (%exit 1)))))
 (define (mix-image) (native-job (quote agree)))
-(define (prog-parts) (list (EVAL-ON-PROG) (list (list (quote prog) (FACT)))))
+(define (program-in prog) (list (list (quote prog) prog (quote syntax))))
+(define (prog-parts) (list (EVAL-ON-PROG) (program-in (FACT))))
 (define (on-image img name data) (let ((f (tmp name))) (begin (%sys-write f (%sys-show data)) (list (%symcat (dir-of (qx)) (quote quench)) img f))))
 (define (drop-images imgs) (run-jobs (list (%cons (quote rm) (%cons (quote -f) (app imgs (map (fn (i) (%symcat i (quote .map))) imgs)))))))
 (define (compiler-main term) (list (quote let) (list (list (quote svals) (IN))) (say-term term)))
