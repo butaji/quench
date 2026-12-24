@@ -109,7 +109,7 @@
         (begin (shared-asked! cx name code (len as)) (emit! cx (app (list (quote return_call) (sig-shared code (len as)) name) as))))))
 (define (fault-body cx code) (-> (PCx int) (-> ((seq (or int sym)) (or int sym) (or int sym) (or int sym)) (or int sym)))
   (fn (ps a b c)
-    (begin (if (%eq code (F-INDEX)) (if (pair? ps) (vl cx (list (quote call) (quote (system (i64) (i64))) (quote kq_unbox64) a)) 0) 0)
+    (begin (if (%eq code (F-INDEX)) (if (pair? ps) (int-of cx a) 0) 0)
            (emit! cx (list (quote call) (quote (system (i64 i64) ())) (quote kq_fault) (k! code) (if (%null? ps) (k! 0) a))) (k! 0))))
 (define (unbound cx a)
   (begin (emit! cx (list (quote call) (quote (system (i64 i64) ())) (quote kq_fault) (k! (F-UNBOUND)) (sym-index cx a)))
