@@ -78,7 +78,8 @@
                  (if (%lt 0 (%peek8 l)) (gc-slit (%add l 1) le full)
                      (if (%lt 0 (%peek8 (%add l 1))) (gc-slit (%add l 2) le full) l)))))
        le)))
-(gc-past (fn (w) (if (%lt 0xffffffffff w) 6 (if (%lt 0xffffffff w) 5 (if (%lt 0xffffff w) 4 (if (%lt 0xffff w) 3 (if (%lt 0xff w) 2 1)))))))
+;; The place after the last used one of six lines, by arithmetic: a branch on it is guessed wrong half of the time.
+(gc-past (fn (w) (%sub (%sub (%sub 1 (%shr (%sub 0xff w) 48)) (%add (%shr (%sub 0xffff w) 48) (%shr (%sub 0xffffff w) 48))) (%add (%shr (%sub 0xffffffff w) 48) (%shr (%sub 0xffffffffff w) 48)))))
 ;; Long gaps are walked 48 lines at once, their rest six lines at once.
 (gc-free-end
  (fn (l le)
@@ -273,14 +274,21 @@
 (gc-trace-far
  (fn (p last top base lo fr lines e)
    (if (%le p last)
-       (let ((came (%addr (%peek p))))
-         (gc-trace-far (%add p 8) last
-           (if (if (%lt came lo) 0 (%lt came fr))
-               (let ((a (gc-turn came)) (h (%word a)))
-                 (if (%eq (%shr h HDR-MARK-SHIFT) e) top (gc-mark-new a (if (%eq (%and h 255) K-WAIT) (gc-wake a h) h) top lo lines e)))
-               top)
-           base lo fr lines e))
-       (if (%lt base top) (let ((a (%word (%sub top 8)))) (gc-trace-far (%add a 8) (%add a (gc-size (%word a))) (%sub top 8) base lo fr lines e)) top))))
+       (let ((came (%addr (%peek p))) (next (%add p 8)))
+         (if (if (%lt came lo) 0 (%lt came fr))
+             (let ((a (gc-turn came)) (h (%word a)))
+               (if (%eq (%shr h HDR-MARK-SHIFT) e) (gc-trace-far next last top base lo fr lines e)
+                   (let ((k (%and h 255)) (n (%shl (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK) 3)) (off (%sub a lo)) (l (%shr off LINE-SHIFT)) (l1 (%shr (%add off n) LINE-SHIFT)))
+                     (if (%and (%le k K-SCANNED-MAX) (%lt (%sub l1 l) 2))
+                         (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%word (gc-at S-RING-NONE))))) (ls (%poke8 (%add lines l) e)) (le (%poke8 (%add lines l1) e)) (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%and (%add (%word lp) (%add n 8)) LIVE-MASK))) (t (%poke top a)))
+                           (gc-trace-far next last (%add top 8) base lo fr lines e))
+                         (let ((t (gc-mark-new a (if (%eq k K-WAIT) (gc-wake a h) h) top lo lines e)))
+                           (gc-trace-far next last t base lo fr lines e))))))
+             (gc-trace-far next last top base lo fr lines e)))
+       (if (%lt base top)
+           (let ((t (%sub top 8)) (a (%word t)))
+             (gc-trace-far (%add a 8) (%add a (gc-size (%word a))) t base lo fr lines e))
+           top))))
 (gc-trace-near
  (fn (p last top base lo fr lines e)
    (if (%le p last)
