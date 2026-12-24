@@ -11,6 +11,15 @@ const SYS = {}, N = { K, H, ids: Object.keys(text), text, nop, privateSymbols: 0
 N.sys = (name, ...a) => H.call(SYS[name] ??= K.constant('__NR_' + name), ...a);
 /** The address of the C function NAME of a loaded library, 0 for none; a call of it; and the address of a view's first byte. */
 const found = {}; N.at = (name) => found[name] ??= H.call(-1, name); N.c = (name, ...a) => H.call(N.at(name), ...a); N.addr = (view) => N.c('memcpy', view, view, 0);
+/** L.NAME(...args) calls the C function NAME of the system's libraries FILES, which the dynamic loader opens at the first use, before READY. Arguments go as in N.sys; a list is an array of words. A 32-bit result is an int. */
+N.library = (files, need, ready) => { let loaded; const { RTLD_NOW, RTLD_GLOBAL } = K.constants.os.dlopen, L = new Proxy({}, { get: (t, f) => t[f] ??= (...a) => {
+  if (!loaded) { for (const so of files) if (!N.c('dlopen', so, RTLD_NOW | RTLD_GLOBAL)) throw Object.assign(new Error(`Cannot load ${so}: ${need}`), { code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' }); loaded = true; ready?.(); }
+  if (a.length && a[0] === undefined) throw new TypeError('Illegal invocation');
+  const p = N.at(f); if (!p) throw new Error(`${files.at(-1)} has no ${f}`);
+  const r = H.call(p, ...a); return r > 0x7fffffff && r <= 0xffffffff ? r | 0 : r;
+} }); return L; };
+/** N bytes at the address P, and the C string there. */
+N.mem = (p, n) => { const b = new Uint8Array(n); if (n) N.c('memcpy', b, p, n); return b; }; N.cstr = (p) => p ? N.dec(N.mem(p, N.c('strlen', p))) : undefined;
 N.uv = K.uv;
 /** The constant NAME of the system's or a library's headers: `N.C.O_CLOEXEC`. */
 const C = N.C = new Proxy({}, { get(t, k) { const v = t[k] ??= K.constant(k); if (v === undefined) throw new Error('no header defines ' + String(k)); return v; } });

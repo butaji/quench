@@ -1,19 +1,7 @@
 // node:crypto over the system's OpenSSL 3 (libcrypto.so.3, libssl.so.3), which the dynamic loader opens at the first use: N.ssl calls its C functions by name.
 const build = (N) => {
-  const { H, K } = N, { C, at } = N;
-  const load = () => {
-    const { RTLD_NOW, RTLD_GLOBAL } = K.constants.os.dlopen;
-    for (const so of ['libcrypto.so.3', 'libssl.so.3']) if (!H.call(at('dlopen'), so, RTLD_NOW | RTLD_GLOBAL)) throw Object.assign(new Error(`Cannot load ${so}: node:crypto and node:tls need the system's OpenSSL 3`), { code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' });
-    load.done = true; process.versions.openssl = cstr(L.OpenSSL_version(C.OPENSSL_VERSION_STRING));
-  };
-  /** L.NAME(...args) calls the C function NAME. Arguments go as in N.sys; a list is an array of words. A 32-bit result is an int. */
-  const L = new Proxy({}, { get: (t, f) => t[f] ??= (...a) => {
-    if (!load.done) load();
-    if (a.length && a[0] === undefined) throw new TypeError('Illegal invocation');
-    const p = at(f); if (!p) throw new Error(`The system's OpenSSL has no ${f}`);
-    const r = H.call(p, ...a); return r > 0x7fffffff && r <= 0xffffffff ? r | 0 : r;
-  } });
-  const mem = (p, n) => { const b = new Uint8Array(n); if (n) L.memcpy(b, p, n); return b; }, cstr = (p) => p ? N.dec(mem(p, L.strlen(p))) : undefined;
+  const { K, C, at, mem, cstr } = N;
+  const L = N.library(['libcrypto.so.3', 'libssl.so.3'], "node:crypto and node:tls need the system's OpenSSL 3", () => { process.versions.openssl = cstr(L.OpenSSL_version(C.OPENSSL_VERSION_STRING)); });
   /** What F writes through its pointer argument. */
   const ref = (f) => { const p = new BigUint64Array(1); f(p); return Number(p[0]); };
   /** The error OpenSSL queued, as Node words it, or one that says TEXT. */
