@@ -458,7 +458,7 @@
         ((O) (leaf-kids fx (cadddr t) (if (%eq? (cadr t) (quote %cons)) 1 acc)))
         (else (leaf-kids fx (kids t) acc)))))
 (define (maker-ref? fx f) (if (%eq? (%car f) (quote V)) (let ((e (%load (%load fx INITN) (cadr f)))) (if (%eq? (%kind e) (quote list)) (if (%eq? (%car e) (quote L)) (maker? fx (cadr e)) 0) 0)) 0))
-(define (leaf-kids fx ts acc) (if (%null? ts) acc (leaf-kids fx (%cdr ts) (leaf-scan fx (%car ts) acc))))
+(define (leaf-kids fx ts acc) (fold (fn (t got) (leaf-scan fx t got)) acc ts))
 (define (body-for fx l g as)
   (if (equal? g (home-sig fx l as)) l
       (let ((hit (assoc-sig g (%load (%load fx COPIES) l))))
