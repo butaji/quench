@@ -93,7 +93,7 @@
 (define (type-of-if! st a b c env facts) (-> (State Expr Expr Expr Env Facts) Type)
   (let ((r (var! st (quote either)))) (begin (join-if! st a b c env facts r) r)))
 (define (join-if! st a b c env facts r) (-> (State Expr Expr Expr Env Facts Type) int)
-  (begin (type-of-expr! st a env facts)
+  (begin (type-of-expr! st a env facts) (asked! st a env facts)
          (each (fn (fs) (join-arm! st b env fs r)) (narrow! st a #t env facts 8))
          (each (fn (fs) (join-arm! st c env fs r)) (narrow! st a #f env facts 8))))
 (define (join-arm! st e env facts r) (-> (State Expr Env Facts Type) int)

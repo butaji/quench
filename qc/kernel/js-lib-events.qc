@@ -25,4 +25,4 @@
           (bi1 "removeAllListeners" 1 need-obj arg-any (fn (o name) (let ((ev (events-of o))) (heard-put! ev (if (%null? name) (quote ()) (keep (fn (h) (match h ((Heard n _ _) (not (%eq? n name))))) (%load ev 0))) o))))
           (bi1 "listenerCount" 1 need-obj arg-key (fn (o name) (len (heard-by o name))))
           (bi1 "listeners" 1 need-obj arg-key (fn (o name) (mkarray (map (fn (h) (match h ((Heard _ f _) f))) (heard-by o name)))))
-          (Builtin "emit" 1 (fn (this args nt) (event-emit (need-obj this) (arg-key args) (flat-all (rest-of args))))))))
+          (Builtin "emit" 1 (listed (fn (this args nt) (event-emit (need-obj this) (arg-key (first args)) (flat-all (rest-of args)))))))))

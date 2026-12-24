@@ -107,7 +107,7 @@
     (case op
       ((=) (let ((r (rhs! c (nm (kid i 2)) (kids-from i 3)))) (inst! c (%cons (def-val! c (nm (kid i 1))) (%cons CT-EQS r)))))
       ((at) (ct-set! (ct-back c) CT-LOC (list (%symbytes (%cons 64 (hex-codes (%add (name-ix! c (nm (kid a 0))) (%shl (let-ix! c (nm (kid a 1))) 16)) 8 (list 32)))))))
-      ((store istore8) (let* ((x (val! c (kid a 1))) (p (cell-text! c (kid a 2) (kid a 3)))) (inst! c (list op CT-SP (flags-text (kid a 0)) CT-SP x CT-CM p))))
+      ((store istore8 istore32) (let* ((x (val! c (kid a 1))) (p (cell-text! c (kid a 2) (kid a 3)))) (inst! c (list op CT-SP (flags-text (kid a 0)) CT-SP x CT-CM p))))
       ((return) (let ((xs (vals! c a))) (inst! c (if (pair? xs) (list op CT-SP (cat-all (between xs CT-CM))) (list op)))))
       ((return_call_indirect) (let* ((s (sig-ref! c (kid a 0))) (f (val! c (kid a 1))) (xs (vals! c (kids-from a 2)))) (inst! c (list op CT-SP s CT-CM f (args-text xs)))))
       ((return_call) (let* ((f (fn-ref! c (kid a 0) (nm (kid a 1)))) (xs (vals! c (kids-from a 2)))) (inst! c (list op CT-SP f (args-text xs)))))
