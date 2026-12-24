@@ -27,7 +27,7 @@
 (define (fin-drain!) (changes prog)
   (if (%load (prog) S-FIN-NOW) 0
       (let ((n (len (gc-fins))))
-        (if (%eq n 0) 0 (let ((m (more-take))) (begin (%store (prog) S-FIN-NOW #t) (fin-run! n) (%store (prog) S-FIN-NOW #f) (more-put m)))))))
+        (if (%eq n 0) 0 (begin (%store (prog) S-FIN-NOW #t) (fin-run! n) (%store (prog) S-FIN-NOW #f) 0)))))
 (define (fin-close-from i) (if (%lt 0 i) (fin-close-down i) 0))
 (define (fin-close-down i)
   (let ((o (raw-get (%load (prog) S-FIN-ORDER) i)))

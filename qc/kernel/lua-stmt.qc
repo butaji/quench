@@ -118,11 +118,10 @@
   (let ((site (%cons (pos-at line sc) NO-NAME)))
     (fn (env) (%cons site (caller-of env)))))
 (define (done-with r) (-> (Results) Done) NORMAL)
-(define (done-by sc) (-> (Scope) (-> (Results) Done)) (if (hooked? sc) (fn (r) (begin (more-take) NORMAL)) done-with))
 (define (cs-run e sc) (-> (Expr Scope) Act)
   (match e
-    ((Call f as line) (cx-call f (exprs-in as) (seen-line line sc) sc (done-by sc)))
-    ((Method o n as line) (cx-method o n (exprs-in as) (seen-line line sc) sc (done-by sc)))
+    ((Call f as line) (cx-call f (exprs-in as) (seen-line line sc) sc done-with))
+    ((Method o n as line) (cx-method o n (exprs-in as) (seen-line line sc) sc done-with))
     (else (let ((c (cx e sc))) (fn (env) (begin (c env) NORMAL))))))
 (define (cstmt s sc post)
   (match s
@@ -182,7 +181,7 @@
 (define (tbc-guard v body chain env) (-> (Value (-> () Done Answer) Around Frame) Done)
   (let* ((out (Pending (quote ()))) (r (guarded (fn () (begin (%store out 0 (settled (body))) (quote ()))))))
     (if (%eq? (%car r) OK)
-        (let ((m (more-take))) (begin (tbc-close v (quote ()) (chain env)) (more-put m) (%load out 0)))
+        (begin (tbc-close v (quote ()) (chain env)) (%load out 0))
         (let ((e (%cdr r))) (begin (tbc-close v (if (%eq? e CLOSE-SIG) (quote ()) (xp-unwrap e)) (%load (%seg-ask) R-THIS)) (lua-raise e))))))
 (define CLOSE-REC (%cons METAMETHOD (quote __close)))
 (define (close-chain this)

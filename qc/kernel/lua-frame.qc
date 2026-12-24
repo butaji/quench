@@ -29,7 +29,7 @@
   ((LevelStart = level))
   ((Border = border))
   ((Private = private))
-  ((KnownFn = knownfn) (name sym) (at int) (most int))
+  ((KnownFn = knownfn) (name sym) (at int) (most int) (one bool))
   ((Dots = dots))
   ((AllCells = cells) (on bool))
   ((InLoop = inloop))

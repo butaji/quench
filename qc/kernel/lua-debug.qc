@@ -390,7 +390,7 @@
 (define (call-ev this) (if (pair? this) (if (dbg-tail? (%car this)) HOOK-TAIL-EV HOOK-CALL-EV) HOOK-CALL-EV))
 (define (ret-event pos this r)
   (if (if (tailq? r) #t (not (hook-on? HOOK-RET))) 0
-      (let* ((v (ret-vals r this)) (m (%load (prog) S-MORE)) (vs (all-of v))) (begin (hook-event HOOK-RET HOOK-RET-EV pos this (ret-start) vs) (more-put m)))))
+      (hook-event HOOK-RET HOOK-RET-EV pos this (ret-start) (all-of (ret-vals r this)))))
 (define (tail-k line sc) (-> (int Scope) (-> (Value Callers (seq Value) Site) Results Answer))
   (if (hooked? sc) (let ((pos (pos-at line sc))) (fn (fv this args s) (c-call-traced fv this args s pos))) call-desc))
 (define (fixed-args xs k) (if (%lt k 1) (quote ()) (%cons (nth xs 0) (fixed-args (drop xs 1) (%sub k 1)))))
