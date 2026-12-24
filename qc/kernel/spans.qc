@@ -249,6 +249,7 @@
     (cond ((pair? c) (%cons (sn-sure (sn-true? (%car c))) s))
           ((not (pair? t)) (sn-truth (sn-walk st s env t)))
           ((%eq? (%car t) (quote if)) (sn-either st (sn-test st s env (cadr t)) (kn-after env (cadr t)) (caddr t) (cadddr t)))
+          ((%eq? (%car t) (quote let)) (let* ((r (sn-binds st s env (cadr t))) (e (%car r))) (if (%null? e) (%cons (%cons (quote ()) (quote ())) (%cdr r)) (sn-test st (%cdr r) (%car e) (caddr t)))))
           ((%eq? (%car t) (quote %eq?)) (sn-kinds st s env (cadr t) (caddr t) t))
           ((%eq? (%car t) (quote %null?)) (let ((a (kid (%cdr t) 0))) (if (if-term? a) (sn-test st s env (list (quote if) (cadr a) (list (quote %null?) (caddr a)) (list (quote %null?) (cadddr a)))) (sn-null st s env a))))
           ((%eq? (%car t) (quote %kindeq)) (sn-kinds st s env (list (quote %kind) (kid (%cdr t) 0)) (kid (%cdr t) 1) t))
