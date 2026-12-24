@@ -36,14 +36,14 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%fmul", |_, a| Ok(W::float(flt(a[0])? * flt(a[1])?))),
     ("%fdiv", |_, a| Ok(W::float(flt(a[0])? / flt(a[1])?))),
     ("%flt", |_, a| Ok(W::bool(flt(a[0])? < flt(a[1])?))),
+    ("%fle", |_, a| Ok(W::bool(flt(a[0])? <= flt(a[1])?))),
     ("%feq", |_, a| Ok(W::bool(flt(a[0])? == flt(a[1])?))),
     ("%i2f", |m, a| Ok(W::float(int(m, a[0])? as f64))),
     ("%f2i", |m, a| m.mk_int(flt(a[0])? as i64)),
     ("%alloc", |m, a| {
         let n = usize::try_from(int(m, a[0])?).map_err(|_| "negative block size")?;
         let b = m.alloc(K_BLOCK, n)?;
-        for i in 1..=n { mem::set(b, i, W::ZERO) }
-        Ok(b)
+        for i in 1..=n { mem::set(b, i, W::ZERO) } Ok(b)
     }),
     ("%copy", |m, a| {
         let k = if m.is(a[0], K_STR) { K_STR } else { mem::kind_of(block(m, a[0])?) };
@@ -99,6 +99,8 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%cons", |m, a| { let p = m.alloc(K_PAIR, 2)?; mem::set(p, mem::PAIR_CAR, a[0]); mem::set(p, mem::PAIR_CDR, a[1]); Ok(p) }),
     ("%null?", |_, a| Ok(W::bool(a[0] == W::NIL))),
     ("%exit", |m, a| { let _ = std::io::stdout().flush(); std::process::exit(int(m, a[0])? as i32) }),
+    ("%sys-own", |m, a| { use super::image::{Span, entry}; let Some((d, _)) = entry(Span::whole("/proc/self/exe")?, |w| w == b"data")? else { return Ok(W::NIL) };
+        let name = super::sys::arg(a, 0); entry(d, |w| w == name.as_bytes())?.map_or(Ok(W::NIL), |(f, _)| m.alloc_str(&f.read(0, f.len as usize).map_err(|e| e.to_string())?)) }),
     ("%sys-read", |m, a| std::fs::read(super::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_str(&b))),
     ("%sys-write", |m, a| std::fs::write(super::sys::arg(a, 0), super::sys::bytes(m, a[1])).map_or_else(|e| m.alloc_str(e.to_string().as_bytes()), |()| Ok(W::ZERO))),
     ("%sys-list", super::sys::list_dir),
@@ -138,9 +140,15 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%ptr?", |_, a| Ok(W::bool(a[0].is_ptr()))),
     ("%addr", |_, a| Ok(W::uint(a[0].payload()))),
     ("%state", |m, _| Ok(W::uint(m.state_addr()))),
-    ("%madvise", |m, a| {
-        let n = int(m, a[1])?; // a length below zero fills the pages in one call: MADV_POPULATE_WRITE
-        unsafe { libc::madvise(addr(m, a[0])? as *mut libc::c_void, n.unsigned_abs() as usize, if n < 0 { 23 } else { libc::MADV_DONTNEED }) };
+    ("%madvise", |_, a| { // the pages from A, N bytes of them, are given back, made large or filled, as Linux names it
+        unsafe { libc::madvise(a[0].payload() as *mut libc::c_void, a[1].payload() as usize, a[2].payload() as i32) };
+        Ok(W::ZERO)
+    }),
+    ("%written", |m, a| { // of the N pages from A: 1 in the word at TO + 8i when page i no longer is the image's own, by Linux's page map, and for every page without one
+        let (at, n, to) = (addr(m, a[0])?, addr(m, a[1])?, addr(m, a[2])? as *mut u8);
+        let map = unsafe { std::slice::from_raw_parts_mut(to, n as usize * 8) };
+        let read = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } == 4096 && std::fs::File::open("/proc/self/pagemap").is_ok_and(|f| std::os::unix::fs::FileExt::read_exact_at(&f, map, at / 512).is_ok());
+        map.chunks_exact_mut(8).for_each(|w| { let own = read && (w[7] & 0x20 != 0 || w[7] & 0xc0 == 0); w.copy_from_slice(&u64::from(!own).to_le_bytes()) });
         Ok(W::ZERO)
     }),
 ];
