@@ -13,7 +13,7 @@
  (type snasks (or nil (block int (seq (pair sym names))) (pair snasks snasks))) (type snwaits (or nil (block int (seq (pair sym int))) (pair snwaits snwaits))) (type snst (pair snfacts (pair snfacts (pair sndefs (pair snasks (pair sym (pair names (pair names snwaits))))))))
  (type snmore (seq (pair sym snfact))) (type snway (or nil (pair int snmore))) (type snways (pair snway snway)) (type snlook (-> (rterm) (or nil (pair any nil)))) (type snrun (pair snfact snst))
  (type sntest (pair snways snst)) (takes sn-walk snlook snst snfacts rterm) (gives sn-walk snrun) (takes sn-form snlook snst snfacts rnode) (gives sn-form snrun)
- (takes sn-alike? snfacts snfacts) (takes sn-binds snlook snst snfacts rbinds) (gives sn-binds (pair (or nil (pair snfacts nil)) snst)) (takes sn-values snlook snst snfacts rbinds)
+ (takes sn-alike? snfacts snfacts rterm) (takes sn-unread? (seq (pair sym snfact)) (seq (pair sym snfact)) rterm) (takes sn-own-name? sym) (takes sn-binds snlook snst snfacts rbinds) (gives sn-binds (pair (or nil (pair snfacts nil)) snst)) (takes sn-values snlook snst snfacts rbinds)
  (gives sn-values (pair (or nil (pair snfacts nil)) snst)) (takes sn-if snlook sntest snfacts rterm rterm) (gives sn-if snrun) (takes sn-branch snlook snst snfacts snway rterm) (gives sn-branch snrun)
  (takes sn-test snlook snst snfacts rterm) (gives sn-test sntest) (takes sn-either snlook sntest snfacts rterm rterm) (gives sn-either sntest) (takes sn-tried snlook snst snfacts snway rterm)
  (gives sn-tried sntest) (takes sn-kinds snlook snst snfacts rterm rterm rterm) (gives sn-kinds sntest) (takes sn-kinds-of snrun rterm) (gives sn-kinds-of sntest)
