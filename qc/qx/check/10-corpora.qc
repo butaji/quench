@@ -46,6 +46,7 @@
     ((qx) (app (READS (quote quench)) (quote (qc/qx/main.qc qc/qx/basics.qc qc/qx/prof-cmd.qc qc/qx/prof.qc qc/qx/check/prof/))))
     ((qx-cache) (app (CORE) (quote (qc/qx/main.qc qc/qx/basics.qc qc/qx/check/38-cache.qc))))
     ((rust) (quote (src/)))
+    ((p1-results) (quote (qc/ src/ bench/awfy/ bench/are-we-fast-yet)))
     ((copies) (quote (qc/ src/)))
     ((push-red) (quote (push.sh tests/push-red.sh)))
     ((hot) (app (program-reads (quote (x.lua x.js prelude mix printer))) (quote (qc/kernel/hot.qc qc/qx/link.qc qc/qx/check/hot/ qc/qx/check/facts/ qc/qx/asked.qc qc/qx/warmed.qc src/))))
