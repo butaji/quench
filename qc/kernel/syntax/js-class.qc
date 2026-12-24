@@ -69,7 +69,7 @@
         (cls-field cx u static async gen acc auto (%car r) count))))
 (define (cls-key cx t) (-> (int Token) (pair (pair Expr int) Token))
   (if (tk? t (quote [))
-      (let ((r (assign-expr (inside cx) (nx t))))
+      (let ((r (assign-expr (within cx) (nx t))))
         (%cons (%cons (%car r) 1) (want (%cdr r) (quote ]))))
       (prop-key cx t)))
 (define (cls-modifier? t w)
