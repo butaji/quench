@@ -109,7 +109,7 @@
  (takes op-name arg) (takes call-head arg) (takes int-const? arg) (takes op-on? _ _ arg) (takes call-of? _ arg) (takes write-target lterm _) (takes reads-var? arg _) (takes lam-bound lamnode)
  (gives lam-bound ints) (takes walked-args callnode _ _) (gives walked-args (seq arg)) (takes spec-drained sxb annp division int) (gives spec-drained (pair hdefs rterm))
  (gives spec-apart rterm) (takes spec-apart annp division) (takes code-apart sxb hdefs rterm) (gives code-apart rterm) (takes ap-consts sxb rterm nbseen) (gives ap-consts nbseen)
- (takes ap-named namesyms sym names int) (gives ap-named namesyms) (takes finish-apart (pair (lits let) (pair allfns (pair rterm nil)))) (gives finish-apart rterm) (takes ap-taken sxb allfns int)
+ (takes ap-named namesyms sym names int) (gives ap-named namesyms) (takes finish-apart (pair (lits let) (pair allfns (pair rterm nil)))) (gives finish-apart rterm) (takes ap-taken sxb allfns int hdefs)
  (takes ap-number sxb int) (gives ap-number sym) (takes ap-sort sxb names _) (gives ap-sort names) (takes ap-out sxb rterm) (gives ap-out rterm) (takes let-over rbinds rterm) (gives let-over rterm)
  (takes ap-binds rterm) (gives ap-binds rbinds) (gives ap-taken hdefs) (takes ap-in sxb rterm) (gives ap-in rterm) (takes spec-rounds sxb annp division int)
  (takes init-env sxb inputs division) (type ratoms (seq ratom)) (type memomap (or nil (block int (seq (pair int (pair any (pair sym valcells))))) (pair memomap memomap)))
