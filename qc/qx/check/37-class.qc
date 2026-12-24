@@ -23,6 +23,7 @@
         (CkAloneWrong (quote unfilled-stage.qc) "repeated staged stores left a word uninitialized")
         (CkAloneWrong (quote unfilled-slot.qc) "an indexed write to another slot left the head uninitialized")
         (CkAlone (quote raises-part.qc))
+        (CkAloneWrong (quote raises-sibling.qc) "a shared helper gave an unrelated caller permission to raise a parser result")
         (CkAloneWrong (quote raises-wrong.qc) "a function raised what its signature does not say")
         (CkAloneWrong (quote forgotten-field.qc) "a maker left a declared field out")
         (CkAloneWrong (quote filled-short.qc) "a maker returned a block of one unfilled word as if it were empty")
