@@ -92,7 +92,7 @@
  (fn (n a)
    (let ((end (gc-up (%add a n) GROW-BYTES)))
      (if (%lt (gc-st S-HEAP-HI) end) 0
-         (let ((t (%madvise (%sub end GROW-BYTES) (%sub 0 GROW-BYTES))) (f (gc-set S-FRONTIER end)) (p (if (%lt (%add (gc-st S-HEAP-LO) HEAP-FIRST) end) (if (%eq (gc-st S-PROBED) 0) (gc-set S-PROBED 1) 0) 0))) (gc-take a end))))))
+         (let ((t (%madvise (%sub end GROW-BYTES) GROW-BYTES ADVISE-FILL)) (f (gc-set S-FRONTIER end)) (p (if (%lt (%add (gc-st S-HEAP-LO) HEAP-FIRST) end) (if (%eq (gc-st S-PROBED) 0) (gc-set S-PROBED 1) 0) 0))) (gc-take a end))))))
 (gc-take
  (fn (a end)
    (let ((c (gc-set-at S-CURSOR a)) (l (gc-set-at S-LIMIT end)) (s (gc-set S-SCAN end)))
@@ -104,7 +104,7 @@
          (e0 (%add (gc-st S-EPOCH) 1))
          (e (if all (if (%lt EPOCH-MAX e0) 1 e0) (gc-st S-EPOCH)))
          (cl (if all (gc-zero lines (gc-line fr)) (gc-big-free log logged)))
-         (z (if all (let ((h (%madvise fr 0))) (gc-set S-LIVE 0)) 0))
+         (z (if all (let ((h (%madvise fr (%sub (gc-st S-HEAP-HI) fr) ADVISE-LARGE))) (gc-set S-LIVE 0)) 0))
          (se (gc-set S-EPOCH e))
          (wz (%poke (gc-weak-cnt) 0))
          (ms (if all log logged))
@@ -237,7 +237,7 @@
              (if (%lt 0 keep) (gc-release next fr after (%sub keep BLOCK-BYTES) next) (gc-release next fr after keep from))
              (let ((g (gc-give from b))) (gc-release next fr after keep next))))
        (let ((g (gc-give from fr))) (gc-set S-FRONTIER from)))))
-(gc-give (fn (from to) (if (%lt from to) (%madvise from (%sub to from)) 0)))
+(gc-give (fn (from to) (if (%lt from to) (%madvise from (%sub to from) ADVISE-GIVE) 0)))
 (gc-empty?
  (fn (l end)
    (if (%lt l end)

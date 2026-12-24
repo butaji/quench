@@ -140,10 +140,8 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%ptr?", |_, a| Ok(W::bool(a[0].is_ptr()))),
     ("%addr", |_, a| Ok(W::uint(a[0].payload()))),
     ("%state", |m, _| Ok(W::uint(m.state_addr()))),
-    ("%madvise", |m, a| {
-        let (at, n) = (addr(m, a[0])?, int(m, a[1])?); // a length below zero fills the pages in one call: MADV_POPULATE_WRITE; zero makes the heap from there on of large pages: MADV_HUGEPAGE
-        let (n, how) = match n { 0 => (m.st(mem::S_HEAP_HI).payload() - at, 14), _ => (n.unsigned_abs(), if n < 0 { 23 } else { libc::MADV_DONTNEED }) };
-        unsafe { libc::madvise(at as *mut libc::c_void, n as usize, how) };
+    ("%madvise", |_, a| { // the pages from A, N bytes of them, are given back, made large or filled, as Linux names it
+        unsafe { libc::madvise(a[0].payload() as *mut libc::c_void, a[1].payload() as usize, a[2].payload() as i32) };
         Ok(W::ZERO)
     }),
     ("%written", |m, a| { // of the N pages from A: 1 in the word at TO + 8i when page i no longer is the image's own, by Linux's page map, and for every page without one
