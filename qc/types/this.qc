@@ -30,6 +30,7 @@
      (let ((in (more-vars env (hidden-binds own up))) (above (SObj (runs-above env c (mems-held (fn (h) (%eq h (METHOD))) up)) (quote ()))))
        (begin
          (open-mems env self)
+         (setter-fits env c in)
          (once-each env (own-names (class-type env c)) (quote ()))
          (each (fn (m) (own-fits env m up)) (mems-in own))
          (each (fn (t) (begin (st-must env self (st-ty env t)) 0)) says)

@@ -35,7 +35,7 @@
     (match a
       ((DefaultTarget x v) (st-fill env x (uni (list (without g t (quote (undefined))) (st-of env v (quote ()))))))
       ((ArrTarget items others)
-       (let* ((ts (match (st-open g t) ((STup ts _) ts) (else (quote ())))) (each-is (if (%null? ts) (uni (list ST-UNDEF (st-items env t))) ST-UNDEF)))
+       (let* ((ts (tuple-items g t)) (each-is (if (%null? ts) (uni (list ST-UNDEF (st-items env t))) ST-UNDEF)))
          (begin (fill-items env items ts each-is)
                 (if (%null? others) 0 (st-fill env others (SRef (quote Array) (list (if (%null? ts) (st-items env t) (uni (drop ts (len items)))))))))))
       ((ObjTarget props others)

@@ -35,7 +35,7 @@
   (if (%null? name) 0
       (case (word-text name) ((yield let static implements interface package private protected public) 1) (else 0))))
 (define (decorators cx t) (-> (int Token) Token)
-  (if (tk? t (quote @)) (decorators cx (decorator cx (nx t))) t))
+  (if (tk? t (quote @)) (if (typed? t) (fail "decorators do not run yet, so they are not checked") (decorators cx (decorator cx (nx t)))) t))
 (define (decorator cx t) (-> (int Token) Token)
   (if (tk? t LP) (%cdr (paren-expr cx t))
       (let ((u (decorator-dots (%cdr (binding-name cx t)))))

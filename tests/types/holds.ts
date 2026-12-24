@@ -163,4 +163,23 @@ class Dog extends Animal { sound(): string { return "woof"; } protected legs(): 
 const pet: Animal = new Dog();
 sure(hue(Hue.Blue) === "b" && Hue.Blue === 6 && Hue.Bit === 8 && pickOne(1) === 2 && pickOne("a", "b") === "ab" && size === 3, "enums and overloads");
 sure(part.b === undefined && flags.x && three + four === 7 && text === "s" && pet.said() === "woof4", "types made of types, abstract classes");
+class Temp {
+  private c = 0;
+  static #n = 1;
+  get f(): number { return this.c * 2; }
+  set f(v: number) { this.c = v / 2; }
+  static get n(): number { return Temp.#n; }
+  static set n(v: number) { Temp.#n = v; }
+}
+const temp = new Temp();
+temp.f = 10;
+temp.f += 2;
+Temp.n = 4;
+type OneOrTwo = [number, string?];
+const lone: OneOrTwo = [1];
+const both: OneOrTwo = [1, "x"];
+const [loneNumber, loneText] = lone;
+const second = (x: OneOrTwo): string => x[1] ?? "none";
+sure(temp.f === 12 && Temp.n === 4, "setters");
+sure(loneNumber === 1 && loneText === undefined && second(lone) + second(both) === "nonex", "optional items of a tuple");
 later().then(() => { return pile.size(); }).then((n) => { sure(n === 2, "async methods"); console.log("holds"); });

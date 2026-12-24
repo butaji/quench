@@ -314,3 +314,14 @@ abstract class Ax15 { abstract m(): number; } console.log(new Ax15()); // refuse
 abstract class Ax16 { abstract m(): number; } class Bx16 extends Ax16 { } console.log(new Bx16()); // refused
 abstract class Ax17 { abstract m(): number; } class Bx17 extends Ax17 { m(): string { return ""; } } console.log(new Bx17()); // refused
 abstract class Ax18 { abstract m(): number; } class Bx18 extends Ax18 { m(): number { return super.m(); } } console.log(new Bx18()); // refused
+class Set1 { set f(v: number) { console.log(v); } } console.log(new Set1()); // refused
+class Set2 { get f(): number { return 1; } set f(v: string) { console.log(v); } } console.log(new Set2()); // refused
+class Set3 { get f(): number { return 1; } set f(v: number) { console.log(v); } } new Set3().f = "x"; // refused
+class Set4 { get f(): number { return 1; } } class Got4 { get f(): number { return 1; } set f(v: number) { console.log(v); } } const b_s4: Got4 = new Set4(); console.log(b_s4); // refused
+class Set5 { get f(): number { return 1; } set f(v: number) { console.log(v); } } const o_s5 = { ...new Set5() }; console.log(o_s5); // refused
+class Set6 { get f(): number { return 1; } set f(v: number) { console.log(v); } } const o_s6: { f: number | string } = new Set6(); console.log(o_s6); // refused
+const p_s7: [number, string?] = [1, 2]; console.log(p_s7); // refused
+const p_s8: [number, string?] = [1]; const s_s8: string = p_s8[1]; console.log(s_s8); // refused
+const p_s9: [number, string?] = [1]; const [, s_s9] = p_s9; const u_s9: string = s_s9; console.log(u_s9); // refused
+const p_s10: [number, string?] = [1]; console.log(p_s10[2]); // refused
+const p_s11: [number, string] = [1, "x"]; const q_s11: [number] = p_s11; console.log(q_s11); // refused

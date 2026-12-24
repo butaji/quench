@@ -9,7 +9,7 @@
     ((TName n args) (st-name env n (map (fn (a) (st-ty env a)) args)))
     ((TLit e) (st-of env e (quote ())))
     ((TArr of) (SRef (quote Array) (list (st-ty env of))))
-    ((TTuple items) (STup (map (fn (i) (match i ((TItem _ x opt many) (if (%eq (+ opt many) 0) (st-ty-or env x) (st-refuse env "optional and rest items of a tuple are not checked yet"))))) items) 0))
+    ((TTuple items) (uni (tuple-ways env items (quote ()))))
     ((TUnion ts) (uni (map (fn (t) (st-ty env t)) ts)))
     ((TInter ts) (st-joined env (map (fn (t) (st-ty env t)) ts)))
     ((TFn tps ps ret new) (if (%eq new 1) (st-refuse env "constructor types are not checked yet") (fn-stated env tps ps ret)))
@@ -60,7 +60,7 @@
                (case kind
                  ((prop) (nm-put t n (SMem n x opt ro)))
                  ((method call new) (nm-put t n (SMem n (if (%null? old) x (SOver (app (ways-of (mem-type old)) (list x)))) opt (METHOD))))
-                 ((get) (nm-put t n (SMem n (match x ((SFun _ _ ret _) ret) (else x)) opt (GETTER))))
+                 ((get) (nm-put t n (SMem n (match x ((SFun _ _ ret _) ret) (else x)) opt (if (%eq ro 1) (ACCESSOR) (GETTER)))))
                  (else (st-refuse env "setters are not checked yet: use a method")))))))
         (quote ()) ms))
 (define (index-stated env ms) (-> (SEnv (seq TMem)) (or nil SIdx))
