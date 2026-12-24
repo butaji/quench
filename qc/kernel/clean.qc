@@ -7,7 +7,12 @@
     (let* ((t (typed-again st (once-named st (clean st (whole-term d) 8)) 32))
            (b (sunk-conses (at-once st (watched st t (trim-units (direct-units t)))))))
       (let ((r (watched st b (loop-slots st (loops-seen b) b 1)))) (short-names (with-consts st (watched st r (shared-fields st r))))))))
-;; Only the first strict operand is guaranteed to run before any effect or branch.
+;; Bound names and literals need no evaluation. Stop at the first computation:
+;; no selector can cross an effect, a possible fault or a branch.
+(define (first-field args) (-> (rterms) (or nil (pair (lits %car %cdr) (pair sym nil))))
+  (cond ((%null? args) (quote ()))
+        ((atom? (%car args)) (first-field (%cdr args)))
+        (else (leading-field (%car args)))))
 ;; A pair is immutable, but crossing a binder can change what the name denotes.
 (define (leading-field t) (-> (rterm) (or nil (pair (lits %car %cdr) (pair sym nil))))
   (if (pair? t)
@@ -17,8 +22,9 @@
            (if (sym? x)
                (if (%eq? (%car t) (quote %car)) (list (quote %car) x) (list (quote %cdr) x))
                (leading-field x))))
-        ((%kind %null? %eq? %cons if) (leading-field (cadr t)))
-        (else (quote ())))
+        ((if) (leading-field (cadr t)))
+        ((let fn quote shift reset) (quote ()))
+        (else (if (sym? (%car t)) (first-field (%cdr t)) (leading-field (%car t)))))
       (quote ())))
 (define (field-scope? t x y) (-> (rnode sym sym) truth)
   (case (%car t)

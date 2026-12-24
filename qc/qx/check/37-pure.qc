@@ -392,6 +392,13 @@
                      (let ((v%1 (%car p))) (%cons v%1 v%1)))
             (share-path "(let () (%cons (%cdr (%cdr p)) (%cdr (%cdr p))))"
                      (let ((v%1 (%cdr p))) (let ((v%2 (%cdr v%1))) (%cons v%2 v%2))))
+            (share-callee "(let () ((%car p) (%car p)))" (let ((v%1 (%car p))) (v%1 v%1)))
+            (share-after-name "(let () (f p (%car p) (%car p)))" (let ((v%1 (%car p))) (f p v%1 v%1)))
+            (share-after-constant "(let () (f (quote left) (%cdr p) (%cdr p)))"
+                     (let ((v%1 (%cdr p))) (f (quote left) v%1 v%1)))
+            (keep-load-first "(let () (f (%load p i) (%cdr p) (%cdr p)))" (f (%load p i) (%cdr p) (%cdr p)))
+            (keep-call-first "(let () (f (g x) (%car p) (%car p)))" (f (g x) (%car p) (%car p)))
+            (keep-branch-first "(let () (if x (%car p) (%cdr p)))" (if x (%car p) (%cdr p)))
             (share-test "(let () (if (%null? (%cdr p)) 0 (%car (%cdr p))))"
                      (let ((v%1 (%cdr p))) (if (%null? v%1) 0 (%car v%1))))
             (share-branch "(let () (if x (%cons (%car p) (%car p)) 0))"
