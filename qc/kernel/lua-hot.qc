@@ -47,7 +47,7 @@
       (let* ((heat (%car hot)) (body (written-in (sites-now) text sc)))
         (noted-as heat (made-late (called heat NO-ROUTINE (fn-asked heat body)) (fn () (begin (sites-into (written-sites body)) (make)))) body))))
 (define (written-in sites text sc) (-> (Sites (pair sym (pair int int)) Scope) Written) (changes sites)
-  (let ((body (Written text (sites-new sites) sc))) (begin (%store sites 1 (%cons body (%load sites 1))) body)))
+  (let ((body (Written text (sites-new (quote ()) sites) sc))) (begin (%store sites 1 (%cons body (%load sites 1))) body)))
 (define (fn-asked heat body) (-> (Heat Written) Asked)
   (match body
     ((Written text sites sc)

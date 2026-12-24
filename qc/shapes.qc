@@ -434,7 +434,7 @@
     (gives us-cold uspair) (takes us-go _ usloop rterm usrest rbinds) (gives us-go uspair) (takes us-call _ usloop rterms rterms rbinds) (gives us-call uspair) (takes us-with usloop sym)
     (gives us-with usloop) (takes us-let _ usloop sym rterm rterm usrest rbinds) (gives us-let uspair) (takes us-named _ usrest rterm) (gives us-named rterm)
     (takes us-worded _ usrest sym rterms rterms) (gives us-worded rterm) (takes us-if _ usloop rterm rterm rterm usrest rbinds) (gives us-if uspair)
-    (takes us-both _ usloop rterm rterm rterm usrest rbinds _ _) (gives us-both uspair) (takes us-leaf _ usloop rterm usrest rbinds) (gives us-leaf uspair) (takes us-open? ownnames rterm)
+    (takes us-both _ usloop rterm rterm rterm usrest rbinds _ _) (gives us-both uspair) (takes us-leaf _ usloop rterm usrest rbinds _) (gives us-leaf uspair) (takes us-open? ownnames rterm)
     (takes usual _ sym rlam) (gives usual (pair rlam rbinds)) (takes versions _ snlook snst rterm) (gives vr-usual vruse) (takes vr-ends rterm (seq rterms)) (gives vr-ends (seq rterms))
     (takes vr-read rterms rterms) (gives vr-read helds) (takes vr-known rterms) (takes vr-decoded int) (gives vr-decoded snfact) (takes vr-coded snfacts nameset nameset)
     (gives vr-coded (-> (rterm) int)) (takes vr-same names rterms) (gives vr-same nameset) (takes vr-lost names rterms) (gives vr-lost nameset) (takes vr-start snst names helds names)
