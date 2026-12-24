@@ -421,7 +421,7 @@
   (case name
     ((mix) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (FILES (quote mix))) (quote (mix))))) (quote (fn (x) (mix x (quote ()))))))
     ((agree) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (FILES (quote agree))) (quote (mix-call))))) (quote (fn (x) (mix x)))))
-    ((printer) (list (quote let) (app (layout-fns) (list (list (quote unit-compiler) (UNIT-MAKER)))) (ex-raw (in-roots (FILES (quote printer))) (quote ((fn (x) (lower x 8 8 (%symbytes (quote ())))))))))
+    ((printer) (list (quote let) (app (layout-fns) (list (list (quote unit-compiler) (UNIT-MAKER)))) (ex-raw (in-roots (FILES (quote printer))) (quote ((fn (x) (lower x 8 8 "")))))))
     ((slow) (ex-raw (in-roots (FILES (quote rules))) (quote (slow-check))))
     ((surface) (form-of "qc/kernel/surface.qc"))
     ((checker) (checker-tool))
