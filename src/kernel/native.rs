@@ -573,8 +573,9 @@ fn seg_new(f: u64) -> usize {
     seg_spent(u64::saturating_add);
     if segs().free.is_empty() { seg_sweep() }
     let id = segs().free.pop().unwrap_or_else(|| {
+        let id = segs().all.len();
         // Linux gives a process 65,530 mappings and a segment takes 4: past 16,000 segments the rest are for malloc and for the error itself.
-        let p = if segs().all.len() >= 16_000 { libc::MAP_FAILED } else { unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) } };
+        let p = if id >= 16_000 { libc::MAP_FAILED } else { unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) } };
         if p == libc::MAP_FAILED {
             let h = mem().st(super::mem::S_OVERFLOW);
             if mem().is(h, super::mem::K_CLO) { apply1(h.0, W::NIL.0); }
@@ -583,7 +584,7 @@ fn seg_new(f: u64) -> usize {
         unsafe { libc::mprotect(p, SEG_PAGE, libc::PROT_NONE); libc::mprotect(p.cast::<u8>().add(SEG_PAGE + SEG_REGS).cast(), SEG_PAGE, libc::PROT_NONE) };
         let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: None, k: 0, gcs: 0, queued: false, marks: Vec::new() };
         segs().all.push(seg);
-        segs().all.len() - 1
+        id
     });
     seg_init(id, f);
     id
