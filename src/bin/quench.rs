@@ -12,7 +12,7 @@ fn end(said: Result<String, String>) -> Result<String, String> {
 }
 
 fn run(args: Vec<String>) -> Result<String, String> {
-    let exe = if cfg!(target_os = "linux") { "/proc/self/exe".into() } else { std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned() }; // the system's own link: a start costs the same wherever the binary lies
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
     let node = args.first().is_some_and(|me| me.ends_with("node"));
     let rest = match args.get(1..).unwrap_or_default() { [m, rest @ ..] if m == "--no-jit" => rest, all => all };
     let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.first().or(args.first().filter(|_| node)) };

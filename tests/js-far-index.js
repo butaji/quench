@@ -11,3 +11,4 @@ if (r[0] === 3 && r[2000000] === 2 && r[1999999] === undefined && r.length === 2
 let s = new Array(5000000); s[4999999] = "e"; s[3] = "t";
 if (s[4999999] === "e" && s[3] === "t" && s[4] === undefined && s.length === 5000000) ok++;
 console.log(ok === 5 ? "js far index ok" : "js far index: " + ok + " of 5");
+if (ok !== 5) throw new Error("a far index was lost");
