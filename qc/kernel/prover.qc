@@ -169,3 +169,7 @@
 (define (told-feq a b) (-> (FactSet FactSet) (seq FactSet))
   (let* ((x (facts-doubles a)) (y (facts-doubles b)) (low (float-more (low-of x) (low-of y))) (high (float-less (high-of x) (high-of y))) (whole (%and M-PART (%and (marks-of x) (marks-of y)))))
     (list2 (facts-floats (doubles-made low high (%or whole (%and M-MINUS (marks-of x))))) (facts-floats (doubles-made low high (%or whole (%and M-MINUS (marks-of y))))))))
+(define (fact-ends? ends held) (-> (Effect Effect) truth) (any? (fn (w) (any? (fn (h) (word-meets? w h)) (effect-rows held))) (effect-rows ends)))
+(define (word-meets? w h) (-> ((pair sym int) (pair sym int)) truth)
+  (cond ((%eq (%and (%cdr w) (%cdr h)) 0) #f) ((%eq? (%car w) (quote new)) #f) ((%eq? (%car h) (quote new)) #f)
+        ((%eq? (%car w) (%car h)) #t) ((%eq? (%car w) ANY-SHAPE) #t) (else (%eq? (%car h) ANY-SHAPE))))

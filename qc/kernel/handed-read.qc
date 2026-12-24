@@ -9,7 +9,7 @@
            hs)))
 (define (handed-before past x) (-> ((seq HandedTab) sym) (seq data)) (concat-map (fn (hs) (let ((e (tab-get hs x))) (if (pair? e) (handed-due (%cdr e)) (quote ())))) past))
 (define (may-hand f old) (-> (Judged (seq data)) Handed)
-  (match f ((Judged ps _ r _ _ _) (Handed (all-kids ps) (concat-map (fn (x) (if (held? x) (if (if (reading? (kid (fact-asked x) 0)) (not (any? (fn (q) (same-parts? q (fact-asked x) -1)) old)) #f) (if (%eq? (fact-answer x) (quote yes)) (list1 (fact-asked x)) (quote ())) (quote ())) (quote ()))) (facts-of r)) (quote ()) (quote ())))))
+  (match f ((Judged ps _ r _ _ _) (Handed (all-kids ps) (concat-map (fn (x) (if (held? x) (if (if (reading? (kid (fact-asked x) 0)) (not (any? (fn (q) (same-read? q (fact-asked x))) old)) #f) (if (%eq? (fact-answer x) (quote yes)) (list1 (fact-asked x)) (quote ())) (quote ())) (quote ()))) (facts-of r)) (quote ()) (quote ())))))
 (define (hand-refused hs d) (-> (HandedTab data) int) (fills hs)
   (cond ((shut-data? d) 0) ((form? d (quote let)) (begin (each (fn (b) (hand-refused hs (kid b 1))) (all-kids (kid d 1))) (hand-refused hs (kid d 2)))) ((form? d (quote fn)) (hand-refused hs (kid d 2)))
         (else (begin (if (sym? (kid d 0)) (call-refused hs (atom-name (kid d 0)) (all-kids (kids-from d 1))) 0) (each (fn (x) (hand-refused hs x)) (all-kids d))))))
@@ -33,7 +33,7 @@
 (define (call-due defs may e as got) (-> (DefTab (seq data) (or (pair (or int sym) Handed) (lits 0) nil) (seq data) (seq data)) (seq data))
   (if (pair? e) (fold (fn (q g) (due-also may (meant defs (in-args (handed-params (%cdr e)) as q)) g)) got (handed-due (%cdr e))) got))
 (define (due-also may q got) (-> ((seq data) data (seq data)) (seq data))
-  (if (if (%null? q) #f (if (any? (fn (x) (same-parts? x q -1)) may) (not (any? (fn (x) (same-parts? x q -1)) got)) #f)) (%cons q got) got))
+  (if (if (%null? q) #f (if (any? (fn (x) (same-read? x q)) may) (not (any? (fn (x) (same-read? x q)) got)) #f)) (%cons q got) got))
 (define (names-given hs defs rows names) (-> (HandedTab DefTab (seq data) Marks) int) (fills hs defs)
   (if (%null? rows) 0
       (let ((e (tab-get hs (atom-name (kid (%car rows) 0)))))

@@ -79,7 +79,7 @@
   (let ((x (id-named name s)))
     (list (quote let) (list (list x (list (quote %alloc) (len fields)))) (fields-stored x 0 fields))))
 (define (fields-stored x i fields)
-  (if (%null? fields) x (list (quote begin) (list (quote %store) x i (%car fields)) (fields-stored x (%add i 1) (%cdr fields)))))
+  (if (%null? fields) x (list (quote begin) (list (quote %store) x i (%car fields) (quote (quote new))) (fields-stored x (%add i 1) (%cdr fields)))))
 (define (staged-call fx cs t)
   (let* ((c (cadr t)) (f (caddr t)) (as (cadddr t)) (ts (%load (%load fx TGT) c)))
     (if (bit? fx c DCALL) (%cons (staged fx cs f (not (names-fn? fx f))) (map (fn (a) (staged fx cs a #t)) as))
