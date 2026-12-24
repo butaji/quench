@@ -115,7 +115,10 @@
 (define (shared-emit! cx name code as)
   (begin (shared-asked! cx name code (len as))
          (if (if (%le 0 code) #t (case name ((kq.unbox kq.box kq.eq kq.eq-float kq.eq-rest kq.same-long kq.old) #t) (else #f))) 0 (scoped cx (fn () (root-all! cx))))
-         (emit! cx (app (list (quote call) (sig-shared code (len as)) name) as))))
+         (if (given? code (len as)) (begin (map-i (fn (w i) (state-set! cx (%add (S-GIVEN) i) w)) as 0) (emit! cx (list (quote call) (sig-shared code (len as)) name)))
+             (emit! cx (app (list (quote call) (sig-shared code (len as)) name) as)))))
 (define (shared-asked! cx name code n) (begin (ask! cx (AskHelper (SharedJob name code n))) (helper! cx (SharedJob name code n))))
 (define (shared-call cx name as) (begin (shared-emit! cx name -1 as) (state-word cx (S-RESULT))))
-(define (sig-shared code n) (-> (int int) data) (list (if (%lt code 0) (quote keep) (quote tail)) (i64s n) (quote ())))
+; A shared helper that keeps every register finds its arguments in the state: a value that stays in use is bound to no register by the call.
+(define (given? code n) (-> (int int) truth) (if (%lt code 0) (%le n GIVEN-MOST) #f))
+(define (sig-shared code n) (-> (int int) data) (list (if (%lt code 0) (quote keep) (quote tail)) (i64s (if (given? code n) 0 n)) (quote ())))

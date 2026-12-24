@@ -21,7 +21,7 @@
 (cells FMARK CUR-TOP CUR-SELF LOOP-HEAD LOOP-NAME INIT-NAME KEEP IMG CUR-LET NAMES-SIZE)
 (cells FUNCS BLOCKS CUR CUR-HEAD CODES SYMS CODES-SIZE)
 (cells GORDER FNAMES GNAMES LOOP-RAWN LOOP-PARAMS LOOP-STAYS NEXT-CALLS CUR-CAPS COLD-LIVE LISTS-SIZE)
-(cells SLOTTED GBASE FOBJ TOPS CTRS SHARED LIVE RAWS WORD-FACTS SLOTS DROPPED FIXED COUNTS-SIZE)
+(cells SLOTTED GBASE FOBJ TOPS CTRS SHARED LIVE RAWS WORD-FACTS SLOTS DROPPED FIXED RARE COUNTS-SIZE)
 (cells INTS FLOATS BOOLS KCONSTS UNBOXED HDRS SIZES CHECKED-SLOTS FETCHED LOADS ORIGIN TRIMMED PCONSTS YOUNG HOME-AT SINCE AGAIN SLOT-WORD ASKED-AT ASKED-MEM SLOT-READ READ-SINCE WORDS-SIZE)
 (cells OBJS TESTS OBJS-SIZE)
 (cells NUMS NAMES CODE LISTS COUNTS WORDS OBJECTS RN ENV TINY MADE GROUPS GTAB GFN UNPRINTED HOLES UNDO FRAME FACTS PENDING SHARED-Q LOOP-FLAGS OPTAB ASKS DEATHS TELL ROOTS FIELDS)
@@ -33,6 +33,8 @@
 (define (words-in cx i) (%load (%load cx WORDS) i))
 (define (objs-in cx i) (%load (%load cx OBJECTS) i))
 
+(define UP-MARK "/up")
+(define HALVES-MARK (quote %w))
 (define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t "%" 0))) (if (%lt i 0) x (%slice t 0 i)))))
 (define (stated-name x) (-> (sym) sym)
   (if (%eq (%car (sn-named x)) 7) (base-name x) (let ((e (%find x "%" (%add (%find x "%" 1) 1)))) (if (%lt e 0) x (%slice x 0 e)))))
@@ -486,6 +488,8 @@
   (if (%eq (num-at cx LOUD) 0) (if (%null? fl) (map (fn (a) (atom-val cx a)) es) (loop-args cx es fl))
       (let ((vs (map (fn (a) (arg-val cx a)) es))) (last-words cx vs fl (%cons fv (keep (fn (v) (if (raw? cx v) #f #t)) (word-args vs fl)))))))
 (define BOXES-LAST -2)
+(define RARE-CALL -3)
+(define GIVEN-MOST 12)
 (define (new-box cx i) (-> (PCx (or int sym)) (or int sym))
   (let ((p (alloc-words cx (k! 1) (K-INT64)))) (begin (emit! cx (list (quote store) (TRUSTED) i p 8)) p)))
 ; A box made where the collector does not know all roots: it takes memory, but never collects.
