@@ -12,7 +12,7 @@
 (data (Getset bare) (NoGetset (v nil)))
 (data (Cell (made box)) (Cell (value Value)))
 (data (Site bare) (SiteOf (of (pair Pos (or nil sym (pair sym sym))))))
-(data (SlotCache (made slot-cache)) (SlotCache (body (or Slots Vals)) (index int)))
+(data (SlotCache (made slot-cache)) (SlotCache (body Vals) (index int)))
 (sig all-of (-> (Results) (seq Value)))
 (sig results (-> ((seq Value)) Results))
 (sig heap-behead! (-> (Items int) Items))
