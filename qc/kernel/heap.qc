@@ -22,7 +22,7 @@
 (gc-on-probe (fn () (%peek (gc-at S-PROBE))))
 (gc-no-room (fn () (%peek (gc-at S-NOMEM))))
 (gc-watch (fn () (%peek (gc-at S-WATCH))))
-(gc-types (quote ((sig gc-hook (-> () (or float (-> () int)))) (sig gc-on-probe (-> () (or float (-> () int)))) (sig gc-watch (-> () (or float (-> () int)))) (sig gc-no-room (-> () (or float (-> (int) int)))))))
+(gc-types (quote ((sig gc-hook (-> () (or float (-> () int)))) (sig gc-on-probe (-> () (or float (-> () int)))) (sig gc-watch (-> () (or float (-> () int)))) (sig gc-no-room (-> () (or float (-> (int) int)))) (sig heap-held (-> () (or float (-> () any)))))))
 (gc-line (fn (a) (%add (gc-st S-LINES) (%shr (%sub a (gc-st S-HEAP-LO)) LINE-SHIFT))))
 (gc-up (fn (n b) (%and (%add n (%sub b 1)) (%sub 0 b))))
 (heap-refill
@@ -447,6 +447,90 @@
 (OLD-PAGE 4096)
 (OLD-RUN 512)
 (heap-seal! (fn () (let ((b (gc-set S-BITS 1))) (heap-full!))))
+;; Before it is sealed the image is packed: its live objects move together, in the order they lie, so nothing between them is saved, mapped or read. V is what the
+;; program starts with; heap-held gives it again. A name that a caller holds across this is stale. The room left behind is cleared, as the seal writes its bits there. The hash of an object is its place: those that
+;; have been hashed go last, and S-MOVED tells their old places. Both places are read only here and at the seal: what is sealed stays. The room behind the marks holds, in this order, the bits of where objects start, the packed
+;; objects, the pairs for S-MOVED and the places that were hashed. A reader that waits (K-KONT) has its stack elsewhere: then nothing moves.
+(PACK-BITS 1073741824)
+(PACK-TO 2147483648)
+(PACK-PAIRS 3221225472)
+(PACK-HASHED 4294967296)
+(PACK-NEW 3221225472)
+(heap-packed
+ (fn (v)
+   (let ((full (heap-full!)) (x (%poke (gc-at S-KEEPS) v))
+         (m (gc-st S-MARKS)) (bm (%add m PACK-BITS)) (w (%poke (%sub bm 8) 0)) (lo (gc-st S-HEAP-LO)) (fr (gc-st S-FRONTIER))
+         (t (pack-roots (%add m 8) lo fr bm)) (moved (if (%eq (%word (%sub bm 8)) 0) (pack-move m lo fr bm) (gc-set S-MOVED 0))))
+     (heap-seal!))))
+(heap-held (fn () (%peek (gc-at S-KEEPS))))
+;; Both passes over the roots: with TOP, a stack, they note what is reached; with 0 they name the new places. Nothing is allocated from the first to the second.
+(pack-root (fn (p last top lo fr bm) (if (%eq top 0) (pack-refs p last lo fr bm) (pack-seen p last top top lo fr bm))))
+(pack-roots
+ (fn (top lo fr bm)
+   (let ((b (pack-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) top lo fr bm)) (c (pack-root (gc-at S-REFILL) (gc-at S-WATCH) top lo fr bm)) (k (pack-root (gc-at S-KEEPS) (gc-at S-KEEPS) top lo fr bm))
+         (d (pack-root (gc-at S-FIN-READY) (gc-at S-FIN-READY) top lo fr bm)) (e (pack-root (gc-at S-FIN-NEW) (gc-at S-FIN-NEW) top lo fr bm)))
+     (pack-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) top lo fr bm))))
+(pack-regs
+ (fn (rl rt top lo fr bm)
+   (let ((t (pack-root rl (%sub rt 8) top lo fr bm)) (pl (%word (%sub rl 16)))) (if (%eq pl 0) 0 (pack-regs pl (%word (%sub rl 8)) top lo fr bm)))))
+(pack-globals
+ (fn (from to top lo fr bm)
+   (if (%eq from 0) 0 (let ((t (pack-root from (%sub to 8) top lo fr bm))) (pack-globals (%word from) (%word (%add from 8)) top lo fr bm)))))
+(pack-holds? (fn (k) (if (%le k K-SCANNED-MAX) 1 (%eq k K-WEAK))))
+;; A number may look like a place in the heap. To the collector that is a place more; here only a pointer counts.
+(pack-in? (fn (w lo fr) (if (%ptr? w) (if (%lt (%addr w) lo) 0 (%lt (%addr w) fr)) 0)))
+(pack-seen
+ (fn (p last top base lo fr bm)
+   (if (%le p last)
+       (let ((a (%addr (%peek p))) (next (%add p 8)))
+         (if (pack-in? (%peek p) lo fr)
+             (let ((b (gc-bits lo bm a)) (bit (%shl 1 (%and (%shr a 3) 7))) (was (%read 1 b)))
+               (if (%eq (%and was bit) 0)
+                   (let ((x (%write 1 b (%or was bit))) (k (%and (%word a) 255)) (wait (if (%eq k K-KONT) (%poke (%sub bm 8) 1) 0)))
+                     (if (pack-holds? k) (let ((y (%poke top a))) (pack-seen next last (%add top 8) base lo fr bm)) (pack-seen next last top base lo fr bm)))
+                   (pack-seen next last top base lo fr bm)))
+             (pack-seen next last top base lo fr bm)))
+       (if (%lt base top)
+           (let ((t (%sub top 8)) (a (%word t))) (pack-seen (%add a 8) (%add a (gc-size (%word a))) t base lo fr bm))
+           0))))
+(pack-move
+ (fn (m lo fr bm)
+   (let ((to (%add m PACK-TO)) (d (%sub to lo)) (pairs (%add m PACK-PAIRS)) (pe (pack-hashed (%add m PACK-HASHED) (gc-st S-MOVED) pairs lo fr bm))
+         (e2 (pack-last pairs pe (pack-walk bm (gc-bits lo bm fr) lo lo bm d) lo d))
+         (f (pack-all to (%add e2 d) lo fr (%add d PACK-NEW)))
+         (g (pack-roots 0 lo fr (%add d PACK-NEW)))
+         (c (pack-copy to lo (%sub e2 lo)))
+         (size (%sub pe pairs)) (h (%poke e2 (%or K-BLOCK (%shl (%shr size 3) HDR-SIZE-SHIFT)))) (i (pack-copy pairs (%add e2 8) size))
+         (mv (if (%lt 0 size) (gc-set-at S-MOVED e2) (gc-set S-MOVED 0))) (end (gc-up (%add (%add e2 8) size) BLOCK-BYTES))
+         (y (gc-zero end fr)) (z (gc-zero (gc-st S-LINES) (gc-line fr))))
+     (let ((s1 (gc-set-at S-CURSOR end)) (s2 (gc-set-at S-LIMIT end)) (s3 (gc-set S-SCAN end)) (s4 (gc-set S-BIG end)) (s5 (gc-set S-FRONTIER end))) (gc-set-at S-LOG (%add m 8))))))
+(pack-copy (fn (p q n) (if (%lt 0 n) (let ((x (%poke q (%peek p)))) (pack-copy (%add p 8) (%add q 8) (%sub n 8))) 0)))
+(pack-one (fn (a to d) (let ((n (%add (gc-size (%word a)) 8)) (c (pack-copy a (%add to d) n)) (f (%poke (%add (%add a d) PACK-NEW) to))) (%add to n))))
+(pack-hashed
+ (fn (p end pairs lo fr bm)
+   (if (%lt p end)
+       (let ((a (%word p)) (b (gc-bits lo bm a)) (bit (%shl 1 (%and (%shr a 3) 7))) (was (if (%lt a fr) (%read 1 b) 0)))
+         (if (%eq (%and was bit) 0) (pack-hashed (%add p 8) end pairs lo fr bm)
+             (let ((x (%write 1 b (%sub was bit))) (o (%poke (%add pairs 8) (%sub a lo)))) (pack-hashed (%add p 8) end (%add pairs 16) lo fr bm))))
+       pairs)))
+(pack-last (fn (p end to lo d) (if (%lt p end) (let ((n (%poke p to))) (pack-last (%add p 16) end (pack-one (%add lo (%word (%add p 8))) to d) lo d)) to)))
+(pack-walk
+ (fn (b end to lo bm d)
+   (if (%lt b end)
+       (if (%eq (%word b) 0) (pack-walk (%add b 6) end to lo bm d)
+           (pack-walk (%add b 1) end (pack-byte (%read 1 b) (%add lo (%shl (%sub b bm) 6)) to d) lo bm d))
+       to)))
+(pack-byte (fn (set a to d) (if (%eq set 0) to (pack-byte (%shr set 1) (%add a 8) (if (%eq (%and set 1) 0) to (pack-one a to d)) d))))
+(pack-all
+ (fn (p end lo fr d)
+   (if (%lt p end)
+       (let ((h (%word p)) (last (%add p (gc-size h))) (x (if (pack-holds? (%and h 255)) (pack-refs (%add p 8) last lo fr d) 0))) (pack-all (%add last 8) end lo fr d))
+       0)))
+(pack-refs
+ (fn (p last lo fr d)
+   (if (%le p last)
+       (let ((a (%addr (%peek p))) (x (if (pack-in? (%peek p) lo fr) (let ((y (%poke p (%word (%add a d))))) (gc-raw p)) 0))) (pack-refs (%add p 8) last lo fr d))
+       0)))
 (gc-old-up (fn (n b) (%sub 0 (%and (%sub 0 n) (%sub 0 b)))))
 (gc-bits (fn (lo bits a) (%add bits (%shr (%sub a lo) 6))))
 (gc-seal
@@ -458,6 +542,7 @@
          (t3 (gc-seal-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) ms lo bits e))
          (t4 (gc-seal-words (gc-at S-FIN-READY) (gc-at S-FIN-READY) ms ms lo bits e))
          (t5 (gc-seal-words (gc-at S-FIN-NEW) (gc-at S-FIN-NEW) ms ms lo bits e))
+         (t6 (gc-seal-words (gc-at S-MOVED) (gc-at S-KEEPS) ms ms lo bits e))
          (z (gc-zero (gc-st S-LINES) (gc-line bits)))
          (young (gc-old-up (%add weak (%shl (%add (%word weak) 1) 3)) BLOCK-BYTES))
          (s0 (gc-set S-BASE lo)) (s1 (gc-set S-HEAP-LO young)) (s2 (gc-set S-FRONTIER young)) (s3 (gc-set S-SCAN young)) (s4 (gc-set S-BIG young))
@@ -522,6 +607,8 @@
  (fn (set p ms lo fr lines e)
    (if (%eq set 0) 0
        (let ((x (if (%eq (%and set 1) 0) 0 (gc-words p p ms lo fr lines e)))) (gc-old-some (%shr set 1) (%add p 8) ms lo fr lines e)))))
+;; Of an image that will be packed, S-MOVED tells first where to note the next object that is hashed.
+(heap-saved! (fn () (gc-set S-MOVED (%add (gc-st S-MARKS) PACK-HASHED))))
 (heap-pace! (fn (k) (gc-set S-PACE k)))
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes)) (look (gc-set S-LOOK 0))) (gc-set S-BUDGET bytes))))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))

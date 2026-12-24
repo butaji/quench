@@ -22,6 +22,8 @@ fn run(args: Vec<String>) -> Result<String, String> {
         // `quench aot` packs one program behind its runtime: the empty name asks that runtime for it.
         (Some(span), _) if span.following == image::Projection::Program => run_alone(span, [&args[..1], &[String::new()], &args[1..]].concat(), |w| end(outcome(w))),
         (_, None) => Err("usage: quench [--no-jit] FILE [ARGS...]".into()),
+        // A tool that `quench aot` calls by its name in this file gets the arguments of an image: itself first.
+        (Some(span), _) if ext.starts_with("aot-") => run_alone(span, args[1..].to_vec(), |w| end(outcome(w))),
         (Some(span), _) => run_alone(span, args, |w| end(outcome(w))),
         (None, Some(file)) if ext == "img" => run_alone(image::Span::whole(file)?, args[1..].to_vec(), |w| end(outcome(w))),
         _ => Err(format!("this quench has no program for .{ext} files")),
