@@ -51,7 +51,10 @@
         (else (shape-commit o e (shape-at (%load o T-SHAPE) (%load e 0))))))
 (define (entry-copy! e r)
   (if (%null? r) 0 (begin (entry-put-value r (%load e 1)) (entry-put-flags r (%load e 2)) (entry-put-pair r (%load e 4)))))
-(define (shape-commit o e s)
+(define (shape-commit o e s) (if (%eq (%and (%load s 3) SH-KEPT) 0) (slot-commit o e s) (begin (obj-loosen o) (entry-commit o e))))
+(define (obj-loosen o) (-> (JSObject) int) (changes o)
+  (begin (quote apart) (let ((t (shape-loose (%load o T-SHAPE)))) (if (%null? t) (begin (js-to-dict o) 0) (begin (obj-shape-put o t) 0)))))
+(define (slot-commit o e s)
   (begin (slot-put (%load o T-SLOTS) (%load s 2) (entry-slot e))
          (if (accessor? e) (link-moved o) 0)
          (if (%eq (%load s 3) (entry-shape-flags e)) 0

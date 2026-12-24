@@ -12,7 +12,7 @@
 (define (loose-new key held) (let ((b (%alloc 3))) (begin (%store b 0 1) (%store b 1 key) (%store b 2 held) (heap-weak! b) b)))
 (define (hot-kept h) (-> (Hot) int) (changes learning) (let ((l (learning))) (begin (%store l 0 (%cons h (%load l 0))) 0)))
 (define (hot-noted heat w key held body) (-> (Heat Warm HotKey HotHeld Written) int) (changes heat learning) (fills w)
-  (if (%flt 0.0 (%load w 1)) (begin (%store w 4 (sampled heat w)) (if (%null? (%load w 3)) 0 (hot-kept (hot-new w key held body)))) 0))
+  (if (%flt 0.0 (%load w 1)) (begin (%store w 4 (sampled heat w)) (hot-kept (hot-new w key held body))) 0))
 (define (env-kept env) (-> (Frame) int) (changes learning)
   (let ((l (learning))) (begin (if (any? (fn (e) (same? e env)) (%load l 1)) 0 (%store l 1 (%cons env (%load l 1)))) (%addr env))))
 (define INLINE-ROOM 400)
