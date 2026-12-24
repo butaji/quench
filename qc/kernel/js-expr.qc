@@ -173,7 +173,7 @@
 (define (cx-named-get o t sc) (-> ((-> (Env) JSValue) Tree Scope) (-> (Env) JSValue))
   (let ((k (member-name t)))
     (cond ((not (has-flag-in? sc (quote %repeat))) (fn (env) (js-get (o env) k)))
-          (else (let ((c (site-cache sc k)) (h (read-fact t))) (if (%null? h) (fn (env) (js-get-at c (o env) k)) (let ((seen (get-seen h c k))) (fn (env) (seen (o env))))))))))
+          (else (let ((c (site-cache sc k)) (h (read-fact t))) (let ((seen (if (%null? h) (get-at c k sc) (get-seen h c k)))) (fn (env) (seen (o env)))))))))
 (define (coercible v) (if (nullish? v) (throw-type (quote nullish-access)) v))
 (define (cx-chain e sc) (let ((x (cx-ch (kid e 1) sc))) (fn (env) (let ((v (x env))) (if (%eq? v SHORT) (quote ()) v)))))
 (define (opt? e i) (flag? (kid e i)))
