@@ -40,6 +40,7 @@
     ((->) (let ((ps (map (fn (p) (Viewed (fresh) p)) (terms! st (kid t 1))))) (let ((r (type-of-term! st (kid t 2)))) (keep-type! st k (Arrow (fresh) ps r (if (%null? (kids-from t 3)) (raised! st) (type-of-term! st (kid t 3))))))))
     ((new) (type-of-term! st (kid t 1)))
     ((after) (keep-type! st k (union! st (quote part) (concat-map (fn (p) (match p ((Cell _ a b) (if (admits? a (kid t 1)) (list1 b) (quote ()))) (else (quote ())))) (flat (list1 (type-of-term! st (kid t 2))))))))
+    ((inside) (keep-type! st k (union! st (quote part) (concat-map (fn (p) (match p ((Record _ _ _ fs _) (if (pair? fs) (list1 (%car fs)) fs)) (else (quote ())))) (flat (list1 (type-of-term! st (kid t 1))))))))
     ((ahead) (keep-type! st k (union! st (quote part) (concat-map (fn (p) (match p ((Cell _ a _) (list1 a)) (else (quote ())))) (flat (list1 (type-of-term! st (kid t 1))))))))
     ((class) (let ((c (class-at st (kid t 1)))) (if (pair? c) (%car c) (unknown-type! st k))))
     (else (if (%eq? (%car t) (quote quote)) (kinds! st 64) (unknown-type! st k)))))

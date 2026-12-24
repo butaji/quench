@@ -70,7 +70,7 @@
 (define (part-type part i t) (-> (str int data) data)
   (if (if (<= (%byte-len part) i) #t (%eq? t (quote _))) t
       (case (%symbyte part i) ((107) (quote int)) ((122) (quote any)) (else
-          (let ((k (%find part "~" i))) (part-type part (+ k 1) (if (%eq (%symbyte part i) 97) (list (quote ahead) t) (list (quote after) (%slice part (+ i 1) k) t))))))))
+          (let ((k (%find part "~" i))) (part-type part (+ k 1) (case (%symbyte part i) ((97) (list (quote ahead) t)) ((98) (list (quote inside) t)) (else (list (quote after) (%slice part (+ i 1) k) t)))))))))
 (define (row-table rows word) (tbl-of (map (fn (r) (%cons (%sys-text (kid r 1)) (all-kids (kids-from r 2)))) (keep (fn (r) (head-is? r word)) rows))))
 (define (made-rows t rows heads) (-> (data (seq data) (seq data)) (seq data))
   (let ((fs (made-fns t)))
