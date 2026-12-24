@@ -39,9 +39,9 @@
          (V (def-ctor g (bc3 (quote DataView) 1 P arg-any arg-any arg-any
                             (fn (nt b o l) (if (%null? nt) (throw-type (quote needs-new)) (dv-new nt b o l)))))))
     (begin
-      (def-accessor P (quote buffer) (native "get buffer" 0 (run0 this-any (fn (d) (dv-buffer-of r d)))) (quote ()) 4)
-      (def-accessor P (quote byteLength) (native "get byteLength" 0 (run0 this-any (fn (d) (dv-byte-length r d)))) (quote ()) 4)
-      (def-accessor P (quote byteOffset) (native "get byteOffset" 0 (run0 this-any (fn (d) (dv-byte-offset r d)))) (quote ()) 4)
+      (def-accessor P (quote buffer) (native-fn "get buffer" 0 (run0 this-any (fn (d) (dv-buffer-of r d)))) (quote ()) 4)
+      (def-accessor P (quote byteLength) (native-fn "get byteLength" 0 (run0 this-any (fn (d) (dv-byte-length r d)))) (quote ()) 4)
+      (def-accessor P (quote byteOffset) (native-fn "get byteOffset" 0 (run0 this-any (fn (d) (dv-byte-offset r d)))) (quote ()) 4)
       (def-data P SYM-TOSTRINGTAG (quote DataView) 4)
       (each (fn (k) (if (%eq? (kind-base k) (quote Uint8Clamped)) 0 (def-builtins P (dv-rows r k)))) (ty-kinds))
       V)))

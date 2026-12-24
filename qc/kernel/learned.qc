@@ -47,7 +47,7 @@
             (if (%null? c) got
                 (%cons (list (quote seen) line name (shape-held heat c) (%load c 1) (steps-of heat (%load c 3)) (callee-of (look-after look got) (value-at c)) (kind-of-site c)) got))))))))
 (define (kind-of-site c) (-> (Cache) (or nil sym))
-  (let ((sh (shape-now c)) (i (%load c 1))) (if (if (%lt i 0) #f (if (%null? sh) #f (slot-kept? sh i))) (quote kept) (kind-at c))))
+  (let ((sh (shape-now c)) (i (%load c 1))) (if (if (%lt i 0) #f (if (%null? sh) #f (if (flagged? sh SH-CLASS) #t (slot-kept? sh i)))) (quote kept) (kind-at c))))
 (define (look-after look got) (-> (Look (seq any)) Look) (match look ((Look heat tree source left path) (Look heat tree source (room-left got left) path))))
 (define (room-left got n) (-> ((seq any) int) int) (if (%null? got) n (if (%lt n 1) n (room-left (%cdr got) (less-nodes (kid (%car got) 6) n)))))
 (define (callee-of look f) (-> (Look Value) any)
@@ -73,7 +73,7 @@
     (cond ((if (%lt (%load sh 0) 0) #t (same? t (globals))) #f)
           ((not (%null? (%load root SH-FROM))) #t)
           ((not (%null? (%load root SH-LOOSE))) #f)
-          (else (let* ((b (%load t T-SLOTS)) (new (shape-flagged (shape-line sh (quote ())) (fn (i) (let ((v (%load b i))) (if (block? v) #t (fn? v)))) (shape-top 0 (slot-first sh)))))
+          (else (let* ((b (%load t T-SLOTS)) (new (shape-flagged (shape-line sh (quote ())) (fn (i) (let ((v (%load b i))) (if (block? v) #t (fn? v)))) (shape-start sh))))
                   (if (%null? new) #f (begin (%store (shape-root new) SH-FROM sh) (%store t T-SHAPE new) #t)))))))
 (define (kept-in? t i) (-> (LuaTable int) truth) (if (%lt i 0) #t (slot-kept? (%load t T-SHAPE) i)))
 (data Look (Look (heat Heat look-heat) (tree any) (source sym) (left int) (path (seq int))))
