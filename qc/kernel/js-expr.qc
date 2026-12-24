@@ -113,7 +113,7 @@
   (let* ((f (case op ((== != === !==) (equal-fn op lhs rhs)) (else (op-fn op lhs rhs)))) (r (cx-raw rhs sc)) (s (soft-join op h r)))
     (cond ((not (%null? s)) s)
           ((%eq? op (quote instanceof)) (raw-any (cx-instance (raw-code h) (raw-code r) (sc-realm sc))))
-          (else (let ((c (if (compiled? sc) (cx-bin f (raw-code h) (raw-code r)) (cx-op op f rhs (raw-code h) (raw-code r))))) (Raw c (cx-demand op h r c) #f))))))
+          (else (let ((c (if (compiled? sc) (cx-bin f (raw-code h) (raw-code r)) (cx-op op f rhs (raw-code h) (raw-code r))))) (Raw c (cx-demand op lhs rhs h r c) #f))))))
 (define (cx-instance a b rm) (let ((has (site)) (at (site))) (fn (env) (let* ((v (a env)) (f (b env))) (instance-at has at (realm-here rm) v f)))))
 (define (steps-list n) (-> (Tree) (seq Tree)) (if (pair? n) (if (%eq? (tag n) (quote BinStep)) (list1 n) (concat-map steps-list (%cdr n))) (quote ())))
 (define (num-of t) (-> (Tree) (or int float)) (if (int? t) (whole-num t) (if (%eq? (%kind t) (quote float)) (num-word t) 0)))
