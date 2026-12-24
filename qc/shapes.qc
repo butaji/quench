@@ -363,7 +363,7 @@
  (gives sd-side rterm) (takes sd-let _ sdfacts (or int rlet)) (gives sd-let rterm) (takes sd-common _ sdfacts sym rterm rterm) (gives sd-common rterm) (takes sd-loaded _ sdfacts sym rterm rterm)
  (gives sd-loaded rterm) (takes sd-stored _ sdfacts sym rterm rterm) (gives sd-stored rterm) (takes sd-atom? rterm) (takes sd-safe? _ rterm rterm) (takes sd-held? _ rterm) (takes sd-store? rterm)
  (takes sd-splits? _ sdfacts rterm rterm) (takes sd-simple? rterm) (takes sd-split _ sym rterm rterm) (gives sd-split rterm) (takes sd-calls sym rterm (seq rterms)) (gives sd-calls (seq rterms))
- (takes sd-marked names) (gives sd-marked nameset) (takes sd-steady (seq rterms) names) (gives sd-steady nameset) (takes steady _ rterm) (gives steady rterm) (takes sd-binds _ rbind rbinds)
+ (takes names-set names) (gives names-set nameset) (takes sd-steady (seq rterms) names) (gives sd-steady nameset) (takes steady _ rterm) (gives steady rterm) (takes sd-binds _ rbind rbinds)
  (gives sd-binds (pair rbind rbinds)) (takes sd-bind _ sym rterm) (gives sd-bind (pair rbind rbinds)) (takes sd-first _ sym rlam names nameset rterms) (gives sd-first (pair rbind rbinds))
  (type sdpair (pair rterm rterm)) (type sdpairs (seq sdpair)) (type sdrooms (seq (pair sym sym))) (takes sd-walker _ sym sym rlam sym sdfacts slotkeys bool sdpairs names sdrooms)
  (takes sd-fitting sdpairs rterm rterm) (gives sd-fitting rterm) (takes sd-trues rterm rterms) (gives sd-trues rterms) (takes sd-says? rterms sym rterm rterm) (takes sd-above rterms rterm)
