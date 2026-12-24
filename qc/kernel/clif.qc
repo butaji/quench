@@ -222,7 +222,7 @@
 ;; The word of a number, and what is done with it, apart for a number that fits in it (KEPT) and for one that by() had to put on the heap (MADE).
 (define (int-word-then cx i by kept made)
   (let ((fast (label! cx (quote fits))) (slow (label! cx (quote wide))) (join (label! cx (quote iword))) (r (fresh cx (quote w))))
-    (begin (emit! cx (list (quote brif) (ieq cx (payload cx i) i) (list fast) (list slow)))
+    (begin (emit! cx (list (quote brif) (fits-bit cx i) (list fast) (list slow)))
            (start! cx slow (quote ()) 1)
            (let ((v (by i))) (begin (made v) (emit! cx (list (quote jump) (list join v)))))
            (start! cx fast (quote ()) 0)
