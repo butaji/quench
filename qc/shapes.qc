@@ -241,7 +241,7 @@
  (takes rewrite sxb rterm _ _) (gives rewrite rterm) (gives expansion rterm) (gives called-body rterm) (takes expansion sxb rdef _ _) (takes called-body sxb rdef rterms _ _) (takes fn-binds-of rdefs) (gives fn-binds-of rbinds)
  (takes tidy rterm) (gives tidy rterm) (takes tidy-let rbinds rterm) (gives tidy-let rterm) (takes occ _ any) (takes first-use? sym rterm) (takes first-arg sym rterms) (takes bind-actuals names rterms rterm)
  (gives bind-actuals rterm) (type inl (pair sym (pair rlam (pair int (pair (or int (block (rest (or (lits 0) (seq (pair any int)))))) nil))))) (gives beta-now rterm) (takes beta-now sxb inl rterms) (takes inlinable sym rlam int)
- (gives inlinable inl) (takes beta-ok? names rterms _) (takes lone-nonatom names rterms nameval) (gives lone-nonatom nameval) (takes small-fn? rterm) (takes later? rterm) (takes simp-pass sxb rterm) (gives simp-pass rterm)
+ (gives inlinable inl) (takes beta-ok? names rterms _) (takes lone-nonatom names rterms nameval) (gives lone-nonatom nameval) (takes small-fn? rterm) (takes small-body? rterm) (takes later? rterm) (takes simp-pass sxb rterm) (gives simp-pass rterm)
  (gives simp rterm) (gives simp-node rterm) (gives simp-call rterm) (takes called-now sxb rnode rterms) (gives called-now rterm) (type rif2 (or rif ropnode)) (type rshift (pair (lits shift) (pair sym (pair rterm nil))))
  (type rwalk (or rif rshift ropnode)) (takes named-call sxb rif2) (gives named-call rterm) (gives fold-call rterm) (gives folded rterm) (takes folded _ rterm)
  (gives fold-op rterm) (gives fold-eq rterm) (gives fold-arith rterm) (gives simp-let rterm) (takes still-used sxb sym rterm int rterm) (gives still-used rterm) (takes put-first sym rterm rterm) (gives put-first rterm)
