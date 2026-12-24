@@ -77,7 +77,7 @@
 (define (k! n) (-> (int) int) n)
 (define (tag-word tag) (%shl tag (TAG-SHIFT)))
 (define (tag-of cx w) (vl cx (list (quote ushr) w (k! (TAG-SHIFT)))))
-(define (payload cx w) (vl cx (list (quote sshr) (vl cx (list (quote ishl) w (k! 16))) (k! 16))))
+(define (payload cx w) (let ((p (vl cx (list (quote sshr) (vl cx (list (quote ishl) w (k! 16))) (k! 16))))) (begin (word! cx TRIMMED p w) p)))
 (define (pointer-payload? cx p) (vl cx (list (quote icmp) (quote ult) p (k! (%shl 1 (TAG-SHIFT))))))
 (define (tagged? cx w t)
   (cond ((%eq t (TAG-INT)) (vl cx (list (quote icmp) (quote ule) (k! (tag-word (TAG-INT))) w)))

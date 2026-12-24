@@ -103,3 +103,4 @@
 (define (same-data? a b) (-> (data data) truth)
   (if (pair? a) (if (pair? b) (if (same-data? (%car a) (%car b)) (same-data? (%cdr a) (%cdr b)) #f) #f) (if (%eq? a b) #t #f)))
 (define (tl t) (if (pair? t) (%cdr t) (quote ())))
+(define (uint-codes n) (-> (int) (seq int)) (if (%lt n 128) (list n) (%cons (%or (%and n 127) 128) (uint-codes (%shr n 7)))))
