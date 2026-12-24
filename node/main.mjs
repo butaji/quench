@@ -79,6 +79,8 @@ N.err = (eno, syscall, path, dest) => {
   Object.assign(e, { errno: eno, code, syscall }); if (path != null) e.path = p(path); if (dest != null) e.dest = p(dest); return e;
 };
 // The event loop. later(f): f runs in the next turn and keeps the process alive. watch(fd, events, f): f(revents) when poll(2) reports the fd.
+/** The package.json that holds for the files of a folder, until something may have made a nearer one: a file call that adds a file, a child, or the next turn. */
+N.scopes = new Map();
 const loop = N.loop = { due: 0, jobs: Infinity, timerRef: false, later: [], fds: new Map(), closing: [] };
 /** F in the AsyncLocalStorage values of now; a request's callback also runs under its async hooks, a handle's always in the values of its first watch. */
 const bound = (f, req, home = { frame: N.boot.frame }) => { const g = N.hooked?.(f, req) ?? f; return (...a) => { const was = N.boot.frame; N.boot.frame = home.frame; try { return g(...a); } finally { N.boot.frame = was; } }; }, homes = new WeakMap();
@@ -94,8 +96,10 @@ N.drain = () => {
     N.onTick();
   } catch (e) { N.fatal(e, false); }
 };
-/** Runs the microtasks and tells Node which promises they left rejected; how many. */
-N.micro = () => { const f = N.boot.frame, ms = H.jobs(); loop.jobs = ms < 0 ? Infinity : N.now() - N.t0 + ms; N.boot.frame = f; let n = 0; for (const p of H.rejected()) { const [, why, handled] = H.promise(p); if (!handled) { N.onReject(0, p, why); n++; } } return n; };
+/** Runs the microtasks and tells Node which promises they left rejected, and which of those told before are handled by now; how many. */
+let told = [];
+N.micro = () => { const f = N.boot.frame, ms = H.jobs(); loop.jobs = ms < 0 ? Infinity : N.now() - N.t0 + ms; N.boot.frame = f; let n = 0; for (const p of H.rejected()) { const [, why, handled] = H.promise(p); if (!handled) { try { if (why instanceof Error) why.stack; } catch {} N.onReject(0, p, why); // read once, the stack is the error's own, which Node asks for
+      n++; told.push(p); } } told = told.filter((p) => { const late = H.promise(p)[2]; if (late) { N.onReject(1, p); n++; } return !late; }); return n; };
 N.fatal = (e, fromPromise) => {
   let ok = false, code = 0; try { ok = N.process._fatalException ? N.process._fatalException(e, fromPromise) : false; } catch (e2) { e = e2; code = 7; }
   if (ok) return; N.sys('write', 2, ...((b) => [b, b.length])(N.enc(`Uncaught:\n${N.show(e)}\n`))); N.exit(code || N.process.exitCode || 1);
@@ -107,7 +111,7 @@ N.run = () => {
   while (alive()) {
     N.tick();
     if (loop.due && at >= loop.due) { loop.due = 0; N.enter(() => { let next; for (;;) try { next = N.onTimers(at); break; } catch (e) { N.fatal(e, false); } if (next) { loop.timerRef = next > 0; loop.due = Math.max(1, Math.abs(next)); } }); } // set before the drain, whose jobs may ask for an earlier one
-    for (const f of loop.later.splice(0)) N.enter(f);
+    N.scopes.clear(); for (const f of loop.later.splice(0)) N.enter(f);
     const ws = [...loop.fds.values()], idle = !loop.later.length && !loop.closing.length && !N.immediateInfo[0];
     const next = Math.min(loop.due || Infinity, loop.jobs), wait = !idle || !alive() ? 0 : next < Infinity ? Math.max(0, Math.ceil(next - Math.floor(N.now() - N.t0))) : -1;
     if (ws.length || wait > 0) {
@@ -143,7 +147,13 @@ for (const [v, names] of [[1, 'getLineNumber getColumnNumber getEnclosingLineNum
 Error.stackTraceLimit = 10; let via;
 // Agents (agent-base, in npm and every proxy agent) tell https from http by a frame of node:https in the stack.
 N.framed = (o) => { for (const k of ['get', 'request']) { const f = o[k]; Object.defineProperty(o[k] = function(...a) { const was = via; via = new CallSite('node:https'); try { return f.apply(this, a); } finally { via = was; } }, 'name', { value: k }); } };
-const more = { 'internal/modules/cjs/loader': `
+// What Node walks through step by step is asked in one go first: a path that is clean already, and the real path of a file that is there.
+const more = { path: `
+const walk = normalizeString; normalizeString = (p, up, sep, is) => sep !== '/' || p[0] === '.' || primordials.StringPrototypeIncludes(p, '/.') || primordials.StringPrototypeIncludes(p, '//') ? walk(p, up, sep, is) : StringPrototypeSlice(p, p[0] === '/' ? 1 : 0, p.length > 1 && p[p.length - 1] === '/' ? -1 : undefined);`,
+fs: `
+{ const walk = fs.realpathSync, { native } = walk; fs.realpathSync = Object.assign(function realpathSync(p, options) { if (typeof p === 'string' && typeof options !== 'string' && !options?.encoding) try { return native(pathModule.resolve(p)); } catch {} return walk(p, options); }, { native }); }`,
+'internal/modules/package_json_reader': '\nconst walked = findParentPackageJSON; findParentPackageJSON = (f) => modulesBinding.parent(f, walked);',
+'internal/modules/cjs/loader': `
 { const { Module } = module.exports, resolve = Module._resolveFilename, find = Module._findPath, { found } = internalBinding('modules');
   Module._resolveFilename = function(request, parent, isMain, options) { return !isMain && options == null && parent?.id && parent.filename && Module._findPath === find && found(parent.filename, request, ObjectKeys(Module._extensions)) || ReflectApply(resolve, this, arguments); }; }`,
 https: "\ninternalBinding('util').framed(module.exports);" };
@@ -160,7 +170,8 @@ N.env = {}; N.argv = ['node']; N.execArgv = []; N.options = { ...Object.fromEntr
 compile('internal/bootstrap/realm')(process, N.binding, N.binding, P);
 for (const f of ['node', 'web/exposed-wildcard', 'web/exposed-window-or-worker', 'switches/is_main_thread', 'switches/does_own_process_state']) start('bootstrap/' + f);
 for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'readline', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
-if (!dev) for (const id of N.ids) { compile(id); delete text[id]; }
+// Node's files are compiled in the image. Its TypeScript stripper with 3 MB of WebAssembly, acorn and V8's profile tools stay packed until a program asks for them.
+if (!dev) for (const id of N.ids) if (!/^internal\/deps\/(amaro|acorn|v8)\//.test(id)) { compile(id); delete text[id]; }
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
 const options = (args, o = N.options, wrong) => {

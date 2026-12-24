@@ -27,7 +27,7 @@
 (class realmref Realm)
 (class function JSFn)
 (class proxy PxPair)
-(data (Entry (made entry-of)) (Entry (key JSKey) (value JSValue) (flags int) (place int) (pair (or Getset nil)) (run JSFn)))
+(data (Entry (made entry-of NO-GLOBAL)) (Entry (key JSKey) (value JSValue) (flags int) (place int) (pair (or Getset nil)) (run JSFn)))
 (data (Getset (made getset)) (Getset (get (or JSObject nil)) (set (or JSObject nil))))
 (data FieldInit (FieldInit (run (-> (JSValue) int)) (start (or Start nil))))
 (data (Slots (made slots-room slots-of NO-SLOTS two-slots slots-list)) (Slots (rest items JSValue)))

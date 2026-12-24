@@ -1,7 +1,7 @@
-(define AWFY-DIR
-  (begin (%sys-run (quote (("bench/awfy/bundle"))) 60000)
-         (if (= (%sys-result 0 0) 0) (quote target/awfy/)
-             (begin (%sys-out 2 (cat (list (quote "bench/awfy/bundle failed: ") (%sys-result 0 3)))) (%exit 1)))))
+(define AWFY-DIR (quote target/awfy/))
+(define (bundled!) (-> () int)
+  (let ((r (ran-one (quote ("bench/awfy/bundle")) 60000)))
+    (if (= (status-of r) 0) 0 (begin (%sys-out 2 (cat (list (quote "bench/awfy/bundle failed: ") (err-of r)))) (%exit 1)))))
 (define (AWFY) (quote (bounce list mandelbrot nbody permute queens richards sieve storage towers)))
 (define (LIB) (app (map (fn (n) (cat (list (quote qc/kernel/lib/) n (quote .qc)))) (quote (big bits f64 list math num-text re-vset re-item re rx-tree sort table text u16))) (quote (qc/kernel/laws-base.qc))))
 (define (CORPORA)
@@ -50,7 +50,7 @@
     ((copies) (quote (qc/ src/)))
     ((aot) (quote (qc/ src/ node/ tests/aot)))
     ((push-red) (quote (push.sh tests/push-red.sh)))
-    ((hot) (app (program-reads (quote (x.lua x.js prelude mix printer))) (quote (qc/kernel/hot.qc qc/qx/link.qc qc/qx/check/hot/ qc/qx/check/facts/ qc/qx/asked.qc qc/qx/warmed.qc src/))))
+    ((hot) (app (program-reads (quote (x.lua x.js prelude mix printer))) (quote (qc/kernel/hot.qc qc/qx/link.qc qc/qx/check/hot/ qc/qx/check/facts/ qc/qx/asked.qc qc/qx/kinds.qc qc/qx/warmed.qc src/))))
     ((vm) (app (program-reads (quote (x.lua x.js prelude printer))) (quote (src/))))
     (else (quote ()))))
 

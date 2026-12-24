@@ -138,10 +138,10 @@
 (define (flat t) (if (joined? t) (flat-joined t) t))
 (define (flat-all xs) (if (any? joined? xs) (map flat xs) xs))
 (define (flat-joined j) (-> (Joined) sym) (changes j)
-  (match j ((Joined f _ _ _ _ _)
+  (match j ((Joined f _ _ _ _ ascii)
     (if (%null? f)
         (let ((s (tsym-tree (text-leaves (list1 j) (quote ())))))
-          (begin (%store j 0 s) (%store j 1 EMPTY) (%store j 2 EMPTY) s))
+          (begin (if (%eq ascii 1) (%write 1 (str-fact-at s) 1) 0) (%store j 0 s) (%store j 1 EMPTY) (%store j 2 EMPTY) s))
         f))))
 (define (text-leaves todo acc)
   (if (%null? todo) acc

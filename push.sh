@@ -52,12 +52,14 @@ help_row() {
 }
 tests_linked() {
   local s; for s in $(git config -f .gitmodules --get-regexp path | cut -d' ' -f2); do
-    [ -n "$(ls -A "$s/" 2>/dev/null)" ] || { rmdir "$s" 2>/dev/null || true; ln -sfn "$1/$s" "$s"; }
+    [ -n "$(ls -A "$s/" 2>/dev/null)" ] && continue
+    rm "$s" 2>/dev/null || rmdir "$s" 2>/dev/null || true
+    if [ -n "$(ls -A "$1/$s/" 2>/dev/null)" ]; then ln -sfn "$1/$s" "$s"; else git submodule update -q --init --depth 1 "$s" || true; fi
     [ -n "$(ls -A "$s/" 2>/dev/null)" ] || { echo "push: $s is empty: git submodule update --init --depth 1 $s"; return 1; }
   done
 }
 help_tree() {
-  local at=$1 r; if [ -f "$O/tree" ]; then git fetch -q "$O/tree" HEAD; else git fetch -q origin "$B"; fi
+  local at=$1 r; git fetch -q origin "$B"; [ ! -f "$O/tree" ] || git fetch -q "$O/tree" HEAD
   git checkout -q --force --detach "$at"; [ "$(git rev-parse HEAD)" = "$at" ] && tests_linked "$HERE" || return 1
   cargo build --release --quiet || return 1
   while [ ! -f "$O/want" ] && fresh "$O/offer"; do sleep 1; done
@@ -122,12 +124,12 @@ unlisted_parts() {
   over "$1" | while read -r row _; do [ -n "$(at_most "$row")" ] || echo "$row"; done |
     awk 'NR==FNR { new[$1]; next } /^law .* FAIL/ && ($2 in new) { hit=1 } /^row / { if (hit) print $2; hit=0 }' - "$1" | sort -u
 }
-# When nothing but such rows stands in the way, the bare tip is measured and lists what is red there; then the same rule decides.
+# When nothing but such rows stands in the way, the bare tip that this tree joined is measured and lists what is red there; then the same rule decides.
 red_on_tip() {
   excused "$1" if_red_there || return 1
   local parts; parts=$(unlisted_parts "$1"); [ -n "$parts" ] || return 1
   echo "push: is it red on the bare tip too? measuring there:" $parts
-  bash "$0" measure-tip $parts > target/tip-parts.log 2>&1 || { tail -3 target/tip-parts.log; return 1; }
+  TIP=$TESTED bash "$0" measure-tip $parts > target/tip-parts.log 2>&1 || { tail -3 target/tip-parts.log; return 1; }
   excused "$1"
 }
 say_red() {
@@ -165,7 +167,7 @@ if [ "${1:-}" = measure-tip ]; then
   [ $# -gt 1 ] || { echo "push: name the parts of the check to measure"; exit 1; }
   git fetch -q origin "$B"; HERE=$PWD; T=$PWD/target/tip; LOG=$HERE/target/tip-check.log
   [ -e "$T/.git" ] || git worktree add -q --detach "$T" "origin/$B"
-  cd "$T"; git checkout -q --force --detach "origin/$B"
+  cd "$T"; git checkout -q --force --detach "${TIP:-origin/$B}"
   for s in $(git config -f .gitmodules --get-regexp path | cut -d' ' -f2); do [ -n "$(ls -A "$s" 2>/dev/null)" ] || { rmdir "$s" 2>/dev/null || true; ln -sfn "$HERE/$s" "$s"; }; done
   cargo build --release --quiet; ./target/release/qx check "${@:2}" 2>&1 | tee "$LOG" || true
   SINCE="or before" record_red "$LOG"; say_red; exit
@@ -271,7 +273,18 @@ keep_limits() {
 
 # Limits only shrink: no row of the merged tree may stand above the same row on the tip.
 rows() { grep -o '([a-z0-9-]* [0-9][0-9]*)' | tr -d '()'; }
+# A second worktree often links its test folders to another tree's. Committed ("git commit -a"), such a link replaces the submodule
+# for everybody, and the checks then read whatever stands at that path, or nothing.
+submodules_kept() {
+  local s lost=""
+  for s in $(git config --blob HEAD:.gitmodules --get-regexp path 2>/dev/null | cut -d' ' -f2); do
+    [ "$(git ls-tree HEAD "$s" | cut -c1-6)" = 160000 ] || lost="$lost $s"
+  done
+  [ -z "$lost" ] || { echo "push: no submodule any more in this commit:$lost, nothing pushed"
+    echo "push: put each back: git update-index --add --cacheinfo 160000,COMMIT,FOLDER, with COMMIT from git log --raw -- FOLDER"; exit 1; }
+}
 limits_shrink() {
+  submodules_kept
   local raised
   raised=$(awk 'NR==FNR { tip[$1]=$2; next } ($1 in tip) && $2+0 > tip[$1]+0 { print $1 " " tip[$1] " -> " $2 }' \
     <(git show "$TESTED:${WRITTEN[0]}" | rows) <(rows < "${WRITTEN[0]}"))
