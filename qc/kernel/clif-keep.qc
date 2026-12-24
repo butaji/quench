@@ -111,9 +111,11 @@
     (cond ((pair? q) (match (%car q) ((Job name t caps) (begin (pending! cx (%cdr q)) (name! cx CUR-TOP name) (name! cx CUR-LET name) (print-job! cx name t caps) (drain! cx)))))
           ((pair? r) (match (%car r) ((SharedJob name code n) (begin (shared! cx (%cdr r)) (name! cx CUR-TOP name) (name! cx CUR-LET name) (print-shared cx name code n) (drain! cx)))))
           (else 0))))
+; What the printer takes for granted of its shared helpers, and the law of roots proves: these need no slot of the caller's.
+(define (never-collects? code name) (-> (int sym) truth) (if (%le 0 code) #t (case name ((kq.unbox kq.box kq.eq kq.eq-float kq.eq-rest kq.same-long kq.old kq.symbyte kq.bytelen kq.byteset) #t) (else #f))))
 (define (shared-emit! cx name code as)
   (begin (shared-asked! cx name code (len as))
-         (if (if (%le 0 code) #t (case name ((kq.unbox kq.box kq.eq kq.eq-float kq.eq-rest kq.same-long kq.old) #t) (else #f))) 0 (scoped cx (fn () (root-all! cx))))
+         (if (never-collects? code name) 0 (scoped cx (fn () (root-all! cx))))
          (if (given? code (len as)) (begin (map-i (fn (w i) (state-set! cx (%add (S-GIVEN) i) w)) as 0) (emit! cx (list (quote call) (sig-shared code (len as)) name)))
              (emit! cx (app (list (quote call) (sig-shared code (len as)) name) as)))))
 (define (shared-asked! cx name code n) (begin (ask! cx (AskHelper (SharedJob name code n))) (helper! cx (SharedJob name code n))))
