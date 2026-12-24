@@ -25,7 +25,7 @@
 (define (command-programs c ws)
   (case c
     ((check) (app (quote ("check" "mix" "prof")) (TOOL-PROGRAMS)))
-    ((show) (if (has-text? (cat (list " " (text-in ws 0) " ")) " zero alone sources copies reach ") (quote ()) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
+    ((show) (if (has-text? (cat (list " " (text-in ws 0) " ")) " zero alone sources copies reach lowered unit-table ") (quote ()) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
     ((prof) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS))))
     (else (quote ()))))
 (define (refused ls head)
@@ -60,7 +60,7 @@
         ((starts? "qc/qx/" f) "qx tools") ((starts? "qc/kernel/" f) (kernel-part (stem-of f 10 10))) (else "shared libraries")))
 (define (stem-of f i j) (if (if (< j (%byte-len f)) (if (= (%symbyte f j) 45) #f (not (= (%symbyte f j) 46))) #f) (stem-of f i (+ j 1)) (%slice f i j)))
 (define (kernel-part s)
-  (case s ((js) "JS") ((lua) "Lua") ((clif layout ops) "printer") ((ty) "checker")
+  (case s ((js) "JS") ((lua) "Lua") ((qs layout ops) "printer") ((ty) "checker")
         ((bta agree agree-run agree-shape agree-flat agree-live agree-plain agree-learn agree-out spec clean rules slots held alike unread kin branch frames grow descent words slow) "mix") (else "shared libraries")))
 (define (zero-part ix fs fns)
   (let* ((word " untyped") (n (%sys-run (map (fn (w) (list "env" "QX_INNER=1" (EXE) "show" "alone" w)) (ZERO-PROGRAMS)) 300000))

@@ -17,13 +17,16 @@ path = "src/lib.rs"
 # A compiled program (`quench aot`) starts from this same quench without the compiler.
 [features]
 default = ["compiler"]
-compiler = ["dep:cranelift-codegen", "dep:cranelift-native"]
+compiler = []
 
 [dependencies]
-# The one printer (src/clif): machine forms to machine code.
-cranelift-codegen = { version = "0.137", optional = true, default-features = false, features = ["std", "host-arch"] }
-cranelift-native = { version = "0.137", optional = true }
 libc = "0.2"
+
+# The printer (src/qs/x64.rs) knows x86-64; elsewhere Cranelift makes machine code of its forms.
+[target.'cfg(not(target_arch = "x86_64"))'.dependencies]
+cranelift-codegen = { version = "0.137", default-features = false, features = ["std", "host-arch"] }
+cranelift-native = "0.137"
+cranelift-reader = "0.137"
 
 [[bin]]
 name = "qx"

@@ -6,4 +6,5 @@
 [toolchain]
 channel = "1.99.0"
 components = ["rustfmt", "clippy", "rust-src"]
-targets = ["x86_64-unknown-linux-musl"]
+# `qx build` makes the quench it ships for these: musl asks the processor nothing at start.
+targets = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]

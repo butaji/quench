@@ -2,7 +2,7 @@
 (define (CACHE-EDITS)
   (list (CacheEdit (quote lua) (quote qc/kernel/lua-stmt.qc) "printf '\\n(define (qx-cache-probe x) x)\\n' >> qc/kernel/lua-stmt.qc")
         (CacheEdit (quote heap) (quote qc/kernel/heap.qc) "printf '\\n(qx-cache-probe 0)\\n' >> qc/kernel/heap.qc")
-        (CacheEdit (quote clif) (quote qc/kernel/clif.qc) "printf '\\n(define (qx-cache-probe x) x)\\n' >> qc/kernel/clif.qc")
+        (CacheEdit (quote qs) (quote qc/kernel/qs.qc) "printf '\\n(define (qx-cache-probe x) x)\\n' >> qc/kernel/qs.qc")
         (CacheEdit (quote expander) (quote qc/kernel/surface.qc) "sed -i '1s/^(let ((/(let ((qx-cache-probe 0) (/' qc/kernel/surface.qc")))
 (define (cache-job e) (-> (CacheEdit) (seq (or sym int)))
   (match e

@@ -2,11 +2,11 @@
 //! prefix of the seed's text. A symbol the list misses is placed after the rest: a stale list costs pages, not correctness.
 fn main() {
     println!("cargo:rerun-if-changed=src/quench.order");
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         let order = format!("{}/src/quench.order", std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
         println!("cargo:rustc-link-arg-bin=quench=-Wl,--symbol-ordering-file={order}");
         println!("cargo:rustc-link-arg-bin=quench=-Wl,--no-warn-symbol-ordering");
         // The C library reads its tuning settings from the environment at every start, 134,000 of an empty program's 216,000 instructions. Its empty start hook stands in.
-        println!("cargo:rustc-link-arg-bin=quench=-Wl,--wrap=__tunables_init,--defsym=__wrap___tunables_init=_dl_relocate_static_pie");
+        if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") { println!("cargo:rustc-link-arg-bin=quench=-Wl,--wrap=__tunables_init,--defsym=__wrap___tunables_init=_dl_relocate_static_pie"); }
     }
 }

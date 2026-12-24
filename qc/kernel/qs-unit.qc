@@ -97,7 +97,7 @@
     ((FnOpen n) (begin (fn-tables! cx n) 0))
     ((EnvOpen n) (begin (%store cx ENV (tab-new n)) 0))
     ((SlotsOpen n) (begin (slot-tables! cx n) 0))))
-(define (ended r) (-> (PEnd) data) (match r ((Done v) v) ((Failed why) (list (quote clif-error) why))))
+(define (ended r) (-> (PEnd) data) (match r ((Done v) v) ((Failed why) (list (quote qs-error) why))))
 (define (lower-in world term st tab img)
   (let* ((n (%add 64 (%shr (atoms-in world (atoms-in term 0)) 2)))
          (cx (printer-context st tab (quote kq.main) (case world ((open typed) 1) (else 0)) (if (pair? world) 2 (if (%eq? world (quote typed)) 1 0)) img n)))
@@ -115,7 +115,7 @@
                 (app (import-entries imports) (symtab cx gs))
                 (%cons (quote unit)
                        (%cons
-                        (func-out (func-form cx (quote main) (list SIG-ENTRY
+                        (func-out (qs-text cx (list (quote func) (quote main) SIG-ENTRY
                       (list (quote block) (quote entry) (quote ())
                             (list (quote =) (quote none) (quote iconst) (quote i64) (NIL-WORD))
                             (list (quote =) (quote lo) (quote load) (quote i64) (TRUSTED) (k! (num-at cx STATE)) (%mul 8 (S-GLOBALS-LO)))
@@ -133,9 +133,9 @@
                             (list (quote =) (quote r) (quote call) (sig-of 0) (name-at cx INIT-NAME) (quote none))
                             (quote (set_pinned_reg old))
                             (list (quote return) (quote r))))))
-                (%cons (func-out (func-form cx (name-in-term (kid host 1)) (kids-from host 2))) (map func-out (lsort (code-at cx FUNCS) func-less?)))))
+                (%cons (func-out (qs-text cx host)) (map (fn (f) (func-out (all-kids (kid f 1)))) (lsort (code-at cx FUNCS) func-less?)))))
                 (if (num-at cx OPEN) (exports-of cx t open) (quote ())))))))))))
-(define (func-out e) (-> (data) data) (%cons (kid e 0) (%cons (kid e 1) (map (fn (x) (base-of (name-in-term x))) (kids-from e 2)))))
+(define (func-out e) (-> ((seq data)) data) (if (pair? e) (%cons (%car e) (map (fn (x) (base-of (name-in-term x))) (%cdr e))) e))
 (define (base-of x) (-> (sym) sym)
   (let ((j (last-at x "%" 0 -1))) (if (if (%lt j 0) #f (if (lower-at? x (%add j 1)) (digits-from? x (%add j 2)) #f)) (base-of (%slice x 0 j)) x)))
 (define (last-at t s i at) (-> (sym sym int int) int) (let ((j (%find t s i))) (if (%lt j 0) at (last-at t s (%add j 1) j))))

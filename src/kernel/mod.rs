@@ -5,6 +5,7 @@ mod ops;
 mod read;
 pub mod image;
 pub mod sys;
+#[cfg(feature = "compiler")]
 mod walk;
 
 use std::collections::HashMap;
@@ -12,7 +13,7 @@ use std::collections::HashMap;
 pub type Fixed = std::hash::BuildHasherDefault<std::collections::hash_map::DefaultHasher>;
 
 use mem::{K_BLOCK, K_CLO, K_INT64, K_PAIR, K_STR};
-pub use mem::{Mem, W};
+pub use mem::{Mem, W, layout};
 
 thread_local! {
     static ALLOCATED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -75,7 +76,10 @@ fn whole(src: &[u8]) -> Result<String, String> {
 pub fn run_source(src: &[u8], say: fn(W) -> String) -> Result<String, String> {
     let m = Mem::new();
     let [form] = read(&m, whole(src)?.as_bytes())?[..] else { return Err("a program is one expression".into()) };
-    walk::run(form, m, say)
+    #[cfg(feature = "compiler")]
+    return walk::run(form, m, say);
+    #[cfg(not(feature = "compiler"))]
+    Err(format!("a compiled program runs no source: {}", say(form)))
 }
 
 /// A value an entry returns: (error . WHY) is a failure, anything else is its text.

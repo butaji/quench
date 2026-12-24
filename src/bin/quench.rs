@@ -3,13 +3,12 @@
 
 use std::io::Write;
 
-use ql::kernel::{image, native::run_alone, outcome};
+use ql::kernel::{image, native::{leave, run_alone}, outcome};
 
-/// Ends the process with the program's answer: the system takes its memory and its thread back faster than they are given back one by one.
+/// Ends the process with the program's answer.
 fn end(said: Result<String, String>) -> Result<String, String> {
     print!("{}", said?);
-    let _ = std::io::stdout().flush();
-    unsafe { libc::_exit(0) }
+    leave(0)
 }
 
 fn run(args: Vec<String>) -> Result<String, String> {
