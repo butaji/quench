@@ -134,7 +134,7 @@ type Circle = Circle | string; // refused
 const counted: [number, string] = [1]; // refused
 const pairs = new Map([["a", 1]]);
 const got: number = pairs.get("a"); // refused
-class Old {} // refused
+class Old {}
 export let shared = 1; // refused
 function mutableMaps(dogs: Map<string, Dog>, kept: Set<Dog>): void {
   const wide: Map<string, Animal> = dogs; // refused
@@ -270,3 +270,29 @@ let moved: string | number = "a";
 const unpacked = (): string => { if (typeof moved === "string") { [moved] = [1]; return moved; } return ""; }; // refused
 const asked = async (x: unknown) => typeof x === "string";
 const claimed = (u: unknown): string => asked(u) ? u : ""; // refused
+class Kind1 { x: number; } console.log(new Kind1()); // refused
+class Kind3 { x: number; constructor() { this.m(); this.x = 1; } m(): number { return this.x; } } console.log(new Kind3()); // refused
+class Kind5 { a: number = this.b; b: number = 1; } console.log(new Kind5()); // refused
+class Kind6 { private x = 1; } console.log(new Kind6().x); // refused
+class Kind7 { protected x = 1; } console.log(new Kind7().x); // refused
+class Kind8 { #x = 1; is(o: Kind8): boolean { return o.#x === 1; } } const o8: Kind8 = { is: (o: Kind8): boolean => true }; console.log(o8); // refused
+class Kind9 { readonly x: number = 1; m(): void { this.x = 2; } } console.log(new Kind9()); // refused
+class Kind10 { m(): number { return 1; } } class Next10 extends Kind10 { m(): string { return "x"; } } console.log(new Next10()); // refused
+class Kind11 { x: number | string = 1; } class Next11 extends Kind11 { x: number = 1; } console.log(new Next11()); // refused
+class Kind12 { m(): number { return 1; } } const f12 = new Kind12().m; console.log(f12()); // refused
+class Kind14 { constructor(x: number) { console.log(x); } } class Next14 extends Kind14 { constructor() { super("x"); } } console.log(new Next14()); // refused
+class Kind15 { x = 1; } class Next15 extends Kind15 { y: number; constructor() { super(); console.log(this.y); this.y = 2; } } console.log(new Next15()); // refused
+class Kind17<T> { v: T; constructor(v: T) { this.v = v; } } const a17: Kind17<string> = new Kind17<number>(1); console.log(a17); // refused
+class Kind18<T> { v: T; constructor(v: T) { this.v = v; } } const a18: Kind18<number | string> = new Kind18<number>(1); console.log(a18); // refused
+class Kind19 { x: number = 1; m(): () => number { return function () { return this.x; }; } } console.log(new Kind19().m()); // refused
+class Kind20 { static a: number = Kind20.b; static b: number = 1; } console.log(Kind20.a); // refused
+class Kind21 { get g(): number { return 1; } } const a21 = new Kind21(); a21.g = 2; console.log(a21); // refused
+class Kind22 { get g(): number { return 1; } } const o22 = { ...new Kind22() }; console.log(o22); // refused
+class Kind23 { x!: number; } console.log(new Kind23().x); // refused
+class Kind24 { constructor() { return; } x: number = 1; } console.log(new Kind24()); // refused
+class Kind25 { a: number = 1; } class Next25 { b: number = 1; } const f25 = (x: Kind25 | Next25): number => { if (x instanceof Kind25) return 1; return x.b; }; console.log(f25(new Kind25())); // refused
+class Kind26 { private x = 1; } class Next26 extends Kind26 { x = "s"; } console.log(new Next26()); // refused
+class Kind27 { x: number; constructor() { const f27 = (): number => this.x; console.log(f()); this.x = 1; } } console.log(new Kind27()); // refused
+class Kind28 { then(): number { return 1; } } console.log(new Kind28()); // refused
+class Kind30 { x: number = 1; constructor(public x: string) { } } console.log(new Kind30("q")); // refused
+class Kind32 { constructor(x: number) { console.log(x); } } class Next32 extends Kind32 { } console.log(new Next32()); // refused

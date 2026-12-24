@@ -17,7 +17,8 @@
           (let* ((r (binding-pattern cx (decorators cx t))) (o (tk? (%cdr r) (quote ?)))) (ts-typed-as (%car r) (ts-annot cx (if o (nx (%cdr r)) (%cdr r))) (if o 1 0))))
       (binding-pattern cx t)))
 (define (ts-prop-param cx t)
-  (let ((r (ts-param cx (ts-past-access t)))) (%cons (PropParam (%car r)) (%cdr r))))
+  (let ((r (ts-param cx (ts-past-access t)))) (%cons (PropParam (if (typed? t) (Annot (%car r) (TTuple (ts-access-words t)) 0) (%car r))) (%cdr r))))
+(define (ts-access-words t) (-> (Token) (seq TItem)) (if (ts-access? t) (%cons (TItem (tword t) (quote ()) 0 0) (ts-access-words (nx t))) (quote ())))
 (define (ts-past-access t) (if (ts-access? t) (ts-past-access (nx t)) t))
 (define (ts-past-this cx t)
   (if (if (ts? t) (tk? t (quote this)) 0) (let ((a (ts-annot cx (nx t)))) (skip-if (%cdr a) COMMA)) t))
@@ -208,7 +209,7 @@
 (define (ts-no-member cx t) (-> (int Token) (pair Made Token)) (%cons (Members (quote ())) (semi (%cdr (ts-member cx t)))))
 (define (ts-past-mark t) (if (if (tk? t (quote ?)) 1 (tk? t (quote !))) (if (ts? t) (nx t) t) t))
 (define (ts-field t ty r) (-> (Token (or nil Ty) (pair (or nil Expr) Token)) (pair (or nil Expr) Token))
-  (if (typed? t) (%cons (TsAs (quote field) (if (%null? (%car r)) (id-node (quote undefined)) (%car r)) ty) (%cdr r)) (%cons (as-typed (%car r) (note-of ty)) (%cdr r))))
+  (if (typed? t) (%cons (TsAs (if (%null? (%car r)) (quote unset) (quote field)) (if (%null? (%car r)) (id-node (quote undefined)) (%car r)) ty) (%cdr r)) (%cons (as-typed (%car r) (note-of ty)) (%cdr r))))
 
 (define (ts-ctor f) (-> (Expr) Expr)
   (match f
@@ -281,3 +282,17 @@
 (define (ts-stmts-go cx t end top xs) (-> (int Token sym int (seq Stmt)) (pair (seq Stmt) Token))
   (if (tk? t end) (%cons xs t)
       (let ((r (statement-of cx t top))) (ts-stmts-go cx (%cdr r) end top (%cons (At (tstart t) (%car r)) xs)))))
+(define (ts-mods t) (-> (Token) (seq sym)) (if (ts-modifier? t) (%cons (tword t) (ts-mods (nx t))) (if (cls-modifier? t (quote static)) (ts-mods (nx t)) (quote ()))))
+(define (ts-marked-all ws made) (-> ((seq sym) Made) Made)
+  (match made
+    ((Members defs)
+     (if (%null? defs) made
+         (match (%car defs)
+           ((MemberDef _ key _ static _) (Members (app defs (map (fn (w) (MemberDef (str-of w) key (quote ()) static 0)) ws))))
+           (else made))))
+    (else made)))
+(define (ts-class-note cx t) (-> (int Token) MemberDef)
+  (let* ((g (ts-tparams cx t)) (s (if (tk? (%cdr g) (quote extends)) (class-super cx (nx (%cdr g))) (%cons (quote ()) (%cdr g))))
+         (a (if (ts-open? (%cdr s)) (ts-type-args cx (%cdr s)) (%cons (quote ()) (%cdr s))))
+         (i (if (nm? (%cdr a) (quote implements)) (%car (ts-list cx (nx (%cdr a)) (quote ()))) (quote ()))))
+    (MemberDef (str-of (quote class)) (Text "") (FuncExpr (quote ()) (list (TsSig (%car g) (TInter (list (TName (quote super) (%car a)) (TInter i))))) (quote ()) 0 0 (quote ()) 0) 1 0)))

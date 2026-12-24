@@ -121,7 +121,7 @@
     (else (quote ()))))
 (define (library-mem g q args name) (-> (Gl sym (seq ST) sym) (or nil SMem))
   (nm-or-nil (mems-stated (decl-env g q args) (keep (fn (m) (%eq? (member-name m) name)) (concat-map (fn (t) (match t ((TObj ms) ms) (else (quote ())))) (joined-types (decl-type g q))))) name))
-(define (decl-type g q) (match (decl-of g q) ((SDecl _ _ _ _ ty) ty)))
+(define (decl-type g q) (match (decl-of g q) ((SDecl pos kind _ _ ty) (if (%eq? kind (quote class)) (class-decl-type g q pos ty) ty))))
 (define (joined-types ty) (-> (Ty) (seq Ty)) (match ty ((TInter ts) ts) (else (list ty))))
 (define (parts g t) (-> (Gl ST) (seq ST)) (let ((o (st-open g t))) (match o ((SUni ts) ts) (else (if (is? o (quote never)) (quote ()) (list o))))))
 
@@ -158,6 +158,7 @@
 (define (WRITABLE) 0)
 (define (READONLY) 1)
 (define (METHOD) 2)
+(define (GETTER) 3)
 (define (mem-hold m) (match m ((SMem _ _ _ ro) ro)))
 (define (mem-name m) (match m ((SMem n _ _ _) n)))
 (define (mem-type m) (match m ((SMem _ x _ _) x)))

@@ -10,7 +10,7 @@
   (let* ((r (fn-rest cx t gen async)) (z (%cdr r))) (%cons (FuncDecl name (%car (%car r)) (%cdr (%car r)) gen async a (text-in (tsrc t) a (tend z))) (nx z))))
 (define (function-rest-expr cx t name a async gen method) (let* ((r (fn-rest cx t gen async)) (z (%cdr r))) (%cons (FuncExpr name (%car (%car r)) (%cdr (%car r)) gen async (text-in (tsrc t) a (tend z)) method) (nx z))))
 (define (acc-check acc f) (if acc (match f ((FuncExpr _ ps _ _ _ _ _) (acc-params acc ps)) (else 0)) 0))
-(define (acc-params acc ps) (if (%eq? acc (quote get)) (if (%null? ps) 0 (unexpected)) (if (%null? ps) (unexpected) (if (%null? (%cdr ps)) (rest-target-check (%car ps)) (match (%car ps) ((TsSig _ _) (acc-params acc (%cdr ps))) (else (unexpected)))))))
+(define (acc-params acc ps) (if (%eq? acc (quote get)) (if (%null? ps) 0 (match (%car ps) ((TsSig _ _) (acc-params acc (%cdr ps))) (else (unexpected)))) (if (%null? ps) (unexpected) (if (%null? (%cdr ps)) (rest-target-check (%car ps)) (match (%car ps) ((TsSig _ _) (acc-params acc (%cdr ps))) (else (unexpected)))))))
 (define (rest-target-check p) (match p ((Rest _) (unexpected)) (else 0)))
 (define (params cx t) (param-go (cx-on cx (IN-PARAMS)) (ts-past-this cx (want t LP)) (quote ())))
 (define (param-go cx t ps) (if (tk? t RP) (%cons (rev ps) (nx t)) (let* ((r (param-of cx t)) (u (%cdr r)) (qs (%cons (%car r) ps))) (param-go cx (if (tk? u RP) u (want u COMMA)) qs))))

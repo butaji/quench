@@ -114,4 +114,38 @@ async function later(): Promise<void> {
   try { await Promise.reject("no"); } catch (e) { caught = typeof e; }
   sure(i === 1 && s === "u" && all.join() === "2,3" && await nested === 2 && sum === 5 && caught === "string", "promises");
 }
-later().then(() => { console.log("holds"); });
+interface Solid { area(): number; readonly name: string }
+abstract class Base implements Solid {
+  readonly name: string;
+  protected scale = 1;
+  constructor(name: string) { this.name = name; }
+  area(): number { return 0; }
+  grown(by: number): Base { this.scale = this.scale * by; return this; }
+}
+class Block extends Base {
+  static made = 0;
+  static of(side: number): Block { Block.made += 1; return new Block(side); }
+  #side: number;
+  constructor(side: number) { super("square"); this.#side = side; }
+  area(): number { return this.#side * this.#side * this.scale; }
+  same(o: Block): boolean { return this.#side === o.#side; }
+  get double(): number { return this.#side * 2; }
+}
+class Disc extends Base { constructor(private readonly r: number, public tag = "c") { super("circle"); } area(): number { return 3 * this.r * this.r; } said(): string { return super.area() + this.tag; } }
+class Stack<T> {
+  private readonly items: T[] = [];
+  last?: T;
+  push(x: T): number { this.items.push(x); this.last = x; return this.items.length; }
+  *all(): Generator<T> { yield* this.items; }
+  map<U>(f: (x: T) => U): Stack<U> { const s = new Stack<U>(); for (const x of this.items) s.push(f(x)); return s; }
+  async size(): Promise<number> { await null; return this.items.length; }
+}
+const solids: Solid[] = [Block.of(3), new Disc(1)];
+const pile = new Stack<number>();
+pile.push(1);
+pile.push(2);
+function which(x: Block | string): string { return x instanceof Block ? "block" + x.double : x; }
+sure(solids.map((x) => x.area()).join() === "9,3" && new Block(2).grown(3).area() === 12 && new Disc(2).said() === "0c", "classes that extend");
+sure([...pile.map((n) => "n" + n).all()].join() === "n1,n2" && pile.last === 2 && Block.made === 1, "generic classes");
+sure(which(new Block(2)) === "block4" && which("t") === "t" && new Block(1).same(new Block(1)), "private names");
+later().then(() => { return pile.size(); }).then((n) => { sure(n === 2, "async methods"); console.log("holds"); });

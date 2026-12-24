@@ -39,6 +39,7 @@ interface Operators {
   ">="(left: number, right: number): boolean;
   ">="(left: string, right: string): boolean;
   "in"(name: string, of: object): boolean;
+  "instanceof"(value: unknown, of: object): boolean;
 }
 // What + and a template turn into text without calling a method of the value.
 type Printed = string | number | boolean | bigint | null | undefined;
