@@ -572,4 +572,4 @@
  (takes ends-not endsseen) (gives ends-not endsseen) (takes ends-call endsfn rnode endsseen) (gives ends-call endsseen) (takes ends-let endsfn rbinds rterm endsseen) (gives ends-let endsseen)
  (takes part-below endsfn rterm) (gives part-below int) (takes counted-to endsfn rterm) (gives counted-to int) (takes with-test endsfn sym int) (gives with-test endsfn) (takes less-test? rterm) (gives less-test? truth)
  (takes above-one endsfn rterm) (gives above-one endsfn) (takes below-one endsfn rterm) (gives below-one endsfn) (takes end-measure endsfn rterms rterm) (gives end-measure int) (takes end-counted endsfn rterms rnode rterm) (takes end-stays? endsfn int rterms) (takes end-bound endsfn sym rterm int) (gives end-counted int) (gives end-stays? truth) (gives end-bound endsfn) (takes end-said endsfn rterm) (gives end-said rterm) (takes end-step namedterms sym) (gives end-step rterm)
-)
+ (takes gv-tag? rnode rterm) (takes gv-tags rnode nameset rterm) (gives gv-tags nameset) (takes gv-names? rnode nameset rterm) (gives gv-names? truth) (gives gv-tag? truth))
