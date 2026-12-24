@@ -30,7 +30,7 @@
         (else (Loud))))
 (define (quiet-op? h) (-> (data) truth)
   (case h
-    ((%add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %eq? %kindeq %null? %ptr? %flt %fle %feq %fadd %fsub %fmul %fdiv %fpow %frem %fsqrt %ffloor %i2f %f2i
+    ((%add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %eq? %kindeq %null? %ptr? %flt %fle %feq %fadd %fsub %fmul %fdiv %fsqrt %ffloor %i2f %f2i
       %len %byte-len %symbyte %byte-set %get32 %get64 %put32 %put64 %car %cdr %load %store %at %at! %peek %word %poke %peek8 %poke8 %addr %block-at %state %madvise %written %give %given) #t)
     (else #f)))
 (define (quiet-fns fns) (-> ((seq FnAt)) Marks)
