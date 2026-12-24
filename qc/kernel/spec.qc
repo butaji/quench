@@ -91,7 +91,7 @@
 (define (known-raw? a) (case (%car a) ((S E) #t) (else #f)))
 (define (raw v) (case (%car v) ((S E) (%car (%cdr v))) (else (fail (list (quote not-static) v)))))
 (define (arity-end ids vs) (-> (ints vals) int)
-  (if (%eq? ids vs) 0 (fail (if (%null? ids) (quote extra-argument) (quote missing-argument)))))
+  (if (%null? ids) (if (%null? vs) 0 (fail (quote extra-argument))) (fail (quote missing-argument))))
 (define (bind ids vs env)
   (if (if (%null? ids) 1 (%null? vs)) (begin (arity-end ids vs) env)
       (%cons (%cons (%car ids) (val-cell (%car vs))) (bind (%cdr ids) (%cdr vs) env))))
