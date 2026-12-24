@@ -168,7 +168,7 @@
 (define (holds-tree? st ts seen poly) (-> (State (seq Type) (seq int) (seq int)) truth)
   (if (%null? ts) #f
       (let* ((t (root-of st (%car ts))) (more (%cdr ts)) (i (id-of t)))
-        (if (mem? i seen) (holds-tree? st more seen poly) (if (mem? i poly) #t
+        (if (mem? i seen) (holds-tree? st more seen poly) (if (flat-up? st t) (holds-tree? st more (%cons i seen) poly) (if (mem? i poly) #t
             (let ((go (fn (us) (holds-tree? st (app us more) (%cons i seen) poly))))
               (match t
                 ((Cell _ a b) (go (list2 a b))) ((Union _ _ ps) (go (all-of ps))) ((Record _ _ _ fs rest) (go (app fs rest)))
@@ -176,7 +176,9 @@
                 ((Const _ _) (go (quote ()))) ((But _ _) (go (quote ()))) ((Below _ _ _) (go (quote ()))) ((Arrow _ _ _ _) (go (quote ())))
                 ((Kinds _ m) (if (%eq (%and m 24) 0) (go (quote ())) #t))
                 ((Var _ _ _ b _) (let ((ls (%load b 0))) (if (%null? ls) #t (go ls))))
-                (else #t))))))))
+                (else #t)))))))))
+(define (flat-up? st t) (-> (State Type) truth) (match t ((Var _ _ _ b _) (any? (fn (u) (flat-kind? (root-of st u))) (%load b 1))) (else #f)))
+(define (flat-kind? u) (-> (Type) truth) (match u ((Kinds _ m) (%eq (%and m 24) 0)) ((Const _ _) #t) ((Below _ _ _) #t) (else #f)))
 (define (checked-types input) (-> (Term) Term)
   (let ((once (owned (fn (c) (faults-for c input #f)))))
     (match once ((Found _ _ whole _) (found-term (if whole once (owned (fn (c) (faults-for c input #t)))))))))
