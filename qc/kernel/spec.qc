@@ -74,7 +74,7 @@
 (define (kin-put! st c row) (ask! st (list (quote kin) c row)))
 (define (tally! st t d) (ask! st (list (quote tally) t d)))
 (define (faulted st t) (shift k (list (quote fault) t)))
-(define (fault st h vs) (begin (quote apart) (faulted st (call-of h (map (fn (v) (lift-const st v)) vs)))))
+(define (fault st h vs) (begin (quote apart) (faulted st (call-of (if (inert-op? h) (lift-const st h) h) (map (fn (v) (lift-const st v)) vs)))))
 (define (fault-arg v) (if (%eq? (%car v) (quote S)) (raw v) 0))
 (define (sp-term st t env lt) (lifted-term st (fn () (sp st t env lt)) lt))
 (define (lift-const st v) (const-term (const-name st v) v))

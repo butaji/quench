@@ -277,7 +277,7 @@
             (list "allocation-short" (probe "(alloc 0 ())") arity)
             (list "record-short" (probe "(sop %rec ((k 2) (k ())))") arity)
             (list "unknown-operation" (probe "(sop %bogus ((k 1)))") (quote (mix-error (unknown-operation %bogus))))
-            (list "fault-load-operands" (probe "(sop %load ((k 2) (k 7)))") (quote (residual (%load 2 7) ())))
+            (list "fault-load-operands" (probe "(sop %load ((k 2) (k 7)))") (quote (residual ((quote %load) 2 7) ())))
             (list "fault-store-operands" (probe "(sop %store ((k 2) (k 7) (k 9)))") (quote (residual (%store 2 7 9) ())))
             (list "call-unary-short" "((dcall (v 1) ()) (-1 () (k 0) () () 0 0 0 0) ((1 %car 0)) 0 () () ())" arity)
             (list "call-binary-short" "((dcall (v 1) ((k 1))) (-1 () (k 0) () () 0 0 0 0) ((1 %cons 0)) 0 () () ())" arity)

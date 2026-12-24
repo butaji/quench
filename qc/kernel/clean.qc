@@ -385,7 +385,7 @@
   (let ((h (%car t)))
     (begin (if (sym? h) 0 (shape-of st h))
            (let ((ss (map (fn (t) (shape-of st t)) (%cdr t))))
-             (if (op-head? h) (op-shape st t ss) (result-read st h ss))))))
+             (cond ((op-head? h) (op-shape st t ss)) ((const? st h) (quote never)) (else (result-read st h ss)))))))
 (define (outcome st s)
   (if (pair? s) (if (%eq? (%car s) (quote is)) (if (const? st (cadr s)) (if (truthy-k (cval st (cadr s))) (quote yes) (quote no)) (quote none)) (quote yes)) s))
 (define (op-shape st t ss)
