@@ -83,7 +83,7 @@
           ((%eq? h (quote T)) (begin (map (fn (b) (upd fx A1 (%car b) (ae fx (cadr b) ctx))) (cadr t)) (ae fx (caddr t) ctx)))
           ((%eq? h (quote I)) (ae-if fx t ctx (known fx (caddr t))))
           ((%eq? h (quote R)) (begin (force fx (ae fx (cadr t) ctx)) DYN))
-          ((%eq? h (quote H)) (begin (to-dyn fx (cadr t)) (force fx (ae fx (caddr t) ctx)) DYN))
+          ((%eq? h (quote H)) (begin (to-dyn fx (cadr t)) (force fx (ae fx (caddr t) ctx)) (if (named-in? (cadr t) (caddr t)) DYN BOT)))
           ((%eq? h (quote O)) (ae-node fx t ctx))
           (else (begin (if (%eq? (%load (%load fx NODE) (cadr t)) t) 0 (node-at! fx (cadr t) t)) (ae-call fx (cadr t) (ae fx (caddr t) ctx) (map (fn (x) (ae fx x ctx)) (cadddr t)) ctx (cadddr t)))))))
 (define (ae-if fx t ctx k)
