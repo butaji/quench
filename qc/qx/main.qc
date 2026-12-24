@@ -456,7 +456,7 @@
 (define (show-program ws)
   (let* ((step (text-in ws 0)) (pre (if (%eq? (text-in ws 1) "-e") (text-in ws 2) #f)) (r (drop ws (if pre 3 1))))
     (if (pair? r) (show-step step pre (text-in r 0) (map (fn (a) (one-in a)) (%cdr r)))
-        (fail "usage: qx show zero|alone|tree|qc|free|residual|why|p1|analysis|maker|compiler|compiler-image|p1-image|p1-value|jones|jones-places|reasons|typed|forms|value|image|native FILE [ARGS...]"))))
+        (fail "usage: qx show zero|alone|tree|qc|free|residual|why|p1|analysis|maker|compiler|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked|reasons|typed|forms|value|image|native FILE [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
     ((qc) (expand-in! (list file) (quote ()) #t 4 (quote (%open))))
@@ -482,7 +482,7 @@
       ((p1) (show-data (value-of (quote bc) (quoted (%car (p1-parts file args))) 9)))
       ((typed) (let ((terms (one-in (%sys-read file))))
                  (show-data (image-apply "typed" (jones-tool (quote kept-in)) (if (%eq? (kid terms 0) (quote quote)) (kid terms 1) terms) 7))))
-      ((jones jones-places) (show-data (p1-jones step lang file args)))
+      ((jones jones-places jones-checked) (show-data (p1-jones step lang file args)))
       ((reasons) (each (fn (part) (each (fn (row) (say (list (%sys-show row) (nl)))) (all-kids part))) (all-kids (p1-jones step lang file args))))
       ((why) (show-data (mix-value file (quote mix-why) 7)))
       ((call-costs) (show-data (mix-value file (quote mix-costs) 7)))
@@ -539,7 +539,7 @@
     (cond (places? (image-apply step (jones-tool (quote own-places)) request 7))
           ((%eq? step (quote reasons)) (image-apply step (jones-tool (quote reasons-in)) request 7))
           (else
-        (let ((cost (image-apply step (jones-tool (quote jones-of)) request 7)))
+        (let ((cost (image-apply step (jones-tool (if (%eq? step (quote jones-checked)) (quote checked-jones) (quote jones-of))) request 7)))
           (if (head-is? cost (quote unbound)) (fail (%symcat "unbound residual operand " (%sys-show (kid cost 1)))) cost))))))
 (define (jones-tool root) (list (quote let) (layout-fns) (ex-raw (in-roots (app (FILES (quote checker)) (FILES (quote jones)))) (list root))))
 (define (checker-tool) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote checker))) (quote (checked-types)))))
