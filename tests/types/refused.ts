@@ -658,3 +658,14 @@ export const Re_h = (a: string, b = a): number => b; // refused
 export class Re_W2 { static readonly z: Re_W2 = new Re_W2(); static readonly k: number = 1; j = Re_W2.k; } // refused
 let Re_vv: unknown = "a"; const Re_two = (a: unknown, _b: unknown): a is string => typeof a === "string"; if (Re_two(Re_vv, Re_vv = 1)) { const zz: string = Re_vv; console.log(zz); } // refused
 if (Re_p1(Re_vv, "n")) { const zz: string = Re_vv; console.log(zz); } // refused
+type Rf_T = string; export const Rf_f = <T,>(x: T): { a: T } => { type L = { a: T }; const l: L = { a: x }; return l; }; // refused
+export const Rf_g = () => { type L = { a: number }; const l: L = { a: 1 }; return l; }; export const Rf_gs: string = Rf_g().a; // refused
+const Rf_o1 = { a: 1, b: "x" }; Object.assign(Rf_o1, { a: "s" }); // refused
+Object.assign(Rf_o1, { z: 1 }); // refused
+const Rf_o2: { b: string } = Rf_o1; Object.assign(Rf_o1, Rf_o2); // refused
+const Rf_ro: { readonly a: number } = { a: 1 }; Object.assign(Rf_ro, { a: 2 }); // refused
+export const Rf_n: string | undefined = [1][Symbol.iterator]().next().value; // refused
+export const Rf_d = [1][Symbol.iterator]; // refused
+export const Rf_h = () => { class K { #p = 1; q = "a"; m(): number { return this.#p; } } return new K(); }; export const Rf_hq: number = Rf_h().q; export const Rf_hm: number = Rf_h().m(); // refused
+export const Rf_u: Rf_T = "a";
+export const Rf_w = Object.assign({ a: 1 }, { a: "x" }).a + 1; export const Rf_w2: number = Object.assign({ a: 1 }, { a: "x" }).a; // refused

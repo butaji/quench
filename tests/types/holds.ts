@@ -441,3 +441,8 @@ class Re_T { static readonly zero = new Re_T(0); #a = 1; private constructor(rea
 const Re_d = ({ a = 1, b: { c = "z" } = {} }: { a?: number; b?: { c?: string } } = {}): string => a + c;
 const Re_t = [1, "a", true] as const; const Re_t0: (typeof Re_t)[0] = 1; const Re_b = (a: number, b = a + 1): number => a + b;
 sure([Re_o("a", "b"), Re_o(1, 2, 3), [...Re_g("g")].join(), Re_p(Re_v, "s") ? Re_v.length : 0, Re_h({ k: "a" }), Re_n.length, Re_m, Re_T.of(2).c, Re_T.zero.has(Re_T.zero), Re_T.zero.has({}), Re_d(), Re_t0, Re_b(1)].join(" ") === "a 3 g 2 a 2 no 2 true false 1z 1 3", "overloads with rest, guards and generators, guards on fields, one object of a class, earlier parameters in defaults");
+const Rf_o = { a: 1, b: "x" }; const Rf_r: { a: number } = Object.assign(Rf_o, { a: 2 }); const Rf_q: { a: number; b: string; c: boolean } = Object.assign({}, Rf_o, { c: true });
+class Rf_P { x = 0; constructor(p: { x: number }) { Object.assign(this, { x: p.x }); } }
+const Rf_i = new Map([["k", 1]])[Symbol.iterator](); const Rf_s = Rf_i.next(); const Rf_e = Rf_i.next();
+const Rf_l = () => { type L = { a: number }; const l: L = { a: 1 }; return l; }; const Rf_k = () => { interface L { b: string } class K { constructor(readonly z: L) {} } return new K({ b: "k" }); };
+sure([Rf_r.a, Rf_o.a, Rf_q.b, Rf_q.c, new Rf_P({ x: 3 }).x, Rf_s.done ? "" : Rf_s.value[0], Rf_e.done, "ab"[Symbol.iterator]().next().value, Rf_l().a, Rf_k().z.b].join(" ") === "2 2 x true 3 k true a 1 k", "Object.assign, iterators taken by hand, types that leave their function");

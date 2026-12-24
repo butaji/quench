@@ -73,3 +73,16 @@
 (define (st-assign-if env op t v) (-> (SEnv sym Target Expr) ST)
   (let* ((g (env-g env)) (x (st-target env t)) (put (st-check env v (slot-of env t))))
       (uni (list put (case op ((&&=) (filtered g (IsTrue) #f x)) ((||=) (filtered g (IsTrue) #t x)) (else (without g x (quote (undefined null)))))))))
+(define (iterator-of env t) (-> (SEnv ST) ST) (SFun (quote ()) (quote ()) (SRef (quote IterableIterator) (list (st-items env t))) (quote ())))
+(define (assigns? env f args) (-> (SEnv Expr (seq Expr)) truth)
+  (match f
+    ((Member of key kind _) (if (if (%eq kind 0) (if (%eq? (key-text key) (quote assign)) (%eq? (name-asked of) (quote Object)) #f) #f) (if (%null? (env-bind env (quote Object))) (if (pair? args) (not (any? spread? args)) #f) #f) #f))
+    (else #f)))
+(define (st-assigned env to from) (-> (SEnv Expr (seq Expr)) ST)
+  (match to
+    ((Object _ _) (st-of env (Object (concat-map (fn (e) (match e ((Object ps _) ps) (else (list (SpreadProp e 0))))) (%cons to from)) 0) (quote ())))
+    (else (begin (each (fn (e) (match e ((Object ps _) (each (fn (p) (put-one env to p)) ps)) (else (st-refuse env "Object.assign onto a value takes object literals: another object could hold more fields than its type says")))) from) (st-of env to (quote ()))))))
+(define (put-one env to p) (-> (SEnv Expr Prop) ST)
+  (match p
+    ((Prop key v kk kind) (if (if (%eq kk 0) (if (str-is? kind (quote get)) #t (str-is? kind (quote set))) #t) (st-refuse env "Object.assign onto a value takes plain fields") (st-of env (Assign (Word (quote =)) (MemberTarget to key 0 0) v 0) (quote ()))))
+    (else (st-refuse env "Object.assign onto a value takes plain fields"))))

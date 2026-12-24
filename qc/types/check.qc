@@ -362,7 +362,7 @@
                    (if (%null? src) (fail (err-text path 0 "cannot be read, and only files of the program are checked"))
                        (let ((body (st-parse path src)))
                          (match (load-all (froms path body) (nm-add seen path) got)
-                           ((Loaded mods2 order2) (let ((m (st-module path src body))) (Loaded (spaces-put mods2 path src m body) (%cons m order2)))))))))))) got todo))
+                           ((Loaded mods2 order2) (let ((m (st-module path src body))) (Loaded (inners-put (spaces-put mods2 path src m body) m body) (%cons m order2)))))))))))) got todo))
 (data (Checked list) ((Checked = checked) (mods ModTree) (errs (seq sym))))
 (define (check-mod m got) (-> (SMod Checked) Checked)
   (match got

@@ -76,12 +76,9 @@ interface Iterable<out T> {}
 
 // next gives undefined at the end: a generator that returns something else is refused.
 interface Generator<out T, out R = void, out N = unknown> extends Iterable<T> {
-  next(): { readonly done: boolean; readonly value: T | undefined };
+  next(): IteratorStep<T>;
 }
-interface IteratorStep<out T> {
-  readonly done: boolean;
-  readonly value: T | undefined;
-}
+type IteratorStep<T> = { readonly done: false; readonly value: T } | { readonly done: true; readonly value: undefined };
 interface IterableIterator<out T> extends Iterable<T> {
   drop(count: number): IterableIterator<T>;
   every(test: (item: T, index: number) => boolean): boolean;
@@ -99,7 +96,7 @@ interface IterableIterator<out T> extends Iterable<T> {
 }
 interface AsyncIterable<out T> {}
 interface AsyncGenerator<out T, out R = void, out N = unknown> extends AsyncIterable<T> {
-  next(): Promise<{ readonly done: boolean; readonly value: T | undefined }>;
+  next(): Promise<IteratorStep<T>>;
 }
 
 // Promises of promises are one promise when they run, and here too. No other object has then, so await opens nothing else.
@@ -500,7 +497,9 @@ interface JSON {
 }
 declare const JSON: JSON;
 
+// The checker reads a call of assign as the fields it sets.
 interface ObjectConstructor {
+  assign<T extends object>(target: T, ...from: never[]): T;
   entries<T>(of: Readonly<Record<string, T>>): (readonly [string, T])[];
   entries(of: object): (readonly [string, unknown])[];
   freeze<T>(value: T): Readonly<T>;
