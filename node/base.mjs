@@ -7,7 +7,7 @@ let made;
 const cjs = (e, src, url) => { const m = made; made = undefined; return m?.url === url && m.src === src ? m.fn : e.H.compile(url, `function (exports, require, module, __filename, __dirname) {${src.replace(/^#!.*/, '')}\n}`); };
 const isModule = (e, src, f) => { if (!MODULE.test(src)) return false; try { const url = f ? href(e, f) : 'file:///', fn = cjs(e, src, url); made = { url, src, fn }; return false; } catch { return true; } };
 export default {
- builtins:e=>({builtinIds:e.ids,natives:e.text,config:'{"target_defaults":{},"variables":{}}',compileFunction:e.compile,setInternalLoaders(ib,rq){e.internalBinding=ib;e.require=rq},builtinCategories:{cannotBeRequired:[],canBeRequired:e.ids},hasCachedBuiltins:()=>true}),
+ builtins:e=>({builtinIds:e.ids,natives:Object.fromEntries(e.ids.map(i=>[i,''])),config:'{"target_defaults":{},"variables":{}}',compileFunction:e.compile,setInternalLoaders(ib,rq){e.internalBinding=ib;e.require=rq},builtinCategories:{cannotBeRequired:[],canBeRequired:e.ids},hasCachedBuiltins:()=>true}),
  // ES modules: Quench links and runs the graph itself and asks only these three questions; Node's resolver and CommonJS loader answer.
  module_wrap(e) {
   const R = (m) => e.require(m), named = (x) => { const o = { __proto__: null }; if (x !== null && (typeof x === 'object' || typeof x === 'function')) for (const k of Object.keys(x)) try { o[k] = x[k]; } catch {} o.default = x; return o; };
@@ -19,9 +19,12 @@ export default {
    if (kind === e.C.S_IFREG && real === undefined) reals.set(d, real = fs.realpath(d, 'utf8'));
    const u = kind === e.C.S_IFREG ? `file://${real === '/' ? '' : real}${f.slice(at)}` : kind === e.C.S_IFLNK && fs.internalModuleStat(f) === 0 ? 'file://' + fs.realpath(f, 'utf8') : ''; if (PLAIN.test(u)) return u;
   };
+  // With hooks (module.register starts a thread for them, module.registerHooks fills a list), Node's own loader answers.
+  const hooked = () => (e.hooks || R('internal/modules/customization_hooks').loadHooks.length || R('internal/modules/customization_hooks').resolveHooks.length) && R('internal/modules/esm/loader').getOrInitializeCascadedLoader(), said = new Map();
   e.H.host(e.boot = {
    resolve(base, spec) {
     if (!/^[a-z]+:/i.test(base)) base = R('internal/url').pathToFileURL(R('path').resolve(base)).href; // [eval] and the like stand in the working directory
+    const by = hooked(); if (by && spec !== base) { const { url, format } = by.resolveSync(spec, base); said.set(url, format); return url; }
     let dir = dirs.get(base); if (dir === undefined) dirs.set(base, dir = PLAIN.test(base) ? base.slice(0, base.lastIndexOf('/') + 1) : base);
     const key = `${dir}\n${spec}`; let u = spec === base ? spec : urls.get(key);
     if (u === undefined) urls.set(key, u = near(dir, spec) ?? R('internal/modules/esm/resolve').defaultResolve(spec, { __proto__: null, parentURL: base, conditions: undefined, importAttributes: {} }).url);
@@ -29,10 +32,11 @@ export default {
    },
    load(key) {
     const [url, type] = key.split('\n'); if (url.startsWith('node:')) return named(R(url.slice(5))); if (texts.has(url)) return texts.get(url);
+    const by = hooked(); if (by) { const w = by.loadAndTranslateForRequireInImportedCJS(url, { format: said.get(url), importAttributes: type ? { type } : {} }); if (texts.has(url)) return texts.get(url); w.start(); return w.names; }
     if (url.startsWith('data:')) { const m = /^data:([^,]*?)(;base64)?,(.*)$/s.exec(url), t = m[2] ? atob(m[3]) : decodeURIComponent(m[3]); return m[1] === 'application/json' ? { default: JSON.parse(t) } : t; }
     const f = file(url); if (type === 'json') return { default: JSON.parse(src(f)) };
-    const said = f.endsWith('.mjs') ? 'module' : f.endsWith('.js') ? e.binding('modules').getNearestParentPackageJSONType(f) : 'none';
-    const fmt = said !== 'none' ? said : R('internal/modules/esm/get_format').defaultGetFormatWithoutErrors(new (R('internal/url').URL)(url), { __proto__: null });
+    const type0 = f.endsWith('.mjs') ? 'module' : f.endsWith('.js') ? e.binding('modules').getNearestParentPackageJSONType(f) : 'none';
+    const fmt = type0 !== 'none' ? type0 : R('internal/modules/esm/get_format').defaultGetFormatWithoutErrors(new (R('internal/url').URL)(url), { __proto__: null });
     if (fmt !== 'commonjs' && fmt !== 'json') { const s = src(f); if (fmt === 'module' || isModule(e, s, f)) return s; }
     const x = R('internal/modules/cjs/loader').Module._load(f); const m = named(x); if (x != null && Object.hasOwn(Object(x), '__esModule')) m.__esModule = x.__esModule; return m;
    },
@@ -79,7 +83,7 @@ export default {
    return{readPackageJSON:f=>read(f),getNearestParentPackageJSON:up,getNearestParentPackageJSONType:f=>up(f)?.[2]??'none',getPackageScopeConfig:u=>up(file(u))??'/package.json',getPackageScopeType:u=>up(file(u))?.[2],enableCompileCache:()=>[0],getCompileCacheDir:nop,flushCompileCache:nop,getCompileCacheEntry:nop,saveCompileCacheEntry:nop,cachedCodeTypes:{kStrippedTypeScript:0,kTransformedTypeScript:1,kTransformedTypeScriptWithSourceMaps:2},compileCacheStatus:['FAILED','ENABLED','ALREADY_ENABLED','DISABLED']}},
  permission:e=>({has:()=>true}),
  report:e=>{const s={getDirectory:'',getFilename:'',getCompact:false,getExcludeNetwork:false,getExcludeEnv:false,getSignal:'SIGUSR2',shouldReportOnFatalError:false,shouldReportOnSignal:false,shouldReportOnUncaughtException:false};
-   return{...Object.fromEntries(Object.keys(s).flatMap(k=>[[k,()=>s[k]],[k.replace(/^get|^should/,'set'),v=>{s[k]=v}]])),getReport:()=>JSON.stringify({header:{reportVersion:3,nodejsVersion:e.process.version,arch:e.process.arch,platform:e.process.platform,cwd:e.process.cwd(),commandLine:e.argv},sharedObjects:[],environmentVariables:s.getExcludeEnv?undefined:e.env})}},
+   return{...Object.fromEntries(Object.keys(s).flatMap(k=>[[k,()=>s[k]],[k.replace(/^get|^should/,'set'),v=>{s[k]=v}]])),getReport:()=>JSON.stringify({header:{reportVersion:3,nodejsVersion:e.process.version,arch:e.process.arch,platform:e.process.platform,cwd:e.process.cwd(),commandLine:e.argv,glibcVersionRuntime:(b=>(e.H.call(e.H.call(-1,'strcpy'),b,e.H.call(e.H.call(-1,'gnu_get_libc_version'))),e.dec(b,0,b.indexOf(0))))(new Uint8Array(32))},sharedObjects:[],environmentVariables:s.getExcludeEnv?undefined:e.env})}},
  wasm_web_api:e=>({setImplementation:nop}),
  v8:e=>v8(e),inspector:e=>{class Connection{constructor(f){this.f=f}dispatch(m){const{id,method}=JSON.parse(m);this.f(JSON.stringify({id,error:{code:-32601,message:`'${method}' wasn't found`}}))}disconnect(){}}
    const no=()=>{throw new (e.require('internal/errors').codes.ERR_INSPECTOR_NOT_AVAILABLE)()};return{setConsoleExtensionInstaller:nop,registerAsyncHook:nop,setupNetworkTracking:nop,emitProtocolEvent:nop,isEnabled:()=>false,url:nop,console:{},consoleCall:(a,b,...r)=>b(...r),open:no,waitForDebugger:no,Connection,MainThreadConnection:Connection}},profiler:e=>({setCoverageDirectory:nop,setSourceMapCacheGetter:nop,takeCoverage:nop,stopCoverage:nop}),

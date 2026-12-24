@@ -19,6 +19,7 @@ const make = (N) => {
   const SYM = N.isolateSymbols, MODE = N.privateSymbols.transfer_mode_private_symbol;
   const CLONE = SYM.messaging_clone_symbol, TRANSFER = SYM.messaging_transfer_symbol, DESERIALIZE = SYM.messaging_deserialize_symbol, LIST = SYM.messaging_transfer_list_symbol;
   const dce = (m) => new N.ex.DOMException(m, 'DataCloneError');
+  const { sys } = N, { mapped, shared, woken } = N.shared;
   let create = null; // from js_transferable: deserializeInfo 'module:Ctor' -> new object
 
   // The writer. Subclasses override _writeHostObject and _getDataCloneError.
@@ -126,7 +127,7 @@ const make = (N) => {
     dbl() { for (let i = 0; i < 8; i++) F.setUint8(i, this.byte()); return F.getFloat64(0, true); }
     bytes(n) { if (this.p + n > this.b.length) this.bad(); const s = this.b.subarray(this.p, this.p + n); this.p += n; return s; }
     bigBody() { const x = this.vint(), neg = x % 2, d = this.bytes((x - neg) / 2); let v = 0n; for (let i = d.length - 1; i >= 0; i--) v = (v << 8n) | BigInt(d[i]); return neg ? -v : v; }
-    follow(x) { if (x instanceof ArrayBuffer && this.peekc() === 'V') { this.p++; return this.view(x); } return x; }
+    follow(x) { if ((x instanceof ArrayBuffer || x instanceof SharedArrayBuffer) && this.peekc() === 'V') { this.p++; return this.view(x); } return x; }
     view(ab) {
       const name = VIEW_OF[String.fromCharCode(this.byte())], off = this.vint(), len = this.vint(); this.vint();
       if (!name) this.bad();
@@ -165,6 +166,7 @@ const make = (N) => {
         case 'z': return this.slot(Object(this.bigBody()));
         case 's': return this.slot(Object(this.value()));
         case 'B': { const n = this.vint(), ab = this.slot(new ArrayBuffer(n)); new Uint8Array(ab).set(this.bytes(n)); return this.follow(ab); }
+        case 'u': { const ab = this.slot(new SharedArrayBuffer(this.vint())); mapped(ab, sys('open', this.value(), N.C.O_RDWR | N.C.O_CLOEXEC, 0), this.value()); return this.follow(ab); }
         case 't': { const ab = this.xfer.get(this.vint()); if (ab === undefined) this.bad(); return this.follow(this.slot(ab)); }
         case 'r': {
           const sub = this.peekc(), name = ERR_OF[sub]; let E = Error;
@@ -222,16 +224,19 @@ const make = (N) => {
       if (this.first === Infinity) this.first = this.hosts.length;
       this.varint(this.hosts.length); this.hosts.push(v);
     }
-    shared(v) { if (this.link) throw dce('SharedArrayBuffer cannot be sent to a worker: a worker is a separate process'); super.shared(v); }
+    shared(v) { // within the process the same buffer goes along; to another one, the name of its memory file
+      if (!this.link) { this.tag('t'); return this.varint(this.abs.push(v) - 1); }
+      this.tag('u'); this.varint(v.byteLength); { const { fd, id } = shared(v); this.value(`/proc/${N.process.pid}/fd/${fd}`); this.value(id); }
+    }
     // Node's Message::Serialize: host data follows the value; deserializeInfo travels beside the bytes. Transferred buffers are detached last.
     finish() {
       const each = (f) => { const all = []; for (let i = 0; i < this.hosts.length; i++) all.push(f(this.hosts[i], i)); return all; }; // an object's data may add more objects
       if (this.link) { // across processes: ports travel as link ids, other objects as their class and data; buffers are copied, then detached
         const infos = each((h) => { if (h[REMOTE]) { this.value(undefined); return h[REMOTE](this.link); } const r = h[CLONE]?.() ?? nope(); this.value(r.data); return typeof r.deserializeInfo === 'string' ? r.deserializeInfo : nope(); });
-        return { bytes: this.b.slice(0, this.n), infos, abs: this.abs.map((ab) => ab.transfer()) };
+        return { bytes: this.b.slice(0, this.n), infos, abs: this.abs.map((ab) => ab.transfer?.() ?? ab) };
       }
       const infos = each((h, i) => { const r = i < this.first ? h[TRANSFER]() : h[CLONE](); this.value(r.data); return r.deserializeInfo; });
-      return { bytes: this.b.slice(0, this.n), infos, abs: this.abs.map((ab) => ab.transfer()) };
+      return { bytes: this.b.slice(0, this.n), infos, abs: this.abs.map((ab) => ab.transfer?.() ?? ab) };
     }
   }
   MsgSer.prototype._getDataCloneError = function (m) { return dce(m); };
@@ -295,7 +300,7 @@ const make = (N) => {
       const msg = serialize(value, Array.isArray(transfer) ? transfer : transfer?.transfer ?? [], this, x.remote); // errors even when closed, as node
       if (x.closed) return;
       if (x.remote) x.remote.send(x.rid, msg);
-      else if (x.group) { for (const o of x.group) if (o !== x && !o.closed) deliver(o, msg); } else if (x.peer && !x.peer.closed) deliver(x.peer, msg);
+      else if (x.group) { for (const o of x.group) if (o !== x && !o.closed) deliver(o, msg); N.cast(x.group.name, value); } else if (x.peer && !x.peer.closed) deliver(x.peer, msg);
       return true; // BroadcastChannel throws when this is undefined
     }
     start() { const x = st(this); x.started = true; sched(x); }
@@ -326,19 +331,22 @@ const make = (N) => {
     this.port1 = a; this.port2 = b;
   }
 
-  // A link: a socket to another process, carrying messages between ports on either side. A frame is u32 length, u32 port id, u8 kind ('m' message, 'c' close), u32 length of a JSON list, that list (for each object in the message, its port id or its class), the bytes.
-  const EAGAIN = -N.C.EAGAIN, EINTR = -N.C.EINTR, sys = N.sys;
+  // A link: a socket to another process, carrying messages between ports on either side. A frame is u32 length, u32 port id, u8 kind (m message, c close, b broadcast), u32 length of a JSON list, that list (for each object in the message, its port id or its class), the bytes.
+  const EAGAIN = -N.C.EAGAIN, EINTR = -N.C.EINTR;
   const mkRemote = (link, rid) => { const port = mk({ remote: null, rid }); const x = ports.get(port); x.remote = link; link.ports.set(rid, x); return port; };
+  // A broadcast goes to every process: each one gives it to its own channels of that name and sends it on over its other links, which form a tree.
+  const links = new Set(), cast = (m, from) => { for (const l of links) if (l !== from) l.send(0, m, 98); };
+  N.cast = (name, value) => { if (links.size) cast({ bytes: serialize([name, value], [], null, [...links][0]).bytes }); };
   class Link {
-    constructor(fd, next, refed, child) { Object.assign(this, { fd, next, refed, child, ports: new Map(), out: [], inb: new Uint8Array(65536), len: 0, open: true }); this.watch(); }
+    constructor(fd, next, refed, child) { Object.assign(this, { fd, next, refed, child, ports: new Map(), out: [], inb: new Uint8Array(65536), len: 0, open: true }); links.add(this); this.watch(); }
     id() { const k = this.next; this.next += 2; return k; } // this side's ids: the parent's are even, the child's odd
     watch() { if (this.open) N.watch(this.fd, 1 | (this.out.length ? 4 : 0), (r) => this.event(r), this); }
     event(r) { if (r & 4) this.flush(); if (r & 57) this.read(); }
-    send(rid, m) {
+    send(rid, m, kind = m === CLOSE ? 99 : 109) {
       if (!this.open) return;
-      const close = m === CLOSE, ids = N.enc(JSON.stringify(m.infos ?? [])), b = close ? new Uint8Array(0) : m.bytes;
+      const ids = N.enc(JSON.stringify(m.infos ?? [])), b = m.bytes ?? new Uint8Array(0);
       const n = 9 + ids.length + b.length, f = new Uint8Array(4 + n), v = new DataView(f.buffer);
-      v.setUint32(0, n, true); v.setUint32(4, rid, true); f[8] = close ? 99 : 109; v.setUint32(9, ids.length, true);
+      v.setUint32(0, n, true); v.setUint32(4, rid, true); f[8] = kind; v.setUint32(9, ids.length, true);
       f.set(ids, 13); f.set(b, 13 + ids.length);
       this.out.push(f); this.flush();
     }
@@ -372,12 +380,13 @@ const make = (N) => {
     frame(body) {
       const v = new DataView(body.buffer, body.byteOffset, body.byteLength), rid = v.getUint32(0, true), close = body[4] === 99, k = close ? 0 : v.getUint32(5, true);
       const infos = close ? [] : JSON.parse(N.dec(body.subarray(9, 9 + k))).map((x) => typeof x === 'number' ? ((o) => () => o)(mkRemote(this, x)) : x), p = this.ports.get(rid);
+      if (body[4] === 98) { const m = { bytes: body.slice(9 + k), infos: [], abs: [] }; cast(m, this); const [name, v] = receive(m); if (name === 0) woken(v); for (const o of groups.get(name) ?? []) if (!o.closed) deliver(o, serialize(v, [])); return; }
       if (close) { if (p && !p.closed) { p.q.push(CLOSE); sched(p); } return; }
       if (p && !p.closed) deliver(p, { bytes: body.slice(9 + k), infos, abs: [] });
     }
     eof() { // the other side is gone: every port on the link closes
       if (!this.open) return;
-      this.open = false; N.watch(this.fd, 0); sys('close', this.fd); this.out = [];
+      this.open = false; links.delete(this); N.watch(this.fd, 0); sys('close', this.fd); this.out = [];
       for (const p of this.ports.values()) if (!p.closed) { p.q.push(CLOSE); sched(p); }
       if (this.child) N.exit(1); // the parent is gone: a Worker ends with it, as node's threads do
     }
@@ -389,7 +398,7 @@ const make = (N) => {
     constructor(url, env, execArgv, limits, track, isInternal, name) {
       const sv = N.pair(); N.nonblock(sv[0]);
       this.link = new Link(sv[0], 2, false, false); this.childFd = sv[1]; // not kept alive until startThread (a constructor may throw)
-      this.threadId = this.id = threads++; this.threadName = name; this.env = env; this.killed = this.done = false;
+      this.threadId = this.id = threads++; this.threadName = name; this.env = env; N.hooks ||= isInternal; this.killed = this.done = false;
       this.messagePort = mkRemote(this.link, 0);
       this.proc = new (N.binding('process_wrap').Process)();
       this.proc.onexit = (code, sig) => this.exited(sig ? 1 : code);
@@ -429,12 +438,12 @@ const make = (N) => {
     structuredClone: (v, opts) => receive(serialize(v, opts?.transfer ?? [])),
     MessageChannel, MessagePort,
     JSTransferable: class JSTransferable {},
-    broadcastChannel(name) { let g = groups.get(name); if (!g) groups.set(name, g = new Set()); const port = mk({ group: g }); g.add(ports.get(port)); return port; },
+    broadcastChannel(name) { let g = groups.get(name); if (!g) groups.set(name, g = Object.assign(new Set(), { name })); const port = mk({ group: g }); g.add(ports.get(port)); return port; },
     stopMessagePort(p) { st(p).started = false; },
     drainMessagePort(p) { const x = st(p), was = x.started; x.started = true; pump(x); x.started = was; },
     checkMessagePort: (v) => ports.has(v),
     moveMessagePortToContext(p) { if (st(p).closed) throw N.fault('ERR_CLOSED_MESSAGE_PORT'); return p; },
-    receiveMessageOnPort(p) { const x = ports.get(p); if (!x) throw N.fault('ERR_INVALID_ARG_TYPE', 'The "port" argument must be a MessagePort instance'); if (!x.q.length || x.q[0] === CLOSE) return NOMSG; return receive(x.q.shift()); },
+    receiveMessageOnPort(p) { const x = ports.get(p); if (!x) throw N.fault('ERR_INVALID_ARG_TYPE', 'The "port" argument must be a MessagePort instance'); x.remote?.read(); if (!x.q.length || x.q[0] === CLOSE) return NOMSG; return receive(x.q.shift()); },
     exposeLazyDOMExceptionProperty(t) { Object.defineProperty(t, 'DOMException', { value: N.ex.DOMException, writable: true, configurable: true }); },
     setupMessaging: nop,
   };
