@@ -211,11 +211,15 @@
 (define (placed m x)
   (let ((e (if (sym? x) (names-get m x) 0)))
     (if (pair? e) (if (%lt (caddr e) 2) (cadr e) x) x)))
+;; The shape tables retain the input graph. Reset them after the last leaf
+;; has been rewritten so reachability only needs the new definitions.
 (define (results st ds main)
   (begin (ask! st (list (quote shapes) ds main (table-room (%cons ds main)))) (new-kin st)
          (each (fn (d) (escapes st (caddr d))) ds) (escapes st main) (kin-all st ds main)
          (settle st (%cons (list 0 (quote ()) main) ds)) (each (fn (d) (shape-of st (caddr d))) ds) (shape-of st main)
-         (let ((to (leaf st (if (%null? ds) (known-called st main) main) (quote none)))) (%cons (by-reach (map (fn (d) (result-def st d)) ds) to) to))))
+         (let* ((to (leaf st (if (%null? ds) (known-called st main) main) (quote none)))
+                (defs (map (fn (d) (result-def st d)) ds)))
+           (begin (ask! st (list (quote shapes) (quote ()) 0 1)) (%cons (by-reach defs to) to)))))
 (define (result-def st d)
   (let ((ps (map (fn (p) (leaf-param st p)) (cadr d)))) (list (%car d) (map (fn (p) (%car p)) ps) (unpacked st ps (caddr d) (hm-or (%load st R-RESULTS) (%car d) (quote none))))))
 (define (leaf-param st p)
@@ -638,7 +642,9 @@
          (used-once (map (fn (d) (%car d)) (keep once? defs)))
          (used-more (map (fn (d) (%car d)) (keep (fn (d) (not (once? d))) defs)))
          (lset (name-set (peel gm used-once used-more))))
-    (begin (ask! st (list (quote rewrites) (len used-once))) (%cons (inlined st defs dmap lset) (rewrite st main dmap lset)))))
+    (begin (ask! st (list (quote rewrites) (len used-once)))
+           (let ((r (%cons (inlined st defs dmap lset) (rewrite st main dmap lset))))
+             (begin (ask! st (list (quote rewrites) 0)) r)))))
 (define (inlined st ds defs live)
   (if (%null? ds) ds
       (let* ((d (%car ds)) (rest (inlined st (%cdr ds) defs live)))
