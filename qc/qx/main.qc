@@ -477,7 +477,7 @@
 (define (say-parts d) (-> (data) data) (each (fn (part) (each (fn (row) (say (list (%sys-show row) (nl)))) (all-kids part))) (all-kids d)))
 (define (show-data v) (say (list (%sys-show v))))
 (define (show-step step pre file args)
-  (cond ((%eq? step "alone") (out (typed-list file))) ((%eq? step "walks") (say-parts (list (image-apply step (ex-raw (in-roots (FILES (quote rules))) (quote (nested-walks))) (value-of (quote bc) (quoted (real-term (realize-in (program-of file) (quote ()) 110))) 7) 7)))) ((if (%eq? step "native") (program-of file) #f) (say (list (tool-image file)))) (else (show-file step pre file args))))
+  (cond ((%eq? step "alone") (out (typed-list file))) ((%eq? step "walks") (say-parts (list (image-apply step (ex-raw (in-roots (FILES (quote rules))) (quote (nested-walks))) (value-of (quote bc) (quoted (real-term (realize-in (if (program-of file) (program-of file) (ex-raw (list (placed file)) (quote ()))) (quote ()) 110))) 7) 7)))) ((if (%eq? step "native") (program-of file) #f) (say (list (tool-image file)))) (else (show-file step pre file args))))
 (define (tool-image name)
   (cached-image name (list (quote let) (list (list (quote f) (program-of name)) (quote (a (%sys-args)))) (list (quote begin) (list (quote %sys-out) 1 (list (quote %sys-show) (list (quote reset) (list (quote f) (READ-IN))))) (quote (%exit 0))))))
 (define (show-file step pre file args)
