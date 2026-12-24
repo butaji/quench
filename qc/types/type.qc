@@ -23,7 +23,7 @@
   ((Proved = proved) (type ST))
   ((SFlow = flow) (env SEnv) (live int) (gives (seq ST)) (errs (seq sym)))
   ((GotBinds = binds) (binds (seq SBind)))
-  ((CheckedAll = done) (files int) (lines (seq sym)))
+  ((CheckedAll = done) (files int) (lines (seq sym)) (at-word (seq sym)))
   ((Refused = error) (rest why sym)))
 (data (MemTree bare) (NoMem (v nil)) (MemAt (v (pair (pair int (pair sym SMem)) (pair MemTree MemTree)))))
 (data (TypeTree bare) (NoType (v nil)) (TypeAt (v (pair (pair int (pair sym ST)) (pair TypeTree TypeTree)))))

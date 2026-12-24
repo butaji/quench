@@ -79,6 +79,9 @@ interface PromiseConstructor {
 declare const Promise: PromiseConstructor;
 declare function setTimeout(use: () => void, wait?: number): unknown;
 declare function clearTimeout(timer: unknown): void;
+declare function setImmediate(use: () => void): unknown;
+declare function clearImmediate(timer: unknown): void;
+declare function queueMicrotask(use: () => void): void;
 
 interface ReadonlyArray<out T> extends Iterable<T> {
   toString(): string;
@@ -266,3 +269,12 @@ declare const performance: Performance;
 
 declare function decodeURIComponent(text: string): string;
 declare function encodeURIComponent(text: string): string;
+
+interface TextEncoder {
+  encode(text?: string): Uint8Array;
+}
+interface TextDecoder {
+  decode(bytes?: Uint8Array): string;
+}
+declare const TextEncoder: { new (): TextEncoder };
+declare const TextDecoder: { new (coding?: "utf-8" | "utf8"): TextDecoder };
