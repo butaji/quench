@@ -51,7 +51,7 @@
         ((if (%eq? (%car t) (quote ucall)) #t (%eq? (%car t) (quote mcall))) (lams-in-all (%cons (cadr t) (cadddr t)) (ids-in (caddr t) acc)))
         (else (lams-in-all t acc))))
 (define (lams-in-all ts acc) (fold lams-in acc ts))
-(define (known-result? fx a) (if (%eq (any-bot? (list1 a)) 1) 0 (all-static? fx a)))
+(define (known-result? fx a) (if (%eq (any-bot? (list1 a)) 1) 0 (if (all-static? fx a) 1 0)))
 (define (known-names es)
   (let* ((users (hm-new (len es)))
          (roots (fold (fn (e todo)
