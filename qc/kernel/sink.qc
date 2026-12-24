@@ -150,7 +150,7 @@
 (define (filled-copy st b ws t)
   (if (%eq (occ (%car b) t) 0) t
       (subst `(let ,(list1 b) ,(stored-again st ws t)) (list1 (%cons (%car b) (fresh-like st (quote v) (%car b)))))))
-(define (stored-again st ws t) (if (%null? ws) t `(let ((,(fresh st (quote v)) ,(%car ws))) ,(stored-again st (%cdr ws) t))))
+(define (stored-again st ws t) (if (%null? ws) t (let ((e (%car ws))) `(let ((,(fresh st (quote v) e) ,e)) ,(stored-again st (%cdr ws) t)))))
 (define (cons-atoms? e) (if (pair? e) (if (%eq? (%car e) (quote %cons)) (all? (fn (x) (if (atom? x) #t (cons-atoms? x))) (rd-args e)) #f) #f))
 (define (sunk-conses t) (sunk (quote ()) t))
 (define (sunk ws t)
