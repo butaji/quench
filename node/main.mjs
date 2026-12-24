@@ -102,7 +102,7 @@ const alive = () => loop.later.length || loop.closing.length || (loop.due && loo
 N.run = () => {
   while (alive()) {
     N.tick();
-    if (loop.due && at >= loop.due) { loop.due = 0; N.enter(() => { const next = N.onTimers(at); if (next) { loop.timerRef = next > 0; loop.due = Math.max(1, Math.abs(next)); } }); } // set before the drain, whose jobs may ask for an earlier one
+    if (loop.due && at >= loop.due) { loop.due = 0; N.enter(() => { let next; for (;;) try { next = N.onTimers(at); break; } catch (e) { N.fatal(e, false); } if (next) { loop.timerRef = next > 0; loop.due = Math.max(1, Math.abs(next)); } }); } // set before the drain, whose jobs may ask for an earlier one
     for (const f of loop.later.splice(0)) N.enter(f);
     const ws = [...loop.fds.values()], idle = !loop.later.length && !loop.closing.length && !N.immediateInfo[0];
     const next = Math.min(loop.due || Infinity, loop.jobs), wait = !idle || !alive() ? 0 : next < Infinity ? Math.max(0, Math.ceil(next - Math.floor(N.now() - N.t0))) : -1;
@@ -111,7 +111,7 @@ N.run = () => {
       if (N.sys('poll', p, ws.length, wait) > 0) { N.tick(); ws.forEach((w, i) => { const got = p[2 * i + 1] >> 16; if (got && loop.fds.get(w.fd) === w) N.enter(w.f, got); }); }
     }
     if (N.now() - N.t0 >= loop.jobs) N.drain(); // a timed Atomics.waitAsync is over
-    if (N.immediateInfo[0]) N.enter(N.onImmediate);
+    if (N.immediateInfo[0]) do N.enter(N.onImmediate); while (N.immediateInfo[2]); // what a thrown error left undone
     for (const f of loop.closing.splice(0)) N.enter(f);
   }
 };
@@ -143,6 +143,7 @@ text.https += "\ninternalBinding('util').framed(module.exports);";
 Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace, site = new CallSite(); let s = typeof prep === 'function' ? prep(o, Array(Math.min(prep.name === 'ErrorPrepareStackTrace' ? 2 : 10, Error.stackTraceLimit)).fill(site).fill(via ?? site, 1)) : undefined; Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= `${o.name ?? 'Error'}${o.message ? ': ' + o.message : ''}\n    at ${site}`, set: (v) => { s = v; }, configurable: true, enumerable: false }); };
 { const { get, set } = Object.getOwnPropertyDescriptor(Error.prototype, 'stack'); Object.defineProperty(Error.prototype, 'stack', { get() { if (get.call(this) === undefined || !Object.isExtensible(this)) return get.call(this); Error.captureStackTrace(this); return this.stack; }, set, configurable: true, enumerable: false }); }
 for (const g of ['console', 'performance', 'print', 'require']) delete globalThis[g];
+Object.defineProperty(JSON, 'parse', { __proto__: null, value: (await import('./json.mjs')).default(JSON.parse) });
 Object.defineProperty(globalThis, 'WebAssembly', { __proto__: null, value: (await import('./wasm.mjs')).default, writable: true, configurable: true });
 const process = N.process = new (function process() {})();
 N.slurp = (f, room) => { const fd = N.sys('open', f, 0, 0); if (fd < 0) return fd; const b = N.readAll(fd, room); N.sys('close', fd); return b; };

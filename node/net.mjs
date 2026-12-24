@@ -132,6 +132,7 @@ const build = (N) => {
       this.arm();
     }
     shutdown(req) { if (this.fd < 0) return -C.ENOTCONN; this.wq.push({ shut: 1, req }); if (this.wq.length === 1) this.flush(); return 0; }
+    hasPendingRead() { return this.fd >= 0 && N.sys('poll', new Int32Array([this.fd, C.POLLIN]), 1, 0) > 0; }
     readStart() { if (this.fd < 0) return -C.EBADF; this.flowing = true; this.arm(); return 0; }
     readStop() { this.flowing = false; this.arm(); return 0; }
     close(cb) {

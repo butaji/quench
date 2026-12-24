@@ -63,6 +63,7 @@ export default {
     for (const k in rows) {
       const [n, paths, f, as = k] = rows[k], fail = (r, a) => N.err(r, as, paths ? a[0] : null, paths === 2 ? a[1] : null), isErr = (r) => typeof r === 'number' && r < 0;
       o[k] = (...a) => {
+        if (!paths) N.require('internal/validators').validateInt32(a[0], 'fd', 0);
         const req = a[n], v = a.slice(0, n);
         if (req === kUsePromises) return new Promise((ok, no) => { const r = f(...v); N.later(() => isErr(r) ? no(fail(r, v)) : ok(VOID.test(k) ? undefined : r)); });
         if (req && typeof req === 'object') { const r = f(...v); N.later(() => { const d = N.require('internal/async_hooks'); isErr(r) ? req.oncomplete(fail(r, v)) : VOID.test(k) ? req.oncomplete(null) : req.oncomplete(null, r); }, req); return; }
@@ -84,6 +85,24 @@ export default {
       linkKind: (p) => kindOf(p, NOFOLLOW),
       internalModuleStat(...a) { const k = kindOf(a[a.length - 1], 0); return k < 0 ? k : k === C.S_IFDIR ? 1 : 0; },
       rmSync(p, tries, recursive, delay) { const go = (q) => { const s = statx(q, AT, NOFOLLOW); if (typeof s === 'number') return s; if (!isDir(s)) return sys('unlink', cstr(q)); for (const f of readdir(q, 'utf8', false)) { const r = go(q + '/' + f); if (r < 0) return r; } return sys('rmdir', cstr(q)); }; const r = go(typeof p === 'string' ? p : dec(p)); if (r < 0 && r !== -C.ENOENT) throw N.err(r, 'rm', p); },
+      // What Node does in C++ for cpSync. A directory goes through its JS way, which is there for copies with a filter.
+      cpSyncCheckPaths(src, dest, dereference, recursive) {
+        const fs = N.require('fs'), { dirname, resolve } = N.require('path'), stat = (p) => (dereference ? fs.statSync : fs.lstatSync)(p, { throwIfNoEntry: false });
+        const a = stat(src), b = stat(dest), no = (code, text) => { throw N.fault(code, text); }, same = (x, y) => x && y && x.ino === y.ino && x.dev === y.dev;
+        if (!a) throw N.err(-C.ENOENT, 'cp', src, dest);
+        if (same(a, b)) no('ERR_FS_CP_EINVAL', 'src and dest cannot be the same');
+        const dir = a.isDirectory();
+        if (b && dir && !b.isDirectory()) no('ERR_FS_CP_DIR_TO_NON_DIR', `Cannot overwrite non-directory ${dest} with directory ${src}`);
+        if (b && !dir && b.isDirectory()) no('ERR_FS_CP_NON_DIR_TO_DIR', `Cannot overwrite directory ${dest} with non-directory ${src}`);
+        if (dir) for (let d = resolve(dest), up; (up = dirname(d)) !== d; d = up) if (same(a, fs.statSync(up, { throwIfNoEntry: false }))) no('ERR_FS_CP_EINVAL', `Cannot copy ${src} to a subdirectory of self ${dest}`);
+        if (dir && !recursive) no('ERR_FS_EISDIR', `Recursive option not enabled, cannot copy a directory: ${src}`);
+        if (a.isSocket()) no('ERR_FS_CP_SOCKET', `Cannot copy a socket file: ${dest}`);
+        if (a.isFIFO()) no('ERR_FS_CP_FIFO_PIPE', `Cannot copy a FIFO pipe: ${dest}`);
+        fs.mkdirSync(dirname(resolve(dest)), { recursive: true });
+      },
+      cpSyncOverrideFile(src, dest, mode, preserve) { const fs = N.require('fs'), s = fs.statSync(src); fs.unlinkSync(dest); fs.copyFileSync(src, dest, mode); if (preserve) fs.utimesSync(dest, s.atime, s.mtime); },
+      // A link to a file that is there already is put anew.
+      cpSyncCopyDir(src, dest, force, dereference, errorOnExist, verbatimSymlinks, preserveTimestamps) { N.require('internal/fs/cp/cp-sync').cpSyncFn(src, dest, { force, dereference, errorOnExist, verbatimSymlinks, preserveTimestamps, recursive: true, mode: 0, filter: (a, b) => { const fs = N.require('fs'), link = (p) => fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink(); if (link(b) && link(a) && !fs.statSync(b, { throwIfNoEntry: false })?.isDirectory()) fs.unlinkSync(b); return true; } }); },
       getFormatOfExtensionlessFile: () => 0,
       legacyMainResolve(url, main, base) { const p = N.require('path'), dir = url, t = ['', '.js', '.json', '.node', '/index.js', '/index.json', '/index.node']; for (let i = main ? 0 : 7; i < 10; i++) if (o.internalModuleStat(i < 7 ? p.join(dir, main + t[i]) : p.join(dir, 'index' + t[i - 6])) === 0) return i; const { ERR_MODULE_NOT_FOUND: E } = N.require('internal/errors').codes; throw new E(dir, base, 'package'); },
     });

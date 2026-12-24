@@ -169,7 +169,7 @@ const build = (N) => {
   };
   const bare = { napi_module_register: () => { registered = int(1); return 0; }, node_module_register: () => { foreign = true; return 0; }, napi_remove_async_cleanup_hook: () => { const n = int(1), i = hooks.findIndex((h) => h.async === n); if (i >= 0) hooks.splice(i, 1); T.delete(n); return 0; }, napi_fatal_error: () => { const [p, n, q, m] = [1, 2, 3, 4].map(int), s = `FATAL ERROR: ${p ? text(p, n) : ''} ${q ? text(q, m) : ''}\n`; N.sys('write', 2, s, H.size(s)); N.process.abort(); } };
   let loaded; const load = () => {
-    if (loaded) return; N.at('dlerror'); // looked up now: a lookup clears the error it tells
+    if (loaded) return; text(c('strerror', 0)); N.at('dlerror'); // both are looked up now: a lookup clears the error that dlerror tells
     const list = Object.entries(K.napi).filter(([n]) => !PARTS[n] && !bare[n]);
     natives(N, A, { ...Object.fromEntries(list.map((l) => [l[0], entry(l)])), ...bare }, C.RTLD_GLOBAL); loaded = true;
   };
