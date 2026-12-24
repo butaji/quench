@@ -312,7 +312,7 @@
 (define (put-learn c t k v d) (-> (Cache LuaTable Value Value Site) Value)
   (begin (quote apart) (if (if (class? t) #t (own-kept? t k)) (set-index-loop t k v d 0) (field-put (cache-learn c t k) t k v d))))
 (define (own-kept? t k) (-> (LuaTable Value) truth)
-  (let* ((sh (%load t T-SHAPE)) (i (shape-slot sh k))) (if (%lt i 0) #f (slot-kept? sh i))))
+  (let ((at (shape-with (%load t T-SHAPE) k (%hash k)))) (if (%lt (%load at 2) 0) #f (kept-at? at))))
 (define (new-index? c mt) (not (%null? (meta-from (cache-hit c) mt (quote __newindex)))))
 (define (meta-from c mt ev) (-> (Cache LuaTable Value) Value)
   (let ((sh (%load c 0)) (m (%load c 2)) (i (slot-no c)))
