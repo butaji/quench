@@ -93,7 +93,7 @@
     ((Enter f as k) (match b
       ((Enter g bs k2)
         (let ((r (ag-aside j (fn () (ag-shaped j f g as bs m (list1 (Unread)))))))
-          (match r ((Met m2) (let ((now (ag-forget j known))) (ag-meet j (ag-give j (ag-result j f as) k now) (ag-give j (ag-result j g bs) k2 now) now m2))) (else r))))
+          (match r ((Met m2) (let ((now (ag-forget-after j f g known))) (ag-meet j (ag-give j (ag-result j f as) k now) (ag-give j (ag-result j g bs) k2 now) now m2))) (else r))))
       (else (Apart (quote call)))))
     (else (Apart (quote call)))))
 (define (ag-result j f as) (-> (Judge Val (seq Val)) Val)
