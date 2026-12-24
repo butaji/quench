@@ -35,7 +35,6 @@
   (cond ((%null? owners) (fail (quote no-candidate)))
         ((if (%eq? (kid f 0) (quote lam)) (not (any? (fn (x) (%eq? x (kid f 1))) owners)) #f) (fail (quote no-candidate)))
         (else 0)))
-(define (same-atoms? a b) (-> (data data) truth) (if (pair? a) (if (pair? b) (if (%eq? (%car a) (%car b)) (same-atoms? (%cdr a) (%cdr b)) #f) #f) (not (pair? b))))
 (define (check-modes ids ps line seen) (-> (data data int entry-ids) int)
   (cond ((%null? ids) (cond ((not (%null? ps)) (fail (quote parameter-modes))) ((%eq line 0) 0) (else (fail (quote line-parameter)))))
         ((not (pair? ids)) (fail (quote invalid-entry-id)))
