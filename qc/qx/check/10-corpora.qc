@@ -1,4 +1,7 @@
-(define AWFY-DIR (begin (%sys-run (quote (("bench/awfy/bundle"))) 60000) (quote target/awfy/)))
+(define AWFY-DIR
+  (begin (%sys-run (quote (("bench/awfy/bundle"))) 60000)
+         (if (= (%sys-result 0 0) 0) (quote target/awfy/)
+             (begin (%sys-out 2 (cat (list (quote "bench/awfy/bundle failed: ") (%sys-result 0 3)))) (%exit 1)))))
 (define (AWFY) (quote (bounce list mandelbrot nbody permute queens richards sieve storage towers)))
 (define (LIB) (app (map (fn (n) (cat (list (quote qc/kernel/lib/) n (quote .qc)))) (quote (f64 list math num-text re-vset re-item re rx-tree sort table text u16))) (quote (qc/kernel/laws-base.qc))))
 (define (CORPORA)
