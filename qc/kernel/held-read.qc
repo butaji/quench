@@ -34,7 +34,7 @@
   (if (%null? ds) (HeldAll (rev done) m h) (match (in-once rs h (%car ds)) ((HeldIn d n) (all-once rs (held-past h n) (%cdr ds) (%cons d done) (%or m n))))))
 (define (words-once rs d) (-> (Reads data) int)
   (let ((h (kid d 0)))
-    (cond ((not (sym? h)) (words-at rs d)) ((writes-slot? h) (word-bits (fixed-slot (kid d 2)))) ((if (%eq? h (quote same?)) #t (writes-none? h)) 0)
+    (cond ((not (sym? h)) (words-at rs d)) ((writes-slot? h) (word-bits (fixed-slot (kid d 2)))) ((writes-none? h) 0)
           ((starts-as? (atom-name h) 37) STIRRED) ((%eq? h (quote reset)) STIRRED) (else (words-at rs d)))))
 (define (words-at rs d) (-> (Reads data) int) (let ((s (site-of (last-of (all-kids d))))) (if (int? s) (%load (reads-ends rs) s) STIRRED)))
 (define (held-past h m) (-> (HeldBy int) HeldBy) (if (%eq m 0) h (match h ((HeldBy r same) (HeldBy (ended-by r (quote call) m) same)))))
