@@ -182,7 +182,7 @@
 (define RD-TURNS 128)
 (define (rd-lost? facts p d) (if (pair? d) #f (let ((f (names-or facts p SN-ANY))) (if (%eq (%car f) 1) (not (rd-tight? f)) #f))))
 (define (rd-playable? facts ps steps calls)
-  (if (if (pair? calls) (rd-any-lost? facts ps steps) #f) (all? (fn (c) (rd-all-play? facts (%car c) (names-set ps) ps steps (%cdr c))) calls) #f))
+  (if (if (pair? calls) (rd-any-lost? facts ps steps) #f) (let ((own (names-set ps))) (all? (fn (c) (rd-all-play? facts (%car c) own ps steps (%cdr c))) calls)) #f))
 (define (rd-any-lost? facts ps steps) (fold2 (fn (p d yes) (if yes #t (rd-lost? facts p d))) #f ps steps))
 (define (rd-all-play? facts m ps qs steps as)
   (if (if (pair? qs) (if (pair? steps) (pair? as) #f) #f) (if (if (rd-lost? facts (%car qs) (%car steps)) (rd-plays? facts m ps (%car as) RD-DEEP) #t) (rd-all-play? facts m ps (%cdr qs) (%cdr steps) (%cdr as)) #f) #t))
