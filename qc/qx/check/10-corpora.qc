@@ -1,4 +1,7 @@
-(define AWFY-DIR (begin (%sys-run (quote (("bench/awfy/bundle"))) 60000) (quote target/awfy/)))
+(define AWFY-DIR
+  (begin (%sys-run (quote (("bench/awfy/bundle"))) 60000)
+         (if (= (%sys-result 0 0) 0) (quote target/awfy/)
+             (begin (%sys-out 2 (cat (list (quote "bench/awfy/bundle failed: ") (%sys-result 0 3)))) (%exit 1)))))
 (define (AWFY) (quote (bounce list mandelbrot nbody permute queens richards sieve storage towers)))
 (define (LIB) (app (map (fn (n) (cat (list (quote qc/kernel/lib/) n (quote .qc)))) (quote (f64 list math num-text re-vset re-item re rx-tree sort table text u16))) (quote (qc/kernel/laws-base.qc))))
 (define (CORPORA)
@@ -31,6 +34,7 @@
     ((heap) (app (CORE) (quote (qc/kernel/heap.qc qc/kernel/clif-ops.qc qc/kernel/heap-tests/))))
     ((mix residual-laws) (OFFLINE-READS))
     ((jones) (app (program-reads (quote (x.lua x.js prelude mix printer jones))) (app (READS (quote quench)) (app (OFFLINE-READS) (quote (qc/files.qc qc/kernel/ty qc/kernel/expr.qc qc/kernel/tab.qc qc/kernel/ops.qc qc/qx/work.qc qc/qx/jones.qc qc/qx/check/jones/))))))
+    ((ts-types) (app (program-reads (quote (types))) (quote (qc/types/ qc/files.qc tests/types/ bench/next-app/server.ts bench/next-app/lib/))))
     ((slow) (app (CORE) (quote (qc/kernel/slow-tests/))))
     ((class-tags) (app (CORE) (quote (qc/kernel/ty qc/kernel/expr.qc qc/kernel/tab.qc qc/kernel/surface.qc qc/qx/check/class/))))
     ((shape) (quote (qc/)))

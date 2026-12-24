@@ -6,7 +6,7 @@
 (define (mark-cells v sc) (-> (truth Scope) Scope) (push (AllCells (if v #t #f)) sc))
 (define (cblock ss sc)
   (cleared-after (cblock-end ss sc (quote ()) (fn (_) END))
-    (let ((own (own-slots-of ss sc (quote ())))) (if (%null? own) own (if (closure-in? ss) (block-free own ss) (quote ())))) zero-slots))
+    (let ((own (own-slots-of ss sc (quote ())))) (cond ((%null? own) own) ((closure-in? ss) (block-free own ss)) ((%null? (root-seen sc)) (quote ())) (else (map (fn (e) (%cdr e)) own)))) zero-slots))
 (data (Own bare) (OwnSlot (of (pair sym int))))
 (define (zero-slots env xs) (-> (Frame (seq int)) int) (if (%null? xs) 0 (begin (env-put env (%car xs) (quote ())) (zero-slots env (%cdr xs)))))
 (define (block-free own ss) (map (fn (e) (%cdr e)) (uncaught-items ss own #f)))
