@@ -28,6 +28,7 @@
   (if (if (obj? o) (if (write-hit? c o) (keyed? c k) #f) #f) (begin (slot-put (%load o T-SLOTS) (%load c SITE-SLOT) v) v) (private-set-rare c o k v rm)))
 (define (private-set-rare c o k v rm) (-> (Site JSValue JSKey JSValue Realm) JSValue)
   (begin (quote apart) (begin (if (obj? o) (private-learned c o k) 0) (private-set-in o k v rm))))
+(define (private-found? c o k) (-> (Site JSObject JSKey) bool) (begin (quote apart) (begin (private-learned c o k) (bool (not (%null? (find o k)))))))
 (define (private-learned c o k) (-> (Site JSObject JSKey) int) (changes c)
   (if (dict? o) 0
       (let* ((sh (%load o T-SHAPE)) (n (shape-at sh k)))
@@ -55,9 +56,9 @@
     (fn (env) (let* ((ov (o env)) (kv (k env)) (old (start (private-get-at c ov kv (realm-here rm)))) (new (combine old env)))
                 (begin (private-set-at c ov kv new (realm-here rm)) (if post old new))))))
 (define (cx-private-in e sc) (-> (Tree Scope) (-> (Env) JSValue))
-  (let ((k (priv-ref (name-of (kid (kid e 2) 1)) sc)) (o (cx (kid e 3) sc)))
+  (let ((k (priv-ref (name-of (kid (kid e 2) 1)) sc)) (o (cx (kid e 3) sc)) (c (site)))
     (fn (env) (let* ((ov (o env)) (kv (k env)))
-                (if (obj? ov) (bool (not (%null? (find ov kv)))) (throw-type (quote not-object)))))))
+                (if (obj? ov) (if (if (same? (%load ov T-SHAPE) (%load c SITE-SHAPE)) (keyed? c kv) #f) #t (private-found? c ov kv)) (throw-type (quote not-object)))))))
 
 (define (super-get-from base k recv) (-> ((or JSObject Sentinel nil) JSKey JSValue) JSValue)
   (cond ((block? base) (obj-get base k recv)) (else (throw-type (quote nullish-access)))))
