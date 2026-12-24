@@ -112,7 +112,7 @@
          (t1 (gc-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) ms lo fr lines e))
          (t3 (gc-words (gc-at S-REFILL) (gc-at S-WATCH) ms lo fr lines e))
          (t4 (gc-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) (if all 0 (gc-st S-SEALED)) ms lo fr lines e))
-         (held (gc-st S-LIVE))
+         (known (gc-st S-LIVE)) (t6 (gc-words (gc-at S-NOTES) (gc-at S-NOTES) ms lo fr lines e)) (held (gc-st S-LIVE)) (nt (gc-set S-NOTED (%add (if all 0 (gc-st S-NOTED)) (%sub held known))))
          (t5 (gc-words (gc-at S-FIN-READY) (gc-at S-FIN-READY) ms lo fr lines e))
          (fin (gc-fin-scan (gc-new-fins) (quote ()) (gc-fins) (gc-fins) ms lo fr lines e))
          (dying (%sub (gc-st S-LIVE) held))
@@ -324,6 +324,7 @@
            (gc-weak-clear (%add i 1) n ms lo fr lines e)))
        0)))
 (gc-filled (fn () (%sub (gc-st S-SPENT) (%sub (gc-st S-LIMIT) (gc-st S-CURSOR)))))
+(gc-program (fn () (%add (%sub (gc-st S-LIVE) (gc-st S-NOTED)) (gc-used))))
 (gc-used (fn () (let ((d (%sub (gc-filled) (gc-st S-LOST)))) (if (%lt d 0) 0 d))))
 (gc-now (fn () (let ((left (gc-set-at S-CURSOR (gc-st S-LIMIT))) (room (%alloc 1))) 0)))
 (gc-point (fn () (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (gc-pause))))
@@ -333,7 +334,10 @@
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes)) (look (gc-set S-LOOK 0))) (gc-set S-BUDGET bytes))))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
 ;; A step that is no part of the program (a compile) runs apart: a finalizer is code of the program, so it waits until the step is over.
-(heap-apart (fn (f) (let ((h (gc-hook)) (off (gc-set S-HOOK 0)) (r (f)) (on (if (%ptr? h) (heap-on-ready! h) 0))) r)))
+;; Neither is what it allocates memory of the program. What it keeps for later hangs on the notes, a root that the program doesn't reach.
+(heap-apart (fn (f) (let ((h (gc-hook)) (off (gc-set S-HOOK 0)) (n (gc-st S-GCS)) (was (gc-used)) (r (f)) (own (%sub (gc-used) (if (%eq n (gc-st S-GCS)) was 0))) (l (gc-set S-LOST (%add (gc-st S-LOST) own))) (on (if (%ptr? h) (heap-on-ready! h) 0))) r)))
+(heap-notes (fn () (%peek (gc-at S-NOTES))))
+(heap-notes! (fn (b) (%poke (gc-at S-NOTES) b)))
 (heap-on-ready! (fn (f) (%poke (gc-at S-HOOK) f)))
 (heap-finalize! (fn (o) (let ((c (%cons o (quote ()))) (l (gc-put! c PAIR-CDR (gc-new-fins)))) (%poke (gc-at S-FIN-NEW) c))))
 (heap-ready! (fn () (let ((r (gc-fins)) (z (%poke (gc-at S-FIN-READY) (quote ())))) r)))
