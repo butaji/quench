@@ -62,3 +62,13 @@
 (define (known-way n c) (-> (int data) data) (case n ((4) (quote (quote #t))) ((8) (quote (quote #f))) (else c)))
 (define (still? c) (-> (data) truth)
   (cond ((shut-data? c) #t) ((not (sym? (kid c 0))) #f) (else (if (writes-none? (kid c 0)) (all? still? (all-kids (kids-from c 1))) #f))))
+(define (small-opened whole) (-> (data) data)
+  (let* ((bound (tab-new 4096)) (_ (bound-counted bound whole)) (defs (tab-new 1024)))
+    (begin (each (fn (b) (let ((x (atom-name (kid b 0)))) (if (if (%eq (times-bound bound x) 1) (one-step? (kid (kid b 1) 2)) #f) (tab-set defs x (kid b 1)) 0))) (fn-rows whole)) (calls-opened defs whole))))
+(define (calls-opened defs d) (-> (DefTab data) data)
+  (if (shut-data? d) d
+      (let ((e (map (fn (x) (calls-opened defs x)) (all-kids d)))) (if (if (pair? e) (sym? (%car e)) #f) (let ((r (tab-get defs (atom-name (%car e))))) (if (if (pair? r) (all? shut-data? (%cdr e)) #f) (small-in e (%cdr r)) e)) e))))
+(define (small-in e f) (-> (data data) data)
+  (let ((ps (all-kids (kid f 1))) (as (all-kids (kids-from e 1)))) (if (%eq (len ps) (len as)) (put-in-small (zip (map atom-name ps) as) (kid f 2)) e)))
+(define (put-in-small ps d) (-> ((seq (pair sym data)) data) data)
+  (cond ((sym? d) (let ((e (assoc-name (atom-name d) ps))) (if (pair? e) (%cdr e) d))) ((shut-data? d) d) (else (map (fn (x) (put-in-small ps x)) (all-kids d)))))
