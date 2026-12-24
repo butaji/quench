@@ -9,7 +9,7 @@
         (else (fold-term (fn (x got) (vr-homes want home x got)) m t))))
 (define (vr-home x home m) (let ((was (names-or m x (quote ())))) (if (%null? home) m (if (if (pair? was) (%eq? (%car was) home) #f) m (names-put m x (%cons home was))))))
 (define (vr-around ups xs) (fold (fn (x seen) (vr-up ups x seen)) (quote ()) xs))
-(define (vr-up ups x seen) (if (pair? (names-get seen x)) seen (let ((up (names-get ups x)) (seen (names-put seen x 1))) (if (pair? up) (vr-up ups (%cdr up) seen) seen))))
+(define (vr-up ups x seen) (if (pair? (names-get seen x)) seen (let ((up (names-get ups x)) (now (names-put seen x 1))) (if (pair? up) (vr-up ups (%cdr up) now) now))))
 (define (vr-parents home t m)
   (cond ((not (pair? t)) m)
         ((%eq? (%car t) (quote let))
