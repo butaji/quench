@@ -15,7 +15,7 @@
 (define (scope-made! file own n) (-> (str (seq sym) int) str)
   (if (%null? own) file
       (let* ((t (read-text file)) (path (cat (list (SCOPED) "/" (itos (mixed (%hash t) (%hash (%sys-show (list own n))))) "/" (from-root file)))))
-        (begin (%sys-run (list (list "mkdir" "-p" (dir-of path))) 10000)
+        (begin (make-dir (dir-of path))
                (%sys-write path (cat (match (all-copied t 0 (Marks (cat (list (itos n) ".")) (let ((all (tbl-set-of own))) (fn (w) (tbl-has? all w)))) (quote ())) ((Copied _ parts) parts))))
                path))))
 (define (unit-names-in file) (-> (str) (seq sym))

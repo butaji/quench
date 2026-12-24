@@ -15,7 +15,7 @@ Status, 22 December 2026:
 - Lua: runs in quench. 86 of 86 in the official-style Lua suite.
 - JavaScript: parsed by a QC grammar. Runs on the kernel through `qx kq-js`. Not in the quench binary yet. test262 is in progress, with no pass count yet.
 - Speed: correct, not tuned yet. Work order: correctness, then tuning, then the benchmarks.
-- TypeScript and WebAssembly: not in scope yet. AOT executables come later.
+- WebAssembly: `.wasm`, `.wat` and `.wast` files, `WebAssembly` in JavaScript, and WASI preview 1 (Linux). TypeScript runs with its types erased.
 
 Earlier boards (V8, JetStream 3, AOT against C) measured an engine that was deleted on 22 December 2026. They are history in the blog and are not comparable.
 

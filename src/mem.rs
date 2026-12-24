@@ -31,7 +31,7 @@ layouts! {
     pub u64: TAG_MIN TAG_CONST TAG_INT HDR_SIZE_MASK K_BLOCK K_PAIR K_CLO K_INT64 K_STR;
     pub u32: HDR_SIZE_SHIFT LINE_SHIFT;
     pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_GLOBALS_LO S_GLOBALS_HI S_EPOCH S_SPENT S_IN_REFILL S_CURSOR
-        S_BUDGET S_OVERFLOW S_ALLOCATED S_SIXTH S_FAR S_ARGV S_TEXTS S_PLACED S_REST S_HEADER S_RAN;
+        S_BUDGET S_OVERFLOW S_ALLOCATED S_SIXTH S_FAR S_ARGV S_TEXTS S_PLACED S_REST S_HEADER S_RAN S_MOVED;
     u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
     usize: S_LIMIT S_HEAP_LO S_STATICS S_FRONTIER S_LINES S_MARKS S_SCAN S_NIL_WORD S_INT_WORD S_FLOAT_END S_LOG;
     pub usize: STATE_WORDS S_HEAP_HI;
@@ -151,8 +151,8 @@ impl Mem {
 
     pub fn region_offset(&self, a: u64) -> u64 {
         let (lo, hi) = self.heap();
-        let sl = self.statics as u64;
-        if (lo..hi).contains(&a) { a - lo } else if (sl..sl + STATIC_RESERVE).contains(&a) { (a - sl) | (1 << 46) } else { a }
+        let (sl, t) = (self.statics as u64, self.st(S_MOVED));
+        if (lo..hi).contains(&a) { if t.payload() == 0 { a - lo } else if t.is_ptr() { moved(t, a).unwrap_or(a - lo) } else { unsafe { *(t.payload() as *mut W) = W::uint(a) }; self.set_st(S_MOVED, W::uint(t.payload() + WORD)); a - lo } } else if (sl..sl + STATIC_RESERVE).contains(&a) { (a - sl) | (1 << 46) } else { a }
     }
 
     pub fn static_pair(&self, a: W, d: W) -> W {
@@ -254,3 +254,6 @@ fn fill_str(w: W, a: &[u8], b: &[u8]) {
 pub fn str_bytes<'a>(w: W) -> &'a [u8] {
     unsafe { std::slice::from_raw_parts(slot_ptr(w, STR_BYTES).cast::<u8>(), get(w, STR_LEN).payload() as usize) }
 }
+
+/// The place of A when its hash was first taken, if A moved since: T has pairs of the new place and the old one, by the new place (heap-packed in qc/kernel/heap.qc).
+fn moved(t: W, a: u64) -> Option<u64> { let (n, at) = (size_of(t) / 2, |i: usize| get(t, i).payload()); if a < at(1) || at(2 * n - 1) < a { return None } let (mut l, mut h) = (0, n - 1); while l < h { let c = (l + h) / 2; if at(2 * c + 1) < a { l = c + 1 } else { h = c } } (at(2 * l + 1) == a).then(|| at(2 * l + 2)) }

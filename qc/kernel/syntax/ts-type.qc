@@ -3,7 +3,7 @@
 (define (ts-type cx t) (-> (int Token) (pair Ty Token))
   (cond ((ts-fn-ahead? cx t) (ts-sig cx t 0))
         ((tk? t (quote new)) (ts-sig cx (nx t) 1))
-        ((if (nm? t (quote abstract)) (tk? (nx t) (quote new)) 0) (ts-sig cx (nx (nx t)) 1))
+        ((if (nm? t (quote abstract)) (tk? (nx t) (quote new)) 0) (ts-sig cx (nx (nx t)) 2))
         ((ts-pred? t) (ts-predicate cx t))
         (else (ts-maybe-cond cx (ts-union cx t)))))
 (define (ts-maybe-cond cx r) (-> (int (pair Ty Token)) (pair Ty Token))

@@ -12,7 +12,55 @@ Cost is the count of `qc/qx/work.qc` taken along the run: one for each operation
 -/
 namespace Jones
 
+/-- Positive normal binary64 values, represented as mant × 2^power.
+    Only the fixed-point certificate uses this concrete subset. -/
+structure Normal where
+  mant : Nat
+  power : Int
+  deriving Repr, DecidableEq, BEq
+namespace Normal
+def valid (x : Normal) : Bool := decide (2^52 ≤ x.mant ∧ x.mant < 2^53 ∧ -1074 ≤ x.power ∧ x.power ≤ 971)
+
+/-- Round (a/b) × 2^power to nearest, breaking ties toward even.
+    Refuse values outside the normal exponent range. -/
+def round (a b : Nat) (power : Int) : Option Normal := Id.run do
+  if b == 0 || a == 0 then return none
+  let e0 : Int := (a.log2 : Int) - b.log2
+  let e := if e0 ≥ 0 then
+    if a < b * 2^e0.toNat then e0 - 1 else e0
+    else if a * 2^(-e0).toNat < b then e0 - 1 else e0
+  if power + e < -1022 then return none
+  let sh := 52 - e
+  let n := if sh ≥ 0 then a * 2^sh.toNat else a
+  let d := if sh < 0 then b * 2^(-sh).toNat else b
+  let q := n / d
+  let r := n % d
+  let q := if 2*r > d || (2*r == d && q % 2 == 1) then q+1 else q
+  let (q,p) := if q == 2^53 then (2^52, power + e - 51) else (q, power + e - 52)
+  if -1074 ≤ p && p ≤ 971 then return some ⟨q,p⟩ else return none
+
+def add (x y : Normal) : Option Normal :=
+  let p := min x.power y.power
+  let a := x.mant * 2^(x.power-p).toNat + y.mant * 2^(y.power-p).toNat
+  round a 1 p
+
+def mul (x y : Normal) : Option Normal := round (x.mant*y.mant) 1 (x.power+y.power)
+def div (x y : Normal) : Option Normal := round x.mant y.mant (x.power-y.power)
+def literal (a b : Nat) : Normal := (round a b 0).getD ⟨0,0⟩
+
+-- Midpoints on either side of an odd significand, then a carry.
+#guard round (2^53+1) 1 0 == some ⟨2^52, 1⟩
+#guard round (2^53+3) 1 0 == some ⟨2^52+2, 1⟩
+#guard round (2^54-1) 1 0 == some ⟨2^52, 2⟩
+#guard round 1 1 (-1022) == some ⟨2^52, -1074⟩
+#guard (round 1 1 (-1023)).isNone
+#guard (round 1 1 1024).isNone
+#guard (round 1 0 0).isNone
+
+end Normal
+
 inductive Val
+  | normal (x : Normal)
   | int (n : Int)       -- a 64-bit integer
   | bool (b : Bool)
   | ref (l : Nat)       -- a block
@@ -65,6 +113,9 @@ def apply (M : Model) : Op → List Val → Option Val
   | .le, [.int a, .int b] => some (bit (a ≤ b))
   | .lt, [.int a, .int b] => some (bit (a < b))
   | .add, _ | .sub, _ | .and, _ | .eq, _ | .le, _ | .lt, _ => none
+  | .fadd, [.normal a, .normal b] => (Normal.add a b).map Val.normal
+  | .fmul, [.normal a, .normal b] => (Normal.mul a b).map Val.normal
+  | .fdiv, [.normal a, .normal b] => (Normal.div a b).map Val.normal
   | o, as => M.prim o as
 
 def Heap.put (h : Heap) (l : Nat) (i : Int) (v : Val) : Heap :=
@@ -595,5 +646,133 @@ theorem folded (a b d s result : Nat) (hd : 0 < d) (bd : b + d ≤ 2^53)
   · exact ⟨by rw [value, ha.1], ha.2.symm⟩
 
 end Progression
+
+namespace Fixed
+inductive Bin
+  | add | mul | div
+  deriving DecidableEq, Repr
+
+def Bin.op : Bin → Op
+  | .add => .fadd
+  | .mul => .fmul
+  | .div => .fdiv
+
+inductive Body
+  | input
+  | lit (x : Normal)
+  | bin (op : Bin) (a b : Body)
+  deriving Repr
+
+def Body.eval (x : Normal) : Body → Option Normal
+  | .input => some x
+  | .lit y => if y.valid then some y else none
+  | .bin op a b => do
+      let u ← a.eval x
+      let v ← b.eval x
+      match op with
+      | .add => Normal.add u v
+      | .mul => Normal.mul u v
+      | .div => Normal.div u v
+
+def Body.term : Body → E
+  | .input => .var 1
+  | .lit x => .lit (.normal x)
+  | .bin op a b => .op op.op [a.term, b.term]
+
+def args (i : Nat) (x : Normal) : List Val := [.int i, .normal x]
+
+theorem eval_ok (M : Model) (C : Calls) (i : Nat) (x : Normal) (h : Heap)
+    (b : Body) (y : Normal) (ok : b.eval x = some y) :
+    ∃ c, ev M C b.term (args i x) h = some (.normal y, h, c) := by
+  induction b generalizing y with
+  | input =>
+      simp [Body.eval] at ok
+      subst y
+      exact ⟨0, by simp [Body.term, args, ev]⟩
+  | lit z =>
+      simp only [Body.eval] at ok
+      split at ok
+      · simp only [Option.some.injEq] at ok
+        subst y
+        exact ⟨0, by simp [Body.term, args, ev]⟩
+      · contradiction
+  | bin op a b ihA ihB =>
+      simp only [Body.eval, Option.bind_eq_bind] at ok
+      cases ha : a.eval x with
+      | none => simp [ha] at ok
+      | some u =>
+        cases hb : b.eval x with
+        | none => simp [ha, hb] at ok
+        | some v =>
+          simp [ha, hb] at ok
+          obtain ⟨ca, ea⟩ := ihA u ha
+          obtain ⟨cb, eb⟩ := ihB v hb
+          refine ⟨ca + (cb + 0) + 1, ?_⟩
+          cases op <;> simp only [Body.term, ev, evs, ea, eb, Bin.op, Option.bind_some, apply] <;>
+            simp_all only [Option.map_some, Option.bind_some]
+
+/-- Check a finite prefix and one more step at the proposed fixed point. -/
+def reaches (b : Body) (y : Normal) : Nat → Normal → Bool
+  | 0, x => decide (x = y ∧ b.eval x = some y)
+  | k+1, x => match b.eval x with
+    | some z => reaches b y k z
+    | none => false
+
+theorem advance {b : Body} {x y : Normal} {k : Nat} (ok : reaches b y k x = true) :
+    ∃ z, b.eval x = some z ∧ reaches b y (k-1) z = true := by
+  cases k with
+  | zero =>
+    simp [reaches] at ok
+    rcases ok with ⟨rfl, h⟩
+    exact ⟨_, h, by simp [reaches, h]⟩
+  | succ k =>
+    simp only [reaches] at ok
+    split at ok
+    · exact ⟨_, by assumption, ok⟩
+    · contradiction
+
+def loop (b : Body) (n : Nat) : Prog :=
+  [.ite (.op .lt [.var 0, .lit (.int n)])
+    (.call 0 [.op .add [.var 0, .lit (.int 1)], b.term]) (.var 1)]
+
+theorem answer (M : Model) (b : Body) (n : Nat) (bd : n ≤ 2^53)
+    (h : Heap) (v : Val) (h' : Heap) (y : Normal) (fuel i c k : Nat) (x : Normal)
+    (hi : i+k ≤ n) (ok : reaches b y k x = true)
+    (hr : run M (loop b n) fuel 0 (args i x) h = some (v,h',c)) :
+    v = .normal y ∧ h' = h := by
+  induction fuel generalizing i c k x with
+  | zero => simp [run] at hr
+  | succ fuel ih =>
+    by_cases more : i < n
+    · have lt : (i : Int) < n := by omega
+      obtain ⟨z, step, next⟩ := advance ok
+      obtain ⟨cost, he⟩ := eval_ok M (run M (loop b n) fuel) i x h b z step
+      unfold args loop at he
+      simp only [run, loop, args, ev, evs, apply, bit, truthy, List.getElem?_cons_zero,
+        List.getElem?_cons_succ, Option.bind_some, lt, ite_true, he] at hr
+      rw [wrap_id (by omega) (by omega)] at hr
+      simp [Option.bind_eq_some_iff] at hr
+      obtain ⟨_, _, _, ⟨_, _, c', hr, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩ := hr
+      apply ih (i+1) c' (k-1) z (by omega) next
+      simpa [args, loop] using hr
+    · have lt : ¬ (i : Int) < n := by omega
+      rw [show k = 0 by omega] at ok
+      simp [reaches] at ok
+      simp [run, loop, args, ev, evs, apply, bit, truthy, lt, ok.1] at hr
+      exact ⟨hr.1.symm, hr.2.1.symm⟩
+
+def row (x : Normal) : Row :=
+  { f := 0, g := 0, args := fun _ xs ys => xs = [] ∧ ys = args 0 x }
+
+theorem folded (b : Body) (n k : Nat) (x y : Normal)
+    (bd : n ≤ 2^53) (hi : k ≤ n) (_hx : x.valid = true) (_hy : y.valid = true)
+    (ok : reaches b y k x = true) :
+    Jones [.lit (.normal y)] (loop b n) (row x) {} := by
+  intro M xs ys h fuel v h' c inputs runT
+  obtain ⟨rfl, rfl⟩ := inputs
+  have ha := answer M b n bd h v h' y fuel 0 c k x (by omega) ok runT
+  exact ⟨1, .normal y, h, 0, rfl, ⟨ha.1.symm, ha.2.symm⟩, Nat.zero_le _⟩
+
+end Fixed
 
 end Jones

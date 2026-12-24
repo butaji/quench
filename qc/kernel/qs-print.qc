@@ -129,7 +129,7 @@
 ;; What every end of E gives is a number, and one of them makes it: the number itself goes to the join, in no word.
 (define (join-kind cx e) (-> (PCx Expr) int) (if (makes-int? e) (if (ends-int? cx e) RAW-INT 0) 0))
 (define (int-op? o) (-> (sym) truth)
-  (case o ((%add %sub %mul %div %rem %and %or %xor %shl %shr %len %byte-len %symbyte %get32 %get64 %word %peek8 %fbits %f2i %hash) #t) (else #f)))
+  (case o ((%add %sub %mul %div %rem %and %or %xor %shl %shr %len %byte-len %symbyte %get32 %get64 %word %read %fbits %f2i %hash) #t) (else #f)))
 (define (ends-int? cx e) (-> (PCx Expr) truth)
   (match e
     ((Op o _) (int-op? o)) ((Lit _) (int-lit? e)) ((Name x) (if (int-fact? (int-level (%load cx FACTS) x)) #t #f))
