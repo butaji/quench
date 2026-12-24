@@ -93,7 +93,7 @@
         (else (let ((s (store-in t)))
                 (if (cell-at? s x k) (let ((r (first-use x k (cadddr s)))) (if (%eq r 0) 1 r))
                     (fold-term (fn (t r) (if (%eq r 0) (first-use x k t) r)) 0 t))))))
-(define (cell-at? e x k) (if (pair? e) (if (%eq? (cadr e) x) (%eq (slot-key (caddr e)) k) 0) 0))
+(define (cell-at? e x k) (if (pair? e) (if (%eq? (cadr e) x) (%eq (caddr e) k) 0) 0))
 (define (in-arms? x k t)
   (cond ((%eq (first-use x k t) 0) #t) ((not (pair? t)) #t) ((%eq? (%car t) (quote quote)) #t) ((%eq? (%car t) (quote fn)) #f)
         ((%eq? (%car t) (quote let)) (if (all? (fn (b) (in-arms? x k (cadr b))) (cadr t)) (in-arms? x k (caddr t)) #f))
