@@ -52,7 +52,9 @@ help_row() {
 }
 tests_linked() {
   local s; for s in $(git config -f .gitmodules --get-regexp path | cut -d' ' -f2); do
-    [ -n "$(ls -A "$s/" 2>/dev/null)" ] || { rmdir "$s" 2>/dev/null || true; ln -sfn "$1/$s" "$s"; }
+    [ -n "$(ls -A "$s/" 2>/dev/null)" ] && continue
+    rm "$s" 2>/dev/null || rmdir "$s" 2>/dev/null || true
+    if [ -n "$(ls -A "$1/$s/" 2>/dev/null)" ]; then ln -sfn "$1/$s" "$s"; else git submodule update -q --init --depth 1 "$s" || true; fi
     [ -n "$(ls -A "$s/" 2>/dev/null)" ] || { echo "push: $s is empty: git submodule update --init --depth 1 $s"; return 1; }
   done
 }
