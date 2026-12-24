@@ -26,7 +26,7 @@
         (CkAlone (quote filled.qc))
         (CkAlone (quote fill-start.qc))
         (CkAlone (quote itself.qc))
-        (CkAloneWrong (quote itself-inside.qc) "the mark of a block that holds itself was used inside another value, where the half-made block could be read")
+        (CkRefused (quote itself-inside.qc) "the-activator-mark-itself-stands-only-as-a-whole-word")
         (CkAloneWrong (quote fill-start-wrong.qc) "a block read as text was started with 0")
         (CkRefused (quote filled-again.qc) "a-block-of-the-activator-is-filled-again")
         (CkRefused (quote filled-later.qc) "a-block-is-made-only-by-the-activator")
