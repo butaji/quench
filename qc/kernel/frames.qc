@@ -141,7 +141,7 @@
                 ((%eq? (%car r) (quote whole)) (cadr r))
                 (else (shift k r)))))))
 (define (split-all st cells bs late)
-  (let ((cx (list (final-stores st cells bs 1 (quote ())) (positions bs 0 (quote ())) late st (last-loads cells bs 0 (quote ())))))
+  (let* ((at (positions bs 0 (quote ()))) (cx (list (final-stores st cells bs 1 (quote ())) at late st (last-loads cells bs 0 (quote ())))))
     (flat-or-nested late (%car (split-spine cx cells bs 0 1 0 (%cons (quote ()) (quote ())) (quote ()) NO-END)))))
 (define (stays b) (shift k (list (quote kept) b)))
 (define (stored-value x v b) (if (atom? v) v (if (%eq? x (quote %tail)) (stays b) x)))
