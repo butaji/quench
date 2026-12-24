@@ -9,6 +9,7 @@
     ((0) (fn (env) (env-once env i)))
     ((1) (fn (env) (env-once (env-out env) i)))
     ((2) (fn (env) (env-once (env-out (env-out env)) i)))
+    ((3) (fn (env) (env-once (env-out (env-out (env-out env))) i)))
     (else (fn (env) (env-once (env-up env h) i)))))
 (define (slot-reader h i)
   (case h
