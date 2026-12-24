@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use crate::kernel::Map;
 
 use cranelift_codegen::Context;
 use cranelift_codegen::RelocTarget;
@@ -111,7 +111,7 @@ impl Body {
 pub struct Unit {
     isa: [OwnedTargetIsa; 2],
     decls: Vec<String>,
-    names: HashMap<String, FuncId>,
+    names: Map<String, FuncId>,
     shims: Vec<(&'static str, usize)>,
     bodies: Vec<Option<Body>>,
     keep: Option<std::path::PathBuf>,
@@ -130,7 +130,7 @@ impl Linked {
 
 impl Unit {
     pub fn new(isa: [OwnedTargetIsa; 2], shims: impl IntoIterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>, mapped: bool) -> Unit {
-        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), keep, mapped }
+        Unit { isa, decls: Vec::new(), names: Map::default(), shims: shims.into_iter().collect(), bodies: Vec::new(), keep, mapped }
     }
     /// The file that keeps the body of a function with this text, if this unit keeps bodies.
     fn file(&self, text: &str) -> Option<std::path::PathBuf> {
@@ -167,8 +167,8 @@ impl Unit {
     }
 
     /// The functions that FIRST names come first, in its order.
-    pub fn link(self, mem: &mut Arena, data: &HashMap<String, usize>, first: &[String]) -> Result<Linked, String> {
-        let rank: HashMap<&str, usize> = first.iter().map(|n| &**n).zip(0..).collect();
+    pub fn link(self, mem: &mut Arena, data: &Map<String, usize>, first: &[String]) -> Result<Linked, String> {
+        let rank: Map<&str, usize> = first.iter().map(|n| &**n).zip(0..).collect();
         let mut order: Vec<usize> = (0..self.bodies.len()).collect();
         order.sort_by_key(|&i| rank.get(&*self.decls[i]).copied().unwrap_or(usize::MAX));
         let (mut offs, mut size) = (vec![0usize; self.bodies.len()], STUB * self.shims.len());
