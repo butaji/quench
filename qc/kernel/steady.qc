@@ -143,7 +143,7 @@
 (define (sd-binds st b more)
   (let ((r (sd-bind st (%car b) (steady st (cadr b)))) (rest (if (pair? more) (sd-binds st (%car more) (%cdr more)) (quote ())))) (%cons (%car r) (app (%cdr r) rest))))
 (define (sd-bind st me e)
-  (if (if (fn? e) (if (fits? e LOOP-SIZE) (%lt 0 (occ me (caddr e))) #f) #f)
+  (if (if (fn-term? e) (if (fits? e LOOP-SIZE) (%lt 0 (occ me (caddr e))) #f) #f)
       (let* ((ok (sd-steady (sd-calls me (caddr e) (quote ())) (cadr e)))
              (fixed (keep (fn (p) (pair? (names-get ok p))) (cadr e)))
              (stores (sd-stores (caddr e) (quote ())))
