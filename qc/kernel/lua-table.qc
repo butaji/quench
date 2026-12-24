@@ -317,6 +317,7 @@
         (let ((i (own-pos o k))) (begin (if (%lt i 0) 0 (begin (%store c 0 b) (%store c 1 i))) i)))))
 (define (global-get c k) (-> (SlotCache sym) Value)
   (let* ((g (globals)) (i (lua-slot-of c g k))) (if (%lt i 0) (index-loop g k NOSITE 0) (slot-get (%load c 0) g k NOSITE i))))
+(define (global-any c k) (-> (SlotCache sym) Value) (begin (quote apart) (global-get c k)))
 (define (global-set c k v) (-> (SlotCache sym Value) Value)
   (let* ((g (globals)) (i (lua-slot-of c g k))) (if (%lt i 0) (set-index-loop g k v NOSITE 0) (slot-set (%load c 0) g k v NOSITE i))))
 (define (slot-get b t k d i) (let ((v (%load b i))) (if (%null? v) (index-loop t k d 0) v)))
