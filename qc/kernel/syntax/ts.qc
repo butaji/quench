@@ -132,7 +132,7 @@
 
 (define (ts-params cx t) (-> (int Token) (pair (seq Target) Token)) (params cx (type-params-in cx t)))
 (define (fn-result cx t) (after-colon ty-result cx t))
-(define (bodyless t) (tok (quote <none>) (tprev t) (tprev t) (tprev t) 0 (tsrc t)))
+(define (bodyless t) (tok (quote <none>) (tprev t) (tprev t) (tprev t) 0 0 (tsrc t)))
 (define (bodyless? cx t) (if (ts? cx) (not (tk? t (quote {))) 0))
 (define (bodyless-fn? f) (match f ((FuncExpr _ _ _ _ _ text _) (if (%null? text) 1 0)) (else 0)))
 (define (ts-head-at t)
