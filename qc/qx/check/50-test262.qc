@@ -229,7 +229,7 @@
   (if (data-ok?)
       (let* ((keyed (keep (fn (p) (due? (%cdr p))) (map push-word (app (PUSH-LAWS) (LATER-LAWS)))))
              (words (map (fn (p) (%car p)) keyed)) (part (fn (ws) (app (list (qx) (quote check)) ws)))
-             (rs (run-within (app (list (list (qx) (quote show) (quote compiler-image) (quote x.js)) (part (before-262 ws)) (part (%cons (quote test262) (after-262 ws))) (list (qx) (quote show) (quote zero)) (list (qx) (quote show) (quote copies)))
+             (rs (run-within (app (list (list (qx) (quote show) (quote analysis) (quote x.js)) (part (before-262 ws)) (part (%cons (quote test262) (after-262 ws))) (list (qx) (quote show) (quote zero)) (list (qx) (quote show) (quote copies)))
                                   (map (fn (w) (part (list w))) words)) 900000))
              (a (part-said (ran-nth rs 1))) (b (part-said (ran-nth rs 2))) (z (zero-said (ran-nth rs 3))) (c (copies-said (drop rs 4))) (ls (kept-words keyed (drop rs 5))))
         (push-verdict (app (list (%cons " rows" a) (%cons " show-zero" z) (%cons " copies" c)) (app ls (list (%cons " test262" b))))))
