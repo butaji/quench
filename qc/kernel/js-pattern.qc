@@ -23,7 +23,7 @@
 (define (dst-put t sc mode) (-> (Tree Scope sym) (-> (Env DstRef (or JSValue nil)) any))
   (cond ((str-node? t) (if (var-in-with? (quote var) t sc)
                            (let ((rp (ref-put (name-of t) sc))) (fn (env r v) (match r ((RefVar b) (rp env b v)) (else (throw-syntax (quote unreachable))))))
-                           (let ((s (cx-init (name-of t) sc))) (fn (env r v) (s env v)))))
+                           (let ((s (cx-init (name-of t) sc))) (fn (env r v) (begin (s env v) 0)))))
         ((%eq? (tag t) (quote Ident)) (let ((rp (ref-put (name-of (kid t 1)) sc))) (fn (env r v) (match r ((RefVar b) (rp env b v)) (else (throw-syntax (quote unreachable)))))))
         ((%eq? (tag t) (quote Member))
          (if (dst-plain-member? t)
