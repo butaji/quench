@@ -56,6 +56,13 @@
 (define (js-bitxor a b) (if (if (int? a) (int? b) #f) (%xor (wrap32 a) (wrap32 b)) (math-rare (quote xor) a b)))
 (define (js-shl a b) (if (if (int? a) (int? b) #f) (wrap32 (%shl (wrap32 a) (%and b 31))) (math-rare (quote shl) a b)))
 (define (js-sar a b) (if (if (int? a) (int? b) #f) (%shr (wrap32 a) (%and b 31)) (math-rare (quote sar) a b)))
+(define (int32-rare v) (-> (JSValue) int) (begin (quote apart) (let ((n (to-numeric v))) (if (big? n) (throw-type (quote bigint-mix)) (int32-of n)))))
+(define (int32-in v) (wrap32 (if (int? v) v (int32-rare v))))
+(define (bits-of-ints op) (-> (sym) (or nil (-> (JSValue JSValue) JSValue)))
+  (case op
+    ((&) (fn (a b) (%and (int32-in a) (int32-in b)))) ((|) (fn (a b) (%or (int32-in a) (int32-in b)))) ((^) (fn (a b) (%xor (int32-in a) (int32-in b))))
+    ((<<) (fn (a b) (let ((x (int32-in a))) (wrap32 (%shl x (%and (int32-in b) 31)))))) ((>>) (fn (a b) (let ((x (int32-in a))) (%shr x (%and (int32-in b) 31)))))
+    (else (quote ()))))
 (define (num-and x y) (%and (to-int32 x) (to-int32 y)))
 (define (num-or x y) (%or (to-int32 x) (to-int32 y)))
 (define (num-xor x y) (%xor (to-int32 x) (to-int32 y)))
