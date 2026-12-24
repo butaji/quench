@@ -261,8 +261,8 @@
 (define (header-word cx n kind)
   (if (int? n) (k! (%or (tag-word (TAG-INT)) (%or (%shl n (HDR-SIZE-SHIFT)) kind)))
       (box cx (TAG-INT) (vl cx (list (quote bor) (vl cx (list (quote ishl) n (k! (HDR-SIZE-SHIFT)))) (k! kind))))))
-(define (alloc-words cx n kind) (alloc-by cx n kind (fn (bytes) (cold-framed cx (names-at cx COLD-LIVE) (fn () (refilled cx bytes))))))
-(define (refilled cx bytes) (-> (PCx (or sym int)) (or sym int)) (shared-call cx (quote kq.refill) (list bytes)))
+(define (alloc-words cx n kind) (alloc-by cx n kind (fn (bytes) (cold-framed cx (names-at cx COLD-LIVE) (fn () (made-room cx bytes))))))
+(define (made-room cx bytes) (-> (PCx (or sym int)) (or sym int)) (shared-call cx (quote kq.refill) (list bytes)))
 (define (alloc-by cx n kind refill)
   (let ((bytes (if (int? n) (k! (%mul 8 (%add n 1))) (vl cx (list (quote ishl) (vl cx (list (quote iadd) n (k! 1))) (k! 3)))))
         (cur (state-word cx (S-CURSOR))) (h (header-word cx n kind)))
@@ -493,7 +493,7 @@
       (let* ((top (vl cx (list (quote get_pinned_reg)))) (was (state-word cx (S-QUIET))))
         (begin (state-set! cx (S-QUIET) (k! (%add (tag-word (TAG-INT)) 2)))
                (emit! cx (list (quote set_pinned_reg) (vl cx (list (quote iadd) top (k! (%mul 8 LAZY-ROOM))))))
-               (let ((p (refilled cx bytes)))
+               (let ((p (made-room cx bytes)))
                  (begin (emit! cx (list (quote set_pinned_reg) top)) (state-set! cx (S-QUIET) was) p))))))))
 ; A box that is a function's result or a loop's next argument: what lives on is WS, so this one may collect.
 ; The second half of a result, which a finalizer could overwrite, is held there too.
