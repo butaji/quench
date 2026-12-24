@@ -79,7 +79,19 @@
        le)))
 (gc-past (fn (w) (if (%lt 0xffffffffff w) 6 (if (%lt 0xffffffff w) 5 (if (%lt 0xffffff w) 4 (if (%lt 0xffff w) 3 (if (%lt 0xff w) 2 1)))))))
 (gc-free-end (fn (l le) (if (%lt (%add l 23) le) (if (%eq (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) 0) (gc-free-end (%add l 24) le) (gc-free-next l le)) (gc-free-next l le))))
-(gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-next (%add l 1) le)) le)))
+(gc-free-next (fn (l le) (if (%lt l le) (let ((w (%word l))) (if (%eq w 0) (gc-free-next (%add l 6) le) (gc-smaller (%add l (gc-before w)) le))) le)))
+(gc-before
+ (fn (w) ;; how many of six lines are free before the first used one
+   (if (%eq (%and w 0xffffff) 0) (if (%eq (%and w 0xffffffff) 0) (if (%eq (%and w 0xffffffffff) 0) 5 4) 3)
+       (if (%eq (%and w 0xffff) 0) 2 (if (%eq (%and w 0xff) 0) 1 0)))))
+;; The first K free lines in a row, K at least six. The last ones are looked at first: one used line there rules out every start
+;; before it. Fewer than K lines are left when there are none.
+(gc-stretch (fn (l k le) (if (%lt le (%add l k)) l (gc-stretch-from l (%sub (%add l k) 6) k le))))
+(gc-stretch-from
+ (fn (l p k le)
+   (let ((w (%word p)))
+     (if (%eq w 0) (if (%lt l p) (gc-stretch-from l (gc-larger l (%sub p 6)) k le) l)
+         (gc-stretch (%add p (gc-past w)) k le)))))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
    (let ((l (if (%lt from le) (if (%eq (gc-st S-SLIT) 1) (gc-slit from le (gc-lines-full (gc-st S-EPOCH))) (gc-hole from)) le)))
@@ -99,7 +111,7 @@
        (let ((a (gc-up at LINE-BYTES)) (s (gc-set S-SCAN a)) (l (gc-set S-LOST (%add (gc-st S-LOST) (%sub a at))))) (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub end a)))))))
 (gc-find-big
  (fn (n from lo ls le)
-   (let ((l (gc-used-end from (gc-lines-full (gc-st S-EPOCH)))))
+   (let ((l (gc-used-end (gc-stretch from (gc-larger 6 (%shr (gc-up n LINE-BYTES) LINE-SHIFT)) le) (gc-lines-full (gc-st S-EPOCH)))))
      (if (%lt l le)
          (let ((most (%add l (%shr (gc-big-room n) LINE-SHIFT))) (e (gc-free-end (%add l 1) (if (%lt most le) most le)))
                (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
@@ -111,8 +123,10 @@
 ;; A very large object gets no room beside it: small objects that stay there would leave the hole too small for the next one.
 (gc-big-room (fn (n) (gc-up (if (%lt n GROW-BYTES) (%add n HOLE-ROOM) n) LINE-BYTES)))
 (gc-take-big (fn (n a end) (let ((scan (gc-st S-SCAN)) (t (gc-take a end)) (s (gc-set S-SCAN scan))) (gc-own n a end))))
-(gc-own (fn (n a end) (let ((b (gc-set S-BIG end)) (lim (gc-set-at S-LIMIT (if (%lt n GROW-BYTES) end (%add a n)))) (l (gc-st S-LOG)) (x (%poke l (%add a LOG-BIG))) (y (%poke (%add l 8) end)) (z (gc-set-at S-LOG (%add l 16)))) (gc-own-lines (gc-line a) (gc-line end)))))
-(gc-own-lines (fn (l end) (if (%lt l end) (let ((s (%poke8 l 1))) (gc-own-lines (%add l 1) end)) 1)))
+(gc-own (fn (n a end) (let ((b (gc-set S-BIG end)) (lim (gc-set-at S-LIMIT (if (%lt n GROW-BYTES) end (%add a n)))) (l (gc-st S-LOG)) (x (%poke l (%add a LOG-BIG))) (y (%poke (%add l 8) end)) (z (gc-set-at S-LOG (%add l 16)))) (gc-line-run (gc-line a) (gc-line end) 1))))
+;; Six lines at once: the two bytes a word has on top are written over by the next one.
+(gc-line-run (fn (l end m) (if (%lt (%add l 7) end) (let ((s (%poke l (gc-lines-full m)))) (gc-line-run (%add l 6) end m)) (gc-line-each l end m))))
+(gc-line-each (fn (l end m) (if (%lt l end) (let ((s (%poke8 l m))) (gc-line-each (%add l 1) end m)) 1)))
 (gc-grow
  (fn (n a)
    (let ((end (gc-up (%add a n) GROW-BYTES)))
@@ -188,7 +202,7 @@
    (if (%lt p end)
        (let ((a (%word p)))
          (if (%eq (%and a LOG-BIG) 0) (gc-big-free (%add p 8) end)
-             (let ((z (gc-lines (gc-line (%sub a LOG-BIG)) (%sub (gc-line (%word (%add p 8))) 1) 0))) (gc-big-free (%add p 16) end))))
+             (let ((z (gc-line-run (gc-line (%sub a LOG-BIG)) (gc-line (%word (%add p 8))) 0))) (gc-big-free (%add p 16) end))))
        0)))
 (gc-changed
  (fn (p end top lo lines e)
