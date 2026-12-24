@@ -1,7 +1,7 @@
 ((lua
   (cx-branch 0 (c (site 0 (f (order-at 0))))))
  (js
-  (open js-method-at js-get-at js-put-at site-up-get site-absent? site-hit? linked-from? plain-env args-put stays-cold? js-loose js-seq loose-any none? dda? call-direct put-starts this-put bool)
+  (open js-method-at js-get-at js-put-at site-up-get site-absent? site-hit? linked-from? plain-env args-put stays-cold? seq-other loose-any none? dda? call-direct put-starts this-put bool)
   (cx-named-get 0 (o (slot-reader 0)))
   (cx-named-get 0 (o (slot-reader 1)))
   (cx-member 0 (o (slot-reader 0)) (k (slot-reader 0)) (g elem-get))
@@ -49,10 +49,10 @@
   (cx-call-ident 1 (send (cx-send 1)))
   (cx-call-ident 1 (send (cx-send 2)))
   (cx-call-ident 1 (send (cx-send 3)))
-  (cx-bin 0 (f (values-fn 0 (same (equal-by 3 (any js-seq))))))
-  (cx-bin 0 (f (values-fn 1 (same (equal-by 3 (any js-seq))))))
-  (cx-bin 0 (f (values-fn 0 (same (equal-by 3 (any js-loose))))))
-  (cx-bin 0 (f (values-fn 1 (same (equal-by 3 (any js-loose))))))
+  (cx-bin 0 (f (values-fn 0 (same (equal-by 3 (any seq-other))))))
+  (cx-bin 0 (f (values-fn 1 (same (equal-by 3 (any seq-other))))))
+  (cx-bin 0 (f (values-fn 0 (same (equal-by 3 (any loose-any))))))
+  (cx-bin 0 (f (values-fn 1 (same (equal-by 3 (any loose-any))))))
   (cx-branch 0 (c (cx-bin 0 (f (null-fn 0)))))
   (cx-branch 0 (c (cx-bin 0 (f (null-fn 1)))))
   (cx-bin 0 (f (null-fn 0)))
