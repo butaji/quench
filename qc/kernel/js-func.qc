@@ -37,6 +37,8 @@
 (define (js-call f this args) (-> (JSValue JSValue (seq JSValue)) JSValue) (spread (fn (n a b c more) (call-direct f this n a b c more)) args))
 (define (call-direct f this n a b c more)
   (if (obj? f) (call-object f this n a b c more) (throw-type (quote not-callable))))
+(define (call-at once f this n a b c more) (if once (call-once f this n a b c more) (call-direct f this n a b c more)))
+(define (call-once f this n a b c more) (-> (JSValue JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue) (begin (quote apart) (call-direct f this n a b c more)))
 (define (call-object f this n a b c more) (-> (JSObject JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue)
   (if (%eq? (%load f 2) (quote function)) ((%load f 3) this n a b c more (quote ())) (call-other f this n a b c more)))
 (define (run-code run this args nt) (-> (JSFn JSValue (seq JSValue) (or JSObject nil)) JSValue) (spread (fn (n a b c more) (run this n a b c more nt)) args))
