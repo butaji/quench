@@ -1,4 +1,4 @@
-(define VR-SIZE 600)
+(define VR-SIZE 1600)
 (define VR-MOST 2)
 (define (versions st known s t)
   (let* ((ds (loops-in t)) (want (fold (fn (d m) (names-put m (%car d) 1)) (quote ()) ds)))

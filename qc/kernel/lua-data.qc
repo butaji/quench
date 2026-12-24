@@ -32,6 +32,7 @@
 (sig guarded (-> ((-> () (seq Value) Answer)) Outcome))
 (sig dbg-getmetatable (-> ((seq Value) (seq Level)) Value))
 (sig own-pos (-> (LuaTable Value) int))
+(sig own-vals (-> (LuaTable) (or Slots Vals)))
 (data (Ending bare) (Finished (text sym)) (Failed (of (pair (lits error) Thrown))))
 (sig raise (-> (Thrown) never))
 (sig cx (-> (Expr Scope) Code))
