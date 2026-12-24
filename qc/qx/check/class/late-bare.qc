@@ -1,0 +1,5 @@
+(data (Late bare) (IsLate (any (sealed late (pair sym int)))))
+(define (late x ks) (-> (sym int) Late) (%cons x ks))
+(define (joined a b) (-> (Late Late) Late) (late (%car a) (%or (%cdr a) (%cdr b))))
+(define (kinds-in l) (-> (Late) int) (%cdr l))
+(kinds-in (joined (late (quote a) 1) (late (quote b) (quote ()))))

@@ -1,2 +1,2 @@
-(define (main n) (let ((b (%alloc n))) (%load b 0)))
+(define (main n) (let ((b (fill-block n 0))) (%load b 0)))
 (main 1)

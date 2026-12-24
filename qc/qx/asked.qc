@@ -1,6 +1,5 @@
 (data (Walk (made walk-new)) (Walk (next int) (ids data) (defs data) (tests int) (rows (seq Row)) (calls (seq CallSite)) (asks (seq AskSite)) (params (seq (pair sym (seq int)))) (most data)))
-(define (walk-new) (-> () Walk)
-  (let ((w (%alloc 9))) (begin (%store w 0 1) (%store w 1 (quote ())) (%store w 2 (quote ())) (%store w 3 0) (%store w 4 (quote ())) (%store w 5 (quote ())) (%store w 6 (quote ())) (%store w 7 (quote ())) (%store w 8 (quote ())) w)))
+(define (walk-new) (-> () Walk) (make-block 1 (quote ()) (quote ()) 0 (quote ()) (quote ()) (quote ()) (quote ()) (quote ())))
 (data Row (Row (at AskSite) (cause sym)))
 (data CallSite (CallSite (to sym) (from sym) (args (seq int)) (known (seq (pair int int)))))
 (data AskSite (AskSite (in sym) (test int) (shown sym)))

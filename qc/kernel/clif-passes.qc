@@ -49,9 +49,20 @@
 ; "x is a block of n words" is one load and one compare: the literal of %kindeq is then the low word of the header.
 (define (sized-if cx c a o) (-> (PCx Expr Expr Expr) Expr)
   (match c
-    ((Op op es) (let ((n (if (%eq? op (quote %kindeq)) (if (lit-is? o #f) (if (word-lit? (nth-expr es 1) (quote ptr)) (sized-by cx (nth-expr es 0) a) -1) -1) -1)))
-                  (if (if (%lt 0 n) (%lt n 32768) #f) (Op (quote %kindeq) (list (nth-expr es 0) (Lit (Number (%or (%shl n (HDR-SIZE-SHIFT)) (K-BLOCK)))))) (If c a o))))
+    ((Op op es) (if (if (%eq? op (quote %kindeq)) (word-lit? (nth-expr es 1) (quote ptr)) #f) (sized-as cx (nth-expr es 0) c a o) (If c a o)))
     (else (If c a o))))
+(define (sized-as cx x c a o) (-> (PCx Expr Expr Expr Expr) Expr)
+  (match a
+    ((If l t u) (let ((n (if (same-end? u o) (sized-by cx x l) -1))) (if (header-size? n) (If (sized-test x n) t o) (If c a o))))
+    (else (let ((n (if (lit-is? o #f) (sized-by cx x a) -1))) (if (header-size? n) (sized-test x n) (If c a o))))))
+(define (header-size? n) (-> (int) truth) (if (%lt 0 n) (%lt n 32768) #f))
+(define (sized-test x n) (-> (Expr int) Expr) (Op (quote %kindeq) (list x (Lit (Number (%or (%shl n (HDR-SIZE-SHIFT)) (K-BLOCK)))))))
+(define (same-end? a b) (-> (Expr Expr) truth)
+  (match a
+    ((Apply f es) (match b ((Apply g hs) (if (same-end? f g) (same-ends? es hs) #f)) (else #f)))
+    (else (same-atom? a b))))
+(define (same-ends? as bs) (-> ((seq Expr) (seq Expr)) truth)
+  (if (pair? as) (if (pair? bs) (if (same-end? (%car as) (%car bs)) (same-ends? (%cdr as) (%cdr bs)) #f) #f) (%null? bs)))
 (define (word-lit? e k) (match e ((Lit v) (match v ((Word-of s) (%eq? s k)) (else #f))) (else #f)))
 (define (sized-by cx x a) (-> (PCx Expr Expr) int)
   (match a
@@ -66,12 +77,12 @@
 (define (rename-named cx op es)
   (cond ((%eq? op (quote %eq?)) (let ((a (rename cx (nth-expr es 0)))) (kind-eq a (rename cx (nth-expr es 1)))))
         (else (Op op (rename-es cx (take es (arity-of op)))))))
-(define (kind-op? e) (-> (Expr) bool) (match e ((Op op _) (if (%eq? op (quote %kind)) #t #f)) (else #f)))
+(define (op-is? h e) (-> (sym Expr) bool) (match e ((Op op _) (if (%eq? op h) #t #f)) (else #f)))
 (define (kind-arg e) (-> (Expr) Expr) (match e ((Op _ xs) (nth-expr xs 0)) (else e)))
 (define (kind-lit? e) (-> (Expr) bool) (match e ((Lit v) (if (sym? v) (kind-name? v) #f)) (else #f)))
 (define (kind-eq a b) (-> (Expr Expr) Expr)
-  (cond ((if (kind-op? a) (kind-lit? b) #f) (Op (quote %kindeq) (list (kind-arg a) b)))
-        ((if (kind-op? b) (kind-lit? a) #f) (Op (quote %kindeq) (list (kind-arg b) a)))
+  (cond ((if (op-is? (quote %kind) a) (kind-lit? b) #f) (Op (quote %kindeq) (list (kind-arg a) b)))
+        ((if (op-is? (quote %kind) b) (kind-lit? a) #f) (Op (quote %kindeq) (list (kind-arg b) a)))
         (else (Op (quote %eq?) (list a b)))))
 (define (small-fn cx small) (rename cx (expr-of small printer-op?)))
 (define (printer-form e) (-> (Expr) data)
@@ -301,7 +312,7 @@
     (else 0)))
 (define (inline cx e d) (-> (PCx Expr int) Expr)
   (match e
-    ((Let bs b) (Let (map (fn (c) (Bind (bind-name c) (inline cx (bind-value c) d))) bs) (inline cx b d)))
+    ((Let bs b) (once-opened cx (map (fn (c) (Bind (bind-name c) (inline cx (bind-value c) d))) bs) (inline cx b d)))
     ((If c a o) (If c (inline cx a d) (inline cx o d)))
     ((Fun ps b) (Fun ps (inline cx b d)))
     ((Apply f args) (if (never-back? cx e) e (inline-call cx e (callee-tiny cx f) d)))
