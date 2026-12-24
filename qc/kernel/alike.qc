@@ -113,7 +113,7 @@
 (define (one-all cx ts) (map (fn (t) (as-one cx t)) ts))
 (define (one-use cx t)
   (case (%car t)
-      ((sop) (list (quote sop) (cadr t) (one-all cx (caddr t))))
+      ((sop) (%cons (quote sop) (%cons (cadr t) (%cons (one-all cx (caddr t)) (%cdr (%cdr (%cdr t)))))))
       ((dop) (list (quote dop) (cadr t) (one-all cx (caddr t))))
       ((alloc) (list (quote alloc) (cadr t) (one-all cx (caddr t))))
       ((dcall) (list (quote dcall) (as-one cx (cadr t)) (one-all cx (caddr t))))

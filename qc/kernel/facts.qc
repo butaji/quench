@@ -16,6 +16,7 @@
 (define (new-seen! fx n) (told! fx (list (quote new-seen) n)))
 (define (init-at! fx i v) (told! fx (list (quote init-at) i v)))
 (define (info-at! fx i v) (told! fx (list (quote info-at) i v)))
+(define (name-at! fx i v) (told! fx (list (quote name-at) i v)))
 (define (seen-at! fx i v) (told! fx (list (quote seen-at) i v)))
 (define (wider-seen! fx) (told! fx (list (quote wider-seen))))
 (define (node-at! fx i v) (told! fx (list (quote node-at) i v)))
