@@ -521,7 +521,7 @@
  (takes sn-le snlook snst snfacts rterm rterm) (gives sn-le sntest) (takes sn-eq snlook snst snfacts rterm rterm) (gives sn-eq sntest) (takes sn-both snway snway) (gives sn-both snway)
  (takes sn-less rterm rterm snfact snfact int) (gives sn-less snway) (takes sn-equal rterm rterm snfact snfact) (gives sn-equal snway) (takes spans snlook rterm) (gives spans snst)
  (takes sn-settled snlook snst) (gives sn-settled snst) (takes sn-round snlook snst names nameset) (gives sn-round snst) (takes sn-ran snlook snst sym sndef) (gives sn-ran snst)
- (takes sn-exact snlook snst names) (gives sn-exact snst) (takes sn-exact-in snlook snfacts snst names) (gives sn-exact-in snst) (takes spanned snlook snst rterm) (gives spanned rterm)
+ (takes sn-exact snlook snst names) (gives sn-exact snst) (takes sn-exact-in snlook snfacts snst names) (gives sn-exact-in snst) (takes spanned snlook snst rterm) (takes told-once snlook snst rterm) (gives told-once rterm) (takes told-from snlook snst snfacts rterm) (gives told-from rterm) (gives spanned rterm)
 )
 ((writes)
  (type tests (seq (pair lterm bool))) (type lplace (pair (or sym int) (pair lterm tests))) (type lplaces (seq lplace)) (type fnor (or lamnode (lits #f))) (type asks (seq (pair int int)))
