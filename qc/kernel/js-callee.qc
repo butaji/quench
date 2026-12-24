@@ -10,7 +10,7 @@
 (define NO-SELF (self-cell))
 (define (instance-new) (-> () Instance) (let ((b (%alloc 3))) (begin (%store b 0 1) (%store b 1 (quote ())) (%store b 2 (quote ())) (heap-weak! b) b)))
 (define (noted-hot heat hot cold size) (-> (Heat Hot Routine int) Warm) (changes heat)
-  (let ((w (warm-new cold (fn (a b c) (asked-unit heat hot)) size heat))) (begin (hots-put heat (%cons hot (hots-in heat))) (armed w (noting heat hot w)))))
+  (let ((w (warm-new cold (fn-asked heat hot) size heat))) (begin (hots-put heat (%cons hot (hots-in heat))) (armed w (noting heat hot w)))))
 (define (noting heat hot w) (-> (Heat Hot Warm) Routine) (changes heat) (fills w)
   (fn (env home cb) (begin (instance-put (%load hot 0) env cb) ((ticked heat w (quote ()) (quote ()) (quote ())) env home cb))))
 (define (noted-first hot mk) (-> (Hot Routine) Routine) (fn (env home cb) (begin (instance-put (%load hot 0) env cb) (mk env home cb))))
@@ -18,6 +18,7 @@
   (match cb ((SelfCell f _) (if (%null? f) 0 (begin (%store b 1 f) (%store b 2 (Living env cb)) 0)))))
 (define (instance-made b) (-> (Instance) (or Living nil)) (if (%null? (%load b 1)) (quote ()) (%load b 2)))
 (define (own-tree b) (-> (Written) (or Tree nil)) (match b ((Written text _ _ _ sc types _) (own-node text (eval-goal sc types) FN-WAYS))))
+(define (fn-asked heat hot) (-> (Heat Hot) Asked) (fn (a b c) (asked-unit heat hot)))
 (define (asked-unit heat hot) (-> (Heat Hot) (seq any))
   (match hot
     ((Hot now b)
