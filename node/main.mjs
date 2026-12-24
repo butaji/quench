@@ -10,7 +10,7 @@ for (const [, id] of deps) if (!('internal/' + id in text)) file('internal/' + i
 const K = (await import('./facts.mjs')).default((f) => H.read(f[0] === '/' ? f : NODE + f), 'x86_64');
 const SYS = {}, N = { K, H, ids: Object.keys(text), sources: text, nop, privateSymbols: 0, primordials: {} };
 /** The system call NAME: its result, or -errno. Strings go as C strings, typed arrays as pointers, arrays of strings as NULL-ended vectors. */
-N.sys = (name, ...a) => H.call(SYS[name] ??= K.constant('__NR_' + name), ...a);
+N.sys = (name, a, b, c, d, e, f) => { const n = SYS[name] ??= K.constant('__NR_' + name); return d === undefined && e === undefined ? H.call(n, a, b, c) : H.call(n, a, b, c, d, e, f); };
 N.uv = K.uv;
 /** The constant NAME of the system's or a library's headers: `N.C.O_CLOEXEC`. */
 const C = N.C = new Proxy({}, { get(t, k) { const v = t[k] ??= K.constant(k); if (v === undefined) throw new Error('no header defines ' + String(k)); return v; } });
@@ -71,7 +71,7 @@ N.err = (eno, syscall, path, dest) => {
 const loop = N.loop = { due: 0, timerRef: false, later: [], fds: new Map(), closing: [] };
 N.later = (f) => { loop.later.push(f); };
 N.watch = (fd, events, f, handle) => { if (events) loop.fds.set(fd, { fd, events, f, handle }); else loop.fds.delete(fd); };
-N.now = () => { const t = new BigInt64Array(2); N.sys('clock_gettime', C.CLOCK_MONOTONIC, t); return Number(t[0]) * 1e3 + Number(t[1]) / 1e6; };
+const spec = new Uint32Array(4); N.now = () => { N.sys('clock_gettime', C.CLOCK_MONOTONIC, spec); return (spec[0] + spec[1] * 2 ** 32) * 1e3 + spec[2] / 1e6; };
 N.t0 = 0; let at = 0; N.tick = () => at = Math.floor(N.now() - N.t0);
 /** Runs F as libuv's callbacks run: errors go to process 'uncaughtException', then ticks and microtasks are drained. */
 N.enter = (f, ...a) => { let r; try { r = f(...a); } catch (e) { N.fatal(e, false); } N.drain(); return r; };
