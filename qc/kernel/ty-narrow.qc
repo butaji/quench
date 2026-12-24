@@ -9,7 +9,7 @@
 (define (numbered! st x) (%symcat x (%symcat (quote #) (%sys-text (fresh)))))
 (define (root-path! st x t) (Path (numbered! st x) ROOT 0 (quote ()) (list1 t)))
 (define (stepped p s at name) (-> (Path int int sym) Path) (match p ((Path k _ _ _ _) (Path (%symcat k name) s at (list1 p) (quote ())))))
-(define (bare e) (-> (Expr) Expr) (match e ((Op op es) (case op ((%lift %runs) (if (pair? es) (bare (%car es)) e)) (else e))) (else e)))
+(define (bare e) (-> (Expr) Expr) (match e ((Op op es) (case op ((%lift %runs) (if (one? es) (bare (%car es)) e)) (else e))) (else e)))
 (define (path-of st e0 env) (-> (State Expr Env) (seq Path))
   (match (bare e0)
     ((Name x) (let ((b (local env x))) (if (pair? b) (match (%car b) ((Bound _ p _ _) p)) (quote ()))))

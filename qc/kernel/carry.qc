@@ -55,7 +55,7 @@
         ((if-term? e) (if (cr-quiet? w (cadr e)) (if (cr-some? w (caddr e)) #t (cr-some? w (cadddr e))) #f))
         ((cr-kept w e) (cr-some? w (cadddr e)))
         (else (let ((l (lone-let e))) (if (pair? l) (if (cr-calm? w (kp-value l)) (cr-some? w (kp-body l)) #f) #f)))))
-(define (cr-calm? w e) (cr-quiet? w (if (cr-own? w) e (cr-put-in w e))))
+(define (cr-calm? w e) (cr-quiet? w (cr-put-in w e)))
 (define (cr-turns? w t)
   (cond ((%null? (cr-slots w)) #f)
         ((if-term? t) (if (cr-quiet? w (cadr t)) (if (cr-turns? w (caddr t)) #t (cr-turns? w (cadddr t))) #f))
