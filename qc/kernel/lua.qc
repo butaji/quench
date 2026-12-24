@@ -24,7 +24,7 @@
 (define (meta-table v) (-> (Value) (or nil LuaTable))
   (if (block? v) (%load v T-META) (let ((mt (array-at (%load (prog) S-TYPE-MTS) (type-slot v)))) (if (block? mt) mt (quote ())))))
 (define (meta-of v ev) (-> (Value sym) Value)
-  (let ((mt (meta-table v))) (cond ((%null? mt) mt) ((only-index? mt) (if (%eq? ev (quote __index)) (get-own mt ev) (quote ()))) (else (get-own mt ev)))))
+  (let ((mt (meta-table v))) (cond ((%null? mt) mt) ((only-index? mt) (if (%eq? ev (quote __index)) (hash-get mt ev) (quote ()))) (else (hash-get mt ev)))))
 (define (only-index? mt) (-> (LuaTable) bool)
   (let ((sh (%load mt T-SHAPE))) (if (%eq (%load sh 0) 1) (if (%eq? (%load sh 1) (quote __index)) #t #f) #f)))
 (define (meta2 x y ev) (-> (Value Value sym) Value) (let ((h (meta-of x ev))) (if (%null? h) (meta-of y ev) h)))

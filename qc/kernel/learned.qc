@@ -61,7 +61,7 @@
         (let ((c (learned at)) (heat (look-heat look)))
           (seen-each look (%cdr ns)
             (if (%null? c) got
-                (%cons (list (quote seen) line name (shape-held heat c) (%load c 1) (steps-from heat c line) (callee-of (look-after look got) (value-at c)) (kind-of-site c)) got))))))))
+                (%cons (list (quote seen) line name (shape-held heat c) (slot-no c) (steps-from heat c line) (callee-of (look-after look got) (value-at c)) (kind-of-site c)) got))))))))
 (define (look-after look got) (-> (Look (seq any)) Look) (match look ((Look heat tree source left path) (Look heat tree source (room-left got left) path))))
 (define (room-left got n) (-> ((seq any) int) int) (if (%null? got) n (if (%lt n 1) n (room-left (%cdr got) (less-nodes (kid (%car got) 6) n)))))
 (define (callee-of look f) (-> (Look Value) any)
