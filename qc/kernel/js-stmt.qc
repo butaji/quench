@@ -209,7 +209,7 @@
          (fns (cstmts-fixed (keep is-fn all) sc2))
          (find (switch-find rows (switch-none rows))))
     (fn (env) (let* ((v (d env)) (e2 (env-in room env))) (begin (fns e2) (switch-sig (find v e2) labels))))))
-(define (case-test of e sc) (-> (Tree Tree Scope) (-> (JSValue Env) Truth)) (let ((t (cx e sc)) (same (equal-by of e text-seq js-seq))) (fn (v env) (same v (t env)))))
+(define (case-test of e sc) (-> (Tree Tree Scope) (-> (JSValue Env) Truth)) (let ((t (cx e sc)) (same (strict-by of e))) (fn (v env) (same v (t env)))))
 (define (cases-stmts cs) (-> ((seq Tree)) (seq Tree)) (if (%null? cs) (quote ()) (app (kids (%car cs) 2) (cases-stmts (%cdr cs)))))
 (define (switch-find rows none)
   (if (%null? rows) (fn (v env) (none env))
