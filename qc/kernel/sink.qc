@@ -155,9 +155,9 @@
         ((on-block? v (store-in t)) #t)
         (else (fold-term (fn (x in) (if in in (stored-in? v x))) #f t))))
 (define (known-stores v bs got)
-  (let* ((b (%car bs)) (s (store-in (cadr b))) (mine (if (if (pair? s) (%eq? (cadr s) v) #f) (store-in (stored-name (%car b) s)) 0)) (now (if (pair? mine) (%cons mine (keep (fn (w) (not (%eq? (caddr w) (caddr mine)))) got)) got)))
+  (let* ((b (%car bs)) (s (store-in (cadr b))) (mine (if (pair? s) (if (%eq? (cadr s) v) (store-in (stored-name (%car b) s v)) 0) 0)) (now (if (pair? mine) (%cons mine (keep (fn (w) (not (%eq? (caddr w) (caddr mine)))) got)) got)))
     (if (pair? (%cdr bs)) (known-stores v (%cdr bs) now) now)))
-(define (stored-name x s) (if (atom? (cadddr s)) s (made-op (%car s) (list (cadr s) (caddr s) x))))
+(define (stored-name x s v) (if (atom? (cadddr s)) s (made-op (%car s) (list v (caddr s) x))))
 (define (filled-copy st b ws t)
   (if (not (occurs? (%car b) t)) t
       (subst `(let ,(list1 b) ,(stored-again st ws t)) (list1 (%cons (%car b) (fresh-like st (quote v) (%car b)))))))

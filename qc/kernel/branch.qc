@@ -56,7 +56,7 @@
   (cond ((%eq? t v) a) ((const? st t) t) ((not (pair? t)) t)
         ((%eq? (%car t) (quote if)) (case (verdict st (told st v (cadr t) a)) ((yes) (told-if st v (caddr t) a)) ((no) (told-if st v (cadddr t) a)) (else v)))
         ((%eq? (%car t) (quote let)) t) ((%eq? (%car t) (quote fn)) t) ((%eq? (%car t) (quote shift)) t)
-        (else (chosen-term st (map-op (fn (x) (told st v x a)) t)))))
+        (else (chosen-term st (map-op (fn (x) (told st v x a)) (%car t) t)))))
 (define (told-if st v t a) (if (test-of? st v t) (told st v t a) v))
 (define (taken? st e) (if (pair? e) (if (%eq? (%car e) (quote %cons)) #f (if (%eq? (%car e) (quote quote)) #f (ends-made? st e))) #f))
 (define (ends-made? st e)
