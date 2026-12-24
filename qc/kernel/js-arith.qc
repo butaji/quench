@@ -107,7 +107,7 @@
 (define (gt-rest a b) (bool (%eq? (js-less (quote last) b a) #t)))
 (define (js-gt a b) (arith (mirrored key-int-lt) (mirrored lt-floats) gt-rest a b))
 (define (le-ints x y) (bool (%le x y)))
-(define (le-floats x y) (if (%flt x y) #t (bool (%feq x y))))
+(define (le-floats x y) (bool (%fle x y)))
 (define (le-rest a b) (bool (%eq? (js-less (quote last) b a) #f)))
 (define (js-le a b) (arith le-ints le-floats le-rest a b))
 (define (ge-rest a b) (bool (%eq? (js-less (quote first) a b) #f)))

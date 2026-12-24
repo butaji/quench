@@ -132,7 +132,7 @@
         (else (let ((go (fn (x) (match x ((PlainStill _) x) ((PlainMoves t) (plain-stepped (fn (u) (plain-round st u)) t))))))
                 (let ((b2 (go b)) (a2 (go a))) (plain-met st b2 a2 (if (plain-still-both? b2 a2) n (%sub n 1))))))))
 (define (plain-late t) (-> (any) any)
-  (if (if (%lt 0 (occ (quote %alloc) t)) (names-once? t) #f) (late-named t) t))
+  (if (if (occurs? (quote %alloc) t) (names-once? t) #f) (late-named t) t))
 (define (plain-first t) (-> (any) any) (flat-level (plain-flat t) (Bare)))
 (define (plain-round st t) (-> (sxb any) any) (flat-level (outed (plainly st (flat-level t (live-fixed t)))) (Bare)))
 (define (plain-flat t) (-> (any) any) (match (leveled t (Bare) 0) ((Leveled u _) (late-named (flat-level u (Bare))))))
