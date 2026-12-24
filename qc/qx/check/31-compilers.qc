@@ -182,7 +182,7 @@
           (world (proven (kq.t helper 4096 kq.t)) (let ((f (fn (b i) (%store b i 1)))) (f (%alloc 3) (%len (%sys-args))))))))
 (define (tests-index? unit) (-> (sym) bool) (bool (<= 0 (%find unit "kq.fault4" 0))))
 (define (helper-laws)
-  (let* ((img (image-of (text-nth (run-jobs (list (program-job (quote printer)))) 0)))
+  (let* ((img (image-of (text-nth (run-jobs (list (native-job (quote printer)))) 0)))
          (print-all (fn (ps) (run-all (map (fn (p) (on-image img (%symcat (quote helpers-) (itos (%hash (%sys-show p)))) p)) ps))))
          (rs (print-all (HELPER-PROGRAMS))) (linked (%sys-show (map (fn (r) (if (ran? r) (tests-index? (out-of r)) (outcome r))) (print-all (LINKED-PROGRAMS))))))
     (list (Law (quote linked-index) (if (%eq? linked "(#t #f)") #t (cat (list "a linked program and a proven one test an index: " linked))))
