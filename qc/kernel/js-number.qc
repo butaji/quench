@@ -122,7 +122,7 @@
 (define (num-binds ds open vs) (-> ((seq Tree) bool NumVars) NumVars) (if (%null? ds) vs (num-binds (%cdr ds) open (num-add vs (name-of (kid (%car ds) 1)) open))))
 (define (num-stmt? s vs fs) (-> (Tree NumVars NumFns) truth)
   (case (tag s)
-    ((Empty) #t)
+    ((Empty Soft) #t)
     ((ExprStmt) (sets? (kid s 1) vs fs))
     ((Return) (if (%null? (kid s 1)) #f (numeric? (kid s 1) vs fs)))
     ((Block) (num-stmts? (kids s 1) vs fs))
