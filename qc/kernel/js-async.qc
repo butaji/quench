@@ -26,9 +26,6 @@
   (let ((ps (keep (fn (p) (match (promise-data p) ((Promise _ _ _ handled _) (not handled)))) (%load w (W-UNHANDLED)))))
     (begin (%store w (W-UNHANDLED) ps) (bool (%null? ps)))))
 
-(define (oldest-unhandled ps oldest) (-> ((seq (class promise)) (or nil Promise)) (or nil Promise))
-  (let ((rest (still-unhandled ps)))
-    (if (%null? rest) oldest (oldest-unhandled (%cdr rest) (promise-data (%car rest))))))
 (define (unhandled! w p) (-> (World (class promise)) int) (changes w) (begin (%store w (W-UNHANDLED) (%cons p (still-unhandled (%load w (W-UNHANDLED))))) 0))
 (define (still-unhandled ps) (-> ((seq (class promise))) (seq (class promise)))
   (if (%null? ps) ps (match (promise-data (%car ps)) ((Promise _ _ _ handled _) (if handled (still-unhandled (%cdr ps)) ps)))))
