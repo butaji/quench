@@ -124,7 +124,7 @@ N.run = () => {
   }
 };
 // Bindings: each file gives { name: (N) => object }; a binding is what all files give for its name.
-const made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'tls', 'zlib', 'message', 'bits', 'napi', 'http2', 'vm', 'wasi'];
+const { FIXED } = await import('./base.mjs'), made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'tls', 'zlib', 'message', 'bits', 'napi', 'http2', 'vm', 'wasi'];
 for (const f of files) for (const [n, g] of Object.entries((await import('./' + f + '.mjs')).default)) (make[n] ??= []).push(g);
 const missing = N.missing = new Set();
 const open = (n, o) => new Proxy(o, { get(t, k) { const v = t[k]; if (v !== undefined || k in t || typeof k === 'symbol') return v; missing.add(n + '.' + k); return undefined; } });
@@ -155,7 +155,17 @@ fs: `
 'internal/modules/package_json_reader': '\nconst walked = findParentPackageJSON; findParentPackageJSON = (f) => modulesBinding.parent(f, walked);',
 'internal/modules/cjs/loader': `
 { const { Module } = module.exports, resolve = Module._resolveFilename, find = Module._findPath, { found } = internalBinding('modules');
-  Module._resolveFilename = function(request, parent, isMain, options) { return !isMain && options == null && parent?.id && parent.filename && Module._findPath === find && found(parent.filename, request, ObjectKeys(Module._extensions)) || ReflectApply(resolve, this, arguments); }; }`,
+  Module._resolveFilename = function(request, parent, isMain, options) { return !isMain && options == null && parent?.id && parent.filename && Module._findPath === find && found(parent.filename, request, ObjectKeys(Module._extensions)) || ReflectApply(resolve, this, arguments); };
+  const sync = Module.syncBuiltinESMExports; Module.syncBuiltinESMExports = function syncBuiltinESMExports() { internalBinding('module_wrap').syncBuiltins(); sync(); }; }`,
+'internal/modules/run_main': `
+{ const { mainModule, runModule } = internalBinding('module_wrap'), any = executeUserEntryPoint;
+  module.exports.executeUserEntryPoint = function executeUserEntryPoint(main = process.argv[1]) {
+    const url = mainModule(main); if (url === undefined) return any(main);
+    process.mainModule = undefined; require('internal/modules/helpers').setHasStartedUserESMExecution();
+    globalThis[entry_point_promise_private_symbol] = (async () => {
+      try { await undefined; await runModule(url); } catch (err) { if (hasUncaughtExceptionCaptureCallback()) process._fatalException(err); else triggerUncaughtException(err, true); }
+    })();
+  }; }`,
 https: "\ninternalBinding('util').framed(module.exports);",
 // The engine reads TypeScript itself, by the file's name, and keeps what its types say: Node's stripper would take 3 MB of WebAssembly to throw that away. A source map still comes from it.
 'internal/modules/typescript': `
@@ -176,6 +186,7 @@ for (const f of ['node', 'web/exposed-wildcard', 'web/exposed-window-or-worker',
 for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'readline', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
 // Node's files are compiled in the image. Its TypeScript stripper with 3 MB of WebAssembly, acorn and V8's profile tools stay packed until a program asks for them.
 if (!dev) for (const id of N.ids) if (!/^internal\/deps\/(amaro|acorn|v8)\//.test(id)) { compile(id); delete text[id]; }
+if (!dev) for (const m of FIXED) H.module('node:' + m);
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
 const options = (args, o = N.options, wrong) => {
@@ -209,7 +220,7 @@ N.main = (app) => {
   let [me, ...args] = H.args(); if (dev || app) args.shift(); N.app = app;
   const given = { ...env };
   for (let i = 0, f; !app && args[i]?.[0] === '-'; i++) if (f = /^--env-file(-if-exists)?(?:=(.*))?$/s.exec(args[i])) { const p = f[2] ?? args[++i]; try { N.binding('process_methods').loadEnvFile(p, given); } catch { const b = N.enc(`${me}: ${p}: not found${f[1] ? '. Continuing without it.' : ''}\n`); N.sys('write', 2, b, b.length); if (!f[1]) N.exit(9); } }
-  N.argv0 = me; options(words(env.NODE_OPTIONS)); const rest = app ? args : options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
+  N.argv0 = me; if (env.NODE_OPTIONS) options(words(env.NODE_OPTIONS)); const rest = app || args[0]?.[0] !== '-' ? args : options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
   // A collection comes by itself once enough was allocated.
   if (N.execArgv.some((f) => /^--expose[-_]gc$/.test(f))) Object.defineProperty(globalThis, 'gc', { __proto__: null, writable: true, configurable: true, value: function gc() { H.collect(); } });
   N.execPath = me.includes('/') ? N.require('path').resolve(me) : (env.PATH ?? '').split(':').map((d) => d + '/' + me).find(has) ?? N.binding('fs').readlink('/proc/self/exe'); N.argv = app ? [me, N.execPath, ...args] : [me, ...args];
@@ -224,6 +235,9 @@ N.main = (app) => {
   N.enter(() => app ? start('main/embedding')[2]('') : start('main/' + (N.worker ? 'worker_thread' : o['--help'] ? 'print_help' : o['[has_eval_string]'] ? 'eval_string' : o['--check'] ? 'check_syntax' : o['--test'] ? 'test_runner' : args.length && args[0] !== '-' ? 'run_main_module' : tty || o['--interactive'] ? 'repl' : 'eval_stdin')));
   do { N.run(); N.enter(() => process.emit('beforeExit', process.exitCode ?? 0)); } while (alive());
   if (env.QUENCH_MISSING) { const b = N.enc([...missing].join(' ') + '\n'); N.sys('write', 2, b, b.length); }
+  // Nothing is left that could end what the main module waits for.
+  const main = globalThis[N.binding('util').privateSymbols.entry_point_promise_private_symbol];
+  if (main && process.exitCode === undefined && H.promise(main)[0] === 'pending') { process.exitCode = 13; const b = N.enc(`Warning: Detected unsettled top-level await at ${N.require('url').pathToFileURL(process.argv[1]).href}\n`); N.sys('write', 2, b, b.length); }
   N.ending = true; N.enter(() => process.exit());
 };
 delete globalThis.$262;

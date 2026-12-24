@@ -20,7 +20,7 @@ thread_local! {
     static START: Cell<u64> = const { Cell::new(0) };
     static HOST: Cell<u64> = const { Cell::new(0) };
     /// The words of its packed heap that a first run used, for the packer of the image that this thread makes.
-    static USED: Cell<Vec<u8>> = const { Cell::new(Vec::new()) };
+    static USED: Cell<Vec<Vec<u8>>> = const { Cell::new(Vec::new()) };
 }
 
 pub fn bind(m: *const Mem, apply1: usize) -> (*const Mem, usize) { (MEM.replace(m), APPLY1.replace(apply1)) }
@@ -102,6 +102,32 @@ const SHIMS: [(&str, *const ()); 8] = {
 
 /// What the lowerer gives, as words of the scratch memory it was read into.
 struct Lowered { data: Vec<W>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: W, exports: Vec<W> }
+
+#[cfg(feature = "printer")]
+impl Lowered {
+    /// The same with its literals in another order: those of the smallest RANK first. What one symbol names stays together: a slot and those behind it that no symbol names. The collector reads the slots before the first function as one range that starts with the links to another, so none leaves its part.
+    fn ranked(&self, table: u64, rank: impl Fn(std::ops::Range<usize>) -> usize) -> Lowered {
+        // A symbol of a place that is no slot stays as it is.
+        let slot = |at: usize| ((at & !1).wrapping_sub(table as usize) / 8).wrapping_sub(1);
+        let here = |at: usize| slot(at) < self.data.len();
+        let parts = [2, self.codes.iter().map(|c| c.0).min().unwrap_or(self.data.len())];
+        let mut starts: Vec<usize> = self.syms.values().filter(|&&at| here(at)).map(|&at| slot(at)).chain([0]).chain(parts).filter(|&i| i < self.data.len()).collect();
+        starts.sort_unstable();
+        starts.dedup();
+        let mut groups: Vec<std::ops::Range<usize>> = starts.iter().zip(starts[1..].iter().chain([&self.data.len()])).map(|(&a, &b)| a..b).collect();
+        groups.sort_by_cached_key(|g| (parts.iter().filter(|&&p| p <= g.start).count(), rank(g.clone())));
+        let order: Vec<usize> = groups.into_iter().flatten().collect();
+        let mut to = vec![0; order.len()];
+        for (new, &old) in order.iter().enumerate() { to[old] = new }
+        Lowered {
+            data: order.iter().map(|&i| self.data[i]).collect(),
+            codes: self.codes.iter().map(|(i, name)| (to[*i], name.clone())).collect(),
+            syms: self.syms.iter().map(|(name, &at)| (name.clone(), if here(at) { at - slot(at) * 8 + to[slot(at)] * 8 } else { at })).collect(),
+            unit: self.unit,
+            exports: self.exports.clone(),
+        }
+    }
+}
 
 /// Lowers SRC, a whole program when WORLD is a list of imports, with BY: the path of a lowerer image (run by the quench kept beside it, if there is one), or the lowering function's term to walk. The result lives in the returned memory.
 fn lower_for(src: &[u8], state: u64, table: u64, world: W, by: W) -> Result<(Mem, Lowered), String> {
@@ -213,7 +239,7 @@ pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
 #[cfg(not(feature = "printer"))]
 pub fn emit(_: &Mem, _: W) -> Result<W, String> { Err("this runtime has no printer".into()) }
 #[cfg(not(feature = "printer"))]
-pub fn image(_: &[u8], _: W, _: W, _: Option<String>) -> Result<(Vec<u8>, String, String), String> { Err("this runtime has no printer".into()) }
+pub fn image(_: &[u8], _: W, _: W, _: Vec<String>) -> Result<(Vec<u8>, String, String), String> { Err("this runtime has no printer".into()) }
 
 /// An image file. Each part starts on a page boundary, so the loader maps it from the file.
 fn file(head: [u64; 10], code: &[u8], made: [(u64, usize); 3]) -> Vec<u8> {
@@ -229,7 +255,7 @@ fn file(head: [u64; 10], code: &[u8], made: [(u64, usize); 3]) -> Vec<u8> {
 
 /// BY lowers SRC, as `lower_for` takes it. WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` or `typed` for a runtime that programs link to, whose image holds what its definitions made, or (IMPORTS CODE STATICS KEY TEXTS) for a program linked to a runtime, whose texts it uses as its own.
 #[cfg(feature = "printer")]
-pub fn image(src: &[u8], world: W, by: W, first: Option<String>) -> Result<(Vec<u8>, String, String), String> {
+pub fn image(src: &[u8], world: W, by: W, first: Vec<String>) -> Result<(Vec<u8>, String, String), String> {
     let host = super::name(world) == Some("host");
     let base = if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
     let memory = || {
@@ -245,12 +271,12 @@ pub fn image(src: &[u8], world: W, by: W, first: Option<String>) -> Result<(Vec<
     let (at, state) = (m.static_next(), m.state_addr());
     drop(m);
     let (_scratch, low) = lower_for(src, state, at, imports, by)?;
-    // The image before anything ran, with the functions of ORDER first.
-    let printed = |order: &[String]| -> Result<Bare, String> {
+    // The image before anything ran, of LOW with the functions of ORDER first.
+    let printed = |low: &Lowered, order: &[String]| -> Result<Bare, String> {
         let (m, _) = memory();
         let (mut map, mut rows, mut fns) = (String::new(), Vec::new(), Vec::new());
         let code = crate::clif::image::emit(code_base as usize, |arena| {
-            let placed = place(&m, &low, arena, std::env::current_exe().ok().filter(|exe| (code_base == base || imports != W::NIL) && exe.ends_with("qx")).map(|exe| exe.with_file_name("qx-fn")), true, order)?;
+            let placed = place(&m, low, arena, std::env::current_exe().ok().filter(|exe| (code_base == base || imports != W::NIL) && exe.ends_with("qx")).map(|exe| exe.with_file_name("qx-fn")), true, order)?;
             let linked = &placed.linked;
             fns = placed.printed.iter().map(|(n, f, _)| (linked.addr(*f), n.clone())).collect();
             map = placed.printed.iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
@@ -274,14 +300,20 @@ pub fn image(src: &[u8], world: W, by: W, first: Option<String>) -> Result<(Vec<
         let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
         let end = |n: u64| n.next_multiple_of(PAGE as u64) as i64;
         let links = if rows.is_empty() { String::new() } else { format!("(({}) {} {} {} ({texts}))", rows.join(" "), end(code_base + code.len() as u64), end(m.static_next()), key as i64) };
+        // Where each literal is: its slot and, if it is an object that lies here, that object.
+        let literals = (0..low.data.len()).map(|i| {
+            let (own, w) = (at + 8 * (i as u64 + 1), super::mem::get(W::ptr(at), i + 1));
+            let there = w.is_ptr() && (at..m.static_next()).contains(&w.payload());
+            [own..own + 8, if there { w.payload()..w.payload() + 8 * (super::mem::size_of(w) as u64 + 1) } else { 0..0 }]
+        }).collect();
         let file = file(head_of(at, &code, code_base, key, made, 0), &code, made);
-        Ok(Bare { file, code, key, fns, map, links })
+        Ok(Bare { file, code, key, fns, literals, map, links })
     };
-    let bare = printed(&[])?;
+    let bare = printed(&low, &[])?;
     if host || super::name(world).is_none() { return Ok((bare.file, bare.map, bare.links)) }
     let path = std::env::temp_dir().join(format!("qx-ready-{}-{:?}.img", std::process::id(), std::thread::current().id()));
-    // What BARE makes before a program starts, packed with the words that are USED first.
-    let started = |bare: &Bare, used: Vec<u8>| -> Result<Vec<u8>, String> {
+    // What BARE makes before a program starts, packed with the words that first runs USED first.
+    let started = |bare: &Bare, used: Vec<Vec<u8>>| -> Result<Vec<u8>, String> {
         std::fs::write(&path, &bare.file).map_err(|e| e.to_string())?;
         let Done(start, m, _code) = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || { USED.set(used); run_here(span, |w| w.0) }))?;
         // The log of changed old objects is not in the file, so a program's first collection visits everything.
@@ -292,14 +324,19 @@ pub fn image(src: &[u8], world: W, by: W, first: Option<String>) -> Result<(Vec<
         let made = m.made();
         Ok(file(head_of(at, &bare.code, code_base, bare.key, made, start), &bare.code, made))
     };
-    let made = started(&bare, Vec::new()).and_then(|whole| match first {
-        Some(first) if uses::NOTES > 0 => {
-            std::fs::write(&path, &whole).map_err(|e| e.to_string())?;
-            let (used, called) = used_by(&path.to_string_lossy(), first, &bare.fns)?;
-            let near = printed(&called)?;
-            Ok((started(&near, used)?, near))
-        }
-        _ => Ok((whole, bare)),
+    let made = started(&bare, Vec::new()).and_then(|whole| {
+        if first.is_empty() || uses::NOTES == 0 { return Ok((whole, bare)) }
+        std::fs::write(&path, &whole).map_err(|e| e.to_string())?;
+        let runs: Vec<Uses> = first.into_iter().enumerate().map(|(i, f)| used_by(&path.to_string_lossy(), f, i, &bare.fns)).collect::<Result<Vec<_>, _>>()?.into_iter().map(|run| run()).collect::<Result<_, _>>()?;
+        // What more of the runs call comes first, then what is called earlier.
+        let mut calls = std::collections::HashMap::new();
+        for n in runs.iter().flat_map(|r| &r.called) { *calls.entry(n.clone()).or_insert(0usize) += 1; }
+        let mut seen = std::collections::HashSet::new();
+        let mut order: Vec<String> = runs.iter().flat_map(|r| &r.called).filter(|n| seen.insert(*n)).cloned().collect();
+        order.sort_by_key(|n| std::cmp::Reverse(calls[n]));
+        let low = low.ranked(at, |slots| runs.iter().filter(|r| !slots.clone().flat_map(|i| &bare.literals[i]).any(|l| r.literal(l))).count());
+        let near = printed(&low, &order)?;
+        Ok((started(&near, runs.into_iter().map(|r| r.heap).collect())?, near))
     });
     let _ = std::fs::remove_file(&path);
     made.map(|(out, bare)| (out, bare.map, bare.links))
@@ -307,42 +344,68 @@ pub fn image(src: &[u8], world: W, by: W, first: Option<String>) -> Result<(Vec<
 
 /// An image before anything ran, and where its functions are.
 #[cfg(feature = "printer")]
-struct Bare { file: Vec<u8>, code: Vec<u8>, key: u64, fns: Vec<(usize, String)>, map: String, links: String }
+struct Bare { file: Vec<u8>, code: Vec<u8>, key: u64, fns: Vec<(usize, String)>, literals: Vec<[std::ops::Range<u64>; 2]>, map: String, links: String }
+
+/// What a run used: a bit for each word of the heap and of the literals, and the functions called, in the order they start.
+#[cfg(feature = "printer")]
+struct Uses { heap: Vec<u8>, literals: Vec<u8>, statics: u64, called: Vec<String> }
+
+#[cfg(feature = "printer")]
+impl Uses {
+    fn literal(&self, at: &std::ops::Range<u64>) -> bool { at.clone().step_by(8).any(|a| { let i = (a - self.statics) as usize / 8; self.literals[i / 8] >> (i % 8) & 1 != 0 }) }
+}
 
 #[cfg(feature = "printer")]
 fn head_of(table: u64, code: &[u8], code_base: u64, key: u64, made: [(u64, usize); 3], start: u64) -> [u64; 10] {
     [table, code.len() as u64, made[0].1 as u64, OPS_FINGERPRINT, code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start]
 }
 
-/// What the image at PATH uses to run the program FIRST: the words of its heap, a bit for each, and those of its functions FNS that are called, in the order they start.
-/// The run is a process of its own and what it says is dropped.
+/// Starts a run of the program FIRST by the image at PATH, whose functions are FNS, and gives what waits for its end and tells what it used.
+/// The run is a process of its own and what it says is dropped. Of every two runs one names the program by its place in the file system and one from the folder it runs in, one of three has an option and one gets it from the environment.
 #[cfg(feature = "printer")]
-fn used_by(path: &str, first: String, fns: &[(usize, String)]) -> Result<(Vec<u8>, Vec<String>), String> {
+fn used_by<'a>(path: &str, first: String, turn: usize, fns: &'a [(usize, String)]) -> Result<impl FnOnce() -> Result<Uses, String> + use<'a>, String> {
     let span = Span::whole(path)?;
-    let len = (head(&span)?[8] as usize).div_ceil(64);
+    let h = head(&span)?;
+    let (len, literals, statics) = ((h[8] as usize).div_ceil(64), (h[2] as usize).div_ceil(64), h[6]);
     let last = || std::io::Error::last_os_error().to_string();
     let notes = unsafe { libc::mmap(std::ptr::null_mut(), uses::NOTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED | libc::MAP_ANONYMOUS, -1, 0) };
-    if notes == libc::MAP_FAILED || len > uses::CALLS { return Err(last()) }
+    if notes == libc::MAP_FAILED || len > uses::LITERALS || literals > uses::CALLS - uses::LITERALS { return Err(last()) }
     let none = std::fs::File::options().write(true).open("/dev/null").map_err(|e| e.to_string())?;
     let mut entries: Vec<usize> = fns.iter().map(|f| f.0).collect();
     entries.sort_unstable();
     entries.dedup();
-    let mut status = 0;
-    match unsafe { libc::fork() } {
+    let run = match unsafe { libc::fork() } {
         -1 => return Err(last()),
         0 => unsafe {
             for fd in [1, 2] { libc::dup2(std::os::fd::AsRawFd::as_raw_fd(&none), fd); }
             uses::note_at(notes as usize, entries);
-            let ran = run_alone(span, vec!["quench".into(), "--no-jit".into(), first], |w| Ok(show(w)));
+            // The settings that the one who builds has for Node are not those of a run: a program reads them where they lie.
+            unsafe extern "C" { static environ: *const *mut libc::c_char; }
+            for at in (0..).map(|i| *environ.add(i)).take_while(|at| !at.is_null()) {
+                let text = std::ffi::CStr::from_ptr(at).to_bytes();
+                if text.starts_with(b"NODE_") { std::ptr::write_bytes(at, 0, text.len()) }
+            }
+            let first = std::path::Path::new(&first);
+            let here = std::env::current_dir().ok();
+            let near = here.as_ref().and_then(|dir| first.strip_prefix(dir).ok()).filter(|_| turn % 2 == 1);
+            let mut args = vec![if near.is_some() { "./quench" } else { "quench" }.into(), near.unwrap_or(first).to_string_lossy().into_owned()];
+            if turn % 3 == 2 { args.insert(1, "--max-old-space-size=4096".into()) }
+            if turn % 3 == 1 { std::env::set_var("NODE_OPTIONS", "--max-old-space-size=4096") }
+            let ran = run_alone(span, args, |w| Ok(show(w)));
             libc::_exit(ran.is_err().into())
         },
-        run => unsafe { libc::waitpid(run, &mut status, 0) },
+        run => run,
     };
-    let used = bytes_of((notes as u64, len)).to_vec();
-    let named: std::collections::HashMap<usize, &String> = fns.iter().map(|(at, n)| (*at, n)).collect();
-    let called = unsafe { std::slice::from_raw_parts((notes as usize + uses::CALLS) as *const usize, fns.len()) }.iter().filter_map(|at| named.get(at).map(|n| (*n).clone())).collect();
-    unsafe { libc::munmap(notes, uses::NOTES) };
-    if status == 0 { Ok((used, called)) } else { Err(format!("the first run ended with {status}")) }
+    Ok(move || {
+        let mut status = 0;
+        unsafe { libc::waitpid(run, &mut status, 0) };
+        let bits = |at: usize, len| bytes_of(((notes as usize + at) as u64, len)).to_vec();
+        let (heap, literals) = (bits(0, len), bits(uses::LITERALS, literals));
+        let named: std::collections::HashMap<usize, &String> = fns.iter().map(|(at, n)| (*at, n)).collect();
+        let called = unsafe { std::slice::from_raw_parts((notes as usize + uses::CALLS) as *const usize, fns.len()) }.iter().filter_map(|at| named.get(at).map(|n| (*n).clone())).collect();
+        unsafe { libc::munmap(notes, uses::NOTES) };
+        if status == 0 { Ok(Uses { heap, literals, statics, called }) } else { Err(format!("the first run ended with {status}")) }
+    })
 }
 
 fn bytes_of((at, n): (u64, usize)) -> &'static [u8] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(at as *const u8, n) } } }
@@ -467,10 +530,10 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     APPLY1.set(code.entry(1));
     MEM.set(&m);
     m.used(&USED.take());
-    let [_, (heap, _), _] = m.made();
+    let [(literals, _), (heap, _), _] = m.made();
     if uses::noting() {
         seg_guard();
-        uses::watch(heap as usize, (head[8] as usize).next_multiple_of(PAGE), (head[5] as usize, head[2] as usize), seg_overflow);
+        uses::watch([(heap as usize, (head[8] as usize).next_multiple_of(PAGE)), (literals as usize, (head[2] as usize).next_multiple_of(PAGE))], (head[5] as usize, head[2] as usize), seg_overflow);
     }
     let w = finish(match START.get() { 0 => enter(code.entry(0)), start => W(start) });
     MEM.set(std::ptr::null());

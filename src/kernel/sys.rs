@@ -56,10 +56,10 @@ pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
         "bc" => super::run_source(term.as_bytes(), write),
         "forms" => data().and_then(|(t, _s)| match t[..] { [p, by] => super::native::lower(write(p).as_bytes(), by).map(|t| quoted(&t)), _ => Err("%sys-eval forms: TERM is (PROGRAM BY)".into()) }),
         "image" => data().and_then(|(t, _s)| match t[..] {
-            [out, p, world, by, ref first @ ..] => super::native::image(write(p).as_bytes(), world, by, first.first().map(|&f| text(f)))
+            [out, p, world, by, ref first @ ..] => super::native::image(write(p).as_bytes(), world, by, first.iter().map(|&f| text(f)).collect())
                 .and_then(|made| [("", made.0), (".map", made.1.into_bytes()), (".links", made.2.into_bytes())].iter().filter(|f| !f.1.is_empty()).try_for_each(|(end, b)| std::fs::write(text(out) + end, b)).map_err(|e| format!("{}: {e}", text(out))))
                 .map(|()| "0".to_string()),
-            _ => Err("%sys-eval image: TERM is (OUT PROGRAM WORLD BY) or (OUT PROGRAM WORLD BY FIRST)".into()),
+            _ => Err("%sys-eval image: TERM is (OUT PROGRAM WORLD BY FIRST...)".into()),
         }),
         "native" => data().and_then(|(t, _s)| { let argv: Vec<String> = t.into_iter().map(text).collect(); super::native::run_file(&argv.first().cloned().unwrap_or_default(), argv, |w| Ok(write(w))) }),
         t => Err(format!("%sys-eval: no tier {t}")),
