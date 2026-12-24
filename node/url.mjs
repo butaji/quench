@@ -70,7 +70,7 @@ export default {
       update(href, action, v) { if (action === 9) { const u = parse(v); return u ? show(u) : false; } const u = parse(href); set[action](u, v); return show(u); },
       getOrigin: (s) => { const u = parse(s); if (!u) bad(s); return special(u) && u.scheme !== 'file' ? `${u.scheme}://${u.host}${u.port === null ? '' : ':' + u.port}` : 'null'; },
       format(href, hash, unicode, search, auth) { const u = parse(href); if (!hash) u.frag = null; if (unicode && u.host) u.host = uni(u.host); if (!search) u.query = null; if (!auth) u.user = u.pass = ''; return show(u, []); },
-      pathToFileURL(p, win, host) { const u = parse('file://' + p.replace(/[%\\\n\r\t?#[\]|~]/g, (c) => win && c === '\\' ? '/' : '%' + (c.charCodeAt(0) + 256).toString(16).slice(1).toUpperCase())); if (win && host) u.host = hostOf(host, true) ?? bad(p); return show(u); },
+      pathToFileURL(p, win, host) { const u = parse('file://' + p.replace(/[%\\\n\r\t?#[\]|~]/g, (c) => win && c === '\\' ? '/' : '%' + (c.charCodeAt(0) + 256).toString(16).slice(1).toUpperCase())); if (win && (host = host?.replace(/[/?#].*/s, ''))) u.host = hostOf(host, true) ?? bad(p); return show(u); },
     };
   },
 };
