@@ -3,7 +3,7 @@
 (define (choices-left st t) (-> (sxb rterm) (seq (pair sym (pair int nil))))
   (let ((known (known-by st)) (from (origins-in t (quote ()))))
     (let ((u (told-once (%cons known (fn (facts u) (counted-choice st from facts u))) (spans known t) t)))
-      (begin (tally! st "missed gone" (%sub (ops-left t 0) (ops-left u 0))) (counted-rows (%load st R-CENSUS))))))
+      (let ((gone (%sub (ops-left t 0) (ops-left u 0)))) (begin (if (%eq gone 0) 0 (tally! st "missed gone" gone)) (counted-rows (%load st R-CENSUS)))))))
 (define (counted-rows m) (concat-map (fn (i) (map (fn (r) (list (%car r) (%cdr r))) (rows-at m i))) (range 0 (%len m))))
 (define (counted-choice st from facts u) (-> (sxb origins snfacts rterm) rterm)
   (cond ((not (pair? u)) u) ((%eq? (%car u) (quote if)) (begin (tally! st (if (%eq? (chosen-known st facts u) u) "left if" "missed if") 1) u))

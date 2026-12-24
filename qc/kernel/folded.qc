@@ -1,4 +1,5 @@
-(define (folded st free t) (-> (sxb _ rterm) finished) (short-names (with-consts st (defined st free (told-out st (eased st t) redone)))))
+(define (folded st free t) (-> (sxb _ rterm) finished)
+  (let ((e (told-out st (eased st t) redone))) (short-names (names-told (spans (known-by st) e) (with-consts st (defined st free e))))))
 (define (told-out st t again) (-> (sxb rterm _) rterm)
   (let* ((known (known-by st)) (r (told-everywhere st known t)) (e (%car r)) (u (if (same-fns? st t e) (at-ease st t (eased st t)) e)))
     (if (same-fns? st t u) t
@@ -13,3 +14,9 @@
 (define (tidied st t) (-> (sxb rterm) rterm) (clean st t 8))
 (define (unfolded-on st t) (-> (sxb rterm) rterm) (redone st t (unfolded st t) (fn (c) (tidied st c))))
 (define (at-ease st t e) (-> (sxb rterm rterm) rterm) (if (same-fns? st t e) (given st t 2) e))
+(define (names-told s t) (-> (snst rterm) rterm) (subst t (told-pairs s t (quote ()))))
+(define (told-pairs s t al) (-> (snst rterm renaming) renaming)
+  (cond ((not (pair? t)) al) ((%eq? (%car t) (quote quote)) al)
+        (else (fold-term (fn (e al) (told-pairs s e al)) (fold (fn (x al) (told-pair s x al)) al (names-bound t)) t))))
+(define (told-pair s x al) (-> (snst rname renaming) renaming)
+  (let ((e (names-get (sn-facts s) x))) (if (pair? e) (%cons (%cons x (name-told x (%cdr e) (sn-fn? s x))) al) al)))

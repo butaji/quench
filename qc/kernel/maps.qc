@@ -17,7 +17,7 @@
 (define (name-key x) (key-cut (%hash x)))
 (define (names-get m x) (assoc-name x (map-get m (name-key x) (quote ()))))
 (define (found-or e none) (if (pair? e) (%cdr e) none))
-(define (names-or m x none) (found-or (names-get m x) none))
+(define (names-or m x none) (if (%null? m) none (found-or (names-get m x) none)))
 (define (found-at m x) (if (sym? x) (names-or m x (quote ())) (quote ())))
 (define (names-put m x v)
   (let* ((k (name-key x)) (was (map-get m k (quote ())))) (map-put m k (%cons (%cons x v) (if (pair? was) (if (%eq? (%car (%car was)) x) (%cdr was) was) was)))))

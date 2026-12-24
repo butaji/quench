@@ -18,9 +18,9 @@
 (define (sn-widened facts x now wide) (names-put (if (facts-same? now wide) facts (names-put facts SN-GUESSED NEVER-FACTS)) x wide))
 (define (sn-known s x) (names-or (if (%null? (sn-old s)) (sn-facts s) (sn-old s)) x NEVER-FACTS))
 (define (made-here? e) (if (pair? e) (%eq? (%car e) (quote %alloc)) #f))
-(define (sn-fn? s x) (let ((d (names-get (sn-defs s) x))) (if (pair? d) (not (if (made-here? (cadddr d)) #t (list-made? (cadddr d)))) #f)))
+(define (sn-fn? s x) (let ((d (names-get (sn-defs s) x))) (if (pair? d) (%null? (%cdr (%cdr (%cdr (%cdr d))))) #f)))
 (define (list-made? e) (if (pair? e) (%eq? (%car e) (quote %cons)) #f))
-(define (sn-made-at s x e env) (sn-state (sn-facts s) (sn-old s) (names-put (sn-defs s) x (list env (quote ()) e)) (sn-asks s) (sn-by s) (sn-live s) (sn-todo s)))
+(define (sn-made-at s x e env) (sn-state (sn-facts s) (sn-old s) (names-put (sn-defs s) x (list env (quote ()) e (quote made))) (sn-asks s) (sn-by s) (sn-live s) (sn-todo s)))
 (define (sn-def s f ps b env)
   (let ((was (names-get (sn-defs s) f)))
     (if (if (pair? was) (if (%eq? (cadr was) env) (%eq? (cadddr was) b) #f) #f) s
