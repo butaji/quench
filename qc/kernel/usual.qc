@@ -46,7 +46,7 @@
           ((if (us-forks? e) (if (not (calm? e)) #t (us-small? (%car r))) #f)
            (let ((c (us-shared st (%cdr w) (%car r) (%cdr r)))) (us-go st w e (%cons (us-hole x (%car r)) (us-hole x (%car c))) (%cdr c))))
           (else (%cons (us-named st (us-twice (us-hole x (%car r))) e) (%cdr r))))))
-(define (us-named st k e) (if (if (kn-fetch? e) (any? kn-fetch? (rd-args e)) #f) (if (pair? e) (us-worded st k (%car e) (rd-args e) (quote ())) e) (us-plug k e)))
+(define (us-named st k e) (if (if (kn-fetch? e) (any? kn-fetch? (rd-args e)) #f) (us-worded st k (%car e) (rd-args e) (quote ())) (us-plug k e)))
 (define (us-worded st k h as done)
   (cond ((%null? as) (us-plug k (call-of h (rev done))))
         ((kn-fetch? (%car as)) (let ((x (fresh st (quote u)))) (us-named st (us-twice (us-hole x (us-worded st k h (%cdr as) (%cons x done)))) (%car as))))
