@@ -67,7 +67,7 @@
 (define TDZ (%cons (quote tdz) 0)) (define HOLE (%cons (quote hole) 0)) (define SHORT (%cons (quote short) 0))
 (define DONE (%cons (quote done) 0))
 
-(define (need-fn f) (if (callable? f) f (throw-type (quote not-callable))))
+(define (need-fn f) (-> (JSValue) JSObject) (if (callable? f) f (throw-type (quote not-callable))))
 (define (need-obj r) (if (obj? r) r (throw-type (quote not-object))))
 (define (sort xs less) (lsort xs less))
 
@@ -80,7 +80,7 @@
 (define (js-fn? v) (if (obj? v) (%eq? (%load v 2) (quote function)) #f))
 (define (px-fn? v) (-> (JSObject) Truth) (if (%eq? (%load v 2) (quote proxy)) (%lt 0 (%load v 5)) #f))
 (define (callable? v) (if (obj? v) (if (%eq? (%load v 2) (quote function)) #t (px-fn? v)) #f))
-(define (dda? v) (if (cls? v (quote function)) (%eq (%load v 5) FN-HTMLDDA) #f))
+(define (dda? v) (if (obj? v) (if (%eq? (%load v 5) FN-HTMLDDA) (%eq? (%load v 2) (quote function)) #f) #f))
 (define (truthy? v) (if (%eq? v #t) #t (if (%eq? v #f) #f (truth-of v))))
 (define (str-truth v) (if (joined? v) #t (if (%lt (%symbyte v 0) 0) #f #t)))
 (define (truth-of v)
@@ -205,7 +205,7 @@
   (begin (retire-watched e) (entry-install! o e v fl pair)))
 (define (entry-install! o e v fl pair) (-> (JSObject Entry JSValue int (or Getset nil)) (or int Getset nil Shape))
   (begin (entry-put-plain e v) (entry-put-flags e fl) (entry-put-pair e pair) (entry-commit o e)))
-(define (def-accessor o k g s fl) (-> (JSObject JSKey JSValue JSValue int) any)
+(define (def-accessor o k g s fl) (-> (JSObject JSKey (or JSObject nil) (or JSObject nil) int) any)
   (begin (if (dense-index? o k) (arr-slow o) 0)
          (let ((e (own-entry o k)))
            (if (%null? e) (begin (add-entry o (new-accessor k g s fl)) (arr-grew o k))
