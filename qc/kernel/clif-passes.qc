@@ -249,8 +249,9 @@
           ((Let bs b) (inl-size b (inl-sizes bs n)))
           ((If _ a o) (inl-size o (inl-size a (%add n 1))))
           ((Apply _ _) (%add n 4))
-          ((Op op es) (if (address-part? op es) n (%add n 3)))
+          ((Op op es) (if (address-part? op es) n (%add n (if (makes-object? op) INLINE-COST 3))))
           (else FEW-COST)))))
+(define (makes-object? op) (-> (sym) truth) (case op ((%cons %alloc) #t) (else #f)))
 (define (address-part? op es) (-> (sym (seq Expr)) truth)
   (case op
     ((%state %addr) #t)
@@ -284,7 +285,7 @@
       (if (match (tiny-of cx (%car ys)) ((Small h _) (uses-name? x h)) (else #f)) #t (reach-back? cx x (%cdr ys)))))
 (define (asks-only? cx e d) (-> (PCx Expr int) truth)
   (match e
-    ((Name _) #t) ((Lit _) #t) ((Op _ _) #t) ((Fun _ b) (asks-only? cx b d))
+    ((Name _) #t) ((Lit _) #t) ((Op op _) (not (makes-object? op))) ((Fun _ b) (asks-only? cx b d))
     ((If _ a o) (if (asks-only? cx a d) #t (asks-only? cx o d)))
     ((Let bs b) (if (all? (fn (c) (asks-only? cx (bind-value c) d)) bs) (asks-only? cx b d) #f))
     ((Apply g _) (if (%eq d 0) #f (match (callee-tiny cx g) ((Small f _) (asks-only? cx f (%sub d 1))) (else #f))))
