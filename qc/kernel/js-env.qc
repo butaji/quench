@@ -29,7 +29,7 @@
   ((OwnNames = own) (which sym) (names WordSet))
   ((InModule = module) (path sym))
   ((OfRealm = realm) (mark sym))
-  ((Heated = heated) (heat (or Heat nil)) (types Types))
+  ((Heated = heated) (types Types))
   ((Opened = opened) (env int) (who int) (in Scope)))
 (data (Scope bare) (ScopeOf (v (seq ScopeItem))))
 

@@ -71,7 +71,7 @@
 (define (js-run-in-mode ready heat parse tree path goal) (-> (RunRec (or Heat nil) (-> (sym sym Goal) ParseOut) ParseOut sym Goal) Said)
   (let ((held (tree-slot tree)))
     (if (%eq? goal (quote module)) (js-module ready heat parse (callers-of tree) path (fn () (tree-taken held)))
-        (js-script-by ready parse tree path (fn () (tree-taken held)) (heated-sc heat (types-of tree) (realm-sc (quote primary)))))))
+        (begin (heat-set! (match ready ((RunRec _ _ w _) w)) heat) (js-script-by ready parse tree path (fn () (tree-taken held)) (heated-sc heat (types-of tree) (realm-sc (quote primary))))))))
 (define (body-of t) (-> (ParseOut) (seq Tree)) (match t ((ParseOk body _ _) body) (else (quote ()))))
 (data (TreeSlot state) (TreeSlot (tree ParseOut)))
 (define (tree-slot tree) (-> (ParseOut) TreeSlot) (TreeSlot tree))

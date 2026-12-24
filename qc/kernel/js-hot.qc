@@ -8,11 +8,11 @@
   (if (%null? e) 0 (let ((name (%load e 1))) (if (sym? name) (entry-refreshed f (find (realm-g (home-realm)) name)) 0))))
 (define (entry-refreshed f e) (-> (JSObject (or Entry nil)) int) (if (%null? e) 0 (if (%eq? (%load e 1) f) (begin (entry-put-value e f) 0) 0)))
 (define (fn-run-put f run) (-> (JSObject JSFn) int) (changes f) (if (cls? f (quote function)) (begin (%store f 3 run) 0) 0))
-(define (heated sc) (-> (Scope) (or ScopeItem nil)) (if (%null? sc) sc (match (%car sc) ((Heated _ _) (%car sc)) (else (heated (%cdr sc))))))
-(define (heated-sc heat types sc) (-> ((or Heat nil) Types Scope) Scope) (if (%null? heat) sc (%cons (Heated heat types) sc)))
-(define (reheated sc) (-> (Scope) Scope) (let ((hot (heated sc))) (if (%null? hot) sc (match hot ((Heated heat _) (heated-sc heat (NoTypes) sc)) (else sc)))))
+(define (heated sc) (-> (Scope) (or ScopeItem nil)) (if (%null? sc) sc (match (%car sc) ((Heated _) (%car sc)) (else (heated (%cdr sc))))))
+(define (heated-sc heat types sc) (-> ((or Heat nil) Types Scope) Scope) (if (%null? heat) sc (%cons (Heated types) sc)))
+(define (reheated sc) (-> (Scope) Scope) (let ((hot (heated sc))) (if (%null? hot) sc (match hot ((Heated _) (heated-sc (world-heat (cur-world)) (NoTypes) sc)) (else sc)))))
 (define (unit-sc sc t) (-> (Scope Tree) Scope)
-  (let* ((cold (keep (fn (x) (match x ((Heated _ _) #f) (else #t))) sc)) (used (words-in t (quote ()))) (wanted? (fn (n) (if (nm-has? used n) #t (own-word? n)))))
+  (let* ((cold (keep (fn (x) (match x ((Heated _) #f) (else #t))) sc)) (used (words-in t (quote ()))) (wanted? (fn (n) (if (nm-has? used n) #t (own-word? n)))))
     (if (nm-has? used (quote eval)) cold (map (fn (x) (item-of x wanted?)) cold))))
 (define (own-word? n) (-> (sym) truth) (if (%eq? (%symbyte n 0) 37) #t (mem? n (quote (this arguments)))))
 (define (words-in t acc) (-> (Tree WordSet) WordSet)
@@ -31,9 +31,9 @@
   (let ((hot (heated sc)))
     (if (if (%null? hot) #t (%null? text)) ((fn-shell kind home params body expr? name sc) (quote ()))
         (match hot
-          ((Heated heat types)
-           (if (%null? heat) ((fn-shell kind home params body expr? name sc) (quote ()))
-               (deferred (wrapped? kind sc) (fn () (hot-cfn heat types kind home params body expr? name sc text)))))
+          ((Heated types)
+           (let ((heat (world-heat (cur-world)))) (if (%null? heat) ((fn-shell kind home params body expr? name sc) (quote ()))
+               (deferred (wrapped? kind sc) (fn () (hot-cfn heat types kind home params body expr? name sc text))))))
           (else ((fn-shell kind home params body expr? name sc) (quote ())))))))
 (define (hot-cfn heat types kind home params body expr? name sc text) (-> (Heat Types sym sym (seq Tree) Tree Truth (or sym nil) Scope sym) Routine) (changes heat)
   (let* ((was (sites-put heat (quote ()))) (shell (fn-shell kind home params body expr? name sc)) (cold (shell (quote ()))) (met (sites-put heat was))
@@ -85,9 +85,9 @@
   (let ((hot (heated sc)) (text (node-text s)) (plain (fn (env) (go env (quote ())))))
     (if (if (%null? hot) #t (if (pair? labels) #t (%null? text))) plain
         (match hot
-          ((Heated heat types)
-           (if (if (%null? heat) #t (tree-any? pause-node? (list1 s))) plain
-               (let ((met (sites-in heat))) (spun heat (spot-new heat (loop-asked heat met text types sc in) (%byte-len text)) plain go))))
+          ((Heated types)
+           (let ((heat (world-heat (cur-world)))) (if (if (%null? heat) #t (tree-any? pause-node? (list1 s))) plain
+               (let ((met (sites-in heat))) (spun heat (spot-new heat (loop-asked heat met text types sc in) (%byte-len text)) plain go)))))
           (else plain)))))
 (define (pause-node? n) (if (tree-node? n) (case (tag n) ((Yield Await ForOf) #t) (else #f)) #f))
 (define (loop-unit t sc look met) (-> ((or Tree nil) Scope Look (seq SiteNote)) (seq any))
@@ -109,7 +109,7 @@
   (let ((c (site)) (hot (heated sc)))
     (if (%null? hot) c
         (match hot
-          ((Heated heat _) (if (%null? heat) c (begin (sites-put heat (%cons (SiteNote k c) (sites-in heat))) c)))
+          ((Heated _) (let ((heat (world-heat (cur-world)))) (if (%null? heat) c (begin (sites-put heat (%cons (SiteNote k c) (sites-in heat))) c))))
           (else c)))))
 (define (noted-as k ns past) (-> (JSKey (seq SiteNote) (seq SiteNote)) (seq SiteNote))
   (cond ((%null? ns) ns) ((match (%car ns) ((SiteNote name _) (%eq? name k))) (%cons (%car ns) (rev-onto past (%cdr ns)))) (else (noted-as k (%cdr ns) (%cons (%car ns) past)))))
