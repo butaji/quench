@@ -23,7 +23,6 @@
 (define (word-in s p n) (-> (Source int int) int) (if (%lt 0 n) (%or (byte-of s p) (%shl (word-in s (%add p 1) (%sub n 1)) 8)) 0))
 (define (float-kind? k) (-> (int) int) (case k ((125 124) 1) ((127 126) 0) (else (fail "unsupported value type"))))
 
-(define (item-of v locals reads) (-> (Val int int) Item) (Item v locals reads))
 (define (int-item e) (-> (IExpr) Item) (Item (IntVal e) 0 0))
 (define (float-item e) (-> (FExpr) Item) (Item (FloatVal e) 0 0))
 (define (val-of x) (match x ((Item v _ _) v)))

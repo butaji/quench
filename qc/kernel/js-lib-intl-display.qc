@@ -36,10 +36,9 @@
       (intl-get-sym opts "languageDisplay" (quote ("dialect" "standard")) "dialect")
       (quote ())))
 
-(define (dn-slots o) (-> (JSObject) DisplaySlots) (if (cls? o (quote intl-display-names)) (%load o 3) (throw-type (quote incompatible-receiver))))
-(define (dn-this this) (-> (JSValue) JSObject) (if (cls? this (quote intl-display-names)) this (throw-type (quote incompatible-receiver))))
+(define (dn-slots o) (-> (JSValue) DisplaySlots) (if (cls? o (quote intl-display-names)) (%load o 3) (throw-type (quote incompatible-receiver))))
 (define (dn-resolved this)
-  (match (dn-slots (dn-this this))
+  (match (dn-slots this)
     ((DisplaySlots loc style type fallback ld) (dn-resolved-of loc style type fallback ld))))
 (define (dn-resolved-of loc style type fallback ld)
   (let ((o (plain-object)))
@@ -52,7 +51,7 @@
       o)))
 
 (define (dn-of names this arg0)
-  (match (dn-slots (dn-this this))
+  (match (dn-slots this)
     ((DisplaySlots _ _ type fallback _)
      (dn-name names type fallback (dn-canon names type (to-string arg0))))))
 (define (dn-name names type fallback canon)
