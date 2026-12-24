@@ -7,6 +7,8 @@
 (define (slot-empty) (let ((b (%alloc 1))) (begin (%store b 0 (quote ())) b)))
 (define (box v) (let ((b (%alloc 1))) (%store b 0 v) b))
 (define (bool c) (if c #t #f))
+(define (args-from-b n b c more) (cond ((%lt n 2) (quote ())) ((%eq n 2) (list1 b)) (else (%cons b (%cons c more)))))
+(define (args-from-c n c more) (if (%lt n 3) (quote ()) (%cons c more)))
 (define (args-list n a b c more)
   (cond ((%lt n 1) (quote ())) ((%eq n 1) (list1 a)) ((%eq n 2) (list2 a b)) (else (%cons a (%cons b (%cons c more))))))
 (define (spread go xs)
