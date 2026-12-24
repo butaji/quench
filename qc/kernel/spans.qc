@@ -301,7 +301,7 @@
           (else (let* ((r (sn-walk st s env a)) (f (%car r))) (%cons (%cons (sn-narrowed a (sn-atom f v)) (sn-narrowed a (sn-other f v))) (%cdr r)))))))
 (define (sn-null st s env a) (sn-kinds-of (sn-walk st s env a) a SN-NIL))
 (define (sn-kinds-of r x k) (let ((f (%car r))) (%cons (%cons (sn-narrowed x (sn-kind f k)) (sn-narrowed x (sn-unless f k))) (%cdr r))))
-(define (sn-pointer r x) (let ((f (%car r))) (%cons (%cons (sn-narrowed x (sn-unless (sn-unless f 2) SN-NIL)) (sn-narrowed x f)) (%cdr r))))
+(define (sn-pointer r x) (let ((f (%car r))) (%cons (%cons (sn-narrowed x (sn-unless (sn-unless f 2) SN-NIL)) (sn-narrowed x (sn-unless (sn-unless (sn-unless f SN-BLOCK) SN-LIST) SN-FN))) (%cdr r))))
 (define (sn-pair st s env m n g)
   (let ((a (sn-walk st s env m)))
     (let ((b (sn-walk st (%cdr a) env n)))
