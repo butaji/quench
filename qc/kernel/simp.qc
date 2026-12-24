@@ -193,7 +193,7 @@
   (let ((e (cadr d)))
     (cond ((small-fn? e) #t) ((not (fn-term? e)) #f) ((twice-worked? e (uses st (%car d))) #t)
           (else (let ((n (uses st (%car d))))
-            (cond ((not (%lt n 4)) #f) ((if (joined-test? (caddr e)) (fits? e (%mul 2 SHARE-SIZE)) #f) #t) ((if (%lt n 3) (if (fits? e (%mul 3 SHARE-SIZE)) (calls-none? (caddr e)) #f) #f) #t) ((not (%lt n 2)) #f)
+            (cond ((not (%lt n 4)) #f) ((if (joined-test? (caddr e)) (fits? e (%mul 2 SHARE-SIZE)) #f) #t) ((if (%lt n 3) (if (fits? e (%mul 3 SHARE-SIZE)) (if (calls-none? (caddr e)) #t (%eq (occ (%car d) e) 0)) #f) #f) #t) ((not (%lt n 2)) #f)
                   ((if (fits? e (%mul 2 SHARE-SIZE)) #t (%eq (fn-rank e) 2)) (%eq (occ (%car d) e) 0)) (else #f)))))))
 (define (nest-lets ds b) (if (%null? ds) b (list (quote let) (list (%car ds)) (nest-lets (%cdr ds) b))))
 (define (pure-exp? e)
