@@ -133,7 +133,7 @@
  (fn (n a) (let ((scan (gc-st S-SCAN))) (if (%eq (gc-grow n a) 0) 0 (let ((s (gc-set S-SCAN scan)) (all (gc-st S-LIMIT)) (end (gc-smaller all (%add a (gc-big-room n)))) (u (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub all end))))) (gc-own n a end))))))
 ;; What fits no hole gets a block's room, so the next ones find theirs beside it without a search.
 ;; A very large object gets no room beside it: small objects that stay there would leave the hole too small for the next one.
-(gc-big-room (fn (n) (gc-up (if (%lt n GROW-BYTES) (gc-larger BLOCK-BYTES (%add n HOLE-ROOM)) n) LINE-BYTES)))
+(gc-big-room (fn (n) (if (%lt n GROW-BYTES) (gc-up (%add n HOLE-ROOM) BLOCK-BYTES) (gc-up n LINE-BYTES))))
 (gc-take-big (fn (n a end) (let ((scan (gc-st S-SCAN)) (t (gc-take a end)) (s (gc-set S-SCAN scan))) (gc-own n a end))))
 (gc-own (fn (n a end) (let ((b (gc-set S-BIG end)) (lim (gc-set-at S-LIMIT (if (%lt n GROW-BYTES) end (%add a n)))) (l (gc-st S-LOG)) (x (%poke l (%add a LOG-BIG))) (y (%poke (%add l 8) end)) (z (gc-set-at S-LOG (%add l 16)))) (gc-line-run (gc-line a) (gc-line end) 1))))
 ;; Six lines at once: the two bytes a word has on top are written over by the next one.
