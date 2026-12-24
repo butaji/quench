@@ -27,6 +27,6 @@
 (define (c-call-traced fv this args s pos) (-> (Value Callers (seq Value) Site Pos) Results) (changes cur-co)
   (let* ((st (cur-co))
          (r (if (c-builtin? fv)
-                (c-fn-call fv this args s pos)
+                (c-fn-call fv this args s)
                 (call-desc fv this args s))))
     (begin (if (%load st CO-BUSY) 0 (%store st CO-LAST pos)) r)))
