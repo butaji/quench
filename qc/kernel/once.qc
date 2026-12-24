@@ -65,9 +65,9 @@
 (define (last-settled o t) (fills o)
   (let ((u (last-in o (quote ()) t)) (bad (%load o ON-BAD)))
     (if (%null? bad) u
-        (begin (%store o ON-LENT (lent-less (%load o ON-LENT) bad)) (%store o ON-BAD (quote ())) (last-settled o t)))))
+        (begin (%store o ON-LENT (lent-less (%load o ON-LENT) (tbl-set-of bad))) (%store o ON-BAD (quote ())) (last-settled o t)))))
 (define (lent-less rows bad)
-  (concat-map (fn (e) (let ((rs (keep (fn (r) (not (mem? (caddr r) bad))) (%cdr (%cdr e))))) (if (%null? rs) rs (list (%cons (%car e) (%cons (cadr e) rs)))))) rows))
+  (concat-map (fn (e) (let ((rs (keep (fn (r) (not (tbl-has? bad (caddr r)))) (%cdr (%cdr e))))) (if (%null? rs) rs (list (%cons (%car e) (%cons (cadr e) rs)))))) rows))
 (define (lent-in cx t got)
   (cond ((not (pair? t)) got) ((%eq? (%car t) (quote quote)) got)
         ((%eq? (%car t) (quote let)) (lent-in cx (caddr t) (fold (fn (b g) (lent-of cx (%car b) (cadr b) g)) got (cadr t))))
