@@ -206,8 +206,8 @@
 (define (apply1 cx)
   (let ((m (%sub (%shl 1 (TAG-SHIFT)) 1)))
     (begin (name! cx CUR-TOP (quote kq.apply1))
-    (list (quote func) (quote kq.apply1) (quote (system (i64 i64) (i64)))
-          (app (list (quote block) (quote entry) (quote (c x))
+    (list (quote func) (quote kq.apply1) (quote (system (i64 i64 i64 i64) (i64)))
+          (app (list (quote block) (quote entry) (quote (c x y z))
                      (list (quote =) (quote m) (quote iconst) (quote i64) m)
                      (quote (= p band c m))
                      (list (quote =) (quote code) (quote load) (quote i64) (TRUSTED) (quote p) (%mul 8 (CLO-CODE)))
@@ -216,5 +216,5 @@
                      (quote (= at band st m))
                      (quote (set_pinned_reg at)))
                (app (call-closure) (quote ((set_pinned_reg old) (return r)))))))))
-(define (call-closure) (list (list (quote =) (quote r) (quote call_indirect) (sig-of 1) (quote code) (quote c) (quote x))))
+(define (call-closure) (list (list (quote =) (quote r) (quote call_indirect) (sig-of 3) (quote code) (quote c) (quote x) (quote y) (quote z))))
 lower

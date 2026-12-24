@@ -356,6 +356,7 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     let code = map_in(&span, &head, Some(&mut m), 0)?;
     APPLY1.set(code.entry(1));
     MEM.set(&m);
+    m.set_st(super::mem::S_ARGS, retry(|m| super::sys::args(m, &[])));
     let w = finish(match START.get() { 0 => enter(code.entry(0)), start => W(start) });
     MEM.set(std::ptr::null());
     Ok(Done(w, m, code))

@@ -1,5 +1,5 @@
 ;; The ops that have a QC body: `(%sys-read p)` in a printed program is a call of os.sys-read. Below them there is one op, %syscall.
-(SYS-READ 0) (SYS-WRITE 1) (SYS-CLOSE 3) (SYS-PREAD 17) (SYS-MADVISE 28) (SYS-FLOCK 73) (SYS-CHDIR 80) (SYS-LIST 217) (SYS-CLOCK 228) (SYS-EXIT 231) (SYS-OPEN 257) (SYS-STAT 262) (SYS-UNLINK 263) (SYS-RENAME 264)
+(SYS-READ 0) (SYS-WRITE 1) (SYS-CLOSE 3) (SYS-SEEK 8) (SYS-PREAD 17) (SYS-MADVISE 28) (SYS-FLOCK 73) (SYS-CHDIR 80) (SYS-LIST 217) (SYS-CLOCK 228) (SYS-EXIT 231) (SYS-OPEN 257) (SYS-STAT 262) (SYS-UNLINK 263) (SYS-RENAME 264)
 (HERE -100)
 (os-changes (quote ((os-fields b))))
 (TO-READ 524288)
@@ -44,7 +44,9 @@
            (os-seek t a w ln last (if (if (%lt (%add i 8) last) (os-none? (%xor (%get64 t i) (%mul c LOW-BYTES))) 0) (%add i 8) (%add i 1)) c)))))
 (os-none? (fn (x) (%eq (%and (%and (%sub x LOW-BYTES) (%xor x -1)) HIGH-BITS) 0)))
 (os-same (fn (s i n j ln) (if (%lt j ln) (if (%eq (%symbyte s i) (%symbyte n j)) (os-same s (%add i 1) n (%add j 1) ln) 0) 1)))
-(os-die (fn (why) (let ((w (os.sys-out 1 (%symcat (quote "error: ") why)))) (os.exit 1))))
+(os-die (fn (why) (os-dies why)))
+;; The words go out one by one, so an end takes no memory.
+(os-dies (fn (why) (let ((a (os-put 1 (quote "error: ") 0)) (w (os-put 1 why 0))) (os.exit 1))))
 (os.exit (fn (n) (let ((r (%syscall SYS-EXIT n 0 0 0 0))) (os.exit n))))
 (os-shown (fn (x) (if (%eq? (%kind x) (quote sym)) (os-real x) (%sys-text x))))
 (os-path (fn (p) (os.symbytes (%cons (os-shown p) (quote (0))))))
@@ -480,3 +482,60 @@
 ;; The digits as a number below 0, where there is room for one more than above it; nil when there is none.
 (os-down (fn (t i v) (let ((c (%symbyte t i)) (d (%sub c 48))) (if (%lt c 0) v (if (if (%lt v -922337203685477580) 1 (if (%eq v -922337203685477580) (%lt 8 d) 0)) (quote ()) (os-down t (%add i 1) (%sub (%mul v 10) d)))))))
 (os-fields (fn (b i xs) (if (%null? xs) 0 (let ((z (%store b (%sub i 1) (%car xs)))) (os-fields b (%sub i 1) (%cdr xs))))))
+;; What compiled code calls by its place in the word S-FAR: what goes wrong, room, and the operations on text past their short ways.
+;; They stand in the order of the names FAR-...
+(os-filled (fn (xs) (let ((n (os-count xs 0)) (b (%alloc n)) (z (os-fields b n (os-turned xs (quote ()))))) b)))
+(os-boot (%poke (gc-at S-FAR) (os-filled (%cons os-fault (%cons heap-made (%cons os-slice (%cons os-symcat (%cons os-hash (%cons os-symbyte (%cons os-byte-len (%cons os-byte-set (%cons os-get32 (%cons os-get64 (%cons os-put32 (%cons os-put64 (quote ()))))))))))))))))
+(os-fault
+ (fn (code w)
+   (let ((c (%and code 15)))
+     (os-dies
+       (if (%eq c F-INT) (os-got (quote "expected an int, got ") w) (if (%eq c F-FLOAT) (os-got (quote "expected a float, got ") w) (if (%eq c F-BLOCK) (os-got (quote "expected a heap block, got ") w)
+         (if (%eq c F-INDEX) (quote "block index out of range") (if (%eq c F-DIV) (quote "division by zero") (if (%eq c F-PAIR) (os-got (quote "expected a pair, got ") w)
+           (if (%eq c F-FN) (os.symbytes (%cons (quote "cannot apply ") (%cons (os.sys-text w) (%cons (quote " to ") (%cons (os-int-text (%shr code 4)) (quote (" operands")))))))
+             (if (%eq c F-UNBOUND) (os-got (quote "unbound ") w) (if (%eq c F-SPENT) (quote "the heap reserve is spent") (quote "fault"))))))))))))))
+(os-got (fn (what w) (%symcat what (os.sys-text w))))
+(os-text-in (fn (s) (if (%eq? (%kind s) (quote sym)) (os-real s) (os-die (os-got (quote "expected a symbol, got ") s)))))
+(os-within (fn (i n) (if (%lt i 0) 0 (if (%lt n i) n i))))
+(os-ascii? (fn (s) (%eq (%peek8 (%add (%addr s) (%add (%shl STR-HASH 3) 7))) 1)))
+(os-ascii! (fn (s yes) (let ((z (if yes (%poke8 (%add (%addr s) (%add (%shl STR-HASH 3) 7)) 1) 0))) s)))
+(os-slice (fn (s from to) (let ((t (os-text-in s)) (j (os-within to (%byte-len t))) (i (os-within from j)) (new (os.bytes-new (%sub j i))) (m (os-move t i new 0 (%sub j i)))) (os-ascii! new (os-ascii? t)))))
+(os-symcat (fn (a b) (let ((x (os-text-in a)) (y (os-text-in b)) (n (%byte-len x)) (new (os.bytes-new (%add n (%byte-len y)))) (m (os-move x 0 new 0 n)) (k (os-move y 0 new n (%byte-len y)))) (os-ascii! new (if (os-ascii? x) (os-ascii? y) 0)))))
+(os-mixed (fn (x) (let ((a (%mul (%xor x (%and (%shr x 33) 2147483647)) -49064778989728563)) (b (%mul (%xor a (%and (%shr a 33) 2147483647)) -4265267296055464877))) (%and (%xor b (%and (%shr b 33) 2147483647)) 140737488355327))))
+;; A block, a pair or a function goes by where it is, counted from the state.
+(os-hash
+ (fn (x)
+   (let ((k (%kind x)))
+     (if (%eq? k (quote int)) (os-mixed x)
+         (if (%eq? k (quote float)) (os-mixed (if (%feq x 0.0) 0 (%add (%fbits x) (%shl FLOAT-TAG TAG-SHIFT))))
+             (if (%ptr? x) (os-mixed (%sub (%addr x) (%state))) 0))))))
+(os-symbyte (fn (s i) (let ((t (os-text-in s))) (if (%lt i 0) -1 (if (%lt i (%byte-len t)) (%symbyte t i) -1)))))
+(os-byte-len (fn (s) (%byte-len (os-text-in s))))
+(os-bad-index (fn () (os-die (quote "string index out of range"))))
+(os-byte-set (fn (s i x) (if (if (%ptr? s) (if (%lt i 0) 0 (%lt i (%byte-len s))) 0) (let ((w (%byte-set s i (%and x 255)))) x) (os-bad-index))))
+(os-get32 (fn (s i) (os-bad-index)))
+(os-get64 (fn (s i) (os-bad-index)))
+(os-whole? (fn (s i n) (if (%eq? (%kind s) (quote sym)) (if (%ptr? s) (if (%lt i 0) 0 (%le i (%sub (%byte-len s) n))) 0) 0)))
+(os-put32 (fn (s i x) (if (os-whole? s i 4) (let ((w (%put32 s i (%and x OS-LOW)))) x) (os-bad-index))))
+(os-put64 (fn (s i x) (if (os-whole? s i 8) (let ((lo (%put32 s i (%and x OS-LOW))) (hi (%put32 s (%add i 4) (%and (%shr x 32) OS-LOW)))) x) (os-bad-index))))
+(os.sys-args (fn () (%peek (gc-at S-ARGS))))
+(os.sys-set-args (fn (xs) (let ((z (%poke (gc-at S-ARGS) xs))) 0)))
+(os.sys-allocated (fn () (gc-st S-ALLOCATED)))
+;; A file that the running one brings with it: its end holds the length of an index and a mark, and a line of the index the names, the place and the length of an entry, with tabs between.
+(os.sys-own
+ (fn (name)
+   (let ((fd (os-open (quote "/proc/self/exe") TO-READ)) (e (os-entry fd 0 (%syscall SYS-SEEK fd 0 2 0 0) (quote "data"))) (f (if (%null? e) e (os-entry fd (%car e) (%cdr e) name))) (t (if (%null? f) f (os-part-of fd (%car f) (%cdr f)))) (c (os-close fd))) t)))
+(os-part-of (fn (fd at n) (let ((t (os.bytes-new n))) (if (%eq (%syscall SYS-PREAD fd (os-text t) n at 0) n) t (os-die (quote "a file ends too early"))))))
+(os-entry
+ (fn (fd at n name)
+   (if (%lt n 16) (quote ())
+       (let ((tail (os-part-of fd (%add at (%sub n 16)) 16)))
+         (if (%eq (%get64 tail 8) PACK-MAGIC) (let ((m (%get64 tail 0)) (index (os-part-of fd (%add at (%sub (%sub n 16) m)) m))) (os-entry-in index 0 (os.symbytes (%cons 32 (%cons name (quote (" "))))) at)) (quote ()))))))
+(os-entry-in
+ (fn (t from name at)
+   (if (%lt from (%byte-len t))
+       (let ((e (%find t (quote "\n") from)) (end (if (%lt e 0) (%byte-len t) e)) (tab (%find t (quote "\t") from)))
+         (if (if (%lt tab 0) 0 (if (%lt tab end) (%le 0 (%find (os.symbytes (%cons 32 (%cons (%slice t from tab) (quote (" "))))) name 0)) 0))
+             (let ((next (%find t (quote "\t") (%add tab 1)))) (%cons (%add at (os-exp-in t (%add tab 1) 0)) (os-exp-in t (%add next 1) 0)))
+             (os-entry-in t (%add end 1) name at)))
+       (quote ()))))

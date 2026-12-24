@@ -109,9 +109,9 @@
 (define (fault-body cx code) (-> (PCx int) (-> ((seq (or int sym)) (or int sym) (or int sym) (or int sym)) (or int sym)))
   (fn (ps a b c)
     (begin (if (%eq code (F-INDEX)) (if (pair? ps) (int-of cx a) 0) 0)
-           (emit! cx (list (quote call) (quote (system (i64 i64) ())) (quote kq_fault) (k! code) (if (%null? ps) (k! 0) a))) (k! 0))))
+           (far-in cx (FAR-FAULT) (list (k! (%add (tag-word (TAG-INT)) code)) (if (%null? ps) (k! (NIL-WORD)) (if (raw? cx a) (bx cx a) a))) (quote (loud))) (k! 0))))
 (define (unbound cx a)
-  (begin (emit! cx (list (quote call) (quote (system (i64 i64) ())) (quote kq_fault) (k! (F-UNBOUND)) (sym-index cx a)))
+  (begin (top-out! cx) (far-in cx (FAR-FAULT) (list (k! (%add (tag-word (TAG-INT)) (F-UNBOUND))) (static cx a)) (quote (loud)))
          (k! (NIL-WORD))))
 (define (KIND-MASK) 127)
 
@@ -262,6 +262,12 @@
   (if (int? n) (k! (%or (tag-word (TAG-INT)) (%or (%shl n (HDR-SIZE-SHIFT)) kind)))
       (box cx (TAG-INT) (vl cx (list (quote bor) (vl cx (list (quote ishl) n (k! (HDR-SIZE-SHIFT)))) (k! kind))))))
 (define (alloc-words cx n kind) (alloc-by cx n kind (fn (bytes) (cold-framed cx (names-at cx COLD-LIVE) (fn () (made-room cx bytes))))))
+;; A call by the system's rules of the function at place I of the word S-FAR.
+(define (far-in cx i as how) (-> (PCx int (seq (or sym int)) (seq sym)) (or sym int))
+  (let ((f (vl cx (list (quote load) (quote i64) (TRUSTED) (state-word cx (S-FAR)) (%mul 8 (%add i 1))))))
+    (call-value cx (app (list (quote call) (app (list (quote system) (i64s 4) (quote (i64))) how) (quote kq.apply1) f) (far-args as 3)))))
+(define (far-args as n) (-> ((seq (or sym int)) int) (seq (or sym int))) (if (%eq n 0) (quote ()) (if (%null? as) (%cons (k! (NIL-WORD)) (far-args as (%sub n 1))) (%cons (%car as) (far-args (%cdr as) (%sub n 1))))))
+(define (room-in cx bytes how) (-> (PCx (or sym int) (seq sym)) (or sym int)) (payload cx (far-in cx (FAR-ROOM) (list (box cx (TAG-INT) bytes)) how)))
 (define (made-room cx bytes) (-> (PCx (or sym int)) (or sym int)) (shared-call cx (quote kq.refill) (list bytes)))
 (define (alloc-by cx n kind refill)
   (let ((bytes (if (int? n) (k! (%mul 8 (%add n 1))) (vl cx (list (quote ishl) (vl cx (list (quote iadd) n (k! 1))) (k! 3)))))
@@ -496,7 +502,7 @@
     (begin (state-set! cx (S-QUIET) (k! (%add (tag-word (TAG-INT)) 2)))
            (emit! cx (list (quote set_pinned_reg) (vl cx (list (quote iadd) top (k! (%mul 8 LAZY-ROOM))))))
            (top-out! cx)
-           (let ((p (vl cx (list (quote call) (quote (system (i64) (i64) quiet)) (quote kq_alloc) bytes))))
+           (let ((p (room-in cx bytes (quote (quiet)))))
              (begin (emit! cx (list (quote set_pinned_reg) top)) (state-set! cx (S-QUIET) was) p)))))
 ; A box that is a function's result or a loop's next argument: what lives on is WS, so this one may collect.
 ; The second half of a result, which a finalizer could overwrite, is held there too.

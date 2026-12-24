@@ -29,6 +29,13 @@
  (fn (n)
    (let ((busy (gc-set S-IN-REFILL 1)) (left (gc-leave (gc-st S-CURSOR) (gc-st S-LIMIT))))
      (if (%lt (gc-st S-SPENT) (gc-st S-LOOK)) (gc-room n 0) (gc-room n (gc-due))))))
+;; Compiled code asks for N bytes that do not fit.
+(heap-made
+ (fn (n)
+   (let ((big (if (%lt (%shl HDR-SIZE-MASK 3) n) (os-die (%symcat (quote "an object is past the largest size, ") (%sys-text n))) 0)) (r (if (%eq (gc-st S-IN-REFILL) 0) (heap-refill n) 0)) (at (gc-st S-CURSOR)) (end (%add at n)))
+     (if (%le end (gc-st S-LIMIT))
+         (let ((c (gc-set-at S-CURSOR end)) (m (gc-set S-ALLOCATED (%add (gc-st S-ALLOCATED) (%shr n 3)))) (h (%poke at (%or (%shl (%sub (%shr n 3) 1) HDR-SIZE-SHIFT) K-BLOCK)))) at)
+         (let ((busy (gc-st S-IN-REFILL))) (if (%eq busy 0) (heap-made n) (os-dies (if (%eq busy 1) (quote "the collector allocated") (quote "the heap reserve is spent")))))))))
 (gc-room
  (fn (n due)
    (let ((lo (gc-st S-HEAP-LO)) (ls (gc-st S-LINES)) (scan (gc-st S-SCAN)) (fr (gc-st S-FRONTIER)) (le (%add ls (%shr (%sub fr lo) LINE-SHIFT)))
@@ -146,7 +153,7 @@
                  (gc-trace 8 0 (gc-changed log logged ms lo lines e) ms lo fr lines e)))
          (lz (gc-set-at S-LOG log))
          (t1 (gc-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) ms lo fr lines e))
-         (t3 (gc-words (gc-at S-REFILL) (gc-at S-WATCH) ms lo fr lines e))
+         (t3 (gc-words (gc-at S-REFILL) (gc-at S-WATCH) ms lo fr lines e)) (tf (gc-words (gc-at S-FAR) (gc-at S-ARGS) ms lo fr lines e))
          (t4 (gc-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) ms lo fr lines e))
          (held (gc-st S-LIVE))
          (t5 (gc-words (gc-at S-FIN-READY) (gc-at S-FIN-READY) ms lo fr lines e))
@@ -396,7 +403,7 @@
    (let ((lo (gc-st S-HEAP-LO)) (bits (gc-st S-FRONTIER)) (weak (gc-bits lo bits bits)) (e0 (%add (gc-st S-EPOCH) 1)) (e (if (%lt EPOCH-MAX e0) 1 e0)) (ms (%add (gc-st S-MARKS) 8))
          (n (%poke weak 0))
          (t1 (gc-seal-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) ms lo bits e))
-         (t2 (gc-seal-words (gc-at S-REFILL) (gc-at S-WATCH) ms ms lo bits e))
+         (t2 (gc-seal-words (gc-at S-REFILL) (gc-at S-WATCH) ms ms lo bits e)) (tf (gc-seal-words (gc-at S-FAR) (gc-at S-ARGS) ms ms lo bits e))
          (t3 (gc-seal-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) ms lo bits e))
          (t4 (gc-seal-words (gc-at S-FIN-READY) (gc-at S-FIN-READY) ms ms lo bits e))
          (t5 (gc-seal-words (gc-at S-FIN-NEW) (gc-at S-FIN-NEW) ms ms lo bits e))
