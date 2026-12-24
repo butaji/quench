@@ -330,7 +330,7 @@
     (list (quote let) (app (guest-stubs lang) (map (fn (r) (stub (kid r 1) (kid r 2))) rows))
           (%cons (list (quote fn) (map (fn (r) (kid r 0)) given) run) (map (fn (r) (kid r 1)) given)))))
 (define (stub name params) (list name (list (quote fn) params (quote (%exit 1)))))
-(define (guest-host) (-> () sym) (bind-name (%car (keep (fn (r) (not (%null? (part-named (kids-from r 1) (quote guest))))) (FRONTS)))))
+(define (guest-host) (-> () sym) (cat (concat-map (fn (r) (if (%null? (part-named (kids-from r 1) (quote guest))) (quote ()) (list (bind-name r)))) (FRONTS))))
 (define (guest-stubs lang) (let ((g (front-part lang (quote guest)))) (if (%null? g) g (list (stub (kid g 0) (kid g 2))))))
 (define (interpreter lang) (let ((r (front-part lang (quote run)))) (realize-free (meaning lang (kid r 0)) (words-in (kid r 1)))))
 (define (interpreted-names lang) (all-kids (front-part lang (quote given))))
