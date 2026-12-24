@@ -18,7 +18,7 @@
            (if (%null? a) more (if (if (%lt at 0) (if (%eq? (%car a) d) (%eq? (%cdr a) at) #f) #f) (%cons (%cons n a) more) more))))
         (else (visible-cells sc (%cdr es) d)))))
 (define (capture env cells) (-> (Frame (seq (pair sym (pair int int)))) Frame)
-  (if (%null? cells) env (let ((f (frame-at 0 env (quote ()) (extra-new (len cells) (quote ()))))) (begin (capture-all env cells f 0) f))))
+  (if (%null? cells) env (let ((f (frame-at 0 env (extra-new (len cells) (quote ()))))) (begin (capture-all env cells f 0) f))))
 (define (capture-all env cells f i) (-> (Frame (seq (pair sym (pair int int))) Frame int) int)
   (if (%null? cells) 0
       (let ((a (%cdr (%car cells))))
@@ -43,8 +43,8 @@
      (case op ((and) (cx-and (cx a sc) (cx b sc))) ((or) (cx-or (cx a sc) (cx b sc))) (else (cx-binop op a b before line sc (binop-of op)))))))
 
 (define (nth-or xs i d) (let ((v (nth xs i))) (if (%null? v) d v)))
-(define (no-value fname this) (-> (sym (seq Level)) never)
-  (lua-raise (%symcat (frame-pos this 0) (%symcat (quote "bad argument #1 to '") (%symcat fname (quote "' (value expected)"))))))
+(define (no-value fname) (-> (sym) never)
+  (lua-raise (%symcat (frame-pos 0) (%symcat (quote "bad argument #1 to '") (%symcat fname (quote "' (value expected)"))))))
 (define (script-named! st name) (-> (LuaProgram sym) Value) (set-own (%load st S-ARGS) 0 name))
 (define (fill-args! args) (-> ((seq sym)) int) (fill-items (%load (prog) S-ARGS) args 0))
 (define (fill-globals! st) (-> (LuaProgram) Value)
@@ -79,7 +79,7 @@
 (define (in-program st live body) (-> (LuaProgram LuaSession (-> () nil)) Ending)
   (let ((got (%alloc 1)))
     (begin (%store got 0 EMPTY)
-           (%seg-bind (rec-new st (%load st S-MAIN) XP-NONE 0 (quote ()) (quote ()) (quote ()) (xfer-new (quote ())) live)
+           (%seg-bind (rec-new st (%load st S-MAIN) XP-NONE 0 0 (quote ()) (quote ()) (xfer-new (quote ())) live)
                       (fn (y) (begin (%store got 0 (program-end (%seg-ask) body)) (%cons OK (quote ())))))
            (%load got 0))))
 (define (program-ready parse) (let ((st (program-new parse))) (begin (in-program st (LuaSession NO-FACTS 0) (fn () (begin (fill-globals! st) (heap-budget! (%mul 16 BLOCK-BYTES)) (quote ())))) st)))
@@ -93,6 +93,6 @@
            (match tree
              ((Error m) (lua-raise m))
              (else (let ((chunk (main-chunk tree (quote ()) (quote ()) live fx #f)))
-                     (begin (fill-args! args) (call-value chunk (quote ()) args)
+                     (begin (fill-args! args) (call-value chunk args)
                             (fin-drain!) (fin-close-from (%load (prog) S-FIN-LAST))
                             (quote ()))))))))

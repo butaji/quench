@@ -78,15 +78,16 @@
                      (if (%lt 0 (%peek8 (%add l 1))) (gc-slit (%add l 2) le full) l)))))
        le)))
 (gc-past (fn (w) (if (%lt 0xffffffffff w) 6 (if (%lt 0xffffffff w) 5 (if (%lt 0xffffff w) 4 (if (%lt 0xffff w) 3 (if (%lt 0xff w) 2 1)))))))
-;; Long gaps are walked 48 lines at once, their rest six lines and then one at a time.
+;; Long gaps are walked 48 lines at once, their rest six at once: the first used line stands in the word itself.
 (gc-free-end
  (fn (l le)
    (if (%lt (%add l 47) le)
        (if (%eq (%or (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) (%or (%or (%word (%add l 24)) (%word (%add l 30))) (%or (%word (%add l 36)) (%word (%add l 42))))) 0)
-           (gc-free-end (%add l 48) le) (gc-free-six l le))
-       (gc-free-six l le))))
-(gc-free-six (fn (l le) (if (%lt (%add l 5) le) (if (%eq (%word l) 0) (gc-free-six (%add l 6) le) (gc-free-next l le)) (gc-free-next l le))))
-(gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-next (%add l 1) le)) le)))
+           (gc-free-end (%add l 48) le) (gc-free-next l le))
+       (gc-free-next l le))))
+(gc-free-next (fn (l le) (let ((w (%word l))) (if (%eq w 0) (if (%lt (%add l 6) le) (gc-free-next (%add l 6) le) le) (gc-smaller (%add l (gc-first w)) le)))))
+(gc-first (fn (w) (if (%eq (%and w 0xffffff) 0) (%add 3 (gc-first-of (%shr w 24))) (gc-first-of w))))
+(gc-first-of (fn (w) (if (%lt 0 (%and w 255)) 0 (if (%lt 0 (%and w 0xffff)) 1 2))))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
    (let ((l (if (%eq (gc-st S-SLIT) 1) (gc-slit from le (gc-lines-full (gc-st S-EPOCH))) (gc-hole from))))
@@ -461,6 +462,25 @@
  (fn (set p ms lo fr lines e)
    (if (%eq set 0) 0
        (let ((x (if (%eq (%and set 1) 0) 0 (gc-words p p ms lo fr lines e)))) (gc-old-some (%shr set 1) (%add p 8) ms lo fr lines e)))))
+;; Every caller keeps the site of its call in its own part of the root stack while the call runs: read from the top down, they are the open calls.
+;; A site whose callee has left with a tail call has a 1 on its other side.
+(heap-levels (fn (n) (heap-level-at (%sub (%roots) 8) (gc-st S-REGS-LO) n (quote ()))))
+(heap-stack-low (fn () (gc-st S-REGS-LO)))
+(heap-stack-top (fn () (%roots)))
+(heap-levels-of (fn (lo top) (heap-level-at (%sub top 8) lo -1 (quote ()))))
+(heap-level-of (fn (site) (heap-level-has (%addr site) (%sub (%roots) 8) (gc-st S-REGS-LO))))
+(heap-level-has
+  (fn (at p lo)
+    (if (%lt p lo) 0 (if (%eq (heap-level? p) 0) (heap-level-has at (%sub p 8) lo) (if (%eq (%word p) at) 1 (heap-level-has at (%sub p 8) lo))))))
+(heap-level? (fn (p) (if (%eq (%peek8 (%add p 7)) (%shr TAG-LEVEL 8)) (let ((t (%peek8 (%add p 6)))) (if (%eq t (%and TAG-LEVEL 255)) 1 (if (%eq t (%and TAG-LEVEL-LEFT 255)) 2 0))) 0)))
+(heap-level-at
+ (fn (p lo n got)
+   (if (if (%lt p lo) 1 (%eq n 0)) got
+       (let ((k (heap-level? p)))
+         (if (%eq k 0) (heap-level-at (%sub p 8) lo n got)
+             (let ((more (%cons (%block-at 0 (%word p)) got))) (heap-level-at (%sub p 8) lo (%sub n 1) (if (%eq k 2) (%cons 1 more) more))))))))
+(heap-level-left (fn () (heap-left-at (%sub (%roots) 2) (gc-st S-REGS-LO))))
+(heap-left-at (fn (p lo) (if (%lt p lo) 0 (if (if (%eq (%peek8 p) (%and TAG-LEVEL 255)) #t (%eq (%peek8 p) (%and TAG-LEVEL-LEFT 255))) (if (%eq (%peek8 (%add p 1)) (%shr TAG-LEVEL 8)) (%poke8 p (%and TAG-LEVEL-LEFT 255)) (heap-left-at (%sub p 8) lo)) (heap-left-at (%sub p 8) lo)))))
 (heap-pace! (fn (k) (gc-set S-PACE k)))
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes)) (look (gc-set S-LOOK 0))) (gc-set S-BUDGET bytes))))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
