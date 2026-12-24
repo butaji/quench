@@ -151,24 +151,28 @@ const options = (args) => {
   }
   return a.slice(i);
 };
-N.main = () => {
+/** How a program compiled ahead of time finds N.main: a global that is gone before the program runs. */
+const HOOK = '__quench_main';
+/** Runs the program the arguments name, or APP: the wrapped main file of a program compiled ahead of time, which gets all arguments (as in Node's single executables). */
+N.main = (app) => {
+  delete globalThis[HOOK];
   const list = (f) => N.dec(N.slurp('/proc/self/' + f, N.page())).split('\0').slice(0, -1), has = (f) => N.sys('access', f, C.X_OK) === 0;
   N.t0 = N.now(); N.binding('performance'); N.milestones.fill(N.t0 * 1e6); N.milestones[0] = Date.now() * 1e3; const env = {}; for (const e of list('environ')) { const i = e.indexOf('=', 1); env[e.slice(0, i)] = e.slice(i + 1); } N.env = env;
-  let [me, ...args] = list('cmdline'); if (dev) args.shift();
+  let [me, ...args] = list('cmdline'); if (dev) args.shift(); N.app = app;
   const given = { ...env };
-  for (let i = 0, f; args[i]?.[0] === '-'; i++) if (f = /^--env-file(-if-exists)?(?:=(.*))?$/s.exec(args[i])) { const p = f[2] ?? args[++i]; try { N.binding('process_methods').loadEnvFile(p, given); } catch { const b = N.enc(`${me}: ${p}: not found${f[1] ? '. Continuing without it.' : ''}\n`); N.sys('write', 2, b, b.length); if (!f[1]) N.exit(9); } }
-  N.argv0 = me; options((env.NODE_OPTIONS ?? '').split(/\s+/).filter(Boolean)); const rest = options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
-  N.execPath = me.includes('/') ? N.require('path').resolve(me) : (env.PATH ?? '').split(':').map((d) => d + '/' + me).find(has) ?? N.binding('fs').readlink('/proc/self/exe'); N.argv = [me, ...args];
+  for (let i = 0, f; !app && args[i]?.[0] === '-'; i++) if (f = /^--env-file(-if-exists)?(?:=(.*))?$/s.exec(args[i])) { const p = f[2] ?? args[++i]; try { N.binding('process_methods').loadEnvFile(p, given); } catch { const b = N.enc(`${me}: ${p}: not found${f[1] ? '. Continuing without it.' : ''}\n`); N.sys('write', 2, b, b.length); if (!f[1]) N.exit(9); } }
+  N.argv0 = me; options((env.NODE_OPTIONS ?? '').split(/\s+/).filter(Boolean)); const rest = app ? args : options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
+  N.execPath = me.includes('/') ? N.require('path').resolve(me) : (env.PATH ?? '').split(':').map((d) => d + '/' + me).find(has) ?? N.binding('fs').readlink('/proc/self/exe'); N.argv = app ? [me, N.execPath, ...args] : [me, ...args];
   if (env.QUENCH_WORKER_FD) { // a Worker is a process of its own (message.mjs): Node's files for it go over those for the main thread, which are in the snapshot
     N.worker = { fd: +env.QUENCH_WORKER_FD, id: +env.QUENCH_WORKER_ID }; delete env.QUENCH_WORKER_FD; delete env.QUENCH_WORKER_ID;
     for (const f of ['is_not_main_thread', 'does_not_own_process_state']) start('bootstrap/switches/' + f);
   }
   const o = N.options, tty = N.sys('ioctl', 0, C.TCGETS, new Uint8Array(64)) === 0;
   if (o['--version']) { N.sys('write', 1, process.version + '\n', process.version.length + 1); N.exit(0); }
-  N.enter(() => start('main/' + (N.worker ? 'worker_thread' : o['--help'] ? 'print_help' : o['[has_eval_string]'] ? 'eval_string' : o['--check'] ? 'check_syntax' : o['--test'] ? 'test_runner' : args.length && args[0] !== '-' ? 'run_main_module' : tty || o['--interactive'] ? 'repl' : 'eval_stdin')));
+  N.enter(() => app ? start('main/embedding')[2]('') : start('main/' + (N.worker ? 'worker_thread' : o['--help'] ? 'print_help' : o['[has_eval_string]'] ? 'eval_string' : o['--check'] ? 'check_syntax' : o['--test'] ? 'test_runner' : args.length && args[0] !== '-' ? 'run_main_module' : tty || o['--interactive'] ? 'repl' : 'eval_stdin')));
   do { N.run(); N.enter(() => process.emit('beforeExit', process.exitCode ?? 0)); } while (alive());
   if (env.QUENCH_MISSING) { const b = N.enc([...missing].join(' ') + '\n'); N.sys('write', 2, b, b.length); }
   N.enter(() => process.exit());
 };
 delete globalThis.$262;
-if (dev) N.main(); else N.boot.main = N.main;
+if (dev) N.main(); else { N.boot.main = N.main; Object.defineProperty(globalThis, HOOK, { __proto__: null, value: N.main, configurable: true }); }

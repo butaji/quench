@@ -169,6 +169,7 @@ impl Placed {
 
 /// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address and its code into ARENA.
 fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path::PathBuf>, mapped: bool) -> Result<Placed, String> {
+    if cfg!(feature = "run-only") { return Err("this runtime has no printer".into()) }
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     let mut seen = std::collections::HashMap::new();
     for (i, &v) in low.data.iter().enumerate() {
@@ -383,7 +384,7 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
 
 /// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
 pub fn link(path: &str) -> Result<W, String> {
-    let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
+    let Some(span) = (if matches!(path, "" | "*") { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
     let code = std::mem::ManuallyDrop::new(map_in(&span, &head(&span)?, None, if path.is_empty() { 2 } else { 1 })?);
     Ok(enter(code.entry(0)))
 }

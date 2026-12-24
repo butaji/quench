@@ -40,8 +40,8 @@ impl Span {
     }
 }
 
-/// The first program EXE holds that is for every file (named *) or for files that end with EXT, and whether it is for every file.
-pub fn program(exe: &str, ext: &str) -> Result<Option<(Span, bool)>, String> { entry(Span::whole(exe)?, |w| w == b"*" || !w.is_empty() && w == ext.as_bytes()) }
+/// The first program EXE holds that is for every file (named *, or ** when it takes its arguments as they are) or for files that end with EXT, and whether its name is *.
+pub fn program(exe: &str, ext: &str) -> Result<Option<(Span, bool)>, String> { entry(Span::whole(exe)?, |w| w.starts_with(b"*") || !w.is_empty() && w == ext.as_bytes()) }
 
 /// The first entry of the archive at the end of WHOLE with a name IS takes, and whether that name is *.
 pub fn entry(mut whole: Span, is: impl Fn(&[u8]) -> bool) -> Result<Option<(Span, bool)>, String> {

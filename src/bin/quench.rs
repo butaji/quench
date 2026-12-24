@@ -18,10 +18,10 @@ fn run(args: Vec<String>) -> Result<String, String> {
     let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.first() };
     let ext = file.map_or("", |f| f.rsplit_once('.').map_or(f, |(_, e)| e));
     match (image::program(&exe, ext)?, file) {
-        // `quench aot` and `qx build node` pack one program behind its runtime: the empty name asks that runtime for it.
-        (Some((span, true)), _) => run_alone(span, [&args[..1], &[String::new()], &args[1..]].concat(), |w| end(outcome(w))),
-        (_, None) => Err("usage: quench [--no-jit] FILE [ARGS...]".into()),
+        // `quench aot` packs one program behind its runtime: the name * asks that runtime for it, and the empty one for its compiler.
+        (Some((span, true)), _) => run_alone(span, [&args[..1], &["*".into()], &args[1..]].concat(), |w| end(outcome(w))),
         (Some((span, _)), _) => run_alone(span, args, |w| end(outcome(w))),
+        (_, None) => Err("usage: quench [--no-jit] FILE [ARGS...]".into()),
         (None, Some(file)) if ext == "img" => run_alone(image::Span::whole(file)?, args[1..].to_vec(), |w| end(outcome(w))),
         _ => Err(format!("this quench has no program for .{ext} files")),
     }
