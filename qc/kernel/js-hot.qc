@@ -57,8 +57,7 @@
     (match written
       ((Written text sites kind home name _ sc _)
        (let ((t (written-tree written)))
-         (laid-unit (fn-unit t kind home name sc) (seen-in (Look heat (quote ()) EMPTY JS-ROOM (list1 (%hash text))) sites (below t))))))))
-(define (below t) (-> ((or Tree nil)) any) (if (pair? t) (%cdr t) (quote ())))
+         (laid-unit (fn-unit t kind home name sc) (seen-in (Look heat (quote ()) EMPTY JS-ROOM (list1 (%hash text))) sites (tl t))))))))
 (define (written-tree written) (-> (Written) (or Tree nil))
   (match written ((Written text sites _ home _ goal _ _) (numbered (own-node text goal (fn-ways home)) (%load sites 0)))))
 (data (Later state) (Later (made (or nil Routine)) (make (-> () Routine))))
@@ -167,7 +166,7 @@
           (if (if (mem? mark path) #t (if alone (%lt (%mul 16 left) (%byte-len text)) #t)) (quote ())
               (let* ((t (written-tree written)) (rest (less-nodes t left)))
                 (if (%lt 0 rest)
-                    (list (quote callee) who at (list (quote code) (fn-unit t kind home name sc)) (seen-in (Look heat (quote ()) EMPTY rest (%cons mark path)) sites (below t)))
+                    (list (quote callee) who at (list (quote code) (fn-unit t kind home name sc)) (seen-in (Look heat (quote ()) EMPTY rest (%cons mark path)) sites (tl t)))
                     (quote ()))))))))))
 (define (inlined u sc) (-> (Tree Scope) JSFn)
   (if (%null? u) no-code
