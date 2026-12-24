@@ -205,7 +205,7 @@
   (begin (retire-watched e) (entry-install! o e v fl pair)))
 (define (entry-install! o e v fl pair) (-> (JSObject Entry JSValue int (or Getset nil)) (or int Getset nil Shape))
   (begin (entry-put-plain e v) (entry-put-flags e fl) (entry-put-pair e pair) (entry-commit o e)))
-(define (def-accessor o k g s fl) (-> (JSObject JSKey JSValue JSValue int) any)
+(define (def-accessor o k g s fl) (-> (JSObject JSKey (or JSObject nil) (or JSObject nil) int) any)
   (begin (if (dense-index? o k) (arr-slow o) 0)
          (let ((e (own-entry o k)))
            (if (%null? e) (begin (add-entry o (new-accessor k g s fl)) (arr-grew o k))
