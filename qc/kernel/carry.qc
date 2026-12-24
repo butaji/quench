@@ -114,7 +114,7 @@
               (let ((v (cr-chosen st w now k e))) (if (%eq? v CR-BAD) 0 (let ((s (fresh st (quote s)))) (%cons (list s v) (ls-set (cr-slots w) now k s))))))))))
 (define (cr-only w e) (let ((ks (ls-uniq (ls-stored (cadr w) e (quote ()))))) (if (single? ks) (if (cr-held? w (%car ks)) (%car ks) -1) -1)))
 (define (cr-chosen st w now k t)
-  (cond ((cr-quiet? w t) (ls-now (cr-slots w) now k))
+  (cond ((cr-quiet? w t) (let ((kept (ls-now (cr-slots w) now k))) (if (pair? t) (list (quote let) (list (list (fresh st (quote r)) (cr-use w now t))) kept) kept)))
         ((cr-kept w t) (if (cr-quiet? w (cadddr t)) (cr-use w now (cadddr t)) CR-BAD))
         ((if-term? t) (if (cr-quiet? w (cadr t)) (cr-both-chosen (cr-use w now (cadr t)) (cr-chosen st w now k (caddr t)) (cr-chosen st w now k (cadddr t))) CR-BAD))
         (else (let ((l (lone-let t))) (if (pair? l) (cr-chosen-on st w k l (cr-step st w now l)) CR-BAD)))))

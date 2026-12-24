@@ -45,6 +45,12 @@ What this does not say:
 
 Trusted are Lean, the semantics in `proof/Jones.lean`, and `read`, `term` and `doubles` in [proof/Cert.lean](proof/Cert.lean), which turn QC text into Lean terms. The rest of `Cert.lean` only guesses, and Lean refuses a wrong guess.
 
+### Compiled programs as C
+
+`qx check c-alike` looks at the same goal from the other side, on generated programs instead of chosen ones: a Lua or JS program written like C has to compile to what a C compiler would be given. The sample covers whole-number and float arithmetic, `%` and `//` by constants and variables, bit operations, `for`, `while` and `do` loops, nested branches, functions, mutual recursion, module variables, booleans and printed text.
+
+It is a test of a sample, not a proof. Arrays, tables, objects and strings that a program computes are not in it: they have no C form yet. Neither are functions with more than 8 live numbers of one kind in a loop, boolean parameters of JS functions, and `math.floor` of any float in Lua.
+
 ## Two programs
 
 - **`qx`** is the developer tool: QC goes through `mix` and the Cranelift printer to the `quench` binary. No Cargo and no tests in that path.
@@ -121,6 +127,9 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 | `qx build [OUT]` | Write the `quench` binary, with Lua, JavaScript and Node in it |
 | `qx check [WORD...]` | Run the checks, all QC programs in [qc/qx/check/](qc/qx/check) (`law`, `lua-suite`, `test262`, ...) |
 | `qx check random lua\|js [COUNT] [SEED]` | Run random programs through the interpreter and P1, and shrink the first one that prints otherwise |
+| `qx show c FILE` | Print the compiled program as C. What has no C form is named in a `// not C` line with the reason. `show c-direct` prints what `mix` itself makes (P1), `show c-generated` what the compiler written by the compiler generator makes (P3); `show c` is the compiler's own (P2) |
+| `qx check c-alike` | Write 100 Lua and 100 JS programs in the style of C, each with its C twin ([sample.qc](qc/qx/check/c/sample.qc)). Each must print as C with no call into the interpreter, give the twin's answer, and do no more counted work than the twin plus 16, 8 for each loop started and 1 for each 1,024 passes. Doing less is fine. 20 of each must be the same C from P1, P2 and P3 |
+| `qx check c-seeds lua\|js [COUNT] [SEED]`, `c-layers` | The same for other programs of the sample. The texts are left in `target/qx-c/` |
 | `qx qc FILE [ARGS]` | Run a QC program |
 | `qx kq-lua FILE` / `qx kq-js FILE` | Run Lua or JavaScript on the kernel |
 | `qx kq-p1 FILE` | P1: specialize the Lua interpreter to a program |
