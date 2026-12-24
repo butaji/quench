@@ -393,7 +393,7 @@
  (gives us-chosen rterm) (takes us-cold-plug usrest rterm) (gives us-cold-plug rterm) (takes us-light? usrest) (takes us-cold _ ownnames rterm usrest rbinds) (gives us-cold uspair)
  (takes us-go _ usloop rterm usrest rbinds) (gives us-go uspair) (takes us-call _ usloop rterms rterms rbinds) (gives us-call uspair) (takes us-with usloop sym) (gives us-with usloop)
  (takes us-let _ usloop sym rterm rterm usrest rbinds) (gives us-let uspair) (takes us-named _ usrest rterm) (gives us-named rterm) (takes us-worded _ usrest sym rterms rterms) (gives us-worded rterm)
- (takes us-if _ usloop rterm rterm rterm usrest rbinds) (gives us-if uspair) (takes us-both _ usloop rterm rterm rterm usrest rbinds _ _) (gives us-both uspair)
+ (takes us-if _ usloop rterm rterm rterm usrest rbinds) (gives us-if uspair) (takes us-arms _ usloop rterm rterm usrest rbinds _) (gives us-arms uspair) (takes us-both _ usloop rterm rterm usrest rbinds _ _ _) (gives us-both uspair)
  (takes us-branch _ usloop rterm usrest rbinds _) (gives us-branch uspair) (takes us-leaf _ usloop rterm usrest rbinds) (gives us-leaf uspair) (takes us-open? ownnames rterm) (takes usual _ sym rlam)
  (gives usual (pair rlam rbinds)) (takes versions _ snlook snst rterm) (takes vr-turn _ snlook snst nameset sym rlam (pair namelams rterm)) (takes vr-loop _ snlook snst sym rlam rterm)
  (takes vr-usual _ snlook snst sym rlam) (gives vr-usual vruse) (takes vr-held snlook snst sym rlam rterms) (gives vr-held helds) (takes vr-ends rterm (seq rterms)) (gives vr-ends (seq rterms))
