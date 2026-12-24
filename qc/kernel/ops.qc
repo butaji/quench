@@ -62,7 +62,7 @@
 (define (mutable-reading? h) (case (op-acts h) ((slot memory) #t) (else #f)))
 (define (reading? h) (case (op-acts h) ((part slot memory) #t) (else #f)))
 (define BIT-OPS (keep (fn (h) (%eq? (op-acts h) (quote total))) (ops-giving OPS (quote (bit)))))
-(define FLAT-ANSWER 1048576)
+(define FLAT-ANSWER 1048576) (define FLOAT-KIND 15360) (define NO-NUMBER 4096)
 (define (made-kind row) (-> (data) sym)
   (case (gives-of row)
     ((float from-int left) (quote float))

@@ -1,5 +1,5 @@
-(define (choices-of t) (-> (rterm) (seq (pair sym (pair int nil))))
-  (let ((st (spec-context unwatched (quote ())))) (begin (ask! st (list (quote simp) 1024)) (choices-left st t))))
+(define (choices-of t rows) (-> (rterm (seq answerrow)) (seq (pair sym (pair int nil))))
+  (let ((st (spec-context unwatched rows))) (begin (ask! st (list (quote simp) 1024)) (choices-left st t))))
 (define (choices-left st t) (-> (sxb rterm) (seq (pair sym (pair int nil))))
   (let ((known (known-by st)) (from (origins-in t (quote ()))))
     (let ((u (told-once (%cons known (fn (facts u) (counted-choice st from facts u))) (spans known t) t)))
