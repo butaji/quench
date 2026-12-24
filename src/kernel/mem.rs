@@ -194,6 +194,7 @@ impl Mem {
     }
 
     pub fn static_next(&self) -> u64 { self.st(S_STATICS).payload() }
+    pub fn is_static(&self, w: W) -> bool { (self.statics as u64..self.static_next()).contains(&w.payload()) }
     pub fn static_from(&self, at: u64) { self.set_st(S_STATICS, W::uint(at)) }
 
     /// The memory a program has made: its state and statics, its heap up to the frontier and the marks of that heap's lines.
