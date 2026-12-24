@@ -493,7 +493,7 @@
 (define (expansion st d defs live)
   (let ((hit (hm-get (%load st R-DONE) (%car d))))
     (if (pair? hit) (%cdr hit)
-        (let ((t (rewrite st (caddr d) defs live))) (begin (term-put! st R-DONE (%car d) t) t)))))
+        (let ((t (rewrite st (caddr d) defs live))) (begin (if (fn? (caddr d)) (term-put! st R-DONE (%car d) t) 0) t)))))
 (define (inline-all st defs main)
   (let* ((nset (name-set (map (fn (d) (%car d)) defs)))
          (graph (map (fn (d) (list (%car d) (unit-refs (%car (%cdr (%cdr d))) nset (quote ())))) defs))
