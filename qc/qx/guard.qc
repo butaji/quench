@@ -67,7 +67,7 @@
   (case s ((js) "JS") ((lua) "Lua") ((clif layout ops) "printer") ((ty) "checker")
         ((bta agree agree-run agree-shape agree-flat agree-live agree-plain agree-learn agree-out spec clean rules slots held alike unread kin branch frames grow descent words slow) "mix") (else "shared libraries")))
 (define (zero-part ix fs fns)
-  (let* ((word " untyped") (n (%sys-run (map (fn (w) (list "env" "QX_INNER=1" (EXE) "show" "alone" w)) (ZERO-PROGRAMS)) 300000))
+  (let* ((word " untyped") (n (%sys-run (map (fn (w) (list "env" "QX_INNER=1" (EXE) "show" "alone" w)) (ZERO-PROGRAMS)) (JOB-MS)))
          (rows (tbl-keys (tbl-set-of (keep non-blank? (concat (map (fn (i) (if (= (%sys-result i 0) 0) (lines-of (%sys-result i 2)) (fail (cat (list "qx show alone failed: " (%sys-result i 3)))))) (range 0 n)))))))
          (us (per-file rows (fn (r) (file-of ix (fn-key (row-fn r)))))) (bad (tbl-set-of (map (fn (r) (fn-key (row-fn r))) rows))))
     (begin (each (fn (f) (out (cat (list f " " (itos (int-in (tbl-get us f 0))) word (nl))))) fs)

@@ -90,7 +90,7 @@
 (define (runs-io img rs) (-> (sym (seq Run)) int)
   (let ((ins (map (fn (i) (cat (list (io-of img) "." (itos i) ".in"))) (range 0 (len-from rs 0)))))
     (begin (each-pair (fn (r in) (match r ((Run write! _) (if (write! in) 0 (fail (%symcat "cannot write " in)))))) rs ins)
-           (%sys-run (map-pair (fn (r in) (match r ((Run _ out) (list (cat (list (dir-of (EXE)) "quench")) img in out)))) rs ins) 600000)
+           (%sys-run (map-pair (fn (r in) (match r ((Run _ out) (list (cat (list (dir-of (EXE)) "quench")) img in out)))) rs ins) (JOB-MS))
            (each-at (fn (i r in)
                       (begin (if (= (%sys-result i 0) 0) (%sys-out 2 (%sys-result i 3)) (fail (cat (list (base-of img) ": " (%sys-result i 2) (%sys-result i 3))))) (%sys-remove in)))
                     0 rs ins))))
