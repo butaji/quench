@@ -250,7 +250,7 @@
 (define (ag-moved-in t y before) (-> (any sym (seq any)) Moved-in)
   (if (if (head-is? t (quote let)) (%null? (ag-rest (kid t 1))) #f)
       (let ((now (%cons (kid (kid t 1) 0) before)) (rest (kid t 2)))
-        (if (%eq? (ag-bound (%car now)) y) (if (all? (fn (b) (not (occurs? (ag-bound b) rest))) before) (Moved-in (fold (fn (b e) (list3 (quote let) (list1 b) e)) y now) rest) (Not-moved)) (if (%lt NESTED-MOST (len now)) (Not-moved) (ag-moved-in rest y now))))
+        (if (%eq? (ag-bound (%car now)) y) (if (not (occurs-in? (hm-of (map (fn (b) (%cons (ag-bound b) #t)) before) (%add (len before) 1)) rest)) (Moved-in (fold (fn (b e) (list3 (quote let) (list1 b) e)) y now) rest) (Not-moved)) (if (%lt NESTED-MOST (len now)) (Not-moved) (ag-moved-in rest y now))))
       (Not-moved)))
 (define NESTED-MOST 4)
 (define (ag-then s) (-> (Stop) (seq Frame)) (match s ((Fork _ _ _ _ k) k) (else (quote ()))))

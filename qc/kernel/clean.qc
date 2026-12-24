@@ -634,6 +634,8 @@
   (cond ((sym? t) (not (%null? (names-get m t)))) ((not (pair? t)) #f) ((%eq? (%car t) (quote quote)) #f) ((any-named? m (%car t)) #t) (else (any-named? m (%cdr t)))))
 (define (occurs? x t)
   (cond ((sym? t) (%eq? t x)) ((not (pair? t)) #f) ((%eq? (%car t) (quote quote)) #f) ((occurs? x (%car t)) #t) (else (occurs? x (%cdr t)))))
+(define (occurs-in? m t)
+  (cond ((sym? t) (hm-or m t #f)) ((not (pair? t)) #f) ((%eq? (%car t) (quote quote)) #f) ((occurs-in? m (%car t)) #t) (else (occurs-in? m (%cdr t)))))
 (define (occ x t)
   (cond ((%eq? (%kind t) (quote sym)) (if (%eq? t x) 1 0))
         ((%eq? (%kind t) (quote list)) (if (%eq? (%car t) (quote quote)) 0 (%add (occ x (%car t)) (occ x (%cdr t)))))
