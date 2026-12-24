@@ -530,4 +530,5 @@
         ((%eq? (%kind t) (quote list)) (if (%eq? (%car t) (quote quote)) 0 (%add (occ x (%car t)) (occ x (%cdr t)))))
         (else 0)))
 (define (fn? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote fn)) 0))
-(define (pure-op? e) (if (%eq? (%kind e) (quote list)) (if (sym? (%car e)) (%eq? (op-acts (%car e)) (quote total)) #f) 0))
+(define (pure-op? e) (if (%eq? (%kind e) (quote list)) (pure-head? (%car e)) 0))
+(define (pure-head? h) (if (sym? h) (%eq? (op-acts h) (quote total)) #f))
