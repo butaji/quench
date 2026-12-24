@@ -354,7 +354,7 @@
  (takes ha-name Handing sym rterm) (gives ha-name int) (takes ha-tick Handing) (gives ha-tick int) (takes ha-home Handing int sym) (gives ha-home int) (takes ha-near Handing int rterm) (gives ha-near int)
  (takes ha-bad Handing rterm) (gives ha-bad int) (takes ha-walk Handing int rterm) (gives ha-walk int) (takes ha-op Handing int rwalk (or int rload rstore)) (gives ha-op int) (takes ha-slot Handing int (or rload rstore)) (gives ha-slot int)
  (takes ha-args Handing int names rterms) (gives ha-args int) (takes ha-in _ Handing rterm) (gives ha-in rterm) (takes ha-versions _ Handing rterm) (gives ha-versions rbinds) (takes ha-version _ Handing sym rlam) (gives ha-version rterm)
- (takes ha-worded sym (seq (pair int sym)) rterm) (gives ha-worded rterm) (takes ha-word (seq (pair int sym)) int rterm) (gives ha-word rterm) (takes ha-call _ Handing names rwalk) (gives ha-call rterm) (takes ha-first Handing names rterms) (gives ha-first (or int sym))
+ (takes ha-worded sym _ rterm) (gives ha-worded rterm) (takes ha-call _ Handing names rwalk) (gives ha-call rterm) (takes ha-first Handing names rterms) (gives ha-first (or int sym))
  (takes ha-newly _ Handing sym) (gives ha-newly int)
  (type LoopSeen (block nints nowners nlists nlists nints fnmap)) (gives loops-seen LoopSeen) (takes loops-in rterm) (gives loops-in allfns) (takes ls-fns rterm allfns) (gives ls-fns allfns)
  (takes ls-names _ int) (gives ls-names int) (takes ls-binds LoopSeen rterm) (gives ls-binds int) (takes ls-bind LoopSeen sym rterm) (gives ls-bind int) (takes ls-fn LoopSeen sym names)
