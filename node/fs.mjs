@@ -83,6 +83,7 @@ export default {
       writeFileUtf8(p, data, flag, mode) { const own = typeof p !== 'number', fd = own ? sys('open', cstr(p), flag | C.O_CLOEXEC, mode) : p; if (fd < 0) throw N.err(fd, 'open', p); const r = all(fd, enc(data)); if (own) sys('close', fd); if (r < 0) throw N.err(r, 'write'); },
       linkKind: (p) => kindOf(p, NOFOLLOW),
       internalModuleStat(...a) { const k = kindOf(a[a.length - 1], 0); return k < 0 ? k : k === C.S_IFDIR ? 1 : 0; },
+      getFormatOfExtensionlessFile(p) { return +N.require('fs').readFileSync(p).subarray(0, 4).equals(Uint8Array.of(0, 97, 115, 109)); },
       rmSync(p, tries, recursive, delay) { const go = (q) => { const s = statx(q, AT, NOFOLLOW); if (typeof s === 'number') return s; if (!isDir(s)) return sys('unlink', cstr(q)); for (const f of readdir(q, 'utf8', false)) { const r = go(q + '/' + f); if (r < 0) return r; } return sys('rmdir', cstr(q)); }; const r = go(typeof p === 'string' ? p : dec(p)); if (r < 0 && r !== -C.ENOENT) throw N.err(r, 'rm', p); },
       // What Node does in C++ for cpSync. A directory goes through its JS way, which is there for copies with a filter.
       cpSyncCheckPaths(src, dest, dereference, recursive) {

@@ -1,5 +1,5 @@
 // The bindings that need no system: constants, engine questions and hooks into the loop of main.mjs.
-const nop = () => {}, PLAIN = /^file:\/\/\/[\w@+~./-]*$/, MODULE = /^\s*(import(\s+[\w$]|\s*[{*'"])|export(\s+\w|\s*[{*]))|\bimport\.meta\b/m;
+const nop = () => {}, PLAIN = /^file:\/\/\/[\w@+~./-]*$/, MODULE = /(?:^|[;}])\s*(import(\s+[\w$]|\s*[{*'"])|export(\s+\w|\s*[{*]))|\bimport\.meta\b/m;
 /** A CommonJS body as a function; and the test for an unmarked file: it has module syntax and is no CommonJS body. */
 const href = (e, f) => e.require('internal/url').pathToFileURL(f).href;
 // What told that a file is no module is its compiled function, so the loader that asks for it next gets that one.
@@ -39,7 +39,7 @@ export default {
     if (url.startsWith('data:')) { const m = /^data:([^,]*?)(;base64)?,(.*)$/s.exec(url), t = m[2] ? atob(m[3]) : decodeURIComponent(m[3]); return m[1] === 'application/json' ? { default: JSON.parse(t) } : t; }
     const f = file(url); if (type === 'json') return { default: JSON.parse(src(f)) };
     const type0 = f.endsWith('.mjs') ? 'module' : f.endsWith('.js') ? e.binding('modules').getNearestParentPackageJSONType(f) : 'none';
-    const fmt = type0 !== 'none' ? type0 : R('internal/modules/esm/get_format').defaultGetFormatWithoutErrors(new (R('internal/url').URL)(url), { __proto__: null });
+    const fmt = type0 !== 'none' ? type0 : R('internal/modules/esm/get_format').defaultGetFormat(new (R('internal/url').URL)(url), { __proto__: null });
     if (fmt !== 'commonjs' && fmt !== 'json') { const s = src(f); if (fmt === 'module' || isModule(e, s, f)) return s; }
     const x = R('internal/modules/cjs/loader').Module._load(f); const m = named(x); if (x != null && Object.hasOwn(Object(x), '__esModule')) m.__esModule = x.__esModule; return m;
    },
@@ -83,7 +83,7 @@ export default {
    containsModuleSyntax:(s,f)=>isModule(e,s,f),shouldRetryAsESM:()=>false,startSigintWatchdog:()=>true,stopSigintWatchdog:()=>false,watchdogHasPendingSigint:()=>false,constants:{measureMemory:{mode:{SUMMARY:0,DETAILED:1},execution:{DEFAULT:0,EAGER:1}}},measureMemory:nop})},
  modules:e=>{const path=()=>e.require('path'),cache=new Map,read=f=>{if(cache.has(f))return cache.get(f);let r;const b=e.slurp(f,e.page());if(typeof b!='number'){let j;try{j=JSON.parse(e.dec(b))}catch(x){const{ERR_INVALID_PACKAGE_CONFIG:E}=e.require('internal/errors').codes;throw new E(f,undefined,x.message)}const s=k=>typeof j[k]=='string'?j[k]:undefined,o=k=>j[k]===undefined?undefined:typeof j[k]=='string'?j[k]:JSON.stringify(j[k]);r=[s('name'),s('main'),s('type')=='module'||s('type')=='commonjs'?j.type:'none',o('imports'),o('exports'),f];cache.set(f,r)}return r};
    const above=f=>f[0]!='/'||f.endsWith('/')?path().dirname(f):f.slice(0,f.lastIndexOf('/'))||'/',up=f=>{for(let d=above(f);;d=above(d)){if(d=='/')return read('/package.json');if(!d.endsWith('/node_modules')){const r=read(d+'/package.json');if(r)return r}}},file=u=>u.startsWith('file:')?e.require('internal/url').fileURLToPath(u):u;
-   return{readPackageJSON:f=>read(f),getNearestParentPackageJSON:up,getNearestParentPackageJSONType:f=>up(f)?.[2]??'none',getPackageScopeConfig:u=>up(file(u))??'/package.json',getPackageScopeType:u=>up(file(u))?.[2],enableCompileCache:()=>[0],getCompileCacheDir:nop,flushCompileCache:nop,getCompileCacheEntry:nop,saveCompileCacheEntry:nop,cachedCodeTypes:{kStrippedTypeScript:0,kTransformedTypeScript:1,kTransformedTypeScriptWithSourceMaps:2},compileCacheStatus:['FAILED','ENABLED','ALREADY_ENABLED','DISABLED']}},
+   return{readPackageJSON:f=>read(f),getNearestParentPackageJSON:up,getNearestParentPackageJSONType:f=>up(f)?.[2]??'none',getPackageScopeConfig:u=>up(file(u))??'/package.json',getPackageType:u=>up(file(u))?.[2],enableCompileCache:()=>[0],getCompileCacheDir:nop,flushCompileCache:nop,getCompileCacheEntry:nop,saveCompileCacheEntry:nop,cachedCodeTypes:{kStrippedTypeScript:0,kTransformedTypeScript:1,kTransformedTypeScriptWithSourceMaps:2},compileCacheStatus:['FAILED','ENABLED','ALREADY_ENABLED','DISABLED']}},
  permission:e=>({has:()=>true}),
  report:e=>{const s={getDirectory:'',getFilename:'',getCompact:false,getExcludeNetwork:false,getExcludeEnv:false,getSignal:'SIGUSR2',shouldReportOnFatalError:false,shouldReportOnSignal:false,shouldReportOnUncaughtException:false};
    return{...Object.fromEntries(Object.keys(s).flatMap(k=>[[k,()=>s[k]],[k.replace(/^get|^should/,'set'),v=>{s[k]=v}]])),getReport:()=>JSON.stringify({header:{reportVersion:3,nodejsVersion:e.process.version,arch:e.process.arch,platform:e.process.platform,cwd:e.process.cwd(),commandLine:e.argv,glibcVersionRuntime:(b=>(e.H.call(e.H.call(-1,'strcpy'),b,e.H.call(e.H.call(-1,'gnu_get_libc_version'))),e.dec(b,0,b.indexOf(0))))(new Uint8Array(32))},sharedObjects:[],environmentVariables:s.getExcludeEnv?undefined:e.env})}},
