@@ -47,10 +47,39 @@ What this does not say:
 
 Trusted are Lean, the semantics in `proof/Jones.lean`, and the extraction of QC terms in [proof/Cert.lean](proof/Cert.lean). This includes `read`, `term`, `doubles` and `foldedWord`. For an exact integer progression, the extractor follows the initialized slot to the argument of both call paths. Lean checks the literal against the original typed integer recurrence. This proof covers the arithmetic kernel only.
 
+## 50 TypeScript apps against Bun and Node
+
+[bench/ts/apps](bench/ts/apps) holds 50 small command-line programs of the kinds people write: a commit hook, a CSV report, a webhook signature check, a rate limiter, an i18n catalogue, a cron calculator. Each reads a small file from `bench/ts/data`, and all three runtimes must print the same. The goal for each app, against the better of Bun and Node: at most 0.75 of the startup time, 0.25 of the memory and 0.5 of the time for the whole job.
+
+| | Apps that meet the goal | Mean ratio | Worst app | Quench | Bun 1.4.5 | Node 22.24 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Startup (`--help`) | 50 of 50 | 0.17 | 0.21 | 1.5 ms | 8.9 ms | 72.6 ms |
+| Peak memory | 50 of 50 | 0.15 | 0.19 | 4.2 MB | 27.9 MB | 59.9 MB |
+| Whole job | 50 of 50 | 0.24 | 0.35 | 2.3 ms | 9.6 ms | 73.4 ms |
+
+Compiled first with `quench aot`, the mean ratios are 0.09, 0.14 and 0.16; compiling is not counted.
+
+These are medians of 15 runs on one 4-core Linux machine (24 December 2026), means over the apps; ratios are geometric means. `QUENCH=target/quench-dev python3 bench/ts/run.py [--aot]` repeats them. `python3 bench/ts/order.py` renews the link orders that memory depends on.
+
+**The lead is in short jobs.** On the same programs with larger inputs it shrinks and turns round (whole job, ms, median of 5):
+
+| | Input | Quench | Bun | Node |
+| --- | --- | --- | --- | --- |
+| CSV report | 10x | 13.0 | 13.4 | 96.1 |
+| | 100x | 139.2 | 37.0 | 104.3 |
+| Access log | 10x | 8.2 | 12.6 | 93.6 |
+| | 100x | 71.0 | 34.4 | 96.9 |
+| Cache simulation | 10x | 11.8 | 13.1 | 96.5 |
+| | 100x | 107.9 | 39.3 | 92.8 |
+| Payment check | 10x | 17.8 | 12.1 | 90.2 |
+| | 100x | 174.6 | 26.8 | 120.9 |
+
+At 100 times the input Bun is 2 to 6.5 times faster than Quench, and Node is faster on three of the four.
+
 ## Two programs
 
 - **`qx`** is the developer tool: QC goes through `mix` and the Cranelift printer to the `quench` binary. No Cargo and no tests in that path.
-- **`quench`** is the runtime that QX packages. Release builds currently fail because the linked compiler retains its interpreter annotation. Use `qx build-dev` for local testing.
+- **`quench`** is the runtime that QX packages. It has two modes: the default and `--no-jit`. JavaScript and TypeScript run with Node's API and npm packages in both. Release builds currently fail because the linked compiler retains its interpreter annotation. Use `qx build-dev` for local testing.
 
 ## Rules
 
@@ -69,13 +98,11 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 | --- | --- |
 | Lua | In the `quench` binary. 86 of 86 files of `tests/lua` pass |
 | JavaScript | Parsed by a QC grammar. In the `quench` binary. 54,111 of 54,111 files of test262 pass |
-| WebAssembly | In the `quench` binary: the number, memory, table and control instructions, sign extension, saturating cuts, `memory.copy` and `memory.fill`, results of any count. Imports: `fd_write` and `proc_exit` of WASI, no memory, table or global imports, no SIMD, no reference types. `tests/wasm` gives Node's results, interpreted and specialized |
-| Node.js | Run `quench` under the name `node`. Node v22.24.0's own `lib/*.js` (`tests/node`), unchanged, on the bindings in [`node/`](node): about 3,300 lines. No TLS, RSA/EC keys, HTTP/2 or native addons; a `Worker` is a process, so it shares no memory |
+| WebAssembly | In the `quench` binary and as `WebAssembly` in JS: `.wasm`, `.wat` and `.wast` files, WASM 3 with SIMD, garbage collection, exceptions, tail calls and 64-bit memories. The WebAssembly test suite (`tests/wast`) passes, with the JIT and with `--no-jit`; `tests/wasm` gives Node's results, interpreted and specialized. WASI preview 1 runs from the command line (`--dir=HOST::GUEST` gives a program a folder, `--env=NAME=VALUE` a variable) and as `node:wasi`: on Linux all 72 programs of the WASI test suite (`tests/wasi.sh`) pass, with the JIT and with `--no-jit`. A program sees only the folders it was given; the kernel holds every path inside them (`openat2`, Linux 5.6). On macOS a program can write to its output and read the clock, nothing more |
+| Node.js | In `quench` itself. Node v22.24.0's own `lib/*.js` (`tests/node`), unchanged, on the bindings in [`node/`](node): about 4,000 lines. TypeScript files run without a build step or Node's type stripper: the engine's own parser reads them, with enums, namespaces and parameter properties, and native addons built for Node-API load. TLS, certificates and all of `node:crypto` are the system's OpenSSL 3, loaded when first used. `node:zlib` is the system's zlib, Brotli and zstd, and `node:http2` its nghttp2, in the same way. No addons built against V8 or libuv, TLS pre-shared keys or renegotiation asked by the client. A `Worker` is a process: a `SharedArrayBuffer` is brought up to date at each `Atomics` call |
 | `quench` (Lua) | 10.3 MB as `qx build` writes it (5.2 MB stripped) (commit 06511c8b83); 0.19M instructions and 2.9 MB peak memory to start an empty script (commit 370e9d483a) |
 | Speed | Lua on 13 AWFY programs, JIT on: 0.37 to 1.70 times the CPU time of `lua5.4`, geometric mean 0.83; best storage, queens and list, worst deltablue, cd and json. CPU of the program itself: the compiler beside it is not counted (best of 3 runs, commit ab2a49cad0) |
 | Code | Rust 2,560 lines, QC 44,888 lines, both shrinking to the limits |
-
-WebAssembly comes later.
 
 ## TypeScript
 
@@ -102,13 +129,13 @@ Medians of 15 runs on 4 shared cores: `python3 bench/ts_gain.py --runs 15`. siev
 git clone https://github.com/butaji/quench
 cd quench
 cargo build --release --bin qx --bin quench   # the Rust seed, once
-cargo build --profile aot --features run-only --target x86_64-unknown-linux-musl --bin quench   # optional, x86-64 Linux: the 0.7 MB runtime of aot programs
+cargo build --profile aot --no-default-features --target x86_64-unknown-linux-musl --bin quench   # optional, x86-64 Linux: the 0.7 MB runtime of aot programs
 git submodule update --init tests/node        # Node's sources, for its lib/ and headers
-target/release/qx build-dev                       # writes target/quench-dev
+target/release/qx build-dev                       # writes target/quench-dev, linked to the system's C library so that it can load OpenSSL 3
 target/quench-dev app.lua
-target/quench-dev app.js                         # or app.ts, app.mts
-target/quench-dev app.wasm sum 1 2               # an exported function and its arguments; without a name, _start or main
-ln -s quench-dev target/node && target/node app.js   # the Node API and npm packages
+target/quench-dev app.js                         # or app.ts, app.mts, a tool from node_modules/.bin: Node's API and npm packages
+target/quench-dev app.wasm sum 1 2               # an exported function and its arguments; without a name, main
+target/quench-dev --dir=data::/ --env=LANG app.wasm in.txt   # a WASI program (it exports _start): its folders, variables and arguments
 target/quench-dev aot app.lua app                 # one standalone binary; needs only quench, not this repository
 target/quench-dev aot app.ts app                  # .js, .mjs, .ts, .mts; the modules it imports are linked into the one program
 target/quench-dev aot app.js app                  # the specializer on the closed program, then the same Cranelift printer; a program that asks for more of Node than fs, http and env gets the whole Node API
@@ -122,7 +149,7 @@ target/quench-dev --no-jit app.lua                # the second mode: no machine 
 | Command | What it does |
 | ------- | ------------ |
 | `qx build [OUT [LANG...]]` | Refuse an unproved unit compiler before caching images or replacing the output. Run `qx check pure-laws` for outstanding obligations. |
-| `qx build-dev [LANG...]` | Write an unverified diagnostic runtime to `target/quench-dev`. Omit languages for the full development build. |
+| `qx build-dev [LANG...]` | Write an unverified diagnostic runtime to `target/quench-dev`. Omit languages for the full development build. With `js` it needs glibc on Linux x86-64, and OpenSSL 3 for `crypto` and `tls`. |
 | `qx check [WORD...]` | Run the checks, all QC programs in [qc/qx/check/](qc/qx/check) (`law`, `lua-suite`, `test262`, ...) |
 | `qx check pure-core` | Exercise self-application, P1–P3 and Typed Jones evidence on the QC and tagged interpreters. This focused check omits linked images. Use `qx check pure-laws` for the full suite. |
 | `qx check projection-laws` | Check shared specialization inputs, function metadata and syntax escapes without building all language images |

@@ -23,7 +23,6 @@
 (data (Made (made made-new)) (Made (rest routines (or (lits 0) Routine))))
 (data (Known list) ((Known = known) (at int) (func Expr) (entries (seq Entry))))
 (data (CalleeCode list) ((CalleeCode = code) (entries (seq Entry)) (func Stmt)))
-(data (Hop list) ((Hop = hop) (over Held) (at int) (shape Held) (slot int) (meta Held) (holder Held)))
 (data (Entry list)
   ((Bound = bound) (name sym) (at int))
   ((LevelStart = level))

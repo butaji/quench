@@ -80,85 +80,7 @@
   (ahi x) 0x3ca00000) x) (else (log1p-core (log1p-split x)))))
 
 (define TWO53 9007199254740992.0)
-(define (pow-bp k) (if (%eq k 0) 1.0 1.5))
-(define (pow-dph k) (if (%eq k 0) 0.0 5.84962487220764160156e-01))
-(define (pow-dpl k) (if (%eq k 0) 0.0 1.35003920212974897128e-08))
-(define POW-L (list 5.99999999999994648725e-01 4.28571428578550184252e-01 3.33333329818377432918e-01 2.72728123808534006489e-01
-  2.30660745775561754067e-01 2.06975017800338417784e-01))
-(define POW-P (list 1.66666666666666019037e-01 -2.77777777770155933842e-03 6.61375632143793436117e-05 -1.65339022054652515390e-06
-  4.13813679705723846039e-08))
-(define POW-LG2 6.93147180559945286227e-01) (define POW-LG2H 6.93147182464599609375e-01)
-(define POW-LG2L -1.90465429995776804525e-09) (define POW-OVT 8.0085662595372944372e-17)
-(define POW-CP 9.61796693925975554329e-01) (define POW-CPH 9.61796700954437255859e-01)
-(define POW-CPL -7.02846165095275826516e-09)
-(define POW-IVLN2 1.44269504088896338700e+00) (define POW-IVLN2H 1.44269502162933349609e+00)
-(define POW-IVLN2L 1.92596299112661746887e-08)
-(define (pow-yisint x y) (let* ((iy (ahi y)) (ly (lo32 y)) (k (%sub (%shr iy 20) 1023))) (cond ((%le 0 (%fbits x)) 0) ((%le
-  0x43400000 iy) 2) ((%lt iy 0x3ff00000) 0) ((%lt 20 k) (pow-even-or-odd ly (%sub 52 k) ly)) ((%eq ly 0) (pow-even-or-odd iy (%sub
-  20 k) iy)) (else 0))))
-(define (pow-even-or-odd v s w) (let ((j (%shr v s))) (if (%eq (%shl j s) w) (%sub 2 (%and j 1)) 0)))
-(define (pow-sign x yi) (if (if (neg-bit? x) (%eq yi 1) #f) -1.0 1.0))
-(define (pow-inf-y x y ix) (cond ((%eq ix 0x3ff00000) 1.0) ((%le 0x3ff00000 ix) (if (neg-bit? y) 0.0 y)) (else (if (neg-bit? y)
-  (fneg y) 0.0))))
-(define (pow-axis-val x yneg yi) (let* ((z (let ((a (fabs x))) (if yneg (%fdiv 1.0 a) a)))) (cond ((%le 0 (%fbits x)) z) ((if (%eq
-  (ahi x) 0x3ff00000) (%eq yi 0) #f) (m-nan)) ((%eq yi 1) (fneg z)) (else z))))
-(define (pow-huge x y ix iy sg)
-  (let ((yneg (neg-bit? y))) (if (%lt 0x43f00000 iy) (pow-huge-big ix yneg) (pow-huge-small ix yneg sg))))
-(define (pow-huge-big ix yneg) (cond ((%le ix 0x3fefffff) (if yneg FINF 0.0)) ((%le 0x3ff00000 ix) (if yneg 0.0 FINF)) (else #f)))
-(define (pow-huge-small ix yneg sg) (cond ((%lt ix 0x3fefffff) (%fmul sg (if yneg FINF 0.0))) ((%lt 0x3ff00000 ix) (%fmul sg (if yneg 0.0 FINF))) (else #f)))
-(define (pow-special x y) (cond ((%feq y 0.0) 1.0) ((%feq x 1.0) 1.0) ((or (fnan? x) (fnan? y)) (%fadd x y)) (else (pow-special-rest x y))))
-(define (pow-special-rest x y)
-  (let ((yi (pow-yisint x y)))
-    (cond ((pow-yexact? x y) (pow-yexact x y))
-          ((pow-xexact? x) (pow-axis-val x (neg-bit? y) yi))
-          ((and (neg-bit? x) (%eq yi 0)) (m-nan))
-          ((%lt 0x41e00000 (ahi y)) (pow-huge x y (ahi x) (ahi y) (pow-sign x yi)))
-          (else #f))))
-(define (pow-yexact? x y)
-  (let ((hy (hiw y)) (iy (ahi y)))
-    (and (%eq (lo32 y) 0)
-         (or (%eq iy 0x7ff00000) (%eq iy 0x3ff00000) (%eq hy 0x40000000)
-             (and (%eq hy 0x3fe00000) (%le 0 (%fbits x)))))))
-(define (pow-yexact x y)
-  (let ((hy (hiw y)) (iy (ahi y)))
-    (cond ((%eq iy 0x7ff00000) (pow-inf-y x y (ahi x)))
-          ((%eq iy 0x3ff00000) (if (neg-bit? y) (%fdiv 1.0 x) x))
-          ((%eq hy 0x40000000) (%fmul x x))
-          (else (%fsqrt x)))))
-(define (pow-xexact? x)
-  (let ((ix (ahi x)))
-    (and (%eq (lo32 x) 0) (or (%eq ix 0x7ff00000) (%eq ix 0) (%eq ix 0x3ff00000)))))
-(define (pow-near1 ax)
-(let* ((t (%fsub ax 1.0)) (w (%fmul (%fmul t t) (%fsub 0.5 (%fmul t (%fsub 0.3333333333333333333333 (%fmul t 0.25)))))) (u (%fmul
-  POW-IVLN2H t)) (v (%fsub (%fmul t POW-IVLN2L) (%fmul w POW-IVLN2))) (t1 (zero-lo (%fadd u v)))) (list t1 (%fsub v (%fsub t1
-  u)))))
-(define (pow-normal ax0 ix0) (let* ((sub (%lt ix0 0x00100000)) (ax1 (if sub (%fmul ax0 TWO53) ax0)) (ix1 (if sub (hiw ax1) ix0))
-  (n1 (%add (if sub -53 0) (%sub (%shr ix1 20) 1023))) (j (%and ix1 0xfffff)) (ixn (%or j 0x3ff00000)) (k (if (%lt 0x3988e j) (if
-  (%lt j 0xbb67a) 1 0) 0)) (n (if (%le 0xbb67a j) (%add n1 1) n1)) (ixk (if (%le 0xbb67a j) (%sub ixn 0x100000) ixn)) (ax (set-hi
-  ax1 ixk)) (bp (pow-bp k)) (dh (pow-dph k)) (dl (pow-dpl k)) (u (%fsub ax bp)) (v (%fdiv 1.0 (%fadd ax bp))) (ss
-  (%fmul u v)) (sh (zero-lo ss)) (th (words (%add (%add (%or (%shr ixk 1) 0x20000000) 0x80000) (%shl k 18)) 0)) (tl (%fsub ax
-  (%fsub th bp))) (sl (%fmul v (%fsub (%fsub u (%fmul sh th)) (%fmul sh tl)))) (s2 (%fmul ss ss)) (r (%fadd (%fmul (%fmul s2 s2)
-  (poly s2 POW-L)) (%fmul sl (%fadd sh ss)))) (s2h (%fmul sh sh)) (th2 (zero-lo (%fadd (%fadd 3.0 s2h) r))) (tl2 (%fsub r (%fsub
-  (%fsub th2 3.0) s2h))) (u2 (%fmul sh th2)) (v2 (%fadd (%fmul sl th2) (%fmul tl2 ss))) (ph (zero-lo (%fadd u2 v2))) (pl (%fsub v2
-  (%fsub ph u2))) (zh (%fmul POW-CPH ph)) (zl (%fadd (%fadd (%fmul POW-CPL ph) (%fmul pl POW-CP)) dl)) (t (%i2f n)) (t1 (zero-lo
-  (%fadd (%fadd (%fadd zh zl) dh) t)))) (list t1 (%fsub zl (%fsub (%fsub (%fsub t1 t) dh) zh)))))
-(define (pow-log2 ax ix huge) (if (if huge (%le 0x3fefffff ix) #f) (pow-near1 ax) (pow-normal ax ix)))
-(define (pow-exp2 sg pl ph0 j) (let* ((i (%and j 0x7fffffff)) (k0 (%sub (%shr i 20) 1023)) (big (%lt 0x3fe00000 i)) (n0 (if big
-  (%add j (%shr 0x00100000 (%add k0 1))) 0)) (k (if big (%sub (%shr (%and n0 0x7fffffff) 20) 1023) k0)) (tt (if big (words (%and
-  n0 (%xor (%shr 0xfffff k) -1)) 0) 0.0)) (n (if big (let ((m (%shr (%or (%and n0 0xfffff) 0x100000) (%sub 20 k)))) (if (%lt j 0)
-  (%sub 0 m) m)) 0)) (ph (%fsub ph0 tt)) (t (zero-lo (%fadd pl ph))) (u (%fmul t POW-LG2H)) (v (%fadd (%fmul (%fsub pl (%fsub t ph))
-  POW-LG2) (%fmul t POW-LG2L))) (z (%fadd u v)) (w (%fsub v (%fsub z u))) (tz (%fmul z z)) (t1 (%fsub z (%fmul tz (poly tz
-  POW-P)))) (r (%fsub (%fdiv (%fmul z t1) (%fsub t1 2.0)) (%fadd w (%fmul z w)))) (zz (%fsub 1.0 (%fsub r z))) (jj (%add (%shr
-  (%fbits zz) 32) (%shl n 20)))) (%fmul sg (if (%le (%shr jj 20) 0) (fscale zz n) (set-hi zz jj)))))
-(define (pow-scale sg pl ph) (let* ((z (%fadd pl ph)) (j (%shr (%fbits z) 32)) (i (lo32 z)) (rest (%fsub z ph))) (cond ((%le
-  0x40900000 j) (cond ((not-zero? (%or (%sub j 0x40900000) i)) (%fmul sg FINF)) ((%flt rest (%fadd pl POW-OVT)) (%fmul sg FINF))
-  (else (pow-exp2 sg pl ph j)))) ((%le 0x4090cc00 (%and j 0x7fffffff)) (cond ((not-zero? (%or (%sub (%and j 0xffffffff)
-  0xc090cc00) i)) (%fmul sg 0.0)) ((%flt rest pl) (pow-exp2 sg pl ph j)) (else (%fmul sg 0.0)))) (else (pow-exp2 sg pl ph j)))))
 (define (not-zero? v) (if (%eq v 0) 0 1))
-(define (pow-general x y) (let* ((ax (fabs x)) (huge (%lt 0x41e00000 (ahi y))) (sg (pow-sign x (pow-yisint x y))) (t12 (pow-log2
-  ax (ahi x) huge)) (t1 (at0 t12)) (t2 (at1 t12)) (yh (zero-lo y))) (pow-scale sg (%fadd (%fmul (%fsub y yh) t1) (%fmul y
-  t2)) (%fmul yh t1))))
-(define (m-pow x y) (let ((s (pow-special x y))) (if s s (pow-general x y))))
 
 (define SIN-S1 -1.66666666666666324348e-01) (define SIN-S2 8.33333333332248946124e-03)
 (define SIN-S3 -1.98412698298579493134e-04) (define SIN-S4 2.75573137070700676789e-06)
@@ -431,5 +353,3 @@
   (%cdr mx) ey) (%car my))) (v (fscale (%i2f r) ey))) (if (neg-bit? x) (fneg v) v)))
 (define (m-fmod x y) (cond ((or (fnan? x) (fnan? y)) (%fadd x y)) ((or (finf? x) (%feq y 0.0)) (m-nan)) ((finf? y) x) ((%flt (fabs
   x) (fabs y)) x) (else (fmod-finite x y))))
-(define (m-round-half-even x) (if (fintegral? x) x (let* ((f (ffloor x)) (d (%fsub x f)) (r (cond ((%flt d 0.5) f) ((%flt 0.5 d)
-  (%fadd f 1.0)) ((%eq (%and (f->int f) 1) 0) f) (else (%fadd f 1.0))))) (if (if (%feq r 0.0) (neg-bit? x) #f) FNEG0 r))))

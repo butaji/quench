@@ -34,4 +34,4 @@ let cold = 0;
 for (let k = 0; k < 20; k++) cold += eval(summed)(20000);
 const hot = eval(summed)(20000000);
 if (hot > cold * 25) throw new Error("the loop was not compiled: " + hot + " ms for fifty times the work of " + cold + " ms");
-print("js loops hand over ok");
+console.log("js loops hand over ok");

@@ -1,2 +1,2 @@
-(define (host-of i types) (-> (Import (seq FnType)) Run)
-  (fn (env) (begin (env-put env 0 (len (params-of (type-of types (env-get env 0))))) NORMAL)))
+(define (try-body ss h outs end) (-> ((seq WStmt) Make (seq Act) Act) Act)
+  (fn (env) (begin (env-put (home-in env) 0 (len (drop ss (int-or-0 (get-slot env 0))))) (end env))))

@@ -70,7 +70,7 @@
 (define (date-frac-go s p k acc)
   (let ((d (date-digit-val (tcode s p))))
     (if (%lt d 0)
-        (%cons p (%mul acc (big-ipow10 (%sub DT-MS-DIGITS (min-int k DT-MS-DIGITS)))))
+        (%cons p (%mul acc (pow10 (%sub DT-MS-DIGITS (min-int k DT-MS-DIGITS)))))
         (date-frac-go s (%add p 1) (%add k 1) (if (%lt k DT-MS-DIGITS) (%add (%mul acc 10) d) acc)))))
 (define (date-frac s p) (date-frac-go s p 0 0))
 

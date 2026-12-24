@@ -184,11 +184,13 @@ fn run_op(i: usize, m: &Mem, v: &[W]) -> Result<W, Fault> {
     direct!("%car" "%cdr" "%cons" "%eq?" "%null?" "%lt" "%add" "%sub" "%eq" "%load" "%store" "%kind" "%ptr?")
 }
 
-/// Runs an op on operands that the frame or the stack holds, so that a collection in between keeps them.
+/// Runs operation I on the N operands that ARG reads. It reads them again after a refill, which moves them.
 #[inline(always)]
-fn op(p: &Prog, m: &Mem, i: usize, v: &[W]) -> Result<W, Ends> {
+fn op(p: &Prog, m: &Mem, i: usize, n: usize, arg: impl Fn(&mut [W])) -> Result<W, Ends> {
     loop {
-        let r = run_op(i, m, v);
+        let mut v = [W::NIL; 3];
+        arg(&mut v[..n]);
+        let r = run_op(i, m, &v[..n]);
         if FAILED.get() { FAILED.set(false); return Err(Box::new(ERR.with(|e| e.borrow_mut().take()).unwrap_or_default())) }
         match r { Ok(w) => return Ok(w), Err(Fault::Error(e)) => return Err(Box::new(e)), Err(Fault::Refill(b)) => refill(p, m, b)? }
     }
@@ -236,12 +238,14 @@ fn eval(p: &Prog, m: &Mem, mut n: &N, fb: *mut W, tail: bool) -> Result<W, Ends>
                 n = body;
             }
             N::Op(i, at, args) => {
-                let (mut top, mut v) = (unsafe { fb.add(*at) }, [W::NIL; 3]);
-                for (v, a) in v.iter_mut().zip(args) {
-                    *v = if let Some(w) = leaf(a, fb) { w } else { let w = eval(p, m, a, fb, false)?; unsafe { *top = w; top = top.add(1) } w }
-                }
+                let base = unsafe { fb.add(*at) };
+                let mut top = base;
+                for a in args { if leaf(a, fb).is_none() { let w = eval(p, m, a, fb, false)?; unsafe { *top = w; top = top.add(1) } } }
                 set_top(m, top);
-                return op(p, m, *i, &v[..args.len()]);
+                return op(p, m, *i, args.len(), |v| {
+                    let mut at = base;
+                    for (v, a) in v.iter_mut().zip(args) { *v = leaf(a, fb).unwrap_or_else(|| unsafe { let w = *at; at = at.add(1); w }) }
+                });
             }
             N::App(at, ts) => {
                 let base = unsafe { fb.add(*at) };

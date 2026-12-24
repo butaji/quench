@@ -15,12 +15,15 @@
       F)))
 
 (define (function-proto-rows)
-  (list (br2 "call" 1 this-any arg-any (fn (t this-arg xs) (js-call t this-arg xs)))
+  (list (Builtin "call" 1 (fn (this n a b c nt) (call-on (flat this) (flat a) n b c)))
         (bi2 "apply" 2 this-any arg-any arg-any (fn (t this-arg arr) (js-call t this-arg (array-like-list arr))))
         (br2 "bind" 1 this-any arg-any (fn (t this-arg xs) (if (obj? t) (bind-fn t this-arg xs) (throw-type (quote not-callable)))))
         (bi0 "toString" 0 this-any (fn (t) (if (callable? t) (fn-source t) (throw-type (quote not-callable)))))))
 
-(define (fn-source f) (let ((e (find f SRC-KEY))) (if (%null? e) (native-source f) (%load e 1))))
+(define (call-on f to n b c) (-> (JSValue JSValue (or int (seq JSValue)) JSValue JSValue) JSValue)
+  (if (pair? n) (let ((more (%cdr n))) (call-direct f to (if (%null? more) 3 more) b c (%car n)))
+      (case n ((0 1) (call-direct f to 0 (quote ()) (quote ()) (quote ()))) ((2) (call-direct f to 1 b (quote ()) (quote ()))) (else (call-direct f to 2 b c (quote ()))))))
+(define (fn-source f) (let ((e (find f SRC-KEY))) (if (%null? e) (native-source f) (extent-text (%load e 1)))))
 (define (native-source f)
   (let ((n (js-get f (quote name))))
     (%symcat (%symcat "function " (if (str? n) (if (native-name-ok? (flat n)) (flat n) EMPTY) EMPTY)) "() { [native code] }")))

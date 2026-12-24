@@ -10,9 +10,10 @@ autobins = false
 # The one workspace: this package (no member crates).
 [workspace]
 
-# `run-only` leaves the printer out: the runtime that `quench aot` puts under a program.
+# Without the printer, and so without Cranelift, only the runtime that `quench aot` puts under a program is built.
 [features]
-run-only = []
+default = ["printer"]
+printer = ["dep:cranelift-codegen", "dep:cranelift-native"]
 
 [lib]
 name = "ql"
@@ -20,8 +21,8 @@ path = "src/lib.rs"
 
 [dependencies]
 # The one printer (src/clif): machine forms to machine code.
-cranelift-codegen = { version = "0.137", default-features = false, features = ["std", "host-arch"] }
-cranelift-native = "0.137"
+cranelift-codegen = { version = "0.137", optional = true, default-features = false, features = ["std", "host-arch"] }
+cranelift-native = { version = "0.137", optional = true }
 libc = "0.2"
 
 [[bin]]
