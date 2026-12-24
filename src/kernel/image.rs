@@ -47,15 +47,16 @@ impl Span {
 
 /// The first program EXE holds that is for every file (named *, or ** when it takes its arguments as they are) or for files that end with EXT.
 /// Pick the expected projection from the archive entry, independently of the linked image header.
-pub fn program(exe: &str, ext: &str) -> Result<Option<Span>, String> {
-    Ok(entry(Span::whole(exe)?, |w| w.starts_with(b"*") || !w.is_empty() && w == ext.as_bytes())?.map(|(mut span, standalone)| {
-        if standalone { span.following = Projection::Program }
-        span
+/// With it, whether the entry is **.
+pub fn program(exe: &str, ext: &str) -> Result<Option<(Span, bool)>, String> {
+    Ok(entry(Span::whole(exe)?, |w| w.starts_with(b"*") || !w.is_empty() && w == ext.as_bytes())?.map(|(mut span, stars)| {
+        if stars == 1 { span.following = Projection::Program }
+        (span, stars == 2)
     }))
 }
 
-/// The first entry of the archive at the end of WHOLE with a name IS takes, and whether that name is *.
-pub fn entry(mut whole: Span, is: impl Fn(&[u8]) -> bool) -> Result<Option<(Span, bool)>, String> {
+/// The first entry of the archive at the end of WHOLE with a name IS takes, and how many stars that name is.
+pub fn entry(mut whole: Span, is: impl Fn(&[u8]) -> bool) -> Result<Option<(Span, usize)>, String> {
     let before = |end: usize, n: usize| (whole.len as usize).checked_sub(end + n).and_then(|at| whole.read(at, n).ok());
     let Some(tail) = before(0, TAIL).filter(|t| t.ends_with(&MAGIC)) else { return Ok(None) };
     let index = tail.first_chunk().and_then(|&n| before(TAIL, usize::from_le_bytes(n))).ok_or("image: invalid archive length")?;
@@ -64,7 +65,7 @@ pub fn entry(mut whole: Span, is: impl Fn(&[u8]) -> bool) -> Result<Option<(Span
         let Some(name) = parts.next().and_then(|names| names.split(|&c| c == b' ').find(|&w| is(w))) else { continue };
         let mut number = |what: &str| parts.next().and_then(|n| std::str::from_utf8(n).ok()?.parse().ok()).ok_or_else(|| format!("image: a bad {what}"));
         (whole.at, whole.len) = (whole.at + number("place")?, number("length")?);
-        return Ok(Some((whole, name == b"*")));
+        return Ok(Some((whole, if name.starts_with(b"*") { name.len() } else { 0 })));
     }
     Ok(None)
 }

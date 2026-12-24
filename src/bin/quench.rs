@@ -24,7 +24,7 @@ fn end(said: Result<String, String>) -> Result<String, String> {
 fn node(exe: &str, args: Vec<String>) -> Result<String, String> {
     #[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
     if let Some((span, _)) = image::entry(image::Span::whole(exe)?, |w| w == b"node-seed")? { return Err(seed::enter(span)) }
-    run_alone(image::program(exe, ASKS_NODE)?.ok_or("this quench has no Node")?, args, |w| end(outcome(w)))
+    run_alone(image::program(exe, ASKS_NODE)?.ok_or("this quench has no Node")?.0, args, |w| end(outcome(w)))
 }
 
 fn run(args: Vec<String>) -> Result<String, String> {
@@ -35,7 +35,7 @@ fn run(args: Vec<String>) -> Result<String, String> {
     let ext = if cfg!(node_seed) { ASKS_NODE } else { file.map_or("", |f| f.rsplit_once('.').map_or(f, |(_, e)| e)) };
     match (image::program(&exe, ext)?, file) {
         // `quench aot` packs one program behind its runtime: the empty name asks that runtime for it.
-        (Some(span), _) if span.following == image::Projection::Program => run_alone(span, [&args[..1], &[String::new()], &args[1..]].concat(), |w| end(outcome(w))),
+        (Some((span, _)), _) if span.following == image::Projection::Program => run_alone(span, [&args[..1], &[String::new()], &args[1..]].concat(), |w| end(outcome(w))),
         (_, Some(file)) if ext == "img" => run_alone(image::Span::whole(file)?, args[1..].to_vec(), |w| end(outcome(w))),
         // `quench aot` asks a runtime for its image with less in it: .aot-keep OUT RUNTIME NAMES...
         #[cfg(feature = "printer")]
@@ -45,11 +45,11 @@ fn run(args: Vec<String>) -> Result<String, String> {
             std::fs::write(out, again(span, [&args[..2], names].concat())?).map(|()| String::new()).map_err(|e| format!("{out}: {e}"))
         }
         // A tool that `quench aot` calls by its name in this file gets the arguments of an image: itself first.
+        (Some((span, _)), _) if ext.starts_with("aot-") => run_alone(span, args[1..].to_vec(), |w| end(outcome(w))),
+        // What only the entry for every file takes is Node's. The small runtime hands a program that needs more of Node over before it runs anything of it.
         #[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
-        (Some(_), _) if !ext.starts_with("aot-") && image::entry(image::Span::whole(&exe)?, |w| w == ext.as_bytes())?.is_none() => node(&exe, args),
-        (Some(span), _) if ext.starts_with("aot-") => run_alone(span, args[1..].to_vec(), |w| end(outcome(w))),
-        // The small runtime hands a program that needs more of Node over before it runs anything of it.
-        (Some(span), _) => match run_alone(span, args.clone(), |w| end(outcome(w)))? {
+        (Some((_, true)), _) => node(&exe, args),
+        (Some((span, _)), _) => match run_alone(span, args.clone(), |w| end(outcome(w)))? {
             said if said == ASKS_NODE => node(&exe, args),
             said => Ok(said),
         },
