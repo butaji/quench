@@ -108,7 +108,7 @@
     (let ((got (cell (%cons THROWN (quote unfinished)))))
       (begin (%seg-bind (RunRec r p w program engine) (fn (u) (begin (%store got 0 (js-run-in w body)) (RawEnded (quote ())))))
              (%load got 0))))))
-(define (js-overflow!) (-> () int) (begin (on-overflow (fn (u) (throw-range "Maximum call stack size exceeded"))) 0))
+(define (js-overflow!) (-> () int) (begin (on-overflow (fn (u) (rethrow (%cons (GuestTrap STACK-FULL) (quote ()))))) 0))
 (define (js-run-in w body) (-> (World (-> () (or JSObject nil))) Said)
   (attempt (fn () (begin (heap-pace! 1) (js-overflow!)
                          (let ((p (body))) (begin (run-jobs w) (settled-check p)))))
