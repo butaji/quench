@@ -48,15 +48,16 @@ export default {
     };
     const startLine = (s, L) => {
       if (s.type === REQ) {
-        const a = L.indexOf(32), b = a < 0 ? -1 : L.indexOf(32, a + 1);
-        s.method = a > 0 ? N.dec(L, 0, a) : ''; s.mi = allMethods.indexOf(s.method);
+        const m = L.indexOf(32); let a = m;
+        while (a >= 0 && L[a + 1] === 32) a++; // llhttp accepts several spaces here too
+        const b = a < 0 ? -1 : L.indexOf(32, a + 1);
+        s.method = m > 0 ? N.dec(L, 0, m) : ''; s.mi = allMethods.indexOf(s.method);
         if (s.mi < 0) bad('HPE_INVALID_METHOD', 'Invalid method encountered');
         if (b < 0) bad('HPE_INVALID_CONSTANT', 'Expected HTTP/');
-        if (b === a + 1) bad('HPE_INVALID_URL', 'Invalid char in url path');
         for (let k = a + 1; k < b; k++) if (L[k] < 33 || L[k] === 127) bad('HPE_INVALID_URL', 'Invalid char in url path');
         s.url = s.urlP = lat(L, a + 1, b);
         let k = b + 1;
-        while (L[k] === 32) k++; // llhttp accepts several spaces here
+        while (L[k] === 32) k++;
         version(s, N.dec(L, k)); if (s.method === 'PRI') bad('HPE_PAUSED_H2_UPGRADE', 'Pause on PRI/Upgrade');
       } else { // HTTP/x.y SP 3-digit code [SP reason]
         const a = L.indexOf(32);

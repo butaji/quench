@@ -30,7 +30,7 @@ const got = ['é'.normalize('NFD').length, 'straße'.toUpperCase(), /\p{Script=G
 const want = '2|STRASSE|true|true|1.234,5|12/31/1969, 7:00:00 PM|1/1/2513 BE|abc|97,97,97,1,2,3,97|{"a\\nbé":"x\\ty","empty":"","é":"😀!"}';
 console.log(got === want ? 'own data ok' : got);
 J
-timeout 20 "$Q/node-dev" main.mjs && "$Q/quench-dev" data.js && "$Q/node-dev" data.js
+timeout 20 "$Q/quench-dev" main.mjs && "$Q/quench-dev" data.js && "$Q/quench-dev" --no-jit data.js
 # A forked process gets messages and an open socket; a native addon calls JS back, throws, and works on a thread.
 cat > fork.js <<'J'
 const net = require('net'), cp = require('child_process');
@@ -38,7 +38,7 @@ if (process.argv[2]) process.on('message', (m, socket) => { socket.end(m.text); 
 else net.createServer({ pauseOnConnect: true }, function (s) { this.close(); const c = cp.fork(__filename, ['child']); c.send({ text: 'passed' }, s); c.on('exit', (code) => { if (code) throw new Error('fork ' + code); }); })
   .listen(0, function () { let got = ''; net.connect(this.address().port).on('data', (d) => got += d).on('end', () => { if (got !== 'passed') throw new Error('fork got ' + got); console.log('fork ok'); }); });
 J
-"$Q/node-dev" fork.js
+"$Q/quench-dev" fork.js
 cat > addon.c <<'C'
 #include <stddef.h>
 typedef void *P; typedef struct { P env, done, work; int in, out; } Job; static Job job;
@@ -55,4 +55,4 @@ cat > addon.js <<'J'
 const a = require('./addon.node'), why = (f) => { try { return f(); } catch (e) { return e.code ?? e.message; } };
 a.later(12).then((n) => { const got = [a.twice((x) => x * 2), why(a.fail), why(() => a.twice(() => { throw new Error('from JS'); })), n].join(); if (got !== '6,E_ADDON,from JS,144') throw new Error('addon ' + got); console.log('addon ok'); });
 J
-"$Q/node-dev" addon.js
+"$Q/quench-dev" addon.js
