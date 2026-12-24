@@ -1,7 +1,7 @@
 (define TAB-MIN 8)
 (define (fail msg) (shift abort (list (quote clif-error) msg)))
 (define (pow2-ge n k) (if (%lt k n) (pow2-ge n (%mul k 2)) k))
-(define (tab-new n) (%alloc (pow2-ge (%mul 2 n) TAB-MIN)))
+(define (tab-new n) (fill-block (pow2-ge (%mul 2 n) TAB-MIN) 0))
 (define (tab-bucket t x) (let ((es (%load t (hash-slot t x)))) (if (%eq? (%kind es) (quote list)) es (quote ()))))
 (define (tab-get t x) (assoc-name x (tab-bucket t x)))
 (define (tab-at t x) (at-key x (tab-bucket t x)))

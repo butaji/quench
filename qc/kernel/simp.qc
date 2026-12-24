@@ -1,7 +1,7 @@
 (define (bind-actuals ps as body)
   (if (if (%null? ps) 1 (%null? as)) body
       `(let ((,(%car ps) ,(%car as))) ,(bind-actuals (%cdr ps) (%cdr as) body))))
-(define (inlinable v lam once) (list v lam once (if (if once #t (not (small-fn? lam))) 0 (operand-counts (caddr lam)))))
+(define (inlinable v lam once) (list v lam once (if (if once #t (not (small-body? (caddr lam)))) 0 (operand-counts (caddr lam)))))
 (define (operand-counts b)
   (cond ((atom? b) (counts-of (keep sym? (list b)))) ((%eq? (%car b) (quote quote)) (counts-of (quote ())))
         ((case (%car b) ((fn let if) #t) (else #f)) 0) ((all-atoms? (told-args b)) (counts-of (keep sym? (%cdr b)))) (else 0)))
