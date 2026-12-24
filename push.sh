@@ -354,6 +354,13 @@ check_pushed() {
   [ "$ok" = 1 ] || { echo "push: PUSHED, but the check fails on it: repair $B now"; exit 1; }
   [ "$(git rev-parse HEAD)" = "$pushed" ] || git push -q origin "HEAD:$B" 2>/dev/null || { git reset -q --hard "$pushed"; echo "push: the tip moved; the next check lowers the limits"; }
 }
+# The compiler laws of the check compare the compilers before their clean-up. Here the generator runs in full on each of them, clean-up
+# included, after every push and outside the queue; runs whose program and input are the same as before are not repeated.
+CLEANED=0
+cleaned_runs() {
+  echo "push: the generated compilers with their clean-up"
+  "${CHECK[0]}" check cleaned-laws || { CLEANED=1; echo "push: PUSHED, but cleaned-laws fails on it: repair $B now"; }
+}
 first_ticket() {
   local now; now=$(date +%s)
   for t in $(ls "$QUEUE" | sort); do
@@ -407,6 +414,6 @@ trap free_lock EXIT
 # the queue costs a build and qx show zero, never the turn.
 while :; do
   catch_up
-  git push -q origin "HEAD:$B" 2>/dev/null && { rm -f "$GREEN"; echo "push: done $(git rev-parse --short HEAD)"; free_lock; check_pushed; exit 0; }
+  git push -q origin "HEAD:$B" 2>/dev/null && { rm -f "$GREEN"; echo "push: done $(git rev-parse --short HEAD)"; free_lock; cleaned_runs; check_pushed; exit $CLEANED; }
   alive_until 300
 done
