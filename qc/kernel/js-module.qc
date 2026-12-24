@@ -1,6 +1,6 @@
 (define (host-ask name args) (-> (sym (seq JSValue)) JSValue) (let ((h (%load (cur-world) (W-HOST)))) (js-call (js-get (to-object h) name) h args)))
 (define (hosted?) (-> () Truth) (not (%null? (%load (cur-world) (W-HOST)))))
-(define (join-path base spec) (-> (sym sym) sym) (if (hosted?) (to-string (host-ask (quote resolve) (list base spec))) (path-joined base spec)))
+(define (join-path base spec) (-> (sym sym) sym) (if (hosted?) (to-string (host-ask (quote resolve) (list base spec))) (path-joined base (spec-found (fn (f) (%sys-read f)) base spec))))
 (define (mod-block w path ns deps) (-> (World sym JSObject (seq sym)) ModRec)
   (ModRec path (quote new) ns deps (fn () (quote ())) (JSUndef (quote ())) EMPTY-ENV (quote ()) (quote ())
           (quote ()) (quote ()) (quote ()) #f (quote ()) (fn () (quote ())) (quote ()) (quote ()) w (quote ()) 0))

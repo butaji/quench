@@ -95,4 +95,12 @@
         ((if (tk? t (quote @)) 1 (tk? t (quote class))) (let ((r (class-expr cx t 2))) (%cons (ClassDecl (%car r)) (%cdr r))))
         ((if (ts-stmt? t) (if (tk? t (quote enum)) 0 (ts? t)) 0) (ts-stmt cx t 1))
         (else (let* ((r (assign-expr cx t)) (z (semi (%cdr r)))) (%cons (ExprStmt (%car r) (tstart t)) z)))))
-
+(define (specs-found read path body) (-> ((-> (sym) (or nil sym)) sym (seq Stmt)) (seq Stmt)) (map (fn (s) (stmt-found read path s)) body))
+(define (stmt-found read path s) (-> ((-> (sym) (or nil sym)) sym Stmt) Stmt)
+  (let ((to (fn (from) (str-of (spec-found read path (word-text from))))))
+    (match s
+      ((At p x) (At p (stmt-found read path x)))
+      ((Import from specs defer type source) (Import (to from) specs defer type source))
+      ((ExportAll from name) (ExportAll (to from) name))
+      ((ExportFrom from specs) (ExportFrom (to from) specs))
+      (else s))))
