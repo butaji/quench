@@ -71,8 +71,6 @@
   (match written ((Written _ _ _ home _ _ sc _ _) (if (ctor-home? home) (ref-reader (resolve-bind (quote %ctor) sc)) (quote ())))))
 (define (unfolds? kind home sc) (-> (sym sym Scope) Truth)
   (if (if (%eq? home (quote %home-dctor)) #t (wrapped? kind sc)) #f (case kind ((normal arrow method) #t) (else #f))))
-(define (noted-in sites make) (-> (Sites (-> () Shell)) Shell) (changes learning)
-  (let* ((was (sites-now)) (_ (sites-into sites)) (made (make))) (begin (sites-into was) made)))
 (define (written-tree written) (-> (Written) (or Tree nil))
   (match written ((Written text sites _ home _ goal _ _ _) (numbered (own-node (extent-text text) goal (fn-ways home)) (%load sites 0)))))
 (data (FirstRun state) (FirstRun (run (or nil JSFn))))
@@ -196,8 +194,7 @@
       (match (%car sc) ((Marked w) (case w ((%alone) n) ((%trying) 0) (else (own-levels (%cdr sc) n)))) (else (own-levels (%cdr sc) (%add n (level-size (%car sc))))))))
 (define (learning) (-> () Learning) (world-learned (cur-world)))
 (define (held-code v) (-> (Value) (or nil JSObject)) (if (js-fn? v) v (quote ())))
-(define (hot-of? f h) (-> (Value Hot) bool) (let ((g (%load (%load h 1) 1))) (if (%null? g) #f (if (%eq? f g) #t #f))))
-(define (hot-env h) (-> (Hot) (or nil Frame)) (let ((key (%load h 1))) (if (%null? (%load key 1)) (quote ()) (%load key 2))))
+(define (hot-of? f h) (-> (Value Hot) bool) (let ((g (%load h 1))) (if (%null? g) #f (if (%eq? f g) #t #f))))
 (define (body-cost look written) (-> (Look Written) int) (let ((n (%shr (extent-size (written-text written)) 2))) (if (%lt n INLINE-ROOM) n INLINE-ROOM)))
 (define (callee-from look written who at) (-> (Look Written Held int) any)
   (match look
