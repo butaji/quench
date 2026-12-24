@@ -9,7 +9,7 @@
 (define (re-open id) (%mul 3 id))
 (define (re-from id) (%add 1 (%mul 3 id)))
 (define (re-to id) (%add 2 (%mul 3 id)))
-(define (re-get g at) (-> (ReWords int) int) (%load g at))
+(define (re-get g at) (-> (ReWords int) int) (match g ((ReWordsAre b) (%load b at))))
 (define (re-put g at v) (-> (ReWords int int) int) (changes g) (begin (%store g at v) v))
 (define (re-forget seen) (-> (ReSeen) int) (changes seen) (begin (%store seen 0 (tbl-new 0)) 0))
 (define (re-tied knot) (-> (ReKnot) ReCode) (match knot ((ReKnot code) code)))
