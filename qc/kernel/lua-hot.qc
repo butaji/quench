@@ -59,6 +59,7 @@
 (define (placeless t)
   (if (if (pair? t) (%eq? (%car t) (quote func)) #f) (list (quote func) (kid t 1) (kid t 2) (kid t 3) (kid t 4) (kid t 5) (kid t 6) (nameless (kid t 7))) t))
 (define (nameless text) (if (pair? text) (%cons "" (%cdr text)) text))
+(define (fixed-callee look f) (-> (Look Value) any) (quote ()))
 (define (callee-from look body fa at)
   (match look
     ((Look heat tree source left path)
@@ -262,12 +263,8 @@
 (define (from-same? t c) (-> (LuaTable Cache) truth)
   (let ((sh (%load c 0))) (if (%null? sh) #f (same? (shape-from (%load t T-SHAPE)) (shape-from sh)))))
 (define (table-kept? t) (-> (LuaTable) bool) (changes t)
-  (let* ((sh (%load t T-SHAPE)) (root (shape-root sh)))
-    (cond ((if (%lt (%load sh 0) 0) #t (same? t (globals))) #f)
-          ((not (%null? (%load root SH-FROM))) #t)
-          ((not (%null? (%load root SH-LOOSE))) #f)
-          (else (let* ((b (%load t T-SLOTS)) (new (shape-flagged (shape-line sh (quote ())) (fn (i) (let ((v (%load b i))) (if (block? v) #t (fn? v)))) (shape-start sh))))
-                  (if (%null? new) #f (begin (%store (shape-root new) SH-FROM sh) (%store t T-SHAPE new) #t)))))))
+  (if (if (%lt (%load (%load t T-SHAPE) 0) 0) #t (same? t (globals))) #f
+      (let ((new (shape-keeping (%load t T-SHAPE) (%load t T-SLOTS) (fn (v) (if (block? v) #t (fn? v)))))) (if (%null? new) #f (begin (%store t T-SHAPE new) #t)))))
 (define (kept-in? t i) (-> (LuaTable int) truth) (if (%lt i 0) #t (slot-kept? (%load t T-SHAPE) i)))
 (define (record? t) (if (%eq? (%car t) (quote table)) (if (%null? (tl (kid t 1))) (%le (len (tl (kid t 2))) SHAPE-MAX) #f) #f))
 (define (record-fields t) (tl (kid t 2)))
