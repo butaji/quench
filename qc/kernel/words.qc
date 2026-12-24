@@ -46,7 +46,7 @@
 (define (fail msg) (shift abort (list (quote mix-error) msg)))
 (define (item-or xs i none) (if (pair? xs) (if (%eq i 0) (%car xs) (item-or (%cdr xs) (%sub i 1) none)) none))
 (define (pow2-above n k) (if (%lt n k) k (pow2-above n (%mul k 2))))
-(define (hm-new n) (%alloc (pow2-above (%sub n 1) 1)))
+(define (hm-new n) (fill-block (pow2-above (%sub n 1) 1) 0))
 (define (hm-bucket m b) (let ((es (%load m b))) (if (%eq? (%kind es) (quote list)) es (quote ()))))
 (define (hm-get m x) (assoc-name x (hm-bucket m (hash-slot m x))))
 (define (hm-or m x none) (found-or (hm-get m x) none))
