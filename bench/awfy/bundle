@@ -1,5 +1,6 @@
 #!/bin/sh
-# Write target/awfy: each program of programs.txt (name, title, inner iterations, modules) as one Lua file, and what it prints.
+# Write target/awfy: each program of programs.txt (name, title, inner iterations, modules) as one Lua file, and what it prints,
+# and the same program as one JS file with the modules it requires.
 # The modules are are-we-fast-yet's own, at the commit scale.patch was made for, whatever the submodule is at.
 set -eu
 cd "$(dirname "$0")/../.."
@@ -10,7 +11,7 @@ new=$(mktemp -d target/awfy.XXXXXXXX)
 trap 'rm -r "$new"' EXIT
 [ -e $up/.git ] || git submodule update -q --init $up
 git -C $up cat-file -e "$at" 2>/dev/null || git -C $up fetch -q origin "$at"
-git -C $up archive "$at" benchmarks/Lua | tar x -C "$new"
+git -C $up archive "$at" benchmarks/Lua benchmarks/JavaScript | tar x -C "$new"
 # A single comparison needs only its own modules and their patches.
 programs=bench/awfy/programs.txt
 if [ "$#" -eq 1 ]; then
@@ -50,5 +51,26 @@ awk -v dir="$new" -v rev="$(printf '%.12s' "$at")" '
     print "local iterations = tonumber(arg and arg[1]) or 1\nlocal inner = tonumber(arg and arg[2]) or " $3 "\nlocal scale = tonumber(arg and arg[3]) or 1\nlocal bench = require(\047" $1 "\047)\nbench.scale = scale\nfor _ = 1, iterations do\n  if not bench:inner_benchmark_loop(inner) then error(\047" $2 ": incorrect result\047) end\nend\nprint(\047" $2 " ok \047 .. iterations)" > out
     print $2 " ok 1" > (dir "/" $1 ".expected")
   }' "$programs"
-mv -f "$new"/*.lua "$new"/*.expected target/awfy/
+awk -v dir="$new" '
+  function module(name,   from, l) {
+    if (name in seen) return
+    seen[name]
+    from = dir "/benchmarks/JavaScript/" name ".js"
+    print "__modules[\047./" name "\047] = function (exports) {" > out
+    while ((getline l < from) > 0) {
+      if (l !~ /^\/\//) print l > out
+      if (match(l, /require\(\047\.\/[a-z]+\047\)/)) need[++last] = substr(l, RSTART + 11, RLENGTH - 13)
+    }
+    close(from)
+    print "};" > out
+  }
+  {
+    out = dir "/" $1 ".js"
+    split("", seen); last = 1; need[1] = $1
+    print "const __modules = {}, __loaded = {};\nfunction require(name) {\n  let value = __loaded[name];\n  if (value === undefined) { value = {}; __loaded[name] = value; __modules[name](value); }\n  return value;\n}" > out
+    for (i = 1; i <= last; i++) module(need[i])
+    print "if (!require(\047./" $1 "\047).newInstance().innerBenchmarkLoop(" $3 ")) throw new Error(\047" $2 ": incorrect result\047);\nconsole.log(\047" $2 " ok 1\047);" > out
+    close(out)
+  }' "$programs"
+mv -f "$new"/*.lua "$new"/*.js "$new"/*.expected target/awfy/
 cp bench/awfy/cd.args target/awfy/
