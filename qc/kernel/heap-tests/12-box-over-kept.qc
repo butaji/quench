@@ -1,9 +1,8 @@
 (define (built n acc) (-> (int (seq int)) (seq int)) (if (%lt n 1) acc (built (%sub n 1) (%cons n acc))))
 (define (added xs ys acc) (-> ((seq int) (seq int) int) int) (if (%null? xs) (if (%null? ys) acc (added ys xs acc)) (added (%cdr xs) ys (%add acc (%car xs)))))
-(define (first-of xs) (-> ((seq int)) int) (if (%null? xs) 0 (%car xs)))
 (define (step xs ys big n) (-> ((seq (seq int)) (seq int) int int) int)
   (let ((first (built 1 (quote ()))))
-    (if (%eq (first-of first) n) 1
+    (if (if (%null? first) #f (%eq (%car first) n)) 1
         (let ((head (if (%null? xs) ys (%car xs))))
           (if (%null? head) (let ((b (built 2 (quote ())))) (added b ys 1))
               (let* ((w (if (%lt n 5) (%add big n) (%sub (%add big n) 9))) (b (built 1 first)))
