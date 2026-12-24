@@ -100,6 +100,7 @@ Medians of 15 runs on 4 shared cores: `python3 bench/ts_gain.py --runs 15`. siev
 git clone https://github.com/butaji/quench
 cd quench
 cargo build --release --bin qx --bin quench   # the Rust seed, once
+cargo build --profile aot --features run-only --target x86_64-unknown-linux-musl --bin quench   # optional, x86-64 Linux: the 0.7 MB runtime of aot programs
 git submodule update --init tests/node        # Node's sources, for its lib/ and headers
 target/release/qx build                       # writes target/quench
 target/quench app.lua
@@ -108,7 +109,7 @@ target/quench app.wasm sum 1 2               # an exported function and its argu
 ln -s quench target/node && target/node app.js   # the Node API and npm packages
 target/quench aot app.lua app                 # one standalone binary; needs only quench, not this repository
 target/quench aot app.ts app                  # .js, .mjs, .ts, .mts; the modules it imports are linked into the one program
-target/quench aot app.js app                  # the specializer on the closed program, then the same Cranelift printer
+target/quench aot app.js app                  # the specializer on the closed program, then the same Cranelift printer; a program that asks for more of Node than fs, http and env gets the whole Node API
 target/quench --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```
 
