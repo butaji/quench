@@ -21,7 +21,7 @@
 (define (units-in t) (if (units-let? t) (app (let-rows (cadr t)) (units-in (caddr t))) (quote ())))
 (define (under-units t) (if (units-let? t) (under-units (caddr t)) t))
 (define (living t)
-  (if (units-let? t) (let ((live (name-set (map (fn (d) (%car d)) (by-reach (let-rows (cadr t)) (caddr t)))))) (let-over (keep (fn (b) (pair? (hm-get live (%car b)))) (cadr t)) (caddr t))) t))
+  (if (units-let? t) (let* ((body (living (caddr t))) (live (name-set (map (fn (d) (%car d)) (by-reach (let-rows (cadr t)) body))))) (let-over (keep (fn (b) (pair? (hm-get live (%car b)))) (cadr t)) body)) t))
 (define (opened-whole st t)
   (if (units-let? t)
       (let* ((ds (units-in t)) (o (whole-term (inline-all st ds (under-units t))))) (if (same-code? st o t) t (clean st (once-named st (watched st t o)) 8)))
