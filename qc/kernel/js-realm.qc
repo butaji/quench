@@ -34,7 +34,7 @@
 (define (realm-array-values! r vals) (-> (Realm JSObject) int) (changes r) (begin (%store r (R-ARRVALS) vals) 0))
 (define (object-from proto) (-> ((or JSObject Sentinel nil)) (new (class object))) (mkobj proto (quote object) (quote ())))
 (define (object-proto) (-> () JSObject) (let ((o (object-from NULL))) (begin (%store o 6 9) o)))
-(define (array-proto o) (-> (JSObject) JSObject) (mkobj o (quote array) (fill-with (%alloc 4) 0 HOLE)))
+(define (array-proto o) (-> (JSObject) JSObject) (mkobj o (quote array) (fill-block 4 HOLE)))
 (define (result-object o) (-> (JSObject) JSObject)
   (let ((r (object-from o))) (begin (add-data r (quote value) (quote ()) 7) (add-data r (quote done) #t 7) r)))
 (define (realm-new agent lex) (-> ((or Cell nil) (or LexTable nil)) Realm)
