@@ -34,7 +34,6 @@
   ((Dots = dots))
   ((AllCells = cells) (on bool))
   ((InLoop = inloop))
-  ((Once = once))
   ((Labels = labels) (rest of (seq (pair sym int))))
   ((Collected = collected) (name sym) (at int)))
 (data (Scope list) ((Scope = scope) (entries (seq Entry)) (root ChunkRoot)))
@@ -66,7 +65,8 @@
 (define (new-level sc) (-> (Scope) Scope) (push (LevelStart) sc))
 (define (in-loop sc) (-> (Scope) Scope) (push (InLoop) sc))
 (define (runs-once? es) (-> ((seq Entry)) truth)
-  (if (%null? es) #f (match (%car es) ((Once) #t) ((InLoop) #f) ((Border) #f) (else (runs-once? (%cdr es))))))
+  (if (%null? es) #t (match (%car es) ((InLoop) #f) ((Border) (chunk-top? (%cdr es))) (else (runs-once? (%cdr es))))))
+(define (chunk-top? es) (-> ((seq Entry)) truth) (if (%null? es) #t (match (%car es) ((Bound n _) (%eq? n ENV-NAME)) (else #f))))
 (define (next-slot es) (-> ((seq Entry)) int)
   (if (%null? es) 0
       (match (%car es)
