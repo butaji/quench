@@ -5,7 +5,7 @@
   (let* ((ms (Marks 1)) (all (with-sites ms whole)) (names (Marks 0))) (ways-in (origins-of all (marks-next ms)) (marks-next ms) names (own-part all))))
 (define (ways-in o size names m) (-> (Origins int Marks data) data)
   (let* ((bound (tab-new size)) (_ (bound-counted bound m)))
-    (names-put-back size (without-sites (used-params size (reads-settled o size names (reads-named bound names (one-way (origins-tests o) m)) (quote ())))))))
+    (names-put-back size (without-sites (used-params size (reads-settled o size names (reads-named (Reads (origins-ends o) bound (tab-new 1) (tab-new 1)) names (one-way (origins-tests o) m)) (quote ())))))))
 (define (one-way bits d) (-> ((block (rest int)) data) data)
   (cond ((shut-data? d) d) ((%eq? (kid d 0) (quote let)) `(let ,(map (fn (b) (list (kid b 0) (one-way bits (kid b 1)))) (all-kids (kid d 1))) ,(one-way bits (kid d 2))))
         ((%eq? (kid d 0) (quote fn)) `(fn ,(kid d 1) ,(one-way bits (kid d 2))))
