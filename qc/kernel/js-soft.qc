@@ -49,7 +49,7 @@
     ((Typed) (cx-raw (kid e 1) sc))
     ((Unary) (if (%eq? (name-of (kid e 1)) (quote -)) (let ((r (cx-raw (kid e 2) sc))) (if (raw-soft? r) (let ((c (raw-code r))) (raw-soft (fn (env) (soft-neg (c env))))) (quote ()))) (quote ())))
     ((Assign) (if (soft-target? e sc) (raw-soft (cx-soft-assign e sc)) (quote ())))
-    ((Call) (if (sqrt-call? e) (raw-soft (cx-sqrt e sc)) (quote ())))
+    ((Call) (if (sqrt-call? e) (raw-soft (cx-sqrt e sc)) (cx-call e sc)))
     (else (quote ()))))
 (define (sqrt-call? e) (-> (Tree) bool)
   (let ((f (kid e 1)) (es (kids e 2)))
