@@ -469,7 +469,7 @@
 (define (show-program ws)
   (let* ((step (text-in ws 0)) (pre (if (%eq? (text-in ws 1) "-e") (text-in ws 2) #f)) (r (drop ws (if pre 3 1))))
     (if (pair? r) (show-step step pre (text-in r 0) (map (fn (a) (one-in a)) (%cdr r)))
-        (fail "usage: qx show zero|alone|tree|qc|free|residual|why|p1|analysis|maker|compiler|applied|p1-image|p1-value|jones|jones-places|jones-checked|reasons|origins|asked|asked-unit|typed|forms|value|image|native FILE [ARGS...]"))))
+        (fail "usage: qx show zero|alone|tree|qc|free|residual|why|p1|analysis|maker|compiler|applied|p1-image|p1-value|jones|jones-places|jones-checked|only-ways|reasons|origins|asked|asked-unit|typed|forms|value|image|native FILE [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
     ((qc) (expand-in! (list file) (quote ()) #t 4 (quote (%open))))
@@ -491,6 +491,7 @@
       ((applied) (show-data (applied file (text-in args 0))))
       ((stages) (if (%null? args) (begin (say-impure lang (quote run) (made-facts lang args)) (if (units? lang) (say-impure lang (quote unit) (made-table lang)) 0)) (pure! lang (quote run) (made-facts lang (words-in args)))))
       ((compiler) (say (list (compiler lang))))
+      ((only-ways) (say (list (one-way-made "only-ways" file))))
       ((unit-made) (say (list (unit-made-file lang))))
       ((cleaner-made) (say (list (cleaner-made-file))))
       ((images) (say (between (program-images (%sys-text lang)) (nl))))
