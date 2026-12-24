@@ -238,7 +238,7 @@
             ((let) (first-name (%cons (goes x (kid d 2) end) (map (fn (b) (goes x (kid b 1) #f)) (all-kids (kid d 1))))))
             ((if) (first-name (list (goes x (kid d 1) #f) (goes x (kid d 2) end) (goes x (kid d 3) end))))
             ((fn) (if (inside? x (kid d 2)) (quote closure) (quote "")))
-            (else (first-name (%cons (if (passes? x d) (atom-name h) (quote "")) (map (fn (a) (goes x a #f)) (all-kids (if (sym? h) (kids-from d 1) d)))))))))))
+            (else (first-name (%cons (if (passes? x d) (if (sym? h) (atom-name h) (quote call)) (quote "")) (map (fn (a) (goes x a #f)) (all-kids (if (sym? h) (kids-from d 1) d)))))))))))
 (define (inside? x d) (-> (data data) truth) (cond ((%eq? d x) #t) ((shut-data? d) #f) (else (any? (fn (a) (inside? x a)) (all-kids d)))))
 (define (passes? x d) (-> (data data) truth)
   (let ((h (kid d 0)))
