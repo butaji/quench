@@ -49,8 +49,6 @@
 (define (type-word x) (-> (sym) int) (case x ((i64) 64) ((f64) -64) ((i8) 8) ((i32) 32) ((f32) -32) (else (fail (list (quote no-machine-type) x)))))
 (define (types-out! c ts) (-> (Ct (seq sym)) int) (fills c) (words-out! c (%cons (len ts) (map type-word ts))))
 (define (ty-names d) (-> (data) (seq sym)) (map nm (all-kids d)))
-(define (same-data? a b) (-> (data data) truth)
-  (if (pair? a) (if (pair? b) (if (same-data? (%car a) (%car b)) (same-data? (%cdr a) (%cdr b)) #f) #f) (if (%eq? a b) #t #f)))
 (define (sig-ix! c s) (-> (Ct data) int) (fills c)
   (let* ((sigs (ct-back-at c CT-SIGS)) (k (sig-at sigs s)))
     (if (%lt k 0)
