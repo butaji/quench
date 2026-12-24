@@ -77,6 +77,8 @@ pub enum Fault { Refill(u64), Error(String) }
 impl From<String> for Fault { fn from(s: String) -> Fault { Fault::Error(s) } }
 impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) } }
 
+const KINDS: [&str; 7] = ["int", "float", "ptr", "fn", "sym", "nil", "list"];
+
 pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7] }
 
 fn map_at(addr: u64, bytes: u64) -> *mut u8 {
@@ -95,8 +97,6 @@ pub fn room() -> u64 {
     unsafe { libc::getrlimit(libc::RLIMIT_AS, &mut lim) };
     lim.rlim_cur / 4
 }
-
-const KINDS: [&str; 7] = ["int", "float", "ptr", "fn", "sym", "nil", "list"];
 
 impl Drop for Mem {
     fn drop(&mut self) {
@@ -165,7 +165,7 @@ impl Mem {
     pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs().insert(bytes.to_vec(), w); }
 
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
-    pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc_bytes(a.len() + b.len())?; fill_str(w, a, b); Ok(w) }
+    pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }
     /// Room for a text of LEN bytes, which the caller writes before anything else is made.
     pub fn alloc_bytes(&self, len: usize) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(len))?; set(w, STR_LEN, W::uint(len as u64)); set(w, STR_HASH, W::ZERO); Ok(w) }
 
