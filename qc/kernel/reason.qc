@@ -2,7 +2,8 @@
 (data Reason (Input) (Range) (Effect (ender sym)) (Leaves (into sym)) (Stays (why sym)) (Without (lost sym)))
 (data Left (Left (kind sym left-kind) (why Reason left-why) (place data left-place)))
 ;; ENDED is the empty name while the answer to ASKED still holds, else the operation that ended it.
-(data Fact (Fact (id int fact-id) (asked data fact-asked) (reads bool fact-reads) (answer (or sym nil) fact-answer) (ended sym fact-ended)))
+;; A singleton holds the exact scalar or its closed expression. Symbols name aliases and answers.
+(data Fact (Fact (id int fact-id) (asked data fact-asked) (reads bool fact-reads) (answer (or sym nil (pair data nil)) fact-answer) (ended sym fact-ended)))
 (data OnPath (Here (facts (seq Fact)) (alive bool)))
 (data ReturnPath (PendingReturn) (OpaqueReturn) (ReturnSlot (index int) (arity int)))
 (data (Judged state) (Judged (params data) (body data) (entry OnPath) (again bool) (waits bool) (left (seq Left)) (returned ReturnPath)))
@@ -36,10 +37,10 @@
                   (if (%null? found) (%cons (partly (%car as)) (merged (%cdr as) bs))
                       (%cons (either-fact (%car as) (%car found))
                         (merged (%cdr as) (keep (fn (f) (not (same-question? f q))) bs)))))))))))
-(define (partly f) (-> (Fact) Fact) (answered f (quote ())))
-(define (answered f a) (-> (Fact (or sym nil)) Fact) (if (%eq? (fact-answer f) a) f (Fact (fact-id f) (fact-asked f) (fact-reads f) a (fact-ended f))))
+(define (partly f) (-> (Fact) Fact)
+  (if (%null? (fact-answer f)) f (Fact (fact-id f) (fact-asked f) (fact-reads f) (quote ()) (fact-ended f))))
 (define (either-fact a b) (-> (Fact Fact) Fact)
-  (cond ((not (held? a)) (if (held? b) (partly b) a)) ((held? b) (if (%eq? (fact-answer a) (fact-answer b)) a (partly a))) (else (partly a))))
+  (cond ((not (held? a)) (if (held? b) (partly b) a)) ((held? b) (if (same-parts? (fact-answer a) (fact-answer b) -1) a (partly a))) (else (partly a))))
 (define (with-fact f fs) (-> (Fact (seq Fact)) (seq Fact))
   (cond ((%null? fs) (list1 f)) ((%lt (fact-id f) (fact-id (%car fs))) (%cons f fs))
         ((if (%eq (fact-id f) (fact-id (%car fs))) (same-question? (%car fs) (fact-asked f)) #f) (%cons f (%cdr fs)))
@@ -66,7 +67,7 @@
              (a (if head (if (%eq? x (quote %slot)) (quote %load) x) (question p fs x)))
              (b (question-parts p fs y #f)))
         (if (if (%eq? a x) (%eq? b y) #f) d (%cons a b)))))
-(define (learned r q a) (-> (OnPath data (or sym nil)) OnPath)
+(define (learned r q a) (-> (OnPath data (or sym nil (pair data nil))) OnPath)
   (match r ((Here fs live)
     (if (not live) r (on-path (with-fact (Fact (text-key q) q (if (depends-on-memory? q) #t #f) a (quote "")) fs))))))
 (define (depends-on-memory? d) (-> (data) truth)
@@ -88,7 +89,7 @@
 ;; A non-callable key separates literal evidence from tests. Retain the
 ;; value so that different incoming constants do not freeze a loop parameter.
 (define (scalar-at r x) (-> (OnPath data) (seq Fact))
-  (keep (fn (f) (if (held? f) (sym? (fact-answer f)) #f))
+  (keep (fn (f) (if (held? f) (pair? (fact-answer f)) #f))
         (fact-at (facts-of r) (list 0 (source-name (facts-of r) x)))))
 (define (field-source d) (-> (data) data)
   (case (kid d 0)
@@ -103,9 +104,9 @@
   ;; Use no incoming assumptions here. A loop update can depend on a
   ;; parameter that only looks constant on the first trip.
   (cond ((not (shut-data? e))
-         (if (fixed-scalar? (NOWHERE) e) (learned r (list 0 x) (%sys-show e)) r))
+         (if (fixed-scalar? (NOWHERE) e) (learned r (list 0 x) (list e)) r))
         (else (let ((v (if (pair? e) (kid e 1) e)))
-                (if (if (int? v) #t (sym? v)) (learned r (list 0 x) (%sys-show (list v))) r)))))
+                (if (pair? v) r (learned r (list 0 x) (list v)))))))
 ;; A closed scalar calculation cannot be justified by a runtime input.
 (define (fixed-scalar? r d) (-> (OnPath data) truth)
   (cond ((sym? d) (pair? (scalar-at r d))) ((not (pair? d)) #t)
