@@ -21,12 +21,14 @@ mkdir -p "$MEMO" target
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
 
 in_conflict() { git diff --name-only --diff-filter=U | grep -qxF "$1"; }
-# The limits file: each row takes the lower count.
-merge_limits() {
-  in_conflict "${WRITTEN[0]}" || return 0
-  awk 'NR==FNR { v[$1]=$2; o[++n]=$1; next } { if (!($1 in v)) o[++n]=$1; if (!($1 in v) || $2+0 < v[$1]+0) v[$1]=$2 }
-       END { printf "("; for (i=1;i<=n;i++) printf "%s(%s %s)", (i>1?" ":""), o[i], v[o[i]]; print ")" }' \
-    <(git show ":3:${WRITTEN[0]}" | rows) <(git show ":2:${WRITTEN[0]}" | rows) > "${WRITTEN[0]}"
+# The limits file of a joined tree is the tip's: a count measured on one side alone may be out of reach for the
+# joined code, so only a check on the joined tree lowers it. Rows that this side added or deleted stay so.
+join_limits() {
+  awk 'FILENAME==ARGV[1] { base[$1]; next } FILENAME==ARGV[2] { ours[$1]=$2; o[++n]=$1; next }
+       ($1 in ours) || !($1 in base) { row[++m]=$1 " " $2; seen[$1] }
+       END { for (i=1;i<=n;i++) if (!(o[i] in base) && !(o[i] in seen)) row[++m]=o[i] " " ours[o[i]]
+             printf "("; for (i=1;i<=m;i++) printf "%s(%s)", (i>1?" ":""), row[i]; print ")" }' \
+    <(git show "$(git merge-base "$1" "$TESTED"):${WRITTEN[0]}" | rows) <(git show "$1:${WRITTEN[0]}" | rows) <(git show "$TESTED:${WRITTEN[0]}" | rows) > "${WRITTEN[0]}"
 }
 # The type file is a list of groups of forms: a form that one side deleted goes, one that a side added stays.
 # A name that got a different new form on each side is a real conflict.
@@ -53,14 +55,19 @@ merge_shapes() {
 merge_tip() {
   git fetch -q origin "$B"
   TESTED=$(git rev-parse "origin/$B")
+  local ours; ours=$(git rev-parse HEAD)
+  git merge-base --is-ancestor "$TESTED" "$ours" && return 0
+  # Two files take edits from every push on few long lines, so their conflicts are settled entry by entry.
   if ! git merge -q --no-edit "$TESTED"; then
-    # Two files take edits from every push on few long lines, so their conflicts are settled entry by entry.
-    if [ -z "$(git diff --name-only --diff-filter=U | grep -vxF -e "${WRITTEN[0]}" -e "$SHAPES")" ] && merge_limits && merge_shapes; then
-      git add "${WRITTEN[0]}" "$SHAPES" && git commit -q --no-edit && return 0
-    fi
-    git merge --abort || true
-    rm -f "${GREEN:-/nonexistent}"; echo "push: merge conflict, nothing pushed"; exit 1
+    [ -z "$(git diff --name-only --diff-filter=U | grep -vxF -e "${WRITTEN[0]}" -e "$SHAPES")" ] && merge_shapes || {
+      git merge --abort || true
+      rm -f "${GREEN:-/nonexistent}"; echo "push: merge conflict, nothing pushed"; exit 1
+    }
+    git checkout -q --theirs -- "${WRITTEN[0]}"; git add "${WRITTEN[0]}" "$SHAPES"; git commit -q --no-edit
   fi
+  [ "$(git rev-parse HEAD)" != "$TESTED" ] || return 0
+  join_limits "$ours"
+  git diff --quiet -- "${WRITTEN[0]}" || git commit -q --amend --no-edit -- "${WRITTEN[0]}"
 }
 
 check() {
@@ -130,11 +137,14 @@ joined() {
   cargo build --release --quiet || return 1
   ./target/release/qx show zero 2>&1 | tail -9
 }
-# After a push of a joined tree: the check on it, outside the queue.
+# After a push of a joined tree: the check on it, outside the queue. Lower counts it measures are pushed while the
+# tip is still the checked tree; otherwise the next check measures them on the newer tip.
 check_pushed() {
   [ "$BASE" != "$TESTED" ] || return 0
   echo "push: checking the pushed tip"
+  local pushed; pushed=$(git rev-parse HEAD)
   ( check ) || { echo "push: PUSHED, but the check fails on it: repair $B now"; exit 1; }
+  [ "$(git rev-parse HEAD)" = "$pushed" ] || git push -q origin "HEAD:$B" 2>/dev/null || { git reset -q --hard "$pushed"; echo "push: the tip moved; the next check lowers the limits"; }
 }
 first_ticket() {
   local now; now=$(date +%s)

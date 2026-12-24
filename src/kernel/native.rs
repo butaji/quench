@@ -198,7 +198,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
         super::mem::set(table, i + 1, w);
     }
     for w in m.texts(table.payload()) { super::ops::hash(m, w); }
-    let mut module = code::Unit::new(print::isa()?, SHIMS.map(|(n, f)| (n, f as usize)), keep, mapped);
+    let mut module = code::Unit::new([print::isa("false")?, print::isa("true")?], SHIMS.map(|(n, f)| (n, f as usize)), keep, mapped);
     let mut printed = print::print(low.unit, &mut module)?;
     let linked = module.link(arena, &low.syms)?;
     printed.sort_by_key(|f| linked.addr(f.1));
@@ -407,7 +407,7 @@ fn enter(main: usize) -> W { W(unsafe { std::mem::transmute::<usize, extern "C" 
 
 // A program's stack and its roots together stay under 75 MB, however deep it calls.
 const SEG_STACK: usize = 56 << 20;
-const SEG_REGS: usize = 10 << 20;
+const SEG_REGS: usize = 8 << 20;
 const SEG_PAGE: usize = 64 << 10;
 const SEG_ROOM: usize = 64 << 10;
 const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
@@ -613,7 +613,7 @@ fn seg_enter(id: usize, v: u64) -> u64 {
     let parent = (m.st(super::mem::S_REGS_LO), m.st(super::mem::S_REGS_TOP));
     let (lo, top) = seg_with(id, |s| { s.parent = parent; s.regs });
     unsafe { *((lo.payload() - 16) as *mut u64) = parent.0.0; *((lo.payload() - 8) as *mut u64) = parent.1.0 };
-    m.set_st(super::mem::S_REGS_LO, lo);
+    m.set_st(super::mem::S_REGS_LO, W(lo.payload()));
     m.set_st(super::mem::S_REGS_TOP, top);
     let st = segs();
     st.cur.push(id);
