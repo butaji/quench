@@ -69,7 +69,7 @@
   (let* ((k (slots-read st t)) (u (if (if opened #t (not (%eq? k t))) (resulted st k) k)))
     (if (%eq? u t) t
         (let ((r (clean st u 8))) (if (if (%eq n 0) #t (same-code? st r t)) r (typed-on st r (%sub n 1) (not (%eq? u k))))))))
-(define (resulted st t) (let ((u (at-once st t))) (%cdr (cleaned st (fn (d) (results st (%car d) (%cdr d))) (%cons (quote ()) u)))))
+(define (resulted st t) (%cdr (cleaned st (fn (d) (results st (%car d) (%cdr d))) (%cons (quote ()) t))))
 
 (define (with-consts st t)
   (let* ((s (need-in st (%cons (quote ()) (quote ())) t 2)) (bs (keep (fn (b) (%lt 1 (caddr b))) (place-all st (%car s) (rev (%cdr s))))) (bare (fn (b) (list (%car b) (cadr b)))))
