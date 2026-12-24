@@ -68,7 +68,7 @@
 (cells C-NEXT C-STEPS C-PAIRS C-USED C-TABS C-FAULTS C-PLACE C-GROUPS C-MADE C-COPIES C-OUT C-TESTS C-GLOBALS C-UNIT C-LOWERED C-UPPED C-NAMED C-TWINS C-READS)
 (cells MASKS CONSTS NAMED MAKERS CTORS CLASSES MEMO NODES ANEW GIVENS BLOCKS REGIONS TIED FITS EXTENTS STATICS WHOLES TESTED SEALS LITERALS TABS-SIZE)
 (data Kept (Kept (name sym) (key int) (faults (seq sym)) (lowered (seq sym)) (upped (seq sym)) (reads (seq sym)) (texts int)))
-(data Found (Found (faults (seq sym)) (kept (seq Kept)) (whole bool) (results (seq (pair sym (pair int nil))))))
+(data Found (Found (faults (seq sym)) (kept (seq Kept)) (whole bool) (results (seq (pair sym (pair int (pair int (pair int (pair (seq sym) nil)))))))))
 (data State
   (State (counts Tally)
     (ops OpTab)
@@ -122,7 +122,7 @@
 (define (steps! n) (-> (int) int) (shift k (Steps n k)))
 (define (linked l u) (-> (Type Type) bool) (shift k (Link l u k)))
 (define (keep-type tab key t) (-> (int Term Type) Type) (begin (shift k (KeepType tab key t k)) t))
-(define EVERY-KIND 15485) (define FLOAT-KIND 15360) (define NEAR 8192) (define HIGH 1024) (define LOW 2048) (define NO-NUMBER 4096) (define STEPS-MOST 20000)
+(define EVERY-KIND 15485) (define NEAR 8192) (define HIGH 1024) (define LOW 2048) (define STEPS-MOST 20000)
 (define (id-of t) (-> (Type) int)
   (match t ((Kinds i _) i) ((Open i _) i) ((Const i _) i) ((But i _) i) ((Below i _ _) i) ((Shaped i _) i) ((Cell i _ _) i) ((Arrow i _ _ _) i) ((Words i _ _ _ _) i) ((Record i _ _ _ _) i) ((Union i _ _) i)
            ((Tested i _ _) i) ((Read i _ _) i) ((Wrote i _ _) i) ((Headed i _ _) i) ((Given i _ _) i) ((Wipes i) i) ((Inward i) i) ((In i _ _) i) ((Joins i _ _) i) ((Ties i _) i) ((Holds i _ _) i) ((Taken i _ _) i) ((Viewed i _) i) ((Runs i _) i) ((Var i _ _ _ _) i)))
