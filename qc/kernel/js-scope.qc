@@ -83,7 +83,7 @@
           ((%eq? k (quote const)) (fn (env v) (begin (late-get (env-up env h) i) (throw-type (quote const-assign)))))
           ((tdz-kind? k) (fn (env v) (late-put (env-up env h) i v)))
           ((%eq? k (quote fname)) (if strict (fn (env v) (throw-type (quote readonly))) (fn (env v) 0)))
-          ((%eq? k (quote entry)) (entry-bind (if (%null? (fixed-of name sc)) entry-put-plain entry-put-value) i strict))
+          ((%eq? k (quote entry)) (if (%null? (fixed-of name sc)) (entry-bind entry-put-plain i strict) (entry-bind entry-put-value i strict)))
           ((%eq? k (quote global)) (fn (env v) (global-assign name v strict (realm-here rm))))
           (else (ref-writer r)))))
 (define (entry-bind put i strict) (fn (env v) (let ((e (top-get env i))) (if (entry-writable? e strict) (put e v) 0))))
