@@ -34,8 +34,8 @@
     ((WModule mod imports exports start globals tables elems datas codes text)
      (let* ((ts (%load mod M-TYPES)) (_ (check-imports ts imports xs)) (fs (concat-map (fn (x) (match x ((ExtFunc y) (list1 y)) (else (quote ())))) xs))
             (xtables (concat-map (fn (x) (match x ((ExtTable y) (list1 y)) (else (quote ())))) xs)) (xglobals (concat-map (fn (x) (match x ((ExtGlobal y) (list1 y)) (else (quote ())))) xs)) (xmems (concat-map (fn (x) (match x ((ExtMem y) (list1 y)) (else (quote ())))) xs)) (mems (app xmems (map mem-new (drop (items-of (%load mod M-MEMS)) (len xmems))))) (tags (app (concat-map (fn (x) (match x ((ExtTag y) (list1 y)) (else (quote ())))) xs) (map tag-new (drop (items-of (%load mod M-TAGS)) (len (concat-map (fn (x) (match x ((ExtTag y) (list1 y)) (else (quote ())))) xs))))))
-            (i (Inst (if (%null? mems) (no-mem) (%car mems)) (%alloc 0) (block-from mems) (%alloc 0) (%alloc 0) (block-from tags) ts (%alloc 0) (block-from (map (fn (d) (match d ((WData _ _ _ s e) (%cons s e)))) datas)) text (quote ()) mod 0))
-            (home (root-frame i)) (gs (arr (%len (%load mod M-GLOBALS)) (Cell 0 0 (quote ())))) (tb (arr (%len (%load mod M-TABLES)) (Table (%alloc 0) 0 (NO-LIMIT) (quote ())))))
+            (i (Inst (if (%null? mems) (no-mem) (%car mems)) (make-block) (block-from mems) (make-block) (make-block) (block-from tags) ts (make-block) (block-from (map (fn (d) (match d ((WData _ _ _ s e) (%cons s e)))) datas)) text (quote ()) mod 0))
+            (home (root-frame i)) (gs (arr (%len (%load mod M-GLOBALS)) (Cell 0 0 (quote ())))) (tb (arr (%len (%load mod M-TABLES)) (Table (make-block) 0 (NO-LIMIT) (quote ())))))
        (begin
          (%store i I-FUNCS (block-from (app fs (own-funcs m home h (drop (items-of (%load mod M-FUNCS)) (len fs)) codes ready))))
          (%store i I-GLOBALS gs) (fill-list gs xglobals 0) (own-globals gs (len xglobals) globals home)
@@ -62,6 +62,6 @@
   (if (%null? ds) 0
       (match (%car ds)
         ((WData mode m offset s e) (begin (if (%eq mode 0) (begin (more-op 8 m k home (const-val home offset) 0 (%sub e s)) (more-op 9 k 0 home 0 0 0)) 0) (datas-go home (%cdr ds) (%add k 1)))))))
-(define (mod-new ts) (-> (Types) (new WMod)) (WMod ts (%alloc 0) (%alloc 0) (%alloc 0) (%alloc 0) (%alloc 0) (%alloc 0) -1 (%alloc 0) (quote ())))
+(define (mod-new ts) (-> (Types) (new WMod)) (WMod ts (make-block) (make-block) (make-block) (make-block) (make-block) (make-block) -1 (make-block) (quote ())))
 (define (plain-home ts) (-> (Types) Frame)
-  (root-frame (Inst (no-mem) (%alloc 0) (%alloc 0) (%alloc 0) (%alloc 0) (%alloc 0) ts (%alloc 0) (%alloc 0) "" (quote ()) (mod-new ts) 0)))
+  (root-frame (Inst (no-mem) (make-block) (make-block) (make-block) (make-block) (make-block) ts (make-block) (make-block) "" (quote ()) (mod-new ts) 0)))
