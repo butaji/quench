@@ -314,7 +314,7 @@
   (gives outs-in rowneds)
   (takes owned-reads rbinds rowneds outs rbinds)
  (takes given-only? rowneds rterm) (takes given-in? names rterm) (takes gives-atom? names rterm) (takes untouching? rterm) (takes by-value rbinds) (gives by-value rbinds) (takes late-made _ spine)
- (gives late-made spine) (gives late-one spine) (takes late-used _ rowned rbind spine) (gives late-used spine)
+ (gives late-made spine) (gives late-one spine) (takes late-used sxb rowned rbind spine) (gives late-used spine)
   (takes cells-late _ spine)
   (gives cells-late spine)
   (takes cell-late _ rbind spine)
