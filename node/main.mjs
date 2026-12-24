@@ -137,6 +137,9 @@ class CallSite { // no frames in Quench: every call site is the CommonJS module 
 for (const [v, names] of [[1, 'getLineNumber getColumnNumber getEnclosingLineNumber getEnclosingColumnNumber'], [0, 'getPosition'], [null, 'getFunctionName getMethodName getTypeName getPromiseIndex'], [undefined, 'getThis getFunction getEvalOrigin'], ['', 'getScriptHash'], [false, 'isAsync isConstructor isEval isNative isPromiseAll isToplevel']])
   for (const k of names.split(' ')) Object.defineProperty(CallSite.prototype, k, { __proto__: null, value: { [k]() { return v; } }[k], writable: true, configurable: true });
 Error.stackTraceLimit = 10; let via;
+// Agents (agent-base, in npm and every proxy agent) tell https from http by a frame of node:https in the stack.
+N.framed = (o) => { for (const k of ['get', 'request']) { const f = o[k]; Object.defineProperty(o[k] = function(...a) { const was = via; via = new CallSite('node:https'); try { return f.apply(this, a); } finally { via = was; } }, 'name', { value: k }); } };
+text.https += "\ninternalBinding('util').framed(module.exports);";
 Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace, site = new CallSite(); let s = typeof prep === 'function' ? prep(o, Array(Math.min(prep.name === 'ErrorPrepareStackTrace' ? 2 : 10, Error.stackTraceLimit)).fill(site).fill(via ?? site, 1)) : undefined; Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= `${o.name ?? 'Error'}${o.message ? ': ' + o.message : ''}\n    at ${site}`, set: (v) => { s = v; }, configurable: true, enumerable: false }); };
 { const { get, set } = Object.getOwnPropertyDescriptor(Error.prototype, 'stack'); Object.defineProperty(Error.prototype, 'stack', { get() { if (get.call(this) === undefined || !Object.isExtensible(this)) return get.call(this); Error.captureStackTrace(this); return this.stack; }, set, configurable: true, enumerable: false }); }
 for (const g of ['console', 'performance', 'print', 'require']) delete globalThis[g];
@@ -150,8 +153,6 @@ N.env = {}; N.argv = ['node']; N.execArgv = []; N.options = { ...Object.fromEntr
 compile('internal/bootstrap/realm')(process, N.binding, N.binding, P);
 for (const f of ['node', 'web/exposed-wildcard', 'web/exposed-window-or-worker', 'switches/is_main_thread', 'switches/does_own_process_state']) start('bootstrap/' + f);
 for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
-// Agents (agent-base, in npm and every proxy agent) tell https from http by a frame of node:https in the stack.
-for (const [k, f] of Object.entries(N.require('https'))) if (k === 'get' || k === 'request') Object.defineProperty(N.require('https')[k] = function(...a) { const was = via; via = new CallSite('node:https'); try { return f.apply(this, a); } finally { via = was; } }, 'name', { value: k });
 if (!dev) for (const id of N.ids) { compile(id); delete text[id]; }
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
