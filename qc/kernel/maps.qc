@@ -9,7 +9,7 @@
         ((block? m) (if (%eq (%load m 0) (%load leaf 0)) leaf (map-two m leaf (%shr (%load m 0) d) k)))
         (else (let* ((left? (%eq (%and k 1) 0)) (part (map-in (if left? (%car m) (%cdr m)) leaf (%shr k 1) (%add d 1))))
                 (if left? (%cons part (%cdr m)) (%cons (%car m) part))))))
-(define (map-leaf i v) (let ((b (%alloc 2))) (begin (%store b 0 i) (%store b 1 v) b)))
+(define (map-leaf i v) (make-block i v))
 (define (map-two a b j k)
   (cond ((%eq (%and (%xor j k) 1) 1) (if (%eq (%and j 1) 0) (%cons a b) (%cons b a)))
         (else (let ((part (map-two a b (%shr j 1) (%shr k 1)))) (if (%eq (%and j 1) 0) (%cons part (quote ())) (%cons (quote ()) part))))))

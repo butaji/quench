@@ -139,7 +139,7 @@
           (else (let ((words (if (%eq (len as) (len ps)) (vr-words env lost facts held) 0))) (if (int? words) (call-of f new) (call-of (vr-name tag ks) (app new words))))))))
 (define (vr-spots ps) (vr-spots-at ps 0 (quote ())))
 (define (vr-spots-at ps i m) (if (%null? ps) m (vr-spots-at (%cdr ps) (%add i 1) (names-put m (%car ps) i))))
-(define (vr-row xs n) (fill-list (%alloc n) xs 0))
+(define (vr-row xs n) (fill-list (fill-block n (quote ())) xs 0))
 (define (vr-kind-at b i none) (if (if (%lt i 0) #f (%lt i (%len b))) (let ((g (%load b i))) (if (pair? g) (%car g) none)) none))
 (define (vr-words env lost facts held)
   (if (%null? held) (quote ())
