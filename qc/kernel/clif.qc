@@ -158,14 +158,15 @@
 (define (young? cx p) (-> (PCx (or sym int)) int) (let ((e (tab-get (words-in cx YOUNG) p))) (if e (%eq? (%cdr e) (num-at cx GC-TURN)) 0)))
 (define (no-pointer? cx w) (cond ((int? w) #t) ((raw? cx w) (small? cx w)) ((%eq (word-fact cx w) FLOAT) #t) ((tab-get (words-in cx FLOATS) w) #t) (else #f)))
 ;; A value that is no pointer needs no note, and before a full collection nothing is logged: both are asked here, before the call.
+;; A WHOLE number is a pointer only when it is too large for a word, so it is asked about itself first and never reads the header.
 ;; PAST is a block of its own, so that no edge out of the cold code lies in the hot code.
 ;; What the rare path needs goes through memory, so the common path moves no word into an argument register.
-(define (barrier! cx p at off v) (-> (PCx (or sym int) (or sym int) int (or sym int)) int)
+(define (barrier! cx p at off v whole) (-> (PCx (or sym int) (or sym int) int (or sym int) truth) int)
   (if (young? cx p) 0
       (let ((old (label! cx (quote old))) (met (label! cx (quote met))) (noted (label! cx (quote noted))) (past (label! cx (quote past))) (go (label! cx (quote kept))))
-        (begin (emit! cx (list (quote brif) (half-is cx p (HDR-HIGH) (HDR-YOUNG)) (list go) (list old)))
+        (begin (emit! cx (if whole (list (quote brif) (tagged? cx v (TAG-PTR)) (list old) (list go)) (list (quote brif) (half-is cx p (HDR-HIGH) (HDR-YOUNG)) (list go) (list old))))
                (start! cx old (quote ()) 1)
-               (emit! cx (list (quote brif) (tagged? cx v (TAG-PTR)) (list met) (list past)))
+               (emit! cx (if whole (list (quote brif) (half-is cx p (HDR-HIGH) (HDR-YOUNG)) (list past) (list met)) (list (quote brif) (tagged? cx v (TAG-PTR)) (list met) (list past))))
                (start! cx past (quote ()) 1)
                (emit! cx (list (quote jump) (list go)))
                (start! cx met (quote ()) 1)

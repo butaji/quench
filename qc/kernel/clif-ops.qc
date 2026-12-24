@@ -44,7 +44,7 @@
   (let ((v (bx cx w)) (o (object-of cx b (K-BLOCK) (F-BLOCK))))
     (match (block-slot cx b i proven)
       ((SlotAt a off)
-        (let ((known (index-known cx i))) (begin (if (%null? known) 0 (unfill! cx o (%car known))) (emit! cx (list (quote store) (TRUSTED) v a off)) (if (no-pointer? cx w) 0 (barrier! cx o a off v)) v))))))
+        (let ((known (index-known cx i))) (begin (if (%null? known) 0 (unfill! cx o (%car known))) (emit! cx (list (quote store) (TRUSTED) v a off)) (if (no-pointer? cx w) 0 (barrier! cx o a off v (if (raw? cx w) #t #f))) v))))))
 ;; A block made here with a known size: a slot below it needs no check.
 (define (in-made? cx o n) (-> (PCx (or sym int) (or sym int)) truth)
   (let ((h (tab-get (words-in cx HDRS) o)))
