@@ -45,7 +45,6 @@
         (else (then-code (cstmt s sc post) (body-code more post))))))
 (define (last-filled fill run tail) (-> (Act LastAct LastAct) LastAct) (fn (env n) (if (%eq? (fill env) (quote filled)) (tail env n) (run env n))))
 (define (last-branch c a b) (-> (Code LastAct LastAct) LastAct) (fn (env n) (if (truthy? (c env)) (a env n) (b env n))))
-(define (last-one h) (-> (Code) LastAct) (fn (env n) (h env)))
 (define (then-code run rest) (-> (Act LastAct) LastAct) (fn (env n) (begin (run env) (rest env n))))
 (define (arms-code ps sc rest) (-> ((seq Part) Scope LastAct) LastAct)
   (if (%null? ps) rest
@@ -61,7 +60,7 @@
       (match (%car xs)
         ((Call _ _ _) (return-tail xs sc))
         ((Method _ _ _ _) (return-tail xs sc))
-        ((Const k) (if (%eq? k (quote vararg)) (return-tail xs sc) (last-one (cx (%car xs) sc))))
-        (else (last-one (cx (%car xs) sc))))
+        ((Const k) (if (%eq? k (quote vararg)) (return-tail xs sc) (plain-end (cx (%car xs) sc))))
+        (else (plain-end (cx (%car xs) sc))))
       (let ((vs (cx-list xs sc cxm))) (fn (env n) (results n (vs env))))))
 (define (return-tail xs sc) (-> ((seq Expr) Scope) LastAct) (let ((h (cs-return xs sc))) (fn (env n) (ret-vals (h env) n))))

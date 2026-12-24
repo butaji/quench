@@ -8,7 +8,7 @@
 (define (row k f) (-> (sym (-> ((seq Value)) (seq Value) Answer)) (pair Value Value)) (%cons k (fn (n a b c more) (results n (f (args-of n a b c more))))))
 (define (one k f) (-> (sym (-> ((seq Value)) Value Answer)) (pair Value Value)) (%cons k (fn (n a b c more) (f (args-of n a b c more)))))
 (define (num-row k f) (-> (sym (-> ((or int float)) Value Answer)) (pair Value Value))
-  (%cons k (fn (n a b c more) (f (if (num? a) a (want-num (args-of n a b c more) 0 k))))))
+  (%cons k (fn (n a b c more) (f (if (num? a) a (want-num (first-arg n a) 0 k))))))
 (define (float-row k f) (-> (sym (-> (float) Value Answer)) (pair Value Value)) (num-row k (fn (x) (f (tofloat x)))))
 (define (put-to st f s) (cond ((%eq? f (%load st S-STDERR)) (%sys-out 2 s)) ((fio-disk? f) (fio-put! st f s)) (else (emit! s))))
 (define (warn-text xs n) (-> ((seq Value) int) sym)

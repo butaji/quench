@@ -305,7 +305,6 @@
 (define RETS (quote returns))
 (define (none-of n) (-> (int) Results) (if (many? n) NONE (quote ())))
 (define (more? r) (-> (Results) truth) (if (pair? r) (%eq? (%car r) MANY) #f))
-(define (first-only r) (-> (Results) Value) (if (more? r) (first (%cdr r)) r))
 (define (tailq? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) TAILQ) #f))
 (define (ret-vals r n) (-> (Done int) Results) (if (pair? r) (ret-pair r n) (none-of n)))
 (define (ret-pair r n) (-> (DonePair int) Results)
