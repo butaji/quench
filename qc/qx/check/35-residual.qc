@@ -296,6 +296,7 @@
           (once-written 0 (let ((b (%alloc 2))) (let ((u (%store b 0 7))) (p (fn (i) (if (%eq (%load b 0) 7) 7163 (%load b 1)))))) tests 0)
           (twice-written 0 (let ((b (%alloc 2))) (let ((u (%store b 0 7))) (p (fn (i) (%store b 0 i)) (fn (i) (if (%eq (%load b 0) 7) 7163 8294))))) tests 1)
           (written-elsewhere 0 (let ((b (%alloc 2))) (let ((u (%store b 0 7))) (p b (fn (i) (if (%eq (%load b 0) 7) 7163 8294))))) tests 1)
+          (written-through-a-result 0 (let ((b (%alloc 2))) (let ((u (%store b 0 7)) (w (%store (p 0) 1 b))) (p (fn (i) (if (%eq (%load b 0) 7) 7163 8294))))) tests 1)
           (true-miss 0 (if (if (%eq? (%kind x) (quote ptr)) (%eq (%load x 0) 7) (quote #t)) 1 (if (%eq? (%kind x) (quote ptr)) 2 3)) tests 2)
           (stable-width 0 (if (if (if (%eq? (%kind x) (quote ptr)) (%eq (%len x) 7) (quote #f)) (%eq (%load x 0) 2) (quote #f)) 1 (if (if (%eq? (%kind x) (quote ptr)) (%eq (%len x) 7) (quote #f)) 2 3)) tests 3)
           (known-spine (5 6)
