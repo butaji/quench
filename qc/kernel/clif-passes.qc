@@ -265,8 +265,13 @@
 (define (tiny-of cx x) (-> (PCx sym) Small) (let ((e (tab-get (%load cx TINY) x))) (if e (%cdr e) (NoSmall (quote ())))))
 (define (inline-call cx e s d) (-> (PCx Expr Small int) Expr)
   (match e
-    ((Apply g args) (match s ((Small f size) (if (if (%lt size INLINE-COST) #t (asks-only? cx f OPEN-DEPTH)) (inline-small cx e f args d) e)) (else e)))
+    ((Apply g args) (match s ((Small f size) (if (if (%lt size INLINE-COST) #t (if (asks-only? cx f OPEN-DEPTH) (not (calls-back? cx g f)) #f)) (inline-small cx e f args d) e)) (else e)))
     (else e)))
+(define (calls-back? cx g f) (-> (PCx Expr Expr) truth)
+  (match g ((Name x) (reach-back? cx x (free-names (fn (y) y) f (quote ()) (quote ())))) (else #f)))
+(define (reach-back? cx x ys) (-> (PCx sym (seq sym)) truth)
+  (if (%null? ys) #f
+      (if (match (tiny-of cx (%car ys)) ((Small h _) (uses-name? x h)) (else #f)) #t (reach-back? cx x (%cdr ys)))))
 (define (asks-only? cx e d) (-> (PCx Expr int) truth)
   (match e
     ((Name _) #t) ((Lit _) #t) ((Op _ _) #t) ((Fun _ b) (asks-only? cx b d))
