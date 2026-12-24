@@ -16,7 +16,7 @@
 (define (fin-unhooked st was o) (begin (%store st CO-BUSY #t) (fin-protected o) (%store st CO-BUSY was) 0))
 (define (fin-protected o)
   (protected (native (fn (this args) (let ((h (meta-of o (quote __gc)))) (if (%null? h) h (call-value h (meta-this (quote ____gc) C-POS) (list1 o))))))
-             (quote ()) (quote ()) XP-NONE))
+             (quote ()) HOSTED XP-NONE))
 (sig gc-fins (-> () (seq Value)))
 (define (fin-run! n)
   (let ((xs (gc-fins)))
@@ -47,7 +47,7 @@
         ((%eq? opt "incremental") (gc-switch-mode "incremental"))
         ((%eq? opt "generational") (gc-switch-mode "generational"))
         (else (bad-arg 1 "collectgarbage" (%symcat (%symcat "invalid option '" opt) "'") this))))
-(define (lib-collect xs this) (-> ((seq Value) (seq Level)) (seq Value))
+(define (lib-collect xs this) (-> ((seq Value) Callers) (seq Value))
   (gc-option (if (absent-arg? xs 0) "collect" (want-text xs 0 "collectgarbage" this)) this))
 
 (define (mem-probe) (heap-cap! (mem-allowed)))

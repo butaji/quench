@@ -392,7 +392,7 @@
 (define (set-via-meta t k v d n) (-> (Value Value Value Site int) Value)
   (let ((h (meta-of t (quote __newindex))))
     (cond ((%null? h) (if (block? t) (tset-at d t k v) (kind-error (quote "index a ") t d)))
-          ((fn? h) (begin (call-value h (quote ()) (%cons t (%cons k (list1 v)))) (quote ())))
+          ((fn? h) (begin (call-value h HOSTED (%cons t (%cons k (list1 v)))) (quote ())))
           ((%le MAX-TAG-LOOP n) (lua-error (quote "'__newindex' chain too long; possibly a loop")))
           (else (set-index-loop h k v d (%add n 1))))))
 (define (weak-shape w) (let ((sh (shape-top -1 0))) (begin (%store sh SH-WEAK w) sh)))
