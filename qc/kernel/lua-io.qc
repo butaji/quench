@@ -189,7 +189,7 @@
   (let ((a (want-text xs 0 "rename" this)) (b (want-text xs 1 "rename" this)))
     (if (%sys-rename a b) (list1 #t) (list3 (quote ()) "No such file or directory" 2))))
 (define (tmp-name st) (changes st)
-  (begin (%store st S-TMPSEQ (%add (%load st S-TMPSEQ) 1)) (tcat "/tmp/lua_" (tcat (int-text (%div (%sys-clock) 1000)) (tcat "_" (int-text (%load st S-TMPSEQ)))))))
+  (begin (%store st S-TMPSEQ (%add (%load st S-TMPSEQ) 1)) (tcat (tcat "/tmp/lua_" (process-number)) (tcat (tcat "_" (int-text (%sys-clock))) (tcat "_" (int-text (%load st S-TMPSEQ)))))))
 (define (lib-os-tmpname st xs) (list1 (tmp-name st)))
 (define (lib-io-tmpfile st xs)
   (let ((f (open-obj st (tmp-name st) "w+"))) (if (%null? f) (list2 (quote ()) "cannot create a temporary file") (begin (set-own f (quote %tmp) #t) (list1 f)))))
