@@ -299,7 +299,7 @@
       ((Enter g bs k2) (if (ag-owes? -1 known) (ag-owing-call j a b known m) (ag-calls j a b known m)))
       (else (ag-inside j a b known m))))
     ((Act h as k) (match b
-      ((Act g bs k2) (if (if (%eq? h g) #t (ag-same-access? j h g as bs known)) (if (ag-act-owes? h as known) (Apart (quote owing)) (if (%eq? h (quote %exit)) (ag-all-same j as bs m) (let* ((said (ag-label-dropped h as bs)) (r (ag-all-same j said bs m))) (match r ((Met _) (ag-acted j h said bs r k k2 known)) (else (ag-skipped j a b known m r)))))) (ag-skipped j a b known m (ag-unpaired j a b known (%symcat h g)))))
+      ((Act g bs k2) (if (if (%eq? h g) #t (ag-same-access? j h g as bs known)) (if (ag-act-owes? h as known) (Apart (quote owing)) (if (%eq? h (quote %exit)) (ag-all-same j as bs m) (let* ((said (ag-label-dropped h as bs)) (r (ag-all-same j said bs m))) (match r ((Met _) (ag-acted j h said bs r k k2 known)) (else (ag-skipped j a b known m r)))))) (if (ag-one-pair? h g as bs) (ag-paired-first j a b (%car as) (%car bs) known m) (ag-skipped j a b known m (ag-unpaired j a b known (%symcat h g))))))
       ((Enter _ _ _) (ag-inside-after j a b known m)) (else (ag-unpaired j a b known h))))
     ((End v) (match b ((End w) (if (ag-owes? -1 known) (Apart (quote owing)) (ag-hinted j (ag-same j v w m) v w m))) ((Enter _ _ _) (ag-inside-after j a b known m)) (else (Apart (quote more-work)))))
     ((Mark t env k) (match b
@@ -312,6 +312,11 @@
             (match r ((Met m2) (if (if (ag-dropped? x t) (ag-dropped? y t2) #f) r (ag-on j k k2 (ag-cells-in known) m2))) (else r))))))
       ((Enter _ _ _) (ag-inside-after j a b known m)) (else (Apart (quote shift)))))
     (else (Apart (quote step)))))
+(define (ag-half-read? h) (-> (sym) truth) (case h ((%car %cdr) #t) (else #f)))
+(define (ag-one-pair? h g as bs) (-> (sym sym (seq Val) (seq Val)) truth)
+  (if (if (ag-half-read? h) (ag-half-read? g) #f) (if (if (pair? as) (pair? bs) #f) (ag-twin? (%car as) (%car bs)) #f) #f))
+(define (ag-paired-first j a b x y known m) (-> (Judge Stop Stop Val Val (seq Told) Tree) Met)
+  (let ((p (ag-thing j)) (q (ag-thing j))) (ag-meet j a b (%cons (Halves (quote %car) x p y p) (%cons (Halves (quote %cdr) x q y q) known)) m)))
 (define (ag-dropped? x t) (-> (sym any) truth) (not (plain-asked? (mark-read t (Bare)) x)))
 (define (ag-place-of as) (-> ((seq Val)) int) (if (%null? as) -1 (match (%car as) ((Known n) (if (%eq? (%kind n) (quote int)) n -1)) (else -1))))
 (define (ag-same-access? j h g as bs known) (-> (Judge sym sym (seq Val) (seq Val) (seq Told)) truth)
