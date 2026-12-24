@@ -367,9 +367,10 @@
     (if (sym? v) (kept-slot cx (%symcat g (%symcat (quote -) v)) new) (new))))
 (define (blk-name g) (%symcat (quote blk:) g))
 (define (blk-ref g off) (list (quote %sym) (blk-name g) off))
-(define (blk-load cx k) (list (quote load) (quote i64) (quote (trusted readonly)) (blk-ref (name-at cx CUR-TOP) 0) (%mul 8 k)))
+;; The word the linker finds at a place: literals are placed before the code is linked, so code holds the literal itself and loads nothing.
+(define (word-in ref) (-> ((seq data)) (seq data)) (list (quote word-in) (kid ref 1) (%add (int-in-term (kid ref 2)) 1)))
 (define (static cx d)
-  (let ((v (vl cx (blk-load cx (slot-of cx (name-at cx CUR-TOP) d)))))
+  (let ((v (vl cx (word-in (sym-index cx d)))))
     (begin (if (sym? d) (word! cx KCONSTS v d) (if (pair? d) (word! cx PCONSTS v 1) 0)) v)))
 (define (sym-index cx a) (blk-ref (name-at cx CUR-TOP) (%mul 8 (slot-of cx (name-at cx CUR-TOP) a))))
 (define (op-index cx name)

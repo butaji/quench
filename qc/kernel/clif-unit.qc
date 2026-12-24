@@ -103,7 +103,7 @@
          (cx (printer-context st tab (quote kq.main) (case world ((open typed) 1) (else 0)) (if (pair? world) 2 (if (%eq? world (quote typed)) 1 0)) img n)))
     (ended (reset (Done (lower-work cx world term n))))))
 (define (lower-work cx world term n) (-> (PCx data data int) data)
-  (let ((imports (begin (global-slot! cx) (global-slot! cx) (each (fn (x) (count! cx TOPS x 1)) (quote (main kq.apply1 kq.main))) (group-open! cx (name-at cx INIT-NAME)) (if (pair? world) world (quote ())))))
+  (let ((imports (begin (global-slot! cx (quote ())) (global-slot! cx (quote ())) (each (fn (x) (count! cx TOPS x 1)) (quote (main kq.apply1 kq.main))) (group-open! cx (name-at cx INIT-NAME)) (if (pair? world) world (quote ())))))
     (let ((t (begin (map (fn (i) (import! cx i)) imports) (let ((u (rename cx (expr-of term printer-op?)))) (begin (map (fn (i) (rn-pop! cx (name-in-term (kid i 0)))) imports) (prep cx (prune-top u n)))))))
       (let ((open (if (num-at cx OPEN) (open-fns cx term t) (marked (quote ())))))
       (begin (print-init! cx t open) (fobjs-in-order! cx)
@@ -182,7 +182,7 @@
   (let ((x (bind-name b)) (e (bind-value b)))
     (match e
       ((Fun ps _) (list (base-name x) (quote fn) x (len ps) (small-of cx x)))
-      (else (if (const-term? e) (list (base-name x) (quote const) (printer-form e) x) (list (base-name x) (if (cons-term? e) (quote pair) (quote value)) x))))))
+      (else (if (const-term? e) (list (base-name x) (quote const) (printer-form e) x) (list (base-name x) (if (if (cons-term? e) #t (pair-term? e)) (quote pair) (quote value)) x))))))
 (define (exports-of cx t open) (-> (PCx Expr Marks) (seq data))
   (match t
     ((Let bs b) (over (fn (c acc) (if (if (fn? (bind-value c)) (%eq (mark-of open (bind-name c) 0) 1) #t) (%cons (export-of cx c) acc) acc)) (exports-of cx b open) (rev bs)))

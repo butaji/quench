@@ -306,7 +306,10 @@ impl Unit {
                 for (offset, kind, name, addend) in &b.relocs {
                     let (site, to) = (base + off + *offset as usize, at(name));
                     if to == 0 { return Err(format!("no address for {name}")) }
-                    apply(*kind, site, (to as i64 + addend) as isize).map_err(|e| format!("relocation {kind:?} at {site:#x}: {e}"))?;
+                    // An odd address asks for the word there: a literal, which is placed before the code.
+                    let what = to as i64 + addend;
+                    let what = if what & 1 == 1 && *kind == Reloc::Abs8 { unsafe { ((what - 1) as *const i64).read() } } else { what };
+                    apply(*kind, site, what as isize).map_err(|e| format!("relocation {kind:?} at {site:#x}: {e}"))?;
                 }
             }
             Ok(())

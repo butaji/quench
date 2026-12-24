@@ -96,6 +96,7 @@
     ((load) (let ((p (cell-text! c (kid a 2) (kid a 3)))) (list (quote load.) (nm (kid a 0)) CT-SP (flags-text (kid a 1)) CT-SP p)))
     ((uload8) (let ((p (cell-text! c (kid a 1) (kid a 2)))) (list (quote uload8.i64) CT-SP (flags-text (kid a 0)) CT-SP p)))
     ((uload32) (let ((p (cell-text! c (kid a 1) (kid a 2)))) (list (quote uload32) CT-SP (flags-text (kid a 0)) CT-SP p)))
+    ((word-in) (list (quote symbol_value.i64) CT-SP (gv-ref! c (nm (kid a 0)) (nt (kid a 1)))))
     ((get_pinned_reg) (list (quote get_pinned_reg.i64)))
     ((func_addr) (list (quote func_addr.i64) CT-SP (ref-new! c (quote fn) (fn-decl! c (kid a 0) (nm (kid a 1))) CT-NFN)))
     ((call) (let* ((f (fn-ref! c (kid a 0) (nm (kid a 1)))) (xs (vals! c (kids-from a 2)))) (list (quote call) CT-SP f (args-text xs))))
