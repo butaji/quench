@@ -322,7 +322,7 @@
    (if (%lt from to)
        (let ((held (gc-set S-LIVE (%add (gc-st S-LIVE) (%add (%sub to from) SEG-TOUCH))))) (gc-trace from (%sub to 8) top top lo (gc-st S-FRONTIER) lines e))
        top)))
-(gc-lines (fn (l last e) (gc-line-run l (%add last 1) e)))
+(gc-lines (fn (l last e) (if (%le l last) (let ((m (%write 1 l e))) (gc-lines (%add l 1) last e)) 0)))
 (gc-release
  (fn (b fr l keep from)
    (if (%lt b fr)
