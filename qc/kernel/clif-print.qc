@@ -129,7 +129,8 @@
   (if (if (%eq (int-level (%load cx FACTS) x) FLOAT) (branching? e) #f) (merged cx e RAW-FLOAT) (value cx e)))
 (define (whole-arms? a o) (-> (Expr Expr) truth) (if (int-op? a) (if (int-op? o) #t (int-lit? o)) (if (int-op? o) (int-lit? a) #f)))
 (define (int-op? e) (-> (Expr) truth) (match e ((Op o _) (case o ((%add %sub %mul) #t) (else #f))) (else #f)))
-(define (int-lit? e) (-> (Expr) truth) (match e ((Lit v) (match v ((Number _) #t) (else #f))) (else #f)))
+(define (int-lit? e) (-> (Expr) truth) (%eq? (lit-kind e) (quote int)))
+(define (lit-kind e) (-> (Expr) sym) (match e ((Lit v) (match v ((Number _) (quote int)) ((Both _) (quote pair)) (else (quote other)))) (else (quote none))))
 (define (value-form cx e) (-> (PCx Expr) (or sym int))
   (match e
     ((Name _) (atom-val cx e))
@@ -197,7 +198,7 @@
            0)))
 (define (cons-term? e) (-> (Expr) truth) (match e ((Op o _) (%eq? o (quote %cons))) (else (pair-term? e))))
 (define PLACED 2)
-(define (pair-term? e) (-> (Expr) truth) (match e ((Lit v) (match v ((Both _) #t) (else #f))) (else #f)))
+(define (pair-term? e) (-> (Expr) truth) (%eq? (lit-kind e) (quote pair)))
 (define (datum-of e) (-> (Expr) data) (match e ((Lit v) (match v ((Both p) p) (else (fail (quote not-a-pair))))) (else (fail (quote not-a-pair)))))
 (define (const-term? e) (-> (Expr) int)
   (match e

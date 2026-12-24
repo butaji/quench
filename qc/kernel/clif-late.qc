@@ -3,7 +3,7 @@
 (define (late-parts cx e) (-> (PCx Expr) Expr)
   (match e
     ((Fun ps b) (Fun ps (late-body cx ps (late-parts cx b))))
-    ((Let bs b) (Let (map (fn (c) (Bind (bind-name c) (late-parts cx (bind-value c)))) bs) (late-parts cx b)))
+    ((Let bs b) (Let (map (fn (c) (Bind (bind-name c) (match (join-in (list c)) ((Join _ ps j) (Fun ps (late-parts cx j))) (else (late-parts cx (bind-value c)))))) bs) (late-parts cx b)))
     ((If c a o) (If c (late-parts cx a) (late-parts cx o)))
     (else e)))
 (define (late-body cx ps b) (-> (PCx (seq sym) Expr) Expr)
