@@ -96,12 +96,15 @@
   (let ((ts (texts-met args p (quote ())))) (if (head-is? ts (quote open)) (quote _) (%cons (quote lits) (map (fn (a) (kid a 1)) (keep (fn (a) (pair? a)) ts))))))
 (define (types-flown types binds args x got) (-> ((-> (data) data) (-> (data) data) (-> (data) (seq data)) data (pair (seq data) (seq data))) (pair (seq data) (seq data)))
   (if (head-is? (%cdr got) (quote _)) got
-      (let ((t (types x)) (on (fn (xs got) (fold (fn (y got) (types-flown types binds args y got)) got xs))))
+      (let ((t (let ((t (types x))) (if (%eq? t (quote _)) (half-flown types binds args x (%car got)) t))) (on (fn (xs got) (fold (fn (y got) (types-flown types binds args y got)) got xs))))
         (cond ((not (%eq? t (quote _))) (if (%null? (%cdr got)) (%cons (%car got) (list t)) (if (same-data? (%car (%cdr got)) t) got (quote (() _)))))
               ((sym? x) (if (mem? x (%car got)) got
                 (let ((as (if (pair? (binds x)) (list (binds x)) (args x)))) (if (%null? as) (quote (() _)) (on as (%cons (%cons x (%car got)) (%cdr got)))))))
               ((head-is? x (quote let)) (on (list (kid x 2)) got)) ((head-is? x (quote if)) (on (list (kid x 2) (kid x 3)) got))
               (else (quote (() _)))))))
+(define (half-flown types binds args x seen) (-> ((-> (data) data) (-> (data) data) (-> (data) (seq data)) data (seq data)) data)
+  (let* ((w (cond ((head-is? x (quote %car)) (quote (ahead))) ((head-is? x (quote %cdr)) (quote (after ""))) (else (quote ())))) (ts (if (%null? w) w (%cdr (types-flown types binds args (kid x 1) (list seen))))))
+    (if (if (pair? ts) (not (%eq? (%car ts) (quote _))) #f) (app w (list (%car ts))) (quote _))))
 (define (told-flown types binds args p) (-> ((-> (data) data) (-> (data) data) (-> (data) (seq data)) data) data)
   (let ((ts (%cdr (types-flown types binds args p (quote (())))))) (if (pair? ts) (%car ts) (quote _))))
 (define (fitting to types t) (-> ((seq data) (-> (data) data) data) data)
