@@ -36,7 +36,7 @@
   (let* ((sc1 (strict-sc ss sc)) (vars (eval-vars ss)) (lex (eval-lex ss)) (strict (strict? sc1)) (annex (if strict (quote ()) (eval-annex ss sc lex vars)))
          (globals (if strict (quote ()) (global-functions (fn-decl-names ss) sc))))
     (begin
-      (if (any? (fn (x) (mem? x (map sc-name lex))) vars) (throw-syntax (quote eval-declaration)) 0)
+      (if (let ((names (nm-set-of (map sc-name lex)))) (any? (fn (x) (nm-has? names x)) vars)) (throw-syntax (quote eval-declaration)) 0)
       (if strict 0 (eval-global-check vars sc (realm-here (sc-realm sc))))
       (if strict 0 (global-fn-check globals (realm-here (sc-realm sc))))
       (if strict 0 (if (in-params? sc) (param-var-scan vars sc) 0))
