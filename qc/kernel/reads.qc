@@ -1,5 +1,6 @@
 ;; What a slot is known to hold on the way here: its number to the names it was read from or written to. A write to a number ends that number for every other block, a call ends all.
-(define (known-loads st t) (kl-in st (kl-times st (quote ()) t) (quote ()) t))
+(define (known-loads st t) (let ((w (kl-times st (quote ()) t))) (if (%null? (map-get w KL-TWICE (quote ()))) t (kl-in st w (quote ()) t))))
+(define KL-TWICE -1)
 (define (kl-base t) (arg (rd-args t) 0))
 (define (kl-slot t) (arg (rd-args t) 1))
 (define (kl-key st k) (let ((v (known-const st k))) (if (pair? v) (let ((n (int-or-0 (%car v)))) (if (%eq? n (%car v)) (if (%lt n 0) -1 n) -1)) -1)))
@@ -10,7 +11,12 @@
 (define (kl-times st w t)
   (cond ((not (pair? t)) w) ((%eq? (%car t) (quote quote)) w)
         (else (let ((w2 (fold-term (fn (x a) (kl-times st a x)) w t)) (k (kl-read st t)))
-          (if (%lt k 0) w2 (kl-put w2 k (kl-base t) (%add 1 (int-or-0 (kl-at w2 k (kl-base t))))))))))
+          (if (%le 0 k) (kl-counted w2 k (kl-base t))
+              (if (if (writes-slot? (%car t)) (sym? (kl-base t)) #f) (let ((k (kl-key st (kl-slot t)))) (if (%lt k 0) w2 (kl-written w2 k (kl-base t)))) w2))))))
+;; Without a slot of one block that is met twice there is nothing to know.
+(define (kl-counted w k b) (let ((n (int-or-0 (kl-at w k b)))) (kl-met (kl-put w k b (%add 1 n)) (%add n (int-or-0 (kl-at w (%sub -2 k) b))))))
+(define (kl-written w k b) (kl-met (kl-put w (%sub -2 k) b 1) (int-or-0 (kl-at w k b))))
+(define (kl-met w n) (if (%eq n 0) w (map-put w KL-TWICE (names-put (quote ()) (quote twice) 1))))
 (define (kl-wanted? st w t) (let ((k (kl-read st t))) (if (%lt k 0) #f (%lt 1 (int-or-0 (kl-at w k (kl-base t)))))))
 (define (kl-ended st kn t)
   (cond ((not (pair? t)) kn) ((case (%car t) ((quote fn) #t) (else #f)) kn)
