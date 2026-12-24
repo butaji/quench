@@ -133,7 +133,7 @@
             v))))
 (define (flat-answers rows) (fold (fn (r m) (if (%eq (%and (%car (%cdr r)) FLAT-ANSWER) 0) m (nm-put m (%car r) 1))) (quote ()) rows))
 (define (answer-typed st e v)
-  (if (case (%car v) ((S P) #t) (else #f)) (if (%eq (fn-answer st (e-name e)) 1) (parts-flat v) v) v))
+  (if (%eq (fn-answer st (e-name e)) 1) (parts-flat v) v))
 (define (parts-flat v)
   (case (%car v) ((S) (if (%eq (cadddr v) 1) v (known-as (cadr v) (caddr v) 1))) ((P) (list (quote P) (parts-flat (cadr v)) (parts-flat (caddr v)))) (else v)))
 (define (fn-answer st n) (cond ((sym? n) (nm-get (%load st R-ANSWERS) n 0)) ((pair? n) (let ((o (%car n))) (if (sym? o) (nm-get (%load st R-ANSWERS) o 0) (answer-in st (%cdr n))))) (else 0)))
