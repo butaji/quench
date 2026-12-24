@@ -5,7 +5,7 @@
     (if (pair? own) (each (fn (f) (use! st v f (quote %store) 2 e)) own) (use! st t (Wrote (fresh) at v) (quote %store) 0 e))))
 (define (made-now? to) (-> (Expr) truth) (match (bare to) ((Name n) (%eq (%symbyte n 0) 61)) (else #f)))
 (define (data-type! st q) (-> (State Term) Type)
-  (cond ((%eq? (%kind q) (quote int)) (if (if (%eq q 0) #t (%eq q 1)) (const! st q) (kinds! st 1)))
+  (cond ((%eq? (%kind q) (quote int)) (const! st q))
         ((%eq? (%kind q) (quote float)) (kinds! st (float-side q)))
         ((%null? q) (kinds! st 64))
         ((pair? q) (cell! st (data-type! st (%car q)) (data-type! st (%cdr q))))
