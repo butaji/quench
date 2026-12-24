@@ -32,7 +32,7 @@ const build = (N) => {
   const eight = new Uint8Array(8), word = new DataView(eight.buffer), low = (n) => word.setUint32(0, n, true), whole = (lo, hi) => (hi | 0) * 2 ** 32 + lo;
   const PUT = { bool: [1, (x) => low(+x)], int32: [4, low], int64: [8, (x) => { low(x); word.setUint32(4, Math.floor(x / 2 ** 32), true); }], big: [8, (x) => word.setBigInt64(0, x, true)], double: [8, (x) => word.setFloat64(0, x, true)] };
   const put = (p, type, x) => { if (p) { PUT[type][1](x); c('memcpy', p, eight, PUT[type][0]); } };
-  const bytes = (p, n) => { const b = Buffer.alloc(n); if (n) c('memcpy', b, p, n); return b; }, words = (p, n) => { const b = new Uint32Array(2 * n); if (n) c('memcpy', b, p, 8 * n); return Array.from({ length: n }, (_, i) => whole(b[2 * i], b[2 * i + 1])); };
+  const bytes = (p, n) => { const b = Buffer.alloc(n); if (n) c('memcpy', b, p, n); return b; }, halves = (p, n) => { const b = new Uint32Array(2 * n); if (n) c('memcpy', b, p, 8 * n); return b; }, words = (p, n, b = halves(p, n)) => Array.from({ length: n }, (_, i) => whole(b[2 * i], b[2 * i + 1]));
   const text = (p, n = -1, enc = 'utf8') => { must((p || !n) && n >= -1 && n < 2 ** 31); if (!p) return ''; if (enc !== 'utf16le') return bytes(p, n < 0 ? c('strlen', p) : n).toString(enc); if (n < 0) for (n = 0; bytes(p + 2 * n, 2).readUInt16LE(); n++); return bytes(p, 2 * n).toString(enc); };
   const kept = [], keep = (b) => { kept.push(b); return addr(b); }, room = (...xs) => { const p = c('malloc', 8 * xs.length); xs.forEach((x, i) => put(p + 8 * i, 'int64', x)); return p; };
   // Values: a handle is an index of V; a scope is the length V had, and what a closed one held goes when the next handle is made: addons return such a handle. T holds what C names by a number: references, promises, works.
@@ -53,9 +53,9 @@ const build = (N) => {
   const finalize = (env, o, cb, data, hint) => { if (!cb) return nop; const run = ending(env, cb, data, hint); gone.register(o, run, run); return () => { env.ends.delete(run); gone.unregister(run); }; };
   const nop = () => {}, refer = (v, count) => { const weak = isObject(v) || (typeof v === 'symbol' && Symbol.keyFor(v) === undefined) ? new WeakRef(v) : undefined; return id({ count, weak, v: count || !weak ? v : undefined }); };
   const fields = (env, o, p, n, stat) => {
-    must(p || !n); const all = words(p, 8 * n);
+    must(p || !n); const half = halves(p, 8 * n), all = words(p, 8 * n, half); // what follows a 32-bit field is not set
     for (let i = 0; i < 8 * n; i += 8) {
-      const [text8, key, method, getter, setter, value, flags, data] = all.slice(i, i + 8), at = flags % 2 ** 32, name = text8 ? text(text8) : V[key], label = typeof name === 'symbol' ? `[${name.description}]` : name; must(typeof name === 'symbol' || typeof name === 'string', 4);
+      const [text8, key, method, getter, setter, value, , data] = all.slice(i, i + 8), at = half[2 * i + 12], name = text8 ? text(text8) : V[key], label = typeof name === 'symbol' ? `[${name.description}]` : name; must(typeof name === 'symbol' || typeof name === 'string', 4);
       const d = { enumerable: !!(at & C.napi_enumerable), configurable: !!(at & C.napi_configurable) }, writable = !!(at & C.napi_writable);
       Reflect.defineProperty(stat && !(at & C.napi_static) ? o.prototype : o, name, getter || setter ? { ...d, get: getter ? callable(env, label, getter, data) : undefined, set: setter ? callable(env, label, setter, data) : undefined } : { ...d, writable, value: method ? callable(env, label, method, data) : V[value] }) || bad(1);
     }
@@ -179,7 +179,8 @@ const build = (N) => {
   return {
     dlopen(module, path, flags = C.RTLD_LAZY) {
       if (arguments.length < 2) throw Object.assign(new Error('process.dlopen needs at least 2 arguments.'), { code: 'ERR_MISSING_ARGS' });
-      load(); registered = 0; foreign = false; const file = N.enc(path + '\0'), so = c('dlopen', addr(file), flags | 0), sym = (n) => c('dlsym', so, n); if (!so) throw refused(); if (foreign || sym('node_register_module_v' + K.versions.modules)) throw Object.assign(new Error(`${path}: the addon is built against V8, not Node-API`), { code: 'ERR_DLOPEN_FAILED' });
+      load(); registered = 0; foreign = false; const file = N.enc(path + '\0'), so = c('dlopen', addr(file), flags & ~C.RTLD_LAZY | C.RTLD_NOW), sym = (n) => c('dlsym', so, n), any = path.replace(/\.abi\d+\./, '.napi.'); if (!so && any !== path && N.require('fs').existsSync(any)) return this.dlopen(module, any, flags); if (!so) throw refused(); // built for V8: the package's build for every engine lies beside it
+      if (foreign || sym('node_register_module_v' + K.versions.modules)) throw Object.assign(new Error(`${path}: the addon is built against V8, not Node-API`), { code: 'ERR_DLOPEN_FAILED' });
       const init = sym('napi_register_module_v1') || (registered ? words(registered + 16, 1)[0] : inits.get(so)); if (!init) throw Object.assign(new Error(registered ? 'Module has no declared entry point.' : `Module did not self-register: '${file && path}'.`), { code: 'ERR_DLOPEN_FAILED' }); inits.set(so, init);
       const ask = sym('node_api_module_get_api_version_v1'), env = { id: envs.length, path, ends: new Set(), last: 0, version: ask ? c('quench_call', ask) : 8 }; envs.push(env);
       const given = module.exports, r = native(env, init, [given]); if (r !== undefined && r !== given) module.exports = r;
