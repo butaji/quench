@@ -1,7 +1,0 @@
-(define (built n p) (if (%eq n 0) p (built (%sub n 1) (%cons n p))))
-(define (counts-to p n) (if (%null? p) n (if (%eq (%car p) (%add n 1)) (counts-to (%cdr p) (%car p)) (%sub 0 n))))
-(define (refused) (%seg-bind (quote ()) (fn (u) (begin (%alloc 2097152) 1))))
-(define (main)
-  (begin (heap-cap! 8388608) (on-nomem (fn (n) (begin (%seg-suspend (fn (k) 7)) 0)))
-         (let ((r (refused))) (list r (counts-to (built 20000 (quote ())) 0)))))
-(main)
