@@ -161,6 +161,16 @@ fn clock_start() -> &'static std::time::Instant {
     START.get_or_init(std::time::Instant::now)
 }
 
+pub const fn index(name: &str) -> usize {
+    let (mut i, name) = (0, name.as_bytes());
+    loop {
+        let (n, mut j) = (OPS[i].0.as_bytes(), 0);
+        while j < n.len() && n.len() == name.len() && n[j] == name[j] { j += 1 }
+        if j == name.len() && j == n.len() { return i }
+        i += 1;
+    }
+}
+
 pub fn find(name: &str) -> Option<usize> {
     OPS.iter().position(|(n, _)| *n == match name { "%slot" => "%load", "%slot!" => "%store", _ => name })
 }

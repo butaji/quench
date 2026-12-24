@@ -79,7 +79,7 @@ impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) }
 
 const KINDS: [&str; 7] = ["int", "float", "ptr", "fn", "sym", "nil", "list"];
 
-pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7], pub made: std::cell::Cell<Vec<u8>> }
+pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Quick>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Quick>>, pub kinds: [W; 7], pub made: std::cell::Cell<Vec<u8>> }
 
 fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     #[cfg(target_os = "linux")]
@@ -140,7 +140,7 @@ impl Mem {
     fn heap(&self) -> (u64, u64) { let (p, n) = self.maps[0]; let lo = (p as u64).next_multiple_of(BLOCK_BYTES); (lo, lo + n as u64 - BLOCK_BYTES) }
 
     /// The static texts by their bytes; the names of the kinds are the first.
-    fn strs(&self) -> std::cell::RefMut<'_, std::collections::HashMap<Vec<u8>, W, super::Fixed>> {
+    fn strs(&self) -> std::cell::RefMut<'_, std::collections::HashMap<Vec<u8>, W, super::Quick>> {
         let mut t = self.strs.borrow_mut();
         if t.is_empty() { t.extend(KINDS.into_iter().zip(self.kinds).map(|(k, w)| (k.as_bytes().to_vec(), w))) }
         t
@@ -156,7 +156,12 @@ impl Mem {
         *self.pairs.borrow_mut().entry((a.0, d.0)).or_insert_with(|| { let w = self.alloc_static(K_PAIR, 2); set(w, PAIR_CAR, a); set(w, PAIR_CDR, d); w })
     }
     pub fn static_str(&self, bytes: &[u8]) -> W {
-        *self.strs().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
+        let mut t = self.strs();
+        if let Some(&w) = t.get(bytes) { return w }
+        let w = self.alloc_static(K_STR, str_words(bytes.len()));
+        fill_str(w, bytes, &[]);
+        t.insert(bytes.to_vec(), w);
+        w
     }
     /// The texts made here from FROM on: one kept at its address in another process is not among them.
     pub fn texts(&self, from: u64) -> Vec<W> { self.strs().values().copied().filter(|w| (from..self.static_next()).contains(&w.payload())).collect() }
