@@ -809,6 +809,9 @@
     (Law name (same-or "residual " got expected))))
 (define (mix-case-laws img)
   (app (list
+    (extern-law img (quote mix-sunk-write)
+      (quote ((fn (x y) (let ((c (%alloc 1))) (if x (let ((a (%store c 0 (%store y 0 9)))) a) c))) x y))
+      "(if x (let ((v%1 (%store y 0 9))) 9) (%alloc 1))")
     (extern-law img (quote mix-fresh)
       (quote ((let ((fresh (fn () (let ((c (%alloc 2))) (let ((a (%store c 0 7)) (b (%store c 1 8))) c))))
                     (fixed (fn () (%add 3 4))))
