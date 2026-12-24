@@ -37,8 +37,9 @@ is() { [ "$2" = "$3" ] || { cat "$T/log"; echo "push-red: $1: wanted $2, got $3"
 try out "a push that turns a row red" 12 ok
 # The row turns red on the branch: a join does that, here a push past the script; the check of the pushed tip lists it.
 echo 14 > speed; git commit -qam joined; git push -q origin v2-experimental
-try out "a red row that is not listed" 14 ok
-echo "14 since the push of joined" > "$QUENCH_SHARED/quench-repairs/speed.red"
+try out "a wrong answer beside a red row that is not listed" 14 wrong; is "nothing is measured for a wrong answer" none "$(red)"
+try out "a push that is worse than a red row that is not listed" 15 ok; is "the bare tip lists its own value" 14 "$(red)"
+rm "$QUENCH_SHARED/quench-repairs/speed.red"; try in "a push that is not worse than a red row that is not listed" 14 ok; is "the row is listed" 14 "$(red)"
 try in "a push that is not worse" 14 ok
 grep -q "red on v2-experimental: speed at 14.*nobody repairs it" "$T/log" || { cat "$T/log"; echo "push-red: the red row was not named"; exit 1; }
 try out "a second push that makes the red row worse" 15 ok
