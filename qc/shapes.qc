@@ -403,7 +403,7 @@
  (takes vr-replaced rterms int sym) (gives vr-replaced rterms)
  (takes vr-bit snlook sym rterm) (gives vr-bit int) (takes vr-entered snlook snst sym names names ints snfacts rterms rterms) (gives vr-entered rterm)
  (takes vr-told ints ints rterms) (gives vr-told ints) (takes vr-tests ints ints rterms) (gives vr-tests rterms) (takes vr-kept sym (seq rbind) rbinds rterm) (gives vr-kept (or nil rterm)) (takes vr-unmade sym (seq vrway) (seq rbind)) (gives vr-if rterm) (takes vr-under snfacts snway)
- (gives vr-under snfacts) (takes vr-call snlook snst sym names names helds sym snfacts rterms rterms) (takes vr-holds? snfacts names nameset (seq snfact) heldf)
+ (gives vr-under snfacts) (takes vr-call snlook snst sym names names helds sym snfacts rterms rterms) (takes vr-passed snfacts names nameset (seq snfact) helds) (gives vr-passed (pair bool rterms)) (takes vr-holds? snfacts names nameset (seq snfact) heldf)
  (takes cr-loop sym sym int ints ints int) (gives cr-way int) (takes cr-clear? crloop rterm) (takes cr-again crloop rterms rterms) (gives cr-again rterm) (takes cr-given _ crloop rterms rterm)
  (gives cr-given rterm) (takes cr-stored _ crloop ints rterms rterm) (gives cr-stored rterm) (takes cr-dropped _ crloop rlam rterm) (gives cr-dropped rterm) (takes cr-outside _ crloop rlam rterm)
  (gives cr-outside rterm) (takes cr-called _ crloop rterms) (gives cr-called rterm) (takes cr-put-back _ rterm ints rterm rterm) (gives cr-put-back rterm)
