@@ -57,6 +57,7 @@
 (define (placeless t)
   (if (if (pair? t) (%eq? (%car t) (quote func)) #f) (list (quote func) (kid t 1) (kid t 2) (kid t 3) (kid t 4) (kid t 5) (kid t 6) (nameless (kid t 7))) t))
 (define (nameless text) (if (pair? text) (%cons "" (%cdr text)) text))
+(define (fixed-callee look f) (-> (Look Value) any) (quote ()))
 (define (callee-from look body fa at)
   (match look
     ((Look heat tree source left path)
