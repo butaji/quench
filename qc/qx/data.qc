@@ -151,7 +151,7 @@
                (lets (tbl-of (binds-met t (quote ())))) (known (fn (x) (if (sym? x) (type-of x) (if (pair? x) (given (%car x)) (quote _)))))
                (flown (fn (p) (let ((t (told-texts args p))) (if (%eq? t (quote _)) (told-flown known (fn (x) (let ((e (tbl-get lets x (quote ())))) (if (head-is? e (quote fn)) (quote ()) e))) either p) t))))
                (written (fn (word t n ps) (let ((xs (keep (fn (p) (mem? (taken p (fn (o) (all-kids (tbl-get params o (quote ()))))) (all-kids (tbl-get t (param-owner p) (quote ()))))) ps))) (if (%null? xs) xs (list (%cons word (%cons n xs))))))))
-          (app (let ((all (all-fns t (quote ())))) (filled-rows all (concat-map (fn (b) (let ((n (kid b 0)) (ps (all-kids (kid (kid b 1) 1)))) (app (written (quote fills) fills n ps) (written (quote changes) changes n ps)))) all)))
+          (app (let ((all (all-fns t (quote ())))) (app (concat-map (fn (b) (if (%eq? (made-stem (kid b 0)) "") (written (quote changes) changes (kid b 0) (all-kids (kid (kid b 1) 1))) (quote ()))) all) (filled-rows all (concat-map (fn (b) (let ((n (kid b 0)) (ps (all-kids (kid (kid b 1) 1)))) (app (written (quote fills) fills n ps) (written (quote changes) changes n ps)))) all))))
           (concat-map (fn (b)
             (let* ((n (kid b 0)) (ps (all-kids (kid (kid b 1) 1))) (ts (map (fn (p) (let ((t (let ((t (type-of p))) (if (%eq? t (quote _)) (flown p) t)))) (if (if (%eq? t (quote _)) #f (bare-read? (%sys-text p) (kid (kid b 1) 2))) (list (quote pairs) t) t))) ps)) (g (given n)))
               (app (if (all? (fn (t) (%eq? t (quote _))) ts) (quote ()) (list (%cons (quote takes) (%cons n ts))))

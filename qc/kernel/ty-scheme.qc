@@ -10,7 +10,7 @@
 (define VARS-MOST 1500)
 (define (whole-scheme! st sm t) (-> (State Schemer Type) (seq Scheme))
   (let ((vs (own-vars sm (list1 t))))
-    (if (%lt VARS-MOST (len vs)) (quote ())
+    (if (%lt VARS-MOST (len vs)) (list1 (Scheme t (quote ())))
         (begin (each (fn (p) (match (reached st sm #f (list1 p)) ((Reached _ cs) (if (meet-in? cs) 0 (split-param! st cs))))) (arrow-takes t))
                (list1 (Scheme t vs))))))
 (define (made! sm m) (-> (Schemer Made) int) (let ((c (%load sm N-COUNTS))) (shift k (Copied (%cons m (%load c C-MADE)) (%load c C-COPIES) k))))
