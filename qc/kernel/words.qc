@@ -4,7 +4,7 @@
 (define (kept-let t u) (if (same-parts? t u 3) t u))
 (define (same-parts? a b d)
   (cond ((not (pair? a)) (if (same-atom? a b) #t #f)) ((%eq? a b) #t) ((%eq d 0) #f) ((not (pair? b)) #f)
-        ((same-parts? (%car a) (%car b) (%sub d 1)) (same-parts? (%cdr a) (%cdr b) d)) (else #f)))
+        ((if (pair? (%car a)) (same-parts? (%car a) (%car b) (%sub d 1)) (same-atom? (%car a) (%car b))) (same-parts? (%cdr a) (%cdr b) d)) (else #f)))
 (define (same-part? a b) (if (pair? a) (%eq? a b) (if (same-atom? a b) #t #f)))
 (define (map-same f xs)
   (if (pair? xs)
