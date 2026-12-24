@@ -1,4 +1,4 @@
-(define (R-GLOBAL) 0) (define (R-GLOBAL-LEX) 1) (define (R-EVAL) 2) (define (R-RXLEG) 3) (define (R-PROMC) 4) (define (R-ITERS) 5) (define (R-ARRVALS) 6)
+(define (R-GLOBAL) 0) (define (R-EVAL) 2) (define (R-RXLEG) 3) (define (R-PROMC) 4) (define (R-ITERS) 5) (define (R-ARRVALS) 6)
 (define (R-AGENT) 7) (define (R-OBJP) 8) (define (R-FUNCP) 9) (define (R-ARRP) 10) (define (R-ERRP) 11)
 (define (R-TYPEERRP) 12) (define (R-REFERRP) 13) (define (R-RANGEERRP) 14) (define (R-SYNTAXERRP) 15) (define (R-EVALERRP) 16) (define (R-URIERRP) 17)
 (define (R-AGGERRP) 18) (define (R-NUMP) 19) (define (R-BOOLP) 20) (define (R-STRP) 21) (define (R-SYMP) 22) (define (R-BIGINTP) 23)
@@ -38,8 +38,8 @@
   (let ((r (object-from o))) (begin (add-data r (quote value) (quote ()) 7) (add-data r (quote done) #t 7) r)))
 (define (realm-new agent lex) (-> ((or Cell nil) (or LexTable nil)) Realm)
   (let* ((o (object-proto)) (f (mkobj o (quote function) (listed (fn (this args nt) (quote ()))))) (e (object-from o))
-         (ai (object-from o)) (it (object-from o)) (ta (object-from o)))
-    (Realm (object-from o) lex (quote ()) (quote ()) (quote ()) (quote ()) (quote ()) agent
+         (ai (object-from o)) (it (object-from o)) (ta (object-from o)) (g (object-from o)))
+    (Realm g (GlobalBindings lex (js-to-dict g)) (quote ()) (quote ()) (quote ()) (quote ()) (quote ()) agent
       o f (array-proto o) e (object-from e) (object-from e) (object-from e) (object-from e) (object-from e) (object-from e)
       (object-from e) (mkobj o (quote number) 0) (mkobj o (quote boolean) #f) (mkobj o (quote string) EMPTY) (object-from o)
       (object-from o) (object-from o) ai (object-from o) (object-from o) (object-from o) (object-from o) (object-from o) (object-from o)
