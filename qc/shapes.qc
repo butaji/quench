@@ -308,7 +308,7 @@
  (gives late-made spine) (gives late-one spine)
   (takes cells-late _ spine)
   (gives cells-late spine)
-  (takes cell-late _ rbind spine)
+  (takes cells-each _ rbinds saidby spine) (gives cells-each spine) (takes cell-late _ rbind saidby spine)
   (gives cell-late spine)
   (takes cell-made? rterm)
   (takes cell-part? rterm)
