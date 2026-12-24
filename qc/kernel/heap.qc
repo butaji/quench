@@ -260,9 +260,7 @@
            (if (%eq way 2) (gc-frames-up (%word (%add sp (%shl (gc-lowest (%shr m 16) 0) 3))) s up ms lo fr lines e)
                (let ((from (if (%eq way 1) 20 16)) (next (%add sp (%shl (%sub 31 from) 3)))
                       (a (gc-places (%shr (%and m 2147483647) from) sp ms lo fr lines e))
-                      (b (if (%lt m 2147483648) 0
-                             (if (%eq (%and m 32768) 0) (gc-map-more at 1 next ms lo fr lines e)
-                                 (let ((h (gc-map-word at 1)) (w (gc-found sp (%add sp (%shl (%sub (%and h 2147483647) 1) 3)) ms lo fr lines e))) (if (%lt h 2147483648) 0 (gc-map-more at 2 next ms lo fr lines e)))))))
+                      (b (if (%lt m 2147483648) 0 (gc-map-more at 1 next ms lo fr lines e))))
                  (gc-frames (%add (if (%eq way 1) (%add (%word size) (%shl (%and (%shr m 16) 15) 3)) size) 8) s up ms lo fr lines e))))
          (os-dies (quote "the stack holds a frame without a map"))))))
 (gc-map-word (fn (at i) (%and (%word (%add at (%add 1 (%mul 5 i)))) 4294967295)))

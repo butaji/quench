@@ -551,7 +551,7 @@
    (let ((mine (gc-st S-TRY)) (a (gc-set S-TRY (seg-of s SEG-TRY))) (b (seg-to s SEG-NEXT (gc-st S-SEG))) (c (gc-set S-SEG s)) (up (gc-st S-ASKED)) (d (seg-to s SEG-UP-ASKED up)) (e (gc-set-at S-ASKED s))
          (r (if (%null? go) (%seg-switch (%add s SEG-UP-SP) (seg-of s SEG-SP) v) (%seg-start (%add s SEG-UP-SP) (seg-limit s) go 0)))
          (f (seg-to s SEG-TRY (gc-st S-TRY))) (g (gc-set S-TRY mine)) (h (gc-set S-SEG (seg-of s SEG-NEXT))) (i (gc-set-at S-ASKED up)))
-     (if (%eq (seg-of s SEG-WAITS) 1) (let ((w (seg-to s SEG-WAITS 0)) (to (seg-given)) (k (%peek (%add s SEG-HELD)))) (if (%ptr? to) (to k) 0))
+     (if (%eq (seg-of s SEG-WAITS) 1) (let ((w (seg-to s SEG-WAITS 0)) (to (seg-given)) (empty (gc-set S-GIVEN 0)) (k (%peek (%add s SEG-HELD)))) (if (%ptr? to) (to k) 0))
          (let ((n (seg-to s SEG-NEXT (gc-st S-SEG-FREE))) (m (gc-set S-SEG-FREE s)) (p (gc-set S-SPENT (gc-larger 0 (%sub (gc-st S-SPENT) SEG-TOUCH))))) r)))))
 ;; What a waiting segment is held by: its name, 0 once it went on.
 (os.seg-suspend
