@@ -517,7 +517,7 @@
  (takes sn-plain? rnode) (takes sn-simple? rterm)
  (takes ends-met sxb rterm) (gives ends-met rterm) (takes em-node sxb rnode) (gives em-node rterm) (takes em-if sxb rif rterm) (gives em-if rterm) (takes em-opened sxb rterm) (gives em-opened rterm) (takes em-one rterm)
  (gives em-one rterm) (takes em-branches? rterm) (takes em-args sxb rterms rterms rterm) (gives em-args rterm) (takes em-under sxb rterm) (gives em-under rterm)
- (takes em-let sxb rterm sym rterm rterm) (gives em-let rterm) (takes em-head rterm) (gives em-head rterm) (takes em-first rterms) (gives em-first rterm) (takes sn-lo snfact)
+ (takes em-let sxb rterm sym rterm rterm) (gives em-let rterm) (takes em-forked? rterm) (takes em-spot sxb sym rterm (-> (rterm) rterm)) (gives em-spot (or nil (pair rif (-> (rterm) rterm)))) (takes em-head rterm) (gives em-head rterm) (takes em-first rterms) (gives em-first rterm) (takes sn-lo snfact)
  (gives sn-lo int) (takes sn-hi snfact) (gives sn-hi int) (takes sn-span int int int) (gives sn-span snfact) (takes sn-int int int) (gives sn-int snfact) (takes sn-join snfact snfact)
  (gives sn-join snfact) (takes sn-kind snfact int) (gives sn-kind snfact) (takes sn-unless snfact int) (gives sn-unless snfact) (takes sn-within snfact int int) (gives sn-within snfact)
  (takes sn-facts snst) (gives sn-facts snfacts) (takes sn-old snst) (gives sn-old snfacts) (takes sn-defs snst) (gives sn-defs sndefs) (takes sn-asks snst) (gives sn-asks snasks)
