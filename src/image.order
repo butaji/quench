@@ -244,7 +244,7 @@ kid-put
 slot-next
 nth
 cx-global
-shape-with
+shape-walk
 shape-line
 cx-call
 nm-at%2
