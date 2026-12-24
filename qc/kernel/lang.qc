@@ -1,4 +1,5 @@
 (define NORMAL (quote normal)) (define BREAK (quote break)) (define CONT (quote continue)) (define RET (quote return))
+(define (tl t) (if (pair? t) (%cdr t) (quote ())))
 (define NL "\n") (define EMPTY "")
 (define (tab-text) (%symbytes (quote (9))))
 
