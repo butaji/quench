@@ -8,6 +8,7 @@
  (type rnode (or (pair (lits quote) (pair any nil)) rlet rlam (pair (lits if) (pair rterm (pair rterm (pair rterm nil)))) (pair (lits shift) (pair sym (pair rterm nil))) ropnode))
  (type rstore (pair (lits %store %slot!) (pair rterm (pair rterm (pair rterm nil))))) (type rload (pair (lits %load %slot) (pair rterm (pair rterm nil))))
  (type snfact (pair int (pair int (pair int (or nil (pair (or nil sym) (or nil (pair (seq sym) nil)))))))) (type snfacts (or nil (block int (seq (pair sym snfact))) (pair snfacts snfacts)))
+ (type exmarks (or nil (block int (seq (pair sym int))) (pair exmarks exmarks))) (type exparams (or nil (block int (seq (pair sym names))) (pair exparams exparams))) (type exfrom (or nil (block int (seq (pair sym rterms))) (pair exfrom exfrom))) (type exby (or nil (block int (seq (pair sym (seq names)))) (pair exby exby))) (type exflow (pair exfrom (seq names))) (type exseen (pair snfacts (pair exmarks (pair int nil)))) (type exwork (pair sxb (pair snlook (pair exparams (pair exmarks nil)))))
  (type sndef (pair snfacts (pair names (pair rterm nil)))) (type sndefs (or nil (block int (seq (pair sym sndef))) (pair sndefs sndefs)))
  (type snasks (or nil (block int (seq (pair sym names))) (pair snasks snasks))) (type snst (pair snfacts (pair snfacts (pair sndefs (pair snasks (pair sym (pair names names)))))))
  (type snmore (seq (pair sym snfact))) (type snway (or nil (pair int snmore))) (type snways (pair snway snway)) (type snlook (-> (rterm) (or nil (pair any nil)))) (type snrun (pair snfact snst))
