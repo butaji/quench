@@ -60,16 +60,16 @@ export default {
     const VOID = /^(access|close|rename|link|symlink|copyFile|unlink|rmdir|f?chmod|[fl]?chown|[fl]?utimes|ftruncate|fsync|fdatasync)$/;
     const o = { kUsePromises, statValues, bigintStatValues, kFsStatsFieldsNumber: 18, FSReqCallback: class FSReqCallback { constructor(big) { this.bigint = big; } } };
     for (const k in rows) {
-      const [n, paths, f, as = k] = rows[k], fail = (r, a) => N.err(r, as, paths ? a[0] : null, paths === 2 ? a[1] : null), isErr = (r) => typeof r === 'number' && r < 0;
+      const [n, paths, f, as = k] = rows[k], none = VOID.test(k), stats = /^l?stat$/.test(k), fail = (r, a) => N.err(r, as, paths ? a[0] : null, paths === 2 ? a[1] : null), isErr = (r) => typeof r === 'number' && r < 0;
       o[k] = (...a) => {
-        const req = a[n], v = a.slice(0, n);
-        if (req === kUsePromises) return new Promise((ok, no) => { const r = f(...v); N.later(() => isErr(r) ? no(fail(r, v)) : ok(VOID.test(k) ? undefined : r)); });
-        if (req && typeof req === 'object') { const r = f(...v); N.later(() => { const d = N.require('internal/async_hooks'); isErr(r) ? req.oncomplete(fail(r, v)) : VOID.test(k) ? req.oncomplete(null) : req.oncomplete(null, r); }); return; }
-        const r = f(...v);
-        if (!isErr(r)) return VOID.test(k) ? undefined : r;
-        const last = a[n + 1]; if (/^l?stat$/.test(k) && last === false && (r === -C.ENOENT || r === -C.ENOTDIR) || k === 'fstat' && last === true) return undefined;
+        const req = a[n]; // no row's function takes more than its N arguments
+        if (req === kUsePromises) return new Promise((ok, no) => { const r = f(a[0], a[1], a[2], a[3], a[4]); N.later(() => isErr(r) ? no(fail(r, a)) : ok(none ? undefined : r)); });
+        if (req && typeof req === 'object') { const r = f(a[0], a[1], a[2], a[3], a[4]); N.later(() => { const d = N.require('internal/async_hooks'); isErr(r) ? req.oncomplete(fail(r, a)) : none ? req.oncomplete(null) : req.oncomplete(null, r); }); return; }
+        const r = f(a[0], a[1], a[2], a[3], a[4]);
+        if (!isErr(r)) return none ? undefined : r;
+        const last = a[n + 1]; if (stats && last === false && (r === -C.ENOENT || r === -C.ENOTDIR) || k === 'fstat' && last === true) return undefined;
         if (last && typeof last === 'object') { last.errno = r; last.code = N.uv[r][0]; last.syscall = as; return undefined; }
-        throw fail(r, v);
+        throw fail(r, a);
       };
     }
     class FileHandle {
