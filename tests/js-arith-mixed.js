@@ -29,3 +29,31 @@ check(!(operand("h", NaN) >= operand("i", 3)) && trace === "abcdefghi");
 check("a" + "b" === "ab");
 check(operand("j", "s") + operand("k", 1n) === "s1" && trace === "abcdefghijk");
 check(operand("l", 2) + operand("m", "s") === "2s" && trace === "abcdefghijklm");
+function relations(a, b, lt, le, gt, ge) {
+    check((a < b) === lt);
+    check((a <= b) === le);
+    check((a > b) === gt);
+    check((a >= b) === ge);
+}
+relations(NaN, .5, false, false, false, false);
+relations(.5, NaN, false, false, false, false);
+relations(-0, 0, false, true, false, true);
+relations("12", "2", true, true, false, false);
+relations("2", "2", false, true, false, true);
+relations(2n, "2", false, true, false, true);
+relations("2.5", 2n, false, false, false, false);
+relations(2n, NaN, false, false, false, false);
+relations(2.5, 2n, false, false, true, true);
+relations(2n, Infinity, true, true, false, false);
+trace = "";
+relations(operand("L", 2), operand("R", 2), false, true, false, true);
+check(trace === "LRLRLRLR");
+function branch(x, y) {
+    if (x < y) return "less";
+    return x === y ? "same" : "other";
+}
+check(branch("12", "2") === "less");
+check(branch(2, 2) === "same");
+check(branch(NaN, NaN) === "other");
+function fallback(x) { return x ? 1 : 0; }
+check(fallback("") === 0 && fallback([]) === 1 && fallback(NaN) === 0);

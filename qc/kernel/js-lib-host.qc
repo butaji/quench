@@ -33,7 +33,7 @@
            P)))
 (define (host-argv) (-> () JSObject) (let ((ws (%sys-args))) (mkarray (if (%null? (%cdr ws)) ws (argv-from (%car ws) (%cdr ws))))))
 (define (argv-from me ws) (-> (sym (seq sym)) (seq sym))
-  (cond ((%null? ws) (list1 me)) ((%eq? (%car ws) "--no-jit") (%cons me (%cdr ws))) ((%eq? (%car ws) "*") (%cons me (%cons me (%cdr ws)))) (else (%cons me ws))))
+  (cond ((%null? ws) (list1 me)) ((%eq? (%car ws) "--no-jit") (%cons me (%cdr ws))) ((%eq? (%car ws) "") (%cons me (%cons me (%cdr ws)))) (else (%cons me ws))))
 (define (host-arg v) (-> (JSValue) any) (if (array? v) (map host-word (iterate-list v)) (host-word v)))
 (define (host-word v) (-> (JSValue) (or int sym (pair sym int)))
   (cond ((cls? v (quote typed)) (%cons (ty-bytes v) (ty-off v)))

@@ -7,10 +7,10 @@
 (define (mix-costs term division)
   (let* ((fx (%car (external-analysis term (heads division))))
          (sizes (%load (%load fx COLS) WHOLE))
-         (named (keep (fn (e) (sym? (e-name e))) (%load fx LT))))
+         (named (keep (fn (e) (sym? (e-plan e))) (%load fx LT))))
     (list (quote whole-size) WHOLE-SIZE (quote endless) ENDLESS
           (quote (name size mark parameters))
-          (map (fn (e) (list (e-name e) (%load sizes (%car e)) (e-whole? e) (e-pdyn e))) named))))
+          (map (fn (e) (list (e-plan e) (%load sizes (%car e)) (e-whole? e) (e-pdyn e))) named))))
 (define (change fx r) (fills fx)
   (case (%car r)
     ((int) (%store (%load fx NUMS) (cadr r) (caddr r)))

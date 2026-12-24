@@ -22,6 +22,8 @@ mkdir -p "$MEMO" target
 # the push that turned it red; ROW names who repairs it (bash push.sh repairing ROW WHO). A speed or size row
 # ("measured > limit") that is listed does not stop a push that measures at or below that lowest value: comparing with
 # the newest tip instead would let the row climb join by join. Its limit stays, so it is red until it is back under it.
+# The five rows that count unproved specialization steps (OPEN) are held the same way until P2 and P3 are proved: their
+# limit stays zero, and a count above the lowest one measured on a tip stops the push.
 # Every other failure stops the push, also a row that this push turned red. A pushed tip that passes a row unlists it.
 REPAIRS=$SHARED/quench-repairs; mkdir -p "$REPAIRS"
 who() { cat "$REPAIRS/$1" 2>/dev/null || echo "nobody repairs it; take it: bash push.sh repairing $1 YOUR-THREAD"; }
@@ -29,7 +31,8 @@ if [ "${1:-}" = repairing ]; then
   ( set -C; echo "${*:3}, since $(date -u +%H:%M) UTC" > "$REPAIRS/$2" ) 2>/dev/null || echo -n "taken already: "
   cat "$REPAIRS/$2"; exit
 fi
-over() { sed -n 's/^law \([^ ]*\) FAIL \([0-9]*\) > [0-9]*$/\1 \2/p' "$1" | sort -u; }
+OPEN='open-(lua|js|qc|tagged|linked)'
+over() { sed -nE -e 's/^law ([^ ]*) FAIL ([0-9]+) > [0-9]*$/\1 \2/p' -e "s/^law ($OPEN) FAIL ([0-9]+) unverified, expected zero$/\1 \3/p" "$1" | sort -u; }
 say_red() {
   local f row
   for f in "$REPAIRS"/*.red; do
@@ -39,7 +42,7 @@ say_red() {
 }
 # Every failed part of the check has failed laws, and each of them is a listed row with a limit, at or below its lowest value.
 excused() {
-  over "$1" | while read -r row v; do rows < "${WRITTEN[0]}" | grep -q "^$row " || continue; echo "$row $v $(cut -d' ' -f1 "$REPAIRS/$row.red" 2>/dev/null)"; done |
+  over "$1" | while read -r row v; do { rows < "${WRITTEN[0]}"; echo "$row" | sed -nE "s/^($OPEN)$/\1 0/p"; } | grep -q "^$row " || continue; echo "$row $v $(cut -d' ' -f1 "$REPAIRS/$row.red" 2>/dev/null)"; done |
     awk 'NR==FNR { if ($3 != "" && $2+0 <= $3+0) ok["law " $1 " FAIL"]; next }
          /^law .* FAIL/ { n++; if (!(($1 " " $2 " " $3) in ok)) bad=1 }
          /^check: [0-9]+ failing/ { if ($2+0 != n+0) bad=1; if (n) red["rows"]; n=0 }
