@@ -134,7 +134,7 @@
         ((%eq? (%car t) me) (fold (fn (a got) (sd-calls me a got)) (%cons (%cdr t) acc) (%cdr t)))
         (else (fold (fn (a got) (sd-calls me a got)) acc t))))
 (define (sd-steady calls ps)
-  (let ((moved (fold (fn (as m) (if (%null? as) (names-set ps) (fold2 (fn (p a m2) (if (%eq? a p) m2 (names-put m2 p 1))) m ps as))) (quote ()) calls)))
+  (let ((moved (if (any? (fn (as) (%null? as)) calls) (names-set ps) (fold (fn (as m) (fold2 (fn (p a m2) (if (%eq? a p) m2 (names-put m2 p 1))) m ps as)) (quote ()) calls))))
     (names-set (keep (fn (p) (not (pair? (names-get moved p)))) ps))))
 (define (steady st t)
   (cond ((not (pair? t)) t) ((quoted? t) t)
