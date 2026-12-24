@@ -7,7 +7,7 @@
 (define (at-all st table es) (-> (sxb nameset (seq any)) int) (fold (fn (e n) (%or n (at-writes st table e))) 0 es))
 (define (at-head st table e) (-> (sxb nameset any) int)
   (let ((h (kid e 0)))
-    (cond ((not (sym? h)) SLOTS-ANY) ((writes-slot? h) (slot-bit (ag-place e 2))) ((if (writes-none? h) #t (%eq? h (quote same?))) 0) (else (wrote-by table h)))))
+    (cond ((not (sym? h)) SLOTS-ANY) ((writes-slot? h) (slot-bit (ag-place e 2))) ((writes-none? h) 0) (else (wrote-by table h)))))
 (define (at-kept? st table t) (-> (sxb nameset any) truth)
   (all? (fn (b) (at-most? (at-writes st table (kid (kid b 1) 2)) (wrote-by table (kid b 0)))) (mark-fns t (quote ()))))
 (define (at-wrote st before after) (-> (sxb any any) (-> (Val) int))
