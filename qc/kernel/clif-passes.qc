@@ -221,7 +221,7 @@
 (define (close! cx) (code! cx BLOCKS (%cons (app (code-at cx CUR-HEAD) (rev (code-at cx CUR))) (code-at cx BLOCKS))))
 (define INLINE-COST 9)
 (define ONCE-COST 12)
-(define FEW-COST 20)
+(define FEW-COST 16)
 (define OPEN-DEPTH 3)
 (data Small (Small (f Expr) (size int)) (NoSmall (n nil)))
 (define (tiny? x f) (-> (sym Expr) Small)
