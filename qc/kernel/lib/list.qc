@@ -90,5 +90,6 @@
 (define (copies-of n x) (if (%lt n 1) (quote ()) (%cons x (copies-of (%sub n 1) x))))
 (define (process-number) (-> () sym)
   (let ((t (%sys-read (%symbytes (quote (47 112 114 111 99 47 115 101 108 102 47 115 116 97 116)))))) (if (sym? t) (%slice t 0 (%find t (%symbytes (quote (32))) 0)) (%symbytes (quote (48))))))
+(define (same-ints? a b) (-> ((seq int) (seq int)) truth) (if (%null? a) (%null? b) (if (%null? b) #f (if (%eq (%car a) (%car b)) (same-ints? (%cdr a) (%cdr b)) #f))))
 (define (same-data? a b) (-> (data data) truth)
   (if (pair? a) (if (pair? b) (if (same-data? (%car a) (%car b)) (same-data? (%cdr a) (%cdr b)) #f) #f) (if (%eq? a b) #t #f)))

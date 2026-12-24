@@ -85,8 +85,8 @@
 (define ERROR-REC (%cons (quote function) "error"))
 
 (define (co-wrap-fn co) (-> (Coroutine) Value)
-  (fn (this n a b c more)
-    (let ((r (co-resume co (args-list n a b c more))))
+  (fn (this n a b c)
+    (let ((r (co-resume co (args-list n a b c))))
       (if (truthy? (%car r)) (results (%cdr r)) (lua-raise (first (%cdr r)))))))
 (define (co-unwind c) (-> (Coroutine) Resumed)
   (if (%load c CO-FRESH) (list1 #t)
