@@ -315,7 +315,7 @@
   (let* ((n (cadr v)) (vs (lift-fields st (caddr v) n lt)) (b (bound-as st (%symcat (cadddr v) (quote %)) (made-op (quote %alloc) (list n)))))
     (begin (stored-in st b vs 0) b)))
 (define (lift-fields st v n lt) (if (%eq n 0) (quote ()) (let ((x (named st (lift-part st (sop-sel st (quote %car) v) lt)))) (%cons x (lift-fields st (sop-sel st (quote %cdr) v) (%sub n 1) lt)))))
-(define (stored-in st b vs i) (if (%null? vs) 0 (begin (bound-as st (quote v) (made-op (quote %store) (list b i (%car vs)))) (stored-in st b (%cdr vs) (%add i 1)))))
+(define (stored-in st b vs i) (if (%null? vs) 0 (begin (bound-as st (quote v) (made-op (quote %store) (list b i (%car vs) `(quote new)))) (stored-in st b (%cdr vs) (%add i 1)))))
 (define (lift-all st vs lt) (begin (quote apart) (map (fn (v) (lift st v lt)) vs)))
 (define KEY-SLOTS 16)
 (define (hole ks c)
