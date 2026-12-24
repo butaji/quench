@@ -27,7 +27,7 @@ const build = (N) => {
   /** The bytes that F writes to a BIO; undefined when it gives 0. */
   const print = (f) => using(L.BIO_new(L.BIO_s_mem()), 'BIO_free', (m) => { if (!(f(m) > 0)) return; const b = new Uint8Array(L.BIO_ctrl(m, C.BIO_CTRL_PENDING, 0, 0)); L.BIO_read(m, b, b.length); return b; });
   // OSSL_PARAM arrays: P(key, value) is one; a text, bytes, an int, or an unsigned number as big-endian bytes (un).
-  const P = (k, v) => v === undefined ? [] : typeof v === 'string' ? [k, C.OSSL_PARAM_UTF8_STRING, v, H.size(v), -1] : typeof v === 'number' ? [k, C.OSSL_PARAM_INTEGER, new BigInt64Array([BigInt(v)]), 8, -1] : v.un ? [k, C.OSSL_PARAM_UNSIGNED_INTEGER, v.un.slice().reverse(), v.un.length, -1] : [k, C.OSSL_PARAM_OCTET_STRING, v, v.length, -1];
+  const P = (k, v) => v === undefined ? [] : typeof v === 'string' ? [k, C.OSSL_PARAM_UTF8_STRING, v, N.H.size(v), -1] : typeof v === 'number' ? [k, C.OSSL_PARAM_INTEGER, new BigInt64Array([BigInt(v)]), 8, -1] : v.un ? [k, C.OSSL_PARAM_UNSIGNED_INTEGER, v.un.slice().reverse(), v.un.length, -1] : [k, C.OSSL_PARAM_OCTET_STRING, v, v.length, -1];
   const un = (b) => b && { un: b.length ? b : new Uint8Array(1) }, params = (o) => Object.entries(o).flatMap(([k, v]) => P(k, v));
   const bn = (b) => ok(L.BN_bin2bn(b, b.length, 0)), unbn = (p, n = L.BN_num_bits(p) + 7 >> 3) => { const b = new Uint8Array(n); L.BN_bn2binpad(p, b, n); return b; };
   const cmem = (b) => { const p = L.CRYPTO_malloc(b.length || 1, 0, 0); L.memcpy(p, b, b.length); return p; }; // bytes that OpenSSL frees

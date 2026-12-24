@@ -298,7 +298,7 @@ const build = (N) => {
   for (const m of ['queryAny', 'queryCaa', 'queryCname', 'queryMx', 'queryNs', 'queryTxt', 'querySrv', 'queryPtr', 'queryNaptr', 'querySoa', 'getHostByAddr']) cares.ChannelWrap.prototype[m] = () => -C.ENOSYS;
   /** A handle over a JavaScript stream (js_stream_socket.js): that file sets on... and calls the rest. */
   class JSStream extends StreamBase {
-    writeBytes(req, b) { N.streamState[2] = b.length; N.streamState[3] = 1; this.bytesWritten += b.length; return this.onwrite(req, [N.require('buffer').Buffer.from(b)]); }
+    writeBytes(req, b) { this.bytesWritten += b.length; const r = this.onwrite(req, [N.require('buffer').Buffer.from(b)]); N.streamState[2] = b.length; N.streamState[3] = 1; return r; } // onwrite may write elsewhere
     shutdown(req) { return this.onshutdown(req); } readStart() { return this.onreadstart(); } readStop() { return this.onreadstop(); }
     finishWrite(req, status) { req.oncomplete(status, this, undefined); } finishShutdown(req, status) { req.oncomplete(status, this, undefined); }
     readBuffer(b) { this.give(b.length, N.u8(b)); } emitEOF() { this.give(C.UV__EOF); }

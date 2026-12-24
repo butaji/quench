@@ -10,14 +10,14 @@ const build = (N) => {
   // The JavaScript functions core.js gives; NOW is the session nghttp2 is at work for; TOP is whether the event loop entered it, and so ticks run after each callback.
   for (const [k, value] of Object.entries(K.http2Hidden)) Object.defineProperty(H2, k, { __proto__: null, value });
   let on = {}, now, top = false, table;
-  const say = (self, f, ...a) => { if (typeof f !== 'function') return; const was = top; top = false; try { if (was) return N.enter(() => f.apply(self, a)); return f.apply(self, a); } catch (e) { N.fatal(e, false); } finally { top = was; } };
+  const say = (self, f, ...a) => { if (typeof f !== 'function') return; const was = top, frame = N.boot.frame; top = false; N.boot.frame = self.frame ?? frame; try { if (was) return N.enter(() => f.apply(self, a)); return f.apply(self, a); } catch (e) { N.fatal(e, false); } finally { top = was; N.boot.frame = frame; } };
   const run = (s, f) => { const was = now; now = s; try { return f(); } finally { now = was; } };
-  const A = new Uint32Array(32), int = (i) => A[2 * i] | 0, at = (i) => whole(A, 2 * i), F = new Uint32Array(14);
+  const A = new Uint32Array(32), int = (i) => A[2 * i] | 0, at = (i) => whole(A, 2 * i), F = new Uint32Array(16);
   /** The frame at P: what the callbacks need of it. */
-  const frame = (p) => { N.c('memcpy', F, p, 56); const type = F[3] & 255; return { length: F[0], type, flags: F[3] >> 8 & 255, stream: F[2] | 0, id: type === C.NGHTTP2_PUSH_PROMISE ? F[10] | 0 : F[2] | 0, body: F.slice(4) }; };
+  const frame = (p) => { N.c('memcpy', F, p, 64); const type = F[3] & 255; return { length: F[0], type, flags: F[3] >> 8 & 255, stream: F[2] | 0, id: type === C.NGHTTP2_PUSH_PROMISE ? F[10] | 0 : F[2] | 0, body: F.slice(4) }; };
   const TOO_MANY = 'ERR_HTTP2_TOO_MANY_INVALID_FRAMES', wrong = (s, code) => say(s, on.error, code);
   const RECEIVED = {
-    [C.NGHTTP2_DATA]: (s, f, st) => { if (st && !st.dead && f.flags & 1) st.give(C.UV__EOF); else if (f.length === 0 && s.invalid++ > s.limits[1]) { s.why = TOO_MANY; return 1; } },
+    [C.NGHTTP2_DATA]: (s, f, st) => { if (st && !st.dead && f.flags & 1) say(st, st.give, C.UV__EOF); else if (f.length === 0 && s.invalid++ > s.limits[1]) { s.why = TOO_MANY; return 1; } },
     [C.NGHTTP2_HEADERS]: (s, f, st) => { if (!st || st.dead) return; const { headers, secret } = st; s.used -= st.size; st.size = 0; st.headers = []; st.secret = []; say(s, on.headers, st, f.id, st.category, f.flags, headers, secret); },
     [C.NGHTTP2_SETTINGS]: (s, f) => {
       if (f.flags & 1) { const cb = s.settled.shift(); if (cb) cb(true); else wrong(s, C.NGHTTP2_ERR_PROTO); return; }
@@ -40,7 +40,7 @@ const build = (N) => {
   const CALLBACKS = {
     on_begin_frame_callback: () => { if (now.under && now.under.fd !== -1) return 0; now.aborted = true; return C.NGHTTP2_ERR_CALLBACK_FAILURE; },
     on_begin_headers_callback: () => {
-      const s = now, { id, body } = frame(at(2)), category = body[8], st = s.streams.get(id);
+      const s = now, { id, body } = frame(at(2)), category = body[10], st = s.streams.get(id);
       if (st) { if (!st.dead) { s.used -= st.size; Object.assign(st, { size: 0, headers: [], secret: [], category }); } return 0; }
       if (s.streams.size < (L.nghttp2_session_get_local_settings(s.h, C.NGHTTP2_SETTINGS_MAX_CONCURRENT_STREAMS) >>> 0) && s.used + STREAM <= s.room) { new Http2Stream(s, id, category, 0); s.rejected = 0; return 0; }
       if (s.rejected++ > s.limits[2]) return C.NGHTTP2_ERR_CALLBACK_FAILURE;
@@ -64,6 +64,7 @@ const build = (N) => {
       const s = now, code = int(3), f = frame(at(2)); if ([C.NGHTTP2_ERR_SESSION_CLOSING, C.NGHTTP2_ERR_STREAM_CLOSED, C.NGHTTP2_ERR_STREAM_CLOSING].includes(code) && f.type !== C.NGHTTP2_GOAWAY) return 0;
       say(s, on.frameError, f.stream, f.type, CODES[code] ?? C.NGHTTP2_INTERNAL_ERROR); return 0;
     },
+    on_invalid_header_callback: () => 0, // leaves the header out; without this the stream would end
     error_callback2: () => { if (int(2) === C.NGHTTP2_ERR_SETTINGS_EXPECTED) wrong(now, C.NGHTTP2_ERR_PROTO); return 0; },
     on_invalid_frame_recv_callback: () => {
       const s = now, code = int(3); if (s.invalid++ > s.limits[1]) { s.why = TOO_MANY; return 1; }
@@ -98,8 +99,8 @@ const build = (N) => {
     return Uint32Array.from([...list, ...b.subarray(CUSTOM + 1, CUSTOM + 1 + 2 * b[CUSTOM])]);
   };
   class Http2Session {
-    fields = new Uint8Array(12); limits = new Uint32Array(this.fields.buffer); streams = new Map(); pings = []; settled = []; written = []; resets = new Set(); ours = new Map(); theirs = new Map(); chunksSentSinceLastWrite = 0;
-    used = 0; queued = 0; invalid = 0; rejected = 0; goaways = 0; sent = 0; under = null; closing = false; dead = false;
+    frame = N.boot.frame; fields = new Uint8Array(12); limits = new Uint32Array(this.fields.buffer); streams = new Map(); pings = []; settled = []; written = []; resets = new Set(); ours = new Map(); theirs = new Map(); chunksSentSinceLastWrite = 0;
+    next = new Uint32Array(2); used = 0; queued = 0; invalid = 0; rejected = 0; goaways = 0; sent = 0; under = null; closing = false; dead = false;
     constructor(type) {
       const o = optionsBuffer, has = (i) => o[13] >> i & 1, option = ref((p) => L.nghttp2_option_new(p)), { plain, padded } = calls(); this.limits[1] = 1000; this.limits[2] = 100;
       L.nghttp2_option_set_no_closed_streams(option, 1); L.nghttp2_option_set_no_auto_window_update(option, 1); L.nghttp2_option_set_peer_max_concurrent_streams(option, 100);
@@ -128,8 +129,8 @@ const build = (N) => {
     resume() { if (this.under && this.stopped && !this.closing && !this.dead && !this.flushing() && !this.writing && this.queued < this.room) { this.stopped = false; this.under.readStart(); } }
     /** Sends what nghttp2 has; 1 if that is already going on. */
     send() {
-      if (this.dead) return 0; this.scheduled = false; if (this.sending) return 1; this.sending = true; const parts = []; for (let n; (n = run(this, () => L.nghttp2_session_mem_send(this.h, out))) > 0;) parts.push(N.mem(whole(out, 0), n));
-      if (!this.under || !parts.length) { this.clear(); return 0; } this.sent++; this.writing = true;
+      if (this.dead) return 0; this.scheduled = false; if (this.sending) return 1; this.sending = true; const parts = []; for (let n; (n = run(this, () => L.nghttp2_session_mem_send(this.h, this.next))) > 0;) parts.push(N.mem(whole(this.next, 0), n));
+      if (!this.under || !parts.length) { this.clear(); this.graceNote(); return 0; } this.sent++; this.writing = true;
       const r = this.under.writeBytes({ oncomplete: () => { this.graceNote(); this.writing = false; this.clear(); this.resume(); if (this.dead) this.done(); else this.schedule(); } }, N.join(parts)); if (r < 0 || !N.streamState[3]) { this.writing = false; this.clear(); this.graceNote(); }
       this.pause(); if (this.gone || !this.hasPendingData() && [...this.streams.values()].some((s) => !s.closed && !s.dead)) { this.gone = false; if (!this.closing && !this.dead) wrong(this, C.NGHTTP2_ERR_PROTO); } return 0;
     }
@@ -155,7 +156,7 @@ const build = (N) => {
     localSettings() { this.#settings('nghttp2_session_get_local_settings', this.ours); } remoteSettings() { this.#settings('nghttp2_session_get_remote_settings', this.theirs); }
   }
   class Http2Stream extends N.StreamBase {
-    queue = []; waiting = 0; headers = []; secret = []; size = 0; chunks = []; unread = 0; held = 0; paused = 0; reading = false; ended = false; closed = false; dead = false; code = 0;
+    frame = N.boot.frame; queue = []; waiting = 0; headers = []; secret = []; size = 0; chunks = []; unread = 0; held = 0; paused = 0; reading = false; ended = false; closed = false; dead = false; code = 0;
     constructor(session, id, category, options) { super(); Object.assign(this, { session, num: id, category, trailing: !!(options & 2), most: Math.min(L.nghttp2_session_get_local_settings(session.h, C.NGHTTP2_SETTINGS_MAX_HEADER_LIST_SIZE) >>> 0, 16777215) }); session.streams.set(id, this); session.used += STREAM; if (options & 1) this.shutdown(); }
     id() { return this.num; } getAsyncId() { return this.aid ??= N.nextId(); }
     #in(f) { return this.session.within(() => f(this.session.h, this.num)); }

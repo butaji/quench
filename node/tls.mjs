@@ -205,8 +205,8 @@ const make = (N) => {
     }
     /** The error on OpenSSL's queue, as Node's TLS words it: the last line, with the first one's reason. */
     error() {
-      const e = L.ERR_peek_error(), reason = cstr(L.ERR_reason_error_string(e)), library = cstr(L.ERR_lib_error_string(e)), all = text((m) => { L.ERR_print_errors(m); return 1; }).trimEnd().split('\n');
-      const err = new Error((all.at(-1) || 'socket hang up') + '\n'); if (library) err.library = library; if (reason) { err.reason = reason; err.code = 'ERR_SSL_' + reason.replaceAll(' ', '_').toUpperCase(); } return err;
+      const NEW = 'tlsv1 alert no application protocol', e = L.ERR_peek_error(), reason = cstr(L.ERR_reason_error_string(e)) ?? ((e & 0x7fffff) === 1120 ? NEW : undefined), library = cstr(L.ERR_lib_error_string(e)), all = text((m) => { L.ERR_print_errors(m); return 1; }).trimEnd().split('\n');
+      const err = new Error((all.at(-1) || 'socket hang up').replace('reason(1120)', NEW) + '\n'); if (library) err.library = library; if (reason) { err.reason = reason; err.code = 'ERR_SSL_' + reason.replaceAll(' ', '_').toUpperCase(); } return err;
     }
     got(n, b) {
       if (this.eof) return;

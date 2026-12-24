@@ -47,7 +47,7 @@ export default {
         s.url = s.urlP = N.dec(L, a + 1, b);
         let k = b + 1;
         while (L[k] === 32) k++; // llhttp accepts several spaces here
-        version(s, N.dec(L, k));
+        version(s, N.dec(L, k)); if (s.method === 'PRI') bad('HPE_PAUSED_H2_UPGRADE', 'Pause on PRI/Upgrade');
       } else { // HTTP/x.y SP 3-digit code [SP reason]
         const a = L.indexOf(32);
         version(s, N.dec(L, 0, a < 0 ? L.length : a));
@@ -196,7 +196,7 @@ export default {
         if (s.err) return mk(s.err.code, s.err.reason, 0);
         const prev = s.cur; s.cur = b; s.i = 0;
         try { return run(this, s, b); }
-        catch (e) { if (!(e instanceof PErr)) throw e; if (e.code !== 'HPE_PAUSED') s.err = e; return mk(e.code, e.reason, s.i); }
+        catch (e) { if (!(e instanceof PErr)) throw e; if (e.code !== 'HPE_PAUSED') s.err = e; return mk(e.code, e.reason, e.code === 'HPE_PAUSED_H2_UPGRADE' ? 24 : s.i); }
         finally { s.cur = prev; }
       }
       finish() {

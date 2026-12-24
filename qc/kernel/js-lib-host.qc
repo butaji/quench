@@ -59,6 +59,7 @@
         (bi1 "proxy" 1 this-any arg-any (fn (t v) (host-proxy v)))
         (bi1 "kind" 1 this-any arg-any (fn (t v) (if (obj? v) (%sys-text (%load v 2)) (quote ()))))
         (bi1 "host" 1 this-any arg-obj (fn (t h) (begin (host-set! (cur-world) h) (quote ()))))
+        (bi1 "names" 1 this-any arg-obj (fn (t o) (mkarray (map key-text (names-of o)))))
         (bi1 "size" 1 this-any arg-str (fn (t s) (%byte-len s)))
         (bi2 "bytes" 2 this-any arg-any arg-str (fn (t u s) (host-bytes u s)))
         (bi1 "text" 1 this-any arg-any (fn (t u) (host-text u)))

@@ -1,6 +1,6 @@
 // Bytes and text: buffer, string_decoder, encoding_binding.
 const bad = (N, enc) => { const { ERR_ENCODING_INVALID_ENCODED_DATA: E } = N.require('internal/errors').codes; throw new E(enc, undefined); };
-const same = (a, b) => a.length === b.length && a.every((c, i) => c === b[i]), isUtf8 = (N, b) => same(N.enc(N.dec(b)), b);
+const differ = (N, a, b) => Math.sign(N.c('memcmp', a, b, Math.min(a.length, b.length)) | 0 || a.length - b.length), isUtf8 = (N, b) => differ(N, N.enc(N.dec(b)), b) === 0;
 const utf8 = (N, b, fatal) => { if (fatal && !isUtf8(N, b)) bad(N, 'utf-8'); return N.dec(b); };
 const C1 = '\u20ac\x81\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\x8d\u017d\x8f\x90\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\x9d\u017e\u0178';
 const win1252 = (N, b) => N.text(b, 4).replace(/[\x80-\x9f]/g, (c) => C1[c.charCodeAt(0) - 128]);
@@ -20,9 +20,12 @@ export default {
     const slice = (e) => function(a = 0, z = this.length) { return N.text(this, e, Math.max(0, a), Math.min(z, this.length)); };
     const put = (e) => function(s, o = 0, n = this.length - o) { return into(this, s, o, n, e); };
     const into = (b, s, o, n, e) => { let x = bytes(s, e); n = Math.min(n, b.length - o); if (x.length > n) { if (e === 1) while (n > 0 && (x[n] & 0xc0) === 0x80) n--; else if (e === 3) n &= ~1; x = x.slice(0, n); } b.set(x, o); return x.length; };
-    const at = (h, n, from, dir, step = 1) => { if (from < 0) from += h.length; if (from < 0) { if (!dir) return -1; from = 0; } if (!n.length) return Math.min(from, h.length); let i = dir ? from : Math.min(from, h.length - n.length); for (; dir ? i + n.length <= h.length : i >= 0; i += dir ? 1 : -1) { if ((i % step) === 0 || step === 1) { let k = 0; while (k < n.length && h[i + k] === n[k]) k++; if (k === n.length) return i; } } return -1; };
-    const cmp = (a, b) => { const n = Math.min(a.length, b.length); for (let i = 0; i < n; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; return Math.sign(a.length - b.length); };
-    const swap = (n) => (b) => { for (let i = 0; i + n <= b.length; i += n) b.subarray(i, i + n).reverse(); return b; };
+    const at = (h, n, from, dir, step = 1) => {
+      if (from < 0) from += h.length; if (from < 0) { if (!dir) return -1; from = 0; } if (!n.length) return Math.min(from, h.length); const last = h.length - n.length;
+      if (dir) { n = Uint8Array.from(n); for (const base = N.addr(h); from <= last; from++) { const p = N.c('memmem', base + from, h.length - from, n, n.length); if (!p) return -1; if (((from = p - base) % step) === 0) return from; } return -1; }
+      for (let i = Math.min(from, last); i >= 0; i--) if (i % step === 0) { let k = 0; while (k < n.length && h[i + k] === n[k]) k++; if (k === n.length) return i; } return -1;
+    };
+    const swap = (n) => (b) => { for (let i = 0; i + n <= b.length; i += n) for (let p = i, q = i + n - 1; p < q; p++, q--) { const c = b[p]; b[p] = b[q]; b[q] = c; } return b; }, cmp = (a, b) => differ(N, a, b);
     return {
       kMaxLength: 2 ** 53 - 1, kStringMaxLength: 536870888, setBufferPrototype() {}, getZeroFillToggle() {}, createUnsafeArrayBuffer: (n) => new ArrayBuffer(n), byteLengthUtf8: (s) => N.H.size(s.toWellFormed()),
       utf8Slice: slice(1), latin1Slice: slice(4), asciiSlice: slice(0), hexSlice: slice(5), base64Slice: slice(2), base64urlSlice: slice(7), ucs2Slice: slice(3),
