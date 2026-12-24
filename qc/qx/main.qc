@@ -366,9 +366,9 @@
 (define (lowerer!)
   (let ((path (cat (list (dir-of (EXE)) (LOWERER-PREFIX) (LOWERER) ".img"))))
     (if (< 0 (%sys-mtime path)) path
-        (let ((program (lowerer-program (lower-term))) (own (newest-lowerer)) (tmp (cat (list path "." (process-number) ".tmp"))))
+        (let ((program (lowerer-program (lower-term))) (own (newest-lowerer)) (tmp (cat (list (dir-of (EXE)) "qx-new." (process-number) ".img"))))
           (begin (if (if (%null? own) (lowered-by-last? program tmp) #f) 0 (run! (quote image) (list tmp program (quote ()) (if (%null? own) (kid (kid (kid program 1) 0) 1) own)) 17))
-                 (%sys-rename (%symcat tmp ".map") (%symcat path ".map")) (%sys-rename tmp path) (keep-last! path) path)))))
+                 (keep-last! tmp) (%sys-rename (%symcat tmp ".map") (%symcat path ".map")) (%sys-rename tmp path) path)))))
 (define (newest-lowerer)
   (let ((dir (dir-of (EXE))))
     (fold (fn (n b) (let ((f (%symcat dir n))) (if (if (starts? (LOWERER-PREFIX) n) (if (ends? ".img" n) (if (%null? b) #t (< (%sys-mtime b) (%sys-mtime f))) #f) #f) f b))) (quote ()) (map (fn (n) (%sys-text n)) (all-kids (%sys-list dir))))))
