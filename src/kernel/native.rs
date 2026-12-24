@@ -573,7 +573,8 @@ fn seg_new(f: u64) -> usize {
     seg_spent(u64::saturating_add);
     if segs().free.is_empty() { seg_sweep() }
     let id = segs().free.pop().unwrap_or_else(|| {
-        let p = unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
+        // Linux gives a process 65,530 mappings and a segment takes 4: past 16,000 segments the rest are for malloc and for the error itself.
+        let p = if segs().all.len() >= 16_000 { libc::MAP_FAILED } else { unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) } };
         if p == libc::MAP_FAILED {
             let h = mem().st(super::mem::S_OVERFLOW);
             if mem().is(h, super::mem::K_CLO) { apply1(h.0, W::NIL.0); }
