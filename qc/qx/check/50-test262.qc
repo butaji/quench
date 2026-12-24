@@ -216,7 +216,7 @@
     ((parser-p1-laws) (check-laws (residual-laws (residual-groups-for w))))
     ((at-once) (check-laws (at-once-laws)))
     ((tight) (check-laws (tight-laws)))
-    ((pure-laws) (check-laws (pure-laws)))
+    ((pure-laws) (check-laws (app (pure-laws) (closed-laws))))
     ((class-laws) (check-laws (class-laws)))
     ((front-laws) (check-laws (front-laws)))
     ((types) (check-laws (types-laws ws)))
