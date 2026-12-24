@@ -478,13 +478,25 @@
 (os-slice (fn (s from to) (let ((t (os-text-in s)) (j (os-within to (%byte-len t))) (i (os-within from j)) (new (os.bytes-new (%sub j i))) (m (os-move t i new 0 (%sub j i)))) (os-ascii! new (os-ascii? t)))))
 (os-symcat (fn (a b) (let ((x (os-text-in a)) (y (os-text-in b)) (n (%byte-len x)) (new (os.bytes-new (%add n (%byte-len y)))) (m (os-move x 0 new 0 n)) (k (os-move y 0 new n (%byte-len y)))) (os-ascii! new (if (os-ascii? x) (os-ascii? y) 0)))))
 (os-mixed (fn (x) (let ((a (%mul (%xor x (%and (%shr x 33) 2147483647)) -49064778989728563)) (b (%mul (%xor a (%and (%shr a 33) 2147483647)) -4265267296055464877))) (%and (%xor b (%and (%shr b 33) 2147483647)) 140737488355327))))
-;; A block, a pair or a function goes by where it is, counted from the state.
+;; A block, a pair or a function goes by where it is, counted from the state. Of an image that will be packed each place that is asked for is noted;
+;; what was packed since goes by its first place: S-MOVED has pairs of the new place and the old one, by the new place (heap-packed in heap.qc).
+(os-place
+ (fn (a)
+   (let ((t (gc-at S-MOVED)) (at (gc-st S-MOVED)))
+     (if (%eq at 0) a
+         (if (%ptr? (%peek t)) (if (%lt a (gc-st S-BASE)) a (if (%lt a (gc-st S-BITS)) (os-first-place a (%add at 8) (%shr (gc-size (%word at)) 4)) a))
+             (if (%lt a (gc-st S-HEAP-LO)) a (let ((x (%poke at a)) (y (gc-set S-MOVED (%add at 8)))) a)))))))
+(os-first-place
+ (fn (a pairs n)
+   (if (%lt 1 n)
+       (let ((h (%shr n 1)) (mid (%add pairs (%shl h 4)))) (if (%lt a (%word mid)) (os-first-place a pairs h) (os-first-place a mid (%sub n h))))
+       (if (%eq (%word pairs) a) (%add (gc-st S-BASE) (%word (%add pairs 8))) a))))
 (os-hash
  (fn (x)
    (let ((k (%kind x)))
      (if (%eq? k (quote int)) (os-mixed x)
          (if (%eq? k (quote float)) (os-mixed (if (%feq x 0.0) 0 (%add (%fbits x) (%shl FLOAT-TAG TAG-SHIFT))))
-             (if (%ptr? x) (os-mixed (%sub (%addr x) (%state))) 0))))))
+             (if (%ptr? x) (os-mixed (%sub (os-place (%addr x)) (%state))) 0))))))
 (os-symbyte (fn (s i) (let ((t (os-text-in s))) (if (%lt i 0) -1 (if (%lt i (%byte-len t)) (%symbyte t i) -1)))))
 (os-byte-len (fn (s) (%byte-len (os-text-in s))))
 (os-bad-index (fn () (os-die (quote "string index out of range"))))
@@ -502,6 +514,7 @@
  (fn (name)
    (let ((fd (os-file (quote "/proc/self/exe") TO-READ)) (size (%syscall SYS-SEEK fd 0 2 0 0)) (f (os-entry fd 0 size name)) (g (if (%null? f) (os-own-in fd size (quote "data") name) f)) (h (if (%null? g) (os-own-in fd size (quote "lib") name) g))
          (t (if (%null? h) h (os-part-of fd (%car h) (%cdr h)))) (c (os-close fd))) t)))
+(os-count-in (fn (t i n) (if (os-digit? (%symbyte t i)) (os-count-in t (%add i 1) (%add (%mul n 10) (%sub (%symbyte t i) 48))) n)))
 (os-own-in (fn (fd size part name) (let ((e (os-entry fd 0 size part))) (if (%null? e) e (os-entry fd (%car e) (%cdr e) name)))))
 (os-part-of (fn (fd at n) (let ((t (os.bytes-new n))) (if (%eq (%syscall SYS-PREAD fd (os-text t) n at 0) n) t (os-die (quote "a file ends too early"))))))
 (os-entry
@@ -514,7 +527,7 @@
    (if (%lt from (%byte-len t))
        (let ((e (%find t (quote "\n") from)) (end (if (%lt e 0) (%byte-len t) e)) (tab (%find t (quote "\t") from)))
          (if (if (%lt tab 0) 0 (if (%lt tab end) (%le 0 (%find (os.symbytes (%cons 32 (%cons (%slice t from tab) (quote (" "))))) name 0)) 0))
-             (let ((next (%find t (quote "\t") (%add tab 1)))) (%cons (%add at (os-exp-in t (%add tab 1) 0)) (os-exp-in t (%add next 1) 0)))
+             (let ((next (%find t (quote "\t") (%add tab 1)))) (%cons (%add at (os-count-in t (%add tab 1) 0)) (os-count-in t (%add next 1) 0)))
              (os-entry-in t (%add end 1) name at)))
        (quote ()))))
 ;; Stack segments: the body of a reset, a coroutine or a generator runs on a stack of its own, and leaves it when it ends or waits.
