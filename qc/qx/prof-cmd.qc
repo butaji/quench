@@ -45,7 +45,10 @@
            (%cons (realize (with-parsers lang (kept 14))) (residual-term made)))))
 (define (STAMP) (itos (+ 100000000000000 (+ (* (%rem (%sys-clock) 1073741824) 32768) (%rem (dec (process-number) 0 0) 32768)))))
 (define (native-image lang pre file args)
-  (let ((img (cat (list (IMAGES) "/qc." (STAMP) ".img")))) (let ((by (lowerer!))) (begin (run! (quote image) (list img (file-term! lang pre file args) (quote ()) by) 9) img))))
+  (let* ((by (lowerer!)) (term (file-term! lang pre file args)) (img (cat (list (IMAGES) "/qc." (itos (mixed (recipe-key term) (%hash by))) ".img"))))
+    (if (< 0 (%sys-mtime img)) img
+        (let ((tmp (cat (list img "." (process-number) ".tmp"))))
+          (begin (run! (quote image) (list tmp term (quote ()) by) 9) (%sys-rename (%symcat tmp ".map") (%symcat img ".map")) (%sys-rename tmp img) img)))))
 (define (p1-run ws) (let ((f (text-in ws 0))) (if (%eq? (lang-of f) (quote qc)) (list (native-image (quote qc) #f f (quote ()))) (linked-image (lang-of f) f (map (fn (a) (one-in a)) (drop ws 1))))))
 (define (count-prof ws)
   (let* ((cg (cat (list "/tmp/qx." (STAMP) ".0.cg"))) (cgs (list cg)) (k (callgrind-runs cgs (list (%cons (cat (list (dir-of (EXE)) "quench")) (p1-run ws))) (quote ())))
