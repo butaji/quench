@@ -100,10 +100,11 @@
       (let* ((p (%car ps)) (k ((%cdr (%car p)) env)))
         (begin ((%cdr p) env (fn (e) (if (%null? (%car (%car p))) (js-get v k) (js-get-at (%car (%car p)) v k))))
                (dst-obj-props (%cdr ps) rs env v (if rs (%cons k skip) skip))))))
+(define (not-taken what v) (-> (sym JSValue) never) (begin (quote apart) (throw-type (tjoin (list what (value-said v) "' as it is " (value-said v) ".") EMPTY))))
 (define (cx-obj-pat props rest sc mode)
   (let ((ps (map (fn (p) (%cons (%cons (if (if (flag? (kid p 3)) #f (if (str-node? (kid p 1)) (let ((k (name-key (kid p 1)))) (if (str? k) (not (%eq? k (quote length))) #f)) #f)) (site) (quote ())) (prop-key-cx (kid p 1) (kid p 3) sc)) (dst-prop-el p sc mode))) props))
-        (rs (dst-obj-rest rest sc mode)))
-    (fn (env v) (if (nullish? v) (throw-type (quote nullish-access)) (dst-obj-props ps rs env v (quote ()))))))
+        (rs (dst-obj-rest rest sc mode)) (k (if (%null? props) (quote ()) (static-key (kid (%car props) 1) (kid (%car props) 3)))) (what (if (str? k) (tjoin (list "Cannot destructure property '" k "' of '") EMPTY) "Cannot destructure '")))
+    (fn (env v) (if (nullish? v) (not-taken what v) (dst-obj-props ps rs env v (quote ()))))))
 
 (define (cx-pattern p sc mode) (-> (Tree Scope sym) (-> (Env JSValue) any))
   (cond ((dst-walk-node? p)

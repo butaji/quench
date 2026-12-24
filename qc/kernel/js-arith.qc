@@ -115,7 +115,7 @@
 (define (js-le a b) (arith le-ints le-floats le-rest a b))
 (define (ge-rest a b) (bool (js-less (quote >=) a b)))
 (define (js-ge a b) (arith (mirrored le-ints) (mirrored le-floats) ge-rest a b))
-(define (js-in k o) (if (obj? o) (js-has o (to-key k)) (throw-type (quote not-object))))
+(define (js-in k o) (if (obj? o) (js-has o (to-key k)) (throw-type (tjoin (list "Cannot use 'in' operator to search for '" (key-said (to-key k)) "' in " (value-said o)) EMPTY))))
 (define (once-math t) (-> (sym) (-> (JSValue JSValue) JSValue)) (case t ((*) mul-rest) ((/) div-rest) ((%) rem-rest) (else pow-rest)))
 (define (binop t) (-> (sym) (or nil (-> (JSValue JSValue) JSValue)))
   (case t
