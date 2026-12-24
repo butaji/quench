@@ -20,7 +20,7 @@
     (fn (u) (sr-run r inner u))
     (fn (why) (throw-error (%load r (R-SYNTAXERRP)) (js-error-text (quote shadowrealm-failed))))))
 (define (sr-run r inner u)
-  (attempt (fn () (in-realm inner (fn () (eval-script (%car u) (callers-sc (%cdr u) (realm-sc (realm-mark inner))) (no-env)))))
+  (attempt (fn () (in-realm inner (fn () (eval-script (%car u) (callers-sc (%cdr u) (realm-sc (realm-mark inner))) EMPTY-ENV))))
     (fn (v) (sr-wrap r v))
     (fn (why) (throw-type-in r (quote shadowrealm-failed)))))
 (define (sr-wrap r v) (-> (Realm JSValue) JSValue)
