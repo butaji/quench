@@ -112,6 +112,24 @@ at_most() {
   if [ -n "$open" ] && { [ -z "$listed" ] || [ "$open" -lt "$listed" ]; }; then echo "$open"
   elif [ -n "$open" ] || rows < "${WRITTEN[0]}" | grep -q "^$1 "; then echo "$listed"; fi
 }
+# A row with a limit that nobody listed may be red on the bare tip as well: it could be excused, whatever it measures here.
+if_red_there() {
+  local most; most=$(at_most "$1"); [ -z "$most" ] || { echo "$most"; return; }
+  if [ -z "$(open_most "$1" || true)" ] && rows < "${WRITTEN[0]}" | grep -q "^$1 "; then echo 999999999999999; fi
+}
+# The parts of the check in which such rows failed.
+unlisted_parts() {
+  over "$1" | while read -r row _; do [ -n "$(at_most "$row")" ] || echo "$row"; done |
+    awk 'NR==FNR { new[$1]; next } /^law .* FAIL/ && ($2 in new) { hit=1 } /^row / { if (hit) print $2; hit=0 }' - "$1" | sort -u
+}
+# When nothing but such rows stands in the way, the bare tip is measured and lists what is red there; then the same rule decides.
+red_on_tip() {
+  excused "$1" if_red_there || return 1
+  local parts; parts=$(unlisted_parts "$1"); [ -n "$parts" ] || return 1
+  echo "push: is it red on the bare tip too? measuring there:" $parts
+  bash "$0" measure-tip $parts > target/tip-parts.log 2>&1 || { tail -3 target/tip-parts.log; return 1; }
+  excused "$1"
+}
 say_red() {
   local f row
   for f in "$REPAIRS"/*.red; do
@@ -120,8 +138,9 @@ say_red() {
   done
 }
 # Every failed part of the check has failed laws, and each of them is a listed row with a limit or a purity row, at or below its lowest value.
+# The second word names what says how much a row may measure: at_most, or if_red_there.
 excused() {
-  over "$1" | while read -r row v; do echo "$row $v $(at_most "$row")"; done |
+  over "$1" | while read -r row v; do echo "$row $v $("${2:-at_most}" "$row")"; done |
     awk 'NR==FNR { if ($3 != "" && $2+0 <= $3+0) ok["law " $1 " FAIL"]; next }
          /^law .* FAIL/ { n++; if (!(($1 " " $2 " " $3) in ok)) bad=1 }
          /^check: [0-9]+ failing/ { if ($2+0 != n+0) bad=1; if (n) red["rows"]; n=0 }
@@ -141,7 +160,7 @@ record_red() {
 }
 # A commit that reached the branch past this script can leave rows red that no pushed tip has listed.
 # "bash push.sh measure-tip hot-units facts" runs those parts of the check on the bare tip, in a worktree of its own, and
-# lists what it measures there; nothing else lists a row by hand.
+# lists what it measures there; nothing else lists a row by hand. A push does so itself when only such rows stand in its way.
 if [ "${1:-}" = measure-tip ]; then
   [ $# -gt 1 ] || { echo "push: name the parts of the check to measure"; exit 1; }
   git fetch -q origin "$B"; HERE=$PWD; T=$PWD/target/tip; LOG=$HERE/target/tip-check.log
@@ -230,7 +249,7 @@ check() {
   "${CHECK[@]}" 2>&1 | tee "$LOG" || true
   git checkout -q -- "${WRITTEN[1]}"
   if [ "$(grep '^check: ' "$LOG" | tail -1)" = "check: PASS" ]; then echo "push: the check passed in $(( $(date +%s) - t0 )) s"
-  elif excused "$LOG"; then echo "push: only rows that are red on $B already failed, and none of them is worse here"
+  elif excused "$LOG" || red_on_tip "$LOG"; then echo "push: only rows that are red on $B already failed, and none of them is worse here"
   else
     git checkout -q -- "${WRITTEN[@]}"
     over "$LOG" | while read -r row v; do [ "$v" = 0 ] || echo "push: $row: $(who "$row")"; done
