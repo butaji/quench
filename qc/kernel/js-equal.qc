@@ -8,7 +8,7 @@
 (define (text-loose v t) (-> (JSValue JSValue) Truth) (if (if (%eq? (%kind v) (quote sym)) (not (bool-val? v)) #f) (%eq? v t) (js-eq v t)))
 (define (flat-text? e) (-> ((or Tree nil)) Truth) (if (%null? e) #f (case (tag e) ((Str) #t) ((Unary) (%eq? (name-of (kid e 1)) (quote typeof))) (else #f))))
 (define (equal-by l r text any) (-> ((or Tree nil) Tree (-> (JSValue JSValue) Truth) (-> (JSValue JSValue) Truth)) (-> (JSValue JSValue) Truth))
-  (cond ((flat-text? r) (if (flat-text? l) (fn (a b) (%eq? a b)) (fn (a b) (text a b)))) ((flat-text? l) (fn (a b) (text b a))) (else (fn (a b) (any a b)))))
+  (cond ((flat-text? r) (if (flat-text? l) (fn (a b) (%eq? a b)) (fn (a b) (text a b)))) ((flat-text? l) (fn (a b) (text b a))) (else (fn (a b) (if (if (int? a) (int? b) #f) (%eq a b) (any a b))))))
 (define (equal-fn op l r) (-> (sym (or Tree nil) Tree) (-> (JSValue JSValue) JSValue))
   (let ((same (case op ((=== !==) (equal-by l r text-seq js-seq)) (else (equal-by l r text-loose js-loose)))))
     (case op ((=== ==) (fn (a b) (bool (same a b)))) (else (fn (a b) (not (same a b)))))))
