@@ -44,8 +44,10 @@
               (st-ty env no))))))
 (define (open-type? t) (-> (data) truth) (if (pair? t) (if (%eq? (%car t) (quote tv)) #t (if (open-type? (%car t)) #t (open-type? (%cdr t)))) #f))
 
-(define (ways-said ss n) (-> ((seq Stmt) sym) (seq Ty))
-  (concat-map (fn (s) (match (stmt-at s) ((TsDecl kind m _ ty) (if (%eq? kind (quote overload)) (if (%eq? m n) (list ty) (quote ())) (quote ()))) (else (quote ())))) ss))
+(define (ways-said ss) (-> ((seq Stmt)) WayTree)
+  (fold (fn (s t) (match (stmt-at s) ((TsDecl kind n _ ty) (if (%eq? kind (quote overload)) (nm-put t n (app (nm-get t n (quote ())) (list ty))) t)) (else t))) (quote ()) ss))
+(define (ways-to ways w) (-> (WayTree (or nil Word)) (seq Ty)) (nm-get ways (fun-name w) (quote ())))
+(define (fun-name w) (-> ((or nil Word)) sym) (if (%null? w) (quote default) (word-text w)))
 (define (ways-type env tys) (-> (SEnv (seq Ty)) ST) (SOver (map (fn (t) (st-ty env t)) tys)))
 (define (each-way env ps0 body odd tys) (-> (SEnv (seq Target) (seq Stmt) int (seq Ty)) int)
   (match (sig-of ps0)
@@ -56,7 +58,7 @@
            (else 0))) tys)
          (st-refuse env "an overloaded generator is not checked yet")))))
 (define (one-way env ps body odd pars ret pred) (-> (SEnv (seq Target) (seq Stmt) int (seq SPar) ST (or nil SPred)) int)
-  (if (%null? pred) (let ((in (more-vars env (way-binds env ps pars))))
+  (if (%null? pred) (let ((in (more-vars env (way-binds env ps (app (this-said ps (this-taken pars)) (past-this pars))))))
       (if (%eq odd 0) (st-ended in body 0 (MustGive ret) ret) (let ((x (promised env ret))) (st-ended in body 0 (Resolves x) x)))) (st-refuse env "an overload that is a type predicate is not checked yet")))
 (define (way-binds env ps pars) (-> (SEnv (seq Target) (seq SPar)) (seq SBind))
   (if (pair? ps)
@@ -71,8 +73,8 @@
 (define (way-type env p t) (-> (SEnv Target ST) ST)
   (match p ((DefaultPat _ v) (uni (list (without (env-g env) t (quote (undefined))) (widened (st-of env v (quote ())))))) (else t)))
 
-(define (pred-stated env i ty as) (-> (SEnv int (or nil Ty) int) SPred)
-  (if (< i 0) (st-refuse env "a predicate of this is not checked yet") (SPred i (if (%null? ty) TRUTHY (st-ty env ty)) as)))
+(define (pred-stated env at pars ty as) (-> (SEnv int (seq SPar) (or nil Ty) int) SPred)
+  (let ((i (if (%null? (this-par pars)) at (- at 1)))) (if (< i 0) (st-refuse env "a predicate of this is not checked yet") (SPred i (if (%null? ty) TRUTHY (st-ty env ty)) as))))
 (define (pred-gives as) (-> (int) ST) (if (%eq as 1) ST-VOID ST-BOOL))
 (define (asserted env e) (-> (SEnv Expr) SEnv)
   (match e

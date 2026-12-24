@@ -450,3 +450,45 @@ class Err7 extends Map<string, number> {} // refused
 { async function* g(): AsyncGenerator<number> { const s: string = yield 1; console.log(s.length); } console.log(g); } // refused
 { async function* g(): AsyncGenerator<number, string> { return "x"; } console.log(g); } // refused
 { async function* g(): AsyncGenerator<Promise<number>> { yield Promise.resolve(1); } g().next().then((r) => { if (r.value !== undefined) r.value.then((n) => console.log(n)); }); } // refused
+function widerRest<A extends unknown[], B extends unknown[]>(f: (...a: A) => void): (...b: B) => void { return f; } // refused
+function looseRest<A extends unknown[]>(f: (...a: A) => void): void { f(1, 2); } // refused
+function anyRest<A extends unknown[]>(f: (...a: A) => void): void { const x: unknown[] = []; f(...x); } // refused
+function longRest<A extends unknown[]>(f: (n: number, ...a: A) => void, xs: A): void { f(1, ...xs, 1); } // refused
+function noRest<A extends unknown[]>(f: (n: number, ...a: A) => void): void { f(1); } // refused
+function pushedRest<A extends unknown[]>(...a: A): A { a.push("x"); return a; } // refused
+function plusOf(n: number, m: number): number { return n + m; }
+function kOf(this: { k: number }): number { return this.k; }
+{ plusOf.apply(null, [1]); } // refused
+{ plusOf.apply(null, [1, "2"]); } // refused
+{ plusOf.call(null, 1, "2"); } // refused
+{ plusOf.bind(null)(3); } // refused
+{ kOf(); } // refused
+{ kOf.call({ z: 1 }); } // refused
+{ const free: () => number = kOf; console.log(free); } // refused
+{ const o = { k: "s", kOf }; o.kOf(); } // refused
+{ const o: { k: string; f: (this: { k: string }) => string } = { k: "s", f() { return this.k * 2; } }; console.log(o); } // refused
+function toText(f: (this: never, n: number) => number, c: ClassMethodDecoratorContext): (n: string) => number { return (n: string): number => 1; }
+function ofText(f: (this: never, n: string) => number, c: ClassMethodDecoratorContext): undefined {}
+function givesVoid(f: unknown, c: ClassMethodDecoratorContext): void {}
+class Dec1 { @toText m(n: number): number { return n; } } // refused
+class Dec2 { @ofText m(n: number): number { return n; } } // refused
+class Dec3 { @givesVoid m(n: number): number { return n; } } // refused
+class Dec4 { @((v, c) => () => "s") f: number = 1; } // refused
+class Dec5 { @((v: undefined, c: ClassMethodDecoratorContext) => {}) f: number = 1; } // refused
+class Dec6 { @((v, c) => {}) accessor q: number; constructor() { this.q = 1; } } // refused
+class Dec7 { k: number = 1; @((v, c) => { c.addInitializer(function (this: Dec7) { console.log(this.k); }); }) m(): void {} } // refused
+class Dec8 { @((v, c) => { const n: number = c.access.get({}); console.log(n); }) f: number = 1; } // refused
+class Dec9 { k: number = 1; @((v, c) => function (this: Dec8): number { return this.f; }) m(): number { return this.k; } } // refused
+class Dec10 { @((t, c) => ({ get: () => "s" })) accessor q: number = 1; } // refused
+class Dec11 { @((f, c) => () => "s") get g(): number { return 1; } } // refused
+@((C) => C) class Dec12 { static n: number = 1; } // refused
+@((C) => 5) class Dec13 { n: number = 1; } // refused
+@((C) => Dec13) class Dec14 { s: string = "s"; } // refused
+@((C) => { new C("x"); }) class Dec15 { n: number; constructor(n: number) { this.n = n; } } // refused
+type W1 = { v: string | number };
+function open1(x: W1): number { const w = (): undefined => { x.v = 3; return undefined; }; if (typeof x.v === "string") { w(); return x.v.length; } return 0; } // refused
+function open2(a: string | number): number { const w = (): undefined => { a = 3; return undefined; }; if (typeof a === "string") { w(); return a.length; } return 0; } // refused
+type AB1 = { k: "a", x: number } | { k: "b", y: string };
+function open3(s: AB1): number { if (s.k === "a") { s.k = "b"; return s.x; } return 0; } // refused
+const open4: string[] = [passed2((a: number): string => "none")]; // refused
+function passed2<Args extends unknown[], R>(f: (...args: Args) => R, ...args: Args): R { return f(...args); }

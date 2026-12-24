@@ -198,7 +198,7 @@ interface String extends Iterable<string> {
   trim(): string;
 }
 interface StringConstructor {
-  (value?: string | number | boolean | null | undefined): string;
+  (value?: string | number | boolean | symbol | null | undefined): string;
   fromCharCode(...codes: number[]): string;
   fromCodePoint(...codes: number[]): string;
 }
@@ -278,3 +278,62 @@ interface TextDecoder {
 }
 declare const TextEncoder: { new (): TextEncoder };
 declare const TextDecoder: { new (coding?: "utf-8" | "utf8"): TextDecoder };
+
+// Decorators. What a decorator adds with addInitializer to a method, a getter or a setter runs before the fields are set, so its this is only an object.
+// The access of a field gives unknown: it takes any object, also one that is not of the class.
+type DecoratorNote = {
+  readonly metadata: undefined;
+  readonly name: string | symbol;
+  readonly private: boolean;
+  readonly static: boolean;
+};
+interface ClassDecoratorContext<Class = unknown> {
+  readonly kind: "class";
+  readonly metadata: undefined;
+  readonly name: string | undefined;
+  addInitializer(initializer: (this: Class) => void): void;
+}
+type ClassMethodDecoratorContext<This = never, Value = unknown> = DecoratorNote & {
+  readonly access: { get(object: This): Value; has(object: object): boolean };
+  readonly kind: "method";
+  addInitializer(initializer: (this: object) => void): void;
+};
+type ClassGetterDecoratorContext<This = never, Value = unknown> = DecoratorNote & {
+  readonly access: { get(object: This): Value; has(object: object): boolean };
+  readonly kind: "getter";
+  addInitializer(initializer: (this: object) => void): void;
+};
+type ClassSetterDecoratorContext<This = never, Value = never> = DecoratorNote & {
+  readonly access: { has(object: object): boolean; set(object: This, value: Value): void };
+  readonly kind: "setter";
+  addInitializer(initializer: (this: object) => void): void;
+};
+interface ClassFieldDecoratorContext<This = object, out Value = unknown> {
+  readonly metadata: undefined;
+  readonly name: string | symbol;
+  readonly private: boolean;
+  readonly static: boolean;
+  readonly access: { get(object: object): unknown; has(object: object): boolean };
+  readonly kind: "field";
+  addInitializer(initializer: (this: This) => void): void;
+}
+interface ClassAccessorDecoratorContext<This = object, out Value = unknown> {
+  readonly metadata: undefined;
+  readonly name: string | symbol;
+  readonly private: boolean;
+  readonly static: boolean;
+  readonly access: { get(object: object): unknown; has(object: object): boolean };
+  readonly kind: "accessor";
+  addInitializer(initializer: (this: This) => void): void;
+}
+type ClassAccessorDecoratorTarget<This, Value> = {
+  get: (this: This) => Value;
+  set: (this: This, value: Value) => void;
+};
+type ClassAccessorDecoratorResult<This, Value> = {
+  get?: (this: This) => Value;
+  init?: (this: This, value: Value) => Value;
+  set?: (this: This, value: Value) => void;
+};
+type ClassMemberDecoratorContext = ClassMethodDecoratorContext | ClassGetterDecoratorContext | ClassSetterDecoratorContext | ClassFieldDecoratorContext | ClassAccessorDecoratorContext;
+type DecoratorContext = ClassDecoratorContext | ClassMemberDecoratorContext;

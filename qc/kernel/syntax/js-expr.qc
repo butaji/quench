@@ -12,7 +12,7 @@
 (define (acc-check acc f) (if acc (match f ((FuncExpr _ ps _ _ _ _ _) (acc-params acc ps)) (else 0)) 0))
 (define (acc-params acc ps) (if (%eq? acc (quote get)) (if (%null? ps) 0 (match (%car ps) ((TsSig _ _) (acc-params acc (%cdr ps))) (else (unexpected)))) (if (%null? ps) (unexpected) (if (%null? (%cdr ps)) (rest-target-check (%car ps)) (match (%car ps) ((TsSig _ _) (acc-params acc (%cdr ps))) (else (unexpected)))))))
 (define (rest-target-check p) (match p ((Rest _) (unexpected)) (else 0)))
-(define (params cx t) (param-go (cx-on cx (IN-PARAMS)) (ts-past-this cx (want t LP)) (quote ())))
+(define (params cx t) (let ((r (ts-this cx (want t LP)))) (param-go (cx-on cx (IN-PARAMS)) (%cdr r) (%car r))))
 (define (param-go cx t ps) (if (tk? t RP) (%cons (rev ps) (nx t)) (let* ((r (param-of cx t)) (u (%cdr r)) (qs (%cons (%car r) ps))) (param-go cx (if (tk? u RP) u (want u COMMA)) qs))))
 (define (param-of cx t) (if (tk? t (quote ...)) (let* ((r (ts-bound (binding-pattern cx (nx t)))) (v (%cdr r))) (if (tk? v RP) (%cons (Rest (%car r)) v) (unexpected))) (let* ((r (ts-param cx t)) (v (%cdr r))) (if (tk? v (quote =)) (let ((q (assign-expr cx (nx v)))) (%cons (DefaultPat (%car r) (%car q)) (%cdr q))) r))))
 (define (binding-pattern cx t) (-> (int Token) (pair Target Token))

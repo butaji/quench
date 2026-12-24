@@ -40,7 +40,6 @@
 (define (part-of parts at) (-> ((seq JoinPart) sym) JoinPart)
   (if (%null? parts) (fail "a module is missing") (match (%car parts) ((JoinPart had _ _ _) (if (%eq? had at) (%car parts) (part-of (%cdr parts) at))))))
 (define (gives-of parts at) (-> ((seq JoinPart) sym) (seq sym)) (match (part-of parts at) ((JoinPart _ _ gives _) gives)))
-(define (ident-of name) (-> (sym) Expr) (Ident (Word name) 0))
 (define (const-of name value) (-> (sym Expr) Stmt) (VarDecl (Word (quote const)) (list1 (Declarator (Bound name) value)) 0))
 (define (part-name at) (-> (sym) sym) (%symcat "%" at))
 (define (from-value path spec) (-> (sym sym) Expr)

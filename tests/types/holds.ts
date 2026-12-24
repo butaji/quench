@@ -293,11 +293,48 @@ function reshaped(): string {
   said.push([args.length, r, opt("o"), opt("p", 1), one, both, b1.u, b2.u, up, down, text].join(" "));
   return said.join("|");
 }
+const heard: string[] = [];
+function logged<This, Args extends unknown[], R>(f: (this: This, ...args: Args) => R, c: ClassMethodDecoratorContext<This, (this: This, ...args: Args) => R>): (this: This, ...args: Args) => R {
+  return function (this: This, ...args: Args): R { heard.push("call " + String(c.name)); return f.call(this, ...args); };
+}
+function plus(n: number): (_: undefined, c: ClassFieldDecoratorContext<object, number>) => (v: number) => number { return () => (v: number): number => v + n; }
+function clamped<This>(t: ClassAccessorDecoratorTarget<This, number>, c: ClassAccessorDecoratorContext<This, number>): ClassAccessorDecoratorResult<This, number> {
+  return { get(this: This): number { return t.get.call(this); }, set(this: This, v: number): void { t.set.call(this, v > 10 ? 10 : v); } };
+}
+function kept<C>(_: C, c: ClassDecoratorContext<C>): undefined { heard.push(c.name ?? "?"); c.addInitializer(function () { heard.push("done"); }); }
+function twice<T>(f: (this: T) => number, c: ClassGetterDecoratorContext<T, number>): (this: T) => number { return function (this: T): number { return f.call(this) * 2; }; }
+@kept class Decked {
+  @plus(1) @plus(10) x: number = 2;
+  @clamped accessor z: number = 3;
+  accessor plain: string = "p";
+  @logged m(n: number, s: string): string { return s + n * this.x; }
+  @twice get g(): number { return this.x; }
+  @logged static make(): Decked { return new Decked(); }
+  @((f, c) => { heard.push(c.kind); }) quiet(): void {}
+}
+function decorated(): string {
+  const a = Decked.make(); a.z = 40; a.plain += "q";
+  const m: { m(n: number, s: string): string } = a;
+  return [m.m(3, "k"), a.z, a.g, a.plain].join(" ") + "|" + heard.join();
+}
+function sumOf(this: { by: number }, n: number, m: number = 1): number { return (n + m) * this.by; }
+function passed<Args extends unknown[], R>(f: (...args: Args) => R, ...args: Args): R { return f(...args); }
+function later1<A extends unknown[]>(f: (n: number, ...a: A) => string): (...a: A) => string { return (...a: A): string => f(1, ...a); }
+function bound(): string {
+  const by3 = { by: 3, sumOf }; const add = (n: number, m: number): number => n + m;
+  const f: (s: string) => string = later1((n: number, s: string): string => s + n);
+  return [by3.sumOf(1), sumOf.call({ by: 2 }, 1, 2), sumOf.apply({ by: 2 }, [4]), sumOf.bind({ by: 5 })(1), passed(add, 3, 4), f("x"), passed((): string => "none")].join(" ");
+}
 async function* counted(n: number): AsyncGenerator<number> { for (let i = 0; i < n; i++) yield Promise.resolve(i); }
 async function* doubled(): AsyncGenerator<number, void, unknown> { yield* counted(3); for await (const x of counted(3)) yield x * 2; yield* [9]; }
 async function streamed(): Promise<string> { const said: number[] = []; for await (const x of doubled()) said.push(x); return said.join(" "); }
 sure(templated() === "/ /products/7 /shop/a/b m-left <a> a-b-x-c /PRODUCTS/12 11", "template types");
 sure(restItems() === "3 1 a 1 1 1 2 4 2 3 3 0|a2 b3 2", "the rest of a tuple");
 sure(reshaped() === "ann 7 b x none 7|4 5 4|2 b2! o- p1 1 b u 2 GET ab t", "types made of types");
+sure(decorated() === "k39 10 26 pq|method,Decked,done,call make,call m", "decorators");
+sure(bound() === "6 6 10 10 7 x1 none", "functions with this");
 streamed().then((t) => { sure(t === "0 1 2 0 2 4 9", "async generators"); });
 later().then(() => { return pile.size(); }).then((n) => { sure(n === 2, "async methods"); console.log("holds"); });
+function written1(a: { z: number }): number { a.z = 40; return a.z; }
+function known1(a: number | string): number { return typeof a === "number" ? a + 1 : a.length; }
+sure(written1({ z: 1 }) + known1("ab") === 42 && [passed((): string => "none")][0] === "none", "a field write leaves the name as it was");

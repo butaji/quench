@@ -214,7 +214,7 @@
                 ((if (nm? t (quote async)) (async-function-next? t) 0) (function-decl cx (nx t) (tstart t) 1))
                 (else (statement-mod-of cx t top))))))
 (define (class-decl cx t)
-  (let ((r (class-expr cx t 1))) (%cons (ClassDecl (%car r)) (%cdr r))))
+  (let ((r (class-expr cx t 1))) (%cons (class-stmt (%car r)) (%cdr r))))
 (define (with-stmt cx t)
   (if (strict-in? cx) (unexpected) 0)
   (let* ((o (paren-expr cx (nx t))) (b (sub-stmt cx (%cdr o) 0)))

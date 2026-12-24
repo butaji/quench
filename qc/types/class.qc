@@ -16,7 +16,7 @@
     (else (sig-of (quote ())))))
 (define (marked? ms key static w) (-> ((seq MemberDef) sym int sym) truth)
   (any? (fn (m) (match m ((MemberDef k at _ st _) (if (str-is? k w) (if (%eq st static) (%eq? (key-text at) key) #f) #f)) (else #f))) ms))
-(define (mark? kind) (-> (Word) truth) (case (word-text kind) ((private protected public readonly override optional sure class) #t) (else #f)))
+(define (mark? kind) (-> (Word) truth) (case (word-text kind) ((private protected public readonly override optional sure class decorated auto) #t) (else #f)))
 (define (hidden-name path class n w) (cond ((has-at? "#" n 0) (cat (list n "@" path "#" class))) ((%eq? w "") n) (else (cat (list w " " n "@" path "#" class)))))
 (define (own-named env c n) (-> (SEnv SClass sym) sym)
   (match c ((SClass name super _ ms _ _ _)
