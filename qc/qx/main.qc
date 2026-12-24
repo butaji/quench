@@ -290,6 +290,7 @@
   (if (%eq? lang (quote lua)) (realize-free (ex (spec-files (FILES (quote lua))) (quote ((fn (lua-tree) (lua-run lua-ready (fn () lua-tree) argv))))) (quote (argv lua-ready)))
       (realize-free (ex (spec-files (JS-FILES)) (quote ((fn (js-tree js-path) (js-script-by js-start js-parser-fn js-tree js-path (fn () js-tree) (realm-sc (quote primary))))))) (quote (js-start js-parser-fn js-regex-parse)))))
 (define (interpreted-names lang) (if (%eq? lang (quote lua)) (quote (lua-tree)) (quote (js-tree js-path))))
+(define (given lang data) (if (%eq? lang (quote lua)) (list (list (quote lua-tree) (kid data 0) (quote syntax))) (list (list (quote js-tree) (kid data 0) (quote syntax)) (list (quote js-path) (kid data 1)))))
 (define (interpreted lang file) (let ((tree (file-tree! lang file 2))) (if (%eq? lang (quote lua)) (list tree) (list tree file))))
 (define (free-term file) (let ((lang (lang-of file))) (let ((data (map quoted (interpreted lang file)))) (%cons (interpreter lang) data))))
 (define (mix-image root)
@@ -391,7 +392,7 @@
 (define (show-step step pre file args)
   (cond ((%eq? step "alone") (out (typed-list file))) ((if (%eq? step "native") (program-of file) #f) (say (list (tool-image file)))) (else (show-file step pre file args))))
 (define (tool-image name)
-  (cached-image name (list (quote let) (list (list (quote f) (program-of name)) (quote (a (%sys-args)))) (list (quote begin) (list (quote %sys-out) 1 (list (quote %sys-show) (list (quote f) (READ-IN)))) (quote (%exit 0))))))
+  (cached-image name (list (quote let) (list (list (quote f) (program-of name)) (quote (a (%sys-args)))) (list (quote begin) (list (quote %sys-out) 1 (list (quote %sys-show) (list (quote reset) (list (quote f) (READ-IN))))) (quote (%exit 0))))))
 (define (show-file step pre file args)
   (let ((lang (lang-of file)))
     (case step
