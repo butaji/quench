@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The one way to push to v2-experimental: bash push.sh, in your worktree, everything committed (see CLAUDE.md).
-# It merges the tip, runs the push check on the merged tree and pushes only on "check: PASS".
+# It merges the tip, runs the push check on the merged tree and pushes only after a "check: PASS".
+# When commits land after that check, the joined tree is pushed once it builds and types, and the check then
+# runs on the pushed tip.
 set -euo pipefail
 B=v2-experimental
 CHECK=(./target/release/qx check all lua54 laws heap lua-heap test262 --list tests/push-262.txt)
@@ -63,12 +65,12 @@ merge_tip() {
 
 check() {
   local t0; t0=$(date +%s)
-  cargo build --release --quiet
+  cargo build --release --quiet || { echo "push: the tree does not build"; exit 1; }
   local log; log=$(mktemp)
   local ok=1
   "${CHECK[@]}" 2>&1 | tee "$log" || ok=0
   git checkout -q -- "${WRITTEN[1]}"
-  [ "$ok" = 1 ] && [ "$(grep '^check: ' "$log" | tail -1)" = "check: PASS" ] || { git checkout -q -- "${WRITTEN[@]}"; echo "push: the check did not pass, nothing pushed"; exit 1; }
+  [ "$ok" = 1 ] && [ "$(grep '^check: ' "$log" | tail -1)" = "check: PASS" ] || { git checkout -q -- "${WRITTEN[@]}"; echo "push: the check did not pass"; exit 1; }
   echo "push: the check passed in $(( $(date +%s) - t0 )) s"
   keep_limits
 }
@@ -79,7 +81,7 @@ keep_limits() {
   local raised
   raised=$(awk 'NR==FNR { was[$1]=$2; next } ($1 in was) && $2+0 > was[$1]+0 { print $1 }' \
     <(git show "HEAD:${WRITTEN[0]}" | rows) <(rows < "${WRITTEN[0]}"))
-  [ -z "$raised" ] || { git checkout -q -- "${WRITTEN[0]}"; echo "push: the check raised a limit ($raised), nothing pushed"; exit 1; }
+  [ -z "$raised" ] || { git checkout -q -- "${WRITTEN[0]}"; echo "push: the check raised a limit ($raised)"; exit 1; }
   echo "push: limits measured lower on this tree:"; git diff -U0 -- "${WRITTEN[0]}" | grep '^[-+](' | rows | sort | uniq -u | head -20 || true
   git commit -q -m "Limits measured on the merged tree" -- "${WRITTEN[0]}"
 }
@@ -118,16 +120,21 @@ catch_up() {
   limits_shrink
   renewing
   # This tree passed the whole push check; commits that landed meanwhile passed theirs (user 12-24 00:19:
-  # "if a few commits landed, and you passed checks - push!"). A clean join is pushed once it builds and
-  # types (qx show zero); a join with conflicts stops above. After the push, run the full check on the new tip:
-  # a row the join made red is repaired by its owner at once.
+  # "if a few commits landed, and you passed checks - push!"). BASE stays the last tip that a check here covered.
   echo "push: the tip moved; the joined tree must build and type"
   ( joined ) || { stop_renewing; not_green "push: the joined tree does not build or type"; }
-  stop_renewing; BASE=$TESTED; green
+  stop_renewing; green
 }
+# set -e does not hold inside "( ... ) ||", so each step says itself that it failed.
 joined() {
-  cargo build --release --quiet
+  cargo build --release --quiet || return 1
   ./target/release/qx show zero 2>&1 | tail -9
+}
+# After a push of a joined tree: the check on it, outside the queue.
+check_pushed() {
+  [ "$BASE" != "$TESTED" ] || return 0
+  echo "push: checking the pushed tip"
+  ( check ) || { echo "push: PUSHED, but the check fails on it: repair $B now"; exit 1; }
 }
 first_ticket() {
   local now; now=$(date +%s)
@@ -144,7 +151,7 @@ else
   rm -f "$GREEN"
   merge_tip
   limits_shrink
-  check
+  ( check ) || { echo "push: nothing pushed"; exit 1; }
   BASE=$TESTED
 fi
 mkdir -p "$QUEUE"
@@ -163,6 +170,6 @@ trap free_lock EXIT
 # the queue costs a build and qx show zero, never the turn.
 while :; do
   catch_up
-  git push -q origin "HEAD:$B" 2>/dev/null && { rm -f "$GREEN"; echo "push: done $(git rev-parse --short HEAD)"; exit 0; }
+  git push -q origin "HEAD:$B" 2>/dev/null && { rm -f "$GREEN"; echo "push: done $(git rev-parse --short HEAD)"; free_lock; check_pushed; exit 0; }
   alive_until 300
 done
