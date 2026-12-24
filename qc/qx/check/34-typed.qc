@@ -168,7 +168,7 @@
 (define (unknown-like v) (if (%eq? (%kind v) (quote sym)) (quote (%symcat (quote a) (quote b))) (quote (%hash 0))))
 (define (tagged-run? ev) (-> (data) truth) (if (head-is? ev (quote let)) (%eq? (kid (kid (kid ev 1) 0) 0) (quote run)) #f))
 (define (tagged-kinds) (-> () data)
-  (let ((f (tmp (quote tagged-kinds))))
+  (let ((f (quote /tmp/tagged.qc)))
     (begin (%sys-write f (%sys-show (TAGGED)))
       (let ((rs (run-all (list (list (qx) "show" "kinds" f)))))
         (if (pair? rs) (if (ran? (%car rs)) (kid (one-in (out-of (%car rs))) 0) (quote ())) (quote ()))))))
