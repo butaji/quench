@@ -378,10 +378,10 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     Ok(Done(w, m, code))
 }
 
-/// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
-pub fn link(path: &str) -> Result<W, String> {
+/// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one. STEP is the step the caller asks for, so a program is never taken for a compiler.
+pub fn link(path: &str, step: u64) -> Result<W, String> {
     let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
-    let code = std::mem::ManuallyDrop::new(map_in(&span, &head(&span)?, None, if path.is_empty() { 2 } else { 1 })?);
+    let code = std::mem::ManuallyDrop::new(map_in(&span, &head(&span)?, None, step)?);
     Ok(enter(code.entry(0)))
 }
 

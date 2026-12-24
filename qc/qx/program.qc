@@ -4,7 +4,6 @@
     (list (rows-used (all-kids (kid links 0)) (tbl-set-of names) 0) (at 1) (at 2) (key-by proof (kid links 3)) (kid links 4))))
 (data Residual (Residual (term data) (lines data)))
 (data Proof (OfMix (result Residual)) (OfRuntime) (Unproved (why str)))
-(define P1-KEY 1) (define P2-KEY 2)
 (define (key-of-step key step) (-> (data int) data) (if (int? key) (+ key step) key))
 (define (key-by proof key) (-> (Proof data) data) (match proof ((OfMix _) (key-of-step key P1-KEY)) ((OfRuntime) (key-of-step key P1-KEY)) ((Unproved _) (key-of-step key P2-KEY))))
 (define (residual-of lang made) (-> (sym data) Residual)

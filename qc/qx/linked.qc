@@ -1,5 +1,5 @@
 (data (Compiler state) (Compiler (run (or nil (-> ((seq any) (-> () int)) (or nil (-> (Routine) Routine))))) (turn (or nil (-> ((seq any) (-> () int)) (or nil (-> (Turn) Turn)))))))
-(define (ready-in c) (-> (Compiler) int) (changes c) (if (%null? (%load c 0)) (let ((made (%sys-link ""))) (begin (%store c 0 made) (%store c 1 made) 0)) 0))
+(define (ready-in c) (-> (Compiler) int) (changes c) (if (%null? (%load c 0)) (let ((made (%sys-link "" P2-KEY))) (begin (%store c 0 made) (%store c 1 made) 0)) 0))
 (define (hot-heat policy)
   (let ((c (Compiler (quote ()) (quote ()))))
     (heat-new (fn (unit) (begin (ready-in c) (let ((compile (%load c 0))) (if (%null? compile) compile (compile unit statics-next)))))
@@ -15,5 +15,5 @@
 (define (linked-program)
   (let ((as (program-args (%sys-args))))
     (if (%null? as) (quote ()) (if (if (img-name? (%car as)) #t (%eq? (%car as) "")) (%car as) (quote ())))))
-(define (run-linked p) (let ((r ((%sys-link p)))) (if (%eq? (%kind r) (quote list)) (%cons (quote error) (%sys-text (%cdr r))) (%sys-text r))))
+(define (run-linked p) (let ((r ((%sys-link p P1-KEY)))) (if (%eq? (%kind r) (quote list)) (%cons (quote error) (%sys-text (%cdr r))) (%sys-text r))))
 (define (ran r) (if (%null? r) (%cons (quote error) "the program ran nothing: it returned no value") r))
