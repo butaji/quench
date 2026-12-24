@@ -136,7 +136,7 @@
 (define (numeric-of v)
   (cond ((obj? v) (numeric-of (to-primitive v (quote number)))) ((big? v) v) (else (to-number v))))
 (define (to-string v) (-> (JSValue) sym)
-  (cond ((str? v) (if (%eq? (%kind v) (quote sym)) v (flat-joined v))) ((num? v) (number-text v))
+  (cond ((int? v) (int-text v)) ((str? v) (if (%eq? (%kind v) (quote sym)) v (flat-joined v))) ((num? v) (number-text v))
         ((%null? v) (quote undefined)) ((%eq? v NULL) (quote null)) ((%eq? v #t) (quote true)) ((%eq? v #f) (quote false))
         ((jsym? v) (throw-type (quote symbol-convert))) ((big? v) (big-to-radix v 10))
         (else (to-string (to-primitive v (quote string))))))
