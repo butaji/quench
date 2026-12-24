@@ -20,3 +20,7 @@
 (define (names-or m x none) (found-or (names-get m x) none))
 (define (found-at m x) (if (sym? x) (names-or m x (quote ())) (quote ())))
 (define (names-put m x v) (let ((k (name-key x))) (map-put m k (%cons (%cons x v) (map-get m k (quote ()))))))
+(define (map-both a b d)
+  (cond ((%null? a) b) ((%null? b) a) ((%eq? a b) a) ((block? a) (map-in b a (%shr (%load a 0) d) d)) ((block? b) (map-in a b (%shr (%load b 0) d) d))
+        (else (%cons (map-both (%car a) (%car b) (%add d 1)) (map-both (%cdr a) (%cdr b) (%add d 1))))))
+(define (map-each f m) (cond ((%null? m) 0) ((block? m) (begin (f (%load m 0) (%load m 1)) 0)) (else (begin (map-each f (%car m)) (map-each f (%cdr m))))))
