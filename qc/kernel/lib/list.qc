@@ -6,6 +6,7 @@
 (define (take xs n) (if (pair? xs) (if (%eq? n 0) (quote ()) (%cons (%car xs) (take (%cdr xs) (%sub n 1)))) (quote ())))
 (define (first xs) (if (%null? xs) xs (%car xs)))
 (define (rest-of xs) (if (%null? xs) xs (%cdr xs)))
+(define (word-first ws) (-> ((seq sym)) sym) (if (pair? ws) (%car ws) ""))
 (define (last-of xs) (if (pair? xs) (let ((r (%cdr xs))) (if (pair? r) (last-of r) (%car xs))) (quote ())))
 (define (butlast xs) (if (pair? xs) (let ((r (%cdr xs))) (if (pair? r) (%cons (%car xs) (butlast r)) (quote ()))) (quote ())))
 (define (len xs) (len-from xs 0))
@@ -101,3 +102,4 @@
 (define (same-ints? a b) (-> ((seq int) (seq int)) truth) (if (%null? a) (%null? b) (if (%null? b) #f (if (%eq (%car a) (%car b)) (same-ints? (%cdr a) (%cdr b)) #f))))
 (define (same-data? a b) (-> (data data) truth)
   (if (pair? a) (if (pair? b) (if (same-data? (%car a) (%car b)) (same-data? (%cdr a) (%cdr b)) #f) #f) (if (%eq? a b) #t #f)))
+(define (uint-codes n) (-> (int) (seq int)) (if (%lt n 128) (list n) (%cons (%or (%and n 127) 128) (uint-codes (%shr n 7)))))
