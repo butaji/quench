@@ -61,7 +61,8 @@ merge_tip() {
   if ! git merge -q --no-edit "$TESTED"; then
     [ -z "$(git diff --name-only --diff-filter=U | grep -vxF -e "${WRITTEN[0]}" -e "$SHAPES")" ] && merge_shapes || {
       git merge --abort || true
-      rm -f "${GREEN:-/nonexistent}"; echo "push: merge conflict, nothing pushed"; exit 1
+      echo "push: merge conflict, nothing pushed. Merge origin/$B by hand, commit, and start push.sh again:"
+      echo "push: a tree that passed, joined by hand with a tip, keeps its place and runs only what the join changed"; exit 1
     }
     git checkout -q --theirs -- "${WRITTEN[0]}"; git add "${WRITTEN[0]}" "$SHAPES"; git commit -q --no-edit
   fi
@@ -154,9 +155,23 @@ first_ticket() {
   done
 }
 
+# A merge commit made by hand whose first parent passed here and whose other parent is a tip of $B: both sides
+# passed their check, so the joined tree runs qx show zero and the push check, where the row memo runs only the
+# rows whose inputs the join changed. Then it takes its old place in the queue.
+hand_joined() {
+  [ -f "$GREEN" ] && [ "$(git rev-parse -q --verify HEAD^2)" ] || return 1
+  [ "$(cut -d' ' -f1 "$GREEN")" = "$(git rev-parse HEAD^1)" ] || return 1
+  git fetch -q origin "$B"; git merge-base --is-ancestor HEAD^2 "origin/$B"
+}
 if [ -f "$GREEN" ] && [ "$(cut -d' ' -f1 "$GREEN")" = "$(git rev-parse HEAD)" ]; then
   BASE=$(cut -d' ' -f2 "$GREEN"); TICKET=$(cut -d' ' -f3 "$GREEN"); TESTED=$BASE
   echo "push: this tree passed already; back in the queue"
+elif hand_joined; then
+  BASE=$(git rev-parse HEAD^2); TICKET=$(cut -d' ' -f3 "$GREEN"); TESTED=$BASE
+  echo "push: a passed tree joined by hand with the tip; checking what the join changed"
+  limits_shrink
+  ( joined ) || not_green "push: the joined tree does not build or type"
+  ( check ) || { rm -f "$GREEN"; echo "push: nothing pushed"; exit 1; }
 else
   rm -f "$GREEN"
   merge_tip
