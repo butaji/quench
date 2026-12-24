@@ -287,6 +287,8 @@
           (unread-and-it-never-ends 0 (let ((on (fn (t n) (if (%eq? (%kind t) (quote list)) (on t (%add n 1)) (%cons (quote stays) n))))) (let ((u (on x p))) (%cons x x))) %kind)
           (unread-and-its-step-is-unknown 0 (let ((up (fn (b i s) (if (%lt i (%len b)) (up b (%add i s) s) (%cons (quote stays) i))))) (let ((u (up x p x))) (%cons x x))) %len)
           (unread-and-it-throws 0 (let ((end (fn (t) (if (%eq? (%kind t) (quote list)) (end (%cdr t)) (shift k (%cons (quote stays) t)))))) (let ((u (end x))) (%cons x x))) stays)
+          (dead-block 0 (let ((b (%alloc 3))) (%add x 1)) gone %alloc)
+          (used-block 0 (let ((b (%alloc 2))) (%cons b x)) %alloc)
           (written-arm 0 (let ((b (%alloc 2))) (let ((s (%store b 0 x))) (if (%eq? x 1) (%cons b b) (let ((w (%store b 1 x))) 9)))) tests 1)
           (stable-kind 0 (if (if (%eq? (%kind x) (quote ptr)) (%eq (%load x 0) 7) (quote #f)) 1 (if (%eq? (%kind x) (quote ptr)) 2 3)) tests 2)
           (block-witness 0 (if (%eq? (%kind (%block-at (%alloc 1) x)) (quote float)) 7163 8294) 8294)
