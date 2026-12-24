@@ -14,6 +14,8 @@
           ((Flat binds c p2) (Flat binds (flat-if c (flat-block (kid t 2) s (%symcat at "y")) (flat-block (kid t 3) s (%symcat at "n")) p2) p2))))
         (else (flat-args (all-kids t) (quote ()) (quote ()) s pairs (%symcat at ".")))))
 (define (flat-if c yes no pairs) (-> (any any any Tree) any)
+  (if (if (plain-short? yes) (ag-equal? yes no) #f) yes (flat-choose c yes no pairs)))
+(define (flat-choose c yes no pairs) (-> (any any any Tree) any)
   (match (if (sym? c) (at-name pairs c) (Absent))
     ((Late _ _ u) (if (flat-choice? u) (if (flat-true? (kid u 2)) (flat-if (kid u 1) yes no pairs) (flat-if (kid u 1) no yes pairs)) (%cons (quote if) (list3 c yes no))))
     (else (%cons (quote if) (list3 c yes no)))))

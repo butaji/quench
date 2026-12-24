@@ -115,7 +115,7 @@
 (define (group-items g rec cb i)
   (let ((x (iter-step rec #f)))
     (if (%eq? x DONE) 0
-        (begin (closing rec (fn () (group-add g (to-key (js-call cb (quote ()) (list x i))) x)))
+        (begin (closing rec (fn () (group-add g (to-key (js-call cb (quote ()) (list x (whole-num i)))) x)))
                (group-items g rec cb (%add i 1))))))
 (define (group-add g k v)
   (let ((a (js-get g k)))

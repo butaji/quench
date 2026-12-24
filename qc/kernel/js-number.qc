@@ -297,10 +297,10 @@
   (let ((rows (nm-rows (fn (r) r) blocks (quote ()))))
     (match (fold (fn (r s) (match (%cdr r) ((NumBlock step) (num-exits (%car r) step s)))) (NumFlow (quote ()) (quote ())) rows)
       ((NumFlow users wide) (num-spread users wide (quote ()))))))
-(define (num-out k sc) (-> (sym Scope) (-> (float) (or int float)))
+(define (num-out k sc) (-> (sym Scope) (-> (float) JSNumber))
   (if (%null? sc) float-out
       (match (%car sc)
-        ((Numbers _ _ _ wide) (if (nm-has? wide k) float-out (fn (x) (%f2i x))))
+        ((Numbers _ _ _ wide) (if (nm-has? wide k) float-out (fn (x) (whole-num (%f2i x)))))
         (else (num-out k (%cdr sc))))))
 (define (numbers-sc ss fixed sc) (-> ((seq Tree) (seq Fixed) Scope) Scope)
   (if (if (%null? (heated sc)) (closed-text? ss) #f)
