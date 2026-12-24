@@ -222,7 +222,7 @@
       ((Enter g bs k2) (if (ag-owes? -1 known) (ag-owing-call j a b known m) (ag-calls j a b known m)))
       (else (ag-inside j a b known m))))
     ((Act h as k) (match b
-      ((Act g bs k2) (if (%eq? h g) (if (ag-act-owes? h as known) (Apart (quote owing)) (if (%eq? h (quote %exit)) (ag-all-same j as bs m) (ag-acted j h as bs (ag-all-same j as bs m) k k2 known))) (Apart (%symcat h g))))
+      ((Act g bs k2) (if (%eq? h g) (if (ag-act-owes? h as known) (Apart (quote owing)) (if (%eq? h (quote %exit)) (ag-all-same j as bs m) (let ((said (ag-label-dropped h as bs))) (ag-acted j h said bs (ag-all-same j said bs m) k k2 known)))) (Apart (%symcat h g))))
       ((Enter _ _ _) (ag-inside-after j a b known m)) (else (Apart h))))
     ((End v) (match b ((End w) (if (ag-owes? -1 known) (Apart (quote owing)) (ag-hinted j (ag-same j v w m) v w m))) ((Enter _ _ _) (ag-inside-after j a b known m)) (else (Apart (quote more-work)))))
     ((Mark t env k) (match b
@@ -252,6 +252,11 @@
 (define (ag-always? v w) (-> (Val Val) truth) (match w ((Known c) (ag-is? v c)) (else (ag-twin? v w))))
 (define (ag-is? v c) (-> (Val any) truth)
   (match v ((Known w) (ag-equal? w c)) ((Two _ a b) (if (pair? c) (if (ag-is? a (%car c)) (ag-is? b (%cdr c)) #f) #f)) (else #f)))
+(define (ag-label-dropped h as bs) (-> (sym (seq Val) (seq Val)) (seq Val))
+  (case h
+    ((%load %slot %store %slot!) (if (%eq (len as) (%add (len bs) 1)) (if (any? (fn (v) (match v ((Known c) (%eq? c (quote once))) (else #f))) (drop as (len bs))) (ag-first as (len bs)) as) as))
+    (else as)))
+(define (ag-first as n) (-> ((seq Val) int) (seq Val)) (if (%null? as) as (if (%eq n 0) (quote ()) (%cons (%car as) (ag-first (%cdr as) (%sub n 1))))))
 (define (ag-put-in h as) (-> (sym (seq Val)) (seq Val)) (case h ((%store %slot!) (drop as 2)) ((%poke) (drop as 1)) (else (quote ()))))
 (define (ag-acted j h as bs r k k2 known) (-> (Judge sym (seq Val) (seq Val) Met (seq Frame) (seq Frame) (seq Told)) Met)
   (let ((a (ag-put-in h as)) (b (ag-put-in h bs)))
@@ -555,7 +560,7 @@
 (define (ag-slot-at t p op) (-> (any sym sym) int)
   (cond ((not (late-block? t)) -1) ((not (late-op? t op)) -1)
         ((not (%eq? (kid t 1) p)) -1)
-        ((%eq (len (all-kids t)) (if (%eq? op (quote %load)) 3 4)) (ag-place t 2))
+        ((%eq (len (keep (fn (x) (not (label? x))) (all-kids t))) (if (%eq? op (quote %load)) 3 4)) (ag-place t 2))
         (else -1)))
 (define (ag-exact? e h n) (-> (any sym int) truth) (if (head-is? e h) (%eq (len (all-kids e)) n) #f))
 
