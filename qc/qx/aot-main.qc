@@ -46,9 +46,8 @@
 (define (asked-in t got)
   (if (pair? t)
       (if (%eq? (%car t) (quote str)) got
-          (asked-under t (if (if (%eq? (%car t) (quote Call)) (%eq? (name-in (kid t 1)) "require") #f) (name-of-first (kid t 2) got) got)))
+          (fold asked-in (if (if (%eq? (%car t) (quote Call)) (%eq? (name-in (kid t 1)) "require") #f) (name-of-first (kid t 2) got) got) t))
       got))
-(define (asked-under t got) (if (pair? t) (asked-under (%cdr t) (asked-in (%car t) got)) got))
 (define (name-of-first args got) (if (pair? args) (if (pair? (%car args)) (if (%eq? (%car (%car args)) (quote Str)) (%cons (%sys-text (kid (%car args) 1)) got) got) got) got))
 (define (runtime-jobs home given out) (if (%eq? home "node") (list (app (list EXE ".aot-keep" out "first.node") (asked-in given (quote ())))) (quote ())))
 (define (written f t) (if (%eq? 0 (%sys-write f t)) "" (%symcat "cannot write " f)))

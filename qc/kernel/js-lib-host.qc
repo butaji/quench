@@ -143,7 +143,5 @@
     (match tree
       ((ParseErr why) (not-booted (%symcat path why)))
       (else (let ((r (js-run-p ready (quote ()) parse tree path (quote module)))) (if (%eq? r EMPTY) ready (not-booted (%symcat "node: " (%sys-show r)))))))))
-(define (node-kept ready parse names) (-> (RunRec (-> (sym sym Goal) ParseOut) (seq sym)) Said)
-  (js-run-with ready (JSProgram (run-rows (run-program ready)) parse "node" (run-lex (run-program ready))) (fn () (begin (host-ask (quote keep) names) (quote ())))))
 (define (node-main ready parse heat) (-> (RunRec (-> (sym sym Goal) ParseOut) (or Heat nil)) Said)
   (js-run-with ready (JSProgram (run-rows (run-program ready)) parse "node" (run-lex (run-program ready))) (fn () (begin (heat-set! (cur-world) heat) (host-ask (quote main) (quote ())) (quote ())))))
