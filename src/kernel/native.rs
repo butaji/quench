@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use super::image::Span;
+use super::image::{Projection, Span};
 use super::mem::{layout, Fault, Mem, W};
 use super::{items, show, write};
 use crate::clif::{code::{self, PAGE}, print};
@@ -343,12 +343,12 @@ fn parts_of(head: &[u64; HEAD / 8], len: u64) -> Option<(u64, u64, u64)> {
 
 /// What follows an image in its file. The file stays open as long as the program runs: `run_here` holds it.
 #[derive(Clone, Copy)]
-struct Rest { fd: std::os::fd::RawFd, at: u64, len: u64 }
+struct Rest { fd: std::os::fd::RawFd, at: u64, len: u64, following: Projection }
 
 impl Rest {
     /// What is left of SPAN from AT on, if anything is there.
-    fn of(span: &Span, at: u64) -> Option<Rest> { (at < span.len).then(|| Rest { fd: std::os::fd::AsRawFd::as_raw_fd(&span.file), at: span.at + at, len: span.len - at }) }
-    fn span(self) -> std::mem::ManuallyDrop<Span> { std::mem::ManuallyDrop::new(Span { file: unsafe { std::os::fd::FromRawFd::from_raw_fd(self.fd) }, at: self.at, len: self.len }) }
+    fn of(span: &Span, at: u64) -> Option<Rest> { (at < span.len).then(|| Rest { fd: std::os::fd::AsRawFd::as_raw_fd(&span.file), at: span.at + at, len: span.len - at, following: span.following }) }
+    fn span(self) -> std::mem::ManuallyDrop<Span> { std::mem::ManuallyDrop::new(Span { file: unsafe { std::os::fd::FromRawFd::from_raw_fd(self.fd) }, at: self.at, len: self.len, following: self.following }) }
 }
 
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to and, added to it, the STEP that was proved: 1 a program (P1), 2 the runtime's compiler (P2).
@@ -397,18 +397,18 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
 pub fn link(path: &str) -> Result<W, String> {
     match (path, REST.get()) {
         ("" | "+", None) => Ok(W::NIL),
-        ("", Some(rest)) => linked(&rest.span(), 2),
+        ("", Some(rest)) => { let span = rest.span(); linked(&span, span.following) },
         ("+", Some(rest)) => {
             let first = rest.span();
             let (_, _, end) = parts_of(&head(&first)?, first.len).ok_or("not a native image")?;
-            Rest::of(&first, end).map_or(Ok(W::NIL), |next| linked(&next.span(), 2))
+            Rest::of(&first, end).map_or(Ok(W::NIL), |next| linked(&next.span(), Projection::Compiler))
         }
-        _ => linked(&Span::whole(path)?, 1),
+        _ => linked(&Span::whole(path)?, Projection::Program),
     }
 }
 
-fn linked(span: &Span, step: u64) -> Result<W, String> {
-    let code = std::mem::ManuallyDrop::new(map_in(span, &head(span)?, None, step)?);
+fn linked(span: &Span, step: Projection) -> Result<W, String> {
+    let code = std::mem::ManuallyDrop::new(map_in(span, &head(span)?, None, step as u64)?);
     Ok(enter(code.entry(0)))
 }
 
