@@ -14,7 +14,7 @@
   (if (%flt 0.0 (%load w 1)) (begin (%store w 4 (sampled heat w)) (if (%null? (%load w 3)) 0 (hot-kept (hot-new w key held body)))) 0))
 (define (env-kept env) (-> (Frame) int) (changes learning)
   (let ((l (learning))) (begin (if (any? (fn (e) (same? e env)) (%load l 1)) 0 (%store l 1 (%cons env (%load l 1)))) (%addr env))))
-(define (sites-new) (let ((b (%alloc 1))) (begin (%store b 0 (quote ())) b)))
+(define (sites-new) (slot-empty))
 (define INLINE-ROOM 400)
 (define UNPLACED (HeldAt 0))
 (define (piece t i) (-> (any int) any) (if (pair? t) (if (%lt i 1) (%car t) (piece (%cdr t) (%sub i 1))) (quote ())))

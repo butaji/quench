@@ -151,7 +151,7 @@
         ((Member) (let ((line (piece t 5))) (site-uses (piece t 1) (if (int? line) (use-at (piece (piece t 2) 1) line got) (site-uses (piece t 2) got)))))
         (else (uses-in t got)))
       got))
-(define (uses-in ts got) (-> (any (seq int)) (seq int)) (if (pair? ts) (uses-in (%cdr ts) (site-uses (%car ts) got)) got))
+(define (uses-in ts got) (-> (any (seq int)) (seq int)) (if (pair? ts) (fold site-uses got ts) got))
 (define (numbered t ns) (-> ((or Tree nil) (seq SiteNote)) (or Tree nil)) (if (pair? t) (%cons (%car t) (%car (each-numbered (%cdr t) ns))) t))
 (define (each-numbered ts ns) (-> ((seq Tree) (seq SiteNote)) (pair (seq Tree) (seq SiteNote)))
   (if (pair? ts)
