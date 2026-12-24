@@ -54,7 +54,7 @@ pub fn entry(mut whole: Span, is: impl Fn(&[u8]) -> bool) -> Result<Option<(Span
         let mut parts = line.split(|&c| c == b'\t');
         let Some(name) = parts.next().and_then(|names| names.split(|&c| c == b' ').find(|&w| is(w))) else { continue };
         let mut number = |what: &str| parts.next().and_then(|n| std::str::from_utf8(n).ok()?.parse().ok()).ok_or_else(|| format!("image: a bad {what}"));
-        (whole.at, whole.len) = (number("place")?, number("length")?);
+        (whole.at, whole.len) = (whole.at + number("place")?, number("length")?);
         return Ok(Some((whole, name == b"*")));
     }
     Ok(None)

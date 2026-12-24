@@ -3,7 +3,7 @@
 (data (CompiledTab bare) (InCompiled (words (block (rest (or (lits 0) (seq (pair sym Compiled))))))))
 (data (WhereTab bare) (InWhere (words (block (rest (or (lits 0) (seq (pair sym int))))))))
 (data (OutText state) (OutText (bytes sym) (size int) (at int)))
-(define SHIMS (quote (kq_fault kq_unbox64 kq_box64 kq_box_last kq_alloc kq_op0 kq_op1 kq_op2 kq_op3 kq_seg_suspend kq_seg_resume)))
+(define SHIMS (quote (kq_fault kq_alloc kq_op0 kq_op1 kq_op2 kq_op3 kq_seg_suspend kq_seg_resume)))
 (define STUB 16)
 (define (unit-code cx fs state) (-> (PCx (seq data) int) (seq Compiled))
   (let* ((bs (map (fn (f) (simplified cx f state)) fs)) (z (spare! (block-from (map (fn (b) (%load b 0)) bs)))))

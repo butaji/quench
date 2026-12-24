@@ -36,6 +36,15 @@ incremental = true
 panic = "abort"
 debug = 0
 
+# The quench that `qx build` ships: every `quench aot` program carries it.
+[profile.ship]
+strip = true
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+incremental = false
+
 [lints]
 workspace = true
 

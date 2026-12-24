@@ -108,7 +108,7 @@ target/quench app.wasm sum 1 2               # an exported function and its argu
 ln -s quench target/node && target/node app.js   # the Node API and npm packages
 target/quench aot app.lua app                 # one standalone binary; needs only quench, not this repository
 target/quench aot app.ts app                  # .js, .mjs, .ts, .mts; the modules it imports are linked into the one program
-target/quench aot app.js app                  # the specializer on the closed program, then the same QS printer
+target/quench aot app.js app                  # the specializer on the closed program, then the same QS printer; a program that asks for more of Node than fs, http and env gets the whole Node API
 target/quench --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```
 
