@@ -183,7 +183,7 @@
         (else (if (pair? (facts-one f)) (facts-same? f (value-facts n)) #f))))
 (define (ints-inside? f low end) (-> (FactSet int int) truth) (if (%eq (facts-kinds f) KD-INT) (if (%le low (facts-low f)) (%lt (facts-high f) end) #f) #f))
 (define (form-facts e of) (-> (data (-> (sym) FactSet)) FactSet)
-  (cond ((sym? e) (of e)) ((if (pair? e) (sym? (%car e)) #f) (proven-facts (proven (%car e) (map (fn (x) (form-facts x of)) (all-kids e)) #f))) (else (value-facts e))))
+  (cond ((sym? e) (of e)) ((if (pair? e) (sym? (%car e)) #f) (proven-facts (proven (%car e) (map (fn (x) (form-facts x of)) (kids-from e 1)) #f))) (else (value-facts e))))
 (define (power-within? f more) (-> (FactSet int) truth) (if (%eq (facts-kinds f) KD-INT) (if (%eq (facts-low f) (facts-high f)) (power-of? (%add (facts-low f) more)) #f) #f))
 (define (whole-facts? f but) (-> (FactSet int) truth)
   (if (%eq (facts-kinds f) KD-FLOAT) (if (near-double? (facts-doubles f)) (%eq (%and (marks-of (facts-doubles f)) (%xor M-ALL but)) 0) #f) #f))

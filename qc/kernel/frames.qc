@@ -275,7 +275,7 @@
                (let* ((b2 (own-marks-gone calm b)) (more (map-same (fn (b) (own-marks-gone calm b)) (%cdr bs))) (body2 (marks-gone (if (unwatched-fn? calm b) (names-put calm x 1) calm) body)))
                  (if (if (%eq? b2 b) (if (%eq? more (%cdr bs)) (%eq? body2 body) #f) #f) t (let-made (%cons b2 more) body2))))))
         (else (map-term (fn (x) x) (fn (x) (marks-gone calm x)) t))))
-(define (own-marks-gone calm b) (let ((e (marks-gone calm (if (unwatched-fn? calm b) (marks-off (cadr b)) (cadr b))))) (if (%eq? e (cadr b)) b (let-bind (%car b) e))))
+(define (own-marks-gone calm b) (let* ((was (cadr b)) (e (marks-gone calm (if (unwatched-fn? calm b) (marks-off was) was)))) (if (%eq? e was) b (let-bind (%car b) e))))
 (define (unwatched-fn? calm b) (let ((e (cadr b))) (if (fn-term? e) (unwatched? (names-put calm (%car b) 1) (caddr e)) #f)))
 (define (ends-level? x t) (if (head-is? t (quote %level-end)) (mem? x (rd-args t)) #f))
 (define (level-idle? calm x t)

@@ -173,12 +173,12 @@
                                (if en
                                    (let ((l (hd (tl en))))
                                      (if (%eq? l (quote bare)) (shapes-all t (map (fn (c) (field-type (nth c 1))) (nth (tl en) 2)) n (quote ()))
-                                         (if (%eq? l (quote list)) (quote ()) (if (some (fn (c) (%null? (tl c))) (nth (tl en) 2)) 0 (nth (tl en) 1))))) 0)))))))))
+                                         (if (%eq? l (quote list)) (quote ()) (if (some (fn (c) (%null? (tl c))) (nth (tl en) 2)) 0 (if (%eq? l (quote block)) (nth (tl en) 1) (%cons (quote state%) (nth (tl en) 1))))))) 0)))))))))
       (shapes-all
        (fn (t xs n acc)
          (if (pair? xs) (let ((cs (shapes-in t (%car xs) (%sub n 1)))) (if (%eq? cs 0) 0 (shapes-all t (%cdr xs) n (shape-names cs acc)))) (end xs acc))))
       (shape-names (fn (cs acc) (if (pair? cs) (shape-names (%cdr cs) (if (mem? (%car cs) acc) acc (%cons (%car cs) acc))) (end cs acc))))
-      (of-shapes (fn (cs) (l1 (l2 (quote quote) (%cons (quote %of) cs)))))
+      (of-shapes (fn (cs) (l1 (l2 (quote quote) (if (mem? (quote state%) cs) (%cons (quote %of) (keep (fn (c) (if (%eq? c (quote state%)) 0 1)) cs)) (%cons (quote %kept) cs))))))
       (h-load (fn (bx e) (let ((out (%cons (%car e) (exs bx (%cdr e))))) (if (pair? (drop e 3)) out (let ((cs (block-shapes bx (nth e 1)))) (if (%null? cs) out (append2 out (of-shapes cs))))))))
       (h-store (fn (bx e) (let ((out (%cons (%car e) (exs bx (%cdr e))))) (if (pair? (drop e 4)) out (let ((cs (block-shapes bx (nth e 1)))) (if (%null? cs) out (append2 out (of-shapes cs))))))))
       (bind-list
@@ -610,7 +610,7 @@
       (block-fields
        (fn (t m c vs fs i)
          (if (%null? vs) vs
-             (%cons (l2 (field-name t (hd vs) (hd fs)) (if (rest? (hd fs)) (slot-of c i) (l4 (quote %load) m (slot-of c i) (l2 (quote quote) (l2 (quote %of) (name (hd c))))))) (block-fields t m c (tl vs) (tl fs) (%add i 1))))))
+             (%cons (l2 (field-name t (hd vs) (hd fs)) (if (rest? (hd fs)) (slot-of c i) (append2 (l3 (quote %load) m (slot-of c i)) (of-shapes (if (%eq? (c-layout c) (quote block)) (l1 (name (hd c))) (l2 (quote state%) (name (hd c)))))))) (block-fields t m c (tl vs) (tl fs) (%add i 1))))))
       (list-fields
        (fn (t vs fs at)
          (if (%null? vs) vs
