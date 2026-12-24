@@ -219,7 +219,7 @@
 (define (header-word cx n kind)
   (if (int? n) (k! (%or (tag-word (TAG-INT)) (%or (%shl n (HDR-SIZE-SHIFT)) kind)))
       (box cx (TAG-INT) (vl cx (list (quote bor) (vl cx (list (quote ishl) n (k! (HDR-SIZE-SHIFT)))) (k! kind))))))
-; The cursor moves before the test, while the state's address and the sum are at hand; a full block puts it back and asks for another.
+; The cursor moves before the test, while the state's address and the sum are at hand; kq.refill puts it back and asks for another block.
 (define (alloc-words cx n kind)
   (let ((bytes (if (int? n) (k! (%mul 8 (%add n 1))) (vl cx (list (quote ishl) (vl cx (list (quote iadd) n (k! 1))) (k! 3)))))
         (cur (state-word cx (S-CURSOR))) (h (header-word cx n kind)))
@@ -227,7 +227,6 @@
       (begin (state-set! cx (S-CURSOR) next)
              (emit! cx (list (quote brif) (vl cx (list (quote icmp) (quote ule) next (state-word cx (S-LIMIT)))) (list join cur) (list slow)))
              (start! cx slow (quote ()) 1)
-             (state-set! cx (S-CURSOR) cur)
              (emit! cx (list (quote jump) (list join (shared-call cx (quote kq.refill) (list bytes)))))
              (start! cx join (list r) 0)
              (emit! cx (list (quote store) (TRUSTED) h r 0))
