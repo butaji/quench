@@ -21,7 +21,7 @@
   ((TopLevel = top) (names Names) (fixed FixedNames))
   ((Inside = inside) (names Names) (next int))
   ((LeanAt = lean) (fixed Fixed))
-  ((Numbers = numbers) (fns NumFns) (program NumProg) (words WordTally))
+  ((Numbers = numbers) (fns NumFns) (program NumProg) (words WordTally) (wide WordSet))
   ((Live = live) (names Names))
   ((WithObj = with) (what sym))
   ((Marked = flag) (what sym))

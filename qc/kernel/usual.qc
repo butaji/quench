@@ -3,7 +3,7 @@
 (define (us-way? t)
   (cond ((if-term? t) (if (calm? (cadr t)) (if (us-way? (caddr t)) #t (us-way? (cadddr t))) #f))
         ((pair? (lone-let t)) (let ((l (lone-let t))) (if (pair? l) (if (us-way? (kp-value l)) (us-way? (kp-body l)) #f) #f)))
-        (else (calm? t))))
+        (else (calm-but? #t t))))
 (define (us-forks? t) (if (if-term? t) #t (let ((l (lone-let t))) (if (pair? l) (us-forks? (kp-body l)) #f))))
 (define (us-small? t) (fits? t US-SMALL))
 (define (us-own t m)
