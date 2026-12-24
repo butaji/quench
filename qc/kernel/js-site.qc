@@ -71,7 +71,7 @@
 (define (chain-kin? c p) (-> (Site JSObject) Truth)
   (let ((h (%load c SITE-HOLDER)) (l (%load c SITE-LINK)))
     (if (if (%null? h) #t (%null? l)) #f
-        (if (same? (%load p T-SHAPE) (%load h T-SHAPE)) (if (%eq? h (%load c SITE-FROM)) (if (if (%null? (%load c SITE-ENTRY)) (%le 0 (%load c SITE-ROOM)) #f) (%load l 0) #f) #f) #f))))
+        (if (same? (%load p T-SHAPE) (%load h T-SHAPE)) (if (%eq? h (%load c SITE-FROM)) (if (%le 0 (%load c SITE-ROOM)) (%load l 0) #f) #f) #f))))
 (define (chain-twin? c p) (-> (Site JSObject) Truth)
   (let ((from (%load c SITE-FROM)) (l (%load c SITE-LINK)))
     (if (if (%null? l) #t (not (obj? from))) #f
@@ -80,7 +80,7 @@
   (if (chain-seek c from k) (begin (site-link c from) (chain-held c recv)) (proto-get o k recv)))
 (define (chain-held c recv) (-> (Site JSValue) JSValue)
   (let ((i (%load c SITE-ROOM)) (h (%load c SITE-HOLDER)) (e (%load c SITE-ENTRY)))
-    (cond ((%null? h) (quote ())) ((%null? e) (if (%lt i 0) (slot-got h (%load (%load h T-SLOTS) (%sub -2 i)) recv) (%load (%load h T-SLOTS) i))) (else (entry-get e recv)))))
+    (cond ((%le 0 i) (up-slot h i)) ((%null? h) (quote ())) ((%null? e) (slot-got h (%load (%load h T-SLOTS) (%sub -2 i)) recv)) (else (entry-get e recv)))))
 (define (slot-got h x recv) (-> (JSObject JSValue JSValue) JSValue) (let ((p (slot-pair x))) (if (%null? p) (slot-value h x) (call-getter p recv))))
 (define (chain-seek c p k) (-> (Site (or JSObject Sentinel nil) JSKey) Truth) (changes c)
   (cond ((not (block? p)) (chain-hold c (quote ()) (quote ()) ABSENT))
