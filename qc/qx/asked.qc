@@ -142,6 +142,8 @@
         (let* ((op (plain-slot (if (sym? (%car e)) (%car e) (quote apply)))) (a (nth-id ids 0)) (b (nth-id ids 1)))
           (cond ((asks? op) (let ((i (op-id w op ids))) (begin (asked! w q i in e) (Step i (if (%eq (answer w (path-known q) i) 0) (learnt w q i FIGURED) q)))))
                 ((%eq? op (quote %load)) (read-word w q a b))
+                ((%eq? op (quote %head)) (read-word w q a (const-id w 0)))
+                ((%eq? op (quote %as-block)) (Step a q))
                 ((%eq? op (quote %store)) (Step (nth-id ids 2) (wrote-word w q a b (nth-id ids 2))))
                 ((mem? op (quote (raise %exit %dead))) (Step 0 (quote ())))
                 ((figures? op) (Step (op-id w op ids) q))
