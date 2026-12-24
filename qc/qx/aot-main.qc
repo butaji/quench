@@ -56,8 +56,9 @@
   (match output
     ((RejectedMix why) why)
     ((FromMix r)
-     (let ((term (p1-entry (GIVEN) r)))
-       (if (%sys-eval (quote image) (list img term (linked-world (OfMix r) (names-in term (quote ())) links 0) lower) 1) "" (%sys-text (%sys-value 1)))))))
+     (match (link-plan (OfMix (GIVEN) r) links)
+       ((LinkPlan term world)
+        (if (%sys-eval (quote image) (list img term world lower) 1) "" (%sys-text (%sys-value 1))))))))
 (let* ((words (%sys-args)) (file (text-in words 2)))
   (begin (case (len words)
            ((3) (aot file (without-ending file)))
