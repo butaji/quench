@@ -457,4 +457,143 @@ macro "by_counting" R:ident T:ident at_:ident arg:ident ans:ident lo:term:max ne
     simp [ev, evs, apply, bit, truthy] at ht
     first | exact ⟨_, ht.symm⟩ | (simp only [$ans:ident]; exact ⟨_, ht.symm⟩)))
 
+/-! ## Closed integer progressions
+The paired-endpoint formula avoids doubling a possibly large sum. The same
+per-turn budget as the specializer bounds every prefix and keeps integer
+increments and additions inside the exact range of binary64. -/
+namespace Progression
+def total (first stride : Nat) : Nat → Nat
+  | 0 => 0
+  | n + 1 => total first stride n + (first + n * stride)
+
+theorem twice (a d n : Nat) :
+    2 * total a d n + n * d = n * (2 * a + n * d) := by
+  induction n with
+  | zero => simp [total]
+  | succ n ih => rw [total]; grind
+
+def series (first last count : Nat) :=
+  let half := count / 2
+  half * first + half * last +
+    (if count % 2 = 0 then 0 else first + (last - first) / 2)
+
+theorem exact (a d n : Nat) :
+    series a (a + (n - 1) * d) n = total a d n := by
+  have h := twice a d n
+  have parity : (∃ k, n = 2*k) ∨ (∃ k, n = 2*k + 1) := by
+    by_cases e : n % 2 = 0
+    · exact .inl ⟨n/2, by omega⟩
+    · exact .inr ⟨n/2, by omega⟩
+  rcases parity with ⟨k, hk⟩ | ⟨k, hk⟩
+  · cases k with
+    | zero => subst n; simp [series, total]
+    | succ k =>
+      have hl : n - 1 = 2*k+1 := by omega
+      have hh : n / 2 = k+1 := by omega
+      have he : n % 2 = 0 := by omega
+      simp only [series, hl, hh, he, ite_true]
+      grind
+  · have hl : n - 1 = 2*k := by omega
+    have hh : n / 2 = k := by omega
+    have he : n % 2 ≠ 0 := by omega
+    simp only [series, hl, hh, ite_eq_right he, Nat.add_sub_cancel_left, Nat.mul_assoc, Nat.mul_div_cancel_left _ (by decide : 0 < 2)]
+    grind
+
+/-- The exact trip count of an inclusive ascending interval. -/
+def turns (first last stride : Nat) :=
+  if last < first then 0 else (last - first) / stride + 1
+
+theorem reaches (a b d i : Nat) (hd : 0 < d) :
+    i < turns a b d ↔ a + i*d ≤ b := by
+  unfold turns
+  split
+  · omega
+  · rw [Nat.lt_succ_iff, Nat.le_div_iff_mul_le hd]
+    omega
+
+theorem bounded (a b d : Nat) (hd : 0 < d) :
+    total a d (turns a b d) ≤ turns a b d * b := by
+  suffices ∀ n, n ≤ turns a b d → total a d n ≤ n * b from this _ (Nat.le_refl _)
+  intro n
+  induction n with
+  | zero => simp [total]
+  | succ n ih =>
+    intro h
+    rw [total, Nat.succ_mul]
+    exact Nat.add_le_add (ih (by omega)) ((reaches a b d n hd).mp h)
+
+theorem fits (a b d start limit : Nat) (hd : 0 < d) (hs : start ≤ limit)
+    (budget : 0 < turns a b d → b ≤ (limit - start) / turns a b d) :
+    start + total a d (turns a b d) ≤ limit := by
+  by_cases h : 0 < turns a b d
+  · have hlim := (Nat.le_div_iff_mul_le h).mp (budget h)
+    rw [Nat.mul_comm] at hlim
+    have := bounded a b d hd
+    omega
+  · rw [show turns a b d = 0 by omega, total, Nat.add_zero]
+    exact hs
+
+
+def loop (stride : Nat) : Prog :=
+  [.ite (.op .le [.var 0, .var 1])
+    (.call 0 [.op .add [.var 0, .lit (.int stride)], .var 1, .op .add [.var 2, .var 0]]) (.var 2)]
+
+def args (i b s : Nat) : List Val := [.int i, .int b, .int s]
+
+theorem prefixBound (a d i n : Nat) (hi : i ≤ n) : total a d i ≤ total a d n := by
+  induction n with
+  | zero => simp [show i = 0 by omega]
+  | succ n ih =>
+    by_cases h : i = n + 1
+    · exact h ▸ Nat.le_refl _
+    · have := ih (by omega)
+      rw [total]
+      omega
+
+theorem answer (M : Model) (a b d s : Nat) (hd : 0 < d) (bd : b + d ≤ 2^53)
+    (cap : s + total a d (turns a b d) < 2^47) (h : Heap) (v : Val) (h' : Heap)
+    (fuel i c : Nat) (hi : i ≤ turns a b d)
+    (hr : run M (loop d) fuel 0 (args (a+i*d) b (s + total a d i)) h = some (v,h',c)) :
+    v = .int (s + total a d (turns a b d) : Nat) ∧ h' = h := by
+  induction fuel generalizing i c with
+  | zero => simp [run] at hr
+  | succ fuel ih =>
+    by_cases more : i < turns a b d
+    · have step := (reaches a b d i hd).mp more
+      have le : (↑(a + i*d) : Int) ≤ b := by omega
+      have bound := prefixBound a d (i+1) (turns a b d) more
+      rw [total] at bound
+      simp only [run, loop, args, ev, evs, apply, bit, truthy, List.getElem?_cons_zero,
+        List.getElem?_cons_succ, Option.bind_some, le, ite_true] at hr
+      rw [wrap_id (by omega) (by omega), wrap_id (by omega) (by omega)] at hr
+      simp [Option.bind_eq_some_iff] at hr
+      obtain ⟨_, _, _, ⟨_, _, c', hr, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩ := hr
+      apply ih (i+1) c' more
+      simpa [args, loop, total, Nat.add_mul, Int.add_assoc] using hr
+    · have stop := mt (reaches a b d i hd).mpr more
+      have le : ¬ (↑(a + i*d) : Int) ≤ b := by omega
+      simp only [run, loop, args, ev, evs, apply, bit, truthy, List.getElem?_cons_zero,
+        List.getElem?_cons_succ, Option.bind_some, le, ite_false] at hr
+      simp at hr
+      rw [show i = turns a b d by omega] at hr
+      exact ⟨by simpa using hr.1.symm, hr.2.1.symm⟩
+
+def row (a b s : Nat) : Row :=
+  { f := 0, g := 0, args := fun _ xs ys => xs = [] ∧ ys = args a b s }
+
+theorem folded (a b d s result : Nat) (hd : 0 < d) (bd : b + d ≤ 2^53)
+    (initial : s ≤ 2^47 - 1) (budget : 0 < turns a b d → b ≤ (2^47 - 1 - s) / turns a b d)
+    (value : result = s + series a (a + (turns a b d - 1)*d) (turns a b d)) :
+    Jones [.lit (.int result)] (loop d) (row a b s) {} := by
+  rw [exact] at value
+  have cap := fits a b d s _ hd initial budget
+  intro M xs ys h n v h' c inputs runT
+  obtain ⟨rfl, rfl⟩ := inputs
+  have ha := answer M a b d s hd bd (by omega) h v h' n 0 c (Nat.zero_le _) (by simpa [total, row] using runT)
+  refine ⟨1, .int result, h, 0, ?_, ?_, Nat.zero_le _⟩
+  · rfl
+  · exact ⟨by rw [value, ha.1], ha.2.symm⟩
+
+end Progression
+
 end Jones
