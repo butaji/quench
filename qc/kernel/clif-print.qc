@@ -546,7 +546,7 @@
 (define (loop-args cx as fl) (map2 (fn (a k) (as-raw cx (if (%eq k 0) (atom-val cx a) (arg-val cx a)) k)) as fl))
 (define (print-fn cx name t0 caps) (-> (PCx sym Expr (seq sym)) int)
   (begin
-    (fn-open! cx 1) (names! cx CUR-CAPS caps) (num! cx LOUD (if (noalloc-fn? cx name) 0 1)) (num! cx IN-MAIN (if (%eq? name (name-at cx INIT-NAME)) 1 0)) (num! cx HOMES 0)
+    (fn-open! cx 1) (names! cx CUR-CAPS caps) (num! cx LOUD (if (noalloc-fn? cx name) 0 1)) (num! cx IN-MAIN (if (%eq? name (name-at cx INIT-NAME)) 1 0))
   (let ((rb (body-of-fn t0)))
   (let ((self (fresh cx (quote self))) (ps (params-of t0)))
   (let ((cps (map (fn (x) (canon-name cx x)) ps)))
@@ -557,7 +557,7 @@
              (names! cx LOOP-PARAMS ps) (names! cx LOOP-STAYS (stays cx rb name ps ps))
              (flags! cx (map (fn (p) (cond ((mem? p (names-at cx LOOP-RAWN)) RAW-INT) ((mem? p floats) RAW-FLOAT) (else 0))) ps))
              (code! cx CUR-HEAD (list (quote block) (quote entry) params))
-             (num! cx GIVES-RAW (%and mask 1)) (words-have! cx given (param-facts cx ps)) (frame! cx (NoSlots (quote ()))) (name! cx CUR-SELF self)
+             (num! cx GIVES-RAW (%and mask 1)) (words-have! cx given (param-facts cx ps)) (name! cx CUR-SELF self)
              (num! cx LOOPS (if (loops? cx rb name (len ps)) 1 0))
              (num! cx LOOP-FRAMED (if (%eq (num-at cx LOOPS) 1) (if (loops-dry? cx rb name (len ps)) 0 1) 0))
              (let ((raws (entry-args cx (if (%eq mask 0) given (loop-words cx given fl)) (%load cx LOOP-FLAGS))))
