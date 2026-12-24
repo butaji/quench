@@ -201,6 +201,7 @@
     (begin (settle p fs) (app (left-in main) (concat-map (fn (f) (match f ((Judged _ _ _ _ _ ls) ls))) fs)))))
 (define (reason-counts ls) (-> ((seq Left)) data)
   (let ((keys (uniq (map left-key ls)))) (map (fn (k) (list k (len (keep (fn (l) (%eq? (left-key l) k)) ls)))) keys)))
-(define (left-key l) (-> (Left) sym) (%symcat (left-kind l) (%symcat "-" (reason-name (left-why l)))))
+(define (left-key l) (-> (Left) sym)
+  (let ((k (%symcat (left-kind l) "-"))) (match (left-why l) ((Without lost) (%symcat "reasonless-" (%symcat k lost))) (else (%symcat k (reason-name (left-why l)))))))
 (define (lost-at r) (-> (Reason) sym) (match r ((Without l) l) (else (quote ""))))
 (define (reasonless ls) (-> ((seq Left)) data) (map (fn (l) (list (left-kind l) (lost-at (left-why l)) (left-place l))) (keep (fn (l) (match (left-why l) ((Without _) #t) (else #f))) ls)))
