@@ -12,7 +12,7 @@
           ((if (%eq? (op-acts h) (quote acts)) (%eq? (kid (kid row 2) 0) (quote int)) #f) (all-effect)) (else (effect-of (quote ()) MEMORY)))))
 (define (footprint d) (-> (data) Effect)
   (cond ((shut-data? d) (no-effect)) ((asks-call? d) (all-effect))
-        (else (fold (fn (x e) (effect-join e (footprint x))) (cond ((reads-slot? (kid d 0)) (slot-effect d)) ((mutable-reading? (kid d 0)) (effect-of (quote ()) MEMORY)) (else (no-effect))) (all-kids (kids-from d 1))))))
+        (else (fold (fn (x e) (effect-join e (footprint x))) (cond ((reads-slot? (kid d 0)) (slot-effect d)) ((%eq? (op-acts (kid d 0)) (quote slot)) (effect-of (quote ()) (word-bits 0))) ((mutable-reading? (kid d 0)) (effect-of (quote ()) MEMORY)) (else (no-effect))) (all-kids (kids-from d 1))))))
 (define (reads-none? d) (-> (data) truth) (all? (fn (r) (%eq? (%car r) (quote once))) (effect-rows (footprint d))))
 (define (asks-call? d) (-> (data) truth) (case (kid d 0) ((kind-of truth-of work answer-to) #f) (else (own-call? d))))
 (define (word-read d) (-> (data) data) `(%load ,(kid d 1) ,(kid d 2) ,@(keep (fn (l) (not (%eq? (kid l 1) (quote new)))) (labels-of d))))
