@@ -12,7 +12,7 @@
 (define (ownerless out) (-> (sym) sym) (%sys-show (ownerless-in (read-data out))))
 (define (ownerless-in t) (-> (data) data)
   (cond ((pair? t) (%cons (ownerless-in (%car t)) (ownerless-in (%cdr t))))
-        ((if (sym? t) (starts? "&" t) #f) (%symcat "f_" (%slice t (+ 1 (%find t "%" 0)) (%byte-len t))))
+        ((if (sym? t) (starts? "&" t) #f) (let ((n (%find t "%" 0))) (if (digit? (%symbyte t 1)) (%symcat "v" (%slice t n (%byte-len t))) (%symcat "f_" (%slice t (+ 1 n) (%byte-len t))))))
         (else t)))
 (define (made-file name) (%symcat (tmp name) (quote .out)))
 (define (made name o)
