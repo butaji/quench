@@ -13,7 +13,7 @@
         (Corpus (quote lua54) (quote tests/lua54/testes/) (quote lua) (quote .lua) (WantRight) (quote (run no-jit)) (quote ()) "_U = true; _port = true; _soft = true;")))
 
 (define (FILES g) (files-in (%sys-read (quote qc/files.qc)) g))
-(define (CORE) (app (FILES (quote rules)) (quote (qc/kernel/surface.qc qc/files.qc))))
+(define (CORE) (app (FILES (quote rules)) (quote (qc/kernel/surface.qc qc/files.qc qc/fronts.qc))))
 (define (LUA) (app (CORE) (app (concat-map FILES (quote (lua lua-parser printer))) (quote (qc/kernel/lua qc/kernel/lang.qc qc/kernel/lib/ qc/qx/lua-main.qc qc/kernel/heap.qc qc/kernel/shape.qc qc/kernel/layout.qc)))))
 (define (OFFLINE-READS) (app (CORE) (app (FILES (quote agree)) (quote (qc/kernel/eval.qc qc/kernel/tagged.qc)))))
 (define (program-reads ws) (-> ((seq sym)) (seq sym))
