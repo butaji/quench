@@ -1,7 +1,7 @@
 (define (wholes t)
   (if (pair? t)
       (if (%eq? (%car t) (quote quote)) t
-          (let* ((u (map-term (fn (x) x) wholes t)) (l (lone-let u)))
+          (let* ((u (map-term (fn (x) x) (fn (x) (if (pair? x) (wholes x) x)) t)) (l (lone-let u)))
             (cond ((pair? l) (kept-let u (list (quote let) (cadr l) (whole-bound (kp-name l) (kp-value l) (kp-body l)))))
                   ((if-term? u) (let ((w (whole-asked (cadr u)))) (if (pair? w) (if (equal? (floated (%car w) (%cdr w) (caddr u)) (cadddr u)) (cadddr u) u) u)))
                   (else u))))

@@ -3,7 +3,7 @@
 (define (ow-defs st t got)
   (cond ((not (pair? t)) got) ((%eq? (%car t) (quote quote)) got)
         ((%eq? (%car t) (quote let)) (ow-defs st (caddr t) (fold (fn (b got) (ow-defs st (cadr b) (ow-def st (%car b) (cadr b) got))) got (cadr t))))
-        (else (fold-term (fn (x got) (ow-defs st x got)) got t))))
+        (else (fold-term (fn (x got) (if (pair? x) (ow-defs st x got) got)) got t))))
 (define (ow-def st f e got)
   (if (fn-term? e)
       (let ((b (caddr e)))
