@@ -320,6 +320,7 @@
 (define (guest-stubs lang) (let ((g (front-part lang (quote guest)))) (if (%null? g) g (list (stub (kid g 0) (kid g 2))))))
 (define (interpreter lang) (let ((r (front-part lang (quote run)))) (realize-free (meaning lang (kid r 0)) (words-in (kid r 1)))))
 (define (interpreted-names lang) (all-kids (front-part lang (quote given))))
+(define (given lang data) (let ((rows (map2 list2 (interpreted-names lang) data))) (if (pair? rows) (%cons (app (%car rows) (quote (syntax))) (%cdr rows)) rows)))
 (define (interpreted lang file) (tree-and-name lang (file-tree! lang file 2) file))
 (define (tree-and-name lang tree file) (if (one? (interpreted-names lang)) (list tree) (list tree file)))
 (define (free-term file) (let ((lang (lang-of file))) (let ((data (map quoted (interpreted lang file)))) (%cons (interpreter lang) data))))
@@ -438,7 +439,7 @@
 (define (show-step step pre file args)
   (cond ((%eq? step "alone") (out (typed-list file))) ((if (%eq? step "native") (program-of file) #f) (say (list (tool-image file)))) (else (show-file step pre file args))))
 (define (tool-image name)
-  (cached-image name (list (quote let) (list (list (quote f) (program-of name)) (quote (a (%sys-args)))) (list (quote begin) (list (quote %sys-out) 1 (list (quote %sys-show) (list (quote f) (READ-IN)))) (quote (%exit 0))))))
+  (cached-image name (list (quote let) (list (list (quote f) (program-of name)) (quote (a (%sys-args)))) (list (quote begin) (list (quote %sys-out) 1 (list (quote %sys-show) (list (quote reset) (list (quote f) (READ-IN))))) (quote (%exit 0))))))
 (define (show-file step pre file args)
   (let ((lang (lang-of file)))
     (case step
