@@ -247,7 +247,7 @@
     (if e (let ((x (%cdr (%cdr e)))) (obj-fact! cx x (%cons (%car (%cdr e)) x))) (fits! cx v))))
 (define (fits! cx c) (-> (PCx (or sym int)) int)
   (let ((e (if (sym? c) (tab-get (words-in cx FITS) c) 0)))
-    (if e (let* ((w (%cdr e)) (n (same-word cx TRIMMED w))) (if (sym? n) (begin (fact! cx WHOLE w n) (word-has! cx n SMALL-INT)) 0)) 0)))
+    (if e (let* ((w (%cdr e)) (n (same-word cx TRIMMED w))) (if (sym? n) (begin (fact! cx WHOLE w n) (raw-small cx n) 0) 0)) 0)))
 (define (object-check cx w kind code)
   (let ((p w))
     (begin (if (num-at cx TYPED) 0
