@@ -10,3 +10,5 @@
           ((%eq? h (quote fn)) (f (caddr t) (fold f s (cadr t))))
           (else (fold f s t)))))
 (define (plain-float? v) (%feq (%fsub v v) 0.0))
+(define (twin-args? as) (-> ((seq rterm)) truth)
+  (if (pair? as) (if (pair? (%cdr as)) (if (sym? (%car as)) (%eq? (%car as) (cadr as)) #f) #f) #f))
