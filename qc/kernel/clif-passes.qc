@@ -271,7 +271,7 @@
     ((Let bs b) (Let (map (fn (c) (Bind (bind-name c) (inline cx (bind-value c) d))) bs) (inline cx b d)))
     ((If c a o) (If c (inline cx a d) (inline cx o d)))
     ((Fun ps b) (Fun ps (inline cx b d)))
-    ((Apply f args) (inline-call cx e (callee-tiny cx f) d))
+    ((Apply f args) (if (never-back? cx e) e (inline-call cx e (callee-tiny cx f) d)))
     (else e)))
 (define (callee-tiny cx f) (-> (PCx Expr) Small) (match f ((Name x) (tiny-of cx x)) (else (NoSmall (quote ())))))
 (define (tiny-of cx x) (-> (PCx sym) Small) (let ((e (tab-get (%load cx TINY) x))) (if e (%cdr e) (NoSmall (quote ())))))

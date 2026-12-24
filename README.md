@@ -98,13 +98,11 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 | --- | --- |
 | Lua | In the `quench` binary. 86 of 86 files of `tests/lua` pass |
 | JavaScript | Parsed by a QC grammar. In the `quench` binary. 54,111 of 54,111 files of test262 pass |
-| WebAssembly | In the `quench` binary: the number, memory, table and control instructions, sign extension, saturating cuts, `memory.copy` and `memory.fill`, results of any count. Imports: `fd_write` and `proc_exit` of WASI, no memory, table or global imports, no SIMD, no reference types. `tests/wasm` gives Node's results, interpreted and specialized |
+| WebAssembly | In the `quench` binary and as `WebAssembly` in JS: `.wasm`, `.wat` and `.wast` files, WASM 3 with SIMD, garbage collection, exceptions, tail calls and 64-bit memories. The WebAssembly test suite (`tests/wast`) passes, with the JIT and with `--no-jit`; `tests/wasm` gives Node's results, interpreted and specialized. WASI preview 1 runs from the command line (`--dir=HOST::GUEST` gives a program a folder, `--env=NAME=VALUE` a variable) and as `node:wasi`: on Linux all 72 programs of the WASI test suite (`tests/wasi.sh`) pass, with the JIT and with `--no-jit`. A program sees only the folders it was given; the kernel holds every path inside them (`openat2`, Linux 5.6). On macOS a program can write to its output and read the clock, nothing more |
 | Node.js | In `quench` itself. Node v22.24.0's own `lib/*.js` (`tests/node`), unchanged, on the bindings in [`node/`](node): about 4,000 lines. TypeScript files run as in Node (enums and parameter properties need Node's `--experimental-transform-types`), and native addons built for Node-API load. TLS, certificates and all of `node:crypto` are the system's OpenSSL 3, loaded when first used. `node:zlib` is the system's zlib, Brotli and zstd, and `node:http2` its nghttp2, in the same way. No addons built against V8 or libuv, TLS pre-shared keys or renegotiation asked by the client. A `Worker` is a process: a `SharedArrayBuffer` is brought up to date at each `Atomics` call |
 | `quench` (Lua) | 10.3 MB as `qx build` writes it (5.2 MB stripped) (commit 06511c8b83); 0.19M instructions and 2.9 MB peak memory to start an empty script (commit 370e9d483a) |
 | Speed | Lua on 13 AWFY programs, JIT on: 0.37 to 1.70 times the CPU time of `lua5.4`, geometric mean 0.83; best storage, queens and list, worst deltablue, cd and json. CPU of the program itself: the compiler beside it is not counted (best of 3 runs, commit ab2a49cad0) |
 | Code | Rust 2,560 lines, QC 44,888 lines, both shrinking to the limits |
-
-WebAssembly comes later.
 
 ## TypeScript
 
@@ -136,7 +134,8 @@ git submodule update --init tests/node        # Node's sources, for its lib/ and
 target/release/qx build-dev                       # writes target/quench-dev, linked to the system's C library so that it can load OpenSSL 3
 target/quench-dev app.lua
 target/quench-dev app.js                         # or app.ts, app.mts, a tool from node_modules/.bin: Node's API and npm packages
-target/quench-dev app.wasm sum 1 2               # an exported function and its arguments; without a name, _start or main
+target/quench-dev app.wasm sum 1 2               # an exported function and its arguments; without a name, main
+target/quench-dev --dir=data::/ --env=LANG app.wasm in.txt   # a WASI program (it exports _start): its folders, variables and arguments
 target/quench-dev aot app.lua app                 # one standalone binary; needs only quench, not this repository
 target/quench-dev aot app.ts app                  # .js, .mjs, .ts, .mts; the modules it imports are linked into the one program
 target/quench-dev aot app.js app                  # the specializer on the closed program, then the same Cranelift printer; a program that asks for more of Node than fs, http and env gets the whole Node API

@@ -162,7 +162,7 @@
                 (fold2 (fn (p a m) (if (%eq? a p) m (names-put m p 1))) moved ps (%car calls))))))
 (define (steady st t)
   (cond ((not (pair? t)) t) ((quoted? t) t)
-        ((%eq? (%car t) (quote let)) (list (quote let) (sd-binds st (%car (cadr t)) (%cdr (cadr t))) (steady st (caddr t))))
+        ((%eq? (%car t) (quote let)) (kept-let t (list (quote let) (sd-binds st (%car (cadr t)) (%cdr (cadr t))) (steady st (caddr t)))))
         (else (map-term (fn (x) x) (fn (x) (steady st x)) t))))
 (define (sd-binds st b more)
   (let ((r (sd-bind st (%car b) (steady st (cadr b)))) (rest (if (pair? more) (sd-binds st (%car more) (%cdr more)) (quote ())))) (%cons (%car r) (app (%cdr r) rest))))
