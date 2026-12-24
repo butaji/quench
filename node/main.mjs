@@ -38,7 +38,7 @@ N.encoding = (name) => N.encodings.indexOf(N.require('internal/util').normalizeE
 N.bytes = (s, e) => {
   switch (e) {
     case 1: return N.enc(s);
-    case 2: case 7: { s = s.split('=', 1)[0].replace(/[^\w+/-]/g, '').replaceAll('_', '/').replaceAll('-', '+'); return Uint8Array.fromBase64(s.length % 4 === 1 ? s.slice(0, -1) : s); }
+    case 2: case 7: { if (e === 2) try { return Uint8Array.fromBase64(s); } catch {} s = s.split('=', 1)[0].replace(/[^\w+/-]/g, '').replaceAll('_', '/').replaceAll('-', '+'); return Uint8Array.fromBase64(s.length % 4 === 1 ? s.slice(0, -1) : s); }
     case 5: { const n = s.search(/[^\da-f]/i); return Uint8Array.fromHex(s.slice(0, (n < 0 ? s.length : n) & ~1)); }
     default: { if (e !== 3 && H.size(s) === s.length) return N.enc(s); const b = new (e === 3 ? Uint16Array : Uint8Array)(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return N.u8(b); }
   }

@@ -1,9 +1,10 @@
 // WebAssembly for engines without one. A module is decoded and every function
-// body is checked and translated to JS source when the module is built; the
+// body is checked and translated to JS source when the module is built (over
+// LAZY bytes of code, on the function's first call); the
 // source is compiled with Function on the function's first call.
 // Values: i32 = int32 number, i64 = BigInt, f32/f64 = number, funcref = wasm
 // function object or null, externref = any JS value.
-const PAGE = 65536, OOB = 'memory access out of bounds', TOOB = 'table index is out of bounds';
+const LAZY = 1 << 18, PAGE = 65536, OOB = 'memory access out of bounds', TOOB = 'table index is out of bounds';
 const SIGM = 'null function or function signature mismatch';
 const VT = { 0x7f: 'i', 0x7e: 'l', 0x7d: 'f', 0x7c: 'd', 0x70: 'F', 0x6f: 'X', 0x7b: 'v' };
 const NAME = { i: 'i32', l: 'i64', f: 'f32', d: 'f64', F: 'funcref', X: 'externref', v: 'v128' };
@@ -192,7 +193,7 @@ function parse(b) {
           const br = rd(b, s.p, e), locs = [];
           vec(br, br => { const c = u32(br), t = vt(br); if (locs.length + c > 50000) bad('too many locals'); for (let j = 0; j < c; j++) locs.push(t) });
           const abs = M.nimpF + k;
-          M.src.push(translate(M, abs, M.types[M.fn[abs]], locs, br));
+          const made = () => translate(M, abs, M.types[M.fn[abs]], locs, br); M.src.push(end - r.p > LAZY ? made : made());
           s.p = e;
         }
         break;
@@ -623,7 +624,7 @@ function link(M, imp) {
   M.src.forEach((src, k) => {
     const j = M.nimpF + k, ft = M.types[M.fn[j]];
     R.x.push(exportFn(R, j, ft));
-    R.f.push((...a) => (R.f[j] = build(src, ft.p.length, R))(...a));
+    R.f.push((...a) => (R.f[j] = build(typeof src === 'function' ? src() : src, ft.p.length, R))(...a));
   });
   M.tdef.forEach(t => R.tb.push(newTable(t)));
   M.mdef.forEach(l => { R.m = Object.create(Memory.prototype); R.m.max = l.max; memSet(R.m, new ArrayBuffer(l.min * PAGE)) });
@@ -659,7 +660,7 @@ const toBytes = b => {
   throw new TypeError('WebAssembly.Module(): Argument 0 must be a buffer source');
 };
 class Module {
-  constructor(bytes) { MOD.set(this, parse(toBytes(bytes))) }
+  constructor(bytes) { const b = toBytes(bytes); MOD.set(this, parse(b.length > LAZY ? b.slice() : b)) }
   static exports(m) { return modOf(m).exp.map(e => ({ name: e.n, kind: KIND[e.k] })) }
   static imports(m) { return modOf(m).imp.map(e => ({ module: e.m, name: e.n, kind: KIND[e.k] })) }
   static customSections(m, name) {
