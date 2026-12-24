@@ -38,7 +38,7 @@
       ((ArrTarget items others)
        (let* ((ts (tuple-items g t)) (each-is (if (%null? ts) (uni (list ST-UNDEF (st-items env t))) ST-UNDEF)))
          (begin (fill-items env items ts each-is)
-                (if (%null? others) 0 (st-fill env others (SRef (quote Array) (list (if (%null? ts) (st-items env t) (uni (drop ts (len items)))))))))))
+                (if (%null? others) 0 (st-fill env others (SRef (quote Array) (list (if (%null? ts) (st-items env t) (all-items (items-past ts items))))))))))
       ((ObjTarget props others)
        (if (%null? others)
            (each (fn (p) (match p ((PropTarget key x kk v)
@@ -48,7 +48,7 @@
       (else (begin (st-must env t (slot-of env a)) 0)))))
 (define (fill-items env items ts each-is) (-> (SEnv (seq (or (lits #f) Target)) (seq ST) ST) int)
   (if (pair? items)
-      (let ((a (%car items))) (begin (if (pair? a) (st-fill env a (if (pair? ts) (%car ts) each-is)) 0) (fill-items env (%cdr items) (if (pair? ts) (%cdr ts) ts) each-is)))
+      (let ((a (%car items))) (begin (if (pair? a) (st-fill env a (if (pair? ts) (item-read (%car ts)) each-is)) 0) (fill-items env (%cdr items) (items-past ts (list a)) each-is)))
       0))
 (define (fill-want env a) (-> (SEnv Target) (or nil ST))
   (match a

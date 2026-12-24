@@ -5,6 +5,7 @@
 //  - Object.entries needs a type that names all keys to say anything of the values: a type may leave out keys the object has.
 //  - JSON.stringify gives undefined for some objects (toJSON), JSON.parse gives unknown.
 // The operators are functions like any other. == and != are left out: they convert.
+interface More<out T> {}
 interface Operators {
   "typeof"(value: unknown): string;
   "void"(value: unknown): undefined;

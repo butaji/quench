@@ -23,6 +23,7 @@
        ((keyof) (match (st-open (env-g env) (st-ty env of)) ((SObj ms index) (if (%null? index) (uni (map (fn (m) (SLit (quote string) (mem-name m))) (mems-in ms))) ST-STR)) (else (st-refuse env "keyof needs an object type"))))
        (else (st-refuse env (cat (list "the type operator " op " is not checked yet"))))))
     ((TMapped key over as of ro opt) (if (if (%null? as) (%null? of) #t) (st-refuse env "a mapped type that renames is not checked yet") (st-mapped env key over of ro opt)))
+    ((TText ts) (texts-of env (map (fn (t) (st-ty env t)) ts)))
     ((TCond test over yes no) (st-chosen env test over yes no))
     (else (st-refuse env (cat (list "this type is not checked yet: " (head-word ty)))))))
 (define (member-kind m) (match m ((TMem kind _ _ _ _) kind)))
@@ -48,8 +49,8 @@
 (define (fn-stated env tps ps ret) (-> (SEnv (seq TParam) (seq TItem) Ty) ST)
   (let* ((in (tparams-env env tps)) (pars (map (fn (i) (match i ((TItem n x opt many) (SPar n (st-ty-or in x) opt many)))) ps)) (pats (tparam-pats in tps)))
     (match ret
-      ((TPred n ty as) (SFun pats pars (pred-gives as) (pred-stated in (index-of n ps 0) ty as)))
-      (else (SFun pats pars (st-ty in ret) (quote ()))))))
+      ((TPred n ty as) (SFun pats (pars-laid in pars) (pred-gives as) (pred-stated in (index-of n ps 0) ty as)))
+      (else (SFun pats (pars-laid in pars) (st-ty in ret) (quote ()))))))
 (define (index-of n ps i) (-> (sym (seq TItem) int) int)
   (if (pair? ps) (match (%car ps) ((TItem m _ _ _) (if (%eq? m n) i (index-of n (%cdr ps) (+ i 1))))) -1))
 (define (mems-stated env ms) (-> (SEnv (seq TMem)) MemTree)
@@ -142,8 +143,8 @@
      (if (%null? ret) (st-refuse env (cat (list "the function " n " needs a return type")))
          (let* ((in (tparams-env env tps)) (pars (params-of in ps (quote ()))) (pats (tparam-pats in tps)))
            (match ret
-             ((TPred x ty as) (SFun pats pars (pred-gives as) (pred-stated in (place-of x ps 0) ty as)))
-             (else (SFun pats pars (st-ty in ret) (quote ())))))))))
+             ((TPred x ty as) (SFun pats (pars-laid in pars) (pred-gives as) (pred-stated in (place-of x ps 0) ty as)))
+             (else (SFun pats (pars-laid in pars) (st-ty in ret) (quote ())))))))))
 (define (decl-binds env kind d) (-> (SEnv Word Decl) (seq SBind))
   (match d
     ((Declarator p v)

@@ -359,3 +359,28 @@ class Err4 extends Error { constructor() { this.name = "x"; super("a"); } } // r
 class Err5 extends Error { code = 1; } const err5: Err5 = new Error("x"); // refused
 const stack6: string = new Error("x").stack; // refused
 class Err7 extends Map<string, number> {} // refused
+{ const a: `/p/${number}` = "/p/x"; console.log(a); } // refused
+{ const a: `/p/${number}` = "/p/"; console.log(a); } // refused
+{ const a: `/p/${number}` = "/p/01"; console.log(a); } // refused
+{ const s: string = "q"; const a: `/p/${string}` = s; console.log(a); } // refused
+{ const s: string = "q"; const a: `/p/${number}` = `/p/${s}`; console.log(a); } // refused
+{ const s: string = "q"; const a: `/p/${string}` = `/q/${s}`; console.log(a); } // refused
+{ type S = `${"a" | "b"}-${"c" | "d"}`; const x: S = "a-b"; console.log(x); } // refused
+{ const f = (x: "a" | "b"): "a-1" | "b-2" => `${x}-1`; console.log(f("b")); } // refused
+{ const a: `x${string}` = "xy"; const b: "xy" = a; console.log(b); } // refused
+{ const r: [string, ...number[]] = ["a", "b"]; console.log(r); } // refused
+{ const r: [string, ...number[]] = []; console.log(r); } // refused
+{ const r: [string, ...number[]] = ["a", 1]; const n: number = r[1]; console.log(n); } // refused
+{ const r: [string, ...number[]] = ["a", 1]; const [, n] = r; const m: number = n; console.log(m); } // refused
+{ const r: [string, number] = ["a", 1]; const q: [string, ...number[]] = r; console.log(q); } // refused
+{ const r: [string, ...number[]] = ["a"]; const q: readonly [string, number] = r; console.log(q); } // refused
+{ const r: [string, ...number[]] = ["a"]; const q: (string | number)[] = r; q[0] = 1; console.log(q); } // refused
+{ const r: readonly [string, ...number[]] = ["a", 1]; for (const x of r) { const n: number = x; console.log(n); } } // refused
+{ const f = (...a: [string, number]): string => a[0]; console.log(f(1, "x")); } // refused
+{ function f(...a: [string, number]): string { return a[0]; } console.log(f(1, "x")); } // refused
+{ const g = <A extends unknown[]>(...a: A): A => a; const r: [string, number] = g<[string, number]>(1, "x"); console.log(r); } // refused
+{ type F = (...a: [string, number]) => string; const f: F = (x: string, y: number) => x + y; console.log(f(1, "a")); } // refused
+{ type F = (...a: [string, ...number[]]) => string; const f: F = (x: number) => "a"; console.log(f); } // refused
+{ type F<A extends unknown[]> = (...a: A) => string; const f: F<[string, number]> = (x: string, y: number) => x + y; console.log(f(1, "a")); } // refused
+{ const g = (...xs: [string]): string[] => [...xs]; const all: string[][] = ["a"].map(g); console.log(all); } // refused
+{ const g = (...xs: [string]): string => { let last25 = ""; for (const x of xs) last25 = x; return last25; }; const h: (a: string, b: number) => string = g; console.log(h("a", 1)); } // refused

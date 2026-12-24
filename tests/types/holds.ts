@@ -227,4 +227,42 @@ try { throw new NotFound("x"); } catch (e) { if (e instanceof NotFound) thrown =
 const coded = new Coded("q");
 const plain: Error = new Plain("plain", { cause: 1 });
 sure(thrown === "no x/x NotFound" && coded.code === 404 && coded.said() === "no q/q" && plain.message === "plain" && plain.cause === 1, "classes that extend Error");
+function templated(): string {
+  const said: string[] = [];
+  type Route = "/" | `/products/${number}` | `/shop/${string}`;
+  type Size = "s" | "m"; type Side = `${Size}-${"left" | "right"}`;
+  type Tagged<T extends string> = `<${T}>`;
+  const go = (r: Route): string => r;
+  const id: number = 7;
+  const side = (s: Size): Side => `${s}-left`;
+  const tag: Tagged<"a"> = "<a>";
+  const any1: `${string}-x-${string}` = "a-b-x-c";
+  const up: string = go("/products/12").toUpperCase();
+  const narrowed = (r: Route): number => { if (r === "/") return 0; return r.length; };
+  said.push([go("/"), go(`/products/${id}`), go("/shop/a/b"), side("m"), tag, any1, up, narrowed("/products/1")].join(" "));
+  return said.join("|");
+}
+function restItems(): string {
+  const said: string[] = [];
+  type Row = readonly [string, ...number[]];
+  type Args = [string, number?, ...boolean[]];
+  const r: Row = ["a", 1, 2];
+  const only: Row = ["b"];
+  const [name, first, ...others] = r;
+  const f: number | undefined = first; const o: number[] = others;
+  const a1: Args = ["x"]; const a2: Args = ["x", 1]; const a3: Args = ["x", 1, true, false];
+  const third: number | undefined = r[2];
+  let n = 0; for (const x of r) if (typeof x === "number") n += x;
+  const wide: readonly (string | number)[] = r;
+  const empty: [...string[]] = [];
+  said.push([r.length, only.length, name, f, o.length, a1.length, a2.length, a3.length, third, n, wide.length, empty.length].join(" "));
+  type F = (...a: [string, ...number[]]) => string;
+  const join: F = (x, ...ns) => x + ns.length;
+  function two(...a: [string, number]): string { const [x, y] = a; return x + y; }
+  const fs: readonly F[] = [join, (x: string) => x];
+  said.push([join("a", 1, 2), two("b", 3), fs.length].join(" "));
+  return said.join("|");
+}
+sure(templated() === "/ /products/7 /shop/a/b m-left <a> a-b-x-c /PRODUCTS/12 11", "template types");
+sure(restItems() === "3 1 a 1 1 1 2 4 2 3 3 0|a2 b3 2", "the rest of a tuple");
 later().then(() => { return pile.size(); }).then((n) => { sure(n === 2, "async methods"); console.log("holds"); });
