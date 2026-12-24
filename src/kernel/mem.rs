@@ -114,8 +114,8 @@ impl Mem {
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
         for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, hi),
             (S_LINES, at(1)), (S_REGS_LO, at(3) + 16), (S_REGS_TOP, at(3) + 24), (S_MARKS, at(4)), (S_LOG, at(4) + 8), (S_EPOCH, 1),
-            (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_STATICS, m.kinds[0].payload())] {
-            m.set_st(s, if s == S_CURSOR || s == S_LIMIT || s == S_LOG { W(v) } else { W::uint(v) });
+            (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0), (S_STATICS, m.kinds[0].payload())] {
+            m.set_st(s, if s == S_CURSOR || s == S_LIMIT || s == S_REGS_LO || s == S_LOG { W(v) } else { W::uint(v) });
         }
         m.set_st(S_REFILL, W::NIL);
         m.set_st(S_OVERFLOW, W::NIL);
@@ -194,6 +194,7 @@ impl Mem {
     }
 
     pub fn static_next(&self) -> u64 { self.st(S_STATICS).payload() }
+    pub fn is_static(&self, w: W) -> bool { (self.statics as u64..self.static_next()).contains(&w.payload()) }
     pub fn static_from(&self, at: u64) { self.set_st(S_STATICS, W::uint(at)) }
 
     /// The memory a program has made: its state and statics, its heap up to the frontier and the marks of that heap's lines.

@@ -6,6 +6,17 @@ use super::native::fault_text;
 
 pub type OpFn = fn(&Mem, &[W]) -> Result<W, Fault>;
 
+/// The `N` bytes of a string from an offset, for the wide reads and writes.
+fn wide<const N: usize>(m: &Mem, a: &[W]) -> Result<[u8; N], String> {
+    usize::try_from(int(m, a[1])?).ok().and_then(|i| sym(m, a[0]).ok()?.get(i..)?.first_chunk().copied()).ok_or_else(|| "string index out of range".to_string())
+}
+fn put<const N: usize>(m: &Mem, a: &[W], v: [u8; N]) -> Result<W, String> {
+    wide::<N>(m, a)?;
+    unsafe { mem::slot_ptr(a[0], mem::STR_BYTES).cast::<u8>().add(int(m, a[1])? as usize).cast::<[u8; N]>().write(v) }
+    mem::set(a[0], STR_HASH, W::ZERO);
+    Ok(a[2])
+}
+
 pub const OPS: &[(&str, OpFn)] = &[
     ("%add", |m, a| m.mk_int(int(m, a[0])?.wrapping_add(int(m, a[1])?))),
     ("%sub", |m, a| m.mk_int(int(m, a[0])?.wrapping_sub(int(m, a[1])?))),
@@ -69,6 +80,10 @@ pub const OPS: &[(&str, OpFn)] = &[
         mem::set(a[0], STR_HASH, W::ZERO);
         Ok(a[2])
     }),
+    ("%get32", |m, a| { let v = wide(m, a)?; m.mk_int(i64::from(u32::from_le_bytes(v))) }),
+    ("%get64", |m, a| { let v = wide(m, a)?; m.mk_int(i64::from_le_bytes(v)) }),
+    ("%put32", |m, a| { let v = int(m, a[2])?; Ok(put(m, a, (v as u32).to_le_bytes())?) }),
+    ("%put64", |m, a| { let v = int(m, a[2])?; Ok(put(m, a, v.to_le_bytes())?) }),
     ("%sym2f", |m, a| { let t = std::str::from_utf8(sym(m, a[0])?).unwrap_or(""); Ok(t.parse::<f64>().ok().filter(|_| t.bytes().all(|c| c.is_ascii_digit() || b".eE+-".contains(&c))).map_or(W::NIL, W::float)) }),
     ("%f2sym", |m, a| m.alloc_str(format!("{:e}", flt(a[0])?).as_bytes())),
     ("%fpow", |_, a| Ok(W::float(flt(a[0])?.powf(flt(a[1])?)))),

@@ -5,10 +5,10 @@
         (cond ((%lt 47 c) (float-text? src (%add i 1) n)) ((%eq c 47) #t) ((%eq c 42) #t)
               ((%eq c 46) (if (%lt (%add i 1) n) (if (within? (%symbyte src (%add i 1)) 48 57) #t (float-text? src (%add i 1) n)) #f))
               (else (float-text? src (%add i 1) n))))))
-(define (typed-body body types compiled) (-> ((seq Node) Types truth) (seq Node))
+(define (typed-body body types script compiled) (-> ((seq Node) Types truth truth) (seq Node))
   (match types
     ((NamesTyped nums rows) (chosen-list body (known-of nums rows)))
-    ((NoTypes) (if compiled (let ((no (NoNames (quote ())))) (chosen-list body (known-of no no))) body))))
+    ((NoTypes) (if compiled (let ((no (NoNames (quote ())))) (let ((k (known-of no no))) (chosen-list body (if script (learn-floats body k) k)))) body))))
 (define (types-in body) (-> ((seq Node)) Types)
   (let ((no (NoNames (quote ())))) (match (fold facts-in (known-of no no) body) ((Known nums rows _ _ _ _ _) (NamesTyped nums rows)))))
 (define (known-of nums rows) (-> (NameSet NameSet) Known) (let ((no (NoNames (quote ())))) (Known nums rows no no no no no)))
