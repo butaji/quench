@@ -826,6 +826,12 @@
     (Law name (same-or "residual " got expected))))
 (define (mix-case-laws img)
   (app (list
+    (extern-law img (quote mix-held-ordered)
+      (quote ((fn (x) (let ((q (%store x 3 8))) (use (%load x 3) (%slot! x 3 11) (%load x 3)))) x))
+      "(let ((v%1 (%slot! x 3 11))) (use 8 11 11))")
+    (extern-law img (quote mix-held-unknown-index)
+      (quote ((fn (x y i) (let ((a (%store x 3 11))) (let ((b (%store y i 12))) (use (%slot x 3))))) x y i))
+      "(let ((v%1 (%store x 3 11))) (let ((v%2 (%slot! y i 12))) (use (%slot x 3))))")
     (extern-law img (quote mix-sunk-write)
       (quote ((fn (x y) (let ((c (%alloc 1))) (if x (let ((a (%store c 0 (%store y 0 9)))) a) c))) x y))
       "(if x (let ((v%1 (%store y 0 9))) 9) (%alloc 1))")
