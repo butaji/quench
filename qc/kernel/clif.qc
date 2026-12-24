@@ -306,7 +306,7 @@
     ((If c a o) (let* ((after (names-at cx NEXT-CALLS)) (no (leave! cx (need cx o (quote ())))) (in-no (names-at cx NEXT-CALLS))
                        (yes (begin (names! cx NEXT-CALLS after) (leave! cx (need cx a (quote ()))))) (in-yes (names-at cx NEXT-CALLS)))
                     (begin (dead-in! cx (minus yes no) in-no) (dead-in! cx (minus no yes) in-yes)
-                           (names! cx NEXT-CALLS (if (%eq? in-yes in-no) in-no (app in-yes in-no)))
+                           (names! cx NEXT-CALLS (if (%eq? in-yes in-no) in-no (app (minus in-yes in-no) in-no)))
                            (live-test cx c (live! cx no (live! cx yes news))))))
     (else (need-names cx t (free-p t (fn (x) 1)) news))))
 (define (need-names cx t u news) (begin (if (mark-gc? cx t) (mark-slots! cx u) 0) (last-use! cx u news)))

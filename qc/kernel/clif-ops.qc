@@ -1,7 +1,7 @@
 (define (int2 cx a b f) (raw-int cx (f (int-of cx a) (int-of cx b))))
 (define (cmp cx cc a b)
   (let ((x (int-of cx a)) (y (int-of cx b)))
-    (bool->word cx (if (if (%eq? cc (quote eq)) (if (sym? y) (%eq? (tab-get (words-in cx TRIMMED) x) #f) #t) #t) (vl cx (list (quote icmp) cc x y)) (fits-bit cx cc x y)))))
+    (bool->word cx (if (if (%eq? cc (quote eq)) (if (sym? y) (if (tab-get (words-in cx TRIMMED) x) #t #f) #f) #f) (fits-bit cx cc x y) (vl cx (list (quote icmp) cc x y))))))
 (define (fits-bit cx cc x y) (-> (PCx sym (or sym int) (or sym int)) (or sym int))
   (if (%eq? (untrimmed cx x) y) (vl cx (list (quote icmp) (quote ult) (vl cx (list (quote iadd) y (k! (%shl 1 47)))) (k! (%shl 1 48)))) (vl cx (list (quote icmp) cc x y))))
 (define (trimmed! cx op v x y) (-> (PCx sym (or sym int) (or sym int) (or sym int)) (or sym int))
