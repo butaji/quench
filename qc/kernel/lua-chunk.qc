@@ -76,7 +76,7 @@
   (let ((live (LuaSession NO-FACTS 0))) (in-program st live (fn () (lua-main live fx source args)))))
 (changes program-end run)
 (define (program-end run body) (-> (LuaRun (-> () nil Answer)) Ending) (%seg-mark run (fn (u) (begin (body) EMPTY))))
-(define (in-program st live body) (-> (LuaProgram LuaSession (-> () nil)) Ending)
+(define (in-program st live body) (-> (LuaProgram LuaSession (-> () nil)) Ending) (changes st live)
   (let ((got (make-block EMPTY)))
     (begin (%seg-bind (rec-new st (%load st S-MAIN) XP-NONE 0 (quote ()) (quote ()) (quote ()) (xfer-new (quote ())) live)
                       (fn (y) (begin (%store got 0 (program-end (%seg-ask) body)) (%cons OK (quote ())))))
