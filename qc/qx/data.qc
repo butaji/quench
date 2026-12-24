@@ -75,7 +75,7 @@
 (define (part-type part i t) (-> (str int data) data)
   (if (if (<= (%byte-len part) i) #t (%eq? t (quote _))) t
       (case (%symbyte part i) ((107) (quote int)) ((122) (quote any)) (else
-          (let ((k (%find part "~" i))) (part-type part (+ k 1) (case (%symbyte part i) ((97) (list (quote ahead) t)) ((98) (list (quote inside) t)) (else (list (quote after) (%slice part (+ i 1) k) t)))))))))
+          (let ((k (%find part "~" i))) (part-type part (+ k 1) (case (%symbyte part i) ((97) (list (quote ahead) t)) ((98) (list (quote inside) 0 t)) ((119) (list (quote inside) (digits-int part (+ i 1) 0) t)) (else (list (quote after) (%slice part (+ i 1) k) t)))))))))
 (define (row-table rows word) (tbl-of (map (fn (r) (%cons (%sys-text (kid r 1)) (all-kids (kids-from r 2)))) (keep (fn (r) (head-is? r word)) rows))))
 (define (args-met own t acc) (-> ((-> (data) (seq data)) data (seq (pair data data))) (seq (pair data data)))
   (let ((in (fn (xs acc) (fold (fn (x acc) (args-met own x acc)) acc xs))))
@@ -140,7 +140,7 @@
          (f (tbl-of (map (fn (b) (%cons (%sys-text (kid b 0)) (kid b 1))) fs))) (said (told-keys f told)) (known (tbl-set-of said)) (all (tbl-set-of (written-keys (%cons "" said) hands (tbl-of (concat-map keyed-params fs)))))
          (fills (tbl-set-of (told-keys f (keep (fn (r) (head-is? r (quote fills))) told)))))
     (concat-map (fn (b)
-      (let ((xs (keep (fn (p) (let ((k (hand-key (kid b 0) (%car p)))) (if (tbl-has? fills k) #t (if (%eq? (param-owner (%cdr p)) "") (if (tbl-has? all k) (not (tbl-has? known k)) #f) #f)))) (numbered (all-kids (kid (kid b 1) 1))))))
+      (let ((xs (keep (fn (p) (let ((k (hand-key (kid b 0) (%car p)))) (if (tbl-has? fills k) #t (if (if (%eq? (param-owner (%cdr p)) "") #t (not (%eq? (made-part (%cdr p)) ""))) (if (tbl-has? all k) (not (tbl-has? known k)) #f) #f)))) (numbered (all-kids (kid (kid b 1) 1))))))
         (if (%null? xs) xs (list (%cons (quote fills) (%cons (kid b 0) (map (fn (p) (%cdr p)) xs))))))) fs)))
 (define (made-rows t rows heads) (-> (data (seq data) (seq data)) (seq data))
   (let ((fs (made-fns t)))

@@ -507,7 +507,8 @@
     ((Enter f as k) (match f ((Shut i _ _ _) (let ((now (ag-opened i known))) (if (%null? now) (Apart (quote opened-too-often)) (ag-meet j a (ag-open j f as k now) now m)))) (else (ag-unpaired j a b known (quote no-such-call)))))
     (else (ag-unpaired j a b known (quote no-such-call)))))
 
-(define (agreed st before after) (-> (sxb any any) (seq sym))
+(define (agreed st before after) (-> (sxb any any) (seq sym)) (agreed-as-read st before (en-form before after)))
+(define (agreed-as-read st before after) (-> (sxb any any) (seq sym))
   (cond ((%eq (equal? before after) 1) (quote ()))
         ((if (%lt SIZE-MOST (term-size before)) #t (%lt SIZE-MOST (term-size after))) (list1 (quote too-large)))
         ((%lt (occ (quote %level) after) (occ (quote %level) before)) (agreed-forms st (marks-dropped before) (marks-dropped after)))
