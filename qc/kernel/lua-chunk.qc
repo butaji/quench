@@ -71,7 +71,7 @@
 (define (lua-run st source args) (-> (LuaProgram (-> () Chunk Answer) (seq sym)) Ending)
   (lua-start st NO-FACTS source args))
 (define (lua-cold st source args) (lua-start st (LuaFacts #f #f #f #f #f #f (%cons (quote ()) "")) source args))
-(define (lua-warm st compile policy source args) (lua-start st (LuaFacts #f #f #f #f #f #f (%cons (heat-new compile policy) "")) source args))
+(define (lua-warm st heat source args) (lua-start st (LuaFacts #f #f #f #f #f #f (%cons heat "")) source args))
 (define (lua-start st fx source args) (-> (LuaProgram LuaFacts (-> () Chunk Answer) (seq sym)) Ending)
   (let ((live (LuaSession NO-FACTS 0))) (in-program st live (fn () (lua-main live fx source args)))))
 (define (in-program st live body) (-> (LuaProgram LuaSession (-> () nil)) Ending)
