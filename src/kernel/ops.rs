@@ -157,16 +157,6 @@ pub const OPS: &[(&str, OpFn)] = &[
 /// Each op's arity, as qc/kernel/ops.qc states it.
 pub const ARITY: [usize; OPS.len()] = { let (mut a, mut i) = ([0; OPS.len()], 0); while i < OPS.len() { a[i] = mem::word_of(include_str!("../../qc/kernel/ops.qc"), OPS[i].0) as usize; i += 1 } a };
 
-pub const fn index(name: &str) -> usize {
-    let (mut i, name) = (0, name.as_bytes());
-    loop {
-        let (n, mut j) = (OPS[i].0.as_bytes(), 0);
-        while j < n.len() && n.len() == name.len() && n[j] == name[j] { j += 1 }
-        if j == name.len() && j == n.len() { return i }
-        i += 1;
-    }
-}
-
 pub fn find(name: &str) -> Option<usize> {
     OPS.iter().position(|(n, _)| *n == match name { "%slot" => "%load", "%slot!" => "%store", _ => name })
 }
