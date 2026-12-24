@@ -8,5 +8,5 @@
       (let ((file (%car argv)) (src (%sys-read (%car argv))))
         (if (%null? src) (%cons (quote error) (%symcat "cannot open " file))
             (let ((source (fn () ((%load st S-PARSE) (if pre (%symcat pre (%symcat " " (no-shebang src))) (no-shebang src)) file (quote script)))))
-              (if (%null? policy) (lua-cold st source (%cdr argv)) (lua-warm st (hot-compiler policy "x.lua") policy source (%cdr argv))))))))
+              (if (%null? policy) (lua-cold st source (%cdr argv)) (lua-warm st (hot-heat policy) source (%cdr argv))))))))
 (let ((lua-ready (program-ready lua-parser-fn))) (fn (start) (let ((p (linked-program))) (if (%null? p) (ran (quench-lua lua-ready)) (run-linked p)))))

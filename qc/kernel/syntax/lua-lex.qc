@@ -1,4 +1,4 @@
-(define NIL (%symbytes (quote (110 105 108))))
+(define NIL "nil")
 (define (keyword? c s)
   (case c
     ((97) (%eq? s (quote and))) ((98) (%eq? s (quote break))) ((100) (%eq? s (quote do)))

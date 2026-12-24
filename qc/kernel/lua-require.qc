@@ -1,6 +1,6 @@
 (define PKG-PATH "./?.lua")
 (define PKG-CPATH "./?.so")
-(define PKG-CONFIG (%symbytes (quote (47 10 59 10 63 10 33 10 45 10))))
+(define PKG-CONFIG "/\n;\n?\n!\n-\n")
 (define PATH-SEP 59)
 (define NAME-MARK 63)
 (define NEWLINE-CODE 10)

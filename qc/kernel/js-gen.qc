@@ -107,7 +107,7 @@
 (define (gen-start thunk kind proto) (-> ((-> () JSValue) sym JSObject) (class generator))
   (mkobj proto (quote generator) (GenState (quote start) (fn (m) (reset (Ended (thunk)))) kind)))
 (define NEXT (quote next)) (define THROW (quote throw)) (define RETURN (quote return))
-(define (gen-of g) (-> ((class generator)) GenState) (%load g 3))
+(define (gen-of g) (-> ((class generator)) GenState) (obj-data g))
 (define (gen-set! st s k) (-> (GenState sym (-> ((pair sym JSValue)) RawStep)) int) (changes st) (begin (%store st 0 s) (%store st 1 k) 0))
 (define (gen-mark! st s) (-> (GenState sym) int) (changes st) (begin (%store st 0 s) 0))
 (define (gen-resume g mode x) (-> ((class generator) sym JSValue) (pair (or JSValue (pair Mark JSValue)) bool))

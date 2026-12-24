@@ -1,6 +1,6 @@
 (data ZtStyle (ZtStyle (digits int) (mode sym) (offset sym) (zone sym)))
-(define ZT-LB (%symbytes (quote (91))))
-(define ZT-RB (%symbytes (quote (93))))
+(define ZT-LB "[")
+(define ZT-RB "]")
 (define (zt-offset-mode-of s)
   (cond ((%eq? s (quote auto)) s) ((%eq? s (quote never)) s) (else (throw-range (quote invalid-offset-option)))))
 (define (zt-tzname-mode-of s)
@@ -19,7 +19,7 @@
   (match (day-split local)
     ((DayTime day ns) (%symcat (ymd-text (ymd-of-day day)) (%symcat (quote T) (time-text ns digits))))))
 (define (zt-tz-bracket zone m)
-  (%symcat ZT-LB (%symcat (if (%eq? m (quote critical)) (%symbytes (quote (33))) EMPTY) (%symcat zone ZT-RB))))
+  (%symcat ZT-LB (%symcat (if (%eq? m (quote critical)) "!" EMPTY) (%symcat zone ZT-RB))))
 (define (zt-zdt-render z st sfx)
   (match z
     ((ZonedDateTime ns zone _)

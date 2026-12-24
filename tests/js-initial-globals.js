@@ -25,6 +25,17 @@ delete globalThis.changingGlobal;
   $262.evalScript("let later = 1;");
   if (readLater() !== 1 || globalThis.later !== 7)
     throw Error("lexical binding must shadow cached property");
+  const other = $262.createRealm();
+  other.evalScript("let loopGlobal = 40;");
+  const remote = other.evalScript("(function () { return loopGlobal; })");
+  globalThis.loopGlobal = 5;
+  let total = 0;
+  for (let i = 0; i < 4; i++) {
+    if (i === 2) $262.evalScript("let loopGlobal = 9;");
+    total += loopGlobal + remote();
+  }
+  if (total !== 188 || globalThis.loopGlobal !== 5)
+    throw Error("repeated read lost its lexical realm");
   let rejected = false;
   try { $262.evalScript("var later;"); }
   catch (e) { rejected = e instanceof SyntaxError; }

@@ -1,4 +1,4 @@
-(define DT-SEP (%symbytes (quote (84))))
+(define DT-SEP "T")
 (define (datetime-slots v) (-> (JSValue) PlainDateTime) (if (cls? v (quote temporal-plain-datetime)) (%load v 3) (incompatible)))
 (define (datetime-object rl d) (-> (Realm PlainDateTime) JSObject) (mkobj (%load rl (R-TDTP)) (quote temporal-plain-datetime) d))
 (define (dt-in-range? z ns) (if (< z (min-day)) #f (if (= z (min-day)) (> ns 0) (<= z (max-day)))))
