@@ -8,7 +8,7 @@
   (ex-raw (in-roots (FILES (quote mix))) (quote ((fn (in) (case (%car in)
     ((compiler) (cadr (spec-lined (nth in 1) (list (list (quote ann) (nth in 2) (quote syntax))))))
     ((spec) (spec-lined (nth in 1) (nth in 2)))
-    ((rested) (let ((x (nth in 1))) (if (%eq? (%car x) (quote residual)) (list (quote residual) (rested (nth x 1)) (nth x 2)) (rested x))))
+    ((rested) (let ((x (nth in 1))) (if (%eq? (%car x) (quote residual)) (list (quote residual) (rewritten (nth x 1)) (nth x 2)) (rewritten x))))
     (else (spec-reversed (nth in 1) (nth in 2)))))))))
 (define (table-typed i) (-> (int) data)
   (list (quote let) (list (list (quote made) (table-made i))) (list (quote list) (list (quote with-kinds) (quote (%car made)) (list (quote nth) (quote in) (+ i 3))) (quote (nth made 1)))))
