@@ -1,4 +1,4 @@
-(define KP-ANY 7)
+(define KP-ANY 255)
 (define (kind-paths st w t) (kp-in st w (quote ()) t))
 (define (kp-mask m x) (let ((e (names-get m x))) (if (pair? e) (%cdr e) KP-ANY)))
 (define (kp-bit k) (case k ((int) 1) ((float) 2) (else 0)))
