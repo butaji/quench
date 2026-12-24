@@ -172,7 +172,7 @@
     (else (host-one h a b))))
 (define (host-one h a b)
   (case h
-    ((%f2i) (if (%eq? (%kind a) (quote float)) (if (if (%flt -9223372036854775808.0 a) (%flt a 9223372036854775808.0) #f) (list (%f2i a)) (quote ())) (quote ())))
+    ((%f2i) (if (flt? a) (list (%f2i a)) (quote ())))
     ((%ffloor %fbits %sbits %f2sym) (if (flt? a) (list (float-fn h a)) (quote ())))
     ((%single) (if (int? a) (list (%single a)) (quote ())))
     ((%i2f) (if (int? a) (list (%i2f a)) (quote ())))
