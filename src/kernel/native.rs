@@ -257,15 +257,33 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
         let _ = std::fs::remove_file(&path);
         let Done(start, m, _code) = ready?;
-        // The log of changed old objects is not in the file, so a program's first collection visits everything.
-        m.set_st(super::mem::S_MINORS, W::uint(0));
-        // Nothing runs here, so no root is held: the state still has the top of the deepest call that allocated last.
-        m.set_st(super::mem::S_REGS_TOP, W::uint(m.st(super::mem::S_REGS_LO).payload() + 8));
-        m.set_st(super::mem::S_START, W::uint(m.st(super::mem::S_CURSOR).payload().next_multiple_of(1 << super::mem::LINE_SHIFT)));
-        let made = m.made();
+        let made = at_rest(&m);
         out = file(head(made, start), &code, made);
     }
     Ok((out, map, links))
+}
+
+/// What the program that filled M made, once it has ended: the image's next run starts from it.
+fn at_rest(m: &Mem) -> [(u64, usize); 3] {
+    // The log of changed old objects is not in the file, so a program's first collection visits everything.
+    m.set_st(super::mem::S_MINORS, W::uint(0));
+    // Nothing runs here, so no root is held: the state still has the top of the deepest call that allocated last.
+    m.set_st(super::mem::S_REGS_TOP, W::uint(m.st(super::mem::S_REGS_LO).payload() + 8));
+    m.set_st(super::mem::S_START, W::uint(m.st(super::mem::S_CURSOR).payload().next_multiple_of(1 << super::mem::LINE_SHIFT)));
+    m.made()
+}
+
+/// The runtime IMAGE again, holding what it holds after it ran with ARGS, which gives what its programs start with. Its code and its statics stay in their places, so a program linked to it fits both.
+pub fn again(image: Span, args: Vec<String>) -> Result<Vec<u8>, String> {
+    let was = head(&image)?;
+    let (code_at, _, _) = parts_of(&was, image.len).ok_or("not a native image")?;
+    let code = image.read(code_at as usize, was[2] as usize).map_err(|e| e.to_string())?;
+    let Done(start, m, _code) = run_with(args, move || run_here(image, value))?;
+    let made = at_rest(&m);
+    if made[0].1.next_multiple_of(PAGE) != (was[3] as usize).next_multiple_of(PAGE) { return Err("the runtime made statics where its programs have theirs".into()) }
+    let mut now: [u64; HEAD / 8 - 1] = std::array::from_fn(|i| was[i + 1]);
+    (now[2], now[7], now[8], now[9]) = (made[0].1 as u64, made[1].1 as u64, made[2].1 as u64, start);
+    Ok(file(now, &code, made))
 }
 
 fn bytes_of((at, n): (u64, usize)) -> &'static [u8] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(at as *const u8, n) } } }
