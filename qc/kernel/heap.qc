@@ -46,7 +46,7 @@
 (gc-short
  (fn (n)
    (if (%eq (gc-st S-QUIET) 0)
-       (let ((a (gc-set S-MINORS 0)) (c (gc-collect)) (ls (gc-st S-LINES)))
+       (let ((a (gc-set S-MINORS 0)) (c (gc-collect)) (x (gc-set S-SLIT 1)) (ls (gc-st S-LINES)))
          (if (gc-find n ls (gc-st S-HEAP-LO) ls (gc-line (gc-st S-FRONTIER))) (let ((r (gc-set S-IN-REFILL 0))) (gc-ready 1)) (gc-spent n)))
        (gc-spent n))))
 ;; While S-QUIET says so no code of the program runs here either: a frame that is not covered yet would be written over. What is due waits.
@@ -64,26 +64,20 @@
          (gc-set S-IN-REFILL 2)))))
 (gc-lines-full (fn (e) (%mul e 1103823438081)))
 (gc-used-end (fn (l full) (if (%eq (%word l) full) (gc-used-end (%add l 6) full) (if (%lt 0 (%read 1 l)) (gc-used-end (%add l 1) full) l))))
-;; A gap under HOLE-LINES, two words of the line table, is passed over: opening it costs more than the room it gives. A word shows six
+;; A gap under twelve lines, two words of the line table, is passed over: opening it costs more than the room it gives. A word shows six
 ;; lines at once; the search goes on behind the last used one of them, so no line of a full stretch is looked at alone.
-(HOLE-LINES 12)
-(gc-hole (fn (l) (let ((w (%word l))) (if (%lt 0xffffffffff w) (gc-hole (%add l 6)) (if (%eq w 0) (if (%eq (%word (%add l 6)) 0) l (gc-hole (%add l 6))) (gc-hole (%add l (gc-past w))))))))
-;; A heap that is large for what it keeps (any heap when the pace is 0, as in the tests) looks a second time before it grows, for the
-;; gaps that were passed over: free runs of two lines and more. A longer run may hold what was allocated since the collection, whose
-;; lines have no mark yet; so may what follows S-START, and what lies before S-BIG's new place.
-(gc-end
- (fn (n lo ls le)
-   (if (if (%eq (gc-st S-SLIT) 0) (%lt (%add ls (%shr (gc-smaller (%mul ROOM-WHOLE (gc-smaller 1 (gc-pace))) (%add (%mul 3 (gc-st S-KEPT)) SLIT-FROM)) LINE-SHIFT)) le) #f)
-       (let ((s (gc-set S-SLIT 1)) (b (gc-set S-BIG (gc-st S-FRONTIER)))) (gc-find n (if (%lt lo (gc-st S-START)) (gc-free-end (gc-line (gc-st S-START)) le) ls) lo ls le))
-       (let ((s (gc-set S-SLIT 2))) (gc-grow n (gc-st S-FRONTIER))))))
-(gc-slit ;; starts behind a used line, so it sees where a run begins; one that ends inside its six lines is passed over
- (fn (l le)
-   (if (%lt l le)
-       (let ((w (%word l)))
-         (if (%lt 0xffffffffff w) (gc-slit (%add l 6) le)
-             (if (%eq w 0) (let ((e (gc-free-end (%add l 6) le))) (if (%lt e (%add l HOLE-LINES)) l (gc-slit e le)))
-                 (if (%eq (%and w 0xffff) 0) l (gc-slit (%add l (gc-past w)) le)))))
-       le)))
+(SLIT-LINES 3)
+(FAR-MOST 64)
+(FAR-LEAST 48)
+(FAR-STEP 512)
+(FAR-SAID 0x400000000000)
+(gc-hole (fn (l) (let ((w (%word l))) (if (%lt 0xffffffffff w) (gc-hole (%add l (gc-far w))) (if (%eq w 0) (if (%eq (%word (%add l 6)) 0) l (gc-hole (%add l 6))) (gc-hole (%add l (gc-past w))))))))
+;; A heap that is large for what it keeps (any heap when the pace is 0, as in the tests) takes gaps from SLIT-LINES on, once
+;; the long ones did not last until the next collection, and until everything is collected. What was learned of the lines while only long
+;; gaps counted holds for these too, so some short ones wait for the next full collection.
+(gc-loose (fn (kept size) (if (%lt (gc-smaller (%mul ROOM-WHOLE (gc-smaller 1 (gc-pace))) (%add (%mul 3 kept) SLIT-FROM)) size) 1 0)))
+(gc-slit (fn (l) (let ((w (%word l))) (if (%lt 0xffffffffff w) (gc-slit (%add l (gc-far w))) (if (%eq (%and w 0xffffff) 0) l (gc-slit (%add l (gc-past w))))))))
+(gc-far (fn (w) (if (%lt w FAR-SAID) 6 (%add 5 (%shl (%sub (%shr w 40) EPOCH-MAX) 3)))))
 ;; The place after the last used one of six lines: one branch, the rest by arithmetic, because a branch here is often guessed wrong.
 (gc-past
  (fn (w)
@@ -110,19 +104,27 @@
    (let ((w (%word p)))
      (if (%eq w 0) (if (%lt l p) (gc-stretch-from l (gc-larger l (%sub p 6)) k le) l)
          (gc-stretch (%add p (gc-past w)) k le)))))
+;; What a search walked past without a hole stays without one until everything is collected and the lines are cleared: young collections
+;; only add marks. So the first used lines behind the place it set out from say how far that is, in eights of lines above EPOCH-MAX, and
+;; a later search jumps, whichever of them it meets as the last of its six. Lines that a large dead object gives back in between wait
+;; for the next full collection.
+(gc-onward (fn (from) (let ((l (if (%eq (gc-st S-SLIT) 1) (gc-slit from) (gc-hole from)))) (if (%lt (%add from FAR-LEAST) l) (if (%lt EPOCH-MAX (%read 1 from)) l (gc-say-on from l)) l))))
+;; A word reaches FAR-STEP lines, so a longer way is said again at each step of it.
+(gc-say-on (fn (from l) (let ((s (gc-say-far from (%add from 12) l))) (if (%lt (%add from (%add FAR-STEP FAR-LEAST)) l) (gc-say-on (%add from FAR-STEP) l) l))))
+(gc-say-far
+ (fn (at end l)
+   (if (%lt at end)
+       (let ((s (if (%lt 0 (%read 1 at)) (%write 1 at (%add EPOCH-MAX (gc-smaller (%shr (%sub l at) 3) FAR-MOST))) 0))) (gc-say-far (%add at 1) end l)) l)))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
-   (let ((slit (gc-st S-SLIT)) (l (if (%lt from le) (if (%eq slit 1) (gc-slit from le) (gc-hole from)) le)))
+   (let ((l (if (%lt from le) (gc-onward from) le)))
      (if (%lt l le)
          (let ((most (%add l (%shr (gc-up (gc-larger n (gc-larger GROW-BYTES (%sub (gc-st S-BUDGET) (gc-st S-SPENT)))) LINE-BYTES) LINE-SHIFT)))
-               (e (gc-free-end (%add l (if (%eq slit 1) 1 HOLE-LINES)) (gc-smaller most le))) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)) (own (if (%eq e le) (gc-tail room) room)))
-           (if (%le n own) (gc-take a (%add a room))
-               (if (%eq e le) (gc-grow (%add n (%sub room own)) a)
+               (e (gc-free-end (%add l SLIT-LINES) (gc-smaller most le))) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
+           (if (%le n room) (gc-take a (%add a room))
+               (if (%eq e le) (gc-grow n a)
                    (let ((s (gc-set S-SCAN a)) (b (%add ls (%shr (%sub (gc-st S-BIG) lo) LINE-SHIFT)))) (gc-find-big n (if (%lt b e) e b) lo ls le)))))
-         (gc-end n lo ls le)))))
-;; A gap under HOLE-LINES at the frontier looks long, as the lines behind it are free: it is given out only together with new room,
-;; or a large block placed behind it would make it look like a gap that was passed over.
-(gc-tail (fn (room) (if (%lt room (%shl HOLE-LINES LINE-SHIFT)) 0 room)))
+         (let ((s (if (%eq (gc-loose (gc-st S-KEPT) (%sub (gc-st S-FRONTIER) lo)) 1) (gc-set S-SLIT 1) 0))) (gc-grow n (gc-st S-FRONTIER)))))))
 (gc-leave
  (fn (at end)
    (if (if (%lt end (%add at HOLE-ROOM)) 1 (if (%eq end (gc-st S-SCAN)) 0 1)) (gc-set S-LOST (%add (gc-st S-LOST) (%sub end at)))
@@ -186,7 +188,7 @@
          (ss (gc-set S-SPENT 0)) (sl (gc-set S-LOST 0))
          (sb2 (gc-set S-BIG start))
          (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0)) (s4 (gc-clear S-GIVEN))
-         (sc (gc-set S-SCAN start)) (sw (gc-set S-SLIT 0)))
+         (sc (gc-set S-SCAN start)) (sw (if all (gc-set S-SLIT 0) 0)))
      (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS))))) (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (%eq? (gc-fins) ready))))))
 ;; What a shared helper was given it has read by now; the places from S-GIVEN to S-RING-AT hold nothing else.
 (gc-clear (fn (i) (if (%eq i S-RING-AT) 0 (let ((x (gc-set i 0))) (gc-clear (%add i 1))))))
