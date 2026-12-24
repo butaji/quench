@@ -134,15 +134,14 @@
                (start! cx go (quote ()) 0)))))
 ;; HDR-YOUNG is the high half of a header without a mark; blocks past 2^24 words never match it and are told apart here.
 ;; A marked object now holds V at the address AT: a small one goes to the log and loses its mark, of a large one the slot goes, when V is young.
-;; No log is needed when the next collection is a full one: it marks everything anew, so P only loses its mark and its next writes are plain.
+;; No log is needed when the next collection is a full one.
 (define (log-body cx p at v) (-> (PCx (or sym int) (or sym int) (or sym int)) (or sym int))
-  (branch-word cx (ieq cx (state-word cx (S-MINORS)) (k! (tag-word (TAG-INT)))) (fn () (unmarked! cx p)) (fn () (log-old cx p at v))))
-(define (unmarked! cx p) (-> (PCx (or sym int)) int) (begin (emit! cx (list (quote istore8) (TRUSTED) (k! 0) p (HDR-MARK-BYTE))) (k! 0)))
+  (branch-word cx (ieq cx (state-word cx (S-MINORS)) (k! (tag-word (TAG-INT)))) (fn () (k! 0)) (fn () (log-old cx p at v))))
 ;; A word left here for a helper: the collector must not find it later.
 (define (state-taken cx i) (let* ((w (state-word cx i)) (z (state-set! cx i (k! 0)))) w))
 (define (log-old cx p at v) (-> (PCx (or sym int) (or sym int) (or sym int)) (or sym int))
   (branch-word cx (vl cx (list (quote icmp) (quote ule) (size-of-block cx p) (k! (LOGGED-WHOLE))))
-    (fn () (begin (log! cx p) (unmarked! cx p)))
+    (fn () (begin (log! cx p) (emit! cx (list (quote istore8) (TRUSTED) (k! 0) p (HDR-MARK-BYTE))) (k! 0)))
     (fn () (branch-word cx (tagged? cx v (TAG-PTR))
              (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) p (HDR-MARK-BYTE)))
                       (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) v (HDR-MARK-BYTE))) (fn () (k! 0)) (fn () (log! cx (bit-or cx at (k! (LOG-SLOT)))))))
