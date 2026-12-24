@@ -1,0 +1,1 @@
+local ok=pcall(function() local t={5,3,1,4,2,8,7,6,9,10,11,12} table.sort(t,function(a,b) for i=1,12 do t[i]=nil end return a<b end) end) local t={3,1,2} pcall(table.sort,t,function(a,b) return true end) print("ok")
