@@ -374,14 +374,14 @@ impl Rest {
     fn span(self) -> std::mem::ManuallyDrop<Span> { std::mem::ManuallyDrop::new(Span { file: unsafe { std::os::fd::FromRawFd::from_raw_fd(self.fd) }, at: self.at, len: self.len }) }
 }
 
-/// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
-fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
+/// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to and, added to it, the STEP that was proved: 1 a program (P1), 2 the runtime's compiler (P2).
+fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>, step: u64) -> Result<crate::clif::image::Executable, String> {
     let word = |i: usize| head[i];
     let (table, code_len, statics_len) = (word(1), word(2), word(3));
     if word(4) != OPS_FINGERPRINT {
         return Err("the image was built for another quench".into());
     }
-    if runtime.is_none() && KEY.get() != head[7] || runtime.is_some() != [CODE_BASE, HOST_BASES[0], HOST_BASES[1]].contains(&head[5]) {
+    if runtime.is_none() && KEY.get() + step != head[7] || runtime.is_some() != [CODE_BASE, HOST_BASES[0], HOST_BASES[1]].contains(&head[5]) {
         return Err("the program was linked to another runtime".into());
     }
     let Some((code_at, st_at, end)) = parts_of(head, span.len) else { return Err("not a native image".into()) };
@@ -408,7 +408,7 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     let base = Some(head[5]).filter(|b| HOST_BASES.contains(b));
     HOST.set(base.unwrap_or(0));
     let mut m = Mem::reserved(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
-    let code = map_in(&span, &head, Some(&mut m))?;
+    let code = map_in(&span, &head, Some(&mut m), 0)?;
     APPLY1.set(code.entry(1));
     MEM.set(&m);
     let w = finish(match START.get() { 0 => enter(code.entry(0)), start => W(start) });
@@ -420,18 +420,18 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
 pub fn link(path: &str) -> Result<W, String> {
     match (path, REST.get()) {
         ("" | "+", None) => Ok(W::NIL),
-        ("", Some(rest)) => linked(&rest.span()),
+        ("", Some(rest)) => linked(&rest.span(), 2),
         ("+", Some(rest)) => {
             let first = rest.span();
             let (_, _, end) = parts_of(&head(&first)?, first.len).ok_or("not a native image")?;
-            Rest::of(&first, end).map_or(Ok(W::NIL), |next| linked(&next.span()))
+            Rest::of(&first, end).map_or(Ok(W::NIL), |next| linked(&next.span(), 2))
         }
-        _ => linked(&Span::whole(path)?),
+        _ => linked(&Span::whole(path)?, 1),
     }
 }
 
-fn linked(span: &Span) -> Result<W, String> {
-    let code = std::mem::ManuallyDrop::new(map_in(span, &head(span)?, None)?);
+fn linked(span: &Span, step: u64) -> Result<W, String> {
+    let code = std::mem::ManuallyDrop::new(map_in(span, &head(span)?, None, step)?);
     Ok(enter(code.entry(0)))
 }
 
