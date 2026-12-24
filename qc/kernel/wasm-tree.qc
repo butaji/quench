@@ -54,4 +54,3 @@
 (define (results-of t) (-> (FnType) (seq int)) (match t ((FnType _ rs) rs)))
 (define (count-kind ks k) (-> ((seq int) int) int) (len (keep (fn (x) (%eq x k)) ks)))
 (define (import-type i) (-> (Import) int) (match i ((Import _ _ t) t)))
-(define (type-at ts i) (-> ((block (rest FnType)) int) FnType) (if (if (%lt i 0) #f (%lt i (%len ts))) (%load ts i) (missing-type)))

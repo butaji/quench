@@ -290,4 +290,5 @@
           (section s 7 export-in) (section s 9 (fn (s p) (elems-in s globals p))) (section s 11 (fn (s p) (data-in s globals p))) (if (%lt begins 0) -1 (leb-value s begins))))
       (fail "not a WebAssembly module")))
 (define (wasm-parse src name goal) (parse-run (fn () (module-in (src-of src name 0)))))
+(define (type-at ts i) (-> ((block (rest FnType)) int) FnType) (if (if (%lt i 0) #f (%lt i (%len ts))) (%load ts i) (missing-type)))
 (define (missing-type) (fail "unknown type"))
