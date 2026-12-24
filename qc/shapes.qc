@@ -221,7 +221,7 @@
  (gives finish (pair rterm rnames))
  (gives spec-named (pair rterm rnames)) (takes spec-owned int (-> (sxb rterm rterm) (seq sym)) (seq (pair sym (pair int nil))) (-> (sxb) (pair rterm rnames)))
  (gives typed-again rterm)
- (gives held-again rterm) (takes told-again sxb rterm rterm int) (takes typed-part sxb rterm rterm int) (gives typed-part rterm) (takes same-or sxb rterm rterm)
+ (gives held-again rterm) (takes told-again sxb rterm snst rterm int) (takes spans-after snlook snst rterm) (takes typed-part sxb rterm rterm int) (gives typed-part rterm) (takes same-or sxb rterm rterm)
  (gives same-or rterm)
  (type topfns (pair allfns rterm)) (takes top-fns rterm allfns) (gives top-fns topfns) (takes pt-table allfns) (gives pt-table nbvals) (takes pt-joined rterm allfns allfns rterm)
  (gives pt-joined rterm) (takes pt-put rterm nbvals nbvals rterm) (gives pt-put rterm) (takes pt-now rbind nbvals nbvals) (gives pt-now rterm) (takes pt-same? sxb nbvals (pair sym (pair rlam nil)))
