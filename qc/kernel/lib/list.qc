@@ -97,3 +97,5 @@
 (define (process-number) (-> () sym)
   (let ((t (%sys-read (%symbytes (quote (47 112 114 111 99 47 115 101 108 102 47 115 116 97 116)))))) (if (sym? t) (%slice t 0 (%find t (%symbytes (quote (32))) 0)) (%symbytes (quote (48))))))
 (define (atom-count d n) (if (pair? d) (atom-count (%cdr d) (atom-count (%car d) n)) (%add n 1)))
+(define (same-data? a b) (-> (data data) truth)
+  (if (pair? a) (if (pair? b) (if (same-data? (%car a) (%car b)) (same-data? (%cdr a) (%cdr b)) #f) #f) (if (%eq? a b) #t #f)))

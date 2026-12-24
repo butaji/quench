@@ -118,9 +118,9 @@
           (list (app (rev (code-at cx SYMS)) (app (pads (%mul 2 (num-at cx NFOBJ))) (block-data cx gs)))
                 (lsort (map (fn (c) (resolve cx c)) (code-at cx CODES)) code-less?)
                 (app (import-entries imports) (symtab cx gs))
-                (%cons (quote unit)
+                (%cons (quote unit) (%cons CLIF-NAMES
                        (%cons
-                        (func-out (clif-text cx (list (quote func) (quote main) SIG-ENTRY
+                        (func-out (clif-code cx (list (quote func) (quote main) SIG-ENTRY
                       (list (quote block) (quote entry) (quote ())
                             (list (quote =) (quote none) (quote iconst) (quote i64) (NIL-WORD))
                             (list (quote =) (quote lo) (quote load) (quote i64) (TRUSTED) (k! (num-at cx STATE)) (%mul 8 (S-GLOBALS-LO)))
@@ -138,7 +138,7 @@
                             (list (quote =) (quote r) (quote call) (sig-of 0) (name-at cx INIT-NAME) (quote none))
                             (quote (set_pinned_reg old))
                             (list (quote return) (quote r))))))
-                (%cons (func-out (clif-text cx host)) (map (fn (f) (func-out (all-kids (kid f 1)))) (lsort (code-at cx FUNCS) func-less?)))))
+                (%cons (func-out (clif-code cx host)) (map (fn (f) (func-out (all-kids (kid f 1)))) (lsort (code-at cx FUNCS) func-less?))))))
                 (if (num-at cx OPEN) (exports-of cx t open) (quote ())))))))))))
 (define (func-out e) (-> ((seq data)) data) (if (pair? e) (%cons (%car e) (map (fn (x) (base-of (name-in-term x))) (%cdr e))) e))
 (define (base-of x) (-> (sym) sym)

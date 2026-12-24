@@ -48,30 +48,6 @@ extern "C" fn kq_fault(code: u64, w: u64) {
     die(&fault_text(code, W(w)))
 }
 
-extern "C" fn kq_unbox64(w: u64) -> i64 {
-    mem().int(W(w)).unwrap_or_else(|| die(&fault_text(const { layout("F-INT") }, W(w))))
-}
-
-extern "C" fn kq_box64(i: i64) -> u64 {
-    let quiet = mem().st(super::mem::S_QUIET);
-    mem().set_st(super::mem::S_QUIET, W::uint(1));
-    let w = retry(|m| m.mk_int(i)).0;
-    mem().set_st(super::mem::S_QUIET, quiet);
-    w
-}
-
-/// A box that is a function's result or a loop's next argument: what lives on is among the roots, so this one may collect.
-/// The second half of a result, which a finalizer could overwrite, is held there too.
-extern "C" fn kq_box_last(i: i64) -> u64 {
-    let (top, slot) = (mem().st(super::mem::S_REGS_TOP), super::mem::S_SECOND);
-    unsafe { *(top.payload() as *mut u64) = mem().st(slot).0 };
-    mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
-    let w = retry(|m| m.mk_int(i));
-    mem().set_st(slot, W(unsafe { *(top.payload() as *const u64) }));
-    mem().set_st(super::mem::S_REGS_TOP, top);
-    w.0
-}
-
 fn datum(a: u64) -> W { W(unsafe { *(a as *const u64) }) }
 
 /// Compiled code comes here only when BYTES do not fit, so the refill is first.
@@ -111,9 +87,9 @@ fn op(slot: u64, args: &[u64]) -> u64 {
 extern "C" fn kq_op(slot: u64, a: u64, b: u64, c: u64) -> u64 { op(slot, &[a, b, c]) }
 extern "C" fn kq_seg_suspend(g: u64) -> u64 { retry(|m| seg_suspend(m, W(g))).0 }
 
-const SHIMS: [(&str, *const ()); 11] = {
+const SHIMS: [(&str, *const ()); 8] = {
     macro_rules! shims { ($($name:ident: $f:ident),*) => { [$((stringify!($name), $f as *const ())),*] } }
-    shims!(kq_fault: kq_fault, kq_unbox64: kq_unbox64, kq_box64: kq_box64, kq_box_last: kq_box_last, kq_alloc: kq_alloc,
+    shims!(kq_fault: kq_fault, kq_alloc: kq_alloc,
         kq_op0: kq_op, kq_op1: kq_op, kq_op2: kq_op, kq_op3: kq_op, kq_seg_suspend: kq_seg_suspend, kq_seg_resume: seg_resume)
 };
 
