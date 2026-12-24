@@ -441,6 +441,8 @@
            (let ((tally (fn (b i) (if (%lt i 1) 0 (let ((s (%store b 1 (%add (%load b 1) i)))) (tally b (%sub i 1)))))))
              (let ((v (%load x 0))) (let ((t (tally x v))) (%cons (%add v (%car prog)) (%load x 0)))))
            times (%load 2))
+          (unread-count-down (5) (let ((back (fn (b i acc) (if (%lt i 0) acc (back b (%sub i 1) (%cons (%load b i) acc)))))) (let ((r (back x (%sub (%len x) 1) x))) (%cons x (%car prog)))) gone %len)
+          (unread-count-up (5) (let ((up (fn (b i acc) (if (%lt i 0) acc (up b (%add i 1) acc))))) (let ((r (up x (%sub (%len x) 1) x))) (%cons x (%car prog)))) %len)
           (late-parameter (5)
            (let ((ones (fn (k) (if (%lt k 1) (%cons 1 k) (ones (%sub k 1)))))
                  (twos (fn (k) (if (%lt 99 k) (%cons 2 x) (twos (%add k k)))))
