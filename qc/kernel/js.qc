@@ -179,7 +179,7 @@
       (if (if (nan? a) (nan? b) #f) #t (if (if (neg-zero? a) (neg-zero? b) (not (neg-zero? b))) (num-seq a b) #f))
       (if (big? a) (big-same a b) (%eq? (flat a) (flat b)))))
 
-(define (mkobj proto cls data) (-> ((or JSObject Sentinel nil) sym any) (new JSObject))
+(define (mkobj proto cls data) (-> ((or JSObject Sentinel nil) sym Inside) (new JSObject))
   (let ((o (%alloc O-WORDS)))
     (%store o T-SHAPE ROOT) (%store o 1 proto) (%store o 2 cls) (%store o 3 data)
     (%store o T-SLOTS NO-SLOTS) (%store o 5 0) (%store o 6 1) o))
