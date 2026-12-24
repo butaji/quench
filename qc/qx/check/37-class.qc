@@ -45,6 +45,8 @@
         (CkAloneWrong (quote block-written.qc) "a write into a block of unknown words was accepted")
         (CkAlone (quote written-state.qc))
         (CkAlone (quote shape-named.qc))
+        (CkAlone (quote kept-read.qc))
+        (CkAloneWrong (quote kept-wrong.qc) "a read of a type that changes was said to last for good")
         (CkAloneWrong (quote shape-wrong.qc) "a write named another type than the block has")
         (CkAloneWrong (quote shape-wrong-read.qc) "a read named another type than the block has")
         (CkAloneWrong (quote shape-unknown.qc) "a read named the type of a block that nobody proved")
@@ -104,7 +106,7 @@
   (let ((t (tmp f)))
     (begin (%sys-write t (cat (list "(define (swap p) (%cons (%cdr p) (%car p)))\n(define (dup x) (%cons x x))\n(define V (%cons " (long-value 1000 "(quote ())") " (%add (swap (dup 1)) 0)))\nV\n"))) t)))
 (define (class-job c)
-  (let ((f (match c ((CkLong f) (long-file f)) (else (%symcat (quote qc/qx/check/class/) (class-file c))))))
+  (let ((f (match c ((CkLong f) (long-file f)) (else (case-opened (quote qc/qx/check/class/) (quote qc/qx/check/class/openings/) (class-file c))))))
     (match c
       ((CkRun _ _) (list (qx) (quote show) (quote value) f))
       (else (list (qx) (quote show) (quote alone) f)))))

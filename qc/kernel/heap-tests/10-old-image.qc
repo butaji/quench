@@ -1,4 +1,4 @@
-(define (churn n) (if (%eq n 0) 0 (begin (fill-block 4097 0) (churn (%sub n 1)))))
+(after shared.qc)
 (define (logged! w) (let* ((l (gc-st S-LOG)) (p (%poke l (%addr w))) (m (%poke8 (%add (%addr w) HDR-MARK-BYTE) 0))) (gc-set-at S-LOG (%add l 8))))
 (define (chain n t) (-> (int (seq int)) (seq int)) (if (%eq n 0) t (chain (%sub n 1) (%cons n t))))
 (define (total xs n) (-> (any int) int) (if (%eq? (%kind xs) (quote list)) (total (%cdr xs) (%add n (num (%car xs)))) n))

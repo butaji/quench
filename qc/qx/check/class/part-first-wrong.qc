@@ -1,5 +1,5 @@
+(after part-first.qc)
 (define (pick f x) (-> ((or (pair (lits F) (pair int (pair int nil))) (pair (lits S) (seq int))) int) int)
   (let ((r (%cdr f)))
     (if (if (%null? r) #f (%eq (%car r) x)) (if (%eq? (%car f) (quote F)) 0 (second r)) 1)))
-(define (second r) (-> ((pair int (pair int nil))) int) (%car (%cdr r)))
 (pick (%cons (quote F) (%cons 1 (%cons 2 (quote ())))) 1)
