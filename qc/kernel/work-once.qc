@@ -36,7 +36,7 @@
   (let ((e (kid b 1)))
     (cond ((%lt (times-bound own (atom-name (kid b 0))) (times-bound n (atom-name (kid b 0)))) (list1 (list (kid b 0) (used-here own n ms e))))
           ((if (still? e) #t (form? e (quote fn))) (begin (next-mark ms) (quote ())))
-          (else (let ((left (effect-left e))) (begin (if (%eq? left e) 0 (next-mark ms)) (list1 (list (kid b 0) (used-here own n ms left)))))))))
+          (else (let* ((left (effect-left e)) (same (%eq? left e))) (begin (if same 0 (next-mark ms)) (list1 (list (if same (kid b 0) (text-alone (atom-name (kid b 0)))) (used-here own n ms left)))))))))
 (define (effect-left e) (-> (data) data)
   (if (if (shut-data? e) #f (if (sym? (kid e 0)) (inert-op? (atom-name (kid e 0))) #f))
       (let ((rest (keep (fn (x) (not (still? x))) (all-kids (kids-from e 1))))) (if (one? rest) (effect-left (%car rest)) e)) e))
