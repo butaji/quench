@@ -28,3 +28,7 @@
                          (type-faults (list "" (quote ()) (list (quote %add) t 0) (quote ())))))
                (kept-in (kids-from terms 1))))))
 (define (reasons-in x) (-> (data) data) (let ((ls (reasons-of (kid x 2)))) (list (reason-counts ls) (reasonless ls))))
+(define (checked-jones x) (-> (data) data)
+  (let ((cost (jones-of x)))
+    (if (%eq? (kid cost 0) (quote unbound)) cost
+        (list cost (len (all-kids (reasonless (reasons-of (kid x 2)))))))))
