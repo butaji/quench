@@ -19,7 +19,7 @@
     (cond ((not (pair? e)) r)
           ((%eq? (kid r 0) (quote gives)) (list (quote gives) (kid r 1) (kind-shown (kid r 2) (kid (%cdr e) 1))))
           (else (%cons (quote takes) (%cons (kid r 1) (map2 kind-shown (all-kids (kids-from r 2)) (all-kids (kid (%cdr e) 0)))))))))
-(define (kind-shown t k) (-> (data data) data) (if (if (pair? k) (not (%eq? t (quote _))) #f) (%cons (quote tagged) (%cons t (kids-from k 1))) t))
+(define (kind-shown t k) (-> (data data) data) (if (if (pair? k) (not (%eq? t (quote _))) #f) (%cons (quote tagged) (%cons t k)) t))
 (define (own-places x) (-> (data) Term) (map (fn (p) (%car p)) (residual-faults x)))
 (define (jones-of x) (-> (data) data)
   (let* ((in (kid x 1)) (qc? (%eq? (kid x 0) (quote qc)))
