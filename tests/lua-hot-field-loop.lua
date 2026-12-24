@@ -60,3 +60,17 @@ do
   assert(round(p, 10) == 20 and round(3, 10) == 80 and round((1 << 50) + 3, 10) == 50 + 10 * (((1 << 50) + 3) % 7))
   debug.setmetatable(0, nil)
 end
+-- A program chooses the number in a boxed integer: one that looks like an address is still no table, also while memory is collected.
+do
+  debug.setmetatable(0, { __index = function() return #tostring({}) > 0 and 5 end })
+  local function round(o, n) local s, keep = 0, nil for i = 1, n do s = s + o.x keep = { i, tostring(i) } end return s, keep end
+  local p = { x = 1, y = 2 }
+  for k = 1, 2000 do round(p, 100) end
+  local at = tonumber(string.format("%p", p)) & 0xffffffffffff
+  for k = 1, 1500 do
+    assert(round((1 << 47) + k * 7919 * 65536 + k * 8, 10) == 50)
+    assert(round((5 << 48) + at + (k - 750) * 8, 10) == 50)
+  end
+  assert(round(p, 10) == 10)
+  debug.setmetatable(0, nil)
+end
