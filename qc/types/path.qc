@@ -107,7 +107,7 @@
 (define (any-effects? env es) (-> (SEnv (seq Expr)) truth) (any? (fn (x) (effects? env x)) es))
 (define (effects? env e) (-> (SEnv Expr) truth)
   (match e
-    ((Arrow _ _ _ _ _) #f) ((FuncExpr _ _ _ _ _ _ _) #f)
+    ((Arrow _ _ _ _ _ _) #f) ((FuncExpr _ _ _ _ _ _ _ _) #f)
     ((Member of key kind _) (if (if (%eq kind 1) #f (field-under? env e (GETTER))) (effects? env of) (not (library-read? env e))))
     ((Call f args _) (if (quiet-call? env e) (any-effects? env (%cons f args)) #t))
     ((Unary op x) (if (str-is? op (quote delete)) #t (effects? env x)))
@@ -129,7 +129,7 @@
     ((VarDecl _ ds _) (any? (fn (d) (decl-effects? env d)) ds))
     ((If c a b _) (cond ((effects? env c) #t ) ((arm-effects? env a) #t) ((%null? b) #f) (else (arm-effects? env b))))
     ((Break _) #f) ((Continue _) #f) ((Return v _) (any-effects? env (some-of v)))
-    ((FuncDecl _ _ _ _ _ _ _) #f) ((TsDecl _ _ _ _) #f) ((Empty) #f)
+    ((FuncDecl _ _ _ _ _ _ _ _) #f) ((TsDecl _ _ _ _) #f) ((Empty) #f)
     (else #t)))
 (define (arm-effects? env s) (-> (SEnv Stmt) truth) (if (gone-after? s) #f (stmt-effects? env s)))
 (define (gone-after? s) (-> (Stmt) truth)

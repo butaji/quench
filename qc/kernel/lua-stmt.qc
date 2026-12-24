@@ -287,7 +287,7 @@
     (else
      (let ((read (as-reader o)) (key (as-reader k))) (fn (env) (let* ((ov (read env)) (kv (key env))) (begin (set-index ov kv (h env) d) (tail env))))))))
 (define (cs-field-set of t at h sc tail)
-  (let ((o (cx of sc)) (k (const-str t sc)) (d (site-at at of sc)) (c (site-cache at t sc)) (seen (seen-at at t sc)))
+  (let ((o (cx of sc)) (k (const-str t sc)) (d (site-at at of sc)) (c (site-cache (put-line at) t sc)) (seen (seen-at (put-line at) t sc)))
     (cond ((if (%null? seen) #f (own-slot? seen)) (fn (env) (let ((ov (o env))) (begin (field-to seen c ov k (h env) d) (tail env)))))
           ((%eq? tail END)
            (match (operand of sc) ((Slot i) (fn (env) (begin (field-set c (env-get env i) k (h env) d) NORMAL))) (else (fn (env) (begin (field-set c (o env) k (h env) d) NORMAL)))))
@@ -359,7 +359,7 @@
 (define (for-results f st ctl here this) (-> (Value Value Value Site (seq Level)) (seq Value))
   (cond ((if (%eq? f NEXT-FN) (block? st) #f) (next-after st ctl))
         ((if (%eq? f IPAIRS-FN) (int? ctl) #f) (ipairs-next st (%add ctl 1)))
-        (else (all-of (call-direct f this 2 st ctl (quote ()) (quote ()) here)))))
+        (else (all-of (call-direct f this 2 st ctl (quote ()) here)))))
 (define (for-states vs rs) (%cons (first vs) (%cons (nth vs 1) (%cons (first rs) (%cons (nth vs 3) rs)))))
 (define (for-round v body line sc) (-> (sym Block int Scope) Round)
   (level-loop1 sc body v (fn (lsc) (loop-end-point (cblock (stmts-in body) lsc) lsc (pos-at line sc)))))

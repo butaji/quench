@@ -1,4 +1,4 @@
-(data (Value bare) (NilValue (v nil)) (IntValue (v int)) (FloatValue (v float)) (WordValue (v sym)) (FnValue (v (-> ((seq Level) int Value Value Value (seq Value)) Results Answer))) (ThreadValue (v (or (pair Coroutine nil) (pair (lits lua-info) (pair FnInfo (or nil Frame)))))) (TableValue (v LuaTable)))
+(data (Value bare) (NilValue (v nil)) (IntValue (v int)) (FloatValue (v float)) (WordValue (v sym)) (FnValue (v (-> ((seq Level) (or int (seq Value)) Value Value Value) Results Answer))) (ThreadValue (v (or (pair Coroutine nil) (pair (lits lua-info) (pair FnInfo (or nil Frame)))))) (TableValue (v LuaTable)))
 (data (Results bare) (ResultsAre (v (or Value (pair (lits results) (seq Value))))))
 (data (LuaTable (made table0 inner-table)) (LuaTable (shape Shape) (meta (or nil LuaTable)) (array Items) (count int) (slots Slots) (rest inner Value)))
 (define (str? v) (if (%eq? (%kind v) (quote sym)) (if (%eq? v #t) #f (not (%eq? v #f))) #f))
@@ -8,6 +8,7 @@
 (data (DictItem bare) (ItemIs (v Value)))
 (data (WeakItem bare) (WeakIs (v Value)))
 (data (ShapeKey bare) (ShapeKeyIs (v Value)))
+(data (ShapeSide bare) (ShapeSideIs (weak WeakTab)))
 (data (Getset bare) (NoGetset (v nil)))
 (data (Cell (made box)) (Cell (value Value)))
 (data (Site bare) (SiteOf (of (pair Pos (or nil sym (pair sym sym))))))

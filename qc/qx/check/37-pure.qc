@@ -263,6 +263,8 @@
          (lookup (fn (id tree) (cat (list "((sop %kind ((lam " id "))) " tree " () 0 () () ())")))))
     (projection-examples maker
       (list (list "selected-body" (dispatch "ucall" "((4 5) (5 4))") (quote (residual 11 ())))
+            (list "same-closure" "((sop %eq? ((let ((17 (k 42))) (lam 5) ()) (let ((17 (k 42))) (lam 5) ()))) (5 () (v 17) (17) () () 0 0 0) () 0 () () ())" (quote (residual (quote #t) ())))
+            (list "different-closure" "((sop %eq? ((let ((17 (k 42))) (lam 5) ()) (let ((17 (k 43))) (lam 5) ()))) (5 () (v 17) (17) () () 0 0 0) () 0 () () ())" (quote (residual (quote #f) ())))
             (list "selected-owner" (dispatch "mcall" "((5 4))") (quote (residual (foo) ())))
             (list "selected-self" (dispatch "mcall" "((5 5))") (quote (residual (foo) ())))
             (list "missing-mode" (modes "mcall" "(7)" "()") (quote (mix-error parameter-modes)))
@@ -289,6 +291,10 @@
             (list "conflicting-owner" (dispatch "ucall" "((5 5) (5 4))") (quote (mix-error duplicate-candidate)))
             (list "conflicting-redirect" (dispatch "mcall" "((5 4) (5 5))") (quote (mix-error duplicate-candidate)))
             (list "repeated-owner" (dispatch "mcall" "((5 5) (4 4) (5 5))") (quote (mix-error duplicate-candidate)))
+            (list "candidate-empty" (dispatch "ucall" "()") (quote (mix-error no-candidate)))
+            (list "candidate-atom" (dispatch "mcall" "(5)") (quote (mix-error invalid-candidate)))
+            (list "candidate-dotted" (dispatch "ucall" "((5 . 4))") (quote (mix-error invalid-candidate)))
+            (list "candidate-improper-tail" (dispatch "mcall" "((5 4) . bad)") (quote (mix-error invalid-candidate)))
             (list "candidate-short" (dispatch "ucall" "((5))") (quote (mix-error invalid-candidate)))
             (list "candidate-extra" (dispatch "mcall" "((5 5 4))") (quote (mix-error invalid-candidate)))
             (list "candidate-symbol" (dispatch "ucall" "((x 4) (5 5))") (quote (mix-error invalid-candidate)))
@@ -318,6 +324,7 @@
             (list "name-int" (lookup "5" "(5 () (k 42) () () 7 1 0 0)") (quote (mix-error entry-name)))
             (list "name-list" (lookup "5" "(5 () (k 42) () () (foo) 1 0 0)") (quote (mix-error entry-name)))
             (list "entry-short" (lookup "5" "(5 () (k 42) () () foo 1 0)") (quote (mix-error entry-fields)))
+            (list "entry-improper" (lookup "5" "(5 () (k 42) () () foo 1 0 0 . bad)") (quote (mix-error entry-fields)))
             (list "entry-extra" (lookup "5" "(5 () (k 42) () () foo 1 0 0 4)") (quote (mix-error entry-fields)))
             (list "line-symbol" (lookup "5" "(5 () (k 42) () () foo 1 x 0)") (quote (mix-error line-parameter)))
             (list "uncalled-mode" (lookup "5" "(5 (7) (k 42) () () foo 1 0 0)") (quote (mix-error parameter-modes)))
@@ -356,6 +363,21 @@
             (list "early-pair-test" "((dif (v 1) (k 42) (v 1)) () ((1 src 1)) 0 () () ())" answer)
             (list "early-disjoint" "((dif (dop %eq? ((v 1) (k token))) (v 1) (k 42)) () ((1 src 1)) 0 () () ())" answer))
       "((src (alive x) syntax))")))
+(define (free-row-laws maker) (-> (sym) (seq Law))
+  (let ((cases (quote ((free-dynamic "((1 src 0))" (residual src ()))
+                       (free-static "((1 src 1))" (residual 42 ()))
+                       (free-negative-mode "((1 src -1))" (mix-error invalid-input-mode))
+                       (free-extra-mode "((1 src 2))" (mix-error invalid-input-mode))
+                       (free-symbol-mode "((1 src late))" (mix-error invalid-input-mode))
+                       (free-extra-field "((1 src 0 extra))" (mix-error invalid-free-row))
+                       (free-missing-mode "((1 src))" (mix-error invalid-free-row))
+                       (free-bad-name "((1 (src) 0))" (mix-error invalid-free-row))
+                       (free-dotted "((1 src 0) . tail)" (mix-error invalid-free-list))
+                       (free-id-twice "((1 src 0) (1 dst 0))" (mix-error duplicate-entry-id))
+                       (free-name-twice "((1 src 0) (2 src 1))" (mix-error duplicate-free-name))))))
+    (projection-examples maker
+      (map (fn (c) (list (name-in c) (cat (list "((v 1) () " (text-or-empty (kid c 1)) " 0 () () ())")) (kid c 2))) (all-kids cases))
+      "((src 42))")))
 (define (input-laws img maker) (-> (sym sym) (seq Law))
   (let* ((cases (quote ((unknown-marker "((src (danger x) syntx))" invalid-input-marker)
                         (extra-marker "((src x syntax extra))" invalid-input-marker)
@@ -404,7 +426,35 @@
   (list (mix-image) (list (qx) (quote show) (quote maker) (quote x.lua))))
 (define (nested-branch-laws maker) (-> (sym) (seq Law))
   (maker-examples maker "clean"
-    (quote ((share-head "(let () (%cons (%car p) (%car p)))"
+    (quote ((duplicate-residual-unit "(let ((f (fn () 1)) (f (fn () 2))) (f))" (mix-error duplicate-residual-binder))
+            (duplicate-residual-parameter "(let ((a (fn (x) (b x))) (b (fn (x) x))) (a 1))" (mix-error duplicate-residual-binder))
+            (duplicate-residual-continuation "(let ((a (fn (x) (shift x x)))) (a 1))" (mix-error duplicate-residual-binder))
+            (missing-residual-argument "(let ((g (fn (x) 42))) (g))" (mix-error residual-arity))
+            (extra-residual-argument "(let ((g (fn (x) 42))) (g 2 3))" (mix-error residual-arity))
+            (exact-residual-argument "(let ((g (fn (x) 42))) (g 2))" 42)
+            (fold-alias-loop "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) (%add a 2))))) (step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (w x) (w y)))"
+                     (let ((step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (step x x) (step y y))))
+            (fold-alias-first-arm "(let ((w (fn (a) (if (%lt 0 a) (step (%sub a 1) (%add a 2)) a))) (step (fn (n b) (if (%lt 0 n) (step (%sub n 1) (%add b 2)) b)))) (out (w x) (w y)))"
+                     (let ((step (fn (n b) (if (%lt 0 n) (step (%sub n 1) (%add b 2)) b)))) (out (step x x) (step y y))))
+            (fold-alias-once "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) (%add a 2))))) (step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (w (f x)) (w (g y))))"
+                     (let ((step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (let ((v%1 (f x))) (step v%1 v%1)) (let ((v%2 (g y))) (step v%2 v%2)))))
+            (keep-different-loop "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) 3)))) (step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (w x) (w y)))"
+                     (let ((step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) 3))))) (out (w x) (w y)))))
+            (refine-recursive-units "(let ((a (fn (xa) (b (%sub xa 1)))) (b (fn (xb) (if xb (a xb) 17))) (c (fn (xc) (c (%add xc 1)))) (d (fn (xd) (a xd)))) (if y (d x) (c x)))"
+                     (let ((a (fn (xa) (if (%sub xa 1) (a (%sub xa 1)) 0))) (c (fn () (c)))) (if y (let ((v%1 (a x))) 17) (c))))
+            (refine-call-chain "(let ((a (fn (xa) (c xa))) (b (fn (xb) (d xb))) (c (fn (xc) (e xc))) (d (fn (xd) (f xd))) (e (fn (xe) (%add xe 1))) (f (fn (xf) (%sub xf 1)))) (if p (a x) (b x)))"
+                     (if p (%add x 1) (%sub x 1)))
+            (share-either-arm "(let () (if (%eq? x y) (%car p) (%cdr (%car p))))"
+                     (let ((v%1 (%car p))) (if (%eq? x y) v%1 (%cdr v%1))))
+            (share-after-predicate "(let () (f (%null? x) (%car p) (%car p)))"
+                     (let ((v%1 (%car p))) (f (%null? x) v%1 v%1)))
+            (keep-conditional-read "(let () (if (%eq? x y) (%car p) 0))" (if (%eq? x y) (%car p) 0))
+            (keep-different-fields "(let () (if x (%car p) (%cdr p)))" (if x (%car p) (%cdr p)))
+            (keep-test-load "(let () (if (%load b i) (%car p) (%cdr (%car p))))"
+                     (if (%load b i) (%car p) (%cdr (%car p))))
+            (keep-test-argument "(let () (if (%eq? (f p) y) (%car p) (%cdr (%car p))))"
+                     (if (%eq? (f p) y) (%car p) (%cdr (%car p))))
+            (share-head "(let () (%cons (%car p) (%car p)))"
                      (let ((v%1 (%car p))) (%cons v%1 v%1)))
             (share-name-collision "(let () (fn (partm%1 partm%2 partm%3) (f (%car p) (%car p) partm%1 partm%2 partm%3)))"
                      (fn (v%1 v%2 v%3) (let ((v%4 (%car p))) (f v%4 v%4 v%1 v%2 v%3))))
@@ -448,7 +498,7 @@
             (nested-callee "(let () (if (if (%lt q 0) r 0) (x 4) (if (%lt q 0) (y 4) 3)))"
                      (if (%lt q 0) (if r (x 4) (y 4)) 3)))) "()"))
 (define (projection-contracts img maker) (-> (sym sym) (seq Law))
-  (concat (list (map release-law (linked-names)) (chain-laws) (key-contracts) (kind-laws maker) (pin-laws maker) (operand-laws maker) (entry-laws maker)
+  (concat (list (map release-law (linked-names)) (chain-laws) (key-contracts) (kind-laws maker) (pin-laws maker) (free-row-laws maker) (operand-laws maker) (entry-laws maker)
                 (maker-examples maker "unknown" (quote ((unknown-request "(let () 42)" (mix-error unknown-maker-request)))) "()")
                 (input-laws img maker) (pair-origin-laws maker) (branch-laws maker) (nested-branch-laws maker) (early-branch-laws maker))))
 (define (projection-laws) (-> () (seq Law))

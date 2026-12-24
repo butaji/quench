@@ -53,24 +53,24 @@
 
 (define (member-checked env c m self up) (-> (SEnv SClass MemberDef ST ST) int)
   (match m
-    ((MemberDef kind _ v st _)
+    ((MemberDef kind _ v st _ _)
      (cond ((mark? kind) 0)
            ((str-is? kind (quote field)) (if (%eq st 1) (static-checked env c m (block-puts c)) 0))
            (else (match (if (%null? v) (Null) v)
-             ((FuncExpr _ ps body gen async _ _) (begin (st-fun (if (%eq st 1) (no-this env) (with-this env self up)) ps body 0 (odd-of gen async) (quote ())) 0))
+             ((FuncExpr _ ps body gen async _ _ _) (begin (st-fun (if (%eq st 1) (no-this env) (with-this env self up)) ps body 0 (odd-of gen async) (quote ())) 0))
              (else 0)))))
-    ((StaticBlock _ _ body _ _) (begin (block-proved (no-this (with-give env (NoGive))) body) 0))))
+    ((StaticBlock _ _ body _ _ _) (begin (block-proved (no-this (with-give env (NoGive))) body) 0))))
 (define (blocks-last env ms) (-> (SEnv (seq MemberDef)) int)
   (fold (fn (m seen)
     (match m
-      ((StaticBlock _ _ _ _ _) 1)
-      ((MemberDef kind _ _ st _) (if (if (%eq seen 1) (if (str-is? kind (quote field)) (%eq st 1) #f) #f) (st-refuse env "a static block could read the static field below it: put the field first") seen)))) 0 ms))
+      ((StaticBlock _ _ _ _ _ _) 1)
+      ((MemberDef kind _ _ st _ _) (if (if (%eq seen 1) (if (str-is? kind (quote field)) (%eq st 1) #f) #f) (st-refuse env "a static block could read the static field below it: put the field first") seen)))) 0 ms))
 (define (block-puts c) (-> (SClass) (seq sym))
   (match c
     ((SClass name _ _ ms _ _ _)
      (static-puts name (first-block ms)))))
 (define (first-block ms) (-> ((seq MemberDef)) (seq Stmt))
-  (if (pair? ms) (match (%car ms) ((StaticBlock _ _ body _ _) body) (else (first-block (%cdr ms)))) (quote ())))
+  (if (pair? ms) (match (%car ms) ((StaticBlock _ _ body _ _ _) body) (else (first-block (%cdr ms)))) (quote ())))
 (define (static-puts name body) (-> (sym (seq Stmt)) (seq sym))
   (if (pair? body)
       (let ((n (static-put name (stmt-expr (%car body))))) (if (%eq? n "") (quote ()) (%cons n (static-puts name (%cdr body))))) (quote ())))
@@ -83,7 +83,7 @@
     (else "")))
 (define (static-checked env c m put) (-> (SEnv SClass MemberDef (seq sym)) int)
   (match m
-    ((MemberDef _ key v _ _)
+    ((MemberDef _ key v _ _ _)
      (let* ((x (field-value v)) (t (st-ty env (field-ty env (key-text key) v))))
        (cond ((%null? x) (if (mem? (key-text key) put) 0 (begin (st-must env ST-UNDEF t) 0)))
              ((if (quiet? x) #t (made-quietly? c x)) (begin (st-check (no-this env) x t) 0))
@@ -96,8 +96,8 @@
      (match c
        ((SClass n super ctor ms _ _ _)
         (if (if (%eq? (name-asked f) n) (if (%null? super) (all? quiet? args) #f) #f)
-            (if (all? (fn (m) (match m ((MemberDef k _ v st _) (if (if (%eq st 0) (str-is? k (quote field)) #f) (let ((x (field-value v))) (if (%null? x) #t (quiet? x))) (not (str-is? k (quote set))))) (else #t))) ms)
-                (if (%null? ctor) #t (match ctor ((FuncExpr _ _ body _ _ _ _) (if (all? quiet-param? (ctor-params c)) (all? puts-quietly? body) #f)) (else #f))) #f) #f))))
+            (if (all? (fn (m) (match m ((MemberDef k _ v st _ _) (if (if (%eq st 0) (str-is? k (quote field)) #f) (let ((x (field-value v))) (if (%null? x) #t (quiet? x))) (not (str-is? k (quote set))))) (else #t))) ms)
+                (if (%null? ctor) #t (match ctor ((FuncExpr _ _ body _ _ _ _ _) (if (all? quiet-param? (ctor-params c)) (all? puts-quietly? body) #f)) (else #f))) #f) #f))))
     (else #f)))
 (define (quiet-param? p) (-> (Target) truth)
   (match p ((Bound _) #t) ((IdentTarget _ _) #t) ((Annot q _ _) (quiet-param? q)) ((PropParam q) (quiet-param? q)) ((DefaultPat q v) (if (quiet-param? q) (quiet? v) #f)) (else #f)))
@@ -109,7 +109,7 @@
 (define (quiet? e) (-> (Expr) truth) (quiet-but? "" e))
 (define (quiet-but? n e) (-> (sym Expr) truth)
   (match e
-    ((Num _) #t) ((Str _ _) #t) ((Bool _) #t) ((Null) #t) ((Ident w _) (not (%eq? (word-text w) n))) ((BigInt _) #t) ((Arrow _ _ _ _ _) #t)
+    ((Num _) #t) ((Str _ _) #t) ((Bool _) #t) ((Null) #t) ((Ident w _) (not (%eq? (word-text w) n))) ((BigInt _) #t) ((Arrow _ _ _ _ _ _) #t)
     ((Unary _ x) (quiet-but? n x)) ((Binary _ a b _) (if (quiet-but? n a) (quiet-but? n b) #f)) ((TsAs _ x _) (quiet-but? n x))
     ((Array items _) (all? (fn (x) (quiet-but? n x)) items))
     ((Object props _) (all? (fn (p) (match p ((Prop _ v kk _) (if (%eq kk 0) (quiet-but? n v) #f)) (else #f))) props))
@@ -122,7 +122,7 @@
      (let* ((later (nm-set-of (kind-names c (quote abstract)))) (set (fn (seen) (fields-set env c ms own seen)))
             (seen (if (%null? ctor) (set up)
                       (match ctor
-                        ((FuncExpr _ ps0 body _ _ _ _)
+                        ((FuncExpr _ ps0 body _ _ _ _ _)
                          (let* ((ps (match (sig-of ps0) ((STaken _ _ ps) ps))) (with-props (fn (seen) (mems-with seen (props-set env c own ps))))
                                 (pars (params-of env (map bare-param ps) (quote ()))) (first (no-this (with-give env (NoGive))))
                                 (in (more-vars first (concat-map identity (map2 (fn (p par) (param-binds first (bare-param p) par)) ps pars)))))
@@ -133,7 +133,7 @@
 (define (fields-set env c ms own seen) (-> (SEnv SClass (seq MemberDef) MemTree MemTree) MemTree)
   (fold (fn (m seen)
           (match m
-            ((MemberDef kind key v st _)
+            ((MemberDef kind key v st _ _)
              (if (if (str-is? kind (quote field)) (%eq st 0) #f)
                  (let* ((h (own-named env c (key-text key))) (x (field-value v)) (f (nm-or-nil own h)))
                    (if (%null? f) seen

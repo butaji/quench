@@ -146,7 +146,7 @@
   (match c
     ((SClass _ _ _ ms _ _ _)
      (each (fn (m) (match m
-       ((MemberDef kind key v st _)
+       ((MemberDef kind key v st _ _)
         (if (str-is? kind (quote set))
             (let ((n (key-text key)))
               (match (method-ty env n (with-void v))
@@ -157,11 +157,11 @@
                 (else 0))) 0))
        (else 0))) ms))))
 (define (with-void v) (-> ((or nil Expr)) (or nil Expr))
-  (if (%null? v) v (match v ((FuncExpr w ps body g a t m) (match (sig-of ps) ((STaken tps _ ps) (FuncExpr w (%cons (TsSig tps (TName (quote void) (quote ()))) ps) body g a t m)))) (else v))))
+  (if (%null? v) v (match v ((FuncExpr w ps body g a t m facts) (match (sig-of ps) ((STaken tps _ ps) (FuncExpr w (%cons (TsSig tps (TName (quote void) (quote ()))) ps) body g a t m facts)))) (else v))))
 (define (getter-of env ms n st) (-> (SEnv (seq MemberDef) sym int) Ty)
   (if (pair? ms)
       (match (%car ms)
-        ((MemberDef kind key v at _) (if (if (str-is? kind (quote get)) (if (%eq at st) (%eq? (key-text key) n) #f) #f) (method-ty env n v) (getter-of env (%cdr ms) n st)))
+        ((MemberDef kind key v at _ _) (if (if (str-is? kind (quote get)) (if (%eq at st) (%eq? (key-text key) n) #f) #f) (method-ty env n v) (getter-of env (%cdr ms) n st)))
         (else (getter-of env (%cdr ms) n st)))
       (st-refuse env (cat (list "the setter " n " needs a getter: reading the field would give undefined")))))
 

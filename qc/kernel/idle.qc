@@ -26,7 +26,7 @@
                  (if (%null? pss) (flow fx (%car as) -1 acc) (arg-flow fx (%car as) pss acc)))))
 (define (arg-flow fx x pss acc) (if (%null? pss) acc (arg-flow fx x (%cdr pss) (flow fx x (item (%car pss) 0) acc))))
 (define (root-edges fx root) (copied-edges fx (%load (%load fx IDS) COPIED) (flow fx root -1 (quote ()))))
-(define (copied-edges fx ls acc) (if (%null? ls) acc (copied-edges fx (%cdr ls) (flow-fn fx (%car ls) acc))))
+(define (copied-edges fx ls acc) (fold (fn (l got) (flow-fn fx l got)) acc ls))
 (define (flow-graph es n)
   (let ((needs (zero-block n)) (feeds (arr n (quote ()))))
     (let loop ((es es))

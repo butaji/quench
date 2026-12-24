@@ -23,7 +23,6 @@
 (define (word-in s p n) (-> (Source int int) int) (if (%lt 0 n) (%or (byte-of s p) (%shl (word-in s (%add p 1) (%sub n 1)) 8)) 0))
 (define (float-kind? k) (-> (int) int) (case k ((125 124) 1) ((127 126) 0) (else (fail "unsupported value type"))))
 
-(define (item-of v locals reads) (-> (Val int int) Item) (Item v locals reads))
 (define (int-item e) (-> (IExpr) Item) (Item (IntVal e) 0 0))
 (define (float-item e) (-> (FExpr) Item) (Item (FloatVal e) 0 0))
 (define (val-of x) (match x ((Item v _ _) v)))
@@ -182,7 +181,6 @@
     (pushed rest p (Item (if (%eq (float-item? a) 1) (FloatVal (FPick (int-of c) (float-of a) (float-of b))) (IntVal (IPick (int-of c) (int-of a) (int-of b)))) ls rs))))
 (define (same-type types t i) (-> ((block (rest FnType)) FnType int) int)
   (let ((x (type-at types i))) (if (if (same-ints? (params-of x) (params-of t)) (same-ints? (results-of x) (results-of t)) #f) i (same-type types t (%add i 1)))))
-(define (same-ints? a b) (-> ((seq int) (seq int)) truth) (if (%null? a) (%null? b) (if (%null? b) #f (if (%eq (%car a) (%car b)) (same-ints? (%cdr a) (%cdr b)) #f))))
 (define (called cx at type made) (-> (Fn At FnType (-> ((seq Put) (seq Put)) Stmt)) At)
   (let* ((n (len (params-of type))) (args (rev (take (at-items at) n))) (rs (results-of type)) (rest (settled cx (popped at (at-p at) n) (slots-from-to cx rs (%sub (len (at-items at)) n)) 1)) (h (len (at-items rest))))
     (match (said rest (made (args-in args 0 0) (backs cx rs h (count-kind (params-of type) 0) (count-kind (params-of type) 1))))

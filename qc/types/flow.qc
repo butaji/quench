@@ -4,7 +4,7 @@
     (let* ((none (after-cases (unmatched env of cases) cases)) (fs (case-flows env none of cases (quote ()) 0)) (done (if (any? (fn (c) (%null? (arm-test c))) cases) #t (never-left? env none of))))
       (flow-of env (if (if done (any? (fn (c) (any? leaves-switch? (ee-case-body c))) cases) #t) 1 (last-live fs)) fs)))))
 (define (arm-test c) (match c ((Case test _) test)))
-(define (names-here? s) (-> (Stmt) truth) (match (stmt-at s) ((VarDecl _ _ _) #t) ((FuncDecl _ _ _ _ _ _ _) #t) ((ClassDecl _) #t) ((TsDecl _ _ _ _) #t) (else #f)))
+(define (names-here? s) (-> (Stmt) truth) (match (stmt-at s) ((VarDecl _ _ _) #t) ((FuncDecl _ _ _ _ _ _ _ _) #t) ((ClassDecl _) #t) ((TsDecl _ _ _ _) #t) (else #f)))
 (define (last-live fs) (-> ((seq Outcome)) int) (if (pair? fs) (if (pair? (%cdr fs)) (last-live (%cdr fs)) (flow-live (%car fs))) 1))
 (define (is-test of test) (-> (Expr Expr) Expr) (Binary (Word (quote ===)) of test 0))
 (define (unmatched env of cases) (-> (SEnv Expr (seq Case)) SEnv)

@@ -189,7 +189,7 @@
             (call-cands fx (%cdr ls) as n c nodes many rest ts))))
 
 (define (stays-call? fx l) (if (extern-top? fx l) (let ((b (body-of fx l))) (if (%eq? (%car b) (quote T)) (any? (fn (b) (call-mark? (cadr b))) (cadr b)) #f)) #f))
-(define (call-mark? e) (if (%eq? (%car e) (quote K)) (%eq? (cadr e) (quote apart)) #f))
+(define (call-mark? e) (if (%eq? (%car e) (quote K)) (case (cadr e) ((apart rare) #t) (else #f)) #f))
 (define (extern-call? fx f as) (if (%eq (%load (%load fx NUMS) EXTERN) 0) 0 (if (if (pair? (cadr f)) (all? (fn (l) (stays-call? fx l)) (cadr f)) #f) 1 (extern-known? fx f as))))
 (define (extern-known? fx f as) (if (all? (fn (l) (if (%eq (by-name? fx l) 1) #t (if (any? dyn? as) (if (%eq (all-dyn-av? fx as) 1) #f (endless? fx l)) #f))) (cadr f)) (if (any? (fn (l) (gives-fn? fx l)) (cadr f)) 0 (if (%null? as) (not (all? (fn (l) (fixed-fn? fx l)) (cadr f))) (handed? fx (cadr f) as))) 0))
 (define (hand fx a) (if (%eq (all-static? fx a) 1) 0 (force fx a)))
@@ -461,7 +461,7 @@
         ((O) (leaf-kids fx (cadddr t) (if (%eq? (cadr t) (quote %cons)) 1 acc)))
         (else (leaf-kids fx (kids t) acc)))))
 (define (maker-ref? fx f) (if (%eq? (%car f) (quote V)) (let ((e (%load (%load fx INITN) (cadr f)))) (if (%eq? (%kind e) (quote list)) (if (%eq? (%car e) (quote L)) (maker? fx (cadr e)) 0) 0)) 0))
-(define (leaf-kids fx ts acc) (if (%null? ts) acc (leaf-kids fx (%cdr ts) (leaf-scan fx (%car ts) acc))))
+(define (leaf-kids fx ts acc) (fold (fn (t got) (leaf-scan fx t got)) acc ts))
 (define (body-for fx l g as)
   (if (equal? g (home-sig fx l as)) l
       (let ((hit (assoc-sig g (%load (%load fx COPIES) l))))
