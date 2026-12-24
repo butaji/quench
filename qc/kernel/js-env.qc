@@ -62,9 +62,9 @@
   (if (%null? slots) 0
       (begin (if (%eq? (%car slots) NO-SLOT) 0 (begin (env-put e (%car slots) a) 0))
              (let ((left (%cdr slots))) (if (%null? left) 0 (put-direct e left b c (first more) (rest-of more)))))))
-(define (clear-refs env rs) (-> (Env (seq VarRef)) int)
+(define (forget-slots env rs) (-> (Env (seq VarRef)) int)
   (if (%null? rs) 0
-      (match (%car rs) ((VarAt h i _) (begin (env-put (env-up env h) i (quote ())) (clear-refs env (%cdr rs)))))))
+      (match (%car rs) ((VarAt h i _) (begin (env-put (env-up env h) i (quote ())) (forget-slots env (%cdr rs)))))))
 
 (define (late-get e i) (-> (Env int) JSValue) (let ((v (env-get e i))) (if (%eq? v TDZ) (throw-ref (quote tdz)) v)))
 (define (late-put e i v) (-> (Env int JSValue) JSValue) (begin (late-get e i) (env-put e i v)))

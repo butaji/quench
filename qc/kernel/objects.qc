@@ -128,3 +128,5 @@
   (if (%lt i (%len ks))
       (let ((v (%load vs i))) (begin (if (%null? v) 0 (dict-place d (%load ks i) v)) (dict-refill d ks vs (%add i 1))))
       0))
+(define (left-clean r env xs) (begin (forget-slots env xs) r))
+(define (cleared-after run xs) (if (%null? xs) run (fn (env) (left-clean (run env) env xs))))

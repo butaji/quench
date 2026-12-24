@@ -222,5 +222,5 @@
 (define (exit-clears nodes names sc2 inner) (-> ((seq Tree) (seq sym) Scope (seq WordSet)) (seq VarRef))
   (if (if (%null? inner) #t (%null? names)) (quote ())
       (let ((t (%car inner))) (if (nm-has? t (quote %eval)) (quote ()) (if (makes-fn? nodes) (clear-idxs names sc2 t (quote ())) (quote ()))))))
-(define (exit-run run cl) (cleared-after run cl clear-refs))
-(define (block-run room run cl) (let ((go (exit-run run cl))) (fn (env) (go (env-in room env)))))
+(define (block-run room run cl)
+  (if (%null? cl) (fn (env) (run (env-in room env))) (fn (env) (let ((e2 (env-in room env))) (left-clean (run e2) e2 cl)))))

@@ -64,7 +64,6 @@
         ((%eq? run END) rest)
         (else (fn (env) (let ((r (run env))) (if (%eq? r NORMAL) (rest env) r))))))
 (define (cs-on run rest) (cond ((%eq? rest END) run) ((%eq? run END) rest) (else (fn (env) (begin (run env) (rest env))))))
-(define (cleared-after run xs clear) (if (%null? xs) run (fn (env) (let ((r (run env))) (begin (clear env xs) r)))))
 (define (loop-sig r labels)
   (if (%eq? r NORMAL) GO (loop-abrupt r labels)))
 (define (loop-abrupt r labels)
