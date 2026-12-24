@@ -114,7 +114,7 @@
 (define (ag-next j) (-> (Judge) int) ((%load j J-NEXT)))
 (define (ag-thing j) (-> (Judge) Val) (Thing (ag-name j)))
 (define (ag-pure? h) (-> (sym) truth)
-  (case h ((%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %ffloor %i2f %f2i %eq? %kind %null? %symcat %symbytes %symbyte %hash) #t) (else #f)))
+  (case h ((%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %fadd %fsub %fmul %fdiv %flt %fle %feq %ffloor %i2f %f2i %eq? %kind %null? %symcat %symbytes %symbyte %hash) #t) (else #f)))
 (define (ag-equal? a b) (-> (any any) truth) (if (%eq? a b) #t (if (equal? a b) #t #f)))
 (define (ag-true? v) (-> (any) truth) (if (%eq? v 0) #f (not (%eq? v (quote #f)))))
 (define (ag-heap? v) (-> (any) truth) (case (%kind v) ((list nil) #t) (else #f)))
