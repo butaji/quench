@@ -35,7 +35,7 @@
   (use! st (given! st (given-as st x) #t) p (quote given) 0 (Name x)))
 (define (judge-params! st f e t) (-> (State sym Expr Type) int)
   (each (fn (q) (match (%cdr q)
-          ((Var _ _ _ _ _) (if (written-by? st f (%car q)) 0 (judge-input! st (%car q) (%cdr q))))
+          ((Var _ _ _ _ _) (if (or (written-by? st f (%car q)) (mem? (%car q) (local-params st f))) 0 (judge-input! st (%car q) (%cdr q))))
           (else 0)))
         (zip (params-of e) (arrow-takes t))))
 (define (entry-parts! st t more) (-> (State Type (seq Type)) (seq Type))
