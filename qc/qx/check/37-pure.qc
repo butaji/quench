@@ -64,7 +64,7 @@
   (let* ((rs (RUNTIMES))
          (first (run-jobs (app (list (mix-image) (list (qx) (quote show) (quote maker) (quote x.lua)) (facts-job (quote qc/kernel/spec.qc))) (map (fn (r) (match r ((Runtime _ job _ _ _) job))) rs))))
          (img (image-of (text-nth first 0))) (maker (image-of (text-nth first 1))) (spec-ann (facts-text (text-nth first 2)))
-         (anns (map (fn (p) (match (%car p) ((Runtime _ _ _ _ linked) (if linked (facts-text (%cdr p)) (%cdr p))))) (zip rs (run-jobs (map (fn (r) (match r ((Runtime _ _ _ facts _) (facts img)))) rs)))))
+         (anns (map (fn (p) (match (%car p) ((Runtime _ _ _ _ linked) (if linked (language-facts (%cdr p)) (%cdr p))))) (zip rs (run-jobs (map (fn (r) (match r ((Runtime _ _ _ facts _) (facts img)))) rs)))))
          (rows (map (fn (p) (match (%car p) ((Runtime _ _ rows _ _) (rows (%cdr p))))) (zip rs (drop first 3))))
          (jobs (map (fn (p) (steps-job img maker spec-ann (%car p) (%car (%cdr p)) (%cdr (%cdr p)))) (zip rs (zip rows anns))))
          (ran (run-jobs (%cons (spec-job maker "pure-p3" "spec" spec-ann (early-ann spec-ann)) (app (key-jobs) (concat jobs)))))
