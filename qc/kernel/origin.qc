@@ -118,7 +118,6 @@
 (define (shown-half w) (-> (Worth) Half) (Half (%and (worth-bits w) SHOWN) (keep (fn (n) (%eq (%and n 1) 0)) (worth-names w))))
 (define (whole-half w) (-> (Worth) Half) (Half (whole-bits (worth-bits w)) (map (fn (n) (%sub n (%and n 1))) (worth-names w))))
 (define (whole-bits b) (-> (int) int) (%and (%or b (%shr b 1)) SHOWN))
-(define (yes-no yes no) (-> (truth truth) int) (%or (if yes 1 0) (if no 2 0)))
 (define (class-kinds b) (-> (int) int)
   (%or (if (%lt 0 (%and b (%or (%or INT SOME-INT) (%or ZERO FIXED-INT)))) KD-INT 0)
   (%or (if (%lt 0 (%and b (%or (%or SYM (%or TEXT SOME-SYM)) (%or FALSE FIXED-SYM)))) KD-SYM 0)

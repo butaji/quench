@@ -261,7 +261,6 @@
 (define (late x kinds) (%cons (quote R) (%cons x kinds)))
 (define (lifted-late st v lt) (if (%eq? (%car v) (quote R)) v (late (lift st v lt) (kinds-of v))))
 (define (late-kinds v) (%cdr (%cdr v)))
-(define (answered? h vs) (if (all? whole? vs) (let ((row (op-row h))) (if (%eq? (kid row 4) (quote total)) (%eq? (kid row 5) (quote none)) #f)) #f))
 (define (sop-sel st h a) (if (%eq? (%car a) (quote P)) (if (%eq? h (quote %car)) (cadr a) (caddr a)) (sop-sel-known st h a)))
 (define (sop-sel-known st h a)
   (if (known-raw? a) (sel-known st (%eq? h (quote %car)) h a) (fault st h (list 0))))

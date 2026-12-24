@@ -27,6 +27,7 @@
 (define (twins? same? as bs) (cond ((%null? as) (%null? bs)) ((%null? bs) #f) ((same? (%car as) (%car bs)) (twins? same? (%cdr as) (%cdr bs))) (else #f)))
 (define (any? p xs) (if (%null? xs) #f (if (p (%car xs)) #t (any? p (%cdr xs)))))
 (define (all? p xs) (if (%null? xs) #t (if (p (%car xs)) (all? p (%cdr xs)) #f)))
+(define (digits-on n after) (-> (int (seq int)) (seq int)) (if (%lt n 10) (%cons (%add 48 n) after) (digits-on (%div n 10) (%cons (%add 48 (%rem n 10)) after))))
 (define (mem? x xs) (if (%null? xs) #f (if (%eq? x (%car xs)) #t (mem? x (%cdr xs)))))
 (define (assoc-name x al) (if (%null? al) 0 (if (%eq? (%car (%car al)) x) (%car al) (assoc-name x (%cdr al)))))
 (define (each-int f i n) (if (%lt i n) (begin (f i) (each-int f (%add i 1) n)) 0))
