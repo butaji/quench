@@ -4,7 +4,7 @@
            (%put64 act 0 1) (%syscall SYS-SIGACTION 13 (os-text act) 0 8 0)
            (match (given (given-args))
              ((Given args file ext)
-               (let* ((fd (os-file "/proc/self/exe" TO-READ)) (span (entry-in fd (index-of fd (size-of fd)) ext 0)))
+               (let* ((fd (os-file "/proc/self/exe" TO-READ)) (span (if (%eq? ext "img") (quote ()) (entry-in fd (index-of fd (size-of fd)) ext 0))))
                  (if (%null? span)
                      (cond ((%null? file) (quit "usage: quench [--no-jit] FILE [ARGS...]"))
                            ((%eq? ext "img") (let ((own (os-file file TO-READ))) (if (%lt own 0) (quit (%symcat file (%symcat ": " (os-error own)))) (mapped (Span own 0 (size-of own) 0) (tail args) said))))

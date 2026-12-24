@@ -41,7 +41,7 @@ Done when: build, check and analysis are instant, and QX names the cause of any 
 - Generated compilers are the cheapest and most efficient possible, proven.
 - Pure mix, for parallel compilation.
 - Rust lives only in QX, metacircular API included, and shrinks to the seed. Rust interop limits us: move as much as possible to QC without losing efficiency.
-- Remove all glue and mismatches between QC, Rust, Cranelift and LLVM (execution models, APIs).
+- Remove all glue and mismatches between QC, QS and the machine (execution models, APIs).
 - Analyze QC's implementation and usage, then optimize, reduce, simplify and unify both.
 - Enforce Law 2 by design.
 
