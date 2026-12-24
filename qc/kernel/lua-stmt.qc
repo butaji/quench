@@ -375,7 +375,7 @@
         ((%le l i) (%add i (%mul st (ucount (%sub i l) (%add (%sub 0 (%add st 1)) 1)))))
         (else (quote skip))))
 (define (cx-step x sc) (if (%null? x) (cx-const 1) (cx x sc)))
-(define (for-start i0 lim st b go env here)
+(define (for-start i0 lim st b go env here) (-> (Value Value Value Round (or nil Steps) Frame Site) Done)
   (if (ints? i0 st) (int-for i0 lim st b go env here) (float-for i0 lim st b env here)))
 (define (for-number v what here) (-> (Value sym Site) (or int float)) (if (num? v) v (for-coerced v what here)))
 (define (for-coerced v what here) (-> (Value sym Site) (or int float))

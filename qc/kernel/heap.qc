@@ -47,12 +47,13 @@
 (gc-free-words (fn (l le) (if (%lt l le) (if (gc-blank? (%peek l)) (gc-free-words (%add l 8) le) (gc-used-next l)) le)))
 (gc-used-next (fn (l) (if (%lt 0 (%peek8 l)) l (gc-used-next (%add l 1)))))
 (gc-free-end (fn (l le) (if (%eq (%and l 7) 0) (gc-free-words l le) (if (%lt 0 (%peek8 l)) l (gc-free-end (%add l 1) le)))))
-(gc-find ;; takes no more of a hole than the room that is left: a taken hole counts as spent
+(gc-find ;; takes, and looks at, no more of a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
    (let ((l (gc-hole from (gc-lines-full (gc-st S-EPOCH)))))
      (if (%lt l le)
-         (let ((e (gc-free-end (%add l 1) le)) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
-           (if (%le n room) (gc-take a (%add a (gc-smaller room (gc-larger (gc-up n LINE-BYTES) (gc-larger GROW-BYTES (gc-up (%sub (gc-st S-BUDGET) (gc-st S-SPENT)) LINE-BYTES))))))
+         (let ((want (gc-larger (gc-up n LINE-BYTES) (gc-larger GROW-BYTES (gc-up (%sub (gc-st S-BUDGET) (gc-st S-SPENT)) LINE-BYTES)))) (a (%add lo (%shl (%sub l ls) LINE-SHIFT)))
+                (e (gc-free-end (%add l 1) (gc-smaller le (%add l (%shr want LINE-SHIFT))))) (end (%add a (%shl (%sub e l) LINE-SHIFT))))
+           (if (%le (%add a n) end) (gc-take a end)
                (if (%eq e le) (gc-grow n a)
                    (let ((s (gc-set S-SCAN a)) (b (%add ls (%shr (%sub (gc-st S-BIG) lo) LINE-SHIFT)))) (gc-find-big n (if (%lt b e) e b) lo ls le)))))
          (gc-grow n (gc-st S-FRONTIER))))))

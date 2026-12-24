@@ -75,9 +75,7 @@ extern "C" fn kq_box_last(i: i64) -> u64 {
     w.0
 }
 
-fn datum(a: u64) -> W {
-    W(unsafe { *(a as *const u64) })
-}
+fn datum(a: u64) -> W { W(unsafe { *(a as *const u64) }) }
 
 /// Compiled code comes here only when BYTES do not fit, so the refill is first.
 extern "C" fn kq_alloc(bytes: u64) -> u64 {
@@ -85,14 +83,18 @@ extern "C" fn kq_alloc(bytes: u64) -> u64 {
     retry(|m| m.alloc(super::mem::K_BLOCK, bytes as usize / 8 - 1)).payload()
 }
 
+#[inline(always)]
 fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
-    loop {
-        match f(mem()) {
-            Ok(w) => return w,
-            Err(Fault::Error(e)) => die(&e),
-            Err(Fault::Refill(bytes)) => refill(bytes),
-        }
-    }
+    loop { match f(mem()) { Ok(w) => return w, Err(e) => if let Some(w) = roomed(e) { return w } } }
+}
+
+/// Makes the room that an op found missing, and places there the text it had finished.
+#[cold]
+#[inline(never)]
+fn roomed(e: Fault) -> Option<W> {
+    let (made, bytes) = match e { Fault::Error(e) => die(&e), Fault::Refill(n) => (mem().made.take(), n) };
+    refill(bytes);
+    (!made.is_empty()).then(|| retry(|m| m.alloc_str(&made)))
 }
 
 fn refill(bytes: u64) {
