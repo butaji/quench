@@ -462,6 +462,14 @@
  (fn (set p ms lo fr lines e)
    (if (%eq set 0) 0
        (let ((x (if (%eq (%and set 1) 0) 0 (gc-words p p ms lo fr lines e)))) (gc-old-some (%shr set 1) (%add p 8) ms lo fr lines e)))))
+;; Every caller keeps the site of its call in its own part of the root stack while the call runs: read from the top down, they are the open calls.
+(heap-levels (fn (n) (heap-level-at (%sub (%roots) 8) (gc-st S-REGS-LO) n (quote ()))))
+(heap-level-at
+ (fn (p lo n got)
+   (if (if (%lt p lo) 1 (%eq n 0)) got
+       (if (if (%eq (%peek8 (%add p 6)) (%and TAG-LEVEL 255)) (%eq (%peek8 (%add p 7)) (%shr TAG-LEVEL 8)) 0)
+           (heap-level-at (%sub p 8) lo (%sub n 1) (%cons (%block-at 0 (%word p)) got))
+           (heap-level-at (%sub p 8) lo n got)))))
 (heap-pace! (fn (k) (gc-set S-PACE k)))
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes)) (look (gc-set S-LOOK 0))) (gc-set S-BUDGET bytes))))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
