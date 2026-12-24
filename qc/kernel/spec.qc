@@ -217,7 +217,7 @@
 (define (plain-atom v) (case (%kind v) ((int sym float) v) (else (if (%null? v) v (fail (quote no-program-text))))))
 (define (static-named st v) (static-as v (const-name st v)))
 (define UNNAMED 0) (define SMALL 1)
-(define (known-name st v) (if (%eq? (caddr v) SMALL) SMALL (name-as st (cadr v) (caddr v))))
+(define (known-name st v) (let ((from (caddr v))) (if (%eq? from SMALL) SMALL (name-as st (cadr v) from))))
 (define (name-as st v n)
   (cond ((sym? n) n) ((if (pair? n) (pair? v) #f) (pair-name st v (name-as st (%car v) (%car n)) (name-as st (%cdr v) (%cdr n)))) (else (const-name st v))))
 (define (part-name st n first?)

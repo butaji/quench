@@ -211,7 +211,7 @@
 (define (sd-own? w t) (if (%load w SD-FAST) (any? (fn (r) (%eq? (%cdr r) t)) (sd-reads (%load w SD-WANT))) #f))
 (define (sd-guarded guards in back)
   (if (pair? guards) `(if ,(made-op (quote %eq?) (list (%car (%car guards)) (%cdr (%car guards)))) ,back ,(sd-guarded (%cdr guards) in back)) in))
-(define (sd-pair-of c) (if (if (pair? c) (%eq? (%car c) (quote %eq?)) #f) (%cons (arg-at (%cdr c) 0) (arg-at (%cdr c) 1)) 0))
+(define (sd-pair-of c) (if (if (pair? c) (%eq? (%car c) (quote %eq?)) #f) (%cons (cadr c) (caddr c)) 0))
 (define (sd-pair? p steady) (if (pair? (names-get steady (name-or-none (%car p)))) (if (pair? (names-get steady (name-or-none (%cdr p)))) (not (%eq? (%car p) (%cdr p))) #f) #f))
 (define (sd-noted p steady acc) (if (sd-pair? p steady) (let ((a (%car p)) (b (%cdr p))) (if (any? (fn (q) (if (%eq? (%car q) a) (%eq? (%cdr q) b) #f)) acc) acc (%cons p acc))) acc))
 (define (sd-apart steady t acc)
