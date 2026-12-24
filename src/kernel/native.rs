@@ -385,10 +385,11 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     Ok(Done(w, m, code))
 }
 
-/// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
+/// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or the image that follows the running one, if there is one: "*" asks for a program there, no path for the runtime's compiler.
 pub fn link(path: &str) -> Result<W, String> {
-    let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
-    let code = std::mem::ManuallyDrop::new(map_in(&span, &head(&span)?, None, if path.is_empty() { 2 } else { 1 })?);
+    let (span, step) = match path { "" => (REST.take(), 2), "*" => (REST.take(), 1), _ => (Some(Span::whole(path)?), 1) };
+    let Some(span) = span else { return Ok(W::NIL) };
+    let code = std::mem::ManuallyDrop::new(map_in(&span, &head(&span)?, None, step)?);
     Ok(enter(code.entry(0)))
 }
 
@@ -397,8 +398,8 @@ fn enter(main: usize) -> W { W(unsafe { std::mem::transmute::<usize, extern "C" 
 
 // A program's stack and its roots together stay under 75 MB, however deep it calls.
 // The least frame that holds roots takes 16 bytes of stack and 24 of roots.
-const SEG_STACK: usize = 40 << 20;
-const SEG_REGS: usize = 24 << 20;
+const SEG_STACK: usize = 50 << 20;
+const SEG_REGS: usize = 14 << 20;
 const SEG_PAGE: usize = 64 << 10;
 const SEG_ROOM: usize = 64 << 10;
 const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;

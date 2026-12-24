@@ -58,7 +58,7 @@
 (define (imm? v x) (-> (Ins Ins) truth) (not (%eq (imm-of v x) NO-IMM)))
 (define (high-test v) (-> (Ins) int)
   (if (if (op-is? v (quote icmp)) (if (konst? (i-b v)) (%eq (%shr (i-cc v) 1) 1) #f) #f)
-      (let ((k (i-imm (i-b v)))) (if (if (power-2? k) (if (ult? 2147483647 k) (not (%eq k (RAISE))) #f) #f) (zeros-below k 0) -1)) -1))
+      (let ((k (i-imm (i-b v)))) (if (if (power-2? k) (if (below? 2147483647 k) (not (%eq k (RAISE))) #f) #f) (zeros-below k 0) -1)) -1))
 (define (by-const? v) (-> (Ins) truth)
   (if (konst? (i-b v)) (case (i-op v) ((sdiv srem) (let ((k (i-imm (i-b v)))) (if (within? k -1 1) #f (not (%eq k (%shl 1 63)))))) (else #f)) #f))
 (define (reads-of g v) (-> (Gx Ins) (seq Ins)) (reads-onto g v (quote ())))
