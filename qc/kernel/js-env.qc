@@ -30,6 +30,7 @@
   ((InModule = module) (path sym))
   ((InText = text) (path sym))
   ((OfRealm = realm) (mark sym))
+  ((Learned = learned) (scopes (seq Scope)))
   ((Heated = heated) (heat (or Heat nil)) (types Types)))
 (data (Scope bare) (ScopeOf (v (seq ScopeItem))))
 

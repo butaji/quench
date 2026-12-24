@@ -10,7 +10,7 @@ for (const [, id] of deps) if (!('internal/' + id in text)) file('internal/' + i
 const K = (await import('./facts.mjs')).default((f) => H.read(f[0] === '/' ? f : NODE + f), 'x86_64', H.list(HERE).filter((f) => f.endsWith('.mjs')).map((f) => H.read(HERE + f)).join('\n'));
 const SYS = {}, N = { K, H, ids: Object.keys(text), nop, privateSymbols: 0, primordials: {} };
 /** The system call NAME: its result, or -errno. Strings go as C strings, typed arrays as pointers, arrays of strings as NULL-ended vectors. */
-N.sys = (name, ...a) => H.call(SYS[name] ??= K.constant('__NR_' + name), ...a);
+N.sys = (name, a, b, c, d, e, f) => { const n = SYS[name] ??= K.constant('__NR_' + name); return d === undefined && e === undefined ? H.call(n, a, b, c) : H.call(n, a, b, c, d, e, f); };
 /** The address of the C function NAME of a loaded library, 0 for none; a call of it; and the address of a view's first byte. */
 const found = {}; N.at = (name) => found[name] ??= H.call(-1, name); N.c = (name, ...a) => H.call(N.at(name), ...a); N.addr = (view) => N.c('memcpy', view, view, 0);
 /** L.NAME(...args) calls the C function NAME of the system's libraries FILES, which the dynamic loader opens at the first use, before READY. Arguments go as in N.sys; a list is an array of words. A 32-bit result is an int. */
@@ -84,7 +84,7 @@ const loop = N.loop = { due: 0, jobs: Infinity, timerRef: false, later: [], fds:
 const bound = (f, req, home = { frame: N.boot.frame }) => { const g = N.hooked?.(f, req) ?? f; return (...a) => { const was = N.boot.frame; N.boot.frame = home.frame; try { return g(...a); } finally { N.boot.frame = was; } }; }, homes = new WeakMap();
 N.later = (f, req) => { loop.later.push(bound(f, req)); };
 N.watch = (fd, events, f, handle) => { if (!events) { loop.fds.delete(fd); return; } if (handle && !homes.has(handle)) homes.set(handle, { frame: N.boot.frame }); loop.fds.set(fd, { fd, events, f: bound(f, undefined, homes.get(handle)), handle }); };
-N.now = () => { const t = new BigInt64Array(2); N.sys('clock_gettime', C.CLOCK_MONOTONIC, t); return Number(t[0]) * 1e3 + Number(t[1]) / 1e6; };
+const spec = new Uint32Array(4); N.now = () => { N.sys('clock_gettime', C.CLOCK_MONOTONIC, spec); return (spec[0] + spec[1] * 2 ** 32) * 1e3 + spec[2] / 1e6; };
 N.t0 = 0; let at = 0; N.tick = () => at = Math.floor(N.now() - N.t0);
 /** Runs F as libuv's callbacks run: errors go to process 'uncaughtException', then ticks and microtasks are drained. */
 N.enter = (f, ...a) => { let r; try { r = f(...a); } catch (e) { N.fatal(e, false); } N.drain(); return r; };
@@ -160,7 +160,7 @@ const start = (id) => compile('internal/' + id)(process, N.require, N.binding, P
 N.env = {}; N.argv = ['node']; N.execArgv = []; N.options = { ...Object.fromEntries(Object.entries(K.options).map(([k, o]) => [k, o.value])), '--experimental-async-context-frame': true }; N.binding('process_methods').patchProcessObject(process);
 compile('internal/bootstrap/realm')(process, N.binding, N.binding, P);
 for (const f of ['node', 'web/exposed-wildcard', 'web/exposed-window-or-worker', 'switches/is_main_thread', 'switches/does_own_process_state']) start('bootstrap/' + f);
-for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
+for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'readline', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
 if (!dev) for (const id of N.ids) { compile(id); delete text[id]; }
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
