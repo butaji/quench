@@ -221,6 +221,7 @@
            r)))
 (define (raw? cx w) (if (sym? w) (tab-get (counts-in cx RAWS) w) 0))
 (define (raw-int cx i) (begin (count! cx RAWS i 1) i))
+(define (raw-small cx i) (begin (word-has! cx i SMALL-INT) (raw-int cx i)))
 (define (bx cx w) (-> (PCx (or sym int)) (or sym int)) (if (raw? cx w) (int-word cx w) w))
 (define (float-of cx w0)
   (let* ((w (bx cx w0)) (e (tab-get (words-in cx FLOATS) w)))
