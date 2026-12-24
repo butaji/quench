@@ -86,7 +86,7 @@
          (mine (keep (fn (b) (making? o b)) bs)) (uses (keep (fn (b) (if (making? o b) #f (%lt 0 (%add (occ (%car o) (cadr b)) (occ (cadr o) (cadr b)))))) bs)))
     (if (if (one? uses) (if (%lt 1 (len in)) #f (last-made? mine (%car uses) bs)) #f)
         (let ((e (cadr (%car uses))))
-          (if (if (if-term? e) (if (idle-use? o (cadr e)) (not (%eq? (idle-use? o (caddr e)) (idle-use? o (cadddr e)))) #f) #f)
+          (if (if (if-term? e) (if (%eq (%add (occ (%car o) (cadr e)) (occ (cadr o) (cadr e))) 0) (not (%eq? (idle-use? o (caddr e)) (idle-use? o (cadddr e)))) #f) #f)
               (let ((late (fn (b) (if (%eq? (%car b) (%car (%car uses))) (list2 (%car b) `(if ,(cadr e) ,(made-in st o mine (caddr e)) ,(made-in st o mine (cadddr e)))) (list2 (%car b) (if (making? o b) (unmade o (cadr b)) (cadr b))))))) (%cons (late (%car bs)) (map late (%cdr bs))))
               bs))
         bs)))
