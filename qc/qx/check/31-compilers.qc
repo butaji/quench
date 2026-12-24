@@ -21,6 +21,7 @@
 (define (facts-job file) (list (qx) (quote show) (quote analysis) file))
 (define (facts-text o)
   (let ((t (%sys-read (text (line (bytes o)))))) (if (%null? t) (begin (say (list (quote "no facts: ") o)) (%exit 1)) (%sys-text t))))
+(define (language-facts o) (%sys-show (kid (read-data (facts-text o)) 0)))
 (define (laws-subject)
   (let ((t (run-jobs (list (mix-image)
                            (job (quote qc) (quote qc) (offline-file (quote comp-spec) (FILES (quote specializer)) (%sys-show (quote (spec-lined ann svals)))) (quote ()))
@@ -39,7 +40,7 @@
                               (on-image img (quote off-p1) (%cons (quote lined) (prog-parts)))
                               (on-image img (quote off-ann) (list (quote bta) (EVAL-ON-PROG) (quote (prog))))
                               (on-image img (quote off-p1r) (%cons (quote reversed) (prog-parts)))))))
-       (Small (made (quote comp-cogen-text) (text-nth t 0)) (facts-text (text-nth t 1)) (text-nth t 2) (text-nth t 3) (text-nth t 4) (text-nth t 5) (text-nth t 6))))))
+       (Small (made (quote comp-cogen-text) (text-nth t 0)) (language-facts (text-nth t 1)) (text-nth t 2) (text-nth t 3) (text-nth t 4) (text-nth t 5) (text-nth t 6))))))
 (define (laws-half s m)
   (match s
     ((Subject _ maker _ _ lua-in spec-ann)
@@ -54,7 +55,7 @@
                                  (run-term (quote off-power-3) (list (quote let) (quote ((x 3))) (one-in power)))
                                  (run-term (quote off-p1-5) (list (quote let) (quote ((x 5))) (kid (read-data p1) 0)))
                                  (run-term (quote off-p1-10) (list (quote let) (quote ((x 10))) (kid (read-data p1) 0)))))))
-          (Half (image-of (text-nth t 0)) (facts-text (text-nth t 1)) (made (quote off-p2) (text-nth t 2)) (made (quote off-p2r) (text-nth t 3)) (made (quote comp-p2-lua) (text-nth t 4)) (made (quote comp-p1-lua) (text-nth t 5)) (drop t 6))))))))
+          (Half (image-of (text-nth t 0)) (language-facts (text-nth t 1)) (made (quote off-p2) (text-nth t 2)) (made (quote off-p2r) (text-nth t 3)) (made (quote comp-p2-lua) (text-nth t 4)) (made (quote comp-p1-lua) (text-nth t 5)) (drop t 6))))))))
 (define (laws-made s m h)
   (match s
     ((Subject _ maker _ js-in lua-in spec-ann)
