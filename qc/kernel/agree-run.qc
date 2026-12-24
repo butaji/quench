@@ -21,7 +21,7 @@
 (data Slot
   (Absent) (Unset)
   (Bound (value Val))
-  (Late (id int) (params (seq sym)) (body any))
+  (Late (id int) (params (seq sym)) (body any)) (Odds (share float))
   (Mate (id int)) (Paired (at Tree))
   (Frozen (reads (seq Read)))
   (Proved (all (seq Proof)))

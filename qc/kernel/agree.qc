@@ -554,8 +554,8 @@
 (define (mix-extern-watched term division) (spec-watched (bta-extern term (heads division)) division))
 (define (spec-watched ann division)
   (let* ((issues (make-block (quote ())))
-         (check (fn (st before after)
-           (let ((r (let ((why (agreed st before after))) (if (if (%null? why) (adds-work? before after) #f) (list1 (quote adds-work)) why))))
+         (check (fn (st before after how)
+           (let ((r (let ((why (if (%eq? how (quote work)) (quote ()) (agreed st before after)))) (if (if (%null? why) (if (%eq? how (quote meaning)) #f (adds-work? before after)) #f) (list1 (quote adds-work)) why))))
              (begin
                (if (%null? r) 0
                    (begin (%store issues 0 (%cons (%car r) (%load issues 0)))

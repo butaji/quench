@@ -21,5 +21,5 @@
     ((agree-local) (map (fn (p) (if (ag-local-pair? (kid p 1) (kid p 2)) 1 0)) (all-kids a)))
     ((agree-carry) (map (fn (p) (if (ag-carried? (kid p 1) (kid p 2)) 1 0)) (all-kids a)))
     ((adds-work) (map (fn (p) (if (adds-work? (kid p 1) (kid p 2)) 1 0)) (all-kids a)))
-    ((agree) (map (fn (p) (agreed (writes-said (spec-context agreed (quote ())) (kid p 3)) (kid p 1) (kid p 2))) (all-kids a)))
+    ((agree) (map (fn (p) (agreed (writes-said (spec-context unwatched (quote ())) (kid p 3)) (kid p 1) (kid p 2))) (all-kids a)))
     (else (%cons (quote mix-error) (quote "no such call of mix")))))
