@@ -342,10 +342,26 @@
           (refused-syntax "reachable-escape" bad))))
 (define (projection-tools)
   (list (mix-image) (list (qx) (quote show) (quote maker) (quote x.lua))))
+(define (nested-branch-laws maker) (-> (sym) (seq Law))
+  (maker-examples maker "clean"
+    (quote ((nested-values "(let () (if (if (%lt q 0) r 0) x (if (%lt q 0) y 3)))"
+                     (if (%lt q 0) (if r x y) 3))
+            (nested-quoted "(let () (if (if (%lt q 0) r 0) (quote yes) (if (%lt q 0) (quote no) 3)))"
+                     (if (%lt q 0) (if r (quote yes) (quote no)) 3))
+            (nested-reuse "(let () (if (if (%lt q 0) r 0) (%add x x) (if (%lt q 0) (%add x y) 3)))"
+                     (if (%lt q 0) (if r (%add x x) (%add x y)) 3))
+            (nested-effect "(let () (if (if (%lt q 0) (r x) 0) y (if (%lt q 0) y 3)))"
+                     (if (%lt q 0) (if (r x) y y) 3))
+            (nested-pure "(let () (if (if (%lt q 0) r 0) y (if (%lt q 0) y 3)))"
+                     (if (%lt q 0) y 3))
+            (nested-order "(let () (if (if (%lt q 0) r 0) (%sub y x) (if (%lt q 0) (%sub x y) 3)))"
+                     (if (%lt q 0) (if r (%sub y x) (%sub x y)) 3))
+            (nested-callee "(let () (if (if (%lt q 0) r 0) (x 4) (if (%lt q 0) (y 4) 3)))"
+                     (if (%lt q 0) (if r (x 4) (y 4)) 3)))) "()"))
 (define (projection-contracts img maker) (-> (sym sym) (seq Law))
   (concat (list (map release-law (linked-names)) (chain-laws) (key-contracts) (kind-laws maker) (pin-laws maker) (entry-laws maker)
                 (maker-examples maker "unknown" (quote ((unknown-request "(let () 42)" (mix-error unknown-maker-request)))) "()")
-                (input-laws img maker) (pair-origin-laws maker) (branch-laws maker) (early-branch-laws maker))))
+                (input-laws img maker) (pair-origin-laws maker) (branch-laws maker) (nested-branch-laws maker) (early-branch-laws maker))))
 (define (projection-laws) (-> () (seq Law))
   (let ((tools (projection-jobs (projection-tools))))
     (projection-contracts (image-of (text-nth tools 0)) (image-of (text-nth tools 1)))))
