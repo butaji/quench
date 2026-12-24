@@ -1,6 +1,6 @@
 (define (atom? v) (-> (JSValue) Truth) (if (nullish? v) #t (bool-val? v)))
 (define (loose-any a b) (-> (JSValue JSValue) Truth) (if (nullish? b) (if (nullish? a) #t (dda? a)) (js-eq a b)))
-(define (num-seq a b) (-> ((or int float) (or int float)) Truth)
+(define (num-seq a b) (-> (JSNumber JSNumber) Truth)
   (if (if (int? a) (int? b) #f) (%eq a b) (bool (%feq (tofloat a) (tofloat b)))))
 (define (js-seq a b) (if (if (int? a) (int? b) #f) (%eq a b) (seq-other a b)))
 (define (seq-other a b) (if (if (nullish? a) #t (if (num? b) #f (atom? b))) (%eq? a b) (js-seq-any a b)))

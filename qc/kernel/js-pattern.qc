@@ -118,7 +118,7 @@
 (define (tpl-make cooked raw)
   (let ((c (mkarray cooked)) (r (mkarray raw)))
     (begin (tpl-freeze r) (def-data c (quote raw) r 0) (tpl-freeze c) c)))
-(define (cx-tagged e sc)
+(define (cx-tagged e sc) (-> (Tree Scope) (-> (Env) JSValue))
   (let* ((cooked (map (fn (c) (if (%eq? (tag c) (quote Ident)) (quote ()) (name-of (kid c 1)))) (kid (kid e 1) 1)))
          (raw (map (fn (c) (name-of (kid c 1))) (kid (kid e 2) 1)))
          (cache (box (quote ()))))
