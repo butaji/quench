@@ -1,4 +1,5 @@
 ((mix agree slow printer types check jones)
+ (type entry-ids (or nil int (pair entry-ids entry-ids))) (takes add-entry-id entry-ids int) (gives add-entry-id entry-ids)
  (type names (seq rname)) (type formbinds (seq (pair sym rterm))) (type formnames (or (lits none) formbinds)) (type syms (seq sym)) (type rname (sealed name-kept (but quote let fn if reset shift (ops)))) (type origin (or leaf rnode (pair (lits key) (pair data nil)) (pair (lits param) (pair int (pair int nil))) (pair (lits rest) (pair int nil))))
  (takes name-ended sym sym) (gives name-ended sym) (takes named-other? rname rterm) (takes let-idle rname rterm) (gives let-idle rbind) (takes let-bind rname rterm)
  (gives let-bind rbind) (takes let-made (pair rbind rbinds) rterm) (gives let-made rlet) (gives bound-in rlet) (takes lambda-of bnames rterm) (gives lambda-of rlam)
