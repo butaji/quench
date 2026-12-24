@@ -518,7 +518,7 @@
   (let ((back (tab-new 1024))) (begin (each (fn (v) (if (sym? v) (tab-set back (tab-at lits (literal-key v)) (atom-name v)) 0)) vs) back)))
 (define (told-kinds back vars named) (-> (WordTab (block (rest WayCell)) (seq (pair data ToldName))) (seq data))
   (let ((of (fn (v) (told-kind-of back (cell-worth (%load vars v))))))
-    (map (fn (e) (match (%cdr e) ((ToldFn h) (list (%car e) (map of (home-params h)) (told-kind-of back (cell-worth (home-answer h))))) ((ToldVar v) (list (%car e) (quote ()) (of v))))) named)))
+    (map (fn (e) (match (%cdr e) ((ToldFn h) (let ((back? (not (no-worth? (cell-worth (home-answer h)))))) (list (%car e) (map of (home-params h)) (if (if back? #t (not (home-live h))) (told-kind-of back (cell-worth (home-answer h))) (quote never)) (if (home-live h) (if back? (quote back) (quote stops)) (quote dead))))) ((ToldVar v) (list (%car e) (quote ()) (of v))))) named)))
 (define (told-kind-of back w) (-> (WordTab Worth) (seq data))
   (match (whole-half w) ((Half b _)
     (if (%eq b 0) (quote ()) (if (%lt 0 (%and b (%xor SHOWN ANY-PAIR))) (quote ()) (%cons (head-words back (whole-half (worth-head w))) (told-kind-of back (worth-tail w))))))))

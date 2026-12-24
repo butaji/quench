@@ -12,9 +12,9 @@
 (define (made-facts op fs same) (-> (sym (seq FactSet) truth) FactSet)
   (if (any? no-value? fs) NEVER-FACTS
       (let ((a (fact-at-place fs 0)) (b (fact-at-place fs 1)))
-        (case (kid (op-row op) 3)
+        (case (gives-of (op-row op))
           ((bit) (asked-facts op a b same))
-          ((add sub mul div rem and or shl shr) (sums-made op (kid (op-row op) 3) (facts-only a KD-INT) (facts-only b KD-INT) same))
+          ((add sub mul div rem and or shl shr) (sums-made op (gives-of (op-row op)) (facts-only a KD-INT) (facts-only b KD-INT) same))
           ((float) (floats-made op a b)) ((left) (rule-left a b)) ((from-int) (rule-from-int a)) ((fits) (rule-fits op a))
           ((same) (if (%eq? op (quote %ffloor)) (floats-made op a b) a))
           (else (plain-made op a b))))))
@@ -23,7 +23,7 @@
     ((%len) (if (has-kind? a KD-BLOCK) (facts-ints (facts-room a) (min-int (facts-most a) WORD-TOP)) SIZE-FACTS)) ((%peek8) (facts-ints 0 255)) ((%kind) (rule-kind a))
     ((%load) (if (%lt 0 (facts-held a)) (facts-ints 0 (facts-held a)) ANY-FACTS))
     ((%cons) (facts-kind KD-LIST)) ((%alloc) (rule-alloc a)) ((%poke %poke8) b)
-    (else (given-facts (kid (op-row op) 3)))))
+    (else (given-facts (gives-of (op-row op))))))
 (define (given-facts gives) (-> (data) FactSet)
   (case gives
     ((size) SIZE-FACTS) ((byte) BYTE-FACTS) ((raw) SMALL-FACTS) ((sym) (facts-kind KD-SYM)) ((site) (facts-kind (%xor KD-ALL 3))) ((int) INT-FACTS)
