@@ -409,7 +409,10 @@
   (list (mix-image) (list (qx) (quote show) (quote maker) (quote x.lua))))
 (define (nested-branch-laws maker) (-> (sym) (seq Law))
   (maker-examples maker "clean"
-    (quote ((refine-call-chain "(let ((a (fn (x) (c x))) (b (fn (x) (d x))) (c (fn (x) (e x))) (d (fn (x) (f x))) (e (fn (x) (%add x 1))) (f (fn (x) (%sub x 1)))) (if p (a x) (b x)))"
+    (quote ((missing-residual-argument "(let ((g (fn (x) 42))) (g))" (mix-error residual-arity))
+            (extra-residual-argument "(let ((g (fn (x) 42))) (g 2 3))" (mix-error residual-arity))
+            (exact-residual-argument "(let ((g (fn (x) 42))) (g 2))" 42)
+            (refine-call-chain "(let ((a (fn (x) (c x))) (b (fn (x) (d x))) (c (fn (x) (e x))) (d (fn (x) (f x))) (e (fn (x) (%add x 1))) (f (fn (x) (%sub x 1)))) (if p (a x) (b x)))"
                      (if p (%add x 1) (%sub x 1)))
             (share-head "(let () (%cons (%car p) (%car p)))"
                      (let ((v%1 (%car p))) (%cons v%1 v%1)))

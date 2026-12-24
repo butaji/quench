@@ -556,8 +556,8 @@
          (used-once (map (fn (d) (%car d)) (keep once? defs)))
          (used-more (map (fn (d) (%car d)) (keep (fn (d) (not (once? d))) defs)))
          (lset (name-set (peel gm used-once used-more)))
-         (dmap (hm-of (map (fn (d) (%cons (%car d) d)) defs) 256)))
-    (begin (ask! st (list (quote rewrites))) (%cons (inlined st defs dmap lset) (rewrite st main dmap lset)))))
+         (dmap (hm-of (map (fn (d) (%cons (%car d) d)) defs) (%len gm))))
+    (begin (ask! st (list (quote rewrites) (len used-once))) (%cons (inlined st defs dmap lset) (rewrite st main dmap lset)))))
 (define (inlined st ds defs live)
   (if (%null? ds) ds
       (let* ((d (%car ds)) (rest (inlined st (%cdr ds) defs live)))

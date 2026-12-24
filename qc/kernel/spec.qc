@@ -648,7 +648,7 @@
   (case (%car e)
     ((shapes) (shapes-new st (cadr e) (caddr e) (cadddr e)))
     ((simp) (simp-new st (cadr e)))
-    ((rewrites) (%store st R-DONE (hm-new 256)))
+    ((rewrites) (%store st R-DONE (hm-new (cadr e))))
     ((again) (%store st R-AGAIN (cadr e)))
     ((turn) (begin (%store st R-READER (cadr e)) (%store st R-MOVED (caddr e))))
     ((new-kin) (%store st R-NKINS (%add (%load st R-NKINS) 1)))
