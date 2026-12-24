@@ -52,7 +52,7 @@
 (define (hm-put m x v) (fills m) (let ((b (hash-slot m x))) (%store m b (%cons (%cons x v) (hm-bucket m b)))))
 (define (hm-less es x) (if (%null? es) es (if (%eq? (%car (%car es)) x) (%cdr es) (%cons (%car es) (hm-less (%cdr es) x)))))
 (define (hm-with es x v) (%cons (%cons x v) (if (pair? (assoc-name x es)) (hm-less es x) es)))
-(define (hm-more es x d) (let ((e (assoc-name x es))) (hm-with es x (if (pair? e) (%add d (%cdr e)) d))))
+(define (hm-more es x d) (let ((e (assoc-name x es))) (if (pair? e) (%cons (%cons x (%add d (%cdr e))) (hm-less es x)) (%cons (%cons x d) es))))
 (define (hm-set m x v) (fills m) (let ((b (hash-slot m x))) (%store m b (hm-with (hm-bucket m b) x v))))
 (define (hm-of rows n) (let* ((m (hm-new n)) (go (fn (rs) (if (%null? rs) m (begin (hm-put m (%car (%car rs)) (%cdr (%car rs))) (go (%cdr rs))))))) (go rows)))
 (define CHAIN-ROOM 6)
