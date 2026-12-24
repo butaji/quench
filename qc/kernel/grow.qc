@@ -51,6 +51,8 @@
     ((A) (if (if (bit? fx (cadr t) DCALL) 1 (bit? fx (cadr t) MEMO)) 0 (all? (fn (p) (still? fx (cadr p))) (%load (%load fx TGT) (cadr t)))))
     (else 0)))
 (define (grow-stops fx n root)
+  (let ((now (%load (%load fx NUMS) SHIFTS))) (if (%eq now (%load (%load fx NUMS) GROWN-AT)) 0 (begin (grow-stopped fx n root) (if (%eq now (%load (%load fx NUMS) SHIFTS)) (int! fx GROWN-AT now) 0)))))
+(define (grow-stopped fx n root)
   (let ((fs (passes fx root (gather (fn (l acc) (passes-of fx l (cadr (%load (%load fx INFO) l)) acc)) (%load (%load fx IDS) COPIED) (quote ())))))
     (match (growing (passing (arr n 1) fs) n)
       ((Growth hot passed _) (match (growing (passing (spread hot passed n) fs) n)
