@@ -71,6 +71,18 @@ record_red() {
   sed -n 's/^law \([^ ]*\) ok$/\1/p' "$1" | grep -v '^open-' | while read -r row; do rm -f "$REPAIRS/$row.red" "$REPAIRS/$row"; done
   if grep -q '^check: PASS' "$1"; then find "$REPAIRS" -type f ! -name 'open-*.red' -delete; fi
 }
+# A commit that reached the branch past this script can leave rows red that no pushed tip has listed.
+# "bash push.sh measure-tip hot-units facts" runs those parts of the check on the bare tip, in a worktree of its own, and
+# lists what it measures there; nothing else lists a row by hand.
+if [ "${1:-}" = measure-tip ]; then
+  [ $# -gt 1 ] || { echo "push: name the parts of the check to measure"; exit 1; }
+  git fetch -q origin "$B"; HERE=$PWD; T=$PWD/target/tip; LOG=$HERE/target/tip-check.log
+  [ -e "$T/.git" ] || git worktree add -q --detach "$T" "origin/$B"
+  cd "$T"; git checkout -q --force --detach "origin/$B"
+  for s in $(git config -f .gitmodules --get-regexp path | cut -d' ' -f2); do [ -n "$(ls -A "$s" 2>/dev/null)" ] || { rmdir "$s" 2>/dev/null || true; ln -sfn "$HERE/$s" "$s"; }; done
+  cargo build --release --quiet; ./target/release/qx check "${@:2}" 2>&1 | tee "$LOG" || true
+  record_red "$LOG"; say_red; exit
+fi
 # A worktree's tests/lua54, test262, tz, cldr and ucd are symlinks (type changes): they never count as changes.
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
 
