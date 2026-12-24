@@ -30,17 +30,16 @@ fn heap_read(m: &Mem, src: &[u8], data: bool) -> Result<Vec<W>, Fault> {
 }
 
 /// %sys-parse reads straight into the heap.
-pub fn parse(m: &Mem, a: &[W]) -> Result<W, Fault> { let forms = heap_read(m, &bytes(m, a[0]), false)?; cons_all(m, forms) }
+pub fn parse(m: &Mem, a: &[W]) -> Result<W, Fault> { let forms = heap_read(m, &bytes(m, a[0]), false)?; cons_all(m, forms.into_iter().map(Ok)) }
 
 /// A heap list of XS, in room reserved before.
-fn cons_all(m: &Mem, xs: Vec<W>) -> Result<W, Fault> {
-    xs.into_iter().rev().try_fold(W::NIL, |d, a| { let w = m.alloc(K_PAIR, 2)?; mem::set(w, mem::PAIR_CAR, a); mem::set(w, mem::PAIR_CDR, d); Ok(w) })
+fn cons_all(m: &Mem, xs: impl DoubleEndedIterator<Item = Result<W, Fault>>) -> Result<W, Fault> {
+    xs.rev().try_fold(W::NIL, |d, a| { let a = a?; let w = m.alloc(K_PAIR, 2)?; mem::set(w, mem::PAIR_CAR, a); mem::set(w, mem::PAIR_CDR, d); Ok(w) })
 }
 
 fn strs(m: &Mem, xs: &[String]) -> Result<W, Fault> {
     m.reserve(xs.iter().map(|x| mem::str_words(x.len()) as u64 + 4).sum::<u64>() * mem::WORD)?;
-    let xs = xs.iter().map(|x| m.alloc_str(x.as_bytes())).collect::<Result<Vec<W>, Fault>>()?;
-    cons_all(m, xs)
+    cons_all(m, xs.iter().map(|x| m.alloc_str(x.as_bytes())))
 }
 
 pub fn bytes(m: &Mem, w: W) -> std::borrow::Cow<'static, [u8]> { if m.is(w, mem::K_STR) { mem::str_bytes(w).into() } else { text(w).into_bytes().into() } }
