@@ -105,7 +105,7 @@
         (let ((z (%add p (%add 1 (len (%car e))))) (name (%cdr e)))
           (if (if (%eq c 63) (if (%eq? name (quote ?.)) (digit? (byte s z)) 0) 0)
               (tok (quote ?) p (%sub z 1) pe nl s)
-              (if (sym? name) (tok name p z pe nl s) (lex-error)))))))
+              (tok name p z pe nl s))))))
 (define (private-tok s p nl pe)
   (let ((q (%add p 1)))
     (if (if (id-start? (cp-at s q)) 1 (%eq (byte s q) 92))

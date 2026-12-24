@@ -150,7 +150,7 @@
     ((Unlike) ns)
     ((Names all)
       (match a
-        ((Thing x) (match b ((Thing y) (let ((e (assoc-name x all))) (if (pair? e) (if (%eq? (%cdr e) y) ns (Unlike)) (if (let ((k (ag-kind-word j a))) (if (%eq? k (quote none)) #t (%eq? k (ag-kind-word j b)))) (Names (%cons (%cons x y) all)) (Unlike))))) (else (Unlike))))
+        ((Thing x) (match b ((Thing y) (let ((e (assoc-name x all))) (if (pair? e) (if (%eq? (%cdr e) y) ns (Unlike)) (if (let ((k (ag-kind-word j a)) (room (ag-room-of j a (quote ())))) (if (if (%eq? k (quote none)) #t (%eq? k (ag-kind-word j b))) (if (%lt room 0) #t (%eq room (ag-room-of j b (quote ())))) #f)) (Names (%cons (%cons x y) all)) (Unlike))))) (else (Unlike))))
         ((Two _ p q) (match b ((Two _ r s) (ag-alike j q s (ag-alike j p r ns))) (else (Unlike))))
         (else (if (ag-twin? a b) ns (Unlike)))))))
 (define OPENINGS-MOST 24)
