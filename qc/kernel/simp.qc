@@ -173,12 +173,11 @@
       (begin (if known 0 (ask! st (list (quote opened) v (list e how row)))) (ask! st (list (quote inline) v row))))))
 (define (simp-bound st v e)
   (let* ((was (tab-get (%load st R-QUIET) v)))
-    (if (if (pair? was) (if (%eq? (cadr was) e) (all? (fn (r) (still-seen? st r)) (caddr was)) #f) #f) e
-        (let ((e2 (simp st e))) (begin (if (%eq? e e2) (ask! st (list (quote quiet) v (list e (%cdr (free-rows st (names-set (binders-in e (quote ()))) e (list (quote ()))))))) 0) e2)))))
-(define (still-seen? st r) (if (%eq? (hm-or (%load st R-INLINES) (%car r) 0) (%cdr r)) (not (pair? (tab-get (%load st R-SUBS) (%car r)))) #f))
-(define (free-rows st own t got)
-  (cond ((sym? t) (if (pair? (names-get own t)) got (if (pair? (names-get (%car got) t)) got (%cons (names-put (%car got) t 1) (%cons (%cons t (hm-or (%load st R-INLINES) t 0)) (%cdr got))))))
-        ((not (pair? t)) got) (else (fold-term (fn (x got) (free-rows st own x got)) got t))))
+    (if (if (pair? was) (if (%eq? (cadr was) e) (still-seen? st (caddr was) e) #f) #f) e
+        (let ((e2 (simp st e))) (begin (if (%eq? e e2) (ask! st (list (quote quiet) v (list e (%load st R-INLINES)))) 0) e2)))))
+(define (still-seen? st then t)
+  (cond ((sym? t) (if (%eq? (hm-or (%load st R-INLINES) t 0) (hm-or then t 0)) (not (pair? (tab-get (%load st R-SUBS) t))) #f))
+        ((not (pair? t)) #t) ((%eq? (%car t) (quote quote)) #t) ((still-seen? st then (%car t)) (still-seen? st then (%cdr t))) (else #f)))
 (define (allow-fold st v e) (if (fn? e) (if (fits? (caddr e) 64) (inline-in! st v e FOLD-ONLY) 0) 0))
 (define (simp-let st v e b)
   (let ((self (if (fn? e) (occ v e) 0)))
