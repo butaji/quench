@@ -1,4 +1,5 @@
 // Keep the script closed so direct calls can use the numeric compiler.
+if (id("before") !== "before" || third("a", "b", "c") !== "c") throw "hoisted fallback";
 function id(x) { return x; }
 function sum(a, b) { return a + b; }
 function third(a, b, c) { return c; }
@@ -15,6 +16,8 @@ if (fib(20) !== 6765 || fib("10") !== 55 || fib(2.5) !== 2) throw "recursive cal
 if (id(1.25) + id(0.75) !== 2 || id(1e100) / id(1e100) !== 1) throw "float call";
 if (id("a") + id(3) !== "a3" || id(1) + id("b") !== "1b") throw "concatenation";
 if (sum("3", 2) + id(1) !== "321" || third(2, 3, "x") + 1 !== "x1") throw "fallback";
+if (id() !== undefined || id("extra", 0) !== "extra" || third(1, 2) !== undefined) throw "entry arity";
+if (sum(1, "2") !== "12" || sum("a", "b") !== "ab") throw "mixed addition";
 if (id(2n) + id(3n) !== 5n) throw "bigint";
 if (1 / zero() !== -1 / 0 || 1 / (id(-0) * id(2)) !== -1 / 0) throw "signed zero";
 if (id(0 / 0) === id(0 / 0)) throw "nan";
