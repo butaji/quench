@@ -19,7 +19,7 @@
   (list (quote let) (quote ((grow (fn (p i) (if (%lt i 0) (%car p) (grow (%cons 1 p) (%sub i 1))))))) (list (quote grow) name (quote x))))
 (define (wrong-argument name) (list (quote f) name (quote x)))
 (define (wrong-copy name) (list (quote let) (quote ((copy (fn (t) (if (%eq? (%kind t) (quote list)) (%cons (copy (%car t)) (copy (%cdr t))) t))))) (list (quote %cons) (list (quote copy) name) (quote x))))
-(define (wrong-nested name) (list (quote let) (quote ((lol (fn (t) (if (%eq? (%kind t) (quote list)) (%cons (%cons (%car t) (quote ())) (lol (%cdr t))) (quote ()))))))) (list (quote %cons) (list (quote lol) name) (quote x))))
+(define (wrong-nested name) (list (quote let) (quote ((lol (fn (t) (if (%eq? (%kind t) (quote list)) (%cons (%cons (%car t) (quote ())) (lol (%cdr t))) (quote ())))))) (list (quote %cons) (list (quote lol) name) (quote x))))
 (define (mix-text-job img name how term rows) (-> (sym sym sym data sym) (seq sym)) (text-job img name (paren (list how (%sys-show term) rows))))
 (define (compiler-job maker name spec-ann ann) (-> (sym sym sym sym) (seq sym)) (spec-job maker name "spec" spec-ann (ann-input ann)))
 (define (compilers maker spec-ann rs anns) (-> (sym sym (seq Runtime) (seq sym)) (seq sym))
