@@ -124,7 +124,7 @@
 (define (tail-fits! st e env facts part fit) (-> (State Expr Env Facts truth (-> (Type) int)) int)
   (match e
     ((If a b c) (begin (type-of-expr! st a env facts) (asked! st a env facts) (tail-arm! st a b #t env facts part fit) (tail-arm! st a c #f env facts part fit)))
-    ((Let bs b) (let ((env2 (let-env! st bs b env facts))) (begin (tail-fits! st b env2 facts part fit) (ways-typed! st bs env2 facts))))
+    ((Let bs b) (if (code-mark? bs) (fit (type-of-expr! st e env facts)) (let ((env2 (let-env! st bs b env facts))) (begin (tail-fits! st b env2 facts part fit) (ways-typed! st bs env2 facts)))))
     (else (fit (type-of-expr! st e env facts)))))
 (define (tail-arm! st a e yes env facts part fit) (-> (State Expr Expr bool Env Facts truth (-> (Type) int)) int)
   (let* ((outer (if part (steps! 0) 0)) (ways (match e ((Lit _) (list1 facts)) (else (narrow! st a yes env facts 8)))))
