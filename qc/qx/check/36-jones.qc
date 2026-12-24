@@ -175,6 +175,10 @@
                     (else (%symcat "unexpected ownership verdict " (shorten out)))))))
 (define (jones-binding-laws) (app (list
     (entry-write-law (quote jones-entry-write) (quote (fn (x) (%store x 0 7))) #t)
+    (write-law (quote jones-distinct-left)
+      (quote (fn (v%1 v%2) (%store (if v%1 v%1 v%2) 0 1))) "(given main.v%1)")
+    (write-law (quote jones-distinct-right)
+      (quote (fn (v%1 v%2) (%store (if v%1 v%1 v%2) 0 1))) "(given main.v%2)")
     (entry-write-law (quote jones-entry-slot) (quote (fn (x i) (%slot! x i 7))) #t)
     (entry-write-law (quote jones-entry-nested) (quote (fn (x) (%store (%load x 0) 0 7))) #t)
     (entry-write-law (quote jones-entry-forwarded) (quote (fn (x) ((fn (a) (%store a 0 7)) x))) #t)
