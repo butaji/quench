@@ -79,7 +79,8 @@ fn datum(a: u64) -> W {
 /// Compiled code comes here only when BYTES do not fit, so the refill is first.
 extern "C" fn kq_alloc(bytes: u64) -> u64 {
     if mem().st(super::mem::S_REFILL).is_ptr() && mem().st(super::mem::S_IN_REFILL).payload() == 0 { refill(bytes) }
-    retry(|m| m.alloc(super::mem::K_BLOCK, bytes as usize / 8 - 1)).payload()
+    let size = bytes as usize / 8 - 1;
+    mem().take(super::mem::K_BLOCK, size).unwrap_or_else(|| retry(|m| m.alloc(super::mem::K_BLOCK, size))).payload()
 }
 
 fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
@@ -418,8 +419,9 @@ struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W),
 
 // All segment state of this thread in one record, reached without a borrow: a QC call made while
 // it is in use may switch segments, so no access lives across apply1 or seg_switch.
+// Nothing runs when its thread ends, so a use asks no destructor whether it is still there.
 struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, marks: Vec<Mark>, room: Option<usize> }
-thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new(), room: None }) }; }
+thread_local! { static SEGS: std::mem::ManuallyDrop<std::cell::UnsafeCell<Segs>> = const { std::mem::ManuallyDrop::new(std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new(), room: None })) }; }
 #[allow(clippy::mut_from_ref)]
 fn segs() -> &'static mut Segs { SEGS.with(|s| unsafe { &mut *s.get() }) }
 
