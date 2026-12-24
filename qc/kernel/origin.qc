@@ -267,7 +267,7 @@
       (let* ((x (atom-name (kid (%car bs) 0))) (d (kid (%car bs) 1)) (e (built b d)) (_ (if (one? bs) (fills-noted b e x after) 0)))
         (if (standing? e) (begin (known-as b x (Known e (quote ()) (quote ()))) (built-values b (%cdr bs) after then))
             (let ((v (new-var b)))
-              (begin (known-as b x (Known (at-var v) (standing-tests e) (standing-kinds e))) (if (%eq (%symbyte x 0) 38) (%store b 11 (%cons (%cons x (ToldVar v)) (build-named b))) 0)
+              (begin (known-as b x (Known (at-var v) (standing-tests e) (standing-kinds e))) (if (%eq (%symbyte x 0) 38) (begin (tab-set (build-kept b) v 1) (%store b 11 (%cons (%cons x (ToldVar v)) (build-named b)))) 0)
                      (WayBound v e (built-values b (%cdr bs) after then))))))))
 (define (standing-tests e) (-> (Ex) (seq Query)) (match e ((Answer t) (match t ((Ask _ of how) (if (all? standing? (%cons of (compared-to how))) (list1 t) (quote ()))) (else (quote ())))) (else (quote ()))))
 (define (standing-kinds e) (-> (Ex) (seq Ex)) (match e ((KindOf k) (if (standing? k) (list1 k) (quote ()))) (else (quote ()))))
