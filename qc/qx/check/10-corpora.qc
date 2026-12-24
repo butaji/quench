@@ -1,4 +1,7 @@
-(define AWFY-DIR (begin (%sys-run (quote (("bench/awfy/bundle"))) 60000) (quote target/awfy/)))
+(define AWFY-DIR
+  (begin (%sys-run (quote (("bench/awfy/bundle"))) 60000)
+         (if (= (%sys-result 0 0) 0) (quote target/awfy/)
+             (begin (%sys-out 2 (cat (list (quote "bench/awfy/bundle failed: ") (%sys-result 0 3)))) (%exit 1)))))
 (define (AWFY) (quote (bounce list mandelbrot nbody permute queens richards sieve storage towers)))
 (define (LIB) (app (map (fn (n) (cat (list (quote qc/kernel/lib/) n (quote .qc)))) (quote (f64 list math num-text re-vset re-item re rx-tree sort table text u16))) (quote (qc/kernel/laws-base.qc))))
 (define (CORPORA)
@@ -9,7 +12,7 @@
         (Corpus (quote lua-heap) (quote tests/) (quote lua) (quote (lua-loop-garbage lua-dead-slot)) (WantRight) (quote (p1-value)) (quote ()) (quote ()) (quote ()))
         (Corpus (quote laws) (quote qc/kernel/) (quote laws) (quote laws.qc) (WantTable (list (%cons (quote laws.qc) "()") (%cons (quote kernel-laws.qc) "()"))) (quote (run)) (quote ()) (quote ()) (quote ()))
         (Corpus (quote residual) (quote qc/kernel/residual/) (quote qc) (quote .qc) (WantTable (list (%cons (quote 42-sieve-5000.qc) "669") (%cons (quote 43-hanoi-16.qc) "65535") (%cons (quote 44-field-update-1e5.qc) "4999950000") (%cons (quote 45-nbody-1e5.qc) "862574") (%cons (quote 46-case-odd-symbols.qc) "(1 2 3 3)") (%cons (quote 47-moved-values.qc) "((4 7 9) (0 0 42) (1 1 77) (0 0 5) (0 1 2) (0 8 0) (0 50 0) (0 11 1) (0 0 4) (101 102 103 104 0) 285)") (%cons (quote 48-wide-masks.qc) "((1023 4503599627370496 4503599627370496 140737488355328 -1) (1024 6755399441055744 6755399441055744 140737488355328 -1))"))) (quote (run)) (quote ()) (quote ()) (quote ()))
-        (Corpus (quote heap) (quote qc/kernel/heap-tests/) (quote qc) (quote .qc) (WantTable (list (%cons (quote 01-weak.qc) "(1 1 1 1 0 1 1)") (%cons (quote 02-finalize.qc) "(3 3 1 1 0)") (%cons (quote 03-finalize-revive.qc) "(1275 ())") (%cons (quote 04-ephemeron.qc) "(1 1 1 1 1 1 1 1 1 1 1 1)") (%cons (quote 05-weak-strings.qc) "(0 0 1 1 1 1 0 0 1 1 1 1)") (%cons (quote 06-behead.qc) "(103 104 105 3 0 1)") (%cons (quote 07-string-fact.qc) "(1 1 1 1)") (%cons (quote 08-finalize-while-collecting.qc) "1") (%cons (quote 09-mark-reader.qc) "(8 7 5 7)") (%cons (quote 10-full-heap.qc) "((7 20000) 1)") (%cons (quote 10-old-image.qc) "(1 1 500500 1 10 500500 55 1 5050 1)"))) (quote (run)) (quote ()) (quote ()) (quote ()))
+        (Corpus (quote heap) (quote qc/kernel/heap-tests/) (quote qc) (quote .qc) (WantTable (list (%cons (quote 01-weak.qc) "(1 1 1 1 0 1 1)") (%cons (quote 02-finalize.qc) "(3 3 1 1 0)") (%cons (quote 03-finalize-revive.qc) "(1275 ())") (%cons (quote 04-ephemeron.qc) "(1 1 1 1 1 1 1 1 1 1 1 1)") (%cons (quote 05-weak-strings.qc) "(0 0 1 1 1 1 0 0 1 1 1 1)") (%cons (quote 06-behead.qc) "(103 104 105 3 0 1)") (%cons (quote 07-string-fact.qc) "(1 1 1 1)") (%cons (quote 08-finalize-while-collecting.qc) "1") (%cons (quote 09-mark-reader.qc) "(8 7 5 7)") (%cons (quote 10-full-heap.qc) "((7 20000) 1)") (%cons (quote 10-old-image.qc) "(1 1 500500 1 10 500500 55 1 5050 1)") (%cons (quote 11-finalize-waiting.qc) "(1 1 0)"))) (quote (run)) (quote ()) (quote ()) (quote ()))
         (Corpus (quote lua54) (quote tests/lua54/testes/) (quote lua) (quote .lua) (WantRight) (quote (run)) (quote ()) "_port = true; _soft = true;" (quote all.lua))))
 
 (define (FILES g) (files-in (%sys-read (quote qc/files.qc)) g))
@@ -29,6 +32,7 @@
     ((heap) (app (CORE) (quote (qc/kernel/heap.qc qc/kernel/clif-ops.qc qc/kernel/heap-tests/))))
     ((mix residual-laws) (OFFLINE-READS))
     ((jones) (app (program-reads (quote (x.lua x.js prelude mix printer jones))) (app (READS (quote quench)) (app (OFFLINE-READS) (quote (qc/files.qc qc/kernel/ty qc/kernel/expr.qc qc/kernel/tab.qc qc/kernel/ops.qc qc/qx/work.qc qc/qx/jones.qc qc/qx/check/jones/))))))
+    ((ts-types) (app (program-reads (quote (types))) (quote (qc/types/ qc/files.qc tests/types/ bench/next-app/server.ts bench/next-app/lib/))))
     ((slow) (app (CORE) (quote (qc/kernel/slow-tests/))))
     ((class-tags) (app (CORE) (quote (qc/kernel/ty qc/kernel/expr.qc qc/kernel/tab.qc qc/kernel/surface.qc qc/qx/check/class/))))
     ((shape) (quote (qc/)))

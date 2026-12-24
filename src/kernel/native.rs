@@ -72,9 +72,7 @@ extern "C" fn kq_box_last(i: i64) -> u64 {
     w.0
 }
 
-fn datum(a: u64) -> W {
-    W(unsafe { *(a as *const u64) })
-}
+fn datum(a: u64) -> W { W(unsafe { *(a as *const u64) }) }
 
 /// Compiled code comes here only when BYTES do not fit, so the refill is first.
 extern "C" fn kq_alloc(bytes: u64) -> u64 {
@@ -83,14 +81,18 @@ extern "C" fn kq_alloc(bytes: u64) -> u64 {
     mem().fits(kind, size).unwrap_or_else(|| retry(|m| m.alloc(kind, size))).payload()
 }
 
+#[inline(always)]
 fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
-    loop {
-        match f(mem()) {
-            Ok(w) => return w,
-            Err(Fault::Error(e)) => die(&e),
-            Err(Fault::Refill(bytes)) => refill(bytes),
-        }
-    }
+    loop { match f(mem()) { Ok(w) => return w, Err(e) => if let Some(w) = roomed(e) { return w } } }
+}
+
+/// Makes the room that an op found missing, and places there the text it had finished.
+#[cold]
+#[inline(never)]
+fn roomed(e: Fault) -> Option<W> {
+    let (made, bytes) = match e { Fault::Error(e) => die(&e), Fault::Refill(n) => (mem().made.take(), n) };
+    refill(bytes);
+    (!made.is_empty()).then(|| retry(|m| m.alloc_str(&made)))
 }
 
 fn refill(bytes: u64) {
@@ -423,8 +425,8 @@ struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W),
 
 // All segment state of this thread in one record, reached without a borrow: a QC call made while
 // it is in use may switch segments, so no access lives across apply1 or seg_switch.
-struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, marks: Vec<Mark>, room: Option<usize> }
-thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new(), room: None }) }; }
+struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, marks: Vec<Mark>, room: Option<usize>, tight: u64 }
+thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new(), room: None, tight: 0 }) }; }
 #[allow(clippy::mut_from_ref)]
 fn segs() -> &'static mut Segs { SEGS.with(|s| unsafe { &mut *s.get() }) }
 
@@ -522,23 +524,33 @@ fn seg_sweep() {
 // A segment counts as allocated from its start until it ends by itself, so dropped ones bring the next collection nearer whether they were new or used again.
 fn seg_spent(change: impl FnOnce(u64, u64) -> u64) { mem().set_st(super::mem::S_SPENT, W::uint(change(mem().st(super::mem::S_SPENT).payload(), SEG_TOUCH))) }
 
-fn seg_new(f: u64) -> usize {
+// With no address space left for a stack, everything is collected once: the stacks of dead continuations are used again.
+#[inline(always)]
+fn seg_new(f: u64) -> Result<usize, Fault> {
     seg_spent(u64::saturating_add);
-    if segs().free.is_empty() { seg_sweep() }
-    let id = segs().free.pop().unwrap_or_else(|| {
+    let st = segs();
+    if st.free.is_empty() && !st.susp.is_empty() { seg_sweep() }
+    let id = if let Some(id) = st.free.pop() { id } else {
         let p = unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
         if p == libc::MAP_FAILED {
+            let next = mem().st(super::mem::S_GCS).payload() + 1;
+            if st.tight < next {
+                st.tight = next + 1;
+                mem().set_st(super::mem::S_MINORS, W::uint(0));
+                mem().set_st(super::mem::S_SPENT, mem().st(super::mem::S_BUDGET));
+                return Err(Fault::Refill(SEG_TOUCH));
+            }
             let h = mem().st(super::mem::S_OVERFLOW);
             if mem().is(h, super::mem::K_CLO) { apply1(h.0, W::NIL.0); }
             die("cannot map a stack segment")
         }
         unsafe { libc::mprotect(p, SEG_PAGE, libc::PROT_NONE); libc::mprotect(p.cast::<u8>().add(SEG_PAGE + SEG_REGS).cast(), SEG_PAGE, libc::PROT_NONE) };
         let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: None, k: 0, gcs: 0, queued: false, marks: Vec::new() };
-        segs().all.push(seg);
-        segs().all.len() - 1
-    });
+        st.all.push(seg);
+        st.all.len() - 1
+    };
     seg_init(id, f);
-    id
+    Ok(id)
 }
 
 // A frame below top that seg_switch enters by returning into seg_main.
@@ -616,14 +628,16 @@ fn seg_guard() {
 fn seg_enter(id: usize, v: u64) -> u64 {
     let m = mem();
     let parent = (m.st(super::mem::S_REGS_LO), m.st(super::mem::S_REGS_TOP));
-    let (lo, top) = seg_with(id, |s| { s.parent = parent; s.regs });
+    let st = segs();
+    let s = &mut st.all[id];
+    s.parent = parent;
+    let (lo, top) = s.regs;
     unsafe { *((lo.payload() - 16) as *mut u64) = parent.0.0; *((lo.payload() - 8) as *mut u64) = parent.1.0 };
     m.set_st(super::mem::S_REGS_LO, W(lo.payload()));
     m.set_st(super::mem::S_REGS_TOP, top);
-    let st = segs();
     st.cur.push(id);
-    std::mem::swap(&mut st.marks, &mut st.all[id].marks);
-    let (save, to) = (&raw mut st.all[id].parent_sp, st.all[id].sp);
+    std::mem::swap(&mut st.marks, &mut s.marks);
+    let (save, to) = (&raw mut s.parent_sp, s.sp);
     let r = unsafe { seg_switch(save, to, v) };
     let st = segs();
     std::mem::swap(&mut st.marks, &mut st.all[id].marks);
@@ -636,15 +650,15 @@ fn seg_enter(id: usize, v: u64) -> u64 {
     }
 }
 
-pub fn seg_run(f: W) -> W { seg_bind(seg_ask(), f) }
+pub fn seg_run(f: W) -> Result<W, Fault> { seg_bind(seg_ask(), f) }
 
 pub fn seg_ask() -> W { W(unsafe { *(mem().st(super::mem::S_REGS_LO).payload() as *const u64) }) }
 
-pub fn seg_bind(v: W, f: W) -> W {
+pub fn seg_bind(v: W, f: W) -> Result<W, Fault> {
     seg_guard();
-    let id = seg_new(f.0);
+    let id = seg_new(f.0)?;
     unsafe { *(seg_with(id, |s| s.regs.0).payload() as *mut u64) = v.0 };
-    W(seg_enter(id, 0))
+    Ok(W(seg_enter(id, 0)))
 }
 
 // An exit gives g's value to the innermost mark of the running segment; with none it leaves the segment with it.

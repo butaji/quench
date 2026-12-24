@@ -1,1 +1,1 @@
-(let ((js-start (node-booted (js-ready js-parser-fn) js-parser-fn))) (begin (heap-seal!) (fn (start) (let ((p (linked-program))) (if (%null? p) (ran (node-main js-start js-parser-fn)) (run-linked p))))))
+(let ((js-start (node-booted (js-ready js-parser-fn) js-parser-fn))) (begin (heap-seal!) (fn (start) (let ((p (linked-program))) (if (%null? p) (ran (asked (fn (policy args) (node-main js-start js-parser-fn (if (%null? policy) policy (hot-heat policy)))))) (run-linked p))))))
