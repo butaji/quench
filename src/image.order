@@ -240,7 +240,6 @@ kq.eq
 kq.hash
 kq.refill
 kq.same-long
-kq.str-hash
 map
 move-slots
 num?
