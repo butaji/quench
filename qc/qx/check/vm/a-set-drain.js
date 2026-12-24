@@ -1,0 +1,1 @@
+var N=20000;let m=new Set;for(let i=0;i<N;i++)m.add(i);let n=0;while(m.size){let k=m.values().next().value;m.delete(k);n++}print(n===N?"ok":n)

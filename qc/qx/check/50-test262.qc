@@ -255,7 +255,7 @@
         (PushLaw (quote mix-cases) (quote mix) "") (PushLaw (quote pure-laws) (quote mix) "open-") (PushLaw (quote aot) (quote aot) "")))
 (define (LATER-LAWS)
   (list (PushLaw (quote tight) (quote tight) "") (PushLaw (quote compiler-laws) (quote mix) "") (PushLaw (quote printed-laws) (quote mix) "") (PushLaw (quote helper-laws) (quote mix) "") (PushLaw (quote growth-laws) (quote mix) "") (PushLaw (quote jones-lua) (quote jones) "jones-")
-        (PushLaw (quote class-laws) (quote class-tags) "") (PushLaw (quote front-laws) (quote fronts) "") (PushLaw (quote cache-laws) (quote qx-cache) "") (PushLaw (quote slow-laws) (quote slow) "") (PushLaw (quote push-red) (quote push-red) "") (PushLaw (quote vm) (quote vm) "vm-")))
+        (PushLaw (quote class-laws) (quote class-tags) "") (PushLaw (quote front-laws) (quote fronts) "") (PushLaw (quote cache-laws) (quote qx-cache) "") (PushLaw (quote slow-laws) (quote slow) "") (PushLaw (quote ts-laws) (quote ts-types) "") (PushLaw (quote push-red) (quote push-red) "") (PushLaw (quote vm) (quote vm) "vm-")))
 (define (push-word l) (-> (PushLaw) (pair sym sym)) (match l ((PushLaw w r lims) (%cons w (row-key w lims (READS r) (list (%symcat (quote |chosen-|) w)))))))
 (define (kept-words keyed rs) (-> ((seq (pair sym sym)) (seq Ran)) (seq (pair sym int)))
   (let ((ls (words-said (map (fn (p) (%car p)) keyed) rs))) (begin (each (fn (p) (kept-if-passed (%cdr (%car p)) (%cdr (%cdr p)))) (zip keyed ls)) ls)))
