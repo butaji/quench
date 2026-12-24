@@ -288,7 +288,7 @@
 (define (arr-put-own? o k v) (-> (JSObject int JSValue) Truth)
   (if (%eq? (%load o 2) (quote array))
       (let ((d (%load o 3)))
-        (if (if (%eq (%load o 6) OPEN-INDEXED) (%lt k (%len d)) #f)
+        (if (if (%eq? (%load o 6) OPEN-INDEXED) (%lt k (%len d)) #f)
             (begin (dense-put d k v) (if (%le (%load o 5) k) (obj-len-put o (%add k 1)) 0) #t)
             (arr-put-first? o d k v)))
       #f))
