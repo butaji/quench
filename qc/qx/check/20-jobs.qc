@@ -1,4 +1,4 @@
-(define (qx) (%car (%sys-args)))
+(define (qx) (text-or-empty (kid (%sys-args) 1)))
 (define (BIN) (%symcat (dir-of (qx)) (quote qx-check-quench)))
 (define (ran? r) (match r ((Ran status _ _ _ _) (= status 0))))
 (define (tested lang)
@@ -12,8 +12,7 @@
 (define (job tier kind file args) (-> (sym sym sym (seq (or sym int))) (seq (or sym int)))
   (case tier
     ((bin) (app (list (BIN) file) args))
-    ((plain) (app (tested-run kind) (%cons "--no-jit" (%cons file args))))
-    ((run) (if (program? kind) (app (tested-run kind) (%cons file args)) (app (list (qx) (quote show) (quote value)) (%cons (if (%eq? kind (quote laws)) (with-lib file) file) args))))
+    ((run) (app (list (qx) (quote show) (quote value)) (%cons (if (%eq? kind (quote laws)) (with-lib file) file) args)))
     (else (app (list (qx) (quote show) tier file) args))))
 (define (program? lang) (mem? lang (quote (lua wasm))))
 (define (with-lib f) (let ((t (tmp (base-name f)))) (begin (%sys-write t (cat (map (fn (l) (text-or-empty (%sys-read l))) (app (LIB) (list f))))) t)))
@@ -37,7 +36,7 @@
 (define (run-term name t)
   (let ((f (tmp name))) (%sys-write f (%sys-show t)) (job (quote run) (quote qc) f (quote ()))))
 
-(define WORD-LIST (map (fn (a) (%sys-text a)) (%cdr (%sys-args))))
+(define WORD-LIST (map (fn (a) (%sys-text a)) (kids-from (%sys-args) 2)))
 (define (WORDS) WORD-LIST)
 (define PICKS (keep (fn (w) (not (%eq? w (quote all)))) WORD-LIST))
 (define (picked? corpus tier) (if (%null? PICKS) #t (if (mem? corpus PICKS) #t (mem? tier PICKS))))
@@ -45,7 +44,7 @@
 (define (cells-of row)
   (match row
     ((Corpus name _ _ _ _ tiers _ _ _)
-     (map (fn (tier) (let ((run (if (tested? row tier) (tested-run (lang-of-row row)) (quote ())))) (Cell name tier (map (fn (f) (Case f (want-of row f) (job-in row tier f run))) (files row)))))
+     (map (fn (tier) (let ((run (if (tested? row tier) (app (tested-run (lang-of-row row)) (if (%eq? tier (quote plain)) (quote ("--no-jit")) (quote ()))) (quote ())))) (Cell name tier (map (fn (f) (Case f (want-of row f) (job-in row tier f run))) (files row)))))
           (keep (fn (tier) (picked? name tier)) tiers)))))
 (define (job-in row tier f run)
   (match row
@@ -54,7 +53,7 @@
            ((tested? row tier) (app run (%cons f args)))
            (else (job tier lang f args))))))
 (define (lang-of-row row) (match row ((Corpus _ _ lang _ _ _ _ _ _) lang)))
-(define (tested? row tier) (match row ((Corpus _ _ lang _ _ _ _ chunk _) (if (%null? chunk) (if (%eq? tier (quote run)) (program? lang) #f) #t))))
+(define (tested? row tier) (match row ((Corpus _ _ lang _ _ _ _ chunk _) (if (%null? chunk) (case tier ((run plain) (program? lang)) (else #f)) #t))))
 (define (CELLS) (concat-map cells-of (CORPORA)))
 (define (HANG-MS) 900000)
 (define (spawn js ms) (let ((cpu (%symcat (quote --cpu=) (%symcat (itos (/ (+ ms 999) 1000)) (quote :))))) (ran-each (map (fn (j) (inner-job j cpu)) js) (HANG-MS))))

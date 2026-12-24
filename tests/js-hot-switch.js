@@ -10,4 +10,4 @@ function kind(t) {
 let n = 0;
 for (let i = 0; i < 1100000; i++) n += kind(words[i % 11]);
 if (n !== 100000 * 55) throw new Error("got " + n);
-print("js hot switch ok");
+console.log("js hot switch ok");

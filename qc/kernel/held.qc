@@ -21,7 +21,7 @@
   (let* ((was (%car st)) (ra (held-in st a)) (rb (held-in (%cons was (%cdr (%cdr ra))) b)) (a2 (%car ra)) (b2 (%car rb)) (after-a (%car (%cdr ra))) (after-b (%car (%cdr rb))))
     (%cons (list (quote if) c a2 b2) (%cons (cond ((leaves? a2) after-b) ((leaves? b2) after-a) (else (held-both after-a after-b))) (%cdr (%cdr rb))))))
 (define (leaves? t) (cond ((atom? t) 0) ((%eq? (%car t) (quote let)) (leaves? (caddr t))) (else (%eq? (%car t) (quote %exit)))))
-(define (held-both xs ys) (let ((m (name-set (map (fn (w) (cadddr w)) ys)))) (keep (fn (w) (hm-get m (cadddr w))) xs)))
+(define (held-both xs ys) (let ((m (name-set (map (fn (w) (cadddr w)) ys)))) (keep (fn (w) (tab-get m (cadddr w))) xs)))
 (define (held-let st x e b)
   (let* ((re (held-in st e)) (l (load-in (%car re))) (s1 (%cdr re))
          (s2 (if (pair? l) (let ((bl (cadr l))) (if (sym? bl) (hold s1 (%car s1) bl (slot-key (caddr l)) x) s1)) s1))

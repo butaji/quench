@@ -31,7 +31,7 @@ layouts! {
     pub u64: TAG_MIN TAG_CONST TAG_INT HDR_SIZE_MASK K_BLOCK K_PAIR K_CLO K_INT64 K_STR K_KONT;
     pub u32: HDR_SIZE_SHIFT LINE_SHIFT;
     pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_START S_CURSOR
-        S_BUDGET S_MINORS S_OVERFLOW S_ALLOCATED S_MOVED;
+        S_BUDGET S_CODE S_MINORS S_OVERFLOW S_ALLOCATED S_MOVED;
     u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
     usize: S_LIMIT S_HEAP_LO S_STATICS S_FRONTIER S_LINES S_MARKS S_SCAN S_LOG;
     pub(super) usize: STATE_WORDS S_HEAP_HI;
@@ -79,7 +79,7 @@ impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) }
 
 const KINDS: [&str; 7] = ["int", "float", "ptr", "fn", "sym", "nil", "list"];
 
-pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7], pub made: std::cell::Cell<Option<Vec<u8>>> }
+pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Quick>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Quick>>, pub kinds: [W; 7], pub made: std::cell::Cell<Option<Vec<u8>>> }
 
 fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     #[cfg(target_os = "linux")]
@@ -143,7 +143,7 @@ impl Mem {
     fn heap(&self) -> (u64, u64) { let (p, n) = self.maps[0]; let lo = (p as u64).next_multiple_of(BLOCK_BYTES); (lo, lo + n as u64 - BLOCK_BYTES) }
 
     /// The static texts by their bytes; the names of the kinds are the first.
-    fn strs(&self) -> std::cell::RefMut<'_, std::collections::HashMap<Vec<u8>, W, super::Fixed>> {
+    fn strs(&self) -> std::cell::RefMut<'_, std::collections::HashMap<Vec<u8>, W, super::Quick>> {
         let mut t = self.strs.borrow_mut();
         if t.is_empty() { t.extend(KINDS.into_iter().zip(self.kinds).map(|(k, w)| (k.as_bytes().to_vec(), w))) }
         t
@@ -159,7 +159,11 @@ impl Mem {
         *self.pairs.borrow_mut().entry((a.0, d.0)).or_insert_with(|| { let w = self.alloc_static(K_PAIR, 2); set(w, PAIR_CAR, a); set(w, PAIR_CDR, d); w })
     }
     pub fn static_str(&self, bytes: &[u8]) -> W {
-        *self.strs().entry(bytes.to_vec()).or_insert_with(|| self.new_static_str(bytes))
+        let mut t = self.strs();
+        if let Some(&w) = t.get(bytes) { return w }
+        let w = self.new_static_str(bytes);
+        t.insert(bytes.to_vec(), w);
+        w
     }
     fn new_static_str(&self, bytes: &[u8]) -> W { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w }
     /// The texts made here from FROM on: one kept at its address in another process is not among them.
@@ -169,7 +173,7 @@ impl Mem {
 
     /// A text of N zero bytes. The whole pages of a big one are mapped anew: the system hands them out zeroed, each when it is first used.
     pub fn alloc_zeros(&self, n: usize) -> Result<W, Fault> {
-        use crate::clif::code::{map_zeros, PAGE};
+        use crate::clif::pages::{map_zeros, PAGE};
         let w = self.alloc(K_STR, str_words(n))?;
         fill_str(w, &[], &[]);
         set(w, STR_LEN, W::uint(n as u64));
@@ -225,12 +229,27 @@ impl Mem {
         [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(S_LINES), ((end - at(S_HEAP_LO)) >> LINE_SHIFT) as usize)]
     }
 
+    /// Tells the packer (heap-packed in qc/kernel/heap.qc) which words of the image, as it packs one that nothing was told of, the first RUNS used, a bit for each:
+    /// one table for the words that all of them used, one for those that all but one used, and so on.
+    pub fn used(&self, runs: &[Vec<u8>]) {
+        let Some(len) = runs.first().map(Vec::len) else { return };
+        let (tiers, room) = (layout("PACK-TIERS") as usize, layout("PACK-TIER") as usize);
+        assert!(runs.len() <= tiers && len <= room, "the packer has no room for what the first runs used");
+        for tier in 0..tiers {
+            let table = unsafe { std::slice::from_raw_parts_mut((self.maps[4].0 as u64 + layout("PACK-USED")) as *mut u8, tiers * room) }[tier * room..].as_mut_ptr();
+            for i in (0..len).filter(|&i| runs.iter().any(|r| r[i] != 0)) {
+                let bits = (0..8).filter(|b| runs.iter().filter(|r| r[i] >> b & 1 != 0).count() + tier >= runs.len().max(1)).filter(|b| runs.iter().any(|r| r[i] >> b & 1 != 0)).fold(0, |bits, b| bits | 1 << b);
+                unsafe { *table.add(i) = bits }
+            }
+        }
+    }
+
     /// Maps what `made` gave, as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end.
     pub fn map_made(&self, file: &std::fs::File, mut at: u64, lens: [usize; 3]) -> Result<(), String> {
         let (lo, end) = self.heap();
         for (to, len) in [self.statics as u64, lo, self.maps[1].0 as u64].into_iter().zip(lens) {
-            crate::clif::code::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())?;
-            at += len.next_multiple_of(crate::clif::code::PAGE) as u64;
+            crate::clif::pages::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())?;
+            at += len.next_multiple_of(crate::clif::pages::PAGE) as u64;
         }
         self.set_st(S_HEAP_HI, W::uint(end));
         Ok(())

@@ -89,7 +89,7 @@
 (define (rd-next st s fs loops tops)
   (let ((now (if (%null? loops) (sn-facts s) (rd-next-by s loops (sn-facts (sn-exact-in st (rd-shut loops) s fs)))))) (rd-again st s fs (rd-topped now tops))))
 (define (rd-next-by s loops entry) (fold (fn (l m) (rd-played s entry l m)) (rd-all-bounded (sn-facts s) entry loops) loops))
-(define (rd-again st s fs now) (sn-exact st (sn-state now now (sn-defs s) (quote ()) SN-MAIN (quote ()) (quote ())) fs))
+(define (rd-again st s fs now) (sn-exact st (sn-state now now (sn-defs s) (quote ()) SN-MAIN (quote ()) SN-DONE) fs))
 (define (rd-topped facts tops) (fold (fn (t m) (names-put m (%car t) (sn-within (names-or m (%car t) SN-ANY) (%sub 0 (%cdr t)) (%cdr t)))) facts tops))
 (define (rd-grown s fs) (concat-map (fn (f) (rd-grows s f)) fs))
 (define (rd-grows s f)

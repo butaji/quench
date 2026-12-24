@@ -55,10 +55,10 @@ pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
         "bc" => super::run_source(term.as_bytes(), write),
         "forms" => data().and_then(|(t, _s)| match t[..] { [p, by] => super::native::lower(write(p).as_bytes(), by).map(|t| quoted(&t)), _ => Err("%sys-eval forms: TERM is (PROGRAM BY)".into()) }),
         "image" => data().and_then(|(t, _s)| match t[..] {
-            [out, p, world, by] => super::native::image(write(p).as_bytes(), world, by)
+            [out, p, world, by, ref first @ ..] => super::native::image(write(p).as_bytes(), world, by, first.iter().map(|&f| text(f)).collect())
                 .and_then(|made| [("", made.0), (".map", made.1.into_bytes()), (".links", made.2.into_bytes())].iter().filter(|f| !f.1.is_empty()).try_for_each(|(end, b)| std::fs::write(text(out) + end, b)).map_err(|e| format!("{}: {e}", text(out))))
                 .map(|()| "0".to_string()),
-            _ => Err("%sys-eval image: TERM is (OUT PROGRAM WORLD BY)".into()),
+            _ => Err("%sys-eval image: TERM is (OUT PROGRAM WORLD BY FIRST...)".into()),
         }),
         "native" => data().and_then(|(t, _s)| { let argv: Vec<String> = t.into_iter().map(text).collect(); super::native::run_file(&argv.first().cloned().unwrap_or_default(), argv, |w| Ok(write(w))) }),
         t => Err(format!("%sys-eval: no tier {t}")),
@@ -104,17 +104,27 @@ fn raw(m: &Mem, w: W, held: &mut Vec<Vec<i64>>) -> i64 {
     held[held.len() - 1].as_ptr() as i64
 }
 
+/// Call -1 and calls of functions, which only a dynamic program has: its binary sets them, so one library serves both.
+pub static FOREIGN: std::sync::OnceLock<unsafe fn(i64, [i64; 10]) -> i64> = std::sync::OnceLock::new();
+
+/// Finds the function a name stands for (call -1), or calls the one at the address N.
+///
+/// # Safety
+/// N is -1 and V[0] a C string, or N is the address of a C function that takes V.
+pub unsafe fn foreign(n: i64, v: [i64; 10]) -> i64 {
+    let [p, q, r, s, t, u, w, x, y, z] = v;
+    if n == -1 { return unsafe { libc::dlsym(libc::RTLD_DEFAULT, p as *const libc::c_char) as i64 } }
+    unsafe { std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64>(n as usize)(p, q, r, s, t, u, w, x, y, z) }
+}
+
 /// The system call A[0] (what it gives, or -errno), or the C function at the address A[0]. Call -2 starts the program A[1] = (FILE ARGV), found on the path, and gives its number. Call -1 gives the address of the function a name stands for, 0 for none: only a dynamic program has any.
 pub fn call(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let (mut held, mut v, n) = (Vec::new(), [0i64; 10], m.int(a[0]).ok_or("%sys-call: the number is an int")?);
     for (to, w) in v.iter_mut().zip(items(a[1])) { *to = raw(m, w, &mut held) }
-    let [p, q, r, s, t, u, _w, _x, _y, _z] = v;
+    let [p, q, r, s, t, u, ..] = v;
     m.mk_int(match n {
         -2 => unsafe { start(p as *const libc::c_char, q as *const *mut libc::c_char) },
-        #[cfg(not(target_feature = "crt-static"))]
-        -1 => unsafe { libc::dlsym(libc::RTLD_DEFAULT, p as *const libc::c_char) as i64 },
-        #[cfg(not(target_feature = "crt-static"))]
-        4096.. => unsafe { std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64>(n as usize)(p, q, r, s, t, u, _w, _x, _y, _z) },
+        -1 | 4096.. if let Some(f) = FOREIGN.get() => unsafe { f(n, v) },
         _ => match unsafe { libc::syscall(n as libc::c_long, p, q, r, s, t, u) } { -1 => -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)), r => r },
     })
 }

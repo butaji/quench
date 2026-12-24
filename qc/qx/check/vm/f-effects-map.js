@@ -1,0 +1,1 @@
+let m=new Map([[1,1],[2,2],[3,3]]),n=0;m.forEach((v,k)=>{n++;if(n<100){m.delete(k);m.set(k,v)}if(n===50)m.clear()});let s=new Set([1]);let c=0;for(let v of s){if(c++<1000){s.delete(v);s.add(v)}}print(n===50&&c===1001?"ok":n+" "+c)
