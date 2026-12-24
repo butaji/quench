@@ -47,8 +47,8 @@
 (define (priv-learn c o k) (-> (PrivSite JSObject PrivKey) int) (changes c)
   (let ((sh (%load o T-SHAPE)))
     (if (dict? o) 0
-        (let ((s (shape-node-of sh k)))
-          (if (%null? s) 0
+        (let ((s (shape-at sh k)))
+          (if (%lt (%load s 2) 0) 0
               (if (%lt (%load s 3) SH-ACCESSOR)
                   (begin (%store c 0 sh) (%store c 1 k) (%store c 2 (%load s 2)) (%store c 3 (bool (%eq (%and (%load s 3) 1) 1))) 0) 0))))))
 (define (cx-private-get e sc) (-> (Tree Scope) (-> (Env) JSValue))
@@ -174,7 +174,7 @@
             (body (if (%null? cmake) (quote ()) (cmake cenv proto)))
             (run (realm-run rm (class-wrapper has-super body cenv ctor-slot fields-slot (site))))
             (F (mkfn-raw rm (if has-super (quote derived) (quote base)) (if (if has-super (not (%null? body)) #f) (derived-run run) run) fname nparams (quote ()))))
-       (begin (set-src F src) (%store F 1 ctorp)
+       (begin (set-src rm F src) (%store F 1 ctorp)
               (def-data F (quote prototype) proto 0)
               (def-data proto (quote constructor) F 5)
               (env-put cenv ctor-slot F)
