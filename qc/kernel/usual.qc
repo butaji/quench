@@ -1,5 +1,4 @@
 (define US-SMALL 40)
-(define US-MOST 2400)
 (define (us-way? t)
   (cond ((if-term? t) (if (calm? (cadr t)) (if (us-way? (caddr t)) #t (us-way? (cadddr t))) #f))
         ((pair? (lone-let t)) (let ((l (lone-let t))) (if (pair? l) (if (us-way? (kp-value l)) (us-way? (kp-body l)) #f) #f)))
@@ -67,6 +66,6 @@
         (else (fold-term (fn (x yes) (if yes #t (us-open? own x))) #f t))))
 (define (usual st f e)
   (let ((own (us-own e (quote ()))))
-    (if (if (fits? (caddr e) US-MOST) (not (us-open? own (caddr e))) #f)
+    (if (if (fits? (caddr e) VR-SIZE) (not (us-open? own (caddr e))) #f)
         (let ((r (us-go st (%cons f own) (caddr e) (quote ()) (quote ())))) (%cons (list (quote fn) (cadr e) (%car r)) (%cdr r)))
         (%cons e (quote ())))))
