@@ -2,7 +2,7 @@
 (define (unit-compiler spec lower table names links helpers) (-> ((-> ((seq data) (seq (seq data))) data) (-> (data int int sym) data) (seq data) (seq (pair sym (or nil (pair (lits syntax) nil)))) RowMap (seq (seq data))) (-> ((seq data) (-> () int)) data))
   (fn (unit next)
     (let ((code (spec table (unit-facts names unit))))
-      (if (head-is? code (quote mix-error)) (quote ()) (entered lower (list (quote world) (app helpers (rows-named links (names-in code (quote ())) (quote ()))) code) next (next))))))
+      (if (head-is? code (quote mix-error)) (quote ()) (entered lower (list (quote world) (%cons (quote proven) (app helpers (rows-named links (names-in code (quote ())) (quote ())))) code) next (next))))))
 (define (entered lower program next at)
   (let ((low (lower program (%state) at "")))
     (cond ((head-is? low (quote clif-error)) (quote ())) ((%eq at (next)) (%sys-emit low)) (else (entered lower program next (next))))))

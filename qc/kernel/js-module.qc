@@ -41,7 +41,7 @@
   (set-exps! rec (nm-put (%load rec 7) key (fn (env) v)) (nm-put (%load rec 8) key (Local key local (quote ())))))
 (define (mod-parse w path src) (-> (World sym sym) ModRec)
   (match ((run-parse (run-program (seg-run-rec))) src path (quote module))
-    ((ParseErr message) (throw-parse (cur-realm) path message))
+    ((ParseErr why) (throw-parse (cur-realm) path why))
     ((ParseOk items callers types) (mod-register w path items callers types))))
 (define (mod-typed w key path type src) (-> (World sym sym sym sym) ModRec)
   (let ((rec (mod-block w key (mod-namespace) (quote ())))) (begin (mod-enter! w key rec) (mod-synth rec (type-value type src)) rec)))

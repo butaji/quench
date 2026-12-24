@@ -1,0 +1,1 @@
+let bad=0;for(let [a,b] of [["(",")"],["[","]"],["-",""],["!",""],["`${","}`"],["if(1)",""],["f(",")"],["new ",""],["{a:","}"],["function f(){","}"],["class A extends ",""]]){let s=a.repeat(100000)+"0"+b.repeat(100000);try{new Function(a==="{a:"?"("+s+")":s)}catch(e){if(!(e instanceof RangeError||e instanceof SyntaxError))bad++}}print(bad===0?"ok":bad)
