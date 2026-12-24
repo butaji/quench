@@ -65,6 +65,7 @@
         (CkAloneWrong (quote activated-past.qc) "an operation was written past the Activator")
         (CkAloneWrong (quote activated-other.qc) "an operation of ops.qc without a shape of its own was written past the Activator")
         (CkAloneWrong (quote proven-by-hand.qc) "facts that the prover did not give were handed to the Activator")
+        (CkAloneWrong (quote known-written.qc) "an operation whose answer is known was handed to the Activator")
         (CkAloneWrong (quote called-operation.qc) "a call was made without asking whether its name is an operation")
         (CkAloneWrong (quote code-constant.qc) "code for a constant was put together by hand")
         (CkAloneWrong (quote code-test.qc) "code for a test was put together by hand")

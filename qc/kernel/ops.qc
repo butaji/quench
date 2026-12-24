@@ -1,8 +1,8 @@
 (define OPS (quote (
   (%add 2 (int int) add total none iadd (((any 0) any a)) 4 either) (%sub 2 (int int) sub total none isub (((any 0) any a)) 4)
   (%mul 2 (int int) mul total none imul (((any 1) any a) ((any (pow2 k)) any (%shl a k))) 10 either)
-  (%div 2 (int int) div asks none () (((any 1) any a) (((span 0 4611686018427387904) (pow2 k)) any (%shr a k))) 67)
-  (%rem 2 (int int) rem asks none () ((((span 0 4611686018427387904) (pow2 k)) any (%and a (%sub b 1))) (((below b) (but 0)) any a)) 77)
+  (%div 2 (int int) div asks none () (((any 1) any a) (((least 0) (pow2 k)) any (%shr a k))) 67)
+  (%rem 2 (int int) rem asks none () ((((least 0) (pow2 k)) any (%and a (%sub b 1))) (((below b) (but 0)) any a)) 77)
   (%and 2 (int int) and total none band (((any -1) any a) (((below (%add b 1)) (mask k)) any a)) 6 either) (%or 2 (int int) or total none bor (((any 0) any a)) 6 either)
   (%xor 2 (int int) or total none bxor (((any 0) any a)) 6 either) (%shl 2 (int int) shl total none ishl (((any 0) any a)) 4) (%shr 2 (int int) shr total none sshr (((any 0) any a)) 4)
   (%lt 2 (int int) lt total none slt () 11) (%le 2 (int int) le total none sle () 15) (%eq 2 (int int) eq total none eq () 15 either) (%eq? 2 () ident total none () () 4 either)

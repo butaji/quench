@@ -9,3 +9,4 @@
           ((%eq? h (quote let)) (f (caddr t) (fold (fn (b s) (f (cadr b) (f (%car b) s))) s (cadr t))))
           ((%eq? h (quote fn)) (f (caddr t) (fold f s (cadr t))))
           (else (fold f s t)))))
+(define (plain-float? v) (%feq (%fsub v v) 0.0))
