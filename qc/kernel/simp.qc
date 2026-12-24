@@ -53,7 +53,6 @@
 (define (table-room t) (%shr (cells-in t 0) 3))
 (define (cells-in t n) (if (pair? t) (cells-in (%cdr t) (cells-in (%car t) (%add n 1))) n))
 (define (uses st x) (hm-or (%load st R-CENSUS) x 0))
-;; Drop references to the old term before the next frames pass.
 (define (simp-pass st t)
   (begin (ask! st (list (quote simp) (table-room t)))
          (tally! st t 1)
