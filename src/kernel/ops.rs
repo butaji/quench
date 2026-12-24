@@ -1,6 +1,6 @@
 use std::io::Write;
 
-use super::mem::{self, layout, Fault, K_BLOCK, K_CLO, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
+use super::mem::{self, layout, Fault, K_BLOCK, K_CLO, K_INT64, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
 use super::show;
 use super::native::fault_text;
 
@@ -150,6 +150,9 @@ pub const OPS: &[(&str, OpFn)] = &[
         map.chunks_exact_mut(8).for_each(|w| { let own = read && (w[7] & 0x20 != 0 || w[7] & 0xc0 == 0); w.copy_from_slice(&u64::from(!own).to_le_bytes()) });
         Ok(W::ZERO)
     }),
+    // A program chooses the number in a boxed integer, so a head is an object or nothing.
+    ("%head", |_, a| if a[0].is_ptr() { let w = mem::get(a[0], 1); Ok(if w.is_ptr() && mem::kind_of(a[0]) != K_INT64 { w } else { W::NIL }) } else { Err(fault_text(const { layout("F-BLOCK") }, a[0]).into()) }),
+    ("%as-block", |m, a| Ok(block(m, a[0])?)),
 ];
 /// Each op's arity, as qc/kernel/ops.qc states it.
 pub const ARITY: [usize; OPS.len()] = { let (mut a, mut i) = ([0; OPS.len()], 0); while i < OPS.len() { a[i] = mem::word_of(include_str!("../../qc/kernel/ops.qc"), OPS[i].0) as usize; i += 1 } a };
