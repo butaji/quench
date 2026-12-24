@@ -4,7 +4,7 @@
 (define (slot-no c) (-> (Cache) int) (let ((i (slot-at c))) (if (%eq i NO-SLOT) -1 i)))
 (define (slot-of-own t i) (-> (LuaTable Size) Value) (%load (%load t T-SLOTS) i))
 (define (key-cache) (let ((c (cache-at 0))) (begin (cache-miss c) c)))
-(define UNSET-RUN (fn (this n a b c more) NONE))
+(define UNSET-RUN (fn (this n a b c more) (quote ())))
 (define (cache-at n) (let ((c (%alloc 10))) (begin (%store c 8 (quote ())) (%store c 9 UNSET-RUN) (%store c 0 (quote ())) (%store c 1 (as-size NO-SLOT)) (%store c 2 (quote ())) (%store c 3 (quote ())) (%store c 4 n) (%store c 5 (quote ())) (%store c 6 (quote ())) (%store c 7 0) c)))
 (define TOMB #f)
 (define NO-ITEMS (%alloc 0))

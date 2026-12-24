@@ -118,7 +118,7 @@
 (define (known-root ks fx strs names seen floats) (-> ((seq Known) LuaFacts StrTree (pair sym sym) (seq SiteFact) StrTree) ChunkRoot)
   (if (%null? ks) (ChunkRoot fx strs names ks seen floats)
       (let* ((made (made-new (len ks))) (root (ChunkRoot fx strs names (%cons (known-ats ks) (known-call made)) seen floats))) (begin (known-made made 0 ks root) root))))
-(define (known-call made) (-> (Made) KnownCall) (fn (i env this n a b c more) (let ((run (%load made i))) (if (%eq? run 0) NONE (run env this n a b c more)))))
+(define (known-call made) (-> (Made) KnownCall) (fn (i env this n a b c more) (let ((run (%load made i))) (if (%eq? run 0) (quote ()) (run env this n a b c more)))))
 (define (known-made made i ks root) (-> (Made int (seq Known) ChunkRoot) int) (fills made)
   (if (%null? ks) 0 (begin (%store made i (known-routine (%car ks) root)) (known-made made (%add i 1) (%cdr ks) root))))
 (define (known-routine kn root) (-> (Known ChunkRoot) Routine)

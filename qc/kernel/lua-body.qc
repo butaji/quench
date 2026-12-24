@@ -28,7 +28,7 @@
 (define (returns-last? ss) (-> ((seq Stmt)) truth)
   (if (%null? ss) #f (match (%car ss) ((Return _ _) #t) (else (returns-last? (%cdr ss))))))
 (define (body-code ss sc) (-> ((seq Stmt) Scope) LastAct)
-  (if (%null? ss) (fn (env) NONE)
+  (if (%null? ss) (fn (env) (none-of (caller-of env)))
       (let ((s (%car ss)) (post (known-marks ss (next-sc (%car ss) sc #f (quote ())))))
         (match s
           ((Return es _) (return-now (exprs-in es) sc))
@@ -60,5 +60,5 @@
         ((Method _ _ _ _) (return-tail xs sc))
         ((Const k) (if (%eq? k (quote vararg)) (return-tail xs sc) (cx (%car xs) sc)))
         (else (cx (%car xs) sc)))
-      (let ((vs (cx-list xs sc cxm))) (fn (env) (results (vs env))))))
-(define (return-tail xs sc) (-> ((seq Expr) Scope) LastAct) (let ((h (cs-return xs sc))) (fn (env) (ret-vals (h env)))))
+      (let ((vs (cx-list xs sc cxm))) (fn (env) (results (caller-of env) (vs env))))))
+(define (return-tail xs sc) (-> ((seq Expr) Scope) LastAct) (let ((h (cs-return xs sc))) (fn (env) (ret-vals (h env) (caller-of env)))))

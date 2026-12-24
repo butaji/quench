@@ -134,7 +134,7 @@
     (else 0)))
 (define (own-slots b closed k) (-> (Block bool int) int) (if (if closed #t (makes-closure? b)) 0 (%add k (block-size (stmts-in b) 0 0))))
 
-(define (native f) (-> ((-> ((seq Level) (seq Value)) (seq Value) Answer)) Value) (fn (this n a b c more) (results (f this (args-list n a b c more)))))
+(define (native f) (-> ((-> ((seq Level) (seq Value)) (seq Value) Answer)) Value) (fn (this n a b c more) (results this (f this (args-list n a b c more)))))
 (define (put-args f k a b c more) (-> (Frame int Value Value Value (seq Value)) int)
   (begin (if (%lt 0 k) (env-put f 0 a) (quote ())) (if (%lt 1 k) (env-put f 1 b) (quote ())) (if (%lt 2 k) (env-put f 2 c) (quote ()))
          (if (%lt 3 k) (fill-slots f 3 k more) 0)))
