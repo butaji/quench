@@ -111,7 +111,7 @@
  (gives spec-apart rterm) (takes spec-apart annp division) (takes code-apart sxb hdefs rterm) (gives code-apart rterm) (takes ap-consts sxb rterm nbseen) (gives ap-consts nbseen)
  (takes ap-named namesyms sym names int) (gives ap-named namesyms) (takes finish-apart (pair (lits let) (pair allfns (pair rterm nil)))) (gives finish-apart rterm) (takes ap-taken sxb allfns int)
  (takes ap-number sxb int) (gives ap-number sym) (takes ap-sort sxb names _) (gives ap-sort names) (takes ap-out sxb rterm) (gives ap-out rterm) (takes let-over rbinds rterm) (gives let-over rterm)
- (takes ap-binds rterm) (gives ap-binds rbinds) (gives ap-taken hdefs) (takes ap-in sxb rterm) (gives ap-in rterm) (takes spec-rounds sxb annp division int)
+ (takes ap-binds rterm) (gives ap-binds rbinds) (gives ap-taken hdefs) (takes ap-in sxb rterm) (gives ap-in rterm) (takes spec-rounds sxb (-> (sxb hdefs rterm) (pair rterm rnames)) annp division int) (takes spec-lined (-> (sxb hdefs rterm) (pair rterm rnames)) annp division)
  (takes init-env sxb inputs division) (type ratoms (seq ratom)) (type memomap (or nil (block int (seq (pair int (pair any (pair sym valcells))))) (pair memomap memomap)))
  (takes memo-get int any memomap) (takes memo-put int any sym valcells memomap) (gives memo-put memomap) (type bindmap (or nil (block int (pair sym rterm)) (pair bindmap bindmap)))
  (type bindings (or (lits failed) bindmap)) (gives fits bindings) (gives fits-args bindings) (gives fits-all bindings) (gives bind-var bindmap) (takes bound _ bindmap) (takes build _ _ bindmap)
