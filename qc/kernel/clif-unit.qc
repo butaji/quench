@@ -36,7 +36,7 @@
 (define (slot-tables! cx n) (-> (PCx int) int) (fills cx)
   (begin (%store (%load cx COUNTS) SLOTTED (tab-new n)) (%store (%load cx COUNTS) LIVE (tab-new n)) (%store (%load cx COUNTS) DROPPED (tab-new 64)) (%store cx DEATHS (tab-new 64)) (%store (%load cx NUMS) PAUSES 1) 0))
 (define (prep cx e) (-> (PCx Expr) Expr)
-  (let ((u (pairs-apart cx (gsub cx (expr-of (handed-over cx (printer-form (anf-tail cx (beta e)))) printer-op?) 1)))) (begin (tiny-fns! cx u) (inline cx u 0 (sites-of u)))))
+  (let ((u (pairs-apart cx (gsub cx (expr-of (handed-over cx (printer-form (anf-tail cx (beta e)))) printer-op?) 1)))) (begin (tiny-fns! cx u) (inline cx u 0))))
 (define (known-spans t open) (-> (Expr Marks) (-> (sym) int))
   (let* ((ints (fixed-ints t (quote ()))) (facts (sn-facts (spans (fn (x) (quoted-value ints x)) (given-names open (residual t)))))) (fn (x) (let ((f (names-or facts x SN-ANY))) (level-of (%car f) (sn-lo f) (sn-hi f))))))
 (define (fixed-ints e m) (match e ((Let bs b) (fixed-ints b (fold (fn (c acc) (match (bind-value c) ((Lit v) (match v ((Number i) (names-put acc (bind-name c) (sn-int i i))) (else acc))) (else acc))) m bs))) (else m)))
