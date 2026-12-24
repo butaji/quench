@@ -399,7 +399,7 @@
          (let ((v (num-closed-value e out acc))) (if (%null? v) v (num-closed-turn next out v)))
          acc))
     (else (quote ()))))
-(define (num-fixed-turn turn out count acc fuel) (-> (NumStep int int float int) (or int float nil))
+(define (num-fixed-turn turn out count acc fuel) (-> (NumStep int int float int) (or JSNumber nil))
   (cond ((%eq count 0) (float-out acc))
         ((%eq fuel 0) (quote ()))
         (else (let ((v (num-closed-turn turn out acc)))
@@ -407,7 +407,7 @@
                       ((or (fnan? v) (finf? v)) (quote ()))
                       ((%eq (%fbits v) (%fbits acc)) (float-out v))
                       (else (num-fixed-turn turn out (%sub count 1) v (%sub fuel 1))))))))
-(define (num-fold-turn test key turn out start initial) (-> (NumTest sym NumStep int int (seq (pair int int))) (or nil int float))
+(define (num-fold-turn test key turn out start initial) (-> (NumTest sym NumStep int int (seq (pair int int))) (or nil JSNumber))
   (let ((check (fn (a b less)
           (match a
             ((NumSlot i)
@@ -416,11 +416,11 @@
                    (let* ((first (%cdr row)) (count (if (%lt bound first) 0 (%add 1 (%div (%sub bound first) stride)))))
                      (let ((sum (num-reduce turn out (Progression i first bound stride) count
                                   (if (%eq count 0) NUM-EXACT-MAX (%div (%sub NUM-EXACT-MAX start) count)) start)))
-                       (if (%null? sum) (num-fixed-turn turn out count (%i2f start) 8) sum)))
+                       (if (%null? sum) (num-fixed-turn turn out count (%i2f start) 8) (whole-num sum))))
                    (quote ()))))
             (else (quote ()))))))
     (match test ((NumLess a b) (check a b #t)) ((NumMost a b) (check a b #f)) (else (quote ())))))
-(define (num-fold-span step blocks out initial) (-> (NumStep NumBlocks int (seq (pair int int))) (or nil int float))
+(define (num-fold-span step blocks out initial) (-> (NumStep NumBlocks int (seq (pair int int))) (or nil JSNumber))
   (match step
     ((NumPut i e tail)
      (let ((x (num-natural e)))

@@ -201,7 +201,7 @@
   (let ((b (%load m 1))) (begin (if (cls? b (quote arraybuffer)) (begin (ty-detach-buf b) 0) 0) (%store m 1 (quote ())) 0)))
 (define (memory-grow m by) (-> (MemSeat JSValue) JSValue)
   (let ((was ((%load (wasm-engine) E-GROW) (%load m 0) (grow-by by) (quote ()))))
-    (if (%lt was 0) (throw-error (%load (cur-realm) (R-RANGEERRP)) "the memory cannot grow that far") (JSInt was))))
+    (if (%lt was 0) (throw-error (%load (cur-realm) (R-RANGEERRP)) "the memory cannot grow that far") (whole-num was))))
 (define (grow-by v) (-> (JSValue) int)
   (let ((n (to-integer (to-number v)))) (if (int? n) (if (if (%lt n 0) #f (%le n 4294967295)) n (wasm-type-error "the count is out of range")) (wasm-type-error "the count is out of range"))))
 (define (this-table v) (-> (JSValue) Ext) (if (cls? v (quote wasmtable)) (%load v 3) (wasm-type-error "a WebAssembly.Table is needed")))
