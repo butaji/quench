@@ -1,6 +1,6 @@
 (define (share-alike st ds main)
   (let* ((names (name-set (map (fn (d) (%car d)) ds))) (uses (unit-sites ds main))
-         (groups (map (fn (g) (%cons g (%cons (matrix (row-consts (%car g)) (map row-consts (%cdr g))) (matrix (row-calls (%car g)) (map row-calls (%cdr g)))))) (settled (map (fn (d) (alike-row st d names (lone-unit? uses (%car d)))) ds))))
+         (groups (map (fn (g) (%cons g (%cons (matrix (row-consts (%car g)) (map row-consts (%cdr g))) (matrix (row-calls (%car g)) (map row-calls (%cdr g)))))) (settled (map (fn (d) (alike-row st d names (if (fits? (caddr d) SHARE-SIZE) (lone-unit? uses (%car d)) #f))) ds))))
          (xs (alike-extras groups (hm-new 1) 0))
          (reps (class-names (map (fn (g) (%car g)) groups))) (ts (tokens st main names (hm-new 1) (quote ()))))
     (%cons (map (fn (g) (alike-def st (names-parted st (%car (%car (%car g))) (map (fn (r) (%car r)) (%cdr (%car g)))) (own-vectors (%car g) xs) (%car (%cdr g)) (%cdr (%cdr g)) xs reps names)) groups)
