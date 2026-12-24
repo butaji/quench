@@ -92,7 +92,7 @@
   (let* ((given (read-text in)) (_ (%sys-remove in))
          (path (memo-as "compile" (in-root "target/qx-compiled") (cat (list (itos (mixed (%hash (%symcat img ann)) (%hash given))) ".qc"))
                        (fn (tmp path) (%sys-rename (run-io img (fn (i) (wrote? i (cat (list "(spec " (read-text ann) " " given ")")))) (cat (list (io-of img) ".out"))) tmp)))))
-    (begin (if (%sys-load (list path) #f slot) 0 (fail (%sys-text (%sys-value slot)))) (mixed-or-fail (%sys-value slot)))))
+    (begin (if (%sys-load (list (one-way-made "program" path)) #f slot) 0 (fail (%sys-text (%sys-value slot)))) (mixed-or-fail (%sys-value slot)))))
 (define (realize-in-slot r) (real-term (realize-in r (quote (ann svals)) 110)))
 (define (linked-image lang file args)
   (let* ((runtime (main-image (%sys-text lang))) (links (one-in (read-text (%symcat runtime ".links")))))
