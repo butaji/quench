@@ -24,6 +24,7 @@
 (define (map-on f xs s)
   (if (pair? xs) (let* ((r (f (%car xs) s)) (rest (map-on f (%cdr xs) (%cdr r)))) (%cons (%cons (%car r) (%car rest)) (%cdr rest))) (%cons (quote ()) s)))
 (define (fold f acc xs) (if (pair? xs) (fold f (f (%car xs) acc) (%cdr xs)) acc))
+(define (twins? same? as bs) (cond ((%null? as) (%null? bs)) ((%null? bs) #f) ((same? (%car as) (%car bs)) (twins? same? (%cdr as) (%cdr bs))) (else #f)))
 (define (any? p xs) (if (%null? xs) #f (if (p (%car xs)) #t (any? p (%cdr xs)))))
 (define (all? p xs) (if (%null? xs) #t (if (p (%car xs)) (all? p (%cdr xs)) #f)))
 (define (mem? x xs) (if (%null? xs) #f (if (%eq? x (%car xs)) #t (mem? x (%cdr xs)))))
