@@ -65,7 +65,7 @@
    (let ((l (gc-hole from (gc-lines-full (gc-st S-EPOCH)))))
      (if (%lt l le)
          (let ((e (gc-free-end (%add l 1) le)) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
-           (if (%le n room) (gc-take a (%add a (if (%le room GROW-BYTES) room (gc-smaller room (gc-up (gc-larger n (%add GROW-BYTES (%sub (gc-st S-BUDGET) (gc-st S-SPENT)))) LINE-BYTES)))))
+           (if (%le n room) (gc-take a (%add a (if (%le room GROW-BYTES) room (gc-smaller room (gc-up (gc-larger n (gc-larger GROW-BYTES (%sub (gc-st S-BUDGET) (gc-st S-SPENT)))) LINE-BYTES)))))
                (if (%eq e le) (gc-grow n a)
                    (let ((s (gc-set S-SCAN a)) (b (%add ls (%shr (%sub (gc-st S-BIG) lo) LINE-SHIFT)))) (gc-find-big n (if (%lt b e) e b) lo ls le)))))
          (gc-grow n (gc-st S-FRONTIER))))))
