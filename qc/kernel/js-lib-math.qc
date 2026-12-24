@@ -44,7 +44,7 @@
         (bi1 "sumPrecise" 1 this-any arg-any (fn (t v) (math-num (sum-floats (map tofloat (sum-items v))))))
         (math-random-row)))
 
-(define (math-num f) (num-norm-mul f))
+(define (math-num f) (num-word f))
 
 (define (math-sign x) (cond ((fnan? x) x) ((%feq x 0.0) x) ((%flt 0.0 x) 1.0) (else -1.0)))
 (define (math-round x)

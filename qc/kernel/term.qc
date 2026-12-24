@@ -18,3 +18,7 @@
           ((%eq? h (quote fn)) (f (caddr t) (fold f s (cadr t))))
           (else (fold f s t)))))
 (define (writes-slot? h) (case h ((%store %slot!) #t) (else #f)))
+(define (says-name? x t)
+  (cond ((%eq? (%kind t) (quote sym)) (%eq? t x))
+        ((%eq? (%kind t) (quote list)) (if (%eq? (%car t) (quote quote)) #f (if (says-name? x (%car t)) #t (says-name? x (%cdr t)))))
+        (else #f)))
