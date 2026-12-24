@@ -184,7 +184,7 @@
                     ((not (equal? next (list f (list (quote %add) i step) p w))) 0)
                     ((names-get (names-seen (cadddr body) (quote ())) f) 0)
                     (else (list room (list (quote fn) ps
-                            (list (quote if) test (call-of f (list (list (quote %add) i step) p (list (quote %add) x i))) (cadddr body)))))))))))
+                            (list (quote if) test (head-call f (list (list (quote %add) i step) p (list (quote %add) x i))) (cadddr body)))))))))))
 (define (br-in t f e)
   (let* ((ps (cadr e)) (body (caddr e))
          (r (if (if-term? body) (if (%eq (len ps) 3) (br-fast f ps body) 0) 0)))
