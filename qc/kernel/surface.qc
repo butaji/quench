@@ -300,10 +300,15 @@
       (h-fill-block
        (fn (bx e)
          (if (%eq? (nth e 2) 0) (l2 (quote %alloc) (ex bx (nth e 1)))
-             (ex bx (l3 (quote let) (l2 (l2 (quote fill%n) (nth e 1)) (l2 (quote fill%v) (nth e 2)))
-                        (l3 (quote let) (l1 (l2 (quote block%) (quote (%alloc fill%n))))
-                            (l3 (quote let) (l1 (l2 (quote fill%) (quote (fn (i) (if (%lt i fill%n) (begin (%store block% i fill%v) (fill% (%add i 1))) block%)))))
-                                (quote (fill% 0)))))))))
+             (let ((held (fn (x name) (if (atom? x) x name))) (row (fn (x name) (if (atom? x) (quote ()) (l1 (l2 name x))))))
+               (let ((n (held (nth e 1) (quote fill%n))) (v (held (nth e 2) (quote fill%v))))
+                 (ex bx (lets (row (nth e 1) (quote fill%n))
+                          (lets (row (nth e 2) (quote fill%v))
+                            (l3 (quote let) (l1 (l2 (quote block%) (l2 (quote %alloc) n)))
+                                (l3 (quote let) (l1 (l2 (quote fill%) (l3 (quote fn) (quote (fill%i))
+                                                                          (l4 (quote if) (l3 (quote %lt) (quote fill%i) n)
+                                                                              (l3 (quote begin) (l4 (quote %store) (quote block%) (quote fill%i) v) (quote (fill% (%add fill%i 1)))) 0))))
+                                    (quote (begin (fill% 0) block%))))))))))))
       (filled-later?
        (fn (x)
          (if (pair? x)
@@ -321,7 +326,17 @@
       (allocs?
        (fn (x)
          (if (pair? x)
-             (if (%eq? (%car x) (quote quote)) 0 (if (%eq? (%car x) (quote quasiquote)) 0 (if (%eq? (%car x) (quote %alloc)) 1 (some allocs? x))))
+             (let ((is? (fn (h) (%eq? (%car x) h))))
+               (if (is? (quote quote)) 0
+                   (if (is? (quote quasiquote)) (hole-allocs? (tl x))
+                       (if (is? (quote %alloc)) 1
+                           (if (is? (quote case)) (if (allocs? (nth x 1)) 1 (some (fn (cl) (some allocs? (tl cl))) (drop x 2))) (some allocs? x))))))
+             0)))
+      (hole-allocs?
+       (fn (x)
+         (if (pair? x)
+             (if (if (%eq? (%car x) (quote unquote)) 1 (%eq? (%car x) (quote unquote-splicing))) (some allocs? (tl x))
+                 (if (hole-allocs? (%car x)) 1 (hole-allocs? (%cdr x))))
              0)))
       (h-case
        (fn (bx e)

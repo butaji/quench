@@ -5,5 +5,5 @@
 (sig use (-> (Ints) int))
 (define (use t) (begin (put2 t) (%add 1 (%load t 0))))
 (sig make (-> () Ints))
-(define (make) (let ((t (%alloc 1))) (begin (%store t 0 1) t)))
+(define (make) (make-block 1))
 (use (make))
