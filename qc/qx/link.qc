@@ -170,5 +170,5 @@
          (table (table-of as)) (parts (UNIT-PARTS around (known-linked (all-kids (kid (kid table 1) 5)) (all-kids rows))))
          (all (map (fn (t) (worked-out t (quote ()))) (all-kids (value-of (quote bc) (quoted (realize (list (kid parts 0) (kid parts 1) (lowered (kid parts 2))))) 14))))
          (used (names-in all (quote ()))))
-    (image-in (PROGRAM-SLOTS) (cat (list (%sys-text lang) name)) (app all (list table (quoted (unit-inputs as)) (quoted (rows-by-name (map (fn (r) r) rows) (quote ())))))
+    (image-in (PROGRAM-SLOTS) (cat (list (%sys-text lang) name)) (app all (list table (quoted (unit-inputs as)) (quoted (rows-by-name (map (fn (r) r) rows) (quote ()))) (quoted (keep (fn (r) (%eq? (kid r 1) (quote helper))) (all-kids rows)))))
       (linked-world (Unproved "quench's run-time compiler holds the annotation of its interpreter") used links 0))))

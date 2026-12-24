@@ -139,7 +139,7 @@
                             (quote (set_pinned_reg old))
                             (list (quote return) (quote r))))))
                 (%cons (func-out (clif-code cx host)) (map (fn (f) (func-out (all-kids (kid f 1)))) (lsort (code-at cx FUNCS) func-less?))))))
-                (if (num-at cx OPEN) (exports-of cx t open) (quote ())))))))))))
+                (if (num-at cx OPEN) (app (helper-rows cx) (exports-of cx t open)) (quote ())))))))))))
 (define (func-out e) (-> ((seq data)) data) (if (pair? e) (%cons (%car e) (map (fn (x) (base-of (name-in-term x))) (%cdr e))) e))
 (define (base-of x) (-> (sym) sym)
   (let ((j (last-at x "%" 0 -1))) (if (if (%lt j 0) #f (if (lower-at? x (%add j 1)) (digits-from? x (%add j 2)) #f)) (base-of (%slice x 0 j)) x)))
@@ -166,6 +166,7 @@
            (tiny! cx x (NoSmall (quote ())))
            (cond ((%eq? kind (quote const)) (begin (fixed-name! cx x (Lit (const-in at))) (global! cx x (ConstGlobal (const-in at)))))
                  ((%eq? kind (quote value)) (global! cx x (SlotGlobal -1 0)))
+                 ((%eq? kind (quote helper)) (count! cx SHARED base 1))
                  ((%eq? kind (quote pair)) (global! cx x (SlotGlobal -1 1)))
                  (else (begin (fn-is! cx x (%cons x (int-in-term (kid i 4)))) (global! cx x (FnGlobal x)) (count! cx FOBJ x -1)
                               (small-set! cx x small)))))))
@@ -175,6 +176,7 @@
     (case (kid i 1)
       ((const) (quote ()))
       ((value pair) (list (list (gsym x) at)))
+      ((helper) (list (list x at)))
       (else (list (list (fobj-name x) (kid at 0)) (list x (kid at 1)))))))
 (define (import-entries is) (if (pair? is) (app (import-entry (%car is)) (import-entries (%cdr is))) (quote ())))
 (define (small-of cx x) (-> (PCx sym) data)
@@ -188,6 +190,9 @@
     (match e
       ((Fun ps _) (list (base-name x) (quote fn) x (len ps) (small-of cx x)))
       (else (if (const-term? e) (list (base-name x) (quote const) (printer-form e) x) (list (base-name x) (if (cons-term? e) (quote pair) (quote value)) x))))))
+; The shared helpers of a program: a unit compiled while it runs calls these, and prints none of its own.
+(define (helper-rows cx) (-> (PCx) (seq data))
+  (over (fn (f acc) (let ((x (name-in-term (kid f 0)))) (if (tab-get (counts-in cx SHARED) x) (%cons (list x (quote helper) x) acc) acc))) (quote ()) (lsort (code-at cx FUNCS) func-less?)))
 (define (exports-of cx t open) (-> (PCx Expr Marks) (seq data))
   (match t
     ((Let bs b) (over (fn (c acc) (if (if (fn? (bind-value c)) (%eq (mark-of open (bind-name c) 0) 1) #t) (%cons (export-of cx c) acc) acc)) (exports-of cx b open) (rev bs)))
