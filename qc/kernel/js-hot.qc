@@ -113,7 +113,7 @@
 (define METHOD-WAYS (quote (("({" . "})") ("(class extends Object{" . "})") ("(" . ")") ("" . ""))))
 (define (fn-ways home) (-> (sym) (seq (pair sym sym))) (if (%eq? home (quote %home-none)) FN-WAYS METHOD-WAYS))
 (define LOOP-WAYS (quote (("()=>{" . "\n}"))))
-(define (own-trees text goal) (-> (sym Goal) (seq Tree)) (body-of ((run-parse (run-program (seg-run-rec))) text "again" goal)))
+(define (own-trees text goal) (-> (sym Goal) (seq Tree)) (body-of ((run-parse (run-program (seg-run-rec))) text "unit" (Again (Checked goal)))))
 (define (node-with ts from end) (-> ((seq Tree) int int) (or Tree nil))
   (if (pair? ts) (let* ((t (%car ts)) (b (if (pair? t) (if (text-at? t from end) t (node-with (if (pair? (%car t)) t (%cdr t)) from end)) (quote ())))) (if (%null? b) (node-with (%cdr ts) from end) b)) (quote ())))
 (define (text-at? t from end) (-> (Tree int int) truth) (let ((x (node-text t))) (if (%null? x) #f (match x ((Excerpt p) (if (%eq (%car (%cdr p)) from) (%eq (%cdr (%cdr p)) end) #f)) (else #f)))))
