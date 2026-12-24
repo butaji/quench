@@ -33,11 +33,11 @@
 (define (hot-reasons-of lang) (-> (sym) (seq Law))
   (let* ((ls (warmed-of lang)) (names (%cons "steps" (HOT-PROGRAMS))) (in (fn (dir) (fn (n) (cat (list dir n "." lang)))))
          (jobs (zip (%cons (in-steps lang) (map (in AWFY-DIR) (HOT-PROGRAMS))) (map (in (%symcat (dir-of (qx)) "qx-units-")) names)))
-         (ran (run-within (map (fn (j) (begin (%sys-write (%cdr j) "") (kept-job lang ls (%car j) (%cdr j) (if (%eq? (%car j) (in-steps lang)) (quote ()) (quote ("1" "1" "1")))))) jobs) (JOB-MS))))
+         (ran (run-within (map (fn (j) (begin (%sys-write (%cdr j) "") (unit-kept-job lang ls (%car j) (%cdr j) (if (%eq? (%car j) (in-steps lang)) (quote ()) (quote ("1" "1" "1")))))) jobs) (JOB-MS))))
     (reasons-of-language (cat (list "hot-reasonless-" lang "-")) names
       (map2 (fn (r said) (if (ran? r) said r)) ran (run-within (map (fn (j) (list (qx) "show" "units-reasons" (%cdr j))) jobs) (JOB-MS))))))
 (define (in-steps lang) (-> (sym) sym) (%symcat "qc/qx/check/facts/steps." lang))
-(define (kept-job lang ls file said args) (-> (sym (seq (seq int)) sym sym (seq sym)) (seq sym))
+(define (unit-kept-job lang ls file said args) (-> (sym (seq (seq int)) sym sym (seq sym)) (seq sym))
   (app (list "env" (%symcat "QX_UNITS=" said) (%symcat (dir-of (qx)) "quench") (facts-file "kept" lang) (text-at ls 2) file) args))
 (define (folds-laws) (-> () (seq Law))
   (let ((files (concat-map (fn (ext) (map (fn (n) (%symcat n ext)) (AWFY))) (list ".lua" ".js"))))
