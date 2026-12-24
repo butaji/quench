@@ -26,7 +26,7 @@
               ((%null? (%cdr parts)) (mod-parse w (%car parts) src))
               (else (mod-typed w key (%car parts) (%cdr parts) src)))))))
 (define (mod-of-object w key o) (-> (World sym JSObject) ModRec)
-  (let ((rec (mod-block w key (mod-namespace) (quote ()))) (ks (map to-string (keep (fn (k) (not (jsym? k))) (own-keys o)))))
+  (let ((rec (mod-block w key (mod-namespace) (quote ()))) (ks (map (fn (k) (to-string (key-text k))) (keep (fn (k) (not (jsym? k))) (own-keys o)))))
     (begin (mod-enter! w key rec) (set-state! rec (quote done)) (set-linked! rec 1)
            (each (fn (k) (mod-own! rec k k (js-get o k))) ks)
            (fill-defs (%load rec 2) (lsort (map (fn (k) (%cons k (fn () (js-get o k)))) ks) pair-less))
@@ -51,7 +51,7 @@
          (set-linked! rec 1)
          (fill-defs (%load rec 2) (list (%cons (quote default) (fn () v))))))
 (define (type-bytes src) (-> (sym) JSObject)
-  (let ((o (ty-build (js-get (realm-g (home-realm)) (quote Uint8Array)) (tcodes src 0 (tlen src)))))
+  (let ((o (ty-build (js-get (realm-g (home-realm)) (quote Uint8Array)) (map whole-num (tcodes src 0 (tlen src))))))
     (begin (set-immutable! (ty-buf o)) o)))
 (define (type-value type src) (-> (sym sym) JSValue)
   (case type

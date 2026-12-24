@@ -2,7 +2,7 @@
 (define (vreverse b lo hi)
   (let ((c (%copy b))) (let go ((i lo) (j (%sub hi 1))) (if (%lt i j) (let ((x (%load c i))) (begin (%store c i (%load c j)) (%store c j x) (go (%add i 1) (%sub j 1)))) c))))
 (define (vpart b lo hi)
-  (let* ((n (%sub hi lo)) (t (%alloc n))) (let go ((i 0)) (if (%lt i n) (begin (%store t i (%load b (%add lo i))) (go (%add i 1))) t))))
+  (let* ((n (%sub hi lo)) (t (fill-block n 0))) (let go ((i 0)) (if (%lt i n) (begin (%store t i (%load b (%add lo i))) (go (%add i 1))) t))))
 (define (vsort b lo hi less)
   (let* ((c (%copy b))
          (sink (fn (x lo j) (if (if (%lt lo j) (less x (%load c (%sub j 1))) #f) (begin (%store c j (%load c (%sub j 1))) (sink x lo (%sub j 1))) (%store c j x))))
