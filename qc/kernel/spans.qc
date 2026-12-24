@@ -42,8 +42,6 @@
 (define (sn-static v) (case (%kind v) ((int) (sn-int v v)) ((float) SN-FLOAT) ((sym) (list SN-SYM 0 0 (quote ()) (list v))) (else (sn-span (sn-kind-bit (%kind v)) 0 0))))
 
 (define (sn-facts s) (%car s))
-
-
 (define (sn-asks s) (cadddr s))
 (define (sn-by s) (%car (%cdr (%cdr (%cdr (%cdr s))))))
 (define (sn-live s) (%car (%cdr (%cdr (%cdr (%cdr (%cdr s)))))))
@@ -106,7 +104,7 @@
 (define (kn-on env) (names-put env KN-AGE (sn-span 1 0 0)))
 (define (kn-age env) (let ((e (names-get env KN-AGE))) (if (pair? e) (sn-lo (%cdr e)) -1)))
 (define (kn-aged env) (let ((n (kn-age env))) (if (%lt n 0) env (names-put env KN-AGE (sn-span 1 (%add n 1) (%add n 1))))))
-(define (kn-after env e) (if (%lt (kn-age env) 0) env (kn-ended env e)))
+(define (kn-after env e) (if (not (pair? e)) env (if (%lt (kn-age env) 0) env (kn-ended env e))))
 (define (kn-ended env e)
   (cond ((not (pair? e)) env) ((case (%car e) ((quote fn) #t) (else #f)) env)
         ((case (%car e) ((%store %slot!) #t) (else #f)) (kn-ends (kn-ended-all env (rd-args e)) (kn-class e)))
@@ -139,13 +137,14 @@
 (define (kn-spelt env t)
   (cond ((sym? t) (let ((e (names-get env (%symcat "=" t)))) (if (pair? e) (sn-from (%cdr e) t) t))) ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
         (else (let ((u (call-of (%car t) (map (fn (x) (kn-spelt env x)) (rd-args t))))) (if (reads-slot? (%car t)) (%symcat (%sys-text u) (kn-date env t)) u)))))
-(define (kn-live? env t) (if (%lt (kn-age env) 0) (kn-size-test? t) (if (pair? t) (kn-part? t) #f)))
+(define (kn-live? env t)
+  (cond ((not (pair? t)) #f) ((kn-part? t) (if (kn-size-test? t) #t (not (%lt (kn-age env) 0)))) ((kn-size-test? t) (%lt (kn-age env) 0)) (else #f)))
 (define (kn-size-test? t) (if (pair? t) (if (%eq? (%car t) (quote %eq?)) (let ((a (cadr t))) (if (pair? a) (if (%eq? (%car a) (quote %len)) (sym? (cadr a)) #f) #f)) #f) #f))
 (define (kn-of env t)
   (if (kn-live? env t) (let ((e (names-get env (kn-text env t)))) (if (pair? e) (%cdr e) (quote ()))) (quote ())))
 (define (kn-put env t f) (names-put env (kn-text env t) f))
 (define (kn-named env x e f)
-  (if (if (%lt (kn-age env) 0) #f (if (pair? e) (if (reads-slot? (%car e)) (kn-part? e) #f) #f)) (kn-word env x (kn-text env e) f) env))
+  (if (if (pair? e) (if (reads-slot? (%car e)) (if (kn-part? e) (not (%lt (kn-age env) 0)) #f) #f) #f) (kn-word env x (kn-text env e) f) env))
 (define (kn-word env x k f) (names-put (names-put env k (list (%car f) (sn-lo f) (sn-hi f) x (sn-atoms f))) (%symcat "=" x) (list SN-ALL 0 0 k)))
 (define (kn-told env t ways)
   (if (not (kn-live? env t)) ways
@@ -367,13 +366,3 @@
 (define (sn-exact st s fs) (sn-exact-in st (quote ()) s fs))
 (define (sn-exact-in st facts s fs)
   (fold (fn (f acc) (sn-run st acc f)) (sn-state facts (sn-facts s) (caddr s) (quote ()) SN-MAIN (quote ()) SN-DONE) fs))
-(define (spans-after st s t)
-  (let ((now (sn-settled st (sn-later (sn-state (sn-facts s) (quote ()) (names-put (caddr s) SN-MAIN (list (quote ()) (quote ()) t)) (sn-asks s) SN-MAIN (sn-live s) SN-DONE) SN-MAIN))))
-    (let ((e (sn-exact-reached st now))) (rounds-told st e (sn-live e)))))
-(define (sn-exact-reached st s)
-  (sn-reach st (sn-later (sn-state (names-put (quote ()) SN-MAIN SN-NONE) (sn-facts s) (caddr s) (quote ()) SN-MAIN (list SN-MAIN) SN-DONE) SN-MAIN) (quote ())))
-(define (sn-reach st s seen)
-  (let ((fs (keep (fn (f) (not (pair? (names-get seen f)))) (sn-waiting (%car (sn-todo s)) (%cdr (sn-todo s)) (quote ())))))
-    (if (%null? fs) s
-        (sn-reach st (fold (fn (f acc) (sn-run st acc f)) (sn-state (sn-facts s) (cadr s) (caddr s) (sn-asks s) (sn-by s) (sn-live s) SN-DONE) fs)
-                  (fold (fn (f m) (names-put m f 1)) seen fs)))))

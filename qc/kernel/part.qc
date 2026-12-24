@@ -20,7 +20,7 @@
       (%cons bs t)))
 (define (pt-same? st was d)
   (let ((e (names-get was (%car d))))
-    (if (pair? e) (if (%eq? (%cdr e) (cadr d)) #t (if (same-form? (%cdr e) (cadr d)) (pt-alike? st was (%cdr e) (cadr d)) #f)) #f)))
+    (if (pair? e) (if (%eq? (%cdr e) (cadr d)) #t (if (equal? (%cdr e) (cadr d)) #t #f)) #f)))
 (define (pt-alike? st was a b)
   (let* ((n (table-room a)) (m (hm-new n))) (if (names-pair? st m (hm-new n) a b) (pt-kept? was m a) #f)))
 (define (pt-kept? was m t)
