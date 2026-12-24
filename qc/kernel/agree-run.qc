@@ -116,7 +116,6 @@
 (define (ag-pure? h) (-> (sym) truth)
   (case h ((%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %fadd %fsub %fmul %fdiv %flt %fle %feq %ffloor %i2f %f2i %eq? %kind %null? %symcat %symbytes %symbyte %hash) #t) (else #f)))
 (define (ag-equal? a b) (-> (any any) truth) (if (%eq? a b) #t (if (equal? a b) #t #f)))
-(define (ag-true? v) (-> (any) truth) (if (%eq? v 0) #f (not (%eq? v (quote #f)))))
 (define (ag-heap? v) (-> (any) truth) (case (%kind v) ((list nil) #t) (else #f)))
 (define (ag-bit b) (-> (truth) Val) (Known (if b 1 0)))
 
@@ -239,7 +238,7 @@
         ((Rest x more body env) (ag-binds j more body (bind-val env x v) (%cdr k) known))
         ((Pick yes no env)
           (match v
-            ((Known c) (ag-run j (if (ag-true? c) yes no) env (%cdr k) known))
+            ((Known c) (ag-run j (if (qc-true? c) yes no) env (%cdr k) known))
             ((Two _ _ _) (ag-run j yes env (%cdr k) known))
             ((Cell _) (ag-run j yes env (%cdr k) known))
             ((Shut _ _ _ _) (ag-run j yes env (%cdr k) known))
