@@ -80,17 +80,17 @@
 (define (js-unit sc kind home params body expr? name) (-> (Scope sym sym (seq Tree) Tree Truth (or sym nil)) (-> (Routine) Routine))
   (let* ((made ((fn-shell kind home params body expr? name (compiled-sc sc)) (quote ()))) (mk (if (if (ctor-home? home) #t (wrapped? kind sc)) made (settling made)))) (fn (cold) mk)))
 (define (other-loop heat cold unit size) (-> (Heat Turn Looked int) Turn) cold)
-(define (loop-hot s sc labels go) (-> (Tree Scope (seq sym) (-> (Env (or nil Spot)) Completion)) Turn)
+(define (loop-hot s sc in labels go) (-> (Tree Scope Scope (seq sym) (-> (Env (or nil Spot)) Completion)) Turn)
   (let ((hot (heated sc)) (text (node-text s)) (plain (fn (env) (go env (quote ())))))
     (if (if (%null? hot) #t (if (pair? labels) #t (%null? text))) plain
         (match hot
           ((Heated heat types)
            (if (if (%null? heat) #t (tree-any? pause-node? (list1 s))) plain
-               (let ((met (sites-in heat))) (spun heat (spot-new heat (fn (env) (loop-unit (own-node text (eval-goal sc types) LOOP-WAYS) (Look heat sc env (quote ())) met)) (%byte-len text)) plain go))))
+               (let ((met (sites-in heat))) (spun heat (spot-new heat (fn (env) (loop-unit (own-node text (eval-goal sc types) LOOP-WAYS) sc (Look heat in env (quote ())) met)) (%byte-len text)) plain go))))
           (else plain)))))
 (define (pause-node? n) (if (tree-node? n) (case (tag n) ((Yield Await ForOf) #t) (else #f)) #f))
-(define (loop-unit t look met) (-> ((or Tree nil) Look (seq SiteNote)) (seq any))
-  (if (%null? t) t (let ((m (met-within look t met INLINE-ROOM))) (list (%cdr m) (quote loop) (quote %home-none) (quote ()) (%car m) #f (quote ())))))
+(define (loop-unit t sc look met) (-> ((or Tree nil) Scope Look (seq SiteNote)) (seq any))
+  (if (%null? t) t (let ((m (met-within look sc t met INLINE-ROOM))) (list (%cdr m) (quote loop) (quote %home-none) (quote ()) (%car m) #f (quote ())))))
 (define (heat-in p) (-> ((or nil Spot)) (or nil Heat)) (if (%null? p) p (%load p 5)))
 (define (paused? p env) (-> ((or nil Spot) Env) truth) (fills p) (if (%null? p) #f (if (ticking (%load p 5)) #f (begin (%store p 3 env) #t))))
 (define (spun heat p plain go) (-> (Heat Spot Turn (-> (Env (or nil Spot)) Completion)) Turn) (changes heat) (fills p)
