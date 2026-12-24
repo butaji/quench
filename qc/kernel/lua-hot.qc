@@ -146,7 +146,7 @@
                  (let ((run (%load p 0))) (if (%null? run) (walk-on heat p go cold f st next vs env) (run env (quote ()) 0 f st next vs))))))))
 (define (site-cache line name sc) (-> (int sym Scope) Cache)
   (let ((hot (hot-of sc)) (c (key-cache)))
-    (if (%null? hot) c (begin (site-noted (sites-now) (Noted line name c)) c))))
+    (if (%null? hot) c (begin (site-noted (sites-now) (SiteNote line name c)) c))))
 (define (seen-at line name sc) (-> (int sym Scope) (or nil SiteFact)) (seen-among (root-seen sc) line name))
 (define (env-reader sc env) (-> (Scope (or Frame nil)) (-> (sym) Value))
   (if (if (%null? env) #t (not (watchable? sc))) (fn (n) (quote ()))
