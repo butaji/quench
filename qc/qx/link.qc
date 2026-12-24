@@ -124,7 +124,7 @@
   (let* ((given (read-text in)) (_ (remove-file in))
          (path (memo-as "compile" (in-root "target/qx-compiled") (cat (list (itos (mixed (%hash (%symcat (base-of img) (base-of ann))) (%hash given))) ".qc"))
                        (fn (tmp path) (rename-file (run-io img (fn (i) (wrote? i (cat (list "(spec " (read-text ann) " " given ")")))) (cat (list (io-of img) ".out"))) tmp)))))
-    (read-mix-output (read-text (at-rest-made (fn (p) (one-way-made "program" (among-runtime lang p slot))) path (runtime-result-kinds lang))))))
+    (read-made (read-text (at-rest-made (fn (p) (one-way-made "program" (among-runtime lang p slot))) path (runtime-result-kinds lang))))))
 (define (realize-in-slot r) (real-term (realize-in r (quote (ann svals)) 110)))
 (define (linked-image lang file args)
   (let* ((runtime (main-image (%sys-text lang))) (links (image-links runtime))
