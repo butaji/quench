@@ -27,7 +27,7 @@
            (if bad #t (if deep #t (not (%eq (len all) (len had))))))))
 (define (ha-lost? h p) (if (hm-get (%load h HA-BAD) p) #t (if (hm-get (%load h HA-LAST) p) #t #f)))
 (define (ha-deep? h p) (if (hm-get (%load h HA-OUT) p) #t (if (hm-get (%load h HA-DEEP) p) #t #f)))
-(define (ha-passed m x q n) (fills m) (begin (hm-set m x (%cons (%cons q n) (hm-or m x (quote ())))) 0))
+(define (ha-passed m x q n) (fills m) (hm-push m x (%cons q n)))
 (define (ha-tick h) (fills h) (begin (%store h HA-TICK (%add 1 (%load h HA-TICK))) (%load h HA-TICK)))
 (define (ha-home h here x) (fills h) (begin (hm-put (%load h HA-HOME) x here) 0))
 (define (ha-near h here x) (fills h)

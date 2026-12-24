@@ -104,6 +104,7 @@
 (define (tree-put-leaf i ss) (-> (int (seq (pair sym Slot))) Tree)
   (let ((l (Leaf (%shr i 1) ss))) (if (%eq (%and i 1) 0) (Two-ways l (Bare)) (Two-ways (Bare) l))))
 (define (at-name t x) (-> (Tree sym) Slot) (tree-get t (name-key x) x))
+(define (tree-has? t x) (-> (Tree sym) truth) (match (at-name t x) ((Unset) #t) (else #f)))
 (define (put-name t x v) (-> (Tree sym Slot) Tree) (tree-put t (name-key x) x v))
 (define (at-id t i) (-> (Tree int) Slot) (tree-get t i NO-NAME))
 (define (put-id t i v) (-> (Tree int Slot) Tree) (tree-put t i NO-NAME v))
