@@ -79,7 +79,7 @@
 (define (linked-image lang file args)
   (let* ((runtime (main-image (%sys-text lang))) (links (one-in (read-text (%symcat runtime ".links")))))
     (let* ((made (compiled lang file 7)) (term (p1-entry (quoted args) made))
-                  (img (image-in (PROGRAM-SLOTS) "p1" term (linked-world (names-in term (quote ())) links 0))))
+                  (img (image-in (PROGRAM-SLOTS) "p1" term (linked-world (OfMix made) (names-in term (quote ())) links 0))))
              (if (wrote? (%symcat img ".lines") (%sys-show (residual-lines made))) (list runtime img) (fail (%symcat "cannot write the lines of " img))))))
 (define (unit-names lang) (case lang ((js) (quote (sc kind home params body expr? name))) (else (quote (es strs names a b c d e f ks fr ws seen t)))))
 (define (unit-root lang)
@@ -104,7 +104,7 @@
 (define APART 134217728)
 (define (linked-apart lang name term)
   (let* ((links (image-links (main-image (%sys-text lang)))))
-    (image-in (PROGRAM-SLOTS) name (proved (%symcat "types " (%sys-text lang)) term) (linked-world (names-in term (quote ())) links APART))))
+    (image-in (PROGRAM-SLOTS) name term (linked-world (OfRuntime) (names-in term (quote ())) links APART))))
 (define (AT-ONCE lang)
   (case lang
     ((js) (quote (fn () (ran (js-args js-start (quote (policy 1 0.0)) js-parser-fn (%cdr (%cdr (%sys-args))))))))
@@ -138,4 +138,4 @@
          (table (datum-of (unit-table lang))) (parts (UNIT-PARTS (known-linked (all-kids (kid (kid table 1) 5)) (all-kids rows)))) (all (list (kid parts 0) (kid parts 1) (lowered (kid parts 2))))
          (used (names-in (value-of (quote bc) (quoted (realize all)) 14) (quote ()))))
     (image-in (PROGRAM-SLOTS) (cat (list (%sys-text lang) name)) (app all (list table (quoted (unit-names lang)) (quoted (rows-by-name (map (fn (r) r) rows) (quote ())))))
-      (linked-world used links 0))))
+      (linked-world (OfRuntime) used links 0))))
