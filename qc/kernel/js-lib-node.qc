@@ -1,4 +1,4 @@
-(define (built-in-made r name) (-> (Realm sym) JSObject) (case name ((http) (http-made r)) ((fs) (fs-made r)) ((env) (env-made r)) (else (to-object (js-get (%load r (R-GLOBAL)) "process")))))
+(define (built-in-made r name) (-> (Realm sym) JSObject) (case name ((http) (http-made r)) ((fs) (fs-made r)) ((env) (env-made r)) ((path) (path-made r)) ((crypto) (crypto-made r)) (else (to-object (js-get (%load r (R-GLOBAL)) "process")))))
 (define (built-in-module r spec) (-> (Realm sym) JSObject)
   (let* ((w (cur-world)) (name (built-in-name spec)) (had (assoc-name name (%load w (W-BUILT-INS)))))
     (if had (%cdr had) (built-in-keep w name (built-in-made r name)))))
@@ -7,8 +7,6 @@
 (define (with-default m) (-> (JSObject) JSObject) (let ((o (object-from m))) (begin (each (fn (k) (def-data o k (js-get m k) 7)) (own-keys m)) (def-data o "default" m 7) o)))
 (define (coded-error r code text) (-> (Realm sym sym) JSObject)
   (let ((e (make-error (%load r (R-ERRP)) text))) (begin (def-data e "code" code 7) e)))
-(define (required r name) (-> (Realm sym) JSObject)
-  (if (built-in? name) (built-in-module r name) (js-throw (coded-error r "MODULE_NOT_FOUND" (tjoin (list "Cannot find module '" name "'") EMPTY)))))
 
 (define (fs-made r) (-> (Realm) JSObject)
   (def-builtins-in r (plain-object-in r)

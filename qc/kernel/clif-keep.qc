@@ -21,7 +21,7 @@
 (define (two-lines code) (-> (data) sym) (%symcat (%sys-show (kid code 0)) (%symcat "\n" (%sys-show (kids-from code 1)))))
 (define (keep! cx path text) (-> (PCx sym sym) int)
   (let ((tmp (%symcat path (%symcat ".tmp" (%symcat (dec (%and (%sys-clock) 1048575)) (%symcat "." (process-number)))))))
-    (begin (if (%eq? (%sys-write tmp text) 0) 0 (begin (%sys-run (list (list "mkdir" "-p" (name-at cx KEEP))) 10000) (%sys-write tmp text)))
+    (begin (if (%eq? (%sys-write tmp text) 0) 0 (begin (make-dir (name-at cx KEEP)) (%sys-write tmp text)))
            (%sys-rename tmp path) 0)))
 (define (job-key cx name t caps bs ix) (-> (PCx sym Expr (seq sym) (seq sym) Marks) sym)
   (let ((gs (firsts (globals-of ix t (quote ())))))

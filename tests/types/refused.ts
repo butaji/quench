@@ -20,7 +20,7 @@ function basics(n: number, s: string, u: unknown): void {
 function untyped(x: any): void {} // refused
 function claims(u: unknown, s: string | undefined): void {
   const a = u as string; // refused
-  const b = s!; // refused
+  const b: string = s!; // refused
 }
 function mutableArrays(dogs: Dog[]): void {
   const animals: Animal[] = dogs; // refused
@@ -134,7 +134,7 @@ type Circle = Circle | string; // refused
 const counted: [number, string] = [1]; // refused
 const pairs = new Map([["a", 1]]);
 const got: number = pairs.get("a"); // refused
-class Old {} // refused
+class Old {}
 export let shared = 1; // refused
 function mutableMaps(dogs: Map<string, Dog>, kept: Set<Dog>): void {
   const wide: Map<string, Animal> = dogs; // refused
@@ -237,9 +237,479 @@ function unknownError(): never { // refused
 interface Mine extends Dog { // refused
   bark: number;
 }
-let early: string; // refused
+let early: string;
 const twiceNamed = (o: { m(): string }): (() => string) => o.m; // refused
 const template = (o: object): string => `${o}`; // refused
 const added = (o: object): string => "" + o; // refused
 const compared = (a: string, b: number): boolean => a < b; // refused
 const flagged: { ok: true } = { ok: false }; // refused
+const missed = (k: "a" | "b"): number => { switch (k) { case "a": return 1; } }; // refused
+const broken = (k: "a" | "b"): number => { switch (k) { case "a": if (k === "a") break; return 1; case "b": return 2; } }; // refused
+const fallen = (s: { k: "a"; n: number } | { k: "b"; t: string }): string => { switch (s.k) { case "a": s.n; case "b": return s.t; } }; // refused
+const labeled = (): number => { out: { break out; } }; // refused
+const shared = (k: number): void => { switch (k) { case 1: const n = 1; } }; // refused
+const wrongLater = async (): Promise<number> => "x"; // refused
+const notLater = async (): number => 1; // refused
+const same = <T>(x: T): T => x;
+const hidden = same(Promise.resolve(1)); // refused
+const thenable = { then: () => 1 }; // refused
+const disguised: object = Promise.resolve(1); // refused
+const chained: Promise<string> = Promise.resolve(1).then((v) => v + 1); // refused
+function* wrongItem(): Generator<number> { yield "x"; } // refused
+function* wrongEnd(): Generator<number> { return 4; } // refused
+function* sent(): Generator<number> { const s: string = yield 1; } // refused
+let num = 1;
+let str = "x";
+[num, str] = [str, num]; // refused
+const { gone, ...others } = { gone: 1, kept: 2 };
+const missing = others.gone; // refused
+const maybeHas = (q: { p: number } | { r: string }): number => "p" in q ? q.p : 1; // refused
+let nothing: number | undefined;
+nothing ??= "x"; // refused
+let moved: string | number = "a";
+const unpacked = (): string => { if (typeof moved === "string") { [moved] = [1]; return moved; } return ""; }; // refused
+const asked = async (x: unknown) => typeof x === "string";
+const claimed = (u: unknown): string => asked(u) ? u : ""; // refused
+class Kind1 { x: number; } console.log(new Kind1()); // refused
+class Kind3 { x: number; constructor() { this.m(); this.x = 1; } m(): number { return this.x; } } console.log(new Kind3()); // refused
+class Kind5 { a: number = this.b; b: number = 1; } console.log(new Kind5()); // refused
+class Kind6 { private x = 1; } console.log(new Kind6().x); // refused
+class Kind7 { protected x = 1; } console.log(new Kind7().x); // refused
+class Kind8 { #x = 1; is(o: Kind8): boolean { return o.#x === 1; } } const o8: Kind8 = { is: (o: Kind8): boolean => true }; console.log(o8); // refused
+class Kind9 { readonly x: number = 1; m(): void { this.x = 2; } } console.log(new Kind9()); // refused
+class Kind10 { m(): number { return 1; } } class Next10 extends Kind10 { m(): string { return "x"; } } console.log(new Next10()); // refused
+class Kind11 { x: number | string = 1; } class Next11 extends Kind11 { x: number = 1; } console.log(new Next11()); // refused
+class Kind12 { m(): number { return 1; } } const f12 = new Kind12().m; console.log(f12()); // refused
+class Kind14 { constructor(x: number) { console.log(x); } } class Next14 extends Kind14 { constructor() { super("x"); } } console.log(new Next14()); // refused
+class Kind15 { x = 1; } class Next15 extends Kind15 { y: number; constructor() { super(); console.log(this.y); this.y = 2; } } console.log(new Next15()); // refused
+class Kind17<T> { v: T; constructor(v: T) { this.v = v; } } const a17: Kind17<string> = new Kind17<number>(1); console.log(a17); // refused
+class Kind18<T> { v: T; constructor(v: T) { this.v = v; } } const a18: Kind18<number | string> = new Kind18<number>(1); console.log(a18); // refused
+class Kind19 { x: number = 1; m(): () => number { return function () { return this.x; }; } } console.log(new Kind19().m()); // refused
+class Kind20 { static a: number = Kind20.b; static b: number = 1; } console.log(Kind20.a); // refused
+class Kind21 { get g(): number { return 1; } } const a21 = new Kind21(); a21.g = 2; console.log(a21); // refused
+class Kind22 { get g(): number { return 1; } } const o22 = { ...new Kind22() }; console.log(o22); // refused
+class Kind23 { x!: number; } console.log(new Kind23().x); // refused
+class Kind24 { constructor() { return; } x: number = 1; } console.log(new Kind24()); // refused
+class Kind25 { a: number = 1; } class Next25 { b: number = 1; } const f25 = (x: Kind25 | Next25): number => { if (x instanceof Kind25) return 1; return x.b; }; console.log(f25(new Kind25())); // refused
+class Kind26 { private x = 1; } class Next26 extends Kind26 { x = "s"; } console.log(new Next26()); // refused
+class Kind27 { x: number; constructor() { const f27 = (): number => this.x; console.log(f()); this.x = 1; } } console.log(new Kind27()); // refused
+class Kind28 { then(): number { return 1; } } console.log(new Kind28()); // refused
+class Kind30 { x: number = 1; constructor(public x: string) { } } console.log(new Kind30("q")); // refused
+class Kind32 { constructor(x: number) { console.log(x); } } class Next32 extends Kind32 { } console.log(new Next32()); // refused
+enum Cx1 { A, B } const c_1: Cx1 = 7; // refused
+enum Cx2 { A, B } const s_2: string = Cx2.A; // refused
+enum Cx3 { A, B } const f_3 = (c: Cx3): number => { switch (c) { case Cx3.A: return 1; } }; // refused
+enum Cx4 { A = "a", B = "b" } const c_4: Cx4.A = "b"; // refused
+function f_5(a: number): number; function f_5(a: string): string; function f_5(a: number | string): number | string { return "x"; } // refused
+function f_6(a: number): number; function f_6(a: number | string): number { return typeof a === "number" ? a : 1; } console.log(f_6("x")); // refused
+function f_7(a: number): number; function f_7(a: number, b: number): number; function f_7(a: number, b?: number): number { return a + b; } // refused
+function g8(a: number): number // refused
+function is_9(x: unknown): asserts x is string { if (typeof x === "number") throw new Error("no"); } // refused
+function is_10(x: unknown): asserts x is string { if (typeof x === "number") return; if (typeof x !== "string") throw new Error("no"); } // refused
+const guard_11 = (x: unknown): x is string => typeof x === "string"; const sure_11: (x: unknown) => asserts x is string = guard_11; // refused
+type Mx12<T> = { [K in keyof T]?: T[K] }; const m_12: Mx12<{ a: number }> = {}; const n_12: number = m_12.a; // refused
+type Rx13<T> = { readonly [K in keyof T]: T[K] }; const m_13: Rx13<{ a: number }> = { a: 1 }; m_13.a = 2; // refused
+type Ex14<T> = T extends readonly (infer U)[] ? U : never; const e_14: Ex14<number[]> = "x"; // refused
+abstract class Ax15 { abstract m(): number; } console.log(new Ax15()); // refused
+abstract class Ax16 { abstract m(): number; } class Bx16 extends Ax16 { } console.log(new Bx16()); // refused
+abstract class Ax17 { abstract m(): number; } class Bx17 extends Ax17 { m(): string { return ""; } } console.log(new Bx17()); // refused
+abstract class Ax18 { abstract m(): number; } class Bx18 extends Ax18 { m(): number { return super.m(); } } console.log(new Bx18()); // refused
+class Set1 { set f(v: number) { console.log(v); } } console.log(new Set1()); // refused
+class Set2 { get f(): number { return 1; } set f(v: string) { console.log(v); } } console.log(new Set2()); // refused
+class Set3 { get f(): number { return 1; } set f(v: number) { console.log(v); } } new Set3().f = "x"; // refused
+class Set4 { get f(): number { return 1; } } class Got4 { get f(): number { return 1; } set f(v: number) { console.log(v); } } const b_s4: Got4 = new Set4(); console.log(b_s4); // refused
+class Set5 { get f(): number { return 1; } set f(v: number) { console.log(v); } } const o_s5 = { ...new Set5() }; console.log(o_s5); // refused
+class Set6 { get f(): number { return 1; } set f(v: number) { console.log(v); } } const o_s6: { f: number | string } = new Set6(); console.log(o_s6); // refused
+const p_s7: [number, string?] = [1, 2]; console.log(p_s7); // refused
+const p_s8: [number, string?] = [1]; const s_s8: string = p_s8[1]; console.log(s_s8); // refused
+const p_s9: [number, string?] = [1]; const [, s_s9] = p_s9; const u_s9: string = s_s9; console.log(u_s9); // refused
+const p_s10: [number, string?] = [1]; console.log(p_s10[2]); // refused
+const p_s11: [number, string] = [1, "x"]; const q_s11: [number] = p_s11; console.log(q_s11); // refused
+function f_l1(): number { type T = string; const x: T = 1; return 2; } // refused
+function f_l2(): number { class A { x = 1; } return new A().x; } const a_l2: A = f_l2(); // refused
+type TopT = number; function f_l3(): string { type T = string; const s: T = "x"; return s; } const n_l3: TopT = f_l3(); // refused
+function f_l4(): number { type T = number; { type T = string; const y: T = 1; } const x: T = 2; return x; } // refused
+function f_l5(): unknown { class A { private x = 1; } return new A().x; } // refused
+function f_l6(): unknown { class A { x = 1; } class B extends A { x = "s"; } return new B(); } // refused
+function f_l7(): unknown { class A { m(): number { return "x"; } } return new A(); } // refused
+function f_l8(): number { class A { x: number; } return new A().x; } // refused
+async function g_l9(id: number): Promise<number>; async function g_l9(id: string): Promise<string>; async function g_l9(id: number | string): Promise<number | string> { return "x"; } // refused
+function o_l10<T>(x: T): T; function o_l10<T>(x: T, y: T): T[]; function o_l10<T>(x: T, y?: T): T | T[] { return [x]; } // refused
+class Leaky<Inside> { v?: Inside; }
+const leaked = (x: Inside): number => 1; // refused
+namespace Space1 { export const a: number = "x"; } console.log(Space1.a); // refused
+namespace Space2 { const a: number = 1; export const b: number = 2; } console.log(Space2.a); // refused
+namespace Space3 { export const a: number = 1; } const s_n3: string = Space3.a; console.log(s_n3); // refused
+namespace Space4 { type T = number; export const b: number = 2; } const s_n4: Space4.T = 1; console.log(s_n4); // refused
+namespace Space5 { export type T = number; export const b: number = 2; } const s_n5: Space5.T = "x"; console.log(s_n5); // refused
+namespace Space6 { export function f(): number { return b; } export const a: number = f(); const b: number = 2; } console.log(Space6.a); // refused
+namespace Space9 { export const a: number = 1; } Space9.a = 2; // refused
+namespace Space10 { export class C { private x: number = 1; } } console.log(new Space10.C().x); // refused
+namespace Space11 { export namespace M { export function f(): number { return "x"; } } } console.log(Space11.M.f()); // refused
+namespace Space14 { console.log("runs"); export const a: number = 1; } console.log(Space14.a); // refused
+namespace Space15 { export class C { x: number = 1; } } class Far { y: number = 1; } const c_n15: Space15.C = new Far(); console.log(c_n15); // refused
+namespace Space18 { export const a: number = Space18.b; export const b: number = 2; } console.log(Space18.a); // refused
+namespace Space19 { export const o: { b: number } = Space19; export const b: number = 2; } console.log(Space19.o); // refused
+console.log(Hue20.A); enum Hue20 { A } // refused
+const e_n21: { readonly A: Hue21 } = Hue21; console.log(e_n21); enum Hue21 { A } // refused
+class Err1 extends Error { message: number = 1; } // refused
+class Err2 extends Error { readonly id: string; constructor() { super("x"); } } // refused
+class Err3 extends Error { constructor() { super(1); } } // refused
+class Err4 extends Error { constructor() { this.name = "x"; super("a"); } } // refused
+class Err5 extends Error { code = 1; } const err5: Err5 = new Error("x"); // refused
+const stack6: string = new Error("x").stack; // refused
+class Err7 extends Map<string, number> {}
+{ const a: `/p/${number}` = "/p/x"; console.log(a); } // refused
+{ const a: `/p/${number}` = "/p/"; console.log(a); } // refused
+{ const a: `/p/${number}` = "/p/01"; console.log(a); } // refused
+{ const s: string = "q"; const a: `/p/${string}` = s; console.log(a); } // refused
+{ const s: string = "q"; const a: `/p/${number}` = `/p/${s}`; console.log(a); } // refused
+{ const s: string = "q"; const a: `/p/${string}` = `/q/${s}`; console.log(a); } // refused
+{ type S = `${"a" | "b"}-${"c" | "d"}`; const x: S = "a-b"; console.log(x); } // refused
+{ const f = (x: "a" | "b"): "a-1" | "b-2" => `${x}-1`; console.log(f("b")); } // refused
+{ const a: `x${string}` = "xy"; const b: "xy" = a; console.log(b); } // refused
+{ const r: [string, ...number[]] = ["a", "b"]; console.log(r); } // refused
+{ const r: [string, ...number[]] = []; console.log(r); } // refused
+{ const r: [string, ...number[]] = ["a", 1]; const n: number = r[1]; console.log(n); } // refused
+{ const r: [string, ...number[]] = ["a", 1]; const [, n] = r; const m: number = n; console.log(m); } // refused
+{ const r: [string, number] = ["a", 1]; const q: [string, ...number[]] = r; console.log(q); } // refused
+{ const r: [string, ...number[]] = ["a"]; const q: readonly [string, number] = r; console.log(q); } // refused
+{ const r: [string, ...number[]] = ["a"]; const q: (string | number)[] = r; q[0] = 1; console.log(q); } // refused
+{ const r: readonly [string, ...number[]] = ["a", 1]; for (const x of r) { const n: number = x; console.log(n); } } // refused
+{ const f = (...a: [string, number]): string => a[0]; console.log(f(1, "x")); } // refused
+{ function f(...a: [string, number]): string { return a[0]; } console.log(f(1, "x")); } // refused
+{ const g = <A extends unknown[]>(...a: A): A => a; const r: [string, number] = g<[string, number]>(1, "x"); console.log(r); } // refused
+{ type F = (...a: [string, number]) => string; const f: F = (x: string, y: number) => x + y; console.log(f(1, "a")); } // refused
+{ type F = (...a: [string, ...number[]]) => string; const f: F = (x: number) => "a"; console.log(f); } // refused
+{ type F<A extends unknown[]> = (...a: A) => string; const f: F<[string, number]> = (x: string, y: number) => x + y; console.log(f(1, "a")); } // refused
+{ const g = (...xs: [string]): string[] => [...xs]; const all: string[][] = ["a"].map(g); console.log(all); } // refused
+{ const g = (...xs: [string]): string => { let last25 = ""; for (const x of xs) last25 = x; return last25; }; const h: (a: string, b: number) => string = g; console.log(h("a", 1)); } // refused
+{ type G<T> = { [K in keyof T as `get_${K & string}`]: () => T[K] }; const g: G<{ a: number }> = { get_a: () => "x" }; console.log(g); } // refused
+{ type G<T> = { [K in keyof T as `get_${K & string}`]: () => T[K] }; const g: G<{ a: number }> = { a: () => 1 }; console.log(g); } // refused
+{ type G<T> = { [K in keyof T as Exclude<K, "a">]: T[K] }; const g: G<{ a: number; b: string }> = { b: "x" }; const n: number = g.a; console.log(n); } // refused
+{ type G<T> = { [K in keyof T as "same"]: T[K] }; const g: G<{ a: number; b: string }> = { same: "x" }; const n: number = g.same; console.log(n); } // refused
+{ type F<T> = T extends readonly [infer H extends string, ...unknown[]] ? H : never; const f: F<[1, "a"]> = "a"; console.log(f); } // refused
+{ type F<T> = T extends readonly [infer H extends string, ...unknown[]] ? H : number; const f: F<[1, "a"]> = "a"; console.log(f); } // refused
+{ type I<T> = T extends `/p/${infer R}` ? R : never; const i: I<"/p/7"> = "8"; console.log(i); } // refused
+{ type I<T> = T extends `${infer A}-${infer B}` ? [A, B] : never; const i: I<"a-b-c"> = ["a-b", "c"]; console.log(i); } // refused
+{ type I<T> = T extends `/p/${infer R}` ? R : never; const i: I<"/q/7"> = "7"; console.log(i); } // refused
+{ type I<T> = T extends `/p/${infer R extends number}` ? R : never; const i: I<"/p/7"> = 8; console.log(i); } // refused
+{ function must(x: unknown): asserts x { if (x) throw new Error("no"); } console.log(must(1)); } // refused
+{ function must(x: unknown): asserts x { if (!x) return; } const f = (s: string | null): number => { must(s); return s.length; }; console.log(f(null)); } // refused
+{ function must(x: unknown): asserts x { if (Math.random() > 2) return; if (!x) throw new Error("no"); } const f = (s: string | null): number => { must(s); return s.length; }; console.log(f(null)); } // refused
+{ function must(x: unknown): asserts x { if (!x) throw new Error("no"); x = 0; } const f = (s: string | null): number => { must(s); return s.length; }; console.log(f("a")); } // refused
+{ function must(x: unknown, y: unknown): asserts x { if (!y) throw new Error("no"); } const f = (s: string | null): number => { must(s, 1); return s.length; }; console.log(f(null)); } // refused
+{ function must(x: unknown): asserts x { } const f = (s: string | null): number => { must(s); return s.length; }; console.log(f(null)); } // refused
+{ function must(x: unknown): asserts x { if (!x) console.log("no"); } const f = (s: string | null): number => { must(s); return s.length; }; console.log(f(null)); } // refused
+{ function must(x: unknown): asserts x { if (!x) throw new Error("no"); } const f = (s: string | number): number => { must(typeof s === "string"); const n: number = s; return n; }; console.log(f("a")); } // refused
+{ type M<T> = new (n: number) => T; class A { constructor(readonly s: string) {} } const m: M<A> = A; console.log(new m(1).s.length); } // refused
+{ type M<T> = new (n: number) => T; class A { constructor(readonly s: number) {} } class B { x: string = ""; } const m: M<B> = A; console.log(new m(1).x.length); } // refused
+{ type M = new () => object; const f = (): object => ({}); const m: M = f; console.log(new m()); } // refused
+{ class A { constructor(readonly s: number) {} } const i: InstanceType<typeof A> = { q: 1 }; console.log(i); } // refused
+{ const f = (a: string, b: number): string => a + b; const p: Parameters<typeof f> = [1, "q"]; console.log(p); } // refused
+{ const f = (a: string, b: number): string => a + b; const p: [string] = ["a"]; console.log(f(...p)); } // refused
+{ const f = (a: string, b: number): string => a + b; const p: [string, number, number] = ["a", 1, 2]; console.log(f(...p)); } // refused
+{ const f = (a: string, b: number): string => a + b; const p: [number, string] = [1, "a"]; console.log(f(...p)); } // refused
+{ const f = (a: string, b: number): string => a + b; const p: [string, ...number[]] = ["a"]; console.log(f(...p)); } // refused
+{ const f = (a: string, ...b: number[]): string => a + b.length; const p: [string, string] = ["a", "b"]; console.log(f(...p)); } // refused
+{ const f = (a: string): string => a; const p: string[] = []; console.log(f(...p)); } // refused
+{ const f = (...a: [string, number?]): number => a[1]; console.log(f("x")); } // refused
+{ const f = (...a: [string, number?]): string => a[0]; console.log(f("x", "y")); } // refused
+{ const f = (...a: [string, number?]): string => a[0]; const g: (a: string, b: string) => string = f; console.log(g("x", "y")); } // refused
+{ const f = (...a: [string] | [number, number]): number => a.length; console.log(f("x", 1)); } // refused
+{ const o = { a: 1, b: true } satisfies Record<string, string | number>; console.log(o); } // refused
+{ const o = { a: 1, b: "x" } satisfies Record<string, string | number>; const n: number = o.b; console.log(n); } // refused
+{ type U = Capitalize<"ab" | "cd">; const u: U = "ab"; console.log(u); } // refused
+{ type U = Uppercase<"ab">; const u: U = "Ab"; console.log(u); } // refused
+{ type R = ReturnType<() => string>; const r: R = 1; console.log(r); } // refused
+{ type J = string & number; const j: J = "a"; console.log(j); } // refused
+{ type J = ("a" | "b") & ("b" | "c"); const j: J = "a"; console.log(j); } // refused
+{ type J = string & { readonly brand: "x" }; const j: J = "a"; console.log(j); } // refused
+{ type A2 = Awaited<Promise<string>>; const a: A2 = 1; console.log(a); } // refused
+{ type E = Extract<string | number, string>; const e: E = 1; console.log(e); } // refused
+{ function f<T extends string>(x: T): `a${T}` { return `a${x}`; } const r: "ab" = f("c"); console.log(r); } // refused
+{ type P<T> = T extends [infer A, infer B] ? A : string; const p: P<[1, 2, 3]> = 1; console.log(p); } // refused
+{ class C { static { console.log(C.m + 1); } static m: number = 1; } } // refused
+{ class C { static n: number = 1; static { C.n = "x"; } } } // refused
+{ let x: string | null = "a"; if (x !== null) { class C { static { x = null; } } console.log(x.length); } } // refused
+{ let x: string | null = "a"; class C { static { x = null; } } const f = (): number => x.length; console.log(f()); } // refused
+{ class C { static { console.log(this.q); } } } // refused
+{ class C { static { return; } } } // refused
+{ async function* g(): AsyncGenerator<number> { yield "a"; } console.log(g); } // refused
+{ async function* g(): AsyncGenerator<number> { yield Promise.resolve("a"); } console.log(g); } // refused
+{ async function* g(): AsyncGenerator<number> { yield 1; } const f = async (): Promise<void> => { for await (const s of g()) { const t: string = s; console.log(t); } }; f(); } // refused
+{ async function* g(): AsyncGenerator<number> { yield 1; } const f = (): void => { for (const s of g()) console.log(s); }; f(); } // refused
+{ async function* g(): Generator<number> { yield 1; } console.log(g); } // refused
+{ function* g(): AsyncGenerator<number> { yield 1; } console.log(g); } // refused
+{ async function* g(): AsyncGenerator<number> { yield* ["a"]; } console.log(g); } // refused
+{ async function* h(): AsyncGenerator<string> { yield "a"; } async function* g(): AsyncGenerator<number> { yield* h(); } console.log(g); } // refused
+{ async function* g(): AsyncGenerator<number> { yield 1; } g().next().then((r) => { const n: number = r.value; console.log(n); }); } // refused
+{ interface Box<T = string> { v: T } const b: Box = { v: 1 }; console.log(b); } // refused
+{ interface Box<T, U = T> { v: T; u: U } const b: Box<string> = { v: "a", u: 1 }; console.log(b); } // refused
+{ interface Box<T, U = T> { v: T; u: U } const b: Box = { v: "a", u: "b" }; console.log(b); } // refused
+{ async function* g(): AsyncGenerator<number> { const s: string = yield 1; console.log(s.length); } console.log(g); } // refused
+{ async function* g(): AsyncGenerator<number, string> { return "x"; } console.log(g); } // refused
+{ async function* g(): AsyncGenerator<Promise<number>> { yield Promise.resolve(1); } g().next().then((r) => { if (r.value !== undefined) r.value.then((n) => console.log(n)); }); } // refused
+function widerRest<A extends unknown[], B extends unknown[]>(f: (...a: A) => void): (...b: B) => void { return f; } // refused
+function looseRest<A extends unknown[]>(f: (...a: A) => void): void { f(1, 2); } // refused
+function anyRest<A extends unknown[]>(f: (...a: A) => void): void { const x: unknown[] = []; f(...x); } // refused
+function longRest<A extends unknown[]>(f: (n: number, ...a: A) => void, xs: A): void { f(1, ...xs, 1); } // refused
+function noRest<A extends unknown[]>(f: (n: number, ...a: A) => void): void { f(1); } // refused
+function pushedRest<A extends unknown[]>(...a: A): A { a.push("x"); return a; } // refused
+function plusOf(n: number, m: number): number { return n + m; }
+function kOf(this: { k: number }): number { return this.k; }
+{ plusOf.apply(null, [1]); } // refused
+{ plusOf.apply(null, [1, "2"]); } // refused
+{ plusOf.call(null, 1, "2"); } // refused
+{ plusOf.bind(null)(3); } // refused
+{ kOf(); } // refused
+{ kOf.call({ z: 1 }); } // refused
+{ const free: () => number = kOf; console.log(free); } // refused
+{ const o = { k: "s", kOf }; o.kOf(); } // refused
+{ const o: { k: string; f: (this: { k: string }) => string } = { k: "s", f() { return this.k * 2; } }; console.log(o); } // refused
+function toText(f: (this: never, n: number) => number, c: ClassMethodDecoratorContext): (n: string) => number { return (n: string): number => 1; }
+function ofText(f: (this: never, n: string) => number, c: ClassMethodDecoratorContext): undefined {}
+function givesVoid(f: unknown, c: ClassMethodDecoratorContext): void {}
+class Dec1 { @toText m(n: number): number { return n; } } // refused
+class Dec2 { @ofText m(n: number): number { return n; } } // refused
+class Dec3 { @givesVoid m(n: number): number { return n; } } // refused
+class Dec4 { @((v, c) => () => "s") f: number = 1; } // refused
+class Dec5 { @((v: undefined, c: ClassMethodDecoratorContext) => {}) f: number = 1; } // refused
+class Dec6 { @((v, c) => {}) accessor q: number; constructor() { this.q = 1; } } // refused
+class Dec7 { k: number = 1; @((v, c) => { c.addInitializer(function (this: Dec7) { console.log(this.k); }); }) m(): void {} } // refused
+class Dec8 { @((v, c) => { const n: number = c.access.get({}); console.log(n); }) f: number = 1; } // refused
+class Dec9 { k: number = 1; @((v, c) => function (this: Dec8): number { return this.f; }) m(): number { return this.k; } } // refused
+class Dec10 { @((t, c) => ({ get: () => "s" })) accessor q: number = 1; } // refused
+class Dec11 { @((f, c) => () => "s") get g(): number { return 1; } } // refused
+@((C) => C) class Dec12 { static n: number = 1; } // refused
+@((C) => 5) class Dec13 { n: number = 1; } // refused
+@((C) => Dec13) class Dec14 { s: string = "s"; } // refused
+@((C) => { new C("x"); }) class Dec15 { n: number; constructor(n: number) { this.n = n; } } // refused
+type W1 = { v: string | number };
+function open1(x: W1): number { const w = (): undefined => { x.v = 3; return undefined; }; if (typeof x.v === "string") { w(); return x.v.length; } return 0; } // refused
+function open2(a: string | number): number { const w = (): undefined => { a = 3; return undefined; }; if (typeof a === "string") { w(); return a.length; } return 0; } // refused
+type AB1 = { k: "a", x: number } | { k: "b", y: string };
+function open3(s: AB1): number { if (s.k === "a") { s.k = "b"; return s.x; } return 0; } // refused
+const open4: string[] = [passed2((a: number): string => "none")]; // refused
+function passed2<Args extends unknown[], R>(f: (...args: Args) => R, ...args: Args): R { return f(...args); }
+class Boxed1<T> { readonly v: T; constructor(v: T) { this.v = v; } }
+class NumBoxed1 extends Boxed1<number> { }
+new NumBoxed1("a"); // refused
+class Bare1 extends Boxed1 { } // refused
+class Late1 { static n: number; static { console.log(Late1.n); Late1.n = 3; } } // refused
+class Late2 { static n: number; static { Late2.n = "a"; } } // refused
+class Line1 { [Symbol.iterator](): number[] { return [1]; } }
+for (const x of new Line1()) console.log(x); // refused
+class Line2 { *[Symbol.iterator](): Generator<string, void, unknown> { yield "a"; } }
+const line2: number[] = [...new Line2()]; // refused
+const line3 = { "[Symbol.iterator]": (): number => 1 }; // refused
+class Line4 { *["[Symbol.iterator]"](): Generator<string, void, unknown> { yield "a"; } } // refused
+abstract class Kinded1 { abstract readonly kind: string; plain(): this is Kinded2 { return this.kind === "x"; } } // refused
+class Kinded2 extends Kinded1 { readonly kind: string = "a"; readonly r: number = 1; }
+class Kinded3 extends Kinded1 { other(): number { return 1; } }
+new Kinded3(); // refused
+class Kinded4 extends Kinded1 { readonly kind: number = 1; } // refused
+abstract class Kinded5 { abstract kind: string; n: number; constructor() { this.n = this.kind.length; } } // refused
+function wrong1(x: number): y is string { return true; } // refused
+class Wide1 { k: string | number = 1; m(): string | number { return 1; } }
+class Narrow1 extends Wide1 { k: string = "b"; } // refused
+class Narrow2 extends Wide1 { m(): string | number | boolean { return true; } } // refused
+type Never1 = { a: number } & { a: string }; // refused
+class Counts1 extends Map<string, number> { readonly log: string[] = []; set(k: string, v: number): Map<string, number> { this.log.push(k); return this; } } // refused
+class Counts2 extends Map<string, number> { ok(): number { return this.get(1) ?? 0; } } // refused
+class Counts3 extends Map<string, number> { ok(): number { return 1; } }
+const counts3: Map<string, string> = new Counts3(); // refused
+const counts4 = new Counts3([[1, 2]]); // refused
+const counts5: Counts3 = new Map<string, number>(); // refused
+class Counts6 extends Map { } // refused
+const forged1 = { "#held@lib#library": new Map<string, number>() }; // refused
+abstract class Got1 { abstract get k(): string; }
+class Given1 extends Got1 { a(): number { return 1; } }
+new Given1(); // refused
+type PathA = { b: { c: string } | undefined; k: string | number; xs: number[]; f: () => void };
+const pathWipe = (x: PathA): undefined => { x.b = undefined; return undefined; };
+export const path1 = (a: PathA): string => { if (a.b) { pathWipe(a); return a.b.c; } return ""; }; // refused
+export const path2 = (a: PathA): string => { if (!a.b) return ""; l: { if (a.k === 1) { a.b = undefined; break l; } } return a.b.c; }; // refused
+export const path3 = (a: PathA): string => { if (!a.b) return ""; const g = (): string => a.b.c; a.b = undefined; return g(); }; // refused
+export const path4 = (a: PathA, b: PathA): string => { if (!a.b) return ""; b.b = undefined; return a.b.c; }; // refused
+export const path5 = (a: PathA): string => { if (!a.b) return ""; for (let i = 0; i < 2; i += a.b.c.length) { a.b = undefined; } return ""; }; // refused
+export const path6 = async (a: PathA): Promise<string> => { if (!a.b) return ""; await Promise.resolve(1); return a.b.c; }; // refused
+export const path7 = (a: PathA): 0 | 1 => { if (a.xs.length === 0) { a.xs.push(1); const n: 0 = a.xs.length; return n; } return 1; }; // refused
+export const path8 = (a: PathA): string => { if (!a.b) return ""; try { if (a.k === 1) { a.b = undefined; throw new Error("x"); } } catch (e) { return a.b.c; } return ""; }; // refused
+export const path9 = (a: PathA): string => { if (!a.b) return ""; switch (a.k) { case 1: { if (a.xs.length > 0) { a.b = undefined; break; } break; } default: { return ""; } } return a.b.c; }; // refused
+export const path10 = (a: PathA | undefined): string => { if (a?.b?.c === "x") return "x"; return a.k === 1 ? "a" : "b"; }; // refused
+class PathG { get b(): string | undefined { return Math.random() > 0.5 ? "a" : undefined; } }
+export const path11 = (g: PathG): number => { if (g.b) return g.b.length; return 0; }; // refused
+export const path12 = (a: PathA): string => { const u = (pathWipe(a) ?? a.b); if (a.b && [pathWipe(a), a.b.c].length > 0) return "q"; return ""; }; // refused
+export const path13 = (a: PathA): string => { if (a.b) { const { b = (pathWipe(a), 1) } = { b: 1 }; return a.b.c; } return ""; }; // refused
+export const path14 = (a: PathA): string => { while (a.b) { a.f(); return a.b.c; } return ""; }; // refused
+export const path15 = (a: PathA): string => { if (a.b && (a.b = undefined, true)) return a.b.c; return ""; }; // refused
+export const path16 = (a: PathA, c: PathA): string => { if (a.b) { const a = c; return a.b.c; } return ""; }; // refused
+export const path17 = (a: PathA): string => { if (a.b) { [1].forEach(() => { a.b = undefined; }); return a.b.c; } return ""; }; // refused
+export const path18 = (o: { "b.c": string; b: { c: string | undefined } }): string => { if (o["b.c"]) return o.b.c; return ""; }; // refused
+type KeyU = { a: number; b: string; readonly c: number; m(): number };
+export const keyB1 = <K extends keyof KeyU>(u: KeyU, k: K): number => u[k]; // refused
+export const keyB2 = <K extends "a" | "b">(u: KeyU, k: K, v: KeyU[K]): undefined => { u[k] = v; return undefined; };
+export const keyB3 = (u: KeyU, k: "a" | "b"): undefined => { keyB2(u, k, "x"); return undefined; }; // refused
+export const keyB4 = <K extends "a" | "c">(u: KeyU, k: K, v: KeyU[K]): undefined => { u[k] = v; return undefined; }; // refused
+export const keyB5 = <T, K extends keyof T>(t: T, k: K, v: T[K]): undefined => { t[k] = v; return undefined; }; // refused
+export const keyB6 = <K extends "a" | "b">(u: KeyU, k: K, j: K): undefined => { u[k] = u[j]; return undefined; }; // refused
+const keyGet = <T, K extends keyof T>(t: T, k: K): T[K] => t[k];
+export const keyB7 = (u: KeyU): number => keyGet(u, "m")(); // refused
+export const keyB8 = (u: KeyU): number => keyGet(u, "zz"); // refused
+export const keyB9 = (u: KeyU): number => keyGet(u, "b"); // refused
+export const keyB10 = <T>(t: T, k: string): unknown => t[k]; // refused
+export const keyB11 = <T, S>(t: T, k: keyof S): unknown => t[k]; // refused
+export const keyB12 = <T>(t: T): keyof T => "a"; // refused
+export const keyB13 = <T, K extends keyof T>(t: T, k: K): number => t[k]; // refused
+export const keyB14 = <T, K extends keyof T>(t: T, k: K, j: keyof T): T[K] => t[j]; // refused
+export const keyB15 = <M, K extends keyof M>(hs: { [P in keyof M]?: ((e: M[P]) => void)[] }, k: K, e: M[K]): undefined => { hs[k] = [(x: string) => {}]; return undefined; }; // refused
+export const keyB16 = <M, K extends keyof M>(hs: { [P in keyof M]?: ((e: M[P]) => void)[] }, ks: K[], e: M[K]): undefined => { for (const k of ks) hs[k]?.forEach((h) => h(e)); return undefined; }; // refused
+export const keyB17 = <M, K extends keyof M>(hs: { -readonly [P in keyof M]: M[P] }, k: K): M[K] => hs[k]; // refused
+class KeyC { #p: number = 1; q: number = 2; } 
+export const keyB18: keyof KeyC = "p"; // refused
+export const keyB19 = <T, K extends keyof T>(t: T, k: K): boolean => { if (t[k]) return true; return keyGet(t, k) !== undefined; };
+type Let_S = string | undefined;
+const Let_call = (f: () => void): undefined => { f(); return undefined; };
+export const Let_n1 = (s: Let_S): number => { let x: Let_S = s; if (!x) return 0; Let_call(() => { x = undefined; }); return x.length; }; // refused
+export const Let_n2 = (s: Let_S): number => { let x: Let_S = s; if (!x) return 0; x = undefined; return x.length; }; // refused
+export const Let_n3 = (s: Let_S): number => { let x: Let_S = s; if (!x) return 0; for (let i = 0; i < 2; i += 1) { Let_call(() => { console.log(x.length); }); x = undefined; } return 0; }; // refused
+export const Let_n4 = (s: Let_S): number => { let x: Let_S = s; if (!x) return 0; for (let i = 0; i < 2; i += 1) { const l: number = x.length; x = undefined; } return 0; }; // refused
+export const Let_n5 = (s: Let_S, b: boolean): number => { let x: Let_S = s; if (!x) return 0; l: { if (b) { x = undefined; break l; } } return x.length; }; // refused
+export const Let_n6 = (s: Let_S, b: boolean): number => { let x: Let_S = s; if (!x) return 0; try { if (b) { x = undefined; throw new Error("q"); } } catch (e) { return x.length; } return 0; }; // refused
+export const Let_n7 = (s: Let_S, b: number): number => { let x: Let_S = s; if (!x) return 0; switch (b) { case 1: { x = undefined; break; } default: { b += 1; } } return x.length; }; // refused
+export const Let_n8 = (s: Let_S, b: boolean): number => { let x: Let_S = s; if (b) { x = "a"; } return x.length; }; // refused
+export const Let_n9 = (s: Let_S): number => { let x: Let_S = s; if (!x) return 0; { let x: Let_S = undefined; Let_call(() => { x = "a"; }); } { let x: Let_S = "a"; if (x) { x = undefined; } return x.length; } }; // refused
+let Let_top1: Let_S = "a";
+export const Let_n10 = async (): Promise<number> => { if (!Let_top1) return 0; await Promise.resolve(1); return Let_top1.length; }; // refused
+Let_top1 = undefined;
+export const Let_n11 = (s: Let_S): number => { let x: Let_S = s; const f = (): undefined => { x = undefined; return undefined; }; if (!x) return 0; f(); return x.length; }; // refused
+export const Let_n12 = (s: Let_S): number => { let x: Let_S = s; while (x === undefined) { if (Math.random() > 2) break; x = "a"; } return x.length; }; // refused
+export const Let_n13 = (s: Let_S): number => { let x: Let_S = "a"; const f = (): number => x.length; x = s; return f(); }; // refused
+export const Let_n14 = (s: Let_S, r: Let_S): number => { let x: Let_S = s; if (x && (x = r, true)) return x.length; return 0; }; // refused
+export const Let_n15 = (s: string | number): string => { let x: string | number = 1; x = s; return x.trim(); }; // refused
+class Let_Cx { p: Let_S = "a"; q(): undefined { this.p = undefined; return undefined; } r(): number { this.p = "b"; this.q(); return this.p.length; } } // refused
+export const Let_n16 = (s: Let_S): number => { let x: Let_S = s; if (!x) return 0; const y = [(x = undefined), x.length]; return y.length; }; // refused
+export const Let_n17 = (s: Let_S): number => { let x: Let_S = s; if (!x) return 0; do { console.log(x.length); x = undefined; } while (Math.random() > 0.5); return 0; }; // refused
+export const Let_n18 = (s: Let_S): number => { let x: Let_S = s; if (!x) return 0; const g = function* (): Generator<number> { yield 1; x = undefined; }; for (const k of g()) { console.log(k); } return x.length; }; // refused
+export const Let_n19 = (b: boolean): number => { let m: string; if (b) { m = "a"; } return m.length; }; // refused
+export const Let_n20 = (): number => { let m: string; const f = (): number => m.length; const r = f(); m = "a"; return r; }; // refused
+export const Let_n21 = (): number => { let m: string; const r = g2(); m = "a"; return r; function g2(): number { return m.length; } }; // refused
+let Let_top2: string;
+export const Let_n22 = (): number => Let_top2.length; // refused
+export const Let_23 = (): number => { for (let i: string; Math.random() > 0.5; ) { return i.length; } return 0; }; // refused
+function Let_24(): number { return Let_25().length; } // refused
+let Let_26: string;
+const Let_25 = () => Let_26;
+export const js_1 = (s: string): object => ({ [s]: 1 }); // refused
+export const js_2 = { a: 1, get b() { return this.a; }, a: "x" }; // refused
+export const js_3: { readonly b: number } = { get b() { return Math.random(); } }; // refused
+export const js_4 = { get b() { return this.c; }, c: 1 }; // refused
+export const js_5 = (n: number): number => js_5("a"); // refused
+export const js_6: number = js_6 + 1; // refused
+export const js_7 = (x: number[] | undefined): string[] => x ?? []; // refused
+function js_def<T>(x: T | undefined): x is T { return x !== undefined; }
+export const js_8: string[] = [1, undefined].filter(js_def); // refused
+export const js_9 = (x: number | undefined | null): undefined | null => { if (js_def(x)) return null; return x; }; // refused
+type Rd_Shape = { kind: "circle"; r: number } | { kind: "sq"; s: number };
+type Rd_Hold = { sh: Rd_Shape };
+export const Rd_a1 = (s: Rd_Shape, o: Rd_Shape): number => { const { kind } = s; if (kind === "circle") return o.r; return 0; }; // refused
+export const Rd_a2 = (s: { k: string | number }): string => { const k = s.k; s.k = 1; if (k === "a") return s.k; return ""; }; // refused
+export const Rd_a3 = (s: { k: "a" | "b" }, f: () => void): "a" => { const k = s.k; f(); if (k === "a") return s.k; return "a"; }; // refused
+export const Rd_b1 = <T extends object>(p: T & { id: string }): number => p.id; // refused
+export const Rd_b2 = <T extends object>(p: T): T & { id: string } => p; // refused
+export const Rd_b3 = <T extends object>(p: { id: string }): T & { id: string } => p; // refused
+export const Rd_b4 = <T extends object>(p: T): T & { id: string } => ({ ...p, id: "a" }); // refused
+export const Rd_c1 = { set x(v: number) { console.log(v); } }; // refused
+export const Rd_c2 = { get x(): number { return 1; }, set x(v: string) { console.log(v); } }; // refused
+namespace Rd_N1 { const hid = 1; export const pi = hid; }
+namespace Rd_N1 { export const q = hid; } // refused
+namespace Rd_N2 { export const pi = 1; }
+namespace Rd_N2 { export const q = pi; } // refused
+namespace Rd_N3 { export const pi = 1; } // refused
+console.log(Rd_N3.late === 1);
+namespace Rd_N3 { export const late = 1; } // refused
+namespace Rd_N4 { export const pi = 1; } // refused
+namespace Rd_N4 { export const pi = "a"; } // refused
+type Re_NB<T> = T extends `${infer B extends "a" | "b"}-${infer N extends number}` ? [B, N] : "no";
+export const Re_nb: Re_NB<"b-12"> = ["b", 13]; // refused
+export const Re_nc: Re_NB<"c-12"> = ["b", 12]; // refused
+function Re_o1(a: string, ...b: string[]): string; function Re_o1(a: number, ...b: number[]): number; function Re_o1(a: string | number, ...b: (string | number)[]): string | number { return b.length > 0 ? "x" : a; } // refused
+export const Re_o2 = (): number => Re_o1("a", "b"); // refused
+function Re_o3(a: string, ...b: string[]): string; function Re_o3(a: string | number, b?: number): string { return String(b); }
+export const Re_o4 = Re_o3("a", "b");
+function Re_p1(a: unknown, k: "s"): a is string; function Re_p1(a: unknown, k: "n"): a is number; function Re_p1(a: unknown, k: "s" | "n"): boolean { return k === "s" ? typeof a === "string" : typeof a === "string"; } // refused
+export const Re_p2 = (v: unknown): string => Re_p1(v, "n") ? v : ""; // refused
+function Re_g1(a: string): Generator<string>; function Re_g1(a: number): Generator<number>; function* Re_g1(a: string | number): Generator<string | number> { yield "a"; console.log(a); } // refused
+export const Re_g2 = (): Generator<string> => Re_g1(1); // refused
+const Re_bag: { k: string | number } = { k: "a" };
+const Re_loud = (x: unknown): x is string => { Re_bag.k = 1; return typeof x === "string"; };
+export const Re_l1 = (): string => { if (Re_loud(Re_bag.k)) return Re_bag.k; return ""; }; // refused
+const Re_quiet = (x: unknown): x is string => typeof x === "string";
+export const Re_l2 = (f: (x: unknown) => x is string): string => { if (f(Re_bag.k)) return Re_bag.k; return ""; }; // refused
+export const Re_l3 = (): string => { if (!Re_quiet(Re_bag.k)) return Re_bag.k; return ""; }; // refused
+export const Re_s1: (x: unknown) => x is string = Re_loud;
+type Re_T1 = readonly [string, number]; export const Re_t1: Re_T1[1] = "a"; export const Re_t2: Re_T1[2] = 1; // refused
+export const Re_d1 = ({ b: { c } = {} }: { b?: { c: string } }): string => c; // refused
+export const Re_d2 = ({ xs = [] }: { xs?: string[] }): number[] => xs; // refused
+export class Re_Q { #a = 1; has(o: string): boolean { return #a in o; } } // refused
+export class Re_W { static readonly z = new Re_W(); static n: string = "a"; m(): number { return Re_W.z; } } // refused
+export const Re_h = (a: string, b = a): number => b; // refused
+export class Re_W2 { static readonly z: Re_W2 = new Re_W2(); static readonly k: number = 1; j = Re_W2.k; } // refused
+let Re_vv: unknown = "a"; const Re_two = (a: unknown, _b: unknown): a is string => typeof a === "string"; if (Re_two(Re_vv, Re_vv = 1)) { const zz: string = Re_vv; console.log(zz); } // refused
+if (Re_p1(Re_vv, "n")) { const zz: string = Re_vv; console.log(zz); } // refused
+type Rf_T = string; export const Rf_f = <T,>(x: T): { a: T } => { type L = { a: T }; const l: L = { a: x }; return l; }; // refused
+export const Rf_g = () => { type L = { a: number }; const l: L = { a: 1 }; return l; }; export const Rf_gs: string = Rf_g().a; // refused
+const Rf_o1 = { a: 1, b: "x" }; Object.assign(Rf_o1, { a: "s" }); // refused
+Object.assign(Rf_o1, { z: 1 }); // refused
+const Rf_o2: { b: string } = Rf_o1; Object.assign(Rf_o1, Rf_o2); // refused
+const Rf_ro: { readonly a: number } = { a: 1 }; Object.assign(Rf_ro, { a: 2 }); // refused
+export const Rf_n: string | undefined = [1][Symbol.iterator]().next().value; // refused
+export const Rf_d = [1][Symbol.iterator]; // refused
+export const Rf_h = () => { class K { #p = 1; q = "a"; m(): number { return this.#p; } } return new K(); }; export const Rf_hq: number = Rf_h().q; export const Rf_hm: number = Rf_h().m(); // refused
+export const Rf_u: Rf_T = "a";
+export const Rf_w = Object.assign({ a: 1 }, { a: "x" }).a + 1; export const Rf_w2: number = Object.assign({ a: 1 }, { a: "x" }).a; // refused
+abstract class Rg_Ab { constructor(readonly tag: string) {} abstract id(): string; } class Rg_Im { constructor(readonly tag: number) {} id(): string { return ""; } }
+type Rg_AC = abstract new (t: string) => Rg_Ab; export const Rg_a1: Rg_AC = Rg_Im; // refused
+export const Rg_a2 = (C: Rg_AC): Rg_Ab => new C("a"); // refused
+export const Rg_a3: new (t: string) => Rg_Ab = Rg_Ab; // refused
+const Rg_args = (...a: [string] | [number, string]): string => a.length === 1 ? a[0] : a[1];
+Rg_args(1); // refused
+Rg_args("a", "b"); // refused
+export const Rg_a4 = (...a: [string] | [number, string]): string => a[0]; // refused
+export const Rg_a5: (a: number) => string = Rg_args; // refused
+export const Rg_a6: (...a: [string] | [number, string]) => string = (a: string): string => a; // refused
+export function Rg_ev(...a: [kind: "n", v: number] | [kind: "s", v: string]): string { return a[0] === "n" ? a[1] : a[1]; } // refused
+type Rg_On = (...a: ["open", number] | ["close"]) => string; export const Rg_on: Rg_On = (...a) => a[1]; // refused
+export class Rg_E { emit(...a: string[]): number[] { return a; } } new Rg_E().emit("a", 1); // refused
+const Rh_e = [1, 2]; Rh_e.length = 3; // refused
+export const Rh_u: number = new Uint8Array(4)[0]; // refused
+new Uint8Array(4)[0] = "a"; // refused
+new Uint8Array(4)[0] = 1n; // refused
+export const Rh_m: string[] = "a".match(/(b)?a/) ?? []; // refused
+export const Rh_n: string | undefined = "a".match(/(b)?a/)?.[0]; export const Rh_o = (m: RegExpExecArray): string => m[1]; // refused
+class Rh_Q { q: { where?: string } = {}; clear(): string { this.q.where = undefined; return ""; } id(a: string, b: string): string { return a + b; } go(): string { if (this.q.where) return this.id(this.clear(), this.q.where); return ""; } } console.log(new Rh_Q().go()); // refused
+const Rh_l: { body: string } | undefined = [{ body: "x" }].at(-1); const Rh_b = undefined as string | undefined; if (Rh_l?.body === Rh_b) console.log(Rh_l.body); // refused
+export const Rh_c = (): number => { const a = (): string => b(); const b = (): number => 1; return a().length; }; // refused
+export const Rh_t: { parse(v: unknown): { ok: true; value: string } } = { parse: (v) => { return { ok: true, value: v }; } }; // refused
+const Ri_n = [1, 2], Ri_b = [1n], Ri_s = ["a"], Ri_o: { v?: { n: number } } = {};
+export const Ri_1: number = Ri_n[5]; // refused
+export const Ri_2: string = Ri_s[5] + Ri_s[6]; // refused
+export const Ri_3: bigint = Ri_b[5] + Ri_b[6]; // refused
+export const Ri_4: bigint = -Ri_b[5]; // refused
+export const Ri_5: { n: number } = Ri_o.v!; // refused
+Ri_o.v.n; // refused
+export const Ri_6: number[] = [Ri_n[5]]; // refused
+Ri_n.push(Ri_n[5]); // refused
+export const Ri_7 = { ...Ri_s[5] }; // refused
+export const Ri_8 = (m: Map<string, number>): number => m.get("a")!; // refused
+export const Ri_9 = (r: Record<string, { n: number }>): number => r["a"]?.n; // refused
+export const Ri_10 = (x: { v?: { n: number } } | null): { n: number } => x!.v; // refused
+export const Ri_11: string = (undefined as string | undefined) as string; // refused
+{ const r = Ri_s[5]; const t: string = r; console.log(t); } // refused
+{ const [r] = Ri_s; const t: string = r; console.log(t); } // refused
+export const Ri_12 = (s: (string | undefined)[]): number => s[0].length; // refused
+export const Rj_a = (n: number): number => { for (;;) { if (n > 1) return n; if (n < 0) break; n++; } }; // refused
+export const Rj_b = (n: number): number => { out: for (;;) { for (;;) { if (n > 1) break out; n++; } } }; // refused
+export const Rj_c = (n: number): number => { while (n < 3) { if (n === 2) return n; n++; } }; // refused
+export const Rj_d = (s: string, re: RegExp): number | undefined => { const m = s.match(re); return m ? m.index + 1 : 0; }; // refused

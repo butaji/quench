@@ -301,7 +301,7 @@
 (define (fa-step a rec f ta k) (-> (JSObject IterRec JSValue JSValue int) JSObject)
   (let ((r (fa-next rec))) (if (truthy? (js-get r (KeyName (quote done)))) (begin (ary-set-len! a k) a)
         (begin (fa-put a rec f ta k (js-get r (KeyName (quote value)))) (fa-step a rec f ta (%add k 1))))))
-(define (fa-next rec) (-> (IterRec) JSValue) (let ((r (await-value (match rec ((IterRec it next _) (js-call next it (quote ())))))))
+(define (fa-next rec) (-> (IterRec) JSValue) (let ((r (await-value (match rec ((IterRec it next _ _) (js-call next it (quote ())))))))
     (if (obj? r) r (throw-type (quote iterator-protocol)))))
 (define (fa-put a rec f ta k v) (-> (JSObject IterRec JSValue JSValue int JSValue) int) (ary-guard rec #t (fn () (fa-put-item! a k v f ta))))
 (define (fa-put-item! a k v f ta) (-> (JSObject int JSValue JSValue JSValue) JSValue)
