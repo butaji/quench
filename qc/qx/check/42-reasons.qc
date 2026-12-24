@@ -39,3 +39,7 @@
 (define (in-steps lang) (-> (sym) sym) (%symcat "qc/qx/check/facts/steps." lang))
 (define (kept-job lang ls file said args) (-> (sym (seq (seq int)) sym sym (seq sym)) (seq sym))
   (app (list "env" (%symcat "QX_UNITS=" said) (%symcat (dir-of (qx)) "quench") (facts-file "kept" lang) (text-at ls 2) file) args))
+(define (folds-laws) (-> () (seq Law))
+  (let ((files (concat-map (fn (ext) (map (fn (n) (%symcat n ext)) (AWFY))) (list ".lua" ".js"))))
+    (map2 (fn (f r) (Law (%symcat "folds-" f) (if (ran? r) (if (< (%find (out-of r) "\"missed " 0) 0) #t "a known fact decides an operation that is left, see qx show choices") (outcome r)))) files
+      (run-within (map (fn (f) (list (qx) "show" "choices" (%symcat AWFY-DIR f))) files) 300000))))

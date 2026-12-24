@@ -5,7 +5,7 @@
     (begin (told-from (%cons known (fn (facts u) (counted-choice st from facts u))) (spans known t) (quote ()) t) (counted-rows (%load st R-CENSUS)))))
 (define (counted-rows m) (concat-map (fn (i) (map (fn (r) (list (%car r) (%cdr r))) (hm-bucket m i))) (range 0 (%len m))))
 (define (counted-choice st from facts u) (-> (sxb origins snfacts rterm) rterm)
-  (cond ((not (pair? u)) u) ((%eq? (%car u) (quote if)) (begin (tally! st (quote left-if) 1) u))
+  (cond ((not (pair? u)) u) ((%eq? (%car u) (quote if)) (begin (tally! st (if (%eq? (chosen-known st facts u) u) "left if" "missed if") 1) u))
         ((if (sym? (%car u)) (op-head? (%car u)) #f) (begin (count-op st from (%cons st facts) u (%car u) (rd-args u)) u)) (else u)))
 (define (count-op st from cx u h as) (-> (sxb origins choicecx rterm sym rterms) int)
   (let* ((fs (map (fn (a) (term-facts cx a)) as)) (p (proven-facts (proven h fs (twin-args? as)))))
