@@ -528,6 +528,7 @@
     ((prelude) (one-in (%sys-parse (prelude-text))))
     ((types) (ex (TYPES-FILES) (quote ())))
     ((jones) (jones-tool (quote (fn (x) (jones-of x)))))
+    ((reasons) (jones-tool (quote (fn (x) (reasons-in x)))))
     ((asked) (asked-tool))
     ((js-joiner) (list (quote let) (list (list (quote join) (joiner-ex))) (quote (fn (src file) (join (fn (f) (%sys-read f)) src file)))))
     (else (parser-program name))))
