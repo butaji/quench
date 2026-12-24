@@ -15,7 +15,7 @@
       (list (list j (ap-term st e)))))
 (define (over-units ds t) (if (pair? ds) `(let (,(%car ds)) ,(over-units (%cdr ds) t)) t))
 (define (ap-opens? j e b)
-  (if (fn-term? e) (if (fits? (caddr e) SHARE-SIZE) (if (asks? (caddr e)) (if (not (said-in? j (caddr e))) (%lt 1 (occ j b)) #f) #f) #f) #f))
+  (if (fn-term? e) (if (fits? (caddr e) SHARE-SIZE) (if (asks? (caddr e)) (if (%eq (occ j (caddr e)) 0) (%lt 1 (occ j b)) #f) #f) #f) #f))
 (define (ap-body st here e)
   (let ((l (lone-let e)))
     (cond ((if-term? e) (let* ((a (ap-arm st here (caddr e))) (b (ap-arm st here (cadddr e)))) (%cons (app (%car a) (%car b)) `(if ,(cadr e) ,(%cdr a) ,(%cdr b)))))
