@@ -102,10 +102,9 @@
 (define (ref-put name sc) (-> (sym Scope) (-> (Env JSValue JSValue) int))
   (let* ((r (resolve-bind name sc)) (strict (strict? sc)) (s (cx-bind-set r name sc strict)) (unbound (%null? r)))
     (fn (env b v)
-      (begin (cond ((%null? b) (if (if strict unbound #f) (undeclared name) (s env v)))
-                   ((%eq? b (quote global)) (s env v))
-                   (else (with-put b name v strict)))
-             0))))
+      (cond ((%null? b) (if (if strict unbound #f) (undeclared name) (begin (s env v) 0)))
+            ((%eq? b (quote global)) (begin (s env v) 0))
+            (else (begin (with-put b name v strict) 0))))))
 (define (cx-init name sc) (-> (sym Scope) (-> (Env JSValue) any))
   (let* ((r (resolve name sc)) (k (ref-kind r)))
     (case k

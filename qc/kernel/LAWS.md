@@ -17,7 +17,7 @@ A front-end turns a program's tree and scope into code. Its row in `qc/fronts.qc
 - `stored TYPE ...`: a record that keeps a program for its next compile. It may be stored whole.
 - `asks FUNCTION ...`: makes the request for the next compile. Its body is not specialized code.
 
-`qx show stages x.lua` lists the places. A front-end without a `pure` row is refused. `impure-*` in the limits is the way to zero for JS; a front-end without such a limit may have none.
+`qx show stages x.lua` lists the places. A front-end without a `pure` row is refused. There is no limit and no switch.
 
 ## How a refusal looks
 
