@@ -313,7 +313,7 @@
 (define (node-files) (map (fn (n) (in-root (%symcat "node/" n))) (%sys-list (in-root "node"))))
 (define (main-image lang)
   (let* ((name (cat (list lang "-main"))) (term (main-term lang)) (recipe (if (%eq? lang "node") (list (quote let) (list (list (quote node-files) (hashes (node-files) 7))) term) term)))
-    (image-in (PROGRAM-SLOTS) name recipe (if (%null? (untyped-parts (%symcat "x." lang))) (quote typed) (quote open)))))
+    (image-in (PROGRAM-SLOTS) name recipe (quote typed))))
 (define (program-images lang) (if (%eq? lang "node") (if (%null? (%sys-list (in-root "tests/node/lib"))) (fail "no Node sources: run git submodule update --init tests/node") (list (main-image lang))) (list (main-image lang) (unit-compiler-image (lang-of (cat (list "x." lang)))))))
 (define (cached-image name recipe) (image-in (PROGRAM-SLOTS) name recipe (quote ())))
 (define (image-file name recipe) (cat (list name "." (itos (mixed (recipe-key recipe) (%hash (LOWERER)))) ".img")))
