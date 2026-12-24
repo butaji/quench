@@ -107,7 +107,7 @@
 (define SPLIT-SIZE 1200)
 (define (int-asked known t)
   (if (if (pair? t) (%eq? (%car t) (quote %eq?)) #f)
-      (let ((a (cadr t)) (c (known (caddr t))))
+      (let ((a (cadr t)) (c (look-constant known (caddr t))))
         (if (if (pair? a) (if (%eq? (%car a) (quote %kind)) (if (sym? (cadr a)) (pair? c) #f) #f) #f) (if (%eq? (%car c) (quote int)) (list (cadr a)) (quote ())) (quote ()))) (quote ())))
 (define (first-asked known t)
   (cond ((not (pair? t)) (quote ())) ((%eq? (%car t) (quote quote)) (quote ())) ((%eq? (%car t) (quote fn)) (quote ())) ((%eq? (%car t) (quote let)) (first-asked known (cadr (%car (cadr t)))))

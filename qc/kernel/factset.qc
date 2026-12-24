@@ -62,6 +62,8 @@
   (case (%kind v)
     ((int) (facts-ints v v)) ((float) (facts-floats (double-of v))) ((sym) (facts-syms (list1 v)))
     (else (facts-kind (kind-numbered (%kind v))))))
+(define (mask-facts m a b ns) (-> (int int int (seq sym)) FactSet)
+  (facts-made (%or (%and m 125) (if (%eq (%and m FLOAT-KIND) 0) 0 KD-FLOAT)) a b (if (%eq (%and m NO-NUMBER) 0) (doubles-made LOW-FLOAT TOP-FLOAT (%xor M-ALL M-NAN)) ANY-DOUBLE) ns (quote ()) 0 INT-FAR 0))
 (define (kind-numbered w) (-> (sym) int)
   (cond ((%eq? w (quote fn)) KD-FN) (else (case w ((int) KD-INT) ((float) KD-FLOAT) ((sym) KD-SYM) ((list) KD-LIST) ((ptr) KD-BLOCK) (else (if (%eq? w "nil") KD-NIL KD-OTHER))))))
 (define (allows-int? f n) (-> (FactSet int) truth) (if (has-kind? f KD-INT) (if (if (%eq (facts-low f) INT-LOW) #t (%le (facts-low f) n)) (if (if (%eq (facts-high f) INT-FAR) #t (%le n (facts-high f))) (not (mem? n (facts-besides f))) #f) #f) #f))

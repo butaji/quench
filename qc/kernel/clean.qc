@@ -205,7 +205,7 @@
         (if (pair? hit) (%cdr hit) (let ((c (kin-seen st h))) (begin (note-read st (kin-key st c)) (result-shape st c)))))))
 (define OP-KINDS (fold (fn (r m) (nm-put m (name-or-none (kid r 0)) (made-kind r))) (quote ()) (all-kids OPS)))
 (define (told-kind st h miss) (nm-get (%load st R-OPKIND) h miss))
-(define (checked-kinds m) (if (%eq m 0) (quote never) (kinds-named (%or (%and m 125) (if (%eq (%and m 15360) 0) 0 2)))))
+(define (checked-kinds m) (if (%eq m 0) (quote never) (kinds-named (%or (%and m 125) (if (%eq (%and m FLOAT-KIND) 0) 0 2)))))
 (define (runtime-kinds rows) (fold (fn (r m) (nm-put m (%car r) (checked-kinds (%car (%cdr r))))) OP-KINDS rows))
 (define (arg-shape st c i) (if (%eq c 0) (quote none) (let ((r (root st c))) (if (%eq r OUT) (quote none) (let* ((row (kin-at st r)) (ss (%load row K-SHAPES))) (item-or ss i (quote never)))))))
 (define (result-shape st c) (if (%eq c 0) (quote none) (let ((r (root st c))) (if (%eq r OUT) (quote none) (let* ((row (kin-at st r)) (s (%load row K-SHAPE))) s)))))
