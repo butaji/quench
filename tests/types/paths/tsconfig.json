@@ -1,0 +1,4 @@
+{ // comment
+  "compilerOptions": { "strict": true, "baseUrl": ".", "paths": { "exact": ["./lib/one"], "@/*": ["./nowhere/*", "./*"], "~lib/*": ["lib/*"] } },
+  "include": ["**/*.ts"]
+}

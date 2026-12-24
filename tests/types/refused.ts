@@ -352,3 +352,10 @@ namespace Space18 { export const a: number = Space18.b; export const b: number =
 namespace Space19 { export const o: { b: number } = Space19; export const b: number = 2; } console.log(Space19.o); // refused
 console.log(Hue20.A); enum Hue20 { A } // refused
 const e_n21: { readonly A: Hue21 } = Hue21; console.log(e_n21); enum Hue21 { A } // refused
+class Err1 extends Error { message: number = 1; } // refused
+class Err2 extends Error { readonly id: string; constructor() { super("x"); } } // refused
+class Err3 extends Error { constructor() { super(1); } } // refused
+class Err4 extends Error { constructor() { this.name = "x"; super("a"); } } // refused
+class Err5 extends Error { code = 1; } const err5: Err5 = new Error("x"); // refused
+const stack6: string = new Error("x").stack; // refused
+class Err7 extends Map<string, number> {} // refused

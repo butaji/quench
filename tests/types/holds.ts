@@ -215,4 +215,16 @@ const spotAt: Geo.Point = { x: 1, y: 2 };
 const spot: Geo.Spot = new Geo.Spot();
 const onlyText: Types.Only = "o";
 sure(Geo.unit + Geo.two() + Geo.Deep.three() === 6 && spot.at(spotAt) === 3 && Geo.Axis.Y === 1 && onlyText + spot.name === "ospot", "namespaces");
+class NotFound extends Error {
+  readonly id: string;
+  constructor(id: string) { super("no " + id); this.name = "NotFound"; this.id = id; }
+  said(): string { return this.message + "/" + this.id; }
+}
+class Plain extends Error {}
+class Coded extends NotFound { code: number = 404; }
+let thrown = "";
+try { throw new NotFound("x"); } catch (e) { if (e instanceof NotFound) thrown = e.said() + " " + e.name; }
+const coded = new Coded("q");
+const plain: Error = new Plain("plain", { cause: 1 });
+sure(thrown === "no x/x NotFound" && coded.code === 404 && coded.said() === "no q/q" && plain.message === "plain" && plain.cause === 1, "classes that extend Error");
 later().then(() => { return pile.size(); }).then((n) => { sure(n === 2, "async methods"); console.log("holds"); });

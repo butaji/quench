@@ -208,17 +208,16 @@ interface Boolean {
   toString(): string;
 }
 
-interface Error {
-  readonly message: string;
-  readonly name: string;
-  readonly stack: string | undefined;
+class Error {
+  name: string = "Error";
+  message: string;
+  readonly stack?: string;
+  readonly cause?: unknown;
+  constructor(message: string = "", options?: { readonly cause?: unknown }) { this.message = message; }
 }
-interface ErrorConstructor {
-  new (message?: string): Error;
-}
-declare const Error: ErrorConstructor;
-declare const TypeError: ErrorConstructor;
-declare const RangeError: ErrorConstructor;
+class TypeError extends Error {}
+class RangeError extends Error {}
+class SyntaxError extends Error {}
 
 interface Math {
   abs(x: number): number;

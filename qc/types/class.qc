@@ -98,7 +98,7 @@
   (if (pair? (class-found env n)) env
       (match (env-mod env) ((SMod path _ _ _ _ links _ _)
         (let ((l (nm-get links n (quote ()))))
-          (if (%null? l) (if (inner-path? path) (class-home (mod-env (env-g env) (mod-in (env-g env) (outer-path path))) n) (st-refuse env (cat (list n " is no class of the program"))))
+          (if (%null? l) (if (inner-path? path) (class-home (mod-env (env-g env) (mod-in (env-g env) (outer-path path))) n) (let ((lib (mod-env (env-g env) (mod-in (env-g env) "")))) (if (pair? (class-found lib n)) lib (st-refuse env (cat (list n " is no class of the program"))))))
               (match l ((SLink from name) (if (%eq? name n) (class-home (mod-env (env-g env) (mod-in (env-g env) from)) n) (st-refuse env "a class imported by another name cannot be extended yet"))))))))))
 (define (class-at env n) (-> (SEnv sym) SClass) (let ((found (class-found env n))) (if (pair? found) (%car found) (st-refuse env (cat (list n " is no class of the program"))))))
 
