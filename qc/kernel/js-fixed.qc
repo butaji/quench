@@ -6,6 +6,7 @@
     (Rows (if (%eq a 0) empty0 (row0-new a)) (if (%eq b 0) empty1 (row1-new b))
           (if (%eq c 0) empty2 (row2-new c)) (if (%eq d 0) empty3 (row3-new d))))))
 (define WATCHED 32)
+(define METHOD-HELD 1099511627776)
 (define WATCH-SHIFT 6)
 (define ARITY-BITS 2)
 (define (watch-flags p i) (-> (int int) int)
@@ -28,10 +29,12 @@
             ((2) (row2-put r2 i (general2 e))) (else (row3-put r3 i (general3 e)))))))
 (define (retire-watched e) (-> (Entry) int) (changes e)
   (let ((flags (%load e 2)))
-    (if (%eq? (%and flags WATCHED) 0) 0
+    (cond ((%lt flags WATCHED) 0)
+          ((%le METHOD-HELD flags) (begin (entry-put-flags e (%sub flags METHOD-HELD)) (link-cut (cur-world))))
+          (else
         (let* ((at (%shr flags WATCH-SHIFT)) (rows (run-rows (run-program (seg-run-rec)))))
           (begin (entry-put-flags e (%and flags (%sub WATCHED 1)))
-                 (general-in (%and at (%sub (%shl 1 ARITY-BITS) 1)) (%shr at ARITY-BITS) e rows))))))
+                 (general-in (%and at (%sub (%shl 1 ARITY-BITS) 1)) (%shr at ARITY-BITS) e rows)))))))
 (define (fixed-of n sc) (-> (sym Scope) (or Fixed nil))
   (if (%null? sc) (quote ()) (match (%car sc) ((TopLevel _ fs) (nm-get fs n (quote ()))) (else (fixed-of n (%cdr sc))))))
 (define (fixed-names fs t) (-> ((seq Fixed) FixedNames) FixedNames)

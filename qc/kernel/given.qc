@@ -5,7 +5,7 @@
   (if (hm-get (%load s SN-ESC) (%car f)) got
       (let* ((own (cadr (cadr f))) (ps (names-set own)) (b (caddr (cadr f))) (front (%car (gv-front st ps b (quote ())))) (rs (keep (fn (r) (not (gv-tag? (cadr r) b))) (gv-reads st ps b front))))
         (if (%null? rs) got (%cons (%cons (%car f) (%cons own (map (fn (r) (list (gv-word st (cadr r)) (%car r) (cadr r))) rs))) got)))))
-(define (gv-tag? r b) (if (case (%car r) ((%car %cdr) #t) (else #f)) (pair? (names-get (gv-tags `(%car ,(gv-base r)) (quote ()) b) (quote %))) #f))
+(define (gv-tag? r b) (if (case (%car r) ((%car %cdr) #t) (else #f)) (pair? (names-get (gv-tags (list (quote %car) (gv-base r)) (quote ()) b) (quote %))) #f))
 (define (gv-tags r own t)
   (cond ((not (pair? t)) own) ((%eq? (%car t) (quote quote)) own)
         ((%eq? (%car t) (quote let)) (gv-tags r (fold (fn (b m) (if (equal? r (cadr b)) (names-put m (%car b) 1) (gv-tags r m (cadr b)))) own (cadr t)) (caddr t)))
@@ -55,7 +55,7 @@
         (else (let ((k (fold (fn (x k) (gv-in st tab m k x)) kn (if (sym? (%car t)) (%cdr t) t))) (w (kl-read st t)))
           (cond ((%le 0 w) (kl-put k w (kl-base t) 1))
                 ((writes-slot? (%car t)) (gv-written st k (kl-base t) (kl-key st (kl-slot t)))) ((kl-calm-op? t) k)
-                (else (begin (gv-call st m k (names-or tab (%car t) (quote ())) (%cdr t)) (kl-pairs k))))))))
+                (else (begin (gv-call st m k (names-or tab (%car t) (quote ())) (%cdr t)) (kl-kept k (wrote-by (%load st R-WROTE) (%car t))))))))))
 (define (gv-written st k b at) (if (%lt at 0) (kl-pairs k) (let ((k2 (map-put k at (quote ())))) (if (sym? b) (kl-put k2 at b 1) k2))))
 (define (gv-bound st tab m kn x e) (fills m)
   (if (fn-term? e)
