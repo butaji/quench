@@ -25,8 +25,8 @@
 (define (guarded thunk) (guarded-in (%seg-ask) thunk))
 (define YIELD (quote yield))
 (define (yield-out v) (shift k (%cons YIELD (%cons v k))))
-;; The N innermost call sites that are open now, the innermost first.
-(define (levels n) (-> (int) (seq any)) (rev (heap-levels n)))
+;; RUN is one call made at SITE: until it ends, the site stands among the open calls.
+(define (leveled site run) (let* ((m (%level site)) (r (run)) (u (%level-end m site))) r))
 (define (same? a b) (%eq (%addr a) (%addr b)))
 
 

@@ -7,8 +7,9 @@
 (C-TRUE 2)
 (TAG-PTR 0)
 (TAG-INT 65535)
-;; What a call leaves in a root slot of its caller while it runs: the address of its call site. No value of a program has this tag.
+;; What a call leaves in a root slot of its caller while it runs: the address of its call site. No value of a program has these tags. The second one: the function that was called has ended with a tail call.
 (TAG-LEVEL 65531)
+(TAG-LEVEL-LEFT 65532)
 (HDR-SIZE-SHIFT 8)
 (HDR-SIZE-MASK 4294967295)
 (HDR-MARK-SHIFT 40)
