@@ -36,7 +36,7 @@
                (deferred (wrapped? kind sc) (fn () (hot-cfn heat types kind home params body expr? name sc text)))))
           (else ((fn-shell kind home params body expr? name sc) (quote ())))))))
 (define (hot-cfn heat types kind home params body expr? name sc text) (-> (Heat Types sym sym (seq Tree) Tree Truth (or sym nil) Scope sym) Routine) (changes heat)
-  (let* ((written (Written text (sites-from (quote ())) kind home name (eval-goal sc types) sc (if (alone? (app params (list1 body))) #t #f)))
+  (let* ((written (Written text (sites-new (quote ()) (quote ())) kind home name (eval-goal sc types) sc (if (alone? (app params (list1 body))) #t #f)))
          (shell (noted-in (written-sites written) (fn () (fn-shell kind home params body expr? name sc)))) (cold (shell (quote ()))))
     (shell (if (unfolds? kind home sc) (noted-hot heat cold written) (called heat cold (fn-asked heat written) (%byte-len text))))))
 (define (noted-hot heat cold written) (-> (Heat Routine Written) Warm) (changes heat)
@@ -133,7 +133,7 @@
         (match hot
           ((Heated heat types)
            (if (if (%null? heat) #t (tree-any? pause-node? (list1 s))) plain
-               (spun heat (spot-new heat (loop-asked heat (sites-from (%load (sites-now) 0)) text types sc) (%byte-len text)) plain go)))
+               (spun heat (spot-new heat (loop-asked heat (sites-new (%load (sites-now) 0) (quote ())) text types sc) (%byte-len text)) plain go)))
           (else plain)))))
 (define (pause-node? n) (if (tree-node? n) (case (tag n) ((Yield Await ForOf) #t) (else #f)) #f))
 (define (loop-unit t sc) (-> ((or Tree nil) Scope) (seq any))
@@ -246,7 +246,7 @@
         (else (ups-met? (%load p 1) h i (%sub left 1)))))
 (define (slot-no c) (-> (Cache) int) (%load c SITE-SLOT))
 (define (shape-now c) (-> (Cache) (or Shape nil)) (%load c SITE-SHAPE))
-(define (steps-met heat c) (-> (Heat Cache) (seq Hop)) (changes heat)
+(define (steps-met heat c line) (-> (Heat Cache int) (seq Hop)) (changes heat)
   (cond ((grows? c) (step-grown heat (%load c SITE-FROM) c (%load c SITE-GROWN) (%load c SITE-LINK)))
         ((%le 0 (%load c SITE-SLOT)) (let ((f (%load c SITE-HOLDER))) (if (if (js-fn? f) (same? (%load f T-SHAPE) (%load c SITE-SHAPE)) #f) (step-made heat (%load (%load f T-SLOTS) (%load c SITE-SLOT))) (quote ()))))
         (else (steps-up heat (%load c SITE-FROM) (%load c SITE-HOLDER) (%load c SITE-ROOM)))))
