@@ -11,6 +11,8 @@
   (let* ((n (%add (ls-names t 0) 1)) (home (hm-new n)) (own (hm-new n)) (near (hm-new n)) (read (hm-new n)) (esc (hm-new n)) (fns (hm-new n)) (s (%alloc SN-WORDS)))
     (begin (%store s SN-HOME home) (%store s SN-OWN own) (%store s SN-NEAR near) (%store s SN-READ read) (%store s SN-ESC esc) (%store s SN-FNS fns)
            (ls-binds s t) (ls-walk s 0 1 t) s)))
+(define ROUND-WORK 3200000)
+(define (work-rounds t) (min-int 32 (%div ROUND-WORK (%add 1 (cells-in t 0)))))
 (define (loop-slots st s t n)
   (let ((t2 (ls-first st s (loops-in t) (quote ()) t))) (if (if (%eq? t2 t) #t (%eq n 0)) t2 (loop-slots st (loops-seen t2) t2 (%sub n 1)))))
 (define (quoted? t) (if (pair? t) (%eq? (%car t) (quote quote)) #f))
