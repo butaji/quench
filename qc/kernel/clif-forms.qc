@@ -172,6 +172,6 @@
       ((If c a o) (If (anew cx c env) (anew cx a env) (anew cx o env)))
       ((Op op es) (Op op (all es)))
       ((Apply f es) (let ((g (anew cx f env)) (as (all es)))
-                      (match g ((Fun ps b) (if (all? plain? es) (anew cx b (binds-zip ps as)) (applied (anew cx g (quote ())) as))) ((Name x) (if (any? fun? as) (own-loop cx x as) (Apply g as))) (else (Apply g as)))))
+                      (match g ((Fun ps b) (if (all? plain? es) (anew cx b (binds-zip ps as)) (applied (anew cx g (quote ())) as))) ((Name x) (if (any? fn? as) (own-loop cx x as) (Apply g as))) (else (Apply g as)))))
       (else e))))
 (define (named-anew xs ns env) (-> ((seq sym) (seq sym) (seq Bind)) (seq Bind)) (app (binds-zip xs (map (fn (n) (Name n)) ns)) env))
