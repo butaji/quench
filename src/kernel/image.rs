@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::os::fd::AsRawFd;
+use std::os::unix::fs::FileExt;
 
 const MAGIC: &[u8; 8] = b"QNCHIMG2";
 /// The length of the index and the magic end the file.
@@ -19,19 +19,14 @@ impl Span {
         Ok(Span { file, at: 0, len })
     }
 
-    /// N bytes of the span from AT on.
-    pub fn read(&self, at: usize, n: usize) -> std::io::Result<Vec<u8>> {
-        let (mut b, from) = (Vec::<u8>::with_capacity(n), (self.at + at as u64) as libc::off_t);
-        if unsafe { libc::pread(self.file.as_raw_fd(), b.as_mut_ptr().cast(), n, from) } != n as isize { return Err(std::io::ErrorKind::UnexpectedEof.into()) }
-        unsafe { b.set_len(n) };
-        Ok(b)
-    }
+    /// Fills B with the bytes of the span from AT on.
+    pub fn read(&self, at: usize, b: &mut [u8]) -> std::io::Result<()> { self.file.read_exact_at(b, self.at + at as u64) }
 }
 
 /// The first program EXE holds that is for every file (named *) or for files that end with EXT, and whether it is for every file.
 pub fn program(exe: &str, ext: &str) -> Result<Option<(Span, bool)>, String> {
     let mut whole = Span::whole(exe)?;
-    let before = |end: usize, n: usize| (whole.len as usize).checked_sub(end + n).and_then(|at| whole.read(at, n).ok());
+    let before = |end: usize, n: usize| (whole.len as usize).checked_sub(end + n).and_then(|at| { let mut b = vec![0; n]; whole.read(at, &mut b).ok().map(|()| b) });
     let Some(tail) = before(0, TAIL).filter(|t| t.ends_with(MAGIC)) else { return Ok(None) };
     let index = tail.first_chunk().and_then(|&n| before(TAIL, usize::from_le_bytes(n))).ok_or("image: invalid archive length")?;
     for line in index.split(|&c| c == b'\n') {
