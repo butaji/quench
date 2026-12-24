@@ -83,7 +83,7 @@
           ((%eq? h (quote T)) (begin (map (fn (b) (upd fx A1 (%car b) (ae fx (cadr b) ctx))) (cadr t)) (ae fx (caddr t) ctx)))
           ((%eq? h (quote I)) (ae-if fx t ctx (known fx (caddr t))))
           ((%eq? h (quote R)) (begin (force fx (ae fx (cadr t) ctx)) DYN))
-          ((%eq? h (quote H)) (begin (to-dyn fx (cadr t)) (force fx (ae fx (caddr t) ctx)) DYN))
+          ((%eq? h (quote H)) (begin (to-dyn fx (cadr t)) (force fx (ae fx (caddr t) ctx)) (if (named-in? (cadr t) (caddr t)) DYN BOT)))
           ((%eq? h (quote O)) (ae-node fx t ctx))
           (else (begin (if (%eq? (%load (%load fx NODE) (cadr t)) t) 0 (node-at! fx (cadr t) t)) (ae-call fx (cadr t) (ae fx (caddr t) ctx) (map (fn (x) (ae fx x ctx)) (cadddr t)) ctx (cadddr t)))))))
 (define (ae-if fx t ctx k)
@@ -306,7 +306,7 @@
 (define (av-bt a) (if (dyn? a) (quote D) (if (%null? (caddr a)) (quote S) (quote P))))
 (define (mix-why term division)
   (let ((r (external-analysis term (heads division))))
-    (cval-in (%car (spec-owned (cadddr (%cdr r)) unwatched
+    (cval-in (%car (spec-owned (cadddr (%cdr r)) unwatched (ann-kinds (%cdr r))
       (fn (st) (begin (spec-rounds st (%cdr r) division 0) (%cons (list (quote quote) (list (quote calls) (rev (%load (%car r) WHYS)) (quote lifts) (rev (%load st R-LIFTS)))) (quote ())))))))))
 (define (cval-in t) (if (pair? t) (item t 1) (quote ())))
 (define (extern-top? fx l) (if (%eq (%load (%load fx NUMS) EXTERN) 0) 0 (%eq? (%kind (bta-top fx l)) (quote sym))))

@@ -72,8 +72,8 @@
    (let ((fd (os-open p TO-WRITE)))
      (if (%lt fd 0) (os-error fd) (let ((r (os-put fd (os-shown x) 0)) (c (os-close fd))) (if (%lt r 0) (os-error r) 0))))))
 (OS-ERRORS (quote ((1 . "Operation not permitted") (2 . "No such file or directory") (13 . "Permission denied") (17 . "File exists") (20 . "Not a directory") (21 . "Is a directory") (24 . "Too many open files") (28 . "No space left on device") (30 . "Read-only file system") (36 . "File name too long"))))
-(os-named (fn (n xs) (if (%null? xs) (quote "Input/output error") (if (%eq (%car (%car xs)) n) (%cdr (%car xs)) (os-named n (%cdr xs))))))
-(os-error (fn (r) (let ((n (%sub 0 r))) (os.symbytes (%cons (os-named n OS-ERRORS) (%cons (quote " (os error ") (%cons (%sys-text n) (quote (")")))))))))
+(os-reason (fn (n xs) (if (%null? xs) (quote "Input/output error") (if (%eq (%car (%car xs)) n) (%cdr (%car xs)) (os-reason n (%cdr xs))))))
+(os-error (fn (r) (let ((n (%sub 0 r))) (os.symbytes (%cons (os-reason n OS-ERRORS) (%cons (quote " (os error ") (%cons (%sys-text n) (quote (")")))))))))
 (os-ok (fn (r) (%lt -1 r)))
 (os.sys-remove (fn (p) (let ((path (os-path p))) (os-ok (%syscall SYS-UNLINK HERE (os-text path) 0 0 0)))))
 (os.sys-rename (fn (p q) (let ((from (os-path p)) (to (os-path q))) (os-ok (%syscall SYS-RENAME HERE (os-text from) HERE (os-text to) 0)))))
@@ -92,8 +92,8 @@
 (os.sys-list
  (fn (p)
    (let ((fd (os-open p 589824)))
-     (if (%lt fd 0) (quote ()) (let ((names (os-names fd (os.bytes-new 32768) (quote ()))) (c (os-close fd))) (os-sorted names (os-count names 0)))))))
-(os-names (fn (fd b got) (let ((n (%syscall SYS-LIST fd (os-text b) (%byte-len b) 0 0))) (if (%lt 0 n) (os-names fd b (os-entries b 0 n got)) got))))
+     (if (%lt fd 0) (quote ()) (let ((names (os-listed fd (os.bytes-new 32768) (quote ()))) (c (os-close fd))) (os-sorted names (os-count names 0)))))))
+(os-listed (fn (fd b got) (let ((n (%syscall SYS-LIST fd (os-text b) (%byte-len b) 0 0))) (if (%lt 0 n) (os-listed fd b (os-entries b 0 n got)) got))))
 (os-entries
  (fn (b at end got)
    (if (%lt at end)
@@ -101,8 +101,8 @@
          (os-entries b next end (if (if (%eq? x (quote ".")) 1 (%eq? x (quote ".."))) got (%cons x got))))
        got)))
 (os-count (fn (xs n) (if (%null? xs) n (os-count (%cdr xs) (%add n 1)))))
-(os-drop (fn (xs n) (if (%lt 0 n) (os-drop (%cdr xs) (%sub n 1)) xs)))
-(os-sorted (fn (xs n) (if (%lt n 1) (quote ()) (if (%eq n 1) (%cons (%car xs) (quote ())) (let ((h (%shr n 1))) (os-onto (os-merged (os-sorted xs h) (os-sorted (os-drop xs h) (%sub n h)) (quote ())) (quote ())))))))
+(os-drop (fn (xs n) (if (if (%null? xs) #t (%lt n 1)) xs (os-drop (%cdr xs) (%sub n 1)))))
+(os-sorted (fn (xs n) (if (if (%null? xs) #t (%lt n 1)) (quote ()) (if (%eq n 1) (%cons (%car xs) (quote ())) (let ((h (%shr n 1))) (os-onto (os-merged (os-sorted xs h) (os-sorted (os-drop xs h) (%sub n h)) (quote ())) (quote ())))))))
 (os-onto (fn (xs got) (if (%null? xs) got (os-onto (%cdr xs) (%cons (%car xs) got)))))
 (os-merged
  (fn (xs ys got)

@@ -15,7 +15,7 @@
     (un-drop cx (un-live r) t)))
 (define (un-settle cx lv ds)
   (let ((s (fold (fn (d s2) (un-step cx s2 d)) (%cons lv 0) ds)))
-    (if (%eq (%cdr s) 0) (%car s) (un-settle cx (%car s) (keep (fn (d) (un-open? cx (%car s) d)) ds)))))
+    (if (%eq (%cdr s) 0) (%car s) (un-settle cx (%car s) (rev (fold (fn (d open) (if (un-open? cx (%car s) d) (%cons d open) open)) (quote ()) ds))))))
 (define (un-unit? cx f) (let ((s (%car cx))) (if (hm-get (%load s SN-FNS) f) (if (hm-get (%load s SN-ESC) f) #f #t) #f)))
 (define (un-params cx f) (let ((e (hm-get (%load (%car cx) SN-FNS) f))) (if (pair? e) (%cdr e) (quote ()))))
 (define (un-call? cx t) (if (sym? (%car t)) (un-unit? cx (%car t)) #f))

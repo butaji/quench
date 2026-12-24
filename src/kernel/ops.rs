@@ -224,7 +224,7 @@ pub fn hash(m: &Mem, w: W) -> u64 {
         let h = mem::get(w, STR_HASH).payload();
         if h != 0 { return h }
         let bytes = mem::str_bytes(w);
-        let h = (mix(bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h: u64, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))) & MASK).max(1);
+        let h = (mix(bytes.chunks(8).fold(HASH_SEED ^ bytes.len() as u64, text_word)) & MASK).max(1);
         let ascii = u64::from(bytes.is_ascii());
         // The top byte of the hash word is the string's ASCII fact (qc/kernel/lib/u16.qc str-fact-at).
         mem::set(w, STR_HASH, W(W::uint(h).0 & !(0xff << 56) | ascii << 56));
@@ -236,6 +236,14 @@ pub fn hash(m: &Mem, w: W) -> u64 {
 
 fn ascii(m: &Mem, w: W) -> bool { m.is(w, K_STR) && mem::get(w, STR_HASH).0 >> 56 == 1 }
 fn ascii_if(w: W, yes: bool) -> W { if yes { mem::set(w, STR_HASH, W(1 << 56)) } w }
+const HASH_SEED: u64 = mem::layout("HASH-SEED");
+const HASH_STEP: u64 = mem::layout("HASH-STEP");
+/// One step of a text's hash: up to eight bytes, the last ones at the top. The printer's str-hash! (qc/kernel/qs-ops.qc) takes the same steps.
+fn text_word(h: u64, bytes: &[u8]) -> u64 {
+    let w = bytes.iter().rev().fold(0, |w, &b| w << 8 | u64::from(b)) << (64 - 8 * bytes.len());
+    let h = (h ^ w).wrapping_mul(HASH_STEP);
+    h ^ h >> 32
+}
 fn mix(x: u64) -> u64 {
     let x = (x ^ x >> 33).wrapping_mul(0xff51_afd7_ed55_8ccd);
     let x = (x ^ x >> 33).wrapping_mul(0xc4ce_b9fe_1a85_ec53);
