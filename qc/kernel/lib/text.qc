@@ -24,10 +24,10 @@
 (define (tlens xs acc) (if (%null? xs) acc (tlens (%cdr xs) (+ acc (tlen (%car xs))))))
 (define (tsize count unit lim)
   (if (if (= unit 0) 0 (< (/ (- lim 1) unit) count)) (size-fail) (* count unit)))
-(define (tpair a b) (begin (tsize (+ (tlen a) (tlen b)) 1 HDR-SIZE-MASK) (%symcat a b)))
+(define (tpair a b) (begin (tsize (+ (tlen a) (tlen b)) 1 TEXT-MOST) (%symcat a b)))
 (define (tjoin xs sep)
   (if (%null? xs) ""
-      (begin (tsize (+ (tlens xs 0) (* (tlen sep) (- (len xs) 1))) 1 HDR-SIZE-MASK)
+      (begin (tsize (+ (tlens xs 0) (* (tlen sep) (- (len xs) 1))) 1 TEXT-MOST)
              (tsym-tree (if (%eq (%byte-len sep) 0) xs (rev-onto (tjoin-acc xs sep '()) '()))))))
 (define (trep s n sep lim)
   (if (if (< n 1) 1 (= 0 (+ (%byte-len s) (%byte-len sep)))) ""
@@ -93,7 +93,7 @@
 (define (tpad s n fill start?)
   (let* ((len (%byte-len s)) (fl (%byte-len fill)) (cnt (- n len)))
     (if (if (<= n len) 1 (= fl 0)) s
-        (begin (tsize n 1 HDR-SIZE-MASK)
+        (begin (tsize n 1 TEXT-MOST)
                (tbuild (if start? (tpush-range s 0 len (tpush-pad fill fl 0 cnt '()))
                            (tpush-pad fill fl 0 cnt (tpush-range s 0 len '()))))))))
 (define (tpad-start s n fill) (tpad s n fill #t))

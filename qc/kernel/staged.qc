@@ -7,7 +7,7 @@
 (define (made-lets t) (cond ((tag? t (quote let)) (part t 1)) ((pair? t) (made-lets (%car t))) (else (quote ()))))
 (define (under-lets t) (cond ((tag? t (quote let)) (part t 2)) ((pair? t) (%cons (under-lets (%car t)) (%cdr t))) (else t)))
 (define (top-lets t) (cond ((tag? t (quote let)) (let-binds (part t 1))) ((pair? t) (top-lets (%car t))) (else (quote ()))))
-(define (left-out bs kept) (keep (fn (b) (not (pair? (hm-get kept (%car b))))) bs))
+(define (left-out bs kept) (keep (fn (b) (not (pair? (tab-get kept (%car b))))) bs))
 (define (stage-names! fx) (fills fx)
   (begin (each (fn (f) (%store (%load fx NAMEOF) (%cdr f) (%car f))) (%load fx FREES))
          (each (fn (l) (name-params! fx (%car (%load (%load fx INFO) l)) (%car (%load (%load fx INFO) (allocation-origin fx l))))) (%load (%load fx IDS) COPIED))))
