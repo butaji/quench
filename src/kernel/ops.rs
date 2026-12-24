@@ -67,7 +67,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%hash", |m, a| Ok(W::uint(hash(m, a[0])))),
     ("%kind", |m, a| Ok(m.kinds[kind(m, a[0])])),
     ("%symcat", |m, a| m.alloc_cat(sym(m, a[0])?, sym(m, a[1])?).map(|w| ascii_if(w, ascii(m, a[0]) && ascii(m, a[1])))),
-    ("%symbytes", |m, a| m.alloc_text(bytes_text(m, a[0])?)),
+    ("%symbytes", |m, a| { let b = bytes_text(m, a[0])?; if b.len() > 63 { m.alloc_seen(&b).inspect_err(|_| m.made.set(b)) } else { m.alloc_text(b) } }),
     ("%symbyte", |m, a| { let i = usize::try_from(int(m, a[1])?).unwrap_or(usize::MAX); Ok(W::small(sym(m, a[0])?.get(i).map_or(-1, |&b| i64::from(b))).unwrap_or(W::ZERO)) }),
     ("%find", |m, a| { let (s, n) = (sym(m, a[0])?, sym(m, a[1])?); let from = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len());
         Ok(W::small(s[from..].windows(n.len().max(1)).position(|w| w.first() == n.first() && w == n).map_or(-1, |i| (i + from) as i64)).unwrap_or(W::ZERO)) }),
