@@ -39,7 +39,7 @@
     (held-again st (typed-part st r p n) s n)))
 (define (rare-named st known t) (watched st t (once-named st (rare-apart known (quote ()) t))))
 (define (slots-read st t)
-  (let* ((s (loops-seen t)) (u (watched st t (unread st s t))) (k (watched st u (known-loads u))) (l (watched st k (loop-slots st (if (%eq? k t) s (loops-seen k)) k 32))) (r (watched st l (stale-stores l)))
+  (let* ((s (loops-seen t)) (u (watched st t (unread st s t))) (k (watched st u (known-loads st u))) (l (watched st k (loop-slots st (if (%eq? k t) s (loops-seen k)) k 32))) (r (watched st l (stale-stores l)))
          (i (watched st r (unasked (loops-seen r) r))))
     (if (%eq? i l) l (slots-read st i))))
 (define (typed-from st t n) (let* ((k (slots-read st t)) (u (resulted st k))) (typed-on st (clean st u 8) n (not (%eq? u k)))))
