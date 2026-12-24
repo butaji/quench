@@ -26,7 +26,7 @@
   ((WithObj = with) (what sym))
   ((Marked = flag) (what sym))
   ((Mode = mode) (strict Truth) (callers Truth))
-  ((InnerNames = inner) (names WordSet))
+  ((OwnNames = own) (which sym) (names WordSet))
   ((InModule = module) (path sym))
   ((OfRealm = realm) (mark sym))
   ((Heated = heated) (heat (or Heat nil)) (types Types)))
@@ -58,7 +58,7 @@
 (define (put-starts e i vs) (-> (Env int (seq JSValue)) Env) (if (%null? vs) e (begin (env-put e i (%car vs)) (put-starts e (%add i 1) (%cdr vs)))))
 (define (put-direct e slots a b c more) (-> (Env (seq int) JSValue JSValue JSValue (seq JSValue)) int)
   (if (%null? slots) 0
-      (begin (if (%eq? (%car slots) NO-SLOT) 0 (begin (env-put e (%car slots) a) 0))
+      (begin (if (%eq? (%car slots) NO-SLOT) 0 (begin (env-start e (%car slots) a) 0))
              (let ((left (%cdr slots))) (if (%null? left) 0 (put-direct e left b c (first more) (rest-of more)))))))
 (define (forget-slots env rs) (-> (Env (seq VarRef)) int)
   (if (%null? rs) 0
@@ -77,7 +77,7 @@
 (define (roomier extra room) (-> (int Room) Room) (if (%eq extra 0) room (match room ((Room n from starts) (Room (%add n extra) from starts)))))
 (define (next-inside sc) (-> (Scope) int)
   (if (%null? sc) NO-SLOT
-      (match (%car sc) ((Inside _ next) next) ((Level _ _) NO-SLOT) ((TopLevel _ _) NO-SLOT) ((WithObj _) NO-SLOT) ((InnerNames _) NO-SLOT) (else (next-inside (%cdr sc))))))
+      (match (%car sc) ((Inside _ next) next) ((Level _ _) NO-SLOT) ((TopLevel _ _) NO-SLOT) ((WithObj _) NO-SLOT) ((OwnNames which _) (if (%eq? which (quote inner)) NO-SLOT (next-inside (%cdr sc)))) (else (next-inside (%cdr sc))))))
 (define (block-names binds at sc) (-> ((seq Bind) int Scope) Scope)
   (if (%eq at NO-SLOT) (bind-names binds sc) (%cons (Inside (level-names (quote ()) binds at) (%add at (len binds))) sc)))
 (define (block-room binds at) (-> ((seq Bind) int) Room) (if (%eq at NO-SLOT) (room-of binds) (Room 0 at (map start-of binds))))
@@ -99,7 +99,7 @@
 (define (realm-sc m) (-> (sym) Scope) (list1 (OfRealm m)))
 (define (realm-mark r) (-> (Realm) sym) (if (%eq? r (home-realm)) (quote primary) (quote current)))
 (define (realm-here m) (-> (sym) Realm) (if (%eq? m (quote primary)) (home-realm) (cur-realm)))
-(define (inner-of sc) (-> (Scope) (seq WordSet)) (if (%null? sc) (quote ()) (match (%car sc) ((InnerNames t) (list1 t)) (else (inner-of (%cdr sc))))))
+(define (names-of which sc) (-> (sym Scope) (seq WordSet)) (if (%null? sc) (quote ()) (match (%car sc) ((OwnNames w t) (if (%eq? w which) (list1 t) (names-of which (%cdr sc)))) (else (names-of which (%cdr sc))))))
 (define (module-of sc) (-> (Scope) sym) (if (%null? sc) (run-path (run-program (seg-run-rec))) (match (%car sc) ((InModule p) p) (else (module-of (%cdr sc))))))
 (define (in-agen? sc) (-> (Scope) bool)
   (if (%null? sc) #f (case (flag-of (%car sc)) ((%agen) #t) ((%fn) #f) (else (in-agen? (%cdr sc))))))
@@ -130,5 +130,6 @@
         ((%eq? (level-size (%car sc)) 0) (slot-sc (%cdr sc) n))
         ((%eq? n 0) (%cdr sc))
         (else (slot-sc (%cdr sc) (%sub n 1)))))
-(define (ref-reader r) (-> ((or VarRef nil)) (-> (Env) JSValue)) (slot-reader (ref-hops r) (ref-slot r)))
+(define (ref-reader r) (-> ((or VarRef nil)) (-> (Env) JSValue)) (if (once-kind? (ref-kind r)) (once-reader (ref-hops r) (ref-slot r)) (slot-reader (ref-hops r) (ref-slot r))))
+(define (once-kind? k) (-> (VarKind) truth) (case (if (pair? k) (quote none) k) ((once const soft-const const-live soft-const-live) #t) (else #f)))
 (define (module-item? x) (-> (ScopeItem) bool) (match x ((InModule _) #t) (else #f)))

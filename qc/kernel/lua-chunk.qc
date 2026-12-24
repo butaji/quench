@@ -35,8 +35,8 @@
     ((Func ps va body start end acts text) (cx-func (names-in ps) va body start end acts text sc))
     ((Index o k line) (cx-index o k line sc))
     ((Paren x) (cx x sc))
-    ((Call f as line) (cx-call f (exprs-in as) line sc (one-by sc)))
-    ((Method o n as line) (cx-method o n (exprs-in as) line sc (one-by sc)))
+    ((Call f as line) (cx-call f (exprs-in as) line 0 sc (fn (r) r)))
+    ((Method o n as line) (cx-method o n (exprs-in as) line 0 sc (fn (r) r)))
     ((Un op x line)
      (case op ((not) (cx-unop x line not-apply sc)) ((neg) (cx-unop x line unm-apply sc)) ((bnot) (cx-unop x line bnot-apply sc)) (else (cx-len x line sc))))
     ((Bin op a b before line)
@@ -93,6 +93,6 @@
            (match tree
              ((Error m) (lua-raise m))
              (else (let ((chunk (main-chunk tree (quote ()) (quote ()) live fx #f)))
-                     (begin (fill-args! args) (call-value chunk args)
+                     (begin (fill-args! args) (call-done chunk args)
                             (fin-drain!) (fin-close-from (%load (prog) S-FIN-LAST))
                             (quote ()))))))))
