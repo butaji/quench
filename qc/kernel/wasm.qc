@@ -164,7 +164,7 @@
      (let* ((sizes (app (map (fn (i) (import-size i shapes)) imports) (map func-size funcs))) (ids (app (map import-type imports) (map func-type funcs)))
             (sc (Scope (block-from ids) (block-from sizes) (if (%lt most 0) 65536 most)))
             (runs (block-from (app (map (fn (i) (host-of i shapes)) imports) (map (fn (f) (c-func f sc)) funcs))))
-            (door (fn (k) (door-of k (type-of shapes (at-of ids k 0)) (at-of sizes k (size-of (quote ())))))) (doors (doors-in exports door))
+            (door (fn (k) (door-of k (type-of shapes (at-of ids k 0)) (at-of sizes k (%cons 0 0))))) (doors (doors-in exports door))
             (inst (Instance (%bytes-new (%shl pages 16)) runs (arr table -1))) (root (root-frame inst (put-size globals 0 0)))
             (r (guarded (fn () (begin ((cputs globals sc) root root) (each (fn (e) (elems-put e root sc)) elems) (each (fn (d) (data-put d root sc)) datas)
                                       (if (%lt start 0) 0 (begin ((door start) root (quote ())) 0)) (asked-door doors (if (exported? exports "_start") "_start" "main") args root))))))
@@ -200,4 +200,4 @@
   (if (%null? rs) EMPTY
       (if (%eq (%car rs) 1) (%symcat (num-str (%load (%load to F-FLOATS) f)) (%symcat NL (shown to (%cdr rs) i (%add f 1)))) (%symcat (%symbytes (int-codes (env-get to i))) (%symcat NL (shown to (%cdr rs) (%add i 1) f))))))
 (define (at-of xs i none) (if (%null? xs) none (if (%lt 0 i) (at-of (%cdr xs) (%sub i 1) none) (%car xs))))
-(define (type-of types i) (-> ((seq FnType) int) FnType) (at-of types i (FnType (quote ()) (quote ()))))
+(define (type-of xs i) (-> ((seq FnType) int) FnType) (at-of xs i (FnType (quote ()) (quote ()))))
