@@ -152,7 +152,10 @@
   (let* ((ran (if (any? (fn (d) (once-called? st d)) ds) (fold body-runs (quote ()) ds) (quote ())))
          (opened (map (fn (d) (if (opens? st ran d) (opened-later st ran (%car d) (simp st (cadr d))) (quote ()))) ds)))
     (map2 (fn (d o) (if (pair? o) o (list (%car d) (simp st (cadr d))))) ds opened)))
-(define (opened-later st ran v e) (begin (if (if (fn-term? e) (opens? st ran (list v e)) #f) (ask! st (list (quote inline) v (inlinable v e (%eq 0 1)))) 0) (list v e)))
+(define (opened-later st ran v e) (begin (if (if (fn-term? e) (opens? st ran (list v e)) #f) (ask! st (list (quote inline) v (inlinable v (split-first st e) (%eq 0 1)))) 0) (list v e)))
+(define (split-first st e)
+  (if (small-fn? e) e
+      (let* ((known (fn (x) (known-const st x))) (b (once-named st (split-body known (cadr e) (split-values known (caddr e)))))) (list (quote fn) (cadr e) (spanned known (spans known b) b)))))
 (define (opens? st ran d) (if (small-fn? (cadr d)) #t (if (if (pair? (names-get ran (%car d))) #t (%eq (fn-rank (cadr d)) 2)) (once-called? st d) #f)))
 (define (once-called? st d) (if (if (fn-term? (cadr d)) (%lt (uses st (%car d)) 3) #f) (if (if (fits? (cadr d) (%mul 4 SHARE-SIZE)) #t (%eq (fn-rank (cadr d)) 2)) (%eq (occ (%car d) (cadr d)) 0) #f) #f))
 (define (body-runs d m) (let ((e (cadr d))) (if (fn-term? e) (runs-always (caddr e) m) m)))
