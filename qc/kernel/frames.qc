@@ -239,7 +239,6 @@
   (cond ((%null? m) acc)
         ((pair? m) (fold (fn (p acc) (let ((l (name-line (%car p) 1 0))) (if (%eq l 0) acc (%cons (%cons (%cdr p) l) acc)))) acc (%cdr m)))
         (else (each-int-of (fn (w acc) (lined-names (%load m w) acc)) 0 MAP-WAYS acc))))
-(define (each-int-of f i n acc) (if (%eq i n) acc (each-int-of f (%add i 1) n (f i acc))))
 (define (lines-of t m) (let ((ls (lined-names m (quote ())))) (rev (lines-in (hm-of ls (%add 1 (%mul 2 (len ls)))) 0 t (quote ())))))
 (define (line-row x l acc) (if (%eq l 0) acc (%cons (list x l) acc)))
 (define (lines-in ls l t acc)
