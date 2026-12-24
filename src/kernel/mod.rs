@@ -110,16 +110,21 @@ pub fn show(w: W) -> String { let mut s = String::new(); write_w(w, false, &mut 
 
 pub fn write(w: W) -> String { let mut s = String::new(); write_w(w, true, &mut s); s }
 
-pub fn write_w(w: W, readable: bool, out: &mut String) { Writer { out, readable, kept: &[], labels: None }.go(w) }
+pub fn write_w(w: W, readable: bool, out: &mut String) { Writer { out, readable, kept: &[], labels: labels(w, readable) }.go(w) }
 
 /// The text B as it is written readably.
-pub fn write_text(b: &[u8]) -> String { let mut out = String::new(); Writer { out: &mut out, readable: true, kept: &[], labels: None }.text(b); out }
+pub fn write_text(b: &[u8]) -> String { let mut out = String::new(); Writer { out: &mut out, readable: true, kept: &[], labels: Labels::default() }.text(b); out }
 
 /// Writes W readably with each (%sys-kept N) in place of the text KEPT[N].
-pub fn write_kept(w: W, kept: &[String], out: &mut String) { Writer { out, readable: true, kept, labels: None }.go(w) }
+pub fn write_kept(w: W, kept: &[String], out: &mut String) { Writer { out, readable: true, kept, labels: labels(w, true) }.go(w) }
 
-/// Blocks reached more than once inside a block get a label, so shared and cyclic data keep their shape.
-struct Writer<'a> { out: &'a mut String, readable: bool, kept: &'a [String], labels: Option<(HashMap<u64, u32>, HashMap<u64, u32>)> }
+type Labels = (HashMap<u64, u32>, HashMap<u64, u32>);
+
+/// How often each block of W is reached, for a writer that gives labels.
+fn labels(w: W, readable: bool) -> Labels { let mut l = Labels::default(); if readable { scan(w, &mut l.0) } l }
+
+/// Blocks reached more than once get a label, so shared and cyclic data keep their shape.
+struct Writer<'a> { out: &'a mut String, readable: bool, kept: &'a [String], labels: Labels }
 
 impl Writer<'_> {
     fn go(&mut self, w: W) {
@@ -166,23 +171,20 @@ impl Writer<'_> {
     }
 
     fn block(&mut self, w: W) {
-        let top = self.labels.is_none();
-        if top { let mut seen = HashMap::new(); scan(w, &mut seen); self.labels = Some((seen, HashMap::new())) }
-        let Some((seen, labels)) = self.labels.as_mut() else { return };
+        let (seen, labels) = &mut self.labels;
         if let Some(l) = labels.get(&w.0) { self.out.push_str(&format!("#{l}#")) } else {
             if seen.get(&w.0).is_some_and(|&n| n > 1) { let l = labels.len() as u32; labels.insert(w.0, l); self.out.push_str(&format!("#{l}=")) }
             self.out.push_str("#[");
             for i in 1..=mem::size_of(w) { self.out.push(' '); self.go(mem::get(w, i)) }
             self.out.push_str(" ]");
         }
-        if top { self.labels = None }
     }
 }
 
-fn scan(w: W, seen: &mut HashMap<u64, u32>) {
+fn scan(mut w: W, seen: &mut HashMap<u64, u32>) {
+    while pair(w) { scan(car(w), seen); w = cdr(w) }
     if !w.is_ptr() { return }
     match mem::kind_of(w) {
-        K_PAIR => { scan(mem::get(w, mem::PAIR_CAR), seen); scan(mem::get(w, mem::PAIR_CDR), seen) }
         K_BLOCK => {
             let n = seen.entry(w.0).or_insert(0);
             *n += 1;
