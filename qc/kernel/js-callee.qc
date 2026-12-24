@@ -112,4 +112,5 @@
   (if (%null? u) (fn (code _ this n a b c more) (code this n a b c more (quote ())))
       (match u ((Callee who env self)
         (fn (code f this n a b c more)
-          (if (at? f who) ((run (%block-at EMPTY-ENV env) (quote ()) (%block-at NO-SELF self)) this n a b c more (quote ())) (code this n a b c more (quote ()))))))))
+          (if (at? f who) ((run (%block-at EMPTY-ENV env) (quote ()) (%block-at NO-SELF self)) this n a b c more (quote ())) (call-apart code this n a b c more)))))))
+(define (call-apart code this n a b c more) (-> (JSFn JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue) (begin (quote apart) (code this n a b c more (quote ()))))
