@@ -179,7 +179,7 @@
  (takes int-op sym _ _) (takes known-part? sym val) (takes key-name _ data int) (takes has-pct? sym int) (takes int-in? int cellnos) (takes sd-place _ sym rterm) (takes ha-before? Handing rterm int) (takes ls-put int _ _)
  (takes bit-of lament int) (takes part-hash int _) (takes terms-at _ int) (takes un-unit? _ sym) (takes sym-bytes sym int) (takes on-entry _ tables _) (takes in-reach _ _ names _ _) (takes lasting-name _ sym int)
  (takes least-groups _ int _ _ rbinds) (takes sd-counted _ sdfacts rterms _ _ _) (takes bit-in _ rterm _) (takes on-way _ _ rterm)
- (takes num->sym int) (takes ctor-prefix sym _) (takes e-stub lament) (takes int-val val) (takes known-slot? sym val val) (takes raws vals) (takes plain-arg? val) (takes spec-lined annp division) (takes small-body? rterm)
+ (takes num->sym int) (takes ctor-prefix sym _) (takes e-stub lament) (takes int-val val) (takes known-slot? sym val val) (takes raws vals) (takes plain-arg? val) (takes spec-lined annp division)
  (takes steps? rterm _) (takes can-forward? sym rterm rterm) (takes leaf? data) (takes stem-with sym _) (takes tag-name data) (takes unit-binds rterm rbinds) (takes cr-slots crloop) (takes cr-own? crloop)
  (takes cr-calm? crloop rterm) (takes let-of rbinds rterm) (takes slot-key rterm) (takes idle-name? sym rbinds) (takes ha-ok? Handing sym) (takes if-of rterm) (takes spec-reversed annp _)
  (takes atom-hash ratom) (takes plain-atom data) (takes shapes-new sxb rdefs rterm int) (takes first-made spine) (takes known-kinds? rterm) (takes push-row rterms _) (takes list-of? rterm) (takes atom-picked? rterm rif)
