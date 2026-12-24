@@ -43,7 +43,7 @@
          (run (list (quote let) (p1-bindings lang) (list (p1-entry args body)))))
     (begin (value-of (quote bc) (list (quote %cons) (quote (quote let)) (list (quote %cons) (list (quote %car) (list (quote %cdr) (quoted (interpreter lang)))) (quoted (list run)))) 14)
            (%cons (realize (if (%eq? lang (quote lua)) (lua-front (kept 14)) (js-front (kept 14)))) body))))
-(define (STAMP) (itos (+ 100000000000000 (+ (* (%rem (%sys-clock) 1073741824) 32768) (%rem (dec (PID) 0 0) 32768)))))
+(define (STAMP) (itos (+ 100000000000000 (+ (* (%rem (%sys-clock) 1073741824) 32768) (%rem (dec (process-number) 0 0) 32768)))))
 (define (native-image lang pre file args)
   (let ((img (cat (list (IMAGES) "/qc." (STAMP) ".img")))) (let ((by (lowerer!))) (begin (run! (quote image) (list img (file-term! lang pre file args) (quote ()) by) 9) img))))
 (define (p1-run ws) (let ((f (text-in ws 0))) (if (%eq? (lang-of f) (quote qc)) (list (native-image (quote qc) #f f (quote ()))) (linked-image (lang-of f) f (map (fn (a) (one-in a)) (drop ws 1))))))
