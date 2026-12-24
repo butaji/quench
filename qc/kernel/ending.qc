@@ -2,6 +2,7 @@
 (define TO-FIXED -1)
 (define FROM-ONE -2)
 (define NO-BOUND -3)
+(define FROM-HERE -4)
 (define (ending-fns fs) (ends-more (concat-map ends-row fs) (quote ())))
 (define (ending-names t) (let ((ends (ending-fns (loops-in t)))) (map (fn (f) (%car f)) (keep (fn (f) (pair? (names-get ends (%car f)))) (loops-in t)))))
 (define (ends-more rows ends)
@@ -44,7 +45,7 @@
         (else NO-BOUND)))
 (define (with-test p x n) (list (%car p) (cadr p) (caddr p) (names-put (cadddr p) x n) (nth4 p) (item p 5)))
 (define (less-test? c) (if (pair? c) (if (%eq? (%car c) (quote %lt)) (sym? (item (%cdr c) 0)) #f) #f))
-(define (above-one p c) (if (less-test? c) (let ((x (item (%cdr c) 0))) (if (sym? x) (if (above-this? c 0) (with-test p x FROM-ONE) p) p)) p))
+(define (above-one p c) (if (less-test? c) (let ((x (item (%cdr c) 0))) (if (sym? x) (if (above-this? c 0) (with-test p x FROM-ONE) (if (int? (item (%cdr c) 1)) (with-test p x FROM-HERE) p)) p)) p))
 (define (below-one p c)
   (if (less-test? c) (let ((x (item (%cdr c) 0)) (n (counted-to p (item (%cdr c) 1)))) (if (sym? x) (if (%eq n NO-BOUND) p (with-test p x n)) p)) p))
 ; What a call hands on: a part of parameter I or a count down from it is measure 2I, a count up is 2I + 1. One measure must hold in every call, so up and down can't take turns.
@@ -56,7 +57,7 @@
     (if (%lt i 0) -1
         (let ((n (names-or (cadddr p) x NO-BOUND)))
           (case (%car e)
-            ((%sub) (if (if (%eq n FROM-ONE) (above-this? e 0) #f) (%mul i 2) -1))
+            ((%sub) (if (if (if (%eq n FROM-ONE) #t (%eq n FROM-HERE)) (above-this? e 0) #f) (%mul i 2) -1))
             ((%div) (if (if (%eq n FROM-ONE) (above-this? e 1) #f) (%mul i 2) -1))
             ((%add) (if (if (%eq? (item (%cdr e) 1) 1) (end-stays? p n as) #f) (%add (%mul i 2) 1) -1))
             (else -1))))))
