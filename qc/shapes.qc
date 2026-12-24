@@ -404,7 +404,7 @@
  (takes vr-hold snfacts rterm snfact sym) (gives vr-hold snfacts) (takes sn-widened snfacts sym snfact snfact) (gives sn-widened snfacts) (takes vr-words snfacts names nameset (seq snfact) helds) (gives vr-words (or (lits 0) rterms)) (takes vr-word? heldf) (takes vr-names sym helds int) (gives vr-names names)
  (takes vr-params snst names snfacts) (gives vr-params snfacts) (takes vr-made snlook snst vrhome rlam names helds rbinds rterm) (takes vr-swap sym rlam rterm) (gives vr-swap rterm)
  (takes vr-closed vrhome (-> (ints) rlam) (seq vrway) nameset nameset (seq rbind)) (takes vr-copy snlook snst vrhome vrat rlam names helds names names sym ints) (gives vr-copy rlam) (takes vr-only snfact int)
- (gives vr-only snfact) (takes vr-walk snlook snst vrhome vrat snfacts rterm) (takes vr-if snlook snst vrhome vrat snfacts snfacts rif) (gives vr-if rterm) (takes vr-under snfacts snway)
+ (gives vr-only snfact) (takes vr-walk snlook snst vrhome bool vrat snfacts rterm) (takes vr-if snlook snst vrhome bool vrat snfacts snfacts rif) (gives vr-if rterm) (takes vr-under snfacts snway)
  (gives vr-under snfacts) (takes vr-call snlook snst sym names names helds sym snfacts rterms rterms) (takes vr-holds? snfacts names nameset (seq snfact) heldf)
  (takes cr-loop sym sym int ints ints int) (gives cr-way int) (takes cr-clear? crloop rterm) (takes cr-again crloop rterms rterms) (gives cr-again rterm) (takes cr-given _ crloop rterms rterm)
  (gives cr-given rterm) (takes cr-stored _ crloop ints rterms rterm) (gives cr-stored rterm) (takes cr-dropped _ crloop rlam rterm) (gives cr-dropped rterm) (takes cr-outside _ crloop rlam rterm)
