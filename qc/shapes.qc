@@ -309,7 +309,7 @@
   (takes cells-late _ spine)
   (gives cells-late spine)
   (takes cell-late _ rbind spine)
-  (gives cell-late spine)
+  (gives cell-late spine) (takes after-bind sym rbinds) (gives after-bind rbinds) (takes from-use sym rbinds) (gives from-use rbinds) (takes one-way? sym rterm rterm)
   (takes cell-made? rterm)
   (takes cell-part? rterm)
   (takes cell-down _ rbind rterm)
