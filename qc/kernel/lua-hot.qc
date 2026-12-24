@@ -150,7 +150,7 @@
           (begin (spent heat p cold env)
                  (let ((run (%load p 0))) (if (%null? run) (walk-on heat p go cold f st next vs env) (run env 0 f st next vs))))))))
 (define (site-cache line name sc) (-> (int sym Scope) Cache)
-  (let ((hot (hot-of sc)) (c (key-cache)))
+  (let ((hot (hot-of sc)) (c (key-cache name)))
     (if (%null? hot) c (begin (site-noted (sites-now) (SiteNote line name c)) c))))
 (define (seen-at line name sc) (-> (int sym Scope) (or nil SiteFact)) (seen-among (root-seen sc) line name))
 (define (env-reader sc env) (-> (Scope (or Frame nil)) (-> (sym) Value))

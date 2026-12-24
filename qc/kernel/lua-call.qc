@@ -39,7 +39,7 @@
     (fn (env) (let* ((fv (f env)) (vs (as env))) (%cons TAILQ (fn (w) (k fv vs w s)))))))
 (define (tail-method-listed of n args line sc)
   (let ((k (tail-k line sc))
-        (o (cx of sc)) (name (const-str n sc)) (as (cx-list args sc cxm)) (od (site-at line of sc)) (s (method-site line n sc)) (c (key-cache)))
+        (o (cx of sc)) (name (const-str n sc)) (as (cx-list args sc cxm)) (od (site-at line of sc)) (s (method-site line n sc)) (c (key-cache name)))
     (fn (env) (let* ((ov (o env)) (fv (field-get c ov name od)) (vs (%cons ov (as env)))) (%cons TAILQ (fn (w) (k fv vs w s)))))))
 (define (many-last? es)
   (if (one? es)

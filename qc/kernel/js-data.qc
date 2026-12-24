@@ -27,7 +27,7 @@
 (class proxy PxPair)
 (data (Entry (made entry-of)) (Entry (key JSKey) (value JSValue) (flags int) (place int) (pair (or Getset nil)) (run JSFn)))
 (data (Getset (made getset)) (Getset (get (or JSObject nil)) (set (or JSObject nil))))
-(data (Slots (made slots-room slots-of NO-SLOTS two-slots slots-list)) (Slots (rest items JSValue)))
+(data (Slots (made slots-room slots-of NIL-SLOTS NO-SLOTS two-slots slots-list)) (Slots (rest items JSValue)))
 (sig slot-put (-> (Slots int JSValue) JSValue))
 (data (Dense (made mkarray-in mkarray-of arr-put-dense array-proto NO-DENSE ary-holes)) (Dense (rest items JSValue)))
 (data (Margs (made margs-vec)) (Margs (env Env) (rest slots int)))
