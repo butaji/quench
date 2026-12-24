@@ -24,4 +24,17 @@ Object.defineProperty(Info.prototype, "color", { writable: false });
 is(made(3), "shapenull2");
 var seen = 0; Object.defineProperty(Info.prototype, "shape", { set: function (v) { seen += v; } });
 is(made(3), "nullundefined"); is(seen, 6);
+// Inspect an ordinary function without enabling stack inspection in the parser.
+for (const key of ["cal" + "ler", "arg" + "uments"]) {
+  const d = Object.getOwnPropertyDescriptor(kind, key);
+  is(d.value, null); is(d.writable, false); is(d.enumerable, false); is(d.configurable, false);
+  is(Object.getOwnPropertyDescriptor(function strict() { "use strict"; }, key), undefined);
+}
+const child = Object.create(kind);
+function inherited() { return child.extra; }
+for (let i = 0; i < 1000; i++) is(inherited(), undefined);
+kind.extra = 42;
+is(inherited(), 42);
+delete kind.extra;
+is(inherited(), undefined);
 console.log("js proto kin ok");
