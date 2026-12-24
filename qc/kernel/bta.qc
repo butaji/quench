@@ -183,12 +183,14 @@
                 (begin
                   (add-edge fx (%load (%load (%load fx COLS) ENCL) c) l)
                   (if (if (%eq many 1) 1 (if (bit? fx c MEMO) 1 (bit? fx c SHARE))) (set-bit fx l NL) 0)
-                  (bind-params fx ps (if (%eq (%load (%load fx NUMS) FULL) 1) (map (fn (a) (begin (force fx a) DYN)) as) as))
+                  (bind-params fx ps (if (if (%eq (%load (%load fx NUMS) FULL) 1) #t (handed-over? fx l)) (map (fn (a) (begin (force fx a) DYN)) as) as))
                   (if (bit? fx c MEMO) (begin (gen-unbounded fx (grown fx ps nodes)) (force fx (rd fx (%load (%load fx AVS) A1) l)) (join fx rest DYN))
                       (join fx rest (rd fx (%load (%load fx AVS) A1) l))))) (%cons (list (%car ls) l) ts)))
             (call-cands fx (%cdr ls) as n c nodes many rest ts))))
 
-(define (stays-call? fx l) (if (extern-top? fx l) (let ((b (body-of fx l))) (if (%eq? (%car b) (quote T)) (any? (fn (b) (call-mark? (cadr b))) (cadr b)) #f)) #f))
+(define (stays-call? fx l) (if (extern-top? fx l) (set-apart? fx l) #f))
+(define (handed-over? fx l) (if (%eq (%load (%load fx NUMS) EXTERN) 0) (set-apart? fx l) #f))
+(define (set-apart? fx l) (let ((b (body-of fx l))) (if (%eq? (%car b) (quote T)) (any? (fn (b) (call-mark? (cadr b))) (cadr b)) #f)))
 (define (call-mark? e) (if (%eq? (%car e) (quote K)) (%eq? (cadr e) (quote apart)) #f))
 (define (extern-call? fx f as) (if (%eq (%load (%load fx NUMS) EXTERN) 0) 0 (if (if (pair? (cadr f)) (all? (fn (l) (stays-call? fx l)) (cadr f)) #f) 1 (extern-known? fx f as))))
 (define (extern-known? fx f as) (if (all? (fn (l) (if (%eq (by-name? fx l) 1) #t (if (any? dyn? as) (if (%eq (all-dyn-av? fx as) 1) #f (endless? fx l)) #f))) (cadr f)) (if (any? (fn (l) (gives-fn? fx l)) (cadr f)) 0 (if (%null? as) (not (all? (fn (l) (fixed-fn? fx l)) (cadr f))) (handed? fx (cadr f) as))) 0))
