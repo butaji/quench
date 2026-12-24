@@ -1,5 +1,6 @@
 (define (fixpoint fx root)
-  (begin (drain-with fx (fn (u) (run-unit fx u root))) (grow-stops fx (%add (%load (%load fx NUMS) NID) 1) root) (decide fx (%add (%load (%load fx NUMS) NID) 1)) (if (drained? fx) (drop-idle fx root) 0) (if (drained? fx) 0 (fixpoint fx root))))
+  (begin (drain-with fx (fn (u) (run-unit fx u root))) (grow-stops fx (%add (%load (%load fx NUMS) NID) 1) root) (decide fx (%add (%load (%load fx NUMS) NID) 1)) (if (settled? fx) (drop-idle fx root) 0) (if (settled? fx) 0 (fixpoint fx root))))
+(define (settled? fx) (if (%null? (%load (%load fx IDS) Q)) (%null? (%load (%load fx IDS) AGAIN)) #f))
 (define (bta term snames) (%cdr (analyzed 0 (with-records term) snames)))
 (define (external-analysis term snames) (analyzed 1 (cut-top term) snames))
 (define (bta-extern term snames) (%cdr (external-analysis term snames)))

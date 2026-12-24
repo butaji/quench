@@ -168,13 +168,14 @@
                     (if (dyn? new) 0 (sel-more fx arr since (if same (%cdr old) old) (%cdr xs) (join fx acc new) dynamic)))))))))
 (define (ae-call fx c f as ctx nodes)
   (cond ((if (dyn? f) (begin (if (set-bit fx c DCALL) (note-why fx c f as) 0) 1) (bit? fx c DCALL))
-         (begin (force fx f) (map (fn (a) (if (dyn? f) (force fx a) (hand fx a))) as) DYN))
+         (begin (no-targets fx c) (force fx f) (map (fn (a) (if (dyn? f) (force fx a) (hand fx a))) as) DYN))
         ((if (%null? (cadr f)) #t (any-bot? as)) BOT)
-        ((extern-call? fx f as) (begin (note-why fx c f as) (set-bit fx c DCALL) (map (fn (a) (hand fx a)) as) DYN))
+        ((extern-call? fx f as) (begin (note-why fx c f as) (set-bit fx c DCALL) (no-targets fx c) (map (fn (a) (hand fx a)) as) DYN))
         (else (begin
           (let ((was (%load (%load (%load fx AVS) A1) c))) (if (if (%eq? was f) 1 (equal? was f)) 0 (av-at! fx A1 c f)))
           (if (%eq ctx 1) (set-bit fx c CTX) 0)
           (call-cands fx (rev (cadr f)) as (len as) c nodes (if (%eq ctx 1) 1 (nonlinear? fx (%load (%load fx NUMS) CUR))) BOT (quote ()))))))
+(define (no-targets fx c) (if (%null? (%load (%load fx TGT) c)) 0 (targets-at! fx c (quote ()))))
 (define (call-cands fx ls as n c nodes many rest ts)
   (if (%null? ls) (begin (if (equal? ts (%load (%load fx TGT) c)) 0 (targets-at! fx c ts)) rest)
         (if (%eq (len (%car (%load (%load fx INFO) (%car ls)))) n)
@@ -510,10 +511,12 @@
 (define (bind-params fx ps as) (if (if (%null? ps) 1 (%null? as)) 0 (begin (upd fx A1 (%car ps) (%car as)) (bind-params fx (%cdr ps) (%cdr as)))))
 (define (reach fx edges todo target) (begin (int! fx RWALK (%add (%load (%load fx NUMS) RWALK) 1)) (reach-from fx edges todo target)))
 (define (reached? fx x) (%eq (%load (%load (%load fx COLS) RVIS) x) (%load (%load fx NUMS) RWALK)))
-(define (not-reached fx xs todo) (if (%null? xs) todo (not-reached fx (%cdr xs) (if (reached? fx (%car xs)) todo (%cons (%car xs) todo)))))
+(define (unseen-onto fx xs todo)
+  (if (%null? xs) todo
+      (unseen-onto fx (%cdr xs) (if (reached? fx (%car xs)) todo (%cons (%car xs) todo)))))
 (define (reach-from fx edges todo target)
   (if (%null? todo) 0
       (let ((x (%car todo)))
         (if (%eq x target) 1
             (if (reached? fx x) (reach-from fx edges (%cdr todo) target)
-                (begin (int-at! fx RVIS x (%load (%load fx NUMS) RWALK)) (reach-from fx edges (not-reached fx (%load edges x) (%cdr todo)) target)))))))
+                (begin (int-at! fx RVIS x (%load (%load fx NUMS) RWALK)) (reach-from fx edges (unseen-onto fx (%load edges x) (%cdr todo)) target)))))))
