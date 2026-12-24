@@ -700,9 +700,9 @@
 (define (ann-kinds ann) (%car (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr ann))))))))
 (define (spec-named agree ann svals) (spec-owned (cadddr ann) agree (ann-kinds ann) (fn (st) (spec-rounds st ann svals 0))))
 (define (tally-in m t d) (fills m)
-  (cond ((sym? t) (let ((b (hash-slot m t))) (%store m b (hm-more (rows-at m b) t d))))
+  (cond ((sym? t) (if (op-head? t) 0 (let ((b (hash-slot m t))) (%store m b (hm-more (rows-at m b) t d)))))
         ((not (pair? t)) 0) ((%eq? (%car t) (quote quote)) 0)
-        (else (begin (tally-in m (%car t) d) (tally-in m (%cdr t) d)))))
+        ((case (%car t) ((let if fn) #t) (else #f)) (tally-in m (%cdr t) d)) (else (begin (tally-in m (%car t) d) (tally-in m (%cdr t) d)))))
 (define (counts-at st f)
   (case f
     ((waiting) (%load st R-WAITING))
