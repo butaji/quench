@@ -98,7 +98,7 @@
 
 (define (sweep! f) (-> (Fn) int) (changes f)
   (begin (walk! f) (preds! f)
-         (each-block (fn (b) (begin (each (fn (p) (begin (%store p I-USES 0) (%store p I-SPOT (%load b B-N)) (%store p I-BOOL #f) 0)) (%load b B-PARAMS)) (each (fn (v) (begin (unread! v) (each (fn (x) (unread! x)) (operands-of v)) (each (fn (x) (unread! x)) (i-args v)))) (%load b B-BODY))
+         (each-block (fn (b) (begin (each (fn (p) (begin (%store p I-USES 0) (%store p I-SPOT (%load b B-N)) (%store p I-BOOL #f) 0)) (%load b B-PARAMS)) (each (fn (v) (begin (unread! v) (each-operand (fn (x) (unread! x)) v) (each (fn (x) (unread! x)) (i-args v)))) (%load b B-BODY))
                                     (each (fn (e) (each (fn (x) (unread! x)) (edge-args e))) (%load b B-SUCC)))) f)
          (each-ordered (fn (b) (each (fn (v) (if (acts? v) (begin (%store v I-BOOL #t) 0) 0)) (%load b B-BODY))) f)
          (each-ordered (fn (b) (each (fn (v) (if (acts? v) (reads-from! f v) 0)) (%load b B-BODY))) f)
@@ -139,7 +139,7 @@
 (define (operands-read! names f k reads on) (-> (UnitTab Fn int Ints64 (seq Handed)) (seq Handed)) (fills reads)
   (fold (fn (j on) (let ((b (order-at f j)))
                      (begin (each (fn (e) (each (fn (x) (read-place! f reads k x)) (edge-args e))) (%load b B-SUCC))
-                            (fold (fn (v on) (begin (each (fn (x) (read-place! f reads k x)) (operands-of v)) (args-read! names f k reads v (to-of names v) (i-args v) 0 on))) on (%load b B-BODY)))))
+                            (fold (fn (v on) (begin (each-operand (fn (x) (read-place! f reads k x)) v) (args-read! names f k reads v (to-of names v) (i-args v) 0 on))) on (%load b B-BODY)))))
         on (range 0 (order-len f))))
 (define (args-read! names f k reads v to xs n on) (-> (UnitTab Fn int Ints64 Ins int (seq Ins) int (seq Handed)) (seq Handed)) (fills reads)
   (if (pair? xs)
@@ -156,4 +156,4 @@
                            less (%load (order-at f j) B-BODY)))
         #f (range 0 (order-len f))))
 (define (all-read? set xs n) (-> (int (seq Ins) int) truth) (if (pair? xs) (if (in-set? set n) (all-read? set (%cdr xs) (%add n 1)) #f) #t))
-(define (read-args set xs n) (-> (int (seq Ins) int) (seq Ins)) (if (pair? xs) (%cons (if (in-set? set n) (%car xs) (no-by (%car xs))) (read-args set (%cdr xs) (%add n 1))) (quote ())))
+(define (read-args set xs n) (-> (int (seq Ins) int) (seq Ins)) (if (pair? xs) (%cons (if (in-set? set n) (%car xs) (unread-by (%car xs))) (read-args set (%cdr xs) (%add n 1))) (quote ())))

@@ -83,7 +83,7 @@
   (if (if (op-is? v (quote tof)) (konst? (i-a v)) #f) (begin (%store v I-IMM (i-imm (i-a v))) (put-form! v (quote fconst) (no-by v) (no-by v)) 0) 0))
 (define (fold-loads! g f) (-> (Gx Fn) int) (changes f)
   (begin (each-ordered (fn (b) (each float-const! (%load b B-BODY))) f)
-         (each-ordered (fn (b) (begin (each (fn (p) (begin (%store p I-SPOT -1) 0)) (%load b B-PARAMS)) (each (fn (v) (begin (each (fn (x) (begin (%store x I-SPOT -1) 0)) (operands-of v)) (each (fn (x) (if (none? x) 0 (begin (%store x I-SPOT -1) 0))) (i-args v)))) (%load b B-BODY)))) f)
+         (each-ordered (fn (b) (begin (each (fn (p) (begin (%store p I-SPOT -1) 0)) (%load b B-PARAMS)) (each (fn (v) (begin (each-operand (fn (x) (begin (%store x I-SPOT -1) 0)) v) (each (fn (x) (if (none? x) 0 (begin (%store x I-SPOT -1) 0))) (i-args v)))) (%load b B-BODY)))) f)
          (each-ordered (fn (b) (let ((body (%load b B-BODY))) (begin (spots! g body (%load b B-AT) 0 0) (each (fn (v) (fold-into! g v (%load b B-AT))) (rev body))))) f)
          (each-ordered (fn (b) (each (fn (v) (begin (%store v I-FAR NEVER) 0)) (%load b B-BODY))) f)))
 (define (spots! g vs k acts writes) (-> (Gx (seq Ins) int int int) int) (changes vs)

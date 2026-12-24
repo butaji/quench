@@ -187,7 +187,7 @@
       (list (quote P) a b)))
 (define (known-false? v) (-> (val) truth) (case (%car v) ((S) (not (truthy-k (cadr v)))) (else #f)))
 (define (val-cell v) (case (%car v) ((R) (map-leaf v 0)) (else (map-leaf v (known-hash v)))))
-(define (open-cell) (map-leaf (static (quote ())) 0))
+(define (open-cell) (map-leaf (quote (S () 0)) 0))
 (define (known-hash v)
   (case (%car v)
     ((S) (if (pair? (cadr v)) (if (sym? (caddr v)) (part-hash 3 (caddr v)) 0) (part-hash 5 (cadr v))))
