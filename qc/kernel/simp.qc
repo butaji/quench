@@ -93,7 +93,7 @@
 (define (fold-path st t)
   (cond ((atom? t) t)
         ((if-term? t) (let ((c (fold-path st (cadr t))))
-          (if (const? st c) (fold-path st (if (truthy (static (cval st c))) (caddr t) (cadddr t))) t)))
+          (if (const? st c) (fold-path st (if (truthy-k (cval st c)) (caddr t) (cadddr t))) t)))
         ((case (%car t) ((let fn shift) #t) (else #f)) t)
         (else (folded st (map-op (fn (a) (fold-path st a)) t)))))
 (define (fold-call st h vs) (if (all? (fn (e) (const? st e)) vs) (case h ((%car %cdr) (fold-part st (arg vs 0) (%eq? h (quote %car)))) (else (fold-op st h (map (fn (e) (cval st e)) vs)))) (quote no-value)))
