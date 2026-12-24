@@ -194,7 +194,7 @@
 (define (kept-names fx l) (let ((b (body-of fx l))) (if (%eq? (%car b) (quote T)) (concat-map (fn (b) (mark-names (cadr b))) (cadr b)) (quote ()))))
 (define (mark-names e) (if (call-mark? e) (syms-in (cadr e)) (quote ())))
 (define (syms-in xs) (if (pair? xs) (let ((x (%car xs)) (more (syms-in (%cdr xs)))) (if (sym? x) (%cons x more) more)) (quote ())))
-(define (call-mark? e) (if (%eq? (%car e) (quote K)) (let ((m (cadr e))) (%eq? (if (pair? m) (%car m) m) (quote apart))) #f))
+(define (call-mark? e) (if (%eq? (%car e) (quote K)) (let ((m (cadr e))) (case (if (pair? m) (%car m) m) ((apart rare) #t) (else #f))) #f))
 (define (handed-args fx ps as kept)
   (if (if (%null? ps) 1 (%null? as)) (quote ())
       (let ((a (%car as))) (%cons (if (mem? (%load (%load fx NAMEOF) (%car ps)) kept) a (begin (force fx a) DYN)) (handed-args fx (%cdr ps) (%cdr as) kept)))))
