@@ -2,4 +2,4 @@
 (sig row-copy (-> (Row) Row))
 (define (row-copy r) (match r ((Row c) (Row (%copy c)))))
 (define (go r) (match (row-copy r) ((Row c) (%store (%load c 0) 0 7))))
-(go (Row (let ((c (%alloc 1))) (begin (%store c 0 (%alloc 1)) c))))
+(go (Row (make-block (fill-block 1 0))))

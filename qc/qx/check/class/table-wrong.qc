@@ -5,4 +5,4 @@
 (define (put! t k v) (let ((b (%load t (%and (%hash k) 7)))) (%store t (%and (%hash k) 7) (%cons (%cons k v) (if (%eq? (%kind b) (quote list)) b (quote ()))))))
 (sig use (-> (Holder sym) int))
 (define (use h k) (begin (put! (%load h 0) k k) (%add (get (%load h 0) k) 1)))
-(use (Holder (%alloc 8) 1) (quote a))
+(use (Holder (fill-block 8 0) 1) (quote a))

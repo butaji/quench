@@ -141,7 +141,7 @@
 (define (takes-no-more? callee n sc) (-> (Expr int Scope) truth)
   (match callee ((Name f) (let ((k (known-named f (entries sc)))) (if (%null? k) #f (if (%lt (%cdr k) 0) #f (%le (%cdr k) n))))) (else #f)))
 (define (known-depth callee sc) (-> (Expr Scope) int) (match callee ((Name n) (let ((a (addr n sc))) (if (%null? a) 0 (%car a)))) (else 0)))
-(define (made-new n) (-> (int) Made) (%alloc n))
+(define (made-new n) (-> (int) Made) (fill-block n 0))
 (define (known-ats ks) (-> ((seq Known)) (seq int)) (if (%null? ks) ks (%cons (match (%car ks) ((Known at _ _) at)) (known-ats (%cdr ks)))))
 (define (known-root ks fx strs names seen floats) (-> ((seq Known) LuaFacts StrTree (pair sym sym) (seq SiteFact) StrTree) ChunkRoot)
   (if (%null? ks) (ChunkRoot fx strs names ks seen floats)

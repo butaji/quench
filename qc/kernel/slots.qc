@@ -31,7 +31,7 @@
 (define (ls-walk s here n t) (fills s)
   (cond ((sym? t) (begin (ls-escaped s t) n))
         ((not (pair? t)) n) ((quoted? t) n)
-        ((%eq? (%car t) (quote let)) (ls-walk s here (fold (fn (b k) (begin (ls-home s here (%car b)) (ls-walk s here k (cadr b)))) n (cadr t)) (caddr t)))
+        ((%eq? (%car t) (quote let)) (let ((one (fn (b k) (begin (ls-home s here (%car b)) (ls-walk s here k (cadr b)))))) (ls-walk s here (fold one (one (%car (cadr t)) n) (%cdr (cadr t))) (caddr t))))
         ((%eq? (%car t) (quote fn)) (begin (each (fn (p) (ls-home s n p)) (cadr t)) (ls-walk s n (%add n 1) (caddr t))))
         (else (ls-walk-op s here n t (slot-op t)))))
 (define (ls-walk-op s here n t sl) (fills s)

@@ -25,7 +25,7 @@
 (define (pow2-from c n) (if (%le n c) c (pow2-from (%mul 2 c) n)))
 (define (wt-room n) (pow2-from (WEAK-MIN-CAP) (%mul 2 n)))
 (define (wt-clear b i n) (fills b) (if (%le n i) b (wt-clear (wt-fill b i (quote ()) (quote ())) (%add i 1) n)))
-(define (wt-blank mode cap) (-> (int int) WeakBody) (let ((b (wt-clear (fill-block (%add 1 (%mul 2 cap)) 0) 0 cap))) (begin (%store b 0 mode) (heap-weak! b) b)))
+(define (wt-blank mode cap) (-> (int int) WeakBody) (let ((b (wt-clear (fill-block (%add 1 (%mul 2 cap)) 0 mode) 0 cap))) (begin (heap-weak! b) b)))
 (define (wt-of b used) (-> (WeakBody int) WeakTab) (make-block b used))
 (define (wt-new mode cap) (-> (int int) WeakTab) (wt-of (wt-blank mode cap) 0))
 (define (wt-body w) (%load w 0))
