@@ -35,10 +35,7 @@ const build = (N) => {
 };
 const core = (N) => N.ssl ?? build(N);
 
-class NoHttp2 { constructor() { throw Object.assign(new Error('HTTP/2 is not available in Quench'), { code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' }); } }
 export default {
-  // HTTP/2 is not implemented: its constants, and the buffers its lib reads at load.
-  http2: (N) => ({ constants: N.K.http2, nameForErrorCode: N.K.http2Errors, kBitfield: 0, kSessionPriorityListenerCount: 1, kSessionFrameErrorListenerCount: 2, kSessionMaxInvalidFrames: 4, kSessionMaxRejectedStreams: 8, kSessionUint8FieldCount: 12, ...N.K.pick(['kSessionHasRemoteSettingsListeners', 'kSessionRemoteSettingsIsUpToDate', 'kSessionHasPingListeners', 'kSessionHasAltsvcListeners']), sessionState: new Float64Array(9), streamState: new Float64Array(6), streamStats: new Float64Array(6), sessionStats: new Float64Array(9), settingsBuffer: new Uint32Array(29), optionsBuffer: new Uint32Array(14), nghttp2ErrorString: (c) => `nghttp2 error ${c}`, refreshDefaultSettings() {}, packSettings() {}, setCallbackFunctions() {}, Http2Session: NoHttp2, Http2Stream: NoHttp2 }),
   crypto: (N) => {
     const { L, at, raise, cmem, mem, cstr, ref, fail, ok, own, using, bio, print, P, un, bn, unbn } = core(N), { C, K } = N;
     const SECRET = 0, PUBLIC = 1, PRIVATE = 2, FORMAT = { kKeyFormatDER: 0, kKeyFormatPEM: 1, kKeyFormatJWK: 2 }, TYPE = { kKeyEncodingPKCS1: 0, kKeyEncodingPKCS8: 1, kKeyEncodingSPKI: 2, kKeyEncodingSEC1: 3 };

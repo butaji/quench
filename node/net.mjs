@@ -5,7 +5,7 @@ const build = (N) => {
   const view = (b, o) => new Uint8Array(b.buffer, b.byteOffset + o, b.length - o);
   const txt = (f) => { const b = N.slurp(f); return typeof b === 'number' ? '' : dec(b); };
   const sock = (fam, type) => sys('socket', fam, type | NONBLOCK_CLOEXEC, 0);
-  let aid = 0;
+  let aid = 0; N.nextId = () => ++aid;
   const RB = new Uint8Array(65536); // one read buffer: each read copies out only the bytes it got
 
   // Addresses: text to bytes and back. IPv6 text is RFC 5952 (the longest run of zero groups is compressed).
@@ -232,7 +232,7 @@ const build = (N) => {
   }
   const sendto = (fd, data, sa) => sys('sendto', fd, data, data.length, 0, sa, sa.length);
   // The handle methods both stream and datagram handles have.
-  const handleMethods = { ref() { this.refed = true; }, unref() { this.refed = false; }, hasRef() { return this.refed; }, getAsyncId() { return this.aid ??= ++aid; } };
+  const handleMethods = { ref() { this.refed = true; }, unref() { this.refed = false; }, hasRef() { return this.refed; }, getAsyncId() { return this.aid ??= N.nextId(); } };
   Object.assign(Stream.prototype, handleMethods);
   Object.assign(UDP.prototype, handleMethods);
   const isTTY = (fd) => sys('ioctl', fd, C.TCGETS, new Uint8Array(36)) === 0;

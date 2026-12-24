@@ -73,7 +73,7 @@ export default {
       };
     }
     class FileHandle {
-      constructor(fd) { this.fd = fd; } getAsyncId() { return 0; } releaseFD() { const f = this.fd; this.fd = -1; return f; } onread() {}
+      constructor(fd, offset = -1, length = -1) { Object.assign(this, { fd, offset, length }); } getAsyncId() { return 0; } releaseFD() { const f = this.fd; this.fd = -1; return f; } onread() {}
       close() { const r = sys('close', this.fd); this.fd = -1; return new Promise((ok, no) => N.later(() => r < 0 ? no(N.err(r, 'close')) : ok())); }
     }
     const slurp = (p, flags) => { const own = typeof p !== 'number', fd = own ? sys('open', cstr(p), flags | C.O_CLOEXEC, 0o666) : p; if (fd < 0) throw N.err(fd, 'open', p); const b = N.readAll(fd, N.page()); if (own) sys('close', fd); if (typeof b === 'number') throw N.err(b, 'read'); return dec(b); };

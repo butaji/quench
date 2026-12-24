@@ -1,6 +1,6 @@
 // Node-API: native addons call the C functions below. K.napi gives their names and parameters, read from Node's headers; here is only what each one does.
 // A shared object written at the first dlopen exports the names. Each jumps into the engine with its arguments copied to A; its status goes back the same way.
-const CODE = 'SbsREREREREREUmJA0mJewhJiXMQSYlTGEmJSyBNiUMoTYlLMPJBDxFDYEiNdCQISY17OLkFAAAA80ilSIPsCEi/IiIiIiIiIiIx9ki4MzMzMzMzMzP/0EiDxAhJuxERERERERERQYsDw0iJ+EiJ90iJ1kiJykyJwU2JyEiD7Aj/0EiDxAhIweAQSMH4EMNTSIn7SIt7EEiLcxj/UwhIid8x9ltqA1iDfwQAdRdWV1CLP0iJ5moYWmoBWA8FSIPEGDHAw2oQWMMxwOvbagFY69ZqAljr0UiLRwhIiQYxwMM=';
+const CODE = 'SbsREREREREREUmJA0mJewhJiXMQSYlTGEmJSyBNiUMoTYlLMPJBDxFDYEiNdCQISY17OLkFAAAA80ilSIPsCEi/IiIiIiIiIiIx9ki4MzMzMzMzMzP/0EiDxAhJuxERERERERERSWMDw0iJ+EiJ90iJ1kiJykyJwU2JyEiD7Aj/0EiDxAhIweAQSMH4EMNTSIn7SIt7EEiLcxj/UwhIid8x9ltqA1iDfwQAdRdWV1CLP0iJ5moYWmoBWA8FSIPEGDHAw2oQWMMxwOvbagFY69ZqAljr0UiLRwhIiQYxwMM=';
 // Where CODE's parts begin: enter copies the arguments (the frame's address stands at 2 and 94, the closure at 66, the engine's entry at 78); call(f, ...args) keeps f's result in 48 bits;
 // work(w) runs an async work on its thread; the last four are the functions any thread may call: they write {kind, handle, data} to the pipe of the main thread.
 const PARTS = { quench_call: 106, quench_work: 143, napi_call_threadsafe_function: 200, napi_acquire_threadsafe_function: 204, napi_release_threadsafe_function: 209, napi_get_threadsafe_function_context: 214 };
@@ -16,6 +16,13 @@ const library = (names, code) => {
   names.forEach((_, i) => { const p = stubs + 10 * i; b[p] = 0xb8; u32(p + 1, i); b[p + 5] = 0xe9; u32(p + 6, at - p - 10); });
   u32(hash + 8 + 4 * all.length, all.length); u64(dyn, 4, hash, 5, strs, 6, syms, 10, text.length, 11, 24, 0, 0);
   return b;
+};
+/** Loads a shared object whose functions named as FNS's run those: the arguments come in the frame A, the number a function returns goes back. */
+export const natives = (N, A, fns, flags = 0) => {
+  const run = Object.values(fns), code = Uint8Array.fromBase64(CODE), v = new DataView(code.buffer), far = (o, x) => v.setBigUint64(o, BigInt(x), true);
+  const [apply, at, held] = N.H.entry(() => { A[0] = run[A[0]](); }); far(2, N.addr(A)); far(94, N.addr(A)); far(66, at); far(78, apply); (N.stubs ??= []).push(held, A);
+  const so = library(Object.keys(fns), code), fd = N.sys('memfd_create', 'natives', 1); N.sys('write', fd, so, so.length);
+  const lib = N.c('dlopen', `/proc/self/fd/${fd}`, N.C.RTLD_NOW | flags); if (!lib) throw new Error(N.cstr(N.c('dlerror'))); N.sys('close', fd); return lib;
 };
 const build = (N) => {
   const { H, K } = N, { C, c, addr } = N, { Buffer } = N.require('buffer');
@@ -163,10 +170,8 @@ const build = (N) => {
   const bare = { napi_module_register: () => { registered = int(1); return 0; }, node_module_register: () => { foreign = true; return 0; }, napi_remove_async_cleanup_hook: () => { const n = int(1), i = hooks.findIndex((h) => h.async === n); if (i >= 0) hooks.splice(i, 1); T.delete(n); return 0; }, napi_fatal_error: () => { const [p, n, q, m] = [1, 2, 3, 4].map(int), s = `FATAL ERROR: ${p ? text(p, n) : ''} ${q ? text(q, m) : ''}\n`; N.sys('write', 2, s, H.size(s)); N.process.abort(); } };
   let loaded; const load = () => {
     if (loaded) return; N.at('dlerror'); // looked up now: a lookup clears the error it tells
-    const list = Object.entries(K.napi).filter(([n]) => !PARTS[n] && !bare[n]), run = [...list.map(entry), ...Object.values(bare)], code = Uint8Array.fromBase64(CODE), v = new DataView(code.buffer);
-    const [apply, at, held] = H.entry(() => { A[0] = run[A[0]](); }), far = (o, x) => v.setBigUint64(o, BigInt(x), true); far(2, addr(A)); far(94, addr(A)); far(66, at); far(78, apply);
-    const so = library([...list.map(([n]) => n), ...Object.keys(bare)], code), fd = N.sys('memfd_create', 'napi', 1); N.sys('write', fd, so, so.length);
-    if (!c('dlopen', `/proc/self/fd/${fd}`, C.RTLD_NOW | C.RTLD_GLOBAL)) throw refused(); N.sys('close', fd); loaded = [held, A];
+    const list = Object.entries(K.napi).filter(([n]) => !PARTS[n] && !bare[n]);
+    natives(N, A, { ...Object.fromEntries(list.map((l) => [l[0], entry(l)])), ...bare }, C.RTLD_GLOBAL); loaded = true;
   };
   const refused = () => Object.assign(new Error(text(c('dlerror'))), { code: 'ERR_DLOPEN_FAILED' }), inits = new Map();
   N.unload = () => { while (hooks.length) { const [f, arg] = hooks.at(-1), h = hooks.pop(); if (h.async) c('quench_call', f, h.async, arg); else c('quench_call', f, arg); } for (const env of envs) for (const f of [...env?.ends ?? []].reverse()) f(); };
