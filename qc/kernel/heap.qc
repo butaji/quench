@@ -437,7 +437,7 @@
            (gc-weak-clear (%add i 1) n ms lo fr lines e)))
        0)))
 (gc-filled (fn () (%sub (gc-st S-SPENT) (%sub (gc-st S-LIMIT) (gc-st S-CURSOR)))))
-(gc-used (fn () (let ((d (%sub (gc-filled) (gc-st S-LOST)))) (if (%lt d 0) 0 d))))
+(gc-used (fn () (gc-larger 0 (%sub (%add (gc-st S-LIVE) (gc-filled)) (gc-st S-LOST)))))
 (gc-now (fn () (let ((left (gc-set-at S-CURSOR (gc-st S-LIMIT))) (room (%alloc 1))) 0)))
 (gc-point (fn () (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (gc-pause))))
 (gc-pause (fn () (if (%lt (gc-filled) (gc-st S-BUDGET)) 0 (gc-now))))
@@ -526,7 +526,7 @@
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes)) (look (gc-set S-LOOK 0))) (gc-set S-BUDGET bytes))))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
 ;; A step that is no part of the program (a compile) runs apart: a finalizer is code of the program, so it waits until the step is over.
-(heap-apart (fn (f) (let ((h (gc-hook)) (off (gc-set S-HOOK 0)) (r (f)) (on (if (%ptr? h) (heap-on-ready! h) 0))) r)))
+(heap-apart (fn (f) (let ((h (gc-hook)) (off (gc-set S-HOOK 0)) (was (gc-used)) (r (f)) (own (gc-set S-LOST (%add (gc-st S-LOST) (gc-larger 0 (%sub (gc-used) was))))) (on (if (%ptr? h) (heap-on-ready! h) 0))) r)))
 (heap-on-ready! (fn (f) (%poke (gc-at S-HOOK) f)))
 (heap-finalize! (fn (o) (let ((c (%cons o (quote ()))) (l (gc-put! c PAIR-CDR (gc-new-fins)))) (%poke (gc-at S-FIN-NEW) c))))
 (heap-ready! (fn () (let ((r (gc-fins)) (z (%poke (gc-at S-FIN-READY) (quote ())))) r)))

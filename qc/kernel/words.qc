@@ -37,7 +37,6 @@
     ((site) (if (head-is? row (quote %cons)) (quote list) (quote ptr)))
     ((add sub mul div rem and or shl shr neg bit size byte raw int) (quote int))
     (else (quote none))))
-(define (writes-slot? h) (case h ((%store %slot!) #t) (else #f)))
 (define SHARE-SIZE 40)
 (define COPY-SIZE (%mul 2 SHARE-SIZE))
 (define (fits? t n) (%le 0 (room-left t n)))
