@@ -28,3 +28,6 @@
       (if (nm-has? seen (%car xs)) (uniq-go (%cdr xs) seen)
           (%cons (%car xs) (uniq-go (%cdr xs) (nm-add seen (%car xs)))))))
 (define (text-key d) (-> (data) int) (%hash (%sys-show d)))
+(define (site-lit v) (-> (data) data) (if (if (pair? v) #t (sym? v)) (list (quote quote) v) v))
+(define (site-name h) (-> (int) sym) (%symcat (quote site-) (%sys-text h)))
+(define (site-var x) (-> (data) data) (if (sym? x) (let ((i (%find x (quote "%") 1))) (if (%lt i 0) x (%slice x 0 i))) (quote _)))
