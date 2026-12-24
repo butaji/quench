@@ -4,7 +4,7 @@
 (data (Policy list) ((Policy = policy) (every int) (pays float)))
 (define UNIT-FLOOR 100)
 (define FIRST-BYTES 1000)
-(define FIRST-SECONDS 0.2)
+(define FIRST-SECONDS 0.05)
 (define NO-PAY -1.0e300)
 (define (every-of heat) (match (%load heat 1) ((Policy every _) every)))
 (define (pays-of heat) (match (%load heat 1) ((Policy _ pays) pays)))
