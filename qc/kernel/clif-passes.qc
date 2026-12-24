@@ -298,7 +298,7 @@
 (define (inline-body cx e env) (-> (PCx Expr (seq Bind)) Expr)
   (match e
     ((Let bs b)
-     (let ((news (map (fn (c) (fresh cx (bind-name c))) bs)))
+     (let ((news (map (fn (c) (fresh-like cx (bind-name c))) bs)))
        (let ((env2 (app (binds-zip (bind-names bs) (map (fn (n) (Name n)) news)) env)))
          (Let (binds-zip news (map (fn (c) (inline-body cx (bind-value c) env2)) bs)) (inline-body cx b env2)))))
     ((If c a o) (If (subst-env c env) (inline-body cx a env) (inline-body cx o env)))
