@@ -1,6 +1,6 @@
 (define (key-of t) (SRef (quote KeyOf) (list t)))
 (define (value-at t k) (SRef (quote At) (list t k)))
-(define (key-form? t) (-> (ST) truth) (match t ((SRef n _) (case n ((KeyOf At Over Single) #t) (else #f))) (else #f)))
+(define (key-form? t) (-> (ST) truth) (match t ((SRef n _) (case n ((KeyOf At Over Single Both) #t) (else #f))) (else #f)))
 (define (open-key g t left) (-> (Gl ST int) ST)
   (match t
     ((SRef n args)
@@ -8,6 +8,7 @@
        ((KeyOf) (keys-in g (opened g (kid-type args 0) left)))
        ((At) (at-open g (opened g (kid-type args 0) left) (opened g (kid-type args 1) left)))
        ((Over) (over-open g t))
+       ((Both) (if (any? (fn (x) (still-open? g x)) args) t (st-meet (mod-env g (mod-in g "")) args)))
        (else (opened g (kid-type args 0) left))))
     (else t)))
 (define (kid-type args i) (-> ((seq ST) int) ST) (if (pair? args) (if (%eq i 0) (%car args) (kid-type (%cdr args) (- i 1))) ST-NEVER))
@@ -55,7 +56,7 @@
     ((SVar _ b) (if (%null? b) (quote ()) (list b)))
     ((SRef n args)
      (case n
-       ((KeyOf) (list ST-STR))
+       ((KeyOf) (list ST-STR)) ((Both) args)
        ((At)
         (let ((o (kid-type args 0)) (k (kid-type args 1)))
           (app (match k ((SVar _ b) (if (%null? b) (quote ()) (let ((ks (st-open g b))) (if (keys-known? ks) (list (value-at o ks)) (quote ()))))) (else (quote ())))
@@ -68,7 +69,7 @@
         (else (any? (fn (x) (sub? g seen x b)) (above g a)))))
 (define (key-taken? g seen a b) (-> (Gl (seq (pair ST ST)) ST ST) truth)
   (match b
-    ((SRef n args) (if (%eq? n (quote KeyOf)) (any? (fn (x) (sub? g seen a (key-of x))) (above g (kid-type args 0))) #f))
+    ((SRef n args) (if (%eq? n (quote Both)) (all? (fn (x) (sub? g seen a x)) args) (if (%eq? n (quote KeyOf)) (any? (fn (x) (sub? g seen a (key-of x))) (above g (kid-type args 0))) #f)))
     (else #f)))
 
 (define (one-key? t) (-> (ST) truth) (match t ((SLit _ _) #t) (else (single-var? t))))
@@ -83,7 +84,7 @@
   (let ((a (st-show (kid-type args 0))))
     (case n
       ((KeyOf) (cat (list "keyof " a))) ((At) (cat (list a "[" (st-show (kid-type args 1)) "]")))
-      ((Over) (cat (list "{ [" (short-name (mark-of args 0)) " in " (st-show (kid-type args 1)) "]: " (st-show (kid-type args 3)) " }"))) (else a))))
+      ((Both) (texts-with " & " (map st-show args))) ((Over) (cat (list "{ [" (short-name (mark-of args 0)) " in " (st-show (kid-type args 1)) "]: " (st-show (kid-type args 3)) " }"))) (else a))))
 (define (keys-stated env t) (-> (SEnv ST) ST)
   (match (st-open (env-g env) t)
     ((SObj ms index) (keys-in (env-g env) (SObj ms index)))
@@ -110,3 +111,6 @@
           ((SRef n args) (if (if (%eq? n (quote Over)) (%eq (mark-num args 5) 2) #f) (begin (st-indexed env of key) (over-at args key)) (st-refuse env (cat (list "a field of " (st-show of) " could be readonly: state -readonly in the mapped type")))))
           (else (st-refuse env (cat (list "a field of " (st-show of) " could be readonly"))))))))
 (define (all-optional? t) (-> (ST) truth) (match t ((SRef n args) (if (%eq? n (quote Over)) (%eq (mark-num args 4) 1) #f)) (else #f)))
+(define (still-open? g t) (-> (Gl ST) truth)
+  (match (st-open g t) ((SVar _ _) #t) ((SRef n args) (case n ((At Over Both) #t) (else #f))) ((SUni ts) (any? (fn (x) (match x ((SVar _ _) #t) (else (key-form? x)))) ts)) (else #f)))
+(define (both-of ts) (-> ((seq ST)) ST) (if (pair? ts) (if (pair? (%cdr ts)) (SRef (quote Both) (list (%car ts) (both-of (%cdr ts)))) (%car ts)) ST-ANY))

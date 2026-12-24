@@ -295,6 +295,7 @@
     ((SVar n x) (if (nm-has? names n) (bind-more binds n (if (ask-fits? g n x a) a ST-NEVER)) binds))
     ((SRef n xs)
      (cond ((not (pair? xs)) binds)
+           ((%eq? n (quote Both)) (fold (fn (x b) (infer g names b x a)) binds xs))
            ((%eq? n (quote Iterable)) (let ((e (ty-elem-of g a))) (if (%null? e) binds (infer g names binds (%car xs) e))))
            (else (fold (fn (r b) (match r ((SRef _ ys) (infer-all g names b xs ys)) (else b))) binds (st-same-ref g n a)))))
     ((SUni ps)

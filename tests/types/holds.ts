@@ -421,3 +421,13 @@ type Js_shape = { kind: "circle"; r: number } | { kind: "sq"; s: number }; const
 enum Js_bits { A = 1 << 0, B = 1 << 1, AB = A | B }
 class Js_list { private n: number = 0; push(): this { this.n += 1; return this; } get size(): number { return this.n; } }
 sure([js_depth({ a: [1, [2]] }), js_add("a", 1), js_add("a", 2), [1, undefined, 2].filter(js_def).reduce((a, b) => a + b, 0), js_got.b, js_got.dyn, js_rest({ kind: "sq", s: 1 }), Js_bits.AB, new Js_list().push().push().size].join(" ") === "3 1 2 3 2 7 sq1 3 2", "arrows that call themselves, getters in objects, guards given to filter");
+namespace Rd_Geo { export const pi = 3; const hid = 1; export function two(): number { return pi * 2 + hid; } export interface P { x: number } }
+namespace Rd_Geo { export const e = 2; export const f = (): number => Rd_Geo.pi + Rd_Geo.two() + e; export type Q = P & { y: number }; }
+const Rd_gp: Rd_Geo.Q = { x: Rd_Geo.two() + Rd_Geo.e, y: Rd_Geo.f() };
+type Rd_Shape = { kind: "circle"; r: number } | { kind: "sq"; s: number };
+const Rd_area = (s: Rd_Shape): number => { const { kind } = s; if (kind === "circle") return s.r; return s.s; };
+const Rd_area2 = (s: Rd_Shape): number => { const k = s.kind; switch (k) { case "circle": return s.r; case "sq": return s.s; } };
+const Rd_box = { n: 1, get twice(): number { return this.n * 2; }, set twice(v: number) { this.n = v / 2; } }; Rd_box.twice = 10;
+const Rd_idOf = <T extends object>(p: T & { id: string }): string => p.id;
+const Rd_both = <T extends object, U extends object>(p: T & U): [T, U] => [p, p];
+sure([Rd_gp.x, Rd_gp.y, Rd_area({ kind: "sq", s: 4 }), Rd_area2({ kind: "circle", r: 5 }), Rd_box.n, Rd_box.twice, Rd_idOf({ id: "q", z: 1 }), Rd_both<{ a: number }, { b: string }>({ a: 1, b: "x" })[1].b].join(" ") === "9 12 4 5 5 10 q x", "namespaces in parts, a field under another name, setters, T & U");

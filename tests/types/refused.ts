@@ -611,3 +611,23 @@ export const js_7 = (x: number[] | undefined): string[] => x ?? []; // refused
 function js_def<T>(x: T | undefined): x is T { return x !== undefined; }
 export const js_8: string[] = [1, undefined].filter(js_def); // refused
 export const js_9 = (x: number | undefined | null): undefined | null => { if (js_def(x)) return null; return x; }; // refused
+type Rd_Shape = { kind: "circle"; r: number } | { kind: "sq"; s: number };
+type Rd_Hold = { sh: Rd_Shape };
+export const Rd_a1 = (s: Rd_Shape, o: Rd_Shape): number => { const { kind } = s; if (kind === "circle") return o.r; return 0; }; // refused
+export const Rd_a2 = (s: { k: string | number }): string => { const k = s.k; s.k = 1; if (k === "a") return s.k; return ""; }; // refused
+export const Rd_a3 = (s: { k: "a" | "b" }, f: () => void): "a" => { const k = s.k; f(); if (k === "a") return s.k; return "a"; }; // refused
+export const Rd_b1 = <T extends object>(p: T & { id: string }): number => p.id; // refused
+export const Rd_b2 = <T extends object>(p: T): T & { id: string } => p; // refused
+export const Rd_b3 = <T extends object>(p: { id: string }): T & { id: string } => p; // refused
+export const Rd_b4 = <T extends object>(p: T): T & { id: string } => ({ ...p, id: "a" }); // refused
+export const Rd_c1 = { set x(v: number) { console.log(v); } }; // refused
+export const Rd_c2 = { get x(): number { return 1; }, set x(v: string) { console.log(v); } }; // refused
+namespace Rd_N1 { const hid = 1; export const pi = hid; }
+namespace Rd_N1 { export const q = hid; } // refused
+namespace Rd_N2 { export const pi = 1; }
+namespace Rd_N2 { export const q = pi; } // refused
+namespace Rd_N3 { export const pi = 1; } // refused
+console.log(Rd_N3.late === 1);
+namespace Rd_N3 { export const late = 1; } // refused
+namespace Rd_N4 { export const pi = 1; } // refused
+namespace Rd_N4 { export const pi = "a"; } // refused

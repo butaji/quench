@@ -8,6 +8,23 @@
 (define (paths-put env ps) (-> (SEnv MemTree) SEnv) (with-now env (nm-put (env-now env) "." (SObj ps (quote ())))))
 (define (held? env) (-> (SEnv) truth) (not (%null? (paths-held env))))
 (define (drop-paths env) (-> (SEnv) SEnv) (if (held? env) (paths-put env (quote ())) env))
+(define (alias-put env n of key) (-> (SEnv sym sym sym) SEnv) (paths-put env (nm-put (paths-held env) (%symcat "." n) (SMem (%symcat "." n) (STup (list (SLit (quote string) of) (SLit (quote string) key)) 1) 0 (WRITABLE)))))
+(define (alias-of env n) (-> (SEnv sym) (or nil Expr))
+  (if (held? env)
+      (let ((m (nm-or-nil (paths-held env) (%symcat "." n))))
+        (if (%null? m) (quote ())
+            (match (mem-type m) ((STup ts _) (Member (Ident (Word (mark-of ts 0)) 0) (Text (mark-of ts 1)) 0 0)) (else (quote ()))))) (quote ())))
+(define (aliased env kind d) (-> (SEnv Word Decl) SEnv)
+  (match d
+    ((Declarator p v)
+     (if (if (%null? v) #t (not (str-is? kind (quote const)))) env
+         (match p
+           ((ObjPat ps _) (match v ((Ident w _) (fold (fn (q env) (match q ((PropPat key to kk) (if (%eq kk 0) (match to ((Bound n) (alias-field env n (word-text w) (key-text key))) (else env)) env)))) env ps)) (else env)))
+           ((Bound n) (match v ((Member of key kk _) (if (%eq kk 0) (match of ((Ident w _) (alias-field env n (word-text w) (key-text key))) (else env)) env)) (else env)))
+           (else env))))))
+(define (alias-field env n of key) (-> (SEnv sym sym sym) SEnv)
+  (if (if (fixed-in? env of) (if (fixed-in? env n) (not (%null? (env-bind env of))) #f) #f)
+      (if (plain-field? env (Member (Ident (Word of) 0) (Text key) 0 0)) (alias-put env n of key) env) env))
 (define (path-now env e) (-> (SEnv Expr) (or nil ST))
   (if (held? env) (let ((p (path-held e))) (if (%eq? p "") (quote ()) (let ((m (nm-or-nil (paths-held env) p))) (if (%null? m) (quote ()) (mem-type m))))) (quote ())))
 (define (narrow-path env e test truth) (-> (SEnv Expr STest truth) SEnv)
