@@ -259,8 +259,9 @@
       (h-begin (fn (bx e) (seqx bx (drop e 1))))
       (h-if
        (fn (bx e)
-         (l4 (quote if) (ex bx (nth e 1)) (ex bx (nth e 2))
-             (if (%null? (drop e 3)) 0 (ex bx (nth e 3))))))
+         (if (if (%lt (len e) 3) #t (%lt 4 (len e))) (refused (quote malformed-if) e)
+             (l4 (quote if) (ex bx (nth e 1)) (ex bx (nth e 2))
+                 (if (%null? (drop e 3)) 0 (ex bx (nth e 3)))))))
       (h-when (fn (bx e) (l4 (quote if) (ex bx (nth e 1)) (seqx bx (drop e 2)) 0)))
       (h-unless (fn (bx e) (l4 (quote if) (ex bx (nth e 1)) 0 (seqx bx (drop e 2)))))
       (h-cond (fn (bx e) (cond-out bx (drop e 1))))
