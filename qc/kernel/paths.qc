@@ -54,7 +54,7 @@
     (cond ((pair? c) (facts-kinds (value-facts (%car c)))) ((sym? e) (kp-mask m e)) ((not (pair? e)) KP-ANY)
           ((if-term? e) (%or (kp-kind st m (caddr e)) (kp-kind st m (cadddr e))))
           ((pair? (lone-let e)) (let ((l (lone-let e))) (if (pair? l) (kp-kind st (kp-with st m l) (kp-body l)) KP-ANY)))
-          ((sym? (%car e)) (facts-kinds (made-facts (%car e) (quote ()) #f))) (else KP-ANY))))
+          ((sym? (%car e)) (facts-kinds (proven-facts (proven (%car e) (quote ()) #f)))) (else KP-ANY))))
 (define (kp-cut st m t)
   (cond ((not (pair? t)) t) ((case (%car t) ((fn quote shift reset) #t) (else #f)) t)
         ((if-term? t)
