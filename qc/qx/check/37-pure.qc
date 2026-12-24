@@ -344,7 +344,11 @@
   (list (mix-image) (list (qx) (quote show) (quote maker) (quote x.lua))))
 (define (nested-branch-laws maker) (-> (sym) (seq Law))
   (maker-examples maker "clean"
-    (quote ((nested-values "(let () (if (if (%lt q 0) r 0) x (if (%lt q 0) y 3)))"
+    (quote ((nested-load "(let () (if (if (%lt q 0) (%load p i) 0) y (if (%lt q 0) y 3)))"
+                     (if (%lt q 0) (if (%load p i) y y) 3))
+            (same-slot-test "(let () (if (%slot p i) 7 7))" (if (%slot p i) 7 7))
+            (same-div-test "(let () (if (%div q r) 7 7))" (if (%div q r) 7 7))
+            (nested-values "(let () (if (if (%lt q 0) r 0) x (if (%lt q 0) y 3)))"
                      (if (%lt q 0) (if r x y) 3))
             (nested-quoted "(let () (if (if (%lt q 0) r 0) (quote yes) (if (%lt q 0) (quote no) 3)))"
                      (if (%lt q 0) (if r (quote yes) (quote no)) 3))

@@ -50,11 +50,11 @@
 (define (cleaned st f d) (let ((d2 (f d))) (begin (watched st (whole-term d) (whole-term d2)) d2)))
 (define (whole-term d) (let ((fs (fn-binds-of (%car d)))) (if (%null? fs) (%cdr d) (list (quote let) fs (%cdr d)))))
 (define (held-again st t s n)
-  (let* ((known (fn (e) (known-const st e))) (c (typed-part st t (watched st t (once-named st (carried st s t))) n)) (v (same-or st c (once-named st (versions st known s c)))))
+  (let* ((known (fn (e) (known-const st e))) (c (typed-part st t (watched st t (once-named st (carried st s t))) n)) (v (same-or c (once-named st (versions st known s c)))))
     (bounded-rounds st (rare-named st known (told-again st c (once-named st (steady st (once-named st (counted s v)))) n) n))))
-(define (same-or st t c) (if (same-code? st c t) t c))
+(define (same-or t c) (if (equal? c t) t c))
 (define (told-again st t c n)
-  (if (same-code? st c t) t (let ((known (fn (e) (known-const st e))) (w (watched st t c))) (typed-part st t (watched st w (spanned known (spans known w) w)) n))))
+  (if (equal? c t) t (let ((known (fn (e) (known-const st e))) (w (watched st t c))) (typed-part st t (watched st w (spanned known (spans known w) w)) n))))
 (define (typed-again st t n)
   (let* ((known (fn (e) (known-const st e))) (r (typed-on st t n #t)) (a (watched st r (once-named st (split-asked known r))))
          (q0 (once-named st (kind-paths known (fn (b a) (watched st b a)) a))) (q1 (watched st q0 (once-named st (trails known q0)))) (q (watched st q1 (once-named st (tests-placed q1)))) (s (spans known q)) (m (watched st q (roomed s q))) (p (watched st m (spanned known s m))))
@@ -68,7 +68,7 @@
 (define (typed-on st t n opened)
   (let* ((k (slots-read st t)) (u (if (if opened #t (not (%eq? k t))) (resulted st k) k)))
     (if (%eq? u t) t
-        (let ((r (clean st u 8))) (if (if (%eq n 0) #t (same-code? st r t)) r (typed-on st r (%sub n 1) (not (%eq? u k))))))))
+        (let ((r (clean st u 8))) (if (if (%eq n 0) #t (equal? r t)) r (typed-on st r (%sub n 1) (not (%eq? u k))))))))
 (define (resulted st t) (%cdr (cleaned st (fn (d) (results st (%car d) (%cdr d))) (%cons (quote ()) t))))
 
 (define (with-consts st t)
