@@ -35,7 +35,7 @@
     (%cons (call-of c ps) (%cons (let-bind c lam) ds))))
 (define (us-shared st own t ds) (if (us-small? t) (%cons t ds) (us-lift st own t ds)))
 
-(define (us-hole x body) (bound-in x 0 body))
+(define (us-hole x body) (bound-in x x body))
 (define (us-twice h) (%cons h h))
 (define (us-choice? k) (%eq? (%car (%car k)) (quote if)))
 (define (us-plug k v) (if (%null? k) v (us-filled (%car k) v)))

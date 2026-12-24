@@ -2,7 +2,7 @@
 (define (loops-in t) (ls-fns t (quote ())))
 (define (ls-fns t acc)
   (cond ((not (pair? t)) acc) ((quoted? t) acc)
-        ((%eq? (%car t) (quote let)) (ls-fns (caddr t) (fold (fn (b got) (let* ((e (cadr b)) (in (ls-fns e got))) (if (pair? e) (if (%eq? (%car e) (quote fn)) (%cons (fn-bind (%car b) e) in) in) in))) acc (cadr t))))
+        ((%eq? (%car t) (quote let)) (ls-fns (caddr t) (fold (fn (b got) (let* ((e (cadr b)) (in (ls-fns e got))) (if (pair? e) (if (%eq? (%car e) (quote fn)) (%cons (list (%car b) e) in) in) in))) acc (cadr t))))
         ((%eq? (%car t) (quote fn)) (ls-fns (caddr t) acc))
         (else (fold ls-fns acc t))))
 (define (ls-names t n)

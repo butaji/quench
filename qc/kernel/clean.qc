@@ -427,7 +427,7 @@
                 (let* ((r (leaf-name st x es)) (bs (opened-shape st x es r))) (nest-lets (%cons (let-bind r l) bs) (leaf st b s))))))
           (if (if (pair? e) (if (%eq? (%car e) (quote %cons)) (if (if (atom? (cadr e)) (atom? (caddr e)) #f) #f (asks-part? x b)) #f) #f) (leaf st (parts-first st x (cadr e) (caddr e) b) s)
           (begin (note-pair! st x e)
-                 (let ((e2 (leaf st e (quote none)))) (bound-in x e2 (leaf st b s))))))))
+                 (let ((e2 (leaf st e (quote none)))) (let-made (list1 (let-idle x e2)) (leaf st b s))))))))
 (define (asks-part? x t) (-> (sym rterm) truth)
   (cond ((not (pair? t)) #f) ((%eq? (%car t) (quote quote)) #f)
         ((if (case (%car t) ((%car %cdr %null? %kind) #t) (else #f)) (%eq? (cadr t) x) #f) #t)

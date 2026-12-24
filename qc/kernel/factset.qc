@@ -156,6 +156,7 @@
                  (if (if (has-kind? f KD-BLOCK) (not (if (%eq (facts-room f) 0) (%eq (facts-most f) INT-FAR) #f)) #f) (told-with "b" (list (facts-room f) (facts-most f))) "")))))
 (define (fact-mark-at x) (-> (sym) int) (let ((k (%find x FACT-MARK 1))) (if (%lt k 1) -1 (let ((c (%symbyte x (%add k 1)))) (if (if (%le 48 c) (%le c 57) #f) k -1)))))
 (define (text-alone x) (-> (sym) sym) (let ((k (fact-mark-at x))) (if (%lt k 1) x (%slice x 0 k))))
+(define (told-in-name x) (-> (sym) sym) (let ((k (fact-mark-at x))) (if (%lt k 1) "" (%slice x k (%byte-len x)))))
 (define (int-told x i) (-> (sym int) int) (if (%eq (%symbyte x i) 45) (%sub 0 (digits-int x (%add i 1) 0)) (digits-int x i 0)))
 (define (past-told x i) (-> (sym int) int) (%add 1 (%find x "." i)))
 (define (told-after x i tag) (-> (sym int int) (or nil (pair int int)))

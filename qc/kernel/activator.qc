@@ -24,9 +24,10 @@
                 ((shift let quote fn if) (fail (list (quote not-a-call) f))) (else `(,f ,@as))))))
 (define (named-other? x e) (if (%lt (fact-mark-at x) 1) #f (no-value? (facts-meet (facts-named x) (facts-from e)))))
 (define (let-idle x e) (let-bind (if (named-other? x e) (name-kept (text-alone x)) x) e))
-(define (let-bind x e)
-  (if (named-other? x e) (fail (list (quote not-the-named-value) x (facts-written (facts-from e)))) (list x e)))
-(define (fn-bind f l) (list f l))
+(define (let-bind x e) (begin (quote apart)
+  (if (named-other? x e) (fail (list (quote not-the-named-value) x (facts-written (facts-from e)))) (list x e))))
+
+(define (name-ended x s) (%symcat (text-alone x) s))
 (define (let-made bs b) (list (quote let) bs b))
 (define (bound-in x e b) (let-made (list1 (let-bind x e)) b))
 (define (lambda-of ps b) (list (quote fn) ps b))

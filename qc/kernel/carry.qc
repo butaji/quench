@@ -83,7 +83,7 @@
             (else (cr-shared st w now l))))))
 (define (cr-words st w ks) (map (fn (k) (fresh st (quote s) (made-op (quote %load) (list (cadr w) k)))) ks))
 (define (cr-shared st w now l)
-  (let* ((x (kp-name l)) (in (cr-words st w (cr-slots w))) (hf (lambda-of (%cons x in) (cr-go st w in (kp-body l)))) (hot (born (%symcat x "%j") hf)) (cf (lambda-of (list x) (kp-body l))) (cold (born (%symcat x "%c") cf)))
+  (let* ((x (kp-name l)) (in (cr-words st w (cr-slots w))) (hf (lambda-of (%cons x in) (cr-go st w in (kp-body l)))) (hot (born (name-ended x "%j") hf)) (cf (lambda-of (list x) (kp-body l))) (cold (born (name-ended x "%c") cf)))
     (bound-in hot hf (bound-in cold cf (cr-split st w now l (list hot cold) (kp-value l))))))
 (define (cr-put w k v) (-> (crloop rterm rterm) rterm) (made-op (quote %store) (list (cadr w) k v)))
 (define (cr-down w e)

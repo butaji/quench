@@ -124,7 +124,7 @@
 (define KP-SIZE 400)
 (define (kp-split st m r e v)
   (if (%lt 1 (kp-unknown st m e))
-      (let* ((jf (lambda-of (list r) v)) (j (born (%symcat r "%j") jf))) (bound-in j jf (kp-push st m e r v j)))
+      (let* ((jf (lambda-of (list r) v)) (j (born (name-ended r "%j") jf))) (bound-in j jf (kp-push st m e r v j)))
       (kp-push st m e r v KP-HOT)))
 (define (kp-name l) (%car (%car (cadr l))))
 (define (kp-value l) (cadr (%car (cadr l))))
