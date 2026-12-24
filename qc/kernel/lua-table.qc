@@ -133,15 +133,13 @@
 (define (field-of h c t k d) (-> (SiteFact Cache Value Value Site) Value)
   (match h
     ((SiteFact _ _ shape slot _ _ _)
-     (if (if (block? t) (shaped? t shape) #f)
-         (let ((v (%load (%load t T-SLOTS) slot))) (if (if (%null? v) (not-null? (%load t T-META)) #f) (method-seek c t k d) v))
-         (method-seek c t k d)))))
+     (let ((v (if (if (block? t) (shaped? t shape) #f) (%load (%load t T-SLOTS) slot) (quote ())))) (if (%null? v) (method-miss c t k d) v)))))
 (define (field-up h c t k d) (-> (SiteFact Cache Value Value Site) Value)
   (match h
     ((SiteFact _ _ shape slot steps _ _)
      (if (if (block? t) (shaped? t shape) #f)
          (let ((v (if (%lt slot 0) (quote ()) (%load (%load t T-SLOTS) slot)))) (if (%null? v) (stepped steps t c t k d) v))
-         (method-seek c t k d)))))
+         (method-miss c t k d)))))
 (define (field-to h c t k v d) (-> (SiteFact Cache Value Value Value Site) Value)
   (match h
     ((SiteFact _ _ shape slot steps _ kind)
@@ -153,16 +151,16 @@
 (define (stepped steps at c t k d) (-> ((seq Hop) LuaTable Cache LuaTable Value Site) Value)
   (let ((mt (%load at T-META)))
     (if (%null? mt) mt
-        (if (%null? steps) (method-seek c t k d)
+        (if (%null? steps) (method-miss c t k d)
             (match (%car steps)
               ((Hop over i shape j _ _)
-               (cond ((not (shaped? mt over)) (method-seek c t k d))
+               (cond ((not (shaped? mt over)) (method-miss c t k d))
                      ((%lt i 0) (quote ()))
                      (else
                       (let ((h (%load (%load mt T-SLOTS) i)))
                         (if (if (block? h) (shaped? h shape) #f)
                             (let ((v (if (%lt j 0) (quote ()) (%load (%load h T-SLOTS) j)))) (if (%null? v) (stepped (%cdr steps) h c t k d) v))
-                            (method-seek c t k d)))))))))))
+                            (method-miss c t k d)))))))))))
 (define (field-kind c t k d) (let ((mt (meta-table t))) (if (%null? mt) (index-loop t k d 0) (field-above (cache-hit c) mt t k d))))
 (define (seen? c t) (same? (%load t T-SHAPE) (%load c 0)))
 (define (field-seek c t k d)
