@@ -86,7 +86,7 @@ N.fatal = (e, fromPromise) => {
   if (ok) return; N.sys('write', 2, ...((b) => [b, b.length])(N.enc(`Uncaught:\n${N.show(e)}\n`))); N.exit(code || N.process.exitCode || 1);
 };
 N.show = (e) => { try { return N.require('internal/util/inspect').inspect(e); } catch { return String(e?.stack ?? e); } };
-N.exit = (c) => N.sys('exit_group', c | 0);
+N.exit = (c) => { if (N.ending || N.worker) N.unload?.(); N.flush?.(); N.sys('exit_group', c | 0); };
 const alive = () => loop.later.length || loop.closing.length || (loop.due && loop.timerRef) || N.immediateInfo[1] || [...loop.fds.values()].some((w) => w.handle?.refed !== false);
 N.run = () => {
   while (alive()) {
@@ -162,6 +162,8 @@ N.main = (app) => {
   const given = { ...env };
   for (let i = 0, f; !app && args[i]?.[0] === '-'; i++) if (f = /^--env-file(-if-exists)?(?:=(.*))?$/s.exec(args[i])) { const p = f[2] ?? args[++i]; try { N.binding('process_methods').loadEnvFile(p, given); } catch { const b = N.enc(`${me}: ${p}: not found${f[1] ? '. Continuing without it.' : ''}\n`); N.sys('write', 2, b, b.length); if (!f[1]) N.exit(9); } }
   N.argv0 = me; options((env.NODE_OPTIONS ?? '').split(/\s+/).filter(Boolean)); const rest = app ? args : options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
+  // A collection comes by itself once enough was allocated.
+  if (N.execArgv.some((f) => /^--expose[-_]gc$/.test(f))) Object.defineProperty(globalThis, 'gc', { __proto__: null, writable: true, configurable: true, value: function gc() { for (let n = 2 * H.heap()[1] + 2 ** 25; n > 0; n -= 2 ** 20) new Uint8Array(2 ** 20); } });
   N.execPath = me.includes('/') ? N.require('path').resolve(me) : (env.PATH ?? '').split(':').map((d) => d + '/' + me).find(has) ?? N.binding('fs').readlink('/proc/self/exe'); N.argv = app ? [me, N.execPath, ...args] : [me, ...args];
   if (env.QUENCH_WORKER_FD) { // a Worker is a process of its own (message.mjs): Node's files for it go over those for the main thread, which are in the snapshot
     N.worker = { fd: +env.QUENCH_WORKER_FD, id: +env.QUENCH_WORKER_ID }; delete env.QUENCH_WORKER_FD; delete env.QUENCH_WORKER_ID;
@@ -172,7 +174,7 @@ N.main = (app) => {
   N.enter(() => app ? start('main/embedding')[2]('') : start('main/' + (N.worker ? 'worker_thread' : o['--help'] ? 'print_help' : o['[has_eval_string]'] ? 'eval_string' : o['--check'] ? 'check_syntax' : o['--test'] ? 'test_runner' : args.length && args[0] !== '-' ? 'run_main_module' : tty || o['--interactive'] ? 'repl' : 'eval_stdin')));
   do { N.run(); N.enter(() => process.emit('beforeExit', process.exitCode ?? 0)); } while (alive());
   if (env.QUENCH_MISSING) { const b = N.enc([...missing].join(' ') + '\n'); N.sys('write', 2, b, b.length); }
-  N.enter(() => process.exit());
+  N.ending = true; N.enter(() => process.exit());
 };
 delete globalThis.$262;
 if (dev) N.main(); else { N.boot.main = N.main; Object.defineProperty(globalThis, HOOK, { __proto__: null, value: N.main, configurable: true }); }

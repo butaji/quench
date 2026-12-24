@@ -31,18 +31,20 @@ const build = (N) => {
   // Values: a handle is an index of V; a scope is the length V had. T holds what C names by a number: references, promises, works.
   const V = [undefined], T = new Map(), envs = [undefined], hand = (v) => V.push(v) - 1; let last = 0;
   const id = (o) => { T.set(++last, o); return last; }, of = (n) => T.get(n) ?? bad(1);
-  /** Calls the C function F of the addon ENV in a scope of its own; throws what it left pending. */
+  /** Calls the C function F of the addon ENV in a scope of its own, with a handle for each [value] among the arguments; throws what it left pending. */
   const native = (env, f, ...a) => {
-    const n = V.length, was = env.info; let r;
-    try { r = V[c('quench_call', f, env.id, ...a) >>> 0]; } finally { V.length = n; env.info = was; }
+    const n = V.length; let r; env.last = 0;
+    try { r = V[c('quench_call', f, env.id, ...a.map((x) => Array.isArray(x) ? hand(x[0]) : x)) >>> 0]; } finally { V.length = n; }
     if (env.pending) { const [e] = env.pending; env.pending = undefined; throw e; }
     return r;
   };
-  const callable = (env, name, cb, data) => { must(cb); const f = function (...args) { return native(env, cb, hand({ this: this, args, data, target: new.target })); }; Object.defineProperty(f, 'name', { value: name, configurable: true }); return f; };
+  const callable = (env, name, cb, data) => { must(cb); const f = function (...args) { return native(env, cb, [{ this: this, args, data, target: new.target }]); }; Object.defineProperty(f, 'name', { value: name, configurable: true }); return f; };
   const gone = new FinalizationRegistry((f) => N.later(f)), wraps = new WeakMap(), externals = N.externals = new WeakMap(), tags = new WeakMap();
+  // Made apart from the object it ends: a closure keeps all of its maker's scope.
+  const ending = (env, cb, data, hint) => { const run = () => { if (env.ends.delete(run)) native(env, cb, data, hint); }; env.ends.add(run); return run; };
   /** Runs the C finalizer CB(data, hint) when O is gone, or at the exit; gives what stops that. */
-  const finalize = (env, o, cb, data, hint) => { if (!cb) return nop; const run = () => { if (env.ends.delete(run)) native(env, cb, data, hint); }; env.ends.add(run); gone.register(o, run, run); return () => { env.ends.delete(run); gone.unregister(run); }; };
-  const nop = () => {}, refer = (v, count) => id({ count, weak: isObject(v) ? new WeakRef(v) : undefined, v: count || !isObject(v) ? v : undefined });
+  const finalize = (env, o, cb, data, hint) => { if (!cb) return nop; const run = ending(env, cb, data, hint); gone.register(o, run, run); return () => { env.ends.delete(run); gone.unregister(run); }; };
+  const nop = () => {}, refer = (v, count) => { const weak = isObject(v) || (typeof v === 'symbol' && Symbol.keyFor(v) === undefined) ? new WeakRef(v) : undefined; return id({ count, weak, v: count || !weak ? v : undefined }); };
   const fields = (env, o, p, n, stat) => {
     must(p || !n); const all = words(p, 8 * n);
     for (let i = 0; i < 8 * n; i += 8) {
@@ -79,7 +81,7 @@ const build = (N) => {
   const got = ([what, at, data]) => {
     const t = T.get(at); if (!t) return;
     if (what === 3) { running--; start(); ended(t, 0); } else if (what === 1) t.threads++; else if (what === 2) release(t, data % 2 ** 32 === 1);
-    else if (!t.closing || !t.f) { if (t.js) native(t.env, t.js, t.f ? hand(t.f) : 0, t.context, data); else t.f(); }
+    else if (!t.closing || !t.f) { if (t.js) native(t.env, t.js, t.f ? [t.f] : 0, t.context, data); else t.f(); }
   };
   const listen = () => { if (pipe[0]) return; N.sys('pipe2', pipe, C.O_CLOEXEC); N.sys('fcntl', pipe[1], 1031, 1 << 20); N.watch(pipe[0], C.POLLIN, () => { const b = new BigInt64Array(1536), n = N.sys('read', pipe[0], b, b.byteLength) / 8; for (let i = 0; i < n; i += 3) { const m = Array.from(b.subarray(i, i + 3), Number); N.later(() => got(m)); } }, handle); };
   const same = (type, big) => (env, v, result, lossless) => { const x = big(64, bigint(v)); put(lossless, 'bool', x === v); return BigInt.asIntN(64, x); };
@@ -88,7 +90,7 @@ const build = (N) => {
   const key = (k) => { must(typeof k === 'string' || typeof k === 'symbol', 4); return k; };
   /** What each function does: its arguments after the environment, values already looked up; what it gives goes to its result pointer. A thrown Status is its status, any other error stays pending. */
   const F = {
-    get_undefined: () => undefined, get_null: () => null, get_global: () => globalThis, get_boolean: (env, v) => !!(v & 255), create_object: () => ({}), create_array: () => [], create_array_with_length: (env, n) => new Array(n),
+    get_undefined: () => undefined, get_null: () => null, get_global: () => globalThis, get_boolean: (env, v) => !!(v & 255), create_object: () => ({}), create_array: () => [], create_array_with_length: (env, n) => new Array(n < 0 || n >= 2 ** 31 ? 0 : n),
     create_double: (env, v) => v, create_int32: (env, v) => v, create_uint32: (env, v) => v >>> 0, create_int64: (env, v) => v,
     create_string_latin1: sized('latin1'), create_string_utf8: sized('utf8'), create_string_utf16: sized('utf16le'), create_property_key_latin1: sized('latin1'), create_property_key_utf8: sized('utf8'), create_property_key_utf16: sized('utf16le'),
     create_external_string_latin1: lent('latin1'), create_external_string_utf16: lent('utf16le'),
@@ -107,7 +109,7 @@ const build = (N) => {
     call_function: (env, recv, f, argc, argv) => invoke(recv, f, argc, argv), make_callback: (env, ctx, recv, f, argc, argv) => invoke(object(recv), f, argc, argv), new_instance: (env, f, argc, argv) => { must(argv || !argc); return Reflect.construct(func(f), words(argv, argc).map((h) => V[h])); },
     instanceof: (env, o, f) => { if (typeof f !== 'function') raise(TypeError, 'ERR_NAPI_CONS_FUNCTION', 'Constructor must be a function'); return o instanceof f; },
     get_cb_info: (env, info, argc, argv, self, data) => { const i = V[info]; if (argv) { must(argc); const [n] = words(argc, 1); const b = new Uint32Array(2 * n); for (let j = 0; j < n; j++) b[2 * j] = hand(i.args[j]); if (n) c('memcpy', argv, b, 8 * n); } put(argc, 'int64', i.args.length); if (self) put(self, 'int64', hand(i.this)); put(data, 'int64', i.data); },
-    get_new_target: (env, info) => V[info].target, define_class: (env, name, n, cb, data, count, props) => { must(name); const f = callable(env, text(name, n), cb, data); fields(env, f, props, count, true); return f; },
+    get_new_target: (env, info, result) => { const t = V[info].target; put(result, 'int64', t ? hand(t) : 0); }, define_class: (env, name, n, cb, data, count, props) => { must(name); const f = callable(env, text(name, n), cb, data); fields(env, f, props, count, true); return f; },
     wrap: (env, o, data, cb, hint, result) => { object(o); must(!wraps.has(o)); wraps.set(o, { data, stop: finalize(env, o, cb, data, hint) }); return result ? refer(o, 0) : 0; }, unwrap: (env, o) => wrapped(o), remove_wrap: (env, o) => wrapped(o, true),
     create_external: (env, data, cb, hint) => { const o = Object.create(null); externals.set(o, data); finalize(env, o, cb, data, hint); return o; }, get_value_external: (env, v) => { must(isObject(v) && externals.has(v)); return externals.get(v); },
     add_finalizer: (env, o, data, cb, hint, result) => { object(o); must(cb); finalize(env, o, cb, data, hint); return result ? refer(o, 0) : 0; }, post_finalizer: (env, cb, data, hint) => { N.later(() => native(env, cb, data, hint)); },
@@ -129,9 +131,9 @@ const build = (N) => {
     create_promise: (env, deferred) => { const p = Promise.withResolvers(); put(deferred, 'int64', id(p)); return p.promise; }, resolve_deferred: (env, d, v) => { of(d).resolve(v); T.delete(d); }, reject_deferred: (env, d, v) => { of(d).reject(v); T.delete(d); }, is_promise: (env, v) => kind(v) === 'promise',
     run_script: (env, s) => { must(typeof s === 'string', 3); return (0, eval)(s); }, adjust_external_memory: (env, n) => outside += n, create_date: (env, t) => new Date(t), is_date: (env, v) => kind(v) === 'date', get_date_value: (env, v) => { must(kind(v) === 'date', 18); return Date.prototype.getTime.call(v); },
     create_bigint_int64: (env, v, result) => BigInt.asIntN(64, exact()), create_bigint_uint64: () => BigInt.asUintN(64, exact()), get_value_bigint_int64: same('int64', BigInt.asIntN), get_value_bigint_uint64: same('uint64', BigInt.asUintN),
-    create_bigint_words: (env, sign, n, p) => { must(n <= 2 ** 31 - 1); if (n > 2 ** 24) raise(RangeError, undefined, 'Maximum BigInt size exceeded'); const b = new BigUint64Array(n); if (n) c('memcpy', b, p, 8 * n); const v = b.reduceRight((a, w) => a << 64n | w, 0n); return sign ? -v : v; },
+    create_bigint_words: (env, sign, n, p) => { must(n >= 0 && n < 2 ** 31); if (n > 2 ** 24) raise(RangeError, undefined, 'Maximum BigInt size exceeded'); const b = new BigUint64Array(n); if (n) c('memcpy', b, p, 8 * n); const v = b.reduceRight((a, w) => a << 64n | w, 0n); return sign ? -v : v; },
     get_value_bigint_words: (env, v, sign, count, to) => { bigint(v); must(count); const all = []; for (let x = v < 0n ? -v : v; x; x >>= 64n) all.push(BigInt.asUintN(64, x)); if (to) { const n = Math.min(words(count, 1)[0], all.length); if (n) c('memcpy', to, BigUint64Array.from(all), 8 * n); put(sign, 'int32', +(v < 0n)); } put(count, 'int64', all.length); },
-    set_instance_data: (env, data, cb, hint) => { env.data = data; env.ends.delete(env.end); if (cb) env.ends.add(env.end = () => native(env, cb, data, hint)); }, get_instance_data: (env) => env.data ?? 0,
+    set_instance_data: (env, data, cb, hint) => { env.data = data; env.ends.delete(env.end); if (cb) env.ends.add(env.end = () => native(env, cb, data, hint)); }, get_instance_data: (env, to) => { must(to); put(to, 'int64', env.data ?? 0); },
     type_tag_object: (env, o, p) => { object(o); must(!tags.has(o)); tags.set(o, bytes(p, 16).toString('hex')); }, check_object_type_tag: (env, o, p) => tags.get(object(o)) === bytes(p, 16).toString('hex'), object_freeze: (env, o) => { Object.freeze(object(o)); }, object_seal: (env, o) => { Object.seal(object(o)); },
     async_init: () => 1, async_destroy: nop, open_callback_scope: () => 1, close_callback_scope: nop, get_uv_event_loop: () => bad(9), fatal_exception: (env, e) => { N.fatal(e, false); }, get_module_file_name: (env) => env.file ??= keep(N.enc(N.require('internal/url').pathToFileURL(env.path).href + '\0')),
     add_env_cleanup_hook: (env, f, arg) => { must(f); hooks.push([f, arg]); }, remove_env_cleanup_hook: (env, f, arg) => { const i = hooks.findIndex((h) => h[0] === f && h[1] === arg); if (i >= 0) hooks.splice(i, 1); }, add_async_cleanup_hook: (env, f, arg, result) => { must(f); const h = [f, arg], n = id(h); h.async = n; hooks.push(h); put(result, 'int64', n); },
@@ -144,16 +146,16 @@ const build = (N) => {
   // The frame: word 0 is the function's number, then its integer arguments, the first floating one at 12; the status goes to word 0.
   const A = new Uint32Array(32), exact = () => BigInt(A[5]) << 32n | BigInt(A[4]), int = (i) => whole(A[2 * i], A[2 * i + 1]), float = new Float64Array(A.buffer);
   const RUNS = /^(call_f|make_|new_|run_|(get|set|has|delete)_(own_|named_)?(property|element)|get_all|has_own|define_|coerce|instanceof|wrap|resolve_|reject_|create_(typed|datav|bigint_w|date|promise|buffer_from))/;
-  const LOOSE = /wrap$|finalizer|call_function|make_callback|_string_|delete_|reference_/, OUT = { 'napi_value*': [(v) => hand(v), 'int64'], 'bool*': [(v) => v, 'bool'], 'double*': [(v) => v, 'double'], 'int32_t*': [(v) => v, 'int32'], 'uint32_t*': [(v) => v, 'int32'], 'napi_valuetype*': [(v) => v, 'int32'] };
+  const LOOSE = /wrap$|finalizer|call_function|make_callback|value_string|delete_|reference_/, OUT = { 'napi_value*': [(v) => hand(v), 'int64'], 'bool*': [(v) => v, 'bool'], 'double*': [(v) => v, 'double'], 'int32_t*': [(v) => v, 'int32'], 'uint32_t*': [(v) => v, 'int32'], 'napi_valuetype*': [(v) => v, 'int32'] };
   /** One function as the engine enters it: reads the arguments by their types, runs, writes the result. */
   const entry = ([name, params]) => {
-    const short = name.replace(/^(node_api|napi)_/, ''), f = F[short], runs = RUNS.test(short), values = [], at = params.findIndex(([, n]) => /^(result|promise|is_\w+|adjusted_value|remove_handle)$/.test(n)), out = OUT[params[at]?.[0]] ?? [(v) => v, 'int64'];
+    const short = name.replace(/^(node_api|napi)_/, ''), f = F[short], runs = RUNS.test(short), values = [], at = params.findIndex(([, n]) => /^(result|promise|is_\w+|adjusted_value|remove_handle|version|loop)$/.test(n)), out = OUT[params[at]?.[0]] ?? [(v) => v, 'int64'];
     let ints = 1; const read = params.slice(1).map(([type, n]) => { if (type === 'double') return () => float[12]; const i = ++ints; return type === 'napi_value' ? /^(code|description|async_\w+|func|resource_object)$/.test(n) && short !== 'call_function' ? () => V[int(i)] : () => { const h = int(i); must(h > 0 && h < V.length); return V[h]; } : /^(size_t|int64_t)$|\*$|^(napi|node_api)_(ref|deferred|\w*scope|async\w*|callback\w*|\w*finalize|\w*hook\w*|threadsafe\w*)$/.test(type) ? () => int(i) : () => A[2 * i] | 0; });
     return () => {
       const env = envs[int(1)]; if (!env) return 1; if (runs && env.pending) return env.last = 10;
       try {
         const args = read.map((r) => r()), to = at < 0 ? 0 : args[at - 1]; if (at >= 0) must(to || LOOSE.test(short));
-        const r = f(env, ...args); if (r === Status) return 0; if (to && (r !== undefined || out[1] === 'int64' && params[at][0] === 'napi_value*' && !/^(get_reference_value|escape_handle)$/.test(short))) put(to, typeof r === 'bigint' && params[at][0] !== 'napi_value*' ? 'big' : out[1], out[0](r));
+        const r = f(env, ...args); if (r === Status) return 0; if (to && (r !== undefined || out[1] === 'int64' && params[at][0] === 'napi_value*' && !/^(get_reference_value|escape_handle|get_new_target)$/.test(short))) put(to, typeof r === 'bigint' && params[at][0] !== 'napi_value*' ? 'big' : out[1], out[0](r));
         return env.last = env.pending && runs ? 10 : 0;
       } catch (e) { if (e instanceof Status) return env.last = e.n; env.pending = [e]; return env.last = 10; }
     };
@@ -167,13 +169,14 @@ const build = (N) => {
   };
   const refused = () => Object.assign(new Error(text(c('dlerror'))), { code: 'ERR_DLOPEN_FAILED' }), inits = new Map();
   N.unload = () => { while (hooks.length) { const [f, arg] = hooks.at(-1), h = hooks.pop(); if (h.async) c('quench_call', f, h.async, arg); else c('quench_call', f, arg); } for (const env of envs) for (const f of [...env?.ends ?? []].reverse()) f(); };
+  N.flush = () => c('fflush', 0);
   return {
     dlopen(module, path, flags = C.RTLD_LAZY) {
       if (arguments.length < 2) throw Object.assign(new Error('process.dlopen needs at least 2 arguments.'), { code: 'ERR_MISSING_ARGS' });
       load(); registered = 0; const file = N.enc(path + '\0'), so = c('dlopen', addr(file), flags | 0), sym = (n) => c('dlsym', so, n); if (!so) throw refused();
-      const init = sym('napi_register_module_v1') || (registered ? words(registered + 16, 1)[0] : inits.get(so)); if (!init) throw Object.assign(new Error(`Module did not self-register: '${file && path}'.`), { code: 'ERR_DLOPEN_FAILED' }); inits.set(so, init);
+      const init = sym('napi_register_module_v1') || (registered ? words(registered + 16, 1)[0] : inits.get(so)); if (!init) throw Object.assign(new Error(registered ? 'Module has no declared entry point.' : `Module did not self-register: '${file && path}'.`), { code: 'ERR_DLOPEN_FAILED' }); inits.set(so, init);
       const ask = sym('node_api_module_get_api_version_v1'), env = { id: envs.length, path, ends: new Set(), last: 0, version: ask ? c('quench_call', ask) : 8 }; envs.push(env);
-      const was = V.length, given = module.exports; let r; try { r = native(env, init, hand(given)); } finally { V.length = was; } if (r !== undefined && r !== given) module.exports = r;
+      const given = module.exports, r = native(env, init, [given]); if (r !== undefined && r !== given) module.exports = r;
     },
   };
 };
