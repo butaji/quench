@@ -2,18 +2,9 @@
 # shared library (print(1) in Lua: 5.0 to 3.5 MB of memory). macOS links dynamically.
 # The host target is the default, so both build natively without `--target`.
 
-# Static musl executable with lld (`/usr/bin/ld.lld`), which links the musl binaries about half again
-# faster than the default linker.
+# The runtime of `quench aot` programs. glibc's start code asks the CPU for its caches with dozens of CPUID instructions, and each one leaves a virtual machine: half a millisecond at every start. musl asks nothing.
 [target.x86_64-unknown-linux-musl]
-rustflags = [
-    "-D", "warnings",
-    "-C", "llvm-args=-align-all-functions=6",
-    "-Z", "merge-functions=disabled",
-    "-Z", "threads=4",
-    "-C", "relocation-model=static",
-    "-C", "target-feature=+crt-static",
-    "-C", "link-arg=-fuse-ld=lld",
-]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "relocation-model=static"]
 
 [target.aarch64-apple-darwin]
 rustflags = [
