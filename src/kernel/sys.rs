@@ -103,9 +103,8 @@ pub fn run(m: &Mem, a: &[W]) -> Result<W, Fault> {
         hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     });
     ran.sort_by_key(|(i, _)| *i);
-    let n = ran.len();
     RAN.with(|r| *r.borrow_mut() = ran.into_iter().map(|(_, r)| r).collect());
-    m.mk_int(n as i64)
+    m.mk_int(jobs.len() as i64)
 }
 
 pub fn result(m: &Mem, a: &[W]) -> Result<W, Fault> {
@@ -132,26 +131,19 @@ pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
         "native" => data().and_then(|(t, _s)| { let argv: Vec<String> = t.into_iter().map(text).collect(); super::native::run_file(&argv.first().cloned().unwrap_or_default(), argv, |w| Ok(write(w))) }),
         t => Err(format!("%sys-eval: no tier {t}")),
     };
-    keep(slot, r.as_ref().map_or_else(|e| quoted(e), String::clone));
-    Ok(yes(r.is_ok()))
+    Ok(done(slot, r))
 }
 
 fn quoted(e: &str) -> String { super::write_text(e.as_bytes()) }
+
+/// Keeps a result or the text of its error, and says which.
+fn done(slot: usize, r: Result<String, String>) -> W { let ok = r.is_ok(); keep(slot, r.unwrap_or_else(|e| quoted(&e))); yes(ok) }
 
 fn keep(slot: usize, v: String) {
     KEPT.with(|k| { let mut k = k.borrow_mut(); if k.len() <= slot { k.resize(slot + 1, String::new()) } k[slot] = v })
 }
 
 pub fn value(m: &Mem, a: &[W]) -> Result<W, Fault> { Ok(heap_read(m, kept(slot(m, a[0], "%sys-value")?).as_bytes(), true)?.first().copied().unwrap_or(W::NIL)) }
-
-/// Keeps in a slot the next text that a program asks this compiler with, if there is one.
-pub fn asked(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) }; // the compiler ends with the program it works for
-    let (mut from, mut n, mut b) = (std::io::stdin().lock(), [0; 8], Vec::new());
-    let whole = from.read_exact(&mut n).is_ok() && { b.resize(usize::from_le_bytes(n), 0); from.read_exact(&mut b).is_ok() };
-    keep(slot(m, a[0], "%sys-asked")?, String::from_utf8(b).unwrap_or_default());
-    Ok(yes(whole))
-}
 
 pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
     use std::io::Write;
@@ -165,8 +157,7 @@ pub fn load(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let (slot, s) = (slot(m, a[2], "%sys-load")?, Mem::new());
     let read = items(a[0]).into_iter().map(text).map(|p| std::fs::read(&p).map_err(|e| e.to_string()).and_then(|t| super::read(&s, &t)).map_err(|e| format!("{p}: {e}"))).collect::<Result<Vec<_>, String>>();
     let r = read.map(|fs| { let mut forms = fs.concat(); forms.extend(items(a[1])); if a[1] == W::FALSE && forms.len() == 1 { write(forms[0]) } else { format!("({})", forms.into_iter().map(write).collect::<Vec<_>>().join(" ")) } });
-    keep(slot, r.as_ref().map_or_else(|e| quoted(e), String::clone));
-    Ok(yes(r.is_ok()))
+    Ok(done(slot, r))
 }
 
 pub fn lock(_: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::File::create(arg(a, 0)).and_then(|f| { f.lock()?; std::mem::forget(f); Ok(()) }).is_ok())) }

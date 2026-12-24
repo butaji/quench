@@ -1,4 +1,3 @@
-
 use std::io::Write;
 
 use super::mem::{self, layout, Fault, K_BLOCK, K_CLO, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
@@ -48,6 +47,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%eq?", |m, a| Ok(W::bool(same(m, a[0], a[1])))),
     ("%seg-run", |_, a| Ok(super::native::seg_run(a[0]))),
     ("%seg-bind", |_, a| Ok(super::native::seg_bind(a[0], a[1]))),
+    ("%pause", |_, _| Ok(W::ZERO)),
     ("%seg-ask", |_, _| Ok(super::native::seg_ask())),
     ("%seg-exit", |_, a| super::native::seg_exit(a[0])),
     ("%seg-suspend", |m, a| super::native::seg_suspend(m, a[0])),
@@ -56,7 +56,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%hash", |m, a| Ok(W::uint(hash(m, a[0])))),
     ("%kind", |m, a| Ok(m.kinds[kind(m, a[0])])),
     ("%symcat", |m, a| m.alloc_cat(sym(m, a[0])?, sym(m, a[1])?).map(|w| ascii_if(w, ascii(m, a[0]) && ascii(m, a[1])))),
-    ("%symbytes", |m, a| bytes_text(m, a[0])),
+    ("%symbytes", |m, a| m.alloc_str(&bytes_text(m, a[0])?)),
     ("%symbyte", |m, a| { let i = usize::try_from(int(m, a[1])?).unwrap_or(usize::MAX); Ok(W::small(sym(m, a[0])?.get(i).map_or(-1, |&b| i64::from(b))).unwrap_or(W::ZERO)) }),
     ("%find", |m, a| { let (s, n) = (sym(m, a[0])?, sym(m, a[1])?); let from = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len());
         Ok(W::small(s[from..].windows(n.len().max(1)).position(|w| w.first() == n.first() && w == n).map_or(-1, |i| (i + from) as i64)).unwrap_or(W::ZERO)) }),
@@ -111,11 +111,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-lock", super::sys::lock),
     ("%sys-link", |_, a| super::native::link(&super::sys::arg(a, 0)).map_err(Fault::Error)),
     ("%sys-emit", |m, a| super::native::emit(m, a[0]).map_err(Fault::Error)),
-    ("%sys-beside", |_, a| Ok(super::sys::yes(super::native::beside(a[0]).is_ok()))),
-    ("%sys-ask", |m, a| Ok(super::sys::yes(super::native::ask(sym(m, a[0])?)))),
-    ("%sys-asked", super::sys::asked),
-    ("%sys-told", |_, _| Ok(W::uint(super::native::told().unwrap_or(1)))),
-    ("%sys-keep", |m, a| { keep(m, a[0], a[1]); Ok(a[0]) }),
+    ("%sys-keep", |m, a| { m.keep_str(mem::str_bytes(a[0]), a[0]); Ok(a[0]) }),
     ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
     ("%sys-call", |m, a| super::sys::call(m, a)),
     ("%clock", |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
@@ -161,24 +157,12 @@ pub fn cell(m: &Mem, p: W, i: W) -> Result<usize, String> {
 
 fn pair(m: &Mem, w: W) -> Result<W, String> { if m.is(w, K_PAIR) { Ok(w) } else { Err(fault_text(const { layout("F-PAIR") }, w)) } }
 
-/// The text of a list of bytes and texts: measured first, then written once, where it stays.
-fn bytes_text(m: &Mem, bytes: W) -> Result<W, Fault> {
-    let (mut w, mut len) = (bytes, 0);
+fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
+    let mut text = Vec::with_capacity(32);
     for x in super::each(&mut w) {
-        len += if m.is(x, K_STR) { mem::str_bytes(x).len() } else { 1 }
+        if m.is(x, K_STR) { text.extend_from_slice(mem::str_bytes(x)) } else { text.push(u8::try_from(int(m, x)?).map_err(|_| "symbol byte out of range")?) }
     }
-    let (made, mut w) = (m.alloc_bytes(len)?, bytes);
-    let mut to = mem::slot_ptr(made, mem::STR_BYTES).cast::<u8>();
-    for x in super::each(&mut w) {
-        if m.is(x, K_STR) {
-            let part = mem::str_bytes(x);
-            unsafe { std::ptr::copy_nonoverlapping(part.as_ptr(), to, part.len()); to = to.add(part.len()) }
-        } else {
-            let byte = u8::try_from(int(m, x)?).map_err(|_| "symbol byte out of range")?;
-            unsafe { *to = byte; to = to.add(1) }
-        }
-    }
-    Ok(made)
+    Ok(text)
 }
 
 fn sym<'a>(m: &Mem, w: W) -> Result<&'a [u8], String> {
@@ -201,8 +185,6 @@ fn kind(m: &Mem, w: W) -> usize {
         }
     }
 }
-
-pub fn keep(m: &Mem, text: W, at: W) { if let (Some(t), Some(at)) = (super::name(text), super::int(at)) { m.keep_str(t.as_bytes(), W::ptr(at as u64)) } }
 
 fn digits(m: &Mem, n: i64) -> Result<W, Fault> {
     let (mut text, mut at, mut left) = ([b'-'; 20], 20, n.unsigned_abs());
