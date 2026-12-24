@@ -39,7 +39,7 @@
   (cond ((if-term? e) (%add (em-sent st v c (caddr e) to open) (em-sent st v c (cadddr e) to 0)))
         ((if (pair? e) (%eq? (%car e) (quote let)) #f) (em-sent st v c (caddr e) to open))
         (else (%add open (if (%eq? (decided st v c e) to) 1 0)))))
-(define (em-jump? a) (if (atom? a) #t (if (%null? (%cdr a)) (sym? (%car a)) #f)))
+(define (em-jump? a) (if (atom? a) #t (if (asks? a) #f (fits? a SHARE-SIZE))))
 (define (em-tests e done)
   (cond ((if-term? e) (em-tests (cadddr e) (em-tests (caddr e) (%cons (cadr e) done)))) ((if (pair? e) (%eq? (%car e) (quote let)) #f) (em-tests (caddr e) done)) (else done)))
 (define (em-head a) (let ((l (lone-let a))) (cond ((if-term? a) (cadr a)) ((pair? l) (em-head (cadr (%car (cadr l))))) ((if (pair? a) (sym? (%car a)) #f) (em-first (rd-args a))) (else (quote ())))))
