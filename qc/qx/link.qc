@@ -136,7 +136,7 @@
 (define (front-jobs lang) (-> (sym) (seq Job))
   (app (if (missing? (facts-part lang (quote ()))) (list (shown-ahead "analysis" lang)) (quote ())) (if (if (units? lang) (missing? (table-part lang)) #f) (list (shown-ahead "table" lang)) (quote ()))))
 (define (shown-ahead step lang) (-> (str sym) Job)
-  (Spawn (cat (list step "-" (%sys-text lang))) (list "env" "QX_INNER=1" (EXE) "show" step (if (%eq? lang (quote qc)) (in-root "qc/kernel/spec.qc") (cat (list "x." (%sys-text lang)))))))
+  (Spawn (cat (list step "-" (%sys-text lang))) (app (list "env" "QX_INNER=1") (app (QX) (list "show" step (if (%eq? lang (quote qc)) (in-root "qc/kernel/spec.qc") (cat (list "x." (%sys-text lang)))))))))
 (define (UNIT-MAKER) (ex-raw (in-roots (list "qc/kernel/lib/list.qc" "qc/kernel/lib/names.qc" "qc/kernel/hot.qc")) (quote (unit-compiler))))
 (define (UNIT-PARTS around known) (-> ((-> (data) data) (seq data)) (seq data))
   (list (UNIT-MAKER) (list (around (ex-raw (in-roots (FILES (quote specializer))) (quote ((fn (places nth) (let ((known (fn (x) (nth (nm-get places x -1))))) (fn (table facts) (consts-quoted (reset (spec-by known table facts)))))))))) (known-places known) (known-nth known))
@@ -155,7 +155,7 @@
 (define GUEST-APART 201326592)
 (define (linked-apart lang name term)
   (planned-image name (OfRuntime term APART) (image-links (main-image (%sys-text lang)))))
-(define (AT-ONCE lang) (COMPILED-AFTER lang 1))
+(define (AT-ONCE lang) (COMPILED-AFTER lang 1 1))
 (define (at-once-image lang) (linked-apart lang (cat (list (%sys-text lang) "-at-once")) (AT-ONCE lang)))
 (define (rows-by-name rows m)
   (if (%null? rows) m

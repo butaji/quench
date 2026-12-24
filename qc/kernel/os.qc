@@ -630,23 +630,39 @@
      (%seg-start (gc-at S-SPARE) (seg-limit s) seg-hooked 0))))
 (seg-hooked (fn (u) (let ((h (seg-hook)) (r (if (%ptr? h) (h (quote ())) 0))) (seg-leave (gc-st S-SEG) r))))
 ;; Printed code comes into the running process as (DATA CODES CODE ...): its table of literals, the entries of it that hold a function's place, and the code, made for the next address for a table and the next one for code.
-;; The table lies past the program's own words, where the collector does not look, so S-PLACED holds the literals for good. Equal texts are one, those a program keeps before all others: names are compared by address first.
+;; The table lies past the program's own words, where the collector does not look, and what it names is set down behind it: so what a unit adds is one piece of code and one of literals, and a copy of the program can make both.
+;; Equal texts are one, those a program keeps before all others: names are compared by address first.
 (OS-PAGE 4096) (HEAD-WORDS 11) (HEAD-TABLE 8) (HEAD-CODE 16) (HEAD-STATICS 24) (HEAD-OPS 32) (HEAD-CODE-AT 40) (HEAD-STATICS-AT 48) (HEAD-KEY 56) (HEAD-HEAP 64) (HEAD-LINES 72) (HEAD-START 80)
 (os-paged (fn (n) (%and (%add n (%sub OS-PAGE 1)) (%sub 0 OS-PAGE))))
-(os.sys-keep (fn (t) (os-named t)))
+;; The text a program keeps that is equal to T, or else what MAKE gives for T, which is kept from now on.
+(os.sys-keep (fn (t) (os-named t (fn (x) x))))
 (os-table (fn () (%peek (gc-at S-TEXTS))))
 (os-texts-kept (fn () (let ((t (os-table))) (if (%null? t) (let ((b (%alloc 1024)) (z (%poke (gc-at S-TEXTS) b))) b) t))))
 (os-rest-in (fn () (%peek (gc-at S-REST))))
 (os-header (fn () (%peek (gc-at S-HEADER))))
-(os-kept-types (quote ((sig os-rest-in (-> () (or nil (block int int int int)))) (sig os-header (-> () sym)) (sig os-table (-> () (or nil (block (rest (or (lits 0) (pair sym (seq sym)))))))))))
+(os-kept-types (quote ((sig os-rest-in (-> () (or nil (block int int int int)))) (sig os-header (-> () sym)) (sig os-text-at (-> (int) sym)) (sig os-table (-> () (or nil (block (rest (or (lits 0) (pair sym (seq sym)))))))))))
 (os-named
- (fn (t)
+ (fn (t make)
    (let ((b (os-texts-kept)) (h (%and (%hash t) 1023)) (all (%load b h)) (row (if (%ptr? all) all (quote ()))) (was (os-named-in row t)))
-     (if (%null? was) (let ((z (%store b h (%cons t row)))) t) was))))
+     (if (%null? was) (let ((x (make t)) (z (%store b h (%cons x row)))) x) was))))
 (os-named-in (fn (row t) (if (%null? row) row (if (%eq? (%car row) t) (%car row) (os-named-in (%cdr row) t)))))
-(os-literals
- (fn (xs at)
-   (if (%null? xs) at (let ((x (%car xs)) (w (if (%eq? (%kind x) (quote sym)) (if (%ptr? x) (os-named x) x) x)) (z (%poke at w))) (os-literals (%cdr xs) (%add at 8))))))
+(os-literals (fn (xs at) (if (%null? xs) at (let ((z (%poke at (os-literal (%car xs))))) (os-literals (%cdr xs) (%add at 8))))))
+(os-literal
+ (fn (x)
+   (if (if (%ptr? x) (if (%lt (%addr x) (%state)) 1 (%le (%add (%state) STATIC-RESERVE) (%addr x))) 0)
+       (let ((kind (%and (%word (%addr x)) 255)))
+         (if (%eq kind K-STR) (os-named x os-text-down)
+             (if (%eq kind K-PAIR) (let ((at (os-set-down x)) (a (%poke (%add at 8) (os-literal (%car x)))) (d (%poke (%add at 16) (os-literal (%cdr x))))) (%block-at K-PAIR at))
+                 (if (%eq kind K-INT64) (let ((at (os-set-down x)) (n (%poke (%add at 8) (%peek (%add (%addr x) 8))))) (%block-at K-INT64 at)) (os-die (quote "a literal is no data"))))))
+       x)))
+(os-text-down (fn (x) (let ((at (os-set-down x)) (c (os-words (%add (%addr x) 8) (%add at 8) (%add (%addr x) (%shl (%add 1 (os-block-size x)) 3))))) (os-text-at at))))
+(os-text-at (fn (at) (let ((p (%poke (gc-at S-RESULT) (%block-at K-STR at))) (x (%peek (gc-at S-RESULT)))) (if (%eq? (%kind x) (quote sym)) x (os-die (quote "a literal is no text"))))))
+(os-block-size (fn (x) (%and (%shr (%word (%addr x)) HDR-SIZE-SHIFT) HDR-SIZE-MASK)))
+;; The place for a copy of X past the literals there are, with its head.
+(os-set-down
+ (fn (x)
+   (let ((at (gc-st S-STATICS)) (n (os-block-size x)) (end (%add at (%shl (%add n 1) 3))) (full (if (%lt (%add (%state) STATIC-RESERVE) end) (os-die (quote "the literals overflow the static region")) 0)) (a (gc-set S-STATICS end)))
+     (let ((h (%poke at (%block-at 0 (%or (%shl n HDR-SIZE-SHIFT) (%and (%word (%addr x)) 255)))))) at))))
 (os-entries-in
  (fn (xs table code)
    (if (%null? xs) 0
@@ -659,11 +675,11 @@
 (os-runs (fn (at n) (os-guard at (os-paged n) 5)))
 (os.sys-emit
  (fn (low)
-   (let ((data (%car low)) (more (%cdr low)) (text (%car (%cdr more))) (n (%byte-len text)) (code (gc-st S-CODE-NEXT)) (table (gc-st S-STATICS)) (size (os-count data 0)) (names (os-texts-kept))
-         (h (%poke table (%block-at 0 (%or (%shl size HDR-SIZE-SHIFT) K-BLOCK)))) (end (os-literals data (%add table 8))) (a (gc-set S-STATICS end)) (b (%poke (gc-at S-PLACED) (%cons data (%peek (gc-at S-PLACED)))))
-         (full (if (%lt STATIC-RESERVE (%sub end (%state))) (os-die (quote "the literals overflow the static region")) 0)) (c (os-entries-in (%car more) table code))
-         (at (os-map code (os-paged n) 3)) (ok (if (%eq at code) 0 (os-die (quote "cannot map the code")))) (d (os-words (os-text text) code (%add (os-text text) n))) (t (os-served code)) (e (os-words-in (%car (%cdr (%cdr (%cdr (%cdr more))))) code)) (g (os-runs code n)) (i (gc-set S-CODE-NEXT (os-paged (%add code n)))))
-     (%enter (%add code (%get32 text 0))))))
+   (let ((data (%car low)) (more (%cdr low)) (text (%car (%cdr more))) (n (%byte-len text)) (code (gc-st S-CODE)) (table (gc-st S-STATICS)) (size (os-count data 0)) (names (os-texts-kept))
+         (h (%poke table (%block-at 0 (%or (%shl size HDR-SIZE-SHIFT) K-BLOCK)))) (a (gc-set S-STATICS (%add table (%shl (%add size 1) 3)))) (l (os-literals data (%add table 8))) (c (os-entries-in (%car more) table code))
+         (at (os-map code (os-paged n) 3)) (ok (if (%eq at code) 0 (os-die (quote "cannot map the code")))) (d (os-words (os-text text) code (%add (os-text text) n))) (t (os-served code)) (e (os-words-in (%car (%cdr (%cdr (%cdr (%cdr more))))) code)) (g (os-runs code n)) (i (gc-set S-CODE (os-paged (%add code n)))))
+     (%add code (%get32 text 0)))))
+(os.sys-enter (fn (at) (%enter at)))
 ;; Where the image stands that a linked program is in: a file from its start, or a pack from one of its images on.
 (os-size-at (fn (fd at) (let ((h (os-part-of fd at (%shl HEAD-WORDS 3)))) (%add OS-PAGE (%add (os-paged (%get64 h HEAD-CODE)) (%add (os-paged (%get64 h HEAD-STATICS)) (%add (os-paged (%get64 h HEAD-HEAP)) (os-paged (%get64 h HEAD-LINES)))))))))
 (os-next-in (fn (rest p) (let ((at (%load rest 1)) (next (if (%eq (%byte-len p) 0) at (%add at (os-size-at (%load rest 0) at))))) (if (%lt next (%load rest 3)) next -1))))
@@ -675,7 +691,7 @@
          (let ((head (os-part-of fd at (%shl HEAD-WORDS 3))) (mine (os-header)) (code (%get64 head HEAD-CODE-AT)) (codes (%get64 head HEAD-CODE)) (st (%get64 head HEAD-STATICS-AT)) (sts (%get64 head HEAD-STATICS))
                (same (if (%eq (%get64 head 0) (%get64 mine 0)) (%eq (%get64 head HEAD-OPS) (%get64 mine HEAD-OPS)) 0)) (y (if same 0 (os-die (quote "the image was built for another quench"))))
                (fits (%eq (%add (%get64 mine HEAD-KEY) step) (%get64 head HEAD-KEY))) (x (if fits 0 (os-die (quote "the program was linked to another runtime"))))
-               (a (os-map-file code codes 3 1048578 fd (%add at OS-PAGE))) (t (os-served code)) (c (os-runs code codes)) (b (os-map-file st sts 3 18 fd (%add at (%add OS-PAGE (os-paged codes))))) (e (gc-set S-CODE-NEXT (os-paged (%add code codes)))) (f (gc-set S-STATICS (os-paged (%add st sts)))) (g (if own 0 (os-close fd))))
+               (a (os-map-file code codes 3 1048578 fd (%add at OS-PAGE))) (t (os-served code)) (c (os-runs code codes)) (b (os-map-file st sts 3 18 fd (%add at (%add OS-PAGE (os-paged codes))))) (e (gc-set S-CODE (os-paged (%add code codes)))) (f (gc-set S-STATICS (os-paged (%add st sts)))) (g (if own 0 (os-close fd))))
            (%enter (%add code (%and (%word code) OS-LOW))))))))
 ;; Another program: call -2 starts (FILE WORDS), each word with a 0 at its end, and gives its number, or -errno when no such file is on the path.
 (SYS-FORK 57) (SYS-EXEC 59) (SYS-ACCESS 269)

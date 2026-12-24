@@ -53,7 +53,7 @@
 (define (counted-run run)
   (let* ((cg (cat (list "/tmp/qx." (STAMP) ".0.cg"))) (cgs (list cg)) (k (callgrind-runs cgs (list run) (quote ())))
          (st (status-of (first-ran k))) (e (err-of (first-ran k))) (_ (unplace cgs)) (text (if (ran? st) (read-text cg) "")) (j (%find text "summary: " 0)))
-    (begin (remove-file cg) (if (< j 0) (fail (%sys-text (last-line e))) (itos (dec text (+ j 9) 0))))))
+    (begin (remove-file cg) (if (< j 0) (fail (%sys-text (last-line e))) (let ((n (dec text (+ j 9) 0))) (if (< n 1) (fail "nothing was counted: did the run enter the program?") (itos n)))))))
 (define (p1-prof n ws)
   (let* ((f (text-in ws 0)) (run (p1-run ws)) (all (%symcat (text-in run (- (len-from run 0) 1)) ".all")))
     (begin (%sys-write (cat (list all ".map")) (cat (map (fn (i) (read-text (cat (list i ".map")))) run)))
@@ -90,7 +90,6 @@
         (begin (err (list "== " cmd)) (say-report n (list (%car img) (%car img)) (list cg) #f (quote ()) (quote ()))))))
 (define (run-images cmd) (keep (fn (w) (ends? ".img" w)) (words-of cmd)))
 (define (callgrind-runs cgs runs extra) (callgrind-from 20 from-entry cgs runs extra))
-;; Counting starts where the program is entered, so that mapping its image is not counted as its work.
 (define (from-entry run) (let ((imgs (keep (fn (w) (ends? ".img" w)) run))) (if (%null? imgs) (quote ()) (list (%symcat "--toggle-collect=0x" (padded-hex (entry-of (read-text (text-in imgs 0)))))))))
 (define (from-start run) (-> ((seq sym)) (seq sym)) (quote ()))
 (define (entry-of s) (-> (sym) int) (+ (code-base s) (%and (le-word s (page-end 88)) 4294967295)))

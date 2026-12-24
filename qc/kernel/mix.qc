@@ -53,7 +53,7 @@
       (let* ((sset (name-set snames))
              (inputs (map (fn (f)
                             (let ((id (%cdr f)) (name (%car f)))
-                              (let ((is-static (if (%eq? (%kind (hm-get sset name)) (quote list)) 1 0)))
+                              (let ((is-static (if (%eq? (%kind (tab-get sset name)) (quote list)) 1 0)))
                                 (begin (av-at! fx A1 id (if is-static DAT DYN))
                                        (list id name is-static))))) (%load fx FREES))))
         (begin
@@ -63,7 +63,7 @@
           (tops-of fx root)
           (let ((a (ann fx root)))
             (begin (each (fn (l) (ann-copy fx l)) (%load (%load fx IDS) COPIED))
-                   (let ((lams (needed-lams a (%load fx LT))) (external (%load (%load fx NUMS) EXTERN)))
+                   (let* ((external (%load (%load fx NUMS) EXTERN)) (needed (needed-lams a (%load fx LT))) (lams (if (%eq external 0) needed (known-named fx needed))))
                      (list a (lam-trie lams 0) (app inputs (own-inputs fx)) external pins
                            (if (%eq external 0) (quote ()) (known-names lams)) (quote ())))))))))
 (define (unit-name fx u) (if (%eq u 0) (quote root) (let ((n (%load (%load fx NAMEOF) u))) (if (%eq? (%kind n) (quote sym)) n u))))

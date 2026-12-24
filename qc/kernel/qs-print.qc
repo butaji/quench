@@ -249,7 +249,7 @@
 (define (patch! cx x) (-> (PCx sym) int)
   (if (%null? (hole-list cx x)) 0
       (let ((v (sym-val cx x)))
-        (begin (map (fn (at) (begin (emit! cx (list (quote store) (TRUSTED) v (%car at) (%cdr at))) (barrier! cx (%car at) (%car at) (%cdr at) v))) (hole-list cx x))
+        (begin (map (fn (at) (begin (emit! cx (list (quote store) (TRUSTED) v (%car at) (%cdr at))) (barrier! cx (%car at) (%car at) (%cdr at) v #f))) (hole-list cx x))
                (holes! cx x (quote ()))))))
 (define (hole! cx x at) (holes! cx x (%cons at (hole-list cx x))))
 (define (unset? cx x) (let ((b (env-get cx x))) (if b (match (%cdr b) ((EnvUnset _) 1) (else 0)) 0)))
@@ -396,7 +396,7 @@
              (names! cx LOOP-PARAMS ps) (names! cx LOOP-STAYS (stays cx rb name ps ps))
              (flags! cx (map (fn (p) (cond ((mem? p (names-at cx LOOP-RAWN)) RAW-INT) ((mem? p floats) RAW-FLOAT) (else 0))) ps))
              (code! cx CUR-HEAD (list (quote block) (quote entry) params))
-             (num! cx GIVES-RAW (%and mask 1)) (words-have! cx given (param-facts cx ps)) (name! cx CUR-SELF self)
+             (num! cx GIVES-RAW (%and mask 1)) (num! cx GIVES-LEVEL (gives-level (%load cx FACTS) name)) (words-have! cx given (param-facts cx ps)) (name! cx CUR-SELF self)
              (num! cx LOOPS (if (loops? cx rb name (len ps)) 1 0))
              (given-kinds! cx params (%cons (quote ()) ps) (%cons 0 (if (%eq mask 0) (map (fn (_) 0) ps) fl)))
              (let ((raws (entry-args cx (if (%eq mask 0) given (loop-words cx given fl)) (%load cx LOOP-FLAGS))))

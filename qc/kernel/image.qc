@@ -79,7 +79,7 @@
                    (%cons (S-MARKS) (tagged-int marks)) (%cons (S-LOG) (%add marks 8)) (%cons (S-EPOCH) (tagged-int 1)) (%cons (S-SCAN) (tagged-int first))
                    (%cons (S-BUDGET) (tagged-int (MIN-BUDGET))) (%cons (S-SPENT) (tagged-int (BLOCK-BYTES))) (%cons (S-NIL-WORD) (const-word (C-NIL)))
                    (%cons (S-FLOAT-END) (%shl (%sub (TAG-MIN) (FLOAT-TAG)) (TAG-SHIFT))) (%cons (S-SIXTH) 0)))
-           (each (fn (i) (state-word! s i (const-word (C-NIL)))) (list (S-REFILL) (S-OVERFLOW) (S-FAR) (S-ARGV) (S-TEXTS) (S-PLACED) (S-REST) (S-HEADER) (S-RAN)))
+           (each (fn (i) (state-word! s i (const-word (C-NIL)))) (list (S-REFILL) (S-OVERFLOW) (S-FAR) (S-ARGV) (S-TEXTS) (S-REST) (S-HEADER) (S-RAN)))
            (each (fn (k) (still-text! s k)) (KIND-NAMES)))))
 (define (counted i n) (-> (int int) (seq int)) (if (%lt i n) (%cons i (counted (%add i 1) n)) (quote ())))
 (define (image-for world) (-> (data) ImageFor)

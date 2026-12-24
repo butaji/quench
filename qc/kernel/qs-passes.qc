@@ -208,6 +208,7 @@
 (define (vl cx xs) (-> (PCx (seq data)) (or sym int)) (let ((v (fresh cx (quote v)))) (begin (emit! cx (%cons (quote =) (%cons v xs))) v)))
 (define (close! cx) (code! cx BLOCKS (%cons (app (code-at cx CUR-HEAD) (rev (code-at cx CUR))) (code-at cx BLOCKS))))
 (define INLINE-COST 9)
+(define ONCE-COST 9)
 (define FEW-COST 16)
 (define OPEN-DEPTH 3)
 (data Small (Small (f Expr) (size int)) (NoSmall (n nil)))
@@ -263,7 +264,7 @@
 (define (tiny-of cx x) (-> (PCx sym) Small) (let ((e (tab-get (%load cx TINY) x))) (if e (%cdr e) (NoSmall (quote ())))))
 (define (inline-call cx e s d) (-> (PCx Expr Small int) Expr)
   (match e
-    ((Apply g args) (match s ((Small f size) (if (if (%lt size INLINE-COST) #t (if (asks-only? cx f OPEN-DEPTH) (not (calls-back? cx g f)) #f)) (inline-small cx e f args d) e)) (else e)))
+    ((Apply g args) (match s ((Small f size) (if (if (%lt size INLINE-COST) #t (if (if (%lt size ONCE-COST) #t (asks-only? cx f OPEN-DEPTH)) (not (calls-back? cx g f)) #f)) (inline-small cx e f args d) e)) (else e)))
     (else e)))
 (define (calls-back? cx g f) (-> (PCx Expr Expr) truth)
   (match g ((Name x) (reach-back? cx x (free-names (fn (y) y) f (quote ()) (quote ())))) (else #f)))

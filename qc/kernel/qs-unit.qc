@@ -63,10 +63,12 @@
   (begin (facts! cx (ints-of (printer-form t) (known-spans t open) open))
          (print-fn cx (name-at cx INIT-NAME) (Fun (quote ()) t) (quote ()))
          (drain! cx)))
-;; A term alone is a program; (world typed TERM) is a typed one, open to others; (world IMPORTS TERM) is a unit, and one that imports nothing is still a unit.
-(define (lower term st tab code ranks)
+;; A term alone is a program; (world typed TERM) is a typed one, open to others; (world () TERM) is a unit alone; (world IMPORTS TERM) is a program linked to a runtime; (world (proven IMPORT ...) TERM) is a unit whose tests were proven needless.
+(define (lower term st tab code ranks) (-> (data int int int data) data)
   (if (head? term (quote world))
-      (if (sym? (kid term 1)) (lower-in (quote ()) 1 1 (kid term 2) st tab code ranks) (lower-in (all-kids (kid term 1)) 0 2 (kid term 2) st tab code ranks))
+      (let ((w (kid term 1)) (body (kid term 2)))
+        (cond ((sym? w) (lower-in (quote ()) 1 1 body st tab code ranks)) ((head? w (quote proven)) (lower-in (all-kids (kids-from w 1)) 0 2 body st tab code ranks))
+              ((%null? w) (lower-in (quote ()) 0 0 body st tab code ranks)) (else (lower-in (all-kids w) 0 1 body st tab code ranks))))
       (lower-in (quote ()) 0 0 term st tab code ranks)))
 (define (change cx r) (-> (PCx PEdit) int) (fills cx)
   (match r
@@ -99,7 +101,7 @@
 (define (lower-in imports open typed term st tab code ranks)
   (let* ((n (%add 64 (%shr (atom-count imports (atom-count term 0)) 2)))
          (cx (printer-context st tab (quote kq.main) open typed code n)))
-    (ended (reset (Done (lower-work cx imports term (map nm ranks) n))))))
+    (ended (reset (Done (lower-work cx imports term (map nm (all-kids ranks)) n))))))
 ;; An operation's row says which of its operands are numbers: its body reads them as such once, and what the body calls knows it.
 (define (typed-bodies t) (-> (Expr) Expr)
   (match t

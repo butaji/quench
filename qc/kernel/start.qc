@@ -69,7 +69,7 @@
                     (state-set! (%add base PART-GAP) 2 (quote ())) (state-set! base S-FRAMES 0)
                     (no-segments base S-SEG)
                     (state-set! base S-HEAP-HI (%add lo space))
-                    (state-set! base S-CODE-NEXT (paged (%add code codes)))
+                    (state-set! base S-CODE (paged (%add code codes)))
                     (state-set! base S-HEADER head)
                     (state-set! base S-ARGV args)
                     (state-set! base S-REST (if (%lt 0 rest) (rest-block fd f5 (if (%eq alone 1) 1 2) (%add at len)) (quote ())))
