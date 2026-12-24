@@ -5,9 +5,9 @@
 (define (keep-dir img) (-> (sym) sym)
   (if (%lt 0 (%byte-len img)) (%symcat (%slice img 0 (%add 1 (last-slash img 0 -1))) "../qx-keep/lower/") ""))
 (define (printer-id img) (-> (sym) sym) (let ((t (%sys-read img))) (if (sym? t) (dec (%hash t)) img)))
-; A program's own units keep no bodies: only a build names a function's code by its hash.
+; A program's own units keep no bodies, also when one is built again to be read: only a build names a function's code by its hash.
 (define (print-job! cx name t caps) (-> (PCx sym Expr (seq sym)) int)
-  (if (%eq (%byte-len (name-at cx KEEP)) 0) (print-fn cx name t caps) (kept-job! cx name t caps)))
+  (if (if (%eq (num-at cx TYPED) 2) #t (%eq (%byte-len (name-at cx KEEP)) 0)) (print-fn cx name t caps) (kept-job! cx name t caps)))
 (define (kept-job! cx name t caps) (-> (PCx sym Expr (seq sym)) int)
   (let* ((bs (app caps (rev (binders-of t (quote ()))))) (ix (index-table bs)) (path (%symcat (name-at cx KEEP) (job-key cx name t caps bs ix))) (body (%symcat path ".fn"))
          (was (if (%lt (changed-at body) 0) (quote ()) (%sys-read path))))

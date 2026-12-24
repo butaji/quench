@@ -127,7 +127,7 @@
            (each (fn (b) (block! c b (quote ()))) (if (pair? bs) (%cdr bs) (quote ())))
            (%cons (%cons (%cons name (rev (ct-back-at c CT-NAMES))) (if (if (own-code? cx n) (all? narrow? (ct-back-at c CT-SIGS)) #f) (machine-parts c nb (ct-out c)) (rev (ct-out c)))) (rev (ct-back-at c CT-LETS))))))
 ; A program that joins a running one is compiled while that one waits: its machine code is made here, where Cranelift would take twice as long.
-(define (own-code? cx n) (-> (PCx int) truth) (if (if (%eq (num-at cx TYPED) 2) (%eq? (name-at cx KEEP) "") #f) (if (%eq MACHINE X64) (%lt n 20000) #f) #f))
+(define (own-code? cx n) (-> (PCx int) truth) (if (%eq (num-at cx TYPED) 2) (if (%eq MACHINE X64) (%lt n 20000) #f) #f))
 ; Arguments travel in registers only: a signature with more of them than there are registers is left to Cranelift.
 (define (narrow? s) (-> (data) truth) (%le (len (all-kids (kid s 1))) (%add SENT 1)))
 (define (machine-parts c nb ws) (-> (Ct int (seq int)) (seq data))
