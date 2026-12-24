@@ -378,9 +378,9 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     Ok(Done(w, m, code))
 }
 
-/// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
+/// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or the image that follows the running one, if there is one: * is a program, and no path is the runtime's compiler.
 pub fn link(path: &str) -> Result<W, String> {
-    let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
+    let Some(span) = (if ["", "*"].contains(&path) { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
     let code = std::mem::ManuallyDrop::new(map_in(&span, &head(&span)?, None, if path.is_empty() { 2 } else { 1 })?);
     Ok(enter(code.entry(0)))
 }

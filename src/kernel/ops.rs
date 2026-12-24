@@ -99,8 +99,8 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%cons", |m, a| { let p = m.alloc(K_PAIR, 2)?; mem::set(p, mem::PAIR_CAR, a[0]); mem::set(p, mem::PAIR_CDR, a[1]); Ok(p) }),
     ("%null?", |_, a| Ok(W::bool(a[0] == W::NIL))),
     ("%exit", |m, a| { let _ = std::io::stdout().flush(); std::process::exit(int(m, a[0])? as i32) }),
-    ("%sys-own", |m, a| { use super::image::{Span, entry}; let Some((d, _)) = entry(Span::whole("/proc/self/exe")?, |w| w == b"data")? else { return Ok(W::NIL) };
-        let name = super::sys::arg(a, 0); entry(d, |w| w == name.as_bytes())?.map_or(Ok(W::NIL), |(f, _)| m.alloc_text(f.read(0, f.len as usize).map_err(|e| e.to_string())?)) }),
+    ("%sys-own", |m, a| { use super::image::{Span, entry}; let name = super::sys::arg(a, 0); let named = |of| entry(of, |w| w == name.as_bytes()); let whole = || Span::whole("/proc/self/exe");
+        let own = match named(whole()?)? { None => entry(whole()?, |w| w == b"data")?.map_or(Ok(None), |(d, _)| named(d))?, own => own }; own.map_or(Ok(W::NIL), |(f, _)| m.alloc_text(f.read(0, f.len as usize).map_err(|e| e.to_string())?)) }),
     ("%sys-read", |m, a| std::fs::read(super::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_text(b))),
     ("%sys-write", |m, a| std::fs::write(super::sys::arg(a, 0), super::sys::bytes(m, a[1])).map_or_else(|e| m.alloc_text(e.to_string().into_bytes()), |()| Ok(W::ZERO))),
     ("%sys-list", super::sys::list_dir),
