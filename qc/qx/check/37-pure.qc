@@ -293,6 +293,8 @@
             (list "missing-owner" (dispatch "ucall" "((4 5))") (quote (mix-error no-candidate)))
             (list "missing-body" (dispatch "mcall" "((5 7))") (quote (mix-error (no-lambda 7))))
             (list "duplicate-parameter" (lookup "5" "(5 (7 7) (v 7) () (0 0) foo 1 0 0)") (quote (mix-error duplicate-entry-id)))
+            (list "shared-id-bits" (lookup "5" "(5 (0 1048576 -1 1 -1048576) (k 42) () (0 0 0 0 0) foo 1 0 0)") (quote (residual (quote fn) ())))
+            (list "deep-duplicate-id" (lookup "5" "(5 (0 1048576 -1048576 0) (k 42) () (0 0 0 0) foo 1 0 0)") (quote (mix-error duplicate-entry-id)))
             (list "duplicate-capture" (lookup "5" "(5 () (v 7) (7 7) () foo 1 0 0)") (quote (mix-error duplicate-entry-id)))
             (list "capture-as-parameter" (lookup "5" "(5 (7) (v 7) (7) (0) foo 1 0 0)") (quote (mix-error duplicate-entry-id)))
             (list "invalid-parameter" (lookup "5" "(5 (x) (k 42) () (0) foo 1 0 0)") (quote (mix-error invalid-entry-id)))
