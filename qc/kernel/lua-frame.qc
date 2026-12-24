@@ -40,7 +40,7 @@
 (cells X-REST X-ROPES X-CELLS)
 (define NO-CELL (box (quote ())))
 (define (extra-new n vals) (-> (int (seq Value)) Extra)
-  (let ((x (fill-block (%add X-CELLS n) 0))) (begin (%store x 0 vals) (%store x 1 (quote ())) (let fill ((i 0)) (if (%lt i n) (begin (%store x (%add X-CELLS i) NO-CELL) (fill (%add i 1))) x)))))
+  (fill-block (%add X-CELLS n) NO-CELL vals (quote ())))
 (define (no-extra) (-> () Extra) (make-block (quote ()) (quote ())))
 (define NO-EXTRA (no-extra))
 (data (Size bare) (Size (n (below 1048576))))

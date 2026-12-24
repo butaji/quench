@@ -98,7 +98,7 @@
   (if (if (arr-held? v) (dense? v) #f) (arr-list v)
       (iter-all (iterator-by v m))))
 (define (iter-all rec) (-> (IterRec) (seq JSValue)) (let ((x (iter-step rec #f))) (if (%eq? x DONE) (quote ()) (%cons x (iter-all rec)))))
-(define (two-slots a b) (-> (JSValue JSValue) Slots) (let ((s (slots-of 2))) (begin (slot-put s 0 a) (slot-put s 1 b) s)))
+(define (two-slots a b) (-> (JSValue JSValue) Slots) (make-block a b))
 (define (step-result v) (-> (JSValue) JSObject) (if (%eq? v DONE) (iter-result (quote ()) #t) (iter-result v #f)))
 (define (slots-list vs) (-> ((seq JSValue)) Slots) (fill-list (slots-of (len vs)) vs 0))
 (define (iter-result v done) (-> (JSValue bool) JSObject)
