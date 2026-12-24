@@ -39,11 +39,7 @@
     (if (if (%eq (byte-back (drop buf 2)) 237) (within? mid 160 175) 0)
         (%or 53248 (%or (%shl (%and mid 63) 6) (%and (byte-back buf) 63))) 0)))
 (define (ls-ps? cp) (if (%eq cp 8232) 1 (%eq cp 8233)))
-(define (js-space? cp)
-  (if (%lt cp 128) (space? cp)
-      (if (%eq cp 160) 1 (if (%eq cp 65279) 1 (if (%eq cp 5760) 1 (if (within? cp 8192 8202) 1
-        (if (%eq cp 8239) 1 (if (%eq cp 8287) 1 (%eq cp 12288)))))))))
-(define (id-start? cp) (if (%lt cp 128) (if (alpha? cp) 1 (%eq cp 36)) (if (within? cp 8204 8205) 0 (if (%eq cp 6158) 0 (if (%eq cp 11823) 0 (not (if (js-space? cp) 1 (ls-ps? cp))))))))
+(define (id-start? cp) (if (%lt cp 128) (if (alpha? cp) 1 (%eq cp 36)) (if (within? cp 8204 8205) 0 (if (%eq cp 6158) 0 (if (%eq cp 11823) 0 (not (js-blank? cp)))))))
 (define (id-part? cp) (if (id-start? cp) 1 (if (digit? cp) 1 (if (%eq cp 8204) 1 (%eq cp 8205)))))
 
 (define (js-error msg) (fail msg))
@@ -66,7 +62,7 @@
         (else (lx-punct s p 47 (%and nl 1) pe))))
 (define (lx-skip-wide s p cp nl pe)
   (cond ((ls-ps? cp) (lx-skip s (%add p 3) 1 pe))
-        ((js-space? cp) (lx-skip s (cp-next s p) nl pe))
+        ((js-blank? cp) (lx-skip s (cp-next s p) nl pe))
         ((id-start? cp) (name-slow s p p (%and nl 1) pe (quote ()) 1))
         (else (lex-error))))
 (define (lx-marker? s p c nl)
