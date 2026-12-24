@@ -289,7 +289,7 @@
   (gives own-tail rterm) (takes own-arm rowneds outs rterm) (gives own-arm rterm) (takes free-path? rowned rterm) (takes made-in _ rowned rbinds rterm) (gives made-in rterm) (gives owned-reads (pair rowneds rbinds))
  (takes is-own? rowned rterm) (takes with-cell rowned int rterm) (gives with-cell rowned) (takes own-of rowneds rterm) (gives own-of (or nil rowned)) (takes but-own rowneds rterm)
  (gives but-own rowneds) (takes inner-of-own rowneds rterm) (gives inner-of-own (or nil rowned)) (takes inner-arg rterm int) (gives inner-arg rterm) (takes read-arg rterm) (gives read-arg rterm)
- (takes inner-call? rterm) (takes still-own rowneds rterm) (gives still-own rowneds) (takes read-by rowneds rterm) (gives read-by rterm) (takes plain-use? rowned rterm) (takes read-end rowned rterm)
+ (takes inner-call? rterm) (takes still-own rowneds rterm) (gives still-own rowneds) (takes word-asked rterm) (gives word-asked rterm) (takes block-in rterm) (gives block-in rterm) (takes read-by rowneds rterm) (gives read-by rterm) (takes plain-use? rowned rterm) (takes read-end rowned rterm)
  (gives read-end rterm) (takes read-in rowned rterm) (gives read-in rterm) (takes idle-use? rowned rterm) (takes unfilled rowned rterm) (gives unfilled rterm) (takes kin-sym _ sym) (gives kin-sym kin0)
  (takes kin-args _ names rterms) (gives new-kin kinb) (takes own-blocks _ spine) (gives own-blocks spine) (takes last-uses _ rbinds) (takes ends-at? _ sym rbind)
  (takes owned-in _ rbinds cellmap _ rbinds rbind) (gives owned-in rterm) (takes if-kept rbinds _ rbind cellmap) (gives if-kept cellmap) (takes stored-again _ filled rterm) (gives stored-again rterm)
