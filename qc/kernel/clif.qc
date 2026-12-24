@@ -17,7 +17,7 @@
 (define (op? s) (if (sym? s) (%eq (%symbyte s 0) 37) 0))
 
 (define EMPTY-SLOT 0)
-(cells NCTR CK NSYMS NFOBJ IN-MAIN OPEN TYPED PAUSES STATE TABLE LOOPS LOOP-FRAMED GIVES-RAW LOOP-KEPT LOOP-ROOM LOUD GC-TURN CALL-TURN MEM-TURN CALLS-MADE HOMES NUMS-SIZE)
+(cells NCTR CK NSYMS NFOBJ IN-MAIN OPEN TYPED PAUSES STATE TABLE LOOPS LOOP-FRAMED GIVES-RAW GIVES-LEVEL LOOP-KEPT LOOP-ROOM LOUD GC-TURN CALL-TURN MEM-TURN CALLS-MADE HOMES NUMS-SIZE)
 (cells FMARK CUR-TOP CUR-SELF LOOP-HEAD LOOP-NAME INIT-NAME KEEP IMG CUR-LET NAMES-SIZE)
 (cells FUNCS BLOCKS CUR CUR-HEAD CODES SYMS CODES-SIZE)
 (cells GORDER FNAMES GNAMES LOOP-RAWN LOOP-PARAMS LOOP-STAYS NEXT-CALLS CUR-CAPS COLD-LIVE LISTS-SIZE)
@@ -571,8 +571,11 @@
     ((Shift _ _) (fail (quote unrenamed)))
     (else (give-word cx e))))
 (define (give-word cx e) (-> (PCx Expr) int)
-  (let ((v (begin (frame-for! cx e) (if (%eq (num-at cx GIVES-RAW) 1) (float-of cx (value cx e)) (last-word cx (value cx e))))))
+  (let ((v (begin (frame-for! cx e) (if (%eq (num-at cx GIVES-RAW) 1) (float-of cx (value cx e)) (last-word cx (as-given cx (value cx e)))))))
     (begin (frame-leave! cx (list v)) (at! cx (quote return)) (emit! cx (list (quote return) v)))))
+;; What a function gives back is known of its name: a number that always fits is not asked again whether it does.
+(define (as-given cx v) (-> (PCx (or sym int)) (or sym int))
+  (begin (if (if (raw? cx v) (int-fits? (num-at cx GIVES-LEVEL)) #f) (word-has! cx v SMALL-INT) 0) v))
 (define (moving cx xs) (params-that (fn (p) (not (mem? p (names-at cx LOOP-STAYS)))) (names-at cx LOOP-PARAMS) xs))
 (define (staying cx xs) (params-that (fn (p) (mem? p (names-at cx LOOP-STAYS))) (names-at cx LOOP-PARAMS) xs))
 (define (params-that good? ps xs) (if (pair? ps) (if (pair? xs) (let ((r (params-that good? (%cdr ps) (%cdr xs)))) (if (good? (%car ps)) (%cons (%car xs) r) r)) (quote ())) (quote ())))

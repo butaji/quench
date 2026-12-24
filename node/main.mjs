@@ -160,10 +160,11 @@ fs: `
   Module._resolveFilename = function(request, parent, isMain, options) { return !isMain && options == null && parent?.id && parent.filename && Module._findPath === find && found(parent.filename, request, ObjectKeys(Module._extensions)) || ReflectApply(resolve, this, arguments); };
   const sync = Module.syncBuiltinESMExports; Module.syncBuiltinESMExports = function syncBuiltinESMExports() { internalBinding('module_wrap').syncBuiltins(); sync(); }; }`,
 'internal/modules/run_main': `
-{ const { mainModule, runModule } = internalBinding('module_wrap'), any = executeUserEntryPoint;
+{ const { mainModule, runModule } = internalBinding('module_wrap'), { entry_point_module_private_symbol } = internalBinding('util').privateSymbols, any = executeUserEntryPoint;
   module.exports.executeUserEntryPoint = function executeUserEntryPoint(main = process.argv[1]) {
     const url = mainModule(main); if (url === undefined) return any(main);
     process.mainModule = undefined; require('internal/modules/helpers').setHasStartedUserESMExecution();
+    globalThis[entry_point_module_private_symbol] = { url };
     globalThis[entry_point_promise_private_symbol] = (async () => {
       try { await undefined; await runModule(url); } catch (err) { if (hasUncaughtExceptionCaptureCallback()) process._fatalException(err); else triggerUncaughtException(err, true); }
     })();
@@ -174,7 +175,7 @@ https: "\ninternalBinding('util').framed(module.exports);",
 { const strip = module.exports.stripTypeScriptModuleTypes;
   module.exports.stripTypeScriptModuleTypes = (source, filename) => getOptionValue('--enable-source-maps') || isUnderNodeModules(filename) ? strip(source, filename) : source; }` };
 Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace, site = new CallSite(); let s = typeof prep === 'function' ? prep(o, Array(Math.min(prep.name === 'ErrorPrepareStackTrace' ? 2 : 10, Error.stackTraceLimit)).fill(site).fill(via ?? site, 1)) : undefined; Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= `${o.name ?? 'Error'}${o.message ? ': ' + o.message : ''}\n    at ${site}`, set: (v) => { s = v; }, configurable: true, enumerable: false }); };
-{ const { get, set } = Object.getOwnPropertyDescriptor(Error.prototype, 'stack'); Object.defineProperty(Error.prototype, 'stack', { get() { if (get.call(this) === undefined || !Object.isExtensible(this)) return get.call(this); Error.captureStackTrace(this); return this.stack; }, set, configurable: true, enumerable: false }); }
+{ const { get, set } = Object.getOwnPropertyDescriptor(Error.prototype, 'stack'); Object.defineProperty(Error.prototype, 'stack', { get() { if (get.call(this) === undefined || !Object.isExtensible(this)) return get.call(this); Error.captureStackTrace(this); return this.stack; }, set(value) { H.kind(this) === 'error' || typeof value !== 'string' ? Object.defineProperty(this, 'stack', { __proto__: null, value, writable: true, configurable: true, enumerable: H.kind(this) !== 'error' }) : set.call(this, value); }, configurable: true, enumerable: false }); }
 for (const g of ['console', 'performance', 'print', 'require']) delete globalThis[g];
 Object.defineProperty(JSON, 'parse', { __proto__: null, value: (await import('./json.mjs')).default(JSON.parse) });
 const process = N.process = new (function process() {})();
@@ -238,9 +239,8 @@ N.main = (app) => {
   N.enter(() => app ? start('main/embedding')[2]('') : start('main/' + (N.worker ? 'worker_thread' : o['--help'] ? 'print_help' : o['[has_eval_string]'] ? 'eval_string' : o['--check'] ? 'check_syntax' : o['--test'] ? 'test_runner' : args.length && args[0] !== '-' ? 'run_main_module' : tty || o['--interactive'] ? 'repl' : 'eval_stdin')));
   do { N.run(); N.enter(() => process.emit('beforeExit', process.exitCode ?? 0)); } while (alive());
   if (env.QUENCH_MISSING) { const b = N.enc([...missing].join(' ') + '\n'); N.sys('write', 2, b, b.length); }
-  // Nothing is left that could end what the main module waits for.
-  const main = globalThis[N.binding('util').privateSymbols.entry_point_promise_private_symbol];
-  if (main && process.exitCode === undefined && H.promise(main)[0] === 'pending') { process.exitCode = 13; const b = N.enc(`Warning: Detected unsettled top-level await at ${N.require('url').pathToFileURL(process.argv[1]).href}\n`); N.sys('write', 2, b, b.length); }
+  const { entry_point_promise_private_symbol: entry, entry_point_module_private_symbol: unit } = N.privateSymbols, main = globalThis[entry];
+  if (main && H.promise(main)[0] === 'pending' && process.exitCode === undefined) { process.exitCode = 13; if (o['--warnings']) { const b = N.enc(`Warning: Detected unsettled top-level await at ${globalThis[unit]?.url ?? N.argv[1]}\n`); N.sys('write', 2, b, b.length); } }
   N.ending = true; N.enter(() => process.exit());
 };
 /** The image of a program compiled ahead of time keeps Node's files that its start and the modules it NAMES load; the others are packed text again, compiled when one is asked for. */

@@ -594,7 +594,7 @@
              (names! cx LOOP-PARAMS ps) (names! cx LOOP-STAYS (stays cx rb name ps ps))
              (flags! cx (map (fn (p) (cond ((mem? p (names-at cx LOOP-RAWN)) RAW-INT) ((mem? p floats) RAW-FLOAT) (else 0))) ps))
              (code! cx CUR-HEAD (list (quote block) (quote entry) (take params (%add SENT 1)))) (received! cx params)
-             (num! cx GIVES-RAW (%and mask 1)) (words-have! cx given (param-facts cx ps)) (name! cx CUR-SELF self)
+             (num! cx GIVES-RAW (%and mask 1)) (num! cx GIVES-LEVEL (gives-level (%load cx FACTS) name)) (words-have! cx given (param-facts cx ps)) (name! cx CUR-SELF self)
              (num! cx LOOPS (if (loops? cx rb name (len ps)) 1 0))
              (num! cx LOOP-FRAMED (if (%eq (num-at cx LOOPS) 1) (if (loops-dry? cx rb name (len ps)) 0 1) 0))
              (let ((raws (entry-args cx (if (%eq mask 0) given (loop-words cx given fl)) (%load cx LOOP-FLAGS))))
