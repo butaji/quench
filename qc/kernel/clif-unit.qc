@@ -168,7 +168,7 @@
                  ((%eq? kind (quote value)) (global! cx x (SlotGlobal -1 0)))
                  ((%eq? kind (quote helper)) (count! cx SHARED base 1))
                  ((%eq? kind (quote pair)) (global! cx x (SlotGlobal -1 1)))
-                 (else (begin (fn-is! cx x (%cons x (int-in-term (kid i 4)))) (global! cx x (FnGlobal x)) (count! cx FOBJ x -1)
+                 (else (begin (fn-is! cx x (%cons x (int-in-term (kid i 4)))) (global! cx x (FnGlobal x)) (count! cx FOBJ x -1) (if (%eq? (kid i 6) 1) (count! cx RARE x 1) 0)
                               (small-set! cx x small)))))))
 (define IMPORTED 1000000)
 (define (import-entry i)

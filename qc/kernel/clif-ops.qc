@@ -528,4 +528,4 @@
     ((kq.box) (fn (ps a b c) (quiet-box cx a)))
     ((kq.refill) (fn (ps a b c) (begin (top-out! cx) (vl cx (list (quote call) (quote (system (i64) (i64))) (quote kq_alloc) a)))))
     ((kq.old) (fn (ps a b c) (log-body cx (state-taken cx (S-OLD)) (state-taken cx (S-OLD-AT)) (state-taken cx (S-OLD-NEW)))))
-    (else (if (%eq code BOXES-LAST) (fn (ps a b c) (rooted-box cx (drop ps 1) a)) (fault-body cx code)))))
+    (else (cond ((%eq code BOXES-LAST) (fn (ps a b c) (rooted-box cx (drop ps 1) a))) ((%eq code RARE-CALL) (fn (ps a b c) (rare-body cx name ps))) (else (fault-body cx code))))))
