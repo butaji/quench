@@ -12,6 +12,7 @@ autobins = false
 
 # `run-only` leaves the printer out: the runtime that `quench aot` puts under a program.
 [features]
+open = []
 run-only = []
 
 [lib]
@@ -32,6 +33,12 @@ path = "src/bin/qx/main.rs"
 [[bin]]
 name = "quench"
 path = "src/bin/quench.rs"
+
+# The seed of the program that can call the machine's own libraries: the same source, linked to them. It shares every compiled dependency with the static one.
+[[bin]]
+name = "quench-open"
+path = "src/bin/quench.rs"
+required-features = ["open"]
 
 # The one optimized profile. No LTO, incremental, 256 codegen units: a one-line Rust edit rebuilds in
 # seconds. Symbols only (`debug = 0`): callgrind attributes costs by symbol.

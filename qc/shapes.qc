@@ -10,7 +10,7 @@
  (type rstore (pair (lits %store %slot!) (pair rterm (pair rterm (pair rterm nil))))) (type rload (pair (lits %load %slot) (pair rterm (pair rterm nil))))
  (type snfact (pair int (pair int (pair int (or nil (pair (or nil sym) (or nil (pair (seq sym) nil)))))))) (type snfacts (or nil (block int (seq (pair sym snfact))) (pair snfacts snfacts)))
  (type sndef (pair snfacts (pair names (pair rterm nil)))) (type sndefs (or nil (block int (seq (pair sym sndef))) (pair sndefs sndefs)))
- (type snasks (or nil (block int (seq (pair sym names))) (pair snasks snasks))) (type snst (pair snfacts (pair snfacts (pair sndefs (pair snasks (pair sym (pair names names)))))))
+ (type snasks (or nil (block int (seq (pair sym names))) (pair snasks snasks))) (type snwaits (or nil (block int (seq (pair sym int))) (pair snwaits snwaits))) (type snst (pair snfacts (pair snfacts (pair sndefs (pair snasks (pair sym (pair names (pair names snwaits))))))))
  (type snmore (seq (pair sym snfact))) (type snway (or nil (pair int snmore))) (type snways (pair snway snway)) (type snlook (-> (rterm) (or nil (pair any nil)))) (type snrun (pair snfact snst))
  (type sntest (pair snways snst)) (takes sn-walk snlook snst snfacts rterm) (gives sn-walk snrun) (takes sn-form snlook snst snfacts rnode) (gives sn-form snrun)
  (takes sn-binds snlook snst snfacts rbinds) (gives sn-binds (pair (or nil (pair snfacts nil)) snst)) (takes sn-values snlook snst snfacts rbinds)

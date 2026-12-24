@@ -1,0 +1,8 @@
+#!/bin/sh
+# The compiler of the program linked to the machine's own libraries (Cargo.toml, `quench-open`): this package's crates are not static, the dependencies stay the shared ones.
+for a; do
+  shift
+  case $a in target-feature=+crt-static) a=target-feature=-crt-static ;; esac
+  set -- "$@" "$a"
+done
+exec "$@"
