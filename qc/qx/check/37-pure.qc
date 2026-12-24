@@ -409,7 +409,9 @@
   (list (mix-image) (list (qx) (quote show) (quote maker) (quote x.lua))))
 (define (nested-branch-laws maker) (-> (sym) (seq Law))
   (maker-examples maker "clean"
-    (quote ((share-head "(let () (%cons (%car p) (%car p)))"
+    (quote ((refine-call-chain "(let ((a (fn (x) (c x))) (b (fn (x) (d x))) (c (fn (x) (e x))) (d (fn (x) (f x))) (e (fn (x) (%add x 1))) (f (fn (x) (%sub x 1)))) (if p (a x) (b x)))"
+                     (if p (%add x 1) (%sub x 1)))
+            (share-head "(let () (%cons (%car p) (%car p)))"
                      (let ((v%1 (%car p))) (%cons v%1 v%1)))
             (share-name-collision "(let () (fn (partm%1 partm%2 partm%3) (f (%car p) (%car p) partm%1 partm%2 partm%3)))"
                      (fn (v%1 v%2 v%3) (let ((v%4 (%car p))) (f v%4 v%4 v%1 v%2 v%3))))
