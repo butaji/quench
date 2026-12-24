@@ -174,7 +174,7 @@ export default {
   },
   spawn_sync: (N) => {
     const { sys } = N;
-    return { spawn(o) {
+    return { spawn(o) { N.scopes.clear();
       const io = stdio(N, o.stdio), pipes = o.stdio.map((s, i) => io.parent[i] === undefined ? null : { i, fd: io.parent[i], w: i === 0, data: s.input && N.u8(s.input).slice(), pos: 0, chunks: [], size: 0, done: false });
       const shut = (p) => { if (!p.done) { p.done = true; sys('close', p.fd); } };
       const pid = launch(N, o, io.src);
