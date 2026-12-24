@@ -277,7 +277,7 @@
     ((Name _) #t) ((Lit _) #t) ((Op _ _) #t) ((Fun _ b) (asks-only? cx b d))
     ((If _ a o) (if (asks-only? cx a d) #t (asks-only? cx o d)))
     ((Let bs b) (if (all? (fn (c) (asks-only? cx (bind-value c) d)) bs) (asks-only? cx b d) #f))
-    ((Apply g _) (if (%eq d 0) #f (match (callee-tiny cx g) ((Small f _) (asks-only? cx f (%sub d 1))) (else #f))))
+    ((Apply g _) (if (%eq d 0) #f (match (callee-tiny cx g) ((Small f size) (if (%lt size FEW-COST) (asks-only? cx f (%sub d 1)) #f)) (else #f))))
     (else #f)))
 (define (inline-small cx e f args d)
   (match f
