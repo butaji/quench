@@ -25,6 +25,8 @@
                     "a pair made here is no value that existed before")
           (times-one (%mul ?a 1) ?a ()
                      "one of something is itself")
+          (once-times (%mul 1 ?a) ?a ()
+                      "something taken once is itself")
           (plus-none (%add ?a 0) ?a ()
                      "nothing is added")
           (none-plus (%add 0 ?a) ?a ()
