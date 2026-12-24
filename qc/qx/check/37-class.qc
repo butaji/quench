@@ -2,6 +2,7 @@
 (define (CLASS-CASES)
   (list (CkLong (quote long-value))
         (CkAlone (quote resume.qc))
+        (CkAlone (quote never-back.qc))
         (CkAlone (quote bool.qc))
         (CkRun (quote bool.qc) "(bool bool text . 5)")
         (CkAloneWrong (quote narrowed-data.qc) "a test of a declared field made its record impossible")
