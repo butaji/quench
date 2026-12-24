@@ -239,7 +239,6 @@
 (define (runs-at s p) (-> (Source int) (pair (pair int int) int)) (let* ((n (leb s p)) (k (kind-at s (%cdr n)))) (%cons (%cons (%car n) (float-kind? (%car k))) (%cdr k))))
 (define (spread-runs rs) (-> ((seq (pair int int))) (seq int)) (concat-map (fn (r) (copies-of (%car r) (%cdr r))) rs))
 (define (zeros-in ps) (-> ((seq Place)) (seq Put)) (map (fn (x) (match x ((Place float? i) (if (%eq float? 1) (PutFloat i (Float 0.0)) (PutInt i (Int 0)))))) ps))
-(define (copies-of n x) (-> (int int) (seq int)) (repeat-onto n x (quote ())))
 (define (result-puts cx rs h i f) (-> (Fn (seq int) int int int) (seq Put))
   (if (%null? rs) (quote ())
       (if (%eq (%car rs) 1) (%cons (PutFloat f (FLocal (own-slot cx 1 h))) (result-puts cx (%cdr rs) (%add h 1) i (%add f 1)))

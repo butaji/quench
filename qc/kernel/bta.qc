@@ -481,8 +481,8 @@
 (define (general-copy fx l d) (begin (int! fx FULL 1) (dyn-copy fx l d)))
 (define (own-body fx l g as)
   (if (if (extern-top? fx l) (equal? g (home-sig fx l as)) (fits-sig? fx g (home-sig fx l as) l)) l
-      (let ((hit (keep (fn (e) (fits-sig? fx g (%car e) (%cdr e))) (%load (%load fx COPIES) l))))
-        (cond ((pair? hit) (%cdr (%car hit)))
+      (let ((hit (fitting fx g (%load (%load fx COPIES) l))))
+        (cond ((%le 0 hit) hit)
               ((%eq (room? fx l) 1) (new-copy fx l l g g))
               (else (general-copy fx l (ones g)))))))
 (define (crowd fx)
@@ -495,12 +495,15 @@
       (if (if (%eq (per-site? fx l) 1) #t (%le (len ls) MAX-COPIES)) #f
           (let ((cs (keep (fn (e) (mem? (%cdr e) ls)) (%load (%load fx COPIES) l))))
             (if (if (%lt MAX-COPIES (same-world (quote (-1)) cs)) #t (%lt MAX-COPIES (same-world (quote (0)) cs))) (begin (set-bit fx l CROWDED) #t) #f)))))
-(define (fits-sig? fx g k l) (if (equal? g k) #t (idle-apart? fx g k (%car (%load (%load fx INFO) l)))))
-(define (idle-apart? fx g k ps)
-  (cond ((if (pair? g) (pair? k) #f)
-         (if (if (%eq (%car g) -1) #t (%eq (%car k) -1)) (if (%eq (%car g) (%car k)) (idle-apart? fx (%cdr g) (%cdr k) ps) #f)
-             (if (pair? ps) (if (if (%eq (%car g) (%car k)) #t (%eq (%load (%load (%load fx COLS) IDLE) (%car ps)) 1)) (idle-apart? fx (%cdr g) (%cdr k) (%cdr ps)) #f) #f)))
-        (else (if (%null? g) (%null? k) #f))))
+(define (fitting fx g cs) (if (pair? cs) (let ((e (%car cs))) (if (fits-sig? fx g (%car e) (%cdr e)) (%cdr e) (fitting fx g (%cdr cs)))) -1))
+(define (fits-sig? fx g k l) (fits-on? fx g k (%car (%load (%load fx INFO) l)) #t))
+(define (fits-on? fx g k ps same)
+  (if (if (pair? g) (pair? k) #f)
+      (cond ((%eq (%car g) (%car k)) (if (if same #t (if (%eq (%car g) -1) #t (pair? ps))) (fits-on? fx (%cdr g) (%cdr k) (if (%eq (%car g) -1) ps (if (pair? ps) (%cdr ps) ps)) same) #f))
+            ((if (%eq (%car g) -1) #t (%eq (%car k) -1)) #f)
+            ((pair? ps) (if (%eq (%load (%load (%load fx COLS) IDLE) (%car ps)) 1) (fits-on? fx (%cdr g) (%cdr k) (%cdr ps) #f) #f))
+            (else #f))
+      (if (%null? g) (%null? k) #f)))
 (define (dyn-copy fx l d)
   (if (equal? d (%load (%load fx HOME) l)) l
       (let ((hit (assoc-sig d (%load (%load fx COPIES) l))))
@@ -547,4 +550,4 @@
       (let ((x (%car todo)))
         (if (%eq x target) 1
             (if (%eq (%load (%load (%load fx COLS) RVIS) x) (%load (%load fx NUMS) RWALK)) (reach-from fx edges (%cdr todo) target)
-                (begin (int-at! fx RVIS x (%load (%load fx NUMS) RWALK)) (reach-from fx edges (app (%load edges x) (%cdr todo)) target)))))))
+                (begin (int-at! fx RVIS x (%load (%load fx NUMS) RWALK)) (if (%eq (reach-from fx edges (%load edges x) target) 1) 1 (reach-from fx edges (%cdr todo) target))))))))

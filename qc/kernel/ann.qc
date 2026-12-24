@@ -1,3 +1,4 @@
+(define (kept-same t u) (if (equal? t u) t u))
 (define (equal? a b)
   (if (%eq? (%kind a) (quote list))
       (if (%eq? (%kind b) (quote list)) (if (%eq? a b) 1 (if (equal? (%car a) (%car b)) (equal? (%cdr a) (%cdr b)) 0)) 0)

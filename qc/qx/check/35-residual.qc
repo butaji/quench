@@ -200,7 +200,7 @@
          (outs (map outcome (run-within (map (fn (c) (on-image img (%symcat (quote selfrandom-) (itos (%car c))) (list (quote mix) (EVAL-ON-PROG) (program-in (%cdr c))))) cs) (LONG)))))
     (concat-map (fn (e) (self-bad (%car e) (%car (%car (%cdr e))) (%cdr (%car (%cdr e))) (%cdr (%cdr e)))) (zip ts (zip cs outs)))))
 (define (self-bad t i prog o) (-> (Syn int data sym) (seq Bad))
-  (if (if (prefix? (bytes (quote "error:")) (bytes o)) #t (prefix? (bytes (quote "killed-")) (bytes o)))
+  (if (any? (fn (p) (prefix? (bytes p) (bytes o))) (list "error:" "(mix-error " "killed-"))
       (list (Bad t (if (%eq? (%find o "killed-" 0) 0) (quote "does not finish") (quote "mix error")) (quote "") (shorten o)))
       (let ((r (one-in o)))
         (map (fn (f) (Bad t (%car f) (quote "") (%cdr f)))

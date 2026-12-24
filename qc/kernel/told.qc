@@ -98,6 +98,7 @@
         (let* ((fnt `(fn ,us ,(cadddr b))) (rare (born (quote rare) fnt))) `(let ((,rare ,fnt)) (if ,(cadr b) ,(caddr b) ,(applied rare us)))))
       b))
 (define (asks-int? known ps t) (let ((x (int-asked known t))) (if (%null? x) #f (mem? (%car x) ps))))
+(define (names-seen-all ds m) (-> (rbinds nameset) nameset) (if (pair? ds) (names-seen-all (%cdr ds) (names-seen (cadr (%car ds)) m)) m))
 (define (names-seen t m) (cond ((sym? t) (names-put m t 1)) ((not (pair? t)) m) (else (fold-term names-seen m t))))
 (define (waits? t) (-> (rterm) truth)
   (cond ((not (pair? t)) #f) ((%eq? (%car t) (quote quote)) #f) ((%eq? (%car t) (quote fn)) #f) ((%eq? (%car t) (quote shift)) #t)

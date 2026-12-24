@@ -32,4 +32,4 @@
 (define (ap-arm cx here a)
   (if (if (atom? a) #t (one-step? a)) (%cons (quote ()) a)
       (let* ((r (ap-body cx here a)) (used (name-set (unit-refs (%cdr r) (name-set here) (quote ())))) (ps (keep (fn (x) (counted-in? used x)) here)) (arm `(fn ,ps ,(%cdr r))) (j (fresh (%car cx) (quote j) arm)))
-        (%cons (app (%car r) (list (list j arm))) (call-of j ps)))))
+        (%cons (app (%car r) (list (list j arm))) (call-to j ps)))))
