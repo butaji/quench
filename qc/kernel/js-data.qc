@@ -8,6 +8,7 @@
 (data (Sentinel list) ((Null = null) (rest none int)) ((Hole = hole) (rest none int)) ((Tdz = tdz) (rest none int)) ((Short = short) (rest none int)) ((Done = done) (rest none int)) ((Accessor = accessor) (rest pair Getset)) ((Noted = live) (rest name sym)))
 (data (JSKey bare) (KeyName (v sym)) (KeyIndex (v int)) (KeyMark (v (or JSSymbol PrivKey))))
 (data (JSObject (made mkobj)) (JSObject (shape Shape) (proto (or JSObject Sentinel nil)) (cls sym) (data any) (slots Slots) (len int) (flags int)))
+(define (text? v) (-> (JSValue) Truth) (if (%ptr? v) (%eq? (%kind v) (quote sym)) #f))
 (define (str? v) (-> (any) truth)
   (if (%eq? (%kind v) (quote sym)) (if (%eq? v #t) #f (not (%eq? v #f))) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) 6) #f)))
 (class object nil)
@@ -48,8 +49,9 @@
 (data Act (Act (callee JSObject act-callee) (count int) (a JSValue) (b JSValue) (c JSValue) (more (seq JSValue)) (caller (or JSObject Sentinel) act-caller) (up (or Act nil) act-up)))
 (data LayoutSeen (LayoutSeen (obj JSObject) (proto any) (shape Shape) (keys any) (used int)))
 (data IterHeld (IterHeld (words (seq (pair Entry any))) (layouts (seq LayoutSeen)) (arr JSObject) (str JSObject) (map JSObject) (set JSObject)))
+(data GlobalBindings (GlobalBindings (lex (or LexTable nil) bindings-lex) (dict Dict bindings-dict)))
 (data (Realm state) (Realm
-  (global (class object)) (global-lex (or LexTable nil)) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (iters (or IterHeld nil))
+  (global (class object)) (bindings GlobalBindings realm-bindings) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (iters (or IterHeld nil))
   (arrvals (or JSObject nil)) (agent (or Cell nil)) (objp JSObject)
   (funcp JSObject) (arrp JSObject) (errp JSObject) (typeerrp JSObject) (referrp JSObject) (rangeerrp JSObject) (syntaxerrp JSObject) (evalerrp JSObject)
   (urierrp JSObject) (aggerrp JSObject) (nump JSObject) (boolp JSObject) (strp JSObject) (symp JSObject) (bigintp JSObject) (promp JSObject)

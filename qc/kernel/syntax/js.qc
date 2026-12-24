@@ -94,7 +94,7 @@
   (let* ((callers (if (%lt -1 (%find src "caller" 0)) #t (%lt -1 (%find src ".arguments" 0))))
          (body (%car (body-until (%or (cx-bits (goal-cx goal) (TS) ts) (%or (if (if ts #f (%eq? goal (quote program))) bits (WHOLE)) (if callers (CALLERS) 0))) (tok-first (js-src src (if (%eq? goal (quote script)) 1 (%eq? goal (quote program))) (%and bits (WHOLE)))) (quote <eof>)))))
     (early-check body goal)
-    (Script (typed-body body ts (if (if (%eq bits 0) (%eq? name "unit") #t) (float-text? src 0 (%byte-len src)) #f)) (if callers (callers-in body) 0))))
+    (Script (typed-body body ts (case goal ((script program) #t) (else #f)) (if (if (%eq bits 0) (%eq? name "unit") #t) (float-text? src 0 (%byte-len src)) #f)) (if callers (callers-in body) 0))))
 (define (callers-in es) (-> (data) int) (if (pair? es) (if (reads-callers? (%car es)) 1 (callers-in (%cdr es))) 0))
 (define (reads-callers? e)
   (cond ((not (pair? e)) #f) ((%eq? (%car e) (quote Ident)) #f) ((%eq? (%car e) (quote Later)) (later-has? (after-facts (%cdr e)) "%callers")) ((%eq? (%car e) (quote str)) (any-text? (%cdr e))) (else (%eq? (callers-in e) 1))))

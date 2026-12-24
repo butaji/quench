@@ -30,7 +30,7 @@
            GP)))
 (define (realm-globals! r) (-> (Realm) nil)
   (let* ((g (%load r (R-GLOBAL))) (ev (native (quote eval) 1 (fn (this args nt) (indirect-eval-value (first args) (eval-at (quote script) (realm-sc (realm-mark r))))))))
-    (begin (js-to-dict g) (realm-eval! r ev) (install-gen-protos r)
+    (begin (realm-eval! r ev) (install-gen-protos r)
            (def-data g (quote eval) ev 5)
            (def-data g (quote print) (native (quote print) 1 (fn (this xs nt) (begin (%sys-out 1 (%symcat (join-text " " xs) NL)) (quote ())))) 5)
            (lib-install r g)

@@ -394,6 +394,22 @@
   (begin (emit! cx (list (quote istore8) (TRUSTED) x (vl cx (list (quote iadd) p n)) (%mul 8 (STR-BYTES))))
          (emit! cx (list (quote store) (TRUSTED) (k! (tag-word (TAG-INT))) p (%mul 8 (STR-HASH))))
          x))
+(define (wide-at cx a b size go slow) (-> (PCx (or sym int) (or sym int) int (-> ((or sym int)) (or sym int)) (-> () (or sym int))) (or sym int))
+  (let ((p (bx cx a)))
+    (str-guard cx p p
+      (fn () (index-raw cx b
+        (fn (n) (branch-word cx (both cx (str-in-range? cx n p) (vl cx (list (quote icmp) (quote ule) (vl cx (list (quote iadd) n (k! size))) (payload cx (len-word cx p)))))
+          (fn () (go (vl cx (list (quote iadd) p n)))) slow)) slow)) slow)))
+(define (wide-read size load) (-> (int (seq sym)) (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int)))
+  (fn (cx a b as name) (raw-int cx (wide-at cx a b size (fn (at) (vl cx (app load (list (TRUSTED) at (%mul 8 (STR-BYTES)))))) (fn () (int-of cx (shim-op cx name (list (bx cx a) (bx cx b)))))))))
+(define (wide-write size store) (-> (int sym) (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int)))
+  (fn (cx a b as name)
+    (let ((c (third-word as)))
+      (raw-int cx (wide-at cx a b size
+        (fn (at) (index-raw cx c
+          (fn (x) (begin (emit! cx (list store (TRUSTED) x at (%mul 8 (STR-BYTES)))) (emit! cx (list (quote store) (TRUSTED) (k! (tag-word (TAG-INT))) (bx cx a) (%mul 8 (STR-HASH)))) x))
+          (fn () (int-of cx (shim-op cx name (list (bx cx a) (bx cx b) (bx cx c)))))))
+        (fn () (int-of cx (shim-op cx name (list (bx cx a) (bx cx b) (bx cx c))))))))))
 (define (byte-write cx a b c slow)
   (let ((w (bx cx a)))
     (let ((p w))
@@ -438,6 +454,10 @@
 (define (op-bytes) (-> () (seq (pair sym (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int)))))
   (list
     (%cons (quote %symbyte) (fn (cx a b as name) (byte-read cx a b (fn () (shared-call cx (quote kq.symbyte) (list (bx cx a) (bx cx b)))))))
+    (%cons (quote %get32) (wide-read 4 (quote (uload32))))
+    (%cons (quote %get64) (wide-read 8 (quote (load i64))))
+    (%cons (quote %put32) (wide-write 4 (quote istore32)))
+    (%cons (quote %put64) (wide-write 8 (quote store)))
     (%cons (quote %byte-len) (fn (cx a b as name) (byte-len cx a (fn () (shared-call cx (quote kq.bytelen) (list (bx cx a)))))))
     (%cons (quote %byte-set) (fn (cx a b as name) (let ((c (third-word as))) (byte-write cx a b c (fn () (int-of cx (shared-call cx (quote kq.byteset) (list (bx cx a) (bx cx b) (bx cx c)))))))))
     (%cons (quote %hash) (fn (cx a b as name) (let ((w (bx cx a))) (let ((slow (fn () (payload cx (shared-call cx (quote kq.hash) (list w)))))) (hash-raw cx w (fn (p) (slow)) slow)))))))
