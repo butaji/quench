@@ -462,7 +462,7 @@
          (if (= (%sys-result 0 0) 0) (in-root "target/dynamic/release/quench") (fail (%sys-result 0 3)))))
 (define (pack-to o seed langs aot?)
   (let ((t0 (%sys-clock)) (ls (app (if aot? (list "node") (quote ())) (map (fn (l) (%car (%cdr l))) langs))))
-    (begin (judged-all! (app (if aot? (list "aot") (quote ())) (app (map (fn (l) (%symcat "x." l)) ls) (TOOL-PROGRAMS))) (concat-map lower-ahead ls))
+    (begin (judged-all! (app (if aot? (list "aot" "mix") (list "mix")) (app (map (fn (l) (%symcat "x." l)) ls) (TOOL-PROGRAMS))) (concat-map lower-ahead ls))
            (parts-ahead! ls aot?)
            (let ((r (pack! o seed (%cons (own-archive) (app (map (fn (l) (%cons (%car l) (program-images (%car (%cdr l))))) langs) (if aot? (aot-parts) (quote ()))))))) (if (%eq? r 0) 0 (fail (%sys-text r))))
            (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
