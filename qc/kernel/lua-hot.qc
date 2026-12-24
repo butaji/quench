@@ -43,7 +43,7 @@
         (let ((r (make))) (begin (if (%eq? (%load w 0) stub) (%store w 0 r) 0) (%store w 2 r) (%store w 4 (quote ())) r)))))
 (define (warmed hot make sc text)
   (if (%null? hot) (made-late (warm-new NO-ROUTINE (quote ()) (quote ())) make)
-      (let* ((heat (%car hot)) (body (Written text (sites-from (quote ())) sc)))
+      (let* ((heat (%car hot)) (body (Written text (Sites (quote ())) sc)))
         (noted-as heat (made-late (called heat NO-ROUTINE (fn-asked heat body)) (fn () (begin (sites-into (written-sites body)) (make)))) body))))
 (define (fn-asked heat body) (-> (Heat Written) Asked)
   (match body

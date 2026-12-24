@@ -36,7 +36,7 @@
                (deferred (wrapped? kind sc) (fn () (hot-cfn heat types kind home params body expr? name sc text)))))
           (else ((fn-shell kind home params body expr? name sc) (quote ())))))))
 (define (hot-cfn heat types kind home params body expr? name sc text) (-> (Heat Types sym sym (seq Tree) Tree Truth (or sym nil) Scope sym) Routine) (changes heat)
-  (let* ((written (Written text (sites-from (quote ())) kind home name (eval-goal sc types) sc (if (alone? (app params (list1 body))) #t #f)))
+  (let* ((written (Written text (Sites (quote ())) kind home name (eval-goal sc types) sc (if (alone? (app params (list1 body))) #t #f)))
          (shell (noted-in (written-sites written) (fn () (fn-shell kind home params body expr? name sc)))) (cold (shell (quote ()))))
     (shell (if (unfolds? kind home sc) (noted-hot heat cold written) (called heat cold (fn-asked heat written))))))
 (define (noted-hot heat cold written) (-> (Heat Routine Written) Warm) (changes heat)
@@ -58,8 +58,7 @@
     (match written
       ((Written text sites kind home name _ sc _)
        (let ((t (written-tree written)))
-         (laid-unit (fn-unit t kind home name sc) (seen-in (Look heat (quote ()) EMPTY JS-ROOM (list1 (%hash text))) sites (below t))))))))
-(define (below t) (-> ((or Tree nil)) any) (if (pair? t) (%cdr t) (quote ())))
+         (laid-unit (fn-unit t kind home name sc) (seen-in (Look heat (quote ()) EMPTY JS-ROOM (list1 (%hash text))) sites (tl t))))))))
 (define (written-tree written) (-> (Written) (or Tree nil))
   (match written ((Written text sites _ home _ goal _ _) (numbered (own-node text goal (fn-ways home)) (%load sites 0)))))
 (data (Later state) (Later (made (or nil Routine)) (make (-> () Routine))))
@@ -132,7 +131,7 @@
         (match hot
           ((Heated heat types)
            (if (if (%null? heat) #t (tree-any? pause-node? (list1 s))) plain
-               (spun heat (spot-new heat (loop-asked heat (sites-from (%load (sites-now) 0)) text types sc)) plain go)))
+               (spun heat (spot-new heat (loop-asked heat (Sites (%load (sites-now) 0)) text types sc)) plain go)))
           (else plain)))))
 (define (pause-node? n) (if (tree-node? n) (case (tag n) ((Yield Await ForOf) #t) (else #f)) #f))
 (define (loop-unit t sc) (-> ((or Tree nil) Scope) (seq any))
@@ -188,7 +187,7 @@
           (if (if (mem? mark path) #t (if alone (%lt (%mul 16 left) (%byte-len text)) #t)) (quote ())
               (let* ((t (written-tree written)) (rest (less-nodes t left)))
                 (if (%lt 0 rest)
-                    (list (quote callee) who at (list (quote code) (fn-unit t kind home name sc)) (seen-in (Look heat (quote ()) EMPTY rest (%cons mark path)) sites (below t)))
+                    (list (quote callee) who at (list (quote code) (fn-unit t kind home name sc)) (seen-in (Look heat (quote ()) EMPTY rest (%cons mark path)) sites (tl t)))
                     (quote ()))))))))))
 (define (inlined u sc) (-> (Tree Scope) JSFn)
   (if (%null? u) no-code
