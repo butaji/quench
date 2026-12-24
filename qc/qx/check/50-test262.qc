@@ -286,7 +286,7 @@
                    (else (begin (say (list "FAIL qx show zero: a part has untyped or impure places\n")) 1))))))))
 (define (zero-line? l) (-> (sym) bool) (if (has-text? " files done" l) (has-text? " 0 untyped or impure places" l) #t))
 (define (PUSH-RED) (-> () sym) (quote tests/push-red.sh))
-(define (law-word? w) (pair? (laws-for w)))
+(define (law-word? w) (if (%eq? w (quote vm)) #t (pair? (laws-for w))))
 (define (check-on ws) (-> ((seq sym)) int)
   (if (%null? ws) (main)
       (if (law-word? (%car ws))

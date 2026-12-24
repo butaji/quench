@@ -186,7 +186,7 @@
       (anf-atom cx (%car es) (fn (a) (anf-list cx (%cdr es) (fn (args) (k (%cons a args))))))))
 
 
-;; One walk carries the names found so far and the names bound on the way down; no node builds a list of its own.
+;; One walk, from the last use to the first, carries the names found and the names bound on the way down: the name used first comes first.
 (define (free-p e p) (-> (Expr (-> (sym) int)) (seq sym)) (free-in e p (quote ()) (quote ())))
 (define (free-list-p es p) (-> ((seq Expr) (-> (sym) int)) (seq sym)) (free-list-in es p (quote ()) (quote ())))
 (define (free-in e p own got) (-> (Expr (-> (sym) int) (seq sym) (seq sym)) (seq sym))
@@ -194,17 +194,17 @@
     ((Name x) (free-sym x p own got))
     ((Lit _) got)
     ((Fun ps b) (free-in b p (app ps own) got))
-    ((Let bs b) (let ((in (if (one? bs) (%cons (bind-name (%car bs)) own) (app (bind-names bs) own)))) (free-in b p in (free-binds-in bs p in got))))
-    ((If c a o) (free-in o p own (free-in a p own (free-in c p own got))))
-    ((Do es) (free-list-in es p own (free-sym (quote begin) p own got)))
+    ((Let bs b) (let ((in (if (one? bs) (%cons (bind-name (%car bs)) own) (app (bind-names bs) own)))) (free-binds-in bs p in (free-in b p in got))))
+    ((If c a o) (free-in c p own (free-in a p own (free-in o p own got))))
+    ((Do es) (free-sym (quote begin) p own (free-list-in es p own got)))
     ((Op _ es) (free-list-in es p own got))
-    ((Apply f es) (free-list-in es p own (free-in f p own got)))
+    ((Apply f es) (free-in f p own (free-list-in es p own got)))
     ((Reset _) (fail (quote unrenamed)))
     ((Shift _ _) (fail (quote unrenamed)))))
 (define (free-sym x p own got) (-> (sym (-> (sym) int) (seq sym) (seq sym)) (seq sym))
   (if (%eq (p x) 0) got (if (mem? x got) got (if (mem? x own) got (if (mem? x (quote (#t #f))) got (%cons x got))))))
-(define (free-binds-in bs p own got) (-> ((seq Bind) (-> (sym) int) (seq sym) (seq sym)) (seq sym)) (if (%null? bs) got (free-binds-in (%cdr bs) p own (free-in (bind-value (%car bs)) p own got))))
-(define (free-list-in es p own got) (-> ((seq Expr) (-> (sym) int) (seq sym) (seq sym)) (seq sym)) (if (%null? es) got (free-list-in (%cdr es) p own (free-in (%car es) p own got))))
+(define (free-binds-in bs p own got) (-> ((seq Bind) (-> (sym) int) (seq sym) (seq sym)) (seq sym)) (if (%null? bs) got (free-in (bind-value (%car bs)) p own (free-binds-in (%cdr bs) p own got))))
+(define (free-list-in es p own got) (-> ((seq Expr) (-> (sym) int) (seq sym) (seq sym)) (seq sym)) (if (%null? es) got (free-in (%car es) p own (free-list-in (%cdr es) p own got))))
 
 (define (emit! cx i)
   (let ((j (if (%eq (num-at cx HOMES) 0) i (with-homes cx i))))

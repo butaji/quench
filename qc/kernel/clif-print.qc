@@ -440,7 +440,7 @@
                ((Let bs _) (if (any-gc? cx bs) (frame-by! cx t (lone-value bs)) 0))
                (else (if (gc-point? cx t) (frame-by! cx t (list t)) 0))))))
 (define (frame-by! cx t vs) (-> (PCx Expr (seq Expr)) int)
-  (let* ((live (keep-in (app (if (tab-get (counts-in cx SLOTTED) (name-at cx CUR-SELF)) (list (name-at cx CUR-SELF)) (quote ())) (free-p t (fn (x) (held? cx x)))) (counts-in cx SLOTTED)))
+  (let* ((live (keep-in (app (if (tab-get (counts-in cx SLOTTED) (name-at cx CUR-SELF)) (list (name-at cx CUR-SELF)) (quote ())) (rev (free-p t (fn (x) (held? cx x))))) (counts-in cx SLOTTED)))
         (one (if (pair? vs) (lone-bump cx (%car vs) (quote ())) (quote ()))))
     (if (pair? one) (names! cx COLD-LIVE (app (keep-in (%car one) (counts-in cx SLOTTED)) live)) (frame-open! cx live (quote ()) t))))
 (define (lone-bump cx e own) (-> (PCx Expr (seq sym)) (seq (seq sym)))
