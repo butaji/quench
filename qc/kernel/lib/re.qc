@@ -53,7 +53,7 @@
 (define (re-within free) (if (%eq free RE-REFS) RE-REFS RE-WITHIN))
 (define RE-ALL 4294967295)
 (define (re-bits n neg items)
-  (let ((t (%alloc n))) (begin (each-int (fn (w) (%store t w (let ((x (re-items-word items (%mul w 32)))) (if neg (%sub RE-ALL x) x)))) 0 n) t)))
+  (let ((t (fill-block n 0))) (begin (each-int (fn (w) (%store t w (let ((x (re-items-word items (%mul w 32)))) (if neg (%sub RE-ALL x) x)))) 0 n) t)))
 (define (re-class-word cls from)
   (let ((in (fn (a z) (re-range-word a z from))))
     (case cls
@@ -296,7 +296,7 @@
 (define (re-mark t c hs) (-> ((block (rest int)) int (seq ReNode)) int) (changes t) (let ((m (if (any? (fn (h) (if (re-ucp? h) (if (%lt c (RE-ASCII)) (re-set-match h c) #t) (re-hit? h c))) hs) 1 0))) (begin (%store t c m) m)))
 (define (re-starts node)
   (let ((h (re-heads node)))
-    (cond ((%cdr h) 0) ((pair? (%car h)) (let ((t (%alloc 256))) (begin (each-int (fn (b) (%store t b 2)) 0 256) (%cons t (%car h))))) (else (%car h)))))
+    (cond ((%cdr h) 0) ((pair? (%car h)) (%cons (fill-block 256 2) (%car h))) (else (%car h)))))
 (define (re-heads node)
   (match node
     ((ReChr _) (%cons (list node) #f))
