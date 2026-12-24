@@ -33,10 +33,11 @@
       (let ((s (%car ss)) (in (mark-cells cell sc)))
         (match s
           ((Return es _) (reply-of (exprs-in es) in))
-          ((If ps) (if (if (%lt (open-ends ps) 2) (flat-parts? ps) #f) (reply-if ps in (answers (%cdr ss) sc cell blk rest)) (reply-then (cs-if ps in) (answers (%cdr ss) sc cell blk rest))))
-          (else (reply-then (cstmt s in sc) (answers (%cdr ss) sc cell blk rest)))))))
+          ((If ps) (if (if (%lt (open-ends ps) 2) (flat-parts? ps) #f) (reply-if ps in (answers (%cdr ss) sc cell blk rest)) (reply-then (cs-if ps in) (%cdr ss) sc cell blk rest)))
+          (else (reply-then (cstmt s in sc) (%cdr ss) sc cell blk rest))))))
 (define (flat-parts? ps) (-> ((seq Part)) bool) (if (%null? ps) #t (if (flat? (part-block (%car ps))) (flat-parts? (%cdr ps)) #f)))
-(define (reply-then act rest) (-> (Act Reply) Reply) (fn (env) (let ((r (act env))) (if (%eq? r NORMAL) (rest env) (ret-vals r)))))
+(define (reply-then act ss sc cell blk rest) (-> (Act (seq Stmt) Scope truth (seq Stmt) Reply) Reply)
+  (let ((on (answers ss sc cell blk rest))) (fn (env) (let ((r (act env))) (if (%eq? r NORMAL) (on env) (ret-vals r))))))
 (define (reply-if ps sc rest) (-> ((seq Part) Scope Reply) Reply)
   (if (%null? ps) rest
       (match (%car ps)
