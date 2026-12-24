@@ -111,7 +111,7 @@
       ((global) (let ((rm (sc-realm sc))) (fn (env v) (js-put (realm-g (realm-here rm)) name v #f))))
       ((%with %evalvars) (cx-set name sc))
       ((entry) (cx-bind-set r name sc #f))
-      (else (let ((w (ref-writer r))) (if (soft-kind? (ref-kind r)) (fn (env v) (w env (soften v))) w))))))
+      (else (let ((w (if (once-kind? k) (once-writer (ref-hops r) (ref-slot r)) (ref-writer r)))) (if (soft-kind? (ref-kind r)) (fn (env v) (w env (soften v))) w))))))
 
 (define (decl-kind s) (name-of (kid s 1)))
 (define (lexical-decls ss) (-> ((seq Tree)) (seq (or sym (pair sym sym))))
