@@ -235,6 +235,11 @@
             (list "arity-before-evaluation" (probe "(dop %add ((v 777)))") arity)
             (list "dynamic-long" (probe "(dop %store ((k 0) (k 1) (k 2) (k 3)))") arity)
             (list "improper-operands" (probe "(dop %car ((k 1) . bad))") arity)
+            (list "zero-operand-effect" (probe "(dop %clock ())") (quote (residual (%clock) ())))
+            (list "named-allocation" (probe "(alloc unit ((k 2)))") (quote (residual (%alloc 2) ())))
+            (list "allocation-before-evaluation" (probe "(alloc unit ((v 99) (k 3)))") arity)
+            (list "improper-allocation" (probe "(alloc unit ((k 1) . tail))") arity)
+            (list "improper-before-unknown" (probe "(sop %bogus ((k 1) . tail))") arity)
             (list "allocation-short" (probe "(alloc 0 ())") arity)
             (list "record-short" (probe "(sop %rec ((k 2) (k ())))") arity)
             (list "unknown-operation" (probe "(sop %bogus ((k 1)))") (quote (mix-error (unknown-operation %bogus))))
@@ -293,6 +298,8 @@
             (list "missing-owner" (dispatch "ucall" "((4 5))") (quote (mix-error no-candidate)))
             (list "missing-body" (dispatch "mcall" "((5 7))") (quote (mix-error (no-lambda 7))))
             (list "duplicate-parameter" (lookup "5" "(5 (7 7) (v 7) () (0 0) foo 1 0 0)") (quote (mix-error duplicate-entry-id)))
+            (list "shared-id-bits" (lookup "5" "(5 (0 1048576 -1 1 -1048576) (k 42) () (0 0 0 0 0) foo 1 0 0)") (quote (residual (quote fn) ())))
+            (list "deep-duplicate-id" (lookup "5" "(5 (0 1048576 -1048576 0) (k 42) () (0 0 0 0) foo 1 0 0)") (quote (mix-error duplicate-entry-id)))
             (list "duplicate-capture" (lookup "5" "(5 () (v 7) (7 7) () foo 1 0 0)") (quote (mix-error duplicate-entry-id)))
             (list "capture-as-parameter" (lookup "5" "(5 (7) (v 7) (7) (0) foo 1 0 0)") (quote (mix-error duplicate-entry-id)))
             (list "invalid-parameter" (lookup "5" "(5 (x) (k 42) () (0) foo 1 0 0)") (quote (mix-error invalid-entry-id)))
@@ -399,6 +406,8 @@
   (maker-examples maker "clean"
     (quote ((share-head "(let () (%cons (%car p) (%car p)))"
                      (let ((v%1 (%car p))) (%cons v%1 v%1)))
+            (share-name-collision "(let () (fn (partm%1 partm%2 partm%3) (f (%car p) (%car p) partm%1 partm%2 partm%3)))"
+                     (fn (v%1 v%2 v%3) (let ((v%4 (%car p))) (f v%4 v%4 v%1 v%2 v%3))))
             (share-path "(let () (%cons (%cdr (%cdr p)) (%cdr (%cdr p))))"
                      (let ((v%1 (%cdr p))) (let ((v%2 (%cdr v%1))) (%cons v%2 v%2))))
             (share-callee "(let () ((%car p) (%car p)))" (let ((v%1 (%car p))) (v%1 v%1)))
