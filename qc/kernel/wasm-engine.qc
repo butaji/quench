@@ -44,7 +44,7 @@
 (define (ext-type ts x) (-> (Types Ext) GuestType)
   (match x
     ((ExtFunc f) (guest-type ts (%load f O-TYPE))) ((ExtGlobal c) (lone-type (%load c 1))) ((ExtTable t) (lone-type (limit-type (%load t 2))))
-    ((ExtTag t) (guest-type ts (iv (item t 0)))) (else (lone-type 0))))
+    ((ExtTag t) (guest-type ts (int-or-0 (item t 0)))) (else (lone-type 0))))
 (define (routine-args n a b c d e g more) (-> (int WVal WVal WVal WVal WVal WVal (seq WVal)) (seq WVal))
   (case n ((0) NIL) ((1) (list1 a)) ((2) (list2 a b)) ((3) (list3 a b c)) ((4) (%cons a (list3 b c d))) ((5) (%cons a (%cons b (list3 c d e)))) (else (app (%cons a (%cons b (%cons c (list3 d e g)))) more))))
 (define (host-routine n go) (-> (int (-> ((seq GuestVal)) GuestDone)) Routine)

@@ -36,9 +36,9 @@
   (match want
     ((VBits t n) (cond ((%eq t F32) (bits32? v (uw n))) ((%eq t F64) (match v ((AFloat _) (bool (%eq (f64-bits (f2 v)) n))) ((AnInt k) (bool (%eq k n))) (else #f))) (else (match v ((AnInt k) (bool (%eq k n))) (else #f)))))
     ((VNan t quiet) (nan-fits? (if (%eq t F32) (f32-bits (f2 v)) (f64-bits (f2 v))) (if (%eq t F32) 2143289344 9221120237041090560) (if (%eq t F32) 2147483647 MAX64) quiet))
-    ((VLanes w vs) (match v ((AnObj o) (lanes-fit? w (vals-of vs) (iv (item o 0)) (iv (item o 1)) 0)) (else #f)))
+    ((VLanes w vs) (match v ((AnObj o) (lanes-fit? w (vals-of vs) (int-or-0 (item o 0)) (int-or-0 (item o 1)) 0)) (else #f)))
     ((VNull) (bool (%null? v)))
-    ((VHost n) (match v ((AnObj o) (if (%eq (%load o O-TYPE) T-EXTERN) (bool (%eq (iv (item o 0)) n)) #f)) (else #f)))
+    ((VHost n) (match v ((AnObj o) (if (%eq (%load o O-TYPE) T-EXTERN) (bool (%eq (int-or-0 (item o 0)) n)) #f)) (else #f)))
     ((VRef h) (if (%eq h H-EXTERN) (bool (not (%null? v))) (is-ref? ts v h 0)))
     ((VEither vs) (any-fits? ts v (vals-of vs)))))
 (define (bits32? v n) (match v ((AnObj _) #f) (else (bool (%eq (f32-bits (f2 v)) n)))))

@@ -1,4 +1,4 @@
-(define (low v) (iv (item v 0))) (define (high v) (iv (item v 1)))
+(define (low v) (int-or-0 (item v 0))) (define (high v) (int-or-0 (item v 1)))
 (define (lane-mask w) (if (%eq w 64) -1 (%sub (%shl 1 w) 1)))
 (define (lu v w i) (let ((s (%mul w i))) (%and (lane-mask w) (if (%lt s 64) (ushr (low v) s) (ushr (high v) (%sub s 64))))))
 (define (ls v w i) (sign-from (lu v w i) w))
@@ -12,7 +12,7 @@
 (define (flane v w i) (-> (Obj int int) (or int float)) (let ((b (lu v w i))) (if (%eq w 32) (f32-of b) (f64-of b))))
 (define (fun1 w op x) (-> (int int Obj) WVal) (let ((f (un-fn op))) (vgen w (fn (i) (fbits-of w (f (flane x w i)))))))
 (define (fun2 w op x y) (-> (int int Obj Obj) WVal) (let ((f (bin-fn op))) (vgen w (fn (i) (fbits-of w (f (flane x w i) (flane y w i)))))))
-(define (fcmp w op x y) (-> (int int Obj Obj) WVal) (let ((f (bin-fn op))) (vgen w (fn (i) (%sub 0 (iv (f (flane x w i) (flane y w i))))))))
+(define (fcmp w op x y) (-> (int int Obj Obj) WVal) (let ((f (bin-fn op))) (vgen w (fn (i) (%sub 0 (int-or-0 (f (flane x w i) (flane y w i))))))))
 (define (fpick w most x y) (-> (int bool Obj Obj) WVal)
   (vgen w (fn (i) (let* ((a (fl (flane x w i))) (b (fl (flane y w i))) (take (if most (%flt a b) (%flt b a)))) (if take (lu y w i) (lu x w i))))))
 (define (icmp w k x y) (-> (int int Obj Obj) WVal)
@@ -39,7 +39,7 @@
     (case k
       ((0) (vgen w (fn (i) (let ((a (ls x w i))) (if (%lt a 0) (%sub 0 a) a))))) ((1) (vgen w (fn (i) (%sub 0 (ls x w i)))))
       ((3) (all-true x w 0)) ((4) (bit-mask x w 0 0)) ((7 8 9 10) (extended w x (%sub k 7) 0))
-      ((11) (let ((n (%and (iv yv) (%sub w 1)))) (vgen w (fn (i) (%shl (lu x w i) n))))) ((12) (let ((n (%and (iv yv) (%sub w 1)))) (vgen w (fn (i) (%shr (ls x w i) n))))) ((13) (let ((n (%and (iv yv) (%sub w 1)))) (vgen w (fn (i) (ushr (lu x w i) n)))))
+      ((11) (let ((n (%and (int-or-0 yv) (%sub w 1)))) (vgen w (fn (i) (%shl (lu x w i) n))))) ((12) (let ((n (%and (int-or-0 yv) (%sub w 1)))) (vgen w (fn (i) (%shr (ls x w i) n))))) ((13) (let ((n (%and (int-or-0 yv) (%sub w 1)))) (vgen w (fn (i) (ushr (lu x w i) n)))))
       (else
        (let ((y (a-vec yv)))
          (case k
@@ -50,7 +50,7 @@
            ((24) (vgen w (fn (i) (max-int (ls x w i) (ls y w i))))) ((25) (vgen w (fn (i) (max-int (lu x w i) (lu y w i))))) ((27) (vgen w (fn (i) (%shr (%add (%add (lu x w i) (lu y w i)) 1) 1))))
            ((26) (vgen w (fn (i) (dots x y (%mul 2 i) 2 16 32)))) (else (multiplied w x y (%sub k 28)))))))))
 (define (vector-spot env a b x n) (-> (Frame int int WVal int) int)
-  (spot (mem-of-inst (env-out env) (%shr b 8)) (iv x) a n))
+  (spot (mem-of-inst (env-out env) (%shr b 8)) (int-or-0 x) a n))
 (define (vector-mem env b) (%load (mem-of-inst (env-out env) (%shr b 8)) 0))
 (define (load-lanes text at w signed) (-> (sym int int bool) Obj)
   (let ((h (%div w 2))) (vgen w (fn (i) (let ((v (bytes-at text (%add at (%mul i (%div h 8))) (%div h 8)))) (if signed (sign-from v h) v))))))
@@ -71,13 +71,13 @@
     ((%lt n 21)
      (case n
        ((12) (vec a b)) ((13) (let ((p (a-vec x)) (q (a-vec y)) (m (vec a b))) (vgen 8 (fn (i) (let ((k (lu m 8 i))) (if (%lt k 16) (lu p 8 k) (lu q 8 (%sub k 16))))))))
-       ((14) (swizzled (a-vec x) (a-vec y))) ((15) (vgen 8 (fn (i) (iv x)))) ((16) (vgen 16 (fn (i) (iv x)))) ((17) (vgen 32 (fn (i) (iv x)))) ((18) (vec (iv x) (iv x)))
+       ((14) (swizzled (a-vec x) (a-vec y))) ((15) (vgen 8 (fn (i) (int-or-0 x)))) ((16) (vgen 16 (fn (i) (int-or-0 x)))) ((17) (vgen 32 (fn (i) (int-or-0 x)))) ((18) (vec (int-or-0 x) (int-or-0 x)))
        ((19) (let ((v (f32-bits (f2 x)))) (vgen 32 (fn (i) v)))) (else (let ((v (f64-bits (f2 x)))) (vec v v)))))
     ((%lt n 35)
      (let ((v (a-vec x)))
        (case n
-         ((21) (ls v 8 a)) ((22) (lu v 8 a)) ((23) (with-lane v 8 a (iv y))) ((24) (ls v 16 a)) ((25) (lu v 16 a)) ((26) (with-lane v 16 a (iv y))) ((27) (ls v 32 a)) ((28) (with-lane v 32 a (iv y)))
-         ((29) (lu v 64 a)) ((30) (with-lane v 64 a (iv y))) ((31) (flane v 32 a)) ((32) (with-lane v 32 a (f32-bits (f2 y)))) ((33) (flane v 64 a)) (else (with-lane v 64 a (f64-bits (f2 y)))))))
+         ((21) (ls v 8 a)) ((22) (lu v 8 a)) ((23) (with-lane v 8 a (int-or-0 y))) ((24) (ls v 16 a)) ((25) (lu v 16 a)) ((26) (with-lane v 16 a (int-or-0 y))) ((27) (ls v 32 a)) ((28) (with-lane v 32 a (int-or-0 y)))
+         ((29) (lu v 64 a)) ((30) (with-lane v 64 a (int-or-0 y))) ((31) (flane v 32 a)) ((32) (with-lane v 32 a (f32-bits (f2 y)))) ((33) (flane v 64 a)) (else (with-lane v 64 a (f64-bits (f2 y)))))))
     ((%lt n 45) (icmp 8 (%sub n 35) (a-vec x) (a-vec y))) ((%lt n 55) (icmp 16 (%sub n 45) (a-vec x) (a-vec y))) ((%lt n 65) (icmp 32 (%sub n 55) (a-vec x) (a-vec y)))
     ((%lt n 71) (fcmp 32 (%add n 26) (a-vec x) (a-vec y))) ((%lt n 77) (fcmp 64 (%add n 26) (a-vec x) (a-vec y)))
     ((%lt n 84)

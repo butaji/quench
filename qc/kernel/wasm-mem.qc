@@ -28,8 +28,8 @@
 (define (store-size op) (case op ((58 60) 1) ((59 61) 2) ((55 57) 8) (else 4)))
 (define (store-fn op) (-> (int) (-> (sym int WVal) int))
   (case op
-    ((54 62) (fn (t at v) (write-4 t at (iv v)))) ((55) (fn (t at v) (write-8 t at (iv v)))) ((56) (fn (t at v) (write-4 t at (f32-bits (f2 v))))) ((57) (fn (t at v) (write-8 t at (f64-bits (f2 v)))))
-    ((58 60) (fn (t at v) (write-1 t at (iv v)))) (else (fn (t at v) (write-2 t at (iv v))))))
+    ((54 62) (fn (t at v) (write-4 t at (int-or-0 v)))) ((55) (fn (t at v) (write-8 t at (int-or-0 v)))) ((56) (fn (t at v) (write-4 t at (f32-bits (f2 v))))) ((57) (fn (t at v) (write-8 t at (f64-bits (f2 v)))))
+    ((58 60) (fn (t at v) (write-1 t at (int-or-0 v)))) (else (fn (t at v) (write-2 t at (int-or-0 v))))))
 (define (page-cap l) (match l ((WLimit wide _ high _ _) (let ((top (if wide 281474976710656 65536))) (if (%lt high 0) top (min-int high top))))))
 (define MOST-PAGES 65536)
 (define (mem-new l) (-> (WLimit) Mem)
