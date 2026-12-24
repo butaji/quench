@@ -113,7 +113,7 @@
 
 (define (known-fn w t) (-> (Ways data) (seq FnAt))
   (over (fn (f acc) (over (fn (d out) (match d ((FnAt _ ps _) (if (%eq (len-from ps 0) (wide-of (args-of t))) (%cons d out) out)))) acc (fn-of w f))) (quote ()) (callee-of t)))
-(define (only-reads? h) (-> (data) truth) (case h ((%load %at %slot %len %kind %kindeq %null? %ptr? %eq? %symbyte %byte-len %byte-set %slice %symcat %copy) #t) (else #f)))
+(define (only-reads? h) (-> (data) truth) (case h ((%load %at %slot %len %kind %kindeq %null? %ptr? %eq? %symbyte %byte-len %byte-set %get32 %get64 %put32 %put64 %slice %symcat %copy) #t) (else #f)))
 (data Held (Kept) (Loose (seen (seq sym))))
 (define (held-all w x ts h) (-> (Ways sym (seq data) Held) Held) (over (fn (e acc) (match acc ((Kept) acc) ((Loose seen) (held-in w x e seen)))) h ts))
 (define (held-if yes seen) (-> (truth (seq sym)) Held) (if yes (Kept) (Loose seen)))
