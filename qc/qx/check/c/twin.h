@@ -41,7 +41,7 @@ typedef double NUM;
 #define show show_real
 static int32_t low(double x) { W; W; W; if (x > -0x1p63 && x < 0x1p63) return (int32_t)(int64_t)x; W; W; x = fmod(x, 0x1p32); return x != x ? 0 : (int32_t)(int64_t)x; }
 #define MOD(a, b) (W, fmod(a, b))
-#define DIV(a, b) (W, W, floor((a) / (b)))
+#define DIV(a, b) (W, W, floor((double)(a) / (b)))
 #define BITS(e) (W, W, W, W, (double)(int32_t)(e))
 #define BAND(a, b) BITS(low(a) & low(b))
 #define BOR(a, b) BITS(low(a) | low(b))

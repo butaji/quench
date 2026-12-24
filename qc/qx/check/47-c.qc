@@ -34,6 +34,7 @@
           ((not (ran? made)) (%symcat "no C: " (shorten (not-c-said s))))
           ((< (len ms) 2) (%symcat "not C: " (shorten (not-c-said s))))
           ((not (same-number? got want)) (cat (list "the C prints " got ", its twin " want)))
+          ((has-text? "// not C, and loops" (not-c-said s)) (%symcat "not C: " (shorten (not-c-said s))))
           ((< most work) (cat (list "work " work ", the twin " (int-nth told 0) ", at most " most)))
           (else ""))))
 (define (c-run ss) (-> ((seq Sample)) (seq (pair Sample sym)))
