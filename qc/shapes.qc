@@ -15,7 +15,7 @@
  (takes sn-binds snlook snst snfacts (pair rbind rbinds)) (gives sn-binds (pair (or nil (pair snfacts nil)) snst)) (takes sn-values snlook snst snfacts rbinds)
  (gives sn-values (pair (or nil (pair snfacts nil)) snst)) (takes sn-if snlook sntest snfacts rterm rterm) (gives sn-if snrun) (takes sn-branch snlook snst snfacts snway rterm) (gives sn-branch snrun)
  (takes sn-test snlook snst snfacts rterm) (gives sn-test sntest) (takes sn-either snlook sntest snfacts rterm rterm) (gives sn-either sntest) (takes sn-tried snlook snst snfacts snway rterm)
- (gives sn-tried sntest) (takes sn-kinds snlook snst snfacts rterm rterm rterm) (gives sn-kinds sntest) (takes sn-kinds-of snrun rterm) (gives sn-kinds-of sntest)
+ (gives sn-tried sntest) (takes sn-kinds snlook snst snfacts rterm rterm rterm) (gives sn-kinds sntest) (takes sn-kinds-of snrun rterm) (takes sn-sizes-of snrun rterm int) (gives sn-kinds-of sntest) (gives sn-sizes-of sntest)
  (takes sn-pair snlook snst snfacts rterm rterm (-> (snfact snfact) snways)) (gives sn-pair sntest) (takes sn-op snlook snst snfacts ropnode) (gives sn-op snrun) (gives residual rterm)
  (takes in-turn rterms) (gives in-turn rterm) (takes given-names _ rterm) (gives given-names rterm) (takes quoted-value snfacts rterm) (takes fixed-ints _ snfacts) (gives fixed-ints snfacts)
  (takes call-of rterm rterms) (takes head-call sym rterms) (gives head-call ropnode) (gives call-of ropnode) (takes sn-made sym (seq snfact)) (gives sn-made snfact) (takes row-fact sym) (gives row-fact snfact) (takes sn-args snlook snst snfacts rterms (seq snfact))
