@@ -162,7 +162,7 @@
             (if (%null? w) (Apart (quote text)) (match (ag-same j (%car v) (%car w) m) ((Met m2) (ag-same-names j (%cdr xs) env in m2)) (else (Apart (quote text)))))))))
 (define (ag-open j f vs k known) (-> (Judge Val (seq Val) (seq Frame) (seq Told)) Stop)
   (match f
-    ((Shut _ ps body env) (if (%eq (len ps) (len vs)) (ag-run j body (fold (fn (p e) (bind-val e (%car p) (%cdr p))) env (zip ps vs)) k known) (Lost (quote arguments))))
+    ((Shut _ ps body env) (if (%eq (len ps) (len vs)) (ag-run j body (ag-bind-args env ps vs) k known) (Lost (quote arguments))))
     (else (Lost (quote not-a-function)))))
 
 (define (ag-meet j a b known m) (-> (Judge Stop Stop (seq Told) KeyMap) Met) (begin ((%load j J-KEEP-PATH) known) (ag-met j a b known m)))
@@ -295,13 +295,28 @@
   (cond ((not (pair? t)) names) ((%eq? (%car t) (quote quote)) names)
         ((%eq? (%car t) (quote fn)) (ag-params (kid t 2) (fold (fn (p in) (if (sym? p) (put-name in p (Unset)) in)) names (all-kids (kid t 1)))))
         (else (ag-params (%cdr t) (ag-params (%car t) names)))))
+(define (ag-bind-args env ps vs) (-> (KeyMap (seq sym) (seq Val)) KeyMap)
+  (fold (fn (p e) (bind-val e (%car p) (%cdr p))) env (zip ps vs)))
+;; Keep only the generic result in J-ENDING. Recursive calls may change argument kinds.
+(define (ag-call-end j f args) (-> (Judge Val (seq Val)) Ends)
+  (let ((e (ag-ends-of j f (Bare))))
+    (match e
+      ((Many) (match f
+        ((Shut _ ps body env)
+          (let ((ks (map (fn (v) (ag-kind-word j v)) args)))
+            (if (if (%eq (len ps) (len ks)) (any? (fn (k) (not (%eq? k (quote none)))) ks) #f)
+                (let ((vs (map (fn (k) (if (%eq? k (quote none)) (ag-thing j) (ag-kinded j k))) ks)))
+                  (begin ((%load j J-LOOK) 1) (ag-ends j body (ag-bind-args env ps vs) (Bare))))
+                e)))
+        (else e)))
+      (else e))))
 (define (ag-calls-kin j a b known m) (-> (Judge Stop Stop (seq Told) KeyMap) Met)
   (match a
     ((Enter f as k) (match b
       ((Enter g bs k2)
         (let ((r (ag-called j f g as bs m)))
           (match r
-            ((Met m2) (let ((s (ag-returned j (ag-both-end (ag-ends-of j f (Bare)) (ag-ends-of j g (Bare))) k k2 (ag-forget j known) m2))) (match s ((Met _) s) (else (if (%lt LOOKS-AGAIN (ag-second-looks known)) s (ag-or j s a b (%cons (Second-look) known) m))))))
+            ((Met m2) (let ((s (ag-returned j (ag-both-end (ag-call-end j f as) (ag-call-end j g bs)) k k2 (ag-forget j known) m2))) (match s ((Met _) s) (else (if (%lt LOOKS-AGAIN (ag-second-looks known)) s (ag-or j s a b (%cons (Second-look) known) m))))))
             (else (ag-or j r a b known m)))))
       (else (Apart (quote no-such-call)))))
     (else (Apart (quote no-such-call)))))
