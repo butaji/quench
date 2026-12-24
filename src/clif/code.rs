@@ -178,11 +178,31 @@ const KINDS: [Reloc; 6] = [Reloc::Abs8, Reloc::Abs4, Reloc::X86PCRel4, Reloc::X8
 /// A function to compile. Its names say what its references and its source locations point at.
 pub struct Built { pub id: FuncId, pub func: Function, pub names: Vec<&'static str>, file: Option<std::path::PathBuf> }
 
+const FRAME: [u8; 4] = [0x55, 0x48, 0x89, 0xe5];
+const UNFRAME: [u8; 4] = [0x48, 0x89, 0xec, 0x5d];
+const NO_FRAME: [u8; 4] = [0x90; 4];
+
+/// A function that calls nothing and keeps nothing on the stack needs no frame, but Cranelift makes one for each. Such a body is entered
+/// behind the code that makes the frame, and each way out is moved over the code that drops it. A body whose ways out are not all found stays.
+fn frameless(f: &Function, code: &mut [u8], relocs: &mut [(u32, Reloc, String, i64)]) {
+    let ops: Vec<_> = f.layout.blocks().flat_map(|b| f.layout.block_insts(b)).map(|i| f.dfg.insts[i].opcode()).collect();
+    let sub_rsp = code.get(4..7).is_some_and(|c| matches!(c, [0x48, 0x81 | 0x83, 0xec]));
+    if !code.starts_with(&FRAME) || sub_rsp || f.signature.params.len() > 6 || ops.iter().any(|o| o.is_call() && !o.is_terminator()) { return }
+    let way = |c: &[u8]| match c { [0xc3, ..] => 1, [0xff, 0xe0..=0xe7, ..] => 2, [0x41, 0xff, 0xe0..=0xe7, ..] => 3, [0xe9, ..] => 5, _ => 0 };
+    let outs: Vec<_> = (0..code.len()).filter(|&i| code[i..].starts_with(&UNFRAME)).map(|i| (i, way(&code[i + 4..]))).collect();
+    if outs.len() != ops.iter().filter(|o| o.is_return()).count() || outs.iter().any(|o| o.1 == 0) { return }
+    for (i, n) in outs {
+        code.copy_within(i + 4..i + 4 + n, i);
+        for r in relocs.iter_mut().filter(|r| n == 5 && r.0 as usize == i + 5) { r.0 -= 4 }
+    }
+    code[..4].copy_from_slice(&NO_FRAME);
+}
+
 /// FILE is where the body of a function with this text is kept: see `Unit::kept`.
 fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names: &[&str], file: Option<&std::path::Path>) -> Result<Body, String> {
     ctx.compile(isa, &mut ControlPlane::default()).map_err(|e| format!("{}: {:?}", e.func.name, e.inner))?;
     let compiled = ctx.compiled_code().ok_or("a function without compiled code")?;
-    let code = compiled.code_buffer().to_vec();
+    let mut code = compiled.code_buffer().to_vec();
     let runs = compiled.buffer.get_srclocs_sorted().iter().map(|s| (s.start, s.loc.as_abs())).filter(|r| !r.1.is_default()).fold(Vec::<(u32, u32)>::new(), |mut v, (at, op)| { if v.last().is_none_or(|l| l.1 != op.bits()) { v.push((at, op.bits())) } v });
     let runs = runs.into_iter().map(|(at, k)| (at, names[(k & 0xffff) as usize].to_string() + &if k >> 16 > 0 { format!("#{}", k >> 16) } else { String::new() })).collect();
     let mut relocs = Vec::new();
@@ -193,6 +213,7 @@ fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names:
         let n = ctx.func.params.user_named_funcs().get(*reff).ok_or_else(|| format!("{}: a reference to an unknown function or symbol", ctx.func.name))?;
         relocs.push((r.offset, r.kind, names[n.index as usize].to_string(), r.addend));
     }
+    if compiled.buffer.frame_layout().is_some_and(|f| f.frame_to_fp_offset == 0) { frameless(&ctx.func, &mut code, &mut relocs) }
     let body = Body { code, relocs, runs };
     if let Some(file) = file {
         let _ = std::fs::create_dir_all(file.with_file_name("")).and_then(|()| std::fs::write(file, body.words()));
@@ -294,7 +315,7 @@ impl Unit {
             size = offs[i] + b.code.len();
         }
         let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
-        let at = |name: &str| self.names.get(name).and_then(|&f| self.bodies[f as usize].as_ref().map(|_| base + offs[f as usize])).or_else(|| self.shims.iter().position(|s| s.0 == name).map(|k| base + STUB * k)).or_else(|| data.get(name).copied()).unwrap_or(0);
+        let at = |name: &str| self.names.get(name).and_then(|&f| self.bodies[f as usize].as_ref().map(|b| base + offs[f as usize] + if b.code.starts_with(&NO_FRAME) { 4 } else { 0 })).or_else(|| self.shims.iter().position(|s| s.0 == name).map(|k| base + STUB * k)).or_else(|| data.get(name).copied()).unwrap_or(0);
         let runs: Vec<Vec<(usize, String)>> = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|(r, op)| (base + offs[i] + *r as usize, op.clone())).collect()).collect();
         write_stubs(base, self.shims.iter().map(|s| s.1));
         writing(|| -> Result<(), String> {
