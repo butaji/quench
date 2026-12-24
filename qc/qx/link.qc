@@ -64,7 +64,7 @@
                     0 rs ins))))
 (define (compiler-image lang) (-> (sym) str) (open-image (cat (list "compiler-" (%sys-text lang))) (quote svals) (form-of (in-tree (compiler lang)))))
 (define (compiled lang file slot) (-> (sym sym int) Residual)
-  (begin (compiled-data (compiler-image lang) (given lang (interpreted lang file)) slot)
+  (begin (compiled-data (compiler-image lang) (given (source-of lang file)) slot)
          (residual-of (%sys-text lang) (value-of (quote bc) (quoted (kept slot)) 14))))
 (define (compiled-data img data slot)
   (let ((in (cat (list (io-of img) ".in"))))
