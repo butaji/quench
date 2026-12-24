@@ -1,6 +1,5 @@
 (cells VS-F VS-STATE VS-TRACK VS-IDOM VS-CONSTS VS-NAMED VS-HELD VS-CALLS VS-HERE VS-PIN VS-AT VS-LOST VS-OUT VS-KILLS)
 (data Known (Known (base Ins) (index Ins) (by int) (imm int) (size int) (value Ins) (from int) (fixed bool)))
-(data (Ints64 bare) (InInts64 (words (block (rest int)))))
 (data (Vs state) (Vs (f Fn) (state int) (track bool) (idom Ints64) (consts ValTab) (named NameTab) (held (seq Known)) (calls int) (here int) (pin Ins) (at int) (lost bool) (out (seq Ins)) (kills Ints64)))
 (define NOWHERE 1099511627776)
 (define KEEP-MOST 25)
