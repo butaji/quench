@@ -150,7 +150,10 @@ Error.stackTraceLimit = 10; let via;
 // Agents (agent-base, in npm and every proxy agent) tell https from http by a frame of node:https in the stack.
 N.framed = (o) => { for (const k of ['get', 'request']) { const f = o[k]; Object.defineProperty(o[k] = function(...a) { const was = via; via = new CallSite('node:https'); try { return f.apply(this, a); } finally { via = was; } }, 'name', { value: k }); } };
 // What Node walks through step by step is asked in one go first: a path that is clean already, and the real path of a file that is there.
-const more = { path: `
+const more = {
+// The engine reads types itself, by the file's name: the loader gives it the text as it is.
+'internal/modules/esm/formats': "\nextensionFormatMap['.tsx'] = 'module-typescript';",
+path: `
 const walk = normalizeString; normalizeString = (p, up, sep, is) => sep !== '/' || p[0] === '.' || primordials.StringPrototypeIncludes(p, '/.') || primordials.StringPrototypeIncludes(p, '//') ? walk(p, up, sep, is) : StringPrototypeSlice(p, p[0] === '/' ? 1 : 0, p.length > 1 && p[p.length - 1] === '/' ? -1 : undefined);`,
 fs: `
 { const walk = fs.realpathSync, { native } = walk; fs.realpathSync = Object.assign(function realpathSync(p, options) { if (typeof p === 'string' && typeof options !== 'string' && !options?.encoding) try { return native(pathModule.resolve(p)); } catch {} return walk(p, options); }, { native }); }`,
@@ -172,8 +175,8 @@ fs: `
 https: "\ninternalBinding('util').framed(module.exports);",
 // The engine reads TypeScript itself, by the file's name, and keeps what its types say: Node's stripper would take 3 MB of WebAssembly to throw that away. A source map still comes from it.
 'internal/modules/typescript': `
-{ const strip = module.exports.stripTypeScriptModuleTypes;
-  module.exports.stripTypeScriptModuleTypes = (source, filename) => getOptionValue('--enable-source-maps') || isUnderNodeModules(filename) ? strip(source, filename) : source; }` };
+{ const strip = module.exports.stripTypeScriptModuleTypes, { typed } = internalBinding('modules');
+  module.exports.stripTypeScriptModuleTypes = (source, file) => !typed(file) || getOptionValue('--enable-source-maps') || isUnderNodeModules(file) ? strip(source, file) : source; }` };
 Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace, site = new CallSite(); let s = typeof prep === 'function' ? prep(o, Array(Math.min(prep.name === 'ErrorPrepareStackTrace' ? 2 : 10, Error.stackTraceLimit)).fill(site).fill(via ?? site, 1)) : undefined; Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= `${o.name ?? 'Error'}${o.message ? ': ' + o.message : ''}\n    at ${site}`, set: (v) => { s = v; }, configurable: true, enumerable: false }); };
 { const { get, set } = Object.getOwnPropertyDescriptor(Error.prototype, 'stack'); Object.defineProperty(Error.prototype, 'stack', { get() { if (get.call(this) === undefined || !Object.isExtensible(this)) return get.call(this); Error.captureStackTrace(this); return this.stack; }, set(value) { H.kind(this) === 'error' || typeof value !== 'string' ? Object.defineProperty(this, 'stack', { __proto__: null, value, writable: true, configurable: true, enumerable: H.kind(this) !== 'error' }) : set.call(this, value); }, configurable: true, enumerable: false }); }
 for (const g of ['console', 'performance', 'print', 'require']) delete globalThis[g];
