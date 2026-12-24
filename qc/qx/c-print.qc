@@ -202,7 +202,7 @@
 (define (stmt-c t end in last? fs ty) (-> (data CEnd sym bool (seq CFn) CWords) sym)
   (cond ((head-in? t (quote let)) (let-c (keep (fn (b) (jump-bound? b ty)) (all-kids (kid t 1))) t end in last? fs ty))
         ((if (pair? t) (jump-word? (text-or-empty (%car t)) ty) #f) (let ((ms (moved (jump-params (text-or-empty (%car t)) ty) (kids-from t 1)))) (cat (list (sets-c ms in fs ty) (line-c in (cat (list "goto " (c-name (%car t)) ";")))))))
-        ((if (if (head-in? t (quote if)) (not (negates? t)) #f) (if (match end ((Return f) (self-call? t f)) (else #f)) #t (if (has-let? t) #t (jumps? t ty))) #f)
+        ((if (if (head-in? t (quote if)) (if (negates? t) #f (not (flag-of? t))) #f) (if (match end ((Return f) (self-call? t f)) (else #f)) #t (if (has-let? t) #t (jumps? t ty))) #f)
           (let ((then (stmt-c (kid t 2) end (%symcat in "  ") #f fs ty)) (test (cat (list "if (" (tested-c (kid t 1) fs ty) ") {"))))
             (match end
               ((Return _) (cat (list (line-c in test) then (line-c in "}") (stmt-c (kid t 3) end in last? fs ty))))
