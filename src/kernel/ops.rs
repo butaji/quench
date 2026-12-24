@@ -66,6 +66,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%seg-start", |_, _| Err("%seg-start: only printed code has it".into())),
     ("%seg-switch", |_, _| Err("%seg-switch: only printed code has it".into())),
     ("%enter", |_, _| Err("%enter: only printed code has it".into())),
+    ("%enter-with", |_, _| Err("%enter-with: only printed code has it".into())),
     ("%sig-enter", |_, _| Err("%sig-enter: only printed code has it".into())),
     ("%sig-back", |_, _| Err("%sig-back: only printed code has it".into())),
     ("%seg-mark", |_, a| Ok(super::native::seg_mark(a[0], a[1]))),

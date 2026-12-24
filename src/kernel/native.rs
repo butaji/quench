@@ -159,6 +159,8 @@ const CODE_BASE: u64 = super::mem::layout("CODE-BASE");
 /// A host image (qx's own driver) lives at its own addresses, so the images it builds and runs map at CODE_BASE beside it.
 /// A host builds the next host at the other of the two bases, so qx's driver image can print its successor.
 const HOST_BASES: [u64; 2] = [0x6000_0000_0000, 0x6400_0000_0000];
+/// The program that starts others lives beside both.
+const START_BASE: u64 = 0x6800_0000_0000;
 const STATICS_AFTER: u64 = 0x0800_0000_0000;
 const MAGIC: &[u8; 8] = b"QKNATIV8";
 /// Header bytes: magic, then table, code length, static length, ops fingerprint, code address, static address, runtime key, heap length, line marks length, and the function to start with, 0 for the main entry.
@@ -212,8 +214,8 @@ fn file(head: [u64; 10], code: &[u8], made: [(u64, usize); 3]) -> Vec<u8> {
 
 /// BY lowers SRC, as `lower_for` takes it. WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` or `typed` for a runtime that programs link to, whose image holds what its definitions made, or (IMPORTS CODE STATICS KEY TEXTS) for a program linked to a runtime, whose texts it uses as its own.
 pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), String> {
-    let host = super::name(world) == Some("host");
-    let base = if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
+    let host = matches!(super::name(world), Some("host" | "start"));
+    let base = if super::name(world) == Some("start") { START_BASE } else if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
     let m = Mem::at(base + STATICS_AFTER);
     let (imports, code_base, key) = match items(world).into_iter().map(|w| (w, super::int(w))).collect::<Vec<_>>()[..] {
         [(imports, _), (_, Some(code)), (_, Some(statics)), (_, Some(key)), (texts, _)] => { for t in items(texts) { if let Some(at) = super::int(super::car(super::cdr(t))) { m.keep_str(show(super::car(t)).as_bytes(), W::ptr(at as u64)) } } m.static_from(statics as u64); (imports, code as u64, key as u64) }
