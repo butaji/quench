@@ -26,7 +26,7 @@
 (define (intl-type-option opts name) (-> (JSObject sym) (or sym nil))
   (let ((v (intl-get-text opts name (quote ()) (quote ()))))
     (cond ((%null? v) v)
-          ((intl-type-subs? (intl-split v)) (intl-lower v))
+          ((intl-type-subs? (intl-split v)) (tlower v))
           (else (throw-range (quote invalid-type-option))))))
 (define (intl-type-subs? subs) (-> ((seq sym)) bool)
   (cond ((%null? subs) #t)
