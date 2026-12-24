@@ -126,7 +126,7 @@ N.run = () => {
   }
 };
 // Bindings: each file gives { name: (N) => object }; a binding is what all files give for its name.
-const made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'tls', 'zlib', 'message', 'bits', 'napi', 'http2', 'vm', 'wasi'];
+const { FIXED } = await import('./base.mjs'), made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'tls', 'zlib', 'message', 'bits', 'napi', 'http2', 'vm', 'wasi'];
 for (const f of files) for (const [n, g] of Object.entries((await import('./' + f + '.mjs')).default)) (make[n] ??= []).push(g);
 const missing = N.missing = new Set();
 const open = (n, o) => lazy((k) => { missing.add(n + '.' + k); }, o);
@@ -150,19 +150,33 @@ Error.stackTraceLimit = 10; let via;
 // Agents (agent-base, in npm and every proxy agent) tell https from http by a frame of node:https in the stack.
 N.framed = (o) => { for (const k of ['get', 'request']) { const f = o[k]; Object.defineProperty(o[k] = function(...a) { const was = via; via = new CallSite('node:https'); try { return f.apply(this, a); } finally { via = was; } }, 'name', { value: k }); } };
 // What Node walks through step by step is asked in one go first: a path that is clean already, and the real path of a file that is there.
-const more = { path: `
+const more = {
+// The engine reads types itself, by the file's name: the loader gives it the text as it is.
+'internal/modules/esm/formats': "\nextensionFormatMap['.tsx'] = 'module-typescript';",
+path: `
 const walk = normalizeString; normalizeString = (p, up, sep, is) => sep !== '/' || p[0] === '.' || primordials.StringPrototypeIncludes(p, '/.') || primordials.StringPrototypeIncludes(p, '//') ? walk(p, up, sep, is) : StringPrototypeSlice(p, p[0] === '/' ? 1 : 0, p.length > 1 && p[p.length - 1] === '/' ? -1 : undefined);`,
 fs: `
 { const walk = fs.realpathSync, { native } = walk; fs.realpathSync = Object.assign(function realpathSync(p, options) { if (typeof p === 'string' && typeof options !== 'string' && !options?.encoding) try { return native(pathModule.resolve(p)); } catch {} return walk(p, options); }, { native }); }`,
 'internal/modules/package_json_reader': '\nconst walked = findParentPackageJSON; findParentPackageJSON = (f) => modulesBinding.parent(f, walked);',
 'internal/modules/cjs/loader': `
 { const { Module } = module.exports, resolve = Module._resolveFilename, find = Module._findPath, { found } = internalBinding('modules');
-  Module._resolveFilename = function(request, parent, isMain, options) { return !isMain && options == null && parent?.id && parent.filename && Module._findPath === find && found(parent.filename, request, ObjectKeys(Module._extensions)) || ReflectApply(resolve, this, arguments); }; }`,
+  Module._resolveFilename = function(request, parent, isMain, options) { return !isMain && options == null && parent?.id && parent.filename && Module._findPath === find && found(parent.filename, request, ObjectKeys(Module._extensions)) || ReflectApply(resolve, this, arguments); };
+  const sync = Module.syncBuiltinESMExports; Module.syncBuiltinESMExports = function syncBuiltinESMExports() { internalBinding('module_wrap').syncBuiltins(); sync(); }; }`,
+'internal/modules/run_main': `
+{ const { mainModule, runModule } = internalBinding('module_wrap'), { entry_point_module_private_symbol } = internalBinding('util').privateSymbols, any = executeUserEntryPoint;
+  module.exports.executeUserEntryPoint = function executeUserEntryPoint(main = process.argv[1]) {
+    const url = mainModule(main); if (url === undefined) return any(main);
+    process.mainModule = undefined; require('internal/modules/helpers').setHasStartedUserESMExecution();
+    globalThis[entry_point_module_private_symbol] = { url };
+    globalThis[entry_point_promise_private_symbol] = (async () => {
+      try { await undefined; await runModule(url); } catch (err) { if (hasUncaughtExceptionCaptureCallback()) process._fatalException(err); else triggerUncaughtException(err, true); }
+    })();
+  }; }`,
 https: "\ninternalBinding('util').framed(module.exports);",
 // The engine reads TypeScript itself, by the file's name, and keeps what its types say: Node's stripper would take 3 MB of WebAssembly to throw that away. A source map still comes from it.
 'internal/modules/typescript': `
-{ const strip = module.exports.stripTypeScriptModuleTypes;
-  module.exports.stripTypeScriptModuleTypes = (source, filename) => getOptionValue('--enable-source-maps') || isUnderNodeModules(filename) ? strip(source, filename) : source; }` };
+{ const strip = module.exports.stripTypeScriptModuleTypes, { typed } = internalBinding('modules');
+  module.exports.stripTypeScriptModuleTypes = (source, file) => !typed(file) || getOptionValue('--enable-source-maps') || isUnderNodeModules(file) ? strip(source, file) : source; }` };
 Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace, site = new CallSite(); let s = typeof prep === 'function' ? prep(o, Array(Math.min(prep.name === 'ErrorPrepareStackTrace' ? 2 : 10, Error.stackTraceLimit)).fill(site).fill(via ?? site, 1)) : undefined; Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= `${o.name ?? 'Error'}${o.message ? ': ' + o.message : ''}\n    at ${site}`, set: (v) => { s = v; }, configurable: true, enumerable: false }); };
 { const { get, set } = Object.getOwnPropertyDescriptor(Error.prototype, 'stack'); Object.defineProperty(Error.prototype, 'stack', { get() { if (get.call(this) === undefined || !Object.isExtensible(this)) return get.call(this); Error.captureStackTrace(this); return this.stack; }, set(value) { H.kind(this) === 'error' || typeof value !== 'string' ? Object.defineProperty(this, 'stack', { __proto__: null, value, writable: true, configurable: true, enumerable: H.kind(this) !== 'error' }) : set.call(this, value); }, configurable: true, enumerable: false }); }
 for (const g of ['console', 'performance', 'print', 'require']) delete globalThis[g];
@@ -179,6 +193,7 @@ for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'readlin
 // Node's files are compiled in the image. Its TypeScript stripper with 3 MB of WebAssembly, acorn and V8's profile tools stay packed until a program asks for them.
 const needs = {};
 if (!dev) for (const id of N.ids) if (!(id in compiled) && !/^internal\/deps\/(amaro|acorn|v8)\//.test(id)) { needs[id] = [...text[id].matchAll(/^\S.*require\('([\w/.-]+)'\)/gm)].map((m) => m[1]); compile(id); }
+if (!dev) for (const m of FIXED) H.module('node:' + m);
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
 const options = (args, o = N.options, wrong) => {
@@ -209,10 +224,10 @@ N.main = (app) => {
   delete globalThis[HOOK];
   const list = (f) => N.dec(N.slurp('/proc/self/' + f, N.page())).split('\0').slice(0, -1), has = (f) => N.sys('access', f, C.X_OK) === 0;
   N.t0 = N.now(); N.binding('performance'); N.milestones.fill(N.t0 * 1e6); N.milestones[0] = Date.now() * 1e3; const env = {}; for (const e of list('environ')) { const i = e.indexOf('=', 1); env[e.slice(0, i)] = e.slice(i + 1); } N.env = env;
-  let [me, ...args] = list('cmdline'); if (dev) args.shift(); N.app = app;
+  let [me, ...args] = H.args(); if (dev || app) args.shift(); N.app = app;
   const given = { ...env };
   for (let i = 0, f; !app && args[i]?.[0] === '-'; i++) if (f = /^--env-file(-if-exists)?(?:=(.*))?$/s.exec(args[i])) { const p = f[2] ?? args[++i]; try { N.binding('process_methods').loadEnvFile(p, given); } catch { const b = N.enc(`${me}: ${p}: not found${f[1] ? '. Continuing without it.' : ''}\n`); N.sys('write', 2, b, b.length); if (!f[1]) N.exit(9); } }
-  N.argv0 = me; options(words(env.NODE_OPTIONS)); const rest = app ? args : options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
+  N.argv0 = me; if (env.NODE_OPTIONS) options(words(env.NODE_OPTIONS)); const rest = app || args[0]?.[0] !== '-' ? args : options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
   // A collection comes by itself once enough was allocated.
   if (N.execArgv.some((f) => /^--expose[-_]gc$/.test(f))) Object.defineProperty(globalThis, 'gc', { __proto__: null, writable: true, configurable: true, value: function gc() { H.collect(); } });
   N.execPath = me.includes('/') ? N.require('path').resolve(me) : (env.PATH ?? '').split(':').map((d) => d + '/' + me).find(has) ?? N.binding('fs').readlink('/proc/self/exe'); N.argv = app ? [me, N.execPath, ...args] : [me, ...args];
