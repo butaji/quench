@@ -79,6 +79,8 @@ N.err = (eno, syscall, path, dest) => {
   Object.assign(e, { errno: eno, code, syscall }); if (path != null) e.path = p(path); if (dest != null) e.dest = p(dest); return e;
 };
 // The event loop. later(f): f runs in the next turn and keeps the process alive. watch(fd, events, f): f(revents) when poll(2) reports the fd.
+/** The package.json that holds for the files of a folder, until something may have made a nearer one: a file call that adds a file, a child, or the next turn. */
+N.scopes = new Map();
 const loop = N.loop = { due: 0, jobs: Infinity, timerRef: false, later: [], fds: new Map(), closing: [] };
 /** F in the AsyncLocalStorage values of now; a request's callback also runs under its async hooks, a handle's always in the values of its first watch. */
 const bound = (f, req, home = { frame: N.boot.frame }) => { const g = N.hooked?.(f, req) ?? f; return (...a) => { const was = N.boot.frame; N.boot.frame = home.frame; try { return g(...a); } finally { N.boot.frame = was; } }; }, homes = new WeakMap();
@@ -107,7 +109,7 @@ N.run = () => {
   while (alive()) {
     N.tick();
     if (loop.due && at >= loop.due) { loop.due = 0; N.enter(() => { let next; for (;;) try { next = N.onTimers(at); break; } catch (e) { N.fatal(e, false); } if (next) { loop.timerRef = next > 0; loop.due = Math.max(1, Math.abs(next)); } }); } // set before the drain, whose jobs may ask for an earlier one
-    for (const f of loop.later.splice(0)) N.enter(f);
+    N.scopes.clear(); for (const f of loop.later.splice(0)) N.enter(f);
     const ws = [...loop.fds.values()], idle = !loop.later.length && !loop.closing.length && !N.immediateInfo[0];
     const next = Math.min(loop.due || Infinity, loop.jobs), wait = !idle || !alive() ? 0 : next < Infinity ? Math.max(0, Math.ceil(next - Math.floor(N.now() - N.t0))) : -1;
     if (ws.length || wait > 0) {
@@ -143,7 +145,13 @@ for (const [v, names] of [[1, 'getLineNumber getColumnNumber getEnclosingLineNum
 Error.stackTraceLimit = 10; let via;
 // Agents (agent-base, in npm and every proxy agent) tell https from http by a frame of node:https in the stack.
 N.framed = (o) => { for (const k of ['get', 'request']) { const f = o[k]; Object.defineProperty(o[k] = function(...a) { const was = via; via = new CallSite('node:https'); try { return f.apply(this, a); } finally { via = was; } }, 'name', { value: k }); } };
-const more = { 'internal/modules/cjs/loader': `
+// What Node walks through step by step is asked in one go first: a path that is clean already, and the real path of a file that is there.
+const more = { path: `
+const walk = normalizeString; normalizeString = (p, up, sep, is) => sep !== '/' || p[0] === '.' || primordials.StringPrototypeIncludes(p, '/.') || primordials.StringPrototypeIncludes(p, '//') ? walk(p, up, sep, is) : StringPrototypeSlice(p, p[0] === '/' ? 1 : 0, p.length > 1 && p[p.length - 1] === '/' ? -1 : undefined);`,
+fs: `
+{ const walk = fs.realpathSync, { native } = walk; fs.realpathSync = Object.assign(function realpathSync(p, options) { if (typeof p === 'string' && typeof options !== 'string' && !options?.encoding) try { return native(pathModule.resolve(p)); } catch {} return walk(p, options); }, { native }); }`,
+'internal/modules/package_json_reader': '\nconst walked = findParentPackageJSON; findParentPackageJSON = (f) => modulesBinding.parent(f, walked);',
+'internal/modules/cjs/loader': `
 { const { Module } = module.exports, resolve = Module._resolveFilename, find = Module._findPath, { found } = internalBinding('modules');
   Module._resolveFilename = function(request, parent, isMain, options) { return !isMain && options == null && parent?.id && parent.filename && Module._findPath === find && found(parent.filename, request, ObjectKeys(Module._extensions)) || ReflectApply(resolve, this, arguments); }; }`,
 https: "\ninternalBinding('util').framed(module.exports);" };
