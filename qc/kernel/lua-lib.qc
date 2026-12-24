@@ -399,7 +399,7 @@
   (list (%cons (quote math) (math-table)) (%cons (quote string) strs)
         (%cons (quote table) (table-table)) (%cons (quote coroutine) (co-table)) (%cons (quote io) (mk-table (io-rows st))) (%cons (quote os) (mk-table (os-rows))) (%cons (quote utf8) (utf8-table)) (%cons (quote debug) (debug-table))
         (row 'load lib-load) (row 'loadfile lib-loadfile) (%cons (quote dofile) (native (fn (this xs) (lib-dofile xs this)))) (%cons (quote _VERSION) "Lua 5.4")
-        (row 'print lib-print) (one-at 'tostring lib-tostring) (one-at 'tonumber lib-tonumber) (one-at 'type lib-type)
+        (row 'print lib-print) (row-at 'warn (fn (xs this) (lib-warn (prog) xs this))) (one-at 'tostring lib-tostring) (one-at 'tonumber lib-tonumber) (one-at 'type lib-type)
         (row-at 'select lib-select) (row-at 'ipairs lib-ipairs) (row-at 'pairs lib-pairs) (%cons (quote next) NEXT-FN)
         (one-at 'rawget lib-rawget) (one-at 'rawset lib-rawset) (one-at 'rawequal lib-rawequal) (one-at 'rawlen lib-rawlen)
         (one-at 'getmetatable lib-getmetatable) (%cons (quote setmetatable) lib-setmetatable) (%cons (quote error) (native (fn (this xs) (lib-error xs this))))
