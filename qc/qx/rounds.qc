@@ -2,7 +2,7 @@
   (list (list (quote fn) (quote (lower how)) (quote (fn (program st at _)
     (let ((told (%sys-write (%symcat (%symcat (quote unit.) (%sys-show (%hash (%sys-show program)))) (%symcat (quote .) (%sys-show at))) (%sys-show (lower program st at how))))) (lower program st at ""))))) lower (quoted (%symcat "/tmp/qx-told/" (itos (recipe-key lower))))))
 (define (telling-quench lang) (-> (sym) str)
-  (let* ((main (main-image (%sys-text lang))) (units (unit-image lang "-told-units" told-unit)) (out (%symcat units ".quench")))
+  (let* ((main (main-image (%sys-text lang))) (units (unit-image lang "-told-units" as-it-is told-unit)) (out (%symcat units ".quench")))
     (if (< 0 (%sys-mtime out)) out
         (let* ((own (cat (list out "." (STAMP)))) (r (pack! own (cat (list (dir-of (EXE)) "quench")) (list (list (exts-of lang) main units)))))
           (if (%eq? r 0) (begin (%sys-run (list (list "mv" own out)) 10000) out) (fail (%sys-text r)))))))
@@ -38,7 +38,7 @@
              (begin (unplace (list cg)) (callgrind-from 60 (quote ()) (list cg) (list argv) (quote ()))
                     (if (ran? (%sys-result 0 0)) 0 (let ((e (%sys-result 0 3))) (fail (if (cut-off? e) "the program ran longer than 60 seconds under the profiler: give it less work" (%sys-text (last-line e))))))))))
 (define (rounds-prof ws)
-  (let* ((f (text-in ws 0)) (lang (lang-of f)) (main (main-image (%sys-text lang))) (exe (telling-quench lang)) (units (unit-image lang "-told-units" told-unit)) (after (code-after units))
+  (let* ((f (text-in ws 0)) (lang (lang-of f)) (main (main-image (%sys-text lang))) (exe (telling-quench lang)) (units (unit-image lang "-told-units" as-it-is told-unit)) (after (code-after units))
          (cg (cat (list "/tmp/qx-prof." (STAMP) ".0.cg"))) (done (profiled! cg (%cons exe (%cons (whole-path f) (drop ws 1)))))
          (told (units-told (%symcat cg ".d"))) (_ (unplace (list cg))) (run (%cons main (told-images (image-links main) after told))) (all (%symcat (text-in run (- (len-from run 0) 1)) ".all")))
     (begin (%sys-write (cat (list all ".map")) (cat (map (fn (i) (read-text (cat (list i ".map")))) (%cons main (%cons units (drop run 1))))))
