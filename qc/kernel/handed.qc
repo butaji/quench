@@ -102,7 +102,7 @@
 (define (ha-call st h ps t)
   (let* ((as (%cdr t)) (q (if (%eq (len ps) (len as)) (ha-first h ps as) 0)) (in (fn (x) (ha-in st h x))))
     (if (sym? q)
-        (call-of (hm-or (%load h HA-NEW) q q) (concat-map (fn (pa) (if (%eq? (%car pa) q) (map (fn (k) `(%load ,(%cdr pa) ,k)) (hm-or (%load h HA-READ) q (quote ()))) (list (in (%cdr pa))))) (zip ps as)))
+        (call-of (hm-or (%load h HA-NEW) q q) (concat-map (fn (pa) (if (%eq? (%car pa) q) (map (fn (k) (made-op (quote %load) (list (%cdr pa) k))) (hm-or (%load h HA-READ) q (quote ()))) (list (in (%cdr pa))))) (zip ps as)))
         (map-term (fn (x) x) in t))))
 (define (ha-first h ps as)
   (if (if (pair? ps) (pair? as) #f) (if (if (sym? (%car as)) (pair? (hm-get (%load h HA-OK) (%car as))) #f) (%car ps) (ha-first h (%cdr ps) (%cdr as))) 0))

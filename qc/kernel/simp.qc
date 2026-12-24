@@ -98,7 +98,7 @@
         ((%eq? (%car t) (quote %eq?)) (asked-ends st t))
         (else (named-call st t))))
 (define (asked-ends st t)
-  (let ((r (if (if (if-term? (cadr t)) (const? st (caddr t)) #f) (let* ((e (cadr t)) (v (fresh st (quote r) e))) (leaf-tests st v `(%eq? ,v ,(caddr t)) e)) (quote none))))
+  (let ((r (if (if (if-term? (cadr t)) (const? st (caddr t)) #f) (let* ((e (cadr t)) (v (fresh st (quote r) e))) (leaf-tests st v (made-op (quote %eq?) (list v (caddr t))) e)) (quote none))))
     (if (%eq? r (quote none)) (did-term st t) r)))
 (define (called-now st h as plain)
   (let ((l (lone-let h)))

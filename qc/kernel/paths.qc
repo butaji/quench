@@ -76,7 +76,7 @@
         ((pair? (lone-let t))
          (let ((l (lone-let t))) (if (pair? l) `(let ,(cadr l) ,(kp-push st (kp-with st m l) (kp-body l) r a cold)) t)))
         (else (let ((k (kp-kind st m t)))
-                (if (if (%eq k KP-ANY) (not (%eq? cold KP-HOT)) #f) (head-call cold (list t)) `(let ((,r ,t)) ,(kp-cut st (names-put m r k) a)))))))
+                (if (if (%eq k KP-ANY) (not (%eq? cold KP-HOT)) #f) (call-of cold (list t)) `(let ((,r ,t)) ,(kp-cut st (names-put m r k) a)))))))
 (define (kp-unknown st m t)
   (cond ((if-term? t) (%add (kp-unknown st m (caddr t)) (kp-unknown st m (cadddr t))))
         ((pair? (lone-let t)) (let ((l (lone-let t))) (if (pair? l) (kp-unknown st (kp-with st m l) (kp-body l)) 1)))
