@@ -36,7 +36,7 @@
 (define (gc-option opt this)
   (cond ((%eq? opt "collect") (gc-cycle 0))
         ((%eq? opt "step") (gc-cycle #t))
-        ((%eq? opt "count") (list1 (%fdiv (%i2f (%add (gc-st S-LIVE) (gc-used))) GC-KB)))
+        ((%eq? opt "count") (list1 (%fdiv (%i2f (gc-used)) GC-KB)))
         ((%eq? opt "isrunning") (list1 (%load (prog) S-GC-ON)))
         (else (gc-action opt this))))
 (define (gc-action opt this)
