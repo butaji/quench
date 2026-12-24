@@ -70,7 +70,7 @@
            (let* ((sh (%load p T-SHAPE)) (d (%load sh SH-DICT)))
              (if (%null? d)
                  (let ((i (%load (shape-at-hashed sh name h) 2)))
-                   (if (%lt i 0) (global-up g p name h soft) (shape-read p i g)))
+                   (if (%lt i 0) (global-up g p name h soft) (shape-get p i name g)))
                  (let ((e (dict-get-hashed d name h)))
                    (if (block? e) (entry-get e g) (global-up g p name h soft))))))
           ((js-has p name) (obj-get g name g))
