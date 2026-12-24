@@ -96,7 +96,7 @@
               ((starts? "jump=" l) (cg-walk rest (cg-called seen -1 (dec l 5 0)) fn -1 (cg-pos (%slice l (+ 1 (%find l " " 0)) (%byte-len l)) pos) pos m base))
               ((if (< 0 (%byte-len l)) (cost-line? (%symbyte l 0)) #f)
                (let ((p (cg-pos l pos)))
-                 (cg-walk rest (if (< 0 incall) (cg-via seen p cfn incall base (if (< cfn 0) 0 (dec l (+ 1 (%find l " " 0)) 0))) (cg-cost seen fn p base (dec l (+ 1 (%find l " " 0)) 0))) fn cfn 0 p m base)))
+                 (cg-walk rest (if (< 0 incall) (cg-via seen p cfn incall base (if (< cfn 0) 0 (dec l (+ 1 (%find l " " 0)) 0))) (cg-cost seen fn p base (dec l (+ 1 (%find l " " 0)) 0))) fn cfn 0 (if (< 0 incall) pos p) m base)))
               (else (cg-walk rest seen fn cfn incall pos m base))))))
 (define (cg-pos l pos)
   (let ((c (%symbyte l 0)) (sp (%find l " " 0)))
