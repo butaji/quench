@@ -106,7 +106,7 @@
   (match laid
     ((PlaceOf code table at print given)
       (let* ((data (kid low 0)) (text (sym-part low 2)) (n (%byte-len text)) (rows (kid low 3)) (base (%load s 2)))
-        (begin (taken! s (K-BLOCK) (len data)) (literals-in! s table 0 data) (entries-in! s table code (kid low 1))
+        (begin (%store s STILL-PAIRS (tab-new (max-int 4096 (%shr n 4)))) (taken! s (K-BLOCK) (len data)) (literals-in! s table 0 data) (entries-in! s table code (kid low 1))
                (if (%eq given 0) (state-word! s (S-STATICS) (tagged-int (%add base (%load s STILL-USED)))) 0)
           (let* ((used (%load s STILL-USED)) (statics (%slice (%load s STILL-BYTES) 0 used))
                  (out (%symbytes (%cons (%bytes-new IMAGE-PAGE) (app (padded text) (padded statics))))) (z (words-in! out s (kid low 5)))

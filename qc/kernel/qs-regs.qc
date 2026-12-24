@@ -132,8 +132,8 @@
   (each (fn (x) (if (if (none? x) #f (if (made-again? g x) #t (%lt FAR-BLOCKS (magnitude (%sub k (%load x I-BEFORE)))))) (home-given! g x) 0)) xs))
 ;; A home may be read before its value is made, on a way that does not use it: homes of pointers come first in the frame, are empty from the start, and are all looked into.
 (define (home-given! g x) (-> (Gx Ins) int) (changes g x)
-  (cond ((homed? x) 0) ((%lt HELD-REF (%load x I-KIND)) 0)
-        (else (begin (%store x I-SPOT HOMED) (if (if (ref? x) (not (made-again? g x)) #f) (begin (slot-of! g x) (g-num! g GN-HOMES (g-num g GN-SLOTS))) 0)))))
+  (cond ((homed? x) 0) ((made-again? g x) (begin (%store x I-SPOT HOMED) 0)) ((%lt HELD-REF (%load x I-KIND)) 0)
+        (else (begin (%store x I-SPOT HOMED) (if (ref? x) (begin (slot-of! g x) (g-num! g GN-HOMES (g-num g GN-SLOTS))) 0)))))
 (define (magnitude n) (-> (int) int) (if (%lt n 0) (%sub 0 n) n))
 (define (weight v) (-> (Ins) int) (if (loud-call? v) FAR 1))
 (define (weight-of vs) (-> ((seq Ins)) int) (fold (fn (v n) (%add n (weight v))) 0 vs))
