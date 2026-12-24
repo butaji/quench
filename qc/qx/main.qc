@@ -500,7 +500,7 @@
 (define (aot-parts)
   (app (list (list "first.js" (main-image "js")) (list "first.node" (main-image "node")) (list "aot-links-node" (%symcat (main-image "node") ".links")) (list "aot" (aot-image)) (list "aot-lower" (lowerer!)) (list "aot-seed" (AOT-SEED)))
           (concat (map (fn (l) (list (list (%symcat "aot-compiler-" (%sys-text l)) (compiler-image l)) (list (%symcat "aot-links-" (%sys-text l)) (%symcat (main-image (%sys-text l)) ".links")))) (quote (lua js))))))
-(define (AOT-SEED) (let ((f (cat (list (dir-of (EXE)) "../x86_64-unknown-linux-musl/aot/quench")))) (if (< 0 (changed-at f)) f (cat (list (dir-of (EXE)) "quench")))))
+(define (AOT-SEED) (let ((f (cat (list (dir-of (EXE)) "../x86_64-unknown-linux-musl/aot/quench"))) (own (cat (list (dir-of (EXE)) "quench")))) (if (< (changed-at own) (changed-at f)) f own)))
 (define (cmd-show ws)
   (cond ((%null? ws) (show-program ws)) ((%eq? (%car ws) "zero") (show-zero)) ((%eq? (%car ws) "copies") (show-copies)) ((%eq? (%car ws) "reach") (show-reach (%cdr ws)))
         ((%eq? (%car ws) "sources") (say (concat (map (fn (w) (concat (map (fn (f) (list w " " f (nl))) (program-sources w)))) (%cdr ws)))))
