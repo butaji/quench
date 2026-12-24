@@ -67,7 +67,7 @@
 (define TDZ (%cons (quote tdz) 0)) (define HOLE (%cons (quote hole) 0)) (define SHORT (%cons (quote short) 0))
 (define DONE (%cons (quote done) 0))
 
-(define (need-fn f) (if (callable? f) f (throw-type (quote not-callable))))
+(define (need-fn f) (-> (JSValue) JSObject) (if (callable? f) f (throw-type (quote not-callable))))
 (define (need-obj r) (if (obj? r) r (throw-type (quote not-object))))
 (define (sort xs less) (lsort xs less))
 
