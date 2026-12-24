@@ -546,7 +546,7 @@
         (else (fold (fn (x acc) (passed-units x names acc)) (if (sym? (%car t)) acc (passed-units (%car t) names acc)) (%cdr t)))))
 (define (counts-of xs)
   (let* ((m (hm-new (%add 1 (len xs))))
-         (go (fn (ys) (if (%null? ys) m (let* ((x (%car ys)) (b (hash-slot m x))) (begin (%store m b (hm-more (hm-bucket m b) x 1)) (go (%cdr ys)))))))) (go xs)))
+         (go (fn (ys) (if (%null? ys) m (let* ((x (%car ys)) (b (hash-slot m x))) (begin (%store m b (hm-more (rows-at m b) x 1)) (go (%cdr ys)))))))) (go xs)))
 (define (circle-heads gm pool)
   (let* ((n (%add 1 (len pool))) (in (name-set pool)) (seen (hm-new n)) (heads (hm-new n)))
     (begin (each (fn (f) (circles gm in seen heads f)) pool) (keep (fn (f) (pair? (hm-get heads f))) pool))))

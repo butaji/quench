@@ -567,7 +567,7 @@
 (define (ann-kinds ann) (%car (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr ann))))))))
 (define (spec-named agree ann svals) (spec-owned agree (ann-kinds ann) (fn (st) (spec-rounds st ann svals 0))))
 (define (tally-in m t d) (fills m)
-  (cond ((sym? t) (let ((b (hash-slot m t))) (%store m b (hm-more (hm-bucket m b) t d))))
+  (cond ((sym? t) (let ((b (hash-slot m t))) (%store m b (hm-more (rows-at m b) t d))))
         ((not (pair? t)) 0) ((%eq? (%car t) (quote quote)) 0)
         (else (begin (tally-in m (%car t) d) (tally-in m (%cdr t) d)))))
 (define (counts-at st f) (cond ((%eq f R-WAITING) (%load st R-WAITING)) ((%eq f R-VARKIN) (%load st R-VARKIN)) ((%eq f R-LAMKIN) (%load st R-LAMKIN)) (else (%load st R-RESKIN))))
