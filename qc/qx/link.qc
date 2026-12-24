@@ -83,7 +83,7 @@
 (define (image-apply name recipe data slot) (run-image (apply-image name recipe (quote data)) data #t slot))
 (define (apply-image name recipe out) (apply-image-at (TOOL-SLOTS) name recipe out))
 (define (apply-image-at base name recipe out)
-  (image-in base name (list (quote let) (list (list (quote f) recipe) (list (quote a) (quote (%sys-args)))) (writes-out out (list (quote f) (READ-IN)))) (quote ())))
+  (image-in base name (list (quote let) (list (list (quote f) recipe) (list (quote room) (list (quote heap-budget!) (HEAP-ROOM))) (list (quote a) (quote (%sys-args)))) (writes-out out (list (quote f) (READ-IN)))) (quote ())))
 (define (READ-IN) (quote (%car (%cdr (%car (%sys-parse (%symcat "(quote " (%symcat (%sys-read (%car (%cdr a))) ")"))))))))
 (define (writes-out out made) (writes-ended out (list (quote reset) made)))
 (define (writes-ended out r) (list (quote %sys-write) (quote (%car (%cdr (%cdr a)))) (list (quote %sys-show) (if (%eq? out (quote code)) r (list (quote %cons) (quote (quote quote)) (list (quote %cons) r (quote (quote ()))))))))
