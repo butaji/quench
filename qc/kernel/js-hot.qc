@@ -38,7 +38,7 @@
 (define (hot-cfn heat types kind home params body expr? name sc text) (-> (Heat Types sym sym (seq Tree) Tree Truth (or sym nil) Scope sym) Routine) (changes heat)
   (let* ((was (sites-put heat (quote ()))) (shell (fn-shell kind home params body expr? name sc)) (cold (shell (quote ()))) (met (sites-put heat was))
          (hot (Hot (instance-new) (Written text kind home name sc types met))))
-    (shell (noted-hot heat hot cold (%byte-len text)))))
+    (noted-first hot (shell (noted-hot heat hot cold (%byte-len text))))))
 (data (Later state) (Later (made (or nil Routine)) (make (-> () Routine))))
 (data (FirstRun state) (FirstRun (run (or nil JSFn))))
 (define (deferred kept make) (-> (Truth (-> () Routine)) Routine)

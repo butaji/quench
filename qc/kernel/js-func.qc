@@ -35,7 +35,7 @@
   (case kind ((normal) FN-NORMAL) ((base) FN-BASE) ((derived) FN-DERIVED) ((ctor) FN-CTOR) ((bctor) FN-BOUND-CTOR) ((bound) FN-BOUND) ((htmldda) FN-HTMLDDA) (else FN-PLAIN)))
 (define (constructor? f) (if (callable? f) (%le FN-BOUND-CTOR (%load f 5)) #f))
 (define (js-call f this args) (-> (JSValue JSValue (seq JSValue)) JSValue) (spread (fn (n a b c more) (call-direct f this n a b c more)) args))
-(define (call-direct f this n a b c more)
+(define (call-direct f this n a b c more) (-> (JSValue JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue)
   (if (obj? f) (call-object f this n a b c more) (throw-type (quote not-callable))))
 (define (call-object f this n a b c more) (-> (JSObject JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue)
   (if (%eq? (%load f 2) (quote function)) ((%load f 3) this n a b c more (quote ())) (call-other f this n a b c more)))

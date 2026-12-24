@@ -30,7 +30,7 @@
   ((InModule = module) (path sym))
   ((OfRealm = realm) (mark sym))
   ((Heated = heated) (heat (or Heat nil)) (types Types))
-  ((Callees = callees) (them (seq CalleeSc))))
+  ((Opened = opened) (env int) (who int) (in Scope)))
 (data (Scope bare) (ScopeOf (v (seq ScopeItem))))
 
 (cells F-UP F-TOP F-SLOTS)
