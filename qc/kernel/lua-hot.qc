@@ -57,7 +57,7 @@
             (quote ())))))))
 (define (tree-again heat source) (changes heat) (read-once heat source (fn () (literals-known (chunk-tree ((%load (prog) S-PARSE) source EMPTY (quote script)))))))
 (define (unit-of tree t es sc kinds seen)
-  (let* ((names (tbl-set-of (mentioned t (quote ())))) (fr (kept-slots t es names))) (unit-with t es (knowns es (quote ()) tree names (quote ())) fr (kinds fr) seen sc)))
+  (let* ((names (tbl-set-of (mentioned t (quote ())))) (fr (kept-slots t es names))) (unit-with t es (knowns es (quote ()) tree names (quote ())) fr (pinned fr (kept-slots t es (tbl-set-of (assigned t (quote ())))) (kinds fr)) seen sc)))
 (define (asked-kind v) (let ((k (%kind v))) (case k ((int float ptr) k) (else (quote ())))))
 (define (slot-kinds env) (-> ((or Frame nil)) (-> ((seq int)) (seq (or sym nil))))
   (fn (fr) (if (if (%null? env) #t (%null? fr)) (quote ()) (map (fn (at) (asked-kind (slot env at))) (%cdr fr)))))
