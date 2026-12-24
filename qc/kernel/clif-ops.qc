@@ -65,8 +65,8 @@
           (let ((known (index-known cx i)) (put (fn (x) (emit! cx (list (quote store) (slot-flags cx) x a off)))))
             (begin (if (%null? known) 0 (unfill! cx o (%car known)))
                    (if wide
-                       (int-word-then cx w (fn (n) (boxed-apart cx n)) put (fn (x) (begin (put x) (barrier! cx o a off x))))
-                       (begin (put v) (if (no-pointer? cx w) 0 (barrier! cx o a off v)) v)))))))))
+                       (int-word-then cx w (fn (n) (boxed-apart cx n)) put (fn (x) (begin (put x) (barrier! cx o a off x #f))))
+                       (begin (put v) (if (no-pointer? cx w) 0 (barrier! cx o a off v (if (raw? cx w) #t #f))) v)))))))))
 ;; A block made here with a known size: a slot below it needs no check.
 (define (in-made? cx o n) (-> (PCx (or sym int) (or sym int)) truth)
   (let ((h (tab-get (words-in cx HDRS) o)))
@@ -330,7 +330,7 @@
     (%cons (quote %cdr) (fn (cx a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (object-of cx a (K-PAIR) (F-PAIR)) (%mul 8 (PAIR-CDR))))))
     (%cons (quote %cons) (fn (cx a b as name) (cons-word cx a b)))
     (%cons (quote %cdr!) (fn (cx a b as name) (let* ((v (bx cx b)) (p (object-of cx a (K-PAIR) (F-PAIR))))
-      (begin (emit! cx (list (quote store) (TRUSTED) v p (%mul 8 (PAIR-CDR)))) (if (no-pointer? cx b) 0 (barrier! cx p p (%mul 8 (PAIR-CDR)) v)) v))))
+      (begin (emit! cx (list (quote store) (TRUSTED) v p (%mul 8 (PAIR-CDR)))) (if (no-pointer? cx b) 0 (barrier! cx p p (%mul 8 (PAIR-CDR)) v #f)) v))))
     (%cons (quote %head) (fn (cx a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (bx cx a) 8))))
     (%cons (quote %as-block) (fn (cx a b as name) (let ((w (bx cx a))) (begin (obj-fact! cx w (%cons (K-BLOCK) w)) w))))
     (%cons (quote %kind) (fn (cx a b as name) (kind-word cx (bx cx a))))))
