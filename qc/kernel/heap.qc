@@ -57,22 +57,42 @@
      (if (%ptr? h) (let ((a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0))) (h n))
          (gc-set S-IN-REFILL 2)))))
 (gc-lines-full (fn (e) (%mul e 1103823438081)))
-(gc-used-end (fn (l full) (let ((w (%word l))) (if (%eq w full) (gc-used-end (%add l 6) full) (if (%eq (%and w 255) 0) l (gc-used-end (%add l 1) full))))))
-;; A gap under six lines is passed over: opening it costs more than the room it gives. One load reads six lines, and the last used one of them says where the next gap can start.
-(gc-hole (fn (l) (let ((w (%word l))) (if (%eq w 0) l (gc-hole (%add l (gc-used-of w)))))))
-(gc-used-of (fn (w) (if (%lt w 16777216) (if (%lt w 256) 1 (if (%lt w 65536) 2 3)) (if (%lt w 4294967296) 4 (if (%lt w 1099511627776) 5 6)))))
-(gc-free-end (fn (l le) (if (%lt l le) (let ((w (%word l))) (if (%eq w 0) (gc-free-end (%add l 6) le) (gc-smaller (%add l (gc-free-of w)) le))) le)))
-(gc-free-of (fn (w) (if (%eq (%and w 16777215) 0) (if (%eq (%and w 4294967295) 0) (if (%eq (%and w 1099511627775) 0) 5 4) 3) (if (%eq (%and w 255) 0) (if (%eq (%and w 65535) 0) 2 1) 0))))
-(gc-find ;; looks no further into a hole than the heap grows at once: the rest of a longer one is found by the next search
+(gc-used-end (fn (l full) (if (%eq (%word l) full) (gc-used-end (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-used-end (%add l 1) full) l))))
+;; A gap under six lines is passed over: opening it costs more than the room it gives. A word shows six lines at once; the search
+;; goes on behind the last used one of them, so no line of a full stretch is looked at alone.
+(gc-hole (fn (l) (let ((w (%word l))) (if (%eq w 0) l (gc-hole (%add l (gc-past w)))))))
+;; A large heap (any heap when the pace is 0, as in the tests) looks a second time before it grows, for the gaps that were passed over: free runs of two to five lines. A longer
+;; run may hold what was allocated since the collection, whose lines have no mark yet; so may what follows S-START, and what lies before S-BIG's new place.
+(gc-end
+ (fn (n lo ls le)
+   (if (if (%eq (gc-st S-SLIT) 0) (%lt (%add ls (%shr (%mul ROOM-WHOLE (gc-smaller 1 (gc-st S-PACE))) LINE-SHIFT)) le) #f)
+       (let ((s (gc-set S-SLIT 1)) (b (gc-set S-BIG (gc-st S-FRONTIER)))) (gc-find n (if (%lt lo (gc-st S-START)) (gc-free-end (gc-line (gc-st S-START)) le) ls) lo ls le))
+       (let ((s (gc-set S-SLIT 2))) (gc-grow n (gc-st S-FRONTIER))))))
+(gc-slit
+ (fn (l le full)
+   (if (%lt l le)
+       (let ((w (%word l)))
+         (if (%eq w full) (gc-slit (%add l 6) le full)
+             (if (%eq w 0) (gc-slit (gc-free-end l le) le full)
+                 (if (%lt 0 (%peek8 l)) (gc-slit (%add l 1) le full)
+                     (if (%lt 0 (%peek8 (%add l 1))) (gc-slit (%add l 2) le full) l)))))
+       le)))
+(gc-past (fn (w) (if (%lt 0xffffffffff w) 6 (if (%lt 0xffffffff w) 5 (if (%lt 0xffffff w) 4 (if (%lt 0xffff w) 3 (if (%lt 0xff w) 2 1)))))))
+(gc-free-end (fn (l le) (if (%lt (%add l 23) le) (if (%eq (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) 0) (gc-free-end (%add l 24) le) (gc-free-next l le)) (gc-free-next l le))))
+(gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-next (%add l 1) le)) le)))
+(gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
-   (let ((l (gc-hole from)))
+   (let ((l (if (%eq (gc-st S-SLIT) 1) (gc-slit from le (gc-lines-full (gc-st S-EPOCH))) (gc-hole from))))
      (if (%lt l le)
-         (let ((most (%add l (if (%lt n GROW-BYTES) GROW-LINES (%shr (gc-up n LINE-BYTES) LINE-SHIFT))))
-               (e (gc-free-end (%add l 6) (gc-smaller most le))) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
-           (if (%le n room) (gc-take a (%add a room))
-               (if (%eq e le) (gc-grow n a)
+         (let ((most (%add l (%shr (gc-up (gc-larger n (gc-larger GROW-BYTES (%sub (gc-st S-BUDGET) (gc-st S-SPENT)))) LINE-BYTES) LINE-SHIFT)))
+               (e (gc-free-end (%add l 1) (gc-smaller most le))) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
+           (if (%le n (if (%eq e le) (gc-tail room) room)) (gc-take a (%add a room))
+               (if (%eq e le) (gc-grow (%add n (%sub room (gc-tail room))) a)
                    (let ((s (gc-set S-SCAN a)) (b (%add ls (%shr (%sub (gc-st S-BIG) lo) LINE-SHIFT)))) (gc-find-big n (if (%lt b e) e b) lo ls le)))))
-         (gc-grow n (gc-st S-FRONTIER))))))
+         (gc-end n lo ls le)))))
+;; A gap under six lines at the frontier looks long, as the lines behind it are free: it is given out only together with new room,
+;; or a large block placed behind it would make it look like a gap that was passed over.
+(gc-tail (fn (room) (if (%lt room (%mul 6 LINE-BYTES)) 0 room)))
 (gc-leave
  (fn (at end)
    (if (if (%lt end (%add at HOLE-ROOM)) 1 (if (%eq end (gc-st S-SCAN)) 0 1)) (gc-set S-LOST (%add (gc-st S-LOST) (%sub end at)))
@@ -119,29 +139,37 @@
          (t1 (gc-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) ms lo fr lines e))
          (t3 (gc-words (gc-at S-REFILL) (gc-at S-WATCH) ms lo fr lines e))
          (t4 (gc-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) ms lo fr lines e))
+         (held (gc-st S-LIVE))
+         (t5 (gc-words (gc-at S-FIN-READY) (gc-at S-FIN-READY) ms lo fr lines e))
+         (fin (gc-fin-scan (gc-new-fins) (quote ()) (gc-fins) (gc-fins) ms lo fr lines e))
+         (dying (%sub (gc-st S-LIVE) held))
          (wr (gc-wait-init fr))
          (eph (gc-eph-all 0 ms lo fr lines e))
-         (dying (if (if (gc-pair? (gc-new-fins)) 1 (gc-pair? (gc-fins))) (gc-dying (%word (gc-weak-cnt)) (gc-st S-LIVE) ms lo fr lines e) 0))
          (wcz (gc-zero fr (gc-rec fr (%word fr))))
          (wcl (gc-weak-clear 0 (%word (gc-weak-cnt)) ms lo fr lines e))
          (own (%sub (gc-st S-LIVE) dying))
          (alone (if all (gc-older own) (gc-younger minors (gc-larger 0 (%sub (gc-st S-LIVE) was)) (gc-st S-SPENT) own (gc-st S-KEPT))))
-         (sb (gc-set S-BUDGET (if (%eq alone 0) (gc-young-room own (gc-st S-KEPT) (gc-st S-FLOOR)) (gc-full-room own (gc-st S-FLOOR)))))
+         (sb (gc-set S-BUDGET (if (%eq alone 0) (gc-young-room own (gc-st S-KEPT) (gc-st S-FLOOR)) (if all (gc-full-room own (gc-st S-FLOOR)) (gc-larger (gc-st S-FLOOR) (gc-rest-room own (gc-st S-KEPT)))))))
          (start (gc-larger (gc-st S-START) lo)) (base (gc-up start BLOCK-BYTES))
          (rel (if all (gc-release base fr (gc-line base) sb base) 0))
          (ss (gc-set S-SPENT 0)) (sl (gc-set S-LOST 0))
          (sb2 (gc-set S-BIG start))
          (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0))
-         (sc (gc-set S-SCAN start)))
+         (sc (gc-set S-SCAN start)) (sw (gc-set S-SLIT 0)))
      (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS))))) (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (%eq? (gc-fins) ready))))))
+(MINORS-MOST 64)
 (DULL-MOST 16)
 (YOUNG-ROOM 2097152)
 (gc-larger (fn (a b) (if (%lt a b) b a)))
 (gc-smaller (fn (a b) (if (%lt a b) a b)))
 (gc-few (fn (work) (%add (%mul 4 work) SMALL-ROOM)))
 ;; The heap grows to what a full collection would let it grow to: what young ones left behind is taken from the room.
-(gc-young-room (fn (own kept floor) (gc-larger floor (gc-smaller (gc-larger (%shr kept 2) YOUNG-ROOM) (%sub (gc-full-room kept 0) (gc-larger 0 (%sub own kept)))))))
-(gc-full-room (fn (kept floor) (let ((work (%mul kept (gc-st S-PACE)))) (gc-larger floor (gc-larger work (gc-smaller YOUNG-ROOM (gc-few work)))))))
+(gc-rest-room (fn (own kept) (%sub (gc-full-room kept 0) (gc-larger 0 (%sub own kept)))))
+(gc-young-room (fn (own kept floor) (gc-larger floor (gc-smaller (gc-larger (%shr kept 1) YOUNG-ROOM) (gc-rest-room own kept)))))
+(ROOM-WHOLE 33554432)
+;; A large heap gets less room for what it keeps: of the work past ROOM-WHOLE only a part counts.
+(gc-paced (fn (work) (if (%lt work ROOM-WHOLE) work (%add ROOM-WHOLE (%shr (%sub work ROOM-WHOLE) 2)))))
+(gc-full-room (fn (kept floor) (let ((work (gc-paced (%mul kept (gc-st S-PACE))))) (gc-larger floor (gc-larger work (gc-smaller YOUNG-ROOM (gc-few work)))))))
 ;; Both say whether the next collection is a full one with the room of a full one. That is so for a while, twice as long each time,
 ;; after a young collection that did not pay. Full collections alone trace KEPT per ROOM; young ones trace what is new, once when
 ;; it is young and again in the full collections its growth brings about: they pay when grown / spent < kept / (room + kept).
@@ -149,7 +177,7 @@
  (fn (minors grown spent live kept)
    (if (%lt (%mul (%shr spent 10) (%shr kept 10)) (%mul (%shr grown 10) (%shr (%add kept (gc-full-room kept (gc-st S-FLOOR))) 10)))
        (let ((n (gc-larger 1 (gc-smaller DULL-MOST (%mul 2 (gc-st S-DULL))))) (x (gc-set S-DULL n)) (y (gc-set S-ALONE n)) (z (gc-set S-MINORS 0))) 0)
-       (let ((x (gc-set S-DULL 0)) (last (%lt (%add kept (gc-larger GROW-BYTES (%shr (%mul kept (gc-st S-PACE)) 1))) live)) (y (gc-set S-MINORS (if last 0 (%sub minors 1))))) (if last 1 0)))))
+       (let ((x (gc-set S-DULL 0)) (last (%lt (gc-rest-room live kept) (gc-larger GROW-BYTES (%shr kept 2)))) (y (gc-set S-MINORS (if last 0 (%sub minors 1))))) (if last 1 0)))))
 (gc-older
  (fn (kept)
    (let ((k (gc-set S-KEPT kept)) (n (gc-st S-ALONE)))
@@ -437,13 +465,6 @@
 (heap-left! (fn (xs) (%poke (gc-at S-FIN-READY) xs)))
 (gc-put! (fn (c i v) (%poke (%add (%addr c) (%shl i 3)) v)))
 (gc-pair? (fn (l) (%eq? (%kind l) (quote list))))
-(gc-dying
- (fn (weak held ms lo fr lines e)
-   (let ((t (gc-words (gc-at S-FIN-READY) (gc-at S-FIN-READY) ms lo fr lines e))
-         (fin (gc-fin-scan (gc-new-fins) (quote ()) (gc-fins) (gc-fins) ms lo fr lines e))
-         (woken (gc-fired ms lo fr lines e))
-         (eph (gc-eph-all weak ms lo fr lines e)))
-     (%sub (gc-st S-LIVE) held))))
 (gc-fin-scan
  (fn (l keep ready old ms lo fr lines e)
    (if (%eq? (%kind l) (quote list))
@@ -462,6 +483,5 @@
 (on-nomem (fn (f) (%poke (gc-at S-NOMEM) f)))
 (HEAP-FIRST 67108864)
 (GROW-BYTES 65536)
-(GROW-LINES 1024)
 (heap-on-probe! (fn (f) (%poke (gc-at S-PROBE) f)))
 (heap-cap! (fn (bytes) (gc-set S-HEAP-HI (gc-smaller (gc-st S-HEAP-HI) (%add (gc-st S-HEAP-LO) bytes)))))
