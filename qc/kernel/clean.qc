@@ -7,13 +7,10 @@
     (let* ((t (typed-again st (once-named st (clean st (whole-term d) 8)) 32))
            (b (sunk-conses (at-once st (watched st t (trim-units (direct-units t)))))))
       (let ((r (watched st b (loop-slots st (loops-seen b) b 1)))) (short-names (with-consts st (watched st r (shared-fields st r))))))))
-;; Bound names and literals need no evaluation. Stop at the first computation:
-;; no selector can cross an effect, a possible fault or a branch.
 (define (first-field args) (-> (rterms) (or nil (pair (lits %car %cdr) (pair sym nil))))
   (cond ((%null? args) (quote ()))
         ((atom? (%car args)) (first-field (%cdr args)))
         (else (leading-field (%car args)))))
-;; A pair is immutable, but crossing a binder can change what the name denotes.
 (define (leading-field t) (-> (rterm) (or nil (pair (lits %car %cdr) (pair sym nil))))
   (if (pair? t)
       (case (%car t)
@@ -33,7 +30,6 @@
     (else #t)))
 (define (same-field? t h x) (-> (rnode (lits %car %cdr) sym) truth)
   (and (%eq? (%car t) h) (pair? (%cdr t)) (%eq? (cadr t) x)))
-;; Saturate at two. A single use needs no binding.
 (define (field-uses t h x n) (-> (rterm (lits %car %cdr) sym int) int)
   (cond ((not (pair? t)) n) ((%lt 1 n) n)
         ((not (field-scope? t x x)) n)
@@ -44,7 +40,6 @@
         ((not (field-scope? t x y)) t)
         ((same-field? t h x) y)
         (else (map-term (fn (v) v) (fn (a) (field-alias a h x y)) t))))
-;; On collision index the scope once, including binders and free names.
 (define (field-names t seen) (-> (rterm nameset) nameset)
   (cond ((sym? t) (if (pair? (names-get seen t)) seen (names-put seen t 1)))
         ((pair? t) (fold-term field-names seen t))

@@ -302,8 +302,6 @@
 (define (bound-fn? fx x) (let ((l (fn-bound fx x))) (if (%eq? l 0) 0 (extern-top? fx l))))
 (define (bta-top fx l) (let ((n (%load (%load fx NAMEOF) l))) (if (%eq? (%kind n) (quote sym)) (if (%eq (%load (%load (%load fx COLS) ENCL) l) 0) n 0) 0)))
 (define (extern-unit fx l) (if (%eq (%load (%load fx NUMS) EXTERN) 0) 0 (bta-top fx l)))
-;; The annotation carries the escape decision. A symbol names a prebuilt unit,
-;; zero permits lifting a closure, and nil keeps it inside specialization.
 (define (plan-lift fx l)
   (let ((n (extern-unit fx l)))
     (cond ((sym? n) n) ((bit? fx l LIFTED) 0) (else (quote ())))))
