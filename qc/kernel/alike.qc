@@ -1,7 +1,7 @@
 (define (share-alike st ds main)
   (let* ((names (name-set (map (fn (d) (%car d)) ds)))
          (groups (map (fn (g) (%cons g (%cons (matrix (row-consts (%car g)) (map row-consts (%cdr g))) (matrix (row-calls (%car g)) (map row-calls (%cdr g)))))) (settle-groups (map (fn (d) (alike-row st d names)) ds) (hm-new 1) 0)))
-         (xs (alike-extras groups (hm-new 4096) 0))
+         (xs (alike-extras groups (hm-new 1) 0))
          (reps (class-names (map (fn (g) (%car g)) groups))) (ts (tokens st main names (hm-new 1) (quote ()))))
     (%cons (map (fn (g) (alike-def st (%car (%car (%car g))) (own-vectors (%car g) xs) (%car (%cdr g)) (%cdr (%cdr g)) xs reps names)) groups)
            (refilled st (quote main) main (matrix (leaves-in (quote K) ts) (quote ())) (matrix (leaves-in (quote R) ts) (quote ())) xs reps names))))
@@ -40,7 +40,8 @@
   (let* ((groups (partition rows (fn (r) (hash-name (quote g) (%cons (row-key r) (map (fn (x) (class-of cls x)) (row-calls r))))))) (n2 (len groups)))
     (if (%eq n2 n) groups (settle-groups rows (class-names groups) n2))))
 (define (class-of cls x) (let ((e (hm-get cls x))) (if e (%cdr e) 0)))
-(define (class-names groups) (let ((m (hm-new 4096))) (begin (each (fn (g) (each (fn (r) (hm-put m (row-name r) (row-name (%car g)))) g)) groups) m)))
+(define (rows-room groups) (fold (fn (g n) (len-from g n)) 1 groups))
+(define (class-names groups) (let ((m (hm-new (rows-room groups)))) (begin (each (fn (g) (each (fn (r) (hm-put m (row-name r) (row-name (%car g)))) g)) groups) m)))
 (define (partition rows key-of)
   (let ((st (fold (fn (r st) (place-row r (key-of r) st)) (%cons (quote ()) (quote ())) rows)))
     (map (fn (k) (group-rows (%cdr st) k)) (rev (%car st)))))
@@ -64,7 +65,7 @@
 (define (alike-extras groups xs n)
   (let* ((cols (map (fn (g) (%cons (%car g) (columns (own-vectors (%car g) xs) (%car (%cdr g)) (%cdr (%cdr g)) xs))) groups)) (n2 (fold (fn (c m) (%add m (len (%cdr c)))) 0 cols)))
     (if (%eq n2 n) xs
-        (let ((next (hm-new 4096)))
+        (let ((next (hm-new (rows-room (map (fn (c) (%car c)) cols)))))
           (begin (each (fn (c) (each (fn (p) (hm-put next (%car p) (%cdr p))) (fold push-row (map (fn (r) (%cons (row-name r) (quote ()))) (%car c)) (rev (%cdr c))))) cols)
                  (alike-extras groups next n2))))))
 

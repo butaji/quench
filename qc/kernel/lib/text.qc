@@ -35,6 +35,7 @@
              (fill (fn (at k) (if (< k 1) t (begin (copy s ls at 0) (if (< 1 k) (copy sep lp (+ at ls) 0) 0) (fill (+ at ls lp) (- k 1)))))))
         (fill 0 n))))
 (define (treverse s) (tbuild (tcodes s 0 (%byte-len s))))
+(define (lower-code c) (-> (int) int) (if (%lt c 65) c (if (%lt 90 c) c (%add c 32))))
 (define (tcase s k acc lo hi d)
   (let ((c (%symbyte s k))) (if (< c 0) acc (tcase s (+ k 1) (%cons (if (<= lo c) (if (<= c hi) (+ c d) c) c) acc) lo hi d))))
 (define (tupper s) (tbuild (tcase s 0 '() 97 122 -32)))
