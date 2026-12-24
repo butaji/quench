@@ -1,7 +1,7 @@
 (define (told-unit lower)
   (list (list (quote fn) (quote (lower)) (quote (fn (program st at code ranks)
     (let ((from (%sys-write (%symcat (quote from.) (%sys-show at)) (%sys-read (quote from))))
-          (code (%sys-write (%symcat (quote code.) (%sys-show at)) (%sys-show (%word (%add (%state) (%shl S-CODE 3))))))
+          (placed (%sys-write (%symcat (quote code.) (%sys-show at)) (%sys-show (%word (%add (%state) (%shl S-CODE 3))))))
           (told (%sys-write (%symcat (%symcat (quote unit.) (%sys-show (%hash (%sys-show program)))) (%symcat (quote .) (%sys-show at))) (%sys-show (lower program st at code (quote (none)))))))
       (lower program st at code ranks))))) lower))
 (define (told-spec spec) (-> (data) data)

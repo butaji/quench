@@ -241,6 +241,7 @@
              (let* ((ways (%load b B-WAYS)) (warm (keep (fn (w) (if (%load b B-COLD) #t (not (%load (%car w) B-COLD)))) ways)) (from (if (pair? warm) (last-one warm) (last-one ways))) (loop (%load b B-LOOP)) (exit (%load (%car from) B-EXIT)))
                (begin (each-live (fn (v far) (begin (%store v I-REG NO-REG) (%store v I-SAVED #t) (%store v I-FAR far) 0)) g b)
                       (each (fn (h) (keep-held! g h ways warm loop)) exit)
+                      (if (%eq loop 1) (let ((span (loop-span g k (last-back ways k)))) (loop-frees! g (%add (min-int LOOP-ROOM span) (len (%load b B-PARAMS))) span)) 0)
                       (if (%eq loop 1) (loop-wants! g (lsort (soon-live g b (%sub (%len (%load b B-LIVE)) 1) (quote ())) sooner?) (len (%load b B-PARAMS))) 0)
                       (enter-params! g (%load b B-PARAMS) (edge-args (%cdr from)) exit)
                       (each-live (fn (v far) (begin (%store v I-FAR NEVER) (needs-slot! g b v))) g b) (each (fn (p) (needs-slot! g b p)) (%load b B-PARAMS))
@@ -249,6 +250,18 @@
   (if (%lt k 0) soon
       (let* ((v (%load (%load g G-BY) (%shr (%load (%load b B-LIVE) k) FAR-BITS))) (far (%load v I-FAR)))
         (soon-live g b (%sub k 1) (if (if (%lt far FAR) (if (has-reg? v) #f (not (remade? g v))) #f) (%cons (Live v far) soon) soon)))))
+;; What a loop never reads leaves its register before the loop when registers are few: it stays in memory for all rounds, and not for a part of each.
+(define LOOP-ROOM 10)
+(define (last-back ways k) (-> ((seq (pair Blk Edge)) int) int) (fold (fn (w e) (max-int e (%load (%car w) B-AT))) k ways))
+(define (loop-span g k e) (-> (Gx int int) int)
+  (if (%lt e k) 0 (let ((b (order-at (%load g G-F) k))) (%add (if (%load b B-COLD) 0 (weight-of (%load b B-BODY))) (loop-span g (%add k 1) e)))))
+(define (loop-frees! g room span) (-> (Gx int int) int) (changes g)
+  (if (%le room (len (free-regs g REG-ORDER INT-REGS))) 0
+      (let ((r (latest-held g 0 span NO-REG))) (if (%eq r NO-REG) 0 (begin (%store (value-at g r) I-SAVED #t) (drop-reg! g r) (loop-frees! g room span))))))
+(define (latest-held g r far best) (-> (Gx int int int) int)
+  (if (%lt r 16)
+      (let ((v (value-at g r))) (if (if (none? v) #f (if (homed? v) #f (if (%lt far (%load v I-FAR)) (%lt (%load v I-FAR) NEVER) #f))) (latest-held g (%add r 1) (%load v I-FAR) r) (latest-held g (%add r 1) far best)))
+      best))
 (define (sooner? l m) (-> (Live Live) truth) (if (%eq (%load l 1) (%load m 1)) (%lt (%load (%load l 0) I-N) (%load (%load m 0) I-N)) (%lt (%load l 1) (%load m 1))))
 (define (needs-slot! g b v) (-> (Gx Blk Ins) int) (changes g b v) (if (if (homed? v) (if (made-again? g v) #t (has-reg? v)) (if (remade? g v) #t (if (read-later? v) (not (%load v I-SAVED)) #t))) 0 (begin (slot-of! g v) (%store b B-NEED #t) 0)))
 (define (enter-args! g ps rs) (-> (Gx (seq Ins) (seq int)) int) (changes g ps)

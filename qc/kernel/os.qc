@@ -575,7 +575,7 @@
        (quote ()))))
 ;; Stack segments: the body of a reset, a coroutine or a generator runs on a stack of its own, and leaves it when it ends or waits.
 ;; A segment is named by the word at its end, which holds what %seg-ask gives. The words below it are its own: what its parent asks, the stack pointers it left and was entered from, and what is said below. Its stack lies below them, and a guard below that.
-(SEG-PAGE 65536) (SEG-BYTES 52494336) (SEG-ROOM 65536)
+(SEG-PAGE 65536) (SEG-BYTES 26279936) (SEG-ROOM 65536)
 (SEG-HEAD 128)
 (SEG-UP-ASKED -16) (SEG-SP -24) (SEG-UP-SP -32) (SEG-TRY -40) (SEG-KONT -48) (SEG-GCS -56) (SEG-LATE -64) (SEG-NEXT -72) (SEG-WAITS -80) (SEG-HELD -88)
 (TRY-OLD 1) (TRY-UP 2) (TRY-SP 3)
@@ -727,6 +727,7 @@
 (os-size-at (fn (fd at) (let ((h (os-part-of fd at (%shl HEAD-WORDS 3)))) (%add OS-PAGE (%add (os-paged (%get64 h HEAD-CODE)) (%add (os-paged (%get64 h HEAD-STATICS)) (%add (os-paged (%get64 h HEAD-HEAP)) (os-paged (%get64 h HEAD-LINES)))))))))
 (os-next-in (fn (rest p) (let ((at (%load rest 1)) (next (if (%eq (%byte-len p) 0) at (%add at (os-size-at (%load rest 0) at))))) (if (%lt next (%load rest 3)) next -1))))
 ;; A program that was linked to the running image: the file at P, or the image that follows the running one (no name) or follows that (+), or nil when none does. Its key is the running one's, with 1 more for a program and 2 for a compiler.
+;; It is mapped here and starts when the function given back is called: what never starts takes no memory.
 (os.sys-link
  (fn (p)
    (let ((own (if (%eq (%byte-len p) 0) 1 (%eq? p (quote "+")))) (rest (if own (os-rest-in) (quote ()))) (at (if own (if (%null? rest) -1 (os-next-in rest p)) 0)) (fd (if own (if (%null? rest) -1 (if (%lt at 0) -1 (%load rest 0))) (os-file p TO-READ))) (step (if own (if (%null? rest) 0 (%load rest 2)) 1)))
@@ -734,8 +735,8 @@
          (let ((head (os-part-of fd at (%shl HEAD-WORDS 3))) (mine (os-header)) (code (%get64 head HEAD-CODE-AT)) (codes (%get64 head HEAD-CODE)) (st (%get64 head HEAD-STATICS-AT)) (sts (%get64 head HEAD-STATICS))
                (same (if (%eq (%get64 head 0) (%get64 mine 0)) (%eq (%get64 head HEAD-OPS) (%get64 mine HEAD-OPS)) 0)) (y (if same 0 (os-die (quote "the image was built for another quench"))))
                (fits (%eq (%add (%get64 mine HEAD-KEY) step) (%get64 head HEAD-KEY))) (x (if fits 0 (os-die (quote "the program was linked to another runtime"))))
-               (a (os-map-file code codes 3 1048578 fd (%add at OS-PAGE))) (t (os-served code)) (c (os-runs code codes)) (b (os-map-file st sts 3 18 fd (%add at (%add OS-PAGE (os-paged codes))))) (e (gc-set S-CODE (os-paged (%add code codes)))) (f (gc-set S-STATICS (os-paged (%add st sts)))) (g (if own 0 (os-close fd))))
-           (%enter (%add code (%and (%word code) OS-LOW))))))))
+               (a (os-map-file code codes 3 1048578 fd (%add at OS-PAGE))) (t (os-served code)) (c (os-runs code codes)) (b (os-map-file st sts 3 18 fd (%add at (%add OS-PAGE (os-paged codes))))) (e (gc-set S-CODE (os-paged (%add code codes)))) (f (gc-set S-STATICS (os-paged (%add st sts)))) (g (if own 0 (os-close fd))) (main (%add code (%and (%word code) OS-LOW))))
+           (fn () (%enter main)))))))
 ;; Another program: call -2 starts (FILE WORDS), each word with a 0 at its end, and gives its number, or -errno when no such file is on the path.
 (SYS-FORK 57) (SYS-EXEC 59) (SYS-ACCESS 269)
 (os-environ (fn () (let ((all (os.sys-read (quote "/proc/self/environ")))) (if (%null? all) (quote ()) (os-parts all (quote-zero) 0)))))
