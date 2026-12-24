@@ -117,7 +117,7 @@ const SHIMS: [(&str, *const ()); 11] = {
 /// What the lowerer gives, as words of the scratch memory it was read into.
 struct Lowered { data: Vec<W>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: W, exports: Vec<W> }
 
-/// Lowers SRC, a whole program when WORLD is a list of imports, with BY: the path of a lowerer image, or the lowering function's term to walk. The result lives in the returned memory.
+/// Lowers SRC, a whole program when WORLD is a list of imports, with BY: the path of a lowerer image (run by the quench kept beside it, if there is one), or the lowering function's term to walk. The result lives in the returned memory.
 fn lower_for(src: &[u8], state: u64, table: u64, world: W, by: W) -> Result<(Mem, Lowered), String> {
     let whole = if super::pair(world) { std::str::from_utf8(src).map_err(|e| e.to_string())?.to_string() } else { whole_program(src)? };
     let whole = if world == W::NIL { whole } else { format!("(world {} {whole}\n)", write(world)) };
@@ -142,7 +142,7 @@ fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) ->
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let (input, output) = (dir.join("in.qc"), dir.join("out.qc"));
     std::fs::write(&input, whole).map_err(|e| e.to_string())?;
-    let quench = std::env::current_exe().map_err(|e| e.to_string()).map(|exe| if exe.ends_with("qx") { exe.with_file_name("quench") } else { exe })?;
+    let quench = Some(image.with_extension("quench")).filter(|own| own.exists()).map_or_else(|| std::env::current_exe().map_err(|e| e.to_string()).map(|exe| if exe.ends_with("qx") { exe.with_file_name("quench") } else { exe }), Ok)?;
     let run = std::process::Command::new(quench).arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output).output().map_err(|e| e.to_string())?;
     let text = std::fs::read(&output);
     let _ = std::fs::remove_dir_all(&dir);

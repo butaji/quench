@@ -1,6 +1,6 @@
 (define (types-path w r) (in-root (cat (list "target/qx-typed/" (itos (mixed (mixed (recipe-key r) (%hash w)) (mixed (recipe-key (checker-tool)) (hashes (%cons (in-root "qc/shapes.qc") (if (program-of w) (quote ()) (border-files (source-kind w)))) (%hash (LOWERER))))))))))
 (define (types-jobs w r term)
-  (let ((path (types-path w r))) (if (< 0 (%sys-mtime path)) (quote ()) (list (alone-job w r (term) (fn (ls) (memo-done! path (fn (tmp) (%sys-write tmp (cat (map (fn (l) (cat (list l (nl)))) ls)))))))))))
+  (let ((path (types-path w r))) (if (< 0 (%sys-mtime path)) (quote ()) (list (alone-job path w r (term) (fn (ls) (memo-done! path (fn (tmp) (%sys-write tmp (cat (map (fn (l) (cat (list l (nl)))) ls)))))))))))
 (define (typed-list w) (let ((r (typed-recipe w))) (begin (jobs-run! (types-jobs w r (fn () (realize r)))) (read-text (types-path w r)))))
 (define (parts-of w) (if (program-of w) (list w) (case (parsed-as (source-kind w)) ((lua) (list w "lua-parser")) ((js) (list w "js-parser")) (else (list w)))))
 (define (judge-jobs! ws n more)

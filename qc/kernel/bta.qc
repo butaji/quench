@@ -150,7 +150,6 @@
 (define (ae-sel fx a arr)
   (let ((d (if (%eq (%car a) 1) (list 1 (quote ()) (quote ()) (av-fs a)) BOT)))
     (fold (fn (x acc) (join fx acc (rd fx arr x))) d (caddr a))))
-;; ae-sel at place s. Values only grow, so what a unit read there before is joined with just the sites that are new or changed since.
 (define (ae-sel-again fx s a arr)
   (let* ((was (%load (%load fx SELS) s)) (now (%load (%load fx NUMS) ROUND))
          (more (if (%null? was) 0 (if (if (%eq (%car was) (%load (%load fx NUMS) CUR)) (if (%eq (%car a) (%car (cadddr was))) (%eq (av-fs a) (av-fs (cadddr was))) #f) #f)
@@ -159,7 +158,6 @@
     (begin (if (if (%null? was) #f (if (%eq? av (caddr was)) (%eq? a (cadddr was)) #f)) (if (%eq now (cadr was)) 0 (sel-at! fx s (list (%car was) now av a)))
                (sel-at! fx s (list (%load (%load fx NUMS) CUR) now av a)))
            av)))
-;; 0 when everything has to be read again: a site turned dynamic, or a dynamic value has a new site to force.
 (define (sel-more fx arr since old xs acc dynamic)
   (cond ((%null? xs) (if (%null? old) acc 0))
         ((if (%null? old) #f (%lt (%car old) (%car xs))) 0)

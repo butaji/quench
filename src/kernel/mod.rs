@@ -52,7 +52,7 @@ pub fn files(group: &str) -> Result<Vec<String>, String> {
 }
 
 pub fn source(rel: &str) -> Result<String, String> {
-    let root = ROOT.get().ok_or("no QC source root was set")?;
+    let root = ROOT.get_or_init(|| std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_string_lossy().into_owned())).unwrap_or_default());
     std::fs::read_to_string(format!("{root}/{rel}")).map_err(|e| format!("{rel}: {e}"))
 }
 
