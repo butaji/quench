@@ -184,10 +184,11 @@
 (define (method-get t sc) (member-by js-method-at t sc))
 (define (member-by get t sc)
   (if (%eq? (kid t 3) 1) elem-get
-      (let* ((k (member-name t)) (c (site-cache sc k)) (h (fact-of t)))
+      (let* ((k (member-name t)) (c (site-cache sc k)) (h (read-fact t)))
         (case k ((length) (fn (ov kv) (length-at c ov))) ((Infinity NaN) (fn (ov kv) (js-get ov k)))
           (else (if (%null? h) (fn (ov kv) (get c ov k)) (let ((seen (get-seen h c k))) (fn (ov kv) (seen ov)))))))))
-(define (put-met? h) (-> (Tree) truth) (if (%null? h) #f (if (%le 0 (int-part h 4)) (%null? (kid h 7)) #f)))
+(define (put-met? h) (-> (Tree) truth) (if (%null? h) #f (if (%le 0 (int-part h 4)) (not (%eq? (kid h 7) (quote fixed))) #f)))
+(define (read-fact t) (-> (Tree) Tree) (let ((h (fact-of t))) (if (%null? h) h (if (%eq? (kid h 7) (quote unread)) (quote ()) h))))
 (define (member-put t sc strict)
   (if (%eq? (kid t 3) 1) (fn (ov kv x) (elem-put ov kv x strict))
       (let* ((k (member-name t)) (c (site-cache sc k)) (h (fact-of t)))
