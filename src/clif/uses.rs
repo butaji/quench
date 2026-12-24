@@ -1,6 +1,7 @@
 //! What a run of an image uses, to be put side by side. The heap and the literals are closed to the run: a use of them stops in a handler that notes the word and opens the page for
 //! one instruction, after which the page is closed again, until it was used so often that what is still unseen in it is rare. A function starts with a stop: the handler notes it and puts its first byte back.
-use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering::Relaxed};
+//! A system call stops too (Linux's user dispatch) and is made with all pages open, because the system reads no closed one. The program that runs has no part in any of it.
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering::Relaxed};
 
 use super::pages::PAGE;
 
@@ -17,6 +18,43 @@ const OFTEN: u16 = 2048;
 static TIMES: [AtomicU16; 1 << 16] = [const { AtomicU16::new(0) }; 1 << 16];
 const STEP: i64 = 0x100;
 const STOP: u8 = 0xcc;
+
+// The only code whose system calls do not stop.
+core::arch::global_asm!(".pushsection .text.ql_gate,\"ax\",@progbits", ".globl ql_gate", "ql_gate:", "mov rax, rdi", "mov rdi, rsi", "mov rsi, rdx", "mov rdx, rcx", "mov r10, r8", "mov r8, r9", "mov r9, [rsp + 8]", "syscall", "ret",
+    ".globl ql_restore", "ql_restore:", "mov eax, 15", "syscall", ".globl ql_gate_end", "ql_gate_end:", "ud2", ".popsection");
+unsafe extern "C" {
+    /// The system call N with the arguments behind it: its result, or -errno.
+    fn ql_gate(n: i64, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize) -> i64;
+    fn ql_restore();
+    fn ql_gate_end();
+}
+/// Calls that do not come back to where they were made, or do so twice: they are made again while none stops.
+const PLAIN: [i64; 4] = [libc::SYS_rt_sigreturn, libc::SYS_clone, libc::SYS_clone3, libc::SYS_vfork];
+static STOPS: AtomicBool = AtomicBool::new(false);
+
+fn stop_calls(on: bool) {
+    const PR_SET_SYSCALL_USER_DISPATCH: usize = 59;
+    let gate = ql_gate as *const () as usize;
+    let (at, len) = if on { (gate, ql_gate_end as *const () as usize + 1 - gate) } else { (0, 0) };
+    let made = unsafe { ql_gate(libc::SYS_prctl, PR_SET_SYSCALL_USER_DISPATCH, on.into(), at, len, 0, 0) };
+    STOPS.store(on && made == 0, Relaxed);
+}
+
+extern "C" fn asked(_: libc::c_int, _: *mut libc::siginfo_t, context: *mut libc::c_void) {
+    let regs = unsafe { &mut (*context.cast::<libc::ucontext_t>()).uc_mcontext.gregs };
+    let n = regs[libc::REG_RAX as usize];
+    if PLAIN.contains(&n) {
+        const SYSCALL: i64 = 2;
+        regs[libc::REG_RIP as usize] -= SYSCALL;
+        return stop_calls(false);
+    }
+    let [a, b, c, d, e, f] = [libc::REG_RDI, libc::REG_RSI, libc::REG_RDX, libc::REG_R10, libc::REG_R8, libc::REG_R9].map(|r| regs[r as usize] as usize);
+    for p in [a, b, c, d, e, f] { note(p); }
+    if n == libc::SYS_write { for i in (0..c).step_by(8) { note(b + i); } }
+    allow_all(libc::PROT_READ | libc::PROT_WRITE);
+    regs[libc::REG_RAX as usize] = unsafe { ql_gate(n, a, b, c, d, e, f) };
+    allow_all(libc::PROT_NONE);
+}
 
 static NOTED: AtomicUsize = AtomicUsize::new(0);
 /// Where the heap and the literals are and how many bytes they have.
@@ -35,8 +73,6 @@ pub fn note_at(notes: usize, places: Vec<usize>) {
     let _ = PLACES.set(places);
 }
 
-pub fn noting() -> bool { NOTED.load(Relaxed) != 0 }
-
 fn note(a: usize) -> bool {
     let Some((i, notes)) = CLOSED.iter().zip([0, LITERALS]).map(|([at, len], notes)| (a.wrapping_sub(at.load(Relaxed)), len.load(Relaxed), notes)).find(|(i, len, _)| i < len).map(|(i, _, notes)| (i, notes)) else { return false };
     unsafe { *((NOTED.load(Relaxed) + notes + i / 64) as *mut u8) |= 1 << (i / 8 % 8) }
@@ -45,7 +81,7 @@ fn note(a: usize) -> bool {
 
 fn allow_all(prot: libc::c_int) { for [at, len] in &CLOSED { allow(at.load(Relaxed), len.load(Relaxed), prot) } }
 
-fn allow(at: usize, len: usize, prot: libc::c_int) { unsafe { libc::mprotect(at as *mut _, len, prot) }; }
+fn allow(at: usize, len: usize, prot: libc::c_int) { unsafe { ql_gate(libc::SYS_mprotect, at, len, prot as usize, 0, 0, 0) }; }
 
 unsafe fn stepping(context: *mut libc::c_void, on: bool) {
     let flags = unsafe { &mut (*context.cast::<libc::ucontext_t>()).uc_mcontext.gregs[libc::REG_EFL as usize] };
@@ -55,6 +91,7 @@ unsafe fn stepping(context: *mut libc::c_void, on: bool) {
 extern "C" fn used(signal: libc::c_int, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
     let a = unsafe { (*info).si_addr() } as usize;
     if !note(a) { return unsafe { std::mem::transmute::<usize, Handler>(ELSE.load(Relaxed)) }(signal, info, context) }
+    if !STOPS.load(Relaxed) { stop_calls(true) }
     let page = a & !(PAGE - 1);
     allow(page, PAGE, libc::PROT_READ | libc::PROT_WRITE);
     let times = &TIMES[page / PAGE % TIMES.len()];
@@ -87,26 +124,15 @@ unsafe fn called(context: *mut libc::c_void) {
 pub fn watch(closed: [(usize, usize); 2], code: (usize, usize), others: Handler) {
     for ([to, bytes], (at, len)) in CLOSED.iter().zip(closed) { to.store(at, Relaxed); bytes.store(len, Relaxed); }
     ELSE.store(others as *const () as usize, Relaxed);
-    for (signal, handler) in [(libc::SIGSEGV, used as Handler), (libc::SIGTRAP, stepped as Handler)] {
-        unsafe {
-            let mut sa: libc::sigaction = std::mem::zeroed();
-            sa.sa_sigaction = handler as *const () as usize;
-            sa.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER;
-            libc::sigaction(signal, &sa, std::ptr::null_mut());
-        }
+    for (signal, handler) in [(libc::SIGSEGV, used as Handler), (libc::SIGTRAP, stepped as Handler), (libc::SIGSYS, asked as Handler)] {
+        const SA_RESTORER: libc::c_int = 0x0400_0000;
+        // As the system has it: the handler, the flags, what a handler returns to and the signals held back.
+        let action = [handler as *const () as usize, (libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER | SA_RESTORER) as usize, ql_restore as *const () as usize, 0];
+        unsafe { ql_gate(libc::SYS_rt_sigaction, signal as usize, action.as_ptr() as usize, 0, 8, 0, 0) };
     }
     allow(code.0, code.1.next_multiple_of(PAGE), libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC);
     let byte = |&p: &usize| (p, unsafe { std::mem::replace(&mut *(p as *mut u8), STOP) });
     let _ = ENTRIES.set(PLACES.get().map_or_else(Vec::new, |p| p.iter().map(byte).collect()));
     allow_all(libc::PROT_NONE);
-}
-
-/// Lets the system use the heap and the literals, whose own uses stop in no handler: PLACES are those it is given.
-pub fn by_system<T>(places: impl IntoIterator<Item = usize>, call: impl FnOnce() -> T) -> T {
-    if CLOSED[0][1].load(Relaxed) == 0 { return call() }
-    for a in places { note(a); }
-    allow_all(libc::PROT_READ | libc::PROT_WRITE);
-    let made = call();
-    allow_all(libc::PROT_NONE);
-    made
+    stop_calls(true);
 }

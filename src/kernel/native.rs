@@ -6,7 +6,9 @@ use std::cell::Cell;
 use super::image::{Projection, Span};
 use super::mem::{layout, Fault, Mem, W};
 use super::{items, show, write};
-use crate::clif::{pages::{self, PAGE}, uses};
+use crate::clif::pages::{self, PAGE};
+#[cfg(feature = "printer")]
+use crate::clif::uses;
 #[cfg(feature = "printer")]
 use crate::clif::{code, print};
 
@@ -17,10 +19,7 @@ thread_local! {
     static CODE_NEXT: Cell<usize> = const { Cell::new(0) };
     static REST: Cell<Option<Rest>> = const { Cell::new(None) };
     static KEY: Cell<u64> = const { Cell::new(0) };
-    static START: Cell<u64> = const { Cell::new(0) };
     static HOST: Cell<u64> = const { Cell::new(0) };
-    /// The words of its packed heap that a first run used, for the packer of the image that this thread makes.
-    static USED: Cell<Vec<Vec<u8>>> = const { Cell::new(Vec::new()) };
 }
 
 pub fn bind(m: *const Mem, apply1: usize) -> (*const Mem, usize) { (MEM.replace(m), APPLY1.replace(apply1)) }
@@ -186,6 +185,7 @@ const CODE_BASE: u64 = super::mem::layout("CODE-BASE");
 /// A host image (qx's own driver) lives at its own addresses, so the images it builds and runs map at CODE_BASE beside it.
 /// A host builds the next host at the other of the two bases, so qx's driver image can print its successor.
 const HOST_BASES: [u64; 2] = [0x6000_0000_0000, 0x6400_0000_0000];
+const RUNTIME_BASES: [u64; 3] = [CODE_BASE, HOST_BASES[0], HOST_BASES[1]];
 const STATICS_AFTER: u64 = 0x0800_0000_0000;
 const MAGIC: &[u8; 8] = b"QKNATIV4";
 /// Header bytes: magic, then table, code length, static length, ops fingerprint, code address, static address, runtime key, heap length, line marks length, and the function to start with, 0 for the main entry.
@@ -315,7 +315,7 @@ pub fn image(src: &[u8], world: W, by: W, first: Vec<String>) -> Result<(Vec<u8>
     // What BARE makes before a program starts, packed with the words that first runs USED first.
     let started = |bare: &Bare, used: Vec<Vec<u8>>| -> Result<Vec<u8>, String> {
         std::fs::write(&path, &bare.file).map_err(|e| e.to_string())?;
-        let Done(start, m, _code) = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || { USED.set(used); run_here(span, |w| w.0) }))?;
+        let Done(start, m, _code) = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |m, _| m.used(&used), |w| w.0)))?;
         let made = at_rest(&m);
         Ok(file(head_of(at, &bare.code, code_base, bare.key, made, start), &bare.code, made))
     };
@@ -386,7 +386,11 @@ fn used_by<'a>(path: &str, first: String, turn: usize, fns: &'a [(usize, String)
             let mut args = vec![if near.is_some() { "./quench" } else { "quench" }.into(), near.unwrap_or(first).to_string_lossy().into_owned()];
             if turn % 3 == 2 { args.insert(1, "--max-old-space-size=4096".into()) }
             if turn % 3 == 1 { std::env::set_var("NODE_OPTIONS", "--max-old-space-size=4096") }
-            let ran = run_alone(span, args, |w| Ok(show(w)));
+            let ran = run_alone_after(|m, head| {
+                let [(literals, _), (heap, _), _] = m.made();
+                seg_guard();
+                uses::watch([(heap as usize, (head[8] as usize).next_multiple_of(PAGE)), (literals as usize, (head[2] as usize).next_multiple_of(PAGE))], (head[5] as usize, head[2] as usize), seg_overflow);
+            }, span, args, |w| Ok(show(w)));
             libc::_exit(ran.is_err().into())
         },
         run => run,
@@ -418,7 +422,7 @@ pub fn again(image: Span, args: Vec<String>) -> Result<Vec<u8>, String> {
     let was = head(&image)?;
     let (code_at, _, _) = parts_of(&was, image.len).ok_or("not a native image")?;
     let code = image.read(code_at as usize, was[2] as usize).map_err(|e| e.to_string())?;
-    let Done(start, m, _code) = run_with(args, move || run_here(image, value))?;
+    let Done(start, m, _code) = run_with(args, move || run_here(image, |_, _| (), value))?;
     let made = at_rest(&m);
     if made[0].1.next_multiple_of(PAGE) != (was[3] as usize).next_multiple_of(PAGE) { return Err("the runtime made statics where its programs have theirs".into()) }
     let mut now: [u64; HEAD / 8 - 1] = std::array::from_fn(|i| was[i + 1]);
@@ -438,19 +442,21 @@ pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, Stri
 
 /// Runs IMAGE and gives its value as SAY makes it a text.
 pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
-    let done = run_with(args, move || run_here(image, value))?;
+    let done = run_with(args, move || run_here(image, |_, _| (), value))?;
     say(W(done.0))
 }
 
 /// Runs IMAGE as this process's one program: like run_image, but on this thread, because starting another takes longer than starting a program.
-pub fn run_alone(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
-    struct Call(Option<(Span, fn(W) -> Result<String, String>)>, Result<String, String>);
-    extern "C" fn body(call: &mut Call) { if let Some((image, say)) = call.0.take() { call.1 = run_here(image, value).and_then(|done| say(W(done.0))) } }
+pub fn run_alone(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> { run_alone_after(|_, _| (), image, args, say) }
+
+fn run_alone_after<B: FnOnce(&Mem, &[u64; HEAD / 8])>(before: B, image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
+    struct Call<B>(Option<(B, Span, fn(W) -> Result<String, String>)>, Result<String, String>);
+    extern "C" fn body<B: FnOnce(&Mem, &[u64; HEAD / 8])>(call: &mut Call<B>) { if let Some((before, image, say)) = call.0.take() { call.1 = run_here(image, before, value).and_then(|done| say(W(done.0))) } }
     let bytes = STACK_BYTES.min(super::mem::room() as usize) & !(SEG_PAGE - 1);
     let low = unsafe { libc::mmap(std::ptr::null_mut(), bytes, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
     if low == libc::MAP_FAILED || unsafe { libc::mprotect(low, SEG_PAGE, libc::PROT_NONE) } != 0 { return Err(std::io::Error::last_os_error().to_string()) }
     super::sys::set_args(args);
-    let mut call = Call(Some((image, say)), Err(String::new()));
+    let mut call = Call(Some((before, image, say)), Err(String::new()));
     unsafe { on_stack(low as u64 + bytes as u64, body, &mut call) };
     call.1
 }
@@ -485,6 +491,7 @@ pub const OPS_FINGERPRINT: u64 = {
 };
 
 /// The header words of an image.
+#[inline(always)]
 fn head(span: &Span) -> Result<[u64; HEAD / 8], String> {
     span.words().ok().filter(|b: &[u64; HEAD / 8]| b[0] == u64::from_le_bytes(*MAGIC)).ok_or_else(|| "not a native image".into())
 }
@@ -517,9 +524,7 @@ fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>, step: 
     if word(4) != OPS_FINGERPRINT {
         return Err("the image was built for another quench".into());
     }
-    if runtime.is_none() && KEY.get() + step != head[7] || runtime.is_some() != [CODE_BASE, HOST_BASES[0], HOST_BASES[1]].contains(&head[5]) {
-        return Err("the program was linked to another runtime".into());
-    }
+    if runtime.is_none() && (KEY.get() + step != head[7] || RUNTIME_BASES.contains(&head[5])) { return Err(OTHER_RUNTIME.into()) }
     let Some((code_at, st_at, end)) = parts_of(head, span.len) else { return Err("not a native image".into()) };
     if runtime.is_some() {
         TABLE.set(table);
@@ -530,7 +535,6 @@ fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>, step: 
     let arena = pages::Arena::file(head[5] as usize, &span.file, span.at + code_at, code_len as usize).map_err(|e| e.to_string())?;
     if let Some(m) = runtime {
         m.map_made(&span.file, span.at + st_at, [statics_len as usize, head[8] as usize, head[9] as usize])?;
-        START.set(head[10]);
     } else {
         crate::clif::pages::map_file(head[6] as usize, &span.file, span.at + st_at, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((head[6] + statics_len).next_multiple_of(PAGE as u64));
@@ -538,22 +542,20 @@ fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>, step: 
     unsafe { crate::clif::image::start(arena, SHIMS[..SHIMS.len() - 1].iter().map(|s| s.1 as usize)) }
 }
 
+const OTHER_RUNTIME: &str = "the program was linked to another runtime";
+
+/// Runs the image of SPAN, after BEFORE has seen its memory and its head. What qx counts is what runs under this name.
 #[inline(never)]
-fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
+fn run_here(span: Span, before: impl FnOnce(&Mem, &[u64; HEAD / 8]), finish: fn(W) -> u64) -> Result<Done, String> {
     let head = head(&span)?;
-    let base = Some(head[5]).filter(|b| HOST_BASES.contains(b));
-    HOST.set(base.unwrap_or(0));
-    let mut m = Mem::reserved(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
+    if !RUNTIME_BASES.contains(&head[5]) { return Err(OTHER_RUNTIME.into()) }
+    HOST.set(head[5]);
+    let mut m = Mem::reserved(head[5] + STATICS_AFTER);
     let code = map_in(&span, &head, Some(&mut m), 0)?;
     APPLY1.set(code.entry(1));
     MEM.set(&m);
-    m.used(&USED.take());
-    let [(literals, _), (heap, _), _] = m.made();
-    if uses::noting() {
-        seg_guard();
-        uses::watch([(heap as usize, (head[8] as usize).next_multiple_of(PAGE)), (literals as usize, (head[2] as usize).next_multiple_of(PAGE))], (head[5] as usize, head[2] as usize), seg_overflow);
-    }
-    let w = finish(match START.get() { 0 => enter(code.entry(0)), start => W(start) });
+    before(&m, &head);
+    let w = finish(match head[10] { 0 => enter(code.entry(0)), start => W(start) });
     MEM.set(std::ptr::null());
     Ok(Done(w, m, code))
 }
