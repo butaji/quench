@@ -5,6 +5,7 @@
 (data (Turn bare) (TurnOf (run DoneRun)))
 (data (Control bare) (ControlOf (v Value)))
 (data (Looked bare) (LookedOf (run (-> ((or Frame nil)) (seq any)))))
+(define (called heat cold unit size) (let ((w (warm-new cold unit size heat))) (armed w (sampled heat w))))
 (define (sampled heat w) (-> (Heat Warm (-> (Look int int) any)) Routine) (changes heat) (fills w)
   (fn (env n a b c more) ((ticked heat w a b c) env n a b c more)))
 (define (other-version heat cold unit size) (-> (Heat Routine Asked int) Routine) (changes heat)
