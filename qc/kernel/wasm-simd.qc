@@ -54,8 +54,8 @@
 (define (vector-mem env b) (%load (mem-of-inst (env-out env) (%shr b 8)) 0))
 (define (load-lanes text at w signed) (-> (sym int int bool) Obj)
   (let ((h (%div w 2))) (vgen w (fn (i) (let ((v (bytes-at text (%add at (%mul i (%div h 8))) (%div h 8)))) (if signed (sign-from v h) v))))))
-(define (bytes-at text at n) (case n ((1) (%symbyte text at)) ((2) (get16 text at)) ((4) (%get32 text at)) (else (%get64 text at))))
-(define (bytes-to text at n v) (case n ((1) (%byte-set text at (%and v 255))) ((2) (put16 text at v)) ((4) (%put32 text at v)) (else (%put64 text at v))))
+(define (bytes-at text at n) (case n ((1) (read-1 text at)) ((2) (read-2 text at)) ((4) (read-4 text at)) (else (read-8 text at))))
+(define (bytes-to text at n v) (case n ((1) (write-1 text at v)) ((2) (write-2 text at v)) ((4) (write-4 text at v)) (else (write-8 text at v))))
 (define (with-lane x w at v) (-> (Obj int int int) Obj) (vgen w (fn (i) (if (%eq i at) v (lu x w i)))))
 (define (vector-mem-op n a b env x y) (-> (int int int Frame WVal WVal) WVal)
   (case n

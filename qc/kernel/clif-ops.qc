@@ -304,6 +304,7 @@
     (%cons (quote %kindeq) (fn (cx a b as name) (kind-op cx (bx cx a) b)))
     (%cons (quote %null?) (fn (cx a b as name) (bool->word cx (ieq cx (bx cx a) (k! (NIL-WORD))))))
     (%cons (quote %ptr?) (fn (cx a b as name) (bool->word cx (tagged? cx (bx cx a) (TAG-PTR)))))))
+(define (by-width n ways) (-> ((or int sym) (seq data)) data) (if (sym? n) (fail (quote width)) (kid ways (case n ((1) 0) ((2) 1) ((4) 2) (else 3)))))
 (define (op-sys) (-> () (seq (pair sym (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int)))))
   (list
     (%cons (quote %seg-suspend) (fn (cx a b as name) (shim cx (quote kq_seg_suspend) (list (bx cx a)))))
@@ -317,8 +318,8 @@
     (%cons (quote %peek) (fn (cx a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))
     (%cons (quote %word) (fn (cx a b as name) (raw-small cx (payload cx (vl cx (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))))
     (%cons (quote %poke) (fn (cx a b as name) (let ((w (bx cx b))) (begin (emit! cx (list (quote store) (TRUSTED) w (int-of cx a) 0)) w))))
-    (%cons (quote %peek8) (fn (cx a b as name) (raw-small cx (vl cx (list (quote uload8) (TRUSTED) (int-of cx a) 0)))))
-    (%cons (quote %poke8) (fn (cx a b as name) (begin (emit! cx (list (quote istore8) (TRUSTED) (int-of cx b) (int-of cx a) 0)) b)))))
+    (%cons (quote %read) (fn (cx a b as name) (let ((v (vl cx (app (by-width (int-of cx a) (quote ((uload8) (uload16) (uload32) (load i64)))) (list (TRUSTED) (int-of cx b) 0))))) (if (%eq? (int-of cx a) 8) (raw-int cx v) (raw-small cx v)))))
+    (%cons (quote %write) (fn (cx a b as name) (let ((c (third-word as))) (begin (emit! cx (list (by-width (int-of cx a) (quote (istore8 istore16 istore32 store))) (TRUSTED) (int-of cx c) (int-of cx b) 0)) c))))))
 (define (str-ok? cx w) (branch-word cx (tagged? cx w (TAG-PTR)) (fn () (as-bit cx (is-kind cx (kind-byte cx w) (K-STR)))) (fn () (k! 0))))
 (define (small-int? cx w) (as-bit cx (tagged? cx w (TAG-INT))))
 (define (data-at cx p off) (vl cx (list (quote iadd) p (vl cx (list (quote iadd) off (k! (%mul 8 (STR-BYTES))))))))
