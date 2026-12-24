@@ -235,6 +235,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
             let mut texts: Vec<String> = row.iter().map(|&w| write(w)).collect();
             match show(row[1]).as_str() {
                 "fn" => texts.insert(2, format!("({} {})", addr(format!("fobj:{label}"))?, placed.addr(&label)?)),
+                "helper" => texts.insert(2, placed.addr(&label)?.to_string()),
                 "value" | "pair" => texts.insert(2, addr(format!("g:{label}"))?.to_string()),
                 _ => {}
             }

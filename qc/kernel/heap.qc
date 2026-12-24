@@ -169,9 +169,11 @@
          (rel (if all (gc-release base fr (gc-line base) sb base) 0))
          (ss (gc-set S-SPENT 0)) (sl (gc-set S-LOST 0))
          (sb2 (gc-set S-BIG start))
-         (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0))
+         (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0)) (s4 (gc-clear S-GIVEN))
          (sc (gc-set S-SCAN start)) (sw (gc-set S-SLIT 0)))
      (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS))))) (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (%eq? (gc-fins) ready))))))
+;; What a shared helper was given it has read by now; the places after S-GIVEN hold nothing else.
+(gc-clear (fn (i) (if (%eq i STATE-WORDS) 0 (let ((x (gc-set i 0))) (gc-clear (%add i 1))))))
 (MINORS-MOST 64)
 (DULL-MOST 16)
 (YOUNG-ROOM 2097152)

@@ -176,7 +176,7 @@
 (define (with-map t) (list (quote let) (quote ((map (fn (f xs) (if (%null? xs) xs (%cons (f (%car xs)) (map f (%cdr xs)))))))) t))
 (define (parser-term p) (match p ((Parser name files tail _) (job (quote qc) (quote qc) (offline-file (%symcat (quote res-) name) files tail) (quote ())))))
 (define (parser-prog term) (list (quote fn) (quote (x)) (list (quote let) (quote ((STR-BYTES 3))) term)))
-(define (parser-mix img p prog) (match p ((Parser name _ _ _) (on-image img (%symcat (quote res-mix-) name) (list (quote mix) (EVAL-ON-PROG) (program-in prog))))))
+(define (parser-mix img p prog) (match p ((Parser name _ _ _) (text-job img (%symcat (quote res-mix-) name) (%sys-show (list (quote mix) (EVAL-ON-PROG) (program-in prog)))))))
 (define (parser-p1-laws img)
   (let* ((progs (map parser-prog (parsed (run-jobs (map parser-term (PARSERS))))))
          (outs (run-jobs (map (fn (c) (parser-mix img (%car c) (%cdr c))) (zip (PARSERS) progs)))))

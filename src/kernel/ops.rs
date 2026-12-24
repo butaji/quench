@@ -140,7 +140,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%read", |m, a| { let (n, mut b) = (int(m, a[0])? as usize, [0; 8]); unsafe { std::ptr::copy_nonoverlapping(addr(m, a[1])? as *const u8, b.as_mut_ptr(), n) } m.mk_int(i64::from_le_bytes(b)) }),
     ("%write", |m, a| { let b = int(m, a[2])?.to_le_bytes(); unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), addr(m, a[1])? as *mut u8, int(m, a[0])? as usize) } Ok(a[2]) }),
     ("%ptr?", |_, a| Ok(W::bool(a[0].is_ptr()))),
-    ("%addr", |_, a| Ok(W::uint(a[0].payload()))),
+    ("%addr", |_, a| Ok(W::uint(if a[0].is_ptr() { a[0].payload() } else { 0 }))),
     ("%block-at", |m, a| Ok(W::ptr(addr(m, a[1])? as u64))),
     ("%state", |m, _| Ok(W::uint(m.state_addr()))),
     ("%madvise", |_, a| { // the pages from A, N bytes of them, are given back, made large or filled, as Linux names it
