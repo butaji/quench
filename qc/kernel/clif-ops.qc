@@ -12,7 +12,10 @@
                (else 0)) 0)
          v))
 (define (flt2 cx a b op) (float-word cx (vl cx (list op (float-of cx a) (float-of cx b)))))
-(define (fcmp cx cc a b) (bool->word cx (vl cx (list (quote fcmp) cc (float-of cx a) (float-of cx b)))))
+(define (fcmp cx cc a b) (bool->word cx (let ((x (float-of cx a))) (vl cx (list (quote fcmp) cc x (float-right cx cc b))))))
+(define (float-right cx cc b)
+  (let ((w (bx cx b)))
+    (if (if (int? w) (if (%eq? cc (quote eq)) #f (%eq (num-at cx LOOPS) 0)) #f) (vl cx (list (quote extractlane) (vl cx (list (quote vconst) (%sub w (tag-word (FLOAT-TAG))))) 0)) (float-of cx b))))
 (define (divide cx op a b)
   (let ((x (int-of cx a)) (y (int-of cx b)))
     (begin (if (if (int? y) (%lt 0 y) #f) 0
