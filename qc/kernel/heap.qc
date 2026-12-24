@@ -57,11 +57,14 @@
      (if (%ptr? h) (let ((a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0))) (h n))
          (gc-set S-IN-REFILL 2)))))
 (gc-lines-full (fn (e) (%mul e 1103823438081)))
-(gc-used-end (fn (l full) (if (%eq (%word l) full) (gc-used-end (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-used-end (%add l 1) full) l))))
+;; Six line marks at a time: gc-first is the place of the first one that is not 0, gc-blanks has a bit for each that is 0 (marks are below 128).
+(gc-first (fn (w) (if (%eq (%and w 16777215) 0) (%add 3 (gc-first3 (%shr w 24))) (gc-first3 w))))
+(gc-first3 (fn (w) (if (%eq (%and w 65535) 0) 2 (if (%eq (%and w 255) 0) 1 0))))
+(gc-blanks (fn (w) (%sub ALL-BLANK (%and (%or (%add (%and w LOW-MARKS) LOW-MARKS) w) ALL-BLANK))))
+(gc-used-end (fn (l full) (let ((w (%word l))) (if (%eq w full) (gc-used-end (%add l 6) full) (let ((b (gc-blanks w))) (if (%eq b 0) (gc-used-end (%add l 6) full) (%add l (gc-first b))))))))
 ;; A gap under three lines is passed over: opening it costs more than the room it gives.
-(gc-hole (fn (l full) (if (%eq (%word l) 0) l (if (%eq (%word l) full) (gc-hole (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-hole (%add l 1) full) (if (%lt 0 (%peek8 (%add l 2))) (gc-hole (%add l 3) full) (if (%lt 0 (%peek8 (%add l 1))) (gc-hole (%add l 2) full) l)))))))
-(gc-free-end (fn (l le) (if (%lt (%add l 23) le) (if (%eq (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) 0) (gc-free-end (%add l 24) le) (gc-free-next l le)) (gc-free-next l le))))
-(gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-next (%add l 1) le)) le)))
+(gc-hole (fn (l full) (let ((u (gc-used-end l full)) (w (%word u))) (if (%eq (%and w 16777215) 0) u (gc-hole (%add u (gc-first3 w)) full)))))
+(gc-free-end (fn (l le) (if (%lt l le) (let ((w (%word l))) (if (%eq w 0) (gc-free-end (%add l 6) le) (gc-smaller le (%add l (gc-first w))))) le)))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
    (let ((l (gc-hole from (gc-lines-full (gc-st S-EPOCH)))))
@@ -76,14 +79,15 @@
  (fn (at end)
    (if (if (%lt end (%add at HOLE-ROOM)) 1 (if (%eq end (gc-st S-SCAN)) 0 1)) (gc-set S-LOST (%add (gc-st S-LOST) (%sub end at)))
        (let ((a (gc-up at LINE-BYTES)) (s (gc-set S-SCAN a)) (l (gc-set S-LOST (%add (gc-st S-LOST) (%sub a at))))) (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub end a)))))))
+;; An object that fits no gap at hand looks only where a stretch of BIG-LINES starts: the small gaps between are left to small objects, unmeasured.
 (gc-find-big
  (fn (n from lo ls le)
-   (let ((l (gc-used-end from (gc-lines-full (gc-st S-EPOCH)))))
+   (let ((l (gc-up from BIG-LINES)))
      (if (%lt l le)
-         (let ((most (%add l (%shr (gc-big-room n) LINE-SHIFT))) (e (gc-free-end (%add l 1) (if (%lt most le) most le)))
+         (let ((e (gc-free-end l (gc-smaller le (%add l (%shr (gc-big-room n) LINE-SHIFT)))))
                (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
            (if (%le n room) (gc-take-big n a (%add a room))
-               (if (%eq e le) (gc-grow-big n a) (gc-find-big n e lo ls le))))
+               (if (%eq e le) (gc-grow-big n a) (gc-find-big n (%add e 1) lo ls le))))
          (gc-grow-big n (gc-st S-FRONTIER))))))
 (gc-grow-big
  (fn (n a) (let ((scan (gc-st S-SCAN))) (if (%eq (gc-grow n a) 0) 0 (let ((s (gc-set S-SCAN scan)) (all (gc-st S-LIMIT)) (end (gc-smaller all (%add a (gc-big-room n)))) (u (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub all end))))) (gc-own n a end))))))

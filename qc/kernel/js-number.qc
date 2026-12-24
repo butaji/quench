@@ -83,6 +83,7 @@
 (define (test-op? op) (-> (sym) truth) (case op ((< > <= >= === !== == !=) #t) (else #f)))
 (define (numeric? e vs fs) (-> (Tree NumVars NumFns) truth)
   (case (tag e)
+    ((Typed) (numeric? (kid e 1) vs fs))
     ((Num) #t)
     ((Ident) (not (%null? (num-var (name-of (kid e 1)) vs))))
     ((Binary) (if (num-op? (name-of (kid e 1))) (if (numeric? (kid e 2) vs fs) (numeric? (kid e 3) vs fs) #f) #f))
@@ -143,6 +144,7 @@
 
 (define (num-ex e vs) (-> (Tree NumVars) NumEx)
   (case (tag e)
+    ((Typed) (num-ex (kid e 1) vs))
     ((Num) (NumLit (tofloat (num-of (kid e 1)))))
     ((Ident) (NumSlot (num-slot (name-of (kid e 1)) vs)))
     ((Binary) (NumArith (name-of (kid e 1)) (num-ex (kid e 2) vs) (num-ex (kid e 3) vs)))

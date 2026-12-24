@@ -1,5 +1,5 @@
 (define NO-ROWS (Rows (row0-new 0) (row1-new 0) (row2-new 0) (row3-new 0)))
-(define NO-ENV (env-root (tops-of NO-ROWS (quote ()))))
+(define EMPTY-ENV (env-root (tops-of NO-ROWS (quote ()))))
 (data (UseFixed bare) (UseFixed (run (-> ((seq Fixed) int int int int) Said))))
 (define (rows-new a b c d) (-> (int int int int) Rows)
   (match NO-ROWS ((Rows empty0 empty1 empty2 empty3)

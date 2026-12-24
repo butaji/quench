@@ -43,7 +43,6 @@
 (define (top-entry t i) (-> (Tops int) Entry) (%load t (%add 1 i)))
 (define (env-root t) (-> (Tops) Env) (let ((e (%alloc 2))) (begin (%store e 0 e) (%store e 1 t) e)))
 (define (env-at n outer top) (-> (int Env Tops) Env) (let ((e (%alloc (%add 2 n)))) (begin (%store e 0 outer) (%store e 1 top) e)))
-(define (no-env) (-> () Env) NO-ENV)
 (define (env-new n outer) (-> (int Env) Env) (env-at n outer (%load outer F-TOP)))
 (define (top-get e i) (-> (Env int) Entry) (top-entry (%load e F-TOP) i))
 (define (rows-of e) (-> (Env) Rows) (%load (%load e F-TOP) 0))
