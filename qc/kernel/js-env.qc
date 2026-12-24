@@ -29,6 +29,7 @@
   ((Mode = mode) (strict Truth) (callers Truth))
   ((InModule = module) (path sym))
   ((OfRealm = realm) (mark sym))
+  ((Learned = learned) (scopes (seq Scope)))
   ((Heated = heated) (heat (or Heat nil)) (types Types)))
 (data (Scope bare) (ScopeOf (v (seq ScopeItem))))
 
