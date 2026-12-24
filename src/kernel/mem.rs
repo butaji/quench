@@ -31,10 +31,10 @@ layouts! {
     pub u64: TAG_MIN TAG_CONST TAG_INT HDR_SIZE_MASK K_BLOCK K_PAIR K_CLO K_INT64 K_STR K_KONT;
     pub u32: HDR_SIZE_SHIFT LINE_SHIFT;
     pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_START S_CURSOR S_QUIET
-        S_OVERFLOW S_SECOND S_ALLOCATED;
+        S_BUDGET S_MINORS S_OVERFLOW S_SECOND S_ALLOCATED;
     u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
-    usize: S_LIMIT S_HEAP_LO S_HEAP_HI S_STATICS S_BUDGET S_FRONTIER S_LINES S_MARKS S_SCAN S_LOG S_MINORS;
-    pub(super) usize: STATE_WORDS;
+    usize: S_LIMIT S_HEAP_LO S_STATICS S_FRONTIER S_LINES S_MARKS S_SCAN S_LOG;
+    pub(super) usize: STATE_WORDS S_HEAP_HI;
 }
 const PAYLOAD: u64 = (1 << TAG_SHIFT) - 1;
 pub const WORD: u64 = layout("WORD-BYTES");
@@ -79,7 +79,7 @@ impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) }
 
 const KINDS: [&str; 7] = ["int", "float", "ptr", "fn", "sym", "nil", "list"];
 
-pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7] }
+pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7], pub made: std::cell::Cell<Vec<u8>> }
 
 fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     #[cfg(target_os = "linux")]
@@ -129,11 +129,12 @@ impl Mem {
         let bytes = HEAP_RESERVE.min(1 << (63 - room().leading_zeros()));
         let map = |k: u64, n: u64| (map_at(part(k), n), n as usize);
         let (statics, regs) = (map(0, STATIC_RESERVE), map(1, REGS_RESERVE));
-        let maps = [map(2, bytes + BLOCK_BYTES), map(3, bytes >> LINE_SHIFT), statics, regs, map(4, bytes / 2)];
+        // A search for a hole stops at the first free line, which for a full heap is the one after its last.
+        let maps = [map(2, bytes + BLOCK_BYTES), map(3, (bytes + BLOCK_BYTES) >> LINE_SHIFT), statics, regs, map(4, bytes / 2)];
         for (i, w) in [W::uint(0), W::uint(0), W::NIL].into_iter().enumerate() { unsafe { *(regs.0 as *mut W).add(i) = w } }
         let mut at = statics.0 as u64 + STATE_WORDS as u64 * WORD;
         let kinds = KINDS.map(|k| { let w = W::ptr(at); at += (str_words(k.len()) as u64 + 1) * WORD; w });
-        Mem { state: statics.0.cast(), statics: statics.0.cast(), maps, strs: Default::default(), pairs: Default::default(), kinds }
+        Mem { state: statics.0.cast(), statics: statics.0.cast(), maps, strs: Default::default(), pairs: Default::default(), made: Default::default(), kinds }
     }
 
     fn heap(&self) -> (u64, u64) { let (p, n) = self.maps[0]; let lo = (p as u64).next_multiple_of(BLOCK_BYTES); (lo, lo + n as u64 - BLOCK_BYTES) }
@@ -146,7 +147,7 @@ impl Mem {
     }
 
     pub fn region_offset(&self, a: u64) -> u64 {
-        let (lo, hi) = (self.st(S_HEAP_LO).payload(), self.st(S_HEAP_HI).payload());
+        let (lo, hi) = self.heap();
         let sl = self.statics as u64;
         if (lo..hi).contains(&a) { a - lo } else if (sl..sl + STATIC_RESERVE).contains(&a) { (a - sl) | (1 << 46) } else { a }
     }
@@ -163,6 +164,8 @@ impl Mem {
     pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs().insert(bytes.to_vec(), w); }
 
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
+    /// The finished text B: when it finds no room it waits here, so the op that made it does not run again.
+    pub fn alloc_text(&self, b: Vec<u8>) -> Result<W, Fault> { self.alloc_str(&b).inspect_err(|_| self.made.set(b)) }
     pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }
     #[inline(always)] pub fn st(&self, i: usize) -> W { W(unsafe { *self.state.add(i) }) }
     #[inline(always)] pub fn set_st(&self, i: usize, w: W) { unsafe { *self.state.add(i) = w.0 } }
@@ -176,21 +179,23 @@ impl Mem {
     }
 
     pub fn alloc(&self, kind: u64, size: usize) -> Result<W, Fault> {
-        if size as u64 > HDR_SIZE_MASK { return Err(Fault::Error(format!("an object of {size} words is past the largest size"))) }
-        let bytes = (size as u64 + 1) * WORD;
-        let (cur, lim) = (self.st(S_CURSOR).payload(), self.st(S_LIMIT).payload());
-        if cur + bytes > lim {
-            return Err(match self.st(S_IN_REFILL).payload() {
-                0 if !self.st(S_REFILL).is_ptr() => Fault::Error("the heap is spent before the collector is installed".into()),
-                0 => Fault::Refill(bytes),
-                1 => Fault::Error("the collector allocated".into()),
-                _ => Fault::Error("the heap reserve is spent".into()),
-            });
-        }
+        self.fits(kind, size).ok_or_else(|| match self.st(S_IN_REFILL).payload() {
+            _ if size as u64 > HDR_SIZE_MASK => Fault::Error(format!("an object of {size} words is past the largest size")),
+            0 if !self.st(S_REFILL).is_ptr() => Fault::Error("the heap is spent before the collector is installed".into()),
+            0 => Fault::Refill((size as u64 + 1) * WORD),
+            1 => Fault::Error("the collector allocated".into()),
+            _ => Fault::Error("the heap reserve is spent".into()),
+        })
+    }
+
+    #[inline]
+    pub fn fits(&self, kind: u64, size: usize) -> Option<W> {
+        let (cur, lim, bytes) = (self.st(S_CURSOR).payload(), self.st(S_LIMIT).payload(), (size as u64 + 1) * WORD);
+        if size as u64 > HDR_SIZE_MASK || cur + bytes > lim { return None }
         self.set_st(S_CURSOR, W(cur + bytes));
         self.set_st(S_ALLOCATED, W::uint(self.st(S_ALLOCATED).payload() + size as u64 + 1));
         unsafe { *(cur as *mut u64) = header(kind, size).0 }
-        Ok(W::ptr(cur))
+        Some(W::ptr(cur))
     }
 
     pub fn static_next(&self) -> u64 { self.st(S_STATICS).payload() }
@@ -200,8 +205,8 @@ impl Mem {
     /// The memory a program has made: its state and statics, its heap up to the frontier and the marks of that heap's lines.
     pub fn made(&self) -> [(u64, usize); 3] {
         let at = |s: usize| self.st(s).payload();
-        let (lo, end) = (at(S_HEAP_LO), at(S_FRONTIER));
-        [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(S_LINES), ((end - lo) >> LINE_SHIFT) as usize)]
+        let (lo, end) = (self.heap().0, at(S_FRONTIER));
+        [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(S_LINES), ((end - at(S_HEAP_LO)) >> LINE_SHIFT) as usize)]
     }
 
     /// Maps what `made` gave, as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end.
@@ -212,8 +217,6 @@ impl Mem {
             at += len.next_multiple_of(crate::clif::code::PAGE) as u64;
         }
         self.set_st(S_HEAP_HI, W::uint(end));
-        // The log of changed old objects is not in the file, so the first collection visits everything.
-        self.set_st(S_MINORS, W::uint(0));
         Ok(())
     }
 
