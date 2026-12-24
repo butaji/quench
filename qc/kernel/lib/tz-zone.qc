@@ -83,7 +83,7 @@
     ((TzEra std rn _)
      (let ((new (tz-years (- y 1) (+ y 1) (tbl-get (tz-tab-r tb) rn (quote ())) std (tz-start-item (tz-start) std 0))))
        (if (%null? (%cdr new)) (tz-items zone) (rev-onto new (quote ())))))))
-(define (tz-entry name) (-> (sym) (or (pair sym sym) nil)) (tbl-get (tz-index-of 0) (tz-lower name) (quote ())))
+(define (tz-entry name) (-> (sym) (or (pair sym sym) nil)) (tbl-get (tz-index-of 0) (tlower name) (quote ())))
 (define (tz-index-of k) (-> (int) IndexTable) (match (tz-state-cell k) ((TzZones _ _ x) x)))
 (define (tz-canon name) (-> (sym) (or sym nil))
   (let ((v (tz-entry name))) (if (%null? v) (quote ()) (%car v))))

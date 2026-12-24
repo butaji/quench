@@ -79,7 +79,7 @@
 (define (co-yield xs this) (-> ((seq Value) (seq Level)) (seq Value))
   (cond ((co-main? (cur-co)) (lua-raise CO-MAIN-MSG))
         ((in-c-call? this) (lua-raise NY-MSG))
-        (else (begin (co-this! (%cons YIELD-REC this)) ((shift k (%cons YIELD (%cons xs k))))))))
+        (else (begin (co-this! (%cons YIELD-REC this)) ((yield-out xs))))))
 (define (co-this! x) (changes cur-co) (let ((st (cur-co))) (begin (%store st CO-THIS x) (%store st CO-FRAMES (frames)))))
 (define YIELD-REC (%cons (quote function) "coroutine.yield"))
 (define ERROR-REC (%cons (quote function) "error"))
