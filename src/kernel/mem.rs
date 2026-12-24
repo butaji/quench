@@ -30,7 +30,7 @@ layouts! {
     pub u32: TAG_SHIFT HDR_MARK_SHIFT;
     pub u64: TAG_MIN TAG_CONST TAG_INT HDR_SIZE_MASK K_BLOCK K_PAIR K_CLO K_INT64 K_STR K_KONT;
     pub u32: HDR_SIZE_SHIFT LINE_SHIFT;
-    pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_START S_CURSOR
+    pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_CURSOR
         S_BUDGET S_MINORS S_OVERFLOW S_ALLOCATED S_CODE_NEXT S_SIXTH S_FAR S_ARGV S_SEG S_SPARE S_TEXTS S_PLACED S_REST S_HEADER S_RAN;
     u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
     usize: S_LIMIT S_HEAP_LO S_STATICS S_FRONTIER S_LINES S_MARKS S_SCAN S_NIL_WORD S_INT_WORD S_FLOAT_END S_LOG;
@@ -161,8 +161,6 @@ impl Mem {
     pub fn static_str(&self, bytes: &[u8]) -> W {
         *self.strs().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
     }
-    /// The texts made here from FROM on: one kept at its address in another process is not among them.
-    pub fn texts(&self, from: u64) -> Vec<W> { self.strs().values().copied().filter(|w| (from..self.static_next()).contains(&w.payload())).collect() }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
     pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs().insert(bytes.to_vec(), w); }
 
@@ -205,18 +203,11 @@ impl Mem {
     pub fn is_static(&self, w: W) -> bool { (self.statics as u64..self.static_next()).contains(&w.payload()) }
     pub fn static_from(&self, at: u64) { self.set_st(S_STATICS, W::uint(at)) }
 
-    /// The memory a program has made: its state and statics, its heap up to the frontier and the marks of that heap's lines.
-    pub fn made(&self) -> [(u64, usize); 3] {
-        let at = |s: usize| self.st(s).payload();
-        let (lo, end) = (self.heap().0, at(S_FRONTIER));
-        [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(S_LINES), ((end - at(S_HEAP_LO)) >> LINE_SHIFT) as usize)]
-    }
-
-    /// Maps what `made` gave, as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end.
+    /// Maps the memory an image keeps (its state and statics, its heap and the marks of that heap's lines), as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end.
     pub fn map_made(&self, file: &std::fs::File, mut at: u64, lens: [usize; 3]) -> Result<(), String> {
         let (lo, end) = self.heap();
         for (to, len) in [self.statics as u64, lo, self.maps[1].0 as u64].into_iter().zip(lens) {
-            super::code::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())?;
+            if len > 0 { super::code::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())? }
             at += len.next_multiple_of(super::code::PAGE) as u64;
         }
         self.set_st(S_HEAP_HI, W::uint(end));

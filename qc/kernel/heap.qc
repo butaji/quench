@@ -168,7 +168,7 @@
          (sb (gc-set S-BUDGET (if (%eq alone 0) (gc-young-room own (gc-st S-KEPT) (gc-st S-FLOOR)) (if all (gc-full-room own (gc-st S-FLOOR)) (gc-larger (gc-st S-FLOOR) (gc-rest-room own (gc-st S-KEPT)))))))
          (start (gc-larger (gc-st S-START) lo)) (base (gc-up start BLOCK-BYTES))
          (rel (if all (gc-release base fr (gc-line base) sb base) 0))
-         (ss (gc-set S-SPENT 0)) (sl (gc-set S-LOST 0))
+         (ss (gc-set S-SPENT 0)) (sl (gc-set S-LOST 0)) (sk (gc-set S-LOOK 0))
          (sb2 (gc-set S-BIG start))
          (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0))
          (sc (gc-set S-SCAN start)) (sw (gc-set S-SLIT 0)))
@@ -387,7 +387,8 @@
        0)))
 (gc-filled (fn () (%sub (gc-st S-SPENT) (%sub (gc-st S-LIMIT) (gc-st S-CURSOR)))))
 (gc-used (fn () (let ((d (%sub (gc-filled) (gc-st S-LOST)))) (if (%lt d 0) 0 d))))
-(gc-now (fn () (let ((left (gc-set-at S-CURSOR (gc-st S-LIMIT))) (room (%alloc 1))) 0)))
+;; S-LOOK may lie past a budget that was lowered since: who asks for a collection clears it, or the refill would see no reason for one.
+(gc-now (fn () (let ((look (gc-set S-LOOK 0)) (left (gc-set-at S-CURSOR (gc-st S-LIMIT))) (room (%alloc 1))) 0)))
 (gc-point (fn () (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (gc-pause))))
 (gc-pause (fn () (if (%lt (gc-filled) (gc-st S-BUDGET)) 0 (gc-now))))
 (heap-full! (fn () (let ((quiet (gc-st S-QUIET)) (on (gc-set S-QUIET 0)) (all (gc-set S-MINORS 0)) (due (gc-set S-SPENT (gc-st S-BUDGET))) (r (gc-now))) (gc-set S-QUIET quiet))))

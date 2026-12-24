@@ -69,15 +69,6 @@ impl Arena {
         Ok(Arena { base, cur: base + len, end: base + len })
     }
 
-    /// CODE at BASE, on pages of its own that no one runs yet.
-    pub fn of(base: usize, code: &[u8]) -> io::Result<Arena> {
-        // Linux seals the pages afterwards; other systems keep their JIT mapping rules.
-        let (len, exec) = (code.len().next_multiple_of(PAGE), if cfg!(target_os = "linux") { 0 } else { libc::PROT_EXEC });
-        map(base, len, libc::PROT_READ | libc::PROT_WRITE | exec, libc::MAP_PRIVATE | fixed_flag() | JIT, None, 0)?;
-        writing(|| unsafe { std::ptr::copy_nonoverlapping(code.as_ptr(), base as *mut u8, code.len()) });
-        Ok(Arena { base, cur: base + len, end: base + len })
-    }
-
     /// An arena wherever the system has room.
     pub fn anywhere(capacity: usize) -> io::Result<Arena> {
         let p = unsafe { libc::mmap(std::ptr::null_mut(), capacity, libc::PROT_READ | libc::PROT_EXEC, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | JIT, -1, 0) };

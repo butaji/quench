@@ -2,7 +2,7 @@ use std::cell::Cell;
 
 use super::image::{Projection, Span};
 use super::mem::{layout, Fault, Mem, W};
-use super::{items, show, write};
+use super::show;
 use super::{code::{self, PAGE}, start};
 
 thread_local! {
@@ -87,8 +87,11 @@ fn refill(bytes: u64) {
     if mem().st(super::mem::S_IN_REFILL).payload() != 0 { die(&fault_text(const { layout("F-SPENT") }, W::NIL)) }
 }
 
+/// The operations compiled code still asks Rust for, in the order the printer knows (qc/kernel/image.qc).
+const SERVED: [&str; 4] = ["%sys-eval", "%sys-load", "%sys-save", "%sys-value"];
+
 fn op(slot: u64, args: &[u64]) -> u64 {
-    let i = datum(slot).payload() as usize;
+    let i = super::ops::find(SERVED[datum(slot).payload() as usize]).unwrap_or_else(|| die("no such op"));
     let f = super::ops::OPS[i].1;
     let args: &[W] = unsafe { std::slice::from_raw_parts(args.as_ptr().cast(), super::ops::ARITY[i]) };
     loop { match f(mem(), args) { Ok(w) => return w.0, Err(e) => if let Some(w) = roomed(e, args) { return w.0 } } }
@@ -103,158 +106,24 @@ const SHIMS: [(&str, *const ()); 8] = {
         kq_op0: kq_op, kq_op1: kq_op, kq_op2: kq_op, kq_op3: kq_op, kq_seg_suspend: kq_seg_suspend, kq_seg_resume: seg_resume)
 };
 
-/// What the lowerer gives, as words of the scratch memory it was read into.
-/// DATA is the program's table, CODES the entries of it that hold a function's place in CODE; EXPORTS and MAP are texts for a whole image.
-struct Lowered { data: Vec<W>, codes: Vec<(usize, u64)>, code: Vec<u8>, exports: Vec<W>, map: String, words: Vec<(usize, u64)> }
-
-/// The functions that programs execute most, first and together, so a run touches few pages.
-const RANKS: &str = include_str!("../image.order");
-
-/// Lowers SRC, a whole program when WORLD is a list of imports, with BY: the path of a lowerer image (run by the quench kept beside it, if there is one), or the lowering function's term to walk. The result lives in the returned memory.
-fn lower_for(src: &[u8], state: u64, table: u64, code: u64, world: W, by: W) -> Result<(Mem, Lowered), String> {
-    let whole = if super::pair(world) { std::str::from_utf8(src).map_err(|e| e.to_string())?.to_string() } else { whole_program(src)? };
-    let whole = if world == W::NIL { whole } else { format!("(world {} {whole}\n)", write(world)) };
-    let ranks = RANKS.lines().map(|l| super::write_text(l.as_bytes())).collect::<Vec<_>>().join(" ");
-    let text = match super::name(by) {
-        Some(image) => lower_native(image.as_ref(), &format!("({ranks})\n{whole}"), [state, table, code])?,
-        None => format!("(quote {})", super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table} {code} (quote ({ranks}))))", write(by)).as_bytes(), write)?),
-    };
-    let m = Mem::new();
-    let Some(out) = super::read(&m, text.as_bytes())?.last().map(|&q| super::car(super::cdr(q))) else { return Err("qs: the lowerer wrote nothing".into()) };
-    let low = decode(out)?;
-    Ok((m, low))
-}
-
-fn whole_program(src: &[u8]) -> Result<String, String> {
-    let m = Mem::new();
-    let [whole] = super::read(&m, super::whole(src)?.as_bytes())?[..] else { return Err("a program is one expression".into()) };
-    Ok(write(whole))
-}
-
-fn lower_native(image: &std::path::Path, whole: &str, places: [u64; 3]) -> Result<String, String> {
-    let dir = std::env::temp_dir().join(format!("qx-lower-{}-{:?}", std::process::id(), std::thread::current().id()));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let (input, output) = (dir.join("in.qc"), dir.join("out.qc"));
-    std::fs::write(&input, whole).map_err(|e| e.to_string())?;
-    let quench = Some(image.with_extension("quench")).filter(|own| own.exists()).map_or_else(|| std::env::current_exe().map_err(|e| e.to_string()).map(|exe| if exe.ends_with("qx") { exe.with_file_name("quench") } else { exe }), Ok)?;
-    let run = std::process::Command::new(quench).arg(image).arg(&input).args(places.map(|n| n.to_string())).arg(&output).output().map_err(|e| e.to_string())?;
-    let text = std::fs::read(&output);
-    let _ = std::fs::remove_dir_all(&dir);
-    let text = text.map_err(|_| format!("qs: the lowerer failed ({}): {}{}", run.status, String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr)))?;
-    String::from_utf8(text).map_err(|e| e.to_string())
-}
-
-fn decode(out: W) -> Result<Lowered, String> {
-    let parts = items(out);
-    let &[data, codes, code, exports, map, words] = parts.as_slice() else { return Err(format!("qs: {}", show(out))) };
-    let codes = items(codes).into_iter().map(|c| match items(c)[..] {
-        [i, at] => Ok((super::int(i).ok_or("qs: a code entry")? as usize, super::int(at).ok_or("qs: a code entry")? as u64)),
-        _ => Err("qs: a code entry".to_string()),
-    }).collect::<Result<_, _>>()?;
-    let words = items(words).into_iter().filter_map(|p| Some((super::int(super::car(p))? as usize, super::int(super::cdr(p))? as u64))).collect();
-    Ok(Lowered { data: items(data), codes, code: super::mem::str_bytes(code).to_vec(), exports: items(exports), map: show(map), words })
-}
-
 const CODE_BASE: u64 = super::mem::layout("CODE-BASE");
 /// A host image (qx's own driver) lives at its own addresses, so the images it builds and runs map at CODE_BASE beside it.
 /// A host builds the next host at the other of the two bases, so qx's driver image can print its successor.
 const HOST_BASES: [u64; 2] = [0x6000_0000_0000, 0x6400_0000_0000];
-/// The program that starts others lives beside both.
-const START_BASE: u64 = 0x6800_0000_0000;
 const STATICS_AFTER: u64 = 0x0800_0000_0000;
 const MAGIC: &[u8; 8] = b"QKNATIV8";
 /// Header bytes: magic, then table, code length, static length, ops fingerprint, code address, static address, runtime key, heap length, line marks length, and the function to start with, 0 for the main entry.
 const HEAD: usize = 88;
-
-/// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address, for code at CODE.
-fn place(m: &Mem, low: &mut Lowered, code: u64) -> Result<(), String> {
-    let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
-    let mut seen = std::collections::HashMap::new();
-    for (i, &v) in low.data.iter().enumerate() {
-        let op = super::pair(v) && super::name(super::car(v)) == Some("%op-number");
-        let w = if op { let name = show(super::car(super::cdr(v))); W::uint(super::ops::find(&name).ok_or_else(|| format!("unknown op {name}"))? as u64) } else { super::copy(m, v, &mut seen) };
-        super::mem::set(table, i + 1, w);
-    }
-    for w in m.texts(table.payload()) { super::ops::hash(m, w); }
-    for &(i, at) in &low.codes {
-        super::mem::set(table, i + 1, super::mem::header(super::mem::K_CLO, 1));
-        super::mem::set(table, i + 2, W(code + at));
-    }
-    // The code holds a literal itself: its word is known now.
-    for &(site, at) in &low.words { low.code[site..site + 8].copy_from_slice(&datum(at).0.to_le_bytes()) }
-    Ok(())
-}
-
-/// Puts LOWERED, a program linked to the running image whose table is the next static address, into the running process and returns what it evaluates to.
-pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
-    let (mut low, at) = (decode(lowered)?, m.st(super::mem::S_CODE_NEXT).payload());
-    place(m, &mut low, at)?;
-    let arena = code::Arena::of(at as usize, &low.code).map_err(|e| e.to_string())?;
-    code_from(m, at + low.code.len() as u64);
-    let code = std::mem::ManuallyDrop::new(unsafe { start::start(arena, hosts())? });
-    Ok(enter(code.entry(0)))
-}
 
 /// The next code goes from AT on.
 fn code_from(m: &Mem, at: u64) { m.set_st(super::mem::S_CODE_NEXT, W::uint(at.next_multiple_of(PAGE as u64))) }
 
 fn hosts() -> impl Iterator<Item = usize> { SHIMS.into_iter().map(|s| s.1 as usize) }
 
-/// An image file. Each part starts on a page boundary, so the loader maps it from the file.
-fn file(head: [u64; 10], code: &[u8], made: [(u64, usize); 3]) -> Vec<u8> {
-    let mut out = MAGIC.to_vec();
-    out.extend(head.iter().flat_map(|n| n.to_le_bytes()));
-    for part in [code].into_iter().chain(made.map(bytes_of)) {
-        out.resize(out.len().next_multiple_of(PAGE), 0);
-        out.extend(part);
-    }
-    out.resize(out.len().next_multiple_of(PAGE), 0);
-    out
-}
-
-/// BY lowers SRC, as `lower_for` takes it. WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` or `typed` for a runtime that programs link to, whose image holds what its definitions made, or (IMPORTS CODE STATICS KEY TEXTS) for a program linked to a runtime, whose texts it uses as its own.
-pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), String> {
-    let host = matches!(super::name(world), Some("host" | "start"));
-    let base = if super::name(world) == Some("start") { START_BASE } else if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
-    let m = Mem::at(base + STATICS_AFTER);
-    let (imports, code_base, key) = match items(world).into_iter().map(|w| (w, super::int(w))).collect::<Vec<_>>()[..] {
-        [(imports, _), (_, Some(code)), (_, Some(statics)), (_, Some(key)), (texts, _)] => { for t in items(texts) { if let Some(at) = super::int(super::car(super::cdr(t))) { m.keep_str(show(super::car(t)).as_bytes(), W::ptr(at as u64)) } } m.static_from(statics as u64); (imports, code as u64, key as u64) }
-        _ if host => (W::NIL, base, 0),
-        _ => (world, base, 0),
-    };
-    let at = m.static_next();
-    let (_scratch, mut low) = lower_for(src, m.state_addr(), at, code_base, imports, by)?;
-    place(&m, &mut low, code_base)?;
-    let (code, map, rows) = (low.code, low.map, low.exports.iter().map(|&r| write(r)).collect::<Vec<_>>());
-    let texts = m.texts(at).into_iter().map(|w| format!("({} {})", super::write_text(super::mem::str_bytes(w)), w.payload())).collect::<Vec<_>>().join(" ");
-    let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
-    let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
-    let head = |made: [(u64, usize); 3], start: u64| [at, code.len() as u64, made[0].1 as u64, OPS_FINGERPRINT, code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start];
-    let mut out = file(head(made, 0), &code, made);
-    let end = |n: u64| n.next_multiple_of(PAGE as u64) as i64;
-    let links = if rows.is_empty() { String::new() } else { format!("(({}) {} {} {} ({texts}))", rows.join(" "), end(code_base + code.len() as u64), end(m.static_next()), key as i64) };
-    drop(m);
-    if super::name(world).is_some() && !host {
-        let path = std::env::temp_dir().join(format!("qx-ready-{}-{:?}.img", std::process::id(), std::thread::current().id()));
-        std::fs::write(&path, &out).map_err(|e| e.to_string())?;
-        let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
-        let _ = std::fs::remove_file(&path);
-        let Done(start, m, _code) = ready?;
-        // The log of changed old objects is not in the file, so a program's first collection visits everything.
-        m.set_st(super::mem::S_MINORS, W::uint(0));
-        // Nothing runs here, so no root is held: the state still has the top of the deepest call that allocated last.
-        m.set_st(super::mem::S_REGS_TOP, W::uint(m.st(super::mem::S_REGS_LO).payload() + 8));
-        m.set_st(super::mem::S_START, W::uint(m.st(super::mem::S_CURSOR).payload().next_multiple_of(1 << super::mem::LINE_SHIFT)));
-        let made = m.made();
-        out = file(head(made, start), &code, made);
-    }
-    Ok((out, map, links))
-}
-
 fn bytes_of((at, n): (u64, usize)) -> &'static [u8] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(at as *const u8, n) } } }
 
 /// What a program evaluated to, with the memory and the code it needs.
-struct Done(u64, Mem, start::Executable);
+struct Done(u64, #[expect(dead_code, reason = "held until the value is read")] (Mem, start::Executable));
 unsafe impl Send for Done {}
 
 const STACK_BYTES: usize = 1 << 32;
@@ -304,9 +173,7 @@ fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send
 pub const OPS_FINGERPRINT: u64 = {
     const fn fold(mut h: u64, name: &str) -> u64 { let mut i = 0; while i < name.len() { h = h.wrapping_mul(31) ^ name.as_bytes()[i] as u64; i += 1 } h }
     // Frozen values and generated instructions both depend on the VM layout.
-    let (mut h, mut i) = (fold(u64::from_le_bytes(*MAGIC), super::mem::LAYOUT), 0);
-    while i < super::ops::OPS.len() + SHIMS.len() { h = fold(h, if i < super::ops::OPS.len() { super::ops::OPS[i].0 } else { SHIMS[i - super::ops::OPS.len()].0 }); i += 1 }
-    fold(fold(h, super::LAYOUT), include_str!("../../qc/kernel/ops.qc"))
+    fold(fold(u64::from_le_bytes(*MAGIC), super::mem::LAYOUT), include_str!("../../qc/kernel/ops.qc"))
 };
 
 /// The header words of an image.
@@ -365,7 +232,7 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     m.set_st(super::mem::S_ARGV, retry(|m| super::sys::args(m, &[])));
     let w = finish(match START.get() { 0 => enter(code.entry(0)), start => W(start) });
     MEM.set(std::ptr::null());
-    Ok(Done(w, m, code))
+    Ok(Done(w, (m, code)))
 }
 
 /// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or the image that follows the running one, if there is one.

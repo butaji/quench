@@ -231,4 +231,3 @@
                      (quote (set_pinned_reg at)))
                (app (call-closure) (quote ((set_pinned_reg old) (return r)))))))))
 (define (call-closure) (list (list (quote =) (quote r) (quote call_indirect) (sig-of 3) (quote code) (quote c) (quote x) (quote y) (quote z))))
-lower

@@ -37,6 +37,7 @@ fn drive(args: Vec<String>) -> Result<(), String> {
         match std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).find(|n| n.starts_with(&same) && n.ends_with(".img")) {
             Some(older) => done(ql::kernel::native::run_file(&format!("{dir}/{older}"), seed, outcome)?)?,
             None => {
+                once_named(&texts)?;
                 ql::kernel::sys::set_args(seed);
                 let m = Mem::new();
                 let forms = files.iter().zip(&texts).map(|(f, t)| read(&m, t.as_bytes()).map_err(|e| format!("{f}: {e}"))).collect::<Result<Vec<_>, String>>()?.concat();
@@ -46,6 +47,13 @@ fn drive(args: Vec<String>) -> Result<(), String> {
         }
     }
     done(ql::kernel::native::run_file(&image, args, outcome)?)
+}
+
+/// The driver gives every other program's units scopes of their own; nothing gives them to the driver while the seed walks it, so there a name stands once.
+fn once_named(texts: &[String]) -> Result<(), String> {
+    let mut seen = std::collections::HashSet::new();
+    let names = texts.iter().flat_map(|t| t.lines()).filter_map(|l| l.strip_prefix("(define ")?.trim_start_matches('(').split([' ', ')']).next());
+    names.fold(Ok(()), |ok, n| if seen.insert(n) { ok } else { Err(format!("the driver defines {n} twice")) })
 }
 
 fn done(said: String) -> Result<(), String> { if said == "0" { Ok(()) } else { Err(said) } }
