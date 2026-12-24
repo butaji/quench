@@ -403,7 +403,8 @@
       (names?
        (fn (x e)
          (if (pair? e) (if (if (%eq? (%car e) (quote quote)) 1 (if (%eq? (%car e) (quote make-block)) 1 (%eq? (%car e) (quote fill-block)))) 0 (some (fn (y) (names? x y)) e)) (%eq? e x))))
-      (hand-made? (fn (x) (allocs? x)))
+      (new-said? (fn (x) (if (pair? x) (if (%eq? (hd x) (quote quote)) 0 (if (if (%eq? (hd x) (quote %store)) (pair? (drop x 4)) #f) (if (some (fn (l) (if (pair? l) (%eq? (nth l 1) (quote new)) #f)) (drop x 4)) 1 (some new-said? x)) (some new-said? x))) 0)))
+      (hand-made? (fn (x) (if (allocs? x) 1 (new-said? x))))
       (allocs?
        (fn (x)
          (if (pair? x)
