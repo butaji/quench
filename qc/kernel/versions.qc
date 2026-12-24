@@ -182,7 +182,7 @@
   (let* ((ps (cadr e)) (body (caddr e))
          (r (if (if-term? body) (if (%eq (len ps) 3) (br-fast f ps body) 0) 0)))
     (if (pair? r)
-      (if (if (%lt 0 (occ f (caddr t))) (if (br-entries? f (%car r) (caddr t)) (%null? (%cdr (named-twice t (%cons (quote ()) (quote ()))))) #f) #f)
+      (if (if (%lt 0 (occ f (caddr t))) (if (br-entries? f (%car r) (caddr t)) (%null? (named-twice t)) #f) #f)
         (let* ((fs (map (fn (q) (if (%eq? (%car q) f) (list f (cadr r)) q)) (cadr t)))
                (live (br-live fs fs (names-seen (caddr t) (quote ())))))
           (if (all? (fn (q) (if (%eq? (%car q) f) #t (%eq (occ f (cadr q)) 0))) live)
