@@ -15,7 +15,7 @@
         (begin (%store w 1 (due heat)) (%store w 0 (sampled heat w)) (if (%null? (%load w 3)) 0 (hot-kept (hot-new w env body)))
                ((%load w 0) env this n a b c more)))))
 (define NOTED-AFTER 100)
-(define (noted-as heat w body) (changes heat) (fills w) (begin (%store w 1 (if (%lt (due heat) NOTED-AFTER) (due heat) NOTED-AFTER)) (armed w (noting heat w body))))
+(define (noted-as heat w body) (changes heat) (fills w) (begin (%store w 1 (if (%lt (due heat) NOTED-AFTER) (due heat) NOTED-AFTER)) (%store w 0 (noting heat w body)) w))
 (define (kept-unit heat u) (begin (strs-kept (held-by heat (%car u))) (%cdr u)))
 (define (strs-kept n) (if (%null? n) 0 (begin (%sys-keep (%car n)) (strs-kept (%car (%cdr (%cdr n)))) (strs-kept (%cdr (%cdr (%cdr n)))))))
 (define (func-routine sc ps va body start)
