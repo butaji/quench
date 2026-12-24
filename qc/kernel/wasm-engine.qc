@@ -1,6 +1,5 @@
 (data (Guest bare) (GuestIs (v Obj)))
-(define (hot-by policy compile) (-> ((or Policy nil) (or nil (-> ((seq any) (-> (bool) int)) int))) Hot)
-  (if (if (%null? policy) #t (%null? compile)) (NoHot) (Hot (heat-new compile policy))))
+(define (hot-of heat) (-> ((or Heat nil)) Hot) (if (%null? heat) (NoHot) (Hot heat)))
 (define (tried go) (-> ((-> () GuestDone)) GuestDone)
   (let ((box (Told (Gave NIL))))
     (begin (on-overflow (fn (u) (trap "call stack exhausted"))) (on-nomem (fn (u) (trap "out of memory")))

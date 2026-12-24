@@ -86,13 +86,13 @@
       ((CRegister line name id) (let ((is (inst-named st id))) (if (%null? is) (wrong st line "no such instance") (begin (%store st S-NAMES (nm-put (%load st S-NAMES) name (%load (%car is) I-EXPORTS))) 0))))
       ((CDo line a) (attempt st line (fn () (begin (act st a) (good st)))))
       ((CReturn line a wants) (attempt st line (fn () (if (all2? (fn (v w) (fits? ts v w)) (act st a) (vals-of wants)) (good st) (wrong st line "wrong result")))))
-      ((CTrap line kind a text) (expected st line kind text (guarded (fn () (begin (act st a) 0)))))
+      ((CTrap line kind a text) (checked st line kind text (guarded (fn () (begin (act st a) 0)))))
       ((CBad line kind code text)
        (match code
          ((BytesOf b)
-          (if (sym? b) (expected st line kind text (guarded (fn () (let ((m (module-of b ts))) (if (case kind ((assert_unlinkable assert_trap assert_exhaustion assert_exception) #t) (else #f)) (begin (made st m) 0) 0)))))
+          (if (sym? b) (checked st line kind text (guarded (fn () (let ((m (module-of b ts))) (if (case kind ((assert_unlinkable assert_trap assert_exhaustion assert_exception) #t) (else #f)) (begin (made st m) 0) 0)))))
               (if (case kind ((assert_malformed assert_malformed_custom) #t) (else #f)) (good st) (wrong st line (%symcat "refused: " (%cdr b)))))))))))
-(define (expected st line kind text r) (-> (Script int sym sym Answer) int) (changes st)
+(define (checked st line kind text r) (-> (Script int sym sym Answer) int) (changes st)
   (match r
     ((AnswerIs x)
      (if (%eq? (%car x) OK) (wrong st line (%symcat (say (list "no failure from " kind ": ")) text))

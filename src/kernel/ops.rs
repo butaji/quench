@@ -1,4 +1,3 @@
-
 use std::io::Write;
 
 use super::mem::{self, layout, Fault, K_BLOCK, K_CLO, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
@@ -6,6 +5,17 @@ use super::show;
 use super::native::fault_text;
 
 pub type OpFn = fn(&Mem, &[W]) -> Result<W, Fault>;
+
+/// The `N` bytes of a string from an offset, for the wide reads and writes.
+fn wide<const N: usize>(m: &Mem, a: &[W]) -> Result<[u8; N], String> {
+    usize::try_from(int(m, a[1])?).ok().and_then(|i| sym(m, a[0]).ok()?.get(i..)?.first_chunk().copied()).ok_or_else(|| "string index out of range".to_string())
+}
+fn put<const N: usize>(m: &Mem, a: &[W], v: [u8; N]) -> Result<W, String> {
+    wide::<N>(m, a)?;
+    unsafe { mem::slot_ptr(a[0], mem::STR_BYTES).cast::<u8>().add(int(m, a[1])? as usize).cast::<[u8; N]>().write(v) }
+    mem::set(a[0], STR_HASH, W::ZERO);
+    Ok(a[2])
+}
 
 pub const OPS: &[(&str, OpFn)] = &[
     ("%add", |m, a| m.mk_int(int(m, a[0])?.wrapping_add(int(m, a[1])?))),
@@ -48,6 +58,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%eq?", |m, a| Ok(W::bool(same(m, a[0], a[1])))),
     ("%seg-run", |_, a| Ok(super::native::seg_run(a[0]))),
     ("%seg-bind", |_, a| Ok(super::native::seg_bind(a[0], a[1]))),
+    ("%pause", |_, _| Ok(W::ZERO)),
     ("%seg-ask", |_, _| Ok(super::native::seg_ask())),
     ("%seg-exit", |_, a| super::native::seg_exit(a[0])),
     ("%seg-suspend", |m, a| super::native::seg_suspend(m, a[0])),
@@ -70,6 +81,10 @@ pub const OPS: &[(&str, OpFn)] = &[
         mem::set(a[0], STR_HASH, W::ZERO);
         Ok(a[2])
     }),
+    ("%get32", |m, a| { let v = wide(m, a)?; m.mk_int(i64::from(u32::from_le_bytes(v))) }),
+    ("%get64", |m, a| { let v = wide(m, a)?; m.mk_int(i64::from_le_bytes(v)) }),
+    ("%put32", |m, a| { let v = int(m, a[2])?; Ok(put(m, a, (v as u32).to_le_bytes())?) }),
+    ("%put64", |m, a| { let v = int(m, a[2])?; Ok(put(m, a, v.to_le_bytes())?) }),
     ("%sym2f", |m, a| { let t = std::str::from_utf8(sym(m, a[0])?).unwrap_or(""); Ok(t.parse::<f64>().ok().filter(|_| t.bytes().all(|c| c.is_ascii_digit() || b".eE+-".contains(&c))).map_or(W::NIL, W::float)) }),
     ("%f2sym", |m, a| m.alloc_str(format!("{:e}", flt(a[0])?).as_bytes())),
     ("%fpow", |_, a| Ok(W::float(flt(a[0])?.powf(flt(a[1])?)))),
@@ -97,7 +112,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-value", super::sys::value),
     ("%sys-text", |m, a| if a[0].is_small() { digits(m, a[0].small_of()) } else { m.alloc_str(super::show(a[0]).as_bytes()) }),
     ("%sys-set-args", |_, a| {
-        super::sys::set_args(&super::items(a[0]).into_iter().map(super::show).collect::<Vec<_>>());
+        super::sys::set_args(super::items(a[0]).into_iter().map(super::show).collect());
         Ok(W::ZERO)
     }),
     ("%sys-cd", |_, a| Ok(super::sys::yes(std::env::set_current_dir(super::sys::arg(a, 0)).is_ok()))),
@@ -111,11 +126,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-lock", super::sys::lock),
     ("%sys-link", |_, a| super::native::link(&super::sys::arg(a, 0)).map_err(Fault::Error)),
     ("%sys-emit", |m, a| super::native::emit(m, a[0]).map_err(Fault::Error)),
-    ("%sys-beside", |_, a| Ok(super::sys::yes(super::native::beside(a[0]).is_ok()))),
-    ("%sys-ask", |m, a| Ok(super::sys::yes(super::native::ask(sym(m, a[0])?)))),
-    ("%sys-asked", super::sys::asked),
-    ("%sys-told", |_, _| Ok(W::uint(super::native::told().unwrap_or(1)))),
-    ("%sys-keep", |m, a| { keep(m, a[0], a[1]); Ok(a[0]) }),
+    ("%sys-keep", |m, a| { m.keep_str(mem::str_bytes(a[0]), a[0]); Ok(a[0]) }),
     ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
     ("%sys-call", |m, a| super::sys::call(m, a)),
     ("%clock", |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
@@ -191,8 +202,6 @@ fn kind(m: &Mem, w: W) -> usize {
         }
     }
 }
-
-pub fn keep(m: &Mem, text: W, at: W) { if let (Some(t), Some(at)) = (super::name(text), super::int(at)) { m.keep_str(t.as_bytes(), W::ptr(at as u64)) } }
 
 fn digits(m: &Mem, n: i64) -> Result<W, Fault> {
     let (mut text, mut at, mut left) = ([b'-'; 20], 20, n.unsigned_abs());

@@ -29,7 +29,7 @@
   (match m
     ((WModule mod _ _ _ _ _ _ _ _ text)
      (let* ((r (rd-new text)) (id (%load o O-TYPE)) (n (len (type-params (type-row (%load mod M-TYPES) id)))))
-       (begin (%store r 0 (%car at)) (%store r R-END (%cdr at)) (warmed h o n (func-body mod r id #t)))))))
+       (begin (%store r 0 (%car at)) (%store r R-END (%cdr at)) (warmed h o n (%sub (%cdr at) (%car at)) (func-body mod r id #t)))))))
 (define (instantiate m xs h) (-> (WModule (seq Ext) Hot) Inst)
   (match m
     ((WModule mod imports exports start globals tables elems datas codes text)

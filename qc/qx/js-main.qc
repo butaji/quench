@@ -7,6 +7,5 @@
             (let ((asks (if (if (module-file? file) #t (if (%null? (%cdr argv)) #f (%eq? (%car (%cdr argv)) (quote module)))) (quote module) (quote script))))
               (let* ((first (parse src file asks)) (goal (if (if (%eq? asks (quote script)) (if (ts-file? file) (failed? first) #f) #f) (quote module) asks)) (tree (if (%eq? goal asks) first (parse src file goal))))
                 (if (failed? tree) (%cons (quote error) (%symcat "Uncaught SyntaxError: " (%sys-text (%cdr tree))))
-                    (let ((go (fn (guest heat) (js-run-p (engine-in ready (fn () (engine policy guest))) heat parse tree file goal))))
-                      (if (%null? policy) (go (quote ()) (quote ())) (let ((compiler (hot-compiler policy "x.js"))) (go (compiler "+") (heat-new (compiler "") policy))))))))))))
+                    (js-run-p (engine-in ready (fn () (engine (heat-by policy "+")))) (heat-by policy "") parse tree file goal))))))))
 (let ((js-start (js-ready js-parser-fn))) (fn (start) (let ((p (linked-program))) (if (%null? p) (ran (quench-js js-start js-parser-fn wasm-engine-fn)) (run-linked p)))))

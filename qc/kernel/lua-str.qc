@@ -183,7 +183,7 @@
   (let ((r (re-at prog s src)))
     (cond ((if (pair? r) (not (= (%car r) last)) #f)
            (let ((e (%car r)))
-             (match (gsub-piece s src e (re-capvals (%cdr r) 1 (%cdr prog)) repl acc)
+             (match (gsub-piece s src e (%cdr r) repl acc)
                ((Kept) (gsub-on prog s repl anchor len maxn e e (+ n 1) (tpush-range s src e acc) chg))
                ((Put acc2) (gsub-on prog s repl anchor len maxn e e (+ n 1) acc2 #t)))))
           ((< src len) (gsub-on prog s repl anchor len maxn (+ src 1) last n (%cons (tcode s src) acc) chg))

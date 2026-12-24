@@ -47,7 +47,6 @@
 (sig close-chain (-> ((seq Level)) (seq Level)))
 (sig store-sum (-> (sym Expr Expr int Scope) Act))
 (sig cx-step (-> ((or nil Expr) Scope) Code))
-(sig run-steps (-> ((or nil Steps) int int int Round Frame) Done Answer))
 (sig obj-shape-put (-> (LuaTable Shape) Shape))
 (sig obj-slots-put (-> (LuaTable Slots) Slots))
 (sig slot-put (-> (Slots int Value) Value))
