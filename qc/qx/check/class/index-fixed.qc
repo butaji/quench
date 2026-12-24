@@ -2,6 +2,6 @@
 (sig third (-> (Pads) int))
 (define (third p) (%load p 2))
 (define (pads-new a) (make-block a a a))
-(define (roomy n) (let ((b (fill-block (%add 2 n) 0))) (begin (%store b 1 7) (%load b 1))))
+(define (roomy n) (%load (fill-block (%add 2 n) 0 0 7) 1))
 (define (main n) (%add (third (pads-new n)) (roomy n)))
 (main 1)

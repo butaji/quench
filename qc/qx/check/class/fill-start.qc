@@ -1,3 +1,3 @@
-(define (names n) (fill-block n "a"))
-(define (main n) (%symcat (%load (names (%add n 1)) 0) "x"))
+(define (names) (fill-block 3 "a"))
+(define (main n) (%symcat (%load (names) 0) "x"))
 (main 1)

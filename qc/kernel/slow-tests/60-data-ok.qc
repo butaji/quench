@@ -5,7 +5,7 @@
 (data (Node (tag 2)) (Leaf (a int) (b int) (c int)) (Twig (a int) (b int)))
 (data (Frame (made frame-new)) (Frame (up int) (rest slots int)))
 (define (frame-new up n)
-  (let ((b (fill-block (%add 1 n) 0))) (begin (%store b 0 up) b)))
+  (fill-block (%add 1 n) 0 up))
 (define (value e) (match e ((Num v) v) ((Neg x) (- 0 (value x))) ((Op op l r) (case op ((+) (+ (value l) (value r))) (else (- (value l) (value r)))))))
 (define (read operand env) (match operand ((Slot i) (%load env i)) ((Code f) (f env))))
 (define (area s) (match s ((Circle r) (* 3 (* r r))) ((Rect w h) (* w h))))
