@@ -9,7 +9,7 @@
 (sig ucd-dec-list (-> (sym) (seq int)))
 (define (UCD-ROOT) "tests/ucd/unicodetools/data/ucd/17.0.0/")
 (define (UCD-MAX) 1114111)
-(define (home-path path) (let* ((as (%sys-args)) (exe (if (%null? as) "" (%car as))) (k (tfind-last exe "/" (%byte-len exe)))) (if (%lt k 0) path (tcat (tsub exe 0 k) (tcat "/../" path)))))
+(define (home-path path) (let* ((exe (%car (%sys-args))) (k (tfind-last exe "/" (%byte-len exe)))) (if (%lt k 0) path (tcat (tsub exe 0 k) (tcat "/../" path)))))
 (define data-text (remember (fn (path) (let ((near (%sys-read path))) (if (%null? near) (%sys-read (home-path path)) near)))))
 (define (data-keep!) (each (fn (line) (data-text (tjoin (tsplit line " ") EMPTY))) (%cons "tests/data-files" (tsplit (data-read "tests/data-files") "\n"))))
 (define (data-read path)

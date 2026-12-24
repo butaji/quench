@@ -55,7 +55,14 @@
 (gc-lines-full (fn (e) (%mul e 1103823438081)))
 (gc-used-end (fn (l full) (if (%eq (%word l) full) (gc-used-end (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-used-end (%add l 1) full) l))))
 (gc-hole (fn (l full) (if (%eq (%word l) full) (gc-hole (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-hole (%add l 1) full) (if (%lt 0 (%peek8 (%add l 1))) (gc-hole (%add l 2) full) l)))))
-(gc-free-words (fn (l le) (if (%lt l le) (if (gc-blank? (%peek l)) (gc-free-words (%add l 8) le) (gc-used-next l)) le)))
+;; Eight lines at a time, and 32 while they are all free: most of a long hole is passed four times as fast.
+(gc-free-words
+ (fn (l le)
+   (if (%lt l le)
+       (if (gc-blank? (%peek l))
+           (if (if (%lt (%add l 24) le) (if (gc-blank? (%peek (%add l 8))) (if (gc-blank? (%peek (%add l 16))) (gc-blank? (%peek (%add l 24))) 0) 0) 0)
+               (gc-free-words (%add l 32) le) (gc-free-words (%add l 8) le))
+           (gc-used-next l)) le)))
 (gc-used-next (fn (l) (if (%lt 0 (%peek8 l)) l (gc-used-next (%add l 1)))))
 (gc-free-end (fn (l le) (if (%eq (%and l 7) 0) (gc-free-words l le) (if (%lt 0 (%peek8 l)) l (gc-free-end (%add l 1) le)))))
 (gc-find ;; takes, and looks at, no more of a hole than the room that is left: a taken hole counts as spent
@@ -223,11 +230,7 @@
              (let ((g (gc-give from b))) (gc-release next fr after keep next))))
        (let ((g (gc-give from fr))) (gc-set S-FRONTIER from)))))
 (gc-give (fn (from to) (if (%lt from to) (%madvise from (%sub to from)) 0)))
-(gc-empty?
- (fn (l end)
-   (if (%lt l end)
-       (if (if (gc-blank? (%peek l)) (if (gc-blank? (%peek (%add l 8))) (if (gc-blank? (%peek (%add l 16))) (gc-blank? (%peek (%add l 24))) 0) 0) 0)
-           (gc-empty? (%add l 32) end) 0) 1)))
+(gc-empty? (fn (l end) (%eq (gc-free-words l end) end)))
 (gc-weak-cnt (fn () (%add (gc-st S-MARKS) (%sub (%shr (%sub (gc-st S-HEAP-HI) (gc-st S-HEAP-LO)) 1) 8))))
 (gc-weak-push
  (fn (a)
