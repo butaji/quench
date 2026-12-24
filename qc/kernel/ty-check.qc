@@ -115,7 +115,7 @@
 (define (type-text t d) (-> (Type int) Term)
   (if (%eq d 0) (quote ...)
       (match t
-        ((Kinds _ m) (list2 (quote kinds) m)) ((Open _ m) (if (%eq m EVERY-KIND) (quote any) (list2 (quote any) m))) ((Const _ v) (list2 (quote quote) v)) ((But _ _) (quote other-sym)) ((Below _ a n) (if (%eq a 0) (list2 (quote below) n) (list3 (quote span) a n)))
+        ((Kinds _ m) (list2 (quote kinds) m)) ((Open _ m) (if (%eq m EVERY-KIND) (quote any) (list2 (quote any) m))) ((Const _ v) (list2 (quote quote) v)) ((But _ _) (quote other-sym)) ((Below _ a n) (if (%eq a 0) (list2 (quote below) n) (list3 (quote span) a n))) ((Shaped _ ns) (%cons (quote block-of) ns))
         ((Cell _ a b) (list3 (quote pair) (type-text a (%sub d 1)) (type-text b (%sub d 1)))) ((Arrow _ ps r _) (list3 (quote ->) (map (fn (p) (type-text p (%sub d 1))) ps) (type-text r (%sub d 1))))
         ((Words _ n _ _ _) (list2 (quote block) n)) ((Record _ c g _ _) (if (%null? g) c (list2 c g))) ((Union _ n ps) (if (%eq? n (quote part)) (%cons (quote or) (map (fn (p) (type-text p (%sub d 1))) (all-of ps))) n))
         ((Tested _ _ to) (type-text to (%sub d 1))) ((Read _ at _) (list2 (quote word) at)) ((Wrote _ at _) (list2 (quote word-to-write) at)) ((Given _ x top) (list2 (if top (quote given) (quote holds-given)) x)) ((Wipes _) (quote written)) ((Inward _) (quote from-inside)) ((In _ _ x) (type-text x d)) ((Joins _ _ _) (quote joins)) ((Ties _ _) (quote ties)) ((Holds _ _ m) (type-text m d)) ((Taken _ _ _) (quote taken)) ((Viewed _ x) (type-text x d)) ((Runs _ _) (quote run-time)) ((Headed _ a _) (type-text a d)) ((Var _ n _ _ _) (let ((i (%find n (quote #) 1))) (if (%lt i 0) n (%slice n 0 i)))))))
@@ -165,7 +165,7 @@
               (match t
                 ((Cell _ a b) (go (list2 a b))) ((Union _ _ ps) (go (all-of ps))) ((Record _ _ _ fs rest) (go (app fs rest)))
                 ((In _ _ x) (go (list1 x))) ((Viewed _ x) (go (list1 x)))
-                ((Const _ _) (go (quote ()))) ((But _ _) (go (quote ()))) ((Below _ _ _) (go (quote ()))) ((Arrow _ _ _ _) (go (quote ())))
+                ((Const _ _) (go (quote ()))) ((But _ _) (go (quote ()))) ((Below _ _ _) (go (quote ()))) ((Shaped _ _) (go (quote ()))) ((Arrow _ _ _ _) (go (quote ())))
                 ((Kinds _ m) (if (%eq (%and m 24) 0) (go (quote ())) #t))
                 (else #t)))))))
 (define (checked-types input) (-> (Term) Term)
