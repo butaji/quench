@@ -91,7 +91,7 @@ const build = (N) => {
     if (!count) return [0, 0]; const b = N.bytes(text, 4), base = N.addr(b), all = []; let n = 0;
     for (let p = 0; p < b.length; n++) { const q = b.indexOf(0, p), r = b.indexOf(0, q + 1); if (n === count) return fields(['\0\0\0', 1]); all.push(base + p, base + q + 1, q - p, r - q - 1, b[r + 1]); p = r + 2; }
     kept = b; return [all, n];
-  };
+  }; let kept; // nghttp2 still reads the last buffer: a name holds it
   const priority = (parent, weight, exclusive) => Int32Array.of(parent | 0, weight | 0, exclusive === true ? 1 : 0), source = (options) => options & 1 ? 0 : calls().source;
   /** The settings in settingsBuffer: [id, value]... */
   const entries = () => {
