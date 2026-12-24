@@ -42,7 +42,7 @@
          (body (kid (compiled lang file 7) 0))
          (run (list (quote let) (p1-bindings lang) (list (p1-entry args body)))))
     (begin (value-of (quote bc) (list (quote %cons) (quote (quote let)) (list (quote %cons) (list (quote %car) (list (quote %cdr) (quoted (interpreter lang)))) (quoted (list run)))) 14)
-           (%cons (realize (if (%eq? lang (quote lua)) (lua-front (kept 14)) (js-front (kept 14)))) body))))
+           (%cons (realize (with-parsers lang (kept 14))) body))))
 (define (STAMP) (itos (+ 100000000000000 (+ (* (%rem (%sys-clock) 1073741824) 32768) (%rem (dec (process-number) 0 0) 32768)))))
 (define (native-image lang pre file args)
   (let ((img (cat (list (IMAGES) "/qc." (STAMP) ".img")))) (let ((by (lowerer!))) (begin (run! (quote image) (list img (file-term! lang pre file args) (quote ()) by) 9) img))))
