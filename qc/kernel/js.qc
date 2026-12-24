@@ -149,7 +149,7 @@
     (begin (if (str? v) (begin (%store o 5 (u16-len v)) (mark-index o 0)) 0) o)))
 (define (proto-of-prim v) (proto-in (cur-realm) v))
 (define (proto-in r v) (-> (Realm JSValue) JSObject)
-  (cond ((num? v) (%load r (R-NUMP))) ((str? v) (%load r (R-STRP))) ((jsym? v) (%load r (R-SYMP))) ((big? v) (%load r (R-BIGINTP)))
+  (cond ((num? v) (%load r (R-NUMP))) ((if (%eq? (%kind v) (quote sym)) (not (bool-val? v)) (str? v)) (%load r (R-STRP))) ((jsym? v) (%load r (R-SYMP))) ((big? v) (%load r (R-BIGINTP)))
         (else (%load r (R-BOOLP)))))
 (define (to-key v) (-> (JSValue) JSKey)
   (cond ((int? v) (if (%lt v 0) (to-string v) (if (%lt v U32-MAX) v (to-string v))))
@@ -178,7 +178,7 @@
       (if (if (nan? a) (nan? b) #f) #t (if (if (neg-zero? a) (neg-zero? b) (not (neg-zero? b))) (num-seq a b) #f))
       (if (big? a) (big-same a b) (%eq? (flat a) (flat b)))))
 
-(define (mkobj proto cls data) (-> ((or JSObject Sentinel nil) sym any) (new JSObject))
+(define (mkobj proto cls data) (-> ((or JSObject Sentinel nil) sym Inside) (new JSObject))
   (let ((o (%alloc O-WORDS)))
     (%store o T-SHAPE ROOT) (%store o 1 proto) (%store o 2 cls) (%store o 3 data)
     (%store o T-SLOTS NO-SLOTS) (%store o 5 0) (%store o 6 1) o))

@@ -398,7 +398,8 @@
 (define (agreed st before after) (-> (sxb any any) (seq sym))
   (cond ((%eq (equal? before after) 1) (quote ()))
         ((if (%lt SIZE-MOST (term-size before)) #t (%lt SIZE-MOST (term-size after))) (list1 (quote too-large)))
-        (else (apart-plain st before after))))
+        ((if (level-safe? before) (level-safe? after) #f) (apart-plain st before after))
+        (else (apart st before after))))
 (define SIZE-MOST 200000)
 (define (term-size t) (if (pair? t) (%add (term-size (%car t)) (term-size (%cdr t))) 1))
 (define (ag-gave-up? why) (-> (sym) truth) (case why ((too-large too-long opened-too-often many-shapes kind-of-a-word) #t) (else #f)))
@@ -528,7 +529,7 @@
     ((InFocus x y inner)
       (if (ag-final-loop? f left right x y) #t
           (match inner
-            ((AcrossFocus) (%null? (apart-forms (spec-context 0 unwatched) (list3 (quote let) (kid a 1) x) (list3 (quote let) (kid b 1) y))))
+            ((AcrossFocus) (%null? (apart-forms (spec-context 0 unwatched (quote ())) (list3 (quote let) (kid a 1) x) (list3 (quote let) (kid b 1) y))))
             (else (ag-focused? inner a b f left right)))))
     (else #f)))
 (define (ag-local-proof? a b f left right) (-> (any any sym any any) truth)

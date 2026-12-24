@@ -22,7 +22,7 @@
 (define (pad-onto n acc) (if (< n 1) acc (pad-onto (- n 1) (%cons " " acc))))
 (define (machine-prof n f args)
   (let* ((fs (if (%null? (%sys-list f)) (list f) (map (fn (x) (cat (list f "/" x))) (keep (fn (x) (if (ends? ".lua" x) #t (ends? ".js" x))) (%sys-list f)))))
-         (img (main-image (%sys-text (lang-of (text-in fs 0))))))
+         (img (pure-image (%sys-text (lang-of (text-in fs 0))))))
     (machine-prof-runs n (list img img) (map (fn (x) (app (list (cat (list (dir-of (EXE)) "quench")) img (whole-path x)) (args-for (not (%null? (%sys-list f))) x args))) fs) fs
                        (map (fn (x) (rival-run x (args-for (not (%null? (%sys-list f))) x args))) fs))))
 (define (whole-path f) (if (starts? "/" f) f (cat (list (%sys-text (%sys-env "PWD")) "/" f))))
@@ -45,7 +45,10 @@
            (%cons (realize (with-parsers lang (kept 14))) (residual-term made)))))
 (define (STAMP) (itos (+ 100000000000000 (+ (* (%rem (%sys-clock) 1073741824) 32768) (%rem (dec (process-number) 0 0) 32768)))))
 (define (native-image lang pre file args)
-  (let ((img (cat (list (IMAGES) "/qc." (STAMP) ".img")))) (let ((by (lowerer!))) (begin (run! (quote image) (list img (file-term! lang pre file args) (quote ()) by) 9) img))))
+  (let* ((by (lowerer!)) (term (file-term! lang pre file args)) (img (cat (list (IMAGES) "/qc." (itos (mixed (recipe-key term) (%hash by))) ".img"))))
+    (if (< 0 (%sys-mtime img)) img
+        (let ((tmp (cat (list img "." (process-number) ".tmp"))))
+          (begin (run! (quote image) (list tmp term (quote ()) by) 9) (%sys-rename (%symcat tmp ".map") (%symcat img ".map")) (%sys-rename tmp img) img)))))
 (define (p1-run ws) (let ((f (text-in ws 0))) (if (%eq? (lang-of f) (quote qc)) (list (native-image (quote qc) #f f (quote ()))) (linked-image (lang-of f) f (map (fn (a) (one-in a)) (drop ws 1))))))
 (define (count-prof ws)
   (let* ((cg (cat (list "/tmp/qx." (STAMP) ".0.cg"))) (cgs (list cg)) (k (callgrind-runs cgs (list (%cons (cat (list (dir-of (EXE)) "quench")) (p1-run ws))) (quote ())))
