@@ -38,7 +38,7 @@
           (else (match hot
             ((Heated heat types)
              (if (%null? heat) ((fn-shell kind home params body expr? name facts sc) (quote ()))
-                 (early heat (Later (quote ()) (fn () (hot-cfn heat types kind home params body expr? name facts sc text))) (wrapped? kind sc))))
+                 (deferred (wrapped? kind sc) (fn () (hot-cfn heat types kind home params body expr? name facts sc text)))))
             (else ((fn-shell kind home params body expr? name facts sc) (quote ()))))))))
 (define (planned p) (-> (Plan) (-> () Routine)) (fn () (plan-routine p)))
 (define (plan-routine p) (-> (Plan) Routine)
@@ -75,16 +75,15 @@
 (define (written-tree written) (-> (Written) (or Tree nil))
   (match written ((Written text sites _ home _ goal _ _ _) (numbered (own-node (extent-text text) goal (fn-ways home)) (%load sites 0)))))
 (data (FirstRun state) (FirstRun (run (or nil JSFn))))
-(define (deferred kept make) (-> (Truth (-> () Routine)) Routine) (made-late kept (Later (quote ()) make)))
-(define (early heat l kept) (-> (Heat Later Truth) Routine) (changes l) (begin (if (alight? heat) 0 (begin (later-made l) 0)) (made-late kept l)))
-(define (made-late kept l) (-> (Truth Later) Routine)
+(define (deferred kept make) (-> (Truth (-> () Routine)) Routine)
+  (let ((l (Later (quote ()) make)))
     (fn (env home cb)
       (match l
         ((Later mk _)
          (if (%null? mk)
              (let ((first (FirstRun (quote ()))))
                (fn (this n a b c nt) ((first-run first kept l env home cb) this n a b c nt)))
-             (mk env home cb))))))
+             (mk env home cb)))))))
 (define (first-run first kept l env home cb) (-> (FirstRun Truth Later Env (or JSObject nil) SelfCell) JSFn) (changes first)
   (match first
     ((FirstRun run)
