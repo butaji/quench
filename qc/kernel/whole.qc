@@ -30,7 +30,7 @@
 (define (sizes-in fx ts n) (if (%null? ts) n (sizes-in fx (%cdr ts) (%add n (size-in fx (%car ts))))))
 (define (call-size fx f)
   (let ((l (if (%eq? (%car f) (quote V)) (fn-bound fx (cadr f)) 0)))
-    (cond ((%eq? l 0) (size-in fx f)) ((called-whole? fx l) 1) (else (own-size fx l)))))
+    (cond ((%eq? l 0) (size-in fx f)) ((called-whole? fx l) 1) ((stays-call? fx l) 1) (else (own-size fx l)))))
 (define (size-left fx l t) (let ((n (size-in fx t))) (if (%lt (as-call fx l) n) (if (if (ends-called? fx t 4) #t (calls? fx l t)) ENDLESS n) n)))
 (define (as-call fx l) (%mul 4 (%add 1 (len (%car (%load (%load fx INFO) l))))))
 (define (ends-called? fx t d)
