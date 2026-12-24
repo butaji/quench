@@ -55,7 +55,7 @@
       0))
 (define (ha-twice h a) (fills h) (if (sym? a) (ha-bad h a) 0))
 (define (ha-arg h here p a) (fills h) (if (sym? a) (begin (ha-near h here a) (ha-passed (%load h HA-PASS) a p (ha-tick h)) (%store h HA-LINKS (%cons (%cons a p) (%load h HA-LINKS))) 0) (begin (ha-stick h p) (ha-walk h here a))))
-(define (ha-before? h a at) (%lt (hm-or (%load h HA-LAST) a -1) at))
+(define (ha-before? h a at) (if (%lt (hm-or (%load h HA-LAST) a -1) at) #t #f))
 (define (ha-plain? h a)
   (cond ((hm-get (%load h HA-BAD) a) #f) ((not (ha-before? h a (hm-or (%load h HA-OUT) a FAR))) #f)
         (else (all? (fn (p) (if (ha-lost? h (%car p)) #f (if (ha-deep? h (%car p)) (ha-before? h a (%cdr p)) #t))) (hm-or (%load h HA-PASS) a (quote ()))))))
