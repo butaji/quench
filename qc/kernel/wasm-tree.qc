@@ -38,3 +38,4 @@
 (data (WTypes list) ((WTypes = types) (rest items (seq int))))
 (data (WBody list) ((WBody = body) (size int) (count int) (at int) (locals WTypes) (last (or nil WExpr)) (rest stmts (seq WStmt))))
 (data (Unit list) ((FuncUnit = func) (params int) (body WBody)) ((LoopUnit = loop) (size int) (types WTypes) (labels WTypes) (loop WStmt)))
+(data (WTree list) ((WProgram = program) (text sym) (rest units (seq Unit))) ((WBroken = error) (rest why sym)))

@@ -159,6 +159,8 @@
       (let* ((size (sized r)) (from (%load r 0)) (end (%add from size)) (stop (rd-end r)))
         (begin (%store r R-END end) (func-body m r (%load (%load m M-FUNCS) at) #f) (if (%eq (%load r 0) end) 0 (wasm-bad "section size mismatch")) (%store r R-END stop) (%cons (%cons from end) (codes-in m r (%add at 1) (%sub n 1)))))
       (quote ())))
+(define (unit-at mod text id at) (-> (WMod sym int (pair int int)) Unit) (changes mod)
+  (let ((r (rd-new text)) (n (len (type-params (type-row (%load mod M-TYPES) id))))) (begin (%store r 0 (%car at)) (%store r R-END (%cdr at)) (FuncUnit n (func-body mod r id #t)))))
 (define (section-rank id) (case id ((1 2 3 4 5) id) ((13) 6) ((6 7 8 9) (%add id 1)) ((12) 11) ((10) 12) ((11) 13) (else -1)))
 (define (sections m p r stop last) (-> (WMod Parts Rd int int) int) (changes m p r)
   (if (%lt (%load r 0) stop)

@@ -1,7 +1,7 @@
 (define U32 4294967295) (define SIGN32 2147483648) (define MIN64 (%shl 1 63)) (define MAX64 9223372036854775807)
 (define (uw x) (%and x U32))
 (define (wrap32 x) (%shr (%shl x 32) 32))
-(define (sign-wrap v bits) (let ((s (%sub 64 bits))) (%shr (%shl v s) s)))
+(define (sign-from v bits) (let ((s (%sub 64 bits))) (%shr (%shl v s) s)))
 (define (ushr v s) (if (%lt s 1) v (%and (%shr v s) (%sub (%shl 1 (%sub 64 s)) 1))))
 (define (ult? a b) (if (%lt (%xor a MIN64) (%xor b MIN64)) #t #f))
 (define (div-u64 a b)
@@ -23,3 +23,4 @@
 (define (rotl32 a n) (let ((u (uw a)) (k (%and n 31))) (wrap32 (%or (%shl u k) (%shr u (%sub 32 k))))))
 (define (rotl64 a n) (let ((k (%and n 63))) (if (%eq k 0) a (%or (%shl a k) (ushr a (%sub 64 k))))))
 (define (pow10 k) (if (%eq k 0) 1 (%mul 10 (pow10 (%sub k 1)))))
+(define (ref-heap t) (%sub (%shr (%sub t 256) 1) 64))

@@ -13,7 +13,7 @@
 (define (value-of-sx x) (-> (Sx) WValue)
   (let ((xs (args-in x)))
     (case (head-of x)
-      ((i32.const) (VBits 127 (sign-wrap (int-lit xs 32) 32))) ((i64.const) (VBits 126 (int-lit xs 64))) ((f32.const) (float-lit xs 32)) ((f64.const) (float-lit xs 64))
+      ((i32.const) (VBits 127 (sign-from (int-lit xs 32) 32))) ((i64.const) (VBits 126 (int-lit xs 64))) ((f32.const) (float-lit xs 32)) ((f64.const) (float-lit xs 64))
       ((v128.const)
        (let ((ls (rest-of xs)))
          (case (word-in-or xs)

@@ -27,3 +27,4 @@
 (define (sat-u64 x) (let ((f (fl x))) (cond ((f-le f 0.0) 0) ((not (%feq f f)) 0) ((f-le 18446744073709551616.0 f) -1) (else (big-u64 f)))))
 (define (f2 x) (-> (WVal) (or int float)) (if (%eq? (%kind x) (quote float)) x (iv x)))
 (define (iv x) (-> (WVal) int) (if (%eq? (%kind x) (quote int)) x 0))
+(define (int-text n) (-> (int) sym) (%sys-text n))

@@ -23,7 +23,7 @@
     (if (%eq bits 64)
         (if (%eq c 45) (if (if (%lt v 0) (%eq v (%shl 1 63)) 1) (%sub 0 v) (range-bad at)) v)
         (if (if (%lt v 0) 0 (if (%eq c 45) (%le v (%shl 1 (%sub bits 1))) (%lt v (%shl 1 bits))))
-            (sign-wrap (if (%eq c 45) (%sub 0 v) v) bits) (range-bad at)))))
+            (sign-from (if (%eq c 45) (%sub 0 v) v) bits) (range-bad at)))))
 
 (define (sign-bits neg bits) (if neg (%shl 1 (%sub bits 1)) 0))
 (define (float-bits-of t bits at) (-> (sym int int) int)

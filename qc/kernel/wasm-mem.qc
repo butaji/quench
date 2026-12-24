@@ -22,7 +22,7 @@
 (define (load-as op p) (-> (int int) WVal)
   (case op
     ((40 52) (wrap32 (get32 p))) ((41) (get64 p)) ((42) (f32-of (get32 p))) ((43) (f64-of (get64 p)))
-    ((44 48) (sign-wrap (%peek8 p) 8)) ((45 49) (%peek8 p)) ((46 50) (sign-wrap (get16 p) 16)) ((47 51) (get16 p)) (else (get32 p))))
+    ((44 48) (sign-from (%peek8 p) 8)) ((45 49) (%peek8 p)) ((46 50) (sign-from (get16 p) 16)) ((47 51) (get16 p)) (else (get32 p))))
 (define (store-size op) (case op ((58 60) 1) ((59 61) 2) ((55 57) 8) (else 4)))
 (define (store-as op p v) (-> (int int WVal) int)
   (case op

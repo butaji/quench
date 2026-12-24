@@ -28,7 +28,7 @@
   (match m ((WModule _ _ _ _ _ _ _ _ _ text) (let ((r (rd-new text))) (begin (%store r 0 8) (custom-named r want))))))
 (define (linked m xs h) (-> (WModule (seq Ext) Hot) Linked) (changes h)
   (let ((box (Parted NIL)))
-    (match (tried (fn () (begin (%store box 0 (%load (instantiate m xs h) I-EXPORTS)) (Gave NIL))))
+    (match (tried (fn () (begin (%store box 0 (%load (instantiate m xs h (quote ())) I-EXPORTS)) (Gave NIL))))
       ((Gave _) (Linked (%load box 0)))
       ((Trapped why) (if (link-text? why) (NotLinked why) (NotStarted (Trapped why))))
       ((Threw x) (NotStarted (Threw x))))))

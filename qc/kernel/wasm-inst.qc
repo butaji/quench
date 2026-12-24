@@ -17,10 +17,10 @@
   (match b
     ((WBody size _ at _ last ss)
      (let ((out (if (%null? last) (results-code 1 at) (cx last)))) ((css ss (Make (cold-how (NoHot)) #f size NIL) out (list1 out)) (frame-new size (env-out home)))))))
-(define (own-funcs m home h ids codes) (-> (WModule Frame Hot (seq int) (seq (pair int int))) (seq Obj))
+(define (own-funcs m home h ids codes ready) (-> (WModule Frame Hot (seq int) (seq (pair int int)) (seq Routine)) (seq Obj))
   (if (if (%null? ids) #t (%null? codes)) (quote ())
       (let ((o (func-new (%car ids) (null-routine) home)))
-        (begin (run-put o (first-run m o h (%car codes))) (%cons o (own-funcs m home h (%cdr ids) (%cdr codes)))))))
+        (begin (run-put o (if (%null? ready) (first-run m o h (%car codes)) (%car ready))) (%cons o (own-funcs m home h (%cdr ids) (%cdr codes) (rest-of ready)))))))
 (define (null-routine) (-> () Routine) (fn (home a b c d e g more) (null-func)))
 (define (first-run m o h at) (-> (WModule Obj Hot (pair int int)) Routine) (changes h o)
   (fn (home a b c d e g more)
@@ -28,9 +28,8 @@
 (define (body-run m o h at) (-> (WModule Obj Hot (pair int int)) Routine) (changes h o)
   (match m
     ((WModule mod _ _ _ _ _ _ _ _ text)
-     (let* ((r (rd-new text)) (id (%load o O-TYPE)) (n (len (type-params (type-row (%load mod M-TYPES) id)))))
-       (begin (%store r 0 (%car at)) (%store r R-END (%cdr at)) (warmed h o n (%sub (%cdr at) (%car at)) (func-body mod r id #t)))))))
-(define (instantiate m xs h) (-> (WModule (seq Ext) Hot) Inst)
+     (match (unit-at mod text (%load o O-TYPE) at) ((FuncUnit n body) (warmed h o n (%sub (%cdr at) (%car at)) body)) (else (null-routine))))))
+(define (instantiate m xs h ready) (-> (WModule (seq Ext) Hot (seq Routine)) Inst)
   (match m
     ((WModule mod imports exports start globals tables elems datas codes text)
      (let* ((ts (%load mod M-TYPES)) (_ (check-imports ts imports xs)) (fs (concat-map (fn (x) (match x ((ExtFunc y) (list1 y)) (else (quote ())))) xs))
@@ -38,7 +37,7 @@
             (i (Inst (if (%null? mems) (quote ()) (%car mems)) (%alloc 0) (block-from mems) (%alloc 0) (%alloc 0) (block-from tags) ts (%alloc 0) (block-from (map (fn (d) (match d ((WData _ _ _ s e) (%cons s e)))) datas)) text (quote ()) mod 0))
             (home (root-frame i)) (gs (arr (%len (%load mod M-GLOBALS)) (Cell 0 0 (quote ())))) (tb (arr (%len (%load mod M-TABLES)) (Table (%alloc 0) 0 (NO-LIMIT) (quote ())))))
        (begin
-         (%store i I-FUNCS (block-from (app fs (own-funcs m home h (drop (items-of (%load mod M-FUNCS)) (len fs)) codes))))
+         (%store i I-FUNCS (block-from (app fs (own-funcs m home h (drop (items-of (%load mod M-FUNCS)) (len fs)) codes ready))))
          (%store i I-GLOBALS gs) (fill-list gs xglobals 0) (own-globals gs (len xglobals) globals home)
          (%store i I-TABLES tb) (fill-list tb xtables 0) (own-tables tb (len xtables) tables home)
          (%store i I-ELEMS (block-from (map (fn (e) (match e ((WElem _ _ _ _ items) (block-from (map (fn (b) (const-val home b)) items))))) elems)))
