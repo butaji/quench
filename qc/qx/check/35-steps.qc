@@ -81,7 +81,7 @@
                              (fn (x p) (let ((read%0 (%car p))) (let ((v (if (x 0) (%cons read%0 1) (%cons 2 read%0)))) (%cons v read%0)))))
           (read-on-one-way (fn (x p) (let ((v (if (x p) (%cons (%car p) 1) 2))) (%cons v (%car p)))) same)
           (part-of-a-part-handed-over (fn (x b) (let ((g (fn (n c) (if (%eq? n 0) (%car (%cdr c)) (g (%sub n 1) c))))) (let ((a (%cdr b))) (let ((d (%car a))) (%cons d (%cons (g x b) (g 7 b)))))))
-                                      (fn (x b) (let ((g (fn (n given%2) (if (%eq? n 0) given%2 (g (%sub n 1) given%2))))) (let ((a (%cdr b))) (let ((d (%car a))) (%cons d (%cons (g x d) (g 7 d))))))))
+                                      (fn (x b) (let ((g (fn (n given%1) (if (%eq? n 0) given%1 (g (%sub n 1) given%1))))) (let ((a (%cdr b))) (let ((d (%car a))) (%cons d (%cons (g x d) (g 7 d))))))))
           (both-answers-from-outside-into-a-block (fn (h) (let ((b (%alloc 2))) (let ((r (h b))) (if (%eq? (%load b 0) 0) 1 2)))) same)
           (both-answers-from-outside-into-a-function (fn (h) (let ((g (fn (n) (if (%eq? n 0) 1 2)))) (let ((r (h g))) (%cons (g 0) (g 0))))) same)
           (both-answers-inside-a-place-to-write (letrec ((f (fn (n) (if (%eq? n 0) 0 1)))) (fn (b x) (%store b (f x) 1))) same)
