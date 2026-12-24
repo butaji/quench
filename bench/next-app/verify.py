@@ -28,8 +28,10 @@ def main():
     random.seed(7)
     name = sys.argv[1] if len(sys.argv) > 1 else "quench"
     site = json.load(open(os.path.join(HERE, ".next/quench.json")))
-    servers = [start(commands()[s], port, ())[0] for s, port in (("node", 3461), (name, 3462))]
+    servers = []
     try:
+        for s, port in (("node", 3461), (name, 3462)):
+            servers.append(start(commands()[s], port, ())[0])
         conns = [http.client.HTTPConnection("127.0.0.1", port, timeout=20) for port in (3461, 3462)]
         text = lambda n: "".join(random.choice("abcXYZ 019&<>\"'$\\/%+-") for _ in range(random.randrange(n)))
         q = lambda: "".join(random.choice(["lamp", "a", "%20", "+", "7", "%C3%A9", "%zz", "&", "=", "q", "light", "%26"]) for _ in range(random.randrange(5)))

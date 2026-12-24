@@ -355,4 +355,4 @@
   (let* ((fk (fn-kind-of (flag? (kid e 4)) (flag? (kid e 5)) #f #t))
          (srcv (sym-or-none (kid e 6))) (mk (warm-cfn fk (quote %home-method) (kids e 2) (kid e 3) #f (quote ()) sc srcv)) (np (param-count (kids e 2)))
          (prefix (cond ((%eq? kind (quote get)) (quote get)) ((%eq? kind (quote set)) (quote set)) (else (quote ())))) (rm (sc-realm sc)) (wrap (fn-wrap fk #f sc)))
-    (fn (env home kv) (let ((f (make-function fk (fn (cb) (wrap (mk env home cb) cb)) (quote %dyn) np rm srcv (quote ())))) (begin (set-fn-name f kv prefix) f)))))
+    (fn (env home kv) (make-function fk (fn (cb) (wrap (mk env home cb) cb)) (fn-name-of kv prefix) np rm srcv (quote ())))))
