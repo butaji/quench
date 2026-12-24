@@ -206,7 +206,7 @@
   (case (%car a) ((S) (sel-static st (%eq? h (quote %car)) h (cadr a) (caddr a))) ((E) (sel-early st (%eq? h (quote %car)) (cadr a) (caddr a))) (else (fault st h (list 0)))))
 (define (sel-early st first? v n)
   (let ((name (part-name st n first?)))
-    (cond ((not (pair? v)) (fail (quote not-a-pair))) (first? (early (%car v) name))
+    (cond (first? (early (%car v) name))
           ((case (%car v) ((quote k) (if (pair? (%cdr v)) (%null? (%cdr (%cdr v))) #f)) (else #f))
            (static-as (datum (%cdr v)) name))
           (else (early (%cdr v) name)))))
