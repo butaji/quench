@@ -4,4 +4,4 @@
 (fills note c)
 (sig note (-> ((block int) int) int))
 (define (note c v) (let ((p (match (rec) ((Rec x) x)))) (begin (%store c 0 v) (%store p 0 v))))
-(%seg-bind (Rec (%alloc 1)) (fn (u) (note (%alloc 1) 5)))
+(%seg-bind (Rec (fill-block 1 0)) (fn (u) (note (fill-block 1 0) 5)))

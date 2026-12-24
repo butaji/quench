@@ -6,5 +6,5 @@
              (%store r 2 (%add (%load r 2) 1))
              (step r (%add i 1)))
       (%load r 0)))
-(define (updates) (let ((r (%alloc 3))) (step r 0)))
+(define (updates) (let ((r (make-block 0 0 0))) (step r 0)))
 (updates)

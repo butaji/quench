@@ -1,4 +1,4 @@
-(data (Rng (made rng-new)) (Rng (a int) (b int) (c int) (d int)))
+(data (Rng state) (Rng (a int) (b int) (c int) (d int)))
 (define (sym-codes s) (codes-range s 0 (%byte-len s)))
 (define (ud? v) (if (block? v) (if (%null? (get-own v (quote %udata))) #f #t) #f))
 (define (lib-type-name v) (-> (Value) sym)
@@ -236,7 +236,6 @@
 
 (define RNG-FILL-WORD 255) (define RNG-DISCARDS 16)
 (define FLOAT-UNIT 1.1102230246251565e-16)
-(define (rng-new n m) (let ((b (%alloc 4))) (begin (%store b 0 n) (%store b 1 RNG-FILL-WORD) (%store b 2 m) (%store b 3 0) b)))
 (define (rotl x n) (%or (%shl x n) (ushr x (%sub 64 n))))
 (define (rng-next) (changes prog)
   (let* ((rng (%load (prog) S-RNG)) (s0 (%load rng 0)) (s1 (%load rng 1)) (s2 (%xor (%load rng 2) s0)) (s3 (%xor (%load rng 3) s1))
@@ -247,7 +246,7 @@
     (%store rng 3 (rotl s3 45))
     res))
 (define (discard16 k) (if (%lt k 1) 0 (begin (rng-next) (discard16 (%sub k 1)))))
-(define (rng-seed n m) (changes prog) (begin (%store (prog) S-RNG (rng-new n m)) (discard16 RNG-DISCARDS) (list2 n m)))
+(define (rng-seed n m) (changes prog) (begin (%store (prog) S-RNG (Rng n RNG-FILL-WORD m 0)) (discard16 RNG-DISCARDS) (list2 n m)))
 (define (smear n)
   (let* ((a (%or n (%shr n 1))) (b (%or a (%shr a 2))) (c (%or b (%shr b 4))) (d (%or c (%shr c 8))) (e (%or d (%shr d 16))))
     (%or e (%shr e 32))))

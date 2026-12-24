@@ -1,4 +1,4 @@
-(define SEEN (%alloc 1))
+(define SEEN (fill-block 1 0))
 (define (d5 b v) (%store b 0 v))
 (define (d4 b v) (d5 b (%add v 1)))
 (define (d3 b v) (d4 b (%add v 1)))

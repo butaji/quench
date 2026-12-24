@@ -2,4 +2,4 @@
 (define (body) (let ((x (ask))) (begin (%store x 0 5) 1)))
 (define (note b) (let ((r (reset (body)))) (if (%eq? (%car r) (quote need)) ((%cdr r) b) 0)))
 (define (go b) (note b))
-(go (%alloc 1))
+(go (fill-block 1 0))
