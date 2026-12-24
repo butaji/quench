@@ -112,7 +112,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-link", |_, a| super::native::link(&super::sys::arg(a, 0)).map_err(Fault::Error)),
     ("%sys-emit", |m, a| super::native::emit(m, a[0]).map_err(Fault::Error)),
     ("%sys-beside", |_, a| Ok(super::sys::yes(super::native::beside(a[0]).is_ok()))),
-    ("%sys-ask", |m, a| Ok(super::sys::yes(super::native::ask(sym(m, a[0])?)))),
+    ("%sys-ask", |_, a| Ok(super::sys::yes(super::native::ask(super::write(a[0]).as_bytes())))),
     ("%sys-asked", super::sys::asked),
     ("%sys-told", |_, _| Ok(W::uint(super::native::told().unwrap_or(1)))),
     ("%sys-keep", |m, a| { keep(m, a[0], a[1]); Ok(a[0]) }),

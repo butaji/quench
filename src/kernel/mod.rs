@@ -83,6 +83,11 @@ pub fn outcome(w: W) -> Result<String, String> {
     if name(car(w)) == Some("error") { Err(show(cdr(w))) } else { Ok(show(w)) }
 }
 
+/// A name that is written as it stands: no other reading starts with its first byte, and no byte of it ends a word.
+fn plain(b: &[u8]) -> bool {
+    b.first().is_some_and(|c| (c.is_ascii_alphabetic() && !b"iInN".contains(c)) || *c == b'%') && b.iter().all(|c| c.is_ascii_graphic() && !matches!(c, b'(' | b')' | b'"' | b';' | b'\'' | b'`' | b',' | b'\\'))
+}
+
 fn needs_literal(s: &str) -> bool {
     s.is_empty() || s == "nil" || s == "." || s.starts_with('#') || s.chars().any(|c| c.is_whitespace() || "()\";'`,\\".contains(c)) || (s.starts_with(|c: char| "+-.iInN".contains(c)) && s.parse::<f64>().is_ok())
         || s.trim_start_matches(['+', '-']).trim_start_matches('.').starts_with(|c: char| c.is_ascii_digit())
@@ -132,6 +137,7 @@ impl Writer<'_> {
     }
 
     fn text(&mut self, b: &[u8]) {
+        if plain(b) { return self.out.extend(b.iter().map(|&c| c as char)) }
         match std::str::from_utf8(b) {
             Ok(s) if self.readable && needs_literal(s) => { self.out.push('"'); self.out.push_str(&s.replace('\\', "\\\\").replace('"', "\\\"")); self.out.push('"') }
             Ok(s) => self.out.push_str(s),

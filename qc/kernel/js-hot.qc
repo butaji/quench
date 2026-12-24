@@ -16,7 +16,9 @@
 (define (heated sc) (-> (Scope) (or ScopeItem nil)) (if (%null? sc) sc (match (%car sc) ((Heated _ _) (%car sc)) (else (heated (%cdr sc))))))
 (define (heated-sc heat types sc) (-> ((or Heat nil) Types Scope) Scope) (if (%null? heat) sc (%cons (Heated heat types) sc)))
 (define (reheated sc) (-> (Scope) Scope) (let ((hot (heated sc))) (if (%null? hot) sc (match hot ((Heated heat _) (heated-sc heat (NoTypes) sc)) (else sc)))))
-(define (cold-sc sc) (-> (Scope) Scope) (keep (fn (x) (match x ((Heated _ _) #f) (else #t))) sc))
+(define (cold-sc sc) (-> (Scope) Scope) (keep (fn (x) (match x ((Heated _ _) #f) ((FnNodes _) #f) (else #t))) sc))
+(define (loop-sc sc) (-> (Scope) Scope)
+  (if (%null? sc) sc (match (%car sc) ((FnNodes ns) (%cons (InnerNames (inner-names (quote ()) ns)) (cold-sc (%cdr sc)))) ((Heated _ _) (loop-sc (%cdr sc))) (else (%cons (%car sc) (loop-sc (%cdr sc)))))))
 (define (ctor-home? home) (case home ((%home-ctor %home-dctor) #t) (else #f)))
 (define (fn-shell kind home params body expr? name sc) (-> (sym sym (seq Tree) Tree Truth (or sym nil) Scope) Shell)
   (if (ctor-home? home) (ctor-shell home params (kids-of body) sc) (cfn kind home params body expr? name sc)))
@@ -85,7 +87,7 @@
         (match hot
           ((Heated heat types)
            (if (if (%null? heat) #t (tree-any? pause-node? (list1 s))) plain
-               (let ((text (node-text s))) (spun heat (LoopSpot (quote ()) (%mul 2 (calls-of heat)) (fn () (loop-unit (if (%null? text) text (own-node text (eval-goal sc types) LOOP-WAYS)) (cold-sc sc)))) round))))
+               (let ((text (node-text s))) (spun heat (LoopSpot (quote ()) (%mul 2 (calls-of heat)) (fn () (loop-unit (if (%null? text) text (own-node text (eval-goal sc types) LOOP-WAYS)) (loop-sc sc)))) round))))
           (else plain)))))
 (define (pause-node? n) (if (tree-node? n) (case (tag n) ((Yield Await ForOf) #t) (else #f)) #f))
 (define (loop-unit t sc) (-> ((or Tree nil) Scope) (seq any))
@@ -116,15 +118,13 @@
   (if (%null? rs) 0
       (match (%car rs) ((VarAt h at _) (begin (env-put (env-up env h) at (env-get e i)) (own-back (%cdr rs) env e (%add i 1)))))))
 (define (own-names s sc) (-> (Tree Scope) (seq sym))
-  (let ((inner (own-inner sc)) (levels (own-levels sc 0)))
+  (let ((inner (first-or (inner-of sc) (quote ()))) (levels (own-levels sc 0)))
     (cond ((nm-has? inner (quote %eval)) (quote ())) ((%eq levels 0) (quote ()))
           ((own-var? (quote arguments) sc levels) (quote ()))
           (else (keep (fn (n) (if (nm-has? inner n) #f (own-var? n sc levels))) (uniq (leaf-names s (quote ()))))))))
-(define (own-inner sc) (-> (Scope) WordSet)
-  (if (%null? sc) (quote ()) (match (%car sc) ((FnNodes ns) (inner-names (quote ()) ns)) ((InnerNames t) t) (else (own-inner (%cdr sc))))))
 (define (own-var? n sc levels) (-> (sym Scope int) truth)
   (let ((r (resolve n sc))) (if (%null? r) #f (if (%lt (ref-hops r) levels) (own-kind? (ref-kind r)) #f))))
 (define (own-kind? k) (-> (VarKind) truth) (if (pair? k) #f (case k ((global entry %with %evalvars) #f) (else #t))))
 (define (own-levels sc n) (-> (Scope int) int)
   (if (%null? sc) 0
-      (match (%car sc) ((FnNodes _) n) ((InnerNames _) n) ((Marked w) (if (%eq? w (quote %trying)) 0 (own-levels (%cdr sc) n))) (else (own-levels (%cdr sc) (%add n (level-size (%car sc))))))))
+      (match (%car sc) ((InnerNames _) n) ((Marked w) (if (%eq? w (quote %trying)) 0 (own-levels (%cdr sc) n))) (else (own-levels (%cdr sc) (%add n (level-size (%car sc))))))))
