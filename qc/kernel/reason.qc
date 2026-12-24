@@ -119,11 +119,13 @@
                   ((not (%eq? (kid row 5) (quote none))) #f)
                   ((%eq? (kid row 3) (quote same)) #f)
                   (else (all? (fn (x) (fixed-scalar? r (field-source x))) (all-kids (kids-from d 1)))))))))
-(define (first-asked bs r d) (-> (Births OnPath data) Reason)
+;; The normalized question carries the original names even on a first test.
+;; Renaming a stored value or a call result cannot turn it into an input.
+(define (first-asked bs r d q) (-> (Births OnPath data data) Reason)
   (cond ((not (%eq? (field-source d) d)) (Without (quote projection)))
         ((fixed-scalar? r d) (Without (quote fixed)))
         ((range? d) (Range)) ((reading? (kid d 0)) (Input))
-        (else (let ((b (born-in bs d))) (if (%eq? b (quote "")) (Input) (Without b))))))
+        (else (let ((b (born-in bs q))) (if (%eq? b (quote "")) (Input) (Without b))))))
 ;; Where a name comes from: a slot, a call and a parameter lose what was known of the value; the rest is new here.
 (data (Births bare) (InBirths (words (block (rest (or (lits 0) (seq (pair (or int sym) sym))))))))
 (define (born-in bs d) (-> (Births data) sym)
@@ -144,7 +146,7 @@
           ((if (if (inert-op? (name-in h)) #t (%eq? h (quote same?))) #t (if (writes-slot? h) #t (silent? h))) (quote "")) ((%eq? h (quote fn)) (quote "")) (else (quote result)))))
 (define (reason-of bs r d q) (-> (Births OnPath data data) Reason)
   (let ((f (fact-at (facts-of r) q)))
-    (cond ((%null? f) (let ((k (kind-known r q))) (if (%null? k) (first-asked bs r d) (again-by (%car k))))) ((held? (%car f)) (again-by (%car f))) (else (Effect (fact-ended (%car f)))))))
+    (cond ((%null? f) (let ((k (kind-known r q))) (if (%null? k) (first-asked bs r d q) (again-by (%car k))))) ((held? (%car f)) (again-by (%car f))) (else (Effect (fact-ended (%car f)))))))
 (define (again-by f) (-> (Fact) Reason) (Without (case (fact-answer f) ((yes no computed) (quote again)) ((fixed) (quote fixed)) (else (quote join)))))
 (define (literal-kind-test? d) (-> (data) truth)
   (cond ((not (form? d (quote %eq?))) #f)
