@@ -171,7 +171,18 @@
 (define (stored-too now at v) (if (%lt at 0) now (%cons (map-put (%car now) at v) (%cons at (%cdr now)))))
 (define (clean st t n)
   (if (%eq n 0) t
-      (let ((t2 (cleaned-once st t))) (if (equal? t2 t) t (clean st t2 (%sub n 1))))))
+      (let ((t2 (cleaned-once st t))) (if (same-code? st t2 t) t (clean st t2 (%sub n 1))))))
+;; A pass gives fresh names, so a round that changed nothing gives the same code under other names. Two terms are the same code when
+;; their names go together one to one, both ways; operations, constants and quoted data are equal as they stand.
+(define (same-code? st a b) (-> (sxb rterm rterm) truth) (if (%eq? a b) #t (let ((n (table-room a))) (names-pair? st (hm-new n) (hm-new n) a b))))
+(define (names-pair? st m w a b) (-> (sxb _ _ any any) truth) (fills m w)
+  (cond ((pair? a) (cond ((not (pair? b)) #f) ((%eq? (%car a) (quote quote)) (equal? a b))
+                         ((names-pair? st m w (%car a) (%car b)) (names-pair? st m w (%cdr a) (%cdr b))) (else #f)))
+        ((if (own-name? st a) (own-name? st b) #f)
+         (let ((there (hm-get m a)) (back (hm-get w b)))
+           (cond ((pair? there) (%eq? (%cdr there) b)) ((pair? back) #f) (else (begin (hm-put m a b) (hm-put w b a) #t)))))
+        (else (equal? a b))))
+(define (own-name? st x) (-> (sxb any) truth) (if (sym? x) (if (op-head? x) #f (not (const? st x))) #f))
 (define (cleaned-once st t) (let ((f (watched st t (frames st t)))) (watched st f (simp-pass st f))))
 (define (lined-names m acc)
   (cond ((%null? m) acc)
