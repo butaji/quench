@@ -8,7 +8,6 @@
 (define (space? c) (if (%eq c 32) 1 (if (%eq c 9) 1 (if (%eq c 11) 1 (%eq c 12)))))
 (define (tk1 c) (%symbytes (%cons c (quote ()))))
 (define LP (tk1 40)) (define RP (tk1 41)) (define SEMI (tk1 59)) (define COMMA (tk1 44))
-(define (list-of-text s) (codes-from s 0))
 (define (run-onto s a b back) (if (%lt a b) (%cons (text-in s a b) back) back))
 (define (text-built back) (-> ((seq (or int sym))) sym)
   (if (pair? back) (if (%null? (%cdr back)) (if (sym? (%car back)) (%car back) (%symbytes back)) (%symbytes (rev-onto back (quote ())))) (%symbytes back)))
