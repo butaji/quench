@@ -35,7 +35,8 @@ export default {
         if (r === -C.EEXIST) { const s = statx(d, AT, 0); return isDir(s) ? (todo.length ? -C.EEXIST : undefined) : todo.length ? -C.ENOTDIR : -C.EEXIST; } if (r !== -C.ENOENT) return r; todo.push(d); const up = N.require('path').dirname(d); if (up === d) return r; d = up; }
     };
     const realpath = (p, encoding) => { const fd = sys('open', cstr(p), C.O_PATH | C.O_CLOEXEC, 0); if (fd < 0) return fd; const r = link(`/proc/self/fd/${fd}`); sys('close', fd); return typeof r === 'number' ? r : name(r, encoding); };
-    const copyFile = (a, b, mode) => {
+    const modeOf = (m) => { if (m == null) return 0; N.require('internal/validators').validateInteger(m, 'mode', 0, 7); return m; }; // access and copyFile: three bits
+    const copyFile = (a, b, mode) => { mode = modeOf(mode);
       const i = sys('open', cstr(a), C.O_CLOEXEC, 0); if (i < 0) return i; const st = statx(null, i, EMPTY); if (isDir(st)) { sys('close', i); return -C.EISDIR; }
       const o = sys('open', cstr(b), C.O_WRONLY | C.O_CREAT | C.O_CLOEXEC | (mode & C.UV_FS_COPYFILE_EXCL ? C.O_EXCL : 0), st[1] & 0o777); if (o < 0) { sys('close', i); return o; }
       const to = statx(null, o, EMPTY); let r = 0; if (to[7] !== st[7] || to[0] !== st[0]) { r = sys('ftruncate', o, 0); const buf = new Uint8Array(65536); for (let n; r >= 0 && (n = sys('read', i, buf, 65536)) !== 0;) r = n < 0 ? n : all(o, buf.subarray(0, n)); }
@@ -43,7 +44,7 @@ export default {
     };
     // [arguments before the request, how the error names its paths, the call]
     const rows = {
-      access: [2, 1, (p, m) => sys('access', cstr(p), m)], open: [3, 1, (p, f, m) => sys('open', cstr(p), f | C.O_CLOEXEC, m)], close: [1, 0, (fd) => sys('close', fd)],
+      access: [2, 1, (p, m) => sys('access', cstr(p), modeOf(m))], open: [3, 1, (p, f, m) => sys('open', cstr(p), f | C.O_CLOEXEC, m)], close: [1, 0, (fd) => sys('close', fd)],
       openFileHandle: [3, 1, (p, f, m) => { const fd = sys('open', cstr(p), f | C.O_CLOEXEC, m); return fd < 0 ? fd : new FileHandle(fd); }, 'open'],
       read: [5, 0, read], readBuffers: [3, 0, many(read), 'read'], writeBuffer: [5, 0, write, 'write'], writeBuffers: [3, 0, many(write), 'write'],
       writeString: [4, 0, (fd, s, p, e) => { const b = bytesOf(s, e); return write(fd, b, 0, b.length, p); }, 'write'],

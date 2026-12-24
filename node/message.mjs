@@ -410,11 +410,11 @@ const make = (N) => {
     }
     startThread() {
       this.link.refed = this.keep !== false;
-      const env = Object.entries(this.env ?? N.env).map(([k, v]) => `${k}=${v}`);
+      const env = Object.entries(typeof this.env === 'object' && this.env || N.env).map(([k, v]) => `${k}=${v}`);
       env.push('QUENCH_WORKER_FD=3', `QUENCH_WORKER_ID=${this.id}`, `QUENCH_WORKER_NAME=${this.threadName}`);
       const r = this.proc.spawn({ file: N.execPath, args: [N.execPath, ...this.args], envPairs: env, stdio: [{ type: 'ignore' }, { type: 'inherit', fd: 1 }, { type: 'inherit', fd: 2 }, { type: 'fd', fd: this.childFd }] });
       sys('close', this.childFd);
-      if (r < 0) { this.link.eof(); throw N.fault('ERR_WORKER_INIT_FAILED', `Worker failed to start: ${N.uv[r]?.[0]}`); }
+      if (r < 0) { this.done = true; this.link.eof(); N.later(() => this.onexit?.(1, 'ERR_WORKER_INIT_FAILED', `Worker failed to start: ${N.uv[r]?.[0]}`)); }
     }
     exited(code) { // messages the worker sent before it exited come before 'exit'
       if (this.done) return; this.done = true;
