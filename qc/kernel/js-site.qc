@@ -139,7 +139,7 @@
   (cond ((not (if (int? k) (if (%le 0 k) (obj? v) #f) #f)) (js-put v (to-key k) x strict))
         ((if (%eq? (%load v 2) (quote array)) (%lt k (%len (%load v 3))) #f) (elem-fill v k x strict))
         ((if (%eq? (%load v 2) (quote typed)) (%eq? (ty-immutable? (ty-buf v)) #f) #f) (ty-elem-put v k x))
-        (else (js-put v k x strict))))
+        (else (js-put v (to-key k) x strict))))
 (define (elem-fill v k x strict) (-> (JSObject int JSValue Truth) JSValue) (changes v)
   (if (if (arr-plain? v) (not (chain-has-index? (%load v 1))) #f)
       (begin (mark-index v k) (dense-put (%load v 3) k x) (arr-grew v k) x)
