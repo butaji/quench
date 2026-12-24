@@ -306,7 +306,7 @@
     (else (lift st v lt))))
 (define (impure st v)
   (let ((what (if (pair? v) (if (pair? (%car v)) "nested syntax" (%sys-text (%car v))) "")) (unit (%load st R-UNIT)))
-    (begin (%sys-out 2 (%symcat (%symcat (%symcat "IMPURE " what) " ") (%symcat unit "\n"))) (fail (quote impure-seen)))))
+    (fail (%symcat (%symcat (%symcat "impure: program syntax would stay in the result, (" what) " ...), in ") unit))))
 (define (lift-pair st x y)
   (if (if (const? st x) (const? st y) 0) `(quote ,(%cons (cval st x) (cval st y))) (pair-once st (%cons (named st x) (named st y)))))
 (define (pair-once st ab)
