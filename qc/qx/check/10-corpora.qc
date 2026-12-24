@@ -45,6 +45,7 @@
     ((rust) (quote (src/)))
     ((copies) (quote (qc/ src/)))
     ((hot) (app (program-reads (quote (x.lua x.js prelude mix printer))) (quote (qc/kernel/hot.qc qc/qx/link.qc qc/qx/check/hot/ src/))))
+    ((c-alike) (app (program-reads (quote (x.lua x.js prelude mix c))) (app (OFFLINE-READS) (quote (qc/qx/link.qc qc/qx/prof-cmd.qc qc/qx/main.qc qc/qx/check/47-c.qc qc/qx/check/46-random.qc qc/qx/check/c/)))))
     ((vm) (app (program-reads (quote (x.lua x.js prelude printer))) (quote (src/))))
     (else (quote ()))))
 
