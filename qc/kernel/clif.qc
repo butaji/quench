@@ -213,7 +213,8 @@
 (define (int-word cx i) (-> (PCx (or sym int)) (or sym int))
   (if (small? cx i) (let ((w (box cx (TAG-INT) i))) (begin (word! cx INTS w i) w)) (int-word-tested cx i (fn (n) (boxed-apart cx n)))))
 (define (boxed-apart cx n) (-> (PCx (or sym int)) (or sym int)) (shared-call cx (quote kq.box) (list n)))
-(define (small? cx w) (-> (PCx (or sym int)) truth) (case (word-fact cx w) ((2 5) #t) (else #f)))
+(define (small? cx w) (-> (PCx (or sym int)) truth) (small-level? (word-fact cx w)))
+(define (never-minus? cx w) (-> (PCx (or sym int)) truth) (if (int? w) #f (plus-level? (word-fact cx w))))
 (define (word-fact cx w) (let ((e (tab-get (counts-in cx WORD-FACTS) w))) (if e (%cdr e) NOT-INT)))
 ; What a word is known to be holds as long as the name that says it: a name bound in one branch says nothing in the other.
 (define WORD-HAD -2)
@@ -352,7 +353,7 @@
 (define (keep-in xs t) (if (%null? xs) (quote ()) (if (tab-get t (%car xs)) (%cons (%car xs) (keep-in (%cdr xs) t)) (keep-in (%cdr xs) t))))
 (define (unrooted? cx e) (-> (PCx Expr) int) (if (const-term? e) 1 (if (num-at cx IN-MAIN) (match e ((Fun _ _) 1) (else 0)) 0)))
 (define (mark-slots! cx l) (map (fn (x) (if (points? cx x) (count! cx SLOTTED x 1) 0)) l))
-(define (points? cx x) (-> (PCx sym) truth) (let ((l (int-level (%load cx FACTS) x))) (if (%eq l FLOAT) #f (not (%eq l SMALL-INT)))))
+(define (points? cx x) (-> (PCx sym) truth) (let ((l (int-level (%load cx FACTS) x))) (if (%eq l FLOAT) #f (not (small-level? l)))))
 (define (live-since cx x) (let ((e (tab-get (counts-in cx LIVE) x))) (if e (%cdr e) 0)))
 (define (live! cx xs news) (-> (PCx (seq sym) (seq sym)) (seq sym))
   (if (pair? xs)

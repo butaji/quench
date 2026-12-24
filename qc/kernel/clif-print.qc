@@ -224,7 +224,7 @@
     (else -1)))
 (define (word-made? cx e) (-> (PCx Expr) truth)
   (match e
-    ((Name y) (let ((b (env-get cx y))) (if b (match (%cdr b) ((EnvWord w) (if (raw? cx w) (%eq (word-fact cx w) SMALL-INT) #t)) ((EnvCap _) #t) (else #f)) (if (tab-get (%load cx GTAB) y) #t #f))))
+    ((Name y) (let ((b (env-get cx y))) (if b (match (%cdr b) ((EnvWord w) (if (raw? cx w) (small? cx w) #t)) ((EnvCap _) #t) (else #f)) (if (tab-get (%load cx GTAB) y) #t #f))))
     ((Lit _) (if (wide-lit-e? e) #f #t))
     (else #f)))
 (define (under-let cx x f) (if (anf-temp? x) (f) (if (%eq? (base-of x) (quote _)) (f) (under-name cx x f))))
