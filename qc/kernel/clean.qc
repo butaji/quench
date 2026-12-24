@@ -3,7 +3,7 @@
          (r (cleaned st (fn (d) (inline-all st (%car d) (%cdr d))) s))
          (h (cleaned st (fn (d) (%cons (map (fn (d) (list (%car d) (cadr d) (held-words (tidy (caddr d))))) (%car d)) (held-words (tidy (%cdr d))))) r))
          (d (cleaned st (fn (d) (results st (%car d) (%cdr d))) h)))
-    (let ((t (typed-again st (once-named st (clean st (clean st (whole-term d)))) 32)))
+    (let ((t (typed-again st (once-named st (clean st (whole-term d))) 32)))
       (short-names (with-consts st (sunk-conses (watched st t (trim-units t))))))))
 (define (trim-units t) (-> (rterm) rterm)
   (cond ((not (pair? t)) t)

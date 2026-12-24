@@ -397,9 +397,27 @@ impl Func {
         o.lone_params();
         o.run()?;
         o.finish();
+        self.join();
         self.roots();
         self.sweep();
         Ok(())
+    }
+
+    /// Makes one block of two where the only way out of the first is the only way into the second.
+    fn join(&mut self) {
+        self.walk();
+        let mut ways = vec![0u32; self.blocks.len()];
+        for &b in &self.order { for e in &self.blocks[b as usize].succ { ways[e.to as usize] += 1 } }
+        for &b in &self.order {
+            while let [e] = self.blocks[b as usize].succ[..] && e.to != self.order[0] && ways[e.to as usize] == 1 && self.blocks[e.to as usize].params.is_empty() {
+                let next = std::mem::take(&mut self.blocks[e.to as usize]);
+                let block = &mut self.blocks[b as usize];
+                block.body.pop();
+                block.body.extend(next.body);
+                block.succ = next.succ;
+            }
+        }
+        self.walk();
     }
 
     /// The place among this function's roots that V reads or writes.
@@ -605,6 +623,8 @@ struct Values<'a> {
     stand: Map<V, Vec<(V, u32)>>,
     /// The least and the greatest a value can be, as an unsigned number, from a block on.
     range: Map<V, Vec<(u64, u64, u32)>>,
+    /// The same as a signed number, which tests of the number cut out of a tagged one tell.
+    signed: Map<V, Vec<(i64, i64, u32)>>,
     /// The calls made so far, and before each value, in the order of the blocks.
     calls: u32, before: Vec<u32>,
     here: u32, live: Vec<bool>, pin: V, pins: Vec<Option<i64>>,
@@ -634,7 +654,7 @@ impl<'a> Values<'a> {
             if !changed { break }
         }
         Values { rep: (0..n as V).collect(), num: (0..n as V).collect(), home: vec![0; n], before: vec![0; n], live: vec![false; m], pins: vec![None; m], f, state, track, preds, idom, seen: Map::default(), consts: Map::default(),
-            held: Vec::new(), truth: Map::default(), equal: Map::default(), whole: Map::default(), stand: Map::default(), range: Map::default(), calls: 0, here: 0, pin: NO, out: Vec::new() }
+            held: Vec::new(), truth: Map::default(), equal: Map::default(), whole: Map::default(), stand: Map::default(), range: Map::default(), signed: Map::default(), calls: 0, here: 0, pin: NO, out: Vec::new() }
     }
 
     fn rep(&self, mut v: V) -> V { while v != NO && self.rep[v as usize] != v { v = self.rep[v as usize] } v }
@@ -738,6 +758,11 @@ impl<'a> Values<'a> {
                 let (lo, hi) = self.bounds(i.a);
                 let (from, to) = match (if yes { i.cc } else { i.cc ^ 1 }, k) { (ULT, 1..) => (0, k - 1), (ULE, _) => (0, k), (UGE, _) => (k, !0), (UGT, _) => (k.saturating_add(1), !0), (NE, 0) => (1, !0), (EQ, _) => (k, k), _ => (0, !0) };
                 if from > lo || to < hi { let n = self.number(i.a); self.range.entry(n).or_default().push((from.max(lo), to.min(hi), self.here)) }
+            }
+            if let Some(k) = self.konst(i.b) && i.cc >= 12 {
+                let (lo, hi) = self.signed(i.a);
+                let (from, to) = match if yes { i.cc } else { i.cc ^ 1 } { 12 => (lo, hi.min(k.saturating_sub(1))), 13 => (lo.max(k), hi), 14 => (lo, hi.min(k)), _ => (lo.max(k.saturating_add(1)), hi) };
+                self.signed.entry(self.num[i.a as usize]).or_default().push((from, to, self.here));
             }
             if let Some(&w) = self.seen.get(&(Icmp, i.cc ^ 1, self.number(i.a), self.number(i.b), 0)) { self.truth.insert(self.number(w), (!yes, self.here)); }
         }
@@ -905,6 +930,18 @@ impl<'a> Values<'a> {
         self.range.get(&self.number(v)).and_then(|r| r.iter().rev().find(|r| self.over(r.2))).map_or(own, |r| (own.0.max(r.0), own.1.min(r.1)))
     }
 
+    /// The same as a signed number.
+    fn signed(&self, v: V) -> (i64, i64) { self.signed.get(&self.number(v)).and_then(|r| r.iter().rev().find(|r| self.over(r.2))).map_or((i64::MIN, i64::MAX), |r| (r.0, r.1)) }
+
+    /// The least and the greatest of the sum V of a number that was cut to 48 bits, given shifted up as X, and a constant, when it fits in 48 bits itself.
+    fn near(&self, v: V) -> Option<(V, i64, i64)> {
+        let i = self.ins(v);
+        let (x, k) = (if i.op == Add { self.raised(i.a)? } else { return None }, self.konst(i.b)?);
+        let (lo, hi) = self.signed(x);
+        let (lo, hi) = ((lo >> 16).checked_add(k)?, (hi >> 16).checked_add(k)?);
+        if lo >= -1 << 47 && hi < 1 << 47 { Some((x, lo, hi)) } else { None }
+    }
+
     /// The value of a form without effects, made anew only when no equal one is at hand.
     fn simple(&mut self, i: Ins, v: V) -> V { self.fold(i, i.loc, Some(v)) }
     fn pure(&mut self, i: Ins, loc: u32) -> V { self.fold(i, loc, None) }
@@ -942,6 +979,9 @@ impl<'a> Values<'a> {
                 (Shl, 0..64) if matches!(a.op, Or | Xor) && inner.is_some_and(|c| c << k == 0) || a.op == And && inner.is_some_and(|c| c << k == -1 << k) => again!(Shl, a.a, i.b),
                 (Shl, 16) if a.op == Sar && inner == Some(16) && self.low_zero(a.a) => return a.a,
                 (Sar, 1..64) if a.op == Shl && inner == Some(k) && { let x = self.ins(a.a); x.op == Sar && self.konst(x.b).is_some_and(|n| (k..64).contains(&n)) } => return a.a,
+                (Sar, 16) if a.op == Shl && inner == Some(16) && self.near(a.a).is_some() => return a.a,
+                // A step from a tagged number that keeps its sign changes nothing but the number.
+                (Or, _) if k == -1 << 48 && let Some((x, 0.., _)) = self.near(i.a) && self.signed(x).0 >= 0 && let w = self.ins(x) && w.op == Shl && self.konst(w.b) == Some(16) && self.bounds(w.a).0 >= k as u64 => again!(Add, w.a, a.b),
                 // A tagged 48-bit number that was cut out and is tagged again.
                 (Or, _) if k == -1 << 48 && let Some(x) = self.raised(i.a) && let w = self.ins(x) && w.op == Shl && self.konst(w.b) == Some(16) && self.bounds(w.a).0 >= k as u64 => return w.a,
                 (Add | And | Or | Xor, _) if a.op == i.op && let Some(c) = inner => again!(i.op, a.a, self.int(match i.op { Add => c.wrapping_add(k), And => c & k, Or => c | k, _ => c ^ k })),

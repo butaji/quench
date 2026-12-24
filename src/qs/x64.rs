@@ -852,7 +852,7 @@ impl Gen {
         let wide = !(self.low(i.a) && self.low(i.b));
         match (x, y) {
             // A shift has set the flags already.
-            (Rm::Reg(_), Rm::Imm(0)) if matches!(i.cc, EQ | NE) && self.shifted == (i.a, self.code.bytes.len()) => {}
+            (Rm::Reg(_), Rm::Imm(0)) if matches!(i.cc, EQ | NE | 12 | 13) && self.shifted == (i.a, self.code.bytes.len()) => return Cond::One(match i.cc { 12 => 8, 13 => 9, cc => cc }),
             (Rm::Reg(r), Rm::Imm(0)) => self.enc(0, wide, &[0x85], r, x, false), _ => self.alu(7, wide || matches!(x, Rm::Mem(_)) || matches!(y, Rm::Mem(_)), x, y) }
         Cond::One(i.cc)
     }
@@ -992,17 +992,24 @@ impl Gen {
         let mut turn: Vec<usize> = (0..order.len()).filter(|&k| !self.f.blocks[order[k] as usize].cold).collect();
         turn.extend((0..order.len()).filter(|&k| self.f.blocks[order[k] as usize].cold));
         let mut same: Vec<u32> = (0..label).collect();
+        // What the only way into a later block has to do is done at the start of that block.
+        let mut into = vec![0u32; self.f.blocks.len()];
+        for &b in &order { for e in &self.f.blocks[b as usize].succ { into[e.to as usize] += 1 } }
+        let mut first = vec![(0, 0); self.f.blocks.len()];
+        let mut put = vec![false; self.f.blocks.len()];
         for t in 0..turn.len() {
             let b = order[turn[t]] as usize;
             let next = turn.get(t + 1).map_or(NO, |&k| order[k]);
             let body = (self.start[turn[t]], self.start[turn[t] + 1]);
             parts.push(Part::Label(b as u32));
-            parts.push(Part::Code(body.0, body.1));
+            parts.extend([Part::Code(first[b].0, first[b].1), Part::Code(body.0, body.1)]);
+            put[b] = true;
             let to: Vec<u32> = self.f.blocks[b].succ.iter().map(|e| e.to).collect();
-            let ways: Vec<(u32, u32)> = (0..to.len()).map(|k| self.edge(b, k, &framed, frame)).collect();
+            let mut ways: Vec<(u32, u32)> = (0..to.len()).map(|k| self.edge(b, k, &framed, frame)).collect();
+            for (w, &t) in ways.iter_mut().zip(&to) { if t != order[0] && into[t as usize] == 1 && !put[t as usize] { first[t as usize] = std::mem::take(w) } }
             match ends[turn[t]] {
                 End::Jump => {
-                    if body.0 == body.1 && ways[0].0 == ways[0].1 { same[b] = to[0] }
+                    if body.0 == body.1 && ways[0].0 == ways[0].1 && first[b].0 == first[b].1 && first[to[0] as usize].0 == first[to[0] as usize].1 { same[b] = to[0] }
                     parts.push(Part::Code(ways[0].0, ways[0].1));
                     parts.push(Part::Jump(ALWAYS, to[0]))
                 }
