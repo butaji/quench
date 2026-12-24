@@ -175,6 +175,8 @@ fi
 # A worktree's tests/lua54, test262, tz, cldr and ucd are symlinks (type changes): they never count as changes.
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
 
+# Committed, such a link leads to itself in the checkout it names and takes the tests away there.
+LINKS=$(git ls-tree HEAD $(git config -f .gitmodules --get-regexp path | cut -d' ' -f2) | awk '$1 != "160000" { print $4 }'); [ -z "$LINKS" ] || { echo "push: committed as links, not as submodules:" $LINKS; exit 1; }
 [ ! -d tests/wast ] || [ -e tests/wast/i32.wast ] || git submodule update -q --init --depth 1 tests/wast
 LOG=target/push-check.log
 say_red
