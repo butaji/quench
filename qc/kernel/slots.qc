@@ -146,4 +146,4 @@
         ((%eq? (%car t) (quote if)) (if (ls-asked? x (cadr t)) #t (if (ls-asked-end? x (caddr t)) #t (ls-asked-end? x (cadddr t)))))
         ((%eq? (%car t) x) (any? (fn (a) (ls-asked? x a)) (%cdr t))) (else (ls-asked? x t))))
 (define (ls-packed now ks)
-  (if (pair? now) (if (if (pair? ks) (%null? (%cdr ks)) #t) (%car now) `(%cons ,(%car now) ,(ls-packed (%cdr now) (%cdr ks)))) (quote ())))
+  (if (pair? now) (if (if (pair? ks) (%null? (%cdr ks)) #t) (%car now) `(%cons ,(%car now) ,(ls-packed (%cdr now) (%cdr ks)))) `(quote ())))

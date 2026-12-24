@@ -212,7 +212,7 @@
         ((%eq? (%car t) (quote let)) (if (calm-binds? (cadr t)) (calm-ends v (caddr t)) (calm-ends v (first-made (cadr t)))))
         ((%eq? (%car t) (quote if)) (if (calm? (cadr t)) (%add (calm-ends v (caddr t)) (calm-ends v (cadddr t))) 0)) (else 0)))
 (define (calm-binds? bs) (all? (fn (b) (calm? (cadr b))) bs))
-(define (first-made bs) (if (%null? (%cdr bs)) (cadr (%car bs)) (quote ())))
+(define (first-made bs) (if (%null? (%cdr bs)) (cadr (%car bs)) 0))
 (define (calm-args v t) (-> (sym rterm) (seq rterm))
   (cond ((not (pair? t)) (quote ())) ((%eq? (%car t) v) (rd-args t)) ((%eq? (%car t) (quote let)) (calm-args v (if (calm-binds? (cadr t)) (caddr t) (first-made (cadr t)))))
         ((%eq? (%car t) (quote if)) (if (%eq (calm-ends v (caddr t)) 1) (calm-args v (caddr t)) (calm-args v (cadddr t)))) (else (quote ()))))
