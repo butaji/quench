@@ -130,6 +130,7 @@
   (begin (ask! st (list (quote shapes) ds main (table-room (%cons ds main)))) (new-kin st)
          (each (fn (d) (escapes st (caddr d))) ds) (escapes st main) (kin-all st ds main)
          (settle st (%cons (list 0 (quote ()) main) ds)) (each (fn (d) (shape-of st (caddr d))) ds) (shape-of st main)
+         (ask! st (list (quote simp) (table-room (%cons ds main)))) (each (fn (d) (tally! st (caddr d) 1)) ds) (tally! st main 1)
          (let ((to (leaf st (if (%null? ds) (known-called st main) main) (quote none)))) (by-part st (%cons (by-reach (map (fn (d) (result-def st d)) ds) to) to)))))
 (define (by-part st d)
   (let ((m (concat-map (fn (x) (let ((s (called-shape st x))) (if (pair? s) (list1 (%cons x (part-text st s))) (quote ())))) (fold (fn (d ns) (%cons (%car d) ns)) (map (fn (b) (%car b)) (loops-in (whole-term d))) (rev (%car d))))))
@@ -422,7 +423,7 @@
           (let ((l (leaf st e es)))
             (cond
                 ((atom? l) (opened-let st (opened-shape st x es l) x e b s))
-                ((%eq (occ x b) 0) `(let ((,(if (%eq? l e) x (leaf-name st x es)) ,l)) ,(leaf st b s)))
+                ((%eq (uses st x) 1) `(let ((,(if (%eq? l e) x (leaf-name st x es)) ,l)) ,(leaf st b s)))
                 (else
                 (let* ((r (leaf-name st x es)) (bs (opened-shape st x es r))) (nest-lets (%cons (list r l) bs) (leaf st b s))))))
           (if (if (pair? e) (if (%eq? (%car e) (quote %cons)) (if (if (atom? (cadr e)) (atom? (caddr e)) #f) #f (asks-part? x b)) #f) #f) (leaf st (parts-first st x (cadr e) (caddr e) b) s)
