@@ -1,3 +1,4 @@
+(data SiteNote (SiteNote (at int)))
 (define (size-fail) (trap "out of memory"))
 (define (other-version heat cold unit size) (-> (Heat Routine Asked int) Routine) cold)
 (define (other-loop heat cold unit size) (-> (Heat Turn Looked int) Turn) cold)
