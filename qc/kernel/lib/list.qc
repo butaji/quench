@@ -80,7 +80,7 @@
 (define (concat xss) (concat-map identity xss))
 (define (name-or-none x) (if (sym? x) x (quote none)))
 (define (bucket-index b h) (%and h (%sub (%len b) 1)))
-(define (hash-slot b x) (bucket-index b (%hash x)))
+(define (hash-slot b x) (let ((h (%hash x))) (bucket-index b h)))
 (define (same-from? s x i j n) (if (%eq i n) #t (if (%eq (%symbyte s i) (%symbyte x j)) (same-from? s x (%add i 1) (%add j 1) n) #f)))
 (define (starts? s x) (if (%lt (%byte-len x) (%byte-len s)) #f (same-from? s x 0 0 (%byte-len s))))
 (define (ends? s x) (let ((n (%byte-len s)) (m (%byte-len x))) (if (%lt m n) #f (same-from? s x 0 (%sub m n) n))))

@@ -84,7 +84,8 @@
        (if (%eq (%or (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) (%or (%or (%word (%add l 24)) (%word (%add l 30))) (%or (%word (%add l 36)) (%word (%add l 42))))) 0)
            (gc-free-end (%add l 48) le) (gc-free-six l le))
        (gc-free-six l le))))
-(gc-free-six (fn (l le) (if (%lt (%add l 5) le) (if (%eq (%word l) 0) (gc-free-six (%add l 6) le) (gc-free-next l le)) (gc-free-next l le))))
+(gc-free-six (fn (l le) (if (%lt (%add l 5) le) (let ((w (%word l))) (if (%eq w 0) (gc-free-six (%add l 6) le) (%add l (gc-first w)))) (gc-free-next l le))))
+(gc-first (fn (w) (if (%eq (%and w 0xffffff) 0) (if (%eq (%and w 0xffffffff) 0) (if (%eq (%and w 0xffffffffff) 0) 5 4) 3) (if (%eq (%and w 0xffff) 0) 2 (if (%eq (%and w 0xff) 0) 1 0)))))
 (gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-next (%add l 1) le)) le)))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
@@ -103,9 +104,10 @@
  (fn (at end)
    (if (if (%lt end (%add at HOLE-ROOM)) 1 (if (%eq end (gc-st S-SCAN)) 0 1)) (gc-set S-LOST (%add (gc-st S-LOST) (%sub end at)))
        (let ((a (gc-up at LINE-BYTES)) (s (gc-set S-SCAN a)) (l (gc-set S-LOST (%add (gc-st S-LOST) (%sub a at))))) (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub end a)))))))
+;; A block of twelve lines and more does not look into the gaps that are shorter than that.
 (gc-find-big
  (fn (n from lo ls le)
-   (let ((l (gc-used-end from (gc-lines-full (gc-st S-EPOCH)))))
+   (let ((l (if (%lt n (%mul 12 LINE-BYTES)) (gc-used-end from (gc-lines-full (gc-st S-EPOCH))) (gc-hole from))))
      (if (%lt l le)
          (let ((most (%add l (%shr (gc-big-room n) LINE-SHIFT))) (e (gc-free-end (%add l 1) (if (%lt most le) most le)))
                (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
