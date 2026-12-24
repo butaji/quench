@@ -1,7 +1,6 @@
 ;; A local function that is only called last is a block of the function it stands in: a call of it is a jump, a call from its own body a jump back, and it reads what stands around it.
 (define (join-name? x) (-> (sym) truth) (let ((j (last-mark x))) (if (%lt j 0) #f (if (%lt (%add j 1) (%byte-len x)) (%eq (%symbyte x (%add j 1)) 106) #f))))
-(define (joins-in t) (-> (data) Marks) (let ((n (%shr (atoms-in t 0) 4))) (joins-left t n (tab-new n))))
-(define (atoms-in t n) (-> (data int) int) (if (pair? t) (atoms-in (%cdr t) (atoms-in (%car t) n)) (%add n 1)))
+(define (joins-in t) (-> (data) Marks) (let ((n (%shr (atom-count t 0) 4))) (joins-left t n (tab-new n))))
 (define (joins-left t n bad) (-> (data int Marks) Marks) (fills bad)
   (let* ((at (tab-new n)) (lost (joins-lost t #t 1 at bad))) (if (%eq lost 0) (join-marks t (tab-new n) bad) (joins-left t n bad))))
 (define (join-marks t at bad) (-> (data Marks Marks) Marks) (fills at)

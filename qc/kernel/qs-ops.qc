@@ -71,7 +71,6 @@
         (if (if (head? x (quote =)) (%eq? (kid x 1) a) #f) (if (head? (kid x 2) (quote iadd)) (%eq? (kid (kid x 2) 1) o) #f) (part-of? a (%cdr xs) o)))))
 (define (without-fill xs o off) (-> ((seq data) (or sym int) int) (seq data))
   (if (%null? xs) xs (if (fill-of? (%car xs) o off) (%cdr xs) (%cons (%car xs) (without-fill (%cdr xs) o off)))))
-(define (shim cx name as) (shim-by cx name as (quote (loud))))
 ;; The machine code is told which operations never collect.
 (define (shim-by cx name as how) (-> (PCx sym (seq data) (seq data)) (or sym int))
   (call-value cx (app (list (quote call) (app (list (quote system) (i64s (len as)) (quote (i64))) how) name) as)))

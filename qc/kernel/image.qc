@@ -92,8 +92,6 @@
 (define (texts-from es base rest) (-> ((or (lits 0) (seq (pair sym int))) int (seq data)) (seq data))
   (if (pair? es) (let ((e (%car es))) (if (%lt (%cdr e) base) (texts-from (%cdr es) base rest) (%cons (list (%car e) (%cdr e)) (texts-from (%cdr es) base rest)))) rest))
 (define (padded t) (-> (sym) (seq sym)) (list t (%bytes-new (%sub (paged-end (%byte-len t)) (%byte-len t)))))
-(define (words-text ns) (-> ((seq int)) sym)
-  (let ((t (%bytes-new (%shl (len ns) 3)))) (begin (words-put! t 0 ns) t)))
 (define (words-put! t at ns) (-> (sym int (seq int)) int) (fills t) (if (%null? ns) 0 (begin (%put64 t at (%car ns)) (words-put! t (%add at 8) (%cdr ns)))))
 (define (image-of world print whole ranks) (-> (data int data data) Image)
   (match (image-for world)

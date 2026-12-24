@@ -98,8 +98,6 @@
 (define (cg-pos l pos)
   (let ((c (%symbyte l 0)) (sp (%find l " " 0)))
     (cond ((= c 42) pos) ((= c 43) (+ pos (dec l 1 0))) ((= c 45) (- pos (dec l 1 0))) ((starts? "0x" l) (hex l 2 (if (< sp 0) (%byte-len l) sp) 0)) (else pos))))
-(define (hexs n) (let ((k (int-in n))) (if (< k 16) (text (list (hex-digit k))) (%symcat (hexs (/ k 16)) (text (list (hex-digit (%rem k 16))))))))
-(define (hex-digit d) (if (< d 10) (+ 48 d) (+ 87 d)))
 (define (place-of img) (let ((s (read-text img))) (list (code-base s) (page-end 88) img)))
 (define (place-at a places) (last-place (int-in a) (list 0 0 "") places))
 (define (last-place a best places) (if (%null? places) best (last-place a (if (< a (start-of (%car places))) best (%car places)) (%cdr places))))

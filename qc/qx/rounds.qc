@@ -60,7 +60,7 @@
 (define (profiled! cg argv)
   (begin (ran-one (app (list "sh" "-c" (SETTLED) cg) argv) 600000)
          (if (< 0 (counted cg)) 0
-             (let* ((_ (unplace (list cg))) (r (first-ran (callgrind-from 60 (quote ()) (list cg) (list argv) (quote ())))))
+             (let* ((_ (unplace (list cg))) (r (first-ran (callgrind-from 60 from-start (list cg) (list argv) (quote ())))))
                     (if (ran? (status-of r)) 0 (let ((e (err-of r))) (fail (if (cut-off? e) "the program ran longer than 60 seconds under the profiler: give it less work" (%sys-text (last-line e))))))))))
 (define (rounds-prof ws)
   (let* ((f (text-in ws 0)) (lang (lang-of f)) (main (main-image (%sys-text lang))) (exe (telling-quench lang)) (units (unit-image lang "-told-units" told-spec told-unit)) (after (code-after units))

@@ -245,7 +245,6 @@
   (if (%null? bs) (quote ()) (match (bind-value (%car bs)) ((Fun _ _) (%cons (%car bs) (fn-binds (%cdr bs)))) (else (fn-binds (%cdr bs))))))
 (define (other-binds bs) (-> ((seq Bind)) (seq Bind))
   (if (%null? bs) (quote ()) (match (bind-value (%car bs)) ((Fun _ _) (other-binds (%cdr bs))) (else (%cons (%car bs) (other-binds (%cdr bs)))))))
-(define (as-made bs) (-> ((seq Bind)) (seq Bind)) (if (%null? bs) bs (if (%null? (%cdr bs)) bs (app (fn-binds bs) (other-binds bs)))))
 (define (hole-list cx x) (tab-list (%load cx HOLES) x))
 (define (patch! cx x) (-> (PCx sym) int)
   (if (%null? (hole-list cx x)) 0

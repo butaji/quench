@@ -37,7 +37,7 @@
 (define (run-term name t)
   (let ((f (tmp name))) (%sys-write f (%sys-show t)) (job (quote run) (quote qc) f (quote ()))))
 
-(define WORD-LIST (map (fn (a) (%sys-text a)) (kids-from (%sys-args) 2)))
+(define WORD-LIST (map (fn (a) (%sys-text a)) (%cdr (%sys-args))))
 (define (WORDS) WORD-LIST)
 (define PICKS (keep (fn (w) (not (%eq? w (quote all)))) WORD-LIST))
 (define (picked? corpus tier) (if (%null? PICKS) #t (if (mem? corpus PICKS) #t (mem? tier PICKS))))

@@ -26,3 +26,5 @@
 (define (text-in d i) (%sys-text (kid d i)))
 (define (leaves t) (-> (data) int) (if (%eq? (%kind t) (quote list)) (+ (leaves (%car t)) (leaves (%cdr t))) 1))
 (define (wrote? file text) (if (%eq? 0 (%sys-write file text)) #t #f))
+(define (hexs n) (let ((k (int-in n))) (if (< k 16) (text (list (hex-digit k))) (%symcat (hexs (/ k 16)) (text (list (hex-digit (%rem k 16))))))))
+(define (hex-digit d) (if (< d 10) (+ 48 d) (+ 87 d)))

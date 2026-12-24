@@ -398,7 +398,6 @@
           (else
            (let* ((as (end-args cx es (raw-flags mask n))) (code (call-code cx f fv n)))
              (begin (at! cx (quote call)) (emit! cx (app (list (quote return_call_indirect) (sig-with mask n) code fv) as))))))))
-(define (atoms-in d n) (if (pair? d) (atoms-in (%cdr d) (atoms-in (%car d) n)) (%add n 1)))
 (define (prune-top e n kept)
   (let ((defs (tab-new n)) (live (tab-new n)))
     (begin (live-all! (syms-of defs e kept) defs live) (keep-live live e))))

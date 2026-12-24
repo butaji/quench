@@ -16,8 +16,13 @@ cd "$(git rev-parse --show-toplevel)"
 SHARED=${QUENCH_SHARED:-/mnt/project-files/handoff/rewrite}
 [ -n "${QUENCH_SHARED:-}" ] || [ -d /mnt/project-files ] || SHARED="${TMPDIR:-/tmp}/quench-shared"
 MEMO=$SHARED/row-memo
-mkdir -p "$MEMO" target
-[ "$(readlink target/qx-row-memo)" = "$MEMO" ] || { rm -rf target/qx-row-memo; ln -s "$MEMO" target/qx-row-memo; }
+mkdir -p target
+shared() { mkdir -p "$1" "$(dirname "$2")"; [ "$(readlink "$2")" = "$1" ] || { rm -rf "$2"; ln -s "$1" "$2"; }; }
+shared "$MEMO" target/qx-row-memo
+# The runs inside a row: what a program printed or how many instructions it took, by the contents of the program, its input, its limits and the runner.
+# A row whose sources changed runs again, but a program that came out the same is not run again. Failures are never kept.
+shared "$SHARED/kept-runs" target/qx-kept-runs
+shared "$SHARED/kept-counts" target/qx-keep/count
 # Rows of one check on several machines. A push check offers its commit in OFFERS/COMMIT; "bash push.sh help", started by a
 # thread in a worktree of its own container, claims a group of the rows below, fetches the commit, builds it and runs them.
 # Only names from HELPED are ever run, so nothing in the shared folder says what to execute. Rows that count

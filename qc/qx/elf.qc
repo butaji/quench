@@ -8,7 +8,6 @@
 (define (elf-start state main) (-> (int int) str)
   (cat (list (%symbytes (quote (73 189))) (pack-u64 state) (%symbytes (quote (73 137 165))) (small-u (* 8 S-SPARE) 4) (%symbytes (quote (72 131 228 240 72 184))) (pack-u64 main) (%symbytes (quote (255 208 15 11))))))
 (define (word-put s at n) (-> (str int int) str) (cat (list (%slice s 0 at) (pack-u64 n) (%slice s (+ at 8) (%byte-len s)))))
-(define (tagged-word n) (-> (int) int) (%or (%shl TAG-INT TAG-SHIFT) n))
 (define (elf-of s) (-> (str) str)
   (let* ((code (code-base s)) (codes (le-word s 16)) (statics (le-word s 24)) (st (le-word s 48)) (parts (page-end codes))
          (heap (+ st (+ (page-end statics) 4096))) (roots (+ heap START-HEAP)) (base (- code 8192)) (entry (+ base 240))
