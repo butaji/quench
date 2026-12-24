@@ -88,7 +88,7 @@
   (let ((ps (cadr (cadr f))) (b (caddr (cadr f))))
     (if (fits? b SHARE-SIZE) (if (%null? (gv-reads st 0 (names-set ps) b (quote ()))) got (names-put got (%car f) (list (quote ()) ps b))) got)))
 (define (gv-opened st tab m kn t)
-  (let ((in (fn (k x) (gv-opened st tab m k x))) (one (fn (b) (let ((u (gv-opened st tab m kn (cadr b)))) (if (%eq? u (cadr b)) b (list (%car b) u))))))
+  (let ((in (fn (k x) (gv-opened st tab m k x))) (one (fn (b) (let ((u (gv-opened st tab m kn (cadr b)))) (if (%eq? u (cadr b)) b (let-bind (%car b) u))))))
     (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
           ((%eq? (%car t) (quote let))
            (let* ((b (one (%car (cadr t)))) (bs (map-same one (%cdr (cadr t)))))
