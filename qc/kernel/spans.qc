@@ -213,7 +213,7 @@
     ((%sub) (sn-both-of fs (fn (a b) (sn-int (%sub (sn-lo a) (sn-hi b)) (%sub (sn-hi a) (sn-lo b))))))
     ((%mul) (sn-both-of fs sn-times)) ((%and) (sn-ints-of fs sn-masked)) ((%or %xor) (sn-both-of fs sn-joined))
     ((%shr) (sn-ints-of fs sn-shifted)) ((%rem) (sn-ints-of fs sn-left))
-    ((%len) (sn-words fs)) ((%peek8) (sn-int 0 255))
+    ((%len) (sn-words fs)) ((%peek8) (sn-int 0 255)) ((%fetch) (sn-int 0 0))
     ((%poke %poke8) (if (pair? fs) (if (pair? (%cdr fs)) (%car (%cdr fs)) SN-ANY) SN-ANY))
     ((%cons) SN-A-LIST) ((%kind) (sn-span (%add SN-SYM SN-NIL) 0 0)) ((%alloc) (if (pair? fs) (if (sn-closed? (%car fs)) (sn-room (max-int 0 (sn-lo (%car fs)))) (sn-room 0)) (sn-room 0)))
     ((%load) (if (pair? fs) (if (if (%eq (%car (%car fs)) SN-BLOCK) (%lt 0 (sn-hi (%car fs))) #f) (sn-int 0 (sn-hi (%car fs))) SN-ANY) SN-ANY))

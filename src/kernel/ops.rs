@@ -47,10 +47,8 @@ pub const OPS: &[(&str, OpFn)] = &[
     }),
     ("%copy", |m, a| {
         let k = if m.is(a[0], K_STR) { K_STR } else { mem::kind_of(block(m, a[0])?) };
-        let n = mem::size_of(a[0]);
-        let b = m.alloc(k, n)?;
-        for i in 1..=n { mem::set(b, i, mem::get(a[0], i)) }
-        Ok(b)
+        let n = mem::size_of(a[0]); let b = m.alloc(k, n)?;
+        for i in 1..=n { mem::set(b, i, mem::get(a[0], i)) } Ok(b)
     }),
     ("%load", |m, a| Ok(mem::get(a[0], cell(m, a[0], a[1])?))),
     ("%store", |m, a| { m.put(a[0], cell(m, a[0], a[1])?, a[2]); Ok(a[2]) }),
@@ -70,7 +68,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%symbytes", |m, a| m.alloc_text(bytes_text(m, a[0])?)),
     ("%symbyte", |m, a| { let i = usize::try_from(int(m, a[1])?).unwrap_or(usize::MAX); Ok(W::small(sym(m, a[0])?.get(i).map_or(-1, |&b| i64::from(b))).unwrap_or(W::ZERO)) }),
     ("%find", |m, a| { let (s, n) = (sym(m, a[0])?, sym(m, a[1])?); let from = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len());
-        Ok(W::small(s[from..].windows(n.len().max(1)).position(|w| w.first() == n.first() && w == n).map_or(-1, |i| (i + from) as i64)).unwrap_or(W::ZERO)) }),
+        Ok(W::small(text_at(&s[from..], n).map_or(-1, |at| (from + at) as i64)).unwrap_or(W::ZERO)) }),
     ("%slice", |m, a| { let s = sym(m, a[0])?; let j = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len()); let i = usize::try_from(int(m, a[1])?).unwrap_or(0).min(j);
         m.alloc_str(&s[i..j]).map(|w| ascii_if(w, ascii(m, a[0]))) }),
     ("%byte-len", |m, a| Ok(W::uint(sym(m, a[0])?.len() as u64))),
@@ -78,8 +76,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%byte-set", |m, a| {
         let i = usize::try_from(int(m, a[1])?).ok().filter(|&i| i < sym(m, a[0]).map_or(0, <[u8]>::len)).ok_or("string index out of range")?;
         unsafe { *mem::slot_ptr(a[0], mem::STR_BYTES).cast::<u8>().add(i) = int(m, a[2])? as u8 }
-        mem::set(a[0], STR_HASH, W::ZERO);
-        Ok(a[2])
+        mem::set(a[0], STR_HASH, W::ZERO); Ok(a[2])
     }),
     ("%get32", |m, a| { let v = wide(m, a)?; m.mk_int(i64::from(u32::from_le_bytes(v))) }),
     ("%get64", |m, a| { let v = wide(m, a)?; m.mk_int(i64::from_le_bytes(v)) }),
@@ -137,6 +134,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%poke", |m, a| { unsafe { *(addr(m, a[0])? as *mut u64) = a[1].0 } Ok(a[1]) }),
     ("%peek8", |m, a| Ok(W::uint(u64::from(unsafe { *(addr(m, a[0])? as *const u8) })))),
     ("%poke8", |m, a| { unsafe { *(addr(m, a[0])? as *mut u8) = int(m, a[1])? as u8 } Ok(a[1]) }),
+    ("%fetch", |_, _| Ok(W::ZERO)),
     ("%ptr?", |_, a| Ok(W::bool(a[0].is_ptr()))),
     ("%addr", |_, a| Ok(W::uint(if a[0].is_ptr() { a[0].payload() } else { 0 }))),
     ("%block-at", |m, a| Ok(W::ptr(addr(m, a[1])? as u64))),
@@ -237,6 +235,13 @@ pub fn hash(m: &Mem, w: W) -> u64 {
 }
 
 fn ascii(m: &Mem, w: W) -> bool { m.is(w, K_STR) && mem::get(w, STR_HASH).0 >> 56 == 1 }
+/// Where `n` starts in `s`: a short text by the machine's search for its rarest byte, a long one by the C library's.
+fn text_at(s: &[u8], n: &[u8]) -> Option<usize> {
+    let rare = n.iter().position(|b| !b" etaoinsrlduc".contains(b)).unwrap_or(0); let at = |p: *mut libc::c_void| (!p.is_null()).then(|| p as usize - s.as_ptr() as usize);
+    if n.is_empty() || n.len() > 16 { return if n.is_empty() { None } else { at(unsafe { libc::memmem(s.as_ptr().cast(), s.len(), n.as_ptr().cast(), n.len()) }) } }
+    let next = |i: usize| s.get(i..).and_then(|r| at(unsafe { libc::memchr(r.as_ptr().cast(), n[rare].into(), r.len()) }));
+    std::iter::successors(next(rare), |&i| next(i + 1)).map(|i| i - rare).find(|&i| s[i..].starts_with(n))
+}
 fn ascii_if(w: W, yes: bool) -> W { if yes { mem::set(w, STR_HASH, W(1 << 56)) } w }
 const HASH_SEED: u64 = mem::layout("HASH-SEED");
 const HASH_STEP: u64 = mem::layout("HASH-STEP");
