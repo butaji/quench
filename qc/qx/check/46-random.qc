@@ -64,7 +64,7 @@
   (if (%null? ks) (quote ())
       (app (map (fn (b) (app (rev before) (app (syn-kids b) (%cdr ks)))) (keep (fn (b) (%eq? (syn-sort b) (quote block))) (syn-kids (%car ks))))
            (opened (%cons (%car ks) before) (%cdr ks)))))
-(define (random-file lang i) (cat (list "/tmp/qx-check-random-" i "." lang)))
+(define (random-file lang i) (tree-tmp (cat (list "random-" i "." lang))))
 (define (finished ps) (-> ((seq (pair (pair sym Syn) Ran))) (seq (pair (pair sym Syn) Ran))) (keep (fn (p) (not (= (status-of (%cdr p)) -1))) ps))
 (define (judged lang ts) (-> (sym (seq Syn)) (seq Bad))
   (let* ((fs (map (fn (i) (random-file lang i)) (range 0 (len ts)))) (cs (zip fs ts))

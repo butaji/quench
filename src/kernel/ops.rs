@@ -96,8 +96,10 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%cons", |m, a| { let p = m.alloc(K_PAIR, 2)?; mem::set(p, mem::PAIR_CAR, a[0]); mem::set(p, mem::PAIR_CDR, a[1]); Ok(p) }),
     ("%null?", |_, a| Ok(W::bool(a[0] == W::NIL))),
     ("%exit", |m, a| { let _ = std::io::stdout().flush(); std::process::exit(int(m, a[0])? as i32) }),
-    ("%sys-own", |m, a| { use super::image::{Span, entry}; let Some((d, _)) = entry(Span::whole("/proc/self/exe")?, |w| w == b"data")? else { return Ok(W::NIL) };
-        let name = super::sys::arg(a, 0); entry(d, |w| w == name.as_bytes())?.map_or(Ok(W::NIL), |(f, _)| m.alloc_text(f.read(0, f.len as usize).map_err(|e| e.to_string())?)) }),
+    ("%sys-own", |m, a| { use super::image::{Span, entry}; let name = super::sys::arg(a, 0); let named = |of| entry(of, |w| w == name.as_bytes()); let whole = || Span::whole("/proc/self/exe");
+        let mut own = named(whole()?)?;
+        for part in [&b"data"[..], b"lib"] { if own.is_none() { own = entry(whole()?, |w| w == part)?.map_or(Ok(None), |(d, _)| named(d))? } }
+        own.map_or(Ok(W::NIL), |(f, _)| m.alloc_text(f.read(0, f.len as usize).map_err(|e| e.to_string())?)) }),
     ("%sys-read", |m, a| std::fs::read(super::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_text(b))),
     ("%sys-write", |m, a| std::fs::write(super::sys::arg(a, 0), super::sys::bytes(m, a[1])).map_or_else(|e| m.alloc_text(e.to_string().into_bytes()), |()| Ok(W::ZERO))),
     ("%sys-list", super::sys::list_dir),
@@ -128,7 +130,11 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-keep", |m, a| { m.keep_str(mem::str_bytes(a[0]), a[0]); Ok(a[0]) }),
     ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
     ("%sys-call", |m, a| super::sys::call(m, a)),
-    ("%clock", |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
+    ("%clock", |_, _| {
+        let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
+        Ok(W::float(t.tv_sec as f64 + t.tv_nsec as f64 * 1e-9))
+    }),
     ("%peek", |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
     ("%word", |m, a| Ok(W::uint(unsafe { *(addr(m, a[0])? as *const W) }.payload()))),
     ("%poke", |m, a| { unsafe { *(addr(m, a[0])? as *mut u64) = a[1].0 } Ok(a[1]) }),
@@ -156,11 +162,6 @@ pub const OPS: &[(&str, OpFn)] = &[
 ];
 /// Each op's arity, as qc/kernel/ops.qc states it.
 pub const ARITY: [usize; OPS.len()] = { let (mut a, mut i) = ([0; OPS.len()], 0); while i < OPS.len() { a[i] = mem::word_of(include_str!("../../qc/kernel/ops.qc"), OPS[i].0) as usize; i += 1 } a };
-
-fn clock_start() -> &'static std::time::Instant {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now)
-}
 
 pub fn find(name: &str) -> Option<usize> {
     OPS.iter().position(|(n, _)| *n == match name { "%slot" => "%load", "%slot!" => "%store", _ => name })

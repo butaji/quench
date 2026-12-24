@@ -148,7 +148,6 @@
     ((SiteFact _ _ shape slot steps _ kind)
      (if (if (%eq? kind (quote kept)) #f (if (has-shape? t shape) (if (%null? (shaped-slot t slot)) (takes-new? steps (%as-block t)) #t) #f))
          (slot-put (%load (%as-block t) T-SLOTS) slot v) (field-to-rest c t k v d)))))
-(define (has-shape? t shape) (-> (Value Held) truth) (if (%ptr? t) (at? (%addr (%head t)) shape) #f))
 (define (shaped-slot t slot) (-> (Value int) Value) (%load (%load (%as-block t) T-SLOTS) slot))
 (define (takes-new? steps t) (-> ((seq Hop) LuaTable) truth)
   (let ((mt (%load t T-META)))
