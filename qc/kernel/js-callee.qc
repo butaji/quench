@@ -89,7 +89,7 @@
           ((Written text kind home name sc _ met)
            (match st
              ((Learnt ns left found)
-              (let ((in (node-met (Look heat sc env (%cons text path)) t (Learnt met (less-nodes t left) (quote ())))) (who (block-at-held heat f)))
+              (let ((in (node-met (Look heat sc env (%cons text path)) t (Learnt met (less-nodes t left) (quote ())))) (who (begin (opened-too heat (%byte-len text)) (block-at-held heat f))))
                 (match (%cdr in)
                   ((Learnt _ more inner)
                    (%cons (callee-node (list (quote str) who (block-at-held heat env) (block-at-held heat self)) (fn-parts (%car in) kind home name sc))

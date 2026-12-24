@@ -42,6 +42,7 @@
 (define (paid heat size start) (-> (Heat int float) int) (changes heat)
   (let ((now (%clock)))
     (begin (%store heat 5 now) (%store heat 6 (%fadd (%load heat 6) (%fsub now start))) (%store heat 7 (%add (%load heat 7) (%add UNIT-FLOOR size))) 0)))
+(define (opened-too heat size) (-> (Heat int) int) (changes heat) (begin (%store heat 7 (%add (%load heat 7) size)) 0))
 (define (fn-due? heat w) (-> (Heat Warm) truth) (changes heat) (fills w)
   (let ((spent (%fadd (%load w 1) (elapsed heat)))) (begin (%store w 1 spent) (not (%flt spent (expected heat (%load w 7)))))))
 (define (made-of compile u) (if (%null? u) u (compile u)))
