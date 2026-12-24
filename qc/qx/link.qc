@@ -169,7 +169,7 @@
         (list (quote let) (quote ((at (fn (i) (%add (%state) (%shl i 3)))) (st (fn (i) (%word (at i))))
                                   (seen (fn (w new) (if (if (%ptr? w) (if (%eq (%addr w) new) #f #t) #f) (if (%lt (%addr w) (st (S-HEAP-LO))) #t (if (%lt (%addr w) (st (S-FRONTIER))) (%eq (%shr (%word (%addr w)) (HDR-MARK-SHIFT)) (st (S-EPOCH))) #t)) #t)))
                                   (unseen (fn (i said room) (if (%eq i (STATE-WORDS)) (quote ()) (if (seen (%peek (at i)) (%addr room)) (unseen (%add i 1) (%cdr said) room) (%car said)))))))
-              (list (quote let) (quote ((floor (%poke (at (S-FLOOR)) (%mul 4 (BLOCK-BYTES)))) (first (%poke (at (S-LOOK)) 0)) (refill (%peek (at (S-REFILL)))) (often (%poke (at (S-REFILL)) (fn (n) (let ((alone (%poke (at (S-ALONE)) 0)) (most (if (%lt (SMALL-ROOM) (st (S-BUDGET))) (%poke (at (S-BUDGET)) (SMALL-ROOM)) 0)) (look (if (%lt (st (S-BUDGET)) (st (S-LOOK))) (%poke (at (S-LOOK)) (%peek (at (S-BUDGET)))) 0))) (refill n)))))))
+              (list (quote let) (quote ((floor (%poke (at (S-FLOOR)) (%mul 4 (BLOCK-BYTES)))) (first (%poke (at (S-LOOK)) 0)) (pace (%poke (at (S-PACE)) 1))))
                     (list (quote let) (list (list (quote r) (list run)))
                           (list (quote let) (quote ((due (%poke (at (S-BUDGET)) 0)) (look (%poke (at (S-LOOK)) 0)) (hook (%poke (at (S-HOOK)) 0)) (full (let ((end (%poke (at (S-CURSOR)) (%peek (at (S-LIMIT)))))) 0))))
                                 (list (quote let) (quote ((room (%alloc 1))))
