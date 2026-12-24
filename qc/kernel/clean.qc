@@ -212,7 +212,7 @@
   (let ((e (if (sym? x) (names-get m x) 0)))
     (if (pair? e) (if (%lt (caddr e) 2) (cadr e) x) x)))
 (define (results st ds main)
-  (begin (ask! st (list (quote shapes) ds main (table-room (%cons ds main)))) (new-kin st)
+  (begin (ask! st (list (quote shapes) ds main (table-room (%cons ds main)))) (each (fn (d) (tally! st (caddr d) 1)) ds) (tally! st main 1) (new-kin st)
          (each (fn (d) (escapes st (caddr d))) ds) (escapes st main) (kin-all st ds main)
          (settle st (%cons (list 0 (quote ()) main) ds)) (each (fn (d) (shape-of st (caddr d))) ds) (shape-of st main)
          (let* ((to (leaf st (if (%null? ds) (known-called st main) main) (quote none)))
@@ -488,7 +488,7 @@
           (let ((l (leaf st e es)))
             (cond
                 ((atom? l) (opened-let st (opened-shape st x es l) x e b s))
-                ((not (says-name? x b)) (let-past st x l (leaf st b s)))
+                 ((unsaid? st x b) (let-past st x l (leaf st b s)))
                 (else
                 (let* ((r (fresh st (quote r))) (bs (opened-shape st x es r))) (let-past st r l (nest-lets bs (leaf st b s)))))))
           (begin (note-pair! st x e)
@@ -500,6 +500,7 @@
 (define (no-way-back? st t)
   (cond ((not (pair? t)) #f) ((%eq? (%car t) (quote let)) (no-way-back? st (caddr t)))
         (else (%eq? (if (sym? (%car t)) (let ((told (hm-get (%load st R-CALL-KINDS) (%car t)))) (if (pair? told) (%cdr told) (quote none))) (quote none)) (quote never)))))
+(define (unsaid? st x b) (let ((n (uses st x))) (if (%lt n 1) (not (says-name? x b)) (%eq n 1))))
 (define (opened-let st bs x e b s) (if (if (single? bs) (equal? (cadr (%car bs)) e) #f) (list (quote let) (list (list x e)) (leaf st b s)) (nest-lets bs (leaf st b s))))
 (define (note-pair! st x e)
   (if (if (pair? e) (%eq? (%car e) (quote %cons)) #f) (if (if (atom? (cadr e)) (atom? (caddr e)) #f) (ask! st (list (quote field) x (%cons (cadr e) (caddr e)))) 0) 0))

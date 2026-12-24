@@ -666,7 +666,7 @@
   (begin (%store st R-NCTR 0) (%store st R-BUF (quote ())) (%store st R-UNIT u) (line-new st line) (%store st R-CAPTURES frames) (%store st R-MADE (hm-new KEY-SLOTS)) (%store st R-NMADE 0) (%store st R-PAIRS (quote ()))))
 (define (shapes-new st ds main room) (fills st)
   (begin (%store st R-SHAPES (hm-of (concat-map (fn (d) (map (fn (p) (%cons p (quote never))) (cadr d))) ds) room)) (%store st R-RESULTS (hm-of (map (fn (d) (%cons (%car d) (quote never))) ds) room))
-         (%store st R-FIELDS (hm-new room)) (%store st R-READERS (hm-new room)) (%store st R-UNITS (hm-of ds room)) (%store st R-WAITING (hm-new room)) (%store st R-AGAIN (quote ())) (%store st R-READER (list 0 (quote ()) main))
+         (%store st R-CENSUS (hm-new room)) (%store st R-FIELDS (hm-new room)) (%store st R-READERS (hm-new room)) (%store st R-UNITS (hm-of ds room)) (%store st R-WAITING (hm-new room)) (%store st R-AGAIN (quote ())) (%store st R-READER (list 0 (quote ()) main))
          (%store st R-VARKIN (hm-new room)) (%store st R-LAMKIN (hm-new room)) (%store st R-RESKIN (hm-new room)) (%store st R-NKINS 0) (%store st R-KINS (hm-new room))))
 (define (simp-new st room) (fills st) (begin (%store st R-CENSUS (hm-new room)) (%store st R-SUBS (hm-new room)) (%store st R-INLINES (hm-new room))))
 (define (obey st e) (fills st)
