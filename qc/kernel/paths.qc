@@ -93,7 +93,7 @@
         (list (quote let) (list (list r e)) (kp-in st w m body)))))
 (define (kp-worth? st m r e v rest)
   (if (kp-asks? st r v)
-      (let ((n (kp-ends e))) (if (%lt 1 n) (if (%lt n 9) (if (%lt (kp-unknown st m e) n) (if (fits? v KP-SIZE) (%eq (occ r rest) 0) #f) #f) #f) #f))
+      (let ((n (kp-ends e))) (if (%lt 1 n) (if (%lt n 9) (if (%lt (kp-unknown st m e) n) (if (fits? v KP-SIZE) (not (says-name? r rest)) #f) #f) #f) #f))
       #f))
 (define KP-SIZE 400)
 (define (kp-split st m r e v)

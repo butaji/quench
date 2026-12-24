@@ -48,7 +48,7 @@
         ((Later mk _)
          (if (%null? mk)
              (let ((first (FirstRun (quote ()))))
-               (fn (this n a b c more nt) ((first-run first kept l env home cb) this n a b c more nt)))
+               (fn (this n a b c nt) ((first-run first kept l env home cb) this n a b c nt)))
              (mk env home cb)))))))
 (define (first-run first kept l env home cb) (-> (FirstRun Truth Later Env (or JSObject nil) SelfCell) JSFn) (changes first)
   (match first

@@ -74,7 +74,6 @@
 
 (define (need-fn f) (-> (JSValue) JSObject) (if (callable? f) f (throw-type (quote not-callable))))
 (define (need-obj r) (if (obj? r) r (throw-type (quote not-object))))
-(define (sort xs less) (lsort xs less))
 
 (define (obj? v) (-> (JSValue) Truth) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) O-WORDS) #f))
 (define (jsym? v) (if (%eq? (%kind v) (quote list)) (if (%eq? (%car v) (quote symbol)) #t (%eq? (%car v) (quote shared))) #f))
@@ -358,8 +357,8 @@
 (define (shape-get o i k recv) (-> (JSObject int JSKey JSValue) JSValue)
   (if (%lt i 0) (proto-get o k recv)
       (let ((x (%load (%load o T-SLOTS) i))) (if (pair? x) (if (%eq? (%car x) (quote accessor)) (call-getter (%cdr x) recv) (slot-value o x)) x))))
-(define (call-getter p recv) (-> (Getset JSValue) JSValue) (let ((g (%load p 0))) (if (%null? g) (quote ()) (call-object g recv 0 (quote ()) (quote ()) (quote ()) (quote ())))))
-(define (call-setter p x recv) (-> (Getset JSValue JSValue) bool) (let ((s (%load p 1))) (if (%null? s) #f (begin (call-object s recv 1 x (quote ()) (quote ()) (quote ())) #t))))
+(define (call-getter p recv) (-> (Getset JSValue) JSValue) (let ((g (%load p 0))) (if (%null? g) (quote ()) (call-object g recv 0 (quote ()) (quote ()) (quote ())))))
+(define (call-setter p x recv) (-> (Getset JSValue JSValue) bool) (let ((s (%load p 1))) (if (%null? s) #f (begin (call-object s recv 1 x (quote ()) (quote ())) #t))))
 (define (proto-get o k recv) (-> (JSObject JSKey JSValue) JSValue) (let ((p (%load o 1))) (if (block? p) (obj-get p k recv) (quote ()))))
 (define (entry-get e recv) (-> (Entry JSValue) JSValue) (let ((p (%load e 4))) (if (%null? p) (%load e 1) (call-getter p recv))))
 (define (js-put v k x strict) (-> (JSValue JSKey JSValue any) JSValue)
@@ -443,7 +442,7 @@
 (define (shape-keys s kind? acc)
   (if (%lt (%load s 2) 0) acc (shape-keys (%load s 4) kind? (if (kind? (%load s 1)) (%cons (%load s 1) acc) acc))))
 (define (entry-keys es front)
-  (let ((ints (sort (index-keys es) (fn (a b) (%lt a b)))) (named (fn (kind?) (map entry-key (sort (keep (fn (e) (kind? (%load e 0))) es) by-seq)))))
+  (let ((ints (lsort (index-keys es) (fn (a b) (%lt a b)))) (named (fn (kind?) (map entry-key (lsort (keep (fn (e) (kind? (%load e 0))) es) by-seq)))))
     (app ints (app front (app (named str?) (named jsym?))))))
 (define (index-keys es) (if (%null? es) (quote ()) (let ((k (entry-key (%car es)))) (if (int? k) (%cons k (index-keys (%cdr es))) (index-keys (%cdr es))))))
 (define (count-keys i n) (-> (int int) (seq JSKey)) (if (%lt i n) (%cons i (count-keys (%add i 1) n)) (quote ())))
