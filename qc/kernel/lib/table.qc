@@ -9,7 +9,9 @@
 (define (tbl-cap-for n c) (if (%lt (%mul (TBL-LOAD-NUM) c) (%mul (TBL-LOAD-DEN) n)) (tbl-cap-for n (%mul 2 c)) c))
 (define (tbl-capacity n) (tbl-cap-for n 8))
 (define (tbl-new n) (tbl-with-body (tbl-body (tbl-capacity n))))
+(define (tbl-just n) (tbl-with-body (tbl-body (tbl-cap-for n 2))))
 (define (tbl-with-body b) (make-block 0 b))
+
 (define (tbl-probe b k i mask eq hit miss)
   (let ((e (%load b i)))
     (if (%null? e) (miss i) (if (eq (%car e) k) (hit i e) (tbl-probe b k (%and (%add i 1) mask) mask eq hit miss)))))

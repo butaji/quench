@@ -21,7 +21,7 @@
 (define (privs-onto binds had) (-> ((seq Bind) (seq sym)) (seq sym)) (if (%null? binds) had (let ((n (sc-name (%car binds)))) (privs-onto (%cdr binds) (if (priv-name? n) (%cons n had) had)))))
 (define (priv-name? n) (-> (sym) truth) (%eq? (%symbyte n 0) 35))
 
-(define (eval-at goal sc) (-> (Goal Scope) EvalAt) (let ((b (%alloc 2))) (begin (%store b 0 goal) (%store b 1 sc) b)))
+(define (eval-at goal sc) (-> (Goal Scope) EvalAt) (make-block goal sc))
 (define (direct-eval-value v at here) (-> (JSValue EvalAt Env) JSValue)
   (if (str? v) (match at ((EvalAt goal sc) (let ((u (parse-script (sc-realm sc) (flat v) goal))) (eval-script (%car u) (callers-sc (%cdr u) (reheated sc)) here)))) v))
 (define (indirect-eval-value v at) (-> (JSValue EvalAt) JSValue) (direct-eval-value v at EMPTY-ENV))
