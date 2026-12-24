@@ -5,7 +5,7 @@ use cranelift_codegen::Context;
 use cranelift_codegen::RelocTarget;
 use cranelift_codegen::binemit::Reloc;
 use cranelift_codegen::control::ControlPlane;
-use cranelift_codegen::ir::{ExternalName, Function, Signature};
+use cranelift_codegen::ir::{ExternalName, Function};
 use cranelift_codegen::isa::OwnedTargetIsa;
 
 #[cfg(target_os = "macos")]
@@ -95,15 +95,11 @@ impl Arena {
         Ok(Arena { base, cur: base + len, end: base + len })
     }
 
-    pub fn used(&self) -> usize {
-        self.cur - self.base
-    }
+    pub fn used(&self) -> usize { self.cur - self.base }
 
     pub fn alloc(&mut self, size: usize) -> io::Result<usize> {
         let addr = self.cur.next_multiple_of(FUNC_ALIGN);
-        if addr + size > self.end {
-            return Err(io::Error::other("the image region is full"));
-        }
+        if addr + size > self.end { return Err(io::Error::other("the image region is full")) }
         self.cur = addr + size;
         Ok(addr)
     }
@@ -111,18 +107,13 @@ impl Arena {
     pub(super) fn base(&self) -> usize { self.base }
 
     pub(super) fn make_executable(&self) -> io::Result<()> {
-        let len = self.end - self.base;
-        if unsafe { libc::mprotect(self.base as *mut _, len, libc::PROT_READ | libc::PROT_EXEC) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
+        let done = unsafe { libc::mprotect(self.base as *mut _, self.end - self.base, libc::PROT_READ | libc::PROT_EXEC) };
+        if done == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
     }
 }
 
 impl Drop for Arena {
-    fn drop(&mut self) {
-        unsafe { libc::munmap(self.base as *mut _, self.end - self.base) };
-    }
+    fn drop(&mut self) { unsafe { libc::munmap(self.base as *mut _, self.end - self.base) }; }
 }
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -170,22 +161,23 @@ pub fn spread<X: Send, Y: Send>(xs: Vec<X>, grain: usize, size: impl Fn(&X) -> u
 
 const KINDS: [Reloc; 6] = [Reloc::Abs8, Reloc::Abs4, Reloc::X86PCRel4, Reloc::X86CallPCRel4, Reloc::X86CallPLTRel4, Reloc::Arm64Call];
 
-pub struct Built { pub id: FuncId, pub func: Function, file: Option<std::path::PathBuf> }
+/// A function to compile. Its names say what its references and its source locations point at.
+pub struct Built { pub id: FuncId, pub func: Function, pub names: Vec<&'static str>, file: Option<std::path::PathBuf> }
 
 /// FILE is where the body of a function with this text is kept: see `Unit::kept`.
-fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names: &[String], ops: &[String], file: Option<&std::path::Path>) -> Result<Body, String> {
+fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names: &[&str], file: Option<&std::path::Path>) -> Result<Body, String> {
     ctx.compile(isa, &mut ControlPlane::default()).map_err(|e| format!("{}: {:?}", e.func.name, e.inner))?;
     let compiled = ctx.compiled_code().ok_or("a function without compiled code")?;
     let code = compiled.code_buffer().to_vec();
     let runs = compiled.buffer.get_srclocs_sorted().iter().map(|s| (s.start, s.loc.as_abs())).filter(|r| !r.1.is_default()).fold(Vec::<(u32, u32)>::new(), |mut v, (at, op)| { if v.last().is_none_or(|l| l.1 != op.bits()) { v.push((at, op.bits())) } v });
-    let runs = runs.into_iter().map(|(at, k)| (at, ops[(k & 0xffff) as usize].clone() + &if k >> 16 > 0 { format!("#{}", k >> 16) } else { String::new() })).collect();
+    let runs = runs.into_iter().map(|(at, k)| (at, names[(k & 0xffff) as usize].to_string() + &if k >> 16 > 0 { format!("#{}", k >> 16) } else { String::new() })).collect();
     let mut relocs = Vec::new();
     for r in compiled.buffer.relocs() {
         let RelocTarget::ExternalName(ExternalName::User(reff)) = &r.target else {
             return Err(format!("{}: relocation target {:?} is not a unit function", ctx.func.name, r.target));
         };
         let n = ctx.func.params.user_named_funcs().get(*reff).ok_or_else(|| format!("{}: a reference to an unknown function or symbol", ctx.func.name))?;
-        relocs.push((r.offset, r.kind, if n.namespace == 1 { &ops[n.index as usize] } else { &names[n.index as usize] }.clone(), r.addend));
+        relocs.push((r.offset, r.kind, names[n.index as usize].to_string(), r.addend));
     }
     let body = Body { code, relocs, runs };
     if let Some(file) = file {
@@ -226,7 +218,6 @@ pub struct Unit {
     names: HashMap<String, FuncId>,
     shims: Vec<(&'static str, usize)>,
     bodies: Vec<Option<Body>>,
-    ops: Vec<String>,
     keep: Option<std::path::PathBuf>,
     /// Whether the map of what each run of code does is wanted.
     pub mapped: bool,
@@ -238,14 +229,12 @@ pub struct Linked {
 }
 
 impl Linked {
-    pub fn addr(&self, id: FuncId) -> usize {
-        self.addrs[id as usize]
-    }
+    pub fn addr(&self, id: FuncId) -> usize { self.addrs[id as usize] }
 }
 
 impl Unit {
     pub fn new(isa: [OwnedTargetIsa; 2], shims: impl IntoIterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>, mapped: bool) -> Unit {
-        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), ops: Vec::new(), keep, mapped }
+        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), keep, mapped }
     }
     /// The file that keeps the body of a function with this text, if this unit keeps bodies.
     fn file(&self, text: &str) -> Option<std::path::PathBuf> {
@@ -257,18 +246,13 @@ impl Unit {
     pub fn kept(&mut self, id: FuncId, text: &str) -> Option<Built> {
         let file = self.file(text);
         self.bodies[id as usize] = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| Body::read(&b));
-        self.bodies[id as usize].is_none().then_some(Built { id, func: Function::new(), file })
+        self.bodies[id as usize].is_none().then_some(Built { id, func: Function::new(), names: Vec::new(), file })
     }
-    pub fn op_id(&mut self, name: &str) -> u32 { self.ops.iter().position(|n| n == name).unwrap_or_else(|| { self.ops.push(name.to_string()); self.ops.len() - 1 }) as u32 }
-
-    pub fn make_signature(&self) -> Signature {
-        Signature::new(self.isa[0].default_call_conv())
-    }
+    pub fn call_conv(&self) -> cranelift_codegen::isa::CallConv { self.isa[0].default_call_conv() }
+    pub fn keeps(&self) -> bool { self.keep.is_some() }
 
     pub fn declare(&mut self, name: &str) -> FuncId {
-        if let Some(&id) = self.names.get(name) {
-            return id;
-        }
+        if let Some(&id) = self.names.get(name) { return id }
         let id = self.decls.len() as FuncId;
         self.decls.push(name.to_string());
         self.bodies.push(None);
@@ -279,8 +263,7 @@ impl Unit {
     pub fn define_all(&mut self, funcs: Vec<Built>) -> Result<(), String> {
         // LICM moves every static address out of its loop, where it is spilled, so only a function with few is compiled with it.
         let isa = |f: &Function| &*self.isa[usize::from(f.global_values.len() <= 4)];
-        let (names, ops) = (&self.decls, &self.ops);
-        let compile = |Built { id, func, file }: Built| Ok((id, stored(isa(&func), &mut Context::for_function(func), names, ops, file.as_deref())?));
+        let compile = |Built { id, func, names, file }: Built| Ok((id, stored(isa(&func), &mut Context::for_function(func), &names, file.as_deref())?));
         for (id, body) in spread(funcs, 200, |f| f.func.dfg.num_insts(), compile)? {
             self.bodies[id as usize] = Some(body);
         }
@@ -324,9 +307,7 @@ fn apply(kind: Reloc, site: usize, what: isize) -> Result<(), String> {
     let bytes: Vec<u8> = match kind {
         Reloc::Abs8 => (what as u64).to_le_bytes().to_vec(),
         Reloc::Abs4 => u32::try_from(what).map_err(|e| e.to_string())?.to_le_bytes().to_vec(),
-        Reloc::X86PCRel4 | Reloc::X86CallPCRel4 | Reloc::X86CallPLTRel4 => {
-            i32::try_from(what - site as isize).map_err(|e| e.to_string())?.to_le_bytes().to_vec()
-        }
+        Reloc::X86PCRel4 | Reloc::X86CallPCRel4 | Reloc::X86CallPLTRel4 => i32::try_from(what - site as isize).map_err(|e| e.to_string())?.to_le_bytes().to_vec(),
         Reloc::Arm64Call => {
             let diff = (what - site as isize) >> 2;
             if diff >> 25 != -1 && diff >> 25 != 0 {

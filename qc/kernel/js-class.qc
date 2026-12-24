@@ -101,7 +101,7 @@
          (names (pats-names params)) (pnames (uniq names)) (derived (%eq? home (quote %home-dctor))) (simple (simple-params? params))
          (taken (nm-fill (nm-set-of pnames) own))
          (locals (uniq (keep (fn (d) (not (nm-has? taken (sc-name d)))) (app (var-names body) (lexical-decls body)))))
-         (written (all-written sc params body)) (scf (%cons (Written written) (fn-mark (quote normal) home sc))) (rm (sc-realm sc))
+         (written (all-written sc params body)) (scf (%cons (OwnNames (quote written) written) (fn-mark (quote normal) home sc))) (rm (sc-realm sc))
          (enter (cfn-enter rm own #t simple args? (arg-slots names (len own))))
          (fin (fn (sc2) (ctor-fin derived (value-stmts (hoist-first body) sc2) sc2)))
          (extra (blocks-most body 0)) (same (fn (s) s)))

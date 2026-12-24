@@ -22,7 +22,7 @@
     ((Level names binds) (Level (nm-only names wanted? (quote ())) (keep (fn (b) (wanted? (sc-name b))) binds)))
     ((TopLevel names fixed) (TopLevel (nm-only names wanted? (quote ())) (nm-only fixed wanted? (quote ()))))
     ((Live names) (Live (nm-only names wanted? (quote ()))))
-    ((InnerNames names) (InnerNames (nm-only names wanted? (quote ()))))
+    ((OwnNames which names) (OwnNames which (nm-only names wanted? (quote ()))))
     (else x)))
 (define (ctor-home? home) (case home ((%home-ctor %home-dctor) #t) (else #f)))
 (define (fn-shell kind home params body expr? name sc) (-> (sym sym (seq Tree) Tree Truth (or sym nil) Scope) Shell)
