@@ -5,7 +5,7 @@
       (let ((tree (js-parse-whole src file (quote script)))) (match tree ((Failed _) (if (ts-file? file) (reset (joined read file src)) tree)) (else tree)))))
 (define (joined read file src) (-> ((-> (sym) (or nil sym)) sym sym) Script)
   (let* ((parts (rev (join-file read (path-plain file) src (quote ()) (quote ())))) (body (%cons (ExprStmt (Str (Word "use strict") 0) 0) (map (fn (p) (part-stmt parts p)) parts))))
-    (script-made body (if (any? (fn (p) (match p ((JoinPart path _ _ _) (ts-file? path)))) parts) (types-in body) (NoTypes)) (fold part-callers 0 parts) #t)))
+    (script-made body (if (any? (fn (p) (match p ((JoinPart path _ _ _) (ts-file? path)))) parts) (types-in body) (NoTypes)) #t (fold part-callers 0 parts) #t)))
 (define (part-callers p had) (-> (JoinPart int) int) (match p ((JoinPart _ _ _ callers) (%or had callers))))
 (define (refused path why) (-> (sym (seq sym)) never) (fail (cat (%cons path (%cons ": " why)))))
 (data (BodyRead list) ((BodyFailed = error) (rest message sym)) ((BodyRead = body) (stmts (seq Stmt))))
