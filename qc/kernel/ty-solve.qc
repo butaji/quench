@@ -14,7 +14,15 @@
 (define (told-size? fs n) (-> ((seq Fault) sym) truth)
   (if (pair? fs) (match (%car fs) ((Fault p _ _) (match p ((Place f op _ _) (if (%eq? op (quote needs-type)) (%eq? f n) #f))))) #f))
 (define (step! st l u more) (-> (State Type Type Pairs) Pairs)
-  (cond ((%eq (id-of l) (id-of u)) more) ((if (share-up? u) (idle? st l u) #f) more) ((top? u) more) ((bottom? l) more) ((if (plain-low? l) (plain-up? u (open-low? l)) #f) (met-one! st l u more)) ((settled? st l u) more) ((linked l u) more) (else (met! st l u more))))
+  (cond ((%eq (id-of l) (id-of u)) more) ((if (share-up? u) (idle? st l u) #f) more) ((top? u) more) ((bottom? l) more) ((literal-fits? st l u) more) ((if (plain-low? l) (plain-up? u (open-low? l)) #f) (met-one! st l u more)) ((settled? st l u) more) ((linked l u) more) (else (met! st l u more))))
+(define (literal-fits? st l u) (-> (State Type Type) truth)
+  (match l ((Cell i _ _) (if (pair? (tab-get (types-in st LITERALS) i)) (data-fits? st l u) #f)) (else #f)))
+(define (data-fits? st l u) (-> (State Type Type) truth)
+  (if (top? u) #t
+      (match u
+        ((Union _ _ ps) (any? (fn (p) (data-fits? st l p)) (flat (all-of ps))))
+        ((Cell _ a b) (match l ((Cell _ x y) (if (code? st u) #f (if (data-fits? st x a) (data-fits? st y b) #f))) (else #f)))
+        (else (match l ((Const _ v) (takes-lit? u v)) ((Below _ _ _) (fits-below? l u)) ((Kinds _ m) (within-mask? m (open-mask u))) (else #f))))))
 (define (plain-low? l) (-> (Type) truth) (match l ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Below _ _ _) #t) ((Open _ _) #t) (else #f)))
 (define (open-low? l) (-> (Type) truth) (match l ((Open _ _) #t) (else #f)))
 (define (plain-up? u open) (-> (Type truth) truth)
