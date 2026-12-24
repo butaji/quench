@@ -122,7 +122,7 @@
           ((%eq? (%car t) (quote fn)) (if (%eq (occ f (caddr t)) 0) t (list (quote fn) (cadr t) (in (vr-params s (cadr t) (kn-aged env)) (caddr t)))))
           ((%eq? (%car t) (quote if)) (vr-if known s f at env (kn-after env (cadr t)) t))
           ((%eq? (%car t) (quote let))
-           (let ((env2 (fold (fn (b m3) (if (fn-term? (cadr b)) m3 (sn-bound m3 (%car b) (cadr b) (%car (sn-walk known s m3 (cadr b)))))) env (cadr t))) (one (fn (b) (list (%car b) (in env (cadr b))))))
+           (let ((env2 (fold (fn (b m3) (if (fn-term? (cadr b)) m3 (sn-next known s m3 (%car b) (cadr b) (%car (sn-walk known s m3 (cadr b)))))) env (cadr t))) (one (fn (b) (list (%car b) (in env (cadr b))))))
              (list (quote let) (%cons (one (%car (cadr t))) (map one (%cdr (cadr t)))) (in env2 (caddr t)))))
           ((%eq? (%car t) f) (at env (%cdr t) (map (fn (x) (in env x)) (%cdr t))))
           (else (let ((k (kn-of env t))) (if (if (pair? k) (sym? (sn-from k t)) #f) (sn-from k t) (let ((after (kn-after env t))) (map-term (fn (x) x) (fn (x) (in after x)) t))))))))
