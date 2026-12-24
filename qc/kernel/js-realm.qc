@@ -30,7 +30,7 @@
 (define (realm-hasinst! r v) (-> (Realm JSObject) int) (changes r) (begin (%store r (R-HASINST) v) 0))
 (define (realm-agent! r v) (-> (Realm Cell) int) (changes r) (begin (%store r (R-AGENT) v) 0))
 (define (realm-array-values! r vals) (-> (Realm JSObject) int) (changes r) (begin (%store r (R-ARRVALS) vals) 0))
-(define (object-from proto) (-> ((or JSObject Sentinel nil)) (new JSObject)) (mkobj proto (quote object) (quote ())))
+(define (object-from proto) (-> ((or JSObject Sentinel nil)) (new (class object))) (mkobj proto (quote object) (quote ())))
 (define (object-proto) (-> () JSObject) (let ((o (object-from NULL))) (begin (%store o 6 9) o)))
 (define (array-proto o) (-> (JSObject) JSObject) (mkobj o (quote array) (fill-with (%alloc 4) 0 HOLE)))
 (define (result-object o) (-> (JSObject) JSObject)

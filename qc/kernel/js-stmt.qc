@@ -174,7 +174,7 @@
 (define (for-in-fresh? o k w) (fills w)
   (cond ((jsym? k) #f) ((cls? o (quote proxy)) (if (seen? w k) #f (enumerable-own? o k))) ((enumerable-own? o k) (not (seen? w k))) (else #f)))
 (define (for-in-loop o seen bind b env room labels) (-> ((or JSObject Sentinel nil) Seen (-> (Env JSValue) any) (-> (Env) Completion) Env Room (seq sym)) Completion) (fills seen)
-  (if (proto-object? o)
+  (if (block? o)
       (let* ((ks (own-keys o)) (s (for-in-keys o ks seen bind b env room labels)))
         (if (%eq? s GO)
             (begin (match seen ((Seen past _) (%store seen 0 (%cons ks past)))) (for-in-loop (get-proto o) seen bind b env room labels))
