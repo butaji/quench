@@ -48,6 +48,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%eq?", |m, a| Ok(W::bool(same(m, a[0], a[1])))),
     ("%seg-run", |_, a| Ok(super::native::seg_run(a[0]))),
     ("%seg-bind", |_, a| Ok(super::native::seg_bind(a[0], a[1]))),
+    ("%pause", |_, _| Ok(W::ZERO)),
     ("%seg-ask", |_, _| Ok(super::native::seg_ask())),
     ("%seg-exit", |_, a| super::native::seg_exit(a[0])),
     ("%seg-suspend", |m, a| super::native::seg_suspend(m, a[0])),
