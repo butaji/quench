@@ -233,7 +233,7 @@
 
 (define RNG-FILL-WORD 255) (define RNG-DISCARDS 16)
 (define FLOAT-UNIT 1.1102230246251565e-16)
-(define (rng-new n m) (let ((b (%alloc 4))) (begin (%store b 0 n) (%store b 1 RNG-FILL-WORD) (%store b 2 m) (%store b 3 0) b)))
+(define (rng-new n m) (make-block n RNG-FILL-WORD m 0))
 (define (rotl x n) (%or (%shl x n) (ushr x (%sub 64 n))))
 (define (rng-next) (changes prog)
   (let* ((rng (%load (prog) S-RNG)) (s0 (%load rng 0)) (s1 (%load rng 1)) (s2 (%xor (%load rng 2) s0)) (s3 (%xor (%load rng 3) s1))
