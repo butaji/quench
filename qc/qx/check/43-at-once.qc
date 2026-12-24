@@ -14,7 +14,7 @@
 (define (start-of f) (-> (sym) sym) (text-nth (STARTS) (%rem (%byte-len f) 3)))
 (define (STARTS) (-> () (seq sym)) (list "" "starts-three-words-later" "starts-at-the-next-line-of-the-heap-and-three-words-later-than-that"))
 (define (lua-suite) (-> () (seq sym))
-  (let ((fs (keep (fn (f) (if (ends? (quote .lua) f) (not (%eq? f (quote all.lua))) #f)) (%sys-list "tests/lua54/testes/")))) (if (%null? fs) (die "tests/lua54 has no files: is the submodule checked out?") fs)))
+  (let ((fs (keep (fn (f) (if (ends? (quote .lua) f) (not (%eq? f (quote all.lua))) #f)) (folder-names "tests/lua54/testes/")))) (if (%null? fs) (die "tests/lua54 has no files: is the submodule checked out?") fs)))
 (define (AT-ONCE-MS) (-> () sym) (%symcat (dir-of (qx)) (quote qx-at-once.ms)))
 (define (longest-first fs path) (-> ((seq sym) sym) (seq sym))
   (let ((was (map (fn (r) (%cons (text-or-empty (kid r 0)) (int-in (kid r 1)))) (one-in (text-or-empty (%sys-read path))))))
