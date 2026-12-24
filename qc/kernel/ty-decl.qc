@@ -44,6 +44,7 @@
     ((after) (keep-type! st k (union! st (quote part) (concat-map (fn (p) (match p ((Cell _ a b) (if (admits? a (kid t 1)) (list1 b) (quote ()))) (else (quote ())))) (flat (list1 (type-of-term! st (kid t 2))))))))
     ((inside) (keep-type! st k (union! st (quote part) (concat-map (fn (p) (match p ((Record _ _ _ fs more) (word-of-block fs more (int-or-0 (kid t 2)))) (else (quote ())))) (flat (list1 (type-of-term! st (kid t 1))))))))
     ((pairs) (keep-type! st k (union! st (quote part) (keep cell? (flat (list1 (type-of-term! st (kid t 1))))))))
+    ((long) (keep-type! st k (union! st (quote part) (map (fn (p) (sized-record! st p (int-or-0 (kid t 1)))) (flat (list1 (type-of-term! st (kid t 2))))))))
     ((ahead) (keep-type! st k (union! st (quote part) (concat-map (fn (p) (match p ((Cell _ a _) (list1 a)) (else (quote ())))) (flat (list1 (type-of-term! st (kid t 1))))))))
     ((class) (let ((c (class-at st (kid t 1)))) (if (pair? c) (%car c) (unknown-type! st k))))
     (else (if (%eq? (%car t) (quote quote)) (kinds! st 64) (unknown-type! st k)))))
