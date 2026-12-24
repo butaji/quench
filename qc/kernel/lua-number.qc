@@ -105,8 +105,8 @@
 (define (lua-test e vs vw) (-> (Expr LuaVars LuaView) (or NumTest nil))
   (match e
     ((Paren x) (lua-test x vs vw))
-    ((Const k) (case k ((true) ALWAYS) ((false ()) NEVER) (else (quote ()))))
-    ((Un op x _) (if (%eq? op (quote not)) (let ((t (lua-test x vs vw))) (if (%null? t) t (num-not t))) (quote ())))
+    ((Const k) (case k ((true) ALWAYS-TRUE) ((false ()) NEVER-TRUE) (else (quote ()))))
+    ((Un op x _) (if (%eq? op (quote not)) (let ((t (lua-test x vs vw))) (if (%null? t) t (num-opposite t))) (quote ())))
     ((Bin op a b _ _)
      (case op
        ((and or) (let ((t (lua-test a vs vw)) (u (lua-test b vs vw))) (cond ((%null? t) t) ((%null? u) u) (else (if (%eq? op (quote and)) (num-both t u) (num-either t u))))))
@@ -119,9 +119,9 @@
     ((float) (case (kind-of b) ((float) (real-compared op (real-of a) (real-of b))) ((int) (if (small-literal? b) (real-compared op (real-of a) (real-of b)) (quote ()))) (else (quote ()))))
     (else (quote ()))))
 (define (whole-compared op a b) (-> (sym IntEx IntEx) (or NumTest nil))
-  (case op ((<) (IntLess a b)) ((>) (IntLess b a)) ((<=) (IntMost a b)) ((>=) (IntMost b a)) ((==) (IntSame a b)) ((~=) (num-not (IntSame a b))) (else (quote ()))))
+  (case op ((<) (IntLess a b)) ((>) (IntLess b a)) ((<=) (IntMost a b)) ((>=) (IntMost b a)) ((==) (IntSame a b)) ((~=) (num-opposite (IntSame a b))) (else (quote ()))))
 (define (real-compared op a b) (-> (sym NumEx NumEx) (or NumTest nil))
-  (case op ((<) (NumLess a b)) ((>) (NumLess b a)) ((<=) (NumMost a b)) ((>=) (NumMost b a)) ((==) (NumSame a b)) ((~=) (num-not (NumSame a b))) (else (quote ()))))
+  (case op ((<) (NumLess a b)) ((>) (NumLess b a)) ((<=) (NumMost a b)) ((>=) (NumMost b a)) ((==) (NumSame a b)) ((~=) (num-opposite (NumSame a b))) (else (quote ()))))
 
 (define (lua-bound ns es vs vw) (-> ((seq sym) (seq Expr) LuaVars LuaView) LuaVars) (locals-with ns (map (fn (e) (kind-of (lua-ex e vs vw))) es) vs))
 (define (locals-with ns ks vs) (-> ((seq sym) (seq sym) LuaVars) LuaVars) (if (if (%null? ns) #t (%null? ks)) vs (locals-with (%cdr ns) (%cdr ks) (with-local vs (%car ns) (%car ks) #t))))
