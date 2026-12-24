@@ -33,7 +33,7 @@
 (define (split-on t c i j acc)
   (if (< j (%byte-len t)) (let ((b (%symbyte t j))) (if (if (= b c) #t (= b 10)) (split-on t c (+ j 1) (+ j 1) (%cons (%slice t i j) acc)) (split-on t c i (+ j 1) acc)))
       (rev-onto (if (< i j) (%cons (%slice t i j) acc) acc) (quote ()))))
-(define (mix-value file root slot) (mix-run root (free-term file) slot))
+(define (mix-value file root slot) (mix-run root (mix-input file) slot))
 (define (p1-bindings lang)
   (let ((entry (last-of (forms-in (main-file (%sys-text lang))))))
     (if (head-is? entry (quote let)) (kid entry 1) (fail "missing runtime bindings at language entry"))))

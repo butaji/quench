@@ -376,7 +376,6 @@
           ((%eq?) (list (if (%eq? (item vs 0) (item vs 1)) 1 0)))
           ((%eq) (let ((a (item vs 0)) (b (item vs 1))) (if (if (%eq? (%kind a) (quote int)) (%eq? (%kind b) (quote int)) 0) (list (if (%eq a b) 1 0)) 0)))
           (else 0)))
-(define (truthy-k v) (if (%eq? v 0) 0 (if (%eq? v (quote #f)) 0 1)))
 (define (known-load fx t track)
   (let* ((id (cell-target t)) (k (if (%eq id 0) 0 (%load (%load fx CELLK) id))))
     (if (%eq? k 0) 0 (if (dyn? (if track (rd fx (%load (%load fx AVS) A2) id) (%load (%load (%load fx AVS) A2) id))) 0 k))))
