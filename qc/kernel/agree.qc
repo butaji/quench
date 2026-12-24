@@ -553,7 +553,7 @@
 (define (mix-watched term division) (spec-watched (bta term (heads division)) division))
 (define (mix-extern-watched term division) (spec-watched (bta-extern term (heads division)) division))
 (define (spec-watched ann division)
-  (let* ((issues (%alloc 1))
+  (let* ((issues (make-block (quote ())))
          (check (fn (st before after)
            (let ((r (agreed st before after)))
              (begin
@@ -561,7 +561,7 @@
                    (begin (%store issues 0 (%cons (%car r) (%load issues 0)))
                           (ag-say (if (ag-gave-up? (%car r)) (quote "a clean-up was not checked: ") (quote "a clean-up was not confirmed: ")) (%car r))))
                r))))
-         (term (begin (%store issues 0 (quote ())) (spec-with check ann division)))
+         (term (spec-with check ann division))
          (errors (%load issues 0)))
     (if (%null? errors) term (list (quote mix-error) (quote unverified-cleanup) errors))))
 
