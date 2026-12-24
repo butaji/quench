@@ -211,14 +211,14 @@
 
 (define (date-parse s)
   (let* ((t (ttrim s ws?)) (n (tlen t)) (a (date-parse-iso t n)))
-    (if (nan? (date-js a)) (date-parse-rest t n) a)))
+    (if (nan? (whole-or a)) (date-parse-rest t n) a)))
 (define (date-parse-rest t n)
   (let ((b (date-parse-tostring t n)))
-    (if (nan? (date-js b))
-        (let ((c (date-parse-utc t n))) (if (nan? (date-js c)) (date-parse-loose-legacy t n) c))
+    (if (nan? (whole-or b))
+        (let ((c (date-parse-utc t n))) (if (nan? (whole-or c)) (date-parse-loose-legacy t n) c))
         b)))
 (define (date-parse-loose-legacy t n)
-  (let ((l (date-parse-loose t n))) (if (nan? (date-js l)) (dlp-parse t n) l)))
+  (let ((l (date-parse-loose t n))) (if (nan? (whole-or l)) (dlp-parse t n) l)))
 
 (define (dlp-fold c) (if (if (%le 97 c) (%le c 122) #f) (%sub c 32) c))
 (define (dlp-pack s p e) (dlp-pack-go s p e 0 0))

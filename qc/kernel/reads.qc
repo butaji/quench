@@ -90,7 +90,7 @@
   (cond ((not (pair? t)) (quote ())) ((case (%car t) ((quote fn let shift) #t) (else #f)) (quote ())) ((%eq? (%car t) (quote if)) (kl-asked st w (cadr t)))
         ((pair? (%car t)) (quote ())) (else (kl-first-of st w (%cdr t)))))
 (define (kl-first-of st w ts)
-  (if (%null? ts) (quote ()) (let ((r (kl-asked st w (%car ts)))) (if (pair? r) r (if (quiet? (%car ts)) (kl-first-of st w (%cdr ts)) (quote ()))))))
+  (if (%null? ts) (quote ()) (let ((r (kl-asked st w (%car ts)))) (if (pair? r) r (if (calm? (%car ts)) (kl-first-of st w (%cdr ts)) (quote ()))))))
 (define (kl-ahead st w t)
   (if (if (pair? t) (%lt (kl-read st t) 0) #f) (let ((r (kl-first st w t))) (if (pair? r) r (kl-far w t (quote ())))) (quote ())))
 (define (kl-far w t own)
