@@ -197,7 +197,9 @@ N.main = (app) => {
     for (const f of ['is_not_main_thread', 'does_not_own_process_state']) start('bootstrap/switches/' + f);
   }
   const o = N.options, tty = N.sys('ioctl', 0, C.TCGETS, new Uint8Array(64)) === 0;
-  if (o['--version']) { N.sys('write', 1, process.version + '\n', process.version.length + 1); N.exit(0); }
+  // v8flags (gulp, grunt) asks for V8's options and reads the lines that name one.
+  const said = o['--version'] ? process.version : o['--v8-options'] && 'Options:\n' + Object.keys(K.options).filter((k) => K.options[k].type === K.constant('kV8Option')).map((k) => `  ${k}`).join('\n');
+  if (said) { const b = N.enc(said + '\n'); N.sys('write', 1, b, b.length); N.exit(0); }
   N.enter(() => app ? start('main/embedding')[2]('') : start('main/' + (N.worker ? 'worker_thread' : o['--help'] ? 'print_help' : o['[has_eval_string]'] ? 'eval_string' : o['--check'] ? 'check_syntax' : o['--test'] ? 'test_runner' : args.length && args[0] !== '-' ? 'run_main_module' : tty || o['--interactive'] ? 'repl' : 'eval_stdin')));
   do { N.run(); N.enter(() => process.emit('beforeExit', process.exitCode ?? 0)); } while (alive());
   if (env.QUENCH_MISSING) { const b = N.enc([...missing].join(' ') + '\n'); N.sys('write', 2, b, b.length); }
