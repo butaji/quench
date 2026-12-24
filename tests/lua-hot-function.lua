@@ -1,4 +1,4 @@
--- A function that keeps running is compiled while it runs: its code comes from the compiler beside the program, and the answers stay the same.
+-- A function that keeps running is compiled while it runs: the answers stay the same.
 local function step(a, b) local t = { a, b } return t[1] % 7 + t[2] end
 local function executable()
   local n = 0
