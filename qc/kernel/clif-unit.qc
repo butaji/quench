@@ -46,8 +46,8 @@
   (match e
     ((Name x) x)
     ((Lit v) `(quote ,v))
-    ((Fun ps b) `(fn ,(map (fn (p) (born p p)) ps) ,(residual b)))
-    ((Let bs b) (let ((ds (map (fn (c) (match c ((Bind x v) (let ((e (residual v))) (list (born x e) e))))) bs)) (r (residual (tested-by bs b)))) (if (pair? ds) `(let ,(%cons (%car ds) (%cdr ds)) ,r) r)))
+    ((Fun ps b) `(fn ,(map name-kept ps) ,(residual b)))
+    ((Let bs b) (let ((ds (map (fn (c) (match c ((Bind x v) (let ((e (residual v))) (list (name-kept x) e))))) bs)) (r (residual (tested-by bs b)))) (if (pair? ds) `(let ,(%cons (%car ds) (%cdr ds)) ,r) r)))
     ((If c a o) `(if ,(residual c) ,(residual a) ,(residual o)))
     ((Do es) (in-turn (map residual es)))
     ((Op op es) (call-of op (map residual es)))
