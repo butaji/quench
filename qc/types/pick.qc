@@ -22,7 +22,6 @@
 (define (ask-var n) (-> (sym) sym) (%symcat "infer#" n))
 (define (asked env n args) (-> (SEnv sym (seq Ty)) ST)
   (match (st-ty env (TName n (quote ()))) ((SVar v _) (SVar v (if (pair? args) (st-ty env (%car args)) (quote ())))) (else (st-refuse env "infer needs a type chosen by extends"))))
-(define (bounded-ask? ty) (-> (Ty) truth) (match ty ((TOp op of) (if (%eq? op (quote infer)) (match of ((TName _ args) (pair? args)) (else #f)) #f)) (else #f)))
 (define (ask-fits? g n bound a) (-> (Gl sym (or nil ST) ST) truth) (if (%null? bound) #t (if (has-at? "infer#" n 0) (sub? g (quote ()) a bound) #t)))
 (define (infer-items g names b ps xs) (-> (Gl NameSet TypeTree (seq ST) (seq ST)) TypeTree)
   (if (if (pair? ps) (pair? xs) #f)
@@ -36,8 +35,12 @@
   (if (pair? ps)
       (match (%car ps)
         ((SLit _ y) (if (has-at? y x i) (infer-text g names b (%cdr ps) x (+ i (%byte-len y))) b))
-        (else (let ((j (hole-end (%cdr ps) x i))) (if (< j 0) b (infer-text g names (infer g names b (%car ps) (SLit (quote string) (%slice x i j))) (%cdr ps) x j)))))
+        (else (let ((j (hole-end (%cdr ps) x i))) (if (< j 0) b (infer-text g names (infer g names b (%car ps) (text-said g (%car ps) (%slice x i j))) (%cdr ps) x j)))))
       b))
+(define (text-said g p x) (-> (Gl ST sym) ST)
+  (match p
+    ((SVar _ bound) (if (%null? bound) (SLit (quote string) x) (if (if (sub? g (quote ()) (SLit (quote string) x) bound) #f (whole-text? x 0 (%byte-len x))) (SLit (quote number) x) (SLit (quote string) x))))
+    (else (SLit (quote string) x))))
 (define (hole-end ps x i) (-> ((seq ST) sym int) int)
   (if (pair? ps) (match (%car ps) ((SLit _ y) (%find x y i)) (else (if (< i (%byte-len x)) (+ i (utf8-width (%symbyte x i))) -1))) (%byte-len x)))
 

@@ -431,3 +431,13 @@ const Rd_box = { n: 1, get twice(): number { return this.n * 2; }, set twice(v: 
 const Rd_idOf = <T extends object>(p: T & { id: string }): string => p.id;
 const Rd_both = <T extends object, U extends object>(p: T & U): [T, U] => [p, p];
 sure([Rd_gp.x, Rd_gp.y, Rd_area({ kind: "sq", s: 4 }), Rd_area2({ kind: "circle", r: 5 }), Rd_box.n, Rd_box.twice, Rd_idOf({ id: "q", z: 1 }), Rd_both<{ a: number }, { b: string }>({ a: 1, b: "x" })[1].b].join(" ") === "9 12 4 5 5 10 q x", "namespaces in parts, a field under another name, setters, T & U");
+function Re_o(a: string, ...b: string[]): string; function Re_o(a: number, ...b: number[]): number; function Re_o(a: string | number, ...b: (string | number)[]): string | number { return typeof a === "string" ? a : a + b.length; }
+function Re_g(a: string): Generator<string>; function Re_g(a: number): Generator<number>; function* Re_g(a: string | number): Generator<string | number> { yield a; }
+function Re_p(a: unknown, k: "s"): a is string; function Re_p(a: unknown, k: "n"): a is number; function Re_p(a: unknown, k: "s" | "n"): boolean { return k === "s" ? typeof a === "string" : typeof a === "number"; }
+const Re_v: unknown = "qq"; const Re_str = (x: unknown): x is string => typeof x === "string";
+const Re_h = (o: { k: string | number }): string => { if (Re_str(o.k)) return o.k; return "n"; };
+type Re_N<T> = T extends `${infer B extends "a" | "b"}-${infer N extends number}` ? [B, N] : "no"; const Re_n: Re_N<"b-12"> = ["b", 12]; const Re_m: Re_N<"c-12"> = "no";
+class Re_T { static readonly zero = new Re_T(0); #a = 1; private constructor(readonly c: number) {} static of(c: number): Re_T { return new Re_T(c); } has(o: object): boolean { return #a in o; } }
+const Re_d = ({ a = 1, b: { c = "z" } = {} }: { a?: number; b?: { c?: string } } = {}): string => a + c;
+const Re_t = [1, "a", true] as const; const Re_t0: (typeof Re_t)[0] = 1; const Re_b = (a: number, b = a + 1): number => a + b;
+sure([Re_o("a", "b"), Re_o(1, 2, 3), [...Re_g("g")].join(), Re_p(Re_v, "s") ? Re_v.length : 0, Re_h({ k: "a" }), Re_n.length, Re_m, Re_T.of(2).c, Re_T.zero.has(Re_T.zero), Re_T.zero.has({}), Re_d(), Re_t0, Re_b(1)].join(" ") === "a 3 g 2 a 2 no 2 true false 1z 1 3", "overloads with rest, guards and generators, guards on fields, one object of a class, earlier parameters in defaults");

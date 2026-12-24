@@ -393,7 +393,7 @@ class Err7 extends Map<string, number> {}
 { type I<T> = T extends `/p/${infer R}` ? R : never; const i: I<"/p/7"> = "8"; console.log(i); } // refused
 { type I<T> = T extends `${infer A}-${infer B}` ? [A, B] : never; const i: I<"a-b-c"> = ["a-b", "c"]; console.log(i); } // refused
 { type I<T> = T extends `/p/${infer R}` ? R : never; const i: I<"/q/7"> = "7"; console.log(i); } // refused
-{ type I<T> = T extends `/p/${infer R extends number}` ? R : never; const i: I<"/p/7"> = 7; console.log(i); } // refused
+{ type I<T> = T extends `/p/${infer R extends number}` ? R : never; const i: I<"/p/7"> = 8; console.log(i); } // refused
 { function must(x: unknown): asserts x { if (x) throw new Error("no"); } console.log(must(1)); } // refused
 { function must(x: unknown): asserts x { if (!x) return; } const f = (s: string | null): number => { must(s); return s.length; }; console.log(f(null)); } // refused
 { function must(x: unknown): asserts x { if (Math.random() > 2) return; if (!x) throw new Error("no"); } const f = (s: string | null): number => { must(s); return s.length; }; console.log(f(null)); } // refused
@@ -631,3 +631,30 @@ console.log(Rd_N3.late === 1);
 namespace Rd_N3 { export const late = 1; } // refused
 namespace Rd_N4 { export const pi = 1; } // refused
 namespace Rd_N4 { export const pi = "a"; } // refused
+type Re_NB<T> = T extends `${infer B extends "a" | "b"}-${infer N extends number}` ? [B, N] : "no";
+export const Re_nb: Re_NB<"b-12"> = ["b", 13]; // refused
+export const Re_nc: Re_NB<"c-12"> = ["b", 12]; // refused
+function Re_o1(a: string, ...b: string[]): string; function Re_o1(a: number, ...b: number[]): number; function Re_o1(a: string | number, ...b: (string | number)[]): string | number { return b.length > 0 ? "x" : a; } // refused
+export const Re_o2 = (): number => Re_o1("a", "b"); // refused
+function Re_o3(a: string, ...b: string[]): string; function Re_o3(a: string | number, b?: number): string { return String(b); }
+export const Re_o4 = Re_o3("a", "b");
+function Re_p1(a: unknown, k: "s"): a is string; function Re_p1(a: unknown, k: "n"): a is number; function Re_p1(a: unknown, k: "s" | "n"): boolean { return k === "s" ? typeof a === "string" : typeof a === "string"; } // refused
+export const Re_p2 = (v: unknown): string => Re_p1(v, "n") ? v : ""; // refused
+function Re_g1(a: string): Generator<string>; function Re_g1(a: number): Generator<number>; function* Re_g1(a: string | number): Generator<string | number> { yield "a"; console.log(a); } // refused
+export const Re_g2 = (): Generator<string> => Re_g1(1); // refused
+const Re_bag: { k: string | number } = { k: "a" };
+const Re_loud = (x: unknown): x is string => { Re_bag.k = 1; return typeof x === "string"; };
+export const Re_l1 = (): string => { if (Re_loud(Re_bag.k)) return Re_bag.k; return ""; }; // refused
+const Re_quiet = (x: unknown): x is string => typeof x === "string";
+export const Re_l2 = (f: (x: unknown) => x is string): string => { if (f(Re_bag.k)) return Re_bag.k; return ""; }; // refused
+export const Re_l3 = (): string => { if (!Re_quiet(Re_bag.k)) return Re_bag.k; return ""; }; // refused
+export const Re_s1: (x: unknown) => x is string = Re_loud;
+type Re_T1 = readonly [string, number]; export const Re_t1: Re_T1[1] = "a"; export const Re_t2: Re_T1[2] = 1; // refused
+export const Re_d1 = ({ b: { c } = {} }: { b?: { c: string } }): string => c; // refused
+export const Re_d2 = ({ xs = [] }: { xs?: string[] }): number[] => xs; // refused
+export class Re_Q { #a = 1; has(o: string): boolean { return #a in o; } } // refused
+export class Re_W { static readonly z = new Re_W(); static n: string = "a"; m(): number { return Re_W.z; } } // refused
+export const Re_h = (a: string, b = a): number => b; // refused
+export class Re_W2 { static readonly z: Re_W2 = new Re_W2(); static readonly k: number = 1; j = Re_W2.k; } // refused
+let Re_vv: unknown = "a"; const Re_two = (a: unknown, _b: unknown): a is string => typeof a === "string"; if (Re_two(Re_vv, Re_vv = 1)) { const zz: string = Re_vv; console.log(zz); } // refused
+if (Re_p1(Re_vv, "n")) { const zz: string = Re_vv; console.log(zz); } // refused
