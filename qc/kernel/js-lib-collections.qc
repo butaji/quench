@@ -57,8 +57,8 @@
               (let ((i (%sub (%xor e m) 1)))
                 (if (if (%lt i OM-PLACES) (let ((a (%load ents (%mul 2 i)))) (if (%eq? a k) #t (same-big? a k))) #f) i
                     (seek (om-after idx w) (%sub n 1)))))))))))
-(define (om-same a b) (if (%eq? a b) #t (if (big? a) (same-big? b a) #f)))
-(define (om-lt a b) (if (big? a) (if (big? b) (%lt (jbig-cmp a b) 0) #f) (if (big? b) #t (key-lt a b))))
+(define (om-same a b) (-> (JSValue JSValue) truth) (if (%eq? a b) #t (if (big? a) (bool (same-big? b a)) #f)))
+(define (om-lt a b) (-> (JSValue JSValue) truth) (if (big? a) (if (big? b) (bool (%lt (jbig-cmp a b) 0)) #f) (if (big? b) #t (key-lt a b))))
 (define (om-far g k i) (-> (OmG JSValue int) int) (if (%lt i 0) i (if (om-live? g i) i -1)))
 (define (om-point! g k i) (-> (OmG JSValue int) int) (changes g)
   (match g ((OmGen idx _ _ _ _ far)
