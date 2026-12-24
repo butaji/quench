@@ -49,6 +49,7 @@
              (smoke (quote js-hot-loop-compiled) (ran-nth rs 7) (quote "js loops hand over ok") (quote out))
              (smoke (quote js-hot-method-compiled) (ran-nth rs 7) (quote "js hot method ok") (quote out))
              (smoke (quote js-iterate) (ran-nth rs 7) (quote "js iterate ok\njs iterate ok") (quote out))
+             (smoke (quote js-shaped-json) (ran-nth rs 7) (quote "js shaped json ok\njs shaped json ok") (quote out))
              (smoke (quote js-loop-kinds) (ran-nth rs 7) (quote "js hot loop ok") (quote out))
              (smoke (quote ts-hot-function-compiled) (ran-nth rs 7) (quote "ts hot function ok") (quote out))
              (smoke (quote js-array-holes) (ran-nth rs 7) (quote "js array holes ok") (quote out))
@@ -98,10 +99,10 @@
                  (if (%null? bad) #t (cat (list (itos (len bad)) (quote " of ") (itos (len rs)) (quote " crashing jobs passed: ") (shorten (%sys-show (outcome (%car bad))))))))))))
 (define (unbound-job) (list (quote sh) (quote -c) (cat (list "T=$(mktemp -d) && cp -r qc $T/ && ln -s $PWD/target $T/target && echo '(define (unbound-law-probe n) (each-int-gone n))' >> $T/qc/kernel/grow.qc && cd $T && " (qx) " show alone mix; R=$?; cd /; rm -rf $T; exit $R"))))
 (define (unbound-laws)
-  (begin (spawn (list (unbound-job)) (HANG-MS))
+  (let ((r (first-ran (spawn (list (unbound-job)) (HANG-MS)))))
          (list (Law (quote unbound-name-refused-in-mix)
-                    (if (if (= (%sys-result 0 0) 0) #f (has-text? (quote "each-int-gone is bound nowhere") (cat (list (%sys-result 0 2) (%sys-result 0 3))))) #t
-                        (cat (list (quote "a mix file that calls a name nothing binds was built: ") (shorten (%sys-result 0 3)))))))))
+                    (if (if (= (status-of r) 0) #f (has-text? (quote "each-int-gone is bound nowhere") (cat (list (out-of r) (err-of r))))) #t
+                        (cat (list (quote "a mix file that calls a name nothing binds was built: ") (shorten (err-of r)))))))))
 (define (rust-ops) (concat-map (fn (l) (let ((t (text l))) (let ((a (%find t "(\"%" 0))) (if (if (< -1 a) (all-blank? t a) #f) (let ((b (%find t "\"" (+ a 2)))) (list (%slice t (+ a 2) b))) (quote ()))))) (split-lines (bytes (%sys-read (quote src/kernel/ops.rs))))))
 (define (all-blank? t n) (if (= n 0) #t (if (= (%symbyte t (- n 1)) 32) (all-blank? t (- n 1)) #f)))
 (define (op-row-laws)

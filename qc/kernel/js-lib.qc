@@ -50,7 +50,7 @@
 (define (arg-any v) (flat v))
 (define (arg-num v) (-> (JSValue) (or int float)) (to-number v))
 (define (arg-flt v) (-> (JSValue) float) (tofloat (to-number v)))
-(define (arg-int v) (-> (JSValue) (or int float)) (if (int? v) v (to-integer v)))
+(define (arg-int v) (-> (JSValue) (or int float)) (if (int? v) v (if (%null? v) 0 (to-integer v))))
 (define (arg-opt-int v) (-> (JSValue) (or int float nil)) (if (%null? v) (quote ()) (to-integer v)))
 (define (arg-int32 v) (-> (JSValue) int) (to-int32 v))
 (define (arg-uint32 v) (-> (JSValue) int) (to-uint32 v))

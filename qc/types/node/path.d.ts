@@ -1,0 +1,10 @@
+export declare const sep: string;
+export declare const delimiter: string;
+export declare function join(...parts: readonly string[]): string;
+export declare function resolve(...parts: readonly string[]): string;
+export declare function normalize(path: string): string;
+export declare function isAbsolute(path: string): boolean;
+export declare function dirname(path: string): string;
+export declare function basename(path: string, end?: string): string;
+export declare function extname(path: string): string;
+export declare function relative(from: string, to: string): string;
