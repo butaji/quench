@@ -73,7 +73,7 @@
 
 (define (static-op? h)
   (case h ((%cons %rec %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %fadd %fsub
-           %fmul %fdiv %flt %fle %feq %fpow %frem %ffloor %i2f %f2i %fbits %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
+           %fmul %fdiv %flt %fle %feq %fpow %frem %ffloor %i2f %f2i %fbits %sbits %single %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
           (else 0)))
 (define (ae fx t ctx)
   (let ((h (%car t)))

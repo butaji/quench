@@ -22,10 +22,11 @@
           (else (plain-made op a b))))))
 (define (plain-made op a b) (-> (sym FactSet FactSet) FactSet)
   (case op
-    ((%len) (if (has-kind? a KD-BLOCK) (facts-ints (facts-room a) (min-int (facts-most a) WORD-TOP)) SIZE-FACTS)) ((%peek8) (facts-ints 0 255)) ((%kind) (rule-kind a))
+    ((%len) (if (has-kind? a KD-BLOCK) (facts-ints (facts-room a) (min-int (facts-most a) WORD-TOP)) SIZE-FACTS)) ((%read) (rule-read a)) ((%sbits) (facts-ints 0 4294967295)) ((%fetch) (facts-ints 0 0)) ((%kind) (rule-kind a))
     ((%load) (if (%lt 0 (facts-held a)) (facts-ints 0 (facts-held a)) ANY-FACTS))
-    ((%cons) (facts-kind KD-LIST)) ((%alloc) (rule-alloc a)) ((%poke %poke8) b)
+    ((%cons) (facts-kind KD-LIST)) ((%alloc) (rule-alloc a)) ((%poke) b)
     (else (given-facts (gives-of (op-row op))))))
+(define (rule-read a) (-> (FactSet) FactSet) (if (%lt (facts-high a) 8) (facts-ints 0 (%sub (%shl 1 (%shl (max-int 0 (facts-high a)) 3)) 1)) INT-FACTS))
 (define (given-facts gives) (-> (data) FactSet)
   (case gives
     ((size) SIZE-FACTS) ((byte) BYTE-FACTS) ((raw) SMALL-FACTS) ((sym) (facts-kind KD-SYM)) ((site) (facts-kind (%xor KD-ALL 3))) ((int) INT-FACTS)
