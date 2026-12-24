@@ -14,6 +14,8 @@
         (CkAloneWrong (quote int-gives-bool.qc) "a function declared int gave #t")
         (CkAlone (quote filled.qc))
         (CkAlone (quote filled-slot.qc))
+        (CkAlone (quote filled-stage.qc))
+        (CkAloneWrong (quote unfilled-stage.qc) "repeated staged stores left a word uninitialized")
         (CkAloneWrong (quote unfilled-slot.qc) "an indexed write to another slot left the head uninitialized")
         (CkAlone (quote raises-part.qc))
         (CkAloneWrong (quote raises-wrong.qc) "a function raised what its signature does not say")
