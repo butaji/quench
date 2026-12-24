@@ -148,7 +148,7 @@
 (define (rows-by-name rows m)
   (if (%null? rows) m
       (let* ((r (%car rows)) (name (text-of-part r 0)) (alias (if (%eq? (kid r 1) (quote fn)) name (text-of-part r 3))))
-        (rows-by-name (%cdr rows) (nm-put (nm-put m name r) alias r)))))
+        (rows-by-name (%cdr rows) (nm-put (nm-put (nm-put m name r) alias r) (op-named name) r)))))
 (define (text-of-part r i) (let ((x (kid r i))) (if (%eq? (%kind x) (quote sym)) x "")))
 (define (TIGHT run)
   (list (quote let) (layout-fns)

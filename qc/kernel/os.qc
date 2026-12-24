@@ -30,17 +30,18 @@
        to)))
 (os.symbytes (fn (xs) (let ((n (os-size xs 0))) (os-pour xs (os.bytes-new n) 0))))
 (os-real (fn (s) (if (%ptr? s) s (if (%eq? s (quote #t)) (quote "#t") (quote "#f")))))
+;; The first byte is looked for one by one, and eight at once where none of the eight is it.
 (os.find
  (fn (s n from)
    (let ((t (os-real s)) (w (os-real n)) (ln (%byte-len w)) (last (%sub (%byte-len t) ln)))
-     (if (%eq ln 0) -1 (os-find t w ln last (if (%lt from 0) 0 from) (%mul (%symbyte w 0) LOW-BYTES))))))
-(os-find
- (fn (s n ln last i first)
+     (if (%eq ln 0) -1 (os-seek t (os-text t) w ln last (if (%lt from 0) 0 from) (%symbyte w 0))))))
+(os-seek
+ (fn (t a w ln last i c)
    (if (%lt last i) -1
-       (let ((x (if (%le (%add i 8) (%add last ln)) (%xor (%get64 s i) first) 0)))
-         (if (%eq (%and (%and (%sub x LOW-BYTES) (%xor x -1)) HIGH-BITS) 0) (os-find s n ln last (%add i 8) first)
-             (let ((r (os-near s n ln last i (%add i 8)))) (if (%lt r 0) (os-find s n ln last (%add i 8) first) r)))))))
-(os-near (fn (s n ln last i e) (if (if (%lt i e) (%lt last i) 1) -1 (if (%eq (%symbyte s i) (%symbyte n 0)) (if (os-same s (%add i 1) n 1 ln) i (os-near s n ln last (%add i 1) e)) (os-near s n ln last (%add i 1) e)))))
+       (if (%eq (%peek8 (%add a i)) c)
+           (if (if (%eq ln 1) 1 (os-same t (%add i 1) w 1 ln)) i (os-seek t a w ln last (%add i 1) c))
+           (os-seek t a w ln last (if (if (%lt (%add i 8) last) (os-none? (%xor (%get64 t i) (%mul c LOW-BYTES))) 0) (%add i 8) (%add i 1)) c)))))
+(os-none? (fn (x) (%eq (%and (%and (%sub x LOW-BYTES) (%xor x -1)) HIGH-BITS) 0)))
 (os-same (fn (s i n j ln) (if (%lt j ln) (if (%eq (%symbyte s i) (%symbyte n j)) (os-same s (%add i 1) n (%add j 1) ln) 0) 1)))
 (os-die (fn (why) (let ((w (os.sys-out 1 (%symcat (quote "error: ") why)))) (os.exit 1))))
 (os.exit (fn (n) (let ((r (%syscall SYS-EXIT n 0 0 0 0))) (os.exit n))))

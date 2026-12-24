@@ -196,7 +196,7 @@
 (define (sn-args st s env as got) (if (pair? as) (let ((r (sn-walk st s env (%car as)))) (sn-args st (%cdr r) env (%cdr as) (%cons (%car r) got))) (%cons (rev got) s)))
 (define (given-fact gives) (-> (data) snfact)
   (case gives
-    ((bit) SN-BIT) ((size) SN-SIZE) ((byte) (sn-int -1 255)) ((fits raw) SN-SMALL) ((float from-int left same) SN-FLOAT) ((sym) SN-A-SYM) ((site) SN-REST)
+    ((bit) SN-BIT) ((size) SN-SIZE) ((byte) (sn-int -1 255)) ((fits raw) SN-SMALL) ((float from-int left) SN-FLOAT) ((sym) SN-A-SYM) ((site) SN-REST)
     ((add sub mul div rem and or shl shr int) SN-INT) (else SN-ANY)))
 (define (sn-made h fs)
   (case h
@@ -206,9 +206,12 @@
     ((%shr) (sn-ints-of fs sn-shifted)) ((%rem) (sn-both-of fs (fn (a b) (if (sn-small? a) (sn-int (if (%le 0 (sn-lo a)) 0 (sn-lo a)) (max-int 0 (sn-hi a))) SN-INT))))
     ((%len) (sn-words fs)) ((%peek8) (sn-int 0 255))
     ((%poke %poke8) (if (pair? fs) (if (pair? (%cdr fs)) (%car (%cdr fs)) SN-ANY) SN-ANY))
+    ((%ffloor) SN-FLOAT) ((%block-at) (sn-like (if (pair? fs) (%car fs) SN-ANY)))
     ((%cons) SN-A-LIST) ((%kind) (sn-span (%add SN-SYM SN-NIL) 0 0)) ((%alloc) (if (pair? fs) (if (sn-closed? (%car fs)) (sn-room (max-int 0 (sn-lo (%car fs)))) (sn-room 0)) (sn-room 0)))
     ((%load) (if (pair? fs) (if (if (%eq (%car (%car fs)) SN-BLOCK) (%lt 0 (sn-hi (%car fs))) #f) (sn-int 0 (sn-hi (%car fs))) SN-ANY) SN-ANY))
     (else (row-fact h))))
+;; A block is of its model's kind, not of its value or length; the words that no value has take 0 for a model.
+(define (sn-like f) (if (%eq (%car f) 1) SN-FLOAT (sn-span (%car f) 0 0)))
 (define (row-fact h) (given-fact (kid (op-row h) 3)))
 (define (sn-words fs) (if (pair? fs) (if (%eq (%car (%car fs)) SN-BLOCK) (sn-int (sn-lo (%car fs)) SN-WORD) SN-SIZE) SN-SIZE))
 (define (sn-small? f) (if (sn-closed? f) (if (%le (%sub -1 SN-WORD) (sn-lo f)) (%le (sn-hi f) SN-WORD) #f) #f))

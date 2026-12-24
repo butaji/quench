@@ -194,7 +194,7 @@
          (shown (over (fn (b acc) (let ((x (bind-name b))) (if (%eq (mark-of own x 0) 1) (if (if (%eq (mark-of seen x 0) 1) #t (os-name? x)) (%cons x acc) acc) (%cons x acc)))) (quote ()) (top-binds t))))
     (marked (reached (fn (x) (over (fn (y acc) (if (%eq (mark-of own y 0) 1) (%cons y acc) acc)) (quote ()) (syms-in (small-of cx x) (quote ())))) shown (tab-new (len shown)) (quote ())))))
 (define (os-names e) (-> (Expr) (seq sym)) (match e ((Let bs b) (app (keep os-name? (map bind-name bs)) (os-names b))) (else (quote ()))))
-(define (os-name? x) (-> (sym) truth) (%eq (%find x "os." 0) 0))
+(define (os-name? x) (-> (sym) truth) (if (%eq (%symbyte x 0) 111) (%eq (%find x "os." 0) 0) #f))
 (define (layers-after t)
   (cond ((head? t (quote let)) (kid t 2)) ((head? t (quote fn)) (layers-after (kid t 2))) (else (quote ()))))
 (define (mentions-in t own seen) (-> (data Marks Marks) int) (fills seen)
