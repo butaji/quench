@@ -16,15 +16,15 @@ const FUNC_ALIGN: usize = 16;
 
 pub type FuncId = u32;
 
-/// A stub jumps to the host address in its last eight bytes. Code reaches the host through the stubs its unit starts with, so an image has its host addresses in one page.
+/// A stub jumps to the host address in its last eight bytes; one without an address only asks the memory for the word its argument names. Code reaches the host through the stubs its unit starts with, so an image has its host addresses in one page.
 pub const STUB: usize = 16;
 #[cfg(target_arch = "x86_64")]
-const JUMP: [u8; 8] = [0xff, 0x25, 2, 0, 0, 0, 0x90, 0x90];
+const JUMP: [[u8; 8]; 2] = [[0xff, 0x25, 2, 0, 0, 0, 0x90, 0x90], [0x0f, 0x18, 0x0f, 0xc3, 0, 0, 0, 0]];
 #[cfg(target_arch = "aarch64")]
-const JUMP: [u8; 8] = [0x50, 0, 0, 0x58, 0, 2, 0x1f, 0xd6];
+const JUMP: [[u8; 8]; 2] = [[0x50, 0, 0, 0x58, 0, 2, 0x1f, 0xd6], [0, 0, 0x80, 0xf9, 0xc0, 3, 0x5f, 0xd6]];
 
 pub fn write_stubs(at: usize, hosts: impl Iterator<Item = usize>) {
-    writing(|| for (i, host) in hosts.enumerate() { unsafe { ((at + STUB * i) as *mut ([u8; 8], [u8; 8])).write((JUMP, host.to_le_bytes())) } });
+    writing(|| for (i, host) in hosts.enumerate() { unsafe { ((at + STUB * i) as *mut ([u8; 8], [u8; 8])).write((JUMP[(host == 0) as usize], host.to_le_bytes())) } });
 }
 
 pub struct Arena {
