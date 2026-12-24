@@ -29,7 +29,7 @@
 (define (later? c) (if (%eq? c (quote later)) #t (%eq? c (quote later-raw))))
 (define (check-jobs files extra checked? key save! base env) (-> ((seq str) data bool str (-> (str) data) int (seq sym)) (seq Job))
   (let ((x (%sys-show extra)))
-    (if (%eq? x "(unbound-only)") (quote ())
+    (if (%eq? x "(names-only)") (quote ())
         (begin (if checked? (begin (prelude-ok! base) (each no-comment! files)) 0)
                (if (if checked? (%eq? x (%sys-show (CHECKER))) #t) 0 (checker-ok! base))
                (pass-jobs files (list (if checked? (slow-pass key files save! base env) (bound-pass key files save! base env))))))))
@@ -141,7 +141,7 @@
   (Pass "slow-check" (cat (list (CHECKED) "/" key "-" (itos (mixed (hashes (in-roots (app (FILES (quote rules)) (PRELUDE))) 7) (%hash (%sys-show env)))) ".ok")) "slow-check" (FILES (quote rules)) (quote (slow-check)) base
         (fn (in) (begin (save! in) (if (%eq? 0 (%sys-write in (cat (list "(fn " (%sys-show (app env (prelude-names))) " " (read-text in) ")")))) #t #f)))))
 (define (bound-pass key files save! base env)
-  (Pass "unbound-check" (cat (list (CHECKED) "/" key "-" (itos (mixed (hashes (in-roots (app (FILES (quote rules)) (PRELUDE))) 7) (%hash (%sys-show env)))) ".bound")) "unbound-check" (FILES (quote rules)) (quote (unbound-only)) base
+  (Pass "names-check" (cat (list (CHECKED) "/" key "-" (itos (mixed (hashes (in-roots (app (FILES (quote rules)) (PRELUDE))) 7) (%hash (%sys-show env)))) ".bound")) "names-check" (FILES (quote rules)) (quote (names-only)) base
         (fn (in) (begin (save! in) (if (%eq? 0 (%sys-write in (cat (list "(fn " (%sys-show (app env (prelude-names))) " " (read-text in) ")")))) #t #f)))))
 (define (pass-jobs files ps) (-> ((seq str) (seq Pass)) (seq Job))
   (concat (map (fn (p) (match p ((Pass l path n rules entry base write!)
@@ -634,7 +634,7 @@
 (define (asked-in term) (kids-from (unit-told term) 1))
 (define (unit-told term) (image-apply "asked" (asked-tool) term 7))
 (define (asked-tool) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote asked))) (quote (unit-asks)))))
-(define (jones-tool root) (list (quote let) (layout-fns) (ex-raw (in-roots (app (FILES (quote checker)) (FILES (quote jones)))) (list root))))
+(define (jones-tool root) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote jones))) (list root))))
 (define (checker-tool) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote checker))) (quote (checked-types)))))
 (define (checker-image) (apply-image "checker" (checker-tool) (quote data)))
 (define (kept-path file) (in-root (cat (list "target/qx-typed/" (itos (mixed (%hash file) (made-key (checker-image)))) ".kept"))))
