@@ -35,7 +35,7 @@
 (define SHOWN 22906492245) (define ALL-BITS 68719476735)
 (define ANY-INT 83886145) (define ANY-SYM 1342177556) (define ANY-PAIR 5120) (define ANY-BLOCK 4295032832) (define ANY-FN 17181179904) (define NOTHING-TRUE 285212672) (define CONSTANTS 1426063360)
 (define OPEN-KINDS 4542469)
-(define WORTH-DEPTH 4)
+(define WORTH-DEPTH 8)
 (define (worth-id w) (-> (Worth) int) (match w ((Blank) 0) ((Worth i _ _ _ _ _) i)))
 (define (worth-deep w) (-> (Worth) int) (match w ((Blank) 0) ((Worth _ n _ _ _ _) n)))
 (define (worth-bits w) (-> (Worth) int) (match w ((Blank) 0) ((Worth _ _ b _ _ _) b)))
