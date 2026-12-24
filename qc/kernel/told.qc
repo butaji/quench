@@ -63,7 +63,7 @@
 (define (rare-out known own ps b)
   (if (if (pair? b) (if (%eq? (%car b) (quote if)) (if (asks-int? known ps (cadr b)) (waits? (cadddr b)) #f) #f) #f)
       (let* ((seen (names-seen (cadddr b) (quote ()))) (us (keep (fn (y) (pair? (names-get seen y))) own)))
-        `(let ((rare (fn ,us ,(cadddr b)))) (if ,(cadr b) ,(caddr b) (rare ,@us))))
+        (let* ((fnt `(fn ,us ,(cadddr b))) (rare (born (quote rare) fnt))) `(let ((,rare ,fnt)) (if ,(cadr b) ,(caddr b) ,(applied rare us)))))
       b))
 (define (asks-int? known ps t) (let ((x (int-asked known t))) (if (%null? x) #f (mem? (%car x) ps))))
 (define (names-seen t m) (cond ((sym? t) (names-put m t 1)) ((not (pair? t)) m) (else (fold-term names-seen m t))))
