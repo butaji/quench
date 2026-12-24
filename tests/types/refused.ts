@@ -325,3 +325,15 @@ const p_s8: [number, string?] = [1]; const s_s8: string = p_s8[1]; console.log(s
 const p_s9: [number, string?] = [1]; const [, s_s9] = p_s9; const u_s9: string = s_s9; console.log(u_s9); // refused
 const p_s10: [number, string?] = [1]; console.log(p_s10[2]); // refused
 const p_s11: [number, string] = [1, "x"]; const q_s11: [number] = p_s11; console.log(q_s11); // refused
+function f_l1(): number { type T = string; const x: T = 1; return 2; } // refused
+function f_l2(): number { class A { x = 1; } return new A().x; } const a_l2: A = f_l2(); // refused
+type TopT = number; function f_l3(): string { type T = string; const s: T = "x"; return s; } const n_l3: TopT = f_l3(); // refused
+function f_l4(): number { type T = number; { type T = string; const y: T = 1; } const x: T = 2; return x; } // refused
+function f_l5(): unknown { class A { private x = 1; } return new A().x; } // refused
+function f_l6(): unknown { class A { x = 1; } class B extends A { x = "s"; } return new B(); } // refused
+function f_l7(): unknown { class A { m(): number { return "x"; } } return new A(); } // refused
+function f_l8(): number { class A { x: number; } return new A().x; } // refused
+async function g_l9(id: number): Promise<number>; async function g_l9(id: string): Promise<string>; async function g_l9(id: number | string): Promise<number | string> { return "x"; } // refused
+function o_l10<T>(x: T): T; function o_l10<T>(x: T, y: T): T[]; function o_l10<T>(x: T, y?: T): T | T[] { return [x]; } // refused
+class Leaky<Inside> { v?: Inside; }
+const leaked = (x: Inside): number => 1; // refused

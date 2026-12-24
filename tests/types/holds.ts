@@ -182,4 +182,22 @@ const [loneNumber, loneText] = lone;
 const second = (x: OneOrTwo): string => x[1] ?? "none";
 sure(temp.f === 12 && Temp.n === 4, "setters");
 sure(loneNumber === 1 && loneText === undefined && second(lone) + second(both) === "nonex", "optional items of a tuple");
+function areaOf(w: number): number {
+  type Side = { readonly w: number };
+  interface Named { name: string }
+  enum Kind { A, B }
+  class Sq implements Named { name = "sq"; constructor(private readonly s: Side) {} size(): number { return this.s.w * this.s.w * w; } }
+  class Big extends Sq { size(): number { return super.size() + Kind.B; } }
+  const q: Sq = new Big({ w });
+  return q.size() + q.name.length;
+}
+const inArrow = (n: number): number => { class C { v: number = n; } type T = number; const t: T = new C().v; return t; };
+class Maker { make(): string { class In { t = "in"; } if (this) { type S = string; const s: S = new In().t; return s; } return ""; } }
+function once<T>(x: T): T; function once<T>(x: T, more: true): T[];
+function once<T>(x: T, more?: true): T | T[] { return more === undefined ? x : [x, x]; }
+async function fetched(id: number): Promise<number>; async function fetched(id: string): Promise<string>;
+async function fetched(id: number | string): Promise<number | string> { return id; }
+sure(areaOf(2) === 11 && inArrow(4) === 4 && new Maker().make() === "in", "types and classes inside functions");
+sure(once(1) === 1 && once(1, true).join() === "1,1", "generic overloads");
+fetched("a").then((s: string) => { sure(s === "a", "async overloads"); });
 later().then(() => { return pile.size(); }).then((n) => { sure(n === 2, "async methods"); console.log("holds"); });

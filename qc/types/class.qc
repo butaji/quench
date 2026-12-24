@@ -96,9 +96,9 @@
     (concat-map (fn (d) (match d ((SVal _ s) (match s ((ClassDecl c) (list (class-of env c))) (else (quote ())))))) (nm-get vals n (quote ()))))))
 (define (class-home env n) (-> (SEnv sym) SEnv)
   (if (pair? (class-found env n)) env
-      (match (env-mod env) ((SMod _ _ _ _ _ links _ _)
+      (match (env-mod env) ((SMod path _ _ _ _ links _ _)
         (let ((l (nm-get links n (quote ()))))
-          (if (%null? l) (st-refuse env (cat (list n " is no class of the program")))
+          (if (%null? l) (if (inner-path? path) (class-home (mod-env (env-g env) (mod-in (env-g env) (outer-path path))) n) (st-refuse env (cat (list n " is no class of the program"))))
               (match l ((SLink from name) (if (%eq? name n) (class-home (mod-env (env-g env) (mod-in (env-g env) from)) n) (st-refuse env "a class imported by another name cannot be extended yet"))))))))))
 (define (class-at env n) (-> (SEnv sym) SClass) (let ((found (class-found env n))) (if (pair? found) (%car found) (st-refuse env (cat (list n " is no class of the program"))))))
 
