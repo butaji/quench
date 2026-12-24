@@ -1,0 +1,7 @@
+(define (built n p) (if (%eq n 0) p (built (%sub n 1) (%cons n p))))
+(define (sum p n) (if (%null? p) n (sum (%cdr p) (%add n (%car p)))))
+(define (refused) (%seg-bind (quote ()) (fn (u) (begin (%alloc 2097152) 1))))
+(define (main)
+  (begin (heap-cap! 8388608) (on-nomem (fn (n) (begin (%seg-suspend (fn (k) 7)) 0)))
+         (let ((r (refused))) (list r (sum (built 20000 (quote ())) 0)))))
+(main)

@@ -36,9 +36,10 @@
 (gc-due (fn () (let ((all (%lt (gc-st S-MINORS) 1)) (c (gc-collect))) (if (if all 1 (%null? (gc-fins))) 1 (let ((a (gc-set S-MINORS 0)) (d (gc-collect))) 1)))))
 (gc-ready (fn (due) (let ((p (if (%eq (gc-st S-PROBED) 1) (let ((x (gc-set S-PROBED 2))) (gc-run (gc-on-probe))) 0))) (if (if (%eq due 0) (%null? (gc-fins)) #f) 0 (gc-run (gc-hook))))))
 (gc-run (fn (h) (if (%ptr? h) (h) 0)))
+;; What was left of the block in use may be free again, or offered to the next search: nothing more is taken from it.
 (gc-spent
  (fn (n)
-   (let ((h (gc-no-room)))
+   (let ((left (gc-set-at S-LIMIT (gc-st S-CURSOR))) (h (gc-no-room)))
      (if (%ptr? h) (let ((a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0))) (h n))
          (gc-set S-IN-REFILL 2)))))
 (gc-lines-full (fn (e) (%mul e 1103823438081)))
@@ -314,7 +315,8 @@
 (gc-point (fn () (if (%lt (%sub (gc-st S-SPENT) (%sub (gc-st S-LIMIT) (gc-st S-CURSOR))) (gc-st S-BUDGET)) 0 (gc-next))))
 ;; A full collection now, after which every object is old and none has changed: an image made here starts with young collections.
 ;; New objects go after the old ones until the next collection, so a program that starts from the image does not copy its pages to fill holes.
-(heap-settle! (fn () (let ((a (gc-set S-ALONE 0)) (d (gc-set S-DULL 0)) (m (gc-set S-MINORS 0)) (s (gc-set S-SPENT (gc-st S-BUDGET))) (full (gc-next)) (e (gc-set S-SCAN (gc-st S-FRONTIER))) (b (gc-set S-BIG (gc-st S-FRONTIER))) (new (gc-next))) 0)))
+;; What the program itself keeps is not known yet, so its second collection is a full one.
+(heap-settle! (fn () (let ((a (gc-set S-ALONE 0)) (d (gc-set S-DULL 0)) (m (gc-set S-MINORS 0)) (s (gc-set S-SPENT (gc-st S-BUDGET))) (full (gc-next)) (e (gc-set S-SCAN (gc-st S-FRONTIER))) (b (gc-set S-BIG (gc-st S-FRONTIER))) (new (gc-next)) (soon (gc-set S-MINORS 1))) 0)))
 (gc-next (fn () (let ((full (gc-set-at S-CURSOR (gc-st S-LIMIT))) (room (%alloc 1))) 0)))
 (heap-pace! (fn (k) (gc-set S-PACE k)))
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes))) (gc-set S-BUDGET bytes))))
