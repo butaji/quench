@@ -144,7 +144,7 @@
     (cond ((%eq? tt (quote Ident)) (cx-set (name-of (kid t 1)) sc))
           ((if (%eq? tt (quote Member)) (%eq? (tag (kid t 1)) (quote Super)) #f) (cx-super-bind t sc))
           ((%eq? tt (quote Member)) (let ((o (cx (kid t 1) sc)) (k (member-key t sc)) (strict (strict? sc)))
-                                      (if (%eq? (kid t 3) 2) (let ((pk (priv-ref (name-of (kid t 2)) sc))) (fn (env v) (private-set (o env) (pk env) v)))
+                                      (if (%eq? (kid t 3) 2) (let ((write (private-writer t (private-site t sc) sc))) (fn (env v) (write (o env) env v)))
                                           (fn (env v) (let* ((ov (o env)) (kv (k env))) (js-put ov (to-key kv) v strict))))))
           ((%eq? tt (quote DefaultTarget)) (cx-pattern t sc (quote assign)))
           ((%eq? tt (quote WebCompatCallTarget)) (let ((c (cx-opt (kid t 1) sc))) (fn (env v) (begin (c env) (throw-ref (quote bad-target))))))

@@ -5,7 +5,7 @@
          (h (cleaned st (fn (d) (%cons (map (fn (d) (list (%car d) (cadr d) (held-words (tidy (caddr d))))) (%car d)) (held-words (tidy (%cdr d))))) r))
          (e (cleaned st (fn (d) (results st (%car d) (%cdr d))) h))
          (d (if (not (twins? (%car e))) e (cleaned st (fn (d) (share-same st (%car d) (%cdr d))) e))))
-    (let* ((t (typed-again st (once-named st (clean st (whole-term d) 8)) 32))
+    (let* ((t (one-check st (typed-again st (once-named st (clean st (whole-term d) 8)) 32)))
            (b (sunk-conses (at-once st (watched st t (trim-units (direct-units st t)))))))
       (let ((r (watched st b (loop-slots st (loops-seen b) b 1)))) (short-names (with-consts st (watched st r (shared-fields st r))))))))
 (define (before-field? t) (-> (rterm) truth)
