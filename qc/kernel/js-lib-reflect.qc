@@ -3,12 +3,12 @@
   (list
     (bi3 "apply" 3 this-any arg-any arg-any arg-any
         (fn (t f this-arg al) (if (callable? f) (js-call f this-arg (rf-list al)) (throw-type (quote not-callable)))))
-    (bi3 "construct" 2 this-any arg-any arg-any arg-rest
+    (br3 "construct" 2 this-any arg-any arg-any
         (fn (t c al xs) (rf-construct c al xs)))
     (bi3 "defineProperty" 3 this-any arg-any arg-any arg-any
         (fn (t o k d) (let* ((ob (need-obj o)) (kk (to-key k)) (dd (to-desc d))) (bool (js-define ob kk dd)))))
     (bi2 "deleteProperty" 2 this-any arg-any arg-any (fn (t o k) (bool (obj-delete (need-obj o) (to-key k)))))
-    (bi3 "get" 2 this-any arg-any arg-any arg-rest
+    (br3 "get" 2 this-any arg-any arg-any
         (fn (t o k xs) (let* ((ob (need-obj o)) (kk (to-key k))) (obj-get ob kk (if (%null? xs) ob (%car xs))))))
     (bi2 "getOwnPropertyDescriptor" 2 this-any arg-any arg-any
         (fn (t o k) (from-entry (gopd (need-obj o) (to-key k)))))
@@ -17,7 +17,7 @@
     (bi1 "isExtensible" 1 this-any arg-any (fn (t o) (bool (is-extensible (need-obj o)))))
     (bi1 "ownKeys" 1 this-any arg-any (fn (t o) (mkarray-in r (map key-text (own-keys (need-obj o))))))
     (bi1 "preventExtensions" 1 this-any arg-any (fn (t o) (bool (try-prevent (need-obj o)))))
-    (bi3 "set" 3 this-any arg-any arg-any arg-rest
+    (br3 "set" 3 this-any arg-any arg-any
         (fn (t o k xs) (rf-set o k xs)))
     (bi2 "setPrototypeOf" 2 this-any arg-any arg-any
         (fn (t o p) (rf-set-proto (need-obj o) p)))))
@@ -46,7 +46,7 @@
 (define (proxy-revocable r t h)
   (let* ((p (px-pair t h)) (o (plain-object-in r)))
     (begin (def-data o (quote proxy) (px-object p) 7)
-           (def-data o (quote revoke) (native-in r EMPTY 0 (run0 this-any (fn (t) (px-revoke p)))) 7)
+           (def-data o (quote revoke) (native-fn-in r EMPTY 0 (run0 this-any (fn (t) (px-revoke p)))) 7)
            o)))
 (define (px-trap p name) (-> (PxPair sym) JSValue)
   (let ((h (px-handler p)))
