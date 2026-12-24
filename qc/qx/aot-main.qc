@@ -89,7 +89,7 @@
         (let ((e (first-error (list (fn () (written (at "in") (cat (list "(spec " (own (%symcat "aot-facts-" lang)) " " in ")"))))
                                     (fn () (written (at "lower.img") (own "aot-lower")))
                                     (fn () (ran-together (%cons (list EXE ".aot-compiler" (at "in") (at "out")) (runtime-jobs home (%cdr given) (at "runtime.img")))))
-                                    (fn () (linked-to (one-in (own (%symcat "aot-links-" home))) (read-mix-output (must-read (at "out"))) (at "program.img") (at "lower.img")))
+                                    (fn () (linked-to (one-in (own (%symcat "aot-links-" home))) (read-made (must-read (at "out"))) (at "program.img") (at "lower.img")))
                                     (fn () (let ((r (pack-texts! out (own "aot-seed") (%cons (list "*" (if (%eq? home "node") (must-read (at "runtime.img")) (own (%symcat "first." home))) (must-read (at "program.img"))) (map (fn (part) (list part (own part))) (if (%eq? home "node") (quote ("data" "lib")) (if (%eq? lang "js") (quote ("data")) (quote ())))))))) (if (%eq? r 0) "" (%sys-text r))))))))
           (begin (ran-one (list "rm" "-r" dir) 60000) (if (%eq? e "") 0 (fail e))))
         (fail made))))
