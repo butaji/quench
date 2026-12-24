@@ -48,11 +48,17 @@
 (define (read-before cx at) (-> (PCx sym) (seq (or sym int)))
   (let ((e (tab-get (words-in cx SLOT-READ) at)))
     (if e (let ((since (tab-get (words-in cx READ-SINCE) (%cdr e)))) (if (if since (%eq? (%cdr since) (num-at cx MEM-TURN)) #f) (list (%cdr e)) (quote ()))) (quote ()))))
+;; A number that fits in its word is no pointer: only the arm that made one on the heap asks the collector's question.
 (define (slot-store cx b i w proven)
-  (let ((v (bx cx w)) (o (object-of cx b (K-BLOCK) (F-BLOCK))))
-    (match (block-slot cx b i proven)
-      ((SlotAt a off)
-        (let ((known (index-known cx i))) (begin (if (%null? known) 0 (unfill! cx o (%car known))) (emit! cx (list (quote store) (TRUSTED) v a off)) (if (no-pointer? cx w) 0 (barrier! cx o a off v)) v))))))
+  (let ((wide (if (raw? cx w) (not (small? cx w)) #f)))
+    (let ((v (if wide w (bx cx w))) (o (object-of cx b (K-BLOCK) (F-BLOCK))))
+      (match (block-slot cx b i proven)
+        ((SlotAt a off)
+          (let ((known (index-known cx i)) (put (fn (x) (emit! cx (list (quote store) (TRUSTED) x a off)))))
+            (begin (if (%null? known) 0 (unfill! cx o (%car known)))
+                   (if wide
+                       (int-word-then cx w (fn (n) (boxed-apart cx n)) put (fn (x) (begin (put x) (barrier! cx o a off x))))
+                       (begin (put v) (if (no-pointer? cx w) 0 (barrier! cx o a off v)) v)))))))))
 ;; A block made here with a known size: a slot below it needs no check.
 (define (in-made? cx o n) (-> (PCx (or sym int) (or sym int)) truth)
   (let ((h (tab-get (words-in cx HDRS) o)))
