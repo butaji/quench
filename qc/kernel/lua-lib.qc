@@ -95,7 +95,7 @@
   (let ((m (first xs)) (lv (int-arg-or xs 1 1 "error" this)))
     (begin (co-this! (%cons ERROR-REC this)) (lua-raise-at (if (if (str? m) (%lt 0 lv) #f) (%symcat (frame-pos this (%sub lv 1)) m) m) this))))
 (define (lib-assert this n a b c more) (-> ((seq Level) int Value Value Value (seq Value)) Results)
-  (cond ((truthy? a) (cond ((%eq n 1) a) ((%eq n 2) (several (list2 a b))) (else (several (args-list n a b c more)))))
+  (cond ((truthy? a) (case n ((1) a) ((2) (several (list2 a b))) (else (several (args-list n a b c more)))))
         ((%eq n 0) (results (no-value (quote assert) this)))
         (else (lua-raise-at (assert-msg n b this) this))))
 (define (assert-msg n b this)
