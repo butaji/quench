@@ -38,6 +38,7 @@
   (let ((acc2 (%cons (%sub 48 (%rem n 10)) acc)))
     (if (%lt n -9) (neg-digit-codes (%div n 10) acc2) acc2)))
 (define (int-text n) (-> (int) sym) (%sys-text n))
+(define (pad2 n) (-> (int) sym) (if (%lt n 10) (%symcat "0" (int-text n)) (int-text n)))
 (define (int-codes n)
   (if (%lt n 0) (%cons 45 (neg-digit-codes n (quote ()))) (digit-codes n (quote ()))))
 (define (str-lt a b i)
