@@ -58,7 +58,7 @@
 (define (table-room t) (%shr (cells-in t 0) 3))
 (define (cells-in t n) (if (if (pair? t) (not (label? t)) #f) (cells-in (%cdr t) (cells-in (%car t) (%add n 1))) n))
 (define (uses st x) (hm-or (%load st R-CENSUS) x 0))
-(define (simp-pass st t) (begin (ask! st (list (quote simp) (table-room t))) (tally! st t 1) (simp st t)))
+(define (simp-pass st t) (begin (ask! st (list (quote simp) (table-room t))) (tally! st t 1) (kept-same t (simp st t))))
 (define (simp st t) (if (pair? t) (kept-let t (simp-node st t)) (simp-node st t)))
 (define (simp-node st t)
   (cond ((sym? t) (let ((s (hm-get (%load st R-SUBS) t))) (if (pair? s) (%cdr s) t)))
