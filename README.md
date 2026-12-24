@@ -49,6 +49,8 @@ Trusted are Lean, the semantics in `proof/Jones.lean`, and `read`, `term` and `d
 
 `qx check c-alike` looks at the same goal from the other side, on generated programs instead of chosen ones: a Lua or JS program written like C has to compile to what a C compiler would be given. The sample covers whole-number and float arithmetic, `%` and `//` by constants and variables, bit operations, `for`, `while` and `do` loops, nested branches, functions, mutual recursion, module variables, booleans and printed text.
 
+JS numbers are doubles, but a loop of whole numbers should not call `fmod`. Where the ranges prove that values stay whole, below 2^53 and never `-0`, `mix` computes them with integers ([qc/kernel/exact.qc](qc/kernel/exact.qc)). Eight programs in [qc/qx/check/c/whole](qc/qx/check/c/whole) (primes, digits, gcd, modular power) must compile to C without `fmod` or `floor`. A loop without such a bound, like Collatz, keeps doubles, and its `%` divides integers when both sides turn out whole.
+
 It is a test of a sample, not a proof. Arrays, tables, objects and strings that a program computes are not in it: they have no C form yet. Neither are functions with more than 8 live numbers of one kind in a loop, boolean parameters of JS functions, and `math.floor` of any float in Lua.
 
 ## Two programs
