@@ -18,4 +18,4 @@
               (cond ((row-in? r got) (rows-named links rest got)) ((row-fn? r) (rows-named links (names-in (nth r 5) rest) (%cons r got))) (else (rows-named links rest (%cons r got)))))
             (rows-named links rest got)))))
 (define (names-in t acc) (-> (data (seq sym)) (seq sym))
-  (cond ((sym? t) (%cons t acc)) ((not (pair? t)) acc) ((%eq? (%car t) (quote quote)) acc) (else (names-in (%cdr t) (names-in (%car t) acc)))))
+  (cond ((sym? t) (%cons (if (%eq (%symbyte t 0) 37) (%symcat "os." (%slice t 1 (%byte-len t))) t) acc)) ((not (pair? t)) acc) ((%eq? (%car t) (quote quote)) acc) (else (names-in (%cdr t) (names-in (%car t) acc)))))

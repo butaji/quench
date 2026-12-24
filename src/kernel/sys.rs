@@ -178,6 +178,10 @@ fn raw(m: &Mem, w: W, held: &mut Vec<Vec<i64>>) -> i64 {
 pub fn call(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let (mut held, mut v) = (Vec::new(), [0i64; 6]);
     for (to, w) in v.iter_mut().zip(items(a[1])) { *to = raw(m, w, &mut held) }
-    let r = unsafe { libc::syscall(m.int(a[0]).ok_or("%sys-call: the number is an int")? as _, v[0], v[1], v[2], v[3], v[4], v[5]) };
+    raw_call(m, [m.int(a[0]).ok_or("%sys-call: the number is an int")?, v[0], v[1], v[2], v[3], v[4], v[5]])
+}
+
+pub fn raw_call(m: &Mem, v: [i64; 7]) -> Result<W, Fault> {
+    let r = unsafe { libc::syscall(v[0] as _, v[1], v[2], v[3], v[4], v[5], v[6]) };
     m.mk_int(if r == -1 { -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)) } else { r as i64 })
 }

@@ -17,7 +17,7 @@
                              (begin (each (fn (x) (rn-pop! cx x)) xs) res))))))
     ((If c a o) (let ((c2 (rename cx c))) (let ((a2 (rename cx a))) (sized-if cx c2 a2 (rename cx o)))))
     ((Do es) (Apply (Name (quote begin)) (rename-es cx es)))
-    ((Op op es) (rename-op cx op es))
+    ((Op op es) (if (body-op? op) (rename cx (Apply (Name (body-name op)) es)) (rename-op cx op es)))
     ((Apply f es) (let ((f2 (rename cx f))) (Apply f2 (rename-es cx es))))
     ((Reset b) (let ((body (rename cx b))) (Op (quote %seg-run) (list (Fun (list (fresh cx (quote u))) body)))))
     ((Shift k b) (let ((n (fresh cx k))) (begin (rn-push! cx k n) (let ((res (seg-shift cx n (rename cx b)))) (begin (rn-pop! cx k) res)))))))

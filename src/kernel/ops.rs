@@ -131,6 +131,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-keep", |m, a| { m.keep_str(mem::str_bytes(a[0]), a[0]); Ok(a[0]) }),
     ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
     ("%sys-call", |m, a| super::sys::call(m, a)),
+    ("%syscall", |m, a| { let v = |i: usize| int(m, a[i]); super::sys::raw_call(m, [v(0)?, v(1)?, v(2)?, v(3)?, v(4)?, v(5)?, 0]) }),
     ("%clock", |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
     ("%peek", |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
     ("%word", |m, a| Ok(W::uint(unsafe { *(addr(m, a[0])? as *const W) }.payload()))),

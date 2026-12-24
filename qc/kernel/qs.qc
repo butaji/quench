@@ -529,9 +529,9 @@
              (begin (frame-leave! cx (%cons code (%cons fv as))) (at! cx (quote call))
                     (emit! cx (app (list (quote return_call_indirect) (sig-with mask n) code fv) as))))))))
 (define (atoms-in d n) (if (pair? d) (atoms-in (%cdr d) (atoms-in (%car d) n)) (%add n 1)))
-(define (prune-top e n)
+(define (prune-top e n kept)
   (let ((defs (tab-new (min-int n RENAME-SIZE))) (live (tab-new (min-int n RENAME-SIZE))))
-    (begin (live-all! (syms-of defs e (quote ())) defs live) (keep-live live e))))
+    (begin (live-all! (syms-of defs e kept) defs live) (keep-live live e))))
 (define (syms-of defs e acc) (fills defs)
   (match e
     ((Name x) (%cons x acc))

@@ -31,7 +31,7 @@ layouts! {
     pub u64: TAG_MIN TAG_CONST TAG_INT HDR_SIZE_MASK K_BLOCK K_PAIR K_CLO K_INT64 K_STR K_KONT;
     pub u32: HDR_SIZE_SHIFT LINE_SHIFT;
     pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_START S_CURSOR S_QUIET
-        S_BUDGET S_MINORS S_OVERFLOW S_SECOND S_ALLOCATED S_CODE_NEXT;
+        S_BUDGET S_MINORS S_OVERFLOW S_SECOND S_ALLOCATED S_CODE_NEXT S_SIXTH;
     u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
     usize: S_LIMIT S_HEAP_LO S_STATICS S_FRONTIER S_LINES S_MARKS S_SCAN S_NIL_WORD S_INT_WORD S_FLOAT_END S_LOG;
     pub(super) usize: STATE_WORDS S_HEAP_HI;
@@ -121,6 +121,7 @@ impl Mem {
         for (s, w) in [(S_NIL_WORD, W::NIL), (S_INT_WORD, W::uint(0)), (S_FLOAT_END, W((TAG_MIN - FLOAT_TAG) << TAG_SHIFT))] { m.set_st(s, w) }
         m.set_st(S_REFILL, W::NIL);
         m.set_st(S_OVERFLOW, W::NIL);
+        m.set_st(S_SIXTH, W(0));
         for (k, w) in KINDS.into_iter().zip(m.kinds) { let at = m.alloc_static(K_STR, str_words(k.len())); assert!(at.0 == w.0); fill_str(at, k.as_bytes(), &[]) }
         m
     }

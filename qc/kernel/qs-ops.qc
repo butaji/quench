@@ -312,6 +312,7 @@
   (list
     (%cons (quote %seg-suspend) (fn (cx a b as name) (shim cx (quote kq_seg_suspend) (list (bx cx a)))))
     (%cons (quote %seg-resume) (fn (cx a b as name) (shim cx (quote kq_seg_resume) (list (bx cx a) (bx cx b)))))
+    (%cons (quote %syscall) (fn (cx a b as name) (raw-int cx (call-value cx (app (quote (call (system (i64 i64 i64 i64 i64 i64) (i64)) kq_sys)) (map (fn (w) (int-of cx w)) as))))))
     (%cons (quote %state) (fn (cx a b as name) (k! (%add (tag-word (TAG-INT)) (num-at cx STATE)))))
     (%cons (quote %give) (fn (cx a b as name) (begin (emit! cx (list (quote store) (TRUSTED) (bx cx a) (list (quote %stt)) (%mul 8 (S-SECOND)))) (k! (NIL-WORD)))))
     (%cons (quote %code) (fn (cx a b as name) (raw-int cx (vl cx (list (quote load) (quote i64) (TRUSTED) (payload cx a) (%mul 8 (CLO-CODE)))))))
@@ -383,7 +384,7 @@
 (define (op-coded d) (-> (Term) (seq (pair sym (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int)))))
   (if (pair? d)
       (let ((r (%car d)) (more (op-coded (%cdr d))))
-        (if (%null? (kid r 6)) more (%cons (%cons (name-in-term (kid r 0)) (coded (%eq? (kid (kid r 2) 0) (quote int)) (%eq? (kid r 3) (quote bit)) (name-in-term (kid r 6)))) more)))
+        (if (case (kid r 6) ((() os) #t) (else #f)) more (%cons (%cons (name-in-term (kid r 0)) (coded (%eq? (kid (kid r 2) 0) (quote int)) (%eq? (kid r 3) (quote bit)) (name-in-term (kid r 6)))) more)))
       (quote ())))
 (define (coded ints? bit? op) (-> (truth truth sym) (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int)))
   (cond (ints? (if bit? (fn (cx a b as name) (cmp cx op a b)) (fn (cx a b as name) (int2 cx a b (fn (x y) (trimmed! cx op (vl cx (list op x y)) x y))))))

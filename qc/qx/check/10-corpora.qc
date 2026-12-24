@@ -18,7 +18,7 @@
 
 (define (FILES g) (files-in (%sys-read (quote qc/files.qc)) g))
 (define (CORE) (app (FILES (quote rules)) (quote (qc/kernel/surface.qc qc/files.qc qc/fronts.qc))))
-(define (LUA) (app (CORE) (app (concat-map FILES (quote (lua lua-parser printer))) (quote (qc/kernel/lua qc/kernel/lang.qc qc/kernel/lib/ qc/qx/lua-main.qc qc/kernel/heap.qc qc/kernel/shape.qc qc/kernel/layout.qc)))))
+(define (LUA) (app (CORE) (app (concat-map FILES (quote (lua lua-parser printer))) (quote (qc/kernel/lua qc/kernel/lang.qc qc/kernel/lib/ qc/qx/lua-main.qc qc/kernel/heap.qc qc/kernel/os.qc qc/kernel/shape.qc qc/kernel/layout.qc)))))
 (define (OFFLINE-READS) (app (CORE) (app (FILES (quote agree)) (quote (qc/kernel/eval.qc qc/kernel/tagged.qc)))))
 (define (program-reads ws) (-> ((seq sym)) (seq sym))
   (map source-of (keep (fn (l) (pair? l)) (split-lines (bytes (out-of (run-one (app (list (qx) (quote show) (quote sources)) ws))))))))
@@ -31,7 +31,7 @@
     ((wasm) (app (program-reads (quote (x.wasm prelude mix printer))) (app (CORE) (quote (tests/wasm/ qc/qx/link.qc src/)))))
     ((laws) (app (CORE) (app (LIB) (quote (qc/kernel/laws.qc qc/kernel/kernel-laws.qc)))))
     ((residual) (app (CORE) (quote (qc/kernel/residual/))))
-    ((heap) (app (CORE) (quote (qc/kernel/heap.qc qc/kernel/qs-ops.qc qc/kernel/heap-tests/))))
+    ((heap) (app (CORE) (quote (qc/kernel/heap.qc qc/kernel/os.qc qc/kernel/qs-ops.qc qc/kernel/heap-tests/))))
     ((mix residual-laws) (OFFLINE-READS))
     ((jones) (app (program-reads (quote (x.lua x.js prelude mix printer jones))) (app (READS (quote quench)) (app (OFFLINE-READS) (quote (qc/files.qc qc/kernel/ty qc/kernel/expr.qc qc/kernel/tab.qc qc/kernel/ops.qc qc/qx/work.qc qc/qx/jones.qc qc/qx/check/jones/))))))
     ((ts-types) (app (program-reads (quote (types))) (quote (qc/types/ qc/files.qc tests/types/ bench/next-app/server.ts bench/next-app/lib/))))
