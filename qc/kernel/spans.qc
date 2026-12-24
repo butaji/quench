@@ -227,7 +227,6 @@
     (cond ((not (if (%eq k (sn-hi b)) (within? k 0 63) #f)) (if (sn-small? a) SN-SMALL SN-INT)) ((sn-closed? a) (sn-int (%shr (sn-lo a) k) (%shr (sn-hi a) k)))
           ((%le k 2) SN-INT) (else (let ((top (%shl 1 (%sub 63 k)))) (sn-int (%sub 0 top) (%sub top 1)))))))
 (define (sn-ints-of fs g) (if (pair? fs) (if (pair? (%cdr fs)) (let ((a (sn-kind (%car fs) 1)) (b (sn-kind (%car (%cdr fs)) 1))) (if (if (sn-has? a 1) (sn-has? b 1) #f) (g a b) SN-INT)) SN-INT) SN-INT))
-; What is left of a division is no larger than the number divided, smaller than the divisor, and has the sign of the number divided.
 (define (sn-left a b)
   (let* ((most (if (if (sn-small? b) (%lt 0 (sn-lo b)) #f) (%sub (sn-hi b) 1) -1)) (known (sn-small? a))
          (lo (if known (if (%le 0 (sn-lo a)) 0 (sn-lo a)) (%sub 0 most))) (hi (if known (max-int 0 (sn-hi a)) most)))
