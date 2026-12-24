@@ -20,7 +20,7 @@ Quench runs JavaScript, Lua and WebAssembly from definitions written in **Quench
 - **P2:** `mix(mix, interpreter)` is a compiler.
 - **P3:** `mix(mix, mix)` is a compiler generator.
 
-All three pass as laws today (`qx check law`). Done means **typed Jones optimal**: a compiled program keeps no interpreter dispatch and no boxing its types rule out. Small programs on numbers reach it in QC, Lua and JS, with a proof for each (below); most Lua and JS programs do not yet.
+The projection equations and the absence of interpreter overhead are separate claims. `qx check pure-laws` still rejects P2 and P3 when interpreter syntax survives specialization. **Typed Jones optimality** also requires the generated code to eliminate dispatch, boxing and other work that its types and known inputs make unnecessary. The proofs below cover individual numeric kernels in QC, Lua and JS.
 
 ### What is proven
 
@@ -125,6 +125,8 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 | `qx build [OUT [lua\|js...]]` | Write the `quench` binary, with Lua and JavaScript in it, or only with the named ones |
 | `qx build node [OUT]` | Write the `node` binary (Linux x86-64; it needs glibc, and OpenSSL 3 for `crypto` and `tls`) |
 | `qx check [WORD...]` | Run the checks, all QC programs in [qc/qx/check/](qc/qx/check) (`law`, `lua-suite`, `test262`, ...) |
+| `qx check projection-laws` | Check shared specialization inputs, function metadata and syntax escapes without building all language images |
+| `qx check pure-laws` | Run the shared checks and test direct P1, P2 generation, P3 self-application and linked compiler evidence |
 | `qx check random lua\|js [COUNT] [SEED]` | Run random programs through the interpreter and P1, and shrink the first one that prints otherwise |
 | `qx qc FILE [ARGS]` | Run a QC program |
 | `qx kq-lua FILE` / `qx kq-js FILE` | Run Lua or JavaScript on the kernel |
