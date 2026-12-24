@@ -705,10 +705,10 @@ impl Gen {
                 self.done(v);
                 match (c, i.size) {
                     (Rm::Imm(k), 1) => { self.enc(0, false, &[0xc6], 0, m, false); self.byte(k as u8) }
-                    (Rm::Imm(k), _) => { self.enc(0, true, &[0xc7], 0, m, false); self.word(k) }
+                    (Rm::Imm(k), n) => { self.enc(0, n == 8, &[0xc7], 0, m, false); self.word(k) }
                     (Rm::Reg(r), 1) => self.enc(0, false, &[0x88], r, m, r >= 4),
                     (Rm::Reg(r), _) if r >= 16 => self.enc(0xf2, false, &[0x0f, 0x11], r, m, false),
-                    (Rm::Reg(r), _) => self.enc(0, true, &[0x89], r, m, false),
+                    (Rm::Reg(r), n) => self.enc(0, n == 8, &[0x89], r, m, false),
                     _ => return Err("qs: a store".into()),
                 }
             }

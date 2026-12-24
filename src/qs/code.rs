@@ -122,6 +122,15 @@ impl Arena {
         Ok(addr)
     }
 
+    /// Gives back what is not used, makes the rest executable for good and returns the next free page.
+    pub fn seal(self) -> io::Result<usize> {
+        let end = self.end;
+        let mut kept = std::mem::ManuallyDrop::new(self);
+        kept.end = kept.cur.next_multiple_of(PAGE);
+        unsafe { libc::munmap(kept.end as *mut _, end - kept.end) };
+        kept.make_executable().map(|()| kept.end)
+    }
+
     pub(super) fn base(&self) -> usize { self.base }
 
     pub(super) fn make_executable(&self) -> io::Result<()> {

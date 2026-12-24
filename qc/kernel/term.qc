@@ -1,7 +1,7 @@
 (define (call-of f as)
   (if (sym? f)
       (case f
-        ((%car reset %cdr %null? %kind %alloc) (list f (kid as 0)))
+        ((%car reset %cdr %null? %kind %len %alloc) (list f (kid as 0)))
         ((%cons) (list (quote %cons) (kid as 0) (kid as 1)))
         ((%eq?) (list (quote %eq?) (kid as 0) (kid as 1)))
         ((%load %slot) (list f (kid as 0) (kid as 1)))

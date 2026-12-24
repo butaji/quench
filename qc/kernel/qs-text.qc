@@ -76,7 +76,7 @@
     (case op
       ((=) (let ((r (rhs! c (nm (kid i 2)) (kids-from i 3)))) (made! c (%add 1 (def-val! c (nm (kid i 1)))) r)))
       ((at) (let ((n (name-ix! c (nm (kid a 0))))) (place-at! c (%add 1 (%add n (%shl (let-ix! c (nm (kid a 1))) 16))))))
-      ((store istore8) (let* ((x (val! c (kid a 1))) (p (val! c (kid a 2)))) (acts! c OP-STORE (%cons (memory (if (%eq? op (quote store)) 8 1) (kid a 0) 0) (%cons x (%cons p (signed (nt (kid a 3)) (quote ()))))))))
+      ((store istore8 istore32) (let* ((x (val! c (kid a 1))) (p (val! c (kid a 2)))) (acts! c OP-STORE (%cons (memory (case op ((store) 8) ((istore32) 4) (else 1)) (kid a 0) 0) (%cons x (%cons p (signed (nt (kid a 3)) (quote ()))))))))
       ((return) (let ((xs (vals! c a))) (acts! c OP-RET (list1 (if (pair? xs) (%add 1 (%car xs)) 0)))))
       ((return_call_indirect) (let* ((f (val! c (kid a 1))) (xs (vals! c (kids-from a 2)))) (acts! c OP-TAIL (%cons (sig-way (kid a 0)) (%cons f (counted xs))))))
       ((jump) (acts! c OP-JUMP (target! c (kid a 0))))

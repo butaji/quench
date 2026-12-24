@@ -1,4 +1,3 @@
-
 #![no_main]
 
 use std::io::Write;
@@ -14,7 +13,7 @@ fn end(said: Result<String, String>) -> Result<String, String> {
 fn run(args: Vec<String>) -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
     let node = args.first().is_some_and(|me| me.ends_with("node"));
-    let rest = match args.get(1..).unwrap_or_default() { [m, rest @ ..] if m == "--no-jit" || m == "--compile" => rest, all => all };
+    let rest = match args.get(1..).unwrap_or_default() { [m, rest @ ..] if m == "--no-jit" => rest, all => all };
     let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.first().or(args.first().filter(|_| node)) };
     let ext = if node { "node" } else { file.map_or("", |f| f.rsplit_once('.').map_or(f, |(_, e)| e)) };
     match (image::program(&exe, ext)?, file) {
