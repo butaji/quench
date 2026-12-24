@@ -13,7 +13,7 @@
 (define (mktable) (-> () LuaTable) (table0))
 (define (inner-table n)
   (let ((t (fill-block (%add T-WORDS n) 0)))
-    (begin (%store t T-SHAPE INNER) (%store t T-META (quote ())) (%store t T-ARRAY NO-ITEMS)
+    (begin (%store t T-SHAPE INNER) (%store t T-META (quote ())) (%store t T-ARRAY NO-ITEMS) (%store t T-N 0)
            (%store t T-SLOTS NO-SLOTS) (heap-inner! t T-SLOTS) t)))
 (define (inner-put t i v) (changes t) (%store t (%add T-WORDS i) v))
 (define (record-shape ks) (-> ((seq ShapeKey)) Shape) (fold shape-named INNER ks))
@@ -456,7 +456,7 @@
 (define (in-run? k m) (if (int? k) (if (%lt 0 k) (%le k m) #f) #f))
 (define (weak-run w i) (if (%null? (wt-get w i)) (%sub i 1) (weak-run w (%add i 1))))
 (define (run-values w m acc) (if (%lt 0 m) (run-values w (%sub m 1) (%cons (wt-get w m) acc)) acc))
-(define (run-array w m) (if (%eq? m 0) NO-ITEMS (block-from (run-values w m (quote ())))))
+(define (run-array w m) (if (%eq? m 0) NO-ITEMS (fill-list (fill-block m 0) (run-values w m (quote ())) 0)))
 (define (wtostrong! src dst i m)
   (if (%le (wt-cap src) i) 0
       (begin (if (wt-live? src i) (if (in-run? (wt-key src i) m) 0 (dict-place dst (wt-key src i) (wt-val src i))) 0)
