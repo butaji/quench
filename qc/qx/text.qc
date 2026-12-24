@@ -26,3 +26,4 @@
 (define (text-in d i) (%sys-text (kid d i)))
 (define (leaves t) (-> (data) int) (if (%eq? (%kind t) (quote list)) (+ (leaves (%car t)) (leaves (%cdr t))) 1))
 (define (wrote? file text) (if (%eq? 0 (%sys-write file text)) #t #f))
+(define (keep-text! file text) (if (wrote? file text) 0 (die (%symcat "cannot write " file))))
