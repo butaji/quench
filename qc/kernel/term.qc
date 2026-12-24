@@ -10,3 +10,4 @@
           ((%eq? h (quote fn)) (f (caddr t) (fold f s (cadr t))))
           (else (fold f s t)))))
 (define (plain-float? v) (%feq (%fsub v v) 0.0))
+(define (fold2 g acc xs ys) (if (if (pair? xs) (pair? ys) #f) (fold2 g (g (%car xs) (%car ys) acc) (%cdr xs) (%cdr ys)) acc))

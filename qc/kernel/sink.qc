@@ -78,7 +78,7 @@
     (cond ((if (pair? s) (is-own? o (cadr s)) #f) (unfilled o (cadddr s))) ((inner-own? o t) 0)
           ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
           (else (map-term (fn (x) x) (fn (x) (unfilled o x)) t)))))
-(define (late-made st bs) (late-from st (keep (fn (b) (alloc-n? (cadr b))) bs) bs (use-rows bs)))
+(define (late-made st bs) (let ((as (keep (fn (b) (alloc-n? (cadr b))) bs))) (if (%null? as) bs (late-from st as bs (use-rows bs)))))
 (define (late-from st as bs rows)
   (if (%null? as) bs (let ((now (late-one st (%car (%car as)) bs rows))) (late-from st (%cdr as) now (if (%eq? now bs) rows (use-rows now))))))
 (define (use-rows bs) (let ((own (fold own-put (quote ()) bs))) (fold (fn (b m) (binding-uses own b m)) (quote ()) (rev bs))))
@@ -112,7 +112,7 @@
   (if (idle-use? o t) (unfilled o t)
       (subst (fold (fn (b t) `(let ,(list1 b) ,t)) t (rev mine)) (map (fn (b) (%cons (%car b) (fresh-like st (quote v) (%car b)))) mine))))
 (define (own-blocks st bs)
-  (let ((as (keep (fn (b) (alloc-n? (cadr b))) bs)))
+  (let ((as (near-blocks (keep (fn (b) (alloc-n? (cadr b))) bs) bs)))
     (if (%null? as) bs
         (let* ((ends (last-uses (tbl-set-of (map (fn (b) (%car b)) as)) bs)) (cells (spine-cells as ends bs)))
           (%cons (own-bind st as cells ends bs (%car bs)) (map (fn (b) (own-bind st as cells ends bs b)) (%cdr bs)))))))

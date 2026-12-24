@@ -91,7 +91,7 @@
                  (if (%null? bad) #t (cat (list (itos (len bad)) (quote " of ") (itos (len rs)) (quote " crashing jobs passed: ") (shorten (%sys-show (outcome (%car bad))))))))))))
 (define (unbound-job) (list (quote sh) (quote -c) (cat (list "T=$(mktemp -d) && cp -r qc $T/ && ln -s $PWD/target $T/target && echo '(define (unbound-law-probe n) (each-int-gone n))' >> $T/qc/kernel/grow.qc && cd $T && " (qx) " show alone mix; R=$?; cd /; rm -rf $T; exit $R"))))
 (define (unbound-laws)
-  (begin (spawn (list (unbound-job)) (HANG-MS))
+  (begin (spawn (list (unbound-job)) (JOB-MS))
          (list (Law (quote unbound-name-refused-in-mix)
                     (if (if (= (%sys-result 0 0) 0) #f (has-text? (quote "each-int-gone is bound nowhere") (cat (list (%sys-result 0 2) (%sys-result 0 3))))) #t
                         (cat (list (quote "a mix file that calls a name nothing binds was built: ") (shorten (%sys-result 0 3)))))))))
