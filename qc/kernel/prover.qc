@@ -190,3 +190,7 @@
 (define (power-of? n) (-> (int) truth) (if (%lt 1 n) (%eq (%and n (%sub n 1)) 0) #f))
 (define (float-power? f) (-> (FactSet) truth)
   (let ((one (facts-one f))) (if (pair? one) (let ((x (%car one))) (if (flt? x) (if (%flt 0.0 x) (if (%fle x 1.0e300) (if (%fle 1.0e-300 x) (%eq (%and (%fbits x) 4503599627370495) 0) #f) #f) #f) #f)) #f)))
+(define (fact-ends? ends held) (-> (Effect Effect) truth) (any? (fn (w) (any? (fn (h) (word-meets? w h)) (effect-rows held))) (effect-rows ends)))
+(define (word-meets? w h) (-> ((pair sym int) (pair sym int)) truth)
+  (cond ((%eq (%and (%cdr w) (%cdr h)) 0) #f) ((%eq? (%car w) (quote new)) #f) ((%eq? (%car h) (quote new)) #f)
+        ((%eq? (%car w) (%car h)) #t) ((%eq? (%car h) (quote once)) #f) ((%eq? (%car w) ANY-SHAPE) #t) (else (%eq? (%car h) ANY-SHAPE))))

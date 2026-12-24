@@ -16,6 +16,7 @@
 (sig all-of (-> (Results) (seq Value)))
 (sig results (-> (int (seq Value)) Results))
 (sig heap-behead! (-> (Items int) Items))
+(sig slot-put (-> (Slots int Value) Value))
 (sig set-own (-> (LuaTable Value Value) Value))
 (sig get-own (-> (LuaTable Value) Value))
 (sig tostr (-> (Value) sym))
