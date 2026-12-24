@@ -106,7 +106,7 @@ target/quench app.lua
 target/quench app.js                         # or app.ts, app.mts
 ln -s quench target/node && target/node app.js   # the Node API and npm packages
 target/quench aot app.lua app                 # one standalone binary; needs only quench, not this repository
-target/quench aot app.js app                  # the specializer on the closed program, then the same Cranelift printer
+target/quench aot app.js app                  # the specializer on the closed program, then the same Cranelift printer; a script that names require, module, process or Buffer gets the Node API
 target/quench --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```
 
