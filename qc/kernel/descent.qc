@@ -97,7 +97,7 @@
 (define (gains-nothing? fx c l) (if (if (%eq (%load (%load fx NUMS) EXTERN) 0) (passed-on? fx c l) (all? (fn (x) (run-time? fx x)) (%car (%load (%load fx INFO) l)))) (big-fn? fx l) 0))
 (define (passed-on? fx c l)
   (%eq (len (keep (fn (x) (not (run-time? fx x))) (%car (%load (%load fx INFO) l)))) (len (keep (fn (a) (%null? (caddr a))) (arcs-to fx c l)))))
-(define (big-fn? fx l) (if (fits? (cadr (%load (%load fx INFO) l)) (if (%eq (%load (%load fx NUMS) EXTERN) 0) CALL-SIZE SHARE-SIZE)) 0 1))
+(define (big-fn? fx l) (if (fits? (cadr (%load (%load fx INFO) l)) SHARE-SIZE) 0 1))
 (define (one-stage? fx l) (if (all? (fn (p) (if (if (%eq (%load (%load fx NUMS) EXTERN) 0) #t (run-time? fx p)) 1 (begin (int! fx VISIT (%add (%load (%load fx NUMS) VISIT) 1)) (av-static? fx (%load (%load (%load fx AVS) A1) p))))) (%car (%load (%load fx INFO) l))) (big-fn? fx l) 0))
 (define (count-door fx c) (each (fn (p) (add-at fx DOORS (cadr p))) (%load (%load fx TGT) c)))
 (define (share fx c) (if (any? (fn (p) (if (by-name? fx (%car p)) (%lt (%mul 3 SHARE-SIZE) (own-size fx (%car p))) (if (%lt 1 (%load (%load (%load fx COLS) DOORS) (cadr p))) (if (plain-fn? fx (%car p)) 0 1) 0))) (%load (%load fx TGT) c)) (set-bit fx c SHARE) 0))

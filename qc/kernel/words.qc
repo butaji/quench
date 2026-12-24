@@ -39,7 +39,6 @@
     (else (quote none))))
 (define (writes-slot? h) (case h ((%store %slot!) #t) (else #f)))
 (define SHARE-SIZE 40)
-(define CALL-SIZE 12)
 (define COPY-SIZE (%mul 2 SHARE-SIZE))
 (define (fits? t n) (%le 0 (room-left t n)))
 (define (room-left t n) (if (%lt n 0) n (if (%eq? (%kind t) (quote list)) (room-left (%cdr t) (room-left (%car t) n)) (%sub n 1))))
