@@ -137,7 +137,7 @@
                  (let ((k (types-key rows bs)))
                    (match (kept-checks! st bs (if again (quote ()) (kepts-in (kid input 5) k))) ((Found fs ks whole _) (Found fs (%cons (Kept (quote %types) k (quote ()) (quote ()) (quote ()) (quote ()) 0) ks) whole (quote ())))))
                  (begin (check-lets! st program) (Found (texts) (quote ()) #t (quote ()))))
-        ((Found fs ks whole _) (Found fs ks whole (given-kinds st)))))))
+        ((Found fs ks whole _) (Found fs ks whole (if (%null? fs) (given-kinds st) (quote ()))))))))
 (define (given-kinds st) (-> (State) (seq (pair sym (pair int nil))))
   (concat-map (fn (x) (let ((g (row-named (%load st S-GIVES) x))) (if (pair? g) (given-kind x (type-of-term! st (%cdr g))) (quote ())))) (map named (tab-keys (%load st S-FNS)))))
 (define (given-kind x t) (-> (sym Type) (seq (pair sym (pair int nil))))
