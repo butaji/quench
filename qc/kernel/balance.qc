@@ -9,7 +9,7 @@
   (concat-map (fn (l) (if (%eq? (left-kind l) (quote test)) (app (note (quote born) (quote test) (left-place l))
     (match (left-why l) ((Chosen) (note (quote joined) (lost-at why) (left-place l))) (else (quote ())))) (quote ()))) ls))
 (define (work-of d) (-> (data) data) (list (quote work) (question d)))
-(define (worked r d) (-> (OnPath data) OnPath) (if (steady-op? (atom-name (kid d 0))) (learned r (work-of d) (quote yes)) r))
+(define (worked r d) (-> (OnPath data) OnPath) (if (if (steady-op? (atom-name (kid d 0))) (plain-read? d) #f) (learned r (work-of d) (quote yes)) r))
 (define (op-notes r after d h) (-> (OnPath OnPath data sym) (seq Left))
   (let ((args (all-kids (kids-from d 1))))
     (app (ends-between (facts-of r) (facts-of after))

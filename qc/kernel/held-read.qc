@@ -20,7 +20,7 @@
   (cond ((sym? d) (HeldIn (same-name h d) 0)) ((shut-data? d) (HeldIn d 0))
         (else (case (kid d 0)
           ((let) (let-once rs h (all-kids (kid d 1)) (kid d 2) (quote ()) 0))
-          ((if) (match (in-once rs h (kid d 1)) ((HeldIn c m) (let ((h2 (held-past h m))) (match (in-once rs h2 (kid d 2)) ((HeldIn a n) (match (in-once rs h2 (kid d 3)) ((HeldIn b o) (HeldIn `(if ,c ,a ,b) (%or m (%or n o)))))))))))
+          ((if) (match (in-once rs h (kid d 1)) ((HeldIn c m) (let ((h2 (held-past h m))) (match (in-once rs h2 (kid d 2)) ((HeldIn a n) (match (in-once rs h2 (kid d 3)) ((HeldIn b o) (HeldIn (if (%eq m 0) `(if ,c ,(arm-asked c a 2) ,(arm-asked c b 3)) `(if ,c ,a ,b)) (%or m (%or n o)))))))))))
           ((fn) (HeldIn `(fn ,(kid d 1) ,(alone-once rs h (on-path (quote ())) (kid d 2))) 0))
           ((shift) (HeldIn `(shift ,(kid d 1) ,(alone-once rs h (on-path (quote ())) (kid d 2))) (if (inside? (kid d 1) (kid d 2)) STIRRED 0)))
           (else (called-once rs h d))))))
