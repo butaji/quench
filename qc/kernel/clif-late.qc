@@ -15,7 +15,7 @@
     (else #f)))
 (define (calls-none? e) (-> (Expr) truth)
   (match e
-    ((Let bs b) (if (all? (fn (c) (if (join-bind? c) (calls-none? (fn-body (bind-value c))) (call-free? (bind-value c)))) bs) (calls-none? b) #f))
+    ((Let bs b) (if (all? (fn (c) (if (join-bind? c) (calls-none? (body-of-fn (bind-value c))) (call-free? (bind-value c)))) bs) (calls-none? b) #f))
     ((If _ a o) (if (calls-none? a) (calls-none? o) #f))
     (else #t)))
 (define (call-free? e) (-> (Expr) truth)
@@ -42,7 +42,6 @@
     ((If c a o) (if (if (if (among? c ns) #t (if (lit? a) (lit? o) #f)) (%lt (late-size b) LATE-COST) #f) (late-tail cx xs ns (If c (Let (list (Bind x a)) b) (again-bound cx x o b))) (Let (list (Bind x v)) b)))
     (else (Let (list (Bind x v)) b))))
 (define (join-bind? c) (-> (Bind) truth) (if (join-name? (bind-name c)) (match (bind-value c) ((Fun _ _) #t) (else #f)) #f))
-(define (fn-body e) (-> (Expr) Expr) (match e ((Fun _ b) b) (else e)))
 (define (late-join cx xs ns j f) (-> (PCx (seq sym) (seq sym) sym Expr) Bind)
   (match f ((Fun ps b) (let ((ys (app ps xs))) (Bind j (Fun ps (apart-of ys (late-tail cx ys ns b)))))) (else (Bind j f))))
 (define (late-joined cx xs ns x v b) (-> (PCx (seq sym) (seq sym) sym Expr Expr) Expr)
@@ -52,7 +51,7 @@
 (define (plain-let? v) (-> (Expr) truth) (match v ((Let bs _) (if (any? join-bind? bs) #f #t)) (else #f)))
 (define (asks-number? v ns) (-> (Expr (seq sym)) truth)
   (match v
-    ((Let bs b) (if (any? (fn (c) (if (join-bind? c) (asks-number? (fn-body (bind-value c)) ns) #f)) bs) #t (asks-number? b (number-names bs ns))))
+    ((Let bs b) (if (any? (fn (c) (if (join-bind? c) (asks-number? (body-of-fn (bind-value c)) ns) #f)) bs) #t (asks-number? b (number-names bs ns))))
     ((If c a o) (cond ((among? c ns) #t) ((number-test? c) #t) ((asks-number? a ns) #t) (else (asks-number? o ns))))
     (else #f)))
 (define (late-ends cx x v b) (-> (PCx sym Expr Expr) Expr)
