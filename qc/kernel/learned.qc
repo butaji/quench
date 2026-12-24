@@ -1,5 +1,5 @@
-(data (Sites (made slot-empty)) (Sites (noted (seq Noted))))
-(data Noted (Noted (line int) (name sym) (cache Cache)))
+(data (Sites (made slot-empty)) (Sites (noted (seq SiteNote))))
+(data SiteNote (SiteNote (line int) (name sym) (cache Cache)))
 (data (Envs (made envs-new)) (Envs (rest frames Frame)))
 (data (Loose (made loose-new)) (Loose (mode int) (env (or nil Frame)) (live bool)))
 (data (Hot (made hot-new)) (Hot (warm Warm) (env Loose) (body Written) (known (seq Value))))
@@ -32,16 +32,16 @@
 (define (use-key name line) (%xor (%hash name) (%mul line 1048583)))
 (define (by-cost look ns us got)
   (if (%null? ns) got
-      (match (%car ns) ((Noted line name c) (by-cost look (%cdr ns) us (if (tbl-has? us (use-key name line)) (ranked (cost-of look (learned c)) (%car ns) got) got))))))
-(define (ranked cost n rs) (-> (int Noted (seq (pair int Noted))) (seq (pair int Noted)))
+      (match (%car ns) ((SiteNote line name c) (by-cost look (%cdr ns) us (if (tbl-has? us (use-key name line)) (ranked (cost-of look (learned c)) (%car ns) got) got))))))
+(define (ranked cost n rs) (-> (int SiteNote (seq (pair int SiteNote))) (seq (pair int SiteNote)))
   (if (%null? rs) (list1 (%cons cost n)) (if (%le cost (%car (%car rs))) (%cons (%cons cost n) rs) (%cons (%car rs) (ranked cost n (%cdr rs))))))
 (define (cost-of look c) (-> (Look (or nil Cache)) int)
   (if (%null? c) 0
       (let ((v (value-at c)))
         (let ((h (hot-held v))) (if (%null? h) 0 (body-cost look (%load h 2)))))))
-(define (seen-each look ns got) (-> (Look (seq (pair int Noted)) (seq any)) (seq any))
+(define (seen-each look ns got) (-> (Look (seq (pair int SiteNote)) (seq any)) (seq any))
   (if (%null? ns) got
-      (match (%cdr (%car ns)) ((Noted line name at)
+      (match (%cdr (%car ns)) ((SiteNote line name at)
         (let ((c (learned at)) (heat (look-heat look)))
           (seen-each look (%cdr ns)
             (if (%null? c) got
@@ -66,7 +66,6 @@
   (let ((h (%load c 5)) (sh (%load c 0))) (if (if (block? h) (from-same? h c) #f) (%load h T-SHAPE) sh)))
 (define (from-same? t c) (-> (LuaTable Cache) truth)
   (let ((sh (%load c 0))) (if (%null? sh) #f (same? (shape-from (%load t T-SHAPE)) (shape-from sh)))))
-(define (block-held heat b) (-> (Heat (or Shape LuaTable nil)) Held) (changes heat) (begin (held-by heat b) (HeldAt (%addr b))))
 (define (named h f) (-> (Hot Value) Hot) (changes h) (begin (%store h 3 (%cons f (%load h 3))) h))
 (define (shape-from sh) (-> (Shape) Shape)
   (let ((from (%load (shape-root sh) SH-FROM))) (if (%null? from) sh (if (%eq (shape-count from) (shape-count sh)) from sh))))

@@ -150,8 +150,6 @@
 (define (lone? steps mt) (-> ((seq Hop) (or nil LuaTable)) truth)
   (cond ((%null? mt) #t) ((%null? steps) #f) (else (match (%car steps) ((Hop over i _ _ _ _) (if (%lt i 0) (shaped? mt over) #f))))))
 (define (field-to-rest c t k v d) (-> (Cache Value Value Value Site) Value) (if (block? t) (field-put c t k v d) (set-index-loop t k v d 0)))
-(define (at? here h) (-> (int Held) truth) (match h ((HeldAt place) (%eq here place))))
-(define (shaped? t shape) (at? (%addr (%load t T-SHAPE)) shape))
 (define (stepped steps at c t k d) (-> ((seq Hop) LuaTable Cache LuaTable Value Site) Value)
   (let ((mt (%load at T-META)))
     (if (%null? mt) mt
