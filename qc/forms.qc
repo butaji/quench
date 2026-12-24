@@ -37,7 +37,7 @@
   (cx-bin 0 (f js-le) (a (ref-reader 0)))
   (cx-bin 0 (f js-le))
   (cx-branch 0 (c (cx-bin 0 (f js-lt) (a (ref-reader 0)) (b (ref-reader 0)))))
-  (cs-for 5 (t (cx-bin 0 (f js-lt) (a (ref-reader 0)) (b (ref-reader 0)))) (u (cx-rmw 1 (start to-numeric) (g (ref-reader 0)) (combine (cx-update 0)) (s (ref-writer 0)))))
+  (cs-for 4 (t (cx-bin 0 (f js-lt) (a (ref-reader 0)) (b (ref-reader 0)))) (u (cx-rmw 1 (start to-numeric) (g (ref-reader 0)) (combine (cx-update 0)) (s (ref-writer 0)))))
   (cx-call-member 3 (o (ref-reader 0)) (k (cx-const 0)) (g (member-by 2 (get js-method-at))) (send (cx-send 1)))
   (cx-call-member 3 (o (ref-reader 0)) (k (cx-const 0)) (g (member-by 2 (get js-method-at))) (send (cx-send 2 (a (ref-reader 0)))))
   (cx-call-member 3 (k (cx-const 0)) (g (member-by 2 (get js-method-at))) (send (cx-send 2)))
