@@ -19,7 +19,7 @@
 (data (Size bare) (SizeOf (of (pair int int))))
 (data (Host list) ((Host = host) (params int) (run Run)))
 
-(define (tostr v) (if (int? v) (int-text v) v))
+(define (tostr v) (short-text v))
 (define (truthy? v) (not (%eq v 0)))
 (define NO-FLOATS (arr 0 0.0))
 (define (floats-of n) (-> (int) (block (rest float))) (if (%eq n 0) NO-FLOATS (arr n 0.0)))

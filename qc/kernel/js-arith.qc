@@ -15,7 +15,6 @@
                 (if (big? x) (if (big? y) (big-math op x y) (throw-type (quote bigint-mix)))
                     (if (big? y) (throw-type (quote bigint-mix)) (num-math op x y)))))))))
 (define (text-pair? a b) (-> (JSValue JSValue) Truth) (if (text? a) (if (text? b) #t (int? b)) (if (int? a) (text? b) #f)))
-(define (short-text v) (if (int? v) (int-text v) v))
 (define (math-rare op a b) (-> (sym JSValue JSValue) JSValue) (begin (quote apart) (js-math op a b)))
 (define (to-default v) (if (obj? v) (to-primitive v (quote ())) v))
 (define (num-math op x y) (-> (sym (or int float) (or int float)) (or int float))
