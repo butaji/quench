@@ -74,7 +74,7 @@
 (define (ty-fill-list o i xs) (-> ((class typed) int (seq JSValue)) int)
   (if (%null? xs) 0 (begin (ty-put o i (%car xs)) (ty-fill-list o (%add i 1) (%cdr xs)))))
 (define (ty-iter-method a)
-  (let ((m (js-get a SYM-ITER)))
+  (let ((m (js-get-at ITER-SITE a SYM-ITER)))
     (cond ((nullish? m) #f) ((callable? m) m) (else (throw-type (quote not-iterable))))))
 (define (ty-create C n) (let ((cargs (list n))) (ty-created (js-construct C cargs C) cargs #t)))
 (define (ty-build C xs) (-> (JSValue (seq JSValue)) (class typed)) (let ((o (ty-create C (len xs)))) (begin (ty-fill-js o 0 xs) o)))
