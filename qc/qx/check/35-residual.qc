@@ -336,6 +336,9 @@
           (excluded-parameter
             (let ((f (fn (y) (if (%eq? (%kind y) (quote int)) 1 2)))) (if (%eq? (%kind x) (quote int)) 0 (f x)))
             (let ((f (fn (y) (if (quote #f) 1 2)))) (if (%eq? (%kind x) (quote int)) 0 (f x))))
+          (lifted-private-stores
+            (let ((v (let ((f (fn (x) (g x)))) (let ((e (%alloc 2))) (let ((a (%store e 0 f))) (let ((b (%slot! e 1 y))) (f b))))))) (use v))
+            (let ((f (fn (x) (g x)))) (let ((a f)) (let ((b y)) (let ((v (f b))) (use v))))))
           (captured-stable-and-late
             (let ((e (%alloc 3))) (let ((u (%store e 0 source))) (let ((a (%slot! e 1 (quote ())))) (let ((g (fn () (%load e 0)))) (let ((f (fn () (%slot e 1)))) (let ((y (mk f))) (let ((w (%store e 2 y))) (let ((z (%slot! e 1 y))) (h g f w)))))))))
             (let ((u source)) (let ((a (quote ()))) (let ((g (fn () source))) (let ((f (fn () z)) (y (mk f)) (w y) (z y)) (h g f w))))))
@@ -403,6 +406,17 @@
           (excluded-escape
             (let ((f (fn (y) (if (%eq? (%kind y) (quote int)) 1 2)))) (if (%eq? (%kind x) (quote int)) (save f) (f x)))
             (let ((f (fn (y) (if (quote #f) 1 2)))) (if (%eq? (%kind x) (quote int)) (save f) (f x))))
+          (free-level-name (let ((x 1)) (f @0 x)) (let ((x 1)) (f x x)))
+          (free-proof-name (let ((x (g))) (f @proof:0 x)) (let ((x (g))) (f x x)))
+          (lifted-private-capture
+            (let ((v (let ((f (fn (x) (g x)))) (let ((e (%alloc 1))) (let ((a (%store e 0 f))) (f y)))))) (use f v))
+            (let ((f (fn (x) (g x)))) (let ((a f)) (let ((v (f y))) (use f v)))))
+          (lifted-recursive-capture
+            (let ((v (let ((e (%alloc 1))) (let ((a (%store e 0 y))) (fn () (use a v)))))) (v))
+            (let ((a y)) (let ((v (fn () (use a v)))) (v))))
+          (lifted-escaping-store
+            (let ((e (%alloc 1))) (let ((a (%store e 0 y))) (use e a)))
+            (let ((a y)) (use y a)))
           (captured-shadow
             (let ((e (%alloc 3))) (let ((u (%store e 0 source))) (let ((a (%slot! e 1 (quote ())))) (let ((g (fn (source) (%load e 0)))) (let ((f (fn () (%slot e 1)))) (let ((y (mk f))) (let ((w (%store e 2 y))) (let ((z (%slot! e 1 y))) (h g f w)))))))))
             (let ((u source)) (let ((a (quote ()))) (let ((g (fn (source) source))) (let ((f (fn () z)) (y (mk f)) (w y) (z y)) (h g f w))))))
