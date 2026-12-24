@@ -6,8 +6,6 @@
     (let* ((t (typed-again st (once-named st (clean st (whole-term d) 8)) 32))
            (b (sunk-conses (pure st given (watched st t (trim-units (direct-units t)))))))
       (short-names (with-consts st (watched st b (loop-slots st (loops-seen b) b 1)))))))
-;; Specialization can leave a function whose whole body just calls a sibling.
-;; Substitute only values. An expression may have effects even if unused.
 (define (direct-entry group b entries)
   (let* ((f (cadr b)) (e (caddr f)))
     (if (if (pair? e) (if (sym? (%car e)) (if (names-get group (%car e))
@@ -17,8 +15,8 @@
   (if (pair? t)
       (let ((f (if (sym? (%car t)) (names-or entries (%car t) 0) 0)))
         (if (if (pair? f) (if (%eq (len (cadr f)) (len (%cdr t))) (all? atom? (%cdr t)) #f) #f)
-            (let ((args (zip (cadr f) (%cdr t))) (call (caddr f)))
-              (%cons (%car call) (map (fn (x) (if (sym? x) (found-or (assoc-name x args) x) x)) (%cdr call))))
+            (let ((args (hm-of (zip (cadr f) (%cdr t)) (%add 1 (len (%cdr t))))) (call (caddr f)))
+              (%cons (%car call) (map (fn (x) (if (sym? x) (hm-or args x x) x)) (%cdr call))))
             (map-term (fn (x) x) (fn (x) (direct-calls entries x)) t)))
       t))
 (define (direct-units t)
