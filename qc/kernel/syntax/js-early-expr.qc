@@ -152,7 +152,7 @@
 (define WAIT-LEAST 128)
 (define (waiting cx at end body name params gen async arrow method) (-> (int int Token (seq Stmt) (or nil Word) (seq Target) int int int int) (seq Stmt))
   (if (if (%and cx (CAN-WAIT)) (let ((size (%sub (tstart end) at))) (if (%lt WAIT-LEAST size) (%lt size WAIT-MOST) #f)) #f)
-      (let ((facts (cx-bits (nodes-facts body 0) OF-STRICT (ee-use-strict? body))))
+      (let ((facts (cx-bits (nodes-facts body) OF-STRICT (ee-use-strict? body))))
         (if (%lt 0 (%and facts (%or OF-LATER (%or OF-EVAL (%or OF-CLASS (if arrow (%or OF-ARGUMENTS OF-HOME) 0)))))) body
             (begin (ee-fn-core name params body gen async arrow method 0 (Early (strict-in? cx) 1 0 0 0 (quote ()) (quote ()) 0 0 0 0 0 (if (module? cx) 1 0) (quote ())) (if method 1 0) 0)
                    (list (Later (src-text (tsrc end)) (cx-bits (cx-off cx (SEES-CALLERS)) (AS-SCRIPT) (script-src? (tsrc end))) at
@@ -167,8 +167,8 @@
     (ee-each ee-stmt body scx)))
 (define (ee-member-def m cx)
   (match m
-    ((StaticBlock _ _ body _ _) (ee-static-block body cx))
-    ((MemberDef kind key value _ kk) (ee-member-value (word-text kind) key value kk cx))))
+    ((StaticBlock _ _ body _ _ _) (ee-static-block body cx))
+    ((MemberDef kind key value _ kk _) (ee-member-value (word-text kind) key value kk cx))))
 (define (ee-member-value kind key value kk cx)
   (cond ((%eq? kind (quote field)) (begin (ee-key key kk cx) (ee-expr-opt value (ee-field-cx cx))))
         (else (begin (ee-key key kk cx) (if (%null? value) 0 (ee-method value cx 0))))))

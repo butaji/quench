@@ -56,7 +56,7 @@
       (if (ts-index? z) (ts-no-member cx z) (class-member-rest cx z (if dec a (tstart z)) 1 count)))))
 (define (static-block-member cx t) (-> (int Token) (pair MemberDef Token))
   (let ((r (block-body (cx-on (cx-off cx (IN-GEN)) (%or (IN-FN) (IN-STATIC))) t)))
-    (%cons (StaticBlock (str-of (quote static-block)) (quote ()) (%car r) 1 0) (%cdr r))))
+    (%cons (StaticBlock (str-of (quote static-block)) (quote ()) (%car r) 1 0 (nodes-facts (%car r))) (%cdr r))))
 (define (class-member-rest cx t a static count) (-> (int Token int int int) (pair Made Token))
   (let* ((async (cls-modifier? t (quote async))) (t1 (if async (nx t) t)) (gen (if (tk? t1 (quote *)) 1 0))
          (t2 (if gen (nx t1) t1)) (acc (if (if async 0 (if gen 0 1)) (cls-acc-word t2) 0)) (t3 (if acc (nx t2) t2)))
@@ -91,7 +91,7 @@
              (f (if ctor (ts-ctor (%car r)) (%car r))))
         (acc-check acc f)
         (cls-method-params-check f)
-        (%cons (if ctor (Ctor f (ts-prop-fields (%car r))) (Members (list (MemberDef (cls-kind-word acc) (%car k) f static (%cdr k)))))
+        (%cons (if ctor (Ctor f (ts-prop-fields (%car r))) (Members (list (member-def (cls-kind-word acc) (%car k) f static (%cdr k)))))
                (%cdr r)))))
 (define (cls-method-ctor static async gen acc k) (-> (int int int (or int sym) (pair Expr int)) int)
   (let ((ctor (if static 0 (cls-named? k (quote constructor)))))
@@ -139,7 +139,7 @@
   (if (cls-field-bad? static async gen acc k) (unexpected)
       (let* ((r (cls-field-value cx t)) (z (semi (%cdr r))))
         (%cons (if auto (cls-auto (%car k) (%cdr k) (%car r) static count)
-                   (Members (list (MemberDef (str-of (quote field)) (%car k) (%car r) static (%cdr k)))))
+                   (Members (list (member-def (str-of (quote field)) (%car k) (%car r) static (%cdr k)))))
                z))))
 (define (cls-field-bad? static async gen acc k) (-> (int int int (or int sym) (pair Expr int)) int)
   (if (if async 1 (if gen 1 (if acc 1 0))) 1
@@ -154,10 +154,10 @@
 (define (cls-auto key kk v static count) (-> (Expr int (or nil Expr) int int) Made)
   (let* ((slot (text-expr (%symcat (quote %accessor) (%symcat (tk1 58) (int-text count)))))
          (mem (Member (This) slot 2 0)))
-    (Members (list (MemberDef (str-of (quote field)) slot v static 2)
-                   (MemberDef (str-of (quote get)) key
+    (Members (list (member-def (str-of (quote field)) slot v static 2)
+                   (member-def (str-of (quote get)) key
                               (fn-expr (quote ()) (quote ()) (list (Return mem 0)) 0 0 (quote ()) 0) static kk)
-                   (MemberDef (str-of (quote set)) key (cls-setter slot) static kk)))))
+                   (member-def (str-of (quote set)) key (cls-setter slot) static kk)))))
 (define (cls-setter slot) (-> (Expr) Expr)
   (fn-expr (quote ()) (list (Bound (quote value)))
             (list (ExprStmt (Assign (str-of (quote =)) (MemberTarget (This) slot 2 0) (Ident (str-of (quote value)) 0) 0) 0))
@@ -167,7 +167,7 @@
   (if (%null? xs) (app (rev names) (rev slots))
       (let ((rest (%cdr xs)))
         (match (%car xs)
-          ((MemberDef kind key _ static kk)
+          ((MemberDef kind key _ static kk _)
            (let ((name (member-text key)))
              (cond ((if (%eq kk 2) 0 1) (cls-privs-go rest names slots seen))
                    ((%eq (%symbyte name 0) 37) (cls-privs-go rest names (%cons (Word name) slots) seen))
@@ -175,7 +175,7 @@
                    (else (let* ((code (cls-code kind static)) (new (not (nm-has? seen name))))
                            (begin (if new 0 (cls-pair seen name code))
                                   (cls-privs-go rest (if new (%cons (Word name) names) names) slots (cls-priv-seen seen name code))))))))
-          ((StaticBlock _ _ _ _ _) (cls-privs-go rest names slots seen))))))
+          ((StaticBlock _ _ _ _ _ _) (cls-privs-go rest names slots seen))))))
 (define (member-text k) (-> (Expr) sym) (match k ((Text t) t) (else "")))
 (define (cls-priv-seen seen key st) (nm-add (nm-add seen key) (cls-half key st)))
 (define (cls-half key st) (%symcat (int-text st) (%symcat (quote /) key)))
@@ -194,8 +194,8 @@
   (if (%null? ms) 0 (if (cls-memberdef-bad? (%car ms)) 1 (cls-bad-mems (%cdr ms)))))
 (define (cls-memberdef-bad? m) (-> (MemberDef) int)
   (match m
-    ((MemberDef kind _ v _ _) (cls-opt-expr-bad? v 1 0 (if (str-is? kind (quote field)) 2 0)))
-    ((StaticBlock _ _ body _ _) (cls-any-bad? cls-stmt-bad? body 1 0 14))))
+    ((MemberDef kind _ v _ _ _) (cls-opt-expr-bad? v 1 0 (if (str-is? kind (quote field)) 2 0)))
+    ((StaticBlock _ _ body _ _ _) (cls-any-bad? cls-stmt-bad? body 1 0 14))))
 (define (cls-name-bad? name ar) (-> (Word int) int)
   (if (if (%and ar 2) (str-is? name (quote arguments)) 0) 1
       (if (if (%and ar 4) (str-is? name (quote await)) 0) 1 0)))
@@ -206,7 +206,7 @@
 (define (cls-any-bad? bad? xs sp sc ar) (if (%null? xs) 0 (if (bad? (%car xs) sp sc ar) 1 (cls-any-bad? bad? (%cdr xs) sp sc ar))))
 (define (cls-memberkey-bad? m sp sc ar) (-> (MemberDef int int int) int)
   (match m
-    ((MemberDef _ key _ _ kk) (if (%eq kk 1) (cls-expr-bad? key sp sc ar) 0))
+    ((MemberDef _ key _ _ kk _) (if (%eq kk 1) (cls-expr-bad? key sp sc ar) 0))
     (else 0)))
 (define (cls-member-walk of key sp sc ar) (-> (Expr Expr int int int) int)
   (if (cls-super-bad? of sp) 1

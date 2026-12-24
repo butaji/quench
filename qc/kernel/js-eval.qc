@@ -1,4 +1,5 @@
 (data (ParseOut list) ((ParseErr = error) (rest message sym)) ((ParseOk = Script) (body (seq Tree)) (callers int) (types Types)))
+(data (EvalAt (made eval-at)) (EvalAt (goal Goal) (sc Scope)))
 (data (Home list) ((GlobalHome = global)) ((LocalHome = local)) ((LexHome = lex)) ((VarsHome = vars) (hops int)))
 (define (parse-script m src goal) (-> (sym sym Goal) (pair (seq Tree) int))
   (let ((r (realm-here m)))
@@ -19,6 +20,7 @@
       (let ((r (eval-priv-names (%cdr sc)))) (match (%car sc) ((Level _ binds) (app (keep priv-name? (map sc-name binds)) r)) (else r)))))
 (define (priv-name? n) (-> (sym) truth) (%eq? (%symbyte n 0) 35))
 
+(define (eval-at goal sc) (-> (Goal Scope) EvalAt) (let ((b (%alloc 2))) (begin (%store b 0 goal) (%store b 1 sc) b)))
 (define (direct-eval-value v at here) (-> (JSValue EvalAt Env) JSValue)
   (if (str? v) (match at ((EvalAt goal sc) (let ((u (parse-script (sc-realm sc) (flat v) goal))) (eval-script (%car u) (callers-sc (%cdr u) (reheated sc)) here)))) v))
 (define (indirect-eval-value v at) (-> (JSValue EvalAt) JSValue) (direct-eval-value v at EMPTY-ENV))

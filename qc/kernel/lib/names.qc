@@ -20,9 +20,8 @@
   (if (%null? ks) got
       (let* ((e (%car ks)) (k (%car (%cdr e))) (hit (nm-at t (%car e) k)))
         (nm-pick (%cdr (%cdr ks)) t (nm-pick (%car (%cdr ks)) t (if (%null? hit) got (nm-set got (%car e) k (%cdr hit))))))))
-(define NAMES-FEW 32)
-(define (nm-left t n) (if (%null? t) n (if (%lt n 1) 0 (nm-left (%cdr (%cdr t)) (nm-left (%car (%cdr t)) (%sub n 1))))))
-(define (nm-only ks t) (if (%lt 0 (nm-left t NAMES-FEW)) t (nm-pick ks t (quote ()))))
+(define (nm-within? t ks) (if (%null? t) #t (if (%null? ks) #f (if (nm-within? (%car (%cdr t)) (%car (%cdr ks))) (nm-within? (%cdr (%cdr t)) (%cdr (%cdr ks))) #f))))
+(define (nm-only ks t) (if (nm-within? t ks) t (nm-pick ks t (quote ()))))
 (define (nm-names t acc) (if (%null? t) acc (nm-names (%car (%cdr t)) (%cons (%car (%cdr (%car t))) (nm-names (%cdr (%cdr t)) acc)))))
 (define (nm-set-of ks) (nm-fill (quote ()) ks))
 (define (nm-rows f t acc) (if (%null? t) acc (nm-rows f (%car (%cdr t)) (%cons (f (%cdr (%car t))) (nm-rows f (%cdr (%cdr t)) acc)))))

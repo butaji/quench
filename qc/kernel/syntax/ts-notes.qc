@@ -56,4 +56,4 @@
   (match m ((TMem _ name ty _ _) (if (%null? ty) acc (if (%eq (note-of ty) note) (%cons (Word name) acc) (noted-names ty note acc))))))
 
 (define (ts-prop-fields f) (-> (Expr) (seq MemberDef))
-  (match f ((FuncExpr _ ps _ _ _ _ _ _) (fold (fn (name out) (%cons (MemberDef (str-of (quote field)) (Text name) (quote ()) 0 0) out)) (quote ()) (ts-props ps))) (else (quote ()))))
+  (match f ((FuncExpr _ ps _ _ _ _ _ _) (fold (fn (name out) (%cons (member-def (str-of (quote field)) (Text name) (quote ()) 0 0) out)) (quote ()) (ts-props ps))) (else (quote ()))))
