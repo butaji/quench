@@ -1,7 +1,7 @@
 (define (all-of r) (-> (Results) (seq Value)) (begin (quote apart) (if (more? r) (%cdr r) (list1 r))))
 (define (results n vs) (if (%null? vs) (none-of n) (if (%null? (%cdr vs)) (%car vs) (several n (%car vs) vs))))
 (define (several n v vs) (-> (int Value (seq Value)) Results) (if (many? n) (%cons MANY vs) v))
-(define (call-fn f args w) (spread (fn (n a b c more) (f (%add w n) a b c more)) args))
+(define (call-fn f args w) (spread f w args))
 (define (call-desc f args w s) (-> (Value (seq Value) int Site) Results)
   (if (fn? f) (call-fn f args w)
       (let ((h (meta-of f (quote __call)))) (if (%null? h) (kind-error (quote "call a ") f s) (call-desc h (%cons f args) w s)))))

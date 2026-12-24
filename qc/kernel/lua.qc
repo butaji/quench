@@ -58,6 +58,7 @@
   (leveled (meta-rec ev (%car s)) (fn () (if (fn? h) (call-fn h args 0) (call-desc h args 0 (meta-site ev s))))))
 (define (mm-call h ev args) (-> (Value sym (seq Value)) Value) (leveled (meta-rec ev C-POS) (fn () (call-desc h args 0 NOSITE))))
 (define (rec-label nm) (if (%eq? (%car nm) METAMETHOD) (meta-name (%cdr nm)) (%cdr nm)))
+(define (call-done f args) (-> (Value (seq Value)) Results) (leveled C-REC (fn () (call-desc f args 0 NOSITE))))
 (define (call-value f args) (-> (Value (seq Value)) (seq Value)) (all-of (leveled C-REC (fn () (call-desc f args MANY-N NOSITE)))))
 (define (cx-global name sc) (-> (sym Scope) Code)
   (cond ((not-null? (addr ENV-NAME sc)) (let ((h (cx-var ENV-NAME sc))) (fn (env) (index-apply (h env) name NOSITE))))

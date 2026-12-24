@@ -93,6 +93,6 @@
            (match tree
              ((Error m) (lua-raise m))
              (else (let ((chunk (main-chunk tree (quote ()) (quote ()) live fx #f)))
-                     (begin (fill-args! args) (call-value chunk args)
+                     (begin (fill-args! args) (call-done chunk args)
                             (fin-drain!) (fin-close-from (%load (prog) S-FIN-LAST))
                             (quote ()))))))))
