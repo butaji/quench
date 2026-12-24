@@ -1,4 +1,4 @@
-; An arm that can't end without a call of a helper outside the unit, while the other arm can, is the rare one. A block reached only through such
+; An arm that can't end without a call of a helper outside the unit, or of a rare function, while the other arm can, is the rare one. A block reached only through such
 ; an arm is cold: it lies behind the hot code and the registers are given out for the hot blocks first.
 (define (cold-marked cx bs) (-> (PCx (seq data)) (seq data))
   (if (any? (fn (b) (helps? cx b)) bs)
@@ -12,7 +12,7 @@
 (define (helps? cx b) (-> (PCx data) truth) (any? (fn (i) (helper-call? cx i)) (stmts-of b)))
 (define (helper-call? cx i) (-> (PCx data) truth)
   (let ((c (if (%eq? (nm (kid i 0)) (quote =)) (kids-from i 2) i)))
-    (case (nm (kid c 0)) ((call return_call) (let ((n (tab-get (counts-in cx FOBJ) (nm (kid c 2))))) (if n (%lt (%cdr n) 0) #f))) (else #f))))
+    (case (nm (kid c 0)) ((call return_call) (if (%lt (mark-of (counts-in cx FOBJ) (nm (kid c 2)) 0) 0) #t (%eq? (%slice (nm (kid c 2)) 0 8) "kq.rare."))) (else #f))))
 (define (exits-of b) (-> (data) (seq sym))
   (let ((i (last-of (stmts-of b))))
     (if (pair? i) (case (nm (kid i 0)) ((jump) (list (nm (kid (kid i 1) 0)))) ((brif) (list (nm (kid (kid i 2) 0)) (nm (kid (kid i 3) 0)))) (else (quote ()))) (quote ()))))

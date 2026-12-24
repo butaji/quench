@@ -263,9 +263,40 @@
 (define (inl-sizes bs n) (-> ((seq Bind) int) int) (if (%null? bs) n (inl-sizes (%cdr bs) (inl-size (bind-value (%car bs)) n))))
 
 (define (globals? cx xs) (if (%null? xs) 1 (if (tab-get (%load cx TINY) (%car xs)) (globals? cx (%cdr xs)) 0)))
+; What a body calls: nothing (0), only helpers outside the unit (1), or a function of the unit or a value too (2).
+(define (help-asked cx e) (-> (PCx Expr) int)
+  (match e
+    ((Let bs b) (max-int (help-most cx (map bind-value bs)) (help-asked cx b)))
+    ((If c a o) (help-most cx (list c a o)))
+    ((Do es) (help-most cx es))
+    ((Op _ es) (help-most cx es))
+    ((Apply g es) (max-int (match g ((Name x) (if (%lt (mark-of (counts-in cx FOBJ) x 0) 0) 1 2)) (else 2)) (help-most cx es)))
+    ((Name _) 0)
+    ((Lit _) 0)
+    (else 2)))
+(define (help-most cx es) (-> (PCx (seq Expr)) int) (fold (fn (e n) (max-int (help-asked cx e) n)) 0 es))
+; A function that only calls helpers is rare when each call of it stands in an arm whose other arm calls nothing: it keeps every register then.
+(define (rare-fns! cx e) (-> (PCx Expr) int)
+  (each (fn (x) (count! cx ASIDE x 0)) (calls-hot (hot-calls cx e))))
+(define (hot-calls cx e) (-> (PCx Expr) HotCalls)
+  (match e
+    ((Let bs b) (hot-most cx (%cons b (map bind-value bs))))
+    ((If c a o)
+     (let* ((x (hot-calls cx a)) (y (hot-calls cx o)) (p (calls-kind x)) (q (calls-kind y)) (both (hot-both x y)))
+       (hot-both (hot-calls cx c) (cond ((%eq (%add p q) 1) (HotCalls 0 (quote ()))) ((%eq p 0) (HotCalls 0 (calls-hot both))) ((%eq q 0) (HotCalls 0 (calls-hot both))) (else both)))))
+    ((Do es) (hot-most cx es))
+    ((Op _ es) (hot-most cx es))
+    ((Fun _ b) (HotCalls 0 (calls-hot (hot-calls cx b))))
+    ((Apply g es)
+     (hot-both (match g ((Name x) (cond ((%lt (mark-of (counts-in cx FOBJ) x 0) 0) (HotCalls 1 (quote ()))) ((%eq (mark-of (counts-in cx ASIDE) x 0) 1) (HotCalls 1 (list x))) (else (HotCalls 2 (quote ()))))) (else (hot-both (HotCalls 2 (quote ())) (hot-calls cx g))))
+               (hot-most cx es)))
+    ((Name x) (HotCalls 0 (if (%eq (mark-of (counts-in cx ASIDE) x 0) 1) (list x) (quote ()))))
+    (else (HotCalls 0 (quote ())))))
+(define (hot-most cx es) (-> (PCx (seq Expr)) HotCalls) (fold (fn (e got) (hot-both (hot-calls cx e) got)) (HotCalls 0 (quote ())) es))
+(define (hot-both x y) (-> (HotCalls HotCalls) HotCalls) (HotCalls (max-int (calls-kind x) (calls-kind y)) (fold (fn (n got) (if (mem? n got) got (%cons n got))) (calls-hot y) (calls-hot x))))
 (define (tiny-fns! cx e) (-> (PCx Expr) int)
   (match e
-    ((Let bs b) (begin (map (fn (c) (let ((v (bind-value c))) (begin (tiny! cx (bind-name c) (match v ((Fun _ _) (tiny? (bind-name c) v)) (else (NoSmall (quote ()))))) (tiny-fns! cx v)))) bs) (tiny-fns! cx b)))
+    ((Let bs b) (begin (map (fn (c) (let ((v (bind-value c))) (begin (match v ((Fun _ b) (if (%eq (help-asked cx b) 1) (count! cx ASIDE (bind-name c) 1) 0)) (else 0)) (tiny! cx (bind-name c) (match v ((Fun _ _) (tiny? (bind-name c) v)) (else (NoSmall (quote ()))))) (tiny-fns! cx v)))) bs) (tiny-fns! cx b)))
     (else 0)))
 (define (inline cx e d) (-> (PCx Expr int) Expr)
   (match e

@@ -108,7 +108,7 @@
   (let ((n (kn-age env)))
     (if (%lt n 0) (quote "")
         (let ((c (kn-class e)))
-          (%symcat (quote "@") (%sys-text (%add (%shl n 40) (%add (%shl (kn-count env c) 20) (cond ((%eq? c KN-SLOTS) (kn-count env KN-NUMBERED)) ((kn-number-text? c) (%add (kn-count env KN-NAMED) (kn-count env KN-SLOTS))) (else (kn-count env KN-NUMBERED)))))))))))
+          (%symcat (quote "@") (%sys-text (%add (%shl n 40) (%add (%shl (kn-count env c) 20) (cond ((%eq? c KN-SLOTS) (kn-count env KN-NUMBERED)) ((kn-number-text? c) (%add (kn-count env KN-NAMED) (if (%eq? (%car e) (quote %load)) 0 (kn-count env KN-SLOTS)))) (else (kn-count env KN-NUMBERED)))))))))))
 (define (kn-part? t)
   (cond ((not (pair? t)) #t) ((%eq? (%car t) (quote quote)) (not (pair? (cadr t))))
         ((case (%car t) ((%load %slot %len %kind %eq? %null? %lt %le %eq same? held-at?) #t) (else #f)) (all? kn-part? (%cdr t))) (else #f)))

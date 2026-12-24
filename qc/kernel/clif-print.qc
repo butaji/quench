@@ -161,7 +161,7 @@
 (define (call-printed cx f es) (-> (PCx Expr (seq Expr)) (or sym int))
   (let ((fv (atom-val cx f)) (as (map (fn (a) (atom-val cx a)) es)))
     (let ((d (direct-code cx f (len as))))
-      (if (if d (%eq (mark-of (counts-in cx RARE) d 0) 1) #f) (rare-call cx d as) (begin (at! cx (quote call)) (if (gc-point? cx (Apply f es)) (root-all! cx) 0)
+      (if (if d (if (%eq (mark-of (counts-in cx RARE) d 0) 1) #t (%eq (mark-of (counts-in cx ASIDE) d 0) 1)) #f) (rare-call cx d as) (begin (at! cx (quote call)) (if (gc-point? cx (Apply f es)) (root-all! cx) 0)
              (if d (begin (want! cx d) (direct-call cx d fv as))
                  (app-call cx (fn-code cx fv (len as)) fv as)))))))
 ; A rare function is called through a helper that keeps every register and finds its arguments in the state: a value that stays in use is bound to no register by the call.
