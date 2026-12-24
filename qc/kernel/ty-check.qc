@@ -81,7 +81,7 @@
            (if (closed? st n e) 0 (known! st n (Arrow (fresh) (map (fn (p) (top! st)) (params-of e)) (any! st) (never! st)))) 0))))
 (define (check-lets! st t) (-> (State Expr) int)
   (match t
-    ((Let bs b) (if (run-begins? bs) (check-main! st t) (begin (check-binds! st bs) (check-lets! st b))))
+    ((Let bs b) (begin (check-binds! st bs) (check-lets! st b)))
     ((Apply f es) (match f ((Fun xs b) (if (%eq (len xs) (len es)) (begin (check-binds! st (map (fn (p) (Bind (%car p) (%cdr p))) (zip xs es))) (check-lets! st b)) (check-main! st t))) (else (check-main! st t))))
     (else (check-main! st t))))
 (define (check-main! st t) (-> (State Expr) int)
@@ -104,7 +104,7 @@
   (let ((g (tab-get (%load (%load st S-COUNTS) C-GLOBALS) n)))
     (if (pair? g) (match (%cdr g) ((Scheme t vs) (match t ((Arrow _ ps r _) (begin (keep-scheme! st n (Scheme (Arrow (fresh) ps r raises) vs)) 0)) (else 0)))) 0)))
 (define (all-binds t) (-> (Expr) (seq Bind))
-  (match t ((Let bs b) (if (run-begins? bs) (quote ()) (app bs (all-binds b))))
+  (match t ((Let bs b) (app bs (all-binds b)))
            ((Apply f es) (match f ((Fun xs b) (if (%eq (len xs) (len es)) (app (map (fn (p) (Bind (%car p) (%cdr p))) (zip xs es)) (all-binds b)) (quote ()))) (else (quote ())))) (else (quote ()))))
 (define (ops-in rows) (-> ((seq Term)) OpTab)
   (let ((t (tab-new 256))) (begin (each (fn (r) (let ((n (named (kid r 0)))) (%store t (hash-slot t n) (tab-with t n (OpRow (all-kids (kid r 2)) (named (kid r 3))))))) rows) t)))
