@@ -79,7 +79,8 @@ fn datum(a: u64) -> W {
 /// Compiled code comes here only when BYTES do not fit, so the refill is first.
 extern "C" fn kq_alloc(bytes: u64) -> u64 {
     if mem().st(super::mem::S_REFILL).is_ptr() && mem().st(super::mem::S_IN_REFILL).payload() == 0 { refill(bytes) }
-    retry(|m| m.alloc(super::mem::K_BLOCK, bytes as usize / 8 - 1)).payload()
+    let (kind, size) = (super::mem::K_BLOCK, bytes as usize / 8 - 1);
+    mem().fits(kind, size).unwrap_or_else(|| retry(|m| m.alloc(kind, size))).payload()
 }
 
 fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
@@ -213,7 +214,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
 /// Prints LOWERED, a program linked to the running image whose table is the next static address, into the running process and returns what it evaluates to.
 pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     let low = decode(lowered)?;
-    let mut arena = code::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY, 0).map_err(|e| e.to_string())?;
+    let mut arena = code::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY).map_err(|e| e.to_string())?;
     let placed = place(m, &low, &mut arena, None, false)?;
     CODE_NEXT.set(arena.seal().map_err(|e| e.to_string())?);
     placed.addr("main").map(enter)
@@ -245,7 +246,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     let (_scratch, low) = lower_for(src, m.state_addr(), at, imports, by)?;
     let (mut map, mut rows) = (String::new(), Vec::new());
     let code = crate::clif::image::emit(code_base as usize, |arena| {
-        let placed = place(&m, &low, arena, std::env::current_exe().ok().filter(|exe| exe.ends_with("qx")).map(|exe| exe.with_file_name("qx-fn")), true)?;
+        let placed = place(&m, &low, arena, std::env::current_exe().ok().filter(|exe| (code_base == base || imports != W::NIL) && exe.ends_with("qx")).map(|exe| exe.with_file_name("qx-fn")), true)?;
         let linked = &placed.linked;
         map = placed.printed.iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
         rows = low.exports.iter().map(|&row| {
