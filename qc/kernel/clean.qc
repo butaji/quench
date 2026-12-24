@@ -81,7 +81,7 @@
 (define (rare-named st known t n) (let ((r (once-named st (rare-apart known (quote ()) t)))) (if (same-code? st r t) t (typed-from st (told-again st t r n) n))))
 (define (slots-read st t) (slot-rounds st t #t))
 (define (slot-rounds st t new)
-  (let* ((s (loops-seen t)) (u (watched st t (unread st s t))) (k (watched st u (seen-loads st (if new (lasting-read s st u) u)))) (sk (if (%eq? k t) s (loops-seen k))) (l (watched st k (loop-slots st sk k 32))) (r (watched st l (stale-stores l)))
+  (let* ((s (loops-seen t)) (u (watched st t (unread st s t))) (k (watched st u (seen-loads st (if new (lasting-read (if (%eq? u t) s (loops-seen u)) st u) u)))) (sk (if (%eq? k t) s (loops-seen k))) (l (watched st k (loop-slots st sk k 32))) (r (watched st l (stale-stores l)))
          (i (watched st r (unasked (if (%eq? r k) sk (loops-seen r)) r))))
     (if (%eq? i l) l (slot-rounds st i #f))))
 (define (typed-from st t n) (let* ((k (slots-read st t)) (u (resulted st k))) (typed-on st (clean st u 8) n (not (%eq? u k)))))
