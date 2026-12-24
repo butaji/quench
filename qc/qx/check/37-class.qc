@@ -15,6 +15,8 @@
         (CkAlone (quote filled.qc))
         (CkAlone (quote filled-slot.qc))
         (CkAlone (quote filled-stage.qc))
+        (CkAlone (quote filled-stage-loop.qc))
+        (CkAloneWrong (quote unfilled-stage-loop.qc) "a staged loop skipped its first field")
         (CkAloneWrong (quote unfilled-stage.qc) "repeated staged stores left a word uninitialized")
         (CkAloneWrong (quote unfilled-slot.qc) "an indexed write to another slot left the head uninitialized")
         (CkAlone (quote raises-part.qc))
