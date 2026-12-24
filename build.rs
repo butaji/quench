@@ -8,5 +8,6 @@ fn main() {
         println!("cargo:rustc-link-arg-bin=quench=-Wl,--no-warn-symbol-ordering");
         // The C library reads its tuning settings from the environment at every start, 134,000 of an empty program's 216,000 instructions. Its empty start hook stands in.
         println!("cargo:rustc-link-arg-bin=quench=-Wl,--wrap=__tunables_init,--defsym=__wrap___tunables_init=_dl_relocate_static_pie");
+        if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") { println!("cargo:rustc-link-arg-bin=quench=-Wl,--wrap=__libc_start_main") }
     }
 }
