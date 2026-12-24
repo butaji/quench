@@ -87,9 +87,8 @@
 
 (define RNG-SEED 88172645463325252) (define RNG-MUL 6364136223846793005) (define RNG-INC 1442695040888963407)
 (define (math-random-row)
-  (let ((st (%alloc 1)))
-    (begin (%store st 0 RNG-SEED)
-           (bi0 "random" 0 this-any (fn (t) (math-num (rng-next st)))))))
+  (let ((st (make-block RNG-SEED)))
+    (bi0 "random" 0 this-any (fn (t) (math-num (rng-next st))))))
 (define (rng-next st) (changes st)
   (let ((s (%add (%mul (%load st 0) RNG-MUL) RNG-INC)))
     (begin (%store st 0 s) (%fdiv (%i2f (%and (%shr s RNG-SHIFT) SAFE-MAX)) F2-53))))
