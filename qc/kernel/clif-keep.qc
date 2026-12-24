@@ -17,7 +17,7 @@
            (%sys-rename tmp path) 0)))
 (define (job-key cx name t caps bs ix) (-> (PCx sym Expr (seq sym) (seq sym) Marks) sym)
   (let ((gs (firsts (globals-of ix t (quote ())))))
-    (dec (dh (list name (name-at cx IMG) (num-at cx OPEN) (num-at cx TYPED) (num-at cx STATE) (len caps) (map (fn (x) (fact-key cx x)) bs) (map (fn (g) (iface cx g)) gs))
+    (dec (dh (list name (name-at cx IMG) (num-at cx OPEN) (num-at cx TYPED) (num-at cx STATE) (len caps) (map (fn (x) (if (pair? (made-in cx x)) x (fact-key cx x))) bs) (map (fn (g) (iface cx g)) gs))
              (canon-hash ix t 1)))))
 (define (binders-of e acc) (-> (Expr (seq sym)) (seq sym))
   (match e
