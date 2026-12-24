@@ -82,9 +82,6 @@
         ((%eq? (%car t) (quote shift)) (level-binders (kid t 2) (level-binder (name-or-none (kid t 1)) r)))
         (else (fold level-binders r t))))
 
-;; A spelling used both free and bound can be captured by flattening.
-;; Function groups are recursive, value RHSs run in order. Use the lexical
-;; evaluator when a name is ambiguous or overlaps the proof namespace.
 (define (level-safe? t) (-> (any) truth)
   (level-scope? t (out-names t)))
 (define (level-source? x) (-> (sym) truth) (not (starts? PROOF-NAME x)))
