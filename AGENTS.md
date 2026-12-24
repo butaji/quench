@@ -86,4 +86,5 @@ Apply the best concepts and principles to fold and reduce the lines of this code
 - qx refuses untyped or impure QC on every command (file:line and cause). Fix the place; there is no switch.
 - After a merge that touches `src/`, run `cargo build --release` before running qx.
 - A cut-off push.sh (for example a 10-minute command limit) keeps its place in the queue: start it again on the same tree. Better still, run it in the background.
+- `bash push.sh help` in a container that has cores to spare runs slow rows of other pushes: only the rows named in push.sh, on the offered commit, which it fetches and builds itself. It gives its rows back when its own container measures, and ends when its process is stopped. A row whose helper fails or falls silent runs at home.
 - Publish quench.run only with `target/node blog/post.mjs publish` (`target/node` is a link to `quench`). `docs/` holds no posts, so a copy of it to `v2-merged` by hand would take the blog down.

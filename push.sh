@@ -18,6 +18,74 @@ SHARED=${QUENCH_SHARED:-/mnt/project-files/handoff/rewrite}
 MEMO=$SHARED/row-memo
 mkdir -p "$MEMO" target
 [ "$(readlink target/qx-row-memo)" = "$MEMO" ] || { rm -rf target/qx-row-memo; ln -s "$MEMO" target/qx-row-memo; }
+# Rows of one check on several machines. A push check offers its commit in OFFERS/COMMIT; "bash push.sh help", started by a
+# thread in a worktree of its own container, claims a group of the rows below, fetches the commit, builds it and runs them.
+# Only names from HELPED are ever run, so nothing in the shared folder says what to execute. Rows that count
+# instructions or measure time or memory stay at home. A helper answers with a passed row only; a row that failed there, or whose
+# helper falls silent, runs at home. A helper gives its rows back as soon as its container checks or measures something else.
+OFFERS=$SHARED/offers
+HELPED=("tight front-laws printed-laws" "parser-p1-laws cache-laws class-laws")
+SILENT=60 LONGEST=420
+fresh() { local t; t=$(cat "$1" 2>/dev/null || true); [[ "$t" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - t )) -lt "$SILENT" ]; }
+beating() { while kill -0 $$ 2>/dev/null && date +%s > "$1.new" && mv "$1.new" "$1"; do sleep 10; done; }
+offer() {
+  local at; at=$(git rev-parse HEAD); OFFER=$OFFERS/$at; rm -rf "$OFFER"; mkdir -p "$OFFER"
+  git bundle create -q "$OFFER/tree" HEAD "^origin/$B" 2>/dev/null || rm -f "$OFFER/tree"
+  ln -sfn "$OFFER" target/qx-away
+  beating "$OFFER/offer" 2>/dev/null & BEAT=$!
+}
+withdraw() { kill "$BEAT" 2>/dev/null || true; rm -f target/qx-away; rm -rf "$OFFER"; }
+# bash push.sh row QX ROW: a claimed row of the running check, answered by its helper or run here.
+if [ "${1:-}" = row ]; then
+  while [ ! -f "target/qx-away/$3.failed" ] && fresh "target/qx-away/$3.claim"; do
+    [ ! -f "target/qx-away/$3.passed" ] || { cat "target/qx-away/$3.passed"; exit 0; }
+    sleep 2
+  done
+  exec "$2" check "$3"
+fi
+# Whether this container runs a check or a measurement outside this helper's own session.
+measuring() { ps -eo sid=,args= | awk -v me="$(ps -o sid= -p $$)" '$1 != me+0 && /qx (check|prof)|valgrind|push\.sh( |$)/ && !/push\.sh help/ && !/awk/ { found=1 } END { exit !found }'; }
+claim() { local r; [ ! -e "$O/want" ] || return 1; for r in $1; do [ ! -e "$O/$r.claim" ] || return 1; done; for r in $1; do beating "$O/$r.claim" 2>/dev/null & BEATS="$BEATS $!"; done; }
+give_back() { local r; kill $BEATS 2>/dev/null || true; for r in $1; do [ -f "$O/$r.passed" ] || [ ! -d "$O" ] || { rm -f "$O/$r.claim"; touch "$O/$r.failed"; }; done; }
+help_row() {
+  if ./target/release/qx check "$1" > "target/help-$1.log" 2>&1; then cp "target/help-$1.log" "$O/$1.new" && mv "$O/$1.new" "$O/$1.passed"; else touch "$O/$1.failed"; fi
+}
+tests_linked() {
+  local s; for s in $(git config -f .gitmodules --get-regexp path | cut -d' ' -f2); do
+    [ -n "$(ls -A "$s/" 2>/dev/null)" ] || { rmdir "$s" 2>/dev/null || true; ln -sfn "$1/$s" "$s"; }
+    [ -n "$(ls -A "$s/" 2>/dev/null)" ] || { echo "push: $s is empty: git submodule update --init --depth 1 $s"; return 1; }
+  done
+}
+help_tree() {
+  local at=$1 r; if [ -f "$O/tree" ]; then git fetch -q "$O/tree" HEAD; else git fetch -q origin "$B"; fi
+  git checkout -q --force --detach "$at"; [ "$(git rev-parse HEAD)" = "$at" ] && tests_linked "$HERE" || return 1
+  cargo build --release --quiet || return 1
+  while [ ! -f "$O/want" ] && fresh "$O/offer"; do sleep 1; done
+  for r in $2; do if grep -qx "$r" "$O/want"; then help_row "$r" & fi; done; wait
+}
+if [ "${1:-}" = help ]; then
+  [ "$(ps -o sid= -p $$)" -eq $$ ] || exec setsid -w bash "$0" help
+  HERE=$PWD; T=$PWD/target/help; [ -e "$T/.git" ] || { git fetch -q origin "$B"; git worktree add -q --detach "$T" "origin/$B"; }
+  cd "$T"; mkdir -p target "$OFFERS"
+  tests_linked "$HERE" || exit 1
+  echo "push: helping until this is stopped (process $$)"
+  while sleep 3; do
+    measuring && continue
+    for O in "$OFFERS"/*; do
+      at=$(basename "$O"); [[ "$at" =~ ^[0-9a-f]{40}$ ]] && fresh "$O/offer" || continue
+      for rows in "${HELPED[@]}"; do
+        BEATS=""; claim "$rows" || continue
+        echo "push: $(date -u +%H:%M:%S) helping ${at:0:10} with $rows"
+        set -m; help_tree "$at" "$rows" & work=$!; set +m; t0=$(date +%s)
+        while kill -0 "$work" 2>/dev/null; do
+          if measuring || ! fresh "$O/offer" || [ $(( $(date +%s) - t0 )) -gt "$LONGEST" ]; then kill -- "-$work" 2>/dev/null || true; echo "push: gave the rows back"; break; fi
+          sleep 2
+        done
+        wait "$work" 2>/dev/null || true; give_back "$rows"; echo "push: $(date -u +%H:%M:%S) done"; break 2
+      done
+    done
+  done
+fi
 # Rows that are red on the branch. ROW.red holds the lowest value measured on a pushed tip since the row turned red, and
 # the push that turned it red; ROW names who repairs it (bash push.sh repairing ROW WHO). A speed or size row
 # ("measured > limit") that is listed does not stop a push that measures at or below that lowest value: comparing with
@@ -155,6 +223,7 @@ merge_tip() {
 
 check() {
   local t0; t0=$(date +%s)
+  offer; trap withdraw EXIT
   cargo build --release --quiet || { echo "push: the tree does not build"; exit 1; }
   # The small runtime that `quench aot` puts under a program; elsewhere `qx build` packs the full one.
   [ "$(uname -sm)" != "Linux x86_64" ] || cargo build --quiet --profile aot --features run-only --target x86_64-unknown-linux-musl --bin quench
