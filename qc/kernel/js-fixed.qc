@@ -42,7 +42,7 @@
         (fixed-from ds (repeated (fn-decl-names ss) (nm-set-of (quote ())) (nm-set-of (quote ())))
                     0 0 0 0 (quote ()) run))))
 (define (repeated ns seen twice) (-> ((seq sym) WordSet WordSet) WordSet)
-  (if (%null? ns) twice (if (nm-has? seen (%car ns)) (repeated (%cdr ns) seen (nm-add twice (%car ns))) (repeated (%cdr ns) (nm-add seen (%car ns)) twice))))
+  (if (%null? ns) twice (if (nm-has? seen (%car ns)) (repeated (%cdr ns) seen (nm-put twice (%car ns) #t)) (repeated (%cdr ns) (nm-put seen (%car ns) #t) twice))))
 (define (fixed-from ds twice a b c d got run) (-> ((seq Tree) WordSet int int int int (seq Fixed) UseFixed) Said)
   (if (%null? ds)
       (run got a b c d)

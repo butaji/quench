@@ -32,7 +32,7 @@
           (else (begin (%store asks 2 #t) (quote ()))))))
 (define COMPILE-ROOM 67108864)
 (define (compiles as) (-> ((seq sym)) int)
-  (let ((compile (%sys-link "")) (k (last-of as))) (begin (heap-budget! COMPILE-ROOM) (%sys-lane (%sub (%symbyte (if (%null? k) "0" k) 0) 48)) (served compile))))
+  (let ((compile (%sys-link "")) (k (last-of as))) (begin (heap-budget! COMPILE-ROOM) (%sys-lane (if (%null? k) 0 (%sub (%symbyte k 0) 48))) (served compile))))
 (define (served compile)
   (if (%sys-asked 0)
       (let ((unit (%sys-value 0)))

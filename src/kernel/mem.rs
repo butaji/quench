@@ -179,21 +179,23 @@ impl Mem {
     }
 
     pub fn alloc(&self, kind: u64, size: usize) -> Result<W, Fault> {
-        if size as u64 > HDR_SIZE_MASK { return Err(Fault::Error(format!("an object of {size} words is past the largest size"))) }
-        let bytes = (size as u64 + 1) * WORD;
-        let (cur, lim) = (self.st(S_CURSOR).payload(), self.st(S_LIMIT).payload());
-        if cur + bytes > lim {
-            return Err(match self.st(S_IN_REFILL).payload() {
-                0 if !self.st(S_REFILL).is_ptr() => Fault::Error("the heap is spent before the collector is installed".into()),
-                0 => Fault::Refill(bytes),
-                1 => Fault::Error("the collector allocated".into()),
-                _ => Fault::Error("the heap reserve is spent".into()),
-            });
-        }
+        self.fits(kind, size).ok_or_else(|| match self.st(S_IN_REFILL).payload() {
+            _ if size as u64 > HDR_SIZE_MASK => Fault::Error(format!("an object of {size} words is past the largest size")),
+            0 if !self.st(S_REFILL).is_ptr() => Fault::Error("the heap is spent before the collector is installed".into()),
+            0 => Fault::Refill((size as u64 + 1) * WORD),
+            1 => Fault::Error("the collector allocated".into()),
+            _ => Fault::Error("the heap reserve is spent".into()),
+        })
+    }
+
+    #[inline]
+    pub fn fits(&self, kind: u64, size: usize) -> Option<W> {
+        let (cur, lim, bytes) = (self.st(S_CURSOR).payload(), self.st(S_LIMIT).payload(), (size as u64 + 1) * WORD);
+        if size as u64 > HDR_SIZE_MASK || cur + bytes > lim { return None }
         self.set_st(S_CURSOR, W(cur + bytes));
         self.set_st(S_ALLOCATED, W::uint(self.st(S_ALLOCATED).payload() + size as u64 + 1));
         unsafe { *(cur as *mut u64) = header(kind, size).0 }
-        Ok(W::ptr(cur))
+        Some(W::ptr(cur))
     }
 
     pub fn static_next(&self) -> u64 { self.st(S_STATICS).payload() }

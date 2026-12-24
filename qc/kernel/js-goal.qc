@@ -1,4 +1,4 @@
-(data (NameSet bare) (NoNames (v nil)) (Names (v (pair (pair int (pair sym nil)) (pair NameSet NameSet)))))
+(data (NameSet bare) (NoNames (v nil)) (Names (v (pair (pair int (pair sym bool)) (pair NameSet NameSet)))))
 (data (Eval list) ((Eval = eval) (strict int) (in-fn int) (super-prop int) (super-call int) (in-field int) (privs (seq sym)) (types Types)))
 (data (Goal bare) (Named (name sym)) (InEval (eval Eval)))
 (data (Types list) ((NoTypes = no-types)) ((NamesTyped = names-typed) (nums NameSet) (rows NameSet)))

@@ -82,7 +82,8 @@ fn datum(a: u64) -> W {
 /// Compiled code comes here only when BYTES do not fit, so the refill is first.
 extern "C" fn kq_alloc(bytes: u64) -> u64 {
     if mem().st(super::mem::S_REFILL).is_ptr() && mem().st(super::mem::S_IN_REFILL).payload() == 0 { refill(bytes) }
-    retry(|m| m.alloc(super::mem::K_BLOCK, bytes as usize / 8 - 1)).payload()
+    let (kind, size) = (super::mem::K_BLOCK, bytes as usize / 8 - 1);
+    mem().fits(kind, size).unwrap_or_else(|| retry(|m| m.alloc(kind, size))).payload()
 }
 
 fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
