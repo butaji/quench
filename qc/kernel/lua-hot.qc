@@ -96,7 +96,7 @@
 (define (steps-routine b known) (-> (Round (or nil int)) DoneRun)
   (fn (env this n i last st more)
     (let ((by (if (int? known) known st)))
-      (if (ints? i last) (if (int? by) (int-strips i last by b env (quote ())) NORMAL) NORMAL))))
+      (if (ints? i last) (if (int? by) (unbroken (int-loop i last by b env)) NORMAL) NORMAL))))
 (define (loop-spot hot span sc) (-> ((pair Heat sym) (pair int int) Scope) Spot)
   (let* ((heat (%car hot)) (sites (sites-now)))
     (spot-new heat (fn (env) (let* ((tree (tree-again heat (%cdr hot))) (t (node-at tree (%car span)))) (kept-unit heat (unit-of tree t (entries sc) sc (slot-kinds env) (calls-seen (Look heat tree (%cdr hot) INLINE-ROOM (quote ())) (env-reader sc env) (called-names t (quote ())) (seen-in (Look heat tree (%cdr hot) INLINE-ROOM (quote ())) sites t)))))) (span-size span))))
