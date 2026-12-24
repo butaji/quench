@@ -5,7 +5,7 @@
 (define (call-desc f args w s) (-> (Value (seq Value) int Site) Results)
   (if (fn? f) (call-fn f args w)
       (let ((h (meta-of f (quote __call)))) (if (%null? h) (kind-error (quote "call a ") f s) (call-desc h (%cons f args) w s)))))
-(define (call-once f args w s) (-> (Value (seq Value) int Site) Results) (begin (quote apart) (call-desc f args w s)))
+(define (call-once f args w s) (-> (Value (seq Value) int Site) Results) (begin (quote apart) (leveled s (fn () (call-desc f args w s)))))
 (define (call-direct f n a b c more s) (-> (Value int Value Value Value (seq Value) Site) Results)
   (if (fn? f) (f n a b c more) (call-desc f (args-of n a b c more) (asks-many n) s)))
 (define (run-of v s) (-> (Value Site) FnRun) (if (fn? v) v (asked-run v s)))
@@ -74,7 +74,7 @@
         (s (site-at line callee sc)))
     (if (hooked? sc)
         (let ((pos (pos-at line sc))) (fn (env) (let* ((fv (f env)) (vs (as env))) (k (leveled s (fn () (c-call-traced fv vs w s pos)))))))
-        (if (read-anew? callee sc) (fn (env) (let* ((fv (f env)) (vs (as env))) (k (leveled s (fn () (call-once fv vs w s))))))
+        (if (read-anew? callee sc) (fn (env) (let* ((fv (f env)) (vs (as env))) (k (call-once fv vs w s))))
             (fn (env) (let* ((fv (f env)) (vs (as env))) (k (leveled s (fn () (call-desc fv vs w s))))))))))
 (define (cx-run callee s sc) (-> (Expr Site Scope) (-> (Frame) FnRun))
   (match callee
