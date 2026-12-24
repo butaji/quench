@@ -26,6 +26,8 @@ All three pass as laws today (`qx check law`). Done means **typed Jones optimal*
 
 `qx check jones-proof` proves typed Jones optimality per program, the same way for every front end. It takes the residual `mix` just made and the program's typed twin in QC, and [Lean](https://lean-lang.org) proves the theorem `Jones` of [proof/Jones.lean](proof/Jones.lean) about the two: on **every** input the twin answers, the residual gives the same answer, at a cost no higher than the twin's plus a stated slack. Cost is the count of `qc/qx/work.qc` taken along the run. A residual with a kind test, an allocation or a runtime call in its kernel cannot even be stated there.
 
+QX requires Lean to check both the cost and result theorem (`optimal`) and the initial argument relation (`starts`). An empty suite, a missing result or a single unproved case fails the check. For mutual recursion the certificate generator can follow inlined calls until it returns to the function being proved. The proof must account for that recursive call.
+
 | Front end | Proven | Slack |
 | --- | --- | --- |
 | QC (`mix` of the self-interpreter `eval.qc`) | 16 of 16 | none: Jones's own criterion |

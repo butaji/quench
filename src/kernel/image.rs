@@ -5,18 +5,23 @@ const MAGIC: [u8; 8] = super::mem::layout("PACK-MAGIC").to_le_bytes();
 /// The length of the index and the magic end the file.
 const TAIL: usize = 16;
 
+/// The runtime expects a P1 program in a standalone archive, P2 in a language bundle.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Projection { Program = 1, Compiler = 2 }
+
 /// A run of bytes in a file that starts on a page boundary: a whole native image, or a program inside a quench binary.
 pub struct Span {
     pub file: File,
     pub at: u64,
     pub len: u64,
+    pub following: Projection,
 }
 
 impl Span {
     pub fn whole(path: &str) -> Result<Span, String> {
         let file = File::open(path).map_err(|e| format!("{path}: {e}"))?;
         match unsafe { libc::lseek(file.as_raw_fd(), 0, libc::SEEK_END) } {
-            n if n >= 0 => Ok(Span { file, at: 0, len: n as u64 }),
+            n if n >= 0 => Ok(Span { file, at: 0, len: n as u64, following: Projection::Compiler }),
             _ => Err(std::io::Error::last_os_error().to_string()),
         }
     }
@@ -42,8 +47,13 @@ impl Span {
     }
 }
 
-/// The first program EXE holds that is for every file (named *) or for files that end with EXT, and whether it is for every file.
-pub fn program(exe: &str, ext: &str) -> Result<Option<(Span, bool)>, String> { entry(Span::whole(exe)?, |w| w == b"*" || !w.is_empty() && w == ext.as_bytes()) }
+/// Pick the expected projection from the archive entry, independently of the linked image header.
+pub fn program(exe: &str, ext: &str) -> Result<Option<Span>, String> {
+    Ok(entry(Span::whole(exe)?, |w| w == b"*" || !w.is_empty() && w == ext.as_bytes())?.map(|(mut span, standalone)| {
+        if standalone { span.following = Projection::Program }
+        span
+    }))
+}
 
 /// The first entry of the archive at the end of WHOLE with a name IS takes, and whether that name is *.
 pub fn entry(mut whole: Span, is: impl Fn(&[u8]) -> bool) -> Result<Option<(Span, bool)>, String> {

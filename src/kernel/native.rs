@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use super::image::Span;
+use super::image::{Projection, Span};
 use super::mem::{layout, Fault, Mem, W};
 use super::{items, show, write};
 use super::{code::{self, PAGE}, start};
@@ -331,7 +331,7 @@ fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>, step: 
     if runtime.is_some() {
         TABLE.set(table);
         KEY.set(head[7]);
-        let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end, len: span.len - end };
+        let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end, len: span.len - end, following: span.following };
         REST.set((rest.len > 0).then_some(rest));
     }
     let arena = code::Arena::file(head[5] as usize, &span.file, span.at + code_at, code_len as usize).map_err(|e| e.to_string())?;
@@ -361,11 +361,11 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     Ok(Done(w, m, code))
 }
 
-/// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or the image that follows the running one, if there is one: "*" asks for a program there, no path for the runtime's compiler.
+/// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or the image that follows the running one, if there is one.
 pub fn link(path: &str) -> Result<W, String> {
-    let (span, step) = match path { "" => (REST.take(), 2), "*" => (REST.take(), 1), _ => (Some(Span::whole(path)?), 1) };
-    let Some(span) = span else { return Ok(W::NIL) };
-    let code = std::mem::ManuallyDrop::new(map_in(&span, &head(&span)?, None, step)?);
+    let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
+    let step = if path.is_empty() { span.following } else { Projection::Program };
+    let code = std::mem::ManuallyDrop::new(map_in(&span, &head(&span)?, None, step as u64)?);
     Ok(enter(code.entry(0)))
 }
 
