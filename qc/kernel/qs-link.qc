@@ -8,20 +8,22 @@
 ;; Code that no form can say, printed as bytes: its name, its bytes, where in them the state's words stand, and where the call of kq.apply1.
 (data Printed (Printed (name sym) (bytes (seq int)) (words (seq (pair int int))) (calls (seq int))))
 ;; kq_sys: the system call A0 with A1 to A5, and the state's word S-SIXTH as the sixth. What it gives is the kernel's own answer.
-;; kq_start: keeps the registers on this stack and their place at A0, and calls the function A2 on the stack that ends at A1, or on this one when A1 is 0. With A3 the top of the roots goes there, and with A4 it is A4 from now on.
+;; kq_start: keeps the registers on this stack and their place at A0, and calls the function A2 on the stack that ends at A1, or on this one when A1 is 0. With A3, that is the frame the collector goes on in behind the call.
 ;; kq_switch: keeps them the same way and goes on where the place A1 was kept, giving A2 there.
-;; kq_signal: what the system calls when a guard page is written to. The handler's roots lie at the bottom of its own stack.
+;; kq_here: where the caller's frame lies. While the caller waits for a call, the word below it is where that call goes on, and the frame's map lies there.
+;; kq_signal: what the system calls when a guard page is written to.
 (define (PRINTED) (-> () (seq Printed))
   (list
     (Printed (quote kq_sys) (quote (72 137 248 72 137 247 72 137 214 72 137 202 77 137 194 77 137 200 77 139 141 0 0 0 0 15 5 195)) (list (%cons 21 (S-SIXTH))) (quote ()))
-    (Printed (quote kq_start) (quote (85 83 65 84 65 85 65 86 65 87 72 137 39 72 133 201 116 10 73 139 133 0 0 0 0 72 137 1 77 133 192 116 7 77 137 133 0 0 0 0 72 137 215 72 137 242 73 139 181 0 0 0 0 72 131 236 8 72 133 210 116 3 72 137 212 232 0 0 0 0 72 131 196 8 65 95 65 94 65 93 65 92 91 93 195)) (list (%cons 21 (S-REGS-TOP)) (%cons 36 (S-REGS-TOP)) (%cons 49 (S-NIL-WORD))) (quote (66)))
-    (Printed (quote kq_switch) (quote (85 83 65 84 65 85 65 86 65 87 72 137 39 72 133 201 116 10 73 139 133 0 0 0 0 72 137 1 72 137 244 65 95 65 94 65 93 65 92 91 93 72 137 208 195)) (list (%cons 21 (S-REGS-TOP))) (quote ()))
-    (Printed (quote kq_signal) (quote (72 131 236 8 77 139 165 0 0 0 0 73 139 133 0 0 0 0 73 137 133 0 0 0 0 72 139 70 16 73 137 133 0 0 0 0 73 139 133 0 0 0 0 72 139 184 0 0 0 0 73 139 181 0 0 0 0 232 0 0 0 0 77 137 165 0 0 0 0 72 131 196 8 195)) (list (%cons 7 (S-REGS-TOP)) (%cons 14 (S-ALT)) (%cons 21 (S-REGS-TOP)) (%cons 32 (S-FAULT-AT)) (%cons 39 (S-FAR)) (%cons 53 (S-NIL-WORD)) (%cons 65 (S-REGS-TOP))) (quote (58)))
+    (Printed (quote kq_start) (quote (85 83 65 84 65 85 65 86 65 87 72 137 39 72 133 201 116 7 73 137 141 0 0 0 0 72 137 215 72 137 242 73 139 181 0 0 0 0 72 131 236 8 72 133 210 116 3 72 137 212 232 0 0 0 0 72 131 196 8 65 95 65 94 65 93 65 92 91 93 195)) (list (%cons 21 (S-FRAMES)) (%cons 34 (S-NIL-WORD))) (quote (51)))
+    (Printed (quote kq_switch) (quote (85 83 65 84 65 85 65 86 65 87 72 137 39 72 137 244 65 95 65 94 65 93 65 92 91 93 72 137 208 195)) (quote ()) (quote ()))
+    (Printed (quote kq_signal) (quote (72 131 236 8 72 139 70 16 73 137 133 0 0 0 0 73 139 133 0 0 0 0 72 139 184 0 0 0 0 73 139 181 0 0 0 0 232 0 0 0 0 72 131 196 8 195)) (list (%cons 11 (S-FAULT-AT)) (%cons 18 (S-FAR)) (%cons 32 (S-NIL-WORD))) (quote (37)))
+    (Printed (quote kq_here) (quote (72 141 68 36 8 195)) (quote ()) (quote ()))
     (Printed (quote kq_back) (quote (184 15 0 0 0 15 5)) (quote ()) (quote ()))))
 (define (printed-code p) (-> (Printed) Compiled)
   (let ((t (%symbytes (%load p 1))))
     (begin (each (fn (w) (put-word! t (%car w) (%sub (%mul 8 (%cdr w)) BIAS) 4)) (%load p 2))
-           (if (%eq? (%load p 0) (quote kq_signal)) (put-word! t 46 (%mul 8 (%add (FAR-OVERFLOW) 1)) 4) 0)
+           (if (%eq? (%load p 0) (quote kq_signal)) (put-word! t 25 (%mul 8 (%add (FAR-OVERFLOW) 1)) 4) 0)
            (Compiled (Code (%load p 0) t (map (fn (at) (Reloc at #f (quote kq.apply1) -4)) (%load p 3)) (quote ())) (quote ()) (quote ())))))
 (define (printed-for ms) (-> ((seq Compiled)) (seq Compiled))
   (let ((asked (tab-new 8)))
@@ -29,7 +31,7 @@
            (map printed-code (keep (fn (p) (pair? (tab-get asked (%load p 0)))) (PRINTED))))))
 (define (unit-code cx fs state) (-> (PCx (seq data) int) (seq Compiled))
   (let* ((bs (map (fn (f) (simplified cx f state)) fs)) (z (spare! (block-from (map (fn (b) (%load b 0)) bs)))))
-    (map (fn (b) (Compiled (compiled (%load b 0) state) (%load b 1) (%load b 2))) bs)))
+    (let ((calm (calm-fns (map (fn (b) (%load b 0)) bs)))) (map (fn (b) (Compiled (compiled (%load b 0) state calm) (%load b 1) (%load b 2))) bs))))
 (define (compiled-name m) (-> (Compiled) sym) (%load (%load m 0) 0))
 (define (in-rank ms ranks) (-> ((seq Compiled) (seq sym)) (seq Compiled))
   (if (pair? ranks)

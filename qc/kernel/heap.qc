@@ -54,8 +54,7 @@
        (let ((a (gc-set S-MINORS 0)) (c (gc-collect)) (ls (gc-st S-LINES)))
          (if (gc-find n ls (gc-st S-HEAP-LO) ls (gc-line (gc-st S-FRONTIER))) (let ((r (gc-set S-IN-REFILL 0))) (gc-ready 1)) (gc-spent n)))
        (gc-spent n))))
-;; A refill whose roots are not known (S-QUIET is 2) calls nobody back: what a hook does may collect.
-(gc-ready (fn (due) (if (%eq (gc-st S-QUIET) 2) 0 (if (%eq due 0) (if (%null? (gc-fins)) 0 (gc-run (gc-hook))) (let ((p (gc-probed)) (w (gc-run (gc-watch)))) (gc-run (gc-hook)))))))
+(gc-ready (fn (due) (if (%eq due 0) (if (%null? (gc-fins)) 0 (gc-run (gc-hook))) (let ((p (gc-probed)) (w (gc-run (gc-watch)))) (gc-run (gc-hook))))))
 (gc-probed (fn () (if (%eq (gc-st S-PROBED) 1) (let ((x (gc-set S-PROBED 2))) (gc-run (gc-on-probe))) 0)))
 (gc-run (fn (h) (if (%ptr? h) (h) 0)))
 ;; The room at hand went back to the scan when the search began, so it counts as full: else its lines are given out twice.
@@ -152,7 +151,7 @@
          (t0 (if all (if (%lt 1 (gc-st S-BITS)) (let ((r (gc-old-marks log logged lo e))) (gc-old ms lo fr lines e)) 0)
                  (gc-trace 8 0 (gc-changed log logged ms lo lines e) ms lo fr lines e)))
          (lz (gc-set-at S-LOG log))
-         (t1 (gc-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) ms lo fr lines e))
+         (t1 (gc-stack (%here) ms lo fr lines e))
          (t3 (gc-words (gc-at S-REFILL) (gc-at S-WATCH) ms lo fr lines e)) (tf (gc-words (gc-at S-FAR) (gc-at S-ARGV) ms lo fr lines e)) (tn (gc-words (gc-at S-TEXTS) (gc-at S-RAN) ms lo fr lines e))
          (t4 (gc-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) ms lo fr lines e))
          (held (gc-st S-LIVE))
@@ -229,10 +228,44 @@
              (let ((m (if (%lt a lo) (if (%eq (%and a LOG-SLOT) 0) (%poke a (%or (%and (%word a) HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT))) 0) 0))) (gc-old-marks (%add p 8) end lo e))
              (gc-old-marks (%add p 16) end lo e)))
        0)))
-(gc-regs
- (fn (rl rt top lo fr lines e)
-   (let ((t (gc-words rl (%sub rt 8) top lo fr lines e)) (pl (%word (%sub rl 16))))
-     (if (%eq pl 0) t (gc-regs pl (%word (%sub rl 8)) t lo fr lines e)))))
+;; The stack is its own list of roots: behind each call that may collect lies the map of the caller's frame, as an instruction that does nothing (qs-held.qc).
+;; SP is where a frame lies, and the word below it is where its call goes on. S is the segment it lies in, or 0. A frame without a map is a fault of the printer.
+(MAP-CODE 169)
+;; A program the seed walks has no frames: its roots are the program's words.
+(gc-stack (fn (sp ms lo fr lines e) (if (%eq sp 0) 0 (let ((a (gc-asked (gc-st S-ASKED) ms lo fr lines e))) (gc-frames sp (gc-st S-SEG) 1 ms lo fr lines e)))))
+;; What a frame holds, words from P to LAST. An image is sealed by the same walk: it has no LINES, and what is found goes to its bits.
+(gc-found (fn (p last ms lo fr lines e) (if (%eq lines 0) (gc-seal-words p last ms ms lo fr e) (gc-words p last ms lo fr lines e))))
+;; What %seg-ask gives in a segment is a root of its own, at the word the segment is named by.
+(gc-asked (fn (s ms lo fr lines e) (gc-found s s ms lo fr lines e)))
+(gc-frames
+ (fn (sp s up ms lo fr lines e)
+   (let ((at (%word (%sub sp 8))))
+     (if (%eq (%peek8 at) MAP-CODE)
+         (let ((m (%and (%word (%add at 1)) 4294967295)) (way (%and m 3)) (size (%add sp (%shl (%and (%shr m 2) 8191) 3))))
+           (if (%eq way 2) (gc-frames-up (%word (%add sp (%shl (gc-lowest (%shr m 16) 0) 3))) s up ms lo fr lines e)
+               (let ((from (if (%eq way 1) 20 16)) (next (%add sp (%shl (%sub 31 from) 3)))
+                      (a (gc-places (%shr (%and m 2147483647) from) sp ms lo fr lines e))
+                      (b (if (%lt m 2147483648) 0
+                             (if (%eq (%and m 32768) 0) (gc-map-more at 1 next ms lo fr lines e)
+                                 (let ((h (gc-map-word at 1)) (w (gc-found sp (%add sp (%shl (%sub (%and h 2147483647) 1) 3)) ms lo fr lines e))) (if (%lt h 2147483648) 0 (gc-map-more at 2 next ms lo fr lines e)))))))
+                 (gc-frames (%add (if (%eq way 1) (%add (%word size) (%shl (%and (%shr m 16) 15) 3)) size) 8) s up ms lo fr lines e))))
+         (os-dies (quote "the stack holds a frame without a map"))))))
+(gc-map-word (fn (at i) (%and (%word (%add at (%add 1 (%mul 5 i)))) 4294967295)))
+(gc-map-more
+ (fn (at i p ms lo fr lines e)
+   (let ((m (gc-map-word at i)) (a (gc-places (%and m 2147483647) p ms lo fr lines e)))
+     (if (%lt m 2147483648) 0 (gc-map-more at (%add i 1) (%add p 248) ms lo fr lines e)))))
+(gc-places
+ (fn (bits p ms lo fr lines e)
+   (if (%eq bits 0) 0
+       (let ((a (if (%eq (%and bits 1) 0) 0 (gc-found p p ms lo fr lines e)))) (gc-places (%shr bits 1) (%add p 8) ms lo fr lines e)))))
+(gc-lowest (fn (bits n) (if (%eq (%and bits 1) 1) n (gc-lowest (%shr bits 1) (%add n 1)))))
+;; Code entered from outside: it goes on in the frame that entered it, when that one lies in the same segment, and else in the one the segment was entered from. A segment that waits ends here.
+(gc-frames-up
+ (fn (sp s up ms lo fr lines e)
+   (if (if (%eq s 0) (%lt 0 sp) (if (%lt sp s) (%lt (%sub s SEG-BYTES) sp) 0)) (gc-frames sp s up ms lo fr lines e)
+       (if (if (%eq s 0) 1 (%eq up 0)) 0
+           (let ((a (gc-asked (seg-of s SEG-UP-ASKED) ms lo fr lines e))) (gc-frames (%add (seg-of s SEG-UP-SP) 56) (seg-of s SEG-NEXT) 1 ms lo fr lines e))))))
 (gc-zero (fn (l end) (if (%lt l end) (let ((y (%poke l 0)) (z (gc-raw l))) (gc-fill l end (%peek l))) 0)))
 (gc-fill (fn (l end w) (if (%lt l end) (let ((a (%poke l w)) (b (%poke (%add l 8) w)) (c (%poke (%add l 16) w)) (d (%poke (%add l 24) w))) (gc-fill (%add l 32) end w)) 0)))
 (gc-globals
@@ -267,13 +300,15 @@
          (ls (if (%eq l0 l1) (%poke8 (%add lines l0) e) (gc-lines (%add lines l0) (%add lines l1) e)))
          (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%add (%word lp) (%add n 8)))) (k (%and h 255)))
      (if (%lt K-SCANNED-MAX k) (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top)
-             (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) (%word (%add a 16)) top lo lines e) top))
+             (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) top lo lines e) top))
          (if (%eq n 0) top (let ((p (%poke top a))) (%add top 8)))))))
+;; What a continuation holds is the segment that waits for it, or nothing once it went on.
 (gc-kont
- (fn (from to top lo lines e)
-   (if (%lt from to)
-       (let ((held (gc-set S-LIVE (%add (gc-st S-LIVE) (%add (%sub to from) SEG-TOUCH))))) (gc-trace from (%sub to 8) top top lo (gc-st S-FRONTIER) lines e))
-       top)))
+ (fn (s top lo lines e)
+   (if (%eq s 0) top
+       (let ((sp (%add (seg-of s SEG-SP) 56)) (fr (gc-st S-FRONTIER)) (held (gc-set S-LIVE (%add (gc-st S-LIVE) (%add (%sub (seg-limit s) sp) SEG-TOUCH))))
+             (a (gc-asked s top lo fr lines e)) (b (gc-frames sp s 0 top lo fr lines e)))
+         top))))
 (gc-lines (fn (l last e) (if (%le l last) (let ((m (%poke8 l e))) (gc-lines (%add l 1) last e)) 0)))
 (gc-release
  (fn (b fr l keep from)
@@ -403,7 +438,7 @@
  (fn ()
    (let ((lo (gc-st S-HEAP-LO)) (bits (gc-st S-FRONTIER)) (weak (gc-bits lo bits bits)) (e0 (%add (gc-st S-EPOCH) 1)) (e (if (%lt EPOCH-MAX e0) 1 e0)) (ms (%add (gc-st S-MARKS) 8))
          (n (%poke weak 0))
-         (t1 (gc-seal-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) ms lo bits e))
+         (t1 (gc-stack (%here) ms lo bits 0 e))
          (t2 (gc-seal-words (gc-at S-REFILL) (gc-at S-WATCH) ms ms lo bits e)) (tf (gc-seal-words (gc-at S-FAR) (gc-at S-ARGV) ms ms lo bits e)) (tn (gc-seal-words (gc-at S-TEXTS) (gc-at S-RAN) ms ms lo bits e))
          (t3 (gc-seal-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) ms lo bits e))
          (t4 (gc-seal-words (gc-at S-FIN-READY) (gc-at S-FIN-READY) ms ms lo bits e))
@@ -413,10 +448,6 @@
          (s0 (gc-set S-BASE lo)) (s1 (gc-set S-HEAP-LO young)) (s2 (gc-set S-FRONTIER young)) (s3 (gc-set S-SCAN young)) (s4 (gc-set S-BIG young))
          (s5 (heap-budget! (gc-st S-LIVE))) (s6 (gc-set S-LIVE 0)) (s8 (gc-set S-KEPT 0)) (s9 (gc-set S-MINORS MINORS-MOST)) (s10 (gc-set S-ALONE 0)) (s11 (gc-set S-DULL 0)) (s7 (gc-set S-EPOCH e)))
      (let ((o (gc-set S-BITS bits))) 1))))
-(gc-seal-regs
- (fn (rl rt ms lo bits e)
-   (let ((t (gc-seal-words rl (%sub rt 8) ms ms lo bits e)) (pl (%word (%sub rl 16))))
-     (if (%eq pl 0) 0 (gc-seal-regs pl (%word (%sub rl 8)) ms lo bits e)))))
 (gc-seal-globals
  (fn (from to ms lo bits e)
    (if (%eq from 0) 0

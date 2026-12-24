@@ -188,7 +188,8 @@
                       (join fx rest (rd fx (%load (%load fx AVS) A1) l))))) (%cons (list (%car ls) l) ts)))
             (call-cands fx (%cdr ls) as n c nodes many rest ts))))
 
-(define (stays-call? fx l) (if (extern-top? fx l) (let ((b (body-of fx l))) (if (%eq? (%car b) (quote T)) (any? (fn (b) (call-mark? (cadr b))) (cadr b)) #f)) #f))
+(define (stays-call? fx l) (if (extern-top? fx l) (marked-apart? (body-of fx l)) #f))
+(define (marked-apart? b) (if (%eq? (%car b) (quote T)) (any? (fn (b) (call-mark? (cadr b))) (cadr b)) #f))
 (define (call-mark? e) (if (%eq? (%car e) (quote K)) (%eq? (cadr e) (quote apart)) #f))
 (define (extern-call? fx f as) (if (%eq (%load (%load fx NUMS) EXTERN) 0) 0 (if (if (pair? (cadr f)) (all? (fn (l) (stays-call? fx l)) (cadr f)) #f) 1 (extern-known? fx f as))))
 (define (extern-known? fx f as) (if (all? (fn (l) (if (%eq (by-name? fx l) 1) #t (if (any? dyn? as) (if (%eq (all-dyn-av? fx as) 1) #f (endless? fx l)) #f))) (cadr f)) (if (any? (fn (l) (gives-fn? fx l)) (cadr f)) 0 (if (%null? as) (not (all? (fn (l) (fixed-fn? fx l)) (cadr f))) (handed? fx (cadr f) as))) 0))

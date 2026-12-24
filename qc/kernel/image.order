@@ -2071,7 +2071,6 @@ gc-lines
 gc-mark-new
 gc-marked?
 gc-older
-gc-regs
 gc-release
 gc-str?
 gc-trace

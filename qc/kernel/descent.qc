@@ -99,6 +99,7 @@
 (define (one-stage? fx l) (if (all? (fn (p) (if (run-time? fx p) 1 (begin (int! fx VISIT (%add (%load (%load fx NUMS) VISIT) 1)) (av-static? fx (%load (%load (%load fx AVS) A1) p))))) (%car (%load (%load fx INFO) l))) (big-fn? fx l) 0))
 (define (count-door fx c) (each (fn (p) (add-at fx DOORS (cadr p))) (%load (%load fx TGT) c)))
 (define (share fx c) (if (any? (fn (p) (if (by-name? fx (%car p)) (%lt (%mul 3 SHARE-SIZE) (own-size fx (%car p))) (if (%lt 1 (%load (%load (%load fx COLS) DOORS) (cadr p))) (if (plain-fn? fx (%car p)) 0 1) 0))) (%load (%load fx TGT) c)) (set-bit fx c SHARE) 0))
+(define (own-units fx) (each (fn (c) (if (if (bit? fx c DCALL) #f (any? (fn (p) (marked-apart? (body-of fx (%car p)))) (%load (%load fx TGT) c))) (set-bit fx c SHARE) 0)) (%load (%load fx IDS) CALLS)))
 (define (residual? fx c) (if (bit? fx c MEMO) 1 (bit? fx c SHARE)))
 (define (enclosing fx c) (%load (%load (%load fx COLS) ENCL) c))
 (define (loop-heads fx n)
@@ -115,4 +116,4 @@
     (begin (each (fn (c) (count-door fx c)) ds) (each (fn (c) (count-door fx c)) (keep (fn (c) (residual? fx c)) (%load (%load fx IDS) CALLS))) (each (fn (c) (share fx c)) ds))))
 (define (decide fx n)
   (begin (int! fx AHEAD -1) (int! fx AHEAD-WALK -1) (new-ints! fx OWNER n) (new-ints! fx SCORE n) (new-ints! fx THREAD n) (new-ints! fx CLASH n) (new-ints! fx CYCLIC n) (new-ints! fx WALKS n) (new-ints! fx DOORS n) (new-ints! fx GROUP n) (group-units fx n) (new-lists! fx EQS n) (new-lists! fx RESETS n)
-         (let ((cs (keep (fn (c) (cyclic? fx c)) (%load (%load fx IDS) CALLS)))) (begin (share-ends fx) (threads fx cs) (each (fn (c) (decide-memo fx c)) cs) (each (fn (c) (gen-remade fx c)) cs) (share-walks fx n) (each (fn (c) (stay fx c)) (%load (%load fx IDS) CALLS))))))
+         (let ((cs (keep (fn (c) (cyclic? fx c)) (%load (%load fx IDS) CALLS)))) (begin (share-ends fx) (threads fx cs) (each (fn (c) (decide-memo fx c)) cs) (each (fn (c) (gen-remade fx c)) cs) (share-walks fx n) (own-units fx) (each (fn (c) (stay fx c)) (%load (%load fx IDS) CALLS))))))

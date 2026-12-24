@@ -6,7 +6,6 @@
   (if (%null? ps) (%syscall SYS-TRUNCATE fd off 0 0 0) (match (%car ps) ((Part at n) (begin (put-at fd at n off) (parts-put fd (%cdr ps) (%add off (paged n))))))))
 (define (settled base) (-> (int) int)
   (begin (state-set! base S-MINORS 0) (state-set! base S-ARGV (quote ())) (state-set! base S-REST (quote ())) (state-set! base S-HEADER (quote ()))
-         (state-set! base S-REGS-TOP (%add (place-of base S-REGS-LO) 8))
          (state-set! base S-START (%and (%add (place-of base S-CURSOR) (%sub (%shl 1 LINE-SHIFT) 1)) (%sub 0 (%shl 1 LINE-SHIFT))))))
 (define (kept-in out from w) (-> (sym sym any) never)
   (let* ((code (%get64 from HEAD-CODE-AT)) (base (%get64 from HEAD-STATICS-AT)) (codes (%get64 from HEAD-CODE)) (lo (place-of base S-HEAP-LO)))

@@ -30,7 +30,7 @@ layouts! {
     pub u32: TAG_SHIFT HDR_MARK_SHIFT;
     pub u64: TAG_MIN TAG_CONST TAG_INT HDR_SIZE_MASK K_BLOCK K_PAIR K_CLO K_INT64 K_STR;
     pub u32: HDR_SIZE_SHIFT LINE_SHIFT;
-    pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_IN_REFILL S_CURSOR
+    pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_GLOBALS_LO S_GLOBALS_HI S_EPOCH S_SPENT S_IN_REFILL S_CURSOR
         S_BUDGET S_OVERFLOW S_ALLOCATED S_SIXTH S_FAR S_ARGV S_TEXTS S_PLACED S_REST S_HEADER S_RAN;
     u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
     usize: S_LIMIT S_HEAP_LO S_STATICS S_FRONTIER S_LINES S_MARKS S_SCAN S_NIL_WORD S_INT_WORD S_FLOAT_END S_LOG;
@@ -113,9 +113,9 @@ impl Mem {
         let ((lo, hi), at) = (m.heap(), |k: usize| m.maps[k].0 as u64);
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
         for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, hi),
-            (S_LINES, at(1)), (S_REGS_LO, at(3) + 16), (S_REGS_TOP, at(3) + 24), (S_MARKS, at(4)), (S_LOG, at(4) + 8), (S_EPOCH, 1),
+            (S_LINES, at(1)), (S_GLOBALS_LO, at(3)), (S_GLOBALS_HI, at(3) + 24), (S_MARKS, at(4)), (S_LOG, at(4) + 8), (S_EPOCH, 1),
             (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0), (S_STATICS, m.kinds[0].payload())] {
-            m.set_st(s, if s == S_CURSOR || s == S_LIMIT || s == S_REGS_LO || s == S_LOG { W(v) } else { W::uint(v) });
+            m.set_st(s, if s == S_CURSOR || s == S_LIMIT || s == S_LOG { W(v) } else { W::uint(v) });
         }
         // Constants compiled code compares with, where it can name them in one byte.
         for (s, w) in [(S_NIL_WORD, W::NIL), (S_INT_WORD, W::uint(0)), (S_FLOAT_END, W((TAG_MIN - FLOAT_TAG) << TAG_SHIFT))] { m.set_st(s, w) }
@@ -134,7 +134,7 @@ impl Mem {
         let (statics, regs) = (map(0, STATIC_RESERVE), map(1, REGS_RESERVE));
         // A search for a hole stops at the first free line, which for a full heap is the one after its last.
         let maps = [map(2, bytes + BLOCK_BYTES), map(3, (bytes + BLOCK_BYTES) >> LINE_SHIFT), statics, regs, map(4, bytes / 2)];
-        for (i, w) in [W::uint(0), W::uint(0), W::NIL].into_iter().enumerate() { unsafe { *(regs.0 as *mut W).add(i) = w } }
+        for (i, w) in [W(0), W(0), W::NIL].into_iter().enumerate() { unsafe { *(regs.0 as *mut W).add(i) = w } }
         let mut at = statics.0 as u64 + STATE_WORDS as u64 * WORD;
         let kinds = KINDS.map(|k| { let w = W::ptr(at); at += (str_words(k.len()) as u64 + 1) * WORD; w });
         Mem { state: statics.0.cast(), statics: statics.0.cast(), maps, strs: Default::default(), pairs: Default::default(), made: Default::default(), kinds }

@@ -1,6 +1,6 @@
 use std::cell::{Cell, RefCell};
 
-use crate::mem::{self, CLO_CAPS, CLO_CODE, Fault, K_CLO, K_PAIR, K_STR, Mem, PAIR_CAR, PAIR_CDR, S_IN_REFILL, S_REFILL, S_REGS_TOP, TAG_CONST, TAG_SHIFT, W};
+use crate::mem::{self, CLO_CAPS, CLO_CODE, Fault, K_CLO, K_PAIR, K_STR, Mem, PAIR_CAR, PAIR_CDR, S_IN_REFILL, S_REFILL, S_GLOBALS_HI, TAG_CONST, TAG_SHIFT, W};
 use crate::ops::{OPS, fault_text};
 use crate::kernel::{items_to, name, show};
 
@@ -124,11 +124,11 @@ impl Walk<'_> {
     fn misfit(&self, f: W, n: usize) -> W { self.fault(fault_text(mem::layout("F-FN") | (n as u64) << 4, f)) }
 
     /// Tells the collector that the roots end at TOP.
-    fn root(&self, top: Frame) { self.mem.set_st(S_REGS_TOP, W::uint(top as u64)) }
+    fn root(&self, top: Frame) { self.mem.set_st(S_GLOBALS_HI, W::uint(top as u64)) }
 
     /// Applies F to X above the roots.
     fn apply(&self, f: W, x: W) -> W {
-        let top = self.mem.st(S_REGS_TOP).payload() as Frame;
+        let top = self.mem.st(S_GLOBALS_HI).payload() as Frame;
         put(top, 0, f);
         put(top, 1, x);
         let r = self.call(unsafe { top.add(1) }, 1);

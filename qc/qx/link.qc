@@ -71,7 +71,7 @@
            (each-at (fn (i r in)
                       (begin (if (= (%sys-result i 0) 0) (%sys-out 2 (%sys-result i 3)) (fail (cat (list (base-of img) ": " (%sys-result i 2) (%sys-result i 3))))) (%sys-remove in)))
                     0 rs ins))))
-(define (compiler-image lang) (-> (sym) str) (open-image (cat (list "compiler-" (%sys-text lang))) (quote svals) (form-of (in-tree (compiler lang)))))
+(define (compiler-image lang) (-> (sym) str) (open-image (cat (list "compiler-" (%sys-text lang))) (quote svals) (list (quote let) (list (list (quote ann) (quoted (kid (kid (datum-of (facts lang)) 1) 0)))) (specializer))))
 (define (compiled lang file) (-> (sym sym) Residual)
   (let* ((img (compiler-image lang)) (data (given (source-of lang file))) (in (cat (list (io-of img) ".in"))))
     (if ((data-in data) in)

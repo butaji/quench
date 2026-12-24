@@ -14,7 +14,7 @@
          (heap (+ st (+ (page-end statics) 4096))) (roots (+ heap START-HEAP)) (base (- code 8192)) (entry (+ base 240))
          (main (+ code (+ (%symbyte s 4096) (* 256 (+ (%symbyte s 4097) (* 256 (+ (%symbyte s 4098) (* 256 (%symbyte s 4099)))))))))
          (at (+ 4096 parts)) (put (fn (t w n) (word-put t (+ at (* 8 w)) n)))
-         (own (put (put (put (put s S-CURSOR heap) S-LIMIT roots) S-REGS-LO (+ roots 16)) S-REGS-TOP (tagged-word (+ roots 24))))
+         (own (put (put (put (put s S-CURSOR heap) S-LIMIT roots) S-ASKED (+ roots 16)) S-PASSED (+ roots 24)))
          (head (cat (list (elf-head entry) (elf-part 5 0 base (+ 8192 codes) (+ 8192 codes)) (elf-part 6 (+ 4096 at) st statics (- (+ roots START-ROOTS) st))
                           (small-u 1685382481 4) (small-u 6 4) (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 16) (pack-u64 0) (elf-start st main)))))
     (cat (list head (%bytes-new (- 4096 (%byte-len head))) own))))

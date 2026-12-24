@@ -307,7 +307,7 @@
         (Step "running compiled code" (list "qc f_" "qc kq.main") (quote ()))
         (Step "builtins" (quote ()) (list "js-lib" "js-http" "lua-lib" "lua-str" "lua-fmt" "lua-io" "lua-co" "lua-debug" "lib/"))
         (Step "interpreting" (list "qc kq.") (list "lang" "lua" "js" "shape" "layout" "tagged" "ops" "shapes"))
-        (Step "marking" (list "qc gc-trace" "qc gc-words" "qc gc-regs" "qc gc-globals" "qc gc-eph" "qc gc-weak" "qc gc-mark") (quote ()))
+        (Step "marking" (list "qc gc-trace" "qc gc-words" "qc gc-globals" "qc gc-eph" "qc gc-weak" "qc gc-mark") (quote ()))
         (Step "sweeping and allocation" (list "qc kq.refill") (list "heap"))
         (Step "system calls and exit" (quote ()) (quote ()))))
 (data StepCost (StepCost (step str cost-step) (ir int cost-ir) (seams int cost-seams) (name str cost-name) (kind str cost-kind)))

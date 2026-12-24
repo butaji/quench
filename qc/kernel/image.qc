@@ -75,7 +75,7 @@
            (each (fn (i) (state-word! s i (tagged-int 0))) (counted 0 (STATE-WORDS)))
            (each (fn (r) (state-word! s (%car r) (%cdr r)))
              (list (%cons (S-CURSOR) lo) (%cons (S-LIMIT) first) (%cons (S-HEAP-LO) (tagged-int lo)) (%cons (S-FRONTIER) (tagged-int first)) (%cons (S-HEAP-HI) (tagged-int first))
-                   (%cons (S-LINES) (tagged-int (%add base (%mul 3 PART-APART)))) (%cons (S-REGS-LO) (%add roots 16)) (%cons (S-REGS-TOP) (tagged-int (%add roots 24)))
+                   (%cons (S-LINES) (tagged-int (%add base (%mul 3 PART-APART)))) (%cons (S-ASKED) (%add roots 16)) (%cons (S-PASSED) (%add roots 24))
                    (%cons (S-MARKS) (tagged-int marks)) (%cons (S-LOG) (%add marks 8)) (%cons (S-EPOCH) (tagged-int 1)) (%cons (S-SCAN) (tagged-int first))
                    (%cons (S-BUDGET) (tagged-int (MIN-BUDGET))) (%cons (S-SPENT) (tagged-int (BLOCK-BYTES))) (%cons (S-NIL-WORD) (const-word (C-NIL)))
                    (%cons (S-FLOAT-END) (%shl (%sub (TAG-MIN) (FLOAT-TAG)) (TAG-SHIFT))) (%cons (S-SIXTH) 0)))
