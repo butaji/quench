@@ -73,4 +73,9 @@
                        ((%eq n 1) (pr-back uses (names-put put (%car b) (cadr b)) (caddr l)))
                        (else (map-term (fn (x) x) (fn (x) (pr-back uses put x)) t))))
                (map-term (fn (x) x) (fn (x) (pr-back uses put x)) t))))))
-(define (reads-once st t) (let ((n (pr-walk st t PR-NONE))) (pr-back (pr-uses n) (quote ()) n)))
+;; Two reads of a part are the least that can repeat: a term with fewer stays as it is.
+(define (pr-seen t n)
+  (cond ((%lt 1 n) n) ((not (pair? t)) n)
+        (else (case (%car t) ((quote) n) ((%car %cdr) (pr-seen (cadr t) (%add n 1))) (else (fold-term pr-seen n t))))))
+(define (reads-once st t)
+  (if (%lt (pr-seen t 0) 2) t (let ((n (pr-walk st t PR-NONE))) (pr-back (pr-uses n) (quote ()) n))))
