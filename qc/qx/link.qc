@@ -159,7 +159,7 @@
                     (list (quote let) (list (list (quote r) (list run)))
                           (list (quote let) (quote ((due (%poke (at (S-BUDGET)) 0)) (look (%poke (at (S-LOOK)) 0)) (hook (%poke (at (S-HOOK)) 0)) (full (let ((end (%poke (at (S-CURSOR)) (%peek (at (S-LIMIT)))))) 0))))
                                 (list (quote let) (quote ((room (%alloc 1))))
-                                      (list (quote let) (list (list (quote bad) (list (quote unseen) 2 (quoted (map UNSEEN (range 2 64))) (quote room))))
+                                      (list (quote let) (list (list (quote bad) (list (quote unseen) 2 (quoted (map UNSEEN (range 2 STATE-WORDS))) (quote room))))
                                             (quote (if (%null? bad) r (%cons (quote error) bad)))))))))))
 (define (UNSEEN i) (cat (list "a fixed place holds a value that the collector does not see: S-" (itos i))))
 (define (tight-image lang) (linked-apart lang (cat (list (%sys-text lang) "-tight")) (list (quote fn) (quote ()) (TIGHT (AT-ONCE lang)))))
