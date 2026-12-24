@@ -408,5 +408,3 @@
  (gives entered data) (takes called scoped data data) (gives called scoped) (takes let-values scoped scoped data) (gives let-values data) (takes boxed-pairs scoped data data) (gives boxed-pairs data)
  (takes types-given data) (gives types-given data)
 )
-((stages-lua) (asks fn-asked loop-asked) (stored Written) (gives staged-tree Chunk) (gives staged-ready LuaProgram) (gives staged-args (seq sym)) (static Expr Exprs Field Fields Block Target Targets Arm Part Stmt Chunk Scope ChunkRoot))
-((stages-js) (asks fn-asked loop-asked) (stored EvalAt) (gives staged-tree ParseOut) (gives staged-ready RunRec) (gives staged-path sym) (takes js-parser-fn sym sym Goal) (gives js-parser-fn ParseOut) (static Tree Scope ScopeItem))

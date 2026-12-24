@@ -1,0 +1,15 @@
+(define (IMPURE-LUA) (quote (tree-asked tree-walked scope-kept)))
+(define (stage-job f) (list (qx) (quote show) (quote stages) (quote x.lua) (cat (list "qc/qx/check/stages/" f ".qc"))))
+(define (impure-verdict r) (-> (Ran) (or sym bool))
+  (if (ran? r) "a front-end that keeps its program in specialized code was accepted"
+      (if (if (has-text? "impure lua refused" (err-of r)) (has-text? " run-time " (err-of r)) #f) #t (shorten (err-of r)))))
+(define (count-verdict r row) (-> (Ran sym) (or sym bool))
+  (if (not (ran? r)) (shorten (err-of r))
+      (let ((n (number-after (%symcat row " ") (out-of r))))
+        (if (if (= n 0) (%eq? (limit-of row) #f) #f) #t
+            (if (%eq? (limit-of row) #f) (cat (list (itos n) " impure places, and a front-end may have none")) (shrink-verdict row n))))))
+(define (pure-laws) (-> () (seq Law))
+  (let ((rs (run-all (app (map stage-job (app (IMPURE-LUA) (quote (used-up)))) (map (fn (l) (list (qx) (quote show) (quote stages) (%symcat "x." l))) (quote (lua js)))))))
+    (app (map (fn (p) (Law (%symcat "pure-refuses-" (%car p)) (impure-verdict (%cdr p)))) (zip (IMPURE-LUA) (take rs 3)))
+         (%cons (Law (quote pure-accepts-used-up) (let ((r (ran-nth rs 3))) (if (ran? r) #t (shorten (err-of r)))))
+                (map (fn (p) (Law (%car p) (count-verdict (ran-nth rs (%cdr p)) (%car p)))) (quote ((impure-lua-run . 4) (impure-lua-unit . 4) (impure-js-run . 5) (impure-js-unit . 5))))))))

@@ -9,6 +9,16 @@
 
 qx's own QC (the expansion, the grammars, mix, check) is the first program that must pass.
 
+## A front-end is pure, by type
+
+A front-end turns a program's tree and scope into code. Its row in `qc/fronts.qc` says which of its types are `static`. A value of a static type has no type in specialized code, so a front-end that keeps one there cannot be compiled or run: `impure lua refused: ... ((%lift 0) cx-len Scope run-time "(%lift sc)")`.
+
+- `static TYPE ...`: used up while the code is made. A value of unknown type is refused too, unless it can't be a list.
+- `stored TYPE ...`: a record that keeps a program for its next compile. It may be stored whole, not read into code.
+- `asks FUNCTION ...`: makes the request for the next compile. Its body is not specialized code.
+
+`qx show stages x.lua` lists the places. A front-end without a `pure` row is refused. `impure-*` in the limits is the way to zero for JS; a front-end without such a limit may have none.
+
 ## How a refusal looks
 
 Every QC program qx builds passes `qc/kernel/slow.qc` before `surface.qc` expands it
