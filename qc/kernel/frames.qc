@@ -302,7 +302,7 @@
   (cond ((%eq? a b) #t)
         ((pair? a) (if (pair? b) (if (same-in st m (%car a) (%car b)) (same-in st m (%cdr a) (%cdr b)) #f) #f))
         ((renamed? st a b) (let ((e (hm-get m a))) (if (pair? e) (%eq? (%cdr e) b) (begin (hm-put m a b) #t))))
-        (else #f)))
+        (else (equal? a b))))
 (define (renamed? st a b) (if (sym? a) (if (sym? b) (if (free-name? st a) (free-name? st b) #f) #f) #f))
 (define (free-name? st x) (if (op-head? x) #f (if (const-of st x) #f #t)))
 (define (lined-names m acc)

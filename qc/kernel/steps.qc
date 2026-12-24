@@ -18,7 +18,7 @@
     (step-made st kinds (hm-names (names-free (whole-term r))) (whole-opened st (%car r) (%cdr r)))))
 (define (told-state st n consts) (begin (ask! st (list (quote from) n)) (each (fn (c) (ask! st (list (quote const) (%car c) (cadr c)))) consts) st))
 (define (group-step g)
-  (let* ((st (told-state (spec-context unwatched (%car g)) (cadr g) (caddr g))) (made (group-typed st (cadddr g) 32)))
+  (let* ((st (told-state (spec-context unwatched (%car g)) (cadr g) (caddr g))) (made (group-by (cadddr g) (fn (t) (folds-on st redone (typed-again st t 32))))))
     (list (fns-consts st made) made)))
 (define (last-step w made)
   (let ((st (told-state (spec-context unwatched (%car w)) (%mul STEP-NAMES (%add 1 (len made))) (cadddr w))))
