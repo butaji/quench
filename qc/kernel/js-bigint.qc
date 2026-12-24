@@ -239,8 +239,6 @@
   (cond ((int? v) (jbig-cmp b (jbig-of-int v))) ((flt? v) (big-rel-float b v)) ((big? v) (jbig-cmp b v)) (else (quote ()))))
 (define (big-operand v)
   (cond ((big? v) v) ((str? v) (big-of-text v)) (else (to-numeric v))))
-(define (big-less b v) (let ((c (big-rel b (big-operand v)))) (if (%null? c) (quote ()) (bool (%lt c 0)))))
-(define (big-greater b v) (let ((c (big-rel b (big-operand v)))) (if (%null? c) (quote ()) (bool (%lt 0 c)))))
 (define (big-eq-other b v)
   (let ((c (big-rel b (cond ((str? v) (big-of-text (flat v))) ((bool-val? v) (if v 1 0)) ((num? v) v) (else (quote ()))))))
     (if (%null? c) #f (%eq? c 0))))

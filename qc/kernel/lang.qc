@@ -56,7 +56,8 @@
 (define (cx-bin f a b) (fn (env) (let ((x (a env))) (f x (b env)))))
 (define (cx-and a b) (fn (env) (let ((x (a env))) (if (truthy? x) (b env) x))))
 (define (cx-or a b) (fn (env) (let ((x (a env))) (if (truthy? x) x (b env)))))
-(define (cx-branch c a b) (fn (env) (if (truthy? (c env)) (a env) (b env))))
+(define (cx-branch c a b) (cx-branch-by truthy? c a b))
+(define (cx-branch-by test c a b) (fn (env) (if (test (c env)) (a env) (b env))))
 
 (define BRK (quote brk)) (define CNT (quote cnt)) (define GO (quote go))
 (define (END env) NORMAL)

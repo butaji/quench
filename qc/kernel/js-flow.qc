@@ -32,7 +32,7 @@
   (way-if (flow-opt yes) (flow-opt no) (fn (a b) (way-branch s a b sc)) (fn (yes?) (st (if yes? yes no) sc))
     (fn (yes?) (way-rest st join (if yes? yes no) rest sc)) (fn () (join (cstmt s sc) rest))))
 (define (way-rest st join s rest sc) (cond ((%null? s) rest) ((is-fn s) (join (cstmt-opt s sc) rest)) (else (way-stmt st join s rest sc))))
-(define (way-branch s yes no sc) (cv-undef sc (cx-branch (cx (kid s 1) sc) yes no)))
+(define (way-branch s yes no sc) (cv-undef sc (js-branch (kid s 1) sc yes no)))
 (define (value-end env) (quote ()))
 
 (define (value-opt s sc) (-> ((or Tree nil) Scope) (-> (Env) JSValue)) (cond ((%null? s) value-end) ((is-fn s) (value-of (cstmt-opt s sc))) (else (stmt-value s sc))))
