@@ -229,7 +229,7 @@
     ((add sub mul div rem and or shl shr int) SN-INT) (else SN-ANY)))
 (define (sn-left a b)
   (let ((most (if (sn-small? b) (max-int 0 (%sub (max-int (%sub 0 (sn-lo b)) (sn-hi b)) 1)) SN-FAR)))
-    (cond ((sn-small? a) (sn-int (max-int (%sub 0 most) (min-int 0 (sn-lo a))) (min-int most (max-int 0 (sn-hi a))))) ((sn-small? b) (sn-int (%sub 0 most) most)) (else SN-INT))))
+    (if (if (sn-small? a) #t (sn-small? b)) (sn-int (max-int (%sub 0 most) (min-int 0 (sn-lo a))) (min-int most (max-int 0 (sn-hi a)))) SN-INT)))
 (define (sn-parted a b)
   (cond ((not (%lt 0 (sn-lo b))) SN-INT) ((%le 0 (sn-lo a)) (sn-int (%div (sn-lo a) (sn-hi b)) (%div (sn-hi a) (sn-lo b)))) (else (sn-int (min-int 0 (sn-lo a)) (max-int 0 (sn-hi a))))))
 (define (sn-raised a b)

@@ -141,7 +141,7 @@
  (gives rd-loop (seq rdloop))
  (takes rd-both rdsteps rdsteps)
  (gives rd-both rdsteps)
- (takes rd-summary-in snst snfacts sym names names) (takes rd-near-fns snst sym names) (gives rd-near-fns names) (takes rd-heads rterm names) (gives rd-heads names) (takes rd-head-put rterm names) (gives rd-head-put names)
+ (takes rd-summary-in snst snfacts sym names names) (takes rd-still? rdstep) (takes rd-near-fns snst sym names) (gives rd-near-fns names) (takes rd-heads rterm names) (gives rd-heads names) (takes rd-head-put rterm names) (gives rd-head-put names)
  (gives rd-summary-in snfacts)
  (takes rd-comes-back? sym sym rterm)
  (takes rd-into sym names rterm)
