@@ -59,7 +59,7 @@
   (let* ((c (plain-object-in r)) (a (plain-object-in r)) (private (truthy? (nth row 3))) (reach (fn (name i go) (def-data a name (if private (nth row i) (native-in r name 1 (fn (this args nt) (go (to-object (first args)) (first (rest-of args)))))) 7)))
          (shown (case kind ((method) "method") ((get) "getter") ((set) "setter") (else kind))))
     (begin (def-data c "kind" shown 7) (def-data c "name" (nth row 1) 7) (def-data c "static" static 7) (def-data c "private" private 7) (def-data c "access" a 7) (def-data c "metadata" (quote ()) 7)
-           (reach "has" 8 (fn (o v) (js-has o key)))
+           (reach "has" 8 (fn (o v) (bool (js-has o key))))
            (if (%eq? shown "setter") 0 (reach "get" 6 (fn (o v) (js-get o key))))
            (case shown ((method getter) 0) (else (reach "set" 7 (fn (o v) (begin (js-put o key v #t) (quote ()))))))
            c)))

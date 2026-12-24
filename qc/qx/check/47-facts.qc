@@ -10,7 +10,7 @@
   (let ((made (run-one (list (qx) "show" "warmed" (%symcat "x." lang)))))
     (if (ran? made)
         (let* ((ls (split-lines (bytes (out-of made)))) (main (text-or-empty (%sys-read (tested lang)))) (put (fn (kind i) (%sys-write (facts-file kind lang) (%symcat main (text-or-empty (%sys-read (text-at ls i))))))))
-          (begin (put "plain" 0) (put "asked" 1) ls))
+          (begin (put "plain" 0) (put "kept" 1) ls))
         (quote ()))))
 (define (steps-run kind lang ls args) (app (list (%symcat (dir-of (qx)) "quench") (facts-file kind lang) (text-at ls 2) (%symcat "qc/qx/check/facts/steps." lang)) args))
 (define (asked-job lang ls) (begin (%sys-write (facts-file "said" lang) "") (app (list "env" (%symcat "QX_ASKED=" (facts-file "said" lang))) (steps-run "asked" lang ls (quote ())))))
