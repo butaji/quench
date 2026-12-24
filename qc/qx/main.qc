@@ -440,7 +440,7 @@
   (let* ((t0 (%sys-clock)) (named (if (%null? ws) ws (%cdr ws))) (picked (tbl-set-of named)) (langs (map (fn (l) (list (spaced (%cdr l)) (%sys-text (%car l)))) (keep (fn (l) (if (%eq? (%car l) (quote qc)) #f (if (%null? named) #t (tbl-has? picked (%sys-text (%car l)))))) (LANGS)))) (o (if (%null? ws) (in-root "target/quench") (%car ws))))
     (begin (if (if (%null? named) #f (not (= (len-from named 0) (len-from langs 0)))) (fail "usage: qx build [OUT [lua|js|node...]]") 0)
            (let ((ls (map (fn (l) (%car (%cdr l))) langs)))
-             (begin (judged-all! (app (if (%null? named) (list "aot") (quote ())) (app (map (fn (l) (%symcat "x." l)) ls) (TOOL-PROGRAMS))) (concat-map lower-ahead ls))
+             (begin (judged-all! (app (if (%null? named) (list "aot" "mix") (list "mix")) (app (map (fn (l) (%symcat "x." l)) ls) (TOOL-PROGRAMS))) (concat-map lower-ahead ls))
                     (parts-ahead! ls (%null? named)))) (let ((r (pack! o (cat (list (dir-of (EXE)) "quench")) (%cons (own-archive) (app (map (fn (l) (%cons (%car l) (program-images (%car (%cdr l))))) langs) (if (%null? named) (aot-parts) (quote ()))))))) (if (%eq? r 0) 0 (fail (%sys-text r))))
            (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
 (define (aot-term lua js) (list (list (quote fn) (quote (lua-parser-fn js-joined)) (ex (in-roots (FILES (quote aot))) (quote ()))) lua js))
