@@ -61,12 +61,12 @@
 ;; A gap under six lines is passed over: opening it costs more than the room it gives. A word shows six lines at once; the search
 ;; goes on behind the last used one of them, so no line of a full stretch is looked at alone.
 (gc-hole (fn (l) (let ((w (%word l))) (if (%eq w 0) l (gc-hole (%add l (gc-past w)))))))
-;; A large heap looks a second time before it grows, for the gaps that were passed over: free runs of two to five lines. A longer
-;; run may hold what was allocated since the collection, whose lines have no mark yet; so does what lies before S-BIG's new place.
+;; A large heap (any heap when the pace is 0, as in the tests) looks a second time before it grows, for the gaps that were passed over: free runs of two to five lines. A longer
+;; run may hold what was allocated since the collection, whose lines have no mark yet; so may what follows S-START, and what lies before S-BIG's new place.
 (gc-end
  (fn (n lo ls le)
-   (if (if (%eq (gc-st S-SLIT) 0) (%lt (%add ls (%shr ROOM-WHOLE LINE-SHIFT)) le) #f)
-       (let ((s (gc-set S-SLIT 1)) (b (gc-set S-BIG (gc-st S-FRONTIER)))) (gc-find n (gc-line (gc-larger (gc-st S-START) lo)) lo ls le))
+   (if (if (%eq (gc-st S-SLIT) 0) (%lt (%add ls (%shr (%mul ROOM-WHOLE (gc-smaller 1 (gc-st S-PACE))) LINE-SHIFT)) le) #f)
+       (let ((s (gc-set S-SLIT 1)) (b (gc-set S-BIG (gc-st S-FRONTIER)))) (gc-find n (if (%lt lo (gc-st S-START)) (gc-free-end (gc-line (gc-st S-START)) le) ls) lo ls le))
        (let ((s (gc-set S-SLIT 2))) (gc-grow n (gc-st S-FRONTIER))))))
 (gc-slit
  (fn (l le full)
@@ -86,10 +86,13 @@
      (if (%lt l le)
          (let ((most (%add l (%shr (gc-up (gc-larger n (gc-larger GROW-BYTES (%sub (gc-st S-BUDGET) (gc-st S-SPENT)))) LINE-BYTES) LINE-SHIFT)))
                (e (gc-free-end (%add l 1) (gc-smaller most le))) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
-           (if (%le n room) (gc-take a (%add a room))
-               (if (%eq e le) (gc-grow n a)
+           (if (%le n (if (%eq e le) (gc-tail room) room)) (gc-take a (%add a room))
+               (if (%eq e le) (gc-grow (%add n (%sub room (gc-tail room))) a)
                    (let ((s (gc-set S-SCAN a)) (b (%add ls (%shr (%sub (gc-st S-BIG) lo) LINE-SHIFT)))) (gc-find-big n (if (%lt b e) e b) lo ls le)))))
          (gc-end n lo ls le)))))
+;; A gap under six lines at the frontier looks long, as the lines behind it are free: it is given out only together with new room,
+;; or a large block placed behind it would make it look like a gap that was passed over.
+(gc-tail (fn (room) (if (%lt room (%mul 6 LINE-BYTES)) 0 room)))
 (gc-leave
  (fn (at end)
    (if (if (%lt end (%add at HOLE-ROOM)) 1 (if (%eq end (gc-st S-SCAN)) 0 1)) (gc-set S-LOST (%add (gc-st S-LOST) (%sub end at)))
