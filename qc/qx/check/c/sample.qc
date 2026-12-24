@@ -23,6 +23,7 @@
   ("function f(a, b, c) {\nif (a < 1) return " 0 ";\nif (" 3 ") return f(a - 1, " 1 ", c);\nreturn f(a - 1, b, " 2 ");\n}\nconsole.log(f(900, " 4 ", 1));\n")
   ("NUM f(NUM a, NUM b, NUM c) {\nIF (LT(a, 1)) return " 0 ";\nIF (" 3 ") return CALL(f(SUB(a, 1), " 1 ", c));\nreturn CALL(f(SUB(a, 1), b, " 2 "));\n}\nint main(void) { show(CALL(f(900, " 4 ", 1))); return 0; }\n"))
 (12 stmt (num-name num) (0 " = " 1) (0 " = " 1 ";") (0 " = " 1 ";"))
+(2 stmt (num-name num-name) (0 " = " 1) (0 " = " 1 ";") (0 " = " 1 ";"))
 (4 stmt (text-name text) (0 " = " 1) (0 " = " 1 ";") (0 " = " 1 ";"))
 (5 stmt (test block) ("if " 0 " then\n" 1 "end") ("if (" 0 ") {\n" 1 "}") ("IF (" 0 ") {\n" 1 "}"))
 (5 stmt (test block block) ("if " 0 " then\n" 1 "else\n" 2 "end") ("if (" 0 ") {\n" 1 "} else {\n" 2 "}") ("IF (" 0 ") {\n" 1 "} else {\n" 2 "}"))
