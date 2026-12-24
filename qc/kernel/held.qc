@@ -52,7 +52,7 @@
          (rb (held-in s2 b)) (sb (%cdr rb)))
     (%cons `(let ((,x ,(%car re))) ,(%car rb)) (%cons (keep (fn (w) (if (%eq? (%car w) x) 0 (not (%eq? (caddr w) x)))) (%car sb)) (%cdr sb)))))
 (define (held-op st t)
-  (cond ((pair? (load-in t)) (%cons (held-load (%car st) (load-in t)) st))
+  (cond ((atom? t) (%cons t st)) ((pair? (load-in t)) (%cons (held-load (%car st) (load-in t)) st))
         ((writes-slot? (%car t)) (%cons t (held-store st (store-in t))))
         ((if (sym? (%car t)) (inert-op? (%car t)) #f) (%cons t st))
         (else (held-out st t))))

@@ -7,7 +7,7 @@
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
         ((%eq? (%car t) (quote fn)) (map-term (fn (x) x) (fn (x) (rooms-in all all x)) t))
         ((pair? (lone-let t)) (let ((l (lone-let t))) (if (pair? l) `(let ((,(kp-name l) ,(rooms-in all here (kp-value l)))) ,(rooms-in all (if (made-here? (kp-value l)) (names-put here (kp-name l) ANY-FACTS) here) (kp-body l))) t)))
-        (else (sn-proven here (map-term (fn (x) x) (fn (x) (rooms-in all here x)) t)))))
+        (else (let ((u (map-term (fn (x) x) (fn (x) (rooms-in all here x)) t))) (if (pair? u) (sn-proven here u) u)))))
 (define (sn-tell w s env t)
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
         ((%eq? (%car t) (quote let)) (sn-tell-let w (sn-defined s env (%car (cadr t)) (%cdr (cadr t))) env (%car (cadr t)) (%cdr (cadr t)) (quote ()) (caddr t)))
