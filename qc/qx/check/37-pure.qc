@@ -388,7 +388,23 @@
   (list (mix-image) (list (qx) (quote show) (quote maker) (quote x.lua))))
 (define (nested-branch-laws maker) (-> (sym) (seq Law))
   (maker-examples maker "clean"
-    (quote ((nested-load "(let () (if (if (%lt q 0) (%load p i) 0) y (if (%lt q 0) y 3)))"
+    (quote ((share-head "(let () (%cons (%car p) (%car p)))"
+                     (let ((v%1 (%car p))) (%cons v%1 v%1)))
+            (share-path "(let () (%cons (%cdr (%cdr p)) (%cdr (%cdr p))))"
+                     (let ((v%1 (%cdr p))) (let ((v%2 (%cdr v%1))) (%cons v%2 v%2))))
+            (share-test "(let () (if (%null? (%cdr p)) 0 (%car (%cdr p))))"
+                     (let ((v%1 (%cdr p))) (if (%null? v%1) 0 (%car v%1))))
+            (share-branch "(let () (if x (%cons (%car p) (%car p)) 0))"
+                     (if x (let ((v%1 (%car p))) (%cons v%1 v%1)) 0))
+            (share-after-store "(let () (%cons (%store a 0 1) (%cons (%car p) (%car p))))"
+                     (%cons (%store a 0 1) (let ((v%1 (%car p))) (%cons v%1 v%1))))
+            (separate-loads "(let () (%cons (%load p i) (%load p i)))" (%cons (%load p i) (%load p i)))
+            (separate-calls "(let () (%cons (%car (f p)) (%car (f p))))" (%cons (%car (f p)) (%car (f p))))
+            (separate-quote "(let () (%cons (%car p) (quote (%car p))))" (%cons (%car p) (quote (%car p))))
+            (separate-scope "(let () (%cons (%car p) (let ((p (f q))) (%car p))))"
+                     (%cons (%car p) (let ((p (f q))) (%car p))))
+            (separate-fn "(let () (%cons (%car p) (fn (p) (%car p))))" (%cons (%car p) (fn (p) (%car p))))
+            (nested-load "(let () (if (if (%lt q 0) (%load p i) 0) y (if (%lt q 0) y 3)))"
                      (if (%lt q 0) (if (%load p i) y y) 3))
             (same-slot-test "(let () (if (%slot p i) 7 7))" (if (%slot p i) 7 7))
             (same-div-test "(let () (if (%div q r) 7 7))" (if (%div q r) 7 7))
