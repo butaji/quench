@@ -271,7 +271,7 @@
 (define (unwatched? calm t)
   (cond ((not (pair? t)) #t) ((%eq? (%car t) (quote quote)) #t) ((%eq? (%car t) (quote fn)) #f)
         ((%eq? (%car t) (quote let)) (if (all? (fn (b) (unwatched? calm (cadr b))) (cadr t)) (unwatched? calm (caddr t)) #f))
-        ((if (sym? (%car t)) (if (case (%car t) ((if same? %store %slot! %level %level-end heap-level-left) #t) (else (pair? (names-get calm (%car t))))) #t (inert-op? (%car t))) #f) (all? (fn (x) (unwatched? calm x)) (%cdr t)))
+        ((if (sym? (%car t)) (if (case (%car t) ((if %store %slot! %level %level-end heap-level-left) #t) (else (pair? (names-get calm (%car t))))) #t (inert-op? (%car t))) #f) (all? (fn (x) (unwatched? calm x)) (%cdr t)))
         (else #f)))
 (define (cleaned-once st t) (let ((f (watched st t (frames st (marks-gone (quote ()) t))))) (watched st f (simp-pass st f))))
 (define (same-code? st a b) (if (%eq? a b) #t (same-in st (hm-new (table-room a)) a b)))

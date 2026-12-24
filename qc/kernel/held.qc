@@ -54,7 +54,7 @@
 (define (held-op st t)
   (cond ((pair? (load-in t)) (%cons (held-load (%car st) (load-in t)) st))
         ((writes-slot? (%car t)) (%cons t (held-store st (store-in t))))
-        ((if (pure-head? (%car t)) 1 (%eq? (op-acts (%car t)) (quote quiet))) (%cons t st))
+        ((if (sym? (%car t)) (inert-op? (%car t)) #f) (%cons t st))
         (else (held-out st t))))
 (define (held-load ws t)
   (if (pair? t)
