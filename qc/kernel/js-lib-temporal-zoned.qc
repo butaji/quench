@@ -136,7 +136,7 @@
         (bi0 "epochMilliseconds" 0 this-any (fn (t) (whole-num (sb-int (inst-ms-floor (zdt-ns (zoned-slots t)))))))
         (bi0 "epochNanoseconds" 0 this-any (fn (t) (sb->big (zdt-ns (zoned-slots t)))))))
 (define (zdt-hours-row)
-  (list (bi0 "hoursInDay" 0 this-any (fn (t) (tmp-js (zdt-hours-in-day (zoned-slots t)))))))
+  (list (bi0 "hoursInDay" 0 this-any (fn (t) (whole-or (zdt-hours-in-day (zoned-slots t)))))))
 (define (zdt-method-rows rl)
   (list (bi1 "equals" 1 this-any arg-any (fn (t v) (bool (zdt-equal? (zoned-slots t) (zoned-from-value v (quote ()))))))
         (bi0 "valueOf" 0 this-any (fn (t) (throw-type (quote ZonedDateTime-not-primitive))))
