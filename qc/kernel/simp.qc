@@ -146,7 +146,7 @@
 (define (part-term st e v first?) (let ((n (if (sym? e) (part-name st e first?) UNNAMED))) (if (sym? n) n (lift-const st (if first? (%car v) (%cdr v))))))
 (define (const? st e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote quote)) (if (%eq? (%kind e) (quote sym)) (if (const-of st e) 1 0) 1)))
 (define (known-const st e) (if (const? st e) (list (cval st e)) (quote ())))
-(define (known-by st) (%cons (fn (e) (known-const st e)) (%load st R-GIVES)))
+(define (known-by st) (%cons (fn (e) (known-const st e)) (%cons (%load st R-GIVES) NOTHING-BEYOND)))
 (define (cval st e) (cond ((pair? e) (item e 1)) ((sym? e) (let ((c (const-of st e))) (if c (%car c) e))) (else e)))
 (define (can-forward? v e b) (if (if (ctor-name? v) (made-here? e) #f) #f (first-use? v b)))
 (define (simp-let st v e b)
