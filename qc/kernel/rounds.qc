@@ -53,7 +53,7 @@
     (if (%null? loops) s
         (let* ((in (sn-exact-in st (fold (fn (l m) (names-put m (rd-key (%car l)) SN-NONE)) (quote ()) loops) s fs))
                (now (fold (fn (l m) (rd-bounded facts (sn-facts in) (%cdr l) m)) facts loops)))
-          (sn-exact st (sn-state now now (caddr s) (quote ()) SN-MAIN (quote ()) (quote ())) fs)))))
+          (sn-exact st (sn-state now now (caddr s) (quote ()) SN-MAIN (quote ()) SN-DONE) fs)))))
 (define (rd-loop s f)
   (let ((e (names-get (caddr s) f)))
     (if (pair? e)
