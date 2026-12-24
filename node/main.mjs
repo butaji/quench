@@ -104,7 +104,7 @@ N.run = () => {
   }
 };
 // Bindings: each file gives { name: (N) => object }; a binding is what all files give for its name.
-const made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'tls', 'zlib', 'message', 'bits'];
+const made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'tls', 'zlib', 'message', 'bits', 'napi'];
 for (const f of files) for (const [n, g] of Object.entries((await import('./' + f + '.mjs')).default)) (make[n] ??= []).push(g);
 const missing = N.missing = new Set();
 const open = (n, o) => new Proxy(o, { get(t, k) { const v = t[k]; if (v !== undefined || k in t || typeof k === 'symbol') return v; missing.add(n + '.' + k); return undefined; } });
