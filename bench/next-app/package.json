@@ -1,0 +1,20 @@
+{
+  "name": "quench-next-reference",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build && cp -r public .next/standalone/ && cp -r .next/static .next/standalone/.next/ && node --experimental-strip-types --no-warnings record.ts",
+    "aot": "../../target/quench aot server.ts .next/quench-app",
+    "start": "next start",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": { "next": "16.5.3", "react": "19.3.1", "react-dom": "19.3.1" },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "babel-plugin-react-compiler": "^1.0.0",
+    "typescript": "^5.9.0"
+  }
+}
