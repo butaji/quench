@@ -8,6 +8,7 @@
       (let ((r (typed-recipe (%car ws))))
         (match (realize-in (text-recipe r) (quote ()) n)
           ((Real t top) (judge-jobs! (%cdr ws) top (app (later-jobs r (quote ()) (above top)) (app (types-jobs (%car ws) r (fn () t)) more))))))))
+(define (untyped-parts w) (concat (map untyped-in (parts-of w))))
 (define (untyped-in w) (keep non-blank? (lines-of (typed-list w))))
 (define (TOOL-PROGRAMS) (quote ("driver" "printer" "checker" "slow" "surface")))
 (define (judged! w) (judged-all! (%cons w (TOOL-PROGRAMS)) (quote ())))

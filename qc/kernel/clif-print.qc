@@ -4,8 +4,8 @@
 (define (truth cx v)
   (if (raw? cx v) (vl cx (list (quote icmp) (quote ne) v (k! 0)))
       (vl cx (list (quote band) (vl cx (list (quote icmp) (quote ne) v (k! (tag-word (TAG-INT))))) (vl cx (list (quote icmp) (quote ne) v (k! (FALSE-WORD))))))))
-(define (call-code cx x f n) (let ((d (direct-code cx x n))) (if d (begin (want! cx d) (vl cx (list (quote func_addr) (sig-with (mask-at cx d) n) d))) (fn-code cx f))))
-(define (fn-code cx f) (vl cx (list (quote load) (quote i64) (TRUSTED) (object-of cx f (K-CLO)) (%mul 8 (CLO-CODE)))))
+(define (call-code cx x f n) (let ((d (direct-code cx x n))) (if d (begin (want! cx d) (vl cx (list (quote func_addr) (sig-with (mask-at cx d) n) d))) (fn-code cx f n))))
+(define (fn-code cx f n) (vl cx (list (quote load) (quote i64) (TRUSTED) (object-of cx f (K-CLO) (%add (F-FN) (%mul 16 n))) (%mul 8 (CLO-CODE)))))
 
 (define (kind-expr e) (-> (Expr) KindT)
   (match e
@@ -152,7 +152,7 @@
     (let ((d (direct-code cx f (len as))))
       (begin (at! cx (quote call)) (if (gc-point? cx (Apply f es)) (root-all! cx) 0)
              (if d (begin (want! cx d) (direct-call cx d fv as))
-                 (app-call cx (fn-code cx fv) fv as))))))
+                 (app-call cx (fn-code cx fv (len as)) fv as))))))
 (define (direct-call cx d fv as) (-> (PCx sym (or sym int) (seq (or sym int))) (or sym int))
   (let* ((n (len as)) (mask (mask-at cx d)) (r (vl cx (app (list (quote call) (sig-with mask n) d fv) (if (%eq mask 0) as (entry-args cx as (raw-flags mask n)))))))
     (if (gives-raw? mask) (float-word cx r) r)))
