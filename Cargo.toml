@@ -18,7 +18,6 @@ path = "src/lib.rs"
 # The one printer (src/clif): machine forms to machine code.
 cranelift-codegen = { version = "0.137", default-features = false, features = ["std", "host-arch"] }
 cranelift-native = "0.137"
-cranelift-reader = "0.137"
 libc = "0.2"
 
 [[bin]]
