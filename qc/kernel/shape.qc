@@ -3,19 +3,15 @@
    (let ((s (%alloc 15)))
      (let ((a (%store s 0 n)) (b (%store s 1 k)) (c (%store s 2 slot)) (d (%store s 3 fl)) (e (%store s 4 s)) (f (%store s 5 (quote ()))) (g (%store s 6 (quote ()))) (h (%store s 7 (quote ()))) (j (%store s 8 (%hash k))) (l (%store s 9 (quote ()))) (r (%store s 10 (quote ()))) (w (%store s SH-TWINS (quote ()))) (z (%store s 12 row)) (y (%store s 13 (quote ()))) (q (%store s 14 row))) s))))
 (row-fill (fn (b i n v) (if (%lt i n) (let ((x (%store b i v))) (row-fill b (%add i 1) n v)) b)))
-(row-made (fn (v) (row-fill (%alloc 256) 0 256 v)))
-(NO-ROW (row-fill (%alloc 256) 0 256 1048575))
+(row-made (fn (v) (row-fill (%alloc 1024) 0 1024 v)))
+(NO-ROW (row-fill (%alloc 1024) 0 1024 1048575))
 (row-none (fn () NO-ROW))
 (shape-top (fn (n from) (shape-node 0 -1 from n (row-none))))
 (row-learn
  (fn (s col i)
    (let ((b (if (%eq? (%load s 12) (%load s 14)) (%store s 12 (row-made 1048575)) (%load s 12)))) (%store b col i))))
-(column-of (fn (s k) (let ((t (kid-find (%load s 5) k (%hash k) 0))) (if (%null? t) (column-new s k (%load s 0)) (%load t 2)))))
-(column-new
- (fn (s k n)
-   (if (%lt n 256)
-       (let ((c (shape-node k n 0 0 (%load s 14)))) (let ((p (%store s 0 (%add n 1))) (q (kid-add s c))) n))
-       0)))
+(column-of (fn (s k) (name-column k)))
+(name-column (fn (k) (%and (%shr (%mul 13 (%and (%hash k) 8191)) 3) 1023)))
 (ROOT (shape-node 0 -1 0 0 NO-ROW))
 (OUTER (shape-node 0 -1 1 0 NO-ROW))
 (NO-SHAPE (shape-node 0 -1 0 0 NO-ROW))
@@ -31,7 +27,7 @@
          (if (if (%eq (%load p 8) h) (%eq? (%load p 1) k) #f) p
              (if (%lt (%load p 2) 0) p (shape-with (%load p 4) k h)))))))
 (shapes-at (fn () (%add (%state) (%shl S-SHAPES 3))))
-(shape-changes (quote ((column-of s k) (column-new s k n) (row-learn s col i) (row-fill b i n v) (shape-add s k) (shape-grow s k) (shape-named k s) (kid-add s) (kid-put t))))
+(shape-changes (quote ((row-learn s col i) (row-fill b i n v) (shape-add s k) (shape-grow s k) (shape-named k s) (kid-add s) (kid-put t))))
 (shape-add
  (fn (s k fl)
    (let ((t (kid-find (%load s 5) k (%hash k) fl)))

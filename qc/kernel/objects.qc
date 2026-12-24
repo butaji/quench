@@ -4,6 +4,7 @@
 (define NO-SLOT 1048575)
 (sig row-none (-> () Row))
 (sig column-of (-> (Shape ShapeKey) int))
+(sig name-column (-> (ShapeKey) Size))
 (sig row-learn (-> (Shape int Size) Size))
 (data (WeakBody (made wt-blank)) (WeakBody (mode int) (rest items (or WeakItem nil))))
 (data (WeakTab (made wt-of)) (WeakTab (body WeakBody) (used int)))
