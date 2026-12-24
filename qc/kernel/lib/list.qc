@@ -1,3 +1,4 @@
+(data (Tree bare) (Leaf (v (or int float sym nil))) (Branch (v (pair Tree (seq Tree)))))
 (define (list1 v) (%cons v (quote ())))
 (define (list2 a b) (%cons a (list1 b)))
 (define (list3 a b c) (%cons a (%cons b (list1 c))))

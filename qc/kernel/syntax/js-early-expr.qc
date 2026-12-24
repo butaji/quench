@@ -149,6 +149,14 @@
   (ee-fn-core name params body gen async 0 m 0 cx (if m 1 0) 0))
 (define (ee-arrow params body expr async cx)
   (ee-fn-core (quote ()) params body 0 async 1 0 expr cx (ee-super-prop cx) (ee-super-call cx)))
+(define WAIT-LEAST 128)
+(define (waiting cx at end body name params gen async arrow method) (-> (int int Token (seq Stmt) (or nil Word) (seq Target) int int int int) (seq Stmt))
+  (if (if (%and cx (CAN-WAIT)) (let ((size (%sub (tstart end) at))) (if (%lt WAIT-LEAST size) (%lt size UNIT-MOST) #f)) #f)
+      (let ((facts (cx-bits (nodes-facts body 0) OF-STRICT (ee-use-strict? body))))
+        (if (%lt 0 (%and facts (%or OF-LATER (%or OF-EVAL (%or OF-CLASS (if arrow (%or OF-ARGUMENTS OF-HOME) 0)))))) body
+            (begin (ee-fn-core name params body gen async arrow method 0 (Early (strict-in? cx) 1 0 0 0 (quote ()) (quote ()) 0 0 0 0 0 (if (module? cx) 1 0) (quote ())) (if method 1 0) 0)
+                   (list (Later (src-text (tsrc end)) (cx-bits (cx-off cx (SEES-CALLERS)) (AS-SCRIPT) (script-src? (tsrc end))) at
+                                (if (%and cx (SEES-CALLERS)) (if (%eq? (callers-in body) 1) (%or facts OF-CALLERS) facts) facts) (nm-names (used-in body (quote ())) (quote ()))))))) body))
 (define (ee-method f cx sc)
   (match f
     ((FuncExpr name params body gen async _ _ _) (ee-fn-core name params body gen async 0 1 0 cx 1 sc))
@@ -197,11 +205,11 @@
 (define (early-strict goal body)
   (match goal
     ((Named name) (if (%eq? name (quote module)) 1 (ee-use-strict? body)))
-    ((InEval ev) (if (eval-strict? ev) 1 (ee-use-strict? body)))))
+    ((InEval ev) (if (eval-strict? ev) 1 (ee-use-strict? body))) (else 0)))
 (define (ee-goal-cx goal strict)
   (match goal
     ((Named name) (Early strict 0 0 0 0 (quote ()) (quote ()) 0 0 0 0 0 (if (%eq? name (quote module)) 1 0) (quote ())))
-    ((InEval ev) (eval-cx ev strict))))
+    ((InEval ev) (eval-cx ev strict)) (else (Early strict 0 0 0 0 (quote ()) (quote ()) 0 0 0 0 0 0 (quote ())))))
 (define (eval-cx ev strict)
   (match ev
     ((Eval _ in-fn sp sc in-field privs _) (Early strict in-fn sp sc in-field (list privs) (quote ()) 0 0 0 0 0 0 (quote ())))))

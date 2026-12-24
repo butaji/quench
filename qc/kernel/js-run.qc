@@ -61,7 +61,7 @@
            (def-data h (quote AbstractModuleSource) ctor 5) (quote ()))))
 (define (module-source-tag v) (if (if (obj? v) (%eq? (%load v 2) (quote module-source)) #f) "ModuleSource" (quote ())))
 (define (eval-host-script r v) (-> (Realm JSValue) JSValue)
-  (in-realm r (fn () (let ((u (parse-script (realm-mark r) (to-string v) (quote script)))) (script-run r (realm-sc (realm-mark r)) (%car u) (quote (%cv)) (%cdr u) (held-vars (%car u) (realm-g r)) (quote ()) NO-ROWS (realm-lex r) (script-lex (%car u)) #f)))))
+  (in-realm r (fn () (let ((u (parse-script (realm-mark r) (to-string v) (quote script)))) (script-run r (reheated (realm-sc (realm-mark r))) (%car u) (quote (%cv)) (%cdr u) (held-vars (%car u) (realm-g r)) (quote ()) NO-ROWS (realm-lex r) (script-lex (%car u)) #f)))))
 (data (Said bare) (Fine (v sym)) (Told (v (pair sym sym))))
 (define (thrown-text v) (-> (JSValue) sym) (attempt (fn () (to-string v)) (fn (t) t) (fn (why) (quote unprintable))))
 (define (types-of t) (-> (ParseOut) Types) (match t ((ParseOk _ _ types) types) (else (NoTypes))))

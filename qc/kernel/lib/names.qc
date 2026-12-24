@@ -22,6 +22,7 @@
 (define NAMES-FEW 32)
 (define (nm-left t n) (if (%null? t) n (if (%lt n 1) 0 (nm-left (%cdr (%cdr t)) (nm-left (%car (%cdr t)) (%sub n 1))))))
 (define (nm-only ks t) (if (%lt 0 (nm-left t NAMES-FEW)) t (nm-pick ks t (quote ()))))
+(define (nm-names t acc) (if (%null? t) acc (nm-names (%car (%cdr t)) (%cons (%car (%cdr (%car t))) (nm-names (%cdr (%cdr t)) acc)))))
 (define (nm-set-of ks) (nm-fill (quote ()) ks))
 (define (uniq xs) (uniq-go xs (quote ())))
 (define (uniq-go xs seen)

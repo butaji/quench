@@ -121,7 +121,7 @@
   (let* ((u (parse-script m (tsym-tree (list "(" src ")")) (quote script))) (e (sole-fn (%car u))))
     (if (%null? e)
         (throw-error (%load (realm-here m) (R-SYNTAXERRP)) (js-error-text (quote invalid-source)))
-        ((cx-named (list (tag e) (quote ()) (kid e 2) (kid e 3) (kid e 4) (kid e 5) (kid e 6) (kid e 7) (kid e 8)) (quote anonymous) (callers-sc (%cdr u) (realm-sc m))) (no-env)))))
+        ((cx-named (list (tag e) (quote ()) (kid e 2) (kid e 3) (kid e 4) (kid e 5) (kid e 6) (kid e 7) (kid e 8)) (quote anonymous) (callers-sc (%cdr u) (reheated (realm-sc m)))) (no-env)))))
 (define (csv-text xs)
   (if (%null? xs) EMPTY (if (%null? (%cdr xs)) (%car xs) (%symcat (%symcat (%car xs) ",") (csv-text (%cdr xs))))))
 (define (install-dynamic-ctors r F)
