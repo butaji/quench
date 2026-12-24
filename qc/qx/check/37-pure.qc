@@ -417,6 +417,14 @@
             (missing-residual-argument "(let ((g (fn (x) 42))) (g))" (mix-error residual-arity))
             (extra-residual-argument "(let ((g (fn (x) 42))) (g 2 3))" (mix-error residual-arity))
             (exact-residual-argument "(let ((g (fn (x) 42))) (g 2))" 42)
+            (fold-alias-loop "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) (%add a 2))))) (step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (w x) (w y)))"
+                     (let ((step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (step x x) (step y y))))
+            (fold-alias-first-arm "(let ((w (fn (a) (if (%lt 0 a) (step (%sub a 1) (%add a 2)) a))) (step (fn (n b) (if (%lt 0 n) (step (%sub n 1) (%add b 2)) b)))) (out (w x) (w y)))"
+                     (let ((step (fn (n b) (if (%lt 0 n) (step (%sub n 1) (%add b 2)) b)))) (out (step x x) (step y y))))
+            (fold-alias-once "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) (%add a 2))))) (step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (w (f x)) (w (g y))))"
+                     (let ((step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (let ((v%1 (f x))) (step v%1 v%1)) (let ((v%2 (g y))) (step v%2 v%2)))))
+            (keep-different-loop "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) 3)))) (step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (w x) (w y)))"
+                     (let ((step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) 3))))) (out (w x) (w y)))))
             (refine-recursive-units "(let ((a (fn (xa) (b (%sub xa 1)))) (b (fn (xb) (if xb (a xb) 17))) (c (fn (xc) (c (%add xc 1)))) (d (fn (xd) (a xd)))) (if y (d x) (c x)))"
                      (let ((a (fn (xa) (if (%sub xa 1) (a (%sub xa 1)) 0))) (c (fn () (c)))) (if y (let ((v%1 (a x))) 17) (c))))
             (refine-call-chain "(let ((a (fn (xa) (c xa))) (b (fn (xb) (d xb))) (c (fn (xc) (e xc))) (d (fn (xd) (f xd))) (e (fn (xe) (%add xe 1))) (f (fn (xf) (%sub xf 1)))) (if p (a x) (b x)))"
