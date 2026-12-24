@@ -103,9 +103,10 @@
 (define (cs-labeled s sc labels)
   (let* ((l (name-of (kid s 1))) (body (kid s 2)) (ls (%cons l labels)) (b (cstmt-l body sc ls)))
     (fn (env) (let ((r (b env))) (if (if (pair? r) (if (%eq? (%car r) BRK) (%eq? (%cdr r) l) #f) #f) NORMAL r)))))
+(define (cx-step e sc) (if (if (%null? e) #f (%eq? (tag e) (quote Update))) (cx-counted e #f sc) (cx-opt e sc)))
 (define (for-parts s sc k)
   (let* ((init (kid s 1)) (ns (if (%null? init) (quote ()) (lexical-decls (list1 init)))) (at (block-at ns (list1 s) sc)) (sc2 (block-names ns at sc)) (sc3 (live-sc (live-names ns sc2 (quote ())) sc2)))
-    (k init (block-room ns at) sc2 (if (%null? (kid s 2)) (cx-const #t) (cx (kid s 2) sc3)) (cx-opt (kid s 3) sc3) (cstmt-opt (kid s 4) sc3) (if (%eq at NO-SLOT) (loop-fresh? ns s) #f))))
+    (k init (block-room ns at) sc2 (if (%null? (kid s 2)) (cx-const #t) (cx (kid s 2) sc3)) (cx-step (kid s 3) sc3) (cstmt-opt (kid s 4) sc3) (if (%eq at NO-SLOT) (loop-fresh? ns s) #f))))
 (define (cs-for s sc labels)
   (for-parts s sc
     (fn (init room sc2 t u b fresh)

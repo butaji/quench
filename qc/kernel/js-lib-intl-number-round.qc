@@ -8,7 +8,7 @@
   (cond ((int? a) (if (%eq? a 0) (Decimal (quote ()) 0) (Decimal (nf-vals (int-codes a)) (%sub (len (int-codes a)) 1))))
         ((big? a) (let ((cs (codes-from (to-string a) 0))) (Decimal (nf-vals cs) (%sub (len cs) 1))))
         ((%feq a 0.0) (Decimal (quote ()) 0))
-        (else (let ((s (%f2sym a))) (Decimal (nf-vals (sci-digits s 0)) (num-exp-at s 0))))))
+        (else (let ((d (shortest-digits a))) (Decimal (nf-vals (%car d)) (%cdr d))))))
 (define (nf-round ds e keep inc mode neg) (-> ((seq int) int int int sym bool) Rounded)
   (if (%lt keep 0) (nf-round (app (repeat-onto (%sub 0 keep) 0 (quote ())) ds) (%sub e keep) 0 inc mode neg)
       (nf-round-cut (if (%lt (len ds) keep) (nf-pad-right ds keep) ds) e keep inc mode neg)))

@@ -21,8 +21,22 @@ impl Span {
 
     /// N bytes of the span from AT on.
     pub fn read(&self, at: usize, n: usize) -> std::io::Result<Vec<u8>> {
-        let (mut b, from) = (Vec::<u8>::with_capacity(n), (self.at + at as u64) as libc::off_t);
-        if unsafe { libc::pread(self.file.as_raw_fd(), b.as_mut_ptr().cast(), n, from) } == n as isize { unsafe { b.set_len(n) }; Ok(b) } else { Err(std::io::ErrorKind::UnexpectedEof.into()) }
+        let mut b = Vec::<u8>::with_capacity(n);
+        self.read_to(at, b.as_mut_ptr(), n)?;
+        unsafe { b.set_len(n) };
+        Ok(b)
+    }
+
+    /// Its first N words.
+    pub fn words<const N: usize>(&self) -> std::io::Result<[u64; N]> {
+        let mut b = [0u64; N];
+        self.read_to(0, b.as_mut_ptr().cast(), N * 8)?;
+        Ok(b.map(u64::from_le))
+    }
+
+    fn read_to(&self, at: usize, to: *mut u8, n: usize) -> std::io::Result<()> {
+        let got = unsafe { libc::pread(self.file.as_raw_fd(), to.cast(), n, (self.at + at as u64) as libc::off_t) };
+        if got == n as isize { Ok(()) } else { Err(std::io::ErrorKind::UnexpectedEof.into()) }
     }
 }
 
