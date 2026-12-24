@@ -8,8 +8,9 @@
 (define (fns-at t acc) (-> (data (seq (pair sym int))) (seq (pair sym int)))
   (cond ((atom? t) acc)
         ((%eq? (%car t) (quote let)) (fns-at (kid t 2) (over (fn (b out) (let ((e (kid b 1))) (if (head-is? e (quote fn)) (over (fn (x more) (%cons (%cons x 1) more)) (fns-at (kid e 2) out) (one-name (kid b 0))) (fns-at e out)))) acc (binds t))))
-        ((%eq? (%car t) (quote if)) (fns-at (kid t 3) (fns-at (kid t 2) acc)))
-        (else acc)))
+        ((%eq? (%car t) (quote quote)) acc)
+        ((%eq? (%car t) (quote fn)) (fns-at (kid t 2) acc))
+        (else (over fns-at acc (items-from t 1)))))
 ;; AT holds the place each local one stands in: a place is one body, or one value of a let, whose ends all go to the same point. 0 is a function's own body, reached by no call that may stay.
 (define (join-lost! x bad) (-> (sym Marks) int) (fills bad) (if (%eq (mark-of bad x 0) 1) 0 (begin (tab-set bad x 1) 1)))
 (define (join-seen x last d at bad) (-> (sym truth int Marks Marks) int) (fills bad)
