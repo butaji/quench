@@ -574,7 +574,7 @@
          (fn (found) (begin (if (%null? (kid found 1)) 0 (memo-done! own (fn (tmp) (%sys-write tmp (%sys-show (kid found 1)))))) (memo-done! (kinds-path path) (fn (tmp) (%sys-write tmp (%sys-show (kid found 2))))) (finish (map (fn (l) (%sys-text l)) (kid found 0))))))))
 (define (file-facts f)
   (let ((t (read-text f)))
-    (one-in (kept-or! "facts" (keep-key t (quote ()) 1)
+    (one-in (kept-or! "facts" (keep-key t (quote ()) 2)
               (fn () (let ((ds (concat-map stated (one-in (cat (list "(" t ")"))))))
                        (%sys-show (list (told-of (quote changes) ds) (told-of (quote fills) ds) (concat-map types-in ds) (keep list-data? (keep data-form? ds)) (concat-map cell-rows ds) (concat-map (fn (d) (if (if (head-is? d (quote define)) (pair? (kid d 1)) #f) (list (kid d 1)) (quote ()))) ds)))))))))
 (define (told-of word ds) (concat (map (fn (d) (if (%eq? (kid d 0) word) (list (kids-from d 1)) (if (ends? (cat (list "-" (%sys-text word))) (%sys-text (kid d 0))) (all-kids (kid (kid d 1) 1)) (quote ())))) ds)))
