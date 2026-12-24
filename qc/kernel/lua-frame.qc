@@ -65,6 +65,7 @@
       ((Bound n at) (Scope (%cons e es) root (nm-put names n (%cons d at)) d))
       (else (Scope (%cons e es) root names d))))))
 (define (scope-of es root) (-> ((seq Entry) ChunkRoot) Scope) (fold push (Scope (quote ()) root (quote ()) 0) (rev es)))
+(define (root-seen sc) (-> (Scope) (seq SiteFact)) (match (scope-root sc) ((ChunkRoot _ _ _ _ seen _) seen)))
 (define (new-level sc) (-> (Scope) Scope) (push (LevelStart) sc))
 (define (in-loop sc) (-> (Scope) Scope) (push (InLoop) sc))
 (define (runs-once? es) (-> ((seq Entry)) truth)
