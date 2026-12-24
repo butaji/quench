@@ -119,7 +119,7 @@
   (let* ((g (env-g env)) (m (mem-of g (OPERATORS) op)) (qs (map (fn (t) (SPar (quote _) t 0 0)) ts)))
     (if (%null? m) (st-refuse env (cat (list "lib.d.ts states no operator " op)))
         (let ((fit (concat-map (fn (f) (match f ((SFun _ ps ret _) (if (%eq (len ps) (len qs)) (if (params-hold? g (quote ()) ps qs) (list ret) (quote ())) (quote ()))) (else (quote ())))) (ways-of (mem-type m)))))
-          (if (pair? fit) (%car fit) (st-refuse env (cat (list "the operator " op " does not take " (st-union " and " (map st-show ts))))))))))
+          (if (pair? fit) (%car fit) (st-refuse env (cat (list "the operator " op " does not take " (texts-with " and " (map st-show ts))))))))))
 (define (ways-of t) (-> (ST) (seq ST)) (match t ((SOver fs) fs) (else (list t))))
 (define (st-logical env op a b want)
   (let ((x (st-of env a want)) (g (env-g env)))
