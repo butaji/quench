@@ -37,6 +37,7 @@
     ((qx) (app (READS (quote quench)) (quote (qc/qx/main.qc qc/qx/basics.qc qc/qx/prof-cmd.qc qc/qx/prof.qc qc/qx/check/prof/))))
     ((qx-cache) (app (CORE) (quote (qc/qx/main.qc qc/qx/basics.qc qc/qx/check/38-cache.qc))))
     ((rust) (quote (src/)))
+    ((copies) (quote (qc/ src/)))
     ((hot) (app (program-reads (quote (x.lua x.js prelude printer))) (quote (qc/kernel/hot.qc qc/qx/check/hot/ src/))))
     ((vm) (app (program-reads (quote (x.lua x.js prelude printer))) (quote (src/))))
     (else (quote ()))))
