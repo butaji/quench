@@ -33,7 +33,7 @@
            P)))
 (define (host-argv) (-> () JSObject)
   (let ((ws (%sys-args))) (mkarray (if (%null? (%cdr ws)) ws (if (%eq? (%car (%cdr ws)) "--no-jit") (%cons (%car ws) (%cdr (%cdr ws))) ws)))))
-(define (host-arg v) (-> (JSValue) any) (if (array? v) (map host-word (iterate-list v)) (host-word v)))
+(define (host-arg v) (-> (JSValue) any) (if (array? v) (map host-arg (iterate-list v)) (host-word v)))
 (define (host-word v) (-> (JSValue) (or int sym (pair sym int)))
   (cond ((cls? v (quote typed)) (%cons (ty-bytes v) (ty-off v)))
         ((str? v) (%symcat (to-string v) (%symbytes (list 0))))
