@@ -26,4 +26,4 @@
                       (let ((next (ResidualCost (+ w 1) (if (%eq? h (quote if)) (+ t 1) t))))
                         (if (%eq? h (quote fn)) (count-term (kid v 2) next) (count-terms v #f next)))))))))))
 (define (box-kind h) (-> (data) sym)
-  (case h ((%kind %kindeq %eq? %null? %ptr?) (quote test)) ((%alloc %cons) (quote box)) ((%load %store %car %cdr) (quote unbox)) (else (quote none))))
+  (case h ((%kind %kindeq %eq? %null? %ptr?) (quote test)) ((%cons %alloc) (quote box)) ((%load %store %car %cdr) (quote unbox)) (else (quote none))))
