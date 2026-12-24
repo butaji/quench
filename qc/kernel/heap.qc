@@ -78,8 +78,11 @@
                  (if (%lt 0 (%peek8 l)) (gc-slit (%add l 1) le full)
                      (if (%lt 0 (%peek8 (%add l 1))) (gc-slit (%add l 2) le full) l)))))
        le)))
-;; The place after the last used one of six lines, by arithmetic: a branch on it is guessed wrong half of the time.
-(gc-past (fn (w) (%sub (%sub (%sub 1 (%shr (%sub 0xff w) 48)) (%add (%shr (%sub 0xffff w) 48) (%shr (%sub 0xffffff w) 48))) (%add (%shr (%sub 0xffffffff w) 48) (%shr (%sub 0xffffffffff w) 48)))))
+;; The place after the last used one of six lines: one branch, the rest by arithmetic, because a branch here is often guessed wrong.
+(gc-past
+ (fn (w)
+   (if (%lt 0xffffff w) (%sub (%sub 4 (%shr (%sub 0xffffffff w) 48)) (%shr (%sub 0xffffffffff w) 48))
+       (%sub (%sub 1 (%shr (%sub 0xff w) 48)) (%shr (%sub 0xffff w) 48)))))
 ;; Long gaps are walked 48 lines at once, their rest six lines at once.
 (gc-free-end
  (fn (l le)
