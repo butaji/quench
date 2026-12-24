@@ -1,7 +1,7 @@
 //! What a run of an image uses, to be put side by side. The heap and the literals are closed to the run: a use of them stops in a handler that notes the word and opens the page for
-//! one instruction, after which the page is closed again, until it was used so often that what is still unseen in it is rare. A function starts with a stop: the handler notes it and puts its first byte back.
+//! one instruction, after which the page is closed again (a step the first time an instruction of the image stops there, which tells where it ends, and from then on a stop put behind it, because a step costs a virtual machine 20 times a stop), until it was used so often that what is still unseen in it is rare. A function starts with a stop: the handler notes it and puts its first byte back.
 //! A system call stops too (Linux's user dispatch) and is made with all pages open, because the system reads no closed one. The program that runs has no part in any of it.
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU8, AtomicUsize, Ordering::Relaxed};
 
 use super::pages::PAGE;
 
@@ -83,6 +83,23 @@ fn allow_all(prot: libc::c_int) { for [at, len] in &CLOSED { allow(at.load(Relax
 
 fn allow(at: usize, len: usize, prot: libc::c_int) { unsafe { ql_gate(libc::SYS_mprotect, at, len, prot as usize, 0, 0, 0) }; }
 
+/// The image's code, how long each instruction that was stepped over is, by its first byte, and the stop put behind one: its place and the byte that was there.
+static CODE: std::sync::OnceLock<(usize, Vec<AtomicU8>)> = std::sync::OnceLock::new();
+static BEHIND: (AtomicUsize, AtomicU8) = (AtomicUsize::new(0), AtomicU8::new(0));
+static STEPPED: AtomicUsize = AtomicUsize::new(0);
+const LONGEST: usize = 15;
+
+fn length(at: usize) -> Option<&'static AtomicU8> { CODE.get().and_then(|(from, lens)| lens.get(at.wrapping_sub(*from))) }
+
+/// Lets the instruction at AT run and stops behind it.
+unsafe fn one(at: usize, context: *mut libc::c_void) {
+    if BEHIND.0.load(Relaxed) != 0 { return }
+    match length(at).map_or(0, |l| l.load(Relaxed)) {
+        0 => { STEPPED.store(at, Relaxed); unsafe { stepping(context, true) } }
+        n => { let next = at + n as usize; BEHIND.0.store(next, Relaxed); BEHIND.1.store(unsafe { std::mem::replace(&mut *(next as *mut u8), STOP) }, Relaxed) }
+    }
+}
+
 unsafe fn stepping(context: *mut libc::c_void, on: bool) {
     let flags = unsafe { &mut (*context.cast::<libc::ucontext_t>()).uc_mcontext.gregs[libc::REG_EFL as usize] };
     if on { *flags |= STEP } else { *flags &= !STEP }
@@ -98,14 +115,22 @@ extern "C" fn used(signal: libc::c_int, info: *mut libc::siginfo_t, context: *mu
     if times.load(Relaxed) == OFTEN { return }
     times.fetch_add(1, Relaxed);
     if let Some(free) = OPEN.iter().find(|p| p.load(Relaxed) == 0) { free.store(page, Relaxed) }
-    unsafe { stepping(context, true) };
+    unsafe { one((*context.cast::<libc::ucontext_t>()).uc_mcontext.gregs[libc::REG_RIP as usize] as usize, context) };
 }
 
 extern "C" fn stepped(_: libc::c_int, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
     const BY_STEP: libc::c_int = 2;
-    if unsafe { (*info).si_code } != BY_STEP { return unsafe { called(context) } }
+    let at = unsafe { &mut (*context.cast::<libc::ucontext_t>()).uc_mcontext.gregs[libc::REG_RIP as usize] };
+    if unsafe { (*info).si_code } == BY_STEP {
+        let from = STEPPED.load(Relaxed);
+        if let (Some(l), n @ 1..=LONGEST) = (length(from), (*at as usize).wrapping_sub(from)) { l.store(n as u8, Relaxed) }
+        unsafe { stepping(context, false) }
+    } else if *at as usize - 1 == BEHIND.0.load(Relaxed) {
+        *at -= 1;
+        unsafe { *(*at as *mut u8) = BEHIND.1.load(Relaxed) }
+        BEHIND.0.store(0, Relaxed);
+    } else { return unsafe { called(context) } }
     for p in &OPEN { let page = p.swap(0, Relaxed); if page != 0 { allow(page, PAGE, libc::PROT_NONE) } }
-    unsafe { stepping(context, false) };
 }
 
 /// The run stopped behind the first byte of a function: that byte is put back and runs next.
@@ -131,6 +156,7 @@ pub fn watch(closed: [(usize, usize); 2], code: (usize, usize), others: Handler)
         unsafe { ql_gate(libc::SYS_rt_sigaction, signal as usize, action.as_ptr() as usize, 0, 8, 0, 0) };
     }
     allow(code.0, code.1.next_multiple_of(PAGE), libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC);
+    let _ = CODE.set((code.0, (0..code.1).map(|_| AtomicU8::new(0)).collect()));
     let byte = |&p: &usize| (p, unsafe { std::mem::replace(&mut *(p as *mut u8), STOP) });
     let _ = ENTRIES.set(PLACES.get().map_or_else(Vec::new, |p| p.iter().map(byte).collect()));
     allow_all(libc::PROT_NONE);
