@@ -111,8 +111,8 @@
          (wcz (gc-zero fr (gc-rec fr (%word fr))))
          (wcl (gc-weak-clear 0 (%word (gc-weak-cnt)) ms lo fr lines e))
          (own (%sub (gc-st S-LIVE) dying))
-         (alone (if all (gc-older (gc-st S-LIVE)) (gc-younger minors (gc-larger 0 (%sub (gc-st S-LIVE) was)) (gc-st S-SPENT) (gc-st S-LIVE) (gc-st S-KEPT))))
-         (sb (gc-set S-BUDGET (if (%eq alone 0) (gc-young-room own (gc-st S-FLOOR)) (gc-full-room own (gc-st S-FLOOR)))))
+         (alone (if all (gc-older own) (gc-younger minors (gc-larger 0 (%sub (gc-st S-LIVE) was)) (gc-st S-SPENT) own (gc-st S-KEPT))))
+         (sb (gc-set S-BUDGET (if (%eq alone 0) (gc-young-room own (gc-st S-KEPT) (gc-st S-FLOOR)) (gc-full-room own (gc-st S-FLOOR)))))
          (rel (if all (gc-release lo fr lines sb lo) 0))
          (ss (gc-set S-SPENT 0))
          (sb2 (gc-set S-BIG lo))
@@ -121,11 +121,11 @@
      (gc-set S-GCS (%add 1 (gc-st S-GCS))))))
 (MINORS-MOST 64)
 (DULL-MOST 16)
-(YOUNG-ROOM 2097152)
 (gc-larger (fn (a b) (if (%lt a b) b a)))
 (gc-smaller (fn (a b) (if (%lt a b) a b)))
 (gc-few (fn (work) (%add (%mul 4 work) SMALL-ROOM)))
-(gc-young-room (fn (kept floor) (gc-larger floor (gc-larger (%shr kept 2) (gc-smaller YOUNG-ROOM (gc-few (%mul kept (gc-st S-PACE))))))))
+;; The heap grows to what a full collection would let it grow to: what young ones left behind is taken from the room.
+(gc-young-room (fn (own kept floor) (gc-larger floor (gc-smaller (gc-larger (%shr kept 2) MIN-BUDGET) (%sub (gc-full-room kept 0) (gc-larger 0 (%sub own kept)))))))
 (gc-full-room (fn (kept floor) (let ((work (%mul kept (gc-st S-PACE)))) (gc-larger floor (gc-larger work (gc-smaller MIN-BUDGET (gc-few work)))))))
 ;; Both say whether the next collection is a full one with the room of a full one. That is so for a while, twice as long each time,
 ;; after a young collection that did not pay. Full collections alone trace KEPT per ROOM; young ones trace what is new, once when
@@ -134,7 +134,7 @@
  (fn (minors grown spent live kept)
    (if (%lt (%mul (%shr spent 10) (%shr kept 10)) (%mul (%shr grown 10) (%shr (%add kept (gc-full-room kept (gc-st S-FLOOR))) 10)))
        (let ((n (gc-larger 1 (gc-smaller DULL-MOST (%mul 2 (gc-st S-DULL))))) (x (gc-set S-DULL n)) (y (gc-set S-ALONE n)) (z (gc-set S-MINORS 0))) 0)
-       (let ((x (gc-set S-DULL 0)) (y (gc-set S-MINORS (if (%lt (%add kept (gc-larger YOUNG-ROOM (%shr (%mul kept (gc-st S-PACE)) 1))) live) 0 (%sub minors 1))))) 0))))
+       (let ((x (gc-set S-DULL 0)) (y (gc-set S-MINORS (if (%lt (%add kept (gc-larger GROW-BYTES (%shr (%mul kept (gc-st S-PACE)) 1))) live) 0 (%sub minors 1))))) 0))))
 (gc-older
  (fn (kept)
    (let ((k (gc-set S-KEPT kept)) (n (gc-st S-ALONE)))
