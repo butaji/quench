@@ -47,9 +47,9 @@
                 (if (obj? ov) (bool (not (%null? (find ov kv)))) (throw-type (quote not-object)))))))
 
 (define (super-get-from base k recv) (-> ((or JSObject Sentinel nil) JSKey JSValue) JSValue)
-  (cond ((obj? base) (obj-get base k recv)) (else (throw-type (quote nullish-access)))))
+  (cond ((proto-object? base) (obj-get base k recv)) (else (throw-type (quote nullish-access)))))
 (define (super-set-to base k x recv strict) (-> ((or JSObject Sentinel nil) JSKey JSValue JSValue Truth) JSValue)
-  (cond ((obj? base) (if (obj-set base k x recv) x (if strict (throw-type (quote readonly)) x)))
+  (cond ((proto-object? base) (if (obj-set base k x recv) x (if strict (throw-type (quote readonly)) x)))
         (else (throw-type (quote nullish-access)))))
 (define (super-base home) (-> (JSValue) (or JSObject Sentinel nil)) (if (obj? home) (get-proto home) (quote ())))
 (define (cx-super-this sc) (-> (Scope) (-> (Env) JSValue))
@@ -204,7 +204,7 @@
   (cond ((sym? k) k) ((int? k) (%symbytes (int-codes k))) (else (mark-text k))))
 (define (mark-text m) (-> ((or JSSymbol PrivKey)) sym) (if (%eq? (%car m) (quote privkey)) (priv-text m) (sym-desc (symbol-desc m))))
 (define (priv-text p) (-> (PrivKey) sym) (match p ((Private t) t)))
-(define (sym-desc d) (-> ((or sym nil)) sym) (if (%null? d) EMPTY (%symcat (%symcat (%symbytes (quote (91))) d) (%symbytes (quote (93))))))
+(define (sym-desc d) (-> ((or sym nil)) sym) (if (%null? d) EMPTY (%symcat (%symcat "[" d) "]")))
 
 (define (class-entries privs cname) (-> ((seq sym) (or sym nil)) (seq Bind))
   (app privs (app (if (%null? cname) (quote ()) (list1 (%cons cname (quote const)))) (list (quote %ctor) (quote %fields)))))
