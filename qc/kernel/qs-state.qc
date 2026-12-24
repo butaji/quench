@@ -23,8 +23,6 @@
 (define (pending! cx v) (tell! cx (PendingPut v)))
 (define (shared! cx v) (tell! cx (SharedPut v)))
 (define (flags! cx v) (tell! cx (FlagsPut v)))
-(define (asks! cx v) (tell! cx (AsksPut v)))
-(define (ask! cx a) (asks! cx (%cons a (%load cx ASKS))))
 (define (fn-open! cx n) (tell! cx (FnOpen n)))
 (define (env-open! cx n) (tell! cx (EnvOpen n)))
 (define (slots-open! cx n) (tell! cx (SlotsOpen n)))

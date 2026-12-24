@@ -22,7 +22,7 @@
 (define (served compile)
   (if (%sys-asked 0)
       (let ((unit (%sys-value 0)))
-        (begin (if (if (pair? unit) (begin (keeps (%car unit)) (%null? (compile (%cdr unit) statics-next))) #t) (%sys-emit (quote ())) #t) (served compile)))
+        (begin (if (if (pair? unit) (begin (keeps (%car unit)) (%null? (compile (%cdr unit) statics-next code-next))) #t) (%sys-emit (quote ())) #t) (served compile)))
       0))
 (define (keeps ks) (-> (data) int) (if (pair? ks) (begin (kept-at (%car ks)) (keeps (%cdr ks))) 0))
 (define (kept-at k) (-> (data) int) (if (pair? k) (let ((s (%car k)) (at (%cdr k))) (if (if (sym? s) (int? at) #f) (begin (%sys-keep s at) 0) 0)) 0))

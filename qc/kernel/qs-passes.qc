@@ -205,7 +205,7 @@
 (define (free-list-p es p) (-> ((seq Expr) (-> (sym) int)) (seq sym)) (if (%null? es) (quote ()) (union (free-p (%car es) p) (free-list-p (%cdr es) p))))
 
 (define (emit! cx i) (code! cx CUR (%cons i (code-at cx CUR))))
-(define (at! cx name) (-> (PCx sym) int) (if (%eq (%byte-len (name-at cx KEEP)) 0) 0 (emit! cx (list (quote at) name (name-at cx CUR-LET)))))
+(define (at! cx name) (-> (PCx sym) int) (if (%eq (num-at cx CODE-AT) 0) 0 (emit! cx (list (quote at) name (name-at cx CUR-LET)))))
 (define (vl cx xs) (-> (PCx (seq data)) (or sym int)) (let ((v (fresh cx (quote v)))) (begin (emit! cx (%cons (quote =) (%cons v xs))) v)))
 (define (close! cx) (code! cx BLOCKS (%cons (app (code-at cx CUR-HEAD) (rev (code-at cx CUR))) (code-at cx BLOCKS))))
 (define INLINE-COST 9)

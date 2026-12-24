@@ -1,5 +1,5 @@
 
-mod mem;
+pub(crate) mod mem;
 pub mod native;
 mod ops;
 mod read;

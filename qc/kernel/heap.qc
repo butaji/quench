@@ -166,6 +166,7 @@
  (fn (from to top lo fr lines e)
    (if (%eq from 0) top (gc-globals (%word from) (%word (%add from 8)) (gc-words from (%sub to 8) top lo fr lines e) lo fr lines e))))
 (statics-next (fn () (gc-st S-STATICS)))
+(code-next (fn () (gc-st S-CODE-NEXT)))
 (gc-size (fn (h) (%shl (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK) 3)))
 (gc-trace
  (fn (p last top base lo fr lines e)

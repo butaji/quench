@@ -122,7 +122,6 @@ pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let data = || { let s = Mem::new(); super::read::read_into(&s, false, true, term.as_bytes()).map(|f| (f.first().map_or_else(Vec::new, |&t| items(t)), s)) };
     let r = match text(a[0]).as_str() {
         "bc" => super::run_source(term.as_bytes(), write),
-        "forms" => data().and_then(|(t, _s)| match t[..] { [p, by] => super::native::lower(write(p).as_bytes(), by).map(|t| quoted(&t)), _ => Err("%sys-eval forms: TERM is (PROGRAM BY)".into()) }),
         "image" => data().and_then(|(t, _s)| match t[..] {
             [out, p, world, by] => super::native::image(write(p).as_bytes(), world, by)
                 .and_then(|made| [("", made.0), (".map", made.1.into_bytes()), (".links", made.2.into_bytes())].iter().filter(|f| !f.1.is_empty()).try_for_each(|(end, b)| std::fs::write(text(out) + end, b)).map_err(|e| format!("{}: {e}", text(out))))

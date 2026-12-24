@@ -5,7 +5,6 @@
         (ShowWord (quote free) (quote qc/qx/check/prof/sum.lua))
         (ShowWord (quote why) (quote qc/qx/check/prof/sum.lua))
         (ShowWord (quote p1) (quote qc/qx/check/prof/sum.lua))
-        (ShowWord (quote forms) (quote qc/qx/check/prof/one.qc))
         (ShowWord (quote value) (quote qc/qx/check/prof/sum.lua))
         (ShowWord (quote value) (quote qc/qx/check/prof/one.qc))
         (ShowWord (quote image) (quote qc/qx/check/prof/sum.lua))

@@ -1,7 +1,4 @@
-use std::collections::HashMap;
 use std::io;
-
-use crate::qs::Code;
 
 #[cfg(target_os = "macos")]
 pub const PAGE: usize = 1 << 14;
@@ -160,73 +157,3 @@ fn flush_icache(addr: usize, len: usize) {
 
 #[cfg(not(target_arch = "aarch64"))]
 fn flush_icache(_addr: usize, _len: usize) {}
-
-/// The functions compiled together, by name; each body refers to others by the names of its head.
-pub struct Unit { decls: Vec<String>, names: HashMap<String, FuncId>, shims: Vec<(&'static str, usize)>, bodies: Vec<(Code, Vec<String>)> }
-
-pub struct Linked {
-    addrs: Vec<usize>,
-    pub runs: Vec<Vec<(usize, String)>>,
-}
-
-impl Linked {
-    pub fn addr(&self, id: FuncId) -> usize {
-        self.addrs[id as usize]
-    }
-}
-
-impl Unit {
-    pub fn new(shims: impl IntoIterator<Item = (&'static str, usize)>) -> Unit { Unit { decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new() } }
-
-    pub fn define(&mut self, name: &str, body: Code, head: Vec<String>) -> FuncId {
-        let id = self.decls.len() as FuncId;
-        self.decls.push(name.to_string());
-        self.names.insert(name.to_string(), id);
-        self.bodies.push((body, head));
-        id
-    }
-
-    /// In a RANKED image the functions that programs execute most come first and together, so a run touches few pages.
-    pub fn link(self, mem: &mut Arena, data: &HashMap<String, usize>, ranked: bool) -> Result<Linked, String> {
-        let mut order: Vec<usize> = (0..self.bodies.len()).collect();
-        if ranked {
-            let rank: HashMap<&str, usize> = include_str!("../image.order").lines().zip(0..).collect();
-            order.sort_by_key(|&i| rank.get(&*self.decls[i]).copied().unwrap_or(usize::MAX));
-        }
-        let (mut offs, mut size) = (vec![0usize; self.bodies.len()], STUB * self.shims.len());
-        for i in order {
-            offs[i] = size.next_multiple_of(FUNC_ALIGN);
-            size = offs[i] + self.bodies[i].0.bytes.len();
-        }
-        let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
-        let at = |name: &str| self.names.get(name).map(|&f| base + offs[f as usize]).or_else(|| self.shims.iter().position(|s| s.0 == name).map(|k| base + STUB * k)).or_else(|| data.get(name).copied()).unwrap_or(0);
-        // A run's form is its operation, a name of the head, and above 16 bits its LET.
-        let op = |head: &[String], k: u32| head[(k - 1 & 0xffff) as usize].clone() + &if k - 1 >> 16 > 0 { format!("#{}", k - 1 >> 16) } else { String::new() };
-        let runs = self.bodies.iter().zip(&offs).map(|((b, head), off)| b.runs.iter().map(|&(r, k)| (base + off + r as usize, op(head, k))).collect()).collect();
-        write_stubs(base, self.shims.iter().map(|s| s.1));
-        writing(|| -> Result<(), String> {
-            for ((b, head), &off) in self.bodies.iter().zip(&offs) {
-                unsafe { std::ptr::copy_nonoverlapping(b.bytes.as_ptr(), (base + off) as *mut u8, b.bytes.len()) };
-                for &(offset, whole, name, addend) in &b.relocs {
-                    let (site, name) = (base + off + offset as usize, &head[name as usize]);
-                    let to = at(name);
-                    if to == 0 { return Err(format!("no address for {name}")) }
-                    apply(whole, site, to as i64 + addend).map_err(|e| format!("{name} at {site:#x}: {e}"))?;
-                }
-            }
-            Ok(())
-        })?;
-        flush_icache(base, size);
-        Ok(Linked { addrs: offs.iter().map(|o| base + o).collect(), runs })
-    }
-}
-
-/// Writes the address TO at SITE, as a WHOLE word or as the distance a call or a branch holds.
-fn apply(whole: bool, site: usize, to: i64) -> Result<(), String> {
-    let near = to - site as i64;
-    if whole { unsafe { (site as *mut i64).write_unaligned(to) } } else if cfg!(target_arch = "aarch64") {
-        if !(-1 << 27..1 << 27).contains(&near) { return Err("a call out of range".into()) }
-        unsafe { *(site as *mut u32) |= near as u32 >> 2 & 0x3ff_ffff }
-    } else { unsafe { (site as *mut i32).write_unaligned(i32::try_from(near).map_err(|e| e.to_string())?) } }
-    Ok(())
-}

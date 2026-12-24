@@ -4,13 +4,12 @@ use std::cell::Cell;
 use super::image::Span;
 use super::mem::{layout, Fault, Mem, W};
 use super::{items, show, write};
-use crate::qs::{code, print};
+use crate::qs::code;
 
 thread_local! {
     static MEM: Cell<*const Mem> = const { Cell::new(std::ptr::null()) };
     static TABLE: Cell<u64> = const { Cell::new(0) };
     static APPLY1: Cell<usize> = const { Cell::new(0) };
-    static CODE_NEXT: Cell<usize> = const { Cell::new(0) };
     static REST: Cell<Option<Span>> = const { Cell::new(None) };
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
@@ -135,15 +134,20 @@ const SHIMS: [(&str, *const ()); 11] = {
 };
 
 /// What the lowerer gives, as words of the scratch memory it was read into.
-struct Lowered { data: Vec<W>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: W, exports: Vec<W> }
+/// DATA is the program's table, CODES the entries of it that hold a function's place in CODE; EXPORTS and MAP are texts for a whole image.
+struct Lowered { data: Vec<W>, codes: Vec<(usize, u64)>, code: Vec<u8>, exports: Vec<W>, map: String }
+
+/// The functions that programs execute most, first and together, so a run touches few pages.
+const RANKS: &str = include_str!("../image.order");
 
 /// Lowers SRC, a whole program when WORLD is a list of imports, with BY: the path of a lowerer image, or the lowering function's term to walk. The result lives in the returned memory.
-fn lower_for(src: &[u8], state: u64, table: u64, world: W, by: W) -> Result<(Mem, Lowered), String> {
+fn lower_for(src: &[u8], state: u64, table: u64, code: u64, world: W, by: W) -> Result<(Mem, Lowered), String> {
     let whole = if super::pair(world) { std::str::from_utf8(src).map_err(|e| e.to_string())?.to_string() } else { whole_program(src)? };
     let whole = if world == W::NIL { whole } else { format!("(world {} {whole}\n)", write(world)) };
+    let ranks = RANKS.lines().map(|l| super::write_text(l.as_bytes())).collect::<Vec<_>>().join(" ");
     let text = match super::name(by) {
-        Some(image) => lower_native(image.as_ref(), &whole, state, table)?,
-        None => format!("(quote {})", super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table} \"\"))", write(by)).as_bytes(), write)?),
+        Some(image) => lower_native(image.as_ref(), &format!("({ranks})\n{whole}"), [state, table, code])?,
+        None => format!("(quote {})", super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table} {code} (quote ({ranks}))))", write(by)).as_bytes(), write)?),
     };
     let m = Mem::new();
     let Some(out) = super::read(&m, text.as_bytes())?.last().map(|&q| super::car(super::cdr(q))) else { return Err("qs: the lowerer wrote nothing".into()) };
@@ -157,13 +161,13 @@ fn whole_program(src: &[u8]) -> Result<String, String> {
     Ok(write(whole))
 }
 
-fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) -> Result<String, String> {
+fn lower_native(image: &std::path::Path, whole: &str, places: [u64; 3]) -> Result<String, String> {
     let dir = std::env::temp_dir().join(format!("qx-lower-{}-{:?}", std::process::id(), std::thread::current().id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let (input, output) = (dir.join("in.qc"), dir.join("out.qc"));
     std::fs::write(&input, whole).map_err(|e| e.to_string())?;
     let quench = std::env::current_exe().map_err(|e| e.to_string()).map(|exe| if exe.ends_with("qx") { exe.with_file_name("quench") } else { exe })?;
-    let run = std::process::Command::new(quench).arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output).output().map_err(|e| e.to_string())?;
+    let run = std::process::Command::new(quench).arg(image).arg(&input).args(places.map(|n| n.to_string())).arg(&output).output().map_err(|e| e.to_string())?;
     let text = std::fs::read(&output);
     let _ = std::fs::remove_dir_all(&dir);
     let text = text.map_err(|_| format!("qs: the lowerer failed ({}): {}{}", run.status, String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr)))?;
@@ -172,22 +176,12 @@ fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) ->
 
 fn decode(out: W) -> Result<Lowered, String> {
     let parts = items(out);
-    let &[data, codes, syms, unit, ref exports @ ..] = parts.as_slice() else { return Err(format!("qs: {}", show(out))) };
-    if super::name(data) == Some("qs-error") { return Err(format!("qs: {}", show(out))) }
-    let codes = items(codes).into_iter().map(|c| match (super::int(super::car(c)), &items(super::cdr(c))[..]) {
-        (Some(i), &[n]) => Ok((i as usize, show(n))),
+    let &[data, codes, code, exports, map] = parts.as_slice() else { return Err(format!("qs: {}", show(out))) };
+    let codes = items(codes).into_iter().map(|c| match items(c)[..] {
+        [i, at] => Ok((super::int(i).ok_or("qs: a code entry")? as usize, super::int(at).ok_or("qs: a code entry")? as u64)),
         _ => Err("qs: a code entry".to_string()),
     }).collect::<Result<_, _>>()?;
-    let syms = items(syms).into_iter().map(|s| match &items(s)[..] {
-        &[n, a] if let Some(a) = super::int(a) => Ok((show(n), a as usize)),
-        _ => Err(format!("qs: a symbol entry {}", show(s))),
-    }).collect::<Result<_, String>>()?;
-    Ok(Lowered { data: items(data), codes, syms, unit, exports: exports.first().map_or_else(Vec::new, |&e| items(e)) })
-}
-
-pub fn lower(src: &[u8], by: W) -> Result<String, String> {
-    let m = Mem::new();
-    Ok(write(lower_for(src, m.state_addr(), m.static_next(), W::NIL, by)?.1.unit))
+    Ok(Lowered { data: items(data), codes, code: super::mem::str_bytes(code).to_vec(), exports: items(exports), map: show(map) })
 }
 
 const CODE_BASE: u64 = super::mem::layout("CODE-BASE");
@@ -200,17 +194,8 @@ const MAGIC: &[u8; 8] = b"QKNATIV7";
 const HEAD: usize = 88;
 const PAGE: usize = crate::qs::code::PAGE;
 
-/// A program in memory: where its functions are.
-struct Placed { printed: Vec<(String, code::FuncId, Vec<String>)>, linked: code::Linked }
-
-impl Placed {
-    fn addr(&self, name: &str) -> Result<usize, String> {
-        self.printed.iter().find(|(n, _, _)| n == name).map(|f| self.linked.addr(f.1)).ok_or_else(|| format!("qs: no {name}"))
-    }
-}
-
-/// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address and its code into ARENA.
-fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, wide: bool) -> Result<Placed, String> {
+/// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address, for code at CODE.
+fn place(m: &Mem, low: &Lowered, code: u64) -> Result<(), String> {
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     let mut seen = std::collections::HashMap::new();
     for (i, &v) in low.data.iter().enumerate() {
@@ -219,35 +204,31 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, wide: bool) -> Result<
         super::mem::set(table, i + 1, w);
     }
     for w in m.texts(table.payload()) { super::ops::hash(m, w); }
-    let mut module = code::Unit::new(SHIMS.map(|(n, f)| (n, f as usize)));
-    let printed = print::print(low.unit, &mut module, m.state_addr() as i64, wide)?;
-    let linked = module.link(arena, &low.syms, wide)?;
-    let placed = Placed { printed, linked };
-    for (i, name) in &low.codes {
+    for &(i, at) in &low.codes {
         super::mem::set(table, i + 1, super::mem::header(super::mem::K_CLO, 1));
-        super::mem::set(table, i + 2, W(placed.addr(name)? as u64));
+        super::mem::set(table, i + 2, W(code + at));
     }
-    Ok(placed)
+    Ok(())
 }
 
 /// Prints LOWERED, a program linked to the running image whose table is the next static address, as an image on stdout for the program that asked for it. A page that is no image refuses.
 pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     use std::io::Write;
-    let (at, code_at) = (m.static_next(), CODE_NEXT.get());
-    let code = decode(lowered).and_then(|low| crate::qs::image::emit(code_at, |arena| {
-        let placed = place(m, &low, arena, false)?;
-        Ok([placed.addr("main")?; crate::qs::image::ENTRIES])
-    }));
+    let (at, code_at) = (m.static_next(), m.st(super::mem::S_CODE_NEXT).payload());
+    let code = decode(lowered).and_then(|low| place(m, &low, code_at).map(|()| low.code));
     let mut out = vec![0; PAGE];
     if let Ok(code) = &code {
-        out = file([at, code.len() as u64, m.static_next() - at, OPS_FINGERPRINT, code_at as u64, at, KEY.get(), 0, 0, 0], code, [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)]);
+        out = file([at, code.len() as u64, m.static_next() - at, OPS_FINGERPRINT, code_at, at, KEY.get(), 0, 0, 0], code, [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)]);
         let len = out.len() as u64;
         out[HEAD - 8..HEAD].copy_from_slice(&len.to_le_bytes());
-        CODE_NEXT.set((code_at + code.len()).next_multiple_of(PAGE));
+        code_from(m, code_at + code.len() as u64);
     }
     m.static_from(m.static_next().next_multiple_of(PAGE as u64));
     std::io::stdout().write_all(&out).and_then(|()| std::io::stdout().flush()).map(|()| super::sys::yes(code.is_ok())).map_err(|e| e.to_string())
 }
+
+/// The next code goes from AT on.
+fn code_from(m: &Mem, at: u64) { m.set_st(super::mem::S_CODE_NEXT, W::uint(at.next_multiple_of(PAGE as u64))) }
 
 /// Starts this quench again with WORDS: the compiler beside the program. It reads what `ask` writes, and the images it prints follow each other in a file in memory.
 pub fn beside(words: W) -> std::io::Result<()> {
@@ -302,28 +283,9 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         _ => (world, base, 0),
     };
     let at = m.static_next();
-    let (_scratch, low) = lower_for(src, m.state_addr(), at, imports, by)?;
-    let (mut map, mut rows) = (String::new(), Vec::new());
-    let code = crate::qs::image::emit(code_base as usize, |arena| {
-        let placed = place(&m, &low, arena, true)?;
-        let linked = &placed.linked;
-        let mut printed: Vec<_> = placed.printed.iter().collect();
-        printed.sort_by_key(|f| linked.addr(f.1));
-        map = printed.into_iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
-        rows = low.exports.iter().map(|&row| {
-            let row = items(row);
-            let addr = |s: String| low.syms.get(&s).ok_or_else(|| format!("qs: no address for {s}"));
-            let label = show(row[2]);
-            let mut texts: Vec<String> = row.iter().map(|&w| write(w)).collect();
-            match show(row[1]).as_str() {
-                "fn" => texts.insert(2, format!("({} {})", addr(format!("fobj:{label}"))?, placed.addr(&label)?)),
-                "value" | "pair" => texts.insert(2, addr(format!("g:{label}"))?.to_string()),
-                _ => {}
-            }
-            Ok(format!("({})", texts.join(" ")))
-        }).collect::<Result<Vec<String>, String>>()?;
-        Ok([placed.addr("main")?, placed.addr("kq.apply1")?])
-    })?;
+    let (_scratch, low) = lower_for(src, m.state_addr(), at, code_base, imports, by)?;
+    place(&m, &low, code_base)?;
+    let (code, map, rows) = (low.code, low.map, low.exports.iter().map(|&r| write(r)).collect::<Vec<_>>());
     let texts = m.texts(at).into_iter().map(|w| format!("({} . {})", super::write_text(super::mem::str_bytes(w)), w.payload())).collect::<Vec<_>>().join(" ");
     let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
     let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
@@ -460,13 +422,14 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::qs::image::Ex
         let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end as u64, len: span.len - end as u64 };
         REST.set((rest.len > 0).then_some(rest));
     }
-    CODE_NEXT.set((word(5) + code_len).next_multiple_of(PAGE as u64) as usize);
     let arena = code::Arena::file(word(5) as usize, &span.file, span.at + code_at as u64, code_len as usize).map_err(|e| e.to_string())?;
     if let Some(m) = runtime {
         m.map_made(&span.file, span.at + st_at as u64, [statics_len as usize, word(8) as usize, word(9) as usize])?;
         START.set(word(10));
+        code_from(m, word(5) + code_len);
     } else {
         crate::qs::code::map_file(word(6) as usize, &span.file, span.at + st_at as u64, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
+        code_from(mem(), word(5) + code_len);
         mem().static_from((word(6) + statics_len).next_multiple_of(PAGE as u64));
     }
     unsafe { crate::qs::image::start(arena, SHIMS.into_iter().map(|s| s.1 as usize)) }
