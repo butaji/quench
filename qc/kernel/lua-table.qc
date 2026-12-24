@@ -375,7 +375,7 @@
       (let ((m (%load mt T-SHAPE)) (s (%load t T-SHAPE)))
         (cond ((flagged? m SH-SOLE) (let ((e (assoc-name s (%load m SH-TWINS)))) (if (pair? e) (meta-put! t mt (%cdr e)) (meta-first! t mt))))
               ((%eq (%load m 0) 1) (let ((h (%load (%load mt T-SLOTS) (%load m 2)))) (if (if (%eq? (%load m 1) (quote __index)) (block? h) #f) (meta-index! t mt h s m) (meta-set! t mt))))
-              (else (meta-set! t mt))))))
+              (else (begin (if (%eq? (get-own mt (quote __index)) mt) (class-made! mt) 0) (meta-set! t mt)))))))
 (define (meta-put! t mt n) (-> (LuaTable LuaTable Shape) int) (changes t) (begin (obj-shape-put t n) (%store t T-META mt) 0))
 (define (meta-index! t mt h s m) (-> (LuaTable LuaTable LuaTable Shape Shape) int) (changes t mt)
   (let ((e (if (if (class? h) (if (%eq (%and (%load s 3) SH-OF) 0) (%null? (%load s SH-WEAK)) #f) #f) (assoc-name h (%load s SH-TWINS)) 0)) (c (assoc-name (quote class) (%load m SH-TWINS))))
