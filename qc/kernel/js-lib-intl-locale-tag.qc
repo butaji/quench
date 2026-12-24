@@ -89,7 +89,7 @@
 (define (loc-take-region subs) (-> ((seq sym)) (pair (or sym nil) (seq sym)))
   (if (if (%null? subs) #f (loc-region? (%car subs))) (%cons (%car subs) (%cdr subs)) (%cons (quote ()) subs)))
 (define (loc-sym-lt a b) (-> (sym sym) bool) (str-lt a b 0))
-(define (loc-sort-subs xs) (-> ((seq sym)) (seq sym)) (sort xs loc-sym-lt))
+(define (loc-sort-subs xs) (-> ((seq sym)) (seq sym)) (lsort xs loc-sym-lt))
 (define (loc-script? t) (-> (sym) bool) (if (%eq? (%byte-len t) 4) (intl-all? t cldr-alpha?) #f))
 (define (loc-region? t) (-> (sym) bool)
   (let ((n (%byte-len t)))
