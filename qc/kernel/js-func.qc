@@ -109,7 +109,7 @@
          (sc1 (%cons (InnerNames inner) (%cons (if evalv (WithObj (quote %evalvars)) (Marked (quote %evalless))) (flagged (quote %repeat) sc0))))
          (enter (cfn-enter (sc-realm sc) own strict simple args? (arg-slots names (len own))))
          (mark (if arrow (fn (s) s) (fn (s) (fn-mark kind home s))))
-         (fin (fn (sc2) (cfn-fin (mem? kind (quote (gen agen))) kind (sc-realm sc) (cfn-body expr? params body sc2 (app pnames (map sc-name locals)) inner)))))
+         (fin (fn (sc2) (cfn-fin (mem? kind (quote (gen agen))) kind (sc-realm sc) (cfn-body expr? params body sc2 (if args? (quote ()) (app pnames (map sc-name locals))) inner)))))
     (if (not (%null? lean)) (cfn-lean lean (app given locals) (len pnames) extra mark fin sc1)
     (if simple (cfn-simple evalv (%add (len own) (len pnames)) (app (own-binds own) (app given locals)) extra enter mark fin sc1)
         (cfn-full evalv (app (own-binds own) (map (fn (n) (%cons n (quote let))) pnames)) locals extra enter mark fin params args? sc1)))))
