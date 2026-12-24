@@ -2,4 +2,4 @@
 (define (unwrap p) (%car p))
 (define (note b v) (%store (unwrap (wrap b)) 0 v))
 (define (go b) (note b 5))
-(go (%alloc 1))
+(go (fill-block 1 0))

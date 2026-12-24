@@ -336,6 +336,7 @@
       (names?
        (fn (x e)
          (if (pair? e) (if (if (%eq? (%car e) (quote quote)) 1 (if (%eq? (%car e) (quote make-block)) 1 (%eq? (%car e) (quote fill-block)))) 0 (some (fn (y) (names? x y)) e)) (%eq? e x))))
+      (hand-made? (fn (x) (allocs? x)))
       (allocs?
        (fn (x)
          (if (pair? x)
@@ -575,7 +576,7 @@
       (def-push
        (fn (bx f acc)
          (if (pair? f)
-             (if (%eq? (%car f) (quote define)) (if (allocs? f) (refused (quote a-block-is-made-only-by-the-activator-make-block-or-fill-block) (nth f 1)) (if (filled-later? f) (refused (quote a-block-of-the-activator-is-filled-again-at-a-fixed-place-use-make-block) (nth f 1))
+             (if (%eq? (%car f) (quote define)) (if (hand-made? f) (refused (quote a-block-is-made-only-by-the-activator-make-block-or-fill-block) (nth f 1)) (if (filled-later? f) (refused (quote a-block-of-the-activator-is-filled-again-at-a-fixed-place-use-make-block) (nth f 1))
                  (if (pair? (nth f 1))
                      (%cons (l2 (hd (nth f 1)) (fn-out bx (tl (nth f 1)) (types-given (drop f 2)) (past-facts (drop f 2)))) acc)
                      (%cons (l2 (nth f 1) (ex bx (nth f 2))) acc))))
@@ -611,8 +612,10 @@
          (if (%eq? (mode prog) (quote %qx-info)) (l2 (shared (tl prog)) (keep notdef (tl prog)))
          (if (%eq? (mode prog) (quote %qx-part)) (bind-list (boxes prog) (rev (defs (boxes prog) (tl prog) (quote ())) (quote ())))
          (if (%eq? (mode prog) (quote %qx-body)) (seqx (boxes prog) (tl prog))
-         (let ((bx (root (shared prog))))
-           (let ((body (seqx bx (keep notdef prog))))
+         (let ((bx (root (shared prog))) (top (keep notdef prog)))
+           (let ((body (if (if (some (fn (f) (if (pair? f) (%eq? (%car f) (quote define)) 0)) prog) (some hand-made? top) 0)
+                           (refused (quote a-block-is-made-only-by-the-activator-make-block-or-fill-block) (hd (keep hand-made? top)))
+                           (seqx bx top))))
              (binds bx
                     (prune (%cons (l2 (quote append%)
                                       (quote (fn (a b) (if (%null? a) b (%cons (%car a) (append% (%cdr a) b))))))

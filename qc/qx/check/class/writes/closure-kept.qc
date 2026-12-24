@@ -2,4 +2,4 @@
 (sig writer (-> ((block int)) Act))
 (define (writer b) (Act (fn (v) (%store b 0 v))))
 (define (go b) (match (writer b) ((Act f) (f 5))))
-(go (%alloc 1))
+(go (fill-block 1 0))

@@ -3,4 +3,4 @@
 (define (put2 t) (begin (%store t 0 "a") 0))
 (sig use (-> (Ints) int))
 (define (use t) (begin (put2 t) (%load t 0)))
-(use (%alloc 1))
+(use (fill-block 1 0))
