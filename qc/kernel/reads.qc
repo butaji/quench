@@ -80,7 +80,7 @@
   (let ((last (if (atom? b) #f (kl-read-of? w KL-CDR x))))
     (cond ((if (atom? a) #f (if (kl-read-of? w KL-CAR x) #t last)) (kl-part-named st kn a (fn (y k) (kl-pair-bound st w k x y b body))))
           (last (kl-part-named st kn b (fn (y k) (kl-pair-bound st w k x a y body))))
-          (else (kl-plain st w kn x `(%cons ,a ,b) body)))))
+          (else (kl-plain st w kn x (made-op (quote %cons) (list a b)) body)))))
 (define (kl-part-named st kn e go) (let ((y (fresh st (quote r) e))) `(let ((,y ,e)) ,(go y (kl-after st kn y e)))))
 (define (kl-plain st w kn x e body)
   (if (atom? e) (kl-in st w kn (subst body (list1 (%cons x e)))) `(let ((,x ,e)) ,(kl-in st w (kl-after st kn x e) body))))

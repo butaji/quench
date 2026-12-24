@@ -20,7 +20,7 @@
 (define (holds-for? op x y) (-> (sym Fitted Fitted) truth)
   (match x ((Fitted v f) (match y ((Fitted w g)
     (let ((r (real-answer op v w)) (fs (list2 f g)))
-      (if (%null? r) #t (if (match (answer-of op fs #f) ((NoOutcome) #f) ((Settled z) (same-value? z (%car r))) ((Unsettled h) (allows? h (%car r)))) (told-right? op v w fs (%car r)) #f))))))))
+      (if (%null? r) #t (if (let* ((p (proven op fs #f)) (one (proven-one p))) (if (pair? one) (same-value? (%car one) (%car r)) (allows? (proven-facts p) (%car r)))) (told-right? op v w fs (%car r)) #f))))))))
 (define (told-right? op v w fs r) (-> (sym data data (seq FactSet) data) truth)
   (if (case op ((%lt %le %eq %eq? %null? %flt %fle %feq) #t) (else #f))
       (let ((ts (told-facts op fs #f (%eq? r 1)))) (if (allows? (fact-at-place ts 0) v) (allows? (fact-at-place ts 1) w) #f)) #t))

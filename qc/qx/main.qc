@@ -564,7 +564,7 @@
           (else
         (let ((cost (image-apply step (jones-tool (if (%eq? step (quote jones-checked)) (quote checked-jones) (quote jones-of))) request 7)))
           (if (head-is? cost (quote unbound)) (fail (%symcat "unbound residual operand " (%sys-show (kid cost 1)))) cost))))))
-(define (jones-tool root) (list (quote let) (layout-fns) (ex-raw (in-roots (app (FILES (quote checker)) (FILES (quote jones)))) (list root))))
+(define (jones-tool root) (list (quote let) (layout-fns) (ex-raw (in-roots (uniq (app (FILES (quote checker)) (FILES (quote jones))))) (list root))))
 (define (checker-tool) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote checker))) (quote (checked-types)))))
 (define (kept-path file) (in-root (cat (list "target/qx-typed/" (itos (mixed (%hash file) (mixed (recipe-key (checker-tool)) (%hash (LOWERER))))) ".kept"))))
 (define (alone-job path file r term finish)

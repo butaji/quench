@@ -14,7 +14,7 @@
                  (owned-reads (%cdr bs)
                    (if (pair? o) (%cons (with-cell o (slot-key (caddr s)) (if (if (atom? v) #t (%eq? (%car v) (quote %block-at))) v x)) (but-own left (cadr s))) left)
                    (if (quiet? v) es (no-es))
-                   (%cons (list2 x `(,(%car s) ,(cadr s) ,(caddr s) ,v)) done))))
+                   (%cons (list2 x (made-op (%car s) (list (cadr s) (caddr s) v))) done))))
               (else
                (let* ((left (still-own os e)) (read (read-es es (read-by os e))) (here (tbl-set-of (map (fn (o) (%car o)) left))))
                  (owned-reads (%cdr bs) left (if (untouching? read) (fold (fn (o es) (if (tbl-has? here (%car o)) es (es-add o es))) es os) (if (given-only? os read) (fold (fn (o es) (if (tbl-has? here (%car o)) es (es-add o es))) (no-es) (rev os)) (no-es))) (%cons (list2 x read) done))))))))
@@ -147,9 +147,9 @@
         ((on-block? v (store-in t)) #t)
         (else (fold-term (fn (x in) (if in in (stored-in? v x))) #f t))))
 (define (known-stores v bs got)
-  (let* ((b (%car bs)) (s (store-in (cadr b))) (now (if (if (pair? s) (%eq? (cadr s) v) #f) (%cons (stored-name (%car b) s) (keep (fn (w) (not (%eq? (caddr w) (caddr s)))) got)) got)))
+  (let* ((b (%car bs)) (s (store-in (cadr b))) (mine (if (if (pair? s) (%eq? (cadr s) v) #f) (store-in (stored-name (%car b) s)) 0)) (now (if (pair? mine) (%cons mine (keep (fn (w) (not (%eq? (caddr w) (caddr mine)))) got)) got)))
     (if (pair? (%cdr bs)) (known-stores v (%cdr bs) now) now)))
-(define (stored-name x s) (if (atom? (cadddr s)) s `(,(%car s) ,(cadr s) ,(caddr s) ,x)))
+(define (stored-name x s) (if (atom? (cadddr s)) s (made-op (%car s) (list (cadr s) (caddr s) x))))
 (define (filled-copy st b ws t)
   (if (not (occurs? (%car b) t)) t
       (subst `(let ,(list1 b) ,(stored-again st ws t)) (list1 (%cons (%car b) (fresh-like st (quote v) (%car b)))))))

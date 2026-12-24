@@ -28,8 +28,6 @@
 (define (map-op f t)
   (let* ((h (%car t)) (g (if (if (sym? h) (if (op-head? h) #t (%eq? h (quote reset))) #f) h (f h))) (as (map-same f (%cdr t))))
     (if (if (same-part? g h) (%eq? as (%cdr t)) #f) t (applied g as))))
-(define (op-head? h) (first-byte? h 37))
-(define (first-byte? h b) (if (%eq? (%kind h) (quote sym)) (%eq (%symbyte h 0) b) 0))
 (define SHARE-SIZE 40)
 (define COPY-SIZE (%mul 2 SHARE-SIZE))
 (define (fits? t n) (-> (data int) int) (%le 0 (room-left t n)))

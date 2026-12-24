@@ -309,7 +309,7 @@
 (define (proved! st op gives ts other) (-> (State sym sym (seq Type) (-> () Type)) Type)
   (case gives
     ((add sub mul div rem and or shl shr size byte)
-     (let ((f (made-facts op (list2 (facts-of-type (kid ts 0)) (facts-of-type (kid ts 1))) #f)))
+     (let ((f (proven-facts (proven op (list2 (facts-of-type (kid ts 0)) (facts-of-type (kid ts 1))) #f))))
        (if (if (%eq (facts-kinds f) KD-INT) (bounded-ends? f) #f) (span! st (facts-low f) (%add (facts-high f) 1)) (other))))
     (else (other))))
 (define (facts-of-type t) (-> ((or Type nil)) FactSet) (let ((x (int-bounds t))) (if (pair? x) (facts-ints (%car x) (%sub (%cdr x) 1)) INT-FACTS)))
