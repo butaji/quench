@@ -1,6 +1,5 @@
 (define (kids-of t) (-> (Tree) (seq Tree)) (if (pair? t) t (quote ())))
 (define (name-of s) (name-or-none (if (pair? s) (first (%cdr s)) s)))
-(define (tag e) (-> (Tree) sym) (if (pair? e) (name-or-none (%car e)) (quote none)))
 (define (public-name id) (let ((n (name-of id))) (if (%eq? n (quote *default*)) (quote default) n)))
 (define (flag? x) (if (int? x) (%eq? x 1) #f))
 (define (ident? e name) (-> (Tree sym) Truth) (if (pair? e) (if (%eq? (tag e) (quote Ident)) (%eq? (name-of (kid e 1)) name) #f) #f))

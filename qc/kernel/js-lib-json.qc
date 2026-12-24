@@ -44,11 +44,10 @@
 
 (define (jp-same-to s q w k) (if (%eq? (%symbyte s (%add q k)) (%symbyte w k)) (jp-same-to s q w (%add k 1)) (%add q k)))
 (define (jp-need-digits s p why) (if (digit? (%symbyte s p)) (digits-end s p) (jp-at s p why)))
-(define (line-start s p) (-> (sym int) int) (if (%lt 0 p) (if (%eq (%symbyte s (%sub p 1)) 10) p (line-start s (%sub p 1))) 0))
-(define (lines-to s p n) (-> (sym int int) int) (if (%lt 0 p) (lines-to s (line-start s (%sub p 1)) (%add n 1)) n))
+(define (lines-to s p n) (-> (sym int int) int) (if (%lt 0 p) (lines-to s (after-last 10 s (%sub p 1)) (%add n 1)) n))
 (define JP-NUMBER "Unexpected number in JSON")
 (define (jp-at s p why) (-> (sym int sym) never)
-  (let ((from (line-start s p)))
+  (let ((from (after-last 10 s p)))
     (jp-said (tjoin (list why " at position " (to-string (u16-len (%slice s 0 p))) " (line " (to-string (lines-to s from 1)) " column " (to-string (%add 1 (u16-len (%slice s from p)))) ")") EMPTY))))
 (define (jp-said text) (-> (sym) never) (begin (quote apart) (throw-error (%load (cur-realm) (R-SYNTAXERRP)) text)))
 (define (jp-token s p) (-> (sym int) never)
