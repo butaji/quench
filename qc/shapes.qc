@@ -86,7 +86,7 @@
  (gives kp-stable? truth) (takes kp-join snlook (-> (rterm rterm) rterm) (pair (lits if) (pair rterm (pair rterm (pair rterm nil))))) (gives kp-join rterm) (takes kp-let snlook (-> (rterm rterm) rterm) nameset sym rterm rterm)
  (gives kp-let rterm) (takes kp-cut snlook nameset rterm) (gives kp-cut rterm) (takes kp-push snlook nameset rterm sym rterm (or sym nil)) (gives kp-push rterm) (takes kp-split snlook nameset sym rterm rterm)
  (gives kp-split rterm) (takes kp-when snlook nameset rterm int) (gives kp-when nameset) (takes kp-asked snlook rterm) (gives kp-asked (or nil (pair (pair sym int) nil))) (takes kp-kind snlook nameset rterm)
- (takes sn-tell snlook snst snfacts rterm) (gives sn-tell rterm) (takes sn-tell-let snlook snst snfacts rbind rbinds rbinds rterm) (gives sn-tell-let rterm) (takes sn-tell-test snlook snst snfacts rterm) (gives sn-tell-test rterm)
+ (takes sn-tell snlook snst snfacts rterm) (gives sn-tell rterm) (gives sn-tell-if rterm) (gives sn-tell-way rterm) (takes sn-tell-let snlook snst snfacts rbind rbinds rbinds rterm) (gives sn-tell-let rterm) (takes sn-tell-test snlook snst snfacts rterm) (gives sn-tell-test rterm)
  (type lterm (or (pair (lits K) (pair data nil)) (pair (lits V) (pair int nil)) lamnode letnode (pair (lits I) (pair int (pair lterm (pair lterm (pair lterm nil))))) (pair (lits R) (pair lterm nil)) (pair (lits H) (pair int (pair lterm nil))) usenode))
  (type lamnode (pair (lits L) (pair int (pair ints (pair lterm (pair ints nil))))))
  (type usenode (or (pair (lits O) (pair sym (pair int (pair lterms nil)))) (pair (lits A) (pair int (pair lterm (pair lterms nil)))))) (type lterms (seq lterm)) (type ints (seq int))
