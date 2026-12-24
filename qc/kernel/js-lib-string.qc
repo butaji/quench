@@ -182,7 +182,7 @@
   (let ((c (%symbyte s p)))
     (cond ((< c 0) 1)
           ((if (= c 237) (within? (%symbyte s (+ p 1)) 160 191) 0)
-           (if (if (= c 237) (within? (%symbyte s (+ p 1)) 160 175) 0)
+           (if (within? (%symbyte s (+ p 1)) 160 175)
                (if (= (sp-pair-end s p (+ p 3)) (+ p 6)) (sp-wf-go s (+ p 6)) 0) 0))
           (else (sp-wf-go s (+ p (utf8-width c)))))))
 (define (sp-to-well-formed s) (if (= (sp-wf-go s 0) 1) s (tjoin (rev-onto (sp-wf-pieces s 0 (quote ())) (quote ())) EMPTY)))
