@@ -129,7 +129,7 @@
 (define (ag-before? a b) (-> (Val Val) truth)
   (match b ((Known _) #t) (else (match a ((Known _) #f) (else (%le (ag-key a) (ag-key b)))))))
 (define (made-alike h as vs) (-> (sym (seq Val) (seq Val)) (seq Val))
-  (if (%null? vs) vs (match (%car vs) ((Made _ g bs) (if (if (%eq? h g) (ag-twins? as bs) #f) (list1 (%car vs)) (made-alike h as (%cdr vs)))) (else (made-alike h as (%cdr vs))))))
+  (if (%null? vs) vs (match (%car vs) ((Made _ g bs) (if (if (%eq? h g) (twins? ag-twin? as bs) #f) (list1 (%car vs)) (made-alike h as (%cdr vs)))) (else (made-alike h as (%cdr vs))))))
 (define (ag-op j h as k known) (-> (Judge sym (seq Val) (seq Frame) (seq Told)) Stop)
   (let ((v (ag-value j h as)))
     (if (pair? v) (ag-give j (%car v) k known) (Act h as k))))
@@ -197,9 +197,6 @@
     ((Two i _ _) (match b ((Two n _ _) (%eq i n)) (else #f)))
     ((Cell i) (match b ((Cell n) (%eq i n)) (else #f)))
     ((Shut i _ _ _) (match b ((Shut n _ _ _) (%eq i n)) (else #f)))))
-(define (ag-twins? as bs) (-> ((seq Val) (seq Val)) truth)
-  (cond ((%null? as) (%null? bs)) ((%null? bs) #f) ((ag-twin? (%car as) (%car bs)) (ag-twins? (%cdr as) (%cdr bs))) (else #f)))
-
 (define (ag-run j t env k known) (-> (Judge any Tree (seq Frame) (seq Told)) Stop)
   (if (ag-spent? j) (Lost (quote too-long))
       (cond ((sym? t) (let ((v (ag-look j t env))) (if (%null? v) (Lost (%symcat (quote unset:) t)) (ag-give j (%car v) k known))))
