@@ -126,7 +126,7 @@
 (define (made-table lang) (-> (sym) str)
   (match (table-part lang) ((Part file input)
     (memo (EXPANDED) file
-          (fn (tmp path) (%sys-write tmp (%sys-show (image-apply "table-maker" (table-maker) (input) 7))))))))
+          (fn (tmp path) (keep-text! tmp (%sys-show (image-apply "table-maker" (table-maker) (input) 7))))))))
 (define (missing? p) (-> (Part) bool) (match p ((Part file _) (not (< 0 (changed-at (in-expanded file)))))))
 (define (front-jobs lang) (-> (sym) (seq Job))
   (app (if (missing? (facts-part lang (quote ()))) (list (shown-ahead "analysis" lang)) (quote ())) (if (if (units? lang) (missing? (table-part lang)) #f) (list (shown-ahead "table" lang)) (quote ()))))
