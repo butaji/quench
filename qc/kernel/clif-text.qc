@@ -91,6 +91,8 @@
     ((bitcast uextend fcvt_from_sint fcvt_to_sint_sat fdemote fpromote) (let ((x (val! c (kid a 1)))) (list op (quote .) (nm (kid a 0)) CT-SP x)))
     ((iconst) (list (quote iconst.) (nm (kid a 0)) CT-SP (int-text (nt (kid a 1)))))
     ((f64const) (let ((x (kid a 0))) (list (quote f64const) CT-SP (f64-text (if (%eq? (%kind x) (quote float)) (%fbits x) (nt x))))))
+    ((vconst) (let ((t (f64-text (nt (kid a 0))))) (list (quote vconst.f64x2) CT-SP (quote "[") t CT-SP t (quote "]"))))
+    ((extractlane) (let ((x (val! c (kid a 0)))) (list op CT-SP x CT-CM (dec (nt (kid a 1))))))
     ((ineg floor sqrt) (let ((x (val! c (kid a 0)))) (list op CT-SP x)))
     ((icmp fcmp) (let* ((x (val! c (kid a 1))) (y (val! c (kid a 2)))) (list op CT-SP (nm (kid a 0)) CT-SP x CT-CM y)))
     ((load) (let ((p (cell-text! c (kid a 2) (kid a 3)))) (list (quote load.) (nm (kid a 0)) CT-SP (flags-text (kid a 1)) CT-SP p)))
