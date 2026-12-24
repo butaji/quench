@@ -125,12 +125,12 @@
     (begin (word-out! c nb) (sig-ix! c s)
            (if (pair? bs) (block! c (%car bs) (ty-names (kid s 1))) 0)
            (each (fn (b) (block! c b (quote ()))) (if (pair? bs) (%cdr bs) (quote ())))
-           (let ((ws (rev (ct-out c)))) (%cons (%cons (%cons name (rev (ct-back-at c CT-NAMES))) (if (if (own-code? cx n) (all? narrow? (ct-back-at c CT-SIGS)) #f) (machine-parts c nb ws) ws)) (rev (ct-back-at c CT-LETS)))))))
+           (%cons (%cons (%cons name (rev (ct-back-at c CT-NAMES))) (if (if (own-code? cx n) (all? narrow? (ct-back-at c CT-SIGS)) #f) (machine-parts c nb (ct-out c)) (rev (ct-out c)))) (rev (ct-back-at c CT-LETS))))))
 ; A program that joins a running one is compiled while that one waits: its machine code is made here, where Cranelift would take twice as long.
 (define (own-code? cx n) (-> (PCx int) truth) (if (if (%eq (num-at cx TYPED) 2) (%eq? (name-at cx KEEP) "") #f) (if (%eq MACHINE X64) (%lt n 20000) #f) #f))
 ; Arguments travel in registers only: a signature with more of them than there are registers is left to Cranelift.
 (define (narrow? s) (-> (data) truth) (%le (len (all-kids (kid s 1))) (%add SENT 1)))
 (define (machine-parts c nb ws) (-> (Ct int (seq int)) (seq data))
-  (let* ((k (ct-nums c)) (o (machine-code (Counts nb (num-of k CT-NV) (num-of k CT-NI) (%add 1 (len (ct-back-at c CT-SIGS))) (num-of k CT-NFN) (num-of k CT-NGV) (len ws)) (if (pair? ws) (%cdr ws) (quote ())))))
+  (let* ((k (ct-nums c)) (n (len ws)) (o (machine-code (Counts nb (num-of k CT-NV) (num-of k CT-NI) (%add 1 (len (ct-back-at c CT-SIGS))) (num-of k CT-NFN) (num-of k CT-NGV) n) (nums-back ws n))))
     (list (%slice (o-buf o) 0 (spot o)) (fold (fn (r acc) (%cons (r-at r) (%cons (r-kind r) (%cons (r-add r) (%cons (r-name r) acc))))) (quote ()) (%load (o-relocs o) 0))
           (fold (fn (r acc) (%cons (u-at r) (%cons (u-from r) acc))) (quote ()) (%load (o-runs o) 0)))))
