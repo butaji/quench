@@ -116,7 +116,7 @@ N.run = () => {
   }
 };
 // Bindings: each file gives { name: (N) => object }; a binding is what all files give for its name.
-const made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'tls', 'zlib', 'message', 'bits', 'napi', 'http2'];
+const made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'tls', 'zlib', 'message', 'bits', 'napi', 'http2', 'vm'];
 for (const f of files) for (const [n, g] of Object.entries((await import('./' + f + '.mjs')).default)) (make[n] ??= []).push(g);
 const missing = N.missing = new Set();
 const open = (n, o) => new Proxy(o, { get(t, k) { const v = t[k]; if (v !== undefined || k in t || typeof k === 'symbol') return v; missing.add(n + '.' + k); return undefined; } });
@@ -125,8 +125,8 @@ const join = (n, [o = {}, ...more]) => { for (const m of more) for (const [k, d]
 N.binding = (n) => { if (!made[n]) { if (!make[n]) missing.add(n); made[n] = open(n, join(n, (make[n] ?? []).map((g) => g(N)))); } return made[n]; };
 // Bootstrap, in the order of node's src/node_realm.cc.
 const lazySymbols = (make = Symbol) => new Proxy({}, { get: (t, k) => typeof k === 'symbol' ? t[k] : t[k] ??= make(k) });
-// V8's private symbols show nowhere: setting one makes a property that is not enumerable.
-const hidden = (k) => { const s = Symbol(k); Object.defineProperty(Object.prototype, s, { __proto__: null, set(value) { Object.defineProperty(this, s, { __proto__: null, value, writable: true, configurable: true }); }, configurable: true }); return s; };
+// V8's private symbols show nowhere: what one holds is kept beside the object.
+const hidden = (k) => { const s = Symbol(k), held = new WeakMap(); Object.defineProperty(Object.prototype, s, { __proto__: null, get() { return held.get(this); }, set(value) { held.set(this, value); }, configurable: true }); return s; };
 N.privateSymbols = lazySymbols(hidden); N.isolateSymbols = lazySymbols(); N.ex = {};
 const P = N.primordials, std = ['exports', 'require', 'module', 'process', 'internalBinding', 'primordials'];
 const compiled = {}, compile = N.compile = (id) => compiled[id] ??= H.compile('<node>', `function (${(/^internal\/per_context\//.test(id) ? ['exports', 'primordials', 'privateSymbols', 'perIsolateSymbols'] : id === 'internal/bootstrap/realm' ? ['process', 'getLinkedBinding', 'getInternalBinding', 'primordials'] : /^internal\/(main|bootstrap)\//.test(id) ? ['process', 'require', 'internalBinding', 'primordials'] : std)}) {${text[id]}\n}`);
