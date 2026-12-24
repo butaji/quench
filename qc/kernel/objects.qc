@@ -41,7 +41,7 @@
 (define (set-own o k v)
   (let* ((sh (%load o T-SHAPE)) (d (%load sh SH-DICT)))
     (if (%null? d)
-        (let* ((at (shape-with sh k (%hash k))) (i (%load at 2)))
+        (let* ((at (shape-walk sh k (%hash k))) (i (%load at 2)))
           (if (%lt i 0) (shape-put o k v) (begin (if (kept-at? at) (shape-loosen! o) 0) (slot-put (%load o T-SLOTS) i v))))
         (dict-set d k v))))
 (define (slot-kept? sh i) (-> (Shape int) truth) (kept-at? (shape-for sh i)))
