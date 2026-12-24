@@ -306,7 +306,7 @@
 (define (av-bt a) (if (dyn? a) (quote D) (if (%null? (caddr a)) (quote S) (quote P))))
 (define (mix-why term division)
   (let ((r (external-analysis term (heads division))))
-    (cval-in (%car (spec-owned (cadddr (%cdr r)) unwatched
+    (cval-in (%car (spec-owned (cadddr (%cdr r)) unwatched (ann-kinds (%cdr r))
       (fn (st) (begin (spec-rounds st (%cdr r) division 0) (%cons (list (quote quote) (list (quote calls) (rev (%load (%car r) WHYS)) (quote lifts) (rev (%load st R-LIFTS)))) (quote ())))))))))
 (define (cval-in t) (if (pair? t) (item t 1) (quote ())))
 (define (extern-top? fx l) (if (%eq (%load (%load fx NUMS) EXTERN) 0) 0 (%eq? (%kind (bta-top fx l)) (quote sym))))
@@ -376,7 +376,6 @@
           ((%eq?) (list (if (%eq? (item vs 0) (item vs 1)) 1 0)))
           ((%eq) (let ((a (item vs 0)) (b (item vs 1))) (if (if (%eq? (%kind a) (quote int)) (%eq? (%kind b) (quote int)) 0) (list (if (%eq a b) 1 0)) 0)))
           (else 0)))
-(define (truthy-k v) (if (%eq? v 0) 0 (if (%eq? v (quote #f)) 0 1)))
 (define (known-load fx t track)
   (let* ((id (cell-target t)) (k (if (%eq id 0) 0 (%load (%load fx CELLK) id))))
     (if (%eq? k 0) 0 (if (dyn? (if track (rd fx (%load (%load fx AVS) A2) id) (%load (%load (%load fx AVS) A2) id))) 0 k))))

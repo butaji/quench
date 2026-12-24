@@ -91,7 +91,7 @@
           ((if (%eq base 16) (xdigit? c) (digit? c)) (if (%lt 1114111 n) -1 (jsx-number x (%add i 1) base (%add (%mul n base) (xvalue c)))))
           (else -1))))
 (define (jsx-needs src body) (-> (sym (seq Stmt)) (seq Stmt))
-  (let ((used (fold ts-used (quote ()) body)))
+  (let ((used (ts-asked body (quote (%jsx %jsxs %Fragment)))))
     (if (if (nm-has? used (quote %jsx)) #t (nm-has? used (quote %jsxs)))
         (%cons (Import (str-of (jsx-source src)) (map (fn (n) (ImpSpec (str-of (%symcat "%" n)) (str-of n) 0)) (keep (fn (n) (nm-has? used (%symcat "%" n))) (quote (jsx jsxs Fragment)))) 0 (quote ()) 0) body)
         body)))

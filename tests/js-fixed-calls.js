@@ -1,3 +1,4 @@
+if (none() !== "none" || one(2) !== 3 || two(3, 4) !== "3/4" || three(1, 2, 3) !== "1,2,3") throw Error("hoisted call rows");
 var out = [];
 function one(a) { return a + 1; }
 function none() { return "none"; }

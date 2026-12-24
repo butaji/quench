@@ -15,7 +15,7 @@
     (match c
       ((SClass name super _ _ tps given _)
        (let* ((found (class-found env0 name)) (env (self-held (tparams-env env0 tps (quote ())) c)))
-         (if (if (pair? found) (same? (%car found) c) #f)
+         (if (if (pair? found) (same-data? (%car found) c) #f)
              (flow-in env0 (class-checked env c (st-ty env (self-name c))
                (if (%null? super) (quote ()) (open-mems env (st-ty env (TName (super-name env super) given)))) (own-mems env (class-type env c))))
              (st-refuse env "a class inside a function is not checked yet")))))))

@@ -102,7 +102,7 @@
     (if (%eq many 1) (let ((ways (parts (env-g env) t))) (if (if (all? (fn (w) (match w ((STup _ _) #t) (else #f))) ways) (%null? (laid-ways n ways)) #f) ways (quote ()))) (quote ()))))) pars))
 (define (laid-ways n ways) (-> (sym (seq ST)) (or nil GotPars))
   (let* ((most (long-way ways)) (least (short-way ways (len most))))
-    (if (all? (fn (w) (match w ((STup ts _) (same? ts (take most (len ts)))) (else #f))) ways)
+    (if (all? (fn (w) (match w ((STup ts _) (same-data? ts (take most (len ts)))) (else #f))) ways)
         (GotPars (laid-from n (if (any? more-of? most) most (app most (list (SRef (quote More) (list ST-NEVER))))) 0 least))
         (quote ()))))
 (define (laid-from n ts i least) (-> (sym (seq ST) int int) (seq SPar))
