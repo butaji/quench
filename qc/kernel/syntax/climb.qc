@@ -1,0 +1,6 @@
+(define (climb cx d t limit) (climb-on cx d limit (operand cx d t)))
+(define (climb-on cx d limit r)
+  (let* ((t (%cdr r)) (b (binds cx t)))
+    (if (%lt limit (%shr b 5))
+        (let ((t1 (nx t))) (climb-on cx d limit (joined cx t (%car r) (climb cx (deeper d t1) t1 (%and b 31)))))
+        (climbed cx d limit r))))
