@@ -44,7 +44,7 @@
     ((shape) (quote (qc/)))
     ((quench) (app (program-reads (quote (x.lua x.js prelude printer))) (app (LUA) (quote (qc/kernel/js qc/qx/js-main.qc qc/kernel/syntax/ qc/qx/check/alloc/ bench/awfy/ bench/are-we-fast-yet)))))
     ((ops) (quote (src/kernel/ops.rs qc/kernel/ops.qc qc/qx/check/39-smoke.qc)))
-    ((qx) (app (READS (quote quench)) (quote (qc/qx/main.qc qc/qx/basics.qc qc/qx/prof-cmd.qc qc/qx/prof.qc qc/qx/check/prof/))))
+    ((qx) (app (READS (quote quench)) (quote (qc/qx/main.qc qc/qx/basics.qc qc/qx/prof-cmd.qc qc/qx/prof.qc qc/qx/check/prof/ qc/kernel/wa qc/qx/wasm-main.qc tests/wasi.sh))))
     ((qx-cache) (app (CORE) (quote (qc/qx/main.qc qc/qx/basics.qc qc/qx/check/38-cache.qc))))
     ((rust) (quote (src/)))
     ((copies) (quote (qc/ src/)))

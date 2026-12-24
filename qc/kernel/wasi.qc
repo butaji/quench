@@ -163,7 +163,7 @@
   (if (%lt 0 n) (let* ((t (%load m 0)) (p (place m at 8)) (size (read-4 t (%add p 4))) (from (place m (read-4 t p) size))) (begin (%sys-out fd (%slice t from (%add from size))) (said-out fd m (%add at 8) (%sub n 1) (%add total size)))) total))
 (define (socket-in w m fd flags out) (-> (Wasi Mem int int int) int) (changes w)
   (on-host w fd R-ACCEPT (fn (h) (begin (place m out 4) (let ((s (on-linux SYS-ACCEPT (list h 0 0 (%or O-CLOEXEC (if (%eq (%and flags 4) 0) 0 2048)))))) (if (%lt s 0) s (put-4 m out (fd-new w s R-ALL 0 (quote ())))))))))
-(define (word-at-in xs i) (-> ((seq int) int) int) (if (%null? xs) 0 (if (%eq i 0) (%car xs) (word-at-in (%cdr xs) (%sub i 1)))))
+(define (word-at-in xs i) (-> ((seq int) int) int) (let ((r (drop xs i))) (if (%null? r) 0 (%car r))))
 (define (wasi-does name) (-> (sym) (-> (Wasi Mem int int int int int int (seq int)) int))
   (case name
     ((args_get) (fn (w m a b c d e g more) (texts-out m a b (%load w WS-ARGS))))
