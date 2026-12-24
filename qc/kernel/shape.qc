@@ -48,3 +48,4 @@
        (let ((x (%car ss)))
          (shape-replay (if (%eq? (%load x 1) k) (shape-add t k fl) (shape-add t (%load x 1) (%load x 3))) (%cdr ss) k fl)))))
 (shape-line (fn (s acc) (if (%lt (%load s 2) 0) acc (shape-line (%load s 4) (%cons s acc)))))
+(record-shape (fn (s ks fl) (if (%null? ks) s (let ((t (shape-add s (%car ks) fl))) (if (%null? t) t (record-shape t (%cdr ks) fl))))))

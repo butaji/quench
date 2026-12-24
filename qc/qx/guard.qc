@@ -1,6 +1,6 @@
 (define (types-path w r) (in-root (cat (list "target/qx-typed/" (itos (mixed (mixed (recipe-key r) (%hash w)) (mixed (recipe-key (checker-tool)) (hashes (%cons (in-root "qc/shapes.qc") (if (program-of w) (quote ()) (border-files (source-kind w)))) (%hash (LOWERER))))))))))
 (define (types-jobs w r term)
-  (let ((path (types-path w r))) (if (< 0 (changed-at path)) (quote ()) (list (alone-job path w r (term) (fn (ls) (memo-done! path (fn (tmp) (%sys-write tmp (cat (map (fn (l) (cat (list l (nl)))) ls)))))))))))
+  (let ((path (types-path w r))) (if (< 0 (changed-at path)) (quote ()) (list (alone-job path w r (term) (fn (ls) (memo-done! path (fn (tmp) (keep-text! tmp (cat (map (fn (l) (cat (list l (nl)))) ls)))))))))))
 (define (typed-path w) (let ((r (typed-recipe w))) (begin (jobs-run! (types-jobs w r (fn () (realize r)))) (types-path w r))))
 (define (typed-list w) (read-text (typed-path w)))
 (define (kinds-path path) (cat (list path ".kinds")))
@@ -28,7 +28,7 @@
   (case c
     ((check) (app (quote ("check" "mix" "prof")) (TOOL-PROGRAMS)))
     ((types) (quote ("types")))
-    ((show) (if (has-text? (cat (list " " (text-in ws 0) " ")) " zero alone sources copies reach lowered unit-table ") (quote ()) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
+    ((show) (if (has-text? (cat (list " " (text-in ws 0) " ")) " zero alone sources copies loose reach lowered unit-table ") (quote ()) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
     ((prof) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS))))
     (else (quote ()))))
 (define (refused ls head)

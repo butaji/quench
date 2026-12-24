@@ -29,6 +29,7 @@
       (let* ((r (st-args d (%cdr as))) (a (st-walk (%cdr r) (%car as)))) (%cons (%cons (%car a) (%car r)) (%cdr a)))))
 (define (st-over? d b k) (any? (fn (e) (if (%eq? (%car e) b) (%eq? (%cdr e) k) #f)) d))
 (define (st-after d t)
-  (cond ((%null? d) d) ((case (%car t) ((%alloc %cons) #t) (else #f)) (quote ())) ((pure-op? t) d)
+  (cond ((%null? d) d) ((case (%car t) ((%alloc %cons) #t) (else #f)) (quote ())) ((if (pure-op? t) #t (case (%car t) ((%car %cdr %len %byte-len %addr %as-block) #t) (else #f))) d)
+        ((%eq? (%car t) (quote %head)) (keep (fn (e) (not (%eq? (%cdr e) 0))) d))
         ((reads-slot? (%car t)) (if (int? (caddr t)) (keep (fn (e) (not (%eq? (%cdr e) (caddr t)))) d) (quote ())))
         (else (quote ()))))

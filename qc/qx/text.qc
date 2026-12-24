@@ -22,9 +22,13 @@
     (if (%null? own) (die (cat (list "no file group " g)))
         (concat-map (fn (x) (let ((f (text-or-empty x))) (if (ends? ".qc" f) (list f) (group-files rows f)))) (kids-from (%car own) 1)))))
 (define (HEAP-ROOM) 805306368)
+(define (driver-key root) (-> (str) int)
+  (fold (fn (f h) (%rem (+ (* h 31) (%hash (text-or-empty (%sys-read (cat (list root "/" (%sys-text f))))))) 140737488355327)) 7
+        (kids-from (kid (one-in (%sys-read (cat (list root "/qc/files.qc")))) 0) 1)))
 (define (ROOMY) (list (quote room) (list (quote heap-budget!) (HEAP-ROOM))))
 (define (text-in d i) (%sys-text (kid d i)))
 (define (leaves t) (-> (data) int) (if (%eq? (%kind t) (quote list)) (+ (leaves (%car t)) (leaves (%cdr t))) 1))
 (define (wrote? file text) (if (%eq? 0 (%sys-write file text)) #t #f))
 (define (hexs n) (let ((k (int-in n))) (if (< k 16) (text (list (hex-digit k))) (%symcat (hexs (/ k 16)) (text (list (hex-digit (%rem k 16))))))))
 (define (hex-digit d) (if (< d 10) (+ 48 d) (+ 87 d)))
+(define (keep-text! file text) (if (wrote? file text) 0 (die (%symcat "cannot write " file))))
