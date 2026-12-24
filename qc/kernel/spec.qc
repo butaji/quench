@@ -285,6 +285,7 @@
     (else 0)))
 (define (known-slot? h a b)
   (case h
+    ((%eq %and %shr) (and (whole? a) (whole? b) (int? (raw a)) (int? (raw b))))
     ((%load) (if (%eq? (%car a) (quote Q)) (if (whole? b) (%eq? (%kind (raw b)) (quote int)) 0) 0))
     ((%eq?) (cond ((%eq? (%car a) (quote R)) #f)
                   ((%eq? (%car b) (quote R)) #f)
@@ -509,6 +510,7 @@
          )))
 (define (source-part? v)
   (case (%car v)
+    ((S) (and (%null? (cadr v)) (not (%eq? (caddr v) UNNAMED))))
     ((E) (let ((n (caddr v))) (if (pair? n) #f (not (%eq? n UNNAMED)))))
     (else #f)))
 (define (gen-args st as pd lt)
