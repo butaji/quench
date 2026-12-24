@@ -158,11 +158,15 @@
   (let* ((own (maker (kid e 0))) (k (if (%eq? own (quote "")) (if (%eq (float-ends e) 3) (quote float) own) own)))
     (if (%eq? k (quote "")) (quote ())
         (let ((to (goes x body #t)))
-          (cond ((not (%eq? to (quote ""))) (one k (Leaves to) e)) ((%eq? own (quote float)) (quote ())) (else (one k (Without (quote inside)) e)))))))
+          (cond ((not (%eq? to (quote ""))) (one k (Leaves to) e)) ((%eq? own (quote float)) (quote ())) (else (one k (if (over-range? e) (Range) (Without (quote inside))) e)))))))
 (define (float-ends e) (-> (data) int)
   (let ((h (kid e 0)))
-    (cond ((%eq? (%kind e) (quote float)) 0) ((shut-data? e) 2) ((%eq? h (quote let)) (float-ends (kid e 2))) ((%eq? h (quote if)) (%or (float-ends (kid e 2)) (float-ends (kid e 3))))
+    (cond ((%eq? (%kind e) (quote float)) 0) ((shut-data? e) 2) ((%eq? h (quote let)) (float-ends (kid e 2))) ((%eq? h (quote if)) (%or (if (float-asked? (kid e 1) (kid e 2)) 0 (float-ends (kid e 2))) (float-ends (kid e 3))))
           ((%eq? (maker h) (quote float)) 1) (else 2))))
+;; An arm that holds the name its test found to be a float is a float too.
+(define (float-asked? c x) (-> (data data) truth) (if (if (form? c (quote %eq?)) (form? (kid c 1) (quote %kind)) #f) (if (%eq? (kid (kid c 1) 1) x) (%eq? (kid (kid c 2) 1) (quote float)) #f) #f))
+;; An integer that grew past its range goes on as a float.
+(define (over-range? e) (-> (data) truth) (if (form? e (quote if)) (if (range? (kid e 1)) (form? (kid e 3) (quote %i2f)) #f) #f))
 (define (maker h) (-> (data) sym)
   (case h ((%cons) (quote pair)) ((%alloc %copy) (quote block)) ((%symcat %slice %symbytes %f2sym) (quote text)) ((%fadd %fsub %fmul %fdiv %fpow %frem %fsqrt %ffloor %i2f) (quote float)) (else (quote ""))))
 (define (goes x d end) (-> (data data truth) sym)
