@@ -34,7 +34,7 @@
          (%store (%load cx CODE) BLOCKS (quote ())) (%store (%load cx CODE) CUR (quote ()))
          (word-tables! cx 1)
          (%store cx ENV (tab-new n)) (%store cx HOLES (tab-new (min-int n HOLES-SIZE))) (%store cx UNDO (quote ())) (%store cx ASKS (quote ())) (%store cx ROOTS (NoRoots)) (%store cx FRAME (NoSlots (quote ()))) (%store (%load cx LISTS) COLD-LIVE (quote ()))
-         (%store (%load cx NUMS) IN-MAIN 0) (%store (%load cx NUMS) LOOPS 0) (%store (%load cx NUMS) LOOP-FRAMED 0) (%store (%load cx NUMS) GIVES-RAW 0) (%store (%load cx NUMS) LOUD 0) (%store (%load cx NUMS) HOMES 0) 0))
+         (%store (%load cx NUMS) IN-MAIN 0) (%store (%load cx NUMS) LOOPS 0) (%store (%load cx NUMS) LOOP-FRAMED 0) (%store (%load cx NUMS) GIVES-RAW 0) (%store (%load cx NUMS) GIVES-LEVEL NOT-INT) (%store (%load cx NUMS) LOUD 0) (%store (%load cx NUMS) HOMES 0) 0))
 (define (word-tables! cx n) (-> (PCx int) int) (fills cx)
   (begin (%store (%load cx COUNTS) RAWS (tab-new n)) (%store (%load cx COUNTS) WORD-FACTS (tab-new n)) (%store cx WORDS (words-new n)) (%store cx OBJECTS (objects-new n)) 0))
 (define (slot-tables! cx n) (-> (PCx int) int) (fills cx)

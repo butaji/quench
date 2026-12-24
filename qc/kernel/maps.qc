@@ -19,5 +19,5 @@
 (define (found-or e none) (if (pair? e) (%cdr e) none))
 (define (names-or m x none) (found-or (names-get m x) none))
 (define (found-at m x) (if (sym? x) (names-or m x (quote ())) (quote ())))
-(define (names-put m x v) (let ((k (name-key x))) (map-put m k (%cons (%cons x v) (map-get m k (quote ()))))))
+(define (names-put m x v) (let* ((k (name-key x)) (es (map-get m k (quote ())))) (map-put m k (%cons (%cons x v) (if (pair? es) (if (%eq? (%car (%car es)) x) (%cdr es) es) es)))))
 (define (reads-slot? h) (case h ((%load %slot) #t) (else #f)))

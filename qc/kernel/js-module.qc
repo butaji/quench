@@ -95,7 +95,7 @@
 (define (res-bad? r) (-> ((or Res nil)) Truth) (if (%null? r) #t (res-ambig? r)))
 (define (link-one rec p) (-> (ModRec (pair sym sym)) int)
   (let ((r (resolve-export (mod-dep rec (%car p)) (%cdr p) (quote ()))))
-    (if (if (res-bad? r) (not (unread? (mod-dep rec (%car p)) (quote ()))) #f) (throw-syntax (quote unresolvable-export)) 0)))
+    (if (if (res-bad? r) (if (hosted?) #t (not (unread? (mod-dep rec (%car p)) (quote ())))) #f) (throw-syntax (tjoin (list "The requested module '" (%car p) "' does not provide an export named '" (%cdr p) "'") EMPTY)) 0)))
 (define (in-stack? m name st) (-> (ModRec sym (seq (pair ModRec sym))) Truth)
   (if (%null? st) #f (if (%eq? (%car (%car st)) m) (if (%eq? (%cdr (%car st)) name) #t (in-stack? m name (%cdr st))) (in-stack? m name (%cdr st)))))
 (define (resolve-export m name st) (-> (ModRec sym (seq (pair ModRec sym))) (or Res nil))
