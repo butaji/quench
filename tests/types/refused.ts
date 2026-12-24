@@ -248,3 +248,25 @@ const broken = (k: "a" | "b"): number => { switch (k) { case "a": if (k === "a")
 const fallen = (s: { k: "a"; n: number } | { k: "b"; t: string }): string => { switch (s.k) { case "a": s.n; case "b": return s.t; } }; // refused
 const labeled = (): number => { out: { break out; } }; // refused
 const shared = (k: number): void => { switch (k) { case 1: const n = 1; } }; // refused
+const wrongLater = async (): Promise<number> => "x"; // refused
+const notLater = async (): number => 1; // refused
+const same = <T>(x: T): T => x;
+const hidden = same(Promise.resolve(1)); // refused
+const thenable = { then: () => 1 }; // refused
+const disguised: object = Promise.resolve(1); // refused
+const chained: Promise<string> = Promise.resolve(1).then((v) => v + 1); // refused
+function* wrongItem(): Generator<number> { yield "x"; } // refused
+function* wrongEnd(): Generator<number> { return 4; } // refused
+function* sent(): Generator<number> { const s: string = yield 1; } // refused
+let num = 1;
+let str = "x";
+[num, str] = [str, num]; // refused
+const { gone, ...others } = { gone: 1, kept: 2 };
+const missing = others.gone; // refused
+const maybeHas = (q: { p: number } | { r: string }): number => "p" in q ? q.p : 1; // refused
+let nothing: number | undefined;
+nothing ??= "x"; // refused
+let moved: string | number = "a";
+const unpacked = (): string => { if (typeof moved === "string") { [moved] = [1]; return moved; } return ""; }; // refused
+const asked = async (x: unknown) => typeof x === "string";
+const claimed = (u: unknown): string => asked(u) ? u : ""; // refused

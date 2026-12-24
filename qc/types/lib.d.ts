@@ -38,11 +38,38 @@ interface Operators {
   "<="(left: string, right: string): boolean;
   ">="(left: number, right: number): boolean;
   ">="(left: string, right: string): boolean;
+  "in"(name: string, of: object): boolean;
 }
 // What + and a template turn into text without calling a method of the value.
 type Printed = string | number | boolean | bigint | null | undefined;
 
 interface Iterable<out T> {}
+
+// next gives undefined at the end: a generator that returns something else is refused.
+interface Generator<out T> extends Iterable<T> {
+  next(): { readonly done: boolean; readonly value: T | undefined };
+}
+
+// Promises of promises are one promise when they run, and here too. No other object has then, so await opens nothing else.
+interface Promise<out T> {
+  then<U>(use: (value: T) => U): Promise<U>;
+  then<U>(use: (value: T) => U, fail: (why: unknown) => U): Promise<U>;
+  catch<U>(fail: (why: unknown) => U): Promise<T | U>;
+  finally(use: () => void): Promise<T>;
+}
+interface PromiseConstructor {
+  new <T>(run: (resolve: (value: T) => void, reject: (why: unknown) => void) => void): Promise<T>;
+  all<A, B>(of: readonly [Promise<A>, Promise<B>]): Promise<[A, B]>;
+  all<A, B, C>(of: readonly [Promise<A>, Promise<B>, Promise<C>]): Promise<[A, B, C]>;
+  all<T>(of: Iterable<Promise<T>>): Promise<T[]>;
+  race<T>(of: Iterable<Promise<T>>): Promise<T>;
+  reject(why: unknown): Promise<never>;
+  resolve(): Promise<void>;
+  resolve<T>(value: T): Promise<T>;
+}
+declare const Promise: PromiseConstructor;
+declare function setTimeout(use: () => void, wait?: number): unknown;
+declare function clearTimeout(timer: unknown): void;
 
 interface ReadonlyArray<out T> extends Iterable<T> {
   toString(): string;

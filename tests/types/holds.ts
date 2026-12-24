@@ -89,4 +89,29 @@ let pairs = 0;
 outer: for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { if (j === 1) continue outer; pairs++; }
 sure(told({ k: "go", by: 2 }) + told({ k: "say", text: "x" }) + told({ k: "stop" }) === "2xstop", "switch by a field");
 sure(sort("s") + sort(1) + sort(true) === "s1true" && rank("b") === 2 && pairs === 3, "switch and labels");
-console.log("holds");
+const wait = (ms: number): Promise<void> => new Promise<void>((done) => { setTimeout(() => done(), ms); });
+async function one(n: number): Promise<number> { await wait(1); return n; }
+async function two(n: number): Promise<number> { return one(n + 1); }
+async function pick<T>(xs: readonly T[], at: number): Promise<T | undefined> { await null; return xs[at]; }
+const nested: Promise<number> = one(1).then((v) => one(v + 1));
+function* count(to: number): Generator<number> { for (let i = 0; i < to; i++) yield i; yield* [7, 8]; }
+let low = 1; let high = 2; let word = "";
+[low, high] = [high, low];
+const whole = { x: 1, y: "s", z: true };
+({ y: word } = whole);
+const { x: only1, ...more } = whole;
+let unset: number | undefined;
+const filled: number = (unset ??= 7);
+function side(q: { p: number } | { r: string }): string { if (!("p" in q)) return q.r; return "p"; }
+sure(low === 2 && high === 1 && word === "s" && only1 === 1 && more.y === "s" && filled === 7 && side({ r: "r" }) === "r", "patterns that assign");
+sure([...count(2)].join() === "0,1,7,8", "generators");
+async function later(): Promise<void> {
+  const [i, s] = await Promise.all([one(1), pick(["u"], 0)]);
+  const all: number[] = await Promise.all([1, 2].map((k) => two(k)));
+  let sum = 0;
+  for await (const v of [one(5)]) sum += v;
+  let caught = "";
+  try { await Promise.reject("no"); } catch (e) { caught = typeof e; }
+  sure(i === 1 && s === "u" && all.join() === "2,3" && await nested === 2 && sum === 5 && caught === "string", "promises");
+}
+later().then(() => { console.log("holds"); });
