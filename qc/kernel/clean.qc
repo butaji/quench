@@ -161,7 +161,7 @@
 (define (sent-as st ps as) (if (if (%null? ps) 1 (%null? as)) as (%cons (leaf st (%car as) (hm-or (%load st R-SHAPES) (%car ps) (quote none))) (sent-as st (%cdr ps) (%cdr as)))))
 (define (shape-put! st f x s) (if (equal? (hm-or (shapes-at st f) x (quote none)) s) 0 (ask! st (list (quote shape) f x s))))
 (define (escapes st t)
-  (cond ((sym? t) (let ((d (def-of st t))) (if (pair? d) (begin (shape-put! st R-RESULTS t (quote none)) (each (fn (p) (shape-put! st R-SHAPES p (quote none))) (cadr d))) 0)))
+  (cond ((sym? t) (let ((d (hm-get (%load st R-UNITS) t))) (if (pair? d) (begin (shape-put! st R-RESULTS t (quote none)) (each (fn (p) (shape-put! st R-SHAPES p (quote none))) (cadr d))) 0)))
         ((not (pair? t)) 0) ((%eq? (%car t) (quote quote)) 0)
         ((%eq? (%car t) (quote let)) (begin (each (fn (b) (escapes st (cadr b))) (cadr t)) (escapes st (caddr t))))
         ((%eq? (%car t) (quote fn)) (escapes st (caddr t))) ((%eq? (%car t) (quote shift)) (escapes st (caddr t)))

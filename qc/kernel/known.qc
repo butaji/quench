@@ -32,7 +32,7 @@
   (cond ((not (pair? t)) t)
         ((%eq? (%car t) (quote quote)) t)
         ((%eq? (%car t) (quote fn)) (let ((f (lam-name names (cadr t)))) (if (sym? f) f (known-body st names t))))
-        ((asks-name? (%car t)) (let* ((p (sole-lam st (%car t))) (f (if (sym? p) (names-or names p 0) 0)) (as (map (fn (x) (known-put st names x)) (%cdr t)))) (call-of (if (sym? f) f (%car t)) as)))
+        ((asks-name? (%car t)) (let* ((p (sole-lam st (%car t))) (f (if (sym? p) (names-get names p) 0)) (as (map (fn (x) (known-put st names x)) (%cdr t)))) (call-of (if (pair? f) (%cdr f) (%car t)) as)))
         (else (map-term (fn (x) x) (fn (x) (known-put st names x)) t))))
 (define (known-body st names l) (list (quote fn) (cadr l) (known-put st names (caddr l))))
 (define (lam-name names ps) (if (pair? ps) (names-or names (%car ps) 0) 0))
