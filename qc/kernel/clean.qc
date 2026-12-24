@@ -10,7 +10,7 @@
            (b (idle-gone st (sunk-conses (at-once st (watched st t (trim-units (direct-units t)))))))
            (h (ha-ended st (clean st (watched st b (loop-slots st (loops-seen b) b 1)) 8) 8))
            (m (writes-noted st (watched st h (once-named st (ends-met st h))))) (known (known-by st))
-           (g (given st m 2)) (e (read-once st known g 3)))
+           (z (watched st m (lasting-read (loops-seen m) st m))) (g (given st z 2)) (e (read-once st known g 3)))
       (short-names (with-consts st (defined st free (living (idle-gone st e))))))))
 (define (read-once st known t n)
   (let* ((l (watched st t (once-called (quote ()) (loads-named st t 5)))) (p (watched st l (once-named st (ap-term st l)))) (e (told-round st known p)) (same (same-code? st p e))
