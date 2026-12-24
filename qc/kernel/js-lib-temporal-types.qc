@@ -52,3 +52,5 @@
 (class temporal-plain-datetime PlainDateTime)
 (class temporal-zoned-date-time ZonedDateTime)
 (class temporal-instant Instant)
+(define (tmp-js v) (-> ((or int float nil)) JSValue) (if (int? v) (whole-num v) v))
+(define (num-jsv n) (-> (Num) JSValue) (match n ((IntNum v) (whole-num v)) ((FloNum f) f)))

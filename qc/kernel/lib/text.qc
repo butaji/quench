@@ -1,4 +1,4 @@
-(define (tcode s i) (%symbyte s i))
+(define (tcode s i) (-> (sym int) (span -1 256)) (%symbyte s i))
 (define (tfrom codes) (%symbytes codes))
 (define (tcat a b) (%symcat a b))
 (define (tlen s) (%byte-len s))

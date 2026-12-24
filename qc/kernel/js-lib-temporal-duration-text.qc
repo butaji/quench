@@ -91,6 +91,7 @@
   (cond ((or (= c 72) (= c 104)) U-HOUR) ((or (= c 77) (= c 109)) U-MINUTE)
         ((or (= c 83) (= c 115)) U-SECOND) (else -1)))
 (define (dtx-slot c date) (if date (dtx-date-slot c) (dtx-time-slot c)))
+(sig dtx-digits (-> (sym int JSNumber) DtxPart))
 (define (dtx-digits s i acc)
   (let ((c (tcode s i)))
     (if (digit-code? c) (dtx-digits s (+ i 1) (js-add-num (js-mul-num acc 10) (- c 48))) (DtxPart acc i))))
