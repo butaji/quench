@@ -171,7 +171,7 @@
 (define (stored-too now at v) (if (%lt at 0) now (%cons (map-put (%car now) at v) (%cons at (%cdr now)))))
 (define (clean st t n)
   (if (%eq n 0) t
-      (let ((t2 (cleaned-once st t))) (if (same-code? st t2 t) t (clean st t2 (%sub n 1))))))
+      (let ((t2 (cleaned-once st t))) (if (same-in st (hm-new (%len (%load st R-CENSUS))) t2 t) t (clean st t2 (%sub n 1))))))
 (define (cleaned-once st t) (let ((f (watched st t (frames st t)))) (watched st f (simp-pass st f))))
 (define (same-code? st a b) (if (%eq? a b) #t (same-in st (hm-new (table-room a)) a b)))
 (define (same-in st m a b) (fills m)

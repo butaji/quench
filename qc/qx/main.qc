@@ -404,7 +404,7 @@
 (define (unnil t) (if (pair? t) (%cons (unnil (%car t)) (unnil (%cdr t))) (if (%eq? t "nil") (quote ()) t)))
 (define (lowerer-program lower)
   (let ((arg image-arg))
-    (list (quote let) (list (list (quote lower) lower) (list (quote room) (list (quote heap-budget!) (HEAP-ROOM))))
+    (list (quote let) (list (list (quote lower) lower) (ROOMY))
           (list (quote %sys-write) (arg 3)
                 (list (quote %sys-show) (list (quote %cons) (quote (quote quote))
                                               (list (quote %cons) (list (quote lower) (list (quote %car) (list (quote %sys-parse) (list (quote %sys-read) (arg 0)))) (list (quote %car) (list (quote %sys-parse) (arg 1))) (list (quote %car) (list (quote %sys-parse) (arg 2))) (quote (%car (%sys-args))))
@@ -479,7 +479,7 @@
 (define (show-step step pre file args)
   (cond ((%eq? step "alone") (out (typed-list file))) ((if (%eq? step "native") (program-of file) #f) (say (list (tool-image file)))) (else (show-file step pre file args))))
 (define (tool-image name)
-  (cached-image name (list (quote let) (list (list (quote f) (program-of name)) (quote (a (%sys-args)))) (list (quote begin) (list (quote %sys-out) 1 (list (quote %sys-show) (list (quote reset) (list (quote f) (READ-IN))))) (quote (%exit 0))))))
+  (cached-image name (list (quote let) (list (list (quote f) (program-of name)) (quote (a (%sys-args))) (ROOMY)) (list (quote begin) (list (quote %sys-out) 1 (list (quote %sys-show) (list (quote reset) (list (quote f) (READ-IN))))) (quote (%exit 0))))))
 (define (show-file step pre file args)
   (let ((lang (lang-of file)))
     (case step

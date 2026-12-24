@@ -158,7 +158,7 @@
 (define (say-law l)
   (match l ((Law name v) (say (%cons "law " (%cons name (if (%eq? v #t) (list " ok") (list " FAIL " (%sys-text v)))))))))
 (define (report-laws ls) (begin (each say-law ls) (len (keep (fn (l) (not (law-ok? l))) ls))))
-(define (check-laws ls) (-> ((seq Law)) int) (if (= (report-laws ls) 0) 0 1))
+(define (check-laws ls) (-> ((seq Law)) int) (if (%null? ls) (begin (say (list "    no rows: are the submodules checked out?")) 1) (if (= (report-laws ls) 0) 0 1)))
 (define (mix-of r) (-> (Ran) (seq Law))
   (let ((laws (map law-of (keep (fn (bs) (prefix? (bytes (quote "law ")) bs)) (split-lines (bytes (out-of r)))))))
     (cond ((%null? laws) (list (Law (quote mix-job) (outcome r))))

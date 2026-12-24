@@ -21,6 +21,7 @@
   (let ((own (keep (fn (r) (%eq? (kid r 0) g)) rows)))
     (if (%null? own) (die (cat (list "no file group " g)))
         (concat-map (fn (x) (let ((f (text-or-empty x))) (if (ends? ".qc" f) (list f) (group-files rows f)))) (kids-from (%car own) 1)))))
-(define (HEAP-ROOM) 268435456)
+(define (HEAP-ROOM) 805306368)
+(define (ROOMY) (list (quote room) (list (quote heap-budget!) (HEAP-ROOM))))
 (define (text-in d i) (%sys-text (kid d i)))
 (define (leaves t) (-> (data) int) (if (%eq? (%kind t) (quote list)) (+ (leaves (%car t)) (leaves (%cdr t))) 1))
