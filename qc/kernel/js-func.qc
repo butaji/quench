@@ -49,6 +49,8 @@
 (define (no-code this n a b c more nt) (throw-type (quote not-callable)))
 (define (call-other f this n a b c more) (-> (JSObject JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue)
   (begin (quote apart) (if (px-fn? f) (px-apply (%load f 3) this (args-list n a b c more)) (throw-type (quote not-callable)))))
+(define (method-code run) (-> (JSFn) (class function)) (let ((f (mkobj NULL (quote function) run))) (if (js-fn? f) f (method-code run))))
+(define (method-over f) (-> (JSObject) (class function)) (method-code (fn (this n a b c more nt) (call-other f this n a b c more))))
 (define (js-construct f args nt) (-> (JSValue (seq JSValue) JSValue) JSValue)
   (if (cls? f (quote proxy)) (if (constructor? f) (px-construct (%load f 3) args nt) (throw-type (quote not-constructor))) (js-construct-fn f args (obj-or-none nt))))
 (define (js-construct-fn f args nt)
