@@ -95,7 +95,7 @@
     ((Lit v) (emit! cx (list (quote jump) (list (if (false-lit? v) el th)))))
     ((Name _) (branch! cx (arg-val cx e) th el))
     ((Op o es) (case o ((%kindeq) (kind-leaf! cx (nth-expr es 0) (nth-expr es 1) th el))
-                 ((%eq?) (begin (at! cx o) (same! cx (bx cx (arg-val cx (nth-expr es 0))) (bx cx (arg-val cx (nth-expr es 1))) th el)))
+                 ((%eq?) (begin (at! cx o) (same-args! cx (arg-val cx (nth-expr es 0)) (arg-val cx (nth-expr es 1)) th el)))
                  (else (branch! cx (value cx e) th el))))
     (else (branch! cx (value cx e) th el))))
 (define (kind-leaf! cx a b th el) (-> (PCx Expr Expr sym sym) int)

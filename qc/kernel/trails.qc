@@ -44,7 +44,7 @@
   (let* ((in (%cons r bound)) (used (tr-used body (quote ()))) (c (tr-cut r (keep (fn (x) (pair? (names-get used x))) in) body)) (ends (%car (tr-ends st m e))) (known (%and ends 7)))
     (if (%lt 15 ends)
         (let* ((j (%symcat r "%f")) (b (tr-hot st (names-put m r known) in body (%cons c cuts))))
-          (%cons (bound-in j (list (quote fn) (list r) (%car b)) (%car (tr-push st m r e c (fn (m2 x) (%cons (applied j (list x)) (quote ())))))) (%cdr b)))
+          (%cons (bound-in j (list (quote fn) (list r) (%car b)) (%car (tr-push st m r e c (fn (m2 x) (%cons (head-call j (list x)) (quote ())))))) (%cdr b)))
         (tr-push st m r e c (fn (m2 x) (let ((b (tr-hot st (names-put m2 r known) in body (%cons c cuts)))) (%cons (bound-in r x (%car b)) (%cdr b))))))))
 (define (tr-cut r ps body) (list r (%symcat r "%g") ps body))
 (define (tr-used t got) (cond ((sym? t) (names-put got t 1)) ((not (pair? t)) got) ((%eq? (%car t) (quote quote)) got) (else (fold-term tr-used got t))))

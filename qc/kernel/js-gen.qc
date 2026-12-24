@@ -161,4 +161,4 @@
 (define (rethrow v) (-> ((or JSValue (pair Mark JSValue))) never) (raise v))
 (define (unmarked v) (-> ((or JSValue (pair Mark JSValue))) JSValue) (if (pair? v) (if (pair? (%car v)) (%cdr v) v) v))
 (define (why-of r) (-> (RawStep) JSValue) (match r ((RawFailed e) (unmarked e)) ((RawAsked _ _) (throw-type (quote cannot-block))) ((RawEnded v) v)))
-(define (cx-await e sc) (let ((v (cx (kid e 1) sc))) (fn (env) (await-value (v env)))))
+(define (cx-await e sc) (-> (Tree Scope) (-> (Env) JSValue)) (let ((v (cx (kid e 1) sc))) (fn (env) (await-value (v env)))))
