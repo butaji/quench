@@ -114,7 +114,7 @@
 (define (rollback cx m) (-> (PCx (seq (pair int (or int sym)))) int)
   (let ((u (%load cx UNDO)))
     (if (%eq? u m) 0
-        (if (pair? u) (begin (let* ((r (%car u)) (i (%car r))) (if (%lt i 0) (obj-gone! cx (%cdr r)) (word-gone! cx i (%cdr r)))) (undo! cx (%cdr u)) (rollback cx m)) 0))))
+        (if (pair? u) (begin (let* ((r (%car u)) (i (%car r))) (cond ((%eq i WORD-HAD) (count! cx WORD-FACTS (%cdr r) NOT-INT)) ((%lt i 0) (obj-gone! cx (%cdr r))) (else (word-gone! cx i (%cdr r))))) (undo! cx (%cdr u)) (rollback cx m)) 0))))
 (define (fact! cx i x v) (begin (word! cx i x v) (undo! cx (%cons (%cons i x) (%load cx UNDO)))))
 (define (obj-fact! cx x v) (begin (obj! cx OBJS x v) (undo! cx (%cons (%cons -1 x) (%load cx UNDO)))))
 ;; A block made since the last call is young: writes to it need no barrier.
@@ -169,7 +169,10 @@
 (define (int-word cx i) (-> (PCx (or sym int)) (or sym int))
   (if (%eq (word-fact cx i) SMALL-INT) (let ((w (box cx (TAG-INT) i))) (begin (word! cx INTS w i) w)) (int-word-tested cx i (fn (n) (shared-call cx (quote kq.box) (list n))))))
 (define (word-fact cx w) (let ((e (tab-get (counts-in cx WORD-FACTS) w))) (if e (%cdr e) NOT-INT)))
-(define (word-has! cx w f) (if (sym? w) (if (%eq f NOT-INT) 0 (count! cx WORD-FACTS w f)) 0))
+; What a word is known to be holds as long as the name that says it: a name bound in one branch says nothing in the other.
+(define WORD-HAD -2)
+(define (word-has! cx w f)
+  (if (sym? w) (if (%eq f NOT-INT) 0 (if (%eq f (word-fact cx w)) 0 (begin (count! cx WORD-FACTS w f) (undo! cx (%cons (%cons WORD-HAD w) (%load cx UNDO)))))) 0))
 (define (int-word-tested cx i by)
   (let ((fast (label! cx (quote fits))) (slow (label! cx (quote wide))) (join (label! cx (quote iword))) (r (fresh cx (quote w))))
     (begin (emit! cx (list (quote brif) (ieq cx (payload cx i) i) (list fast) (list slow)))
