@@ -55,10 +55,13 @@
         (if (if (%eq? a x) (%eq? b y) #f) d (%cons a b)))))
 (define (learned r q a) (-> (OnPath data sym) OnPath)
   (match r ((Here fs live)
-    (if (not live) r (on-path (with-fact (Fact (text-key q) q (if (reads? q) #t #f) a (quote "")) fs))))))
-(define (reads? d) (-> (data) truth)
-  (cond ((shut-data? d) #f) ((reading? (kid d 0)) #t) (else (any? (fn (x) (reads? x)) (all-kids d)))))
-(define (reading? h) (-> (data) truth) (case h ((%load %slot %car %cdr %peek %word %get32 %get64 %state) #t) (else #f)))
+    (if (not live) r (on-path (with-fact (Fact (text-key q) q (if (depends-on-memory? q) #t #f) a (quote "")) fs))))))
+(define (depends-on-memory? d) (-> (data) truth)
+  (cond ((shut-data? d) #f) ((mutable-reading? (kid d 0)) #t) (else (any? (fn (x) (depends-on-memory? x)) (all-kids d)))))
+(define (mutable-reading? h) (-> (data) truth)
+  (case h ((%peek %peek8 %word %get32 %get64 %state) #t) (else (reads-slot? h))))
+;; A pair is immutable. Its source may still depend on a mutable slot.
+(define (reading? h) (-> (data) truth) (case h ((%car %cdr) #t) (else (mutable-reading? h))))
 (define (silent? h) (-> (data) truth) (case h ((%addr %ptr? %kindeq %fbits %bitsf %f32 %clock %symbyte %pause %find %f2sym %sym2f) #t) (else #f)))
 ;; A write ends the answers read from the slot it writes; whatever may write anywhere ends all that were read.
 (define (ended r by hit) (-> (OnPath sym (-> (data) truth)) OnPath)
