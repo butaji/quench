@@ -1,10 +1,9 @@
 (define (given st t n)
   (let* ((s (loops-seen t)) (all (fold (fn (f got) (gv-offered st s f got)) (quote ()) (loops-in t))) (rows (gv-chosen st t all)))
-    (if (%null? rows) t (let ((u (gv-put st (gv-table rows) t))) (if (%eq n 0) u (given st u (%sub n 1)))))))
-(define (gv-table rows) (fold (fn (e m) (names-put m (%car e) (%cdr e))) (quote ()) rows))
+    (if (%null? rows) t (let ((u (watched st t (gv-put st (gv-named rows) t)))) (if (%eq n 0) u (given st u (%sub n 1)))))))
 (define (gv-offered st s f got)
   (if (hm-get (%load s SN-ESC) (%car f)) got
-      (let* ((own (cadr (cadr f))) (ps (names-set own)) (b (caddr (cadr f))) (front (%car (gv-front st ps b (quote ())))) (rs (gv-reads st ps b front)))
+      (let* ((own (cadr (cadr f))) (ps (names-set own)) (b (caddr (cadr f))) (front (%car (gv-front st ps b (quote ())))) (rs (gv-reads st ps b (if (%eq (occ (%car f) b) 0) front (keep (fn (r) (%le KL-CAR (kl-read st (cadr r)))) front)))))
         (if (%null? rs) got (%cons (%cons (%car f) (%cons own (map (fn (r) (list (fresh-like st (quote w) (gv-base (cadr r))) (%car r) (cadr r))) rs))) got)))))
 (define (gv-more r rs) (if (any? (fn (q) (equal? (cadr r) (cadr q))) rs) rs (%cons r rs)))
 (define (gv-front st ps t got)
@@ -23,7 +22,8 @@
           (if (if (%le KL-CAR (kl-read st t)) (pair? (names-get ps (kl-base t))) #f) (gv-more (list 0 t) more) more)))))
 (define (gv-chosen st t rows)
   (if (%null? rows) rows
-      (let* ((m (hm-new (%add 1 (gv-size rows)))) (_ (gv-in st (gv-table rows) m (quote ()) t))) (gv-settled m rows))))
+      (let* ((tab (gv-named rows)) (m (hm-new (%add 1 (gv-size rows)))) (_ (gv-in st tab m (quote ()) t))) (gv-settled m rows))))
+(define (gv-named rows) (if (pair? rows) (let ((e (%car rows))) (names-put (gv-named (%cdr rows)) (%car e) (%cdr e))) (quote ())))
 (define (gv-settled m rows)
   (let* ((in (fold (fn (e got) (fold (fn (r g) (names-put g (%car r) 1)) got (%cdr (%cdr e)))) (quote ()) rows)) (rows2 (concat-map (fn (e) (gv-kept m in e)) rows)))
     (if (%eq (gv-size rows2) (gv-size rows)) rows2 (gv-settled m rows2))))

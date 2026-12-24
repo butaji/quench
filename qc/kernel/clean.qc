@@ -6,7 +6,7 @@
          (d (cleaned st (fn (d) (results st (%car d) (%cdr d))) h)))
     (let* ((t (in-groups st (once-named st (once-words (quote ()) (clean st (whole-term d) 8))) 32))
            (b (idle-gone st (sunk-conses (at-once st (watched st t (trim-units (direct-units t)))))))
-           (h (ha-ended st (watched st b (loop-slots st (loops-seen b) b 1)) 8)) (m (watched st h (once-named st (ends-met st h)))) (known (known-by st)) (g (watched st m (given st m 2))) (l (watched st g (loads-named st g 5))) (e (watched st l (arms-told (quote ()) (told-once known (spans known l) l)))))
+           (h (ha-ended st (watched st b (loop-slots st (loops-seen b) b 1)) 8)) (m (watched st h (once-named st (ends-met st h)))) (known (known-by st)) (g (given st m 2)) (l (watched st g (loads-named st g 5))) (e (watched st l (arms-told (quote ()) (told-once known (spans known l) l)))))
       (short-names (with-consts st e)))))
 (define (idle-gone st t) (watched st t (unread st (loops-seen t) t)))
 (define (at-once st t) (watched st t (applied-at-once t)))
