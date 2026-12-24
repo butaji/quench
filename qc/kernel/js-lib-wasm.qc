@@ -181,7 +181,7 @@
 (define (memory-buffer m) (-> (MemSeat) JSValue) (changes m)
   (let ((e (wasm-engine)) (x (%load m 0)) (b (%load m 1)))
     (if (%null? b)
-        (let ((n (mkobj (ty-abp (cur-realm)) (quote arraybuffer) (ABuf ((%load e E-BYTES) x) ((%load e E-SIZE) x) -1 #f #f)))) (begin (%store m 1 n) (JSRef n)))
+        (let ((n (mkobj (ty-abp (cur-realm)) (quote arraybuffer) (ABuf ((%load e E-BYTES) x) ((%load e E-SIZE) x) -1 0)))) (begin (%store m 1 n) (JSRef n)))
         (JSRef b))))
 (define (memory-left m) (-> (MemSeat) int) (changes m)
   (let ((b (%load m 1))) (begin (if (cls? b (quote arraybuffer)) (begin (ty-detach-buf b) 0) 0) (%store m 1 (quote ())) 0)))
