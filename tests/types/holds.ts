@@ -453,3 +453,12 @@ type Rg_On = (...a: ["open", number] | ["close"]) => string; const Rg_on: Rg_On 
 function Rg_ev(...a: [kind: "n", v: number] | [kind: "s", v: string]): number { return a[0] === "n" ? a[1] + 1 : a[1].length; } 
 class Rg_Em { emit(...a: ["x", number] | ["y"]): number { return a.length; } } 
 sure([typeof Rg_ac, typeof Rg_ad, Rg_inst.id(), Rg_reg.map((C) => new C("r").id()).join(), Rg_args("a"), Rg_args(1, "b"), Rg_on("open", 1), Rg_on("close"), Rg_ev("n", 1), Rg_ev("s", "abc"), new Rg_Em().emit("x", 1), new Rg_Em().emit("y")].join(" ") === "function function imx imr a b1 open close 2 3 2 1", "abstract constructor types, a choice of argument lists, rest parameters of methods");
+type Rh_R<T> = { ok: true; value: T } | { ok: false; errors: string[] }; interface Rh_T<T> { parse(v: unknown): Rh_R<T> }
+const Rh_s = (test: (s: string) => string | null): Rh_T<string> => ({ parse: (v) => { if (typeof v !== "string") return { ok: false, errors: ["type"] }; const e = test(v); return e ? { ok: false, errors: [e] } : { ok: true, value: v }; } });
+class Rh_Q { parts: string[] = []; id(s: string): string { return s; } go(q: { where?: string }): string { if (q.where) this.parts.push(`where ${this.id(q.where)}`); return this.parts.join(); } }
+const Rh_l = [{ body: "x" }].at(-1), Rh_b = "x" as string; const Rh_e = [1, 2]; Rh_e.length = 0;
+const Rh_u = new Uint8Array(4); Rh_u[0] = 300; const Rh_w = new Uint32Array([1, 2, 3]).map((x) => x * 2);
+const Rh_m = (s: string): string[] => { const out: string[] = s.match(/[a-z]+/g) ?? []; let m: RegExpExecArray | null; const re = /(\d)/g; while ((m = re.exec(s))) out.push(m[0]); return out; };
+const Rh_c = (n: number): number => { const even = (k: number): boolean => k === 0 || odd(k - 1); const odd = (k: number): boolean => k !== 0 && even(k - 1); return even(n) ? 1 : 0; };
+const Rh_p: { a?: Record<string, number> } = { a: { k: 1 } }; const Rh_k = Object.entries(Rh_p.a ?? {}).map(([k, v]) => `${k}${[v, 1].reduce((a, b) => a + b, 0)}`);
+sure([Rh_s(() => null).parse("a").ok, new Rh_Q().go({ where: "a" }), Rh_l?.body === Rh_b ? Rh_l.body : "", Rh_e.length, Rh_u[0], Rh_w.join("-"), Rh_m("ab 1").join("-"), Rh_c(4), Rh_k.join()].join(" ") === "true where a x 0 44 2-4-6 ab-1 1 k2", "callbacks with a body, typed arrays, matches, arrows that call later ones");

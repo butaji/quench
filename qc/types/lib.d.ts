@@ -257,14 +257,104 @@ interface WeakRefConstructor {
 declare const WeakRef: WeakRefConstructor;
 
 interface RegExpMatch extends ReadonlyArray<string | undefined> {
+  readonly 0: string;
   readonly groups: Readonly<Record<string, string | undefined>> | undefined;
   readonly index: number;
   readonly input: string;
 }
-interface Uint8Array extends Iterable<number> {
+type RegExpMatchArray = RegExpMatch;
+type RegExpExecArray = RegExpMatch;
+interface ArrayBuffer {
   readonly byteLength: number;
-  readonly length: number;
+  slice(from?: number, to?: number): ArrayBuffer;
 }
+declare const ArrayBuffer: { new (length: number): ArrayBuffer };
+// Writing past the end does nothing, so an item can be written at any index.
+interface TypedArray<T extends number | bigint, A> extends Iterable<T> {
+  readonly buffer: ArrayBuffer;
+  readonly byteLength: number;
+  readonly byteOffset: number;
+  readonly length: number;
+  at(index: number): T | undefined;
+  entries(): IterableIterator<[number, T]>;
+  every(test: (item: T, index: number) => boolean): boolean;
+  fill(value: T, from?: number, to?: number): A;
+  filter(test: (item: T, index: number) => boolean): A;
+  find(test: (item: T, index: number) => boolean): T | undefined;
+  findIndex(test: (item: T, index: number) => boolean): number;
+  forEach(use: (item: T, index: number) => void): void;
+  includes(item: T, from?: number): boolean;
+  indexOf(item: T, from?: number): number;
+  join(between?: string): string;
+  keys(): IterableIterator<number>;
+  lastIndexOf(item: T): number;
+  map(make: (item: T, index: number) => T): A;
+  reduce(step: (sum: T, item: T, index: number) => T): T;
+  reduce<U>(step: (sum: U, item: T, index: number) => U, from: U): U;
+  reverse(): A;
+  set(items: readonly T[] | TypedArray<T, A>, at?: number): void;
+  slice(from?: number, to?: number): A;
+  some(test: (item: T, index: number) => boolean): boolean;
+  sort(order?: (a: T, b: T) => number): A;
+  subarray(from?: number, to?: number): A;
+  values(): IterableIterator<T>;
+}
+interface TypedArrayConstructor<T extends number | bigint, A> {
+  new (length?: number): A;
+  new (items: Iterable<T>): A;
+  new (buffer: ArrayBuffer, at?: number, length?: number): A;
+  readonly BYTES_PER_ELEMENT: number;
+  from(items: Iterable<T>): A;
+  of(...items: T[]): A;
+}
+interface Int8Array extends TypedArray<number, Int8Array> {}
+declare const Int8Array: TypedArrayConstructor<number, Int8Array>;
+interface Uint8Array extends TypedArray<number, Uint8Array> {}
+declare const Uint8Array: TypedArrayConstructor<number, Uint8Array>;
+interface Uint8ClampedArray extends TypedArray<number, Uint8ClampedArray> {}
+declare const Uint8ClampedArray: TypedArrayConstructor<number, Uint8ClampedArray>;
+interface Int16Array extends TypedArray<number, Int16Array> {}
+declare const Int16Array: TypedArrayConstructor<number, Int16Array>;
+interface Uint16Array extends TypedArray<number, Uint16Array> {}
+declare const Uint16Array: TypedArrayConstructor<number, Uint16Array>;
+interface Int32Array extends TypedArray<number, Int32Array> {}
+declare const Int32Array: TypedArrayConstructor<number, Int32Array>;
+interface Uint32Array extends TypedArray<number, Uint32Array> {}
+declare const Uint32Array: TypedArrayConstructor<number, Uint32Array>;
+interface Float32Array extends TypedArray<number, Float32Array> {}
+declare const Float32Array: TypedArrayConstructor<number, Float32Array>;
+interface Float64Array extends TypedArray<number, Float64Array> {}
+declare const Float64Array: TypedArrayConstructor<number, Float64Array>;
+interface BigInt64Array extends TypedArray<bigint, BigInt64Array> {}
+declare const BigInt64Array: TypedArrayConstructor<bigint, BigInt64Array>;
+interface BigUint64Array extends TypedArray<bigint, BigUint64Array> {}
+declare const BigUint64Array: TypedArrayConstructor<bigint, BigUint64Array>;
+interface DataView {
+  readonly buffer: ArrayBuffer;
+  readonly byteLength: number;
+  readonly byteOffset: number;
+  getBigInt64(at: number, little?: boolean): bigint;
+  setBigInt64(at: number, value: bigint, little?: boolean): void;
+  getBigUint64(at: number, little?: boolean): bigint;
+  setBigUint64(at: number, value: bigint, little?: boolean): void;
+  getFloat32(at: number, little?: boolean): number;
+  setFloat32(at: number, value: number, little?: boolean): void;
+  getFloat64(at: number, little?: boolean): number;
+  setFloat64(at: number, value: number, little?: boolean): void;
+  getInt16(at: number, little?: boolean): number;
+  setInt16(at: number, value: number, little?: boolean): void;
+  getInt32(at: number, little?: boolean): number;
+  setInt32(at: number, value: number, little?: boolean): void;
+  getInt8(at: number): number;
+  setInt8(at: number, value: number): void;
+  getUint16(at: number, little?: boolean): number;
+  setUint16(at: number, value: number, little?: boolean): void;
+  getUint32(at: number, little?: boolean): number;
+  setUint32(at: number, value: number, little?: boolean): void;
+  getUint8(at: number): number;
+  setUint8(at: number, value: number): void;
+}
+declare const DataView: { new (buffer: ArrayBuffer, at?: number, length?: number): DataView };
 
 interface RegExp {
   readonly flags: string;
@@ -331,7 +421,7 @@ interface Number {
   toString(radix?: number): string;
 }
 interface NumberConstructor {
-  (value?: string | number | bigint | boolean | null | undefined): number;
+  (value?: unknown): number;
   readonly EPSILON: number;
   readonly MAX_SAFE_INTEGER: number;
   readonly MAX_VALUE: number;
@@ -522,6 +612,12 @@ interface Console {
   warn(...values: unknown[]): void;
 }
 declare const console: Console;
+interface Process {
+  readonly argv: readonly string[];
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly stdout: { write(text: string): boolean };
+}
+declare const process: Process;
 interface Performance {
   now(): number;
 }

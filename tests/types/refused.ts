@@ -682,3 +682,13 @@ export const Rg_a6: (...a: [string] | [number, string]) => string = (a: string):
 export function Rg_ev(...a: [kind: "n", v: number] | [kind: "s", v: string]): string { return a[0] === "n" ? a[1] : a[1]; } // refused
 type Rg_On = (...a: ["open", number] | ["close"]) => string; export const Rg_on: Rg_On = (...a) => a[1]; // refused
 export class Rg_E { emit(...a: string[]): number[] { return a; } } new Rg_E().emit("a", 1); // refused
+const Rh_e = [1, 2]; Rh_e.length = 3; // refused
+export const Rh_u: number = new Uint8Array(4)[0]; // refused
+new Uint8Array(4)[0] = "a"; // refused
+new Uint8Array(4)[0] = 1n; // refused
+export const Rh_m: string[] = "a".match(/(b)?a/) ?? []; // refused
+export const Rh_n: string | undefined = "a".match(/(b)?a/)?.[0]; export const Rh_o = (m: RegExpExecArray): string => m[1]; // refused
+class Rh_Q { q: { where?: string } = {}; clear(): string { this.q.where = undefined; return ""; } id(a: string, b: string): string { return a + b; } go(): string { if (this.q.where) return this.id(this.clear(), this.q.where); return ""; } } console.log(new Rh_Q().go()); // refused
+const Rh_l: { body: string } | undefined = [{ body: "x" }].at(-1); const Rh_b = undefined as string | undefined; if (Rh_l?.body === Rh_b) console.log(Rh_l.body); // refused
+export const Rh_c = (): number => { const a = (): string => b(); const b = (): number => 1; return a().length; }; // refused
+export const Rh_t: { parse(v: unknown): { ok: true; value: string } } = { parse: (v) => { return { ok: true, value: v }; } }; // refused

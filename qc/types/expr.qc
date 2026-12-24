@@ -1,5 +1,5 @@
 (data (SBind list) ((SBind = bind) (name sym) (type ST) (open int)))
-(data (SGive list) ((NoGive = none)) ((MustGive = must) (type ST)) ((AnyGive = gives)) ((Guards = guards) (name sym) (type ST)) ((Resolves = resolves) (type ST)) ((Makes = makes) (type ST)) ((MakesLater = later) (type ST)) ((Asserts = asserts) (name sym) (type ST)))
+(data (SGive list) ((NoGive = none)) ((MustGive = must) (type ST)) ((AnyGive = gives) (want (or nil ST))) ((Guards = guards) (name sym) (type ST)) ((Resolves = resolves) (type ST)) ((Makes = makes) (type ST)) ((MakesLater = later) (type ST)) ((Asserts = asserts) (name sym) (type ST)))
 (data (BindTree bare) (NoBind (v nil)) (BindAt (v (pair (pair int (pair sym SBind)) (pair BindTree BindTree)))))
 (data (SEnv list) ((SEnv = env) (g Gl) (mod SMod) (pos int) (vars BindTree) (now TypeTree) (tvs TypeTree) (give SGive)))
 (data (SOut list) ((SOut = out) (type ST) (pred (or nil SPred))))
@@ -69,7 +69,7 @@
   (match a ((Str w _) (narrow-at env b (HasField (word-text w)) truth)) (else env)))
 (define (fact-is env a b truth) (-> (SEnv Expr Expr truth) SEnv)
   (let ((u (unit-of env b)))
-    (if (%null? u) (let ((v (unit-of env a))) (if (%null? v) env (fact-one env b v truth))) (fact-one env a u truth))))
+    (if (%null? u) (let ((v (unit-of env a))) (if (%null? v) (if truth (fact-same (fact-same env a b) b a) env) (fact-one env b v truth))) (fact-one env a u truth))))
 (define (fact-one env a unit truth) (-> (SEnv Expr ST truth) SEnv)
   (match a
     ((Ident w _) (let* ((n (word-text w)) (far (alias-of env n)) (in (narrow env n (IsOne unit) truth))) (if (%null? far) in (fact-one in far unit truth))))
@@ -123,10 +123,9 @@
     ((TsAs op x ty) (st-as env op x ty want))
     (else (st-refuse env (cat (list "this expression is not checked yet: " (head-word e)))))))
 (define (st-called env f args opt want) (-> (SEnv Expr (seq Expr) int (or nil ST)) ST)
-  (if (if (assigns? env f args) (pair? args) #f) (st-assigned env (%car args) (%cdr args))
-      (match (st-callee env f) ((SCallee t given) (through env t opt (fn (t) (st-call (among-args env f args) (as-fun (env-g env) t) f args want given)))))))
-(define (number-key? e) (-> (Expr) truth) (match e ((Num _) #t) (else #f)))
-(define (private-name? e) (-> (Expr) truth) (match e ((PrivStr _) #t) (else #f)))
+  (cond ((if (assigns? env f args) (pair? args) #f) (st-assigned env (%car args) (%cdr args)))
+        ((pair? (matches-of env f args)) (uni (%cons ST-NULL (matches-of env f args))))
+        (else (match (st-callee env f) ((SCallee t given) (through env t opt (fn (t) (st-call (among-args env f args) (as-fun (env-g env) t) f args want given))))))))
 (define (head-word e) (let ((s (%sys-show e))) (%slice s 0 (min-int 60 (%byte-len s)))))
 (define (short? env t) (any? (fn (x) (is? x (quote short))) (parts (env-g env) t)))
 (define (through env t opt use) (-> (SEnv ST int (-> (ST) ST)) ST)
@@ -149,8 +148,8 @@
   (let* ((x (st-of env a want)) (g (env-g env)) (beside (if (%null? want) (without g x (quote (undefined null short))) want)))
     (case op
       ((&&) (uni (list (filtered g (IsTrue) #f x) (st-of (facts env a #t) b want))))
-      ((||) (uni (list (filtered g (IsTrue) #t x) (st-of (facts env a #f) b beside))))
-      (else (uni (list (without g x (quote (undefined null))) (st-of (after env a) b beside)))))))
+      ((||) (uni (list (filtered g (IsTrue) #t x) (right-side (facts env a #f) (without g x (quote (undefined null short))) b beside))))
+      (else (uni (list (without g x (quote (undefined null))) (right-side (after env a) (without g x (quote (undefined null))) b beside)))))))
 
 (define (bare-empty? e want) (-> (Expr (or nil ST)) truth) (if (%null? want) (match e ((Array xs _) (%null? xs)) ((Object ps _) (%null? ps)) (else #f)) #f))
 (define (want-beside env e other want) (-> (SEnv Expr Expr (or nil ST)) (or nil ST)) (if (bare-empty? e want) (tried (fn () (st-of env other (quote ())))) want))
@@ -270,8 +269,8 @@
            (match k ((SLit _ n) (let ((i (nth-type items n 0))) (if (%null? i) (st-refuse env (cat (list "the tuple has no item " n))) i))) (else (begin (st-must env k ST-NUM) (uni (list ST-UNDEF (all-items items)))))))
           (else
            (case (kind-of g t)
-             ((array string) (begin (st-must env k ST-NUM) (uni (list ST-UNDEF (st-items env t)))))
-             (else (st-refuse env (cat (list (st-show t) " has no items to index")))))))))))
+             ((array string) (begin (st-must env k ST-NUM) (let ((own (own-item g t k))) (if (%null? own) (uni (list ST-UNDEF (st-items env t))) own))))
+             (else (if (pair? (number-items g t)) (begin (st-must env k ST-NUM) (uni (%cons ST-UNDEF (number-items g t)))) (st-refuse env (cat (list (st-show t) " has no items to index"))))))))))))
 (define (nth-type items n i) (-> ((seq ST) sym int) (or nil ST))
   (if (pair? items) (cond ((more-of? (%car items)) (uni (list (one-item (%car items)) ST-UNDEF))) ((%eq? n (%sys-show i)) (%car items)) (else (nth-type (%cdr items) n (+ i 1)))) (quote ())))
 
@@ -293,11 +292,11 @@
     ((=) (match t
            ((ArrTarget _ _) (let ((x (st-of env v (fill-want env t)))) (begin (st-fill env t x) x)))
            ((ObjTarget _ _) (let ((x (st-of env v (quote ())))) (begin (st-fill env t x) x)))
-           (else (st-check env v (slot-of env t)))))
+           (else (if (empties? env t v) (st-of env v (quote ())) (st-check env v (slot-of env t))))))
     ((&&= ||= ??=) (st-assign-if env op t v))
     (else (st-must env (st-operate env (%slice op 0 (- (%byte-len op) 1)) (list (st-target env t) (st-of env v (quote ())))) (slot-of env t)))))
 (define (index-slot env t k) (-> (SEnv ST ST) ST)
-  (if (symbolic-keys? (env-g env) k) (key-slot env t k) (match k
+  (cond ((symbolic-keys? (env-g env) k) (key-slot env t k)) ((pair? (number-items (env-g env) t)) (begin (st-must env k ST-NUM) (uni (number-items (env-g env) t)))) (else (match k
     ((SLit kk n) (if (%eq? kk (quote string)) (field-slot env t n) (st-refuse env "writing an item could leave holes: use push")))
     (else
      (match (st-open (env-g env) t)
@@ -309,7 +308,7 @@
                       ((not (%null? ms)) (st-refuse env "a computed name could be one of its other fields"))
                       ((all? (fn (p) (primitive? (kind-of (env-g env) p))) (parts (env-g env) x)) x)
                       (else (st-refuse env "the name __proto__ would change what the object inherits: use a Map"))))))))
-       (else (st-refuse env "writing an item could leave holes: use push")))))))
+       (else (st-refuse env "writing an item could leave holes: use push"))))))))
 (define (field-slot env t n) (-> (SEnv ST sym) ST)
   (match (st-open (env-g env) t)
     ((SObj ms index)
@@ -328,7 +327,7 @@
     ((SCallee t given)
      (let ((m (mem-of (env-g env) t "new()")))
        (if (%null? m) (st-refuse env (cat (list (st-show t) " cannot be called with new"))) (st-call env (mem-type m) (Null) args want given))))))
-(define (st-call env f on args0 want given) (-> (SEnv ST Expr (seq Expr) (or nil ST) (seq ST)) ST)
+(define (st-call-as env f on args0 want given) (-> (SEnv ST Expr (seq Expr) (or nil ST) (seq ST)) ST)
   (match f
     ((SFun tps ps ret pred)
      (let* ((args (given-this ps on args0)) (sure (if (%null? tps) (quote ()) (st-solve env tps ps ret args want given))))
@@ -413,7 +412,7 @@
 (define (body-out env body expr rty want ps) (-> (SEnv (seq Stmt) int (or nil Ty) (or nil ST) (seq Target)) SOut)
   (if (%null? rty)
       (SOut (if (%eq expr 1) (let ((t (st-of env (body-expr body) want))) (if (%null? want) (widened t) t))
-                (let* ((end (block-proved (with-give env (AnyGive)) body)) (ts (flow-gives end)) (t (uni (if (%eq (flow-live end) 1) (%cons ST-UNDEF ts) ts))))
+                (let* ((end (block-proved (with-give env (AnyGive want)) body)) (ts (flow-gives end)) (t (uni (if (%eq (flow-live end) 1) (%cons ST-UNDEF ts) ts))))
                   (cond ((if (%null? ts) (%eq (flow-live end) 1) #f) ST-UNDEF) ((%null? want) (widened t)) (else t)))) (quote ()))
       (match rty
         ((TPred n ty as)
@@ -435,7 +434,7 @@
 (define (st-given env e give) (-> (SEnv Expr SGive) ST)
   (match give
     ((MustGive t) (if (is? t (quote void)) (st-of env e (quote ())) (st-check env e t)))
-    ((AnyGive) (st-of env e (quote ())))
+    ((AnyGive want) (st-of env e want))
     ((Resolves t) (if (is? t (quote void)) (st-of env e (quote ())) (st-must env (awaited (env-g env) (st-of env e t)) t)))
     ((Makes _) (st-check env e ST-UNDEF)) ((MakesLater _) (st-check env e ST-UNDEF))
     ((Asserts n to) (begin (proved-so env n to) (st-check env e ST-UNDEF)))
