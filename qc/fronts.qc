@@ -6,7 +6,7 @@
   (unit (es strs names a b c d e f ks fr ws seen t)
     (if (%eq? (%car t) (quote localfunc)) (unit-fn es strs names a b c d e f ks fr ws seen t) (unit-loop es strs names a b c d e f ks fr ws seen t)) ())
   (first lua-args lua-ready (quote (policy 1 0.0))))
- (js (ends js mjs ts mts) (parser js-parser js-parse-whole)
+ (js (ends js mjs ts mts tsx) (parser js-parser js-parse-whole)
   (parts (js-parser-fn js-parse (src name goal)) (js-regex-parse js-regex-parse (pat fl)))
   (given js-tree js-path)
   (run (fn (js-tree js-path) (js-script-by js-start js-parser-fn js-tree js-path (fn () js-tree) (realm-sc (quote primary)))) (js-start js-parser-fn js-regex-parse))

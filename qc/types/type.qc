@@ -220,7 +220,7 @@
 (define (obj-sub? g seen xs xi ms index)
   (if (all? (fn (m) (match m ((SMem n y opt ro) (let ((x (nm-or-nil xs n))) (if (%null? x) #f (mem-sub? g seen x y opt ro)))))) (mems-in ms))
       (if (%null? index) #t
-          (if (%null? xi) #f
+          (if (%null? xi) (match index ((SIdx y ro) (if (%eq ro 1) (sub? g seen ST-ANY y) #f)))
               (match index ((SIdx y ro) (match xi ((SIdx x xro) (if (%null? xs) (mem-sub? g seen (SMem (quote _) x 0 xro) y 0 ro) #f)))))))
       #f))
 (define (mem-sub? g seen m y opt ro)

@@ -183,7 +183,7 @@
     (%cons (%car r) (if (if (nm? u (quote implements)) (ts? u) 0) (%cdr (ts-list cx (nx u) (quote ()))) u))))
 
 (define (ts-arrow-ahead? t)
-  (cond ((tk? t LP) 1) ((tk? t (quote <)) 1)
+  (cond ((tk? t LP) 1) ((tk? t (quote <)) (if (tsx? t) (let ((u (nx (nx t)))) (if (tk? u COMMA) 1 (tk? u (quote extends)))) 1))
         ((nm? t (quote async)) (let ((u (nx t))) (if (nl? u) 0 (if (tk? u LP) 1 (tk? u (quote <))))))
         (else 0)))
 (define (ts-arrow-got cx t) (-> (int Token) TsTried)

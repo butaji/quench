@@ -263,8 +263,8 @@
 (define (flow-in env f) (-> (SEnv Outcome) Outcome) (flow-of env (flow-live f) (list f)))
 
 (define (st-parse path src) (-> (sym sym) (seq Stmt))
-  (match (reset (Script (%car (body-until (goal-cx (Named (quote module)) #t) (tok-first (js-src src 6)) (quote <eof>))) 0 (NoTypes)))
-    ((Script body _ _) body) ((Failed message) (fail (err-text path 0 message)))))
+  (match (reset (Script (%car (body-until (goal-cx (Named (quote module)) #t) (tok-first (js-src src (%or 4 (ts-flag path)))) (quote <eof>))) 0 (NoTypes)))
+    ((Script body _ _) (jsx-needs src body)) ((Failed message) (fail (err-text path 0 message)))))
 (define (types-of ss) (-> ((seq Stmt)) DeclTree)
   (fold (fn (s t) (match (stmt-at s) ((TsDecl kind n tps ty) (case kind ((type interface) (nm-put t n (SDecl (stmt-pos s 0) kind n tps ty))) ((enum) (nm-put t n (SDecl (stmt-pos s 0) kind n tps (enum-union ty)))) (else t))) ((ClassDecl c) (match c ((Class w _ _ _ _ _) (if (%null? w) t (nm-put t (word-text w) (SDecl (stmt-pos s 0) (quote class) (word-text w) (tps-said c) (TLit c))))) (else t))) (else t))) (quote ()) ss))
 (define (vals-of ss) (-> ((seq Stmt)) ValTree)
