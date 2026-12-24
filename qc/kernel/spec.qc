@@ -574,7 +574,7 @@
       (let ((x (%car frees)))
         (%cons (%cons (%car x) (val-cell (if (%eq (caddr x) 1) (input-as st (input-at m (cadr x))) (late (input-name x) (outside (quote input))))))
                (env-of st (%cdr frees) m)))))
-(define (unwatched st before after) (quote ()))
+(define (unwatched st before after how) (quote ()))
 (define (spec ann svals) (spec-with unwatched ann svals))
 (define (spec-with agree ann svals) (%car (spec-named agree ann svals)))
 (define (spec-lined ann svals) (lined (spec-named unwatched ann svals)))

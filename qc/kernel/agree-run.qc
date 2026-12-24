@@ -265,7 +265,7 @@
 (define (ag-other-word? v w) (-> (Val Val) truth)
   (match v
     ((Made _ h as) (match w
-      ((Made _ g bs) (if (if (%eq? h (quote %eq?)) (if (%eq? g (quote %eq?)) (ag-twin? (first-or as v) (first-or bs w)) #f) #f) (ag-words-apart? (last-from v as) (last-from w bs)) #f))
+      ((Made _ g bs) (if (if (%eq? h g) (if (case h ((%eq? %eq) #t) (else #f)) (ag-twin? (first-or as v) (first-or bs w)) #f) #f) (ag-words-apart? (last-from v as) (last-from w bs)) #f))
       (else #f)))
     (else #f)))
 (define (ag-other-kind? v w) (-> (Val Val) truth)
