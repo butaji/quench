@@ -130,7 +130,7 @@ const hidden = (k) => { const s = Symbol(k); Object.defineProperty(Object.protot
 N.privateSymbols = lazySymbols(hidden); N.isolateSymbols = lazySymbols(); N.ex = {};
 const P = N.primordials, std = ['exports', 'require', 'module', 'process', 'internalBinding', 'primordials'];
 const compiled = {}, compile = N.compile = (id) => compiled[id] ??= H.compile('<node>', `function (${(/^internal\/per_context\//.test(id) ? ['exports', 'primordials', 'privateSymbols', 'perIsolateSymbols'] : id === 'internal/bootstrap/realm' ? ['process', 'getLinkedBinding', 'getInternalBinding', 'primordials'] : /^internal\/(main|bootstrap)\//.test(id) ? ['process', 'require', 'internalBinding', 'primordials'] : std)}) {${text[id]}\n}`);
-N.loading = []; const where = N.where = () => N.loading.at(-1) ?? process.argv[1] ?? 'node:internal';
+N.loading = []; const where = N.where = () => N.loading.at(-1) ?? process.mainModule?.filename ?? process.argv[1] ?? 'node:internal';
 class CallSite { // no frames in Quench: every call site is the CommonJS module being loaded, else the main file
   #file = where(); getFileName() { return this.#file; } getScriptNameOrSourceURL() { return this.#file; } toString() { return `<anonymous> (${this.#file}:1:1)`; }
 }

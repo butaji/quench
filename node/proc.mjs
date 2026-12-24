@@ -158,7 +158,7 @@ export default {
         o.stdio.forEach((s, i) => { if (s.handle && io.parent[i] !== undefined) s.handle.open(io.parent[i]); });
         if (r < 0) return r;
         this.pid = r; this.pidfd = sys('pidfd_open', r, 0); // a pidfd is readable when the child has exited
-        N.watch(this.pidfd, 1, () => this.reap(), this);
+        N.watch(this.pidfd, 1, () => N.later(() => this.reap()), this);
         return 0;
       }
       reap() {

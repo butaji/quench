@@ -23,6 +23,7 @@ export default {
   const hooked = () => (e.hooks || R('internal/modules/customization_hooks').loadHooks.length || R('internal/modules/customization_hooks').resolveHooks.length) && R('internal/modules/esm/loader').getOrInitializeCascadedLoader(), said = new Map();
   e.H.host(e.boot = {
    resolve(base, spec) {
+    if (base === 'node' && process.argv[1]) base = e.where(); // a text given to Function stands in the module that runs it
     if (!/^[a-z]+:/i.test(base)) base = R('internal/url').pathToFileURL(R('path').resolve(base)).href; // [eval] and the like stand in the working directory
     const by = hooked(); if (by && spec !== base) { const { url, format } = by.resolveSync(spec, base); said.set(url, format); return url; }
     let dir = dirs.get(base); if (dir === undefined) dirs.set(base, dir = PLAIN.test(base) ? base.slice(0, base.lastIndexOf('/') + 1) : base);

@@ -59,6 +59,7 @@ const build = (N) => {
   // A stream over a non-blocking fd. Writes queue behind POLLOUT and finish with req.oncomplete(status, handle, error).
   class Stream extends StreamBase {
     fd = -1; wq = []; flowing = false; server = false; connecting = null; refed = true;
+    get writeQueueSize() { return this.wq.reduce((n, it) => n + (it.shut ? 0 : it.b.length - it.o), 0); }
     arm() { if (this.fd < 0) return; N.watch(this.fd, (this.flowing || this.server ? C.POLLIN : 0) | (this.wq.length || this.connecting ? C.POLLOUT : 0), (r) => this.event(r), this); }
     event(r) {
       if (this.connecting) return this.connected();
