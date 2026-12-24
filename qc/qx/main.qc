@@ -468,7 +468,7 @@
 (define (show-program ws)
   (let* ((step (text-in ws 0)) (pre (if (%eq? (text-in ws 1) "-e") (text-in ws 2) #f)) (r (drop ws (if pre 3 1))))
     (if (pair? r) (show-step step pre (text-in r 0) (map (fn (a) (one-in a)) (%cdr r)))
-        (fail "usage: qx show zero|alone|tree|qc|free|residual|why|p1|analysis|maker|compiler|applied|p1-image|p1-value|jones|jones-places|jones-checked|only-ways|reasons|origins|units-reasons|typed|forms|value|image|native FILE [ARGS...]"))))
+        (fail "usage: qx show zero|alone|tree|qc|free|residual|why|p1|analysis|maker|compiler|applied|p1-image|p1-value|jones|jones-places|jones-checked|only-ways|reasons|balance|origins|units-reasons|typed|forms|value|image|native FILE [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
     ((qc) (expand-in! (list file) (quote ()) #t 4 (quote (%open))))
@@ -502,7 +502,7 @@
                  (show-data (image-apply "typed" (jones-tool (quote kept-in)) (if (%eq? (kid terms 0) (quote quote)) (kid terms 1) terms) 7))))
       ((jones jones-places jones-checked) (show-data (p1-jones step lang file args)))
       ((origins) (each (fn (row) (say (list (%sys-show row) (nl)))) (all-kids (p1-jones step lang file args))))
-      ((reasons) (say-parts (p1-jones step lang file args)))
+      ((reasons balance) (say-parts (p1-jones step lang file args)))
       ((units-reasons) (say-parts (image-apply step (jones-tool (quote units-reasons)) (%sys-parse (read-text file)) 7)))
       ((why) (show-data (mix-value file (quote mix-why) 7)))
       ((call-costs) (show-data (mix-value file (quote mix-costs) 7)))
@@ -562,6 +562,7 @@
     (cond (places? (image-apply step (jones-tool (quote own-places)) request 7))
           ((%eq? step (quote origins)) (image-apply step (jones-tool (quote origins-in)) request 7))
           ((%eq? step (quote reasons)) (image-apply step (jones-tool (quote reasons-in)) request 7))
+          ((%eq? step (quote balance)) (image-apply step (jones-tool (quote balance-in)) request 7))
           (else
         (let ((cost (image-apply step (jones-tool (if (%eq? step (quote jones-checked)) (quote checked-jones) (quote jones-of))) request 7)))
           (if (head-is? cost (quote unbound)) (fail (%symcat "unbound residual operand " (%sys-show (kid cost 1)))) cost))))))
