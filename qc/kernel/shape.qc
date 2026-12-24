@@ -11,8 +11,10 @@
 (shape-slot (fn (s k) (%load (shape-with s k (%hash k)) 2)))
 (shape-with
  (fn (s k h)
-   (if (%lt (%load s 2) 0) s
-       (if (if (%eq (%load s 8) h) (%eq? (%load s 1) k) #f) s (shape-with (%load s 4) k h)))))
+   (if (if (%eq (%load s 8) h) (%eq? (%load s 1) k) #f) s
+       (let ((p (%load s 4)))
+         (if (if (%eq (%load p 8) h) (%eq? (%load p 1) k) #f) p
+             (if (%lt (%load p 2) 0) p (shape-with (%load p 4) k h)))))))
 (shapes-at (fn () (%add (%state) (%shl S-SHAPES 3))))
 (shape-changes (quote ((shape-add s k) (shape-grow s k) (shape-named k s) (kid-add s) (kid-put t))))
 (shape-add

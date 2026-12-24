@@ -167,8 +167,8 @@ impl Placed {
     }
 }
 
-/// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address and its code into ARENA.
-fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path::PathBuf>, mapped: bool) -> Result<Placed, String> {
+/// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address and its code at BASE.
+fn place(m: &Mem, low: &Lowered, base: usize, keep: Option<std::path::PathBuf>, mapped: bool) -> Result<(code::Arena, Placed), String> {
     if cfg!(feature = "run-only") { return Err("this runtime has no printer".into()) }
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     let mut seen = std::collections::HashMap::new();
@@ -180,21 +180,20 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
     for w in m.texts(table.payload()) { super::ops::hash(m, w); }
     let mut module = code::Unit::new([print::isa("false")?, print::isa("true")?], SHIMS.map(|(n, f)| (n, f as usize)), keep, mapped);
     let mut printed = print::print(low.unit, &mut module)?;
-    let linked = module.link(arena, &low.syms)?;
+    let (arena, linked) = module.link(base, &low.syms)?;
     printed.sort_by_key(|f| linked.addr(f.1));
     let placed = Placed { printed, linked };
     for (i, name) in &low.codes {
         super::mem::set(table, i + 1, super::mem::header(super::mem::K_CLO, 1));
         super::mem::set(table, i + 2, W(placed.addr(name)? as u64));
     }
-    Ok(placed)
+    Ok((arena, placed))
 }
 
 /// Prints LOWERED, a program linked to the running image whose table is the next static address, into the running process and returns what it evaluates to.
 pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     let low = decode(lowered)?;
-    let mut arena = code::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY).map_err(|e| e.to_string())?;
-    let placed = place(m, &low, &mut arena, None, false)?;
+    let (arena, placed) = place(m, &low, CODE_NEXT.get(), None, false)?;
     CODE_NEXT.set(arena.seal().map_err(|e| e.to_string())?);
     placed.addr("main").map(enter)
 }
@@ -223,25 +222,22 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     };
     let at = m.static_next();
     let (_scratch, low) = lower_for(src, m.state_addr(), at, imports, by)?;
-    let (mut map, mut rows) = (String::new(), Vec::new());
-    let code = crate::clif::image::emit(code_base as usize, |arena| {
-        let placed = place(&m, &low, arena, std::env::current_exe().ok().filter(|exe| (code_base == base || imports != W::NIL) && exe.ends_with("qx")).map(|exe| exe.with_file_name("qx-fn")), true)?;
-        let linked = &placed.linked;
-        map = placed.printed.iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
-        rows = low.exports.iter().map(|&row| {
-            let row = items(row);
-            let addr = |s: String| low.syms.get(&s).ok_or_else(|| format!("clif: no address for {s}"));
-            let label = show(row[2]);
-            let mut texts: Vec<String> = row.iter().map(|&w| write(w)).collect();
-            match show(row[1]).as_str() {
-                "fn" => texts.insert(2, format!("({} {})", addr(format!("fobj:{label}"))?, placed.addr(&label)?)),
-                "value" | "pair" => texts.insert(2, addr(format!("g:{label}"))?.to_string()),
-                _ => {}
-            }
-            Ok(format!("({})", texts.join(" ")))
-        }).collect::<Result<Vec<String>, String>>()?;
-        Ok([placed.addr("main")?, placed.addr("kq.apply1")?])
-    })?;
+    let (arena, placed) = place(&m, &low, code_base as usize, std::env::current_exe().ok().filter(|exe| (code_base == base || imports != W::NIL) && exe.ends_with("qx")).map(|exe| exe.with_file_name("qx-fn")), true)?;
+    let linked = &placed.linked;
+    let map = placed.printed.iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
+    let rows = low.exports.iter().map(|&row| {
+        let row = items(row);
+        let addr = |s: String| low.syms.get(&s).ok_or_else(|| format!("clif: no address for {s}"));
+        let label = show(row[2]);
+        let mut texts: Vec<String> = row.iter().map(|&w| write(w)).collect();
+        match show(row[1]).as_str() {
+            "fn" => texts.insert(2, format!("({} {})", addr(format!("fobj:{label}"))?, placed.addr(&label)?)),
+            "value" | "pair" => texts.insert(2, addr(format!("g:{label}"))?.to_string()),
+            _ => {}
+        }
+        Ok(format!("({})", texts.join(" ")))
+    }).collect::<Result<Vec<String>, String>>()?;
+    let code = crate::clif::image::emit(arena, [placed.addr("main")?, placed.addr("kq.apply1")?]);
     let texts = m.texts(at).into_iter().map(|w| format!("({} {})", super::write_text(super::mem::str_bytes(w)), w.payload())).collect::<Vec<_>>().join(" ");
     let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
     let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
