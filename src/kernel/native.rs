@@ -68,7 +68,7 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
 fn roomed(e: Fault) -> Option<W> {
     let (made, bytes) = match e { Fault::Error(e) => die(&e), Fault::Refill(n) => (mem().made.take(), n) };
     refill(bytes);
-    (!made.is_empty()).then(|| retry(|m| m.alloc_seen(&made)))
+    made.map(|b| retry(|m| m.alloc_seen(&b)))
 }
 
 fn refill(bytes: u64) {
@@ -512,8 +512,9 @@ fn seg_new(f: u64) -> Result<usize, Fault> {
     seg_spent(u64::saturating_add);
     let st = segs();
     if st.free.is_none() && !st.susp.is_empty() { seg_sweep() }
-    let id = if let Some(id) = st.free { st.free = st.all[id].under; id } else {
-        let p = unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
+    let id = if let Some(id) = st.free { st.free = st.all[id].under; seg_with(id, |s| seg_init(s, f)); id } else {
+        // Linux gives a process 65,530 mappings and a segment takes 4: past 16,000 segments the rest are for malloc and for the error itself.
+        let p = if st.all.len() >= 16_000 { libc::MAP_FAILED } else { unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) } };
         if p == libc::MAP_FAILED {
             let next = mem().st(super::mem::S_GCS).payload() + 1;
             if st.tight < next {
@@ -527,11 +528,11 @@ fn seg_new(f: u64) -> Result<usize, Fault> {
             die("cannot map a stack segment")
         }
         unsafe { libc::mprotect(p, SEG_PAGE, libc::PROT_NONE); libc::mprotect(p.cast::<u8>().add(SEG_PAGE + SEG_REGS).cast(), SEG_PAGE, libc::PROT_NONE) };
-        let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: None, k: 0, gcs: 0, queued: false, marks: std::ptr::null(), under: None };
+        let mut seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: None, k: 0, gcs: 0, queued: false, marks: std::ptr::null(), under: None };
+        seg_init(&mut seg, f);
         st.all.push(seg);
         st.all.len() - 1
     };
-    seg_init(id, f);
     Ok(id)
 }
 
@@ -542,13 +543,11 @@ fn seg_frame(top: u64) -> u64 {
     sp
 }
 
-fn seg_init(id: usize, f: u64) {
-    seg_with(id, |s| {
-        let sp = seg_frame(((s.base + SEG_BYTES) & !15) as u64);
-        let r = (s.base + SEG_PAGE + 16) as u64;
-        (s.sp, s.regs, s.f, s.out) = (sp as u64, (W::uint(r), W::uint(r + 8)), f, None);
-        s.marks = std::ptr::null();
-    });
+fn seg_init(s: &mut Seg, f: u64) {
+    let sp = seg_frame(((s.base + SEG_BYTES) & !15) as u64);
+    let r = (s.base + SEG_PAGE + 16) as u64;
+    (s.sp, s.regs, s.f, s.out) = (sp as u64, (W::uint(r), W::uint(r + 8)), f, None);
+    s.marks = std::ptr::null();
 }
 
 /// Opens the upper three quarters of the guard below a stack for a collection, or closes them again.
@@ -580,7 +579,7 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
         seg_with(id, |s| s.f = h.0);
         unsafe { seg_switch(&mut 0u64, sp, 0) };
     }
-    seg_init(id, h.0);
+    seg_with(id, |s| seg_init(s, h.0));
     // The overflowed body is gone: give back the pages it touched. The top frame seg_init wrote and the
     // parent chain at the start of the roots range must stay.
     let (base, top, to) = seg_with(id, |s| (s.base, s.regs.1, s.sp));

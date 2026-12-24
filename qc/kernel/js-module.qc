@@ -234,7 +234,7 @@
            (begin (set-env! rec env) (set-linked! rec 1) (fdecls env) 0))))
 (define (mod-run-fn rec run fill) (-> (ModRec (-> (Env) Completion) (-> (Env) any)) (-> () any))
   (fn () (let ((env (%load rec 6)))
-           (begin (fill env) (run env) (obj-flags-put (%load rec 2) 0)))))
+           (begin (fill env) (run env) (flags-cleared (%load rec 2))))))
 (define (mod-link rec) (-> (ModRec) int)
   (if (%eq? (%load rec 19) 0) (begin ((%load rec 14)) (each (fn (x) (mod-link (mod-dep rec x))) (%load rec 3)) 0) 0))
 (define (import-read k) (-> (Imp) (-> (Env) JSValue))

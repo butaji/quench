@@ -45,9 +45,10 @@ impl Span {
     }
 }
 
+/// The first program EXE holds that is for every file (named *, or ** when it takes its arguments as they are) or for files that end with EXT.
 /// Pick the expected projection from the archive entry, independently of the linked image header.
 pub fn program(exe: &str, ext: &str) -> Result<Option<Span>, String> {
-    Ok(entry(Span::whole(exe)?, |w| w == b"*" || !w.is_empty() && w == ext.as_bytes())?.map(|(mut span, standalone)| {
+    Ok(entry(Span::whole(exe)?, |w| w.starts_with(b"*") || !w.is_empty() && w == ext.as_bytes())?.map(|(mut span, standalone)| {
         if standalone { span.following = Projection::Program }
         span
     }))

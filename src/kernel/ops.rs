@@ -65,7 +65,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%hash", |m, a| Ok(W::uint(hash(m, a[0])))),
     ("%kind", |m, a| Ok(m.kinds[kind(m, a[0])])),
     ("%symcat", |m, a| m.alloc_cat(sym(m, a[0])?, sym(m, a[1])?).map(|w| ascii_if(w, ascii(m, a[0]) && ascii(m, a[1])))),
-    ("%symbytes", |m, a| { let b = bytes_text(m, a[0])?; if b.len() > 63 { m.alloc_seen(&b).inspect_err(|_| m.made.set(b)) } else { m.alloc_text(b) } }),
+    ("%symbytes", |m, a| { let b = bytes_text(m, a[0])?; if b.len() > 63 { m.alloc_seen(&b).inspect_err(|_| m.made.set(Some(b))) } else { m.alloc_text(b) } }),
     ("%symbyte", |m, a| { let i = usize::try_from(int(m, a[1])?).unwrap_or(usize::MAX); Ok(W::small(sym(m, a[0])?.get(i).map_or(-1, |&b| i64::from(b))).unwrap_or(W::ZERO)) }),
     ("%find", |m, a| { let (s, n) = (sym(m, a[0])?, sym(m, a[1])?); let from = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len());
         Ok(W::small(text_at(&s[from..], n).map_or(-1, |at| (from + at) as i64)).unwrap_or(W::ZERO)) }),
@@ -130,7 +130,11 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-keep", |m, a| { m.keep_str(mem::str_bytes(a[0]), a[0]); Ok(a[0]) }),
     ("%sys-rename", |_, a| Ok(super::sys::yes(std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok()))),
     ("%sys-call", |m, a| super::sys::call(m, a)),
-    ("%clock", |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
+    ("%clock", |_, _| {
+        let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
+        Ok(W::float(t.tv_sec as f64 + t.tv_nsec as f64 * 1e-9))
+    }),
     ("%peek", |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
     ("%word", |m, a| Ok(W::uint(unsafe { *(addr(m, a[0])? as *const W) }.payload()))),
     ("%poke", |m, a| { unsafe { *(addr(m, a[0])? as *mut u64) = a[1].0 } Ok(a[1]) }),
@@ -158,11 +162,6 @@ pub const OPS: &[(&str, OpFn)] = &[
 ];
 /// Each op's arity, as qc/kernel/ops.qc states it.
 pub const ARITY: [usize; OPS.len()] = { let (mut a, mut i) = ([0; OPS.len()], 0); while i < OPS.len() { a[i] = mem::word_of(include_str!("../../qc/kernel/ops.qc"), OPS[i].0) as usize; i += 1 } a };
-
-fn clock_start() -> &'static std::time::Instant {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now)
-}
 
 pub fn find(name: &str) -> Option<usize> {
     OPS.iter().position(|(n, _)| *n == match name { "%slot" => "%load", "%slot!" => "%store", _ => name })
