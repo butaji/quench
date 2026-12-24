@@ -218,6 +218,7 @@
 (define (sp-substr t a b)
   (let* ((n (sp-len t)) (x (sp-rel a n)) (cnt (if (%null? b) n (sp-clip (sp-fix b) n))))
     (sp-cut t x (+ x cnt))))
+(define TEXT-MOST 536870889)
 (define (size-fail) (throw-range (quote invalid-string-length)))
 (define (sp-concat s xs) (text-all (%cons s (map to-string xs)) EMPTY))
 (define (sp-repeat s n)
