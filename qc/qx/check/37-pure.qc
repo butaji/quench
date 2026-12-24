@@ -421,6 +421,16 @@
                      (let ((a (fn (xa) (if (%sub xa 1) (a (%sub xa 1)) 0))) (c (fn () (c)))) (if y (let ((v%1 (a x))) 17) (c))))
             (refine-call-chain "(let ((a (fn (xa) (c xa))) (b (fn (xb) (d xb))) (c (fn (xc) (e xc))) (d (fn (xd) (f xd))) (e (fn (xe) (%add xe 1))) (f (fn (xf) (%sub xf 1)))) (if p (a x) (b x)))"
                      (if p (%add x 1) (%sub x 1)))
+            (share-either-arm "(let () (if (%eq? x y) (%car p) (%cdr (%car p))))"
+                     (let ((v%1 (%car p))) (if (%eq? x y) v%1 (%cdr v%1))))
+            (share-after-predicate "(let () (f (%null? x) (%car p) (%car p)))"
+                     (let ((v%1 (%car p))) (f (%null? x) v%1 v%1)))
+            (keep-conditional-read "(let () (if (%eq? x y) (%car p) 0))" (if (%eq? x y) (%car p) 0))
+            (keep-different-fields "(let () (if x (%car p) (%cdr p)))" (if x (%car p) (%cdr p)))
+            (keep-test-load "(let () (if (%load b i) (%car p) (%cdr (%car p))))"
+                     (if (%load b i) (%car p) (%cdr (%car p))))
+            (keep-test-argument "(let () (if (%eq? (f p) y) (%car p) (%cdr (%car p))))"
+                     (if (%eq? (f p) y) (%car p) (%cdr (%car p))))
             (share-head "(let () (%cons (%car p) (%car p)))"
                      (let ((v%1 (%car p))) (%cons v%1 v%1)))
             (share-name-collision "(let () (fn (partm%1 partm%2 partm%3) (f (%car p) (%car p) partm%1 partm%2 partm%3)))"
