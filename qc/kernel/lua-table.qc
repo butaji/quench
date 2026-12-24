@@ -101,7 +101,7 @@
 (define (field-get c t k d) (-> (Cache Value Value Site) Value)
   (if (block? t) (field-at c t k d (place-of t (column-named k))) (field-found c t k d)))
 (define (field-at c t k d i) (-> (Cache LuaTable Value Site Size) Value) (if (%lt i NO-SLOT) (own-word (%load t T-SLOTS) i) (field-found c t k d)))
-(define (column-named k) (-> (Value) Size) (%and (%shr (%mul 13 (%and (%hash k) 8191)) 3) 1023))
+(define (column-named k) (-> (Value) Size) (%and (%shr (%mul 13 (%and (%hash k) 8191)) 3) 127))
 (define (own-word b i) (-> (Slots Size) Value) (%load b i))
 (define (place-of t column) (-> (LuaTable Size) Size) (row-place (%load (%load t T-SHAPE) SH-ROW) column))
 (define (row-place r column) (-> (Row Size) Size) (%load r column))

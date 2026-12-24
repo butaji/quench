@@ -1,6 +1,6 @@
 (data (Shape (made shape-node)) (Shape (count int) (key ShapeKey) (slot int) (flags int) (parent Shape) (next (or Shape nil)) (dict (or Dict nil)) (weak (or WeakTab nil)) (hash int) (lo (or Shape nil)) (hi (or Shape nil)) (twins (seq (pair (or ShapeKey Shape) Shape))) (row Row) (below (or Rest nil)) (unread Row)))
 (data (Rest (made rest-made)) (Rest (rest answers ShapeKey)))
-(data (Row (made row-made NO-ROW)) (Row (rest places Size)))
+(data (Row (made row-made NO-ROW)) (Row (places (times 128 Size))))
 (define NO-SLOT 1048575)
 (sig row-none (-> () Row))
 (sig column-of (-> (Shape ShapeKey) int))
