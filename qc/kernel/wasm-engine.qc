@@ -87,4 +87,4 @@
       (fn (type mut v) (ExtGlobal (Cell v (field-of-type type (if mut 1 0)) (quote ()))))
       ext-get ext-put
       (fn (ps) (ExtTag (tag-new (type-id-of ts (GuestType ps NIL)))))
-      exn-new thrown-parts func-of-ref ref-of-func ext-keep ext-kept ext-on-move)))
+      exn-new thrown-parts func-of-ref ref-of-func ext-keep ext-kept ext-on-move wasi-host)))

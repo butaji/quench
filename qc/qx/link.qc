@@ -200,7 +200,8 @@
 (define (unit-image lang name around lowered)
   (image-from-unit lang name (unit-source lang around lowered)))
 (define (image-from-unit lang name source)
-  (planned-image (cat (list (%sys-text lang) name)) source (image-links (main-image (%sys-text (if (%eq? lang (quote guest)) (guest-host) lang))))))
+  (unit-image-on (%sys-text (if (%eq? lang (quote guest)) (guest-host) lang)) lang name source))
+(define (unit-image-on host lang name source) (planned-image (cat (list (%sys-text lang) name)) source (image-links (main-image host))))
 (define (unit-source lang around lowered) (-> (sym (-> (data) data) (-> (data) data)) LinkSource)
   (Unproved "quench's run-time compiler holds the annotation of its interpreter"
             (fn (links) (unit-plan lang around lowered links))))

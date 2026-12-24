@@ -380,7 +380,7 @@
 (define (program-pair lang source)
   (begin (if (if (%eq? lang "node") (%null? (%sys-list (in-root "tests/node/lib"))) #f)
              (fail "no Node sources: run git submodule update --init tests/node") 0)
-         (%cons (main-image lang) (%cons (image-from-unit (lang-of (%symcat "x." lang)) "-units" source) (if (%eq? lang (%sys-text (guest-host))) (list (unit-compiler-image (quote guest))) (quote ()))))))
+         (%cons (main-image lang) (%cons (image-from-unit (lang-of (%symcat "x." lang)) "-units" source) (if (%eq? (%sys-text (parsed-as (lang-of (%symcat "x." lang)))) (%sys-text (guest-host))) (list (unit-image-on lang (quote guest) "-units" (unit-source (quote guest) as-it-is as-it-is))) (quote ()))))))
 (define (program-images lang) (program-pair lang (build-source (Diagnostic) lang)))
 (define (cached-image name recipe) (image-in (PROGRAM-SLOTS) name recipe (quote ())))
 (define (image-file name recipe) (cat (list name "." (itos (mixed (recipe-key recipe) (%hash (LOWERER)))) ".img")))
