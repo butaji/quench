@@ -212,7 +212,7 @@
  (gives opens? truth)     (gives same-all? truth) (gives list-of? truth) 
  (gives same-in truth)    (gives ls-stored rterms) (gives ct-good? truth) (gives un-open? truth)
   (gives hole-bases names) (gives kept-call? (or bool int)) (gives cr-quiet? any) (gives cr-kept any) (gives ctor-prefix sym) (gives variant-call sym) (gives tag-text sym) (gives kinds-joined sym)
- (gives known-again val) (gives raws data) (gives lined data) (gives kind-bit kin0) (gives bit-of kin0) (gives atom-hash int) (gives ctor-name? bool) (gives buf! int) (gives dotted? int) (gives pin-data rterm)
+ (gives known-again val) (gives raws (or (lits 0) (seq data))) (takes raws-on vals (seq data)) (gives raws-on (or (lits 0) (seq data))) (gives lined data) (gives kind-bit kin0) (gives bit-of kin0) (gives atom-hash int) (gives ctor-name? bool) (gives buf! int) (gives dotted? int) (gives pin-data rterm)
  (gives text-len int) (gives truthy-k int) (gives own-cells int) (gives int-op int) (gives byte-list? int) (gives both-hash int) (gives like-atom? int) (gives stored-in int) (gives next-line int)
  (gives const-code int) (gives line-or int) (gives body-with rterm)  (gives plain-arg? bool) (gives spec-with rterm) (gives spec-by rterm) (gives small-fn? int) (gives passes-on? bool)
  (gives call-only? bool) (gives all-atoms? int) (gives same-ask? bool) (gives fold-part rterm) (gives live-bind? int) (gives first-made rterm) (gives leaf? bool) (gives field-put! int) (gives shape-put! int) (takes same-shape? shape shape)
