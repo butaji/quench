@@ -14,7 +14,7 @@
               ((if (op-is? a (quote iadd)) (op-is? (i-a a) (quote get_pinned_reg)) #f) (quote ()))
               (else (pin-among (%cdr vs) pin))))
       (list1 pin)))
-(define (roots! f) (-> (Fn) int) (changes f)
+(define (root-places! f) (-> (Fn) int) (changes f)
   (if (%load f F-TRACKED)
       (begin (walk! f)
              (let ((pin (pin-in f 0 (order-len f) (no-ins f))))

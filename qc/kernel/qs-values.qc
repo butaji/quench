@@ -65,7 +65,7 @@
          (let ((vs (Vs f state track (idom-of f) (tab-new (%add 32 (%shr (%load f F-IDS) 3))) (tab-new 32) (quote ()) 0 0 (no-ins f) 0 #f (quote ()) (kills-of f))))
            (begin (lone-params! f) (unseen! f) (each-block (fn (b) (begin (%store b B-PIN NOWHERE) 0)) f) (%store (order-at f 0) B-SEEN #t)
                   (run-blocks! vs f 0 (order-len f))
-                  (if (%load vs VS-LOST) #f (begin (values-done! f track) (roots! f) (sweep! f) #t))))))
+                  (if (%load vs VS-LOST) #f (begin (values-done! f track) (root-places! f) (sweep! f) #t))))))
 (define (kills-of f) (-> (Fn) Ints64)
   (let ((ks (arr (order-len f) 0)))
     (begin (each-int (fn (k) (begin (%store ks k (if (any? (fn (v) (if (op-is? v (quote store)) #t (call-form? v))) (%load (order-at f k) B-BODY)) 1 0)) 0)) 0 (order-len f)) ks)))

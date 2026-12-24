@@ -1,4 +1,4 @@
--- A loop that keeps running goes on in compiled code from the iteration where it stands: its code comes from the compiler beside the program, and every answer stays the same.
+-- A loop that keeps running goes on in compiled code from the iteration where it stands: every answer stays the same.
 local function executable()
   local n = 0
   for l in io.lines("/proc/self/maps") do

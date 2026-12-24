@@ -52,15 +52,6 @@ pub fn map_file(addr: usize, file: &std::fs::File, offset: u64, len: usize, repl
     map(addr, len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | if replace { libc::MAP_FIXED } else { fixed_flag() }, Some(file), offset)
 }
 
-/// A new file that has no name on disk.
-pub fn unnamed() -> io::Result<std::fs::File> {
-    #[cfg(target_os = "linux")]
-    let fd = unsafe { libc::memfd_create(c"code".as_ptr(), libc::MFD_CLOEXEC) };
-    #[cfg(not(target_os = "linux"))]
-    let fd = unsafe { libc::fileno(libc::tmpfile()) };
-    if fd < 0 { Err(io::Error::last_os_error()) } else { Ok(unsafe { std::os::fd::FromRawFd::from_raw_fd(fd) }) }
-}
-
 pub fn writing<T>(f: impl FnOnce() -> T) -> T {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     unsafe { libc::pthread_jit_write_protect_np(0) };
@@ -75,6 +66,15 @@ impl Arena {
     pub fn file(base: usize, file: &std::fs::File, offset: u64, len: usize) -> io::Result<Arena> {
         let len = len.next_multiple_of(PAGE);
         map_file(base, file, offset, len, false)?;
+        Ok(Arena { base, cur: base + len, end: base + len })
+    }
+
+    /// CODE at BASE, on pages of its own that no one runs yet.
+    pub fn of(base: usize, code: &[u8]) -> io::Result<Arena> {
+        // Linux seals the pages afterwards; other systems keep their JIT mapping rules.
+        let (len, exec) = (code.len().next_multiple_of(PAGE), if cfg!(target_os = "linux") { 0 } else { libc::PROT_EXEC });
+        map(base, len, libc::PROT_READ | libc::PROT_WRITE | exec, libc::MAP_PRIVATE | fixed_flag() | JIT, None, 0)?;
+        writing(|| unsafe { std::ptr::copy_nonoverlapping(code.as_ptr(), base as *mut u8, code.len()) });
         Ok(Arena { base, cur: base + len, end: base + len })
     }
 
@@ -110,6 +110,7 @@ impl Arena {
 
     pub(super) fn make_executable(&self) -> io::Result<()> {
         let len = self.end - self.base;
+        flush_icache(self.base, len);
         if unsafe { libc::mprotect(self.base as *mut _, len, libc::PROT_READ | libc::PROT_EXEC) } != 0 {
             return Err(io::Error::last_os_error());
         }

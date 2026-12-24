@@ -59,9 +59,9 @@
     (case op
       ((=) (let ((v (bd-rhs! d (nm (kid i 2)) (kids-from i 3)))) (begin (bd-out! d v) (tab-set (%load d BD-VALS) (nm (kid i 1)) v))))
       ((at) (let* ((n (bd-name! d (nm (kid a 0)))) (l (bd-let! d (nm (kid a 1))))) (begin (%store d BD-LOC (%add 1 (%add n (%shl l 16)))) 0)))
-      ((store istore8)
+      ((store istore8 istore32)
        (let* ((x (bd-val! d (kid a 1))) (p (bd-val! d (kid a 2))) (v (bd-form! d (quote store) p (no-for d) (nt (kid a 3)))))
-         (begin (%store v I-C x) (%store v I-SIZE (if (%eq? op (quote store)) 8 1)) (%store v I-FIXED (trusted? (kid a 0))) (bd-out! d v) 0)))
+         (begin (%store v I-C x) (%store v I-SIZE (case op ((store) 8) ((istore32) 4) (else 1))) (%store v I-FIXED (trusted? (kid a 0))) (bd-out! d v) 0)))
       ((return) (let ((xs (bd-vals! d a))) (begin (bd-act! d (quote ret) (if (pair? xs) (%car xs) (no-for d))) 0)))
       ((return_call_indirect) (let* ((f (bd-val! d (kid a 1))) (xs (bd-vals! d (kids-from a 2)))) (begin (bd-out! d (bd-call! d (bd-form! d (quote tail) f (no-for d) 0) (sig-way (kid a 0)) xs)) 0)))
       ((jump) (let ((e (bd-to! d (kid a 0)))) (begin (bd-act! d op (no-for d)) (%store (%load d BD-BLOCK) B-SUCC (list1 e)) 0)))
