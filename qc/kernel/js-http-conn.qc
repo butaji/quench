@@ -1,7 +1,7 @@
 (data (Server state) (Server (wait (or Wait nil)) (conns (seq Conn)) (room sym) (serve (-> (Conn Ask) int)) (hear (-> (sym (or Reply nil)) int)) (at int) (date sym)))
 (data (Conn state) (Conn (wait Wait) (server Server) (parts (seq sym)) (have int) (need int) (told bool) (out (seq sym)) (sent int) (reply (or Reply nil)) (stays bool) (socket (or JSObject nil))))
 (data (Reply state) (Reply (conn Conn) (ask Ask) (fields (seq HeadRow)) (stage int) (chunked bool) (blocked bool) (self (or JSObject nil)) (req (or JSObject nil))))
-(data HeadRow (HeadRow (key sym) (name sym) (value JSValue)))
+(data HeadRow (HeadRow (key sym) (name sym) (value JSValue) (texts (seq sym))))
 (define SV-WAIT 0) (define SV-CONNS 1) (define SV-AT 5) (define SV-DATE 6)
 (define CN-PARTS 2) (define CN-HAVE 3) (define CN-NEED 4) (define CN-TOLD 5) (define CN-OUT 6) (define CN-SENT 7) (define CN-REPLY 8) (define CN-STAYS 9) (define CN-SOCKET 10)
 (define RP-FIELDS 2) (define RP-STAGE 3) (define RP-CHUNKED 4) (define RP-BLOCKED 5) (define RP-SELF 6) (define RP-REQ 7)

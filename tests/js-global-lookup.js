@@ -27,6 +27,42 @@ try {
   Object.setPrototypeOf(root, oldProto);
   delete root.globalLookupProbe;
 }
+const middle = Object.create(oldProto);
+const inherited = Object.create(middle);
+Object.setPrototypeOf(root, inherited);
+try {
+  middle.globalLookupProbe = undefined;
+  if (read() !== undefined) throw Error("undefined inherited binding");
+  middle.globalLookupProbe = 12;
+  if (read() !== 12) throw Error("inherited data");
+  for (let i = 0; i < 1024; i++) middle["inheritedKey" + i] = i;
+  if (read() !== 12 || inheritedKey1023 !== 1023) throw Error("inherited dictionary");
+  delete middle.globalLookupProbe;
+  if (typeof globalLookupProbe !== "undefined") throw Error("missing after delete");
+  let threw = false;
+  try { read(); } catch (e) { threw = e instanceof ReferenceError; }
+  if (!threw) throw Error("missing inherited binding");
+  let calls = "";
+  const traps = new Proxy({globalLookupProbe: 31}, {
+    has(t, key) {
+      if (key !== "globalLookupProbe") return Reflect.has(t, key);
+      calls += "h";
+      if (calls === "hgh") t[key] = 32;
+      return true;
+    },
+    get(t, key, recv) {
+      if (key !== "globalLookupProbe") return Reflect.get(t, key, recv);
+      if (recv !== root) throw Error("proxy receiver");
+      calls += "g";
+      return Reflect.get(t, key, recv);
+    }
+  });
+  Object.setPrototypeOf(middle, traps);
+  if (read() !== 31 || read() !== 32 || calls !== "hghg") throw Error("proxy lookup order " + calls);
+} finally {
+  Object.setPrototypeOf(root, oldProto);
+  delete root.globalLookupProbe;
+}
 root.globalLookupProbe = 17;
 for (let i = 0; i < 1024; i++) root["globalGrowth" + i] = i;
 if (read() !== 17 || globalGrowth1023 !== 1023) throw Error("dictionary growth");
