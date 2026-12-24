@@ -9,7 +9,7 @@
            (t (in-groups st (once-named st (once-words (quote ()) c)) 32))
            (b (idle-gone st (sunk-conses (at-once st (watched st t (trim-units (direct-units t)))))))
            (h (ha-ended st (clean st (watched st b (loop-slots st (loops-seen b) b 1)) 8) 8))
-           (m (watched st h (once-named st (ends-met st h)))) (known (known-by st))
+           (m (writes-noted st (watched st h (once-named st (ends-met st h))))) (known (known-by st))
            (g (given st m 2)) (e (read-once st known g 3)))
       (short-names (with-consts st (defined st free (living (idle-gone st e))))))))
 (define (read-once st known t n)

@@ -422,7 +422,7 @@
       ((Enter g bs k2)
         (let ((r (ag-called j f g as bs m)))
           (match r
-            ((Met m2) (let ((s (ag-returned j (ag-both-end (ag-call-end j f as) (ag-call-end j g bs)) k k2 (ag-forget j known) m2))) (match s ((Met _) s) (else (if (%lt LOOKS-AGAIN (ag-second-looks known)) s (ag-or j s a b (%cons (Second-look) known) m))))))
+            ((Met m2) (let ((s (ag-returned j (ag-both-end (ag-call-end j f as) (ag-call-end j g bs)) k k2 (ag-forget-after j f g known) m2))) (match s ((Met _) s) (else (if (%lt LOOKS-AGAIN (ag-second-looks known)) s (ag-or j s a b (%cons (Second-look) known) m))))))
             (else (ag-or j r a b known m)))))
       (else (Apart (quote no-such-call)))))
     (else (Apart (quote no-such-call)))))
@@ -473,7 +473,7 @@
     ((Enter f as k) (match b
       ((Enter g bs k2)
         (match (ag-aside j (fn () (ag-owned j f g as bs known m)))
-          ((Met m2) (ag-on j k k2 (ag-written j (ag-forget j known) m m2) m2)) (else (Apart (quote call)))))
+          ((Met m2) (ag-on j k k2 (ag-written j (ag-forget-after j f g known) m m2) m2)) (else (Apart (quote call)))))
       (else (Apart (quote call)))))
     (else (Apart (quote call)))))
 (define (ag-bonded j bond a b known m) (-> (Judge Bond Stop Stop (seq Told) Tree) Met)
@@ -482,7 +482,7 @@
       ((Enter g bs k2)
         (let ((r (ag-aside j (fn () (ag-shaped j f g as bs m (list1 bond))))))
           (match r
-            ((Met m2) (let* ((x (ag-thing j)) (now (ag-forget j known)) (v (match bond ((Halved first c) (if (%eq first 1) (Two (ag-next j) (Known c) x) (Two (ag-next j) x (Known c)))) ((Always c) c) ((Unread) x))))
+            ((Met m2) (let* ((x (ag-thing j)) (now (ag-forget-after j f g known)) (v (match bond ((Halved first c) (if (%eq first 1) (Two (ag-next j) (Known c) x) (Two (ag-next j) x (Known c)))) ((Always c) c) ((Unread) x))))
               (ag-meet j (ag-give j v k now) (ag-give j x k2 now) now m2)))
             (else r))))
       (else (Apart (quote call)))))
@@ -544,7 +544,7 @@
         (let* ((blocks (occ (quote %alloc) before)) (r2 (if (%eq blocks 0) r (try 1 blocks)))) (if (%null? r2) r2 (try 2 blocks))))))
 (define (ag-ended j r) (-> (Judge Met) Met) (match r ((Met _) r) (else (if (ag-spent? j) (Apart (quote too-long)) r))))
 (define (apart-with st before after fuel own shared more) (-> (sxb any any int int Tree int) (seq sym))
-  (match (judging st fuel own more (ag-params after (Bare)) (ag-params before (Bare)) shared
+  (match (judging st fuel own more (ag-params after (Bare)) (ag-params before (Bare)) shared (at-wrote st before after)
                   (fn (j) (ag-ended j (ag-meet j (ag-run j before (Bare) (quote ()) (quote ())) (ag-run j after (Bare) (quote ()) (quote ())) (quote ()) (Bare)))))
     ((Verdict r shared2 blames)
       (match r ((Met _) (quote ()))
