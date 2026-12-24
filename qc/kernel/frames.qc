@@ -79,7 +79,7 @@
   (cond ((not (list-of? ks)) ks) ((sym? t) (if (%eq? t x) 0 ks)) ((not (pair? t)) ks) ((%eq? (%car t) (quote quote)) ks)
         ((in-block? (load-in t) x) ks)
         (else (let ((s (cell-store t x)))
-                (if (pair? s) (stored-cells x (cadddr s) (put-int (slot-key (caddr s)) ks)) (fold-term (fn (t ks) (stored-cells x t ks)) ks t))))))
+                (if (pair? s) (stored-cells x (cadddr s) (put-int (caddr s) ks)) (fold-term (fn (t ks) (stored-cells x t ks)) ks t))))))
 (define (put-int k ks) (if (int-in? k ks) ks (%cons k ks)))
 (define (int-in? k ks) (if (pair? ks) (if (%eq (%car ks) k) #t (int-in? k (%cdr ks))) #f))
 (define (first-use x k t)
