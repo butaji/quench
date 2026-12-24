@@ -92,6 +92,8 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%ffloor", |_, a| Ok(W::float(flt(a[0])?.floor()))),
     ("%fsqrt", |_, a| Ok(W::float(flt(a[0])?.sqrt()))),
     ("%f32", |_, a| Ok(W::float(f64::from(flt(a[0])? as f32)))),
+    ("%sbits", |m, a| m.mk_int(i64::from((flt(a[0])? as f32).to_bits()))),
+    ("%single", |m, a| Ok(W::float(f64::from(f32::from_bits(int(m, a[0])? as u32))))),
     ("%fbits", |m, a| m.mk_int(flt(a[0])?.to_bits() as i64)),
     ("%bitsf", |m, a| Ok(W::float(f64::from_bits(int(m, a[0])? as u64)))),
     ("%car", |m, a| Ok(mem::get(pair(m, a[0])?, mem::PAIR_CAR))),

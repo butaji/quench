@@ -4,8 +4,8 @@
 (define (rem-s a b) (cond ((%eq b 0) (zero-divide)) ((%eq b -1) 0) (else (%rem a b))))
 
 (define (fl x) (if (%eq? (%kind x) (quote float)) x (%fdiv 0.0 0.0)))
-(define (f32-bits x) (-> ((or int float)) int) (if (%eq? (%kind x) (quote float)) (single-bits x) x))
-(define (f32-of b) (-> (int) (or int float)) (let ((u (uw b))) (if (%lt F32-INF (%and u 2147483647)) u (bits-single u))))
+(define (f32-bits x) (-> ((or int float)) int) (if (%eq? (%kind x) (quote float)) (%sbits x) x))
+(define (f32-of b) (-> (int) (or int float)) (let ((u (uw b))) (if (%lt F32-INF (%and u 2147483647)) u (%single u))))
 (define (f64-bits x) (-> ((or int float)) int) (if (%eq? (%kind x) (quote float)) (%fbits x) x))
 (define (f64-of b) (-> (int) (or int float)) (if (%lt F64-INF (%and b MAX64)) b (%bitsf b)))
 (define (copysign64 a b) (f64-of (%or (%and (f64-bits a) MAX64) (%and (f64-bits b) MIN64))))

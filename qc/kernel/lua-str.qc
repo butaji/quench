@@ -306,7 +306,7 @@
   (case kind
     ((int) (pk-int xs ai little size #t total acc this))
     ((uint) (pk-int xs ai little size #f total acc this))
-    ((float) (pk-bits ai (single-bits (%f32 (want-float xs ai "string.pack" this))) 4 little total acc))
+    ((float) (pk-bits ai (%sbits (want-float xs ai "string.pack" this)) 4 little total acc))
     ((number double) (pk-bits ai (%fbits (want-float xs ai "string.pack" this)) 8 little total acc))
     ((char) (pk-char xs ai size total acc this))
     ((string) (pk-string xs ai little size total acc this))
@@ -346,7 +346,7 @@
   (case kind
     ((int) (Unpacked (%add p size) (%cons (pk-unpackint d p little size #t) acc)))
     ((uint) (Unpacked (%add p size) (%cons (pk-unpackint d p little size #f) acc)))
-    ((float) (Unpacked (%add p size) (%cons (bits-single (pk-unpackint d p little size #f)) acc)))
+    ((float) (Unpacked (%add p size) (%cons (%single (pk-unpackint d p little size #f)) acc)))
     ((number double) (Unpacked (%add p size) (%cons (%bitsf (pk-unpackint d p little size #f)) acc)))
     ((char) (Unpacked (%add p size) (%cons (tsub d p (%add p size)) acc)))
     ((string) (pk-un-str d ld (%add p size) (pk-unpackint d p little size #f) acc fname this))

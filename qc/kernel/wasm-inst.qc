@@ -7,7 +7,7 @@
      (match x
        ((ExtFunc f) (if (%eq kind 0) (id-sub? ts (%load f O-TYPE) type) #f))
        ((ExtTable t) (if (%eq kind 1) (if (%eq (limit-type (%load t 2)) (limit-type limit)) (limits-fit? (%load t 2) (%load t 1) limit) #f) #f))
-       ((ExtMem m) (if (%eq kind 2) (limits-fit? (%load m 2) (%div (%load m 1) PAGE) limit) #f))
+       ((ExtMem m) (if (%eq kind 2) (limits-fit? (%load m 1) (%div (mem-size m) PAGE) limit) #f))
        ((ExtGlobal c) (if (%eq kind 3) (field-sub? ts (%load c 1) type) #f))
        ((ExtTag t) (if (%eq kind 4) (match (item t 0) ((AnInt n) (bool (%eq n type))) (else #f)) #f))))))
 (define (check-imports ts is xs) (-> (Types (seq WImport) (seq Ext)) int)

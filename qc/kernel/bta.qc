@@ -73,7 +73,7 @@
 
 (define (static-op? h)
   (case h ((%cons %rec %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %fadd %fsub
-           %fmul %fdiv %flt %fle %feq %fpow %frem %ffloor %i2f %f2i %fbits %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
+           %fmul %fdiv %flt %fle %feq %fpow %frem %ffloor %i2f %f2i %fbits %sbits %single %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
           (else 0)))
 (define (ae fx t ctx)
   (let ((h (%car t)))
@@ -296,7 +296,7 @@
     ((%alloc)
      (let ((l (enclosing fx (caddr t))))
        (if (extern-top? fx l) (not (%null? (%car (%load (%load fx INFO) l)))) 1)))
-    ((%load %store %len) 1)
+    ((%load %store %len %addr %word %read %write %bitsf %f32) 1)
     (else (static-op? (cadr t)))))
 (define (plain-all? fx ts) (all? (fn (t) (plain? fx t)) ts))
 (define (bound-fn? fx x) (let ((l (fn-bound fx x))) (if (%eq? l 0) 0 (extern-top? fx l))))
