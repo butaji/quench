@@ -139,7 +139,6 @@
  (takes note-lifted sxb lament lament vals) (takes any-lift? (seq binding-mode) vals) (takes all-known? lament vals) (takes known-tree? (seq binding-mode) vals) (takes plain-arg? val) (takes native-given sxb _ _)
  (takes line-for fval lament vals) (takes line-in val) (takes on-line sxb int aterm env lamtab) (takes line-from sxb int) (takes line-back sxb _) (takes unwatched sxb _ _)
  (takes spec-with _ _ division) (takes spec-named _ _ division) (takes line-new sxb int) (takes unit-new sxb _ int _) (takes shapes-new sxb _ _ _) (takes simp-new sxb _)
- 
  (type native (or (lits 0) (-> (list) data))) (type natives (-> (nameval) native)) (type knowns (seq (pair sym (pair int nil))))
   (takes e-plan lament) (takes e-result lament) (gives e-result result-mode)  (gives e-plan lift-plan) (takes known-names (seq lament))
  (gives known-names knowns) (takes spec-by natives annp division)
@@ -221,7 +220,7 @@
  (type unitparts (pair (block (rest ratom)) (block (rest (block val))))) (takes named-parts ratoms valcells) (gives named-parts unitparts)
  (type skelcells (seq skelcell)) (gives skel-known skelv) (gives rebuild val) (takes rebuild sxb skelv unitparts) (gives rebuild-cell (block val)) (takes rebuild-cell sxb skelcell unitparts)
  (gives take-inputs int) (gives dyns vals) (gives static sval) (gives cval any) (takes sop-eq val val) (gives lift-fn sym) (takes note-lift sxb lament lament vals)
- (takes extern? _ fval vals) (type trie (or nil lament (pair trie trie))) (type plantree (or (pair int (pair lift-plan nil)) (pair (pair plantree plantree) int))) (type lifts (or nil plantree)) (type lamtab (pair lifts trie)) (takes entry int lamtab) (gives entry lament) (takes lifted-only trie int) (gives lifted-only lifts) (takes lam-tries trie) (gives lam-tries lamtab) (takes entry int lamtab) (gives lift ratom) (gives lift-part ratom) (gives named ratom) (takes named sxb ratom)
+ (takes extern? _ fval vals) (type trie (or lament (pair trie trie)))  (type plantree (or (pair int (pair lift-plan nil)) (pair (pair plantree plantree) int))) (type lifts (or nil plantree)) (type lamtab (pair lifts trie)) (takes entry int lamtab) (gives entry lament) (takes lifted-only trie int) (gives lifted-only lifts) (takes lam-tries trie) (gives lam-tries lamtab) (takes entry int lamtab) (gives lift ratom) (gives lift-part ratom) (gives named ratom) (takes named sxb ratom)
  (gives lift-pair ratom) (takes lift-pair sxb ratom ratom) (gives lift-all (seq ratom)) (gives emit rsym) (gives variant rsym) (takes vname-of known) (gives vname-of vname) (takes made-line fval) (gives made-line int) (gives named-const sym)
  (gives const-name nameval) (gives key-name sym) (gives fresh sym) (gives num->sym sym) (gives lift-const ratom) (gives const-term ratom) (gives rebuild-all vals) (gives float-name nameval)
  (gives pair-name nameval) (gives quote-name nameval) (gives fault val) (gives entry lament) (takes pd-bts (seq binding-mode) vals) (type given (pair any (or nil (pair (lits syntax) nil))))
@@ -544,7 +543,6 @@
  (takes named-ats nowmap ints names) (gives named-ats nowmap) (takes any-mixed? ints nows) (takes ats-asked cellmap nowmap rbinds) (gives ats-asked ints) (takes mixed-loads cellmap nowmap rterm ints)
  (gives mixed-loads ints) (takes mixed-alone nows nows nows) (gives mixed-alone int) (takes arm-end rbinds) (gives arm-end rterm) (takes arm-giving rbinds rterm) (gives arm-giving rterm)
  (gives split-end (pair rbinds nows)) (gives split-arm (pair rbinds nows)) (takes known-named fxb (seq lament)) (gives known-named (seq lament)) (takes resulted-as lament result-mode) (gives resulted-as lament) (takes vr-near? nameset sym) (type hitfacts (seq (pair rterm rterm))) (type hitnames (or nil (pair int (seq (pair sym rterm))) (block (rest hitnames))))  (type hitrest (pair sym (pair names (pair rterm nil)))) (type hitcalls (or nil (pair int (seq (pair sym names))) (block (rest hitcalls))))  (type hits (block nameset (seq hitrest) hitcalls))
-
  (type nbvals (or nil (pair int (seq (pair sym rterm))) (block (rest nbvals)))) (takes ct-guarded snfacts rdfns sym rlam rterm) (gives ct-guarded rterm) (takes ct-cuts names (seq rdcall)) (gives ct-cuts nameset) (takes ct-named-args sym sym names rterms rterms rterms) (gives ct-named-args rterm) (takes ct-all rterms) (gives ct-all rterm) (takes ct-tests snfacts sym names rterm) (gives ct-tests rterms) (takes ct-ups snfacts names rdsteps rterm) (gives ct-ups (seq ctup)) (takes ct-top nameset sym rterm) (gives ct-top (or nil (pair rterm nil))) (takes ct-sum? snfacts nameset sym rdstep) (takes ct-ranges snfacts (seq ctup) names) (gives ct-ranges rterms) (takes ct-range snfacts rterm int int) (gives ct-range rterms) (takes used-in rowned rterm) (gives used-in int) (takes sd-unmeasured rterm) (gives sd-unmeasured rterm) (takes slot-store? rterm _) (takes vr-helds snlook snst vrhome rlam rterms) (gives vr-helds (seq helds)) (takes vr-best int (seq rterms)) (gives vr-best (seq rterms)) (takes vr-first snlook snst vrhome rlam names ints vrpart (seq helds) rbinds rterm) (gives vr-first (or nil rterm)) (takes vr-mixed? snlook snst snfacts rterm) (takes vr-live snlook snst snfacts rterm) (gives vr-live int) (takes vr-with snlook snst snfacts sym rterm) (gives vr-with snfacts) (takes vr-parts? snlook snst sym vrpart snfacts _) (takes vr-handed? sym names nameset sym rterm) (takes vr-parted snlook snst vrin snfacts rterm sym rterm) (gives vr-parted rterm) (takes vr-named snlook snst vrin snfacts sym rterm (-> (snfacts) rterm)) (gives vr-named rterm) (takes vr-lifted snlook snst sym vrpart snfacts rterms) (gives vr-lifted (or nil rterm)) (takes vr-mixed-at snlook snst vrpart snfacts names rterms int) (gives vr-mixed-at int) (takes opened-as sym rterm) (gives opened-as rterm) (takes vr-in-order sym int int rterms rterms) (gives vr-in-order rterm) (takes vr-bit snlook sym rterm) (gives vr-bit int) (takes vr-entered snlook snst sym names names ints snfacts rterms rterms) (gives vr-entered rterm) (takes vr-told ints ints rterms) (gives vr-told ints) (takes vr-tests ints ints rterms) (gives vr-tests rterms) (takes vr-kept vrhome rlam (seq rbind) rbinds (-> () rterm)) (gives vr-kept (or nil rterm)) (takes vr-unmade sym (seq vrway) (seq rbind)))
 ((writes)
  (type tests (seq (pair lterm bool))) (type lplace (pair (or sym int) (pair lterm tests))) (type lplaces (seq lplace)) (type fnor (or lamnode (lits #f))) (type asks (seq (pair int int)))
@@ -568,13 +566,9 @@
  (takes kn-ended-all snfacts rterms) (takes kn-empty? rterm) (takes kn-date snfacts rterm) (takes kn-field? sym) (gives kn-place sym) (gives kn-ended-all snfacts) (gives kn-date sym)
  (takes kn-with snfacts rterm names) (takes calm-but? bool rterm) (takes kn-ends snfacts sym) (takes kn-place rterm)
      
-     
-     
                  (takes kn-live? snfacts rterm) (takes kn-size-test? rterm)
  (takes calm-by? rterms) (takes us-said? rterm _) (takes us-values rterm) (gives us-values names) (takes us-closed ownnames rterm) (gives us-closed rterm) (takes us-given ownnames rlet)
  (gives us-given rterm) (takes us-fed sym names rterm) (gives us-fed rterm) (takes us-called? sym rterm)
-     
-    
     
      (takes told-rooms snfacts rterm) (gives told-rooms snfacts) (takes rooms-in snfacts snfacts rterm)
  (gives rooms-in rterm) (takes opened-calls snlook rterm) (gives opened-calls rterm) (takes ow-defs snlook rterm namelams) (gives ow-defs namelams) (takes ow-def snlook sym rterm namelams)
@@ -585,6 +579,5 @@
  (takes whole-bound sym rterm rterm) (gives whole-bound rterm) (takes read-float sym sym rterm) (gives read-float rterm) (takes same-float sym sym rterm rterm (-> () rterm))
  (gives same-float rterm) (takes floated sym sym rterm) (gives floated rterm) (takes kind-wanted sym rterm) (gives kind-wanted sym)  (takes number-named rterm)
  (gives number-named sym) (takes vr-bits snlook rterm nameints) (gives vr-bits nameints) (takes vr-noted sym int nameints) (gives vr-noted nameints)     
-     
   (takes vr-back _ rterm) (gives vr-back rterm) (takes vr-back-in vrhome _ rterm) (gives vr-back-in rterm) 
   )
