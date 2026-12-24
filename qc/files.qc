@@ -19,4 +19,5 @@
  (wasm-parser qc/kernel/lib/list.qc qc/kernel/lib/f64.qc qc/kernel/bytes.qc qc/kernel/wasm-tree.qc qc/kernel/syntax/core.qc qc/kernel/syntax/wasm.qc)
  (wasm qc/kernel/flow.qc qc/kernel/frame.qc qc/kernel/bytes.qc qc/kernel/float-text.qc qc/kernel/wasm-tree.qc qc/kernel/wasm-num.qc qc/kernel/wasm.qc)
  (jones core qc/qx/text.qc qc/qx/work.qc qc/kernel/reason.qc qc/qx/jones.qc)
+ (c-printer qc/kernel/lib/list.qc qc/qx/text.qc qc/qx/c-print.qc)
  (check qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/pack.qc qc/kernel/lib/names.qc qc/kernel/ops.qc qc/qx/text.qc qc/qx/work.qc))
