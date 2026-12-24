@@ -1,4 +1,3 @@
-(data Ran (Ran (status int status-of) (ms int ms-of) (out sym out-of) (err sym err-of) (peak int)))
 (data Law (Law (name sym) (verdict (or bool sym))))
 (data Case (Case (file sym) (want sym) (job (seq (or sym int)) case-job)))
 (data Cell (Cell (corpus sym) (tier sym) (cases (seq Case))))

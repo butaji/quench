@@ -59,6 +59,12 @@ try in "fewer open steps" 10 ok 1
 try out "open steps that rise again" 10 ok 2
 try in "no open steps" 10 ok 0
 try out "open steps after none" 10 ok 1
+# A submodule that a commit turned into a link to another tree's folder.
+printf '[submodule "data"]\n\tpath = data\n\turl = ../data\n' > .gitmodules; git add .gitmodules; git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),data"; mkdir data
+git commit -qm submodule; bash "$PUSH" > "$T/log" 2>&1 || true; git fetch -q; is "a submodule is pushed" "$(git rev-parse HEAD)" "$(git rev-parse origin/v2-experimental)"
+rmdir data; ln -s /elsewhere data; git commit -qam "a link"; bash "$PUSH" > "$T/log" 2>&1 || true; git fetch -q
+is "a link in a submodule's place" "$(git rev-parse HEAD^)" "$(git rev-parse origin/v2-experimental)"; grep -q "no submodule any more in this commit: data" "$T/log" || { cat "$T/log"; exit 1; }
+git reset -q --hard HEAD^; git rm -q --cached data; git rm -qf .gitmodules; git commit -qm "no submodule"; git push -q origin HEAD:v2-experimental
 # A row of the running check that another machine claimed: its passed answer is taken; a failed or silent helper means the row runs here.
 O=$T/offer; mkdir "$O"; ln -sfn "$O" target/qx-away
 printf '#!/bin/sh\necho "here $2"\n' > "$T/here"; chmod +x "$T/here"

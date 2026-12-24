@@ -9,4 +9,4 @@ local function run(rounds)
   end
   return c.v
 end
-print(run(16000) == 16000000 and "ok" or "wrong")
+print(run(48000) == 48000000 and "ok" or "wrong")

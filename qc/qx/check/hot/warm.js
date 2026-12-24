@@ -5,4 +5,4 @@ function run(rounds) {
   for (var r = 0; r < rounds; r++) for (var i = 1; i <= 1000; i++) c.add(i % 3);
   return c.v;
 }
-print(run(12000) === 12000000 ? "ok" : "wrong");
+print(run(36000) === 36000000 ? "ok" : "wrong");

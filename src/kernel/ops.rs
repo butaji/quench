@@ -107,8 +107,6 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-list", super::sys::list_dir),
     ("%sys-clock", |m, _| m.mk_int(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64))),
     ("%sys-args", super::sys::args),
-    ("%sys-run", super::sys::run),
-    ("%sys-result", super::sys::result),
     ("%sys-show", super::sys::show),
     ("%sys-parse", super::sys::parse),
     ("%sys-eval", super::sys::eval),

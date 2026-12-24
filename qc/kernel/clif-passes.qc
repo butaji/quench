@@ -220,7 +220,7 @@
 (define (vl cx xs) (-> (PCx (seq data)) (or sym int)) (let ((v (fresh cx (quote v)))) (begin (emit! cx (%cons (quote =) (%cons v xs))) v)))
 (define (close! cx) (code! cx BLOCKS (%cons (app (code-at cx CUR-HEAD) (rev (code-at cx CUR))) (code-at cx BLOCKS))))
 (define INLINE-COST 9)
-(define ONCE-COST 12)
+(define ONCE-COST 9)
 (define FEW-COST 16)
 (define OPEN-DEPTH 3)
 (data Small (Small (f Expr) (size int)) (NoSmall (n nil)))
