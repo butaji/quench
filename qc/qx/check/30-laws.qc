@@ -50,7 +50,7 @@
 (define (prog-parts) (list (EVAL-ON-PROG) (program-in (FACT))))
 (define (on-image img name data) (let ((f (tmp name))) (begin (%sys-write f (%sys-show data)) (list (%symcat (dir-of (qx)) (quote quench)) img f))))
 (define (drop-images imgs) (run-jobs (list (%cons (quote rm) (%cons (quote -f) (app imgs (map (fn (i) (%symcat i (quote .map))) imgs)))))))
-(define (compiler-main term) (list (quote let) (list (list (quote svals) (IN))) (say-term term)))
+(define (compiler-main term) (list (quote let) (list (quote (clean-up finish)) (list (quote svals) (IN))) (say-term term)))
 (define (size-verdict made most) (if (< most (%byte-len (text-or-empty made))) (cat (list (itos (%byte-len (text-or-empty made))) (quote " bytes, at most ") (itos most))) #t))
 (define (power-verdict power three)
   (if (%null? (faults power))
