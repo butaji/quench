@@ -148,7 +148,7 @@
   (let ((own (fold (fn (b w) (if (mem? (%car b) tops) (walk-token (%car b) w) (walk-bind (%car b) w))) w bs)))
     (walk-term body (fold (fn (b w) (walk-term (cadr b) w)) (walk-token (quote end) own) bs))))
 (define (lam-row e)
-  (let ((w (walk-term (e-body e) (fold walk-bind (walk-of 0 (quote ()) (quote ()) (list (len (e-pids e)) (len (e-fvs e)) (e-pdyn e) (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr e)))))))) (app (e-pids e) (e-fvs e))))))
+  (let ((w (walk-term (e-body e) (fold walk-bind (walk-of 0 (quote ()) (quote ()) (list (len (e-pids e)) (len (e-fvs e)) (e-pdyn e) (%cdr (%cdr (%cdr (%cdr (%cdr e))))))) (app (e-pids e) (e-fvs e))))))
     (%cons e (%cons (quote ()) (%cons (walk-refs w) (hash-name (quote k) (walk-tokens w)))))))
 (define (targets-in t acc)
   (cond ((not (pair? t)) acc)
