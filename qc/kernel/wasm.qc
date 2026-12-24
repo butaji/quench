@@ -70,7 +70,12 @@
       (if (%null? (%cdr ps)) (cput (%car ps) sc)
           (let ((a (cput (%car ps) sc)) (b (cputs (%cdr ps) sc))) (fn (from to) (begin (a from to) (b from to)))))))
 
-(define (cs-all ss sc) (-> ((seq Stmt) Scope) Act) (if (%null? ss) END (cs-seq (cs (%car ss) sc) (cs-all (%cdr ss) sc))))
+(define (flow s) (-> (Stmt) sym)
+  (match s
+    ((Leave _) (quote off)) ((Again _) (quote off)) ((Trap) (quote off)) ((Labeled _ _) (quote some)) ((Repeat _ _) (quote some)) ((Switch _ _ _) (quote some))
+    ((If _ a b) (flow-either (flow-seq a (quote on)) (flow-seq b (quote on))))
+    (else (quote on))))
+(define (cs-all ss sc) (-> ((seq Stmt) Scope) Act) (if (%null? ss) END (cs-then (flow (%car ss)) (cs (%car ss) sc) (cs-all (%cdr ss) sc))))
 (define (cs s sc) (-> (Stmt Scope) Act)
   (match s
     ((Set p) (let ((put (cput p sc))) (fn (env) (begin (put env env) NORMAL))))

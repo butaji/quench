@@ -24,6 +24,7 @@
 (define (guarded-in v thunk) (%seg-mark v (fn (u) (%cons OK (thunk)))))
 (define (guarded thunk) (guarded-in (%seg-ask) thunk))
 (define YIELD (quote yield))
+(define (yield-out v) (shift k (%cons YIELD (%cons v k))))
 (define (same? a b) (%eq (%addr a) (%addr b)))
 
 
@@ -36,6 +37,7 @@
 (define (neg-digit-codes n acc)
   (let ((acc2 (%cons (%sub 48 (%rem n 10)) acc)))
     (if (%lt n -9) (neg-digit-codes (%div n 10) acc2) acc2)))
+(define (int-text n) (-> (int) sym) (%sys-text n))
 (define (int-codes n)
   (if (%lt n 0) (%cons 45 (neg-digit-codes n (quote ()))) (digit-codes n (quote ()))))
 (define (str-lt a b i)
@@ -60,6 +62,16 @@
   (cond ((%eq? rest END) run)
         ((%eq? run END) rest)
         (else (fn (env) (let ((r (run env))) (if (%eq? r NORMAL) (rest env) r))))))
+(define (cs-then how run rest)
+  (case how
+    ((on) (if (%eq? run END) rest (if (%eq? rest END) run (fn (env) (begin (run env) (rest env))))))
+    ((off) run)
+    (else (cs-seq run rest))))
+(define (flow-either a b) (-> (sym sym) sym) (if (%eq? a b) a (quote some)))
+(define (flow-seq ss so)
+  (if (%null? ss) so
+      (let ((f (flow (%car ss)))) (cond ((%eq? f (quote off)) f) ((%eq? f (quote on)) (flow-seq (%cdr ss) so)) (else (flow-seq (%cdr ss) f))))))
+(define (cleared-after run xs clear) (if (%null? xs) run (fn (env) (let ((r (run env))) (begin (clear env xs) r)))))
 (define (loop-sig r labels)
   (if (%eq? r NORMAL) GO (loop-abrupt r labels)))
 (define (loop-abrupt r labels)

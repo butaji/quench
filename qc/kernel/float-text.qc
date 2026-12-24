@@ -1,6 +1,5 @@
-(define (dec-text n) (-> (int) sym) (%sys-text n))
 (define (num-str v) (-> ((or int float)) sym)
-  (if (int? v) (dec-text v)
+  (if (int? v) (int-text v)
       (cond ((fnan? v) (quote NaN)) ((%feq v FINF) (quote Infinity)) ((%feq (%fsub 0.0 v) FINF) (%symcat (quote -) (quote Infinity)))
             ((%feq v 0.0) "0") ((%flt v 0.0) (%symcat (quote -) (num-str (%fsub 0.0 v))))
             (else (let ((d (shortest-digits v))) (sci-text (%car d) (%cdr d)))))))
