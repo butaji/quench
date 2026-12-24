@@ -33,3 +33,4 @@
 (define (mutable-reading? h) (case (op-acts h) ((slot memory) #t) (else #f)))
 (define (reading? h) (case (op-acts h) ((part slot memory) #t) (else #f)))
 (define BIT-OPS (keep (fn (h) (%eq? (op-acts h) (quote total))) (ops-giving OPS (quote (bit)))))
+(define FLAT-ANSWER 1048576)

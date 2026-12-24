@@ -53,6 +53,8 @@
         (CkAloneWrong (quote sealed-name.qc) "a plain symbol was used as a sealed name")
         (CkAloneWrong (quote code-nil.qc) "an empty term was accepted as code")
         (CkAloneWrong (quote late-bare.qc) "a late value without its kinds was accepted")
+        (CkAlone (quote kinds-made.qc))
+        (CkAloneWrong (quote kinds-any.qc) "any kind was accepted as a plain number")
         (CkAloneWrong (quote code-constant.qc) "code for a constant was put together by hand")
         (CkAloneWrong (quote code-test.qc) "code for a test was put together by hand")
         (CkAloneWrong (quote code-let.qc) "code for a let was put together by hand")
