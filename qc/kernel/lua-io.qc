@@ -1,7 +1,7 @@
 (data (LuaProgram state)
   (LuaProgram (in LuaTable) (out LuaTable) (temp-count int) (file-count int) (loading (seq sym)) (file-meta LuaTable) (stdin LuaTable) (stdout LuaTable) (stderr LuaTable)
            (parse (-> (sym sym sym) Chunk Answer)) (random Rng) (gc-mode str) (gc-on bool) (final-numbers LuaTable) (final-order LuaTable) (final-last int) (final-now bool)
-           (loaded LuaTable) (package LuaTable) (registry LuaTable) (light LuaTable) (globals LuaTable) (type-metas LuaTable) (functions LuaTable) (main Coroutine) (learned Learning) (pending Done) (arguments LuaTable) (held (seq Cache)) (holds bool) (warns bool) (named Dict)))
+           (loaded LuaTable) (package LuaTable) (registry LuaTable) (light LuaTable) (globals LuaTable) (type-metas LuaTable) (functions LuaTable) (main LuaThread) (learned Learning) (pending Done) (arguments LuaTable) (held (seq Cache)) (holds bool) (warns bool) (named Dict)))
 (define (fill-kv t ps) (-> (LuaTable (seq (pair Value Value))) LuaTable)
   (if (%null? ps) t (begin (set-own t (%car (%car ps)) (%cdr (%car ps))) (fill-kv t (%cdr ps)))))
 (define (mk-table ps) (-> ((seq (pair Value Value))) LuaTable) (let ((t (table0))) (begin (fill-kv t ps) t)))
