@@ -181,7 +181,7 @@
 (define (compilers! cells)
   (let* ((kinds (nm-set-of (map (fn (c) (match c ((Cell name tier _) (if (%eq? tier (quote p1-value)) (corpus-lang name) (quote none))))) cells)))
          (langs (keep (fn (l) (nm-has? kinds l)) (quote (lua js)))))
-    (each (fn (step) (run-all (map (fn (l) (list (qx) (quote show) step (%symcat "x." l))) langs))) (quote (image compiler compiler-image)))))
+    (each (fn (step) (run-all (map (fn (l) (list (qx) (quote show) step (%symcat "x." l))) langs))) (quote (image analysis)))))
 (define (run-staged jobs ch)
   (let ((all (run-ordered (app (START-JOBS ch) jobs))) (n (len (START-JOBS ch))))
     (%cons (take all n) (drop all n))))

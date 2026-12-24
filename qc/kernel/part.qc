@@ -42,3 +42,4 @@
       (let* ((r (top-fns t (quote ()))) (x (fresh st (quote m))) (ds (%cons (list x (list (quote fn) (quote ()) (%cdr r))) (rev (%car r))))
              (made (concat-map (fn (g) (group-typed st g n)) (cut-groups ds GROUP-ROOM (quote ()) (quote ())))))
         (let-over (keep (fn (d) (not (%eq? (%car d) x))) made) (pt-body made x (%cdr r))))))
+(define (let-over bs t) (if (pair? bs) (list (quote let) bs t) t))
