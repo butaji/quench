@@ -95,7 +95,7 @@
         ((%eq? (%car t) (quote let)) (kl-first-in st w (kl-inner t))) ((%eq? (%car t) (quote if)) (kl-first-if st w (cadr t) (caddr t) (cadddr t)))
         ((pair? (%car t)) (quote ())) (else (kl-first-of st w (%cdr t)))))
 (define (kl-first-in st w l) (if (pair? l) (kl-asked st w (cadr (%car (cadr l)))) (quote ())))
-(define (kl-first-if st w c a b) (let ((r (kl-asked st w c))) (if (pair? r) r (if (quiet? c) (kl-first-both st w (kl-asked st w a) b) r))))
+(define (kl-first-if st w c a b) (let ((r (kl-asked st w c))) (if (pair? r) r (if (atom? c) (kl-first-both st w (kl-asked st w a) b) r))))
 (define (kl-first-both st w r b) (if (pair? r) (if (equal? r (kl-asked st w b)) r (quote ())) r))
 (define (kl-first-of st w ts)
   (if (%null? ts) (quote ()) (let ((r (kl-asked st w (%car ts)))) (if (pair? r) r (if (calm? (%car ts)) (kl-first-of st w (%cdr ts)) (quote ()))))))
