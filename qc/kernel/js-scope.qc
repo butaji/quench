@@ -38,7 +38,7 @@
 (define (global-lex-of name rm) (lex-lookup (realm-lex rm) name))
 (define (lex-lookup lex name) (-> (LexTable sym) (or GlobalLex nil)) (tbl-get lex name (quote ())))
 (define (lex-assign l v) (-> (GlobalLex JSValue) JSValue)
-  (match l ((GlobalLex kind env i) (begin (late-get env i) (if (%eq? kind (quote const)) (throw-type (quote const-assign)) (env-put env i v))))))
+  (match l ((GlobalLex kind env i) (begin (late-get env i) (if (%eq? (bare-kind kind) (quote const)) (throw-type (quote const-assign)) (begin (env-put env i (if (soft-kind? kind) (soften v) v)) v))))))
 (define (lex-read l) (-> (GlobalLex) JSValue) (match l ((GlobalLex kind env i) (late-get env i))))
 (define (global-assign name v strict rm)
   (let ((l (global-lex-of name rm)))
