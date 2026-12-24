@@ -82,7 +82,7 @@
   ((Continue = Continue) (label (or nil Word)))
   ((Throw = Throw) (value Expr) (at int))
   ((Try = Try) (body Stmt) (param (or nil Target)) (handler (or nil Stmt)) (finally (or nil Stmt)))
-  ((Switch = Switch) (of Expr) (cases (seq Case)) (at int))
+  ((Switch = Switch) (of Expr) (cases (seq Case)) (at int) (text sym))
   ((Labeled = Labeled) (label Word) (body Stmt))
   ((With = With) (of Expr) (body Stmt))
   ((Empty = Empty))

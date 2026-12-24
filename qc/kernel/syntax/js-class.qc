@@ -313,7 +313,7 @@
   (match s
     ((Return value _) (if (%and ar 8) 1 (cls-opt-expr-bad? value sp sc ar)))
     ((Throw value _) (cls-expr-bad? value sp sc ar))
-    ((Switch of cases _) (if (cls-expr-bad? of sp sc ar) 1 (cls-any-bad? cls-case-bad? cases sp sc ar)))
+    ((Switch of cases _ _) (if (cls-expr-bad? of sp sc ar) 1 (cls-any-bad? cls-case-bad? cases sp sc ar)))
     ((Labeled _ body) (cls-stmt-bad? body sp sc ar))
     ((With of body) (if (cls-expr-bad? of sp sc ar) 1 (cls-stmt-bad? body sp sc ar)))
     ((ClassDecl c) (cls-expr-bad? c sp sc ar))

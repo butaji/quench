@@ -375,7 +375,7 @@
   (if (tk? t (quote finally)) (block-node cx (nx t)) (%cons (quote ()) t)))
 (define (switch-stmt cx t)
   (let* ((d (paren-expr cx (nx t))) (u (want (%cdr d) (quote {))) (r (switch-cases cx u 0 (quote ()))))
-    (%cons (Switch (%car d) (rev (%car r)) (tstart t)) (nx (%cdr r)))))
+    (let ((z (nx (%cdr r)))) (%cons (Switch (%car d) (rev (%car r)) (tstart t) (text-to t z)) z))))
 (define (switch-cases cx t dflt cs)
   (if (tk? t (quote })) (%cons cs t)
       (let* ((tr (case-test cx t dflt)) (u (want (%cdr tr) (quote :))) (body (case-body cx u (quote ()))))
