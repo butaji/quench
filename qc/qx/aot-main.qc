@@ -34,7 +34,7 @@
         (js-inputs (parsed (js-joined (fn (f) (%sys-read f)) src file)) file)
         (%cons lang (list (list (quote lua-tree) (parsed (lua-parser-fn (no-shebang src) file (quote script))) (quote syntax)))))))
 (define (temp-base) (let ((d (%sys-env "TMPDIR"))) (if (%null? d) "/tmp" d)))
-(define (ran argv) (begin (%sys-run (list argv) 3600000) (if (%eq? (%sys-result 0 0) 0) "" (cat (list "failed: " (%sys-text (%sys-result 0 2)) (%sys-text (%sys-result 0 3)))))))
+(define (ran argv) (begin (%sys-run (list argv) (JOB-MS)) (if (%eq? (%sys-result 0 0) 0) "" (cat (list "failed: " (%sys-text (%sys-result 0 2)) (%sys-text (%sys-result 0 3)))))))
 (define (written f t) (if (%eq? 0 (%sys-write f t)) "" (%symcat "cannot write " f)))
 (define (first-error steps) (if (pair? steps) (let ((e ((%car steps)))) (if (%eq? e "") (first-error (%cdr steps)) e)) ""))
 (define (aot file out)

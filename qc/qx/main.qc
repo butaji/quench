@@ -176,14 +176,16 @@
 (define (job-argv j io) (match j ((Job _ _ img _ _) (list (cat (list (dir-of (EXE)) "quench")) img (cat (list io ".in")) (cat (list io ".out")))) ((Spawn _ argv) argv)))
 (define (jobs-go! js ios)
   (begin (each-pair (fn (j io) (match j ((Job _ _ _ write! _) (if (write! (cat (list io ".in"))) 0 (fail (cat (list "cannot write " io ".in"))))) ((Spawn _ _) 0))) js ios)
-         (%sys-run (map-pair job-argv js ios) 600000)
+         (%sys-run (map-pair job-argv js ios) (JOB-MS))
          (each-at (fn (i j io) (job-ran! i j io)) 0 js ios)
          (each-pair job-done! js ios)))
 (define (job-ran! i j io)
   (match j
     ((Job _ _ img _ _)
      (begin (%sys-remove (cat (list io ".in")))
-            (if (= (%sys-result i 0) 0) (%sys-out 2 (%sys-result i 3)) (fail (cat (list (base-of img) ": " (%sys-result i 2) (%sys-result i 3)))))))
+            (cond ((= (%sys-result i 0) 0) (%sys-out 2 (%sys-result i 3)))
+                  ((= (%sys-result i 0) -1) (fail (cat (list "pass " (job-label j) " (" (base-of img) ") ran over the job limit of " (itos (JOB-MS)) " ms"))))
+                  (else (fail (cat (list (base-of img) ": " (%sys-result i 2) (%sys-result i 3))))))))
     ((Spawn _ _) 0)))
 (define (job-done! j io)
   (match j
