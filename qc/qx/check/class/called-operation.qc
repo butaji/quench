@@ -1,0 +1,13 @@
+(data (Code bare)
+  (IsCode (any (or int sym
+    (sealed activated (pair (lits %add %load) (pair Code (pair Code nil))))
+    (sealed activated (pair (but quote let fn if %add %load) (seq Code)))
+    (code (pair (but quote let fn if (ops)) (seq Code)))))))
+(data (Proven bare) (IsProven (any (sealed proven (pair sym (pair int nil))))))
+(define (proven op n) (-> (sym int) Proven) (list op n))
+(define (activated op as p) (-> (sym (seq Code) Proven) Code)
+  (if (%eq? (%car p) op) (case op ((%add %load) (if (%eq? (%kind as) (quote list)) (if (%eq? (%kind (%cdr as)) (quote list)) (list op (%car as) (%car (%cdr as))) (%exit 1)) (%exit 1))) ((quote let fn if) (%exit 1)) (else (%cons op as))) (%exit 1)))
+(define (added a b) (-> (Code Code) Code) (activated (quote %add) (list a b) (proven (quote %add) 2)))
+(define (called f as) (-> (sym (seq Code)) Code) (if (%eq (%symbyte f 0) 37) (%exit 1) (case f ((quote let fn if) (%exit 1)) (else `(,f ,@as)))))
+(define (loose f as) (-> (sym (seq Code)) Code) (case f ((quote let fn if) (%exit 1)) (else `(,f ,@as))))
+(%cons (loose (quote f) (list (added 1 2))) (called (quote g) (quote ())))
