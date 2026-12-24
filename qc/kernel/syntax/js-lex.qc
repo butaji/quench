@@ -248,7 +248,8 @@
     (if (xdigit? c)
         (if (%lt 1114111 v) 0 (brace-escape-ok? s (%add p 1) (%add (%mul v 16) (xvalue c)) 1))
         (if (if n (%eq c 125) 0) (%le v 1114111) 0))))
-(define (escape-ok? s p) (if (%eq (byte s p) 123) (brace-escape-ok? s (%add p 1) 0 0) (all? (fn (i) (xdigit? (byte s (%add p i)))) (quote (0 1 2 3)))))
+(define (escape-ok? s p) (if (%eq (byte s p) 123) (brace-escape-ok? s (%add p 1) 0 0) (xdigits? s p 4)))
+(define (xdigits? s p n) (if (%eq n 0) #t (if (xdigit? (byte s p)) (xdigits? s (%add p 1) (%sub n 1)) #f)))
 
 (define (template-rest t) (-> (Token) Token) (tmpl-go (tsrc t) (%add (tstart t) 1) 1 (quote ()) (quote ()) (tstart t) (nl? t) (tprev t)))
 (define (tmpl-go s p ok buf raw a nl pe) (-> (Source int int (seq (or int sym)) (seq (or int sym)) int int int) Token)
