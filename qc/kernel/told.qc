@@ -35,7 +35,7 @@
 (define (told-params st s env own ps as) (if (if (pair? ps) (pair? as) #f) (told-params st s env (names-put own (%car ps) (sn-as-named (told-seen st s env (%car as)) (sn-named (%car ps)))) (%cdr ps) (%cdr as)) own))
 (define (atoms-for ps as) (if (if (pair? ps) (pair? as) #f) (if (atom? (%car as)) (%cons (%cons (%car ps) (%car as)) (atoms-for (%cdr ps) (%cdr as))) (atoms-for (%cdr ps) (%cdr as))) (quote ())))
 (define (told-seen st s env a)
-  (cond ((atom? a) (%car (sn-walk st s env a))) ((not (pair? a)) ANY-FACTS) ((%eq? (%car a) (quote fn)) FN-FACTS) (else (let ((h (%car a))) (if (sym? h) (made-facts h (quote ()) #f) ANY-FACTS)))))
+  (cond ((atom? a) (%car (sn-walk st s env a))) ((not (pair? a)) ANY-FACTS) ((%eq? (%car a) (quote fn)) FN-FACTS) (else (let ((h (%car a))) (if (sym? h) (proven-facts (proven h (quote ()) #f)) ANY-FACTS)))))
 (define (tells? st s env t)
   (cond ((not (pair? t)) #f) ((case (%car t) ((quote fn) #t) (else #f)) #f)
         ((%eq? (%car t) (quote if))

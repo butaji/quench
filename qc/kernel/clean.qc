@@ -297,7 +297,7 @@
   (if (pair? s) (if (%eq? (%car s) (quote is)) (if (const? st (cadr s)) (if (truthy-k (cval st (cadr s))) (quote yes) (quote no)) (quote none)) (quote yes)) s))
 (define (op-shape st t ss)
   (cond ((any? (fn (s) (%eq? s (quote never))) ss) (quote never))
-        ((all? atom-shape? ss) (let ((e (if (sym? (%car t)) (did-now st (%car t) (map constant-in ss)) (quote ())))) (if (pair? e) (datum-shape st (cval st (%car e))) (kind-op st (%car t) (%cdr t) ss))))
+        ((all? atom-shape? ss) (let ((e (if (sym? (%car t)) (answer-now st (%car t) (map constant-in ss)) (quote ())))) (if (pair? e) (datum-shape st (cval st (%car e))) (kind-op st (%car t) (%cdr t) ss))))
         (else (kind-op st (%car t) (%cdr t) ss))))
 (define (shape-in-args ss i) (item-or ss i (quote none)))
 (define (kind-op st h as is) (kind-of-op st h as (map (fn (s) (opened-datum st s)) is)))

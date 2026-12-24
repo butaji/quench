@@ -6,7 +6,7 @@
 (define (mix-call in)
   (let ((a (kid in 1)) (b (kid in 2)))
     (if (pair? a) (mix-by (%sys-text (kid in 0)) a b) (%cons (quote mix-error) (quote "a program was expected")))))
-(define (mix-by how a b) (-> (sym (pair data data) data) any)
+(define (mix-by how a b) (-> (sym rterm data) any)
   (case how
     ((mix) (mix a (call-givens b)))
     ((mix-extern) (mix-extern a (call-givens b)))
