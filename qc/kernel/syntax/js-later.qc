@@ -1,6 +1,6 @@
 (data FnHead (FnHead (name (or nil Word)) (params (seq Target)) (gen int) (async int) (arrow int) (method int)))
 (define (LATER-BYTES) 64)
-(define (HTML) 8192)
+(define (HTML) 65536)
 (define (fn-body head cx fcx open) (-> (FnHead int int Token) (pair (seq Stmt) Token))
   (let* ((src (tsrc open)) (known (known-nest src (tend open))))
     (if (%null? known) (let ((r (body-until fcx (nx open) (quote })))) (%cons (if (%null? (src-nests src)) (body-or-later head cx fcx open (%car r) (%cdr r)) (%car r)) (%cdr r)))
@@ -34,7 +34,7 @@
            (let ((names (words-in body #t cx (words-in ps #t cx (quote ())))))
              (if (if (stays? names arrow) #t (not (later-fits? from size))) body
                  (begin (ee-fn-core name ps body gen async arrow method 0 (fn-early cx) method 0)
-                        (list (Later (src-text src) (later-at from size) (later-info (if (src-flag src) (%or fcx (HTML)) fcx) (ee-use-strict? body) (facts-of names))
+                        (list (Later (src-text src) (later-at from size) (later-info (if (script-src? src) (%or fcx (HTML)) fcx) (ee-use-strict? body) (facts-of names))
                                      (%cons 0 (nm-keys names (quote ()))) (if (nm-has? names "%later") (nests-in body (quote ())) (quote ()))))))))))))
 (define (fn-early cx) (-> (int) Early) (Early (strict-in? cx) 1 0 0 0 (quote ()) (quote ()) 0 0 0 0 0 (if (module? cx) 1 0) (quote ())))
 (define (body-of-later text at info nests bits) (-> (sym int int (seq int) int) Script)

@@ -21,8 +21,8 @@
 
 (define (cut-in s a b) (-> (Source int int) CutText)
   (if (if (%eq? (src-name s) (quote whole)) #t (not (later-fits? a (%sub b a)))) (PlainText (text-in s a b)) (CutText (SrcCut (src-text s) (later-at a (%sub b a))))))
-(define (js-src text script whole) (src-of text (if whole (quote whole) (quote js)) script))
-(define (script-src? s) (src-flag s))
+(define (js-src text flag whole) (src-of text (if whole (quote whole) (quote js)) flag))
+(define (script-src? s) (%and (src-flag s) 1))
 (define (nx t) (lx-skip (tsrc t) (tend t) 0 (tend t)))
 (define (tok-first s) (lx-skip s 0 2 0))
 
@@ -49,7 +49,7 @@
 (define (id-start? cp) (if (%lt cp 128) (if (alpha? cp) 1 (%eq cp 36)) (if (within? cp 8204 8205) 0 (if (%eq cp 6158) 0 (if (%eq cp 11823) 0 (not (if (js-space? cp) 1 (ls-ps? cp))))))))
 (define (id-part? cp) (if (id-start? cp) 1 (if (digit? cp) 1 (if (%eq cp 8204) 1 (%eq cp 8205)))))
 
-(define (js-error msg) (fail msg))
+(define (js-error msg) (-> (sym) never) (fail msg))
 (define (lex-error) (js-error (quote Invalid-or-unexpected-token)))
 (define (unexpected) (js-error (quote Unexpected-token)))
 
