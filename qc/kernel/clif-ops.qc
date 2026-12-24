@@ -331,6 +331,7 @@
     (%cons (quote %peek) (fn (cx a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))
     (%cons (quote %word) (fn (cx a b as name) (raw-small cx (payload cx (vl cx (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))))
     (%cons (quote %poke) (fn (cx a b as name) (let ((w (bx cx b))) (begin (emit! cx (list (quote store) (TRUSTED) w (int-of cx a) 0)) w))))
+    (%cons (quote %fetch) (fn (cx a b as name) (begin (vl cx (list (quote call) (quote (keep (i64) (i64))) (quote kq_fetch) (int-of cx a))) (raw-int cx (k! 0)))))
     (%cons (quote %peek8) (fn (cx a b as name) (raw-small cx (vl cx (list (quote uload8) (TRUSTED) (int-of cx a) 0)))))
     (%cons (quote %poke8) (fn (cx a b as name) (begin (emit! cx (list (quote istore8) (TRUSTED) (int-of cx b) (int-of cx a) 0)) b)))))
 (define (str-ok? cx w) (branch-word cx (tagged? cx w (TAG-PTR)) (fn () (as-bit cx (is-kind cx (kind-byte cx w) (K-STR)))) (fn () (k! 0))))

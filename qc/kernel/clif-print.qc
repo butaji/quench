@@ -628,7 +628,7 @@
 (define (arg-at as i) (-> ((seq (or int sym)) int) (or int sym)) (cond ((not (pair? as)) 0) ((%eq i 0) (%car as)) (else (arg-at (%cdr as) (%sub i 1)))))
 (define (func! cx name sig)
   (begin (close! cx) (code! cx FUNCS (%cons (list name (clif-code cx (%cons (quote func) (%cons name (%cons sig (rev (code-at cx BLOCKS))))))) (code-at cx FUNCS)))))
-(define (shim-op cx name as) (shim cx (%symcat (quote kq_op) (num->sym-digits (len as))) (%cons (op-index cx name) (map (fn (w) (bx cx w)) as))))
+(define (shim-op cx name as) (shim cx (%symcat (quote kq_op) (num->sym-digits (if (%null? as) 1 (len as)))) (%cons (op-index cx name) (if (%null? as) (list (k! 0)) (map (fn (w) (bx cx w)) as)))))
 (define (op cx name as)
   (begin (at! cx name) (let ((a (if (%null? as) 0 (%car as))) (b (if (%null? as) 0 (if (%null? (%cdr as)) 0 (cadr as)))))
     (let ((f (tab-get (%load cx OPTAB) name)))
