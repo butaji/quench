@@ -12,6 +12,7 @@
 (define (job tier kind file args) (-> (sym sym sym (seq (or sym int))) (seq (or sym int)))
   (case tier
     ((bin) (app (list (BIN) file) args))
+    ((plain) (app (tested-run kind) (%cons "--no-jit" (%cons file args))))
     ((run) (if (program? kind) (app (tested-run kind) (%cons file args)) (app (list (qx) (quote show) (quote value)) (%cons (if (%eq? kind (quote laws)) (with-lib file) file) args))))
     (else (app (list (qx) (quote show) tier file) args))))
 (define (program? lang) (mem? lang (quote (lua wasm))))

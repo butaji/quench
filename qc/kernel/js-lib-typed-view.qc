@@ -26,7 +26,7 @@
   (let* ((d (dv-rec d0)) (imm (ty-imm-check (dv-buf d))) (i (ty-index idx)) (n (kind-size r)) (x ((kind-conv r) v)) (at (%add (dv-off d) i)))
     (begin (dv-check (dv-live d) i n) (ty-imm-check (dv-buf d))
            (if (truthy? le) ((kind-write r) (dv-bytes d) at x)
-               (let ((tmp (%bytes-new n))) (begin ((kind-write r) tmp 0 x) (ty-copy (dv-bytes d) at (dv-turned tmp 0 n) 0 n))))
+               (let ((tmp (%bytes-new n))) (begin ((kind-write r) tmp 0 x) (text-copy (dv-bytes d) at (dv-turned tmp 0 n) 0 n))))
            (quote ()))))
 (define (dv-rows rm r) (-> (Realm Kind) (seq Builtin))
   (list (bi2 (%symcat "get" (kind-base r)) 1 this-any arg-any arg-any (fn (d i le) (dv-get (dv-this rm d) i le r)))
