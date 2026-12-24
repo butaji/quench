@@ -271,8 +271,11 @@
 (define (ag-other-kind? v w) (-> (Val Val) truth)
   (match v
     ((Made _ h as) (match w
-      ((Made _ g bs) (if (if (%eq? h (quote %eq?)) (%eq? g (quote %eq?)) #f)
-                         (match (last-from v as) ((Known c) (ag-of-kind? (first-or as v) (%kind c) (first-or bs w) (last-from w bs))) (else #f)) #f))
+      ((Made _ g bs)
+        (if (%eq? h (quote %null?)) (ag-of-kind? (first-or as v) (%kind (quote ())) (first-or bs w) (last-from w bs))
+          (if (%eq? g (quote %null?)) (ag-of-kind? (first-or bs w) (%kind (quote ())) (first-or as v) (last-from v as))
+            (if (if (%eq? h (quote %eq?)) (%eq? g (quote %eq?)) #f)
+                (match (last-from v as) ((Known c) (ag-of-kind? (first-or as v) (%kind c) (first-or bs w) (last-from w bs))) (else #f)) #f))))
       (else #f)))
     (else #f)))
 (define (ag-of-kind? x k asked kind) (-> (Val sym Val Val) truth)
