@@ -41,4 +41,4 @@ for (let i = 0; i < 3; i++) {
 }
 const f = function foo(a, b) {};
 same([f.length, f.name, delete f.name, f.name, (() => {}).name], "2,foo,true,,");
-print("js keys ok");
+console.log("js keys ok");
