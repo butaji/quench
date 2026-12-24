@@ -36,7 +36,7 @@
 (define (ticking heat) (-> (Heat) truth) (changes heat) (let ((fuel (%sub (%load heat 2) 1))) (begin (%store heat 2 fuel) (%lt 0 fuel))))
 (define (calm? p) (-> ((or nil Spot)) truth) (if (%null? p) #t (if (%null? (%load p 0)) (%lt 1 (%load (%load p 4) 2)) #f)))
 (define POLL 100)
-(define (waits? heat) (-> (Heat) truth) (%eq (pays-of heat) 1))
+(define (waits? heat) (-> (Heat) truth) (%le (pays-of heat) (every-of heat)))
 (define (asks heat go done) (-> (Heat (-> () (or nil (-> (int) int))) (-> (int) int)) int) (changes heat)
   (let ((d (desk-in heat))) (begin (%store d 2 (app (%load d 2) (list1 (%cons go done)))) (answered heat))))
 (define (answered heat) (-> (Heat) int) (changes heat)

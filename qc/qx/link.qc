@@ -109,7 +109,7 @@
 (define (linked-apart lang name term)
   (let* ((links (image-links (main-image (%sys-text lang)))))
     (image-in (PROGRAM-SLOTS) name term (linked-world (OfRuntime) (names-in term (quote ())) links APART))))
-(define (AT-ONCE lang) (COMPILED-AFTER lang 1))
+(define (AT-ONCE lang) (COMPILED-AFTER lang 1 1))
 (define (at-once-image lang) (linked-apart lang (cat (list (%sys-text lang) "-at-once")) (AT-ONCE lang)))
 (define (rows-by-name rows m)
   (if (%null? rows) m
