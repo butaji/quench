@@ -22,7 +22,7 @@
 (define (pad-onto n acc) (if (< n 1) acc (pad-onto (- n 1) (%cons " " acc))))
 (define (machine-prof n f args)
   (let* ((fs (if (%null? (%sys-list f)) (list f) (map (fn (x) (cat (list f "/" x))) (keep (fn (x) (if (ends? ".lua" x) #t (ends? ".js" x))) (%sys-list f)))))
-         (img (main-image (%sys-text (lang-of (text-in fs 0))))))
+         (img (pure-image (%sys-text (lang-of (text-in fs 0))))))
     (machine-prof-runs n (list img img) (map (fn (x) (app (list (cat (list (dir-of (EXE)) "quench")) img (whole-path x)) (args-for (not (%null? (%sys-list f))) x args))) fs) fs
                        (map (fn (x) (rival-run x (args-for (not (%null? (%sys-list f))) x args))) fs))))
 (define (whole-path f) (if (starts? "/" f) f (cat (list (%sys-text (%sys-env "PWD")) "/" f))))

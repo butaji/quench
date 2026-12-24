@@ -16,7 +16,7 @@
 (data Made (Made (caps (seq sym)) (made Expr)))
 (data (MadeTab bare) (MadeInTab (words (block (rest (or (lits 0) (seq (pair sym Made))))))))
 (data (OpTab bare) (OpInTab (words (block (rest (or (lits 0) (seq (pair sym (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int))))))))))
-(data EnvVal (EnvWord (w (or sym int))) (EnvUnset (n nil)) (EnvCap (i int)) (EnvJoin (label sym) (flags (seq int)) (roots (seq sym)) (open bool) (inner bool)))
+(data EnvVal (EnvWord (w (or sym int))) (EnvUnset (n nil)) (EnvCap (i int)) (EnvJoin (label sym) (flags (seq int)) (roots (seq sym)) (open bool) (inner bool) (ends (seq sym))))
 (data Slots (NoSlots (n nil)) (Slots (top (or sym int)) (base (or sym int)) (slots CountTab)))
 (data Roots (NoRoots) (Roots (want (seq (or sym int))) (held (seq (or sym int))) (top int) (edges (seq Edge))))
 (data Edge (Edge (label sym) (want (seq (or sym int))) (held (seq (or sym int))) (top int)))

@@ -558,7 +558,7 @@
 (define (staying cx xs) (params-that (fn (p) (mem? p (names-at cx LOOP-STAYS))) (names-at cx LOOP-PARAMS) xs))
 (define (params-that good? ps xs) (if (pair? ps) (if (pair? xs) (let ((r (params-that good? (%cdr ps) (%cdr xs)))) (if (good? (%car ps)) (%cons (%car xs) r) r)) (quote ())) (quote ())))
 (define (call-tail cx f es) (-> (PCx Expr (seq Expr)) int)
-  (match f ((Fun _ _) (late-call cx f es)) (else (match (join-at cx f) ((EnvJoin label fl roots open inner) (jump-join! cx label fl roots open inner es)) (else (known-tail cx f es))))))
+  (match f ((Fun _ _) (late-call cx f es)) (else (match (join-at cx f) ((EnvJoin label fl roots open inner ends) (jump-join! cx label fl roots open inner ends es)) (else (known-tail cx f es))))))
 (define (join-at cx f) (-> (PCx Expr) EnvVal) (match f ((Name x) (let ((b (env-get cx x))) (if b (%cdr b) (EnvUnset (quote ()))))) (else (EnvUnset (quote ())))))
 (define (late-call cx f es) (-> (PCx Expr (seq Expr)) int)
   (let* ((name (inner-name cx)) (self (name-at cx CUR-SELF)) (z (spawn! cx (Job name f (names-at cx CUR-CAPS)))) (as (end-args cx self es (quote ()))))
