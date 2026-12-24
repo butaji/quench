@@ -484,7 +484,7 @@
   (let* ((out (in-root "target/release/quench-node"))
          (step (fn (ws) (let ((r (ran-one (%cons (in-root "") ws) 60000))) (if (= (status-of r) 0) 0 (fail (err-of r)))))))
     (begin (step (quote ("cargo" "build" "--release" "--quiet" "--lib")))
-           (step (list "env" "RUSTC_BOOTSTRAP=1" "rustc" "--edition=2024" "--crate-name=quench" "src/bin/quench.rs" "-Copt-level=3" "-Cpanic=abort" "-Cstrip=debuginfo" "-Zplt=yes" "-Crelocation-model=static" "-Clink-arg=-Wl,--symbol-ordering-file=src/quench.order,--no-warn-symbol-ordering" "--extern=ql=target/release/libql.rlib" "-Ldependency=target/release/deps" (%symcat "-o" out)))
+           (step (list "env" "RUSTC_BOOTSTRAP=1" "rustc" "--edition=2024" "--crate-name=quench" "--cfg=feature=\"printer\"" "src/bin/quench.rs" "-Copt-level=3" "-Cpanic=abort" "-Cstrip=debuginfo" "-Zplt=yes" "-Crelocation-model=static" "-Clink-arg=-Wl,--symbol-ordering-file=src/quench.order,--no-warn-symbol-ordering" "--extern=ql=target/release/libql.rlib" "-Ldependency=target/release/deps" (%symcat "-o" out)))
            out)))
 (define (pack-to o seed parts aot?)
   (let ((t0 (%sys-clock)) (ls (app (if aot? (list "js") (quote ())) (map build-name parts))))
