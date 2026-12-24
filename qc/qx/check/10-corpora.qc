@@ -49,7 +49,8 @@
     ((p1-results) (quote (qc/ src/ bench/awfy/ bench/are-we-fast-yet)))
     ((copies) (quote (qc/ src/)))
     ((push-red) (quote (push.sh tests/push-red.sh)))
-    ((hot) (app (program-reads (quote (x.lua x.js prelude mix printer))) (quote (qc/kernel/hot.qc qc/qx/link.qc qc/qx/check/hot/ qc/qx/check/facts/ qc/qx/asked.qc qc/qx/warmed.qc src/))))
+    ((hot) (app (program-reads (quote (x.lua x.js prelude mix printer))) (quote (qc/kernel/hot.qc qc/qx/link.qc qc/qx/check/hot/ qc/qx/check/facts/ qc/qx/warmed.qc src/))))
+    ((hot-reasons) (app (READS (quote hot)) (app (FILES (quote jones)) (quote (qc/qx/check/42-reasons.qc bench/awfy/ bench/are-we-fast-yet)))))
     ((vm) (app (program-reads (quote (x.lua x.js prelude printer))) (quote (src/))))
     (else (quote ()))))
 

@@ -58,7 +58,7 @@
 (define (rx-names prog) (-> (ReProg) (seq (pair sym int))) (match (rep-node prog) ((ReNamed names _ _) names) (else (quote ()))))
 (define (rx-groups xs n names)
   (if (%null? names) (quote ())
-      (let ((o (mkobj NULL (quote object) (quote ())))) (rx-def-names o (fill-list (%alloc (if (%eq n 0) 1 n)) xs 0) names))))
+      (let ((o (mkobj NULL (quote object) (quote ())))) (rx-def-names o (fill-list (fill-block (if (%eq n 0) 1 n) (quote ())) xs 0) names))))
 (define (rx-def-names o b names)
   (if (%null? names) o
       (begin (rx-def-name o (%car (%car names)) (%load b (%sub (%cdr (%car names)) 1))) (rx-def-names o b (%cdr names)))))

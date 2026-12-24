@@ -50,7 +50,7 @@
         ((%eq? (%car a) (quote let)) (decided st v t (caddr a)))
         ((%eq? (%car a) (quote if)) (let ((p (decided st v t (caddr a)))) (if (%eq? p (decided st v t (cadddr a))) p (quote none))))
         (else (quote none))))
-(define (opaque st x) (if (atom? x) x (fresh st (quote r))))
+(define (opaque st x) (if (atom? x) x (fresh st (quote r) x)))
 (define (verdict st r) (if (const? st r) (if (truthy-k (cval st r)) (quote yes) (quote no)) (quote none)))
 (define (told st v t a)
   (cond ((%eq? t v) a) ((const? st t) t) ((not (pair? t)) t)
