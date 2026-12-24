@@ -75,6 +75,8 @@
           (asked-again-at-once (fn (x f g) (if (%lt (g x) 7) (f 1) (if (%lt (g x) 7) 2 3))) same)
           (asked-again-without-a-write (fn (x b) (if (%lt x 7) 1 (if (%lt x 7) 2 3))) (fn (x b) (if (%lt x 7) 1 3)))
           (work-on-two-answers (fn (x f) (let ((a (%add (f x) 1))) (%cons a (%add (f x) 1)))) same)
+          (read-known-on-both-sides (fn (x b f) (let ((u (if (%lt x 7) (let ((a (%load b 1))) (let ((d (f a))) (let ((e (%store b 2 (%load b 1)))) 0))) (let ((c (%store b 1 x))) 0)))) (f (%load b 1))))
+                                    (fn (x b f) (let ((u (if (%lt x 7) (let ((a (%load b 1))) (let ((d (f a))) (let ((read%0 (%load b 1))) (let ((e (%store b 2 read%0))) read%0)))) (let ((c (%store b 1 x))) x)))) (f u))))
           (value-never-used (fn (x f) (let ((a (%mul x x))) (let ((b (%eq? (f x) 1))) x))) (fn (x f) (let ((b (f x))) x)))
           (both-answers-from-two-calls (fn (x) (let ((f (fn (n) (if (%eq? n 0) (%cons n 1) (%cons n 2))))) (%cons (f 0) (f x)))) same)
           (read-twice (fn (x b) (let ((a (%load b 1))) (let ((c (%load b 1))) (%cons a (%cons c (%load b 1))))))

@@ -4,7 +4,7 @@
         ((form? d (quote let))
          (let ((bs (all-kids (kid d 1))))
            (if (if (one? bs) (not (form? (kid (kid d 1) 0) (quote fn))) #f)
-               (match (split-read rs ms (kid (%car bs) 1)) ((Named ns e) (under-names ns `(let ((,(kid (%car bs) 0) ,e)) ,(reads-named rs ms (kid d 2))))))
+               (match (split-read rs ms (kid (%car bs) 1)) ((Named ns e) (match (read-after rs (kid (%car bs) 0) e (kid d 2)) ((HeldAfter e2 body) (under-names ns `(let ((,(kid (%car bs) 0) ,e2)) ,(reads-named rs ms body)))))))
                `(let ,(map (fn (b) (list (kid b 0) (reads-named rs ms (kid b 1)))) bs) ,(reads-named rs ms (kid d 2))))))
         (else (match (split-read rs ms d) ((Named ns e) (under-names ns e))))))
 (define (under-names ns e) (-> ((seq data) data) data) (if (%null? ns) e `(let (,(%car ns)) ,(under-names (%cdr ns) e))))
