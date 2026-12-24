@@ -122,6 +122,8 @@
             (fn (x) (let ((a (%load (%seg-ask) 1 (quote (%kept Box))))) (let ((s (x a))) (%cons a (%cons s a))))))
           (run-asked-again-in-another-run (fn (x b) (let ((a (%load (%seg-ask) 1 (quote (%kept Box))))) (let ((s (%seg-bind b (fn (u) (let ((c (%load (%seg-ask) 1 (quote (%kept Box))))) (%cons c u)))))) (%cons a s)))) same)
           (small-call-opened (fn (x b) (let ((run (fn () (%seg-ask))) (part (fn (r) (%load r 2)))) (%cons (part x) (%cons (run) (part b))))) (fn (x b) (%cons (%load x 2) (%cons (%seg-ask) (%load b 2)))))
+          (first-word-asked-again-over-a-write (fn (b x) (let ((a (%head b))) (let ((s (%store b 1 x))) (let ((c (%head b))) (let ((t (%store b 0 x))) (%cons a (%cons c (%head b))))))))
+            (fn (b x) (let ((a (%head b))) (let ((s (%store b 1 x))) (let ((t (%store b 0 x))) (%cons a (%cons a (%head b))))))))
           (read-over-an-unknown-call (fn (x b) (let ((a (%load b 1))) (let ((s (x b))) (let ((c (%load b 1))) (%cons a c))))) same)
           (read-in-a-loop-that-calls (fn (x b) (let ((g (fn (n c) (let ((s (x n))) (if (%eq? n 0) (%load c 1) (g (%sub n 1) c)))))) (let ((a (%load b 1))) (%cons a (%cons (g x b) (g 7 b)))))) same)
           (read-after-coming-back (fn (x) (let ((b (%alloc 1)) (h (fn () (shift k k)))) (let ((k2 (reset (let ((a (%load b 0))) (let ((r (h))) (let ((c (%load b 0))) (%cons a c))))))) (let ((s (%store b 0 5))) (k2 1)))))

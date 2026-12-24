@@ -371,6 +371,7 @@
           (unread-and-it-never-ends 0 (let ((on (fn (t n) (if (%eq? (%kind t) (quote list)) (on t (%add n 1)) (%cons (quote stays) n))))) (let ((u (on x p))) (%cons x x))) %kind)
           (unread-and-its-step-is-unknown 0 (let ((up (fn (b i s) (if (%lt i (%len b)) (up b (%add i s) s) (%cons (quote stays) i))))) (let ((u (up x p x))) (%cons x x))) %len)
           (unread-and-it-throws 0 (let ((end (fn (t) (if (%eq? (%kind t) (quote list)) (end (%cdr t)) (shift k (%cons (quote stays) t)))))) (let ((u (end x))) (%cons x x))) stays)
+          (shape-test-of-a-table-never-built 0 (let ((b (%alloc 3))) (let ((u (%store b 0 x))) (let ((i (heap-inner! b 1))) (let ((v (%store i 0 p))) (if (%ptr? b) (if (%eq? (%head b) x) (%load (%as-block b) 0) 1) 2))))) gone %alloc)
           (dead-block 0 (let ((b (%alloc 3))) (%add x 1)) gone %alloc)
           (sized-block 0 (let ((b (%alloc x))) 5) gone %alloc)
           (used-block 0 (let ((b (%alloc 2))) (%cons b x)) %alloc)
