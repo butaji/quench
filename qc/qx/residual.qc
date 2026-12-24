@@ -14,7 +14,7 @@
         (else #f)))
 (define (residual-access? t n) (-> (data int) truth)
   (let ((base (kid t 1)))
-    (and (exact-fields? t n) (or (sym? base) (and (pair? base) (not (head-is? base (quote quote)))))
+    (and (or (exact-fields? t n) (and (exact-fields? t (+ n 1)) (head-is? (kid t n) (quote quote)))) (or (sym? base) (and (pair? base) (not (head-is? base (quote quote)))))
          (residual-items? t #f))))
 (define (residual-body? t) (-> (data) truth)
   (if (pair? t)
