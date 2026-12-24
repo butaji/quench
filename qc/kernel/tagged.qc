@@ -8,7 +8,7 @@
       (untag-bool (fn (v) (if (%null? v) (%exit 1) (if (%eq? (%car v) (quote bool)) (%cdr v) (%exit 1)))))
       (untag-fun (fn (v) (if (%null? v) (%exit 1) (if (%eq? (%car v) (quote fun)) (%cdr v) (%exit 1)))))
       (look (fn (x env) (if (%null? env) (%exit 1) (if (%eq? (%car (%car env)) x) (%cdr (%car env)) (look x (%cdr env))))))
-      (look-def (fn (x gs) (if (%null? gs) (quote (() 0)) (if (%eq? (%car (%car gs)) x) (%cdr (%car gs)) (look-def x (%cdr gs))))))
+      (look-def (fn (x gs) (if (%null? gs) (quote ((x) no-such-function)) (if (%eq? (%car (%car gs)) x) (%cdr (%car gs)) (look-def x (%cdr gs))))))
       (bound? (fn (x env) (if (%null? env) #f (if (%eq? (%car (%car env)) x) #t (bound? x (%cdr env))))))
       (args (fn (ts env gs) (if (%null? ts) (quote ()) (%cons (ev (%car ts) env gs) (args (%cdr ts) env gs)))))
       (bind (fn (ps vs) (if (%null? ps) (quote ()) (if (%null? vs) (%exit 1) (%cons (%cons (%car ps) (%car vs)) (bind (%cdr ps) (%cdr vs)))))))

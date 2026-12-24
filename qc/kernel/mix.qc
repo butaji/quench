@@ -72,6 +72,6 @@
 (define (unit-name fx u) (if (%eq u 0) (quote root) (let ((n (%load (%load fx NAMEOF) u))) (if (%eq? (%kind n) (quote sym)) n u))))
 (define (mix term division) (spec-with unwatched (bta term (heads division)) division))
 (define (finished-again t) (%car (spec-owned unwatched (quote ()) (fn (st) (finish st (map (fn (d) (list (%car d) (cadr d) (caddr d) 0)) (units-in t)) (under-units t))))))
-(define (mix-typed term division kinds) (spec-with unwatched (with-kinds (bta term (heads division)) kinds) division))
+(define (mix-typed term division kinds) (let ((ann (bta term (heads division)))) (spec-with unwatched (with-kinds ann (app kinds (ann-kinds ann))) division)))
 (define (spec-reversed ann division) (lined (spec-owned unwatched (ann-kinds ann) (fn (st) (spec-rounds st ann division 1)))))
 (define (mix-extern term division) (spec-with unwatched (bta-extern term (heads division)) division))
