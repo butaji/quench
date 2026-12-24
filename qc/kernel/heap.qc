@@ -28,13 +28,13 @@
  (fn (n)
    (let ((busy (gc-set S-IN-REFILL 1))
          (due (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (if (%eq (gc-st S-QUIET) 0) (gc-due) 0)))
-         (left (if (%eq due 0) (gc-leave (gc-st S-CURSOR) (gc-st S-LIMIT)) 0))
+         (at (gc-st S-CURSOR)) (end (gc-st S-LIMIT)) (left (if (%eq due 0) (if (%lt end (%add at HOLE-ROOM)) 0 (gc-leave at end)) 0))
          (lo (gc-st S-HEAP-LO)) (ls (gc-st S-LINES))
          (ok (gc-find n (%add ls (%shr (%sub (gc-st S-SCAN) lo) LINE-SHIFT)) lo ls (%add ls (%shr (%sub (gc-st S-FRONTIER) lo) LINE-SHIFT)))))
-     (if ok (let ((r (gc-set S-IN-REFILL 0))) (gc-ready due)) (gc-spent n)))))
+     (if ok (let ((r (gc-set S-IN-REFILL 0))) (gc-ready due ok)) (gc-spent n)))))
 ;; What a finalizer can see is exact: when a young collection finds dead objects that have one, everything is collected first. Those found earlier may wait long: JS calls them when it is idle.
-(gc-due (fn () (let ((all (%lt (gc-st S-MINORS) 1)) (ready (gc-fins)) (c (gc-collect))) (if (if all 1 (%eq? (gc-fins) ready)) (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (let ((a (gc-set S-MINORS 0)) (d (gc-collect))) 1)))))
-(gc-ready (fn (due) (let ((p (if (%eq (gc-st S-PROBED) 1) (let ((x (gc-set S-PROBED 2))) (gc-run (gc-on-probe))) 0))) (if (if (%eq due 0) (%null? (gc-fins)) #f) 0 (gc-run (gc-hook))))))
+(gc-due (fn () (if (%eq (gc-collect) 0) (let ((a (gc-set S-MINORS 0)) (d (gc-collect))) 1) 1)))
+(gc-ready (fn (due ok) (let ((p (if (%eq ok 2) (gc-run (gc-on-probe)) 0))) (if (if (%eq due 0) (%null? (gc-fins)) #f) 0 (gc-run (gc-hook))))))
 (gc-run (fn (h) (if (%ptr? h) (h) 0)))
 (gc-spent
  (fn (n)
@@ -47,20 +47,19 @@
 (gc-free-words (fn (l le) (if (%lt l le) (if (gc-blank? (%peek l)) (gc-free-words (%add l 8) le) (gc-used-next l)) le)))
 (gc-used-next (fn (l) (if (%lt 0 (%peek8 l)) l (gc-used-next (%add l 1)))))
 (gc-free-end (fn (l le) (if (%eq (%and l 7) 0) (gc-free-words l le) (if (%lt 0 (%peek8 l)) l (gc-free-end (%add l 1) le)))))
-(gc-find ;; takes no more of a hole than the room that is left: a taken hole counts as spent
+(gc-find ;; takes no more of a hole than the room that is left: a taken hole counts as spent. It gives 0 without room, and 2 when the heap has grown past its first part
  (fn (n from lo ls le)
    (let ((l (gc-hole from (gc-lines-full (gc-st S-EPOCH)))))
      (if (%lt l le)
          (let ((e (gc-free-end (%add l 1) le)) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
-           (if (%le n room) (gc-take a (%add a (gc-smaller room (gc-larger (gc-up n LINE-BYTES) (gc-larger GROW-BYTES (gc-up (%sub (gc-st S-BUDGET) (gc-st S-SPENT)) LINE-BYTES))))))
+           (if (%le n room) (let ((t (gc-take a (%add a (gc-smaller room (gc-up (gc-larger n (gc-larger GROW-BYTES (%sub (gc-st S-BUDGET) (gc-st S-SPENT)))) LINE-BYTES)))))) 1)
                (if (%eq e le) (gc-grow n a)
                    (let ((s (gc-set S-SCAN a)) (b (%add ls (%shr (%sub (gc-st S-BIG) lo) LINE-SHIFT)))) (gc-find-big n (if (%lt b e) e b) lo ls le)))))
          (gc-grow n (gc-st S-FRONTIER))))))
 (gc-leave
  (fn (at end)
-   (if (%lt end (%add at HOLE-ROOM)) 0
-       (if (%eq end (gc-st S-SCAN))
-           (let ((a (gc-up at LINE-BYTES)) (s (gc-set S-SCAN a))) (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub end a)))) 0))))
+   (if (%eq end (gc-st S-SCAN))
+       (let ((a (gc-up at LINE-BYTES)) (s (gc-set S-SCAN a))) (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub end a)))) 0)))
 (gc-find-big
  (fn (n from lo ls le)
    (let ((l (gc-used-end from (gc-lines-full (gc-st S-EPOCH)))))
@@ -71,7 +70,7 @@
                (if (%eq e le) (gc-grow-big n a) (gc-find-big n e lo ls le))))
          (gc-grow-big n (gc-st S-FRONTIER))))))
 (gc-grow-big
- (fn (n a) (let ((scan (gc-st S-SCAN))) (if (%eq (gc-grow n a) 0) 0 (let ((s (gc-set S-SCAN scan)) (all (gc-st S-LIMIT)) (end (gc-smaller all (%add a (gc-big-room n)))) (u (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub all end))))) (gc-own n a end))))))
+ (fn (n a) (let ((scan (gc-st S-SCAN)) (g (gc-grow n a))) (if (%eq g 0) 0 (let ((s (gc-set S-SCAN scan)) (all (gc-st S-LIMIT)) (end (gc-smaller all (%add a (gc-big-room n)))) (u (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub all end)))) (o (gc-own n a end))) g)))))
 ;; A very large object gets no room beside it: small objects that stay there would leave the hole too small for the next one.
 (gc-big-room (fn (n) (gc-up (if (%lt n GROW-BYTES) (%add n HOLE-ROOM) n) LINE-BYTES)))
 (gc-take-big (fn (n a end) (let ((scan (gc-st S-SCAN)) (t (gc-take a end)) (s (gc-set S-SCAN scan))) (gc-own n a end))))
@@ -81,7 +80,7 @@
  (fn (n a)
    (let ((end (gc-up (%add a n) GROW-BYTES)))
      (if (%lt (gc-st S-HEAP-HI) end) 0
-         (let ((t (%madvise (%sub end GROW-BYTES) (%sub 0 GROW-BYTES))) (f (gc-set S-FRONTIER end)) (p (if (%lt (%add (gc-st S-HEAP-LO) HEAP-FIRST) end) (if (%eq (gc-st S-PROBED) 0) (gc-set S-PROBED 1) 0) 0))) (gc-take a end))))))
+         (let ((t (%madvise (%sub end GROW-BYTES) (%sub 0 GROW-BYTES))) (f (gc-set S-FRONTIER end)) (t2 (gc-take a end))) (if (%lt (%add (gc-st S-HEAP-LO) HEAP-FIRST) end) (if (%eq (gc-st S-PROBED) 0) (let ((p (gc-set S-PROBED 1))) 2) 1) 1))))))
 (gc-take
  (fn (a end)
    (let ((c (gc-set-at S-CURSOR a)) (l (gc-set-at S-LIMIT end)) (s (gc-set S-SCAN end)))
@@ -89,17 +88,16 @@
 (gc-collect
  (fn ()
    (let ((lo (gc-st S-HEAP-LO)) (fr (gc-st S-FRONTIER)) (lines (gc-st S-LINES))
-         (minors (gc-st S-MINORS)) (all (%lt minors 1)) (log (%add (gc-st S-MARKS) 8)) (logged (gc-st S-LOG)) (was (gc-st S-LIVE))
+         (minors (gc-st S-MINORS)) (all (%lt minors 1)) (log (%add (gc-st S-MARKS) 8)) (logged (gc-st S-LOG)) (was (gc-st S-LIVE)) (ready (gc-fins))
          (e0 (%add (gc-st S-EPOCH) 1))
          (e (if all (if (%lt EPOCH-MAX e0) 1 e0) (gc-st S-EPOCH)))
          (cl (if all (gc-zero lines (gc-line fr)) (gc-big-free log logged)))
-         (z (if all (gc-set S-LIVE 0) 0))
-         (hp (%madvise fr 0))
+         (z (if all (let ((h (%madvise fr 0))) (gc-set S-LIVE 0)) 0))
          (se (gc-set S-EPOCH e))
          (wz (%poke (gc-weak-cnt) 0))
          (ms (if all log logged))
-         (t0 (if all 0 (gc-trace 8 0 (gc-changed log logged ms lo lines e) ms lo fr lines e)))
-         (t6 (if all (if (%lt 1 (gc-st S-BITS)) (let ((r (gc-old-marks log logged lo e))) (gc-old ms lo fr lines e)) 0) 0))
+         (t0 (if all (if (%lt 1 (gc-st S-BITS)) (let ((r (gc-old-marks log logged lo e))) (gc-old ms lo fr lines e)) 0)
+                 (gc-trace 8 0 (gc-changed log logged ms lo lines e) ms lo fr lines e)))
          (lz (gc-set-at S-LOG log))
          (t1 (gc-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) ms lo fr lines e))
          (t3 (gc-words (gc-at S-REFILL) (gc-at S-PROBE) ms lo fr lines e))
@@ -120,7 +118,7 @@
          (sb2 (gc-set S-BIG lo))
          (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0))
          (sc (gc-set S-SCAN lo)))
-     (gc-set S-GCS (%add 1 (gc-st S-GCS))))))
+     (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS))))) (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (%eq? (gc-fins) ready))))))
 (MINORS-MOST 64)
 (DULL-MOST 16)
 (YOUNG-ROOM 2097152)
@@ -333,6 +331,7 @@
 (OLD-PAGE 4096)
 (OLD-RUN 512)
 (heap-seal! (fn () (let ((b (gc-set S-BITS 1)) (m (gc-set S-MINORS 0)) (sp (gc-set S-SPENT (gc-st S-BUDGET))) (cu (gc-set-at S-CURSOR (gc-st S-LIMIT))) (room (%alloc 1))) 0)))
+(gc-old-up (fn (n b) (%sub 0 (%and (%sub 0 n) (%sub 0 b)))))
 (gc-bits (fn (lo bits a) (%add bits (%shr (%sub a lo) 6))))
 (gc-seal
  (fn ()
@@ -344,7 +343,7 @@
          (t4 (gc-seal-words (gc-at S-FIN-READY) (gc-at S-FIN-READY) ms ms lo bits e))
          (t5 (gc-seal-words (gc-at S-FIN-NEW) (gc-at S-FIN-NEW) ms ms lo bits e))
          (z (gc-zero (gc-st S-LINES) (gc-line bits)))
-         (young (gc-up (%add weak (%shl (%add (%word weak) 1) 3)) BLOCK-BYTES))
+         (young (gc-old-up (%add weak (%shl (%add (%word weak) 1) 3)) BLOCK-BYTES))
          (s0 (gc-set S-BASE lo)) (s1 (gc-set S-HEAP-LO young)) (s2 (gc-set S-FRONTIER young)) (s3 (gc-set S-SCAN young)) (s4 (gc-set S-BIG young))
          (s5 (heap-budget! (gc-st S-LIVE))) (s6 (gc-set S-LIVE 0)) (s8 (gc-set S-KEPT 0)) (s9 (gc-set S-MINORS MINORS-MOST)) (s10 (gc-set S-ALONE 0)) (s11 (gc-set S-DULL 0)) (s7 (gc-set S-EPOCH e)))
      (let ((o (gc-set S-BITS bits))) 1))))
