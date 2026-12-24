@@ -49,6 +49,7 @@
              (smoke (quote js-hot-loop-compiled) (ran-nth rs 7) (quote "js loops hand over ok") (quote out))
              (smoke (quote js-hot-method-compiled) (ran-nth rs 7) (quote "js hot method ok") (quote out))
              (smoke (quote js-iterate) (ran-nth rs 7) (quote "js iterate ok\njs iterate ok") (quote out))
+             (smoke (quote js-shaped-json) (ran-nth rs 7) (quote "js shaped json ok\njs shaped json ok") (quote out))
              (smoke (quote js-loop-kinds) (ran-nth rs 7) (quote "js hot loop ok") (quote out))
              (smoke (quote ts-hot-function-compiled) (ran-nth rs 7) (quote "ts hot function ok") (quote out))
              (smoke (quote js-array-holes) (ran-nth rs 7) (quote "js array holes ok") (quote out))
