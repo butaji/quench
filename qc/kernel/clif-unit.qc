@@ -202,7 +202,7 @@
 (define (exports-of cx t open) (-> (PCx Expr Marks) (seq data))
   (match t
     ((Let bs b) (over (fn (c acc) (let ((inner (if (%eq? (base-name (bind-name c)) (quote guest)) (app (exports-of cx (bind-value c) open) acc) acc)))
-                         (if (if (fn? (bind-value c)) (%eq (mark-of open (bind-name c) 0) 1) #t) (%cons (export-of cx c) inner) inner)))
+                         (if (if (fn? (bind-value c)) (%eq (mark-of open (bind-name c) 0) 1) (%lt (%find (bind-name c) TEMP-MARK 0) 0)) (%cons (export-of cx c) inner) inner)))
            (exports-of cx b open) (rev bs)))
     (else (quote ()))))
 (define (named-once rows) (-> ((seq data)) (seq data))
