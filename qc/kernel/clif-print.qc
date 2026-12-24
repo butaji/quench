@@ -362,18 +362,16 @@
 ;; A block no jump goes to keeps what the others wait for.
 (define (arrive! cx l) (-> (PCx sym) int)
   (match (%load cx ROOTS) ((Roots want _ _ es) (roots! cx (roots-at es l (quote ()) (len want)))) (else 0)))
-;; What stays the same in all rounds is stored once, before the loop; what else the slots hold, and how far they reach, no round knows at its start.
+;; What stays the same in all rounds is stored once, before the loop; what else the slots hold, no round knows at its start.
 (define (roots-staying! cx) (-> (PCx) int)
   (match (%load cx ROOTS) ((Roots want held top es) (roots-kept! cx want (map2 (fn (w h) (if (%eq? w EMPTY-SLOT) h w)) want held) held top es)) (else 0)))
 (define (roots-anew! cx) (-> (PCx) int)
-  (match (%load cx ROOTS) ((Roots want held top es) (roots! cx (Roots want (map2 (fn (w h) (if (%eq? w EMPTY-SLOT) (quote unset) h)) want held) (if (%eq top (num-at cx LOOP-ROOM)) top (%sub 0 1)) es))) (else 0)))
+  (match (%load cx ROOTS) ((Roots want held top es) (roots! cx (Roots want (map2 (fn (w h) (if (%eq? w EMPTY-SLOT) (quote unset) h)) want held) top es))) (else 0)))
 (define (roots-at es l past n) (-> ((seq Edge) sym (seq Edge) int) Roots)
   (if (%null? es) (no-roots-yet n -1 past)
       (match (%car es) ((Edge m w h t) (if (%eq? m l) (Roots w h t (app past (%cdr es))) (roots-at (%cdr es) l (%cons (%car es) past) n))))))
 (define (no-roots-yet n top es) (-> (int int (seq Edge)) Roots) (Roots (copies-of n EMPTY-SLOT) (copies-of n (quote unset)) top es))
 (define LAZY-ROOM 64)
-;; Setting the frame's reach in a round costs this many instructions, a spare slot within the reach costs one: the store that empties it.
-(define REACH-COST 3)
 (define (frame-open! cx names later t)
   (let ((slots (tab-new (%add (len names) 8))))
     (let* ((own (tab-new (%add (len names) 8)))
@@ -381,7 +379,7 @@
       (begin (num! cx LOOP-ROOM size)
       (if (%eq size 0) (begin (roots! cx (NoRoots)) (frame! cx (Slots 0 0 slots)))
           (let ((top (begin (at! cx (quote frame)) (vl cx (list (quote get_pinned_reg))))))
-            (let* ((f (Slots top top slots)) (lazy (if (if (%eq (num-at cx LOOP-FRAMED) 1) (%eq (surely-calls? cx t 32) 1) #f) #f (if (holds-loop? cx t) #f (%le size LAZY-ROOM)))) (cover (cond ((not lazy) size) ((%eq (num-at cx LOOP-FRAMED) 1) (if (%le (%sub size (len names)) REACH-COST) size 0)) (else (calls-cover cx slots t (len names) 0))))) (begin (homed! cx top HOME-TOP) (frame! cx f)
+            (let* ((f (Slots top top slots)) (lazy (if (if (%eq (num-at cx LOOP-FRAMED) 1) (%eq (surely-calls? cx t 32) 1) #f) #f (if (holds-loop? cx t) #f (%le size LAZY-ROOM)))) (cover (if (if lazy (%eq (num-at cx LOOP-FRAMED) 0) #f) (calls-cover cx slots t (len names) 0) size))) (begin (homed! cx top HOME-TOP) (frame! cx f)
                    (roots! cx (if lazy (no-roots-yet size cover (quote ())) (NoRoots)))
                    (map-i (fn (x i) (if (mem? x later) 0 (frame-word! cx f (let ((b (env-get cx x))) (if (if b (%eq (held? cx x) 1) #f) (env-word (%cdr b)) (k! EMPTY-SLOT))) i))) names 0)
                    (frame-clear! cx f (len names) size) (if (%eq (num-at cx LOOP-FRAMED) 1) (roots-staying! cx) (roots-soon! cx t))
