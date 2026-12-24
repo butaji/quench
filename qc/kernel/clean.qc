@@ -287,6 +287,7 @@
                      (begin (note-read st (kin-key st c)) (result-shape st c))))))))
 (define CHECKED-BITS (list (%cons 1 1) (%cons 15360 2) (%cons 16 4) (%cons 32 8) (%cons 4 16) (%cons 64 32) (%cons 8 64)))
 (define (checked-kinds m) (if (%eq m 0) (quote never) (kinds-named (fold (fn (b k) (if (%eq (%and m (%car b)) 0) k (%or k (%cdr b)))) 0 CHECKED-BITS))))
+(define OP-USES (fold (fn (r t) (nm-put t (%car r) (%cons (kid r 1) (made-kind r)))) (nm-put (quote ()) (quote %rec) (%cons 3 (quote ptr))) OPS))
 (define OP-KINDS (fold (fn (r t) (nm-put t (%car r) (made-kind r))) (quote ()) OPS))
 (define KIND-MASK-ALL (fold (fn (b m) (%or m (%car b))) 0 CHECKED-BITS))
 (define (kind-row? r) (-> (data) truth)
