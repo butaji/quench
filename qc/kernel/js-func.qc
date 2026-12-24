@@ -260,7 +260,7 @@
 (define (last-occ-names ns)
   (if (%null? ns) (quote ()) (if (mem? (%car ns) (%cdr ns)) (last-occ-names (%cdr ns)) (%cons (%car ns) (last-occ-names (%cdr ns))))))
 (define (margs-vec env slots na) (-> (Env (seq int) int) Margs)
-  (let* ((n (if (%lt (len slots) na) (len slots) na)) (m (%alloc (%add 1 n))))  (begin (%store m 0 env) (margs-fill m (take slots n) 0))))
+  (let* ((n (if (%lt (len slots) na) (len slots) na)) (m (fill-block (%add 1 n) 0)))  (begin (%store m 0 env) (margs-fill m (take slots n) 0))))
 (define (margs-fill m slots i) (-> (Margs (seq int) int) Margs) (fills m)
   (if (%null? slots) m (begin (%store m (%add 1 i) (%car slots)) (margs-fill m (%cdr slots) (%add i 1)))))
 (define (margs-slot m k) (-> (Margs JSKey) int) (if (int? k) (if (%lt k (%sub (%len m) 1)) (%load m (%add 1 k)) NO-SLOT) NO-SLOT))
