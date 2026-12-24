@@ -1,3 +1,5 @@
+(define (writes-said st rows) (-> (sxb data) sxb)
+  (begin (ask! st (list (quote wrote) (fold (fn (r m) (names-put m (name-or-none (kid r 0)) (ag-place r 1))) (quote ()) (all-kids rows)))) st))
 (define (call-names d) (-> (data) (seq sym)) (if (pair? d) (%cons (%sys-text (%car d)) (call-names (%cdr d))) (quote ())))
 (define (call-givens d) (-> (data) (seq (pair sym (pair data (or nil (pair (lits syntax) nil))))))
   (if (pair? d) (%cons (%cons (%sys-text (kid (%car d) 0)) (%cons (kid (%car d) 1) (if (%eq? (kid (%car d) 2) (quote syntax)) (quote (syntax)) (quote ())))) (call-givens (%cdr d))) (quote ())))
@@ -18,5 +20,5 @@
     ((agree-ranged) (map (fn (p) (if (ag-ranged? (kid p 1) (kid p 2)) 1 0)) (all-kids a)))
     ((agree-local) (map (fn (p) (if (ag-local-pair? (kid p 1) (kid p 2)) 1 0)) (all-kids a)))
     ((agree-carry) (map (fn (p) (if (ag-carried? (kid p 1) (kid p 2)) 1 0)) (all-kids a)))
-    ((agree) (map (fn (p) (agreed (spec-context 0 agreed (quote ())) (kid p 1) (kid p 2))) (all-kids a)))
+    ((agree) (map (fn (p) (agreed (writes-said (spec-context agreed (quote ())) (kid p 3)) (kid p 1) (kid p 2))) (all-kids a)))
     (else (%cons (quote mix-error) (quote "no such call of mix")))))

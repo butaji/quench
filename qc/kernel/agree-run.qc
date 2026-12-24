@@ -57,9 +57,9 @@
   (kind-of (-> (sym) Slot)) (keep-kind (-> (sym sym int) int)) (ending (-> (int) Slot)) (keep-end (-> (int Slot) int))
   (path (-> () (seq Told))) (keep-path (-> ((seq Told)) int)) (mode int) (look (-> (int) int)) (left Tree) (came Tree)
   (start (-> () int)) (stop (-> (int int) int)) (lean (-> (int) int)) (sure (-> (int) (seq Proof))) (keep-sure (-> (int Proof) int))
-  (named (-> (int sym) int)) (shared (-> (sym) int)) (blame (-> (int) int)) (mades (-> (int) (seq Val))) (keep-made (-> (int Val) int))))
-(cells J-CONSTANT J-SPENT J-NEXT J-KIND J-KEEP-KIND J-ENDING J-KEEP-END J-PATH J-KEEP-PATH J-MODE J-LOOK J-LEFT J-CAME J-START J-STOP J-LEAN J-SURE J-KEEP-SURE J-NAMED J-SHARED J-BLAME J-MADES J-KEEP-MADE) (define LOOKS-MOST 250)
-(define (judging st fuel own more left came shared go) (-> (sxb int int int Tree Tree Tree (-> (Judge) Met)) Verdict)
+  (named (-> (int sym) int)) (shared (-> (sym) int)) (blame (-> (int) int)) (mades (-> (int) (seq Val))) (keep-made (-> (int Val) int)) (wrote (-> (Val) int))))
+(cells J-CONSTANT J-SPENT J-NEXT J-KIND J-KEEP-KIND J-ENDING J-KEEP-END J-PATH J-KEEP-PATH J-MODE J-LOOK J-LEFT J-CAME J-START J-STOP J-LEAN J-SURE J-KEEP-SURE J-NAMED J-SHARED J-BLAME J-MADES J-KEEP-MADE J-WROTE) (define LOOKS-MOST 250)
+(define (judging st fuel own more left came shared wrote go) (-> (sxb int int int Tree Tree Tree (-> (Val) int) (-> (Judge) Met)) Verdict)
   (let ((c (Scratch fuel 1 (Bare) (Bare) (quote ()) 0 (Outermost) NEVER (Bare) (Bare) (Bare) shared 0 (Bare))))
     (let ((r (go (Judge
       (fn (x) (if (const? st x) (list1 (cval st x)) (quote ())))
@@ -84,7 +84,7 @@
         ((Sort x _) (match (at-name (%load c S-SHARED) x) ((Unset) 0) (else (begin (%store c S-SHARED (put-name (%load c S-SHARED) x (Unset))) (%store c S-BLAMES (%add (%load c S-BLAMES) 1)) (if (%lt 0 more) (%store c S-FUEL (min-int (%load c S-FUEL) (%sub fuel (%load c S-FUEL)))) 0) 0))))
         (else 0)))
       (fn (k) (ag-vals k (%load c S-MADES)))
-      (fn (k v) (begin (%store c S-MADES (put-id (%load c S-MADES) k (Alike (%cons v (ag-vals k (%load c S-MADES)))))) 0))))))
+      (fn (k v) (begin (%store c S-MADES (put-id (%load c S-MADES) k (Alike (%cons v (ag-vals k (%load c S-MADES)))))) 0)) wrote))))
       (Verdict r (%load c S-SHARED) (%load c S-BLAMES)))))
 (define (ag-since n ended) (-> (int Tree) int) (if (%eq n NEVER) n (match (at-id ended n) ((Mate old) (ag-since old ended)) (else n))))
 (define (ag-proof j free? key go p) (-> (Judge truth int (-> (int) Met) Proof) Met)
@@ -164,7 +164,7 @@
 (define (ag-null-val j a as) (-> (Judge Val (seq Val)) Val)
   (match a
     ((Known v) (ag-bit (%null? v)))
-    (else (match (ag-kind-val j a as) ((Known k) (ag-bit (%eq? k (quote nil)))) (else (ag-made j (quote %null?) as))))))
+    (else (match (ag-kind-val j a as) ((Known k) (ag-bit (%eq? k "nil"))) (else (ag-made j (quote %null?) as))))))
 (define (ag-other-half first? c ps) (-> (truth any (seq Val)) (seq Val))
   (if (%null? ps) ps (let ((a (%car ps)) (b (last-from (%car ps) (%cdr ps)))) (if first? (if (ag-is? a c) (list1 b) (quote ())) (if (ag-is? b c) (list1 a) (quote ()))))))
 (define (ag-eq j a b as) (-> (Judge Val Val (seq Val)) (seq Val))
@@ -268,10 +268,21 @@
       ((Made _ g bs) (if (if (%eq? h (quote %eq?)) (if (%eq? g (quote %eq?)) (ag-twin? (first-or as v) (first-or bs w)) #f) #f) (ag-words-apart? (last-from v as) (last-from w bs)) #f))
       (else #f)))
     (else #f)))
+(define (ag-other-kind? v w) (-> (Val Val) truth)
+  (match v
+    ((Made _ h as) (match w
+      ((Made _ g bs) (if (if (%eq? h (quote %eq?)) (%eq? g (quote %eq?)) #f)
+                         (match (last-from v as) ((Known c) (ag-of-kind? (first-or as v) (%kind c) (first-or bs w) (last-from w bs))) (else #f)) #f))
+      (else #f)))
+    (else #f)))
+(define (ag-of-kind? x k asked kind) (-> (Val sym Val Val) truth)
+  (match asked
+    ((Made _ h ps) (if (if (%eq? h (quote %kind)) (ag-twin? (first-or ps asked) x) #f) (match kind ((Known c) (not (%eq? c k))) (else #f)) #f))
+    (else #f)))
 (define (ag-words-apart? v w) (-> (Val Val) truth)
   (match v ((Known p) (match w ((Known q) (if (if (plain-word? p) (plain-word? q) #f) (not (%eq? p q)) #f)) (else #f))) (else #f)))
 (define (ag-told v known) (-> (Val (seq Told)) (seq truth))
-  (if (%null? known) (quote ()) (match (%car known) ((Told w yes) (cond ((ag-twin? v w) (list1 (if yes #t #f))) ((if yes (ag-other-word? v w) #f) (list1 #f)) (else (ag-told v (%cdr known))))) (else (ag-told v (%cdr known))))))
+  (if (%null? known) (quote ()) (match (%car known) ((Told w yes) (cond ((ag-twin? v w) (list1 (if yes #t #f))) ((if yes (if (ag-other-word? v w) #t (ag-other-kind? v w)) #f) (list1 #f)) (else (ag-told v (%cdr known))))) (else (ag-told v (%cdr known))))))
 
 (define (ag-ends-of j f seen) (-> (Judge Val Tree) Ends)
   (match f

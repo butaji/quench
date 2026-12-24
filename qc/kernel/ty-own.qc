@@ -41,7 +41,7 @@
         (let ((serve (fn (r) (match r
                 ((Done found) found)
                 ((Clear i k) (begin (clear i) (serve (k 0)))) ((Fresh k) (serve (k (next)))) ((NewVar n g d k) (serve (k (var n g d)))) ((NewWords m g e n k) (serve (k (words m g e n)))) ((NewUnion n k) (serve (k (union n))))
-                ((Link l u k) (serve (k (link l u)))) ((LowTo v t k) (serve (k (low-end! c v t)))) ((UpTo v t k) (serve (k (up-end! c v t)))) ((Group k) (serve (k (group))))
+                ((Link l u k) (serve (k (link l u)))) ((LowTo v t k) (serve (k (low-end! c v t)))) ((UpTo v t k) (serve (k (up-end! c v t)))) ((Group k) (serve (k (group)))) ((Steps n k) (let ((old (%load c C-STEPS))) (begin (%store c C-STEPS n) (serve (k old)))))
                 ((Tie u ts k) (serve (k (tie-parts! u ts))))
                 ((WordAt w x k) (serve (k (known-end! c w x))))
                 ((ReaderOf w t k) (serve (k (reader-end! c w t))))

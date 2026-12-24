@@ -261,6 +261,7 @@
     (PushLaw (quote facts) (quote hot) "facts-")
     (PushLaw (quote parser-p1-laws) (quote mix) "")
     (PushLaw (quote mix-cases) (quote mix) "")
+    (PushLaw (quote residual-laws) (quote mix) "mix-steps")
     (PushLaw (quote pure-qc) (quote compilers) "open-")
     (PushLaw (quote pure-tagged) (quote compilers) "open-")
     (PushLaw (quote pure-lua) (quote compilers) "open-")

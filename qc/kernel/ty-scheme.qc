@@ -123,7 +123,7 @@
                ((In _ r x) (list1 (in! st (region-copy! st sm r) x))) ((Joins _ f r) (list1 (Joins (fresh) f (region-copy! st sm r)))) ((Ties _ r) (list1 (Ties (fresh) (region-copy! st sm r)))) ((Taken _ f to) (list1 (Taken (fresh) f (copy-one! st sm #f to)))) ((Words _ _ _ _ _) (list1 (copy-words! st sm t))) (else (list1 t)))))
 (define (joined! st sm p one ts) (-> (State Schemer truth Type (seq Type)) Type)
   (match one
-    ((Cell _ a b) (let ((x (copy-all! st sm p (map cell-head ts)))) (let ((y (copy-all! st sm p (map cell-tail ts)))) (if (if (same? a x) (same? b y) #f) one (cell! st x y)))))
+    ((Cell _ a b) (let ((x (copy-all! st sm p (map cell-head ts)))) (let ((y (copy-all! st sm p (map cell-tail ts)))) (if (if (same? a x) (same? b y) #f) one (code-joined! st p ts (cell! st x y))))))
     ((Arrow _ ps _ _) (Arrow (fresh) (arrow-args! st sm (not p) (takes-cols (map arrow-takes ts)) 0 (len ps)) (copy-all! st sm p (map arrow-gives ts)) (copy-all! st sm p (map arrow-raises ts))))
     ((Tested _ x _) (Tested (fresh) x (copy-all! st sm #f (map goal-of ts))))
     ((Read _ at _) (Read (fresh) at (copy-all! st sm #f (map goal-of ts))))
@@ -133,6 +133,8 @@
   (if (any? (fn (tk) (pair? tk)) tks) (%cons (concat-map (fn (tk) (if (pair? tk) (list1 (%car tk)) (quote ()))) tks) (takes-cols (map (fn (tk) (if (pair? tk) (%cdr tk) tk)) tks))) (quote ())))
 (define (arrow-args! st sm p cols i n) (-> (State Schemer truth (seq (seq Type)) int int) (seq Type))
   (if (%lt i n) (let ((x (copy-all! st sm p (if (pair? cols) (%car cols) (quote ()))))) (%cons x (arrow-args! st sm p (if (pair? cols) (%cdr cols) cols) (%add i 1) n))) (quote ())))
+(define (code-joined! st p ts to) (-> (State truth (seq Type) Type) Type)
+  (if (if p (all? (fn (t) (code? st t)) ts) (any? (fn (t) (code? st t)) ts)) (keep-type CODES (id-of to) to) to))
 (define (copy-all! st sm p ts) (-> (State Schemer truth (seq Type)) Type)
   (if (if (pair? ts) (%null? (%cdr ts)) #f) (copy-one! st sm p (%car ts)) (copy! st sm p ts)))
 (define (nth1 ts i) (if (%null? ts) ts (if (%eq i 0) (list1 (%car ts)) (nth1 (%cdr ts) (%sub i 1)))))
@@ -169,7 +171,7 @@
   (if (if (%null? as) #t (%null? bs)) (%null? bs) (if (same? (%car as) (%car bs)) (all-same? (%cdr as) (%cdr bs)) #f)))
 (define (anew! st t) (-> (State Type) Type)
   (match t
-    ((Cell i a b) (let ((x (again! st a))) (let ((y (again! st b))) (noted! i (if (if (same? a x) (same? b y) #f) t (cell! st x y))))))
+    ((Cell i a b) (let ((x (again! st a))) (let ((y (again! st b))) (noted! i (if (if (same? a x) (same? b y) #f) t (still-code! st t (cell! st x y)))))))
     ((Arrow i ps r a) (let ((qs (map (fn (p) (again! st p)) ps)) (b (again! st a))) (let ((g (again! st r))) (noted! i (if (if (same? r g) (if (same? a b) (all-same? ps qs) #f) #f) t (Arrow (fresh) qs g b))))))
     ((Words i n _ every s)
       (if (pair? (tab-get (types-in st ANEW) (id-of every)))
