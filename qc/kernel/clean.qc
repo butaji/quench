@@ -54,7 +54,7 @@
     (bounded-rounds st (rare-named st known (told-again st c (once-named st (wholes (steady st (once-named st (counted (if (%eq? v c) s (spans known v)) v))))) n) n))))
 (define (same-or st t c) (if (same-code? st c t) t c))
 (define (told-again st t c n)
-  (if (same-code? st c t) t (let ((known (fn (e) (known-const st e))) (w (watched st t c))) (typed-part st t (watched st w (spanned known (spans known w) w)) n))))
+  (if (same-code? st c t) t (let* ((known (fn (e) (known-const st e))) (w (watched st t c)) (s (spans known w)) (m (watched st w (roomed s w)))) (typed-part st t (watched st m (spanned known s m)) n))))
 (define (typed-again st t n)
   (let* ((known (fn (e) (known-const st e))) (r (typed-on st t n #t)) (a (watched st r (once-named st (split-asked known r))))
          (o (watched st a (once-named st (opened-calls known a)))) (q0 (once-named st (kind-paths known (fn (b a) (watched st b a)) o))) (q1 (watched st q0 (once-named st (trails known q0)))) (q (watched st q1 (once-named st (tests-placed q1)))) (s (spans known q)) (m (watched st q (roomed s q))) (p (watched st m (spanned known s m))))

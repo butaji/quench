@@ -415,7 +415,7 @@
  (takes vr-named snlook snst vrin snfacts sym rterm (-> (snfacts) rterm)) (gives vr-named rterm)
  (takes vr-lifted snlook snst sym vrpart snfacts rterms) (gives vr-lifted (or nil rterm))
  (takes vr-mixed-at snlook snst vrpart snfacts names rterms int) (gives vr-mixed-at int)
- (takes opened-calls snlook rterm) (gives opened-calls rterm) (takes ow-defs snlook rterm namelams) (gives ow-defs namelams) (takes ow-def snlook sym rterm namelams) (gives ow-def namelams)
+ (takes told-rooms snfacts rterm) (gives told-rooms snfacts) (takes rooms-in snfacts snfacts rterm) (gives rooms-in rterm) (takes opened-calls snlook rterm) (gives opened-calls rterm) (takes ow-defs snlook rterm namelams) (gives ow-defs namelams) (takes ow-def snlook sym rterm namelams) (gives ow-def namelams)
  (takes ow-in snlook namelams nameset rterm) (gives ow-in rterm) (takes ow-call snlook namelams nameset rterm) (gives ow-call rterm) (takes ow-taken snlook nameset rlam rterms) (gives ow-taken rterms) (takes ow-arm snlook nameset (seq (pair sym rterm)) rterm) (gives ow-arm rterms) (takes ow-small (seq (pair sym rterm)) rterm) (gives ow-small rterms)
  (takes wholes rterm) (gives wholes rterm) (takes from-int rterm) (gives from-int rterm) (takes bits-read rterm) (gives bits-read rterm) (takes lead-term rterms) (gives lead-term rterm) (takes whole-pair rterm rterm) (gives whole-pair (or nil (pair sym sym))) (takes whole-asked rterm) (gives whole-asked (or nil (pair sym sym)))
  (takes whole-bound sym rterm rterm) (gives whole-bound rterm) (takes read-float sym sym rterm) (gives read-float rterm) (takes same-float sym sym rterm rterm (-> () rterm)) (gives same-float rterm)
