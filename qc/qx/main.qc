@@ -571,6 +571,7 @@
       ((image) (say (list (main-image (%sys-text lang)))))
       ((units) (say (list (unit-compiler-image lang))))
       ((at-once) (say (list (unit-compiler-image lang) "\n" (at-once-image lang) "\n" (tight-image lang))))
+      ((uncollected) (say (list (unit-compiler-image lang) "\n" (uncollected-image lang "" (AT-ONCE lang)) "\n" (uncollected-image lang "-no-jit" (RUN-PACED lang (quoted (quote ())))))))
       ((warmed) (say (list (unit-compiler-image lang) "\n" (asked-units-image lang) "\n" (warmed-image lang))))
       ((lowered) (say (list (lowered-image (%sys-text lang)))))
       ((native) (say (list (native-image lang pre file args))))
