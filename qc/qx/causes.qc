@@ -114,7 +114,7 @@
   (begin (err (list (pad 10 (per n (sum-ir c))) " " (pad 6 (share (sum-ir c) all)) "  " (sum-cause c)))
          (each (fn (s) (err (list (pad 10 (per n (sum-ir s))) "           " (sum-step s)))) (take (of-cause (sum-cause c) sums) 3))))
 (define (rounds-tsv out ps) (-> (str (seq Piece)) str)
-    (begin (%sys-run (list (list "mkdir" "-p" "target/qx-rounds")) 10000)
+    (begin (make-dir "target/qx-rounds")
            (%sys-write out (cat (%cons "code\trounds\troot cause\tstep\tinstructions a round\tinstructions in the run\n" (concat (map piece-lines ps)))))
            out))
 (define (piece-lines p) (-> (Piece) (seq str))
