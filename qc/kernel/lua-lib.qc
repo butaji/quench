@@ -426,9 +426,9 @@
           (else (parse-text s nm envarg)))))
 (define (parse-text s nm envarg) (-> (sym (or nil sym) (seq Value)) (seq Value))
   (let ((t (chunk-tree ((%load (prog) S-PARSE) s (%symbytes (load-name s nm)) (quote script)))))
-    (if (if (%eq? (%kind t) (quote list)) (%eq? (%car t) (quote error)) #f)
-        (list2 (quote ()) (%cdr t))
-        (list1 (chunk-fn t (if (%null? nm) s nm) envarg)))))
+    (match t
+      ((Error m) (list2 (quote ()) m))
+      (else (list1 (chunk-fn t (if (%null? nm) s nm) envarg))))))
 (define (load-name s nm) (chunk-id (sym-codes (if (%null? nm) s nm))))
 (define (chunk-id cs)
   (cond ((%null? cs) (bracket-id cs))
@@ -462,6 +462,6 @@
   (match fx
     ((LuaFacts _ _ self registered _ _ _)
      (cond (self (self-fn info (pended run) ev))
-           (registered (fn-reg! (fn (this n a b c) (ret-vals (run ev this n a b c))) info ev))
-           (else (fn (this n a b c) (ret-vals (run ev this n a b c))))))))
+           (registered (fn-reg! (fn (this n a b c) (returned (run ev this n a b c))) info ev))
+           (else (fn (this n a b c) (returned (run ev this n a b c))))))))
 (define (arith-num v) (-> (Value) (or nil int float)) (cond ((num? v) v) ((str? v) (str->number v)) (else (quote ()))))

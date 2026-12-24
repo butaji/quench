@@ -2,7 +2,7 @@
 (define (option? s) (-> (sym) truth) (if (%lt (%byte-len s) 2) #f (%eq? (%slice s 0 2) "--")))
 (define (after s part) (-> (sym sym) (or sym nil)) (let ((n (%byte-len part))) (if (%lt (%byte-len s) n) (quote ()) (if (%eq? (%slice s 0 n) part) (%slice s n (%byte-len s)) (quote ())))))
 (define (granted ws envs dirs) (-> ((seq sym) (seq sym) (seq sym)) (or Grants sym))
-  (cond ((%null? ws) "usage: quench [--no-jit] [--dir=HOST[::GUEST]]... [--env=NAME[=VALUE]]... FILE.wasm|FILE.wat|FILE.wast [ARGS...]")
+  (cond ((%null? ws) (Grants "" envs dirs ws))
         ((option? (%car ws))
          (let* ((s (%car ws)) (d (after s "--dir=")) (e (after s "--env=")))
            (cond ((sym? d) (granted (%cdr ws) envs (%cons d dirs))) ((sym? e) (granted (%cdr ws) (env-in e envs) dirs)) (else (%symcat "unknown option " s)))))

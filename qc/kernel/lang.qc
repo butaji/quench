@@ -37,6 +37,7 @@
 (define (tofloat v) (if (int? v) (%i2f v) v))
 
 (define (int-text n) (-> (int) sym) (%sys-text n))
+(define (short-text v) (if (int? v) (int-text v) v))
 (define (pad2 n) (-> (int) sym) (if (%lt n 10) (%symcat "0" (int-text n)) (int-text n)))
 (define (str-lt a b i)
   (let ((x (%symbyte a i)) (y (%symbyte b i)))
@@ -61,7 +62,8 @@
   (cond ((%eq? rest END) run)
         ((%eq? run END) rest)
         (else (fn (env) (let ((r (run env))) (if (%eq? r NORMAL) (rest env) r))))))
-(define (cs-on run rest) (cond ((%eq? rest END) run) ((%eq? run END) rest) (else (fn (env) (begin (run env) (rest env))))))
+(define (run-then run rest) (if (%eq? run END) rest (fn (env) (begin (run env) (rest env)))))
+(define (cs-on run rest) (if (%eq? rest END) run (run-then run rest)))
 (define (loop-sig r labels)
   (if (%eq? r NORMAL) GO (loop-abrupt r labels)))
 (define (loop-abrupt r labels)
