@@ -181,7 +181,7 @@
  (takes roomier blocks int) (gives block-of (block (rest (or int val)))) (gives room-of (block val int)) (gives bind env) (takes bind ints vals env) (gives sp val) (gives sp-all vals)
  (gives sp-ctl val) (gives sp-app val) (gives sp-let val) (gives sop val) (takes sop _ sym vals) (gives sop-cons val) (takes sop-cons val val) (gives sop-sel val) (takes sop-sel _ sym val)
  (gives sop-sel-static val) (gives sop-prim val) (takes sop-prim _ sym val val vals) (gives blk-op val) (takes blk-op _ sym val val vals) (gives val-at val) (takes val-at vals int) (takes raw val)
- (takes truthy val) (takes kind-of val) (gives kind-of sym) (takes known-name _ known) (gives known-name nameval) (takes skel-known _ known) (takes whole? val) (takes fault-arg val) (takes fault _ sym _)
+ (takes kind-of val) (gives kind-of sym) (takes known-name _ known) (gives known-name nameval) (takes skel-known _ known) (takes whole? val) (takes fault-arg val) (takes fault _ sym _)
  (gives as-code val) (gives mcall val) (gives ucall val) (gives vcall val) (gives on-fn val) (gives never-back val) (takes known-sel? sym vals) (gives gen-args vals) (takes all-dyn? vals)
  (type skelv (or (pair (lits Q) (pair int (pair skelv (pair sym nil)))) (pair (lits H) (pair int nil)) (pair (lits N) (pair sym nil)) sval early (pair (lits B) (pair int nil)) (pair (lits P) (pair skelv (pair skelv nil))) (pair (lits F) (pair int (pair skelcells nil)))))
  (type skelcell (or (pair (lits X) (pair int nil)) (pair (lits Y) (pair int (pair int nil))) (pair (lits C) (pair skelv nil)))) (type valcells (seq (block val int)))
