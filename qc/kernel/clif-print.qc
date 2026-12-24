@@ -266,8 +266,6 @@
     ((Slots _ base _) (match (%load cx ROOTS) ((Roots want held top es) (roots! cx (Roots (put-nth want i v) held top es))) (else (root-store! cx base v i))))
     (else 0)))
 (define (root-store! cx base v i) (-> (PCx (or sym int) (or sym int) int) int) (emit! cx (list (quote store) (TRUSTED) v base (%mul 8 i))))
-(define (put-nth xs i v) (-> ((seq (or sym int)) int (or sym int)) (seq (or sym int)))
-  (if (pair? xs) (if (%eq i 0) (%cons v (%cdr xs)) (%cons (%car xs) (put-nth (%cdr xs) (%sub i 1) v))) xs))
 (define (roots-soon! cx e) (-> (PCx Expr) int)
   (match (%load cx ROOTS)
     ((Roots want held top es) (if (%eq (surely-calls? cx e 32) 1) (roots-kept! cx want (map2 (fn (w h) (if (%eq? w EMPTY-SLOT) h w)) want held) held top es) 0))
