@@ -16,7 +16,7 @@
     (if (%lt i 0) (%cons key (quote ()))
         (%cons (tsub key 0 i) (tsub key (%add i 1) (tlen key))))))
 (define MODSRC-PATH (%symbytes (quote (60 109 111 100 117 108 101 32 115 111 117 114 99 101 62))))
-(define (mod-new w key)
+(define (mod-new w key) (-> (World sym) ModRec)
   (cond ((%eq? key MODSRC-PATH) (mod-source-rec w))
     ((hosted?) (let ((v (host-ask (quote load) (list key)))) (if (str? v) (mod-parse w key (to-string v)) (mod-of-object w key (to-object v)))))
     ((built-in? key) (mod-of-object w key (with-default (built-in-module (home-realm) key))))
