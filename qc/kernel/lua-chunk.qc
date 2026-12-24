@@ -38,7 +38,7 @@
     ((Call f as line) (cx-call f (exprs-in as) line sc one-of))
     ((Method o n as line) (cx-method o n (exprs-in as) line sc one-of))
     ((Un op x line)
-     (case op ((not) (cx-unop x line not-apply sc)) ((neg) (cx-unop x line unm-apply sc)) ((bnot) (cx-unop x line bnot-apply sc)) (else (cx-unop x line len-apply sc))))
+     (case op ((not) (cx-unop x line not-apply sc)) ((neg) (cx-unop x line unm-apply sc)) ((bnot) (cx-unop x line bnot-apply sc)) (else (cx-len x line sc))))
     ((Bin op a b before line)
      (case op ((and) (cx-and (cx a sc) (cx b sc))) ((or) (cx-or (cx a sc) (cx b sc))) (else (cx-binop op a b before line sc (binop-of op)))))))
 
@@ -49,7 +49,7 @@
   (let ((t (get-own (globals) (quote arg)))) (if (block? t) (fill-items t args 0) (lua-raise "missing argument table"))))
 (define (fill-globals! st) (-> (LuaProgram) Value)
   (let ((g (%load st S-G)) (strs (string-table)) (loaded (%load st S-LOADED)) (pkg (%load st S-PKG)) (lib (make-lib st strs)))
-    (begin (set-own (%load st S-TYPE-MTS) TM-STR (mk-table (list (%cons (quote __index) strs))))
+    (begin (type-meta-put (%load st S-TYPE-MTS) TM-STR (mk-table (list (%cons (quote __index) strs))))
            (fill-kv g lib)
            (fill-kv loaded (%cons (%cons (quote _G) g) (keep (fn (x) (block? (%cdr x))) lib)))
            (fill-package pkg)
