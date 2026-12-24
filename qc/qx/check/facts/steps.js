@@ -15,9 +15,9 @@ function run(n) {
 }
 const kept = []
 const steps = { count, floats, array: n => array(kept, n), joined, closures, fields: n => fields(new Point(1, 2), n), methods: n => methods(new Point(1, 2), n) }
-const name = process.argv.at(-1)
+const name = process.argv.at(-2)
 const go = (step, calls) => { let r; for (let k = 0; k < calls; k++) r = step(500); console.log(r) }
-if (steps[name]) { for (let r = 0; r < 8; r++) go(steps[name], 200) }
+if (steps[name]) { for (let r = 1; r <= 8; r++) { if (r === 7) require('fs').readFileSync(process.argv.at(-1)); go(steps[name], 200) } }
 else {
   let out
   for (let r = 0; r < 40; r++) out = run(500)
