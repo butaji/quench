@@ -11,8 +11,6 @@
         (let ((codes (code-at cx CODES)))
           (begin (print-fn cx name t caps)
                  (if (%eq (%byte-len (name-at cx KEEP)) 0) 0 (begin (keep! cx (%symcat path ".fn") (name-in-term (kid (kid (kid (code-at cx FUNCS) 0) 1) 0))) (keep! cx path (entry-of cx name codes ix)))))))))
-(define (process-number) (-> () sym)
-  (let ((t (%sys-read "/proc/self/stat"))) (if (sym? t) (%slice t 0 (%find t " " 0)) "0")))
 (define (keep! cx path text) (-> (PCx sym sym) int)
   (let ((tmp (%symcat path (%symcat ".tmp" (%symcat (dec (%and (%sys-clock) 1048575)) (%symcat "." (process-number)))))))
     (begin (if (%eq? (%sys-write tmp text) 0) 0 (begin (%sys-run (list (list "mkdir" "-p" (name-at cx KEEP))) 10000) (%sys-write tmp text)))
