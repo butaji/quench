@@ -121,7 +121,7 @@
 (define (cr-lambda st w n now e) (if (fn-term? e) (list (quote fn) (app (cadr e) now) (cr-all st w n now (cr-go st w now (caddr e)))) e))
 (define (cr-dropped st w e t)
   (let* ((now (map (fn (k) (fresh st (quote s))) (cr-slots w))) (b (cr-go st w now (caddr e))))
-    (if (%eq (occ CR-BAD b) 0) (cr-outside st w (list (quote fn) (ls-put (cr-at w) now (cadr e)) b) t) 0)))
+    (if (%eq (occ CR-BAD b) 0) (cr-outside st w (list (quote fn) (ls-put (cr-at w) now (cadr e)) (once-named st b)) t) 0)))
 (define (cr-outside st w f t)
   (let ((in (fn (x) (cr-outside st w f x))) (one (fn (b) (kept-let b (list (%car b) (if (%eq? (%car b) (cr-fn w)) f (cr-outside st w f (cadr b))))))))
     (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
