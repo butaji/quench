@@ -5,7 +5,6 @@
     (if (%null? own) run (fn (env) (let ((r (run env))) (begin (coll-join env own) r))))))
 (define (coll-off? s sc) (if (plain? sc) (makes-closure? s) #t))
 (define (hd t) (if (pair? t) (%car t) (quote ())))
-(define (tl t) (if (pair? t) (%cdr t) (quote ())))
 (define (coll-names t acc) (-> (any (seq sym)) (seq sym))
   (if (pair? t) (coll-names (%cdr t) (coll-names (%car t) (let ((n (coll-assign t))) (if (%eq? (%kind n) (quote sym)) (%cons n acc) acc)))) acc))
 (define (coll-uses n t) (-> (sym any) int) (if (pair? t) (%add (coll-use n t) (%add (coll-uses n (%car t)) (coll-uses n (%cdr t)))) 0))
