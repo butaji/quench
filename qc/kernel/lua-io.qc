@@ -302,7 +302,7 @@
     ((98 104) (tsub (month-name m) 0 3)) ((66) (month-name m))
     ((99) (date-text "%a %b %e %H:%M:%S %Y" c this)) ((120 68) (date-text "%m/%d/%y" c this)) ((88 84) (date-text "%H:%M:%S" c this))
     ((70) (date-text "%Y-%m-%d" c this)) ((82) (date-text "%H:%M" c this)) ((114) (date-text "%I:%M:%S %p" c this))
-    ((110) (%symbytes (list 10))) ((116) (%symbytes (list 9))) ((37) "%") ((122) "+0000") ((90) "UTC")
+    ((110) "\n") ((116) (%symbytes (list 9))) ((37) "%") ((122) "+0000") ((90) "UTC")
     (else (bad-arg 1 "date" (tcat "invalid conversion specifier '%" (tcat (if (%eq? k 0) "" (%symbytes (list k))) "'")) this))))))
 (define (pad2 n) (if (%lt n 10) (%symcat "0" (int-text n)) (int-text n)))
 (define (utc-strip fmt) (if (%eq? (%symbyte fmt 0) 33) (tsub fmt 1 (tlen fmt)) fmt))
