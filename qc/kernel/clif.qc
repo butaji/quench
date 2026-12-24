@@ -489,7 +489,7 @@
       (let ((vs (map (fn (a) (arg-val cx a)) es))) (last-words cx vs fl (%cons fv (keep (fn (v) (if (raw? cx v) #f #t)) (word-args vs fl)))))))
 (define BOXES-LAST -2)
 (define RARE-CALL -3)
-(define RARE-ARGS 12)
+(define GIVEN-MOST 12)
 (define (new-box cx i) (-> (PCx (or int sym)) (or int sym))
   (let ((p (alloc-words cx (k! 1) (K-INT64)))) (begin (emit! cx (list (quote store) (TRUSTED) i p 8)) p)))
 ; A box made where the collector does not know all roots: it takes memory, but never collects.
