@@ -124,7 +124,7 @@
       (let ((a (%car as)))
         (ag-singles j (%cdr as)
           (match a
-            ((Thing x) (if (if (ag-free? x) #t (ag-has? a cs)) cs (ag-put a (ag-as-kind j a) cs)))
+            ((Thing x) (if (if (ag-free? x) (%eq? (ag-sort-word j a) (quote none)) (ag-has? a cs)) cs (ag-put a (ag-as-kind j a) cs)))
             ((Made _ _ _) (if (ag-has? a cs) cs (ag-put a (ag-as-kind j a) cs)))
             (else cs))))))
 (define (ag-has? v cs) (-> (Val Tree) truth) (not (%null? (ag-class v cs))))
@@ -150,7 +150,7 @@
     ((Unlike) ns)
     ((Names all)
       (match a
-        ((Thing x) (match b ((Thing y) (let ((e (assoc-name x all))) (if (pair? e) (if (%eq? (%cdr e) y) ns (Unlike)) (if (let ((k (ag-kind-word j a)) (room (ag-room-of j a (quote ())))) (if (if (%eq? k (quote none)) #t (%eq? k (ag-kind-word j b))) (if (%lt room 0) #t (%eq room (ag-room-of j b (quote ())))) #f)) (Names (%cons (%cons x y) all)) (Unlike))))) (else (Unlike))))
+        ((Thing x) (match b ((Thing y) (let ((e (assoc-name x all))) (if (pair? e) (if (%eq? (%cdr e) y) ns (Unlike)) (if (let ((room (ag-room-of j a (quote ())))) (if (ag-fits-kind? (ag-sort-word j a) (ag-sort-word j b)) (if (%lt room 0) #t (%eq room (ag-room-of j b (quote ())))) #f)) (Names (%cons (%cons x y) all)) (Unlike))))) (else (Unlike))))
         ((Two _ p q) (match b ((Two _ r s) (ag-alike j q s (ag-alike j p r ns))) (else (Unlike))))
         (else (if (ag-twin? a b) ns (Unlike)))))))
 (define OPENINGS-MOST 24)

@@ -157,7 +157,7 @@
 (define GUEST-APART 201326592)
 (define (linked-apart lang name term)
   (planned-image name (OfRuntime term APART) (image-links (main-image (%sys-text lang)))))
-(define (AT-ONCE lang) (COMPILED-AFTER lang 1))
+(define (AT-ONCE lang) (COMPILED-AFTER lang 1 1))
 (define (at-once-image lang) (linked-apart lang (cat (list (%sys-text lang) "-at-once")) (AT-ONCE lang)))
 (define (rows-by-name rows m)
   (if (%null? rows) m
