@@ -144,7 +144,7 @@
   (Spawn (cat (list step "-" (%sys-text lang))) (list "env" "QX_INNER=1" (EXE) "show" step (if (%eq? lang (quote qc)) (in-root "qc/kernel/spec.qc") (cat (list "x." (%sys-text lang)))))))
 (define (UNIT-MAKER) (ex-raw (in-roots (list "qc/kernel/lib/list.qc" "qc/kernel/lib/names.qc" "qc/kernel/hot.qc")) (quote (unit-compiler))))
 (define (UNIT-PARTS around known) (-> ((-> (data) data) (seq data)) (seq data))
-  (list (UNIT-MAKER) (list (around (ex-raw (in-roots (FILES (quote specializer))) (quote ((fn (places nth) (let ((known (fn (x) (nth (nm-get places x -1))))) (fn (table facts) (consts-quoted (reset (spec-by known table facts)))))))))) (known-places known) (known-nth known))
+  (list (UNIT-MAKER) (list (around (ex-raw (in-roots (FILES (quote specializer))) (quote ((fn (places nth) (let ((known (fn (x) (nth (nm-get places x -1))))) (fn (table) (let ((by (spec-by known table))) (fn (facts) (consts-quoted (reset (by facts)))))))))))) (known-places known) (known-nth known))
         (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote printer))) (quote (lower))))))
 (define (known-places known) (-> ((seq data)) data)
   (quoted (%cdr (fold (fn (k at) (%cons (+ 1 (%car at)) (nm-put (%cdr at) (text-or-empty (kid k 0)) (%car at)))) (list 0) known))))

@@ -7,10 +7,10 @@
   (list (quote let) (list (list (quote spec-of) spec) (quote (fact (fn (fs x) (if (%null? fs) fs (if (%eq? (%car (%car fs)) x) (%car (%cdr (%car fs))) (fact (%cdr fs) x)))))) (quote (text-of (fn (ts got) (if (%eq? (%kind ts) (quote list)) (text-of (%cdr ts) (if (%eq? (%kind (%car ts)) (quote sym)) (%car ts) got)) got)))))
     (quote (fn (places nth)
       (let ((spec (spec-of places nth)))
-        (fn (table facts)
+        (fn (table) (let ((coded (spec table))) (fn (facts)
           (let ((loop (%eq? (fact facts (quote kind)) (quote loop))))
-            (let ((code (spec table facts)))
-              (let ((out (%sys-write (quote from) (%sys-show (%cons (fact facts (quote name)) (%cons (if loop (text-of (fact facts (quote body)) (quote ())) (quote ())) (%cons code (quote ())))))))) code)))))))))
+            (let ((code (coded facts)))
+              (let ((out (%sys-write (quote from) (%sys-show (%cons (fact facts (quote name)) (%cons (if loop (text-of (fact facts (quote body)) (quote ())) (quote ())) (%cons code (quote ())))))))) code)))))))))))
 (define (telling-quench lang) (-> (sym) str)
   (let* ((main (main-image (%sys-text lang))) (units (unit-image lang "-told-units" told-spec told-unit)) (out (%symcat units ".quench")))
     (if (< 0 (changed-at out)) out

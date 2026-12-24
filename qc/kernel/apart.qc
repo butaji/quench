@@ -1,5 +1,5 @@
 (define UNKNOWN (quote %unknown))
-(define (spec-apart ann svals) (%car (spec-owned (cadddr ann) unwatched (ann-kinds ann) (fn (st) (let ((r (spec-drained st ann svals 0))) (%cons (code-apart st (%car r) (%cdr r)) (quote ())))))))
+(define (spec-apart ann svals) (%car (spec-owned (cadddr ann) unwatched (ann-kinds ann) (fn (st) (let ((r (spec-drained st ann ((opening ann) st svals) 0))) (%cons (code-apart st (%car r) (%cdr r)) (quote ())))))))
 (define (code-apart st ds main)
   (let* ((body (ap-out st (let-over (map (fn (d) (list (%car d) (list (quote fn) (cadr d) (caddr d)))) ds) main)))
          (big (rev (%cdr (ap-consts st body (%cons (quote ()) (quote ())))))) (bs (ap-binds (with-consts st (call-of (quote list) big)))) (named (ap-named (ap-named (ap-named (ap-named (quote ()) (quote f%k) (map (fn (d) (%car d)) ds) 0) (quote i_k) (ap-sort st big #t) 0) (quote c_k) (ap-sort st big #f) 0) (quote c_s) (map (fn (b) (%car b)) bs) 0)))
