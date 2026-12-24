@@ -129,7 +129,10 @@
 ;; Where a name comes from: a slot, a call and a parameter lose what was known of the value; the rest is new here.
 (data (Births bare) (InBirths (words (block (rest (or (lits 0) (seq (pair (or int sym) sym))))))))
 (define (born-in bs d) (-> (Births data) sym)
-  (cond ((sym? d) (let ((e (tab-get bs (name-in d)))) (if (pair? e) (%cdr e) (quote "")))) ((shut-data? d) (quote "")) (else (first-name (map (fn (x) (born-in bs x)) (all-kids d))))))
+  (cond ((sym? d) (let ((e (tab-get bs (name-in d)))) (if (pair? e) (%cdr e) (quote ""))))
+        ((shut-data? d) (quote ""))
+        ((%eq? (birth-from d) (quote result)) (quote result))
+        (else (first-name (map (fn (x) (born-in bs x)) (all-kids d))))))
 (define (births t) (-> (data) Births)
   (let* ((rows (birth-rows t (quote ()))) (b (tab-new (%add 1 (len rows))))) (begin (each (fn (r) (tab-set b (%car r) (%cdr r))) rows) b)))
 (define (birth-rows d acc) (-> (data (seq (pair sym sym))) (seq (pair sym sym)))
