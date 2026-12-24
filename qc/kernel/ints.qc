@@ -63,7 +63,6 @@
         ((%eq? (kid t 0) (quote call)) (app (one-name (kid t 1)) acc)) (else acc)))
 (define (level-of k lo hi) (-> (int int int) int)
   (case k ((0) NEVER-SEEN) ((1) (if (if (%le 0 lo) (%le hi SHORT-MOST) #f) SHORT-INT (if (if (fits-word? lo) (fits-word? hi) #f) SMALL-INT SOME-INT))) ((2) FLOAT) (else NOT-INT)))
-;; The facts of a function's name are of what it gives back; the name itself is a pointer.
 (define (ints-of t level open) (-> (data (-> (sym) int) Marks) Ints)
   (let* ((fns (fns-in t (quote ()))) (named (marked (map (fn (f) (fn-name f)) fns))))
     (Ints (fn (x) (if (marked? named x) NOT-INT (level x))) (quiet-fns fns) (raw-fns (let-fns t (quote ())) level open))))

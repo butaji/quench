@@ -2,7 +2,7 @@
   (let* ((cut (cut-top term)) (run (facts-with COPY-ROOM cut)) (made (analyzed-run 1 cut snames run)) (fx (%car made)))
     (begin (free-named fx)
            (list (%cdr made)
-                 (lets-first (left-out (top-lets term) (name-set (map (fn (b) (%car b)) (top-lets cut)))) (begin (int! fx RWALK (%add (%load (%load fx NUMS) RWALK) 1)) (run-level fx asks (%car run)) (staged fx (copies-by-origin fx) (%car run) #f)))))))
+                 (lets-first (left-out (top-lets term) (name-set (map (fn (b) (%car b)) (top-lets cut)))) (begin (int! fx RWALK (%add (%load (%load fx NUMS) RWALK) 1)) (run-level fx (nm-set-of asks) (%car run)) (staged fx (copies-by-origin fx) (%car run) #f)))))))
 (define (lets-first more t) (list (quote let) more (list (quote let) (made-lets t) (under-lets t))))
 (define (made-lets t) (cond ((tag? t (quote let)) (item t 1)) ((pair? t) (made-lets (%car t))) (else (quote ()))))
 (define (under-lets t) (cond ((tag? t (quote let)) (item t 2)) ((pair? t) (%cons (under-lets (%car t)) (%cdr t))) (else t)))
@@ -35,7 +35,7 @@
 (define (run-unit-at fx asks l)
   (if (at-run? fx l) 0
       (let ((n (%load (%load fx NAMEOF) (allocation-origin fx l))))
-        (if (if (sym? n) (mem? n asks) #f) 0 (begin (int-at! fx RVIS l (%load (%load fx NUMS) RWALK)) (run-level fx asks (body-of fx l)))))))
+        (if (if (sym? n) (nm-has? asks n) #f) 0 (begin (int-at! fx RVIS l (%load (%load fx NUMS) RWALK)) (run-level fx asks (body-of fx l)))))))
 (define (word-op? h) (case h ((%load %store) #t) (else #f)))
 (define (staged fx cs t want)
   (case (%car t)

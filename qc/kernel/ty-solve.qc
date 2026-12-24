@@ -109,7 +109,7 @@
 (define (open-mask t) (-> (Type) int) (match t ((Open _ m) (%and m EVERY-KIND)) ((Kinds _ m) m) (else 0)))
 (define (open-of? t k) (-> (Type int) truth) (%eq (%and (open-mask t) k) k))
 (define (fits-but? l ns) (-> (Type (seq Term)) truth)
-  (match l ((Const _ v) (if (%eq (lit-mask v) 4) (not (mem? v ns)) #f)) ((But _ ms) (all? (fn (n) (mem? n ms)) ns)) (else #f)))
+  (match l ((Const _ v) (if (%eq (lit-mask v) 4) (not (mem? v ns)) #f)) ((But _ ms) (let ((set (nm-set-of ms))) (all? (fn (n) (nm-has? set n)) ns))) (else #f)))
 (define (fits-below? l u) (-> (Type Type) truth)
   (match u ((Below _ a n) (match l ((Below _ b m) (if (%le a b) (%le m n) #f)) ((Const _ v) (takes-lit? u v)) (else #f))) (else (open-of? u 1))))
 (define (takes-lit? t v) (-> (Type Term) truth)

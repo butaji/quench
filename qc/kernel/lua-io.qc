@@ -12,7 +12,11 @@
 (define (float-row k f) (-> (sym (-> (float) Value Answer)) (pair Value Value)) (num-row k (fn (x) (f (tofloat x)))))
 (define (put-to st f s) (cond ((%eq? f (%load st S-STDERR)) (%sys-out 2 s)) ((fio-disk? f) (fio-put! st f s)) (else (emit! s))))
 (define (warn-text xs n) (-> ((seq Value) int) sym)
-  (let ((s (want-text xs n "warn"))) (if (absent-arg? xs (%add n 1)) s (%symcat s (warn-text xs (%add n 1))))))
+  (let ((s (want-text xs n "warn"))) (if (absent-arg? xs (%add n 1)) s (%symcat s (warn-rest (rest-of xs) (%add n 1))))))
+(define (warn-rest ys n) (-> ((seq Value) int) sym)
+  (if (%null? ys) ""
+      (let ((s (want-text-of (%car ys) n "warn")))
+        (if (if (%null? (%cdr ys)) #t (%null? (%car (%cdr ys)))) s (%symcat s (warn-rest (%cdr ys) (%add n 1)))))))
 (define (lib-warn st xs) (-> (LuaProgram (seq Value)) (seq Value)) (changes st)
   (let ((s (warn-text xs 0)))
     (begin (cond ((if (absent-arg? xs 1) (%eq? (%slice s 0 1) "@") #f) (warn-switch st s))

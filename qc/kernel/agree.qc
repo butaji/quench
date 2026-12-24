@@ -234,10 +234,11 @@
             ((Moved-in e rest) (if (%eq (occ x rest) 0) (Parted (app f (list1 (Rest x more e env))) (%cons (Rest y more rest env) (%cdr b))) p)) (else p)) p))
         (else p)))))))
 (data Moved-in (Moved-in (made any) (left any)) (Not-moved))
+(define (ag-syms t acc) (cond ((%eq? (%kind t) (quote sym)) (%cons t acc)) ((%eq? (%kind t) (quote list)) (if (%eq? (%car t) (quote quote)) acc (ag-syms (%cdr t) (ag-syms (%car t) acc)))) (else acc)))
 (define (ag-moved-in t y before) (-> (any sym (seq any)) Moved-in)
   (if (if (head-is? t (quote let)) (%null? (ag-rest (kid t 1))) #f)
       (let ((now (%cons (kid (kid t 1) 0) before)) (rest (kid t 2)))
-        (if (%eq? (ag-bound (%car now)) y) (if (all? (fn (b) (%eq (occ (ag-bound b) rest) 0)) before) (Moved-in (fold (fn (b e) (list3 (quote let) (list1 b) e)) y now) rest) (Not-moved)) (if (%lt NESTED-MOST (len now)) (Not-moved) (ag-moved-in rest y now))))
+        (if (%eq? (ag-bound (%car now)) y) (let ((seen (tbl-set-of (ag-syms rest (quote ()))))) (if (all? (fn (b) (not (tbl-has? seen (ag-bound b)))) before) (Moved-in (fold (fn (b e) (list3 (quote let) (list1 b) e)) y now) rest) (Not-moved))) (if (%lt NESTED-MOST (len now)) (Not-moved) (ag-moved-in rest y now))))
       (Not-moved)))
 (define NESTED-MOST 4)
 (define (ag-then s) (-> (Stop) (seq Frame)) (match s ((Fork _ _ _ _ k) k) (else (quote ()))))
@@ -398,7 +399,6 @@
         (else (ag-params (%cdr t) (ag-params (%car t) names)))))
 (define (ag-bind-args env ps vs) (-> (Tree (seq sym) (seq Val)) Tree)
   (fold (fn (p e) (bind-val e (%car p) (%cdr p))) env (zip ps vs)))
-;; Keep only the generic result in J-ENDING. Recursive calls may change argument kinds.
 (define (ag-call-end j f args) (-> (Judge Val (seq Val)) Ends)
   (let ((e (ag-ends-of j f (Bare))))
     (match e

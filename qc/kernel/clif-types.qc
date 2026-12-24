@@ -1,3 +1,4 @@
+(define (fail msg) (tab-fail msg))
 (data (Tab bare) (InTab (words (block (rest (or (lits 0) (seq (pair (or int sym) (or int sym)))))))))
 (data (ObjTab bare) (ObjInTab (words (block (rest (or (lits 0) (seq (pair (or int sym) (pair int (or int sym))))))))))
 (data (CountTab bare) (CountInTab (words (block (rest (or (lits 0) (seq (pair (or int sym) int))))))))

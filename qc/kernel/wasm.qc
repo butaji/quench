@@ -104,7 +104,7 @@
      (let ((a (ci to sc)) (b (ci value sc)) (n (ci size sc)))
        (fn (env) (let* ((x (a env)) (y (b env)) (z (low32 (n env))) (m (memory-in env)) (p (place-in m x 0 z))) (begin (bytes-fill m p (%add p z) (%and y 255)) NORMAL)))))
     ((Labeled l body) (labeled (cs-all body sc) l))
-    ((Repeat l body) (let ((b (cs-all body sc)) (labels (list1 l))) (fn (env) (loop-rounds b env labels (quote ())))))
+    ((Repeat l body) (let ((b (cs-all body sc)) (labels (nm-set-of (list1 l)))) (fn (env) (loop-rounds b env labels (quote ())))))
     ((If c a b) (cx-branch (ci c sc) (cs-all a sc) (cs-all b sc)))
     ((Leave l) (let ((r (%cons BRK l))) (fn (env) r)))
     ((Again l) (let ((r (%cons CNT l))) (fn (env) r)))

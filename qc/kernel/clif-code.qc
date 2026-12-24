@@ -1,6 +1,3 @@
-; The instructions of Cranelift that the printer uses, in one table: name, how many values it gives (sig: as its signature says), then its words after
-; the opcode in the order src/clif/print.rs reads them. A number stands for itself; t is a type, i an int, f memory flags, c a condition, x the bits of
-; a float, v a value, s a signature, r a function with its signature, y a symbol with its offset, b a block with its arguments, and * all values left, with their count.
 (define CLIF-OPS (quote (
   (iadd 1 0 v v) (isub 1 0 v v) (imul 1 0 v v) (sdiv 1 0 v v) (srem 1 0 v v) (band 1 0 v v) (bor 1 0 v v) (bxor 1 0 v v) (ishl 1 0 v v) (ushr 1 0 v v) (sshr 1 0 v v)
   (fadd 1 0 v v) (fsub 1 0 v v) (fmul 1 0 v v) (fdiv 1 0 v v) (icmp 1 0 c v v) (fcmp 1 0 c v v) (ineg 1 0 v) (floor 1 0 v) (sqrt 1 0 v)
@@ -73,7 +70,6 @@
 (define (vals! c rs acc) (-> (Ct data (seq int)) (seq int)) (fills c) (if (pair? rs) (let ((v (val! c (%car rs)))) (vals! c (%cdr rs) (%cons v acc))) acc))
 (define (flags-word fs) (-> (data) int) (if (pair? fs) (%add (case (nm (%car fs)) ((trusted) 1) (else 2)) (flags-word (%cdr fs))) 0))
 (define (float-word-of x) (-> (data) int) (if (%eq? (%kind x) (quote float)) (%fbits x) (nt x)))
-; The words of the operands AS in SHAPE's order, last first; what they need declared goes out before them.
 (define (operands! c shape as acc) (-> (Ct data data (seq int)) (seq int)) (fills c)
   (if (pair? shape)
       (let ((k (%car shape)))
@@ -85,8 +81,6 @@
               ((b) (let ((t (kid as 0))) (let ((ws (vals! c (kids-from t 1) (list (sub-len t) (block-ix c (nm (kid t 0))))))) (operands! c (%cdr shape) (kids-from as 1) (app ws acc)))))
               (else (if (state-cell? k as) (cell! c as acc) (let ((w (operand! c (nm k) (kid as 0)))) (operands! c (%cdr shape) (kids-from as 1) (%cons w acc))))))))
       acc))
-; A cold block reaches the runtime's state through an address of its own. Cranelift rebuilds a constant where it is read, but not the
-; second copy it makes when two branches read the same one: in a loop that copy holds a register through every round.
 (define (state-cell? k as) (-> (data data) truth) (if (%eq? k (quote v)) (head? (kid as 0) (quote %stt)) #f))
 (define (cell! c as acc) (-> (Ct data (seq int)) (seq int)) (fills c)
   (let ((n (%load (ct-nums c) CT-BASE))) (%cons (%sub (nt (kid as 1)) n) (%cons (const-val! c (%add (nt (resolve (ct-cx c) (kid as 0))) n)) acc))))
@@ -97,7 +91,6 @@
     ((v) (val! c d)) ((i) (nt d)) ((f) (flags-word d)) ((t) (type-word (nm d))) ((s) (sig-ix! c d))
     ((c) (cond-at CLIF-NAMES (nm d) 0)) ((x) (float-word-of d))
     (else (fail (list (quote no-operand) k)))))
-; Puts an instruction out and gives the number of its value, the next one.
 (define (inst! c op ws) (-> (Ct sym (seq int)) int) (fills c)
   (let ((r (clif-op op))) (begin (words-out! c (%cons (clif-number r) (%cons 64 ws))) (ct-next! c CT-NV))))
 (define (stmt! c i) (-> (Ct data) int) (fills c)

@@ -5,11 +5,11 @@
 (define GLOBALS-SIZE 4096)
 (define (at-most? xs n) (if (%null? xs) 1 (if (%lt n 1) 0 (at-most? (%cdr xs) (%sub n 1)))))
 (define (scan-ok? xs ys) (if (at-most? xs SCAN-MAX) 1 (at-most? ys SCAN-MAX)))
-(define (union xs ys) (if (%null? xs) ys (if (scan-ok? xs ys) (union-scan xs ys ys) (union-tab xs ys (tab-of ys)))))
-(define (union-scan xs acc ys) (if (%null? xs) acc (union-scan (%cdr xs) (if (mem? (%car xs) ys) acc (%cons (%car xs) acc)) ys)))
+(define (union xs ys) (if (%null? xs) ys (if (scan-ok? xs ys) (union-scan xs ys (nm-set-of ys)) (union-tab xs ys (tab-of ys)))))
+(define (union-scan xs acc s) (-> ((seq sym) (seq sym) NameSet) (seq sym)) (if (%null? xs) acc (union-scan (%cdr xs) (if (nm-has? s (%car xs)) acc (%cons (%car xs) acc)) s)))
 (define (union-tab xs acc t) (if (%null? xs) acc (union-tab (%cdr xs) (if (tab-get t (%car xs)) acc (%cons (%car xs) acc)) t)))
-(define (minus xs ys) (if (%null? xs) (quote ()) (if (scan-ok? xs ys) (minus-scan xs ys) (minus-tab xs (tab-of ys)))))
-(define (minus-scan xs ys) (if (%null? xs) (quote ()) (if (mem? (%car xs) ys) (minus-scan (%cdr xs) ys) (%cons (%car xs) (minus-scan (%cdr xs) ys)))))
+(define (minus xs ys) (if (%null? xs) (quote ()) (if (scan-ok? xs ys) (minus-scan xs (nm-set-of ys)) (minus-tab xs (tab-of ys)))))
+(define (minus-scan xs s) (-> ((seq sym) NameSet) (seq sym)) (if (%null? xs) (quote ()) (if (nm-has? s (%car xs)) (minus-scan (%cdr xs) s) (%cons (%car xs) (minus-scan (%cdr xs) s)))))
 (define (minus-tab xs t) (if (%null? xs) (quote ()) (if (tab-get t (%car xs)) (minus-tab (%cdr xs) t) (%cons (%car xs) (minus-tab (%cdr xs) t)))))
 (define (tab-of ys) (tab-fill (tab-new (len ys)) ys))
 (define (tab-fill t xs) (fills t) (if (%null? xs) t (begin (tab-set t (%car xs) 1) (tab-fill t (%cdr xs)))))
@@ -102,7 +102,6 @@
            (start! cx bad (quote ()) 1)
            (fault! cx code (if (int? w) (quote ()) (list w)))
            (start! cx ok (quote ()) 0))))
-;; It never returns, so a jump will do: a function whose calls are all jumps needs no frame. And what is known of young blocks stays known.
 (define (fault! cx code as)
   (let ((name (%symcat (quote kq.fault) (%symcat (dec code) (if (%null? as) (quote -) (quote +))))))
     (if (starts? "kq." (name-at cx CUR-TOP)) (begin (shared-emit! cx name code as) (emit! cx (quote (trap 1))))
@@ -127,7 +126,6 @@
         (if (pair? u) (begin (let* ((r (%car u)) (i (%car r))) (cond ((%eq i WORD-HAD) (count! cx WORD-FACTS (%cdr r) NOT-INT)) ((%lt i 0) (obj-gone! cx (%cdr r))) (else (word-gone! cx i (%cdr r))))) (undo! cx (%cdr u)) (rollback cx m)) 0))))
 (define (fact! cx i x v) (begin (word! cx i x v) (undo! cx (%cons (%cons i x) (%load cx UNDO)))))
 (define (obj-fact! cx x v) (begin (obj! cx OBJS x v) (undo! cx (%cons (%cons -1 x) (%load cx UNDO)))))
-;; A block made since the last call is young: writes to it need no barrier.
 (define (gc-turn! cx) (num! cx GC-TURN (%add (num-at cx GC-TURN) 1)))
 (define (called! cx) (-> (PCx) int) (let ((n (%add (num-at cx CALLS-MADE) 1))) (begin (gc-turn! cx) (num! cx CALLS-MADE n) (num! cx CALL-TURN n))))
 (define (either cx yes no) (-> (PCx (-> () int) (-> () int)) int)
@@ -157,9 +155,6 @@
 (define (young! cx p) (-> (PCx (or sym int)) int) (fact! cx YOUNG p (num-at cx GC-TURN)))
 (define (young? cx p) (-> (PCx (or sym int)) int) (let ((e (tab-get (words-in cx YOUNG) p))) (if e (%eq? (%cdr e) (num-at cx GC-TURN)) 0)))
 (define (no-pointer? cx w) (cond ((int? w) #t) ((raw? cx w) (small? cx w)) ((%eq (word-fact cx w) FLOAT) #t) ((tab-get (words-in cx FLOATS) w) #t) (else #f)))
-;; A value that is no pointer needs no note, and before a full collection nothing is logged: both are asked here, before the call.
-;; PAST is a block of its own, so that no edge out of the cold code lies in the hot code.
-;; What the rare path needs goes through memory, so the common path moves no word into an argument register.
 (define (barrier! cx p at off v) (-> (PCx (or sym int) (or sym int) int (or sym int)) int)
   (if (young? cx p) 0
       (let ((old (label! cx (quote old))) (met (label! cx (quote met))) (noted (label! cx (quote noted))) (past (label! cx (quote past))) (go (label! cx (quote kept))))
@@ -175,9 +170,6 @@
                (shared-emit! cx (quote kq.old) -1 (quote ()))
                (emit! cx (list (quote jump) (list go)))
                (start! cx go (quote ()) 0)))))
-;; HDR-YOUNG is the high half of a header without a mark; blocks past 2^24 words never match it and are told apart here.
-;; A marked object now holds V at the address AT: a small one goes to the log and loses its mark, of a large one the slot goes, when V is young.
-;; A word left here for a helper: the collector must not find it later.
 (define (state-taken cx i) (let* ((w (state-word cx i)) (z (state-set! cx i (k! 0)))) w))
 (define (log-body cx p at v) (-> (PCx (or sym int) (or sym int) (or sym int)) (or sym int))
   (branch-word cx (vl cx (list (quote icmp) (quote ule) (size-of-block cx p) (k! (LOGGED-WHOLE))))
@@ -185,7 +177,6 @@
     (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) p (HDR-MARK-BYTE)))
              (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) v (HDR-MARK-BYTE))) (fn () (k! 0)) (fn () (log! cx (bit-or cx at (k! (LOG-SLOT)))))))
              (fn () (k! 0))))))
-;; A log longer than the young room (one slot written over and over) ends: the next collection is a full one, which needs no more of it.
 (define (log! cx w)
   (let* ((log (state-word cx (S-LOG))) (next (vl cx (list (quote iadd) log (k! (WORD-BYTES))))) (marks (payload cx (state-word cx (S-MARKS)))))
     (begin (emit! cx (list (quote store) (TRUSTED) w log 0))
@@ -207,7 +198,6 @@
   (if (small? cx i) (let ((w (box cx (TAG-INT) i))) (begin (word! cx INTS w i) w)) (int-word-tested cx i (fn (n) (shared-call cx (quote kq.box) (list n))))))
 (define (small? cx w) (-> (PCx (or sym int)) truth) (case (word-fact cx w) ((2 5) #t) (else #f)))
 (define (word-fact cx w) (let ((e (tab-get (counts-in cx WORD-FACTS) w))) (if e (%cdr e) NOT-INT)))
-; What a word is known to be holds as long as the name that says it: a name bound in one branch says nothing in the other.
 (define WORD-HAD -2)
 (define (word-has! cx w f)
   (if (sym? w) (if (%eq f NOT-INT) 0 (if (%eq f (word-fact cx w)) 0 (begin (count! cx WORD-FACTS w f) (undo! cx (%cons (%cons WORD-HAD w) (%load cx UNDO)))))) 0))
@@ -325,10 +315,10 @@
 (define (drop-is? cx x n) (let ((e (tab-get (counts-in cx DROPPED) x))) (if e (%eq (%cdr e) n) #f)))
 (define (pinned? cx x) (drop-is? cx x 0))
 (define (dropped? cx x) (drop-is? cx x 1))
-;; A name that dies before very many calls keeps its slot: what each of them could clear is worth less than writing it down.
 (define MOST-NEXT 32)
 (define (next-of a b) (-> ((seq sym) (seq sym)) (seq sym)) (cond ((%eq? a b) a) ((%eq (at-most? a MOST-NEXT) 0) a) ((%eq (at-most? b MOST-NEXT) 0) b) (else (app (minus a b) b))))
-(define (dead! cx x calls) (if (%eq (at-most? calls MOST-NEXT) 1) (dead-each! cx x calls) (pin! cx x)))
+(define (dead! cx x calls) (dead-if! cx x calls (%eq (at-most? calls MOST-NEXT) 1)))
+(define (dead-if! cx x calls small) (if small (dead-each! cx x calls) (pin! cx x)))
 (define (dead-each! cx x calls)
   (if (%null? calls) 0
       (let ((ds (dead-at cx (%car calls))))
@@ -338,7 +328,8 @@
   (if (%null? xs) news
       (begin (if (%eq (live-since cx (%car xs)) 0) (dead! cx (%car xs) (names-at cx NEXT-CALLS)) 0)
              (last-use! cx (%cdr xs) (live! cx (list (%car xs)) news)))))
-(define (dead-in! cx xs calls) (if (%null? xs) 0 (begin (dead! cx (%car xs) calls) (dead-in! cx (%cdr xs) calls))))
+(define (dead-in! cx xs calls) (dead-in-if! cx xs calls (%eq (at-most? calls MOST-NEXT) 1)))
+(define (dead-in-if! cx xs calls small) (if (%null? xs) 0 (begin (dead-if! cx (%car xs) calls small) (dead-in-if! cx (%cdr xs) calls small))))
 (define (dies! cx x) (-> (PCx sym) int)
   (let ((since (live-since cx x)))
     (begin (if (%eq since 0) 0 (begin (if (if (%lt since (num-at cx PAUSES)) (points? cx x) #f) (count! cx SLOTTED x 1) 0) (count! cx LIVE x 0)))
@@ -360,7 +351,7 @@
 (define (live-test cx c news) (-> (PCx Expr (seq sym)) (seq sym))
   (match c
     ((Name x) (last-use! cx (list x) news))
-    ((Lit v) (match v ((Word-of x) (if (mem? x (quote (#t #f))) (last-use! cx (list x) news) news)) (else news)))
+    ((Lit v) (match v ((Word-of x) (if (if (%eq? x #t) #t (%eq? x #f)) (last-use! cx (list x) news) news)) (else news)))
     (else news)))
 (define (mark-gc? cx t) (-> (PCx Expr) int) (match t ((Op _ _) (gc-point? cx t)) ((Fun _ _) 1) (else 0)))
 (define (need-binds cx bs news) (-> (PCx (seq Bind) (seq sym)) (seq sym))
@@ -393,7 +384,7 @@
   (match v
     ((Number i) (if (%eq (%shr (%shl i 16) 16) i) (k! (%or (%and i (%sub (%shl 1 (TAG-SHIFT)) 1)) (tag-word (TAG-INT)))) (int-word cx (wide-lit cx i))))
     ((Real f) (k! (%add (%fbits f) (tag-word (FLOAT-TAG)))))
-    ((Word-of x) (if (mem? x (quote (#t #f))) (sym-val cx x) (static cx x)))
+    ((Word-of x) (if (if (%eq? x #t) #t (%eq? x #f)) (sym-val cx x) (static cx x)))
     ((Nothing _) (k! (NIL-WORD)))
     ((Both p) (static cx p))))
 (define (group-open! cx g)
@@ -414,7 +405,6 @@
     (if (sym? v) (kept-slot cx (%symcat g (%symcat (quote -) v)) new) (new))))
 (define (blk-name g) (%symcat (quote blk:) g))
 (define (blk-ref g off) (list (quote %sym) (blk-name g) off))
-;; The word the linker finds at a place: literals are placed before the code is linked, so code holds the literal itself and loads nothing.
 (define (word-in ref) (-> ((seq data)) (seq data)) (list (quote symbol_value) (kid ref 1) (%add (int-in-term (kid ref 2)) 1)))
 (define (static cx d)
   (let ((v (vl cx (word-in (sym-index cx d)))))
@@ -484,13 +474,10 @@
 (define BOXES-LAST -2)
 (define (new-box cx i) (-> (PCx (or int sym)) (or int sym))
   (let ((p (alloc-words cx (k! 1) (K-INT64)))) (begin (emit! cx (list (quote store) (TRUSTED) i p 8)) p)))
-; A box made where the collector does not know all roots: it takes memory, but never collects.
 (define (quiet-box cx i) (-> (PCx (or int sym)) (or int sym))
   (let ((was (state-word cx (S-QUIET))))
     (begin (state-set! cx (S-QUIET) (k! (%add (tag-word (TAG-INT)) 1)))
            (let ((p (new-box cx i))) (begin (state-set! cx (S-QUIET) was) p)))))
-; A box that is a function's result or a loop's next argument: what lives on is WS, so this one may collect.
-; The second half of a result, which a finalizer could overwrite, is held there too.
 (define (rooted-box cx ws i) (-> (PCx (seq (or int sym)) (or int sym)) (or int sym))
   (let* ((top (vl cx (list (quote get_pinned_reg)))) (second (state-word cx (S-SECOND))))
     (begin (map-i (fn (w i) (emit! cx (list (quote store) (TRUSTED) w top (%mul 8 i)))) (%cons second ws) 0)
@@ -587,5 +574,5 @@
     ((Name _) 1)
     ((Lit _) 1)
     ((Fun _ _) 1)
-    ((Op op es) (if (mem? op (quote (%cons %add %sub %mul %fadd %fsub %fmul %fdiv %fneg %shl %shr %and %or %xor))) (if (all? pure-val? es) 1 0) 0))
+    ((Op op es) (case op ((%cons %add %sub %mul %fadd %fsub %fmul %fdiv %fneg %shl %shr %and %or %xor) (if (all? pure-val? es) 1 0)) (else 0)))
     (else 0)))

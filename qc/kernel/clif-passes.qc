@@ -46,7 +46,6 @@
     ((Name x) (let ((st (rn-stack cx x))) (if (%null? st) -1 (fixed-now cx (%car st)))))
     (else -1)))
 (define (fixed-now cx x) (-> (PCx sym) int) (let ((t (tab-get (counts-in cx FIXED) x))) (if t (%cdr t) -1)))
-; "x is a block of n words" is one load and one compare: the literal of %kindeq is then the low word of the header.
 (define (sized-if cx c a o) (-> (PCx Expr Expr Expr) Expr)
   (match c
     ((Op op es) (if (if (%eq? op (quote %kindeq)) (word-lit? (nth-expr es 1) (quote ptr)) #f) (sized-as cx (nth-expr es 0) c a o) (If c a o)))
@@ -209,7 +208,7 @@
     ((Apply f es) (free-list-p (%cons f es) p))
     ((Reset _) (fail (quote unrenamed)))
     ((Shift _ _) (fail (quote unrenamed)))))
-(define (free-sym x p) (-> (sym (-> (sym) int)) (seq sym)) (if (mem? x (quote (#t #f))) (quote ()) (if (p x) (list x) (quote ()))))
+(define (free-sym x p) (-> (sym (-> (sym) int)) (seq sym)) (if (if (%eq? x #t) #t (%eq? x #f)) (quote ()) (if (p x) (list x) (quote ()))))
 (define (free-list-p es p) (-> ((seq Expr) (-> (sym) int)) (seq sym)) (if (%null? es) (quote ()) (union (free-p (%car es) p) (free-list-p (%cdr es) p))))
 
 (define (emit! cx i)
