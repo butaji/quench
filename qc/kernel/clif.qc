@@ -282,11 +282,15 @@
 (define (drop-is? cx x n) (let ((e (tab-get (counts-in cx DROPPED) x))) (if e (%eq (%cdr e) n) #f)))
 (define (pinned? cx x) (drop-is? cx x 0))
 (define (dropped? cx x) (drop-is? cx x 1))
-(define (dead! cx x calls)
+;; A name that dies before very many calls keeps its slot: what each of them could clear is worth less than writing it down.
+(define MOST-NEXT 32)
+(define (next-of a b) (-> ((seq sym) (seq sym)) (seq sym)) (cond ((%eq? a b) a) ((%eq (at-most? a MOST-NEXT) 0) a) ((%eq (at-most? b MOST-NEXT) 0) b) (else (app (minus a b) b))))
+(define (dead! cx x calls) (if (%eq (at-most? calls MOST-NEXT) 1) (dead-each! cx x calls) (pin! cx x)))
+(define (dead-each! cx x calls)
   (if (%null? calls) 0
       (let ((ds (dead-at cx (%car calls))))
         (begin (if (if (pinned? cx x) #t (mem? x ds)) 0 (begin (deaths! cx (%car calls) (%cons x ds)) (count! cx DROPPED x 1)))
-               (dead! cx x (%cdr calls))))))
+               (dead-each! cx x (%cdr calls))))))
 (define (last-use! cx xs news)
   (if (%null? xs) news
       (begin (if (%eq (live-since cx (%car xs)) 0) (dead! cx (%car xs) (names-at cx NEXT-CALLS)) 0)
@@ -306,7 +310,7 @@
     ((If c a o) (let* ((after (names-at cx NEXT-CALLS)) (no (leave! cx (need cx o (quote ())))) (in-no (names-at cx NEXT-CALLS))
                        (yes (begin (names! cx NEXT-CALLS after) (leave! cx (need cx a (quote ()))))) (in-yes (names-at cx NEXT-CALLS)))
                     (begin (dead-in! cx (minus yes no) in-no) (dead-in! cx (minus no yes) in-yes)
-                           (names! cx NEXT-CALLS (if (%eq? in-yes in-no) in-no (app (minus in-yes in-no) in-no)))
+                           (names! cx NEXT-CALLS (next-of in-yes in-no))
                            (live-test cx c (live! cx no (live! cx yes news))))))
     (else (need-names cx t (free-p t (fn (x) 1)) news))))
 (define (need-names cx t u news) (begin (if (mark-gc? cx t) (mark-slots! cx u) 0) (last-use! cx u news)))
