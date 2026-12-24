@@ -57,7 +57,7 @@
         (begin (%store self 0 b) (def-data b BOUND-TARGET f 0) (set-proto b (get-proto f))
                (let ((l (if (has-own? f (quote length)) (js-get f (quote length)) 0)))
                  (def-data b (quote length) (bound-length l (len args)) 4))
-               (let ((n (js-get f (quote name)))) (def-data b (quote name) (%symcat (%symbytes (quote (98 111 117 110 100 32))) (if (str? n) (flat n) EMPTY)) 4))
+               (let ((n (js-get f (quote name)))) (def-data b (quote name) (%symcat "bound " (if (str? n) (flat n) EMPTY)) 4))
                b))))
 (define (bound-length l n)
   (if (not (num? l)) 0

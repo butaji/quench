@@ -261,7 +261,7 @@
   (let ((v (iter-step rec #f)))
     (if (%eq? v DONE) (join-items (rev acc) sep) (ih-join-run rec sep (%cons (ih-piece rec v) acc)))))
 (define (ih-join this s)
-  (begin (need-obj this) (let ((sep (if (%null? s) (%symbytes (quote (44))) (ih-or-close this (fn () (to-string s)))))) (ih-join-run (ih-direct this) sep (quote ())))))
+  (begin (need-obj this) (let ((sep (if (%null? s) "," (ih-or-close this (fn () (to-string s)))))) (ih-join-run (ih-direct this) sep (quote ())))))
 (define (ih-dispose this)
   (let ((ret (js-get this (quote return)))) (if (nullish? ret) (quote ()) (begin (js-call ret this (quote ())) (quote ())))))
 (define (ih-construct cell nt)

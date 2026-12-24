@@ -54,12 +54,12 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%seg-resume", |_, a| Ok(super::native::seg_resume(a[0], a[1]))),
     ("%seg-mark", |_, a| Ok(super::native::seg_mark(a[0], a[1]))),
     ("%hash", |m, a| Ok(W::uint(hash(m, a[0])))),
-    ("%kind", |m, a| Ok(m.kind_name(kind(m, a[0])))),
+    ("%kind", |m, a| Ok(m.kinds[kind(m, a[0])])),
     ("%symcat", |m, a| m.alloc_cat(sym(m, a[0])?, sym(m, a[1])?).map(|w| ascii_if(w, ascii(m, a[0]) && ascii(m, a[1])))),
     ("%symbytes", |m, a| m.alloc_str(&bytes_text(m, a[0])?)),
     ("%symbyte", |m, a| { let i = usize::try_from(int(m, a[1])?).unwrap_or(usize::MAX); Ok(W::small(sym(m, a[0])?.get(i).map_or(-1, |&b| i64::from(b))).unwrap_or(W::ZERO)) }),
-    ("%find", |m, a| { let (s, n) = (sym(m, a[0])?, sym(m, a[1])?); let t = &s[usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len())..];
-        let at = unsafe { libc::memmem(t.as_ptr().cast(), t.len(), n.as_ptr().cast(), n.len()) } as usize; Ok(W::small(if at == 0 || n.is_empty() { -1 } else { (at - s.as_ptr() as usize) as i64 }).unwrap_or(W::ZERO)) }),
+    ("%find", |m, a| { let (s, n) = (sym(m, a[0])?, sym(m, a[1])?); let from = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len());
+        Ok(W::small(s[from..].windows(n.len().max(1)).position(|w| w.first() == n.first() && w == n).map_or(-1, |i| (i + from) as i64)).unwrap_or(W::ZERO)) }),
     ("%slice", |m, a| { let s = sym(m, a[0])?; let j = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len()); let i = usize::try_from(int(m, a[1])?).unwrap_or(0).min(j);
         m.alloc_str(&s[i..j]).map(|w| ascii_if(w, ascii(m, a[0]))) }),
     ("%byte-len", |m, a| Ok(W::uint(sym(m, a[0])?.len() as u64))),
@@ -97,7 +97,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-value", super::sys::value),
     ("%sys-text", |m, a| if a[0].is_small() { digits(m, a[0].small_of()) } else { m.alloc_str(super::show(a[0]).as_bytes()) }),
     ("%sys-set-args", |_, a| {
-        super::sys::set_args(&super::items(a[0]).into_iter().map(super::show).collect::<Vec<_>>());
+        super::sys::set_args(super::items(a[0]).into_iter().map(super::show).collect());
         Ok(W::ZERO)
     }),
     ("%sys-cd", |_, a| Ok(super::sys::yes(std::env::set_current_dir(super::sys::arg(a, 0)).is_ok()))),

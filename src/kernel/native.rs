@@ -324,7 +324,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         std::fs::write(&path, &out).map_err(|e| e.to_string())?;
         let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
         let _ = std::fs::remove_file(&path);
-        let Done(m, start) = ready?;
+        let Done(start, m, _code) = ready?;
         let made = m.made();
         out = file(head(made, start), &code, made);
     }
@@ -333,27 +333,50 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
 
 fn bytes_of((at, n): (u64, usize)) -> &'static [u8] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(at as *const u8, n) } } }
 
-struct Done(Mem, u64);
+/// What a program evaluated to, with the memory and the code it needs.
+struct Done(u64, Mem, crate::clif::image::Executable);
 unsafe impl Send for Done {}
 
 const STACK_BYTES: usize = 1 << 32;
 
 pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> { run_image(Span::whole(path)?, args, say) }
 
-/// Runs IMAGE and gives its value as SAY makes it a text, on the program's own thread: a SAY that exits leaves nothing to take down.
+/// Runs IMAGE and gives its value as SAY makes it a text.
 pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
-    run_with(args, move || {
-        let Done(_m, w) = run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 })?;
-        say(W(w))
-    })
+    let done = run_with(args, move || run_here(image, value))?;
+    say(W(done.0))
 }
+
+/// Runs IMAGE as this process's one program: like run_image, but on this thread, because starting another takes longer than starting a program.
+pub fn run_alone(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
+    struct Call(Option<(Span, fn(W) -> Result<String, String>)>, Result<String, String>);
+    extern "C" fn body(call: &mut Call) { if let Some((image, say)) = call.0.take() { call.1 = run_here(image, value).and_then(|done| say(W(done.0))) } }
+    let bytes = STACK_BYTES.min(super::mem::room() as usize) & !(SEG_PAGE - 1);
+    let low = unsafe { libc::mmap(std::ptr::null_mut(), bytes, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
+    if low == libc::MAP_FAILED || unsafe { libc::mprotect(low, SEG_PAGE, libc::PROT_NONE) } != 0 { return Err(std::io::Error::last_os_error().to_string()) }
+    super::sys::set_args(args);
+    let mut call = Call(Some((image, say)), Err(String::new()));
+    unsafe { on_stack(low as u64 + bytes as u64, body, &mut call) };
+    call.1
+}
+
+/// Calls BODY with CALL on the stack that ends at TOP.
+#[unsafe(naked)]
+unsafe extern "C" fn on_stack<T>(top: u64, body: extern "C" fn(&mut T), call: &mut T) {
+    #[cfg(target_arch = "x86_64")]
+    core::arch::naked_asm!("push rbp", "mov rbp, rsp", "mov rsp, rdi", "mov rdi, rdx", "call rsi", "mov rsp, rbp", "pop rbp", "ret");
+    #[cfg(target_arch = "aarch64")]
+    core::arch::naked_asm!("stp x29, x30, [sp, #-16]!", "mov x29, sp", "mov sp, x0", "mov x0, x2", "blr x1", "mov sp, x29", "ldp x29, x30, [sp], #16", "ret");
+}
+
+fn value(w: W) -> u64 { if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 } }
 
 fn is_fn(w: W) -> bool { w.is_ptr() && super::mem::kind_of(w) == super::mem::K_CLO }
 
-fn run_with<T: Send + 'static>(args: Vec<String>, run: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send + 'static) -> Result<Done, String> {
     let run = std::thread::Builder::new()
         .stack_size(STACK_BYTES.min(super::mem::room() as usize))
-        .spawn(move || { super::sys::set_args(&args); run() })
+        .spawn(move || { super::sys::set_args(args); run() })
         .map_err(|e| e.to_string())?;
     run.join().map_err(|_| "clif: the run panicked".to_string())?
 }
@@ -412,15 +435,14 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     let head = head(&span)?;
     let base = Some(head[5]).filter(|b| HOST_BASES.contains(b));
     HOST.set(base.unwrap_or(0));
-    let mut m = Mem::at(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
+    let mut m = Mem::reserved(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
     let code = map_in(&span, head, Some(&mut m))?;
     APPLY1.set(code.entry(1));
     MEM.set(&m);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
     let w = finish(W(match START.get() { 0 => main(), start => start }));
-    drop(code);
     MEM.set(std::ptr::null());
-    Ok(Done(m, w))
+    Ok(Done(w, m, code))
 }
 
 /// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
