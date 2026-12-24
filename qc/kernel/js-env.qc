@@ -86,8 +86,6 @@
   (%cons (TopLevel (level-names (level-names (quote ()) (map (fn (n) (%cons n (quote entry))) held) 0) lex 0) fixed) sc))
 (define (live-sc live sc) (-> (Names Scope) Scope) (if (%null? live) sc (%cons (Live live) sc)))
 (define (flagged w sc) (-> (sym Scope) Scope) (%cons (Marked w) sc))
-(define (compiled-sc sc) (-> (Scope) Scope) (flagged (quote %compiled) sc))
-(define (compiled? sc) (-> (Scope) Truth) (has-flag-in? sc (quote %compiled)))
 (define (flag-of x) (-> (ScopeItem) sym) (match x ((Marked w) w) (else (quote none))))
 (define (has-flag-in? sc w) (-> (Scope sym) Truth) (if (%null? sc) #f (if (%eq? (flag-of (%car sc)) w) #t (has-flag-in? (%cdr sc) w))))
 (define (strict? sc) (-> (Scope) Truth) (if (%null? sc) #f (match (%car sc) ((Mode strict _) strict) (else (strict? (%cdr sc))))))
