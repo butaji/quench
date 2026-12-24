@@ -14,7 +14,7 @@
   (let* ((main (main-image (%sys-text lang))) (units (unit-image lang "-told-units" told-spec told-unit)) (out (%symcat units ".quench")))
     (if (< 0 (%sys-mtime out)) out
         (let* ((own (cat (list out "." (STAMP)))) (r (pack! own (cat (list (dir-of (EXE)) "quench")) (list (list (exts-of lang) main units)))))
-          (if (%eq? r 0) (begin (%sys-run (list (list "mv" own out)) 10000) out) (fail (%sys-text r)))))))
+          (if (%eq? r 0) (begin (%sys-rename own out) out) (fail (%sys-text r)))))))
 (define (exts-of lang) (text-in (map (fn (l) (spaced (%cdr l))) (keep (fn (l) (%eq? (%car l) lang)) (LANGS))) 0))
 (define (fold-min xs) (let loop ((xs (%cdr xs)) (m (%car xs))) (if (%null? xs) m (loop (%cdr xs) (if (< (%car xs) m) (%car xs) m)))))
 (define (fold-max xs) (let loop ((xs (%cdr xs)) (m (%car xs))) (if (%null? xs) m (loop (%cdr xs) (if (< m (%car xs)) (%car xs) m)))))
@@ -57,10 +57,10 @@
 (define (SETTLED) "mkdir -p $0.d; cd $0.d; valgrind --tool=callgrind --instr-atstart=no --collect-jumps=yes --dump-instr=yes --dump-line=no --callgrind-out-file=$0 $@ & p=$!; n=0; q=0; was=0; while [ $n -lt 100 ] && [ $q -lt 16 ] && kill -0 $p; do sleep 0.5; now=$(ls | wc -l); if [ $now = 0 ]; then q=0; elif [ $now = $was ]; then q=$((q+1)); else q=0; fi; was=$now; n=$((n+1)); done; callgrind_control -i on $p; n=0; while [ $n -lt 24 ] && kill -0 $p; do sleep 0.5; n=$((n+1)); done; kill $p; wait $p; exit 0")
 (define (counted cg) (-> (str) int) (let* ((t (%sys-read cg)) (s (if (%null? t) "" (%sys-text t))) (j (%find s "summary: " 0))) (if (< j 0) 0 (dec s (+ j 9) 0))))
 (define (profiled! cg argv)
-  (begin (%sys-run (list (app (list "sh" "-c" (SETTLED) cg) argv)) 600000)
+  (begin (ran-one (app (list "sh" "-c" (SETTLED) cg) argv) 600000)
          (if (< 0 (counted cg)) 0
-             (begin (unplace (list cg)) (callgrind-from 60 (quote ()) (list cg) (list argv) (quote ()))
-                    (if (ran? (%sys-result 0 0)) 0 (let ((e (%sys-result 0 3))) (fail (if (cut-off? e) "the program ran longer than 60 seconds under the profiler: give it less work" (%sys-text (last-line e))))))))))
+             (let* ((_ (unplace (list cg))) (r (first-ran (callgrind-from 60 (quote ()) (list cg) (list argv) (quote ())))))
+                    (if (ran? (status-of r)) 0 (let ((e (err-of r))) (fail (if (cut-off? e) "the program ran longer than 60 seconds under the profiler: give it less work" (%sys-text (last-line e))))))))))
 (define (rounds-prof ws)
   (let* ((f (text-in ws 0)) (lang (lang-of f)) (main (main-image (%sys-text lang))) (exe (telling-quench lang)) (units (unit-image lang "-told-units" told-spec told-unit)) (after (code-after units))
          (cg (cat (list "/tmp/qx-prof." (STAMP) ".0.cg"))) (done (profiled! cg (%cons exe (%cons (whole-path f) (drop ws 1)))))
