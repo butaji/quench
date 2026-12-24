@@ -620,7 +620,7 @@
 (define (fn-binds-of defs)
   (map (fn (d) (let-bind (%car d) (lambda-of (%car (%cdr d)) (%car (%cdr (%cdr d)))))) defs))
 (define (tidy t)
-  (if (pair? t) (if (%eq? (%car t) (quote let)) (tidy-let (cadr t) (caddr t)) (map-term (fn (x) x) tidy t)) t))
+  (if (pair? t) (if (if (%eq? (%car t) (quote let)) (if (%null? (%cdr (cadr t))) #t (not (units-let? t))) #f) (tidy-let (cadr t) (caddr t)) (map-term (fn (x) x) tidy t)) t))
 (define (tidy-let bs body)
   (if (%null? bs) (tidy body)
       (let ((x (%car (%car bs))) (e (tidy (%car (%cdr (%car bs))))))

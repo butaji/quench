@@ -2,7 +2,7 @@
 (define (rows-given d) (-> (data) (seq answerrow))
   (map (fn (r) (%cons (%sys-text (kid r 0)) (%cons (int-or-0 (kid r 1)) (list3 (int-or-0 (kid r 2)) (int-or-0 (kid r 3)) (concat-map (fn (x) (if (sym? x) (list1 x) (quote ()))) (all-kids (kid r 4))))))) (all-kids d)))
 (define (rewritten t rows) (%car (spec-owned unwatched rows (fn (st) (let ((free (names-free t))) (folded st free (rewrite-rest st (once-named st t))))))))
-(define (rewrite-rest st t) (let ((u (fold (fn (row t) (cheaper-of ((%cdr row) st t) t)) t (REWRITES)))) (if (%eq? u t) t (rewrite-rest st u))))
+(define (rewrite-rest st t) (let ((u (fold (fn (row t) (cheaper-of (once-named st ((%cdr row) st t)) t)) t (REWRITES)))) (if (%eq? u t) t (rewrite-rest st u))))
 (define (rewrites-left t rows)
   (map (fn (row) (let ((u ((%cdr row) (spec-context unwatched rows) t))) (list (%car row) (ops-left t 0) (ops-left u 0)))) (REWRITES)))
 (define (REWRITES)
