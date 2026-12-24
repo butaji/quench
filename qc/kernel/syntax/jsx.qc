@@ -1,4 +1,3 @@
-(define (ts-flag name) (-> (sym) int) (if (tsx-file? name) 10 2))
 (define (tsx? t) (%and (src-flag (tsrc t)) 8))
 (define (jsx-tok s p) (-> (Source int) Token) (lx-skip s p 0 p))
 (define (jsx-at s p) (-> (Source int) int) (tstart (jsx-tok s p)))

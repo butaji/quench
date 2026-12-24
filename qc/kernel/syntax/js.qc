@@ -96,8 +96,10 @@
 (define (goal-cx goal ts)
   (%or (if ts (%or (TS) (ALLOW-IN)) (ALLOW-IN)) (match goal ((Named name) (if (%eq? name (quote module)) (%or (MODULE) (STRICT)) 0)) ((InEval e) (match e ((Eval strict _ _ _ _ _ _) (if strict (STRICT) 0)))) (else 0))))
 (define (eval-types e) (-> (Eval) Types) (match e ((Eval _ _ _ _ _ _ types) types)))
-(define (goal-ts? goal name) (-> (Goal sym) truth) (match goal ((Named _) (ts-file? name)) ((InEval e) (match (eval-types e) ((NamesTyped _ _) #t) (else #f))) (else #f)))
-(define (goal-flag goal name) (-> (Goal sym) int) (if (goal-ts? goal name) (ts-flag name) (if (%eq? goal (quote script)) 1 0)))
+(define (goal-flag goal name) (-> (Goal sym) int)
+  (match goal
+    ((Named w) (let ((flag (ts-flag name))) (if (%eq flag 0) (if (%eq? w (quote script)) 1 0) flag)))
+    ((InEval e) (match (eval-types e) ((NamesTyped _ _) 2) (else 0))) (else 0)))
 (define (goal-types goal ts body) (-> (Goal truth (seq Tree)) Types) (match goal ((Named _) (if ts (types-in body) (NoTypes))) ((InEval e) (eval-types e)) (else (NoTypes))))
 (define (script-of src goal flag compiled) (let* ((ts (%lt 1 flag)) (body (checked-body src goal flag (if ts #f (not compiled))))) (script-made body (goal-types goal ts body) (%eq? goal (quote script)) (callers-seen src body) (if compiled (float-text? src 0 (%byte-len src)) #f))))
 (define (checked-body src goal flag waits) (-> (sym Goal int truth) (seq Stmt))

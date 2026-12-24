@@ -39,4 +39,4 @@
            (fill-defs (%load rec 2) (lsort (%cons (%cons (quote default) (fn () v)) (map (fn (k) (%cons k (fn () (if (obj? v) (js-get v k) v)))) ks)) pair-less)))))
 (define (unread? m seen) (-> (ModRec (seq ModRec)) truth)
   (if (mem? m seen) #f (if (%eq? (%load m 1) (quote new)) (if (common-file? (%load m 0)) #t (any? (fn (d) (unread? d (%cons m seen))) (mod-deps m))) #f)))
-(define (common-file? path) (-> (sym) truth) (if (built-in? path) #f (%eq? (module-kind file-now path) (quote common))))
+(define (common-file? path) (-> (sym) truth) (if (%eq? (module-kind file-now path) (quote common)) (not (built-in? path)) #f))

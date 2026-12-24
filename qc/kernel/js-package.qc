@@ -95,9 +95,11 @@
     (if (if (%eq? hit spec) (bare-spec? spec) #f) (let ((far (package-found read base spec want 0))) (if (%eq? far "") spec far)) hit)))
 
 (define (module-kind read path) (-> ((-> (sym) (or nil sym)) sym) (lits module common json))
-  (cond ((%eq? (file-end path 4) ".cjs") (quote common))
+  (cond ((js-end? path)
+         (case (end-byte path 3)
+           ((46) (if (%lt (%find path "node_modules/" 0) 0) (quote module) (kind-stated read path 0)))
+           ((99) (if (%eq (end-byte path 4) 46) (quote common) (quote module))) (else (quote module))))
         ((%eq? (file-end path 5) ".json") (quote json))
-        ((if (%eq? (file-end path 3) ".js") (not (%lt (%find path "node_modules/" 0) 0)) #f) (kind-stated read path 0))
         (else (quote module))))
 (define (kind-stated read path n) (-> ((-> (sym) (or nil sym)) sym int) (lits module common json))
   (let ((conf (read (path-joined path (%symcat (%slice UPS 0 (%mul n 3)) "package.json")))))
