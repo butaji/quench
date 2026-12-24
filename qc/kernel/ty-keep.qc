@@ -10,7 +10,6 @@
 (define MAIN-UNIT (quote %main))
 (define (main-of t) (-> (Expr) Expr)
   (match t ((Let _ b) (main-of b)) ((Apply f es) (match f ((Fun xs b) (if (%eq (len xs) (len es)) (main-of b) t)) (else t))) (else t)))
-(define (text-key t) (-> (Term) int) (%hash (%sys-show t)))
 (define (sig-text st x) (-> (State sym) Term)
   (list3 (row-named (%load st S-TAKES) x) (row-named (%load st S-GIVES) x) (%cons (stated-raises st x) (list3 (row-named (%load st S-GIVES) (own-key x)) (row-named (%load st S-FILLS) x) (row-named (%load st S-CHANGES) x)))))
 (define (big? e) (-> (Expr) truth) (if (fn? e) (%lt (size-most (body-of-fn e) 60) 1) #f))
