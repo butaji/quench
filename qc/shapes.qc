@@ -434,7 +434,7 @@
  (takes ha-stick Handing sym) (gives ha-stick int) (takes ha-stay Handing) (gives ha-stay int) (takes any-stays Handing (seq (pair sym sym))) (gives any-stays truth) (takes ha-tied Handing sym sym) (gives ha-tied truth) (takes ha-stuck? Handing sym) (takes ha-open? Handing sym) (takes ha-plain? Handing sym)
  (takes ha-spread Handing) (gives ha-spread int) (takes any-told Handing (seq (pair sym sym))) (gives any-told truth) (takes ha-tell Handing sym sym) (gives ha-tell truth) (takes ha-lost? Handing sym) (takes ha-deep? Handing sym) (takes ha-twice Handing rterm) (gives ha-twice int)
  (takes ha-gives? sym _) (takes ha-on Handing sym nowmap names rwalk) (gives ha-on rterm) (takes ha-place sym names rterms) (gives ha-place sym)
-  (gives ha-newly int)
+  (gives ha-newly int) (takes ha-owner Handing sym) (gives ha-owner sym)
  (type LoopSeen (block nints nowners nlists nlists nints fnmap (seq sym))) (gives loops-seen LoopSeen) (gives seen-new LoopSeen) (takes loops-in rterm) (gives loops-in allfns) (takes ls-fns rterm allfns) (gives ls-fns allfns)
   (gives ls-names int) (takes ls-binds LoopSeen rterm) (gives ls-binds int) (takes ls-bind LoopSeen sym rterm) (gives ls-bind int) (takes ls-fn LoopSeen sym names)
                                                   (takes ha-newly sxb Handing sym) (takes ls-names rterm int)
