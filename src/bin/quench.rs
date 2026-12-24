@@ -1,5 +1,7 @@
 #![no_main]
 
+use ql::libc;
+
 use std::io::Write;
 
 #[cfg(not(feature = "run-only"))]
@@ -42,6 +44,8 @@ fn run(args: Vec<String>) -> Result<String, String> {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn main(argc: i32, argv: *const *const libc::c_char) -> i32 {
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
+    #[cfg(not(target_feature = "crt-static"))]
+    let _ = ql::kernel::sys::FOREIGN.set(ql::kernel::sys::foreign);
     let args = (0..argc).map(|i| unsafe { std::ffi::CStr::from_ptr(*argv.add(i as usize)) }.to_string_lossy().into_owned());
     run(args.collect()).map_or_else(|e| { let _ = std::io::stdout().flush(); eprintln!("quench: {e}"); 1 }, |_| 0)
 }
