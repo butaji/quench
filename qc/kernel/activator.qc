@@ -12,7 +12,7 @@
 (define (call-made f as)
   (cond ((pair? f) `(,f ,@as)) ((op-head? f) (fail (list (quote an-operation-is-no-call) f)))
         (else (case f ((reset) `(reset ,(arg-at as 0))) ((heap-inner!) `(heap-inner! ,(arg-at as 0) ,(arg-at as 1) ,@(past as 2)))
-                ((shift let quote fn if %car %cdr %null? %kind %len %alloc %cons %eq? %load %slot %store %slot!) (fail (list (quote not-a-call) f))) (else `(,f ,@as))))))
+                ((shift let quote fn if) (fail (list (quote not-a-call) f))) (else `(,f ,@as))))))
 (define (atom-value x) (-> (rterm) rvalue)
   (%cons x (cond ((sym? x) ANY-FACTS) ((not (pair? x)) (value-facts x)) ((%eq? (%car x) (quote quote)) (value-facts (cadr x))) (else ANY-FACTS))))
 (define (made-op op as) (-> (sym rterms) ropnode) (let ((vs (map atom-value as))) (activated op vs (proven op (map (fn (v) (%cdr v)) vs) #f))))
