@@ -1,0 +1,6 @@
+(define (tag n) (%shl n 48))
+(define (kept n l) (if (%lt 0 n) (kept (%sub n 1) (%cons (tag n) l)) l))
+(define (held a) (-> ((pair int int)) (-> ((pair int int)) (pair int (pair int int))))
+  (fn (b) (let ((c (%cons b a))) (%cons (%car b) (%cons (%car (%car c)) (%cdr a))))))
+(define (each-of f n) (-> ((-> ((pair int int)) (pair int (pair int int))) int) int) (if (%lt 0 n) (%add (%car (f (%cons n n))) (each-of f (%sub n 1))) 0))
+(%cons (each-of (held (%cons 1 2)) 3) (kept 3 (quote ())))

@@ -115,7 +115,7 @@
         (else (own-cells st ids (%cdr env)))))
 (define (e-owner e) (let ((n (e-name e))) (if (pair? n) (%car n) (quote ()))))
 (define (e-stub e) (let ((n (e-name e))) (if (pair? n) 0 n)))
-(define (e-pids e) (cadr e)) (define (e-body e) (caddr e)) (define (e-fvs e) (cadddr e)) (define (e-pdyn e) (nth4 e)) (define (e-name e) (cadr (%cdr (%cdr (%cdr (%cdr e)))))) (define (e-whole? e) (cadddr (%cdr (%cdr (%cdr e))))) (define (e-line e) (nth4 (%cdr (%cdr (%cdr e)))))
+(define (e-pids e) (cadr e)) (define (e-body e) (caddr e)) (define (e-fvs e) (cadddr e)) (define (e-pdyn e) (nth4 e)) (define (e-name e) (cadr (%cdr (%cdr (%cdr (%cdr e)))))) (define (e-whole? e) (cadddr (%cdr (%cdr (%cdr e))))) (define (e-line e) (nth7 e))
 (define (pick f cs lt k)
   (cond ((%null? cs) (fail (quote no-candidate)))
         ((%null? (%cdr cs)) (on-entry (%car cs) lt k))
