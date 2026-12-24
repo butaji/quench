@@ -256,7 +256,7 @@
         ((pair? ts) (field-count (%cdr ts) (%add 1 n)))
         (else (quote ()))))
 (define (check-operand-count h count) (-> (sym (or int nil)) int)
-  (let ((n (if (%eq? h (quote %rec)) 3 (kid (op-row h) 1))))
+  (let* ((row (op-row h)) (n (cond ((%eq? h (quote %rec)) 3) ((pair? row) (cadr row)) (else row))))
     (cond ((%null? count) (fail (quote call-arity)))
           ((not (int? n)) (fail (list (quote unknown-operation) h)))
           ((%eq n count) 0)

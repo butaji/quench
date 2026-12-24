@@ -175,7 +175,8 @@ compile('internal/bootstrap/realm')(process, N.binding, N.binding, P);
 for (const f of ['node', 'web/exposed-wildcard', 'web/exposed-window-or-worker', 'switches/is_main_thread', 'switches/does_own_process_state']) start('bootstrap/' + f);
 for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'readline', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
 // Node's files are compiled in the image. Its TypeScript stripper with 3 MB of WebAssembly, acorn and V8's profile tools stay packed until a program asks for them.
-if (!dev) for (const id of N.ids) if (!/^internal\/deps\/(amaro|acorn|v8)\//.test(id)) { compile(id); delete text[id]; }
+const needs = {};
+if (!dev) for (const id of N.ids) if (!(id in compiled) && !/^internal\/deps\/(amaro|acorn|v8)\//.test(id)) { needs[id] = [...text[id].matchAll(/^\S.*require\('([\w/.-]+)'\)/gm)].map((m) => m[1]); compile(id); }
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
 const options = (args, o = N.options, wrong) => {
@@ -226,5 +227,11 @@ N.main = (app) => {
   if (env.QUENCH_MISSING) { const b = N.enc([...missing].join(' ') + '\n'); N.sys('write', 2, b, b.length); }
   N.ending = true; N.enter(() => process.exit());
 };
+/** The image of a program compiled ahead of time keeps Node's files that its start and the modules it NAMES load; the others are packed text again, compiled when one is asked for. */
+const keep = (...names) => {
+  const kept = {}, walk = (id) => { if (id in needs && !kept[id]) { kept[id] = true; needs[id].forEach(walk); } };
+  ['internal/main/embedding', ...names.some((n) => n.endsWith('worker_threads')) ? ['internal/main/worker_thread'] : [], ...names.map((n) => n.replace(/^node:/, ''))].forEach(walk);
+  for (const id in compiled) if (!kept[id]) delete compiled[id]; for (const id in needs) delete needs[id];
+};
 delete globalThis.$262;
-if (dev) N.main(); else { N.boot.main = N.main; Object.defineProperty(globalThis, HOOK, { __proto__: null, value: N.main, configurable: true }); }
+if (dev) N.main(); else { N.boot.main = N.main; N.boot.keep = keep; Object.defineProperty(globalThis, HOOK, { __proto__: null, value: N.main, configurable: true }); }
