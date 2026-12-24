@@ -26,11 +26,19 @@
       (let* ((s (%car ss)) (post (known-marks ss (next-sc s sc #f (quote ())))))
         (match s
           ((Return es _) (return-now (exprs-in es) sc))
+          ((Local ns es marks) (local-code ns es marks s (%cdr ss) sc post))
           ((Jump _ _ _) (value-stmts (%cdr ss) post))
           ((If ps) (value-parts ps sc (value-stmts (%cdr ss) post)))
-          (else
-           (let ((run (cstmt s sc post)) (rest (value-stmts (%cdr ss) post)))
-             (if (%eq? (flow s) (quote on)) (run-then run rest) (value-join run rest))))))))
+          (else (value-stmt s sc post (value-stmts (%cdr ss) post)))))))
+(define (value-stmt s sc post rest) (-> (Stmt Scope Scope LastAct) LastAct)
+  (let ((run (cstmt s sc post))) (if (%eq? (flow s) (quote on)) (run-then run rest) (value-join run rest))))
+(define (local-code ns es marks s more sc post) (-> (Names Exprs (seq Mark) Stmt (seq Stmt) Scope Scope) LastAct)
+  (if (%null? more) (value-stmt s sc post value-end)
+      (match (%car more)
+        ((ForNum _ _ _ _ _ _ _)
+         (let* ((next (%car more)) (after (known-marks more (next-sc next post #f (quote ())))) (tail (value-stmts (%cdr more) after)))
+           (try-fill (names-in ns) (exprs-in es) marks more sc post (value-stmt s sc post (value-stmt next post after tail)) tail)))
+        (else (value-stmt s sc post (value-stmts more post))))))
 (define (value-parts ps sc rest) (-> ((seq Part) Scope LastAct) LastAct)
   (if (%null? ps) rest
       (match (%car ps)
