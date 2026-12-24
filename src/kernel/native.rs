@@ -414,12 +414,15 @@ const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
 // What a segment really touches: its top frame, its first roots page and the stack pages a body uses.
 const SEG_TOUCH: u64 = super::mem::layout("SEG-TOUCH");
 
-struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W), f: u64, out: Option<(u64, u64)>, k: u64, gcs: u64, queued: bool, marks: Vec<Mark> }
+struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W), f: u64, out: Option<(u64, u64)>, k: u64, gcs: u64, queued: bool, marks: *mut Mark, next: usize }
 
 // All segment state of this thread in one record, reached without a borrow: a QC call made while
 // it is in use may switch segments, so no access lives across apply1 or seg_switch.
-struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, marks: Vec<Mark>, room: Option<usize> }
-thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new(), room: None }) }; }
+// Nothing runs when its thread ends, so a use asks no destructor whether it is still there.
+// FREE and CUR are the first of the segments that wait for use and of those that run, each linked by NEXT: a segment is never both.
+struct Segs { all: Vec<Seg>, free: usize, cur: usize, swept: u64, susp: Vec<usize>, marks: *mut Mark, room: Option<usize> }
+const NO_SEG: usize = usize::MAX;
+thread_local! { static SEGS: std::mem::ManuallyDrop<std::cell::UnsafeCell<Segs>> = const { std::mem::ManuallyDrop::new(std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: NO_SEG, cur: NO_SEG, swept: 0, susp: Vec::new(), marks: std::ptr::null_mut(), room: None })) }; }
 #[allow(clippy::mut_from_ref)]
 fn segs() -> &'static mut Segs { SEGS.with(|s| unsafe { &mut *s.get() }) }
 
@@ -447,10 +450,13 @@ unsafe extern "C" fn seg_switch(save: *mut u64, to: u64, v: u64) -> u64 {
         "3:", "mov x0, x2", "bl {body}", "mov x2, x0", "b 2b", body = sym mark_body)
 }
 
-// A mark: where an open %seg-mark saved its stack pointer, and its roots top, whose slot holds the reader value
-// it replaced (a root, so a collection keeps it current). MARKS holds the running segment's marks; seg_enter
-// swaps them with the entered segment's own.
-struct Mark { save: u64, top: W }
+// A mark: the stack pointer an open %seg-mark saved (0 before), its roots top, whose slot holds the reader value
+// it replaced (a root, so a collection keeps it current), and the mark below it. It lies in the frame of its
+// seg_mark. MARKS is the running segment's last one; seg_enter swaps it with the entered segment's own.
+struct Mark { sp: u64, top: W, below: *mut Mark }
+
+fn mark_last() -> Option<&'static Mark> { unsafe { segs().marks.as_ref() } }
+fn mark_pop() -> Option<&'static Mark> { let m = mark_last()?; segs().marks = m.below; Some(m) }
 
 fn reader_slot() -> *mut u64 { mem().st(super::mem::S_REGS_LO).payload() as *mut u64 }
 
@@ -461,18 +467,18 @@ fn mark_close(m: &Mark) {
 
 extern "C" fn mark_body(f: u64) -> u64 {
     let r = apply1(f, W::NIL.0);
-    let m = segs().marks.pop().unwrap();
-    mark_close(&m);
+    mark_close(mark_pop().unwrap());
     r
 }
 
 pub fn seg_mark(v: W, f: W) -> W {
-    let mut sp = 0u64;
     let top = mem().st(super::mem::S_REGS_TOP);
     unsafe { *(top.payload() as *mut u64) = *reader_slot(); *reader_slot() = v.0 };
     mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
-    segs().marks.push(Mark { save: &raw mut sp as u64, top });
-    W(unsafe { seg_switch(&raw mut sp, 0, f.0) })
+    let mut mark = Mark { sp: 0, top, below: segs().marks };
+    let at = &raw mut mark;
+    segs().marks = at;
+    W(unsafe { seg_switch(&raw mut (*at).sp, 0, f.0) })
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -480,8 +486,9 @@ const SEG_FRAME: (usize, usize) = (64, 48);
 #[cfg(target_arch = "aarch64")]
 const SEG_FRAME: (usize, usize) = (160, 88);
 
+fn seg_freed(id: usize) { let st = segs(); st.all[id].next = std::mem::replace(&mut st.free, id) }
 fn seg_with<R>(id: usize, f: impl FnOnce(&mut Seg) -> R) -> R { f(&mut segs().all[id]) }
-fn seg_cur() -> usize { *segs().cur.last().unwrap_or_else(|| die("shift outside reset")) }
+fn seg_cur() -> usize { match segs().cur { NO_SEG => die("shift outside reset"), id => id } }
 fn apply1(f: u64, x: u64) -> u64 {
     let apply: extern "C" fn(u64, u64) -> u64 = unsafe { std::mem::transmute(APPLY1.get()) };
     apply(f, x)
@@ -509,7 +516,7 @@ fn seg_sweep() {
     susp.retain(|&id| {
         let seg = &mut all[id];
         let dead = seg.k == 0 || (seg.gcs < gcs && super::mem::get(W(seg.k), 0).payload() >> super::mem::HDR_MARK_SHIFT != epoch);
-        if dead { if seg.k != 0 { seg.k = 0; free.push(id) } seg.queued = false }
+        if dead { if seg.k != 0 { seg.k = 0; seg.next = std::mem::replace(free, id) } seg.queued = false }
         !dead
     });
 }
@@ -519,8 +526,9 @@ fn seg_spent(change: impl FnOnce(u64, u64) -> u64) { mem().set_st(super::mem::S_
 
 fn seg_new(f: u64) -> usize {
     seg_spent(u64::saturating_add);
-    if segs().free.is_empty() { seg_sweep() }
-    let id = segs().free.pop().unwrap_or_else(|| {
+    if segs().free == NO_SEG { seg_sweep() }
+    let free = segs().free;
+    let id = if free != NO_SEG { segs().free = seg_with(free, |s| s.next); free } else {
         let p = unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
         if p == libc::MAP_FAILED {
             let h = mem().st(super::mem::S_OVERFLOW);
@@ -528,10 +536,10 @@ fn seg_new(f: u64) -> usize {
             die("cannot map a stack segment")
         }
         unsafe { libc::mprotect(p, SEG_PAGE, libc::PROT_NONE); libc::mprotect(p.cast::<u8>().add(SEG_PAGE + SEG_REGS).cast(), SEG_PAGE, libc::PROT_NONE) };
-        let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: None, k: 0, gcs: 0, queued: false, marks: Vec::new() };
+        let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: None, k: 0, gcs: 0, queued: false, marks: std::ptr::null_mut(), next: NO_SEG };
         segs().all.push(seg);
         segs().all.len() - 1
-    });
+    };
     seg_init(id, f);
     id
 }
@@ -548,7 +556,7 @@ fn seg_init(id: usize, f: u64) {
         let sp = seg_frame(((s.base + SEG_BYTES) & !15) as u64);
         let r = (s.base + SEG_PAGE + 16) as u64;
         (s.sp, s.regs, s.f, s.out) = (sp as u64, (W::uint(r), W::uint(r + 8)), f, None);
-        s.marks.clear();
+        s.marks = std::ptr::null_mut();
     });
 }
 
@@ -561,9 +569,9 @@ fn room_open(stack: Option<usize>) {
 
 extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
     let addr = unsafe { (*info).si_addr() } as usize;
-    let id = segs().cur.last().copied();
+    let id = segs().cur;
     let h = mem().st(super::mem::S_OVERFLOW);
-    let Some(id) = id.filter(|&i| (segs().all[i].base..segs().all[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)) else { die("segmentation fault") };
+    if !segs().all.get(id).is_some_and(|s| (s.base..s.base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)) { die("segmentation fault") }
     if !mem().is(h, super::mem::K_CLO) { die("stack overflow") }
     // A collection that began at the end of the stack finishes in the guard's room: no handler ever sees a heap in the middle of one.
     let stack = seg_with(id, |s| s.base + SEG_PAGE + SEG_REGS);
@@ -573,11 +581,11 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
     // A mark too near the end of the stack or of the roots could not hold the handler: it is closed and the next one takes the error.
     // So is a mark whose own switch overflowed before it saved its stack pointer (still 0).
     let (lo, hi) = seg_with(id, |s| (s.base + 2 * SEG_PAGE + SEG_REGS, s.base + SEG_PAGE + SEG_REGS));
-    let room = |m: &Mark| (unsafe { *(m.save as *const u64) } as usize).checked_sub(lo).is_some_and(|n| n >= SEG_ROOM) && hi - m.top.payload() as usize >= SEG_ROOM / 8;
-    while segs().marks.last().is_some_and(|x| !room(x)) { let m = segs().marks.pop().unwrap(); mark_close(&m) }
-    if let Some(&Mark { save, top }) = segs().marks.last() {
+    let room = |m: &Mark| (m.sp as usize).checked_sub(lo).is_some_and(|n| n >= SEG_ROOM) && hi - m.top.payload() as usize >= SEG_ROOM / 8;
+    while mark_last().is_some_and(|m| !room(m)) { mark_close(mark_pop().unwrap()) }
+    if let Some(&Mark { sp, top, .. }) = mark_last() {
         mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
-        let sp = seg_frame((unsafe { *(save as *const u64) } - 256) & !15);
+        let sp = seg_frame((sp - 256) & !15);
         seg_with(id, |s| s.f = h.0);
         unsafe { seg_switch(&mut 0u64, sp, 0) };
     }
@@ -616,18 +624,18 @@ fn seg_enter(id: usize, v: u64) -> u64 {
     m.set_st(super::mem::S_REGS_LO, W(lo.payload()));
     m.set_st(super::mem::S_REGS_TOP, top);
     let st = segs();
-    st.cur.push(id);
+    st.all[id].next = std::mem::replace(&mut st.cur, id);
     std::mem::swap(&mut st.marks, &mut st.all[id].marks);
     let (save, to) = (&raw mut st.all[id].parent_sp, st.all[id].sp);
     let r = unsafe { seg_switch(save, to, v) };
     let st = segs();
     std::mem::swap(&mut st.marks, &mut st.all[id].marks);
-    st.cur.pop();
+    st.cur = st.all[id].next;
     m.set_st(super::mem::S_REGS_LO, parent.0);
     m.set_st(super::mem::S_REGS_TOP, parent.1);
     match seg_with(id, |s| s.out.take()) {
         Some((g, k)) => apply1(g, k),
-        None => { segs().free.push(id); seg_spent(u64::saturating_sub); r }
+        None => { seg_freed(id); seg_spent(u64::saturating_sub); r }
     }
 }
 
@@ -645,9 +653,9 @@ pub fn seg_bind(v: W, f: W) -> W {
 // An exit gives g's value to the innermost mark of the running segment; with none it leaves the segment with it.
 pub fn seg_exit(g: W) -> ! {
     let r = apply1(g.0, W::NIL.0);
-    let Some(m) = segs().marks.pop() else { seg_leave(seg_cur(), r) };
-    mark_close(&m);
-    unsafe { seg_switch(&mut 0u64, *(m.save as *const u64), r) };
+    let Some(m) = mark_pop() else { seg_leave(seg_cur(), r) };
+    mark_close(m);
+    unsafe { seg_switch(&mut 0u64, m.sp, r) };
     unreachable!()
 }
 

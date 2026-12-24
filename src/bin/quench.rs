@@ -11,13 +11,18 @@ fn end(said: Result<String, String>) -> Result<String, String> {
     unsafe { libc::_exit(0) }
 }
 
+/// This program's file. Linux opens it under one name, so a start costs the same wherever the file is.
+fn me() -> Result<std::borrow::Cow<'static, str>, String> {
+    if cfg!(target_os = "linux") { return Ok("/proc/self/exe".into()) }
+    std::env::current_exe().map(|exe| exe.to_string_lossy().into_owned().into()).map_err(|e| e.to_string())
+}
+
 fn run(args: Vec<String>) -> Result<String, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
     let node = args.first().is_some_and(|me| me.ends_with("node"));
     let rest = match args.get(1..).unwrap_or_default() { [m, rest @ ..] if m == "--no-jit" => rest, all => all };
     let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.first().or(args.first().filter(|_| node)) };
     let ext = if node { "node" } else { file.map_or("", |f| f.rsplit_once('.').map_or(f, |(_, e)| e)) };
-    match (image::program(&exe, ext)?, file) {
+    match (image::program(&me()?, ext)?, file) {
         // `quench aot` packs one program behind its runtime: the empty name asks that runtime for it.
         (Some((span, true)), _) => run_alone(span, [&args[..1], &[String::new()], &args[1..]].concat(), |w| end(outcome(w))),
         (_, None) => Err("usage: quench [--no-jit] FILE [ARGS...]".into()),
