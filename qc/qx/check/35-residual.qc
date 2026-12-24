@@ -155,7 +155,7 @@
       (told (value-finding (%symcat (quote ends-) (name-in c)) (kid c 1) (kid c 2) (list (quote fn) (quote (d)) (one-in o))))
       o))
 (define (with-mix laws) (laws (image-of (outcome (run-one (mix-image))))))
-(define (mix-case-run) (with-mix mix-case-laws))
+(define (mix-case-run) (app (proof-validation-laws) (with-mix mix-case-laws)))
 (define (residual-groups) (-> () (seq (pair sym (-> (sym) (seq Law)))))
   (list (%cons (quote ends-laws) ends-laws) (%cons (quote parser-p1-laws) parser-p1-laws)
         (%cons (quote residual-p1-laws) residual-p1-laws) (%cons (quote typed-laws) typed-laws)
@@ -333,6 +333,9 @@
            %bitsf))))
 (define (right-rewrites)
   (quote ((same-width (let ((n (%len b))) (%add n (%len b))) (let ((n (%len b))) (%add n n)))
+          (captured-late-slot
+            (let ((e (%alloc 2))) (let ((a (%slot! e 1 (quote ())))) (let ((f (fn () (%slot e 1)))) (let ((y (mk f))) (let ((w (q f))) (let ((z (%slot! e 1 y))) (h y w f)))))))
+            (let ((a (quote ()))) (let ((f (fn () z)) (y (mk f)) (w (q f)) (z y)) (h y w f))))
           (call-argument-kind
             (let ((f (fn (x y) (if (p y) x (%fadd (f (%fsub x 1.0) y) 1.0))))) (let ((a (f z y))) (let ((r (f (%i2f n) y))) (use a r (%kind r)))))
             (let ((f (fn (x y) (if (p y) x (%fadd (f (%fsub x 1.0) y) 1.0))))) (let ((a (f z y))) (let ((r (f (%i2f n) y))) (use a r (quote float))))))
@@ -385,6 +388,15 @@
           (word-stored (let ((_ (%store b 0 x))) (f (%load b 0))) (let ((_ (%store b 0 x))) (f x))))))
 (define (wrong-rewrites-1)
   (quote ((other-width (let ((n (%len b))) (%add n (%len c))) (let ((n (%len b))) (%add n n)))
+          (captured-early-value
+            (let ((e (%alloc 2))) (let ((a (%slot! e 1 (quote ())))) (let ((f (fn () (%slot e 1)))) (let ((y (mk f))) (let ((w (q f))) (let ((z (%slot! e 1 y))) (h y w f)))))))
+            (let ((a (quote ()))) (let ((f (fn () y)) (y (mk f)) (w (q f)) (z y)) (h y w f))))
+          (captured-wrong-word
+            (let ((e (%alloc 2))) (let ((u (%slot! e 0 7))) (let ((a (%slot! e 1 (quote ())))) (let ((f (fn () (%slot e 0)))) (let ((y (mk f))) (let ((w (q f))) (let ((z (%slot! e 1 y))) (h y w f))))))))
+            (let ((u 7)) (let ((a (quote ()))) (let ((f (fn () z)) (y (mk f)) (w (q f)) (z y)) (h y w f)))))
+          (captured-aliased-store
+            (let ((e (%alloc 2))) (let ((a (%slot! e 1 (quote ())))) (let ((f (fn () (%slot e 1)))) (let ((y (mk f))) (let ((w (q f e))) (let ((z (%slot! e 1 y))) (h y w f)))))))
+            (let ((a (quote ()))) (let ((f (fn () z)) (y (mk f)) (w (q f)) (z y)) (h y w f))))
           (changed-test (if (if (%eq (%load x 0) 7) (%store x 0 0) (quote #f)) 1 (if (%eq (%load x 0) 7) 2 3)) (if (%eq (%load x 0) 7) (if (%store x 0 0) 1 2) 3))
           (different-destination (let ((v (%store a 1 x))) (let ((w (%store b 1 y))) w)) (%store b 1 y))
           (different-slot (let ((v (%slot! a 1 x))) (let ((w (%slot! a 0 y))) w)) (%slot! a 0 y))

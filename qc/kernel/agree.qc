@@ -404,7 +404,7 @@
 (define (ag-gave-up? why) (-> (sym) truth) (case why ((too-large too-long opened-too-often many-shapes kind-of-a-word) #t) (else #f)))
 (define (ag-say what why) (-> (sym sym) int) (begin (%sys-out 2 (%symcat (quote "mix: ") (%symcat what (%symcat why "\n")))) 0))
 (define (apart-plain st before after) (-> (sxb any any) (seq sym))
-  (if (if (ag-ranged? before after) #t (ag-carried? before after)) (quote ()) (ag-compare st before after)))
+  (if (if (ag-ranged? before after) #t (if (ag-carried? before after) #t (if (%lt (occ (quote %alloc) after) (occ (quote %alloc) before)) (late-proof? before after) #f))) (quote ()) (ag-compare st before after)))
 (define (ag-compare st before after) (-> (sxb any any) (seq sym))
   (match (plain-meet st (plain-first before) (plain-first after) 14)
     ((PlainEqual) (quote ()))

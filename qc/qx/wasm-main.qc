@@ -1,0 +1,5 @@
+(define (quench-wasm parse) (asked (fn (policy args) (wasm-args parse args))))
+(define (wasm-args parse argv)
+  (if (%null? argv) (%cons (quote error) "usage: quench FILE.wasm [EXPORT [ARGS...]]")
+      (let ((src (%sys-read (%car argv)))) (if (%null? src) (%cons (quote error) (%symcat "cannot open " (%car argv))) (wasm-run (parse src (%car argv) (quote module)) (%cdr argv))))))
+(let ((wasm-parse wasm-parser-fn)) (fn (start) (let ((p (linked-program))) (if (%null? p) (ran (quench-wasm wasm-parse)) (run-linked p)))))
