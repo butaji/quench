@@ -283,7 +283,7 @@
       (h-list (fn (bx e) (listout (exs bx (drop e 1)))))
       (h-case
        (fn (bx e)
-         (let ((cls (keep (fn (c) (if (else? c) 0 1)) (drop e 2)))
+         (let ((cls (map (fn (c) (%cons (map (fn (k) (if (pair? k) (nth k 1) k)) (hd c)) (tl c))) (keep (fn (c) (if (else? c) 0 1)) (drop e 2))))
                (els (keep else? (drop e 2)))
                (es (case-entries cls 0 (quote ()))))
            (l3 (quote let) (l1 (l2 (quote case%) (ex bx (nth e 1))))
@@ -447,7 +447,7 @@
          (if (pair? x)
              (if (%eq? (hd x) (quote ->)) (types-named t (%cons (nth x 2) (nth x 1))) (if (names-none? (hd x)) 0 (types-named t (if (%eq? (hd x) (quote times)) (tl (tl x)) (tl x)))))
              (if (lookup kind-table x) 0 (if (lookup t x) 0 (if (if (%eq? x (quote any)) 1 (%eq? x (quote data))) 0 (refused (quote unknown-type) x)))))))
-      (kind-rows (quote ((int int) (float float) (sym sym) (nil "nil") ("nil" "nil") (fn fn) (list list) (block ptr) (str sym) (bool bool))))
+      (kind-rows (quote ((int int) (float float) (sym sym) (nil "nil") (fn fn) (list list) (block ptr) (str sym) (bool bool))))
       (kind-table (hashed kind-rows))
       (form-kinds (hashed (quote ((seq "nil") (below int) (-> fn) (pair list) (block ptr) (lits sym) (quote "nil") (class ptr)))))
       (kinds-named

@@ -96,7 +96,7 @@
 (define (folds? h)
   (case h ((%add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %symbyte) 1)
           (else 0)))
-(define (heap-kind? k) (case k ((list nil) 1) (else 0)))
+(define (heap-kind? k) (case k ((list "nil") 1) (else 0)))
 (define (fold-op st h vs)
   (let ((a (arg vs 0)))
     (cond ((%eq? h (quote %null?)) (if (%null? a) 1 0))

@@ -178,7 +178,7 @@
                 (else (quote ())))))))
 (define (name-of e) (match e ((Name x) x) (else (quote %none))))
 (define (maker-of? st e env) (match e ((Name x) (if (%null? (local env x)) (if (pair? (row-named (types-in st MAKERS) x)) (%null? (body-of st e)) #f) #f)) (else #f)))
-(define (kind-mask v) (case v ((int) 1) ((sym) 4) ((list) 8) ((ptr block) 16) ((nil) 64) ((float) FLOAT-KIND) (else (if (%eq? v (quote fn)) 32 0))))
+(define (kind-mask v) (case v ((int) 1) ((sym) 4) ((list) 8) ((ptr block) 16) (("nil") 64) ((float) FLOAT-KIND) (else (if (%eq? v (quote fn)) 32 0))))
 (define (claim-lit st a v yes env) (-> (State Expr Term truth Env) (seq Claim))
   (match (settled a env 4) ((Seen x in)
     (match x

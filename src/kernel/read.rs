@@ -177,7 +177,7 @@ impl Reader<'_, '_> {
         while self.peek().is_some_and(|b| !b.is_ascii_whitespace() && !DELIMITERS.contains(&b)) { self.pos += 1 }
         let text = std::str::from_utf8(&self.src[start..self.pos]).map_err(|_| self.error("atom is not UTF-8"))?;
         Ok(match text {
-            "nil" if self.mode != Mode::Code => W::NIL,
+            "nil" => W::NIL,
             "#t" => W::TRUE,
             "#f" => W::FALSE,
             _ => match number(text) {

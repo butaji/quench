@@ -131,7 +131,7 @@
         (else (fold (fn (a got) (sd-calls me a got)) acc t))))
 (define (sd-marked xs) (fold (fn (x m) (names-put m x 1)) (quote ()) xs))
 (define (sd-steady calls ps)
-  (let ((moved (fold (fn (as m) (if (%null? as) (sd-marked ps) (fold2 (fn (p a m2) (if (%eq? a p) m2 (names-put m2 p 1))) m ps as))) (quote ()) calls)))
+  (let* ((all (sd-marked ps)) (moved (fold (fn (as m) (if (%null? as) all (fold2 (fn (p a m2) (if (%eq? a p) m2 (names-put m2 p 1))) m ps as))) (quote ()) calls)))
     (sd-marked (keep (fn (p) (not (pair? (names-get moved p)))) ps))))
 (define (steady st t)
   (cond ((not (pair? t)) t) ((quoted? t) t)

@@ -59,7 +59,7 @@
           (else (%sym2f (text-in s a b))))))
 (define (atom-value s a b mode)
   (let ((t (text-in s a b)))
-    (cond ((if (%eq? t "nil") (not (%eq? mode (quote code))) 0) (quote ()))
+    (cond ((%eq? t "nil") (quote ()))
           ((numeral-start? s a b) (let ((n (numeral s a b))) (if (%null? n) t n)))
           (else t))))
 (define (under mode head)

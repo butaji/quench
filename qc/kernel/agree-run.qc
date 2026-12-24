@@ -117,7 +117,7 @@
   (case h ((%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %ffloor %i2f %f2i %eq? %kind %null? %symcat %symbytes %symbyte %hash) #t) (else #f)))
 (define (ag-equal? a b) (-> (any any) truth) (if (%eq? a b) #t (if (equal? a b) #t #f)))
 (define (ag-true? v) (-> (any) truth) (if (%eq? v 0) #f (not (%eq? v (quote #f)))))
-(define (ag-heap? v) (-> (any) truth) (case (%kind v) ((list nil) #t) (else #f)))
+(define (ag-heap? v) (-> (any) truth) (case (%kind v) ((list "nil") #t) (else #f)))
 (define (ag-bit b) (-> (truth) Val) (Known (if b 1 0)))
 
 (define (ag-made j h as) (-> (Judge sym (seq Val)) Val)
@@ -149,7 +149,7 @@
 (define (ag-null-val j a as) (-> (Judge Val (seq Val)) Val)
   (match a
     ((Known v) (ag-bit (%null? v)))
-    (else (match (ag-kind-val j a as) ((Known k) (ag-bit (%eq? k (quote nil)))) (else (ag-made j (quote %null?) as))))))
+    (else (match (ag-kind-val j a as) ((Known k) (ag-bit (%eq? k (quote "nil")))) (else (ag-made j (quote %null?) as))))))
 (define (ag-other-half first? c ps) (-> (truth any (seq Val)) (seq Val))
   (if (%null? ps) ps (let ((a (%car ps)) (b (last-from (%car ps) (%cdr ps)))) (if first? (if (ag-is? a c) (list1 b) (quote ())) (if (ag-is? b c) (list1 a) (quote ()))))))
 (define (ag-eq j a b as) (-> (Judge Val Val (seq Val)) (seq Val))

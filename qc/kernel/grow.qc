@@ -10,7 +10,7 @@
     ((T) (pass fx (caddr t) v w acc))
     ((I) (if (bit? fx (cadr t) DIF) acc (pass fx (cadddr t) v w (pass fx (nth4 t) v w acc))))
     ((O) (if (bit? fx (caddr t) DOP) acc (if (if (%eq? (cadr t) (quote %load)) (bit? fx (caddr t) REC) #f) (pass fx (item (cadddr t) 0) v w acc) (pass-op fx (cadr t) (cadddr t) v w acc))))
-    ((A) (if (if (bit? fx (cadr t) DCALL) 1 (bit? fx (cadr t) MEMO)) acc (gather (fn (p acc) (pass-edge fx (cadr p) v w acc)) (%load (%load fx TGT) (cadr t)) acc)))
+    ((A) (cond ((if (bit? fx (cadr t) DCALL) 1 (bit? fx (cadr t) MEMO)) acc) ((%eq (selector-fn? fx (caddr t)) 1) (gather (fn (a acc) (pass fx a v w acc)) (cadddr t) acc)) (else (gather (fn (p acc) (pass-edge fx (cadr p) v w acc)) (%load (%load fx TGT) (cadr t)) acc))))
     (else acc)))
 (define (pass-op fx h as v w acc)
   (case h
