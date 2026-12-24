@@ -4,7 +4,6 @@
 (define (tab-new n) (%alloc (pow2-ge (%mul 2 n) TAB-MIN)))
 (define (tab-bucket t x) (let ((es (%load t (hash-slot t x)))) (if (%eq? (%kind es) (quote list)) es (quote ()))))
 (define (tab-get t x) (assoc-name x (tab-bucket t x)))
-(define (tab-list t x) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) (quote ()))))
 (define (tab-at t x) (at-key x (tab-bucket t x)))
 (define (tab-list t x) (let ((e (tab-get t x))) (if e (%cdr e) (quote ()))))
 (define (at-key x al) (let ((e (assoc-name x al))) (if e (%cdr e) (fail (list (quote missing) x)))))
