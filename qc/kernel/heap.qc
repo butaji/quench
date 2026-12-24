@@ -31,8 +31,8 @@
      (if (%lt (gc-st S-SPENT) (gc-st S-LOOK)) (gc-room n 0) (gc-room n (gc-due))))))
 (gc-room
  (fn (n due)
-   (let ((lo (gc-st S-HEAP-LO)) (ls (gc-st S-LINES))
-         (ok (gc-find n (%add ls (%shr (%sub (gc-st S-SCAN) lo) LINE-SHIFT)) lo ls (%add ls (%shr (%sub (gc-st S-FRONTIER) lo) LINE-SHIFT)))))
+   (let ((lo (gc-st S-HEAP-LO)) (ls (gc-st S-LINES)) (scan (gc-st S-SCAN)) (fr (gc-st S-FRONTIER)) (le (%add ls (%shr (%sub fr lo) LINE-SHIFT)))
+         (ok (if (%lt scan fr) (gc-find n (%add ls (%shr (%sub scan lo) LINE-SHIFT)) lo ls le) (gc-end n lo ls le))))
      (if ok (let ((r (gc-set S-IN-REFILL 0))) (gc-ready due)) (gc-short n)))))
 (gc-due
  (fn ()
@@ -60,7 +60,7 @@
 (gc-used-end (fn (l full) (if (%eq (%word l) full) (gc-used-end (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-used-end (%add l 1) full) l))))
 ;; A gap under six lines is passed over: opening it costs more than the room it gives. A word shows six lines at once; the search
 ;; goes on behind the last used one of them, so no line of a full stretch is looked at alone.
-(gc-hole (fn (l) (let ((w (%word l))) (if (%eq w 0) l (gc-hole (%add l (if (%lt 0xffffff w) (if (%lt 0xffffffffff w) 6 (if (%lt 0xffffffff w) 5 4)) (if (%lt 0xffff w) 3 (if (%lt 0xff w) 2 1)))))))))
+(gc-hole (fn (l) (let ((w (%word l))) (if (%eq w 0) l (gc-hole (%add l (gc-past w)))))))
 ;; A large heap (any heap when the pace is 0, as in the tests) looks a second time before it grows, for the gaps that were passed over: free runs of two to five lines. A longer
 ;; run may hold what was allocated since the collection, whose lines have no mark yet; so may what follows S-START, and what lies before S-BIG's new place.
 (gc-end
@@ -77,17 +77,24 @@
                  (if (%lt 0 (%peek8 l)) (gc-slit (%add l 1) le full)
                      (if (%lt 0 (%peek8 (%add l 1))) (gc-slit (%add l 2) le full) l)))))
        le)))
-(gc-free-end (fn (l le) (if (%lt (%add l 47) le) (if (%eq (%or (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) (%or (%or (%word (%add l 24)) (%word (%add l 30))) (%or (%word (%add l 36)) (%word (%add l 42))))) 0) (gc-free-end (%add l 48) le) (gc-free-half l le)) (gc-free-half l le))))
- (gc-free-half (fn (l le) (if (%lt (%add l 23) le) (if (%eq (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) 0) (gc-free-next (%add l 24) le) (gc-free-next l le)) (gc-free-next l le))))
- (gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-next (%add l 1) le)) le)))
+(gc-past (fn (w) (if (%lt 0xffffffffff w) 6 (if (%lt 0xffffffff w) 5 (if (%lt 0xffffff w) 4 (if (%lt 0xffff w) 3 (if (%lt 0xff w) 2 1)))))))
+;; Long gaps are walked 48 lines at once, their rest six lines and then one at a time.
+(gc-free-end
+ (fn (l le)
+   (if (%lt (%add l 47) le)
+       (if (%eq (%or (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) (%or (%or (%word (%add l 24)) (%word (%add l 30))) (%or (%word (%add l 36)) (%word (%add l 42))))) 0)
+           (gc-free-end (%add l 48) le) (gc-free-six l le))
+       (gc-free-six l le))))
+(gc-free-six (fn (l le) (if (%lt (%add l 5) le) (if (%eq (%word l) 0) (gc-free-six (%add l 6) le) (gc-free-next l le)) (gc-free-next l le))))
+(gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-next (%add l 1) le)) le)))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
-   (let ((l (if (%lt from le) (if (%eq (gc-st S-SLIT) 1) (gc-slit from le (gc-lines-full (gc-st S-EPOCH))) (gc-hole from)) from)))
+   (let ((l (if (%eq (gc-st S-SLIT) 1) (gc-slit from le (gc-lines-full (gc-st S-EPOCH))) (gc-hole from))))
      (if (%lt l le)
          (let ((most (%add l (%shr (gc-up (gc-larger n (gc-larger GROW-BYTES (%sub (gc-st S-BUDGET) (gc-st S-SPENT)))) LINE-BYTES) LINE-SHIFT)))
-               (e (gc-free-end (%add l 1) (gc-smaller most le))) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
-           (if (%le n (if (%eq e le) (gc-tail room) room)) (gc-take a (%add a room))
-               (if (%eq e le) (gc-grow (%add n (%sub room (gc-tail room))) a)
+               (e (gc-free-end (%add l 1) (gc-smaller most le))) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)) (own (if (%eq e le) (gc-tail room) room)))
+           (if (%le n own) (gc-take a (%add a room))
+               (if (%eq e le) (gc-grow (%add n (%sub room own)) a)
                    (let ((s (gc-set S-SCAN a)) (b (%add ls (%shr (%sub (gc-st S-BIG) lo) LINE-SHIFT)))) (gc-find-big n (if (%lt b e) e b) lo ls le)))))
          (gc-end n lo ls le)))))
 ;; A gap under six lines at the frontier looks long, as the lines behind it are free: it is given out only together with new room,
