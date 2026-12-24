@@ -69,7 +69,7 @@
            (each-at (fn (i r in)
                       (begin (if (= (%sys-result i 0) 0) (%sys-out 2 (%sys-result i 3)) (fail (cat (list (base-of img) ": " (%sys-result i 2) (%sys-result i 3))))) (%sys-remove in)))
                     0 rs ins))))
-(define (applied compiler in) (-> (str str) data) (value-of (quote bc) (realize (list (quote let) (list (list (quote svals) (form-of in))) (form-of compiler))) 7))
+(define (applied compiler in) (-> (str str) data) (value-of (quote bc) (realize (list (quote let) (list (list (quote svals) (form-of in))) (list (quote %qx-ex) (list compiler) (quote ()) #t))) 7))
 (define (compiled lang file slot) (-> (sym sym int) Residual)
   (let* ((img (maker-image)) (in (cat (list (io-of img) ".in"))) (data (given (source-of lang file))))
     (if ((data-written data slot) in) (begin (compiled-from img (facts lang) in slot) (residual-of (%sys-text lang) (%sys-value slot))) (fail (%symcat "cannot write " in)))))
