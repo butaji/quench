@@ -80,7 +80,7 @@
   (let* ((u (parse-script m (tsym-tree (list "(" src "\n)")) (quote script))) (e (sole-fn (%car u))))
     (if (%null? e) (throw-syntax (quote invalid-source)) ((cx e (callers-sc (%cdr u) (heated-sc (world-heat (cur-world)) (NoTypes) (%cons (InnerNames (fn-names e)) (%cons (InModule path) (realm-sc m)))))) EMPTY-ENV))))
 (define (host-bytes u s) (-> (JSValue sym) JSValue)
-  (if (cls? u (quote typed)) (begin (ty-copy (ty-bytes u) (ty-off u) s 0 (min-int (ty-len u) (%byte-len s))) u) (quote ())))
+  (if (cls? u (quote typed)) (begin (text-copy (ty-bytes u) (ty-off u) s 0 (min-int (ty-len u) (%byte-len s))) u) (quote ())))
 (define (host-text u) (-> (JSValue) JSValue)
   (if (cls? u (quote typed))
       (let ((from (ty-off u))) (tjoin (rev (utf8-parts (ty-bytes u) from (%add from (ty-len u)) (quote ()))) EMPTY)) (quote ())))

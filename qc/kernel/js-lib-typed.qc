@@ -95,9 +95,6 @@
   (let* ((st (ty-rel s n 0)) (en (ty-rel e n n)))
     (%cons st (if (%lt en st) st en))))
 (define (ty-loop n i f) (-> (int int (-> (int) any)) int) (if (%lt i n) (begin (f i) (ty-loop n (%add i 1) f)) 0))
-(define (ty-loop-down k f) (-> (int (-> (int) any)) int) (if (%lt k 0) 0 (begin (f k) (ty-loop-down (%sub k 1) f))))
-(define (ty-copy dst doff src soff n) (-> (sym int sym int int) int)
-  (if (%lt 0 n) (begin (byte-put dst doff (%symbyte src soff)) (ty-copy dst (%add doff 1) src (%add soff 1) (%sub n 1))) 0))
 (define (ty-same-zero a b) (-> (JSValue JSValue) Truth)
   (if (if (num? a) (num? b) #f) (if (nan? a) (nan? b) (js-seq a b)) (if (big? a) (big-same a b) (%eq? a b))))
 
