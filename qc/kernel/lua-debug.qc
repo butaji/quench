@@ -390,7 +390,7 @@
 (define (fixed-args xs k) (if (%lt k 1) (quote ()) (%cons (nth xs 0) (fixed-args (drop xs 1) (%sub k 1)))))
 (define (ret-start) (let ((fs (frames))) (if (%null? fs) 1 (%add 1 (named-count (%load (%car fs) 1))))))
 (define (maybe-traced run start ps sc) (-> (DoneRun int (seq sym) Scope) DoneRun) (if (hooked? sc) (traced run (pos-at start sc) (len ps)) run))
-(define (func-end f) (match f ((Func _ _ _ _ end _ _ _ _) end) (else 0)))
+(define (func-end f) (match f ((Func _ _ _ _ end _ _) end) (else 0)))
 (define (stmt-pos s sc)
   (match s
     ((LocalFn _ f _) (pos-at (func-end f) sc))
@@ -420,7 +420,7 @@
   (match e
     ((Call _ _ line) line)
     ((Method _ _ _ line) line)
-    ((Func _ _ _ _ end _ _ _ _) end)
+    ((Func _ _ _ _ end _ _) end)
     ((Bin _ a _ _ line) (first-line a line))
     (else dflt)))
 (define (assign-first es line) (if (%null? es) line (first-line (%car es) line)))

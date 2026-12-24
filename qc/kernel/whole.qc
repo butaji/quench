@@ -68,5 +68,5 @@
     ((O) (if (%eq? (cadr t) (quote %load)) #f (all? (fn (x) (known-test? fx x)) (cadddr t))))
     (else #f)))
 (define (whole-mark fx l) (%add (if (called-whole? fx l) (if (%lt (own-size fx l) ENDLESS) 1 2)
-              (if (shared-builder? fx l) 1 0)) (%add (if (decided? fx (body-of fx l)) 4 0) (if (fits? (body-of fx l) COPY-SIZE) 0 8))))
+              (if (shared-builder? fx l) 1 0)) (if (decided? fx (body-of fx l)) 4 0)))
 (define (in-extern? fx l) (cond ((%eq l 0) #f) ((extern-top? fx l) #t) (else (in-extern? fx (enclosing fx l)))))
