@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use super::image::Span;
+use super::image::{Projection, Span};
 use super::mem::{layout, Fault, Mem, W};
 use super::{items, show, write};
 use crate::clif::{code::{self, PAGE}, print};
@@ -235,6 +235,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
             let mut texts: Vec<String> = row.iter().map(|&w| write(w)).collect();
             match show(row[1]).as_str() {
                 "fn" => texts.insert(2, format!("({} {})", addr(format!("fobj:{label}"))?, placed.addr(&label)?)),
+                "helper" => texts.insert(2, placed.addr(&label)?.to_string()),
                 "value" | "pair" => texts.insert(2, addr(format!("g:{label}"))?.to_string()),
                 _ => {}
             }
@@ -349,7 +350,7 @@ fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>, step: 
     if runtime.is_some() {
         TABLE.set(table);
         KEY.set(head[7]);
-        let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end, len: span.len - end };
+        let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end, len: span.len - end, following: span.following };
         REST.set((rest.len > 0).then_some(rest));
     }
     CODE_NEXT.set((head[5] + code_len).next_multiple_of(PAGE as u64) as usize);
@@ -381,7 +382,8 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
 /// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
 pub fn link(path: &str) -> Result<W, String> {
     let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
-    let code = std::mem::ManuallyDrop::new(map_in(&span, &head(&span)?, None, if path.is_empty() { 2 } else { 1 })?);
+    let step = if path.is_empty() { span.following } else { Projection::Program };
+    let code = std::mem::ManuallyDrop::new(map_in(&span, &head(&span)?, None, step as u64)?);
     Ok(enter(code.entry(0)))
 }
 
