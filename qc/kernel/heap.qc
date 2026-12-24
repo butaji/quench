@@ -331,8 +331,8 @@
 (gc-pause (fn () (if (%lt (gc-filled) (gc-st S-BUDGET)) 0 (gc-now))))
 (heap-full! (fn () (let ((quiet (gc-st S-QUIET)) (on (gc-set S-QUIET 0)) (all (gc-set S-MINORS 0)) (due (gc-set S-SPENT (gc-st S-BUDGET))) (r (gc-now))) (gc-set S-QUIET quiet))))
 ;; A full collection now, after which every object is old and none has changed: an image made here starts with young collections.
-;; New objects go after the old ones until the next collection, so a program that starts from the image does not copy its pages to fill holes.
-(heap-settle! (fn () (let ((a (gc-set S-ALONE 0)) (d (gc-set S-DULL 0)) (full (heap-full!)) (e (gc-set S-SCAN (gc-st S-FRONTIER))) (b (gc-set S-BIG (gc-st S-FRONTIER)))) (gc-now))))
+;; New objects go after the old ones until the next collection, so a program that starts from the image does not copy its pages to fill holes. A run counts its own collections.
+(heap-settle! (fn () (let ((a (gc-set S-ALONE 0)) (d (gc-set S-DULL 0)) (full (heap-full!)) (e (gc-set S-SCAN (gc-st S-FRONTIER))) (b (gc-set S-BIG (gc-st S-FRONTIER))) (new (gc-now))) (gc-set S-GCS 0))))
 (heap-pace! (fn (k) (gc-set S-PACE k)))
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes)) (look (gc-set S-LOOK 0))) (gc-set S-BUDGET bytes))))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
