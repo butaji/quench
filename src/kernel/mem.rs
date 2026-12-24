@@ -165,7 +165,8 @@ impl Mem {
 
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
     /// The finished text B: when it finds no room it waits here, so the op that made it does not run again.
-    pub fn alloc_text(&self, b: Vec<u8>) -> Result<W, Fault> { self.alloc_str(&b).inspect_err(|_| self.made.set(b)) }
+    pub fn alloc_text(&self, b: Vec<u8>) -> Result<W, Fault> { self.alloc_seen(&b).inspect_err(|_| self.made.set(b)) }
+    pub fn alloc_seen(&self, b: &[u8]) -> Result<W, Fault> { self.alloc_str(b).inspect(|&w| set(w, STR_HASH, W(u64::from(b.is_ascii()) << 56))) }
     pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }
     #[inline(always)] pub fn st(&self, i: usize) -> W { W(unsafe { *self.state.add(i) }) }
     #[inline(always)] pub fn set_st(&self, i: usize, w: W) { unsafe { *self.state.add(i) = w.0 } }

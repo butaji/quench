@@ -92,7 +92,7 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
 fn roomed(e: Fault) -> Option<W> {
     let (made, bytes) = match e { Fault::Error(e) => die(&e), Fault::Refill(n) => (mem().made.take(), n) };
     refill(bytes);
-    (!made.is_empty()).then(|| retry(|m| m.alloc_str(&made)))
+    (!made.is_empty()).then(|| retry(|m| m.alloc_seen(&made)))
 }
 
 fn refill(bytes: u64) {

@@ -1,5 +1,5 @@
 (K-WEAK 129)
-(heap-changes (quote ((heap-weak! b) (heap-behead! b) (heap-inner! b) (gc-zero l) (gc-fill l) (gc-mark-new a lines top) (gc-trace lines top) (gc-lines l) (gc-wait-init fr) (gc-wait fr ka) (gc-wake a) (gc-fired fr) (gc-weak-pairs a) (gc-put! c))))
+(heap-changes (quote ((heap-weak! b) (heap-behead! b) (heap-inner! b) (gc-zero l) (gc-fill l) (gc-mark-new a lines top) (gc-trace lines top) (gc-lines l) (gc-lines-by-word l) (gc-wait-init fr) (gc-wait fr ka) (gc-wake a) (gc-fired fr) (gc-weak-pairs a) (gc-put! c))))
 (K-WAIT 8)
 (gc-raw (fn (p) (let ((a (%poke8 (%add p 6) 0))) (%poke8 (%add p 7) 0))))
 (gc-blank? (fn (w) (if (%ptr? w) (%eq (%addr w) 0) 0)))
@@ -79,7 +79,9 @@
        le)))
 (gc-past (fn (w) (if (%lt 0xffffffffff w) 6 (if (%lt 0xffffffff w) 5 (if (%lt 0xffffff w) 4 (if (%lt 0xffff w) 3 (if (%lt 0xff w) 2 1)))))))
 (gc-free-end (fn (l le) (if (%lt (%add l 23) le) (if (%eq (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) 0) (gc-free-end (%add l 24) le) (gc-free-next l le)) (gc-free-next l le))))
-(gc-free-next (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-next (%add l 1) le)) le)))
+(gc-free-next (fn (l le) (if (%lt (%add l 5) le) (let ((w (%word l))) (if (%eq w 0) (gc-free-next (%add l 6) le) (%add l (gc-first w)))) (gc-free-byte l le))))
+(gc-free-byte (fn (l le) (if (%lt l le) (if (%lt 0 (%peek8 l)) l (gc-free-byte (%add l 1) le)) le)))
+(gc-first (fn (w) (if (%eq (%and w 0xffffff) 0) (if (%eq (%and w 0xffffffff) 0) (if (%eq (%and w 0xffffffffff) 0) 5 4) 3) (if (%eq (%and w 0xffff) 0) 2 (if (%eq (%and w 0xff) 0) 1 0)))))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
    (let ((l (if (%eq (gc-st S-SLIT) 1) (gc-slit from le (gc-lines-full (gc-st S-EPOCH))) (gc-hole from))))
@@ -108,11 +110,11 @@
          (gc-grow-big n (gc-st S-FRONTIER))))))
 (gc-grow-big
  (fn (n a) (let ((scan (gc-st S-SCAN))) (if (%eq (gc-grow n a) 0) 0 (let ((s (gc-set S-SCAN scan)) (all (gc-st S-LIMIT)) (end (gc-smaller all (%add a (gc-big-room n)))) (u (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub all end))))) (gc-own n a end))))))
+;; What fits no hole gets a block's room, so the next ones find theirs beside it without a search.
 ;; A very large object gets no room beside it: small objects that stay there would leave the hole too small for the next one.
-(gc-big-room (fn (n) (gc-up (if (%lt n GROW-BYTES) (%add n HOLE-ROOM) n) LINE-BYTES)))
+(gc-big-room (fn (n) (gc-up (if (%lt n GROW-BYTES) (gc-larger BLOCK-BYTES (%add n HOLE-ROOM)) n) LINE-BYTES)))
 (gc-take-big (fn (n a end) (let ((scan (gc-st S-SCAN)) (t (gc-take a end)) (s (gc-set S-SCAN scan))) (gc-own n a end))))
-(gc-own (fn (n a end) (let ((b (gc-set S-BIG end)) (lim (gc-set-at S-LIMIT (if (%lt n GROW-BYTES) end (%add a n)))) (l (gc-st S-LOG)) (x (%poke l (%add a LOG-BIG))) (y (%poke (%add l 8) end)) (z (gc-set-at S-LOG (%add l 16)))) (gc-own-lines (gc-line a) (gc-line end)))))
-(gc-own-lines (fn (l end) (if (%lt l end) (let ((s (%poke8 l 1))) (gc-own-lines (%add l 1) end)) 1)))
+(gc-own (fn (n a end) (let ((b (gc-set S-BIG end)) (lim (gc-set-at S-LIMIT (if (%lt n GROW-BYTES) end (%add a n)))) (l (gc-st S-LOG)) (x (%poke l (%add a LOG-BIG))) (y (%poke (%add l 8) end)) (z (gc-set-at S-LOG (%add l 16)))) (gc-lines (gc-line a) (%sub (gc-line end) 1) 1))))
 (gc-grow
  (fn (n a)
    (let ((end (gc-up (%add a n) GROW-BYTES)))
@@ -257,7 +259,11 @@
    (if (%lt from to)
        (let ((held (gc-set S-LIVE (%add (gc-st S-LIVE) (%add (%sub to from) SEG-TOUCH))))) (gc-trace from (%sub to 8) top top lo (gc-st S-FRONTIER) lines e))
        top)))
-(gc-lines (fn (l last e) (if (%le l last) (let ((m (%poke8 l e))) (gc-lines (%add l 1) last e)) 0)))
+(gc-lines
+ (fn (l last e)
+   (if (%lt (%sub last l) 7) (if (%le l last) (let ((m (%poke8 l e))) (gc-lines (%add l 1) last e)) 1)
+       (let ((a (%poke l (gc-lines-full e))) (b (%poke8 (%add l 6) e)) (c (%poke8 (%add l 7) e))) (gc-lines-by-word (%add l 8) (%sub last 7) (%peek l))))))
+(gc-lines-by-word (fn (l last w) (if (%lt l last) (let ((a (%poke l w))) (gc-lines-by-word (%add l 8) last w)) (let ((a (%poke last w))) 1))))
 (gc-release
  (fn (b fr l keep from)
    (if (%lt b fr)
