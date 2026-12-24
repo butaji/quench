@@ -48,6 +48,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%eq?", |m, a| Ok(W::bool(same(m, a[0], a[1])))),
     ("%seg-run", |_, a| Ok(super::native::seg_run(a[0]))),
     ("%seg-bind", |_, a| Ok(super::native::seg_bind(a[0], a[1]))),
+    ("%pause", |_, _| Ok(W::ZERO)),
     ("%seg-ask", |_, _| Ok(super::native::seg_ask())),
     ("%seg-exit", |_, a| super::native::seg_exit(a[0])),
     ("%seg-suspend", |m, a| super::native::seg_suspend(m, a[0])),
@@ -97,7 +98,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-value", super::sys::value),
     ("%sys-text", |m, a| if a[0].is_small() { digits(m, a[0].small_of()) } else { m.alloc_str(super::show(a[0]).as_bytes()) }),
     ("%sys-set-args", |_, a| {
-        super::sys::set_args(&super::items(a[0]).into_iter().map(super::show).collect::<Vec<_>>());
+        super::sys::set_args(super::items(a[0]).into_iter().map(super::show).collect());
         Ok(W::ZERO)
     }),
     ("%sys-cd", |_, a| Ok(super::sys::yes(std::env::set_current_dir(super::sys::arg(a, 0)).is_ok()))),
