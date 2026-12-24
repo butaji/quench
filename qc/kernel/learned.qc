@@ -45,7 +45,7 @@
         (let ((c (learned at)))
           (seen-each look (%cdr ns)
             (if (%null? c) got
-                (%cons (list (quote seen) line name (shape-held c) (%load c 1) (steps-of (%load c 3)) (callee-of (look-after look got) (value-at c)) (kind-of-site c)) got))))))))
+                (%cons (list (quote seen) line name (shape-held c) (%load c 1) (steps-of (%load c 3) #t) (callee-of (look-after look got) (value-at c)) (kind-of-site c)) got))))))))
 (define (kind-of-site c) (-> (Cache) (or nil sym))
   (let ((sh (shape-now c)) (i (%load c 1))) (if (if (%lt i 0) #f (if (%null? sh) #f (if (flagged? sh SH-CLASS) #t (slot-kept? sh i)))) (quote kept) (kind-at c))))
 (define (look-after look got) (-> (Look (seq any)) Look) (match look ((Look tree source left path) (Look tree source (room-left got left) path))))
