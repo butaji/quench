@@ -26,6 +26,16 @@ check(7, box, true);
 check(7.5, box, false);
 check(box, box, true);
 check(box, {}, false);
+// Both operands come from the caller. Strict equality must never coerce the box.
+function strictPair(a, b) {
+  const expected = Number.isNaN(a) ? false :
+    Object.is(a, b) || (Object.is(a, 0) && Object.is(b, -0)) ||
+    (Object.is(a, -0) && Object.is(b, 0));
+  if ((a === b) !== expected || (a !== b) === expected)
+    throw Error("incorrect dynamic strict comparison");
+}
+const values = [0, -0, 7, 7.5, NaN, Infinity, true, false, null, undefined, "7", 7n, box, {}];
+for (const a of values) for (const b of values) strictPair(a, b);
 // The numeric strict path must never coerce the other operand.
 function zero(x) { return x === 0; }
 for (const x of [-0, 0, false, null, undefined, "0", 0n, NaN, box]) {
