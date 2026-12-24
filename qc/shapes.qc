@@ -464,7 +464,7 @@
  (gives sd-store-key slotkey) (takes sd-kept-way _ sdfacts sym (or int rif) rterm) (gives sd-kept-way rterm) (takes sd-unless _ rterm rterm) (gives sd-unless rterm)
  (takes sd-copied _ sym rlam sym sdfacts nameset slotkeys slotkeys) (takes us-lives ownnames rterm rbinds) (takes us-lifted rterm rbinds) (gives us-lifted (seq names))
  (takes us-free ownnames nameroom rbinds rterm names) (takes us-fits? usrest int) (takes us-arm _ usloop rterm usrest rbinds _) (gives us-arm uspair)
- (type splitting (pair lastmap (pair hnames (pair bool (pair sxb nil))))) (takes split-end splitting cellmap nows sym rterm int int int)
+ (type splitting (pair lastmap (pair hnames (pair bool (pair sxb nil))))) (takes split-end splitting cellmap nows sym rterm int int)
  (takes split-joined splitting cellmap nows spine ints int int int rbinds) (gives split-joined (pair rbinds nows)) (takes arm-to sxb sym (pair rbinds nows) ints) (gives arm-to rterm)
  (takes named-ats nowmap ints names) (gives named-ats nowmap) (takes any-mixed? ints nows) (takes ats-asked cellmap nowmap rbinds) (gives ats-asked ints) (takes mixed-loads cellmap nowmap rterm ints) (gives mixed-loads ints)
  (takes mixed-alone nows nows nows) (gives mixed-alone int) (takes arm-end rbinds) (gives arm-end rterm) (takes arm-giving rbinds rterm) (gives arm-giving rterm) (gives split-end (pair rbinds nows))
