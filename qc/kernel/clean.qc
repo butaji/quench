@@ -138,7 +138,7 @@
 (define (owned-name? x) (%eq (%symbyte x 0) OWNED))
 (define (stem-with x part)
   (let* ((i (%find x (quote %) 1)) (k (%find x (quote ~) 1)) (gap (if (if (%lt k 0) #t (%lt i k)) (quote ~) (quote ""))))
-    (if (%lt 0 (%find x (quote k~%) 1)) (born x x) (born (%symcat (%symcat (%symcat (%slice x 0 i) gap) part) (%slice x i (%byte-len x))) x))))
+    (if (%lt 0 (%find x (quote k~%) 1)) (name-kept x) (named-like (%symcat (%symcat (%symcat (%slice x 0 i) gap) part) (%slice x i (%byte-len x))) x))))
 (define (part-text st s)
   (let ((p (parts-of s)))
     (cond ((not (pair? p)) (if (pair? s) (quote k~) (quote ""))) ((has-gap? (%car p)) (%symcat (quote a~) (part-text st (%car p))))

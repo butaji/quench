@@ -48,7 +48,7 @@
 (define (told-opens? st s env as ps b)
   (cond ((asks? b) (if (fits? b SHARE-SIZE) (if (tells? st s (told-params st s env env ps as) (subst b (atoms-for ps as))) #t (parts-read? s ps as b)) #f))
         ((any? (fn (a) (just-made? s a)) as) #t) ((one-step? b) #t) (else (if (fits? b SHARE-SIZE) (parts-read? s ps as b) #f))))
-(define (made-by-name s a) (if (sym? a) (let ((d (names-get (sn-defs s) a))) (if (pair? d) (cadddr d) a)) a))
+(define (made-by-name s a) (if (sym? a) (let ((d (names-get (sn-defs s) a))) (if (pair? d) (if (sn-fn? s a) a (cadddr d)) a)) a))
 (define (just-made? s a) (if (sym? a) (made-here? (made-by-name s a)) #f))
 (define (parts-read? s ps as b)
   (if (if (pair? ps) (pair? as) #f) (if (if (list-made? (made-by-name s (%car as))) (part-of? (%car ps) b) #f) #t (parts-read? s (%cdr ps) (%cdr as) b)) #f))
