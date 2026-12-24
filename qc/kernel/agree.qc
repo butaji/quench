@@ -398,7 +398,8 @@
 (define (agreed st before after) (-> (sxb any any) (seq sym))
   (cond ((%eq (equal? before after) 1) (quote ()))
         ((if (%lt SIZE-MOST (term-size before)) #t (%lt SIZE-MOST (term-size after))) (list1 (quote too-large)))
-        (else (apart-plain st before after))))
+        ((if (level-safe? before) (level-safe? after) #f) (apart-plain st before after))
+        (else (apart st before after))))
 (define SIZE-MOST 200000)
 (define (term-size t) (if (pair? t) (%add (term-size (%car t)) (term-size (%cdr t))) 1))
 (define (ag-gave-up? why) (-> (sym) truth) (case why ((too-large too-long opened-too-often many-shapes kind-of-a-word) #t) (else #f)))
@@ -557,8 +558,6 @@
         (else -1)))
 (define (ag-exact? e h n) (-> (any sym int) truth) (if (head-is? e h) (%eq (len (all-kids e)) n) #f))
 
-;; A nonescaping local function called only on a false edge inherits
-;; the excluded kind of the actual argument. No heap facts cross the call.
 (data ExcludedKind (ExcludedKind (parameter sym excluded-name) (test any excluded-test)))
 (define (ag-kind-test? c x) (-> (any sym) truth)
   (cond ((not (ag-exact? c (quote %eq?) 3)) #f)
