@@ -577,7 +577,7 @@
                   (if (if (%null? bs) #t (%null? es)) 0
                       (begin (if (%eq (lam-node? (cadr (%car bs))) fns) (let ((c (%cdr (%car es))) (v (sp st (cadr (%car bs)) env2 lt))) (begin (%store c 0 v) (%store c 1 (known-hash v)))) 0)
                              (init (%cdr bs) (%cdr es) fns))))))
-      (begin (own-cells st (top-rows tops own)) (init bs own 1) (init bs own 0) (sp st body env2 lt)))))
+      (begin (own-cells st (top-rows (%load (cell tops) 0) own)) (init bs own 1) (init bs own 0) (sp st body env2 lt)))))
 (define (sp st t env lt)
   (let ((h (%car t)))
     (cond ((%eq? h (quote k)) (static (cadr t)))
