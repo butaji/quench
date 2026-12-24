@@ -164,7 +164,7 @@
 (define (ag-null-val j a as) (-> (Judge Val (seq Val)) Val)
   (match a
     ((Known v) (ag-bit (%null? v)))
-    (else (match (ag-kind-val j a as) ((Known k) (ag-bit (%eq? k (quote nil)))) (else (ag-made j (quote %null?) as))))))
+    (else (match (ag-kind-val j a as) ((Known k) (ag-bit (%eq? k "nil"))) (else (ag-made j (quote %null?) as))))))
 (define (ag-other-half first? c ps) (-> (truth any (seq Val)) (seq Val))
   (if (%null? ps) ps (let ((a (%car ps)) (b (last-from (%car ps) (%cdr ps)))) (if first? (if (ag-is? a c) (list1 b) (quote ())) (if (ag-is? b c) (list1 a) (quote ()))))))
 (define (ag-eq j a b as) (-> (Judge Val Val (seq Val)) (seq Val))
@@ -272,8 +272,8 @@
   (match v
     ((Made _ h as) (match w
       ((Made _ g bs)
-        (if (%eq? h (quote %null?)) (ag-of-kind? (first-or as v) (quote nil) (first-or bs w) (last-from w bs))
-          (if (%eq? g (quote %null?)) (ag-of-kind? (first-or bs w) (quote nil) (first-or as v) (last-from v as))
+        (if (%eq? h (quote %null?)) (ag-of-kind? (first-or as v) (%kind (quote ())) (first-or bs w) (last-from w bs))
+          (if (%eq? g (quote %null?)) (ag-of-kind? (first-or bs w) (%kind (quote ())) (first-or as v) (last-from v as))
             (if (if (%eq? h (quote %eq?)) (%eq? g (quote %eq?)) #f)
                 (match (last-from v as) ((Known c) (ag-of-kind? (first-or as v) (%kind c) (first-or bs w) (last-from w bs))) (else #f)) #f))))
       (else #f)))
