@@ -3,10 +3,9 @@
 (define (hot-compiler policy lang)
   (let ((asks (asks-new)) (wait (match policy ((Policy calls _ _) (if (%eq calls 1) #t #f)))))
     (fn (unit done)
-      (begin (if (%null? unit) 0
-                 (begin (if (%load asks 1) #t (%store asks 1 (%sys-beside (beside-words lang))))
-                        (%store asks 0 (app (%load asks 0) (list (%cons unit done)))) 0))
-             (turned asks wait)))))
+      (cond ((%null? unit) (turned asks wait))
+            ((if (%load asks 1) #t (%store asks 1 (%sys-beside (beside-words lang)))) (begin (%store asks 0 (app (%load asks 0) (list (%cons unit done)))) (turned asks wait)))
+            (else (done #f))))))
 (define (beside-words lang)
   (let ((exe (%car (%sys-args)))) (if (img-name? exe) (list exe "--compile") (list "--compile" lang))))
 (define (turned asks wait) (-> (Asks bool) int) (changes asks)

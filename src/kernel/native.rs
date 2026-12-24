@@ -236,10 +236,10 @@ pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
 struct Beside(std::process::Child);
 impl Drop for Beside { fn drop(&mut self) { let _ = self.0.kill(); } }
 
-/// Starts this quench again with WORDS: the compiler beside the program. It reads what `ask` writes, and the images it prints follow each other in a file in memory.
+/// Starts this quench again with WORDS, if its image brings a compiler: the compiler beside the program. It reads what `ask` writes, and the images it prints follow each other in a file in memory.
 pub fn beside(words: W) -> std::io::Result<()> {
     use std::process::{Command, Stdio};
-    let file = code::unnamed()?;
+    let file = REST.take().map_or(Err(std::io::ErrorKind::NotFound.into()), |rest| { REST.set(Some(rest)); code::unnamed() })?;
     let mut child = Command::new(std::env::current_exe()?).args(items(words).into_iter().map(show)).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
     HELPER.set(child.stdin.take().map(|to| (to, file, 0, Beside(child))));
     Ok(())
