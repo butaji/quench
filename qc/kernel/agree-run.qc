@@ -122,7 +122,7 @@
 (define (ag-bit b) (-> (truth) Val) (Known (if b 1 0)))
 
 (define (ag-made j h given) (-> (Judge sym (seq Val)) Val)
-  (let* ((as (case h ((%eq %eq?) (ag-ordered given)) (else given))) (k (key-cut (fold (fn (a n) (%add (%mul n 31) (ag-key a))) (name-key h) as))) (old (made-alike h as ((%load j J-MADES) k))))
+  (let* ((as (if (either-way? h) (ag-ordered given) given)) (k (key-cut (fold (fn (a n) (%add (%mul n 31) (ag-key a))) (name-key h) as))) (old (made-alike h as ((%load j J-MADES) k))))
     (if (pair? old) (%car old) (let ((v (Made (ag-next j) h as))) (begin ((%load j J-KEEP-MADE) k v) v)))))
 (define (ag-ordered as) (-> ((seq Val)) (seq Val))
   (if (%null? as) as (if (%null? (%cdr as)) as (if (ag-before? (%car as) (%car (%cdr as))) as (list2 (%car (%cdr as)) (%car as))))))
