@@ -202,9 +202,9 @@
 ;; it is young and again in the full collections its growth brings about: they pay when grown / spent < kept / (room + kept).
 (gc-younger
  (fn (minors grown spent kept room rest)
-   (if (%lt (%mul (%shr spent 10) (%shr kept 10)) (%mul (%shr grown 10) (%shr (%add kept room) 10)))
+   (if (%lt (%mul (%shr spent 12) kept) (%mul (%shr grown 12) (%add kept room)))
        (let ((n (gc-larger 1 (gc-smaller DULL-MOST (%mul 2 (gc-st S-DULL))))) (x (gc-set S-DULL n)) (y (gc-set S-ALONE n)) (z (gc-set S-MINORS 0))) 0)
-       (let ((x (gc-set S-DULL 0)) (last (%lt rest (gc-larger GROW-BYTES (%shr kept 2)))) (y (gc-set S-MINORS (if last 0 (%sub minors 1))))) (if last 1 0)))))
+       (let ((x (gc-set S-DULL 0))) (if (if (%lt rest GROW-BYTES) #t (if (%lt rest (%shr kept 2)) (%lt rest (%shr room 2)) #f)) (let ((y (gc-set S-MINORS 0))) 1) (let ((y (gc-set S-MINORS (%sub minors 1)))) 0))))))
 (gc-older
  (fn (kept)
    (let ((k (gc-set S-KEPT kept)) (n (gc-st S-ALONE)))
@@ -446,7 +446,9 @@
 (OLD-PAGE 4096)
 (OLD-RUN 512)
 (heap-seal! (fn () (let ((b (gc-set S-BITS 1))) (heap-full!))))
-;; Before it is sealed the image is packed: its live objects move together, in the order they lie, so nothing between them is saved, mapped or read. V is what the
+;; Before it is sealed the image is packed: its live objects move together, in the order they lie, so nothing between them is saved, mapped or read. Those that a
+;; first runs used come first, those that more of the runs used before others, so a run reads few pages: PACK-USED has PACK-TIERS tables of PACK-TIER bytes with a bit
+;; for each word of the image as it is packed when no run was seen; each table has the bits of the one before it and those of words that one run fewer used. V is what the
 ;; program starts with; heap-held gives it again. A name that a caller holds across this is stale. The room left behind is cleared, as the seal writes its bits there. The hash of an object is its place: those that
 ;; have been hashed go last, and S-MOVED tells their old places. Both places are read only here and at the seal: what is sealed stays. The room behind the marks holds, in this order, the bits of where objects start, the packed
 ;; objects, the pairs for S-MOVED, the places that were hashed and the hashes they had. A reader that waits (K-KONT) has its stack elsewhere: then nothing moves.
@@ -505,7 +507,7 @@
 (pack-move
  (fn (m lo fr bm was)
    (let ((to (%add m PACK-TO)) (d (%sub to lo)) (pairs (%add m PACK-PAIRS)) (pe (pack-hashed (%add m PACK-HASHED) (gc-st S-MOVED) pairs lo fr bm))
-         (e2 (pack-last pairs pe (pack-walk bm (gc-bits lo bm fr) lo lo bm d) lo d))
+         (e2 (pack-last pairs pe (pack-tiers 0 bm (gc-bits lo bm fr) lo lo (%add m PACK-USED) d) lo d))
          (o (if (%eq was 0) 0 (pack-hash pairs pe (%add m PACK-HASHED) (%add m PACK-WAS) lo))) (cl (gc-zero bm (%add (gc-bits lo bm fr) 8)))
          (f (pack-all to (%add e2 d) lo fr (%add d PACK-NEW)))
          (g (pack-roots 0 lo fr (%add d PACK-NEW)))
@@ -524,13 +526,33 @@
              (let ((x (%write 1 b (%sub was bit))) (o (%poke (%add pairs 8) (%sub a lo)))) (pack-hashed (%add p 8) end (%add pairs 16) lo fr bm))))
        pairs)))
 (pack-last (fn (p end to lo d) (if (%lt p end) (let ((n (%poke p to))) (pack-last (%add p 16) end (pack-one (%add lo (%word (%add p 8))) to d) lo d)) to)))
+(pack-tiers
+ (fn (tier b end to lo used d)
+   (let ((next (pack-walk b end to lo tier used lo b d))) (if (%eq tier PACK-TIERS) next (pack-tiers (%add tier 1) b end next lo used d)))))
 (pack-walk
- (fn (b end to lo bm d)
+ (fn (b end to had want used lo bm d)
    (if (%lt b end)
-       (if (%eq (%word b) 0) (pack-walk (%add b 6) end to lo bm d)
-           (pack-walk (%add b 1) end (pack-byte (%read 1 b) (%add lo (%shl (%sub b bm) 6)) to d) lo bm d))
+       (if (%eq (%word b) 0) (pack-walk (%add b 6) end to had want used lo bm d)
+           (pack-byte (%read 1 b) (%add lo (%shl (%sub b bm) 6)) b end to had want used lo bm d))
        to)))
-(pack-byte (fn (set a to d) (if (%eq set 0) to (pack-byte (%shr set 1) (%add a 8) (if (%eq (%and set 1) 0) to (pack-one a to d)) d))))
+;; HAD is where the object comes when the used ones do not go first.
+(pack-byte
+ (fn (set a b end to had want used lo bm d)
+   (if (%eq set 0) (pack-walk (%add b 1) end to had want used lo bm d)
+       (if (%eq (%and set 1) 0) (pack-byte (%shr set 1) (%add a 8) b end to had want used lo bm d)
+           (let ((next (%add had (%add (gc-size (%word a)) 8))))
+             (pack-byte (%shr set 1) (%add a 8) b end (if (%eq (pack-due had next used lo want) 1) (pack-one a to d) to) next want used lo bm d))))))
+(pack-due
+ (fn (at end used lo tier)
+   (if (%eq (if (%eq tier 0) 0 (pack-used at end (%add used (%mul (%sub tier 1) PACK-TIER)) lo)) 1) 0
+       (if (%eq tier PACK-TIERS) 1 (pack-used at end (%add used (%mul tier PACK-TIER)) lo)))))
+(pack-used
+ (fn (at end used lo)
+   (if (%lt at end)
+       (let ((left (%shr (%read 1 (gc-bits lo used at)) (%and (%shr at 3) 7))))
+         (if (%eq left 0) (pack-used (%add at (%sub 64 (%and at 63))) end used lo)
+             (if (%eq (%and left 1) 0) (pack-used (%add at 8) end used lo) 1)))
+       0)))
 (pack-all
  (fn (p end lo fr d)
    (if (%lt p end)
