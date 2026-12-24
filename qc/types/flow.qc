@@ -38,7 +38,7 @@
     (else #f)))
 (define (loop-ends test body) (-> ((or nil Expr) Stmt) int)
   (cond ((if (%null? test) #f (match test ((Bool v) (%eq v 0)) (else #t))) 1) ((leaves-switch? body) 1) (else (if (breaks-far? body) 1 0))))
-(define (breaks-far? e) (-> (data) truth) (if (pair? e) (if (if (%eq? (%car e) (quote Break)) (pair? (kid e 1)) #f) #t (any? breaks-far? (all-kids e))) #f))
+(define (breaks-far? e) (-> (data) truth) (if (pair? e) (if (if (%eq? (%car e) (quote Break)) (not (%null? (kid e 1))) #f) #t (any? breaks-far? (all-kids e))) #f))
 
 (define (stars-of path ss) (-> (sym (seq Stmt)) (seq sym))
   (concat-map (fn (s) (match (stmt-at s) ((ExportAll from name) (if (%null? name) (list (path-at path (word-text from))) (quote ()))) (else (quote ())))) ss))

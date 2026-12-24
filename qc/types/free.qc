@@ -21,7 +21,7 @@
 (define (name-put-in p bound) (-> (data NameSet) NameSet)
   (if (pair? p)
       (case (%car p)
-        ((str) (ts-used-text p bound))
+        ((str) (ts-used-text (kid p 1) bound))
         ((Ident) (ts-used p bound))
         ((Annot DefaultPat Rest Noted PropParam) (name-put-in (kid p 1) bound))
         ((PropPat) (name-put-in (kid p 2) bound))
