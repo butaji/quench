@@ -16,7 +16,7 @@
         ((pair? t) (fold-term (fn (x s) (ap-consts st x s)) s t)) (else s)))
 (define (ap-sort st xs number?) (keep (fn (x) (if (int? (cval st x)) number? (not number?))) xs))
 (define (ap-named m base xs i) (if (pair? xs) (ap-named (if (pair? (names-get m (%car xs))) m (names-put m (%car xs) (%symcat base (num->sym i)))) base (%cdr xs) (%add i 1)) m))
-(define (finish-apart t) (%car (spec-owned 0 unwatched (fn (st) (let ((ds (ap-taken st (cadr t) 0))) (finish st ds (ap-in st (caddr t))))))))
+(define (finish-apart t) (%car (spec-owned 0 unwatched (fn (st) (let ((ds (ap-taken st (cadr t) 0))) (finish st (quote ()) ds (ap-in st (caddr t))))))))
 (define (ap-taken st bs i) (if (pair? bs) (let* ((b (%car bs)) (f (cadr b))) (%cons (list (%car b) (cadr f) (ap-in st (caddr f)) i) (ap-taken st (%cdr bs) (%add i 1)))) (quote ())))
 (define (ap-in st t)
   (cond ((sym? t) (begin (if (if (%eq (%symbyte t 0) CONST-MARK) (%eq? (const-of st t) 0) #f) (ask! st (list (quote const) t (%cons (%cons UNKNOWN UNKNOWN) t))) 0) t))
