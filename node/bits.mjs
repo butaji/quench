@@ -101,6 +101,7 @@ const asyncWrap = (N) => {
   const f = new Uint32Array(9), id = new Float64Array([1, 0, 1, -1]), res = []; // async_hook_fields, async_id_fields, execution_async_resources
   let hooks, queue = [];
   const watch = N.watch;
+  N.hooked = (f, req) => { if (!req || !hooks || !o.async_hook_fields[o.constants.kInit]) return; const h = N.require('internal/async_hooks'), a = h.newAsyncId(), t = h.getDefaultTriggerAsyncId(); h.emitInit(a, (req.constructor.name || 'job').toUpperCase(), t, req); return (...v) => { h.emitBefore(a, t, req); const r = f(...v); h.emitAfter(a); return r; }; };
   N.watch = (fd, ev, cb, h) => { if (h && fd >= 0) openHandles.add(h); else if (!ev) for (const x of openHandles) if (x.fd === fd) openHandles.delete(x); return watch(fd, ev, cb, h); };
   const o = {
     async_hook_fields: f, async_id_fields: id, async_ids_stack: new Float64Array(32), execution_async_resources: res,

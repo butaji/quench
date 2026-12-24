@@ -10,7 +10,7 @@ thread_local! {
     static TABLE: Cell<u64> = const { Cell::new(0) };
     static APPLY1: Cell<usize> = const { Cell::new(0) };
     static CODE_NEXT: Cell<usize> = const { Cell::new(0) };
-    static REST: Cell<Option<Span>> = const { Cell::new(None) };
+    static REST: Cell<Option<Rest>> = const { Cell::new(None) };
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
     static HOST: Cell<u64> = const { Cell::new(0) };
@@ -68,7 +68,7 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
 fn roomed(e: Fault) -> Option<W> {
     let (made, bytes) = match e { Fault::Error(e) => die(&e), Fault::Refill(n) => (mem().made.take(), n) };
     refill(bytes);
-    (!made.is_empty()).then(|| retry(|m| m.alloc_str(&made)))
+    made.map(|b| retry(|m| m.alloc_str(&b)))
 }
 
 fn refill(bytes: u64) {
@@ -88,9 +88,9 @@ extern "C" fn kq_op(slot: u64, a: u64, b: u64, c: u64) -> u64 { op(slot, &[a, b,
 extern "C" fn kq_seg_suspend(g: u64) -> u64 { retry(|m| seg_suspend(m, W(g))).0 }
 
 const SHIMS: [(&str, *const ()); 8] = {
-    macro_rules! shims { ($($name:ident: $f:ident),*) => { [$((stringify!($name), $f as *const ())),*] } }
+    macro_rules! shims { ($($name:ident: $f:expr),*) => { [$((stringify!($name), $f as *const ())),*] } }
     shims!(kq_fault: kq_fault, kq_alloc: kq_alloc,
-        kq_op0: kq_op, kq_op1: kq_op, kq_op2: kq_op, kq_op3: kq_op, kq_seg_suspend: kq_seg_suspend, kq_seg_resume: seg_resume)
+        kq_op1: kq_op, kq_op2: kq_op, kq_op3: kq_op, kq_seg_suspend: kq_seg_suspend, kq_seg_resume: seg_resume, kq_fetch: 0)
 };
 
 /// What the lowerer gives, as words of the scratch memory it was read into.
@@ -125,8 +125,8 @@ fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) ->
     let quench = Some(image.with_extension("quench")).filter(|own| own.exists()).map_or_else(|| std::env::current_exe().map_err(|e| e.to_string()).map(|exe| if exe.ends_with("qx") { exe.with_file_name("quench") } else { exe }), Ok)?;
     let run = std::process::Command::new(quench).arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output).output().map_err(|e| e.to_string())?;
     let text = std::fs::read(&output);
-    let _ = std::fs::remove_dir_all(&dir);
-    let text = text.map_err(|_| format!("clif: the lowerer failed ({}): {}{}", run.status, String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr)))?;
+    if text.is_ok() { let _ = std::fs::remove_dir_all(&dir); }
+    let text = text.map_err(|_| format!("clif: the lowerer failed on {} ({}): {}{}", input.display(), run.status, String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr)))?;
     String::from_utf8(text).map_err(|e| e.to_string())
 }
 
@@ -332,6 +332,27 @@ fn head(span: &Span) -> Result<[u64; HEAD / 8], String> {
     span.words().ok().filter(|b: &[u64; HEAD / 8]| b[0] == u64::from_le_bytes(*MAGIC)).ok_or_else(|| "not a native image".into())
 }
 
+/// Where the code and the statics of an image of LEN bytes start, and where it ends.
+#[inline(always)]
+fn parts_of(head: &[u64; HEAD / 8], len: u64) -> Option<(u64, u64, u64)> {
+    if [head[2], head[3], head[8], head[9]].iter().any(|&n| n > len) { return None }
+    let pages = |n: u64| n.next_multiple_of(PAGE as u64);
+    let code_at = pages(HEAD as u64);
+    let st_at = code_at + pages(head[2]);
+    let end = st_at + pages(head[3]) + pages(head[8]) + pages(head[9]);
+    (end <= len).then_some((code_at, st_at, end))
+}
+
+/// What follows an image in its file. The file stays open as long as the program runs: `run_here` holds it.
+#[derive(Clone, Copy)]
+struct Rest { fd: std::os::fd::RawFd, at: u64, len: u64, following: Projection }
+
+impl Rest {
+    /// What is left of SPAN from AT on, if anything is there.
+    fn of(span: &Span, at: u64) -> Option<Rest> { (at < span.len).then(|| Rest { fd: std::os::fd::AsRawFd::as_raw_fd(&span.file), at: span.at + at, len: span.len - at, following: span.following }) }
+    fn span(self) -> std::mem::ManuallyDrop<Span> { std::mem::ManuallyDrop::new(Span { file: unsafe { std::os::fd::FromRawFd::from_raw_fd(self.fd) }, at: self.at, len: self.len, following: self.following }) }
+}
+
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to and, added to it, the STEP that was proved: 1 a program (P1), 2 the runtime's compiler (P2).
 fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>, step: u64) -> Result<crate::clif::image::Executable, String> {
     let word = |i: usize| head[i];
@@ -342,17 +363,11 @@ fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>, step: 
     if runtime.is_none() && KEY.get() + step != head[7] || runtime.is_some() != [CODE_BASE, HOST_BASES[0], HOST_BASES[1]].contains(&head[5]) {
         return Err("the program was linked to another runtime".into());
     }
-    if [code_len, statics_len, word(8), word(9)].iter().any(|&n| n > span.len) { return Err("not a native image".into()) }
-    let pages = |n: u64| n.next_multiple_of(PAGE as u64);
-    let code_at = pages(HEAD as u64);
-    let st_at = code_at + pages(code_len);
-    let end = st_at + pages(statics_len) + pages(word(8)) + pages(word(9));
-    if end > span.len { return Err("not a native image".into()) }
+    let Some((code_at, st_at, end)) = parts_of(head, span.len) else { return Err("not a native image".into()) };
     if runtime.is_some() {
         TABLE.set(table);
         KEY.set(head[7]);
-        let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end, len: span.len - end, following: span.following };
-        REST.set((rest.len > 0).then_some(rest));
+        REST.set(Rest::of(span, end));
     }
     CODE_NEXT.set((head[5] + code_len).next_multiple_of(PAGE as u64) as usize);
     let arena = code::Arena::file(head[5] as usize, &span.file, span.at + code_at, code_len as usize).map_err(|e| e.to_string())?;
@@ -363,7 +378,7 @@ fn map_in(span: &Span, head: &[u64; HEAD / 8], runtime: Option<&mut Mem>, step: 
         crate::clif::code::map_file(head[6] as usize, &span.file, span.at + st_at, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((head[6] + statics_len).next_multiple_of(PAGE as u64));
     }
-    unsafe { crate::clif::image::start(arena, SHIMS.into_iter().map(|s| s.1 as usize)) }
+    unsafe { crate::clif::image::start(arena, SHIMS[..SHIMS.len() - 1].iter().map(|s| s.1 as usize)) }
 }
 
 #[inline(never)]
@@ -380,11 +395,22 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
     Ok(Done(w, m, code))
 }
 
-/// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
+/// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or the image that follows the running one (no path) or follows that (`+`), if there is one. A pack's image is mapped at most once.
 pub fn link(path: &str) -> Result<W, String> {
-    let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
-    let step = if path.is_empty() { span.following } else { Projection::Program };
-    let code = std::mem::ManuallyDrop::new(map_in(&span, &head(&span)?, None, step as u64)?);
+    match (path, REST.get()) {
+        ("" | "+", None) => Ok(W::NIL),
+        ("", Some(rest)) => { let span = rest.span(); linked(&span, span.following) },
+        ("+", Some(rest)) => {
+            let first = rest.span();
+            let (_, _, end) = parts_of(&head(&first)?, first.len).ok_or("not a native image")?;
+            Rest::of(&first, end).map_or(Ok(W::NIL), |next| linked(&next.span(), Projection::Compiler))
+        }
+        _ => linked(&Span::whole(path)?, Projection::Program),
+    }
+}
+
+fn linked(span: &Span, step: Projection) -> Result<W, String> {
+    let code = std::mem::ManuallyDrop::new(map_in(span, &head(span)?, None, step as u64)?);
     Ok(enter(code.entry(0)))
 }
 
@@ -513,8 +539,9 @@ fn seg_new(f: u64) -> Result<usize, Fault> {
     seg_spent(u64::saturating_add);
     let st = segs();
     if st.free.is_none() && !st.susp.is_empty() { seg_sweep() }
-    let id = if let Some(id) = st.free { st.free = st.all[id].under; id } else {
-        let p = unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
+    let id = if let Some(id) = st.free { st.free = st.all[id].under; seg_with(id, |s| seg_init(s, f)); id } else {
+        // Linux gives a process 65,530 mappings and a segment takes 4: past 16,000 segments the rest are for malloc and for the error itself.
+        let p = if st.all.len() >= 16_000 { libc::MAP_FAILED } else { unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) } };
         if p == libc::MAP_FAILED {
             let next = mem().st(super::mem::S_GCS).payload() + 1;
             if st.tight < next {
@@ -528,11 +555,11 @@ fn seg_new(f: u64) -> Result<usize, Fault> {
             die("cannot map a stack segment")
         }
         unsafe { libc::mprotect(p, SEG_PAGE, libc::PROT_NONE); libc::mprotect(p.cast::<u8>().add(SEG_PAGE + SEG_REGS).cast(), SEG_PAGE, libc::PROT_NONE) };
-        let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: None, k: 0, gcs: 0, queued: false, marks: std::ptr::null(), under: None };
+        let mut seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: None, k: 0, gcs: 0, queued: false, marks: std::ptr::null(), under: None };
+        seg_init(&mut seg, f);
         st.all.push(seg);
         st.all.len() - 1
     };
-    seg_init(id, f);
     Ok(id)
 }
 
@@ -543,13 +570,11 @@ fn seg_frame(top: u64) -> u64 {
     sp
 }
 
-fn seg_init(id: usize, f: u64) {
-    seg_with(id, |s| {
-        let sp = seg_frame(((s.base + SEG_BYTES) & !15) as u64);
-        let r = (s.base + SEG_PAGE + 16) as u64;
-        (s.sp, s.regs, s.f, s.out) = (sp as u64, (W::uint(r), W::uint(r + 8)), f, None);
-        s.marks = std::ptr::null();
-    });
+fn seg_init(s: &mut Seg, f: u64) {
+    let sp = seg_frame(((s.base + SEG_BYTES) & !15) as u64);
+    let r = (s.base + SEG_PAGE + 16) as u64;
+    (s.sp, s.regs, s.f, s.out) = (sp as u64, (W::uint(r), W::uint(r + 8)), f, None);
+    s.marks = std::ptr::null();
 }
 
 /// Opens the upper three quarters of the guard below a stack for a collection, or closes them again.
@@ -563,7 +588,7 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
     let addr = unsafe { (*info).si_addr() } as usize;
     let id = segs().cur;
     let h = mem().st(super::mem::S_OVERFLOW);
-    let Some(id) = id.filter(|&i| (segs().all[i].base..segs().all[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)) else { die("segmentation fault") };
+    let Some(id) = id.filter(|&i| (segs().all[i].base..segs().all[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)) else { die(&format!("segmentation fault at {addr:x}")) };
     if !mem().is(h, super::mem::K_CLO) { die("stack overflow") }
     // A collection that began at the end of the stack finishes in the guard's room: no handler ever sees a heap in the middle of one.
     let stack = seg_with(id, |s| s.base + SEG_PAGE + SEG_REGS);
@@ -581,7 +606,7 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
         seg_with(id, |s| s.f = h.0);
         unsafe { seg_switch(&mut 0u64, sp, 0) };
     }
-    seg_init(id, h.0);
+    seg_with(id, |s| seg_init(s, h.0));
     // The overflowed body is gone: give back the pages it touched. The top frame seg_init wrote and the
     // parent chain at the start of the roots range must stay.
     let (base, top, to) = seg_with(id, |s| (s.base, s.regs.1, s.sp));

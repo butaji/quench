@@ -46,7 +46,7 @@
           (else (let ((new (join fx old a)))
                   (begin (if (dyn? new) (int-at! fx WHY id (%load (%load fx NUMS) CUR)) 0) (av-at! fx f id new) (each (fn (u) (enq fx u)) (%load (%load (%load fx ROWS) DEPS) id)) new))))))
 (define (to-dyn fx id) (upd fx A1 id DYN))
-(define (unbounded? fx id) (let ((a (rd fx (%load (%load fx AVS) A1) id))) (if (dyn? a) 0 (%eq (cadddr a) 0))))
+(define (unbounded? fx id) (if (%eq (%load (%load (%load fx COLS) ENCL) id) 0) 0 (let ((a (rd fx (%load (%load fx AVS) A1) id))) (if (dyn? a) 0 (%eq (cadddr a) 0)))))
 (define (gen-unbounded fx ids) (map (fn (x) (if (unbounded? fx x) (if (top-fn? fx x) 0 (to-dyn fx x)) 0)) ids))
 (define (grown fx ps nodes) (if (if (%null? ps) 1 (%null? nodes)) (quote ()) (if (sel-of-var? fx (%car nodes)) (grown fx (%cdr ps) (%cdr nodes)) (%cons (%car ps) (grown fx (%cdr ps) (%cdr nodes))))))
 (define (sel-of-var? fx t)
@@ -73,7 +73,7 @@
 
 (define (static-op? h)
   (case h ((%cons %rec %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %fadd %fsub
-           %fmul %fdiv %flt %fle %feq %fpow %frem %ffloor %i2f %f2i %fbits %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
+           %fmul %fdiv %flt %fle %feq %fpow %frem %ffloor %i2f %f2i %fbits %sbits %single %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
           (else 0)))
 (define (ae fx t ctx)
   (let ((h (%car t)))
@@ -304,7 +304,7 @@
     ((%alloc)
      (let ((l (enclosing fx (caddr t))))
        (if (extern-top? fx l) (not (%null? (%car (%load (%load fx INFO) l)))) 1)))
-    ((%load %store %len) 1)
+    ((%load %store %len %bitsf %f32) 1)
     (else (static-op? (cadr t)))))
 (define (plain-all? fx ts) (all? (fn (t) (plain? fx t)) ts))
 (define (bound-fn? fx x) (let ((l (fn-bound fx x))) (if (%eq? l 0) 0 (extern-top? fx l))))
@@ -469,7 +469,7 @@
         ((O) (leaf-kids fx (cadddr t) (if (%eq? (cadr t) (quote %cons)) 1 acc)))
         (else (leaf-kids fx (kids t) acc)))))
 (define (maker-ref? fx f) (if (%eq? (%car f) (quote V)) (let ((e (%load (%load fx INITN) (cadr f)))) (if (%eq? (%kind e) (quote list)) (if (%eq? (%car e) (quote L)) (maker? fx (cadr e)) 0) 0)) 0))
-(define (leaf-kids fx ts acc) (if (%null? ts) acc (leaf-kids fx (%cdr ts) (leaf-scan fx (%car ts) acc))))
+(define (leaf-kids fx ts acc) (fold (fn (t got) (leaf-scan fx t got)) acc ts))
 (define (body-for fx l g as)
   (if (equal? g (home-sig fx l as)) l
       (let ((hit (assoc-sig g (%load (%load fx COPIES) l))))

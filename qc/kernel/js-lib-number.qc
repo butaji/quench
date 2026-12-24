@@ -43,8 +43,8 @@
 
 (define (value-text v)
   (cond ((if (int? v) (safe? v) #f) (int-text v))
-        ((int? v) (num-text-js (%i2f v)))
-        (else (num-text-js v))))
+        ((int? v) (num-str (%i2f v)))
+        (else (num-str v))))
 
 (define (num-radix-text v rv)
   (let ((radix (if (%null? rv) 10 rv)))

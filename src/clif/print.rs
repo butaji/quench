@@ -2,7 +2,7 @@ use crate::clif::R;
 use crate::clif::code::{FuncId, Unit};
 use crate::kernel::{Mem, W, car, cdr, each, int, items, name, read, write};
 use cranelift_codegen::ir::immediates::Ieee64;
-use cranelift_codegen::ir::{AbiParam, Block, BlockArg, BlockCall, ExtFuncData, ExternalName, FuncRef, Function, GlobalValue, GlobalValueData, InstructionData, instructions::InstructionFormat, MemFlagsData, Opcode, SigRef, Signature, SourceLoc, TrapCode, Type, UserExternalName, Value, ValueList, types};
+use cranelift_codegen::ir::{AbiParam, AliasRegionData, Block, BlockArg, BlockCall, ExtFuncData, ExternalName, FuncRef, Function, GlobalValue, GlobalValueData, InstructionData, instructions::InstructionFormat, MemFlagsData, Opcode, SigRef, Signature, SourceLoc, TrapCode, Type, UserExternalName, Value, ValueList, types};
 use cranelift_codegen::isa::CallConv;
 
 pub fn isa(licm: &str) -> R<cranelift_codegen::isa::OwnedTargetIsa> {
@@ -59,7 +59,7 @@ fn function(mut words: W, ops: &[(&str, Opcode)], system: CallConv) -> R<Functio
     macro_rules! val { () => { Value::from_u32(n!(u32)) } }
     macro_rules! vals { () => { { let vs = list!(val!()); ValueList::from_slice(&vs, &mut f.dfg.value_lists) } } }
     macro_rules! to { () => { { let (b, vs) = (Block::from_u32(n!(u32)), list!(BlockArg::Value(val!()))); BlockCall::new(b, vs, &mut f.dfg.value_lists) } } }
-    macro_rules! flags { () => { { let k = n!(u8); let d = if k & 1 == 1 { MemFlagsData::trusted() } else { MemFlagsData::new() }; f.dfg.mem_flags.insert(if k & 2 == 2 { d.with_readonly() } else { d }).map_err(|_| "too many memory flags")? } } }
+    macro_rules! flags { () => { { let k = n!(u8); let d = if k & 1 == 1 { MemFlagsData::trusted() } else { MemFlagsData::new() }; let r = (k & 2 == 2).then(|| f.dfg.alias_regions.insert(AliasRegionData { user_id: 1, description: "slots".into() })); f.dfg.mem_flags.insert(d.with_alias_region(r)).map_err(|_| "too many memory flags")? } } }
     macro_rules! cc { () => { ops[n!(usize)].0.parse().map_err(|_| "a condition")? } }
     for _ in 0..n!(u32) { f.dfg.make_block(); }
     while let Some(k) = ws.next() {

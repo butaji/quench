@@ -14,16 +14,17 @@ fn end(said: Result<String, String>) -> Result<String, String> {
 fn run(args: Vec<String>) -> Result<String, String> {
     // On Linux the running file has a fixed name: a run asks for no path, and its counts are the same in every folder.
     let exe = if cfg!(target_os = "linux") { "/proc/self/exe".into() } else { std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned() };
-    let node = args.first().is_some_and(|me| me.ends_with("node"));
     let rest = match args.get(1..).unwrap_or_default() { [m, rest @ ..] if m == "--no-jit" => rest, all => all };
-    let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.first().or(args.first().filter(|_| node)) };
-    let ext = if node { "node" } else { file.map_or("", |f| f.rsplit_once('.').map_or(f, |(_, e)| e)) };
+    let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.iter().find(|a| !a.starts_with("--")).or(all.first()) };
+    let ext = file.map_or("", |f| f.rsplit_once('.').map_or(f, |(_, e)| e));
     match (image::program(&exe, ext)?, file) {
         // `quench aot` packs one program behind its runtime: the empty name asks that runtime for it.
         (Some(span), _) if span.following == image::Projection::Program => run_alone(span, [&args[..1], &[String::new()], &args[1..]].concat(), |w| end(outcome(w))),
-        (_, None) => Err("usage: quench [--no-jit] FILE [ARGS...]".into()),
+        (_, Some(file)) if ext == "img" => run_alone(image::Span::whole(file)?, args[1..].to_vec(), |w| end(outcome(w))),
+        // A tool that `quench aot` calls by its name in this file gets the arguments of an image: itself first.
+        (Some(span), _) if ext.starts_with("aot-") => run_alone(span, args[1..].to_vec(), |w| end(outcome(w))),
         (Some(span), _) => run_alone(span, args, |w| end(outcome(w))),
-        (None, Some(file)) if ext == "img" => run_alone(image::Span::whole(file)?, args[1..].to_vec(), |w| end(outcome(w))),
+        (_, None) => Err("usage: quench [--no-jit] FILE [ARGS...]".into()),
         _ => Err(format!("this quench has no program for .{ext} files")),
     }
 }
@@ -39,7 +40,7 @@ unsafe extern "C" fn main(argc: i32, argv: *const *const libc::c_char) -> i32 {
 /// The start of a static program, in place of the C library's `__libc_start_main` (build.rs): that one asks the processor 68 questions
 /// to choose copy routines, and in a virtual machine each traps to the host for 5 µs, more than half of a one-line run.
 /// The steps are its own (glibc 2.39, csu/libc-start.c). Without answers the library takes the routines every x86-64 has. One question stays: a machine with AVX gets the wide copy, four instructions fewer per small copy.
-#[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64"))]
+#[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64", target_feature = "crt-static"))]
 mod start {
     use libc::c_char;
     type Env = *const *const c_char;

@@ -12,6 +12,7 @@
 (define (job tier kind file args) (-> (sym sym sym (seq (or sym int))) (seq (or sym int)))
   (case tier
     ((bin) (app (list (BIN) file) args))
+    ((plain) (app (tested-run kind) (%cons "--no-jit" (%cons file args))))
     ((run) (if (program? kind) (app (tested-run kind) (%cons file args)) (app (list (qx) (quote show) (quote value)) (%cons (if (%eq? kind (quote laws)) (with-lib file) file) args))))
     (else (app (list (qx) (quote show) tier file) args))))
 (define (program? lang) (mem? lang (quote (lua wasm))))
@@ -32,7 +33,8 @@
   (let ((rs (run-all (list j)))) (if (%null? rs) (begin (say (list "a job did not start")) (%exit 1)) (%car rs))))
 (define (run-jobs js) (-> ((seq (seq (or sym int)))) (seq sym)) (map outcome (run-all js)))
 (define (ran-nth rs i) (if (%null? rs) (Ran -1 0 "" "" 0) (if (= i 0) (%car rs) (ran-nth (%cdr rs) (- i 1)))))
-(define (tmp name) (cat (list (quote /tmp/qx-check-) name (quote .qc))))
+(define (tree-tmp name) (cat (list "/tmp/qx-check-" (itos (%hash (qx))) "-" name)))
+(define (tmp name) (tree-tmp (%symcat name (quote .qc))))
 (define (run-term name t)
   (let ((f (tmp name))) (%sys-write f (%sys-show t)) (job (quote run) (quote qc) f (quote ()))))
 

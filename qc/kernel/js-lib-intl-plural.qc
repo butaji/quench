@@ -118,7 +118,7 @@
 (define (pr-round-ops ip fp mnfd mxfd rmode neg)
   (let* ((d (app ip fp)) (l (%add (len ip) mxfd)) (rest (pr-after d l)) (r (first-or rest 0))
          (v0 (pr-int-of d l 0)) (inc (pr-inc rmode neg r (pr-any-nz (rest-of rest)) (if (%eq? (%rem v0 2) 1) #t #f)))
-         (vv (%add v0 inc)) (p (big-ipow10 mxfd)))
+         (vv (%add v0 inc)) (p (pow10 mxfd)))
     (pr-visible (%div vv p) (%rem vv p) mxfd mnfd)))
 (define (pr-any-nz xs) (cond ((%null? xs) #f) ((%eq? (%car xs) 0) (pr-any-nz (%cdr xs))) (else #t)))
 (define (pr-inc rmode neg r rest-nz odd?)
