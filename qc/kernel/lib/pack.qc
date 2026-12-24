@@ -33,7 +33,7 @@
 (define (pack-texts! out whole rows) (-> (sym sym (seq (pair sym (seq sym)))) (or int sym))
   (let ((seed (only-loaded whole)) (tmp (%symcat out ".tmp")))
     (if (%eq? (%sys-write tmp (%symbytes (%cons seed (pack-entries (%byte-len seed) (pack-page) rows "")))) 0)
-        (begin (may-run tmp) (if (%sys-rename tmp out) 0 (%symcat "cannot write " out)))
+        (begin (may-run tmp) (if (rename-file tmp out) 0 (%symcat "cannot write " out)))
         (%symcat "cannot write " tmp))))
 (define (pack! out seed programs) (-> (sym sym (seq (pair sym (seq sym)))) (or int sym))
   (let ((whole (%sys-read seed)) (rows (pack-rows programs)))

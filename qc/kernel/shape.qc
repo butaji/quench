@@ -29,9 +29,10 @@
 (kid-find
  (fn (t k h fl)
    (if (%null? t) (quote ())
-       (if (%eq (%load t 8) h)
-           (if (if (%eq (%load t 3) fl) (%eq? (%load t 1) k) #f) t (kid-find (%load t 10) k h fl))
-           (kid-find (if (%lt h (%load t 8)) (%load t 9) (%load t 10)) k h fl)))))
+       (let ((u (%load t 8)))
+         (if (%eq u h)
+             (if (if (%eq (%load t 3) fl) (%eq? (%load t 1) k) #f) t (kid-find (%load t 10) k h fl))
+             (kid-find (if (%lt h u) (%load t 9) (%load t 10)) k h fl))))))
 (kid-add (fn (s c) (let ((t (%load s 5))) (if (%null? t) (%store s 5 c) (kid-put t c)))))
 (kid-put
  (fn (t c)
