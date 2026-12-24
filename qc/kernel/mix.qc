@@ -61,8 +61,10 @@
           (fixpoint fx root)
           (tops-of fx root)
           (let ((a (ann fx root)))
-            (begin (map (fn (l) (ann-copy fx l)) (%load (%load fx IDS) COPIED))
-                   (let ((lams (needed-lams a (%load fx LT)))) (list a (lam-trie lams 0) (app inputs (own-inputs fx)) (%load (%load fx NUMS) EXTERN) pins (known-names lams) (quote ())))))))))
+            (begin (each (fn (l) (ann-copy fx l)) (%load (%load fx IDS) COPIED))
+                   (let ((lams (needed-lams a (%load fx LT))) (external (%load (%load fx NUMS) EXTERN)))
+                     (list a (lam-trie lams 0) (app inputs (own-inputs fx)) external pins
+                           (if (%eq external 0) (quote ()) (known-names lams)) (quote ())))))))))
 (define (unit-name fx u) (if (%eq u 0) (quote root) (let ((n (%load (%load fx NAMEOF) u))) (if (%eq? (%kind n) (quote sym)) n u))))
 (define (mix term division) (spec-with unwatched (bta term (heads division)) division))
 (define (spec-reversed ann division) (lined (spec-owned (cadddr ann) unwatched (ann-kinds ann) (fn (st) (spec-rounds st ann division 1)))))
