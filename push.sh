@@ -237,8 +237,8 @@ merge_tip() {
   if ! git merge -q --no-edit "$TESTED"; then
     [ -z "$(git diff --name-only --diff-filter=U | grep -vxF -e "${WRITTEN[0]}" -e "$SHAPES")" ] && merge_shapes || {
       git merge --abort || true
-      echo "push: merge conflict, nothing pushed. Merge origin/$B by hand, commit, and start push.sh again:"
-      echo "push: a tree that passed, joined by hand with a tip, keeps its place and runs only what the join changed"; exit 1
+      echo "push: merge conflict, nothing pushed. Merge origin/$B by hand, commit, and start push.sh again."
+      hold_place; exit 1
     }
     git checkout -q --theirs -- "${WRITTEN[0]}"; git add "${WRITTEN[0]}" "$SHAPES"; git commit -q --no-edit
   fi
@@ -309,9 +309,22 @@ TICKET=""; BASE=""; RENEW=""
 alive_until() { [ -z "$TICKET" ] || echo $(( $(date +%s) + $1 )) > "$TICKET"; }
 renewing() { alive_until 300; ( while sleep 20; do alive_until 300; done ) & RENEW=$!; }
 stop_renewing() { [ -z "$RENEW" ] || kill "$RENEW" 2>/dev/null || true; RENEW=""; }
-free_lock() { stop_renewing; [ -z "$TICKET" ] || rm -f "$TICKET"; TICKET=""; }
+free_lock() { stop_renewing; leave_place; }
 green() { echo "$(git rev-parse HEAD) $BASE $TICKET" > "$GREEN"; }
 not_green() { rm -f "$GREEN"; echo "$1, nothing pushed"; exit 1; }
+# A tree that passed and then conflicts with the tip has to be joined by hand. Its place is held for HOLD seconds, and HELD/TICKET
+# names the files it changes: a push that changes one of them waits until the joined tree has landed, every other push goes on.
+HELD=$SHARED/push-held HOLD=900
+changed_files() { git diff --name-only "$(git merge-base HEAD "origin/$B")" HEAD | grep -vxF -e "${WRITTEN[0]}" -e "$SHAPES" | sort -u; }
+hold_place() {
+  [ -n "$TICKET" ] && [ -f "$GREEN" ] || return 0
+  stop_renewing; mkdir -p "$HELD"; changed_files > "$HELD/$(basename "$TICKET")" || true
+  alive_until "$HOLD"; HOLDING=1
+  echo "push: it passed, so its place is held for $(( HOLD / 60 )) minutes: pushes that change the same files wait for it"
+}
+leave_place() { [ -z "${HOLDING:-}" ] || return 0; [ -z "$TICKET" ] || rm -f "$HELD/$(basename "$TICKET")" "$TICKET"; TICKET=""; }
+# Whether the older ticket $1 is held for a hand join that this push does not touch.
+passes_by() { [ -f "$HELD/$(basename "$1")" ] && [ -z "$(changed_files | grep -xF -f "$HELD/$(basename "$1")")" ]; }
 # Merge the tip and, when it moved, run the push check on the merged tree; the ticket stays renewed meanwhile.
 catch_up() {
   local before=$TESTED
@@ -344,28 +357,33 @@ check_pushed() {
 first_ticket() {
   local now; now=$(date +%s)
   for t in $(ls "$QUEUE" | sort); do
-    [ "$(cat "$QUEUE/$t" 2>/dev/null || echo 0)" -ge "$now" ] 2>/dev/null || { rm -f "$QUEUE/$t"; continue; }
+    [ "$(cat "$QUEUE/$t" 2>/dev/null || echo 0)" -ge "$now" ] 2>/dev/null || { rm -f "$QUEUE/$t" "$HELD/$t"; continue; }
+    [ "$QUEUE/$t" = "$TICKET" ] || ! passes_by "$QUEUE/$t" || continue
     echo "$QUEUE/$t"; return
   done
 }
 
-# A merge commit made by hand whose first parent passed here and whose other parent is a tip of $B: both sides
-# passed their check, so the joined tree runs qx show zero and the push check, where the row memo runs only the
-# rows whose inputs the join changed. Then it takes its old place in the queue.
+# A tree made from one that passed here, joined by hand with a tip of $B, while its place is still held: it runs qx show zero and
+# the push check, where the row memo runs only the rows whose inputs the join changed. Then it goes first.
 hand_joined() {
-  [ -f "$GREEN" ] && [ "$(git rev-parse -q --verify HEAD^2)" ] || return 1
-  [ "$(cut -d' ' -f1 "$GREEN")" = "$(git rev-parse HEAD^1)" ] || return 1
-  git fetch -q origin "$B"; git merge-base --is-ancestor HEAD^2 "origin/$B"
+  [ -f "$GREEN" ] || return 1
+  local passed; passed=$(cut -d' ' -f1 "$GREEN"); TICKET=$(cut -d' ' -f3 "$GREEN")
+  if git merge-base --is-ancestor "$passed" HEAD 2>/dev/null && [ "$(cat "$TICKET" 2>/dev/null || echo 0)" -ge "$(date +%s)" ]; then
+    git fetch -q origin "$B"; BASE=$(git merge-base HEAD "origin/$B"); return 0
+  fi
+  leave_place; return 1
 }
 if [ -f "$GREEN" ] && [ "$(cut -d' ' -f1 "$GREEN")" = "$(git rev-parse HEAD)" ]; then
   BASE=$(cut -d' ' -f2 "$GREEN"); TICKET=$(cut -d' ' -f3 "$GREEN"); TESTED=$BASE
   echo "push: this tree passed already; back in the queue"
 elif hand_joined; then
-  BASE=$(git rev-parse HEAD^2); TICKET=$(cut -d' ' -f3 "$GREEN"); TESTED=$BASE
-  echo "push: a passed tree joined by hand with the tip; checking what the join changed"
+  TESTED=$BASE
+  echo "push: a passed tree joined by hand with the tip; checking what the join changed, its place is held"
+  trap 'stop_renewing; [ -f "$GREEN" ] || leave_place' EXIT; mkdir -p "$HELD"; changed_files > "$HELD/$(basename "$TICKET")" || true; renewing
   limits_shrink
   ( joined ) || not_green "push: the joined tree does not build or type"
   ( check ) || { rm -f "$GREEN"; echo "push: nothing pushed"; exit 1; }
+  stop_renewing
 else
   rm -f "$GREEN"
   merge_tip
@@ -377,7 +395,7 @@ mkdir -p "$QUEUE"
 [ -n "$TICKET" ] && [ -f "$TICKET" ] || TICKET="$QUEUE/$(date +%s%N).$(hostname).$$"
 alive_until 300; green
 # A failed waiter leaves the queue at once; a cut-off one (still green) keeps its place.
-trap 'stop_renewing; [ -f "$GREEN" ] || rm -f "$TICKET"' EXIT
+trap 'stop_renewing; [ -f "$GREEN" ] || leave_place' EXIT
 said=""
 while [ "$(first_ticket)" != "$TICKET" ]; do
   [ -n "$said" ] || { echo "push: waiting in the queue; if this is cut off, start push.sh again on this tree: it keeps its place"; said=1; }
