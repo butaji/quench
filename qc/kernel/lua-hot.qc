@@ -214,7 +214,7 @@
     (if (if (block? mt) (if (block? h) (chain-kept? mt i c h in) #f) #f)
         (Hop (shape-held-of heat mt) i (shape-held-of heat h) (%load in 1) (%addr mt) (%addr h))
         (Hop (shape-held heat c) i (shape-held heat in) (%load in 1) 0 0))))
-(define (shape-held-of heat t) (-> (Heat Value) int) (changes heat) (if (block? t) (shape-of-held heat (%load t T-SHAPE)) 0))
+(define (shape-held-of heat t) (-> (Heat Value) int) (changes heat) (if (block? t) (shape-kept heat (%load t T-SHAPE)) 0))
 (define (chain-kept? mt i c h in) (-> (LuaTable int Cache LuaTable Cache) truth) (changes mt h)
   (if (if (from-same? mt c) (from-same? h in) #f)
       (if (if (table-kept? mt) (table-kept? h) #f) (if (kept-in? mt i) (kept-in? h (%load in 1)) #f) #f) #f))

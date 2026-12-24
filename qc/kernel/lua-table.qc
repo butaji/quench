@@ -132,7 +132,6 @@
      (if (if (block? t) (shaped? t shape) #f)
          (let ((v (if (%lt slot 0) (quote ()) (%load (%load t T-SLOTS) slot)))) (if (%null? v) (stepped steps t) v))
          (quote ())))))
-(define (shaped? t shape) (%eq (%addr (%load t T-SHAPE)) shape))
 (define (stepped steps t) (-> ((seq Hop) LuaTable) Value)
   (if (%null? steps) (quote ())
       (match (%car steps)
