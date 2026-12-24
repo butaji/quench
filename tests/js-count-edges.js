@@ -5,12 +5,12 @@ let bad = 0;
 for (const s of starts) {
   let a = s, b = s, c = s, d = s;
   const post = a++; const pre = ++b; c--; --d;
-  if (!Object.is(post, s)) { bad++; print('post', s, post); }
-  if (!Object.is(a, s + 1) || !Object.is(pre, s + 1) || !Object.is(b, a)) { bad++; print('up', s, a, pre); }
-  if (!Object.is(c, s - 1) || !Object.is(d, c)) { bad++; print('down', s, c, d); }
+  if (!Object.is(post, s)) { bad++; console.log('post', s, post); }
+  if (!Object.is(a, s + 1) || !Object.is(pre, s + 1) || !Object.is(b, a)) { bad++; console.log('up', s, a, pre); }
+  if (!Object.is(c, s - 1) || !Object.is(d, c)) { bad++; console.log('down', s, c, d); }
 }
 let z = -1; z++; let m = 1; m--; let n = -0; n++; let k = -0; k--;
-if (!Object.is(z, 0) || !Object.is(m, 0) || n !== 1 || k !== -1) { bad++; print('zero', 1 / z, 1 / m, n, k); }
-let g = 10n; g++; g--; g--; if (g !== 9n) { bad++; print('big', g); }
-let t = '7'; t++; let u; u++; let w = null; w--; if (t !== 8 || u === u || w !== -1) { bad++; print('convert', t, u, w); }
-print(bad === 0 ? 'ok' : 'bad ' + bad);
+if (!Object.is(z, 0) || !Object.is(m, 0) || n !== 1 || k !== -1) { bad++; console.log('zero', 1 / z, 1 / m, n, k); }
+let g = 10n; g++; g--; g--; if (g !== 9n) { bad++; console.log('big', g); }
+let t = '7'; t++; let u; u++; let w = null; w--; if (t !== 8 || u === u || w !== -1) { bad++; console.log('convert', t, u, w); }
+console.log(bad === 0 ? 'ok' : 'bad ' + bad);

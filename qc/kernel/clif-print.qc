@@ -620,7 +620,7 @@
     (else 0)))
 (define (map-i f xs i) (if (%null? xs) 0 (begin (f (%car xs) i) (map-i f (%cdr xs) (%add i 1)))))
 (define (print-shared cx name code n)
-  (let* ((z (fn-open! cx 0)) (given (given? code n)) (ps (if given (quote ()) (map (fn (_) (fresh cx (quote i64))) (i64s n)))) (head (code! cx CUR-HEAD (list (quote block) (quote entry) ps)))
+  (let* ((z (begin (names! cx COLD-LIVE (quote ())) (fn-open! cx 0))) (given (given? code n)) (ps (if given (quote ()) (map (fn (_) (fresh cx (quote i64))) (i64s n)))) (head (code! cx CUR-HEAD (list (quote block) (quote entry) ps)))
          (as (if given (map-int (fn (i) (state-word cx (%add (S-GIVEN) i))) 0 n) ps)))
     (begin (emit! cx (list (quote store) (TRUSTED) ((shared-body cx name code) as (arg-at as 0) (arg-at as 1) (arg-at as 2)) (list (quote %stt)) (%mul 8 (S-RESULT))))
            (emit! cx (quote (return)))
