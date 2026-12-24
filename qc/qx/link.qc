@@ -92,7 +92,7 @@
 (define (clean-up) (ex-raw (in-roots (FILES (quote specializer))) (quote (finish))))
 (define (compiler-image lang) (-> (sym) str)
   (apply-image (cat (list "compiler-" (%sys-text lang)))
-    (list (quote let) (list (list (quote clean-up) (clean-up))) (entered (outlined (kid (one-in (cat (list "(quote " (read-text (compiler lang)) ")"))) 1)))) (quote data)))
+    (list (quote let) (list (list (quote clean-up) (clean-up))) (entered (in-pieces (outlined (kid (one-in (cat (list "(quote " (read-text (compiler lang)) ")"))) 1))))) (quote data)))
 (define (set-value? v) (-> (data) truth) (cond ((not (pair? v)) #t) ((head-is? v (quote fn)) #t) (else (head-is? v (quote quote)))))
 (define (entered t) (-> (data) data)
   (if (if (head-is? t (quote let)) (all? (fn (b) (set-value? (kid b 1))) (all-kids (kid t 1))) #f)
