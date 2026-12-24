@@ -288,7 +288,7 @@
   (if (many? this) this (let ((at (%car this))) (%cons (%cons (%cons (%car (%car at)) (many-line (%cdr (%car at)))) (%cdr at)) (%cdr this)))))
 (define (one-pos p) (-> (Pos) Pos) (if (%lt (%cdr p) MANY-HALF) p (%cons (%car p) (plain-line (%cdr p)))))
 (define (none-of this) (-> (Callers) Results) (if (many? this) NONE (quote ())))
-(define (more? r) (-> (Results) truth) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) MANY) #f))
+(define (more? r) (-> (Results) truth) (if (pair? r) (%eq? (%car r) MANY) #f))
 (define (first-only r) (-> (Results) Value) (if (more? r) (first (%cdr r)) r))
 (define (tailq? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) TAILQ) #f))
 (define (ret-vals r this) (-> (Done Callers) Results) (if (pair? r) (ret-pair r this) (none-of this)))
