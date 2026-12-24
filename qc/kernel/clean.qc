@@ -437,7 +437,7 @@
     (nest-lets (app (%cdr ra) (app (%cdr rd) (list1 (let-bind x (made-op (quote %cons) (list (%car ra) (%car rd))))))) b)))
 (define (part-first st e) (if (atom? e) (list e) (let ((r (fresh st (quote r) e))) (%cons r (list1 (let-bind r e))))))
 (define (opened-let st bs x e b s)
-  (let ((b2 (leaf st b s))) (if (if (same-built? st (built-whole bs (quote ())) e) (all? (fn (o) (if (%eq? (%car o) x) #t (not (occurs? (%car o) b2)))) bs) #f) (bound-in x e b2) (nest-lets bs b2))))
+  (let ((b2 (leaf st b s))) (if (if (same-built? st (built-whole bs (quote ())) e) (let ((free (names-free b2))) (all? (fn (o) (if (%eq? (%car o) x) #t (%null? (hm-get free (%car o))))) bs)) #f) (bound-in x e b2) (nest-lets bs b2))))
 (define (built-whole bs m)
   (if (pair? bs) (let* ((o (%car bs)) (e (subst (cadr o) m))) (if (pair? (%cdr bs)) (built-whole (%cdr bs) (%cons (%cons (%car o) e) m)) e)) 0))
 (define (same-built? st a b)
