@@ -38,12 +38,10 @@
         (else (%cons (%car fs) (with-fact f (%cdr fs))))))
 (define (joined a b) (-> (OnPath OnPath) OnPath)
   (match a ((Here as la) (match b ((Here bs lb) (cond ((not la) b) ((not lb) a) (else (on-path (merged as bs)))))))))
-(define (literal-side? d) (-> (data) truth)
-  (if (pair? d) (form? d (quote quote)) (not (sym? d))))
 (define (question d) (-> (data) data)
   (if (shut-data? d) d
       (let ((q (question-parts d #t)))
-        (if (if (equality-op? (kid q 0)) (if (literal-side? (kid q 1)) (not (literal-side? (kid q 2))) #f) #f)
+        (if (if (equality-op? (kid q 0)) (if (lit-side? (kid q 1)) (not (lit-side? (kid q 2))) #f) #f)
             (list (kid q 0) (kid q 2) (kid q 1)) q))))
 (define (question-parts d head) (-> (data bool) data)
   (if (if (pair? d) (site-mark? (%car d)) #t) (if (pair? d) (quote ()) d)
