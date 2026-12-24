@@ -1,6 +1,6 @@
 (data (Labels (made labels-new)) (Labels (head sym) (rest texts sym)))
 (define (labels-new n) (-> (int) (new Labels))
-  (let ((v (%alloc (%add 1 n))))
+  (let ((v (fill-block (%add 1 n) 0)))
     (begin (%runs (%store (%runs v) 0 (%lift "head")))
       (let fill ((i 2))
         (if (%lt i n)
