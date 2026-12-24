@@ -65,7 +65,7 @@
 (define (gv-call st m kn row as) (fills m) (if (pair? row) (let* ((given (%cdr row)) (at (gv-args (%car given) as))) (each (fn (r) (gv-met st m kn r (names-or at (gv-base (caddr r)) 0))) (%cdr given))) 0))
 (define (gv-args ps as) (fold2 (fn (p a m) (names-put m p a)) (quote ()) ps as))
 (define (gv-met st m kn r a) (fills m)
-  (begin (hm-push m (%car r) (if (sym? a) (let ((h (kl-at kn (kl-read st (caddr r)) a))) (if (%null? h) 0 h)) GV-UNNAMED)) 0))
+  (begin (hm-push m (%car r) (if (sym? a) (names-or (kl-held kn (kl-read st (caddr r))) a 0) GV-UNNAMED)) 0))
 (define (gv-put st tab t)
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
         ((%eq? (%car t) (quote let))

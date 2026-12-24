@@ -57,7 +57,7 @@
 (define (zero-block n) (fill-block n 0))
 (define (arr n v)
   (fill-block n v))
-(define (block-from xs) (if (pair? xs) (fill-list (fill-block (len xs) (%car xs)) xs 0) (fill-block 0 0)))
+(define (block-from xs) (if (pair? xs) (fill-list (arr (len xs) (%car xs)) xs 0) (fill-block 0 0)))
 (define (kid e i) (if (pair? e) (if (%eq i 0) (%car e) (kid (%cdr e) (%sub i 1))) (quote ())))
 (define (kids-from e n) (if (%eq n 0) e (if (pair? e) (kids-from (%cdr e) (%sub n 1)) (quote ()))))
 (define (head-is? e h) (if (pair? e) (%eq? (%car e) h) #f))
