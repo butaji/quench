@@ -13,7 +13,7 @@
                (else 0)) 0)
          v))
 (define (bits2 cx op x y) (-> (PCx sym (or sym int) (or sym int)) (or sym int))
-  (let ((p (untrimmed cx x)) (q (untrimmed cx y)))
+  (let ((p (same-word cx TRIMMED x)) (q (same-word cx TRIMMED y)))
     (cond ((if (%eq? op (quote band)) (if (mask? x) #t (mask? y)) #f) (raw-small cx (vl cx (list op p q))))
           ((if (%eq? p x) #t (%eq? q y)) (raw-int cx (vl cx (list op x y))))
           (else (raw-small cx (payload cx (vl cx (list op p q))))))))
