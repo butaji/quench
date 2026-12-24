@@ -65,7 +65,8 @@
 (define (pairs-from? s e) (-> (Split Expr) truth)
   (match s ((Split ends pairs sizes) (match (ends-of sizes e (quote ())) ((Other) #f) ((Pairs xs made) (if (all-marked? ends xs) (if made #t (any-marked? pairs xs)) #f))))))
 (define (splits? s x) (-> (Split sym) truth) (match s ((Split _ pairs _) (marked? pairs x))))
-(define (halves-name x) (%symcat x (quote %w)))
+(define (halves-name x) (%symcat (if (%lt (fact-mark-at x) 1) x (with-answer x ANY-FACTS)) (quote %w)))
+(define (fresh-part cx x) (-> (PCx sym) sym) (fresh cx (text-alone x)))
 
 (define (apart? x e last) (-> (sym Expr truth) truth)
   (match e
@@ -96,7 +97,7 @@
 
 (define (given cx a d) (-> (PCx Expr Expr) Expr) (Let (list (Bind (fresh cx (quote give)) (Op (quote %give) (list d)))) a))
 (define (given-name cx x env) (-> (PCx sym (seq Part)) Expr)
-  (let ((half (fn (op) (half-of op x (quote ()) env env))) (d (fresh cx x)) (a (fresh cx x)))
+  (let ((half (fn (op) (half-of op x (quote ()) env env))) (d (fresh-part cx x)) (a (fresh-part cx x)))
     (Let (list (Bind a (half (quote %car)))) (Let (list (Bind d (half (quote %cdr)))) (given cx (Name a) (Name d))))))
 (define (halved cx s e env give) (-> (PCx Split Expr (seq Part) truth) Expr)
   (let ((all (fn (es) (map (fn (x) (halved cx s x env #f)) es))))
@@ -129,7 +130,7 @@
       ((Let _ _) (if (if (pairs-from? s v) (apart? x b give) #f) (in-halves cx s x v b env give) (plain)))
       (else (plain)))))
 (define (in-halves cx s x v b env give) (-> (PCx Split sym Expr Expr (seq Part) truth) Expr)
-  (let ((a (fresh cx x)) (d (fresh cx x)))
+  (let ((a (fresh-part cx x)) (d (fresh-part cx x)))
     (Let (list (Bind a (halved cx s v env #t)))
       (Let (list (Bind d (Op (quote %given) (quote ()))))
         (if (apart? x b give) (halved cx s b (%cons (Halves x (Name a) (Name d)) env) give)
@@ -149,6 +150,6 @@
                       (%cons (Bind x (Fun ps (halved cx s b (quote ()) #f))) acc)))
       (else (%cons (Bind x (tops-apart cx s (bind-value c))) acc)))))
 (define (joined-halves cx x ps) (-> (PCx sym (seq sym)) Expr)
-  (let ((qs (map (fn (p) (fresh cx p)) ps)) (a (fresh cx x)) (d (fresh cx x)))
+  (let ((qs (map (fn (p) (fresh cx p)) ps)) (a (fresh-part cx x)) (d (fresh-part cx x)))
     (Fun qs (Let (list (Bind a (Apply (Name (halves-name x)) (map (fn (q) (Name q)) qs))))
               (Let (list (Bind d (Op (quote %given) (quote ())))) (Op (quote %cons) (list (Name a) (Name d))))))))
