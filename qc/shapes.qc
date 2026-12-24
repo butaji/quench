@@ -225,7 +225,7 @@
  (type lamkey (or sym int)) (type kinrow (block int (seq int) int shapes shape int int lamkey)) (type kin0 int) (takes escapes _ rterm) (type udef (pair nameval (pair names (pair rterm any))))
  (takes later _ udef int) (takes settle _ (seq udef)) (gives def-of (or int rdef)) (gives result-def rdef) (takes result-def _ rdef) (takes feed _ rdef shapes) (takes feed-all _ names shapes _)
  (takes sent _ rterm rterms) (gives sent rterms) (takes sent-kin _ kin0 rterms int) (gives sent-kin rterms) (takes sent-as _ names rterms) (gives sent-as rterms)
- (takes shape-put! sxb shape-target nameval shape) (takes result-read _ rterm) (gives result-read shape) (gives root kinb) (takes kin-row int (seq int) int shapes shape int int lamkey)
+ (takes shape-put! sxb shape-target nameval shape) (gives root kinb) (takes kin-row int (seq int) int shapes shape int int lamkey)
  (type lamdef (pair sym rlam)) (takes sole-lam sxb sym) (gives sole-lam lamkey) (takes known-heads sxb nameset rterm nameset) (gives known-heads nameset) (takes fns-made rterm nameset)
  (gives fns-made nameset) (takes closed-lam? nameset rlam) (takes closed-in-term? nameset nameset rterm) (takes lams-found nameset nameset rterm (seq rlam)) (gives lams-found (seq rlam))
  (takes wanted-lam? nameset names) (takes known-put sxb smap rterm) (gives known-put rterm) (takes known-body sxb smap rlam) (gives known-body rlam) (takes lam-name smap names) (gives lam-name lamkey)
