@@ -114,7 +114,7 @@
 (define (place-links d r i)
   (if (%null? r) (quote ())
       (let ((n (place-name (%car r) i)) (more (place-links d (%cdr r) (+ i 1))))
-        (if (= 0 (%byte-len n)) more (%cons (list (if (= i 0) "cp" "ln") (if (= i 0) "-f" "-srf") (%car r) (cat (list d "/" n))) more)))))
+        (if (= 0 (%byte-len n)) more (%cons (app (if (= i 0) (list "cp") (list "ln" "-srf")) (list (%car r) (cat (list d "/" n)))) more)))))
 (define (cg-names t n i) (if (< i n) (%cons (cat (list "/tmp/qx." t "." (itos i) ".cg")) (cg-names t n (+ i 1))) (quote ())))
 (define (zip-with f xs ys) (if (%null? xs) (quote ()) (if (%null? ys) (quote ()) (%cons (f (%car xs) (%car ys)) (zip-with f (%cdr xs) (%cdr ys))))))
 (define (rival-totals rivals i)
