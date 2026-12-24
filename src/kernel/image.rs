@@ -5,18 +5,23 @@ const MAGIC: [u8; 8] = super::mem::layout("PACK-MAGIC").to_le_bytes();
 /// The length of the index and the magic end the file.
 const TAIL: usize = 16;
 
+/// The runtime expects a P1 program in a standalone archive, P2 in a language bundle.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Projection { Program = 1, Compiler = 2 }
+
 /// A run of bytes in a file that starts on a page boundary: a whole native image, or a program inside a quench binary.
 pub struct Span {
     pub file: File,
     pub at: u64,
     pub len: u64,
+    pub following: Projection,
 }
 
 impl Span {
     pub fn whole(path: &str) -> Result<Span, String> {
         let file = File::open(path).map_err(|e| format!("{path}: {e}"))?;
         let len = file.metadata().map_err(|e| e.to_string())?.len();
-        Ok(Span { file, at: 0, len })
+        Ok(Span { file, at: 0, len, following: Projection::Compiler })
     }
 
     /// N bytes of the span from AT on.
@@ -40,8 +45,14 @@ impl Span {
     }
 }
 
-/// The first program EXE holds that is for every file (named *) or for files that end with EXT, and whether it is for every file.
-pub fn program(exe: &str, ext: &str) -> Result<Option<(Span, bool)>, String> { entry(Span::whole(exe)?, |w| w == b"*" || !w.is_empty() && w == ext.as_bytes()) }
+/// The first program EXE holds that is for every file (named *, or ** when it takes its arguments as they are) or for files that end with EXT.
+/// Pick the expected projection from the archive entry, independently of the linked image header.
+pub fn program(exe: &str, ext: &str) -> Result<Option<Span>, String> {
+    Ok(entry(Span::whole(exe)?, |w| w.starts_with(b"*") || !w.is_empty() && w == ext.as_bytes())?.map(|(mut span, standalone)| {
+        if standalone { span.following = Projection::Program }
+        span
+    }))
+}
 
 /// The first entry of the archive at the end of WHOLE with a name IS takes, and whether that name is *.
 pub fn entry(mut whole: Span, is: impl Fn(&[u8]) -> bool) -> Result<Option<(Span, bool)>, String> {
@@ -52,7 +63,7 @@ pub fn entry(mut whole: Span, is: impl Fn(&[u8]) -> bool) -> Result<Option<(Span
         let mut parts = line.split(|&c| c == b'\t');
         let Some(name) = parts.next().and_then(|names| names.split(|&c| c == b' ').find(|&w| is(w))) else { continue };
         let mut number = |what: &str| parts.next().and_then(|n| std::str::from_utf8(n).ok()?.parse().ok()).ok_or_else(|| format!("image: a bad {what}"));
-        (whole.at, whole.len) = (number("place")?, number("length")?);
+        (whole.at, whole.len) = (whole.at + number("place")?, number("length")?);
         return Ok(Some((whole, name == b"*")));
     }
     Ok(None)

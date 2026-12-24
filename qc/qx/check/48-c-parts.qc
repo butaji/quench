@@ -97,7 +97,7 @@
          (bad (fold (fn (l n) (+ n (parts-said l how ps))) 0 langs)))
     (begin (if (= (len ps) 1) (each part-code langs) 0) bad)))
 (define (sources-stamp) (-> () int)
-  (fold (fn (d acc) (fold (fn (f n) (let ((t (%sys-mtime (%symcat d (%sys-text f))))) (if (< n t) t n))) acc (keep (fn (f) (if (ends? ".qc" (%sys-text f)) #t (ends? ".h" (%sys-text f)))) (all-kids (%sys-list d))))) 0 (quote ("qc/kernel/" "qc/kernel/lib/" "qc/qx/" "qc/qx/check/c/"))))
+  (fold (fn (d acc) (fold (fn (f n) (let ((t (changed-at (%symcat d (%sys-text f))))) (if (< n t) t n))) acc (keep (fn (f) (if (ends? ".qc" (%sys-text f)) #t (ends? ".h" (%sys-text f)))) (all-kids (folder-names d))))) 0 (quote ("qc/kernel/" "qc/kernel/lib/" "qc/qx/" "qc/qx/check/c/"))))
 (define (parts-watch ws seen) (-> ((seq sym) int) int)
   (let ((now (sources-stamp)))
     (if (= now seen) (begin (run-jobs (list (list "sleep" "0.3"))) (parts-watch ws seen))

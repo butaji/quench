@@ -5,6 +5,15 @@
 //  - Object.entries needs a type that names all keys to say anything of the values: a type may leave out keys the object has.
 //  - JSON.stringify gives undefined for some objects (toJSON), JSON.parse gives unknown.
 // The operators are functions like any other. == and != are left out: they convert.
+interface More<out T> {}
+interface Truthy {}
+interface KeyOf<T> {}
+interface At<T, K> {}
+interface Single<K> {}
+interface Both<out A, out B> {}
+interface Over<Name, Keys, From, As, Opt, Ro> {}
+type Exclude<T, U> = T extends U ? never : T;
+type Extract<T, U> = T extends U ? T : never;
 interface Operators {
   "typeof"(value: unknown): string;
   "void"(value: unknown): undefined;
@@ -24,6 +33,25 @@ interface Operators {
   "/"(left: number, right: number): number;
   "%"(left: number, right: number): number;
   "**"(left: number, right: number): number;
+  "+"(left: bigint, right: bigint): bigint;
+  "-"(left: bigint, right: bigint): bigint;
+  "*"(left: bigint, right: bigint): bigint;
+  "/"(left: bigint, right: bigint): bigint;
+  "%"(left: bigint, right: bigint): bigint;
+  "**"(left: bigint, right: bigint): bigint;
+  "&"(left: bigint, right: bigint): bigint;
+  "|"(left: bigint, right: bigint): bigint;
+  "^"(left: bigint, right: bigint): bigint;
+  "<<"(left: bigint, right: bigint): bigint;
+  ">>"(left: bigint, right: bigint): bigint;
+  "<"(left: bigint, right: bigint): boolean;
+  ">"(left: bigint, right: bigint): boolean;
+  "<="(left: bigint, right: bigint): boolean;
+  ">="(left: bigint, right: bigint): boolean;
+  "-"(value: bigint): bigint;
+  "++"(value: bigint): bigint;
+  "--"(value: bigint): bigint;
+  "~"(value: bigint): bigint;
   "&"(left: number, right: number): number;
   "|"(left: number, right: number): number;
   "^"(left: number, right: number): number;
@@ -38,58 +66,133 @@ interface Operators {
   "<="(left: string, right: string): boolean;
   ">="(left: number, right: number): boolean;
   ">="(left: string, right: string): boolean;
+  "in"(name: string, of: object): boolean;
+  "instanceof"(value: unknown, of: object): boolean;
 }
 // What + and a template turn into text without calling a method of the value.
 type Printed = string | number | boolean | bigint | null | undefined;
 
 interface Iterable<out T> {}
 
+// next gives undefined at the end: a generator that returns something else is refused.
+interface Generator<out T, out R = void, out N = unknown> extends Iterable<T> {
+  next(): IteratorStep<T>;
+}
+type IteratorStep<T> = { readonly done: false; readonly value: T } | { readonly done: true; readonly value: undefined };
+interface IterableIterator<out T> extends Iterable<T> {
+  drop(count: number): IterableIterator<T>;
+  every(test: (item: T, index: number) => boolean): boolean;
+  filter<S extends T>(test: (item: T, index: number) => item is S): IterableIterator<S>;
+  filter(test: (item: T, index: number) => boolean): IterableIterator<T>;
+  find(test: (item: T, index: number) => boolean): T | undefined;
+  flatMap<U>(make: (item: T, index: number) => readonly U[]): IterableIterator<U>;
+  forEach(use: (item: T, index: number) => void): void;
+  map<U>(make: (item: T, index: number) => U): IterableIterator<U>;
+  next(): IteratorStep<T>;
+  reduce<U>(step: (sum: U, item: T, index: number) => U, from: U): U;
+  some(test: (item: T, index: number) => boolean): boolean;
+  take(count: number): IterableIterator<T>;
+  toArray(): T[];
+}
+interface AsyncIterable<out T> {}
+interface AsyncGenerator<out T, out R = void, out N = unknown> extends AsyncIterable<T> {
+  next(): Promise<IteratorStep<T>>;
+}
+
+// Promises of promises are one promise when they run, and here too. No other object has then, so await opens nothing else.
+interface Promise<out T> {
+  then<U>(use: (value: T) => U): Promise<U>;
+  then<U>(use: (value: T) => U, fail: (why: unknown) => U): Promise<U>;
+  catch<U>(fail: (why: unknown) => U): Promise<T | U>;
+  finally(use: () => void): Promise<T>;
+}
+type PromiseSettledResult<T> = { readonly status: "fulfilled"; readonly value: T } | { readonly status: "rejected"; readonly reason: unknown };
+interface PromiseConstructor {
+  new <T>(run: (resolve: (value: T) => void, reject: (why: unknown) => void) => void): Promise<T>;
+  all<A, B>(of: readonly [Promise<A>, Promise<B>]): Promise<[A, B]>;
+  all<A, B, C>(of: readonly [Promise<A>, Promise<B>, Promise<C>]): Promise<[A, B, C]>;
+  all<A, B, C, D>(of: readonly [Promise<A>, Promise<B>, Promise<C>, Promise<D>]): Promise<[A, B, C, D]>;
+  all<A, B, C, D, E>(of: readonly [Promise<A>, Promise<B>, Promise<C>, Promise<D>, Promise<E>]): Promise<[A, B, C, D, E]>;
+  all<T>(of: Iterable<Promise<T>>): Promise<T[]>;
+  allSettled<T>(of: Iterable<Promise<T>>): Promise<PromiseSettledResult<T>[]>;
+  any<T>(of: Iterable<Promise<T>>): Promise<T>;
+  race<T>(of: Iterable<Promise<T>>): Promise<T>;
+  reject(why: unknown): Promise<never>;
+  resolve(): Promise<void>;
+  resolve<T>(value: T): Promise<T>;
+  withResolvers<T>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (why: unknown) => void };
+}
+declare const Promise: PromiseConstructor;
+declare function setTimeout(use: () => void, wait?: number): unknown;
+declare function setInterval(use: () => void, wait?: number): unknown;
+declare function clearTimeout(timer: unknown): void;
+declare function clearInterval(timer: unknown): void;
+declare function setImmediate(use: () => void): unknown;
+declare function clearImmediate(timer: unknown): void;
+declare function queueMicrotask(use: () => void): void;
+
 interface ReadonlyArray<out T> extends Iterable<T> {
   toString(): string;
   readonly length: number;
   at(index: number): T | undefined;
-  concat<U>(other: readonly U[]): (T | U)[];
-  entries(): Iterable<readonly [number, T]>;
-  every(test: (item: T, index: number) => boolean): boolean;
-  filter<S extends T>(test: (item: T, index: number) => item is S): S[];
-  filter(test: (item: T, index: number) => boolean): T[];
-  find(test: (item: T, index: number) => boolean): T | undefined;
-  findIndex(test: (item: T, index: number) => boolean): number;
-  flatMap<U>(make: (item: T, index: number) => readonly U[]): U[];
-  forEach(use: (item: T, index: number) => void): void;
-  includes(item: unknown): boolean;
-  indexOf(item: unknown): number;
+  concat<U>(...others: (readonly U[])[]): (T | U)[];
+  entries(): IterableIterator<readonly [number, T]>;
+  every(test: (item: T, index: number, all: readonly T[]) => boolean): boolean;
+  filter<S extends T>(test: (item: T, index: number, all: readonly T[]) => item is S): S[];
+  filter(test: (item: T, index: number, all: readonly T[]) => boolean): T[];
+  find<S extends T>(test: (item: T, index: number, all: readonly T[]) => item is S): S | undefined;
+  find(test: (item: T, index: number, all: readonly T[]) => boolean): T | undefined;
+  findIndex(test: (item: T, index: number, all: readonly T[]) => boolean): number;
+  findLast(test: (item: T, index: number, all: readonly T[]) => boolean): T | undefined;
+  findLastIndex(test: (item: T, index: number, all: readonly T[]) => boolean): number;
+  flat<U>(this: readonly (readonly U[])[]): U[];
+  flatMap<U>(make: (item: T, index: number, all: readonly T[]) => readonly U[]): U[];
+  forEach(use: (item: T, index: number, all: readonly T[]) => void): void;
+  includes(item: unknown, from?: number): boolean;
+  indexOf(item: unknown, from?: number): number;
   join(between?: string): string;
-  keys(): Iterable<number>;
-  map<U>(make: (item: T, index: number) => U): U[];
-  reduce<U>(step: (sum: U, item: T, index: number) => U, from: U): U;
+  keys(): IterableIterator<number>;
+  lastIndexOf(item: unknown): number;
+  map<U>(make: (item: T, index: number, all: readonly T[]) => U): U[];
+  reduce<U>(step: (sum: U, item: T, index: number, all: readonly T[]) => U, from: U): U;
+  reduceRight<U>(step: (sum: U, item: T, index: number, all: readonly T[]) => U, from: U): U;
   slice(from?: number, to?: number): T[];
-  some(test: (item: T, index: number) => boolean): boolean;
-  values(): Iterable<T>;
+  some(test: (item: T, index: number, all: readonly T[]) => boolean): boolean;
+  toReversed(): T[];
+  toSorted(order?: (a: T, b: T) => number): T[];
+  toSpliced(from: number, count?: number): T[];
+  values(): IterableIterator<T>;
 }
 interface Array<T> extends ReadonlyArray<T> {
+  fill(value: T, from?: number, to?: number): T[];
   pop(): T | undefined;
   push(...items: T[]): number;
+  reduce(step: (sum: T, item: T, index: number, all: readonly T[]) => T): T;
+  reduce<U>(step: (sum: U, item: T, index: number, all: readonly T[]) => U, from: U): U;
   reverse(): T[];
   shift(): T | undefined;
   sort(order?: (a: T, b: T) => number): T[];
-  splice(from: number, count?: number): T[];
+  splice(from: number, count?: number, ...items: T[]): T[];
   unshift(...items: T[]): number;
+  with(index: number, item: T): T[];
 }
 interface ArrayConstructor {
   from<T>(items: Iterable<T>): T[];
+  from<T, U>(items: Iterable<T>, make: (item: T, index: number) => U): U[];
+  from<U>(items: { readonly length: number }, make: (item: unknown, index: number) => U): U[];
   isArray(value: unknown): value is readonly unknown[];
+  of<T>(...items: T[]): T[];
 }
 declare const Array: ArrayConstructor;
 
 interface ReadonlyMap<K, out V> extends Iterable<readonly [K, V]> {
   readonly size: number;
-  entries(): Iterable<readonly [K, V]>;
+  entries(): IterableIterator<readonly [K, V]>;
   forEach(use: (value: V, key: K) => void): void;
   get(key: K): V | undefined;
   has(key: K): boolean;
-  keys(): Iterable<K>;
-  values(): Iterable<V>;
+  keys(): IterableIterator<K>;
+  values(): IterableIterator<V>;
 }
 interface Map<K, V> extends ReadonlyMap<K, V> {
   clear(): void;
@@ -97,15 +200,35 @@ interface Map<K, V> extends ReadonlyMap<K, V> {
   set(key: K, value: V): Map<K, V>;
 }
 interface MapConstructor {
-  new <K, V>(entries?: Iterable<readonly [K, V]>): Map<K, V>;
+  new <K, V>(entries?: Iterable<readonly [K, V]> | null): Map<K, V>;
+  groupBy<K, T>(items: Iterable<T>, by: (item: T, index: number) => K): Map<K, T[]>;
 }
 declare const Map: MapConstructor;
+interface WeakMap<K, V> {
+  delete(key: K): boolean;
+  get(key: K): V | undefined;
+  has(key: K): boolean;
+  set(key: K, value: V): WeakMap<K, V>;
+}
+interface WeakMapConstructor {
+  new <K extends object, V>(entries?: Iterable<readonly [K, V]>): WeakMap<K, V>;
+}
+declare const WeakMap: WeakMapConstructor;
 
 interface ReadonlySet<T> extends Iterable<T> {
   readonly size: number;
+  difference(other: ReadonlySet<T>): Set<T>;
+  entries(): IterableIterator<readonly [T, T]>;
   forEach(use: (item: T) => void): void;
   has(item: T): boolean;
-  values(): Iterable<T>;
+  intersection(other: ReadonlySet<T>): Set<T>;
+  isDisjointFrom(other: ReadonlySet<T>): boolean;
+  isSubsetOf(other: ReadonlySet<T>): boolean;
+  isSupersetOf(other: ReadonlySet<T>): boolean;
+  keys(): IterableIterator<T>;
+  symmetricDifference(other: ReadonlySet<T>): Set<T>;
+  union(other: ReadonlySet<T>): Set<T>;
+  values(): IterableIterator<T>;
 }
 interface Set<T> extends ReadonlySet<T> {
   add(item: T): Set<T>;
@@ -113,19 +236,135 @@ interface Set<T> extends ReadonlySet<T> {
   delete(item: T): boolean;
 }
 interface SetConstructor {
-  new <T>(items?: Iterable<T>): Set<T>;
+  new <T>(items?: Iterable<T> | null): Set<T>;
 }
 declare const Set: SetConstructor;
+interface WeakSet<T> {
+  add(item: T): WeakSet<T>;
+  delete(item: T): boolean;
+  has(item: T): boolean;
+}
+interface WeakSetConstructor {
+  new <T extends object>(items?: Iterable<T>): WeakSet<T>;
+}
+declare const WeakSet: WeakSetConstructor;
+interface WeakRef<out T> {
+  deref(): T | undefined;
+}
+interface WeakRefConstructor {
+  new <T extends object>(to: T): WeakRef<T>;
+}
+declare const WeakRef: WeakRefConstructor;
 
-interface RegExpMatch extends ReadonlyArray<string | undefined> {
+interface RegExpMatchArray extends ReadonlyArray<string | undefined> {
+  readonly 0: string;
+  readonly groups?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly index?: number;
+  readonly input?: string;
+}
+interface RegExpMatch extends RegExpMatchArray {
+  readonly groups: Readonly<Record<string, string | undefined>> | undefined;
   readonly index: number;
+  readonly input: string;
 }
-interface Uint8Array extends Iterable<number> {
+type RegExpExecArray = RegExpMatch;
+interface ArrayBuffer {
   readonly byteLength: number;
-  readonly length: number;
+  slice(from?: number, to?: number): ArrayBuffer;
 }
+declare const ArrayBuffer: { new (length: number): ArrayBuffer };
+// Writing past the end does nothing, so an item can be written at any index.
+interface TypedArray<T extends number | bigint, A> extends Iterable<T> {
+  readonly buffer: ArrayBuffer;
+  readonly byteLength: number;
+  readonly byteOffset: number;
+  readonly length: number;
+  at(index: number): T | undefined;
+  entries(): IterableIterator<[number, T]>;
+  every(test: (item: T, index: number) => boolean): boolean;
+  fill(value: T, from?: number, to?: number): A;
+  filter(test: (item: T, index: number) => boolean): A;
+  find(test: (item: T, index: number) => boolean): T | undefined;
+  findIndex(test: (item: T, index: number) => boolean): number;
+  forEach(use: (item: T, index: number) => void): void;
+  includes(item: T, from?: number): boolean;
+  indexOf(item: T, from?: number): number;
+  join(between?: string): string;
+  keys(): IterableIterator<number>;
+  lastIndexOf(item: T): number;
+  map(make: (item: T, index: number) => T): A;
+  reduce(step: (sum: T, item: T, index: number) => T): T;
+  reduce<U>(step: (sum: U, item: T, index: number) => U, from: U): U;
+  reverse(): A;
+  set(items: readonly T[] | TypedArray<T, A>, at?: number): void;
+  slice(from?: number, to?: number): A;
+  some(test: (item: T, index: number) => boolean): boolean;
+  sort(order?: (a: T, b: T) => number): A;
+  subarray(from?: number, to?: number): A;
+  values(): IterableIterator<T>;
+}
+interface TypedArrayConstructor<T extends number | bigint, A> {
+  new (length?: number): A;
+  new (items: Iterable<T>): A;
+  new (buffer: ArrayBuffer, at?: number, length?: number): A;
+  readonly BYTES_PER_ELEMENT: number;
+  from(items: Iterable<T>): A;
+  of(...items: T[]): A;
+}
+interface Int8Array extends TypedArray<number, Int8Array> {}
+declare const Int8Array: TypedArrayConstructor<number, Int8Array>;
+interface Uint8Array extends TypedArray<number, Uint8Array> {}
+declare const Uint8Array: TypedArrayConstructor<number, Uint8Array>;
+interface Uint8ClampedArray extends TypedArray<number, Uint8ClampedArray> {}
+declare const Uint8ClampedArray: TypedArrayConstructor<number, Uint8ClampedArray>;
+interface Int16Array extends TypedArray<number, Int16Array> {}
+declare const Int16Array: TypedArrayConstructor<number, Int16Array>;
+interface Uint16Array extends TypedArray<number, Uint16Array> {}
+declare const Uint16Array: TypedArrayConstructor<number, Uint16Array>;
+interface Int32Array extends TypedArray<number, Int32Array> {}
+declare const Int32Array: TypedArrayConstructor<number, Int32Array>;
+interface Uint32Array extends TypedArray<number, Uint32Array> {}
+declare const Uint32Array: TypedArrayConstructor<number, Uint32Array>;
+interface Float32Array extends TypedArray<number, Float32Array> {}
+declare const Float32Array: TypedArrayConstructor<number, Float32Array>;
+interface Float64Array extends TypedArray<number, Float64Array> {}
+declare const Float64Array: TypedArrayConstructor<number, Float64Array>;
+interface BigInt64Array extends TypedArray<bigint, BigInt64Array> {}
+declare const BigInt64Array: TypedArrayConstructor<bigint, BigInt64Array>;
+interface BigUint64Array extends TypedArray<bigint, BigUint64Array> {}
+declare const BigUint64Array: TypedArrayConstructor<bigint, BigUint64Array>;
+interface DataView {
+  readonly buffer: ArrayBuffer;
+  readonly byteLength: number;
+  readonly byteOffset: number;
+  getBigInt64(at: number, little?: boolean): bigint;
+  setBigInt64(at: number, value: bigint, little?: boolean): void;
+  getBigUint64(at: number, little?: boolean): bigint;
+  setBigUint64(at: number, value: bigint, little?: boolean): void;
+  getFloat32(at: number, little?: boolean): number;
+  setFloat32(at: number, value: number, little?: boolean): void;
+  getFloat64(at: number, little?: boolean): number;
+  setFloat64(at: number, value: number, little?: boolean): void;
+  getInt16(at: number, little?: boolean): number;
+  setInt16(at: number, value: number, little?: boolean): void;
+  getInt32(at: number, little?: boolean): number;
+  setInt32(at: number, value: number, little?: boolean): void;
+  getInt8(at: number): number;
+  setInt8(at: number, value: number): void;
+  getUint16(at: number, little?: boolean): number;
+  setUint16(at: number, value: number, little?: boolean): void;
+  getUint32(at: number, little?: boolean): number;
+  setUint32(at: number, value: number, little?: boolean): void;
+  getUint8(at: number): number;
+  setUint8(at: number, value: number): void;
+}
+declare const DataView: { new (buffer: ArrayBuffer, at?: number, length?: number): DataView };
 
 interface RegExp {
+  readonly flags: string;
+  readonly global: boolean;
+  lastIndex: number;
+  readonly source: string;
   exec(text: string): RegExpMatch | null;
   test(text: string): boolean;
 }
@@ -140,90 +379,249 @@ interface String extends Iterable<string> {
   charAt(index: number): string;
   charCodeAt(index: number): number;
   codePointAt(index: number): number | undefined;
-  endsWith(end: string): boolean;
-  includes(part: string): boolean;
+  concat(...others: string[]): string;
+  endsWith(end: string, at?: number): boolean;
+  includes(part: string, from?: number): boolean;
   indexOf(part: string, from?: number): number;
-  lastIndexOf(part: string): number;
+  lastIndexOf(part: string, from?: number): number;
+  localeCompare(other: string): number;
+  match(what: string | RegExp): RegExpMatchArray | null;
+  matchAll(what: RegExp): IterableIterator<RegExpMatch>;
+  normalize(form?: "NFC" | "NFD" | "NFKC" | "NFKD"): string;
   padEnd(length: number, fill?: string): string;
   padStart(length: number, fill?: string): string;
   repeat(times: number): string;
   replace(what: string | RegExp, by: string): string;
-  replace(what: string | RegExp, by: (match: string) => string): string;
+  replace(what: string | RegExp, by: (match: string, ...rest: unknown[]) => string): string;
   replaceAll(what: string | RegExp, by: string): string;
+  replaceAll(what: string | RegExp, by: (match: string, ...rest: unknown[]) => string): string;
+  search(what: string | RegExp): number;
   slice(from?: number, to?: number): string;
-  split(at: string): string[];
-  startsWith(start: string): boolean;
+  split(at: string, limit?: number): string[];
+  split(at: RegExp, limit?: number): (string | undefined)[];
+  startsWith(start: string, from?: number): boolean;
+  substring(from: number, to?: number): string;
+  toLocaleLowerCase(): string;
+  toLocaleUpperCase(): string;
   toLowerCase(): string;
   toString(): string;
   toUpperCase(): string;
   trim(): string;
+  trimEnd(): string;
+  trimStart(): string;
 }
 interface StringConstructor {
-  (value?: string | number | boolean | null | undefined): string;
+  (value?: unknown): string;
   fromCharCode(...codes: number[]): string;
   fromCodePoint(...codes: number[]): string;
 }
 declare const String: StringConstructor;
 
 interface Number {
+  toExponential(digits?: number): string;
   toFixed(digits?: number): string;
+  toLocaleString(): string;
+  toPrecision(digits?: number): string;
   toString(radix?: number): string;
 }
 interface NumberConstructor {
-  (value?: string | number | boolean | null | undefined): number;
+  (value?: unknown): number;
+  readonly EPSILON: number;
+  readonly MAX_SAFE_INTEGER: number;
+  readonly MAX_VALUE: number;
+  readonly MIN_SAFE_INTEGER: number;
+  readonly MIN_VALUE: number;
+  readonly NEGATIVE_INFINITY: number;
+  readonly POSITIVE_INFINITY: number;
+  isSafeInteger(value: unknown): boolean;
+  parseFloat(text: string): number;
+  parseInt(text: string, radix?: number): number;
   isFinite(value: unknown): boolean;
   isInteger(value: unknown): boolean;
   isNaN(value: unknown): boolean;
 }
 declare const Number: NumberConstructor;
+declare function parseFloat(text: string): number;
+declare function parseInt(text: string, radix?: number): number;
+declare function isFinite(value: number): boolean;
+declare function isNaN(value: number): boolean;
 interface Boolean {
   toString(): string;
 }
+interface BooleanConstructor {
+  (value?: unknown): boolean;
+}
+declare const Boolean: BooleanConstructor;
+interface BigIntConstructor {
+  (value: string | number | bigint | boolean): bigint;
+  asIntN(bits: number, value: bigint): bigint;
+  asUintN(bits: number, value: bigint): bigint;
+}
+interface BigInt {
+  toLocaleString(): string;
+  toString(radix?: number): string;
+}
+declare const BigInt: BigIntConstructor;
+interface SymbolConstructor {
+  (name?: string): symbol;
+  for(name: string): symbol;
+}
+declare const Symbol: SymbolConstructor;
 
-interface Error {
-  readonly message: string;
-  readonly name: string;
-  readonly stack: string | undefined;
+class Error {
+  name: string = "Error";
+  message: string;
+  readonly stack?: string;
+  readonly cause?: unknown;
+  constructor(message: string = "", options?: { readonly cause?: unknown }) { this.message = message; }
 }
-interface ErrorConstructor {
-  new (message?: string): Error;
-}
-declare const Error: ErrorConstructor;
-declare const TypeError: ErrorConstructor;
-declare const RangeError: ErrorConstructor;
+class TypeError extends Error {}
+class RangeError extends Error {}
+class SyntaxError extends Error {}
+class ReferenceError extends Error {}
+class URIError extends Error {}
+class EvalError extends Error {}
 
 interface Math {
+  readonly E: number;
+  readonly LN10: number;
+  readonly LN2: number;
+  readonly LOG10E: number;
+  readonly LOG2E: number;
+  readonly PI: number;
+  readonly SQRT1_2: number;
+  readonly SQRT2: number;
   abs(x: number): number;
+  acos(x: number): number;
+  acosh(x: number): number;
+  asin(x: number): number;
+  asinh(x: number): number;
+  atan(x: number): number;
+  atan2(y: number, x: number): number;
+  atanh(x: number): number;
+  cbrt(x: number): number;
   ceil(x: number): number;
+  clz32(x: number): number;
+  cos(x: number): number;
+  cosh(x: number): number;
+  exp(x: number): number;
+  expm1(x: number): number;
   floor(x: number): number;
+  fround(x: number): number;
+  hypot(...values: number[]): number;
+  imul(a: number, b: number): number;
+  log(x: number): number;
+  log10(x: number): number;
+  log1p(x: number): number;
+  log2(x: number): number;
   max(...values: number[]): number;
   min(...values: number[]): number;
+  pow(base: number, power: number): number;
   random(): number;
   round(x: number): number;
+  sign(x: number): number;
+  sin(x: number): number;
+  sinh(x: number): number;
   sqrt(x: number): number;
+  tan(x: number): number;
+  tanh(x: number): number;
   trunc(x: number): number;
 }
 declare const Math: Math;
 
+interface Date {
+  getDate(): number;
+  getUTCDate(): number;
+  getDay(): number;
+  getUTCDay(): number;
+  getFullYear(): number;
+  getUTCFullYear(): number;
+  getHours(): number;
+  getUTCHours(): number;
+  getMilliseconds(): number;
+  getUTCMilliseconds(): number;
+  getMinutes(): number;
+  getUTCMinutes(): number;
+  getMonth(): number;
+  getUTCMonth(): number;
+  getSeconds(): number;
+  getUTCSeconds(): number;
+  getTime(): number;
+  getTimezoneOffset(): number;
+  setDate(day: number): number;
+  setUTCDate(day: number): number;
+  setFullYear(year: number, month?: number, day?: number): number;
+  setUTCFullYear(year: number, month?: number, day?: number): number;
+  setHours(hour: number, minute?: number, second?: number, ms?: number): number;
+  setUTCHours(hour: number, minute?: number, second?: number, ms?: number): number;
+  setMilliseconds(ms: number): number;
+  setUTCMilliseconds(ms: number): number;
+  setMinutes(minute: number, second?: number, ms?: number): number;
+  setUTCMinutes(minute: number, second?: number, ms?: number): number;
+  setMonth(month: number, day?: number): number;
+  setUTCMonth(month: number, day?: number): number;
+  setSeconds(second: number, ms?: number): number;
+  setUTCSeconds(second: number, ms?: number): number;
+  setTime(ms: number): number;
+  toDateString(): string;
+  toISOString(): string;
+  toLocaleDateString(): string;
+  toLocaleString(): string;
+  toLocaleTimeString(): string;
+  toString(): string;
+  toTimeString(): string;
+  toUTCString(): string;
+  toJSON(): string | null;
+  valueOf(): number;
+}
+interface DateConstructor {
+  (): string;
+  new (when?: number | string | Date): Date;
+  new (year: number, month: number, day?: number, hour?: number, minute?: number, second?: number, ms?: number): Date;
+  UTC(year: number, month?: number, day?: number, hour?: number, minute?: number, second?: number, ms?: number): number;
+  now(): number;
+  parse(text: string): number;
+}
+declare const Date: DateConstructor;
+
 interface JSON {
-  parse(text: string): unknown;
-  stringify(value: string | number | boolean | null): string;
-  stringify(value: unknown): string | undefined;
+  parse(text: string, revive?: (key: string, value: unknown) => unknown): unknown;
+  stringify(value: string | number | boolean | null, pick?: null, indent?: number | string): string;
+  stringify(value: unknown, pick?: null | readonly string[] | ((key: string, value: unknown) => unknown), indent?: number | string): string | undefined;
 }
 declare const JSON: JSON;
 
+// The checker reads a call of assign as the fields it sets.
 interface ObjectConstructor {
+  assign<T extends object>(target: T, ...from: never[]): T;
   entries<T>(of: Readonly<Record<string, T>>): (readonly [string, T])[];
   entries(of: object): (readonly [string, unknown])[];
+  freeze<T>(value: T): Readonly<T>;
+  fromEntries<T>(entries: Iterable<readonly [string, T]>): Record<string, T>;
+  groupBy<T, K extends string>(items: Iterable<T>, by: (item: T, index: number) => K): { [P in K]?: T[] };
+  hasOwn(of: object, key: string | symbol): boolean;
+  is(a: unknown, b: unknown): boolean;
+  isFrozen(value: unknown): boolean;
   keys(of: object): string[];
+  values<T>(of: Readonly<Record<string, T>>): T[];
+  values(of: object): unknown[];
 }
 declare const Object: ObjectConstructor;
 
 interface Console {
+  debug(...values: unknown[]): void;
   error(...values: unknown[]): void;
+  info(...values: unknown[]): void;
   log(...values: unknown[]): void;
+  warn(...values: unknown[]): void;
 }
 declare const console: Console;
+interface Process {
+  readonly argv: readonly string[];
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly stdout: { write(text: string): boolean };
+}
+declare const process: Process;
 interface Performance {
   now(): number;
 }
@@ -231,3 +629,73 @@ declare const performance: Performance;
 
 declare function decodeURIComponent(text: string): string;
 declare function encodeURIComponent(text: string): string;
+declare function decodeURI(text: string): string;
+declare function encodeURI(text: string): string;
+
+interface TextEncoder {
+  encode(text?: string): Uint8Array;
+}
+interface TextDecoder {
+  decode(bytes?: Uint8Array): string;
+}
+declare const TextEncoder: { new (): TextEncoder };
+declare const TextDecoder: { new (coding?: "utf-8" | "utf8"): TextDecoder };
+
+// Decorators. What a decorator adds with addInitializer to a method, a getter or a setter runs before the fields are set, so its this is only an object.
+// The access of a field gives unknown: it takes any object, also one that is not of the class.
+type DecoratorNote = {
+  readonly metadata: undefined;
+  readonly name: string | symbol;
+  readonly private: boolean;
+  readonly static: boolean;
+};
+interface ClassDecoratorContext<Class = unknown> {
+  readonly kind: "class";
+  readonly metadata: undefined;
+  readonly name: string | undefined;
+  addInitializer(initializer: (this: Class) => void): void;
+}
+type ClassMethodDecoratorContext<This = never, Value = unknown> = DecoratorNote & {
+  readonly access: { get(object: This): Value; has(object: object): boolean };
+  readonly kind: "method";
+  addInitializer(initializer: (this: object) => void): void;
+};
+type ClassGetterDecoratorContext<This = never, Value = unknown> = DecoratorNote & {
+  readonly access: { get(object: This): Value; has(object: object): boolean };
+  readonly kind: "getter";
+  addInitializer(initializer: (this: object) => void): void;
+};
+type ClassSetterDecoratorContext<This = never, Value = never> = DecoratorNote & {
+  readonly access: { has(object: object): boolean; set(object: This, value: Value): void };
+  readonly kind: "setter";
+  addInitializer(initializer: (this: object) => void): void;
+};
+interface ClassFieldDecoratorContext<This = object, out Value = unknown> {
+  readonly metadata: undefined;
+  readonly name: string | symbol;
+  readonly private: boolean;
+  readonly static: boolean;
+  readonly access: { get(object: object): unknown; has(object: object): boolean };
+  readonly kind: "field";
+  addInitializer(initializer: (this: This) => void): void;
+}
+interface ClassAccessorDecoratorContext<This = object, out Value = unknown> {
+  readonly metadata: undefined;
+  readonly name: string | symbol;
+  readonly private: boolean;
+  readonly static: boolean;
+  readonly access: { get(object: object): unknown; has(object: object): boolean };
+  readonly kind: "accessor";
+  addInitializer(initializer: (this: This) => void): void;
+}
+type ClassAccessorDecoratorTarget<This, Value> = {
+  get: (this: This) => Value;
+  set: (this: This, value: Value) => void;
+};
+type ClassAccessorDecoratorResult<This, Value> = {
+  get?: (this: This) => Value;
+  init?: (this: This, value: Value) => Value;
+  set?: (this: This, value: Value) => void;
+};
+type ClassMemberDecoratorContext = ClassMethodDecoratorContext | ClassGetterDecoratorContext | ClassSetterDecoratorContext | ClassFieldDecoratorContext | ClassAccessorDecoratorContext;
+type DecoratorContext = ClassDecoratorContext | ClassMemberDecoratorContext;

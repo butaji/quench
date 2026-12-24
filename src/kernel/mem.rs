@@ -30,8 +30,8 @@ layouts! {
     pub u32: TAG_SHIFT HDR_MARK_SHIFT;
     pub u64: TAG_MIN TAG_CONST TAG_INT HDR_SIZE_MASK K_BLOCK K_PAIR K_CLO K_INT64 K_STR K_KONT;
     pub u32: HDR_SIZE_SHIFT LINE_SHIFT;
-    pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_START S_CURSOR S_QUIET
-        S_BUDGET S_MINORS S_OVERFLOW S_SECOND S_ALLOCATED;
+    pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_START S_CURSOR
+        S_BUDGET S_MINORS S_OVERFLOW S_ALLOCATED S_MOVED;
     u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
     usize: S_LIMIT S_HEAP_LO S_STATICS S_FRONTIER S_LINES S_MARKS S_SCAN S_LOG;
     pub(super) usize: STATE_WORDS S_HEAP_HI;
@@ -79,7 +79,7 @@ impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) }
 
 const KINDS: [&str; 7] = ["int", "float", "ptr", "fn", "sym", "nil", "list"];
 
-pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7], pub made: std::cell::Cell<Vec<u8>> }
+pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7], pub made: std::cell::Cell<Option<Vec<u8>>> }
 
 fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     #[cfg(target_os = "linux")]
@@ -91,6 +91,9 @@ fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     assert!(p != libc::MAP_FAILED && (addr == 0 || p as u64 == addr), "cannot reserve {bytes} bytes at {addr:#x}");
     p.cast()
 }
+
+/// From this many bytes on, new pages cost less than writing zeros.
+const BIG_ZEROS: usize = 1 << 18;
 
 pub fn room() -> u64 {
     let mut lim = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
@@ -148,24 +151,37 @@ impl Mem {
 
     pub fn region_offset(&self, a: u64) -> u64 {
         let (lo, hi) = self.heap();
-        let sl = self.statics as u64;
-        if (lo..hi).contains(&a) { a - lo } else if (sl..sl + STATIC_RESERVE).contains(&a) { (a - sl) | (1 << 46) } else { a }
+        let (sl, t) = (self.statics as u64, self.st(S_MOVED));
+        if (lo..hi).contains(&a) { if t.payload() == 0 { a - lo } else if t.is_ptr() { moved(t, a).unwrap_or(a - lo) } else { unsafe { *(t.payload() as *mut W) = W::uint(a) }; self.set_st(S_MOVED, W::uint(t.payload() + WORD)); a - lo } } else if (sl..sl + STATIC_RESERVE).contains(&a) { (a - sl) | (1 << 46) } else { a }
     }
 
     pub fn static_pair(&self, a: W, d: W) -> W {
         *self.pairs.borrow_mut().entry((a.0, d.0)).or_insert_with(|| { let w = self.alloc_static(K_PAIR, 2); set(w, PAIR_CAR, a); set(w, PAIR_CDR, d); w })
     }
     pub fn static_str(&self, bytes: &[u8]) -> W {
-        *self.strs().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
+        *self.strs().entry(bytes.to_vec()).or_insert_with(|| self.new_static_str(bytes))
     }
+    fn new_static_str(&self, bytes: &[u8]) -> W { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w }
     /// The texts made here from FROM on: one kept at its address in another process is not among them.
     pub fn texts(&self, from: u64) -> Vec<W> { self.strs().values().copied().filter(|w| (from..self.static_next()).contains(&w.payload())).collect() }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
     pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs().insert(bytes.to_vec(), w); }
 
+    /// A text of N zero bytes. The whole pages of a big one are mapped anew: the system hands them out zeroed, each when it is first used.
+    pub fn alloc_zeros(&self, n: usize) -> Result<W, Fault> {
+        use crate::clif::code::{map_zeros, PAGE};
+        let w = self.alloc(K_STR, str_words(n))?;
+        fill_str(w, &[], &[]);
+        set(w, STR_LEN, W::uint(n as u64));
+        let at = slot_ptr(w, STR_BYTES) as usize;
+        let (first, last) = if n < BIG_ZEROS { (at + n, at + n) } else { (at.next_multiple_of(PAGE), (at + n) & !(PAGE - 1)) };
+        if first < last { map_zeros(first, last - first).map_err(|e| Fault::Error(e.to_string()))? }
+        unsafe { std::ptr::write_bytes(at as *mut u8, 0, first - at); std::ptr::write_bytes(last as *mut u8, 0, at + n - last) }
+        Ok(w)
+    }
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
     /// The finished text B: when it finds no room it waits here, so the op that made it does not run again.
-    pub fn alloc_text(&self, b: Vec<u8>) -> Result<W, Fault> { self.alloc_str(&b).inspect_err(|_| self.made.set(b)) }
+    pub fn alloc_text(&self, b: Vec<u8>) -> Result<W, Fault> { self.alloc_str(&b).inspect_err(|_| self.made.set(Some(b))) }
     pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }
     #[inline(always)] pub fn st(&self, i: usize) -> W { W(unsafe { *self.state.add(i) }) }
     #[inline(always)] pub fn set_st(&self, i: usize, w: W) { unsafe { *self.state.add(i) = w.0 } }
@@ -257,6 +273,8 @@ impl Mem {
 impl Default for Mem { fn default() -> Mem { Mem::new() } }
 
 #[inline(always)] pub const fn header(kind: u64, size: usize) -> W { W::uint(kind | ((size as u64) << HDR_SIZE_SHIFT)) }
+/// The place of A when its hash was first taken, if A moved since: T has pairs of the new place and the old one, by the new place (heap-packed in qc/kernel/heap.qc).
+fn moved(t: W, a: u64) -> Option<u64> { let (n, at) = (size_of(t) / 2, |i: usize| get(t, i).payload()); if a < at(1) || at(2 * n - 1) < a { return None } let (mut l, mut h) = (0, n - 1); while l < h { let c = (l + h) / 2; if at(2 * c + 1) < a { l = c + 1 } else { h = c } } (at(2 * l + 1) == a).then(|| at(2 * l + 2)) }
 #[inline(always)] pub fn kind_of(w: W) -> u64 { get(w, 0).payload() & 0xFF }
 #[inline(always)] pub fn size_of(w: W) -> usize { ((get(w, 0).payload() >> HDR_SIZE_SHIFT) & HDR_SIZE_MASK) as usize }
 #[inline(always)] pub fn get(w: W, i: usize) -> W { W(unsafe { *w.at().add(i) }) }

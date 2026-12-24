@@ -233,11 +233,11 @@
 (define (near-limit? to) (-> (LuaEx) truth) (let ((v (whole-literal to 4611686018427387904))) (if (%lt -4611686018427387904 v) (%lt v 4611686018427387904) #f)))
 (define (locals-after ss vs vw) (-> ((seq Stmt) LuaVars LuaView) LuaVars) (if (%null? ss) vs (locals-after (%cdr ss) (match (%car ss) ((Local ns es _) (lua-bound (names-in ns) (exprs-in es) vs vw)) (else vs)) vw)))
 (define (parts-of f args vs) (-> (Expr (seq Expr) LuaVars) sym) (match f ((Name n) (if (%null? (local-of n vs)) (case n ((print tostring) n) (else "")) "")) (else (cond ((%eq? (lib-member f (quote string) vs) (quote format)) (quote format)) ((%eq? (lib-member f (quote io) vs) (quote write)) (quote write)) (else "")))))
-(define (bits-in e vs vw) (-> (Expr LuaVars LuaView) (seq NumBit))
+(define (bits-of-ex e vs vw) (-> (Expr LuaVars LuaView) (seq NumBit))
   (match e
     ((Str t) (list1 (BitText t)))
-    ((Paren x) (bits-in x vs vw))
-    ((Bin op a b _ _) (if (%eq? op (quote ..)) (app (bits-in a vs vw) (bits-in b vs vw)) (list1 (plain-bit (lua-ex e vs vw)))))
+    ((Paren x) (bits-of-ex x vs vw))
+    ((Bin op a b _ _) (if (%eq? op (quote ..)) (app (bits-of-ex a vs vw) (bits-of-ex b vs vw)) (list1 (plain-bit (lua-ex e vs vw)))))
     ((Call f args _)
      (case (parts-of f (exprs-in args) vs)
        ((tostring) (if (one? (exprs-in args)) (list1 (plain-bit (lua-one (exprs-in args) vs vw))) (list1 (BitBad))))
@@ -264,7 +264,7 @@
     (else (BitBad))))
 (define (lua-told bs free? vs then prog) (-> ((seq NumBit) truth LuaVars NumStep NumProg) (or NumMade nil)) (match vs ((LuaVars i f _) (num-told bs free? i f then prog))))
 (define (bits-between es sep vs vw) (-> ((seq Expr) sym LuaVars LuaView) (seq NumBit))
-  (if (%null? es) (quote ()) (if (%null? (%cdr es)) (bits-in (%car es) vs vw) (app (bits-in (%car es) vs vw) (%cons (BitText sep) (bits-between (%cdr es) sep vs vw))))))
+  (if (%null? es) (quote ()) (if (%null? (%cdr es)) (bits-of-ex (%car es) vs vw) (app (bits-of-ex (%car es) vs vw) (%cons (BitText sep) (bits-between (%cdr es) sep vs vw))))))
 
 (define (uses-any? ns ss) (-> ((seq sym) (seq Stmt)) truth) (let ((used (nm-set-of (map (fn (p) (%car p)) (free-names (quote ()) (Block ss)))))) (any? (fn (n) (nm-has? used n)) ns)))
 (define (use-room ns ss) (-> ((seq sym) (seq Stmt)) int) (if (%null? ss) 0 (if (uses-any? ns ss) (%add 1 (use-room ns (%cdr ss))) 0)))

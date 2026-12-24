@@ -139,7 +139,7 @@
 (define (ls-asked-bind? x b rest)
   (let ((e (cadr b)))
     (if (if (pair? e) (%eq? (%car e) (quote fn)) #f) (if (%eq? (%car b) x) (ls-asked-end? x (caddr e)) (ls-asked? x (caddr e)))
-        (if (%eq (occ x e) 0) #f (if (%eq (occ (%car b) rest) 0) (ls-asked-end? x e) (ls-asked? x e))))))
+        (if (not (says-name? x e)) #f (if (not (says-name? (%car b) rest)) (ls-asked-end? x e) (ls-asked? x e))))))
 (define (ls-asked-end? x t)
   (cond ((not (pair? t)) #f) ((%eq? (%car t) (quote quote)) #f)
         ((%eq? (%car t) (quote let)) (if (any? (fn (b) (ls-asked-bind? x b (ls-after t))) (cadr t)) #t (ls-asked-end? x (caddr t))))

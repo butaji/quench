@@ -20,9 +20,9 @@ outer: for (const x of upTo(10)) {
 }
 const { a, ...rest } = { a: 1, b: [2, 3], c: "x" };
 const [p, , q = 7, ...tail] = [1, 2, undefined, 4, 5];
-print(sum, new Box(3).area(), new Box(4).size, adders.map((f) => f(10)).join());
-print(attempt(() => null.x), attempt(() => 5), log.length, a, JSON.stringify(rest), p, q, tail.length);
-print(`${"a-b-c".replace(/-(\w)/g, (_, c) => c.toUpperCase())} ${typeof rest?.d} ${2 ** 10 | 1} ${0.1 + 0.2}`);
-Promise.resolve(3).then((v) => print("later", v));
-(async () => { for await (const v of upTo(2)) print("async", v); })();
-print(eval("sum + 1"), new Function("x", "return x * 2")(21));
+console.log(sum, new Box(3).area(), new Box(4).size, adders.map((f) => f(10)).join());
+console.log(attempt(() => null.x), attempt(() => 5), log.length, a, JSON.stringify(rest), p, q, tail.length);
+console.log(`${"a-b-c".replace(/-(\w)/g, (_, c) => c.toUpperCase())} ${typeof rest?.d} ${2 ** 10 | 1} ${0.1 + 0.2}`);
+Promise.resolve(3).then((v) => console.log("later", v));
+(async () => { for await (const v of upTo(2)) console.log("async", v); })();
+console.log(eval("sum + 1"), new Function("x", "return x * 2")(21));
