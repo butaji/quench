@@ -209,7 +209,7 @@
 (define (tostr v)
   (cond ((int? v) (%sys-text v))
         ((str? v) v)
-        ((%null? v) (%symbytes (quote (110 105 108))))
+        ((%null? v) "nil")
         ((%eq? v #t) (quote true))
         ((%eq? v #f) (quote false))
         ((flt? v) (%symbytes (float-str v)))
