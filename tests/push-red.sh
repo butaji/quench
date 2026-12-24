@@ -65,6 +65,18 @@ git commit -qm submodule; bash "$PUSH" > "$T/log" 2>&1 || true; git fetch -q; is
 rmdir data; ln -s /elsewhere data; git commit -qam "a link"; bash "$PUSH" > "$T/log" 2>&1 || true; git fetch -q
 is "a link in a submodule's place" "$(git rev-parse HEAD^)" "$(git rev-parse origin/v2-experimental)"; grep -q "no submodule any more in this commit: data" "$T/log" || { cat "$T/log"; exit 1; }
 git reset -q --hard HEAD^; git rm -q --cached data; git rm -qf .gitmodules; git commit -qm "no submodule"; git push -q origin HEAD:v2-experimental
+# A push that passed and then conflicts keeps its place: one that changes the same file waits for the join by hand, any other goes on.
+git fetch -q; for c in p q r; do git clone -q "$T/origin" "$T/$c/w" -b v2-experimental; done
+sed -i 's|^bad=""|[ ! -x ../at-check ] \|\| ../at-check; bad=""|' "$T"/p/w/qx; (cd "$T/p/w"; mkdir -p target; git update-index --assume-unchanged qx; echo passed > shared; git add shared; git commit -qm passed)
+printf '#!/bin/sh\nrm "$0"; cd %s/q/w; echo first > shared; git add shared; git commit -qm first; git push -q origin v2-experimental\n' "$T" > "$T/p/at-check"; chmod +x "$T/p/at-check"
+in_tree() { (cd "$T/$1/w"; timeout "$2" bash "$PUSH" > "$T/log" 2>&1) || true; git fetch -q; }
+landed() { git merge-base --is-ancestor "$(git -C "$T/$1/w" rev-parse HEAD)" origin/v2-experimental && echo in || echo out; }
+in_tree p 60; is "a passed push that conflicts" out "$(landed p)"; grep -q "its place is held" "$T/log" || { cat "$T/log"; exit 1; }
+(cd "$T/r/w"; echo other > other; git add other; git commit -qm other); in_tree r 60; is "a push of another file goes on" in "$(landed r)"
+(cd "$T/q/w"; git pull -q --no-edit origin v2-experimental; echo again > shared; git commit -qam again); in_tree q 12; is "a push of the same file waits" out "$(landed q)"; grep -q "waiting in the queue" "$T/log" || { cat "$T/log"; exit 1; }
+(cd "$T/p/w"; git fetch -q; git merge -q origin/v2-experimental >/dev/null || true; echo both > shared; git add shared; git commit -qm "joined by hand"); in_tree p 60; is "the join by hand lands first" in "$(landed p)"
+is "nothing is held any more" "" "$(ls "$QUENCH_SHARED/push-held")"
+rm -rf "$T/p" "$T/q" "$T/r" "$QUENCH_SHARED/push-queue"; git reset -q --hard origin/v2-experimental
 # A row of the running check that another machine claimed: its passed answer is taken; a failed or silent helper means the row runs here.
 O=$T/offer; mkdir "$O"; ln -sfn "$O" target/qx-away
 printf '#!/bin/sh\necho "here $2"\n' > "$T/here"; chmod +x "$T/here"
