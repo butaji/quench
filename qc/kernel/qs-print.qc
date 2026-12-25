@@ -180,7 +180,7 @@
            0)))
 (define (made cx x e body) (-> (PCx sym Expr Expr) (or sym int)) (fills cx)
   (match e
-    ((Let bs b) (if (if (allocs? b) (not (branching? e)) #f) (begin (lets cx bs b) (made cx x b body)) (value-of-name cx x e)))
+    ((Let bs b) (if (if (allocs? b) (not (branching? e)) #f) (let ((k (known-for cx bs (room-asked b)))) (if (%lt 0 k) (block-laid cx x (Op (quote %alloc) (list1 (Lit (Number k)))) body) (begin (lets cx bs b) (made cx x b body)))) (value-of-name cx x e)))
     (else (block-laid cx x e body))))
 (define (allocs? e) (-> (Expr) truth) (match e ((Let _ b) (allocs? b)) ((Op o _) (%eq? o (quote %alloc))) (else #f)))
 (define (block-laid cx x e body) (-> (PCx sym Expr Expr) (or sym int)) (fills cx)
@@ -198,14 +198,20 @@
   (let ((size (%and run (%sub RUN 1)))) (if (%eq (%add (%shr run 16) size) k) (%add run 1) (if (%lt size 9) (%add (%mul k RUN) 1) run))))
 (define (run-has? run k) (-> (int int) truth) (%lt (%sub k (%shr run 16)) (if (%lt k (%shr run 16)) -65536 (%and run (%sub RUN 1)))))
 (define (slot-lit cx e) (-> (PCx Expr) int) (match e ((Lit v) (match v ((Number k) k) (else -1))) ((Name x) (let ((g (tab-get (%load cx GTAB) x))) (if g (const-slot (%cdr g)) -1))) (else -1)))
+; A sum of known numbers is known: the size and the place of a word of a block are often written as one.
+(define (known-sum cx e) (-> (PCx Expr) int)
+  (match e ((Op o es) (if (%eq? o (quote %add)) (let ((a (slot-lit cx (nth-expr es 0))) (b (slot-lit cx (nth-expr es 1)))) (if (%lt a 0) -1 (if (%lt b 0) -1 (%add a b)))) -1)) (else (slot-lit cx e))))
+(define (known-for cx bs i) (-> (PCx (seq Bind) Expr) int)
+  (match i ((Name y) (if (if (pair? bs) (if (%null? (%cdr bs)) (%eq? (bind-name (%car bs)) y) #f) #f) (known-sum cx (bind-value (%car bs))) (slot-lit cx i))) (else (slot-lit cx i))))
 (define (const-slot g) (match g ((ConstGlobal v) (match v ((Number k) k) (else -1))) (else -1)))
 (define (stored-first cx x n t done) (-> (PCx sym int Expr int) int)
   (match t
     ((Let bs b) (if (pair? bs) (let ((k (if (%null? (%cdr bs)) (slot-stored cx x (bind-value (%car bs))) -1))) (if (if (%lt k 0) #f (%lt k n)) (stored-first cx x n b (run-with done k)) done)) done))
     (else done)))
-(define (slot-stored cx x e) (-> (PCx sym Expr) int)
+(define (slot-stored cx x e) (-> (PCx sym Expr) int) (match e ((Let bs b) (slot-in cx x bs b)) (else (slot-in cx x (quote ()) e))))
+(define (slot-in cx x bs e) (-> (PCx sym (seq Bind) Expr) int)
   (match e
-    ((Op o es) (if (case o ((%store %at!) #t) (else #f)) (if (match (nth-expr es 0) ((Name y) (%eq? y x)) (else #f)) (if (word-made? cx (nth-expr es 2)) (slot-lit cx (nth-expr es 1)) -1) -1) -1))
+    ((Op o es) (if (case o ((%store %at!) #t) (else #f)) (if (match (nth-expr es 0) ((Name y) (%eq? y x)) (else #f)) (if (word-made? cx (nth-expr es 2)) (known-for cx bs (nth-expr es 1)) -1) -1) -1))
     (else -1)))
 (define (word-made? cx e) (-> (PCx Expr) truth)
   (match e
