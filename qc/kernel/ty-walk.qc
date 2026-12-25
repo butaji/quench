@@ -136,7 +136,7 @@
 (define (type-of-part! st e op a env facts) (-> (State Expr sym Expr Env Facts) Type)
   (let ((p (path-of st e env)))
     (let ((known (if (pair? p) (match (%car p) ((Path k _ _ _ _) (assoc-name k facts))) 0)))
-      (if (pair? known) (%cdr known)
+      (if (pair? known) (begin (match a ((Op h _) (if (%eq? h (quote %at)) (type-of-expr! st a env facts) (%cdr known))) (else (%cdr known))) (%cdr known))
           (let ((t (type-of-expr! st a env facts)) (v (var! st op)))
             (begin (use! st t (if (%eq? op (quote %car)) (cell! st v (top! st)) (cell! st (top! st) v)) op 0 e) v))))))
 (define (type-of-call! st e f as env facts) (-> (State Expr Expr (seq Expr) Env Facts) Type)

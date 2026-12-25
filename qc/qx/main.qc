@@ -746,4 +746,4 @@
 (define (FILES g) (files-in (%sys-read (in-root "qc/files.qc")) g))
 (define (DRIVER) (in-roots (FILES (quote driver))))
 (define (cmd-seed ws) (begin (image-by lowerer! (PROGRAM-SLOTS) "driver" (arg-head ws) (ex (DRIVER) (quote ())) (quote host)) 0))
-(if (ends? ".img" (EXE)) 0 (%seg-bind (lowerer-key) (fn (u) (begin (dispatch (WORDS)) (say-steps) 0))))
+(if (ends? ".img" (EXE)) 0 (begin (%seg-bind (lowerer-key) (fn (u) (begin (dispatch (WORDS)) (say-steps) 0))) 0))

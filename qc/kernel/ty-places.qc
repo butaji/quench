@@ -19,7 +19,7 @@
 (define (numbered-place op? f t n) (-> ((-> (sym) truth) sym Term int) Numbered)
   (match (numbered op? f (kid t 0) (%add n 1))
     ((Numbered h m) (match (numbered-all op? f (kids-from t 1) m) ((Numbered es k) (Numbered (if (kinds-asked? op? h) (list3 PLACE-OP (list2 (quote quote) (list2 f n)) (%cons h es)) (%cons h es)) k))))))
-(define (kinds-asked? op? h) (-> ((-> (sym) truth) Term) truth) (if (sym? h) (if (op? h) (case h ((%car %cdr %load %slot %store %sys-write) #t) (else #f)) #t) #t))
+(define (kinds-asked? op? h) (-> ((-> (sym) truth) Term) truth) (if (sym? h) (if (op? h) (case h ((%car %cdr %load %slot %store %sys-write %seg-ask) #t) (else #f)) #t) #t))
 (define (place-is! st key t) (-> (State Term Type) Type)
   (let ((e (tab-get (types-in st PLACES) key))) (begin (keep-type PLACES key (if (pair? e) (union! st (quote part) (list2 t (%cdr e))) t)) t)))
 (define (kinds-of-places st) (-> (State) (seq Term))
