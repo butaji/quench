@@ -116,7 +116,7 @@
   (dict-set-at d (dict-at d k) k v))
 (define (dict-set-at d i k v) (-> (Dict int DictKey (or DictItem nil)) (or DictItem nil))
   (if (%lt i 0) (if (%null? v) v (begin (dict-new d k v) v)) (vals-put (%load d DICT-VALS) i v)))
-(define (dict-new d k v) (-> (Dict DictKey DictItem) any) (begin (dict-room d) (dict-place d k v)))
+(define (dict-new d k v) (-> (Dict DictKey DictItem) int) (begin (dict-room d) (dict-place d k v) 0))
 (define (fill-nil b i) (fill-nil-to b i (%len b)))
 (define (fill-nil-to b i n)
   (if (%lt (%add i 3) n) (begin (nil-put b i) (nil-put b (%add i 1)) (nil-put b (%add i 2)) (nil-put b (%add i 3)) (fill-nil-to b (%add i 4) n))
