@@ -23,7 +23,7 @@
         (else (bd-named d (name-in-term r)))))
 (define (bd-vals! d rs) (-> (Build data) (seq Ins)) (changes d) (if (pair? rs) (let ((v (bd-val! d (%car rs)))) (%cons v (bd-vals! d (%cdr rs)))) (quote ())))
 ;; What an address may be of: the cells of a record, the bytes of a text, or any.
-(define ANY-PLACE 0) (define CELL-PLACE 1) (define BYTE-PLACE 2)
+(cells ANY-PLACE CELL-PLACE BYTE-PLACE)
 (define (place-class flags) (-> (data) int) (let ((xs (kids-from flags 1))) (if (pair? xs) (if (%eq? (%car xs) (quote cells)) CELL-PLACE BYTE-PLACE) ANY-PLACE)))
 (define (bd-to! d r) (-> (Build data) Edge) (changes d) (let ((xs (bd-vals! d (kids-from r 1)))) (Edge (block-at (%load d BD-FN) (bd-block-of d (name-in-term (kid r 0)))) xs)))
 (define (bd-block-of d x) (-> (Build sym) int) (let ((k (mark-of (%load d BD-BLOCKS) x -1))) (if (%lt k 0) (fail (list (quote no-label) x)) k)))
