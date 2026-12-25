@@ -289,7 +289,7 @@
     (%cons (quote %i2f) (fn (a b as name) (float-word cx (vl cx (list (quote fcvt_from_sint) (quote f64) (int-of cx a))))))
     (%cons (quote %f2i) (fn (a b as name) (raw-int cx (vl cx (list (quote fcvt_to_sint_sat) (quote i64) (float-of cx a))))))
     (%cons (quote %bitsf) (fn (a b as name) (bits-word cx (int-of cx a))))
-    (%cons (quote %fbits) (fn (a b as name) (raw-int cx (vl cx (list (quote bitcast) (quote i64) (float-of cx a))))))
+    (%cons (quote %fbits) (fn (a b as name) (raw-int cx (born cx KIND-KEPT (list (quote bitcast) (quote i64) (float-of cx a))))))
     (%cons (quote %f32) (fn (a b as name) (float-word cx (vl cx (list (quote fpromote) (quote f64) (vl cx (list (quote fdemote) (quote f32) (float-of cx a))))))))
     (%cons (quote %sbits) (fn (a b as name) (raw-small cx (low-half cx (vl cx (list (quote bitcast) (quote i64) (vl cx (list (quote fdemote) (quote f32) (float-of cx a)))))))))
     (%cons (quote %single) (fn (a b as name) (float-from cx (vl cx (list (quote bitcast) (quote i64) (vl cx (list (quote fpromote) (quote f64) (vl cx (list (quote bitcast) (quote f64) (int-of cx a))))))))))))
