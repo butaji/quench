@@ -5,6 +5,7 @@
   (ex-raw (in-roots (FILES (quote mix))) (quote ((fn (in) (case (%car in)
     ((apart) (spec-lined code-apart (proven-ann (nth in 1)) (list (list (quote ann) (%car (nth in 2))))))
     ((spec) (spec-lined finish (proven-ann (nth in 1)) (spec-givens (nth in 2))))
+    ((spec-whole) (spec-lined finish-whole (proven-ann (nth in 1)) (spec-givens (nth in 2))))
     ((reversed) (spec-reversed (proven-ann (nth in 1)) (spec-givens (nth in 2))))
     ((spec-given) (spec-lined finish (proven-ann (tabled (nth in 1))) (spec-givens (nth in 2))))
     ((reversed-given) (spec-reversed (proven-ann (tabled (nth in 1))) (spec-givens (nth in 2))))
@@ -113,7 +114,7 @@
            (each-pair (fn (r in)
                       (begin (if (= (status-of r) 0) (begin (heard (out-of r)) (%sys-out 2 (err-of r))) (fail (cat (list (base-of img) ": " (out-of r) (err-of r))))) (remove-file in)))
                     (ran-each (map-pair (fn (r in) (match r ((Run _ out) (placed-run (list (STARTER) img in out))))) rs ins) 600000) ins))))
-(define (clean-up) (ex-raw (in-roots (FILES (quote specializer))) (quote (finish))))
+(define (clean-up) (ex-raw (in-roots (FILES (quote specializer))) (quote (finish-whole))))
 (define (compiler-image lang) (-> (sym) str)
   (let* ((path (keep-path "compiler-image" (mixed (mixed (recipe-key (list (base-of (compiler lang)) (clean-up))) (%hash (LOWERER))) DRIVER-KEY))) (was (text-or-empty (%sys-read path))))
     (if (if (%eq? was "") #f (< 0 (changed-at was))) was
