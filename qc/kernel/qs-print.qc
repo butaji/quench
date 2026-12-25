@@ -153,7 +153,7 @@
     ((Op o es) (case o
                  ((%gstore) (begin (global-store! cx (gstore-name (nth-expr es 0))) (k! (NIL-WORD))))
                  ((%code-of) (raw-int cx (vl cx (list (quote func_addr) (sig-of 1) (code-name (name-in-term (lit-of (nth-expr es 0))))))))
-                 ((%cap) (word-vl cx (list (quote load) (quote i64) (TRUSTED) (payload cx (arg-val cx (nth-expr es 0))) (%mul 8 (%add (CLO-CAPS) (int-in-term (lit-of (nth-expr es 1))))))))
+                 ((%cap) (memory cx KIND-REF (payload cx (arg-val cx (nth-expr es 0))) (%mul 8 (%add (CLO-CAPS) (int-in-term (lit-of (nth-expr es 1))))))))
                  (else (op cx o (map (fn (a) (arg-val cx a)) es)))))
     ((Reset _) (fail (quote unrenamed)))
     ((Shift _ _) (fail (quote unrenamed)))))
@@ -242,12 +242,11 @@
   (match g
     ((FnGlobal f) (static-closure cx f))
     ((ConstGlobal v) (lit-val cx v))
-    ((SlotGlobal _ p) (let ((v (loaded cx x KIND-KEPT (fn () (if (%eq p PLACED) (word-in (gref x)) (load-of (gref x) 0)))))) (begin (if (%eq p 0) 0 (word! cx PCONSTS v 1)) v)))))
-(define (load-of p off) (list (quote load) (quote i64) (TRUSTED) p off))
-(define (loaded cx x kind at) (fills cx)
+    ((SlotGlobal _ p) (let ((v (loaded cx x (fn () (if (%eq p PLACED) (word-in (gref x)) (load-of KIND-KEPT (gref x) 0)))))) (begin (if (%eq p 0) 0 (word! cx PCONSTS v 1)) v)))))
+(define (loaded cx x at) (fills cx)
   (let ((e (tab-get (words-in cx LOADS) x)))
     (if e (%cdr e)
-        (let ((v (vl cx (at)))) (begin (emit! cx (list (quote is) v kind)) (fact! cx FETCHED v 1) (word-has! cx v (name-level cx x)) (if (num-at cx IN-MAIN) 0 (fact! cx LOADS x v)) v)))))
+        (let ((v (vl cx (at)))) (begin (fact! cx FETCHED v 1) (word-has! cx v (name-level cx x)) (if (num-at cx IN-MAIN) 0 (fact! cx LOADS x v)) v)))))
 (define (fn-binds bs) (-> ((seq Bind)) (seq Bind))
   (if (%null? bs) (quote ()) (match (bind-value (%car bs)) ((Fun _ _) (%cons (%car bs) (fn-binds (%cdr bs)))) (else (fn-binds (%cdr bs))))))
 (define (other-binds bs) (-> ((seq Bind)) (seq Bind))
@@ -290,7 +289,7 @@
 (define (bound-val cx x v) (fills cx)
   (match v
     ((EnvUnset _) (k! (NIL-WORD)))
-    ((EnvCap i) (loaded cx x KIND-ANY (fn () (load-of (name-at cx CUR-SELF) (%mul 8 (%add (CLO-CAPS) i))))))
+    ((EnvCap i) (loaded cx x (fn () (load-of KIND-ANY (name-at cx CUR-SELF) (%mul 8 (%add (CLO-CAPS) i))))))
     ((EnvWord w) (bx cx w))
     ((EnvJoin _ _) (fail (list (quote a-block-is-no-value) x (name-at cx CUR-TOP))))))
 (define (arg-sym cx x) (-> (PCx sym) (or sym int)) (fills cx)

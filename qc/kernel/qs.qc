@@ -238,12 +238,14 @@
 (define (state-word cx i) (fills cx) (memory cx (state-kind i) (list (quote %stt)) (%mul 8 i)))
 ;; Every value says what it is where it is made: what is read from memory and what a call gives, which no operation tells.
 (define (born cx kind xs) (-> (PCx int (seq data)) (or sym int)) (fills cx) (let ((v (vl cx xs))) (begin (emit! cx (list (quote is) v kind)) v)))
-(define (memory cx kind p off) (-> (PCx int (or sym int (seq data)) int) (or sym int)) (fills cx) (born cx kind (list (quote load) (quote i64) (TRUSTED) p off)))
+(define (memory cx kind p off) (-> (PCx int (or sym int (seq data)) int) (or sym int)) (fills cx) (vl cx (load-of kind p off)))
+;; What a load gives stands in the load itself, as its type.
+(define (load-of kind p off) (list (quote load) kind (TRUSTED) p off))
 (define (state-kind i) (-> (int) int)
-  (let ((one? (fn (xs) (any? (fn (x) (%eq x i)) xs))))
-    (cond ((one? (list (S-RESULT) (S-SECOND) (S-OLD) (S-OLD-NEW))) KIND-ANY) ((one? (list (S-FAR))) KIND-REF)
-          ((one? (list (S-MARKS) (S-BUDGET) (S-SPENT))) KIND-NUMBER) ((one? (list (S-CURSOR) (S-LIMIT) (S-LOG) (S-ASKED) (S-OLD-AT))) KIND-RAW)
-          (else (fail (list (quote state-without-kind) i))))))
+  (cond ((%eq i (S-RESULT)) KIND-ANY) ((%eq i (S-CURSOR)) KIND-RAW) ((%eq i (S-LIMIT)) KIND-RAW) ((%eq i (S-MARKS)) KIND-NUMBER)
+        ((%eq i (S-SECOND)) KIND-ANY) ((%eq i (S-FAR)) KIND-REF) ((%eq i (S-BUDGET)) KIND-NUMBER) ((%eq i (S-SPENT)) KIND-NUMBER)
+        ((%eq i (S-LOG)) KIND-RAW) ((%eq i (S-ASKED)) KIND-RAW) ((%eq i (S-OLD-AT)) KIND-RAW) ((%eq i (S-OLD)) KIND-ANY) ((%eq i (S-OLD-NEW)) KIND-ANY)
+        (else (fail (list (quote state-without-kind) i)))))
 (define (header-word cx n kind) (fills cx)
   (if (int? n) (k! (%or (tag-word (TAG-INT)) (%or (%shl n (HDR-SIZE-SHIFT)) kind)))
       (box cx (TAG-INT) (vl cx (list (quote bor) (vl cx (list (quote ishl) n (k! (HDR-SIZE-SHIFT)))) (k! kind))))))
@@ -283,7 +285,7 @@
 (define (wide? a) (if (%eq? (%kind a) (quote int)) (if (%eq (%shr (%shl a 16) 16) a) 0 1) 0))
 ;; What the printer reads of a name is what the analysis wrote. A value of the program that a unit is linked to is one only the run can tell; any other name without a row stops the print.
 (define (imported? cx x) (-> (PCx sym) truth) (let ((e (tab-get (%load cx GTAB) x))) (if e (match (%cdr e) ((SlotGlobal at _) (%lt at 0)) (else #f)) #f)))
-(define (name-level cx x) (-> (PCx sym) int) (let ((l (int-level (%load cx FACTS) x))) (if (%lt l 0) (if (imported? cx x) NOT-INT (fail (list (quote no-kind) (quote printer) (name-at cx CUR-TOP) x))) l)))
+(define (name-level cx x) (-> (PCx sym) int) (let ((l (int-level (%load cx FACTS) x))) (if (%lt l 0) (fail (list (quote no-kind) (quote printer) (name-at cx CUR-TOP) x)) l)))
 (define (points? cx x) (-> (PCx sym) truth) (let ((l (name-level cx x))) (if (%eq l FLOAT) #f (not (%eq l SMALL-INT)))))
 (define (sym-val cx a) (-> (PCx sym) (or sym int)) (fills cx)
   (cond ((%eq? a (quote #t)) (k! (TRUE-WORD)))
