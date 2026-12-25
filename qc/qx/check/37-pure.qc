@@ -482,6 +482,9 @@
             (duplicate-residual-continuation "(let ((a (fn (x) (shift x x)))) (a 1))" (mix-error duplicate-residual-binder))
             (missing-residual-argument "(let ((g (fn (x) 42))) (g))" (mix-error residual-arity))
             (extra-residual-argument "(let ((g (fn (x) 42))) (g 2 3))" (mix-error residual-arity))
+            (nil-or-itself "(out (let ((v (f x))) (if (%null? v) (quote ()) v)))" (out (f x)))
+            (false-or-itself "(out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #f) v)))" (out (f x)))
+            (true-or-itself "(out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v)))" (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v))))
             (one-body-two-types "(let ((a (fn (p%int) (let ((q (%store m 2 p%int))) (%load m 1)))) (b (fn (l%is8) (let ((r (%store m 2 l%is8))) (%load m 1))))) (out (a x) (a y) (b (f z)) (b (f w))))"
                      (let ((a (fn (v%k%129) (let ((q (%store m 2 v%k%129))) (%load m 1))))) (let ((b (fn (v%k%193) (let ((r (%store m 2 v%k%193))) (%load m 1))))) (out (a x) (a y) (b (f z)) (b (f w))))))
             (one-body-one-type "(let ((a (fn (p%int) (let ((q (%store m 2 p%int))) (%load m 1)))) (b (fn (l%int) (let ((r (%store m 2 l%int))) (%load m 1))))) (out (a x) (a y) (b (f z)) (b (f w))))"
