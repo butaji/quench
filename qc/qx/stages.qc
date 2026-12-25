@@ -3,7 +3,7 @@
 (define (made-facts lang more) (-> (sym (seq sym)) (sealed staged-kept str)) (match (facts-part lang more) ((Part file input) (staged-kept file input))))
 (define (staged-file name part names) (-> (str data (seq sym)) (sealed staged-kept str))
   (staged-kept (kept-name name (list part (analyzer) (given-results "mix")))
-    (fn () (list (quote staged) (real-term (realize-in part names 110)) (given-results "mix")))))
+    (fn () (list (quote staged) (realize-in part names) (given-results "mix")))))
 (define (first-in made) (-> ((or (sealed staged-kept str) (sealed made-table str))) (sealed first-in str))
   (memo (EXPANDED) (%symcat "first-of-" (base-of made)) (fn (tmp path) (%sys-write tmp (%sys-show (kid (read-data (read-text made)) 0))))))
 (define (facts lang) (-> (sym) (or (sealed staged-kept str) (sealed first-in str)))
