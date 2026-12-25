@@ -522,10 +522,11 @@
   (match v ((Thing x) x) ((Known c) (if (pair? c) (quote constant) (short-text (%sys-show c)))) ((Made _ h _) h) ((Two _ _ _) (quote pair)) ((Cell _) (quote block)) ((Shut _ ps _ _) (if (%null? ps) (quote thunk) (%symcat (quote "function of ") (%car ps))))))
 (define (ag-inside j a b known m) (-> (Judge Stop Stop (seq Told) Tree) Met)
   (match a
-    ((Enter f as k) (match f ((Shut i _ _ _) (let ((now (ag-opened-by b i known))) (if (%null? now) (Apart (quote opened-too-often)) (ag-meet j (ag-open j f as k now) b now m)))) (else (ag-unpaired j a b known (quote no-such-call)))))
+    ((Enter f as k) (match f ((Shut i _ _ _) (let ((now (ag-opened i known))) (if (%null? now) (Apart (quote opened-too-often)) (let ((in (ag-open j f as k now))) (if (ag-asks-on? b in i known) (Apart (quote opened-too-often)) (ag-meet j in b now m)))))) (else (ag-unpaired j a b known (quote no-such-call)))))
     (else (ag-unpaired j a b known (quote no-such-call)))))
-(define (ag-opened-by other i known) (-> (Stop int (seq Told)) (seq Told))
-  (match other ((End _) (if (if (%lt 0 (ag-times i known)) (ag-asked-since? i known) #f) (quote ()) (ag-opened i known))) (else (ag-opened i known))))
+;; The other side has ended: a function that asked a question since it was opened opens again only where the answer to its next one is known.
+(define (ag-asks-on? other in i known) (-> (Stop Stop int (seq Told)) truth)
+  (match other ((End _) (match in ((End _) #f) (else (if (%lt 0 (ag-times i known)) (ag-asked-since? i known) #f)))) (else #f)))
 (define (ag-asked-since? i known) (-> (int (seq Told)) truth)
   (if (%null? known) #f (match (%car known) ((Opened n _) (if (%eq n i) #f (ag-asked-since? i (%cdr known)))) ((Told _ _) #t) (else (ag-asked-since? i (%cdr known))))))
 (define (ag-unpaired j a b known why) (-> (Judge Stop Stop (seq Told) sym) Met)
@@ -537,10 +538,12 @@
         (match (%car known) ((Mine i ss _) (is i ss)) ((Here i ss) (is i ss)) ((Fixed i ss) (is i ss)) (else (ag-blame-newest j n (%cdr known)))))))
 (define (ag-inside-after j a b known m) (-> (Judge Stop Stop (seq Told) Tree) Met)
   (match b
-    ((Enter f as k) (match f ((Shut i _ _ _) (let ((now (ag-opened-by a i known))) (if (%null? now) (Apart (quote opened-too-often)) (ag-meet j a (ag-open j f as k now) now m)))) (else (ag-unpaired j a b known (quote no-such-call)))))
+    ((Enter f as k) (match f ((Shut i _ _ _) (let ((now (ag-opened i known))) (if (%null? now) (Apart (quote opened-too-often)) (let ((in (ag-open j f as k now))) (if (ag-asks-on? a in i known) (Apart (quote opened-too-often)) (ag-meet j a in now m)))))) (else (ag-unpaired j a b known (quote no-such-call)))))
     (else (ag-unpaired j a b known (quote no-such-call)))))
 
-(define (agreed st before after) (-> (sxb data data) (seq sym)) (agreed-as-read st before (en-form before after)))
+(define (agreed st before after) (-> (sxb data data) (seq sym))
+  (let ((r (agreed-as-read st before (en-form before after))))
+    (if (%null? r) r (let* ((read (read-code (fn (v) (constant v)) before)) (counted (counted-whole read))) (if (%eq? counted read) r (agreed-as-read st counted (en-form counted after)))))))
 (define (agreed-as-read st before after) (-> (sxb data data) (seq sym))
   (cond ((%eq (equal? before after) 1) (quote ()))
         ((if (%lt SIZE-MOST (term-size before)) #t (%lt SIZE-MOST (term-size after))) (list1 (quote too-large)))
@@ -585,7 +588,7 @@
              (begin
                (if (%null? r) 0
                    (begin (%store issues 0 (%cons (%car r) (%load issues 0)))
-                          (ag-say (if (ag-gave-up? (%car r)) (quote "a clean-up was not checked: ") (quote "a clean-up was not confirmed: ")) (%car r))))
+                          (ag-say (if (ag-gave-up? (%car r)) (quote "a clean-up was not checked: ") (quote "a clean-up was not confirmed: ")) (%symcat (%car r) (%symcat (quote " in ") who)))))
                r))))
          (term (spec-with check ann division))
          (errors (%load issues 0)))
