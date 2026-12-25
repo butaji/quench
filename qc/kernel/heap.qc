@@ -742,7 +742,11 @@
          (if (gc-marked? (%car l) lo fr e)
              (let ((x (gc-put! l PAIR-CDR keep))) (gc-fin-scan next l ready old ms lo fr lines e))
              (let ((x (gc-put! l PAIR-CDR ready))) (gc-fin-scan next keep l old ms lo fr lines e))))
-       (let ((k (%poke (gc-at S-FIN-NEW) keep)) (r (%poke (gc-at S-FIN-READY) ready))) (gc-fin-revive ready old ms lo fr lines e)))))
+       (let ((k (%poke (gc-at S-FIN-NEW) (gc-fin-turned keep (quote ()) (quote ())))) (r (gc-fin-turned ready old old)) (p (%poke (gc-at S-FIN-READY) r))) (gc-fin-revive r old ms lo fr lines e)))))
+(gc-fin-turned
+ (fn (l stop back)
+   (if (if (gc-pair? l) (%eq? l stop) 1) back
+       (let ((next (%cdr l)) (x (gc-put! l PAIR-CDR back))) (gc-fin-turned next stop l)))))
 (gc-fin-revive
  (fn (l stop ms lo fr lines e)
    (if (if (gc-pair? l) (%eq? l stop) 1) 0
