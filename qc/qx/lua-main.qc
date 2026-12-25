@@ -7,4 +7,4 @@
     (fn (file src more)
       (let ((source (fn () ((%load st S-PARSE) (if pre (%symcat pre (%symcat " " (no-shebang src))) (no-shebang src)) file (quote script)))))
         (if (%null? policy) (lua-cold st source more) (lua-warm st (hot-heat policy) source more))))))
-(let ((lua-ready (program-ready lua-parser-fn))) (let ((go (fn (policy args) (lua-args lua-ready policy args)))) (fn (start) (run-main go))))
+(let ((lua-ready (program-ready (%sys-lib lua-parser-fn (quote load))))) (let ((go (fn (policy args) (lua-args lua-ready policy args)))) (fn (start) (run-main go))))

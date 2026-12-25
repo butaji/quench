@@ -246,10 +246,10 @@
 (define (dbg-getregistry xs) (-> ((seq Value)) Value) (%load (prog) S-REGISTRY))
 
 (define (debug-table) (-> () LuaTable)
-  (mk-table (list (%cons (quote traceback) (native (fn (this xs) (dbg-traceback xs this))))
-                  (%cons (quote getinfo) (native (fn (this xs) (dbg-getinfo xs this))))
-                  (%cons (quote sethook) (native (fn (this xs) (dbg-sethook xs this)))) (row 'gethook dbg-gethook)
-                  (%cons (quote getlocal) (native (fn (this xs) (dbg-getlocal xs this)))) (%cons (quote setlocal) (native (fn (this xs) (dbg-setlocal xs this)))) (one-at 'getmetatable dbg-getmetatable) (one-at 'setmetatable dbg-setmetatable)
+  (mk-table (list (lib-row 'traceback (native (fn (this xs) (dbg-traceback xs this))))
+                  (lib-row 'getinfo (native (fn (this xs) (dbg-getinfo xs this))))
+                  (lib-row 'sethook (native (fn (this xs) (dbg-sethook xs this)))) (row 'gethook dbg-gethook)
+                  (lib-row 'getlocal (native (fn (this xs) (dbg-getlocal xs this)))) (lib-row 'setlocal (native (fn (this xs) (dbg-setlocal xs this)))) (one-at 'getmetatable dbg-getmetatable) (one-at 'setmetatable dbg-setmetatable)
                   (row 'getupvalue dbg-getupvalue) (row 'setupvalue dbg-setupvalue) (one 'upvalueid dbg-upvalueid) (row-at 'upvaluejoin dbg-upvaluejoin) (one-at 'setuservalue dbg-setuservalue) (row 'getuservalue dbg-getuservalue) (one 'getregistry dbg-getregistry))))
 
 (define (dbg-cap f i)

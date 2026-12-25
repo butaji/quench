@@ -16,7 +16,7 @@
 (data (MadeTab bare) (MadeInTab (words (block (rest (or (lits 0) (seq (pair sym Made))))))))
 (data (OpTab bare) (OpInTab (words (block (rest (or (lits 0) (seq (pair sym (-> ((or sym int) (or sym int) (seq (or sym int)) sym) (or sym int))))))))))
 (data EnvVal (EnvWord (w (or sym int))) (EnvUnset (n nil)) (EnvCap (i int)) (EnvJoin (label sym) (flags (seq int))))
-(data (PCx (made printer-context)) (PCx (nums (block (times NUMS-SIZE int))) (names (block (times NAMES-SIZE sym))) (code (block (times CODES-SIZE (seq data)))) (lists (block (times LISTS-SIZE (seq sym)))) (counts (block (times COUNTS-SIZE CountTab))) (words (block (times WORDS-SIZE Tab))) (objects (block (times OBJS-SIZE ObjTab))) (rn RnTab) (env EnvTab) (tiny TinyTab) (made MadeTab) (groups GroupTab) (gtab GlobalTab) (gfn FnIsTab) (unprinted JobTab) (holes HoleTab) (undo (seq (pair int (or int sym)))) (facts Ints) (pending (seq Job)) (shared-q (seq SharedJob)) (loop-flags (seq int)) (optab OpTab)))
+(data (PCx (made printer-context)) (PCx (nums (block (times NUMS-SIZE int))) (names (block (times NAMES-SIZE sym))) (code (block (times CODES-SIZE (seq data)))) (lists (block (times LISTS-SIZE (seq sym)))) (counts (block (times COUNTS-SIZE CountTab))) (words (block (times WORDS-SIZE Tab))) (objects (block (times OBJS-SIZE ObjTab))) (rn RnTab) (env EnvTab) (tiny TinyTab) (made MadeTab) (groups GroupTab) (gtab GlobalTab) (gfn FnIsTab) (unprinted JobTab) (holes HoleTab) (undo (seq (pair int (or int sym)))) (facts Ints) (pending (seq Job)) (shared-q (seq SharedJob)) (loop-flags (seq int)) (optab OpTab) (hot Marks)))
 (sig fresh (-> (PCx sym) sym))
 (sig emit! (-> (PCx data) int))
 (data (PEnd list) ((Done = done) (v data)) ((Failed = qs-error) (why data)))

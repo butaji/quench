@@ -12,7 +12,7 @@
 (define (num-tell before how after x) (-> (sym sym sym float) int) (begin (quote apart) (tell-value before after (formatted how x))))
 (define (int-tell before how after x) (-> (sym sym sym int) int) (begin (quote apart) (tell-value before after (if (%eq? how "%d") (tostr x) (formatted how x)))))
 (define (num-trap why) (-> (sym) int) (lua-raise why))
-(define (formatted how x) (-> (sym Value) Value) (if (%eq? how "%.14g") (tostr x) (lib-format (list2 how x) (quote ()))))
+(define (formatted how x) (-> (sym Value) Value) (if (%eq? how "%.14g") (tostr x) ((%sys-lib lib-format (quote format)) (list2 how x) (quote ()))))
 (define (tell-value before after t) (-> (sym sym Value) int) (begin (if (str? t) (emit! (%symcat before (%symcat t after))) 0) 0))
 
 (define (no-locals) (-> () LuaVars) (LuaVars 0 0 (quote ())))

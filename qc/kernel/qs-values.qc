@@ -71,7 +71,7 @@
 (define KILLS-ALL 2) (define KILLS-BYTES 1) (define KILLS-STATE 4) (define KILLS-HEADS 8)
 (define (kill-of v) (-> (Ins) int) (if (op-is? v (quote store)) (if (%eq (%load v I-WAY) BYTE-PLACE) KILLS-BYTES KILLS-ALL) (if (call-form? v) (call-kills (%load v I-NAME)) 0)))
 (define (call-kills name) (-> (sym) int)
-  (case name ((kq.unbox kq.eq kq.eq-float kq.eq-rest kq.same-long) KILLS-STATE) ((kq.box kq.old) (%or KILLS-BYTES (%or KILLS-STATE KILLS-HEADS))) (else KILLS-ALL)))
+  (case name ((kq.unbox kq.int) 0) ((kq.eq kq.eq-float kq.eq-rest kq.same-long) KILLS-STATE) ((kq.box kq.word kq.old) (%or KILLS-BYTES (%or KILLS-STATE KILLS-HEADS))) (else KILLS-ALL)))
 (define (still-known hs kills) (-> ((seq Known) int) (seq Known))
   (cond ((%eq kills 0) hs) ((%eq (%and kills KILLS-ALL) KILLS-ALL) (quote ())) (else (keep (fn (h) (kept-through? h kills)) hs))))
 (define (kept-through? h kills) (-> (Known int) truth)

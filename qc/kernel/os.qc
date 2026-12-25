@@ -55,8 +55,7 @@
 ;; The words go out one by one, so an end takes no memory.
 (os-dies (fn (why) (let ((a (os-put 1 (quote "error: ") 0)) (w (os-put 1 why 0))) (os.exit 1))))
 (os.exit (fn (n) (let ((r (%syscall SYS-EXIT n 0 0 0 0))) (os.exit n))))
-(os-shown (fn (x) (if (%eq? (%kind x) (quote sym)) (os-real x) (%sys-text x))))
-(os-path (fn (p) (os.symbytes (%cons (os-shown p) (quote (0))))))
+(os-path (fn (p) (os.symbytes (%cons (os-real p) (quote (0))))))
 (os-file (fn (p how) (let ((path (os-path p))) (%syscall SYS-OPEN HERE (os-text path) how 438 0))))
 (os-close (fn (fd) (%syscall SYS-SHUT fd 0 0 0 0)))
 (os-fill (fn (fd t at) (let ((room (%sub (%byte-len t) at)) (n (if (%eq room 0) 0 (%syscall SYS-READ fd (%add (os-text t) at) room 0 0)))) (if (%lt 0 n) (os-fill fd t (%add at n)) (if (%eq n -4) (os-fill fd t at) (if (%lt n 0) n at))))))
@@ -75,17 +74,18 @@
      (if (%lt fd 0) (quote ()) (let ((n (os-stat p 48)) (t (os-rest fd (os.bytes-new (%add n 1)))) (c (os-close fd))) t)))))
 (os-stat (fn (p at) (let ((b (os.bytes-new 144)) (path (os-path p)) (r (%syscall SYS-STAT HERE (os-text path) (os-text b) 0 0))) (if (%lt r 0) r (%get64 b at)))))
 (os-put (fn (fd t at) (let ((left (%sub (%byte-len t) at))) (if (%eq left 0) 0 (let ((n (%syscall SYS-WRITE fd (%add (os-text t) at) left 0 0))) (if (%lt 0 n) (os-put fd t (%add at n)) (if (%eq n -4) (os-put fd t at) n)))))))
-(os.sys-out (fn (fd x) (let ((r (os-put (if (%eq fd 2) 2 1) (os-shown x) 0))) 0)))
+(os.sys-out (fn (fd x) (let ((r (os-put (if (%eq fd 2) 2 1) (os-real x) 0))) 0)))
 (os.sys-write
  (fn (p x)
    (let ((fd (os-file p TO-WRITE)))
-     (if (%lt fd 0) (os-error fd) (let ((r (os-put fd (os-shown x) 0)) (c (os-close fd))) (if (%lt r 0) (os-error r) 0))))))
+     (if (%lt fd 0) (os-error fd) (let ((r (os-put fd (os-real x) 0)) (c (os-close fd))) (if (%lt r 0) (os-error r) 0))))))
 (OS-ERRORS (quote ((1 . "Operation not permitted") (2 . "No such file or directory") (13 . "Permission denied") (17 . "File exists") (20 . "Not a directory") (21 . "Is a directory") (24 . "Too many open files") (28 . "No space left on device") (30 . "Read-only file system") (36 . "File name too long"))))
 (os-reason (fn (n xs) (if (%null? xs) (quote "Input/output error") (if (%eq (%car (%car xs)) n) (%cdr (%car xs)) (os-reason n (%cdr xs))))))
 (os-error (fn (r) (let ((n (%sub 0 r))) (os.symbytes (%cons (os-reason n OS-ERRORS) (%cons (quote " (os error ") (%cons (%sys-text n) (quote (")")))))))))
 (os-ok (fn (r) (%lt -1 r)))
 (os.sys-clock (fn () (let ((b (os.bytes-new 16)) (r (%syscall SYS-CLOCK 0 (os-text b) 0 0 0))) (%add (%mul (%get64 b 0) 1000) (%div (%get64 b 8) 1000000)))))
-(os.sys-env (fn (x) (let ((all (os.sys-read (quote "/proc/self/environ")))) (if (%null? all) all (os-var all (os.symbytes (%cons (os-shown x) (quote ("=")))) 0)))))
+(os.sys-lib (fn (f name) f))
+(os.sys-env (fn (x) (let ((all (os.sys-read (quote "/proc/self/environ")))) (if (%null? all) all (os-var all (os.symbytes (%cons (os-real x) (quote ("=")))) 0)))))
 (os-var
  (fn (all x at)
    (if (%lt at (%byte-len all))
@@ -268,7 +268,7 @@
 (os-near (fn (x) (%f2i (%fadd x 0.5))))
 (os-ten-float (fn (k) (if (%lt k 16) (%i2f (os-ten-int k 1)) (%fmul (%i2f (os-ten-int (%sub k 15) 1)) 1e15))))
 (os-ten-int (fn (k n) (if (%lt 0 k) (os-ten-int (%sub k 1) (%mul n 10)) n)))
-(os-sci (fn (n e) (if (%eq (%rem n 10) 0) (os-sci (%div n 10) (%add e 1)) (let ((t (%sys-text n)) (l (%byte-len t)) (p (%sys-text (%add e (%sub l 1))))) (if (%eq l 1) (%symcat t (%symcat (quote "e") p)) (os.symbytes (%cons (%slice t 0 1) (%cons (quote ".") (%cons (%slice t 1 l) (%cons (quote "e") (%cons p (quote ()))))))))))))
+(os-sci (fn (n e) (if (%eq (%rem n 10) 0) (os-sci (%div n 10) (%add e 1)) (let ((t (os-int-text n)) (l (%byte-len t)) (p (os-int-text (%add e (%sub l 1))))) (if (%eq l 1) (%symcat t (%symcat (quote "e") p)) (os.symbytes (%cons (%slice t 0 1) (%cons (quote ".") (%cons (%slice t 1 l) (%cons (quote "e") (%cons p (quote ()))))))))))))
 (os-odd-part (fn (g1 g0 c) (let ((z (%add (%and (%shr (%mul g1 c) 1) OS-MAG) (os-high g0 c)))) (%or (%add (os-high g1 c) (os-carry z)) (if (%eq (%and z OS-MAG) 0) 0 1)))))
 (os-schub
  (fn (c q e)
@@ -434,7 +434,7 @@
                    (if (%lt (os-tree-at again id) 0) (os-labels (%cdr xs) again t n got) (os-labels (%cdr xs) again (os-tree-with t id n) (%add n 1) (%cons 61 (%cons (os-int-text n) (%cons 35 got)))))))
              (os-labels (%cdr xs) again t n (%cons p got)))))))
 ;; A text as data: what is read is (FORM AT . LABELS), with the place after it and the labelled blocks so far. In code (MODE 0) a string stands for (quote "s") and nil is a name; under a quote is data (1), under a quasiquote a template (2).
-(os.sys-parse (fn (t) (let ((s (os-shown t))) (os-read-all s (os-blank s 0) (quote ()) (quote ())))))
+(os.sys-parse (fn (t) (let ((s (os-real t))) (os-read-all s (os-blank s 0) (quote ()) (quote ())))))
 (os-read-all (fn (s at labels got) (if (%lt at (%byte-len s)) (let ((r (os-read s at 0 labels))) (os-read-all s (os-blank s (%car (%cdr r))) (%cdr (%cdr r)) (%cons (%car r) got))) (os-turned got (quote ())))))
 (os-read-to (fn (x at labels) (%cons x (%cons at labels))))
 (os-line (fn (s at i n) (let ((e (%find s (quote "\n") i))) (if (if (%lt e 0) 1 (%le at e)) n (os-line s at (%add e 1) (%add n 1))))))
@@ -520,9 +520,11 @@
      (os-dies
        (if (%eq c F-INT) (os-got (quote "expected an int, got ") w) (if (%eq c F-FLOAT) (os-got (quote "expected a float, got ") w) (if (%eq c F-BLOCK) (os-got (quote "expected a heap block, got ") w)
          (if (%eq c F-INDEX) (quote "block index out of range") (if (%eq c F-DIV) (quote "division by zero") (if (%eq c F-PAIR) (os-got (quote "expected a pair, got ") w)
-           (if (%eq c F-FN) (os.symbytes (%cons (quote "cannot apply ") (%cons (os.sys-text w) (%cons (quote " to ") (%cons (os-int-text (%shr code 4)) (quote (" operands")))))))
+           (if (%eq c F-FN) (os.symbytes (%cons (quote "cannot apply ") (%cons (os-shortly w) (%cons (quote " to ") (%cons (os-int-text (%shr code 4)) (quote (" operands")))))))
              (if (%eq c F-UNBOUND) (os-got (quote "unbound ") w) (if (%eq c F-SPENT) (quote "the heap reserve is spent") (quote "fault"))))))))))))))
-(os-got (fn (what w) (%symcat what (os.sys-text w))))
+;; What was got is said by its text or number, and all else by its kind: a fault prints no data.
+(os-got (fn (what w) (%symcat what (os-shortly w))))
+(os-shortly (fn (w) (let ((k (%kind w))) (if (%eq? k (quote sym)) (os-real w) (if (%eq? k (quote int)) (os-int-text w) (if (%null? w) (quote "()") (os-real k)))))))
 (os-text-in (fn (s) (if (%eq? (%kind s) (quote sym)) (os-real s) (os-die (os-got (quote "expected a symbol, got ") s)))))
 (os-within (fn (i n) (if (%lt i 0) 0 (if (%lt n i) n i))))
 (os-ascii? (fn (s) (%eq (%read 1 (%add (%addr s) (%add (%shl STR-HASH 3) 7))) 1)))
