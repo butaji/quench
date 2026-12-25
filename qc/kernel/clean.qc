@@ -675,10 +675,11 @@
   (map (fn (d) (let-bind (%car d) (lambda-of (%car (%cdr d)) (%car (%cdr (%cdr d)))))) defs))
 (define (tidy t)
   (if (pair? t) (if (if (%eq? (%car t) (quote let)) (if (%null? (%cdr (cadr t))) #t (not (units-let? t))) #f) (tidy-let (cadr t) (caddr t)) (map-term (fn (x) x) tidy t)) t))
+(define (says-more? x e) (-> (rname rterm) truth) (if (told-nothing? (facts-named x)) #f (if (atom? e) #f (told-nothing? (facts-from e)))))
 (define (tidy-let bs body)
   (if (%null? bs) (tidy body)
       (let ((x (%car (%car bs))) (e (tidy (%car (%cdr (%car bs))))))
-        (if (if (%null? (%cdr bs)) (%eq? body x) 0) e
+        (if (if (%null? (%cdr bs)) (if (%eq? body x) (not (says-more? x e)) #f) #f) e
             (bound-in x (live-for x e) (tidy-let (%cdr bs) body))))))
 (define (atom? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote quote)) 1))
 (define (any-named? m t)
