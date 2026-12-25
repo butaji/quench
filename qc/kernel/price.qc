@@ -127,14 +127,15 @@
   (let ((row (%load (%load r 2) u)))
     (if (%null? row) out
         (fold (fn (w got) (match w ((Way v share last) (if (pr-back? r v) got (pr-goes! r home leaves last v (row-by row share) got))))) out (%load (%load r 0) u)))))
+(define (pr-enter! r u) (-> (Runs int) int) (changes r) (begin (pr-cut! r u) (%store (%load r 2) u (%cons 0.0 (%load (%load r 2) u))) 0))
 (define (pr-cut! r u) (-> (Runs int) int) (changes r) (begin (%store (%load r 4) u 1) 0))
 (define (pr-loop! r home leaves g out) (-> (Runs int truth (seq int) (seq Exit)) (seq Exit)) (changes r)
   (let ((heads (keep (fn (u) (pair? (%load (%load r 2) u))) g)) (inner (if (pair? g) (%car g) 0)))
     (if (%null? heads) out
-        (let ((entry (fold (fn (u row) (row-sum row (%load (%load r 2) u))) (quote ()) heads)))
+        (let* ((first (%car heads)) (more (%cdr heads)) (entry (fold (fn (u row) (row-sum row (%load (%load r 2) u))) (%load (%load r 2) first) more)))
           (begin (each (fn (u) (%store (%load r 3) u inner)) g)
                  (let ((tails (all? (fn (u) (all? (fn (w) (match w ((Way v _ last) (if last #t (not (%eq (%load (%load r 3) v) inner)))))) (%load (%load r 0) u))) g)))
-                   (begin (pr-cut! r PR-ANYONE) (each (fn (u) (begin (%store (%load r 4) u 1) (%store (%load r 2) u (%cons 0.0 (%load (%load r 2) u))))) heads)
+                   (begin (pr-cut! r PR-ANYONE) (pr-enter! r first) (each (fn (u) (pr-enter! r u)) more)
                           (let ((exits (pr-settle! r inner tails g)))
                             (let ((all (fold (fn (e n) (match e ((Exit _ row) (%fadd n (row-all row))))) 0.0 exits)))
                               (begin (each (fn (u) (%store (%load r 3) u home)) g)
