@@ -21,7 +21,7 @@
   (cond ((nullish? v) (to-string v)) ((callable? v) (%symcat "function " (to-string (js-get v "name")))) (else (tjoin (list "type " (js-typeof v) " (" (log-text v) ")") EMPTY))))
 (define (file-error r no code why what path) (-> (Realm int sym sym sym (or sym nil)) never)
   (let ((e (make-error (%load r (R-ERRP)) (tjoin (if (%null? path) (list code ": " why ", " what) (list code ": " why ", " what " '" path "'")) EMPTY))))
-    (begin (def-data e "errno" (%sub 0 no) 7) (def-data e "code" code 7) (def-data e "syscall" what 7) (if (%null? path) 0 (begin (def-data e "path" path 7) 0)) (js-throw e))))
+    (begin (def-data e "errno" (whole-num (%sub 0 no)) 7) (def-data e "code" code 7) (def-data e "syscall" what 7) (if (%null? path) 0 (begin (def-data e "path" path 7) 0)) (js-throw e))))
 (define (file-failed r path) (-> (Realm sym) never)
   (let ((fd (os-open path (OsNo 0 0 0) 0)))
     (case fd

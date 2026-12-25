@@ -22,7 +22,7 @@
         ((said? v KIND-RAW) (if (if (%eq k HELD-PART) #t (%eq k HELD-REF)) HELD-PART HELD-SAFE)) (else k)))
 (define (kind-given cs b p) (-> (Ints64 Blk Ins) int)
   (if (%le (%load b B-AT) 0) HELD-UNKNOWN
-      (fold (fn (w k) (if (%lt (%load (%car w) B-AT) 0) k (kind-join k (kind-now cs (arg-at (edge-args (%cdr w)) (i-imm p)))))) HELD-NONE (%load b B-PREDS))))
+      (fold (fn (w k) (if (%lt (%load (%car w) B-AT) 0) k (kind-join k (kind-now cs (operand-at (edge-args (%cdr w)) (i-imm p)))))) HELD-NONE (%load b B-PREDS))))
 (define (kind-put! cs v k changed) (-> (Ints64 Ins int bool) bool) (fills cs)
   (if (%eq (%load cs (%load v I-N)) k) changed (begin (%store cs (%load v I-N) k) #t)))
 (define (kind-rounds! f cs) (-> (Fn Ints64) int) (fills cs)
@@ -36,10 +36,10 @@
 (define (kinds-settled! f) (-> (Fn) int) (changes f)
   (let ((cs (arr (%load f F-IDS) HELD-NONE)) (z (preds! f)))
     (begin (kind-rounds! f cs)
-           (each-ordered (fn (b) (begin (each (fn (p) (begin (%store p I-KIND (kind-now cs p)) 0)) (%load b B-PARAMS)) (each (fn (v) (begin (%store v I-KIND (kind-now cs v)) 0)) (%load b B-BODY)))) f)
+           (each-ordered (fn (b) (begin (each (fn (p) (begin (%store p I-HELD (kind-now cs p)) 0)) (%load b B-PARAMS)) (each (fn (v) (begin (%store v I-HELD (kind-now cs v)) 0)) (%load b B-BODY)))) f)
            0)))
-(define (holds? v) (-> (Ins) truth) (case (i-op v) ((const sym word func fconst) #f) (else (%lt HELD-SAFE (%load v I-KIND)))))
-(define (ref? v) (-> (Ins) truth) (%eq (%load v I-KIND) HELD-REF))
+(define (holds? v) (-> (Ins) truth) (case (i-op v) ((const sym word func fconst) #f) (else (%lt HELD-SAFE (%load v I-HELD)))))
+(define (ref? v) (-> (Ins) truth) (%eq (%load v I-HELD) HELD-REF))
 
 ;; Which functions never collect: all that this unit has, until one calls what was given to it, what lies outside, or one that collects.
 (define (collects? calm v) (-> (Marks Ins) truth)

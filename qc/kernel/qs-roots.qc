@@ -15,7 +15,7 @@
 (define (reads-from! f v) (-> (Fn Ins) int)
   (if (op-is? v (quote param))
       (let ((b (if (%lt (%load v I-SPOT) 0) (no-block f) (block-at f (%load v I-SPOT)))))
-        (if (%le (%load b B-AT) 0) 0 (each (fn (w) (if (%lt (%load (%car w) B-AT) 0) 0 (read! f (arg-at (edge-args (%cdr w)) (i-imm v))))) (%load b B-PREDS))))
+        (if (%le (%load b B-AT) 0) 0 (each (fn (w) (if (%lt (%load (%car w) B-AT) 0) 0 (read! f (operand-at (edge-args (%cdr w)) (i-imm v))))) (%load b B-PREDS))))
       (begin (read! f (i-a v)) (read! f (i-b v)) (read! f (i-c v)) (each (fn (x) (read! f x)) (i-args v)))))
 (define (test-again! f b) (-> (Fn Blk) int) (changes f b)
   (let* ((end (last-ins (%load b B-BODY))) (t (i-a end)))

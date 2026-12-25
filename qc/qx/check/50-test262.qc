@@ -202,7 +202,7 @@
     ((projection-laws) (check-laws (projection-laws)))
     ((printed-laws) (check-laws (printed-laws)))
     ((helper-laws) (check-laws (helper-laws)))
-    ((cleaned-laws) (check-laws (cleaned-laws)))
+    ((cleaned-laws) (check-laws (cleaned-laws (cleaned-programs))))
     ((jones-laws) (check-laws (jones-laws)))
     ((jones-speed) (check-laws (jones-speed)))
     ((jones-qc) (check-laws (jones-qc)))

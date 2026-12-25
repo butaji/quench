@@ -187,6 +187,7 @@
 (define (site-cache line name sc) (-> (int sym Scope) Cache)
   (let ((hot (hot-of sc)) (c (key-cache)))
     (if (%null? hot) c (begin (site-noted (sites-now) (SiteNote line name c)) c))))
+(define (seen-in look sites t) (-> (Look Sites any) (seq SiteFact)) (seen-of look (%load sites 0) (site-uses t (quote ())) t))
 (define (seen-at line name sc) (-> (int sym Scope) (or nil SiteFact)) (seen-among (root-seen sc) line name))
 (define (env-reader sc env) (-> (Scope (or Frame nil)) (-> (sym) Value))
   (if (if (%null? env) #t (not (watchable? sc))) (fn (n) (quote ()))

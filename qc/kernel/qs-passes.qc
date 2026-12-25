@@ -224,7 +224,7 @@
 
 (define (emit! cx i) (fills cx) (code! cx CUR (%cons i (code-at cx CUR))))
 (define (at! cx name) (-> (PCx sym) int) (fills cx) (if (%eq (num-at cx CODE-AT) 0) 0 (emit! cx (list (quote at) name (name-at cx CUR-LET)))))
-(define (vl cx xs) (-> (PCx (seq data)) (or sym int)) (fills cx) (let ((v (fresh cx (quote v)))) (begin (emit! cx (%cons (quote =) (%cons v xs))) v)))
+(define (vl cx k xs) (-> (PCx int (seq data)) (or sym int)) (fills cx) (let ((v (kinded cx (quote v) k))) (begin (emit! cx (%cons (quote =) (%cons v xs))) v)))
 (define (close! cx) (fills cx) (code! cx BLOCKS (%cons (app (code-at cx CUR-HEAD) (rev (code-at cx CUR))) (code-at cx BLOCKS))))
 (define INLINE-COST 9)
 (define ONCE-COST 9)
@@ -284,11 +284,11 @@
     ((Let bs b) (Let bs (nil-named b x)))
     (else a)))
 (define (call? e) (-> (Expr) truth) (match e ((Apply _ _) #t) (else #f)))
-(define (inline-let cx was more b d) (-> (PCx Bind (seq Bind) Expr int) Expr)
+(define (inline-let cx was more b d) (-> (PCx Bind (seq Bind) Expr int) Expr) (fills cx)
   (let* ((x (bind-name was)) (v (inline cx (bind-value was) d)) (y (if (if (%null? more) (if (call? (bind-value was)) (if (call? v) #f (not (pair? (tab-get (%load cx TINY) x)))) #f) #f) (born-named x v) x)))
     (if (if (%eq? y x) #t (%eq? y (base-name x))) (inlined-let cx (Bind x v) more b d)
         (let ((z (fresh cx y))) (inlined-let cx (Bind z v) more (subst-env b (list1 (Bind x (Name z)))) d)))))
-(define (inlined-let cx c more b d) (-> (PCx Bind (seq Bind) Expr int) Expr) (once-opened cx (%cons c more) (nil-in-hand c (inline cx b d))))
+(define (inlined-let cx c more b d) (-> (PCx Bind (seq Bind) Expr int) Expr) (fills cx) (once-opened cx (%cons c more) (nil-in-hand c (inline cx b d))))
 (define (inline cx e d) (-> (PCx Expr int) Expr) (fills cx)
   (match e
     ((Let bs b) (if (pair? bs) (inline-let cx (%car bs) (map (fn (c) (Bind (bind-name c) (inline cx (bind-value c) d))) (%cdr bs)) b d) (inline cx b d)))
@@ -325,7 +325,7 @@
     ((Let bs b) (inline-binds cx bs b (app (concat-map (fn (c) (match (bind-value c) ((Fun _ _) (list1 (Bind (bind-name c) (Name (fresh-like cx (bind-name c)))))) (else (quote ())))) bs) env) (quote ())))
     ((If c a o) (If (subst-env c env) (inline-body cx a env) (inline-body cx o env)))
     (else (subst-env e env))))
-(define (inline-binds cx bs b env done) (-> (PCx (seq Bind) Expr (seq Bind) (seq Bind)) Expr)
+(define (inline-binds cx bs b env done) (-> (PCx (seq Bind) Expr (seq Bind) (seq Bind)) Expr) (fills cx)
   (if (%null? bs) (Let (rev done) (inline-body cx b env))
       (let* ((c (%car bs)) (x (bind-name c)) (v (inline-body cx (bind-value c) env)))
         (match v

@@ -369,7 +369,7 @@
 (data (Shown state) (Shown (rows (or nil ShownRows))))
 (define SHOWN (Shown (quote ())))
 (define SHOWN-ROWS 256)
-(define (shown-rows n) (-> (int) (new ShownRows)) (%alloc n))
+(define (shown-rows n) (-> (int) (new ShownRows)) (fill-block n 0))
 (define (rows-of-shown w) (-> (Shown) ShownRows) (changes w)
   (let ((rows (%load w 0))) (if (%null? rows) (let ((made (shown-rows SHOWN-ROWS))) (begin (%store w 0 made) made)) rows)))
 (define (shown-names s) (-> (Shape) (seq JSKey))

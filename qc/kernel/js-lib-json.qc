@@ -48,7 +48,7 @@
 (define JP-NUMBER "Unexpected number in JSON")
 (define (jp-at s p why) (-> (sym int sym) never)
   (let ((from (after-last 10 s p)))
-    (jp-said (tjoin (list why " at position " (to-string (u16-len (%slice s 0 p))) " (line " (to-string (lines-to s from 1)) " column " (to-string (%add 1 (u16-len (%slice s from p)))) ")") EMPTY))))
+    (jp-said (tjoin (list why " at position " (to-string (whole-num (u16-len (%slice s 0 p)))) " (line " (to-string (whole-num (lines-to s from 1))) " column " (to-string (whole-num (%add 1 (u16-len (%slice s from p))))) ")") EMPTY))))
 (define (jp-said text) (-> (sym) never) (begin (quote apart) (throw-error (%load (cur-realm) (R-SYNTAXERRP)) text)))
 (define (jp-token s p) (-> (sym int) never)
   (let ((c (%symbyte s p)))
