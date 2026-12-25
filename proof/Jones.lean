@@ -341,7 +341,8 @@ theorem down_step {lo i hi : Int} (h : Down lo i hi) (a : 0 ≤ lo) (b : hi ≤ 
 theorem next_id {lo i hi : Int} (l : lo ≤ i) (h : i ≤ hi) (a : 0 ≤ lo) (b : hi ≤ 2 ^ 61) : wrap (i + 1) = i + 1 :=
   wrap_id (by omega) (by omega)
 
-theorem last_or_not {i hi : Int} (_ : i ≤ hi) : i ≠ hi ∨ i = hi := by omega
+theorem past_last (i : Int) : ¬ i + 1 ≤ i := by omega
+theorem last_or_not {i hi : Int} (_ : i ≤ hi) : (i ≠ hi ∧ i + 1 ≤ hi) ∨ i = hi := by omega
 
 /-- What rule 2 asks. The program's loop is `w`, on `at_ i s` in pass `i` with `s` carried in; the residual's is
     `f`, on `arg i e s` where `e` is the last pass before the next safepoint. A pass of the residual costs what
@@ -456,7 +457,7 @@ elab_rules : tactic | `(tactic| run_program $h $opens $T [$helpers,*]) => do
   let known := #[← `(Int.le_refl)] ++ (← bounds)
   evalTactic (← `(tactic| try simp only [ev, evs, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind_some, Option.bind_none,
     ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero, sub_one, add_int, le_int, lt_int, eq_int, truthy_bit,
-    Int.reduceLE, Int.reduceLT, decide_true, decide_false, decide_eq_true_eq, $[$known:term],*] at $h:ident))
+    past_last, Int.reduceLE, Int.reduceLT, decide_true, decide_false, decide_eq_true_eq, $[$known:term],*] at $h:ident))
   unless (← getUnsolvedGoals).isEmpty do withMainContext do
     let ty ← instantiateMVars (← getLocalDeclFromUserName h.getId).type
     if let some e := waiting ty fun _ => true then
@@ -491,7 +492,7 @@ elab_rules : tactic | `(tactic| run_residual) => do
   let found := (← bounds) ++ found
   evalTactic (← `(tactic| try simp only [ev, evs, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind_some,
     Option.bind_none, ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero, sub_one, add_int, le_int, lt_int, eq_int,
-    truthy_bit, Int.lt_irrefl, decide_true, decide_false, decide_eq_true_eq, $[$found:term],*]))
+    truthy_bit, past_last, Int.lt_irrefl, decide_true, decide_false, decide_eq_true_eq, $[$found:term],*]))
   unless (← getUnsolvedGoals).isEmpty do withMainContext do
     if let some e := waiting (← instantiateMVars (← getMainTarget)) (·.getAppFn.isFVar) then
       let as ← Term.exprToSyntax (e.getArg! 1)
@@ -518,7 +519,7 @@ syntax "in_answer " num ident ident "[" num,* "]" : tactic
 elab_rules : tactic | `(tactic| in_answer $n $opens $T [$helpers,*]) => do
   let saved ← saveState
   try
-    withoutRecover do evalTactic (← `(tactic| (run_residual; refine ⟨_, _, _, rfl, ?_, by omega⟩; first | exact ⟨rfl, rfl⟩ | exact ⟨_, rfl, rfl⟩)))
+    withoutRecover do evalTactic (← `(tactic| (run_residual; refine ⟨_, _, _, rfl, ?_, by (try dsimp only); omega⟩; first | exact ⟨rfl, rfl⟩ | exact ⟨_, rfl, rfl⟩)))
   catch failed =>
     if n.getNat == 0 then throw failed
     saved.restore
@@ -558,7 +559,7 @@ macro "by_steps" rows:ident R:ident T:ident "[" helpers:num,* "]" : tactic => `(
       | (obtain ⟨⟨lo, hi⟩, ha, hb⟩ : ((_ : Int) ≤ _ ∧ (_ : Int) ≤ _) ∧ _ ∧ _ := ha
          subst ha hb
          have up := next_id lo hi (by decide) (by decide)
-         rcases last_or_not hi with ne | last)
+         rcases last_or_not hi with ⟨ne,step⟩ | last)
       | (obtain ⟨ha, hb⟩ := ha; subst ha hb)
   all_goals
     try subst last

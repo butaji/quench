@@ -207,6 +207,14 @@ partial def same (P : Array (String × T)) (row : String × String) (r t : T) : 
     if let (.var i, some n) := (i, int? n) then modify fun m => { m with last := m.last.push (row, i, n, false) }
   | .op o as, .op p bs => if o == p && as.length == bs.length then (as.zip bs).forM fun (a, b) => same a b else failure
   | .ite c a b, .ite c' a' b' => do
+    -- A bottom-tested loop compares the incremented counter.
+    if let (.op "le" [.op "add" [i, k], hi], .op "le" [j, bound], .call g next) := (c, c', a') then
+      if i == j && k == int 1 && hi == bound && g == row.2 then
+        same a a'
+        let .ite _ _ stop := (← P.toList.lookup g).over next | failure
+        same b stop
+        if let (.var i, some n) := (i, int? hi) then modify fun m => { m with last := m.last.push (row, i, n, false) }
+        return
     -- A rotated countdown compares the next counter instead of the current one.
     if let (.op "lt" [.op "add" [i, k], lo], .op "lt" [j, bound], .call g next) := (c, c', b') then
       if i == j && k == int (-1) && lo == bound && g == row.2 then
@@ -467,7 +475,10 @@ partial def entryBinds (s : S) : List (String × S × S) :=
   | _ => []
 where
   enter : S → List (String × S × S)
-    | .list [.atom "let", _, body] => enter body
+    | .list [.atom "let", .list bs, body] =>
+      bs.filterMap (fun b => match b with
+        | .list [.atom name, fn@(.list [.atom "fn", _, _])] => some (name, fn, body)
+        | _ => none) ++ enter body
     | .list [.atom "fn", .list [], body] => entryBinds body
     | _ => []
 
@@ -825,14 +836,15 @@ private def tick : Check Unit := do
   guard (n > 0)
   set (n-1)
 
-private partial def eval (name : String) (params : List String) (body : S)
+private partial def eval (defs : Fns) (formals : List String)
     (depth : Nat) (args : List Int) (expr : S) : Check Int := do
-  guard (depth < 96 && params.length == args.length)
+  guard (depth < 96 && formals.length == args.length)
+  let mut params := formals
   let mut values := args
   let mut current := expr
   repeat
     tick
-    let value := eval name params body (depth+1) values
+    let value := eval defs params (depth+1) values
     match current with
     | .atom a =>
       if let some k := params.idxOf? a then
@@ -850,10 +862,11 @@ private partial def eval (name : String) (params : List String) (body : S)
         | _ => failure
       current := if test then t else e
     | .list (.atom f :: xs) =>
-      if f == name then
-        guard (xs.length == params.length)
+      if let some fn := defs[f]? then
+        guard (xs.length == fn.params.length)
         values ← xs.mapM value
-        current := body
+        params := fn.params
+        current := fn.body
       else
         let [a,b] := xs | failure
         let some z := operation f (← value a) (← value b) | failure
@@ -862,21 +875,36 @@ private partial def eval (name : String) (params : List String) (body : S)
   failure
 
 def integerTwin (source : S) : Option S := do
-  let .list [.atom "let", .list [.list [.atom f, .list [.atom "fn", .list ps, body]]],
-             .list (.atom g :: xs)] := source | none
+  let .list [.atom "let", .list bindings, .list (.atom g :: xs)] := source | none
   let valid (s : String) := !s.startsWith "%" && (number? s).isNone &&
     !["if","fn","let","quote","#t","#f"].contains s
-  guard (f == g && valid f && xs.length == ps.length)
-  let params ← ps.mapM fun | .atom x => some x | _ => none
-  guard ((f :: params).eraseDups.length == params.length+1 && params.all valid)
+  let mut defs : Fns := {}
+  for d in bindings do
+    let .list [.atom f, .list [.atom "fn", .list ps, body]] := d | none
+    guard (valid f && !defs.contains f)
+    let params ← ps.mapM fun | .atom x => some x | _ => none
+    guard (params.eraseDups.length == params.length && params.all valid)
+    defs := defs.insert f ⟨params, body⟩
+  guard (defs.toList.all fun (_,fn) => !fn.params.any defs.contains)
+  let main ← defs[g]?
   let args ← xs.mapM fun | .atom x => numeral x | _ => none
-  let _ ← (eval f params body 0 args body).run 400000
+  let _ ← (eval defs main.params 0 args main.body).run 400000
   return source
 
 #guard (operation "%mul" (-1) 0).isNone
 #guard (operation "%add" (2^53 - 1) 1).isNone
 #guard (numeral "-0").isNone
 #guard (operation "%sub" 1 2) == some (-1)
+
+private def accepts (text : String) : Bool :=
+  (read text.toUTF8 >>= integerTwin).isSome
+
+#guard accepts "(let ((f (fn (x) (%add x 1)))) (f 3))"
+#guard !(accepts "(let ((f (fn (x) (%sub (%add x 1) 1)))) (f 9007199254740991))")
+#guard !(accepts "(let ((f (fn (x) (%mul x 0)))) (f -1))")
+#guard !(accepts "(let ((f (fn (x) (g x))) (g (fn (y) (%add y 1)))) (f 9007199254740991))")
+#guard !(accepts "(let ((f (fn (x) (g x))) (g (fn (f) f))) (f 1))")
+#guard !(accepts "(let ((f (fn (x) (%fadd x 1.0)))) (f 3))")
 end Exact
 
 /-- A bounded counter can control recursion at integer type even if the
@@ -921,6 +949,14 @@ private def mixedCounter (source : S) : Option S := do
     | _ => none
   let fn := S.list [.atom "fn", ps, .list [.atom "if", test, a, b]]
   return .list [.atom "let", .list [.list [.atom f, fn]], .list (.atom f :: start :: (← args.mapM doubles))]
+
+private def counterOK (text : String) : Bool :=
+  (read text.toUTF8 >>= mixedCounter).isSome
+
+#guard counterOK "(let ((f (fn (n x) (if (%eq n 0) x (f (%sub n 1) x))))) (f 4 0))"
+#guard !(counterOK "(let ((f (fn (n x) (if (%eq n 0) x (f (%sub n 2) x))))) (f 4 0))")
+#guard !(counterOK "(let ((f (fn (n x) (if (%eq n 0) n (f (%sub n 1) x))))) (f 4 0))")
+#guard !(counterOK "(let ((f (fn (n x) (if (%le n 8) (f (%add n 1) n) x)))) (f 4 0))")
 
 private def countdownProbe (n next step leaf : String) : Bool :=
   let src := s!"(let ((f (fn (x) (if (%eq x 0) {leaf} ({next} (%sub x {step})))))) (f {n}))"
@@ -1028,6 +1064,8 @@ private def tailOutput (r : S) (rf : Fns) (P : Array (String × T))
   for (_,call,_) in binds do
     let .list (.atom f :: args) := call | continue
     let some fn := rf[f]? | continue
+    let [(_, .list [.atom "fn", .list ps, body], _)] := binds.filter (·.1 == f) | continue
+    if body != fn.body || ps != fn.params.map S.atom then continue
     if args.isEmpty || args.length != fn.params.length || !(args.all fun
       | .atom a => (number? a).isSome | _ => false) then continue
     let .list [.atom "if", c, step, .list [.atom "let", .list [.list [_, out]], .atom "0"]] := fn.body | continue
