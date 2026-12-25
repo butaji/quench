@@ -230,7 +230,8 @@
 (define (give! g v a) (-> (Gx Ins int) int) (changes g v)
   (let* ((z (if (if (%eq a NO-REG) #t (%eq a R-UP)) 0 (given-up! g a))) (float (float-form? v)) (r (if (if (if (%eq a NO-REG) #f (not (%eq a R-UP))) (if (empty? g a) (if (%lt a 16) (not float) float) #f) #f) a (grab! g float (%load v I-HINT)))))
     (begin (g-or! g GN-BUSY (%shl 1 r)) (put-reg! g v r) (%store v I-SAVED #f) r)))
-(define (holds-in g r) (-> (Gx int) (seq InReg)) (if (%lt r 32) (let ((more (holds-in g (%add r 1))) (v (value-at g r))) (if (none? v) more (%cons (InReg v r (%load v I-SAVED)) more))) (quote ())))
+(define (holds-in g r held) (-> (Gx int (seq InReg)) (seq InReg))
+  (if (%lt r 0) held (let ((v (value-at g r))) (holds-in g (%sub r 1) (if (none? v) held (%cons (InReg v r (%load v I-SAVED)) held))))))
 (define (held-as hs v) (-> ((seq InReg) Ins) (seq InReg)) (if (pair? hs) (if (%eq? (%load (%car hs) 0) v) hs (held-as (%cdr hs) v)) (quote ())))
 (define (kept-by w v) (-> ((pair Blk Edge) Ins) truth) (pair? (held-as (%load (%car w) B-EXIT) v)))
 (define (saved-by w v) (-> ((pair Blk Edge) Ins) truth) (let ((h (held-as (%load (%car w) B-EXIT) v))) (if (pair? h) (%load (%car h) 2) #t)))
@@ -245,7 +246,7 @@
                       (if (%eq loop 1) (loop-wants! g (lsort (soon-live g b (%sub (%len (%load b B-LIVE)) 1) (quote ())) sooner?) (len (%load b B-PARAMS))) 0)
                       (enter-params! g (%load b B-PARAMS) (edge-args (%cdr from)) exit)
                       (each-live (fn (v far) (begin (%store v I-FAR NEVER) (needs-slot! g b v))) g b) (each (fn (p) (needs-slot! g b p)) (%load b B-PARAMS))
-                      (%store b B-ENTRY (holds-in g 0)) (each (fn (p) (home! g p)) (%load b B-PARAMS)))))))
+                      (%store b B-ENTRY (holds-in g 31 (quote ()))) (each (fn (p) (home! g p)) (%load b B-PARAMS)))))))
 ;; A live value that no block of the loop reads is as far as one behind a call: a way out may read it soon, the rounds do not.
 (define OUTSIDE 16777216)
 (define (loop-reads! g b k) (-> (Gx Blk int) int) (changes g b)
