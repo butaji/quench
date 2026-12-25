@@ -24,7 +24,7 @@ const kept = [], from = Float64Array.from({ length: 520 }, (_, i) => i % 17 / 30
 const steps = { count, floats, array: n => array(kept, n), joined, closures, sieve, index: n => index(from, to, n), fields: n => fields(new Point(1, 2), n), methods: n => methods(new Point(1, 2), n) }
 const [name, pipe] = process.argv.slice(-2)
 const go = (step, calls) => { let r; for (let k = 0; k < calls; k++) r = step(500); console.log(r) }
-if (steps[name]) { for (let r = 1; r <= 100; r++) { if (r === 100) require('fs').readFileSync(pipe); go(steps[name], 200) } }
+if (steps[name]) { for (let r = 1; r <= 400; r++) { if (r === 400) require('fs').readFileSync(pipe); go(steps[name], 200) } }
 else {
   let out
   for (let r = 0; r < 40; r++) out = run(500)
