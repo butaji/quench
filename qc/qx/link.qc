@@ -62,7 +62,7 @@
     (begin (if (%eq? lang (quote qc)) 0 (pure! lang (quote run) made)) made)))
 (define (compiler lang)
   (let ((name (cat (list "compiler-" (%sys-text lang)))))
-    (memo (EXPANDED) (kept-name name (list (interpreter-run lang) (made-key (maker-image))))
+    (memo (EXPANDED) (kept-name name (list (interpreter-run lang) (made-key (maker-image)) (made-key (analyser-image))))
           (fn (tmp path)
             (let ((img (maker-image)))
               (begin (facts-of (list (quote qc) lang))

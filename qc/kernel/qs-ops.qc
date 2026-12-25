@@ -351,6 +351,7 @@
     (%cons (quote %code) (fn (a b as name) (raw-int cx (vl cx (list (quote load) (quote i64) (TRUSTED) (payload cx a) (%mul 8 (CLO-CODE)))))))
     (%cons (quote %given) (fn (a b as name) (state-word cx (S-SECOND))))
     (%cons (quote %addr) (fn (a b as name) (raw-int cx (vl cx (list (quote iadd) (bx cx a) (k! 0))))))
+    (%cons (quote %said-int) (fn (a b as name) a)) (%cons (quote %said-float) (fn (a b as name) a))
     (%cons (quote %block-at) (fn (a b as name) (vl cx (list (quote iadd) (int-of cx b) (k! 0)))))
     (%cons (quote %peek) (fn (a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))
     (%cons (quote %word) (fn (a b as name) (raw-small cx (payload cx (vl cx (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))))

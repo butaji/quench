@@ -25,5 +25,6 @@
 (define (sat-s32 x) (sat-in x -2147483648.0 2147483647.0 -2147483648 2147483647))
 (define (sat-u32 x) (wrap32 (sat-in x 0.0 4294967295.0 0 U32)))
 (define (sat-u64 x) (let ((f (fl x))) (cond ((f-le f 0.0) 0) ((not (%feq f f)) 0) ((f-le 18446744073709551616.0 f) -1) (else (big-u64 f)))))
+(define (floated x) (-> (WVal) float) (if (%eq? (%kind x) (quote float)) x (%i2f (int-or-0 x))))
 (define (f2 x) (-> (WVal) (or int float)) (if (%eq? (%kind x) (quote float)) x (int-or-0 x)))
 (define (int-text n) (-> (int) sym) (%sys-text n))
