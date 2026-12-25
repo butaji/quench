@@ -169,7 +169,7 @@
       (let* ((t (%car ts)) (i (id-of t)))
         (cond ((mem? i seen) (parts-typed (%cdr ts) seen got)) ((not (%eq (%or (facts-kinds (type-facts t)) 72) 72)) (quote ()))
               (else (let* ((cells (flat (list1 t))) (more (concat-map (fn (p) (match p ((Cell _ a _) (list1 (part-text a))) (else (quote ())))) cells)) (known (all? (fn (p) (match p ((Cell _ _ _) #t) (else (%eq (facts-kinds (type-facts p)) KD-NIL)))) cells)))
-                      (if known (parts-typed (app (concat-map (fn (p) (match p ((Cell _ _ b) (list1 b)) (else (quote ())))) cells) (%cdr ts)) (%cons i seen) (app (names-less got more) more)) (quote ()))))))))
+                      (if known (parts-typed (app (concat-map (fn (p) (match p ((Cell _ _ b) (list1 b)) (else (quote ())))) cells) (%cdr ts)) (%cons i seen) (names-joined more got)) (quote ()))))))))
 (define (part-text t) (-> (Type) sym) (let ((k (facts-kinds (type-facts t)))) (if (%eq (%and k KD-VALUE) KD-VALUE) (union-name t) (%sys-text k))))
 (define (union-name t) (-> (Type) sym) (match t ((Union _ n _) (case n ((part lits) (quote or)) (else n))) (else (quote or))))
 (define (type-facts t) (-> (Type) FactSet) (fold (fn (p f) (facts-join f (part-facts p))) NEVER-FACTS (flat (list1 t))))
