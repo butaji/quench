@@ -132,7 +132,6 @@
 ;; A block made since the last call is young: writes to it need no barrier.
 (define (gc-turn! cx) (fills cx) (num! cx GC-TURN (%add (num-at cx GC-TURN) 1)))
 (define (either cx yes no) (-> (PCx (-> () int) (-> () int)) int) (begin (yes) (no)))
-(define (word-vl cx from) (fills cx) (born cx KIND-REF from))
 (define (young! cx p) (-> (PCx (or sym int)) int) (fills cx) (fact! cx YOUNG p (num-at cx GC-TURN)))
 (define (young? cx p) (-> (PCx (or sym int)) int) (let ((e (tab-get (words-in cx YOUNG) p))) (if e (%eq? (%cdr e) (num-at cx GC-TURN)) 0)))
 (define (no-pointer? cx w) (cond ((int? w) #t) ((raw? cx w) (small? cx w)) ((%eq (word-fact cx w) FLOAT) #t) ((tab-get (words-in cx FLOATS) w) #t) (else #f)))
