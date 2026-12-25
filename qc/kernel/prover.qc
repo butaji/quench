@@ -231,3 +231,8 @@
             (shown-kinds b) (if (%lt 0 (%and (%and (shown-kinds b) FREE-KINDS) (%car f))) 3 (if (%eq (%and (shown-kinds b) (%xor KD-ALL (%car f))) 0) -1 0)) b))
 (define (shown-yes-no s) (-> (Shown) int) (fold (fn (o b) (%or b (if (%eq? (%cdr o) 1) 1 2))) 0 (shown-ones s)))
 (define (may-yes-no f) (-> (FactSet) int) (%or (if (allows-int? f 1) 1 0) (if (allows-int? f 0) 2 0)))
+(define (operand-type row i) (-> (data int) sym) (let ((t (kid (kid row 2) i))) (case t ((int float sym ptr list) (name-or-none t)) (else (if (pair? t) (quote list) (quote any))))))
+(define (open-facts t) (-> (sym) FactSet) (case t ((int) INT-FACTS) ((float) FLOAT-FACTS) ((sym) (facts-kind KD-SYM)) ((list) (facts-kind (%or KD-LIST KD-NIL))) ((ptr) (facts-kind KD-BLOCK)) (else ANY-FACTS)))
+(define (operands row) (-> (data) (seq sym)) (map (fn (i) (operand-type row i)) (range 0 (int-or-0 (kid row 1)))))
+(define (wrong-kind? f need) (-> (FactSet sym) truth)
+  (if (no-value? f) #f (no-value? (facts-meet f (if (%eq? need (quote fn)) FN-FACTS (open-facts need))))))
