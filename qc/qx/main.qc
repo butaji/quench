@@ -523,6 +523,8 @@
     ((mix) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (FILES (quote mix))) (quote (mix))))) (quote (fn (x) (mix x (quote ()))))))
     ((agree) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (FILES (quote agree))) (quote (mix-call))))) (quote (fn (x) (mix x)))))
     ((printer) (list (quote let) (app (layout-fns) (list (list (quote unit-compiler) (UNIT-MAKER)))) (ex-raw (in-roots (FILES (quote printer))) (quote (unit-forms)))))
+    ((kinds) (list (quote let) (app (layout-fns) (list (list (quote unit-compiler) (UNIT-MAKER)))) (ex-raw (in-roots (FILES (quote printer)))
+      (quote ((fn (x) (let ((none (marked (quote ())))) (ended (reset (Done (kinds-stated (printer-context 8 8 (quote kq.main) 0 0 64 64) (stated-kinds (expr-of (kid x 0) printer-op?) none) (kid x 1))))))))))))
     ((slow) (ex-raw (in-roots (FILES (quote rules))) (quote (slow-check))))
     ((surface) (form-of "qc/kernel/surface.qc"))
     ((checker) (checker-tool))
