@@ -552,7 +552,7 @@
       ((stages) (if (%null? args) (begin (say-impure lang (quote run) (made-facts lang args)) (if (units? lang) (say-impure lang (quote unit) (made-table lang)) 0)) (pure! lang (quote run) (made-facts lang (words-in args)))))
       ((compiler) (say (list (compiler lang))))
       ((only-ways) (say (list (one-way-made (cat (list "only-ways-" (itos (%hash (read-text file))))) file))))
-      ((at-rest) (say (list (always-one-way (cat (list "at-rest-" (itos (%hash (read-text file))))) file))))
+      ((at-rest) (say (list (one-way-made (cat (list "at-rest-" (itos (%hash (read-text file))))) file))))
       ((unit-made) (say (list (unit-made-file lang))))
       ((cleaner-made) (say (list (cleaner-made-file))))
       ((images) (say (between (program-images (%sys-text lang)) (nl))))
