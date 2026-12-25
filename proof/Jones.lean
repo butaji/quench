@@ -927,4 +927,32 @@ theorem rotated {T root rows} (ok : Valid T root rows) (first : (0,root) ∈ row
     exact ⟨fuel+1, v, h', d, by simpa [entry, run] using step, ⟨rfl,rfl⟩, by simpa [Slack.over] using cost⟩
 
 end Cycle
+
+/-! Closed arithmetic kernels. The sample only proposes witnesses. Both
+    reductions must hold definitionally for every model and initial heap.
+    Monotonicity makes the reference answer independent of its fuel. -/
+namespace Closed
+def sample (P : Prog) (n fuel : Nat) : Val × Nat :=
+  match run ⟨fun _ _ => none, fun _ => .other 0⟩ P fuel 0 [.int n] (fun _ _ => .other 0) with
+  | some (v, _, c) => (v,c)
+  | none => (.other 0,0)
+
+def entry (n : Nat) : Row :=
+  { f := 0, g := 0, args := fun _ xs ys => xs = [.int n] ∧ ys = [.int n] }
+
+theorem checked (R T : Prog) (n fuel : Nat)
+    (ref : ∀ M h, run M T fuel 0 [.int n] h = some ((sample T n fuel).1,h,(sample T n fuel).2))
+    (res : ∀ M h, run M R fuel 0 [.int n] h = some ((sample R n fuel).1,h,(sample R n fuel).2))
+    (same : (sample R n fuel).1 = (sample T n fuel).1)
+    (cost : (sample R n fuel).2 ≤ (sample T n fuel).2) :
+    Jones R T (entry n) {} := by
+  intro M as bs h m v h' c args hr
+  obtain ⟨rfl,rfl⟩ := args
+  have eq := (run_le (Nat.le_max_left m fuel) _ _ _ _ hr).symm.trans
+    (run_le (Nat.le_max_right m fuel) _ _ _ _ (ref M h))
+  simp only [Option.some.injEq, Prod.mk.injEq] at eq
+  obtain ⟨rfl,rfl,rfl⟩ := eq
+  exact ⟨fuel, _, _, _, res M h', ⟨same,rfl⟩, by simpa [Slack.over] using cost⟩
+end Closed
+
 end Jones

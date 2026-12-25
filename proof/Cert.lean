@@ -834,6 +834,31 @@ private def rotated (r source : S) (rf : Fns) : Option String := do
     s!"  exact Cycle.rotated valid (by simp [phases, R]) {n} (by decide) (by decide)\n" ++
     s!"theorem starts (M : Model) : entry.args M [.int {n}] [.int {n}] := ⟨rfl, rfl⟩\n"
 
+/-- For small closed integer calls, ask the kernel to reduce both actual
+    programs. Bound proof search to linear recursion with acyclic helpers.
+    The structural heuristics grant no equality or cost assumptions. -/
+private def closedCall (r source : S) (rf : Fns) (P : Array (String × T)) : Option String := do
+  let .list [.atom "let", _, .list [.atom g, .atom input]] := source | none
+  let n ← input.toNat?
+  guard (n ≤ 64 && input == toString n && P.size ≤ 4 && P[0]?.map (·.1) == some g)
+  let .list [.atom f, .atom arg] ← printedArgument (entryBinds r) true | none
+  guard (input == arg && rf[f]?.map (·.params.length) == some 1)
+  guard (((gather source ({}, #[])).1[g]?.map (·.params.length)) == some 1)
+  let R ← closed rf f
+  guard (R.size == 1)
+  for code in [P,R] do
+    let (root, body) ← code[0]?
+    guard ((body.calls.filter (·.1 == root)).length == 1)
+    for (name, t) in code do
+      guard (t.calls.length ≤ 4 && (name == root || !recurs code name))
+  let fuel := n + P.size + R.size + 1
+  return prog "T" P (·.text (index P)) ++ prog "R" R (·.text (index R)) ++
+    "set_option maxRecDepth 8192\nset_option maxHeartbeats 1000000\n" ++
+    s!"def entry := Closed.entry {n}\n" ++
+    "theorem optimal : Jones R T entry {} := by\n" ++
+    s!"  exact Closed.checked R T {n} {fuel} (by intros; rfl) (by intros; rfl) (by decide +kernel) (by decide +kernel)\n" ++
+    s!"theorem starts (M : Model) : entry.args M [.int {n}] [.int {n}] := ⟨rfl, rfl⟩\n"
+
 def main (args : List String) : IO UInt32 := do
   let (residual :: twin :: over) := args | IO.eprintln "usage: Cert RESIDUAL TWIN [doubles]"; return 1
   let some r := read (← IO.FS.readBinFile residual) | IO.eprintln "invalid residual"; return 2
@@ -857,7 +882,8 @@ def main (args : List String) : IO UInt32 := do
     if let some cert := counted R P as bs <|> inStep R P f g as bs then
       IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
       return 0
-  if let some cert := progression r source <|> fixedPoint r source <|> fixedDown r source <|> rotated r source rf then
+  if let some cert := progression r source <|> fixedPoint r source <|> fixedDown r source <|> rotated r source rf <|>
+      (if over.isEmpty then closedCall r source rf P else none) then
     IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
     return 0
   IO.println (whyNot rf defs)
