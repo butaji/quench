@@ -20,6 +20,7 @@
     ((held) (held-step (asked-part in 1)))
     ((lasting) (lasting-step (asked-part in 1)))
     ((first) (first-step (asked-part in 1)))
+    ((away) (away-step (asked-part in 1)))
     ((round) (round-step (asked-part in 1)))
     ((ways) (ways-step ways (asked-part in 1)))
     ((near) (near-step (asked-part in 1)))

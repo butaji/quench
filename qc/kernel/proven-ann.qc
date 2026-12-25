@@ -125,7 +125,7 @@
           ((pair? (names-get seen name)) (fail (quote duplicate-kind-name)))
           ((not (%eq? (%and mask KINDS-SAID) mask)) (fail (quote invalid-kind-mask)))
           (else name))))
-(define (declared-right? mask n) (-> (int int) truth) (if (%eq (%or mask FLAT-ANSWER) KINDS-SAID) (%lt 5 n) (if (%eq (%and mask 8) 0) (%eq n 5) (%lt 4 n))))
+(define (declared-right? mask n) (-> (int int) truth) (if (%eq (%or mask FLAT-ANSWER) KINDS-SAID) (%lt 5 n) (if (%eq (%and mask KD-MADE) 0) (%eq n 5) (%lt 4 n))))
 (define (proven-op h as) (-> (data data) int) (if (sym? h) (check-operand-count h (%sub (field-count as 0) (mark-count h as))) (fail (list (quote unknown-operation) h))))
 (define (mark-count h as) (-> (data data) int)
   (let ((at (case h ((%load %slot) 2) ((%store %slot!) 3) (else -1)))) (if (%lt at 0) 0 (len (keep mark? (all-kids (kids-from as at)))))))
