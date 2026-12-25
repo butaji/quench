@@ -1,4 +1,3 @@
-(define (let-over bs t) (if (pair? bs) (list (quote let) bs t) t))
 (define (typed-part st t c n)
   (let* ((a (top-fns t (quote ()))) (b (top-fns c (quote ()))) (ds (rev (%car b))) (was (pt-table (%car a))) (new (keep (fn (d) (not (pt-same? was d))) ds)) (main (%cdr b))
          (new-main (if (equal? (%cdr a) main) (quote ()) (list1 (list (fresh st (quote m)) (list (quote fn) (quote ()) main))))) (all (app new-main new)))

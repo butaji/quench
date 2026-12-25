@@ -22,7 +22,7 @@
 (data (KnownCall bare) (KnownCallOf (run (-> (int Frame (seq Level) (or int (seq Value)) Value Value Value) Results Answer))))
 (data (Made (made made-new)) (Made (rest routines (or (lits 0) Routine))))
 (data (Known list) ((Known = known) (at int) (func Expr) (entries (seq Entry))))
-(data (CalleeCode list) ((CalleeCode = code) (entries (seq Entry)) (func Stmt)) ((LibraryCode = library) (name sym)))
+(data (CalleeCode list) ((CalleeCode = code) (entries (seq Entry)) (func Stmt)) ((LibraryCode = library) (name sym)) ((KnownCode = made) (at int)))
 (data (Entry list)
   ((Bound = bound) (name sym) (at int))
   ((LevelStart = level))

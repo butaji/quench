@@ -200,6 +200,7 @@
     ((mix-laws compiler-laws) (check-laws (compiler-laws)))
     ((printed-laws) (check-laws (printed-laws)))
     ((helper-laws) (check-laws (helper-laws)))
+    ((cleaned-laws) (check-laws (cleaned-laws)))
     ((root-laws) (check-laws (root-laws)))
     ((jones-laws) (check-laws (jones-laws)))
     ((jones-speed) (check-laws (jones-speed)))
