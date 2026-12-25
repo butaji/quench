@@ -20,7 +20,7 @@
   (%len 1 (ptr) size quiet none () () 14) (%byte-len 1 (sym) size quiet none () () 23) (%symbyte 2 (sym int) byte total none () () 12) (%car 1 (list) field part none () ((((%cons x y)) any x)) 9)
   (%cdr 1 (list) field part none () ((((%cons x y)) any y)) 9) (%load 2 (ptr int) field slot none () () 31) (%store 3 (ptr int) field keeps none () () 10) (%slot 2 (ptr int) field slot none () () 31)
   (%slot! 3 (ptr int) field keeps none () () 10) (%peek 1 (int) any memory none () () 1) (%word 1 (int) fits memory none () () 2) (%link 1 (int) int memory none () () 1) (%poke 2 (int) second acts none () () 5)
-  (%read 2 (int int) int memory none () () 22) (%fetch 1 (int) int acts none () () 2) (%write 3 (int int int) int acts none () () 1) (%addr 1 () raw asks none () ((((%block-at x (y (span 0 140737488355328)))) any y)) 1) (%block-at 2 (top int) same total none () () 1)
+  (%read 2 (int int) int memory none () () 22) (%fetch 1 (int) int acts none () () 2) (%write 3 (int int int) int acts none () () 1) (%addr 1 () raw asks none () ((((%block-at x (y (span 0 140737488355328)))) any y)) 1) (%block-at 2 (held int) same total none () () 1)
   (%state 0 () raw memory none () () 1) (%madvise 3 (int int int) madvise acts none () () 823) (%pause 0 () int acts none () () 8)
   (%written 3 (int int int) written acts none () () 12113) (%seg-run 1 () seg runs none () () 1169)
   (%seg-bind 2 () seg runs none () () 814) (%seg-ask 0 () seg asks none () () 14) (%seg-exit 1 () never runs none () () 496) (%seg-suspend 1 () seg runs none () () 469)
