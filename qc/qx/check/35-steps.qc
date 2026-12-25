@@ -100,6 +100,7 @@
                          (fn (x) (let ((f (fn (n) (%cons n 1)))) (f 0))))
           (never-called (fn (x) (let ((g (fn (y) (if (%eq? (x y) 7) 1 2)))) (%car x)))
                         (fn (x) (%car x)))
+          (never-called-but-compared (fn (z) (let ((a (fn (f) (let ((v (fn (x) (f x)))) (if (%eq? f v) 1 2))))) (z a))) same)
           (work-done-once (fn (x f) (%cons (%add 1 (%and x 7)) (%cons (f x) (%add 1 (%and x 7)))))
                           (fn (x f) (let ((read%1 (%add 1 (%and x 7)))) (%cons read%1 (%cons (f x) read%1)))))
           (work-on-one-side-only (fn (x f) (if (%lt x 7) (%add x 1) (f x))) same)
