@@ -1,4 +1,4 @@
-(define (install-intl-duration r I)
+(define (install-intl-duration r I) (-> (Realm JSObject) JSObject)
   (let* ((dfp (%load r (R-DURFP))) (F (ctor I (quote DurationFormat) 0 dfp df-ctor)))
     (begin
       (def-builtins F (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any (fn (t a b) (intl-supported-of (intl-avail) a b)))))
@@ -118,7 +118,7 @@
         ((str? v) (df-record-read (df-block-list (parse-dur-string v) 0)))
         ((obj? v) (df-record-read (df-read-values v 0)))
         (else (throw-type (quote duration-not-object)))))
-(define (df-block-list vb i)
+(define (df-block-list vb i) (-> (Duration int) (seq (or int float)))
   (if (%eq? i 10) (quote ()) (let ((x (%load vb i))) (%cons x (df-block-list vb (%add i 1))))))
 (define (df-read-values v i)
   (if (%eq? i 10) (quote ())

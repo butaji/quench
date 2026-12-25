@@ -35,7 +35,7 @@
 (define (ag-broadcast w sab id) (-> (World JSValue JSValue) JSValue) (begin (ag-fire w (rev (%load w (W-AGENTS))) sab id) (quote ())))
 (define (ag-fire w as sab id)
   (each (fn (a) (let ((cb (%load a 0))) (if (%null? cb) 0 (ag-ready w a (fn () (RawEnded (js-call cb (quote ()) (list sab id)))))))) as))
-(define (ag-ready w a go) (ag-set-ready! w (%cons (%cons a go) (%load w (W-READY)))))
+(define (ag-ready w a go) (-> (World Cell (-> () RawStep)) int) (ag-set-ready! w (%cons (%cons a go) (%load w (W-READY)))))
 (define (ag-step w a go)
   (match (reset (go))
     ((RawAsked q k) (if (pair? q) (ag-answer w a q k) (ag-go-on w a k 0)))
