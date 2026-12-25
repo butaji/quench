@@ -694,7 +694,6 @@
         (else (if (any? (fn (x) (frames? opens x 0 n)) (%cdr t)) #t (if (op-name? (%car t)) #f (if (%eq last 1) #f (call-frames? opens (%car t) n))))))))
 (define (call-frames? opens h n)
   (let ((b (if (%lt 0 n) (opens h) (quote ())))) (if (pair? b) (frames? opens (%car b) 1 (%sub n 1)) #t)))
-(define (end-bind bs) (if (%null? (%cdr bs)) (%car bs) (end-bind (%cdr bs))))
 (define (binds-frame? opens bs body last n)
   (if (%null? bs) (frames? opens body last n)
       (if (if (%null? (%cdr bs)) (%eq? (%car (%car bs)) body) #f) (frames? opens (cadr (%car bs)) last n)
@@ -704,7 +703,7 @@
   (if (not (pair? t)) acc
       (case (%car t)
         ((quote fn shift reset) acc)
-        ((let) (let ((e (end-bind (cadr t)))) (tail-names (if (%eq? (%car e) (caddr t)) (cadr e) (caddr t)) acc)))
+        ((let) (let ((e (fold (fn (b _) b) (%car (cadr t)) (%cdr (cadr t))))) (tail-names (if (%eq? (%car e) (caddr t)) (cadr e) (caddr t)) acc)))
         ((if) (tail-names (caddr t) (tail-names (cadddr t) acc)))
         (else (if (if (sym? (%car t)) (not (op-name? (%car t))) #f) (names-put acc (%car t) #t) acc)))))
 (define (inner-tails opens t acc)

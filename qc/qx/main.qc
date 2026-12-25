@@ -359,7 +359,7 @@
 (define (main-mixed-recipe lang)
   (let ((recipe (main-recipe lang))) (if (mixed-lang? lang) (mixed-recipe lang recipe (called-names (lang-of (cat (list "x." lang))))) recipe)))
 (define (called-names lang) (-> (sym) (seq sym))
-  (tbl-keys (tbl-set-of (named-in-part (unit-table lang) (named-in-part (made-facts lang (quote ())) (quote ()))))))
+  (tbl-keys (tbl-set-of (named-in-part (unit-table lang) (named-in-part (made-facts lang (quote ())) (names-in (list (RUN-PACED lang (quote ())) (front-part lang (quote run))) (quote ())))))))
 (define (named-in-part file acc) (-> (str (seq sym)) (seq sym)) (names-in (take (all-kids (kid (kid (datum-of file) 1) 0)) 6) acc))
 (define (mixed-recipe name recipe names)
   (text-leaf (memo (EXPANDED) (cat (list name "-mixed." (itos (recipe-key (list recipe names (made-key (apply-image "main-mixer" (program-of "agree") (quote data)))))) ".qc"))
