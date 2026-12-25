@@ -68,7 +68,7 @@
 (define (big! g d k) (-> (Gx int int) int) (changes g) (begin (byte! g (%or 72 (%shr d 3))) (byte! g (%or 184 (%and d 7))) (bytes! g k 8)))
 (define (near! g name) (-> (Gx sym) int) (changes g) (begin (reloc! g (g-num g GN-AT) #f name -4) (four! g 0)))
 (define (fixed-word k) (-> (int) int)
-  (cond ((%lt k (%shl -7 48)) -1) ((%eq k (%shl -6 48)) (S-NIL-WORD)) ((%eq k (%shl -1 48)) (S-INT-WORD)) ((%eq k (%shl -7 48)) (S-FLOAT-END)) (else -1)))
+  (cond ((%lt k (%shl -7 48)) -1) ((%eq k (%shl -6 48)) (S-NIL-WORD)) ((%eq k (%shl -1 48)) (S-INT-WORD)) ((%eq k (%shl -7 48)) (S-FLOAT-END)) ((%eq k (FALSE-WORD)) (S-FALSE-WORD)) ((%eq k (TRUE-WORD)) (S-TRUE-WORD)) (else -1)))
 (define (state-place w) (-> (int) Rm) (AtMem R-STATE NO-REG 0 (%sub (%mul 8 w) BIAS)))
 (define (number! g d k) (-> (Gx int int) int) (changes g)
   (let ((w (fixed-word k)))

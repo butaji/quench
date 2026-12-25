@@ -185,7 +185,7 @@
 (define (versioned st known s h) (same-or st h (once-named st (versions st known s h))))
 (define (told-rare st known c t n) (aheaded st known (rare-named st known (told-again st c t n) n)))
 (define (aheaded st known t) (-> (sxb snlook rterm) rterm)
-  (if (if (%lt 0 (%load st R-LEVEL)) (not (%eq? (ahead st (fn (p) #t) t) t)) #f) (let ((s (sn-facts (spans known t)))) (watched st t (ahead st (fn (p) (%eq (%car (names-or s p SN-ANY)) 1)) t))) t))
+  (if (if (%lt 0 (%load st R-LEVEL)) (not (%eq? (ahead st (fn (a) 0) t) t)) #f) (watched st t (ahead st (ah-lows (sn-facts (spans known t))) t)) t))
 (define (ways-apart st t) (watched st t (still-named st t (rare-ways st t))))
 (define (steadied st known v s) (asked-again st known (made-steady st (sn-facts s) (still-named st v (counted s v)))))
 (define (made-steady st facts t) (still-named st t (wholes (steady st facts t))))
