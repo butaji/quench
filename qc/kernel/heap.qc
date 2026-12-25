@@ -309,9 +309,6 @@
 (RING-FROM 16777216)
 (RING 16)
 (LIVE-MASK 70368744177663)
-(gc-turn
- (fn (a)
-   (let ((i (gc-st S-RING-AT)) (at (%add (gc-at S-RING) i)) (old (%word at)) (t (%fetch a)) (u (%fetch (%add a 56))) (x (%poke at a)) (n (gc-set S-RING-AT (%and (%add i 8) (%sub (%shl RING 3) 1))))) old)))
 (gc-ring-open (fn (mark) (let ((none (%poke (gc-at S-RING-NONE) (%shl mark HDR-MARK-SHIFT))) (at (gc-set S-RING-AT (if (%lt (%sub (gc-st S-FRONTIER) (gc-st S-HEAP-LO)) RING-FROM) -1 0)))) (if (%eq (gc-st S-RING) 0) (gc-ring-clear 0) 1))))
 (gc-ring-clear (fn (i) (if (%lt i RING) (let ((x (%poke (%add (gc-at S-RING) (%shl i 3)) (gc-at S-RING-NONE)))) (gc-ring-clear (%add i 1))) 1)))
 (gc-drain
@@ -330,7 +327,7 @@
    (if (%le p last)
        (let ((came (%link p)) (next (%add p 8)))
          (if (if (%lt came lo) 0 (%lt came fr))
-             (let ((a (gc-turn came)) (h (%word a)))
+             (let ((i (gc-st S-RING-AT)) (at (%add (gc-at S-RING) i)) (a (%word at)) (t (%fetch came)) (u (%fetch (%add came 56))) (x (%poke at came)) (n (gc-set S-RING-AT (%and (%add i 8) (%sub (%shl RING 3) 1)))) (h (%word a)))
                (if (%eq (%shr h HDR-MARK-SHIFT) e) (gc-trace-far next last top base lo fr lines e)
                    (let ((k (%and h 255)) (n (%shl (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK) 3)) (off (%sub a lo)) (l (%shr off LINE-SHIFT)) (l1 (%shr (%add off n) LINE-SHIFT)))
                      (if (%and (%le k K-SCANNED-MAX) (%lt (%sub l1 l) 2))
