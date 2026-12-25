@@ -15,7 +15,7 @@
 (define (die msg) (die-as "qx" msg))
 (define (int-in d) (if (int? d) d (die "a number was expected in what was read")))
 (define (has-text? needle hay) (if (%eq? (%byte-len needle) 0) #t (if (< -1 (%find (text-or-empty hay) needle 0)) #t #f)))
-(define (files-in src g) (group-files (all-kids (one-in src)) g))
+(define (files-in src g) (uniq (group-files (all-kids (one-in src)) g)))
 (define (group-files rows g)
   (let ((own (keep (fn (r) (%eq? (kid r 0) g)) rows)))
     (if (%null? own) (die (cat (list "no file group " g)))
