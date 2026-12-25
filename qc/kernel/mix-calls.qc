@@ -1,5 +1,6 @@
 (define (writes-said st rows) (-> (sxb data) sxb) (changes st)
-  (begin (tell-wrote! st (fold (fn (r m) (names-put m (name-or-none (kid r 0)) (list1 (%cons 0 (ag-place r 1))))) (quote ()) (all-kids rows))) st))
+  (begin (tell-wrote! st (fold (fn (r m) (names-put m (name-or-none (kid r 0)) (list1 (%cons 0 (row-slot r))))) (quote ()) (all-kids rows))) st))
+(define (row-slot r) (-> (data) int) (let ((x (kid r 1))) (if (%eq? (%kind x) (quote int)) x -1)))
 (define (call-names d) (-> (data) (seq sym)) (if (pair? d) (%cons (%sys-text (%car d)) (call-names (%cdr d))) (quote ())))
 (define (call-givens d) (-> (data) (seq (pair sym (pair data (or nil (pair (lits syntax) nil)))))) (begin (proven-givens d #f (quote ())) (given-rows d)))
 (define (given-rows d) (-> (data) (seq (pair sym (pair data (or nil (pair (lits syntax) nil))))))
