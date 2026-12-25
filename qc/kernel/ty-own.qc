@@ -62,5 +62,6 @@
                 ((Twins ts k) (begin (%store c C-TWINS ts) (serve (k 0))))
                 ((Nth-use x k) (let* ((tab (%load c C-NAMED)) (n (%add 1 (count-at tab x)))) (begin (%store tab (hash-slot tab x) (tab-with tab x n)) (serve (k n)))))))))
           (serve (reset (Done (work c))))))))
-(define (pair-key l u) (-> (Type Type) int) (%add (%mul (id-of l) 536870912) (id-of u)))
+(define (id-key a b) (-> (int int) int) (%add (%mul a 536870912) b))
+(define (pair-key l u) (-> (Type Type) int) (id-key (id-of l) (id-of u)))
 (define (shared-up? l u) (-> (Type Type) truth) (match l ((Var _ _ g _ _) (match u ((Var _ _ h _ _) (if (%eq h 0) (not (%eq g 0)) #f)) (else #f))) (else #f)))
