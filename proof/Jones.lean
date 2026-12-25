@@ -326,6 +326,9 @@ theorem counted {σ : Type} {R T : Prog} {f w : Nat} {lo n : Int}
 
 /-! ## The tactics: one for each rule, the same for every front end -/
 
+theorem sub_one {M : Model} {v : Val} : apply M .sub [v, .int 1] = apply M .add [v, .int (-1)] := by
+  cases v <;> simp [apply]
+  congr 1
 theorem add_int {M a b} : apply M .add [.int a, .int b] = some (.int (wrap (a + b))) := rfl
 theorem le_int {M a b} : apply M .le [.int a, .int b] = some (bit (a ≤ b)) := rfl
 theorem lt_int {M a b} : apply M .lt [.int a, .int b] = some (bit (a < b)) := rfl
@@ -365,7 +368,7 @@ syntax "run_program " ident ident ident "[" num,* "]" : tactic
 elab_rules : tactic | `(tactic| run_program $h $opens $T [$helpers,*]) => do
   let known := #[← `(Int.le_refl)] ++ (← bounds)
   evalTactic (← `(tactic| try simp only [ev, evs, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind_some, Option.bind_none,
-    ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero, add_int, le_int, lt_int, eq_int, truthy_bit,
+    ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero, sub_one, add_int, le_int, lt_int, eq_int, truthy_bit,
     decide_true, decide_false, decide_eq_true_eq, $[$known:term],*] at $h:ident))
   unless (← getUnsolvedGoals).isEmpty do withMainContext do
     let ty ← instantiateMVars (← getLocalDeclFromUserName h.getId).type
@@ -396,7 +399,7 @@ elab_rules : tactic | `(tactic| run_residual) => do
       if d.isImplementationDetail || !(← instantiateMVars d.type).isEq then return found else return found.push (← Term.exprToSyntax d.toExpr)
   let found := (← bounds) ++ found
   evalTactic (← `(tactic| try simp only [ev, evs, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind_some,
-    Option.bind_none, ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero, add_int, le_int, lt_int, eq_int,
+    Option.bind_none, ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero, sub_one, add_int, le_int, lt_int, eq_int,
     truthy_bit, decide_true, decide_false, decide_eq_true_eq, $[$found:term],*]))
   unless (← getUnsolvedGoals).isEmpty do withMainContext do
     if let some e := waiting (← instantiateMVars (← getMainTarget)) (·.getAppFn.isFVar) then

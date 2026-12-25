@@ -5,7 +5,7 @@ Writes the certificate of one program: `lean --run proof/Cert.lean RESIDUAL TWIN
 program and the typed program it was made from, finds the function that does the program's work, and prints a
 Lean file that states and proves `Jones` about the two. Nothing here is trusted: a wrong guess is a proof
 that Lean refuses. What is trusted is `term`, which reads QC into `E`, `doubles`, which reads the program over
-JavaScript's numbers, `foldedWord`, which extracts a literal kernel passed to a call, and the semantics in `Jones.lean`.
+JavaScript's numbers, `countdown` for closed exact counters, `foldedWord`, which extracts a literal kernel passed to a call, and the semantics in `Jones.lean`.
 When no function of the residual is the program's, it says what stands in the way and exits with 2.
 -/
 inductive S | atom (s : String) | list (xs : List S) deriving Inhabited, BEq
@@ -110,6 +110,7 @@ partial def term (fns : Fns) (env : List String) : S → Except String T
 
 /-- With its lets put in place, over what the parameters stand for; only for comparing. -/
 partial def T.over (env : List T) : T → T
+  | .op "sub" [v, k] => if k == int 1 then .op "add" [v.over env, int (-1)] else .op "sub" [v.over env, k.over env]
   | .var i => env[i]?.getD (.var (1000 + i))
   | .op o as => .op o (as.map (·.over env))
   | .ite c a b => .ite (c.over env) (a.over env) (b.over env)
@@ -635,11 +636,42 @@ def fixedPoint (r t : S) : Option String := do
     s!"  exact Fixed.folded step {n} {min 8 n} {x} {y} (by decide) (by decide) (by decide) (by decide) (by decide +kernel)\n" ++
     s!"theorem starts (M : Model) : entry.args M [] [.int 0, .normal {x}] := ⟨rfl, rfl⟩\n"
 
+/-- Exact integer countdown with real-valued leaves. The counter starts
+    at a small nonnegative integer, stops at zero, and can only decrease
+    by one. Each value is exactly representable in either number format. -/
+private def countdown (source : S) : Option S := do
+  let .list [.atom "let", .list defs, entry@(.list [.atom first, .atom n])] := source | none
+  guard ((← n.toNat?) < 2^47)
+  let names ← defs.mapM fun d => do
+    let .list [.atom f, _] := d | none
+    guard ((number? f).isNone && !f.startsWith "%" && !["let", "fn", "if", "quote"].contains f)
+    return f
+  guard (names.contains first && names.eraseDups.length == names.length)
+  let out ← defs.mapM fun d => do
+    let .list [f, .list [.atom "fn", ps@(.list [.atom x]),
+      .list [.atom "if", c@(.list [.atom "%eq", .atom y, .atom "0"]), leaf@(.atom a),
+        step@(.list [.atom g, .list [.atom "%sub", .atom z, .atom "1"]])]]] := d | none
+    guard ((number? x).isNone && x == y && x == z && names.contains g && !names.contains x)
+    guard ((← a.toInt?).natAbs < 2^47 && a != "-0")
+    return S.list [f, .list [.atom "fn", ps, .list [.atom "if", c, ← doubles leaf, step]]]
+  return .list [.atom "let", .list out, entry]
+
+private def countdownProbe (n next step leaf : String) : Bool :=
+  let src := s!"(let ((f (fn (x) (if (%eq x 0) {leaf} ({next} (%sub x {step})))))) (f {n}))"
+  (read src.toUTF8 >>= countdown).isSome
+
+#guard countdownProbe "42" "f" "1" "0"
+#guard !(countdownProbe "-1" "f" "1" "0")
+#guard !(countdownProbe "140737488355328" "f" "1" "0")
+#guard !(countdownProbe "42" "other" "1" "0")
+#guard !(countdownProbe "42" "f" "2" "0")
+#guard !(countdownProbe "42" "f" "1" "x")
+
 def main (args : List String) : IO UInt32 := do
   let (residual :: twin :: over) := args | IO.eprintln "usage: Cert RESIDUAL TWIN [doubles]"; return 1
   let some r := read (← IO.FS.readBinFile residual) | IO.eprintln "invalid residual"; return 2
   let some source := read (← IO.FS.readBinFile twin) | IO.eprintln "invalid twin"; return 2
-  let some t := (if over == ["doubles"] then doubles else some) source
+  let some t := (if over == ["doubles"] then (fun x => countdown x <|> doubles x) else some) source
     | IO.println "the program does with its numbers what doubles do not have"; return 2
   let tf := (gather t ({}, #[])).1
   let .list [_, defs, tmain] := t | IO.eprintln "the program is no let"; return 1
