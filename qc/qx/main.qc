@@ -652,7 +652,7 @@
         (fail (cat (list "the marked program gave no record: " (%sys-show marked)))))))
 (define (witness-image lang made args term)
   (let* ((runtime (main-image (%sys-text lang))) (links (image-links runtime))
-         (t (started-later (with-argv (quoted args) term)))
+         (t (started-later (with-argv (quote argv) (quoted args) term)))
          (img (tool-beside (PROGRAM-SLOTS) "witness" (OwnTool t) (linked-world P1-KEY t links 0))))
     (if (wrote? (%symcat img ".lines") (%sys-show (residual-lines made))) (list runtime img) (fail (%symcat "cannot write the lines of " img)))))
 (define (jones-parts lang file args) (if (%eq? lang (quote qc)) (%cons (file-term! lang #f file args) (quote ())) (p1-parts file args)))

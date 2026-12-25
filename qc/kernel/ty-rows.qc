@@ -1,7 +1,8 @@
 (define (kinds-told! st m) (-> (State Member) int)
   (match m ((Member n e t)
     (match t
-      ((Arrow _ ps r _) (if (if (fn? e) (if (pair? (op-row n)) #f (not (pair? (row-named (%load st S-GIVES) n)))) #f) (rows-kept! (answer-rows! st n r (from-params ps))) 0))
+      ((Arrow _ ps r _) (begin (if (if (fn? e) (if (pair? (op-row n)) #f (not (pair? (row-named (%load st S-GIVES) n)))) #f) (rows-kept! (answer-rows! st n r (from-params ps))) 0)
+      (if (fn? e) (rows-kept! (given-kind st (%symcat "%is." n) t)) 0)))
       (else (if (fn? e) 0 (rows-kept! (answer-rows! st (%symcat "%is." n) t (tab-new 1)))))))))
 (define (rows-kept! rows) (-> ((seq Term)) int) (if (%null? rows) 0 (shift k (KindsOf rows k))))
 (define (answer-rows! st key t far) (-> (State sym Type IntTab) (seq Term))

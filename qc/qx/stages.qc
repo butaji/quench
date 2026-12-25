@@ -67,5 +67,5 @@
 (define (compiled lang file slot) (-> (sym sym int) Residual)
   (let* ((img (maker-image)) (data (given (source-of lang file))) (in (cat (list (io-of img) ".in"))))
     (if ((data-written data slot) in)
-        (result-of (rested-file (one-way-made "program" (among-runtime lang (spec-kept lang img in) slot)) (runtime-result-kinds lang)))
+        (result-of (rested-file (one-way-made "program" (among-runtime lang (spec-kept lang img in) slot)) (app ARGV-ROWS (runtime-result-kinds lang))))
         (fail (%symcat "cannot write " in)))))
