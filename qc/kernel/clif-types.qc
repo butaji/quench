@@ -14,7 +14,7 @@
 (data (RnTab bare) (RnInTab (words (block (rest (or (lits 0) (seq (pair sym (seq sym)))))))))
 (data (EnvTab bare) (EnvInTab (words (block (rest (or (lits 0) (seq (pair sym EnvVal))))))))
 (data (TinyTab bare) (TinyInTab (words (block (rest (or (lits 0) (seq (pair sym Small))))))))
-(data Made (Made (caps (seq sym)) (made Expr)))
+(data Made (Made (caps (seq sym)) (params (seq sym)) (made Expr)))
 (data (MadeTab bare) (MadeInTab (words (block (rest (or (lits 0) (seq (pair sym Made))))))))
 (data (OpTab bare) (OpInTab (words (block (rest (or (lits 0) (seq (pair sym (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int))))))))))
 (data EnvVal (EnvWord (w (or sym int))) (EnvUnset (n nil)) (EnvCap (i int)) (EnvJoin (label sym) (flags (seq int)) (roots (seq sym)) (open bool) (inner bool) (ends (seq sym))))

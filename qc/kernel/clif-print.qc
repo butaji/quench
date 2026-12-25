@@ -292,7 +292,7 @@
 
 (define (closure cx t) (-> (PCx Expr) (or sym int))
   (let ((ms (made-in cx (name-at cx CUR-LET))))
-    (if (pair? ms) (match (%car ms) ((Made caps _) (closure-as cx t caps (code-name (name-at cx CUR-LET)))))
+    (if (pair? ms) (match (%car ms) ((Made caps _ _) (closure-as cx t caps (code-name (name-at cx CUR-LET)))))
         (closure-as cx t (free-p t (fn (x) (local? cx x))) (inner-name cx)))))
 (define (closure-as cx t caps name) (-> (PCx Expr (seq sym) sym) (or sym int))
     (begin (spawn! cx (Job name t caps))
