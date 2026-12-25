@@ -46,7 +46,7 @@
 (define (konst-is? v k) (-> (Ins int) truth) (if (konst? v) (%eq (%load v I-IMM) k) #f))
 (define (float-form? v) (-> (Ins) truth)
   (case (i-op v) ((fconst fheld funread fadd fsub fmul fdiv tof fcvt_from_sint floor sqrt fdemote fpromote) #t) ((param call call_indirect) (%eq (i-cc v) 1)) (else #f)))
-(define (acts? v) (-> (Ins) truth) (case (i-op v) ((store prefetch call call_indirect tail ret jump brif trap sdiv srem) #t) (else #f)))
+(define (acts? v) (-> (Ins) truth) (case (i-op v) ((store fill prefetch call call_indirect tail ret jump brif trap sdiv srem) #t) (else #f)))
 (define (call-form? v) (-> (Ins) truth) (case (i-op v) ((call call_indirect) #t) (else #f)))
 (define (loud-call? v) (-> (Ins) truth) (if (call-form? v) (not (%eq (%load v I-WAY) 1)) #f))
 (define (equal-test? v) (-> (Ins) truth) (if (op-is? v (quote icmp)) (either-equal? (i-cc v)) #f))

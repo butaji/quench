@@ -448,7 +448,7 @@
  (gives refill-in (pair rterm refstate)) (takes refill-op sxb refstate ropnode _ _) (gives refill-op (pair rterm refstate))
  (type fxnotes (block (rest (or (lits 0) (seq (pair sym (seq (pair int int)))))))) (type fxtimes (block (rest (or (lits 0) (seq (pair sym (seq int)))))))
  (type fxroots (block (rest (or (lits 0) (seq (pair sym sym)))))) (type hdlift (or nil (pair int (seq (pair sym (pair sym names)))) (block (rest hdlift))))
- (type HdSeen (block LoopSeen rdfns rdfns)) (type HdWork (block hdlift allfns namesyms)) (type fxedges (block (rest (or (lits 0) (seq (pair sym names))))))
+ (type AhLoop (block sym sym sym int nameset rterm)) (type HdSeen (block LoopSeen rdfns rdfns)) (type HdWork (block hdlift allfns namesyms)) (type fxedges (block (rest (or (lits 0) (seq (pair sym names))))))
  (type FxSeen (block fxedges fxroots nints fxnotes fxnotes fxtimes int int nints nints)) (type fxgoal (pair sym int)) (type fxmoved (pair sym (pair sym (pair rlam nil))))
  (type fxgoals (or nil (pair int (seq (pair sym (seq (pair int fxgoal))))) (block (rest fxgoals)))) (type fxfound (pair fxgoals (seq fxmoved)))
  (takes refill-all sxb refstate rterms _ _) (gives refill-all (pair rterms refstate)) (takes let-binds-with rbinds rterms) (gives let-binds-with rbinds) (takes let-node rbinds rterms)

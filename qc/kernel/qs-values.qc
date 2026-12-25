@@ -254,7 +254,14 @@
                   (begin (cond ((%lt 0 sb) (indexed! v (i-a a) (i-a (i-b a)) sb)) ((%lt 0 sa) (indexed! v (i-b a) (i-a (i-a a)) sa)) (else (indexed! v (i-a a) (i-b a) 0)))
                          (if (konst? (i-a v)) 0 (address! vs v))))))))
 (define (scale-of v) (-> (Ins) int) (if (if (op-is? v (quote ishl)) (konst? (i-b v)) #f) (let ((k (i-imm (i-b v)))) (if (within? k 1 3) k 0)) 0))
-(define (indexed! v a b k) (-> (Ins Ins Ins int) int) (changes v) (begin (%store v I-A a) (%store v I-B b) (%store v I-CC k) 0))
+;; What is added to an index is added to the place, times the scale: addresses are words, so it holds for every index.
+(define (indexed! v a b k) (-> (Ins Ins Ins int) int) (changes v)
+  (let* ((by (added-to b)) (sum (%add (i-imm v) (%shl by k))))
+    (if (if (%eq by 0) #f (if (within? by -268435456 268435456) (fits-32? sum) #f))
+        (begin (%store v I-IMM sum) (indexed! v a (i-a b) k))
+        (begin (%store v I-A a) (%store v I-B b) (%store v I-CC k) 0))))
+(define (added-to b) (-> (Ins) int)
+  (case (i-op b) ((iadd) (if (konst? (i-b b)) (i-imm (i-b b)) 0)) ((isub) (if (konst? (i-b b)) (%sub 0 (i-imm (i-b b))) 0)) (else 0)))
 
 (define (fits-48? v) (-> (Ins) truth)
   (case (i-op v)

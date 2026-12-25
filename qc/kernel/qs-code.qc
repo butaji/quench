@@ -153,6 +153,7 @@
     ((floor) (begin (from-to! g v 102 #f 997899) (byte! g 9)))
     ((load) (let ((m (place-of! g v))) (begin (done! g v) (g-num! g GN-BUSY 0) (let ((d (give! g v NO-REG))) (cond ((%eq (%load v I-SIZE) 1) (enc! g 0 #f 4022 d m #f)) ((%eq (%load v I-SIZE) 2) (enc! g 0 #f 4023 d m #f)) (else (enc! g 0 (size-8? v) 139 d m #f)))))))
     ((store) (store-code! g v))
+    ((fill) (fill-code! g v))
     ((prefetch) (let ((p (get-reg! g (i-a v)))) (begin (done! g v) (enc! g 0 #f 3864 1 (AtMem p NO-REG 0 0) #f))))
     ((call call_indirect) (call-code! g v b))
     (else (fail (list (quote no-code) (i-op v))))))

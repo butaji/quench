@@ -11,7 +11,7 @@
 (define (here-at g) (-> (Gx) int) (g-num g GN-AT))
 (define (new-label! g) (-> (Gx) int) (changes g) (let ((l (g-num g GN-LABEL))) (begin (g-num! g GN-LABEL (%add l 1)) l)))
 
-(define (compiled f state calm) (-> (Fn int Marks) Code) (changes f) (let* ((y (sinks! f)) (z (kinds-settled! f)) (g (gx-of f state calm)) (ps (parts-made! g f))) (joined g f ps)))
+(define (compiled f state calm) (-> (Fn int Marks) Code) (changes f) (let* ((x (fills! f)) (y (sinks! f)) (z (kinds-settled! f)) (g (gx-of f state calm)) (ps (parts-made! g f))) (joined g f ps)))
 (define (gx-of f state calm) (-> (Fn int Marks) Gx)
   (let ((g (Gx f (arr 32 (no-ins f)) (arr GN-COUNT 0) (%bytes-new (%add 64 (%mul 4 (%load f F-IDS)))) (quote ()) (quote ()) (no-ins f) (quote ()) (order-at f 0) (arr (%load f F-IDS) (no-ins f)) (arr (%load f F-IDS) (no-ins f)) (quote ()) (quote ()) (quote ()) calm (Homes (arr 0 (no-ins f)) (arr 0 0) (arr 0 0) 0))))
     (begin (g-num! g GN-STATE state) (g-num! g GN-SIZE (%add 64 (%mul 4 (%load f F-IDS)))) g)))
