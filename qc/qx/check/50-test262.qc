@@ -201,7 +201,7 @@
     ((printed-laws) (check-laws (printed-laws)))
     ((helper-laws) (check-laws (helper-laws)))
     ((root-laws) (check-laws (root-laws)))
-    ((cleaned-laws) (check-laws (cleaned-laws)))
+    ((cleaned-laws) (check-laws (app (cleaned-laws) (c-generated-laws))))
     ((jones-laws) (check-laws (jones-laws)))
     ((jones-speed) (check-laws (jones-speed)))
     ((jones-qc) (check-laws (jones-qc)))
