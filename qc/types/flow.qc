@@ -55,7 +55,7 @@
     ((Logical op a b _) (if (str-is? op (if truth (quote &&) (quote ||))) (facts (facts env a truth) b truth) (if (str-is? op (if truth (quote ||) (quote &&))) (one-of-two env a b truth) env)))
     ((Binary op a b _)
      (cond ((asks-none? op b) (facts env (Logical (Word (quote ||)) (Binary (Word (quote ===)) a (Null) 0) (Binary (Word (quote ===)) a (Ident (Word (quote undefined)) 0) 0) 0) (if (str-is? op (quote ==)) truth (not truth))))
-           ((str-is? op (quote ===)) (fact-is env a b truth)) ((str-is? op (quote !==)) (fact-is env a b (not truth))) ((str-is? op (quote in)) (fact-in env a b truth)) ((str-is? op (quote instanceof)) (fact-made env a b truth)) (else env)))
+           ((str-is? op (quote ===)) (fact-is env a b truth)) ((str-is? op (quote !==)) (fact-is env a b (not truth))) ((str-is? op (quote in)) (fact-in env a b truth)) ((str-is? op (quote instanceof)) (fact-made env a b truth)) (else (learn-order env op a b truth))))
     ((Call f args _) (fact-call env env f args truth))
     (else env)))
 (define (asks-none? op b) (-> (Word Expr) truth) (if (if (str-is? op (quote ==)) #t (str-is? op (quote !=))) (match b ((Null) #t) ((Ident w _) (%eq? (word-text w) (quote undefined))) (else #f)) #f))
