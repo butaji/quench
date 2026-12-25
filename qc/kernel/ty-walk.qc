@@ -216,7 +216,9 @@
               (if (%null? more) (case op ((%lift %runs) (begin (use! st t (runs! st (if (%eq? op (quote %lift)) #t #f)) op 0 e) t)) ((%alloc) (let ((b (block-made! st e op t es env))) (begin (if (lit? (first-of es) 0) 0 (zero-at! st b -1 e)) b))) ((%peek) (begin (row-type! st e op ts es env) (word-gives! st (state-word st (first-of es) env)))) ((%as-block) (let ((v (var! st op))) (begin (use! st t (Tested (fresh) (is-kind! st 16) v) op 0 e) v))) ((%copy) (let ((v (var! st (quote copy)))) (begin (below! st t (Tested (fresh) (test! st (quote copy) (fn (i) (IsCopy i))) v)) v))) (else (row-type! st e op ts es env)))
                   (case op
                     ((%poke) (begin (word-fits! st e (state-word st (first-of es) env) (%car more)) (row-type! st e op ts es env)))
-                    ((%cons) (cell! st t (%car more)))
+                    ;; Share only the immutable type of a constructed pair within this group.
+                    ;; Ordered component IDs retain ownership and distinguish fresh variables.
+                    ((%cons) (let ((b (%car more))) (once! st CONS-TYPES (pair-key t b) (fn (i) (Cell i t b)))))
                     ((%seg-mark) (let ((a (raised! st)) (r (var! st (quote marked)))) (begin (use! st t (%load st S-BOUND) op 0 e) (use! st (%car more) (Arrow (fresh) (list1 (kinds! st 1)) r a) op 1 e) (use! st (exits! st) r op 1 e) r)))
                     ((%seg-bind) (let ((a (raised! st))) (begin (use! st t (%load st S-BOUND) op 0 e) (use! st (%car more) (Arrow (fresh) (list1 (kinds! st 1)) a a) op 1 e) a)))
                     ((%load) (let ((v (var! st (quote load)))) (begin (use! st (%car more) (kinds! st 1) op 1 e) (use! st t (Read (fresh) (known-index st (second es) env) v) op 0 e) v)))

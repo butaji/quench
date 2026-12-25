@@ -41,7 +41,7 @@
             (link (fn (l u)
               (if (new-pair (pair-key l u))
                   (begin (match l ((Var i _ _ _ _) (up i u)) (else 0)) (match u ((Var i _ _ _ _) (if (shared-up? l u) 0 (low i l))) (else 0)) #f) #t)))
-            (group (fn () (let ((n (%add 1 (%load c C-GROUPS)))) (begin (%store c C-GROUPS n) (%store c C-START (%load c C-NEXT)) (%store c C-STEPS 0) (%store c C-PAIRS (%alloc 1024)) (clear MEMO) (clear REGIONS) n)))))
+            (group (fn () (let ((n (%add 1 (%load c C-GROUPS)))) (begin (%store c C-GROUPS n) (%store c C-START (%load c C-NEXT)) (%store c C-STEPS 0) (%store c C-PAIRS (%alloc 1024)) (clear MEMO) (clear REGIONS) (clear CONS-TYPES) n)))))
         (let ((serve (fn (r) (match r
                 ((Done found) found)
                 ((Clear i k) (begin (clear i) (serve (k 0)))) ((Fresh k) (serve (k (next)))) ((NewVar n g d k) (serve (k (var n g d)))) ((NewWords m g e n k) (serve (k (words m g e n)))) ((NewUnion n k) (serve (k (union n))))
