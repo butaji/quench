@@ -163,7 +163,7 @@
   (match t ((Var _ _ _ _ _) (quote ()))
     (else (let ((m (mask-of t)) (f (type-facts t)))
             (if (any? (fn (p) (match p ((Open _ _) #t) (else #f))) (flat (list1 t))) (quote ())
-                (list1 (%cons x (facts-row (if (holds-tree? st (list1 t) (quote ())) m (%or m FLAT-ANSWER)) f (union-name t) x (parts-typed (list1 t) (quote ()) (quote ())))))))))))
+                (list1 (%cons x (facts-row (if (holds-tree? st (list1 t) (quote ())) m (%or m FLAT-ANSWER)) f (union-name t) x (parts-typed (list1 t) (quote ()) (quote ()))))))))))
 (define (parts-typed ts seen got) (-> ((seq Type) (seq int) (seq sym)) (seq sym))
   (if (%null? ts) got
       (let* ((t (%car ts)) (i (id-of t)))
