@@ -133,7 +133,7 @@
 (define (word-vl cx from) (fills cx) (let ((v (vl cx from))) (begin (emit! cx (list (quote is) v KIND-REF)) v)))
 (define (young! cx p) (-> (PCx (or sym int)) int) (fills cx) (fact! cx YOUNG p (num-at cx GC-TURN)))
 (define (young? cx p) (-> (PCx (or sym int)) int) (let ((e (tab-get (words-in cx YOUNG) p))) (if e (%eq? (%cdr e) (num-at cx GC-TURN)) 0)))
-(define (no-pointer? cx w) (cond ((int? w) #t) ((small? cx w) #t) ((%eq (word-fact cx w) FLOAT) #t) ((tab-get (words-in cx FLOATS) w) #t) ((tab-get (words-in cx BOOLS) w) #t) (else #f)))
+(define (no-pointer? cx w) (cond ((int? w) #t) ((raw? cx w) (small? cx w)) ((%eq (word-fact cx w) FLOAT) #t) ((tab-get (words-in cx FLOATS) w) #t) (else #f)))
 ;; A value that is no pointer needs no note, and before a full collection nothing is logged: both are asked here, before the call.
 ;; A WHOLE number is a pointer only when it is too large for a word, so it is asked about itself first and never reads the header.
 ;; PAST is a block of its own, so that no edge out of the cold code lies in the hot code.
@@ -181,7 +181,7 @@
            (start! cx join (list r) 0)
            r)))
 (define (int-word cx i) (-> (PCx (or sym int)) (or sym int)) (fills cx)
-  (if (small? cx i) (let ((w (box cx (TAG-INT) i))) (begin (word! cx INTS w i) (word-has! cx w SMALL-INT) w)) (int-word-tested cx i (fn (n) (shared-call cx (quote kq.box) (list n))))))
+  (if (small? cx i) (let ((w (box cx (TAG-INT) i))) (begin (word! cx INTS w i) w)) (int-word-tested cx i (fn (n) (shared-call cx (quote kq.box) (list n))))))
 (define (small? cx w) (-> (PCx (or sym int)) truth) (case (word-fact cx w) ((2 5) #t) (else #f)))
 (define (word-fact cx w) (let ((e (tab-get (counts-in cx WORD-FACTS) w))) (if e (%cdr e) NOT-INT)))
 ; What a word is known to be holds as long as the name that says it: a name bound in one branch says nothing in the other.

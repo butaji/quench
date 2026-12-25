@@ -410,7 +410,7 @@ after_push() {
 AFTER_RC=0
 first_ticket() {
   local now; now=$(date +%s)
-  for t in $(ls "$QUEUE" | sort); do
+  for t in $(ls "$QUEUE" | LC_ALL=C sort); do
     [ "$(cat "$QUEUE/$t" 2>/dev/null || echo 0)" -ge "$now" ] 2>/dev/null || { rm -f "$QUEUE/$t" "$HELD/$t"; continue; }
     [ "$QUEUE/$t" = "$TICKET" ] || ! passes_by "$QUEUE/$t" || continue
     echo "$QUEUE/$t"; return
