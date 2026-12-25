@@ -60,7 +60,7 @@ offer() {
   ln -sfn "$OFFER" target/qx-away
   beating "$OFFER/offer" 2>/dev/null & BEAT=$!
 }
-withdraw() { kill "$BEAT" 2>/dev/null || true; rm -f target/qx-away; rm -rf "$OFFER"; }
+withdraw() { kill "$BEAT" 2>/dev/null || true; rm -f target/qx-away; rm -rf "$OFFER" 2>/dev/null || true; }
 # bash push.sh row QX ROW: a claimed row of the running check, answered by its helper or run here.
 if [ "${1:-}" = row ]; then
   while [ ! -f "target/qx-away/$3.failed" ] && fresh "target/qx-away/$3.claim"; do

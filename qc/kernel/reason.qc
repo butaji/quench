@@ -489,9 +489,8 @@
   (let ((n (%load rs 4)) (to (tab-list calls x)))
     (begin (%store rs 4 (%add n 1)) (tab-set (%load rs 0) x n) (%store rs 3 (%cons x (%load rs 3)))
            (let ((low (fold (fn (y low) (min-int low (round-at rs calls y n))) n to)))
-             (begin (if (%eq low n) (begin (%store rs 5 (%cons (quote ()) (%load rs 5))) (round-shut! rs x (if (mem? x to) #t (not (last-in? x (%load rs 3)))))) 0) low)))))
+             (begin (if (%eq low n) (begin (%store rs 5 (%cons (quote ()) (%load rs 5))) (round-shut! rs x (if (mem? x to) #t (not (first-is? (%load rs 3) x))))) 0) low)))))
 (define (group-with y gs) (-> (sym (seq (seq sym))) (seq (seq sym))) (if (%null? gs) (list1 (list1 y)) (%cons (%cons y (%car gs)) (%cdr gs))))
-(define (last-in? x open) (-> (sym (seq sym)) truth) (if (%null? open) #f (%eq? (%car open) x)))
 (define (round-shut! rs x many) (-> (Rounds sym truth) int) (changes rs)
   (let ((open (%load rs 3)))
     (if (%null? open) 0

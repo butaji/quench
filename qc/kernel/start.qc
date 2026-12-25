@@ -12,7 +12,6 @@
 (define (given-args) (-> () (seq sym)) (let ((sp (gc-st S-SPARE))) (c-texts (%add sp 8) 0 (%word sp))))
 (define (quit why) (-> (sym) never) (begin (%sys-out 2 (%symcat (if (starts-with? why "Uncaught:\n") "" "quench: ") (%symcat why "\n"))) (%exit 1)))
 (define (after-dot t i) (-> (sym int) sym) (cond ((%lt i 0) t) ((%eq (%symbyte t i) 46) (%slice t (%add i 1) (%byte-len t))) (else (after-dot t (%sub i 1)))))
-(define (first-is? xs t) (-> ((seq sym) sym) truth) (if (%null? xs) #f (%eq? (%car xs) t)))
 (define (file-in rest) (-> ((seq sym)) (or nil sym)) (if (first-is? rest "-e") (let ((f (rest-of (rest-of rest)))) (if (%null? f) (first rest) (%car f))) (let ((f (plain-in rest))) (if (%null? f) (first rest) f))))
 (define (plain-in rest) (-> ((seq sym)) (or nil sym)) (cond ((%null? rest) rest) ((starts-with? (%car rest) "--") (plain-in (%cdr rest))) (else (%car rest))))
 (define (starts-with? t e) (-> (sym sym) truth) (if (%lt (%byte-len t) (%byte-len e)) #f (%eq? (%slice t 0 (%byte-len e)) e)))

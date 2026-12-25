@@ -14,6 +14,7 @@
 (define (drop xs n) (cond ((%null? xs) xs) ((%eq n 0) xs) (else (drop (%cdr xs) (%sub n 1)))))
 (define (take xs n) (if (pair? xs) (if (%eq? n 0) (quote ()) (%cons (%car xs) (take (%cdr xs) (%sub n 1)))) (quote ())))
 (define (first xs) (if (%null? xs) xs (%car xs)))
+(define (first-is? xs t) (-> ((seq sym) sym) truth) (if (%null? xs) #f (%eq? (%car xs) t)))
 (define (rest-of xs) (if (%null? xs) xs (%cdr xs)))
 (define (word-first ws) (-> ((seq sym)) sym) (if (pair? ws) (%car ws) ""))
 (define (last-of xs) (if (pair? xs) (let ((r (%cdr xs))) (if (pair? r) (last-of r) (%car xs))) (quote ())))
