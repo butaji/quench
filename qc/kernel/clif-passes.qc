@@ -183,7 +183,7 @@
     ((Lit _) (k e))
     ((Fun ps b) (k (Fun ps (anf-tail cx b))))
     ((Let bs b) (Let (conses cx bs) (anf cx b k)))
-    ((If c a o) (if (%eq? k identity) (anf-atom cx c (fn (cv) (If cv (anf-tail cx a) (anf-tail cx o)))) (let ((x (anf-temp cx (quote if)))) (Let (list (Bind x (anf-tail cx e))) (k (Name x))))))
+    ((If c a o) (if (%eq? k identity) (anf-atom cx c (fn (cv) (If cv (anf-tail cx a) (anf-tail cx o)))) (let ((x (anf-temp cx (quote way)))) (Let (list (Bind x (anf-tail cx e))) (k (Name x))))))
     ((Apply f es) (anf-atom cx f (fn (g) (anf-list cx es (fn (args) (k (Apply g args)))))))
     ((Op op es) (anf-list cx es (fn (args) (k (Op op args)))))
     ((Do _) (fail (quote not-after-rename)))
