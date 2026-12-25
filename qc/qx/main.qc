@@ -721,7 +721,7 @@
          (told (sized (app (border-facts lang fs) (app (keep data-form? (rows-told file)) (usual-types (record-types (in-roots (quote ("qc/kernel/shape.qc" "qc/kernel/heap.qc")))) (record-types fs)))) sizes)))
     (fn (program)
       (let ((term (if (%null? (made-fns program)) program (ways-shown program))))
-        (%cons file (%cons (sized (with-data file (app (made-rows term rows makers) ruled) groups) sizes) (%cons (with-heap term) (%cons told (%cons want more)))))))))
+        (%cons file (%cons (sized (with-data file (app (input-types lang) (app (made-rows term rows makers) ruled)) groups) sizes) (%cons (with-heap term) (%cons told (%cons want more)))))))))
 (define (rows-told file) (-> (str) (seq data)) (concat-map (fn (g) (if (named-group? g file) (kids-from g 1) (quote ()))) (forms-in "qc/shapes.qc")))
 (define (sized t sizes)
   (if (pair? t) (if (head-is? t (quote times)) (list (quote times) (tbl-get sizes (kid t 1) (kid t 1)) (sized (kid t 2) sizes)) (%cons (sized (%car t) sizes) (sized (%cdr t) sizes))) t))
