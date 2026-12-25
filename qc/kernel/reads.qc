@@ -1,6 +1,6 @@
 (define (seen-loads st t) (kept-same t (kl-in st (kl-put (quote ()) KL-ONCE (quote once) 1) (quote ()) t)))
 (define (known-loads st t) (let ((w (kl-times st (quote ()) t))) (if (%null? (map-get w KL-TWICE (quote ()))) t (kl-in st w (quote ()) t))))
-(define (loads-named st t n) (let ((u (known-loads st t))) (if (if (%eq n 0) #t (%eq? u t)) u (redone st t u (fn (t) (loads-named st t (%sub n 1)))))))
+(define (loads-named st t n) (fills st) (let ((u (known-loads st t))) (if (if (%eq n 0) #t (%eq? u t)) u (redone st t u (fn (t) (loads-named st t (%sub n 1)))))))
 (define KL-TWICE -1)
 (define (kl-base t) (if (if (kl-at-name? t) #t (kl-work? t)) (%sys-text t) (arg (rd-args t) 0)))
 (define (kl-at-name? t) (if (if (pair? t) (%eq? (%car t) (quote %slot)) #f) (if (sym? (arg (rd-args t) 0)) (sym? (arg (rd-args t) 1)) #f) #f))
