@@ -39,7 +39,7 @@
 (define (residual? got) (if (residual-output? got #f) #t (shorten got)))
 (define (JS-PROGRAM) (quote tests/js-forms.js))
 (define (facts-job file) (list (qx) (quote show) (quote analysis) file))
-(define (compiler-job file) (list (qx) (quote show) (quote compiler) file))
+(define (compiler-job file) (list (qx) (quote show) (quote compiler-image) file))
 (define (facts-text o)
   (let ((t (%sys-read (text (line (bytes o)))))) (if (%null? t) (begin (say (list (quote "no facts: ") o)) (%exit 1)) (%sys-text t))))
 (define (language-facts o) (%sys-show (kid (read-data (facts-text o)) 0)))
@@ -60,7 +60,7 @@
                            (facts-job (quote x.js))
                            (compiler-job (quote x.lua))
                            (compiler-job (quote x.js))))))
-    (Subject (image-of (text-nth t 0)) (image-of (text-nth t 5)) (text-nth t 1) (main-of (text-nth t 2)) (main-of (text-nth t 3)) (facts-text (text-nth t 4)) (language-facts (text-nth t 6)) (language-facts (text-nth t 7)) (facts-text (text-nth t 8)) (facts-text (text-nth t 9)))))
+    (Subject (image-of (text-nth t 0)) (image-of (text-nth t 5)) (text-nth t 1) (main-of (text-nth t 2)) (main-of (text-nth t 3)) (facts-text (text-nth t 4)) (language-facts (text-nth t 6)) (language-facts (text-nth t 7)) (image-of (text-nth t 8)) (image-of (text-nth t 9)))))
 (define (laws-small s)
   (match s
     ((Subject img maker _ js-in lua-in _ lua-ann js-ann _ _)
@@ -93,12 +93,12 @@
         (match l
           ((Large cogen _ _ _ _ _)
            (let ((t (projection-jobs (list (cogen-job cogen)
-                                    (run-by (quote comp-lua) lua-comp lua-in)
-                                    (run-by (quote comp-js) js-comp js-in)
+                                    (maker-job lua-comp (quote comp-lua) lua-in)
+                                    (maker-job js-comp (quote comp-js) js-in)
                                     (run-term (quote off-power-3) (list (quote let) (quote ((x 3))) (one-in power)))
                                     (run-term (quote off-p1-5) (list (quote let) (quote ((x 5))) (kid (read-data p1) 1)))
                                     (run-term (quote off-p1-10) (list (quote let) (quote ((x 10))) (kid (read-data p1) 1)))))))
-             (Half (image-of (text-nth t 0)) (text-nth t 1) (text-nth t 2) (drop t 3))))))))))
+             (Half (image-of (text-nth t 0)) (main-of (made (quote comp-lua) (text-nth t 1))) (main-of (made (quote comp-js) (text-nth t 2))) (drop t 3))))))))))
 (define (laws-made s m l h)
   (match s
     ((Subject _ _ _ _ _ spec-ann lua-ann js-ann _ _)
