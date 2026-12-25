@@ -7,7 +7,6 @@ local function executable()
   end
   return n
 end
-local first = executable()
 local function check(name, run, want)
   for _ = 1, 6 do
     local got = run()
@@ -15,6 +14,8 @@ local function check(name, run, want)
   end
 end
 check("for", function() local s = 0 for i = 1, 3000000 do s = (s + i) % 1000003 end return s end, 36)
+-- By now the compiler is loaded, so what grows from here on is compiled code.
+local first = executable()
 check("step down", function() local s = 0 for i = 3000000, 1, -3 do if i == 4 then break end s = (s + i) % 1000003 end return s end, 9)
 check("while", function() local i, s = 0, 0 while i <= 2000000 do i = i + 1 if i % 2 == 0 then goto next end s = s + 1 ::next:: end return s end, 1000001)
 check("repeat", function() local i = 0 repeat local j = i i = i + 1 until j == 2000000 return i end, 2000001)

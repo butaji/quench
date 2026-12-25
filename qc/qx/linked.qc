@@ -9,7 +9,7 @@
 (define (heat-by policy from) (if (%null? policy) policy (heat-from policy from)))
 (define (heat-from policy from)
   (let ((c (Compiler (quote ()) (quote ()) from (quote ()))))
-    (heat-new (fn (unit) (code-of c #f unit)) (fn (unit) (code-of c #t unit))
+    (heat-new (fn (unit) (code-of c #f unit)) (fn (unit) (code-of c #t unit)) (fn () (started-in c))
               policy)))
 (define USUAL (Policy 997 40000))
 (define (asked go)
