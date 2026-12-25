@@ -49,15 +49,14 @@ try out "a wrong answer beside a red row" 12 wrong
 is "the limit stays" "((speed 10))" "$(cat qc/qx/quench-limits.qc)"
 try in "a push that repairs the row" 10 ok; is "a repaired row is unlisted" none "$(red)"
 try out "the row turned red again" 12 ok
-# The count of open purity steps: at most the one in push.sh, then at most the lowest one of a pushed tip.
+# An open purity step is a failure, above zero, also when the pushed tip has the same count (user 12-25 00:45).
 rm -f "$QUENCH_SHARED/quench-repairs/open-lua.red"
-try out "more open steps than push.sh allows" 10 ok 3
-try in "open steps that do not rise" 10 ok 2
-try out "a wrong answer beside open steps" 10 wrong 2
-try out "a speed row that turns red beside open steps" 12 ok 2
-try in "fewer open steps" 10 ok 1
-try out "open steps that rise again" 10 ok 2
+try out "one open step" 10 ok 1
+echo 1 > open; git commit -qam "open step past the script"; git push -q origin v2-experimental
+try out "an open step that the tip has too" 10 ok 1
+is "nothing is listed for an open step" none "$(cut -d' ' -f1 "$QUENCH_SHARED/quench-repairs/open-lua.red" 2>/dev/null || echo none)"
 try in "no open steps" 10 ok 0
+
 try out "open steps after none" 10 ok 1
 # A submodule that a commit turned into a link to another tree's folder.
 printf '[submodule "data"]\n\tpath = data\n\turl = ../data\n' > .gitmodules; git add .gitmodules; git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),data"; mkdir data
