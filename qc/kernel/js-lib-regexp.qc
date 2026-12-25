@@ -142,7 +142,7 @@
       (def-accessor P (quote source)
         (rx-getter r (quote source) (fn (d) (rx-source-text (rxd-src d))) "(?:)") (quote ()) 4)
       (def-accessor P (quote flags)
-        (native-in r "get flags" 0 (fn (this args nt) (rx-flags-text (need-obj this)))) (quote ()) 4)
+        (native-fn-in r "get flags" 0 (fn (this n a b c nt) (rx-flags-text (need-obj this)))) (quote ()) 4)
       (def-accessor P (quote global) (rx-flag-getter r (quote global) RXF-G) (quote ()) 4)
       (def-accessor P (quote ignoreCase) (rx-flag-getter r (quote ignoreCase) RXF-I) (quote ()) 4)
       (def-accessor P (quote multiline) (rx-flag-getter r (quote multiline) RXF-M) (quote ()) 4)
