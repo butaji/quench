@@ -41,6 +41,7 @@
     ((GuestInt n) (cond ((%eq t GT-I64) (jbig-of-int n)) ((%eq t GT-I32) n) ((guest-ref-type? t) n) (else NOTNUM)))
     ((GuestFloat x) x)
     ((GuestNull _) NULL)
+    ((GuestVec _) (throw-type "cannot convert v128 to JavaScript"))
     ((GuestRef o)
      (if (%eq (%load o 0) G-EXTERN) (%load o 3)
          (let ((x ((%load (wasm-engine) E-FUNC-IN) o))) (if (%null? x) (JSRef (mkobj NULL (quote wasmref) o)) (JSRef (func-for api x "0"))))))))
