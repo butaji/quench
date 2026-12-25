@@ -41,7 +41,7 @@
         (known-row "max" 2 KNOWN-MATH)
         (known-row "min" 2 KNOWN-MATH)
         (br1 "hypot" 2 this-any (fn (t xs) (math-num (math-hypot (arg-rest-flt xs)))))
-        (bi1 "sumPrecise" 1 this-any arg-any (fn (t v) (math-num (sum-floats (map tofloat (sum-items v))))))
+        (bi1 "sumPrecise" 1 this-any arg-any (fn (t v) (math-num (exact-sum (map tofloat (sum-items v))))))
         (math-random-row)))
 
 (define (math-num f) (num-word f))
@@ -87,7 +87,7 @@
   (let ((v (iter-step rec #f)))
     (if (%eq? v DONE) acc
         (if (num? v) (sum-read rec (%cons v acc)) (begin (iter-close-quiet rec #f) (throw-type (quote not-number)))))))
-(define (sum-floats xs)
+(define (exact-sum xs)
   (cond ((any? fnan? xs) NOTNUM)
         ((if (any? is-pinf? xs) (any? is-ninf? xs) #f) NOTNUM)
         ((any? is-pinf? xs) POSINF)
