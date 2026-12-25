@@ -189,7 +189,7 @@
   (let ((count (fn (x n) (if (marked-new? x) (%add n 1) n))))
     (fold (fn (e n) (fold count n (edge-args e))) (fold (fn (v n) (fold count (fold count n (operands-of v)) (i-args v))) 0 (%load b B-BODY)) (%load b B-SUCC))))
 (define (marked-new? v) (-> (Ins) truth) (not (%null? (%load v I-NEW))))
-(define SEEN-MOST 256)
+(define SEEN-MOST 512)
 (define (reads-new? todo left seen) (-> ((seq Blk) int (seq Blk)) truth) (changes todo seen)
   (if (%null? todo) (seen-over #f seen)
       (let ((b (%car todo)))
