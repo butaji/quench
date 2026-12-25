@@ -1,5 +1,5 @@
 (define (DOOR-CASES) (-> () (seq (pair sym sym)))
-  (quote ((noname . without-a-type) (sourcenotype . without-a-type) (parm . without-a-type) (loadany . without-a-type) (anynosource . empty-facts) (addsym . wrong-type) (carint . without-a-type) (headint . wrong-type) (callint . wrong-type) (otherkind . false-type) (onearm . false-type) (inbody . false-type) (outofrange . false-type))))
+  (quote ((noname . without-a-type) (innerbare . without-a-type) (sourcenotype . without-a-type) (parm . without-a-type) (loadany . without-a-type) (anynosource . empty-facts) (addsym . wrong-type) (carint . without-a-type) (headint . wrong-type) (callint . wrong-type) (otherkind . false-type) (onearm . false-type) (inbody . false-type) (outofrange . false-type))))
 (define (door-law c) (-> ((pair sym sym)) Law)
   (let ((r (run-one (list (qx) (quote show) (quote untyped-term) (cat (list "qc/qx/check/door/" (%car c) ".term"))))))
     (Law (%symcat "door-refuses-" (%car c)) (if (%lt -1 (%find (outcome r) (cat (list "(" (%cdr c) " ")) 0)) #t (%symcat "the printer took " (%car c))))))
