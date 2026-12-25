@@ -1,6 +1,6 @@
 (cells VS-F VS-STATE VS-IDOM VS-CONSTS VS-NAMED VS-HELD VS-CALLS VS-HERE VS-OUT VS-KILLS VS-ENDS VS-COUNT VS-LEAD VS-WAIT)
 (data Known (Known (base Ins) (index Ins) (by int) (imm int) (size int) (value Ins) (from int) (place int) (stamp int)))
-(data (Vs state) (Vs (f Fn) (state int) (idom Ints64) (consts ValTab) (named NameTab) (held (seq Known)) (calls int) (here int) (out (seq Ins)) (kills Ints64) (ends (block (rest (seq Known)))) (count int) (lead (seq Blk)) (wait (seq Ins))))
+(data (Vs state) (Vs (f Fn) (state int) (idom Ints64) (consts (Tab (or int sym) Ins)) (named (Tab (or int sym) (seq Ins))) (held (seq Known)) (calls int) (here int) (out (seq Ins)) (kills Ints64) (ends (block (rest (seq Known)))) (count int) (lead (seq Blk)) (wait (seq Ins))))
 (define KEEP-MOST 25)
 (define OWN-PLACE 4)
 (define (ule? a b) (-> (int int) truth) (if (below? b a) #f #t))
