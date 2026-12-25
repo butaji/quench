@@ -1,6 +1,6 @@
 (cells HD-SEEN HD-TOPS HD-LAMS HD-KNOWN)
 (cells HD-LIFT HD-DEFS HD-MADE HD-WORDS)
-(define (handed st s t) (-> (sxb LoopSeen rterm) rterm) (if (%null? (hd-top t)) t (hd-done st (hd-seen s t) (hd-new) t)))
+(define (fns-handed st s t) (-> (sxb LoopSeen rterm) rterm) (if (%null? (hd-top t)) t (hd-done st (hd-seen s t) (hd-new) t)))
 (define (hd-seen s t) (-> (LoopSeen rterm) HdSeen)
   (let ((h (%alloc HD-KNOWN))) (begin (%store h HD-SEEN s) (%store h HD-TOPS (pt-table (hd-top t))) (%store h HD-LAMS (pt-table (loops-in t))) h)))
 (define (hd-asks? t) (-> (rterm) truth)
