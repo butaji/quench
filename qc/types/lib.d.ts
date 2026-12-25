@@ -6,6 +6,7 @@
 //  - JSON.stringify gives undefined for some objects (toJSON), JSON.parse gives unknown.
 // The operators are functions like any other. == and != are left out: they convert.
 interface More<out T> {}
+interface All<out T> {}
 interface Truthy {}
 interface KeyOf<T> {}
 interface At<T, K> {}
@@ -14,11 +15,12 @@ interface Both<out A, out B> {}
 interface Over<Name, Keys, From, As, Opt, Ro> {}
 type Exclude<T, U> = T extends U ? never : T;
 type Extract<T, U> = T extends U ? T : never;
+type Flatter<T> = T extends readonly (infer U)[] ? U : T;
 interface Operators {
   "typeof"(value: unknown): string;
   "void"(value: unknown): undefined;
   "!"(value: unknown): boolean;
-  "+"(value: number): number;
+  "+"(value: number | string | boolean | null | undefined): number;
   "-"(value: number): number;
   "~"(value: number): number;
   "++"(value: number): number;
@@ -67,36 +69,42 @@ interface Operators {
   ">="(left: number, right: number): boolean;
   ">="(left: string, right: string): boolean;
   "in"(name: string, of: object): boolean;
-  "instanceof"(value: unknown, of: object): boolean;
+  "instanceof"(value: unknown, of: object | ((...given: never[]) => unknown)): boolean;
 }
 // What + and a template turn into text without calling a method of the value.
 type Printed = string | number | boolean | bigint | null | undefined;
 
 interface Iterable<out T> {}
 
-// next gives undefined at the end: a generator that returns something else is refused.
-interface Generator<out T, out R = void, out N = unknown> extends Iterable<T> {
-  next(): IteratorStep<T>;
+interface Iterator<out T, out R = unknown, N = unknown> {
+  next(value?: N): IteratorResult<T, R>;
 }
-type IteratorStep<T> = { readonly done: false; readonly value: T } | { readonly done: true; readonly value: undefined };
-interface IterableIterator<out T> extends Iterable<T> {
+type IteratorResult<T, R = unknown> = { readonly done?: false; readonly value: T } | { readonly done: true; readonly value: R };
+interface Generator<out T, out R = void, N = unknown> extends Iterable<T>, Iterator<T, R, N> {
+  next(value?: N): IteratorStep<T, R>;
+  return(): IteratorStep<T, R | undefined>;
+  throw(why: unknown): IteratorStep<T, R>;
+}
+type IteratorStep<T, R = undefined> = { readonly done: false; readonly value: T } | { readonly done: true; readonly value: R };
+interface IterableIterator<out T> extends Iterable<T>, Iterator<T, undefined, unknown> {
   drop(count: number): IterableIterator<T>;
-  every(test: (item: T, index: number) => boolean): boolean;
+  every(test: (item: T, index: number) => unknown): boolean;
   filter<S extends T>(test: (item: T, index: number) => item is S): IterableIterator<S>;
-  filter(test: (item: T, index: number) => boolean): IterableIterator<T>;
-  find(test: (item: T, index: number) => boolean): T | undefined;
+  filter(test: (item: T, index: number) => unknown): IterableIterator<T>;
+  find(test: (item: T, index: number) => unknown): T | undefined;
   flatMap<U>(make: (item: T, index: number) => readonly U[]): IterableIterator<U>;
   forEach(use: (item: T, index: number) => void): void;
   map<U>(make: (item: T, index: number) => U): IterableIterator<U>;
   next(): IteratorStep<T>;
   reduce<U>(step: (sum: U, item: T, index: number) => U, from: U): U;
-  some(test: (item: T, index: number) => boolean): boolean;
+  some(test: (item: T, index: number) => unknown): boolean;
   take(count: number): IterableIterator<T>;
   toArray(): T[];
 }
 interface AsyncIterable<out T> {}
-interface AsyncGenerator<out T, out R = void, out N = unknown> extends AsyncIterable<T> {
-  next(): Promise<IteratorStep<T>>;
+interface AsyncGenerator<out T, out R = void, N = unknown> extends AsyncIterable<T> {
+  next(value?: N): Promise<IteratorStep<T, R>>;
+  return(): Promise<IteratorStep<T, R | undefined>>;
 }
 
 // Promises of promises are one promise when they run, and here too. No other object has then, so await opens nothing else.
@@ -137,15 +145,15 @@ interface ReadonlyArray<out T> extends Iterable<T> {
   at(index: number): T | undefined;
   concat<U>(...others: (readonly U[])[]): (T | U)[];
   entries(): IterableIterator<readonly [number, T]>;
-  every(test: (item: T, index: number, all: readonly T[]) => boolean): boolean;
+  every(test: (item: T, index: number, all: readonly T[]) => unknown): boolean;
   filter<S extends T>(test: (item: T, index: number, all: readonly T[]) => item is S): S[];
-  filter(test: (item: T, index: number, all: readonly T[]) => boolean): T[];
+  filter(test: (item: T, index: number, all: readonly T[]) => unknown): T[];
   find<S extends T>(test: (item: T, index: number, all: readonly T[]) => item is S): S | undefined;
-  find(test: (item: T, index: number, all: readonly T[]) => boolean): T | undefined;
-  findIndex(test: (item: T, index: number, all: readonly T[]) => boolean): number;
-  findLast(test: (item: T, index: number, all: readonly T[]) => boolean): T | undefined;
-  findLastIndex(test: (item: T, index: number, all: readonly T[]) => boolean): number;
-  flat<U>(this: readonly (readonly U[])[]): U[];
+  find(test: (item: T, index: number, all: readonly T[]) => unknown): T | undefined;
+  findIndex(test: (item: T, index: number, all: readonly T[]) => unknown): number;
+  findLast(test: (item: T, index: number, all: readonly T[]) => unknown): T | undefined;
+  findLastIndex(test: (item: T, index: number, all: readonly T[]) => unknown): number;
+  flat(): Flatter<T>[];
   flatMap<U>(make: (item: T, index: number, all: readonly T[]) => readonly U[]): U[];
   forEach(use: (item: T, index: number, all: readonly T[]) => void): void;
   includes(item: unknown, from?: number): boolean;
@@ -157,7 +165,7 @@ interface ReadonlyArray<out T> extends Iterable<T> {
   reduce<U>(step: (sum: U, item: T, index: number, all: readonly T[]) => U, from: U): U;
   reduceRight<U>(step: (sum: U, item: T, index: number, all: readonly T[]) => U, from: U): U;
   slice(from?: number, to?: number): T[];
-  some(test: (item: T, index: number, all: readonly T[]) => boolean): boolean;
+  some(test: (item: T, index: number, all: readonly T[]) => unknown): boolean;
   toReversed(): T[];
   toSorted(order?: (a: T, b: T) => number): T[];
   toSpliced(from: number, count?: number): T[];
@@ -281,11 +289,11 @@ interface TypedArray<T extends number | bigint, A> extends Iterable<T> {
   readonly length: number;
   at(index: number): T | undefined;
   entries(): IterableIterator<[number, T]>;
-  every(test: (item: T, index: number) => boolean): boolean;
+  every(test: (item: T, index: number) => unknown): boolean;
   fill(value: T, from?: number, to?: number): A;
-  filter(test: (item: T, index: number) => boolean): A;
-  find(test: (item: T, index: number) => boolean): T | undefined;
-  findIndex(test: (item: T, index: number) => boolean): number;
+  filter(test: (item: T, index: number) => unknown): A;
+  find(test: (item: T, index: number) => unknown): T | undefined;
+  findIndex(test: (item: T, index: number) => unknown): number;
   forEach(use: (item: T, index: number) => void): void;
   includes(item: T, from?: number): boolean;
   indexOf(item: T, from?: number): number;
@@ -298,7 +306,7 @@ interface TypedArray<T extends number | bigint, A> extends Iterable<T> {
   reverse(): A;
   set(items: readonly T[] | TypedArray<T, A>, at?: number): void;
   slice(from?: number, to?: number): A;
-  some(test: (item: T, index: number) => boolean): boolean;
+  some(test: (item: T, index: number) => unknown): boolean;
   sort(order?: (a: T, b: T) => number): A;
   subarray(from?: number, to?: number): A;
   values(): IterableIterator<T>;
@@ -315,6 +323,27 @@ interface Int8Array extends TypedArray<number, Int8Array> {}
 declare const Int8Array: TypedArrayConstructor<number, Int8Array>;
 interface Uint8Array extends TypedArray<number, Uint8Array> {}
 declare const Uint8Array: TypedArrayConstructor<number, Uint8Array>;
+type BufferCoding = "utf8" | "utf-8" | "hex" | "base64" | "base64url" | "latin1" | "ascii" | "binary" | "utf16le";
+interface Buffer extends Uint8Array {
+  equals(other: Uint8Array): boolean;
+  readUInt8(at?: number): number;
+  readUInt16BE(at?: number): number;
+  readUInt16LE(at?: number): number;
+  readUInt32BE(at?: number): number;
+  readUInt32LE(at?: number): number;
+  subarray(from?: number, to?: number): Buffer;
+  toString(coding?: BufferCoding, from?: number, to?: number): string;
+  write(text: string, at?: number): number;
+}
+declare const Buffer: {
+  alloc(size: number, fill?: number | string): Buffer;
+  byteLength(of: string | Uint8Array, coding?: BufferCoding): number;
+  compare(a: Uint8Array, b: Uint8Array): number;
+  concat(parts: readonly Uint8Array[], size?: number): Buffer;
+  from(text: string, coding?: BufferCoding): Buffer;
+  from(bytes: Uint8Array | ArrayBuffer | readonly number[]): Buffer;
+  isBuffer(value: unknown): value is Buffer;
+};
 interface Uint8ClampedArray extends TypedArray<number, Uint8ClampedArray> {}
 declare const Uint8ClampedArray: TypedArrayConstructor<number, Uint8ClampedArray>;
 interface Int16Array extends TypedArray<number, Int16Array> {}
@@ -465,6 +494,10 @@ declare const BigInt: BigIntConstructor;
 interface SymbolConstructor {
   (name?: string): symbol;
   for(name: string): symbol;
+  readonly asyncDispose: symbol;
+  readonly asyncIterator: symbol;
+  readonly dispose: symbol;
+  readonly iterator: symbol;
 }
 declare const Symbol: SymbolConstructor;
 
@@ -473,7 +506,7 @@ class Error {
   message: string;
   readonly stack?: string;
   readonly cause?: unknown;
-  constructor(message: string = "", options?: { readonly cause?: unknown }) { this.message = message; }
+  constructor(message: string = "", options?: ErrorOptions) { this.message = message; }
 }
 class TypeError extends Error {}
 class RangeError extends Error {}
@@ -594,8 +627,8 @@ declare const JSON: JSON;
 // The checker reads a call of assign as the fields it sets.
 interface ObjectConstructor {
   assign<T extends object>(target: T, ...from: never[]): T;
-  entries<T>(of: Readonly<Record<string, T>>): (readonly [string, T])[];
-  entries(of: object): (readonly [string, unknown])[];
+  entries<T>(of: Readonly<Record<string, T>>): [string, T][];
+  entries(of: object): [string, unknown][];
   freeze<T>(value: T): Readonly<T>;
   fromEntries<T>(entries: Iterable<readonly [string, T]>): Record<string, T>;
   groupBy<T, K extends string>(items: Iterable<T>, by: (item: T, index: number) => K): { [P in K]?: T[] };
@@ -620,6 +653,17 @@ interface Process {
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly stdout: { write(text: string): boolean };
+  readonly stderr: { write(text: string): boolean };
+  readonly execPath: string;
+  readonly pid: number;
+  readonly platform: string;
+  readonly version: string;
+  exitCode?: number;
+  cwd(): string;
+  exit(code?: number): never;
+  memoryUsage(): { readonly rss: number; readonly heapTotal: number; readonly heapUsed: number; readonly external: number; readonly arrayBuffers: number };
+  on(name: string, run: (...given: unknown[]) => void): Process;
+  uptime(): number;
 }
 declare const process: Process;
 interface Performance {
@@ -699,3 +743,118 @@ type ClassAccessorDecoratorResult<This, Value> = {
 };
 type ClassMemberDecoratorContext = ClassMethodDecoratorContext | ClassGetterDecoratorContext | ClassSetterDecoratorContext | ClassFieldDecoratorContext | ClassAccessorDecoratorContext;
 type DecoratorContext = ClassDecoratorContext | ClassMemberDecoratorContext;
+type ErrorOptions = { readonly cause?: unknown };
+type Disposable = { [Symbol.dispose](): void };
+type AsyncDisposable = { [Symbol.asyncDispose](): Promise<void> };
+type PropertyKey = string | number | symbol;
+declare function structuredClone(value: unknown): unknown;
+
+type NumberFormatOptions = { currency?: string; currencyDisplay?: "code" | "symbol" | "narrowSymbol" | "name"; maximumFractionDigits?: number; maximumSignificantDigits?: number; minimumFractionDigits?: number; minimumIntegerDigits?: number; minimumSignificantDigits?: number; notation?: "standard" | "scientific" | "engineering" | "compact"; signDisplay?: "auto" | "never" | "always" | "exceptZero" | "negative"; style?: "decimal" | "percent" | "currency" | "unit"; unit?: string; unitDisplay?: "short" | "long" | "narrow"; useGrouping?: boolean };
+type DateTimeFormatOptions = { dateStyle?: "full" | "long" | "medium" | "short"; day?: "numeric" | "2-digit"; era?: "long" | "short" | "narrow"; hour?: "numeric" | "2-digit"; hour12?: boolean; hourCycle?: "h11" | "h12" | "h23" | "h24"; minute?: "numeric" | "2-digit"; month?: "numeric" | "2-digit" | "long" | "short" | "narrow"; second?: "numeric" | "2-digit"; timeStyle?: "full" | "long" | "medium" | "short"; timeZone?: string; timeZoneName?: "short" | "long"; weekday?: "long" | "short" | "narrow"; year?: "numeric" | "2-digit" };
+interface FormatPart { readonly type: string; readonly value: string }
+interface NumberFormat { format(value: number | bigint): string; formatToParts(value: number | bigint): FormatPart[] }
+interface DateTimeFormat { format(date?: Date | number): string; formatToParts(date?: Date | number): FormatPart[]; formatRange(from: Date | number, to: Date | number): string }
+interface PluralRules { select(value: number): "zero" | "one" | "two" | "few" | "many" | "other" }
+interface Collator { readonly compare: (a: string, b: string) => number }
+interface RelativeTimeFormat { format(value: number, unit: "year" | "quarter" | "month" | "week" | "day" | "hour" | "minute" | "second" | "years" | "quarters" | "months" | "weeks" | "days" | "hours" | "minutes" | "seconds"): string }
+interface ListFormat { format(items: Iterable<string>): string }
+declare const Intl: {
+  readonly NumberFormat: { new (locales?: string | readonly string[], options?: NumberFormatOptions): NumberFormat };
+  readonly DateTimeFormat: { new (locales?: string | readonly string[], options?: DateTimeFormatOptions): DateTimeFormat };
+  readonly PluralRules: { new (locales?: string | readonly string[], options?: { type?: "cardinal" | "ordinal" }): PluralRules };
+  readonly Collator: { new (locales?: string | readonly string[], options?: { numeric?: boolean; sensitivity?: "base" | "accent" | "case" | "variant"; caseFirst?: "upper" | "lower" | "false" }): Collator };
+  readonly RelativeTimeFormat: { new (locales?: string | readonly string[], options?: { numeric?: "always" | "auto"; style?: "long" | "short" | "narrow" }): RelativeTimeFormat };
+  readonly ListFormat: { new (locales?: string | readonly string[], options?: { style?: "long" | "short" | "narrow"; type?: "conjunction" | "disjunction" | "unit" }): ListFormat };
+};
+
+interface URLSearchParams extends Iterable<[string, string]> {
+  readonly size: number;
+  append(name: string, value: string): void;
+  delete(name: string, value?: string): void;
+  entries(): IterableIterator<[string, string]>;
+  forEach(run: (value: string, name: string) => void): void;
+  get(name: string): string | null;
+  getAll(name: string): string[];
+  has(name: string, value?: string): boolean;
+  keys(): IterableIterator<string>;
+  set(name: string, value: string): void;
+  sort(): void;
+  toString(): string;
+  values(): IterableIterator<string>;
+}
+declare const URLSearchParams: { new (from?: string | Iterable<readonly [string, string]> | Readonly<Record<string, string>>): URLSearchParams };
+interface URL {
+  hash: string;
+  host: string;
+  hostname: string;
+  href: string;
+  readonly origin: string;
+  password: string;
+  pathname: string;
+  port: string;
+  protocol: string;
+  search: string;
+  readonly searchParams: URLSearchParams;
+  username: string;
+  toJSON(): string;
+  toString(): string;
+}
+declare const URL: { new (url: string | URL, base?: string | URL): URL; canParse(url: string, base?: string): boolean; parse(url: string, base?: string): URL | null };
+
+type Function = (...given: never[]) => unknown;
+interface Headers extends Iterable<[string, string]> {
+  append(name: string, value: string): void;
+  delete(name: string): void;
+  entries(): IterableIterator<[string, string]>;
+  forEach(run: (value: string, name: string) => void): void;
+  get(name: string): string | null;
+  has(name: string): boolean;
+  keys(): IterableIterator<string>;
+  set(name: string, value: string): void;
+  values(): IterableIterator<string>;
+}
+type HeadersInit = Headers | Readonly<Record<string, string>> | readonly (readonly [string, string])[];
+declare const Headers: { new (from?: HeadersInit): Headers };
+interface AbortSignal {
+  readonly aborted: boolean;
+  readonly reason: unknown;
+  addEventListener(name: "abort", run: () => void, options?: { readonly once?: boolean }): void;
+  removeEventListener(name: "abort", run: () => void): void;
+  throwIfAborted(): void;
+}
+declare const AbortSignal: { abort(why?: unknown): AbortSignal; any(of: readonly AbortSignal[]): AbortSignal; timeout(wait: number): AbortSignal };
+interface AbortController {
+  readonly signal: AbortSignal;
+  abort(why?: unknown): void;
+}
+declare const AbortController: { new (): AbortController };
+type BodyInit = string | Uint8Array | ArrayBuffer | URLSearchParams;
+type RequestInit = { readonly method?: string; readonly headers?: HeadersInit; readonly body?: BodyInit | null; readonly signal?: AbortSignal | null; readonly redirect?: "follow" | "error" | "manual" };
+interface Request {
+  readonly bodyUsed: boolean;
+  readonly headers: Headers;
+  readonly method: string;
+  readonly signal: AbortSignal;
+  readonly url: string;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  clone(): Request;
+  json(): Promise<unknown>;
+  text(): Promise<string>;
+}
+declare const Request: { new (url: string | URL | Request, how?: RequestInit): Request };
+interface Response {
+  readonly bodyUsed: boolean;
+  readonly headers: Headers;
+  readonly ok: boolean;
+  readonly redirected: boolean;
+  readonly status: number;
+  readonly statusText: string;
+  readonly url: string;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  clone(): Response;
+  json(): Promise<unknown>;
+  text(): Promise<string>;
+}
+type ResponseInit = { readonly status?: number; readonly statusText?: string; readonly headers?: HeadersInit };
+declare const Response: { new (body?: BodyInit | null, how?: ResponseInit): Response; error(): Response; json(value: unknown, how?: ResponseInit): Response; redirect(url: string | URL, status?: number): Response };
+declare function fetch(url: string | URL | Request, how?: RequestInit): Promise<Response>;

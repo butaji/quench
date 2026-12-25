@@ -14,11 +14,14 @@ for f in loop-kinds type-metatables mixed-numbers shifts; do t tests/lua-$f.lua
 t --no-jit tests/lua-$f.lua
 done
 t tests/lua-hot-address.lua
+i=$(mktemp) && target/quench-dev tests/lua-stdin.lua input > "$i"; for m in '' --no-jit; do t $m tests/lua-stdin.lua < "$i"; done; rm -f "$i"
+for m in '' --no-jit; do target/quench-dev $m tests/lua-finalizers.lua 2>/dev/null; t $m tests/lua-finalizers.lua leave; done
 t tests/lua-hot-field-loop.lua
 t tests/lua-hot-count.lua
 t tests/lua-hot-empty-field.lua
 t tests/js-array-holes.js
 for m in '' --no-jit; do t $m tests/js-wasm-errors.js
+t $m tests/js-large-texts.js
 done
 t tests/js-global-read.js
 t tests/js-hot-class.js
@@ -35,6 +38,8 @@ t tests/js-names-like-tags.js
 t --no-jit tests/js-names-like-tags.js
 t tests/js-destruct.js
 t --no-jit tests/js-destruct.js
+t tests/js-old-queue.js
+t --no-jit tests/js-old-queue.js
 t tests/js-keys.js
 t --no-jit tests/js-keys.js
 t tests/js-hot-loop.js
@@ -48,6 +53,9 @@ t tests/js-switch.js
 t --no-jit tests/js-switch.js
 t tests/js-timers.js
 t tests/js-http.mjs
+t tests/js-http2.mjs
+t --no-jit tests/js-http2.mjs
+t tests/js-worker.mjs
 ok python3 tests/js-http.py target/quench-dev
 t tests/js-prototype-changes.js
 t --no-jit tests/js-prototype-changes.js

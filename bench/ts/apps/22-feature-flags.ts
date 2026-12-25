@@ -1,4 +1,5 @@
 // flag evaluation at the edge: rules, segments and percentage rollouts | data/flags.json
+"use sound";
 import { readFileSync } from "node:fs";
 
 interface User { id: string; country: string; plan: "free" | "pro" | "team"; version: number }
@@ -19,4 +20,4 @@ function main(file: string): void {
   const { flags, users } = JSON.parse(readFileSync(file, "utf8")) as { flags: Flag[]; users: User[] };
   for (const f of flags) { const on = users.filter(u => evaluate(f, u)); console.log(`${f.key}: ${on.length}/${users.length} ${on.slice(0, 5).map(u => u.id).join(" ")}`); }
 }
-if (process.argv[2] === "--help") console.log("usage: feature-flags FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: feature-flags FILE"); else main(process.argv[2]!);

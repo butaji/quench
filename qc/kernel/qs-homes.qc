@@ -1,19 +1,27 @@
 ;; In a function of very many blocks, a value that is read far from where it is made lives in a slot of its own, and no block between speaks of it.
+;; Far is counted in usual blocks for a value that a usual block makes: rare blocks between, and a rare reader, do not send it to memory.
 ;; Which of these homes are live is worked out as for any other value: a row of bits for each block has those that some way from the block's start reads before it makes them.
 ;; So a map names no home that nothing reads any more, homes that are never live together share a slot, and only one that is live at the function's start has to be emptied there.
 (define MANY-BLOCKS 512)
 (define FAR-BLOCKS 64)
+(define FAR-USUAL 1024)
 (define HOME-UP 5) (define HOME-LOW 31)
 (define (home? g x) (-> (Gx Ins) truth) (if (none? x) #f (if (homed? x) (not (made-again? g x)) #f)))
 (define (homes! g f) (-> (Gx Fn) int) (changes f g)
   (if (%lt (order-len f) MANY-BLOCKS) 0
-      (begin (each-ordered (fn (b) (begin (%store b B-NEED #t) (each (fn (p) (begin (%store p I-BEFORE (%load b B-AT)) 0)) (%load b B-PARAMS)) (each (fn (v) (begin (%store v I-BEFORE (%load b B-AT)) 0)) (%load b B-BODY)))) f)
-             (each-ordered (fn (b) (begin (each (fn (v) (if (folded? v) 0 (each-read (fn (x) (home-of! g x (%load b B-AT))) g v))) (%load b B-BODY)) (each (fn (e) (homes-of! g (edge-args e) (%load b B-AT))) (%load b B-SUCC)))) f)
-             (let ((late (fold (fn (k vs) (let ((b (order-at f k))) (homes-onto g (%load b B-BODY) (homes-onto g (%load b B-PARAMS) vs)))) (quote ()) (range 0 (order-len f))))) (if (pair? late) (homes-live! g f late (len late)) 0)))))
+      (let ((far (usual-before f)))
+        (begin (each-ordered (fn (b) (begin (%store b B-NEED #t) (each (fn (p) (begin (%store p I-BEFORE (%load b B-AT)) 0)) (%load b B-PARAMS)) (each (fn (v) (begin (%store v I-BEFORE (%load b B-AT)) 0)) (%load b B-BODY)))) f)
+             (each-ordered (fn (b) (begin (each (fn (v) (if (folded? v) 0 (each-read (fn (x) (home-of! g far x (%load b B-AT))) g v))) (%load b B-BODY)) (each (fn (e) (homes-of! g far (edge-args e) (%load b B-AT))) (%load b B-SUCC)))) f)
+             (let ((late (fold (fn (k vs) (let ((b (order-at f k))) (homes-onto g (%load b B-BODY) (homes-onto g (%load b B-PARAMS) vs)))) (quote ()) (range 0 (order-len f))))) (if (pair? late) (homes-live! g f late (len late)) 0))))))
 (define (homes-onto g xs vs) (-> (Gx (seq Ins) (seq Ins)) (seq Ins)) (fold (fn (x vs) (if (home? g x) (%cons x vs) vs)) vs xs))
-(define (homes-of! g xs k) (-> (Gx (seq Ins) int) int) (changes xs) (each (fn (x) (home-of! g x k)) xs))
-(define (home-of! g x k) (-> (Gx Ins int) int) (changes x)
-  (if (if (none? x) #f (if (made-again? g x) #t (if (%lt FAR-BLOCKS (magnitude (%sub k (%load x I-BEFORE)))) (%le (%load x I-KIND) HELD-REF) #f))) (begin (%store x I-SPOT HOMED) 0) 0))
+(define (far-apart? usual at made k) (-> (int int int int) truth)
+  (cond ((%lt usual 0) (%lt FAR-BLOCKS (magnitude (%sub k made)))) ((%lt at 0) #f) (else (%lt FAR-USUAL (magnitude (%sub at usual))))))
+(define (homes-of! g far xs k) (-> (Gx Ints64 (seq Ins) int) int) (changes xs) (each (fn (x) (home-of! g far x k)) xs))
+(define (usual-before f) (-> (Fn) Ints64) (let ((far (arr (order-len f) 0))) (begin (usual-from! f far 0 0) far)))
+(define (usual-from! f far k got) (-> (Fn Ints64 int int) int) (changes far)
+  (cond ((%le (order-len f) k) 0) ((%load (order-at f k) B-COLD) (begin (%store far k (%sub -1 got)) (usual-from! f far (%add k 1) got))) (else (begin (%store far k got) (usual-from! f far (%add k 1) (%add got 1))))))
+(define (home-of! g far x k) (-> (Gx Ints64 Ins int) int) (changes x)
+  (if (if (none? x) #f (if (made-again? g x) #t (if (far-apart? (%load far (%load x I-BEFORE)) (%load far k) (%load x I-BEFORE) k) (%le (%load x I-KIND) HELD-REF) #f))) (begin (%store x I-SPOT HOMED) 0) 0))
 
 ;; LATE has the homes from the last block that makes one to the first.
 (define (homes-live! g f late n) (-> (Gx Fn (seq Ins) int) int) (changes g f late)
@@ -36,11 +44,11 @@
       (let* ((n (home-number h x)) (at (%add (%mul k (%load h H-WIDE)) (%shr n HOME-UP)))) (begin (%store (%load h H-LIVE) at (%or (%load (%load h H-LIVE) at) (%shl 1 (%and n HOME-LOW)))) 0)) 0))
 (define (row-word h k w) (-> (Homes int int) int) (%load (%load h H-LIVE) (%add (%mul k (%load h H-WIDE)) w)))
 (define (out-word h b w) (-> (Homes Blk int) int) (fold (fn (e bits) (%or bits (row-word h (%load (edge-to e) B-AT) w))) 0 (%load b B-SUCC)))
-(define (made-in vs k) (-> ((seq Ins) int) (seq Ins)) (if (pair? vs) (if (%eq (%load (%car vs) I-BEFORE) k) (%cons (%car vs) (made-in (%cdr vs) k)) (quote ())) (quote ())))
+(define (made-before vs k) (-> ((seq Ins) int) (seq Ins)) (if (pair? vs) (if (%eq (%load (%car vs) I-BEFORE) k) (%cons (%car vs) (made-before (%cdr vs) k)) (quote ())) (quote ())))
 (define (made-bits h vs w) (-> (Homes (seq Ins) int) int) (fold (fn (v bits) (let ((n (home-number h v))) (if (%eq (%shr n HOME-UP) w) (%or bits (%shl 1 (%and n HOME-LOW))) bits))) 0 vs))
 (define (home-rounds! h f late) (-> (Homes Fn (seq Ins)) int) (changes h) (if (home-round! h f (%sub (order-len f) 1) late #f) (home-rounds! h f late) 0))
 (define (home-round! h f k vs changed) (-> (Homes Fn int (seq Ins) bool) bool) (changes h)
-  (if (%lt k 0) changed (let ((made (made-in vs k))) (home-round! h f (%sub k 1) (drop vs (len made)) (row-grown! h (order-at f k) k made 0 changed)))))
+  (if (%lt k 0) changed (let ((made (made-before vs k))) (home-round! h f (%sub k 1) (drop vs (len made)) (row-grown! h (order-at f k) k made 0 changed)))))
 (define (row-grown! h b k made w changed) (-> (Homes Blk int (seq Ins) int bool) bool) (changes h)
   (if (%lt w (%load h H-WIDE))
       (let* ((was (row-word h k w)) (out (out-word h b w)) (now (if (%eq out 0) was (%or was (%and out (%xor (made-bits h made w) -1))))))
@@ -59,7 +67,7 @@
 ;; One that is live at the function's start, where nothing has made it, shares its slot with none.
 (define (home-slots! g h vs seen) (-> (Gx Homes (seq Ins) Ints64) int) (changes g vs) (fills seen)
   (if (pair? vs)
-      (let* ((k (%load (%car vs) I-BEFORE)) (made (made-in vs k)))
+      (let* ((k (%load (%car vs) I-BEFORE)) (made (made-before vs k)))
         (begin (each-home h k (fn (v) (let ((s (%load v I-SLOT))) (if (%lt s 0) (fail (quote home-read-before-it-is-made)) (begin (%store seen s k) 0)))))
                (each (fn (v) (if (%le 0 (%load v I-SLOT)) 0 (let ((s (slot-unseen seen (g-num g GN-HOMES) k))) (begin (%store seen s k) (%store v I-SLOT s) (g-num! g GN-SLOTS (max-int (g-num g GN-SLOTS) (%add s 1))))))) made)
                (home-slots! g h (drop vs (len made)) seen)))

@@ -21,7 +21,11 @@
 (define DT-TZ-HOURS-MAX 23)
 (define DT-ISO-YEAR-MAX 9999)
 
-(define (date-pad n w) (tpad-start (%symbytes (int-codes n)) w "0"))
+(define (date-pad n w) (-> (int int) sym)
+  (if (%le (pow10 w) n) (%sys-text n)
+      (let* ((t (%bytes-new w))
+             (put (fn (i n) (if (%lt i 0) t (let* ((q (%div n 10)) (set (%byte-set t i (%add 48 (%sub n (%mul 10 q)))))) (put (%sub i 1) q))))))
+        (put (%sub w 1) n))))
 (define (date-year-text y)
   (if (%lt y 0) (tcat "-" (date-pad (%sub 0 y) DT-YEAR-DIGITS)) (date-pad y DT-YEAR-DIGITS)))
 (define (date-iso-year-text y)
@@ -126,7 +130,7 @@
           (else (date-iso-time s q len y m 1)))))
 (define (date-iso-day s len y m p)
   (let ((d (date-digits s p DT-PAIR-DIGITS)) (q (%add p DT-PAIR-DIGITS)))
-    (cond ((if (%lt d 1) #t (%lt (cal-days-in-month y m) d)) NOTNUM)
+    (cond ((if (%lt d 1) #t (%lt 31 d)) NOTNUM)
           ((%le len q) (date-time-clip (date-raw-of y (%sub m 1) d 0 0 0 0)))
           (else (date-iso-time s q len y m d)))))
 (define (date-iso-time s p len y m d)
@@ -174,7 +178,7 @@
       NOTNUM))
 (define (date-fields-valid? y mon d hh mi sec)
   (if (if (%lt mon 1) #t (%lt DT-MONTHS-PER-YEAR mon)) #f
-      (if (if (%lt d 1) #t (%lt (cal-days-in-month y mon) d)) #f
+      (if (if (%lt d 1) #t (%lt 31 d)) #f
           (if (%lt y 0) #f (date-clock-valid? hh mi sec 0)))))
 (define (date-month-of name) (date-month-of-from name 0))
 (define (date-month-of-from name i)
@@ -197,7 +201,7 @@
 (define (date-loose-sep-bad? s yr mo len)
   (if (%lt (%cdr yr) 0) #t (if (date-at? s (%car yr) len DT-CH-MINUS) (if (date-at? s (%car mo) len DT-CH-MINUS) #f #t) #t)))
 (define (date-loose-date-bad? y m d)
-  (if (if (%lt m 1) #t (%lt DT-MONTHS-PER-YEAR m)) #t (if (%lt d 1) #t (%lt (cal-days-in-month y m) d))))
+  (if (if (%lt m 1) #t (%lt DT-MONTHS-PER-YEAR m)) #t (if (%lt d 1) #t (%lt 31 d))))
 (define (date-loose-time s p len y m d)
   (let* ((hr (date-num s p DT-PAIR-DIGITS))
          (mn (date-num s (%add (%car hr) 1) DT-PAIR-DIGITS))

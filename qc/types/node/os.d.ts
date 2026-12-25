@@ -1,0 +1,11 @@
+export declare const EOL: string;
+export declare function hostname(): string;
+export declare function homedir(): string;
+export declare function tmpdir(): string;
+export declare function platform(): string;
+export declare function arch(): string;
+export declare function release(): string;
+export declare function totalmem(): number;
+export declare function freemem(): number;
+export declare function uptime(): number;
+export declare function availableParallelism(): number;

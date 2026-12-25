@@ -49,32 +49,34 @@ Trusted are Lean, the semantics in `proof/Jones.lean`, and the extraction of QC 
 
 ## 50 TypeScript apps against Bun and Node
 
-[bench/ts/apps](bench/ts/apps) holds 50 small command-line programs of the kinds people write: a commit hook, a CSV report, a webhook signature check, a rate limiter, an i18n catalogue, a cron calculator. Each reads a small file from `bench/ts/data`, and all three runtimes must print the same. The goal for each app, against the better of Bun and Node: at most 0.75 of the startup time, 0.25 of the memory and 0.5 of the time for the whole job.
+[bench/ts/apps](bench/ts/apps) holds 50 small command-line programs of the kinds people write: a commit hook, a CSV report, a webhook signature check, a rate limiter, an i18n catalogue, a cron calculator. Each reads a small file from `bench/ts/data`, and all three runtimes must print the same. Every one of them passes `qx types`: no `any`, and each claim that a type cannot prove is tested as the program runs (`"use sound"`). The goal for each app, against the better of Bun and Node: at most 0.75 of the startup time, 0.25 of the memory and 0.5 of the time for the whole job.
 
 | | Apps that meet the goal | Mean ratio | Worst app | Quench | Bun 1.4.5 | Node 22.24 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Startup (`--help`) | 50 of 50 | 0.17 | 0.21 | 1.5 ms | 8.9 ms | 72.6 ms |
-| Peak memory | 50 of 50 | 0.15 | 0.19 | 4.2 MB | 27.9 MB | 59.9 MB |
-| Whole job | 50 of 50 | 0.24 | 0.35 | 2.3 ms | 9.6 ms | 73.4 ms |
+| Startup (`--help`) | 50 of 50 | 0.19 | 0.64 | 1.4 ms | 7.1 ms | 52.3 ms |
+| Peak memory | 47 of 50 | 0.22 | 0.89 | 6.8 MB | 28.8 MB | 60.0 MB |
+| Whole job | 47 of 50 | 0.23 | 0.61 | 1.8 ms | 7.5 ms | 52.7 ms |
 
-Compiled first with `quench aot`, the mean ratios are 0.09, 0.14 and 0.16; compiling is not counted.
+47 of 50 apps meet all three. Three don't: `40-slugify`, `47-metrics` and `49-sse-stream`. They print values that the parser can't prove to be text, so they start Node's whole library (about 25 MB) to be able to print an object as Node does.
 
-These are medians of 15 runs on one 4-core Linux machine (24 December 2026), means over the apps; ratios are geometric means. `QUENCH=target/quench-dev python3 bench/ts/run.py [--aot]` repeats them. `python3 bench/ts/order.py` renews the link orders that memory depends on.
+Compiled first with `quench aot`, the mean ratios are 0.10, 0.17 and 0.13, and the same three apps miss the memory goal; compiling is not counted.
+
+These are medians of 15 runs on one 4-core Linux machine (25 December 2026, a `build-dev` binary), means over the apps; ratios are geometric means. `QUENCH=target/quench-dev python3 bench/ts/run.py [--aot] [-n RUNS]` repeats them.
 
 **The lead is in short jobs.** On the same programs with larger inputs it shrinks and turns round (whole job, ms, median of 5):
 
 | | Input | Quench | Bun | Node |
 | --- | --- | --- | --- | --- |
-| CSV report | 10x | 13.0 | 13.4 | 96.1 |
-| | 100x | 139.2 | 37.0 | 104.3 |
-| Access log | 10x | 8.2 | 12.6 | 93.6 |
-| | 100x | 71.0 | 34.4 | 96.9 |
-| Cache simulation | 10x | 11.8 | 13.1 | 96.5 |
-| | 100x | 107.9 | 39.3 | 92.8 |
-| Payment check | 10x | 17.8 | 12.1 | 90.2 |
-| | 100x | 174.6 | 26.8 | 120.9 |
+| CSV report | 10x | 11.5 | 12.4 | 75.3 |
+| | 100x | 72.4 | 31.1 | 80.8 |
+| Access log | 10x | 4.9 | 11.4 | 72.6 |
+| | 100x | 44.8 | 28.8 | 76.6 |
+| Cache simulation | 10x | 7.7 | 11.2 | 72.6 |
+| | 100x | 62.9 | 32.8 | 74.5 |
+| Payment check | 10x | 13.2 | 10.9 | 73.3 |
+| | 100x | 110.4 | 22.9 | 97.0 |
 
-At 100 times the input Bun is 2 to 6.5 times faster than Quench, and Node is faster on three of the four.
+At 100 times the input Bun is 1.6 to 4.8 times faster than Quench, and Node is faster on the payment check.
 
 ## Two programs
 
@@ -106,7 +108,9 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 
 ## TypeScript
 
-`quench app.ts` runs with no build step. A `.ts` file that imports or exports is a module, as is every `.mts` file; any other `.ts` file is a script. Running a file does not check its types: `qx types app.ts` does, and refuses what it cannot prove.
+`quench app.ts` runs with no build step. A `.ts` file that imports or exports is a module, as is every `.mts` file; any other `.ts` file is a script. Running a file does not check its types: `qx types app.ts` does, and refuses what it cannot prove. A file whose first statement is `"use sound"` may also claim what no type proves, and each claim is tested as the program runs: `x!`, `(record[name]!)`, a write inside a list or a record such as `items[i]! = v`, `JSON.parse(text) as T`, and `x as T` where `T` is a plain type such as `"low" | "high" | number`. A claim that does not hold throws a TypeError. `T` may be made of plain types, arrays, tuples, records, unions, `keyof`, enums, and object types and interfaces declared in that file, or be `Error`; another class, a function or a generic type cannot be tested, so the checker refuses that cast. Node and `tsc` read the same file and ignore the word.
+
+A brand, such as `type Id = string & { readonly [tag]: "Id" }`, exists only in types: `text as Id` is allowed wherever `text` is proven to be a string, nothing else becomes an `Id` by accident, and the brand itself cannot be read. A method that uses `this` cannot be taken off its object, and `yield` may give `undefined`, because a loop sends nothing. An object type with a field of type `never` has no values, so a `Result<never, E>` fits any `Result<T, E>`. A rest parameter must hold an array, and a type with a setter takes only objects that have one. The library states the web's own objects (`fetch`, `Request`, `Response`, `Headers`, `AbortController`) and the everyday parts of `fs`, `fs/promises`, `http`, `crypto`, `events`, `os`, `url`, `util`, `assert` and `timers/promises`; other modules need a declaration file.
 
 `number` makes a program faster and never changes its answers. A variable that the types show to hold a float stays a raw float, so arithmetic skips the whole-number test that JS needs after each step. A value that breaks its annotation takes the JS path ([tests/ts-types.ts](tests/ts-types.ts)).
 

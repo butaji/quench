@@ -20,7 +20,7 @@
 (define (map2 f xs ys) (if (if (pair? xs) (pair? ys) #f) (let ((y (f (%car xs) (%car ys)))) (%cons y (map2 f (%cdr xs) (%cdr ys)))) (quote ())))
 (define (map f xs) (if (pair? xs) (let ((y (f (%car xs)))) (%cons y (map f (%cdr xs)))) (quote ())))
 (define (concat-map f xs) (if (pair? xs) (app (f (%car xs)) (concat-map f (%cdr xs))) (quote ())))
-(define (keep p xs) (if (pair? xs) (let ((x (%car xs))) (if (p x) (%cons x (keep p (%cdr xs))) (keep p (%cdr xs)))) (quote ())))
+(define (keep p xs) (if (pair? xs) (if (p (%car xs)) (let ((more (keep p (%cdr xs)))) (if (%eq? more (%cdr xs)) xs (%cons (%car xs) more))) (keep p (%cdr xs))) (quote ())))
 (define (each f xs) (if (pair? xs) (begin (f (%car xs)) (each f (%cdr xs))) 0))
 (define (gather f xs acc) (if (pair? xs) (f (%car xs) (gather f (%cdr xs) acc)) acc))
 (define (map-on f xs s)
@@ -113,3 +113,4 @@
 (define (kid-text t i) (text-or-empty (kid t i)))
 (define (after-last b s i) (-> (int sym int) int) (if (%lt 0 i) (if (%eq (%symbyte s (%sub i 1)) b) i (after-last b s (%sub i 1))) 0))
 (define (magnitude n) (-> (int) int) (if (%lt n 0) (%sub 0 n) n))
+(define (list2-onto a b xs) (%cons a (%cons b xs)))

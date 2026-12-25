@@ -85,5 +85,5 @@
 (define (this-finreg v) (if (cls? v (quote finreg)) (%load v 3) (throw-type (quote incompatible-receiver))))
 (define (str-at? s t i j) (if (%lt (%symbyte t j) 0) #t (if (%eq? (%symbyte s (%add i j)) (%symbyte t j)) (str-at? s t i (%add j 1)) #f)))
 (define (ta-unfixed? o)
-  (match (ty-d o) ((TyView _ _ _ n buf) (if (%lt n 0) #t (if (cls? buf (quote sharedarraybuffer)) #f (%lt -1 (ty-ab-max buf)))))))
+  (match (ty-d o) ((TyView _ _ _ n buf _ _) (if (%lt n 0) #t (if (cls? buf (quote sharedarraybuffer)) #f (%lt -1 (ty-ab-max buf)))))))
 (define (try-prevent o) (-> (JSObject) (or int bool)) (if (if (cls? o (quote typed)) (ta-unfixed? o) #f) #f (prevent-extensions o)))

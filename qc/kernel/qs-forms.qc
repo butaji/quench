@@ -21,6 +21,7 @@
 (data (Fn state) (Fn (way int) (blocks Blks) (count int) (order Blks) (ids int) (name sym) (none Ins) (nowhere Blk)))
 
 (define NEVER 1073741824)
+(define OWN-WORD 3)
 (define NO-REG 255)
 (define (new-ins n op)
   (let ((v (%alloc I-WORDS)))
@@ -50,6 +51,7 @@
 (define (call-form? v) (-> (Ins) truth) (case (i-op v) ((call call_indirect) #t) (else #f)))
 (define (loud-call? v) (-> (Ins) truth) (if (call-form? v) (not (%eq (%load v I-WAY) 1)) #f))
 (define (equal-test? v) (-> (Ins) truth) (if (op-is? v (quote icmp)) (either-equal? (i-cc v)) #f))
+(define (unsigned-cc cc) (-> (int) int) (case cc ((12) 2) ((13) 3) ((14) 6) ((15) 7) (else cc)))
 (define (either-equal? cc) (-> (int) truth) (%eq (%shr cc 1) 2))
 
 (define (fresh-ins! f op) (-> (Fn sym) Ins) (changes f) (let ((n (%load f F-IDS))) (begin (%store f F-IDS (%add n 1)) (let ((v (new-ins n op))) (begin (%store v I-NONE (no-ins f)) v)))))
@@ -63,7 +65,12 @@
     (begin (%store w I-CC (i-cc v)) (%store w I-SIZE (%load v I-SIZE)) (%store w I-FIXED (%load v I-FIXED)) (%store w I-WAY (%load v I-WAY)) (%store w I-C (i-c v)) (%store w I-ARGS (i-args v))
            (%store w I-NAME (%load v I-NAME)) (%store w I-LOC (%load v I-LOC)) (%store w I-KIND (%load v I-KIND)) w)))
 ;; What the printer knows of a value, as a set: a raw number, a word that may point into the heap, a tagged number, a word the program itself holds for good. A value that stands for two knows what both did.
-(define KIND-RAW 1) (define KIND-REF 2) (define KIND-NUMBER 4) (define KIND-KEPT 8)
+(define KIND-RAW 1) (define KIND-REF 2) (define KIND-NUMBER 4) (define KIND-KEPT 8) (define KIND-ANY 16) (define KIND-WORD 32) (define KIND-FOLLOW 50)
+;; What a call gives stands in its signature, as its type: of a call of the program's own functions only the run can tell.
+(define GIVES-ANY (list1 KIND-ANY))
+(define GIVES-WHOLE (list1 KIND-RAW))
+;; Raw is what a value is on every way, so it decides over ANY: only a word that a program name holds, or one said to be a pointer, is followed all the same.
+(define (follow-in? k) (-> (int) truth) (not (%eq (%and k (if (%eq (%and k KIND-RAW) 0) KIND-FOLLOW (%or KIND-REF KIND-WORD))) 0)))
 (define (told-kind! v k) (-> (Ins int) int) (changes v) (if (none? v) 0 (begin (%store v I-KIND (%or (%load v I-KIND) k)) 0)))
 
 (define (new-block n cold) (-> (int bool) Blk)
@@ -127,7 +134,7 @@
   (if (pair? ps)
       (let ((p (%car ps)))
         (if (%eq (i-cc p) 1)
-            (let ((l (form! f (quote load) pin (no-ins f) (%mul 8 j)))) (begin (%store p I-CC 0) (%store p I-IMM 0) (put-form! p (quote tof) l (no-ins f)) (%cons l (%cons p (far-reads! f pin (%cdr ps) (%add j 1))))))
+            (let ((l (form! f (quote load) pin (no-ins f) (%mul 8 j)))) (begin (told-kind! l KIND-RAW) (%store p I-CC 0) (%store p I-IMM 0) (put-form! p (quote tof) l (no-ins f)) (%cons l (%cons p (far-reads! f pin (%cdr ps) (%add j 1))))))
             (begin (%store p I-IMM (%mul 8 j)) (put-form! p (quote load) pin (no-ins f)) (%cons p (far-reads! f pin (%cdr ps) (%add j 1))))))
       (quote ())))
 
@@ -330,6 +337,18 @@
          (%store n B-PARAMS (map new-of (%load o B-PARAMS))) (%store n B-BODY (map new-of (%load o B-BODY)))
          (%store n B-SUCC (map (fn (e) (Edge (new-block-of (edge-to e)) (map new-of (edge-args e)))) (%load o B-SUCC))) 0))
 
+(define (rare-call? v) (-> (Ins) truth) (if (call-form? v) (rare-name? (%load v I-NAME)) #f))
+(define (rare-block! b) (-> (Blk) int) (changes b) (if (%load b B-COLD) 0 (begin (%store b B-COLD #t) 1)))
+(define (all-rare? bs) (-> ((seq Blk)) truth) (if (pair? bs) (all? (fn (b) (%load b B-COLD)) bs) #f))
+(define (rare-through! f) (-> (Fn) int) (changes f)
+  (let ((calls (rare-calls! f 1 (order-len f) 0)))
+    (if (%eq calls 0) 0 (%add calls (%add (rare-before! f (%sub (order-len f) 1) 0) (rare-after! f 1 (order-len f) 0))))))
+(define (rare-calls! f k n got) (-> (Fn int int int) int) (changes f)
+  (if (%lt k n) (rare-calls! f (%add k 1) n (let ((b (order-at f k))) (if (any? rare-call? (%load b B-BODY)) (%add got (rare-block! b)) got))) got))
+(define (rare-before! f k got) (-> (Fn int int) int) (changes f)
+  (if (%lt 0 k) (rare-before! f (%sub k 1) (let ((b (order-at f k))) (if (all-rare? (map edge-to (%load b B-SUCC))) (%add got (rare-block! b)) got))) got))
+(define (rare-after! f k n got) (-> (Fn int int int) int) (changes f)
+  (if (%lt k n) (rare-after! f (%add k 1) n (let ((b (order-at f k))) (if (all-rare? (keep (fn (p) (%lt (%load p B-AT) k)) (map (fn (w) (%car w)) (%load b B-PREDS)))) (%add got (rare-block! b)) got))) got))
 (define (walk! f) (-> (Fn) int) (changes f)
   (begin (each-block (fn (b) (begin (%store b B-SEEN #f) (%store b B-AT -1) 0)) f)
          (let ((bs (block-from (after-of (block-at f 0) (quote ())))))

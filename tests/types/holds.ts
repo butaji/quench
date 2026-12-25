@@ -474,3 +474,74 @@ const Rj_b = (n: number): string => { while (true) { switch (n) { case 1: break;
 sure(Rj_a([1, 3]) === 1 && Rj_b(1) === "d", "a loop that only a return leaves");
 const Rj_m = (s: string, re: RegExp): string => { let m: RegExpMatchArray | null; m = s.match(re); return m ? `${m[0]}${m.index ?? "none"}` : ""; };
 sure(Rj_m("ab", /b/) === "b1" && Rj_m("ab", /b/g) === "bnone" && ("ab".match(/b/)?.index ?? 0) + 1 === 2, "a match with g has no index");
+interface Rk_S { e?: string[]; n?: number | string; p?: string }
+const Rk_a = (s: Rk_S, v: string): string => s.e && !s.e.includes(v) ? s.e.join() : s.p && new RegExp(s.p).test(v) ? s.p : "none";
+const Rk_b = (x: string | number | boolean): string | number => typeof x === "string" || typeof x === "number" ? x : "other";
+const Rk_c = (p: Record<string, number>, k: string): Record<string, number> => ({ ...p, [k]: 1 }), Rk_d = (o: Record<string, number>, k: string): boolean => delete o[k];
+type Rk_J = null | number | Rk_J[] | { [k: string]: Rk_J }; const Rk_is = (v: Rk_J): v is Rk_J[] | { [k: string]: Rk_J } => typeof v === "object" && v !== null;
+const Rk_e = (v: Rk_J): string => { if (!Rk_is(v)) return "leaf"; return Array.isArray(v) ? `list ${v.length}` : `record ${Object.keys(v).join()}`; };
+const Rk_f = (go: (f: (...a: number[]) => void) => void): void => go((a: number | undefined) => { a?.toFixed(); });
+type Rk_K = "a" | "b"; const Rk_list: readonly Rk_K[] = ["a", "b"], Rk_at = <T,>(xs: readonly T[], i: number): T => { const x = xs[i]; if (x === undefined) throw new RangeError("none"); return x; };
+const Rk_js = (s: string): object => ({ [s]: 1 });
+const Rk_g = (): { k: Rk_K } => { const k = Rk_at(Rk_list, 1); const o = { k }; return o; };
+const Rk_h = new Map<string, number[]>(), Rk_i = (k: string): number => { let p = Rk_h.get(k); if (!p) Rk_h.set(k, (p = [])); p.push(1); return p.length; };
+Rk_f((f) => f(1)); const Rk_o: { x?: string } = { x: undefined as string | undefined };
+sure([Rk_a({ e: ["x"] }, "y"), Rk_a({ p: "a" }, "ab"), Rk_b(true), Object.keys(Rk_c({ a: 1 }, "b")).join(), Rk_d({ a: 1 }, "a"), Rk_e([1]), Rk_e({ a: 1 }), Rk_e(3), Rk_g().k, Rk_i("a") + Rk_i("a"), "a b".split(/\s+/).map((w) => w.length).join(), [[1], 2].flat().length, Object.keys(Rk_o).length, +"3", Object.fromEntries(["q"].map((k) => [k, 1])).q].join(" ")
+  === "x a other a,b true list 1 record a leaf b 3 1,1 2 1 3 1", "narrowing through calls and choices, computed names, guards of a union, optional fields that hold undefined");
+const Rl_get = <T, K extends keyof T>(t: T, k: K): T[K] => t[k], Rl_id = <T,>(x: T): T => x;
+const Rl_a = <T, K extends keyof T>(t: T, k: K): boolean => { if (t[k]) return true; return Rl_get(t, k) !== undefined; }, Rl_b = <T,>(x: T | undefined): T | undefined => Rl_id(x);
+sure(Rl_a({ n: 0 }, "n") && Rl_b<number>(undefined) === undefined, "a generic function that calls another whose parameters have the same names");
+declare const Rm_tag: unique symbol; type Rm_Id = string & { readonly [Rm_tag]: "Id" }; type Rm_Eur = number & { readonly __brand: "eur" };
+const Rm_isId = (s: string): s is Rm_Id => s.length > 3, Rm_a = (s: string): Rm_Id | null => Rm_isId(s) ? s : null, Rm_id = (s: string): Rm_Id => s as Rm_Id, Rm_eur = (n: number): Rm_Eur => n as Rm_Eur;
+const Rm_len = (i: Rm_Id): number => i.length + i.toUpperCase().length, Rm_m = new Map<Rm_Id, number>(); Rm_m.set(Rm_id("a"), 1);
+sure([Rm_a("abcd"), Rm_a("a"), Rm_len(Rm_id("ab")), Rm_m.get(Rm_id("a")), Rm_eur(1) + Rm_eur(2)].join() === "abcd,,4,1,3", "names for plain values that the program tells apart");
+const Rm_log: string[] = [];
+class Rm_R implements Disposable { [Symbol.dispose](): void { Rm_log.push("off"); } *[Symbol.iterator](): Generator<number> { yield 1; } ["size"](): number { return 2; } }
+const Rm_use = (): number => { using r = new Rm_R(); using z = null; let n = r.size(); for (const x of r) n += x; return n; };
+const Rm_free = { [Symbol.dispose]() { Rm_log.push("free"); }, a: 1 }, Rm_use2 = (): number => { using r = Rm_free; return r.a; };
+sure(Rm_use() + Rm_use2() === 4 && Rm_log.join() === "off,free", "using, and members named by symbols");
+const Rm_k = "kk"; interface Rm_K { [Rm_k]: number } const Rm_b: Rm_K = { kk: 1 }, Rm_c: Rm_K = { [Rm_k]: 2 };
+type Rm_Deep<T> = T extends object ? { readonly [X in keyof T]: Rm_Deep<T[X]> } : T; const Rm_d: Rm_Deep<{ a: { b: number[] } }> = { a: { b: [1] } };
+sure(Rm_b.kk + Rm_c.kk + Rm_d.a.b.length === 4, "names stated by a constant, and a type made from each part of another");
+type Rm_Cat<A extends unknown[], B extends unknown[]> = [...A, ...B]; const Rm_e: Rm_Cat<[1, 2], [3]> = [1, 2, 3]; type Rm_Tail<T> = T extends [unknown, ...infer R] ? R : []; const Rm_f: Rm_Tail<[1, 2, 3]> = [2, 3];
+const Rm_g = <T extends unknown[]>(...xs: T): [string, ...T] => ["a", ...xs], Rm_h: [string, number, boolean] = Rm_g(1, true);
+const Rm_curry = <A, B extends unknown[], R>(f: (...a: [A, ...B]) => R, a: A): ((...b: B) => R) => (...b: B): R => f(a, ...b), Rm_all = <T extends unknown[]>(f: (a: string, ...b: T) => string, xs: [string, ...T]): string => f(...xs);
+sure([...Rm_e, ...Rm_f, ...Rm_h, Rm_curry((a: number, b: number) => a + b, 1)(2), Rm_all((a: string, b: number) => a + b, ["z", 5])].join() === "1,2,3,2,3,a,1,true,3,z5", "tuples of any length in types");
+type Rm_Ret<T> = T extends (...args: any[]) => infer R ? R : never; const Rm_i: Rm_Ret<(a: string, b: number) => boolean> = true; type Rm_First<T> = T extends (x: infer A, ...r: any[]) => any ? A : never; const Rm_j: Rm_First<(q: number) => void> = 3;
+enum Rm_E { Up = "up", Down = "down" } enum Rm_N { A, B = 5 } const Rm_l = { a: 1, b: 2 }, Rm_n: number[] = Object.values(Rm_l), Rm_o: string[] = Object.values(Rm_E), Rm_p: (string | number)[] = Object.values(Rm_N);
+const Rm_T = { x: () => 1, y: () => 2 } as const, Rm_q = (): number => { let n = 0; for (const [k, g] of Object.entries(Rm_T)) n += g() + k.length; return n; };
+sure(Rm_i && Rm_j === 3 && [Rm_n, Rm_o, Rm_p, Rm_q()].join(";") === "1,2;up,down;A,B,0,5;5", "the values of an object whose fields are all known");
+interface Rm_Node<T> { v: T; next: Rm_Node<T> | null } interface Rm_Num { v: number; next: Rm_Num | null } const Rm_r = (x: Rm_Num): Rm_Node<number> => x; type Rm_L<T> = null | [T, Rm_L<T>]; const Rm_s: Rm_L<number> = [1, [2, null]];
+class Rm_C { m(): Rm_C { return this; } t(): this { return this; } } class Rm_D extends Rm_C { override m(): Rm_D { return this; } override t(): this { return this; } y = 2; }
+sure(Rm_r({ v: 1, next: { v: 2, next: null } }).next?.v === 2 && Rm_s?.[0] === 1 && new Rm_D().m().t().y === 2, "types that hold themselves, and methods that give a narrower self");
+const Rm_t = { f(): number { return this.a + this.b(); }, a: 1, b(): number { return 2; } }; interface Rm_H { f(): number; a: number } const Rm_u: Rm_H = { a: 4, f() { return this.a; } };
+type Rm_Fn = { (x: number): string; tag: string }; const Rm_v: Rm_Fn = Object.assign((x: number) => String(x), { tag: "t" }), Rm_w: (x: number) => string = Rm_v, Rm_x = (x: Rm_Fn | number): number => typeof x === "function" ? 2 : x;
+sure([Rm_t.f(), Rm_u.f(), Rm_v(1) + Rm_v.tag, Rm_w(2), Rm_x(Rm_v)].join() === "3,4,1t,2,2", "this in an object's methods, and functions with fields");
+function* Rm_y(): Generator<number, string, boolean> { const b = yield 1; return b ? "a" : "b"; } function* Rm_z(): Generator<number, void> { const s: string = yield* Rm_y(); Rm_log.push(s); }
+const Rm_a2 = Rm_y(); Rm_a2.next(); const Rm_b2 = Rm_a2.next(true); for (const x of Rm_z()) Rm_log.push(String(x));
+class Rm_Range { constructor(private n: number) {} [Symbol.iterator](): Iterator<number> { let i = 0; const n = this.n; return { next(): IteratorResult<number, undefined> { return i < n ? { done: false, value: i++ } : { done: true, value: undefined }; } }; } }
+sure((Rm_b2.done ? Rm_b2.value : "") === "a" && Rm_log.slice(2).join() === "1,b" && [...new Rm_Range(3)].join() === "0,1,2", "generators that return and take values, and iterators made by hand");
+const Rm_c2 = new URL("/p?a=1", "https://x.y"), Rm_d2: ErrorOptions = { cause: 1 }, Rm_e2 = new Intl.NumberFormat("en-US").format(1234);
+sure(Rm_c2.searchParams.get("a") === "1" && new Error("m", Rm_d2).cause === 1 && Rm_e2 === "1,234", "addresses, causes and numbers written for people");
+type Rn_Rep<N extends number, A extends unknown[] = []> = A["length"] extends N ? A : Rn_Rep<N, [...A, 0]>; const Rn_a: Rn_Rep<3> = [0, 0, 0];
+type Rn_Data<T> = { [K in keyof T as T[K] extends Function ? never : K]: T[K] }; const Rn_b: Rn_Data<{ a: 1; f(): void }> = { a: 1 };
+const Rn_c = (x: string | null | undefined): number => x == null ? 0 : x.length, Rn_d = <T,>(x: T | null | undefined): x is T => x != null, Rn_e: number[] = [1, null, 2].filter(Rn_d);
+const Rn_f = (x: unknown): string => x instanceof Date ? "d" + x.getTime() : x instanceof Map ? "m" + x.size : x instanceof Set ? "s" + x.size : x instanceof Uint8Array ? "u" + x.length : "none";
+class Rn_g { static make(this: void): Rn_g { return new Rn_g(); } n = 1; } const Rn_h = (): Rn_g => Rn_g.make(), Rn_i = new AbortController(); Rn_i.abort("why");
+const Rn_j = new Response("body", { status: 201, headers: { a: "b" } }), Rn_k = Buffer.from("hi");
+sure([Rn_a.length, Rn_b.a, Rn_c(null), Rn_c("ab"), Rn_e, Rn_f(new Date(5)), Rn_f(new Map([[1, 2]])), Rn_f(new Set([1])), Rn_f(Rn_k), Rn_f(1), Rn_h().n, Rn_i.signal.aborted, Rn_j.status, Rn_j.headers.get("a"), Rn_k.toString("hex")].join()
+  === "3,1,0,2,1,2,d5,m1,s1,u2,none,1,true,201,b,6869", "types that count, tests for no value, library classes, and the web's own objects");
+type Ro_Res<T, E> = { ok: true; value: T } | { ok: false; error: E }; const Ro_ok = <T,>(value: T): Ro_Res<T, never> => ({ ok: true, value }), Ro_no = <E,>(error: E): Ro_Res<never, E> => ({ ok: false, error });
+const Ro_a = (s: string): Ro_Res<number, string> => { const n = Number(s); return Number.isNaN(n) ? Ro_no("bad") : Ro_ok(n); }, Ro_b = (r: Ro_Res<number, string>): string => r.ok ? r.value.toFixed(1) : r.error.toUpperCase();
+type Ro_Sch<T> = { parse(x: unknown): T }; type Ro_Inf<S> = S extends Ro_Sch<infer T> ? T : never; const Ro_c: Ro_Sch<string> = { parse: x => String(x) }, Ro_d: Ro_Inf<typeof Ro_c> = Ro_c.parse(7);
+class Ro_Bus<E extends Record<string, readonly unknown[]>> { #n = new Map<keyof E, number>(); on<K extends keyof E>(k: K, f: (...a: E[K]) => string, ...a: E[K]): string { this.#n.set(k, 1); return f(...a) + this.#n.size; } }
+const Ro_e = new Ro_Bus<{ a: [number]; b: [string, number] }>(), Ro_f = [Ro_e.on("a", n => n.toFixed(2), 1), Ro_e.on("b", (s, n) => s.toUpperCase() + n.toFixed(), "x", 2)];
+enum Ro_Dir { Up, Down } const Ro_g: Record<Ro_Dir, string> = { [Ro_Dir.Up]: "u", [Ro_Dir.Down]: "d" }, Ro_h: "Down" = Ro_Dir[Ro_Dir.Down], Ro_i: Record<number, string> = { 1: "one" }; Ro_i[2] = "two";
+class Ro_Ci { constructor(public r: number) {} area = (): number => this.r * this.twice(); twice = (): number => this.r * 2; }
+const Ro_sig = <T,>(v: T): { get value(): T; set value(x: T) } => ({ get value() { return v; }, set value(x) { v = x; } }), Ro_j = Ro_sig(1); Ro_j.value += 4;
+sure([Ro_b(Ro_a("5")), Ro_b(Ro_a("q")), Ro_d.length, Ro_f, Ro_g[Ro_Dir.Down], Ro_h, Ro_i[1], Ro_i[2], Ro_i[3] ?? "none", new Ro_Ci(3).area(), Ro_j.value, "a1b2".replace(/([a-z])(\d)/g, (_, a, b) => b + a.toUpperCase())].join()
+  === "5.0,BAD,1,1.001,X22,d,Down,one,two,none,18,5,1A2B", "results, schemas, typed events, tables by enum, arrows as fields, accessors in types, and groups given to replace");
+type Rp_A = { type: "inc"; by?: number } | { type: "add"; item: string }; type Rp_Of<T extends Rp_A["type"]> = Extract<Rp_A, { type: T }>; const Rp_a: Rp_Of<"add"> = { type: "add", item: "q" };
+const Rp_b = (j: unknown): string => typeof j === "object" && j !== null && "id" in j && typeof j.id === "number" && "name" in j && typeof j.name === "string" ? j.name + j.id : "none";
+class Rp_c { *[Symbol.iterator](): IterableIterator<number> { yield 1; yield 2; } } const Rp_d = <A extends readonly number[]>(k: string, ...a: A): A => a;
+sure([Rp_a.item, Rp_b({ id: 1, name: "n" }), Rp_b({ id: 1 }), [...new Rp_c()].length, Rp_d("a", 3, 4)[1]].join() === "q,n1,none,2,4", "a choice named through a parameter, two names asked with in, and rest parameters of a chosen array");

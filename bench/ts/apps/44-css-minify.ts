@@ -1,4 +1,5 @@
 // asset step: minifies a style sheet | data/site.css
+"use sound";
 import { readFileSync } from "node:fs";
 
 interface Rule { selector: string; decls: Map<string, string> }
@@ -28,4 +29,4 @@ function print(rules: (Rule | string)[]): string {
   flush(); return out;
 }
 function main(file: string): void { const css = readFileSync(file, "utf8"), min = print(parse(css.replace(/\/\*[\s\S]*?\*\//g, ""))); console.log(min); console.log(`/* ${css.length} -> ${min.length} */`); }
-if (process.argv[2] === "--help") console.log("usage: css-minify FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: css-minify FILE"); else main(process.argv[2]!);
