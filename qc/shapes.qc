@@ -222,7 +222,7 @@
  (gives lift ratom) (gives lift-part ratom) (gives named ratom) (takes named _ ratom) (gives lift-pair ratom) (takes lift-pair _ ratom ratom) (gives lift-all (seq ratom))
  (gives emit rsym) (gives variant rsym) (gives named-const sym) (gives const-name nameval) (gives key-name sym) (gives fresh sym)
  (gives num->sym sym) (gives lift-const ratom) (gives const-term ratom) (gives rebuild-all vals) (gives float-name nameval) (gives pair-name nameval) (gives quote-name nameval) (gives fault val)
- (gives entry lament) (takes pd-bts ints _) (takes env-of sxb inputs _ entry-ids _) (type given (pair any (or nil (pair (lits syntax) nil)))) (type givenrow (pair any given))
+ (gives entry lament) (takes pd-bts ints _) (takes env-of sxb inputs _ _ _) (type given (pair any (or nil (pair (lits syntax) nil)))) (type givenrow (pair any given))
  (type division (seq givenrow)) (type rdef (pair sym (pair names (pair rterm any)))) (type rdefs (seq rdef)) (type defsmain (pair rdefs rterm)) (gives finish (pair rterm rnames))
  (gives spec-named (pair rterm rnames)) (takes spec-owned int (-> (sxb rterm rterm) (seq sym)) (seq (pair sym (pair int nil))) (-> (sxb) (pair rterm rnames))) (gives typed-again rterm)
  (gives held-again rterm) (takes told-again sxb rterm rterm int) (takes typed-part sxb rterm rterm int) (gives typed-part rterm) (takes same-or sxb rterm rterm) (gives same-or rterm)

@@ -323,7 +323,7 @@
  (fn (a h top lo lines e)
    (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT)))) (n (gc-size h)) (off (%sub a lo))
          (l0 (%shr off LINE-SHIFT)) (l1 (%shr (%add off n) LINE-SHIFT))
-         (ls (if (%eq l0 l1) (%write 1 (%add lines l0) e) (gc-lines (%add lines l0) (%add lines l1) e)))
+         (ls (%write 1 (%add lines l0) e)) (le (if (%eq l0 l1) 0 (let ((x (%write 1 (%add lines l1) e))) (if (%lt (%add l0 1) l1) (gc-lines (%add lines (%add l0 1)) (%add lines (%sub l1 1)) e) 0))))
          (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%add (%word lp) (%add n 8)))) (k (%and h 255)))
      (if (%lt K-SCANNED-MAX k) (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top)
              (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) (%word (%add a 16)) top lo lines e) top))
