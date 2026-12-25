@@ -208,11 +208,11 @@
 (define (inline-in! st v e how)
   (let* ((was (tab-get (%load st R-OPENED) v)) (known (if (pair? was) (if (%eq? (cadr was) e) (%eq (caddr was) how) #f) #f)))
     (let ((row (if known (cadddr was) (if (%eq how SPLIT) (inlinable v (split-first st e) (%eq 0 1)) (inlinable v e how)))))
-      (begin (if known 0 (ask! st (list (quote opened) v (list e how row)))) (ask! st (list (quote inline) v row))))))
+      (begin (if known 0 (ask! st (%cons (quote opened) (%cons v (list e how row))))) (ask! st (%cons (quote inline) (%cons v row)))))))
 (define (simp-bound st v e)
   (let* ((was (tab-get (%load st R-QUIET) v)))
     (if (if (pair? was) (if (%eq? (cadr was) e) (still-seen? st (caddr was) e) #f) #f) e
-        (let ((e2 (simp st e))) (begin (if (%eq? e e2) (ask! st (list (quote quiet) v (list e (%load st R-INLINES)))) 0) e2)))))
+        (let ((e2 (simp st e))) (begin (if (%eq? e e2) (ask! st (%cons (quote quiet) (%cons v (list e (%load st R-INLINES))))) 0) e2)))))
 (define (still-seen? st then t)
   (cond ((sym? t) (if (%eq? (hm-or (%load st R-INLINES) t 0) (hm-or then t 0)) (not (pair? (tab-get (%load st R-SUBS) t))) #f))
         ((not (pair? t)) #t) ((%eq? (%car t) (quote quote)) #t) ((still-seen? st then (%car t)) (still-seen? st then (%cdr t))) (else #f)))
