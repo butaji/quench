@@ -123,7 +123,7 @@
 (define (size-most e n) (-> (Expr int) int)
   (if (%lt n 0) n
       (match e
-        ((Name _) (%sub n 1)) ((Lit _) (%sub n 1)) ((Fun ps _) (%sub n (%add 1 (len ps)))) ((Let bs b) (size-most b (fold (fn (c m) (size-most (bind-value c) (%sub m 1))) n bs)))
+        ((Name _) (%sub n 1)) ((Lit _) (%sub n 1)) ((Fun ps _) (%sub n (%add 1 (len ps)))) ((Let bs b) (size-most b (fold (fn (c m) (size-most (bind-value c) (match (bind-value c) ((Op _ _) m) (else (%sub m 1))))) n bs)))
         ((If a b c) (size-most a (size-most b (size-most c (%sub n 1))))) ((Do es) (sizes-most es (%sub n 1))) ((Op op es) (if (%eq? op PLACE-OP) (size-most (second es) n) (sizes-most es (%sub n 1)))) ((Apply f es) (sizes-most es (size-most f n)))
         ((Reset b) (size-most b (%sub n 1))) ((Shift _ b) (size-most b (%sub n 2))))))
 (define (sizes-most es n) (-> ((seq Expr) int) int) (fold (fn (e m) (size-most e m)) n es))
