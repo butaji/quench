@@ -107,7 +107,7 @@
     (begin (each-pair (fn (r in) (match r ((Run write! _) (if (write! in) 0 (fail (%symcat "cannot write " in)))))) rs ins)
            (each-pair (fn (r in)
                       (begin (if (= (status-of r) 0) (begin (heard (out-of r)) (%sys-out 2 (err-of r))) (fail (cat (list (base-of img) ": " (out-of r) (err-of r))))) (remove-file in)))
-                    (ran-each (map-pair (fn (r in) (match r ((Run _ out) (list (STARTER) img in out)))) rs ins) 600000) ins))))
+                    (ran-each (map-pair (fn (r in) (match r ((Run _ out) (placed-run (list (STARTER) img in out))))) rs ins) 600000) ins))))
 (define (clean-up) (ex-raw (in-roots (FILES (quote specializer))) (quote (finish))))
 (define (compiler-image lang) (-> (sym) str)
   (apply-image (cat (list "compiler-" (%sys-text lang)))

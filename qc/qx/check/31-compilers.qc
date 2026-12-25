@@ -10,7 +10,7 @@
 (define (text-job img name data) (kept-job img (written name data)))
 (define (kept-job img f) (-> (sym sym) (seq sym)) (list "sh" "-c" (KEPT-SH) "kept" (starter) img f))
 (define (KEPT-SH) (-> () sym)
-  "n=target/qx-kept-jobs/${3##*/}; k=$(sha256sum < \"$1\" && sha256sum < \"$2\" && sha256sum < \"$3\") || exit 1; if [ \"$(cat \"$n.key\" 2>/dev/null)\" = \"$k\" ] && [ -f \"$n.err\" ] && { [ -z \"$4\" ] || cp \"$n.made\" \"$4\"; }; then cat \"$n.err\" >&2; exec cat \"$n.out\"; fi; mkdir -p target/qx-kept-jobs && rm -f \"$n.key\" || exit 1; \"$@\" > \"$n.out\" 2> \"$n.err\"; s=$?; if [ $s = 0 ] && { [ -z \"$4\" ] || cp \"$4\" \"$n.made\"; }; then printf '%s\\n' \"$k\" > \"$n.key\"; fi; cat \"$n.err\" >&2; cat \"$n.out\"; exit $s")
+  (%symcat (HELD-SH) "n=target/qx-kept-jobs/${3##*/}; k=$(sha256sum < \"$1\" && sha256sum < \"$2\" && sha256sum < \"$3\") || exit 1; if [ \"$(cat \"$n.key\" 2>/dev/null)\" = \"$k\" ] && [ -f \"$n.err\" ] && { [ -z \"$4\" ] || cp \"$n.made\" \"$4\"; }; then cat \"$n.err\" >&2; exec cat \"$n.out\"; fi; mkdir -p target/qx-kept-jobs && rm -f \"$n.key\" || exit 1; (held \"$@\") > \"$n.out\" 2> \"$n.err\"; s=$?; if [ $s = 0 ] && { [ -z \"$4\" ] || cp \"$4\" \"$n.made\"; }; then printf '%s\\n' \"$k\" > \"$n.key\"; fi; cat \"$n.err\" >&2; cat \"$n.out\"; exit $s"))
 (define (ann-input ann) (paren (list (paren (list "ann" ann)))))
 (define (specialized how ann givens) (paren (list how ann givens)))
 (define (maker-job maker name asked) (app (text-job maker name asked) (list (projection-write (made-file name) ""))))
