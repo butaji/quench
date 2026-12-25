@@ -1,21 +1,22 @@
 (K-WEAK 129)
 (heap-changes (quote ((heap-weak! b) (heap-behead! b) (heap-inner! b) (gc-zero l) (gc-fill l) (gc-mark-new a lines top) (gc-trace lines top) (gc-trace-near lines top) (gc-trace-far lines top) (gc-lines l) (gc-wait-init fr) (gc-wait fr ka) (gc-wake a) (gc-fired fr) (gc-weak-pairs a) (gc-put! c))))
 (K-WAIT 8)
-(gc-raw (fn (p) (let ((a (%write 1 (%add p 6) 0))) (%write 1 (%add p 7) 0))))
+;; An address as a word of its own, without the mark of a number. It is one store: a load of the word right after waits for a word written in parts.
+(gc-raw (fn (p a) (%write WORD-BYTES p a)))
 (gc-blank? (fn (w) (if (%ptr? w) (%eq (%addr w) 0) 0)))
 (heap-weak! (fn (b) (let ((a (%addr b)) (h (%word a)) (x (%poke a (%or (%sub h (%and h 255)) K-WEAK)))) b)))
 (heap-behead!
  (fn (b k)
    (let ((a (%addr b)) (n (%add a (%shl k 3))) (x (%poke n (%sub (%word a) (%shl k HDR-SIZE-SHIFT))))
-          (s (%alloc 1)) (f (%store s 0 b)) (p (%add (%addr s) WORD-BYTES)) (y (%poke p n)) (z (gc-raw p)))
+          (s (%alloc 1)) (f (%store s 0 b)) (p (%add (%addr s) WORD-BYTES)) (y (gc-raw p n)))
      (%load s 0))))
 (heap-inner!
  (fn (b k)
-   (let ((a (%addr b)) (p (%add a (%shl (%add k 1) 3))) (y (%poke p a)) (z (gc-raw p))) b)))
+   (let ((a (%addr b)) (p (%add a (%shl (%add k 1) 3))) (y (gc-raw p a))) b)))
 (gc-at (fn (i) (%add (%state) (%shl i 3))))
 (gc-st (fn (i) (%word (gc-at i))))
 (gc-set (fn (i v) (%poke (gc-at i) v)))
-(gc-set-at (fn (i a) (let ((x (gc-set i a))) (gc-raw (gc-at i)))))
+(gc-set-at (fn (i a) (gc-raw (gc-at i) a)))
 (gc-fins (fn () (%peek (gc-at S-FIN-READY))))
 (gc-new-fins (fn () (%peek (gc-at S-FIN-NEW))))
 (gc-hook (fn () (%peek (gc-at S-HOOK))))
@@ -58,9 +59,14 @@
          (if (gc-find n ls (gc-st S-HEAP-LO) ls (gc-line (gc-st S-FRONTIER))) (let ((r (gc-set S-IN-REFILL 0))) (gc-ready 1)) (gc-spent n)))
        (gc-spent n))))
 ;; While S-QUIET says so no code of the program runs here either: a frame that is not covered yet would be written over. What is due waits.
+;; It also waits while a number gets its box (S-HUSH): so what is known of the program's cells holds behind an addition.
 (gc-ready
  (fn (due)
-   (if (%eq due 0) (if (%null? (gc-fins)) 0 (if (%eq (gc-st S-QUIET) 0) (gc-run (gc-hook)) 0))
+   (if (%eq (gc-st S-HUSH) 0) (if (%eq (gc-st S-QUIET) 0) (let ((late (gc-st S-LATE)) (x (gc-set S-LATE 0))) (gc-told (%or due late))) 0)
+       (if (%eq due 0) 0 (gc-set S-LATE 1)))))
+(gc-told
+ (fn (due)
+   (if (%eq due 0) (if (%null? (gc-fins)) 0 (gc-run (gc-hook)))
        (let ((p (gc-probed)) (w (gc-run (gc-watch)))) (gc-run (gc-hook))))))
 ;; Who waits for a large heap is told once, at the first collection after it: S-PROBE is empty from then on.
 (gc-probed (fn () (if (%lt (%add (gc-st S-HEAP-LO) HEAP-FIRST) (gc-st S-FRONTIER)) (let ((h (gc-on-probe)) (x (gc-set S-PROBE 0))) (gc-run h)) 0)))
@@ -69,7 +75,7 @@
 (gc-spent
  (fn (n)
    (let ((h (gc-no-room)) (full (gc-set-at S-CURSOR (gc-st S-LIMIT))))
-     (if (%ptr? h) (let ((a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0))) (h n))
+     (if (%ptr? h) (let ((a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0)) (c (gc-set S-HUSH 0))) (h n))
          (gc-set S-IN-REFILL 2)))))
 (gc-lines-full (fn (e) (%mul e 1103823438081)))
 (gc-used-end (fn (l full) (if (%eq (%word l) full) (gc-used-end (%add l 6) full) (if (%lt 0 (%read 1 l)) (gc-used-end (%add l 1) full) l))))
@@ -104,10 +110,11 @@
  (fn (l)
    (let ((w (%word l)))
      (if (%eq (%and w 0xffffff) 0) l
-         (let ((free (%sub 0x808080808080 (%and (%add w 0x7f7f7f7f7f7f) 0x808080808080))) (two (%and free (%shr free 8))) (run (%and two (%shr free 16))))
+         (let ((free (%sub 0x404040404040 (%and (%or w (%add (%and w 0x3f3f3f3f3f3f) 0x3f3f3f3f3f3f)) 0x404040404040))) (two (%and free (%shr free 8))) (run (%and two (%shr free 16))))
            (if (%eq run 0) (gc-slit (%add l (if (%lt w FAR-SAID) 4 (gc-far w)))) (%add l (gc-lead run))))))))
-;; The first of the runs of free lines among six: one bit a run, at the top of its first byte.
-(gc-lead (fn (run) (if (%eq (%and run 0x8000) 0) (if (%eq (%and run 0x800000) 0) 3 2) 1)))
+;; The first of the runs of free lines among six: one bit a run, in its first byte. The bits lie one below the top: a number that needs the
+;; top one does not fit a word, and the seed would allocate it.
+(gc-lead (fn (run) (if (%eq (%and run 0x4000) 0) (if (%eq (%and run 0x400000) 0) 3 2) 1)))
 (gc-far (fn (w) (if (%lt w FAR-SAID) 6 (%add 5 (%shl (%sub (%shr w 40) EPOCH-MAX) 3)))))
 ;; The place after the last used one of six lines: one branch, the rest by arithmetic, because a branch here is often guessed wrong.
 (gc-past
@@ -322,7 +329,7 @@
    (if (if (%eq s 0) (%lt 0 sp) (if (%lt sp s) (%lt (%sub s SEG-BYTES) sp) 0)) (gc-frames sp s up ms lo fr lines e)
        (if (if (%eq s 0) 1 (%eq up 0)) 0
            (let ((a (gc-asked (seg-of s SEG-UP-ASKED) ms lo fr lines e))) (gc-frames (%add (seg-of s SEG-UP-SP) 56) (seg-of s SEG-NEXT) 1 ms lo fr lines e))))))
-(gc-zero (fn (l end) (if (%lt l end) (let ((y (%poke l 0)) (z (gc-raw l))) (gc-fill l end (%peek l))) 0)))
+(gc-zero (fn (l end) (if (%lt l end) (let ((y (gc-raw l 0))) (gc-fill l end (%peek l))) 0)))
 (gc-fill (fn (l end w) (if (%lt l end) (let ((a (%poke l w)) (b (%poke (%add l 8) w)) (c (%poke (%add l 16) w)) (d (%poke (%add l 24) w))) (gc-fill (%add l 32) end w)) 0)))
 (gc-globals
  (fn (from to top lo fr lines e)
@@ -648,7 +655,7 @@
 (pack-refs
  (fn (p last lo fr d)
    (if (%le p last)
-       (let ((a (%addr (%peek p))) (x (if (pack-in? (%peek p) lo fr) (let ((y (%poke p (%word (%add a d))))) (gc-raw p)) 0))) (pack-refs (%add p 8) last lo fr d))
+       (let ((a (%addr (%peek p))) (x (if (pack-in? (%peek p) lo fr) (gc-raw p (%word (%add a d))) 0))) (pack-refs (%add p 8) last lo fr d))
        0)))
 (gc-old-up (fn (n b) (%sub 0 (%and (%sub 0 n) (%sub 0 b)))))
 (gc-bits (fn (lo bits a) (%add bits (%shr (%sub a lo) 6))))
@@ -749,7 +756,11 @@
          (if (gc-marked? (%car l) lo fr e)
              (let ((x (gc-put! l PAIR-CDR keep))) (gc-fin-scan next l ready old ms lo fr lines e))
              (let ((x (gc-put! l PAIR-CDR ready))) (gc-fin-scan next keep l old ms lo fr lines e))))
-       (let ((k (%poke (gc-at S-FIN-NEW) keep)) (r (%poke (gc-at S-FIN-READY) ready))) (gc-fin-revive ready old ms lo fr lines e)))))
+       (let ((k (%poke (gc-at S-FIN-NEW) (gc-fin-turned keep (quote ()) (quote ())))) (r (gc-fin-turned ready old old)) (p (%poke (gc-at S-FIN-READY) r))) (gc-fin-revive r old ms lo fr lines e)))))
+(gc-fin-turned
+ (fn (l stop back)
+   (if (if (gc-pair? l) (%eq? l stop) 1) back
+       (let ((next (%cdr l)) (x (gc-put! l PAIR-CDR back))) (gc-fin-turned next stop l)))))
 (gc-fin-revive
  (fn (l stop ms lo fr lines e)
    (if (if (gc-pair? l) (%eq? l stop) 1) 0
