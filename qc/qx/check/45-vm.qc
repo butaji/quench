@@ -15,7 +15,6 @@
 (define (js? f) (ends? (quote .js) f))
 (define (vm-size src) (number-near "N=" src))
 (define (vm-at src0 n) (let* ((src (text-or-empty src0)) (p (+ (%find src "N=" 0) 2))) (cat (list (%slice src 0 p) (itos n) (%slice src (past-digits src p) (%byte-len src))))))
-(define (past-digits t i) (let ((c (%symbyte t i))) (if (if (< 47 c) (< c 58) #f) (past-digits t (+ i 1)) i)))
 (define (vm-peaked f src)
   (if (js? f) (cat (list "{let p=print;print=x=>{p(x);if(x==='ok')import('/proc/self/status',{with:{type:'text'}}).then(m=>p('VmHWM:'+m.default.split('VmHWM:')[1].split('\\n')[0]))}}" src))
       (%symcat (text-or-empty src) "\nfor l in io.lines('/proc/self/status') do if l:sub(1, 6) == 'VmHWM:' then print(l) end end\n")))

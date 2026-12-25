@@ -109,7 +109,7 @@
     (fn (body callers types)
       (let ((e (sole-fn body)))
         (if (%null? e) (throw-syntax (quote invalid-source)) ((cx e (callers-sc callers (heated-sc (if (%eq? path "<node>") (quote ()) (world-heat (cur-world))) types (%cons (InModule path) (realm-sc m))))) EMPTY-ENV))))))
-(define SYS-OPENAT (if ON-ARM 56 257)) (define SYS-READLINKAT (if ON-ARM 78 267)) (define OPEN-PATH 2621440) (define HERE -100) (define NUL (%symbytes (quote (0))))
+(define SYS-OPENAT (if ON-ARM 56 257)) (define SYS-READLINKAT (if ON-ARM 78 267)) (define OPEN-PATH 2621440) (define NUL (%symbytes (quote (0))))
 (define (host-find base spec exts) (-> (sym sym JSValue) (or sym nil))
   (if (%null? exts) (host-typed base spec) (host-near (path-joined base spec) (iterate-list exts))))
 (define (host-near p exts) (-> (sym (seq JSValue)) (or sym nil))
