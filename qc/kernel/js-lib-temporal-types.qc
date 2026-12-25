@@ -7,7 +7,7 @@
 (data PlainTime (PlainTime (ns int)))
 (data PlainDateTime (PlainDateTime (iso Ymd dt-iso) (ns int dt-ns) (cal sym dt-cal)))
 (data ZonedDateTime (ZonedDateTime (ns Sb zdt-ns) (zone sym zdt-zone) (cal sym zm-cal)))
-(data Instant (Instant (ns Sb)))
+(data (Instant (class temporal-instant)) (Instant (ns Sb)))
 (data Duration (Duration (years int) (months int) (weeks int) (days int dur-days) (hours int) (minutes int) (seconds int) (ms Num) (us Num) (ns Num)))
 (data Rounding (Rounding (unit int) (inc int) (mode sym dt-mode-of)))
 (data DiffSettings (DiffSettings (largest int) (rounding Rounding)))
@@ -51,4 +51,3 @@
 (class temporal-plain-time PlainTime)
 (class temporal-plain-datetime PlainDateTime)
 (class temporal-zoned-date-time ZonedDateTime)
-(class temporal-instant Instant)
