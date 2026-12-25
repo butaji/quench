@@ -82,10 +82,11 @@
      (if (if (%lt 0xffffffffff (%and w v)) (%lt (%or w v) FAR-SAID) #f) (gc-hole (gc-dense (%add l 12)))
          (if (%lt 0xffffffffff w) (gc-hole (%add l (gc-far w))) (if (%eq w 0) (if (%eq v 0) l (gc-hole (%add l 6))) (gc-hole (%add l (gc-past w)))))))))
 ;; A heap that is large for what it keeps (any heap when the pace is 0, as in the tests) takes gaps from SLIT-LINES on, once
-;; the long ones did not last until the next collection, and until everything is collected. What was learned of the lines while only long
+;; the long ones did not last until the next collection, and until everything is collected. A heap that a full collection leaves
+;; about twice that large takes them at once: it has room enough and does not grow to save time. What was learned of the lines while only long
 ;; gaps counted holds for these too, so some short ones wait for the next full collection.
 (gc-loose (fn (kept size) (if (%lt (gc-smaller (%mul ROOM-WHOLE (gc-smaller 1 (gc-pace))) (%add (%mul 3 kept) SLIT-FROM)) size) 1 0)))
-(gc-slit (fn (l) (let ((w (%word l))) (if (%lt 0xffffffffff w) (gc-slit (%add l (gc-far w))) (if (%eq (%and w 0xffffff) 0) l (gc-slit (%add l (gc-past w))))))))
+(gc-slit (fn (l) (let ((w (%word l))) (if (%lt 0xffffffffff w) (gc-slit (if (%lt w FAR-SAID) (gc-dense (%add l 6)) (%add l (gc-far w)))) (if (%eq (%and w 0xffffff) 0) l (gc-slit (%add l (gc-past w))))))))
 (gc-far (fn (w) (if (%lt w FAR-SAID) 6 (%add 5 (%shl (%sub (%shr w 40) EPOCH-MAX) 3)))))
 ;; The place after the last used one of six lines: one branch, the rest by arithmetic, because a branch here is often guessed wrong.
 (gc-past
@@ -197,7 +198,7 @@
          (ss (gc-set S-SPENT 0)) (sl (gc-set S-LOST 0))
          (sb2 (gc-set S-BIG start))
          (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0)) (s4 (gc-clear S-GIVEN))
-         (sc (gc-set S-SCAN start)) (sw (if all (gc-set S-SLIT 0) 0)))
+         (sc (gc-set S-SCAN start)) (sw (if all (gc-set S-SLIT (gc-loose (%shl kept 1) (%sub (%sub fr lo) SLIT-FROM))) 0)))
      (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS))))) (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (%eq? (gc-fins) ready))))))
 ;; What a shared helper was given it has read by now; the places from S-GIVEN to S-RING-AT hold nothing else.
 (gc-clear (fn (i) (if (%eq i S-RING-AT) 0 (let ((x (gc-set i 0))) (gc-clear (%add i 1))))))
