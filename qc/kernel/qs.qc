@@ -108,8 +108,10 @@
         (begin (shared-asked! cx name code (len as)) (emit! cx (app (list (quote return_call) (sig-shared code (len as)) name) as))))))
 (define (fault-body cx code) (-> (PCx int) (-> ((seq (or int sym)) (or int sym) (or int sym) (or int sym)) (or int sym))) (fills cx)
   (fn (ps a b c)
-    (begin (if (%eq code (F-INDEX)) (if (pair? ps) (int-of cx a) 0) 0)
-           (far-in cx (FAR-FAULT) (list (k! (%add (tag-word (TAG-INT)) code)) (if (%null? ps) (k! (NIL-WORD)) (if (raw? cx a) (bx cx a) a))) (quote (loud))) (k! 0))))
+    ;; The bounds comparison consumes the decoded index. Undo its tag XOR only on failure.
+    (let ((w (if (if (%eq code (F-INDEX)) (pair? ps) #f)
+                 (let ((original (small-index cx a))) (begin (int-of cx original) original)) a)))
+      (begin (far-in cx (FAR-FAULT) (list (k! (%add (tag-word (TAG-INT)) code)) (if (%null? ps) (k! (NIL-WORD)) (if (raw? cx w) (bx cx w) w))) (quote (loud))) (k! 0)))))
 (define (unbound cx a) (fills cx)
   (begin (far-in cx (FAR-FAULT) (list (k! (%add (tag-word (TAG-INT)) (F-UNBOUND))) (static cx a)) (quote (loud)))
          (k! (NIL-WORD))))
