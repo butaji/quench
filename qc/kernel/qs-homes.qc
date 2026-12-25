@@ -17,9 +17,9 @@
 (define (far-apart? usual at made k) (-> (int int int int) truth)
   (cond ((%lt usual 0) (%lt FAR-BLOCKS (magnitude (%sub k made)))) ((%lt at 0) #f) (else (%lt FAR-USUAL (magnitude (%sub at usual))))))
 (define (homes-of! g far xs k) (-> (Gx Ints64 (seq Ins) int) int) (changes xs) (each (fn (x) (home-of! g far x k)) xs))
-(define (usual-before f) (-> (Fn) Ints64)
-  (let* ((n (order-len f)) (far (arr n 0)))
-    (begin (fold (fn (k got) (let ((usual (not (%load (order-at f k) B-COLD)))) (begin (%store far k (if usual got (%sub -1 got))) (if usual (%add got 1) got)))) 0 (range 0 n)) far)))
+(define (usual-before f) (-> (Fn) Ints64) (let ((far (arr (order-len f) 0))) (begin (usual-from! f far 0 0) far)))
+(define (usual-from! f far k got) (-> (Fn Ints64 int int) int) (changes far)
+  (cond ((%le (order-len f) k) 0) ((%load (order-at f k) B-COLD) (begin (%store far k (%sub -1 got)) (usual-from! f far (%add k 1) got))) (else (begin (%store far k got) (usual-from! f far (%add k 1) (%add got 1))))))
 (define (home-of! g far x k) (-> (Gx Ints64 Ins int) int) (changes x)
   (if (if (none? x) #f (if (made-again? g x) #t (if (far-apart? (%load far (%load x I-BEFORE)) (%load far k) (%load x I-BEFORE) k) (%le (%load x I-KIND) HELD-REF) #f))) (begin (%store x I-SPOT HOMED) 0) 0))
 
