@@ -2,7 +2,7 @@
 (data Marks (Marks (mark str) (own? (-> (sym) bool))))
 (define (scoped files) (-> ((seq str)) (seq str))
   (if (%null? files) files
-      (let ((plan (memo-as "scopes" (SCOPED) (cat (list (itos (hashes files (%hash (%sys-show files)))) ".plan")) (fn (tmp path) (%sys-write tmp (%sys-show (scopes-made! files)))))))
+      (let ((plan (memo-as "scopes" (SCOPED) (cat (list (itos (mixed (hashes files 11) (%hash (%sys-show files)))) ".plan")) (fn (tmp path) (%sys-write tmp (%sys-show (scopes-made! files)))))))
         (map text-or-empty (all-kids (kid (quoted-text (read-text plan)) 1))))))
 (define (SCOPED) (-> () str) (in-root "target/qx-scoped"))
 (define (scopes-made! files) (-> ((seq str)) (seq str)) (scopes-from (each-once files (tbl-set-of (quote ()))) (words-in (prelude-own)) 1))

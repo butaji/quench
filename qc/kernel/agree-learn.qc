@@ -29,7 +29,7 @@
 (define (learn-start t fs s) (-> (any Tree Learnt) Learnt)
   (cond ((not (pair? t)) s) ((%eq? (%car t) (quote quote)) s)
         ((%eq? (%car t) (quote let)) (learn-start (kid t 2) fs (fold (fn (b in) (learn-born b (kid t 2) fs in)) s (all-kids (kid t 1)))))
-        ((%eq? (%car t) (quote fn)) (learn-start (kid t 2) fs (learn-any (ag-names (kid t 1)) s)))
+        ((%eq? (%car t) (quote fn)) (learn-start (kid t 2) fs (learn-any (syms-in (kid t 1)) s)))
         ((%eq? (%car t) (quote shift)) (learn-start (kid t 2) fs (learn-any (list1 (name-or-none (kid t 1))) s)))
         (else (fold (fn (x in) (learn-start x fs in)) s t))))
 (define (learn-any xs s) (-> ((seq sym) Learnt) Learnt) (fold (fn (x in) (learn-set x (Many) in)) s xs))

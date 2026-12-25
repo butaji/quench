@@ -1,6 +1,6 @@
 (define (qc-true? v) (-> (any) truth) (if (%eq? v 0) #f (not (%eq? v (quote #f)))))
 (define (lone-let t) (if (pair? t) (if (%eq? (%car t) (quote let)) (if (%null? (%cdr (cadr t))) t 0) 0) 0))
-(define (applied f as) (if (pair? f) (%cons f as) (call-of f as)))
+(define (applied f as) (begin (quote apart) (if (pair? f) (%cons f as) (call-of f as))))
 (define (same-atom? a b) (if (flt? a) (if (flt? b) (%eq (%fbits a) (%fbits b)) 0) (%eq? a b)))
 (define (kept-let t u) (if (same-parts? t u 3) t u))
 (define (same-parts? a b d)

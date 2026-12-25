@@ -50,7 +50,8 @@
     (cond ((%null? ts) 0) ((residual? fx c) 0) ((bit? fx c DCALL) 0)
           (else
             (let ((external (in-extern? fx (enclosing fx c))))
-              (if (all? (fn (p) (keep-target? fx p external)) ts) (set-bit fx c SHARE) 0))))))
+              (if (if (all? (fn (p) (set-aside? fx (cadr p))) ts) #t (all? (fn (p) (keep-target? fx p external)) ts)) (set-bit fx c SHARE) 0))))))
+(define (set-aside? fx l) (if (run-time? fx l) (set-apart? fx l) #f))
 (define (keep-target? fx p external)
   (let ((own (%car p)) (at (cadr p)))
     (if (run-time? fx at)

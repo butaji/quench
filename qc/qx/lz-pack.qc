@@ -8,3 +8,8 @@
                (m (if (%lt was 0) 0 (%sub (lz-same-end s was i n) i))))
           (if (%lt m 6) (lz-parts s from (%add i 1) seen acc)
               (lz-parts s (%add i m) (%add i m) seen (%cons (lz-coded (%sub i was)) (%cons (lz-coded m) (%cons (%slice s from i) (%cons (lz-coded (%sub i from)) acc))))))))))
+(define (lz-archive at fs index)
+  (if (pair? fs)
+      (let* ((z (lz-packed (read-text (in-root (%car fs))))) (n (%byte-len z)))
+        (%cons z (lz-archive (%add at n) (%cdr fs) (%symbytes (list index (%car fs) 9 (itos at) 9 (itos n) 10)))))
+      (list index (pack-u64 (%byte-len index)) (pack-u64 PACK-MAGIC))))

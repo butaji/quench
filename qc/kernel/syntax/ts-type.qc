@@ -182,7 +182,7 @@
   (if (if (tk? t (quote [)) (if (word-tok? (nx t)) (tk? (nx (nx t)) (quote :)) 0) 0)
       (let* ((k (ts-type cx (nx (nx (nx t))))) (a (ts-annot cx (want (%cdr k) (quote ])))))
         (%cons (TMem (quote index) (match (%car k) ((TName n _) n) (else (quote string))) (%car a) 0 ro) (%cdr a)))
-      (let* ((k (prop-key cx t)) (name (match (%car (%car k)) ((Text s) s) (else (quote *)))) (o (tk? (%cdr k) (quote ?))) (u (if o (nx (%cdr k)) (%cdr k))))
+      (let* ((k (prop-key cx t 0)) (name (match (%car (%car k)) ((Text s) s) (else (quote *)))) (o (tk? (%cdr k) (quote ?))) (u (if o (nx (%cdr k)) (%cdr k))))
         (if (if (tk? u LP) 1 (tk? u (quote <))) (ts-call-member cx u (if (%eq? kind (quote prop)) (quote method) kind) name (if o 1 0) ro)
             (let ((a (ts-annot cx u))) (%cons (TMem (quote prop) name (%car a) (if o 1 0) ro) (%cdr a)))))))
 (define (ts-call-member cx t kind name opt ro) (-> (int Token sym sym int int) (pair TMem Token))

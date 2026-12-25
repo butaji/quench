@@ -114,7 +114,7 @@
          (let ((l (lone-let t))) (if (pair? l) (kp-made? (kp-body l) (if (if (inner-call? (kp-value l)) #t (if (made-here? (kp-value l)) #t (kp-made? (kp-value l) made))) (names-put made (kp-name l) 1) made)) #f)))
         (else #f)))
 (define (kp-reads? r t)
-  (cond ((not (pair? t)) (not (%eq? t r))) ((%eq? (%car t) (quote quote)) #t) ((%eq? (%car t) (quote fn)) (%eq (occ r t) 0))
+  (cond ((not (pair? t)) (not (%eq? t r))) ((%eq? (%car t) (quote quote)) #t) ((%eq? (%car t) (quote fn)) (not (says-name? r t)))
         ((if-term? t) (kp-reads? r (cadr t)))
         ((%eq? (%car t) (quote let)) (if (all? (fn (b) (kp-reads? r (cadr b))) (cadr t)) (kp-reads? r (caddr t)) #f))
         (else (case (%car t) ((%kind %load %car %cdr %null? %eq? %head %ptr? %as-block) (all? (fn (x) (if (%eq? x r) #t (kp-reads? r x))) (%cdr t))) (else (all? (fn (x) (kp-reads? r x)) t))))))

@@ -60,6 +60,6 @@
 (define (renewed!) (-> () never)
   (let* ((dir (by!)) (img (image-in "driver" (ex (DRIVER) (quote ())) (quote ()))) (last (%symcat (dir-of (EXE)) "qx-by"))
          (placed (fn (from name) (let ((tmp (cat (list dir name "." (process-number))))) (begin (ran-one (list "cp" from tmp) 60000) (rename-file tmp (%symcat dir name)))))))
-    (begin (placed (EXPANDER) "expand.img") (placed img "driver.img") (%sys-write (%symcat dir "driver.key") (LOWERER))
+    (begin (placed (EXPANDER) "expand.img") (placed img "driver.img") (placed (%symcat last "/ops.qc") "ops.qc") (%sys-write (%symcat dir "driver.key") (LOWERER))
            (ran-one (list "sh" "-c" "rm -rf \"$1.old\"; [ -L \"$1\" ] || mv \"$1\" \"$1.old\" 2>/dev/null; ln -sfn \"$0\" \"$1\"" (base-of (%slice dir 0 (- (%byte-len dir) 1))) last) 60000)
            (exec! (app (QX) (WORDS))))))

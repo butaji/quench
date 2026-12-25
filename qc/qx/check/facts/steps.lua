@@ -18,7 +18,7 @@ local steps = {count = count, floats = floats, array = function(n) return array(
   fields = function(n) return fields(Point.new(1, 2), n) end, methods = function(n) return methods(Point.new(1, 2), n) end}
 local function go(step, calls) local r for k = 1, calls do r = step(500) end print(r) end
 if arg[1] then
-  for r = 1, arg[2] do go(steps[arg[1]], 200) end
+  for r = 1, 100 do if r == 100 then io.open(arg[2]):read("a") end go(steps[arg[1]], 200) end
 else
   local out
   for r = 1, 40 do out = run(500) end

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes the link orders qc/kernel/image.order (compiled QC), so that a run touches few pages:
-first the functions of a run of an empty program, in the order they start, then those the TypeScript apps and the AWFY Lua
-programs execute, most widely used first, if at least three do. Run after `qx build` and bench/awfy/bundle: python3 bench/ts/order.py"""
+first the functions of a run of an empty program, in the order they start, then those the first runs of the build (qc/qx/first)
+and the tests of hot code execute, most widely used first, if at least three do. No program that is measured takes part. Run after `qx build`: python3 bench/ts/order.py"""
 import bisect, collections, glob, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
@@ -21,7 +21,7 @@ def executed(job):
         found = {int(x, 16) for x in re.findall(r"^0x([0-9a-f]+) ", open(out.name).read(), re.M)}
     return {name_at(a) for a in found}
 
-jobs = [("js", [os.path.relpath(a, "bench/ts")], extra) for a in sorted(glob.glob("bench/ts/apps/*.ts")) for extra in (["--help"], open(a).readline().split("| ")[1].split())] + [("lua", [a], ["1", "1", "1"]) for a in sorted(glob.glob("target/awfy/*.lua"))]
+jobs = [("js" if not p.endswith(".lua") else "lua", [os.path.abspath(p)], []) for p in sorted(glob.glob("qc/qx/first/*.*") + [f"tests/{t}" for t in ("js-hot-function.js", "js-hot-switch.js", "js-hot-class.js", "lua-hot-function.lua", "lua-hot-loop.lua", "lua-hot-count.lua")])]
 with ThreadPoolExecutor(4) as pool: empty, runs = list(pool.map(traced, ("js", "lua"))), list(pool.map(executed, jobs))
 uses = collections.Counter(n for r in runs for n in r); first = {n: at for lang in funcs for at, n in reversed(funcs[lang])}
 order = list(dict.fromkeys([n for r in empty for n in r] + sorted((n for n in uses if uses[n] > 2), key=lambda n: (-uses[n], first[n]))))
