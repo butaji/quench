@@ -253,7 +253,7 @@
 (define (lit-int? e) (-> (Expr) truth) (match e ((Lit v) (if (%eq? (%kind v) (quote int)) #t #f)) (else #f)))
 (define (inl-sizes bs n) (-> ((seq Bind) int) int) (if (%null? bs) n (inl-sizes (%cdr bs) (inl-size (bind-value (%car bs)) n))))
 
-(define (globals? cx xs) (if (%null? xs) 1 (if (if (tab-get (%load cx GTAB) (%car xs)) #t (tab-get (%load cx TINY) (%car xs))) (globals? cx (%cdr xs)) 0)))
+(define (globals? cx xs) (if (%null? xs) 1 (if (tab-get (%load cx TINY) (%car xs)) (globals? cx (%cdr xs)) 0)))
 (define (tiny-fns! cx e) (-> (PCx Expr) int) (fills cx)
   (match e
     ((Let bs b) (begin (map (fn (c) (let ((v (bind-value c))) (begin (tiny! cx (bind-name c) (match v ((Fun _ _) (tiny? (bind-name c) v)) (else (NoSmall (quote ()))))) (tiny-fns! cx v)))) bs) (tiny-fns! cx b)))

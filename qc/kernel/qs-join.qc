@@ -46,5 +46,5 @@
     (begin (env-put! cx x (EnvJoin label fl))
            (scoped cx (fn () (go rest)))
            (start! cx label (loop-heads cps fl) 0) (if (uses-name? x b) (gc-turn! cx) 0)
-           (scoped cx (fn () (begin (words-told! cx cps ps) (map2 (fn (p v) (bind! cx p v)) ps (loop-words cx cps fl)) (go b)))))))
+           (scoped cx (fn () (begin (words-have! cx cps (param-facts cx ps)) (map2 (fn (p v) (bind! cx p v)) ps (loop-words cx cps fl)) (go b)))))))
 (define (jump-join! cx label fl es) (-> (PCx sym (seq int) (seq Expr)) int) (fills cx) (let ((as (loop-args cx es fl))) (emit! cx (list (quote jump) (%cons label as)))))
