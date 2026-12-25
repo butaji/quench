@@ -548,7 +548,7 @@
 (os-put64 (fn (s i x) (if (os-whole? s i 8) (let ((lo (%put32 s i (%and x OS-LOW))) (hi (%put32 s (%add i 4) (%and (%shr x 32) OS-LOW)))) x) (os-bad-index))))
 (os.sys-args (fn () (%peek (gc-at S-ARGV))))
 (os.sys-set-args (fn (xs) (let ((z (%poke (gc-at S-ARGV) xs))) 0)))
-(os.sys-allocated (fn () (gc-st S-ALLOCATED)))
+(os.sys-allocated (fn () (%shr (gc-given-out) 3)))
 ;; A file that the running one brings with it: its end holds the length of an index and a mark, and a line of the index the names, the place and the length of an entry, with tabs between.
 (os.sys-own
  (fn (name)
@@ -691,10 +691,14 @@
  (fn (x)
    (if (if (%ptr? x) (if (%lt (%addr x) (%state)) 1 (%le (%add (%state) STATIC-RESERVE) (%addr x))) 0)
        (let ((kind (%and (%word (%addr x)) 255)))
-         (if (%eq kind K-STR) (os-named x os-text-down)
+         (if (%eq kind K-STR) (os-own-text (os-named x os-text-down))
              (if (%eq kind K-PAIR) (let ((at (os-set-down x)) (a (%poke (%add at 8) (os-literal (%car x)))) (d (%poke (%add at 16) (os-literal (%cdr x))))) (%block-at K-PAIR at))
                  (if (%eq kind K-INT64) (let ((at (os-set-down x)) (n (%poke (%add at 8) (%peek (%add (%addr x) 8))))) (%block-at K-INT64 at)) (os-die (quote "a literal is no data"))))))
        x)))
+;; The program's own text, whose place stands before a copy of it that the program shares.
+(os-own-text
+ (fn (t)
+   (let ((at (%addr t)) (from (if (%lt (gc-st S-HEAP-HI) at) (%word (%sub at 8)) 0))) (if (%eq from 0) t (%block-at K-STR from)))))
 (os-text-down (fn (x) (let ((at (os-set-down x)) (c (os-words (%add (%addr x) 8) (%add at 8) (%add (%addr x) (%shl (%add 1 (os-block-size x)) 3))))) (os-text-at at))))
 (os-text-at (fn (at) (let ((p (%poke (gc-at S-RESULT) (%block-at K-STR at))) (x (%peek (gc-at S-RESULT)))) (if (%eq? (%kind x) (quote sym)) x (os-die (quote "a literal is no text"))))))
 (os-block-size (fn (x) (%and (%shr (%word (%addr x)) HDR-SIZE-SHIFT) HDR-SIZE-MASK)))
