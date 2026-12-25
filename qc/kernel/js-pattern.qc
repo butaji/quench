@@ -103,7 +103,7 @@
       (let* ((p (%car ps)) (get (if (prop-named? p) (member-get (prop-member p) sc) js-get)) (key (prop-key-cx (kid p 1) (kid p 3) sc)) (el (dst-prop-el p sc mode)) (next (dst-obj-props (%cdr ps) rs sc mode)))
         (if rs (fn (env v skip) (let ((k (key env))) (begin (el env (fn (_) (get v k))) (next env v (%cons k skip)))))
             (fn (env v skip) (let ((k (key env))) (begin (el env (fn (_) (get v k))) (next env v skip))))))))
-(define (prop-member p) (-> (Tree) Tree) (list (quote Member) (quote ()) (kid p 1) 0 0 (kid p 5)))
+(define (prop-member p) (-> (Tree) Tree) (list (quote Member) (quote ()) (kid p 1) 0 (kid p 3) (kid p 5)))
 (define (cx-obj-pat props rest sc mode)
   (let ((props-in (dst-obj-props props (dst-obj-rest rest sc mode) sc mode)))
     (fn (env v) (if (nullish? v) (throw-type (quote nullish-access)) (props-in env v (quote ()))))))

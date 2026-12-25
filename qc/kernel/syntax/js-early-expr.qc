@@ -24,7 +24,7 @@
   (if (%eq? (word-text name) (quote new.target)) (if (ee-in-fn cx) 0 (js-error (quote new.target-outside-function))) 0))
 (define (ee-expr-node2 x cx)
   (match x
-    ((New callee args) (begin (ee-expr callee cx) (ee-each ee-expr args cx)))
+    ((New callee args _) (begin (ee-expr callee cx) (ee-each ee-expr args cx)))
     ((Meta name) (ee-meta-expr name cx))
     ((Template parts) (ee-each ee-expr parts cx))
     ((Seq items) (ee-each ee-expr items cx))
