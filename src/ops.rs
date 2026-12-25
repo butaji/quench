@@ -71,6 +71,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%get64", |m, a| { let v = wide(m, a)?; m.mk_int(i64::from_le_bytes(v)) }),
     ("%put64", |m, a| { let v = int(m, a[2])?; Ok(put(m, a, v.to_le_bytes())?) }),
     ("%fbits", |m, a| m.mk_int(flt(a[0])?.to_bits() as i64)),
+    ("%bitsf", |m, a| Ok(W::float(f64::from_bits(int(m, a[0])? as u64)))),
     ("%car", |m, a| Ok(mem::get(pair(m, a[0])?, mem::PAIR_CAR))),
     ("%cdr", |m, a| Ok(mem::get(pair(m, a[0])?, mem::PAIR_CDR))),
     ("%cons", |m, a| { let p = m.alloc(K_PAIR, 2)?; mem::set(p, mem::PAIR_CAR, a[0]); mem::set(p, mem::PAIR_CDR, a[1]); Ok(p) }),

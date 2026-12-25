@@ -55,7 +55,7 @@
   (list (quote let) (list (list (quote image-file!) lower) (list (quote room) (list (quote heap-budget!) room)))
         (list (quote image-file!) (image-arg 0) (image-arg 1))))
 (define (expander-program) (-> () data)
-  (list (quote let) (list (list (quote f) (text-leaf (in-root "qc/kernel/surface.qc"))) (quote (a (%sys-args)))) (writes-out (quote code) (list (quote f) (READ-CODE)))))
+  (list (quote let) (%cons (list (quote f) (text-leaf (in-root "qc/kernel/surface.qc"))) (%cons (ROOMY) (READERS))) (writes-out (quote code) (list (quote f) (READ-CODE)))))
 (define (newest-driver?) (-> () bool) (let ((k (%sys-read (%symcat (BY-LAST) "driver.key")))) (if (%null? k) #f (if (%eq? k (LOWERER)) #t #f))))
 (define (renewed!) (-> () never)
   (let* ((dir (by!)) (img (image-in "driver" (ex (DRIVER) (quote ())) (quote ()))) (last (%symcat (dir-of (EXE)) "qx-by"))
