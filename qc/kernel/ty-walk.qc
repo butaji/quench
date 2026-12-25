@@ -31,7 +31,7 @@
         (type-of-global! st x))))
 (define (type-of-global! st x) (-> (State sym) Type)
   (let ((g (tab-get (%load (%load st S-COUNTS) C-GLOBALS) x)))
-    (if (pair? g) (match (%cdr g) ((Scheme t vs) (if (%null? vs) (from-outside! st x t) (instance! st (%cdr g))))) (begin (use! st (any! st) (never! st) (quote unbound) 0 (Name x)) (any! st)))))
+    (if (pair? g) (match (%cdr g) ((Scheme t vs) (if (%null? vs) (from-outside! st x t) (generic-use! st x vs (instance! st (%cdr g)))))) (begin (use! st (any! st) (never! st) (quote unbound) 0 (Name x)) (any! st)))))
 (define (bound! st x t e env) (-> (State sym Type Expr Env) Env)
   (begin (binder-typed! st x t) (let ((p (path-of st e env))) (%cons (%cons x (Bound t (list1 (if (pair? p) (own-path! st x t (%car p)) (root-path! st x t))) (list1 e) env)) env))))
 (define (bound-free! st x t env) (-> (State sym Type Env) Env) (begin (binder-typed! st x t) (%cons (%cons x (Bound t (list1 (root-path! st x t)) (quote ()) (quote ()))) env)))
