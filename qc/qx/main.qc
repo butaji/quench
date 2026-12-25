@@ -401,11 +401,11 @@
 (define (image-by lower slots name file recipe world)
   (memo (IMAGES) file
         (fn (tmp path)
-          (let* ((by (lower)) (first (if (%null? world) world (first-run name))) (term (real-term (realize-in recipe (quote ()) slots)))
-                 (ends (if (if (%eq? (%kind world) (quote sym)) (not (%eq? world (quote host))) #f) (list "" ".map" ".links") (list "" ".map")))
-                 (key (mixed (hashes (in-roots (PRELUDE)) (made-key (EXE))) (mixed (if (sym? by) (made-key by) (recipe-key by)) (recipe-key (list term world (hashes first 7)))))) (same (keep-read "image" key)))
+          (let* ((beside (%eq? world (quote host))) (by (lower)) (first (if (%null? world) world (first-run name))) (term (real-term (realize-in recipe (quote ()) slots)))
+                 (ends (if (if (%eq? (%kind world) (quote sym)) (not beside) #f) (list "" ".map" ".links") (list "" ".map")))
+                 (key (mixed (hashes (in-roots (PRELUDE)) (made-key (EXE))) (mixed (if (sym? by) (made-key by) (recipe-key by)) (recipe-key (list term world (hashes first 7)))))) (same (if beside (quote ()) (keep-read "image" key))))
             (begin (if (if (%null? same) #f (copied? (cat (list (IMAGES) "/" same)) tmp ends)) 0
-                       (begin (run! (quote image) (%cons tmp (%cons term (%cons world (%cons by first)))) 17) (keep-put! "image" key file)))
+                       (begin (run! (quote image) (%cons tmp (%cons term (%cons world (%cons by first)))) 17) (if beside 0 (keep-put! "image" key file))))
                    (each (fn (end) (if (rename-file (%symcat tmp end) (%symcat path end)) 0 (fail (%symcat "cannot write " path)))) (%cdr ends)))))))
 (define (copied? from to ends) (-> (str str (seq str)) bool)
   (all? (fn (end) (if (< 0 (changed-at (%symcat from end))) (= 0 (status-of (ran-one (list "cp" (%symcat from end) (%symcat to end)) 60000))) #f)) ends))
