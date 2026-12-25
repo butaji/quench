@@ -39,7 +39,7 @@
         (let ((serve (fn (r) (match r
                 ((Done found) found)
                 ((Clear i k) (begin (clear i) (serve (k 0)))) ((Fresh k) (serve (k (next)))) ((NewVar n g d k) (serve (k (var n g d)))) ((NewWords m g e n k) (serve (k (words m g e n)))) ((NewUnion n k) (serve (k (union n))))
-                ((Link l u k) (serve (k (link l u)))) ((LowTo i t k) (serve (k (low i t)))) ((UpTo i t k) (serve (k (up i t)))) ((Group k) (serve (k (group))))
+                ((Link l u k) (serve (k (link l u)))) ((LowTo i t k) (serve (k (low i t)))) ((UpTo i t k) (serve (k (up i t)))) ((Group k) (serve (k (group)))) ((Steps n k) (let ((old (%load c C-STEPS))) (begin (%store c C-STEPS n) (serve (k old)))))
                 ((Tie i ts k) (begin (%store (parts-at (%load c C-PARTS) i) 0 ts) (serve (k 0))))
                 ((WordAt i w k) (let ((s (slots-at (%load c C-SLOTS) i))) (begin (lowers (%load s 2)) (uppers (%load s 2)) (%store s 0 (%cons w (%load s 0))) (serve (k 0)))))
                 ((ReaderOf i t k) (let ((s (slots-at (%load c C-SLOTS) i))) (begin (lowers (%load s 2)) (uppers (%load s 2)) (%store s 1 (%cons t (%load s 1))) (serve (k 0)))))
