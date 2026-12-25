@@ -102,7 +102,7 @@
 (define (kl-first st w t)
   (cond ((not (pair? t)) (quote ())) ((case (%car t) ((quote fn shift) #t) (else #f)) (quote ()))
         ((%eq? (%car t) (quote let)) (kl-first-in st w (kl-inner t))) ((%eq? (%car t) (quote if)) (kl-first-if st w (cadr t) (caddr t) (cadddr t)))
-        ((pair? (%car t)) (quote ())) (else (kl-first-of st w (%cdr t)))))
+        ((pair? (%car t)) (kl-first-of st w t)) (else (kl-first-of st w (%cdr t)))))
 (define (kl-first-in st w l) (if (pair? l) (kl-asked st w (cadr (%car (cadr l)))) (quote ())))
 (define (kl-first-if st w c a b) (let ((r (kl-asked st w c))) (if (pair? r) r (if (calm? c) (kl-first-both st w (kl-asked st w a) b) r))))
 (define (kl-first-both st w r b) (if (pair? r) (if (equal? r (kl-asked st w b)) r (quote ())) r))
