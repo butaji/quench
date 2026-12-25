@@ -5,7 +5,7 @@
 (data (Facts bare) (InFacts (all (seq (pair sym Type)))))
 (data Claim (Claim (on Path) (test Test)))
 (data Seen (Seen (expr Expr) (env Env)))
-(cells AT-ROOT ROOT HEAD TAIL WORD)
+(cells AT-ROOT PATH-ROOT HEAD TAIL WORD)
 (define (NO-ENV) (-> () Env) (Env (quote ()) (quote ())))
 (define (with-bound x b env) (-> (sym Bound Env) Env) (match env ((Env near far) (Env (%cons (%cons x b) near) far))))
 (define (local env x) (-> (Env sym) (seq Bound)) (match env ((Env near far) (let ((e (assoc-name x near))) (if (pair? e) (list1 (%cdr e)) (far-local far x))))))

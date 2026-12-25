@@ -14,6 +14,7 @@
               (unit-names-in file)))
 (define (each-once files seen) (fills seen) (if (%null? files) files (if (tbl-has? seen (%car files)) (each-once (%cdr files) seen) (begin (tbl-put! seen (%car files) #t) (%cons (%car files) (each-once (%cdr files) seen))))))
 (define (unit-names-in file) (-> (str) (seq sym))
-  (concat-map (fn (d) (if (head-is? d (quote define)) (words-in (names-made d)) (quote ()))) (forms-of-text (read-text file))))
+  (concat-map (fn (d) (app (words-in (names-made d)) (type-made d))) (forms-of-text (read-text file))))
+(define (type-made d) (-> (data) (seq sym)) (if (head-is? d (quote data)) (let* ((h (kid d 1)) (n (if (pair? h) (kid h 0) h))) (if (sym? n) (list1 (%symcat "type " n)) (quote ()))) (quote ())))
 (define (forms-of-text t) (-> (str) (seq data)) (all-kids (one-in (cat (list "(" t "\n)")))))
 (define (word-byte? c) (-> (int) bool) (if (%lt c 33) #f (case c ((34 39 40 41 59) #f) (else #t))))
