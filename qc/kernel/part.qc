@@ -18,7 +18,7 @@
   (let* ((names (name-set (map (fn (d) (%car d)) ds))) (called (name-set (concat-map (fn (d) (%cons (%car d) (unit-refs (cadr d) names (quote ())))) new)))) (if (pair? new) (keep (fn (d) (pair? (hm-get called (%car d)))) ds) new)))
 (define (redone-in st t c base work most more) (changes st)
   (let* ((a (top-fns t (quote ()))) (b (top-fns c (quote ()))) (was (pt-table (%car a))) (old (if (%eq? base c) was (pt-table (%car (top-fns base (quote ())))))) (m (pt-names (app (%car a) (%car b))))
-         (main (%cdr b)) (new (more (pt-new (pt-table (keep (fn (d) (not (pt-same? m was d))) (%car b))) old (rev (%car b)) main) (rev (%car b))))
+         (main (%cdr b)) (new (more (pt-new (names-set (map (fn (d) (%car d)) (keep (fn (d) (not (pt-same? m was d))) (%car b)))) old (rev (%car b)) main) (rev (%car b))))
          (main-fn (lambda-of (quote ()) main)) (new-main (if (same-in st m (%cdr a) main) (quote ()) (list1 (list (fresh st (quote m) main-fn) main-fn)))) (all (app new-main new)))
     (cond ((%null? all) (cond ((%lt most 0) base) ((%eq (len (%car a)) (len (%car b))) t) (else c))) ((%eq (len new) most) (work c))
           (else (redone-parts base new-main new main work)))))
