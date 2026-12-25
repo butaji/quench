@@ -403,7 +403,7 @@
  (fn (a h top lo lines e)
    (let ((m (%write 1 (%add a HDR-MARK-BYTE) e)) (n (gc-size h)) (off (%sub a lo))
          (l0 (%shr off LINE-SHIFT)) (l1 (%shr (%add off n) LINE-SHIFT))
-         (l (%write 1 (%add lines l0) e)) (ls (if (%eq l0 l1) 0 (let ((m (%write 1 (%add lines l1) e)) (more (%add l0 1))) (if (%eq more l1) 0 (let ((i (if (%lt n LARGE-TEXT) 0 (gc-idle n (%and h 255))))) (gc-lines (%add lines more) (%add lines (%sub l1 1)) e))))))
+         (l (%write 1 (%add lines l0) e)) (ls (if (%eq l0 l1) 0 (let ((m (%write 1 (%add lines l1) e)) (more (%add l0 1))) (if (%eq more l1) 0 (if (%eq (%add more 1) l1) (%write 1 (%add lines more) e) (let ((i (if (%lt n LARGE-TEXT) 0 (gc-idle n (%and h 255))))) (gc-lines (%add lines more) (%add lines (%sub l1 1)) e)))))))
          (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%add (%word lp) (%add n 8)))) (k (%and h 255)))
      (if (%lt K-SCANNED-MAX k) (if (%le k K-STR) top (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top)
              (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) top lo lines e) top)))
