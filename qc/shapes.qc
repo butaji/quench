@@ -686,7 +686,7 @@
  (takes em-spot sxb sym rterm (-> (rterm) rterm)) (gives em-spot (or nil (pair rif (-> (rterm) rterm)))) (takes em-head rterm) (gives em-head mterm) (takes em-first rterms) (gives em-first mterm)
  (takes sn-facts snst) (gives sn-facts snfacts) (takes sn-old snst) (gives sn-old snfacts) (takes sn-defs snst) (gives sn-defs sndefs)
  (takes sn-asks snst) (gives sn-asks snasks) (takes sn-by snst) (gives sn-by sym) (takes sn-live snst) (gives sn-live syms)
- (takes sn-todo snst) (gives sn-state snst) (takes sn-later snst sym) (gives sn-later snst) (takes sn-met snst sym snfact) (gives sn-met snst)
+ (takes sn-todo snst) (gives sn-state snst) (takes sn-later snst sym) (gives sn-later snst) (takes sn-met snst sym snfact) (gives sn-met snst) (takes sn-met-as snst sym snfact snfact) (gives sn-met-as snst)
  (takes sn-known snst sym) (gives sn-known snfact) (takes sn-def snst sym names rterm snfacts) (gives sn-def snst) (takes sn-reached snst sym) (gives sn-reached snst)
  (takes sn-stated syms (seq snfact)) (gives sn-stated (seq snfact)) (takes sn-given snst sym syms (seq snfact)) (gives sn-given snst) (takes sn-given-to snst sym syms (seq snfact)) (gives sn-given-to snst)
  (takes sn-params snst sym) (gives sn-params syms) (gives sn-escaped snst) (takes sn-asked snst sym) (gives sn-asked snst) (takes sn-defined snst snfacts rbind rbinds)

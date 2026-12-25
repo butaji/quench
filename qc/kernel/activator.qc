@@ -19,7 +19,7 @@
 (define (call-answer gives h) (if (%lt (fact-mark-at h) 1) (given-answer gives h ANY-FACTS) (let ((a (answer-named h))) (if (told-nothing? a) (called-as gives (facts-named h)) a))))
 (define (called-as gives f) (by-type gives OF-CALLS (facts-declared f)))
 (define (by-type gives what types) (if (%null? types) ANY-FACTS (fold (fn (t f) (facts-join f (if (part-said? t) (by-star what t) (given-answer gives (type-key what t) (if (type-known? gives t) NEVER-FACTS ANY-FACTS))))) NEVER-FACTS types)))
-(define (by-star what t) (-> ((lits %calls. %car. %cdr.) sym) FactSet) (case what ((%car.) (part-fact t)) ((%cdr.) (facts-as-declared (facts-kind 72) (list1 t))) (else NEVER-FACTS)))
+(define (by-star what t) (-> ((lits %calls. %car. %cdr.) sym) FactSet) (case what ((%car.) (first-fact t)) ((%cdr.) (rest-fact t)) (else NEVER-FACTS)))
 (define (type-known? gives t) (any? (fn (what) (pair? (nm-get gives (type-key what t) (quote ())))) (list OF-SHAPES OF-CALLS OF-HEADS OF-TAILS)))
 (define (type-key what t) (%symcat what (%slice t 0 (%find t "." 0))))
 (define (shapes-by-type gives types)
