@@ -252,7 +252,7 @@
                            (cat (map (fn (m) (line-c in (cat (list (c-name (%car m)) " = next_" (c-name (%car m)) ";")))) ms))))))))
 (define (set-c by m in fs ty) (-> (sym (pair data data) sym (seq CFn) CWords) sym) (line-c in (cat (list by (c-name (%car m)) " = " (plain-c (%cdr m) fs ty) ";"))))
 (define (with-proven facts ty) (-> (data CWords) CWords)
-  (fold (fn (x ty) (let ((o (outer-name x))) (all-words (list (kind-told (text-or-empty x)) (kind-told o)) ty))) (numbers-told facts ty) (all-kids (kid facts 2))))
+  (fold (fn (x ty) (let* ((s (text-or-empty x)) (o (outer-name x))) (all-words (list (kind-told s) (kind-told o) (kind-told (%symcat s "_n")) (kind-told (%symcat o "_n"))) ty))) (numbers-told facts ty) (all-kids (kid facts 2))))
 (define (kind-told x) (-> (sym) sym) (%symcat "kind " x))
 (define (numbers-told facts ty) (-> (data CWords) CWords)
   (fold (fn (x ty) (let ((o (outer-name x))) (all-words (list (text-or-empty x) o (answer-of (text-or-empty x)) (answer-of o)) ty))) (fold (fn (x ty) (all-words (list (%symcat "plus " (text-or-empty x)) (%symcat "plus " (outer-name x))) ty)) ty (all-kids (kid facts 0))) (all-kids (kid facts 1))))
