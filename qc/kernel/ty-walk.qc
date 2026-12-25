@@ -272,7 +272,7 @@
     (if (pair? g)
         (match (%cdr g)
           ((Fun _ b)
-            (match b
+            (match (bare b)
               ((Op op es) (if (%eq? op (quote %peek)) (match (bare (first-of es)) ((Apply f is) (if (is-name? (quote gc-at) f) (let ((k (index-in st (first-of is) (NO-ENV) 9))) (if (pair? k) (%eq (%car k) i) #f)) #f)) (else #f)) #f))
               (else #f)))
           (else #f))

@@ -66,7 +66,7 @@
           (tops-of fx root)
           (let ((a (ann fx root)))
             (begin (map (fn (l) (ann-copy fx l)) (%load (%load fx IDS) COPIED))
-                   (let* ((all (%load fx LT)) (lams (needed-lams a all)) (given (app inputs (own-inputs fx))) (same (one-of-each (fn (l) (bit? fx l LIFTED)) a lams all)) (one (with-kinds-told (%add (%load (%load fx NUMS) NID) 1) given (fn (l) (bit? fx l LIFTED)) (%car same) (with-bases (bases-of (cadr same)) (cadr same)) (caddr same)))) (list (%car one) (%cons (lam-trie (cadr one) 0) (%cons (lam-trie (caddr one) 0) (lam-trie (keep (fn (e) (not (sym? (e-name e)))) (caddr one)) 0))) given (%load (%load fx NUMS) EXTERN) pins (known-names lams) (quote ())))))))))
+                   (let* ((all (%load fx LT)) (lams (needed-lams a all)) (given (app inputs (own-inputs fx))) (same (one-of-each (fn (l) (bit? fx l LIFTED)) (fn (p) (%load (%load fx NAMEOF) p)) a lams all)) (one (with-kinds-told (%add (%load (%load fx NUMS) NID) 1) given (fn (l) (bit? fx l LIFTED)) (fn (p) (told-kinds fx p)) (%car same) (with-bases (bases-of (fn (p) (%load (%load fx NAMEOF) p)) (cadr same)) (cadr same)) (caddr same)))) (list (%car one) (%cons (lam-trie (cadr one) 0) (%cons (lam-trie (caddr one) 0) (lam-trie (keep (fn (e) (not (sym? (e-name e)))) (caddr one)) 0))) given (%load (%load fx NUMS) EXTERN) pins (known-names lams) (quote ())))))))))
 (define (with-bases at es)
   (map (fn (e) (let ((bs (map (fn (x) (hm-or at x (quote h))) (app (e-pids e) (e-fvs e))))) (if (if (sym? (e-name e)) #t (all? (fn (b) (%eq? b (quote h))) bs)) e (named-entry e (list (e-owner e) (list (quote k) bs)))))) es))
 (define (named-entry e n) (list (%car e) (e-pids e) (e-body e) (e-fvs e) (e-pdyn e) n (e-whole? e) (e-line e) (e-result e)))

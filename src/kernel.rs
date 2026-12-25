@@ -48,8 +48,9 @@ fn prelude() -> Result<[String; 2], String> {
 
 const LAYOUT: &str = include_str!("../qc/kernel/layout.qc");
 
-/// The program SRC inside the prelude, as one form in M.
+/// The program SRC inside the prelude, as one form in M. (whole TERM) has a prelude of its own.
 fn whole(m: &Mem, src: &[u8]) -> Result<W, String> {
+    if src.starts_with(b"(whole ") { return Ok(car(cdr(read(m, src)?[0]))) }
     let program = std::str::from_utf8(src).map_err(|e| e.to_string())?;
     let text = prelude()?.iter().fold(program.to_string(), |body, part| format!("(let ({part})\n{body}\n)"));
     if let [form] = read(m, text.as_bytes())?[..] { Ok(form) } else { Err("a program is one expression".into()) }

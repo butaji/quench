@@ -365,6 +365,7 @@
     (%cons (quote %block-at) (fn (a b as name) (vl cx KIND-RAW (list (quote iadd) (int-of cx b) (k! 0)))))
     (%cons (quote %peek) (fn (a b as name) (vl cx KIND-REF (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))
     (%cons (quote %word) (fn (a b as name) (raw-small cx (payload cx (vl cx KIND-NUMBER (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))))
+    (%cons (quote %link) (fn (a b as name) (raw-int cx (vl cx KIND-RAW (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0)))))
     (%cons (quote %poke) (fn (a b as name) (let ((w (bx cx b))) (begin (emit! cx (list (quote store) (TRUSTED) w (int-of cx a) 0)) w))))
     (%cons (quote %fetch) (fn (a b as name) (begin (emit! cx (list (quote prefetch) (int-of cx a))) (raw-small cx (k! 0)))))
     (%cons (quote %read) (fn (a b as name) (let ((v (vl cx KIND-RAW (app (by-width (int-of cx a) (quote ((uload8) (uload16) (uload32) (load i64)))) (list (TRUSTED) (int-of cx b) 0))))) (if (%eq? (int-of cx a) 8) (raw-int cx v) (raw-small cx v)))))

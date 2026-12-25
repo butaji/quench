@@ -165,7 +165,7 @@
   (match t ((Var _ _ _ _ _) (quote ()))
     (else (let ((m (mask-of t)) (f (type-facts t)))
             (if (any? (fn (p) (match p ((Open _ _) #t) (else #f))) (flat (list1 t))) (quote ())
-                (list1 (%cons x (%cons (if (holds-tree? st (list1 t) (quote ())) m (%or m FLAT-ANSWER)) (if (%eq (facts-kinds f) KD-BLOCK) (list3 (facts-room f) (facts-most f) (quote ())) (%cons (facts-low f) (%cons (facts-high f) (%cons (facts-names f) (if (%eq m EVERY-KIND) (list1 (declared-of (union-name t) x)) (quote ()))))))))))))))
+                (list1 (%cons x (facts-row (if (holds-tree? st (list1 t) (quote ())) m (%or m FLAT-ANSWER)) f (declared-of (union-name t) x)))))))))
 (define (union-name t) (-> (Type) sym) (match t ((Union _ n _) (case n ((part lits) (quote or)) (else n))) (else (quote or))))
 (define (type-facts t) (-> (Type) FactSet) (fold (fn (p f) (facts-join f (part-facts p))) NEVER-FACTS (flat (list1 t))))
 (define (part-facts t) (-> (Type) FactSet)

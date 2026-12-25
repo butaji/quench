@@ -40,6 +40,7 @@
 (%slot! 3 (ptr int) field keeps none () () 10)
 (%peek 1 (int) any memory none () () 1)
 (%word 1 (int) fits memory none () () 2)
+(%link 1 (int) int memory none () () 1)
 (%poke 2 (int) second acts none () () 5)
 (%read 2 (int int) int memory none () () 22)
 (%fetch 1 (int) int acts none () () 2)
@@ -118,7 +119,7 @@
 (%grown 3 (ptr int) copy acts copy () () ())
 (%exit 1 (int) never asks none os () ()))))
 (define NO-RULE (quote (
-  (((acts acts runs)) any world) (((%store 0) (%store 1) (%slot! 0) (%slot! 1) %load %slot %peek %word %read %get32 %get64 %byte-len %symbyte %find %slice) any place)
+  (((acts acts runs)) any world) (((%store 0) (%store 1) (%slot! 0) (%slot! 1) %load %slot %peek %word %link %read %get32 %get64 %byte-len %symbyte %find %slice) any place)
   ((%store %slot! %cons %copy %head %as-block %addr %block-at) any carried)
   ((%car %cdr %f2i %fpow %fbits %sbits %single %sym2f %hash) (value) computed) ((%f2sym %symcat %symbytes) (value) written-out) ((%bitsf %f32 %bytes-new) (value) by-bits)
   ((%fpow %frem %fmul %fadd %fdiv %fsqrt %f32 %single %f2i %bitsf %fbits %sbits) any rounding)

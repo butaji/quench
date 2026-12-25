@@ -33,7 +33,7 @@
 (define FN-PLAIN 1) (define FN-HTMLDDA 2) (define FN-BOUND 3) (define FN-BOUND-CTOR 4) (define FN-CTOR 5) (define FN-DERIVED 6) (define FN-BASE 7) (define FN-NORMAL 8)
 (define (fn-code kind)
   (case kind ((normal) FN-NORMAL) ((base) FN-BASE) ((derived) FN-DERIVED) ((ctor) FN-CTOR) ((bctor) FN-BOUND-CTOR) ((bound) FN-BOUND) ((htmldda) FN-HTMLDDA) (else FN-PLAIN)))
-(define (constructor? f) (if (callable? f) (%le FN-BOUND-CTOR (%load f 5)) #f))
+(define (constructor? f) (-> (JSValue) Truth) (if (callable? f) (%le FN-BOUND-CTOR (%load f 5)) #f))
 (define (js-call f this args) (-> (JSValue JSValue (seq JSValue)) JSValue) (spread (fn (n a b c) (call-direct f this n a b c)) args))
 (define (call-direct f this n a b c)
   (if (obj? f) (call-object f this n a b c) (throw-type (quote not-callable))))

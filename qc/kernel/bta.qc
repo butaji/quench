@@ -524,7 +524,8 @@
 
 (define (rn fx id) (if (%eq (%load (%load (%load fx COLS) RNS) id) (%load (%load fx NUMS) RSTAMP)) (%load (%load (%load fx COLS) RN) id) id))
 (define (told-kinds fx s) (%load (%load (%load fx COLS) TOLD-KINDS) s))
-(define (rn-new fx id) (let ((i (fx-id fx))) (begin (int-at! fx RN id i) (int-at! fx RNS id (%load (%load fx NUMS) RSTAMP)) (int-at! fx TOLD-KINDS i (told-kinds fx id)) (if (%eq (%load (%load (%load fx COLS) LINED) id) 0) 0 (int-at! fx LINED i 1)) i)))
+(define (told-name! fx id i) (fills fx) (let ((n (%load (%load fx NAMEOF) id))) (if (if (%eq (told-kinds fx id) 0) #f (sym? n)) (%store (%load fx NAMEOF) i n) 0)))
+(define (rn-new fx id) (let ((i (fx-id fx))) (begin (int-at! fx RN id i) (int-at! fx RNS id (%load (%load fx NUMS) RSTAMP)) (int-at! fx TOLD-KINDS i (told-kinds fx id)) (told-name! fx id i) (if (%eq (%load (%load (%load fx COLS) LINED) id) 0) 0 (int-at! fx LINED i 1)) i)))
 (define (copy-lam fx l)
   (let ((info (%load (%load fx INFO) l)))
     (begin (int! fx RSTAMP (%add (%load (%load fx NUMS) RSTAMP) 1))

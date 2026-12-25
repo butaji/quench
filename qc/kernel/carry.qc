@@ -118,7 +118,7 @@
 (define (cr-bind st w n now b) (let-bind (%car b) (if (%eq? (%car b) (cr-fn w)) (cr-lambda st w n now (cadr b)) (cr-all st w n now (cadr b)))))
 (define (cr-lambda st w n now e) (if (fn-term? e) (lambda-of (app (cadr e) now) (cr-all st w n now (cr-go st w now (caddr e)))) e))
 (define (cr-dropped st w e t)
-  (let* ((f (cr-fn w)) (g (name-kept (with-answer f ANY-FACTS))))
+  (let* ((f (cr-fn w)) (g (born-answering f ANY-FACTS)))
     (if (%eq? f g) (cr-dropped-in st w e t) (let ((m (list1 (%cons f g)))) (cr-dropped-in st (%cons g (%cdr w)) (lambda-of (cadr e) (subst (caddr e) m)) (subst t m))))))
 (define (cr-dropped-in st w e t)
   (let* ((now (cr-words st w (cr-slots w))) (b (cr-go st w now (caddr e))))

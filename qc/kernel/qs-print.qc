@@ -129,7 +129,7 @@
 ;; What every end of E gives is a number, and one of them makes it: the number itself goes to the join, in no word.
 (define (join-kind cx e) (-> (PCx Expr) int) (if (makes-int? e) (if (ends-int? cx e) RAW-INT 0) 0))
 (define (int-op? o) (-> (sym) truth)
-  (case o ((%add %sub %mul %div %rem %and %or %xor %shl %shr %len %byte-len %symbyte %get32 %get64 %word %read %fbits %f2i %hash) #t) (else #f)))
+  (case o ((%add %sub %mul %div %rem %and %or %xor %shl %shr %len %byte-len %symbyte %get32 %get64 %word %link %read %fbits %f2i %hash) #t) (else #f)))
 (define (ends-int? cx e) (-> (PCx Expr) truth)
   (match e
     ((Op o _) (int-op? o)) ((Lit _) (int-lit? e)) ((Name x) (if (int-fact? (int-level (%load cx FACTS) x)) #t #f))
@@ -385,7 +385,7 @@
     ((Name x) (arg-sym cx x))
     ((Lit v) (match v ((Number i) (if (wide? i) (wide-lit cx i) (lit-val cx v))) (else (lit-val cx v))))
     (else (fail (quote atom)))))
-(define (PREFIX-OPS) (quote (%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %peek %word %peek8)))
+(define (PREFIX-OPS) (quote (%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %peek %word %link %peek8)))
 (define (prefix-int-args e) (-> (Expr) (seq sym))
   (match e
     ((Let bs b) (if (if (%null? bs) 0 (%null? (%cdr bs)))
