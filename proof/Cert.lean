@@ -752,6 +752,35 @@ private def checkInline (scale : String) (call : S) : Bool :=
 #guard !(checkInline "2.0" (inlineProbe "1" "other"))
 #guard !(checkInline "2.0" (inlineProbe "1" "o" "2"))
 
+/-- The arithmetic kernel ends at the argument to the dynamically resolved
+    math.floor. Follow the entry call, both lookups and the printed result. -/
+private def luaProduct (r : S) : Option String := do
+  let binds := entryBinds r
+  let [(callee, argv)] := binds.filterMap (fun (_, e, _) => match e with
+    | .list [.atom "all-of", .list [.atom "call-desc", .atom f, .list [.atom "quote", .list []], .atom args, _]] => some (f, args)
+    | _ => none) | none
+  guard (argv == "argv" || argv == "argv%k72%")
+  let [(_, .list [.atom "fn", .list [.atom env, a,b,c,d], body], _)] :=
+    binds.filter (·.1 == callee) | none
+  let .list [.atom "let", .list [.list [_, .list [.atom "extra-new", .atom "0",
+      .list [.atom "args-list", a',b',c',d']]]], rest] := body | none
+  guard ([a,b,c,d] == [a',b',c',d'])
+  let .list [.atom "let", .list [.list [.atom printer, lookup]], rest] := rest | none
+  let .list [.atom "let", .list [.list [.atom result, .list [.atom "all-of",
+      .list [.atom "call-once", floor, frame, .list [.atom "%cons", .atom value, .list [.atom "quote", .list []]], site]]]], rest] := rest | none
+  let .list [.atom "let", .list [.list [_, .list [.atom "call-once", .atom output, outer,
+      .atom arg, pos]]], .list [.atom "quote", .list [.atom "results"]]] := rest | none
+  let global := S.list [.atom "%load", .list [.atom "prog"], .atom "21"]
+  let get := fun (base : S) (key : String) (atSite : S) =>
+    S.list [.atom "index-loop", base, .list [.atom "quote", .atom key], atSite, .atom "0"]
+  let .list [_,_,_,wherePrint,_] := lookup | none
+  let .list [_, .list [_,_,_,whereMath,_], _, whereFloor, _] := floor | none
+  guard (lookup == get global "print" wherePrint &&
+    floor == get (get global "math" whereMath) "floor" whereFloor)
+  guard (printer != result && printer == output && arg == result &&
+    frame == .list [.atom "%cons", site, .atom env] && outer == .list [.atom "%cons", pos, .atom env])
+  decimal value
+
 def fixedPoint (r t : S) : Option String := do
   let .list [.atom "let", .list [.list [.atom g, .list [.atom "fn", .list [_, _], _]]], main] := t | none
   let .list [.atom "%f2i", .list [.atom "%fmul", .atom scale,
@@ -764,6 +793,15 @@ def fixedPoint (r t : S) : Option String := do
   let n ← int? bound
   guard (f == g && inc == int 1 && n > 0 && n ≤ 2^53)
   let b ← fixedBody 1 step
+  if let some arg := luaProduct r then
+    let k := min 8 n
+    return s!"def step : Fixed.Body := {b}\n" ++
+      s!"def T := Fixed.loop step {n} (Fixed.productExit {factor})\ndef R : Prog := [.lit (.normal {arg})]\n" ++
+      s!"def entry := Fixed.row {x}\n" ++
+      "theorem optimal : Jones R T entry {} := by\n" ++
+      s!"  exact Fixed.product step {n} {k} {x} (Fixed.iterateBody step {k} {x}) {factor} {arg} " ++
+      "(by decide) (by decide) (by decide) (by decide +kernel) (by decide) (by decide +kernel) (by decide +kernel)\n" ++
+      s!"theorem starts (M : Model) : entry.args M [] [.int 0, .normal {x}] := ⟨rfl, rfl⟩\n"
   if let some word := printedLiteral (entryBinds r) false then
     let [digits, "0"] := word.splitOn "." | none
     let z ← digits.toNat?

@@ -914,8 +914,27 @@ def iterateBody (b : Body) : Nat → Normal → Normal
   | 0, x => x
   | k+1, x => iterateBody b k ((b.eval x).getD x)
 
+/-- End the arithmetic proof at the exact binary64 argument of a dynamic
+    call. No assumption about the value of the callee or its result. -/
+def productExit (scale : Normal) : E :=
+  .op .fmul [.lit (.normal scale), .var 1]
+
+theorem product (b : Body) (n k : Nat) (x y scale arg : Normal)
+    (bd : n ≤ 2^53) (hi : k ≤ n) (_hx : x.valid = true) (_hy : y.valid = true)
+    (_hs : scale.valid = true) (ok : reaches b y k x = true)
+    (value : scale.mul y = some arg) :
+    Jones [.lit (.normal arg)] (loop b n (productExit scale)) (row x) {} := by
+  intro M xs ys h fuel v h' c inputs runT
+  obtain ⟨rfl, rfl⟩ := inputs
+  have finish : ∀ (C : Calls) (j : Nat), ∃ cost,
+      ev M C (productExit scale) (args j y) h = some (.normal arg,h,cost) := by
+    intro C j
+    exact ⟨1, by simp [productExit, ev, evs, args, apply, value]⟩
+  have ha := answer M b n bd h v h' y fuel 0 c k x (by omega) ok _ _ finish runT
+  exact ⟨1, .normal arg, h, 0, rfl, ⟨ha.1.symm, ha.2.symm⟩, Nat.zero_le _⟩
+
 def scaledExit (scale : Normal) : E :=
-  .op .f2i [.op .fmul [.lit (.normal scale), .var 1]]
+  .op .f2i [productExit scale]
 
 /-- Compare the floating printer argument with the integral result exactly,
     including the fractional bits discarded by an ordinary truncation. -/
@@ -939,7 +958,7 @@ theorem scaled (b : Body) (n k : Nat) (x y scale printed : Normal) (z : Nat)
       ev M C (scaledExit scale) (args j y) h = some (.int z,h,cost) := by
     obtain ⟨product, hp, hz⟩ := Option.bind_eq_some_iff.mp value
     intro C j
-    exact ⟨2, by simp [scaledExit, ev, evs, args, apply, hp, hz]⟩
+    exact ⟨2, by simp [scaledExit, productExit, ev, evs, args, apply, hp, hz]⟩
   have ha := answer M b n bd h v h' y fuel 0 c k x (by omega) ok _ _ finish runT
   exact ⟨1, .normal printed, h, 0, rfl,
     ⟨ha.2.symm, z, printed, ha.1, rfl, valid, exactValue⟩, Nat.zero_le _⟩

@@ -528,15 +528,6 @@
                    (quote ()))))
             (else (quote ())))))
        (else (quote ()))))))
-(define (num-closed-value e out acc) (-> (NumEx int float) (or float nil))
-  (match e
-    ((NumLit x) x)
-    ((NumSlot i) (if (%eq i out) acc (quote ())))
-    ((NumArith op a b)
-     (let ((x (num-closed-value a out acc)))
-       (if (%null? x) x
-           (let ((y (num-closed-value b out acc))) (if (%null? y) y (case op ((+) (%fadd x y)) ((-) (%fsub x y)) ((*) (%fmul x y)) ((/) (%fdiv x y)) (else (quote ()))))))))
-    (else (quote ()))))
 (define (num-closed-turn turn out acc) (-> (NumStep int float) (or float nil))
   (match turn
     ((NumPut i e next)
@@ -545,13 +536,8 @@
          acc))
     (else (quote ()))))
 (define (num-fixed-turn turn out count acc fuel) (-> (NumStep int int float int) (or int float nil))
-  (cond ((%eq count 0) (float-out acc))
-        ((%eq fuel 0) (quote ()))
-        (else (let ((v (num-closed-turn turn out acc)))
-                (cond ((%null? v) v)
-                      ((or (fnan? v) (finf? v)) (quote ()))
-                      ((%eq (%fbits v) (%fbits acc)) (float-out v))
-                      (else (num-fixed-turn turn out (%sub count 1) v (%sub fuel 1))))))))
+  (let ((v (num-settle (fn (x) (num-closed-turn turn out x)) count acc fuel)))
+    (if (%null? v) v (float-out v))))
 (define (num-fold-turn test key turn out start initial) (-> (NumTest sym NumStep int int (seq (pair int int))) (or nil int float))
   (let ((check (fn (a b less)
           (match a

@@ -254,3 +254,21 @@
         ((any? bit-truth? bs) (match (num-shared (NumMade then prog)) ((NumMade then2 prog2) (bits-ready bs free? i f then2 prog2))))
         (else (bits-ready bs free? i f then prog))))
 (define (bits-ready bs free? i f then prog) (-> ((seq NumBit) truth int int NumStep NumProg) (or NumMade nil)) (if (if free? #t (%lt (bit-values bs) 2)) (NumMade (bits-told bs then) prog) (bits-held bs (quote ()) i f then prog)))
+
+(define (num-closed-value e out acc) (-> (NumEx int float) (or float nil))
+  (match e
+    ((NumLit x) x)
+    ((NumSlot i) (if (%eq i out) acc (quote ())))
+    ((NumArith op a b)
+     (let ((x (num-closed-value a out acc)))
+       (if (%null? x) x
+           (let ((y (num-closed-value b out acc))) (if (%null? y) y (case op ((+) (%fadd x y)) ((-) (%fsub x y)) ((*) (%fmul x y)) ((/) (%fdiv x y)) (else (quote ()))))))))
+    (else (quote ()))))
+(define (num-settle next count acc fuel) (-> ((-> (float) (or float nil)) int float int) (or float nil))
+  (cond ((%eq count 0) acc)
+        ((%eq fuel 0) (quote ()))
+        (else (let ((v (next acc)))
+                (cond ((%null? v) v)
+                      ((or (fnan? v) (finf? v)) (quote ()))
+                      ((%eq (%fbits v) (%fbits acc)) v)
+                      (else (num-settle next (%sub count 1) v (%sub fuel 1))))))))
