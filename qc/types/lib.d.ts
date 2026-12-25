@@ -69,7 +69,7 @@ interface Operators {
   ">="(left: number, right: number): boolean;
   ">="(left: string, right: string): boolean;
   "in"(name: string, of: object): boolean;
-  "instanceof"(value: unknown, of: object): boolean;
+  "instanceof"(value: unknown, of: object | ((...given: never[]) => unknown)): boolean;
 }
 // What + and a template turn into text without calling a method of the value.
 type Printed = string | number | boolean | bigint | null | undefined;
@@ -323,6 +323,27 @@ interface Int8Array extends TypedArray<number, Int8Array> {}
 declare const Int8Array: TypedArrayConstructor<number, Int8Array>;
 interface Uint8Array extends TypedArray<number, Uint8Array> {}
 declare const Uint8Array: TypedArrayConstructor<number, Uint8Array>;
+type BufferCoding = "utf8" | "utf-8" | "hex" | "base64" | "base64url" | "latin1" | "ascii" | "binary" | "utf16le";
+interface Buffer extends Uint8Array {
+  equals(other: Uint8Array): boolean;
+  readUInt8(at?: number): number;
+  readUInt16BE(at?: number): number;
+  readUInt16LE(at?: number): number;
+  readUInt32BE(at?: number): number;
+  readUInt32LE(at?: number): number;
+  subarray(from?: number, to?: number): Buffer;
+  toString(coding?: BufferCoding, from?: number, to?: number): string;
+  write(text: string, at?: number): number;
+}
+declare const Buffer: {
+  alloc(size: number, fill?: number | string): Buffer;
+  byteLength(of: string | Uint8Array, coding?: BufferCoding): number;
+  compare(a: Uint8Array, b: Uint8Array): number;
+  concat(parts: readonly Uint8Array[], size?: number): Buffer;
+  from(text: string, coding?: BufferCoding): Buffer;
+  from(bytes: Uint8Array | ArrayBuffer | readonly number[]): Buffer;
+  isBuffer(value: unknown): value is Buffer;
+};
 interface Uint8ClampedArray extends TypedArray<number, Uint8ClampedArray> {}
 declare const Uint8ClampedArray: TypedArrayConstructor<number, Uint8ClampedArray>;
 interface Int16Array extends TypedArray<number, Int16Array> {}
@@ -632,6 +653,17 @@ interface Process {
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly stdout: { write(text: string): boolean };
+  readonly stderr: { write(text: string): boolean };
+  readonly execPath: string;
+  readonly pid: number;
+  readonly platform: string;
+  readonly version: string;
+  exitCode?: number;
+  cwd(): string;
+  exit(code?: number): never;
+  memoryUsage(): { readonly rss: number; readonly heapTotal: number; readonly heapUsed: number; readonly external: number; readonly arrayBuffers: number };
+  on(name: string, run: (...given: unknown[]) => void): Process;
+  uptime(): number;
 }
 declare const process: Process;
 interface Performance {
@@ -768,3 +800,61 @@ interface URL {
   toString(): string;
 }
 declare const URL: { new (url: string | URL, base?: string | URL): URL; canParse(url: string, base?: string): boolean; parse(url: string, base?: string): URL | null };
+
+type Function = (...given: never[]) => unknown;
+interface Headers extends Iterable<[string, string]> {
+  append(name: string, value: string): void;
+  delete(name: string): void;
+  entries(): IterableIterator<[string, string]>;
+  forEach(run: (value: string, name: string) => void): void;
+  get(name: string): string | null;
+  has(name: string): boolean;
+  keys(): IterableIterator<string>;
+  set(name: string, value: string): void;
+  values(): IterableIterator<string>;
+}
+type HeadersInit = Headers | Readonly<Record<string, string>> | readonly (readonly [string, string])[];
+declare const Headers: { new (from?: HeadersInit): Headers };
+interface AbortSignal {
+  readonly aborted: boolean;
+  readonly reason: unknown;
+  addEventListener(name: "abort", run: () => void, options?: { readonly once?: boolean }): void;
+  removeEventListener(name: "abort", run: () => void): void;
+  throwIfAborted(): void;
+}
+declare const AbortSignal: { abort(why?: unknown): AbortSignal; any(of: readonly AbortSignal[]): AbortSignal; timeout(wait: number): AbortSignal };
+interface AbortController {
+  readonly signal: AbortSignal;
+  abort(why?: unknown): void;
+}
+declare const AbortController: { new (): AbortController };
+type BodyInit = string | Uint8Array | ArrayBuffer | URLSearchParams;
+type RequestInit = { readonly method?: string; readonly headers?: HeadersInit; readonly body?: BodyInit | null; readonly signal?: AbortSignal | null; readonly redirect?: "follow" | "error" | "manual" };
+interface Request {
+  readonly bodyUsed: boolean;
+  readonly headers: Headers;
+  readonly method: string;
+  readonly signal: AbortSignal;
+  readonly url: string;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  clone(): Request;
+  json(): Promise<unknown>;
+  text(): Promise<string>;
+}
+declare const Request: { new (url: string | URL | Request, how?: RequestInit): Request };
+interface Response {
+  readonly bodyUsed: boolean;
+  readonly headers: Headers;
+  readonly ok: boolean;
+  readonly redirected: boolean;
+  readonly status: number;
+  readonly statusText: string;
+  readonly url: string;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  clone(): Response;
+  json(): Promise<unknown>;
+  text(): Promise<string>;
+}
+type ResponseInit = { readonly status?: number; readonly statusText?: string; readonly headers?: HeadersInit };
+declare const Response: { new (body?: BodyInit | null, how?: ResponseInit): Response; error(): Response; json(value: unknown, how?: ResponseInit): Response; redirect(url: string | URL, status?: number): Response };
+declare function fetch(url: string | URL | Request, how?: RequestInit): Promise<Response>;

@@ -1,6 +1,15 @@
 
+;; A block that only one block leads to, and that one nowhere else, is the rest of it.
+(define (lines-joined! f k n made) (-> (Fn int int int) int) (changes f)
+  (if (%lt k n) (let ((b (order-at f k))) (if (rest-of-line? f b) (begin (joined-line! b (edge-to (edge-at b 0))) (lines-joined! f k n (%add made 1))) (lines-joined! f (%add k 1) n made))) made))
+(define (rest-of-line? f b) (-> (Fn Blk) truth)
+  (if (one-way? b)
+      (let ((to (edge-to (edge-at b 0))))
+        (if (if (one? (%load to B-PREDS)) (%null? (%load to B-PARAMS)) #f) (if (%eq? (%load to B-COLD) (%load b B-COLD)) (if (%lt 0 (%load to B-AT)) (op-is? (last-ins (%load b B-BODY)) (quote jump)) #f) #f) #f)) #f))
+(define (joined-line! b to) (-> (Blk Blk) int) (changes b to)
+  (begin (%store b B-BODY (app (butlast (%load b B-BODY)) (%load to B-BODY))) (%store b B-SUCC (%load to B-SUCC)) (%store to B-SUCC (quote ())) (%store to B-BODY (quote ())) 0))
 (define (sweep! f) (-> (Fn) int) (changes f)
-  (begin (walk! f) (preds! f)
+  (begin (walk! f) (preds! f) (if (%eq (lines-joined! f 0 (order-len f) 0) 0) 0 (begin (walk! f) (preds! f)))
          (each-block (fn (b) (begin (each (fn (p) (begin (%store p I-USES 0) (%store p I-SPOT (%load b B-N)) (%store p I-BOOL #f) 0)) (%load b B-PARAMS)) (each (fn (v) (begin (unread! v) (each-operand (fn (x) (unread! x)) v) (each (fn (x) (unread! x)) (i-args v)))) (%load b B-BODY))
                                     (each (fn (e) (each (fn (x) (unread! x)) (edge-args e))) (%load b B-SUCC)))) f)
          (each-ordered (fn (b) (each (fn (v) (if (acts? v) (begin (%store v I-BOOL #t) 0) 0)) (%load b B-BODY))) f)
