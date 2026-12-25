@@ -166,7 +166,7 @@
   (if (%eq (residual? fx c) 1)
       (each (fn (p) (each (fn (x) (if (part-known? fx x) (if (wants? fx x (cadr p)) 0 (to-dyn fx x)) 0)) (%car (%load (%load fx INFO) (cadr p))))) (%load (%load fx TGT) c))
       0))
-(define (gives-parts? fx l) (let ((a (rd fx (%load (%load fx AVS) A1) l))) (if (dyn? a) #f (if (%null? (cadr a)) (not (%null? (caddr a))) #f))))
+(define (gives-parts? fx l) (let ((a (rd fx (%load (%load fx AVS) A1) l))) (if (dyn? a) #f (if (%null? (cadr a)) (not (%null? (caddr a))) #t))))
 (define (keep-apart fx c)
   (if (bit? fx c DCALL) 0
       (each (fn (p) (let ((l (cadr p))) (if (if (%eq (grows? fx l) 1) (gives-parts? fx l) #f) (to-dyn fx l) 0))) (%load (%load fx TGT) c))))
