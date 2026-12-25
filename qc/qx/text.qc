@@ -12,6 +12,7 @@
 (define (say xs) (-> ((seq (or sym int))) int) (%sys-out 1 (%symcat (cat xs) (nl))))
 (define (text-or-empty v) (if (sym? v) v ""))
 (define (one-in s) (kid (%sys-parse (text-or-empty s)) 0))
+(define (read-data t) (kid (one-in (cat (list "(quote " t ")"))) 1))
 (define (die-as who msg) (begin (%sys-out 2 (cat (list who ": " msg (nl)))) (%exit 1)))
 (define (die msg) (die-as "qx" msg))
 (define (int-in d) (if (int? d) d (die "a number was expected in what was read")))
