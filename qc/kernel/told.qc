@@ -97,7 +97,7 @@
            ((%cdr w) env (test-of (sn-tell-test w s env (cadr t)) (sn-tell-way sn-tell-test w s after (%car (%car r)) (caddr t)) (sn-tell-way sn-tell-test w s after (%cdr (%car r)) (cadddr t))))))
         ((sn-plain? t) (let ((d (sn-decided (%car (sn-test (%car w) s env t)) t))) (if (%eq? d t) ((%cdr w) env (map-term (fn (x) x) (fn (x) (if (if (pair? x) (not (%eq? (%car x) (quote quote))) #f) ((%cdr w) env x) x)) t)) d)))
         (else (sn-tell w s env t))))
-(define (sn-decided r t) (if (%null? (%car r)) (if (%null? (%cdr r)) t (constant (quote #f))) (if (%null? (%cdr r)) (constant (quote #t)) t)))
+(define (sn-decided r t) (if (%null? (%car r)) (if (%null? (%cdr r)) t 0) (if (%null? (%cdr r)) 1 t)))
 (define (sn-plain? t) (if (case (%car t) ((%eq? %null? %lt %le %eq) #t) (else #f)) (all? sn-simple? (%cdr t)) #f))
 (define (sn-simple? x) (if (pair? x) (if (%eq? (%car x) (quote %kind)) (atom? (cadr x)) (if (%eq? (%car x) (quote %len)) (atom? (cadr x)) (%eq? (%car x) (quote quote)))) #t))
 

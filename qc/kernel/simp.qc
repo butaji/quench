@@ -181,7 +181,7 @@
     ((2) (if (can-forward? v e b) (put-first v e b) (branched st v e b)))
     (else (branched st v e b))))
 (define (idle-op? e) (if (pair? e) (if (sym? (%car e)) (pure-op? e) #f) #f))
-(define (idle-work st v e b) (changes st) (if (idle-op? e) (idle-parts st v (rd-args e) b) (let-made (list1 (let-idle v e)) b)))
+(define (idle-work st v e b) (changes st) (if (idle-op? e) (idle-parts st v (rd-args e) b) (let-made (list1 (let-unread v e)) b)))
 (define (idle-parts st v as b) (changes st)
   (cond ((not (pair? as)) b) ((quiet? (%car as)) (begin (tally! st (%car as) -1) (idle-parts st v (%cdr as) b)))
         (else (let ((more (idle-parts st (fresh-like st (quote r) v) (%cdr as) b))) (idle-work st v (%car as) more)))))

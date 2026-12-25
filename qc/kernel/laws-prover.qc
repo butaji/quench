@@ -30,7 +30,7 @@
 (define (shown-pair x) (-> (Fitted) data) (match x ((Fitted v f) (list v (facts-low f) (facts-high f) (low-of (facts-doubles f)) (high-of (facts-doubles f)) (marks-of (facts-doubles f))))))
 (define (writes-back?) (-> () truth)
   (let* ((names (quote (a.b : #t #f "" "a b" >= _x x~1%2 "(q)"))) (fs (map (fn (x) (match x ((Fitted _ f) f))) (fitted-all (app (law-others) (app names (list 1 -7 0.25 -0.0 (%fsub TOP-FLOAT TOP-FLOAT)))))))
-         (all (app (list3 (facts-blocks 2 9 KD-INT) (fold (fn (v f) (facts-but f v)) ANY-FACTS (quote (a.b #f 3 -4))) (facts-join (facts-syms (quote (a.b #f))) (facts-floats (Doubles -0.5 1.5e300 M-PART)))) (app fs (map (fn (f) (facts-but f 0)) fs)))))
+         (all (app (%cons (facts-as-declared (facts-kind KD-VALUE) (list1 (declared-of "Value" "a.b:c"))) (list3 (facts-blocks 2 9 KD-INT) (fold (fn (v f) (facts-but f v)) ANY-FACTS (quote (a.b #f 3 -4))) (facts-join (facts-syms (quote (a.b #f))) (facts-floats (Doubles -0.5 1.5e300 M-PART))))) (app fs (map (fn (f) (facts-but f 0)) fs)))))
     (all? (fn (f) (if (no-value? f) #t (facts-same? f (facts-named (%symcat "v%1" (facts-written f)))))) all)))
 (define (sets-right?) (-> () truth)
   (let* ((vs (app (law-others) (list 1 2 0.25 (%fsub TOP-FLOAT TOP-FLOAT)))) (fs (map (fn (x) (match x ((Fitted _ f) f))) (fitted-all vs))) (all (app fs (map (fn (f) (facts-but f 0)) fs))))
