@@ -15,7 +15,7 @@
 (data (ReFound bare) (ReFoundIs (r (or nil (pair int (pair int (pair (seq (or nil ReSpan)) nil)))))))
 (data (ReNode list)
   ((ReChr = chr) (c int))
-  ((ReAny = any))
+  ((ReAny = dot))
   ((ReSetOf = set) (neg (or bool int)) (items (seq ReItem)))
   ((ReUcls = ucls) (neg (or bool int)) (items (seq ReItem)))
   ((ReUany = uany))

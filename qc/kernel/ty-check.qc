@@ -1,7 +1,7 @@
 (define (tab-keys t) (concat-map (fn (i) (let ((b (%load t i))) (if (pair? b) (map (fn (e) (%car e)) b) (quote ())))) (range 0 (%len t))))
 (define (closed? st n e) (-> (State sym Expr) truth)
   (match e
-    ((Fun ps _) (if (pair? (row-named (%load st S-GIVES) n)) (let ((ts (row-named (%load st S-TAKES) n))) (if (pair? ts) (if (%eq (len (%cdr ts)) (len ps)) (not (mem? (quote _) (all-kids (%cdr ts)))) #f) #f)) #f))
+    ((Fun ps _) (if (closed-name? st n) (let ((ts (row-named (%load st S-TAKES) n))) (if (pair? ts) (if (%eq (len (%cdr ts)) (len ps)) (not (part-open? (%cdr ts))) #f) #f)) #f))
     (else #f)))
 (define (expr-at t x) (-> (ExprTab sym) Expr) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) (Name x))))
 (data (Graph state) (Graph (index IntTab) (low IntTab) (done IntTab) (stack (seq sym)) (next int) (out (seq (seq sym)))))

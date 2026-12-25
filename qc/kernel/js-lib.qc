@@ -9,7 +9,7 @@
 (define (defn o name n run) (def-method o name (native (name-text name) n run)))
 (data Builtin (Builtin (name sym) (len int) (run JSFn)))
 (data Ctor (Ctor (name sym) (len int) (proto JSObject) (run (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue))))
-(define (def-builtin o b) (-> (JSObject Builtin) any) (match b ((Builtin name n run) (def-method o name (native-fn (name-text name) n run)))))
+(define (def-builtin o b) (-> (JSObject Builtin) _) (match b ((Builtin name n run) (def-method o name (native-fn (name-text name) n run)))))
 (define (def-builtins o rows) (-> (JSObject (seq Builtin)) JSObject) (if (%null? rows) o (begin (def-builtin o (%car rows)) (def-builtins o (%cdr rows)))))
 (define (native-row r b) (match b ((Builtin name n run) (native-fn-in r name n run))))
 (define (def-builtins-in r o rows) (-> (Realm JSObject (seq Builtin)) JSObject)
