@@ -226,6 +226,7 @@
     ((at-once) (check-laws (at-once-laws)))
     ((tight) (check-laws (tight-laws)))
     ((pure-laws) (check-laws (app (pure-laws) (closed-laws))))
+    ((unmade) (check-laws (unmade-laws)))
     ((pure-qc pure-tagged pure-lua pure-js pure-p3 pure-contracts) (check-laws (pure-word w)))
     ((pure-core) (check-laws (pure-core)))
     ((pure-rest) (check-laws (app (pure-word (quote pure-rest)) (closed-laws))))

@@ -493,6 +493,7 @@
            times (%load 2))
           (unread-count-down (5) (let ((back (fn (b i acc) (if (%lt i 0) acc (back b (%sub i 1) (%cons (%load b i) acc)))))) (let ((r (back x (%sub (%len x) 1) x))) (%cons x (%car prog)))) gone %len)
           (unread-count-up (5) (let ((up (fn (b i acc) (if (%lt i 0) acc (up b (%add i 1) acc))))) (let ((r (up x (%sub (%len x) 1) x))) (%cons x (%car prog)))) %len)
+          (endless-calls-stay-calls (5) (let ((deep (fn (n) (let ((k (deep (%add n 1)))) (%sub k n))))) (if (%lt x 1) (deep x) 7)) %sub)
           (still-work-leaves-a-loop (5) (let ((f (fn (n a s) (if (%lt n 1) s (f (%sub n 1) a (%add s (%mul a 3))))))) (if (%lt x 1) 0 (f x x (%car prog)))) outside %mul)
           (table-named-before-it-is-made (5)
            (let ((look (fn (t k) (if (%null? t) 0 (if (%eq? (%car (%car t)) k) (%cdr (%car t)) (look (%cdr t) k)))))

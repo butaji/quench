@@ -16,7 +16,7 @@
 (data (Control bare) (ControlOf (v Value)))
 (data (Looked bare) (LookedOf (run (-> ((or Frame nil)) (or nil AskedUnit)))))
 (data AskedUnit (AskedUnit (es (seq Entry)) (strs StrTree) (names (pair sym sym)) (a bool) (b bool) (c bool) (d bool) (e bool) (f bool) (ks (seq Known)) (fr (seq int)) (ws (seq (or sym nil))) (seen (seq SiteFact)) (t Stmt)))
-(define (sampled heat w) (-> (Heat Warm (-> (Look int int) any)) Routine) (changes heat) (fills w)
+(define (sampled heat w) (-> (Heat Warm (-> (Look int int) data)) Routine) (changes heat) (fills w)
   (fn (env this n a b c) ((ticked heat w a b c) env this n a b c)))
 (define (other-version heat cold unit) (-> (Heat Routine Asked) Routine) (changes heat)
   (entry (called heat cold (fn (a b c) (unit (quote ()) (quote ()) (quote ()))))))
@@ -77,7 +77,7 @@
   (let* ((names (tbl-set-of (mentioned t (quote ())))) (fr (kept-slots t es names)) (ks (knowns es (quote ()) (looked-tree look) names (quote ()))))
     (unit-with t es ks fr (pinned fr (kept-slots t es (tbl-set-of (assigned t (quote ())))) (kinds fr)) (calls-seen look read (called-names t (quote ())) (seen-of look (known-notes ks sites (%load sites 0)) (known-uses ks (site-uses t (quote ()))) t)) sc)))
 (define (known-uses ks got) (-> ((seq data) (seq int)) (seq int)) (if (%null? ks) got (known-uses (%cdr ks) (site-uses (kid (%car ks) 2) got))))
-(define (known-notes ks sites got) (-> ((seq any) Sites (seq SiteNote)) (seq SiteNote))
+(define (known-notes ks sites got) (-> ((seq data) Sites (seq SiteNote)) (seq SiteNote))
   (if (%null? ks) got (known-notes (%cdr ks) sites (let ((at (kid (%car ks) 1))) (if (int? at) (notes-at at sites got) got)))))
 (define (notes-at at sites got) (-> (int (or nil Sites) (seq SiteNote)) (seq SiteNote))
   (if (%null? sites) got

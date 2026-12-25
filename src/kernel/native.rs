@@ -194,14 +194,13 @@ impl Placed {
     }
 }
 
-/// Puts the literals of LOW, its own texts with their hashes, where (%op-number OP) stands for the place of OP in OPS, at the next static address and its code into ARENA.
+/// Puts the literals of LOW, each in a list of its own, its texts with their hashes, where the bare name of an operation stands for its place in OPS, at the next static address and its code into ARENA.
 #[cfg(feature = "printer")]
 fn place(m: &Mem, low: &Lowered, arena: &mut pages::Arena, keep: Option<std::path::PathBuf>, mapped: bool, order: &[String]) -> Result<Placed, String> {
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     let mut seen = std::collections::HashMap::new();
     for (i, &v) in low.data.iter().enumerate() {
-        let op = super::pair(v) && super::name(super::car(v)) == Some("%op-number");
-        let w = if op { let name = show(super::car(super::cdr(v))); W::uint(super::ops::find(&name).ok_or_else(|| format!("unknown op {name}"))? as u64) } else { super::copy(m, v, &mut seen) };
+        let w = if v.is_ptr() && !super::pair(v) { let name = show(v); W::uint(super::ops::find(&name).ok_or_else(|| format!("unknown op {name}"))? as u64) } else { super::copy(m, super::car(v), &mut seen) };
         super::mem::set(table, i + 1, w);
     }
     for w in m.texts(table.payload()) { super::ops::hash(m, w); }
