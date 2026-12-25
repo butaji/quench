@@ -71,22 +71,25 @@
 (FAR-LEAST 48)
 (FAR-STEP 512)
 (FAR-SAID 0x400000000000)
-;; Through a full stretch it goes 24 lines at once.
+;; A long full stretch goes by 24 lines at once; whether one begins, a word further on tells.
 (gc-dense
  (fn (l)
    (let ((a (%word l)) (b (%word (%add l 6))) (c (%word (%add l 12))) (d (%word (%add l 18))))
      (if (if (%lt 0xffffffffff (%and (%and a b) (%and c d))) (%lt (%or (%or a b) (%or c d)) FAR-SAID) #f) (gc-dense (%add l 24)) l))))
 (gc-hole
  (fn (l)
-   (let ((w (%word l)) (v (%word (%add l 6))))
-     (if (if (%lt 0xffffffffff (%and w v)) (%lt (%or w v) FAR-SAID) #f) (gc-hole (gc-dense (%add l 12)))
-         (if (%lt 0xffffffffff w) (gc-hole (%add l (gc-far w))) (if (%eq w 0) (if (%eq v 0) l (gc-hole (%add l 6))) (gc-hole (%add l (gc-past w)))))))))
+   (let ((w (%word l)))
+     (if (%lt 0xffffffffff w)
+         (let ((v (%word (%add l 6))))
+           (if (if (%lt 0xffffffffff (%and w v)) (%lt (%or w v) FAR-SAID) #f) (gc-hole (if (%lt 0xffffffffff (%word (%add l 30))) (gc-dense (%add l 12)) (%add l 12)))
+               (gc-hole (%add l (gc-far w)))))
+         (if (%eq w 0) (if (%eq (%word (%add l 6)) 0) l (gc-hole (%add l 6))) (gc-hole (%add l (gc-past w))))))))
 ;; A heap that is large for what it keeps (any heap when the pace is 0, as in the tests) takes gaps from SLIT-LINES on, once
 ;; the long ones did not last until the next collection, and until everything is collected. A heap that a full collection leaves
 ;; about twice that large takes them at once: it has room enough and does not grow to save time. What was learned of the lines while only long
 ;; gaps counted holds for these too, so some short ones wait for the next full collection.
 (gc-loose (fn (kept size) (if (%lt (gc-smaller (%mul ROOM-WHOLE (gc-smaller 1 (gc-pace))) (%add (%mul 3 kept) SLIT-FROM)) size) 1 0)))
-(gc-slit (fn (l) (let ((w (%word l))) (if (%lt 0xffffffffff w) (gc-slit (if (%lt w FAR-SAID) (gc-dense (%add l 6)) (%add l (gc-far w)))) (if (%eq (%and w 0xffffff) 0) l (gc-slit (%add l (gc-past w))))))))
+(gc-slit (fn (l) (let ((w (%word l))) (if (%lt 0xffffffffff w) (gc-slit (%add l (gc-far w))) (if (%eq (%and w 0xffffff) 0) l (gc-slit (%add l (gc-past w))))))))
 (gc-far (fn (w) (if (%lt w FAR-SAID) 6 (%add 5 (%shl (%sub (%shr w 40) EPOCH-MAX) 3)))))
 ;; The place after the last used one of six lines: one branch, the rest by arithmetic, because a branch here is often guessed wrong.
 (gc-past
@@ -115,22 +118,23 @@
      (if (%eq w 0) (if (%lt l p) (gc-stretch-from l (gc-larger l (%sub p 6)) k le) l)
          (gc-stretch (%add p (gc-past w)) k le)))))
 ;; What a search walked past without a hole stays without one until everything is collected and the lines are cleared: young collections
-;; only add marks. So the first used lines behind the place it set out from say how far that is, in eights of lines above EPOCH-MAX, and
+;; only add marks. So the first lines behind the place it set out from say how far that is, in eights of lines above EPOCH-MAX, and
 ;; a later search jumps, whichever of them it meets as the last of its six. Lines that a large dead object gives back in between wait
 ;; for the next full collection.
-(gc-onward (fn (from) (let ((l (if (%eq (gc-st S-SLIT) 1) (gc-slit from) (gc-hole from)))) (if (%lt (%add from FAR-LEAST) l) (if (%lt EPOCH-MAX (%read 1 from)) l (gc-say-on from l)) l))))
-;; A word reaches FAR-STEP lines, so a longer way is said again at each step of it.
-(gc-say-on (fn (from l) (let ((s (gc-say-far from (%add from 6) l))) (if (%lt (%add from (%add FAR-STEP FAR-LEAST)) l) (gc-say-on (%add from FAR-STEP) l) l))))
-(gc-say-far
- (fn (at end l)
-   (if (%lt at end)
-       (let ((s (if (%lt 0 (%read 1 at)) (%write 1 at (%add EPOCH-MAX (gc-smaller (%shr (%sub l at) 3) FAR-MOST))) 0))) (gc-say-far (%add at 1) end l)) l)))
+(gc-onward (fn (from l) (if (%lt EPOCH-MAX (%read 1 from)) l (gc-say-on from l))))
+;; Six lines say it at once, the last of them used: a free one among them counts as used from then on. A word reaches FAR-STEP lines, so a
+;; longer way is said again at each step of it.
+(gc-say-on
+ (fn (from l)
+   (let ((s (if (%lt 0xffffffffff (%word from)) (gc-say-far from (gc-lines-full (%add EPOCH-MAX (gc-smaller (%shr (%sub l (%add from 5)) 3) FAR-MOST)))) 0)))
+     (if (%lt (%add from (%add FAR-STEP FAR-LEAST)) l) (gc-say-on (%add from FAR-STEP) l) l))))
+(gc-say-far (fn (at six) (let ((a (%write 4 at six))) (%write 2 (%add at 4) six))))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
-   (let ((l (if (%lt from le) (gc-onward from) le)))
+   (let ((slit (gc-st S-SLIT)) (l (if (%lt from le) (if (%eq slit 1) (gc-slit from) (gc-hole from)) le)) (said (if (%lt (%add from FAR-LEAST) l) (gc-onward from l) 0)))
      (if (%lt l le)
          (let ((most (%add l (%shr (gc-up (gc-larger n (gc-larger GROW-BYTES (%sub (gc-st S-BUDGET) (gc-st S-SPENT)))) LINE-BYTES) LINE-SHIFT)))
-               (e (gc-free-end (%add l SLIT-LINES) (gc-smaller most le))) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
+               (e (gc-free-end (%add l (if (%eq slit 1) SLIT-LINES 12)) (gc-smaller most le))) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
            (if (%le n room) (gc-take a (%add a room))
                (if (%eq e le) (gc-grow n a)
                    (let ((s (gc-set S-SCAN a)) (b (%add ls (%shr (%sub (gc-st S-BIG) lo) LINE-SHIFT)))) (gc-find-big n (if (%lt b e) e b) lo ls le)))))
