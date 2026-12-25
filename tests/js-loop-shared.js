@@ -1,0 +1,5 @@
+function a(n, w) { let s = 0, k = 0, m = 1; for (let i = 1; i <= n; i++) { if (i % w === 0) k = i; else k = k + m; if (k % 7 === 3) m = m + 1; else if (k > 1e6) { k = k - 1e6; m = -m } s = s + k } return [s, k, m] }
+function b(n) { let s = 0, k = 0.5; for (let i = 0; i <= n; i++) { if (i % 3 === 0) k = i / 2; else if (i % 5 === 1) k = "x" + i; else k = k + 1; if (typeof k === "string") { s += k.length; k = 0 } else s = s + k } return [s, k] }
+function c(n) { let s = 0, k = 0; const up = d => { k = k + d; return k }; for (let i = 0; i < n; i++) { if (i % 4 === 2) s += up(i); else s += up(-1); if (k % 11 === 0) k = i } return [s, k] }
+function d(n) { let k = 0, r = []; for (let i = 0; i < n; i++) { if (i % 2 === 0) k = i; else k = { valueOf() { return i } } ; if (i % 1000 === 7) r.push(() => k); k = k % 5 } return r.length + r.reduce((x, f) => x + f(), 0) + k }
+let o; for (let r = 0; r < 60; r++) o = JSON.stringify([a(2000, 2), a(500, 3.5), a(300, 0), b(700), c(900), d(3000), a(100, "4")]); console.log(o)

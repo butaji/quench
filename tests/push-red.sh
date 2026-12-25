@@ -12,6 +12,10 @@ mkdir -p qc/qx tests target/release; echo target > .gitignore; echo '((speed 10)
 cat > qx <<'Q'
 #!/bin/sh
 [ "$1" = show ] && exit 0
+case "$2" in
+  projection-laws) if [ -f late ]; then echo "law late one FAIL $(cat late)"; exit 1; else echo "law late one ok"; exit 0; fi;;
+  cleaned-laws|residual-laws|jones-js|types|shape-group|law) echo "law $2 ok"; exit 0;;
+esac
 bad=""
 if [ "$(cat speed)" -gt 10 ]; then echo "law speed FAIL $(cat speed) > 10"; bad=" hot"; else echo "law speed ok"; fi
 echo "row hot 5 ms"
@@ -55,6 +59,11 @@ echo '((speed 10) (loop.js 5))' > qc/qx/quench-limits.qc; rm -f "$QUENCH_SHARED/
 git branch -q side HEAD~1; echo here > here; git add -A; git commit -qm here; git push -q origin v2-experimental; git checkout -q side; echo there > there; git add -A; git commit -qm there
 bash "$PUSH" > "$T/log" 2>&1 || true; git fetch -q; is "the joined tree keeps it" "((speed 10) (loop.js 5))" "$(git show origin/v2-experimental:qc/qx/quench-limits.qc)"
 git show origin/v2-experimental:there > /dev/null; git checkout -q v2-experimental; git reset -q --hard origin/v2-experimental; try out "the row turned red once more" 12 ok
+# The groups that the check leaves out run after the push: a law that turns red there is said as new once, then listed until it passes.
+git reset -q --hard origin/v2-experimental; echo wrong > late; try in "a push that turns a law outside the check red" 10 ok
+grep -q "these laws turned red" "$T/log" && grep -qx "late one" "$T/log" || { cat "$T/log"; echo "push-red: the new red law was not said"; exit 1; }
+try in "a push on top of it" 10 ok; ! grep -q "these laws turned red" "$T/log" && grep -q "^late one" "$T/log" || { cat "$T/log"; echo "push-red: the old red law is not listed, or listed as new"; exit 1; }
+git rm -q late; try in "a push that repairs it" 10 ok; ! grep -q "^late one" "$T/log" || { cat "$T/log"; echo "push-red: the repaired law is still listed"; exit 1; }
 # The count of open purity steps: at most the one in push.sh, then at most the lowest one of a pushed tip.
 rm -f "$QUENCH_SHARED/quench-repairs/open-lua.red"
 try out "more open steps than push.sh allows" 10 ok 3
@@ -92,6 +101,16 @@ date +%s > "$O/tight.claim"; echo "answered there" > "$O/tight.passed"; is "a he
 echo 1 > "$O/tight.claim"; is "a helper that fell silent" "here tight" "$(row)"
 rm "$O/tight.passed"; date +%s > "$O/tight.claim"; touch "$O/tight.failed"; is "a row that failed there" "here tight" "$(row)"
 rm -rf "$O" target/qx-away
+# A common store that takes no files: the push goes on with this machine's own store, knows the red rows and the tickets that can still be read, and the common one is left as it is.
+printf '#!/bin/sh\nif [ -e "%s" ]; then rm "%s"; echo no/such; else echo here; fi\n' "$T/full" "$T/full" > "$T/bin/hostname"; chmod +x "$T/bin/hostname"
+before() { (cd "$QUENCH_SHARED"; find . -type f | sort | xargs cat | sha256sum); }
+mkdir -p "$QUENCH_SHARED/quench-repairs" "$QUENCH_SHARED/push-queue"; echo "14 since the test" > "$QUENCH_SHARED/quench-repairs/speed.red"; echo "Ann, since 01:00 UTC" > "$QUENCH_SHARED/quench-repairs/speed"
+echo $(( $(date +%s) + 8 )) > "$QUENCH_SHARED/push-queue/1.there.1"; was=$(before)
+mkdir "$T/own"; touch "$T/full"; TMPDIR=$T/own try in "a push while the common store takes no files" 14 ok
+grep -q "takes no files; going on with $T/own/quench-shared" "$T/log" && grep -q "waiting in the queue" "$T/log" && [ "$was" = "$(before)" ] || { cat "$T/log"; echo "push-red: the full store was not left for the own one, or an older ticket was not seen"; exit 1; }
+[ -e "$T/own/quench-shared/quench-repairs/speed.red" ] || { echo "push-red: the red rows were not carried over"; exit 1; }
+TMPDIR=$T/own QUENCH_SHARED=/proc/none try in "a push without any common store" 10 ok
+rm "$T/bin/hostname"; rm -f "$QUENCH_SHARED/quench-repairs"/* "$QUENCH_SHARED/push-queue"/*
 # A helper runs the named rows of an offered commit that is on no branch, and stops for a check of its own machine.
 mkdir -p "$T/b" && git clone -q "$T/origin" "$T/b/w" -b v2-experimental; echo new > late; git add late; git commit -qm late; at=$(git rev-parse HEAD)
 O=$QUENCH_SHARED/offers/$at; mkdir -p "$O"; git bundle create -q "$O/tree" HEAD "^origin/v2-experimental"; date +%s > "$O/offer"

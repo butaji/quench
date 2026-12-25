@@ -76,7 +76,7 @@
 (define (og-fn g to in t) (fills to) (list (quote fn) (cadr t) (og-in g to (og-with in (cadr t)) (caddr t))))
 (define (og-bound g to in f e) (fills to)
   (if (fn? e)
-      (begin (if (og-any? g (cadr e)) (if (%eq (occ f (caddr e)) 0) (each (fn (p) (og-put to in p (og-of to (og-of g p)))) (cadr e)) 0) 0)
+      (begin (if (og-any? g (cadr e)) (if (not (says-name? f (caddr e))) (each (fn (p) (og-put to in p (og-of to (og-of g p)))) (cadr e)) 0) 0)
              (og-fn g to in e))
       (og-in g to in e)))
 (define (og-put to in p a) (fills to) (if (%eq? a p) 0 (if (pair? (names-get in a)) (begin (hm-put to p a) 0) 0)))

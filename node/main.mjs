@@ -177,6 +177,8 @@ fs: `
       try { await undefined; await runModule(url); } catch (err) { if (hasUncaughtExceptionCaptureCallback()) process._fatalException(err); else triggerUncaughtException(err, true); }
     })();
   }; }`,
+// This one export would load the worker module, which keeps for good whether this is the main thread.
+util: "\nObjectDefineProperty(module.exports, 'setTraceSigInt', { __proto__: null, value: function setTraceSigInt(on) { require('internal/util/trace_sigint').setTraceSigInt(on); }, enumerable: true, writable: true, configurable: true });",
 // What Node does before a program, done in the image for the usual case. AHEAD runs Node's own steps once and keeps what they changed; a start for which all they asked is as it was then has only to do
 // what is of its own run: its arguments, its folders. For any other start the changes are taken back and all of it runs.
 'internal/process/pre_execution': `
@@ -202,7 +204,6 @@ https: "\ninternalBinding('util').framed(module.exports);",
 Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace, site = new CallSite(); let s = typeof prep === 'function' ? prep(o, Array(Math.min(prep.name === 'ErrorPrepareStackTrace' ? 2 : 10, Error.stackTraceLimit)).fill(site).fill(via ?? site, 1)) : undefined; Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= `${o.name ?? 'Error'}${o.message ? ': ' + o.message : ''}\n    at ${site}`, set: (v) => { s = v; }, configurable: true, enumerable: false }); };
 { const { get, set } = Object.getOwnPropertyDescriptor(Error.prototype, 'stack'); Object.defineProperty(Error.prototype, 'stack', { get() { if (get.call(this) === undefined || !Object.isExtensible(this)) return get.call(this); Error.captureStackTrace(this); return this.stack; }, set(value) { H.kind(this) === 'error' || typeof value !== 'string' ? Object.defineProperty(this, 'stack', { __proto__: null, value, writable: true, configurable: true, enumerable: H.kind(this) !== 'error' }) : set.call(this, value); }, configurable: true, enumerable: false }); }
 for (const g of ['console', 'performance', 'print', 'require']) delete globalThis[g];
-Object.defineProperty(JSON, 'parse', { __proto__: null, value: (await import('./json.mjs')).default(JSON.parse) });
 const process = N.process = new (function process() {})();
 N.slurp = (f, room) => { const fd = N.sys('open', f, 0, 0); if (fd < 0) return fd; const b = N.readAll(fd, room); N.sys('close', fd); return b; };
 N.shared = (await import('./shared.mjs')).default(N);
@@ -216,6 +217,7 @@ for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'readlin
 const needs = {};
 if (!dev) for (const id of N.ids) if (!(id in compiled) && !/^internal\/deps\/(amaro|acorn|v8)\//.test(id)) { needs[id] = [...text[id].matchAll(/^\S.*require\('([\w/.-]+)'\)/gm)].map((m) => m[1]); compile(id); }
 if (!dev) for (const m of FIXED) H.module('node:' + m);
+if (process.moduleLoadList.includes('NativeModule internal/worker')) throw new Error('The image holds which thread it is.');
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
 const options = (args, o = N.options, wrong) => {
