@@ -135,7 +135,7 @@
           ((cls? v (quote temporal-plain-date)) (pd-rel (date-slots v)))
           ((cls? v (quote temporal-plain-datetime)) (dur-rel-of-datetime (datetime-slots v)))
           (else (dur-relative-bag v)))))
-(define (dur-relative-plain r off)
+(define (dur-relative-plain r off) (-> (Iso IsoOffset) Rel)
   (match off
     ((Zulu) (iso-bad))
     (else (match r ((Iso _ ymd _ _ _ _) (match ymd ((Ymd y m d) (rel-plain (iso-cal-id r) (ymd-checked y m d) 0))))))))
@@ -185,7 +185,7 @@
     (dur-checked y mo w d (dur-part tm U-HOUR U-HOUR) (dur-part tm U-HOUR U-MINUTE) (dur-part tm U-HOUR U-SECOND)
                  (dur-part tm U-HOUR U-MS) (dur-part tm U-HOUR U-US) (dur-part tm U-HOUR U-NS)))))
 (define (dur-step b sg) (-> (Duration int) Step) (match b ((Duration y mo w d _ _ _ _ _ _) (Step (* sg y) (* sg mo) (* sg w) (* sg d)))))
-(define (dur-method-rows rl)
+(define (dur-method-rows rl) (-> (Realm) (seq Builtin))
   (list (bi0 "negated" 0 this-any (fn (t) (dur-object rl (dur-negated (dur-slots t)))))
         (bi0 "abs" 0 this-any (fn (t) (dur-object rl (dur-abs (dur-slots t)))))
         (bi1 "with" 1 this-any arg-any (fn (t v) (dur-object rl (dur-with (dur-slots t) v))))

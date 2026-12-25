@@ -236,7 +236,7 @@
 (define (type-of-op! st e op es env facts) (-> (State Expr sym (seq Expr) Env Facts) Type)
   (case op
     ((%car %cdr) (if (pair? es) (type-of-part! st e op (%car es) env facts) (never! st)))
-    ((%at) (let ((t (type-of-expr! st (second es) env facts))) (match (first-of es) ((Lit key) (place-is! st key t)) (else t))))
+    ((%at) (type-of-place! st es env facts))
     (else
       (let ((ts (map (fn (a) (type-of-expr! st a env facts)) es)))
         (if (%null? ts) (if (%eq? op (quote %seg-ask)) (if (told-of (%load st S-CHANGES) (%load st S-FN) op) (%load st S-BOUND) (outside! st (quote asked) (%load st S-BOUND))) (row-type! st e op ts es env))

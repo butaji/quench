@@ -60,7 +60,7 @@
            (def-accessor abs-proto SYM-TOSTRINGTAG (native (quote get) 0 (fn (this args nt) (module-source-tag this))) (quote ()) 4)
            (%store w (W-MODSRC) (mkobj abs-proto (quote object) (quote ())))
            (def-data h (quote AbstractModuleSource) ctor 5) (quote ()))))
-(define (module-source-tag v) (if (if (obj? v) (%eq? (%load v 2) (quote module-source)) #f) "ModuleSource" (quote ())))
+(define (module-source-tag v) (-> (JSValue) (or str nil)) (if (if (obj? v) (%eq? (%load v 2) (quote module-source)) #f) "ModuleSource" (quote ())))
 (define (host-script r v path) (-> (Realm JSValue JSValue) JSValue)
   (in-realm r (fn ()
     (let ((u (parse-script (realm-mark r) (to-string v) (quote script))))

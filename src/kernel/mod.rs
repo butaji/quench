@@ -72,7 +72,7 @@ const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
 
 pub fn allocated_words() -> u64 { ALLOCATED.get() }
 
-/// The program SRC inside the prelude, as one text.
+/// The program SRC inside the prelude, as one form in M.
 fn whole(m: &Mem, src: &[u8]) -> Result<W, String> {
     let program = std::str::from_utf8(src).map_err(|e| e.to_string())?;
     let text = prelude()?.iter().fold(program.to_string(), |body, part| format!("(let ({part})\n{body}\n)"));
