@@ -40,7 +40,6 @@
 (define (folded? v) (-> (Ins) truth) (%load v I-FOLDED))
 (define (next-use v) (-> (Ins) int) (let ((n (%load v I-NEXT))) (if (pair? n) (%car n) NEVER)))
 (define (read-later? v) (-> (Ins) truth) (pair? (%load v I-NEXT)))
-(define (low-signed k bits) (-> (int int) int) (let ((up (%sub 64 bits))) (%shr (%shl k up) up)))
 (define (size-8? v) (-> (Ins) truth) (%eq (%load v I-SIZE) 8))
 
 (define NO-IMM 1099511627776)
@@ -53,7 +52,7 @@
           ((iadd isub addv subv bor bxor imul icmp) (if second (word-imm k) NO-IMM))
           ((band) (if second (if (within? k 2147483648 4294967295) (low-32 k) (word-imm k)) NO-IMM))
           ((ishl ushr sshr) (if second (%and k 63) NO-IMM))
-          ((store) (if (%eq? x (i-c v)) (if (size-8? v) (word-imm k) (low-signed k (%mul 8 (%load v I-SIZE)))) NO-IMM))
+          ((store) (if (%eq? x (i-c v)) (if (size-8? v) (word-imm k) (let ((up (%sub 64 (%mul 8 (%load v I-SIZE))))) (%shr (%shl k up) up))) NO-IMM))
           (else NO-IMM)))
       NO-IMM))
 (define (imm? v x) (-> (Ins Ins) truth) (not (%eq (imm-of v x) NO-IMM)))
