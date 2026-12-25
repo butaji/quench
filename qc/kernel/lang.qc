@@ -4,7 +4,6 @@
 
 (define (finite-num? a) (if (fnan? a) #f (if (finf? a) #f #t)))
 (define (kids e i) (let ((k (kid e i))) (if (pair? k) k (quote ()))))
-(define (slot-empty) (make-block (quote ())))
 (define (box v) (make-block v))
 (define (count-with n more) (if (%lt n 4) n more))
 (define (count-of m) (if (int? m) m (%add 3 (len m))))

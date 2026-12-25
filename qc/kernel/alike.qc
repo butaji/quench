@@ -146,7 +146,7 @@
 (define (told-base base x) (if (sym? x) (%symcat base (told-in-name x)) base))
 (define (bases-met cls at ts)
   (fold (fn (t m) (let* ((c (closure-class cls (cadr t))) (bs (map (fn (x) (hm-or at x (quote h))) (caddr t)))) (map-put m c (same-bases (map-get m c bs) bs)))) (quote ()) ts))
-(define (same-bases as bs) (if (if (pair? as) (pair? bs) #f) (%cons (if (%eq? (%car as) (%car bs)) (%car as) (quote h)) (same-bases (%cdr as) (%cdr bs))) (quote ())))
+(define (same-bases as bs) (if (if (pair? as) (pair? bs) #f) (%cons (if (%eq? (%car as) (%car bs)) (%car as) (born-with (quote h) (facts-join (facts-named (%car as)) (facts-named (%car bs))))) (same-bases (%cdr as) (%cdr bs))) (quote ())))
 (define (one-of-each lifted? told a lams all)
   (let* ((at (hm-of (map (fn (e) (%cons (%car e) e)) all) (len all))) (every (%cons (%cons -1 (all-targets a)) (map (fn (e) (%cons (%car e) (all-targets (e-body e)))) lams)))
          (pairs (owners lams every)) (first (named-first (map (fn (e) (owned at pairs e)) lams)))

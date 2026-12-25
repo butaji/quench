@@ -6,8 +6,6 @@
 (define (truthy-k v) (if (qc-true? v) 1 0))
 (define (e-named e) (let ((n (e-name e))) (if (pair? n) n (quote (())))))
 (define (e-owner e) (%car (e-named e)))
-(define (e-bases e) (name-bases (e-named e)))
-(define (name-bases n) (let ((r (%cdr n))) (if (pair? r) (cadr (%car r)) (quote ()))))
 (define (e-pids e) (cadr e))
 (define (e-body e) (caddr e))
 (define (e-fvs e) (cadddr e))
