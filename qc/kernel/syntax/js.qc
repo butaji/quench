@@ -26,6 +26,7 @@
 (define (ts-in? cx) (%and cx 128))
 (define (lex-decl? cx) (%and cx 256))
 (define (module? cx) (%and cx 512))
+(define (can-sit? cx) (%and cx 514))
 (define (cx-on cx bits) (%or cx bits))
 (define (within cx) (cx-on cx (ALLOW-IN)))
 (define (cx-off cx bits) (%and cx (%sub (CX-ALL) bits)))
