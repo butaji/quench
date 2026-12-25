@@ -84,7 +84,7 @@
 (%single 1 (int) float total none () () 30)
 (%sym2f 1 (sym) maybe-float asks none os () 273)
 (%clock 0 () float asks none os () 559)
-(%sys-parse 1 (sym) data runs data os () (5630 785 1))
+(%sys-parse 1 (sym) forms runs data os () (5630 785 1))
 (%sys-args 0 () argv runs data os () 481)
 (%sys-value 1 (int) data runs data () () 329)
 (%sys-read 1 (sym) maybe-sym runs text os () (11665 4 answer))
