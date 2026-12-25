@@ -19,7 +19,7 @@
     ((Declarator p v)
      (if (if (%null? v) #t (not (str-is? kind (quote const)))) env
          (match p
-           ((ObjPat ps _) (match v ((Ident w _) (fold (fn (q env) (match q ((PropPat key to kk) (if (%eq kk 0) (match to ((Bound n) (alias-field env n (word-text w) (key-text key))) (else env)) env)))) env ps)) (else env)))
+           ((ObjPat ps _) (match v ((Ident w _) (fold (fn (q env) (match q ((PropPat key to kk) (if (%le kk 0) (match to ((Bound n) (alias-field env n (word-text w) (key-text key))) (else env)) env)))) env ps)) (else env)))
            ((Bound n) (match v ((Member of key kk _) (if (%eq kk 0) (match of ((Ident w _) (alias-field env n (word-text w) (key-text key))) (else env)) env)) (else env)))
            (else env))))))
 (define (alias-field env n of key) (-> (SEnv sym sym sym) SEnv)
@@ -45,7 +45,7 @@
 (define (some-at env e) (-> (SEnv Expr) SEnv) (narrow-at (narrow-at env e (IsOne ST-UNDEF) #f) e (IsOne ST-NULL) #f))
 (define (chain-some env e) (-> (SEnv Expr) SEnv)
   (match e
-    ((Member of _ _ opt) (let ((in (chain-some env of))) (if (%eq opt 1) (some-at in of) in)))
+    ((Member of _ _ at) (let ((in (chain-some env of))) (if (%lt at 0) (some-at in of) in)))
     ((Call f _ opt) (let ((in (chain-some env f))) (if (%eq opt 1) (some-at in f) in)))
     ((Chain x) (chain-some env x))
     (else env)))
@@ -77,8 +77,8 @@
   (match to
     ((IdentTarget w _) (name-now env (word-text w) t))
     ((Bound s) (name-now env s t))
-    ((MemberTarget of key kind opt)
-     (let* ((e (Member of key kind opt)) (p (path-held e)))
+    ((MemberTarget of key kind at)
+     (let* ((e (Member of key kind at)) (p (path-held e)))
        (if (if (%eq? p "") #t (not (plain-field? env e))) env
            (let ((d (tried (fn () (slot-of env to)))))
              (if (%null? d) env (paths-put env (nm-put (paths-held env) p (SMem p (part-taken env d t) 0 (WRITABLE)))))))))
@@ -99,7 +99,7 @@
     ((Member _ _ kind _) (if (%eq kind 1) (after env e) env))
     ((Chain _) env) ((Unary _ _) env) ((Await _) env) ((Logical _ _ _ _) env) ((Cond _ _ _) env) ((Call _ _ _) env) ((TsAs _ _ _) env) ((Update _ _ _) env) ((Yield _ _) env)
     ((Assign _ to _ _) (after env (target-read to)))
-    ((New f args) (among-args env f args)) ((Template xs) (after-if env xs (fn () (not (steady? env xs)))))
+    ((New f args _) (among-args env f args)) ((Template xs) (after-if env xs (fn () (not (steady? env xs)))))
     (else (after env e))))
 (define (among-args env f args) (-> (SEnv Expr (seq Expr)) SEnv) (after-if env (%cons f args) (fn () (not (steady? env (%cons f args))))))
 (define (steady? env es) (-> (SEnv (seq Expr)) truth) (if (pair? es) (if (effects? env (%car es)) (all? literal? (%cdr es)) (steady? env (%cdr es))) #t))
@@ -114,7 +114,7 @@
     ((Binary _ a b _) (any-effects? env (list a b))) ((Logical _ a b _) (any-effects? env (list a b))) ((Cond c a b) (any-effects? env (list c a b)))
     ((Chain x) (effects? env x)) ((TsAs _ x _) (effects? env x))
     ((Template xs) (any-effects? env xs)) ((Array xs _) (any-effects? env xs)) ((Seq xs) (any-effects? env xs))
-    ((Object ps _) (any? (fn (p) (match p ((Prop k v kk _) (if (%eq kk 0) (effects? env v) (any-effects? env (list k v)))) (else #t))) ps))
+    ((Object ps _) (any? (fn (p) (match p ((Prop k v kk _) (if (%le kk 0) (effects? env v) (any-effects? env (list k v)))) (else #t))) ps))
     ((BinaryChain seed steps) (if (effects? env seed) #t (step-effects? env steps)))
     (else (unknown-effects? e))))
 (define (unknown-effects? e) (-> (Expr) truth)

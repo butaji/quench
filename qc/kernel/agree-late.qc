@@ -140,7 +140,7 @@
   (let ((i (ag-place e 2)))
     (cond ((not (%eq? (kid e 1) x)) -1) ((not (late-op? e (quote %store))) -1)
           ((not (%eq (len (all-kids e)) 4)) -1) ((not (within? i 0 (%sub n 1))) -1)
-          ((plain-short? (kid e 3)) i) (else -1))))
+          ((late-free? x (kid e 3)) i) (else -1))))
 (define (late-seek x n a b init) (-> (sym int any any Tree) truth)
   (cond ((not (ag-one-let? a)) #f) ((not (ag-exact? b (quote let) 3)) #f)
         ((not (ag-one-let? b)) (late-group x n a b (all-kids (kid b 1)) init))

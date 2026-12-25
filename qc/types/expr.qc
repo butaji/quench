@@ -117,9 +117,9 @@
     ((Cond c a b) (begin (st-of env c (quote ())) (let* ((yes (facts env c #t)) (no (facts env c #f)) (aw (want-beside no a b want)) (bw (want-beside yes b a want))) (uni (list (if (shut? yes c) ST-NEVER (st-of yes a aw)) (if (shut? no c) ST-NEVER (st-of no b bw)))))))
     ((Seq xs) (fold (fn (x _) (st-of env x (quote ()))) ST-UNDEF xs))
     ((Chain x) (let ((t (st-of env x want))) (if (short? env t) (uni (list (without (env-g env) t (quote (short))) ST-UNDEF)) t)))
-    ((Member of key kind opt) (st-member env (st-of env of (quote ())) key kind opt #f))
+    ((Member of key kind at) (st-member env (st-of env of (quote ())) key kind at #f))
     ((Call f args opt) (st-called env f args opt want))
-    ((New f args) (st-new env f args want))
+    ((New f args _) (st-new env f args want))
     ((TsAs op x ty) (st-as env op x ty want))
     (else (st-refuse env (cat (list "this expression is not checked yet: " (head-word e)))))))
 (define (st-called env f args opt want) (-> (SEnv Expr (seq Expr) int (or nil ST)) ST)
@@ -210,7 +210,7 @@
              (match p
                ((SpreadProp of _) (if (if (%null? have) (%null? open) #f) (st-spread env (st-of env of (quote ()))) (st-refuse env "a spread after other fields could replace them with fields its type leaves out: put it first")))
                ((Prop key v keykind kind)
-                (let* ((n (if (%eq keykind 0) (key-text key) (one-name env key))) (w (want-in ms index n)))
+                (let* ((n (if (%le keykind 0) (key-text key) (one-name env key))) (w (want-in ms index n)))
                   (cond ((str-is? kind (quote get)) (SObj (nm-put (once-only env have n) (plain-key env n) (SMem n (getter-gives env made v) 0 (GETTER))) open))
                         ((str-is? kind (quote set)) (SObj (nm-put have n (SMem n (setter-takes env (nm-or-nil have n) made v) 0 (ACCESSOR))) open))
                         (else (SObj (nm-put (if (any? (fn (m) (%eq (mem-hold m) (GETTER))) (mems-in have)) (once-only env have n) have) (plain-key env n) (SMem n (if (%null? w) (widened (st-of env v w)) (st-fit env v w)) 0 (WRITABLE))) open)))))))
@@ -248,11 +248,11 @@
   (match x
     ((Array items _) (if (any? spread? items) (st-refuse env "a spread in as const is not checked yet") (STup (map (fn (i) (st-const env i)) items) 1)))
     ((Object props _)
-     (SObj (mems-of (map (fn (p) (match p ((Prop k v kk _) (if (%eq kk 0) (SMem (plain-key env (key-text k)) (st-const env v) 0 1) (st-refuse env "computed names are not checked yet"))) (else (st-refuse env "a spread in as const is not checked yet")))) props)) (quote ())))
+     (SObj (mems-of (map (fn (p) (match p ((Prop k v kk _) (if (%le kk 0) (SMem (plain-key env (key-text k)) (st-const env v) 0 1) (st-refuse env "computed names are not checked yet"))) (else (st-refuse env "a spread in as const is not checked yet")))) props)) (quote ())))
     (else (st-of env x (quote ())))))
 
-(define (st-member env of key kind opt called) (-> (SEnv ST Expr int int truth) ST)
-  (through env of opt (fn (t) (cond ((not (%eq kind 1)) (st-field env t (key-text key) called)) ((if called (if (the-iterator? key) (%null? (env-bind env (quote Symbol))) #f) #f) (iterator-of env t)) (else (st-index env t key called))))))
+(define (st-member env of key kind at called) (-> (SEnv ST Expr int int truth) ST)
+  (through env of (if (%lt at 0) 1 0) (fn (t) (cond ((not (%eq kind 1)) (st-field env t (key-text key) called)) ((if called (if (the-iterator? key) (%null? (env-bind env (quote Symbol))) #f) #f) (iterator-of env t)) (else (st-index env t key called))))))
 (define (inherited? n) (case n ((constructor hasOwnProperty isPrototypeOf propertyIsEnumerable toLocaleString toString valueOf __proto__ __defineGetter__ __defineSetter__ __lookupGetter__ __lookupSetter__) #t) (else #f)))
 (define (st-field env t n0 called) (-> (SEnv ST sym truth) ST)
   (let* ((n (shown-name env t n0)) (m (mem-of (env-g env) t n)))
@@ -281,7 +281,7 @@
 
 (define (st-target env t) (-> (SEnv Target) ST)
   (match t
-    ((IdentTarget w p) (st-of env (Ident w p) (quote ()))) ((Bound s) (type-named env s)) ((MemberTarget of key kind opt) (st-of env (Member of key kind opt) (quote ())))
+    ((IdentTarget w p) (st-of env (Ident w p) (quote ()))) ((Bound s) (type-named env s)) ((MemberTarget of key kind at) (st-of env (Member of key kind at) (quote ())))
     (else (st-refuse env "assignment to a pattern is not checked yet"))))
 (define (slot-of env t) (-> (SEnv Target) ST)
   (match t
@@ -323,7 +323,7 @@
     (else (st-refuse env (cat (list "the field " n " of " (st-show t) " cannot be written"))))))
 
 (define (callee-type env f) (-> (SEnv Expr) ST)
-  (match f ((Member of key kind opt) (st-member env (st-of env of (quote ())) key kind opt #t)) (else (st-of env f (quote ())))))
+  (match f ((Member of key kind at) (st-member env (st-of env of (quote ())) key kind at #t)) (else (st-of env f (quote ())))))
 (data (SCallee list) ((SCallee = callee) (type ST) (given (seq ST))))
 (define (st-callee env f) (-> (SEnv Expr) SCallee)
   (match f ((TsInst x ts) (SCallee (callee-type env x) (map (fn (t) (st-ty env t)) ts))) (else (SCallee (callee-type env f) (quote ())))))
@@ -489,7 +489,7 @@
          (app (item-binds env items ts each-is open)
               (if (%null? others) (quote ()) (binds-of env others (SRef (quote Array) (list (if (%null? ts) (st-items env t) (all-items (items-past ts items))))) open)))))
       ((ObjPat props others)
-       (if (%null? others) (concat-map (fn (x) (match x ((PropPat key a kk) (if (%eq kk 0) (binds-of env a (st-field env (gapless g t) (key-text key) #f) open) (st-refuse env "computed names are not checked yet"))))) props)
+       (if (%null? others) (concat-map (fn (x) (match x ((PropPat key a kk) (if (%le kk 0) (binds-of env a (st-field env (gapless g t) (key-text key) #f) open) (st-refuse env "computed names are not checked yet"))))) props)
            (app (binds-of env (ObjPat props (quote ())) t open) (binds-of env others (rest-of-object env t (concat-map (fn (x) (match x ((PropPat key _ kk) (rest-key env key kk)))) props)) open))))
       (else (st-refuse env "this pattern is not checked yet")))))
 (define (or-default env t v) (-> (SEnv ST Expr) ST)

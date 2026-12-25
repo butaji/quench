@@ -30,7 +30,7 @@
               ((PrivStr) OF-CLASS)
               ((This) OF-THIS)
               (else (%or (own-fact h in) (tree-facts in #t))))
-            (%or (tree-facts h #f) (tree-facts in #t))))
+            (if (pair? h) (%or (tree-facts h #f) (tree-facts in #t)) (tree-facts in #t))))
       0))
 (define (own-fact h in) (-> (sym data) int)
   (case h

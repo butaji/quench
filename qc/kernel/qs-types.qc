@@ -66,7 +66,6 @@
 (sig fn-binds (-> ((seq Bind)) (seq Bind)))
 (sig other-binds (-> ((seq Bind)) (seq Bind)))
 (sig patch! (-> (PCx sym) int))
-(sig print-init! (-> (PCx Expr Marks) int))
 (sig bound (-> (Expr) (seq sym)))
 (sig const-term? (-> (Expr) int))
 (sig static (-> (PCx data) (or sym int)))

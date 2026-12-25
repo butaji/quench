@@ -92,8 +92,8 @@ By call sites in qc/kernel: `kid` 607, `nth` 121, `arg` 82, `len` 73 (lists), `m
 Every name that reaches the printer has a fact in the table the analysis made: a kind, and a range where the kind is an int. A name without one stops the compile with `(no-type NAME)` (`level-in`, `qc/kernel/qs-unit.qc`). There is no default to fall back to.
 
 - "No fact" and "never has a value" are two things. A value that comes after a call that never returns has the kind 0 and is written down as such.
-- What the program is given from outside, a free name or a parameter of a function without a name, is typed where the analysis meets it (`sn-outside`), by the mark in its name or as any value.
-- Code the facts prove dead is not printed (`living`): a function nobody calls, a branch nobody takes, whatever follows a call that never returns.
+- What the program is given from outside, is typed before anything is printed: a free name (`from-outside`) and a parameter of a function without a name (`sn-outside`), by the mark in its name or as any value.
+- Code the facts prove dead is not printed (`living`): a function nobody calls, a branch nobody takes, whatever follows a call that never returns. The call itself stays a call and never becomes a jump: `1 + f(n)` without an end has to run out of stack, not loop.
 
 ## A function in a slot that never changes is called by its name
 

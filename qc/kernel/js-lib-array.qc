@@ -82,7 +82,7 @@
           (begin (if (%lt k j) (mark-index dst n) 0) (if (%lt (%load dst 5) end) (obj-len-put dst end) 0) j)))))
 (define (dense-room o size more) (-> (JSObject int int) (or Dense nil))
   (let ((d (dense-of o)))
-    (cond ((%le size (%len d)) d) ((if (%lt size (arr-dense-cap)) (%null? (all-entries o)) #f) (begin (dense-grown o d (%len d) (%add size more)) (dense-of o))) (else (quote ())))))
+    (cond ((%le size (%len d)) d) ((if (%lt size (arr-dense-cap)) (%null? (all-entries o)) #f) (begin (dense-grown o d (%add size more)) (dense-of o))) (else (quote ())))))
 (define (block-moved s k lim d n) (-> (Dense int int Dense int) int) (changes d)
   (if (%lt k lim) (let ((x (%load s k))) (if (%eq? x HOLE) k (begin (dense-put d n x) (block-moved s (%add k 1) lim d (%add n 1))))) k))
 (define (ary-texts o k n item acc) (-> (JSObject int int (-> (JSValue) sym) (seq sym)) (seq sym))

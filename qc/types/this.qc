@@ -92,7 +92,7 @@
 (define (field-value v) (-> ((or nil Expr)) (or nil Expr)) (if (%null? v) v (match v ((TsAs op x _) (case op ((unset) (quote ())) ((field) x) (else v))) (else v))))
 (define (made-quietly? c e) (-> (SClass Expr) truth)
   (match e
-    ((New f args)
+    ((New f args _)
      (match c
        ((SClass n super ctor ms _ _ _)
         (if (if (%eq? (name-asked f) n) (if (%null? super) (all? quiet? args) #f) #f)
@@ -112,8 +112,8 @@
     ((Num _) #t) ((Str _ _) #t) ((Bool _) #t) ((Null) #t) ((Ident w _) (not (%eq? (word-text w) n))) ((BigInt _) #t) ((Arrow _ _ _ _ _ _) #t)
     ((Unary _ x) (quiet-but? n x)) ((Binary _ a b _) (if (quiet-but? n a) (quiet-but? n b) #f)) ((TsAs _ x _) (quiet-but? n x))
     ((Array items _) (all? (fn (x) (quiet-but? n x)) items))
-    ((Object props _) (all? (fn (p) (match p ((Prop _ v kk _) (if (%eq kk 0) (quiet-but? n v) #f)) (else #f))) props))
-    ((New f args) (if (%null? args) (%eq? (match f ((TsInst x _) (name-asked x)) (else (name-asked f))) "Map") #f))
+    ((Object props _) (all? (fn (p) (match p ((Prop _ v kk _) (if (%le kk 0) (quiet-but? n v) #f)) (else #f))) props))
+    ((New f args _) (if (%null? args) (%eq? (match f ((TsInst x _) (name-asked x)) (else (name-asked f))) "Map") #f))
     (else #f)))
 
 (define (made-checked env c own up) (-> (SEnv SClass MemTree MemTree) int)

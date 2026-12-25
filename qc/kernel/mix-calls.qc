@@ -6,7 +6,7 @@
   (case how
     ((mix) (mix a (call-givens b)))
     ((mix-extern) (mix-extern a (call-givens b)))
-    ((lined) (let ((rows (call-givens b))) (spec-lined (bta a (heads rows)) rows)))
+    ((lined) (let ((rows (call-givens b))) (spec-lined finish (bta a (heads rows)) rows)))
     ((reversed) (let ((rows (call-givens b))) (spec-reversed (bta a (heads rows)) rows)))
     ((watched) (mix-watched a (call-givens b)))
     ((extern-watched) (mix-extern-watched a (call-givens b)))
@@ -16,5 +16,6 @@
     ((agree-ranged) (map (fn (p) (if (ag-ranged? (kid p 1) (kid p 2)) 1 0)) (all-kids a)))
     ((agree-local) (map (fn (p) (if (ag-local-pair? (kid p 1) (kid p 2)) 1 0)) (all-kids a)))
     ((agree-carry) (map (fn (p) (if (ag-carried? (kid p 1) (kid p 2)) 1 0)) (all-kids a)))
+    ((agree-parts) (map (fn (p) (if (parts-agree? (spec-context 0 agreed (quote ())) (kid p 1) (kid p 2)) 1 0)) (all-kids a)))
     ((agree) (map (fn (p) (agreed (spec-context 0 agreed (quote ())) (kid p 1) (kid p 2))) (all-kids a)))
     (else (%cons (quote mix-error) (quote "no such call of mix")))))

@@ -70,6 +70,7 @@
                                   (= (< a b) (%lt a b)) (= (= a b) (%eq a b)) (= (<= a b) (%le a b))
                                   (= (> a b) (%lt b a)) (= (>= a b) (%le b a)))))))))
 (define (lq-ops-g2) (concat (list
+    (law (quote grown-keeps-and-fills) (for-all (upto 12) (fn (n) (for-all (upto 20) (fn (m) (let ((b (%grown (arr n 7) m (quote x)))) (and (= (%len b) m) (for-all (upto m) (fn (i) (%eq? (%load b i) (if (< i n) 7 (quote x))))))))))))
     (law (quote div-rem-identity)
          (lq-each2 (fn (a b) (or (= b 0) (= (+ (* (%div a b) b) (%rem a b)) a)))))
     (law (quote div-truncates) (and (= (%div -7 2) -3) (= (%sub 0 (%xor 5 3)) -6) (= (%shl (%and 12 10) 3) 64)))
