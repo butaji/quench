@@ -120,7 +120,7 @@
   (let ((v (var! st x))) (begin (below! st v (Tested (fresh) (test! st (quote own) (fn (i) (IsOwn i))) p)) v)))
 (define (from-outside! st x t) (-> (State sym Type) Type)
   (if (fn? (expr-at (%load st S-FNS) x)) t
-      (if (any? (fn (l) (pair? (blocks-in! st l))) (match t ((Var _ _ _ _ _) (lows-of t)) (else (list1 t)))) (outside! st x t) t)))
+      (if (any? (fn (l) (pair? (blocks-in! st l))) (match t ((Var _ _ _ _ _) (lows-of t)) (else (list1 t)))) (outside! st x (own-home! st t)) t)))
 (define (given-back! st ps qs r to more) (-> (State (seq Type) (seq Type) Type Type Pairs) Pairs)
   (let ((rs (blocks-in! st r)))
     (if (%null? rs) more
@@ -130,7 +130,7 @@
                 (%cons (%cons home (Taken (fresh) r to))
                   (%cons (%cons (in! st own r) to)
                     (fold (fn (q acc) (%cons (%cons (%cdr q) (Joins (fresh) (%car q) home)) (%cons (%cons (%cdr q) (Ties (fresh) own)) acc))) more near)))))))))
-(define (outside! st x t) (-> (State sym Type) Type) (let ((v (var! st x))) (begin (below! st (own-home! st t) v) (below! st (given! st (%symcat OUTSIDE x) #t) v) v)))
+(define (outside! st x t) (-> (State sym Type) Type) (let ((v (var! st x))) (begin (below! st t v) (below! st (given! st (%symcat OUTSIDE x) #t) v) v)))
 (define (own-home! st t) (-> (State Type) Type)
   (let ((v (var! st (quote global))) (home (var! st REGION)))
     (begin (each (fn (l) (below! st (match l ((In _ _ x) (in! st home x)) (else l)) v)) (ends-of (list1 t) (quote ()) (quote ()))) v)))
