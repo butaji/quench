@@ -48,3 +48,7 @@
 (define (binder-typed! st x t) (-> (State sym Type) Type) (keep-type BINDERS (%symcat (%load st S-FN) (%symcat "." x)) t))
 (define (local-rows tr binders) (-> (TypeRows TypeTab) (seq TypedRow)) (fills tr)
   (concat-map (fn (k) (let ((e (tab-get binders k))) (if (pair? e) (list1 (TypedRow (name-or-none k) (type-row! tr (%cdr e)))) (quote ())))) (tab-keys binders)))
+(define (asked-vars globals xs) (-> (SchemeTab (seq sym)) (seq Term))
+  (concat-map (fn (x) (let ((g (tab-get globals x))) (if (pair? g) (match (%cdr g) ((Scheme _ vs) (let ((ns (asked-at vs 0))) (if (pair? ns) (list1 (%cons x ns)) (quote ()))))) (quote ())))) xs))
+(define (asked-at vs n) (-> ((seq Type) int) (seq int))
+  (if (pair? vs) (let ((rest (asked-at (%cdr vs) (%add n 1)))) (if (any? (fn (u) (match u ((Var _ _ _ _ _) #f) (else #t))) (ups-of (%car vs))) (%cons n rest) rest)) (quote ())))
