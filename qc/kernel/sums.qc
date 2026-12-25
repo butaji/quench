@@ -1,4 +1,3 @@
-;; A loop whose number of rounds is known is not run: what adds up is written as its sum, and what is all known is played until it ends or stands still.
 (define CL-NEAR 1099511627776)
 (define CL-STEP 65536)
 (define CL-MOST 2147483648)
