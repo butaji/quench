@@ -46,7 +46,7 @@
     (%cons (realize (with-parsers lang (list (quote let) (kid (bared (interpreter lang)) 1) run))) (residual-term made))))
 (define (STAMP) (itos (+ 100000000000000 (+ (* (%rem (%sys-clock) 1073741824) 32768) (%rem (dec (process-number) 0 0) 32768)))))
 (define (native-image lang pre file args)
-  (let ((img (cat (list (IMAGES) "/qc." (STAMP) ".img")))) (begin (printed-image! (by!) img (file-term! lang pre file args) (quote ())) img)))
+  (let ((img (cat (list (IMAGES) "/qc." (STAMP) ".img")))) (begin (printed-image! (by!) img ((kinds-named "value" (file-recipe lang file)) (file-term! lang pre file args)) (quote ())) img)))
 (define (p1-run ws) (let ((f (text-in ws 0))) (if (%eq? (lang-of f) (quote qc)) (list (native-image (quote qc) #f f (quote ()))) (linked-image (lang-of f) f (map (fn (a) (one-in a)) (drop ws 1))))))
 (define (count-prof ws)
   (let* ((run (%cons (STARTER) (p1-run ws))) (tool (out-of (first-ran (ran-each (list (list "valgrind" "--version")) 10000)))))

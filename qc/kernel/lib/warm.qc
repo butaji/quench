@@ -115,7 +115,7 @@
 (define (texts-kept at end) (-> (int int) int)
   (if (%lt at end)
       (let ((h (%word at)))
-        (begin (if (%eq (%and h 255) K-STR) (text-kept (%block-at K-STR at)) 0)
+        (begin (if (%eq (%and h 255) K-STR) (text-kept (%block-at "" at)) 0)
                (texts-kept (%add at (%shl (%add 1 (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK)) 3)) end)))
       0))
 (define (text-kept x) (-> (data) int) (if (sym? x) (begin (%sys-keep x) 0) 0))
