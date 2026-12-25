@@ -312,7 +312,7 @@
                 ((if fixed #t (if (cheap? vs op a b) (%eq (%load w I-BEFORE) (%load vs VS-CALLS)) #t)) w)
                 (else (let ((yes (if (%eq? op (quote icmp)) (known-truth vs w) -1))) (if (%lt yes 0) (made-form! vs op cc a b imm name loc own fixed old) (int! vs yes)))))))))
 (define (made-form! vs op cc a b imm name loc own fixed old) (-> (Vs sym int Ins Ins int sym int (seq Ins) bool Ins) Ins) (changes vs own a)
-  (let ((v (if (pair? own) (%car own) (fresh-ins! (%load vs VS-F) op))))
+  (let ((v (if (pair? own) (%car own) (fresh-ins! (%load vs VS-F) op (%or (kind-born op a b) (if (none? old) 0 (%load old I-KIND)))))))
     (begin (put-form! v op a b) (if (pair? own) 0 (%store v I-C (no-in vs))) (%store v I-CC cc) (%store v I-IMM imm) (%store v I-NAME name) (%store v I-LOC loc) (kept-ins! vs v)
            (if (none? old) 0 (%store v I-NUM (i-num old)))
            (if fixed (begin (%store v I-HOME 0) (tab-set (%load vs VS-NAMED) (named-at name imm) (%cons v (named-in vs name imm))) v)

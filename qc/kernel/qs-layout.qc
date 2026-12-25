@@ -12,10 +12,10 @@
 (define (new-label! g) (-> (Gx) int) (changes g) (let ((l (g-num g GN-LABEL))) (begin (g-num! g GN-LABEL (%add l 1)) l)))
 
 (define (compiled f state calm) (-> (Fn int Marks) Code) (changes f)
-  (let ((g (Gx (begin (sinks! f) (kinds-settled! f) f) (arr 32 (no-ins f)) (arr GN-COUNT 0) (%bytes-new (%add 64 (%mul 4 (%load f F-IDS)))) (quote ()) (quote ()) (no-ins f) (quote ()) (order-at f 0) (arr (%load f F-IDS) (no-ins f)) (arr (%load f F-IDS) (no-ins f)) (quote ()) (quote ()) (quote ()) calm (Homes (arr 0 (no-ins f)) (arr 0 0) (arr 0 0) 0))))
+  (let ((g (Gx (begin (sinks! f) (kinds-whole! f (quote sinks)) (kinds-settled! f) (kinds-whole! f (quote held)) f) (arr 32 (no-ins f)) (arr GN-COUNT 0) (%bytes-new (%add 64 (%mul 4 (%load f F-IDS)))) (quote ()) (quote ()) (no-ins f) (quote ()) (order-at f 0) (arr (%load f F-IDS) (no-ins f)) (arr (%load f F-IDS) (no-ins f)) (quote ()) (quote ()) (quote ()) calm (Homes (arr 0 (no-ins f)) (arr 0 0) (arr 0 0) 0))))
     (begin (g-num! g GN-STATE state) (g-num! g GN-SIZE (%add 64 (%mul 4 (%load f F-IDS))))
            (each-block (fn (b) (begin (%store b B-WAYS (quote ())) (%store b B-ENTRY (quote ())) (%store b B-EXIT (quote ())) (%store b B-NEED #f) (%store b B-DYING (quote ())) (%store b B-LIVE (arr 0 0)) 0)) f)
-           (fold-loads! g f) (homes! g f) (liveness! g f)
+           (fold-loads! g f) (kinds-whole! f (quote fold-loads)) (homes! g f) (kinds-whole! f (quote homes)) (liveness! g f)
            (let ((ends (arr (order-len f) (Stops))))
              (begin (each-int (fn (k) (begin (%store ends k (block-code! g (order-at f k) k)) 0)) 0 (order-len f)) (laid-out! g f ends))))))
 (define (run-from! g loc) (-> (Gx int) int) (changes g) (begin (%store g G-RUNS (%cons (Run (here-at g) loc) (%load g G-RUNS))) 0))

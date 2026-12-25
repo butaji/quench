@@ -13,7 +13,7 @@
 (define (homes-onto g xs vs) (-> (Gx (seq Ins) (seq Ins)) (seq Ins)) (fold (fn (x vs) (if (home? g x) (%cons x vs) vs)) vs xs))
 (define (homes-of! g xs k) (-> (Gx (seq Ins) int) int) (changes xs) (each (fn (x) (home-of! g x k)) xs))
 (define (home-of! g x k) (-> (Gx Ins int) int) (changes x)
-  (if (if (none? x) #f (if (made-again? g x) #t (if (%lt FAR-BLOCKS (magnitude (%sub k (%load x I-BEFORE)))) (%le (%load x I-KIND) HELD-REF) #f))) (begin (%store x I-SPOT HOMED) 0) 0))
+  (if (if (none? x) #f (if (made-again? g x) #t (if (%lt FAR-BLOCKS (magnitude (%sub k (%load x I-BEFORE)))) (%le (%load x I-HELD) HELD-REF) #f))) (begin (%store x I-SPOT HOMED) 0) 0))
 
 ;; LATE has the homes from the last block that makes one to the first.
 (define (homes-live! g f late n) (-> (Gx Fn (seq Ins) int) int) (changes g f late)

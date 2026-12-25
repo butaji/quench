@@ -224,7 +224,7 @@
 
 (define (emit! cx i) (fills cx) (code! cx CUR (%cons i (code-at cx CUR))))
 (define (at! cx name) (-> (PCx sym) int) (fills cx) (if (%eq (num-at cx CODE-AT) 0) 0 (emit! cx (list (quote at) name (name-at cx CUR-LET)))))
-(define (vl cx xs) (-> (PCx (seq data)) (or sym int)) (fills cx) (let ((v (fresh cx (quote v)))) (begin (emit! cx (%cons (quote =) (%cons v xs))) v)))
+(define (vl cx k xs) (-> (PCx int (seq data)) (or sym int)) (fills cx) (let ((v (kinded cx (quote v) k))) (begin (emit! cx (%cons (quote =) (%cons v xs))) v)))
 (define (close! cx) (fills cx) (code! cx BLOCKS (%cons (app (code-at cx CUR-HEAD) (rev (code-at cx CUR))) (code-at cx BLOCKS))))
 (define INLINE-COST 9)
 (define ONCE-COST 9)
