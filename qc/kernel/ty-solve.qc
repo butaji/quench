@@ -2,7 +2,7 @@
 (define (below! st l u) (-> (State Type Type) int) (run! st (list1 (%cons l u))))
 (define (run! st work) (-> (State (seq (pair Type Type))) int)
   (cond ((%null? work) 0) ((over-budget? st) (needs-type! st 0))
-        (else (let ((c (%car work))) (run! st (step! st (%car c) (%cdr c) (%cdr work)))))))
+        (else (let ((c (%car work))) (run! st (step! st (region-root st (%car c)) (region-root st (%cdr c)) (%cdr work)))))))
 (define (needs-type! st size) (-> (State int) int)
   (let ((c (%load st S-COUNTS)) (n (%load st S-FN)))
     (if (told-size? (%load c C-FAULTS) n) 0
