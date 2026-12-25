@@ -191,7 +191,7 @@
     (held-again st (if (%eq? q u) u (typed-part st u q n)) (if (%eq? q u) s (spans known q)) n)))
 (define (rare-named st known t n) (told-again st t (once-named st (rare-apart known (quote ()) t)) n))
 (define (slots-read st t)
-  (let* ((s0 (loops-seen t)) (f (watched st t (fixed-slots st s0 t))) (s (if (%eq? f t) s0 (loops-seen f))) (u (watched st f (unread s f))) (k (watched st u (known-loads u))) (sk (if (%eq? k t) s (loops-seen k))) (l (watched st k (loop-slots st sk k 32))) (r (watched st l (stale-stores l)))
+  (let* ((s0 (loops-seen t)) (f (watched st t (let ((o (fixed-slots st s0 t))) (if (%eq? o t) (handed st s0 t) o)))) (s (if (%eq? f t) s0 (loops-seen f))) (u (watched st f (unread s f))) (k (watched st u (known-loads u))) (sk (if (%eq? k t) s (loops-seen k))) (l (watched st k (loop-slots st sk k 32))) (r (watched st l (stale-stores l)))
          (i (watched st r (unasked (if (%eq? r k) sk (loops-seen r)) r))))
     (if (%eq? i l) l (slots-read st i))))
 (define (typed-from st t n) (let* ((k (slots-read st t)) (u (resulted st k))) (typed-on st (clean st u 8) n (not (%eq? u k)))))

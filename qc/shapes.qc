@@ -440,7 +440,8 @@
   (takes og-put givens nameset sym sym)
   (gives og-put int) (type LoopSeen (block nints nowners nlists nlists nints fnmap))
  (type fxnotes (block (rest (or (lits 0) (seq (pair sym (seq (pair int int)))))))) (type fxtimes (block (rest (or (lits 0) (seq (pair sym (seq int))))))) (type fxroots (block (rest (or (lits 0) (seq (pair sym sym))))))
- (type fxedges (block (rest (or (lits 0) (seq (pair sym names)))))) (type FxSeen (block fxedges fxroots nints fxnotes fxnotes fxtimes int)) (type fxgoal (pair sym int)) (type fxmoved (pair sym (pair sym (pair rlam nil))))
+ (type hdlift (or nil (pair int (seq (pair sym (pair sym names)))) (block (rest hdlift)))) (type HdSeen (block LoopSeen nbvals nbvals)) (type HdWork (block hdlift allfns namesyms))
+ (type fxedges (block (rest (or (lits 0) (seq (pair sym names)))))) (type FxSeen (block fxedges fxroots nints fxnotes fxnotes fxtimes int int nints nints)) (type fxgoal (pair sym int)) (type fxmoved (pair sym (pair sym (pair rlam nil))))
  (type fxgoals (or nil (pair int (seq (pair sym (seq (pair int fxgoal))))) (block (rest fxgoals)))) (type fxfound (pair fxgoals (seq fxmoved)))
 
  (gives loops-seen LoopSeen) (takes loops-in rterm) (gives loops-in allfns) (takes ls-fns rterm allfns) (gives ls-fns allfns) (takes ls-names _ int) (gives ls-names int) (takes ls-binds LoopSeen rterm)

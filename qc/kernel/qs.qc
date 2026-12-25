@@ -59,10 +59,9 @@
 (define (TRUSTED) (quote (trusted)))
 (define (sig-of n) (list (quote tail) (i64s (%add n 1)) (quote (i64))))
 (define (sig-with mask n) (-> (int int) data)
-  (if (%eq mask 0) (sig-of n) (list (quote tail) (%cons (quote i64) (map (fn (k) (if (%eq k RAW-FLOAT) (quote f64) (quote i64))) (raw-flags mask n))) (list (if (%eq (raw-gift mask) RAW-FLOAT) (quote f64) (quote i64))))))
+  (if (%eq mask 0) (sig-of n) (list (quote tail) (%cons (quote i64) (map (fn (k) (if (%eq k RAW-FLOAT) (quote f64) (quote i64))) (raw-flags mask n))) (list (if (%eq (%and mask 3) RAW-FLOAT) (quote f64) (quote i64))))))
 (define (raw-flags mask n) (-> (int int) (seq int)) (if (%eq mask 0) (quote ()) (raw-flags-from (%shr mask 2) n)))
 (define (raw-flags-from bits n) (-> (int int) (seq int)) (if (%eq n 0) (quote ()) (%cons (%and bits 3) (raw-flags-from (%shr bits 2) (%sub n 1)))))
-(define (raw-gift mask) (-> (int) int) (%and mask 3))
 (define (mask-at cx d) (-> (PCx (or sym (lits 0))) int) (if (sym? d) (raw-mask (%load cx FACTS) d) 0))
 (define (i64s n) (if (%eq n 0) (quote ()) (%cons (quote i64) (i64s (%sub n 1)))))
 
@@ -397,7 +396,7 @@
   (let* ((fv (atom-val cx f)) (n (len es)) (d (direct-code cx f n)) (mask (mask-at cx d)))
     (cond ((%eq? d (name-at cx LOOP-NAME))
            (let ((as (end-args cx es (%load cx LOOP-FLAGS)))) (emit! cx (list (quote jump) (%cons (name-at cx LOOP-HEAD) (moving cx as))))))
-          ((if (%eq (raw-gift mask) 0) #f (%eq (num-at cx GIVES-RAW) 0)) (give-word cx (Apply f es)))
+          ((if (%eq (%and mask 3) 0) #f (%eq (num-at cx GIVES-RAW) 0)) (give-word cx (Apply f es)))
           (else
            (let* ((as (end-args cx es (raw-flags mask n))) (code (call-code cx f fv n)))
              (begin (at! cx (quote call)) (emit! cx (app (list (quote return_call_indirect) (sig-with mask n) code fv) as))))))))
