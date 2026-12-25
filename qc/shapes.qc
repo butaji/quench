@@ -83,7 +83,7 @@
  (gives rd-join rdstep) (takes rd-steps snfacts names (seq rdcall)) (gives rd-steps rdsteps) (takes rd-steps-of snfacts names rdcall) (gives rd-steps-of rdsteps) (takes rd-rounds snfacts names rdsteps)
  (gives rd-rounds int) (takes rd-most snfact rdstep) (gives rd-most int) (takes rd-after snfact rdstep int) (gives rd-after snfact) (takes rd-moves? rdstep) (takes rd-tight? snfact)
  (takes rd-helps? snfacts names rdsteps int) (takes rounds-told snlook snst names) (gives rounds-told snst) (takes rd-loop snst sym) (gives rd-loop (seq rdloop))
- (takes rd-bounded snfacts snfacts (pair int (seq rdparam)) snfacts) (gives rd-bounded snfacts) (takes rd-meet snfact snfact) (gives rd-meet snfact) (takes counted snst rterm) (takes each-loop (-> (rdfns sym rlam rterm) rterm) rterm) (gives each-loop rterm) (gives counted rterm)
+ (takes rd-bounded snfacts snfacts (pair int (seq rdparam)) snfacts) (gives rd-bounded snfacts) (takes rd-meet snfact snfact) (gives rd-meet snfact) (takes counted snst rterm) (takes each-loop (-> (rdfns sym rlam rterm) rterm) rterm) (gives each-loop rterm) (takes each-turn (-> (rdfns sym rlam rterm) rterm) names rdfns rterm) (gives each-turn rterm) (takes loop-defs allfns) (gives loop-defs rdfns) (gives counted rterm)
  (takes ct-loop snst rdfns sym rlam rterm) (gives ct-loop rterm) (takes ct-reached rdfns names nameset) (gives ct-reached nameset) (takes ct-named sym sym rterm) (gives ct-named rterm)
  (takes ct-heads rdfns rterm names) (gives ct-heads names) (takes ct-in nameset sym (-> (rterms rterms) rterm) rterm) (gives ct-in rterm) (takes ct-good? snfacts (seq rdparam) int rterms)
  (takes ct-fact snfacts rterm) (gives ct-fact snfact) (takes kind-paths snlook (-> (rterm rterm) rterm) rterm)

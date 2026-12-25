@@ -134,7 +134,7 @@
   (let ((b (cadr w)) (k (caddr w)) (e (cadddr w)))
     (if (if (sym? b) (int? k) #f)
         (let ((r (fx-root s x b)))
-          (if (if (sym? r) (if (%eq? r FX-MIXED) #f (if (fx-out? x r) #f (if (atom? e) #t (fn-term? e)))) #f) (if (fx-unread-after? x r k (hm-or (%load x FX-WHEN) v -1)) (%eq (occ v rest) 0) #f) #f)) #f)))
+          (if (if (sym? r) (if (%eq? r FX-MIXED) #f (if (fx-out? x r) #f (if (atom? e) #t (fn-term? e)))) #f) (if (fx-unread-after? x r k (if (%eq? b r) (hm-or (%load x FX-WHEN) v -1) -1)) (%eq (occ v rest) 0) #f) #f)) #f)))
 (define (fx-called v g n b t) (-> (sym sym int sym rterm) rterm)
   (cond ((not (pair? t)) t) ((quoted? t) t) ((%eq? (%car t) (quote let)) (map-term (fn (y) y) (fn (y) (fx-called v g n b y)) t)) ((%eq? (%car t) (quote fn)) (map-term (fn (y) y) (fn (y) (fx-called v g n b y)) t))
         (else (fx-called-op v g n b t))))

@@ -9,7 +9,7 @@
 (define VR-ASKED-DEEP 3)
 (define (versions st known s t)
   (let* ((ds (loops-in t)) (want (fold (fn (d m) (names-put m (%car d) 1)) (quote ()) ds)) (homes (vr-homes want (quote ()) t (quote ()))) (ups (vr-parents (quote ()) t (quote ()))))
-    (fold (fn (d t) (if (says-name? (%car d) (caddr (cadr d))) (vr-turn st known s (vr-around ups (%cons (%car d) (names-or homes (%car d) (quote ()))) want) (%car d) (cadr d) t) t)) t ds)))
+    (each-loop (fn (_ f e t2) (if (says-name? f (caddr e)) (vr-turn st known s (vr-around ups (%cons f (names-or homes f (quote ()))) want) f e t2) t2)) t)))
 (define (vr-homes want home t m)
   (cond ((sym? t) (if (pair? (names-get want t)) (vr-home t home m) m)) ((not (pair? t)) m)
         ((%eq? (%car t) (quote let)) (vr-homes want home (caddr t) (fold (fn (b got) (if (fn-term? (cadr b)) (vr-homes want (%car b) (cadr b) (vr-home (%car b) home got)) (vr-homes want home (cadr b) got))) m (cadr t))))
@@ -332,8 +332,12 @@
       t))
 
 (define (counted s t) (each-loop (fn (defs f e t2) (ct-loop s defs f e t2)) t))
-(define (each-loop go t)
-  (let* ((ds (loops-in t)) (defs (fold (fn (d m) (names-put m (%car d) (cadr d))) (quote ()) ds))) (fold (fn (d t2) (go defs (%car d) (cadr d) t2)) t ds)))
+(define (each-loop go t) (let ((ds (loops-in t))) (each-turn go (map (fn (d) (%car d)) ds) (loop-defs ds) t)))
+(define (loop-defs ds) (fold (fn (d m) (names-put m (%car d) (cadr d))) (quote ()) ds))
+(define (each-turn go fs defs t)
+  (if (%null? fs) t
+      (let* ((d (names-get defs (%car fs))) (t2 (if (pair? d) (go defs (%car d) (%cdr d) t) t)))
+        (each-turn go (%cdr fs) (if (%eq? t2 t) defs (loop-defs (loops-in t2))) t2))))
 (define (ct-loop s defs f e t)
   (let* ((facts (sn-facts s)) (ps (cadr e)) (steps (rd-steps facts ps (rd-calls f (caddr e) (quote ()) (quote ())))) (n (rd-rounds facts ps steps)))
     (if (rd-helps? facts ps steps n)
