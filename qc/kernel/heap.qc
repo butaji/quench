@@ -23,7 +23,7 @@
 (gc-on-probe (fn () (%peek (gc-at S-PROBE))))
 (gc-no-room (fn () (%peek (gc-at S-NOMEM))))
 (gc-watch (fn () (%peek (gc-at S-WATCH))))
-(gc-types (quote ((sig gc-hook (-> () (or float (-> () int)))) (sig gc-on-probe (-> () (or float (-> () int)))) (sig gc-watch (-> () (or float (-> () int)))) (sig gc-no-room (-> () (or float (-> (int) int)))) (sig heap-held (-> () (or float (-> () any)))))))
+(gc-types (quote ((sig gc-hook (-> () (or float (-> () int)))) (sig gc-on-probe (-> () (or float (-> () int)))) (sig gc-watch (-> () (or float (-> () int)))) (sig gc-no-room (-> () (or float (-> (int) int)))) (sig heap-held (-> () (or float (-> () _)))))))
 (gc-line (fn (a) (%add (gc-st S-LINES) (%shr (%sub a (gc-st S-HEAP-LO)) LINE-SHIFT))))
 (gc-up (fn (n b) (%and (%add n (%sub b 1)) (%sub 0 b))))
 (heap-refill

@@ -79,7 +79,7 @@
     (match (ag-classes j (ag-by-sort inside (Bare)) bs m (Bare) wide?)
       ((Sorted m2 cs) (let ((all (ag-singles j inside cs))) (Shaped (Shape (app mark (ag-recast as all)) (ag-recast bs all)) m2)))
       (else (Shapeless)))))
-(define (ag-room c n) (-> (any int) int) (if (%lt n 1) 0 (if (pair? c) (ag-room (%cdr c) (ag-room (%car c) (%sub n 1))) n)))
+(define (ag-room c n) (-> (data int) int) (if (%lt n 1) 0 (if (pair? c) (ag-room (%cdr c) (ag-room (%car c) (%sub n 1))) n)))
 (define (ag-spread j v) (-> (Judge Val) Val)
   (match v
     ((Known c) (if (if (pair? c) (%lt 0 (ag-room c 64)) #f) (Two (ag-next j) (ag-spread j (Known (%car c))) (ag-spread j (Known (%cdr c)))) v))

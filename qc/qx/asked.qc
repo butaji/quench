@@ -88,7 +88,7 @@
 (define (wrote-word w p b at v) (-> (Walk Path int int int) Path)
   (let ((q (forgets p "store" (fn (x) (match x ((Word b2 p2 _) (if (%eq b b2) (if (%eq at p2) #t (if (const-id? w at) (const-id? w p2) #f)) (if (%eq at p2) #f (if (const-id? w at) (const-id? w p2) #f)))))))))
     (match q ((Path known seen held was old again) (Path known seen (%cons (Word b at v) (keep (fn (x) (not (word-is? x b at))) held)) was old again)))))
-(define (newer xs base) (-> ((seq any) (seq any)) (seq any)) (take xs (%sub (len xs) (len base))))
+(define (newer xs base) (-> ((seq _) (seq _)) (seq _)) (take xs (%sub (len xs) (len base))))
 (define (joined base a b) (-> (Path (or Path nil) (or Path nil)) (or Path nil))
   (cond ((%null? a) b) ((%null? b) a)
     (else (match base ((Path k0 s0 _ g0 o0 _)

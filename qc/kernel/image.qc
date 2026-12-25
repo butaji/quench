@@ -114,7 +114,7 @@
 (define IMAGE-MAGIC 4059512740342811473)
 (define (image-made in dir) (-> (data sym) Image) (image-of (kid in 0) (int-part in 1) (kid in 3) (map (fn (x) (name-in-term (unquoted x))) (all-kids (kid in 2))) dir))
 (define (unquoted x) (-> (data) data) (if (head? x (quote quote)) (kid x 1) x))
-(define (image-file! in out) (-> (sym sym) any)
+(define (image-file! in out) (-> (sym sym) _)
   (let ((made (reset (match (image-made (kid (%sys-parse (file-text in)) 0) (word-first (kids-from (%sys-args) 3))) ((Image bytes map links) (Done (written-all (list (%cons "" bytes) (%cons ".map" map) (%cons ".links" links)) out)))))))
     (match made ((Done v) v) ((Failed why) (%cons (quote error) (%sys-show why))))))
 (define (file-text f) (-> (sym) sym) (let ((t (%sys-read f))) (if (%null? t) (fail (list (quote cannot-read) f)) t)))
