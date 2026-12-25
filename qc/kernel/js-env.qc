@@ -58,14 +58,8 @@
 (define (room-after given binds) (-> (int (seq Bind)) Room) (Room (len binds) given (map start-of (drop binds given))))
 (define (start-of b) (-> (Bind) JSValue) (if (tdz-kind? (sc-kind b)) TDZ (quote ())))
 (define (env-in room env) (-> (Room Env) Env)
-  (match room ((Room n from starts) (put-starts (if (%eq n 0) env (env-new n env)) from starts))))
-(define (put-starts e i vs) (-> (Env int (seq JSValue)) Env) (changes e)
-  (if (%null? vs) e
-      (begin (%store e (%add F-SLOTS i) (%car vs))
-             (let ((tail (%cdr vs)))
-               (if (%null? tail) e
-                   (begin (env-put e (%add i 1) (%car tail))
-                          (put-starts e (%add i 2) (%cdr tail))))))))
+  (match room ((Room n from starts) (if (%eq n 0) (if (%null? starts) env (put-starts env from starts)) (let ((e (env-new n env))) (if (%null? starts) e (put-starts e from starts)))))))
+(define (put-starts e i vs) (-> (Env int (seq JSValue)) Env) (changes e) (if (%null? vs) e (begin (%store e (%add F-SLOTS i) (%car vs)) (put-starts e (%add i 1) (%cdr vs)))))
 (define (put-direct e slots a b c more) (-> (Env (seq int) JSValue JSValue JSValue (seq JSValue)) int)
   (if (%null? slots) 0
       (begin (if (%eq? (%car slots) NO-SLOT) 0 (begin (env-put e (%car slots) a) 0))
