@@ -14,7 +14,7 @@
   (if (%lt (len (tab-bucket t key)) 8) t
       (let ((to (%alloc (%mul 4 (%len t))))) (begin (each-int (fn (i) (let ((b (%load t i))) (if (pair? b) (each (fn (e) (%store to (hash-slot to (%car e)) (%cons e (tab-bucket to (%car e))))) b) 0))) 0 (%len t)) to))))
 (define (new-tally) (-> () Tally)
-  (Tally 0 0 (%alloc 1024) 0 (type-tabs) (quote ()) (Place (quote main) (quote start) 0 (Lit 0)) 0 (quote ()) 0 (quote ()) (tab-new 256) (tab-new 8192) (%alloc 65536) (%alloc 4096) (%alloc 4096) (quote start) (quote ()) (quote ()) (tab-new 1024) (quote ()) (quote ())))
+  (Tally 0 0 (%alloc 1024) 0 (type-tabs) (quote ()) (Place (quote main) (quote start) 0 (Lit 0)) 0 (quote ()) 0 (quote ()) (tab-new 256) (tab-new 8192) (%alloc 65536) (%alloc 4096) (%alloc 4096) (quote start) (quote ()) (quote ()) (tab-new 1024) (quote ()) (quote ()) 0))
 (define (with-unit unit by xs) (-> (sym sym (seq sym)) (seq sym)) (if (if (%eq? by unit) #t (mem? by xs)) xs (%cons by xs)))
 (define (owned work) (-> ((-> (Tally) Found)) Found)
   (let* ((c (new-tally)) (next (fn () (let ((n (%add 1 (%load c C-NEXT)))) (begin (%store c C-NEXT n) n))))
@@ -35,7 +35,7 @@
             (link (fn (l u)
               (if (new-pair (pair-key l u))
                   (begin (match l ((Var i _ _ _ _) (up i u)) (else 0)) (match u ((Var i _ _ _ _) (if (shared-up? l u) 0 (low i l))) (else 0)) #f) #t)))
-            (group (fn () (let ((n (%add 1 (%load c C-GROUPS)))) (begin (%store c C-GROUPS n) (%store c C-STEPS 0) (%store c C-USED 0) (%store c C-PAIRS (%alloc 1024)) (clear MEMO) (clear REGIONS) n)))))
+            (group (fn () (let ((n (%add 1 (%load c C-GROUPS)))) (begin (%store c C-GROUPS n) (%store c C-START (%load c C-NEXT)) (%store c C-STEPS 0) (%store c C-USED 0) (%store c C-PAIRS (%alloc 1024)) (clear MEMO) (clear REGIONS) n)))))
         (let ((serve (fn (r) (match r
                 ((Done found) found)
                 ((Clear i k) (begin (clear i) (serve (k 0)))) ((Fresh k) (serve (k (next)))) ((NewVar n g d k) (serve (k (var n g d)))) ((NewWords m g e n k) (serve (k (words m g e n)))) ((NewUnion n k) (serve (k (union n))))
