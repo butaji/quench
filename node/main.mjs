@@ -67,7 +67,7 @@ N.text = (b, e, a = 0, z = b.length) => {
     case 2: case 7: return b.toBase64({ alphabet: e === 7 ? 'base64url' : 'base64', omitPadding: e === 7 });
     case 5: return b.toHex();
     default: {
-      if (e === 3) b = new Uint16Array(b.slice(0, b.length & ~1).buffer); else { const s = N.dec(b); if (s.length === b.length && H.size(s) === b.length) return s; if (e === 0) b = b.map((c) => c & 127); }
+      if (e === 3) b = new Uint16Array(b.slice(0, b.length & ~1).buffer); else return H.text(e === 0 ? b.map((c) => c & 127) : b, 1);
       let s = ''; for (let i = 0; i < b.length; i += 4096) s += String.fromCharCode(...b.subarray(i, i + 4096)); return s;
     }
   }
@@ -107,7 +107,7 @@ N.fatal = (e, fromPromise) => {
   if (ok) return; N.sys('write', 2, ...((b) => [b, b.length])(N.enc(`Uncaught:\n${N.show(e)}\n`))); N.exit(code || N.process.exitCode || 1);
 };
 N.show = (e) => { try { return N.require('internal/util/inspect').inspect(e); } catch { return String(e?.stack ?? e); } };
-N.exit = (c) => { if (N.ending || N.worker) N.unload?.(); N.flush?.(); N.sys('exit_group', c | 0); };
+N.exit = (c) => { const { ending } = N; if (ending) { N.ending = false; N.micro(); } if (ending || N.worker) N.unload?.(); N.flush?.(); N.sys('exit_group', c | 0); };
 const alive = () => loop.later.length || loop.closing.length || (loop.due && loop.timerRef) || N.immediateInfo[1] || [...loop.fds.values()].some((w) => w.handle?.refed !== false);
 N.run = () => {
   while (alive()) {

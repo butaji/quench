@@ -18,7 +18,7 @@ export default {
       const have = g.flat().length; if (halves.length === 1 ? have !== 8 : have > 7) return null; const w = [...g[0], ...Array(8 - have).fill('0'), ...(g[1] ?? [])].map((x) => parseInt(x, 16));
       let at = -1, len = 1; for (let i = 0; i < 8; i++) { let j = i; while (w[j] === 0) j++; if (j - i > len) { at = i; len = j - i; } i = Math.max(i, j - 1); } const s = w.map((x) => x.toString(16)); return '[' + (at < 0 ? s.join(':') : s.slice(0, at).join(':') + '::' + s.slice(at + len).join(':')) + ']';
     };
-    const hostOf = (h, sp) => { if (h[0] === '[') return h.at(-1) === ']' ? ipv6(h.slice(1, -1)) : null; if (!sp) return /[\0\t\n\r #/:<>?@[\\\]^|]/.test(h) ? null : esc(h, ''); let d; try { d = ascii(unpct(h)); } catch { return null; } return d === '' || /[\0-\x20"#%/:<>?@[\\\]^`{|}\x7f]/.test(d) ? null : ipv4(d); };
+    const hostOf = (h, sp) => { if (h[0] === '[') return h.at(-1) === ']' ? ipv6(h.slice(1, -1)) : null; if (!sp) return /[\0\t\n\r #/:<>?@[\\\]^|]/.test(h) ? null : esc(h, ''); let d; try { d = ascii(unpct(h)); } catch { return null; } return d === '' || /[\0-\x20#%/:<>?@[\\\]^|\x7f]/.test(d) ? null : ipv4(d); };
     const authority = (u, s) => {
       const sp = special(u), end = s.search(sp ? /[/\\]/ : /\//), a = end < 0 ? s : s.slice(0, end), i = a.lastIndexOf('@');
       if (i >= 0) { const c = a.slice(0, i), k = c.indexOf(':'); u.user = esc(k < 0 ? c : c.slice(0, k), USER); u.pass = k < 0 ? '' : esc(c.slice(k + 1), USER); }
