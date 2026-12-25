@@ -109,6 +109,7 @@
 (define (js-method-at c v k) (-> (Site JSValue JSKey) JSValue)
   (if (obj? v) (cond ((site-absent? c v) (site-up-get c v k)) ((site-hit? c v) (slot-of c v)) (else (layout-get c v k))) (if (text? v) (text-method c v k) (get-rare c v k))))
 (define (get-apart c v k) (-> (Site JSValue JSKey) JSValue) (begin (quote apart) (js-get-at c v k)))
+(define (get-once v k) (-> (JSValue JSKey) JSValue) (begin (quote apart) (js-get v k)))
 (define (method-apart c v k) (-> (Site JSValue JSKey) JSValue) (begin (quote apart) (js-method-at c v k)))
 (define (put-apart c v k x strict) (-> (Site JSValue JSKey JSValue Truth) JSValue) (begin (quote apart) (js-put-at c v k x strict)))
 (define (text-method c v k) (-> (Site sym JSKey) JSValue)
