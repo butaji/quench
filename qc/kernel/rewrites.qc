@@ -6,7 +6,7 @@
     (names-linked (results-given rows) free (%car (spec-owned unwatched rows (quote ()) (fn (st) (folded-out st free (rewrite-rest st passes (once-named st (consts-lifted st t)) 0))))))))
 (define (names-linked gives free t)
   (cond ((pair? t) (map-term (fn (x) (if (pair? (hm-get free x)) (link-name gives x) x)) (fn (x) (names-linked gives free x)) t))
-        ((sym? t) (if (pair? (hm-get free t)) (link-name gives (name-kept t)) t)) (else t)))
+        ((sym? t) (if (pair? (hm-get free t)) (link-name gives (name-in-code t)) t)) (else t)))
 (define (link-name gives x)
   (let ((answer (nm-get gives x (quote ()))) (value (nm-get gives (%symcat "%is." x) (quote ()))) (op (op-row x)))
     (cond ((pair? answer) (name-told x (row-facts answer) #t)) ((pair? op) (name-told x (proven-facts (proven x (list ANY-FACTS ANY-FACTS) #f)) #t))
