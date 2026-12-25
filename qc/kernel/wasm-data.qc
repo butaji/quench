@@ -9,7 +9,6 @@
 (data (Looked bare) (LookedOf (run (-> (Frame) (seq any)))))
 (data (DoneRun bare) (DoneRunOf (run (-> (Frame WVal WVal WVal WVal WVal WVal (seq WVal)) WVal Answer))))
 (data (Parsed bare) (ParsedOf (of WMod)))
-(data (Asked bare) (AskedOf (run (-> (Heat WVal WVal WVal) (seq any)))))
 (data (Code bare) (CodeOf (run (-> (Env) WVal Answer))))
 (data (Act bare) (ActOf (run (-> (Env) WVal Answer))))
 (data (Raised bare) (RaisedIs (v (or (pair (lits trap link bad) sym) (pair (lits throw) Obj)))))
