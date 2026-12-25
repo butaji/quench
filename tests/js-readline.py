@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""A program that only reads lines runs on the small runtime (qc/kernel/js-lib-readline.qc), any other on Node's library. Both must answer the same bytes, from a pipe and at a terminal.
+usage: python3 tests/js-readline.py [QUENCH]"""
+import fcntl, os, pty, select, signal, struct, subprocess, sys, tempfile, termios, time
+
+QUENCH = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else 'target/quench-dev')
+RL = 'const readline = require("node:readline"); const rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: "> ", completer: (l) => { const all = ["help", "history", "echo"], hits = all.filter((c) => c.startsWith(l)); return [hits.length ? hits : all, l]; }, historySize: 9 });\n'
+# name, runs on the small runtime, program
+PROGRAMS = [
+    ('shell', True, RL + 'rl.on("line", (l) => { if (l === "quit") { rl.close(); return; } console.log(l.toUpperCase()); rl.prompt(); }); rl.on("close", () => { console.log("bye"); }); rl.prompt();'),
+    ('asks', True, RL + 'rl.on("pause", () => console.log("[pause]")).on("resume", () => console.log("[resume]")); rl.question("a? ", (a) => { rl.question("b? ", (b) => { console.log(`${a}+${b}`); rl.pause(); setTimeout(() => { rl.resume(); rl.close(); try { rl.question("c", () => {}); } catch (e) { console.log(e.code + " " + e.message); } }, 9); }); });'),
+    ('lines', True, 'const { createInterface } = require("readline"); const all = []; const r = createInterface({ input: process.stdin }); r.on("line", (l) => { all.push(l); }); r.once("close", () => { console.log(JSON.stringify(all)); });'),
+    ('late', True, 'const r = require("readline"); const l = r.createInterface({ input: process.stdin, output: process.stdout, completer: (s, done) => { setTimeout(() => { done(null, [["one", "once"], s]); }, 1); } }); l.on("line", (s) => { console.log(String(s.length)); }); l.on("SIGINT", () => { process.stdout.write("int\\n"); l.close(); });'),
+    ('stops', True, 'const r = require("readline").createInterface({ input: process.stdin }); r.on("close", () => console.log("close")); r.on("pause", () => console.log("pause")); r.on("line", async (l) => { console.log("%s".length + l); if (l === "one") { r.pause(); setTimeout(() => { r.resume(); }, 30); } if (l === "b") { await null; r.pause(); } });'),
+    ('crash', True, RL + 'rl.on("line", (l) => { if (l === "x") throw new Error("bad"); rl.prompt(); }); rl.prompt();'),
+    ('each', False, 'const r = require("readline").createInterface({ input: process.stdin }); (async () => { for await (const l of r) console.log(l + "!"); })();'),
+    ('sync', False, 'const fs = require("fs"); fs.writeSync(1, "sync\\n");'),
+    ('state', False, RL + 'rl.on("line", () => { console.log(String(rl.line.length)); });'),
+]
+PIPED = [b'', b'one\ntwo\n', b'a\r\nb\rc\n\nd', b'h\xc3\xa9\xf0\x9f\x98\x80\n\xe2\x82\n\xff\n', b'x\xe2\x80\xa8y\nquit\nz\n', b'\r', b'\r\n\r\r\n', b'w' * 200000 + b'\nq\n']
+UP, DOWN, LEFT = '\x1b[A', '\x1b[B', '\x1b[D'
+KEYS = {
+    'shell': [['add 1\r', 'quit\r'], ['helo', LEFT, 'l\r', UP, UP, DOWN, '\r', 'quit\r'], ['h\t', '\t', 'e\t\r', '\t', '\t', 'quit\r'], ['one two three', '\x17', '\x15', '\x19', '\x01', 'X', '\x05', 'Y\r', 'quit\r'],
+              ['abc', '\x03'], ['ab', '\x01', '\x04', '\r', '\x04'], ['\u65e5\u672c\u00e9\U0001f600', LEFT, LEFT, 'x', '\x7f', '\r', 'quit\r'], ['w' * 70, '\x01', 'Q', '\x05', 'z\r', 'quit\r'],
+              ['foo bar baz', '\x1bb', '\x1bb', '\x1bd', '\x1bf', '!\r', 'quit\r'], ['abc', '\x1f', '\x1f', '\x1e', '\r', 'quit\r'], ['one\rtwo\rthree\r', 'quit\r'], ['r' * 30, 20, '\r', 'quit\r'], ['abcd', LEFT, LEFT, '\x1b[3~', '\x08', '\r', 'quit\r']],
+    'crash': [['a\r', 'x\r']], 'asks': [['1\r', '2\r']], 'late': [['o\t', '\t', '\t', '\r', '\x04'], ['a\r', '\x03']],
+}
+
+def piped(command, data):
+    r = subprocess.run(command, input=data, capture_output=True, timeout=20)
+    return r.returncode, r.stdout, r.stderr
+
+def typed(command, keys):
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.environ['TERM'] = 'xterm'; time.sleep(0.05); os.execv(command[0], command)
+    size = lambda columns: fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 24, columns, 0, 0))
+    size(40); out = b''
+    def quiet(first, rest=0.1):
+        nonlocal out
+        wait = first
+        while select.select([fd], [], [], wait)[0]:
+            try: part = os.read(fd, 65536)
+            except OSError: return
+            if not part: return
+            out += part; wait = rest
+    quiet(5)
+    for k in keys:
+        size(k) if isinstance(k, int) else os.write(fd, k.encode()); quiet(0.3)
+    quiet(0.5); mode = termios.tcgetattr(fd)[3]; done, status = os.waitpid(pid, os.WNOHANG)
+    if done == 0: os.kill(pid, signal.SIGKILL); os.waitpid(pid, 0); status = 'still runs'
+    os.close(fd); return status, out, mode
+
+bad = 0
+with tempfile.TemporaryDirectory() as folder:
+    os.chdir(folder)
+    for name, small, text in PROGRAMS:
+        with open(name + '.js', 'w') as f: f.write(text + '\n')
+        subprocess.run([QUENCH, 'aot', name + '.js', name], check=True); alone, node = [os.path.abspath(name)], [QUENCH, name + '.js']
+        if (os.path.getsize(name) < 20000000) != small: bad += 1; print(f'{name}: {"not " if small else ""}on the small runtime')
+        for data in PIPED:
+            a, b = piped(alone, data), piped(node, data)
+            if a != b: bad += 1; print(name, data[:40], a, 'not', b)
+        for keys in KEYS.get(name, []):
+            a, b = typed(alone, keys), typed(node, keys)
+            if a != b: bad += 1; print(name, keys, a, 'not', b)
+print('js readline ok' if bad == 0 else f'js readline: {bad} differ')
+sys.exit(bad != 0)
