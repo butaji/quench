@@ -7,6 +7,7 @@ same() { n=$1; shift; target/quench-dev "$@" --experimental-transform-types "tes
 t tests/lua-hot-function.lua
 t tests/lua-hot-loop.lua
 t tests/lua-loop-recursion.lua
+t tests/lua-array-holes.lua
 t tests/lua-hot-fill.lua
 t tests/lua-gc-asleep.lua
 t tests/lua-gc-asked.lua
