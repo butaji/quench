@@ -69,7 +69,7 @@
   (let go ((todo lex) (i 0))
     (if (%null? todo) i
         (let* ((d (%car todo)) (k (sc-kind d)))
-          (begin (put (sc-name d) (GlobalLex (if (pair? k) (quote const) k) env i (sc-name d)) i) (go (%cdr todo) (%add i 1)))))))
+          (begin (put (sc-name d) (GlobalLex (if (pair? k) (quote const) k) env i) i) (go (%cdr todo) (%add i 1)))))))
 (define (eval-global-check ns sc rm) (-> ((seq sym) Scope Realm) int)
   (if (%null? ns) 0 (begin (global-name-check (%car ns) sc rm) (eval-global-check (%cdr ns) sc rm))))
 (define (global-name-check n sc rm)
