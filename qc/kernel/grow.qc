@@ -35,7 +35,7 @@
     (if (%eq p 0) (pass fx body l 0 (passes fx body acc)) (pass-kept fx body l p (passes fx body acc)))))
 (define (kept-spine fx l body) (first-kept fx l body (%car (%load (%load fx INFO) l)) 4))
 (define (first-kept fx l body ps deep) (if (%null? ps) 0 (if (keeps? fx l (%car ps) body deep) (%car ps) (first-kept fx l body (%cdr ps) deep))))
-(define (is-op? t h) (if (%eq? (%car t) (quote O)) (%eq? (cadr t) h) #f))
+(define (is-op? t h) (node-is? (quote O) h t))
 (define (is-name? fx t p) (let ((e (init-of fx t))) (if (%eq? (%car e) (quote V)) (%eq (cadr e) p) #f)))
 (define (part-of-it? fx t p h) (let ((e (init-of fx t))) (if (is-op? e h) (is-name? fx (item (cadddr e) 0) p) #f)))
 (define (keeps? fx l p t deep)
