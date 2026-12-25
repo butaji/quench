@@ -540,7 +540,7 @@
   (let* ((kx (keyed-cells (fn (ks) (skel-cells st ks (caddr f))))) (sks (%car kx)))
     (cadr (variant st (%cdr kx) (list (quote L) (cadr f) sks) (cadddr f)
            (fn (names) (let ((cap (zip-cells st (e-fvs e) sks (named-parts names (%cdr (%cdr (%cdr kx)))))) (qs (fresh-all st (e-pids e))))
-                         (list (quote fn) qs (sp-term st (e-body e) (bind (e-pids e) (dyns qs) cap) lt)))))
+                         (list (quote fn) qs (if (if (%null? (%load st R-UNGIVEN)) #f (%null? (cadr kx))) (scope-term st (fn () (lift st (vcall st f e (dyns qs) lt) lt))) (sp-term st (e-body e) (bind (e-pids e) (dyns qs) cap) lt))))))
          )))
 (define (source-part? v)
   (case (%car v)
