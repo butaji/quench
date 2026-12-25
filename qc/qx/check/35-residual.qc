@@ -679,7 +679,7 @@
             (let ((c (%alloc 2))) (let ((s (%store c 0 x))) (let ((k (fn (n) (h n (%load c 0))))) (save k)))) (let ((c (%alloc 2))) (let ((k (fn (n) (h n (%load c 0))))) (save k))))
           (overwritten-but-seen (let ((u (%slot! b 2 1))) (let ((v (g b))) (let ((w (%slot! b 2 x))) v))) (let ((v (g b))) (let ((w (%slot! b 2 x))) v)))
           (free-level-name (let ((x 1)) (f @0 x)) (let ((x 1)) (f x x)))
-          (free-proof-name (let ((x (g))) (f @proof:0 x)) (let ((x (g))) (f x x)))
+          (free-proof-name (let ((x (g))) (f @proof-0 x)) (let ((x (g))) (f x x)))
           (lifted-private-capture
             (let ((v (let ((f (fn (x) (g x)))) (let ((e (%alloc 1))) (let ((a (%store e 0 f))) (f y)))))) (use f v))
             (let ((f (fn (x) (g x)))) (let ((a f)) (let ((v (f y))) (use f v)))))

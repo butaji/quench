@@ -2,6 +2,7 @@
 (define (first-byte? h b) (if (%eq? (%kind h) (quote sym)) (%eq (%symbyte h 0) b) 0))
 (define (past as n) (if (pair? as) (if (%eq n 0) as (past (%cdr as) (%sub n 1))) (quote ())))
 (define (arg-at as i) (if (pair? as) (if (%eq i 0) (%car as) (arg-at (%cdr as) (%sub i 1))) (fail (quote missing-argument))))
+(define (op-node? t) (-> (rterm) truth) (if (pair? t) (case (%car t) ((let quote fn shift) #f) (else #t)) #f))
 (define (fn-term? e) (if (pair? e) (%eq? (%car e) (quote fn)) #f))
 (define (fold-term f s t)
   (let ((h (%car t)))
