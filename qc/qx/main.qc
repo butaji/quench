@@ -598,7 +598,7 @@
 (define (mixable name) (let ((i (%find name ":" 0))) (cond ((%le 0 i) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (%slice name 0 i))) (list (%slice name (%add i 1) (%byte-len name)))))) ((starts? "x." name) (list (quote let) (layout-words) (main-recipe (%slice name 2 (%byte-len name))))) (else (program-of name)))))
 (define (program-of name) (-> (str) data)
   (case name
-    ((mix) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (FILES (quote mix))) (quote (mix))))) (quote (fn (x) (mix x (quote ()))))))
+    ((mix) (list (quote let) (list (list (quote mix) (ex-raw (mix-files) (quote (mix))))) (quote (fn (x) (mix x (quote ()))))))
     ((agree) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (FILES (quote agree))) (quote (mix-call))))) (quote (fn (x) (mix x)))))
     ((printer) (list (quote let) (app (layout-fns) (list (list (quote unit-compiler) (UNIT-MAKER)))) (ex-raw (in-roots (FILES (quote printer))) (quote ((fn (x) (lower x 8 8 "")))))))
     ((slow) (ex-raw (in-roots (FILES (quote rules))) (quote (slow-check))))
