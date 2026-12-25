@@ -23,7 +23,7 @@
   (if (%null? hs) (quote ())
       (if (hot-of? f (%car hs)) (%car hs) (hot-among f (%cdr hs)))))
 (define (fn-held h f) (-> (Hot Value) Value) (changes h) (begin (%store h 4 (%cons f (%load h 4))) f))
-(define (env-kept heat env) (-> (Heat Frame) int) (changes heat) (match (block-held heat env) ((HeldAt at) at)))
+(define (env-kept heat env) (-> (Heat Frame) int) (changes heat) (arm HeldAt (block-held heat env)))
 (define INLINE-ROOM 400)
 (define UNPLACED (HeldAt 0))
 (define (piece t i) (-> (UnitPart int) UnitPart) (if (pair? t) (if (%lt i 1) (%car t) (piece (%cdr t) (%sub i 1))) (quote ())))

@@ -85,7 +85,7 @@
 (define (cg-row cg) (-> (str) ProgCost)
   (let* ((text (read-text cg)) (j (%find text "cmd: " 0)) (cmd (if (< j 0) "?" (%slice text (+ j 5) (%find text (nl) j)))) (img (keep (fn (w) (ends? ".img" w)) (words-of cmd))))
     (ProgCost (if (%null? img) cmd (step-name (base-of (%car img)))) (dec text (+ (%find text "summary: " 0) 9) 0))))
-(define (sum-of-rows rs n) (if (%null? rs) n (sum-of-rows (%cdr rs) (+ n (cost-n (%car rs))))))
+(define (sum-of-rows rs n) (fold (fn (r n) (+ n (cost-n r))) n rs))
 (define (say-costs rs total)
   (begin (err (list "where the run went, by program (instructions, share of " (itos total) "):"))
          (each (fn (r) (err (list (pad 14 (itos (cost-n r))) (pad 7 (cat (list (tenths (/ (* 1000 (cost-n r)) (if (= total 0) 1 total))) "%"))) "  " (cost-label r)))) (keep (fn (r) (< 1000000 (cost-n r))) rs))))

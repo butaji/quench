@@ -16,7 +16,7 @@
   (unit (sc kind home (syntax params) (syntax body) expr? name facts)
     (if (%eq? kind (quote loop)) (js-loop sc params body) (js-unit sc kind home params body expr? name facts)) (js-parser-fn js-regex-parse))
   (first js-args js-start (quote (policy 1 1)) js-parser-fn wasm-engine-fn)
-  (pure (asks fn-asked loop-asked eval-at callers-parse) (stored EvalAt Heat Written Plan) (gives staged-js-tree ParseOut) (gives staged-js-start RunRec) (gives staged-js-path sym) (takes js-parser-fn sym sym Goal) (gives js-parser-fn ParseOut) (static Tree Scope ScopeItem)))
+  (pure (asks fn-asked loop-asked EvalAt callers-parse) (stored EvalAt Heat Written Plan) (gives staged-js-tree ParseOut) (gives staged-js-start RunRec) (gives staged-js-path sym) (takes js-parser-fn sym sym Goal) (gives js-parser-fn ParseOut) (static Tree Scope ScopeItem)))
  (wasm (files alone) (ends wasm wat wast) (parser wasm-parser wast-parse) (decoder wasm-decoder wasm-parse)
   (parts (wasm-parser-fn wast-parse (text name goal)))
   (given wasm-tree)

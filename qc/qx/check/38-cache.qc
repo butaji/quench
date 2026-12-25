@@ -44,9 +44,8 @@
 (define (cache-laws-edits)
   (let ((es (CACHE-EDITS)))
     (cache-verdicts es (run-all (map cache-job es)))))
-(define (cache-verdicts es rs)
-  (if (%null? es) (quote ())
-      (%cons (cache-verdict (%car es) (ran-nth rs 0)) (cache-verdicts (%cdr es) (drop rs 1)))))
+(define (verdicts-by judge ws rs) (if (%null? ws) (quote ()) (%cons (judge (%car ws) (ran-nth rs 0)) (verdicts-by judge (%cdr ws) (drop rs 1)))))
+(define (cache-verdicts es rs) (verdicts-by cache-verdict es rs))
 (define (cache-verdict e r) (-> (CacheEdit Ran) Law)
   (Law (%symcat (quote cache-warm-after-) (edit-name e))
        (if (if (ran? r) (%eq? (out-of r) (quote "hi	3

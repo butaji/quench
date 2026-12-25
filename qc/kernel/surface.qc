@@ -431,6 +431,11 @@
              (let ((_ (complete! bx e cls cs)) (m (if (if (sym? s) (not (some (fn (cl) (if (else? cl) 0 (mem? s (hd cl)))) cls)) 0) s (quote match%))))
                (let ((body (arms bx m cls cs)))
                  (ex bx (if (%eq? m (quote match%)) (l3 (quote let) (l1 (l2 m s)) body) body))))))))
+      (h-arm (fn (bx e) (h-match bx (one-arm (nth e 2) (l2 (l2 (nth e 1) (quote arm%)) (quote arm%)) (drop e 3)))))
+      (h-arm? (fn (bx e) (h-match bx (one-arm (nth e 2) (l2 (%cons (nth e 1) (blanks bx (nth e 1))) (quote #t)) (l1 (quote #f))))))
+      (blanks (fn (bx k) (let ((c (typed bx k))) (if c (blanks-to (wanted c)) (quote ())))))
+      (blanks-to (fn (n) (if (%eq n 0) (quote ()) (%cons (quote _) (blanks-to (%sub n 1))))))
+      (one-arm (fn (of clause other) (%cons (quote match) (%cons of (%cons clause (map (fn (x) (l2 (quote else) x)) other))))))
       (h-put (fn (bx e) (l4 (quote %store) (ex bx (nth e 3)) (field-place bx e) (ex bx (nth e 4)))))
       (field-place
        (fn (bx e)
@@ -541,8 +546,10 @@
               (%cons (%cons (quote quasiquote) h-qq)
               (%cons (%cons (quote list) h-list)
               (%cons (%cons (quote match) h-match)
+              (%cons (%cons (quote arm) h-arm)
+              (%cons (%cons (quote arm?) h-arm?)
               (%cons (%cons (quote put-field!) h-put)
-                     (quote ())))))))))))))))))))))))
+                     (quote ())))))))))))))))))))))))))
       (form-table (hashed forms))
       (fact? (fn (h) (if (%eq? h (quote ->)) 1 (if (%eq? h (quote changes)) 1 (%eq? h (quote fills))))))
       (past-facts (fn (es) (if (if (pair? es) (if (pair? (%car es)) (fact? (%car (%car es))) 0) 0) (past-facts (%cdr es)) es)))
@@ -560,14 +567,22 @@
                                                (drop (nth f 6) 1)))
                                    acc))
                      (if (%eq? (%car f) (quote cells)) (numbered (%cdr f) 0 acc)
-                         (if (data? f) (getters bx (drop f 2) acc) acc))))
+                         (if (data? f) (getters bx (drop f 2) (if (%eq? (d-layout f) (quote class)) (let ((c (nth (nth f 1) 1))) (receiver bx (nth c 1) c 2 (quote v%) acc)) acc))
+                             (if (%eq? (%car f) (quote class)) (receiver bx (nth f 1) f 3 (l3 (quote %load) (quote v%) 3) (receiver bx (nth f 1) f 4 (quote v%) acc)) acc)))))
              acc)))
+      (receiver
+       (fn (bx class f i value acc)
+         (field-way f i (fn () (fn-out bx (quote (v%)) (quote ()) (l1 (l4 (quote if) (l3 (quote cls?) (quote v%) (l2 (quote quote) class)) value (quote (throw-type (quote incompatible-receiver))))))) acc)))
       (getters (fn (bx cs acc) (if (%null? cs) acc (getters bx (tl cs) (field-getters bx (hd cs) (tl (hd cs)) acc)))))
       (field-getters
        (fn (bx c fs acc)
          (if (%null? fs) acc
-             (field-getters bx c (tl fs) (if (rest? (hd fs)) acc (field-way (hd fs) 3 (fn () (setter bx c (hd (hd fs)))) (field-way (hd fs) 2 (fn () (getter bx c (hd (hd fs)))) acc)))))))
+             (field-getters bx c (tl fs) (if (rest? (hd fs)) (field-way (tl (hd fs)) 3 (fn () (item-setter bx c)) acc) (field-way (hd fs) 3 (fn () (setter bx c (hd (hd fs)))) (field-way (hd fs) 2 (fn () (getter bx c (hd (hd fs)))) acc)))))))
       (field-way (fn (f i made acc) (if (pair? (drop f i)) (if (%eq? (nth f i) (quote _)) acc (%cons (l2 (nth f i) (made)) acc)) acc)))
+      (item-setter
+       (fn (bx c)
+         (let ((k (field-place bx (l3 (quote put-field!) (ctor-name c) (quote rest)))))
+           (fn-out bx (quote (record% at% value%)) (quote ()) (l1 (l4 (quote %store) (quote record%) (if (%eq k 0) (quote at%) (l3 (quote %add) k (quote at%))) (quote value%)))))))
       (setter (fn (bx c field) (fn-out bx (quote (record% value%)) (quote ()) (l1 (l5 (quote put-field!) (ctor-name c) field (quote record%) (quote value%))))))
       (getter
        (fn (bx c field)

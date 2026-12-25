@@ -60,7 +60,7 @@
   (case (i-op v)
     ((call) (if (%load v I-FIXED) "" (%load v I-NAME))) ((call_indirect) (quote kq.given))
     ((tail) (cond ((%load v I-FIXED) "") ((op-is? (i-a v) (quote func)) (%load (i-a v) I-NAME)) (else (quote kq.given)))) (else "")))
-(define (calm-at? calm x) (-> ((Tab (or int sym) int) sym) truth) (if (no-name? x) #t (not (%eq (mark-of calm x 0) 0))))
+(define (calm-at? calm x) (-> ((Tab (or int sym) int) sym) truth) (if (no-name? x) #t (not (%eq (hm-or calm x 0) 0))))
 (define (collects? calm v) (-> ((Tab (or int sym) int) Ins) truth) (not (calm-at? calm (called-of v))))
 (data CallsTo (CallsTo (name sym) (to (seq sym))))
 (define (calm-start names) (-> ((seq sym)) (Tab (or int sym) int)) (marked (%cons (quote kq_fault) (%cons (quote kq_sys) (app (CALM-HELPERS) names)))))

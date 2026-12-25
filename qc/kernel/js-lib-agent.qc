@@ -1,4 +1,3 @@
-(define (ag-cell-set! c v) (-> (Cell (or JSValue nil)) int) (changes c) (begin (%store c 0 v) 0))
 (cells A-AGENTS A-READY A-REPORTS A-MAIN-BLOCKS)
 (define (agency w) (-> (World) Agency) (changes w)
   (let ((a (%load w (W-AGENCY)))) (if (%null? a) (let ((made (Agency (quote ()) (quote ()) (quote ()) #t))) (begin (%store w (W-AGENCY) made) made)) a)))

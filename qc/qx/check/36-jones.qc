@@ -186,7 +186,7 @@
          (r (run-one (list (qx) (quote show) (quote jones-places) file)))
          (out (out-of r)))
     (Law name (cond ((not (ran? r)) (outcome r))
-                    ((if (pair? expected) (all? (fn (part) (has-text? part out)) expected) (%eq? (text (line (bytes out))) "()")) #t)
+                    ((if (pair? expected) (all? (fn (part) (has-text? part out)) expected) (%eq? (text (to-newline (bytes out))) "()")) #t)
                     (else (%symcat "unexpected type verdict " (shorten out)))))))
 (define (inference-ring use body) (-> (data data) data)
   (let* ((label (fn (i) (%symcat (quote f) (itos i))))

@@ -1,4 +1,4 @@
-(data (Incoming (class httprequest)) (Incoming (body sym incoming-body) (texts bool incoming-texts) (flows bool incoming-flows) (asleep bool incoming-asleep) (over bool incoming-over)))
+(data (Incoming (class httprequest this-request)) (Incoming (body sym incoming-body) (texts bool incoming-texts) (flows bool incoming-flows) (asleep bool incoming-asleep) (over bool incoming-over)))
 (data Kit (Kit (realm Realm) (server JSObject) (request JSObject) (reply JSObject) (socket JSObject) (chunk JSObject)))
 (define (filled o t vs) (-> (JSObject JSObject (seq JSValue)) JSObject) (begin (obj-slots-put o (slots-list vs)) (obj-shape-put o (%load t T-SHAPE)) o))
 (define (template proto names) (-> (JSObject (seq sym)) JSObject) (let ((t (mkobj proto (quote object) (quote ())))) (begin (each (fn (n) (def-data t n (quote ()) 7)) names) t)))
@@ -16,7 +16,6 @@
              (def-data IP SYM-ASYNCITER (native-in r "[Symbol.asyncIterator]" 0 (fn (this args nt) (request-chunks r CP (this-request this)))) 5)
              (Kit r SP (template IP REQUEST-NAMES) (template OP REPLY-NAMES) (template (def-getters (new OP0 (app (event-rows none) (socket-rows))) (socket-getters)) SOCKET-NAMES) CP)))))
 (define (seen name look) (-> (sym (-> (JSValue) JSValue)) Builtin) (Builtin name 0 (listed (fn (this args nt) (look this)))))
-(define (this-socket v) (-> (JSValue) (class httpsocket)) (if (cls? v (quote httpsocket)) v (throw-type (quote incompatible-receiver))))
 (define (socket-open? v) (-> (JSValue) bool) (wait-live? (conn-wait (this-socket v))))
 (define (socket-rows) (-> () (seq Builtin))
   (%cons (bi0 "destroy" 0 this-socket (fn (o) (begin (if (socket-open? o) (conn-close (cur-world) o) 0) o)))
@@ -32,9 +31,6 @@
                 (def-builtins-in r M (list (Builtin "createServer" 2 (listed serve))))
                 (ctor M "Server" 2 SP serve)
                 (each (fn (p) (ctor M (%car p) 1 (to-object (%load (%cdr p) 1)) (fn (this args nt) (throw-type (quote not-constructor))))) (list (%cons "IncomingMessage" request) (%cons "ServerResponse" reply))) M))))))
-(define (this-server v) (-> (JSValue) (class httpserver)) (if (cls? v (quote httpserver)) v (throw-type (quote incompatible-receiver))))
-(define (this-request v) (-> (JSValue) (class httprequest)) (if (cls? v (quote httprequest)) v (throw-type (quote incompatible-receiver))))
-(define (this-reply v) (-> (JSValue) (class httpresponse)) (if (cls? v (quote httpresponse)) v (throw-type (quote incompatible-receiver))))
 (define (server-made kit args) (-> (Kit (seq JSValue)) JSObject)
   (match kit
     ((Kit r SP _ _ _ _)

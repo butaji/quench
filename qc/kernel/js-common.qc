@@ -22,7 +22,7 @@
 (define (text-read path) (-> (sym) sym) (let ((s (file-now path))) (if (%null? s) "" (utf8-text s))))
 (define (common-dir path) (-> (sym) sym) (let ((n (part-start path (%byte-len path)))) (if (%lt n 2) (if (%eq n 0) "." "/") (%slice path 0 (%sub n 1)))))
 (define (common-code r src) (-> (Realm sym) JSValue)
-  (indirect-eval-value (%symcat "(function (exports, require, module, __filename, __dirname) {" (%symcat (if (starts? "#!" src) (%symcat "//" src) src) "\n})")) (eval-at (quote script) (realm-sc (realm-mark r)))))
+  (indirect-eval-value (%symcat "(function (exports, require, module, __filename, __dirname) {" (%symcat (if (starts? "#!" src) (%symcat "//" src) src) "\n})")) (EvalAt (quote script) (realm-sc (realm-mark r)))))
 (define (require-made r base) (-> (Realm sym) JSObject)
   (let ((f (native-in r (quote require) 1 (fn (this args nt) (required-from r base (arg-str (first args)))))))
     (begin (def-method f (quote resolve) (native-in r (quote resolve) 1 (fn (this args nt) (let ((s (arg-str (first args)))) (if (built-in? s) s (required-at r base s))))))

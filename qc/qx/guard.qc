@@ -90,5 +90,4 @@
 (define (per-file rows key-of) (let ((t (tbl-new 0))) (begin (each (fn (r) (let ((k (key-of r))) (tbl-put! t k (+ 1 (int-in (tbl-get t k 0)))))) rows) t)))
 (define (fn-key name) (let* ((t (%sys-text name)) (at (%find t "%" 1))) (if (< 0 at) (if (all-digits? t (+ at (if (%eq? (%symbyte t (+ at 1)) 110) 2 1))) (%slice t 0 at) t) t)))
 (define (all-digits? t i) (if (< i (%byte-len t)) (if (< 47 (%symbyte t i)) (if (< (%symbyte t i) 58) (all-digits? t (+ i 1)) #f) #f) #t))
-(define (texts-in d) (map (fn (x) (%sys-text x)) d))
 (define (breaches-in d) (map (fn (r) (list (text-in r 0) (text-in r 1) (text-in r 2) (text-in r 3))) d))

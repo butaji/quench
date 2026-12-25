@@ -86,7 +86,7 @@
            (let ((open (keep (fn (b) (if (pair? (row-named (%load st S-GIVES) (own-key (bind-name b)))) #f (%null? (stated-raises st (bind-name b))))) closed)))
              (if (%null? open) 0 (let ((all (raised-in! st free))) (each (fn (b) (settle-raises! st (bind-name b) all)) open)))) 0)))
 (define (raised-in! st v) (-> (State Type) Type)
-  (let ((ts (keep (fn (t) (match t ((Var _ _ _ _ _) #f) (else #t))) (lows-of v))))
+  (let ((ts (keep (fn (t) (not (arm? Var t))) (lows-of v))))
     (if (%null? ts) (never! st) (if (%null? (%cdr ts)) (%car ts) (union! st (quote part) ts)))))
 (define (settle-raises! st n raises) (-> (State sym Type) int)
   (let ((g (tab-get (%load (%load st S-COUNTS) C-GLOBALS) n)))

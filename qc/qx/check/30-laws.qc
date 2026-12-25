@@ -13,7 +13,7 @@
           (else (%cons h (faults-in (kids-from v 1)))))))
 (define (faults-in vs) (concat-map faults vs))
 (define (syms v) (-> (data) (seq sym)) (cond ((%eq? (%kind v) (quote sym)) (list v)) (else (concat-map syms v))))
-(define (base s) (let ((at (%find s "%" 0))) (if (< at 0) s (%slice s 0 at))))
+(define (base s) (up-to "%" s))
 (define (has-quote-fn? v) (-> (data) bool)
   (if (if (%eq? (kid v 0) (quote quote)) (%eq? (kid v 1) (quote fn)) #f) #t (any? identity (map has-quote-fn? v))))
 (define (size v) (len (bytes (%sys-show v))))
@@ -41,7 +41,7 @@
 (define (say-term t) (list (quote begin) (list (quote %sys-out) 1 (list (quote %sys-show) t)) (quote (%exit 0))))
 (define (native-job f) (job (quote native) (quote qc) f (quote ())))
 (define (image-of o)
-  (let ((path (text (line (bytes o)))))
+  (let ((path (text (to-newline (bytes o)))))
     (if (ends? (quote .img) path) path
         (begin (say (list (quote "native image build failed: ") (text (bytes o)))) (%exit 1)))))
 (define (mix-image) (native-job (quote agree)))

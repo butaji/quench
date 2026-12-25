@@ -48,7 +48,7 @@
     (else #f)))
 (define (fixed-value cx e) (-> (PCx Expr) int)
   (match e
-    ((Lit v) (match v ((Number i) i) (else -1)))
+    ((Lit v) (arm Number v -1))
     ((Name x) (let ((st (rn-stack cx x))) (if (%null? st) -1 (fixed-now cx (%car st)))))
     (else -1)))
 (define (fixed-now cx x) (-> (PCx sym) int) (let ((t (tab-get (counts-in cx FIXED) x))) (if t (%cdr t) -1)))
@@ -233,7 +233,7 @@
     ((Do _) (fail (quote not-after-rename)))
     ((Reset _) (fail (quote not-after-rename)))
     ((Shift _ _) (fail (quote not-after-rename)))))
-(define (uses-any? x es) (-> (sym (seq Expr)) truth) (if (%null? es) #f (if (uses-name? x (%car es)) #t (uses-any? x (%cdr es)))))
+(define (uses-any? x es) (-> (sym (seq Expr)) truth) (any? (fn (e) (uses-name? x e)) es))
 (define (uses-binds? x bs) (-> (sym (seq Bind)) truth) (if (%null? bs) #f (if (uses-name? x (bind-value (%car bs))) #t (uses-binds? x (%cdr bs)))))
 (define (inl-size e n) (-> (Expr int) int)
   (cond ((%lt FEW-COST n) n)

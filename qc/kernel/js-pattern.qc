@@ -111,8 +111,8 @@
 
 (define (cx-pattern p sc mode) (-> (Tree Scope sym) (-> (Env JSValue) JSValue))
   (cond ((dst-walk-node? p)
-         (cond ((if (%eq? (tag p) (quote ObjPat)) #t (%eq? (tag p) (quote ObjTarget))) (cx-obj-pat (kids p 1) (kid p 2) sc mode))
-               (else (cx-arr-pat (kids p 1) (kid p 2) sc mode))))
+         (cond ((if (%eq? (tag p) (quote ObjPat)) #t (%eq? (tag p) (quote ObjTarget))) (cx-obj-pat (kids-at p 1) (kid p 2) sc mode))
+               (else (cx-arr-pat (kids-at p 1) (kid p 2) sc mode))))
         (else (let ((el (dst-elem-node p sc mode))) (fn (env v) (el env (fn (e) v)))))))
 
 (define (tpl-freeze o) (begin (prevent-extensions o) (each (fn (k) (tpl-freeze-key o k)) (own-keys o))))

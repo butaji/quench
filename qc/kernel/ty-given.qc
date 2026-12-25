@@ -18,7 +18,7 @@
                 ((Record _ c _ fs rest) (if (value-record? st c) (go (app fs rest)) (yes (app fs rest))))
                 ((Viewed _ x) (go (list1 x))) ((In _ _ x) (go (list1 x))) ((Var _ _ _ _ _) (yes (quote ()))) ((Words _ _ _ _ _) (yes (quote ())))
                 (else (if (%eq (%and (mask-of t) 16) 0) (go (quote ())) (yes (quote ()))))))))))
-(define (any-block? t) (-> (Type) truth) (match t ((Record _ _ _ _ _) #f) (else #t)))
+(define (any-block? t) (-> (Type) truth) (not (arm? Record t)))
 (define (shares? ps rs) (-> ((seq Type) (seq Type)) truth)
   (cond ((if (%null? ps) #t (%null? rs)) #f) ((any? any-block? ps) #t) ((any? any-block? rs) #t)
         (else (any? (fn (p) (any? (fn (r) (same-block? p r)) rs)) ps))))
@@ -108,7 +108,7 @@
     ((Arrow _ _ r _) (%cons (%cons r u) more))
     ((Words _ _ _ _ _) (all-words! st l u more))
     (else more))))
-(define (given-low? l) (-> (Type) truth) (match l ((Given _ _ _) #t) (else #f)))
+(define (given-low? l) (-> (Type) truth) (arm? Given l))
 (define (share-up? u) (-> (Type) truth) (match u ((Wipes _) #t) ((Inward _) #t) ((Joins _ _ _) #t) ((Ties _ _) #t) ((Taken _ _ _) #t) (else #f)))
 (define (state-changed! st f xs t) (-> (State sym (seq sym) Type) Type)
   (match t

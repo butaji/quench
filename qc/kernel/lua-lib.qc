@@ -10,7 +10,6 @@
         ((block? v) (quote table))
         ((%eq? (%kind v) (quote fn)) (quote function))
         (else (quote thread))))
-(define (emit! s) (%sys-out 1 s))
 
 (define (got-name xs n) (if (%lt n (len xs)) (obj-type-name (nth xs n)) "no value"))
 (define (want-error xs n fname want this) (-> ((seq Value) int sym sym (seq Level)) never)
@@ -45,7 +44,7 @@
   (if (%null? xs) EMPTY
       (if (%null? (%cdr xs)) (tostring-of (%car xs))
           (%symcat (%symcat (tostring-of (%car xs)) sep) (join-text-meta sep (%cdr xs))))))
-(define (lib-print xs) (-> ((seq Value)) (seq Value)) (begin (emit! (%symcat (join-text-meta (tab-text) xs) NL)) (quote ())))
+(define (lib-print xs) (-> ((seq Value)) (seq Value)) (begin (out (%symcat (join-text-meta (tab-text) xs) NL)) (quote ())))
 (define (tostring-of v) (-> (Value) sym)
   (let ((h (meta-of v (quote __tostring)))) (if (%null? h) (tostr-addr v) (let ((rs (lib-call h (quote ()) (list1 v)))) (tostring-result (first rs))))))
 (define (lib-tostring xs this) (-> ((seq Value) (seq Level)) Value) (tostring-of (want-any xs 0 "tostring" this)))
@@ -447,10 +446,8 @@
         ((%eq? (%car cs) 64) (if (%lt 60 (len cs)) (app (sym-codes (quote "...")) (drop cs (%sub (len cs) 56))) (%cdr cs)))
         (else (bracket-id cs))))
 (define (bracket-id cs)
-  (let* ((head (chunk-line cs)) (whole (if (%eq? (len head) (len cs)) (%lt (len cs) 45) #f)))
+  (let* ((head (to-newline cs)) (whole (if (%eq? (len head) (len cs)) (%lt (len cs) 45) #f)))
     (app (sym-codes (quote "[string \"")) (app (if whole cs (app (chunk-take 45 head) (sym-codes (quote "...")))) (sym-codes (quote "\"]"))))))
-(define (chunk-line cs)
-  (if (%null? cs) cs (if (%eq? (%car cs) 10) (quote ()) (%cons (%car cs) (chunk-line (%cdr cs))))))
 (define (chunk-take n xs)
   (if (if (%null? xs) #t (%eq? n 0)) (quote ()) (%cons (%car xs) (chunk-take (%sub n 1) (%cdr xs)))))
 (define (chunk-fn t src envarg) (-> (Chunk sym (seq Value)) Value) (loaded-chunk t src envarg #f))

@@ -1,6 +1,6 @@
-(class textencoder nil)
-(class textdecoder nil)
-(data (Port (class messageport)) (Port (other (or JSObject nil) port-other) (due (seq JSValue) port-due) (wait (or Wait nil) port-wait)))
+(class textencoder nil _ this-encoder)
+(class textdecoder nil _ this-decoder)
+(data (Port (class messageport this-port)) (Port (other (or JSObject nil) port-other) (due (seq JSValue) port-due) (wait (or Wait nil) port-wait)))
 (define (install-web r g) (-> (Realm JSObject) JSObject)
   (begin
     (def-data g "global" g 7)
@@ -16,11 +16,8 @@
   (let ((P (def-builtins-in r (plain-object-in r) rows)))
     (begin (def-data P SYM-TOSTRINGTAG name 4) (def-data P "encoding" "utf-8" 5)
            (ctor g name 0 P (fn (this args nt) (if (%null? nt) (throw-type (quote not-constructor)) (make (proto-from nt P) args)))) P)))
-(define (this-encoder v) (-> (JSValue) (class textencoder)) (if (cls? v (quote textencoder)) v (throw-type (quote incompatible-receiver))))
-(define (this-decoder v) (-> (JSValue) (class textdecoder)) (if (cls? v (quote textdecoder)) v (throw-type (quote incompatible-receiver))))
 (define (utf8-of s) (-> (sym) sym) (if (%eq (str-ascii? s) 1) s (utf8-bytes-of-text s)))
 
-(define (this-port v) (-> (JSValue) (class messageport)) (if (cls? v (quote messageport)) v (throw-type (quote incompatible-receiver))))
 (define (port-pair! a b) (-> ((class messageport) (class messageport)) int) (changes a b) (begin (put-field! Port other a b) (put-field! Port other b a) 0))
 (define (port-due! p vs t) (-> (Port (seq JSValue) (or Wait nil)) int) (changes p) (begin (put-field! Port due p vs) (put-field! Port wait p t) 0))
 (define (port-cut! p) (-> (Port) int) (changes p) (begin (put-field! Port other p (quote ())) (put-field! Port due p (quote ())) 0))

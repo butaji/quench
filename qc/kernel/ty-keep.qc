@@ -35,7 +35,7 @@
                    (quote ()) (rings-by bs (fn (x) (keep (fn (y) (if (pair? (tab-get at y)) (%eq (count-at how y) OPEN) #f)) (refs x)))))))
         (rev (%cons (unit MAIN-UNIT (quote ()) (all-free main) (list2 (sig-text st (quote main)) (text-key (raw-of main))) (len-of-units made)) made))))))
 (define (len-of-units us) (-> ((seq Unit)) int) (if (%null? us) 0 (%add 1 (%load (%car us) 4))))
-(define (ints-at t i) (-> (Links int) (seq int)) (let ((x (%load t i))) (if (pair? x) x (quote ()))))
+(define (ints-at t i) (-> (Links int) (seq int)) (or-none (%load t i)))
 (define (ties ks at) (-> ((seq Kept) (Tab Term UnitRow)) (seq Tied))
   (let* ((t (tab-new 1024))
          (add (fn (o i low) (let ((w (tied-at t o))) (%store t (hash-slot t o) (tab-with t o (match w ((Tied _ ls us) (if low (Tied o (%cons i ls) us) (Tied o ls (%cons i us))))))))))

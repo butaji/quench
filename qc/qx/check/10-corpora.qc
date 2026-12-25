@@ -62,7 +62,7 @@
   (match row
     ((Corpus _ dir lang pick _ _ _ _ skip)
      (if (%eq? (%kind pick) (quote sym))
-         (map (fn (f) (%symcat dir f)) (keep (fn (f) (if (ends? pick f) (not (%eq? f skip)) #f)) (folder-names dir)))
+         (map (fn (f) (%symcat dir f)) (keep (fn (f) (if (ends? pick f) (not (if (%eq? f skip) #t (%eq? f "shared.qc"))) #f)) (folder-names dir)))
          (map (fn (s) (cat (list dir s "." lang))) pick)))))
 (define (expected-file f)
   (let ((bs (bytes f)))

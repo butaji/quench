@@ -8,7 +8,6 @@
 (define DT-MINUTE-MAX 59)
 (define DT-SECOND-MAX 59)
 (define DT-MONTHS-PER-YEAR 12)
-(define (date-this v) (-> (JSValue) (or int float)) (if (cls? v (quote date)) (%load v 3) (throw-type (quote incompatible-receiver))))
 (define (date-store o t) (-> (JSObject (or int float)) (or int float)) (changes o) (begin (%store o 3 t) t))
 (data (DateSeen state) (DateSeen (time int) (parts (seq (or int float)))))
 (define DATE-SEEN (DateSeen -1 (quote ())))

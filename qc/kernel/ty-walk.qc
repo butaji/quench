@@ -114,7 +114,7 @@
 (define (type-of-apply! st e f as env facts) (-> (State Expr Expr (seq Expr) Env Facts) Type)
   (let* ((ft (type-of-expr! st f env facts)) (ts (map (fn (a) (type-of-expr! st a env facts)) as))
          (r (match ft
-              ((Arrow _ ps out _) (if (any? (fn (p) (match p ((Viewed _ _) #t) (else #f))) ps) (var! st (quote call)) out))
+              ((Arrow _ ps out _) (if (any? (fn (p) (arm? Viewed p)) ps) (var! st (quote call)) out))
               (else (var! st (quote call)))))
          (cm (if (class-maker? st f env as) (classed-ts st as ts) (quote ()))))
     (begin (use! st ft (Arrow (fresh) (if (pair? cm) cm ts) r (%load st S-ANSWER)) (quote call) 0 e) (if (pair? cm) (class-made! st as ts r) (if (own-state? st f) (own-only! st (quote state) r) (call-result! st f as env ft r))))))
@@ -150,7 +150,7 @@
                   (in! st region (sized-record! st layout size)) r)))
           (else r)) r)))
 (define (sized-block! st x r size) (-> (State sym Type int) Type)
-  (let ((ls (keep (fn (t) (match t ((Var _ _ _ _ _) #f) (else #t))) (lows-of r))))
+  (let ((ls (keep (fn (t) (not (arm? Var t))) (lows-of r))))
     (if (one? ls)
         (match (%car ls)
           ((Words _ maker g every slots)

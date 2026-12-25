@@ -16,7 +16,7 @@
               ((%lt h (%car e)) (%cons e (%cons (nm-set l h k v) r)))
               (else (%cons e (%cons l (nm-set r h k v))))))))
 (define (nm-add t k) (let ((h (%hash k))) (if (%null? (nm-at t h k)) (nm-set t h k #t) t)))
-(define (nm-fill t ks) (if (%null? ks) t (nm-fill (nm-add t (%car ks)) (%cdr ks))))
+(define (nm-fill t ks) (fold (fn (k t) (nm-add t k)) t ks))
 (define (nm-pick ks t got)
   (if (%null? ks) got
       (let* ((e (%car ks)) (k (%car (%cdr e))) (hit (nm-at t (%car e) k)))

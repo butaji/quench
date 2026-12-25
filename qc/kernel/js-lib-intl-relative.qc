@@ -1,6 +1,5 @@
-(data (RelSlots (class intl-relative-time-format)) (RelSlots (locale sym rel-locale) (nu sym) (style sym rel-style) (numeric sym rel-numeric) (nf JSObject rel-nf) (plural JSObject rel-plural)))
+(data (RelSlots (class intl-relative-time-format rtf-slots)) (RelSlots (locale sym rel-locale) (nu sym) (style sym rel-style) (numeric sym rel-numeric) (nf JSObject rel-nf) (plural JSObject rel-plural)))
 (data RelPart (RelPart (kind sym) (value sym) (unit (or sym nil))))
-(define (rtf-slots o) (-> (JSObject) RelSlots) (if (cls? o (quote intl-relative-time-format)) o (throw-type (quote incompatible-receiver))))
 (define (install-intl-relative r I)
   (let* ((P (%load r (R-RTFP)))
          (C (ctor I (quote RelativeTimeFormat) 0 P rtf-ctor)))

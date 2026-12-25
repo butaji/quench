@@ -104,8 +104,8 @@
       (keep (fn (n) (not (%eq? n (quote none)))) (map (fn (d) (bare-target (kid d 1))) (kids-at t 2)))))
 (define (local-in body s) (-> (Tree Sure) Sure)
   (match s ((Sure vars fns bad makes flats)
-    (if (not (any? (fn (d) (any? (fn (n) (nm-has? bad n)) (lets-of d))) (kids-of body))) s
-        (let* ((own (nm-set-of (concat-map lets-of (kids-of body)))) (rows (keep (fn (r) (match r ((HomeRow n _ _) (nm-has? own n)))) (bounds-in body (quote ()))))
+    (if (not (any? (fn (d) (any? (fn (n) (nm-has? bad n)) (lets-of d))) (or-none body))) s
+        (let* ((own (nm-set-of (concat-map lets-of (or-none body)))) (rows (keep (fn (r) (match r ((HomeRow n _ _) (nm-has? own n)))) (bounds-in body (quote ()))))
                (outer (fn (ns) (nm-set-of (keep (fn (n) (not (nm-has? own n))) (nm-names ns (quote ())))))))
           (sure-settled rows (Sure (nm-fill vars (nm-names own (quote ()))) (outer fns) (fold (fn (r b) (match r ((HomeRow n h _) (if (%eq? h (quote value)) b (nm-add b n))))) (outer bad) rows) makes flats)))))))
 (define (asks-node? t s) (-> (Tree Sure) truth)

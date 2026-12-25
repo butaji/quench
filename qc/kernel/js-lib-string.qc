@@ -173,8 +173,7 @@
   (if (within? c 44032 55203) (sp-nf-jamo c acc)
       (let ((d (sp-nf-parts c compat?)))
         (if (%null? d) (%cons c acc) (sp-nf-expand d compat? acc)))))
-(define (sp-nf-expand xs compat? acc)
-  (if (%null? xs) acc (sp-nf-expand (%cdr xs) compat? (sp-nf-one (%car xs) compat? acc))))
+(define (sp-nf-expand xs compat? acc) (fold (fn (x acc) (sp-nf-one x compat? acc)) acc xs))
 (define (sp-nf-sorted run) (-> ((seq int)) (seq int))
   (if (%null? run) run
       (if (%null? (%cdr run)) run

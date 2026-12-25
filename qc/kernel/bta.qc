@@ -54,7 +54,7 @@
         ((%eq? (%car t) (quote O)) (if (case (cadr t) ((%car %cdr) 1) ((%load) (bit? fx (caddr t) REC)) (else 0)) (sel-of-var? fx (item (cadddr t) 0)) 0))
         ((%eq? (%car t) (quote A)) (if (selector-fn? fx (caddr t)) (any-sel? fx (cadddr t)) 0))
         (else 0)))
-(define (any-sel? fx ts) (if (%null? ts) 0 (if (sel-of-var? fx (%car ts)) 1 (any-sel? fx (%cdr ts)))))
+(define (any-sel? fx ts) (any-one? (fn (t) (sel-of-var? fx t)) ts))
 (define (selector-fn? fx f)
   (if (%eq? (%car f) (quote V))
       (let ((e (%load (%load fx INITN) (cadr f))))
@@ -68,7 +68,7 @@
     ((A) (call-no-build? fx t))
     (else 0)))
 (define (call-no-build? fx t) (if (%eq (all-no-build? fx (cadddr t)) 1) (if (%eq? (%car (caddr t)) (quote V)) (if (selector-fn? fx (caddr t)) 1 0) 0) 0))
-(define (all-no-build? fx ts) (if (%null? ts) 1 (if (%eq (no-build? fx (%car ts)) 1) (all-no-build? fx (%cdr ts)) 0)))
+(define (all-no-build? fx ts) (all-one? (fn (t) (no-build? fx t)) ts))
 (define (top-fn? fx x) (if (%eq (%load (%load fx NUMS) EXTERN) 0) 0 (if (%eq (%load (%load (%load fx COLS) ENCL) x) 0) (if (%eq? (%kind (%load (%load fx NAMEOF) x)) (quote sym)) (let ((a (rd fx (%load (%load fx AVS) A1) x))) (if (dyn? a) 0 (if (%null? (cadr a)) 0 1))) 0) 0)))
 
 (define (static-op? h)
@@ -458,7 +458,7 @@
       0))
 
 (define (av-static? fx a) (if (dyn? a) 0 (all-sites-static? fx (caddr a))))
-(define (all-sites-static? fx ss) (if (%null? ss) 1 (if (%eq (site-static? fx (%car ss)) 1) (all-sites-static? fx (%cdr ss)) 0)))
+(define (all-sites-static? fx ss) (all-one? (fn (s) (site-static? fx s)) ss))
 (define (site-static? fx s) (if (%eq (%load (%load (%load fx COLS) DSTAMP) s) (%load (%load fx NUMS) VISIT)) 1 (begin (int-at! fx DSTAMP s (%load (%load fx NUMS) VISIT)) (if (bit? fx s BLK) 0 (if (%eq (av-static? fx (rd fx (%load (%load fx AVS) A1) s)) 1) (av-static? fx (rd fx (%load (%load fx AVS) A2) s)) 0)))))
 (define (world-of fx x) (if (%eq x 0) 0 (if (bit? fx x LIFTED) 1 (if (%eq (%load (%load (%load fx COLS) WORLD) x) 1) 1 (world-of fx (%load (%load (%load fx COLS) ENCL) x))))))
 (define (dyn-world? g) (if (%eq (run-world? g) 1) 1 (all-run? g)))
@@ -499,7 +499,7 @@
   (if (equal? d (%load (%load fx HOME) l)) l
       (let ((hit (assoc-sig d (%load (%load fx COPIES) l))))
         (if hit (%cdr hit) (let ((l2 (copy-lam fx l))) (begin (copies-at! fx l (%cons (%cons d l2) (%load (%load fx COPIES) l))) l2))))))
-(define (assoc-sig g al) (if (%null? al) 0 (if (equal? (%car (%car al)) g) (%car al) (assoc-sig g (%cdr al)))))
+(define (assoc-sig g al) (assoc-by equal? g al))
 
 (define (rn fx id) (if (%eq (%load (%load (%load fx COLS) RNS) id) (%load (%load fx NUMS) RSTAMP)) (%load (%load (%load fx COLS) RN) id) id))
 (define (rn-new fx id) (let ((i (fx-id fx))) (begin (int-at! fx RN id i) (int-at! fx RNS id (%load (%load fx NUMS) RSTAMP)) (int-at! fx LINE i (%load (%load (%load fx COLS) LINE) id)) (same-mark! fx LINED id i) (same-mark! fx TYPED id i) i)))

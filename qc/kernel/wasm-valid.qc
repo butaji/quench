@@ -64,7 +64,7 @@
         (begin (%store v V-STACK (settle-ents v (%load v V-STACK) h mask var)) (if (%eq (%and mask 15) 15) (begin (%store v V-SETTLED h) 0) 0)))))
 (define (settle-all v) (changes v) (settle v 15 -1))
 (define (settle-effects v) (changes v) (settle v 13 -1))
-(define (args-of es) (match es ((WExprs xs) xs)))
+(define (args-of es) (arm WExprs es))
 (define (reads? e i) (-> (WExpr int) bool)
   (match e
     ((WGet j) (bool (%eq i j))) ((WPair j) (bool (%eq i j))) ((WUn _ a) (reads? a i)) ((WBin _ a b) (if (reads? a i) #t (reads? b i))) ((WLoad _ _ _ a) (reads? a i))

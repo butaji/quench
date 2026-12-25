@@ -64,7 +64,7 @@
         ((%eq? (%car xs) 9) (%cons 0 (nf-inc-rev (%cdr xs))))
         (else (%cons (%add (%car xs) 1) (%cdr xs)))))
 (define (nf-strip ds) (-> ((seq int)) (seq int)) (rev (nf-drop-zeros (rev ds))))
-(define (nf-drop-zeros xs) (-> ((seq int)) (seq int)) (if (%null? xs) xs (if (%eq? (%car xs) 0) (nf-drop-zeros (%cdr xs)) xs)))
+(define (nf-drop-zeros xs) (-> ((seq int)) (seq int)) (past-ints 0 xs))
 (define (nf-pad-right xs n) (-> ((seq int) int) (seq int)) (app xs (repeat-onto (%sub n (len xs)) 0 (quote ()))))
 (define (nf-layout ds e) (-> ((seq int) int) Layout)
   (cond ((%null? ds) (Layout (list 0) (quote ())))

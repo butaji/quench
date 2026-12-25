@@ -51,7 +51,7 @@
 (define (asked-vars globals xs) (-> ((Tab Term Scheme) (seq sym)) (seq Term))
   (concat-map (fn (x) (let ((g (tab-get globals x))) (if (pair? g) (match (%cdr g) ((Scheme _ vs) (let ((ns (asked-at vs 0))) (if (pair? ns) (list1 (%cons x ns)) (quote ()))))) (quote ())))) xs))
 (define (asked-at vs n) (-> ((seq Type) int) (seq int))
-  (if (pair? vs) (let ((rest (asked-at (%cdr vs) (%add n 1)))) (if (any? (fn (u) (match u ((Var _ _ _ _ _) #f) (else #t))) (ups-of (%car vs))) (%cons n rest) rest)) (quote ())))
+  (if (pair? vs) (let ((rest (asked-at (%cdr vs) (%add n 1)))) (if (any? (fn (u) (not (arm? Var u))) (ups-of (%car vs))) (%cons n rest) rest)) (quote ())))
 (define (answer-vars globals xs) (-> ((Tab Term Scheme) (seq sym)) (seq Term))
   (concat-map (fn (x) (let ((g (tab-get globals x))) (if (pair? g) (match (%cdr g) ((Scheme t vs) (match t ((Arrow _ _ r _) (let* ((seen (tab-new 64)) (k (reached-vars r seen)) (ns (in-answer vs seen 0))) (if (pair? ns) (list1 (%cons x ns)) (quote ())))) (else (quote ()))))) (quote ())))) xs))
 (define (reached-vars t seen) (-> (Type (Tab Term Term)) int) (fills seen)
