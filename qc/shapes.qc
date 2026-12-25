@@ -512,7 +512,7 @@
   (takes pc-any nameset rterm rterms) (gives pc-any rterms) (takes pc-again pctold pchave rterm rterms) (gives pc-again rterm) (takes pc-carried sxb sym names rterm (seq rterms)) (gives pc-carried (or nil pcnew))
   (takes uniq-terms rterms) (gives uniq-terms rterms) (takes has-term? rterm rterms) (takes pc-first nameset rterm) (gives pc-first rterms) (takes pc-costly? nameset rnode) (takes pc-try sxb sym names rterm pcgot)
   (gives pc-try pcgot) (takes pc-asked rterms) (gives pc-asked rterms) (takes pc-moved rterm names rterms) (gives pc-moved rterm) (takes pc-within? rterm rterm) (takes pc-had pchave rterm) (gives pc-had (or nil sym))
-  (takes pc-new pctold pchave rterm) (gives pc-new rterms) (takes pc-walk pctold pchave rterm) (gives pc-walk rterm) (takes pc-bound pctold pchave rterm rterm) (gives pc-bound rterm) (takes pc-let pctold pchave rterm)
+  (takes pc-new pctold pchave rterm) (gives pc-new rterms) (takes pc-walk pctold pchave rterm) (gives pc-walk rterm) (takes pc-bound pctold pchave rterm rterm) (gives pc-bound rterm) (takes pc-let pctold pchave rlet)
   (gives pc-let rterm) (takes pc-next pchave rterm) (gives pc-next rterm) (takes pc-out sxb pctable sym rterm) (gives pc-out rterm) (takes pc-bind sxb pctable sym rbind) (gives pc-bind rbind)
   (type rtold (pair sxb (pair sym (pair names (pair rterm (pair rtout nil)))))) (type rtout (pair rterm (pair int nil)))
   (takes rt-chosen sxb sym names (pair (lits if) (pair rterm (pair rterm (pair rterm nil)))) rterm pcindex) (gives rt-chosen rterm) (takes rt-small? rterm) (takes rt-out rtold) (gives rt-out rtout)
