@@ -64,7 +64,7 @@
         ((form? d (quote if)) (one-arm (arms-met (kid d 1)) (arms-met (kid d 2)) (arms-met (kid d 3))))
         (else (map arms-met (all-kids d)))))
 (define (one-arm c a b) (-> (data data data) data)
-  (cond ((form? c (quote quote)) (if (qc-true? (kid c 1)) a b)) ((not (same-arms? a b (quote ()) (quote ()))) `(if ,c ,a ,b)) ((still? c) a) (else `(let ((unasked% ,c)) ,a))))
+  (cond ((answer-known? c) (if (qc-true? (if (form? c (quote quote)) (kid c 1) c)) a b)) ((not (same-arms? a b (quote ()) (quote ()))) `(if ,c ,a ,b)) ((still? c) a) (else `(let ((unasked% ,c)) ,a))))
 (define (way-taken bits c at) (-> ((block (rest int)) data data) data)
   (if (form? c (quote if)) (one-arm (way-taken bits (kid c 1) (site-of (kid c 4))) (way-taken bits (kid c 2) (kid at 0)) (way-taken bits (kid c 3) (if (pair? at) (%cdr at) at)))
       (let ((n (%and 12 (%load bits (int-or-0 at))))) (cond ((answer-known? c) c) ((%eq n 0) (quote (quote #f))) ((still? c) (known-way n c)) (else (one-way bits c))))))
