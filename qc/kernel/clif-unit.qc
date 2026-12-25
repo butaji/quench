@@ -48,7 +48,7 @@
 (define (residual cx e)
   (match e
     ((Name x) x)
-    ((Lit v) (list (quote quote) v))
+    ((Lit v) (match v ((Number i) i) (else (list (quote quote) v))))
     ((Fun ps b) (list (quote fn) ps (residual cx b)))
     ((Let bs b) (if (if (pair? bs) (%null? (%cdr bs)) #f) (match (%car bs) ((Bind x v) (residual-let cx x v b)))
       (let ((ds (map (fn (c) (match c ((Bind x v) (list x (residual cx v))))) bs)) (r (residual cx b))) (if (pair? ds) (list (quote let) (%cons (%car ds) (%cdr ds)) r) r))))

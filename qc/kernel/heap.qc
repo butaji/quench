@@ -51,8 +51,9 @@
 (gc-hidden? (fn () (%eq (gc-st S-QUIET) QUIET-BOX)))
 (gc-ready
  (fn (due)
-   (if (gc-hidden?) 0
-       (if (%eq due 0) (if (%null? (gc-fins)) 0 (gc-run (gc-hook))) (let ((p (gc-probed)) (w (gc-run (gc-watch)))) (gc-run (gc-hook)))))))
+   (if (if (%eq due 0) (%null? (gc-fins)) #f) 0
+       (if (gc-hidden?) 0
+           (if (%eq due 0) (gc-run (gc-hook)) (let ((p (gc-probed)) (w (gc-run (gc-watch)))) (gc-run (gc-hook))))))))
 (gc-probed (fn () (if (%eq (gc-st S-PROBED) 1) (let ((x (gc-set S-PROBED 2))) (gc-run (gc-on-probe))) 0)))
 (gc-run (fn (h) (if (%ptr? h) (h) 0)))
 ;; The room at hand went back to the scan when the search began, so it counts as full: else its lines are given out twice.
