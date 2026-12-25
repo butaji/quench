@@ -481,7 +481,7 @@
     (else (whole-term lang (tree-and-name lang (if pre (file-tree-pre lang file pre) (file-tree lang file)) file) args))))
 (define (show-data v) (say (list (%sys-show v))))
 (define (show-step step pre file args)
-  (cond ((%eq? step "alone") (out (typed-list file))) ((if (%eq? step "native") (program-of file) #f) (say (list (tool-image file)))) ((if (%eq? step "kept-printed") (program-of file) #f) (kept-printed (realize (tool-recipe file)))) ((if (%eq? step "roots") (program-of file) #f) (roots-of (tool-recipe file) (quote ()))) (else (show-file step pre file args))))
+  (cond ((%eq? step "alone") (out (typed-list file))) ((%eq? step "checker-in") (checker-input! file)) ((if (%eq? step "native") (program-of file) #f) (say (list (tool-image file)))) ((if (%eq? step "kept-printed") (program-of file) #f) (kept-printed (realize (tool-recipe file)))) ((if (%eq? step "roots") (program-of file) #f) (roots-of (tool-recipe file) (quote ()))) (else (show-file step pre file args))))
 (define (kept-printed term) (-> (data) int)
   (let* ((links (image-links (main-image "lua"))) (calm (linked-pair (quote x))) (loud (linked-pair (quote (key-rank x)))) (of (fn (t) (linked-world P2-KEY t links 0))))
     (say (list (if (if (kept-alike? term (quote ()) term (quote ()) 100) (if (kept-alike? calm (of calm) loud (of loud) 1) (kept-alike? loud (of loud) calm (of calm) 1) #f) #f) "kept functions print the same" "kept functions print another program")))))
