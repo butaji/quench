@@ -485,13 +485,13 @@
             (extra-residual-argument "(let ((g (fn (x) 42))) (g 2 3))" (mix-error residual-arity))
             (exact-residual-argument "(let ((g (fn (x) 42))) (g 2))" 42)
             (fold-alias-loop "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) (%add a 2))))) (step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (w x) (w y)))"
-                     (let ((step (fn (n b) (let ((v%k1%257 (%sub n 1))) (let ((v%k1%258 (%add b 2))) (if (%lt v%k1%257 1) v%k1%258 (step v%k1%257 v%k1%258))))))) (out (if (%lt x 1) x (step x x)) (if (%lt y 1) y (step y y)))))
+                     (let ((step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (step x x) (step y y))))
             (fold-alias-first-arm "(let ((w (fn (a) (if (%lt 0 a) (step (%sub a 1) (%add a 2)) a))) (step (fn (n b) (if (%lt 0 n) (step (%sub n 1) (%add b 2)) b)))) (out (w x) (w y)))"
-                     (let ((step (fn (n b) (let ((v%k1%257 (%sub n 1))) (let ((v%k1%258 (%add b 2))) (if (%lt 0 v%k1%257) (step v%k1%257 v%k1%258) v%k1%258)))))) (out (if (%lt 0 x) (step x x) x) (if (%lt 0 y) (step y y) y))))
+                     (let ((step (fn (n b) (if (%lt 0 n) (step (%sub n 1) (%add b 2)) b)))) (out (step x x) (step y y))))
             (fold-alias-once "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) (%add a 2))))) (step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (w (f x)) (w (g y))))"
-                     (let ((step (fn (n b) (let ((v%k1%257 (%sub n 1))) (let ((v%k1%258 (%add b 2))) (if (%lt v%k1%257 1) v%k1%258 (step v%k1%257 v%k1%258))))))) (out (let ((v%k%1 (f x))) (if (%lt v%k%1 1) v%k%1 (step v%k%1 v%k%1))) (let ((v%k%2 (g y))) (if (%lt v%k%2 1) v%k%2 (step v%k%2 v%k%2))))))
+                     (let ((step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (let ((v%k%1 (f x))) (step v%k%1 v%k%1)) (let ((v%k%2 (g y))) (step v%k%2 v%k%2)))))
             (keep-different-loop "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) 3)))) (step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (w x) (w y)))"
-                     (let ((step (fn (n b) (let ((v%k1%257 (%sub n 1))) (let ((v%k1%258 (%add b 2))) (if (%lt v%k1%257 1) v%k1%258 (step v%k1%257 v%k1%258))))))) (let ((w (fn (a) (if (%lt a 1) a (let ((v%k1%513 (%sub a 1))) (if (%lt v%k1%513 1) 3 (step v%k1%513 3))))))) (out (w x) (w y)))))
+                     (let ((step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) 3))))) (out (w x) (w y)))))
             (refine-recursive-units "(let ((a (fn (xa) (b (%sub xa 1)))) (b (fn (xb) (if xb (a xb) 17))) (c (fn (xc) (c (%add xc 1)))) (d (fn (xd) (a xd)))) (if y (d x) (c x)))"
                      (let ((a (fn (xa) (let ((v%k1%129 (%sub xa 1))) (if (%sub v%k1%129 1) (a v%k1%129) 0)))) (c (fn () (c)))) (if y (let ((v%k1%1 (if (%sub x 1) (a x) 0))) 17) (c))))
             (refine-call-chain "(let ((a (fn (xa) (c xa))) (b (fn (xb) (d xb))) (c (fn (xc) (e xc))) (d (fn (xd) (f xd))) (e (fn (xe) (%add xe 1))) (f (fn (xf) (%sub xf 1)))) (if p (a x) (b x)))"
