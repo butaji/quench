@@ -11,7 +11,7 @@
 (define (here-at g) (-> (Gx) int) (g-num g GN-AT))
 (define (new-label! g) (-> (Gx) int) (changes g) (let ((l (g-num g GN-LABEL))) (begin (g-num! g GN-LABEL (%add l 1)) l)))
 
-(define (compiled f state calm) (-> (Fn int Marks) Code) (changes f) (let* ((y (sinks! f)) (z (kinds-settled! f)) (g (gx-of f state calm)) (ps (parts-made! g f))) (joined g f ps)))
+(define (compiled f state calm) (-> (Fn int Marks) Code) (changes f) (let* ((_ (straightened! f)) (r (unfit-ways! f)) (x (fills! f)) (y (sinks! f)) (z (kinds-settled! f)) (g (gx-of f state calm)) (ps (parts-made! g f))) (joined g f ps)))
 (define (gx-of f state calm) (-> (Fn int Marks) Gx)
   (let ((g (Gx f (arr 32 (no-ins f)) (arr GN-COUNT 0) (%bytes-new (%add 64 (%mul 4 (%load f F-IDS)))) (quote ()) (quote ()) (no-ins f) (quote ()) (order-at f 0) (arr (%load f F-IDS) (no-ins f)) (arr (%load f F-IDS) (no-ins f)) (quote ()) (quote ()) (quote ()) calm (Homes (arr 0 (no-ins f)) (arr 0 0) (arr 0 0) 0))))
     (begin (g-num! g GN-STATE state) (g-num! g GN-SIZE (%add 64 (%mul 4 (%load f F-IDS)))) g)))
@@ -113,6 +113,9 @@
   (match end
     ((TailTo name) (begin (byte! g 233) (near! g name))) ((TailReg) (begin (byte! g 255) (byte! g 224)))
     ((TailAt disp) (enc! g 0 #f 255 4 (AtMem 7 NO-REG 0 disp) #f)) (else (byte! g 195))))
+;; The way a branch leaves to what lies behind it: the block that is laid next, and when neither is, the one that does not go round again.
+(define (on-way b next) (-> (Blk int) int)
+  (let ((yes (edge-to (edge-at b 0))) (no (edge-to (edge-at b 1)))) (cond ((%eq next (%load yes B-N)) 0) ((%eq next (%load no B-N)) 1) ((%le (%load no B-AT) (%load b B-AT)) 0) (else 1))))
 (data Laid (Laid (out (seq Piece)) (late (seq Piece))))
 (define (laid-next f ks) (-> (Fn (seq int)) int) (if (pair? ks) (%load (order-at f (%car ks)) B-N) -1))
 (define (blocks-laid! g f ends turn frame leave! out late) (-> (Gx Fn EndRow (seq int) int (-> (Blk End) Piece) (seq Piece) (seq Piece)) (seq Piece)) (changes g f)
@@ -125,7 +128,7 @@
                                        (match (if (if none #t (%eq t next)) (if (if none (%lt 0 k) #f) (Returns) (Stops)) (head-end b to (%load ends (%load to B-AT))))
                                          ((Splits cc) (split-laid! g to (if (if (%eq? (edge-to (edge-at to 1)) b) #f (within-loop? (edge-to (edge-at to 0)) to b)) 1 0) cc frame (%cons (code-part (%load to B-FROM) (%load to B-UPTO)) (%cons w base)) late))
                                          ((Returns) (Laid base late)) (else (Laid (%cons (jump-part ALWAYS t) (%cons w base)) late))))))
-                    ((Splits cc) (let ((on (if (%eq next (%load (edge-to (edge-at b 0)) B-N)) 0 1))) (split-laid! g b (if (passed? g ends b (edge-at b on) frame (laid-next f (drop turn 2))) (%sub 1 on) on) cc frame base late)))
+                    ((Splits cc) (let ((on (on-way b next))) (split-laid! g b (if (passed? g ends b (edge-at b on) frame (laid-next f (drop turn 2))) (%sub 1 on) on) cc frame base late)))
                     ((Stops) (Laid base late))
                     (else (Laid (%cons (leave! b (%load ends k)) base) late)))))
         (blocks-laid! g f ends (%cdr turn) frame leave! (%load now 0) (%load now 1)))
