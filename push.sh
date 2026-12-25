@@ -366,9 +366,9 @@ check_pushed() {
 }
 # What the check leaves out runs after every push, outside the queue; runs whose program and input are the same as before are not repeated.
 # cleaned-laws: the generator in full on each compiler, clean-up included (the check compares them before their clean-up).
-# projection-laws, residual-laws, jones-js, types, shape-group and law (smoke tests, start time, sizes) are in no row of the check.
+# projection-laws is in no row of the check; "law all" holds every other group (residual-laws, jones-js, types, shape-group, smoke tests, start time, sizes).
 # A law that turned red is said once per push until it passes; only a new one makes the push end with an error.
-AFTER=(cleaned-laws projection-laws residual-laws jones-js types "shape-group all" "law all")
+AFTER=(cleaned-laws projection-laws "law all")
 AFTER_RED=$SHARED/red-after-push.txt
 after_push() {
   local w log=target/after-push.log new was
