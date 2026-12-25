@@ -59,9 +59,9 @@
 (define (TRUSTED) (quote (trusted)))
 (define (sig-of n) (list (quote tail) (i64s (%add n 1)) (quote (i64))))
 (define (sig-with mask n) (-> (int int) data)
-  (if (%eq mask 0) (sig-of n) (list (quote tail) (%cons (quote i64) (map (fn (k) (if (%eq k 0) (quote i64) (quote f64))) (raw-flags mask n))) (list (if (gives-raw? mask) (quote f64) (quote i64))))))
+  (if (%eq mask 0) (sig-of n) (list (quote tail) (%cons (quote i64) (map (fn (k) (if (%eq k RAW-FLOAT) (quote f64) (quote i64))) (raw-flags mask n))) (list (if (gives-raw? mask) (quote f64) (quote i64))))))
 (define (raw-flags mask n) (-> (int int) (seq int)) (if (%eq mask 0) (quote ()) (raw-flags-from (%shr mask 1) n)))
-(define (raw-flags-from bits n) (-> (int int) (seq int)) (if (%eq n 0) (quote ()) (%cons (if (%eq (%and bits 1) 1) RAW-FLOAT 0) (raw-flags-from (%shr bits 1) (%sub n 1)))))
+(define (raw-flags-from bits n) (-> (int int) (seq int)) (if (%eq n 0) (quote ()) (%cons (%and bits 3) (raw-flags-from (%shr bits 2) (%sub n 1)))))
 (define (gives-raw? mask) (-> (int) truth) (%eq (%and mask 1) 1))
 (define (mask-at cx d) (-> (PCx (or sym (lits 0))) int) (if (sym? d) (raw-mask (%load cx FACTS) d) 0))
 (define (i64s n) (if (%eq n 0) (quote ()) (%cons (quote i64) (i64s (%sub n 1)))))
@@ -133,7 +133,7 @@
 ;; A WHOLE number is a pointer only when it is too large for a word, so it is asked about itself first and never reads the header.
 ;; PAST is a block of its own, so that no edge out of the cold code lies in the hot code.
 ;; What the rare path needs goes through memory, so the common path moves no word into an argument register.
-(define (barrier! cx p at off v whole) (-> (PCx (or sym int) (or sym int) int (or sym int) truth) int) (fills cx)
+(define (barrier! cx p n v whole) (-> (PCx (or sym int) (or sym int) (or sym int) truth) int) (fills cx)
   (if (young? cx p) 0
       (let ((old (label! cx (quote old))) (met (label! cx (quote met))) (noted (label! cx (quote noted))) (past (label! cx (quote past))) (go (label! cx (quote kept))))
         (begin (emit! cx (if whole (list (quote brif) (tagged? cx v (TAG-PTR)) (list old) (list go)) (list (quote brif) (half-is cx p (HDR-HIGH) (HDR-YOUNG)) (list go) (list old))))
@@ -144,7 +144,7 @@
                (start! cx met (quote ()) 1)
                (emit! cx (list (quote brif) (vl cx (list (quote load) (quote i32) (TRUSTED) (list (quote %stt)) (%mul 8 (S-MINORS)))) (list noted) (list past)))
                (start! cx noted (quote ()) 1)
-               (state-set! cx (S-OLD) p) (state-set! cx (S-OLD-AT) (if (%eq off 0) at (vl cx (list (quote iadd) at (k! off))))) (state-set! cx (S-OLD-NEW) v)
+               (state-set! cx (S-OLD) p) (state-set! cx (S-OLD-AT) (if (int? n) (k! n) n)) (state-set! cx (S-OLD-NEW) v)
                (shared-emit! cx (quote kq.old) -1 (quote ()))
                (emit! cx (list (quote jump) (list go)))
                (start! cx go (quote ()) 0)))))
