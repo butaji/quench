@@ -807,7 +807,7 @@
  (takes lift-made sxb madeval tables)
  (gives lift-made ratom)
  (type passrow (pair sym (-> ((fills sxb) rterm) rterm))) (type passes (seq passrow))
- (takes at-rest-with (-> (rterm) rterm) rterm (seq answerrow))
+ (takes at-rest-with (-> (rterm) rterm) rterm (seq answerrow)) (takes names-linked givestab _ rterm) (gives names-linked rterm) (takes link-name givestab rname) (gives link-name rname)
  (gives at-rest-with rterm)
  (takes binds-apart? names rterms)
  (gives binds-apart? truth)
