@@ -6,7 +6,7 @@
 (define (scopes-made! files) (-> ((seq str)) (seq str))
   (let ((fs (each-once files (tbl-set-of (quote ())))) (owners (tbl-of (map (fn (w) (%cons w "the prelude")) (words-in (prelude-own))))))
     (let ((twice (concat-map (fn (f) (defined-in! owners f)) fs)))
-      (if (%null? twice) fs (fail (cat (%cons "a name is defined twice in one tool, and one would stand for the other: rename one of them" (concat-map (fn (t) (list "\n  " t)) twice))))))))
+      (if (%null? twice) fs (fail (cat (%cons "a name is bound twice in one tool, in two files, so one would stand for the other: rename one of them" (concat-map (fn (t) (list "\n  " t)) twice))))))))
 (define (defined-in! owners file) (fills owners)
   (concat-map (fn (w) (let ((was (tbl-get owners w (quote ()))))
                         (if (%null? was) (begin (tbl-put! owners w file) (quote ()))
