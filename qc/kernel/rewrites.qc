@@ -1,5 +1,6 @@
 (define (rows-given d) (-> (data) (seq answerrow))
-  (map (fn (r) (%cons (%sys-text (kid r 0)) (%cons (int-or-0 (kid r 1)) (list3 (int-or-0 (kid r 2)) (int-or-0 (kid r 3)) (concat-map (fn (x) (if (sym? x) (list1 x) (quote ()))) (all-kids (kid r 4))))))) (all-kids d)))
+  (map (fn (r) (%cons (%sys-text (kid r 0)) (%cons (int-or-0 (kid r 1)) (%cons (int-or-0 (kid r 2)) (%cons (int-or-0 (kid r 3)) (%cons (row-names (all-kids (kid r 4))) (row-names (all-kids (kids-from r 5))))))))) (all-kids d)))
+(define (row-names es) (-> ((seq data)) (seq sym)) (concat-map (fn (x) (if (sym? x) (list1 x) (quote ()))) es))
 (define (rewritten t rows) (rewritten-with (REWRITES) t rows))
 (define (rewritten-with passes t rows)
   (let ((free (names-free t)))
