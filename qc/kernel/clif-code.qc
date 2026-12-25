@@ -120,7 +120,7 @@
 (define (clif-code cx f) (-> (PCx data) (seq data))
   (let* ((name (nm (kid f 1))) (s (kid f 2)) (bs (items-from f 3)) (nb (len-from bs 0))
          (n (fold (fn (b n) (len-from b n)) 0 bs))
-         (c (Ct cx name (tab-new n) (tab-new 16) (tab-new n) (tab-new nb) (tab-new 16) (tab-new 16) (InNums (block-from (list 0 0 0 0 0 0 0))) (InBack (block-from (list (quote ()) (quote ()) (quote ())))) (rows-new 1)))
+         (c (Ct cx name (tab-new (%shr n 2)) (tab-new 16) (tab-new (%shr n 2)) (tab-new nb) (tab-new 16) (tab-new 16) (InNums (block-from (list 0 0 0 0 0 0 0))) (InBack (block-from (list (quote ()) (quote ()) (quote ())))) (rows-new 1)))
          (_ (fold (fn (b k) (begin (tab-put! (ct-blocks c) (nm (kid b 1)) k) (%add k 1))) 0 bs)))
     (begin (word-out! c nb) (sig-ix! c s)
            (if (pair? bs) (block! c (%car bs) (ty-names (kid s 1))) 0)

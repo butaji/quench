@@ -681,7 +681,6 @@
     (begin (%store b FMARK (quote %n)) (%store b CUR-TOP init) (%store b CUR-SELF (quote none)) (%store b LOOP-HEAD (quote none)) (%store b LOOP-NAME (quote none)) (%store b INIT-NAME init) (%store b KEEP (keep-dir img)) (%store b IMG (printer-id img)) (%store b CUR-LET init) b)))
 (define (codes-new) (let ((b (%alloc CODES-SIZE))) (let fill ((i 0)) (if (%lt i CODES-SIZE) (begin (%store b i (quote ())) (fill (%add i 1))) b))))
 (define (lists-new) (let ((b (%alloc LISTS-SIZE))) (let fill ((i 0)) (if (%lt i LISTS-SIZE) (begin (%store b i (quote ())) (fill (%add i 1))) b))))
-(define (count-room i n) (case i ((1 2) (min-int n GLOBALS-SIZE)) ((3 4 11) (min-int n RENAME-SIZE)) ((5) 64) ((9) (min-int n SLOTS-SIZE)) (else 1)))
-(define (counts-new n) (let ((b (%alloc COUNTS-SIZE))) (let fill ((i 0)) (if (%lt i COUNTS-SIZE) (begin (%store b i (tab-new (count-room i n))) (fill (%add i 1))) b))))
+(define (counts-new n) (let ((b (%alloc COUNTS-SIZE))) (let fill ((i 0)) (if (%lt i COUNTS-SIZE) (begin (%store b i (tab-new 1)) (fill (%add i 1))) b))))
 (define (words-new n) (let ((b (%alloc WORDS-SIZE))) (let fill ((i 0)) (if (%lt i WORDS-SIZE) (begin (%store b i (tab-new n)) (fill (%add i 1))) b))))
 (define (objects-new n) (let ((b (%alloc OBJS-SIZE))) (let fill ((i 0)) (if (%lt i OBJS-SIZE) (begin (%store b i (tab-new n)) (fill (%add i 1))) b))))

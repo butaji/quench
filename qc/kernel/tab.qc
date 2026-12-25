@@ -12,3 +12,10 @@
 (define (tab-set t x v) (fills t) (let ((b (hash-slot t x))) (begin (%store t b (rows-with (rows-at t b) x v)) 0)))
 (define (tab-put! t x v) (fills t) (begin (tab-set t x v) v))
 (define (tab-lose t x) (fills t) (let ((b (hash-slot t x))) (begin (%store t b (tab-drop x (rows-at t b))) 0)))
+;; A table that starts small and gets room when a row gets long: most tables of a function hold a few names, some hold thousands.
+(define ROW-ROOM 3)
+(define (tab-roomy t x) (if (row-over? (tab-bucket t x) ROW-ROOM) (let ((w (tab-new (%mul 2 (%len t))))) (begin (rows-moved! w t 0) w)) t))
+(define (tab-grown t x v) (fills t) (let ((w (tab-roomy t x))) (begin (tab-set w x v) w)))
+(define (row-over? es n) (if (%null? es) #f (if (%eq n 0) #t (row-over? (%cdr es) (%sub n 1)))))
+(define (rows-moved! w t i) (fills w) (if (%lt i (%len t)) (begin (row-moved! w (rows-at t i)) (rows-moved! w t (%add i 1))) 0))
+(define (row-moved! w es) (fills w) (if (%null? es) 0 (let* ((e (%car es)) (b (hash-slot w (%car e)))) (begin (%store w b (%cons e (rows-at w b))) (row-moved! w (%cdr es))))))

@@ -318,5 +318,9 @@
 (define (roots-under w)
   (let* ((n (names-near w)) (cx (context-in w 8 8 "" n)) (plain (known-new 16)) (ops (tab-new 1024)) (codes (tab-new 64)) (found (found-new)))
     (begin (%store cx TELL (fn (e) (begin (watched cx plain ops codes found e) (change cx e))))
+           (%store cx SAY-CODE (fn (i v) (begin (watched cx plain ops codes found (CodePut i v)) (put-code! cx i v))))
+           (%store cx SAY-COUNT (fn (i x v) (begin (watched cx plain ops codes found (CountPut i x v)) (put-count! cx i x v))))
+           (%store cx SAY-WORD (fn (i x v) (begin (watched cx plain ops codes found (WordPut i x v)) (put-word! cx i x v))))
+           (%store cx SAY-ENV (fn (x v) (begin (watched cx plain ops codes found (EnvPut x v)) (put-env! cx x v))))
            (ended (reset (Done (let ((made (lower-work cx (%car w) (%cdr w) n))) (if (%null? made) made (found-more! found 0 (quote ()))))))))))
 roots-in
