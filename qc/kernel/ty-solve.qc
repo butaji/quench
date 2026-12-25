@@ -35,7 +35,11 @@
         ((Given _ x _ _) (fold (fn (v more) (queue-pair st v to more)) acc (given-passed! st l x t)))
         (else (match t
           ((IsKind _ m) (let ((k (fixed-kind l)))
-            (cond ((%eq k 0) (queue-pair st l u acc)) ((%eq (%and k m) 0) acc) (else (queue-pair st l to acc)))))
+            (if (%eq k 0) (queue-pair st l u acc)
+              ;; Disjoint and fully known cases need no test edge. Partial
+              ;; intersections still need the original narrowing operation.
+              (let ((part (%and k m)))
+                (if (%eq part 0) acc (queue-pair st l (if (%eq part k) to u) acc))))))
           (else (queue-pair st l u acc))))))
     ((Taken _ g to) (match l ((Holds _ f m) (taken! st f m g to acc)) (else (queue-pair st l u acc))))
     (else (queue-pair st l u acc))))
