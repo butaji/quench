@@ -56,7 +56,7 @@
                     (map (fn (r) (let ((d (one-in r))) (list (%sys-show (kid d 0)) (quote place) (kid d 2) (kid d 1) (kid d 3))))
                          (type-faults (list "" (quote ()) (list (quote %add) t 0) (quote ())))))
                (kept-in (kids-from terms 1))))))
-(define (reasons-in x) (-> (data) data) (let ((ls (reasons-of (kid x 2)))) (list (reason-counts ls) (reasonless ls))))
+(define (reasons-in term) (-> (data) data) (let ((ls (reasons-of term))) (list (reason-counts ls) (reasonless ls))))
 (define (checked-jones x) (-> (data) data)
   (let ((cost (jones-of x)))
     (if (%eq? (kid cost 0) (quote unbound)) cost
