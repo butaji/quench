@@ -463,7 +463,7 @@
         (run (chunk-run (push (Border) (bind1 ENV-NAME (new-level (chunk-root strs fx names)))) (quote ()) body)))
     (chunk-closure fx info (env-frame e) run)))
 (define (chunk-run sc names body) (-> (Scope (seq sym) Block) DoneRun)
-  (let ((run (fn () (level-run sc names #t body (fn (lsc) (cblock (stmts-in body) lsc)))))) (if (known? sc) (run) (noted-in (sites-new (quote ()) (quote ())) run))))
+  (let ((run (fn () (level-run sc names #t body (fn (lsc) (cblock (stmts-in body) lsc)))))) (if (known? sc) (run) (noted-apart run))))
 (define (env-frame e) (-> (Value) Frame) (let ((f (frame-at 1 ROOT-FRAME (quote ()) NO-EXTRA))) (begin (env-put f 0 e) f)))
 (define (chunk-plain-fn body lines text strs names fx env?)
   (let ((info (chunk-record (facts-stripped fx) names (list1 (%cons ENV-NAME (quote ()))) lines text)) (sc (chunk-root strs fx names)))
