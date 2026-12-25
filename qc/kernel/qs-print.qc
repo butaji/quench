@@ -417,10 +417,11 @@
              (tail cx (body-of-fn t0))
              (func! cx name (sig-with mask (len ps))))))))))
 ;; What a function is given is a word, but for the ones it is given bare.
+(define (word-named x) (-> (data) sym) (cond ((pair? x) (word-named (%car x))) ((sym? x) x) (else (fail (list (quote word-without-name) x)))))
 (define (given-kinds! cx ws ps fl) (-> (PCx (seq data) (seq (or sym nil)) (seq int)) int) (fills cx)
   (if (if (pair? ws) (if (pair? ps) (pair? fl) #f) #f)
-      (begin (cond ((%eq (%car fl) RAW-FLOAT) (tell-kind! cx (if (pair? (%car ws)) (%car (%car ws)) (%car ws)) KIND-NUMBER))
-                   (else (tell-kind! cx (%car ws) (cond ((%eq (%car fl) RAW-INT) KIND-RAW) ((sym? (%car ps)) (if (points? cx (%car ps)) KIND-REF KIND-NUMBER)) (else KIND-REF)))))
+      (begin (cond ((%eq (%car fl) RAW-FLOAT) (tell-kind! cx (word-named (%car ws)) KIND-NUMBER))
+                   (else (tell-kind! cx (word-named (%car ws)) (cond ((%eq (%car fl) RAW-INT) KIND-RAW) ((sym? (%car ps)) (if (points? cx (%car ps)) KIND-REF KIND-NUMBER)) (else KIND-REF)))))
              (given-kinds! cx (%cdr ws) (%cdr ps) (%cdr fl)))
       0))
 (define (bind-each! cx xs vs) (fills cx) (each2 (fn (x v) (bind! cx x v)) xs vs))
