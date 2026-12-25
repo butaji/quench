@@ -37,7 +37,8 @@
     ((residual) (app (CORE) (quote (qc/kernel/residual/))))
     ((machine) (app (READS (quote heap)) (app (program-reads (quote (prelude printer))) (quote (src/ qc/qx/check/random/ qc/qx/check/46-random.qc)))))
     ((heap) (app (CORE) (quote (qc/kernel/heap.qc qc/kernel/os.qc qc/kernel/qs-ops.qc qc/kernel/heap-tests/))))
-    ((mix residual-laws) (OFFLINE-READS))
+    ((mix) (OFFLINE-READS))
+    ((residual-laws) (app (program-reads (quote (x.lua x.js))) (app (OFFLINE-READS) (quote (tests/js-steps/ tests/coroutine-init.lua)))))
     ((jones) (app (program-reads (quote (x.lua x.js prelude mix printer jones))) (app (READS (quote quench)) (app (OFFLINE-READS) (quote (qc/files.qc qc/kernel/ty qc/kernel/expr.qc qc/kernel/tab.qc qc/kernel/ops.qc qc/qx/work.qc qc/qx/jones.qc qc/qx/check/jones/))))))
     ((ts-types) (quote (qc/ src/ node/ tests/types/ bench/next-app/server.ts bench/next-app/lib/)))
     ((slow) (app (CORE) (quote (qc/kernel/slow-tests/))))
@@ -53,6 +54,7 @@
     ((aot) (quote (qc/ src/ node/ tests/aot)))
     ((push-red) (quote (push.sh tests/push-red.sh)))
     ((hot) (app (program-reads (quote (x.lua x.js prelude mix printer))) (quote (qc/kernel/hot.qc qc/qx/link.qc qc/qx/check/hot/ qc/qx/check/facts/ qc/qx/asked.qc qc/qx/kinds.qc qc/qx/warmed.qc src/))))
+    ((c-alike) (app (program-reads (quote (x.lua x.js prelude mix c))) (app (OFFLINE-READS) (quote (qc/qx/link.qc qc/qx/prof-cmd.qc qc/qx/main.qc qc/qx/check/47-c.qc qc/qx/check/48-c-parts.qc qc/qx/check/46-random.qc qc/qx/check/c/)))))
     ((vm) (app (program-reads (quote (x.lua x.js prelude printer))) (quote (src/))))
     (else (quote ()))))
 
