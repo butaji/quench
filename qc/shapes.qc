@@ -231,7 +231,7 @@
  (takes same-in sxb _ data data) (takes renamed? sxb _ _) (takes free-name? sxb sym) (takes only-in? sxb sym rterm) (takes by-leaves sxb sym rif rif) (takes leaf-tests sxb sym rterm rterm)
  (takes by-verdict sxb rname rif rif) (takes told-first sxb sym rterm rif) (takes told-ends sxb sym rterm rterm) (takes decided sxb sym rterm rterm) (takes told-if sxb sym rterm rterm) (takes taken-now sxb sym rterm)
  (type holes (seq (pair int sym))) (takes hole-bases holes int ratoms) (takes word-named rname int) (gives word-named rname) (takes bare-cell skelcell) (gives bare-cell holed)
- (takes hole-names (seq holed) vals syms holes) (takes base-with sym sym) (gives base-with sym) (takes cell-held cellof) (gives cell-held val) (gives hole-names holes)
+ (takes hole-names (seq holed) vals syms holes) (takes base-with sym sym sym) (gives base-with sym) (takes cell-held cellof) (gives cell-held val) (gives hole-names holes)
  (takes hole-name holed val sym holes) (gives hole-name holes) (takes tail-part skelv) (gives tail-part sym) (type holed (or skelv skelcell)) (gives e-bases syms)
  (takes e-bases anylam) (takes with-bases _ (seq lament)) (takes bases-of (-> (int) (or sym int)) (seq lament)) (gives with-bases (seq lament)) (takes param-bases (-> (int) (or sym int)) _ ints int) (takes told-name! fxb int int) (takes param-id int sym fst) (gives param-id (pair int fst)) (takes bases-told syms kindsets) (gives bases-told syms) (takes base-told sym kinds) (gives base-told sym) (gives param-bases (seq (pair int sym)))
  (takes named-entry lament fnname) (gives named-entry lament)  (gives own-name (or int (pair sym nil))) (gives extern-name fnname) (takes answer-name-of fnname)
