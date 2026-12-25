@@ -143,7 +143,7 @@
 (define (ex-known? w x e) (-> (exseen sym rterm) truth) (if (pair? (names-get (%car w) x)) (ex-holds? (%car w) x e (ex-signed? (cadddr w) x)) (%eq (caddr w) 1)))
 (define (ex-fact facts e) (-> (snfacts rterm) snfact)
   (cond ((int? e) (sn-int e e)) ((sym? e) (names-or facts e SN-ANY)) ((not (pair? e)) SN-ANY)
-        (else (case (%car e) ((let) (ex-fact facts (caddr e))) ((if) (sn-join (ex-fact facts (caddr e)) (ex-fact facts (cadddr e)))) (else SN-ANY)))))
+        (else (case (%car e) ((let) (ex-fact facts (caddr e))) ((if) (fact-join (ex-fact facts (caddr e)) (ex-fact facts (cadddr e)))) (else SN-ANY)))))
 (define (ex-signed? seen x) (-> ((pair (or int exmarks) nil) sym) truth) (let ((m (%car seen))) (if (int? m) #t (ex-on? m x))))
 (define (ex-holds? facts x e signed) (-> (snfacts sym rterm truth) truth)
   (let ((f (names-or facts x SN-NONE)) (from (fn (e2 n) (ex-from? (ex-fact facts e2) n))))

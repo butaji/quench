@@ -52,11 +52,10 @@
   (match output
     ((RejectedMix why) why)
     ((FromMix r)
-     (match (link-plan (OfMix (GIVEN) r) links)
-       ((LinkPlan term world)
+     (let* ((plan (link-plan (OfMix (GIVEN) r) links)) (term (plan-term plan)) (world (plan-world plan)))
         (let ((in (%symcat img ".in")))
           (first-error (list (fn () (written in (cat (list "(" (%sys-show world) " " (itos (pack-word runtime 32 8)) " () " (%sys-show term) ")"))))
-                             (fn () (ran (list EXE lower in img)))))))))))
+                             (fn () (ran (list EXE lower in img))))))))))
 (let* ((words (%sys-args)) (file (text-in words 2)))
   (begin (case (len words)
            ((3) (aot file (without-ending file)))
