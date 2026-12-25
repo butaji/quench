@@ -139,7 +139,7 @@
         ((Found fs ks whole _) (Found fs ks whole (if (%null? fs) (typed-table st) (quote ()))))))))
 (data TypedRow (TypedRow (name sym) (type Term)))
 (define (typed-table st) (-> (State) (seq Term))
-  (let* ((tr (type-rows-new)) (rows (typed-rows tr (%load (%load st S-COUNTS) C-GLOBALS) (map named (tab-keys (%load st S-FNS))))) (locals (local-rows tr (types-in st BINDERS))))
+  (let* ((tr (type-rows-new)) (globals (%load (%load st S-COUNTS) C-GLOBALS)) (xs (map named (tab-keys (%load st S-FNS)))) (g (generic-ids! tr globals xs)) (rows (typed-rows tr globals xs)) (locals (local-rows tr (types-in st BINDERS))))
     (%cons (quote typed) (%cons (type-rows-of tr) (list3 (map typed-row-text rows) (given-kinds st) (map typed-row-text locals))))))
 (define (typed-rows tr globals xs) (-> (TypeRows SchemeTab (seq sym)) (seq TypedRow)) (fills tr)
   (concat-map (fn (x) (let ((g (tab-get globals x))) (if (pair? g) (match (%cdr g) ((Scheme t _) (list1 (TypedRow x (type-row! tr t))))) (quote ())))) xs))
