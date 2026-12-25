@@ -209,7 +209,7 @@
   (let ((b (%symbyte x i))) (cond ((%lt b 0) (quote ())) ((%eq b 46) (%cons 47 (plain-bytes x (%add i 1)))) (else (%cons (case b ((37 58 62) 43) (else b)) (plain-bytes x (%add i 1)))))))
 (define (told-in-name x) (-> (sym) sym) (let ((k (fact-mark-at x))) (if (%lt k 1) "" (%slice x k (%byte-len x)))))
 (define (int-told x i) (-> (sym int) int) (if (%eq (%symbyte x i) 45) (%sub 0 (digits-int x (%add i 1) 0)) (digits-int x i 0)))
-(define (past-told x i) (-> (sym int) int) (let ((c (%symbyte x i))) (cond ((%eq c 46) (%add i 1)) ((%lt c 0) 0) (else (past-told x (%add i 1))))))
+(define (past-told x i) (-> (sym int) int) (let ((c (%symbyte x i))) (cond ((%eq c 46) (%add i 1)) ((%lt c 0) i) (else (past-told x (%add i 1))))))
 (define (facts-named x) (-> (sym) FactSet) (facts-read x (fact-mark-at x)))
 (define (facts-written-in text) (-> (sym) FactSet) (if (%eq (%symbyte text 0) 58) (facts-parsed text 0) ANY-FACTS))
 (define (facts-read x at) (-> (sym int) FactSet) (if (%lt at 1) ANY-FACTS (facts-parsed x at)))

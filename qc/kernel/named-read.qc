@@ -76,7 +76,7 @@
   (cond ((sym? d) (back-for same d)) ((shut-data? d) d)
         ((if (form? d (quote let)) (own-read? n from (kid (kid d 1) 0)) #f) (put-back n from (%cons (%cons (atom-name (kid (kid (kid d 1) 0) 0)) (put-back n from same (kid (kid (kid d 1) 0) 1))) same) (kid d 2)))
         (else (map (fn (x) (put-back n from same x)) (all-kids d)))))
-(define (own-read? n from b) (-> (IntTab int data) truth) (if (if (starts-with? (atom-name (kid b 0)) (quote read%)) (%le from (number-in-name (atom-name (kid b 0)))) #f) (%lt (times-bound n (atom-name (kid b 0))) 3) #f))
+(define (own-read? n from b) (-> (IntTab int data) truth) (if (if (if (starts-with? (atom-name (kid b 0)) (quote read%)) (told-nothing? (facts-named (atom-name (kid b 0)))) #f) (%le from (number-in-name (atom-name (kid b 0)))) #f) (%lt (times-bound n (atom-name (kid b 0))) 3) #f))
 (define (starts-with? x p) (-> (sym sym) truth) (%eq (%find x p 0) 0))
 (define (back-for same d) (-> ((seq (pair sym data)) data) data)
   (cond ((%null? same) d) ((%eq? (%car (%car same)) d) (%cdr (%car same))) (else (back-for (%cdr same) d))))
