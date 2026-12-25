@@ -51,6 +51,7 @@
 (define (cx-raw-soft e sc) (-> (Tree Scope) (or nil Raw))
   (case (tag e)
     ((Ident) (let ((n (name-of (kid e 1)))) (if (soft-name? n sc) (raw-soft (soft-reader n sc)) (quote ()))))
+    ((Num) (let ((n (num-of (kid e 1)))) (if (flt? n) (raw-soft (cx-const n)) (quote ()))))
     ((Typed) (cx-raw (kid e 1) sc))
     ((Member) (if (if (%eq? (kid e 3) 1) (elem-soft? (fact-of e)) #f) (raw-soft (cx e sc)) (quote ())))
     ((Unary) (if (%eq? (name-of (kid e 1)) (quote -)) (let ((r (cx-raw (kid e 2) sc))) (if (raw-soft? r) (let ((c (raw-code r))) (raw-soft (fn (env) (soft-neg (c env))))) (quote ()))) (quote ())))

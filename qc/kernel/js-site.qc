@@ -263,8 +263,6 @@
 (define (elem-put-slow v k x strict) (-> (JSValue JSValue JSValue Truth) JSValue) (js-put v (to-key k) x strict))
 (define OPEN-INDEXED 5)
 (define (no-index? p) (-> ((or JSObject Sentinel nil)) Truth) (if (block? p) (%eq (%and (%load p 6) 4) 0) #f))
-(define (open-chain? p) (-> ((or JSObject Sentinel nil)) Truth)
-  (if (no-index? p) (let ((q (%load p 1))) (if (if (no-index? q) (%eq? (%load q 1) NULL) #f) #t (not (chain-has-index? q)))) (not (chain-has-index? p))))
 (define (elem-fill-first v k x strict) (-> (JSObject int JSValue Truth) JSValue) (changes v)
   (if (if (arr-plain? v) (not (chain-has-index? (%load v 1))) #f)
       (begin (mark-index v k) (dense-put (%load v 3) k x) (arr-grew v k) x)

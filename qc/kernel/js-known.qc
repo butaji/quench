@@ -1,4 +1,5 @@
 (define KNOWN-MATH (quote (("abs" . 1) ("ceil" . 2) ("floor" . 3) ("round" . 4) ("sqrt" . 5) ("trunc" . 6) ("imul" . 7) ("max" . 8) ("min" . 9))))
+(define KNOWN-ARRAY (quote (("forEach" . 10) ("push" . 11))))
 (define (known-run i) (-> (int) JSFn)
   (case i
     ((1) (fn (this n a b c nt) (abs-num a)))
@@ -10,6 +11,8 @@
     ((7) (fn (this n a b c nt) (wrap32 (%mul (int32-in a) (int32-in b)))))
     ((8) (fn (this n a b c nt) (if (%eq? n 2) (arith max-int max-floats max-rest a b) (max-all (args-list n a b c)))))
     ((9) (fn (this n a b c nt) (if (%eq? n 2) (arith min-int min-floats min-rest a b) (min-all (args-list n a b c)))))
+    ((10) for-each-run)
+    ((11) push-run)
     (else no-code)))
 (define (known-at name rows) (-> (sym (seq (pair sym int))) int) (cond ((%null? rows) 0) ((%eq? name (%car (%car rows))) (%cdr (%car rows))) (else (known-at name (%cdr rows)))))
 (define (known-marked o rows) (-> (JSObject (seq (pair sym int))) int)
