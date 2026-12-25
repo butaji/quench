@@ -500,7 +500,7 @@
     (begin (%store b FMARK (quote %n)) (%store b CUR-TOP init) (%store b CUR-SELF (quote none)) (%store b LOOP-HEAD (quote none)) (%store b LOOP-NAME (quote none)) (%store b INIT-NAME init) (%store b CUR-LET init) (%store b ROOM-JOIN (quote none)) b)))
 (define (codes-new) (let ((b (%alloc CODES-SIZE))) (let fill ((i 0)) (if (%lt i CODES-SIZE) (begin (%store b i (quote ())) (fill (%add i 1))) b))))
 (define (lists-new) (let ((b (%alloc LISTS-SIZE))) (let fill ((i 0)) (if (%lt i LISTS-SIZE) (begin (%store b i (quote ())) (fill (%add i 1))) b))))
-(define (count-room i n) (case i ((1 2 3 4 9 11) (%shr n 2)) ((5) 64) (else 1)))
+(define (count-room i n) (cond ((%eq i RAWS) 64) ((%eq i WORD-FACTS) 1) ((%eq i FIXED) 1) ((%eq i GBASE) (%shr n 4)) (else (%shr n 2))))
 (define (counts-new n) (let ((b (%alloc COUNTS-SIZE))) (let fill ((i 0)) (if (%lt i COUNTS-SIZE) (begin (%store b i (tab-new (count-room i n))) (fill (%add i 1))) b))))
 (define (words-new n) (let ((b (%alloc WORDS-SIZE))) (let fill ((i 0)) (if (%lt i WORDS-SIZE) (begin (%store b i (tab-new n)) (fill (%add i 1))) b))))
 (define (objects-new n) (let ((b (%alloc OBJS-SIZE))) (let fill ((i 0)) (if (%lt i OBJS-SIZE) (begin (%store b i (tab-new n)) (fill (%add i 1))) b))))
