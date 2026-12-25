@@ -64,7 +64,7 @@
 (define (stem-of f i j) (if (if (< j (%byte-len f)) (if (= (%symbyte f j) 45) #f (not (= (%symbyte f j) 46))) #f) (stem-of f i (+ j 1)) (%slice f i j)))
 (define (kernel-part s)
   (case s ((js) "JS") ((lua) "Lua") ((wasm wast) "WASM") ((qs layout ops) "printer") ((ty) "checker")
-        ((bta agree agree-run agree-shape agree-flat agree-live agree-plain agree-learn agree-out spec clean rules slots held alike unread kin branch frames grow descent words slow) "mix") (else "shared libraries")))
+        ((bta agree agree-run agree-shape agree-flat agree-live agree-plain agree-learn agree-out agree-parts spec clean rules slots held alike unread kin branch frames grow descent words slow) "mix") (else "shared libraries")))
 (define (zero-part ix fs fns)
   (let* ((word " untyped") (ran (ran-each (map (fn (w) (list "env" "QX_INNER=1" (EXE) "show" "alone" w)) (ZERO-PROGRAMS)) 300000))
          (rows (tbl-keys (tbl-set-of (keep non-blank? (concat (map (fn (r) (if (= (status-of r) 0) (lines-of (out-of r)) (fail (cat (list "qx show alone failed: " (err-of r)))))) ran))))))
