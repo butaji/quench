@@ -32,7 +32,7 @@
 (define (shift-of k b) (list (quote shift) k b))
 (define (reset-of b) (list (quote reset) b))
 (define (named-other? x e) (if (%lt (fact-mark-at x) 1) #f (let ((n (facts-named x))) (if (%eq (%and (seen-kinds e) (%xor KD-ALL (facts-kinds n))) 0) (impossible? n e) #t))))
-(define (impossible? f e) (let ((g (facts-from e))) (if (no-value? (facts-meet f g)) (not (no-value? g)) #f)))
+(define (impossible? f e) (let ((g (facts-from e))) (if (if (no-value? g) #t (told-nothing? g)) #f (no-value? (facts-meet f g)))))
 (define (seen-kinds t)
   (cond ((sym? t) 0) ((not (pair? t)) (facts-kinds (value-facts t)))
         (else (case (%car t)

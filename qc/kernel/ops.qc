@@ -19,7 +19,7 @@
   (%f2i 1 (float) int total none () ((((%i2f (x (span -9007199254740992 9007199254740993)))) any x) (((%ffloor (%fdiv (%i2f (x (span 0 (%sub 9007199254740992 y)))) (%i2f (y (span 1 9007199254740993)))))) any (%div x y))) 28)
   (%len 1 (ptr) size quiet none () () 14) (%byte-len 1 (sym) size quiet none () () 23) (%symbyte 2 (sym int) byte total none () () 12) (%car 1 (list) field part none () ((((%cons x y)) any x)) 9)
   (%cdr 1 (list) field part none () ((((%cons x y)) any y)) 9) (%load 2 (ptr int) field slot none () () 31) (%store 3 (ptr int) field keeps none () () 10) (%slot 2 (ptr int) field slot none () () 31)
-  (%slot! 3 (ptr int) field keeps none () () 10) (%peek 1 (int) any memory none () () 1) (%word 1 (int) fits memory none () () 2) (%poke 2 (int) second acts none () () 5)
+  (%slot! 3 (ptr int) field keeps none () () 10) (%peek 1 (int) any memory none () () 1) (%word 1 (int) fits memory none () () 2) (%link 1 (int) int memory none () () 1) (%poke 2 (int) second acts none () () 5)
   (%read 2 (int int) int memory none () () 22) (%fetch 1 (int) int acts none () () 2) (%write 3 (int int int) int acts none () () 1) (%addr 1 () raw asks none () ((((%block-at x (y (span 0 140737488355328)))) any y)) 1) (%block-at 2 (top int) same total none () () 1)
   (%state 0 () raw memory none () () 1) (%madvise 3 (int int int) madvise acts none () () 823) (%pause 0 () int acts none () () 8)
   (%written 3 (int int int) written acts none () () 12113) (%seg-run 1 () seg runs none () () 1169)
@@ -39,7 +39,7 @@
   (%sys-link 1 (sym) never runs none () () ()) (%sys-emit 1 (top) int runs none () () ()) (%sys-enter 1 (int) never runs none () () ()) (%sys-keep 1 (sym) sym runs text () () 293)
   (%exit 1 (int) never asks none () () ()))))
 (define NO-RULE (quote (
-  (((acts acts runs)) any world) (((%store 0) (%store 1) (%slot! 0) (%slot! 1) %load %slot %peek %word %read %get32 %get64 %byte-len %symbyte %find %slice) any place)
+  (((acts acts runs)) any world) (((%store 0) (%store 1) (%slot! 0) (%slot! 1) %load %slot %peek %word %link %read %get32 %get64 %byte-len %symbyte %find %slice) any place)
   ((%store %slot! %cons %copy %head %as-block %addr %block-at) any carried)
   ((%car %cdr %f2i %fpow %fbits %sbits %single %sym2f %hash) (value) computed) ((%f2sym %symcat %symbytes) (value) written-out) ((%bitsf %f32 %bytes-new) (value) by-bits)
   ((%fpow %frem %fmul %fadd %fdiv %fsqrt %f32 %single %f2i %bitsf %fbits %sbits) any rounding)
