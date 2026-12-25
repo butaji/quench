@@ -1,10 +1,10 @@
 // Node-API: native addons call the C functions below. K.napi gives their names and parameters, read from Node's headers; here is only what each one does.
 // A shared object written at the first dlopen exports the names. Each jumps into the engine with its arguments copied to A; its status goes back the same way.
-const CODE = 'SbsREREREREREUmJA0mJewhJiXMQSYlTGEmJSyBNiUMoTYlLMPJBDxFDYEiNdCQISY17OLkFAAAA80ilU1VBVEFVQVZBV0iD7AhIvyIiIiIiIiIiMfZIuDMzMzMzMzMz/9BIg8QIQV9BXkFdQVxdW0m7ERERERERERFJiwPDSIn4SIn3SInWSInKTInBTYnISIPsCP/QSIPECEjB4BBIwfgQw1NIiftIi3sQSItzGP9TCEiJ3zH2W2oDWIN/BAB1F1ZXUIs/SInmahhaagFYDwVIg8QYMcDDahBYwzHA69tqAVjr1moCWOvRSItHCEiJBjHAw0iLfyAx9und////';
-// Where CODE's parts begin: enter copies the arguments and keeps the six registers that are C's (the frame's address stands at 2 and 114, the closure at 76, the engine's entry at 88); call(f, ...args) keeps f's result in 48 bits;
+const CODE = 'SbsREREREREREUmJA0mJewhJiXMQSYlTGEmJSyBNiUMoTYlLMPJBDxFDYEiNdCQISY17OLkFAAAA80ilSIPsCEi/IiIiIiIiIiIx9ki4MzMzMzMzMzP/0EiDxAhJuxERERERERERSYsDw0iJ+EiJ90iJ1kiJykyJwU2JyEiD7Aj/0EiDxAhIweAQSMH4EMNTSIn7SIt7EEiLcxj/UwhIid8x9ltqA1iDfwQAdRdWV1CLP0iJ5moYWmoBWA8FSIPEGDHAw2oQWMMxwOvbagFY69ZqAljr0UiLRwhIiQYxwMNIi38gMfbp3f///w==';
+// Where CODE's parts begin: enter copies the arguments (the frame's address stands at 2 and 94, the closure at 66, the engine's entry at 78); call(f, ...args) keeps f's result in 48 bits;
 // work(w) runs an async work on its thread; the last four are the functions any thread may call: they write {kind, handle, data} to the pipe of the main thread; uv_async_send does it for the function whose address its handle keeps.
-const PARTS = { quench_call: 126, quench_work: 163, napi_call_threadsafe_function: 220, napi_acquire_threadsafe_function: 224, napi_release_threadsafe_function: 229, napi_get_threadsafe_function_context: 234, uv_async_send: 244 }, MUTEX = ['init', 'destroy', 'lock', 'unlock'];
-MUTEX.forEach((n, i) => { PARTS['uv_mutex_' + n] = 255 + 14 * i; }); // libuv's mutex is pthread's: xor esi, esi; mov rax, pthread's; jmp rax
+const PARTS = { quench_call: 106, quench_work: 143, napi_call_threadsafe_function: 200, napi_acquire_threadsafe_function: 204, napi_release_threadsafe_function: 209, napi_get_threadsafe_function_context: 214, uv_async_send: 224 }, MUTEX = ['init', 'destroy', 'lock', 'unlock'];
+MUTEX.forEach((n, i) => { PARTS['uv_mutex_' + n] = 235 + 14 * i; }); // libuv's mutex is pthread's: xor esi, esi; mov rax, pthread's; jmp rax
 /** The shared object with the functions NAMES: number i enters the engine with i in rax. */
 const library = (names, code) => {
   const all = [...names, ...Object.keys(PARTS)], syms = 288, strs = syms + 24 * (all.length + 1), text = '\0' + all.join('\0') + '\0', hash = strs + text.length + 7 & ~7, at = hash + 16 + 4 * all.length + 15 & ~15, stubs = at + code.length, dyn = stubs + 10 * names.length + 4095 & ~4095;
@@ -20,9 +20,9 @@ const library = (names, code) => {
 };
 /** Loads a shared object whose functions named as FNS's run those: the arguments come in the frame A, the number a function returns goes back. */
 export const natives = (N, A, fns, flags = 0) => {
-  const run = Object.values(fns), code = new Uint8Array(255 + 14 * MUTEX.length), v = new DataView(code.buffer), far = (o, x) => v.setBigUint64(o, BigInt(x), true);
-  code.set(Uint8Array.fromBase64(CODE)); MUTEX.forEach((n, i) => { code.set([0x31, 0xf6, 0x48, 0xb8], 255 + 14 * i); far(259 + 14 * i, N.c('dlsym', 0, `pthread_mutex_${n}\0`)); code.set([0xff, 0xe0], 267 + 14 * i); });
-  const [apply, at, held] = N.H.entry(() => { const r = run[A[0]](); A[0] = r; A[1] = Math.floor(r / 2 ** 32); }); far(2, N.addr(A)); far(114, N.addr(A)); far(76, at); far(88, apply); (N.stubs ??= []).push(held, A);
+  const run = Object.values(fns), code = new Uint8Array(235 + 14 * MUTEX.length), v = new DataView(code.buffer), far = (o, x) => v.setBigUint64(o, BigInt(x), true);
+  code.set(Uint8Array.fromBase64(CODE)); MUTEX.forEach((n, i) => { code.set([0x31, 0xf6, 0x48, 0xb8], 235 + 14 * i); far(239 + 14 * i, N.c('dlsym', 0, `pthread_mutex_${n}\0`)); code.set([0xff, 0xe0], 247 + 14 * i); });
+  const [apply, at, held] = N.H.entry(() => { const r = run[A[0]](); A[0] = r; A[1] = Math.floor(r / 2 ** 32); }); far(2, N.addr(A)); far(94, N.addr(A)); far(66, at); far(78, apply); (N.stubs ??= []).push(held, A);
   const so = library(Object.keys(fns), code), fd = N.sys('memfd_create', 'natives', 1); N.sys('write', fd, so, so.length);
   const lib = N.c('dlopen', `/proc/self/fd/${fd}`, N.C.RTLD_NOW | flags); if (!lib) throw new Error(N.cstr(N.c('dlerror'))); N.sys('close', fd); return lib;
 };
