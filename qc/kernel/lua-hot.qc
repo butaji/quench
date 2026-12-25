@@ -3,7 +3,7 @@
 (define (learned?) (-> () truth) (not (%null? (%load (prog) S-LEARNED))))
 (define (sites-none) (-> () Sites) (sites-new (quote ()) (quote ())))
 (define (noted-apart make) (changes learning)
-  (if (learned?) (noted-in (sites-none) make) (let ((made (make))) (begin (if (learned?) (sites-into (sites-none)) 0) made))))
+  (if (learned?) (noted-in (sites-none) make) (make)))
 (define (held-code v) (-> (Value) Value) (if (fn? v) v (quote ())))
 (define (body-cost look body) (-> (Look Written) int)
   (match look ((Look _ tree source _ _) (match body ((Written text _ _) (if (%eq? source (%car text)) (%sub INLINE-ROOM (less-nodes (func-in tree text) INLINE-ROOM)) 0))))))
