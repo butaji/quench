@@ -19,7 +19,7 @@
 (define (late-given ps as) (if (if (pair? ps) (pair? as) #f) (if (sym? (%car as)) (%cons (%cons (%car ps) (%car as)) (late-given (%cdr ps) (%cdr as))) (late-given (%cdr ps) (%cdr as))) (quote ())))
 (define (deep-given ps as r)
   (if (if (pair? ps) (pair? as) #f)
-      (if (if (sym? (%car as)) #t (given-part? (%car as))) (deep-given (%cdr ps) (%cdr as) r)
+      (if (if (pair? (%car as)) (%eq? (%car (%car as)) (quote quote)) #t) (deep-given (%cdr ps) (%cdr as) r)
           (if (own-names? (list1 (%car ps)) as) (let ((u (deep-given (%cdr ps) (%cdr as) r))) (if (pair? u) (list (bound-in (%car ps) (%car as) (%car u))) (quote ()))) (quote ())))
       (list r)))
 (define (known-tree? e) (-> (rterm) truth) (if (pair? e) (if (%eq? (%car e) (quote quote)) (pair? (cadr e)) #f) #f))
