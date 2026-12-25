@@ -185,6 +185,8 @@
          (r (run-one (list (qx) (quote show) (quote reasons) file))))
     (Law name (if (if (ran? r) (has-text? answer (out-of r)) #f) #t "incorrect evidence at call join"))))
 (define (cleaned-programs) (-> () (seq data)) (all-kids (quote (
+  (ring-inside (fn (q n) (let ((go (fn (a b) (if (%eq a n) 0 (let ((z (%pause))) (nx (%add a 1) b))))) (nx (fn (c d) (go c d)))) (go 0 0)))
+    (fn (q n) (let ((go:32.>1.i0.0. (fn (a:1.) (if (%eq a:1. n) 0 (let ((z:1. (%pause))) (go:32.>1.i0.0. (%add a:1. 1))))))) (let ((v%1:1.i0.0. (go:32.>1.i0.0. 0))) 0))))
   (same-float (fn (x) (let ((f (fn (a) (if (%flt a 1.25) 1 0)))) (if x (f 0.0) (f 0.0))))
     (fn (x) 1))
   (zero-bits-agree (fn (x) (let ((f (fn (a) (if (%eq (%fbits a) 0) 1 0)))) (if x (f -0.0) (f -0.0))))
