@@ -139,21 +139,22 @@
   (if (%null? as) 1
       (let ((a (%car as)))
         (if (if (dyn? a) 1 (if (%null? (cadr a)) 0 1)) 0
-            (if (sites-static? fx (caddr a)) (statics? fx (%cdr as)) 0)))))
+            (if (sites-static? fx (caddr a)) (begin (lists-asked fx (%load (%load fx NUMS) CUR) (caddr a)) (statics? fx (%cdr as))) 0)))))
+(define (lists-asked fx u ss) (if (%null? ss) 0 (let ((asks (%load (%load fx ASKS) u))) (if (if (pair? asks) (%eq? (%car asks) ss) #f) 0 (asks-at! fx u (%cons ss asks))))))
 (define (sites-static? fx ss) (cond ((%null? ss) 1) ((%eq (static-site? fx (%car ss)) 1) (sites-static? fx (%cdr ss))) (else 0)))
 (define (static-site? fx s)
   (begin (watch fx s)
-         (if (%eq (%load (%load (%load fx COLS) NS) s) 1) 0 (begin (noted fx ASKED s (%load (%load fx NUMS) CUR)) 1))))
-(define (noted fx row s x) (if (%eq (first-time? fx (%add s (if (%eq row ASKED) ASKED-KEY WITHIN-KEY)) x) 1) (ints-at! fx row s (%cons x (%load (%load (%load fx ROWS) row) s))) 0))
+         (if (%eq (%load (%load (%load fx COLS) NS) s) 1) 0 1)))
+(define (noted fx s x) (if (%eq (first-time? fx (%add s WITHIN-KEY) x) 1) (ints-at! fx WITHIN s (%cons x (%load (%load (%load fx ROWS) WITHIN) s))) 0))
 (define (watch fx s)
   (if (%eq (%load (%load (%load fx COLS) WATCHED) s) 1) 0
       (begin (int-at! fx WATCHED s 1) (watch-value fx s (%load (%load (%load fx AVS) A1) s)) (watch-value fx s (%load (%load (%load fx AVS) A2) s)))))
 (define (watch-value fx s a)
   (cond ((%eq (%load (%load (%load fx COLS) NS) s) 1) 0) ((dyn? a) (ends-static fx s)) ((pair? (cadr a)) (ends-static fx s))
-        (else (each (fn (c) (begin (watch fx c) (if (%eq (%load (%load (%load fx COLS) NS) c) 1) (ends-static fx s) (noted fx WITHIN c s)))) (caddr a)))))
+        (else (each (fn (c) (begin (watch fx c) (if (%eq (%load (%load (%load fx COLS) NS) c) 1) (ends-static fx s) (noted fx c s)))) (caddr a)))))
 (define (ends-static fx s)
   (if (%eq (%load (%load (%load fx COLS) NS) s) 1) 0
-      (begin (int-at! fx NS s 1) (each (fn (u) (enq fx u)) (%load (%load (%load fx ROWS) ASKED) s)) (each (fn (o) (ends-static fx o)) (%load (%load (%load fx ROWS) WITHIN) s)))))
+      (begin (int-at! fx NS s 1) (int! fx ENDED 1) (each (fn (o) (ends-static fx o)) (%load (%load (%load fx ROWS) WITHIN) s)))))
 (define (ae-sel fx a arr)
   (let ((d (if (%eq (%car a) 1) (list 1 (quote ()) (quote ()) (av-fs a)) BOT)))
     (join fx d (join-many fx (map (fn (x) (rd fx arr x)) (caddr a))))))
