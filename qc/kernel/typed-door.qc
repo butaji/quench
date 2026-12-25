@@ -49,6 +49,6 @@
         ((shift) (shift-of (read-name-term (kid t 1)) (term-read (kid t 2))))
         ((reset) (reset-of (term-read (kid t 1))))
         (else (call-of (term-read (%car t)) (map term-read (all-kids (kids-from t 1))))))))
-(define (read-leaf-term t) (-> (data) rterm) (cond ((sym? t) t) ((int? t) t) ((flt? t) t) (else (fail (list (quote not-a-term) t)))))
+(define (read-leaf-term t) (-> (data) rterm) (if (sym? t) t (value-term t)))
 (define (read-name-term x) (-> (data) rname) (if (sym? x) (name-kept x) (fail (list (quote not-a-name) x))))
 (define (read-bind-term b) (-> (data) rbind) (let-bind (read-name-term (kid b 0)) (term-read (kid b 1))))
