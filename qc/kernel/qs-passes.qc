@@ -4,7 +4,7 @@
   (if (pair? xs) (if (pair? vs) (%cons (Bind (%car xs) (%car vs)) (binds-zip (%cdr xs) (%cdr vs))) (quote ())) (quote ())))
 ;; Every value that mix hands over says its kind; one that does not stops the printing.
 (define (kind-stated! cx x) (-> (PCx sym) int) (if (%eq (num-at cx KINDED) 1) (if (states-kind? x) 0 (fail (list (quote value-without-a-kind) x))) 0))
-(define (states-kind? x) (-> (sym) truth) (if (if (%eq (%symbyte x 2) 107) (%eq (%symbyte x 1) 37) #f) #t (%lt 0 (%find x "%k" 1))))
+(define (states-kind? x) (-> (sym) truth) (if (if (%eq (%symbyte x 2) 107) (%eq (%symbyte x 1) 37) #f) #t (if (%lt 0 (%find x "%k" 1)) #t (not (%eq (%car (sn-named x)) SN-ALL)))))
 (define (bind-stated! cx c) (-> (PCx Bind) int) (match (bind-value c) ((Fun _ _) 0) ((Lit _) 0) (else (kind-stated! cx (bind-name c)))))
 (define (rename cx e) (-> (PCx Expr) Expr) (fills cx)
   (match e
