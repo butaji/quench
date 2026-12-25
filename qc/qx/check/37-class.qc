@@ -10,6 +10,8 @@
         (CkAloneWrong (quote module-argument-wrong.qc) "a shadowed module argument inherited the outer type")
         (CkAlone (quote literal-head.qc))
         (CkAloneWrong (quote literal-head-wrong.qc) "a head test lost its matching payload type")
+        (CkAlone (quote literal-shared.qc))
+        (CkAloneWrong (quote literal-shared-wrong.qc) "a shared literal proof replaced the other component")
         (CkAlone (quote literal-tail.qc))
         (CkAloneWrong (quote literal-tail-wrong.qc) "a tail test lost its nonmatching payload type")
         (CkAlone (quote project-pair.qc))

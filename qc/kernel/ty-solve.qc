@@ -36,11 +36,12 @@
 (define (open-low? l) (-> (Type) truth) (match l ((Open _ _) #t) (else #f)))
 (define (plain-up? u open) (-> (Type truth) truth)
   (match u ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Below _ _) #t) ((Open _ _) #t) ((Union _ _ _) #t) ((Cell _ _ _) (not open)) ((Arrow _ _ _ _) (not open)) ((Read _ _ _) (not open)) ((Wrote _ _ _ _) (not open)) (else #f)))
-(define (literal-edge? l t) (-> (Type Test) truth)
-  (match t
-    ((HeadIs _ test) (match l ((Cell _ a _) (literal-comparison? a test)) (else #f)))
-    ((TailIs _ test) (match l ((Cell _ _ b) (literal-comparison? b test)) (else #f)))
-    (else (literal-comparison? l t))))
+(define (pending-literal st l u to x test acc) (-> (State Type Type Type Type Test Pairs) Pairs)
+  ;; A projection proves a fact about the component. Only the original
+  ;; value can flow to the consumer, including its untested sibling.
+  (if (literal-comparison? x test)
+      (if (bottom? (literal-fact! st x test)) acc (queue-pair st l to acc))
+      (queue-pair st l u acc)))
 (define (literal-comparison? l t) (-> (Type Test) truth)
   (match l ((Const _ _) (match t ((IsLit _ _) #t) ((NotLit _ _) #t) (else #f))) (else #f)))
 (define (literal-fact! st l t) (-> (State Type Test) Type)
@@ -62,11 +63,9 @@
               ;; intersections still need the original narrowing operation.
               (let ((part (%and k m)))
                 (if (%eq part 0) acc (queue-pair st l (if (%eq part k) to u) acc))))))
-          ;; A literal comparison on a constant can only pass the value
-          ;; through or discard it. Resolve it before queuing a test edge.
-          (else (if (literal-edge? l t)
-                    (if (bottom? (literal-fact! st l t)) acc (queue-pair st l to acc))
-                    (queue-pair st l u acc)))))))
+          ((HeadIs _ test) (match l ((Cell _ a _) (pending-literal st l u to a test acc)) (else (queue-pair st l u acc))))
+          ((TailIs _ test) (match l ((Cell _ _ b) (pending-literal st l u to b test acc)) (else (queue-pair st l u acc))))
+          (else (pending-literal st l u to l t acc))))))
     ((Taken _ g to) (match l ((Holds _ f m) (taken! st f m g to acc)) (else (queue-pair st l u acc))))
     (else (queue-pair st l u acc))))
 (define (queue-pair st l u acc) (-> (State Type Type Pairs) Pairs)
