@@ -14,7 +14,7 @@
 (define (gv-literal? x) (if (pair? x) (%eq? (%car x) (quote quote)) (not (sym? x))))
 (define (gv-names? r own x) (if (sym? x) (pair? (names-get own x)) (equal? r x)))
 (define (gv-word st t)
-  (let* ((p (gv-base t)) (k (kl-read st t)) (x (fresh-of st (quote w) p t)))
+  (let* ((p (gv-base t)) (k (key-index (kl-read st t))) (x (fresh-of st (quote w) p t)))
     (cond ((%lt k KL-CAR) (word-named x k)) ((owned-name? p) (stem-with x (if (%eq k KL-CAR) (quote a~) (quote d~)))) (else x))))
 (define (gv-more r rs) (if (any? (fn (q) (equal? (cadr r) (cadr q))) rs) rs (%cons r rs)))
 (define (gv-front st ps t got)
@@ -30,7 +30,7 @@
 (define (gv-reads st low ps t got)
   (cond ((not (pair? t)) got) ((case (%car t) ((quote fn) #t) (else #f)) got)
         (else (let ((more (fold-term (fn (x g) (gv-reads st low ps x g)) got t)))
-          (if (if (%le low (kl-read st t)) (pair? (names-get ps (kl-base t))) #f) (gv-more (list 0 t) more) more)))))
+          (if (if (%le low (key-index (kl-read st t))) (pair? (names-get ps (kl-base t))) #f) (gv-more (list 0 t) more) more)))))
 (define (gv-chosen st t rows)
   (if (%null? rows) rows
       (let* ((tab (gv-named rows)) (m (hm-new (%add 1 (gv-size rows)))) (_ (gv-in st tab m (quote ()) t))) (gv-settled m rows))))

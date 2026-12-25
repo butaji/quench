@@ -35,7 +35,7 @@
         ((kl-calm? t) (kl-ended-all st kn (%cdr t))) (else (kl-kept (kl-ended-all st kn (rd-args t)) (wrote-by (%load st R-WROTE) (%car t))))))
 (define (kl-word st t) (typed-key (kl-key st (kl-slot t)) (kn-shapes (rd-args t))))
 (define (typed-slot t) (%or KL-SLOT (%mul KEY-SHAPE (shape-no (kn-shapes (rd-args t))))))
-(define (kl-kept kn rows) (cond ((%null? rows) kn) ((%eq? rows ANY-WRITES) (kl-pairs kn)) (else (map-kept (fn (k) (kl-stands? rows k)) kn))))
+(define (kl-kept kn rows) (cond ((%null? rows) kn) ((writes-any? rows) (kl-pairs kn)) (else (map-kept (fn (k) (kl-stands? rows k)) kn))))
 (define (kl-stands? rows k) (let ((n (key-index k))) (if (if (%lt n KL-CAR) #t (%eq n KL-SLOT)) (not (rows-end? rows (key-shape k) (if (%eq n KL-SLOT) -1 (slot-bit n)))) #t)))
 (define (kl-ended-all st kn ts) (fold (fn (x k) (kl-ended st k x)) kn ts))
 (define (kl-calm? t) (if (not (pair? t)) #t (kl-calm-op? t)))
