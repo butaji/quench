@@ -1,6 +1,6 @@
 (define (given st t n)
   (let* ((s (loops-seen t)) (all (fold (fn (f got) (gv-offered st s f got)) (quote ()) (loops-in t))) (rows (gv-chosen st t all)))
-    (if (%null? rows) t (let ((u (watched st t (gv-put st (gv-named rows) t)))) (if (%eq n 0) u (given st u (%sub n 1)))))))
+    (if (%null? rows) t (let ((u (watched st (quote gv-put) t (gv-put st (gv-named rows) t)))) (if (%eq n 0) u (given st u (%sub n 1)))))))
 (define (gv-offered st s f got)
   (if (hm-get (%load s SN-ESC) (%car f)) got
       (let* ((own (cadr (cadr f))) (ps (names-set own)) (b (caddr (cadr f))) (front (%car (gv-front st ps b (quote ())))) (rs (keep (fn (r) (not (gv-tag? (cadr r) b))) (gv-reads st KL-CAR ps b front))))
@@ -83,7 +83,7 @@
         (if (%eq? u e) b (let-bind (%car b) u)))))
 (define (gv-base t) (let ((b (kl-base t))) (if (sym? b) b (quote p))))
 (define (reads-opened st t)
-  (let ((tab (fold (fn (f got) (gv-openable st f got)) (quote ()) (loops-in t)))) (if (%null? tab) t (watched st t (once-named st (gv-opened st tab (hm-new 8) (quote ()) t))))))
+  (let ((tab (fold (fn (f got) (gv-openable st f got)) (quote ()) (loops-in t)))) (if (%null? tab) t (watched st (quote gv-opened) t (once-named st (gv-opened st tab (hm-new 8) (quote ()) t))))))
 (define (gv-openable st f got)
   (let ((ps (cadr (cadr f))) (b (caddr (cadr f))))
     (if (fits? b SHARE-SIZE) (if (%null? (gv-reads st 0 (names-set ps) b (quote ()))) got (names-put got (%car f) (list (quote ()) ps b))) got)))
