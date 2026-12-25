@@ -95,6 +95,7 @@
           (only-answer-in-a-condition (fn (x) (let ((g (fn (a b) (if (if (%eq? a 0) (%eq? b 0) #f) 1 2)))) (%cons (g 0 x) (g 0 1))))
                                       (fn (x) (let ((g (fn (b) (if (%eq? b 0) 1 2)))) (%cons (g x) (g 1)))))
           (constant-answers-in-a-condition (fn (x f) (if (if (%lt x 7) (if (%lt (f x) 3) (quote #f) (quote #t)) (quote #t)) 1 2)) same)
+          (a-second-round-keeps-earlier-names (fn (g h) (let ((read%0 (h 0))) (let ((read%1 (h 1))) (let ((v%1 ((%load g 0) (quote a)))) (%cons v%1 (%cons (h read%0) (h read%1))))))) same)
           (never-reached (fn (x) (let ((f (fn (n) (if (%eq? n 0) (%cons n 1) (if (%eq? (x n) 7) (%cons n 2) (%cons n 3)))))) (f 0)))
                          (fn (x) (let ((f (fn (n) (%cons n 1)))) (f 0))))
           (never-called (fn (x) (let ((g (fn (y) (if (%eq? (x y) 7) 1 2)))) (%car x)))
