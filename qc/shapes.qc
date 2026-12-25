@@ -535,7 +535,7 @@
  (gives cr-out rterm)
  (takes cr-let sxb crloop rterms rlet)
  (gives cr-let rterm)
- (takes cr-shared sxb crloop rterms rlet rname rname)
+ (takes cr-shared sxb crloop rterms rlet)
  (gives cr-shared rterm)
  (takes cr-down crloop rterm)
  (gives cr-down rterm)
