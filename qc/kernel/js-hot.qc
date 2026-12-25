@@ -96,6 +96,8 @@
   (match l ((Later mk make) (if (%null? mk) (let ((mk (make))) (begin (%store l 0 mk) (%store l 1 (fn () mk)) mk)) mk))))
 (define (placed cb hot run) (-> (SelfCell (or JSFn nil) JSFn) JSFn) (changes cb)
   (begin (quote apart) (%store cb 1 hot) (match cb ((SelfCell f _) (if (%null? f) 0 (begin (fn-run-put f run) (name-refreshed f (find f (quote name))))))) run))
+(define (called-once! w go) (-> (Warm (-> (JSValue JSValue JSValue) int)) int) 0)
+(define (turned-once! p go) (-> (Spot (-> (Env) int)) int) 0)
 (define (other-version heat cold unit) (-> (Heat Routine Asked) Routine) cold)
 (define (sampled heat w) (changes heat) (fills w)
   (fn (env home cb) ((ticked heat w (quote ()) (quote ()) (quote ())) env home cb)))
@@ -335,6 +337,7 @@
 (define (held-code v) (-> (Value) (or nil JSObject)) (if (js-fn? v) v (quote ())))
 (define (hot-of? f h) (-> (Value Hot) bool) (let ((g (%load h 1))) (if (%null? g) #f (if (%eq? f g) #t #f))))
 (define (body-cost look written) (-> (Look Written) int) (let ((n (%shr (extent-size (written-text written)) 2))) (if (%lt n INLINE-ROOM) n INLINE-ROOM)))
+(define TURN-ROOM 0)
 (define (callee-from look written who env) (-> (Look Written Held Frame) any)
   (match look
     ((Look heat _ _ left path)
