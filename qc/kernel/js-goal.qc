@@ -1,6 +1,6 @@
 (data (NameSet bare) (NoNames (v nil)) (Names (v (pair (pair int (pair sym bool)) (pair NameSet NameSet)))))
 (data (Eval list) ((Eval = eval) (strict int) (in-fn int) (super-prop int) (super-call int) (in-field int) (privs (seq sym)) (types Types)))
-(data Past (Past (cx int) (at int)))
+(data Past (Past (cx int) (at int)) (Trusted (goal Goal)))
 (data (Goal bare) (Named (name sym)) (InEval (eval Eval)) (Again (past Past)))
 (data (Types list) ((NoTypes = no-types)) ((NamesTyped = names-typed) (nums NameSet) (rows NameSet)))
 (define (file-end name n) (-> (sym int) sym) (let ((m (%byte-len name))) (if (%lt m n) "" (%slice name (%sub m n) m))))
