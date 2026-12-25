@@ -275,7 +275,11 @@ const keep = (...names) => {
   for (const id in compiled) if (!kept[id]) delete compiled[id]; for (const id in needs) delete needs[id];
 };
 delete globalThis.$262;
-{ const { options, argv, env, usual } = N, asked = (o, f) => new Proxy(o, { get(t, k) { if (typeof k === 'string') f(k, t[k]); return t[k]; } });
+// Nothing of the run that builds the image may stay in it. While Node's steps run here, no call reaches the system: the folder is '', which Node reads as not asked yet, and a process has no number.
+// A step that asks for anything else stops the build.
+{ const { options, argv, env, usual } = N, { call } = H, unknown = { getcwd: 1, getpid: 0, getppid: 0 }, wrong = [], asked = (o, f) => new Proxy(o, { get(t, k) { if (typeof k === 'string') f(k, t[k]); return t[k]; } });
+  H.call = (n) => { const k = Object.keys(SYS).find((k) => SYS[k] === n); if (!(k in unknown)) wrong.push(k); return unknown[k] ?? -C.ENOSYS; };
   N.argv = ['node', 'main']; N.env = asked({}, (k) => usual.env.includes(k) || usual.env.push(k)); N.options = asked(options, (k, v) => usual.options.push([k, v])); N.binding('process_methods').patchProcessObject(process);
-  usual.ahead(); Object.assign(N, { options, argv, env }); N.binding('process_methods').patchProcessObject(process); }
+  usual.ahead(); Object.assign(N, { options, argv, env }); N.binding('process_methods').patchProcessObject(process); H.call = call;
+  if (wrong.length) throw new Error(`Node's start asks the system for ${wrong} while the image is built`); }
 if (dev) N.main(); else { N.boot.main = N.main; N.boot.keep = keep; Object.defineProperty(globalThis, HOOK, { __proto__: null, value: N.main, configurable: true }); }
