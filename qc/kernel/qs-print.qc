@@ -121,7 +121,9 @@
         ((Apply f es) (match (join-at cx f) ((EnvJoin label fl) (jump-join! cx label fl es)) (else (give-word! cx e to k))))
         (else (give-word! cx e to k)))))))
 (define (give-word! cx e to k) (-> (PCx Expr sym int) int) (fills cx)
-  (let* ((v (value cx e)) (w (if (%eq k 0) (bx cx v) (as-raw cx v k)))) (emit! cx (list (quote jump) (list to w)))))
+  (let* ((v (value-as cx e k)) (w (if (%eq k 0) (bx cx v) (as-raw cx v k)))) (emit! cx (list (quote jump) (list to w)))))
+;; A name whose number is wanted is read as the number: made into a word first, it would be tested for a fit that nobody asks.
+(define (value-as cx e k) (-> (PCx Expr int) (or sym int)) (fills cx) (match e ((Name _) (if (%eq k 0) (value cx e) (arg-val cx e))) (else (value cx e))))
 (define (branching? e) (-> (Expr) truth)
   (match e ((If _ _ _) #t) ((Let bs b) (match (join-in bs) ((Join _ _ _) #t) (else (branching? b)))) (else #f)))
 (define (value-of-name cx x e) (-> (PCx sym Expr) (or sym int)) (fills cx)
@@ -421,9 +423,12 @@
 (define (given-kinds! cx ws ps fl) (-> (PCx (seq data) (seq (or sym nil)) (seq int)) int) (fills cx)
   (if (if (pair? ws) (if (pair? ps) (pair? fl) #f) #f)
       (begin (cond ((%eq (%car fl) RAW-FLOAT) 0)
-                   (else (emit! cx (list (quote is) (%car ws) (cond ((%eq (%car fl) RAW-INT) KIND-RAW) ((sym? (%car ps)) (if (points? cx (%car ps)) KIND-REF KIND-NUMBER)) (else KIND-REF))))))
+                   ((%eq (%car fl) RAW-INT) (emit! cx (%cons (quote is) (%cons (%car ws) (%cons KIND-RAW (if (sym? (%car ps)) (range-told (told-of (%load cx FACTS) (%car ps))) (quote ())))))))
+                   (else (emit! cx (list (quote is) (%car ws) (cond ((sym? (%car ps)) (if (points? cx (%car ps)) KIND-REF KIND-NUMBER)) (else KIND-REF))))))
              (given-kinds! cx (%cdr ws) (%cdr ps) (%cdr fl)))
       0))
+;; A number that is given bare says what is proven of it when it is never less than zero: the least and the most.
+(define (range-told f) (-> (snfact) (seq int)) (if (if (sn-closed? f) (%le 0 (cadr f)) #f) (list (cadr f) (caddr f)) (quote ())))
 (define (bind-each! cx xs vs) (fills cx) (each2 (fn (x v) (bind! cx x v)) xs vs))
 (define (stays cx t name ps good)
   (match t

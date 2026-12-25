@@ -58,7 +58,7 @@
   (let ((op (name-in-term (kid i 0))) (a (kids-from i 1)))
     (case op
       ((=) (let ((v (bd-rhs! d (name-in-term (kid i 2)) (kids-from i 3)))) (begin (bd-out! d v) (tab-set (%load d BD-VALS) (name-in-term (kid i 1)) v))))
-      ((is) (told-kind! (bd-val! d (kid a 0)) (int-in-term (kid a 1))))
+      ((is) (let ((v (bd-val! d (kid a 0)))) (begin (if (pair? (kids-from a 2)) (told-range! v (int-in-term (kid a 2)) (int-in-term (kid a 3))) 0) (told-kind! v (int-in-term (kid a 1))))))
       ((at) (let* ((n (bd-name! d (name-in-term (kid a 0)))) (l (bd-let! d (name-in-term (kid a 1))))) (begin (%store d BD-LOC (%add 1 (%add n (%shl l 16)))) 0)))
       ((store istore8 istore16 istore32)
        (let* ((x (bd-val! d (kid a 1))) (p (bd-val! d (kid a 2))) (v (bd-form! d (quote store) p (no-for d) (int-in-term (kid a 3)))))

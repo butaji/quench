@@ -382,7 +382,7 @@
     ((Shift _ _) (fail (quote unrenamed)))
     (else (give-word cx e))))
 (define (give-word cx e) (-> (PCx Expr) int) (fills cx)
-  (let ((v (as-given-out cx (level-given cx (value cx e))))) (begin (at! cx (quote return)) (emit! cx (list (quote return) v)))))
+  (let ((v (as-given-out cx (level-given cx (value-as cx e (num-at cx GIVES-RAW)))))) (begin (at! cx (quote return)) (emit! cx (list (quote return) v)))))
 (define (as-given-out cx v) (-> (PCx (or sym int)) (or sym int)) (fills cx) (let ((k (num-at cx GIVES-RAW))) (if (%eq k 0) (bx cx v) (as-raw cx v k))))
 ;; What a function gives back is known of its name: a number that always fits is not asked again whether it does.
 (define (level-given cx v) (-> (PCx (or sym int)) (or sym int)) (fills cx)
