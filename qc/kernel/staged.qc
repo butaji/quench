@@ -1,4 +1,4 @@
-(define (bta-staged term snames asks rows) (-> (data syms syms placerows) (pair annp any))
+(define (bta-staged term snames asks rows) (-> (data syms syms placerows) (pair annp data))
   (let* ((cut (cut-top (places-told term rows))) (run (facts-with COPY-ROOM cut)) (made (analyzed-run 1 cut snames run)) (fx (%car made)))
     (begin (stage-names! fx)
            (list (%cdr made)
