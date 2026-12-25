@@ -101,7 +101,7 @@
       n))
 (data Built (Built (f Fn) (lets (seq sym)) (ops (seq sym))))
 (define (built cx f) (-> (PCx data) Built)
-  (let* ((name (name-in-term (kid f 1))) (s (kid f 2)) (bs (items-from f 3)) (n (fold (fn (b n) (len-from (all-kids b) n)) 0 bs)) (blocks (len-from bs 0))
+  (let* ((name (name-in-term (kid f 1))) (s (kid f 2)) (bs (kids-from f 3)) (n (fold (fn (b n) (len-from (all-kids b) n)) 0 bs)) (blocks (len-from bs 0))
          (fn0 (new-fn (way-code (name-in-term (kid s 0))) (%add 4 (%mul 2 blocks)) name))
          (d (Build cx fn0 (tab-new n) name (tab-new n) (tab-new blocks) (tab-new 16) (quote ()) (quote ()) (quote ()) 0 (no-block fn0) 0 0 (quote ()) 0)))
     (begin (fold (fn (b k) (begin (tab-put! (%load d BD-BLOCKS) (name-in-term (kid b 1)) k) (add-block! fn0 #f) (%add k 1))) 0 bs)

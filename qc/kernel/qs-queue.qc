@@ -15,8 +15,9 @@
 (define (shared-asked! cx name code n) (fills cx) (helper! cx (SharedJob name code n)))
 ;; What a shared body gives is known by which it is: an answer or a number, or what it has just made.
 (define (shared-kind name) (-> (sym) int)
-  (case name ((kq.same-long kq.eq kq.eq-float kq.eq-rest kq.symbyte kq.bytelen kq.byteset kq.hash) KIND-NUMBER) ((kq.box kq.refill kq.slice kq.symcat) KIND-REF) (else KIND-ANY)))
-(define (shared-call cx name as) (fills cx) (shared-got cx name as (shared-kind name)))
-(define (unboxed cx w) (fills cx) (shared-got cx (quote kq.unbox) (list w) KIND-RAW))
-(define (shared-got cx name as kind) (fills cx) (begin (shared-emit! cx name -1 as) (memory cx kind (list (quote %stt)) (%mul 8 (S-RESULT)))))
+  (case name
+    ((kq.unbox) KIND-RAW) ((kq.same-long kq.eq kq.eq-float kq.eq-rest kq.symbyte kq.bytelen kq.byteset kq.hash kq.far%hash) KIND-NUMBER)
+    ((kq.box kq.refill kq.slice kq.symcat kq.far%slice kq.far%symcat) KIND-REF) (else (fail (list (quote helper-without-kind) name)))))
+(define (shared-call cx name as) (fills cx) (begin (shared-emit! cx name -1 as) (memory cx (shared-kind name) (list (quote %stt)) (%mul 8 (S-RESULT)))))
+(define (unboxed cx w) (fills cx) (shared-call cx (quote kq.unbox) (list w)))
 (define (sig-shared code n) (-> (int int) data) (list (if (%lt code 0) (quote keep) (quote tail)) (i64s n) (quote ())))

@@ -334,7 +334,7 @@
 ;; that the value is no pointer, that nothing is noted just now, or that the note was made.
 ;; It is asked of the forms as they were printed. An address the program took apart itself, by %addr, is its own affair, and kq.old is what makes the notes.
 ;; What is known on the way: the objects made since the last call that may collect, what was written where with no note yet, and what the state says was written last. The call that made room stands among the objects until another call.
-(data Owed (Owed (what Ins) (where Ins)))
+(data Owed (Owed (what Ins) (where Ins) (off int)))
 (data Notes (Notes (fresh (seq Ins)) (owed (seq Owed)) (at (seq Ins)) (new (seq Ins))))
 (data (NoteTab bare) (InNotes (words (block (rest (seq Notes))))))
 (define (is-in? v vs) (-> (Ins (seq Ins)) truth) (any? (fn (w) (if (%eq? v w) #t #f)) vs))
@@ -351,12 +351,18 @@
     ((Notes fresh owed at new)
      (case (i-op v)
        ((load) (if (if (at-state? v state (S-CURSOR)) #t (if (at-state? v state (S-RESULT)) (any? makes-room? fresh) #f)) (Notes (%cons v fresh) owed at new) n))
-       ((store) (cond ((at-state? v state (S-OLD-AT)) (Notes fresh owed (list1 (i-c v)) new)) ((at-state? v state (S-OLD-NEW)) (Notes fresh owed at (list1 (i-c v)))) ((owing? v fresh) (Notes fresh (%cons (Owed (i-c v) (i-a v)) owed) at new)) (else n)))
+       ((store) (cond ((at-state? v state (S-OLD)) (Notes fresh owed (list1 (i-c v)) new)) ((at-state? v state (S-OLD-AT)) (Notes fresh owed (%cons (i-c v) at) new)) ((at-state? v state (S-OLD-NEW)) (Notes fresh owed at (list1 (i-c v)))) ((owing? v fresh) (Notes fresh (%cons (Owed (i-c v) (i-a v) (i-imm v)) owed) at new)) (else n)))
        ((call call_indirect)
         (if (collects? calm v) (Notes (if (makes-room? v) (list1 v) (quote ())) (quote ()) (quote ()) (quote ()))
             (Notes (keep (fn (x) (not (op-is? x (quote call)))) fresh) (if (%eq? (%load v I-NAME) (quote kq.old)) (keep (fn (o) (not (told? o at new))) owed) owed) (quote ()) (quote ()))))
        (else n)))))
-(define (told? o at new) (-> (Owed (seq Ins) (seq Ins)) truth) (if (is-in? (%load o 0) new) (any? (fn (p) (in-one? (parts-of p) (parts-of (%load o 1)))) at) #f))
+;; A note names the value, the object and which of its slots: AT holds the slot's number, then the object.
+(define (told? o at new) (-> (Owed (seq Ins) (seq Ins)) truth)
+  (if (if (is-in? (%load o 0) new) (if (pair? at) (one? (%cdr at)) #f) #f) (slot-told? (%car at) (first-of (%cdr at)) (%load o 1) (%load o 2)) #f))
+(define (slot-told? n p where off) (-> (Ins Ins Ins int) truth)
+  (cond ((not (is-in? p (parts-of where))) #f)
+        ((konst? n) (if (%eq? where p) (%eq off (%mul 8 (%add (i-imm n) 1))) #t))
+        (else (any? (fn (x) (if (op-is? x (quote ishl)) (if (%eq? (i-a x) n) #t #f) #f)) (parts-of where)))))
 ;; What the way taken from a test proves of what is owed: 0 is the way of a test that holds.
 (define (still-owed t state way owed) (-> (Ins int int (seq Owed)) (seq Owed))
   (case (i-op t)
