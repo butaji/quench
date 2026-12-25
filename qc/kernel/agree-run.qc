@@ -35,6 +35,8 @@
 (data Tree (Bare) (Leaf (key int) (slots (seq (pair sym Slot)))) (Two-ways (even Tree) (odd Tree)))
 (data Met (Met (links Tree)) (Apart (why sym)) (Hint (bond Bond)))
 (data Bond (Halved (first int) (with any)) (Always (value Val)) (Unread))
+;; Two programs, or two places in them, that are compared.
+(data Sides (Sides (before any) (after any)))
 (data Told
   (Told (test Val) (yes (or int sym)))
   (Measured (left Val) (right Val) (size Val))

@@ -170,7 +170,7 @@
               ((not (hd-shut? (Holder names fs room) a (Bare))) #f)
               ((not (hd-named? a (out-names a) (out-names b))) #f)
               (else (hd-out? w a b)))))))
-(define (ag-carried? a b) (-> (any any) truth)
-  (let ((d (hd-found a b)))
+(define (ag-carried? both) (-> (Sides) truth)
+  (match both ((Sides a b) (let ((d (hd-found a b)))
     (if (%null? d) #f
-        (any? (fn (w) (if (if (names-once? a) (names-once? b) #f) (hd-proves? w (kid (kid (kid d 0) 1) 2) a b) #f)) (hd-hand (kid d 0) (kid d 1) b)))))
+        (any? (fn (w) (if (if (names-once? a) (names-once? b) #f) (hd-proves? w (kid (kid (kid d 0) 1) 2) a b) #f)) (hd-hand (kid d 0) (kid d 1) b)))))))
