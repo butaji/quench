@@ -287,7 +287,7 @@
   (cond ((form? d (quote fn)) (own-part (kid d 2))) ((pair? (kid d 0)) (own-part (kid d 0))) ((not (form? d (quote let))) (quote ()))
         ((any? (fn (b) (form? b (quote argv))) (all-kids (kid d 1))) (kid d 2)) (else (own-part (kid d 2)))))
 (define (judged-program whole alone) (-> (data truth) JudgedProgram)
-  (let* ((ms (Marks 1)) (all (with-sites ms whole)) (t (if alone (kid (kid all 2) 2) (own-part all))) (p (program-of t (origins-of all (marks-next ms) two-ways)))
+  (let* ((ms (Marks 1)) (all (with-sites ms whole)) (t (if alone (kid (kid all 2) 2) (own-part all))) (p (program-of t (origins-proven all (marks-next ms))))
          (fs (concat-map (fn (b) (let ((e (tab-get (program-funs p) (atom-name (kid b 0))))) (if (pair? e) (list1 (%cons (atom-name (kid b 0)) (%cdr e))) (quote ())))) (fn-rows t))))
     (let ((main (left-in (walk p (on-path (quote ())) t))))
       (begin (settle (fn (f) (walked-again p f)) (map (fn (f) (%cdr f)) fs)) (JudgedProgram p t fs main)))))

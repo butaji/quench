@@ -119,7 +119,7 @@
 (define (ag-held first? b at known) (-> (truth Val int (seq Told)) (seq Val))
   (if (if (%lt at 0) #t (%null? known)) (quote ())
       (match (%car known)
-        ((Held p i v q w _) (if (if (%eq i at) (ag-twin? b (if first? p q)) #f) (list1 (if first? v w)) (ag-held first? b at (%cdr known))))
+        ((Held p i v q w _) (if (if (%eq (key-index i) at) (ag-twin? b (if first? p q)) #f) (list1 (if first? v w)) (ag-held first? b at (%cdr known))))
         (else (ag-held first? b at (%cdr known))))))
 (define (ag-own-store j b at vs k known m) (-> (Judge Val int (seq Val) (seq Frame) (seq Told) Tree) Went)
   (match b
@@ -140,7 +140,7 @@
 (define (ag-after-act j h as bs v w known) (-> (Judge sym (seq Val) (seq Val) Val Val (seq Told)) (seq Told))
   (case h
     ((%load %slot) (ag-hold as bs v w (ag-said-once? (drop as 1)) known))
-    ((%store %slot!) (let ((at (ag-at as))) (ag-hold as bs v w (ag-said-once? (drop as 2)) (ag-relent j at (keep (fn (t) (match t ((Held _ i _ _ _ lasts) (if lasts #t (if (%lt at 0) #f (not (%eq i at))))) (else #t))) known)))))
+    ((%store %slot!) (let ((at (ag-at as))) (ag-hold as bs v w (ag-said-once? (drop as 2)) (ag-relent j at (ag-left-by (write-rows at (ag-labels (drop as 3))) known)))))
     ((%len) (if (if (pair? as) (if (pair? bs) (ag-twin? v w) #f) #f)
                 (%cons (Measured (%car as) (%car bs) v) known) known))
     ((%car %cdr) (if (if (pair? as) (pair? bs) #f) (%cons (Halves h (%car as) v (%car bs) w) known) known))
@@ -153,7 +153,7 @@
         (else (ag-half-told h first? b (%cdr known))))))
 (define (ag-said-once? as) (-> ((seq Val)) bool) (if (any? (fn (v) (match v ((Known c) (%eq? c (quote once))) (else #f))) (if (%null? as) as (%cdr as))) #t #f))
 (define (ag-hold as bs v w lasts known) (-> ((seq Val) (seq Val) Val Val bool (seq Told)) (seq Told))
-  (if (if (%lt (ag-at as) 0) #t (if (%null? as) #t (%null? bs))) known (%cons (Held (%car as) (ag-at as) v (%car bs) w lasts) known)))
+  (if (if (%lt (ag-at as) 0) #t (if (%null? as) #t (%null? bs))) known (%cons (Held (%car as) (ag-typed-at as) v (%car bs) w lasts) known)))
 (define (ag-fns j key a b m) (-> (Judge int Val Val Tree) Met) (ag-aside j (fn () (ag-fns-now j key a b m))))
 (define (ag-aside j go) (-> (Judge (-> () Met)) Met) (let* ((was ((%load j J-PATH))) (r (go))) (begin ((%load j J-KEEP-PATH) was) r)))
 (define (ag-fns-now j key a b m) (-> (Judge int Val Val Tree) Met)

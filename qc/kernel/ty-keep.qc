@@ -82,7 +82,7 @@
                       (ks (map (fn (u) (match u ((Unit x _ k _ i)
                                  (let ((now (if (%eq (%load run i) 1) (unit-checked! st u texts) (Kept x k (quote ()) (quote ()) (quote ()) (quote ()) 0 (quote ())))) (e (tab-get old x))) (if (%eq (%load new i) 1) now (if (pair? e) (%cdr e) now)))))) us)))
                  (Found (judged (app said (concat-map (fn (k) (%load k 2)) ks))) ks
-                        (all? (fn (w) (let ((is (mates-in w))) (%eq (len (keep (fn (i) (%eq (%load new i) 1)) is)) (if (any? (fn (i) (%eq (%load new i) 1)) is) (len is) 0)))) (ties ks rows)) (quote ())))))))))
+                        (all? (fn (w) (let ((is (mates-in w))) (%eq (len (keep (fn (i) (%eq (%load new i) 1)) is)) (if (any? (fn (i) (%eq (%load new i) 1)) is) (len is) 0)))) (ties ks rows)) (quote ()) (quote ())))))))))
 (define (types-key rows bs) (-> ((seq Term) (seq Bind)) int)
   (text-key (%cons (word-readers bs) (keep (fn (r) (case (named (kid r 0)) ((sig takes gives fills changes) #f) (else #t))) rows))))
 (define (word-readers bs) (-> ((seq Bind)) Term)
@@ -92,4 +92,4 @@
     (if (pair? ks) (if (%eq (%load (%car ks) 1) k) (%cdr ks) (quote ())) ks)))
 (define (unknown-in? ks) (-> ((seq Kept)) truth) (any? (fn (k) (any? (fn (f) (%eq (%find f (quote "((unknown-type") 0) 0)) (%load k 2))) ks))
 (define (found-term f) (-> (Found) Term)
-  (match f ((Found fs ks _ given) (list3 fs (if (unknown-in? ks) (quote ()) (map (fn (k) (match k ((Kept x n ts ls us rs m rows) (%cons x (%cons n (%cons ts (%cons ls (%cons us (list3 rs m rows)))))) ))) ks)) given))))
+  (match f ((Found fs ks _ given _) (list3 fs (if (unknown-in? ks) (quote ()) (map (fn (k) (match k ((Kept x n ts ls us rs m rows) (%cons x (%cons n (%cons ts (%cons ls (%cons us (list3 rs m rows))))))))) ks)) given))))
