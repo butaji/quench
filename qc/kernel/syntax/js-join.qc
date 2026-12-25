@@ -46,7 +46,7 @@
   (if (node-spec? spec) (Call (ident-of "require") (list1 (Str (Word spec) 0)) 0) (ident-of (part-name (path-joined path spec)))))
 (define (value-from parts path spec name) (-> ((seq JoinPart) sym sym sym) Expr)
   (cond ((if (node-spec? spec) #t (mem? name (gives-of parts (path-joined path spec))))
-         (if (if (node-spec? spec) (%eq? name (quote default)) #f) (from-value path spec) (Member (from-value path spec) (Text name) 0 0 0)))
+         (if (if (node-spec? spec) (%eq? name (quote default)) #f) (from-value path spec) (Member (from-value path spec) (Text name) 0 0)))
         (else (refused path (list (path-joined path spec) " exports no " name)))))
 (define (all-from path spec) (-> (sym sym) Expr) (if (node-spec? spec) (from-value path spec) (refused path (list "the namespace of " spec " cannot be compiled ahead of time yet"))))
 (define (part-stmt parts p) (-> ((seq JoinPart) JoinPart) Stmt)

@@ -58,5 +58,5 @@
     ((Object ps _) (fold (fn (p mods) (match p ((Prop _ v _ _) (inner-expr mods m v)) (else mods))) mods ps))
     ((Class _ _ ctor ms _ _) (fold (fn (d mods) (match d ((MemberDef _ _ v _ _ _) (inner-exprs mods m (some-of v))) (else mods))) (inner-exprs mods m (some-of ctor)) ms))
     ((Assign _ _ v _) (inner-expr mods m v)) ((Cond _ a b) (inner-exprs mods m (list a b))) ((Logical _ a b _) (inner-exprs mods m (list a b)))
-    ((TsAs _ x _) (inner-expr mods m x)) ((Await x) (inner-expr mods m x)) ((Member x _ _ _ _) (inner-expr mods m x)) ((Chain x) (inner-expr mods m x)) ((Unary _ x) (inner-expr mods m x))
+    ((TsAs _ x _) (inner-expr mods m x)) ((Await x) (inner-expr mods m x)) ((Member x _ _ _) (inner-expr mods m x)) ((Chain x) (inner-expr mods m x)) ((Unary _ x) (inner-expr mods m x))
     (else mods)))

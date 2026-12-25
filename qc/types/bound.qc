@@ -7,7 +7,7 @@
 (define (given-this ps f args) (-> ((seq SPar) Expr (seq Expr)) (seq Expr)) (if (%null? (this-par ps)) args (%cons (this-of f) args)))
 (define (this-of f) (-> (Expr) Expr)
   (match f
-    ((Member of _ _ _ _) (match of ((Super) (This)) (else of)))
+    ((Member of _ _ _) (match of ((Super) (This)) (else of)))
     ((TsInst x _) (this-of x))
     (else (Unary (Word "void") (Num 0)))))
 (define (this-wanted g want) (-> (Gl (or nil ST)) (or nil ST))

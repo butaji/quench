@@ -9,7 +9,7 @@
 (define (enum-known e out) (-> (Expr (seq TMem)) (or nil Expr))
   (match e
     ((Num _) e) ((Str _ _) e)
-    ((Ident w _) (enum-before (word-text w) out)) ((Member _ k _ _ _) (enum-before (key-text k) out))
+    ((Ident w _) (enum-before (word-text w) out)) ((Member _ k _ _) (enum-before (key-text k) out))
     ((Unary op x) (let ((n (enum-number x out))) (if (if (%null? n) #f (str-is? op (quote -))) (Num (- 0 n)) (quote ()))))
     ((Binary op a b _)
      (let ((x (enum-number a out)) (y (enum-number b out)))
@@ -103,7 +103,7 @@
             (match pred ((SPred i t as _) (if (not (%eq as 1)) env (if (truthy-goal? t) (facts env (pred-of f args i) #t) (narrow-at env (pred-of f args i) (IsSub t) #t)))))))
        (else env)))
     (else env)))
-(define (pred-of f args i) (-> (Expr (seq Expr) int) Expr) (if (< i 0) (match f ((Member of _ _ _ _) of) (else (Null))) (arg-at args i)))
+(define (pred-of f args i) (-> (Expr (seq Expr) int) Expr) (if (< i 0) (match f ((Member of _ _ _) of) (else (Null))) (arg-at args i)))
 (define (arg-at args i) (-> ((seq Expr) int) Expr) (if (pair? args) (if (any? spread? args) (Null) (if (%eq i 0) (%car args) (arg-at (%cdr args) (- i 1)))) (Null)))
 (define (proved-so env n to) (-> (SEnv sym ST) int)
   (if (if (fixed-in? env n) (shown-so env (type-named env n) to) #f) 0 (st-refuse env (cat (list "the function can end without proving that " n " is " (st-show to))))))

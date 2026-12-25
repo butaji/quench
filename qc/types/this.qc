@@ -78,7 +78,7 @@
   (match e
     ((Assign op t v _)
      (match t
-       ((MemberTarget of key kind _ _) (if (if (str-is? op (quote =)) (if (%eq? (name-asked of) name) (if (%eq kind 1) #f (quiet? v)) #f) #f) (key-text key) ""))
+       ((MemberTarget of key kind _) (if (if (str-is? op (quote =)) (if (%eq? (name-asked of) name) (if (%eq kind 1) #f (quiet? v)) #f) #f) (key-text key) ""))
        (else "")))
     (else "")))
 (define (static-checked env c m put) (-> (SEnv SClass MemberDef (seq sym)) int)
@@ -103,7 +103,7 @@
   (match p ((Bound _) #t) ((IdentTarget _ _) #t) ((Annot q _ _) (quiet-param? q)) ((PropParam q) (quiet-param? q)) ((DefaultPat q v) (if (quiet-param? q) (quiet? v) #f)) (else #f)))
 (define (puts-quietly? s) (-> (Stmt) truth)
   (match (stmt-at s)
-    ((ExprStmt e _) (match e ((Assign op t v _) (match t ((MemberTarget of _ kind _ _) (if (if (str-is? op (quote =)) (%eq kind 0) #f) (match of ((This) (quiet? v)) (else #f)) #f)) (else #f))) (else (quiet? e))))
+    ((ExprStmt e _) (match e ((Assign op t v _) (match t ((MemberTarget of _ kind _) (if (if (str-is? op (quote =)) (%eq kind 0) #f) (match of ((This) (quiet? v)) (else #f)) #f)) (else #f))) (else (quiet? e))))
     ((Empty) #t)
     (else #f)))
 (define (quiet? e) (-> (Expr) truth) (quiet-but? "" e))
@@ -163,7 +163,7 @@
   (match e
     ((Assign op t v _)
      (match t
-       ((MemberTarget of key kind _ _)
+       ((MemberTarget of key kind _)
         (match of
           ((This)
            (let ((m (if (if (str-is? op (quote =)) (not (%eq kind 1)) #f) (nm-or-nil own (shown-name env (SObj own (quote ())) (key-text key))) (quote ()))))

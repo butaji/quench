@@ -19,7 +19,7 @@
            (else m)))
     (else m)))
 (define (the-iterator? key) (-> (Expr) truth)
-  (match key ((Member of name kind _ _) (if (%eq kind 0) (if (%eq? (name-asked of) (quote Symbol)) (%eq? (key-text name) (quote iterator)) #f) #f)) (else #f)))
+  (match key ((Member of name kind _) (if (%eq kind 0) (if (%eq? (name-asked of) (quote Symbol)) (%eq? (key-text name) (quote iterator)) #f) #f)) (else #f)))
 (define (iterated g o) (-> (Gl ST) (or nil ST))
   (let ((m (mem-of g o (ITERATOR))))
     (if (%null? m) m

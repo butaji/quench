@@ -5,7 +5,7 @@
 (define (ee-expr-node x cx)
   (match x
     ((Ident name _) (ee-ident-expr name cx))
-    ((Member of key kind _ _) (ee-member of key kind cx))
+    ((Member of key kind _) (ee-member of key kind cx))
     ((Call callee args _) (ee-call-expr callee args cx))
     ((Binary _ l r _) (ee-both l r cx))
     ((Logical _ l r _) (ee-both l r cx))
@@ -53,7 +53,7 @@
 (define (ee-delete-check a cx)
   (match a
     ((Ident _ _) (if (ee-is-strict cx) (js-error (quote Delete-of-unqualified-identifier-in-strict-mode)) 0))
-    ((Member _ _ kind _ _) (if (%eq kind 2) (js-error (quote Delete-of-private-name)) 0))
+    ((Member _ _ kind _) (if (%eq kind 2) (js-error (quote Delete-of-private-name)) 0))
     (else 0)))
 (define (ee-member of key kind cx)
   (begin
@@ -76,7 +76,7 @@
     ((ArrTarget items others) (begin (ee-each ee-pat-item items cx) (ee-pat-opt others cx)))
     ((ObjPat props others) (begin (ee-each ee-prop-pat props cx) (ee-pat-opt others cx)))
     ((ObjTarget props others) (begin (ee-each ee-prop-target props cx) (ee-pat-opt others cx)))
-    ((MemberTarget of key kind _ _) (ee-member of key kind cx))
+    ((MemberTarget of key kind _) (ee-member of key kind cx))
     ((WebCompatCallTarget call) (ee-expr call cx))
     (else 0)))
 (define (ee-default t v cx) (begin (ee-pat t cx) (ee-expr v cx)))
