@@ -322,6 +322,7 @@
             (list "extra-mode" (modes "ucall" "()" "(0)") (quote (mix-error parameter-modes)))
             (list "redirect-ucall" (redirect "ucall") (quote (mix-error candidate-arity)))
             (list "redirect-mcall" (redirect "mcall") (quote (mix-error candidate-arity)))
+            (list "captured-order" "((let ((17 (k 47)) (18 (k 5))) (ucall (lam 5 17 18) ((5 4)) ()) ()) ((4 () (sop %sub ((v 17) (v 18))) (17 18) () bar 1 0 0) 5 () (k 11) (17 18) () foo 1 0 0) () 0 () () ())" (quote (residual 42 ())))
             (list "captured-ucall" (captures "ucall" "(17)") (quote (residual 42 ())))
             (list "captured-mcall" (captures "mcall" "(17)") (quote (residual (foo) ())))
             (list "redirect-layout" "((let ((17 (k 47)) (18 (k 5))) (mcall (lam 5 18 17) ((5 4)) ()) ()) ((4 () (sop %sub ((v 17) (v 18))) (18 17) () 0 0 0 0) 5 () (k 11) (18 17) () 0 0 0 0) () 0 () () ())" (quote (residual 42 ())))
