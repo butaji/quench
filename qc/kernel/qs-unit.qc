@@ -8,7 +8,7 @@
 (define (fn-tables! cx n) (-> (PCx int) int) (fills cx)
   (let ((room (min-int (%shr n 2) TABLES-MOST))) (begin (%store (%load cx NUMS) NCTR 0) (%store (%load cx NUMS) CK 0) (%store (%load cx NAMES) FMARK (quote %p))
          (%store (%load cx CODE) BLOCKS (quote ())) (%store (%load cx CODE) CUR (quote ()))
-         (%store (%load cx COUNTS) RAWS (tab-new room)) (%store (%load cx COUNTS) WORD-FACTS (tab-new room))
+         (%store (%load cx COUNTS) RAWS (tab-new room)) (%store (%load cx COUNTS) WORD-FACTS (tab-new room)) (%store (%load cx COUNTS) WORD-KINDS (tab-new room))
          (%store cx WORDS (words-new room)) (%store cx OBJECTS (objects-new room))
          (%store cx ENV (tab-new 1)) (%store cx HOLES (tab-new 1)) (%store cx UNDO (quote ())) 0)))
 (define (prep cx e rows) (-> (PCx Expr (seq FormRow)) Expr) (fills cx)
