@@ -50,7 +50,11 @@
   (if (%null? ts) (quote ()) (if (%null? vs) (quote ()) (let ((v (from-guest api (%car ts) (%car vs)))) (%cons v (from-guests api (%cdr ts) (%cdr vs)))))))
 (define (returned-as api ts) (-> (WasmApi (seq int)) (-> (GuestVal) JSValue))
   (cond ((%null? ts) (fn (v) (JSUndef (quote ()))))
-        ((%null? (%cdr ts)) (let ((t (%car ts))) (fn (v) (from-guest api t v))))
+        ((%null? (%cdr ts))
+         (let ((t (%car ts)))
+           (case t
+             ((127) (fn (v) (match v ((GuestInt n) n) (else NOTNUM)))) ((125 124) (fn (v) (match v ((GuestFloat x) x) (else NOTNUM))))
+             (else (fn (v) (from-guest api t v))))))
         (else (fn (v) (JSRef (mkarray (from-guests api ts ((%load (wasm-engine) E-MANY) v))))))))
 (define (given-as api ts) (-> (WasmApi (seq int)) (-> (JSValue) GuestVal))
   (if (%null? ts) (fn (v) (quote ())) (let ((t (%car ts))) (if (%eq t GT-I32) to-int32 (fn (v) (to-guest api t v))))))

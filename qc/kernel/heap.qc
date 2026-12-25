@@ -165,11 +165,11 @@
 (gc-collect
  (fn ()
    (let ((lo (gc-st S-HEAP-LO)) (fr (gc-st S-FRONTIER)) (lines (gc-st S-LINES))
-         (minors (gc-st S-MINORS)) (all (%lt minors 1)) (log (%add (gc-st S-MARKS) 8)) (logged (gc-st S-LOG)) (was (gc-st S-LIVE)) (ready (gc-fins))
+         (minors (gc-st S-MINORS)) (all (%lt minors 1)) (log (%add (gc-st S-MARKS) 8)) (logged (gc-st S-LOG)) (was (%sub (gc-st S-LIVE) (gc-st S-IDLE))) (ready (gc-fins))
          (e0 (%add (gc-st S-EPOCH) 1))
          (e (if all (if (%lt EPOCH-MAX e0) 1 e0) (gc-st S-EPOCH)))
          (cl (if all (gc-zero lines (gc-line fr)) (gc-big-free log logged)))
-         (z (if all (let ((big (gc-larger fr (%add (gc-st S-HEAP-LO) LARGE-FROM))) (h (%madvise big (%sub (gc-st S-HEAP-HI) big) ADVISE-LARGE))) (gc-set S-LIVE 0)) 0))
+         (z (if all (let ((big (gc-larger fr (%add (gc-st S-HEAP-LO) LARGE-FROM))) (h (%madvise big (%sub (gc-st S-HEAP-HI) big) ADVISE-LARGE)) (i (gc-set S-IDLE 0))) (gc-set S-LIVE 0)) 0))
          (se (gc-set S-EPOCH e))
          (wz (%poke (gc-weak-cnt) 0))
          (ms (if all log logged)) (ring (gc-ring-open e))
@@ -182,12 +182,12 @@
          (d1 (gc-settle ms lo fr lines e))
          (wr (gc-wait-init fr))
          (eph (gc-eph-all 0 ms lo fr lines e))
+         (own (%sub (gc-st S-LIVE) (gc-st S-IDLE)))
          (dying (if (if (gc-pair? (gc-new-fins)) 1 (gc-pair? (gc-fins))) (gc-dying (%word (gc-weak-cnt)) (gc-st S-LIVE) ms lo fr lines e) 0))
          (wcz (gc-zero fr (gc-rec fr (%word fr))))
          (wcl (gc-weak-clear 0 (%word (gc-weak-cnt)) ms lo fr lines e))
-         (own (%sub (gc-st S-LIVE) dying))
          (kept (if all own (gc-st S-KEPT))) (more (gc-larger 0 (%sub own kept))) (room (gc-full-room kept)) (rest (%sub room more)) (floor (gc-st S-FLOOR))
-         (alone (if all (gc-older own) (gc-younger minors (gc-larger 0 (%sub (gc-st S-LIVE) was)) (gc-st S-SPENT) kept (gc-larger floor room) rest more)))
+         (alone (if all (gc-older own) (gc-younger minors (gc-larger 0 (%sub (%sub (gc-st S-LIVE) (gc-st S-IDLE)) was)) (gc-st S-SPENT) kept (gc-larger floor room) rest more)))
          (sb (gc-set S-BUDGET (gc-larger floor (if (%eq alone 0) (gc-smaller (gc-larger (%shr kept 1) YOUNG-STEP) rest) rest))))
          (start (gc-larger (gc-st S-START) lo)) (base (gc-up start BLOCK-BYTES))
          (rel (if all (gc-release base fr (gc-line base) sb base) 0))
@@ -359,6 +359,7 @@
              (gc-trace-near (%add a 8) (%add a (gc-size (%word a))) t base lo fr lines e))
            top))))
 (gc-words (fn (p last ms lo fr lines e) (gc-trace p last ms ms lo fr lines e)))
+;; A large text is kept but never traced: the room for garbage, which pays for tracing, does not count it.
 (gc-mark-new
  (fn (a h top lo lines e)
    (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT)))) (n (gc-size h)) (off (%sub a lo))
@@ -366,7 +367,8 @@
          (l (%write 1 (%add lines l0) e)) (ls (if (%eq l0 l1) 0 (let ((m (%write 1 (%add lines l1) e)) (more (%add l0 1))) (if (%eq more l1) 0 (gc-lines (%add lines more) (%add lines (%sub l1 1)) e)))))
          (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%add (%word lp) (%add n 8)))) (k (%and h 255)))
      (if (%lt K-SCANNED-MAX k) (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top)
-             (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) top lo lines e) top))
+             (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) top lo lines e)
+                 (if (%lt n LARGE-TEXT) top (let ((i (gc-set S-IDLE (%add (gc-st S-IDLE) n)))) top))))
          (if (%eq n 0) top (let ((p (%poke top a))) (%add top 8)))))))
 ;; What a continuation holds is the segment that waits for it, or nothing once it went on.
 (gc-kont
@@ -630,7 +632,7 @@
          (z (gc-zero (gc-st S-LINES) (gc-line bits)))
          (young (gc-old-up (%add weak (%shl (%add (%word weak) 1) 3)) BLOCK-BYTES))
          (s0 (gc-set S-BASE lo)) (s1 (gc-set S-HEAP-LO young)) (s2 (gc-set S-FRONTIER young)) (s3 (gc-set S-SCAN young)) (s4 (gc-set S-BIG young))
-         (s5 (heap-budget! (gc-st S-LIVE))) (s6 (gc-set S-LIVE 0)) (s8 (gc-set S-KEPT 0)) (s9 (gc-set S-MINORS MINORS-MOST)) (s10 (gc-set S-ALONE 0)) (s11 (gc-set S-DULL 0)) (s7 (gc-set S-EPOCH e)))
+         (s5 (heap-budget! (%mul 2 MIN-BUDGET))) (s6 (gc-set S-LIVE 0)) (si (gc-set S-IDLE 0)) (s8 (gc-set S-KEPT 0)) (s9 (gc-set S-MINORS MINORS-MOST)) (s10 (gc-set S-ALONE 0)) (s11 (gc-set S-DULL 0)) (s7 (gc-set S-EPOCH e)))
      (let ((o (gc-set S-BITS bits))) 1))))
 (gc-seal-globals
  (fn (from to ms lo bits e)

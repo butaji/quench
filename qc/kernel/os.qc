@@ -19,7 +19,7 @@
        (os-as-text (os-large-room (%add 24 (%and (%add n 7) -8))) n))))
 (os-as-text (fn (a n) (let ((k (os-kind! a K-STR)) (l (%poke (%add a WORD-BYTES) n))) (%block-at (quote "") a))))
 ;; A large text takes new pages: the system gives each one as zeros when it is first used, also where a file was mapped.
-(LARGE-TEXT 1048576) (FRESH-PAGES 16434)
+(FRESH-PAGES 16434)
 (os-large-room
  (fn (all)
    (let ((a (heap-made all)) (e (%add a all)) (from (gc-up (%add a 24) SEG-PAGE)) (to (%and e (%sub 0 SEG-PAGE))) (x (os-zeros (%add a 16) from)) (y (os-zeros to e)) (g (os-map-file from (%sub to from) 3 FRESH-PAGES -1 0)))
