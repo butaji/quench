@@ -117,6 +117,7 @@
         ((%eq (%shr op 4) 7) (hop-on! j (signed-on! j 1) #f))
         (else
           (case op
+            ((99) (begin (field-on! j) (operand-on! j 0) (put-on! j (jn j JN-FIELD) (on ON-SAFE 0))))
             ((105 107) (begin (field-on! j) (let ((w (operand-on! j 0))) (begin (signed-on! j (if (%eq op 107) 1 4)) (made-on! j (jn j JN-FIELD) (shifted-on w))))))
             ((128) (begin (field-on! j) (operand-on! j 0) (byte-on! j) (if (%eq (jn j JN-FIELD) 7) 0 (unknown! j (list1 op)))))
             ((129) (begin (field-on! j) (small-math! j (jn j JN-FIELD) (signed-on! j 4))))
