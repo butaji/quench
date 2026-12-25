@@ -185,7 +185,7 @@
   (Spawn (cat (list step "-" (%sys-text lang))) (app (list "env" "QX_INNER=1") (app (QX) (list "show" step (if (%eq? lang (quote qc)) (in-root "qc/kernel/spec.qc") (cat (list "x." (%sys-text lang)))))))))
 (define (UNIT-MAKER) (ex-raw (in-roots (list "qc/kernel/lib/list.qc" "qc/kernel/lib/names.qc" "qc/kernel/hot.qc")) (quote (unit-compiler))))
 (define (UNIT-PARTS around known pins) (-> ((-> (data) data) (seq data) data) (seq data))
-  (list (UNIT-MAKER) (list (around (self-mixed "specializer" (ex-raw (in-roots (FILES (quote specializer))) (quote ((fn (places nth pins) (let ((known (fn (x) (nth (nm-get places x -1))))) (fn (table facts) (consts-quoted (reset (spec-by known pins table facts))))))))))) (known-places known) (known-nth known) (quoted pins))
+  (list (UNIT-MAKER) (list (around (self-mixed "specializer" (ex-raw (in-roots (FILES (quote specializer))) (quote ((fn (places nth pins) (let ((known (fn (x) (nth (nm-get places x -1))))) (fn (table facts level) (consts-quoted (reset (spec-by known pins level table facts))))))))))) (known-places known) (known-nth known) (quoted pins))
         (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote printer))) (quote (lower))))))
 (define (known-places known) (-> ((seq data)) data)
   (quoted (%cdr (fold (fn (k at) (%cons (+ 1 (%car at)) (nm-put (%cdr at) (text-or-empty (kid k 0)) (%car at)))) (list 0) known))))

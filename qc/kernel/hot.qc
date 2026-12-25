@@ -1,7 +1,7 @@
 (data (RowMap bare) (RowsAt (v (or nil (pair (pair int (pair sym (seq data))) (pair RowMap RowMap))))))
-(define (unit-compiler spec lower table names links helpers) (-> ((-> ((seq data) (seq (seq data))) data) (-> (data int int int data) data) (seq data) (seq (pair sym (seq sym))) RowMap (seq (seq data))) (-> ((seq data) (-> () int) (-> () int)) data))
-  (fn (unit next code-at)
-    (let ((code (spec table (unit-facts names unit))))
+(define (unit-compiler spec lower table names links helpers) (-> ((-> ((seq data) (seq (seq data)) int) data) (-> (data int int int data) data) (seq data) (seq (pair sym (seq sym))) RowMap (seq (seq data))) (-> ((seq data) (-> () int) (-> () int) int) data))
+  (fn (unit next code-at level)
+    (let ((code (spec table (unit-facts names unit) level)))
       (if (head-is? code (quote mix-error)) (quote ()) (entered lower (list (quote world) (%cons (quote proven) (app helpers (rows-in links code (quote ())))) code) next (code-at) (next))))))
 ;; A value without a kind is a fault of ours: the program stops and says which, it doesn't go on without the code.
 (define (entered lower program next code at)
