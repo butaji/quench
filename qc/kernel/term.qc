@@ -1,3 +1,4 @@
+(define (op-head? h) (if (%eq? (%kind h) (quote sym)) (%eq (%symbyte h 0) 37) 0))
 (define (call-of f as)
   (if (sym? f)
       (case f
