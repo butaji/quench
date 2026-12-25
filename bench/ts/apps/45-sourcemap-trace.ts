@@ -1,4 +1,5 @@
 // error tracker: maps minified stack frames back to sources | data/bundle.map.json
+"use sound";
 import { readFileSync } from "node:fs";
 
 interface SourceMap { sources: string[]; names: string[]; mappings: string }
@@ -18,4 +19,4 @@ function main(file: string): void {
   const { map, frames } = JSON.parse(readFileSync(file, "utf8")) as { map: SourceMap; frames: [number, number][] }, lines = decode(map);
   for (const [l, c] of frames) { const s = find(lines[l - 1] ?? [], c); console.log(s ? `at ${s.name < 0 ? "<anonymous>" : map.names[s.name]} (${map.sources[s.source]}:${s.line + 1}:${s.column})` : `at unknown (${l}:${c})`); }
 }
-if (process.argv[2] === "--help") console.log("usage: sourcemap-trace FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: sourcemap-trace FILE"); else main(process.argv[2]!);
