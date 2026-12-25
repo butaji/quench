@@ -3,7 +3,7 @@
          (ps (quote (x.lua x.js mix printer checker slow surface driver check prof lua-parser js-parser qc-parser)))
          (rs (run-all (map (fn (p) (list (qx) (quote show) (quote alone) p)) ps))))
     (%cons (callers-law) (types-verdicts ps rs names))))
-(define (CALLERS) (quote ((held (0 fn 0 1048580 0 0) (1 fn 0 1048577 5 5)) (put-two (0 fn 0 1048581 7 7) (0 fn 1 1048577 1 2)) (hold-it (0 fn 0 1048581 7 7)))))
+(define (CALLERS) (quote ((held (0 fn 0 1048580 0 0 ("a")) (1 fn 0 1048577 5 5 ())) (put-two (0 fn 0 1048581 7 7 ("b")) (0 fn 1 1048577 1 2 ())) (hold-it (0 fn 0 1048581 7 7 ("b"))))))
 (define (callers-law) (-> () Law)
   (let ((r (ran-nth (run-all (list (list (qx) (quote show) (quote place-kinds) "qc/qx/check/facts/callers.qc"))) 0)))
     (Law (quote params-have-the-kinds-of-all-callers)

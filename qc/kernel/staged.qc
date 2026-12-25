@@ -21,7 +21,7 @@
 (define (staged-name fx x)
   (let ((n (%load (%load fx NAMEOF) (allocation-origin fx x))))
     (if (sym? n) (if (%eq (%load (%load (%load fx COLS) ENCL) x) 0) n (id-named n x)) (id-named (quote v) x))))
-(define (id-named n x) (%symcat n (%symcat (quote %n) (%sys-text x))))
+(define (id-named n x) (named-like (%symcat (text-alone n) (%symcat (quote %n) (%sys-text x))) n))
 (define (copy-name fx l) (let ((n (%load (%load fx NAMEOF) (allocation-origin fx l)))) (id-named (if (sym? n) n (quote f)) l)))
 (define (lifted fx t want e) (if want (list (if (made-running? fx t) (quote %runs) (quote %lift)) e) e))
 (define (made-running? fx t)
