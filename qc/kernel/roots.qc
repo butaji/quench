@@ -187,6 +187,7 @@
                 ((88 89 92 94) (begin (operand-on! j 16) (read-on! j (%add 16 f)) (safe-to! j (%add 16 f))))
                 ((58 194) (begin (operand-on! j 16) (byte-on! j) (safe-to! j (%add 16 f))))
                 ((175) (let* ((a (read-on! j f)) (b (operand-on! j 0))) (made-on! j f (shifted-on (if (%eq (what-on a) ON-PART) a b)))))
+                ((186) (begin (operand-on! j 0) (byte-on! j) (if (%eq f 4) 0 (unknown! j (list 15 op)))))
                 ((182 183) (begin (operand-on! j 0) (put-on! j f (on ON-SAFE 0))))
                 (else (unknown! j (list 15 op)))))))))
 ;; What is kept on the stack for the caller may be anything: nothing reads it here.
