@@ -221,7 +221,7 @@
  (type vals (seq val)) (type vcell (block val int)) (type env (seq (pair int vcell))) (gives val-cell vcell) (gives name-cell (block nameval)) (gives static-block val) (gives roomier blocks) (takes roomier blocks int)
  (gives block-of (block (rest (or int val)))) (gives room-of vcell) (gives bind env) (takes bind ints vals env) (gives sp val) (gives sp-all vals) (gives sp-ctl val) (gives sp-app val)
  (gives sp-let val) (gives sop val) (takes sop sxb sym vals) (takes sop-one sxb sym val) (gives sop-one val) (takes sp-sop sxb sym aterms env lamtab) (gives sp-sop val)
- (takes call-raw sxb val vals lamtab sym) (gives call-raw val) (takes cell-hash sxb vcell) (takes value-hash sxb vcell val) (gives value-hash int) (gives cell-hash int)
+ (takes call-raw sxb val vals lamtab sym) (gives call-raw val) (takes cell-hash sxb vcell) (gives cell-hash int)
  (takes sp-dop sxb sym vals lamtab) (gives sp-dop val) (takes gen-arg sxb val lamtab) (gives gen-arg val) (takes sp-body sxb aterm env lamtab) (gives sp-body val)
  (takes capture sxb skelcells unitparts) (gives sop-cons val) (takes sop-cons val val) (gives sop-sel val) (takes sop-sel sxb sym val) (gives sop-sel-static val) (gives sop-prim val)
  (takes sop-prim sxb sym val val vals) (gives blk-op val) (takes blk-op sxb sym val val vals) (gives val-at val) (takes val-at vals int) (takes raw val) (takes kind-of val) (gives kind-of sym)
