@@ -2,7 +2,7 @@
 # The programs of the smoke rows, each on its own, so that one that fails turns only its own row red: sh tests/smoke-programs.sh, in the root.
 bad=0; types=0
 ok() { "$@"; r=$?; [ $r = 0 ] || { bad=1; echo "exit $r: $*" | cut -c1-200 >&2; }; return $r; }
-t() { ok target/quench-dev "$@"; }
+t() { ok timeout 60 target/quench-dev "$@"; }
 same() { n=$1; shift; target/quench-dev "$@" --experimental-transform-types "tests/$n.ts" | ok cmp - "tests/$n.expected" || { bad=1; types=1; }; }
 t tests/lua-hot-function.lua
 t tests/lua-hot-loop.lua

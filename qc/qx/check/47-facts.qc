@@ -37,7 +37,7 @@
 (define (ONE-ROUND-SH) (-> () sym)
   (cat (list (find-valgrind) "db=$(command -v vgdb) || { echo \"facts requires valgrind and vgdb\" >&2; exit 1; }\nexport vg\no=$0; rm -f \"$o\" \"$o\".*; mkfifo \"$o.on\" || exit 1\n(sh -c 'echo $$ > \"$0.pid\"; exec " (clean-profile-env) "\"$vg\" --smc-check=all --tool=callgrind --instr-atstart=no \"--callgrind-out-file=$0\" \"$@\" \"$0.on\"' \"$o\" \"$@\"; r=$?; until [ -e \"$o.met\" ]; do : <> \"$o.on\"; sleep 0.05; done; exit $r) & p=$!\nexec 3> \"$o.on\"; : > \"$o.met\"; env -i timeout 60 \"$db\" --pid=$(cat \"$o.pid\") instrumentation on > /dev/null 2> \"$o.said\"; v=$?; exec 3>&-\nwhile kill -0 $p 2>/dev/null; do : <> \"$o.on\"; sleep 0.05; done\nwait $p && [ $v = 0 ] || { cat \"$o.said\" >&2; exit 1; }")))
 (define (pair-laws costs) (let* ((rows (per-round costs)) (n (len (STEPS)))) (begin (say-ratios (STEPS) (take rows n) (drop rows n)) (step-rows (STEPS) (take rows n) (drop rows n)))))
-(define (per-round costs) (map (fn (c) (if (< c 100000) -1 (/ c 100000))) costs))
+(define (per-round costs) (map (fn (c) (if (< c 1) -1 (/ c 100000))) costs))
 (define (say-ratios names ls js)
   (if (if (pair? names) (if (pair? ls) (pair? js) #f) #f)
       (begin (say (list "step " (%car names) ": Lua " (itos (%car ls)) ", JS " (itos (%car js)) " instructions a round, JS at " (itos (/ (* 100 (%car js)) (if (< (%car ls) 1) 1 (%car ls)))) "% of Lua\n")) (say-ratios (%cdr names) (%cdr ls) (%cdr js))) 0))

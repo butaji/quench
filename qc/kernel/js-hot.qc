@@ -310,7 +310,7 @@
     (begin (%store met 3 1) (met-now at met) (spent heat p plain at)
            (let ((run (%load p 0))) (if (%null? run) (spun-from heat p met again plain go at) (stayed heat p met again plain go at (run at)))))))
 (define (stayed heat p met again plain go env r) (-> (Heat Spot LoopMet (-> (Env) Looked) Turn (-> (Env (or nil Spot)) Completion) Env Completion) Completion) (changes heat met) (fills p)
-  (if (%eq? r LEFT) (begin (if (%lt 0 (%load p 1)) (begin (%store p 1 0) (%store p 2 (again env)) (heap-apart (fn () (spent-apart heat p plain env)))) 0) (spun-from heat p met again plain go env)) r))
+  (if (%eq? r LEFT) (begin (if (%lt 0 (%load p 1)) (begin (%store p 1 0) (%store p 2 (again env)) (heap-apart (fn () (spent-apart heat p plain env (every-of heat))))) 0) (spun-from heat p met again plain go env)) r))
 (define (env-left p env) (-> (Spot Env) Env) (fills p) (let ((left (%load p 3))) (if (%null? left) env (begin (%store p 3 (quote ())) left))))
 (define (js-loop outer names s) (-> (Scope (seq Tree) Tree) (-> (Turn) Turn))
   (let* ((labels (map (fn (t) (name-of (kid t 1))) (keep (fn (t) (%eq (fact-at t 2) 0)) names))) (marks (if (%null? names) names (keep (fn (t) (%lt 0 (fact-at t 2))) names)))

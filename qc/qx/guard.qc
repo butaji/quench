@@ -33,7 +33,7 @@
     (else (quote ()))))
 (define (refused ls head)
   (if (%null? ls) ls (%cons head (app (map (fn (l) (cat (list (nl) "  " (place (row-fn l) (quote ())) ": " l))) (take ls 20)) (list (nl))))))
-(define (ZERO-PROGRAMS) (app (map (fn (l) (cat (list "x." (%sys-text (%car l))))) (keep (fn (l) (not (%eq? (%car l) (quote qc)))) (LANGS))) (app (quote ("specializer" "mix" "agree" "printer" "rooted" "checker" "slow" "surface" "driver" "aot" "check" "prof")) (app (parser-names) (quote ("js-joiner" "types" "prelude" "start" "ready" "first" "jones" "c" "proven"))))))
+(define (ZERO-PROGRAMS) (app (map (fn (l) (cat (list "x." (%sys-text (%car l))))) (keep (fn (l) (not (%eq? (%car l) (quote qc)))) (LANGS))) (app (quote ("specializer" "mix" "agree" "printer" "rooted" "checker" "slow" "surface" "driver" "aot" "check" "prof")) (app (parser-names) (quote ("js-joiner" "types" "prelude" "start" "ready" "cut" "first" "jones" "c" "proven"))))))
 (define (read-whole fs) (-> ((seq str)) int) (begin (each (fn (f) (begin (say (list f)) (%sys-parse (read-text (in-root f))))) fs) 0))
 (define (must-read-whole fs) (-> ((seq str)) int)
   (let ((r (ran-one (app (list "env" "QX_INNER=1" (EXE) "show" "read") fs) 60000)))
