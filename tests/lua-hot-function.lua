@@ -8,14 +8,21 @@ local function executable()
   end
   return n
 end
-local first, sum, rounds = executable(), 0, 0
-repeat
-  sum = 0
-  for i = 1, 100000 do sum = step(i, sum) end
-  assert(sum == 300000, sum)
-  rounds = rounds + 1
-until executable() > first or rounds == 200
-assert(rounds < 200, "nothing was compiled")
+local function other(a, b) local t = { x = a, y = b } return t.x % 7 + t.y end
+-- The first growth can be the compiler itself, so a second function has to grow the program as well.
+local sum
+local function compiled(f)
+  local first, rounds = executable(), 0
+  repeat
+    sum = 0
+    for i = 1, 100000 do sum = f(i, sum) end
+    assert(sum == 300000, sum)
+    rounds = rounds + 1
+  until executable() > first or rounds == 200
+  assert(rounds < 200, "nothing was compiled")
+end
+compiled(step)
+compiled(other)
 sum = 0
 for i = 1, 100000 do sum = step(i, sum) end
 assert(sum == 300000, sum)

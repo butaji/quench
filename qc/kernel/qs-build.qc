@@ -29,7 +29,7 @@
   (let* ((a (bd-val! d p)) (v (bd-form! d (quote load) a (no-for d) (int-in-term off)))) (begin (%store v I-SIZE size) (%store v I-FIXED (trusted? flags)) (if float (begin (told-kind! v KIND-RAW) (bd-float! d v)) v))))
 (define (bd-float! d v) (-> (Build Ins) Ins) (changes d v) (begin (%store v I-SPOT -2) (bd-out! d v) (bd-form! d (quote tof) v (no-for d) 0)))
 (define (bd-call! d v s args) (-> (Build Ins data (seq Ins)) Ins) (changes d v)
-  (begin (if (%null? (all-kids (kid s 2))) (told-kind! v KIND-KEPT) 0) (%store v I-WAY (way-code (name-in-term (kid s 0)))) (%store v I-ARGS args) (%store v I-CC (if (%eq? (kid (kid s 2) 0) (quote f64)) 1 0))
+  (begin (if (%null? (all-kids (kid s 2))) (told-kind! v KIND-KEPT) (if (if (%eq? (%kind (kid (kid s 2) 0)) (quote int)) (not (op-is? v (quote tail))) #f) (told-kind! v (int-in-term (kid (kid s 2) 0))) 0)) (%store v I-WAY (way-code (name-in-term (kid s 0)))) (%store v I-ARGS args) (%store v I-CC (if (%eq? (kid (kid s 2) 0) (quote f64)) 1 0))
          (%store v I-FIXED (if (if (op-is? v (quote tail)) (%null? (all-kids (kid s 2))) (%eq? (kid s 3) (quote quiet))) #t #f)) v))
 (define (bd-rhs! d op a) (-> (Build sym data) Ins) (changes d)
   (case op
@@ -61,6 +61,7 @@
     (case op
       ((=) (let ((v (bd-rhs! d (name-in-term (kid i 2)) (kids-from i 3)))) (begin (bd-out! d v) (tab-set (%load d BD-VALS) (name-in-term (kid i 1)) v))))
       ((is) (let ((v (bd-val! d (kid a 0))) (k (int-in-term (kid a 1)))) (told-kind! v (if (%lt (%load v I-N) (%load d BD-FIRST)) (kind-later k) k))))
+      ((given) (each2 (fn (v k) (told-kind! v (int-in-term k))) (%load (%load d BD-BLOCK) B-PARAMS) a))
       ((at) (let* ((n (bd-name! d (name-in-term (kid a 0)))) (l (bd-let! d (name-in-term (kid a 1))))) (begin (%store d BD-LOC (%add 1 (%add n (%shl l 16)))) 0)))
       ((store istore8 istore16 istore32)
        (let* ((x (bd-val! d (kid a 1))) (p (bd-val! d (kid a 2))) (v (bd-form! d (quote store) p (no-for d) (int-in-term (kid a 3)))))

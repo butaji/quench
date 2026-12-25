@@ -47,13 +47,13 @@
     (fn (x) (let ((f (names-or facts x (quote ())))) (if (pair? f) (level-of (%car f) (cadr f) (caddr f)) (let ((l (mark-of stands x NO-ROW))) (if (if (%lt l 0) (outside? x) #f) NOT-INT l)))))))
 (define (fixed-ints e m) (match e ((Let bs b) (fixed-ints b (fold (fn (c acc) (match (bind-value c) ((Lit v) (match v ((Number i) (names-put acc (bind-name c) (sn-int i i))) (else acc))) (else acc))) m bs))) (else m)))
 (define (quoted-value ints t) (if (pair? t) (if (%eq? (%car t) (quote quote)) (%cdr t) (quote ())) (if (sym? t) (case t ((#t #f) (list t)) (else (let ((e (names-get ints t))) (if (pair? e) (list (cadr (%cdr e))) (quote ()))))) (list t))))
-;; Where a name stands says what it is when the analysis never came to it: what a function is given, only the run can tell; a function that is made is a pointer; a name behind what never comes back, or on a way no value takes, is one that is never seen.
+;; Where a name stands says what it is when the analysis never came to it: what a function is given, only the run can tell; a name behind what never comes back, or on a way no value takes, is one that is never seen.
 (define (residual e at) (fills at)
   (match e
     ((Name x) x)
     ((Lit v) (list (quote quote) v))
     ((Fun ps b) (begin (each (fn (p) (tab-set at p NOT-INT)) ps) (list (quote fn) ps (residual b at))))
-    ((Let bs b) (let ((ds (map (fn (c) (match c ((Bind x v) (begin (tab-set at x (match v ((Fun _ _) NOT-INT) (else NEVER-SEEN))) (list x (residual v at)))))) bs)) (r (residual (tested-by bs b) at))) (if (pair? ds) (list (quote let) (%cons (%car ds) (%cdr ds)) r) r)))
+    ((Let bs b) (let ((ds (map (fn (c) (match c ((Bind x v) (begin (match v ((Fun _ _) 0) (else (tab-set at x NEVER-SEEN))) (list x (residual v at)))))) bs)) (r (residual (tested-by bs b) at))) (if (pair? ds) (list (quote let) (%cons (%car ds) (%cdr ds)) r) r)))
     ((If c a o) (list (quote if) (residual c at) (residual a at) (residual o at)))
     ((Do es) (in-turn (residuals es at)))
     ((Op op es) (call-of op (residuals es at)))
@@ -72,7 +72,7 @@
 (define (given-names open? t)
   (if (pair? t) (if (%eq? (%car t) (quote let)) (list (quote let) (cadr t) (list (quote let) (list (list (quote %turn) (fold (fn (b acc) (if (open? (%car b)) (list (quote %cons) (%car b) acc) acc)) (quote (quote ())) (cadr t)))) (given-names open? (caddr t)))) t) t))
 (define (print-init! cx t open) (-> (PCx Expr Marks) int) (fills cx)
-  (print-known! cx t (ints-of (printer-form t) (known-spans t open (fn (x) (imported? cx x)) (%len (%load cx GTAB))) open)))
+  (print-known! cx t (ints-of (printer-form t) (known-spans t open (fn (x) (imported? cx x)) (%shr (%len (%load cx GTAB)) 2)) open)))
 (define (print-known! cx t facts) (-> (PCx Expr Ints) int) (fills cx)
   (begin (facts! cx facts)
          (print-fn cx (name-at cx INIT-NAME) (Fun (quote ()) t) (quote ()))
@@ -152,7 +152,7 @@
                             (list (quote =) (quote to) (quote iadd) (list (quote %sym) (quote tbl) (%mul 8 (%add (num-at cx NSYMS) 1))) (tag-word (TAG-INT)))
                             (list (quote store) (TRUSTED) (quote to) (k! (num-at cx STATE)) (%mul 8 (S-GLOBALS-HI)))
                             (last-exit (k! (num-at cx STATE)))
-                            (list (quote =) (quote r) (quote call) (sig-of 0) (name-at cx INIT-NAME) (quote none)) (list (quote is) (quote r) KIND-ANY)
+                            (list (quote =) (quote r) (quote call) (sig-of 0) (name-at cx INIT-NAME) (quote none))
                             (list (quote store) (TRUSTED) (quote fr) (k! (num-at cx STATE)) (%mul 8 (S-FRAMES)))
                             (list (quote return) (quote r)))))
 ;; All that a unit is made of: where it starts, the way in from outside if it needs one, and its functions.
@@ -253,7 +253,7 @@
   (let ((m (%sub (%shl 1 (TAG-SHIFT)) 1)))
     (begin (name! cx CUR-TOP (quote kq.apply1))
     (list (quote func) (quote kq.apply1) (quote (system (i64 i64 i64 i64) (i64)))
-          (app (list (quote block) (quote entry) (quote (c x y z)) (list (quote is) (quote c) KIND-REF) (list (quote is) (quote x) KIND-ANY) (list (quote is) (quote y) KIND-ANY) (list (quote is) (quote z) KIND-ANY)
+          (app (list (quote block) (quote entry) (quote (c x y z)) (list (quote given) KIND-REF KIND-ANY KIND-ANY KIND-ANY)
                      (list (quote =) (quote m) (quote iconst) (quote i64) m)
                      (quote (= p band c m))
                      (list (quote =) (quote code) (quote load) KIND-RAW (TRUSTED) (quote p) (%mul 8 (CLO-CODE)))
@@ -261,4 +261,4 @@
                (app (call-closure) (list (list (quote store) (TRUSTED) (quote fr) (k! (num-at cx STATE)) (%mul 8 (S-FRAMES))) (quote (return r)))))))))
 ;; Code that is entered from outside keeps the place where compiled code was left before, and it is the one word its frame's map names: the collector goes on there.
 (define (last-exit state) (-> (data) data) (list (quote =) (quote fr) (quote load) KIND-REF (TRUSTED) state (%mul 8 (S-FRAMES))))
-(define (call-closure) (list (list (quote =) (quote r) (quote call_indirect) (sig-of 3) (quote code) (quote c) (quote x) (quote y) (quote z)) (list (quote is) (quote r) KIND-ANY)))
+(define (call-closure) (list (list (quote =) (quote r) (quote call_indirect) (sig-of 3) (quote code) (quote c) (quote x) (quote y) (quote z))))

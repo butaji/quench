@@ -22,7 +22,7 @@
   (cond ((if (float-form? v) #t (said? v KIND-KEPT)) HELD-SAFE)
         ((said? v KIND-NUMBER) HELD-SAFE)
         ((said? v KIND-REF) (if (%eq k HELD-SAFE) k HELD-REF))
-        ((if (said? v KIND-WORD) (if (%eq k HELD-REF) #t (said? v KIND-ANY)) #f) (if (%eq k HELD-SAFE) k HELD-REF))
+        ((if (said? v KIND-WORD) (cond ((%eq k HELD-REF) #t) ((%eq k HELD-UNKNOWN) (said? v (%or KIND-RAW KIND-ANY))) (else (said? v KIND-ANY))) #f) (if (%eq k HELD-SAFE) k HELD-REF))
         ((said? v KIND-RAW) (if (if (%eq k HELD-PART) #t (%eq k HELD-REF)) HELD-PART HELD-SAFE)) ((said? v KIND-ANY) (if (%eq k HELD-SAFE) k HELD-REF)) (else k)))
 (define (kind-given cs b p) (-> (Ints64 Blk Ins) int)
   (if (%le (%load b B-AT) 0) HELD-UNKNOWN
