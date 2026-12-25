@@ -208,7 +208,7 @@
 (define (watched st t t2) (begin ((%load st R-AGREE) st t t2) t2))
 (define (cleaned st f d) (let ((d2 (f d))) (begin (watched st (whole-term d) (whole-term d2)) d2)))
 (define (whole-term d) (let ((fs (fn-binds-of (%car d)))) (if (%null? fs) (%cdr d) (list (quote let) fs (%cdr d)))))
-(define (held-again st t s n) (if (loops-inside? t) (loops-again st t s n) (let ((known (fn (e) (known-const st e)))) (rare-named st known (told-again st t (asked-again st known (watched st t (wholes t))) n) n))))
+(define (held-again st t s n) (if (loops-inside? t) (loops-again st t s n) (let ((known (fn (e) (known-const st e)))) (rare-named st known (told-again st t (asked-again st known (still-named st t (wholes t))) n) n))))
 (define (loops-again st t s n)
   (let* ((known (fn (e) (known-const st e))) (c (typed-part st t (watched st t (once-named st (carried st s t))) n)) (q (quiet-rounds st c)))
     (looped-again st known c (if (%eq? q c) c (watched st c (once-named st q))) s n)))
