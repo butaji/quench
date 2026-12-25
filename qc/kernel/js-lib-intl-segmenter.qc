@@ -4,7 +4,7 @@
 (class intl-segments SegState)
 (class segiter SegState)
 
-(define (install-intl-segmenter r I)
+(define (install-intl-segmenter r I) (-> (Realm JSObject) JSObject)
   (let* ((sp (%load r (R-SEGP))) (segsp (plain-object-in r)) (itp (mkobj (%load r (R-ITERP)) (quote object) (quote ())))
          (C (ctor I (quote Segmenter) 0 sp seg-ctor)))
     (begin

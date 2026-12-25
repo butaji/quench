@@ -86,4 +86,5 @@
     ((add sub mul div rem and or shl shr neg bit size byte raw int) (quote int))
     (else (quote none))))
 (define (label-key c) (-> (sym) sym) (%symcat (quote %of.) c))
+(define (rest-key c) (-> (sym) sym) (%symcat (label-key c) (quote .rest)))
 (define (word-key c i) (-> (sym int) sym) (%symcat (label-key c) (%symcat (quote ".") (%sys-text i))))

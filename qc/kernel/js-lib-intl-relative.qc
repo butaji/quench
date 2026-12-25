@@ -2,7 +2,7 @@
 (class intl-relative-time-format RelSlots)
 (data RelPart (RelPart (kind sym) (value sym) (unit (or sym nil))))
 (define (rtf-slots o) (-> (JSObject) RelSlots) (if (cls? o (quote intl-relative-time-format)) (obj-data o) (throw-type (quote incompatible-receiver))))
-(define (install-intl-relative r I)
+(define (install-intl-relative r I) (-> (Realm JSObject) JSObject)
   (let* ((P (%load r (R-RTFP)))
          (C (ctor I (quote RelativeTimeFormat) 0 P rtf-ctor)))
     (begin

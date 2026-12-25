@@ -5,7 +5,7 @@
 (data PluralRound (PluralRound (mnid int) (rinc int) (rmode sym) (rprio sym) (tzd sym) (mnfd int) (mxfd int) (mnsd int) (mxsd int) (hassd bool)))
 (data PluralDigits (PluralDigits (mnfd int) (mxfd int) (mnsd int) (mxsd int) (hassd bool)))
 (define (pr-slots o) (-> (JSObject) PluralSlots) (if (cls? o (quote intl-plural-rules)) (obj-data o) (throw-type (quote incompatible-receiver))))
-(define (install-intl-plural r I)
+(define (install-intl-plural r I) (-> (Realm JSObject) JSObject)
   (let* ((P (%load r (R-PRP)))
          (C (ctor I (quote PluralRules) 0 P (fn (this args nt) (pr-construct (pr-locales) P nt (arg args 0) (arg args 1))))))
     (begin

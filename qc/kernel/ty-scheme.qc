@@ -6,7 +6,7 @@
   (let ((sm (Schemer (%load st S-COUNTS) (%load st S-GROUP))))
     (let ((r (begin (shift k (Clear NODES k)) (shift k (Copied (quote ()) 0 k)) (copy-one! st sm #t t))) (c (%load st S-COUNTS)))
       (if (%lt NODES-MOST (%load c C-COPIES)) (whole-scheme! st sm t)
-          (begin (link! (%load c C-MADE)) (list1 (Scheme r (open-vars (%load c C-MADE)))))))))
+          (begin (callers-told! st (%load c C-MADE)) (link! (%load c C-MADE)) (list1 (Scheme r (if (callers-counted? st) (map var-made (%load c C-MADE)) (open-vars (%load c C-MADE))))))))))
 (define VARS-MOST 1500)
 (define (whole-scheme! st sm t) (-> (State Schemer Type) (seq Scheme))
   (let ((vs (own-vars sm (list1 t))))
@@ -153,7 +153,7 @@
 (define (instance! st s) (-> (State Scheme) Type)
   (match s ((Scheme t vars)
     (if (%null? vars) t
-        (begin (shift k (Clear ANEW k)) (each (fn (v) (match v ((Var i n _ _ d) (begin (keep-type ANEW i (free-var! st n (%load st S-GROUP) d)) 0)) (else 0))) vars)
+        (begin (shift k (Clear ANEW k)) (each (fn (v) (match v ((Var i n _ _ d) (let ((n2 (keep-type ANEW i (free-var! st n (%load st S-GROUP) d)))) (if (callers-counted? st) (arrives! st v n2) 0))) (else 0))) vars)
                  (let ((r (again! st t))) (begin (each (fn (v) (bounds-again! st v)) vars) r)))))))
 (define (bounds-again! st v) (-> (State Type) int)
   (let ((n (again! st v)))
