@@ -6,7 +6,7 @@
   (fold (fn (o bs) (if (all? (fn (b) (if (if (%eq? (%car b) (cadr o)) (inner-call? (cadr b)) #f) #t (idle-use? o (cadr b)))) bs) (map (fn (b) (list2 (%car b) (unfilled o (cadr b)))) bs) bs)) bs os))
 (define (owned-reads bs os es done)
   (if (%null? bs) (%cons os done)
-      (let* ((x (%car (%car bs))) (e (cadr (%car bs))) (s (store-in e)) (o (if (pair? s) (own-of os (cadr s)) (quote ()))) (in (inner-of-own os e)))
+      (let* ((x (%car (%car bs))) (e (cadr (%car bs))) (s (store-in e)) (o (if (pair? s) (own-of os (cadr s)) (quote ()))) (in (if (%eq? x (quote %tail)) (quote ()) (inner-of-own os e))))
         (cond ((alloc-n? e) (owned-reads (%cdr bs) (%cons (%cons x (%cons NOT-YET (quote ()))) os) es (%cons (%car bs) done)))
               ((pair? in) (owned-reads (%cdr bs) (%cons (with-cell (%cons (%car in) (%cons x (%cdr (%cdr in)))) (inner-at e) x) (but-own os (inner-arg e 0))) es (%cons (%car bs) done)))
               ((if (pair? o) (if (pair? s) (%le 0 (slot-key (caddr s))) #f) #f)
