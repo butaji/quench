@@ -333,7 +333,8 @@
     (%cons (quote %eq?) (fn (a b as name) (bool->word cx (eq-bit cx (bx cx a) (bx cx b)))))
     (%cons (quote %kindeq) (fn (a b as name) (kind-op cx (bx cx a) b)))
     (%cons (quote %null?) (fn (a b as name) (bool->word cx (ieq cx (bx cx a) (k! (NIL-WORD))))))
-    (%cons (quote %ptr?) (fn (a b as name) (bool->word cx (tagged? cx (bx cx a) (TAG-PTR)))))))
+    (%cons (quote %ptr?) (fn (a b as name) (bool->word cx (tagged? cx (bx cx a) (TAG-PTR)))))
+    (%cons (quote %small?) (fn (a b as name) (bool->word cx (tagged? cx (bx cx a) (TAG-INT)))))))
 (define (op-sys cx) (-> (PCx) (seq (pair sym (-> ((or sym int) (or sym int) (seq (or sym int)) sym) (or sym int))))) (fills cx)
   (list
     (%cons (quote %seg-start) (fn (a b as name) (switched cx KIND-ANY (quote kq_start) (words-at cx as (quote (1 1 0 1))))))

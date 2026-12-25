@@ -113,7 +113,6 @@
   (if (if (%eq (%load v I-WAY) CELL-PLACE) (could-lead? vs v) #f) (begin (lead! vs (i-a v)) (lead! vs (i-b v)) (wait! vs v)) 0))
 (define (shift-leads! vs op v) (-> (Vs sym Ins) int) (changes vs v)
   (if (if (case op ((ishl sshr) (waits? vs (i-a v))) (else #f)) (could-lead? vs v) #f) (begin (wait! vs v) (if (%eq? op (quote sshr)) (lead! vs v) 0)) 0))
-(define (any-kill? ks k end) (-> (Ints64 int int) truth) (if (%lt end k) #f (if (%eq (%load ks k) 1) #t (any-kill? ks (%add k 1) end))))
 (define (run-blocks! vs f k n) (-> (Vs Fn int int) int) (changes vs)
   (if (%lt k n) (begin (%store vs VS-HERE k) (run-block! vs (order-at f k) k) (run-blocks! vs f (%add k 1) n)) 0))
 (define (live-way? w k) (-> ((pair Blk Edge) int) truth) (let ((a (%load (%car w) B-AT))) (cond ((%lt a 0) #f) ((%le k a) #t) (else (%load (%car w) B-SEEN)))))

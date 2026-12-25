@@ -53,7 +53,7 @@
 (define (inner-at e) (slot-key (inner-arg e 1)))
 (define (inner-arg e i) (if (pair? e) (if (%eq? (%car e) (quote heap-inner!)) (item (%cdr e) i) 0) 0))
 (define (read-arg t) (let ((l (load-in t))) (if (pair? l) (block-in (cadr l)) (word-asked t))))
-(define (word-asked t) (if (pair? t) (if (case (%car t) ((%kind %head %ptr?) #t) (else #f)) (kid (rd-args t) 0) 0) 0))
+(define (word-asked t) (if (pair? t) (if (case (%car t) ((%kind %head %ptr? %small?) #t) (else #f)) (kid (rd-args t) 0) 0) 0))
 (define (block-in t) (if (pair? t) (if (%eq? (%car t) (quote %as-block)) (kid (rd-args t) 0) t) t))
 (define (still-own os e) (keep (fn (o) (plain-use? o e)) os))
 (define (read-by os e) (fold (fn (o e) (if (%eq? (cadr o) NOT-YET) e (read-end o e))) e os))
@@ -75,7 +75,7 @@
       (if (case (%car t) ((quote fn) #t) (else #f)) t
           (let* ((u (map-term (fn (x) x) (fn (x) (read-in o x)) t)) (l (load-in u)))
             (cond ((if (pair? l) (is-own? o (cadr l)) #f) (map-get (%cdr (%cdr o)) (slot-key (caddr l)) 0))
-                  ((is-own? o (word-asked u)) (case (%car u) ((%kind) (quote (quote ptr))) ((%ptr?) (quote (quote #t))) (else (map-get (%cdr (%cdr o)) (slot-key 0) 0))))
+                  ((is-own? o (word-asked u)) (case (%car u) ((%kind) (quote (quote ptr))) ((%ptr?) (quote (quote #t))) ((%small?) (quote (quote #f))) (else (map-get (%cdr (%cdr o)) (slot-key 0) 0))))
                   ((is-own? o (block-in u)) (block-in u))
                   (else u))))
       t))
