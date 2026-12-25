@@ -466,7 +466,7 @@
 (define (AOT-LANGS) (keep (fn (l) (mem? (%car l) (quote ("lua" "js")))) (LANGS)))
 (define (aot-image) (image-in "aot" (aot-term (parser-with (quote lua) (HOME-DIR) (quote lua-parse)) (joiner-ex (quote js-planned))) (quote ())))
 (define (aot-parts)
-  (app (list (list "first.js aot-js" (main-image "js")) (list "first.node" (main-image "node")) (list "aot-links-node" (%symcat (main-image "node") ".links")) (list "aot" (aot-image)) (list "aot-lower" (%symcat (by!) "by.img")) (list "aot-seed" (STARTER)) (list "aot-keep" (ready-exe)))
+  (app (list (list "aot-links-node" (%symcat (main-image "node") ".links")) (list "aot" (aot-image)) (list "aot-lower" (%symcat (by!) "by.img")) (list "aot-seed" (STARTER)) (list "aot-keep" (ready-exe)))
           (concat (map (fn (l) (list (list (%symcat "aot-compiler-" (%sys-text l)) (compiler-image l)) (list (%symcat "aot-links-" (%sys-text l)) (%symcat (main-image (%sys-text l)) ".links")))) (quote (lua js))))))
 (define (cmd-show ws)
   (cond ((%null? ws) (show-program ws)) ((%eq? (%car ws) "zero") (show-zero)) ((%eq? (%car ws) "copies") (show-copies)) ((%eq? (%car ws) "loose") (show-loose)) ((%eq? (%car ws) "reach") (show-reach (%cdr ws)))

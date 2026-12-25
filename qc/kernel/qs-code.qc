@@ -139,6 +139,7 @@
      (begin (two! g v) (g-num! g GN-FLAGS (case (i-op v) ((addv subv) 1) (else 0)))))
     ((ishl ushr sshr) (if (folded? (i-a v)) (low-code! g v (i-a (i-a v))) (shift-code! g v (case (i-op v) ((ishl) 4) ((ushr) 5) (else 7)))))
     ((ineg) (enc-reg! g 0 #t 247 3 (in-place! g v (get-reg! g (i-a v)))))
+    ((beside) (let ((x (get-reg! g (i-a v)))) (begin (done! g v) (let ((d (give! g v NO-REG))) (lea-disp! g d x (i-imm v))))))
     ((sdiv srem) (divide! g v))
     ((fconst) 0) ((fheld) (let ((d (give! g v NO-REG))) (load-word! g d (i-imm v))))
     ((fadd fsub fmul fdiv)
