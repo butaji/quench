@@ -10,7 +10,7 @@
 (define IDLE-MS 5000) (define ASK-MS 300000)
 (define SEND-FLAGS 16448) (define RECV-FLAGS 64)
 (define EAGAIN -11) (define EINTR -4)
-(define SYS-SOCKET (LinuxNo 41 198)) (define SYS-SETSOCKOPT (LinuxNo 54 208)) (define SYS-BIND (LinuxNo 49 200)) (define SYS-LISTEN (LinuxNo 50 201)) (define SYS-GETSOCKNAME (LinuxNo 51 204)) (define SYS-GETPEERNAME (LinuxNo 52 205)) (define SYS-RECV (LinuxNo 45 207)) (define SYS-SEND (LinuxNo 44 206)) (define SYS-ACCEPT4 (LinuxNo 288 242))
+(define SYS-SOCKET (if ON-ARM 198 41)) (define SYS-SETSOCKOPT (if ON-ARM 208 54)) (define SYS-BIND (if ON-ARM 200 49)) (define SYS-LISTEN (if ON-ARM 201 50)) (define SYS-GETSOCKNAME (if ON-ARM 204 51)) (define SYS-GETPEERNAME (if ON-ARM 205 52)) (define SYS-RECV (if ON-ARM 207 45)) (define SYS-SEND (if ON-ARM 206 44)) (define SYS-ACCEPT4 (if ON-ARM 242 288))
 (define (socket-at family address port) (-> (int sym int) (pair int int))
   (let ((fd (on-linux SYS-SOCKET (list family 524289 0))) (size (tlen address)))
     (if (%lt fd 0) (%cons fd 0)

@@ -48,7 +48,7 @@ def run(folder, name, options):
             try: socket.create_connection(('127.0.0.1', port), 1).close(); return p
             except OSError: time.sleep(0.01)
         raise SystemExit(f'{name}: no server')
-    p = begin(); lean = b'.aot-js' in open(f'/proc/{p.pid}/cmdline', 'rb').read()
+    p = begin(); lean = not open(f'/proc/{p.pid}/cmdline', 'rb').read().startswith(b'node:')
     try:
         for data in ASKS:
             answers.append(ask(port, data)); time.sleep(0.02)
