@@ -42,7 +42,7 @@
   (if (if (pair? names) (if (pair? ls) (pair? js) #f) #f)
       (let ((row (fn (lang n) (let ((name (cat (list "facts-" lang "-" (%car names))))) (Law name (shrink-verdict name n))))))
         (%cons (row "lua" (%car ls)) (%cons (row "js" (%car js)) (step-rows (%cdr names) (%cdr ls) (%cdr js))))) (quote ())))
-(define (collector-of lang) (let ((t (text-or-empty (%sys-read (%symcat (tested lang) ".map"))))) (tbl-set-of (places-of t " heap-refill" 0 (places-of t " kq.apply1" 0 (places-of t " gc-" 0 (quote ())))))))
+(define (collector-of lang) (let ((t (text-or-empty (%sys-read (%symcat (tested lang) ".map"))))) (tbl-set-of (fold (fn (name got) (places-of t name 0 got)) (quote ()) (list " gc-" " heap-" " kq.refill" " kq.apply1")))))
 (define (places-of t name i got) (-> (sym sym int (seq sym)) (seq sym)) (let ((at (%find t name i))) (if (< at 12) got (places-of t name (+ at 1) (%cons (%slice t (- at 12) at) got)))))
 (define (printed-cost path gc)
   (let ((t (text-or-empty (%sys-read path)))) (cost-walk t gc (tbl-new 8) 0 (printed-object t 0) #f #f #f 0)))
