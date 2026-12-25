@@ -36,6 +36,8 @@ t tests/js-names-like-tags.js
 t --no-jit tests/js-names-like-tags.js
 t tests/js-destruct.js
 t --no-jit tests/js-destruct.js
+t tests/js-old-queue.js
+t --no-jit tests/js-old-queue.js
 t tests/js-keys.js
 t --no-jit tests/js-keys.js
 t tests/js-hot-loop.js

@@ -1,6 +1,6 @@
 // Long arrays that live long and are written all over between collections: what only they hold must stay.
 const queue = [], ring = [], holes = [];
-for (let i = 0; i < 300; i++) { queue.push({ n: i, s: "q" + i }); ring.push(null); }
+for (let i = 0; i < 300; i++) { queue.unshift({ n: i, s: "q" + i }); ring.push(null); }
 let sum = 0;
 for (let k = 300; k < 60000; k++) {
   queue.unshift({ n: k, s: "q" + k });
