@@ -1,0 +1,1 @@
+(func f (tail (i64) (i64)) (block entry (a) (is a 2) (= b iadd a a) (return b)))
