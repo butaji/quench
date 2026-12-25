@@ -4,8 +4,7 @@
 (define NO-BOUND -3)
 (define FROM-HERE -4)
 (define (ending-fns fs) (ends-more (concat-map ends-row fs) (quote ())))
-(define (ending-of t) (let ((fs (loops-in t))) (if (%null? fs) (quote ()) (ending-fns fs))))
-(define (ending-names t) (let ((ends (ending-of t))) (map (fn (f) (%car f)) (keep (fn (f) (pair? (names-get ends (%car f)))) (loops-in t)))))
+(define (ending-names t) (let ((ends (ending-fns (loops-in t)))) (map (fn (f) (%car f)) (keep (fn (f) (pair? (names-get ends (%car f)))) (loops-in t)))))
 (define (ends-more rows ends)
   (let ((now (keep (fn (r) (all? (fn (f) (pair? (names-get ends f))) (%cdr r))) rows)))
     (if (%null? now) ends

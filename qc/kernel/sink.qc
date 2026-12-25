@@ -126,7 +126,7 @@
           (%cons (own-bind st as cells ends bs (%car bs)) (map (fn (b) (own-bind st as cells ends bs b)) (%cdr bs)))))))
 (define (own-bind st as cells ends bs b) (let-bind (%car b) (owned-in st as cells ends bs b)))
 (define (last-uses among bs) (tbl-of (concat-map (fn (b) (map (fn (x) (%cons x (%car b))) (names-used among (cadr b) (quote ())))) bs)))
-(define (ends-at? ends x b) (%eq? (tbl-get ends x (quote ())) (%car b)))
+(define (ends-at? ends x b) (if (%eq? (tbl-get ends x (quote ())) (%car b)) #t #f))
 (define (owned-in st as cells ends bs b)
   (let ((t (cadr b)))
     (if (if (pair? t) (%eq? (%car t) (quote if)) #f)

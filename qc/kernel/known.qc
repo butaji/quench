@@ -71,7 +71,7 @@
   (cond ((not (pair? t)) #f) ((%eq? (%car t) (quote quote)) #f) ((made-call? ms t) #t) (else (fold-term (fn (x found) (if found #t (any-joined? ms x))) #f t))))
 (define (made-count e) (if (pair? e) (if (%eq? (%car e) (quote fn)) (let ((l (caddr e))) (if (pair? l) (if (%eq? (%car l) (quote fn)) (len (cadr l)) -1) -1)) -1) -1))
 (define (joined-maker? ms f) (%le 0 (names-or ms f -1)))
-(define (made-call? ms t) (if (pair? t) (%eq (names-or ms (head-name (%car t)) -1) (len (rd-args t))) #f))
+(define (made-call? ms t) (if (pair? t) (if (%eq (names-or ms (head-name (%car t)) -1) (len (rd-args t))) #t #f) #f))
 (define (head-name e) (if (pair? e) (if (sym? (%car e)) (%car e) (quote quote)) (quote quote)))
 (define (kept-back t ms)
   (cond ((sym? t) (if (joined-maker? ms t) (names-put ms t -1) ms)) ((not (pair? t)) ms) ((%eq? (%car t) (quote quote)) ms)
