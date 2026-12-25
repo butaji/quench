@@ -76,7 +76,7 @@
 (define (mutable-reading? h) (%eq? (when-again h) (quote until-written)))
 (define (reading? h) (case (when-again h) ((read-once until-written) #t) (else #f)))
 (define BIT-OPS (keep (fn (h) (%eq? (op-acts h) (quote total))) (ops-giving OPS (quote (bit)))))
-(define FLAT-ANSWER 1048576) (define FLOAT-KIND 15360) (define NO-NUMBER 4096)
+(define FLAT-ANSWER 1048576) (define FLOAT-KIND 15360) (define EVERY-KIND 15485) (define NO-NUMBER 4096)
 (define (made-kind row) (-> (data) sym)
   (case (gives-of row)
     ((float from-int left) (quote float))
