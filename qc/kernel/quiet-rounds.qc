@@ -171,7 +171,7 @@
   (let ((k (qr-known w t)))
     (if (sym? k) k
         (let ((x (qr-name w (quote s))))
-          (begin (qr-read! w t) (qr-apart w t #f) (%store w QR-ASKED (%cons (list (quote load) x t) (%load w QR-ASKED))) (%store w QR-HELD (names-put (%load w QR-HELD) (%sys-text t) x)) (%store w QR-FIXED (names-put (%load w QR-FIXED) x 1)) (%store w QR-SHAPED (qr-loaded-mark t x (%load w QR-SHAPED))) x)))))
+          (begin (qr-read! w t) (qr-long! w t) (qr-apart w t #f) (%store w QR-ASKED (%cons (list (quote load) x t) (%load w QR-ASKED))) (%store w QR-HELD (names-put (%load w QR-HELD) (%sys-text t) x)) (%store w QR-FIXED (names-put (%load w QR-FIXED) x 1)) (%store w QR-SHAPED (qr-loaded-mark t x (%load w QR-SHAPED))) x)))))
 (define (qr-fact? w busy c) (if (pair? c) (if (quoted? c) #f (if (qr-calm? c) (if (qr-fixed? w busy c) (qr-sure? w c) #f) #f)) #f))
 (define (qr-sure? w c) (if (qr-first? w) #t (qr-safe? (%load w QR-SHAPED) c)))
 (define (qr-first? w) (%eq? (names-or (%load w QR-HELD) "first round" (quote no)) (quote yes)))

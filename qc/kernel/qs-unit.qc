@@ -46,7 +46,7 @@
   (let ((k (%car f)) (atoms (sn-atoms f)))
     (if (if (sn-has? f SN-SYM) (pair? atoms) #f)
         (if (all? yes-or-no? atoms) (%or (%xor k SN-SYM) SN-NIL) (if (any? yes-or-no? atoms) k (%or (%xor k SN-SYM) SN-LIST))) k)))
-(define (yes-or-no? x) (if (%eq? x #t) #t (%eq? x #f)))
+(define (yes-or-no? x) (case x ((#t #f) #t) (else #f)))
 (define NO-ROW -1)
 (define (known-spans t open outside? room) (-> (Expr Marks (-> (sym) truth) int) (-> (sym) int))
   (let* ((ints (fixed-ints t (quote ()))) (stands (tab-new room)) (facts (looked-at (fn (x) (quoted-value ints x)) (residual t stands) (fn (x) (%eq (mark-of open x 0) 1)))))
