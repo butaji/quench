@@ -125,7 +125,7 @@
 ;; A block made since the last call is young: writes to it need no barrier.
 (define (gc-turn! cx) (fills cx) (num! cx GC-TURN (%add (num-at cx GC-TURN) 1)))
 (define (either cx yes no) (-> (PCx (-> () int) (-> () int)) int) (begin (yes) (no)))
-(define (word-vl cx from) (fills cx) (let ((v (vl cx from))) (begin (emit! cx (list (quote is) v KIND-REF)) v)))
+(define (word-vl cx from) (fills cx) (born cx KIND-REF from))
 (define (young! cx p) (-> (PCx (or sym int)) int) (fills cx) (fact! cx YOUNG p (num-at cx GC-TURN)))
 (define (young? cx p) (-> (PCx (or sym int)) int) (let ((e (tab-get (words-in cx YOUNG) p))) (if e (%eq? (%cdr e) (num-at cx GC-TURN)) 0)))
 (define (no-pointer? cx w) (cond ((int? w) #t) ((raw? cx w) (small? cx w)) ((%eq (word-fact cx w) FLOAT) #t) ((tab-get (words-in cx FLOATS) w) #t) (else #f)))
@@ -230,7 +230,15 @@
     (if e (%cdr e) (let ((n (vl cx (list (quote uload32) (TRUSTED) p (%div (HDR-SIZE-SHIFT) 8))))) (begin (fact! cx SIZES p n) n)))))
 (define (size-in cx h) (fills cx) (vl cx (list (quote band) (vl cx (list (quote ushr) h (k! (HDR-SIZE-SHIFT)))) (k! (HDR-SIZE-MASK)))))
 
-(define (state-word cx i) (fills cx) (vl cx (list (quote load) (quote i64) (TRUSTED) (list (quote %stt)) (%mul 8 i))))
+(define (state-word cx i) (fills cx) (memory cx (state-kind i) (list (quote %stt)) (%mul 8 i)))
+;; Every value says what it is where it is made: what is read from memory and what a call gives, which no operation tells.
+(define (born cx kind xs) (-> (PCx int (seq data)) (or sym int)) (fills cx) (let ((v (vl cx xs))) (begin (emit! cx (list (quote is) v kind)) v)))
+(define (memory cx kind p off) (-> (PCx int data int) (or sym int)) (fills cx) (born cx kind (list (quote load) (quote i64) (TRUSTED) p off)))
+(define (state-kind i) (-> (int) int)
+  (let ((one? (fn (xs) (any? (fn (x) (%eq x i)) xs))))
+    (cond ((one? (list (S-RESULT) (S-SECOND) (S-OLD) (S-OLD-NEW))) KIND-ANY) ((one? (list (S-FAR))) KIND-REF)
+          ((one? (list (S-MARKS) (S-BUDGET) (S-SPENT))) KIND-NUMBER) ((one? (list (S-CURSOR) (S-LIMIT) (S-LOG) (S-ASKED) (S-OLD-AT))) KIND-RAW)
+          (else (fail (list (quote state-without-kind) i))))))
 (define (header-word cx n kind) (fills cx)
   (if (int? n) (k! (%or (tag-word (TAG-INT)) (%or (%shl n (HDR-SIZE-SHIFT)) kind)))
       (box cx (TAG-INT) (vl cx (list (quote bor) (vl cx (list (quote ishl) n (k! (HDR-SIZE-SHIFT)))) (k! kind))))))
@@ -250,8 +258,8 @@
              r))))
 ;; A call by the system's rules of the function at place I of the word S-FAR.
 (define (far-in cx i as how) (-> (PCx int (seq (or sym int)) (seq sym)) (or sym int)) (fills cx)
-  (let ((f (vl cx (list (quote load) (quote i64) (TRUSTED) (state-word cx (S-FAR)) (%mul 8 (%add i 1))))))
-    (call-value cx (app (list (quote call) (app (list (quote system) (i64s 4) (quote (i64))) how) (quote kq.apply1) f) (far-args as 3)))))
+  (let ((f (memory cx KIND-REF (state-word cx (S-FAR)) (%mul 8 (%add i 1)))))
+    (call-value cx KIND-ANY (app (list (quote call) (app (list (quote system) (i64s 4) (quote (i64))) how) (quote kq.apply1) f) (far-args as 3)))))
 (define (far-args as n) (-> ((seq (or sym int)) int) (seq (or sym int))) (if (%eq n 0) (quote ()) (if (%null? as) (%cons (k! (NIL-WORD)) (far-args as (%sub n 1))) (%cons (%car as) (far-args (%cdr as) (%sub n 1))))))
 (define (room-in cx bytes how) (-> (PCx (or sym int) (seq sym)) (or sym int)) (fills cx) (payload cx (far-in cx (FAR-ROOM) (list (box cx (TAG-INT) bytes)) how)))
 (define (made-room cx bytes) (-> (PCx (or sym int)) (or sym int)) (fills cx) (shared-call cx (quote kq.refill) (list bytes)))
@@ -263,7 +271,7 @@
 (define (env-raw? cx v) (match v ((EnvWord w) (raw? cx w)) (else 0)))
 (define (name-word! cx x v) (-> (PCx sym (or sym int)) int) (fills cx) (begin (env-put! cx x (EnvWord v)) (kind-said! cx x v) (word-has! cx v (int-level (%load cx FACTS) x))))
 (define (kind-said! cx x v) (-> (PCx sym (or sym int)) int) (fills cx)
-  (if (sym? v) (emit! cx (list (quote is) v (cond ((raw? cx v) KIND-RAW) ((points? cx x) KIND-REF) (else KIND-NUMBER)))) 0))
+  (if (sym? v) (emit! cx (list (quote is) v (cond ((raw? cx v) KIND-RAW) ((points? cx x) KIND-WORD) (else KIND-NUMBER)))) 0))
 (define (bind! cx x v) (-> (PCx sym (or sym int)) int) (fills cx) (name-word! cx x v))
 (define (wide-lit-e? e) (-> (Expr) int) (match e ((Lit v) (match v ((Number i) (wide? i)) (else 0))) (else 0)))
 
