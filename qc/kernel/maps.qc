@@ -27,7 +27,6 @@
 (define (map-over f m acc)
   (cond ((%null? m) acc) ((pair? m) (f (%car m) (%cdr m) acc))
         (else (map-over f (%load m 0) (map-over f (%load m 1) (map-over f (%load m 2) (map-over f (%load m 3) acc)))))))
-(define (map-each f m) (map-over (fn (k v none) (begin (f k v) 0)) m 0))
 (define (map-kept f m)
   (cond ((%null? m) m) ((pair? m) (if (f (%car m)) m (quote ())))
         (else (make-block (map-kept f (%load m 0)) (map-kept f (%load m 1)) (map-kept f (%load m 2)) (map-kept f (%load m 3))))))
