@@ -5,6 +5,7 @@
   (ex-raw (in-roots (FILES (quote mix))) (quote ((fn (in) (case (%car in)
     ((apart) (spec-lined code-apart (proven-ann (nth in 1)) (list (list (quote ann) (%car (nth in 2))))))
     ((spec) (spec-lined finish (proven-ann (nth in 1)) (spec-givens (nth in 2))))
+    ((spec-whole) (spec-lined finish-whole (proven-ann (nth in 1)) (spec-givens (nth in 2))))
     ((reversed) (spec-reversed (proven-ann (nth in 1)) (spec-givens (nth in 2))))
     ((spec-given) (spec-lined finish (proven-ann (tabled (nth in 1))) (spec-givens (nth in 2))))
     ((reversed-given) (spec-reversed (proven-ann (tabled (nth in 1))) (spec-givens (nth in 2))))
