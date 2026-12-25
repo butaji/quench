@@ -40,7 +40,7 @@
   (let ((d (if (sym? h) (def-beyond st s h) (quote ()))))
     (if (pair? d) (let-in st s env h (rd-args t) (%car d) (cadr d) (caddr d)) (quote ()))))
 (define (let-in st s env h as own ps b)
-  (if (if (binds-apart? ps as) (if (told-opens? st s env as ps b) (not (own-round? (sn-defs s) (%cdr (%cdr (%cdr st))) h b)) #f) #f) (list (bind-actuals ps as b)) (quote ())))
+  (if (if (binds-apart? ps as) (if (own-round? (sn-defs s) (%cdr (%cdr (%cdr st))) h b) #f (told-opens? st s env as ps b)) #f) (list (bind-actuals ps as b)) (quote ())))
 (define (own-round? defs more h b) (mem? h (reached-small defs more b (quote ()))))
 (define (reached-small defs more t seen)
   (cond ((sym? t) (let ((d (if (mem? t seen) (quote ()) (names-or defs t (names-or more t (quote ())))))) (if (pair? d) (if (fits? (caddr d) SHARE-SIZE) (reached-small defs more (caddr d) (%cons t seen)) (%cons t seen)) seen)))

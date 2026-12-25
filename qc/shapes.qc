@@ -2,7 +2,7 @@
  (type entry-ids (or nil int (pair entry-ids entry-ids))) (takes add-entry-id entry-ids int) (gives add-entry-id entry-ids) (type names (seq rname)) (type formbinds (seq (pair sym rterm))) (type formnames (or (lits none) formbinds))
  (type syms (seq sym)) (type rname (sealed name-kept (but quote let fn if reset shift (ops)))) (type origin (or leaf rnode (pair (lits key) (pair data nil)) (pair (lits param) (pair int (pair int nil))) (pair (lits rest) (pair int nil)))) (takes name-ended sym sym) (gives name-ended sym) (takes named-other? rname rterm)
  (takes let-idle rname rterm) (gives let-idle rbind) (takes let-bind rname rterm) (gives let-bind rbind) (takes let-made (pair rbind rbinds) rterm) (takes read-early rbinds)
- (gives read-early (or sym int)) (takes read-early-in rbinds _) (gives read-early-in (or sym int)) (takes early-name _ _) (gives early-name (or sym int)) (takes fn-made? rterm)
+ (gives read-early (or sym int)) (takes read-early-in rbinds _) (gives read-early-in (or sym int)) (takes early-name _ rterm) (takes early-kid _ (seq rterm)) (gives early-kid (or sym int)) (takes early-own rbind _) (gives early-name (or sym int)) (takes fn-made? rterm)
  (gives fn-made? truth) (gives let-made rlet) (gives bound-in rlet) (takes lambda-of bnames rterm) (gives lambda-of rlam) (takes test-of rterm rterm rterm)
  (gives test-of rif) (takes name-kept sym) (gives name-kept rname) (takes born sym origin) (gives born rname) (takes origin-facts origin)
  (gives origin-facts FactSet) (takes facts-from rterm) (gives facts-from FactSet) (type bnames (seq rname)) (type rbind (sealed let-bind (pair rname (pair rterm nil)))) (type rbinds (seq rbind))
