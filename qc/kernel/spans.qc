@@ -251,7 +251,9 @@
 (define (sn-parts st s env op m n f g ways)
   (cond ((%eq? op (quote %kindeq)) (sn-part-told st s env m (kinds-said g) ways)) ((not (%eq? op (quote %eq?))) ways)
         ((head-is? m (quote %kind)) (sn-part-told st s env (cadr m) (kinds-said g) ways)) ((head-is? n (quote %kind)) (sn-part-told st s env (cadr n) (kinds-said f) ways))
-        ((head-is? m (quote %len)) (sn-size-told st s env (cadr m) g ways)) ((head-is? n (quote %len)) (sn-size-told st s env (cadr n) f ways)) (else ways)))
+        ((head-is? m (quote %len)) (sn-size-told st s env (cadr m) g ways)) ((head-is? n (quote %len)) (sn-size-told st s env (cadr n) f ways)) ((made-apart? (cadr st) f g) (%cons (quote ()) (%cdr ways))) (else ways)))
+(define (made-apart? gives f g) (-> (givestab FactSet FactSet) truth)
+  (if (%eq (facts-kinds f) KD-BLOCK) (if (%eq (facts-kinds g) KD-BLOCK) (let ((a (shapes-by-type gives (facts-part-of f))) (b (shapes-by-type gives (facts-part-of g)))) (if (pair? a) (if (pair? b) (not (any? (fn (x) (mem? x b)) a)) #f) #f)) #f) #f))
 (define (sn-part-told st s env x k ways)
   (if (%eq k 0) ways
       (let ((f (%car (sn-walk st s env x)))) (%cons (sn-both (%car ways) (sn-narrowed x (facts-only f k))) (sn-both (%cdr ways) (sn-narrowed x (facts-unless f k)))))))
