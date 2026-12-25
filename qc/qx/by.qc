@@ -10,7 +10,7 @@
 (define (by-made! old dir) (-> (str str) int)
   (let* ((now (cat (list (%slice dir 0 (- (%byte-len dir) 1)) "." (process-number) "/"))) (at (fn (n) (%symcat now n))) (program (fn (text name) (begin (expanded-by! old text (at name)) (text-leaf (at name))))))
     (begin (make-dir now)
-           (let ((lowerer (lowerer-program (program (lowerer-forms (scoped (LOWERER-FILES))) "by.qc") (HEAP-ROOM))) (start (program (start-forms) "start.qc")))
+           (let ((lowerer (lowerer-program (program (lowerer-forms (files-apart (LOWERER-FILES))) "by.qc") (HEAP-ROOM))) (start (program (start-forms) "start.qc")))
              (begin (lowered-by! old (at "by.img") lowerer (quote ()))
                     (starter-made! old now start)
                     (lowered-by! now (at "next.img") lowerer (quote ()))
