@@ -122,7 +122,7 @@
 (define (st-open g t) (-> (Gl ST) ST) (opened g t (WAYS-DEEP)))
 (define (opened g t left) (-> (Gl ST int) ST)
   (match t
-    ((SRef q args) (cond ((key-form? t) (open-key g t left)) ((library? g q) (if (promise? t) (promise-of (awaited g (%car args))) t)) ((< left 1) (own-circle g q)) (else (opened g (st-ty (decl-env g q args) (decl-type g q)) (- left 1)))))
+    ((SRef q args) (cond ((receiver? t) (opened g (kid-type args 0) left)) ((key-form? t) (open-key g t left)) ((library? g q) (if (promise? t) (promise-of (awaited g (%car args))) t)) ((< left 1) (own-circle g q)) (else (opened g (st-ty (decl-env g q args) (decl-type g q)) (- left 1)))))
     ((SUni ts) (uni (map (fn (x) (match x ((SRef _ _) (opened g x (- left 1))) (else x))) ts)))
     (else t)))
 (define (parents-of g t) (-> (Gl ST) (seq ST))
@@ -179,7 +179,7 @@
 (define (mem-read m) (match m ((SMem _ x opt _) (if (%eq opt 1) (uni (list x ST-UNDEF)) x))))
 
 (define (sub? g seen a b) (-> (Gl (seq (pair ST ST)) ST ST) truth)
-  (cond ((%lt (DEPTH) (len seen)) #f) ((same-data? a b) #t) ((is? a (quote never)) #t) ((is? b (quote unknown)) #t)
+  (cond ((%lt (DEPTH) (len seen)) #f) ((same-data? a b) #t) ((is? a (quote never)) #t) ((is? b (quote unknown)) #t) ((receiver? b) (receiver-sub? g seen a b))
         ((ref-same? g seen a b) #t)
         ((any? (fn (p) (if (same-data? (%car p) a) (same-data? (%cdr p) b) #f)) seen) #t)
         (else (let ((more (if (names-type? a) (%cons (%cons a b) seen) seen)) (o (st-open g a))) (if (never-made? o) #t (sub-open? g more o (st-open g b)))))))
