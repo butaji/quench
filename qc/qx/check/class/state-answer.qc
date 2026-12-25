@@ -1,0 +1,6 @@
+(data (Box (made box-new) state) (Box (now bool) (n int)))
+(define (box-new) (make-block #f 2))
+(define BOX (box-new))
+(define (box) (-> () Box) BOX)
+(define (kept h) (-> (int) int) (changes box) (begin (%store (box) 1 h) (%add h (%load (box) 1))))
+(kept 2)
