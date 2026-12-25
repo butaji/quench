@@ -6,7 +6,7 @@
 (data (Turn bare) (TurnOf (run DoneRun)))
 (data SiteNote (SiteNote (at int)))
 (data (Control bare) (ControlOf (v WVal)))
-(data (Looked bare) (LookedOf (run (-> (Frame) (seq any)))))
+(data (Looked bare) (LookedOf (run (-> (Frame) (seq _)))))
 (data (DoneRun bare) (DoneRunOf (run (-> (Frame WVal WVal WVal WVal WVal WVal (seq WVal)) WVal Answer))))
 (data (Parsed bare) (ParsedOf (of WMod)))
 (data (Code bare) (CodeOf (run (-> (Env) WVal Answer))))

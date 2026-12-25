@@ -210,7 +210,7 @@
         ((not (closed-name? st f)) 0)
         ((%null? (blocks-in! st r)) 0)
         (else (below! st u (once! st GIVENS (quote " inward") (fn (i) (Inward i)))))))
-(define (closed-name? st f) (-> (State sym) truth) (pair? (row-named (%load st S-GIVES) f)))
+(define (closed-name? st f) (-> (State sym) truth) (let ((g (row-named (%load st S-GIVES) f))) (if (pair? g) (not (part-open? (%cdr g))) #f)))
 (define (sent! st t) (-> (State Type) Type)
   (match t
     ((In _ r x)

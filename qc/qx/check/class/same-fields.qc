@@ -1,0 +1,5 @@
+(data Span (Span (from int) (to int)))
+(data Place (Place (line int) (column int)))
+(define (width s) (-> (Span) int) (%sub (%load s 1) (%load s 0)))
+(define (main k) (-> (int) int) (%add (width (Span 1 k)) (width (Place k 2))))
+(main 1)
