@@ -10,7 +10,7 @@
   (let ((t (begin (os-call (OsNo 8 62 199) (list fd 0 0)) (%sys-read (%symcat "/dev/fd/" (%sys-text fd))))))
     (begin (os-call OS-CLOSE (list fd)) (if (sym? t) t ""))))
 (define (kept-fd fd) (-> (int) int) (os-call (OsNo 72 25 92) (list fd (if (%eq MACHINE MAC) 67 1030) 3)))
-(define (put-fd from to) (-> (int int) int) (os-call (OsNo 33 24 90) (list from to 0)))
+(define (put-fd from to) (-> (int int) int) (if (%eq from to) to (os-call (OsNo 33 24 90) (list from to 0))))
 (define (put-back kept fd) (-> (int int) int) (begin (put-fd kept fd) (os-call OS-CLOSE (list kept))))
 (define (job-starts none out err job) (-> (int int int (seq (or sym int))) int)
   (let* ((words (map (fn (w) (%sys-text w)) job)) (dir (word-first words)) (moves (if (%eq? dir "") #f (%eq (%symbyte dir (%sub (%byte-len dir) 1)) 47))) (argv (if moves (drop words 1) words))

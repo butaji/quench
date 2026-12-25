@@ -1,9 +1,33 @@
 ;; The ops that have a QC body: `(%sys-read p)` in a printed program is a call of os.sys-read. Below them there is one op, %syscall.
-(SYS-READ 0) (SYS-WRITE 1) (SYS-RLIMIT 97) (SYS-SHUT 3) (SYS-SEEK 8) (SYS-MMAP 9) (SYS-MPROTECT 10) (SYS-SIGACTION 13) (SYS-SIGALTSTACK 131) (SYS-PREAD 17) (SYS-PWRITE 18) (SYS-TRUNCATE 77) (SYS-MADVISE 28) (SYS-FLOCK 73) (SYS-CHDIR 80) (SYS-LIST 217) (SYS-CLOCK 228) (SYS-EXIT 231) (SYS-READLINK 267) (SYS-EXEC 59) (SYS-OPEN 257) (SYS-STAT 262) (SYS-UNLINK 263) (SYS-RENAME 264)
-(HERE -100)
+(SYS-READ (if (%eq TARGET-OS OS-MAC) 3 (if (%eq TARGET-ARCH ARCH-ARM64) 63 0)))
+(SYS-WRITE (if (%eq TARGET-OS OS-MAC) 4 (if (%eq TARGET-ARCH ARCH-ARM64) 64 1)))
+(SYS-RLIMIT (if (%eq TARGET-OS OS-MAC) 194 (if (%eq TARGET-ARCH ARCH-ARM64) 163 97)))
+(SYS-SHUT (if (%eq TARGET-OS OS-MAC) 6 (if (%eq TARGET-ARCH ARCH-ARM64) 57 3)))
+(SYS-SEEK (if (%eq TARGET-OS OS-MAC) 199 (if (%eq TARGET-ARCH ARCH-ARM64) 62 8)))
+(SYS-MMAP (if (%eq TARGET-OS OS-MAC) 197 (if (%eq TARGET-ARCH ARCH-ARM64) 222 9)))
+(SYS-MPROTECT (if (%eq TARGET-OS OS-MAC) 74 (if (%eq TARGET-ARCH ARCH-ARM64) 226 10)))
+(SYS-SIGACTION (if (%eq TARGET-OS OS-MAC) 46 (if (%eq TARGET-ARCH ARCH-ARM64) 134 13)))
+(SYS-SIGALTSTACK (if (%eq TARGET-OS OS-MAC) 53 (if (%eq TARGET-ARCH ARCH-ARM64) 132 131)))
+(SYS-PREAD (if (%eq TARGET-OS OS-MAC) 153 (if (%eq TARGET-ARCH ARCH-ARM64) 67 17)))
+(SYS-PWRITE (if (%eq TARGET-OS OS-MAC) 154 (if (%eq TARGET-ARCH ARCH-ARM64) 68 18)))
+(SYS-TRUNCATE (if (%eq TARGET-OS OS-MAC) 201 (if (%eq TARGET-ARCH ARCH-ARM64) 46 77)))
+(SYS-MADVISE (if (%eq TARGET-OS OS-MAC) 75 (if (%eq TARGET-ARCH ARCH-ARM64) 233 28)))
+(SYS-FLOCK (if (%eq TARGET-OS OS-MAC) 131 (if (%eq TARGET-ARCH ARCH-ARM64) 32 73)))
+(SYS-CHDIR (if (%eq TARGET-OS OS-MAC) 12 (if (%eq TARGET-ARCH ARCH-ARM64) 49 80)))
+(SYS-LIST (if (%eq TARGET-OS OS-MAC) 344 (if (%eq TARGET-ARCH ARCH-ARM64) 61 217)))
+(SYS-CLOCK (if (%eq TARGET-OS OS-MAC) 116 (if (%eq TARGET-ARCH ARCH-ARM64) 113 228)))
+(SYS-EXIT (if (%eq TARGET-OS OS-MAC) 1 (if (%eq TARGET-ARCH ARCH-ARM64) 94 231)))
+(SYS-READLINK (if (%eq TARGET-OS OS-MAC) 473 (if (%eq TARGET-ARCH ARCH-ARM64) 78 267)))
+(SYS-EXEC (if (%eq TARGET-OS OS-MAC) 59 (if (%eq TARGET-ARCH ARCH-ARM64) 221 59)))
+(SYS-OPEN (if (%eq TARGET-OS OS-MAC) 463 (if (%eq TARGET-ARCH ARCH-ARM64) 56 257)))
+(SYS-STAT (if (%eq TARGET-OS OS-MAC) 338 (if (%eq TARGET-ARCH ARCH-ARM64) 79 262)))
+(SYS-UNLINK (if (%eq TARGET-OS OS-MAC) 472 (if (%eq TARGET-ARCH ARCH-ARM64) 35 263)))
+(SYS-RENAME (if (%eq TARGET-OS OS-MAC) 465 (if (%eq TARGET-ARCH ARCH-ARM64) 276 264)))
+(SYS-GETCWD (if (%eq TARGET-OS OS-MAC) 0 (if (%eq TARGET-ARCH ARCH-ARM64) 17 79)))
+(HERE (if (%eq TARGET-OS OS-MAC) -2 -100))
 (os-changes (quote ((os-fields b))))
-(TO-READ 524288)
-(TO-WRITE 524865)
+(TO-READ (if (%eq TARGET-OS OS-MAC) 16777216 524288))
+(TO-WRITE (if (%eq TARGET-OS OS-MAC) 16778753 524865))
 (LOW-BYTES 72340172838076673)
 (BYTE-PLACES 283686952306183)
 (os-zeros (fn (p e) (if (%lt (%add p 24) e) (let ((z (%block-at 0 0)) (a (%poke p z)) (b (%poke (%add p 8) z)) (c (%poke (%add p 16) z)) (d (%poke (%add p 24) z))) (os-zeros (%add p 32) e)) (os-zeros-last p e))))
@@ -15,7 +39,9 @@
    (if (%lt n LARGE-TEXT) (let ((b (%blank n)) (a (%add (%addr b) 24)) (z (os-zeros a (%add a n)))) b)
        (let ((a (os-large-room (%add 24 (%and (%add n 7) -8)))) (l (%poke (%add a WORD-BYTES) n))) (%block-at (quote "") a)))))
 ;; A large text takes new pages: the system gives each one as zeros when it is first used, also where a file was mapped.
-(FRESH-PAGES 16434)
+(FRESH-PAGES (if (%eq TARGET-OS OS-MAC) 4178 16434))
+(MMAP-ANY (if (%eq TARGET-OS OS-MAC) 4162 16418))
+(MMAP-HERE (if (%eq TARGET-OS OS-MAC) 4162 1064994))
 (os-large-room
  (fn (all)
    (let ((a (heap-made all)) (e (%add a all)) (from (gc-up (%add a 24) SEG-PAGE)) (to (%and e (%sub 0 SEG-PAGE))) (x (os-zeros (%add a 16) from)) (y (os-zeros to e)) (h (%poke a (%or (%shl (%sub (%shr all 3) 1) HDR-SIZE-SHIFT) K-STR))) (g (os-map-file from (%sub to from) 3 FRESH-PAGES -1 0)))
@@ -72,8 +98,12 @@
 (os.sys-read
  (fn (p)
    (let ((fd (os-file p TO-READ)))
-     (if (%lt fd 0) (quote ()) (let ((n (os-stat p 48)) (t (os-rest fd (os.bytes-new (%add n 1)))) (c (os-close fd))) t)))))
-(os-stat (fn (p at) (let ((b (os.bytes-new 144)) (path (os-path p)) (r (%syscall SYS-STAT HERE (os-text path) (os-text b) 0 0))) (if (%lt r 0) r (%get64 b at)))))
+     (if (%lt fd 0) (quote ()) (let ((n (os-stat p (if (%eq TARGET-OS OS-MAC) 96 48))) (t (os-rest fd (os.bytes-new (%add n 1)))) (c (os-close fd))) t)))))
+(os-stat
+ (fn (p at)
+   (let ((b (os.bytes-new 144)) (path (os-path p))
+         (r (if (%eq TARGET-OS OS-MAC) (%syscall SYS-STAT (os-text path) (os-text b) 0 0 0) (%syscall SYS-STAT HERE (os-text path) (os-text b) 0 0))))
+     (if (%lt r 0) r (%get64 b at)))))
 (os-put (fn (fd t at) (let ((left (%sub (%byte-len t) at))) (if (%eq left 0) 0 (let ((n (%syscall SYS-WRITE fd (%add (os-text t) at) left 0 0))) (if (%lt 0 n) (os-put fd t (%add at n)) (if (%eq n -4) (os-put fd t at) n)))))))
 (os.sys-out (fn (fd x) (let ((r (os-put (if (%eq fd 2) 2 1) (os-shown x) 0))) 0)))
 (os.sys-write
@@ -84,8 +114,73 @@
 (os-reason (fn (n xs) (if (%null? xs) (quote "Input/output error") (if (%eq (%car (%car xs)) n) (%cdr (%car xs)) (os-reason n (%cdr xs))))))
 (os-error (fn (r) (let ((n (%sub 0 r))) (os.symbytes (%cons (os-reason n OS-ERRORS) (%cons (quote " (os error ") (%cons (%sys-text n) (quote (")")))))))))
 (os-ok (fn (r) (%lt -1 r)))
-(os.sys-clock (fn () (let ((b (os.bytes-new 16)) (r (%syscall SYS-CLOCK 0 (os-text b) 0 0 0))) (%add (%mul (%get64 b 0) 1000) (%div (%get64 b 8) 1000000)))))
-(os.sys-env (fn (x) (let ((all (os.sys-read (quote "/proc/self/environ")))) (if (%null? all) all (os-var all (os.symbytes (%cons (os-shown x) (quote ("=")))) 0)))))
+(os.sys-clock
+ (fn ()
+   (let ((b (os.bytes-new 16)))
+     (if (%eq TARGET-OS OS-MAC)
+         (let ((r (%syscall SYS-CLOCK (os-text b) 0 0 0 0))) (%add (%mul (%get64 b 0) 1000) (%div (%get32 b 8) 1000)))
+         (let ((r (%syscall SYS-CLOCK 0 (os-text b) 0 0 0))) (%add (%mul (%get64 b 0) 1000) (%div (%get64 b 8) 1000000)))))))
+(os-c-len (fn (p n) (if (%eq (%read 1 (%add p n)) 0) n (os-c-len p (%add n 1)))))
+(os-c-text (fn (p) (let ((n (os-c-len p 0)) (b (os.bytes-new n)) (w (os-words p (os-text b) (%add p n)))) b)))
+(os-c-text-z (fn (p) (let ((n (os-c-len p 0)) (b (os.bytes-new (%add n 1))) (w (os-words p (os-text b) (%add p n)))) b)))
+(os-same-mem (fn (a b i ln) (if (%lt i ln) (if (%eq (%read 1 (%add a i)) (%read 1 (%add b i))) (os-same-mem a b (%add i 1) ln) 0) 1)))
+(os-env-arr
+ (fn ()
+   (let ((f (os-c-named (quote "_NSGetEnviron"))))
+     (if (%lt 0 f) (let ((pp (os-c f (quote ())))) (if (%eq pp 0) 0 (%word pp))) 0))))
+(os-env-next
+ (fn (arr i)
+   (let ((p (%word (%add arr (%shl i 3)))))
+     (if (%eq p 0) (quote ()) (%cons (os-c-text p) (os-env-next arr (%add i 1)))))))
+(os-env-z
+ (fn (arr i)
+   (let ((p (%word (%add arr (%shl i 3)))))
+     (if (%eq p 0) (quote ()) (%cons (os-c-text-z p) (os-env-z arr (%add i 1)))))))
+(os-env-var
+ (fn (arr i x ln)
+   (let ((p (%word (%add arr (%shl i 3)))))
+     (if (%eq p 0) (quote ())
+         (let ((n (os-c-len p 0)))
+           (if (if (%le ln n) (os-same-mem p (os-text x) 0 ln) 0)
+               (let ((out (%sub n ln)) (b (os.bytes-new out)) (w (os-words (%add p ln) (os-text b) (%add p n)))) b)
+               (os-env-var arr (%add i 1) x ln)))))))
+(os-slices
+ (fn (all at)
+   (if (%lt at (%byte-len all))
+       (let ((e (os.find all (quote-zero) at)) (end (if (%lt e 0) (%byte-len all) e)))
+         (let ((rest (os-slices all (%add end 1)))) (if (%lt at end) (%cons (%slice all at end) rest) rest)))
+       (quote ()))))
+(os-env-list
+ (fn ()
+   (if (%eq TARGET-OS OS-MAC)
+       (let ((arr (os-env-arr))) (if (%eq arr 0) (quote ()) (os-env-next arr 0)))
+       (let ((all (os.sys-read (quote "/proc/self/environ")))) (if (%null? all) (quote ()) (os-slices all 0))))))
+(os-self-path
+ (fn ()
+   (if (%eq TARGET-OS OS-MAC)
+       (let ((f (os-c-named (quote "_NSGetExecutablePath"))))
+         (if (%lt 0 f)
+             (let ((b (os.bytes-new 4096)) (sz (os.bytes-new 8)) (w (%put32 sz 0 4096)) (r (os-c f (os-ready (%cons b (%cons sz (quote ())))))))
+               (if (%eq r 0) (let ((e (os.find b (quote-zero) 0))) (if (%lt e 0) b (%slice b 0 e))) (quote "")))
+             (quote "")))
+       (let ((b (os.bytes-new 4096)) (n (%syscall SYS-READLINK HERE (os-text (quote "/proc/self/exe\x00")) (os-text b) 4095 0)))
+         (if (%lt n 1) (quote "/proc/self/exe") (%slice b 0 n))))))
+(os-cwd
+ (fn ()
+   (let ((b (os.bytes-new 4096)))
+     (if (%eq TARGET-OS OS-MAC)
+         (let ((fd (%syscall SYS-OPEN HERE (os-text (quote ".\x00")) TO-READ 0 0)))
+           (if (%lt fd 0) (quote "")
+               (let ((r (%syscall 92 fd 50 (os-text b) 0 0)) (c (os-close fd)))
+                 (if (%lt r 0) (quote "") (let ((e (os.find b (quote-zero) 0))) (if (%lt e 0) b (%slice b 0 e)))))))
+         (let ((n (%syscall SYS-GETCWD (os-text b) 4096 0 0 0)))
+           (if (%lt n 2) (quote "") (%slice b 0 (%sub n 1))))))))
+(os.sys-env
+ (fn (x)
+   (let ((k (os.symbytes (%cons (os-shown x) (quote ("="))))))
+     (if (%eq TARGET-OS OS-MAC)
+         (let ((arr (os-env-arr))) (if (%eq arr 0) (quote ()) (os-env-var arr 0 k (%byte-len k))))
+         (let ((all (os.sys-read (quote "/proc/self/environ")))) (if (%null? all) all (os-var all k 0)))))))
 (os-var
  (fn (all x at)
    (if (%lt at (%byte-len all))
@@ -94,13 +189,26 @@
        (quote ()))))
 (quote-zero (fn () (os.bytes-new 1)))
 (os-count (fn (xs n) (if (%null? xs) n (os-count (%cdr xs) (%add n 1)))))
-(os.madvise (fn (a n how) (let ((r (%syscall SYS-MADVISE a n how 0 0))) 0)))
+(os.madvise
+ (fn (a n how)
+   (if (%eq TARGET-OS OS-MAC)
+       (let ((r (if (%eq how ADVISE-GIVE) (let ((r1 (%syscall SYS-MADVISE a n 5 0 0))) (if (%eq r1 0) r1 (%syscall SYS-MADVISE a n how 0 0))) 0))) 0)
+       (let ((r (%syscall SYS-MADVISE a n how 0 0))) 0))))
 ;; Of the N pages from A: 1 in the word at TO + 8i when page i is no longer the image's own, by Linux's page map, and for every page without one.
 (os.written
  (fn (a n to) ;; the collector asks this, so nothing here takes memory, not even a box for a number that a function gives
-   (let ((path (quote "/proc/self/pagemap\x00")) (fd (%syscall SYS-OPEN HERE (os-text path) TO-READ 0 0)) (size (%shl n 3))
-         (r (if (%lt fd 0) 0 (%syscall SYS-PREAD fd to size (%shl (%shr a 12) 3) 0))) (c (if (%lt fd 0) #f (%eq (%syscall SYS-SHUT fd 0 0 0 0) 0))))
-     (os-pages to (%add to size) (%eq r size)))))
+   (if (%eq TARGET-OS OS-MAC)
+       (let ((r (%syscall 78 a (%shl n PAGE-SHIFT) to 0 0))) (os-pages-mac to n (%eq r 0)))
+       (let ((path (quote "/proc/self/pagemap\x00")) (fd (%syscall SYS-OPEN HERE (os-text path) TO-READ 0 0)) (size (%shl n 3))
+             (r (if (%lt fd 0) 0 (%syscall SYS-PREAD fd to size (%shl (%shr a PAGE-SHIFT) 3) 0))) (c (if (%lt fd 0) #f (%eq (%syscall SYS-SHUT fd 0 0 0 0) 0))))
+         (os-pages to (%add to size) (%eq r size))))))
+(os-pages-mac
+ (fn (to i ok)
+   (if (%lt 0 i)
+       (let ((j (%sub i 1)) (b (if ok (%read 1 (%add to j)) 193)) (own (if ok (if (%eq (%and b 1) 0) 1 (%eq (%and b 192) 0)) 0))
+             (w (%poke (%add to (%shl j 3)) (%block-at 0 (if own 0 1)))))
+         (os-pages-mac to j ok))
+       0)))
 (os-pages
  (fn (p e read)
    (if (%lt p e)
@@ -126,8 +234,19 @@
 ;; C. This program has no C library. The first time a name is asked for, the system's own loader is mapped and started as the system starts it, on a stack of its own
 ;; and with a program of two parts: it needs the C library, and it wants the address of dlsym in the word C-SLOT. Then the loader goes on in kq_c_back, and any library opens by dlopen.
 (C-FROM 4095) (C-ROOM 16777216) (C-TOP 8388608) (C-DYNAMIC 256) (C-SYMBOLS 512) (C-WANTED 640) (C-SLOT 704) (C-TEXTS 768) (C-NAME 1024) (C-PATH 1088) (C-AUX 2048) (C-ENV 16384) (C-ENV-MOST 4194304)
-(os-loader (fn () (quote "/lib64/ld-linux-x86-64.so.2")))
-(os-c-named (fn (name) (let ((at (if (%eq (gc-st S-C) 0) (os-c-start) (gc-st S-C)))) (if (%lt 0 at) (os-c at (os-ready (%cons 0 (%cons name (quote ()))))) 0))))
+(os-try-loader
+ (fn (xs)
+   (if (%null? xs) (quote ())
+       (let ((p (%car xs)) (fd (os-file p TO-READ)))
+         (if (%lt fd 0) (os-try-loader (%cdr xs)) (%cons fd p))))))
+(os-open-loader
+ (fn ()
+   (if (%eq TARGET-OS OS-MAC) (quote ())
+       (os-try-loader
+        (if (%eq TARGET-ARCH ARCH-ARM64)
+            (quote ("/lib/ld-linux-aarch64.so.1" "/lib64/ld-linux-aarch64.so.1" "/lib/ld-musl-aarch64.so.1"))
+            (quote ("/lib64/ld-linux-x86-64.so.2" "/lib/ld-linux-x86-64.so.2" "/lib/ld-musl-x86_64.so.1")))))))
+(os-c-named (fn (name) (let ((at (if (%eq (gc-st S-C) 0) (os-c-start) (gc-st S-C)))) (if (%lt 0 at) (os-c at (os-ready (%cons (if (%eq TARGET-OS OS-MAC) -2 0) (%cons name (quote ()))))) 0))))
 ;; What the call takes is held until it is over: a callback may collect.
 (os-c (fn (at ys) (let ((t (os.bytes-new 80)) (w (os-c-words t ys 0)) (r (%c-call at (os-text t))) (z (%poke (gc-at S-SECOND) (%cons t ys)))) r)))
 (os-c-words (fn (t ys i) (if (if (%null? ys) 1 (%eq i 80)) t (let ((w (%put64 t i (os-raw (%car ys))))) (os-c-words t (%cdr ys) (%add i 8))))))
@@ -138,7 +257,7 @@
 (os-loaded
  (fn (fd head i n base)
    (if (%eq i n) base
-       (let ((p (%add (%get64 head 32) (%mul 56 i))) (how (%shr (%get64 head p) 32)) (at (%get64 head (%add p 16))) (low (%and at 4095)) (size (%get64 head (%add p 32)))
+       (let ((p (%add (%get64 head 32) (%mul 56 i))) (how (%shr (%get64 head p) 32)) (at (%get64 head (%add p 16))) (low (%and at (%sub PAGE-SIZE 1))) (size (%get64 head (%add p 32)))
              (prot (%or (%and (%shr how 2) 1) (%or (%and how 2) (%shl (%and how 1) 2))))
              (m (if (%eq (%get32 head p) 1) (os-map-file (%add base (%sub at low)) (%add size low) prot 18 fd (%sub (%get64 head (%add p 8)) low)) 0))
              (z (if (%eq m 0) 0 (if (%lt size (%get64 head (%add p 40))) (os-blanked (%add base (%add at size)) (%add m (os-paged (%add size low)))) 0))))
@@ -152,22 +271,30 @@
 (os-aux! (fn (to at m base) (let ((k (%word at)) (v (%word (%add at 8))) (n (os-two! to k (if (%eq k 3) m (if (%eq k 5) 4 (if (%eq k 7) base (if (%eq k 9) (%c-back) v))))))) (if (%eq k 0) n (os-aux! n (%add at 16) m base)))))
 (os-c-start
  (fn ()
-   (let ((fd (os-file (os-loader) TO-READ)))
-     (if (%lt fd 0) 0
-         (let ((head (os-part-of fd 0 4096)) (n (%and (%shr (%get64 head 56) 0) 65535)) (base (os-map 0 (os-paged (os-span head 0 n 0)) 3)) (l (os-loaded fd head 0 n base)) (z (os-close fd))
-               (m (os-map 0 C-ROOM 3)) (top (%add m C-TOP)) (dyn (%add m C-DYNAMIC)) (texts (%add m C-TEXTS)) (name (%add m C-NAME))
-               (p1 (os-part! m 25769803777 m C-ROOM)) (p2 (os-part! p1 25769803778 dyn 176)) (p3 (os-part! p2 27455186257 0 0)) (path (%add m C-PATH)) (pt (os-text! path (os-path (os-loader)))) (p4 (os-part! p3 17179869187 path 28))
-               (t (os-text! texts (os.symbytes (quote (0 "libc.so.6" 0 "libdl.so.2" 0 "libpthread.so.0" 0 "dlsym" 0 0 0 0)))))
-               (d1 (os-two! dyn 1 1)) (d2 (os-two! d1 1 11)) (d3 (os-two! d2 1 22)) (d4 (os-two! d3 5 texts)) (d5 (os-two! d4 6 (%add m C-SYMBOLS))) (d6 (os-two! d5 10 48)) (d7 (os-two! d6 11 24))
-               (d8 (os-two! d7 7 (%add m C-WANTED))) (d9 (os-two! d8 8 24)) (d10 (os-two! d9 9 24))
-               (s (os-word! (%add m (%add C-SYMBOLS 24)) 77309411366)) (r (os-two! (%add m C-WANTED) (%add m C-SLOT) 4294967302)) (nm (os-text! name (os.symbytes (quote ("quench" 0 0)))))
-               (env (%add m C-ENV)) (ee (os-read-in (quote "/proc/self/environ") env (%add env C-ENV-MOST))) (aux (%add m C-AUX)) (ae (os-read-in (quote "/proc/self/auxv") aux (%add m C-ENV)))
-               (a1 (os-two! top 1 name)) (a2 (os-word! a1 0)) (vars (os-vars! (%add a1 8) env ee 1)) (a3 (os-aux! vars aux m base))
-               (e (os-word! (%sub top 8) (%add base (%get64 head 24)))) (go (%seg-switch (%add name 8) (%sub top 56) (quote ()))) (at (%word (%add m C-SLOT))) (k (gc-set S-C (%block-at 0 at))))
-           at)))))
+   (if (%eq TARGET-OS OS-MAC) 0
+       (let ((got (os-open-loader)))
+         (if (%null? got) 0
+             (let ((fd (%car got)) (lpath (%cdr got)) (musl (%le 0 (os.find lpath (quote "musl") 0)))
+                   (head (os-part-of fd 0 4096)) (n (%and (%shr (%get64 head 56) 0) 65535)) (base (os-map 0 (os-paged (os-span head 0 n 0)) 3)) (l (os-loaded fd head 0 n base)) (z (os-close fd))
+                   (m (os-map 0 C-ROOM 3)) (top (%add m C-TOP)) (dyn (%add m C-DYNAMIC)) (texts (%add m C-TEXTS)) (name (%add m C-NAME))
+                   (p1 (os-part! m 25769803777 m C-ROOM)) (p2 (os-part! p1 25769803778 dyn (if musl 144 176))) (p3 (os-part! p2 27455186257 0 0)) (path (%add m C-PATH)) (pt (os-text! path (os-path lpath))) (p4 (os-part! p3 17179869187 path (%add (%byte-len lpath) 1)))
+                   (t (os-text! texts (os.symbytes (if musl (quote (0 "libc.so" 0 "dlsym" 0 0 0 0)) (quote (0 "libc.so.6" 0 "libdl.so.2" 0 "libpthread.so.0" 0 "dlsym" 0 0 0 0))))))
+                   (d1 (os-two! dyn 1 1)) (d2 (if musl d1 (os-two! d1 1 11))) (d3 (if musl d2 (os-two! d2 1 22))) (d4 (os-two! d3 5 texts)) (d5 (os-two! d4 6 (%add m C-SYMBOLS))) (d6 (os-two! d5 10 (if musl 18 48))) (d7 (os-two! d6 11 24))
+                   (d8 (os-two! d7 7 (%add m C-WANTED))) (d9 (os-two! d8 8 24)) (d10 (os-two! d9 9 24))
+                   (s (os-word! (%add m (%add C-SYMBOLS 24)) (if musl 77309411337 77309411366))) (r (os-two! (%add m C-WANTED) (%add m C-SLOT) (%or (%shl 1 32) (if (%eq TARGET-ARCH ARCH-ARM64) 1025 6)))) (nm (os-text! name (os.symbytes (quote ("quench" 0 0)))))
+                   (env (%add m C-ENV)) (ee (os-read-in (quote "/proc/self/environ") env (%add env C-ENV-MOST))) (aux (%add m C-AUX)) (ae (os-read-in (quote "/proc/self/auxv") aux (%add m C-ENV)))
+                   (a1 (os-two! top 1 name)) (a2 (os-word! a1 0)) (vars (os-vars! (%add a1 8) env ee 1)) (a3 (os-aux! vars aux m base))
+                   (e (os-word! (%sub top 8) (%add base (%get64 head 24)))) (go (%seg-switch (%add name 8) (%sub top 56) (quote ()))) (at (%word (%add m C-SLOT))) (k (gc-set S-C (%block-at 0 at))))
+               at))))))
 ;; Numbers. A float is taken apart as its bits: 52 of fraction, 11 of exponent, the sign.
 (OS-FRACTION 4503599627370495) (OS-ONE 4503599627370496) (OS-MAG 9223372036854775807) (OS-LOW 4294967295)
-(os.clock (fn () (let ((b (os.bytes-new 16)) (r (%syscall SYS-CLOCK 3 (os-text b) 0 0 0))) (%fadd (%i2f (%get64 b 0)) (%fdiv (%i2f (%get64 b 8)) 1e9)))))
+(os.clock
+ (fn ()
+   (if (%eq TARGET-OS OS-MAC)
+       (let ((b (os.bytes-new 144)) (r (%syscall 117 0 (os-text b) 0 0 0)))
+         (%fadd (%i2f (%add (%get64 b 0) (%get64 b 16))) (%fdiv (%i2f (%add (%get32 b 8) (%get32 b 24))) 1e6)))
+       (let ((b (os.bytes-new 16)) (r (%syscall SYS-CLOCK 3 (os-text b) 0 0 0)))
+         (%fadd (%i2f (%get64 b 0)) (%fdiv (%i2f (%get64 b 8)) 1e9))))))
 ;; The rest of X / Y is exact. Whole numbers that fit an int go by its division, others bit by bit, ten at a time.
 (os.frem
  (fn (x y)
@@ -564,7 +691,7 @@
 ;; A file that the running one brings with it: its end holds the length of an index and a mark, and a line of the index the names, the place and the length of an entry, with tabs between.
 (os.sys-own
  (fn (name)
-   (let ((fd (os-file (quote "/proc/self/exe") TO-READ)) (size (%syscall SYS-SEEK fd 0 2 0 0)) (f (os-entry fd 0 size name)) (g (if (%null? f) (os-own-in fd size (quote "data") name) f)) (h (if (%null? g) (os-own-in fd size (quote "lib") name) g))
+   (let ((fd (os-file (os-self-path) TO-READ)) (size (%syscall SYS-SEEK fd 0 2 0 0)) (f (os-entry fd 0 size name)) (g (if (%null? f) (os-own-in fd size (quote "data") name) f)) (h (if (%null? g) (os-own-in fd size (quote "lib") name) g))
          (t (if (%null? h) h (os-part-of fd (%car h) (%cdr h)))) (c (os-close fd))) t)))
 (os-count-in (fn (t i n) (if (os-digit? (%symbyte t i)) (os-count-in t (%add i 1) (%add (%mul n 10) (%sub (%symbyte t i) 48))) n)))
 (os-own-in (fn (fd size part name) (let ((e (os-entry fd 0 size part))) (if (%null? e) e (os-entry fd (%car e) (%cdr e) name)))))
@@ -638,7 +765,7 @@
 (seg-hook (fn () (%peek (gc-at S-OVERFLOW))))
 (seg-given (fn () (%peek (gc-at S-GIVEN))))
 (seg-types (quote ((sig seg-hook (-> () (or float (-> (nil) any)))) (sig seg-given (-> () (or float (-> (any) any)))))))
-(os-map (fn (at n how) (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 0)))) (%syscall SYS-MMAP at n how (if (%eq at 0) 16418 1064994) -1))))
+(os-map (fn (at n how) (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 0)))) (%syscall SYS-MMAP at n how (if (%eq at 0) MMAP-ANY MMAP-HERE) -1))))
 (os-guard (fn (at n how) (%syscall SYS-MPROTECT at n how 0 0)))
 (os-shut (fn (at n) (os-guard at n 0)))
 ;; A segment that waits is dead when a collection since then did not mark what holds it: nothing can go on in it.
@@ -653,10 +780,21 @@
              (a (if dead (let ((b (seg-to s SEG-LATE 0))) (if (%eq k 0) 0 (let ((c (seg-to s SEG-KONT 0)) (d (seg-to s SEG-NEXT (gc-st S-SEG-FREE)))) (gc-set S-SEG-FREE s)))) (let ((b (seg-to s SEG-LATE (%add (gc-st S-SEG-LATE) 1)))) (gc-set S-SEG-LATE s)))))
          (seg-sweep next n e)))))
 ;; The first segment sets the handler for a write to a guard: it runs on a stack of its own.
+(os-sig-ignore
+ (fn (sig)
+   (if (%eq TARGET-OS OS-MAC)
+       (let ((f (os-c-named (quote "sigaction"))))
+         (if (%lt 0 f) (let ((act (os.bytes-new 16)) (w (%put64 act 0 1))) (os-c f (os-ready (%cons sig (%cons act (%cons 0 (quote ()))))))) -1))
+       (let ((act (os.bytes-new 32)) (w (%put64 act 0 1))) (%syscall SYS-SIGACTION sig (os-text act) 0 8 0)))))
 (seg-guard
  (fn ()
-   (let ((alt (os-map 0 SEG-PAGE 3)) (a (gc-set S-ALT alt)) (st (os.bytes-new 24)) (b (%put64 st 0 alt)) (c (%put64 st 16 SEG-PAGE)) (d (%syscall SYS-SIGALTSTACK (os-text st) 0 0 0 0))
-         (sa (os.bytes-new 32)) (e (%put64 sa 0 (%sig-enter))) (f (%put64 sa 8 1275068420)) (g (%put64 sa 16 (%sig-back)))) (%syscall SYS-SIGACTION 11 (os-text sa) 0 8 0))))
+   (let ((alt (os-map 0 SEG-PAGE 3)) (a (gc-set S-ALT alt)) (st (os.bytes-new 24)) (b (%put64 st 0 alt))
+         (c (%put64 st (if (%eq TARGET-OS OS-MAC) 8 16) SEG-PAGE)) (d (%syscall SYS-SIGALTSTACK (os-text st) 0 0 0 0)))
+     (if (%eq TARGET-OS OS-MAC)
+         (let ((f (os-c-named (quote "sigaction"))) (sa (os.bytes-new 16)) (e (%put64 sa 0 (%sig-enter))) (g (%put32 sa 12 81)))
+           (if (%lt 0 f) (let ((s1 (os-c f (os-ready (%cons 10 (%cons sa (%cons 0 (quote ())))))))) (os-c f (os-ready (%cons 11 (%cons sa (%cons 0 (quote ()))))))) -1))
+         (let ((sa (os.bytes-new 32)) (e (%put64 sa 0 (%sig-enter))) (f (%put64 sa 8 1275068420)) (g (%put64 sa 16 (%sig-back))))
+           (%syscall SYS-SIGACTION 11 (os-text sa) 0 8 0))))))
 ;; A collection that began at the end of the stack finishes in the guard's room: no handler ever sees a heap in the middle of one.
 (seg-room (fn (stack how) (let ((r (os-guard (%add stack 16384) 49152 how))) (gc-set S-ROOM (if (%eq how 0) 0 stack)))))
 (seg-room-shut (fn () (let ((s (gc-st S-ROOM))) (if (%eq s 0) 0 (seg-room s 0)))))
@@ -686,7 +824,7 @@
 ;; Printed code comes into the running process as (DATA CODES CODE ...): its table of literals, the entries of it that hold a function's place, and the code, made for the next address for a table and the next one for code.
 ;; The table lies past the program's own words, where the collector does not look, and what it names is set down behind it: so what a unit adds is one piece of code and one of literals, and a copy of the program can make both.
 ;; Equal texts are one, those a program keeps before all others: names are compared by address first.
-(TEXT-ROWS 512) (OS-PAGE 4096) (HEAD-WORDS 11) (HEAD-TABLE 8) (HEAD-CODE 16) (HEAD-STATICS 24) (HEAD-OPS 32) (HEAD-CODE-AT 40) (HEAD-STATICS-AT 48) (HEAD-KEY 56) (HEAD-HEAP 64) (HEAD-LINES 72) (HEAD-START 80)
+(TEXT-ROWS 512) (OS-PAGE PAGE-SIZE) (HEAD-WORDS 11) (HEAD-TABLE 8) (HEAD-CODE 16) (HEAD-STATICS 24) (HEAD-OPS 32) (HEAD-CODE-AT 40) (HEAD-STATICS-AT 48) (HEAD-KEY 56) (HEAD-HEAP 64) (HEAD-LINES 72) (HEAD-START 80)
 (os-paged (fn (n) (%and (%add n (%sub OS-PAGE 1)) (%sub 0 OS-PAGE))))
 ;; The text a program keeps that is equal to T, or else what MAKE gives for T, which is kept from now on.
 (os.sys-keep (fn (t) (os-named t (fn (x) x))))
@@ -694,7 +832,7 @@
 (os-texts-kept (fn () (let ((t (os-table))) (if (%null? t) (let ((b (%alloc TEXT-ROWS)) (z (%poke (gc-at S-TEXTS) b))) b) t))))
 (os-rest-in (fn () (%peek (gc-at S-REST))))
 (os-header (fn () (%peek (gc-at S-HEADER))))
-(os-kept-types (quote ((sig os-rest-in (-> () (or nil (block int int int int)))) (sig os-header (-> () sym)) (sig os-text-at (-> (int) sym)) (sig os-table (-> () (or nil (block (rest (or (lits 0) sym (pair sym (seq sym)))))))))))
+(os-kept-types (quote ((sig os-rest-in (-> () (or nil (block int int int int)))) (sig os-header (-> () sym)) (sig os-text-at (-> (int) sym)) (sig os-table (-> () (or nil (block (rest (or (lits 0) sym (pair sym (seq sym)))))))) (sig os-self-path (-> () sym)) (sig os-env-list (-> () (seq sym))) (sig os-cwd (-> () sym)) (sig os-sig-ignore (-> (int) int)) (sig os-map-code (-> (int int int int) int)) (sig os-c-named (-> (sym) int)))))
 (os-named
  (fn (t make)
    (let ((b (os-texts-kept)) (h (%and (%hash t) (%sub TEXT-ROWS 1))) (all (%load b h)) (row (if (%ptr? all) (if (%eq? (%kind all) (quote sym)) (%cons all (quote ())) all) (quote ()))) (was (os-named-in row t)))
@@ -729,8 +867,27 @@
 (os-words-in (fn (xs code) (if (%null? xs) 0 (let ((r (%car xs)) (z (%poke (%add code (%car r)) (%peek (%cdr r))))) (os-words-in (%cdr xs) code)))))
 (os-map-file (fn (at n how flags fd from) (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 from))) (p (%syscall SYS-MMAP at (os-paged n) how flags fd)) (z (%poke (gc-at S-SIXTH) (%block-at 0 0)))) (if (%eq p at) p (os-die (quote "cannot map the image"))))))
 ;; The places of what Rust still serves stand at the start of every piece of code, as the running image has them.
+(os-icache-flush (fn (at n) (if (%eq TARGET-OS OS-MAC) (let ((f (os-c-named (quote "sys_icache_invalidate")))) (if (%lt 0 f) (os-c f (os-ready (%cons at (%cons n (quote ()))))) 0)) 0)))
+(os-read-fd
+ (fn (fd at left from)
+   (if (%lt 0 left)
+       (let ((got (%syscall SYS-PREAD fd at left from 0)))
+         (if (%lt 0 got) (os-read-fd fd (%add at got) (%sub left got) (%add from got))
+             (if (%eq got -4) (os-read-fd fd at left from) (os-die (quote "cannot read the image")))))
+       0)))
+(os-map-code-rw
+ (fn (at n fd from)
+   (if (%eq TARGET-OS OS-MAC)
+       (let ((p (os-map at (os-paged n) 3)))
+         (if (%eq p at) (let ((r (os-read-fd fd at n from))) p) (os-die (quote "cannot map the image"))))
+       (os-map-file at n 3 1048578 fd from))))
+(os-map-code
+ (fn (at n fd from)
+   (if (%eq TARGET-OS OS-MAC)
+       (let ((p (os-map-code-rw at n fd from)) (g (os-runs at n))) (if (%eq g 0) p (os-die (quote "cannot protect the code"))))
+       (os-map-file at n 5 1048578 fd from))))
 (os-served (fn (code) (let ((mine (%get64 (os-header) HEAD-CODE-AT))) (os-words (%add mine 16) (%add code 16) (%add mine 144)))))
-(os-runs (fn (at n) (os-guard at (os-paged n) 5)))
+(os-runs (fn (at n) (let ((r (os-guard at (os-paged n) 5)) (f (os-icache-flush at n))) r)))
 (os.sys-emit
  (fn (low)
    (let ((data (%car low)) (more (%cdr low)) (text (%car (%cdr more))) (n (%byte-len text)) (code (gc-st S-CODE)) (table (gc-st S-STATICS)) (size (os-count data 0)) (names (os-texts-kept))
@@ -750,14 +907,19 @@
          (let ((head (os-part-of fd at (%shl HEAD-WORDS 3))) (mine (os-header)) (code (%get64 head HEAD-CODE-AT)) (codes (%get64 head HEAD-CODE)) (st (%get64 head HEAD-STATICS-AT)) (sts (%get64 head HEAD-STATICS))
                (same (if (%eq (%get64 head 0) (%get64 mine 0)) (%eq (%get64 head HEAD-OPS) (%get64 mine HEAD-OPS)) 0)) (y (if same 0 (os-die (quote "the image was built for another quench"))))
                (fits (%eq (%add (%get64 mine HEAD-KEY) step) (%get64 head HEAD-KEY))) (x (if fits 0 (os-die (quote "the program was linked to another runtime"))))
-               (a (os-map-file code codes 3 1048578 fd (%add at OS-PAGE))) (t (os-served code)) (c (os-runs code codes)) (b (os-map-file st sts 3 18 fd (%add at (%add OS-PAGE (os-paged codes))))) (e (gc-set S-CODE (os-paged (%add code codes)))) (f (gc-set S-STATICS (os-paged (%add st sts)))) (g (if own 0 (os-close fd))) (main (%add code (%and (%word code) OS-LOW))))
+               (a (os-map-code-rw code codes fd (%add at OS-PAGE))) (t (os-served code)) (c (os-runs code codes)) (b (os-map-file st sts 3 18 fd (%add at (%add OS-PAGE (os-paged codes))))) (e (gc-set S-CODE (os-paged (%add code codes)))) (f (gc-set S-STATICS (os-paged (%add st sts)))) (g (if own 0 (os-close fd))) (main (%add code (%and (%word code) OS-LOW))))
            (fn () (%enter main)))))))
 ;; Another program: call -2 starts (FILE WORDS), each word with a 0 at its end, and gives its number, or -errno when no such file is on the path.
-(SYS-FORK 57) (SYS-ACCESS 269)
-(os-environ (fn () (let ((all (os.sys-read (quote "/proc/self/environ")))) (if (%null? all) (quote ()) (os-parts all (quote-zero) 0)))))
+(SYS-FORK (if (%eq TARGET-OS OS-MAC) 2 (if (%eq TARGET-ARCH ARCH-ARM64) 220 57)))
+(SYS-ACCESS (if (%eq TARGET-OS OS-MAC) 33 (if (%eq TARGET-ARCH ARCH-ARM64) 48 269)))
+(os-environ
+ (fn ()
+   (if (%eq TARGET-OS OS-MAC)
+       (let ((arr (os-env-arr))) (if (%eq arr 0) (quote ()) (os-env-z arr 0)))
+       (let ((all (os.sys-read (quote "/proc/self/environ")))) (if (%null? all) (quote ()) (os-parts all (quote-zero) 0))))))
 ;; The parts of T between marks, each as its place in T.
 (os-parts (fn (t mark at) (if (%lt at (%byte-len t)) (let ((e (os.find t mark at)) (next (if (%lt e 0) (%byte-len t) (%add e 1)))) (%cons (%cons t at) (os-parts t mark next))) (quote ()))))
-(os-can-run? (fn (p) (%eq (%syscall SYS-ACCESS HERE (os-text p) 1 0 0) 0)))
+(os-can-run? (fn (p) (if (%eq TARGET-OS OS-MAC) (%eq (%syscall SYS-ACCESS (os-text p) 1 0 0 0) 0) (%eq (%syscall SYS-ACCESS HERE (os-text p) 1 0 0) 0))))
 (os-searched
  (fn (exe search at)
    (if (%lt at (%byte-len search))
@@ -766,10 +928,18 @@
        (quote ()))))
 (os-exe-at (fn (exe search) (if (%lt (os.find exe (quote "/") 0) 0) (os-searched exe search 0) (os-path exe))))
 ;; The child has what it needs before it starts, and takes no memory.
-(os-child (fn (path argv env act) (let ((p (%syscall SYS-SIGACTION 13 (os-text act) 0 8 0)) (r (%syscall SYS-EXEC (os-text path) (os-text argv) (os-text env) 0 0))) (os.exit 126))))
+(os-child
+ (fn (path argv env sa act)
+   (let ((p (if (%eq TARGET-OS OS-MAC) (if (%lt 0 sa) (os-c sa (os-ready (%cons 13 (%cons act (%cons 0 (quote ())))))) 0) (%syscall SYS-SIGACTION 13 (os-text act) 0 8 0)))
+         (r (%syscall SYS-EXEC (os-text path) (os-text argv) (os-text env) 0 0)))
+     (os.exit 126))))
 (os-started
  (fn (exe words)
    (let ((path (os.sys-env (quote "PATH"))) (at (os-exe-at exe (if (%null? path) (quote "/usr/bin:/bin") path))))
      (if (%null? at) -2
-         (let ((act (os.bytes-new 32)) (vars (os-environ)) (e (os-array vars)) (a (os-array words)) (env (os-addressed e)) (argv (os-addressed a)) (pid (%syscall SYS-FORK 0 0 0 0 0)))
-           (if (%eq pid 0) (os-child at argv env act) (if (%lt (%add (os-count vars 0) (os-count words 0)) 0) 0 pid)))))))
+         (let ((act (os.bytes-new 32)) (sa (if (%eq TARGET-OS OS-MAC) (os-c-named (quote "sigaction")) 0))
+               (vars (os-environ)) (e (os-array vars)) (a (os-array words)) (env (os-addressed e)) (argv (os-addressed a))
+               (pid (if (%eq TARGET-OS OS-MAC)
+                        (let ((fk (os-c-named (quote "fork")))) (if (%lt 0 fk) (os-c fk (quote ())) -38))
+                        (if (%eq TARGET-ARCH ARCH-ARM64) (%syscall 220 17 0 0 0 0) (%syscall SYS-FORK 0 0 0 0 0)))))
+           (if (%eq pid 0) (os-child at argv env sa act) (if (%lt (%add (os-count vars 0) (os-count words 0)) 0) 0 pid)))))))

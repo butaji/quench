@@ -43,4 +43,4 @@
 (define (env-made r) (-> (Realm) JSObject)
   (let ((env (plain-object-in r)))
     (begin (each (fn (row) (let ((at (tfind row "=" 0))) (if (%lt 0 at) (def-data env (utf8-text (tsub row 0 at)) (utf8-text (tsub row (%add at 1) (tlen row))) 7) env))) (environment)) env)))
-(define (environment) (-> () (seq sym)) (let ((s (%sys-read "/proc/self/environ"))) (if (%null? s) (quote ()) (tsplit s (%bytes-new 1)))))
+(define (environment) (-> () (seq sym)) (os-env-list))

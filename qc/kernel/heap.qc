@@ -540,7 +540,7 @@
 (heap-full! (fn () (let ((quiet (gc-st S-QUIET)) (on (gc-set S-QUIET 0)) (all (gc-set S-MINORS 0)) (due (gc-set S-SPENT (gc-st S-BUDGET))) (r (gc-now)) (steps (gc-set S-STEPS 0))) (gc-set S-QUIET quiet))))
 ;; A program's image is sealed: what lives in it is marked for good, lies below the heap and is never traced again. A bit for each word says which
 ;; ones may hold a pointer. A young collection finds the image's changed objects in the log, a full one on the pages the program has written.
-(OLD-PAGE 4096)
+(OLD-PAGE PAGE-SIZE)
 (OLD-RUN 512)
 (heap-seal! (fn () (let ((b (gc-set S-BITS 1))) (heap-full!))))
 ;; Before it is sealed the image is packed: its live objects move together, in the order they lie, so nothing between them is saved, mapped or read. Those that a
@@ -709,7 +709,7 @@
 (gc-old-run
  (fn (at end base bits ms lo fr lines e)
    (if (%lt at end)
-       (let ((left (%div (%sub end at) OLD-PAGE)) (n (if (%lt left OLD-RUN) left OLD-RUN)) (r (%written at n ms)) (x (gc-old-pages 0 n at base bits ms lo fr lines e)))
+       (let ((left (%shr (%add (%sub end at) (%sub OLD-PAGE 1)) PAGE-SHIFT)) (n (if (%lt left OLD-RUN) left OLD-RUN)) (r (%written at n ms)) (x (gc-old-pages 0 n at base bits ms lo fr lines e)))
          (gc-old-run (%add at (%mul n OLD-PAGE)) end base bits ms lo fr lines e))
        0)))
 (gc-old-pages

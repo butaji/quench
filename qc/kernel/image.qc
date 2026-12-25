@@ -4,7 +4,7 @@
 (data PlaceOf (PlaceOf (code int) (table int) (at int) (print int) (key int)))
 (define (sym-part x i) (-> (data int) sym) (sym-of (kid x i)))
 (define (sym-of x) (-> (data) sym) (if (%eq? (%kind x) (quote sym)) x (fail (list (quote no-text) x))))
-(define IMAGE-PAGE 4096)
+(define IMAGE-PAGE (PAGE-SIZE))
 (define STILL-BYTES 0)
 (define STILL-USED 1)
 (define STILL-TEXTS 3)

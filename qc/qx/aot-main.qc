@@ -1,5 +1,5 @@
 (define (fail msg) (die-as "quench aot" msg))
-(define EXE "/proc/self/exe")
+(define EXE (os-self-path))
 (define (must-read f) (let ((t (%sys-read f))) (if (%null? t) (fail (%symcat "cannot read " f)) t)))
 (define (language f)
   (let ((ls (keep (fn (l) (any? (fn (e) (ends? (%symcat "." e) f)) (%cdr l))) aot-langs)))

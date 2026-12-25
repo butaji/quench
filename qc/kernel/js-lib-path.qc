@@ -27,7 +27,7 @@
         ((pair? ps) (path-resolved (%cdr ps) (if (%eq? (%car ps) "") tail (if (%eq? tail "") (%car ps) (tjoin (list (%car ps) tail) "/")))))
         (else (path-resolved ps (tjoin (list (folder-now) tail) "/")))))
 (define (folder-now) (-> () sym)
-  (let* ((b (%bytes-new 4096)) (n (%sys-call (if (%eq MACHINE ARM) 17 79) (list b 4096)))) (if (%lt n 2) (throw-type (quote unsupported)) (tsub b 0 (tfind b (%bytes-new 1) 0)))))
+  (let ((s (os-cwd))) (if (%eq? s "") (throw-type (quote unsupported)) s)))
 (define (path-trimmed p) (-> (sym) sym) (let ((n (tlen p))) (if (if (%lt 1 n) (%eq (%symbyte p (%sub n 1)) 47) #f) (path-trimmed (tsub p 0 (%sub n 1))) p)))
 (define (path-dir p) (-> (sym) sym)
   (let* ((s (path-trimmed p)) (n (part-start s (tlen s)))) (cond ((%eq n 0) ".") ((%eq n 1) "/") (else (path-trimmed (tsub s 0 n))))))
