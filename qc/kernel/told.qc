@@ -40,7 +40,7 @@
 (define (named-open w s env h as d)
   (if (pair? d) (let ((u (let-in (%car w) s env h as (%car d) (cadr d) (caddr d)))) (if (pair? u) u (reached-open w s h as (cadr d) (caddr d)))) (quote ())))
 (define (let-in st s env h as own ps b)
-  (if (if (binds-apart? ps as) (if (own-round? (sn-defs s) (%cdr (%cdr (%cdr st))) h b) #f (told-opens? st s env as ps b)) #f) (list (bind-actuals ps as b)) (quote ())))
+  (if (if (opens-apart? ps as b) (if (own-round? (sn-defs s) (%cdr (%cdr (%cdr st))) h b) #f (told-opens? st s env as ps b)) #f) (list (bind-actuals ps as b)) (quote ())))
 (define (own-round? defs more h b) (mem? h (reached-small defs more b (quote ()))))
 (define (reached-small defs more t seen)
   (cond ((sym? t) (let ((d (if (mem? t seen) (quote ()) (names-or defs t (names-or more t (quote ())))))) (if (pair? d) (if (fits? (caddr d) SHARE-SIZE) (reached-small defs more (caddr d) (%cons t seen)) (%cons t seen)) seen)))
