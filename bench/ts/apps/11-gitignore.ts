@@ -1,4 +1,5 @@
 // pre-commit: which changed files a .gitignore covers | data/ignore.json
+"use sound";
 import { readFileSync } from "node:fs";
 
 interface Rule { test: RegExp; keep: boolean; source: string }
@@ -20,4 +21,4 @@ function main(file: string): void {
   }
   console.log(`${ignored} of ${files.length} ignored`);
 }
-if (process.argv[2] === "--help") console.log("usage: gitignore FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: gitignore FILE"); else main(process.argv[2]!);

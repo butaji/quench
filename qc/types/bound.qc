@@ -69,3 +69,12 @@
         (else (parts g want)))))
 (define (gives-of f) (-> (ST) ST) (match f ((SFun _ _ ret _) ret) (else ST-ANY)))
 (define (takes-of f) (-> (ST) ST) (match f ((SFun _ ps _ _) (pars-tuple ps (quote ()))) (else ST-NEVER)))
+(define (fresh-fun f) (-> (ST) ST)
+  (match f
+    ((SFun tps ps ret pred)
+     (if (library-made? tps) f
+         (let* ((names (fold (fn (p b) (match p ((SPat n x) (nm-put b n (SVar (called-name n) x))))) (quote ()) tps)) (to (fn (t) (st-subst names t))))
+           (SFun (map (fn (p) (match p ((SPat n x) (SPat (called-name n) (if (%null? x) x (to x)))))) tps) (concat-map (fn (p) (par-put to p)) ps) (to ret) pred))))
+    (else f)))
+(define (called-name n) (-> (sym) sym) (%symcat "call#" n))
+(define (library-made? tps) (-> ((seq SPat)) truth) (if (pair? tps) (match (%car tps) ((SPat n _) (library-var? n))) #t))

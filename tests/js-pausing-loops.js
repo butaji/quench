@@ -17,7 +17,8 @@ g = closures(); while (!(r = g.next()).done); line("closures", r.value);
 class T { #n = 0; *walk(s) { let i = 0; while (i < s.length) { if (s.charCodeAt(i) === 32) { this.#n++; yield i; } i++; } return this.#n; } }
 class U extends T { name() { return "u"; } *walk(s) { let i = 0; while (i < 20000) { i++; if (i % 10000 === 0) yield* super.walk(s); } return new.target; } }
 line("class", [...new U().walk("ab cd e ".repeat(5))].length, [...new T().walk("a b".repeat(9000))].length);
-function await_(v) { return v; }
+function* mixed(n) { let s = 0, u = 1; for (let i = 0; i < n; i++) { s += u; if (i % 7000 === 6999) u = yield s; } return s; }
+for (const send of [[1, 2, 0.5, 3, 1.25], [1, 1, 1, "x", 2], [2, undefined, 1, 1, null], [0.5, 1, 7n]]) { g = mixed(N); r = g.next(); k = 0; const out = []; try { while (!r.done) { out.push(String(r.value).length, String(r.value).slice(0, 12)); r = g.next(send[k++ % send.length]); } out.push(String(r.value).slice(-9)); } catch (e) { out.push(e.name); } line("mixed", out.join()); }
 async function sums(n) { let s = 0; for (let i = 0; i < n; i++) { s = (s + i) | 0; if (i % 4096 === 0) s += await (i & 7); } return s; }
 async function* ticks(n) { let i = 0; while (i < n) { if (i % 5000 === 0) { const v = await (Promise.resolve(i)); yield (v + 1); } i++; } }
 var await = undefined; function plain(n) { let s = 0; const later = []; for (let i = 0; i < n; i++) { if (i % 20000 === 0) later.push(async () => { for (let j = 0; j < 3; j++) await (j); return i; }); s += i; } return Promise.all(later.map((f) => f())).then((a) => a.join() + " " + s); }
