@@ -221,4 +221,4 @@
     (if (%null? unit) (asks-more heat (%addr p) (every-of heat))
         (begin (%store p 2 (quote ()))
                (asks heat (%addr p) #t (fn () (unit env))
-                     (fn (main) (begin (%store p 0 (if (%lt 0 main) ((%sys-enter main) (other-loop heat cold unit)) cold)) 0)))))))
+                     (fn (main) (begin (%store p 1 1) (%store p 0 (if (%lt 0 main) ((%sys-enter main) (other-loop heat cold unit)) cold)) 0)))))))
