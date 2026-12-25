@@ -57,7 +57,7 @@
         ((has-text? "impure" o) (OpenStep (shorten (%slice o (%find o "impure" 0) (%byte-len o)))))
         (else (OpenStep (%symcat "not a verified residual: " (shorten o))))))
 (define (image-line step) (-> (sym) sym) (cat (list "$(" (qx) " show " step " 2>/dev/null | tail -1)")))
-(define (quench-on runtime rest) (-> (sym sym) sym) (cat (list (dir-of (qx)) "quench " runtime " " rest " 2>&1")))
+(define (quench-on runtime rest) (-> (sym sym) sym) (cat (list (starter) " " runtime " " rest " 2>&1")))
 (define (load-job lang) (-> (sym) (seq sym))
   (let ((img (cat (list (tmp (%symcat "wrong-step-" lang)) ".img"))) (runtime (image-line (%symcat "image x." lang))))
     (list "sh" "-c" (cat (list "p=" (image-line (%symcat "p1-image " (SUM-IN lang))) "; " (quench-on runtime "$p") " >/dev/null || exit 2; cp $p " img
@@ -99,7 +99,7 @@
                    ((%eq? (out-of r) "verified") #t)
                    (else "missing stage type verification")))))
        (linked-names)))
-(define (SHARED) (-> () (seq sym)) (app (FILES (quote agree)) (list "qc/kernel/hot.qc" "qc/kernel/clif.qc" "qc/qx/program.qc" "qc/qx/linked.qc" "qc/qx/link.qc")))
+(define (SHARED) (-> () (seq sym)) (app (FILES (quote agree)) (list "qc/kernel/hot.qc" "qc/kernel/qs.qc" "qc/qx/program.qc" "qc/qx/linked.qc" "qc/qx/link.qc")))
 (define (names-a-runtime? t n) (-> (data sym) bool)
   (cond ((pair? t) (any? (fn (e) (names-a-runtime? e n)) (all-kids t)))
         ((sym? t) (let ((x (text-or-empty t))) (if (%eq? x n) #t (starts? (%symcat n "-") x))))
