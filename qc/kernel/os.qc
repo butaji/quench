@@ -2,6 +2,7 @@
 (SYS-READ 0) (SYS-WRITE 1) (SYS-RLIMIT 97) (SYS-SHUT 3) (SYS-SEEK 8) (SYS-MMAP 9) (SYS-MPROTECT 10) (SYS-SIGACTION 13) (SYS-SIGALTSTACK 131) (SYS-PREAD 17) (SYS-PWRITE 18) (SYS-TRUNCATE 77) (SYS-MADVISE 28) (SYS-FLOCK 73) (SYS-CHDIR 80) (SYS-LIST 217) (SYS-CLOCK 228) (SYS-EXIT 231) (SYS-READLINK 267) (SYS-EXEC 59) (SYS-OPEN 257) (SYS-STAT 262) (SYS-UNLINK 263) (SYS-RENAME 264)
 (HERE -100)
 (os-changes (quote ((os-fields b))))
+(os-list-types (quote ((sig os-turned (-> ((seq a) (seq a)) (seq a))) (sig os-fields (-> ((block (rest a)) int (seq a)) int)))))
 (TO-READ 524288)
 (TO-WRITE 524865)
 (LOW-BYTES 72340172838076673)

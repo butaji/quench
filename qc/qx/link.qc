@@ -91,7 +91,7 @@
          (img (planned-image "p1" (OfMix (quoted args) made) links)))
     (if (wrote? (%symcat img ".lines") (%sys-show (residual-lines made))) (list runtime img) (fail (%symcat "cannot write the lines of " img)))))
 (define (planned-image name source links)
-  (match (link-plan source links) ((LinkPlan recipe world) (image-in name (recipe-term recipe) world))))
+  (match (link-plan source links) ((LinkPlan recipe world) (mixed-image name (recipe-term recipe) world))))
 (define (unit-front lang) (if (%eq? lang (quote guest)) (text-or-empty (kid (front-part (guest-host) (quote guest)) 1)) lang))
 (define (units? lang) (-> (sym) truth) (pair? (all-kids (front-part lang (quote unit)))))
 (define (UNIT-TYPE) "AskedUnit")
