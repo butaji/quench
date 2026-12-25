@@ -8,7 +8,7 @@
 (define (folds-on st known again t) (-> (sxb snlook _ rterm) rterm)
   (let ((e (%car (told-everywhere st known (eased st t))))) (if (same-fns? st t e) t (again st t e (fn (c) (folds-on st known again c))))))
 (define (eased st t) (-> (sxb rterm) rterm)
-  (redone st t (loads-named st (watched st t (once-named st (loop-work st t))) 5) (fn (c) (tidied st c))))
+  (redone st t (loads-named st (watched st (quote loop-work) t (once-named st (loop-work st t))) 5) (fn (c) (tidied st c))))
 (define (told-everywhere st known t) (-> (sxb snlook rterm) (pair rterm snbeyond))
   (let* ((p (reads-apart st t)) (s (spans known p)) (e (redone-on st t p (told-round st known s p) (fn (c) (tidied st c))))) (%cons e (%cons (sn-facts s) (defs-left (sn-defs s) (%car (top-fns p (quote ()))) (%car (top-fns e (quote ()))))))))
 (define (defs-left defs ps es) (-> (sndefs allfns allfns) sndefs)

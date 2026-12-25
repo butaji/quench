@@ -296,7 +296,7 @@
   (let* ((x (%car b)) (e (cadr b)) (was (if (flat? e) e (hm-or (%load st R-RESTS) x 0))))
     (if (equal? was e) (if (%eq? was e) b (let-bind x was))
         (let ((r (work e))) (if (equal? r e) (begin (ask! st (list (quote rests) x e)) b) (let-bind x r))))))
-(define (cleaned-once st t) (let ((f (watched st t (at-rest st (fn (e) (frames st e)) (marks-gone (quote ()) t))))) (watched st f (simp-pass st f))))
+(define (cleaned-once st t) (let ((f (watched st (quote at-rest) t (at-rest st (fn (e) (frames st e)) (marks-gone (quote ()) t))))) (watched st (quote simp-pass) f (simp-pass st f))))
 (define (same-code? st a b) (if (%eq? a b) #t (same-in st (hm-new (table-room a)) a b)))
 (define (same-in st m a b) (fills m)
   (cond ((%eq? a b) #t)
