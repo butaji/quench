@@ -105,7 +105,7 @@
   (match (found-in input #t)
     ((Found fs _ _ _ out)
       (let* ((t (if (pair? out) (%car out) out)) (new (keep (fn (g) (not (pair? (tab-get seen (plain-name g))))) (open-ways t))))
-        (if (%null? new) (list2 t fs)
+        (if (%null? new) (list2 (generics-said (all-kids (kid input 3)) t) fs)
             (begin (each (fn (g) (tab-set seen (plain-name g) 1)) new)
                    (names-found (list (kid input 0) (kid input 1) (fold one-per-use (program-owned (kid input 2)) new) (kid input 3) (kid input 4)) seen)))))))
 (define (open-ways t) (-> (Term) (seq sym))
