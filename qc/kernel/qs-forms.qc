@@ -65,7 +65,7 @@
     (begin (%store w I-CC (i-cc v)) (%store w I-SIZE (%load v I-SIZE)) (%store w I-FIXED (%load v I-FIXED)) (%store w I-WAY (%load v I-WAY)) (%store w I-C (i-c v)) (%store w I-ARGS (i-args v))
            (%store w I-NAME (%load v I-NAME)) (%store w I-LOC (%load v I-LOC)) (%store w I-KIND (%load v I-KIND)) w)))
 ;; What the printer knows of a value, as a set: a raw number, a word that may point into the heap, a tagged number, a word the program itself holds for good. A value that stands for two knows what both did.
-(define KIND-RAW 1) (define KIND-REF 2) (define KIND-NUMBER 4) (define KIND-KEPT 8) (define KIND-ANY 16) (define KIND-WORD 32) (define KIND-FOLLOW 50)
+(define KIND-RAW 1) (define KIND-REF 2) (define KIND-NUMBER 4) (define KIND-KEPT 8) (define KIND-ANY 16) (define KIND-WORD 32) (define KIND-ONE-WAY 64) (define KIND-FOLLOW 114)
 ;; What a call gives stands in its signature, as its type: of a call of the program's own functions only the run can tell.
 (define GIVES-ANY (list1 KIND-ANY))
 (define GIVES-WHOLE (list1 KIND-RAW))

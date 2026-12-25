@@ -82,7 +82,7 @@
       (else (begin (bd-out! d (bd-rhs! d op a)) 0)))))
 ;; That a value is a number holds everywhere only when it is said where the value is made. Said later, it is what one way has found.
 (define (bd-told! d v k) (-> (Build Ins int) int) (changes v) (told-kind! v (if (%lt (%load v I-N) (%load d BD-FIRST)) (kind-later k) k)))
-(define (kind-later k) (-> (int) int) (if (%eq (%and k KIND-NUMBER) 0) k (%or KIND-WORD (%xor k KIND-NUMBER))))
+(define (kind-later k) (-> (int) int) (if (%eq (%and k KIND-NUMBER) 0) k (%or KIND-ONE-WAY (%xor k KIND-NUMBER))))
 (define (bd-params! d ps types k) (-> (Build (seq data) (seq data) int) (seq Ins)) (changes d)
   (if (pair? ps)
       (let* ((p (%car ps)) (own (pair? p)) (v (form! (%load d BD-FN) (quote param) (no-for d) (no-for d) k)) (float (if (pair? types) (%eq? (%car types) (quote f64)) (if own (%eq? (kid p 1) (quote f64)) #f))))
