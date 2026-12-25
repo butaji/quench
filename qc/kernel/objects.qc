@@ -71,7 +71,7 @@
 (define (dict-from d j) (-> (Dict int) (or (pair DictKey (seq DictItem)) nil))
   (if (%le (dict-cap d) j) (quote ())
       (let ((v (%load (%load d DICT-VALS) j))) (if (%null? v) (dict-from d (%add j 1)) (%cons (%load (%load d DICT-KEYS) j) (list1 v))))))
-(define (slots-from s b j) (-> (Shape Slots int) (or (pair ShapeKey (seq JSValue)) nil))
+(define (slots-from s b j) (-> (Shape Slots int) (or (pair ShapeKey (seq Value)) nil))
   (if (%le (slot-next s) j) (quote ())
       (let ((v (%load b j))) (if (%null? v) (slots-from s b (%add j 1)) (%cons (shape-key s j) (list1 v))))))
 (define (shape-key s j) (if (%eq (%load s 2) j) (%load s 1) (shape-key (%load s 4) j)))

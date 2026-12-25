@@ -120,7 +120,7 @@
 (define (text-kept x) (-> (any) int) (if (sym? x) (begin (%sys-keep x) 0) 0))
 (define (compiled compile ask) (-> ((-> ((seq any)) (-> (int) int)) (-> () (seq any))) (-> () (or nil (-> (int) int))))
   (fn () (let ((u (ask))) (if (%null? u) u (compile u)))))
-(define (ticked heat w a b c) (-> (Heat Warm JSValue JSValue JSValue) Routine) (changes heat) (fills w)
+(define (ticked heat w a b c) (-> (Heat Warm Value Value Value) Routine) (changes heat) (fills w)
   (if (%lt 0 (counted w)) (%load w 2) (begin (asked-for heat w a b c) (%load w 0))))
 (define (asked-for heat w a b c) (changes heat) (fills w) (heap-apart (fn () (asked-apart heat w a b c))))
 (define (asked-apart heat w a b c) (-> (Heat Warm _ _ _) int) (changes heat) (fills w)
