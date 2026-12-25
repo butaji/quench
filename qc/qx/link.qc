@@ -49,7 +49,7 @@
 (define (runtime-result-kinds lang) (given-results (%symcat "x." lang)))
 (define (param-places lang) (-> (sym) data)
   (keep (fn (r) (pair? (%cdr r)))
-    (map (fn (f) (%cons (kid f 0) (concat-map (fn (r) (if (%eq? (kid r 1) (quote fn)) (let ((k (%and (int-in (kid r 3)) 255))) (if (< k 127) (list (list (kid r 0) (kid r 2) k)) (quote ()))) (quote ()))) (kids-from f 1))))
+    (map (fn (f) (%cons (kid f 0) (concat-map (fn (r) (let ((of-param (%eq? (kid r 1) (quote fn)))) (let ((k (%and (int-in (kid r (if of-param 3 1))) 255))) (if (if (< 0 k) (< k 127) #f) (list (list (kid r 0) (if of-param (kid r 2) -1) k)) (quote ()))))) (kids-from f 1))))
          (all-kids (source-places (%symcat "x." lang))))))
 (define (analyzer-image) (apply-image "analyzer" (analyzer) (quote code)))
 (define (made-key img) (-> (sym) int) (hashes (list img) 7))
