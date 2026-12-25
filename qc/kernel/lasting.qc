@@ -45,7 +45,7 @@
     ((v) (list (quote v) (lg-id fx g (cadr t))))
     ((lam) (%cons (quote lam) (%cons (lg-id fx g (cadr t)) (lg-ids fx g (%cdr (%cdr t))))))
     ((let) (list (quote let) (map (fn (b) (list (lg-id fx g (%car b)) (lg-term fx g (cadr b)))) (cadr t)) (lg-term fx g (caddr t)) (lg-ids fx g (cadddr t))))
-    ((dif) (list (quote dif) (lg-term fx g (cadr t)) (lg-term fx g (caddr t)) (lg-term fx g (cadddr t))))
+    ((dif) (%cons (quote dif) (%cons (lg-term fx g (cadr t)) (%cons (lg-term fx g (caddr t)) (%cons (lg-term fx g (cadddr t)) (%cdr (%cdr (%cdr (%cdr t)))))))))
     ((sif) (list (quote sif) (lg-term fx g (cadr t)) (lg-term fx g (caddr t)) (lg-term fx g (cadddr t))))
     ((reset code left) (list (%car t) (lg-term fx g (cadr t))))
     ((shift) (list (quote shift) (lg-id fx g (cadr t)) (lg-term fx g (caddr t))))

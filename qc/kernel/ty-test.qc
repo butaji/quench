@@ -25,12 +25,16 @@
   (match t
     ((SizeIs _ n) (match l ((Record _ _ _ fs more) (when-is (if (%null? more) (%eq (len fs) n) (%le (len fs) n)) l)) (else (when-is (open-block? l) l))))
     ((SizeNot _ n) (match l ((Record _ _ _ fs more) (when-is (if (%null? more) (not (%eq (len fs) n)) #t) l)) (else (list1 l))))
-    ((SizeFrom _ n) (match l ((Record _ _ _ fs more) (when-is (if (%null? more) (%le n (len fs)) #t) l)) (else (when-is (open-block? l) l))))
+    ((SizeFrom _ n) (match l ((Record _ _ _ fs more) (if (%le n (len fs)) (list1 l) (if (%null? more) (quote ()) (list1 (memo! st (id-of l) (test-id t) (fn () (still-static! st l (with-room! st l n)))))))) (else (when-is (open-block? l) l))))
     ((SizeUnder _ n) (match l ((Record _ _ _ fs _) (when-is (%lt (len fs) n) l)) (else (when-is (open-block? l) l))))
     ((WordIs _ at x) (word-passed! st l at x))
     ((IsRecord _ n) (match l ((Record _ c _ _ _) (when-is (%eq? c n) l)) (else (when-is (open-block? l) l))))
     ((NotRecord _ n) (match l ((Record _ c _ _ _) (when-is (not (%eq? c n)) l)) (else (list1 l))))
     (else (list1 l))))
+(define (with-room! st t n) (-> (State Type int) Type)
+  (match t
+    ((Record _ c g fs more) (let ((id (fresh))) (begin (keep-type EXTENTS id (const! st n)) (Record id c g fs more))))
+    (else t)))
 (define (open-block? l) (-> (Type) truth) (match l ((Words _ _ _ _ _) #t) (else (open-of? l 16))))
 (define (sym-but! st l v ti) (-> (State Type Term int) Type)
   (match l
