@@ -66,10 +66,9 @@
   (if (tab-get (%load s SN-ESC) x) ds
       (let ((d (ls-param st s x e (cadr e) 0 t)))
         (if (not (pair? d)) ds
-            (let ((held (%cons x (app (ls-near-of s (cadr (%car d))) (map (fn (f) (%car f)) (loops-in (caddr e)))))))
-              (if (any? (fn (y) (pair? (tab-get busy y))) held) ds
+            (let* ((p (cadr (%car d))) (held (%cons p (%cons x (map (fn (f) (%car f)) (loops-in (caddr e)))))) (taken? (fn (y) (pair? (tab-get busy y)))))
+              (if (if (any? taken? held) #t (any? taken? (hm-or (%load s SN-NEAR) p (quote ())))) ds
                   (begin (each (fn (y) (hm-put busy y 1)) held) (%cons d ds))))))))
-(define (ls-near-of s p) (rest-of (ls-family s (fn (y) #t) p (%cons (quote ()) (quote ())))))
 (define (ls-param st s x e ps at t)
   (if (pair? ps)
       (let ((r (if (pair? (hm-or (%load s SN-NEAR) (%car ps) (quote ()))) (ls-try st s x e (%car ps) at t) 0)))
