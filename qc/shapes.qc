@@ -218,7 +218,7 @@
  (takes by-name sxb known vals tables) (takes lift-known sxb known) (gives lift-known ratom) (gives by-name val) (gives cell-of cellof) (takes emit-call sxb _ vals tables)
   (takes uses sxb sym) (takes asked-ends sxb _) (takes arm-called sxb _ rterms) (takes part-term sxb _ _ _) (takes const? sxb _)
  (takes known-by sxb) (takes results-given (seq answerrow)) (takes row-facts (pair int (pair int (pair int (pair (seq sym) nil))))) (gives row-facts snfact) (takes look-constant snlook rterm) (gives look-constant (or nil (pair data nil)))
- (takes answer-facts snlook sym (seq snfact) truth) (gives answer-facts snfact) (gives known-by snlook) (takes known-const sxb rterm) (takes cval sxb _) (takes calm-opened sxb rname rlam _)
+ (takes answer-facts snlook sym (seq snfact) truth) (gives answer-facts snfact) (takes word-facts snlook snfacts sym) (gives word-facts snfact) (takes outer-key sym) (gives outer-key sym) (gives known-by snlook) (takes known-const sxb rterm) (takes cval sxb _) (takes calm-opened sxb rname rlam _)
    (gives halfway rterm)  (gives work-kept rterm)
  (takes rare-named sxb snlook rterm int) (takes rare-apart _ names rterm) (gives rare-apart rterm) (takes rare-out _ names names rterm) (gives rare-out rterm) (takes typed-from sxb rterm int)
  (takes typed-on sxb rterm _ _) (takes const-made sxb _) (takes own-tree? sxb rterm) (takes by-part sxb defsmain) (gives by-part defsmain) (gives direct-entries nbvals) (takes direct-entries rterm)
