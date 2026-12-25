@@ -49,7 +49,7 @@
       ((ObjTarget props others)
        (if (%null? others)
            (each (fn (p) (match p ((PropTarget key x kk v)
-             (let ((had (if (%eq kk 0) (st-field env (gapless g t) (key-text key) #f) (st-refuse env "computed names are not checked yet"))))
+             (let ((had (if (%le kk 0) (st-field env (gapless g t) (key-text key) #f) (st-refuse env "computed names are not checked yet"))))
                (st-fill env x (if (%null? v) had (uni (list (without g had (quote (undefined))) (st-of env v (quote ())))))))))) props)
            (st-fill env others (rest-of-object env t (concat-map (fn (p) (match p ((PropTarget key _ kk _) (rest-key env key kk)))) props)))))
       (else (begin (st-must env t (slot-of env a)) 0)))))
