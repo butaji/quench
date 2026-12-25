@@ -29,24 +29,19 @@
        to)))
 (os.symbytes (fn (xs) (let ((n (os-size xs 0))) (os-pour xs (%blank n) 0))))
 (os-real (fn (s) (if (%ptr? s) s (if (%eq? s (quote #t)) (quote "#t") (quote "#f")))))
-;; The first byte is looked for one by one, and eight at once where none of the eight is it.
+;; The first byte is looked for eight at once, in the words the text is kept in: they reach past its end, so a place found there is none.
 (os.find
  (fn (s n from)
-   (let ((t (os-real s)) (w (os-real n)) (ln (%byte-len w)) (last (%sub (%byte-len t) ln)))
-     (if (%eq ln 0) -1 (os-seek t (os-text t) w ln last (if (%lt from 0) 0 from) (%symbyte w 0))))))
-;; Eight bytes at a time while none of them is the first one wanted, then four: marks of four bytes are a small number, so nothing here takes memory.
+   (let ((t (os-real s)) (w (os-real n)) (ln (%byte-len w)))
+     (if (%eq ln 0) -1 (os-seek t (os-text t) w ln (%sub (%byte-len t) ln) (if (%lt from 0) 0 from) (%symbyte w 0))))))
 (os-seek
  (fn (t a w ln last i c)
-   (if (%lt last (%add i 3)) (os-byte-by-byte t a w ln last i c)
-       (if (if (%le (%add i 7) last) (os-none? (%xor (%get64 t i) (%mul c LOW-BYTES))) 0) (os-seek t a w ln last (%add i 8) c)
-           (let ((x (%xor (%get32 t i) (%mul c 16843009))) (m (%and (%and (%sub x 16843009) (%xor x -1)) 2155905152)))
-             (if (%eq m 0) (os-seek t a w ln last (%add i 4) c)
-                 (let ((p (%add i (if (%lt 0 (%and m 32896)) (if (%lt 0 (%and m 128)) 0 1) (if (%lt 0 (%and m 8388608)) 2 3)))))
-                   (if (if (%eq ln 1) 1 (os-same t (%add p 1) w 1 ln)) p (os-seek t a w ln last (%add p 1) c)))))))))
-(os-byte-by-byte
- (fn (t a w ln last i c)
-   (if (%lt last i) -1 (if (if (%eq (%read 1 (%add a i)) c) (if (%eq ln 1) 1 (os-same t (%add i 1) w 1 ln)) 0) i (os-byte-by-byte t a w ln last (%add i 1) c)))))
-(os-none? (fn (x) (%eq (%and (%and (%sub x LOW-BYTES) (%xor x -1)) HIGH-BITS) 0)))
+   (if (%lt last i) -1
+       (let ((at (%and i -8)) (x (%or (%xor (%read 8 (%add a at)) (%mul c LOW-BYTES)) (%sub (%shl 1 (%shl (%and i 7) 3)) 1))) (m (%and (%and (%sub x LOW-BYTES) (%xor x -1)) HIGH-BITS)))
+         (if (%eq m 0) (os-seek t a w ln last (%add at 8) c)
+             (let ((p (%add at (if (%eq (%and m 4294967295) 0) (%add 4 (os-first-of (%shr m 32))) (os-first-of (%and m 4294967295))))))
+               (if (%lt last p) -1 (if (if (%eq ln 1) 1 (os-same t (%add p 1) w 1 ln)) p (os-seek t a w ln last (%add p 1) c)))))))))
+(os-first-of (fn (m) (if (%lt 0 (%and m 32896)) (if (%lt 0 (%and m 128)) 0 1) (if (%lt 0 (%and m 8388608)) 2 3))))
 (os-same (fn (s i n j ln) (if (%lt j ln) (if (%eq (%symbyte s i) (%symbyte n j)) (os-same s (%add i 1) n (%add j 1) ln) 0) 1)))
 (os-die (fn (why) (os-dies why)))
 ;; The words go out one by one, so an end takes no memory.

@@ -1,5 +1,5 @@
 (define (handed-on st s0 e0) (-> (sxb snst rterm) rterm) (changes st)
-  (let* ((known (known-by st)) (e (told-once (%cons known (fn (env u) u)) s0 e0)) (s (spans known e)))
+  (let* ((known (known-by st)) (e (same-or st e0 (told-once (%cons known (fn (env u) u)) s0 e0))) (s (if (%eq? e e0) s0 (spans known e))))
     (told-once (%cons known (fn (env u) (lost-told st (fn (a) (facts-at known s env a)) (fn (a) (told-at-end s0 a)) u))) s e)))
 (define (told-at-end s a) (-> (snst rterm) FactSet)
   (if (sym? a) (let ((e (names-get (sn-facts s) a)) (own (facts-named a))) (if (pair? e) (facts-meet (%cdr e) own) own)) (facts-from a)))

@@ -9,7 +9,6 @@
         ((%eq? (%car t) (quote if)) (rd-calls f (cadddr t) m (rd-calls f (caddr t) (rd-equal m (cadr t)) (rd-calls f (cadr t) m acc))))
         ((%eq? (%car t) (quote fn)) (rd-calls f (caddr t) m acc))
         (else (fold (fn (x got) (rd-calls f x m got)) (if (%eq? (%car t) f) (%cons (%cons m (%cdr t)) acc) acc) t))))
-(define (rd-args t) (cond ((not (pair? t)) (quote ())) ((case (%car t) ((let quote fn shift) #t) (else #f)) (quote ())) (else (%cdr t))))
 (define (rd-equal m c)
   (if (if (pair? c) (%eq? (%car c) (quote %eq)) #f)
       (let ((a (kid (rd-args c) 0)) (b (kid (rd-args c) 1)))
