@@ -87,8 +87,8 @@
 (define (sn-mark w)
   (cond ((%eq? w (quote %int)) SN-INT) ((%eq? w (quote %float)) SN-FLOAT) ((%eq (%find w "%below" 0) 0) (sn-int 0 (%sub (sn-number w 6 0) 1)))
         ((%eq (%find w "%of" 0) 0) (list SN-BLOCK 0 (%sub (sn-number w 3 0) 1))) (else SN-ANY)))
-;; The kinds a value may have, in its name: k and the sum of their bits. 255 says that it may be anything.
-(define (sn-stated-kind f) (%symcat (quote k) (%symcat (%sys-text (%car f)) (quote %))))
+(define (sn-stated-kind f)
+  (case (%car f) ((255) (quote k255%)) ((1) (quote k1%)) ((2) (quote k2%)) ((4) (quote k4%)) ((8) (quote k8%)) ((16) (quote k16%)) ((32) (quote k32%)) (else (%symcat (quote k) (%symcat (%sys-text (%car f)) (quote %))))))
 (define (sn-number w i n) (if (%lt i (%byte-len w)) (sn-number w (%add i 1) (%add (%mul n 10) (%sub (%symbyte w i) 48))) n))
 (define (sn-given s f ps as) (sn-given-to s f ps (sn-stated ps as)))
 (define (sn-given-to s f ps as)

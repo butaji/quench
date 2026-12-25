@@ -386,9 +386,9 @@
             (list "duplicate-kind" (probe call "((run 4) (run 1))") (quote (mix-error duplicate-kind-name)))
             (list "bad-kind-mask" (probe call "((run 2))") (quote (mix-error invalid-kind-mask)))
             (list "bad-kind-row" (probe call "((run 1 4))") (quote (mix-error invalid-kind-row)))
-            (list "known-call-kind" (probe call "((run 4))") (quote (residual (let ((v%1 (run x))) 17) ())))
+            (list "known-call-kind" (probe call "((run 4))") (quote (residual (let ((v%k255%1 (run x))) 17) ())))
             (list "unknown-call-kind" (probe call "()") (quote (residual (if (%eq? (%kind (run x)) (quote int)) 42 17) ())))
-            (list "discard-in-order" (probe unused "()") (quote (residual (let ((v%1 (run x))) (let ((v%2 (next x))) 42)) ())))) "()")))
+            (list "discard-in-order" (probe unused "()") (quote (residual (let ((v%k255%1 (run x))) (let ((v%k255%2 (next x))) 42)) ())))) "()")))
 (define (early-branch-laws maker) (-> (sym) (seq Law))
   (let ((answer (quote (residual 42 ()))))
     (projection-examples maker
@@ -474,17 +474,17 @@
             (fold-alias-first-arm "(let ((w (fn (a) (if (%lt 0 a) (step (%sub a 1) (%add a 2)) a))) (step (fn (n b) (if (%lt 0 n) (step (%sub n 1) (%add b 2)) b)))) (out (w x) (w y)))"
                      (let ((step (fn (n b) (if (%lt 0 n) (step (%sub n 1) (%add b 2)) b)))) (out (step x x) (step y y))))
             (fold-alias-once "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) (%add a 2))))) (step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (w (f x)) (w (g y))))"
-                     (let ((step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (let ((v%1 (f x))) (step v%1 v%1)) (let ((v%2 (g y))) (step v%2 v%2)))))
+                     (let ((step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (let ((v%k255%1 (f x))) (step v%k255%1 v%k255%1)) (let ((v%k255%2 (g y))) (step v%k255%2 v%k255%2)))))
             (keep-different-loop "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) 3)))) (step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (w x) (w y)))"
                      (let ((step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) 3))))) (out (w x) (w y)))))
             (refine-recursive-units "(let ((a (fn (xa) (b (%sub xa 1)))) (b (fn (xb) (if xb (a xb) 17))) (c (fn (xc) (c (%add xc 1)))) (d (fn (xd) (a xd)))) (if y (d x) (c x)))"
-                     (let ((a (fn (xa) (if (%sub xa 1) (a (%sub xa 1)) 0))) (c (fn () (c)))) (if y (let ((v%1 (a x))) 17) (c))))
+                     (let ((a (fn (xa) (if (%sub xa 1) (a (%sub xa 1)) 0))) (c (fn () (c)))) (if y (let ((v%k1%1 (a x))) 17) (c))))
             (refine-call-chain "(let ((a (fn (xa) (c xa))) (b (fn (xb) (d xb))) (c (fn (xc) (e xc))) (d (fn (xd) (f xd))) (e (fn (xe) (%add xe 1))) (f (fn (xf) (%sub xf 1)))) (if p (a x) (b x)))"
                      (if p (%add x 1) (%sub x 1)))
             (share-either-arm "(let () (if (%eq? x y) (%car p) (%cdr (%car p))))"
-                     (let ((v%1 (%car p))) (if (%eq? x y) v%1 (%cdr v%1))))
+                     (let ((v%k255%1 (%car p))) (if (%eq? x y) v%k255%1 (%cdr v%k255%1))))
             (share-after-predicate "(let () (f (%null? x) (%car p) (%car p)))"
-                     (let ((v%1 (%car p))) (f (%null? x) v%1 v%1)))
+                     (let ((v%k255%1 (%car p))) (f (%null? x) v%k255%1 v%k255%1)))
             (keep-conditional-read "(let () (if (%eq? x y) (%car p) 0))" (if (%eq? x y) (%car p) 0))
             (keep-different-fields "(let () (if x (%car p) (%cdr p)))" (if x (%car p) (%cdr p)))
             (keep-test-load "(let () (if (%load b i) (%car p) (%cdr (%car p))))"
@@ -492,24 +492,24 @@
             (keep-test-argument "(let () (if (%eq? (f p) y) (%car p) (%cdr (%car p))))"
                      (if (%eq? (f p) y) (%car p) (%cdr (%car p))))
             (share-head "(let () (%cons (%car p) (%car p)))"
-                     (let ((v%1 (%car p))) (%cons v%1 v%1)))
+                     (let ((v%k255%1 (%car p))) (%cons v%k255%1 v%k255%1)))
             (share-name-collision "(let () (fn (partm%1 partm%2 partm%3) (f (%car p) (%car p) partm%1 partm%2 partm%3)))"
-                     (fn (v%1 v%2 v%3) (let ((v%4 (%car p))) (f v%4 v%4 v%1 v%2 v%3))))
+                     (fn (v%k255%1 v%k255%2 v%k255%3) (let ((v%k255%4 (%car p))) (f v%k255%4 v%k255%4 v%k255%1 v%k255%2 v%k255%3))))
             (share-path "(let () (%cons (%cdr (%cdr p)) (%cdr (%cdr p))))"
-                     (let ((v%1 (%cdr p))) (let ((v%2 (%cdr v%1))) (%cons v%2 v%2))))
-            (share-callee "(let () ((%car p) (%car p)))" (let ((v%1 (%car p))) (v%1 v%1)))
-            (share-after-name "(let () (f p (%car p) (%car p)))" (let ((v%1 (%car p))) (f p v%1 v%1)))
+                     (let ((v%k255%1 (%cdr p))) (let ((v%k255%2 (%cdr v%k255%1))) (%cons v%k255%2 v%k255%2))))
+            (share-callee "(let () ((%car p) (%car p)))" (let ((v%k255%1 (%car p))) (v%k255%1 v%k255%1)))
+            (share-after-name "(let () (f p (%car p) (%car p)))" (let ((v%k255%1 (%car p))) (f p v%k255%1 v%k255%1)))
             (share-after-constant "(let () (f (quote left) (%cdr p) (%cdr p)))"
-                     (let ((v%1 (%cdr p))) (f (quote left) v%1 v%1)))
+                     (let ((v%k255%1 (%cdr p))) (f (quote left) v%k255%1 v%k255%1)))
             (keep-load-first "(let () (f (%load p i) (%cdr p) (%cdr p)))" (f (%load p i) (%cdr p) (%cdr p)))
             (keep-call-first "(let () (f (g x) (%car p) (%car p)))" (f (g x) (%car p) (%car p)))
             (keep-branch-first "(let () (if x (%car p) (%cdr p)))" (if x (%car p) (%cdr p)))
             (share-test "(let () (if (%null? (%cdr p)) 0 (%car (%cdr p))))"
-                     (let ((v%1 (%cdr p))) (if (%null? v%1) 0 (%car v%1))))
+                     (let ((v%k255%1 (%cdr p))) (if (%null? v%k255%1) 0 (%car v%k255%1))))
             (share-branch "(let () (if x (%cons (%car p) (%car p)) 0))"
-                     (if x (let ((v%1 (%car p))) (%cons v%1 v%1)) 0))
+                     (if x (let ((v%k255%1 (%car p))) (%cons v%k255%1 v%k255%1)) 0))
             (share-after-store "(let () (%cons (%store a 0 1) (%cons (%car p) (%car p))))"
-                     (%cons (%store a 0 1) (let ((v%1 (%car p))) (%cons v%1 v%1))))
+                     (%cons (%store a 0 1) (let ((v%k255%1 (%car p))) (%cons v%k255%1 v%k255%1))))
             (separate-loads "(let () (%cons (%load p i) (%load p i)))" (%cons (%load p i) (%load p i)))
             (separate-calls "(let () (%cons (%car (f p)) (%car (f p))))" (%cons (%car (f p)) (%car (f p))))
             (separate-quote "(let () (%cons (%car p) (quote (%car p))))" (%cons (%car p) (quote (%car p))))
