@@ -140,12 +140,12 @@
   (if (%null? v) #f
       (match v
         ((Object ps _) (all? (fn (p) (match p ((Prop _ _ kk _) (%le kk 0)) (else #f))) ps))
-        ((TsAs op x y) (if (%eq? op (quote satisfies)) (written-whole? x) (if (made-const? y) (written-whole? x) #f)))
+        ((TsAs op x y) (if (%eq? op (quote satisfies)) (written-whole? x) (if (word-type? y (quote const)) (written-whole? x) #f)))
         (else #f))))
-(define (made-const? ty) (-> ((or nil Ty)) truth) (if (%null? ty) #f (match ty ((TName n _) (%eq? n (quote const))) (else #f))))
+(define (word-type? ty word) (-> ((or nil Ty) sym) truth) (if (%null? ty) #f (match ty ((TName n _) (%eq? n word)) (else #f))))
 (define (seen-through g p a) (-> (Gl ST ST) ST) (if (key-form? p) p (match a ((SObj _ _) (st-open g p)) ((SFun _ _ _ _) (st-open g p)) (else p))))
 (define (key-known p) (-> (ST) (or nil sym))
-  (match p ((SLit k n) (case k ((string) n) ((number) (if (plain-count? n 0) n (quote ()))) (else (quote ())))) (else (quote ()))))
+  (match p ((SLit k n) (case k ((symbol) n) ((string) (if (symbol-name? n) (quote ()) n)) ((number) (if (plain-count? n 0) n (quote ()))) (else (quote ())))) (else (quote ()))))
 (define (plain-count? n i) (-> (sym int) truth)
   (cond ((%lt 15 (%byte-len n)) #f)
         ((%lt i (%byte-len n)) (if (%lt 47 (%symbyte n i)) (if (%lt (%symbyte n i) 58) (if (if (%eq i 0) (%eq (%symbyte n 0) 48) #f) (%eq (%byte-len n) 1) (plain-count? n (%add i 1))) #f) #f))

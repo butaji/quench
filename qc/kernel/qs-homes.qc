@@ -12,7 +12,7 @@
       (let ((far (usual-before f)))
         (begin (each-ordered (fn (b) (begin (%store b B-NEED #t) (each (fn (p) (begin (%store p I-BEFORE (%load b B-AT)) 0)) (%load b B-PARAMS)) (each (fn (v) (begin (%store v I-BEFORE (%load b B-AT)) 0)) (%load b B-BODY)))) f)
              (each-ordered (fn (b) (begin (each (fn (v) (if (folded? v) 0 (each-read (fn (x) (home-of! g far x (%load b B-AT))) g v))) (%load b B-BODY)) (each (fn (e) (homes-of! g far (edge-args e) (%load b B-AT))) (%load b B-SUCC)))) f)
-             (let ((late (fold (fn (k vs) (let ((b (order-at f k))) (homes-onto g (%load b B-BODY) (homes-onto g (%load b B-PARAMS) vs)))) (quote ()) (range 0 (order-len f))))) (if (pair? late) (homes-live! g f late (len late)) 0))))))
+             (let ((late (fold-int (fn (k vs) (let ((b (order-at f k))) (homes-onto g (%load b B-BODY) (homes-onto g (%load b B-PARAMS) vs)))) (quote ()) 0 (order-len f)))) (if (pair? late) (homes-live! g f late (len late)) 0))))))
 (define (homes-onto g xs vs) (-> (Gx (seq Ins) (seq Ins)) (seq Ins)) (fold (fn (x vs) (if (home? g x) (%cons x vs) vs)) vs xs))
 (define (far-apart? usual at made k) (-> (int int int int) truth)
   (cond ((%lt usual 0) (%lt FAR-BLOCKS (magnitude (%sub k made)))) ((%lt at 0) #f) (else (%lt FAR-USUAL (magnitude (%sub at usual))))))

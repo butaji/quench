@@ -326,7 +326,7 @@
 (define (told-home! said home is) (-> (Marks Marks (seq data)) int) (fills said)
   (each (fn (i) (cond ((typed-load? (all-kids i)) (if (tells? (int-in-term (kid i 3))) (tab-set said (name-in-term (kid i 1)) 1) 0)) ((if (number-said? (all-kids i)) #t (word-said? (all-kids i))) (let ((x (name-in-term (kid i 1)))) (if (%eq (mark-of home x 0) 1) (tab-set said x 1) 0))) ((tagged-form? (all-kids i)) (tab-set said (name-in-term (kid i 1)) 1)) (else 0))) is))
 ;; Every function of a unit. A function is entered the way each call of it says.
-(define (ways-agree names fs f) (-> (UnitTab Unit Fn) (seq data))
+(define (ways-agree names fs f) (-> (Marks Unit Fn) (seq data))
   (concat-map (fn (k) (concat-map (fn (v) (let ((to (to-of names v))) (if (%lt to 0) (quote ()) (if (%eq (%load v I-WAY) (%load (%load fs to) F-WAY)) (quote ()) (list1 (list (quote way) (%load f F-NAME) (%load (%load fs to) F-NAME))))))) (%load (order-at f k) B-BODY))) (range 0 (order-len f))))
 (define (said-in f) (-> (Fn) Ints64)
   (let ((ks (arr (%load f F-IDS) 0))) (begin (each-ordered (fn (b) (begin (each (fn (v) (begin (%store ks (%load v I-N) (%load v I-KIND)) 0)) (%load b B-PARAMS)) (each (fn (v) (begin (%store ks (%load v I-N) (%load v I-KIND)) 0)) (%load b B-BODY)))) f) ks)))
