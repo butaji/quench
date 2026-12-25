@@ -307,7 +307,7 @@
  (gives by-branch rterm) (takes named-in sxb sym rterm rterm) (gives named-in rterm) (takes test-of? sxb sym rterm) (gives decided sym) (takes opaque sxb rterm) (gives opaque rterm)
  (takes verdict sxb rterm) (gives verdict sym) (takes told sxb sym rterm rterm) (gives told rterm) (takes taken? sxb rterm) (gives taken-now rterm) (takes kept-half sxb _ rterm rterm)
  (gives kept-half rterm) (takes part-of-pair sxb sym rterm) (gives part-of-pair rterm) (takes ends-made? sxb rterm) (takes taken sxb sym rterm) (gives taken rterm) (gives rewrite-rules rterm)
- (takes rewrite-rules sxb rterm) (gives rewrite-by rterm) (takes rewrite-by sxb _ rterm) (gives build rterm) (gives bound rterm) (takes fits _ rterm bindings) (takes fits-all _ rterms bindings)
+ (takes rewrite-rules sxb rterm) (gives rewrite-by rterm) (takes rewrite-by sxb _ rnode) (gives build rterm) (gives bound rterm) (takes fits _ rterm bindings) (takes fits-all _ rterms bindings)
  (takes fits-args _ rnode bindmap) (takes bind-var _ rterm bindmap) (takes kin-seen sxb rterm) (takes kin-seen-op sxb ropnode) (gives kin-seen-op kin0) (takes kin-op sxb ropnode) (gives kin-op kin0)
  (gives kin-seen kin0) (takes either-kin kin0 kin0) (gives either-kin kin0) (takes res-seen sxb kin0) (gives res-seen kin0) (takes one-kin sxb kin0 kin0) (gives one-kin kin0) (takes kin-out sxb kin0)
  (gives longer (seq kinb)) (takes longer (seq kinb) (seq kinb)) (takes kin-pairs sxb (seq kinb) (seq kinb)) (takes args-into sxb kinb (seq kin0) int) (takes arg-kin sxb kinb int) (gives arg-kin kinb)
