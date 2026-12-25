@@ -5,7 +5,7 @@
 (define (install-web r g) (-> (Realm JSObject) JSObject)
   (begin
     (def-data g "global" g 7)
-    (def-builtins-in r g (list (bi1 "queueMicrotask" 1 this-any arg-any (fn (t f) (if (callable? f) (begin (pm-enqueue r (fn () (js-call f (quote ()) (quote ())))) (quote ())) (throw-type (quote not-callable)))))))
+    (def-builtins-in r g (list (bi1 "queueMicrotask" 1 this-any arg-any (fn (t f) (if (callable? f) (begin (pm-enqueue r (fn () (begin (js-call f (quote ()) (quote ())) 0))) (quote ())) (throw-type (quote not-callable)))))))
     (made-class r g "TextEncoder" (list (bi1 "encode" 1 this-encoder arg-any (fn (o v) (bytes-object r (kind-proto r (kind-named (quote Uint8))) (utf8-of (if (nullish? v) "" (to-string v)))))))
                 (fn (p args) (mkobj p (quote textencoder) (quote ()))))
     (made-class r g "TextDecoder" (list (bi1 "decode" 1 this-decoder arg-any (fn (o v) (if (nullish? v) "" (if (cls? v (quote typed)) (utf8-text (chunk-bytes v (quote ()) #f)) (throw-type (quote incompatible-receiver)))))))

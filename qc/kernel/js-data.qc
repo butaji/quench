@@ -51,9 +51,9 @@
 (data (World state) (World (jobs (seq (-> () JSValue))) (due (seq (-> () JSValue))) (unhandled (seq (class promise))) (kept (seq JSValue)) (symbols SymTab) (mods ModTree) (modsrc (or JSObject nil)) (agents (seq Cell)) (ready (seq (pair Cell (-> () RawStep)))) (reports (seq JSValue)) (main-blocks bool) (waiters (seq Waiter) world-waiters) (host (or JSObject nil)) (heat (or Heat nil) world-heat) (waits (seq Wait)) (built-ins (seq (pair sym JSObject))) (act (or Act nil) world-act) (caller (or JSObject Sentinel) world-caller) (reify (-> (Act) JSValue) world-reify) (link Link) (learned Learning world-learned)))
 (data (Link state) (Link (live bool)))
 (data Act (Act (callee JSObject act-callee) (count (or int (seq JSValue))) (a JSValue) (b JSValue) (c JSValue) (caller (or JSObject Sentinel) act-caller) (up (or Act nil) act-up)))
-(data LayoutSeen (LayoutSeen (obj JSObject) (proto any) (shape Shape) (keys any) (used int)))
+(data LayoutSeen (LayoutSeen (obj JSObject) (proto (or JSObject Sentinel nil)) (shape Shape) (keys (or Keys nil)) (used int)))
 (cells SEEN-OBJ SEEN-KEY SEEN-SHAPE SEEN-SLOT SEEN-RAW SEEN-WORD)
-(data (PropSeen state) (PropSeen (obj JSObject) (key JSKey) (shape (or Shape nil)) (slot int) (raw any) (word any)))
+(data (PropSeen state) (PropSeen (obj JSObject) (key JSKey) (shape (or Shape nil)) (slot int) (raw (or JSValue Getset)) (word (or JSValue Getset))))
 (data IterHeld (IterHeld (species PropSeen) (iter PropSeen) (step PropSeen) (layouts (seq LayoutSeen)) (arr JSObject) (str JSObject) (map JSObject) (set JSObject) (live Link)))
 (data GlobalBindings (GlobalBindings (lex (or LexTable nil) bindings-lex) (dict Dict bindings-dict)))
 (data (Realm state) (Realm

@@ -70,7 +70,7 @@
   (if (%null? n) END
       (let ((rd (cx-var n sc)) (wr (cx-set-var n (var-tail sc))) (d (var-depth sc 0)) (g (global-var-scope? sc)) (rm (sc-realm sc)))
         (fn (env) (begin (if (if g (tbl-has? (realm-lex (realm-here rm)) n) #f) 0 (begin (wr (env-up env d) (rd env)) 0)) NORMAL)))))
-(define (cx-set-var n sc) (-> (sym Scope) (-> (Env JSValue) any))
+(define (cx-set-var n sc) (-> (sym Scope) (-> (Env JSValue) int))
   (let ((r (resolve n sc)))
     (if (%eq? (ref-kind r) (quote %with))
         (let* ((h (%add (ref-hops r) 1)) (outer (cx-set-var n (slot-sc sc (ref-hops r))))) (fn (env v) (outer (env-up env h) v)))

@@ -1,7 +1,7 @@
 (data (IterRec state) (IterRec (it JSValue ih-rec-it) (next JSValue) (done bool dst-done?) (arr (or ArrState nil))))
 (data (Mark list) ((GenRet = genret) (rest n int)) ((RawResult = rawresult) (rest n int)) ((AwaitMark = awaitm) (rest n int)) ((StarMark = ystarm) (rest n int)) ((GuestTrap = trap) (rest why sym)) ((GuestThrow = throw) (rest what Guest)))
 (data (JSStep list) ((Ended = ok) (rest value JSValue)) ((Failed = error) (rest why (or JSValue (pair Mark JSValue)))) ((Asked = yield) (ask (or JSValue (pair Mark JSValue))) (rest resume (-> ((pair sym JSValue)) RawStep))))
-(data (AgentAsk list) ((Park = agpark) (rest reg (-> ((-> (JSValue) int)) any))) ((Pass = agyield) (rest n int)))
+(data (AgentAsk list) ((Park = agpark) (rest reg (-> ((-> (JSValue) int)) int))) ((Pass = agyield) (rest n int)))
 (data (RawStep list) ((RawEnded = ok) (rest value JSValue)) ((RawFailed = error) (rest why (or JSValue (pair Mark JSValue)))) ((RawAsked = yield) (ask (or JSValue (pair Mark JSValue) AgentAsk)) (rest resume (-> ((pair sym JSValue)) RawStep))))
 (sig raises (-> () RawStep))
 (sig exits (-> () (pair (lits error) (or JSValue (pair Mark JSValue)))))
@@ -23,7 +23,7 @@
 (define (seen-place g o k) (-> (PropSeen JSObject JSKey) Truth) (changes g)
   (if (dict? o) #t
       (let* ((sh (%load o T-SHAPE)) (i (shape-slot-of sh k))) (begin (%store g SEEN-SHAPE sh) (%store g SEEN-SLOT i) (%store g SEEN-RAW (%load (%load o T-SLOTS) i)) #t))))
-(define (guard-word e) (-> (Entry) any) (if (%null? (%load e 4)) (%load e 1) (%load e 4)))
+(define (guard-word e) (-> (Entry) (or JSValue Getset)) (if (%null? (%load e 4)) (%load e 1) (%load e 4)))
 (define (prop-held? g) (-> (PropSeen) Truth)
   (let ((o (%load g SEEN-OBJ))) (if (same? (%load o T-SHAPE) (%load g SEEN-SHAPE)) (%eq? (%load (%load o T-SLOTS) (%load g SEEN-SLOT)) (%load g SEEN-RAW)) (prop-again? g o (%load g SEEN-KEY)))))
 (define (prop-again? g o k) (-> (PropSeen JSObject JSKey) Truth)
@@ -43,7 +43,7 @@
   (if (%null? ls) #t
       (match (%car ls)
         ((LayoutSeen o p sh ks n) (if (if (same? (%load o T-SHAPE) sh) (if (%eq? (%load o 1) p) (keys-held? (dict-of o) ks n) #f) #f) (layouts-held? (%cdr ls)) #f)))))
-(define (keys-held? d ks n) (-> ((or Dict nil) any int) Truth) (if (%null? d) #t (if (same? (%load d DICT-KEYS) ks) (%eq (%load d DICT-USED) n) #f)))
+(define (keys-held? d ks n) (-> ((or Dict nil) (or Keys nil) int) Truth) (if (%null? d) #t (if (same? (%load d DICT-KEYS) ks) (%eq (%load d DICT-USED) n) #f)))
 (define (iter-held r) (-> (Realm) IterHeld)
   (let ((AP (%load r (R-ARRP))) (AIP (%load r (R-ARRAYITERP))) (IP (%load r (R-ITERP))) (OP (%load r (R-OBJP))))
     (IterHeld (prop-seen (to-object (%load r (R-ARRC))) SYM-SPECIES) (prop-seen AP SYM-ITER) (prop-seen AIP (quote next)) (list (layout-seen AIP) (layout-seen IP) (layout-seen OP))

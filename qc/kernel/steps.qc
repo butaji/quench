@@ -45,6 +45,6 @@
       (list v (app (names-changed st t v) names))))))
 (define (ways-step ways r)
   (let* ((st (rest-state r)) (t (nth4 r)) (u (once-named st (consts-apart st (ways (with-consts st t))))) (names (names-changed st t u)))
-    (if (pair? names) (rest-made st (%car r) (cadr r) u names) (quote ()))))
+    (if (pair? names) (rest-made st (%car r) (cadr r) u (app names (nth4 (%cdr r)))) (quote ()))))
 (define (consts-apart st t) (if (if (pair? t) (%eq? (%car t) (quote let)) #f) (if (const-of st (%car (%car (cadr t)))) (consts-apart st (caddr t)) t) t))
 (define (close-step r) (folded (rest-state r) (name-set (cadr r)) (nth4 r) (quote ())))
