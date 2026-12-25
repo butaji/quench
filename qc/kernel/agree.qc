@@ -675,7 +675,7 @@
     ((InFocus x y inner)
       (if (ag-final-loop? f left right x y) #t
           (match inner
-            ((AcrossFocus) (%null? (apart-forms (spec-context unwatched (quote ())) (list3 (quote let) (kid a 1) x) (list3 (quote let) (kid b 1) y))))
+            ((AcrossFocus) (%null? (apart-forms (spec-context unwatched (quote ()) (quote ())) (list3 (quote let) (kid a 1) x) (list3 (quote let) (kid b 1) y))))
             (else (ag-focused? inner a b f left right)))))
     (else #f)))
 (define (ag-local-proof? a b f left right) (-> (any any sym any any) truth)
