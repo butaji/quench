@@ -1,3 +1,5 @@
+(define (cddr x) (%cdr (%cdr x)))
+(define (cdddr x) (%cdr (%cdr (%cdr x))))
 (define (list1 v) (%cons v (quote ())))
 (define (list2 a b) (%cons a (list1 b)))
 (define (list3 a b c) (%cons a (%cons b (list1 c))))
@@ -107,4 +109,7 @@
   (if (pair? a) (if (pair? b) (if (same-data? (%car a) (%car b)) (same-data? (%cdr a) (%cdr b)) #f) #f) (if (%eq? a b) #t #f)))
 (define (tl t) (if (pair? t) (%cdr t) (quote ())))
 (define (uint-codes n) (-> (int) (seq int)) (if (%lt n 128) (list n) (%cons (%or (%and n 127) 128) (uint-codes (%shr n 7)))))
+(define (text-or-empty v) (if (sym? v) v ""))
+(define (kid-text t i) (text-or-empty (kid t i)))
+(define (after-last b s i) (-> (int sym int) int) (if (%lt 0 i) (if (%eq (%symbyte s (%sub i 1)) b) i (after-last b s (%sub i 1))) 0))
 (define (magnitude n) (-> (int) int) (if (%lt n 0) (%sub 0 n) n))
