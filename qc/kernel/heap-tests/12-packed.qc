@@ -6,7 +6,7 @@
 (define (holed n) (-> (int) Item) (let ((junk (%alloc 900))) (Item n (%symcat "text " (%sys-text n)))))
 (define (weighed xs n) (-> ((seq Item) int) int) (if (%null? xs) n (weighed (%cdr xs) (%add n (match (%car xs) ((Item k t) (%add k (%byte-len t))))))))
 (define (every-other xs) (-> ((seq Item)) (seq int)) (if (%null? xs) (quote ()) (let ((h (%hash (%car xs))) (ys (%cdr xs))) (%cons h (if (%null? ys) (quote ()) (every-other (%cdr ys)))))))
-(define (told b) (-> (Held) (seq any))
+(define (told b) (-> (Held) (seq _))
   (match b
     ((Held xs hs w room key)
      (let ((more (weighed (chain 2000 (quote ())) 0)))
@@ -17,7 +17,7 @@
     (Held xs (%sys-show (every-other xs)) (heap-weak! (Weak 1 key (chain 5 (quote ())))) (%sub (gc-st S-FRONTIER) (gc-st S-HEAP-LO)) key)))
 (define (cut b) (-> (Held) Held)
   (match b ((Held xs hs w room key) (let ((ys (if (%null? xs) xs (%cdr xs)))) (let ((zs (if (%null? ys) ys (%cdr ys)))) (Held zs (%sys-show (every-other zs)) w room key))))))
-(define (twice was b) (-> ((block (seq any)) (block Held)) (seq any)) (changes was b)
+(define (twice was b) (-> ((block (seq _)) (block Held)) (seq _)) (changes was b)
   (let ((now (told (%load b 0)))) (if (%null? (%load was 0)) (begin (%store b 0 (cut (%load b 0))) (begin (%store was 0 now) now)) (list (%load was 0) now))))
 (begin (heap-packed (let ((was (%alloc 1)) (b (%alloc 1))) (begin (%store was 0 (quote ())) (begin (%store b 0 (made)) (fn () (twice was b))))))
        (begin (gc-run (heap-held)) (begin (heap-packed (heap-held)) (gc-run (heap-held)))))

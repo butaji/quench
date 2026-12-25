@@ -259,7 +259,7 @@
   (if (if (pair? ts) (pair? ks) #f)
       (begin (use! st (%car ts) (need! st (%car ks)) op i e) (needs-met! st e op (%cdr ts) (%cdr ks) (%add i 1))) 0))
 (define (need! st k) (-> (State Term) Type)
-  (case k ((list) (kinds! st 8)) ((ptr) (kinds! st 16)) ((number) (kinds! st (%add 1 FLOAT-KIND))) (else (type-of-term! st k))))
+  (case k ((top) (any! st)) ((list) (kinds! st 8)) ((ptr) (kinds! st 16)) ((number) (kinds! st (%add 1 FLOAT-KIND))) (else (type-of-term! st k))))
 (define (near-lit? vs) (-> ((seq Term)) truth) (if (%null? vs) #f (let ((v (%car vs))) (if (%eq? (%kind v) (quote float)) (%eq (float-side v) NEAR) #f))))
 (define (result-of! st r args env) (-> (State sym (seq Expr) Env) Type)
   (case r ((field seg any) (any! st)) ((data) (type-of-term! st (quote (seq data)))) ((float) (kinds! st FLOAT-KIND)) ((from-int) (kinds! st NEAR)) ((left) (kinds! st (if (near-lit? (lit-in st (second args) env)) (%add NEAR NO-NUMBER) FLOAT-KIND))) ((sym) (kinds! st 4)) ((never) (never! st))

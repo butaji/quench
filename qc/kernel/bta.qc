@@ -323,7 +323,7 @@
 (define (mix-why term division)
   (let ((r (external-analysis term (heads division))))
     (cval-in (%car (spec-owned (cadddr (%cdr r)) unwatched (ann-kinds (%cdr r))
-      (fn (st) (begin (spec-rounds st finish (%cdr r) division 0) (%cons (list (quote quote) (list (quote calls) (rev (%load (%car r) WHYS)) (quote lifts) (rev (%load st R-LIFTS)))) (quote ())))))))))
+      (fn (st) (begin (spec-rounds st finish (%cdr r) division 0) (%cons (list (quote quote) (datum (list (quote calls) (rev (%load (%car r) WHYS)) (quote lifts) (rev (%load st R-LIFTS))))) (quote ())))))))))
 (define (cval-in t) (if (pair? t) (item t 1) (quote ())))
 (define (extern-top? fx l) (sym? (extern-unit fx l)))
 (define (all-dyn-av? fx as) (if (%null? as) 1 (if (if (dyn? (%car as)) 1 (block-av? fx (%car as))) (all-dyn-av? fx (%cdr as)) 0)))

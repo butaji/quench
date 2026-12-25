@@ -96,7 +96,7 @@
 (define (ty-span s e n) (-> (JSValue JSValue int) (pair int int))
   (let* ((st (ty-rel s n 0)) (en (ty-rel e n n)))
     (%cons st (if (%lt en st) st en))))
-(define (ty-loop n i f) (-> (int int (-> (int) any)) int) (if (%lt i n) (begin (f i) (ty-loop n (%add i 1) f)) 0))
+(define (ty-loop n i f) (-> (int int (-> (int) _)) int) (if (%lt i n) (begin (f i) (ty-loop n (%add i 1) f)) 0))
 (define (ty-byte-find b x p end) (-> (sym int int int) int)
   (cond ((%le end p) -1) ((%eq (%symbyte b p) x) p) (else (ty-byte-find b x (%add p 1) end))))
 (define (ty-same-zero a b) (-> (JSValue JSValue) Truth)
