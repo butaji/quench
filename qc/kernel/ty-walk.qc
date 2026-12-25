@@ -311,7 +311,7 @@
     ((Name go)
       (match (expr-at (%load st S-FNS) go)
         ((Fun ps body)
-          (let ((to (keep (fn (q) (is-name? x (%cdr q))) (zip ps as))))
+          (let ((to (keep (fn (q) (is-name? x (bare (%cdr q)))) (zip ps as))))
             (if (one? to) (fold (fn (e d) (match (bare e) ((Op op es) (if (%eq? (plain-slot op) (quote %store)) (stored st (%car (%car to)) es (quote ()) d) d)) (else d))) done (lines-in body)) done)))
         (else done)))
     (else done)))
