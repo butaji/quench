@@ -9,7 +9,7 @@
   (if (un-unit? cx (%car d)) (fold (fn (p b) (%cons (names-put (%car b) p 2) (rd-bind (%cdr b) p))) a (cadr (cadr d))) a))
 (define (unread st s t)
   (let* ((cx (%cons s st)) (fs (loops-in t))
-         (a (fold (fn (d b) (un-seed cx b d)) (%cons (ending-fns fs) (%cons (quote ()) (%cons 1 (quote ())))) fs))
+         (a (fold (fn (d b) (un-seed cx b d)) (%cons (ending-of t) (%cons (quote ()) (%cons 1 (quote ())))) fs))
          (lv (un-settle cx (%car a) (rev (un-steps cx t (quote ())))))
          (r (un-read cx lv (%cdr a) ROOT-ID t)))
     (un-drop cx (un-live r) t)))
