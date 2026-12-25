@@ -52,7 +52,7 @@
 (define (kl-node st w kn t)
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
         ((%eq? (%car t) (quote let)) (kl-let st w kn t (%car (cadr t)) (%cdr (cadr t))))
-        ((%eq? (%car t) (quote fn)) (lambda-of (cadr t) (kl-in st w (kl-pairs kn) (caddr t))))
+        ((%eq? (%car t) (quote fn)) (lambda-of (cadr t) (kl-in st (if (kl-twice? w) (kl-times st (quote ()) (caddr t)) w) (kl-pairs kn) (caddr t))))
         ((%eq? (%car t) (quote shift)) (shift-of (cadr t) (kl-in st w (quote ()) (caddr t))))
         ((%eq? (%car t) (quote if)) (kl-if st w kn (kl-in st (kl-passed w) kn (cadr t)) (caddr t) (cadddr t)))
         (else (if (kl-twice? w) (kl-end st (kl-times st (quote ()) t) kn t) (kl-op st w kn t)))))
