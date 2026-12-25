@@ -191,10 +191,12 @@
     ((Shift _ _) (fail (quote not-after-rename)))))
 (define (only-true? f) (-> (FactSet) truth) (if (%eq (facts-kinds f) KD-INT) (if (%lt 0 (facts-low f)) #t (%lt (facts-high f) 0)) #f))
 (define (only-false? f) (-> (FactSet) truth) (if (%eq (facts-kinds f) KD-INT) (if (%eq (facts-low f) 0) (%eq (facts-high f) 0) #f) #f))
+(define (own-answer? bs b) (-> ((seq Bind) Expr) truth)
+  (if (if (pair? bs) (%null? (%cdr bs)) #f) (match b ((Name y) (if (%eq? y (bind-name (%car bs))) (match (bind-value (%car bs)) ((Apply _ _) #t) (else #f)) #f)) (else #f)) #f))
 (define (anf-tail cx e) (-> (PCx Expr) Expr)
   (match e
     ((If c a o) (anf-atom cx c (fn (cv) (let ((f (plain-facts cv))) (cond ((only-true? f) (anf-tail cx a)) ((only-false? f) (anf-tail cx o)) (else (If cv (anf-tail cx a) (anf-tail cx o))))))))
-    ((Let bs b) (Let (conses cx bs) (anf-tail cx b)))
+    ((Let bs b) (if (own-answer? bs b) (anf-tail cx (bind-value (%car bs))) (Let (conses cx bs) (anf-tail cx b))))
     (else (anf cx e identity))))
 (define (anf-atom cx e k) (-> (PCx Expr (-> (Expr) Expr)) Expr)
   (anf cx e (fn (v) (match v ((Name _) (k v)) ((Lit _) (k v)) (else (let ((x (anf-temp cx (born-named (quote t) v)))) (Let (list (Bind x v)) (k (Name x)))))))))
