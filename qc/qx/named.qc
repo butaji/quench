@@ -1,6 +1,6 @@
 (define (TOOL-NAMES) (-> () (seq str)) (quote ("agree" "mix" "printer" "slow" "checker" "prof" "check" "driver" "types" "jones" "asked" "surface")))
 (define (group-of name recipe) (-> (str data) str)
-  (let* ((own (uniq (sources-in recipe))) (in (tbl-set-of own)) (n (len own)) (rows (map (fn (x) (%cons x (uniq (tool-files x)))) (TOOL-NAMES)))
+  (let* ((own (uniq (sources-in recipe))) (in (tbl-set-of own)) (n (len own)) (rows (map (fn (x) (%cons x (uniq (scoped (tool-files x))))) (TOOL-NAMES)))
          (all (keep (fn (r) (= (hits-in in (%cdr r) 0) n)) rows)) (same (keep (fn (r) (= (len (%cdr r)) n)) all)) (called (keep (fn (r) (%eq? (%car r) name)) rows)))
     (cond ((pair? called) name) ((%null? own) "") ((pair? same) (%car (%car same))) ((pair? all) (%car (%car all))) (else ""))))
 (define (tool-files x) (-> (str) (seq str))
