@@ -523,3 +523,35 @@ class Rm_Range { constructor(private n: number) {} [Symbol.iterator](): Iterator
 sure((Rm_b2.done ? Rm_b2.value : "") === "a" && Rm_log.slice(2).join() === "1,b" && [...new Rm_Range(3)].join() === "0,1,2", "generators that return and take values, and iterators made by hand");
 const Rm_c2 = new URL("/p?a=1", "https://x.y"), Rm_d2: ErrorOptions = { cause: 1 }, Rm_e2 = new Intl.NumberFormat("en-US").format(1234);
 sure(Rm_c2.searchParams.get("a") === "1" && new Error("m", Rm_d2).cause === 1 && Rm_e2 === "1,234", "addresses, causes and numbers written for people");
+type Rn_Rep<N extends number, A extends unknown[] = []> = A["length"] extends N ? A : Rn_Rep<N, [...A, 0]>; const Rn_a: Rn_Rep<3> = [0, 0, 0];
+type Rn_Data<T> = { [K in keyof T as T[K] extends Function ? never : K]: T[K] }; const Rn_b: Rn_Data<{ a: 1; f(): void }> = { a: 1 };
+const Rn_c = (x: string | null | undefined): number => x == null ? 0 : x.length, Rn_d = <T,>(x: T | null | undefined): x is T => x != null, Rn_e: number[] = [1, null, 2].filter(Rn_d);
+const Rn_f = (x: unknown): string => x instanceof Date ? "d" + x.getTime() : x instanceof Map ? "m" + x.size : x instanceof Set ? "s" + x.size : x instanceof Uint8Array ? "u" + x.length : "none";
+class Rn_g { static make(this: void): Rn_g { return new Rn_g(); } n = 1; } const Rn_h = (): Rn_g => Rn_g.make(), Rn_i = new AbortController(); Rn_i.abort("why");
+const Rn_j = new Response("body", { status: 201, headers: { a: "b" } }), Rn_k = Buffer.from("hi");
+sure([Rn_a.length, Rn_b.a, Rn_c(null), Rn_c("ab"), Rn_e, Rn_f(new Date(5)), Rn_f(new Map([[1, 2]])), Rn_f(new Set([1])), Rn_f(Rn_k), Rn_f(1), Rn_h().n, Rn_i.signal.aborted, Rn_j.status, Rn_j.headers.get("a"), Rn_k.toString("hex")].join()
+  === "3,1,0,2,1,2,d5,m1,s1,u2,none,1,true,201,b,6869", "types that count, tests for no value, library classes, and the web's own objects");
+type Ro_Res<T, E> = { ok: true; value: T } | { ok: false; error: E }; const Ro_ok = <T,>(value: T): Ro_Res<T, never> => ({ ok: true, value }), Ro_no = <E,>(error: E): Ro_Res<never, E> => ({ ok: false, error });
+const Ro_a = (s: string): Ro_Res<number, string> => { const n = Number(s); return Number.isNaN(n) ? Ro_no("bad") : Ro_ok(n); }, Ro_b = (r: Ro_Res<number, string>): string => r.ok ? r.value.toFixed(1) : r.error.toUpperCase();
+type Ro_Sch<T> = { parse(x: unknown): T }; type Ro_Inf<S> = S extends Ro_Sch<infer T> ? T : never; const Ro_c: Ro_Sch<string> = { parse: x => String(x) }, Ro_d: Ro_Inf<typeof Ro_c> = Ro_c.parse(7);
+class Ro_Bus<E extends Record<string, readonly unknown[]>> { #n = new Map<keyof E, number>(); on<K extends keyof E>(k: K, f: (...a: E[K]) => string, ...a: E[K]): string { this.#n.set(k, 1); return f(...a) + this.#n.size; } }
+const Ro_e = new Ro_Bus<{ a: [number]; b: [string, number] }>(), Ro_f = [Ro_e.on("a", n => n.toFixed(2), 1), Ro_e.on("b", (s, n) => s.toUpperCase() + n.toFixed(), "x", 2)];
+enum Ro_Dir { Up, Down } const Ro_g: Record<Ro_Dir, string> = { [Ro_Dir.Up]: "u", [Ro_Dir.Down]: "d" }, Ro_h: "Down" = Ro_Dir[Ro_Dir.Down], Ro_i: Record<number, string> = { 1: "one" }; Ro_i[2] = "two";
+class Ro_Ci { constructor(public r: number) {} area = (): number => this.r * this.twice(); twice = (): number => this.r * 2; }
+const Ro_sig = <T,>(v: T): { get value(): T; set value(x: T) } => ({ get value() { return v; }, set value(x) { v = x; } }), Ro_j = Ro_sig(1); Ro_j.value += 4;
+sure([Ro_b(Ro_a("5")), Ro_b(Ro_a("q")), Ro_d.length, Ro_f, Ro_g[Ro_Dir.Down], Ro_h, Ro_i[1], Ro_i[2], Ro_i[3] ?? "none", new Ro_Ci(3).area(), Ro_j.value, "a1b2".replace(/([a-z])(\d)/g, (_, a, b) => b + a.toUpperCase())].join()
+  === "5.0,BAD,1,1.001,X22,d,Down,one,two,none,18,5,1A2B", "results, schemas, typed events, tables by enum, arrows as fields, accessors in types, and groups given to replace");
+type Rp_A = { type: "inc"; by?: number } | { type: "add"; item: string }; type Rp_Of<T extends Rp_A["type"]> = Extract<Rp_A, { type: T }>; const Rp_a: Rp_Of<"add"> = { type: "add", item: "q" };
+const Rp_b = (j: unknown): string => typeof j === "object" && j !== null && "id" in j && typeof j.id === "number" && "name" in j && typeof j.name === "string" ? j.name + j.id : "none";
+class Rp_c { *[Symbol.iterator](): IterableIterator<number> { yield 1; yield 2; } } const Rp_d = <A extends readonly number[]>(k: string, ...a: A): A => a;
+sure([Rp_a.item, Rp_b({ id: 1, name: "n" }), Rp_b({ id: 1 }), [...new Rp_c()].length, Rp_d("a", 3, 4)[1]].join() === "q,n1,none,2,4", "a choice named through a parameter, two names asked with in, and rest parameters of a chosen array");
+class Rq_N<T> { next: Rq_N<T> | null = null; constructor(public v: T) {} } class Rq_L<T> { #h: Rq_N<T> | null = null; push(v: T): this { const n = new Rq_N(v); n.next = this.#h; this.#h = n; return this; } *[Symbol.iterator](): Generator<T> { for (let n = this.#h; n; n = n.next) yield n.v; } }
+class Rq_P { constructor(readonly s: string) {} } type Rq_St = "idle" | "load" | "done"; const Rq_a = { idle: ["load"], load: ["done", "idle"], done: [] } as const satisfies Record<Rq_St, readonly Rq_St[]>, Rq_b: "load" = Rq_a.idle[0];
+type Rq_O = { host: string; port: number; tls?: boolean }; const Rq_c = (o: Partial<Rq_O>): Rq_O => ({ host: o.host ?? "h", port: 1, ...(o.tls === undefined ? {} : { tls: o.tls }), ...(o.port && { port: o.port }) });
+const Rq_d = new Array<number>(3).fill(7), Rq_e: ConstructorParameters<typeof Rq_P>[0] = "p";
+sure([[...new Rq_L<number>().push(1).push(2)], Rq_b, JSON.stringify(Rq_c({ tls: true })), JSON.stringify(Rq_c({ port: 5 })), Rq_d, Rq_e].join() === '2,1,load,{"host":"h","port":1,"tls":true},{"host":"h","port":5},7,7,7,p', "a list walked by a for loop, tables that satisfy a type, parts of an object left out by a test, and a filled array");
+class Rr_A { log: string[] = []; put(s: string): this { this.log.push(s); return this; } twice(s: string): this { return this.put(s).put(s); } } class Rr_B extends Rr_A { constructor(readonly name: string) { super(); } end(): string { return this.name + this.log.join(""); } }
+interface Rr_I<T> { set(v: T): this; get(): T } class Rr_C<T> implements Rr_I<T> { constructor(private v: T) {} set(v: T): this { this.v = v; return this; } get(): T { return this.v; } extra(): number { return 9; } }
+const Rr_kind = Symbol("kind"), Rr_shape = { [Rr_kind]: "circle" as const, r: 2 }, Rr_c: "circle" = Rr_shape[Rr_kind]; class Rr_D { [Rr_kind] = 5; } const Rr_o = (x: { [Rr_kind]?: number }): number => x[Rr_kind] ?? 0;
+const Rr_now: () => number = Date.now, { max: Rr_max } = Math, Rr_lit = { k: "a" as const }, Rr_a: "a" = Rr_lit.k;
+sure([new Rr_B("n").put("a").twice("b").end(), new Rr_C(1).set(2).extra(), Rr_c, new Rr_D()[Rr_kind], Rr_o({ [Rr_kind]: 3 }), Rr_o({}), [-1, 2].map(Math.abs), [1, 1.5].filter(Number.isInteger), Rr_now() > 0, Rr_max(1, 2), Rr_a].join() === "nabb,9,circle,5,3,0,1,2,1,true,2,a", "methods that give the object they are called on, fields named by a symbol, and library functions without their object");

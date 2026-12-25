@@ -70,6 +70,7 @@
 (define (made-from env n one) (-> (SEnv sym ST) ST)
   (case n
     ((InstanceType) (let* ((plain (mem-of (env-g env) one "new()")) (m (if (%null? plain) (mem-of (env-g env) one (ABSTRACT)) plain))) (if (%null? m) (st-refuse env (cat (list (st-show one) " cannot be called with new"))) (fun-gives env (mem-type m)))))
+    ((ConstructorParameters) (let ((m (mem-of (env-g env) one "new()"))) (if (%null? m) (st-refuse env (cat (list (st-show one) " cannot be called with new"))) (fun-takes env (mem-type m)))))
     ((ReturnType) (fun-gives env (as-fun (env-g env) one)))
     ((Parameters) (fun-takes env (as-fun (env-g env) one)))
     ((Awaited) (awaited (env-g env) one))
