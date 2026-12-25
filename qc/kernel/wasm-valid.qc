@@ -68,7 +68,7 @@
   (match e
     ((WGet j) (bool (%eq i j))) ((WPair j) (bool (%eq i j))) ((WUn _ a) (reads? a i)) ((WBin _ a b) (if (reads? a i) #t (reads? b i))) ((WLoad _ _ _ a) (reads? a i))
     ((WSelect a b c) (if (reads? a i) #t (if (reads? b i) #t (reads? c i))))
-    ((WCall _ as) (any? (fn (e) (reads? e i)) (args-of as))) ((WCallIn _ _ k as) (if (reads? k i) #t (any? (fn (e) (reads? e i)) (args-of as)))) ((WCallRef k as) (if (reads? k i) #t (any? (fn (e) (reads? e i)) (args-of as))))
+    ((WCall _ _ as) (any? (fn (e) (reads? e i)) (args-of as))) ((WCallIn _ _ _ k as) (if (reads? k i) #t (any? (fn (e) (reads? e i)) (args-of as)))) ((WCallRef _ k as) (if (reads? k i) #t (any? (fn (e) (reads? e i)) (args-of as))))
     ((WOp _ _ _ as) (any? (fn (e) (reads? e i)) (args-of as))) (else #f)))
 (define (flags-in es) (fold (fn (e acc) (%or (ent-flags e) acc)) 0 es))
 (define (exprs-in v es) (if (keep? v) (map ent-expr es) (quote ())))
@@ -173,6 +173,7 @@
     (cond ((%null? ts) (emit v (WDo x)))
           ((%null? (%cdr ts)) (push-ent v (%car ts) x (%or (%or F-LAZY F-EFFECT) (flags-in es))))
           (else (begin (emit v (WMany (slot-at v (%load v V-HEIGHT)) (WTypes ts) x)) (push-slots v ts))))))
+(define (result-type t) (-> (WType) int) (let ((ts (type-results t))) (if (%null? ts) 0 (if (%null? (%cdr ts)) (%car ts) 0))))
 (define (tail-with v t make) (changes v)
   (let* ((es (pop-many v (type-params t))) (own (label-types (last-in (%load v V-CTLS) "unknown label"))))
     (if (subs? (v-types v) (type-results t) own) (begin (settle-effects v) (emit v (WTail (make (WExprs (exprs-in v es))))) (unreachable v)) (wasm-bad "type mismatch"))))
@@ -182,5 +183,5 @@
   (let* ((r (v-rd v)) (m (v-mod v)) (id (type-id m (u32 r))) (n (u32 r)) (l (at-least (%load m M-TABLES) n "table")) (t (type-of-kind m id K-FUNC)) (k (pop-of v (addr-type l))))
     (match l ((WLimit _ _ _ ty _)
       (if (sub? (v-types v) ty (ref-type H-FUNC 1))
-          (if tail (tail-with v t (fn (as) (WCallIn n id (ent-expr k) as))) (call-with v t (fn (as) (WCallIn n id (ent-expr k) as))))
+          (if tail (tail-with v t (fn (as) (WCallIn n id 0 (ent-expr k) as))) (call-with v t (fn (as) (WCallIn n id (result-type t) (ent-expr k) as))))
           (wasm-bad "type mismatch"))))))
