@@ -32,11 +32,15 @@
   (match l ((Viewed _ t) (%cons (%cons t u) (if (%null? (blocks-in! st t)) more (%cons (%cons (given! st (quote handed) #t) u) more)))) ((In _ r t) (match u ((Var _ _ _ _ _) (low! st l u more)) ((Viewed _ v) (%cons (%cons l v) more)) (else (met-in! st l r t u more))))
     ((Var i n g b _)
      (cond ((%eq? n REGION) (all-below st (keep solid? (%load b 0)) u more))
-           ((local-edge? st g i u)
+           ((local-use? st g i u)
             (fold (fn (t acc) (if (local-edge? st g i t) acc (pending st t u acc)))
-                  (fold (fn (t acc) (if (local-edge? st g i t) acc (pending st l t acc))) more (ups-of u))
+                  (match u
+                    ((Var _ _ _ b2 _) (fold (fn (t acc) (if (local-use? st g i t) acc (pending st l t acc))) more (%load b2 1)))
+                    (else more))
                   (%load b 0)))
            (else (all-below st (%load b 0) u (if (shared-up? l u) more (low! st l u more)))))) (else (met-up! st l u more))))
+(define (local-use? st g i t) (-> (State int int Type) truth)
+  (match t ((Read _ _ _) (and (%eq g 0) (%lt (%load (%load st S-COUNTS) C-START) i))) (else (local-edge? st g i t))))
 (define (local-edge? st g i t) (-> (State int int Type) truth)
   (match t
     ((Var j n h _ _)
