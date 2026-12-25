@@ -34,3 +34,6 @@
 (define FACT-MARK ":")
 (define (fact-mark-at x) (-> (sym) int) (let ((k (%find x FACT-MARK 1))) (if (%lt k 1) -1 (let ((c (%symbyte x (%add k 1)))) (if (if (if (%le 48 c) (%le c 57) #f) (%lt k (%find x "." k)) #f) k -1)))))
 (define (text-alone x) (-> (sym) sym) (let ((k (fact-mark-at x))) (if (%lt k 1) x (%slice x 0 k))))
+(define (letter? t) (-> (data) truth) (if (%eq? (%kind t) (quote sym)) (if (%eq (%byte-len t) 1) (if (%lt 96 (%symbyte t 0)) (%lt (%symbyte t 0) 123) #f) #f) #f))
+(define (generic? t) (-> (data) truth)
+  (cond ((not (pair? t)) (letter? t)) ((case (%car t) ((lits quote) #t) (else #f)) #f) (else (if (generic? (%car t)) #t (generic? (%cdr t))))))
