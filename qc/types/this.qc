@@ -27,8 +27,7 @@
 (define (RECEIVER) "this it is called on")
 (define (receiver-of t) (-> (ST) ST) (SRef (quote Receiver) (list t)))
 (define (receiver? t) (-> (ST) truth) (named-as? t (quote Receiver)))
-(define (says-this? ty) (-> ((or nil Ty)) truth) (if (%null? ty) #f (match ty ((TName n _) (%eq? n (quote this))) (else #f))))
-(define (gives-receiver env ty) (-> (SEnv Ty) Ty) (if (if (says-this? ty) (nm-has-type? (env-tvs env) (RECEIVER)) #f) (TName (RECEIVER) (quote ())) ty))
+(define (gives-receiver env ty) (-> (SEnv Ty) Ty) (if (if (word-type? ty (quote this)) (nm-has-type? (env-tvs env) (RECEIVER)) #f) (TName (RECEIVER) (quote ())) ty))
 (define (received t f) (-> (ST ST) ST)
   (match f
     ((SFun tps ps ret pred) (if (receiver? ret) (SFun tps ps t pred) f))
@@ -41,7 +40,7 @@
     (else #f)))
 (define (params-receiving env ps) (-> (SEnv (seq Target)) (seq Target))
   (if (pair? ps) (match (%car ps) ((TsSig tps ret) (if (%null? ret) ps (%cons (TsSig tps (gives-receiver env ret)) (%cdr ps)))) (else ps)) ps))
-(define (gives-this? ps) (-> ((seq Target)) truth) (match (sig-of ps) ((STaken _ ret _) (says-this? ret))))
+(define (gives-this? ps) (-> ((seq Target)) truth) (match (sig-of ps) ((STaken _ ret _) (word-type? ret (quote this)))))
 (define (own-names ty) (-> (Ty) (seq sym)) (match ty ((TObj ms) (map (fn (m) (js-name (member-name m))) ms)) ((TInter ts) (if (pair? ts) (own-names (%car ts)) (quote ()))) (else (quote ()))))
 (define (once-each env ns seen) (-> (SEnv (seq sym) NameSet) int)
   (if (pair? ns) (if (nm-has? seen (%car ns)) (st-refuse env (cat (list "the class has two members named " (js-name (%car ns))))) (once-each env (%cdr ns) (nm-add seen (%car ns)))) 0))

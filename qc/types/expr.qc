@@ -222,7 +222,7 @@
     ((!.) (gapped (env-g env) (st-of env x want)))
     ((%inside) (st-of env x want))
     (else
-     (if (made-const? ty) (st-const env x)
+     (if (word-type? ty (quote const)) (st-const env x)
          (let* ((to (st-ty-or env ty)) (t (st-of env x to))) (cond ((all-sub? env t to) to) ((all-sub? env t (unbranded env to)) to) ((claim-stands? env x ty) to) ((all-sub? env (without (env-g env) t (quote (undefined null))) to) (uni (%cons to (keep gap? (parts (env-g env) (gapped (env-g env) t)))))) (else (st-refuse env (cat (list "as says without a check that " (st-show t) " is " (st-show to)))))))))))
 (define (st-const env x) (-> (SEnv Expr) ST)
   (match x
