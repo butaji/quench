@@ -65,7 +65,7 @@
 (define (runs! st known) (-> (State bool) Type) (once! st GIVENS (if known (quote " lifts") (quote " runs")) (fn (i) (Runs i known))))
 (define (wrong! st l u more) (-> (State Type Type Pairs) Pairs) (begin (report-fault! st l u) more))
 (define (met-one! st l u more) (-> (State Type Type Pairs) Pairs)
-  (match l ((Given _ x top) (met-given! st l x top u more)) ((Holds _ f m) (met-held! st f m u more)) (else (if (share-up? u) (met-shares! st l u more) (met-plain! st l u more)))))
+  (match l ((Given _ x top slots) (met-given! st l x top slots u more)) ((Holds _ f m) (met-held! st f m u more)) (else (if (share-up? u) (met-shares! st l u more) (met-plain! st l u more)))))
 (define (fits! ok st l u more) (-> (truth State Type Type Pairs) Pairs) (if ok more (wrong! st l u more)))
 (define (met-plain! st l u more) (-> (State Type Type Pairs) Pairs)
   (match u

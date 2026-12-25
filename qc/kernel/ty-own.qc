@@ -1,6 +1,6 @@
 (define (same-place? fs p got) (-> ((seq Fault) Place Type) truth)
-  (if (pair? fs) (match (%car fs) ((Fault q l _) (if (%eq? p q) (match got ((Given _ x _) (if (same-given? l x) #t (same-place? (%cdr fs) p got))) (else #t)) #f))) #f))
-(define (same-given? l x) (-> (Type sym) truth) (match l ((Given _ y _) (%eq? x y)) (else #f)))
+  (if (pair? fs) (match (%car fs) ((Fault q l _) (if (%eq? p q) (match got ((Given _ x _ _) (if (same-given? l x) #t (same-place? (%cdr fs) p got))) (else #t)) #f))) #f))
+(define (same-given? l x) (-> (Type sym) truth) (match l ((Given _ y _ _) (%eq? x y)) (else #f)))
 (define (wider t) (let ((to (%alloc (%mul 2 (%len t))))) (begin (each-int (fn (i) (%store to i (%load t i))) 0 (%len t)) to)))
 (define (roomy t i) (if (%lt i (%len t)) t (roomy (wider t) i)))
 (define (bounds-at t i) (-> (AllBounds int) Bounds)

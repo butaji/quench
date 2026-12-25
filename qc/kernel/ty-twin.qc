@@ -63,7 +63,7 @@
                   ((not (%eq h (if (%eq g 0) h g))) (LaterValue))
                   ((if (pair? (tab-get open i)) #t (all? given-low? (lows-of t))) (AnyValue))
                   (else (values-in g open (app (lows-of t) (%cdr ts)) (%cons i seen) out))))
-          ((Given _ _ _) (values-in g open (%cdr ts) seen out)) ((In _ _ x) (values-in g open (%cons x (%cdr ts)) seen out))
+          ((Given _ _ _ _) (values-in g open (%cdr ts) seen out)) ((In _ _ x) (values-in g open (%cons x (%cdr ts)) seen out))
           ((Union i _ parts) (if (mem? i seen) (values-in g open (%cdr ts) seen out) (values-in g open (app (all-of parts) (%cdr ts)) (%cons i seen) out)))
           (else (if (%eq (mask-of t) EVERY-KIND) (AnyValue) (values-in g open (%cdr ts) seen (%cons t out))))))))
 (define (open-in ends) (-> ((seq Type)) IntTab)

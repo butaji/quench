@@ -70,7 +70,7 @@
 (define (first-against m ts at) (-> (int (seq Type) Type) Type)
   (if (if (%null? ts) #t (%eq m 0)) at (first-against (%and m (need-of (%car ts))) (%cdr ts) (%car ts))))
 (define (need-of t) (-> (Type) int)
-  (match t ((Read _ _ _) 16) ((Wrote _ _ _) 16) ((Var _ _ _ _ _) EVERY-KIND) ((Tested _ _ _) EVERY-KIND) ((Headed _ _ _) EVERY-KIND) ((Given _ _ _) EVERY-KIND) ((Wipes _) EVERY-KIND) ((Inward _) EVERY-KIND) ((Joins _ _ _) EVERY-KIND) ((Ties _ _) EVERY-KIND) ((Taken _ _ _) EVERY-KIND) ((Viewed _ _) EVERY-KIND) ((Runs _ _) EVERY-KIND) (else (mask-of t))))
+  (match t ((Read _ _ _) 16) ((Wrote _ _ _) 16) ((Var _ _ _ _ _) EVERY-KIND) ((Tested _ _ _) EVERY-KIND) ((Headed _ _ _) EVERY-KIND) ((Given _ _ _ _) EVERY-KIND) ((Wipes _) EVERY-KIND) ((Inward _) EVERY-KIND) ((Joins _ _ _) EVERY-KIND) ((Ties _ _) EVERY-KIND) ((Taken _ _ _) EVERY-KIND) ((Viewed _ _) EVERY-KIND) ((Runs _ _) EVERY-KIND) (else (mask-of t))))
 (define (region-copy! st sm r) (-> (State Schemer Type) Type) (copy-both! st sm (root-of st r)))
 (define (copy-both! st sm t) (-> (State Schemer Type) Type)
   (if (own? sm t)

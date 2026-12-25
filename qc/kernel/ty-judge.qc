@@ -4,7 +4,7 @@
 (define (told-text f text) (-> (Fault sym) sym)
   (match f ((Fault p got want)
     (match got
-      ((Given _ x _)
+      ((Given _ x _ _)
         (match want
           ((Inward _) (match p ((Place n _ _ _) (%symcat "!" (%symcat n (%symcat " " x))))))
           (else (if (starts? FROM x) (%symcat "?" (%symcat (name-after x 5) (%symcat " " text))) text))))

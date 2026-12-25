@@ -6,9 +6,9 @@
 (define (same-types? xs ys) (-> ((seq Type) (seq Type)) truth)
   (if (%null? xs) (%null? ys) (if (%null? ys) #f (if (%eq (id-of (%car xs)) (id-of (%car ys))) (same-types? (%cdr xs) (%cdr ys)) #f))))
 (define (when-is ok l) (-> (truth Type) (seq Type)) (if ok (list1 l) (quote ())))
-(define (passed-one! st l t) (-> (State Type Test) (seq Type)) (match l ((Given _ x _) (given-passed! st l x t)) (else (passed-plain! st l t))))
+(define (passed-one! st l t) (-> (State Type Test) (seq Type)) (match l ((Given _ x _ _) (given-passed! st l x t)) (else (passed-plain! st l t))))
 (define (given-passed! st l x t) (-> (State Type sym Test) (seq Type))
-  (match t ((IsKind _ m) (when-is (not (%eq (%and m 56) 0)) l)) ((IsLit _ _) (quote ())) ((Falsy _) (quote ())) ((IsOwn _) (quote ())) ((IsCopy _) (list1 (given! st x #f))) (else (list1 l))))
+  (match t ((IsKind _ m) (when-is (not (%eq (%and m BORROW-KINDS) 0)) l)) ((IsLit _ _) (quote ())) ((Falsy _) (quote ())) ((IsOwn _) (quote ())) ((IsCopy _) (list1 (given! st x #f))) (else (list1 l))))
 (define (passed-plain! st l t) (-> (State Type Test) (seq Type))
   (match t
     ((IsKind _ m) (kind-passed! st l m (%and (mask-of l) m)))

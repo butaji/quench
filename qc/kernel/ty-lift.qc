@@ -24,10 +24,12 @@
   (match t ((Let bs b) (Let bs (main-owned l b))) ((Fun _ _) (lift-owned l t (Names (quote ()) (tab-new 1)))) (else t)))
 (define (lift-owned l e env) (-> (IntTab Expr Names) Expr)
   (renamed (fn (bs b in) (let ((env2 (new-names l bs in))) (Let (map (fn (c) (match c ((Bind x v) (Bind (new-name x env2) (lift-owned l v env2))))) bs) (lift-owned l b env2)))) e env))
+(define (initial-block? bs body) (-> ((seq Bind) Expr) truth)
+  (and (one? bs) (makes-block? (bind-value (%car bs))) (initializes? (bind-name (%car bs)) body)))
 (define (lifted-top l v env) (-> (IntTab Expr Names) Expr)
   (match v
     ((Let bs body)
-     (if (and (one? bs) (makes-block? (bind-value (%car bs))) (initializes? (bind-name (%car bs)) body))
+     (if (initial-block? bs body)
          (lifted l v env)
          (let ((env2 (new-names l bs env)))
            (begin (each (fn (c) (match c ((Bind x e) (lift-out! l x (lifted-top l e env2) env2)))) bs)
