@@ -35,6 +35,7 @@
     ((copies-at) (%store (%load fx COPIES) (cadr r) (caddr r)))
     ((targets-at) (%store (%load fx TGT) (cadr r) (caddr r)))
     ((sel-at) (%store (%load fx SELS) (cadr r) (caddr r)))
+    ((asks-at) (%store (%load fx ASKS) (cadr r) (caddr r)))
     ((widen) (widen fx (cadr r)))
     ((whys) (%store fx WHYS (cadr r)))
     ((lams) (%store fx LT (cadr r)))
