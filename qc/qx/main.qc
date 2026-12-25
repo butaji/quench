@@ -377,7 +377,7 @@
       (image-in (cat (list lang "-main")) (if later (later-recipe (main-recipe lang)) (main-recipe lang)) world)))
 (define (main-image-file lang world) (-> (str sym) str)
   (if (mixed-lang? lang)
-      (cat (list lang "-main." (itos (mixed (recipe-key (list (main-recipe lang) (called-names (lang-of (cat (list "x." lang)))) world)) (made-key (mix-print-image)))) ".img"))
+      (cat (list lang "-main." (itos (mixed (recipe-key (list (main-recipe lang) (called-names (lang-of (cat (list "x." lang)))) world)) (mixed (hashes (in-roots (app (PRELUDE) (list "qc/kernel/image.order" "qc/kernel/ready.qc"))) 7) (made-key (mix-print-image))))) ".img"))
       (image-file (cat (list lang "-main")) (list (main-recipe lang) world))))
 (define (mix-print-image) (-> () str) (apply-image "mix-print" (mix-print-tool) (quote data)))
 (define (mix-print-tool) (-> () data)
