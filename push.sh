@@ -364,13 +364,29 @@ check_pushed() {
   [ "$ok" = 1 ] || { echo "push: PUSHED, but the check fails on it: repair $B now"; exit 1; }
   [ "$(git rev-parse HEAD)" = "$pushed" ] || git push -q origin "HEAD:$B" 2>/dev/null || { git reset -q --hard "$pushed"; echo "push: the tip moved; the next check lowers the limits"; }
 }
-# The compiler laws of the check compare the compilers before their clean-up. Here the generator runs in full on each of them, clean-up
-# included, after every push and outside the queue; runs whose program and input are the same as before are not repeated.
-CLEANED=0
-cleaned_runs() {
-  echo "push: the generated compilers with their clean-up"
-  "${CHECK[0]}" check cleaned-laws || { CLEANED=1; echo "push: PUSHED, but cleaned-laws fails on it: repair $B now"; }
+# What the check leaves out runs after every push, outside the queue; runs whose program and input are the same as before are not repeated.
+# cleaned-laws: the generator in full on each compiler, clean-up included (the check compares them before their clean-up).
+# projection-laws, residual-laws, jones-js, types, shape-group and law (smoke tests, start time, sizes) are in no row of the check.
+# A law that turned red is said once per push until it passes; only a new one makes the push end with an error.
+AFTER=(cleaned-laws projection-laws residual-laws jones-js types "shape-group all" "law all")
+AFTER_RED=$SHARED/red-after-push.txt
+after_push() {
+  local w log=target/after-push.log new was
+  echo "push: the groups that the check leaves out"; : > "$log"
+  for w in "${AFTER[@]}"; do
+    echo "group $w" >> "$log"; "${CHECK[0]}" check $w >> "$log" 2>&1 && continue
+    sed -n "/^group $w\$/,\$ p" "$log" | grep -q '^law .* FAIL' || echo "law group-$w FAIL it ended without a failed law" >> "$log"
+  done
+  [ -f "$AFTER_RED" ] && was=$(cat "$AFTER_RED") || { was=""; new=first; }
+  local red ok at; at=$(git log -1 --format='%h' "origin/$B")
+  red=$(sed -n 's/^law \(.*\) FAIL .*/\1/p' "$log" | sort -u); ok=$(sed -n 's/^law \(.*\) ok$/\1/p' "$log" | sort -u)
+  awk -F'\t' -v at="$at" 'FILENAME==ARGV[1] { was[$1]=$2; next } FILENAME==ARGV[2] { delete was[$1]; next } NF { if (!($1 in was)) was[$1]=at } END { for (n in was) if (n != "") print n "\t" was[n] }' \
+    <(echo "$was") <(comm -23 <(echo "$ok") <(echo "$red")) <(echo "$red") | sort > "$AFTER_RED.$$"; mv "$AFTER_RED.$$" "$AFTER_RED"
+  [ ! -s "$AFTER_RED" ] || { echo "push: red outside the check, with the push that showed it first:"; cat "$AFTER_RED"; }
+  [ "${new:-}" = first ] || new=$(comm -13 <(echo "$was" | cut -f1 | sort -u) <(echo "$red"))
+  [ -z "$new" ] || [ "$new" = first ] || { AFTER_RC=1; echo "push: PUSHED, but these laws turned red: repair $B now"; echo "$new"; }
 }
+AFTER_RC=0
 first_ticket() {
   local now; now=$(date +%s)
   for t in $(ls "$QUEUE" | sort); do
@@ -424,6 +440,6 @@ trap free_lock EXIT
 # the queue costs a build and qx show zero, never the turn.
 while :; do
   catch_up
-  git push -q origin "HEAD:$B" 2>/dev/null && { rm -f "$GREEN"; echo "push: done $(git rev-parse --short HEAD)"; free_lock; cleaned_runs; check_pushed; exit $CLEANED; }
+  git push -q origin "HEAD:$B" 2>/dev/null && { rm -f "$GREEN"; echo "push: done $(git rev-parse --short HEAD)"; free_lock; after_push; check_pushed; exit $AFTER_RC; }
   alive_until 300
 done

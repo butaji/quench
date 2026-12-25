@@ -12,6 +12,10 @@ mkdir -p qc/qx tests target/release; echo target > .gitignore; echo '((speed 10)
 cat > qx <<'Q'
 #!/bin/sh
 [ "$1" = show ] && exit 0
+case "$2" in
+  projection-laws) if [ -f late ]; then echo "law late one FAIL $(cat late)"; exit 1; else echo "law late one ok"; exit 0; fi;;
+  cleaned-laws|residual-laws|jones-js|types|shape-group|law) echo "law $2 ok"; exit 0;;
+esac
 bad=""
 if [ "$(cat speed)" -gt 10 ]; then echo "law speed FAIL $(cat speed) > 10"; bad=" hot"; else echo "law speed ok"; fi
 echo "row hot 5 ms"
@@ -55,6 +59,11 @@ echo '((speed 10) (loop.js 5))' > qc/qx/quench-limits.qc; rm -f "$QUENCH_SHARED/
 git branch -q side HEAD~1; echo here > here; git add -A; git commit -qm here; git push -q origin v2-experimental; git checkout -q side; echo there > there; git add -A; git commit -qm there
 bash "$PUSH" > "$T/log" 2>&1 || true; git fetch -q; is "the joined tree keeps it" "((speed 10) (loop.js 5))" "$(git show origin/v2-experimental:qc/qx/quench-limits.qc)"
 git show origin/v2-experimental:there > /dev/null; git checkout -q v2-experimental; git reset -q --hard origin/v2-experimental; try out "the row turned red once more" 12 ok
+# The groups that the check leaves out run after the push: a law that turns red there is said as new once, then listed until it passes.
+git reset -q --hard origin/v2-experimental; echo wrong > late; try in "a push that turns a law outside the check red" 10 ok
+grep -q "these laws turned red" "$T/log" && grep -qx "late one" "$T/log" || { cat "$T/log"; echo "push-red: the new red law was not said"; exit 1; }
+try in "a push on top of it" 10 ok; ! grep -q "these laws turned red" "$T/log" && grep -q "^late one" "$T/log" || { cat "$T/log"; echo "push-red: the old red law is not listed, or listed as new"; exit 1; }
+git rm -q late; try in "a push that repairs it" 10 ok; ! grep -q "^late one" "$T/log" || { cat "$T/log"; echo "push-red: the repaired law is still listed"; exit 1; }
 # The count of open purity steps: at most the one in push.sh, then at most the lowest one of a pushed tip.
 rm -f "$QUENCH_SHARED/quench-repairs/open-lua.red"
 try out "more open steps than push.sh allows" 10 ok 3
