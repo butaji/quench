@@ -366,7 +366,7 @@
         ((sym? t) (if (tab-get (%load st R-VARKIN) t) (hm-or (%load st R-SHAPES) t (quote none)) (if (tab-get (%load st R-UNITS) t) (quote none) (list (quote is) t))))
         (else (shape-form st t))))
 (define (datum-shape st v)
-  (if (pair? v) (one-leaf (leaf-part st (%car v)) (leaf-part st (%cdr v))) (if (%eq? (%kind v) (quote float)) (quote float) (list (quote is) (lift-const st v)))))
+  (if (if (pair? v) (%null? (%load st R-UNGIVEN)) #f) (one-leaf (leaf-part st (%car v)) (leaf-part st (%cdr v))) (if (%eq? (%kind v) (quote float)) (quote float) (list (quote is) (lift-const st v)))))
 (define (atom-shape? s) (if (pair? s) (%eq? (%car s) (quote is)) 0))
 (define (constant-in s) (if (pair? s) (if (%eq? (%car s) (quote is)) (cadr s) 0) s))
 (define (named-fn st b) (if (fn? (cadr b)) (shape-put! st (quote shapes) (%car b) (quote fn)) 0))
