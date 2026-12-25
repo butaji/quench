@@ -147,6 +147,8 @@
            (fn (d) (let ((fold (fn (f acc xs) (if (%null? xs) acc (fold f (f (%car xs) acc) (%cdr xs))))) (bi (fn (t acc) (if (%eq? (%kind t) (quote list)) (if (%eq? (%car t) (quote let)) (bi (%car (%cdr t)) (fold (fn (b a) (bi (%cdr b) (%cons (%car b) a))) acc (%cdr t))) (fold (fn (x a) (bi x a)) acc t)) acc)))) (bi d (quote ())))))
           (built-inside-closure (() ((1) (2)) ((1 (2) (3 (4)))))
            (fn (d) (let ((fold (fn (f acc xs) (if (%null? xs) acc (fold f (f (%car xs) acc) (%cdr xs))))) (bi (fn (t acc) (if (%eq? (%kind t) (quote list)) (fold (fn (b a) (bi (%cdr b) (%cons (%car b) a))) acc t) acc)))) (bi d (quote ())))))
+          (call-no-function-answers ((2) (9))
+           (fn (d) (let ((give (fn (f ts) (if (%null? ts) (f) (if (%null? (%cdr ts)) (f (%car ts)) (f (%car ts) (%car (%cdr ts)))))))) (give (fn (a) (%cons a 1)) d))))
           (growing-closure (0 1 2 3 7)
            (fn (d) (let ((go (fn (n k) (if (%eq n 0) (k 1) (go (%sub n 1) (fn (v) (k (%add v 1)))))))) (go d (fn (v) v)))))
           (closure-through-helper (1 2 5)
