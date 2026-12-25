@@ -82,7 +82,7 @@
 (define (this-weakmap v) (if (cls? v (quote weakmap)) (%load v 3) (throw-type (quote incompatible-receiver))))
 (define (this-weakset v) (if (cls? v (quote weakset)) (%load v 3) (throw-type (quote incompatible-receiver))))
 (define (this-weakref v) (if (cls? v (quote weakref)) (%load v 3) (throw-type (quote incompatible-receiver))))
-(define (this-finreg v) (if (cls? v (quote finreg)) (%load v 3) (throw-type (quote incompatible-receiver))))
+(define (this-finreg v) (if (cls? v (quote finreg)) v (throw-type (quote incompatible-receiver))))
 (define (str-at? s t i j) (if (%lt (%symbyte t j) 0) #t (if (%eq? (%symbyte s (%add i j)) (%symbyte t j)) (str-at? s t i (%add j 1)) #f)))
 (define (ta-unfixed? o)
   (match (ty-d o) ((TyView _ _ _ n buf _ _) (if (%lt n 0) #t (if (cls? buf (quote sharedarraybuffer)) #f (%lt -1 (ty-ab-max buf)))))))
