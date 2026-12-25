@@ -88,9 +88,9 @@
 (define (gen-captured fx l e) (if (extern-top? fx l) 0 (each (fn (x) (if (unbounded? fx x) (if (remade? fx x e) (to-dyn fx x) 0) 0)) (caddr (%load (%load fx INFO) l)))))
 (define SHARE 512) 
 (define (entry? fx c)
-  (if (if (bit? fx c DCALL) 1 (%eq (%load (%load (%load fx COLS) CYCLIC) c) 1)) 0
+  (if (if (bit? fx c DCALL) 1 (residual? fx c)) 0
       (let ((ts (%load (%load fx TGT) c)))
-        (if (%null? ts) 0 (all? (fn (p) (let ((l (cadr p))) (if (dyn? (%load (%load (%load fx AVS) A1) l)) (if (%eq (%load (%load (%load fx COLS) WALKS) (%load (%load (%load fx COLS) GROUP) l)) 1) 1 (one-stage? fx l)) 0))) ts)))))
+        (if (%null? ts) 0 (all? (fn (p) (let ((l (cadr p))) (if (dyn? (%load (%load (%load fx AVS) A1) l)) (big-fn? fx l) 0))) ts)))))
 (define (run-time? fx x) (dyn? (%load (%load (%load fx AVS) A1) x)))
 (define (gains-nothing-at? fx c) (if (%null? (%load (%load fx TGT) c)) 0 (all? (fn (p) (if (plain-top? fx (%car p)) 0 (if (run-time? fx (cadr p)) (gains-nothing? fx (cadr p)) 0))) (%load (%load fx TGT) c))))
 (define (plain-top? fx l) (if (extern-top? fx l) (plain-fn? fx l) 0))
@@ -101,7 +101,7 @@
     (if (%eq known 0) (let ((one (if (%eq (big-fn? fx l) 1) (known-or-run-time? fx (%car (%load (%load fx INFO) l))) 0))) (begin (int-at! fx STAGES l (%add one 1)) one)) (%sub known 1))))
 (define (known-or-run-time? fx ps) (if (all? (fn (p) (if (run-time? fx p) 1 (begin (int! fx VISIT (%add (%load (%load fx NUMS) VISIT) 1)) (av-static? fx (%load (%load (%load fx AVS) A1) p))))) ps) 1 0))
 (define (count-door fx c) (each (fn (p) (add-at fx DOORS (cadr p))) (%load (%load fx TGT) c)))
-(define (share fx c) (if (any? (fn (p) (if (by-name? fx (%car p)) (%lt (%mul 3 SHARE-SIZE) (own-size fx (%car p))) (if (%lt 1 (%load (%load (%load fx COLS) DOORS) (cadr p))) (if (plain-fn? fx (%car p)) 0 1) 0))) (%load (%load fx TGT) c)) (set-bit fx c SHARE) 0))
+(define (share fx c) (if (any? (fn (p) (if (by-name? fx (%car p)) (%lt (%mul 3 SHARE-SIZE) (own-size fx (%car p))) (big-fn? fx (cadr p)))) (%load (%load fx TGT) c)) (set-bit fx c SHARE) 0))
 (define (residual? fx c) (if (bit? fx c MEMO) 1 (bit? fx c SHARE)))
 (define (enclosing fx c) (%load (%load (%load fx COLS) ENCL) c))
 (define (loop-heads fx n)
