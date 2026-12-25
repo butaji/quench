@@ -16,7 +16,7 @@
                    (if (quiet? v) es (quote ()))
                    (%cons (list2 x (list (%car s) (cadr s) (caddr s) v)) done))))
               ((if (%eq? x (quote %tail)) (if (if-term? e) (if (%null? os) (not (%null? es)) #t) #f) #f) (%cons os (%cons (list2 x (own-tail os es e)) done)))
-              ((if (if (pair? os) (fn? e) #f) (all? (fn (b) (called-last? x (cadr b) (%eq? (%car b) (quote %tail)))) (%cdr bs)) #f)
+              ((if (if (pair? os) (fn? e) #f) (all? (fn (b) (if (%eq? (%car b) (quote %tail)) (called-last? x (cadr b)) (not (says-name? x (cadr b))))) (%cdr bs)) #f)
                (let* ((held (keep (fn (o) (all? (fn (b) (plain-use? o (cadr b))) (%cdr bs))) os)) (here (tbl-set-of (map (fn (o) (%car o)) held))) (left (keep (fn (o) (if (tbl-has? here (%car o)) #t (plain-use? o e))) os)))
                  (owned-reads (%cdr bs) left es (%cons (list2 x (list3 (quote fn) (cadr e) (own-arm held (quote ()) (caddr e)))) done))))
               (else

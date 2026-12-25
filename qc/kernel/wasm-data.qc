@@ -1,7 +1,7 @@
 (data (WVal bare) (AnInt (v int)) (AFloat (v float)) (ANull (v nil)) (AnObj (v Obj)) (AVec (v (pair int int))))
 (data (Obj (made obj-new func-new)) (Obj (type int) (run (or nil Routine)) (home (or nil Frame)) (rest items WVal)))
 (data (Frame (made frame-new root-frame)) (Frame (inst Inst) (tail (or nil Obj)) (rest slots WVal)))
-(data (Env bare) (InFrame (frame Frame)) (InRegs (regs (pair Frame (seq WVal)))))
+(data (Env bare) (InFrame (frame Frame)) (InRegs (regs (pair (pair Frame Mem) (seq WVal)))))
 (data (Routine bare) (RoutineOf (run (-> (Frame WVal WVal WVal WVal WVal WVal (seq WVal)) WVal Answer))))
 (data (Turn bare) (TurnOf (run DoneRun)))
 (data SiteNote (SiteNote (at int)))
