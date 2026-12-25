@@ -15,7 +15,7 @@ function basics(n: number, s: string, u: unknown): void {
   s.charAt("0"); // refused
   s.charAt(); // refused
   s.charAt(0, 1); // refused
-  missing(1); // refused
+  nowhere(1); // refused
 }
 function untyped(x: any): void {} // refused
 function claims(u: unknown, s: string | undefined): void {
@@ -601,7 +601,6 @@ export const Let_23 = (): number => { for (let i: string; Math.random() > 0.5; )
 function Let_24(): number { return Let_25().length; } // refused
 let Let_26: string;
 const Let_25 = () => Let_26;
-export const js_1 = (s: string): object => ({ [s]: 1 }); // refused
 export const js_2 = { a: 1, get b() { return this.a; }, a: "x" }; // refused
 export const js_3: { readonly b: number } = { get b() { return Math.random(); } }; // refused
 export const js_4 = { get b() { return this.c; }, c: 1 }; // refused
@@ -713,3 +712,39 @@ export const Rj_a = (n: number): number => { for (;;) { if (n > 1) return n; if 
 export const Rj_b = (n: number): number => { out: for (;;) { for (;;) { if (n > 1) break out; n++; } } }; // refused
 export const Rj_c = (n: number): number => { while (n < 3) { if (n === 2) return n; n++; } }; // refused
 export const Rj_d = (s: string, re: RegExp): number | undefined => { const m = s.match(re); return m ? m.index + 1 : 0; }; // refused
+interface Rk_S { e?: string[]; n?: number | string }
+const Rk_wipe = (s: Rk_S): string => { s.e = undefined; s.n = "x"; return "a"; };
+let Rk_gone: string | null = "a"; const Rk_drop = (): boolean => { Rk_gone = null; return false; };
+type Rk_K = "a" | "b"; const Rk_pick = (): Rk_K => "a";
+type Rk_T = null | number | number[];
+export const Rk_a1 = (s: Rk_S, xs: string[]): number => { if (s.e && xs.includes(Rk_wipe(s))) return s.e.length; return 0; }; // refused
+export const Rk_a2 = (s: Rk_S, xs: string[]): number => { if (s.e && !xs.includes(Rk_wipe(s))) return s.e.length; return 0; }; // refused
+export const Rk_a3 = (s: Rk_S, xs: string[]): number => { if (s.e) { xs.push(Rk_wipe(s)); return s.e.length; } return 0; }; // refused
+export const Rk_a4 = (s: Rk_S): number => { if (s.e && Array.isArray(Rk_wipe(s))) return 1; if (s.e && !Array.isArray(Rk_wipe(s))) return s.e.length; return 0; }; // refused
+export const Rk_a5 = (s: Rk_S, k: string, o: { [k: string]: number }): number => { if (s.e) { delete o[Rk_wipe(s)]; return s.e.length; } return 0; }; // refused
+export const Rk_b1 = (k: string): Record<string, number> => ({ [k]: 1, a: "x" }); // refused
+export const Rk_b2 = (k: string, p: Record<string, number>): Record<string, number> => ({ ...p, [k]: "x" }); // refused
+export const Rk_b3 = (k: string): { a: number } => ({ a: 1, [k]: "x" }); // refused
+export const Rk_b4 = (k: string): { a: number } => ({ [k]: 1 }); // refused
+export const Rk_c1 = (x: string | number | null): string => { if (typeof x === "string" || typeof x === "number") return x; return ""; }; // refused
+export const Rk_c2 = (x: string | number | null, y: boolean): number => { if (typeof x === "number" || y) return x; return 0; }; // refused
+export const Rk_c3 = (x: string | null, y: string | null): string => { if (!(x === null && y === null)) return x; return ""; }; // refused
+export const Rk_c5 = (): string => { if (Rk_gone !== null) { if (Rk_drop() || true) return Rk_gone; } return ""; }; // refused
+export const Rk_d1 = (f: (...a: number[]) => void): ((x: string) => void) => f; // refused
+export const Rk_d2 = (go: (f: (...a: number[]) => void) => void): void => go((a: number) => { a.toFixed(); }); // refused
+export const Rk_d3 = (go: (f: (...a: number[]) => void) => void): void => go((a: string | undefined) => { a?.length; }); // refused
+export const Rk_e1 = (s: string): string[] => s.split(/(a)|b/); // refused
+export const Rk_e2 = (s: string): string[] => s.split(/(?<x>a)|b/); // refused
+export const Rk_e3 = (s: string, r: RegExp): string[] => s.split(r); // refused
+export const Rk_g1 = (x: (string | number[])[]): number[] => x.flat(); // refused
+export const Rk_h1 = (o: { a: number; [k: string]: number }, k: string): boolean => delete o[k]; // refused
+export const Rk_h2 = (o: { readonly [k: string]: number }, k: string): boolean => delete o[k]; // refused
+export const Rk_h3 = (o: { a: number }): boolean => delete o.a; // refused
+export const Rk_i1 = (o: object): Record<string, unknown> => o; // refused
+export const Rk_i2 = (o: object): Readonly<Record<string, number>> => o; // refused
+export const Rk_j1 = (): void => { let k = Rk_pick(); k = "c"; }; // refused
+export const Rk_j2 = (o: { x?: string }): { x: string } => o; // refused
+const Rk_isA = (v: Rk_T): v is number[] => typeof v === "object"; // refused
+const Rk_isB = (v: unknown): v is { a: string } => typeof v === "object" && v !== null; // refused
+export const Rk_l1 = (m: Map<string, string[]>, k: string): number => { let p = m.get(k); if (p || m.set(k, (p = [])) || true) return p.length; return 0; }; // refused
+export const Rk_m2 = +{}; // refused
