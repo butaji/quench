@@ -467,7 +467,7 @@
   (app (list (list "aot-links-node" (%symcat (main-image "node") ".links")) (list "aot" (aot-image)) (list "aot-lower" (%symcat (by!) "by.img")) (list "aot-seed" (STARTER)) (list "aot-keep" (ready-exe)))
           (concat (map (fn (l) (list (list (%symcat "aot-compiler-" (%sys-text l)) (compiler-image l)) (list (%symcat "aot-links-" (%sys-text l)) (%symcat (main-image (%sys-text l)) ".links")))) (quote (lua js))))))
 (define (cmd-show ws)
-  (cond ((%null? ws) (show-program ws)) ((%eq? (%car ws) "zero") (show-zero)) ((%eq? (%car ws) "read") (read-whole (%cdr ws))) ((%eq? (%car ws) "copies") (show-copies)) ((%eq? (%car ws) "loose") (show-loose)) ((%eq? (%car ws) "reach") (show-reach (%cdr ws)))
+  (cond ((%null? ws) (show-program ws)) ((%eq? (%car ws) "zero") (show-zero)) ((%eq? (%car ws) "read") (read-whole (%cdr ws))) ((%eq? (%car ws) "copies") (show-copies)) ((%eq? (%car ws) "sealed") (show-sealed)) ((%eq? (%car ws) "loose") (show-loose)) ((%eq? (%car ws) "reach") (show-reach (%cdr ws)))
         ((%eq? (%car ws) "start") (say (list (STARTER)))) ((%eq? (%car ws) "archive") (say (list (own-archive (text-in ws 1)))))
         ((%eq? (%car ws) "sources") (say (concat (map (fn (w) (concat (map (fn (f) (list w " " f (nl))) (program-sources w)))) (%cdr ws)))))
         (else (show-program ws))))
@@ -554,7 +554,7 @@
       ((unit-table) (say (list (unit-table lang))))
       ((native) (say (list (native-image lang pre file args))))
       ((kinds) (kinds-of (main-recipe (%sys-text lang)) (quote typed)))
-      ((roots) (if (%eq? lang (quote qc)) (roots-of (file-term! lang #f file (quote ())) (quote ())) (begin (roots-of (main-recipe (%sys-text lang)) (quote typed)) (if (units? lang) (match (link-plan (unit-source lang as-it-is as-it-is) (image-links (main-image (%sys-text lang)))) ((LinkPlan term world) (roots-of term world))) 0))))
+      ((roots) (if (%eq? lang (quote qc)) (roots-of (file-term! lang #f file (quote ())) (quote ())) (begin (roots-of (main-recipe (%sys-text lang)) (quote typed)) (if (units? lang) (let ((plan (link-plan (unit-source lang as-it-is as-it-is) (image-links (main-image (%sys-text lang)))))) (roots-of (plan-term plan) (plan-world plan))) 0))))
       (else (fail (cat (list "no step " step)))))))
 (define (program-of name) (-> (str) data)
   (case name
