@@ -35,6 +35,7 @@
         (CkRefused (quote filled-again.qc) "a-block-of-the-activator-is-filled-again")
         (CkRefused (quote filled-later.qc) "a-block-is-made-only-by-the-activator")
         (CkRefused (quote filled-in-a-hole.qc) "a-block-is-made-only-by-the-activator")
+        (CkRefused (quote twice) "bound twice")
         (CkAlone (quote sized-call.qc))
         (CkAloneWrong (quote sized-call-short.qc) "another call supplied the bound for a smaller allocation")
         (CkAloneWrong (quote sized-call-shadow.qc) "a shadowed return inherited the outer allocation size")

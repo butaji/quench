@@ -241,7 +241,7 @@
                (begin (each-live (fn (v far) (begin (%store v I-REG NO-REG) (%store v I-SAVED #t) (%store v I-FAR far) 0)) g b)
                       (if (%eq loop 1) (loop-reads! g b k) 0)
                       (each (fn (h) (keep-held! g h ways warm loop)) exit)
-                      (if (%eq loop 1) (let ((span (loop-span g k (last-back (%load b B-PREDS) k)))) (loop-frees! g (%add (min-int LOOP-ROOM span) (len (%load b B-PARAMS))) span)) 0)
+                      (if (%eq loop 1) (let ((span (loop-span g k (latest-back (%load b B-PREDS) k)))) (loop-frees! g (%add (min-int LOOP-ROOM span) (len (%load b B-PARAMS))) span)) 0)
                       (if (%eq loop 1) (loop-wants! g (lsort (soon-live g b (%sub (%len (%load b B-LIVE)) 1) (quote ())) sooner?) (len (%load b B-PARAMS))) 0)
                       (enter-params! g (%load b B-PARAMS) (edge-args (%cdr from)) exit)
                       (each-live (fn (v far) (begin (%store v I-FAR NEVER) (needs-slot! g b v))) g b) (each (fn (p) (needs-slot! g b p)) (%load b B-PARAMS))
@@ -270,7 +270,7 @@
         (soon-live g b (%sub k 1) (if (if (%lt far FAR) (if (has-reg? v) #f (not (remade? g v))) #f) (%cons (Live v far) soon) soon)))))
 ;; What a loop never reads leaves its register before the loop when registers are few: it stays in memory for all rounds, and not for a part of each.
 (define LOOP-ROOM 7)
-(define (last-back ways k) (-> ((seq (pair Blk Edge)) int) int) (fold (fn (w e) (max-int e (%load (%car w) B-AT))) k ways))
+(define (latest-back ways k) (-> ((seq (pair Blk Edge)) int) int) (fold (fn (w e) (max-int e (%load (%car w) B-AT))) k ways))
 (define (loop-span g k e) (-> (Gx int int) int)
   (if (%lt e k) 0 (let ((b (order-at (%load g G-F) k))) (%add (if (%load b B-COLD) 0 (weight-of (%load b B-BODY))) (loop-span g (%add k 1) e)))))
 (define (loop-frees! g room span) (-> (Gx int int) int) (changes g)
