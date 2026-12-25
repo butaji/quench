@@ -73,7 +73,7 @@
 
 (define (static-op? h)
   (case h ((%cons %rec %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %fadd %fsub
-           %fmul %fdiv %flt %fle %feq %fpow %frem %ffloor %i2f %f2i %fbits %sbits %single %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
+           %fmul %fdiv %flt %fle %feq %fpow %frem %ffloor %i2f %f2i %said-int %said-float %said-below %fbits %sbits %single %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
           (else 0)))
 (define (ae fx t ctx)
   (let ((h (%car t)))
@@ -98,7 +98,8 @@
   (let ((id (cell-target t)))
     (if (if (%eq id 0) #f (not (%eq? (%load (%load fx CELLK) id) 0))) (ae-cell fx t ctx id)
         (if (case (cadr t) ((%alloc %load %store %len) 1) (else 0)) (ae-blk fx t ctx)
-            (ae-op fx (cadr t) (caddr t) (map (fn (x) (ae fx x ctx)) (cadddr t)))))))
+            (let ((a (ae-op fx (cadr t) (caddr t) (map (fn (x) (ae fx x ctx)) (cadddr t))))) (if (if (%eq? (cadr t) (quote %and)) (if (%eq (%car a) 1) (any? (fn (x) (mask? fx x)) (cadddr t)) #f) #f) DAT a))))))
+(define (mask? fx t) (let ((e (init-of fx t))) (if (%eq? (%car e) (quote K)) (let ((n (cadr e))) (if (%eq? (%kind n) (quote int)) (%le 0 n) #f)) #f)))
 (define (ae-lam fx l)
   (begin (if (if (%eq (%load (%load (%load fx COLS) INQ) l) 0) (%eq (extern-top? fx l) 0) 0) (enq fx l) 0)
          (list 0 (list l) (quote ()) (all-bounded fx (caddr (%load (%load fx INFO) l))))))
@@ -134,7 +135,10 @@
   (cond ((case h ((%null? %kind %eq?) 1) (else 0)) DAT)
         ((if (%eq? h (quote %symbytes)) (begin (int! fx WALK (%add (%load (%load fx NUMS) WALK) 1)) (%eq (statics? fx as) 0)) 0) (dop fx s as))
         ((case h ((%lt %le %eq %flt %fle %feq %symbyte) 1) (else 0)) DAT)
+        ((%eq? h (quote %rem)) (num-of (av-fs (item as 1))))
+        ((case h ((%and %or %xor %shr %div) 1) (else 0)) (num-of (min-int (av-fs (item as 0)) (av-fs (item as 1)))))
         (else NUM)))
+(define (num-of bounded) (if (%eq bounded 1) DAT NUM))
 (define (statics? fx as)
   (if (%null? as) 1
       (let ((a (%car as)))
@@ -284,7 +288,7 @@
 (define (copies-size fx ts n) (if (%null? ts) n (copies-size fx (%cdr ts) (copy-size fx (%car ts) n))))
 (define (head-size fx f n)
   (let ((l (if (%eq? (%car f) (quote V)) (fn-bound fx (cadr f)) 0)))
-    (cond ((%eq? l 0) (copy-size fx f n)) ((not (extern-top? fx l)) (%add n 1)) ((%eq (by-name? fx l) 1) (%add n 1)) (else (copy-size fx (body-of fx l) n)))))
+    (cond ((%eq? l 0) (copy-size fx f n)) ((if (%eq (%load (%load fx NUMS) UNGIVEN) 1) #f (not (extern-top? fx l))) (%add n 1)) ((%eq (by-name? fx l) 1) (%add n 1)) (else (copy-size fx (body-of fx l) n)))))
 (define (calls? fx l t)
   (case (%car t)
     ((K) #f)

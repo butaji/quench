@@ -1,5 +1,5 @@
 (define US-SMALL 80)
-(define US-MOST 2400)
+(define US-MOST 6000)
 (define US-BOTH 600)
 (define (us-way? t)
   (cond ((if-term? t) (if (calm? (cadr t)) (if (us-way? (caddr t)) #t (us-way? (cadddr t))) #f))

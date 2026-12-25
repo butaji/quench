@@ -2,11 +2,15 @@
 (define (nth-expr es i) (-> ((seq Expr) int) Expr) (if (pair? es) (if (%eq i 0) (%car es) (nth-expr (%cdr es) (%sub i 1))) (Lit (quote ()))))
 (define (binds-zip xs vs) (-> ((seq sym) (seq Expr)) (seq Bind))
   (if (pair? xs) (if (pair? vs) (%cons (Bind (%car xs) (%car vs)) (binds-zip (%cdr xs) (%cdr vs))) (quote ())) (quote ())))
+;; Every value that mix hands over says its kind; one that does not stops the printing.
+(define (kind-stated! cx x) (-> (PCx sym) int) (if (%eq (num-at cx KINDED) 1) (if (states-kind? x) 0 (fail (list (quote value-without-a-kind) x))) 0))
+(define (states-kind? x) (-> (sym) truth) (if (if (%eq (%symbyte x 2) 107) (%eq (%symbyte x 1) 37) #f) #t (if (%lt 0 (%find x "%k" 1)) #t (not (%eq (%car (sn-named x)) SN-ALL)))))
+(define (bind-stated! cx c) (-> (PCx Bind) int) (match (bind-value c) ((Fun _ _) 0) ((Lit _) 0) (else (kind-stated! cx (bind-name c)))))
 (define (rename cx e) (-> (PCx Expr) Expr) (fills cx)
   (match e
     ((Name x) (Name (let ((st (rn-stack cx x))) (if (%null? st) x (%car st)))))
     ((Lit _) e)
-    ((Fun ps b) (let ((nps (map (fn (p) (fresh cx p)) ps)))
+    ((Fun ps b) (let ((nps (map (fn (p) (begin (kind-stated! cx p) (fresh cx p))) ps)))
                   (begin (rn-pushes! cx ps nps)
                          (let ((res (Fun nps (rename cx b))))
                            (begin (each (fn (x) (rn-pop! cx x)) ps) res)))))
@@ -20,7 +24,7 @@
     ((Op op es) (if (body-op? op) (rename cx (Apply (Name (body-name op)) es)) (rename-op cx op es)))
     ((Apply f es) (let ((f2 (rename cx f))) (Apply f2 (rename-es cx es))))
     ((Reset b) (let ((body (rename cx b))) (body-call cx (quote %seg-run) (list (Fun (list (fresh cx (quote u))) body)))))
-    ((Shift k b) (let ((n (fresh cx k))) (begin (rn-push! cx k n) (let ((res (seg-shift cx n (rename cx b)))) (begin (rn-pop! cx k) res)))))))
+    ((Shift k b) (let ((n (begin (kind-stated! cx k) (fresh cx k)))) (begin (rn-push! cx k n) (let ((res (seg-shift cx n (rename cx b)))) (begin (rn-pop! cx k) res)))))))
 ;; A call of the QC body of an operation, with what is renamed already.
 (define (body-call cx op es) (-> (PCx sym (seq Expr)) Expr) (fills cx) (Apply (rename cx (Name (body-name op))) es))
 (define (rename-es cx es) (-> (PCx (seq Expr)) (seq Expr)) (fills cx) (map (fn (e) (rename cx e)) es))
@@ -35,7 +39,7 @@
   (let ((op (if (case (num-at cx TYPED) ((0) #f) ((1) (fixed-index? cx (nth-expr es 1))) (else #t)) (proven-op op0) (tested-op op0))))
     (rename-named cx op es)))
 (define (fixed-names! cx xs bs) (-> (PCx (seq sym) (seq Bind)) int) (fills cx)
-  (if (if (%null? xs) #t (%null? bs)) 0 (begin (fixed-name! cx (%car xs) (bind-value (%car bs))) (fixed-names! cx (%cdr xs) (%cdr bs)))))
+  (if (if (%null? xs) #t (%null? bs)) 0 (begin (bind-stated! cx (%car bs)) (fixed-name! cx (%car xs) (bind-value (%car bs))) (fixed-names! cx (%cdr xs) (%cdr bs)))))
 (define (fixed-name! cx x e) (-> (PCx sym Expr) int) (fills cx) (if (fixed-index? cx e) (begin (count! cx FIXED x (fixed-value cx e)) 0) 0))
 (define (fixed-index? cx e) (-> (PCx Expr) truth)
   (match e

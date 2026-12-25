@@ -5,7 +5,7 @@
       (if (head-is? code (quote mix-error)) (quote ()) (entered lower (list (quote world) (%cons (quote proven) (app helpers (rows-in links code (quote ())))) code) next (code-at) (next))))))
 (define (entered lower program next code at)
   (let ((low (lower program (%state) at code (quote ()))))
-    (cond ((head-is? low (quote qs-error)) (quote ())) ((%eq at (next)) (%sys-emit low)) (else (entered lower program next code (next))))))
+    (cond ((head-is? low (quote qs-error)) (if (%lt (%find (%sys-show low) "value-without-a-kind" 0) 0) (quote ()) (begin (%sys-out 2 (%symcat (%sys-show low) "\n")) (%exit 1)))) ((%eq at (next)) (%sys-emit low)) (else (entered lower program next code (next))))))
 (define (unit-facts names unit) (-> ((seq (pair sym (seq sym))) (seq data)) (seq (seq data)))
   (cond ((%null? names) (if (%null? unit) (quote ()) (unit-arity-error "extra unit input")))
         ((%null? unit) (unit-arity-error "missing unit input"))

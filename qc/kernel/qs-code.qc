@@ -5,7 +5,6 @@
     (begin (if (%eq at (g-num g GN-SIZE)) (more-room! g at) 0) (%byte-set (%load g G-BYTES) at (%and n 255)) (g-num! g GN-AT (%add at 1)))))
 (define (more-room! g n) (-> (Gx int) int) (changes g)
   (let ((new (%bytes-new (%mul 2 n)))) (begin (move-bytes! (%load g G-BYTES) 0 new 0 n) (%store g G-BYTES new) (g-num! g GN-SIZE (%mul 2 n)))))
-(define (move-bytes! from at to i n) (-> (sym int sym int int) int) (if (%lt 0 n) (begin (%byte-set to i (%symbyte from at)) (move-bytes! from (%add at 1) to (%add i 1) (%sub n 1))) 0))
 (define (bytes! g n k) (-> (Gx int int) int) (changes g) (if (%lt 0 k) (begin (byte! g n) (bytes! g (%shr n 8) (%sub k 1))) 0))
 (define (four! g n) (-> (Gx int) int) (changes g) (bytes! g n 4))
 (define (op! g n) (-> (Gx int) int) (changes g) (cond ((%lt n 256) (byte! g n)) ((%lt n 65536) (begin (byte! g (%shr n 8)) (byte! g n))) (else (begin (byte! g (%shr n 16)) (byte! g (%shr n 8)) (byte! g n)))))
