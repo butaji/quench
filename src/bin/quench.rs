@@ -114,3 +114,6 @@ mod start {
         }
     }
 }
+
+/// The seed of the hash maps in std (asked for with GRND_INSECURE) is fixed: Cranelift's maps have no other, and equal runs do equal work. All else is random as ever.
+#[unsafe(no_mangle)] extern "C" fn getrandom(to: *mut libc::c_void, n: usize, how: u32) -> isize { unsafe { if how & libc::GRND_INSECURE == 0 { libc::syscall(libc::SYS_getrandom, to, n, how) as isize } else { libc::memset(to, 0, n); n as isize } } }

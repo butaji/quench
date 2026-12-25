@@ -1,6 +1,4 @@
-use std::collections::HashMap;
-
-use super::mem::{self, K_BLOCK, K_INT64, K_PAIR, Mem, W};
+use super::{Map, mem::{self, K_BLOCK, K_INT64, K_PAIR, Mem, W}};
 
 const DELIMITERS: &[u8] = b"()';\"`,";
 
@@ -22,11 +20,11 @@ impl Mode {
 
 /// The one reader places what it reads as words of M: in its static region (code and data that live as long as M), or in its
 /// heap (%sys-parse, kept values). Names are placed once each, so two equal names are one word.
-struct Reader<'s, 'm> { src: &'s [u8], pos: usize, line: u32, mode: Mode, m: &'m Mem, heap: bool, names: HashMap<Vec<u8>, W>, labels: HashMap<u32, W> }
+struct Reader<'s, 'm> { src: &'s [u8], pos: usize, line: u32, mode: Mode, m: &'m Mem, heap: bool, names: Map<Vec<u8>, W>, labels: Map<u32, W> }
 
 /// Reads SRC as code (a string is (quote "s"), nil a name) or, with DATA, as data.
 pub fn read_into(m: &Mem, heap: bool, data: bool, src: &[u8]) -> Result<Vec<W>, String> {
-    let mut r = Reader { src, pos: 0, line: 1, mode: if data { Mode::Data } else { Mode::Code }, m, heap, names: HashMap::new(), labels: HashMap::new() };
+    let mut r = Reader { src, pos: 0, line: 1, mode: if data { Mode::Data } else { Mode::Code }, m, heap, names: Map::default(), labels: Map::default() };
     let mut forms = Vec::new();
     while r.skip_blank() { forms.push(r.form()?) }
     Ok(forms)
