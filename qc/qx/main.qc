@@ -267,7 +267,7 @@
 (define (parser-ex lang root) (let ((d (front-part lang (quote decoder)))) (if (%null? d) (parser-with lang root (kid (front-part lang (quote parser)) 1)) (group-with (text-or-empty (kid d 0)) root (kid d 1)))))
 (define (parser-with lang root entry) (group-with (parser-group lang) root entry))
 (define (group-with group root entry) (list (quote %qx-ex) (files-apart (map (fn (f) (cat (list root "/" f))) (FILES group))) (list entry) (%eq? root (HOME-DIR))))
-(define (joiner-ex entry) (group-with (quote js-joiner) (HOME-DIR) entry))
+(define (joiner-ex entry) (-> (sym) data) (group-with (quote js-joiner) (HOME-DIR) entry))
 (define (module? src name)
   (if (module-file? name) #t
       (let ((a (%find src "/*---" 0)))
