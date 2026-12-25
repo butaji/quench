@@ -60,4 +60,4 @@
 (define (slow-job c) (list (qx) (quote show) (quote value) (%symcat (quote qc/kernel/slow-tests/) (slow-file c))))
 (define (slow-laws)
   (let* ((cs (SLOW-CASES)) (rs (run-all (map slow-job cs))))
-    (map (fn (p) (Law (%symcat (quote slow-) (slow-file (%car p))) (slow-verdict (%car p) (%cdr p)))) (zip cs rs))))
+    (app (list (kind-refused) (clash-refused)) (map (fn (p) (Law (%symcat (quote slow-) (slow-file (%car p))) (slow-verdict (%car p) (%cdr p)))) (zip cs rs)))))
