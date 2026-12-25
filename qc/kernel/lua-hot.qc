@@ -153,7 +153,7 @@
 (define (forin-round names body line sc) (-> ((seq sym) Block int Scope) Rounds)
   (level-loopn sc body (if (temps-on? sc) (app FOR-STATES names) names) (fn (lsc) (loop-end-point (cblock (stmts-in body) lsc) lsc (pos-at line sc)))))
 (define (walk-of b before sc) (-> (Rounds int Scope) Walk)
-  (let* ((here (%cons (pos-at before sc) FOR-ITER-NAME)))
+  (let* ((here (named-at before FOR-ITER-NAME sc)))
     (fn (f st ctl vs env) (forin-loop f st ctl vs b env here (%cons here (caller-of env))))))
 (define (warm-walk go b before from sc) (-> (Walk Rounds int (pair int int) Scope) Walk) (changes sc b go)
   (let ((hot (hot-of sc)))
