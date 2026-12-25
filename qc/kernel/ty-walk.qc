@@ -165,7 +165,7 @@
 (define (type-of-apply! st e f as env facts) (-> (State Expr Expr (seq Expr) Env Facts) Type)
   (let* ((ft (type-of-expr! st f env facts)) (ts (args-told! st as (asked-of ft) env facts))
          (r (match ft
-              ((Arrow _ ps out _) (if (any? (fn (p) (match p ((Viewed _ _) #t) (else #f))) ps) (var! st (quote call)) out))
+              ((Arrow _ ps out _) (if (if (bottom? out) #f (any? (fn (p) (match p ((Viewed _ _) #t) (else #f))) ps)) (var! st (quote call)) out))
               (else (var! st (quote call)))))
          (cm (if (class-maker? st f env as) (classed-ts st as ts) (quote ()))))
     (begin (use! st ft (Arrow (fresh) (if (pair? cm) cm ts) r (%load st S-ANSWER)) (quote call) 0 e) (if (pair? cm) (class-made! st as ts r) (if (own-state? st f) (own-given! st r) (call-result! st f as env ft r))))))
