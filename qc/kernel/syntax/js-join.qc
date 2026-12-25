@@ -14,7 +14,7 @@
 (define (join-file read path src above done) (-> ((-> (sym) (or nil sym)) sym sym (seq sym) (seq JoinPart)) (seq JoinPart))
   (let* ((body (join-body read path src)) (odd (unjoinable body #f)) (before (fold (fn (spec got) (join-spec read path spec (%cons path above) got)) done (rev (fold stmt-from (quote ()) body)))))
     (begin (if (%null? odd) 0 (refused path (list odd " cannot be compiled ahead of time yet")))
-           (%cons (JoinPart path body (part-gives before path body) (callers-seen src body)) before))))
+           (%cons (JoinPart path body (part-gives before path body) (callers-seen (looks-back? src) body)) before))))
 (define (join-spec read path spec above done) (-> ((-> (sym) (or nil sym)) sym sym (seq sym) (seq JoinPart)) (seq JoinPart))
   (let ((at (path-joined path spec)))
     (cond ((node-spec? spec) done)
