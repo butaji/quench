@@ -142,7 +142,7 @@
   (let ((at (tab-new 64)))
     (begin (each (fn (m) (match m ((Made v _ _ lows) (each (fn (x) (%store at (hash-slot at (id-of x)) (tab-with at (id-of x) (%cons v (made-at at x))))) lows)))) made)
            (each (fn (m) (match m ((Made v _ ups _) (link-ups! v (concat-map (fn (x) (made-at at x)) ups))))) made))))
-(define (made-at at x) (-> (ListTab Type) (seq Type)) (let ((e (tab-get at (id-of x)))) (if (pair? e) (%cdr e) (quote ()))))
+(define (made-at at x) (-> ((Tab Term (seq Type)) Type) (seq Type)) (let ((e (tab-get at (id-of x)))) (if (pair? e) (%cdr e) (quote ()))))
 (define (link-ups! v ws) (-> (Type (seq Type)) int)
   (let ((seen (tab-new 16)))
     (each (fn (w) (if (if (%eq (id-of w) (id-of v)) #t (pair? (tab-get seen (id-of w)))) 0
@@ -192,7 +192,7 @@
     (begin (each (fn (v) (%store at (hash-slot at (id-of v)) (tab-with at (id-of v) 1))) vs)
            (let ((more (keep (fn (v) (any? (fn (t) (mentions? at t)) (lows-of v))) rest)))
              (if (%null? more) vs (open-with (app more vs) (keep (fn (v) (not (any? (fn (w) (same-type? v w)) more))) rest)))))))
-(define (mentions? at t) (-> (IntTab Type) truth)
+(define (mentions? at t) (-> ((Tab Term int) Type) truth)
   (match t ((Var i _ _ _ _) (pair? (tab-get at i))) ((Cell _ a b) (if (mentions? at a) #t (mentions? at b))) ((Arrow _ ps r a) (if (any? (fn (x) (mentions? at x)) ps) #t (if (mentions? at r) #t (mentions? at a))))
            ((Tested _ _ to) (mentions? at to)) ((Read _ _ to) (mentions? at to)) ((Wrote _ _ from) (mentions? at from)) ((Headed _ a b) (if (mentions? at a) #t (mentions? at b))) ((In _ r _) (mentions? at r)) ((Joins _ _ r) (mentions? at r)) ((Ties _ r) (mentions? at r)) ((Taken _ _ to) (mentions? at to))
            ((Union _ n ps) (if (%eq? n (quote part)) (any? (fn (x) (mentions? at x)) (all-of ps)) #f)) ((Words _ _ _ _ _) #t) (else #f)))

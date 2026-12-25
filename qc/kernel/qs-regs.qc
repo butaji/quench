@@ -5,7 +5,7 @@
 (data Reloc (Reloc (at int) (whole bool) (name sym) (more int)))
 (data Run (Run (at int) (loc int)))
 (data (Homes state) (Homes (of Regs) (at Ints64) (live Ints64) (wide int)))
-(data (Gx state) (Gx (f Fn) (val Regs) (nums Ints64) (bytes sym) (relocs (seq Reloc)) (runs (seq Run)) (shifted Ins) (spare (seq int)) (block Blk) (heard Regs) (by Regs) (pool (seq int)) (held (seq Ins)) (maps (seq (pair int Blk))) (calm Marks) (homes Homes)))
+(data (Gx state) (Gx (f Fn) (val Regs) (nums Ints64) (bytes sym) (relocs (seq Reloc)) (runs (seq Run)) (shifted Ins) (spare (seq int)) (block Blk) (heard Regs) (by Regs) (pool (seq int)) (held (seq Ins)) (maps (seq (pair int Blk))) (calm (Tab (or int sym) int)) (homes Homes)))
 (data Rm (AtWord (bits int)) (AtReg (r int)) (AtMem (base int) (index int) (scale int) (disp int)) (AtImm (k int)))
 (define (arm64?) (-> () truth) (%eq (TARGET-ARCH) (ARCH-ARM64)))
 (define (mac?) (-> () truth) (%eq (TARGET-OS) (OS-MAC)))

@@ -114,6 +114,7 @@
 (define (elf-of s) (-> (str) str) (elf-of-on (elf-target) s))
 (define (START-FILES) (-> () (seq str)) (in-roots (FILES (quote start))))
 (define (ready-exe) (-> () str) (started-exe #f "ready" (in-roots (FILES (quote ready)))))
+(define (cut-exe) (-> () str) (started-exe #f "cut" (in-roots (FILES (quote cut)))))
 (define (started-exe host? name files) (-> (truth str (seq str)) str)
   (let* ((t (if host? (host-target) (elf-target)))
          (img (image-in-on (if host? (by-host!) (by!)) host? name (ex files (quote ())) (quote start))))

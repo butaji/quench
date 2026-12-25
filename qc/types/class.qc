@@ -94,10 +94,10 @@
       ((Map Set) (let* ((t (type-named env n)) (m (if (named-as? t (%symcat n "Constructor")) (mem-of (env-g env) t "new()") (quote ())))) (if (%null? m) m (mem-type m))))
       (else (quote ())))))
 (define (HELD-NAME) "#held@lib#library")
-(define (held-lib ms) (-> (MemTree) (or nil ST)) (let ((m (nm-or-nil ms (HELD-NAME)))) (if (%null? m) m (mem-type m))))
+(define (held-lib ms) (-> ((NameMap SMem)) (or nil ST)) (let ((m (nm-or-nil ms (HELD-NAME)))) (if (%null? m) m (mem-type m))))
 (define (as-object g t) (-> (Gl ST) ST)
   (match t ((SRef n _) (case n ((Map Set) (SObj (nm-put (library-mems g t) (HELD-NAME) (SMem (HELD-NAME) t 0 (READONLY))) (quote ()))) (else t))) (else t)))
-(define (library-mems g t) (-> (Gl ST) MemTree)
+(define (library-mems g t) (-> (Gl ST) (NameMap SMem))
   (match t
     ((SRef q args) (fold (fn (p ms) (mems-with (library-mems g p) (mems-in ms))) (mems-stated (decl-env g q args) (concat-map (fn (t) (match t ((TObj ms) ms) (else (quote ())))) (joined-types (decl-type g q)))) (parents-of g t)))
     (else (quote ()))))

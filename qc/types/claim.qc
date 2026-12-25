@@ -31,7 +31,7 @@
      (if (if (%null? index) #f (if (%null? ms) (all-sub? env (gapless (env-g env) k) ST-STR) #f)) (match index ((SIdx x ro) (if (%eq ro 1) (index-slot env t k) x))) (index-slot env t k)))
     (else (index-slot env t k))))
 (define (inside-read env of key) (-> (SEnv Expr Expr) ST) (uni (list ST-GAP (inside-slot env (gapless (env-g env) (st-of env of (quote ()))) (st-of env key (quote ()))))))
-(define (names-stand? env names done) (-> (SEnv NameSet NameSet) truth)
+(define (names-stand? env names done) (-> (SEnv (NameMap bool) (NameMap bool)) truth)
   (let ((due (keep (fn (n) (not (nm-has? done n))) (nm-rows (fn (r) (%car r)) names (quote ())))))
     (if (%null? due) #t
         (let ((tests (map (fn (n) (claim-test env n)) due)))
@@ -49,7 +49,7 @@
     (if (%null? ns) env
         (let ((one (facts env a truth)) (two (facts (facts env a (not truth)) b truth)))
           (fold (fn (n env) (let ((t (uni (list (type-named one n) (type-named two n))))) (if (same-data? t (type-named env n)) env (name-put env n t)))) env (nm-rows (fn (r) (%car r)) ns (quote ())))))))
-(define (subject-names e had) (-> (Expr NameSet) NameSet)
+(define (subject-names e had) (-> (Expr (NameMap bool)) (NameMap bool))
   (match e
     ((Ident w _) (if (%eq? (word-text w) (quote undefined)) had (nm-add had (word-text w))))
     ((Unary _ x) (subject-names x had)) ((Binary _ a b _) (subject-names a (subject-names b had))) ((Logical _ a b _) (subject-names a (subject-names b had)))
@@ -65,7 +65,7 @@
 (define (all-like? env w ts) (-> (SEnv sym (seq ST)) truth) (all? (fn (t) (any? (fn (p) (%eq? (kind-of (env-g env) p) w)) (parts (env-g env) t))) ts))
 (define (names-many? env key) (-> (SEnv Expr) truth)
   (if (%eq? (symbol-key env key) "") (let ((k (st-of env key (quote ())))) (match k ((SLit _ _) #f) (else (all-sub? env (gapless (env-g env) k) ST-STR)))) #f))
-(define (many-named env have open key v index) (-> (SEnv MemTree (or nil SIdx) Expr Expr (or nil SIdx)) ST)
+(define (many-named env have open key v index) (-> (SEnv (NameMap SMem) (or nil SIdx) Expr Expr (or nil SIdx)) ST)
   (if (%null? have)
       (let* ((w (if (%null? index) (quote ()) (match index ((SIdx t _) t)))) (t (if (%null? w) (widened (st-of env v w)) (st-fit env v w))))
         (SObj have (SIdx (if (%null? open) t (match open ((SIdx x _) (uni (list x t))))) (WRITABLE))))

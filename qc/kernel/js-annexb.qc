@@ -43,7 +43,7 @@
 (define (block-binds ns) (-> ((seq Bind)) (seq Bind)) (map (fn (d) (if (pair? d) d (%cons d (quote blockfn)))) ns))
 (define (named-in x n) (-> (ScopeItem sym) VarKind)
   (match x ((Level t _) (kind-in t n)) ((Inside t _) (kind-in t n)) (else (quote none))))
-(define (kind-in t n) (-> (Names sym) VarKind) (let ((r (nm-get t n (quote ())))) (if (%null? r) (quote none) (ref-kind r))))
+(define (kind-in t n) (-> ((NameMap VarRef) sym) VarKind) (let ((r (nm-get t n (quote ())))) (if (%null? r) (quote none) (ref-kind r))))
 (define (before-conflict? n sc) (-> (sym Scope) truth)
   (if (pair? sc)
       (if (var-mark? (%car sc)) #f

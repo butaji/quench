@@ -119,7 +119,7 @@
 (define (source-bytes v) (-> (JSValue) sym)
   (cond ((if (cls? v (quote arraybuffer)) #t (cls? v (quote sharedarraybuffer))) (%slice (ty-ab-bytes v) 0 (ty-ab-len v)))
         ((cls? v (quote typed)) (%slice (ty-bytes v) (ty-off v) (%add (ty-off v) (%mul (ty-len v) (kind-size (ty-kind v))))))
-        ((cls? v (quote dataview)) (let ((d (dv-rec v))) (%slice (dv-bytes d) (dv-off d) (%add (dv-off d) (dv-len d)))))
+        ((cls? v (quote dataview)) (let ((d v)) (%slice (dv-bytes d) (dv-off d) (%add (dv-off d) (dv-len d)))))
         (else (wasm-type-error "a buffer source is needed"))))
 (define (module-made api proto v) (-> (WasmApi JSObject JSValue) JSObject)
   (match ((%load (wasm-engine) E-COMPILE) (source-bytes v))
