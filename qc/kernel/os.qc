@@ -23,9 +23,9 @@
 (os-words (fn (from to e) (%move to from (%sub e from))))
 (os.copy
  (fn (b)
-   (let ((n (if (%ptr? b) (if (%eq (%read 1 (%addr b)) K-STR) (%and (%shr (%word (%addr b)) HDR-SIZE-SHIFT) HDR-SIZE-MASK) (%len b)) (%len b))) (c (%alloc n)) (a (%addr b)) (d (%addr c))
-         (k (os-kind! d (%read 1 a))) (w (os-words (%add a WORD-BYTES) (%add d WORD-BYTES) (%add a (%shl (%add n 1) 3)))))
-     (%block-at b d))))
+   (if (if (%ptr? b) (%eq (%read 1 (%addr b)) K-STR) 0)
+       (let ((c (%blank (%byte-len b))) (a (%addr b)) (w (os-words (%add a WORD-BYTES) (%add (%addr c) WORD-BYTES) (%add a (%shl (%add 1 (os-block-size b)) 3))))) c)
+       (%grown b (%len b) (quote ())))))
 (os-move (fn (from i to j n) (%move (%add (os-text to) j) (%add (os-text from) i) n)))
 (os-size (fn (xs n) (if (%eq? (%kind xs) (quote list)) (os-size (%cdr xs) (%add n (if (%eq? (%kind (%car xs)) (quote sym)) (%byte-len (%car xs)) 1))) n)))
 (os-pour
