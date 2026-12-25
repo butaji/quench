@@ -21,3 +21,9 @@ keeps this 7
 chain end {"n":2}
 chain end missing a value claimed with ! is missing
 then chained undefined
+taxed low "note"
+taxed mid the value is not Taxed
+taxed very high the value is not Taxed
+rate 1
+error "far"
+no error the value is not Error

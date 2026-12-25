@@ -26,3 +26,10 @@ tried("keeps this", () => bag.at!.add!(3) + bag.at!.get(1)!.n);
 tried("chain end", () => bag.at?.get(1)!);
 tried("chain end missing", () => none.at?.get(1)!);
 tried("then chained", () => none.at!?.add(1));
+const RATES = { low: 1, "very high": 2 };
+type Rate = keyof typeof RATES;
+interface Taxed { rate: Rate; by: keyof Named }
+for (const [rate, by] of [["low", "note"], ["mid", "name"], ["very high", "size"]] as const) tried("taxed " + rate, () => (JSON.parse(JSON.stringify({ rate, by })!) as Taxed).by);
+tried("rate", () => RATES["low" + "" as Rate]);
+tried("error", () => { try { throw new RangeError("far"); } catch (e) { return (e as RangeError).message; } });
+tried("no error", () => { try { throw "far"; } catch (e) { return (e as Error).message; } });

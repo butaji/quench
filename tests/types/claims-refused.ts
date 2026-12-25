@@ -10,3 +10,5 @@ const d = held as { v: number }; // refused
 function f<Named>(x: string): Named { return JSON.parse(x) as Named; } // refused
 function g(): void { type Here = { n: number }; const x = JSON.parse("1") as Here; console.log(x.n); } // refused
 function h(JSON: { parse(t: string): unknown }): { n: number } { return JSON.parse("1") as { n: number }; } // refused
+const RATES = { low: 1 };
+function k(RATES: { high: number }, x: string): "high" { return x as keyof typeof RATES; } // refused
