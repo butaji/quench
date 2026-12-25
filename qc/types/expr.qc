@@ -93,6 +93,7 @@
   (cond ((if (assigns? env f args) (pair? args) #f) (st-assigned env (%car args) (%cdr args)))
         ((splits-plain? env f args) (SRef (quote Array) (list ST-STR)))
         ((replaced-by? env f args) ST-STR)
+        ((pair? (fresh-filled f args)) (filled-type env f args))
         ((pair? (matches-of env f args)) (uni (%cons ST-NULL (matches-of env f args))))
         (else (match (st-callee env f) ((SCallee t given) (through env t opt (fn (t) (st-call (among-args env f args) (as-fun (env-g env) t) f args want given))))))))
 (define (head-word e) (let ((s (%sys-show e))) (%slice s 0 (min-int 60 (%byte-len s)))))
@@ -181,7 +182,7 @@
           (match made
             ((SObj have open)
              (match p
-               ((SpreadProp of _) (if (if (%null? have) (%null? open) #f) (st-spread env (st-of env of (quote ()))) (st-refuse env "a spread after other fields could replace them with fields its type leaves out: put it first")))
+               ((SpreadProp of _) (if (if (%null? have) (%null? open) #f) (st-spread env (st-of env of (quote ()))) (if (whole-spread? of) (spread-whole env have open (st-of env of (quote ()))) (st-refuse env "a spread after other fields could replace them with fields its type leaves out: put it first"))))
                ((Prop key v keykind kind)
                 (if (if (%lt 0 keykind) (names-many? env key) #f) (many-named env have open key v index) (let* ((n (if (%le keykind 0) (key-text key) (one-name env key))) (w (want-in ms index n)))
                   (cond ((str-is? kind (quote get)) (SObj (nm-put (once-only env have n) (plain-key env n) (SMem n (getter-gives env made v) 0 (GETTER))) open))
@@ -212,7 +213,7 @@
 (define (st-as env op x ty want)
   (case op
     ((satisfies)
-     (let* ((goal (st-ty-or env ty)) (fits (st-check env x goal)) (own (match (st-open (env-g env) goal) ((SObj _ index) (if (%null? index) index (tried (fn () (st-of env x (quote ())))))) (else (quote ())))))
+     (let* ((goal (st-ty-or env ty)) (fits (st-satisfied env x goal)) (own (match (st-open (env-g env) goal) ((SObj _ index) (if (%null? index) index (tried (fn () (st-of env x (quote ())))))) (else (quote ())))))
        (if (%null? own) fits own)))
     ((!)
      (if (claims-open? env)
@@ -236,9 +237,9 @@
 (define (st-field env t n0 called) (-> (SEnv ST sym truth) ST)
   (let* ((n (shown-name env t n0)) (m (mem-of (env-g env) t n)))
     (cond ((%null? m) (let ((f (fun-field env t n))) (if (%null? f) (st-keyed env t n) f)))
-          ((if called #f (%eq (mem-hold m) (METHOD))) (st-refuse env (cat (list "the method " n " needs its object: call it there, or wrap it in a function"))))
+          ((if called #f (if (%eq (mem-hold m) (METHOD)) (not (needs-none? t)) #f)) (st-refuse env (cat (list "the method " n " needs its object: call it there, or wrap it in a function"))))
           ((if (inherited? n) (match m ((SMem _ _ opt _) (%eq opt 1))) #f) (st-refuse env (cat (list "when the field " n " is left out, every object still inherits one"))))
-          (else (mem-read m)))))
+          (else (received t (mem-read m))))))
 (define (st-keyed env t n) (-> (SEnv ST sym) ST)
   (let ((index (if (inherited? n) (quote ()) (match (st-open (env-g env) t) ((SObj _ index) index) (else (quote ()))))))
     (if (%null? index) (st-refuse env (cat (list (st-show t) " has no field " n))) (match index ((SIdx x _) (uni (list ST-GAP x)))))))
