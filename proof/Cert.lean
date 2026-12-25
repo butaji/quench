@@ -397,6 +397,8 @@ partial def entryBinds (s : S) : List (String × S × S) :=
       | _ => []) ++ entryBinds body
   | .list (.list [.atom "fn", _, body] :: _) => entryBinds body
   | .list [.list [.atom "let", .list [.list [.atom "argv", _]], body]] => enter body
+  | .list [.atom "%store", .atom _, .atom "0",
+      .list [.atom "js-run-end", .atom _, mark@(.list [.atom "%seg-mark", .list [.atom "%seg-ask"], _])]] => entryBinds mark
   | .list [.atom "%seg-bind", _, .list [.atom "fn", _, body]]
   | .list [.atom "%seg-mark", _, .list [.atom "fn", _, body]] => entryBinds body
   | _ => []
@@ -466,9 +468,30 @@ partial def delivered (accept : String → S → Bool) (env index load : String)
     else calleeLookup e && !(words e).contains env && delivered accept env index load body
   | _ => false
 
+/-- A shared call has one argument and two empty padding slots. Only the
+    argument expression belongs to the arithmetic proof. -/
+private def sharedArg (e : S) : Option S := do
+  let .list [.atom "call-shared", callee, .atom recv, .atom "1", arg,
+      .list [.atom "quote", .list []], .list [.atom "quote", .list []],
+      .list [.atom "quote", .list _]] := e | none
+  match callee with
+  | .list [.atom "js-get", .atom obj, .list [.atom "quote", .atom _]] => guard (obj == recv)
+  | .atom _ => pure ()
+  | _ => none
+  return arg
+
+/-- A read inlined at the call site must still come from the same slot.
+    No other occurrence of the environment may intervene or follow. -/
+private partial def inlineUse (accept : S → S → Bool) (env : String) (read : S) : S → Bool
+  | .list [.atom "let", .list [.list [.atom x, e]], body] =>
+    x != env && match sharedArg e with
+    | some arg => accept read arg && (words e).count env == 1 && !(words body).contains env
+    | none => calleeLookup e && !(words e).contains env && inlineUse accept env read body
+  | _ => false
+
 /-- The residual kernel is now a literal. Identify the single initialized
     lexical slot whose result is read, excluding setup stores and other data. -/
-def foldedLiteral (accept : String → S → Bool) (r : S) : Option String := do
+def foldedLiteral (accept : String → S → Bool) (r : S) (direct : S → S → Bool := fun _ _ => false) : Option String := do
   let binds := entryBinds r
   let [answer] := binds.filterMap (fun (_, e, body) => do
     let .list [.atom store, .atom env, .atom index, .atom word] := e | none
@@ -480,8 +503,9 @@ def foldedLiteral (accept : String → S → Bool) (r : S) : Option String := do
         if x == env && k == index && ["%slot!", "%slot", "%store", "%load"].contains op
         then some (op, rest) else none
       | _ => none
-    guard (access == [(store, [.atom "TDZ"]), (store, [.atom word]), (load, [])])
-    guard (delivered accept env index load body)
+    let writes := [(store, [S.atom "TDZ"]), (store, [.atom word])]
+    guard ((access == writes ++ [(load, [])] && delivered accept env index load body) ||
+      (access == writes && inlineUse direct env (.list [.atom load, .atom env, .atom index]) body))
     return word) | none
   return answer
 
@@ -491,7 +515,7 @@ private def directCall (x : String) (body : S) : Bool :=
   | _ => false
 
 def foldedWord (r : S) : Option Nat := do
-  (← foldedLiteral directCall r).toNat?
+  (← foldedLiteral directCall r (· == ·)).toNat?
 
 private def slotProbe (store load index : String) (overwrite : Bool := false) : Option Nat :=
   let bind (x : String) (e next : S) := S.list [.atom "let", .list [.list [.atom x, e]], next]
@@ -570,12 +594,34 @@ partial def fixedBody : T → Option String
     return s!".bin .{name} ({← fixedBody a}) ({← fixedBody b})"
   | _ => none
 
+private def scaledInline (scale : String) (read arg : S) : Bool := Id.run do
+  let .list (_ :: .list [.atom "js-get", _, .list [.atom "quote", .atom "floor"]] :: _) := arg | return false
+  let some (.list [.atom "math-rare", .list [.atom "quote", .atom "mul"], .atom k, x]) :=
+    sharedArg arg | return false
+  return x == read && (k == scale || (k.toNat?.isSome && k ++ ".0" == scale))
+
+private def inlineProbe (key : String) (receiver := "o") (arity := "1") : S :=
+  let q := S.list [.atom "quote", .list []]
+  .list [.atom "call-shared", .list [.atom "js-get", .atom "o", .list [.atom "quote", .atom "floor"]],
+    .atom receiver, .atom arity, .list [.atom "math-rare", .list [.atom "quote", .atom "mul"],
+      .atom "2", .list [.atom "%load", .atom "env", .atom key]], q, q, q]
+
+private def checkInline (scale : String) (call : S) : Bool :=
+  let load := S.list [.atom "%load", .atom "env", .atom "1"]
+  scaledInline scale load call
+
+#guard checkInline "2.0" (inlineProbe "1")
+#guard !(checkInline "3.0" (inlineProbe "1"))
+#guard !(checkInline "2.0" (inlineProbe "0"))
+#guard !(checkInline "2.0" (inlineProbe "1" "other"))
+#guard !(checkInline "2.0" (inlineProbe "1" "o" "2"))
+
 def fixedPoint (r t : S) : Option String := do
   let .list [.atom "let", .list [.list [.atom g, .list [.atom "fn", .list [_, _], _]]], main] := t | none
   let .list [.atom "%f2i", .list [.atom "%fmul", .atom scale,
       .list [.atom called, .atom "0", .atom start]]] := main | none
   guard (g == called && (decimal scale).isSome)
-  let y ← decimal (← foldedLiteral (scaled scale) r)
+  let y ← decimal (← foldedLiteral (scaled scale) r (scaledInline scale))
   let x ← decimal start
   let P ← closed (gather t ({}, #[])).1 g
   let #[(_, .ite (.op "lt" [.var 0, bound]) (.call f [.op "add" [.var 0, inc], step]) (.var 1))] := P | none
