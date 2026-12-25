@@ -1,5 +1,5 @@
 (sig facts-laws (-> () (seq Law)))
-(define (STEPS) (quote ("count" "fields" "methods" "floats" "array" "joined" "closures")))
+(define (STEPS) (quote ("count" "fields" "methods" "floats" "array" "joined" "closures" "sieve")))
 (define (facts-laws)
   (let ((ls (warmed-of "lua")) (js (warmed-of "js")))
     (let* ((rs (run-all (app (list (asked-job "lua" ls) (asked-job "js" js)) (%cons (list (qx) "show" "told" "qc/qx/check/facts/steps.qc") (app (step-jobs "lua" ls) (step-jobs "js" js))))))
