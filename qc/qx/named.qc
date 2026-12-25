@@ -40,5 +40,3 @@
   (case name ((typed-names expand unbound-check slow-check) (%symcat (BY-LAST) "names.img")) (else (names-image))))
 (define (names-by names x) (-> (str data) data) (run-image-with names (data-in x)))
 (define (names-image) (-> () str) (apply-image "typed-names" (names-tool) (quote data)))
-(define (newest-in dir prefix) (-> (str str) (or nil str))
-  (fold (fn (n b) (let ((f (%symcat dir n))) (if (if (starts? prefix n) (if (ends? ".img" n) (if (%null? b) #t (< (changed-at b) (changed-at f))) #f) #f) f b))) (quote ()) (map (fn (n) (%sys-text n)) (all-kids (folder-names dir)))))

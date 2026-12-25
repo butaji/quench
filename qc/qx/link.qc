@@ -64,7 +64,7 @@
 (define (apply-image name recipe out)
   (if (%eq? out (quote source)) (image-in name (list (quote let) (%cons (list (quote f) recipe) (%cons (ROOMY) (READERS))) (writes-out out (list (quote f) (READ-CODE)))) (quote ()))
       (named-image name (Tool out recipe) (quote ()))))
-(define (READ-CODE) (quote (%car (%sys-parse (%sys-read (given-arg 0))))))
+(define (READ-CODE) (quote (arg-read (%sys-read (given-arg 0)))))
 (define (open-image name in body)
   (image-in name (list (quote let) (%cons (ROOMY) (READERS)) (list (quote let) (list (list in (READ-IN))) (writes-out (quote data) body))) (quote ())))
 (define (run-image img data) (-> (str data) data) (run-image-with img (data-in data)))

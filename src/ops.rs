@@ -78,6 +78,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%null?", |_, a| Ok(W::bool(a[0] == W::NIL))),
     ("%sys-read", |m, a| std::fs::read(crate::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_text(b))),
     ("%sys-write", |m, a| std::fs::write(crate::sys::arg(a, 0), crate::sys::bytes(m, a[1])).map_or_else(|e| m.alloc_text(e.to_string().into_bytes()), |()| Ok(W::ZERO))),
+    ("%sys-out", |m, a| { use std::io::Write; let t = crate::sys::bytes(m, a[1]); let to = |r: std::io::Result<()>| r.map(|()| W::ZERO).or_else(|e| m.alloc_text(e.to_string().into_bytes())); if int(m, a[0])? == 2 { to(std::io::stderr().write_all(&t)) } else { to(std::io::stdout().write_all(&t)) } }),
     ("%sys-clock", |m, _| m.mk_int(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64))),
     ("%sys-args", crate::sys::args),
     ("%sys-call", crate::sys::call),
