@@ -265,6 +265,7 @@ check() {
 
 # Commit the limits this green check lowered on this tree; a limit that rose is refused by limits_shrink.
 keep_limits() {
+  limits_stay
   git diff --quiet -- "${WRITTEN[0]}" && return 0
   local raised
   raised=$(awk 'NR==FNR { was[$1]=$2; next } ($1 in was) && $2+0 > was[$1]+0 { print $1 }' \
@@ -274,8 +275,15 @@ keep_limits() {
   git commit -q -m "Limits measured on the merged tree" -- "${WRITTEN[0]}"
 }
 
+# A row without a limit gets the count it measures now, so a limit goes only together with its row.
+limits_stay() {
+  local lost
+  lost=$(awk 'NR==FNR { tip[$1]=$2; next } FILENAME==ARGV[2] { delete tip[$1]; next } $1=="law" && ($2 in tip) { print $2 " " tip[$2] }' \
+    <(git show "$TESTED:${WRITTEN[0]}" | rows) <(git show "HEAD:${WRITTEN[0]}" | rows) "$LOG")
+  [ -z "$lost" ] || { git checkout -q -- "${WRITTEN[0]}"; echo "push: limits are gone while their rows still run, nothing pushed. Put them back:"; echo "$lost"; exit 1; }
+}
 # Limits only shrink: no row of the merged tree may stand above the same row on the tip.
-rows() { grep -o '([a-z0-9-]* [0-9][0-9]*)' | tr -d '()'; }
+rows() { grep -o '([^() ]* [0-9][0-9]*)' | tr -d '()'; }
 # A second worktree often links its test folders to another tree's. Committed ("git commit -a"), such a link replaces the submodule
 # for everybody, and the checks then read whatever stands at that path, or nothing.
 submodules_kept() {
