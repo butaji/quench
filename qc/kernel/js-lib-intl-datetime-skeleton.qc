@@ -1,6 +1,6 @@
 (define (dtf-cal-text o keys) (cldr-at (dtf-cal o) keys))
 (define (dtf-pair-parts pat a b)
-  (if (str? pat)
+  (if (sym? pat)
   (let ((i (tfind pat "{0}" 0)) (j (tfind pat "{1}" 0)))
     (cond ((%null? a) b) ((%null? b) a)
           ((%lt i j) (dtf-around pat i a j b))
