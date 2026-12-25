@@ -205,7 +205,7 @@
 (os-pages-mac
  (fn (to i ok)
    (if (%lt 0 i)
-       (let ((j (%sub i 1)) (b (if ok (%read 1 (%add to j)) 193)) (own (if ok (if (%eq (%and b 1) 0) 1 (%eq (%and b 192) 0)) 0))
+       (let ((j (%sub i 1)) (b (if ok (%read 1 (%add to j)) 193)) (own (if ok (%eq (%and b 224) 0) 0))
              (w (%poke (%add to (%shl j 3)) (%block-at 0 (if own 0 1)))))
          (os-pages-mac to j ok))
        0)))
@@ -801,12 +801,15 @@
 (seg-room-shut (fn () (let ((s (gc-st S-ROOM))) (if (%eq s 0) 0 (seg-room s 0)))))
 (seg-overflow
  (fn (u)
-   (let ((at (gc-st S-FAULT-AT)) (s (gc-st S-SEG)) (h (seg-hook)) (stack (seg-stack s)))
+   (let ((z (%poke (gc-at S-SPARE) (%block-at 0 0))) (at (gc-st S-FAULT-AT)) (s (gc-st S-SEG)) (h (seg-hook)) (stack (seg-stack s)))
      (if (if (%eq s 0) 1 (if (%lt at stack) 1 (%le (%add stack SEG-PAGE) at))) (os-dies (quote "segmentation fault"))
          (if (%ptr? h)
              (if (if (%eq (gc-st S-IN-REFILL) 1) (if (%eq (gc-st S-ROOM) 0) (%le (%add stack 16384) at) 0) 0) (seg-room stack 3)
                  (let ((a (seg-room-shut)) (m (seg-try-in s (gc-st S-TRY))) (d (seg-gone)))
-                   (if (%eq m 0) (seg-again s) (%seg-start (gc-at S-SPARE) (%and (%sub (seg-of m (%shl TRY-SP 3)) 256) -16) seg-hooked (%add (seg-of m (%shl TRY-SP 3)) 56)))))
+                   (if (%eq m 0) (seg-again s)
+                       (let ((w (%poke (gc-at S-RESULT) seg-hooked))
+                             (sp (%poke (gc-at S-SPARE) (%block-at 0 (%and (%sub (seg-of m (%shl TRY-SP 3)) 256) -16)))))
+                         (%add (seg-of m (%shl TRY-SP 3)) 56)))))
              (os-dies (quote "stack overflow")))))))
 ;; The innermost try with room for the handler above it. One too near the end of the stack is closed and the next one takes the error, and so is one whose own start overflowed.
 (seg-try-in
@@ -819,8 +822,9 @@
 ;; The body that overflowed is gone: the pages it used are given back, and the handler takes its place.
 (seg-again
  (fn (s)
-   (let ((stack (%add (seg-stack s) SEG-PAGE)) (a (%madvise stack (%sub (%add (seg-stack s) SEG-BYTES) (%add stack SEG-PAGE)) ADVISE-GIVE)))
-     (%seg-start (gc-at S-SPARE) (seg-limit s) seg-hooked 0))))
+   (let ((stack (%add (seg-stack s) SEG-PAGE)) (a (%madvise stack (%sub (%add (seg-stack s) SEG-BYTES) (%add stack SEG-PAGE)) ADVISE-GIVE))
+         (w (%poke (gc-at S-RESULT) seg-hooked)) (sp (%poke (gc-at S-SPARE) (%block-at 0 (seg-limit s)))))
+     0)))
 (seg-hooked (fn (u) (let ((h (seg-hook)) (r (if (%ptr? h) (h (quote ())) 0))) (seg-leave (gc-st S-SEG) r))))
 ;; Printed code comes into the running process as (DATA CODES CODE ...): its table of literals, the entries of it that hold a function's place, and the code, made for the next address for a table and the next one for code.
 ;; The table lies past the program's own words, where the collector does not look, and what it names is set down behind it: so what a unit adds is one piece of code and one of literals, and a copy of the program can make both.
