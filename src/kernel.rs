@@ -17,9 +17,7 @@ pub fn each(w: &mut W) -> impl Iterator<Item = W> { std::iter::from_fn(|| pair(*
 pub fn pair(w: W) -> bool { w.is_ptr() && mem::kind_of(w) == K_PAIR }
 
 pub fn car(w: W) -> W { if pair(w) { mem::get(w, mem::PAIR_CAR) } else { W::NIL } }
-
 pub fn cdr(w: W) -> W { if pair(w) { mem::get(w, mem::PAIR_CDR) } else { W::NIL } }
-
 pub fn items(w: W) -> Vec<W> { items_to(w).0 }
 
 pub fn name(w: W) -> Option<&'static str> { if w.is_ptr() && mem::kind_of(w) == K_STR { std::str::from_utf8(mem::str_bytes(w)).ok() } else { None } }
@@ -42,8 +40,15 @@ pub fn source(rel: &str) -> Result<String, String> {
     std::fs::read_to_string(format!("{root}/{rel}")).map_err(|e| format!("{rel}: {e}"))
 }
 
+fn host_layout() -> String {
+    let page = match unsafe { libc::sysconf(libc::_SC_PAGESIZE) } { n if n > 0 => n as u64, _ => 4096 };
+    LAYOUT.replace("(TARGET-ARCH 0)", &format!("(TARGET-ARCH {})", u8::from(cfg!(target_arch = "aarch64"))))
+        .replace("(TARGET-OS 0)", &format!("(TARGET-OS {})", u8::from(cfg!(target_os = "macos"))))
+        .replace("(PAGE-SIZE 4096)", &format!("(PAGE-SIZE {page})")).replace("(PAGE-SHIFT 12)", &format!("(PAGE-SHIFT {})", page.trailing_zeros()))
+}
+
 fn prelude() -> Result<[String; 2], String> {
-    Ok([source("qc/kernel/shape.qc")?, format!("{LAYOUT}{}{}", source("qc/kernel/heap.qc")?, source("qc/kernel/os.qc")?)])
+    Ok([source("qc/kernel/shape.qc")?, format!("{}{}{}", host_layout(), source("qc/kernel/heap.qc")?, source("qc/kernel/os.qc")?)])
 }
 
 const LAYOUT: &str = include_str!("../qc/kernel/layout.qc");
@@ -108,12 +113,7 @@ impl Writer<'_> {
         }
     }
 
-    fn text(&mut self, b: &[u8]) {
-        if !self.readable {
-            return match std::str::from_utf8(b) { Ok(s) => self.out.push_str(s), Err(_) => self.out.push_str(&String::from_utf8_lossy(b)) }
-        }
-        self.word(b)
-    }
+    fn text(&mut self, b: &[u8]) { if self.readable { self.word(b) } else { self.out.push_str(&String::from_utf8_lossy(b)) } }
 
     /// B as it reads back: apart from `text`, so that showing a text sets up nothing for this.
     #[inline(never)]

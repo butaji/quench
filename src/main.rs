@@ -16,29 +16,35 @@ const SURFACE: &str = "qc/kernel/surface.qc";
 
 fn root() -> Result<String, String> {
     let here = std::env::current_dir().map_err(|e| e.to_string())?;
-    here.ancestors()
-        .find(|d| d.join("qc/files.qc").is_file())
-        .map(|d| d.to_string_lossy().into_owned())
+    here.ancestors().find(|d| d.join("qc/files.qc").is_file()).map(|d| d.to_string_lossy().into_owned())
         .ok_or_else(|| format!("no qc/files.qc at or above {}", here.display()))
 }
 
-fn main() {
-    if let Err(e) = started() {
-        eprintln!("qx: {e}");
-        std::process::exit(1);
-    }
-}
+fn main() { if let Err(e) = started() { eprintln!("qx: {e}"); std::process::exit(1); } }
 
 fn started() -> Result<(), String> {
     let (exe, root) = (std::env::current_exe().map_err(|e| e.to_string())?, root()?);
-    let by = exe.with_file_name("qx-by");
+    let (by, host) = (exe.with_file_name("qx-by"), format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH));
+    let starter = by.join("by.quench");
     // Tools that go back to other rows of ops cannot print a program that uses a new one, so the seed makes them again.
-    if std::fs::read_to_string(by.join("ops.qc")).ok().as_deref() != Some(ops::ROWS) {
+    if std::fs::read_to_string(by.join("ops.qc")).ok().as_deref() != Some(ops::ROWS) || read_head(&starter).is_none_or(|h| bin_target(&h).is_some_and(|t| t != host)) {
         let (exe, root, by) = (exe.to_string_lossy().into_owned(), root.clone(), by.clone());
         let run = std::thread::Builder::new().stack_size(BIG_STACK).spawn(move || seeded(&exe, &root, &by)).map_err(|e| e.to_string())?;
         run.join().unwrap_or_else(|_| Err("the seed panicked".into()))?
     }
-    Err(Command::new(by.join("by.quench")).arg(by.join("driver.img")).arg(exe).arg(root).args(std::env::args_os().skip(1)).exec().to_string())
+    if let Some(t) = read_head(&starter).and_then(|h| bin_target(&h)) && t != host {
+        return Err(format!("{} is for {t}, host is {host} (remove stale {}* or check target backend)", starter.display(), by.display()));
+    }
+    let e = Command::new(&starter).arg(by.join("driver.img")).arg(exe).arg(root).args(std::env::args_os().skip(1)).exec();
+    Err(format!("cannot exec {}: {e} (if stale, remove {}* and retry)", starter.display(), by.display()))
+}
+
+fn read_head(path: &Path) -> Option<[u8; 20]> { let mut b = [0u8; 20]; std::io::Read::read_exact(&mut std::fs::File::open(path).ok()?, &mut b).ok().map(|()| b) }
+
+fn bin_target(b: &[u8; 20]) -> Option<&'static str> {
+    if b.starts_with(b"\x7fELF") { Some(match u16::from_le_bytes([b[18], b[19]]) { 62 => "linux-x86_64", 183 => "linux-aarch64", _ => "unknown-elf" }) }
+    else if b.starts_with(&[0xcf, 0xfa, 0xed, 0xfe]) { Some(match u32::from_le_bytes([b[4], b[5], b[6], b[7]]) { 0x0100_000c => "macos-aarch64", 0x0100_0007 => "macos-x86_64", _ => "unknown-macho" }) }
+    else { None }
 }
 
 fn seeded(exe: &str, root: &str, by: &Path) -> Result<(), String> {
