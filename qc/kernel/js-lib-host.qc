@@ -50,7 +50,7 @@
   (let ((P (plain-object-in r)) (O (plain-object-in r)))
     (begin (defn O "write" 1 (fn (this args nt) (begin (%sys-out 1 (to-string (first args))) #t)))
            (def-data P (quote stdout) O 7)
-           (def-data P (quote platform) "linux" 7)
+           (def-data P (quote platform) (if ON-MAC "darwin" "linux") 7)
            (def-accessor P (quote env) (native (quote env) 0 (fn (this args nt) (built-in-module r "env"))) (quote ()) 6)
            (def-accessor P (quote argv) (native (quote argv) 0 (fn (this args nt) (host-argv))) (quote ()) 6)
            P)))

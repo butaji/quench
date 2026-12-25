@@ -27,8 +27,9 @@
     (case fd
       ((-13) (file-error r 13 "EACCES" "permission denied" "open" path))
       ((-20) (file-error r 20 "ENOTDIR" "not a directory" "open" path))
-      ((-40) (file-error r 40 "ELOOP" "too many symbolic links encountered" "open" path))
-      (else (if (%lt fd 0) (file-error r 2 "ENOENT" "no such file or directory" "open" path) (begin (os-call OS-CLOSE (list fd)) (file-error r 21 "EISDIR" "illegal operation on a directory" "read" (quote ()))))))))
+      (else (cond ((%eq fd (if ON-MAC -62 -40)) (file-error r (if ON-MAC 62 40) "ELOOP" "too many symbolic links encountered" "open" path))
+                  ((%lt fd 0) (file-error r 2 "ENOENT" "no such file or directory" "open" path))
+                  (else (begin (os-call OS-CLOSE (list fd)) (file-error r 21 "EISDIR" "illegal operation on a directory" "read" (quote ())))))))))
 (define (fd-bytes fd) (-> (int) sym) (fd-parts fd (%bytes-new 65536) (quote ())))
 (define (fd-parts fd b got) (-> (int sym (seq sym)) sym)
   (let ((n (os-call (OsNo 0 63 3) (list fd b 65536)))) (if (%lt n 1) (%symbytes (rev got)) (fd-parts fd b (%cons (tsub b 0 n) got)))))
