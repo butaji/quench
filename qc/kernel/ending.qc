@@ -21,7 +21,7 @@
         ((%eq? (%car t) (quote if)) (let ((c1 (end-said p (cadr t)))) (ends-in (below-one p c1) (caddr t) (ends-in (above-one p c1) (cadddr t) (ends-in p (cadr t) c)))))
         ((not (sym? (%car t))) (ends-not c))
         (else (let ((c2 (fold-term (fn (x c) (ends-in p x c)) c t))) (if (ends-op? (%car t)) c2 (ends-call p t c2))))))
-(define (ends-op? h) (if (inert-op? h) #t (case h ((%load %slot %car %cdr %cons %alloc %div %rem %find) #t) (else #f))))
+(define (ends-op? h) (if (writes-none? h) #t (case h ((%cons %alloc) #t) (else #f))))
 (define (above-this? t n) (let ((k (item (%cdr t) 1))) (if (int? k) (%lt n k) #f)))
 (define (ends-not c) (%cons (%cons (quote %) (%car c)) (%cdr c)))
 (define (ends-call p t c)
