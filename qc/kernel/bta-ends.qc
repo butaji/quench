@@ -28,6 +28,7 @@
           ((plain-atom? (cadr b)) (int-at! fx TOPS x 4))
           ((fixed-av? fx (%load (%load (%load fx AVS) A1) x)) (int-at! fx TOPS x 1))
           ((if (%eq runtime 1) (dyn? (%load (%load (%load fx AVS) A1) x)) 0) (begin (int-at! fx TOPS x 2) (ints! fx OWN (%cons x (%load (%load fx IDS) OWN)))))
+          ((ungiven? fx) (int-at! fx TOPS x 1))
           (else (ints! fx LOOSE (%cons x (%load (%load fx IDS) LOOSE)))))))
 (define (fixed-av? fx a) (if (dyn? a) 0 (if (%null? (cadr a)) (begin (int! fx VISIT (%add (%load (%load fx NUMS) VISIT) 1)) (av-static? fx a)) 0)))
 (define (users-of fx root) (let ((us (arr (%len (%load (%load fx COLS) TOPS)) (quote ())))) (begin (each (fn (p) (%store us (%car p) (%cons (%cdr p) (%load us (%car p))))) (rev (top-users root (quote ())))) us)))
