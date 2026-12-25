@@ -635,7 +635,7 @@
 (define (kept-path file) (in-root (cat (list "target/qx-typed/" (itos (mixed (%hash file) (made-key (checker-image)))) ".kept"))))
 (define (typed-table-from file) (-> (str) data)
   (let ((r (typed-recipe file)))
-    (kid (image-apply "checker" (checker-tool) (typed-input file r (realize r) (if (program-of file) (quote qc) (source-kind file)) (quote typed) (quote ()))) 2)))
+    (kid (image-apply "checker" (checker-tool) (typed-input file r (realize r) (if (program-of file) (quote qc) (source-kind file)) #f (quote typed) (quote ()))) 2)))
 (define (alone-job path file r term finish)
   (let* ((own (kept-path file)) (was (%sys-read own))
          (inp (typed-input file r term (if (program-of file) (quote qc) (source-kind file)) #f (if (program-of file) (quote places) (quote typed)) (list (if (%null? was) (quote ()) (kid (one-in (cat (list "(quote " was ")"))) 1))))))
