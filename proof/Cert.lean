@@ -5,7 +5,9 @@ Writes the certificate of one program: `lean --run proof/Cert.lean RESIDUAL TWIN
 program and the typed program it was made from, finds the function that does the program's work, and prints a
 Lean file that states and proves `Jones` about the two. Nothing here is trusted: a wrong guess is a proof
 that Lean refuses. What is trusted is `term`, which reads QC into `E`, `doubles`, which reads the program over
-JavaScript's numbers, `countdown` for closed exact counters, `foldedWord`, which extracts a literal kernel passed to a call, and the semantics in `Jones.lean`.
+JavaScript's numbers, and the semantics in `Jones.lean`. The trusted numeric readers include `countdown`,
+`mixedCounter` and `Exact.integerTwin`. The output readers `foldedWord`, `printedArgument` and `tailOutput`
+select only the arithmetic kernel ending at the value passed to the printer.
 When no function of the residual is the program's, it says what stands in the way and exits with 2.
 -/
 inductive S | atom (s : String) | list (xs : List S) deriving Inhabited, BEq
@@ -393,6 +395,9 @@ def inStep (R P : Array (String × T)) (f g : String) (as bs : List S) : Option 
     s!"theorem optimal : Jones R T rows[0] {once} := by by_steps rows R T [{", ".intercalate (helpers.map fun g => toString (index P g))}]\n" ++
     s!"theorem starts (M : Model) (x : Val) (l : Nat) : rows[0].args M [{", ".intercalate ((as.zip as').map fun (a, p) => if isSlot p then "(.ref l)" else given a)}] [{", ".intercalate (bs.map given)}] := by row_args\n"
 
+private def floatOp (h : String) : Option String :=
+  [("%add", "%fadd"), ("%sub", "%fsub"), ("%mul", "%fmul"), ("%lt", "%flt"), ("%le", "%fle"), ("%eq", "%feq")].lookup h
+
 /-- The typed program read over doubles, the only numbers JavaScript has: every number and every operation on
     numbers becomes the one on doubles. `none` when it uses what doubles do not have. -/
 partial def doubles : S → Option S
@@ -405,9 +410,8 @@ partial def doubles : S → Option S
     | _ => failure
     return .list [.atom "if", c, ← doubles a, ← doubles b]
   | .list (.atom h :: as) => do
-    let to := [("%add", "%fadd"), ("%sub", "%fsub"), ("%mul", "%fmul"), ("%lt", "%flt"), ("%le", "%fle"), ("%eq", "%feq")]
     let as' ← as.mapM doubles
-    match to.lookup h with
+    match floatOp h with
     | some h => return .list (.atom h :: as')
     | none => guard (!h.startsWith "%" || ["%fadd", "%fsub", "%fmul", "%fdiv", "%flt", "%fle", "%feq"].contains h || h == "%f2i"); return .list (.atom h :: as')
   | .list xs => return .list (← xs.mapM doubles)
@@ -794,6 +798,130 @@ private def countdown (source : S) : Option S := do
     return S.list [f, .list [.atom "fn", ps, .list [.atom "if", c, ← doubles leaf, step]]]
   return .list [.atom "let", .list out, entry]
 
+/- A closed JS arithmetic twin can be read at the integer type only if
+    *every* reached operand and result is an exact binary64 integer. No
+    values from the residual participate in this decision. Bound analysis
+    work and fall back to doubles on any unsupported operation. -/
+namespace Exact
+private def fits (x : Int) : Bool := x.natAbs < 2^53
+
+private def numeral (a : String) : Option Int := do
+  let x ← a.toInt?
+  guard (toString x == a && fits x)
+  return x
+
+private def operation (op : String) (x y : Int) : Option Int := do
+  let z ← match op with
+    | "%add" => some (x + y)
+    | "%sub" => some (x - y)
+    | "%mul" => if (x == 0 && y < 0) || (y == 0 && x < 0) then none else some (x * y)
+    | _ => none
+  guard (fits z)
+  return z
+
+private abbrev Check := StateT Nat Option
+private def tick : Check Unit := do
+  let n ← get
+  guard (n > 0)
+  set (n-1)
+
+private partial def eval (name : String) (params : List String) (body : S)
+    (depth : Nat) (args : List Int) (expr : S) : Check Int := do
+  guard (depth < 96 && params.length == args.length)
+  let mut values := args
+  let mut current := expr
+  repeat
+    tick
+    let value := eval name params body (depth+1) values
+    match current with
+    | .atom a =>
+      if let some k := params.idxOf? a then
+        let some n := values[k]? | failure
+        return n
+      let some n := numeral a | failure
+      return n
+    | .list [.atom "if", .list [.atom cmp, a, b], t, e] =>
+      let x ← value a
+      let y ← value b
+      let test ← match cmp with
+        | "%lt" => pure (decide (x < y))
+        | "%le" => pure (decide (x ≤ y))
+        | "%eq" => pure (x == y)
+        | _ => failure
+      current := if test then t else e
+    | .list (.atom f :: xs) =>
+      if f == name then
+        guard (xs.length == params.length)
+        values ← xs.mapM value
+        current := body
+      else
+        let [a,b] := xs | failure
+        let some z := operation f (← value a) (← value b) | failure
+        return z
+    | _ => failure
+  failure
+
+def integerTwin (source : S) : Option S := do
+  let .list [.atom "let", .list [.list [.atom f, .list [.atom "fn", .list ps, body]]],
+             .list (.atom g :: xs)] := source | none
+  let valid (s : String) := !s.startsWith "%" && (number? s).isNone &&
+    !["if","fn","let","quote","#t","#f"].contains s
+  guard (f == g && valid f && xs.length == ps.length)
+  let params ← ps.mapM fun | .atom x => some x | _ => none
+  guard ((f :: params).eraseDups.length == params.length+1 && params.all valid)
+  let args ← xs.mapM fun | .atom x => numeral x | _ => none
+  let _ ← (eval f params body 0 args body).run 400000
+  return source
+
+#guard (operation "%mul" (-1) 0).isNone
+#guard (operation "%add" (2^53 - 1) 1).isNone
+#guard (numeral "-0").isNone
+#guard (operation "%sub" 1 2) == some (-1)
+end Exact
+
+/-- A bounded counter can control recursion at integer type even if the
+    other arguments are doubles. It must never escape into the data. -/
+private partial def downBody (f i : String) (arity : Nat) : S → Option S
+  | .atom a => do
+    guard (a != i && a != f)
+    doubles (.atom a)
+  | .list (.atom h :: xs) => do
+    if h == f then
+      let counter :: rest := xs | none
+      guard (rest.length == arity && (counter == .atom i ||
+        counter == .list [.atom "%sub", .atom i, .atom "1"]))
+      return .list (.atom f :: counter :: (← rest.mapM (downBody f i arity)))
+    let op ← if h == "if" then some h else floatOp h
+    return .list (.atom op :: (← xs.mapM (downBody f i arity)))
+  | _ => none
+
+private def mixedCounter (source : S) : Option S := do
+  let .list [.atom "let", .list [.list [.atom f, .list [.atom "fn", ps@(.list (.atom i :: params)),
+      .list [.atom "if", test@(.list [.atom cmp, .atom x, .atom bound]), yes, no]]]],
+      .list (.atom g :: start@(.atom n) :: args)] := source | none
+  let first ← n.toNat?
+  let valid (a : String) := (number? a).isNone && !a.startsWith "%" &&
+    !["if","let","fn","quote","#t","#f"].contains a
+  let names ← params.mapM fun | .atom a => some a | _ => none
+  guard (f == g && i == x && first < 2^47 && toString first == n &&
+    (f :: i :: names).eraseDups.length == names.length+2 && (f :: i :: names).all valid &&
+    args.length == names.length && !names.isEmpty)
+  guard (args.all fun | .atom a => a.toInt?.isSome && a != "-0" | _ => false)
+  let independent (e : S) := !(words e).contains i && !(words e).contains f
+  let (a,b) ← match cmp with
+    | "%eq" => do
+      guard (bound == "0" && independent yes)
+      pure (← doubles yes, ← downBody f i names.length no)
+    | "%le" => do
+      let .list (.atom again :: step@(.list [.atom "%add", .atom inc, .atom "1"]) :: next) := yes | none
+      let last ← bound.toNat?
+      guard (last + 1 < 2^47 && toString last == bound && f == again && inc == i &&
+        next.length == names.length && (no :: next).all independent)
+      pure (S.list (.atom f :: step :: (← next.mapM doubles)), ← doubles no)
+    | _ => none
+  let fn := S.list [.atom "fn", ps, .list [.atom "if", test, a, b]]
+  return .list [.atom "let", .list [.list [.atom f, fn]], .list (.atom f :: start :: (← args.mapM doubles))]
+
 private def countdownProbe (n next step leaf : String) : Bool :=
   let src := s!"(let ((f (fn (x) (if (%eq x 0) {leaf} ({next} (%sub x {step})))))) (f {n}))"
   (read src.toUTF8 >>= countdown).isSome
@@ -894,11 +1022,21 @@ private def tailOutput (r : S) (rf : Fns) (P : Array (String × T))
     if let some cert := inStep R P f g args bs then return cert
   none
 
+-- Prefer the ordinary double reader for numeric output. An integer
+-- representation must be justified independently from the source.
+private def jsTwin (r source : S) : Option S := do
+  if let some t := countdown source then return t
+  if let some t := mixedCounter source then return t
+  let binds := entryBinds r
+  if (printedArgument binds false).isNone && (printedLiteral binds true).isNone then
+    if let some t := Exact.integerTwin source then return t
+  doubles source
+
 def main (args : List String) : IO UInt32 := do
   let (residual :: twin :: over) := args | IO.eprintln "usage: Cert RESIDUAL TWIN [doubles]"; return 1
   let some r := read (← IO.FS.readBinFile residual) | IO.eprintln "invalid residual"; return 2
   let some source := read (← IO.FS.readBinFile twin) | IO.eprintln "invalid twin"; return 2
-  let some t := (if over == ["doubles"] then (fun x => countdown x <|> doubles x) else some) source
+  let some t := (if over == ["doubles"] then jsTwin r else some) source
     | IO.println "the program does with its numbers what doubles do not have"; return 2
   let tf := (gather t ({}, #[])).1
   let .list [_, defs, tmain] := t | IO.eprintln "the program is no let"; return 1
