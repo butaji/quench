@@ -31,7 +31,8 @@
 (define (met! st l u more) (-> (State Type Type Pairs) Pairs)
   (match l ((Viewed _ t) (%cons (%cons t u) (if (%null? (blocks-in! st t)) more (%cons (%cons (given! st (quote handed) #t) u) more)))) ((In _ r t) (match u ((Var _ _ _ _ _) (low! st l u more)) ((Viewed _ v) (%cons (%cons l v) more)) (else (met-in! st l r t u more))))
     ((Var i n g b _)
-     (cond ((%eq? n REGION) (all-below st (keep solid? (%load b 0)) u more))
+     (cond ((%eq? n REGION)
+            (fold (fn (l acc) (match l ((Var _ _ _ _ _) acc) (else (pending st l u acc)))) more (%load b 0)))
            ((local-use? st g i u)
             (fold (fn (t acc) (if (local-edge? st g i t) acc (pending st t u acc)))
                   (match u
@@ -47,7 +48,6 @@
       (and (%eq g h) (not (%eq? n REGION))
            (if (%eq g 0) (let ((start (%load (%load st S-COUNTS) C-START))) (and (%lt start i) (%lt start j))) #t)))
     (else #f)))
-(define (solid? t) (-> (Type) truth) (match t ((Var _ _ _ _ _) #f) (else #t)))
 (define (low! st l u more) (-> (State Type Type Pairs) Pairs) (match u ((Var _ _ _ b _) (below-all st l (%load b 1) more)) (else more)))
 (define (met-up! st l u more) (-> (State Type Type Pairs) Pairs)
   (match u ((Var _ _ _ _ _) (low! st l u more))
