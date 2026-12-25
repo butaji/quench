@@ -15,7 +15,7 @@
     ((given-params) (params-given (%car (analyzed 0 (with-records (stated-in a)) (quote ())))))
     ((given-params-x) (params-given (%car (analyzed 0 (with-records (stated-in (exports-in a))) (quote ())))))
     ((stage-a) (staged-mix a b (fn (st t) t)))
-    ((stage-x) (let ((r (staged-mix (exports-in a) b (fn (st t) t)))) (exports-out r)))
+    ((stage-x) (let ((r (staged-mix (exports-in a) b (fn (st t) t)))) (unsent (exports-out r))))
     ((stage-y) (staged-mix (exports-in a) b (fn (st t) t)))
     ((stage-r) (let* ((rows (call-givens b)) (ann (bta a (heads rows)))) (%car (spec-owned (cadddr ann) unwatched (ann-kinds ann) (fn (st) (let* ((dr (spec-drained st ann rows 0)) (o (once-made st dr)) (s (share-alike st (%car o) (%cdr o)))) (short-names (with-consts st (whole-term s)))))))))
     ((stage-i) (let* ((rows (call-givens b)) (ann (bta a (heads rows)))) (%car (spec-owned (cadddr ann) unwatched (ann-kinds ann) (fn (st) (let* ((dr (spec-drained st ann rows 0)) (o (once-made st dr)) (s (share-alike st (%car o) (%cdr o)))) (short-names (with-consts st (whole-term (inline-all st (%car s) (%cdr s)))))))))))
