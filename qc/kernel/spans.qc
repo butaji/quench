@@ -195,8 +195,6 @@
   (if (pair? xs) (let ((l (%car xs))) (if (if (pair? l) (%eq? (%car l) (quote quote)) #f) (shapes-told (cadr l)) (label-shapes (%cdr xs)))) (quote ())))
 (define (shapes-told w) (if (if (pair? w) (case (%car w) ((%of %kept) #t) (else #f)) #f) (%cdr w) (quote ())))
 (define (look-constant look t) ((%car look) t))
-(define (row-facts r) (if (%eq (%and (%car r) 125) KD-BLOCK) (facts-blocks (cadr r) (caddr r) 0) (mask-facts (%car r) (cadr r) (caddr r) (cadddr r))))
-(define (given-answer gives h none) (let ((r (nm-get gives h (quote ())))) (if (pair? r) (row-facts r) none)))
 (define (word-facts look env x) (let ((e (names-get env x))) (if (pair? e) (%cdr e) (given-answer (cadr look) (outer-key x) ANY-FACTS))))
 (define (outer-key x) (%symcat "%is." x))
 (define (answer-facts look h fs same) (if (op-head? h) (proven-facts (proven h fs same)) (given-answer (cadr look) h (if (pair? (names-get (%cdr (%cdr (%cdr look))) h)) (told-beyond look h) ANY-FACTS))))
