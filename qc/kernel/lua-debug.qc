@@ -250,9 +250,10 @@
                   (%cons (quote getlocal) (native (fn (this xs) (dbg-getlocal xs this)))) (%cons (quote setlocal) (native (fn (this xs) (dbg-setlocal xs this)))) (one-at 'getmetatable dbg-getmetatable) (one-at 'setmetatable dbg-setmetatable)
                   (row 'getupvalue dbg-getupvalue) (row 'setupvalue dbg-setupvalue) (one 'upvalueid dbg-upvalueid) (row-at 'upvaluejoin dbg-upvaluejoin) (one-at 'setuservalue dbg-setuservalue) (row 'getuservalue dbg-getuservalue) (one 'getregistry dbg-getregistry))))
 
+(define (closure-at? at) (-> (int) truth) (let ((here (%link at))) (if (%eq here 0) #f (%eq (%and (%word here) 255) K-CLO))))
 (define (cap-fn? f i) (-> (Value int) truth)
   (let* ((a (%addr f)) (n (%and (%shr (%word a) HDR-SIZE-SHIFT) HDR-SIZE-MASK)))
-    (if (%lt (%add CLO-CAPS i) n) (%eq? (%kind (%peek (%add a (%mul 8 (%add CLO-CAPS i))))) (quote fn)) #f)))
+    (if (%lt (%add CLO-CAPS i) n) (closure-at? (%add a (%mul 8 (%add CLO-CAPS i)))) #f)))
 (define (fn-reg! made info env) (-> (Value FnInfo (or nil Frame)) Value)
   (let ((f (%load (box made) 0))) (begin (tset (%load (prog) S-FNS) f (%cons LUA-INFO (%cons info env))) f)))
 (define (fn-entry f) (raw-get (%load (prog) S-FNS) f))

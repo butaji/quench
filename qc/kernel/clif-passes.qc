@@ -189,9 +189,11 @@
     ((Do _) (fail (quote not-after-rename)))
     ((Reset _) (fail (quote not-after-rename)))
     ((Shift _ _) (fail (quote not-after-rename)))))
+(define (only-true? f) (-> (FactSet) truth) (if (%eq (facts-kinds f) KD-INT) (if (%lt 0 (facts-low f)) #t (%lt (facts-high f) 0)) #f))
+(define (only-false? f) (-> (FactSet) truth) (if (%eq (facts-kinds f) KD-INT) (if (%eq (facts-low f) 0) (%eq (facts-high f) 0) #f) #f))
 (define (anf-tail cx e) (-> (PCx Expr) Expr)
   (match e
-    ((If c a o) (anf-atom cx c (fn (cv) (If cv (anf-tail cx a) (anf-tail cx o)))))
+    ((If c a o) (anf-atom cx c (fn (cv) (let ((f (plain-facts cv))) (cond ((only-true? f) (anf-tail cx a)) ((only-false? f) (anf-tail cx o)) (else (If cv (anf-tail cx a) (anf-tail cx o))))))))
     ((Let bs b) (Let (conses cx bs) (anf-tail cx b)))
     (else (anf cx e identity))))
 (define (anf-atom cx e k) (-> (PCx Expr (-> (Expr) Expr)) Expr)

@@ -153,7 +153,7 @@ pub const OPS: &[(&str, OpFn)] = &[
         Ok(W::ZERO)
     }),
     // A program chooses the number in a boxed integer, so a head is an object or nothing.
-    ("%head", |_, a| if a[0].is_ptr() { let w = mem::get(a[0], 1); Ok(if w.is_ptr() && mem::kind_of(a[0]) != K_INT64 { w } else { W::NIL }) } else { Err(fault_text(const { layout("F-BLOCK") }, a[0]).into()) }),
+    ("%head", |_, a| if a[0].is_ptr() { let w = mem::get(a[0], 1); Ok(W::uint(if w.is_ptr() && mem::kind_of(a[0]) != K_INT64 { w.payload() } else { 0 })) } else { Err(fault_text(const { layout("F-BLOCK") }, a[0]).into()) }),
     ("%as-block", |m, a| Ok(block(m, a[0])?)),
 ];
 /// Each op's arity, as qc/kernel/ops.qc states it.

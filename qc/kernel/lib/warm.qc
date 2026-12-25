@@ -14,7 +14,7 @@
 (define (held-by heat x) (changes heat) (begin (%store heat 3 (%cons x (%load heat 3))) x))
 (define (block-held heat b) (changes heat) (begin (held-by heat b) (HeldAt (%addr b))))
 (define (at? here h) (-> (int Held) truth) (match h ((HeldAt place) (%eq here place))))
-(define (has-shape? t shape) (if (%ptr? t) (at? (%addr (%head t)) shape) #f))
+(define (has-shape? t shape) (if (%ptr? t) (at? (%head t) shape) #f))
 (define (held-at? b h) (at? (%addr b) h))
 (define (shaped? o shape) (held-at? (%load o 0) shape))
 (define (desk-in heat) (-> (Heat) Desk) (changes heat)

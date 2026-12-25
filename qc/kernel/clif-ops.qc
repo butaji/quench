@@ -337,7 +337,7 @@
     (%cons (quote %cons) (fn (cx a b as name) (cons-word cx a b)))
     (%cons (quote %cdr!) (fn (cx a b as name) (let* ((v (bx cx b)) (p (object-of cx a (K-PAIR) (F-PAIR))))
       (begin (emit! cx (list (quote store) (TRUSTED) v p (%mul 8 (PAIR-CDR)))) (if (no-pointer? cx b) 0 (barrier! cx p p (%mul 8 (PAIR-CDR)) v #f)) v))))
-    (%cons (quote %head) (fn (cx a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (bx cx a) 8))))
+    (%cons (quote %head) (fn (cx a b as name) (raw-int cx (vl cx (list (quote load) (quote i64) (TRUSTED) (bx cx a) 8)))))
     (%cons (quote %as-block) (fn (cx a b as name) (let ((w (bx cx a))) (begin (obj-fact! cx w (%cons (K-BLOCK) w)) w))))
     (%cons (quote %kind) (fn (cx a b as name) (kind-word cx (bx cx a))))))
 (define (op-cmp) (-> () (seq (pair sym (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int)))))
