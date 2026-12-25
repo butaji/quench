@@ -1697,6 +1697,7 @@ re-item?
 re-set-in
 re-set-match
 gc-free-end
+gc-free-some
 gc-point
 spent
 ary-has?
