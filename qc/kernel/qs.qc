@@ -155,11 +155,23 @@
 ;; A word left here for a helper: the collector must not find it later.
 (define (state-taken cx i) (fills cx) (let* ((w (state-word cx i)) (z (state-set! cx i (k! 0)))) w))
 (define (log-body cx p at v) (-> (PCx (or sym int) (or sym int) (or sym int)) (or sym int)) (fills cx)
-  (branch-word cx (vl cx (list (quote icmp) (quote ule) (size-of-block cx p) (k! (LOGGED-WHOLE))))
-    (fn () (begin (log! cx p) (emit! cx (list (quote istore8) (TRUSTED) (k! 0) p (HDR-MARK-BYTE))) (k! 0)))
-    (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) p (HDR-MARK-BYTE)))
-             (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) v (HDR-MARK-BYTE))) (fn () (k! 0)) (fn () (log! cx (bit-or cx at (k! (LOG-SLOT)))))))
-             (fn () (k! 0))))))
+  (let ((size (size-of-block cx p)))
+    (branch-word cx (vl cx (list (quote icmp) (quote ule) size (k! (LOGGED-WHOLE))))
+      (fn () (log-whole! cx p))
+      (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) p (HDR-MARK-BYTE)))
+               (fn () (branch-word cx (vl cx (list (quote uload8) (TRUSTED) v (HDR-MARK-BYTE))) (fn () (k! 0)) (fn () (log-slot! cx p at size))))
+               (fn () (k! 0)))))))
+(define (log-whole! cx p) (-> (PCx (or sym int)) (or sym int)) (fills cx)
+  (begin (log! cx p) (emit! cx (list (quote istore8) (TRUSTED) (k! 0) p (HDR-MARK-BYTE))) (k! 0)))
+;; The log says how much of a large block was written: when the entry an eighth of its size back is a slot of the same block, the block goes in as a whole.
+;; To look through it then costs no more than eight times the entries that were made, and what is written to it after that needs no note.
+(define (log-slot! cx p at size) (-> (PCx (or sym int) (or sym int) (or sym int)) (or sym int)) (fills cx)
+  (let ((back (vl cx (list (quote isub) (state-word cx (S-LOG)) (vl cx (list (quote band) size (k! -8)))))))
+    (branch-word cx (vl cx (list (quote icmp) (quote ult) back (payload cx (state-word cx (S-MARKS)))))
+      (fn () (log! cx (bit-or cx at (k! (LOG-SLOT)))))
+      (fn () (branch-word cx (vl cx (list (quote icmp) (quote ule) (vl cx (list (quote isub) (memory cx KIND-RAW back 0) p)) (vl cx (list (quote ishl) size (k! 3)))))
+               (fn () (log-whole! cx p))
+               (fn () (log! cx (bit-or cx at (k! (LOG-SLOT))))))))))
 ;; A log longer than the young room (one slot written over and over) ends: the next collection is a full one, which needs no more of it.
 (define (log! cx w) (fills cx)
   (let* ((log (state-word cx (S-LOG))) (next (vl cx (list (quote iadd) log (k! (WORD-BYTES))))) (marks (payload cx (state-word cx (S-MARKS)))))
