@@ -38,7 +38,7 @@
         (begin (lowered-with! dir raw program world (list (printed-dir! dir)))
                (ran-well! (list (ready-exe) raw out))
                (remove-file raw)
-               (each (fn (end) (rename-file (%symcat raw end) (%symcat out end))) (list ".map" ".links"))
+               (each (fn (end) (rename-file (%symcat raw end) (%symcat out end))) (list ".map" ".links" ".parts"))
                0))
       (lowered-with! dir out program world (list (printed-dir! dir)))))
 (define (image-input! in program world) (-> (str data data) int)

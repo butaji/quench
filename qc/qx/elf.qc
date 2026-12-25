@@ -19,6 +19,7 @@
     (cat (list head (%bytes-new (- 4096 (%byte-len head))) own))))
 (define (START-FILES) (in-roots (FILES (quote start))))
 (define (ready-exe) (-> () str) (started-exe "ready" (in-roots (FILES (quote ready)))))
+(define (cut-exe) (-> () str) (started-exe "cut" (in-roots (FILES (quote cut)))))
 (define (started-exe name files) (-> (str (seq str)) str)
   (let* ((img (image-in name (ex files (quote ())) (quote start))) (exe (%symcat img ".exe")))
     (memo-as name (IMAGES) (cat (list name "." (itos (%hash (read-text img))) ".exe"))
