@@ -9,7 +9,7 @@
 (data (ReMemos bare) (ReMemosAre (words (block (rest (or nil TruthTable))))))
 (data (ReStep bare) (ReStepIs (f (-> (sym int ReRegs ReMemos) int))))
 (data (ReWide bare) (ReWideIs (f (-> (sym int) int))))
-(data ReProg (ReProgOf (step ReStep rep-step) (node ReNode rep-node) (groups int rep-groups) (regs ReRegs rep-regs) (memos int rep-memos) (uni int rep-uni) (starts ReStarts rep-starts) (back int rep-back)))
+(data ReProg (ReProgOf (step ReStep rep-step) (node ReNode rep-node) (groups int rep-groups) (regs ReRegs rep-regs) (memos ReMemos rep-memos) (uni int rep-uni) (starts ReStarts rep-starts) (back int rep-back)))
 (data (ReBad bare) (ReBadIs (e (pair (lits error) sym))))
 (data (ReFound bare) (ReFoundIs (r (or nil (pair int (pair int (pair (seq (or nil ReSpan)) nil)))))))
 (data (ReNode list)
