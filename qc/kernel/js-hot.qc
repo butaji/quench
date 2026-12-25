@@ -323,7 +323,7 @@
   (if (pair? ts) (%cons (with-layouts heat (%car ts)) (each-with-layouts heat (%cdr ts))) ts))
 (define (literal-layout heat ps) (-> (Heat (seq Tree)) (or int nil)) (changes heat)
   (let ((ks (record-names ps RECORD-ROOM)))
-    (if (%null? ks) ks (let ((s (record-shape ROOT ks 7))) (if (%null? s) s (match (block-held heat s) ((HeldAt at) at)))))))
+    (if (%null? ks) ks (let ((s (record-shape ROOT-INSIDE ks 7))) (if (%null? s) s (match (block-held heat s) ((HeldAt at) at)))))))
 (define (site-cache sc k line) (-> (Scope JSKey int) Site)
   (let ((c (site)) (hot (heated sc)))
     (if (if (%null? hot) #t (if (%lt 0 line) (not (sym? k)) #t)) c
