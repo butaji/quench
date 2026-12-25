@@ -73,10 +73,10 @@
 (define (made-of x) (-> (data) str) (let* ((t (made-stem x)) (k (%find t "~" 0))) (if (< k 0) t (%slice t 0 k))))
 (define (made-part x) (-> (data) str) (let* ((t (made-stem x)) (k (%find t "~" 0))) (if (< k 0) "" (%slice t (+ k 1) (%byte-len t)))))
 (define (part-type part i t) (-> (str int data) data)
-  (if (if (<= (%byte-len part) i) #t (%eq? t (quote _))) t
+  (if (if (<= (%byte-len part) i) #t (case t ((_ any) #t) (else #f))) t
       (case (%symbyte part i) ((107) (quote int)) (else
           (let ((k (%find part "~" i))) (part-type part (+ k 1) (case (%symbyte part i) ((97) (list (quote ahead) t)) ((98) (list (quote inside) t 0)) ((122) (list (quote inside) t (digits-int part (+ i 1) 0))) (else (list (quote after) (tag-read (%slice part (+ i 1) k)) t)))))))))
-(define (tag-read t) (-> (str) data) (cond ((%eq? t "#t") #t) ((%eq? t "#f") #f) (else t)))
+(define (tag-read t) (-> (str) data) (cond ((%eq? t "#t") #t) ((%eq? t "#f") #f) ((starts? "^" t) (%symcat "%" (%slice t 1 (%byte-len t)))) (else t)))
 (define (row-table rows word) (tbl-of (map (fn (r) (%cons (%sys-text (kid r 1)) (all-kids (kids-from r 2)))) (keep (fn (r) (head-is? r word)) rows))))
 (define (args-met own t acc) (-> ((-> (data) (seq data)) data (seq (pair data data))) (seq (pair data data)))
   (let ((in (fn (xs acc) (fold (fn (x acc) (args-met own x acc)) acc xs))))

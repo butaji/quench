@@ -10,7 +10,7 @@
 (define R-AGAIN 24) (define R-READER 25) (define R-VARKIN 26) (define R-LAMKIN 27) (define R-RESKIN 28) (define R-NKINS 29) (define R-KINS 30) (define R-OPKIND 31) (define R-DONE 32) (define R-BLOCKS 33) (define R-NBLOCKS 16) (define R-AGREE 34) (define R-LINE 35) (define R-PRE 36) (define R-LINES 37) (define R-MOVED 38) (define R-PAIRS 39) (define R-WROTE 40) (define R-ANSWERS 41) (define R-RESTS 42) (define R-GIVES 43) (define R-BOXED 44) (define R-ONCE 45) (define R-LIFTING 46)
 (define (fresh st base of) (changes st) (let ((n (%add (%load st R-NCTR) 1))) (begin (tell-from! st n) (born (%symbytes (%cons base (%cons (%load st R-PRE) (digits-on n (quote ()))))) of))))
 (define (ctor-name? x) (case (%symbyte x 0) ((33 61 64) #t) (else #f)))
-(define (stem-name? x) (if (%eq (%symbyte x 0) OWNED) #t (ctor-name? x)))
+(define (stem-name? x) (cond ((%eq (%symbyte x 0) OWNED) #t) ((said-name? x) #t) (else (ctor-name? x))))
 (define OWNED 38)
 (define (ctor-prefix x base)
   (if (stem-name? x) (let ((k (%find x (quote %) 1))) (if (%lt k 1) (%symcat x (quote %)) (%slice x 0 (%add k 1)))) base))
