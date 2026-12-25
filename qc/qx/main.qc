@@ -544,6 +544,7 @@
       (else (fail (cat (list "no step " step)))))))
 (define (program-of name) (-> (str) data)
   (case name
+    ((specializer) (ex-raw (in-roots (FILES (quote specializer))) (quote (spec-lined))))
     ((mix) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (FILES (quote mix))) (quote (mix))))) (quote (fn (x) (mix x (quote ()))))))
     ((agree) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (FILES (quote agree))) (quote (mix-call))))) (quote (fn (x) (mix x)))))
     ((printer) (list (quote let) (app (layout-fns) (list (list (quote unit-compiler) (UNIT-MAKER)))) (ex-raw (in-roots (FILES (quote printer))) (quote (unit-forms)))))
@@ -571,7 +572,7 @@
 (define (parser-names) (map (fn (r) (parser-group (bind-name r))) (FRONTS)))
 (define (typed-recipe file)
   (let ((tool (program-of file)))
-    (if tool (cond ((has-text? (cat (list " " file " ")) " check driver first aot prelude start ready js-joiner ") tool) ((%eq? file "js-parser") (parsing tool (quote (%car p)))) ((ends? "-parser" file) (parsing tool (quote p))) (else (applied-to-input tool)))
+    (if tool (cond ((has-text? (cat (list " " file " ")) " check driver first aot prelude start ready js-joiner specializer ") tool) ((%eq? file "js-parser") (parsing tool (quote (%car p)))) ((ends? "-parser" file) (parsing tool (quote p))) (else (applied-to-input tool)))
         (let ((lang (source-kind file))) (if (%eq? lang (quote qc)) (list (quote %qx-ex) (files-apart (program-files file)) (quote ()) #t) (bordered lang))))))
 (define (parsing p f)
   (list (quote let) (list (list (quote p) p))
