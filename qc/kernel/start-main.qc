@@ -13,6 +13,5 @@
                        ((Span _ _ _ alone)
                          (cond ((%eq alone 1) (mapped fd span (if (%null? args) args (%cons (%car args) (%cons "" (%cdr args)))) said))
                                ((starts-with? ext "aot-") (mapped fd span (tail args) said))
-                               ((%null? file) (quit "usage: quench [--no-jit] FILE [ARGS...]"))
                                (else (let ((sp (gc-st S-SPARE))) (mapped fd span args (fn (w apply) (let ((v (value-of w apply))) (if (%eq? v ASKS-NODE) (as-node sp) (told v)))))))))))))))))
 (started)
