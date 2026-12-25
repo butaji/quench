@@ -1,7 +1,7 @@
 (define (opens? w) (-> (data) truth) (case w ((load loadfile dofile require package debug _G _ENV searchers preload) #t) (else #f)))
 (define LEFT-OUT (quote left-out%k32%))
 (define (left-out-fn) (-> () data)
-  (quote (fn (a b c d e) (begin (%sys-out 2 "quench aot: this program asks for a library function by a name it never says\n") (%exit 70)))))
+  (quote (fn (a b c d e) (begin (%sys-out 2 (quote "quench aot: this program asks for a library function by a name it never says\n")) (%exit 70)))))
 (define (main-with term) (-> (data) data)
   (list (quote fn) (quote ())
         (list (quote let) (list (list (quote end%k%) term))
