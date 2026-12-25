@@ -3,7 +3,7 @@
  (type field-read (or nil (pair (lits %car %cdr) (pair sym nil)))) (type rterm (or atom rnode)) (takes consts-quoted rterm) (gives consts-quoted rterm) (takes whole-let rbinds rterm)
  (gives whole-let rterm) (takes known-datum rterm rdenv) (gives known-datum (or nil (pair (lits quote) (pair any nil)))) (takes known-binds rbinds rdenv (seq (pair sym rterm)) rbinds)
  (gives known-binds (pair (seq (pair sym rterm)) rbinds)) (takes bounded-rounds sxb rterm) (gives bounded-rounds rterm) (takes br-in rlet sym rlam) (gives br-in rlet)
- (takes br-fast sym names (pair (lits if) (pair rterm (pair rterm (pair rterm nil))))) (gives br-fast (or int (pair int (pair rlam nil)))) (takes br-live rbinds rbinds nameset) (gives br-live rbinds)
+ (takes br-fast sym names (pair (lits if) (pair rterm (pair rterm (pair rterm nil))))) (gives br-fast (or int (pair int (pair rlam nil)))) (type livefns (block (rest (or (lits 0) (seq (pair sym rterm)))))) (takes fns-live rbinds rterm) (gives fns-live rbinds) (takes live-seen livefns nameroom rterm) (gives live-seen int)
  (takes br-first sxb rlet rbinds) (gives br-first rterm) (takes br-entries? sym int any) (gives br-entries? truth) (type rlet (pair (lits let) (pair (pair rbind rbinds) (pair rterm nil))))
  (type rlam (pair (lits fn) (pair names (pair rterm nil)))) (type rcons (pair (lits %cons) (pair rterm (pair rterm nil))))
  (type rnode (or (pair (lits quote) (pair any nil)) rlet rlam (pair (lits if) (pair rterm (pair rterm (pair rterm nil)))) (pair (lits shift) (pair sym (pair rterm nil))) ropnode))
