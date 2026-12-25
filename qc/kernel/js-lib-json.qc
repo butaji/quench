@@ -143,8 +143,8 @@
 (define (json-context rm v node)
   (let ((c (plain-object-in rm)))
     (begin (if (%null? node) 0 (match node ((JSnap nv meta) (json-source-in c v nv meta)))) c)))
-(define (json-source-in c v nv meta)
-  (if (%null? meta) 0 (match meta ((JSrc src) (if (json-src-of? v nv) (def-data c (quote source) src 7) 0)) (else 0))))
+(define (json-source-in c v nv meta) (-> (JSObject JSValue JSValue (or JMeta nil)) int)
+  (if (%null? meta) 0 (match meta ((JSrc src) (if (json-src-of? v nv) (begin (def-data c (quote source) src 7) 0) 0)) (else 0))))
 (define (json-src-of? v nv) (if (obj? v) #f (js-seq nv v)))
 (define (json-parse-in rm s rv)
   (if (callable? rv)
@@ -281,7 +281,7 @@
   (if (if (%lt (%symbyte s 0) 0) 1 (if (jp-space? (%symbyte s 0)) 1 (jp-space? (%symbyte s (%sub (tlen s) 1)))))
       1
       (attempt (fn () (json-parse-plain rm s)) (fn (v) (obj? v)) (fn (why) #t))))
-(define (json-raw-json rm s)
+(define (json-raw-json rm s) (-> (Realm sym) JSObject)
   (begin
     (if (json-raw-bad? rm s) (throw-error (%load rm (R-SYNTAXERRP)) (js-error-text (quote invalid-source))) 0)
     (let ((o (mkobj NULL (quote rawjson) (quote ()))))
