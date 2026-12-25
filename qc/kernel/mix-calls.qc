@@ -6,7 +6,7 @@
   (case how
     ((mix) (mix a (call-givens b)))
     ((mix-extern) (mix-extern a (call-givens b)))
-    ((lined) (let ((rows (call-givens b))) (spec-lined (bta a (heads rows)) rows)))
+    ((lined) (let ((rows (call-givens b))) (spec-lined finish (bta a (heads rows)) rows)))
     ((reversed) (let ((rows (call-givens b))) (spec-reversed (bta a (heads rows)) rows)))
     ((watched) (mix-watched a (call-givens b)))
     ((extern-watched) (mix-extern-watched a (call-givens b)))

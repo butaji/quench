@@ -43,7 +43,7 @@
 (define (untouching? t)
   (cond ((not (pair? t)) #t) ((case (%car t) ((quote fn) #t) (else #f)) #t)
         ((%eq? (%car t) (quote let)) (if (all? (fn (b) (untouching? (cadr b))) (cadr t)) (untouching? (caddr t)) #f))
-        ((if (sym? (%car t)) (if (inert-op? (%car t)) #t (case (%car t) ((if same? %div %rem) #t) (else #f))) #f) (all? untouching? (%cdr t)))
+        ((untouching-op? (%car t)) (all? untouching? (%cdr t)))
         (else #f)))
 (define (by-value bs)
   (let* ((as (concat-map (fn (b) (let ((s (store-in (cadr b)))) (if (if (pair? s) (atom? (cadddr s)) #f) (list1 (%cons (%car b) (cadddr s))) (quote ())))) bs))

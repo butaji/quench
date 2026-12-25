@@ -148,7 +148,7 @@
   (let* ((rest (keep (fn (o) (not (%eq? (ag-bound o) (ag-bound d)))) old)) (words (flat-words main (Bare))))
     (if (rg-holds? d e main rest (rg-among rest words)) #t (rg-holds? d e main rest (rg-among rest (flat-words (kid d 1) words))))))
 (define (rg-holds? d e main rest callers) (-> (any any any (seq any) (seq any)) truth)
-  (let* ((f (ag-bound d)) (u (kid d 1)) (v (kid e 1)) (ps (ag-names (kid u 1))) (body (kid u 2))
+  (let* ((f (ag-bound d)) (u (kid d 1)) (v (kid e 1)) (ps (syms-in (kid u 1))) (body (kid u 2))
          (calls (fold (fn (o in) (app (rg-turns f (quote ()) (kid o 1)) in)) (rg-turns f (quote ()) main) callers)))
     (if (if (ag-equal? (kid u 1) (kid v 1)) (if (pair? calls) (all? (fn (o) (rg-headed? f (kid o 1))) (%cons (list2 f main) (%cons (list2 f body) callers))) #f) #f)
         (let* ((froms (map (fn (i) (rg-over calls rg-of i)) (range 0 (len ps)))) (counted (rg-all f body (quote ()) ps 0 froms))
