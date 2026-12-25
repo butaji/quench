@@ -329,7 +329,12 @@
                ((Access read) (fn (env) (let ((ov (env-get env i))) (index-apply ov (read env) d))))))))
          (else (let ((read (as-reader o)) (h (as-reader (operand key sc)))) (fn (env) (let ((ov (read env))) (index-apply ov (h env) d))))))))))
 (define (floaty-op? op a b sc) (-> (sym Expr Expr Scope) truth)
-  (match (scope-root sc) ((ChunkRoot _ _ _ _ _ floats) (if (%null? floats) #f (case op ((+ - * /) (if (floaty? a floats) #t (floaty? b floats))) (else #f))))))
+  (match (scope-root sc) ((ChunkRoot _ _ _ _ _ floats)
+    (if (%null? floats) #f
+        (case op
+          ((+ - * /) (if (floaty? a floats) #t (floaty? b floats)))
+          ((< > <= >=) (if (if (%null? (int-lit a)) (%null? (int-lit b)) #f) (if (floaty? a floats) #t (floaty? b floats)) #f))
+          (else #f))))))
 (define (floaty? e floats) (-> (any StrTree) truth)
   (case (hd e)
     ((float / ^) #t)
@@ -441,7 +446,11 @@
     ((+) (fn (x y) (if (flts? x y) (%fadd x y) (slow x y))))
     ((-) (fn (x y) (if (flts? x y) (%fsub x y) (slow x y))))
     ((*) (fn (x y) (if (flts? x y) (%fmul x y) (slow x y))))
-    (else (fn (x y) (if (flts? x y) (%fdiv x y) (slow x y))))))
+    ((/) (fn (x y) (if (flts? x y) (%fdiv x y) (slow x y))))
+    ((<) (fn (x y) (if (flts? x y) (if (%flt x y) #t #f) (slow x y))))
+    ((>) (fn (x y) (if (flts? x y) (if (%flt y x) #t #f) (slow x y))))
+    ((<=) (fn (x y) (if (flts? x y) (if (%flt x y) #t (if (%feq x y) #t #f)) (slow x y))))
+    (else (fn (x y) (if (flts? x y) (if (%flt y x) #t (if (%feq x y) #t #f)) (slow x y))))))
 (define (bits-at op ap da db)
   (case op
     ((%) (fn (x y) (if (if (ints? x y) (%lt 0 y) #f) (mod-up x y) (ap x y da db))))
