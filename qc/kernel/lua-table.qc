@@ -29,8 +29,8 @@
 (define (inner-values t n vs) (if (%eq n 0) vs (inner-values t (%sub n 1) (%cons (%load t (%add T-WORDS (%sub n 1))) vs))))
 (define (fill-from d ks vs) (if (%null? ks) 0 (if (%null? vs) 0 (begin (set-own d (%car ks) (%car vs)) (fill-from d (%cdr ks) (%cdr vs))))))
 (define (literal-room n) (-> (int) Items) (%alloc n))
-(define (items-table b n) (-> (Items int) LuaTable)
-  (let ((t (mktable)) (m (ta-prefix b 0 n)))
+(define (items-table t b n) (-> (LuaTable Items int) LuaTable) (changes t)
+  (let ((m (ta-prefix b 0 n)))
     (begin (%store t T-ARRAY b) (%store t T-N m) (if (%lt m n) (begin (array-to-hash! t m n) (ta-clear b m n)) 0) t)))
 (define (fill-items t vs n) (-> (LuaTable (seq Value) int) int)
   (if (%null? vs) n

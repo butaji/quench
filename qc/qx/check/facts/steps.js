@@ -15,12 +15,13 @@ function sieve(n) {
   for (let i = 2; i <= n; i++) if (f[i]) { c++; for (let j = i + i; j <= n; j += i) f[j] = false }
   return c
 }
+function index(a, b, n) { for (let i = 1; i <= n; i++) { const x = i - 0.3 * a[i], k = x | 0; b[i] = a[k + 5] } return b[n] }
 function run(n) {
   const p = new Point(1, 2), list = []
   return [count(n), fields(p, n), methods(p, n), floats(n), array(list, n), joined(n), closures(n)]
 }
-const kept = []
-const steps = { count, floats, array: n => array(kept, n), joined, closures, sieve, fields: n => fields(new Point(1, 2), n), methods: n => methods(new Point(1, 2), n) }
+const kept = [], from = Float64Array.from({ length: 520 }, (_, i) => i % 17 / 30), to = new Float64Array(520)
+const steps = { count, floats, array: n => array(kept, n), joined, closures, sieve, index: n => index(from, to, n), fields: n => fields(new Point(1, 2), n), methods: n => methods(new Point(1, 2), n) }
 const [name, pipe] = process.argv.slice(-2)
 const go = (step, calls) => { let r; for (let k = 0; k < calls; k++) r = step(500); console.log(r) }
 if (steps[name]) { for (let r = 1; r <= 100; r++) { if (r === 100) require('fs').readFileSync(pipe); go(steps[name], 200) } }

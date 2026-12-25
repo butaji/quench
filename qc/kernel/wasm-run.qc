@@ -256,6 +256,8 @@
 
 (define (other-version heat cold unit) (-> (Heat Routine Asked) Routine) cold)
 (define (other-loop heat cold unit) (-> (Heat DoneRun Looked) DoneRun) cold)
+(define (called-once! w go) (-> (Warm (-> (WVal WVal WVal) int)) int) 0)
+(define (turned-once! p go) (-> (Spot (-> (Frame) int)) int) 0)
 (define (sampled heat w) (changes heat) (fills w) (fn (home a b c d e g more) ((ticked heat w a b c) home a b c d e g more)))
 (define (entry w) (-> (Warm) Routine) (fn (home a b c d e g more) ((%load w 0) home a b c d e g more)))
 (define (entry-of w o) (-> (Warm Obj) Routine) (changes o)

@@ -43,6 +43,7 @@
   (if (if (home? g x) (not (%eq (%load x I-BEFORE) k)) #f)
       (let* ((n (home-number h x)) (at (%add (%mul k (%load h H-WIDE)) (%shr n HOME-UP)))) (begin (%store (%load h H-LIVE) at (%or (%load (%load h H-LIVE) at) (%shl 1 (%and n HOME-LOW)))) 0)) 0))
 (define (row-word h k w) (-> (Homes int int) int) (%load (%load h H-LIVE) (%add (%mul k (%load h H-WIDE)) w)))
+(define (home-in? g k v) (-> (Gx int Ins) truth) (let* ((h (%load g G-HOMES)) (n (home-number h v))) (%eq (%and (%shr (row-word h k (%shr n HOME-UP)) (%and n HOME-LOW)) 1) 1)))
 (define (out-word h b w) (-> (Homes Blk int) int) (fold (fn (e bits) (%or bits (row-word h (%load (edge-to e) B-AT) w))) 0 (%load b B-SUCC)))
 (define (made-before vs k) (-> ((seq Ins) int) (seq Ins)) (if (pair? vs) (if (%eq (%load (%car vs) I-BEFORE) k) (%cons (%car vs) (made-before (%cdr vs) k)) (quote ())) (quote ())))
 (define (made-bits h vs w) (-> (Homes (seq Ins) int) int) (fold (fn (v bits) (let ((n (home-number h v))) (if (%eq (%shr n HOME-UP) w) (%or bits (%shl 1 (%and n HOME-LOW))) bits))) 0 vs))

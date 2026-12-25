@@ -13,7 +13,7 @@
       (begin (def-getters SP (list (Builtin "listening" 0 (listed (fn (this args nt) (not (%null? (server-wait (this-server this)))))))))
              (def-getters OP (reply-getters))
              (def-getters IP (list (seen "readable" (fn (this) (not (incoming-over (this-request this))))) (seen "connection" (fn (this) (js-get (this-request this) "socket")))))
-             (def-data IP SYM-ASYNCITER (native-in r "[Symbol.asyncIterator]" 0 (fn (this args nt) (request-chunks r CP (this-request this)))) 5)
+             (def-data IP SYM-ASYNCITER (native-fn-in r "[Symbol.asyncIterator]" 0 (fn (this n a b c nt) (request-chunks r CP (this-request this)))) 5)
              (Kit r SP (template IP REQUEST-NAMES) (template OP REPLY-NAMES) (template (def-getters (new OP0 (app (event-rows none) (socket-rows))) (socket-getters)) SOCKET-NAMES) CP)))))
 (define (seen name look) (-> (sym (-> (JSValue) JSValue)) Builtin) (Builtin name 0 (listed (fn (this args nt) (look this)))))
 (define (socket-open? v) (-> (JSValue) bool) (wait-live? (conn-wait (this-socket v))))
@@ -144,7 +144,7 @@
         (bi0 "resume" 0 this-request (fn (o) (begin (asleep! o #f) (request-flows r CP o) o)))
         (bi1 "pipe" 1 this-request arg-obj
              (fn (o to) (begin (event-on o (quote data) (native-in r "ondata" 1 (fn (this args nt) (js-call (js-get to "write") to args))) #f)
-                               (event-on o (quote end) (native-in r "onend" 0 (fn (this args nt) (js-call (js-get to "end") to (quote ())))) #f)
+                               (event-on o (quote end) (native-fn-in r "onend" 0 (fn (this n a b c nt) (js-call (js-get to "end") to (quote ())))) #f)
                                (request-flows r CP o) to))))))
 (define (field-text v) (-> (JSValue) sym) (let ((b (latin-bytes (to-string v)))) (if (if (%null? b) #f (value-bytes? b 0)) b (throw-type (quote bad-header)))))
 (define (field-values-of v) (-> (JSValue) (seq sym)) (if (array? v) (map field-text (iterate-list v)) (list1 (field-text v))))

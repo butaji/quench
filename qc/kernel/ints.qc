@@ -112,7 +112,7 @@
 ;; The facts of a function's name are of what it gives back; the name itself is a pointer.
 (define (ints-of t level told open) (-> (Expr (-> (sym) int) (-> (sym) snfact) (Tab (or int sym) int)) Ints)
   (let* ((fns (fns-in t (quote ()))) (named (marked (map (fn (f) (match f ((FnIn x _ _) x))) fns))))
-    (Ints (fn (x) (if (marked? named x) NOT-INT (level x))) (quiet-fns fns) (let ((own (let-fns t (quote ()))) (wide? (fn (x) (if (%eq (raw-kind (level x)) 1) #t #f))))
+    (Ints (fn (x) (if (marked? named x) OBJECT (level x))) (quiet-fns fns) (let ((own (let-fns t (quote ()))) (wide? (fn (x) (if (%eq (raw-kind (level x)) 1) #t #f))))
       (if (any? (fn (f) (match f ((FnIn x ps _) (any? (fn (n) (if (%eq (raw-kind (level n)) 0) #f #t)) (%cons x ps))))) own)
           (raw-by own level open (raw-noted named wide? (Noted (quote ()) (quote ()) (quote ()) (quote ())) t)) (tab-new 1))) level told)))
 (define (int-level i x) (-> (Ints sym) int) (match i ((Ints level _ _ _ _) (level x))))
