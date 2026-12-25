@@ -5,7 +5,7 @@
 (data (Held bare) (HeldAt (place int)))
 (data (Spot (made spot-new)) (Spot (run (or nil Turn)) (left int) (unit (or nil Looked)) (control Control) (heat Heat)))
 (data (Beside state) (Beside (pid int) (fd int) (slot int) (file int) (code int) (at int) (left (seq (-> (int) int))) (code-top int) (at-top int)))
-(data (Policy list) ((Policy = policy) (every int) (pays int) (again truth)))
+(data (Policy list) ((Policy = policy) (every int) (pays int) (again bool)))
 (define (every-of heat) (match (%load heat 1) ((Policy every _ _) every)))
 (define (pays-of heat) (match (%load heat 1) ((Policy _ pays _) pays)))
 (define (again? heat) (match (%load heat 1) ((Policy _ _ again) again)))
