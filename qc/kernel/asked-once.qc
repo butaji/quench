@@ -1,4 +1,4 @@
-(define (asked-once known s t) (ao-walk known s (kn-on (quote ())) t))
+(define (asked-once known s t late) (ao-walk known s (kn-late (kn-on (quote ())) late) t))
 (define (ao-walk known s env t)
   (let ((in (fn (m x) (ao-walk known s m x))))
     (cond ((not (pair? t)) t) ((quoted? t) t)
