@@ -30,7 +30,7 @@
 (define (last-told us) (-> ((seq Told)) (seq Told))
   (if (%null? us) us (if (any? (fn (u) (%eq? (told-key u) (told-key (%car us)))) (%cdr us)) (last-told (%cdr us)) (%cons (%car us) (last-told (%cdr us))))))
 (define (told-image unit world) (-> (data data) str)
-  (image-by (fn () (list (quote fn) (quote (program st at how)) unit)) (PROGRAM-SLOTS) "round" (image-file "round" (list unit world)) 0 world))
+  (image-by (fn () (list (quote fn) (quote (program st at how)) unit)) (PROGRAM-SLOTS) "round" (image-file "round" (list unit world)) 0 world as-written))
 (define (told-images links us) (-> (data (seq Told)) (seq str))
   (if (%null? us) (quote ())
       (match (%car us) ((Told at code _ unit _)

@@ -2,7 +2,7 @@
 (data FactSet
   (FactSet (kinds int) (low int) (high int) (doubles Doubles) (names (seq sym)) (besides (seq (or int sym))) (room int) (most int) (held int) (said (or sym nil)) (declared (seq sym))))
 (define INT-FAR 2305843009213693952) (define INT-LOW -2305843009213693952) (define WORD-TOP 140737488355327)
-(define KD-INT 1) (define KD-FLOAT 2) (define KD-SYM 4) (define KD-LIST 8) (define KD-BLOCK 16) (define KD-FN 32) (define KD-NIL 64) (define KD-OTHER 128) (define KD-VALUE 127) (define KD-ALL 255)
+(define KD-INT 1) (define KD-FLOAT 2) (define KD-SYM 4) (define KD-LIST 8) (define KD-BLOCK 16) (define KD-FN 32) (define KD-NIL 64) (define KD-OTHER 128) (define KD-VALUE 127) (define KD-ALL 255) (define DATA-KINDS 79)
 (define NAMES-MOST 6)
 (define M-PART 1) (define M-NAN 2) (define M-MINUS 4) (define M-ALL 7)
 (define TOP-FLOAT (%fdiv 1.0 0.0)) (define LOW-FLOAT (%fdiv -1.0 0.0))
@@ -181,6 +181,8 @@
   (let ((c (%symbyte x i)))
     (cond ((if (%lt c 0) #t (%eq c 46)) (quote ())) ((not (%eq c 95)) (%cons c (told-bytes x (%add i 1))))
           (else (%cons (%add (%shl (%sub (%symbyte x (%add i 1)) 97) 4) (%sub (%symbyte x (%add i 2)) 97)) (told-bytes x (%add i 3)))))))
+(define (bytes-to x i end rest) (-> (sym int int (seq int)) (seq int)) (if (%lt i end) (%cons (%symbyte x i) (bytes-to x (%add i 1) end rest)) rest))
+(define (bytes-on x i rest) (-> (sym int (seq int)) (seq int)) (let ((b (%symbyte x i))) (if (%lt b 0) rest (%cons b (bytes-on x (%add i 1) rest)))))
 (define (declared-of type source) (-> (sym sym) sym) (%symcat type (%symcat "." (plain-source source))))
 (define (plain-source x) (-> (sym) sym) (%symbytes (plain-bytes x (if (%eq (%find x "%of." 0) 0) 4 0))))
 (define (plain-bytes x i) (-> (sym int) (seq int))

@@ -38,8 +38,8 @@
     ((Name y) (%eq? x y))
     ((Let bs b) (if (one? bs) (match (%car bs) ((Bind go v) (match v ((Fun _ _) (loop-start? go b)) (else (if (%eq? x go) #f (if (store-to? x v) (fills-only? x b) #f)))))) #f))
     (else #f)))
-(define (loop-start? go e) (-> (sym Expr) truth) (match e ((Apply f _) (is-name? go f)) (else #f)))
-(define (store-to? x e) (-> (sym Expr) truth) (match e ((Op op es) (if (%eq? (plain-slot op) (quote %store)) (is-name? x (first-of es)) #f)) (else #f)))
+(define (loop-start? go e) (-> (sym Expr) truth) (match (bare e) ((Apply f _) (is-name? go f)) (else #f)))
+(define (store-to? x e) (-> (sym Expr) truth) (match (bare e) ((Op op es) (if (%eq? (plain-slot op) (quote %store)) (is-name? x (first-of es)) #f)) (else #f)))
 (data Filled (NotFilled) (Filled (before (seq (seq Bind))) (stores (seq (seq Bind))) (after Expr)))
 (define (made-whole e) (-> (Expr) Expr)
   (match e
