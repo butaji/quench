@@ -8,18 +8,19 @@
 (define (homes! g f) (-> (Gx Fn) int) (changes f g)
   (if (%lt (order-len f) MANY-BLOCKS) 0
       (begin (each-ordered (fn (b) (begin (%store b B-NEED #t) (each (fn (p) (begin (%store p I-BEFORE (%load b B-AT)) 0)) (%load b B-PARAMS)) (each (fn (v) (begin (%store v I-BEFORE (%load b B-AT)) 0)) (%load b B-BODY)))) f)
-             (each-ordered (fn (b) (begin (each (fn (v) (if (folded? v) 0 (homes-of! g (reads-of g v) (%load b B-AT)))) (%load b B-BODY)) (each (fn (e) (homes-of! g (edge-args e) (%load b B-AT))) (%load b B-SUCC)))) f)
+             (each-ordered (fn (b) (begin (each (fn (v) (if (folded? v) 0 (each-read (fn (x) (home-of! g x (%load b B-AT))) g v))) (%load b B-BODY)) (each (fn (e) (homes-of! g (edge-args e) (%load b B-AT))) (%load b B-SUCC)))) f)
              (let ((late (fold (fn (k vs) (let ((b (order-at f k))) (homes-onto g (%load b B-BODY) (homes-onto g (%load b B-PARAMS) vs)))) (quote ()) (range 0 (order-len f))))) (if (pair? late) (homes-live! g f late (len late)) 0)))))
 (define (homes-onto g xs vs) (-> (Gx (seq Ins) (seq Ins)) (seq Ins)) (fold (fn (x vs) (if (home? g x) (%cons x vs) vs)) vs xs))
-(define (homes-of! g xs k) (-> (Gx (seq Ins) int) int) (changes xs)
-  (each (fn (x) (if (if (none? x) #f (if (made-again? g x) #t (if (%lt FAR-BLOCKS (magnitude (%sub k (%load x I-BEFORE)))) (%le (%load x I-KIND) HELD-REF) #f))) (begin (%store x I-SPOT HOMED) 0) 0)) xs))
+(define (homes-of! g xs k) (-> (Gx (seq Ins) int) int) (changes xs) (each (fn (x) (home-of! g x k)) xs))
+(define (home-of! g x k) (-> (Gx Ins int) int) (changes x)
+  (if (if (none? x) #f (if (made-again? g x) #t (if (%lt FAR-BLOCKS (magnitude (%sub k (%load x I-BEFORE)))) (%le (%load x I-KIND) HELD-REF) #f))) (begin (%store x I-SPOT HOMED) 0) 0))
 
 ;; LATE has the homes from the last block that makes one to the first.
 (define (homes-live! g f late n) (-> (Gx Fn (seq Ins) int) int) (changes g f late)
   (let* ((wide (%add (%shr (%sub n 1) HOME-UP) 1)) (h (Homes (arr n (no-ins f)) (arr (%load f F-IDS) -1) (arr (%mul (order-len f) wide) 0) wide)))
     (begin (homes-numbered! h late 0) (%store g G-HOMES h)
            (each-ordered (fn (b) (let ((k (%load b B-AT)))
-                                   (begin (each (fn (v) (if (folded? v) 0 (each (fn (x) (home-read! g h x k)) (reads-of g v)))) (%load b B-BODY))
+                                   (begin (each (fn (v) (if (folded? v) 0 (each-read (fn (x) (home-read! g h x k)) g v))) (%load b B-BODY))
                                           (each (fn (e) (homes-given g (%load (edge-to e) B-PARAMS) (edge-args e) (fn (x) (home-read! g h x k)))) (%load b B-SUCC))))) f)
            (home-rounds! h f late)
            (each-home h 0 (fn (v) (begin (%store v I-SLOT (g-num g GN-HOMES)) (g-num! g GN-HOMES (%add (g-num g GN-HOMES) 1)))))
@@ -79,7 +80,7 @@
 (define (homes-passed! g b) (-> (Gx Blk) int) (changes g b)
   (if (%eq (%load (%load g G-HOMES) H-WIDE) 0) 0
       (let ((none (fn (v) (begin (if (home? g v) (%store v I-NEXT (quote ())) (quote ())) 0))))
-        (begin (if (may-collect? g b) (begin (each-home-out g b none) (each-home (%load g G-HOMES) (%load b B-AT) none)) 0) (each none (%load b B-PARAMS)) (each (fn (v) (begin (none v) (if (folded? v) 0 (each none (reads-of g v))))) (%load b B-BODY))))))
+        (begin (if (may-collect? g b) (begin (each-home-out g b none) (each-home (%load g G-HOMES) (%load b B-AT) none)) 0) (each none (%load b B-PARAMS)) (each (fn (v) (begin (none v) (if (folded? v) 0 (each-read none g v)))) (%load b B-BODY))))))
 (define (homes-held! g b) (-> (Gx Blk) int) (changes g)
   (if (if (%lt 0 (%load (%load g G-HOMES) H-WIDE)) (may-collect? g b) #f)
       (each-home (%load g G-HOMES) (%load b B-AT) (fn (v) (if (holds? v) (begin (%store g G-HELD (%cons v (%load g G-HELD))) 0) 0))) 0))

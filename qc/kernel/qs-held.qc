@@ -47,7 +47,7 @@
     ((call) (if (%load v I-FIXED) #f (%eq (mark-of calm (%load v I-NAME) 0) 0))) ((call_indirect) #t)
     ((tail) (cond ((%load v I-FIXED) #f) ((op-is? (i-a v) (quote func)) (%eq (mark-of calm (%load (i-a v) I-NAME) 0) 0)) (else #t))) (else #f)))
 (define (calm-fns fs) (-> ((seq Fn)) Marks)
-  (let ((calm (marked (%cons (quote kq_fault) (%cons (quote kq_sys) (map (fn (f) (%load f F-NAME)) fs)))))) (begin (calm-rounds! calm fs) calm)))
+  (let ((calm (marked (%cons (quote kq_fault) (%cons (quote kq_sys) (app (CALM-HELPERS) (map (fn (f) (%load f F-NAME)) fs))))))) (begin (calm-rounds! calm fs) calm)))
 (define (calm-rounds! calm fs) (-> (Marks (seq Fn)) int) (fills calm)
   (if (fold (fn (f changed) (let ((x (%load f F-NAME))) (if (if (%eq (mark-of calm x 0) 0) #t (not (loud-in? calm f))) changed (begin (tab-set calm x 0) #t)))) #f fs) (calm-rounds! calm fs) 0))
 (define (loud-in? calm f) (-> (Marks Fn) truth) (any? (fn (k) (any? (fn (v) (collects? calm v)) (%load (order-at f k) B-BODY))) (range 0 (order-len f))))

@@ -727,7 +727,7 @@
 (on-overflow (fn (f) (%poke (gc-at S-OVERFLOW) f)))
 (on-nomem (fn (f) (%poke (gc-at S-NOMEM) f)))
 ;; A large page is 2 MB at once: the first megabytes of a heap come in small ones, or a program that keeps one would pay for two.
-(LARGE-FROM 8388608)
+(LARGE-FROM 16777216)
 (HEAP-FIRST 67108864)
 (GROW-BYTES 65536)
 (GROW-WIDE 1048576)

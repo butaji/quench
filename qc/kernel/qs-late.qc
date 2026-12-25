@@ -1,12 +1,12 @@
 (define LATE-WORDS 5)
 (define LATE-COST 24)
-(define (late-parts cx e) (-> (PCx Expr) Expr)
+(define (late-parts cx e) (-> (PCx Expr) Expr) (fills cx)
   (match e
     ((Fun ps b) (Fun ps (late-body cx ps (late-parts cx b))))
     ((Let bs b) (Let (map (fn (c) (Bind (bind-name c) (match (join-in (list c)) ((Join _ ps j) (Fun ps (late-parts cx j))) (else (late-parts cx (bind-value c)))))) bs) (late-parts cx b)))
     ((If c a o) (If c (late-parts cx a) (late-parts cx o)))
     (else e)))
-(define (late-body cx ps b) (-> (PCx (seq sym) Expr) Expr)
+(define (late-body cx ps b) (-> (PCx (seq sym) Expr) Expr) (fills cx)
   (if (if (calls-none? b) #t (holds-join? b)) b (let ((r (late-tail cx ps (quote ()) b))) (if (calls-none? r) r b))))
 (define (holds-join? e) (-> (Expr) truth)
   (match e
@@ -24,7 +24,7 @@
     ((If _ a o) (if (call-free? a) (call-free? o) #f))
     ((Apply _ _) #f)
     (else #t)))
-(define (late-tail cx xs ns e) (-> (PCx (seq sym) (seq sym) Expr) Expr)
+(define (late-tail cx xs ns e) (-> (PCx (seq sym) (seq sym) Expr) Expr) (fills cx)
   (match e
     ((Let bs b)
      (cond ((if (one? bs) (lit? (bind-value (%car bs))) #f) (late-tail cx xs ns (known-in (inline-body cx b bs))))
@@ -34,12 +34,12 @@
            (else e)))
     ((If c a o) (If c (late-tail cx xs ns a) (if (among? c ns) (apart-of xs (late-tail cx xs ns o)) (late-tail cx xs ns o))))
     (else e)))
-(define (late-bind cx xs ns x v b) (-> (PCx (seq sym) (seq sym) sym Expr Expr) Expr)
+(define (late-bind cx xs ns x v b) (-> (PCx (seq sym) (seq sym) sym Expr Expr) Expr) (fills cx)
   (match v
     ((Let bs r) (late-tail cx xs ns (Let bs (Let (list (Bind x r)) b))))
     ((If c a o) (if (if (if (among? c ns) #t (if (lit? a) (lit? o) #f)) (%lt (late-size b) LATE-COST) #f) (late-tail cx xs ns (If c (Let (list (Bind x a)) b) (again-bound cx x o b))) (Let (list (Bind x v)) b)))
     (else (Let (list (Bind x v)) b))))
-(define (again-bound cx x o b) (-> (PCx sym Expr Expr) Expr) (let ((y (fresh cx x))) (Let (list (Bind y o)) (inline-body cx b (list (Bind x (Name y)))))))
+(define (again-bound cx x o b) (-> (PCx sym Expr Expr) Expr) (fills cx) (let ((y (fresh cx x))) (Let (list (Bind y o)) (inline-body cx b (list (Bind x (Name y)))))))
 (define (among? c ns) (-> (Expr (seq sym)) truth) (match c ((Name y) (if (mem? y ns) #t #f)) (else #f)))
 (define (number-names bs ns) (-> ((seq Bind) (seq sym)) (seq sym)) (fold (fn (c acc) (if (number-test? (bind-value c)) (%cons (bind-name c) acc) acc)) ns bs))
 (define (apart-of xs o) (-> ((seq sym) Expr) Expr)

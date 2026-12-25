@@ -52,7 +52,7 @@
 (define (all-atoms? xs) (if (pair? xs) (if (atom? (%car xs)) (all-atoms? (%cdr xs)) 0) 1))
 (define (table-room t) (%shr (cells-in t 0) 3))
 (define (cells-in t n) (if (pair? t) (cells-in (%cdr t) (if (pair? (%car t)) (cells-in (%car t) (%add n 1)) (%add n 1))) n))
-(define (uses st x) (hm-or (%load st R-CENSUS) x 0))
+(define (uses st x) (let* ((m (%load st R-CENSUS)) (c (tally-of (%load m (hash-slot m x)) x))) (if (%eq? c 0) 0 (%load c 1))))
 (define (simp-pass st t)
   (begin (ask! st (list (quote simp) (table-room t)))
          (tally! st t 1)

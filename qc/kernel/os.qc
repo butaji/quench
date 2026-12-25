@@ -675,18 +675,18 @@
 ;; Printed code comes into the running process as (DATA CODES CODE ...): its table of literals, the entries of it that hold a function's place, and the code, made for the next address for a table and the next one for code.
 ;; The table lies past the program's own words, where the collector does not look, and what it names is set down behind it: so what a unit adds is one piece of code and one of literals, and a copy of the program can make both.
 ;; Equal texts are one, those a program keeps before all others: names are compared by address first.
-(OS-PAGE 4096) (HEAD-WORDS 11) (HEAD-TABLE 8) (HEAD-CODE 16) (HEAD-STATICS 24) (HEAD-OPS 32) (HEAD-CODE-AT 40) (HEAD-STATICS-AT 48) (HEAD-KEY 56) (HEAD-HEAP 64) (HEAD-LINES 72) (HEAD-START 80)
+(TEXT-ROWS 512) (OS-PAGE 4096) (HEAD-WORDS 11) (HEAD-TABLE 8) (HEAD-CODE 16) (HEAD-STATICS 24) (HEAD-OPS 32) (HEAD-CODE-AT 40) (HEAD-STATICS-AT 48) (HEAD-KEY 56) (HEAD-HEAP 64) (HEAD-LINES 72) (HEAD-START 80)
 (os-paged (fn (n) (%and (%add n (%sub OS-PAGE 1)) (%sub 0 OS-PAGE))))
 ;; The text a program keeps that is equal to T, or else what MAKE gives for T, which is kept from now on.
 (os.sys-keep (fn (t) (os-named t (fn (x) x))))
 (os-table (fn () (%peek (gc-at S-TEXTS))))
-(os-texts-kept (fn () (let ((t (os-table))) (if (%null? t) (let ((b (%alloc 1024)) (z (%poke (gc-at S-TEXTS) b))) b) t))))
+(os-texts-kept (fn () (let ((t (os-table))) (if (%null? t) (let ((b (%alloc TEXT-ROWS)) (z (%poke (gc-at S-TEXTS) b))) b) t))))
 (os-rest-in (fn () (%peek (gc-at S-REST))))
 (os-header (fn () (%peek (gc-at S-HEADER))))
 (os-kept-types (quote ((sig os-rest-in (-> () (or nil (block int int int int)))) (sig os-header (-> () sym)) (sig os-text-at (-> (int) sym)) (sig os-table (-> () (or nil (block (rest (or (lits 0) (pair sym (seq sym)))))))))))
 (os-named
  (fn (t make)
-   (let ((b (os-texts-kept)) (h (%and (%hash t) 1023)) (all (%load b h)) (row (if (%ptr? all) all (quote ()))) (was (os-named-in row t)))
+   (let ((b (os-texts-kept)) (h (%and (%hash t) (%sub TEXT-ROWS 1))) (all (%load b h)) (row (if (%ptr? all) all (quote ()))) (was (os-named-in row t)))
      (if (%null? was) (let ((x (make t)) (z (%store b h (%cons x row)))) x) was))))
 (os-named-in (fn (row t) (if (%null? row) row (if (%eq? (%car row) t) (%car row) (os-named-in (%cdr row) t)))))
 (os-literals (fn (xs at) (if (%null? xs) at (let ((z (%poke at (os-literal (%car xs))))) (os-literals (%cdr xs) (%add at 8))))))
