@@ -11,11 +11,14 @@
   (let* ((n (%add (ls-names t 0) 1)) (home (hm-new n)) (own (hm-new n)) (near (hm-new n)) (read (hm-new n)) (esc (hm-new n)) (fns (hm-new n)) (s (%alloc SN-WORDS)))
     (begin (%store s SN-HOME home) (%store s SN-OWN own) (%store s SN-NEAR near) (%store s SN-READ read) (%store s SN-ESC esc) (%store s SN-FNS fns) (%store s SN-ASKED (%cons (quote ()) esc))
            (ls-binds s t) (ls-walk s 0 1 t) s)))
-(define (loop-slots st s t n)
+(define (loop-slots st s t n) (let ((u (loops-moved st s t))) (if (if (%eq? u t) #t (%eq n 0)) u (slots-again st t u n))))
+(define (loops-moved st s t)
   (let ((ds (ls-picks st s t (loops-in t))))
-    (if (%null? ds) (let ((u (lent st s t))) (if (if (%eq? u t) #t (%eq n 0)) t (loop-slots st (loops-seen u) u (%sub n 1))))
-        (let ((t2 (cr-moved st (hm-of (map (fn (d) (%cons (cr-fn (%car d)) d)) ds) (%add 1 (len ds))) (quote ()) t)))
-          (if (%eq n 0) t2 (loop-slots st (loops-seen t2) t2 (%sub n 1)))))))
+    (if (%null? ds) (lent st s t) (cr-moved st (hm-of (map (fn (d) (%cons (cr-fn (%car d)) d)) ds) (%add 1 (len ds))) (quote ()) t))))
+(define (slots-again st t u n) (let ((v (part-by st t u (fn (x) (part-slots st x (%sub n 1)))))) (loop-slots st (loops-seen v) v (%sub n 1))))
+(define (part-slots st t n)
+  (let* ((s (loops-seen t)) (u (loops-moved st s t)))
+    (if (if (%eq? u t) #t (%eq n 0)) u (part-by st t u (fn (x) (part-slots st x (%sub n 1)))))))
 (define (quoted? t) (if (pair? t) (%eq? (%car t) (quote quote)) #f))
 (define (ls-escaped s x) (fills s) (if (tab-get (%load s SN-ESC) x) 0 (begin (hm-put (%load s SN-ESC) x 1) 0)))
 (define (ls-add m x v) (fills m) (begin (hm-set m x (%cons v (hm-or m x (quote ())))) 0))
@@ -63,10 +66,9 @@
   (if (tab-get (%load s SN-ESC) x) ds
       (let ((d (ls-param st s x e (cadr e) 0 t)))
         (if (not (pair? d)) ds
-            (let ((held (%cons x (app (ls-near-of s (cadr (%car d))) (map (fn (f) (%car f)) (loops-in (caddr e)))))))
-              (if (any? (fn (y) (pair? (tab-get busy y))) held) ds
+            (let* ((p (cadr (%car d))) (held (%cons p (%cons x (map (fn (f) (%car f)) (loops-in (caddr e)))))) (taken? (fn (y) (pair? (tab-get busy y)))))
+              (if (if (any? taken? held) #t (any? taken? (hm-or (%load s SN-NEAR) p (quote ())))) ds
                   (begin (each (fn (y) (hm-put busy y 1)) held) (%cons d ds))))))))
-(define (ls-near-of s p) (rest-of (ls-family s (fn (y) #t) p (%cons (quote ()) (quote ())))))
 (define (ls-param st s x e ps at t)
   (if (pair? ps)
       (let ((r (if (pair? (hm-or (%load s SN-NEAR) (%car ps) (quote ()))) (ls-try st s x e (%car ps) at t) 0)))

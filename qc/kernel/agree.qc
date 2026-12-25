@@ -425,7 +425,10 @@
     ((Enter f as k) (match f ((Shut i _ _ _) (let ((now (ag-opened i known))) (if (%null? now) (Apart (quote opened-too-often)) (ag-meet j a (ag-open j f as k now) now m)))) (else (Apart (quote no-such-call)))))
     (else (Apart (quote no-such-call)))))
 
-(define (agreed st before after) (-> (sxb any any) (seq sym))
+(define (agreed st before after) (-> (sxb rterm rterm) (seq sym))
+  (let ((r (agreed-as-is st before after)))
+    (if (%null? r) r (let ((counted (counted-whole before))) (if (ag-equal? counted before) r (agreed-as-is st counted after))))))
+(define (agreed-as-is st before after) (-> (sxb rterm rterm) (seq sym))
   (cond ((%eq (equal? before after) 1) (quote ()))
         ((if (%lt SIZE-MOST (term-size before)) #t (%lt SIZE-MOST (term-size after))) (list1 (quote too-large)))
         (else (let* ((b (ag-unasked before)) (a (ag-unasked after))) (if (if (ag-large? b) (parts-agree? st (Sides b a)) #f) (quote ()) (agreed-whole st (Sides b a)))))))
