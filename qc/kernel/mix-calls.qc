@@ -12,7 +12,7 @@
     ((extern-watched) (mix-extern-watched a (call-givens b)))
     ((bta) (bta a (call-names b)))
     ((bta-extern) (bta-extern a (call-names b)))
-    ((whole) (unsent (one-fns (exports-out (whole-mix (exports-in (stated-in (with-records a)) (call-names b)))))))
+    ((whole) (own-named (one-fns (unsent (exports-out (whole-mix (exports-in (stated-in (with-records a)) (call-names b))))))))
     ((why) (let ((rows (call-givens b))) (list (mix a rows) (mix-why a rows))))
     ((agree-ranged) (map (fn (p) (if (ag-ranged? (Sides (kid p 1) (kid p 2))) 1 0)) (all-kids a)))
     ((agree-local) (map (fn (p) (if (ag-local-pair? (Sides (kid p 1) (kid p 2))) 1 0)) (all-kids a)))
