@@ -165,7 +165,7 @@
              (if d (begin (want! cx d) (direct-call cx d fv as))
                  (app-call cx (fn-code cx fv (len as)) fv as))))))
 (define (direct-call cx d fv as) (-> (PCx sym (or sym int) (seq (or sym int))) (or sym int)) (fills cx)
-  (let* ((n (len as)) (mask (mask-at cx d)) (level (gives-level (%load cx FACTS) d)) (sig (if (%eq (%and mask 3) 0) (sig-giving (level-kind level KIND-ANY) mask n) (sig-with mask n))) (r (got-call cx (app (list (quote call) sig d fv) as))))
+  (let* ((n (len as)) (mask (mask-at cx d)) (level (gives-level (%load cx FACTS) d)) (sig (if (%eq (%and mask 3) 0) (sig-giving (if (%eq level NEVER-SEEN) KIND-NUMBER (level-kind level KIND-ANY)) mask n) (sig-with mask n))) (r (got-call cx (app (list (quote call) sig d fv) as))))
     (begin (if (int-fits? level) (word-has! cx r level) 0) (raw-word cx r (%and mask 3)))))
 (define (app-call cx code f as) (fills cx) (got-call cx (app (list (quote call_indirect) (sig-of (len as)) code f) as)))
 (define (got-call cx xs) (-> (PCx (seq data)) (or sym int)) (fills cx) (let ((v (vl cx xs))) (begin (gc-turn! cx) v)))
