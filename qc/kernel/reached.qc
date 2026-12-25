@@ -25,7 +25,7 @@
          (let ((l (lone-let t)))
            (if (pair? l)
                (let ((v (reach-value w al (kp-value l)))) (if (given-part? v) (arm-reached w (%cons (%cons (kp-name l) v) al) (kp-body l)) (bound-in (kp-name l) v (arm-reached w al (kp-body l)))))
-               t)))
+               (reached-all al t))))
         (else (reached-all al t))))
 (define (arm-decided? w al t)
   (cond ((if-term? t) (given-part? (reach-value w al (cadr t))))

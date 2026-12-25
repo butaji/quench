@@ -576,7 +576,7 @@
       (kinds-of
        (fn (t x acc)
          (if (pair? x)
-             (if (%eq? (hd x) (quote or)) (kinds-in t (tl x) acc)
+             (if (if (%eq? (hd x) (quote or)) 1 (%eq? (hd x) (quote times))) (kinds-in t (if (%eq? (hd x) (quote times)) (tl (tl x)) (tl x)) acc)
                  (let ((_ (type-named t x)) (r (lookup form-kinds (hd x))))
                    (if r (with (nth r 1) (if (%eq? (hd x) (quote seq)) (with (quote list) acc) acc)) (refused (quote unknown-type) x))))
              (let ((k (lookup kind-table x))) (if k (with (nth k 1) acc) (kinds-named t x (lookup t x) acc))))))
