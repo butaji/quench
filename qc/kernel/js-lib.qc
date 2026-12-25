@@ -46,7 +46,7 @@
 (define (this-any v) (flat v))
 (define (this-text v) (-> (JSValue) sym) (if (text? v) v (to-string (coercible v))))
 (define (this-part v) (-> (JSValue) (or sym Joined)) (cond ((text? v) v) ((cut? v) v) (else (to-string (coercible v)))))
-(define (this-of-class v cls) (-> (JSValue sym) JSObject) (if (cls? v cls) v (throw-type (quote incompatible-receiver))))
+(define (this-of-class v cls) (-> (JSValue (class-name)) JSObject) (if (cls? v cls) v (throw-type (quote incompatible-receiver))))
 (define (this-typed v) (-> (JSValue) (class typed)) (if (cls? v (quote typed)) v (throw-type (quote incompatible-receiver))))
 (define (arg-any v) (flat v))
 (define (arg-num v) (-> (JSValue) (or int float)) (to-number v))
