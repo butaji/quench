@@ -53,28 +53,30 @@ Trusted are Lean, the semantics in `proof/Jones.lean`, and the extraction of QC 
 
 | | Apps that meet the goal | Mean ratio | Worst app | Quench | Bun 1.4.5 | Node 22.24 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Startup (`--help`) | 50 of 50 | 0.17 | 0.21 | 1.5 ms | 8.9 ms | 72.6 ms |
-| Peak memory | 50 of 50 | 0.15 | 0.19 | 4.2 MB | 27.9 MB | 59.9 MB |
-| Whole job | 50 of 50 | 0.24 | 0.35 | 2.3 ms | 9.6 ms | 73.4 ms |
+| Startup (`--help`) | 50 of 50 | 0.19 | 0.64 | 1.4 ms | 7.1 ms | 52.3 ms |
+| Peak memory | 47 of 50 | 0.22 | 0.89 | 6.8 MB | 28.8 MB | 60.0 MB |
+| Whole job | 47 of 50 | 0.23 | 0.61 | 1.8 ms | 7.5 ms | 52.7 ms |
 
-Compiled first with `quench aot`, the mean ratios are 0.09, 0.14 and 0.16; compiling is not counted.
+47 of 50 apps meet all three. Three don't: `40-slugify`, `47-metrics` and `49-sse-stream`. They print values that the parser can't prove to be text, so they start Node's whole library (about 25 MB) to be able to print an object as Node does.
 
-These are medians of 15 runs on one 4-core Linux machine (24 December 2026), means over the apps; ratios are geometric means. `QUENCH=target/quench-dev python3 bench/ts/run.py [--aot]` repeats them. `python3 bench/ts/order.py` renews the link orders that memory depends on.
+Compiled first with `quench aot`, the mean ratios are 0.10, 0.17 and 0.13, and the same three apps miss the memory goal; compiling is not counted.
+
+These are medians of 15 runs on one 4-core Linux machine (25 December 2026, a `build-dev` binary), means over the apps; ratios are geometric means. `QUENCH=target/quench-dev python3 bench/ts/run.py [--aot] [-n RUNS]` repeats them.
 
 **The lead is in short jobs.** On the same programs with larger inputs it shrinks and turns round (whole job, ms, median of 5):
 
 | | Input | Quench | Bun | Node |
 | --- | --- | --- | --- | --- |
-| CSV report | 10x | 13.0 | 13.4 | 96.1 |
-| | 100x | 139.2 | 37.0 | 104.3 |
-| Access log | 10x | 8.2 | 12.6 | 93.6 |
-| | 100x | 71.0 | 34.4 | 96.9 |
-| Cache simulation | 10x | 11.8 | 13.1 | 96.5 |
-| | 100x | 107.9 | 39.3 | 92.8 |
-| Payment check | 10x | 17.8 | 12.1 | 90.2 |
-| | 100x | 174.6 | 26.8 | 120.9 |
+| CSV report | 10x | 11.5 | 12.4 | 75.3 |
+| | 100x | 72.4 | 31.1 | 80.8 |
+| Access log | 10x | 4.9 | 11.4 | 72.6 |
+| | 100x | 44.8 | 28.8 | 76.6 |
+| Cache simulation | 10x | 7.7 | 11.2 | 72.6 |
+| | 100x | 62.9 | 32.8 | 74.5 |
+| Payment check | 10x | 13.2 | 10.9 | 73.3 |
+| | 100x | 110.4 | 22.9 | 97.0 |
 
-At 100 times the input Bun is 2 to 6.5 times faster than Quench, and Node is faster on three of the four.
+At 100 times the input Bun is 1.6 to 4.8 times faster than Quench, and Node is faster on the payment check.
 
 ## Two programs
 
@@ -106,7 +108,7 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 
 ## TypeScript
 
-`quench app.ts` runs with no build step. A `.ts` file that imports or exports is a module, as is every `.mts` file; any other `.ts` file is a script. Running a file does not check its types: `qx types app.ts` does, and refuses what it cannot prove.
+`quench app.ts` runs with no build step. A `.ts` file that imports or exports is a module, as is every `.mts` file; any other `.ts` file is a script. Running a file does not check its types: `qx types app.ts` does, and refuses what it cannot prove. A file that starts with `"use sound"` may also claim what no type proves, and each claim is tested as the program runs: `x!`, `JSON.parse(text) as T`, and `x as T` where `T` is a plain type such as `"low" | "high" | number`. A claim that does not hold throws a TypeError. `T` may be made of plain types, arrays, tuples, records, unions, `keyof`, and object types and interfaces declared in that file, or be `Error`; another class, a function or a generic type cannot be tested, so the checker refuses that cast. Node and `tsc` read the same file and ignore the word.
 
 `number` makes a program faster and never changes its answers. A variable that the types show to hold a float stays a raw float, so arithmetic skips the whole-number test that JS needs after each step. A value that breaks its annotation takes the JS path ([tests/ts-types.ts](tests/ts-types.ts)).
 
@@ -165,7 +167,7 @@ target/quench-dev --no-jit app.lua                # the second mode: no machine 
 | `qx show jones-places FILE` | List the type checker findings for generated JS or Lua functions counted by the second field of `qx show jones FILE`. P1 includes the runtime bindings from the language entry point. An unbound operand in a generated function fails the Jones measurement before baseline subtraction. |
 | `qx check jones-lua` / `qx check jones-js` | Require zero residual syntax and zero untyped places in each fixture, including the empty program and paired QC reference. Separately report positive differences in syntax, untyped places, work and conditionals after subtracting both baselines. Use `qx check jones-speed` for executed instruction budgets. |
 | `qx check jones-proof` | Prove typed Jones optimality of each fixture in QC, Lua and JS, or say what the residual keeps. Needs the `lean` of `proof/lean-toolchain` on `PATH`, so it is not part of the push check. The certificates stay in `target/jones-proof/`. |
-| `qx check residual-laws` | Run all residual checks with one mix image. For shorter runs use `ends-laws`, `parser-p1-laws`, `residual-p1-laws`, `typed-laws` or `step-laws` individually with `qx check`. |
+| `qx check residual-laws` | Run all residual checks with one mix image. For shorter runs use `ends-laws`, `parser-p1-laws`, `residual-p1-laws`, `typed-laws`, `step-laws` or `whole-laws` individually with `qx check`. |
 | `qx prof CMD ARGS` | Instructions per QC function |
 
 ## Layout

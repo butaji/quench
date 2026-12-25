@@ -19,6 +19,7 @@ t tests/lua-hot-count.lua
 t tests/lua-hot-empty-field.lua
 t tests/js-array-holes.js
 for m in '' --no-jit; do t $m tests/js-wasm-errors.js
+t $m tests/js-large-texts.js
 done
 t tests/js-global-read.js
 t tests/js-hot-class.js
@@ -48,6 +49,9 @@ t tests/js-switch.js
 t --no-jit tests/js-switch.js
 t tests/js-timers.js
 t tests/js-http.mjs
+t tests/js-http2.mjs
+t --no-jit tests/js-http2.mjs
+t tests/js-worker.mjs
 ok python3 tests/js-http.py target/quench-dev
 t tests/js-prototype-changes.js
 t --no-jit tests/js-prototype-changes.js

@@ -10,13 +10,22 @@
 (os-zeros-last (fn (p e) (if (%lt p e) (let ((z (%poke p (%block-at 0 0)))) (os-zeros-last (%add p WORD-BYTES) e)) 0)))
 (os-kind! (fn (a k) (%poke a (%add (%sub (%word a) (%read 1 a)) k))))
 (os-text (fn (s) (%add (%addr s) 24)))
-(os.bytes-new (fn (n) (let ((b (%blank n)) (a (%add (%addr b) 24)) (z (os-zeros a (%add a (%and (%add n 7) -8))))) b)))
+(os.bytes-new
+ (fn (n)
+   (if (%lt n LARGE-TEXT) (let ((b (%blank n)) (a (%add (%addr b) 24)) (z (os-zeros a (%add a n)))) b)
+       (let ((a (os-large-room (%add 24 (%and (%add n 7) -8)))) (l (%poke (%add a WORD-BYTES) n))) (%block-at (quote "") a)))))
+;; A large text takes new pages: the system gives each one as zeros when it is first used, also where a file was mapped.
+(FRESH-PAGES 16434)
+(os-large-room
+ (fn (all)
+   (let ((a (heap-made all)) (e (%add a all)) (from (gc-up (%add a 24) SEG-PAGE)) (to (%and e (%sub 0 SEG-PAGE))) (x (os-zeros (%add a 16) from)) (y (os-zeros to e)) (h (%poke a (%or (%shl (%sub (%shr all 3) 1) HDR-SIZE-SHIFT) K-STR))) (g (os-map-file from (%sub to from) 3 FRESH-PAGES -1 0)))
+     a)))
 (os-words (fn (from to e) (%move to from (%sub e from))))
 (os.copy
  (fn (b)
-   (let ((n (if (%ptr? b) (if (%eq (%read 1 (%addr b)) K-STR) (%and (%shr (%word (%addr b)) HDR-SIZE-SHIFT) HDR-SIZE-MASK) (%len b)) (%len b))) (c (%alloc n)) (a (%addr b)) (d (%addr c))
-         (k (os-kind! d (%read 1 a))) (w (os-words (%add a WORD-BYTES) (%add d WORD-BYTES) (%add a (%shl (%add n 1) 3)))))
-     (%block-at b d))))
+   (if (if (%ptr? b) (%eq (%read 1 (%addr b)) K-STR) 0)
+       (let ((c (%blank (%byte-len b))) (a (%addr b)) (w (os-words (%add a WORD-BYTES) (%add (%addr c) WORD-BYTES) (%add a (%shl (%add 1 (os-block-size b)) 3))))) c)
+       (%grown b (%len b) (quote ())))))
 (os-move (fn (from i to j n) (%move (%add (os-text to) j) (%add (os-text from) i) n)))
 (os-size (fn (xs n) (if (%eq? (%kind xs) (quote list)) (os-size (%cdr xs) (%add n (if (%eq? (%kind (%car xs)) (quote sym)) (%byte-len (%car xs)) 1))) n)))
 (os-pour
@@ -39,7 +48,8 @@
        (if (%eq (%read 1 (%add a i)) c)
            (if (if (%eq ln 1) 1 (os-same t (%add i 1) w 1 ln)) i (os-seek t a w ln last (%add i 1) c))
            (os-seek t a w ln last (%add i (if (%lt (%add i 8) last) (os-first-in t i c) 1)) c)))))
-(os-first-in (fn (t i c) (let ((x (%xor (%get64 t i) (%mul c LOW-BYTES))) (z (%and (%shr (%and (%sub x LOW-BYTES) (%xor x -1)) 7) LOW-BYTES))) (if (%eq z 0) 8 (%and (%shr (%mul (%and z (%sub 0 z)) BYTE-PLACES) 56) 7)))))
+(os-first-in (fn (t i c) (os-byte-at (%add (os-text t) i) c)))
+(os-byte-at (fn (at c) (let ((x (%xor (%read 8 at) (%mul c LOW-BYTES))) (z (%and (%shr (%and (%sub x LOW-BYTES) (%xor x -1)) 7) LOW-BYTES))) (if (%eq z 0) 8 (%and (%shr (%mul (%and z (%sub 0 z)) BYTE-PLACES) 56) 7)))))
 (os-same (fn (s i n j ln) (if (%lt j ln) (if (%eq (%symbyte s i) (%symbyte n j)) (os-same s (%add i 1) n (%add j 1) ln) 0) 1)))
 (os-die (fn (why) (os-dies why)))
 ;; The words go out one by one, so an end takes no memory.
@@ -318,7 +328,7 @@
 (os-said (fn (w) (os.symbytes (os-labels (os-turned (%car w) (quote ())) (if (%null? (%cdr w)) (quote ()) (os-again (%car w) (quote ()))) (quote ()) 0 (quote ())))))
 (os-and (fn (part w) (%cons (%cons part (%car w)) (%cdr w))))
 (os-turned (fn (xs got) (if (%null? xs) got (os-turned (%cdr xs) (%cons (%car xs) got)))))
-(os-int-text (fn (n0) (let ((n (%or n0 0)) (k (os-int-len n 1)) (t (os.bytes-new (if (%lt n 0) (%add k 1) k))) (s (if (%lt n 0) (%byte-set t 0 45) 0)) (d (os-int-end t (%sub (%byte-len t) 1) n))) t)))
+(os-int-text (fn (n0) (let ((n (%or n0 0)) (k (os-int-len n 1)) (t (%blank (if (%lt n 0) (%add k 1) k))) (s (if (%lt n 0) (%byte-set t 0 45) 0)) (d (os-int-end t (%sub (%byte-len t) 1) n))) t)))
 (os-int-len (fn (n k) (if (if (%lt n 10) (%lt -10 n) 0) k (if (if (%lt n 100) (%lt -100 n) 0) (%add k 1) (os-int-len (%div n 100) (%add k 2))))))
 (os-int-end (fn (t at n) (let ((q (%div n 10)) (d (%sub n (%mul q 10))) (b (%byte-set t at (%add 48 (if (%lt d 0) (%sub 0 d) d))))) (if (%eq q 0) t (os-int-end t (%sub at 1) q)))))
 (os-int-codes (fn (n got) (let ((q (%div n 10)) (d (%sub n (%mul q 10))) (more (%cons (%add 48 (if (%lt d 0) (%sub 0 d) d)) got))) (if (%eq q 0) more (os-int-codes q more)))))
@@ -654,7 +664,7 @@
      (if (if (%eq s 0) 1 (if (%lt at stack) 1 (%le (%add stack SEG-PAGE) at))) (os-dies (quote "segmentation fault"))
          (if (%ptr? h)
              (if (if (%eq (gc-st S-IN-REFILL) 1) (if (%eq (gc-st S-ROOM) 0) (%le (%add stack 16384) at) 0) 0) (seg-room stack 3)
-                 (let ((a (seg-room-shut)) (m (seg-try-in s (gc-st S-TRY))))
+                 (let ((a (seg-room-shut)) (m (seg-try-in s (gc-st S-TRY))) (d (seg-gone)))
                    (if (%eq m 0) (seg-again s) (%seg-start (gc-at S-SPARE) (%and (%sub (seg-of m (%shl TRY-SP 3)) 256) -16) seg-hooked (%add (seg-of m (%shl TRY-SP 3)) 56)))))
              (os-dies (quote "stack overflow")))))))
 ;; The innermost try with room for the handler above it. One too near the end of the stack is closed and the next one takes the error, and so is one whose own start overflowed.
@@ -663,6 +673,8 @@
    (if (%eq m 0) 0
        (if (%lt (seg-of m (%shl TRY-SP 3)) (%add (seg-stack s) (%add SEG-PAGE SEG-ROOM)))
            (let ((a (%poke s (%peek (%add m (%shl TRY-OLD 3))))) (up (seg-of m (%shl TRY-UP 3))) (b (gc-set S-TRY up))) (seg-try-in s up)) m))))
+;; What only the calls that overflowed held is garbage now: a full collection is due, and the next room asked for runs it.
+(seg-gone (fn () (let ((all (gc-set S-MINORS 0)) (due (gc-set S-SPENT (gc-st S-BUDGET)))) (gc-set S-LOOK 0))))
 ;; The body that overflowed is gone: the pages it used are given back, and the handler takes its place.
 (seg-again
  (fn (s)
