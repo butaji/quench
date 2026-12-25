@@ -194,7 +194,7 @@
            (if (%null? sig) in (match sig ((LuaSig low _ kinds gives) (nm-put in n (LuaSig low #t (if (%eq (len kinds) (len (exprs-in args))) (map2 kind-joined kinds (map (fn (a) (kind-of (lua-ex a vs vw))) (exprs-in args))) kinds) gives))))))))
          (else in))))
     (else sigs)))
-(define (asks-all es vs vw sigs) (-> ((seq Expr) LuaVars LuaView LuaSigs) LuaSigs) (fold (fn (e acc) (asks-in e vs vw acc)) sigs es))
+(define (asks-all es vs vw sigs) (-> ((seq Expr) LuaVars LuaView LuaSigs) LuaSigs) (if (%null? es) sigs (asks-all (%cdr es) vs vw (asks-in (%car es) vs vw sigs))))
 (define (sig-gives n kind sigs) (-> (sym sym LuaSigs) LuaSigs)
   (let ((sig (nm-get sigs n (quote ())))) (if (%null? sig) sigs (match sig ((LuaSig low asked kinds gives) (nm-put sigs n (LuaSig low asked kinds (kind-joined gives kind))))))))
 (define (scan-all ss vs vw sigs) (-> ((seq Stmt) LuaVars LuaView LuaSigs) LuaSigs)
@@ -216,7 +216,7 @@
     ((ForNum n a b _ body _ _) (scan-all (stmts-in body) (with-local vs n (loop-kind a b vs vw) #f) vw (asks-in b vs vw (asks-in a vs vw sigs))))
     (else sigs)))
 (define (loop-room kind free? vs) (-> (sym truth LuaVars) LuaVars) (match vs ((LuaVars i f at) (if (%eq? kind (quote int)) (if free? vs (LuaVars (%add i 1) f at)) (LuaVars i (%add f 1) at)))))
-(define (sets? n ss) (-> (sym (seq Stmt)) truth) (if (%null? ss) #f (if (sets-one? n (%car ss)) #t (sets? n (%cdr ss)))))
+(define (sets? n ss) (-> (sym (seq Stmt)) truth) (any? (fn (s) (sets-one? n s)) ss))
 (define (sets-one? n s) (-> (sym Stmt) truth)
   (match s
     ((Assign ts _ _ _) (match ts ((Targets items) (any? (fn (t) (match t ((Var m) (%eq? m n)) (else #f))) items))))

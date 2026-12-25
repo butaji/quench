@@ -8,7 +8,7 @@
         ((%eq? (%car t) (quote let)) (binders-of-term (caddr t) (fold (fn (b acc) (binders-of-term (cadr b) (%cons (%car b) acc))) acc (cadr t))))
         (else (fold (fn (x acc) (binders-of-term x acc)) acc t))))
 (define (proven-in d) (-> (data) data) (proven-of (term-in d)))
-(define (terms-in d) (-> (data) rterms) (if (pair? d) (%cons (term-in (%car d)) (terms-in (%cdr d))) (quote ())))
+(define (terms-in d) (-> (data) rterms) (map term-in (all-kids d)))
 (define (given-binds d) (-> (data) rbinds) (if (pair? d) (%cons (list (name-in-term (kid (%car d) 0)) (term-in (kid (%car d) 1))) (given-binds (%cdr d))) (quote ())))
 (define (term-in d) (-> (data) rterm)
   (cond ((sym? d) d) ((not (pair? d)) (if (int? d) d (if (flt? d) d (list (quote quote) d))))
