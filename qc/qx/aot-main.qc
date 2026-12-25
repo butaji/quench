@@ -14,7 +14,7 @@
                     (list (quote Call) (list (quote Ident) (quote __quench_main) 0)
                           (list (list (quote FuncExpr) (quote ()) (map word-of (quote ("exports" "require" "module" "__filename" "__dirname"))) (kid tree 1) 0 0 (quote ()) 0 (nodes-facts (kid tree 1)))) 0) 0))
         (kid tree 2) (kid tree 3)))
-(define (js-inputs tree file) (if (if (asks-node? (kid tree 1)) #t (makes-own? (kid tree 1))) (js-rows "node" (node-script tree) file) (js-rows "js" tree file)))
+(define (js-inputs tree file) (if (node-needed? (kid tree 1)) (js-rows "node" (node-script tree) file) (js-rows "js" tree file)))
 (define (js-rows home tree file) (%cons home (list (list (quote js-tree) tree (quote syntax)) (list (quote js-path) file))))
 (define (home-and-inputs lang file)
   (let ((src (must-read file)))

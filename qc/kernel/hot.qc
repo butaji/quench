@@ -12,7 +12,7 @@
         (else (let ((n (%car names)))
           (%cons (%cons (%car n) (%cons (%car unit) (%cdr n))) (unit-facts (%cdr names) (%cdr unit)))))))
 (define (unit-arity-error why) (begin (%sys-out 2 why) (%exit 1)))
-(define (row-name r i) (let ((x (nth r i))) (if (sym? x) x "")))
+(define (row-name r i) (text-or-empty (nth r i)))
 (define (row-fn? r) (%eq? (nth r 1) (quote fn)))
 (define (row-in? r rows) (-> ((seq data) (seq (seq data))) bool)
   (if (%null? rows) #f (if (%eq? (row-name r 0) (row-name (%car rows) 0)) #t (row-in? r (%cdr rows)))))

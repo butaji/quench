@@ -69,6 +69,7 @@
 (define (head-is? e h) (if (pair? e) (%eq? (%car e) h) #f))
 (define (first-or xs none) (if (%null? xs) none (%car xs)))
 (define (last-from x more) (if (%null? more) x (last-from (%car more) (%cdr more))))
+(define (cells-to t n most) (cond ((not (pair? t)) n) ((%lt most n) n) (else (cells-to (%cdr t) (cells-to (%car t) (%add n 1) most) most))))
 (define (one? xs) (if (%null? xs) #f (%null? (%cdr xs))))
 (define (between xs by) (if (%null? xs) xs (if (%null? (%cdr xs)) xs (%cons (%car xs) (%cons by (between (%cdr xs) by))))))
 (define (heads xs) (map (fn (x) (%car x)) xs))
@@ -106,3 +107,5 @@
   (if (pair? a) (if (pair? b) (if (same-data? (%car a) (%car b)) (same-data? (%cdr a) (%cdr b)) #f) #f) (if (%eq? a b) #t #f)))
 (define (tl t) (if (pair? t) (%cdr t) (quote ())))
 (define (uint-codes n) (-> (int) (seq int)) (if (%lt n 128) (list n) (%cons (%or (%and n 127) 128) (uint-codes (%shr n 7)))))
+(define (text-or-empty v) (if (sym? v) v ""))
+(define (kid-text t i) (text-or-empty (kid t i)))
