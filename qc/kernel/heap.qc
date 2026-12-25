@@ -517,7 +517,7 @@
 (gc-point (fn () (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (gc-pause))))
 ;; With the collector stopped there is nothing to ask for: the room at hand would go for nothing.
 (gc-pause (fn () (if (if (%eq (gc-st S-QUIET) 0) (%lt (gc-filled) (gc-st S-BUDGET)) 1) 0 (gc-now))))
-(heap-full! (fn () (let ((quiet (gc-st S-QUIET)) (on (gc-set S-QUIET 0)) (all (gc-set S-MINORS 0)) (due (gc-set S-SPENT (gc-st S-BUDGET))) (r (gc-now))) (gc-set S-QUIET quiet))))
+(heap-full! (fn () (let ((quiet (gc-st S-QUIET)) (on (gc-set S-QUIET 0)) (all (gc-set S-MINORS 0)) (due (gc-set S-SPENT (gc-st S-BUDGET))) (r (gc-now)) (steps (gc-set S-STEPS 0))) (gc-set S-QUIET quiet))))
 ;; A program's image is sealed: what lives in it is marked for good, lies below the heap and is never traced again. A bit for each word says which
 ;; ones may hold a pointer. A young collection finds the image's changed objects in the log, a full one on the pages the program has written.
 (OLD-PAGE 4096)
@@ -718,7 +718,7 @@
 ;; It borrows room as well: what it makes is dead when it ends, so a collection then has little to trace, and one in its middle has it all.
 (STEP-ROOM 4194304)
 (heap-apart (fn (f) (let ((h (gc-hook)) (off (gc-set S-HOOK 0)) (was (gc-st S-GCS)) (live (gc-own-live)) (given (gc-given-out)) (used (gc-used)) (more (gc-set S-BUDGET (%add (gc-st S-BUDGET) STEP-ROOM))) (r (f)) (kept (if (%eq was (gc-st S-GCS)) 0 (gc-step-kept (%sub (gc-own-live) live) (%sub (gc-given-out) given)))) (own (gc-set S-STEP-NEW (%add (gc-st S-STEP-NEW) (gc-larger 0 (%sub (gc-used) used))))) (back (gc-repaid was)) (on (if (%ptr? h) (heap-on-ready! h) 0))) r)))
-;; What a step made stays out of the count as long as it is there: S-STEP-NEW until the next collection, then S-STEPS, by which the program's own part did not grow.
+;; What a step made stays out of the count as long as it is there: S-STEP-NEW until the next collection, then S-STEPS, by which the program's own part did not grow. A program that asks for a full collection gets the true count.
 (gc-within (fn (n most) (gc-larger 0 (gc-smaller n most))))
 (gc-own-live (fn () (%sub (gc-st S-LIVE) (gc-st S-STEPS))))
 (gc-step-kept (fn (grown given) (gc-set S-STEPS (%add (gc-st S-STEPS) (gc-within grown given)))))

@@ -238,7 +238,7 @@
 (define (state-word cx i) (fills cx) (memory cx (state-kind i) (list (quote %stt)) (%mul 8 i)))
 ;; Every value says what it is where it is made: what is read from memory and what a call gives, which no operation tells.
 (define (born cx kind xs) (-> (PCx int (seq data)) (or sym int)) (fills cx) (let ((v (vl cx xs))) (begin (emit! cx (list (quote is) v kind)) v)))
-(define (memory cx kind p off) (-> (PCx int data int) (or sym int)) (fills cx) (born cx kind (list (quote load) (quote i64) (TRUSTED) p off)))
+(define (memory cx kind p off) (-> (PCx int (or sym int (seq data)) int) (or sym int)) (fills cx) (born cx kind (list (quote load) (quote i64) (TRUSTED) p off)))
 (define (state-kind i) (-> (int) int)
   (let ((one? (fn (xs) (any? (fn (x) (%eq x i)) xs))))
     (cond ((one? (list (S-RESULT) (S-SECOND) (S-OLD) (S-OLD-NEW))) KIND-ANY) ((one? (list (S-FAR))) KIND-REF)
