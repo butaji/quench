@@ -8,7 +8,7 @@
   (cond ((%eq? (%kind q) (quote int)) (const! st q))
         ((%eq? (%kind q) (quote float)) (kinds! st (float-side q)))
         ((%null? q) (kinds! st 64))
-        ((pair? q) (cell! st (data-type! st (%car q)) (data-type! st (%cdr q))))
+        ((pair? q) (let ((a (data-type! st (%car q))) (b (data-type! st (%cdr q)))) (once! st LIT-CELLS (pair-key a b) (fn (i) (Cell i a b)))))
         (else (const! st q))))
 (define (type-of-expr! st e env facts) (-> (State Expr Env Facts) Type)
   (match e
