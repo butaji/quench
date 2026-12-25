@@ -338,7 +338,7 @@
 (data Notes (Notes (fresh (seq Ins)) (owed (seq Owed)) (at (seq Ins)) (new (seq Ins))))
 (data (NoteTab bare) (InNotes (words (block (rest (seq Notes))))))
 (define (is-in? v vs) (-> (Ins (seq Ins)) truth) (any? (fn (w) (if (%eq? v w) #t #f)) vs))
-(define (parts-of v) (-> (Ins) (seq Ins)) (if (if (none? v) #t (%eq (%load v I-KIND) KIND-RAW)) (quote ()) (%cons v (case (i-op v) ((iadd isub) (app (parts-of (i-a v)) (if (konst? (i-b v)) (quote ()) (parts-of (i-b v))))) (else (quote ()))))))
+(define (parts-of v) (-> (Ins) (seq Ins)) (if (if (none? v) #t (%eq (%load v I-KIND) KIND-RAW)) (quote ()) (%cons v (case (i-op v) ((beside) (parts-of (i-a v))) ((iadd isub) (app (parts-of (i-a v)) (if (konst? (i-b v)) (quote ()) (parts-of (i-b v))))) (else (quote ()))))))
 (define (in-one? xs ys) (-> ((seq Ins) (seq Ins)) truth) (any? (fn (x) (is-in? x ys)) xs))
 (define (at-state? v state w) (-> (Ins int int) truth) (if (konst? (i-a v)) (%eq (%add (i-imm (i-a v)) (i-imm v)) (%add state (%mul 8 w))) #f))
 (define (makes-room? v) (-> (Ins) truth) (if (op-is? v (quote call)) (%eq? (%load v I-NAME) (quote kq.refill)) #f))
