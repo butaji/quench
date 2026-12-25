@@ -139,7 +139,7 @@
       (let* ((cb (self-cell)) (go (mk env home cb)))
         (wrap (if derived (fn (this n a b c nt) (go TDZ n a b c nt)) go) cb)))))
 (define (class-call-check nt name) (-> ((or JSObject nil) sym) int) (if (%null? nt) (class-called name) 0))
-(define (class-called name) (-> (sym) never) (begin (quote apart) (throw-type (tjoin (list "Class constructor" (if (%eq? name EMPTY) "s" (tjoin (list " " name) EMPTY)) " cannot be invoked without 'new'") EMPTY))))
+(define (class-called name) (-> (sym) never) (begin (quote apart) (throw-type (tjoin (list "Class constructor" (if (if (%eq? name EMPTY) #t (%eq? name "%dyn")) "s" (tjoin (list " " name) EMPTY)) " cannot be invoked without 'new'") EMPTY))))
 (define (class-proto-of sup) (-> (JSValue) (or JSObject Sentinel))
   (let ((pp (js-get sup (quote prototype))))
     (if (obj? pp) pp (if (%eq? pp NULL) NULL (throw-type (quote not-object))))))
