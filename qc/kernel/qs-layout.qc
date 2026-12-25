@@ -44,7 +44,7 @@
            (enter! g b k) (held-from! g b) (g-num! g GN-POS 0) (g-num! g GN-CALL (last-call body 0 -1))
            (let ((end (forms-code! g b body (Stops))))
              (begin (%store b B-UPTO (here-at g))
-                    (%store b B-EXIT (holds-in g 0))
+                    (%store b B-EXIT (holds-in g 31 (quote ())))
                     (each (fn (h) (let ((v (%load h 0))) (begin (%store v I-NEXT (quote ())) (%store v I-REG NO-REG) 0))) (%load b B-EXIT))
                     (homes-passed! g b)
                     (each-out g b (fn (v d) (begin (%store v I-NEXT (quote ())) 0)))
