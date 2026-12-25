@@ -2,7 +2,7 @@
  (type entry-ids (or nil int (pair entry-ids entry-ids))) (takes add-entry-id entry-ids int) (gives add-entry-id entry-ids)
  (type names (seq rname)) (type formbinds (seq (pair sym rterm))) (type formnames (or (lits none) formbinds)) (type syms (seq sym)) (type rname (sealed name-kept (but quote let fn if reset shift (ops)))) (type origin (or leaf rnode (pair (lits key) (pair data nil)) (pair (lits param) (pair int (pair int nil))) (pair (lits rest) (pair int nil))))
  (takes name-ended sym sym) (gives name-ended sym) (takes named-other? rname rterm) (takes let-idle rname rterm) (gives let-idle rbind) (takes let-bind rname rterm)
- (gives let-bind rbind) (takes let-made (pair rbind rbinds) rterm) (gives let-made rlet) (gives bound-in rlet) (takes lambda-of bnames rterm) (gives lambda-of rlam)
+ (gives let-bind rbind) (takes read-early _ _ rterm) (takes early-among _ _ rterms) (gives early-among (or sym int)) (takes early-let _ _ rbinds rterm) (gives early-let (or sym int)) (takes early-bound _ _ rbinds rterm) (gives early-bound (or sym int)) (takes early-under _ (seq rname) _) (gives early-under (or sym int)) (takes ended-step steprest) (gives ended-step steprest) (takes whole-handed sxb rterm) (gives whole-handed rterm) (takes whole-ended sxb rterm) (gives whole-ended rterm) (takes let-made (pair rbind rbinds) rterm) (gives let-made rlet) (gives bound-in rlet) (takes lambda-of bnames rterm) (gives lambda-of rlam)
  (takes test-of rterm rterm rterm) (gives test-of rif) (takes name-kept sym) (gives name-kept rname) (takes born sym origin) (gives born rname)
  (takes origin-facts origin) (gives origin-facts FactSet) (takes facts-from rterm) (gives facts-from FactSet) (type bnames (seq rname)) (type rbind (sealed let-bind (pair rname (pair rterm nil))))
  (type rbinds (seq rbind)) (type rterms (seq rterm)) (type leaf (or sym int float)) (type rterm (or leaf rnode)) (takes consts-quoted rterm) (gives consts-quoted rterm)
@@ -39,24 +39,24 @@
  (takes kn-date snfacts rnode) (takes kn-field? sym) (gives kn-place sym) (gives kn-ended-all snfacts) (gives kn-date sym) (takes kn-with snfacts rterm (seq sym))
  (takes kn-ends snfacts sym sym) (takes kn-place rterm) (takes sn-past snlook snst snfacts rterm) (gives sn-past snfacts) (takes sn-next snlook snst snfacts sym rterm snfact) (gives sn-next snfacts)
  (takes name-told rname FactSet truth) (gives name-told rname)
- (takes read-early rbinds)
+
  (gives read-early (or sym int))
- (takes read-early-in rbinds _)
- (gives read-early-in (or sym int))
- (takes early-name _ rterm)
- (takes early-args _ rterms)
- (gives early-args (or sym int))
- (takes binders-off _ rbinds)
- (takes early-values _ rbinds)
- (gives early-values (or sym int))
- (takes early-refused sym)
+
+
+
+
+
+
+
+
+
  (takes code-checked rterm)
  (gives code-checked int)
- (takes values-checked rbinds)
- (gives values-checked int)
- (takes parts-checked rterms)
- (gives parts-checked int)
- (gives early-name (or sym int))
+
+
+
+
+
  (takes fn-made? rterm)
  (gives fn-made? truth))
 ((printer types)
@@ -585,7 +585,7 @@
  (takes rn-bind rbind renst) (gives rn-op (pair rterm renst)) (takes rn-op ropnode renst) (takes zeros int int stores) (takes first-stores sym rterm int stores) (gives first-stores stores)
  (takes all-stored? int int stores) (gives short-name (pair rname renst)) (takes short-name rname renst) (takes ref-name sym renst) (gives ref-name (pair sym renst)) (gives renamed (pair rname renst))
  (takes renamed sym renst) (takes count-named sym sym renst) (gives count-named (pair rname renst)) (takes answer-stem sym rterm) (gives answer-stem sym) (type keys (pair valcells (pair int (pair seenmap (pair int (pair ints (pair ratoms (pair int (pair hnames nil)))))))))
- (takes skel sxb keys val) (takes skel-all sxb keys (seq val)) (takes skel-cells sxb keys _) (takes skel-cell sxb keys _) (takes skel-marked sxb keys _ _ tables) (gives skel-marked (pair skelcells keys)) (takes skel-cell-used sxb keys _ _ tables) (gives skel-cell-used (pair skelcell keys)) (takes value-used? int _) (takes liftable-fn? val tables) (takes told-at int int trie) (gives told-at (or int toldlam)) (takes value-used-in? int _) (takes called-var? _) (takes ids-have? int _) (takes seen-get keys cellof) (takes seen-put keys cellof int)
+ (takes skel sxb keys val) (takes skel-all sxb keys (seq val)) (takes skel-cells sxb keys _) (takes skel-cell sxb keys _) (takes skel-marked sxb keys _ _ _ tables) (gives skel-marked (pair skelcells keys)) (takes skel-cell-used sxb keys _ _ tables) (gives skel-cell-used (pair skelcell keys)) (takes value-used? int _) (takes liftable-fn? val tables) (takes told-at int int trie _ _) (takes entry-has? int int trie) (gives entry-has? truth) (takes value-used-in? int _) (takes called-var? _) (takes ids-have? int _) (takes seen-get keys cellof) (takes seen-put keys cellof int)
  (takes hole keys _) (gives skel-all (pair (seq skelv) keys)) (gives skel-cells (pair skelcells keys)) (gives skel-cell (pair skelcell keys)) (gives seen-put keys) (gives seen-get (or (lits 0) (pair any int)))
  (takes variant sxb (pair ratoms (pair ints valcells)) (or (pair (lits L) (pair int (pair skelcells nil))) (pair (lits M) (pair int (pair (pair (seq skelv) skelcells) nil)))) _ (or sym nil) _ _) (takes holes-of (seq holed) vals _ syms) (gives skel (pair skelv keys)) (gives hole (pair (pair (lits H) (pair int nil)) keys)) (type hst (pair (seq hword) int)) (type hres (pair rterm hst))
  (type hbinds (pair rbinds hst)) (takes held-alone hst rterm) (gives held-alone hres) (takes held-in hst rterm) (gives held-in hres) (takes held-sub hst _)
@@ -765,7 +765,7 @@
  (gives named-open (or nil (pair rterm nil)))
  (takes reached-open tellook snst sym rterms names rterm)
  (gives reached-open (or nil (pair rterm nil)))
- (takes own-names? names rterms)
+ (takes reads-any? _ names rterm) (takes bound-within _ names rterm) (gives bound-within names) (takes own-names? names rterms)
  (gives own-names? truth)
  (takes late-given names rterms)
  (gives late-given renaming)
