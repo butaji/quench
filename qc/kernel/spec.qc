@@ -289,7 +289,7 @@
     ((P) (both-hash (both-hash 13 (known-hash st (cadr v))) (known-hash st (%cdr (%cdr v)))))
     ((Q) (both-hash (part-hash (part-hash 17 (%hash (%cdr (%cdr (%cdr v))))) (cadr v)) (known-hash st (caddr v))))
     (else 0)))
-(define (named-hash n x h) (-> (any any int) int) (if (sym? n) (part-hash 3 n) (if (%eq? n SMALL) (part-hash h x) 0)))
+(define (named-hash n x h) (-> (vname any int) int) (if (sym? n) (part-hash 3 n) (if (%eq? n SMALL) (part-hash h x) 0)))
 (define (part-hash h x) (%add 1 (hkey-by x h 31 1000000007)))
 (define (both-hash a b) (if (%eq a 0) 0 (if (%eq b 0) 0 (part-hash a b))))
 (define (static-block st n) (let ((i (%load st R-NBLOCKS))) (begin (ask! st (list (quote block) n)) (%cons (quote B) i))))

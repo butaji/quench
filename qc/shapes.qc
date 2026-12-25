@@ -399,7 +399,7 @@
  (gives first-stores stores) (takes all-stored? int int stores) (gives short-name (pair sym renst)) (takes short-name sym renst) (gives renamed (pair sym renst)) (takes renamed sym renst)
  (type hnames (or nil (pair int (seq (pair sym int))) (block (rest hnames)))) (type seenmap (or nil (pair int (seq (pair any int))) (block (rest seenmap))))
  (type keys (pair valcells (pair int (pair seenmap (pair int (pair captures (pair ratoms (pair int (pair hnames nil))))))))) (takes skel sxb keys val) (takes skel-args sxb keys (seq binding-mode) (seq val)) (takes skel-items sxb keys val) (takes skel-item sxb keys val)
- (takes skel-cells sxb keys env) (takes made-on keys fval) (takes skel-cell sxb keys vcell) (takes seen-get keys vcell) (takes seen-put keys vcell int) (takes hole keys _ sym) (takes hole-put keys _ sym truth)
+ (takes skel-cells sxb keys env) (takes made-on keys fval) (takes skel-cell sxb keys vcell) (takes seen-get keys vcell) (takes seen-put keys vcell int) (takes hole keys ratom sym) (takes hole-put keys ratom sym truth)
  (gives skel-args (pair (seq skelv) keys)) (gives skel-items (pair skelv keys)) (gives skel-item (pair skelv keys)) (gives skel-cells (pair skelcells keys)) (gives skel-cell (pair skelcell keys)) (gives seen-put keys) (gives seen-get (or (lits 0) (pair any int)))
  (takes variant sxb (pair ratoms (pair captures valcells)) holenames (or (pair (lits L) (pair int (pair skelcells nil))) (pair (lits M) (pair int (pair (pair (seq skelv) skelcells) nil)))) int _)
  (takes keyed _) (gives skel (pair skelv keys)) (gives hole (pair (pair (lits H) (pair int (pair sym nil))) keys)) (gives hole-put (pair (pair (lits H) (pair int (pair sym nil))) keys)) (type hst (pair (seq hword) int)) (type hres (pair rterm hst))
