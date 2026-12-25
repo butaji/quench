@@ -52,13 +52,13 @@
   (if (%null? ks) ks (fold (fn (k had) (one-holds had (same-as v (Str (Word k) 0)))) (same-as v (Str (Word (%car ks)) 0)) (%cdr ks))))
 (define (type-keys ty) (-> ((or nil Ty)) (seq sym))
   (if (%null? ty) ty (match ty ((TObj ms) (if (all? (fn (m) (match m ((TMem kind _ _ _ _) (%eq? kind (quote prop))))) ms) (map (fn (m) (match m ((TMem _ n _ _ _) n))) ms) (quote ()))) (else (quote ())))))
-(define (table-keys body n) (-> ((seq Stmt) sym) (seq sym)) (fold (fn (s had) (keys-written s n had)) (quote ()) body))
-(define (keys-written s n had) (-> (Stmt sym (seq sym)) (seq sym))
-  (match s
-    ((VarDecl kind ds _) (if (str-is? kind (quote const)) (fold (fn (d had) (match d ((Declarator p x) (match p ((Bound m) (if (if (%eq? m n) (not (%null? x)) #f) (literal-keys x) had)) (else had))))) had ds) had))
-    ((ExportNamed d _ _) (if (%null? d) had (keys-written d n had)))
-    ((At _ x) (keys-written x n had))
-    (else had)))
+(define (table-keys body n) (-> ((seq Stmt) sym) (seq sym))
+  (concat-map (fn (s)
+    (match s
+      ((VarDecl kind ds _) (if (str-is? kind (quote const)) (concat-map (fn (d) (match d ((Declarator p x) (match p ((Bound m) (if (if (%eq? m n) (not (%null? x)) #f) (literal-keys x) (quote ()))) (else (quote ())))))) ds) (quote ())))
+      ((ExportNamed d _ _) (if (%null? d) (quote ()) (table-keys (list1 d) n)))
+      ((At _ x) (table-keys (list1 x) n))
+      (else (quote ())))) body))
 (define (literal-keys x) (-> (Expr) (seq sym))
   (match x
     ((TsAs _ y _) (literal-keys y))
