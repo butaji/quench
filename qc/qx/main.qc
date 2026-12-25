@@ -638,7 +638,7 @@
     (kid (image-apply "checker" (checker-tool) (typed-input file r (realize r) (if (program-of file) (quote qc) (source-kind file)) (quote typed) (quote ()))) 2)))
 (define (alone-job path file r term finish)
   (let* ((own (kept-path file)) (was (%sys-read own))
-         (inp (typed-input file r term (if (program-of file) (quote qc) (source-kind file)) (if (program-of file) (quote places) (quote typed)) (list (if (%null? was) (quote ()) (kid (one-in (cat (list "(quote " was ")"))) 1))))))
+         (inp (typed-input file r term (if (program-of file) (quote qc) (source-kind file)) (quote places) (list (if (%null? was) (quote ()) (kid (one-in (cat (list "(quote " was ")"))) 1))))))
     (Job (cat (list "types of " (base-of file))) path (checker-image) (data-in inp)
          (fn (found) (begin (if (%null? (kid found 1)) 0 (memo-done! own (fn (tmp) (keep-text! tmp (%sys-show (kid found 1)))))) (memo-done! (typed-table-path path) (fn (tmp) (keep-text! tmp (%sys-show (kid found 2))))) (finish (map (fn (l) (%sys-text l)) (kid found 0))))))))
 (define (file-facts f)
