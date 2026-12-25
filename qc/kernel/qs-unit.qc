@@ -49,7 +49,7 @@
 ;; What stays as it was is the same term, so a unit with nothing to cut is not made again.
 (define (live-part facts gone e) (-> (snfacts snfacts Expr) Expr)
   (match e
-    ((Name x) (if (pair? (names-get gone x)) (Lit (quote ())) e))
+    ((Name x) (if (%null? gone) e (if (pair? (names-get gone x)) (Lit (quote ())) e)))
     ((Lit _) e)
     ((Fun ps b) (if (if (pair? ps) (pair? (names-get facts (%car ps))) #t) (let ((c (live-part facts gone b))) (if (%eq? c b) e (Fun ps c))) (Lit (quote ()))))
     ((Let bs b)
@@ -66,15 +66,15 @@
 (define (gone-with facts gone bs) (-> (snfacts snfacts (seq Bind)) snfacts)
   (if (%null? bs) gone (match (%car bs) ((Bind x v) (gone-with facts (if (if (fn? v) (%null? (names-get facts x)) #f) (names-put gone x SN-NONE) gone) (%cdr bs))))))
 ;; A value that never comes stays a value asked for: as the last thing done, a call would leave its frame before it starts, and a recursion with no end would never meet the end of the stack.
-(define NEVER (quote never%0))
-(define (never-ends? bs) (-> ((seq Bind)) truth) (if (%null? bs) #f (if (%null? (%cdr bs)) (%eq? (bind-name (%car bs)) NEVER) (never-ends? (%cdr bs)))))
+(define NOT-COMING (quote never%0))
+(define (never-ends? bs) (-> ((seq Bind)) truth) (if (%null? bs) #f (if (%null? (%cdr bs)) (%eq? (bind-name (%car bs)) NOT-COMING) (never-ends? (%cdr bs)))))
 (define (live-binds facts gone bs) (-> (snfacts snfacts (seq Bind)) (seq Bind))
   (if (%null? bs) bs
       (match (%car bs) ((Bind x v)
         (cond ((pair? (names-get facts x))
                (let ((w (live-part facts gone v)) (r (live-binds facts gone (%cdr bs)))) (if (if (%eq? w v) (%eq? r (%cdr bs)) #f) bs (%cons (if (%eq? w v) (%car bs) (Bind x w)) r))))
               ((fn? v) (live-binds facts gone (%cdr bs)))
-              (else (list1 (Bind NEVER (live-part facts gone v)))))))))
+              (else (list1 (Bind NOT-COMING (live-part facts gone v)))))))))
 (define (fixed-ints e m) (match e ((Let bs b) (fixed-ints b (fold (fn (c acc) (match (bind-value c) ((Lit v) (match v ((Number i) (names-put acc (bind-name c) (sn-int i i))) (else acc))) (else acc))) m bs))) (else m)))
 (define (quoted-value ints t) (if (pair? t) (if (%eq? (%car t) (quote quote)) (%cdr t) (quote ())) (if (sym? t) (case t ((#t #f) (list t)) (else (let ((e (names-get ints t))) (if (pair? e) (list (cadr (%cdr e))) (quote ()))))) (list t))))
 (define (residual e)
@@ -101,7 +101,7 @@
 (define (given-names open t)
   (if (pair? t) (if (%eq? (%car t) (quote let)) (list (quote let) (let ((bs (cadr t))) (%cons (given-inside open (%car bs)) (map (fn (b) (given-inside open b)) (%cdr bs)))) (list (quote let) (list (list (quote %turn) (fold (fn (b acc) (if (%eq (mark-of open (%car b) 0) 1) (list (quote %cons) (%car b) acc) acc)) (quote (quote ())) (cadr t)))) (given-names open (caddr t)))) t) t))
 (define (print-init! cx t open) (-> (PCx Expr Marks) int) (fills cx)
-  (let* ((facts (stated-kinds t open)) (u (live-part facts (quote ()) t)) (_ (if (%eq? u t) NEVER (any-kind! cx NEVER))))
+  (let* ((facts (stated-kinds t open)) (u (live-part facts (quote ()) t)) (_ (if (%eq? u t) NOT-COMING (any-kind! cx NOT-COMING))))
     (begin (facts! cx (ints-of (printer-form u) (fn (x) (kinds-stated cx facts x)) open))
            (print-fn cx (any-kind! cx (name-at cx INIT-NAME)) (Fun (quote ()) u) (quote ()))
            (drain! cx))))

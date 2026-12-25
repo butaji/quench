@@ -178,7 +178,7 @@
     (else (fail (quote no-kind)))))
 (define (kind-then cx x kd th go) (-> (PCx (or sym int) int Expr (-> (Expr) int)) int) (fills cx) (scoped cx (fn () (begin (obj-fact! cx x (%cons kd x)) (go th)))))
 (define (kind-else cx x kd whole el go) (-> (PCx (or sym int) int truth Expr (-> (Expr) int)) int) (fills cx)
-  (scoped cx (fn () (begin (if whole (left! cx x (%sub KIND-ANY (kind-bit kd))) 0) (go el)))))
+  (scoped cx (fn () (begin (if whole (narrowed! cx x (%sub KIND-ANY (kind-bit kd))) 0) (go el)))))
 (define (kind-bit kd) (-> (int) int) (cond ((%eq kd (K-PAIR)) SN-LIST) ((%eq kd (K-BLOCK)) SN-BLOCK) (else SN-FN)))
 ;; Of a word that can be LEFT: whether it is a pointer is asked only if it can be something else, and what it points to only if it can point to another kind.
 (define (kind-tested! cx x kc whole left yes no) (-> (PCx (or sym int) int truth int sym sym) int) (fills cx)
@@ -198,8 +198,8 @@
                (start! cx th (list r) 0)
                (scoped cx (fn () (fact! cx UNBOXED w r) (th-f)))
                (match next
-                 ((FloatIf a o) (begin (start! cx flt (quote ()) 0) (scoped cx (fn () (begin (left! cx w 2) (go a)))) (start! cx el (quote ()) 0) (scoped cx (fn () (begin (left! cx w (%sub SN-ALL 3)) (go o))))))
-                 (else (begin (start! cx el (quote ()) 0) (scoped cx (fn () (begin (left! cx w (%sub SN-ALL 1)) (go no)))))))))
+                 ((FloatIf a o) (begin (start! cx flt (quote ()) 0) (scoped cx (fn () (begin (narrowed! cx w 2) (go a)))) (start! cx el (quote ()) 0) (scoped cx (fn () (begin (narrowed! cx w (%sub SN-ALL 3)) (go o))))))
+                 (else (begin (start! cx el (quote ()) 0) (scoped cx (fn () (begin (narrowed! cx w (%sub SN-ALL 1)) (go no)))))))))
       (scoped cx th-f)))
 ; The kinds that are neither integers nor floats.
 (define KIND-REST 508)

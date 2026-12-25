@@ -50,6 +50,7 @@
   (let ((s (%alloc SP-SIZE)))
     (begin (%store s SP-FACTS facts) (%store s SP-OLD old) (%store s SP-DEFS defs) (%store s SP-ASKS asks) (%store s SP-BY by) (%store s SP-LIVE live) (%store s SP-TODO todo) s)))
 (define (sn-nothing) (sn-state (quote ()) (quote ()) (quote ()) (quote ()) SN-MAIN (quote ()) (%cons (quote ()) (quote ()))))
+(define (sn-with s facts) (sn-state facts (sn-old s) (sn-defs s) (sn-asks s) (sn-by s) (sn-live s) (sn-todo s)))
 (define SN-DONE (quote (())))
 (define (sn-waits? todo f) (%eq (names-or (%cdr todo) f 0) 1))
 (define (sn-put todo f) (if (sn-waits? todo f) todo (%cons (%cons f (%car todo)) (names-put (%cdr todo) f 1))))
@@ -62,7 +63,7 @@
   (let ((was (names-or (sn-facts s) x SN-NONE)))
     (if (sn-same? was f) s
         (let ((now (sn-join was f)))
-          (if (sn-same? was now) s (sn-state (if (%null? (sn-old s)) (sn-widened (sn-facts s) x now (sn-wide was now)) (names-put (sn-facts s) x now)) (sn-old s) (sn-defs s) (sn-asks s) (sn-by s) (sn-live s) (sn-todo s)))))))
+          (if (sn-same? was now) s (sn-with s (if (%null? (sn-old s)) (sn-widened (sn-facts s) x now (sn-wide was now)) (names-put (sn-facts s) x now))))))))
 (define SN-GUESSED (quote %guessed))
 (define (sn-widened facts x now wide) (names-put (if (sn-same? now wide) facts (names-put facts SN-GUESSED SN-NONE)) x wide))
 (define (sn-known s x) (names-or (if (%null? (sn-old s)) (sn-facts s) (sn-old s)) x SN-NONE))
