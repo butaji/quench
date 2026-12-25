@@ -678,8 +678,9 @@
 (define (tidy-let bs body)
   (if (%null? bs) (tidy body)
       (let ((x (%car (%car bs))) (e (tidy (%car (%cdr (%car bs))))))
-        (if (if (%null? (%cdr bs)) (%eq? body x) 0) e
+        (if (if (%null? (%cdr bs)) (if (%eq? body x) (not (tells-more? x e)) #f) #f) e
             (bound-in x (live-for x e) (tidy-let (%cdr bs) body))))))
+(define (tells-more? x e) (-> (rname rterm) truth) (if (if (pair? e) (if (sym? (%car e)) (op-head? (%car e)) #f) #f) (if (told-nothing? (facts-named x)) #f (told-nothing? (facts-from e))) #f))
 (define (atom? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote quote)) 1))
 (define (any-named? m t)
   (cond ((sym? t) (not (%null? (names-get m t)))) ((not (pair? t)) #f) ((%eq? (%car t) (quote quote)) #f) ((any-named? m (%car t)) #t) (else (any-named? m (%cdr t)))))
