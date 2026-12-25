@@ -1,0 +1,1 @@
+(func f (tail (i64) (i64)) (block entry (a s) (is a 1) (is s 1) (store () a s 8) (= t^2 load i64 () s 8) (return t^2)))

@@ -1,0 +1,8 @@
+(define (QS-CASES) (-> () (seq (pair sym sym)))
+  (quote ((nokind . value-without-kind) (twokinds . two-kinds) (refraw . two-kinds-merged))))
+(define (qs-said c) (-> (sym) str) (outcome (run-one (list (qx) (quote show) (quote qs-steps) (cat (list "qc/qx/check/qs/" c ".ir"))))))
+(define (qs-law c) (-> ((pair sym sym)) Law)
+  (Law (%symcat "qs-refuses-" (%car c)) (if (%lt -1 (%find (qs-said (%car c)) (cat (list "(" (%cdr c) " ")) 0)) #t (%symcat "the printer took " (%car c)))))
+(define (qs-prints c) (-> (sym) Law)
+  (Law (%symcat "qs-prints-" c) (if (%lt -1 (%find (qs-said c) "printed" 0)) #t (%symcat "the printer refused " c))))
+(define (qs-laws) (-> () (seq Law)) (app (map qs-prints (quote (typed castload))) (map qs-law (QS-CASES))))
