@@ -1,5 +1,4 @@
-(data DisplaySlots (DisplaySlots (locale sym) (style sym) (type sym) (fallback sym) (languageDisplay (or sym nil))))
-(class intl-display-names DisplaySlots)
+(data (DisplaySlots (class intl-display-names)) (DisplaySlots (locale sym) (style sym) (type sym) (fallback sym) (languageDisplay (or sym nil))))
 
 (define (install-intl-display r I)
   (let* ((P (%load r (R-DNP)))
@@ -16,10 +15,9 @@
 
 (define (dn-construct nt locales opts)
   (if (%null? nt) (throw-type (quote display-names-requires-new))
-      (let* ((proto (proto-from-slot nt (R-DNP)))
-             (s (dn-init (intl-canon-list locales) (intl-strict-options opts))))
-        (mkobj proto (quote intl-display-names) s))))
-(define (dn-init req opts)
+      (let ((proto (proto-from-slot nt (R-DNP))))
+        (dn-init proto (intl-canon-list locales) (intl-strict-options opts)))))
+(define (dn-init proto req opts)
   (begin
     (intl-matcher opts)
     (let* ((loc (intl-rec-locale (intl-negotiate req (quote ()))))
@@ -27,7 +25,7 @@
            (type (dn-type-of opts))
            (fallback (intl-get-sym opts "fallback" (quote ("code" "none")) "code"))
            (ld (dn-language-display opts type)))
-      (DisplaySlots loc style type fallback ld))))
+      (DisplaySlots proto loc style type fallback ld))))
 (define (dn-type-of opts)
   (let ((t (intl-get-text opts "type" (quote ("language" "region" "script" "currency" "calendar" "dateTimeField")) (quote ()))))
     (if (%null? t) (throw-type (quote display-names-type-required)) t)))
@@ -36,7 +34,7 @@
       (intl-get-sym opts "languageDisplay" (quote ("dialect" "standard")) "dialect")
       (quote ())))
 
-(define (dn-slots o) (-> (JSValue) DisplaySlots) (if (cls? o (quote intl-display-names)) (%load o 3) (throw-type (quote incompatible-receiver))))
+(define (dn-slots o) (-> (JSValue) DisplaySlots) (if (cls? o (quote intl-display-names)) o (throw-type (quote incompatible-receiver))))
 (define (dn-resolved this)
   (match (dn-slots this)
     ((DisplaySlots loc style type fallback ld) (dn-resolved-of loc style type fallback ld))))

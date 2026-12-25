@@ -1,6 +1,5 @@
-(data (RingTab bare) (RingCounts (words (block (rest (or (lits 0) (seq (pair sym int))))))))
-(data (Graph state) (Graph (index RingTab) (low RingTab) (done RingTab) (stack (seq sym)) (next int) (out (seq (seq sym)))))
-(define (ring-count t x) (-> (RingTab sym) int) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) 0)))
+(data (Graph state) (Graph (index (Tab sym int)) (low (Tab sym int)) (done (Tab sym int)) (stack (seq sym)) (next int) (out (seq (seq sym)))))
+(define (ring-count t x) (-> ((Tab sym int) sym) int) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) 0)))
 (define (rings-by xs refs) (-> ((seq sym) (-> (sym) (seq sym))) (seq (seq sym)))
   (let ((size (len xs)))
     (let ((g (Graph (tab-new size) (tab-new size) (tab-new size) (quote ()) 0 (quote ()))))

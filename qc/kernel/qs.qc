@@ -467,22 +467,20 @@
     (begin (live-all! (syms-of defs e kept) defs live) (unsaid-top live (keep-live live e)))))
 ;; What can run more than once: all that is reached from a function on a ring of calls. All else is cold: it runs once at most, so its code is short, not fast.
 ;; A call of a value reaches every function that is somewhere used as a value and takes as many arguments: such a call is a node of its own between them.
-(data (DefTab bare) (DefRows (words (block (rest (or (lits 0) (seq (pair sym Expr))))))))
-(data (CallTab bare) (CallRows (words (block (rest (or (lits 0) (seq (pair sym (seq sym)))))))))
-(define (hot-fns e n) (-> (Expr int) Marks)
+(define (hot-fns e n) (-> (Expr int) (Tab (or int sym) int))
   (let* ((defs (tab-new (%shr n 2))) (hot (tab-new (%shr n 2))) (goes (tab-new (%shr n 2))) (roots (syms-of defs e (quote ()))) (_ (values-met! defs goes (quote %main) e)) (_ (fns-met! defs goes roots))
          (refs (fn (x) (reached-by goes x))))
     (begin (each (fn (ring) (if (goes-again? ring refs hot) (each (fn (x) (begin (tab-set hot x 1) (each (fn (y) (tab-set hot y 1)) (refs x)))) ring) 0)) (rev (rings-by roots refs)))
            hot)))
-(define (reached-by goes x) (-> (CallTab sym) (seq sym)) (let ((e (tab-get goes x))) (if (pair? e) (%cdr e) (quote ()))))
-(define (goes-to! goes x ys) (-> (CallTab sym (seq sym)) int) (fills goes) (begin (tab-set goes x (app ys (reached-by goes x))) 0))
+(define (reached-by goes x) (-> ((Tab sym (seq sym)) sym) (seq sym)) (let ((e (tab-get goes x))) (if (pair? e) (%cdr e) (quote ()))))
+(define (goes-to! goes x ys) (-> ((Tab sym (seq sym)) sym (seq sym)) int) (fills goes) (begin (tab-set goes x (app ys (reached-by goes x))) 0))
 (define (call-node n) (-> (int) sym) (%symcat (quote "%call/") (%sys-show n)))
-(define (fns-met! defs goes xs) (-> (DefTab CallTab (seq sym)) int) (fills defs goes)
+(define (fns-met! defs goes xs) (-> ((Tab sym Expr) (Tab sym (seq sym)) (seq sym)) int) (fills defs goes)
   (if (%null? xs) 0
       (let* ((x (%car xs)) (d (if (pair? (tab-get goes x)) 0 (tab-get defs x))) (b (if (pair? d) (match (%cdr d) ((Fun _ b) b) (else (%cdr d))) (Lit 0))) (next (if (pair? d) (syms-of defs b (quote ())) (quote ()))))
         (begin (if (pair? d) (begin (goes-to! goes x next) (values-met! defs goes x b)) 0) (fns-met! defs goes (app next (%cdr xs)))))))
 ;; The calls of values in what X does, and the functions that it uses as values.
-(define (values-met! defs goes x e) (-> (DefTab CallTab sym Expr) int) (fills goes)
+(define (values-met! defs goes x e) (-> ((Tab sym Expr) (Tab sym (seq sym)) sym Expr) int) (fills goes)
   (match e
     ((Name y) (let ((d (tab-get defs y))) (if (pair? d) (match (%cdr d) ((Fun ps _) (goes-to! goes (call-node (len ps)) (list1 y))) (else 0)) 0))) ((Lit _) 0)
     ((Fun ps b) (begin (goes-to! goes (call-node (len ps)) (list1 x)) (values-met! defs goes x b)))
@@ -490,12 +488,12 @@
     ((If c a o) (begin (values-met! defs goes x c) (values-met! defs goes x a) (values-met! defs goes x o))) ((Op _ es) (all-met! defs goes x es))
     ((Apply f es) (begin (match f ((Name y) (if (pair? (tab-get defs y)) 0 (goes-to! goes x (list1 (call-node (len es)))))) (else (begin (goes-to! goes x (list1 (call-node (len es)))) (values-met! defs goes x f)))) (all-met! defs goes x es)))
     ((Do _) 0) ((Reset _) 0) ((Shift _ _) 0)))
-(define (all-met! defs goes x es) (-> (DefTab CallTab sym (seq Expr)) int) (fills goes) (begin (each (fn (e) (values-met! defs goes x e)) es) 0))
-(define (goes-again? ring refs hot) (-> ((seq sym) (-> (sym) (seq sym)) Marks) truth)
+(define (all-met! defs goes x es) (-> ((Tab sym Expr) (Tab sym (seq sym)) sym (seq Expr)) int) (fills goes) (begin (each (fn (e) (values-met! defs goes x e)) es) 0))
+(define (goes-again? ring refs hot) (-> ((seq sym) (-> (sym) (seq sym)) (Tab (or int sym) int)) truth)
   (if (pair? ring) (if (pair? (%cdr ring)) #t (if (tab-get hot (%car ring)) #t (mem? (%car ring) (refs (%car ring))))) #f))
 ;; What a program does for its effect alone has no name: nothing reads it, so it has no place in the statics.
 (define UNSAID (quote _))
-(define (unsaid-top live e) (-> (Marks Expr) Expr)
+(define (unsaid-top live e) (-> ((Tab (or int sym) int) Expr) Expr)
   (match e ((Let bs b) (Let (map (fn (d) (if (tab-get live (bind-name d)) d (Bind UNSAID (bind-value d)))) bs) (unsaid-top live b))) (else e)))
 (define (syms-of defs e acc) (fills defs)
   (match e

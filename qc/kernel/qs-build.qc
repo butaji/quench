@@ -2,7 +2,7 @@
   (case c ((ult lt) 2) ((uge ge) 3) ((eq) 4) ((ne) 5) ((ule le) 6) ((ugt gt) 7) ((uno) 10) ((ord) 11) ((slt) 12) ((sge) 13) ((sle) 14) ((sgt) 15) (else (fail (list (quote no-condition) c)))))
 (define (way-code c) (-> (sym) int) (case c ((tail) 0) ((keep) 1) (else 2)))
 (cells BD-CX BD-FN BD-VALS BD-SELF BD-LETS BD-BLOCKS BD-NAMES BD-CONSTS BD-OUT BD-BACK BD-LOC BD-BLOCK BD-NNAMES BD-NLETS BD-OPS BD-FIRST)
-(data (Build state) (Build (cx PCx) (f Fn) (vals ValTab) (self sym) (lets Marks) (blocks Marks) (names Marks) (consts (seq Ins)) (out (seq Ins)) (back (seq sym)) (loc int) (block Blk) (nnames int) (nlets int) (ops (seq sym)) (first int)))
+(data (Build state) (Build (cx PCx) (f Fn) (vals (Tab (or int sym) Ins)) (self sym) (lets (Tab (or int sym) int)) (blocks (Tab (or int sym) int)) (names (Tab (or int sym) int)) (consts (seq Ins)) (out (seq Ins)) (back (seq sym)) (loc int) (block Blk) (nnames int) (nlets int) (ops (seq sym)) (first int)))
 (define (no-for d) (-> (Build) Ins) (no-ins (%load d BD-FN)))
 (define (bd-name! d x) (-> (Build sym) int) (changes d)
   (let ((i (mark-of (%load d BD-NAMES) x -1))) (if (%lt i 0) (let ((n (%load d BD-NNAMES))) (begin (%store d BD-NNAMES (%add n 1)) (%store d BD-OPS (%cons x (%load d BD-OPS))) (tab-put! (%load d BD-NAMES) x n))) i)))
