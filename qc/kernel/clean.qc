@@ -752,7 +752,7 @@
 (define (made-fact p v)
   (cond ((sym? v) (value-fact p v)) ((not (pair? v)) (sn-static v))
         (else (case (%car v)
-                ((quote) (sn-static (cadr v))) ((fn) SN-A-FN) ((let) (made-fact p (caddr v))) ((if) (sn-join (made-fact p (caddr v)) (made-fact p (cadddr v))))
+                ((quote) (sn-static (cadr v))) ((fn) SN-A-FN) ((let) (made-fact p (caddr v))) ((if) (fact-join (made-fact p (caddr v)) (made-fact p (cadddr v))))
                 (else (cond ((not (sym? (%car v))) SN-ANY) ((op-head? (%car v)) (sn-made (%car v) (quote ()))) (else (names-or (sn-facts p) (%car v) SN-ANY))))))))
 (define (bound-as b s)
   (let* ((x (%car b)) (p (%cdr (%cdr s))) (e (names-get (sn-facts p) x)))
