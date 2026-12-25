@@ -102,7 +102,7 @@
 (define (mask? fx t) (let ((e (init-of fx t))) (if (%eq? (%car e) (quote K)) (let ((n (cadr e))) (if (%eq? (%kind n) (quote int)) (%le 0 n) #f)) #f)))
 (define (ae-lam fx l)
   (begin (if (if (%eq (%load (%load (%load fx COLS) INQ) l) 0) (%eq (extern-top? fx l) 0) 0) (enq fx l) 0)
-         (if (born? fx l) DYN (list 0 (list l) (quote ()) (all-bounded fx (caddr (%load (%load fx INFO) l)))))))
+         (list 0 (list l) (quote ()) (all-bounded fx (caddr (%load (%load fx INFO) l))))))
 (define (born? fx l) (if (bit? fx l LIFTED) (if (ungiven? fx) (not (%eq (%load (%load (%load fx COLS) ENCL) l) 0)) #f) #f))
 (define (run-unit fx l root)
   (if (%eq l 0) (force fx (ae fx root 0))
