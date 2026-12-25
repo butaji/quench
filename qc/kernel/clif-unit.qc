@@ -125,7 +125,7 @@
         (let ((host (apply1 cx)))
           (let ((gs (lsort (names-at cx GORDER) sym-less?)))
           (begin (place! cx (%add (num-at cx NSYMS) (%mul 2 (num-at cx NFOBJ))) gs)
-          (list (app (rev (code-at cx SYMS)) (app (pads (%mul 2 (num-at cx NFOBJ))) (block-data cx gs)))
+          (list (app (map list1 (rev (code-at cx SYMS))) (app (pads (%mul 2 (num-at cx NFOBJ))) (block-data cx gs)))
                 (lsort (map (fn (c) (resolve cx c)) (code-at cx CODES)) code-less?)
                 (app (import-entries imports) (symtab cx gs))
                 (%cons (quote unit) (%cons CLIF-NAMES

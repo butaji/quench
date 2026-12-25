@@ -124,7 +124,7 @@
   (fn (env) ((css (loop-body s) h next (%cons (fn (e) ((loop-turn s h next outs) e)) outs)) env)))
 (define (loop-body s) (-> (WStmt) (seq WStmt)) (match s ((WLoop _ ss) ss) (else (quote ()))))
 (define PART-MOST 1200) (define PART-LEAST 12)
-(define (left-after t left) (-> (any int) int) (if (%lt left 0) left (if (pair? t) (left-after (%cdr t) (left-after (%car t) left)) (%sub left 1))))
+(define (left-after t left) (-> (data int) int) (if (%lt left 0) left (if (pair? t) (left-after (%cdr t) (left-after (%car t) left)) (%sub left 1))))
 (define (one-part? ss) (-> ((seq WStmt)) truth) (%le 0 (left-after ss PART-MOST)))
 (define (how-for hot ss) (-> (Hot (seq WStmt)) How) (match hot ((NoHot) (Whole hot)) ((Hot heat) (if (one-part? ss) (Whole hot) (InParts heat)))))
 (define (fitting ss left) (-> ((seq WStmt) int) int) (if (%null? ss) 0 (let ((n (left-after (%car ss) left))) (if (%lt n 0) 0 (%add 1 (fitting (%cdr ss) n))))))
