@@ -62,7 +62,8 @@
  (fn (due)
    (if (%eq due 0) (if (%null? (gc-fins)) 0 (if (%eq (gc-st S-QUIET) 0) (gc-run (gc-hook)) 0))
        (let ((p (gc-probed)) (w (gc-run (gc-watch)))) (gc-run (gc-hook))))))
-(gc-probed (fn () (if (%eq (gc-st S-PROBED) 1) (let ((x (gc-set S-PROBED 2))) (gc-run (gc-on-probe))) 0)))
+;; Who waits for a large heap is told once, at the first collection after it: S-PROBE is empty from then on.
+(gc-probed (fn () (if (%lt (%add (gc-st S-HEAP-LO) HEAP-FIRST) (gc-st S-FRONTIER)) (let ((h (gc-on-probe)) (x (gc-set S-PROBE 0))) (gc-run h)) 0)))
 (gc-run (fn (h) (if (%ptr? h) (h) 0)))
 ;; The room at hand went back to the scan when the search began, so it counts as full: else its lines are given out twice.
 (gc-spent
@@ -152,8 +153,8 @@
          (let ((s (if (if (%lt from le) (%eq (gc-loose (%sub (gc-st S-FRONTIER) lo)) 1) #f) (gc-set S-SLIT 1) 0))) (gc-grow n (gc-st S-FRONTIER)))))))
 (gc-leave
  (fn (at end)
-   (if (if (%lt end (%add at HOLE-ROOM)) 1 (if (%eq end (gc-st S-SCAN)) 0 1)) (gc-set S-LOST (%add (gc-st S-LOST) (%sub end at)))
-       (let ((a (gc-up at LINE-BYTES)) (s (gc-set S-SCAN a)) (l (gc-set S-LOST (%add (gc-st S-LOST) (%sub a at))))) (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub end a)))))))
+   (let ((back (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub end at)))))
+     (if (if (%lt end (%add at HOLE-ROOM)) 1 (if (%eq end (gc-st S-SCAN)) 0 1)) 0 (gc-set S-SCAN (gc-up at LINE-BYTES))))))
 ;; A block of twelve lines and more does not look into the gaps that are shorter than that.
 (gc-find-big
  (fn (n from lo ls le)
@@ -177,7 +178,7 @@
  (fn (n a)
    (let ((step (if (%lt (gc-st S-SPENT) GROW-WIDE) GROW-BYTES (%shl GROW-BYTES 1))) (end (gc-up (%add a n) step)))
      (if (%lt (gc-st S-HEAP-HI) end) 0
-         (let ((t (%madvise (%sub end step) step ADVISE-FILL)) (f (gc-set S-FRONTIER end)) (p (if (%lt (%add (gc-st S-HEAP-LO) HEAP-FIRST) end) (if (%eq (gc-st S-PROBED) 0) (gc-set S-PROBED 1) 0) 0))) (gc-take a end))))))
+         (let ((t (%madvise (%sub end step) step ADVISE-FILL)) (f (gc-set S-FRONTIER end))) (gc-take a end))))))
 (gc-take
  (fn (a end)
    (let ((c (gc-set-at S-CURSOR a)) (l (gc-set-at S-LIMIT end)) (s (gc-set S-SCAN end)))
@@ -211,7 +212,7 @@
          (sb (gc-set S-BUDGET (gc-larger floor (if (%eq alone 0) (gc-smaller (gc-larger (%shr kept 1) YOUNG-STEP) rest) rest))))
          (start (gc-larger (gc-st S-START) lo)) (base (gc-up start BLOCK-BYTES))
          (rel (if all (gc-release base fr (gc-line base) sb base) 0))
-         (sa (gc-set S-ALLOCATED (gc-given-out))) (ss (gc-set S-SPENT 0)) (sl (gc-set S-LOST 0)) (sk (gc-set S-LOOK 0))
+         (sa (gc-set S-ALLOCATED (gc-given-out))) (ss (gc-set S-SPENT 0)) (st (gc-set S-STEPS (gc-within (%sub (gc-st S-LIVE) (%sub was (gc-st S-STEPS))) (%add (gc-st S-STEPS) (gc-st S-STEP-NEW))))) (sn (gc-set S-STEP-NEW 0)) (sk (gc-set S-LOOK 0))
          (sb2 (gc-set S-BIG start))
          (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0))
          (sc (gc-set S-SCAN start)) (sw (if all (gc-set S-SLIT (gc-loose (%shr (%sub fr lo) 1))) 0)))
@@ -511,13 +512,13 @@
 (gc-filled (fn () (%sub (gc-st S-SPENT) (%sub (gc-st S-LIMIT) (gc-st S-CURSOR)))))
 ;; All room given to the program so far: S-ALLOCATED holds what it was at the last collection.
 (gc-given-out (fn () (%add (gc-st S-ALLOCATED) (gc-larger 0 (gc-filled)))))
-(gc-used (fn () (gc-larger 0 (%sub (%add (gc-st S-LIVE) (gc-filled)) (gc-st S-LOST)))))
+(gc-used (fn () (gc-larger 0 (%sub (%add (gc-st S-LIVE) (gc-filled)) (%add (gc-st S-STEPS) (gc-st S-STEP-NEW))))))
 ;; S-LOOK may lie past a budget that was lowered since: who asks for a collection clears it, or the refill would see no reason for one.
 (gc-now (fn () (let ((look (gc-set S-LOOK 0)) (left (gc-set-at S-CURSOR (gc-st S-LIMIT))) (room (%alloc 1))) 0)))
 (gc-point (fn () (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (gc-pause))))
 ;; With the collector stopped there is nothing to ask for: the room at hand would go for nothing.
 (gc-pause (fn () (if (if (%eq (gc-st S-QUIET) 0) (%lt (gc-filled) (gc-st S-BUDGET)) 1) 0 (gc-now))))
-(heap-full! (fn () (let ((quiet (gc-st S-QUIET)) (on (gc-set S-QUIET 0)) (all (gc-set S-MINORS 0)) (due (gc-set S-SPENT (gc-st S-BUDGET))) (r (gc-now))) (gc-set S-QUIET quiet))))
+(heap-full! (fn () (let ((quiet (gc-st S-QUIET)) (on (gc-set S-QUIET 0)) (all (gc-set S-MINORS 0)) (due (gc-set S-SPENT (gc-st S-BUDGET))) (r (gc-now)) (steps (gc-set S-STEPS 0))) (gc-set S-QUIET quiet))))
 ;; A program's image is sealed: what lives in it is marked for good, lies below the heap and is never traced again. A bit for each word says which
 ;; ones may hold a pointer. A young collection finds the image's changed objects in the log, a full one on the pages the program has written.
 (OLD-PAGE 4096)
@@ -717,7 +718,11 @@
 ;; A step that is no part of the program (a compile) runs apart: a finalizer is code of the program, so it waits until the step is over.
 ;; It borrows room as well: what it makes is dead when it ends, so a collection then has little to trace, and one in its middle has it all.
 (STEP-ROOM 4194304)
-(heap-apart (fn (f) (let ((h (gc-hook)) (off (gc-set S-HOOK 0)) (was (gc-st S-GCS)) (used (gc-used)) (more (gc-set S-BUDGET (%add (gc-st S-BUDGET) STEP-ROOM))) (r (f)) (own (gc-set S-LOST (%add (gc-st S-LOST) (gc-larger 0 (%sub (gc-used) used))))) (back (gc-repaid was)) (on (if (%ptr? h) (heap-on-ready! h) 0))) r)))
+(heap-apart (fn (f) (let ((h (gc-hook)) (off (gc-set S-HOOK 0)) (was (gc-st S-GCS)) (live (gc-own-live)) (given (gc-given-out)) (used (gc-used)) (more (gc-set S-BUDGET (%add (gc-st S-BUDGET) STEP-ROOM))) (r (f)) (kept (if (%eq was (gc-st S-GCS)) 0 (gc-step-kept (%sub (gc-own-live) live) (%sub (gc-given-out) given)))) (own (gc-set S-STEP-NEW (%add (gc-st S-STEP-NEW) (gc-larger 0 (%sub (gc-used) used))))) (back (gc-repaid was)) (on (if (%ptr? h) (heap-on-ready! h) 0))) r)))
+;; What a step made stays out of the count as long as it is there: S-STEP-NEW until the next collection, then S-STEPS, by which the program's own part did not grow. A program that asks for a full collection gets the true count.
+(gc-within (fn (n most) (gc-larger 0 (gc-smaller n most))))
+(gc-own-live (fn () (%sub (gc-st S-LIVE) (gc-st S-STEPS))))
+(gc-step-kept (fn (grown given) (gc-set S-STEPS (%add (gc-st S-STEPS) (gc-within grown given)))))
 (gc-repaid (fn (was) (if (%eq was (gc-st S-GCS)) (let ((less (gc-set S-BUDGET (%sub (gc-st S-BUDGET) STEP-ROOM)))) (gc-point)) 0)))
 (heap-on-ready! (fn (f) (%poke (gc-at S-HOOK) f)))
 (heap-finalize! (fn (o) (let ((c (%cons o (quote ()))) (l (gc-put! c PAIR-CDR (gc-new-fins)))) (%poke (gc-at S-FIN-NEW) c))))
