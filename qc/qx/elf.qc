@@ -23,4 +23,4 @@
 (define (started-exe name files) (-> (str (seq str)) str)
   (let* ((img (mixed-image name (ex files (quote ())) (quote start))) (exe (%symcat img ".exe")))
     (memo-as name (IMAGES) (cat (list name "." (itos (%hash (read-text img))) ".exe"))
-             (fn (tmp path) (executable! tmp (elf-of (read-text img)))))))
+             (fn (tmp path) (begin (keep-text! (%symcat path MIX-MARK) (read-text (%symcat img MIX-MARK))) (executable! tmp (elf-of (read-text img))))))))
