@@ -482,6 +482,10 @@
             (duplicate-residual-continuation "(let ((a (fn (x) (shift x x)))) (a 1))" (mix-error duplicate-residual-binder))
             (missing-residual-argument "(let ((g (fn (x) 42))) (g))" (mix-error residual-arity))
             (extra-residual-argument "(let ((g (fn (x) 42))) (g 2 3))" (mix-error residual-arity))
+            (one-body-two-types "(let ((a (fn (p%int) (let ((q (%store m 2 p%int))) (%load m 1)))) (b (fn (l%is8) (let ((r (%store m 2 l%is8))) (%load m 1))))) (out (a x) (a y) (b (f z)) (b (f w))))"
+                     (let ((a (fn (v%k%129) (let ((q (%store m 2 v%k%129))) (%load m 1))))) (let ((b (fn (v%k%193) (let ((r (%store m 2 v%k%193))) (%load m 1))))) (out (a x) (a y) (b (f z)) (b (f w))))))
+            (one-body-one-type "(let ((a (fn (p%int) (let ((q (%store m 2 p%int))) (%load m 1)))) (b (fn (l%int) (let ((r (%store m 2 l%int))) (%load m 1))))) (out (a x) (a y) (b (f z)) (b (f w))))"
+                     (let ((a (fn (v%k%129) (let ((q (%store m 2 v%k%129))) (%load m 1))))) (out (a x) (a y) (a (f z)) (a (f w)))))
             (exact-residual-argument "(let ((g (fn (x) 42))) (g 2))" 42)
             (fold-alias-loop "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) (%add a 2))))) (step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (w x) (w y)))"
                      (let ((step (fn (n b) (let ((v%k1%257 (%sub n 1))) (let ((v%k1%258 (%add b 2))) (if (%lt v%k1%257 1) v%k1%258 (step v%k1%257 v%k1%258))))))) (out (if (%lt x 1) x (step x x)) (if (%lt y 1) y (step y y)))))

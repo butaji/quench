@@ -71,10 +71,11 @@
   (let ((k (%and (%car f) m))) (if (%eq k (%car f)) f
       (let ((g (if (%eq (%and k 1) 0) (list k 0 0) (list k (cadr f) (caddr f))))) (if (%eq (%and k SN-SYM) 0) g (sn-atomed g (sn-atoms f)))))))
 (define (sn-kinds-said m) (-> (int) snfact) (if (%eq (%and m 1) 0) (list m 0 0) (list m (%sub 0 SN-FAR) SN-FAR)))
-(define (sn-named x)
+(define (sn-named x) (let ((w (said-mark x))) (if (%eq (%byte-len w) 0) SN-ANY (sn-mark w))))
+(define (said-mark x) (-> (sym) sym)
   (let ((k (percent-from x 1)))
-    (if (%lt k 1) SN-ANY
-        (case (%symbyte x (%add k 1)) ((98 102 105 111) (let ((e (percent-from x (%add k 1)))) (sn-mark (%slice x k (if (%lt e 0) (%byte-len x) e))))) (else SN-ANY)))))
+    (if (%lt k 1) ""
+        (case (%symbyte x (%add k 1)) ((98 102 105 111) (let ((e (percent-from x (%add k 1)))) (%slice x k (if (%lt e 0) (%byte-len x) e)))) (else "")))))
 (define (percent-from x i) (-> (sym int) int) (if (%lt i (%byte-len x)) (if (%eq (%symbyte x i) 37) i (percent-from x (%add i 1))) -1))
 (define (sn-mark w)
   (cond ((%eq? w (quote %int)) SN-INT) ((%eq? w (quote %float)) SN-FLOAT) ((%eq (%find w "%below" 0) 0) (sn-int 0 (%sub (sn-number w 6 0) 1)))
