@@ -457,7 +457,7 @@
   (let ((t0 (%sys-clock)) (ls (uniq (app (if aot? (list "js") (quote ())) (map build-name parts)))))
     (begin (judged-all! (app (if aot? (list "aot" "mix") (list "mix")) (app (map (fn (l) (%symcat "x." l)) ls) (TOOL-PROGRAMS))) (app (if aot? (compilers-ahead) (quote ())) (app (archives-ahead) (app (concat-map lower-ahead ls) (map (fn (l) (shown-ahead "units" l)) (keep (fn (l) (units? (parsed-as l))) ls))))))
            (parts-ahead! ls)
-           (let* ((tmp (cat (list o "." (itos t0) "." (process-number)))) (rows (app (if aot? (aot-parts) (quote ())) (app (map pack-part parts) (own-archives)))) (_ (all-from-mix! (%cons (list "seed" seed) rows))) (r (pack! tmp seed rows))) (if (if (%eq? r 0) (rename-file tmp o) #f) 0 (fail (cat (list "cannot write " o)))))
+           (let* ((tmp (cat (list o "." (itos t0) "." (process-number)))) (rows (app (map pack-part parts) (app (own-archives) (if aot? (aot-parts) (quote ()))))) (_ (all-from-mix! (%cons (list "seed" seed) rows))) (r (pack! tmp seed rows))) (if (if (%eq? r 0) (rename-file tmp o) #f) 0 (fail (cat (list "cannot write " o)))))
            (each (fn (l) (say-facts (langs-of (%symcat "x." l)))) ls)
            (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
 (define (say-facts ls) (if (pair? ls) (let ((l (%car (%car ls)))) (if (units? l) (err (list (facts-line (parsed-as l)))) 0)) 0))
