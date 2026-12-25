@@ -229,8 +229,20 @@ partial def same (P : Array (String × T)) (row : String × String) (r t : T) : 
           bs := next
     -- arguments that are calls themselves go in step too, and are one unknown value after that
     let calls (xs : List T) := (List.range xs.length).filter fun k => !(xs[k]!).calls.isEmpty
-    let inner := (calls as).zip (calls bs)
-    if (calls as).length != (calls bs).length then failure
+    let left := calls as
+    let right := calls bs
+    if left.length != right.length then failure
+    -- The calling convention may permute the nested results too.
+    -- Prefer a bijection already established by the enclosing row.
+    let known := (← get).rows.find? (·.1 == (f, g))
+    let perm : Option (List Nat) := do
+      let (_, rs, ts) ← known
+      let js ← left.mapM fun i => do
+        let x ← rs[i]?
+        ts.idxOf? x
+      guard (js.eraseDups.length == right.length && js.all right.contains)
+      return js
+    let inner := left.zip (perm.getD right)
     let mut as := as
     for (i, j) in inner do
       same as[i]! bs[j]!
@@ -859,6 +871,29 @@ private def closedCall (r source : S) (rf : Fns) (P : Array (String × T)) : Opt
     s!"  exact Closed.checked R T {n} {fuel} (by intros; rfl) (by intros; rfl) (by decide +kernel) (by decide +kernel)\n" ++
     s!"theorem starts (M : Model) : entry.args M [.int {n}] [.int {n}] := ⟨rfl, rfl⟩\n"
 
+/-- When the terminal arm prints the answer, its arithmetic kernel ends
+    at the printer argument. Keep the test and the entire recursive arm.
+    Require an executed entry call and the same printer as direct output. -/
+private def tailOutput (r : S) (rf : Fns) (P : Array (String × T))
+    (g : String) (bs : List S) : Option String := do
+  let binds := entryBinds r
+  for (_,call,_) in binds do
+    let .list (.atom f :: args) := call | continue
+    let some fn := rf[f]? | continue
+    if args.isEmpty || args.length != fn.params.length || !(args.all fun
+      | .atom a => (number? a).isSome | _ => false) then continue
+    let .list [.atom "if", c, step, .list [.atom "let", .list [.list [_, out]], .atom "0"]] := fn.body | continue
+    let .list (.atom printer :: _) := out | continue
+    if !["int-tell", "num-tell"].contains printer || fn.params.contains printer then continue
+    let some value := printedArgument (("", out, .atom "0") :: binds) (printer == "int-tell") | continue
+    let .atom name := value | continue
+    if !fn.params.contains name || fn.params.eraseDups.length != fn.params.length then continue
+    let kernel := {fn with body := .list [.atom "if", c, step, value]}
+    let some R := closed (rf.insert f kernel) f | continue
+    if R.size != 1 || R[0]!.2.calls.length != 1 then continue
+    if let some cert := inStep R P f g args bs then return cert
+  none
+
 def main (args : List String) : IO UInt32 := do
   let (residual :: twin :: over) := args | IO.eprintln "usage: Cert RESIDUAL TWIN [doubles]"; return 1
   let some r := read (← IO.FS.readBinFile residual) | IO.eprintln "invalid residual"; return 2
@@ -883,6 +918,7 @@ def main (args : List String) : IO UInt32 := do
       IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
       return 0
   if let some cert := progression r source <|> fixedPoint r source <|> fixedDown r source <|> rotated r source rf <|>
+      tailOutput r rf P g bs <|>
       (if over.isEmpty then closedCall r source rf P else none) then
     IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
     return 0

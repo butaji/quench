@@ -241,18 +241,82 @@ def Meets (M : Model) (rows : List Row) (CR CT : Calls) : Prop :=
 def Opens (M : Model) (T : Prog) (CT : Calls) : Prop :=
   ∀ g bs h r, CT g bs h = some r → (T[g]?.bind fun b => ev M CT b bs h) = some r
 
+/-- Only calls proven to preserve the heap may be permuted. -/
+def Preserves (C : Calls) : Prop :=
+  ∀ f xs h v h' c, C f xs h = some (v,h',c) → h' = h
+
+mutual
+def readOnly : E → Bool
+  | .var _ | .lit _ | .real _ => true
+  | .ite t a b => readOnly t && readOnly a && readOnly b
+  | .lete a b => readOnly a && readOnly b
+  | .op _ xs | .call _ xs => readOnlyArgs xs
+  | _ => false
+def readOnlyArgs : List E → Bool
+  | [] => true
+  | a :: xs => readOnly a && readOnlyArgs xs
+end
+
+mutual
+theorem ev_heap {M C} (p : Preserves C) : ∀ e env h v h' c,
+    readOnly e = true → ev M C e env h = some (v,h',c) → h' = h
+  | .var _, _, _, _, _, _, _, hr => by simp [ev] at hr; grind
+  | .lit _, _, _, _, _, _, _, hr
+  | .real _, _, _, _, _, _, _, hr => by simp [ev] at hr; grind
+  | .load .., _, _, _, _, _, ok, _
+  | .store .., _, _, _, _, _, ok, _
+  | .poll, _, _, _, _, _, ok, _ => by simp [readOnly] at ok
+  | .op o xs, env, h, v, h', c, ok, hr => by
+    simp [ev, Option.bind_eq_some_iff] at hr
+    obtain ⟨_,_,_,hx,_,_,_,rfl,_⟩ := hr
+    exact evs_heap p xs env h _ _ _ ok hx
+  | .call f xs, env, h, v, h', c, ok, hr => by
+    simp [ev, Option.bind_eq_some_iff] at hr
+    obtain ⟨_,_,_,hx,_,_,_,hy,_,rfl,_⟩ := hr
+    exact (p _ _ _ _ _ _ hy).trans (evs_heap p xs env h _ _ _ ok hx)
+  | .lete a b, env, h, v, h', c, ok, hr => by
+    simp [readOnly] at ok
+    simp [ev, Option.bind_eq_some_iff] at hr
+    obtain ⟨_,_,_,hx,_,_,_,hy,_,rfl,_⟩ := hr
+    exact (ev_heap p b _ _ _ _ _ ok.2 hy).trans (ev_heap p a env h _ _ _ ok.1 hx)
+  | .ite t a b, env, h, v, h', c, ok, hr => by
+    simp [readOnly] at ok
+    simp [ev, Option.bind_eq_some_iff] at hr
+    obtain ⟨_,_,_,hx,_,_,_,hy,_,rfl,_⟩ := hr
+    refine Eq.trans ?_ (ev_heap p t env h _ _ _ ok.1.1 hx)
+    split at hy
+    · exact ev_heap p a _ _ _ _ _ ok.1.2 hy
+    · exact ev_heap p b _ _ _ _ _ ok.2 hy
+theorem evs_heap {M C} (p : Preserves C) : ∀ es env h vs h' c,
+    readOnlyArgs es = true → evs M C es env h = some (vs,h',c) → h' = h
+  | [], _, _, _, _, _, _, hr => by simp [evs] at hr; grind
+  | a :: xs, env, h, vs, h', c, ok, hr => by
+    simp [readOnlyArgs] at ok
+    simp [evs, Option.bind_eq_some_iff] at hr
+    obtain ⟨_,_,_,hx,_,_,_,hy,_,rfl,_⟩ := hr
+    exact (evs_heap p xs _ _ _ _ _ ok.2 hy).trans (ev_heap p a env h _ _ _ ok.1 hx)
+end
+
+theorem run_heap {M T} (ok : T.all readOnly = true) : ∀ n, Preserves (run M T n)
+  | 0 => by intro f xs h v h' c hr; simp [run] at hr
+  | n+1 => by
+    intro f xs h v h' c hr
+    simp only [run, Option.bind_eq_some_iff] at hr
+    obtain ⟨e, he, hv⟩ := hr
+    exact ev_heap (run_heap ok n) e xs h v h' c (List.all_eq_true.mp ok e (List.mem_of_getElem? he)) hv
+
 /-- When each body meets its row under calls that meet theirs, the programs meet at every depth. The program's
     calls may be opened on the way: that is how a helper the residual has no call of, and the last pass of a
     loop that tests at its other end, are answered. -/
 theorem in_step {R T} (rows : List Row)
-    (step : ∀ M CR CT, Opens M T CT → Meets M rows CR CT →
+    (step : ∀ M CR CT, (Opens M T CT ∧ (T.all readOnly = true → Preserves CT)) → Meets M rows CR CT →
       Meets M rows (fun f as h => R[f]?.bind fun b => ev M CR b as h) (fun f as h => T[f]?.bind fun b => ev M CT b as h)) :
     ∀ row ∈ rows, Jones R T row { once := row.once } := by
   have all (M) : ∀ n, Meets M rows (run M R n) (run M T n) := by
     intro n
     induction n with
     | zero => exact fun _ _ _ _ _ _ _ _ _ h => by simp [run] at h
-    | succ n ih => exact step M _ _ (fun g bs h r hr => run_step n g bs h r hr) ih
+    | succ n ih => exact step M _ _ ⟨fun g bs h r hr => run_step n g bs h r hr, fun ok => run_heap ok n⟩ ih
   intro row hr M as bs h n v h₁ c ha ht
   obtain ⟨w, h₂, c', hw, hans, hc⟩ := all M n row hr as bs h v h₁ c ha ht
   exact ⟨n, w, h₂, c', hw, hans, by simp [Slack.over]; omega⟩
@@ -401,9 +465,12 @@ elab_rules : tactic | `(tactic| run_program $h $opens $T [$helpers,*]) => do
       if helper then
         evalTactic (← `(tactic| (rcases hq : $t with _ | ⟨_, _, _⟩ <;> simp only [hq, Option.bind_some, Option.bind_none, reduceCtorEq] at $h:ident)))
         unless (← getUnsolvedGoals).isEmpty do
-          evalTactic (← `(tactic| (have hu := $opens _ _ _ _ hq; clear hq; open_body hu $T; run_program hu $opens $T [$helpers,*])))
+          evalTactic (← `(tactic| (have hu := ($opens).1 _ _ _ _ hq; clear hq; open_body hu $T; run_program hu $opens $T [$helpers,*])))
           evalTactic (← `(tactic| all_goals (cases hu; run_program $h $opens $T [$helpers,*])))
-      else if e.getAppFn.isFVar then evalTactic (← `(tactic| (rcases hq : $t with _ | ⟨_, _, _⟩ <;> simp only [hq] at $h:ident <;> run_program $h $opens $T [$helpers,*])))
+      else if e.getAppFn.isFVar then
+        evalTactic (← `(tactic| (rcases hq : $t with _ | ⟨_, _, _⟩ <;> simp only [hq] at $h:ident <;>
+          (try (have hp := ($opens).2 (by decide) _ _ _ _ _ _ hq; subst hp)) <;>
+          run_program $h $opens $T [$helpers,*])))
       else evalTactic (← `(tactic| (cases hq : $t <;> simp only [hq] at $h:ident <;>
         (try simp only [Option.bind_some, add_after_one hq] at $h:ident) <;> run_program $h $opens $T [$helpers,*])))
 
@@ -463,7 +530,7 @@ elab_rules : tactic | `(tactic| in_answer $n $opens $T [$helpers,*]) => do
     for call in calls do
       try
         withoutRecover do
-          evalTactic (← `(tactic| (have hu := $opens _ _ _ _ $call; open_body hu $T; run_program hu $opens $T [$helpers,*])))
+          evalTactic (← `(tactic| (have hu := ($opens).1 _ _ _ _ $call; open_body hu $T; run_program hu $opens $T [$helpers,*])))
           evalTactic (← `(tactic| all_goals (cases hu; in_answer $less $opens $T [$helpers,*])))
         return
       catch _ => saved.restore
