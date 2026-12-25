@@ -17,7 +17,7 @@
 (define (stdio-in w hosts) (-> (Wasi (seq int)) int) (each (fn (h) (fd-new w h R-ALL 0 (quote ()))) hosts))
 (define (granted-dir w d) (-> (Wasi sym) int) (let ((cut (%find d "::" 0))) (if (%lt cut 0) (preopened w d d) (preopened w (%slice d 0 cut) (%slice d (%add cut 2) (%byte-len d))))))
 (define (preopened w from to) (-> (Wasi sym sym) int)
-  (let ((h (on-linux SYS-OPENAT (list -100 (%symcat from ZERO-BYTE) (%or O-CLOEXEC O-DIRECTORY) 0))))
+  (let ((h (%sys-call SYS-OPENAT (list HERE (%symcat from ZERO-BYTE) (%or O-CLOEXEC O-DIRECTORY) 0))))
     (if (%lt h 0) (trap (%symcat "cannot open the folder " from)) (fd-new w h R-ALL R-ALL to))))
 (define (preopens-in w ds) (-> (Wasi (seq sym)) int) (if (%null? ds) 0 (let ((r (%cdr ds))) (if (%null? r) 0 (begin (preopened w (%car r) (%car ds)) (preopens-in w (%cdr r)))))))
 (define (wasi-host args envs dirs stdio) (-> ((seq sym) (seq sym) (seq sym) (seq int)) (-> (sym sym (seq int)) int))
