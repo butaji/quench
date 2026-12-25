@@ -561,6 +561,7 @@
       ((at-rest) (say (list (rested-file file (quote ())))))
       ((unit-made) (say (list (unit-made-file lang))))
       ((cleaner-made) (say (list (cleaner-made-file))))
+      ((main-made) (say (list (main-made-file (%sys-text lang)))))
       ((images) (say (between (program-images (%sys-text lang)) (nl))))
       ((p1-value) (say-value (value-of (quote native) (linked-image lang file args) 0)))
       ((p1-image) (say (list (text-in (linked-image lang file args) 1))))
