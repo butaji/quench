@@ -64,12 +64,11 @@
     (if (%null? p) -84
         (let ((h (opened (%load f GF-HOST) p (%or O-PATH (if (%eq (%and follow 1) 0) O-NOFOLLOW 0)) 0)))
           (if (%lt h 0) h (let ((r (go h))) (begin (host-close h) r)))))))
-(define (last-part s i) (-> (sym int) int) (if (%lt 0 i) (if (%eq (%symbyte s (%sub i 1)) 47) i (last-part s (%sub i 1))) 0))
 (define (past-slashes s i) (-> (sym int) int) (if (%lt 0 i) (if (%eq (%symbyte s (%sub i 1)) 47) (past-slashes s (%sub i 1)) i) 0))
 (define (on-parent f m at n go) (-> (GuestFd Mem int int (-> (int sym) int)) int)
   (let ((p (path-in m at n)))
     (cond ((%null? p) -84) ((%eq? p "") -2) ((%eq (%symbyte p 0) 47) OUTSIDE)
-          (else (let* ((cut (last-part p (past-slashes p (%byte-len p)))) (name (%symcat (%slice p cut (%byte-len p)) ZERO-BYTE)))
+          (else (let* ((cut (after-last 47 p (past-slashes p (%byte-len p)))) (name (%symcat (%slice p cut (%byte-len p)) ZERO-BYTE)))
                   (if (%eq cut 0) (go (%load f GF-HOST) name)
                       (let ((h (opened (%load f GF-HOST) (%slice p 0 cut) (%or O-PATH O-DIRECTORY) 0)))
                         (if (%lt h 0) h (let ((r (go h name))) (begin (host-close h) r))))))))))
