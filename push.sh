@@ -209,13 +209,14 @@ LOG=target/push-check.log
 say_red
 in_conflict() { git diff --name-only --diff-filter=U | grep -qxF "$1"; }
 # The limits file of a joined tree is the tip's: a count measured on one side alone may be out of reach for the
-# joined code, so only a check on the joined tree lowers it. Rows that this side added or deleted stay so.
+# joined code, so only a check on the joined tree lowers it. Rows that this side added or deleted stay so, and so does a rise in ALLOWED.
 join_limits() {
-  awk 'FILENAME==ARGV[1] { base[$1]; next } FILENAME==ARGV[2] { ours[$1]=$2; o[++n]=$1; next }
+  awk 'FILENAME==ARGV[1] { if (NF==3) { from[$1]=$2; most[$1]=$3 } next } FILENAME==ARGV[2] { base[$1]; next } FILENAME==ARGV[3] { ours[$1]=$2; o[++n]=$1; next }
+       ($1 in from) && $2==from[$1] && ($1 in ours) && ours[$1]+0 <= most[$1]+0 { $2=ours[$1] }
        ($1 in ours) || !($1 in base) { row[++m]=$1 " " $2; seen[$1] }
        END { for (i=1;i<=n;i++) if (!(o[i] in base) && !(o[i] in seen)) row[++m]=o[i] " " ours[o[i]]
              printf "("; for (i=1;i<=m;i++) printf "%s(%s)", (i>1?" ":""), row[i]; print ")" }' \
-    <(git show "$(git merge-base "$1" "$TESTED"):${WRITTEN[0]}" | rows) <(git show "$1:${WRITTEN[0]}" | rows) <(git show "$TESTED:${WRITTEN[0]}" | rows) > "${WRITTEN[0]}"
+    <(allowed_rows) <(git show "$(git merge-base "$1" "$TESTED"):${WRITTEN[0]}" | rows) <(git show "$1:${WRITTEN[0]}" | rows) <(git show "$TESTED:${WRITTEN[0]}" | rows) > "${WRITTEN[0]}"
 }
 # The type file is a list of groups of forms: a form that one side deleted goes, one that a side added stays.
 # A union type that both sides changed is joined member by member; any other name that got a different new form on each
@@ -317,10 +318,17 @@ submodules_kept() {
   [ -z "$lost" ] || { echo "push: no submodule any more in this commit:$lost, nothing pushed"
     echo "push: put each back: git update-index --add --cacheinfo 160000,COMMIT,FOLDER, with COMMIT from git log --raw -- FOLDER"; exit 1; }
 }
+# Limits that the user allowed to rise, once: ROW FROM MOST. A push may write up to MOST while the tip still says FROM. As soon as
+# the tip holds another number the line has no effect, and the row only goes down like every other.
+# lua-image-bytes: user 12-25 04:10, the Lua runtime through mix, up to 2.05 MB.
+ALLOWED="lua-image-bytes 1611716 2050000"
+allowed_rows() { echo "$ALLOWED" | tr ';' '\n'; }
 limits_shrink() {
   submodules_kept
   local raised
-  raised=$(awk 'NR==FNR { tip[$1]=$2; next } ($1 in tip) && $2+0 > tip[$1]+0 { print $1 " " tip[$1] " -> " $2 }' \
+  raised=$(awk 'FILENAME==ARGV[1] { if (NF==3) { from[$1]=$2; most[$1]=$3 } next } FILENAME==ARGV[2] { tip[$1]=$2; next }
+       ($1 in from) && tip[$1]==from[$1] && $2+0 <= most[$1]+0 { next } ($1 in tip) && $2+0 > tip[$1]+0 { print $1 " " tip[$1] " -> " $2 }' \
+    <(allowed_rows) \
     <(git show "$TESTED:${WRITTEN[0]}" | rows) <(rows < "${WRITTEN[0]}"))
   [ -z "$raised" ] || { echo "push: a limit rose against the tip, nothing pushed"; echo "$raised"; exit 1; }
 }
