@@ -192,5 +192,5 @@
     (else "[?]")))
 (define (ts-call-member cx t kind name opt ro) (-> (int Token sym sym int int) (pair TMem Token))
   (let* ((g (ts-tparams cx t)) (ps (ts-items cx (want (%cdr g) LP) (quote ()))) (r (ts-annot cx (%cdr ps))))
-    (%cons (TMem kind name (TFn (%car g) (%car ps) (ts-or-any (%car r)) (if (%eq? kind (quote new)) 1 0)) opt ro) (%cdr r))))
+    (%cons (TMem kind name (TFn (%car g) (%car ps) (if (if (%eq? kind (quote set)) (%null? (%car r)) #f) (TName (quote void) (quote ())) (ts-or-any (%car r))) (if (%eq? kind (quote new)) 1 0)) opt ro) (%cdr r))))
 (define (ts-or-any ty) (-> ((or nil Ty)) Ty) (if (%null? ty) (TName (quote any) (quote ())) ty))
