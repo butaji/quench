@@ -74,7 +74,10 @@ fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names:
     if compiled.buffer.frame_layout().is_some_and(|f| f.frame_to_fp_offset == 0) { frameless(&ctx.func, &mut code, &mut relocs) }
     let body = Body { code, relocs, runs };
     if let Some(file) = file {
-        let _ = std::fs::create_dir_all(file.with_file_name("")).and_then(|()| std::fs::write(file, body.words()));
+        let _ = std::fs::create_dir_all(file.with_file_name("")).and_then(|()| {
+            let new = file.with_extension(format!("{}-{:?}", std::process::id(), std::thread::current().id()));
+            std::fs::write(&new, body.words()).and_then(|()| std::fs::rename(&new, file)).inspect_err(|_| { let _ = std::fs::remove_file(&new); })
+        });
     }
     Ok(body)
 }
