@@ -13,7 +13,7 @@
   (let* ((x (top-fns a (quote ()))) (y (top-fns b (quote ()))) (was (pt-table (%car x))) (m (pt-names (app (%car x) (%car y)))))
     (keep (fn (d) (not (pt-same? m was d))) (%car y))))
 (define (around-of new ds)
-  (if (pair? new) (let ((names (fn-names new)) (near (fn-names (near-of new ds)))) (keep (fn (d) (if (pair? (hm-get near (%car d))) #t (pair? (unit-refs (cadr d) names (quote ()))))) ds)) new))
+  (if (pair? new) (let ((names (fn-names (keep (fn (d) (fits? (caddr (cadr d)) SHARE-SIZE)) new))) (near (fn-names (near-of new ds)))) (keep (fn (d) (if (pair? (hm-get near (%car d))) #t (pair? (unit-refs (cadr d) names (quote ()))))) ds)) new))
 (define (near-of new ds)
   (let* ((names (name-set (map (fn (d) (%car d)) ds))) (called (name-set (concat-map (fn (d) (%cons (%car d) (unit-refs (cadr d) names (quote ())))) new)))) (if (pair? new) (keep (fn (d) (pair? (hm-get called (%car d)))) ds) new)))
 (define (redone-in st t c base work most more)
