@@ -54,7 +54,7 @@
   (type rdstep (or nil (pair int int))) (type rdsteps (seq rdstep)) (type rdenv (or nil (pair int (seq (pair sym rterm))) (block (rest rdenv))))
   (type rdcall (pair rdenv rterms)) (type rdparam (pair sym rdstep)) (type rdloop (pair sym (pair int (seq rdparam)))) (type rdfns (or nil (pair int (seq (pair sym rlam))) (block (rest rdfns)))) (type nameset (or nil (pair int (seq (pair sym int))) (block (rest nameset))))
    (takes once-named sxb rterm)
- (gives once-named rterm) (takes names-bound rterm) (gives names-bound names) (takes named-twice rterm) (type namebag (block (rest (or (lits 0) names)))) (takes named-again namebag rterm nameset) (gives named-again nameset)  
+ (gives once-named rterm) (takes names-bound rterm) (gives names-bound names) (takes named-twice rterm) (type namebag (block (rest (or (lits 0) names))))  
  (gives named-twice nameset) (takes renewed sxb nameset namesyms2 rterm) (gives renewed rterm) (takes sn-from (or nil snfact) rterm) (gives sn-from rterm) (takes sn-cut snfacts rterm)
  (gives sn-cut (or nil snfact)) (type trcut (pair sym (pair sym (pair names (pair rterm nil))))) (type trcuts (seq trcut)) (type trgot (pair rterm trcuts)) (takes trails snlook rterm)
  (gives trails rterm) (takes tr-root snlook nameset rterm) (gives tr-root rterm) (takes tr-fns snlook rterm) (gives tr-fns rterm) (takes tr-hot snlook nameset names rterm trcuts) (gives tr-hot trgot)
