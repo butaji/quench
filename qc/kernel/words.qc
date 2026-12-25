@@ -44,7 +44,7 @@
 (define (hm-with es x v) (cond ((%null? es) (%cons (%cons x v) es)) ((%eq? (%car (%car es)) x) (%cons (%cons x v) (%cdr es))) (else (%cons (%car es) (hm-with (%cdr es) x v)))))
 (define (hm-more es x d)
   (cond ((%null? es) (%cons (%cons x d) es)) ((%eq? (%car (%car es)) x) (%cons (%cons x (%add d (%cdr (%car es)))) (%cdr es))) (else (%cons (%car es) (hm-more (%cdr es) x d)))))
-(define (hm-set m x v) (fills m) (let ((b (hash-slot m x))) (%store m b (hm-with (rows-at m b) x v))))
+(define (hm-set m x v) (fills m) (let ((b (hash-slot m x))) (begin (%store m b (hm-with (rows-at m b) x v)) 0)))
 (define (hm-push m x v) (fills m) (begin (hm-set m x (%cons v (hm-or m x (quote ())))) 0))
 (define (hm-of rows n) (let* ((m (hm-new n)) (go (fn (rs) (if (%null? rs) m (begin (hm-put m (%car (%car rs)) (%cdr (%car rs))) (go (%cdr rs))))))) (go rows)))
 (define CHAIN-ROOM 6)
