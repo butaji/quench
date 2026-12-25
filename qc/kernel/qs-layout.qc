@@ -101,7 +101,7 @@
                                                               (each (fn (r) (stack-reg! g 88 r)) (rev saves)) (left! g end))))))
                   (parts (blocks-laid! g f ends turn frame leave! (list1 start) (quote ()))))
              (begin (each-int (fn (z) (each-block (fn (b) (begin (%store b B-SAME (%load (block-at f (%load b B-SAME)) B-SAME)) 0)) f)) 0 4)
-                    (joined g f (block-from (map (fn (p) (if (if (%eq (%load p 0) PK-JUMP) (%lt (%load p 2) (%load f F-COUNT)) #f) (jump-part (%load p 1) (%load (block-at f (%load p 2)) B-SAME)) p)) parts))))))))
+                    (joined g f (block-from (rev (fold (fn (p acc) (%cons (if (if (%eq (%load p 0) PK-JUMP) (%lt (%load p 2) (%load f F-COUNT)) #f) (jump-part (%load p 1) (%load (block-at f (%load p 2)) B-SAME)) p) acc)) (quote ()) parts)))))))))
 (define (left! g end) (-> (Gx End) int) (changes g)
   (match end
     ((TailTo name) (begin (byte! g 233) (near! g name))) ((TailReg) (begin (byte! g 255) (byte! g 224)))
