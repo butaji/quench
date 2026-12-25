@@ -4,7 +4,7 @@
 ;; So a map names no home that nothing reads any more, homes that are never live together share a slot, and only one that is live at the function's start has to be emptied there.
 (define MANY-BLOCKS 512)
 (define FAR-BLOCKS 64)
-(define FAR-USUAL 256)
+(define FAR-USUAL 1024)
 (define HOME-UP 5) (define HOME-LOW 31)
 (define (home? g x) (-> (Gx Ins) truth) (if (none? x) #f (if (homed? x) (not (made-again? g x)) #f)))
 (define (homes! g f) (-> (Gx Fn) int) (changes f g)
