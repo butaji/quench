@@ -1,4 +1,5 @@
 // design system build: tokens to CSS variables with contrast checks | data/tokens-design.json
+"use sound";
 import { readFileSync } from "node:fs";
 
 type Rgb = [number, number, number];
@@ -10,10 +11,10 @@ const mix = (a: string, b: string, t: number): string => { const x = rgb(a), y =
 function* flat(t: Tokens, path: string[] = []): Generator<[string, string]> { for (const [k, v] of Object.entries(t)) if (typeof v === "string") yield [[...path, k].join("-"), v]; else yield* flat(v, [...path, k]); }
 function main(file: string): void {
   const { tokens, pairs } = JSON.parse(readFileSync(file, "utf8")) as { tokens: Tokens; pairs: [string, string][] };
-  const all = new Map(flat(tokens)), resolve = (v: string): string => { const m = /^\{(.+)\}$/.exec(v); return m ? resolve(all.get(m[1].replace(/\./g, "-"))!) : v; };
+  const all = new Map(flat(tokens)), resolve = (v: string): string => { const m = /^\{(.+)\}$/.exec(v); return m ? resolve(all.get(m[1]!.replace(/\./g, "-"))!) : v; };
   console.log(":root {");
   for (const [k, v] of all) { const c = resolve(v); console.log(`  --${k}: ${c};`); if (k.endsWith("-base")) { console.log(`  --${k}-hover: ${mix(c, "#000000", 0.12)};`); console.log(`  --${k}-soft: ${mix(c, "#ffffff", 0.85)};`); } }
   console.log("}");
   for (const [f, b] of pairs) { const r = contrast(resolve(all.get(f)!), resolve(all.get(b)!)); console.log(`/* ${f} on ${b}: ${r.toFixed(2)} ${r >= 7 ? "AAA" : r >= 4.5 ? "AA" : "FAIL"} */`); }
 }
-if (process.argv[2] === "--help") console.log("usage: design-tokens FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: design-tokens FILE"); else main(process.argv[2]!);

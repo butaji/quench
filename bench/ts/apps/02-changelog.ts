@@ -1,4 +1,5 @@
 // release step: groups commits into a Markdown changelog and picks the next version | data/commits.txt
+"use sound";
 import { readFileSync } from "node:fs";
 
 interface Commit { type: string; scope?: string; breaking: boolean; subject: string }
@@ -6,7 +7,7 @@ const TITLES: Record<string, string> = { feat: "Features", fix: "Bug Fixes", per
 
 function parse(line: string): Commit | null {
   const m = line.match(/^(\w+)(?:\(([^)]+)\))?(!?): (.+)$/);
-  return m && { type: m[1], scope: m[2], breaking: m[3] === "!", subject: m[4] };
+  return m && { type: m[1]!, scope: m[2], breaking: m[3] === "!", subject: m[4]! };
 }
 function bump([major, minor, patch]: [number, number, number], commits: Commit[]): string {
   if (commits.some(c => c.breaking)) return `${major + 1}.0.0`;
@@ -23,4 +24,4 @@ function main(file: string): void {
   }
   console.log(out.join("\n"));
 }
-if (process.argv[2] === "--help") console.log("usage: changelog FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: changelog FILE"); else main(process.argv[2]!);

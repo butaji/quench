@@ -3,8 +3,9 @@ const nop = () => {}, PLAIN = /^file:\/\/\/[\w@+~./-]*$/, MODULE = /(?:^|[;}])\s
 /** A CommonJS body as a function; and the test for an unmarked file: it has module syntax and is no CommonJS body. */
 // A path of plain names is its own URL; only another one needs the parser.
 const NAMES = /^(?:\/(?!\.{1,2}(?:\/|$))[\w@+.-]+)+$/, href = (e, f) => NAMES.test(f) ? 'file://' + f : e.require('internal/url').pathToFileURL(f).href;
-// Text that starts with an import declaration is a module and nothing else: no CommonJS body has to be tried first. (`import x = require()` is TypeScript's own.)
-const LEADS = /^(?:#!.*)?(?:\s|\/\/.*|\/\*[^]*?\*\/)*import(?:\s*[{*'"]|\s+(?![\w$]+\s*=)[\w$])/;
+// Text whose first statement, after directives, is an import declaration is a module and nothing else: no CommonJS body has to be tried first. (`import x = require()` is TypeScript's own.)
+const BLANK = String.raw`^(?:#!.*)?(?:\s|\/\/.*(?:\n|$)|\/\*(?:[^*]|\*(?!\/))*\*\/)*`, HINTS = String.raw`(?:(?:"[^"\\\n]*"|'[^'\\\n]*')\s*;?(?:\s|\/\/.*(?:\n|$)|\/\*(?:[^*]|\*(?!\/))*\*\/)*)*`;
+const LEADS = new RegExp(BLANK + HINTS + String.raw`import(?:\s*[{*'"]|\s+(?![\w$]+\s*=)[\w$])`), SAYS_SOUND = new RegExp(BLANK + `(?:"use sound"|'use sound')`);
 /** Built-in modules whose exports are the same in every run: they are linked in the image. */
 export const FIXED = ['buffer', 'child_process', 'events', 'fs', 'os', 'path', 'stream', 'url', 'util'];
 const fixed = new Map(FIXED.flatMap((m) => [[m, m], ['node:' + m, m]]));
@@ -13,8 +14,8 @@ let made;
 // A relative request is asked of the system directly: the real path of that file, or with one of EXTS after its name. A TypeScript file's request is then found by the rule the type checker uses (no ending, tsconfig's paths); anything else goes to Node's resolver.
 const TYPED = /\.(?:[cm]?ts|tsx)$/;
 const found = (e, from, spec, exts) => (spec[0] === '.' && (spec[1] === '/' || spec[1] === '.' && spec[2] === '/') && !/\/\.{0,2}$/.test(spec) && !e.options['--preserve-symlinks'] ? e.H.find(from, spec, exts) : undefined) ?? (TYPED.test(from) ? e.H.find(from, spec) ?? undefined : undefined);
-// A TypeScript file that starts with "use sound" is a module: its casts are tested, and a wrapped body would hide the word that says so.
-const sound = (f, src) => TYPED.test(f) && /^(['"])use sound\1/.test(src);
+// A TypeScript file whose first statement is "use sound" is a module: its casts are tested, and a wrapped body would hide the word that says so.
+const sound = (f, src) => TYPED.test(f) && SAYS_SOUND.test(src);
 const cjs = (e, src, url) => { const m = made; made = undefined; return m?.url === url && m.src === src ? m.fn : e.H.compile(url, `function (exports, require, module, __filename, __dirname) {${src.replace(/^#!.*/, '')}\n}`); };
 // A text that CommonJS refuses is a module when it has module syntax, or when only the wrapper is in its way: it declares one of the wrapper's names, or awaits at its top.
 const ONLY_COMMON = /\bawait\b|\b(?:let|const|class)\b[^;]*?\b(?:exports|require|module|__(?:file|dir)name)\b/;
