@@ -229,6 +229,6 @@
   (cond ((not (pair? t)) (quote ())) ((%eq? (%car t) v) (rd-args t)) ((%eq? (%car t) (quote let)) (calm-args v (if (calm-binds? (cadr t)) (caddr t) (first-made (cadr t)))))
         ((%eq? (%car t) (quote if)) (if (%eq (calm-ends v (caddr t)) 1) (calm-args v (caddr t)) (calm-args v (cadddr t)))) (else (quote ()))))
 (define (calm-filled v new t) (-> (sym rterm rterm) rterm)
-  (cond ((not (pair? t)) t) ((%eq (calm-ends v t) 0) t) ((%eq? (%car t) v) new)
+  (cond ((not (pair? t)) t) ((%eq (calm-ends v t) 0) t)
         ((%eq? (%car t) (quote let)) (if (calm-binds? (cadr t)) (let-made (cadr t) (calm-filled v new (caddr t))) (bound-in (%car (%car (cadr t))) (calm-filled v new (first-made (cadr t))) (caddr t))))
-        ((%eq? (%car t) (quote if)) (test-of (cadr t) (calm-filled v new (caddr t)) (calm-filled v new (cadddr t)))) (else t)))
+        ((%eq? (%car t) (quote if)) (test-of (cadr t) (calm-filled v new (caddr t)) (calm-filled v new (cadddr t)))) (else new)))

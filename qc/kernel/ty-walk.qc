@@ -313,7 +313,7 @@
   (if (if (pair? ts) (pair? ks) #f)
       (begin (use! st (%car ts) (need! st (%car ks)) op i e) (needs-met! st e op (%cdr ts) (%cdr ks) (%add i 1))) 0))
 (define (need! st k) (-> (State Term) Type)
-  (case k ((list) (kinds! st 8)) ((ptr) (kinds! st 16)) ((number) (kinds! st (%add 1 FLOAT-KIND))) (else (type-of-term! st k))))
+  (case k ((list) (kinds! st 8)) ((ptr) (kinds! st 16)) ((held) (kinds! st 60)) ((number) (kinds! st (%add 1 FLOAT-KIND))) (else (type-of-term! st k))))
 (define (near-lit? vs) (-> ((seq Term)) truth) (if (%null? vs) #f (let ((v (%car vs))) (if (%eq? (%kind v) (quote float)) (%eq (float-side v) NEAR) #f))))
 (define (stated-answer! st) (-> (State) Type)
   (let ((g (row-named (%load st S-GIVES) (%load st S-FN)))) (if (pair? g) (type-of-term! st (%cdr g)) (any! st))))
