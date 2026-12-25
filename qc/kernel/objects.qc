@@ -10,6 +10,8 @@
 (sig shape-add (-> (Shape ShapeKey int) (or Shape nil)))
 (sig shape-replay (-> ((or Shape nil) (seq Shape) ShapeKey int) (or Shape nil)))
 (sig shape-line (-> (Shape (seq Shape)) (seq Shape)))
+(sig record-shape (-> (Shape (seq ShapeKey) int) (or Shape nil)))
+(define (record-shape s ks fl) (if (%null? ks) s (let ((t (shape-add s (%car ks) fl))) (if (%null? t) t (record-shape t (%cdr ks) fl)))))
 (sig shape-for (-> (Shape int) Shape))
 (define (obj-shape-put o s) (changes o) (%store o T-SHAPE s))
 (define (obj-slots-put o b) (changes o) (%store o T-SLOTS b))

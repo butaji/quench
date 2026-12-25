@@ -99,7 +99,7 @@ const SHIMS: [(&str, *const ()); 8] = {
 };
 
 /// What the lowerer gives, as words of the scratch memory it was read into.
-struct Lowered { data: Vec<W>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: W, exports: Vec<W> }
+struct Lowered { data: Vec<W>, codes: Vec<(usize, String)>, syms: super::Map<String, usize>, unit: W, exports: Vec<W> }
 
 #[cfg(feature = "printer")]
 impl Lowered {
@@ -152,7 +152,7 @@ fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) ->
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let (input, output) = (dir.join("in.qc"), dir.join("out.qc"));
     std::fs::write(&input, whole).map_err(|e| e.to_string())?;
-    let quench = Some(image.with_extension("quench")).filter(|own| own.exists()).map_or_else(|| std::env::current_exe().map_err(|e| e.to_string()).map(|exe| if exe.ends_with("qx") { exe.with_file_name("quench") } else { exe }), Ok)?;
+    let quench = Some(image.with_extension("quench")).filter(|own| own.exists()).or_else(|| std::env::current_exe().ok().filter(|exe| exe.ends_with("qx")).map(|exe| exe.with_file_name("quench"))).map_or_else(|| own_exe().map(Into::into), Ok)?;
     let run = std::process::Command::new(quench).arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output).output().map_err(|e| e.to_string())?;
     let text = std::fs::read(&output);
     if text.is_ok() { let _ = std::fs::remove_dir_all(&dir); }
@@ -205,7 +205,7 @@ impl Placed {
 #[cfg(feature = "printer")]
 fn place(m: &Mem, low: &Lowered, arena: &mut pages::Arena, keep: Option<std::path::PathBuf>, mapped: bool, order: &[String]) -> Result<Placed, String> {
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
-    let mut seen = std::collections::HashMap::new();
+    let mut seen = super::Map::default();
     for (i, &v) in low.data.iter().enumerate() {
         let op = super::pair(v) && super::name(super::car(v)) == Some("%op-number");
         let w = if op { let name = show(super::car(super::cdr(v))); W::uint(super::ops::find(&name).ok_or_else(|| format!("unknown op {name}"))? as u64) } else { super::copy(m, v, &mut seen) };
@@ -324,9 +324,9 @@ pub fn image(src: &[u8], world: W, by: W, first: Vec<String>) -> Result<(Vec<u8>
         std::fs::write(&path, &whole).map_err(|e| e.to_string())?;
         let runs: Vec<Uses> = first.into_iter().enumerate().map(|(i, f)| used_by(&path.to_string_lossy(), f, i, &bare.fns)).collect::<Result<Vec<_>, _>>()?.into_iter().map(|run| run()).collect::<Result<_, _>>()?;
         // What more of the runs call comes first, then what is called earlier.
-        let mut calls = std::collections::HashMap::new();
+        let mut calls = super::Map::default();
         for n in runs.iter().flat_map(|r| &r.called) { *calls.entry(n.clone()).or_insert(0usize) += 1; }
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = std::collections::HashSet::<_, super::Fixed>::default();
         let mut order: Vec<String> = runs.iter().flat_map(|r| &r.called).filter(|n| seen.insert(*n)).cloned().collect();
         order.sort_by_key(|n| std::cmp::Reverse(calls[n]));
         let low = low.ranked(at, |slots| runs.iter().filter(|r| !slots.clone().flat_map(|i| &bare.literals[i]).any(|l| r.literal(l))).count());
@@ -400,7 +400,7 @@ fn used_by<'a>(path: &str, first: String, turn: usize, fns: &'a [(usize, String)
         unsafe { libc::waitpid(run, &mut status, 0) };
         let bits = |at: usize, len| bytes_of(((notes as usize + at) as u64, len)).to_vec();
         let (heap, literals) = (bits(0, len), bits(uses::LITERALS, literals));
-        let named: std::collections::HashMap<usize, &String> = fns.iter().map(|(at, n)| (*at, n)).collect();
+        let named: super::Map<usize, &String> = fns.iter().map(|(at, n)| (*at, n)).collect();
         let called = unsafe { std::slice::from_raw_parts((notes as usize + uses::CALLS) as *const usize, fns.len()) }.iter().filter_map(|at| named.get(at).map(|n| (*n).clone())).collect();
         unsafe { libc::munmap(notes, uses::NOTES) };
         if status == 0 { Ok(Uses { heap, literals, statics, called }) } else { Err(format!("the first run ended with {status}")) }
@@ -439,6 +439,9 @@ unsafe impl Send for Done {}
 const STACK_BYTES: usize = 1 << 32;
 
 pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> { run_image(Span::whole(path)?, args, say) }
+
+/// What starts this program again, also when a build has put another file at its path.
+pub fn own_exe() -> Result<String, String> { if cfg!(target_os = "linux") { Ok("/proc/self/exe".into()) } else { std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).map_err(|e| e.to_string()) } }
 
 /// Runs IMAGE and gives its value as SAY makes it a text.
 pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {

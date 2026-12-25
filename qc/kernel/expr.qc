@@ -59,3 +59,13 @@
   (fold (fn (e a) (free-names of e bound a)) acc es))
 (define (holds-name? x e) (-> (sym Expr) truth) (pair? (free-names (fn (y) (if (%eq? x y) y (quote ()))) e (quote ()) (quote ()))))
 (define (is-name? x e) (-> (sym Expr) truth) (match e ((Name y) (%eq? x y)) (else #f)))
+; What runs once, at the start: a pair of constants there is a constant, and lies in the image.
+(define (once-run e) (-> (Expr) Expr)
+  (match e
+    ((Let bs b) (Let (map once-bind bs) (once-run b)))
+    ((Apply f es) (Apply (match f ((Fun ps b) (Fun ps (once-run b))) (else f)) (map once-run es)))
+    ((Op op es) (let ((ks (map once-run es))) (if (%eq? op (quote %cons)) (once-pair ks) (Op op ks))))
+    (else e)))
+(define (once-bind b) (-> (Bind) Bind) (match b ((Bind x e) (Bind x (once-run e)))))
+(define (once-pair es) (-> ((seq Expr)) Expr)
+  (if (if (pair? es) (pair? (%cdr es)) #f) (match (%car es) ((Lit x) (match (%car (%cdr es)) ((Lit y) (Lit (%cons x y))) (else (Op (quote %cons) es)))) (else (Op (quote %cons) es))) (Op (quote %cons) es)))

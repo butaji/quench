@@ -73,6 +73,6 @@
 (define (whole-verdict r) (-> (Ran) (or bool sym))
   (if (not (ran? r)) (%symcat "no C: " (shorten (outcome r)))
       (let ((slow (keep (fn (w) (has-text? w (out-of r))) (quote ("// not C" "fmod(" "floor(" "rare_"))))) (if (%null? slow) #t (%symcat "whole numbers in doubles: " (cat (between slow ", ")))))))
-(define (whole-laws) (-> () (seq Law))
+(define (c-whole-laws) (-> () (seq Law))
   (map2 (fn (f r) (Law (%symcat "c-whole-" f) (whole-verdict r))) (WHOLE) (run-within (map (fn (f) (list (qx) (quote show) (quote c) (%symcat "qc/qx/check/c/whole/" f))) (WHOLE)) (LONG))))
-(define (c-laws) (-> () (seq Law)) (app (whole-laws) (app (map c-law (quote (lua js))) (map layer-law (quote (lua js))))))
+(define (c-laws) (-> () (seq Law)) (app (c-whole-laws) (app (map c-law (quote (lua js))) (map layer-law (quote (lua js))))))

@@ -17,7 +17,7 @@ fn end(said: Result<String, String>) -> Result<String, String> {
 
 fn run(args: Vec<String>) -> Result<String, String> {
     // On Linux the running file has a fixed name: a run asks for no path, and its counts are the same in every folder.
-    let exe = if cfg!(target_os = "linux") { "/proc/self/exe".into() } else { std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned() };
+    let exe = ql::kernel::native::own_exe()?;
     let rest = match args.get(1..).unwrap_or_default() { [m, rest @ ..] if m == "--no-jit" => rest, all => all };
     let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.iter().find(|a| !a.starts_with("--")).or(all.first()) };
     let ext = file.map_or("", |f| f.rsplit_once('.').map_or(f, |(_, e)| e));
@@ -114,3 +114,6 @@ mod start {
         }
     }
 }
+
+/// The seed of the hash maps in std (asked for with GRND_INSECURE) is fixed: Cranelift's maps have no other, and equal runs do equal work. All else is random as ever.
+#[unsafe(no_mangle)] extern "C" fn getrandom(to: *mut libc::c_void, n: usize, how: u32) -> isize { unsafe { if how & libc::GRND_INSECURE == 0 { libc::syscall(libc::SYS_getrandom, to, n, how) as isize } else { libc::memset(to, 0, n); n as isize } } }
