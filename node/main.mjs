@@ -178,13 +178,13 @@ fs: `
     })();
   }; }`,
 // What Node does before a program, done in the image for the usual case. AHEAD runs Node's own steps once and keeps what they changed; a start for which all they asked is as it was then has only to do
-// what is of its own run: its arguments, its folders. For any other start the changes are taken back and all of it runs.
+// what is of its own run: its arguments, its folders (Node keeps the current one once it knows it, so the build gives none). For any other start the changes are taken back and all of it runs.
 'internal/process/pre_execution': `
 { const { usual } = internalBinding('util'), full = prepareExecution, sqlite = setupSQLite, { Module } = require('internal/modules/cjs/loader'), paths = Module._initPaths, all = [globalThis, process];
   const { ArrayPrototypeForEach: each, ObjectGetOwnPropertyDescriptor: own, ObjectGetOwnPropertyDescriptors: owns, ReflectOwnKeys: keys } = primordials, changed = [];
   usual.ahead = () => {
     const was = all.map(owns); setupSQLite = Module._initPaths = () => {};
-    const { isBuildingSnapshotBuffer: now } = internalBinding('mksnapshot'); now[0] = 1; full({ expandArgv1: true, initializeModules: true, isMainThread: true }); now[0] = 0;
+    const { isBuildingSnapshotBuffer: now } = internalBinding('mksnapshot'), here = internalBinding('process_methods'), { cwd } = here; now[0] = 1; here.cwd = () => ''; full({ expandArgv1: true, initializeModules: true, isMainThread: true }); now[0] = 0; here.cwd = cwd;
     setupSQLite = sqlite; Module._initPaths = paths; require('internal/console/constructor').initializeGlobalConsole = () => {};
     each(all, (o, i) => each(keys({ ...was[i], ...owns(o) }), (k) => { const a = was[i][k], b = own(o, k); if (a?.value !== b?.value || a?.get !== b?.get || !a !== !b) changed.push([o, k, a]); }));
   };
