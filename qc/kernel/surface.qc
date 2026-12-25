@@ -132,7 +132,7 @@
       (let-known
        (fn (bx bs)
          (if (pair? bs) (let ((x (nth (%car bs) 0)) (e (nth (%car bs) 1))) (let-known (if (if (boxed? bx x) 1 (fn-form? e)) bx (kept-as bx x (type-of bx e))) (%cdr bs))) bx)))
-      (at-of (fn (bx i) (if (%eq? (%kind i) (quote int)) i (if (sym? i) (if (assq i (%cdr (%cdr bx))) -1 (let ((en (lookup (%cdr (%cdr (%cdr (%car bx)))) i))) (if en (if (%eq? (%kind (tl en)) (quote int)) (tl en) -1) -1))) -1))))
+      (at-of (fn (bx i) (if (%eq? (%kind i) (quote int)) i (if (sym? i) (if (assq i (%cdr (%cdr bx))) -1 (let ((en (lookup (%cdr (%cdr (%cdr (%car bx)))) i))) (let ((n (if en (tl en) -1))) (if (%eq? (%kind n) (quote int)) n -1)))) -1))))
       (type-of
        (fn (bx e)
          (if (sym? e) (if (boxed? bx e) 0 (type-now bx e))
