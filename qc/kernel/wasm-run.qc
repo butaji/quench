@@ -1,4 +1,5 @@
 (data Hot (Hot (heat Heat)) (NoHot))
+(data (Asked bare) (AskedOf (run (-> (Heat WVal WVal WVal) (seq any)))))
 (data (How list) (How (loops (-> (WStmt Make Act (seq Act)) Act)) (picks (-> (Code (seq Act) Act) Act)) (runs (-> ((seq WStmt) Make Act (seq Act)) Act))))
 (data (Make list) (Make (how How) (late bool) (size int) (locals (seq int))))
 (define (home-in env) (-> (Env) Frame) (match env ((InFrame f) f) ((InRegs r) (%car r))))
