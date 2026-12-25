@@ -6,7 +6,7 @@
 (define (origin-facts of) (origin-given (quote ()) of))
 (define (origin-given gives of) (if (pair? of) (case (%car of) ((key param rest) ANY-FACTS) ((cont) FN-FACTS) (else (facts-given gives of))) (facts-given gives of)))
 (define (facts-from t) (facts-given (quote ()) t))
-(define (row-facts r) (if (%eq (%and (%car r) 125) KD-BLOCK) (facts-blocks (cadr r) (caddr r) 0) (mask-facts (%car r) (cadr r) (caddr r) (cadddr r))))
+(define (row-facts r) (if (%eq (%and (%car r) 125) KD-BLOCK) (facts-blocks (cadr r) (caddr r) 0) (facts-as-declared (mask-facts (%car r) (cadr r) (caddr r) (cadddr r)) (%cdr (%cdr (%cdr (%cdr r)))))))
 (define (given-answer gives h none) (let ((r (nm-get gives h (quote ())))) (if (pair? r) (row-facts r) none)))
 (define (call-answer gives h) (if (%lt (fact-mark-at h) 1) (given-answer gives h ANY-FACTS) (answer-named h)))
 (define (facts-given gives t)
@@ -32,6 +32,8 @@
 (define (reset-of b) (list (quote reset) b))
 (define (named-other? x e) (if (%lt (fact-mark-at x) 1) #f (let ((f (facts-from e))) (if (no-value? f) #f (no-value? (facts-meet (facts-named x) f))))))
 (define (let-idle x e) (let-bind (if (named-other? x e) (name-kept (text-alone x)) x) e))
+(define (unread-name x e) (name-kept (name-ended x (facts-written (facts-from e)))))
+(define (let-unread x e) (let-bind (unread-name x e) e))
 (define (let-bind x e) (begin (quote apart)
   (if (named-other? x e) (fail (list (quote not-the-named-value) x (facts-written (facts-from e)))) (list x e))))
 

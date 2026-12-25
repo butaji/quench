@@ -1,0 +1,25 @@
+(define (env-up e n) (-> (Frame int) Frame) (if (%lt n 2) (if (%eq n 0) e (%load e F-UP (quote once))) (env-up (%load (%load e F-UP (quote once)) F-UP (quote once)) (%sub n 2))))
+(define (once-reader h i)
+  (case h
+    ((0) (fn (env) (env-once env i)))
+    ((1) (fn (env) (env-once (env-out env) i)))
+    ((2) (fn (env) (env-once (env-out (env-out env)) i)))
+    ((3) (fn (env) (env-once (env-out (env-out (env-out env))) i)))
+    (else (fn (env) (env-once (env-up env h) i)))))
+(define (slot-reader h i)
+  (case h
+    ((0) (fn (env) (env-get env i)))
+    ((1) (fn (env) (env-get (env-out env) i)))
+    ((2) (fn (env) (env-get (env-out (env-out env)) i)))
+    ((3) (fn (env) (env-get (env-out (env-out (env-out env))) i)))
+    (else (fn (env) (env-get (env-up env h) i)))))
+(define (once-writer h i)
+  (case h
+    ((0) (fn (env v) (env-start env i v)))
+    ((1) (fn (env v) (env-start (env-out env) i v)))
+    (else (fn (env v) (env-start (env-up env h) i v)))))
+(define (slot-writer h i)
+  (case h
+    ((0) (fn (env v) (env-put env i v)))
+    ((1) (fn (env v) (env-put (env-out env) i v)))
+    (else (fn (env v) (env-put (env-up env h) i v)))))

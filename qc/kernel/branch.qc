@@ -16,7 +16,7 @@
   (if (only-in? st v (cadr b))
       (let ((t (leaf-tests st v (cadr b) e))) (if (%eq? t (quote none)) t (test-of t (caddr b) (cadddr b)))) (quote none)))
 (define (leaf-tests st v t a) (changes st)
-  (cond ((const? st a) (case (verdict st (branch-told st v t a)) ((yes) (constant (quote #t))) ((no) (constant (quote #f))) (else (quote none))))
+  (cond ((const? st a) (case (verdict st (branch-told st v t a)) ((yes) 1) ((no) 0) (else (quote none))))
         ((not (pair? a)) (quote none))
         ((%eq? (%car a) (quote let)) (let ((r (leaf-tests st v t (caddr a)))) (if (%eq? r (quote none)) r (let-made (cadr a) r))))
         ((%eq? (%car a) (quote if)) (let ((p (leaf-tests st v t (caddr a))) (q (leaf-tests st v t (cadddr a)))) (cond ((%eq? p (quote none)) p) ((%eq? q (quote none)) q) (else (test-of (cadr a) p q)))))

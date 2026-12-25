@@ -26,6 +26,7 @@
         (CkAlone (quote table.qc))
         (CkAloneWrong (quote table-wrong.qc) "a table took a value of another type")
         (CkAloneWrong (quote int-gives-bool.qc) "a function declared int gave #t")
+        (CkAloneWrong (quote one-input-more.qc) "a written type named an input that its function does not take")
         (CkAlone (quote filled.qc))
         (CkAlone (quote fill-start.qc))
         (CkAlone (quote itself.qc))
