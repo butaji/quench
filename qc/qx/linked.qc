@@ -1,6 +1,6 @@
-(data (Compiler state) (Compiler (run (or nil (-> ((seq any) (-> () int)) (or nil int)))) (turn (or nil (-> ((seq any) (-> () int)) (or nil int)))) (from sym)))
+(data (Compiler state) (Compiler (run (or nil (-> (AskedUnit (-> () int)) (or nil int)))) (turn (or nil (-> (AskedUnit (-> () int)) (or nil int)))) (from sym)))
 (define (ready-in c) (-> (Compiler) int) (changes c) (if (%null? (%load c 0)) (let ((made (%sys-link (%load c 2)))) (begin (%store c 0 made) (%store c 1 made) 0)) 0))
-(define (code-of compile unit) (-> ((or nil (-> ((seq any) (-> () int)) (or nil int))) (seq any)) (-> (int) int))
+(define (code-of compile unit) (-> ((or nil (-> (AskedUnit (-> () int)) (or nil int))) AskedUnit) (-> (int) int))
   (fn (x) (let ((main (if (%null? compile) compile (compile unit statics-next)))) (if (%null? main) 0 main))))
 (define (hot-heat policy) (heat-by policy ""))
 (define (heat-by policy from) (if (%null? policy) policy (heat-from policy from)))
