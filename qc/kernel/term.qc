@@ -22,4 +22,4 @@
   (cond ((%eq? (%kind t) (quote sym)) (%eq? t x))
         ((%eq? (%kind t) (quote list)) (if (%eq? (%car t) (quote quote)) #f (if (says-name? x (%car t)) #t (says-name? x (%cdr t)))))
         (else #f)))
-(define (rare-name? s) (-> (sym) truth) (case s ((kind-other callee-other global-far method-miss method-seek method-any arith-rare index-loop set-index-loop set-index-far field-put field-to-rest global-any lib-assert call-many call-desc for-bound) #t) (else #f)))
+(define (rare-name? s) (-> (sym) truth) (case s ((kind-other global-far method-miss method-seek method-any arith-rare index-loop set-index-loop set-index-far field-put field-to-rest global-any lib-assert call-many call-desc for-bound) #t) (else #f)))

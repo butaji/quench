@@ -137,7 +137,7 @@
   (match h
     ((SiteFact _ _ shape slot _ _ kind _)
      (let ((v (if (has-shape? t shape) (shaped-slot t slot) (quote ())))) (if (%eq? kind (quote float)) (if (flt? v) v (kind-other (if (%null? v) (method-miss c t k d) v))) (if (%null? v) (method-miss c t k d) v))))))
-(define (kind-other v) (-> (Value) Value) (begin (quote apart) v))
+(define (kind-other v) (begin (quote apart) v))
 (define (field-up h c t k d) (-> (SiteFact Cache Value Value Site) Value)
   (match h
     ((SiteFact _ _ shape slot steps _ _ _)

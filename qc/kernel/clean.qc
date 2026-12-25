@@ -196,7 +196,7 @@
 (define (typed-late st t n) (-> (sxb rterm int) rterm)
   (let ((c (typed-again st (if (%lt 0 (%load st R-LEVEL)) (placed-on st (typed-on st t n #f) n) (watched st t (others-same t))) n)))
     (if (%lt 0 (%load st R-LEVEL)) (let ((w (tails-same (ways-apart st c)))) (if (%eq? w c) c (typed-again st w n))) c)))
-(define (other-mark? t) (if (pair? t) (if (%eq? (%car t) (quote kind-other)) #t (%eq? (%car t) (quote callee-other))) #f))
+(define (other-mark? t) (head-is? t (quote kind-other)))
 (define (tails-same t) (-> (rterm) rterm)
   (cond ((not (pair? t)) t) ((quoted? t) t) ((%eq? (%car t) (quote fn)) (kept-let t (list (quote fn) (cadr t) (tail-same (caddr t))))) (else (map-term (fn (x) x) tails-same t))))
 (define (tail-same t) (-> (rterm) rterm)
