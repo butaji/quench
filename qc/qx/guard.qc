@@ -4,7 +4,6 @@
 (define (typed-path w) (let ((r (typed-recipe w))) (begin (jobs-run! (types-jobs w r (fn () (realize r)))) (types-path w r))))
 (define (typed-list w) (read-text (typed-path w)))
 (define (typed-table-path path) (cat (list path ".typed")))
-(define (typed-table-of w) (one-in (read-text (typed-table-path (typed-path w)))))
 (define (parts-of w) (if (program-of w) (if (%eq? w "mix") (list w "specializer") (list w)) (let ((l (source-kind w))) (if (%eq? l (quote qc)) (list w) (list w (parser-group l))))))
 (define (judge-jobs! ws more)
   (if (%null? ws) (jobs-run! more)
