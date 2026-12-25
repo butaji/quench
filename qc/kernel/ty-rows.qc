@@ -21,3 +21,6 @@
   (let* ((vars (%load tr 3)) (e (tab-get vars n)))
     (if (pair? e) (name-or-none (%cdr e))
         (let ((id (fresh-row! tr))) (begin (tab-set vars n id) (row-put! tr id (list2 (quote var) n)))))))
+(define (binder-typed! st x t) (-> (State sym Type) Type) (keep-type BINDERS (%symcat (%load st S-FN) (%symcat "." x)) t))
+(define (local-rows tr binders) (-> (TypeRows TypeTab) (seq TypedRow)) (fills tr)
+  (concat-map (fn (k) (let ((e (tab-get binders k))) (if (pair? e) (list1 (TypedRow (name-or-none k) (type-row! tr (%cdr e)))) (quote ())))) (tab-keys binders)))
