@@ -1,8 +1,20 @@
 (define (passed! st l t) (-> (State Type Test) (seq Type))
   (match l ((Union _ _ parts)
              (let ((ps (flat (all-of parts)))) (let ((qs (concat-map (fn (p) (passed! st p t)) ps))) (if (same-types? ps qs) (list1 l) qs))))
-           ((In i r x) (let ((qs (passed! st x t))) (cond ((%null? qs) qs) ((%null? (%cdr qs)) (list1 (in! st r (%car qs)))) (else (list1 (memo! st (%sub 0 i) (test-id t) (fn () (In (fresh) r (union! st (quote part) qs)))))))))
+           ((In i r x) (let ((qs (passed! st x t))) (cond ((%null? qs) qs) ((%null? (%cdr qs)) (list1 (in! st r (%car qs)))) (else (list1 (memo! st (%sub 0 i) (test-id t) (fn () (region-parts! st r qs))))))))
            (else (passed-one! st l t))))
+;; Different tests can narrow to the same alternatives. REGIONS is cleared
+;; per group. Negative keys separate these entries from positive pair keys.
+;; A hash only selects a candidate. Both region and ordered members must match.
+(define (region-parts! st r qs) (-> (State Type (seq Type)) Type)
+  (let* ((k (%sub -1 (ids-key qs (id-of r)))) (e (tab-get (types-in st REGIONS) k)))
+    (if (and (pair? e)
+             (match (%cdr e)
+               ((In _ home t) (and (same-type? home r)
+                 (match t ((Union _ _ ps) (same-types? (all-of ps) qs)) (else #f))))
+               (else #f)))
+        (%cdr e)
+        (keep-type REGIONS k (In (fresh) r (union! st (quote part) qs))))))
 (define (same-types? xs ys) (-> ((seq Type) (seq Type)) truth)
   (if (%null? xs) (%null? ys) (if (%null? ys) #f (if (%eq (id-of (%car xs)) (id-of (%car ys))) (same-types? (%cdr xs) (%cdr ys)) #f))))
 (define (when-is ok l) (-> (truth Type) (seq Type)) (if ok (list1 l) (quote ())))
