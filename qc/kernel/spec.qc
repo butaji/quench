@@ -217,6 +217,8 @@
     ((%symcat) (if (sym? a) (if (sym? b) (list (%symcat a b)) (quote ())) (quote ())))
     ((%symbyte) (if (sym? a) (if (int? b) (list (%symbyte a b)) (quote ())) (quote ())))
     ((%symbytes) (if (byte-list? a) (list (%symbytes (int-list a))) (quote ())))
+    ((%byte-len) (if (sym? a) (list (%byte-len a)) (quote ())))
+    ((%sys-text) (if (int? a) (list (%sys-text a)) (quote ())))
     ((%hash) (list (%hash a)))
     (else (quote ()))))
 (define (byte-list? v) (if (%eq? (%kind v) (quote list)) (if (%eq? (%kind (%car v)) (quote int)) (byte-list? (%cdr v)) 0) (%null? v)))

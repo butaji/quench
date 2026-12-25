@@ -80,7 +80,7 @@
 (define (vr-coded env own same)
   (fn (q)
     (if (sym? q) (if (pair? (names-get same q)) (case (facts-kinds (names-or env q ANY-FACTS)) ((1) 9) ((2) 10) (else 0)) 0)
-        (let ((f (kn-fact env q))) (cond ((%null? f) 0) ((pair? (us-outside own same q (quote ()))) 0) ((sym? (sn-from f q)) (%add 8 (facts-kinds (names-or env (sn-from f q) f)))) ((whole-range? f) (if (%eq (facts-high f) 0) 1 2)) (else 0))))))
+        (let ((f (kn-fact env q))) (cond ((%null? f) 0) ((pair? (us-outside own same q (quote ()))) 0) ((sym? (sn-said f q)) (%add 8 (facts-kinds (names-or env (sn-said f q) f)))) ((whole-range? f) (if (%eq (facts-high f) 0) 1 2)) (else 0))))))
 (define (vr-same ps as) (fold2 (fn (p a m) (if (%eq? p a) (names-put m p 1) m)) (quote ()) ps as))
 (define (vr-start s ps held names)
   (let ((env (vr-params s ps (kn-on (quote ())))))
@@ -174,7 +174,7 @@
   (let ((q (%car h)) (f (%cdr h)))
     (if (sym? q) (%eq (vr-kind-at facts at -1) (facts-kinds f))
         (let ((g (kn-fact env q)))
-          (cond ((%null? g) #f) ((pair? (us-outside lost (quote ()) q (quote ()))) #f) ((whole-range? f) (if (whole-range? g) (facts-same? f g) #f)) ((sym? (sn-from g q)) (%eq (%and (facts-kinds (names-or env (sn-from g q) g)) (%sub KP-ANY (facts-kinds f))) 0)) (else #f))))))
+          (cond ((%null? g) #f) ((pair? (us-outside lost (quote ()) q (quote ()))) #f) ((whole-range? f) (if (whole-range? g) (facts-same? f g) #f)) ((sym? (sn-said g q)) (%eq (%and (facts-kinds (names-or env (sn-said g q) g)) (%sub KP-ANY (facts-kinds f))) 0)) (else #f))))))
 (define (vr-lost ps as) (fold2 (fn (p a m) (if (%eq? p a) m (names-put m p 1))) (quote ()) ps as))
 (define (vr-single k) (case k ((1 2) k) (else KP-ANY)))
 
