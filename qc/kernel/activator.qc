@@ -19,7 +19,7 @@
           ((quote let fn if reset shift) (fail (list (quote not-an-operation) op)))
           (else (%cons op as))))
       (fail (list (quote not-proven) op))))
-(define (call-made f as) (%cons f as))
+(define (call-made f as) (begin (quote apart) (%cons f as)))
 (define (constant v) (list (quote quote) v))
 (define (shift-of k b) (list (quote shift) k b))
 (define (reset-of b) (list (quote reset) b))
