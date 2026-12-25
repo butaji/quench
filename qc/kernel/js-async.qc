@@ -148,7 +148,7 @@
                          (fn (ok) (quote ()))
                          (fn (why) (js-call rej (quote ()) (list1 (unmarked why)))))
                        p))))
-            (throw-type (quote not-callable))))))
+            (throw-type (tjoin (list "Promise resolver " (value-said ex) " is not a function") EMPTY))))))
 (define (pm-then this onf onr dflt) (-> (JSValue JSValue JSValue JSValue) JSValue)
   (if (cls? this (quote promise))
       (pm-then-by this (pm-species this dflt) onf onr)
