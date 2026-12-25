@@ -118,8 +118,7 @@
           (else
            (let ((as (if (%eq? (cadr t) (quote %cons)) (ann-fields fx (caddr t) (cadddr t)) (map (fn (t) (ann fx t)) (cadddr t)))))
              (if (bit? fx (caddr t) DOP) (list (quote dop) (slot-word fx (cadr t) (cadddr t)) as (site-told fx (row-kinds (cadr t)) (caddr t))) (list (quote sop) (cadr t) as)))))))
-(define (told-text f) (if (no-value? f) ":0." (facts-written f)))
-(define (site-told fx ks id) (let ((n (%load (%load fx SAYS) id))) (told-text (if (sym? n) (facts-meet (facts-kind ks) (facts-written-in n)) (facts-kind ks)))))
+(define (site-told fx ks id) (let ((n (%load (%load fx SAYS) id))) (facts-or-never (if (sym? n) (facts-meet (facts-kind ks) (facts-written-in n)) (facts-kind ks)))))
 (define (ann-fields fx s as) (list (ann-field fx (rd fx (%load (%load fx AVS) A1) s) (item as 0)) (ann-field fx (rd fx (%load (%load fx AVS) A2) s) (item as 1))))
 (define (ann-field fx a t) (if (dyn? a) (list (quote code) (ann fx t)) (ann fx t)))
 (define (ann-call fx t c)
