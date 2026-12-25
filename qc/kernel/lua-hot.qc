@@ -66,14 +66,10 @@
     ((Look heat tree source left path)
      (match body
        ((Written text sites sc)
-<<<<<<< HEAD
-        (if (if (%eq? source (%car text)) (mem? (%car (%cdr text)) path) #f) (if (last-is? path (%car (%cdr text))) (list (quote callee) fa (env-kept env) (list (quote made) (%car (%cdr text))) (quote ())) (quote ()))
+        (if (if (%eq? source (%car text)) (mem? (%car (%cdr text)) path) #f)
+            (if (last-is? path (%car (%cdr text))) (Callee fa (env-kept env) (KnownCode (%car (%cdr text))) (quote ())) (quote ()))
          (if (%eq? source (%car text))
-            (let* ((f (func-in tree text)) (rest (less-nodes f left)))
-=======
-        (if (if (%eq? source (%car text)) (not (mem? (%car (%cdr text)) path)) #f)
             (let* ((f (func-in (looked-tree look) text)) (rest (less-nodes f left)))
->>>>>>> origin/claude/sync
               (if (%lt 0 rest)
                   (let ((in (Look heat tree source rest (%cons (%car (%cdr text)) path)))) (Callee fa (env-kept env) (CalleeCode (entries (inner-scope sc)) f) (calls-seen in (env-reader (inner-scope sc) env) (called-names f (quote ())) (seen-in in sites f))))
                   (quote ())))
@@ -81,19 +77,20 @@
 (define (last-is? xs x) (-> ((seq int) int) truth) (if (%null? xs) #f (if (%null? (%cdr xs)) (%eq (%car xs) x) (last-is? (%cdr xs) x))))
 (define (tree-again heat source) (changes heat) (read-once heat source (fn () (literals-known (chunk-tree ((%load (prog) S-PARSE) source EMPTY (quote script)))))))
 (define (unit-of look sites t es sc kinds read)
-<<<<<<< HEAD
-  (let* ((names (tbl-set-of (mentioned t (quote ())))) (fr (kept-slots t es names)) (ks (knowns es (quote ()) (look-tree look) names (quote ())))
+  (let* ((names (tbl-set-of (mentioned t (quote ())))) (fr (kept-slots t es names)) (ks (knowns es (quote ()) (looked-tree look) names (quote ())))
          (seen (calls-seen look read (called-names t (quote ())) (seen-of look (known-notes ks sites (%load sites 0)) (known-uses ks (site-uses t (quote ()))) t))))
     (unit-with t es (itself-known t es seen ks) fr (pinned fr (kept-slots t es (tbl-set-of (assigned t (quote ())))) (kinds fr)) seen sc)))
-(define (itself-known t es seen ks) (-> (any (seq Entry) (seq any) (seq any)) (seq any))
-  (let* ((f (if (%eq? (hd t) (quote localfunc)) (kid t 2) (quote ()))) (at (if (pair? f) (node-start f) (quote ()))))
-    (if (if (int? at) (if (listed-at? at ks) #f (calls-made? at seen)) #f) (%cons (list4 (quote known) at f es) ks) ks)))
-(define (calls-made? at t) (-> (int any) truth)
-  (if (pair? t) (if (if (%eq? (%car t) (quote made)) (%eq? (hd (tl t)) at) #f) #t (if (calls-made? at (%car t)) #t (calls-made? at (%cdr t)))) #f))
-=======
-  (let* ((names (tbl-set-of (mentioned t (quote ())))) (fr (kept-slots t es names)) (ks (knowns es (quote ()) (looked-tree look) names (quote ()))))
-    (unit-with t es ks fr (pinned fr (kept-slots t es (tbl-set-of (assigned t (quote ())))) (kinds fr)) (calls-seen look read (called-names t (quote ())) (seen-of look (known-notes ks sites (%load sites 0)) (known-uses ks (site-uses t (quote ()))) t)) sc)))
->>>>>>> origin/claude/sync
+(define (itself-known t es seen ks) (-> (Stmt (seq Entry) (seq SiteFact) (seq Known)) (seq Known))
+  (match t
+    ((LocalFn _ g _)
+     (match g
+       ((Func _ _ _ _ _ _ text) (let ((at (%car (%cdr text)))) (if (if (listed-at? at ks) #f (calls-made? at seen)) (%cons (Known at g es) ks) ks)))
+       (else ks)))
+    (else ks)))
+(define (calls-made? at seen) (-> (int (seq SiteFact)) bool)
+  (any? (fn (h) (match h ((SiteFact _ _ _ _ _ c _ others) (if (goes-made? at c) #t (calls-made? at others))))) seen))
+(define (goes-made? at c) (-> (int (or nil Callee)) bool)
+  (if (%null? c) #f (match c ((Callee _ _ code seen) (if (match code ((KnownCode to) (%eq to at)) (else #f)) #t (calls-made? at seen))))))
 (define (known-uses ks got) (-> ((seq any) (seq int)) (seq int)) (if (%null? ks) got (known-uses (%cdr ks) (site-uses (kid (%car ks) 2) got))))
 (define (known-notes ks sites got) (-> ((seq any) Sites (seq SiteNote)) (seq SiteNote))
   (if (%null? ks) got (known-notes (%cdr ks) sites (let ((at (kid (%car ks) 1))) (if (int? at) (notes-at at sites got) got)))))
@@ -108,22 +105,8 @@
 (define (unit-with t es ks fr ws seen sc)
   (match (scope-root sc) ((ChunkRoot fx strs names _ _ _) (match fx ((LuaFacts a b c d e f _) (%cons strs (AskedUnit es strs names a b c d e f ks fr ws seen t)))))))
 (define (entry w) (fn (env this n a b c) ((%load w 0) env this n a b c)))
-<<<<<<< HEAD
-(define (node-at t from)
-  (cond ((not (pair? t)) (quote ())) ((%eq? (node-start t) from) t) ((if (%eq? (%car t) (quote func)) (text-beside? (kid t 7) from) #f) (quote ())) (else (node-among (%cdr t) from))))
-(define (text-beside? text from) (-> (any int) bool)
-  (let ((at (tl text))) (if (pair? at) (if (int? (%car at)) (if (int? (%cdr at)) (if (%lt from (%car at)) #t (if (%lt (%cdr at) from) #t #f)) #f) #f) #f)))
-(define (node-start t)
-  (case (%car t) ((func) (text-start (kid t 7))) ((while) (hd (kid t 4))) ((repeat) (hd (kid t 5))) ((fornum) (hd (kid t 7))) ((forin) (hd (kid t 6))) (else (quote ()))))
-(define (text-start text) (if (pair? text) (if (pair? (%cdr text)) (%car (%cdr text)) (quote ())) (quote ())))
-(define (node-among xs from)
-  (if (pair? xs) (let ((b (node-at (%car xs) from))) (if (%null? b) (node-among (%cdr xs) from) b)) (quote ())))
 (define (unit-scope es strs names a b c d e f ks seen t own) (-> ((seq Entry) StrTree (pair sym sym) bool bool bool bool bool bool (seq Known) (seq SiteFact) Stmt (-> (int Routine) Routine)) Scope)
   (scope-of es (known-root ks (LuaFacts a b c d e f (quote ())) strs names seen (float-names t (float-fields seen (quote ()))) own)))
-=======
-(define (unit-scope es strs names a b c d e f ks seen t) (-> ((seq Entry) StrTree (pair sym sym) bool bool bool bool bool bool (seq Known) (seq SiteFact) Stmt) Scope)
-  (scope-of es (known-root ks (LuaFacts a b c d e f (quote ())) strs names seen (float-names t (float-fields seen (quote ()))))))
->>>>>>> origin/claude/sync
 (define (unit-fn es strs names a b c d e f ks fr ws seen t) (-> ((seq Entry) StrTree (pair sym sym) bool bool bool bool bool bool (seq Known) (seq int) (seq (or sym nil)) (seq SiteFact) Stmt) (-> (Routine) Routine))
   (match t
     ((LocalFn _ g _)
@@ -153,11 +136,7 @@
       (if (ints? i last) (if (int? by) (unbroken (int-loop i last by b env)) NORMAL) NORMAL))))
 (define NO-FN -1)
 (define (loop-asked hot span sc sites) (-> ((pair Heat sym) (pair int int) Scope Sites) Looked)
-<<<<<<< HEAD
-  (let ((heat (%car hot))) (fn (env) (let* ((tree (tree-again heat (%cdr hot))) (t (node-at tree (%car span)))) (kept-unit heat (unit-of (Look heat tree (%cdr hot) INLINE-ROOM (list1 NO-FN)) sites t (entries sc) sc (slot-kinds env) (env-reader sc env)))))))
-=======
-  (let ((heat (%car hot))) (fn (env) (let* ((tree (tree-again heat (%cdr hot))) (t (loop-at (chunk-stmts tree) (%car span)))) (if (%null? t) t (kept-unit heat (unit-of (Look heat tree (%cdr hot) INLINE-ROOM (quote ())) sites t (entries sc) sc (slot-kinds env) (env-reader sc env))))))))
->>>>>>> origin/claude/sync
+  (let ((heat (%car hot))) (fn (env) (let* ((tree (tree-again heat (%cdr hot))) (t (loop-at (chunk-stmts tree) (%car span)))) (if (%null? t) t (kept-unit heat (unit-of (Look heat tree (%cdr hot) INLINE-ROOM (list1 NO-FN)) sites t (entries sc) sc (slot-kinds env) (env-reader sc env))))))))
 (define (loop-spot hot span sc) (-> ((pair Heat sym) (pair int int) Scope) Spot)
   (let* ((heat (%car hot)) (sites (sites-now)))
     (spot-new heat (loop-asked hot span sc sites))))
@@ -224,38 +203,23 @@
         (calls-seen look read (%cdr ns) (if (if (sym? name) (int? line) #f) (call-seen-as look read (kid (%car ns) 2) name line (read name) got) got)))))
 (define (call-seen-as look read as name line v got) (-> (Look (-> (sym) Value) any sym int Value (seq SiteFact)) (seq SiteFact))
   (let* ((f (held-code (if (%null? v) (global-now name) v))) (u (if (%null? f) f (if (%null? (library-name f)) (callee-of (look-after look got) f) (library-callee f (class-seen (look-heat look) read as))))))
-<<<<<<< HEAD
-    (if (%null? u) got (%cons (app (list (quote seen) (cell-no line) name) (app (if (%null? v) (global-place look name) (list 0 -1)) (list (quote ()) u (quote ()) (quote ())))) got))))
-=======
-    (if (%null? u) got (let ((at (if (%null? v) (global-place look name) (%cons UNPLACED -1)))) (%cons (SiteFact (cell-no line) name (%car at) (%cdr at) (quote ()) u (quote ())) got)))))
->>>>>>> origin/claude/sync
+    (if (%null? u) got (let ((at (if (%null? v) (global-place look name) (%cons UNPLACED -1)))) (%cons (SiteFact (cell-no line) name (%car at) (%cdr at) (quote ()) u (quote ()) (quote ())) got)))))
 (define (global-now name) (-> (sym) Value) (get-own (globals) name))
 (define (global-place look name) (-> (Look sym) (pair Held int))
   (let ((i (own-pos (globals) name)))
-<<<<<<< HEAD
-    (if (%lt i 0) (list 0 -1) (match (block-held (look-heat look) (own-vals (globals))) ((HeldAt at) (list at i))))))
+    (if (%lt i 0) (%cons UNPLACED -1) (%cons (block-held (look-heat look) (own-vals (globals))) i))))
 (define (library-name f) (-> (Value) (or nil sym)) (cond ((%eq? f lib-setmetatable) (quote setmetatable)) ((%eq? f lib-assert) (quote assert))
         ((%eq? f lib-sqrt) (quote sqrt)) ((%eq? f lib-floor) (quote floor)) ((%eq? f lib-ceil) (quote ceil)) ((%eq? f lib-abs) (quote abs))
         ((%eq? f max-routine) (quote max)) ((%eq? f min-routine) (quote min)) (else (quote ()))))
-(define (library-callee f seen) (-> (Value (seq any)) any) (let ((n (library-name f))) (if (%null? n) n (list (quote callee) (HeldAt (%addr f)) 0 (list (quote library) n) seen))))
-(define (class-seen heat read as) (-> (Heat (-> (sym) Value) any) (seq any)) (changes heat)
-=======
-    (if (%lt i 0) (%cons UNPLACED -1) (%cons (block-held (look-heat look) (own-vals (globals))) i))))
-(define (library-name f) (-> (Value) (or nil sym)) (if (%eq? f lib-setmetatable) (quote setmetatable) (quote ())))
 (define (library-callee f seen) (-> (Value (seq SiteFact)) (or nil Callee)) (let ((n (library-name f))) (if (%null? n) n (Callee (HeldAt (%addr f)) 0 (LibraryCode n) seen))))
 (define (class-seen heat read as) (-> (Heat (-> (sym) Value) any) (seq SiteFact)) (changes heat)
->>>>>>> origin/claude/sync
   (let ((of (kid as 2)) (rec (kid as 1)))
     (let ((mt (if (if (pair? of) (%eq? (%car of) (quote name)) #f) (read-name read (kid of 1)) (quote ()))) (ks (if (if (pair? rec) (record? rec) #f) (field-names (record-fields rec)) (quote ()))))
      (let ((s (if (if (%null? ks) #f (%eq (len ks) (len (record-fields rec)))) (record-shape INNER ks 0) (quote ()))))
       (if (if (%null? s) #f (block? mt))
           (let ((m (%load mt T-SHAPE)))
             (let ((e (if (flagged? m SH-SOLE) (assoc-name s (%load m SH-TWINS)) (quote ()))))
-<<<<<<< HEAD
-              (if (pair? e) (match (block-held heat m) ((HeldAt at) (list1 (list (quote seen) 0 (quote setmetatable) at -1 (list1 (Hop (block-held heat s) -1 (block-held heat (%cdr e)) -1 UNPLACED UNPLACED)) (quote ()) (quote ()) (quote ()))))) (quote ()))))
-=======
-              (if (pair? e) (list1 (SiteFact 0 (quote setmetatable) (block-held heat m) -1 (list1 (Hop (block-held heat s) -1 (block-held heat (%cdr e)) -1 UNPLACED UNPLACED)) (quote ()) (quote ()))) (quote ()))))
->>>>>>> origin/claude/sync
+              (if (pair? e) (list1 (SiteFact 0 (quote setmetatable) (block-held heat m) -1 (list1 (Hop (block-held heat s) -1 (block-held heat (%cdr e)) -1 UNPLACED UNPLACED)) (quote ()) (quote ()) (quote ()))) (quote ()))))
           (quote ()))))))
 (define (read-name read n) (-> ((-> (sym) Value) any) Value) (if (sym? n) (read n) (quote ())))
 (define (field-names fs) (-> (any) (seq sym))

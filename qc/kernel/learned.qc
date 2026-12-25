@@ -26,15 +26,9 @@
 (define (site-noted sites n) (changes sites) (%store sites 0 (%cons n (%load sites 0))))
 (define (seen-among xs line name)
   (if (%null? xs) xs
-<<<<<<< HEAD
       (match (%car xs) ((SiteFact l n _ _ _ _ _ _) (if (if (%eq l line) (%eq? n name) #f) (%car xs) (seen-among (%cdr xs) line name))))))
-(define (seen-in look sites t) (-> (Look Sites any) (seq any)) (seen-of look (%load sites 0) (site-uses t (quote ())) t))
-(define (seen-of look notes uses t) (-> (Look (seq SiteNote) (seq int) any) (seq any))
-=======
-      (match (%car xs) ((SiteFact l n _ _ _ _ _) (if (if (%eq l line) (%eq? n name) #f) (%car xs) (seen-among (%cdr xs) line name))))))
 (define (seen-in look sites t) (-> (Look Sites any) (seq SiteFact)) (seen-of look (%load sites 0) (site-uses t (quote ())) t))
 (define (seen-of look notes uses t) (-> (Look (seq SiteNote) (seq int) any) (seq SiteFact))
->>>>>>> origin/claude/sync
   (seen-each look (by-cost look notes (tbl-set-of uses) (quote ())) (records-in (look-heat look) t (quote ()))))
 (define (records-in heat t got) (-> (Heat any (seq SiteFact)) (seq SiteFact)) (changes heat)
   (if (pair? t)
@@ -48,13 +42,8 @@
     (if (if (sym? k) (pair? fs) #f)
         (let ((next (shape-add sh k 0)))
           (if (%null? next) got
-<<<<<<< HEAD
-              (match (block-held heat next)
-                ((HeldAt to) (%cons (list (quote seen) at k to -1 (quote ()) (quote ()) (quote ()) (quote ())) (record-steps heat next to (%cdr fs) got))))))
-=======
               (let ((held (block-held heat next)))
-                (%cons (SiteFact at k held -1 (quote ()) (quote ()) (quote ())) (record-steps heat next (match held ((HeldAt to) to)) (%cdr fs) got)))))
->>>>>>> origin/claude/sync
+                (%cons (SiteFact at k held -1 (quote ()) (quote ()) (quote ()) (quote ())) (record-steps heat next (match held ((HeldAt to) to)) (%cdr fs) got)))))
         got)))
 (define (record-at seen at ks) (-> ((seq SiteFact) int (seq sym)) int)
   (cond ((%null? ks) at) ((%null? seen) -1)
@@ -79,17 +68,10 @@
         (let ((c (learned at)) (heat (look-heat look)))
           (seen-each look (%cdr ns)
             (if (%null? c) got
-<<<<<<< HEAD
-                (%cons (list (quote seen) line name (shape-held heat c) (slot-no c) (steps-met heat c line) (callee-of (look-after look got) (value-at c)) (kind-of-site c) (others-met heat c line name)) got))))))))
-(define (look-after look got) (-> (Look (seq any)) Look) (match look ((Look heat tree source left path) (Look heat tree source (room-left got left) path))))
-(define (room-left got n) (-> ((seq any) int) int) (if (%null? got) n (if (%lt n 1) n (room-left (%cdr got) (less-nodes (piece (%car got) 6) n)))))
-(define (callee-of look f) (-> (Look Value) any)
-=======
-                (%cons (SiteFact line name (shape-held heat c) (slot-no c) (steps-met heat c line) (callee-of (look-after look got) (value-at c)) (kind-of-site c)) got))))))))
+                (%cons (SiteFact line name (shape-held heat c) (slot-no c) (steps-met heat c line) (callee-of (look-after look got) (value-at c)) (kind-of-site c) (others-met heat c line name)) got))))))))
 (define (look-after look got) (-> (Look (seq SiteFact)) Look) (match look ((Look heat tree source left path) (Look heat tree source (room-left got left) path))))
 (define (room-left got n) (-> ((seq SiteFact) int) int) (if (%null? got) n (if (%lt n 1) n (room-left (%cdr got) (less-nodes (callee-in (%car got)) n)))))
 (define (callee-of look f) (-> (Look Value) (or nil Callee))
->>>>>>> origin/claude/sync
   (let ((h (hot-held f))) (if (%null? h) (fixed-callee look f) (let ((env (hot-env h))) (if (%null? env) (quote ()) (callee-from look (%load (named h f) 2) (HeldAt (%addr f)) env))))))
 (define (hot-held v) (-> (Value) (or nil Hot)) (let ((f (held-code v))) (if (%null? f) f (hot-among f (%load (learning) 0)))))
 (define (hot-among f hs) (-> (Value (seq Hot)) (or nil Hot))
@@ -99,10 +81,5 @@
 (define (named h f) (-> (Hot Value) Hot) (changes h) (begin (%store h 3 (%cons f (%load h 3))) h))
 (define (shape-from sh) (-> (Shape) Shape)
   (let ((from (%load (shape-root sh) SH-FROM))) (if (%null? from) sh (if (%eq (shape-count from) (shape-count sh)) from sh))))
-<<<<<<< HEAD
-(data Look (Look (heat Heat look-heat) (tree any look-tree) (source sym) (left int) (path (seq int))))
-(define (callee-in h) (-> ((or nil SiteFact)) (or nil Callee)) (if (%null? h) (quote ()) (match h ((SiteFact _ _ _ _ _ c _ _) c))))
-=======
 (data Look (Look (heat Heat look-heat) (tree (or nil Parsed) look-tree) (source sym) (left int) (path (seq int))))
-(define (callee-in h) (-> ((or nil SiteFact)) (or nil Callee)) (if (%null? h) (quote ()) (match h ((SiteFact _ _ _ _ _ c _) c))))
->>>>>>> origin/claude/sync
+(define (callee-in h) (-> ((or nil SiteFact)) (or nil Callee)) (if (%null? h) (quote ()) (match h ((SiteFact _ _ _ _ _ c _ _) c))))

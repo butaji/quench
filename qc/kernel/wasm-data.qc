@@ -11,10 +11,7 @@
 (data (Looked bare) (LookedOf (run (-> (Frame) (or nil AskedUnit)))))
 (data (DoneRun bare) (DoneRunOf (run (-> (Frame WVal WVal WVal WVal WVal WVal (seq WVal)) WVal Answer))))
 (data (Parsed bare) (ParsedOf (of WMod)))
-<<<<<<< HEAD
-=======
-(data (Asked bare) (AskedOf (run (-> (WVal WVal WVal) (or nil AskedUnit)))))
->>>>>>> origin/claude/sync
+(data (Asked bare) (AskedOf (run (-> (Heat WVal WVal WVal) (or nil AskedUnit)))))
 (data (Code bare) (CodeOf (run (-> (Env) WVal Answer))))
 (data (Act bare) (ActOf (run (-> (Env) WVal Answer))))
 (data (Raised bare) (RaisedIs (v (or (pair (lits trap link bad) sym) (pair (lits throw) Obj)))))
