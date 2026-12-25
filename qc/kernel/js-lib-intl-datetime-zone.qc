@@ -53,7 +53,7 @@
                  (tjoin (list (dtf-pad (to-string (whole-num (dtf-f-hour f))) 2) (dtf-pad (to-string (whole-num (dtf-f-minute f))) 2)) ":")) " ")))
 (define (dtf-gmt off long?)
   (if (%eq? off 0) "GMT"
-      (let* ((a (dtf-abs off)) (sign (if (%lt off 0) "GMT-" "GMT+")) (hh (to-string (whole-num (%div a 60)))) (mm (dtf-pad (to-string (whole-num (%rem a 60))) 2)))
+      (let* ((a (magnitude off)) (sign (if (%lt off 0) "GMT-" "GMT+")) (hh (to-string (whole-num (%div a 60)))) (mm (dtf-pad (to-string (whole-num (%rem a 60))) 2)))
         (cond (long? (%symcat sign (tjoin (list (dtf-pad hh 2) mm) ":")))
               ((%eq? (%rem a 60) 0) (%symcat sign hh))
               (else (%symcat sign (tjoin (list hh mm) ":")))))))

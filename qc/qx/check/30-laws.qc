@@ -46,7 +46,7 @@
 (define (mix-image) (native-job (quote agree)))
 (define (program-in prog) (list (list (quote prog) prog (quote syntax))))
 (define (prog-parts) (list (EVAL-ON-PROG) (program-in (FACT))))
-(define (on-image img name data) (let ((f (tmp name))) (begin (%sys-write f (%sys-show data)) (list (%symcat (dir-of (qx)) (quote quench)) img f))))
+(define (on-image img name data) (let ((f (tmp name))) (begin (%sys-write f (%sys-show data)) (list (starter) img f))))
 (define (drop-images imgs) (run-jobs (list (%cons (quote rm) (%cons (quote -f) (app imgs (map (fn (i) (%symcat i (quote .map))) imgs)))))))
 (define (say-term t) (list (quote begin) (list (quote %sys-out) 1 (list (quote %sys-show) t)) (quote (%exit 0))))
 (define (compiler-main term) (list (quote let) (list (list (quote svals) (IN)) (ROOMY)) (say-term term)))

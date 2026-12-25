@@ -21,7 +21,7 @@
 (define (us-naming xs m) (if (pair? xs) (us-naming (%cdr xs) (names-put m (%car xs) 1)) m))
 (define (us-lives own t) (rev (us-free own (hm-new (table-room t)) t (quote ()))))
 (define (us-bound m t) (fills m) (if (case (%car t) ((let fn shift) #t) (else #f)) (each (fn (x) (hm-put m x 1)) (names-bound t)) 0))
-(define (us-mark m t) (fills m) (if (pair? t) (begin (us-own-bind m t) (fold-term (fn (x n) (us-mark m x)) 0 t)) 0))
+(define (us-mark m t) (fills m) (let* ((go (fn (t n) (if (pair? t) (begin (us-own-bind m t) (fold-term go 0 t)) 0)))) (go t 0)))
 (define (us-own-bind m t) (fills m) (if (case (%car t) ((let fn shift) #t) (else #f)) (each (fn (x) (hm-put m x x)) (names-bound t)) 0))
 (define (us-free own seen t acc) (fills seen)
   (cond ((sym? t) (let ((o (hm-get own t))) (if (if (pair? o) (not (pair? (hm-get seen t))) #f) (begin (hm-put seen t 1) (%cons (%cdr o) acc)) acc)))

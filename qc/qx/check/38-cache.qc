@@ -2,7 +2,7 @@
 (define (CACHE-EDITS)
   (list (CacheEdit (quote lua) (quote qc/kernel/lua-stmt.qc) "printf '\\n(define (qx-cache-probe x) x)\\n' >> qc/kernel/lua-stmt.qc")
         (CacheEdit (quote heap) (quote qc/kernel/shape.qc) (cat (list "I=$(" (qx) " show image x.lua) && sed -i 's/(if (%lt (%load s 2) 0) s/(if (%le (%add 1 (%load s 2)) 0) s/' qc/kernel/shape.qc && N=$(" (qx) " show image x.lua) && { ! cmp -s $I $N || { echo the object layout changed and the image did not; false; }; }")))
-        (CacheEdit (quote clif) (quote qc/kernel/clif.qc) "printf '\\n(define (qx-cache-probe x) x)\\n' >> qc/kernel/clif.qc")
+        (CacheEdit (quote qs) (quote qc/kernel/qs.qc) "printf '\\n(define (qx-cache-probe x) x)\\n' >> qc/kernel/qs.qc")
         (CacheEdit (quote expander) (quote qc/kernel/surface.qc) "sed -i '1s/^(let ((/(let ((qx-cache-probe 0) (/' qc/kernel/surface.qc")))
 (define (cache-job e) (-> (CacheEdit) (seq (or sym int)))
   (match e
@@ -24,7 +24,7 @@
   (%cons (p1-distinct) (%cons (keep-follows-tool) (cache-laws-edits))))
 (define (keep-follows-tool)
   (let* ((t (tmp "keep-tool")) (q (cat (list t "/qc")))
-         (_ (run-one (list "mkdir" "-p" q)))
+         (_ (make-dir q))
          (_ (%sys-write (cat (list q "/files.qc")) "((driver qc/a.qc))"))
          (_ (%sys-write (cat (list q "/a.qc")) "(define (f x) x)\n"))
          (a (driver-key t)) (again (driver-key t))

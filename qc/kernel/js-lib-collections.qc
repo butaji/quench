@@ -215,7 +215,7 @@
 (define (sr-each r f) (sr-each-go (sr-open r) f))
 (define (sr-open r)
   (let ((it (match r ((SetLike o _ _ keys) (js-call keys o (quote ()))))))
-    (if (obj? it) (iter-record it (js-get it (quote next))) (throw-type (quote not-object)))))
+    (if (obj? it) (iter-record it (js-get-at NEXT-SITE it (quote next))) (throw-type (quote not-object)))))
 (define (sr-each-go rec f)
   (let ((x (iter-step rec #f)))
     (if (%eq? x DONE) #f (if (f x) (begin (iter-close rec #f) #t) (sr-each-go rec f)))))

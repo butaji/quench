@@ -1,3 +1,4 @@
+(data (Asked bare) (AskedOf (run (-> (Heat WVal WVal WVal) (seq any)))))
 (data Hot (Hot (heat Heat)) (NoHot))
 (data (How list) (How (loops (-> (WStmt Make Act (seq Act)) Act)) (picks (-> (Code (seq Act) Act) Act)) (runs (-> ((seq WStmt) Make Act (seq Act)) Act))))
 (data (Make list) (Make (how How) (late bool) (size int) (locals (seq int))))
@@ -223,4 +224,4 @@
 (define (warmed h o n size body) (-> (Hot Obj int int WBody) Routine) (changes h o)
   (let ((cold (func-routine n body (body-how h body) #f)))
     (match h ((NoHot) cold)
-      ((Hot heat) (if (body-fits? body) (entry-of (called heat cold (fn (a b c) (unit-of (FuncUnit n body)))) o) cold)))))
+      ((Hot heat) (if (body-fits? body) (entry-of (called heat cold (fn (heat a b c) (unit-of (FuncUnit n body)))) o) cold)))))

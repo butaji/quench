@@ -24,8 +24,6 @@
 (define (sd-read x f t)
   (cond ((sd-shut? t) f) ((sd-slot? x t) (sd-was-read f (sd-slot x t) t))
         ((%eq? (%car t) (quote if)) (sd-read x f (cadr t))) (else (fold (fn (a g) (sd-read x g a)) f (%cdr t)))))
-(define (sd-no? t) (if (quoted? t) (%eq? (cadr t) (quote #f)) #f))
-(define (sd-both? c) (let ((i (if-of c))) (if (pair? i) (sd-no? (cadddr i)) #f)))
 (define (sd-kind-of c)
   (if (if (pair? c) (%eq? (%car c) (quote %eq?)) #f)
       (let ((k (nth c 1)) (q (nth c 2)))

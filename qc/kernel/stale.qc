@@ -29,6 +29,7 @@
 (define (st-over? d b k) (any? (fn (e) (if (%eq? (%car e) b) (%eq? (%cdr e) k) #f)) d))
 (define (st-unread d k) (if (int? k) (keep (fn (e) (not (%eq? (%cdr e) k))) d) (quote ())))
 (define (st-after d t)
-  (cond ((%null? d) d) ((case (%car t) ((%alloc %cons) #t) (else #f)) (quote ())) ((pure-op? t) d)
+  (cond ((%null? d) d) ((case (%car t) ((%alloc %cons) #t) (else #f)) (quote ())) ((if (pure-op? t) #t (case (%car t) ((%car %cdr %len %byte-len %addr %as-block) #t) (else #f))) d)
+        ((%eq? (%car t) (quote %head)) (keep (fn (e) (not (%eq? (%cdr e) 0))) d))
         ((reads-slot? (%car t)) (st-unread d (caddr t)))
         (else (quote ()))))

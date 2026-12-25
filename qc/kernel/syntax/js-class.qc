@@ -65,7 +65,7 @@
   (if (tk? t (quote [))
       (let ((r (assign-expr (within cx) (nx t))))
         (%cons (%cons (%car r) 1) (want (%cdr r) (quote ]))))
-      (prop-key cx t)))
+      (prop-key cx t 0)))
 (define (cls-modifier? t w)
   (if (nm? t w) (cls-after-modifier? (nx t) w) 0))
 (define (cls-after-modifier? z w)
@@ -234,7 +234,7 @@
     (else (cls-expr3-bad? x sp sc ar))))
 (define (cls-expr3-bad? x sp sc ar) (-> (Expr int int int) int)
   (match x
-    ((New callee args) (if (cls-expr-bad? callee sp sc ar) 1 (cls-any-bad? cls-expr-bad? args sp sc ar)))
+    ((New callee args _) (if (cls-expr-bad? callee sp sc ar) 1 (cls-any-bad? cls-expr-bad? args sp sc ar)))
     ((Call callee args _) (cls-call-bad? callee args sp sc ar))
     ((Member of key _ _) (cls-member-walk of key sp sc ar))
     ((Chain of) (cls-expr-bad? of sp sc ar))

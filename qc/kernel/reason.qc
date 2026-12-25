@@ -243,7 +243,7 @@
 (define (float-asked? c x) (-> (data data) truth) (if (if (form? c (quote %eq?)) (form? (kid c 1) (quote %kind)) #f) (if (%eq? (kid (kid c 1) 1) x) (%eq? (kid (kid c 2) 1) (quote float)) #f) #f))
 (define (over-range? e) (-> (data) truth) (if (form? e (quote if)) (if (range? (kid e 1)) (form? (kid e 3) (quote %i2f)) #f) #f))
 (define (maker h) (-> (data) sym)
-  (case h ((%cons) (quote pair)) ((%alloc %copy) (quote block)) ((%symcat %slice %symbytes %f2sym) (quote text)) ((%fadd %fsub %fmul %fdiv %fpow %frem %fsqrt %ffloor %i2f) (quote float)) (else (quote ""))))
+  (case h ((%cons) (quote pair)) ((%alloc %copy %grown) (quote block)) ((%symcat %slice %symbytes %f2sym) (quote text)) ((%fadd %fsub %fmul %fdiv %fpow %frem %fsqrt %ffloor %i2f) (quote float)) (else (quote ""))))
 (define (goes x d end) (-> (data data truth) sym)
   (cond ((%eq? d x) (if end (quote result) (quote ""))) ((shut-data? d) (quote ""))
         (else (let ((h (kid d 0)))

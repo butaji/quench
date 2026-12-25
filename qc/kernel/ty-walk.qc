@@ -248,6 +248,7 @@
                     ((%seg-bind) (let ((a (raised! st))) (begin (use! st t (%load st S-BOUND) op 0 e) (use! st (%car more) (Arrow (fresh) (list1 (kinds! st 1)) a a) op 1 e) a)))
                     ((%load) (let ((v (var! st (quote load)))) (begin (use! st (%car more) (kinds! st 1) op 1 e) (use! st t (Read (fresh) (known-index st (second es) env) v) op 0 e) (shapes-met! st t op e (kept-from es 2)) v)))
                     ((%store) (if (pair? (%cdr more)) (let ((v (%car (%cdr more)))) (begin (use! st (%car more) (kinds! st 1) op 1 e) (put-in! st t (known-index st (second es) env) v (first-of es) e) (shapes-met! st t op e (kept-from es 3)) v)) (never! st)))
+                    ((%grown) (if (pair? (%cdr more)) (let ((r (var! st (quote grown)))) (begin (below! st t (Tested (fresh) (test! st (quote copy) (fn (i) (IsCopy i))) r)) (use! st (%car more) (kinds! st 1) op 1 e) (put-in! st r -1 (%car (%cdr more)) (first-of es) e) (shapes-met! st t op e (kept-from es 3)) r)) (never! st)))
                     ((%eq?) (begin (twin! st e t (%car more)) (row-type! st e op ts es env)))
                     (else (row-type! st e op ts es env))))))))))
 (define (kept-from es n) (-> ((seq Expr) int) (seq Expr)) (if (if (%eq n 0) #t (%null? es)) es (kept-from (%cdr es) (%sub n 1))))

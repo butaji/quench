@@ -5,7 +5,7 @@
 (define KD-INT 1) (define KD-FLOAT 2) (define KD-SYM 4) (define KD-LIST 8) (define KD-BLOCK 16) (define KD-FN 32) (define KD-NIL 64) (define KD-OTHER 128) (define KD-ALL 255)
 (define NAMES-MOST 6)
 (define M-PART 1) (define M-NAN 2) (define M-MINUS 4) (define M-ALL 7)
-(define TOP-FLOAT (%fdiv 1.0 0.0)) (define LOW-FLOAT (%fdiv -1.0 0.0))
+(define TOP-FLOAT (%single 2139095040)) (define LOW-FLOAT (%single 4286578688))
 (define ANY-DOUBLE (Doubles LOW-FLOAT TOP-FLOAT M-ALL))
 (define NO-DOUBLE (Doubles TOP-FLOAT LOW-FLOAT 0))
 (define ANY-FACTS (FactSet KD-ALL INT-LOW INT-FAR ANY-DOUBLE (quote ()) (quote ()) 0 INT-FAR 0 (quote ())))

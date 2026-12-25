@@ -50,5 +50,5 @@
 (define (soft-get t k) (let* ((b (%load t 0)) (i (wt-same-at b k))) (if (%lt i 0) (quote ()) (wt-val b i))))
 (define (soft-kept! t k v) (begin (wt-put-at! t k v (wt-same-at (%load t 0) k) 1) v))
 (define (remember-text f)
-  (let ((t (wt-new 2 (WEAK-MIN-CAP))))
+  (let ((t (wt-new 4 (WEAK-MIN-CAP))))
     (fn (k) (let ((v (soft-get t k))) (if (%eq? (%kind v) (quote sym)) v (soft-kept! t k (f k)))))))
