@@ -330,9 +330,9 @@
 (os-said (fn (w) (os.symbytes (os-labels (os-turned (%car w) (quote ())) (if (%null? (%cdr w)) (quote ()) (os-again (%car w) (quote ()))) (quote ()) 0 (quote ())))))
 (os-and (fn (part w) (%cons (%cons part (%car w)) (%cdr w))))
 (os-turned (fn (xs got) (if (%null? xs) got (os-turned (%cdr xs) (%cons (%car xs) got)))))
-(os-int-text (fn (n0) (let ((n (%or n0 0)) (k (os-int-len n 1)) (t (%blank (if (%lt n 0) (%add k 1) k))) (s (if (%lt n 0) (%byte-set t 0 45) 0)) (d (os-int-end t (%sub (%byte-len t) 1) n))) t)))
-(os-int-len (fn (n k) (if (if (%lt n 10) (%lt -10 n) 0) k (if (if (%lt n 100) (%lt -100 n) 0) (%add k 1) (os-int-len (%div n 100) (%add k 2))))))
-(os-int-end (fn (t at n) (let ((q (%div n 10)) (d (%sub n (%mul q 10))) (b (%byte-set t at (%add 48 (if (%lt d 0) (%sub 0 d) d))))) (if (%eq q 0) t (os-int-end t (%sub at 1) q)))))
+(os-int-text (fn (n0) (let ((n (%or n0 0)) (m (if (%lt n 0) n (%sub 0 n))) (k (os-int-len m 1)) (t (%blank (if (%lt n 0) (%add k 1) k))) (s (if (%lt n 0) (%byte-set t 0 45) 0)) (d (os-int-end t (%sub (%byte-len t) 1) m))) t)))
+(os-int-len (fn (n k) (if (%lt -10 n) k (if (%lt -100 n) (%add k 1) (os-int-len (%div n 100) (%add k 2))))))
+(os-int-end (fn (t at n) (let ((q (%div n 10)) (b (%byte-set t at (%add 48 (%sub (%mul q 10) n))))) (if (%eq q 0) t (os-int-end t (%sub at 1) q)))))
 (os-int-codes (fn (n got) (let ((q (%div n 10)) (d (%sub n (%mul q 10))) (more (%cons (%add 48 (if (%lt d 0) (%sub 0 d) d)) got))) (if (%eq q 0) more (os-int-codes q more)))))
 (os-say
  (fn (x read w)
@@ -596,7 +596,8 @@
 (seg-now (fn () (let ((s (gc-st S-SEG))) (if (%eq s 0) (os-die (quote "shift outside reset")) s))))
 (os.seg-run (fn (f) (os.seg-bind (%seg-ask) f)))
 (os.seg-bind (fn (v f) (let ((g (if (%eq (gc-st S-ALT) 0) (seg-guard) 0)) (s (seg-new)) (a (%poke s v))) (seg-in s (quote ()) (fn (u) (seg-leave s (f (quote ()))))))))
-(seg-leave (fn (s r) (%seg-switch (%add s SEG-SP) (seg-of s SEG-UP-SP) r)))
+(seg-leave (fn (s r) (seg-ends (%add s SEG-SP) (seg-of s SEG-UP-SP) r)))
+(seg-ends (fn (at sp r) (let ((z (%seg-switch at sp r))) (os.exit 1))))
 ;; Goes on in S, from its start with GO or where it waits with V, and is back when it ends or waits again.
 (seg-in
  (fn (s v go)
@@ -621,7 +622,7 @@
  (fn (v f)
    (let ((at (gc-st S-ASKED)) (old (%peek at)) (m (%alloc 3)) (up (gc-st S-TRY)) (a (%store m 0 old)) (b (%store m 1 up)) (c (%poke at v)) (d (gc-set S-TRY (%addr m))) (p (%add (%addr m) (%shl TRY-SP 3)))
          (r (%seg-start p 0 f 0)) (e (gc-set S-TRY up)) (g (%poke at (%load m 0)))) r)))
-(os.seg-exit (fn (g) (let ((r (g (quote ()))) (m (gc-st S-TRY))) (if (%eq m 0) (seg-leave (seg-now) r) (%seg-switch (gc-at S-SPARE) (seg-of m (%shl TRY-SP 3)) r)))))
+(os.seg-exit (fn (g) (let ((r (g (quote ()))) (m (gc-st S-TRY))) (if (%eq m 0) (seg-leave (seg-now) r) (seg-ends (gc-at S-SPARE) (seg-of m (%shl TRY-SP 3)) r)))))
 ;; A segment counts as memory taken from its start until it ends by itself, so dropped ones bring the next collection nearer.
 (seg-new
  (fn ()

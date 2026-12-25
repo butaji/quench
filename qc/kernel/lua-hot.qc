@@ -114,7 +114,7 @@
 (define (slot-kinds env) (-> ((or Frame nil)) (-> ((seq int)) (seq (or sym nil))))
   (fn (fr) (if (if (%null? env) #t (%null? fr)) (quote ()) (map (fn (at) (asked-kind (env-get env at))) (%cdr fr)))))
 (define (unit-with t es ks fr ws seen sc)
-  (match (scope-root sc) ((ChunkRoot fx strs names _ _ _) (match fx ((LuaFacts a b c d e f _) (%cons strs (list es strs names a b c d e f ks fr ws seen t)))))))
+  (match (scope-root sc) ((ChunkRoot fx strs names _ _ _ _) (match fx ((LuaFacts a b c d e f _) (%cons strs (list es strs names a b c d e f ks fr ws seen t)))))))
 (define (entry w) (fn (env this n a b c) ((%load w 0) env this n a b c)))
 (define (node-at t from)
   (cond ((not (pair? t)) (quote ())) ((%eq? (node-start t) from) t) ((if (%eq? (%car t) (quote func)) (text-beside? (kid t 7) from) #f) (quote ())) (else (node-among (%cdr t) from))))
@@ -143,7 +143,7 @@
   (let ((fs (float-slot-nums ats ws (quote ()))))
     (if (%null? fs) got (float-slots es (tbl-set-of fs) got))))
 (define (unit-scope es strs names a b c d e f ks seen t seed own) (-> ((seq Entry) StrTree (pair sym sym) bool bool bool bool bool bool (seq Known) (seq SiteFact) Stmt StrTree (-> (int Routine) Routine)) Scope)
-  (scope-of es (known-root ks (LuaFacts a b c d e f (quote ())) strs names seen (float-names t (float-names t seed)) own)))
+  (scope-of es (known-root ks (LuaFacts a b c d e f (quote ())) strs names seen (float-names t (float-names t seed)) (moulds-of (quote ())) own)))
 (define (unit-fn es strs names a b c d e f ks fr ws seen t) (-> ((seq Entry) StrTree (pair sym sym) bool bool bool bool bool bool (seq Known) (seq int) (seq (or sym nil)) (seq SiteFact) Stmt) (-> (Routine) Routine))
   (match t
     ((LocalFn _ g _)
@@ -325,7 +325,7 @@
 (data Written (Written (text (pair sym (pair int int))) (sites Sites written-sites) (sc Scope)))
 (define (inlined c sc) (-> ((or nil Callee) Scope) Routine)
   (if (%null? c) NO-ROUTINE
-      (match c ((Callee _ _ code seen) (match code ((KnownCode at) (known-run (made-index at sc) sc)) ((LibraryCode n) (library-routine n seen)) ((CalleeCode es t) (match (scope-root sc) ((ChunkRoot fx strs names known _ _) (written-routine t (scope-of es (ChunkRoot fx strs names known seen (float-names t (float-fields seen (quote ()))))))))))))))
+      (match c ((Callee _ _ code seen) (match code ((KnownCode at) (known-run (made-index at sc) sc)) ((LibraryCode n) (library-routine n seen)) ((CalleeCode es t) (match (scope-root sc) ((ChunkRoot fx strs names known _ _ _) (written-routine t (scope-of es (ChunkRoot fx strs names known seen (float-names t (float-fields seen (quote ()))) (moulds-of (quote ())))))))))))))
 (define (written-routine t sc) (-> (Stmt Scope) Routine)
   (match t ((LocalFn _ g _) (match g ((Func ps va body start _ _ _) (fn-routine sc (names-in ps) va body start)) (else NO-ROUTINE))) (else NO-ROUTINE)))
 (define (finds? h u t) (-> ((or nil SiteFact) (or nil Callee) Value) truth)

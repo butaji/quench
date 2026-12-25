@@ -76,7 +76,7 @@
     (cond ((said-number? j v) (on ON-SAFE 0))
           ((if (%eq (jn j JN-BASE) R-STATE) (fixed-state? (jn j JN-DISP)) #f) (on ON-SAFE 0))
           (else (new-on! j)))))
-(define (fixed-state? disp) (-> (int) truth) (let ((w (%shr (%add disp BIAS) 3))) (cond ((%eq w (S-NIL-WORD)) #t) ((%eq w (S-INT-WORD)) #t) (else (%eq w (S-FLOAT-END))))))
+(define (fixed-state? disp) (-> (int) truth) (let ((w (%shr (%add disp BIAS) 3))) (cond ((%eq w (S-NIL-WORD)) #t) ((%eq w (S-INT-WORD)) #t) ((%eq w (S-FALSE-WORD)) #t) ((%eq w (S-TRUE-WORD)) #t) (else (%eq w (S-FLOAT-END))))))
 ;; What the instruction reads there; registers for floats are the ones from 16.
 (define (operand-on! j up) (-> (Jx int) int) (changes j)
   (case (jn j JN-MEM) ((0) (read-on! j (%add up (jn j JN-BASE)))) ((1) (memory-on! j)) ((2) (on ON-SAFE 0)) (else (read-on! j (jn j JN-BASE)))))
