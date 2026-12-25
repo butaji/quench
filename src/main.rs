@@ -32,7 +32,6 @@ fn main() {
 fn started() -> Result<(), String> {
     let (exe, root) = (std::env::current_exe().map_err(|e| e.to_string())?, root()?);
     let by = exe.with_file_name("qx-by");
-    // Tools that go back to other rows of ops cannot print a program that uses a new one, so the seed makes them again.
     if std::fs::read_to_string(by.join("rows.qc")).ok().as_deref() != Some(ops::ROWS) {
         let (exe, root, by) = (exe.to_string_lossy().into_owned(), root.clone(), by.clone());
         let run = std::thread::Builder::new().stack_size(BIG_STACK).spawn(move || seeded(&exe, &root, &by)).map_err(|e| e.to_string())?;
@@ -42,6 +41,7 @@ fn started() -> Result<(), String> {
 }
 
 fn seeded(exe: &str, root: &str, by: &Path) -> Result<(), String> {
+    eprintln!("qx: this tree's tools are older than its language and operations, so the seed makes them again. This takes about a minute and a half and happens only once.");
     kernel::set_root(root);
     let made = by.with_file_name(format!("qx-by.seed.{}", std::process::id()));
     std::fs::create_dir_all(&made).map_err(|e| e.to_string())?;
