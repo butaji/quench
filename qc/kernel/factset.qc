@@ -139,7 +139,7 @@
 (define (facts-same? a b) (-> (FactSet FactSet) truth)
   (cond ((%eq? a b) #t) ((not (%eq (facts-kinds a) (facts-kinds b))) #f) ((not (if (%eq (facts-low a) (facts-low b)) (%eq (facts-high a) (facts-high b)) #f)) #f)
         ((not (doubles-same? (facts-doubles a) (facts-doubles b))) #f) ((not (if (%eq (len (facts-declared a)) (len (facts-declared b))) (declared-in? a b) #f)) #f) ((not (if (%eq (len (facts-names a)) (len (facts-names b))) (names-allowed? a b) #f)) #f)
-        ((not (if (%eq (len (facts-besides a)) (len (facts-besides b))) (besides-kept? a b) #f)) #f)
+        ((not (if (besides-kept? a b) (besides-kept? b a) #f)) #f)
         (else (if (%eq (facts-room a) (facts-room b)) (if (%eq (facts-most a) (facts-most b)) (%eq (facts-held a) (facts-held b)) #f) #f))))
 (define (facts-one f) (-> (FactSet) (or nil (pair data nil)))
   (case (facts-kinds f)
@@ -233,3 +233,4 @@
 (define (one-named os) (-> ((seq (pair int (or int sym nil)))) (seq (pair int (or int sym nil))))
   (if (pair? os) (let ((o (%car os))) (if (%null? (%cdr os)) (if (%null? (%cdr o)) (if (%eq (%car o) KD-NIL) os (quote ())) os) (quote ()))) (quote ())))
 (define (shown-has? os o) (-> ((seq (pair int (or int sym nil))) (pair int (or int sym nil))) truth) (any? (fn (x) (if (%eq (%car x) (%car o)) (%eq? (%cdr x) (%cdr o)) #f)) os))
+(define (told-nothing? f) (-> (FactSet) truth) (%eq (%and (facts-kinds f) KD-VALUE) KD-VALUE))
