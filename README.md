@@ -106,7 +106,7 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 
 ## TypeScript
 
-`quench app.ts` runs with no build step. A `.ts` file that imports or exports is a module, as is every `.mts` file; any other `.ts` file is a script. Running a file does not check its types: `qx types app.ts` does, and refuses what it cannot prove.
+`quench app.ts` runs with no build step. A `.ts` file that imports or exports is a module, as is every `.mts` file; any other `.ts` file is a script. Running a file does not check its types: `qx types app.ts` does, and refuses what it cannot prove. A file that starts with `"use sound"` may also claim what no type proves, and each claim is tested as the program runs: `x!`, `JSON.parse(text) as T`, and `x as T` where `T` is a plain type such as `"low" | "high" | number`. A claim that does not hold throws a TypeError. `T` may be made of plain types, arrays, tuples, records, unions, object types and interfaces declared in that file; a class, a function or a generic type cannot be tested, so the checker refuses that cast. Node and `tsc` read the same file and ignore the word.
 
 `number` makes a program faster and never changes its answers. A variable that the types show to hold a float stays a raw float, so arithmetic skips the whole-number test that JS needs after each step. A value that breaks its annotation takes the JS path ([tests/ts-types.ts](tests/ts-types.ts)).
 

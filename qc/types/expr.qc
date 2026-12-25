@@ -117,7 +117,7 @@
     ((Cond c a b) (begin (st-of env c (quote ())) (let* ((yes (facts env c #t)) (no (facts env c #f)) (aw (want-beside no a b want)) (bw (want-beside yes b a want))) (uni (list (if (shut? yes c) ST-NEVER (st-of yes a aw)) (if (shut? no c) ST-NEVER (st-of no b bw)))))))
     ((Seq xs) (fold (fn (x _) (st-of env x (quote ()))) ST-UNDEF xs))
     ((Chain x) (let ((t (st-of env x want))) (if (short? env t) (uni (list (without (env-g env) t (quote (short))) ST-UNDEF)) t)))
-    ((Member of key kind at) (st-member env (st-of env of (quote ())) key kind at #f))
+    ((Member of key kind at) (st-member env (st-base env of) key kind at #f))
     ((Call f args opt) (st-called env f args opt want))
     ((New f args _) (st-new env f args want))
     ((TsAs op x ty) (st-as env op x ty want))
@@ -240,7 +240,7 @@
     ((satisfies)
      (let* ((goal (st-ty-or env ty)) (fits (st-check env x goal)) (own (match (st-open (env-g env) goal) ((SObj _ index) (if (%null? index) index (tried (fn () (st-of env x (quote ())))))) (else (quote ())))))
        (if (%null? own) fits own)))
-    ((!) (let ((t (st-of env x want))) (if (claims-open? env) (without (env-g env) (gapless (env-g env) t) (quote (undefined null))) (gapped (env-g env) t))))
+    ((!) (let ((t (st-of env x want))) (if (claims-open? env) (without (env-g env) (gapless (env-g env) t) (quote (undefined null short))) (gapped (env-g env) t))))
     (else
      (if (if (%null? ty) #f (match ty ((TName n _) (%eq? n (quote const))) (else #f))) (st-const env x)
          (let* ((to (st-ty-or env ty)) (t (st-of env x to))) (cond ((all-sub? env t to) to) ((claim-stands? env x ty) to) ((all-sub? env (without (env-g env) t (quote (undefined null))) to) (uni (%cons to (keep gap? (parts (env-g env) (gapped (env-g env) t)))))) (else (st-refuse env (cat (list "as says without a check that " (st-show t) " is " (st-show to)))))))))))
@@ -323,7 +323,7 @@
     (else (st-refuse env (cat (list "the field " n " of " (st-show t) " cannot be written"))))))
 
 (define (callee-type env f) (-> (SEnv Expr) ST)
-  (match f ((Member of key kind at) (st-member env (st-of env of (quote ())) key kind at #t)) (else (st-of env f (quote ())))))
+  (match f ((Member of key kind at) (st-member env (st-base env of) key kind at #t)) ((TsAs op y _) (if (%eq? op (quote !)) (gapped (env-g env) (callee-type env y)) (st-of env f (quote ())))) (else (st-of env f (quote ())))))
 (data (SCallee list) ((SCallee = callee) (type ST) (given (seq ST))))
 (define (st-callee env f) (-> (SEnv Expr) SCallee)
   (match f ((TsInst x ts) (SCallee (callee-type env x) (map (fn (t) (st-ty env t)) ts))) (else (SCallee (callee-type env f) (quote ())))))

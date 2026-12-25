@@ -165,7 +165,7 @@
     (%cons (cond ((typed? t) (TsAs (quote as) (%car e) (%car r))) ((sound? t) (claimed-as (%car e) (%car r))) (else (%car e))) (%cdr e))))
 (define (ts-suffix cx t e calls chain) (-> (int Token Expr int int) (pair Expr Token))
   (cond ((if (tk? t (quote !)) (not (nl? t)) 0)
-         (suffix-go cx (nx t) (cond ((typed? t) (TsAs (quote !) e (quote ()))) ((sound? t) (claimed-there e)) (else e)) calls chain))
+         (if (sound? t) (last-there e (suffix-go cx (nx t) e calls chain)) (suffix-go cx (nx t) (if (typed? t) (TsAs (quote !) e (quote ())) e) calls chain)))
         ((ts-open? t)
          (match (reset (ts-args-got cx t))
            ((GotArgs args z) (if (ts-args-end? z) (suffix-go cx z (if (typed? t) (TsInst e args) e) calls chain) (suffix-end t e chain)))

@@ -8,7 +8,7 @@ tree "b"
 "name":"a","note":7 the value is not Tree
 null the value is not Tree
 first "ONE"
-no first a value claimed with ! is missing
+no first Cannot read properties of undefined (reading 'toUpperCase')
 chain [1,"none"]
 level low "low"
 level mid the value is not Level
@@ -17,3 +17,7 @@ level 4 the value is not Level
 level null null
 level undefined the value is not Level
 string 2
+keeps this 7
+chain end {"n":2}
+chain end missing a value claimed with ! is missing
+then chained undefined

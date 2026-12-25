@@ -15,3 +15,5 @@
     ((SMod path _ body _ _ links _ _)
      (if (if (inner-path? path) #t (if (nm-has? (env-tvs env) (%slice name 6 (%byte-len name))) #t (nm-has? links (%slice name 6 (%byte-len name))))) (quote ())
          (claim-body body name)))))
+(define (st-base env x) (-> (SEnv Expr) ST)
+  (match x ((TsAs op y _) (if (%eq? op (quote !)) (gapped (env-g env) (st-of env y (quote ()))) (st-of env x (quote ())))) (else (st-of env x (quote ())))))

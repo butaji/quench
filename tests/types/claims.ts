@@ -20,3 +20,9 @@ tried("no first", () => first([]));
 tried("chain", () => { const x = [{ deep: { n: 1 } }, undefined]; return x.map(o => o?.deep!.n ?? "none"); });
 for (const x of ["low", "mid", 3, 4, null, undefined]) tried("level " + String(x), () => level(x));
 tried("string", () => (("a" + "b") as "ab").length);
+class Bag { n = 2; times?: (by: number) => number = by => this.n * by; get(k: number): Bag | undefined { return k > 0 ? this : undefined; } add(by: number): number { return this.n + by; } }
+const bag: { at?: Bag } = { at: new Bag() }, none: { at?: Bag } = {};
+tried("keeps this", () => bag.at!.add!(3) + bag.at!.get(1)!.n);
+tried("chain end", () => bag.at?.get(1)!);
+tried("chain end missing", () => none.at?.get(1)!);
+tried("then chained", () => none.at!?.add(1));
