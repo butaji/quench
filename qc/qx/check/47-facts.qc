@@ -29,7 +29,7 @@
   (let* ((name (%symcat "facts-asked-" lang)) (places (concat (map (fn (u) (kids-from u 2)) units))) (v (shrink-verdict name n)))
     (begin (if (%eq? v #t) 0 (each (fn (p) (say (list lang " asks again: " (%sys-show p) "\n"))) places)) (Law name v))))
 (define (step-keys) (concat (map (fn (lang) (map (fn (s) (list lang s)) (STEPS))) (list "lua" "js"))))
-(define (steps-file key rounds) (cat (list (facts-file "cost" (%car key)) "-" (word-at key 1) "-" rounds)))
+(define (steps-file key rounds) (cat (list (facts-file "cost" (%car key)) "-" (kid-text key 1) "-" rounds)))
 (define (step-jobs lang ls)
   (concat (map (fn (key) (map (fn (rounds) (app (list "env" "-i" "PATH=/usr/bin:/bin" "valgrind" "--smc-check=all" "--tool=callgrind" (%symcat "--callgrind-out-file=" (steps-file key rounds))) (steps-run "plain" lang ls (app (%cdr key) (list rounds))))) (list "7" "8")))
        (keep (fn (key) (%eq? (%car key) lang)) (step-keys)))))
