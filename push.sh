@@ -9,6 +9,7 @@ CHECK=(./target/release/qx check all lua54 laws heap lua-heap wasm wast test262 
 # Files the check itself writes back. The limits file only ever goes down (a row writes a lower count it measured):
 # after a green check its lowered rows are committed and go out with this push; otherwise both are restored.
 WRITTEN=(qc/qx/quench-limits.qc tests/push-262.txt)
+rows() { grep -o '([^() ]* [0-9][0-9]*)' | tr -d '()'; }
 
 cd "$(git rev-parse --show-toplevel)"
 # One row memo for the project: a row that passed on the same inputs in any tree (the tip's own push included)
@@ -174,6 +175,10 @@ if [ "${1:-}" = measure-tip ]; then
   [ -e "$T/.git" ] || git worktree add -q --detach "$T" "origin/$B"
   cd "$T"; git checkout -q --force --detach "${TIP:-origin/$B}"
   for s in $(git config -f .gitmodules --get-regexp path | cut -d' ' -f2); do [ -n "$(ls -A "$s" 2>/dev/null)" ] || { rmdir "$s" 2>/dev/null || true; ln -sfn "$HERE/$s" "$s"; }; done
+  # A row whose limit only the measuring tree has is judged by that limit.
+  mkdir -p target
+  rows < "$HERE/${WRITTEN[0]}" | awk 'NR==FNR { tip[$1]; next } !($1 in tip) { printf " (%s)", $0 }' <(rows < "${WRITTEN[0]}") - > target/more-limits
+  sed -i "\$ s/)\$/$(cat target/more-limits))/" "${WRITTEN[0]}"
   cargo build --release --quiet; ./target/release/qx check "${@:2}" 2>&1 | tee "$LOG" || true
   SINCE="or before" record_red "$LOG"; say_red; exit
 fi
@@ -283,7 +288,6 @@ limits_stay() {
   [ -z "$lost" ] || { git checkout -q -- "${WRITTEN[0]}"; echo "push: limits are gone while their rows still run, nothing pushed. Put them back:"; echo "$lost"; exit 1; }
 }
 # Limits only shrink: no row of the merged tree may stand above the same row on the tip.
-rows() { grep -o '([^() ]* [0-9][0-9]*)' | tr -d '()'; }
 # A second worktree often links its test folders to another tree's. Committed ("git commit -a"), such a link replaces the submodule
 # for everybody, and the checks then read whatever stands at that path, or nothing.
 submodules_kept() {
