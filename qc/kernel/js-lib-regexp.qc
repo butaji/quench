@@ -24,9 +24,9 @@
         (rx-flags-go o (%cdr rows) (if (truthy? (js-get o (%car r))) (%cons (%cdr r) acc) acc)))))
 (define (rx-flags-text o) (%symbytes (rev (rx-flags-go o RX-FLAG-ROWS (quote ())))))
 
-(define (regexp-compile src fl) (-> (sym sym) ReProg) (attempt (fn () (js-regex-parse src (codes-from fl 0))) rx-program rx-parse-failed))
+(define (regexp-compile src fl) (-> (sym sym) ReProg) (attempt (fn () (js-regex-parse src (codes-from fl 0))) rx-program (fn (why) (rx-parse-failed src why))))
 (define (rx-program got) (-> ((pair Rx int)) ReProg) (let ((n (uni-bind (%car got)))) (re-prog n (%cdr got) (re-starts n))))
-(define (rx-parse-failed why) (if (%eq? (%kind why) (quote sym)) (throw-syntax why) (raise why)))
+(define (rx-parse-failed src why) (if (%eq? (%kind why) (quote sym)) (throw-syntax (tjoin (list why ": /" src "/") EMPTY)) (raise why)))
 (define (regexp-make proto src fl cell leg) (regexp-of proto src fl cell leg (regexp-compile src fl)))
 (define (regexp-of proto src fl cell leg prog)
   (let ((o (mkobj proto (quote regexp) (RxData prog src fl (rx-bits-of (codes-from fl 0) 0) leg cell))))
