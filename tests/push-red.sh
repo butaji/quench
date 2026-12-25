@@ -2,7 +2,7 @@
 # push.sh and rows that are red on the branch, in a throw-away repository with a check that measures what the test says.
 set -euo pipefail
 PUSH=$(cd "$(dirname "$0")/.." && pwd)/push.sh
-T=$(mktemp -d); helper() { sed -n 's/.*(process \([0-9]*\)).*/\1/p' "$T/help.log" 2>/dev/null; }; trap 'kill $(helper) 2>/dev/null; rm -rf "$T"' EXIT
+T=$(mktemp -d); helper() { sed -n 's/.*(process \([0-9]*\)).*/\1/p' "$T/help.log" 2>/dev/null; }; trap 'kill $(helper) 2>/dev/null || true; rm -rf "$T"' EXIT
 export HOME=$T QUENCH_SHARED=$T/shared PATH=$T/bin:$PATH
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 mkdir "$T/bin"; printf '#!/bin/sh\nmkdir -p target/release && ln -sfn ../../qx target/release/qx\n' > "$T/bin/cargo"
