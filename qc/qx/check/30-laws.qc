@@ -35,7 +35,6 @@
           (else (cat (list (quote values:) v5 (quote /) v10))))))
 (define (evaluator-name? s)
   (case (base s) ((ev ev-list ev-let ev-shift apply-args make-fn init-all lookup extend ops op-row len fill-at index-of names-of fail) #t) (else #f)))
-(define (read-data o) (kid (one-in (cat (list (%symbytes (quote (40 113 117 111 116 101 32))) o (%symbytes (quote (41)))))) 1))
 (define (parsed outs) (map (fn (o) (one-in o)) outs))
 (define (same-or what got want) (if (%eq? got want) #t (cat (list what (shorten got) (sp) (quote want:) (shorten want)))))
 (define (IN) (quote (%car (%cdr (%car (%sys-parse (%symcat "(quote " (%symcat (%sys-read (%car (%cdr (%sys-args)))) ")"))))))))

@@ -42,7 +42,7 @@
 (define (near-step r)
   (rest-step r (fn (st t names)
     (let ((v (rules-near st (SHAPINGS) t (once-named st (redone-named st t names (fn (c) (rules-on st (SHAPINGS) c)))))))
-      (told-round-near st v (app (names-changed st t v) names))))))
+      (list v (app (names-changed st t v) names))))))
 (define (ways-step ways r)
   (let* ((st (rest-state r)) (t (nth4 r)) (u (once-named st (consts-apart st (ways (with-consts st t))))) (names (names-changed st t u)))
     (if (pair? names) (rest-made st (%car r) (cadr r) u names) (quote ()))))
