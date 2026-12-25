@@ -76,7 +76,11 @@
   (begin (facts! cx (ints-of (printer-form t) (known-spans cx t open) open))
          (print-fn cx (name-at cx INIT-NAME) (Fun (quote ()) t) (quote ()))
          (drain! cx)))
-(define (lower term st tab img) (if (head? term (quote world)) (lower-in (let ((w (kid term 1))) (cond ((pair? w) w) ((%null? w) (quote unit)) (else (quote typed)))) (kid term 2) st tab img) (lower-in (quote ()) term st tab img)))
+(define (lower term st tab img)
+  (let ((e (ended (reset (Done (typed-entry term))))))
+    (if (head? e (quote clif-error)) e (lower-in (let ((w (kid term 1))) (cond ((pair? w) w) ((%null? w) (quote unit)) (else (quote typed)))) e st tab img))))
+(define (typed-entry term) (-> (data) data)
+  (if (head? term (quote world)) (only-typed (kid term 2)) (fail (untold-words (Untold (quote without-mix) (quote main) (quote printer) (quote program) (quote unmixed))))))
 (define (change cx r) (-> (PCx PEdit) int) (changes cx)
   (match r
     ((NumPut i v) (begin (%store (%load cx NUMS) i v) 0))
