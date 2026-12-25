@@ -42,7 +42,7 @@
 (define (analyzed extern term snames) (analyzed-run extern term snames (facts-with COPY-ROOM term)))
 (define (analyzed-run extern term snames run) (changes run)
   (let ((fx (heard (%cdr run))))
-    (%cons fx (told-end (reset (begin (int! fx EXTERN extern) (list (quote settled) (analysis fx (%car run) snames (if (%eq extern 0) (quote ()) (pins-keyed (pins-in term)))))))))))
+    (%cons fx (told-end (reset (begin (int! fx EXTERN extern) (list (quote settled) (analysis fx (%car run) snames (if (%eq extern 0) (quote ()) (pins-in term))))))))))
 (define (bit-of e s) (%and (%shr (%car e) s) 1))
 (define (NO-LAMBDA) (-> () lament) (quote (-1 () (k 0) () () 0 0 0 0)))
 (define (lam-trie es s)

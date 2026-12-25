@@ -196,7 +196,7 @@
  (type abinds (seq abind)) (type free-row (pair int (pair (or sym int) (pair (lits 0 1) nil)))) (type inputs (seq free-row))
  (type annp (pair aterm (pair trie (pair inputs (pair int (pair pins (pair knowns (pair (seq (pair sym (pair int nil))) nil)))))))) (takes spec annp division) (takes ann-kinds annp)
  (gives ann-kinds (seq (pair sym (pair int nil)))) (takes run-unit fxb int lterm) (takes grow-stops fxb int lterm) (takes decide fxb int) (takes drop-idle fxb lterm) (takes fixpoint fxb lterm)
- (gives analysis annp) (type pins (seq (pair int (pair any (pair sym valcells))))) (takes pin-key data) (takes pin-data data) (gives pins-in (seq (pair data (pair sym nil)))) (takes pins-in data) (takes pin? data)
+ (gives analysis annp) (type pins (seq (pair data (pair sym nil)))) (takes pin-proven data) (takes pin-data data) (gives pins-in pins) (takes pins-in data) (takes pin? data)
  (takes made-by (seq (pair sym (pair data nil))) data) (gives made-by data) (takes with-args data data data) (gives with-args data) (takes arg-for data data data) (gives arg-for data)
  (takes let-binds data) (gives let-binds (seq (pair sym (pair data nil)))) (gives bta annp) (gives bta-extern annp) (takes lam-node? aterm) (type ratom (or atom (pair (lits quote) (pair any nil))))
  (type nameval (or sym int)) (type vname (or int sym (pair vname vname))) (type plain data) (type sval (pair (lits S) (pair plain (pair vname nil)))) (gives plain-atom data) (gives datum data)
