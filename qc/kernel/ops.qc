@@ -25,6 +25,7 @@
 (define (ops-giving rows kinds) (ops-where (fn (r) (mem? (kid r 3) kinds)) rows))
 (define (op-tree rows) (fold (fn (r m) (nm-put m (name-or-none (kid r 0)) r)) (quote ()) rows))
 (define OP-ROWS (op-tree (all-kids OPS)))
+(define (op-head? h) (if (%eq? (%kind h) (quote sym)) (%eq (%symbyte h 0) 37) 0))
 (define (op-row h) (nm-get OP-ROWS h (quote ())))
 (define OP-SIZES (fold (fn (r m) (nm-put m (name-or-none (kid r 0)) (kid r 1))) (quote ()) (all-kids OPS)))
 (define (op-acts h) (kid (op-row h) 4))

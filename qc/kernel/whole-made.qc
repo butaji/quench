@@ -297,7 +297,7 @@
         (else (fold-term (fn (a m) (stated-names now a m)) (fold (fn (x m) (stated-name (names-or now x x) (stated-by x) m)) m (names-bound t)) t))))
 (define (stated-name y w m) (-> (sym sym namesyms) namesyms)
   (if (if (%eq? w "") #t (not (%eq (%find y "v%" 0) 0))) m (names-put m y (%symcat "v" (%symcat w (%slice y 1 (%byte-len y)))))))
-(define (short-stated st t) (-> (sxb rterm) (pair rterm rnames)) (let ((r (short-names (spans (fn (e) (known-const st e)) t) t))) (%cons (told-names (stated-names (%cdr r) t (quote ())) (%car r)) (%cdr r))))
+(define (short-stated st t) (-> (sxb rterm) (pair rterm rnames)) (let ((r (short-names (spans (%load st R-CALLED) (fn (e) (known-const st e)) t) t))) (%cons (told-names (stated-names (%cdr r) t (quote ())) (%car r)) (%cdr r))))
 (define (sent-name m x) (-> (namesyms sym) sym) (let ((v (names-or m x SENT-MANY))) (if (%eq? v SENT-MANY) x v)))
 (define (unsent-args m ps as) (-> (namesyms names rterms) rterms)
   (cond ((%null? ps) as) ((%null? as) as) ((sent-one? m (%car ps)) (unsent-args m (%cdr ps) (%cdr as))) (else (%cons (%car as) (unsent-args m (%cdr ps) (%cdr as))))))

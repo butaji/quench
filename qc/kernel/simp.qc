@@ -239,7 +239,7 @@
 (define (opened-later st ran v e) (begin (if (if (fn-term? e) (opens? st ran (list v e)) #f) (inline-in! st v e SPLIT) 0) (list v e)))
 (define (split-first st e)
   (if (small-fn? e) e
-      (let* ((known (fn (x) (known-const st x))) (b (once-named st (split-body known (cadr e) (split-values known (caddr e)))))) (list (quote fn) (cadr e) (spanned known (spans known b) b)))))
+      (let* ((known (fn (x) (known-const st x))) (b (once-named st (split-body known (cadr e) (split-values known (caddr e)))))) (list (quote fn) (cadr e) (spanned known (spans (%load st R-CALLED) known b) b)))))
 (define (aside? st x) (pair? (names-get (%load st R-ASIDE) x)))
 (define (opens? st ran d) (if (if (small-fn? (cadr d)) #t (aside? st (%car d))) (small-fn? (cadr d)) (if (if (pair? (names-get ran (%car d))) #t (if (fits? (cadr d) (%mul 2 SHARE-SIZE)) #t (%eq (fn-rank (cadr d)) 2))) (once-called? st d) #f)))
 (define (once-called? st d) (if (if (fn-term? (cadr d)) (%lt (uses st (%car d)) 3) #f) (if (if (fits? (cadr d) (%mul 4 SHARE-SIZE)) #t (%eq (fn-rank (cadr d)) 2)) (not (says-name? (%car d) (cadr d))) #f) #f))

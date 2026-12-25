@@ -37,8 +37,8 @@
   (let ((u (pairs-apart cx (gsub cx (expr-of (handed-over cx (printer-form (anf-tail cx (beta e)))) printer-op?) 1)))) (begin (tiny-fns! cx u) (late-parts cx (forms-in cx (hoists-in cx (inline cx u 0)) rows)))))
 ;; A function no call of which is seen is called from outside, as the collector's own are: it is looked at like one that is given away.
 (define (looked-at st t open?)
-  (let* ((facts (sn-facts (spans st (given-names open? t)))) (unseen (unseen-in facts t)))
-    (if (%null? unseen) facts (sn-facts (spans st (given-names (fn (x) (if (open? x) #t (pair? (names-get unseen x)))) t))))))
+  (let* ((facts (sn-facts (spans (quote ()) st (given-names open? t)))) (unseen (unseen-in facts t)))
+    (if (%null? unseen) facts (sn-facts (spans (quote ()) st (given-names (fn (x) (if (open? x) #t (pair? (names-get unseen x)))) t))))))
 (define (unseen-in facts t)
   (if (pair? t) (if (%eq? (%car t) (quote let)) (fold (fn (b m) (if (if (head-is? (cadr b) (quote fn)) (%null? (names-get facts (%car b))) #f) (names-put m (%car b) SN-ANY) m)) (unseen-in facts (caddr t)) (cadr t)) (quote ())) (quote ())))
 (define NO-ROW -1)
