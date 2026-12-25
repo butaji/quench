@@ -75,7 +75,7 @@
 (gc-used-end (fn (l full) (if (%eq (%word l) full) (gc-used-end (%add l 6) full) (if (%lt 0 (%read 1 l)) (gc-used-end (%add l 1) full) l))))
 ;; A gap under twelve lines, two words of the line table, is passed over: opening it costs more than the room it gives. A word shows six
 ;; lines at once; the search goes on behind the last used one of them, so no line of a full stretch is looked at alone.
-(SLIT-LINES 4)
+(SLIT-LINES 3)
 (FAR-MOST 64)
 (FAR-LEAST 48)
 (FAR-STEP 512)
@@ -100,7 +100,14 @@
 ;; twice that large takes them at once: it has room enough and does not grow to save time. What was learned of the lines while only long
 ;; gaps counted holds for these too, so some short ones wait for the next full collection.
 (gc-loose (fn (size) (if (%lt (%add (gc-st S-LIVE) (gc-st S-BUDGET)) size) 1 0)))
-(gc-slit (fn (l) (let ((w (%word l))) (if (%lt 0xffffffffff w) (gc-slit (%add l (gc-far w))) (if (%eq (%and w 0xffffffff) 0) l (gc-slit (%add l (gc-past w))))))))
+(gc-slit
+ (fn (l)
+   (let ((w (%word l)))
+     (if (%eq (%and w 0xffffff) 0) l
+         (let ((free (%sub 0x808080808080 (%and (%add w 0x7f7f7f7f7f7f) 0x808080808080))) (two (%and free (%shr free 8))) (run (%and two (%shr free 16))))
+           (if (%eq run 0) (gc-slit (%add l (if (%lt w FAR-SAID) 4 (gc-far w)))) (%add l (gc-lead run))))))))
+;; The first of the runs of free lines among six: one bit a run, at the top of its first byte.
+(gc-lead (fn (run) (if (%eq (%and run 0x8000) 0) (if (%eq (%and run 0x800000) 0) 3 2) 1)))
 (gc-far (fn (w) (if (%lt w FAR-SAID) 6 (%add 5 (%shl (%sub (%shr w 40) EPOCH-MAX) 3)))))
 ;; The place after the last used one of six lines: one branch, the rest by arithmetic, because a branch here is often guessed wrong.
 (gc-past
@@ -217,7 +224,7 @@
          (sa (gc-set S-ALLOCATED (gc-given-out))) (ss (gc-set S-SPENT 0)) (made (%add (gc-st S-STEPS) (gc-st S-STEP-NEW))) (st (if (%eq made 0) 0 (gc-set S-STEPS (gc-within (%sub (gc-st S-LIVE) (%sub was (gc-st S-STEPS))) made)))) (sn (gc-set S-STEP-NEW 0)) (sk (gc-set S-LOOK 0))
          (sb2 (gc-set S-BIG start))
          (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0))
-         (sc (gc-set S-SCAN start)) (sw (if all (gc-set S-SLIT (gc-loose (%shr (%sub fr lo) 1))) 0)))
+         (sc (gc-set S-SCAN start)) (sw (if all (gc-set S-SLIT (gc-loose (%sub fr lo))) 0)))
      (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS))))) (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (%eq? (gc-fins) ready))))))
 (DULL-MOST 16)
 ;; The most that a program gets for what little it keeps, eight times that at the pace of Lua, and the most that two young collections lie apart while a

@@ -9,12 +9,18 @@ function floats(n) { let s = 0.5; for (let i = 1; i <= n; i++) s = s * 0.5 + i; 
 function array(a, n) { let s = 0; for (let i = 0; i < n; i++) a[i] = i * 2; for (let i = 0; i < n; i++) s = s + a[i]; return s }
 function joined(n) { let s = 0, k = 0; for (let i = 1; i <= n; i++) { if (i % 2 === 0) k = i; else k = k + 1; s = s + k } return s }
 function closures(n) { let s = 0; const up = k => { s = s + k }; for (let i = 1; i <= n; i++) up(i); return s }
+function sieve(n) {
+  const f = []; let c = 0
+  for (let i = 0; i <= n; i++) f[i] = true
+  for (let i = 2; i <= n; i++) if (f[i]) { c++; for (let j = i + i; j <= n; j += i) f[j] = false }
+  return c
+}
 function run(n) {
   const p = new Point(1, 2), list = []
   return [count(n), fields(p, n), methods(p, n), floats(n), array(list, n), joined(n), closures(n)]
 }
 const kept = []
-const steps = { count, floats, array: n => array(kept, n), joined, closures, fields: n => fields(new Point(1, 2), n), methods: n => methods(new Point(1, 2), n) }
+const steps = { count, floats, array: n => array(kept, n), joined, closures, sieve, fields: n => fields(new Point(1, 2), n), methods: n => methods(new Point(1, 2), n) }
 const [name, pipe] = process.argv.slice(-2)
 const go = (step, calls) => { let r; for (let k = 0; k < calls; k++) r = step(500); console.log(r) }
 if (steps[name]) { for (let r = 1; r <= 100; r++) { if (r === 100) require('fs').readFileSync(pipe); go(steps[name], 200) } }
