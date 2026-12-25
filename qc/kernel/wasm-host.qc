@@ -1,4 +1,4 @@
-(data (GuestVal bare) (GuestInt (v int)) (GuestFloat (v float)) (GuestNull (v nil)) (GuestRef (v Guest)))
+(data (GuestVal bare) (GuestInt (v int)) (GuestFloat (v float)) (GuestNull (v nil)) (GuestRef (v Guest)) (GuestVec (v (pair int int))))
 (data GuestDone (Gave (values (seq GuestVal))) (Trapped (why sym)) (Threw (what Guest)))
 (data GuestType (GuestType (takes (seq int)) (gives (seq int))))
 (data GuestNeed (GuestNeed (from sym) (name sym) (kind int) (type GuestType)))
