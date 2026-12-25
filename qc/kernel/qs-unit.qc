@@ -121,6 +121,7 @@
       (let ((rest (read-ints (%cdr ps) (%cdr ks) b))) (if (%eq? (%car ks) (quote int)) (Let (list (Bind (%car ps) (Op (quote %or) (list (Name (as-given (%car ps))) (Lit (Number 0)))))) rest) rest))))
 (define (read-in! cx imports term n) (-> (PCx (seq data) data int) Expr) (fills cx)
   (begin (global-slot! cx (quote ())) (global-slot! cx (quote ())) (each (fn (x) (count! cx TOPS x 1)) (quote (main kq.apply1 kq.main))) (group-open! cx (name-at cx INIT-NAME)) (each (fn (i) (begin (import! cx i) 0)) imports)
+         (num! cx KINDED (if (%eq (num-at cx TYPED) 2) 1 0))
          (let ((u (typed-bodies (rename cx (expr-of term printer-op?))))) (begin (each (fn (i) (begin (rn-pop! cx (name-in-term (kid i 0))) 0)) imports) (prep cx (prune-top u n (if (%eq (num-at cx OPEN) 0) (quote ()) (app (kept-names u (kept-in u)) (os-names u)))) (rows-of u))))))
 (define (funcs-of cx) (-> (PCx) (seq data)) (map (fn (f) (kid f 1)) (lsort (code-at cx FUNCS) func-less?)))
 ;; The functions of a unit before they become bytes.
@@ -205,8 +206,8 @@
     (if e (match (%cdr e) ((Small f _) (source-form (printer-form f))) (else (quote ()))) (quote ()))))
 (define (export-name x) (-> (sym) sym) (let ((b (base-name x))) (if (ends? UP-MARK b) x b)))
 (define (exported-form t) (-> (data) data)
-  (cond ((sym? t) (called-name t)) ((atom? t) t) ((head? t (quote quote)) t) (else (map exported-form t))))
-(define (called-name x) (-> (sym) sym) (let ((b (base-name x))) (if (%eq? b x) x (if (digits-from? x (%add (%byte-len b) 1)) (export-name x) x))))
+  (cond ((sym? t) (import-name t)) ((atom? t) t) ((head? t (quote quote)) t) (else (map exported-form t))))
+(define (import-name x) (-> (sym) sym) (let ((b (base-name x))) (if (%eq? b x) x (if (digits-from? x (%add (%byte-len b) 1)) (export-name x) x))))
 (define (source-form t) (-> (data) data)
   (cond ((atom? t) t) ((head? t (quote quote)) t) ((head? t (quote call)) (map source-form (%cdr t))) (else (%cons (source-op (%car t)) (map source-form (%cdr t))))))
 (define (source-op h) (cond ((%eq? h (quote %load)) (quote %slot)) ((%eq? h (quote %store)) (quote %slot!)) (else (source-form h))))
