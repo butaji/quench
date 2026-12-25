@@ -148,7 +148,7 @@
           (def-data o (quote enumerable) (bool (has-flag? e 2)) 7)
           (def-data o (quote configurable) (bool (has-flag? e 4)) 7)
           o))))
-(define (define-or-throw o k d) (if (js-define o k d) o (throw-type (quote non-configurable))))
+(define (define-or-throw o k d) (if (js-define o k d) o (throw-type (tjoin (if (has-own? o k) (list "Cannot redefine property: " (key-said k)) (list "Cannot define property " (key-said k) ", object is not extensible")) EMPTY))))
 (define (assign-from t s) (if (nullish? s) 0 (let* ((o (to-object s)) (sh (shown-layout o))) (each (fn (k) (if (shown-still? o k sh) (js-put t k (js-get o k) #t) 0)) (shown-keys o sh)))))
 (define (props-in src ks) (-> (JSObject (seq JSKey)) (seq (pair JSKey Desc)))
   (if (%null? ks) (quote ())
