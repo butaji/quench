@@ -62,7 +62,7 @@
         ((shut-data? q) (quote ""))
         (else (let ((part (part-letter (kid q 0) (kid q 2)))) (if (%eq? part (quote "")) part (let ((of (stem-of-read (kid q 1)))) (if (%eq? of (quote "")) of (%symcat of part))))))))
 (define (part-letter h at) (-> (data data) sym)
-  (case h ((%car) (quote a~)) ((%cdr) (quote d~)) ((%load %slot) (if (int? at) (%symcat (quote z) (%symcat (%sys-text at) (quote ~))) (quote ""))) (else (quote ""))))
+  (case h ((%car) (quote a~)) ((%cdr) (quote d~)) ((%load %slot) (if (int? at) (place-mark at) (quote ""))) (else (quote ""))))
 (define (with-handed hs ms d) (-> (HandedTab Marks data) data) (changes ms)
   (cond ((shut-data? d) d)
         ((form? d (quote let)) `(let ,(map (fn (b) (list (kid b 0) (handed-fn hs ms (kid b 0) (kid b 1)))) (all-kids (kid d 1))) ,(with-handed hs ms (kid d 2))))
