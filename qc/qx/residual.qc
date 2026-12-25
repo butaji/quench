@@ -53,3 +53,8 @@
           ((lined-residual? made) (Lined (kid made 1) (kid made 2)))
           ((head-is? made (quote mix-error)) (Unlined (%symcat "error: " (%sys-text (%cdr made)))))
           (else (Unlined "expected a residual with line information")))))
+(define (unit-fault field) (-> (data) str)
+  (cond ((not (pair? field)) (cat (list "a unit input without a type: " (%sys-show field))))
+        ((not (= (len (all-kids field)) 2)) (cat (list "a unit input needs one name and one type: " (%sys-show field))))
+        ((says-any? (kid field 1)) (cat (list "a unit input whose type says nothing: " (%sys-show field)))) (else "")))
+(define (says-any? t) (-> (data) truth) (if (pair? t) (any? says-any? (all-kids t)) (%eq? t (quote any))))

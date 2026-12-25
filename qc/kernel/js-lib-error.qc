@@ -42,7 +42,7 @@
   (cond ((not (obj? t)) (throw-type (quote not-object)))
         ((cls? t (quote error)) (error-text t))
         (else (quote ()))))
-(define (error-stack-set r t v)
+(define (error-stack-set r t v) (-> (Realm JSValue JSValue) nil)
   (begin
     (cond ((not (obj? t)) (throw-type (quote not-object)))
           ((not (str? v)) (throw-type (quote not-string)))

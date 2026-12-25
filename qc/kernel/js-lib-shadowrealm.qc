@@ -10,7 +10,7 @@
            g)))
 (define (sr-construct r nt) (-> (Realm (or JSObject nil)) JSObject)
   (if (nullish? nt) (throw-type-in r (quote needs-new)) (mkobj (proto-from-slot nt (R-SHADOWP)) (quote shadowrealm) (make-realm r))))
-(define (sr-realm-of r v)
+(define (sr-realm-of r v) (-> (Realm JSValue) Realm)
   (if (cls? v (quote shadowrealm)) (%load v 3) (throw-type-in r (quote not-shadowrealm))))
 (define (sr-evaluate r this src) (-> (Realm JSValue JSValue) JSValue)
   (let ((inner (sr-realm-of r this)))

@@ -78,11 +78,11 @@
   (match (iso-parse s)
     ((Iso shape ymd time offset _ _)
      (if (%eq? shape (quote date)) (inst-with-time ymd time offset) (iso-bad)))))
-(define (inst-with-time ymd time offset)
+(define (inst-with-time ymd time offset) (-> (Ymd (or int nil) IsoOffset) Sb)
   (cond ((%eq? (%kind time) (quote int))
          (match offset ((NoOffset) (iso-bad)) (else (inst-build ymd time (inst-offset-ns offset)))))
         (else (iso-bad))))
-(define (inst-offset-ns off) (match off ((Shift ns _) ns) (else 0)))
+(define (inst-offset-ns off) (-> (IsoOffset) int) (match off ((Shift ns _) ns) (else 0)))
 (define (inst-build ymd time off)
   (match ymd
     ((Ymd y m d)
