@@ -350,8 +350,8 @@
 (define (cleaned-law r done) (-> (data Ran) Law)
   (Law (%symcat "cleaned-" (name-in r))
        (if (ran? done) (let ((made (kid (read-data (out-of done)) 1))) (if (same-data? made (kid r 2)) #t (%symcat "left " (%sys-show made)))) (outcome done))))
-(define (cleaned-laws rows) (-> ((seq data)) (seq Law)) (map2 (fn (r done) (cleaned-law r done)) rows (run-all (map (fn (r) (cleaned-job r)) rows))))
-(define (jones-binding-laws) (app (cleaned-laws (cleaned-programs)) (app (list
+(define (laws-of-cleaned rows) (-> ((seq data)) (seq Law)) (map2 (fn (r done) (cleaned-law r done)) rows (run-all (map (fn (r) (cleaned-job r)) rows))))
+(define (jones-binding-laws) (app (laws-of-cleaned (cleaned-programs)) (app (list
     (places-law (quote jones-ring-int) (inference-ring (quote (%add a 1)) (quote (f0 0))) (quote ("needs-type 100)" "f99 any never f99")))
     (places-law (quote jones-ring-symbol) (inference-ring (quote (%add a 1)) (quote (f0 (quote abc)))) (quote ("needs-type 100)" "f99 any never f99")))
     (places-law (quote jones-ring-pair) (inference-ring (quote (%car a)) (quote (%add (f0 (%cons 0 1)) 1))) (quote ("needs-type 100)" "f99 any never f99")))
