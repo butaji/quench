@@ -517,6 +517,7 @@
                 (left (keep (fn (b) (if (if (pair? (kid b 1)) (reworks? (text-or-empty (kid (kid b 1) 0))) #f) (if (reads? body (kid b 0)) #t (any? (fn (o) (reads? (kid o 1) (kid b 0))) (all-kids bs))) #t)) (all-kids bs))))
            (if (%null? left) body (list (quote let) left body))))
         (else (map unread-dropped t))))
+(define (moved-out term fs) (-> (data (seq CFn)) data) (fold (fn (g t) (without-fn (cfn-name g) t)) term (concat-map (fn (f) (functions-in (cfn-body f) (quote ()))) fs)))
 (define (c-of given) (-> (data) sym)
   (let* ((in (globals-named (with-floats given (raw-floats given (NoWords))))) (all (functions-in (kid in 0) (quote ()))) (texts (words-grown (fn (known) (texts-under (kid in 0) all known)) (NoWords))) (term (restarts-split (with-texts (kid in 0) all texts))))
-    (program-c term (kid given 3) (nested-loops term (if (%null? (kid in 1)) (rev (functions-in term (quote ()))) (own-functions term (kid in 1)))) (if (%eq? (kid in 2) (quote work)) (with-word texts "count work" #t) texts))))
+    (let ((fs (nested-loops term (if (%null? (kid in 1)) (rev (functions-in term (quote ()))) (own-functions term (kid in 1)))))) (program-c (moved-out term fs) (kid given 3) fs (if (%eq? (kid in 2) (quote work)) (with-word texts "count work" #t) texts)))))

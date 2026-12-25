@@ -35,7 +35,7 @@
  (gives sn-roomier snfacts)
  (type exmarks (or nil (pair int (seq (pair sym int))) (block (rest exmarks)))) (type exparams (or nil (pair int (seq (pair sym names))) (block (rest exparams))))
  (type exfrom (or nil (pair int (seq (pair sym rterms))) (block (rest exfrom)))) (type exby (or nil (pair int (seq (pair sym (seq names)))) (block (rest exby))))
- (type exflow (pair exfrom (seq names))) (type exseen (pair snfacts (pair exmarks (pair int nil))))
+ (type exflow (pair exfrom (seq names))) (type exseen (pair snfacts (pair exmarks (pair int (pair (pair (or int exmarks) nil) nil)))))
  (type exwork (pair sxb (pair snlook (pair exparams (pair exmarks nil))))))
 ((printer types)
  (type term (or atom (pair (lits quote) (pair any nil)) (pair (lits fn) (pair names (pair term nil))) (pair (lits let) (pair binds (pair term nil))) (pair (lits if) (pair term (pair term (pair term nil)))) (pair (lits call) (pair term terms)) opterm))
