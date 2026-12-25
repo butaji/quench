@@ -36,7 +36,7 @@
     (begin (runs-io img (map-pair (fn (g out) (Run (data-in (list (quote group) g)) out)) groups outs))
            (let ((made (map (fn (out) (read-text (unfailed out))) outs)))
              (begin (each (fn (out) (remove-file out)) outs)
-                    (let ((eased (step-text img (cat (app (list "(last " (%sys-show (kid cut 0)) " (") (app made (list "))")))) (%symcat tmp ".last"))))
+                    (let* ((handed (step-text img (cat (app (list "(last " (%sys-show (kid cut 0)) " (") (app made (list "))")))) (%symcat tmp ".last"))) (eased (step-text img (cat (list "(ended " handed ")")) (%symcat tmp ".ended"))))
                       (let ((first (step-text img (cat (list "(first " eased ")")) (%symcat tmp ".first"))))
                         (unfailed (run-io img (fn (in) (wrote? in (cat (list "(settle " first ")")))) tmp)))))))))
 (define (step-text img asked tmp) (-> (str str str) str)
