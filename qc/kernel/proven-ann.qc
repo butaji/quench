@@ -95,6 +95,7 @@
         ((lam) (begin (id-in (kid t 1) (quote invalid-entry-id)) (proven-ids in (kid t 2))))
         ((ucall mcall) (begin (proven-callee (kid t 1) (proven-choices (kid t 1) (kid t 2) (field-count (kid t 3) 0) (match g ((Sight lt _) lt)) (quote ()))) (begin (proven-term g in (kid t 1)) (proven-parts g in (kid t 3)))))
         ((let) (begin (proven-binds (kid t 1) (quote ()) (kid t 3)) (let ((in2 (bound-ids (kid t 1) in))) (begin (proven-values g in2 (kid t 1)) (proven-term g in2 (kid t 2))))))
+        ((dif) (if (if (%eq (field-count t 0) 5) (sym? (kid t 4)) #f) (proven-parts g in (kids-from t 1)) (fail (quote unnamed-test))))
         ((shift) (proven-term g (id-seen in (id-in (kid t 1) (quote invalid-binding))) (kid t 2)))
         ((sop dop) (begin (proven-op (kid t 1) (kid t 2)) (proven-parts g in (kid t 2))))
         ((dcall) (begin (proven-named g (kid t 1) (kid t 2)) (proven-parts g in (%cdr t))))
