@@ -26,7 +26,7 @@
 (define (asked-row op) (-> (sym) data) (first-or (keep (fn (r) (%eq? (kid r 0) op)) (all-kids OPS)) (quote ())))
 (define (asks? op) (-> (sym) truth) (case op ((same?) #t) (else (%eq? (kid (asked-row op) 3) (quote bit)))))
 (define (figures? op) (-> (sym) truth)
-  (case op ((%kindeq %ptr? %addr same?) #t)
+  (case op ((%kindeq %ptr? %small? %addr same?) #t)
     (else (let ((r (asked-row op))) (if (mem? (kid r 4) (quote (total quiet))) (%eq? (kid r 5) (quote none)) #f)))))
 (define (op-id w op args) (-> (Walk sym (seq int)) int) (changes w)
   (case op
