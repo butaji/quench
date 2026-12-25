@@ -29,7 +29,7 @@
         (%cons (%cons (quote %ptr?) (fn (a) (%ptr? a))) (%cons (%cons (quote %small?) (fn (a) (%small? a)))
         (%cons (%cons (quote %sbits) (fn (a) (%sbits a)))
         (%cons (%cons (quote %single) (fn (a) (%single a)))
-        (quote ())))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+        (quote ()))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
       (len (fn (xs) (if (%null? xs) 0 (%add 1 (len (%cdr xs))))))
       (fill-at (fn (b i v) (let ((u (%store b i v))) b)))
       (index-of (fn (x xs i)
