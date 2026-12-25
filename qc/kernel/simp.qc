@@ -198,7 +198,7 @@
     (if (if (atom? e) (if (hm-get own e) 0 1) 0)
         (begin (sub-put! st (%car d) e) (if (%eq? (%kind e) (quote sym)) (tally! st e (%sub (uses st (%car d)) 2)) 0)) 0)))
 (define (live-bind? st d) (if (hm-get (%load st R-SUBS) (%car d)) 0 (if (%lt 1 (uses st (%car d))) 1 (if (unneeded? (cadr d)) 0 1))))
-(define (inner-fn? st d in) (if (fn-term? (cadr d)) (%eq (%sub (uses st (%car d)) 1) (hm-or in (%car d) 0)) 0))
+(define (inner-fn? st d in) (if (fn-term? (cadr d)) (if (%eq (%sub (uses st (%car d)) 1) (hm-or in (%car d) 0)) #t #f) #f))
 (define (simp-binds st ds) (changes st)
   (let ((opened (map (fn (d) (if (opens? st (%car d) (cadr d)) (opened-later st (%car d) (simp st (cadr d))) (begin (folded-later st (%car d) (cadr d)) (quote ())))) ds)))
     (map2 (fn (d o) (if (pair? o) o (let-bind (%car d) (simp st (cadr d))))) ds opened)))

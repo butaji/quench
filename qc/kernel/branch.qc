@@ -1,5 +1,5 @@
 (define (if-of t) (if (pair? t) (if (%eq? (%car t) (quote if)) t 0) 0))
-(define (only-in? st v t) (%eq (occ v t) (%sub (uses st v) 1)))
+(define (only-in? st v t) (if (%eq (occ v t) (%sub (uses st v) 1)) #t #f))
 (define (branched st v e b) (changes st)
   (let ((whole (bound-in v e b)) (c (if-of e)) (d (if-of b)) (l (lone-let b)))
     (cond ((not (pair? c)) whole) ((pair? d) (or-whole (by-branch st v c d) whole)) ((pair? l) (branched-name st v c l whole)) (else whole))))
