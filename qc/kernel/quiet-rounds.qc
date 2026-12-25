@@ -2,7 +2,7 @@
 (define QR-ROOM 4000)
 (define QR-LEFT (quote ()))
 (define QR-RARE (quote (rare)))
-(define (quiet-rounds st t) (each-loop (fn (defs f e t2) (qr-loop st defs f e t2)) t))
+(define (quiet-rounds st t learned) (if learned (each-loop (fn (defs f e t2) (qr-loop st defs f e t2)) t) t))
 (define (qr-loop st defs f e t)
   (if (if (says-name? f (caddr e)) (if (fits? e QR-ROOM) (if (qr-learned? (caddr e)) (not (pair? (names-get defs (%symcat f (quote %in))))) #f) #f) #f)
       (let ((still (qr-outer (names-set (binders-in (caddr e) (cadr e))) (caddr e) (sd-steady (sd-calls f (caddr e) (quote ())) (cadr e))))) (qr-tried (qr-starts (qr-new st f (cadr e) (%symcat f (quote %quiet)) still (qr-puts st still (caddr e) (quote ()))) (caddr e)) still (cadr e) (caddr e) defs t)) t))
