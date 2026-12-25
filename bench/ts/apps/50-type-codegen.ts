@@ -1,4 +1,5 @@
 // codegen: TypeScript types from an OpenAPI document | data/openapi.json
+"use sound";
 import { readFileSync } from "node:fs";
 
 interface Schema { $ref?: string; type?: string; enum?: string[]; items?: Schema; properties?: Record<string, Schema>; required?: string[]; nullable?: boolean; oneOf?: Schema[]; additionalProperties?: Schema; description?: string }
@@ -25,4 +26,4 @@ function main(file: string): void {
   }
   console.log("}");
 }
-if (process.argv[2] === "--help") console.log("usage: type-codegen FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: type-codegen FILE"); else main(process.argv[2]!);

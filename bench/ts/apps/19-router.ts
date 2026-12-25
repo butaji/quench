@@ -1,4 +1,5 @@
 // edge function: matches requests against a route tree | data/requests.txt
+"use sound";
 import { readFileSync } from "node:fs";
 
 type Params = Record<string, string>;
@@ -18,14 +19,15 @@ class Router {
   }
   find(n: Node, segs: string[], i: number, p: Params): [Map<string, Handler>, Params] | null {
     if (i === segs.length) return n.on.size ? [n.on, p] : null;
-    const f = n.fixed.get(segs[i]), hit = f && this.find(f, segs, i + 1, p);
+    const f = n.fixed.get(segs[i]!), hit = f && this.find(f, segs, i + 1, p);
     if (hit) return hit;
-    const via = n.param && this.find(n.param.node, segs, i + 1, { ...p, [n.param.name]: decodeURIComponent(segs[i]) });
-    return via || (n.rest ? [n.rest.on, { ...p, [n.rest.name]: segs.slice(i).join("/") }] : null);
+    const { param, rest } = n;
+    const via = param && this.find(param.node, segs, i + 1, { ...p, [param.name]: decodeURIComponent(segs[i]!) });
+    return via || (rest ? [rest.on, { ...p, [rest.name]: segs.slice(i).join("/") }] : null);
   }
   handle(method: string, url: string): { status: number; body: unknown } {
     const [path, search = ""] = url.split("?");
-    const hit = this.find(this.root, path.split("/").filter(Boolean), 0, {});
+    const hit = this.find(this.root, path!.split("/").filter(Boolean), 0, {});
     if (!hit) return { status: 404, body: "not found" };
     const h = hit[0].get(method);
     if (!h) return { status: 405, body: [...hit[0].keys()] };
@@ -41,6 +43,6 @@ const app = new Router()
   .add("GET", "/static/*path", p => ({ status: 200, body: p.path }))
   .add("GET", "/search", (_, q) => (q.q ? { status: 200, body: { q: q.q } } : { status: 400, body: "q is required" }));
 function main(file: string): void {
-  for (const line of readFileSync(file, "utf8").trim().split("\n")) { const [method, url] = line.split(" "), r = app.handle(method, url); console.log(`${r.status} ${line} ${JSON.stringify(r.body)}`); }
+  for (const line of readFileSync(file, "utf8").trim().split("\n")) { const [method, url] = line.split(" "), r = app.handle(method!, url!); console.log(`${r.status} ${line} ${JSON.stringify(r.body)}`); }
 }
-if (process.argv[2] === "--help") console.log("usage: router FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: router FILE"); else main(process.argv[2]!);
