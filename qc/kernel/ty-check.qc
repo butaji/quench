@@ -156,7 +156,7 @@
 (define (field-kinds st records) (-> (State (seq Term)) (seq Term))
   (concat-map (fn (d) (match (named-type! st (data-named d)) ((Union _ _ ps) (concat-map (fn (r) (record-kinds st r)) (all-of ps))) (else (quote ())))) (keep (fn (d) (head-is? d (quote data))) records)))
 (define (record-kinds st r) (-> (State Type) (seq Term))
-  (match r ((Record _ c _ fs more) (if (%eq? c (quote block)) (quote ()) (%cons (%cons (label-key c) (%cons KD-BLOCK (list3 (len fs) INT-FAR (quote ())))) (app (concat-map (fn (t) (given-kind st (rest-key c) t)) more) (word-kinds st c fs 0))))) (else (quote ()))))
+  (match r ((Record _ c _ fs more) (if (%eq? c (quote block)) (quote ()) (%cons (%cons (label-key c) (%cons KD-BLOCK (list3 (len fs) (if (%null? more) (len fs) INT-FAR) (quote ())))) (app (concat-map (fn (t) (given-kind st (rest-key c) t)) more) (word-kinds st c fs 0))))) (else (quote ()))))
 (define (word-kinds st c fs i) (-> (State sym (seq Type) int) (seq Term))
   (if (%null? fs) (quote ()) (app (given-kind st (word-key c i) (%car fs)) (word-kinds st c (%cdr fs) (%add i 1)))))
 (define (given-kind st x t) (-> (State sym Type) (seq Term))
