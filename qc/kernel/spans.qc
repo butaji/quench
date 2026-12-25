@@ -73,7 +73,7 @@
   (if (if (pair? e) (case (%car e) ((%load %store) #t) (else #f)) #f)
       (let ((as (rd-args e))) (kn-place (arg-at as 1))) KN-SLOTS))
 (define (kn-field? i) (if (within? (%symbyte i 0) 65 90) (%lt (%find i "%" 0) 0) #f))
-(define (kn-place i) (cond ((sym? i) (if (kn-field? i) i KN-SLOTS)) ((int? i) (%sys-text i)) (else KN-SLOTS)))
+(define (kn-place i) (cond ((sym? i) (if (kn-field? i) (%symcat "%at." i) KN-SLOTS)) ((int? i) (%sys-text i)) (else KN-SLOTS)))
 (define (kn-count env c) (let ((e (names-get env c))) (if (pair? e) (facts-low (%cdr e)) 0)))
 (define (kn-counted env c) (let ((n (%add (kn-count env c) 1))) (names-put env c (facts-ints n n))))
 (define (kn-ends env p c) (let ((own (kn-counted env (%symcat p c)))) (if (%eq? c KN-SLOTS) own (kn-counted own (%symcat p (if (kn-number-text? c) KN-NUMBERED KN-NAMED))))))
