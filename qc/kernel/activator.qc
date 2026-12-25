@@ -1,7 +1,7 @@
 (define (name-kept text) (if (%eq (%symbyte text 0) 37) (fail (list (quote no-name) text)) (case text ((shift let quote fn if reset) (fail (list (quote no-name) text))) (else text))))
 (define (born text of) (if (sym? of) (named-like text of) (name-kept (%symcat (text-alone text) (facts-written (origin-facts of))))))
 (define (named-like text x) (name-kept (%symcat (text-alone text) (told-in-name x))))
-(define (origin-facts of) (if (pair? of) (case (%car of) ((key param rest) ANY-FACTS) (else (facts-from of))) (facts-from of)))
+(define (origin-facts of) (if (pair? of) (case (%car of) ((key param rest) ANY-FACTS) ((cont) FN-FACTS) (else (facts-from of))) (facts-from of)))
 (define (facts-from t)
   (cond ((sym? t) (facts-named t)) ((not (pair? t)) (value-facts t))
         (else (case (%car t)
