@@ -769,7 +769,6 @@
         (if (if (pair? (%cdr t)) (says-nothing? h (cadr t) s) #f) (rn-term (cadr t) s)
             (let ((as (map-on (fn (x s) (rn-term x s)) (%cdr t) s))) (%cons (call-of h (%car as)) (%cdr as))))
         (let* ((g (rn-term h s)) (as (map-on (fn (x s) (rn-term x s)) (%cdr t) (%cdr g)))) (%cons (applied (%car g) (%car as)) (%cdr as))))))
-;; What the name of a value says of it is not said again.
 (define (says-nothing? h x s) (if (if (sym? x) (made-name? x) #f) (case h ((%said-int) (%eq (%car (value-fact (%cdr (%cdr s)) x)) 1)) ((%said-float) (%eq (%car (value-fact (%cdr (%cdr s)) x)) 2)) (else #f)) #f))
 (define (subst t al) (subst-in t (hm-of al (%add 1 (len al)))))
 (define (subst-in t m)

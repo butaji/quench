@@ -10,7 +10,7 @@
     (else NEVER-HERE)))
 (define (list-held! r v k) (-> (Run RVal sym) int) (changes r v)
   (match v ((Pr a d _ own) (if (%eq (%load own 4) (%load r RN-ROUND)) 0 (begin (%store own 4 (%load r RN-ROUND)) (grow! r k "0" (fact-of r (quote ()) a)) (grow! r k "1" (fact-of r (quote ()) d))))) (else 0)))
-(define (known r cx v) (-> (Run Cx RVal) RVal) (changes r)
+(define (known-now r cx v) (-> (Run Cx RVal) RVal) (changes r)
   (match v
     ((Un _ _ _ _ _) (let* ((f (fact-of r cx v)) (ts (%cdr f)))
       (cond ((%eq (%car f) 0) (if (if (pair? ts) (%null? (%cdr ts)) #f) (one-known r (%car ts) v) v)) ((pair? ts) v)
