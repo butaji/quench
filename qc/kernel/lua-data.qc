@@ -11,7 +11,6 @@
 (data (ShapeSide bare) (ShapeSideIs (weak WeakTab)))
 (data (Getset bare) (NoGetset (v nil)))
 (data (Cell (made box)) (Cell (value Value)))
-(data (Site bare) (SiteOf (of (pair Pos (or nil sym (pair sym sym))))))
 (data (SlotCache (made slot-cache)) (SlotCache (body (or Slots Vals)) (index int)))
 (sig global-get (-> (SlotCache sym) Value))
 (sig global-set (-> (SlotCache sym Value) Value))

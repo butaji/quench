@@ -24,7 +24,7 @@
   (let ((fr (env-at env (%car loc))) (i (%cdr loc)))
     (if (%lt i 0) (%addr (cell-in fr (cell-no i))) (%add (%addr fr) (%mul 8 (%add F-SLOTS i))))))
 (define (c-builtin? v) (if (fn? v) (%null? (dbg-info v)) #f))
-(define (c-call-traced fv this args s pos) (-> (Value Callers (seq Value) Site Pos) Results) (changes cur-co)
+(define (c-call-traced fv this args s pos) (-> (Value Callers (seq Value) Site Site) Results) (changes cur-co)
   (let* ((st (cur-co))
          (r (if (c-builtin? fv)
                 (c-fn-call fv this args s)
