@@ -43,8 +43,8 @@
 (define (id-part? cp) (if (id-start? cp) 1 (if (digit? cp) 1 (if (%eq cp 8204) 1 (%eq cp 8205)))))
 
 (define (js-error msg) (-> (sym) never) (fail (%symcat msg "")))
-(define (lex-error) (js-error (quote Invalid-or-unexpected-token)))
-(define (unexpected) (js-error (quote Unexpected-token)))
+(define (lex-error) (js-error "Invalid or unexpected token"))
+(define (unexpected) (js-error "Unexpected token"))
 
 (define (lx-skip s p nl pe) (-> (Source int int int) Token)
   (let ((c (byte s p)))
