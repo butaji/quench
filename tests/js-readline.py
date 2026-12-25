@@ -30,36 +30,40 @@ def piped(command, data):
     r = subprocess.run(command, input=data, capture_output=True, timeout=20)
     return r.returncode, r.stdout, r.stderr
 
-def ended(pid):
-    # A program still runs only when it waits for something: on a busy machine one that is about to end may not have had its turn yet.
-    waits = 0
-    while waits < 3:
-        done, status = os.waitpid(pid, os.WNOHANG)
-        if done: return done, status
-        with open(f'/proc/{pid}/stat') as f: waits = waits + 1 if f.read().rsplit(')', 1)[1].split()[0] == 'S' else 0
-        time.sleep(0.05)
-    return 0, 0
-
 def typed(command, keys):
     pid, fd = pty.fork()
     if pid == 0:
         os.environ['TERM'] = 'xterm'; time.sleep(0.05); os.execv(command[0], command)
     size = lambda columns: fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 24, columns, 0, 0))
-    size(40); out = b''
-    def quiet(first, rest=0.1):
+    side = os.open(os.ptsname(fd), os.O_RDWR | os.O_NOCTTY); size(40); out = b''
+    def idle():
+        """All that was typed is read, and each thread of the program sleeps: where they stand, or None."""
+        try:
+            if open(f'/proc/{pid}/stat').read().rsplit(')', 1)[1].split()[0] == 'Z': return 'gone'
+            if struct.unpack('i', fcntl.ioctl(side, termios.FIONREAD, b'\0' * 4))[0]: return None
+            rows = [open(f'/proc/{pid}/task/{t}/stat').read().rsplit(')', 1)[1].split() for t in os.listdir(f'/proc/{pid}/task')]
+        except OSError: return 'gone'
+        return [r[11:13] for r in rows] if all(r[0] in 'SZ' for r in rows) else None
+    def quiet():
+        """Reads until the program is idle and says nothing for a while."""
         nonlocal out
-        wait = first
-        while select.select([fd], [], [], wait)[0]:
-            try: part = os.read(fd, 65536)
-            except OSError: return
-            if not part: return
-            out += part; wait = rest
-    quiet(5)
+        end = time.time() + 20; was = None
+        while time.time() < end:
+            if select.select([fd], [], [], 0.1)[0]:
+                try: part = os.read(fd, 65536)
+                except OSError: return
+                if not part: return
+                out += part; was = None; continue
+            now = idle()
+            if now is not None and now == was: return
+            was = now
+    while open(f'/proc/{pid}/cmdline', 'rb').read() == open('/proc/self/cmdline', 'rb').read(): time.sleep(0.01)
+    quiet()
     for k in keys:
-        size(k) if isinstance(k, int) else os.write(fd, k.encode()); quiet(0.3)
-    quiet(0.5); done, status = ended(pid); quiet(0); mode = termios.tcgetattr(fd)[3]
+        size(k) if isinstance(k, int) else os.write(fd, k.encode()); quiet()
+    quiet(); mode = termios.tcgetattr(fd)[3]; done, status = os.waitpid(pid, os.WNOHANG)
     if done == 0: os.kill(pid, signal.SIGKILL); os.waitpid(pid, 0); status = 'still runs'
-    os.close(fd); return status, out, mode
+    os.close(side); os.close(fd); return status, out, mode
 
 bad = 0
 with tempfile.TemporaryDirectory() as folder:
