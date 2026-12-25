@@ -1,4 +1,5 @@
 // booking app: bookings to an iCalendar feed | data/bookings.json
+"use sound";
 import { readFileSync } from "node:fs";
 
 interface Booking { id: string; title: string; start: string; minutes: number; where?: string; note?: string; repeat?: { every: "WEEKLY" | "DAILY"; count: number } }
@@ -15,4 +16,4 @@ function* feed(bs: Booking[]): Generator<string, void> {
   }
   yield "END:VCALENDAR";
 }
-if (process.argv[2] === "--help") console.log("usage: calendar-feed FILE"); else process.stdout.write(Array.from(feed(JSON.parse(readFileSync(process.argv[2], "utf8"))), fold).join("\r\n") + "\n");
+if (process.argv[2] === "--help") console.log("usage: calendar-feed FILE"); else process.stdout.write(Array.from(feed(JSON.parse(readFileSync(process.argv[2]!, "utf8")) as Booking[]), fold).join("\r\n") + "\n");

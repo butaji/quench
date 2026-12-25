@@ -9,12 +9,18 @@ local function floats(n) local s = 0.5 for i = 1, n do s = s * 0.5 + i end retur
 local function array(a, n) local s = 0 for i = 1, n do a[i] = i * 2 end for i = 1, n do s = s + a[i] end return s end
 local function joined(n) local s, k = 0, 0 for i = 1, n do if i % 2 == 0 then k = i else k = k + 1 end s = s + k end return s end
 local function closures(n) local s = 0 local function up(k) s = s + k end for i = 1, n do up(i) end return s end
+local function sieve(n)
+  local f, c = {}, 0
+  for i = 1, n do f[i] = true end
+  for i = 2, n do if f[i] then c = c + 1 for j = i + i, n, i do f[j] = false end end end
+  return c
+end
 local function run(n)
   local p = Point.new(1, 2)
   return {count(n), fields(p, n), methods(p, n), floats(n), array({}, n), joined(n), closures(n)}
 end
 local kept = {}
-local steps = {count = count, floats = floats, array = function(n) return array(kept, n) end, joined = joined, closures = closures,
+local steps = {count = count, floats = floats, array = function(n) return array(kept, n) end, joined = joined, closures = closures, sieve = sieve,
   fields = function(n) return fields(Point.new(1, 2), n) end, methods = function(n) return methods(Point.new(1, 2), n) end}
 local function go(step, calls) local r for k = 1, calls do r = step(500) end print(r) end
 if arg[1] then

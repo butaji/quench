@@ -27,3 +27,15 @@ taxed very high the value is not Taxed
 rate 1
 error "far"
 no error the value is not Error
+item write [6,2,9,1]
+hole a value claimed with ! is missing
+before the start a value claimed with ! is missing
+named [1,2]
+inherited name a value claimed with ! is missing
+write to an inherited name a value claimed with ! is missing
+mode 0 0
+mode 4 4
+mode 2 the value is not Mode
+open record [1]
+not a record the value is not the type it is cast to
+fresh [["a",1],["b",2]]
