@@ -172,7 +172,7 @@
   (cond ((not (pair? t)) t) ((quoted? t) t)
         ((%eq? (%car t) v) (if (fn-term? lam) (bind-actuals (cadr lam) (rd-args t) (vr-opened (caddr lam))) t))
         (else (map-term (fn (x) x) (fn (x) (vr-placed v lam x)) t))))
-(define (vr-only f k) (if (%eq (%car f) KP-ANY) (if (%eq k 1) SN-INT SN-FLOAT) (sn-kind f k)))
+(define (vr-only f k) (if (%eq (%car f) KP-ANY) (if (%eq k 1) SN-INT SN-FLOAT) (fact-as f k)))
 (define (vr-nested f away? put t)
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
         ((%eq? (%car t) (quote let))
@@ -274,7 +274,7 @@
   (let ((q (%car h)) (f (%cdr h)))
     (if (sym? q) (fold2 (fn (p g yes) (if (%eq? p q) (%eq (%car g) (%car f)) yes)) #f ps facts)
         (let ((g (kn-of env q)))
-          (cond ((not (pair? g)) #f) ((pair? (us-outside lost (quote ()) q (quote ()))) #f) ((sn-closed? f) (if (sn-closed? g) (sn-same? f g) #f)) ((sym? (sn-from g q)) (%eq (%and (%car (names-or env (sn-from g q) g)) (%sub KP-ANY (%car f))) 0)) (else #f))))))
+          (cond ((not (pair? g)) #f) ((pair? (us-outside lost (quote ()) q (quote ()))) #f) ((sn-closed? f) (if (sn-closed? g) (fact-same? f g) #f)) ((sym? (sn-from g q)) (%eq (%and (%car (names-or env (sn-from g q) g)) (%sub KP-ANY (%car f))) 0)) (else #f))))))
 (define (vr-lost ps as) (fold2 (fn (p a m) (if (%eq? p a) m (names-put m p 1))) (quote ()) ps as))
 (define (vr-single k) (case k ((1 2) k) (else KP-ANY)))
 

@@ -44,7 +44,7 @@
 ;; Yes and no are words of their own like nil is, and every other symbol is an object: when it is known which ones a name can be, that says which.
 (define (stood-kind f)
   (let ((k (%car f)) (atoms (sn-atoms f)))
-    (if (if (sn-has? f SN-SYM) (pair? atoms) #f)
+    (if (if (may-be? f SN-SYM) (pair? atoms) #f)
         (if (all? yes-or-no? atoms) (%or (%xor k SN-SYM) SN-NIL) (if (any? yes-or-no? atoms) k (%or (%xor k SN-SYM) SN-LIST))) k)))
 (define (yes-or-no? x) (case x ((#t #f) #t) (else #f)))
 (define NO-ROW -1)
