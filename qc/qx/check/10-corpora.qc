@@ -50,7 +50,7 @@
     ((qx-cache) (app (CORE) (quote (qc/qx/main.qc qc/qx/basics.qc qc/qx/check/38-cache.qc))))
     ((rust) (quote (src/)))
     ((copies) (quote (qc/ src/)))
-    ((aot) (quote (qc/ src/ node/ tests/aot)))
+    ((smoke-programs) (quote (qc/ src/ node/ tests/smoke-programs.sh tests/lua- tests/js- tests/ts- tests/no-jit.lua)))
     ((push-red) (quote (push.sh tests/push-red.sh)))
     ((hot) (app (program-reads (quote (x.lua x.js prelude mix printer))) (quote (qc/kernel/hot.qc qc/qx/link.qc qc/qx/check/hot/ qc/qx/check/facts/ qc/qx/asked.qc qc/qx/kinds.qc qc/qx/warmed.qc src/))))
     ((vm) (app (program-reads (quote (x.lua x.js prelude printer))) (quote (src/))))

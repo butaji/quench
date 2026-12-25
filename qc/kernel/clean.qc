@@ -399,7 +399,7 @@
 (define (leaf-in st a s)
   (cond ((const? st a) (leaf-part st (cval st a))) ((if (pair? a) (%eq? (%car a) (quote %cons)) #t) (part-of-shape s)) (else 1)))
 (define (cons-shape st x a y b)
-  (if (if (%eq? a (quote never)) #t (%eq? b (quote never))) (quote never) (one-leaf (leaf-in st x a) (leaf-in st y b))))
+  (cond ((if (%eq? a (quote never)) #t (%eq? b (quote never))) (quote never)) ((%null? (%load st R-UNGIVEN)) (one-leaf (leaf-in st x a) (leaf-in st y b))) (else (quote list))))
 (define (leaf-part st v) (if (if (%eq? (%kind v) (quote list)) #t (%eq? v UNKNOWN)) 1 (list (quote is) (lift-const st v))))
 (define (shape-of st t)
   (cond ((const? st t) (datum-shape st (cval st t)))
