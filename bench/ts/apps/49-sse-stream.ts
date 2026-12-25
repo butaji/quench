@@ -1,7 +1,9 @@
 // LLM client: rebuilds messages from a server-sent event stream | data/stream.txt
+"use sound";
 import { readFileSync } from "node:fs";
 
 interface Sse { event: string; data: string }
+interface Delta { index?: number; name?: string; text?: string }
 type Block = { type: "text"; text: string } | { type: "tool"; name: string; json: string };
 class SseParser {
   private buffer = ""; private event = "message"; private data: string[] = [];
@@ -17,10 +19,11 @@ class SseParser {
 function main(file: string): void {
   const text = readFileSync(file, "utf8"), parser = new SseParser(), blocks: Block[] = []; let events = 0;
   for (let i = 0; i < text.length; i += 64) for (const e of parser.push(text.slice(i, i + 64))) {
-    events++; const d = JSON.parse(e.data);
-    if (e.event === "start") blocks[d.index] = d.name ? { type: "tool", name: d.name, json: "" } : { type: "text", text: "" };
-    else if (e.event === "delta") { const b = blocks[d.index]; if (b.type === "text") b.text += d.text; else b.json += d.text; }
+    events++; const d = JSON.parse(e.data) as Delta;
+    const i = d.index ?? 0;
+    if (e.event === "start") blocks[i]! = d.name ? { type: "tool", name: d.name, json: "" } : { type: "text", text: "" };
+    else if (e.event === "delta") { const b = blocks[i]!, t = d.text ?? ""; if (b.type === "text") b.text += t; else b.json += t; }
   }
-  console.log(`${events} events`); for (const b of blocks) console.log(b.type === "text" ? b.text : `${b.name}(${Object.entries(JSON.parse(b.json)).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ")})`);
+  console.log(`${events} events`); for (const b of blocks) console.log(b.type === "text" ? b.text : `${b.name}(${Object.entries(JSON.parse(b.json) as Record<string, unknown>).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ")})`);
 }
-if (process.argv[2] === "--help") console.log("usage: sse-stream FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: sse-stream FILE"); else main(process.argv[2]!);
