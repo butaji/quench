@@ -29,7 +29,7 @@
               ((int) (same-float x f (caddr t) (cadddr t) on)) ((float) (same-float x f (cadddr t) (caddr t) on)) (else (on)))
             (on)))))
 (define (same-float x f whole other on)
-  (let ((a (floated x f whole))) (if (if (%eq (occ x a) 0) (equal? a (subst other (list (%cons x f)))) #f) a (on))))
+  (let ((a (floated x f whole))) (if (if (not (says-name? x a)) (equal? a (subst other (list (%cons x f)))) #f) a (on))))
 (define (floated w f t)
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t) ((%eq? (opened-as (quote %i2f) t) w) f) (else (map-term (fn (y) y) (fn (y) (floated w f y)) t))))
 (define (kind-wanted x c)

@@ -1066,7 +1066,7 @@
                     </details>
                     <details>
                         <summary>Does Quench run TypeScript or WebAssembly?</summary>
-                        <p>Not yet. The scope is QuenchCode, JavaScript and Lua. TypeScript and WebAssembly come later.</p>
+                        <p>Yes, both. TypeScript files run as they are, with their types removed. WebAssembly runs from .wasm, .wat and .wast files and through the WebAssembly object in JavaScript, with WASI preview 1 on the command line. Both use the same compiler as JavaScript and Lua.</p>
                     </details>
                     <details>
                         <summary>Is Quench ready for production?</summary>
@@ -1180,7 +1180,7 @@
         "name": "Does Quench run TypeScript or WebAssembly?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Not yet. The scope is QuenchCode, JavaScript and Lua. TypeScript and WebAssembly come later."
+          "text": "Yes, both. TypeScript files run as they are, with their types removed. WebAssembly runs from .wasm, .wat and .wast files and through the WebAssembly object in JavaScript, with WASI preview 1 on the command line. Both use the same compiler as JavaScript and Lua."
         }
       },
       {

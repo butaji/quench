@@ -86,7 +86,7 @@
 (data (Value bare) (ValueOf (v JSValue)))
 (data (Frame bare) (FrameOf (v Env)))
 (data (CalleeCode bare) (CalleeCodeOf (parts (seq any))))
-(data Written (Written (text Sentinel written-text) (sites Sites written-sites) (kind sym) (home sym) (name (or sym nil)) (goal Goal) (sc Scope) (alone Truth) (fields (or nil (-> (Env) JSValue)))))
+(data Written (Written (text Sentinel written-text) (sites Sites written-sites) (kind sym) (home sym) (name (or sym nil)) (types Types) (sc Scope) (alone Truth) (fields (or nil (-> (Env) JSValue)))))
 (data (Looked bare) (LookedOf (run (-> (Env) (seq any)))))
 (data (Shell bare) (ShellOf (run (-> ((or nil Warm)) Routine))))
 (sig kid (-> (Tree int) Tree))

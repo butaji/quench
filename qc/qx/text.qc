@@ -10,8 +10,6 @@
 (define (as-text x) (if (sym? x) x (%sys-show x)))
 (define (itos n) (-> (int) sym) (if (< n 0) (%symcat "-" (itos (- 0 n))) (text (digit-codes n (quote ())))))
 (define (say xs) (-> ((seq (or sym int))) int) (%sys-out 1 (%symcat (cat xs) (nl))))
-(define (text-or-empty v) (if (sym? v) v ""))
-(define (word-at t i) (text-or-empty (kid t i)))
 (define (one-in s) (kid (%sys-parse (text-or-empty s)) 0))
 (define (die-as who msg) (begin (%sys-out 2 (cat (list who ": " msg (nl)))) (%exit 1)))
 (define (die msg) (die-as "qx" msg))
