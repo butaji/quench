@@ -86,9 +86,10 @@
         (smoke (quote aot-prints-as-node-does) r (quote "aot console ok") (quote out))
         (smoke (quote aot-node-globals-run-alone) r (quote "aot global ok") (quote out))
         (smoke (quote aot-ts-modules-run-alone) r (quote "aot ts ok") (quote out))
+        (smoke (quote js-other-folder) r (quote "other folder ok") (quote out))
         (smoke (quote js-many-modules) r (quote "many modules ok") (quote out))
         (smoke (quote js-own-data) r (quote "own data ok\nown data ok") (quote out))))
-(define (aot-laws) (-> () (seq Law)) (aot-rows (run-one (list "sh" "-c" (cat (list (qx) " build-dev && sh tests/js-packages.sh" (AOT-SMOKE)))))))
+(define (aot-laws) (-> () (seq Law)) (aot-rows (run-one (list "sh" "-c" (cat (list (qx) " build-dev && sh tests/js-packages.sh && sh tests/js-other-folder.sh" (AOT-SMOKE)))))))
 (define (smoke name r needle at) (-> (sym Ran sym sym) Law)
   (Law name (if (if (ran? r) (if (< 0 (%byte-len (text-or-empty (stream-of r at)))) (has-text? needle (stream-of r at)) #f) #f) #t
                 (cat (list (quote "printed ") (shorten (out-of r)) (quote " ") (shorten (err-of r)))))))
