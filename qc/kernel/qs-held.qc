@@ -17,7 +17,7 @@
     ((iadd isub addv subv) (kind-sum (kind-now cs (i-a v)) (kind-now cs (i-b v))))
     (else HELD-UNKNOWN)))
 (define (held-kind-of v k) (-> (Ins int) int)
-  (cond ((if (float-form? v) #t (said? v (%or KIND-NUMBER KIND-KEPT))) HELD-SAFE)
+  (cond ((said? v KIND-NONE) HELD-NONE) ((if (float-form? v) #t (said? v (%or KIND-NUMBER KIND-KEPT))) HELD-SAFE)
         ((said? v KIND-REF) (if (%eq k HELD-SAFE) k HELD-REF))
         ((said? v KIND-RAW) (if (if (%eq k HELD-PART) #t (%eq k HELD-REF)) HELD-PART HELD-SAFE)) (else k)))
 (define (kind-given cs b p) (-> (Ints64 Blk Ins) int)
