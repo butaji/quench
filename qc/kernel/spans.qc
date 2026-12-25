@@ -294,6 +294,7 @@
   (cond ((not (if (pair? ps) (if (pair? as) (pair? fs) #f) #f)) fs) (else (%cons (sn-passed s h (%car ps) (%car as) (%car fs)) (sn-passed-on s h (%cdr ps) (%cdr as) (%cdr fs))))))
 (define (sn-passed s h p a f) (-> (snst sym sym rterm snfact) snfact)
   (cond ((%eq? p a) SN-NONE) ((if (sn-closed? f) (%le (caddr f) SN-WORD) #f) f)
+        ((if (sn-closed? f) #f (let ((was (sn-known s p))) (if (sn-closed? was) (not (%eq (caddr was) SN-AGED)) #t))) f)
         (else (let ((e (if (sym? a) (sn-meant (rd-body s h) a) a))) (if (sn-steps? p e) (sn-grown f (sn-known s p) (int-or-0 (kid e 2))) f)))))
 (define (sn-meant t x) (-> (rterm sym) rterm)
   (cond ((not (pair? t)) (quote ())) ((%eq? (%car t) (quote let)) (let ((e (sn-bound-in (cadr t) x))) (if (pair? e) e (sn-meant (caddr t) x))))
