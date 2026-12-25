@@ -86,8 +86,6 @@
 (define (without-fill xs o off) (-> ((seq data) (or sym int) int) (seq data))
   (if (%null? xs) xs (if (fill-of? (%car xs) o off) (%cdr xs) (%cons (%car xs) (without-fill (%cdr xs) o off)))))
 ;; The machine code is told which operations never collect.
-(define (shim-by cx name as how) (-> (PCx sym (seq data) (seq data)) (or sym int)) (fills cx)
-  (call-value cx (app (list (quote call) (app (list (quote system) (i64s (len as)) (quote (i64))) how) name) as)))
 
 (define (branch-word cx c then-f else-f) (fills cx)
   (let ((yes (label! cx (quote yes))) (no (label! cx (quote no))) (join (label! cx (quote join))) (r (fresh cx (quote r))))
