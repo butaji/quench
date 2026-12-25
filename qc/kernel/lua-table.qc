@@ -131,11 +131,11 @@
               (let ((h (slot-of-own mt (slot-at up)))) (if (meets? on h) (class-own on (%as-block h)) (quote ()))))))))
 (define (method-of h c t k d) (-> ((or nil SiteFact) Cache Value Value Site) Value)
   (if (%null? h) (method-get c t k d) (field-up h c t k d)))
-(define (always-own? h) (match h ((SiteFact _ _ _ slot hops _ _ _) (if (%le 0 slot) (%null? hops) #f))))
-(define (own-slot? h) (match h ((SiteFact _ _ _ slot _ _ _ _) (%le 0 slot))))
+(define (always-own? h) (match h ((SiteFact _ _ _ slot hops _ _ _ _) (if (%le 0 slot) (%null? hops) #f))))
+(define (own-slot? h) (match h ((SiteFact _ _ _ slot _ _ _ _ _) (%le 0 slot))))
 (define (field-of h c t k d) (-> (SiteFact Cache Value Value Site) Value)
   (match h
-    ((SiteFact _ _ shape slot _ _ kind _)
+    ((SiteFact _ _ shape slot _ _ kind _ _)
      (let ((other (fn (v) (if (%null? v) (method-miss c t k d) v))))
        (if (%null? kind) (other (if (has-shape? t shape) (shaped-slot t slot) (quote ())))
            (if (has-shape? t shape) (let ((v (shaped-slot t slot))) (if (as-kept? kind v) v (kind-other (other v)))) (kind-other (method-miss c t k d))))))))
@@ -143,7 +143,7 @@
 (define (as-kept? kind v) (-> ((or nil sym) Value) truth) (case kind ((float) (flt? v)) ((int) (%small? v)) (else #f)))
 (define (field-up h c t k d) (-> (SiteFact Cache Value Value Site) Value)
   (match h
-    ((SiteFact _ _ shape slot steps _ _ _)
+    ((SiteFact _ _ shape slot steps _ _ _ _)
      (cond ((answered? steps) (let ((v (if (has-shape? t shape) (answer-now (answer-at steps)) (quote ())))) (if (%null? v) (method-any c t k d) v)))
       ((found? slot steps)
          (let ((v (if (has-shape? t shape) (found-from slot steps (%as-block t)) (quote ())))) (if (%null? v) (method-miss c t k d) v)))
@@ -168,7 +168,7 @@
         (else (quote ())))))
 (define (field-to h c t k v d) (-> (SiteFact Cache Value Value Value Site) Value)
   (match h
-    ((SiteFact _ _ shape slot steps _ kind _)
+    ((SiteFact _ _ shape slot steps _ kind _ _)
      (if (if (%eq? kind (quote kept)) #f (if (has-shape? t shape) (if (%null? (shaped-slot t slot)) (takes-new? steps (%as-block t)) #t) #f))
          (slot-put (%load (%as-block t) T-SLOTS) slot v) (field-to-rest c t k v d)))))
 (define (shaped-slot t slot) (-> (Value int) Value) (%load (%load (%as-block t) T-SLOTS) slot))
@@ -360,12 +360,12 @@
 (define GLOBAL-LINE -1073741824)
 (define (global-of h c k) (-> (SiteFact SlotCache sym) Value)
   (match h
-    ((SiteFact _ _ at i _ _ kind _)
+    ((SiteFact _ _ at i _ _ kind _ _)
      (let* ((b (own-vals (globals))) (v (if (held-at? b at) (%load b i) (quote ()))))
        (if (as-kept? kind v) v (if (%null? kind) (if (%null? v) (global-any c k) v) (kind-other (if (%null? v) (global-any c k) v))))))))
 (define (global-to h c k v) (-> (SiteFact SlotCache sym Value) Value)
   (match h
-    ((SiteFact _ _ at i _ _ _ _)
+    ((SiteFact _ _ at i _ _ _ _ _)
      (let ((b (own-vals (globals)))) (if (held-at? b at) (global-in b c k v i) (global-far c k v))))))
 (define (global-in b c k v i) (-> ((or Slots Vals) SlotCache sym Value int) Value) (changes b) (if (if (%null? v) #f (not (%null? (%load b i)))) (%store b i v) (global-far c k v)))
 (define (global-far c k v) (-> (SlotCache sym Value) Value) (begin (quote apart) (global-set c k v)))
