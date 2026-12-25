@@ -38,7 +38,7 @@
     ((Call f as line) (cx-call f (exprs-in as) line sc (one-by sc)))
     ((Method o n as line) (cx-method o n (exprs-in as) line sc (one-by sc)))
     ((Un op x line)
-     (case op ((not) (cx-unop x line not-apply sc)) ((neg) (cx-unop x line unm-apply sc)) ((bnot) (cx-unop x line bnot-apply sc)) (else (cx-len x line sc))))
+     (case op ((not) (cx-unop x line not-apply sc)) ((neg) (match x ((Num _ v) (cx-const (lua-neg v))) (else (cx-unop x line unm-apply sc)))) ((bnot) (cx-unop x line bnot-apply sc)) (else (cx-len x line sc))))
     ((Bin op a b before line)
      (case op ((and) (cx-and (cx a sc) (cx b sc))) ((or) (cx-or (cx a sc) (cx b sc))) (else (cx-binop op a b before line sc (binop-of op)))))))
 
@@ -86,6 +86,8 @@
            (%load got 0))))
 (define (program-ready parse) (let ((st (program-new parse))) (begin (in-program st (LuaSession NO-FACTS 0) (fn () (begin (fill-globals! st) (heap-budget! (%mul 16 BLOCK-BYTES)) (quote ())))) st)))
 (define (stopped why) (begin (heap-on-ready! fin-drain!) (raise why)))
+(define (whole-chunk tree name live fx args) (-> (Chunk sym LuaSession LuaFacts (seq sym)) (-> () nil))
+  (let ((chunk (main-chunk tree (quote ()) (quote ()) live fx #f))) (fn () (begin (fill-args! name args) (call-value chunk (quote ()) args) (quote ())))))
 (define (lua-main live fx source args) (changes live prog)
   (begin (on-overflow (fn (u) (stopped "stack overflow")))
          (on-nomem (fn (u) (stopped "not enough memory")))
@@ -94,7 +96,8 @@
          (let ((tree (chunk-tree (source))))
            (match tree
              ((Error m) (lua-raise m))
-             ((Chunk _ name _ _) (let ((chunk (main-chunk tree (quote ()) (quote ()) live fx #f)))
-                     (begin (fill-args! name args) (call-value chunk (quote ()) args)
+             ((Chunk _ name _ _)
+              (let* ((whole (if (%null? (heat-of fx)) (lua-script tree) (quote ()))) (run (if (%null? whole) (whole-chunk tree name live fx args) (num-script-run whole))))
+                     (begin (run)
                             (fin-all!)
                             (quote ()))))))))

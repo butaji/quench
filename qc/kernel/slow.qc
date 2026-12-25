@@ -322,7 +322,7 @@
                 (ws (walked-table sums)) (cc (collector-cells fx sums)) (rules (%cons (fn (s ws) (rmw-across-alloc fx s cc)) (RULES fx))))
            (let go ((ss sums) (acc (app (raw-across-alloc fx sums) (fold (fn (g acc) (group-check fx g acc)) (if (open? term) (arity-check fx t) (unbound-check (%load fx FREES) (arity-check fx t))) (%load fx GROUPS)))))
              (if (%null? ss) acc (go (%cdr ss) (each-rule rules (%car ss) ws acc)))))))
-(define (unbound-only term) (let ((fx (%cdr (facts-with 1 term)))) (fold (fn (g acc) (dups fx (cadr g) acc)) (unbound-check (%load fx FREES) (quote ())) (%load fx GROUPS))))
+(define (unbound-only term) (let ((fx (%cdr (facts-with 1 term)))) (fold (fn (g acc) (group-check fx g acc)) (unbound-check (%load fx FREES) (quote ())) (%load fx GROUPS))))
 (define (unbound-check fs acc)
   (if (%null? fs) acc
       (unbound-check (%cdr fs)
