@@ -120,7 +120,7 @@
 (define (ann-field fx a t) (if (dyn? a) (list (quote code) (ann fx t)) (ann fx t)))
 (define (ann-call fx t c)
   (cond ((bit? fx c DCALL) (list (quote dcall) (ann fx (caddr t)) (map (fn (t) (ann fx t)) (cadddr t))))
-        ((not (%null? (cadr (%load (%load (%load fx AVS) A1) c))))
+        ((not (%null? (%load (%load fx TGT) c)))
          (list (if (if (bit? fx c MEMO) 1 (bit? fx c SHARE)) (quote mcall) (quote ucall)) (ann fx (caddr t)) (%load (%load fx TGT) c) (map (fn (t) (ann fx t)) (cadddr t))))
         (else (list (quote never) (map (fn (t) (ann fx t)) (%cons (caddr t) (cadddr t)))))))
 (define (with-records t)

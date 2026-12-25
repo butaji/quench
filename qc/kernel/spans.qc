@@ -54,7 +54,7 @@
 (define (kn-after env e) (if (%lt (kn-age env) 0) env (kn-ended env e)))
 (define (kn-ended env e)
   (cond ((not (pair? e)) env) ((case (%car e) ((quote fn) #t) (else #f)) env)
-        ((case (%car e) ((%store %slot!) #t) (else #f)) (kn-wrote (kn-ended-all env (rd-args e)) (kn-class e) (kn-shapes (rd-args e))))
+        ((writes-slot? (%car e)) (kn-wrote (kn-ended-all env (rd-args e)) (kn-class e) (kn-shapes (rd-args e))))
         ((%eq? (%car e) (quote let)) (kn-ended (kn-ended-all env (map cadr (cadr e))) (caddr e)))
         ((case (%car e) ((if) #t) (else (if (sym? (%car e)) (inert-op? (%car e)) #f))) (kn-ended-all env (rd-args e)))
         (else (kn-aged env))))
