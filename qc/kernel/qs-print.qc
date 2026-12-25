@@ -180,9 +180,9 @@
 (define (made cx x e body) (-> (PCx sym Expr Expr) (or sym int)) (fills cx)
   (match e
     ((Let bs b) (if (if (allocs? b) (not (branching? e)) #f) (begin (lets cx bs b) (made cx x b body)) (value-of-name cx x e)))
-    (else (made-now cx x e body))))
+    (else (block-laid cx x e body))))
 (define (allocs? e) (-> (Expr) truth) (match e ((Let _ b) (allocs? b)) ((Op o _) (%eq? o (quote %alloc))) (else #f)))
-(define (made-now cx x e body) (-> (PCx sym Expr Expr) (or sym int)) (fills cx)
+(define (block-laid cx x e body) (-> (PCx sym Expr Expr) (or sym int)) (fills cx)
   (let* ((n (slots-made cx e)) (done (if (%lt n 1) 0 (stored-first cx x n body 0))))
     (if (if (%lt n 1) #f (%lt (%sub n (%and done (%sub RUN 1))) FILL-EACH)) (begin (at! cx (quote %alloc)) (small-block cx n done))
         (let* ((a (room-asked e)) (first (if (%le 0 (slot-lit cx a)) 0 (stored-first cx x (%sub RUN 1) body 0))))
