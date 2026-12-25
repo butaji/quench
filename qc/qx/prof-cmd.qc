@@ -142,5 +142,5 @@
   (err (list name ": " (if (ran? st) (%symcat (itos tot) " instructions") (%symcat "failed: " (%sys-text (last-line e))))
              (cond ((not (ran? st)) "")
                    ((= 124 st) "; partial: the first 20 CPU seconds under callgrind, the program did not finish")
-                   ((= l 0) "")
+                   ((= l 0) (if (if (ends? ".lua" name) (not (= 0 (status-of (ran-one (list "sh" "-c" "command -v lua5.4") 5000)))) #f) "; lua5.4 is not installed here, so it was not measured" ""))
                    (else (cat (list "; lua5.4 " (itos l) "; quench/lua5.4 " (tenths (/ (* 10 tot) l)) "x"))))))))
