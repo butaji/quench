@@ -31,7 +31,9 @@
 (define (sn-stated ps as) (rev (fold2 (fn (p a acc) (%cons (sn-as-named a (sn-named p)) acc)) (quote ()) ps as)))
 (define (sn-named x) (let ((told (facts-named x))) (if (facts-same? told ANY-FACTS) (sn-stated-in x) (facts-meet told (sn-stated-in x)))))
 (define (sn-stated-in x)
-  (let ((k (%find x "%" 1))) (if (%lt k 1) ANY-FACTS (let ((e (%find x "%" (%add k 1)))) (sn-mark (%slice x k (if (%lt e 0) (%byte-len x) e)))))))
+  (let ((k (%find x "%" 1)))
+    (if (%lt k 1) ANY-FACTS
+        (case (%symbyte x (%add k 1)) ((98 102 105 107 111) (let ((e (%find x "%" (%add k 1)))) (sn-mark (%slice x k (if (%lt e 0) (%byte-len x) e))))) (else ANY-FACTS)))))
 (define (sn-mark w)
   (cond ((%eq? w (quote %int)) INT-FACTS) ((%eq? w (quote %float)) FLOAT-FACTS) ((%eq (%find w "%below" 0) 0) (facts-ints 0 (%sub (sn-number w 6 0) 1)))
         ((%eq (%find w "%of" 0) 0) (facts-blocks 0 INT-FAR (%sub (sn-number w 3 0) 1))) (else ANY-FACTS)))
