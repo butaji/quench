@@ -135,7 +135,7 @@ class Histogram {
   countBigInt() { return BigInt(this.n); }
   min() { return this.n ? this.keys()[0] : 9223372036854775807; }
   max() { return this.n ? this.keys().at(-1) : 0; }
-  minBigInt() { return BigInt(this.min()); }
+  minBigInt() { return this.n ? BigInt(this.min()) : 2n ** 63n - 1n; }
   maxBigInt() { return BigInt(this.max()); }
   mean() { return this.n ? this.s / this.n : NaN; }
   stddev() { return this.n ? Math.sqrt(Math.max(0, this.q / this.n - (this.s / this.n) ** 2)) : NaN; }
