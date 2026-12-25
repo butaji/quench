@@ -40,7 +40,11 @@
   (if (%null? vs) 0 (if (%null? (%cdr vs)) (%car vs) (let ((o (obj-new T-MANY (len vs) NIL))) (begin (items-set o 0 vs NIL) o)))))
 (define (ext-caller x) (-> (Ext) (-> (GuestVal GuestVal GuestVal (seq GuestVal)) GuestVal))
   (match x
-    ((ExtFunc f) (fn (a b c more) (begin (host-entered f) (if (%null? more) (apply-obj f a b c NIL NIL NIL NIL) (apply-obj f a b c (nth more 0) (nth more 1) (nth more 2) (drop more 3))))))
+    ((ExtFunc f)
+     (let* ((home (home-of f)) (deep (env-out home)))
+       (fn (a b c more)
+         (begin (deep-put deep 0)
+                (if (%null? more) ((run-of f) home a b c NIL NIL NIL NIL) ((run-of f) home a b c (nth more 0) (nth more 1) (nth more 2) (drop more 3)))))))
     (else (fn (a b c more) (trap "not a function")))))
 (define (ext-type ts x) (-> (Types Ext) GuestType)
   (match x

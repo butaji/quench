@@ -19,6 +19,7 @@ t tests/lua-hot-count.lua
 t tests/lua-hot-empty-field.lua
 t tests/js-array-holes.js
 for m in '' --no-jit; do t $m tests/js-wasm-errors.js
+t $m tests/js-large-texts.js
 done
 t tests/js-global-read.js
 t tests/js-hot-class.js

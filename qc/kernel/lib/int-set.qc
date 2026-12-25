@@ -1,0 +1,6 @@
+(define (set-slot t k i) (-> ((block (rest int)) int int) int)
+  (let ((x (%load t i))) (if (if (%eq x 0) #t (%eq x k)) i (set-slot t k (%and (%add i 1) (%sub (%len t) 1))))))
+(define (set-place t k) (-> ((block (rest int)) int) int) (set-slot t k (%and (%hash k) (%sub (%len t) 1))))
+(define (set-grown t) (-> ((block (rest int))) (block (rest int)))
+  (let ((to (%alloc (%mul 2 (%len t)))))
+    (begin (each-int (fn (i) (let ((k (%load t i))) (if (%eq k 0) 0 (%store to (set-place to k) k)))) 0 (%len t)) to)))

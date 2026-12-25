@@ -10,7 +10,16 @@
 (os-zeros-last (fn (p e) (if (%lt p e) (let ((z (%poke p (%block-at 0 0)))) (os-zeros-last (%add p WORD-BYTES) e)) 0)))
 (os-kind! (fn (a k) (%poke a (%add (%sub (%word a) (%read 1 a)) k))))
 (os-text (fn (s) (%add (%addr s) 24)))
-(os.bytes-new (fn (n) (let ((b (%blank n)) (a (%add (%addr b) 24)) (z (os-zeros a (%add a (%and (%add n 7) -8))))) b)))
+(os.bytes-new
+ (fn (n)
+   (if (%lt n LARGE-TEXT) (let ((b (%blank n)) (a (%add (%addr b) 24)) (z (os-zeros a (%add a n)))) b)
+       (let ((a (os-large-room (%add 24 (%and (%add n 7) -8)))) (l (%poke (%add a WORD-BYTES) n))) (%block-at (quote "") a)))))
+;; A large text takes new pages: the system gives each one as zeros when it is first used, also where a file was mapped.
+(FRESH-PAGES 16434)
+(os-large-room
+ (fn (all)
+   (let ((a (heap-made all)) (e (%add a all)) (from (gc-up (%add a 24) SEG-PAGE)) (to (%and e (%sub 0 SEG-PAGE))) (x (os-zeros (%add a 16) from)) (y (os-zeros to e)) (h (%poke a (%or (%shl (%sub (%shr all 3) 1) HDR-SIZE-SHIFT) K-STR))) (g (os-map-file from (%sub to from) 3 FRESH-PAGES -1 0)))
+     a)))
 (os-words (fn (from to e) (%move to from (%sub e from))))
 (os.copy
  (fn (b)
@@ -318,7 +327,7 @@
 (os-said (fn (w) (os.symbytes (os-labels (os-turned (%car w) (quote ())) (if (%null? (%cdr w)) (quote ()) (os-again (%car w) (quote ()))) (quote ()) 0 (quote ())))))
 (os-and (fn (part w) (%cons (%cons part (%car w)) (%cdr w))))
 (os-turned (fn (xs got) (if (%null? xs) got (os-turned (%cdr xs) (%cons (%car xs) got)))))
-(os-int-text (fn (n0) (let ((n (%or n0 0)) (k (os-int-len n 1)) (t (os.bytes-new (if (%lt n 0) (%add k 1) k))) (s (if (%lt n 0) (%byte-set t 0 45) 0)) (d (os-int-end t (%sub (%byte-len t) 1) n))) t)))
+(os-int-text (fn (n0) (let ((n (%or n0 0)) (k (os-int-len n 1)) (t (%blank (if (%lt n 0) (%add k 1) k))) (s (if (%lt n 0) (%byte-set t 0 45) 0)) (d (os-int-end t (%sub (%byte-len t) 1) n))) t)))
 (os-int-len (fn (n k) (if (if (%lt n 10) (%lt -10 n) 0) k (if (if (%lt n 100) (%lt -100 n) 0) (%add k 1) (os-int-len (%div n 100) (%add k 2))))))
 (os-int-end (fn (t at n) (let ((q (%div n 10)) (d (%sub n (%mul q 10))) (b (%byte-set t at (%add 48 (if (%lt d 0) (%sub 0 d) d))))) (if (%eq q 0) t (os-int-end t (%sub at 1) q)))))
 (os-int-codes (fn (n got) (let ((q (%div n 10)) (d (%sub n (%mul q 10))) (more (%cons (%add 48 (if (%lt d 0) (%sub 0 d) d)) got))) (if (%eq q 0) more (os-int-codes q more)))))
