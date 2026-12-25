@@ -104,25 +104,21 @@ if [ "${1:-}" = repairing ]; then
   ( set -C; echo "${*:3}, since $(date -u +%H:%M) UTC" > "$REPAIRS/$2" ) 2>/dev/null || echo -n "taken already: "
   cat "$REPAIRS/$2"; exit
 fi
-# The purity rows of pure-laws expect zero open steps and show as failed until they get there. They do not stop a push
-# while no count rises (user 12-24 13:04): above the count written here, or above the lowest one of a pushed tip.
-# These counts only go down: a row that reached zero stays listed at zero.
-OPEN="open-lua 2 open-js 3 open-qc 2 open-tagged 2 open-linked 1"
-open_most() { [[ " $OPEN " =~ \ $1\ ([0-9]+)\  ]] && echo "${BASH_REMATCH[1]}"; }
+# The purity rows of pure-laws (open-*) expect zero open steps: above zero is a failure (user 12-24 23:33, 12-25 00:45),
+# so they are never excused, also when the bare tip has them red too.
 over() {
   sed -n -e 's/^law \([^ ]*\) FAIL \([0-9]*\) > [0-9]*$/\1 \2/p' \
-    -e 's/^law \(open-[a-z]*\) FAIL \([0-9]*\) unverified, expected zero$/\1 \2/p' -e 's/^law \(open-[a-z]*\) ok$/\1 0/p' "$1" | sort -u
+    "$1" | sort -u
 }
 # What a failed row may measure at most: its listed lowest value; nothing for a row that is not listed.
 at_most() {
-  local listed open; listed=$(cut -d' ' -f1 "$REPAIRS/$1.red" 2>/dev/null || true); open=$(open_most "$1" || true)
-  if [ -n "$open" ] && { [ -z "$listed" ] || [ "$open" -lt "$listed" ]; }; then echo "$open"
-  elif [ -n "$open" ] || rows < "${WRITTEN[0]}" | grep -q "^$1 "; then echo "$listed"; fi
+  local listed; listed=$(cut -d' ' -f1 "$REPAIRS/$1.red" 2>/dev/null || true)
+  if rows < "${WRITTEN[0]}" | grep -q "^$1 "; then echo "$listed"; fi
 }
 # A row with a limit that nobody listed may be red on the bare tip as well: it could be excused, whatever it measures here.
 if_red_there() {
   local most; most=$(at_most "$1"); [ -z "$most" ] || { echo "$most"; return; }
-  if [ -z "$(open_most "$1" || true)" ] && rows < "${WRITTEN[0]}" | grep -q "^$1 "; then echo 999999999999999; fi
+  if rows < "${WRITTEN[0]}" | grep -q "^$1 "; then echo 999999999999999; fi
 }
 # The parts of the check in which such rows failed.
 unlisted_parts() {
@@ -162,8 +158,8 @@ record_red() {
     if [ -z "$old" ]; then echo "$v since ${SINCE:-the push of} $by" > "$REPAIRS/$row.red"
     elif [ "$v" -lt "$old" ]; then sed -i "s/^[0-9]*/$v/" "$REPAIRS/$row.red"; fi
   done
-  sed -n 's/^law \([^ ]*\) ok$/\1/p' "$1" | grep -v '^open-' | while read -r row; do rm -f "$REPAIRS/$row.red" "$REPAIRS/$row"; done
-  if grep -q '^check: PASS' "$1"; then find "$REPAIRS" -type f ! -name 'open-*.red' -delete; fi
+  sed -n 's/^law \([^ ]*\) ok$/\1/p' "$1" | while read -r row; do rm -f "$REPAIRS/$row.red" "$REPAIRS/$row"; done
+  if grep -q '^check: PASS' "$1"; then find "$REPAIRS" -type f -delete; fi
 }
 # A commit that reached the branch past this script can leave rows red that no pushed tip has listed.
 # "bash push.sh measure-tip hot-units facts" runs those parts of the check on the bare tip, in a worktree of its own, and
