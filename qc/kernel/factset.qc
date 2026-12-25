@@ -181,6 +181,8 @@
   (let ((c (%symbyte x i)))
     (cond ((if (%lt c 0) #t (%eq c 46)) (quote ())) ((not (%eq c 95)) (%cons c (told-bytes x (%add i 1))))
           (else (%cons (%add (%shl (%sub (%symbyte x (%add i 1)) 97) 4) (%sub (%symbyte x (%add i 2)) 97)) (told-bytes x (%add i 3)))))))
+(define (bytes-to x i end rest) (-> (sym int int (seq int)) (seq int)) (if (%lt i end) (%cons (%symbyte x i) (bytes-to x (%add i 1) end rest)) rest))
+(define (bytes-on x i rest) (-> (sym int (seq int)) (seq int)) (let ((b (%symbyte x i))) (if (%lt b 0) rest (%cons b (bytes-on x (%add i 1) rest)))))
 (define (declared-of type source) (-> (sym sym) sym) (%symcat type (%symcat "." (plain-source source))))
 (define (plain-source x) (-> (sym) sym) (%symbytes (plain-bytes x (if (%eq (%find x "%of." 0) 0) 4 0))))
 (define (plain-bytes x i) (-> (sym int) (seq int))
