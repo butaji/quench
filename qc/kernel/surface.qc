@@ -354,10 +354,11 @@
          (if (%eq? (d-layout d) (quote tag)) (int (nth (nth (nth d 1) 1) 1))
              (if (if (%eq? (d-layout d) (quote block)) 1 (%eq? (d-layout d) (quote state))) (if (%null? (drop d 3)) -1 0) -1))))
       (ctors-in (fn (ds head acc) (if (%null? ds) acc (ctors-in (tl ds) head (ctor-entries (drop (hd ds) 2) (d-own (hd ds)) (d-layout (hd ds)) (d-tag (hd ds)) (own-head (hd ds) head) acc)))))
-      (starts-in (fn (ds) (let ((d (keep (fn (d) (%eq? (d-own d) (quote JSObject))) ds))) (if (pair? d) (if (pair? (nth (hd d) 1)) (starts-of (drop (nth (hd d) 1) 2)) (quote ())) (quote ())))))
-      (starts-of (fn (xs) (if (pair? xs) (tl (hd xs)) (quote ()))))
-      (own-head
-       (fn (d head) (if (%eq? (d-layout d) (quote class)) (map (fn (w) (if (%eq? w (quote class)) (l2 (quote quote) (nth (nth (nth d 1) 1) 1)) w)) head) (quote ()))))
+      (starts-in
+       (fn (ds) (let ((d (keep (fn (d) (%eq? (d-own d) (quote JSObject))) ds)))
+         (if (pair? d) (if (pair? (nth (hd d) 1)) (starts-of (drop (nth (hd d) 1) 2) (tl (nth (hd d) 2))) (quote ())) (quote ())))))
+      (starts-of (fn (xs fs) (if (pair? xs) (%cons (nth (hd xs) 1) (keep (fn (f) (not (rest? f))) fs)) (quote ()))))
+      (own-head (fn (d head) (if (%eq? (d-layout d) (quote class)) (%cons (hd head) (%cons (l2 (quote quote) (nth (nth (nth d 1) 1) 1)) (tl head))) (quote ()))))
       (ctor-name (fn (c) (if (pair? (hd c)) (name (hd (hd c))) (name (hd c)))))
       (ctor-heads (fn (c) (if (pair? (hd c)) (drop (hd c) 2) (l1 (hd c)))))
       (ctor-entries
@@ -372,6 +373,7 @@
       (c-heads (fn (c) (nth c 2)))
       (c-fields (fn (c) (nth c 3)))
       (c-head (fn (c) (nth c 4)))
+      (head-size (fn (c) (if (%null? (c-head c)) 0 (%sub (len (c-head c)) 2))))
       (list5 (fn (a b c d e) (%cons a (l4 b c d e))))
       (rest? (fn (f) (%eq? (hd f) (quote rest))))
       (headed? (fn (c) (if (%eq? (c-layout c) (quote bare)) 0 (if (%eq? (c-layout c) (quote list)) 1 (%lt -1 (c-tag c))))))
@@ -380,35 +382,36 @@
       (wanted (fn (c) (%add (len (c-fields c)) (open-head? c))))
       (made
        (fn (bx e c)
-         (if (%eq? (c-layout c) (quote made)) (refused (quote made-elsewhere) e) (if (%eq (len (tl e)) (%add (wanted c) (len (keep hole? (c-head c)))))
+         (if (%eq? (c-layout c) (quote made)) (refused (quote made-elsewhere) e) (if (%eq (len (tl e)) (%add (wanted c) (if (%null? (c-head c)) 0 1)))
              (let ((as (if (open-head? c) (drop e 2) (tl e))) (h (if (open-head? c) (nth e 1) (l2 (quote quote) (hd (c-heads c))))))
                (if (%eq? (c-layout c) (quote bare)) (ex bx (hd as))
                    (if (%eq? (c-layout c) (quote list)) (ex bx (l3 (quote %cons) h (made-list as (c-fields c))))
-                       (made-block bx c h (with-head (c-head c) as)))))
+                       (made-block bx c h as))))
              (refused (quote number-of-fields) e)))))
       (made-list
        (fn (as fs)
          (if (%null? as) (l2 (quote quote) (quote ()))
              (if (rest? (hd fs)) (hd as) (l3 (quote %cons) (hd as) (made-list (tl as) (tl fs)))))))
-      (hole? (fn (w) (%eq? w (quote _))))
-      (with-head
-       (fn (hs as) (if (%null? hs) as (if (hole? (hd hs)) (%cons (hd as) (with-head (tl hs) (tl as))) (%cons (hd hs) (with-head (tl hs) as))))))
       (first-slot (fn (c) (if (%eq (c-tag c) 0) 1 0)))
       (slot-of (fn (c i) (let ((k (%add i (first-slot c)))) (if (%lt 0 (c-tag c)) (if (%lt k (c-tag c)) k (%add k 1)) k))))
       (made-block
        (fn (bx c h as)
          (if (some rest? (c-fields c)) (made-open bx c h as)
-             (made-sized bx c h as (%add (len as) (headed? c))))))
+             (made-sized bx c h as (%add (len as) (if (%null? (c-head c)) (headed? c) (%sub (head-size c) 1)))))))
       (made-open
        (fn (bx c h as)
          (let ((fixed (%sub (len as) 1)))
            (l3 (quote let) (l1 (l2 (quote field%n) (ex bx (nth as fixed)))) (made-sized bx c h (first-of as fixed) (l3 (quote %add) (%add fixed (headed? c)) (quote field%n)))))))
       (first-of (fn (xs n) (if (%eq n 0) (quote ()) (%cons (hd xs) (first-of (tl xs) (%sub n 1))))))
+      (filled
+       (fn (c i x)
+         (if (%null? (c-head c)) (l4 (quote %store) (block-name c) (slot-of c i) x)
+             (if (%eq i 0) (l4 (hd (c-head c)) (block-name c) x (nth (c-head c) 1)) (l4 (quote %store) (block-name c) (%add (head-size c) (%sub i 1)) x)))))
       (made-sized
        (fn (bx c h as size)
              (let ((ins (counted as 0)))
                (let ((held (keep (fn (p) (not (atom? (hd p)))) ins)))
-                 (let ((fill (map (fn (p) (l4 (quote %store) (block-name c) (slot-of c (%cdr p)) (if (atom? (hd p)) (hd p) (arg-name (tl p))))) ins)))
+                 (let ((fill (map (fn (p) (filled c (%cdr p) (if (atom? (hd p)) (hd p) (arg-name (tl p))))) ins)))
                    (let ((all (if (headed? c) (%cons (l4 (quote %store) (block-name c) (c-tag c) h) fill) fill)))
                      (ex bx (lets (map (fn (p) (l2 (arg-name (tl p)) (hd p))) held)
                                   (l3 (quote let) (l1 (l2 (block-name c) (l2 (quote %alloc) size))) (%cons (quote begin) (snoc all (block-name c))))))))))))
@@ -428,7 +431,7 @@
       (field-place
        (fn (bx e)
          (let ((c (typed bx (nth e 1))))
-           (if c (slot-of c (%add (len (c-head c)) (field-index (c-fields c) (nth e 2) 0 e))) (refused (quote unknown-type) e)))))
+           (if c (slot-of c (%add (head-size c) (field-index (c-fields c) (nth e 2) 0 e))) (refused (quote unknown-type) e)))))
       (field-index (fn (fs n i e) (if (%null? fs) (refused (quote unknown-field) e) (if (%eq? (name (hd (hd fs))) (name n)) i (field-index (tl fs) n (%add i 1) e)))))
       (ctor-of (fn (bx p) (let ((c (if (pair? p) (typed bx (hd p)) 0))) (if c (if (%eq (len (tl p)) (wanted c)) (if (some pair? (tl p)) (refused (quote pattern-in-a-pattern) p) c) (refused (quote number-of-fields) p)) (refused (quote not-a-constructor) p)))))
       (complete!
@@ -508,7 +511,7 @@
       (block-fields
        (fn (t m c vs fs i)
          (if (%null? vs) vs
-             (%cons (l2 (field-name t (hd vs) (hd fs)) (if (rest? (hd fs)) (slot-of c i) (l3 (quote %load) m (slot-of c (%add i (len (c-head c))))))) (block-fields t m c (tl vs) (tl fs) (%add i 1))))))
+             (%cons (l2 (field-name t (hd vs) (hd fs)) (if (rest? (hd fs)) (slot-of c i) (l3 (quote %load) m (slot-of c (%add i (head-size c)))))) (block-fields t m c (tl vs) (tl fs) (%add i 1))))))
       (list-fields
        (fn (t vs fs at)
          (if (%null? vs) vs

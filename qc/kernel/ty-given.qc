@@ -130,7 +130,15 @@
                 (%cons (%cons home (Taken (fresh) r to))
                   (%cons (%cons (in! st own r) to)
                     (fold (fn (q acc) (%cons (%cons (%cdr q) (Joins (fresh) (%car q) home)) (%cons (%cons (%cdr q) (Ties (fresh) own)) acc))) more near)))))))))
-(define (outside! st x t) (-> (State sym Type) Type) (let ((v (var! st x))) (begin (below! st t v) (below! st (given! st (%symcat OUTSIDE x) #t) v) v)))
+(define (outside! st x t) (-> (State sym Type) Type) (let ((v (var! st x))) (begin (below! st (own-home! st t) v) (below! st (given! st (%symcat OUTSIDE x) #t) v) v)))
+(define (own-home! st t) (-> (State Type) Type)
+  (let ((v (var! st (quote global))) (home (var! st REGION)))
+    (begin (each (fn (l) (below! st (match l ((In _ _ x) (in! st home x)) (else l)) v)) (ends-of (list1 t) (quote ()) (quote ()))) v)))
+(define (ends-of ts seen out) (-> ((seq Type) (seq int) (seq Type)) (seq Type))
+  (if (%null? ts) out
+      (match (%car ts)
+        ((Var i _ g _ _) (cond ((not (%eq g 0)) (ends-of (%cdr ts) seen (%cons (%car ts) out))) ((mem? i seen) (ends-of (%cdr ts) seen out)) (else (ends-of (app (lows-of (%car ts)) (%cdr ts)) (%cons i seen) out))))
+        (else (ends-of (%cdr ts) seen (%cons (%car ts) out))))))
 (define REGION " region")
 (define (in! st r t) (-> (State Type Type) Type)
   (match t
