@@ -216,7 +216,7 @@
   (let* ((st (cadddr cx)) (idle (idle-name? cx x)))
     (if (if (pair? end) (if idle (ends-at-once? rest end) #f) #f)
         (%cons (rev (%cons (tail-row (ended-if cx cells now e i stop end)) done)) now)
-        (let* ((f (fresh st (quote f) (list (quote rest) (%load st R-LINE)))) (ws (map (fn (k) (fresh st (quote w) (list (quote key) k))) ks)) (own (ended-if cx cells now e i stop (%cons f (%cons (not idle) ks))))
+        (let* ((f (fresh-told st (quote f) (list (quote rest) (%load st R-LINE)) KD-FN)) (ws (map (fn (k) (fresh st (quote w) (list (quote key) k))) ks)) (own (ended-if cx cells now e i stop (%cons f (%cons (not idle) ks))))
                (r (split-spine cx cells rest j step stop (%cons (words-put (%car after) ks ws) (%cdr after)) (quote ()) end))
                (rest-fn (lambda-of (if idle ws (%cons x ws)) (unspine (%car r)))))
           (%cons (rev (%cons (tail-row (bound-in f rest-fn own)) done)) (%cdr r))))))
