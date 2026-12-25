@@ -227,7 +227,7 @@
 (define (sop-cons a b)
   (if (known-raw? a) (if (known-raw? b) (if (apart-text? (cadddr a) (cadddr b)) (list (quote P) a b) (known-cons a b)) (list (quote P) a b)) (list (quote P) a b)))
 (define (pair-known v) (if (%eq? (%car v) (quote P)) (let ((x (pair-known (cadr v))) (y (pair-known (caddr v)))) (if (if (known-raw? x) (known-raw? y) #f) (known-cons x y) v)) v))
-(define (apart-text? f g) (-> (int int) truth) (if (%eq f 1) (%eq g 0) (if (%eq f 0) (%eq g 1) #f)))
+(define (apart-text? f g) (-> (int int) truth) (if (%eq f 1) (not (%eq g 1)) (%eq g 1)))
 (define (known-cons a b) (known-as (%cons (cadr a) (cadr b)) (%cons (caddr a) (caddr b)) (if (%eq (cadddr a) 1) (if (%eq (cadddr b) 1) 1 0) 0)))
 (define (val-cell v) (cell-with v (known-hash v)))
 (define (cell-with v h) (make-block v h 0))
