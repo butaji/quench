@@ -91,7 +91,7 @@
   (let ((in (if (and top (%null? slots)) l (given! st x #t))))
     (match u
       ((Read _ at to) (if (mem? at slots) more (%cons (%cons in to) more)))
-      ((Wrote _ _ _) (if top (wrong! st l u more) more))
+      ((Wrote _ _ _ _) (if top (wrong! st l u more) more))
       ((Wipes _) (if top (wrong! st l u more) more))
       ((Inward _) (if (if top (unproven? x) #f) (wrong! st l u more) more))
       ((Cell _ a b) (%cons (%cons in a) (%cons (%cons in b) more)))
@@ -175,7 +175,7 @@
       ((Joins _ _ s) (%cons (%cons r s) more))
       ((Ties _ s) (tie! st r s more))
       ((Read _ at to) (match t ((Record _ _ _ fs rest) (fold (fn (f acc) (%cons (%cons (in! st r f) to) (if (%null? (blocks-in! st f)) acc (%cons (%cons r (Taken (fresh) f to)) acc)))) more (words-from fs rest at))) (else (all))))
-      ((Wrote _ at from) (match t ((Record _ _ _ fs rest) (fold (fn (f acc) (if (%null? (blocks-in! st f)) acc (%cons (%cons from (Joins (fresh) f r)) (%cons (%cons from (Ties (fresh) r)) acc)))) (%cons (%cons t u) more) (words-from fs rest at))) (else (all))))
+      ((Wrote _ at from _) (match t ((Record _ _ _ fs rest) (fold (fn (f acc) (if (%null? (blocks-in! st f)) acc (%cons (%cons from (Joins (fresh) f r)) (%cons (%cons from (Ties (fresh) r)) acc)))) (%cons (%cons t u) more) (words-from fs rest at))) (else (all))))
       ((Cell _ a b) (match t ((Cell _ x y) (%cons (%cons (in! st r x) a) (%cons (%cons (in! st r y) b) more))) (else (all))))
       (else (%cons (%cons t u) more)))))
 (define (met-held! st f m u more) (-> (State Type Type Type Pairs) Pairs)

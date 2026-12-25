@@ -24,7 +24,7 @@
 (define (plain-low? l) (-> (Type) truth) (match l ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Below _ _) #t) ((Open _ _) #t) (else #f)))
 (define (open-low? l) (-> (Type) truth) (match l ((Open _ _) #t) (else #f)))
 (define (plain-up? u open) (-> (Type truth) truth)
-  (match u ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Below _ _) #t) ((Open _ _) #t) ((Union _ _ _) #t) ((Cell _ _ _) (not open)) ((Arrow _ _ _ _) (not open)) ((Read _ _ _) (not open)) ((Wrote _ _ _) (not open)) (else #f)))
+  (match u ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Below _ _) #t) ((Open _ _) #t) ((Union _ _ _) #t) ((Cell _ _ _) (not open)) ((Arrow _ _ _ _) (not open)) ((Read _ _ _) (not open)) ((Wrote _ _ _ _) (not open)) (else #f)))
 (define (pending st l u acc) (-> (State Type Type Pairs) Pairs)
   (match u
     ((Tested _ t to)
@@ -88,7 +88,7 @@
 (define (met-plain! st l u more) (-> (State Type Type Pairs) Pairs)
   (match u
     ((Read _ at to) (word-types! st l u at (fn (x acc) (%cons (%cons x to) acc)) more))
-    ((Wrote _ at from) (word-types! st l u at (fn (x acc) (%cons (%cons from x) acc)) more))
+    ((Wrote _ at from _) (word-types! st l u at (fn (x acc) (%cons (%cons from x) acc)) more))
     ((Open _ m) (if (within-mask? (mask-of l) m) (open-up! st l more) (wrong! st l u more)))
     ((Kinds _ m) (fits! (within-mask? (mask-of l) m) st l u more))
     ((Const _ v) (fits! (match l ((Const _ w) (same-lit? v w)) (else #f)) st l u more))
@@ -168,7 +168,7 @@
   (match l
     ((Words _ _ _ _ s) (cond ((%lt at 0) (whole-word! st l u put more)) ((%lt at (block-room s)) (put (word-at! st l at) more)) (else (wrong! st l u more))))
     ((Record _ c _ fs rest)
-      (let ((xs (words-from fs rest at))) (if (if (if (%null? xs) #t (outside-record? st (id-of l) (len fs) at)) #t (match u ((Wrote _ _ _) (value-record? st c)) (else #f))) (wrong! st l u more) (fold put more xs))))
+      (let ((xs (words-from fs rest at))) (if (if (if (%null? xs) #t (outside-record? st (id-of l) (len fs) at)) #t (match u ((Wrote _ _ _ _) (value-record? st c)) (else #f))) (wrong! st l u more) (fold put more xs))))
     ((Open _ m) (if (if (%eq m 16) (match u ((Read _ _ _) (%lt at 0)) (else #f)) #f) (put (any! st) more) (wrong! st l u more)))
     (else (wrong! st l u more))))
 (define (whole-word! st l u put more) (-> (State Type Type (-> (Type Pairs) Pairs) Pairs) Pairs)
