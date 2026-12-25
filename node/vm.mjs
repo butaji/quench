@@ -1,7 +1,7 @@
 // node:vm. A context is a realm whose global holds only what the language gives: every other name lives in the
 // caller's object alone. A name of the object is an accessor on the global; one that comes later is found through
 // the global's prototype. What a script itself declares there is handed to the object when the script ends.
-const OURS = ['$262', 'print', 'process', 'require', 'clearInterval', 'clearTimeout', 'setInterval', 'setTimeout', 'performance', 'AsyncDisposableStack', 'DisposableStack', 'Float16Array', 'ShadowRealm', 'SuppressedError', 'Temporal'];
+const OURS = ['$262', 'global', 'print', 'process', 'require', 'clearInterval', 'clearTimeout', 'setInterval', 'setTimeout', 'performance', 'AsyncDisposableStack', 'DisposableStack', 'Float16Array', 'ShadowRealm', 'SuppressedError', 'Temporal'];
 const own = Object.getOwnPropertyDescriptor, define = Object.defineProperty;
 class Context {
   constructor(H, box) {
