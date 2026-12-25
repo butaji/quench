@@ -239,9 +239,18 @@
       ((and) (masked! st (tops-of ts (app (lit-in st (first-of es) env) (lit-in st (second es) env))) MASK-MOST))
       ((shr) (masked! st (tops-of (take ts 1) (quote ())) MASK-MOST))
       (else (result-of! st gives es env)))))) (never! st))))
-(define (known-index st e env) (-> (State Expr Env) int) (let ((i (index-in st e env 9))) (if (pair? i) (%car i) (%sub -1 (least-index st e env)))))
-(define (least-index st e env) (-> (State Expr Env) int)
-  (match e ((Op op es) (if (if (%eq? op (quote %add)) (pair? es) #f) (let ((i (index-in st (%car es) env 9))) (if (pair? i) (if (%lt 0 (%car i)) (%car i) 0) 0)) 0)) (else 0)))
+(define (known-index st e env) (-> (State Expr Env) int)
+  (let ((i (index-in st e env 9)))
+    (if (pair? i) (%car i)
+        (match e
+          ((Op op es) (if (%eq? op (quote %add)) (sum-index (index-in st (first-of es) env 9) (index-in st (second es) env 9)) -1))
+          (else -1)))))
+;; An exact offset keeps the full extent. A dynamic offset retains the encoded lower bound.
+(define (sum-index a b) (-> ((seq int) (seq int)) int)
+  (if (%null? a) -1
+      (let ((x (%car a)))
+        (cond ((%lt x 0) -1) ((%null? b) (%sub -1 x)) ((%lt (%car b) 0) -1)
+              ((%le x (%sub 2147483647 (%car b))) (%add x (%car b))) (else -1)))))
 (define (word-room i) (-> (int) int) (if (%lt i 0) (%sub -1 i) i))
 (define (sized-record! st t i) (-> (State Type int) Type)
   (match t
