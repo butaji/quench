@@ -62,7 +62,7 @@
 (define (outer-name? n es) (-> (sym (seq Entry)) bool)
   (if (%null? es) #f
       (match (%car es) ((Bound m _) (if (%eq? m n) #f (outer-name? n (%cdr es)))) ((Border) #t) (else (outer-name? n (%cdr es))))))
-(define (chunk-of sc) (match (scope-root sc) ((ChunkRoot _ _ names _ _ _) names)))
+(define (chunk-of sc) (match (scope-root sc) ((ChunkRoot _ _ names _ _ _ _) names)))
 (define (pos-at line sc) (-> (int Scope) Pos) (if (stripped? sc) STRIPPED-POS (%cons (%car (chunk-of sc)) line)))
 (define (pos-text p) (if (%eq? (%cdr p) 0) EMPTY (%symcat (%symcat (%car p) ":") (%symcat (tostr (%cdr p)) ": "))))
 (define (c-pos? p) (%eq? (%car p) DBG-C-NAME))
@@ -310,9 +310,11 @@
        (if (runs-once? (entries sc)) (field-once (as-reader o) (const-str t sc) d)
            (let ((k (const-str t sc)) (c (site-cache line t sc)) (seen (seen-at line t sc)))
              (if (%null? seen)
+               (let ((r (recorded-at t sc)))
+                (if (%le 0 r) (let ((h (as-reader o))) (let ((ks (keys-of r sc)) (at (place-among t (keys-of r sc))) (ms (moulds-at sc))) (fn (env) (field-cast (ms) r at ks c (h env) k d))))
                  (match o
                    ((Slot i) (fn (env) (field-get c (env-get env i) k d)))
-                   (else (let ((h (as-reader o))) (fn (env) (field-get c (h env) k d)))))
+                   (else (let ((h (as-reader o))) (fn (env) (field-get c (h env) k d)))))))
                  (let ((h (as-reader o)))
                    (if (always-own? seen) (fn (env) (field-of seen c (h env) k d)) (fn (env) (field-up seen c (h env) k d))))))))
       (else
@@ -329,7 +331,7 @@
                ((Access read) (fn (env) (let ((ov (env-get env i))) (index-apply ov (read env) d))))))))
          (else (let ((read (as-reader o)) (h (as-reader (operand key sc)))) (fn (env) (let ((ov (read env))) (index-apply ov (h env) d))))))))))
 (define (floaty-op? op a b sc) (-> (sym Expr Expr Scope) truth)
-  (match (scope-root sc) ((ChunkRoot _ _ _ _ _ floats)
+  (match (scope-root sc) ((ChunkRoot _ _ _ _ _ floats _)
     (if (%null? floats) #f
         (case op
           ((+ - * /) (if (floaty? a floats) #t (floaty? b floats)))
