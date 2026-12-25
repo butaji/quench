@@ -4,8 +4,8 @@
  "0) 0))) (gc-take a (if (%eq (gc-small) 1) (gc-up (%add a n) LINE-BYTES) end)))")
 ("(if (%lt (gc-st S-SPENT) (gc-st S-LOOK)) (gc-room n 0) (gc-room n (gc-due)))"
  "(if (if (%eq (gc-small) 1) 0 (%lt (gc-st S-SPENT) (gc-st S-LOOK))) (gc-room n 0) (gc-room n (gc-due)))")
-("(if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (if (%eq (gc-st S-QUIET) 0) (gc-exact) 0))"
- "(if (if (%eq (gc-small) 1) 0 (%lt (gc-st S-SPENT) (gc-st S-BUDGET))) 0 (if (%eq (gc-st S-QUIET) 0) (gc-exact) 0))")
+("(if (%lt spent most) (gc-look"
+ "(if (if (%eq (gc-small) 1) 0 (%lt spent most)) (gc-look")
 ("(let ((c (gc-set-at S-CURSOR a)) (l (gc-set-at S-LIMIT end))"
  "(let ((f (gc-bad a end)) (c (gc-set-at S-CURSOR a)) (l (gc-set-at S-LIMIT end))")
 ("(gc-take\n (fn"
