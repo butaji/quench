@@ -201,3 +201,4 @@ tests/node /deps/minimatch/index.js
 tests/node /deps/cjs-module-lexer/dist/lexer.js
 tests/node /deps/cjs-module-lexer/lexer.js
 tests/node /deps/amaro/dist/index.js
+node /line.js

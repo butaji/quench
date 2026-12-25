@@ -31,7 +31,7 @@
           0
           (run-jobs-work w rs)))))
 (define (run-jobs-work w rs) (-> (World (seq FinRec)) int)
-  (begin (quote apart) (if (%null? rs) 0 (fr-enqueue w rs)) (drain w) (if (if (loop-waits? w) (all-handled? w) #f) (run-loop-jobs w) 0)))
+  (begin (quote apart) (if (%null? rs) 0 (fr-enqueue w rs)) (drain w) (if (if (loop-waits? w) (all-handled? w) #f) (run-loop-jobs w) (tty-reset w))))
 (define (run-loop-jobs w) (-> (World) int) (begin (quote apart) (loop-turn w) (run-jobs w)))
 (define (all-handled? w) (-> (World) bool) (changes w)
   (let ((ps (keep (fn (p) (match (promise-data p) ((Promise _ _ _ handled _) (not handled)))) (%load w (W-UNHANDLED)))))
