@@ -222,7 +222,7 @@
         t) t)))
 (define (br-first st t bs d ds)
   (let* ((e (cadr d)) (v (if (fn-term? e) (br-in t bs (caddr t) (%car d) e) t)))
-    (if (%eq? t v) (if (pair? ds) (br-first st t bs (%car ds) (%cdr ds)) t) (watched st t v))))
+    (if (%eq? t v) (if (pair? ds) (br-first st t bs (%car ds) (%cdr ds)) t) (watched st (quote versions) t v))))
 (define (bounded-rounds st t)
   (if (pair? t)
       (if (%eq? (%car t) (quote let))
