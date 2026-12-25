@@ -77,7 +77,7 @@
             (let* ((at (%car (%cdr text))) (f (func-in tree text)) (rest (if (%lt (times-in at path) SELF-LEVELS) (less-nodes f left) 0)))
               (if (%lt 0 rest)
                   (let* ((in (Look heat tree source rest (%cons at path))) (was (room-enough! heat))
-                         (seen (globals-seen in (mentioned f (quote ())) (calls-seen in (env-reader (inner-scope sc) env) (called-names f (quote ())) (seen-in in sites f)))) (short (room-short? heat)))
+                         (seen (globals-seen in (mentioned f (quote ())) (calls-seen in (env-reader (inner-scope sc) env) (called-names f (quote ())) (seen-of in (%load sites 0) (site-uses f (quote ())) f)))) (short (room-short? heat)))
                     (begin (room-again! heat was)
                            (if short (quote ()) (list (quote callee) fa (env-kept heat env) (list (quote code) (entries (inner-scope sc)) f) seen))))
                   (if (last-is? path at) (list (quote callee) fa (env-kept heat env) (list (quote made) at) (quote ())) (quote ()))))

@@ -37,9 +37,8 @@
 (define (seen-among xs line name)
   (if (%null? xs) xs
       (match (%car xs) ((SiteFact l n _ _ _ _ _ _ _) (if (if (%eq l line) (%eq? n name) #f) (%car xs) (seen-among (%cdr xs) line name))))))
-(define (seen-in look sites t) (-> (Look Sites any) (seq any)) (seen-of look (%load sites 0) (site-uses t (quote ())) t))
 (define (seen-of look notes uses t) (-> (Look (seq SiteNote) (seq int) any) (seq any))
-  (seen-each look (by-cost look notes (tbl-set-of uses) (tbl-filled (loop-uses (if (if (pair? notes) (pair? (%cdr notes)) #f) t (quote ())) (quote ())) (fn (n k) (tbl-put! n k (%add 1 (tbl-get n k 0))))) (quote ())) (records-in (look-heat look) t (quote ()))))
+  (seen-each look (by-cost look notes (tbl-set-of uses) (depths-of (if (if (pair? notes) (pair? (%cdr notes)) #f) t (quote ()))) (quote ())) (records-in (look-heat look) t (quote ()))))
 (define (records-in heat t got) (-> (Heat any (seq any)) (seq any)) (changes heat)
   (if (pair? t)
       (records-in heat (%cdr t)
@@ -72,6 +71,7 @@
 (define COST-LAST 1073741824)
 (define (cost-a-turn cost depth) (-> (int int) int)
   (%add (%shl (if (%eq cost 0) 0 (max-int 1 (%shr cost (%mul TURNS-BITS (min-int depth 4))))) 1) (if (%eq depth 0) 1 0)))
+(define (depths-of t) (tbl-filled (loop-uses t (quote ())) (fn (n k) (tbl-put! n k (%add 1 (tbl-get n k 0))))))
 (define (loop-uses t got) (-> (any (seq int)) (seq int))
   (if (pair? t) (loop-uses (%cdr t) (let ((in (loop-uses (%car t) got))) (if (if (pair? (%car t)) (case (%car (%car t)) ((while repeat fornum forin While DoWhile For ForIn ForOf) #t) (else #f)) #f) (site-uses (%car t) in) in))) got))
 (define (ranked cost n rs) (-> (int SiteNote (seq (pair int SiteNote))) (seq (pair int SiteNote)))
