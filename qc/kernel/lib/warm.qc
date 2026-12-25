@@ -127,7 +127,7 @@
     (begin (%store w 1 POLL)
            (if (%null? unit) (answered heat)
                (begin (%store w 3 (quote ()))
-                      (asks heat (compiled (%load heat 0) (fn () (unit a b c)))
+                      (asks heat (compiled (%load heat 0) (fn () (unit heat a b c)))
                             (fn (main) (if (%lt 0 main) (let ((run ((%sys-enter main) (other-version heat (%load w 2) unit)))) (begin (%store w 5 (quote ())) (%store w 0 run) 0)) (kept-cold w)))))))))
 (define (kept-cold w) (fills w) (begin (%store w 0 (%load w 2)) 0))
 (define (spent heat p cold env) (changes heat) (fills p)

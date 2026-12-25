@@ -14,7 +14,7 @@ const lazy = (miss, o = {}) => Object.setPrototypeOf(o, new Proxy(Object.getProt
 /** The system call NAME: its result, or -errno. Strings go as C strings, typed arrays as pointers, arrays of strings as NULL-ended vectors. */
 N.sys = (name, a, b, c, d, e, f) => { const n = SYS[name] ??= K.constant('__NR_' + name); return d === undefined && e === undefined ? H.call(n, a, b, c) : H.call(n, a, b, c, d, e, f); };
 /** The address of the C function NAME of a loaded library, 0 for none; a call of it; and the address of a view's first byte. */
-const found = {}; N.at = (name) => found[name] ??= H.call(-1, name); N.c = (name, ...a) => H.call(N.at(name), ...a); N.addr = (view) => N.c('memcpy', view, view, 0);
+const found = {}; N.at = (name) => found[name] ??= H.call(-1, name); N.c = (name, ...a) => { const at = N.at(name); if (!at) throw Object.assign(new Error(`This system has no C function ${name}`), { code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' }); return H.call(at, ...a); }; N.addr = (view) => N.c('memcpy', view, view, 0);
 /** L.NAME(...args) calls the C function NAME of the system's libraries FILES, which the dynamic loader opens at the first use, before READY. Arguments go as in N.sys; a list is an array of words. A 32-bit result is an int. */
 N.library = (files, need, ready) => { let loaded; const { RTLD_NOW, RTLD_GLOBAL } = K.constants.os.dlopen, L = lazy((f) => L[f] = (...a) => {
   if (!loaded) { for (const so of files) if (!N.c('dlopen', so, RTLD_NOW | RTLD_GLOBAL)) throw Object.assign(new Error(`Cannot load ${so}: ${need}`), { code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' }); loaded = true; ready?.(); }
@@ -178,13 +178,13 @@ fs: `
     })();
   }; }`,
 // What Node does before a program, done in the image for the usual case. AHEAD runs Node's own steps once and keeps what they changed; a start for which all they asked is as it was then has only to do
-// what is of its own run: its arguments, its folders (Node keeps the current one once it knows it, so the build gives none). For any other start the changes are taken back and all of it runs.
+// what is of its own run: its arguments, its folders. For any other start the changes are taken back and all of it runs.
 'internal/process/pre_execution': `
 { const { usual } = internalBinding('util'), full = prepareExecution, sqlite = setupSQLite, { Module } = require('internal/modules/cjs/loader'), paths = Module._initPaths, all = [globalThis, process];
   const { ArrayPrototypeForEach: each, ObjectGetOwnPropertyDescriptor: own, ObjectGetOwnPropertyDescriptors: owns, ReflectOwnKeys: keys } = primordials, changed = [];
   usual.ahead = () => {
     const was = all.map(owns); setupSQLite = Module._initPaths = () => {};
-    const { isBuildingSnapshotBuffer: now } = internalBinding('mksnapshot'), here = internalBinding('process_methods'), { cwd } = here; now[0] = 1; here.cwd = () => ''; full({ expandArgv1: true, initializeModules: true, isMainThread: true }); now[0] = 0; here.cwd = cwd;
+    const { isBuildingSnapshotBuffer: now } = internalBinding('mksnapshot'); now[0] = 1; full({ expandArgv1: true, initializeModules: true, isMainThread: true }); now[0] = 0;
     setupSQLite = sqlite; Module._initPaths = paths; require('internal/console/constructor').initializeGlobalConsole = () => {};
     each(all, (o, i) => each(keys({ ...was[i], ...owns(o) }), (k) => { const a = was[i][k], b = own(o, k); if (a?.value !== b?.value || a?.get !== b?.get || !a !== !b) changed.push([o, k, a]); }));
   };
@@ -275,7 +275,11 @@ const keep = (...names) => {
   for (const id in compiled) if (!kept[id]) delete compiled[id]; for (const id in needs) delete needs[id];
 };
 delete globalThis.$262;
-{ const { options, argv, env, usual } = N, asked = (o, f) => new Proxy(o, { get(t, k) { if (typeof k === 'string') f(k, t[k]); return t[k]; } });
+// Nothing of the run that builds the image may stay in it. While Node's steps run here, no call reaches the system: the folder is '', which Node reads as not asked yet, and a process has no number.
+// A step that asks for anything else stops the build.
+{ const { options, argv, env, usual } = N, { call } = H, unknown = { getcwd: 1, getpid: 0, getppid: 0 }, wrong = [], asked = (o, f) => new Proxy(o, { get(t, k) { if (typeof k === 'string') f(k, t[k]); return t[k]; } });
+  H.call = (n) => { const k = Object.keys(SYS).find((k) => SYS[k] === n); if (!(k in unknown)) wrong.push(k); return unknown[k] ?? -C.ENOSYS; };
   N.argv = ['node', 'main']; N.env = asked({}, (k) => usual.env.includes(k) || usual.env.push(k)); N.options = asked(options, (k, v) => usual.options.push([k, v])); N.binding('process_methods').patchProcessObject(process);
-  usual.ahead(); Object.assign(N, { options, argv, env }); N.binding('process_methods').patchProcessObject(process); }
+  usual.ahead(); Object.assign(N, { options, argv, env }); N.binding('process_methods').patchProcessObject(process); H.call = call;
+  if (wrong.length) throw new Error(`Node's start asks the system for ${wrong} while the image is built`); }
 if (dev) N.main(); else { N.boot.main = N.main; N.boot.keep = keep; Object.defineProperty(globalThis, HOOK, { __proto__: null, value: N.main, configurable: true }); }
