@@ -1,4 +1,5 @@
 // capacity planning: hit rates of an LRU cache with TTL over a trace | data/cache-trace.txt
+"use sound";
 import { readFileSync } from "node:fs";
 
 class Lru<K, V> {
@@ -16,4 +17,4 @@ function main(file: string): void {
   const trace = readFileSync(file, "utf8").trim().split("\n");
   for (const size of [8, 32, 128]) { const c = new Lru<string, number>(size, 400); trace.forEach((k, t) => c.get(k, t, s => s.length)); console.log(`size ${size}: hit rate ${((100 * c.hits) / trace.length).toFixed(1)}%, ${c.evicted} evicted`); }
 }
-if (process.argv[2] === "--help") console.log("usage: cache-sim FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: cache-sim FILE"); else main(process.argv[2]!);
