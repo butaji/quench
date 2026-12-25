@@ -119,3 +119,7 @@
 (define (all-digits? t i) (if (< i (%byte-len t)) (if (< 47 (%symbyte t i)) (if (< (%symbyte t i) 58) (all-digits? t (+ i 1)) #f) #f) #t))
 (define (texts-in d) (map (fn (x) (%sys-text x)) d))
 (define (breaches-in d) (map (fn (r) (list (text-in r 0) (text-in r 1) (text-in r 2) (text-in r 3))) d))
+(define (checker-input! w)
+  (let* ((r (typed-recipe w)) (inp (typed-input w r (realize (text-recipe r)) (if (program-of w) (quote qc) (source-kind w)) (quote places) (list (quote ()))))
+         (in (in-root (cat (list "target/qx-typed/checker-in." w)))))
+    (if ((data-in inp) in) (say (list (checker-image) " " in)) (fail (cat (list "cannot write " in))))))
