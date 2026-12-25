@@ -79,6 +79,8 @@
 (FAR-LEAST 48)
 (FAR-STEP 512)
 (FAR-SAID 0x400000000000)
+;; Six lines that say FAR-MOST.
+(FAR-WHOLE 0x7f7f7f7f7f7f)
 ;; A long full stretch goes by 24 lines at once; whether one begins, a word further on tells.
 (gc-dense
  (fn (l)
@@ -134,8 +136,9 @@
 ;; longer way is said again at each step of it.
 (gc-say-on
  (fn (from l)
-   (let ((s (if (%lt 0xffffffffff (%word from)) (gc-say-far from (gc-lines-full (%add EPOCH-MAX (gc-smaller (%shr (%sub l (%add from 5)) 3) FAR-MOST)))) 0)))
-     (if (%lt (%add from (%add FAR-STEP FAR-LEAST)) l) (gc-say-on (%add from FAR-STEP) l) l))))
+   (if (%lt (%add from (%add FAR-STEP FAR-LEAST)) l)
+       (let ((s (if (%lt 0xffffffffff (%word from)) (gc-say-far from FAR-WHOLE) 0))) (gc-say-on (%add from FAR-STEP) l))
+       (let ((s (if (%lt 0xffffffffff (%word from)) (gc-say-far from (gc-lines-full (%add EPOCH-MAX (gc-smaller (%shr (%sub l (%add from 5)) 3) FAR-MOST)))) 0))) l))))
 (gc-say-far (fn (at six) (let ((a (%write 4 at six))) (%write 2 (%add at 4) six))))
 (gc-find ;; looks no further into a hole than the room that is left: a taken hole counts as spent
  (fn (n from lo ls le)
