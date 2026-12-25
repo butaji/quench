@@ -31,3 +31,5 @@
       (if (nm-has? seen (%car xs)) (uniq-go (%cdr xs) seen)
           (%cons (%car xs) (uniq-go (%cdr xs) (nm-add seen (%car xs)))))))
 (define (text-key d) (-> (data) int) (%hash (%sys-show d)))
+(define (stack-ops x got) (-> (sym (seq sym)) (seq sym))
+  (case x ((reset) (%cons (quote %seg-run) got)) ((shift) (%cons (quote %seg-exit) (%cons (quote %seg-suspend) (%cons (quote %seg-resume) got)))) (else got)))
