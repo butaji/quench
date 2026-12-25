@@ -1,7 +1,7 @@
 (data (Moulds (made moulds-new)) (Moulds (rest shapes (or (lits 0) Shape))))
 (define (moulds-new n) (-> (int) Moulds) (%alloc n))
 (data (Recorded list) ((Recorded = recorded) (keys (seq (seq sym))) (moulds (-> () Moulds))))
-(define (moulds-of kss) (-> ((seq (seq sym))) Recorded) (let ((b (moulds-new (len kss)))) (Recorded kss (fn () b))))
+(define (moulds-of kss) (-> ((seq (seq sym))) Recorded) (Recorded kss (if (%null? kss) (fn () (moulds-new 0)) (let ((b (moulds-new (len kss)))) (fn () b)))))
 (define (keys-in r) (-> (Recorded) (seq (seq sym))) (match r ((Recorded kss _) kss)))
 (define (moulds-at sc) (-> (Scope) (-> () Moulds)) (match (root-moulds sc) ((Recorded _ b) b)))
 (define (moulds-for fx body) (-> (LuaFacts Block) (seq (seq sym)))
