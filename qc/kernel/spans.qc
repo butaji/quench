@@ -89,7 +89,7 @@
         ((case (%car t) ((%load %slot %car %cdr %symbyte %len %kind %eq? %null? %lt %le %eq same?) #t) (else #f)) (all? kn-part? (%cdr t))) (else #f)))
 (define (kn-text env t) (%sys-text (kn-spelt env t)))
 (define (kn-spelt env t)
-  (cond ((sym? t) (let ((e (names-get env (%symcat "=" t)))) (if (pair? e) (sn-from (%cdr e) t) t))) ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
+  (cond ((sym? t) (let ((e (names-get env (%symcat "=" t)))) (if (pair? e) (sn-said (%cdr e) t) t))) ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
         (else (let ((u (call-of (%car t) (map (fn (x) (kn-spelt env x)) (rd-args t))))) (if (reads-slot? (%car t)) (%symcat (%sys-text u) (kn-date env t)) u)))))
 (define (kn-fact env t) (if (pair? t) (kn-of env t) (quote ())))
 (define (kn-of env t)

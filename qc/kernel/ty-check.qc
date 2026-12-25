@@ -39,7 +39,7 @@
       (case (%car t)
         ((ahead) (if (untold? st (kid t 1)) #t (not (one-pair? st (kid t 1)))))
         ((after) (if (untold? st (kid t 2)) #t (if (%eq? (kid t 1) "") (not (one-pair? st (kid t 2))) (no-ways? st t))))
-        ((inside) (if (untold? st (kid t 1)) #t (no-ways? st t)))
+        ((inside pairs) (if (untold? st (kid t 1)) #t (no-ways? st t)))
         (else #f))
       (%eq? t (quote _))))
 (define (one-pair? st t) (-> (State Term) truth) (%eq (len (keep cell? (flat (list1 (type-of-term! st t))))) 1))
