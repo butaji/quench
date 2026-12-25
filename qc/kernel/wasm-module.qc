@@ -79,7 +79,7 @@
 (define (cv-new m r locals results nparams constant keep) (-> (WMod Rd (block (rest int)) (seq int) int bool bool) (new Cv))
   (let* ((n (%len locals)) (inits (arr n 1)) (places (arr n 0)) (own (places-in places locals 0 0)))
     (begin (each-int (fn (i) (%store inits i (if (%lt i nparams) 1 (if (defaults? (%load locals i)) 1 0)))) 0 (%len locals))
-      (Cv m r (quote ()) 0 0 (list1 (Ctl 0 (quote ()) results 0 0 (quote ()) (quote ()) NO-EXPR (quote ()) (quote ()))) (quote ()) locals inits (quote ()) 0 constant keep places own))))
+      (Cv m r (quote ()) 0 0 (list1 (Ctl 0 (quote ()) results 0 0 (quote ()) (quote ()) NO-EXPR (quote ()) (quote ()) 0)) (quote ()) locals inits (quote ()) 0 constant keep places own))))
 (define (places-in places locals i at) (-> ((block (rest int)) (block (rest int)) int int) int) (changes places)
   (if (%lt i (%len locals)) (begin (%store places i at) (places-in places locals (%add i 1) (%add at (width (%load locals i))))) at))
 (define (constant-op? op) (if (case op ((35 65 66 67 68 106 107 108 124 125 126 208 210 251 253) #t) (else #f)) #t #f))

@@ -67,7 +67,7 @@
         ((%eq? (%car t) (quote if)) (simp-arms st (simp st (cadr t)) (simp st (caddr t)) (simp st (cadddr t))))
         (else (simp-call st (map-op (fn (x) (simp st x)) t)))))
 (define (simp-arms st c a b)
-  (if (if (pair? a) (if (arm-like? (quote ()) a b) (pure-exp? c) #f) #f) (begin (tally! st b -1) a) (simp-call st (asked-first c a b))))
+  (if (if (pair? a) (arm-like? (quote ()) a b) #f) (begin (tally! st b -1) (effects-before st (list c) a)) (simp-call st (asked-first c a b))))
 (define (arm-like? ns a b)
   (cond ((sym? a) (%eq? (names-or ns a a) b)) ((not (pair? a)) (equal? a b)) ((not (pair? b)) #f) ((%eq? (%car a) (quote quote)) (equal? a b))
         ((%eq? (%car a) (quote let))
