@@ -209,7 +209,7 @@
          (own (%sub (gc-st S-LIVE) dying))
          (kept (if all own (gc-st S-KEPT))) (more (gc-larger 0 (%sub own kept))) (room (gc-full-room kept)) (rest (%sub room more)) (floor (gc-st S-FLOOR))
          (alone (if all (gc-older own) (gc-younger minors (gc-larger 0 (%sub (gc-st S-LIVE) was)) (gc-st S-SPENT) kept (gc-larger floor room) rest more)))
-         (sb (gc-set S-BUDGET (gc-larger floor (if (%eq alone 0) (gc-smaller (gc-larger (%shr kept 1) YOUNG-STEP) rest) rest))))
+         (sb (gc-set S-BUDGET (gc-larger floor (if (%eq alone 0) (gc-smaller (gc-larger (%shr kept 1) YOUNG-ROOM) rest) rest))))
          (start (gc-larger (gc-st S-START) lo)) (base (gc-up start BLOCK-BYTES))
          (rel (if all (gc-release base fr (gc-line base) sb base) 0))
          (sa (gc-set S-ALLOCATED (gc-given-out))) (ss (gc-set S-SPENT 0)) (made (%add (gc-st S-STEPS) (gc-st S-STEP-NEW))) (st (if (%eq made 0) 0 (gc-set S-STEPS (gc-within (%sub (gc-st S-LIVE) (%sub was (gc-st S-STEPS))) made)))) (sn (gc-set S-STEP-NEW 0)) (sk (gc-set S-LOOK 0))
@@ -218,9 +218,9 @@
          (sc (gc-set S-SCAN start)) (sw (if all (gc-set S-SLIT (gc-loose (%shr (%sub fr lo) 1))) 0)))
      (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS))))) (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (%eq? (gc-fins) ready))))))
 (DULL-MOST 16)
-(YOUNG-ROOM 2097152)
-;; What is taken between two collections of the young while little is kept: about what a second-level cache holds.
-(YOUNG-STEP 1048576)
+;; The most that a program gets for what little it keeps, eight times that at the pace of Lua, and the most that two young collections lie apart while a
+;; heap is small. So the collector's part of the time is about the same for every small heap, and one that keeps next to nothing stays small.
+(YOUNG-ROOM 4194304)
 (gc-larger (fn (a b) (if (%lt a b) b a)))
 (gc-smaller (fn (a b) (if (%lt a b) a b)))
 (gc-few (fn (work) (%add (%mul 4 work) SMALL-ROOM)))
