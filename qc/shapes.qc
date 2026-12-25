@@ -773,7 +773,7 @@
  (gives deep-given (or nil (pair rterm nil)))
  (takes known-given names rterms)
  (gives known-given renaming)
- (takes arm-reached tellook renaming rterm) (takes reached-end renaming rterm) (gives reached-end rterm)
+ (takes arm-reached tellook renaming renaming rterm) (takes shaped-given names rterms) (gives shaped-given renaming) (takes shape-value renaming tellook rterm) (gives shape-value rterm) (takes known-step tellook rterm rterms) (gives known-step rterm) (takes reached-end renaming rterm) (gives reached-end rterm)
  (gives arm-reached rterm)
  (takes reach-value tellook rterm)
  (gives reach-value rterm)
