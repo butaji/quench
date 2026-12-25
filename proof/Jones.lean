@@ -858,4 +858,70 @@ theorem foldedDown (b : Body) (n k : Nat) (x y : Normal)
 
 end Fixed
 
+/-! A closed countdown may inline a cycle of tail calls. After the first
+    positive argument, each decrement immediately tests the next phase's
+    base case. Relate each suffix of the fused expression to that phase.
+    Each jump or inline step costs at most the corresponding source step. -/
+namespace Cycle
+
+def test : E := .op .eq [.var 0, .lit (.int 0)]
+def dec : E := .op .sub [.var 0, .lit (.int 1)]
+def branch (a : Int) (j : Nat) : E := .ite test (.lit (.int a)) (.call j [dec])
+def fused (b : Int) (tail : E) : E := .lete dec (.ite test (.lit (.int b)) tail)
+
+def Valid (T : Prog) (root : E) (rows : List (Nat × E)) : Prop :=
+  ∀ i e, (i,e) ∈ rows → ∃ j a b k next, T[i]? = some (branch a j) ∧
+    T[j]? = some (branch b k) ∧ (j,next) ∈ rows ∧
+    (e = fused b next ∨ (next = root ∧ e = fused b (.call 0 [.var 0])))
+
+theorem simulate {T root rows} (ok : Valid T root rows) (M : Model) (h : Heap)
+    (fuel i n : Nat) (e : E) (xs : List Val) (v : Val) (h' : Heap) (c : Nat)
+    (mem : (i,e) ∈ rows) (bd : n+1 < 2^47)
+    (hr : run M T fuel i [.int (n+1)] h = some (v,h',c)) :
+    ∃ d, ev M (run M [root] fuel) e (.int (n+1) :: xs) h = some (v,h',d) ∧ d ≤ c := by
+  induction fuel generalizing i n e xs c with
+  | zero => simp [run] at hr
+  | succ fuel ih =>
+    obtain ⟨j,a,b,k,next,ti,tj,member,shape⟩ := ok i e mem
+    have w : wrap n = n := wrap_id (by omega) (by omega)
+    have nz : (n : Int) + 1 ≠ 0 := by omega
+    simp [run, ti, branch, dec, test, ev, evs, apply, bit, truthy, nz, w, Option.bind_eq_some_iff] at hr
+    obtain ⟨_, _, _, ⟨_, _, d, child, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩ := hr
+    cases n with
+    | zero =>
+      cases fuel with
+      | zero => simp [run] at child
+      | succ fuel =>
+        simp [run, tj, branch, test, ev, evs, apply, bit, truthy] at child
+        obtain ⟨rfl, rfl, rfl⟩ := child
+        rcases shape with rfl | ⟨_, rfl⟩ <;>
+          exact ⟨3, by simp [fused, dec, test, ev, evs, apply, bit, truthy, wrap], by decide⟩
+    | succ n =>
+      rw [Int.natCast_succ] at child w
+      obtain ⟨d', step, cost⟩ := ih j n next (.int ((n : Int)+1+1) :: xs) d member (by omega) child
+      have pos : (n : Int) + 1 ≠ 0 := by omega
+      rcases shape with rfl | ⟨rfl, rfl⟩
+      · have more := ev_mono (run_step fuel) _ _ _ _ step
+        refine ⟨1 + (1 + d' + 1), ?_, by omega⟩
+        simp [fused, dec, test, ev, evs, apply, bit, truthy, w, pos, more]
+      · obtain ⟨d'', last, cost'⟩ := ih j n next [] d member (by omega) child
+        refine ⟨1 + (1 + (0 + d'' + 1) + 1), ?_, by omega⟩
+        simp [fused, dec, test, ev, evs, apply, bit, truthy, w, pos, run, last]
+
+def entry (n : Nat) : Row :=
+  { f := 0, g := 0, args := fun _ xs ys => xs = [.int n] ∧ ys = [.int n] }
+
+theorem rotated {T root rows} (ok : Valid T root rows) (first : (0,root) ∈ rows)
+    (n : Nat) (pos : 0 < n) (bd : n < 2^47) :
+    Jones [root] T (entry n) {} := by
+  intro M xs ys h fuel v h' c inputs hr
+  obtain ⟨rfl,rfl⟩ := inputs
+  cases n with
+  | zero => omega
+  | succ n =>
+    rw [Int.natCast_succ] at hr ⊢
+    obtain ⟨d, step, cost⟩ := simulate ok M h fuel 0 n root [] v h' c first bd hr
+    exact ⟨fuel+1, v, h', d, by simpa [entry, run] using step, ⟨rfl,rfl⟩, by simpa [Slack.over] using cost⟩
+
+end Cycle
 end Jones

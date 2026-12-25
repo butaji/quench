@@ -564,7 +564,7 @@ private def directCall (x : String) (body : S) : Bool :=
 
 /-- A folded number may be passed straight to the runtime's numeric
     printer. Only its argument belongs to the arithmetic certificate. -/
-private def printedLiteral (binds : List (String × S × S)) (integer : Bool) : Option String := do
+private def printedArgument (binds : List (String × S × S)) (integer : Bool) : Option S := do
   let printer := if integer then "int-tell" else "num-tell"
   let [(_, .list [.atom "fn", .list [.atom pre, .atom fmt, .atom post, .atom x],
       .list [.atom "let", .list [.list [_, .list [.atom "quote", .atom "apart"]]], body]], _)] :=
@@ -588,8 +588,12 @@ private def printedLiteral (binds : List (String × S × S)) (integer : Bool) : 
     | .list (.atom name :: _) => name == printer
     | _ => false) | none
   let .list [_, .list [.atom "quote", .atom "\"\""], .list [.atom "quote", .atom how],
-    .list [.atom "quote", .atom "\"\n\""], .atom word] := call | none
+    .list [.atom "quote", .atom "\"\n\""], word] := call | none
   guard (if integer then how == "%d" else how == "%.14g" || how == "%.17g")
+  return word
+
+private def printedLiteral (binds : List (String × S × S)) (integer : Bool) : Option String := do
+  let .atom word ← printedArgument binds integer | none
   return word
 
 private def printedWord (binds : List (String × S × S)) : Option Nat := do
@@ -783,6 +787,47 @@ private def countdownProbe (n next step leaf : String) : Bool :=
 #guard !(countdownProbe "42" "f" "2" "0")
 #guard !(countdownProbe "42" "f" "1" "x")
 
+/-- A bounded decrement and its integer leaves are exact in binary64.
+    Retain the integer twin only when the printed kernel implements the
+    whole rotation. Lean checks every edge, base case and cost. -/
+private def rotated (r source : S) (rf : Fns) : Option String := do
+  guard (countdown source).isSome
+  let .list [_, _, .list [.atom g, .atom input]] := source | none
+  let n ← input.toNat?
+  guard (n > 0 && input == toString n)
+  let .list [.atom f, .atom arg] ← printedArgument (entryBinds r) true | none
+  guard (arg == input && rf[f]?.map (·.params.length) == some 1)
+  let P ← closed (gather source ({}, #[])).1 g
+  let R ← closed rf f
+  let #[(_,root)] := R | none
+  let mut body := root
+  let mut rows := #[]
+  let mut steps := #[]
+  for i in [:P.size] do
+    let j := (i + 1) % P.size
+    let k := (j + 1) % P.size
+    let .ite _ a (.call next _) := P[i]!.2 | none
+    let .ite _ b _ := P[j]!.2 | none
+    guard (next == P[j]!.1)
+    let .lete d (.ite test value tail) := body | none
+    guard (d == .op "sub" [.var 0, int 1] && test == .op "eq" [.var 0, int 0] && value == b)
+    rows := rows.push s!"({i}, {body.text (index R)})"
+    let edge := if j == 0 then "Or.inr ⟨rfl,rfl⟩" else "Or.inl rfl"
+    steps := steps.push (s!"  · exact ⟨{j}, ({← int? a}), ({← int? b}), {k}, phases[{j}].2, " ++
+      s!"rfl, rfl, by simp [phases], {edge}⟩\n")
+    body := tail
+  guard (body == .call f [.var 0])
+  let cases := " | ".intercalate (List.replicate P.size "⟨rfl, rfl⟩")
+  return prog "T" P (·.text (index P)) ++ prog "R" R (·.text (index R)) ++
+    s!"def phases : List (Nat × E) := [{",\n  ".intercalate rows.toList}]\n" ++
+    "theorem valid : Cycle.Valid T R[0] phases := by\n  intro i e h\n" ++
+    "  simp only [phases, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at h\n" ++
+    s!"  rcases h with {cases}\n" ++ String.join steps.toList ++
+    s!"def entry := Cycle.entry {n}\n" ++
+    "theorem optimal : Jones R T entry {} := by\n" ++
+    s!"  exact Cycle.rotated valid (by simp [phases, R]) {n} (by decide) (by decide)\n" ++
+    s!"theorem starts (M : Model) : entry.args M [.int {n}] [.int {n}] := ⟨rfl, rfl⟩\n"
+
 def main (args : List String) : IO UInt32 := do
   let (residual :: twin :: over) := args | IO.eprintln "usage: Cert RESIDUAL TWIN [doubles]"; return 1
   let some r := read (← IO.FS.readBinFile residual) | IO.eprintln "invalid residual"; return 2
@@ -806,7 +851,7 @@ def main (args : List String) : IO UInt32 := do
     if let some cert := counted R P as bs <|> inStep R P f g as bs then
       IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
       return 0
-  if let some cert := progression r source <|> fixedPoint r source <|> fixedDown r source then
+  if let some cert := progression r source <|> fixedPoint r source <|> fixedDown r source <|> rotated r source rf then
     IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
     return 0
   IO.println (whyNot rf defs)
