@@ -32,5 +32,5 @@
 (define (hex-digit d) (if (< d 10) (+ 48 d) (+ 87 d)))
 (define (keep-text! file text) (if (wrote? file text) 0 (die (%symcat "cannot write " file))))
 (define (HELD-SH) (-> () sym)
-  "held() { s=$(stat -c %s \"$3\" 2>/dev/null || echo 0); w=0; [ $s -gt 1000000 ] && w=1; [ $s -gt 5000000 ] && w=2; d=/tmp/qx-places; [ $w -gt 0 ] && command -v flock > /dev/null && mkdir -p $d && [ -w $d ] || exec \"$@\"\nwhile :; do h=0; for i in 1 2 3 4; do [ $h = $w ] && break; if [ $h = 0 ]; then exec 8> $d/$i; flock -n 8 && h=1; else exec 9> $d/$i; flock -n 9 && h=2; fi; done; [ $h = $w ] && exec \"$@\"; exec 8>&- 9>&-; sleep 0.1; done; }\n")
+  "held() { s=$(stat -c %s \"$3\" 2>/dev/null || echo 0); w=0; [ $s -gt 1000000 ] && w=1; [ $s -gt 5000000 ] && w=2; d=/tmp/qx-places; [ $w -gt 0 ] && command -v flock > /dev/null && mkdir -p $d && [ -w $d ] || exec \"$@\"\nh=0; exec 7> $d/line; flock 7; while :; do for i in 1 2 3 4; do if [ $h = 0 ]; then exec 8> $d/$i; flock -n 8 && h=1; else exec 9> $d/$i; flock -n 9 && h=2; fi; [ $h = $w ] && exec 7>&- && exec \"$@\"; done; sleep 0.05; done; }\n")
 (define (placed-run argv) (-> ((seq sym)) (seq sym)) (app (list "sh" "-c" (%symcat (HELD-SH) "held \"$@\"") "held") argv))
