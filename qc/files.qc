@@ -18,7 +18,7 @@
  (js-joiner js-parser qc/kernel/syntax/js-join.qc)
  (start qc/kernel/start.qc qc/kernel/start-main.qc)
  (ready qc/kernel/start.qc qc/kernel/ready.qc)
- (types js-parser qc/types/type.qc qc/types/text.qc qc/types/pick.qc qc/types/bound.qc qc/types/claim.qc qc/types/path.qc qc/types/key.qc qc/types/free.qc qc/types/expr.qc qc/types/later.qc qc/types/flow.qc qc/types/given.qc qc/types/class.qc qc/types/this.qc qc/types/decor.qc qc/types/more.qc qc/types/space.qc qc/types/check.qc)
+ (types js-parser qc/types/type.qc qc/types/text.qc qc/types/pick.qc qc/types/bound.qc qc/types/claim.qc qc/types/path.qc qc/types/range.qc qc/types/key.qc qc/types/free.qc qc/types/expr.qc qc/types/later.qc qc/types/flow.qc qc/types/given.qc qc/types/class.qc qc/types/this.qc qc/types/decor.qc qc/types/more.qc qc/types/space.qc qc/types/check.qc)
  (js-lib objects qc/kernel/js-space.qc qc/kernel/flow.qc qc/kernel/ends.qc qc/kernel/frame.qc qc/kernel/bytes.qc qc/kernel/lib/text-move.qc qc/kernel/float-text.qc qc/kernel/lib/u16-text.qc qc/kernel/lib/lz.qc qc/kernel/lib/ucd-pack.qc qc/kernel/lib/sbig.qc qc/kernel/lib/tz.qc qc/kernel/lib/tz-zone.qc qc/kernel/lib/ucd.qc qc/kernel/lib/cldr.qc qc/kernel/lib/rx-tree.qc qc/kernel/lib/uni-index.qc qc/kernel/lib/re-vset.qc)
  (js qc/kernel/wasm-host.qc js-lib qc/kernel/js.qc qc/kernel/js-realm.qc qc/kernel/learned.qc)
  (wasm-parser qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/big.qc qc/kernel/lib/bits.qc qc/kernel/lib/utf.qc qc/kernel/wast-tree.qc qc/kernel/syntax/core.qc qc/kernel/syntax/wat.qc qc/kernel/syntax/wat-ops.qc qc/kernel/syntax/wat-num.qc qc/kernel/syntax/wat-code.qc qc/kernel/syntax/wat-module.qc qc/kernel/syntax/wast.qc)

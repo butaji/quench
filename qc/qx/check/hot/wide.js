@@ -1,5 +1,5 @@
 // The inner loop of wide changes sixty fields of an object, so its unit passes a place and a value for each: any number of them must run compiled.
-// Once it does, a field costs about what it costs in narrow, which runs next to it, however busy the machine is.
+// Compiled, a round takes less than a third of what it takes in a fresh copy, which the interpreter walks next to it, however busy the machine is.
 const o = {
   v0: 0, v1: 1, v2: 2, v3: 3, v4: 4, v5: 5, v6: 6, v7: 7, v8: 8, v9: 9, v10: 10, v11: 11,
   v12: 12, v13: 13, v14: 14, v15: 15, v16: 16, v17: 17, v18: 18, v19: 19, v20: 20, v21: 21, v22: 22, v23: 23,
@@ -23,15 +23,10 @@ function wide(rounds) {
     o.v55 = (o.v55 + j) & 1023; o.v56 = (o.v56 + j) & 1023; o.v57 = (o.v57 + j) & 1023; o.v58 = (o.v58 + j) & 1023; o.v59 = (o.v59 + j) & 1023;
   }
 }
-const p = { a: 0, b: 1, c: 2, d: 3 };
-function narrow(rounds) {
-  for (let i = 0; i < rounds; i++) for (let j = 0; j < 4; j++) {
-    p.a = (p.a + j) & 1023; p.b = (p.b + j) & 1023; p.c = (p.c + j) & 1023; p.d = (p.d + j) & 1023;
-  }
-}
-const took = (f, rounds) => { const t = performance.now(); f(rounds); return performance.now() - t; };
+const took = (f, rounds) => { const t = performance.now(); f(rounds); return (performance.now() - t) / rounds; };
+const fresh = () => new Function("o", "return " + wide)(o);
 const start = performance.now();
 let good = 0;
-while (good < 30 && performance.now() - start < 20000) good = took(wide, 1000) < 3 * took(narrow, 15000) ? good + 1 : 0;
+while (good < 30 && performance.now() - start < 20000) good = took(wide, 1000) < took(fresh(), 40) / 3 ? good + 1 : 0;
 if (good < 30) throw new Error("a wide loop never ran compiled");
 console.log("ok");

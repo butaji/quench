@@ -4,7 +4,7 @@
 (define (awaited g t) (-> (Gl ST) ST)
   (let ((ps (parts g t))) (if (any? promise? ps) (uni (map (fn (p) (match p ((SRef _ args) (if (promise? p) (awaited g (%car args)) p)) (else p))) ps)) t)))
 (define (never-promise? g t) (-> (Gl ST) truth) (not (any? promise? (parts g t))))
-(define (library-var? n) (-> (sym) truth) (%eq? (%slice n 0 (min-int 4 (%byte-len n))) "lib#"))
+(define (library-var? n) (-> (sym) truth) (if (has-at? "lib" n 0) (case (%symbyte n 3) ((35 39) #t) (else #f)) #f))
 (define (odd-of gen async) (-> (int int) int) (+ async (+ gen gen)))
 (define (odd-out env body expr odd rty want ps) (-> (SEnv (seq Stmt) int int (or nil Ty) (or nil ST) (seq Target)) SOut)
   (cond ((%eq odd 0) (body-out env body expr rty want ps))
@@ -197,3 +197,4 @@
   (if (if (makes-symbol? v) (any? (fn (d) (match d ((SVal pos _) (%eq pos (env-pos env))))) (match (env-mod env) ((SMod _ _ _ _ vals _ _ _) (nm-get vals n (quote ()))))) #f)
       (if (unique-here? env n) (SLit (quote symbol) (unique-key env n)) t) t))
 (define (just-ident? e n) (-> (Expr sym) truth) (match e ((Ident w _) (%eq? (word-text w) n)) (else #f)))
+(define (names-itself? n e) (-> (sym data) truth) (if (pair? e) (any? (fn (x) (names-itself? n x)) (all-kids e)) (%eq? e n)))
