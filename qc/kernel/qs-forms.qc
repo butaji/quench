@@ -50,6 +50,7 @@
 (define (call-form? v) (-> (Ins) truth) (case (i-op v) ((call call_indirect) #t) (else #f)))
 (define (loud-call? v) (-> (Ins) truth) (if (call-form? v) (not (%eq (%load v I-WAY) 1)) #f))
 (define (equal-test? v) (-> (Ins) truth) (if (op-is? v (quote icmp)) (either-equal? (i-cc v)) #f))
+(define (unsigned-cc cc) (-> (int) int) (case cc ((12) 2) ((13) 3) ((14) 6) ((15) 7) (else cc)))
 (define (either-equal? cc) (-> (int) truth) (%eq (%shr cc 1) 2))
 
 (define (fresh-ins! f op) (-> (Fn sym) Ins) (changes f) (let ((n (%load f F-IDS))) (begin (%store f F-IDS (%add n 1)) (let ((v (new-ins n op))) (begin (%store v I-NONE (no-ins f)) v)))))
