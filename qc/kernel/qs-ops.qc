@@ -600,5 +600,5 @@
     ((kq.unbox) (fn (ps a b c) (memory cx KIND-RAW (object-check cx a (K-INT64) (F-INT)) 8)))
     ((kq.box) (fn (ps a b c) (new-box cx a)))
     ((kq.refill) (fn (ps a b c) (more-room cx a)))
-    ((kq.old) (fn (ps a b c) (let ((o (state-taken cx (S-OLD)))) (log-body cx o (vl cx (list (quote iadd) o (vl cx (list (quote ishl) (vl cx (list (quote iadd) (state-taken cx (S-OLD-AT)) (k! 1))) (k! 3))))) (state-taken cx (S-OLD-NEW))))))
+    ((kq.old) (fn (ps a b c) (let* ((r (log-body cx (state-taken cx (S-OLD)) (state-taken cx (S-OLD-NEW)))) (z (state-set! cx (S-OLD-AT) (k! 0)))) r)))
     (else (fault-body cx code))))
