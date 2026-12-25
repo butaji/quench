@@ -686,7 +686,8 @@
    (let ((b (os-texts-kept)) (h (%and (%hash t) (%sub TEXT-ROWS 1))) (all (%load b h)) (row (if (%ptr? all) all (quote ()))) (was (os-named-in row t)))
      (if (%null? was) (let ((x (make t)) (z (%store b h (%cons x row)))) x) was))))
 (os-named-in (fn (row t) (if (%null? row) row (if (%eq? (%car row) t) (%car row) (os-named-in (%cdr row) t)))))
-(os-literals (fn (xs at) (if (%null? xs) at (let ((z (%poke at (os-literal (%car xs))))) (os-literals (%cdr xs) (%add at 8))))))
+(os-literals (fn (xs at table) (if (%null? xs) at (let ((z (%poke at (os-word-in (%car xs) table)))) (os-literals (%cdr xs) (%add at 8) table)))))
+(os-word-in (fn (x table) (if (if (%ptr? x) (if (%eq (%and (%word (%addr x)) 255) K-PAIR) (%eq? (%car x) (quote %in-table)) 0) 0) (%block-at 0 (%add table (%shl (%add (%car (%cdr x)) 1) 3))) (os-literal x))))
 (os-literal
  (fn (x)
    (if (if (%ptr? x) (if (%lt (%addr x) (%state)) 1 (%le (%add (%state) STATIC-RESERVE) (%addr x))) 0)
@@ -706,7 +707,7 @@
 (os-entries-in
  (fn (xs table code)
    (if (%null? xs) 0
-       (let ((r (%car xs)) (p (%add table (%shl (%add (%car r) 1) 3))) (h (%poke p (%block-at 0 (%or (%shl 1 HDR-SIZE-SHIFT) K-CLO)))) (c (%poke (%add p 8) (%block-at 0 (%add code (%car (%cdr r))))))) (os-entries-in (%cdr xs) table code)))))
+       (let ((r (%car xs)) (p (%add table (%shl (%add (%car r) 1) 3))) (h (%poke p (%block-at 0 (%or (%shl (%add 1 (%car (%cdr (%cdr r)))) HDR-SIZE-SHIFT) K-CLO)))) (c (%poke (%add p 8) (%block-at 0 (%add code (%car (%cdr r))))))) (os-entries-in (%cdr xs) table code)))))
 ;; The code holds a literal itself.
 (os-words-in (fn (xs code) (if (%null? xs) 0 (let ((r (%car xs)) (z (%poke (%add code (%car r)) (%peek (%cdr r))))) (os-words-in (%cdr xs) code)))))
 (os-map-file (fn (at n how flags fd from) (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 from))) (p (%syscall SYS-MMAP at (os-paged n) how flags fd)) (z (%poke (gc-at S-SIXTH) (%block-at 0 0)))) (if (%eq p at) p (os-die (quote "cannot map the image"))))))
@@ -716,7 +717,7 @@
 (os.sys-emit
  (fn (low)
    (let ((data (%car low)) (more (%cdr low)) (text (%car (%cdr more))) (n (%byte-len text)) (code (gc-st S-CODE)) (table (gc-st S-STATICS)) (size (os-count data 0)) (names (os-texts-kept))
-         (h (%poke table (%block-at 0 (%or (%shl size HDR-SIZE-SHIFT) K-BLOCK)))) (a (gc-set S-STATICS (%add table (%shl (%add size 1) 3)))) (l (os-literals data (%add table 8))) (c (os-entries-in (%car more) table code))
+         (h (%poke table (%block-at 0 (%or (%shl size HDR-SIZE-SHIFT) K-BLOCK)))) (a (gc-set S-STATICS (%add table (%shl (%add size 1) 3)))) (l (os-literals data (%add table 8) table)) (c (os-entries-in (%car more) table code))
          (at (os-map code (os-paged n) 3)) (ok (if (%eq at code) 0 (os-die (quote "cannot map the code")))) (d (os-words (os-text text) code (%add (os-text text) n))) (t (os-served code)) (e (os-words-in (%car (%cdr (%cdr (%cdr (%cdr more))))) code)) (g (os-runs code n)) (i (gc-set S-CODE (os-paged (%add code n)))))
      (%add code (%get32 text 0)))))
 (os.sys-enter (fn (at) (%enter at)))
