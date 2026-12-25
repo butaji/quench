@@ -115,7 +115,7 @@
 (define (known-depth callee sc) (-> (Expr Scope) int) (match callee ((Name n) (let ((a (addr n sc))) (if (%null? a) 0 (%car a)))) (else 0)))
 (define (made-new n) (-> (int) Made) (%alloc n))
 (define (known-ats ks) (-> ((seq Known)) (seq int)) (if (%null? ks) ks (%cons (match (%car ks) ((Known at _ _) at)) (known-ats (%cdr ks)))))
-(define (known-root ks fx strs names seen floats moulds own) (-> ((seq Known) LuaFacts StrTree (pair sym sym) (seq SiteFact) StrTree (or nil Recorded) (-> (int Routine) Routine)) ChunkRoot)
+(define (known-root ks fx strs names seen floats moulds own) (-> ((seq Known) LuaFacts StrTree (pair sym sym) (seq SiteFact) StrTree Recorded (-> (int Routine) Routine)) ChunkRoot)
   (if (%null? ks) (ChunkRoot fx strs names ks seen floats moulds)
       (let* ((made (made-new (len ks))) (open (opened-fns ks (ChunkRoot fx strs names (quote ()) seen floats moulds)))
              (root (ChunkRoot fx strs names (%cons (known-ats ks) (known-call made open)) seen floats moulds)))

@@ -555,3 +555,16 @@ interface Rr_I<T> { set(v: T): this; get(): T } class Rr_C<T> implements Rr_I<T>
 const Rr_kind = Symbol("kind"), Rr_shape = { [Rr_kind]: "circle" as const, r: 2 }, Rr_c: "circle" = Rr_shape[Rr_kind]; class Rr_D { [Rr_kind] = 5; } const Rr_o = (x: { [Rr_kind]?: number }): number => x[Rr_kind] ?? 0;
 const Rr_now: () => number = Date.now, { max: Rr_max } = Math, Rr_lit = { k: "a" as const }, Rr_a: "a" = Rr_lit.k;
 sure([new Rr_B("n").put("a").twice("b").end(), new Rr_C(1).set(2).extra(), Rr_c, new Rr_D()[Rr_kind], Rr_o({ [Rr_kind]: 3 }), Rr_o({}), [-1, 2].map(Math.abs), [1, 1.5].filter(Number.isInteger), Rr_now() > 0, Rr_max(1, 2), Rr_a].join() === "nabb,9,circle,5,3,0,1,2,1,true,2,a", "methods that give the object they are called on, fields named by a symbol, and library functions without their object");
+const Rs_a1 = (a: number[], i: number): void => { if (i < a.length) a[i] = 1; };
+const Rs_a2 = (a: number[]): void => { for (let i = 0; i < a.length; i++) a[i] = i; };
+const Rs_a3 = (a: number[], i: number, j: number): void => { const x = a[i], y = a[j]; if (x === undefined || y === undefined) return; a[i] = y; a[j] = x; };
+class Rs_Heap<T> { private a: T[] = []; constructor(private readonly less: (x: T, y: T) => boolean) {} push(v: T): void { this.a.push(v); let i = this.a.length - 1; while (i > 0) { const p = Math.floor((i - 1) / 2); const x = this.a[i], y = this.a[p]; if (x === undefined || y === undefined) break; this.a[i] = y; this.a[p] = x; i = p; } } pop(): T | undefined { const top = this.a[0]; const last = this.a.pop(); if (last !== undefined && this.a.length > 0) this.a[0] = last; return top; } }
+const Rs_a5 = (a: number[], n: number): void => { a[n % a.length] = 1; a[0] = 2; a[a.length] = 3; a[a.length - 1] = 4; };
+const Rs_a6 = (a: number[], i: number): void => { if (i >= a.length) return; a[i] = 1; const k = i - 1; a[k] = 2; a[i + 1] = 3; };
+const Rs_a7 = (a: string[]): void => { let l = 0, r = a.length - 1; while (l < r) { const x = a[l], y = a[r]; if (x !== undefined && y !== undefined) { a[l] = y; a[r] = x; } l++; r--; } };
+const Rs_a8 = (a: number[], i: number): void => { if (a[i] !== undefined) a[i] = 0; if (a[i]) a[i] = 5; };
+const Rs_h = new Rs_Heap<number>((x, y) => x < y), Rs_v = [1, 2, 3], Rs_w = ["a", "b", "c"]; Rs_h.push(1); Rs_h.push(2); Rs_a3(Rs_v, 0, 2); Rs_a6(Rs_v, 2); Rs_a7(Rs_w); Rs_a2([1]); Rs_a1(Rs_v, 9); Rs_a5([1, 2], 5); Rs_a8(Rs_v, 0);
+sure([Rs_h.pop(), Rs_v, Rs_w].join() === "2,0,2,1,3,c,b,a", "an item written below the length of its list");
+type Rt_H = <T>(y: T) => T; interface Rt_Box<X> { map<U>(f: (x: X) => U): Rt_Box<U>; get(): X } const Rt_box = <X>(x: X): Rt_Box<X> => ({ map: f => Rt_box(f(x)), get: () => x });
+const Rt_a = <T>(x: T): [Rt_H, T] => [y => y, x], Rt_b = <U>(b: Rt_Box<U>): Rt_Box<U[]> => b.map(x => [x]), Rt_c = <X>(x: X) => <U>(u: U): [X, U] => [x, u], Rt_d = <U>(v: U): [U, string] => Rt_c(v)("a"), Rt_e: Rt_H = <U>(y: U): U => y, Rt_f: Rt_H = Rt_e;
+sure([Rt_a(1)[0]("s"), Rt_b(Rt_box(2)).map(x => x.length).get(), Rt_d(3), Rt_f(4)].join() === "s,1,3,a,4", "generic functions inside generic functions");

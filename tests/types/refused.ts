@@ -862,3 +862,74 @@ export const Rr_u = ["x"]["[Symbol.iterator]"]; // refused
 export const Rr_v: (x: string) => number = Math.abs; // refused
 export const Rr_w = Promise.resolve; // refused
 export const Rr_x = (Math: { x: number; abs(n: number): number }): ((n: number) => number) => Math.abs; // refused
+export const Rs_b1 = (a: number[], i: number): void => { a[i] = 1; }; // refused
+export const Rs_b2 = (a: number[], i: number): void => { if (i < a.length) { a.pop(); a[i] = 1; } }; // refused
+export const Rs_b3 = (a: number[], i: number): void => { if (i < a.length) { i++; a[i] = 1; } }; // refused
+export const Rs_b4 = (a: number[], b: number[], i: number): void => { if (i < b.length) a[i] = 1; }; // refused
+export const Rs_b5 = (a: number[], i: number, f: () => void): void => { if (i < a.length) { f(); a[i] = 1; } }; // refused
+export const Rs_b6 = (a: number[], i: number, f: () => number): void => { if (i < a.length) a[i] = f(); }; // refused
+export const Rs_b7 = (a: number[], i: number): void => { if (i < a.length) a[i] = (a.pop(), a.pop(), 1); }; // refused
+export const Rs_b8 = (a: number[], i: number): void => { if (i < a.length) { const i = 99; a[i] = 1; } }; // refused
+export const Rs_b9 = (a: number[], i: number): void => { if (i < a.length) { const a: number[] = []; a[i] = 1; } }; // refused
+export const Rs_c1 = (a: number[], i: number): (() => void) | null => i < a.length ? () => { a[i] = 1; } : null; // refused
+export const Rs_c2 = (a: number[], i: number): void => { if (i < a.length) { a[i + 2] = 1; } }; // refused
+export const Rs_c3 = (a: number[], i: number): void => { if (i <= a.length) { a[i + 1] = 1; } }; // refused
+export const Rs_c4 = async (a: number[], i: number): Promise<void> => { if (i < a.length) { await null; a[i] = 1; } }; // refused
+export const Rs_c5 = (a: number[], i: number): void => { if (i < a.length) { a.length = 0; a[i] = 1; } }; // refused
+export const Rs_c6 = (a: number[], i: number, k: number): void => { if (i < a.length) { switch (k) { case 1: a.pop(); a.pop(); case 2: a[i] = 1; } } }; // refused
+export const Rs_c7 = (a: number[], i: number): void => { if (i < a.length) { try { a.pop(); a.pop(); throw 1; } catch { a[i] = 1; } } }; // refused
+export const Rs_c8 = (a: number[], i: number): void => { if (i < a.length) { try { a.pop(); a.pop(); } finally { a[i] = 1; } } }; // refused
+export const Rs_c9 = (a: number[], i: number): void => { if (i < a.length) { for (let k = 0; k < 9; k++) { a[i] = 1; a.pop(); } } }; // refused
+export const Rs_d1 = (a: number[], i: number): void => { if (a[i] !== undefined) { const k = Math.floor(i); a[k] = 1; } }; // refused
+export const Rs_d2 = (a: number[], i: number): void => { if (i < a.length || i > 5) a[i] = 1; }; // refused
+export const Rs_d3 = (a: number[], i: number): void => { if (i < a.length) { if (i > 2) { a.pop(); a.pop(); } a[i] = 1; } }; // refused
+export const Rs_d4 = <T>(a: T[], i: number, g: (x: T | undefined) => x is T, v: T): void => { const x = a[i]; if (g(x)) a[i] = v; }; // refused
+class Rs_P0 { n = 0; get a(): number[] { return this.n++ % 2 ? [] : [1, 2]; } f(i: number): void { if (i < this.a.length) this.a[i] = 1; } } export const Rs_d5 = Rs_P0; // refused
+export const Rs_d6 = (a: number[], i: number): void => { if (i < a.length) { [1].forEach(() => { a.pop(); }); a[i] = 1; } }; // refused
+export const Rs_d7 = (a: number[], i: number): void => { const n = a.length; a.pop(); a.pop(); if (i < n) a[i] = 1; }; // refused
+export const Rs_d9 = (a: readonly number[], i: number): void => { if (i < a.length) a[i] = 1; }; // refused
+export const Rs_e1 = (a: number[], i: number): void => { if (i < a.length) { const p = (x: unknown): x is string => { a.pop(); return typeof x === "string"; }; if (p(i)) return; a[i] = 1; } }; // refused
+export const Rs_e2 = (a: number[], i: number): void => { if (i < a.length) { a[i - 1.5] = 1; a[i * 2] = 1; } }; // refused
+export const Rs_e3 = (a: number[], i: number): void => { if (i < a.length) { const { length } = a; a.pop(); a.pop(); a[length] = 1; } }; // refused
+export const Rs_e4 = (o: { a: number[] }, i: number): void => { if (i < o.a.length) { o.a = []; o.a[i] = 1; } }; // refused
+export const Rs_e5 = (o: { a: number[] }, p: { a: number[] }, i: number): void => { if (i < o.a.length) { p.a = []; o.a[i] = 1; } }; // refused
+export const Rs_e6 = (a: number[], i: number): void => { if (i < a.length) { const g = (): number => a.pop() ?? 0; a[i] = g() + g() + g(); } }; // refused
+class Rs_Q0 { p = new Rs_P0(); f(i: number): void { if (i < this.p.a.length) this.p.a[i] = 1; } } new Rs_Q0().f(1); // refused
+export const Rs_x1 = (a: number[], i: number): void => { if (i < a.length) { const g = (): number => a.pop() ?? 0; const z = g() + g() + g(); a[i] = z; } }; // refused
+export const Rs_x2 = (a: number[], i: number): void => { if (i < a.length) { a[i] = a[i - 1] ?? (a.pop(), a.pop(), 0); } }; // refused
+export const Rs_x3 = (a: number[], i: number, o: { [k: string]: number }): void => { if (i < a.length) { a.splice(0, 9); a[i] = 1; } }; // refused
+export const Rs_x4 = (a: number[], i: number): void => { let b = a; if (i < b.length) { b = []; b[i] = 1; } }; // refused
+export const Rs_x5 = (a: number[], i: number): void => { let b = a; const g = (): void => { b = []; }; if (i < b.length) { g(); b[i] = 1; } }; // refused
+export const Rs_x6 = (a: number[], i: number): void => { if (i < a.length) { const n = i + 1; a[n] = 1; a.pop(); } else { a[i] = 1; } }; // refused
+export const Rs_x7 = (a: number[], i: number, b: boolean): void => { const x = a[i]; if (b ? x : 1) a[i] = 1; }; // refused
+export const Rs_x8 = (a: number[], i: number): void => { const x = a[i]; a.pop(); if (x !== undefined) a[i] = 1; }; // refused
+export const Rs_x9 = (a: number[], i: number, j: number): void => { let k = i; if (k < a.length) { [k] = [99]; a[k] = 1; } }; // refused
+export const Rs_y1 = (a: number[], i: number): void => { let k = i; if (k < a.length) { k += 7; a[k] = 1; } }; // refused
+export const Rs_y2 = (a: number[], i: number): void => { if (i < a.length) { a.pop(), a.pop(); a[i] = 1; } }; // refused
+export const Rs_y3 = (a: number[], i: number): void => { if (i < a.length) { if (a.pop() && a.pop()) a[i] = 1; } }; // refused
+export const Rs_y4 = (a: number[], i: number): void => { if (i < a.length && a.pop() && a.pop()) a[i] = 1; }; // refused
+export const Rs_y5 = (a: number[], i: number): void => { if (i < a.length) { const t = `${a.pop()}${a.pop()}`; a[i] = t.length; } }; // refused
+export const Rs_y6 = (a: number[], i: number): void => { if (i < a.length) { a.pop() ?? a.pop(); a[i] = 1; } }; // refused
+export const Rs_y7 = (a: number[], i: number): void => { if (i < a.length) { const { pop } = { pop: a.pop() }; a.pop(); a[i] = pop ?? 1; } }; // refused
+export const Rs_y8 = (a: number[], i: number): void => { a[i < a.length ? i : i] = 1; }; // refused
+export const Rs_y9 = (a: number[], i: number): void => { if (i < a.length) while (a.length > 0) { a.pop(); a[i] = 1; } }; // refused
+export const Rs_z1 = (a: number[], i: number): void => { for (; i < a.length; a.pop(), a[i] = 1) { a.pop(); a.pop(); } }; // refused
+interface Rt_Boxa<X> { map<U>(f: (x: X) => U): Rt_Boxa<U>; get(): X }
+export const Rt_g1 = <U>(b: Rt_Boxa<U>): Rt_Boxa<string> => b.map<string>(x => x); // refused
+export const Rt_g2 = <U>(b: Rt_Boxa<U>): Rt_Boxa<string> => b.map((x): string => x); // refused
+const Rt_ga = <X>(x: X) => <U>(u: U): X => x; export const Rt_g3 = <U>(v: U): string => Rt_ga(v)("a"); // refused
+type Rt_Ha = <T>(y: T) => T; export const Rt_g4 = <T>(x: T): void => { const k = (y: T): T => y; const h: Rt_Ha = k; h("a"); }; // refused
+export const Rt_g5 = <U>(b: Rt_Boxa<U>): U => b.map(x => 1).get(); // refused
+class Rt_Wa<X> { constructor(readonly x: X) {} on<U>(u: U): X { return this.x; } } export const Rt_g6 = <U>(w: Rt_Wa<U>): string => w.on("s"); // refused
+const Rt_mka = <X>(x: X): { m<U>(u: U): X } => ({ m: u => x }); export const Rt_g7 = <U>(v: U): string => Rt_mka(v).m("a"); // refused
+type Rt_Faa<X> = <U>(u: U) => X; export const Rt_g8 = <U>(f: Rt_Faa<U>): string => f("a"); // refused
+export const Rt_g9 = <T>(x: T): (<T>(y: T) => T) => y => x; // refused
+type Rt_Hb = <T>(y: T) => T;
+export const Rt_f1 = <T>(x: T): Rt_Hb => (y) => x; // refused
+export const Rt_f2 = <T>(x: T): Rt_Hb => <U>(y: U): U => x; // refused
+export const Rt_f3 = <T>(x: T): Rt_Hb => { const h: Rt_Hb = y => x; return h; }; // refused
+interface Rt_Gb { g<T>(y: T): T } export const Rt_f4 = <T>(x: T): Rt_Gb => ({ g: y => x }); // refused
+export function Rt_f5<T>(x: T): Rt_Hb { return function (y) { return x; }; } // refused
+class Rt_Kb<T> { constructor(private x: T) {} h(): Rt_Hb { return y => this.x; } } export const Rt_f6 = Rt_Kb; // refused
+interface Rt_Lb<T> { m(f: <T>(y: T) => T, x: T): T } export const Rt_f7: Rt_Lb<number> = { m: (f, x) => f("a") }; // refused
+type Rt_Mb<T> = { k: T; h: <T>(y: T) => T }; export const Rt_f8 = <T>(k: T): Rt_Mb<T> => ({ k, h: y => k }); // refused

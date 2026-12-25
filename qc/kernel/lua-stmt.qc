@@ -271,7 +271,7 @@
 (define (store-at table key h d tail)
   (fn (env)
     (let* ((ov (table env)) (kv (key env)) (v (h env)))
-      (begin (cond ((%null? v) (set-index-loop ov kv v d 0)) ((numbered? ov kv) (if (if (if (%lt 0 kv) (%le kv (%load ov T-N)) #f) (%null? (%load ov T-META)) #f) (item-put ov kv v) (if (next-item? ov kv) (item-add ov kv v) (set-index-far ov kv v d)))) (else (set-index-far ov kv v d)))
+      (begin (cond ((%null? v) (set-index-loop ov kv v d 0)) ((numbered? ov kv) (if (item-there? ov kv) (item-put ov kv v) (if (next-item? ov kv) (item-add ov kv v) (set-index-far ov kv v d)))) (else (set-index-far ov kv v d)))
              (tail env)))))
 (define (cs-field-set of t at h sc tail)
   (let ((o (cx of sc)) (k (const-str t sc)) (d (site-at at of sc)) (c (site-cache (put-line at) t sc)) (seen (seen-at (put-line at) t sc)) (r (recorded-at t sc)))

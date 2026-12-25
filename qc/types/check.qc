@@ -292,7 +292,7 @@
     ((TsDecl kind n tps ty) (st-declared env kind n tps ty))
     (else (st-loop env s))))
 (define (one-declared env kind d) (-> (SEnv Word Decl) SEnv)
-  (let ((in (match d ((Declarator p _) (if (%eq? (plain-name p) "") (after-decl env d) env))))) (aliased (decl-now (after-decl (more-vars in (decl-binds in kind d)) d) kind d) kind d)))
+  (let ((in (match d ((Declarator p _) (if (%eq? (plain-name p) "") (after-decl env d) env))))) (learn-declared (aliased (decl-now (after-decl (more-vars in (decl-binds in kind d)) d) kind d) kind d) d)))
 (define (decl-now env kind d) (-> (SEnv Word Decl) SEnv)
   (match d
     ((Declarator p v)
