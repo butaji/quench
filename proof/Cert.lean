@@ -158,7 +158,7 @@ structure Steps where
   rows : Array ((String × String) × List T × List T) := #[]
   slot : Option (T × Int) := none
   met : Array ((String × String) × List T) := #[]
-  last : Array ((String × String) × Nat × Int) := #[]
+  last : Array ((String × String) × Nat × Int × Bool) := #[]
   opened : List String := []
   seen : Nat := 0
 
@@ -189,9 +189,25 @@ partial def same (P : Array (String × T)) (row : String × String) (r t : T) : 
     same again (.call g next)
     let .ite _ _ stop' := (← P.toList.lookup g).over next | failure
     same stop stop'
-    if let (.var i, some n) := (i, int? n) then modify fun m => { m with last := m.last.push (row, i, n) }
+    if let (.var i, some n) := (i, int? n) then modify fun m => { m with last := m.last.push (row, i, n, false) }
   | .op o as, .op p bs => if o == p && as.length == bs.length then (as.zip bs).forM fun (a, b) => same a b else failure
-  | .ite c a b, .ite c' a' b' => same c c'; same a a'; same b b'
+  | .ite c a b, .ite c' a' b' => do
+    -- A rotated countdown compares the next counter instead of the current one.
+    if let (.op "lt" [.op "add" [i, k], lo], .op "lt" [j, bound], .call g next) := (c, c', b') then
+      if i == j && k == int (-1) && lo == bound && g == row.2 then
+        same b b'
+        let .ite _ stop _ := (← P.toList.lookup g).over next | failure
+        same a stop
+        if let (.var i, some n) := (i, int? lo) then modify fun m => { m with last := m.last.push (row, i, n, true) }
+        return
+    same c c'; same a a'; same b b'
+  | .call f as, .ite c a b => do
+    -- A shared call can take its selected argument from either branch.
+    -- Split only the search for rows. Lean checks the original bodies.
+    let some i := as.findIdx? (fun | .ite d _ _ => c == d | _ => false) | failure
+    let .ite _ x y := as[i]! | failure
+    same (.call f (as.set i x)) a
+    same (.call f (as.set i y)) b
   | .call f as, .call g bs => do
     -- arguments that are calls themselves go in step too, and are one unknown value after that
     let calls (xs : List T) := (List.range xs.length).filter fun k => !(xs[k]!).calls.isEmpty
@@ -306,11 +322,12 @@ def inStep (R P : Array (String × T)) (f g : String) (as bs : List S) : Option 
   let all := common ((as ++ bs).map arg) ((as ++ bs).map arg)
   let m ← settle R P { rows := #[((f, g), all.take as.length, all.drop as.length)], met := #[((f, g), as.map arg)] } 20
   -- what a row counts with, and from where to where
-  let counts (key : String × String) (as : List T) : Option (Nat × Int × Int) := do
-    let (_, i, hi) ← m.last.find? (·.1 == key)
+  let counts (key : String × String) (as : List T) : Option (Nat × Int × Int × Bool) := do
+    let (_, i, endAt, down) ← m.last.find? (·.1 == key)
     let k ← as.idxOf? (.var i)
     let first := (m.met.filter (·.1 == key)).filterMap fun c => c.2[k]? >>= int?
-    return (i, ← first.foldl (fun lo n => some (min (lo.getD n) n)) none, hi)
+    let edge ← first.foldl (fun a n => some ((if down then max else min) (a.getD n) n)) none
+    return if down then (i, endAt, edge, true) else (i, edge, endAt, false)
   guard (m.slot.isNone || m.rows.size == 1)
   let isSlot (x : T) := (m.slot.map (·.1)) == some x
   let row : (String × String) × List T × List T → String := fun (key@(f, g), as, bs) =>
@@ -326,7 +343,9 @@ def inStep (R P : Array (String × T)) (f g : String) (as bs : List S) : Option 
       | some (p, i) => s!", ans := fun as v h _ h' => ∃ l, as[{(as.idxOf? p).getD 0}]? = some (.ref l) ∧ h' = h.put l {i} v, once := 1"
       | none => ""
     let (free, within) := match count with
-      | some (_, lo, hi) => ("i : Int" :: free.filter (· != "i"), s!"({lo} ≤ i ∧ i ≤ {hi}) ∧ ")
+      | some (_, lo, hi, down) =>
+        let range := if down then s!"Down {lo} i {hi}" else s!"({lo} ≤ i ∧ i ≤ {hi})"
+        ("i : Int" :: free.filter (· != "i"), range ++ " ∧ ")
       | none => (free, "")
     let ex := String.join (free.map fun x => s!"∃ {x}, ")
     s!"\{ f := {index R f}, g := {index P g}, args := fun M as bs => {ex}{within}as = [{", ".intercalate (as.map shown)}] ∧ bs = [{", ".intercalate (bs.map shown)}]{ans} }"

@@ -261,6 +261,18 @@ theorem in_step {R T} (rows : List Row)
 theorem wrap_id {n : Int} (h : -2 ^ 62 ≤ n) (h' : n ≤ 2 ^ 62) : wrap n = n := by
   unfold wrap; rw [Int.bmod_def]; omega
 
+/-- A rotated countdown executes its body before testing the next counter. -/
+structure Down (lo i hi : Int) : Prop where
+  lower : lo ≤ i
+  upper : i ≤ hi
+
+theorem down_step {lo i hi : Int} (h : Down lo i hi) (a : 0 ≤ lo) (b : hi ≤ 2 ^ 61) :
+    wrap (i + -1) = i + -1 ∧ decide (i < lo) = false ∧
+    ((i = lo ∧ decide (i + -1 < lo) = true) ∨ (lo ≤ i + -1 ∧ decide (i + -1 < lo) = false)) := by
+  obtain ⟨_, _⟩ := h
+  simp only [decide_eq_true_eq, decide_eq_false_iff_not]
+  exact ⟨wrap_id (by omega) (by omega), by omega, by omega⟩
+
 theorem next_id {lo i hi : Int} (l : lo ≤ i) (h : i ≤ hi) (a : 0 ≤ lo) (b : hi ≤ 2 ^ 61) : wrap (i + 1) = i + 1 :=
   wrap_id (by omega) (by omega)
 
@@ -351,6 +363,7 @@ def bounds : TacticM (Array Term) := withMainContext do
   (← getLCtx).foldlM (init := #[]) fun found d => do
     if d.isImplementationDetail then return found
     let ty ← instantiateMVars d.type
+    if ty.isAppOfArity ``Eq 3 && ty.getArg! 0 == mkConst ``Bool then return found.push (← Term.exprToSyntax d.toExpr) else
     if (ty.isAppOfArity ``LE.le 4 || ty.isAppOfArity ``Eq 3 || ty.isAppOfArity ``Ne 3) && ty.getArg! 0 == mkConst ``Int then return found.push (← Term.exprToSyntax d.toExpr) else return found
 
 /-- Runs the program's side to its end, one goal for each way it can go. A call of a function in the list, one
@@ -454,6 +467,11 @@ macro "by_steps" rows:ident R:ident T:ident "[" helpers:num,* "]" : tactic => `(
     intro as bs h v h₁ c ha ht
     repeat (obtain ⟨_, ha⟩ : ∃ _, _ := ha)
     first
+      | (obtain ⟨range, ha, hb⟩ : Down _ _ _ ∧ _ ∧ _ := ha
+         subst ha hb
+         obtain ⟨down, before, step⟩ := down_step range (by decide) (by decide)
+         obtain ⟨lo, hi⟩ := range
+         rcases step with ⟨last, doneTest⟩ | ⟨more, continueTest⟩)
       | (obtain ⟨⟨lo, hi⟩, ha, hb⟩ : ((_ : Int) ≤ _ ∧ (_ : Int) ≤ _) ∧ _ ∧ _ := ha
          subst ha hb
          have up := next_id lo hi (by decide) (by decide)
