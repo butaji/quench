@@ -4,7 +4,7 @@
   (let ((start (%load c 3))) (if (%null? start) 0 (if (%null? (%load c 0)) (let ((made (start))) (begin (%store c 0 made) (%store c 1 made) 0)) 0))))
 (define (code-of c turn unit) (-> (Compiler truth (seq any)) (-> (int) int)) (changes c)
   (begin (mapped-in c)
-         (fn (x) (let* ((_ (started-in c)) (compile (if turn (%load c 1) (%load c 0))) (main (if (%null? compile) compile (compile unit statics-next code-next x)))) (if (%null? main) 0 main)))))
+         (fn (x) (let* ((_ (started-in c)) (compile (if turn (%load c 1) (%load c 0))) (main (if (if (%null? compile) #t (%null? unit)) (quote ()) (compile unit statics-next code-next x)))) (if (%null? main) 0 main)))))
 (define (hot-heat policy) (heat-by (if (%null? policy) policy (with-again policy)) ""))
 (define (heat-by policy from) (if (%null? policy) policy (heat-from policy from)))
 (define (heat-from policy from)
