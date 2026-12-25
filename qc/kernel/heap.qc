@@ -697,7 +697,7 @@
          (z (gc-zero (gc-st S-LINES) (gc-line bits)))
          (young (gc-old-up (%add weak (%shl (%add (%word weak) 1) 3)) BLOCK-BYTES))
          (s0 (gc-set S-BASE lo)) (s1 (gc-set S-HEAP-LO young)) (s2 (gc-set S-FRONTIER young)) (s3 (gc-set S-SCAN young)) (s4 (gc-set S-BIG young))
-         (s5 (heap-budget! (%mul 2 MIN-BUDGET))) (s6 (gc-set S-LIVE 0)) (si (gc-set S-IDLE 0)) (s8 (gc-set S-KEPT 0)) (s9 (gc-set S-MINORS MINORS-MOST)) (s10 (gc-set S-ALONE 0)) (s11 (gc-set S-DULL 0)) (s7 (gc-set S-EPOCH e)))
+         (s5 (heap-budget! (%mul 2 MIN-BUDGET))) (s6 (gc-set S-LIVE 0)) (si (gc-set S-IDLE 0)) (s8 (gc-set S-KEPT 0)) (s9 (gc-set S-MINORS 0)) (s10 (gc-set S-ALONE 0)) (s11 (gc-set S-DULL 0)) (s7 (gc-set S-EPOCH e)))
      (let ((o (gc-set S-BITS bits))) 1))))
 (gc-seal-globals
  (fn (from to ms lo bits e)

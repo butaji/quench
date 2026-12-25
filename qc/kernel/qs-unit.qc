@@ -177,7 +177,7 @@
                   (map (fn (c) (code-place where base (resolve cx c))) (code-at cx CODES))
                   (%load l 0)
                   (if (num-at cx OPEN) (map (fn (r) (export-row where r)) (%cons (quote (kq.apply1 helper kq.apply1)) out)) (quote ()))
-                  (if (if (pair? ranks) (pair? (%cdr ranks)) #f) (line-map base (%load l 1)) "")
+                  (if (pair? ranks) (line-map base (%load l 1)) "")
                   (literals (%load l 1) where)
                   (if (pair? ranks) (part-sites (%load l 1)) "")))))))))
 (define (base-of x) (-> (sym) sym)

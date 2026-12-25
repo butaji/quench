@@ -264,7 +264,7 @@
   (if (same-code? st c t) t (let* ((known (fn (e) (known-const st e))) (w (watched st t c)) (s (facts-kept st (spans known w))) (m (watched st w (roomed s w)))) (typed-part st t (watched st m (spanned known s m)) n))))
 (define (finish-whole st ds main) (-> (sxb hdefs rterm) (pair rterm rnames)) (begin (ask! st (list (quote level) 2)) (finish st ds main)))
 (define (typed-late st t n) (-> (sxb rterm int) rterm)
-  (let ((c (knots-tied st (typed-again st (if (%lt 0 (%load st R-LEVEL)) (placed-on st (typed-on st t n #f) n) (watched st t (others-same t))) n) n)))
+  (let ((c (knots-tied st (typed-again st (if (%lt 0 (%load st R-LEVEL)) (placed-on st (typed-on st t n #f) n) (tails-same (ways-apart st (watched st t (others-same t))))) n) n)))
     (if (%lt 0 (%load st R-LEVEL)) (let ((w (slots-told st (tails-same (ways-apart st c)) 8))) (if (%eq? w c) c (typed-again st w n))) c)))
 (define (other-mark? t) (head-is? t (quote kind-other)))
 (define (tails-same t) (-> (rterm) rterm)
