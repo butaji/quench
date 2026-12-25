@@ -36,7 +36,9 @@ pub fn print(unit: W, module: &mut Unit) -> R<Vec<(String, FuncId, Vec<String>)>
     for ((head, words, text), (_, id)) in codes.iter().zip(&ids) {
         let Some(mut built) = module.kept(*id, text) else { continue };
         built.names = items(cdr(*head)).into_iter().map(sym).collect::<R<_>>()?;
+        let read_at = m.static_next();
         built.func = function(words.map_or_else(|| line(text.lines().nth(1).unwrap_or("")), Ok)?, &ops, module.call_conv())?;
+        m.static_from(read_at);
         if !module.mapped { built.func.srclocs.clear() }
         fresh.push(built);
     }
