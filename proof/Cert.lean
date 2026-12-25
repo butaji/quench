@@ -292,7 +292,13 @@ def counted (R P : Array (String × T)) (as bs : List S) : Option String := do
   let #[(_, body)] := R | none
   let #[(_, loop)] := P | none
   let vars := (List.range 9).map T.var
-  let .ite (.op "eq" [.var i, .var e]) (.ite (.op "eq" [_, .lit n]) end_ _) (.call _ again) := body.over vars | none
+  -- With i ≤ e ≤ n, an equality test and a reversed strict branch
+  -- give the same three cases. Keep the original tests in the proof.
+  let (i, e, n, end_, again) ← match body.over vars with
+    | .ite (.op "eq" [.var i, .var e]) (.ite (.op "eq" [.var j, .lit n]) end_ _) (.call _ again)
+    | .ite (.op "lt" [.var i, .var e]) (.call _ again) (.ite (.op "lt" [.var j, .lit n]) _ end_) =>
+      if j == e then some (i, e, n, end_, again) else none
+    | _ => none
   guard (again[i]? == some (.op "add" [.var i, int 1]) && again[e]? == some (.var e))
   let steps (k : Nat) := (loop.over vars).calls.all fun c => c.2[k]? == some (.op "add" [.var k, int 1])
   -- the parameter that counts, and those the loop carries, on both sides

@@ -352,6 +352,7 @@ theorem add_after_one {M x v} (prod : apply M .mul [x, .int 1] = some v) (s : Va
 
 theorem add_int {M a b} : apply M .add [.int a, .int b] = some (.int (wrap (a + b))) := rfl
 theorem le_int {M a b} : apply M .le [.int a, .int b] = some (bit (a ≤ b)) := rfl
+theorem strict_of_ne {i j : Int} (le : i ≤ j) (ne : i ≠ j) : i < j := by omega
 theorem lt_int {M a b} : apply M .lt [.int a, .int b] = some (bit (a < b)) := rfl
 theorem eq_int {M a b} : apply M .eq [.int a, .int b] = some (bit (a = b)) := rfl
 theorem truthy_bit {p : Prop} [Decidable p] : truthy (bit p) = decide p := by by_cases h : p <;> simp [bit, truthy, h]
@@ -373,7 +374,7 @@ def bounds : TacticM (Array Term) := withMainContext do
     if d.isImplementationDetail then return found
     let ty ← instantiateMVars d.type
     if ty.isAppOfArity ``Eq 3 && ty.getArg! 0 == mkConst ``Bool then return found.push (← Term.exprToSyntax d.toExpr) else
-    if (ty.isAppOfArity ``LE.le 4 || ty.isAppOfArity ``Eq 3 || ty.isAppOfArity ``Ne 3) && ty.getArg! 0 == mkConst ``Int then return found.push (← Term.exprToSyntax d.toExpr) else return found
+    if (ty.isAppOfArity ``LT.lt 4 || ty.isAppOfArity ``LE.le 4 || ty.isAppOfArity ``Eq 3 || ty.isAppOfArity ``Ne 3) && ty.getArg! 0 == mkConst ``Int then return found.push (← Term.exprToSyntax d.toExpr) else return found
 
 /-- Runs the program's side to its end, one goal for each way it can go. A call of a function in the list, one
     the residual has no call of, is opened where it stands. -/
@@ -423,7 +424,7 @@ elab_rules : tactic | `(tactic| run_residual) => do
   let found := (← bounds) ++ found
   evalTactic (← `(tactic| try simp only [ev, evs, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind_some,
     Option.bind_none, ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero, sub_one, add_int, le_int, lt_int, eq_int,
-    truthy_bit, decide_true, decide_false, decide_eq_true_eq, $[$found:term],*]))
+    truthy_bit, Int.lt_irrefl, decide_true, decide_false, decide_eq_true_eq, $[$found:term],*]))
   unless (← getUnsolvedGoals).isEmpty do withMainContext do
     if let some e := waiting (← instantiateMVars (← getMainTarget)) (·.getAppFn.isFVar) then
       let as ← Term.exprToSyntax (e.getArg! 1)
@@ -526,12 +527,14 @@ macro "by_counting" R:ident T:ident at_:ident arg:ident ans:ident lo:term:max ne
            intro CR e he hen
            refine ⟨fun ne x hx cx hc => ?_, fun eq ne x hx cx hc => ?_, fun eq en => ?_⟩
            · simp only [$arg:ident, $R:ident, List.getElem?_cons_zero, Option.bind_some] at hc ⊢
+             have strict := strict_of_ne he ne
              run_residual
              simp [apply, bit, truthy, ne, w1, hc]
              try omega
            · subst eq
              simp only [$arg:ident, $R:ident, List.getElem?_cons_zero, Option.bind_some] at hc ⊢
              have w2 : wrap (i + 4096) = i + 4096 := wrap_id (by omega) (by omega)
+             have strict := strict_of_ne hen ne
              run_residual
              exact ⟨4, by omega, by simp [apply, bit, truthy, ne, w1, w2, hc]; try omega⟩
            · subst eq en
