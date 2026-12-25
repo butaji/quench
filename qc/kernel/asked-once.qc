@@ -1,4 +1,4 @@
-(define (asked-once known s t late) (-> (snlook snst rterm truth) rterm) (ao-walk known s (kn-late (kn-on (quote ())) late) t))
+(define (asked-once known s t) (-> (snlook snst rterm) rterm) (ao-walk known s (kn-late (kn-on (quote ()))) t))
 (define (ao-walk known s env t) (-> (snlook snst snfacts rterm) rterm)
   (let ((in (fn (m x) (ao-walk known s m x))))
     (cond ((not (pair? t)) t) ((quoted? t) t)

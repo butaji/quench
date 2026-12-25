@@ -100,7 +100,7 @@
 (define (kn-fetch? r) (if (pair? r) (reads-slot? (%car r)) #f))
 (define KN-AGE (quote %age))
 (define KN-LATE "late")
-(define (kn-late env late) (-> (snfacts truth) snfacts) (if late (names-put env KN-LATE SN-BIT) env))
+(define (kn-late env) (-> (snfacts) snfacts) (names-put env KN-LATE SN-BIT))
 (define (kn-late? env) (-> (snfacts) truth) (pair? (names-get env KN-LATE)))
 (define (kn-on env) (names-put env KN-AGE (list 1 0 0)))
 (define (kn-age env) (let ((e (names-get env KN-AGE))) (if (pair? e) (cadr (%cdr e)) -1)))
