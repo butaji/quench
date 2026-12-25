@@ -70,7 +70,7 @@ if [ "${1:-}" = row ]; then
   exec "$2" check "$3"
 fi
 # Whether this container runs a check or a measurement outside this helper's own session.
-measuring() { ps -eo sid=,args= | awk -v me="$(ps -o sid= -p $$)" '$1 != me+0 && /qx (check|prof)|valgrind|push\.sh( |$)/ && !/push\.sh help/ && !/awk/ { found=1 } END { exit !found }'; }
+measuring() { if ps -eo sid=,args= >/dev/null 2>&1; then ps -eo sid=,args= | awk -v me="$(ps -o sid= -p $$)" '$1 != me+0 && /qx (check|prof)|valgrind|push\.sh( |$)/ && !/push\.sh help/ && !/awk/ { found=1 } END { exit !found }'; else ps -eo pgid=,args= | awk -v me="$(ps -o pgid= -p $$)" '$1 != me+0 && /qx (check|prof)|valgrind|push\.sh( |$)/ && !/push\.sh help/ && !/awk/ { found=1 } END { exit !found }'; fi; }
 claim() { local r; [ ! -e "$O/want" ] || return 1; for r in $1; do [ ! -e "$O/$r.claim" ] || return 1; done; for r in $1; do beating "$O/$r.claim" 2>/dev/null & BEATS="$BEATS $!"; done; }
 give_back() { local r; kill $BEATS 2>/dev/null || true; for r in $1; do [ -f "$O/$r.passed" ] || [ ! -d "$O" ] || { rm -f "$O/$r.claim"; touch "$O/$r.failed"; }; done; }
 help_row() {
@@ -92,7 +92,7 @@ help_tree() {
   for r in $2; do if grep -qx "$r" "$O/want"; then help_row "$r" & fi; done; wait
 }
 if [ "${1:-}" = help ]; then
-  [ "$(ps -o sid= -p $$)" -eq $$ ] || exec setsid -w bash "$0" help
+  ! command -v setsid >/dev/null 2>&1 || [ "$(ps -o sid= -p $$)" -eq $$ ] || exec setsid -w bash "$0" help
   HERE=$PWD; T=$PWD/target/help; [ -e "$T/.git" ] || { git fetch -q origin "$B"; git worktree add -q --detach "$T" "origin/$B"; }
   cd "$T"; mkdir -p target "$OFFERS"
   tests_linked "$HERE" || exit 1
@@ -180,7 +180,7 @@ record_red() {
   over "$1" | while read -r row v; do
     old=$(cut -d' ' -f1 "$REPAIRS/$row.red" 2>/dev/null || true)
     if [ -z "$old" ]; then echo "$v since ${SINCE:-the push of} $by" > "$REPAIRS/$row.red"
-    elif [ "$v" -lt "$old" ]; then sed -i "s/^[0-9]*/$v/" "$REPAIRS/$row.red"; fi
+    elif [ "$v" -lt "$old" ]; then sed "s/^[0-9]*/$v/" "$REPAIRS/$row.red" > "$REPAIRS/$row.red.new" && mv "$REPAIRS/$row.red.new" "$REPAIRS/$row.red"; fi
   done
   sed -n 's/^law \([^ ]*\) ok$/\1/p' "$1" | grep -v '^open-' | while read -r row; do rm -f "$REPAIRS/$row.red" "$REPAIRS/$row"; done
   if grep -q '^check: PASS' "$1"; then find "$REPAIRS" -type f ! -name 'open-*.red' -delete; fi
@@ -197,7 +197,7 @@ if [ "${1:-}" = measure-tip ]; then
   # A row whose limit only the measuring tree has is judged by that limit.
   mkdir -p target
   rows < "$HERE/${WRITTEN[0]}" | awk 'NR==FNR { tip[$1]; next } !($1 in tip) { printf " (%s)", $0 }' <(rows < "${WRITTEN[0]}") - > target/more-limits
-  sed -i "\$ s/)\$/$(cat target/more-limits))/" "${WRITTEN[0]}"
+  sed "\$ s/)\$/$(cat target/more-limits))/" "${WRITTEN[0]}" > "${WRITTEN[0]}.new" && mv "${WRITTEN[0]}.new" "${WRITTEN[0]}"
   cargo build --release --quiet; ./target/release/qx check "${@:2}" 2>&1 | tee "$LOG" || true
   SINCE="or before" record_red "$LOG"; say_red; exit
 fi

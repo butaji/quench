@@ -122,7 +122,7 @@
   (let ((g (%symcat (quote /tmp/qx-check-jones-0-) (base-name f)))) (begin (%sys-write g (without-rounds (text-or-empty (%sys-read f)))) g)))
 (define (jones-speed) (-> () (seq Law)) (with-references (fn (names refs) (speed-for names))))
 (define (speed-for names) (-> ((seq sym)) (seq Law))
-  (let* ((ps (drop names 1)) (m (len ps)) (_ (run-within (map (fn (l) (list (qx) (quote show) (quote compiler-image) (%symcat "x." l))) (quote (lua js))) 300000))
+  (let* ((ps (drop names 1)) (m (len ps)) (_ (run-within (map (fn (l) (list (qx) (quote show) (quote compiler-image) (%symcat "x." l))) (quote (lua js))) (HANG-MS)))
          (files (concat (map (fn (e) (map (fn (n) (%symcat n e)) ps)) (quote (".js" ".lua" ".qc")))))
          (empties (map (fn (e) (%symcat (text-or-empty (kid names 0)) e)) (quote (".js" ".lua"))))
          (rs (run-all (map (fn (f) (list (qx) (quote prof) (quote count) f)) (app (app files (map no-rounds files)) empties)))))
