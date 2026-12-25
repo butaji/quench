@@ -8,6 +8,19 @@
 (define (ways-out f b) (-> (Fn int) (seq Way)) (let ((is (body-of f b))) (if (pair? is) (i-edges (%car is)) (quote ()))))
 (define (cold-block? f b) (-> (Fn int) truth) (%eq (num-of (f-cold f) b) 1))
 (define (in-loop? f b) (-> (Fn int) truth) (%eq (num-of (f-loop f) b) 1))
+; An edge to a block that only goes on leads to where that one goes.
+(define (straight! f b nb) (-> (Fn int int) int) (fills f)
+  (if (%lt b nb)
+      (let ((is (body-of f b)))
+        (begin (if (if (pair? is) (some-passes-on? f (i-edges (%car is)) b) #f)
+                   (let ((i (%car is))) (begin (%store (f-bodies f) b (%cons (Inst (i-op i) (i-ty i) (i-v i) (i-args i) (i-x i) (map (fn (e) (onward f e b 8)) (i-edges i)) (i-at i)) (%cdr is))) 0)) 0)
+               (straight! f (%add b 1) nb))) 0))
+(define (some-passes-on? f es b) (-> (Fn (seq Way) int) truth) (if (pair? es) (if (passes-on? f (e-to (%car es)) b) #t (some-passes-on? f (%cdr es) b)) #f))
+(define (passes-on? f to b) (-> (Fn int int) truth)
+  (if (if (%eq to b) #t (pair? (row-of (f-params f) to))) #f
+      (let ((is (body-of f to))) (if (pair? is) (if (pair? (%cdr is)) #f (%eq (i-op (%car is)) 48)) #f))))
+(define (onward f e b most) (-> (Fn Way int int) Way)
+  (if (if (%lt 0 most) (passes-on? f (e-to e) b) #f) (let ((es (ways-out f (e-to e)))) (if (pair? es) (onward f (%car es) b (%sub most 1)) e)) e))
 (define (walked f seen b acc) (-> (Fn Nums int (seq int)) (seq int)) (fills seen)
   (if (%eq (num-of seen b) 1) acc
       (let* ((_ (num-put! seen b 1)) (es (ways-out f b))) (%cons b (walked-ways f seen es 1 (walked-ways f seen es 0 acc))))))
@@ -41,10 +54,9 @@
 (define (cool-consts! f) (-> (Fn) int) (fills f)
   (if (%eq (tally f F-LOOP-CALLS) 0) 0 (each-int (fn (v) (num-put! (f-hot f) v 0)) 0 (n-vals (f-n f)))))
 ;; What a register is worth to a value: its uses, spread over the blocks that it lives through.
-(define (weigh! f order) (-> (Fn (seq int)) int) (fills f)
-  (let ((spans (nums-of (n-vals (f-n f)) 1)))
+(define (weigh! f spans order) (-> (Fn Nums (seq int)) int) (fills f spans)
     (begin (each (fn (b) (each (fn (v) (num-add! spans v 1)) (row-of (f-in f) b))) order)
-           (each-int (fn (v) (num-put! (f-weight f) v (%div (%mul 64 (num-of (f-weight f) v)) (num-of spans v)))) 0 (n-vals (f-n f))))))
+           (each-int (fn (v) (num-put! (f-weight f) v (%div (%mul 64 (num-of (f-weight f) v)) (%add 1 (num-of spans v))))) 0 (n-vals (f-n f)))))
 (define (count-folded! f b i n) (-> (Fn int Inst int) int) (fills f)
   (let ((v (i-v i)))
     (case (i-op i)

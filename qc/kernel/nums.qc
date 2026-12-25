@@ -6,6 +6,8 @@
 (define (num-of t k) (-> (Nums int) int) (%load t k))
 (define (num-put! t k v) (-> (Nums int int) int) (fills t) (begin (%store t k v) 0))
 (define (nums-of n v) (-> (int int) Nums) (InNums (arr n v)))
-;; The numbers of a list that was made last first, in their order.
-(define (nums-back xs n) (-> ((seq int) int) Nums) (let ((t (nums-of n 0))) (begin (back-into! t xs (%sub n 1)) t)))
+;; The same numbers with room for N.
+(define (nums-wide t n) (-> (Nums int) Nums) (InNums (%grown t n 0)))
+(define (nums-list t n acc) (-> (Nums int (seq int)) (seq int)) (if (%eq n 0) acc (nums-list t (%sub n 1) (%cons (num-of t (%sub n 1)) acc))))
+;; The numbers of a list that was made last first, in their order up to the place I.
 (define (back-into! t xs i) (-> (Nums (seq int) int) int) (fills t) (if (pair? xs) (begin (num-put! t i (%car xs)) (back-into! t (%cdr xs) (%sub i 1))) 0))
