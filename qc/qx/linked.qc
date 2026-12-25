@@ -20,7 +20,7 @@
     (if (%null? as) (quote ()) (if (if (img-name? (%car as)) #t (%eq? (%car as) "")) (%car as) (quote ())))))
 (define (kept-names) (let ((as (%cdr (%sys-args)))) (if (pair? as) (if (%eq? (%car as) ".aot-keep") as (quote ())) (quote ()))))
 (define (run-linked p) (let ((r ((%sys-link p)))) (if (%eq? r "") r (linked-end r))))
-(define (linked-end r)
+(define (linked-end r) (-> ((or data block fn)) (or sym (pair sym sym)))
   (case (%kind r) ((list) (%cons (quote error) (%sys-text (%cdr r)))) ((fn) (%cons (quote error) "the program ran nothing: it returned a function")) (else (%sys-text r))))
 (define (run-main go) (let ((p (linked-program))) (if (%null? p) (ran (asked go)) (run-linked p))))
 (define (in-file argv usage go)
