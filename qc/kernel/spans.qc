@@ -182,7 +182,7 @@
   (let ((h (%car t)))
     (let ((r (sn-args st s env (if (sym? h) (%cdr t) t) (quote ()))))
       (cond ((any? no-value? (%car r)) (%cons NEVER-FACTS (%cdr r)))
-            ((not (sym? h)) (%cons ANY-FACTS (%cdr r)))
+            ((not (sym? h)) (%cons (called-as (cadr st) (fact-at-place (%car r) 0)) (%cdr r)))
             ((if (%eq? (sn-by s) h) (pair? (names-get (sn-facts s) (rd-key h))) #f) (%cons (sn-known s h) (%cdr r)))
             ((pair? (names-get (sn-defs s) h)) (let ((s2 (sn-asked (sn-opened st (%cdr r) h (sn-params s h) (%car r)) h))) (%cons (sn-known s2 h) s2)))
             (else (%cons (facts-meet (read-facts (cadr st) h (%car r) t) (answer-facts st h (%car r) (twin-args? (rd-args t)))) (%cdr r)))))))
