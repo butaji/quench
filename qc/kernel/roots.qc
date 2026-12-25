@@ -187,6 +187,7 @@
                 ((88 89 92 94) (begin (operand-on! j 16) (read-on! j (%add 16 f)) (safe-to! j (%add 16 f))))
                 ((58 194) (begin (operand-on! j 16) (byte-on! j) (safe-to! j (%add 16 f))))
                 ((175) (let* ((a (read-on! j f)) (b (operand-on! j 0))) (made-on! j f (shifted-on (if (%eq (what-on a) ON-PART) a b)))))
+                ((186) (begin (operand-on! j 0) (byte-on! j) (if (%eq f 4) 0 (unknown! j (list 15 op)))))
                 ((182 183) (begin (operand-on! j 0) (put-on! j f (on ON-SAFE 0))))
                 (else (unknown! j (list 15 op)))))))))
 ;; What is kept on the stack for the caller may be anything: nothing reads it here.
@@ -319,7 +320,7 @@
 (define (word-said? i) (-> ((seq data)) truth) (if (head? i (quote word-name)) #t (if (head? i (quote is)) (if (sym? (kid i 1)) (not (%eq (%and (int-in-term (kid i 2)) KIND-FOLLOW) 0)) #f) #f)))
 (define (tells? k) (-> (int) truth) (not (%eq (%and k (%or KIND-FOLLOW (%or KIND-NUMBER KIND-KEPT))) 0)))
 (define (told-given! said b) (-> (Marks (seq data)) int) (fills said)
-  (each (fn (i) (if (head? i (quote given)) (each2 (fn (p k) (if (tells? (int-in-term k)) (tab-set said (name-in-term (if (pair? p) (kid p 0) p)) 1) 0)) (all-kids (kid b 2)) (all-kids (kids-from i 1))) 0)) (all-kids (kids-from b 3))))
+  (each (fn (i) (if (head? i (quote given)) (each2 (fn (p k) (if (tells? (kind-stated k)) (tab-set said (name-in-term (if (pair? p) (kid p 0) p)) 1) 0)) (all-kids (kid b 2)) (all-kids (kids-from i 1))) 0)) (all-kids (kids-from b 3))))
 (define (typed-load? i) (-> ((seq data)) truth) (if (head? i (quote =)) (if (%eq? (kid i 2) (quote load)) (%eq? (%kind (kid i 3)) (quote int)) #f) #f))
 (define (tagged-form? i) (-> ((seq data)) truth) (if (head? i (quote =)) (if (%eq? (kid i 2) (quote bor)) (%eq? (kid i 4) (%shl -1 48)) #f) #f))
 (define (homes-of-block b) (-> ((seq data)) (seq sym)) (app (map (fn (p) (name-in-term (if (pair? p) (kid p 0) p))) (all-kids (kid b 2))) (concat-map (fn (i) (if (head? i (quote =)) (list1 (name-in-term (kid i 1))) (quote ()))) (all-kids (kids-from b 3)))))
@@ -465,7 +466,7 @@
   (in-world term (fn (imports open typed body)
     (let* ((n (printer-room imports body)) (cx (printer-context 8 8 (quote kq.main) open typed 4096 n)))
       (ended (reset (Done (let ((t (read-in! cx imports body n)))
-        (begin (if (%eq? harm (quote nameless)) (print-known! cx t (ints-of 0 (fn (_) NO-ROW) (marked (quote ())))) (print-init! cx t (if (num-at cx OPEN) (open-fns cx body t) (marked (quote ()))))) (fobjs-in-order! cx) (place! cx (%add (num-at cx NSYMS) (%mul 2 (num-at cx NFOBJ))) (lsort (names-at cx GORDER) sym-less?))
+        (begin (if (%eq? harm (quote nameless)) (print-known! cx t (ints-of (Lit 0) (fn (_) NO-ROW) (fn (_) SN-ANY) (marked (quote ())))) (print-init! cx t (if (num-at cx OPEN) (open-fns cx body t) (marked (quote ()))))) (fobjs-in-order! cx) (place! cx (%add (num-at cx NSYMS) (%mul 2 (num-at cx NFOBJ))) (lsort (names-at cx GORDER) sym-less?))
                (if (%eq? harm (quote counted)) (kinds-counted (map (fn (f) (%load (simplified cx f (num-at cx STATE)) 0)) (unit-fns cx))) (if (%eq? harm (quote kept)) (unit-judged-kept x cx (unit-fns cx) (app (concat-map import-entry imports) (symtab cx (lsort (names-at cx GORDER) sym-less?))) (num-at cx STATE)) (unit-judged cx (unit-fns cx) (num-at cx STATE) harm x))))))))))))
 (define (roots-of in) (begin (heap-budget! 134217728) (heap-pace! 1) (roots-in (all-kids in))))
 roots-of

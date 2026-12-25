@@ -78,6 +78,14 @@ These are medians of 15 runs on one 4-core Linux machine (25 December 2026, a `b
 
 At 100 times the input Bun is 1.6 to 4.8 times faster than Quench, and Node is faster on the payment check.
 
+### Compiled programs as C
+
+`qx check c-alike` looks at the same goal from the other side, on generated programs instead of chosen ones: a Lua or JS program written like C has to compile to what a C compiler would be given. The sample covers whole-number and float arithmetic, `%` and `//` by constants and variables, bit operations, `for`, `while` and `do` loops, nested branches, functions, mutual recursion, module variables, booleans and printed text.
+
+JS numbers are doubles, but a loop of whole numbers should not call `fmod`. Where the ranges prove that values stay whole, below 2^53 and never `-0`, `mix` computes them with integers ([qc/kernel/exact.qc](qc/kernel/exact.qc)). Eight programs in [qc/qx/check/c/whole](qc/qx/check/c/whole) (primes, digits, gcd, modular power) must compile to C without `fmod` or `floor`. A loop without such a bound, like Collatz, keeps doubles, and its `%` divides integers when both sides turn out whole.
+
+It is a test of a sample, not a proof. Arrays, tables, objects and strings that a program computes are not in it: they have no C form yet. Neither are functions with more than 8 live numbers of one kind in a loop, boolean parameters of JS functions, and `math.floor` of any float in Lua.
+
 ## Two programs
 
 - **`qx`** is the developer tool: QC goes through `mix` and QS, our own machine code printer, to the `quench` binary. No Cargo and no tests in that path.
@@ -158,6 +166,10 @@ target/quench-dev --no-jit app.lua                # the second mode: no machine 
 | `qx check projection-laws` | Check shared specialization inputs, function metadata and syntax escapes without building all language images |
 | `qx check pure-laws` | Run the shared checks and test direct P1, P2 generation, P3 self-application and linked compiler evidence |
 | `qx check random lua\|js [COUNT] [SEED]` | Run random programs through the interpreter and P1, and shrink the first one that prints otherwise |
+| `qx show c FILE` | Print the compiled program as C. What has no C form is named in a `// not C` line with the reason. `show c-direct` prints what `mix` itself makes (P1), `show c-generated` what the compiler written by the compiler generator makes (P3); `show c` is the compiler's own (P2) |
+| `qx check c-alike` | Write 100 Lua and 100 JS programs in the style of C, each with its C twin ([sample.qc](qc/qx/check/c/sample.qc)). Each must print as C with no call into the interpreter, give the twin's answer, and do no more counted work than the twin plus 16, 8 for each loop started and 1 for each 1,024 passes. Doing less is fine. 20 of each must be the same C from P1, P2 and P3 |
+| `qx check c-seeds lua\|js [COUNT] [SEED]`, `c-layers` | The same for other programs of the sample. The texts are left in `target/qx-c/` |
+| `qx check c-parts [lua\|js] [NAME...] [watch]` | 41 single primitives (a loop, a remainder, a branch in a loop, a call, ...) against a hand-written C function each, with no slack: the printed C must not do, and not execute, more than it. One NAME also prints the program, its twin and the C. `watch` runs again at every change of the sources |
 | `qx qc FILE [ARGS]` | Run a QC program |
 | `qx kq-lua FILE` / `qx kq-js FILE` | Run Lua or JavaScript on the kernel |
 | `qx kq-p1 FILE` | P1: specialize the Lua interpreter to a program |

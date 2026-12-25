@@ -14,7 +14,7 @@
 (define (loop-slots st s t n) (let ((u (loops-moved st s t))) (if (if (%eq? u t) #t (%eq n 0)) u (slots-again st t u n))))
 (define (loops-moved st s t)
   (let ((ds (ls-picks st s t (loops-in t))))
-    (if (%null? ds) (lent st s t) (cr-moved st (hm-of (map (fn (d) (%cons (cr-fn (%car d)) d)) ds) (%add 1 (len ds))) (quote ()) t))))
+    (if (%null? ds) (lent st s t) (once-named st (cr-moved st (hm-of (map (fn (d) (%cons (cr-fn (%car d)) d)) ds) (%add 1 (len ds))) (quote ()) t)))))
 (define (slots-again st t u n) (let ((v (part-by st t u (fn (x) (part-slots st x (%sub n 1)))))) (loop-slots st (loops-seen v) v (%sub n 1))))
 (define (part-slots st t n)
   (let* ((s (loops-seen t)) (u (loops-moved st s t)))
