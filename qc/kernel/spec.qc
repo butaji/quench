@@ -51,7 +51,7 @@
 (define (tell-shapes! st a b c) (-> (sxb rdefs rterm int) int) (changes st) (begin (shapes-new st a b c) 0))
 (define (tell-simp! st a) (-> (sxb int) int) (changes st) (begin (simp-new st a) 0))
 (define (tell-rewrites! st) (-> (sxb) int) (changes st) (begin (%store st R-DONE (hm-new 256)) 0))
-(define (tell-wrote! st a) (-> (sxb nameset) int) (changes st) (begin (%store st R-WROTE a) 0))
+(define (tell-wrote! st a) (-> (sxb rowtab) int) (changes st) (begin (%store st R-WROTE a) 0))
 (define (tell-again! st a) (-> (sxb (seq udef)) int) (changes st) (begin (%store st R-AGAIN a) 0))
 (define (tell-turn! st a b) (-> (sxb udef int) int) (changes st) (begin (%store st R-READER a) (%store st R-MOVED b) 0))
 (define (tell-new-kin! st) (-> (sxb) int) (changes st) (begin (%store st R-NKINS (%add (%load st R-NKINS) 1)) 0))
