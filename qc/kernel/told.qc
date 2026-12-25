@@ -6,7 +6,7 @@
 (define (rooms-in gives all here t)
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
         ((%eq? (%car t) (quote fn)) (map-term (fn (x) x) (fn (x) (rooms-in gives all all x)) t))
-        ((pair? (lone-let t)) (let ((l (lone-let t))) (if (pair? l) (bound-in (kp-name l) (rooms-in gives all here (kp-value l)) (rooms-in gives all (if (made-here? (kp-value l)) (names-put here (kp-name l) ANY-FACTS) here) (kp-body l))) t)))
+        ((pair? (lone-let t)) (let ((l (lone-let t))) (if (pair? l) (bound-in (kp-name l) (rooms-in gives all here (kp-value l)) (rooms-in gives all (if (made-here? (kp-value l)) (names-put here (kp-name l) (facts-named (kp-name l))) here) (kp-body l))) t)))
         (else (let ((u (map-term (fn (x) x) (fn (x) (rooms-in gives all here x)) t))) (if (pair? u) (sn-proven gives here u) u)))))
 (define (sn-word env t) (-> (snfacts rterm) rterm)
   (if (sym? t) (let ((one (facts-one (names-or env t ANY-FACTS)))) (if (pair? one) (value-term (%car one)) t)) t))
