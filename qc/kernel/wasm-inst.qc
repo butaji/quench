@@ -15,8 +15,8 @@
 (define (tag-new id) (-> (int) Obj) (let ((o (obj-new T-TAG 2 id))) (begin (item-put o 1 NIL) o)))
 (define (const-val home b) (-> (Frame WBody) WVal)
   (match b
-    ((WBody size _ at _ last ss)
-     (let ((out (if (%null? last) (results-code 1 at) (cx last)))) ((css ss (Make (cold-how (NoHot)) #f size NIL) out (list1 out)) (frame-new size (env-out home)))))))
+    ((WBody size outs at _ last ss)
+     (let ((out (if (%null? last) (results-code (zeros-of outs) at) (cx last)))) ((css ss (Make (cold-how (NoHot)) #f size NIL) out (list1 out)) (frame-new size (env-out home)))))))
 (define (own-funcs m home h ids codes ready) (-> (WModule Frame Hot (seq int) (seq (pair int int)) (seq Routine)) (seq Obj))
   (if (if (%null? ids) #t (%null? codes)) (quote ())
       (let ((o (func-new (%car ids) (null-routine) home)))
