@@ -83,7 +83,7 @@
 ;; The name that is asked to be below such a number.
 (define (limited cx c) (-> (PCx Expr) sym)
   (match c
-    ((Op o cs) (if (upper? o) (match (nth-expr cs 0) ((Name i) (match (nth-expr cs 1) ((Name n) (if (natural? (name-level cx n)) i "")) (else ""))) (else "")) ""))
+    ((Op o cs) (if (upper? o) (match (nth-expr cs 0) ((Name i) (match (nth-expr cs 1) ((Name n) (if (plus-level? (name-level cx n)) i "")) (else ""))) (else "")) ""))
     (else "")))
 (define (when-in-range! cx c yes b) (-> (PCx Expr (-> () int) sym) int) (fills cx)
   (match c

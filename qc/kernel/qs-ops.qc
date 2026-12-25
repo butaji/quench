@@ -107,7 +107,7 @@
            (start! cx no (quote ()) 0) (emit! cx (list (quote jump) (list join (else-f))))
            (start! cx join (list r) 0)
            r)))
-(define (not-below-0 cx n) (-> (PCx (or sym int)) (or sym int)) (fills cx) (if (if (int? n) (%le 0 n) (natural? (word-fact cx n))) (k! 1) (vl cx (list (quote icmp) (quote sge) n (k! 0)))))
+(define (not-below-0 cx n) (-> (PCx (or sym int)) (or sym int)) (fills cx) (if (if (int? n) (%le 0 n) (plus-level? (word-fact cx n))) (k! 1) (vl cx (list (quote icmp) (quote sge) n (k! 0)))))
 ;; Two tests are two branches: the first one falls away where its answer is known.
 (define (branch-both cx c d then-f else-f) (-> (PCx (or sym int) (-> () (or sym int)) (-> () (or sym int)) (-> () (or sym int))) (or sym int)) (fills cx)
   (let ((more (label! cx (quote more))) (yes (label! cx (quote yes))) (no (label! cx (quote no))) (join (label! cx (quote join))) (r (fresh cx (quote r))))

@@ -126,4 +126,3 @@
 (define (raw-mask i x) (-> (Ints sym) int) (match i ((Ints _ _ at _ _) (mark-of at x 0))))
 (define (int-fact? l) (-> (int) truth) (case l ((1 2 4 5 6 7) #t) (else #f)))
 (define (small-level? l) (-> (int) truth) (case l ((2 5 6) #t) (else #f)))
-(define (natural? l) (-> (int) truth) (case l ((5 6 7) #t) (else #f)))
