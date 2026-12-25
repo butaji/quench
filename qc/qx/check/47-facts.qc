@@ -1,5 +1,5 @@
 (sig facts-laws (-> () (seq Law)))
-(define (STEPS) (quote ("count" "fields" "methods" "floats" "array" "joined" "closures" "sieve")))
+(define (STEPS) (quote ("count" "fields" "methods" "floats" "array" "joined" "closures" "sieve" "index")))
 (define (facts-laws)
   (if (hosts-have? (quote ("valgrind" "vgdb")))
       (facts-run-laws)
