@@ -7,6 +7,6 @@
   (let ((at (fn (n) (%symcat dir n))))
     (begin (executable! (at "by.quench") (elf-of (read-text (at "start.img"))))
            (lowered-by! dir (at "expand.img") (expander-program) (quote ()))
-           (expanded-by! dir (forms-text "" (names-apart-in! (DRIVER)) (quote ())) (at "driver.qc"))
+           (expanded-by! dir (at "expand.img") (forms-text "" (names-apart-in! (DRIVER)) (quote ())) (at "driver.qc"))
            (lowered-by! dir (at "driver.img") (text-leaf (at "driver.qc")) (quote ())))))
 (let ((step (text-in (WORDS) 0)) (dir (text-in (WORDS) 1))) (cond ((%eq? step "texts") (first-texts dir)) ((%eq? step "inputs") (first-inputs dir)) (else (first-tools dir))))

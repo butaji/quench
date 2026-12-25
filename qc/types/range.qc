@@ -14,7 +14,7 @@
 (define (fact-bases n i) (-> (sym int) (seq sym))
   (let* ((dot (byte-at n 46 i)) (space (byte-at n 32 i)) (end (%byte-len n)) (stop (if (< dot 0) end dot)))
     (%cons (%slice n i (if (< space 0) stop (min-int stop space))) (if (< space 0) (quote ()) (fact-bases n (+ space 1))))))
-(define (about-any? names m) (-> (NameSet SMem) truth) (any? (fn (b) (nm-has? names b)) (fact-bases (mem-name m) 0)))
+(define (about-any? names m) (-> ((NameMap bool) SMem) truth) (any? (fn (b) (nm-has? names b)) (fact-bases (mem-name m) 0)))
 (define (range-put env a i how) (-> (SEnv sym sym ST) SEnv)
   (let ((n (range-name a i))) (if (held-below? env n (AT-MOST)) (if (%eq? (range-how how) (quote below)) (fact-put env n how) env) (fact-put env n how))))
 (define (range-how t) (-> (ST) sym) (match t ((SLit _ w) w) ((SUni ts) (if (any? (fn (t) (%eq? (range-how t) (quote found))) ts) (quote found) (quote most))) (else (quote most))))

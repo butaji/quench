@@ -26,7 +26,7 @@
   (let* ((xs (args-in x)) (id (id-at xs)) (ys (past-id xs)) (name (text-in-sx ys)))
     (case (head-of x)
       ((invoke) (Invoke id name (WVals (map value-of-sx (rest-of ys))))) ((get) (GetGlobal id name)) (else (wat-bad (sx-at x) "unexpected token")))))
-(define (code-in x ops) (-> (Sx OpTree) WBytes)
+(define (code-in x ops) (-> (Sx (NameMap (pair int int))) WBytes)
   (let ((ys (past-id (past-mark (args-in x)))))
     (BytesOf
       (if (word-is? ys "binary") (cat (map quo-of (rest-of ys)))
@@ -34,7 +34,7 @@
             (if (sym? r) r (%cons (quote error) (%cdr (%cdr r)))))))))
 (define (past-mark ys) (-> ((seq Sx)) (seq Sx)) (if (word-is? ys "definition") (rest-of ys) ys))
 (define (id-of-module xs) (id-at (past-mark xs)))
-(define (command-in line x ops) (-> (int Sx OpTree) WCommand)
+(define (command-in line x ops) (-> (int Sx (NameMap (pair int int))) WCommand)
   (let* ((xs (args-in x)) (h (head-of x)) (more (rest-of xs)))
     (case h
       ((module)
@@ -47,8 +47,8 @@
        (let ((a (want xs 0))) (if (%eq? (head-of a) "module") (CBad line h (code-in a ops) (text-in-sx more)) (CTrap line h (action-in a) (if (%null? more) "" (text-in-sx more))))))
       ((assert_invalid assert_malformed assert_unlinkable assert_malformed_custom assert_invalid_custom) (CBad line h (code-in (want xs 0) ops) (text-in-sx more)))
       (else (wat-bad (sx-at x) "unknown command")))))
-(define (commands-in s xs ops) (-> (Source (seq Sx) OpTree) (seq WCommand)) (commands-from s xs ops 0 1))
-(define (commands-from s xs ops from line) (-> (Source (seq Sx) OpTree int int) (seq WCommand))
+(define (commands-in s xs ops) (-> (Source (seq Sx) (NameMap (pair int int))) (seq WCommand)) (commands-from s xs ops 0 1))
+(define (commands-from s xs ops from line) (-> (Source (seq Sx) (NameMap (pair int int)) int int) (seq WCommand))
   (if (%null? xs) (quote ())
       (let* ((x (%car xs)) (at (sx-at x)) (n (line-count s from at line)) (c (command-in n x ops))) (%cons c (commands-from s (%cdr xs) ops at n)))))
 (define (command? x) (case (head-of x) ((module register invoke get assert_return assert_trap assert_exhaustion assert_exception assert_invalid assert_malformed assert_unlinkable assert_malformed_custom assert_invalid_custom) #t) (else #f)))

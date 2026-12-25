@@ -10,7 +10,7 @@
 (define (parts-at t i) (-> (PartTab int) Parts) (let ((p (if (%lt i (%len t)) (%load t i) 0))) (if (%eq? (%kind p) (quote ptr)) p (Parts (quote ())))))
 (define (type-tabs) (-> () TypeTabs)
   (let ((t (%alloc TABS-SIZE))) (let fill ((i 0)) (if (%lt i TABS-SIZE) (begin (%store t i (tab-new (if (%eq i NAMED) 1024 (if (%lt i MEMO) 256 64)))) (fill (%add i 1))) t))))
-(define (roomy-tab t key) (-> (TypeTab Term) TypeTab)
+(define (roomy-tab t key) (-> ((Tab Term Type) Term) (Tab Term Type))
   (if (%lt (len (tab-bucket t key)) 8) t
       (let ((to (%alloc (%mul 4 (%len t))))) (begin (each-int (fn (i) (let ((b (%load t i))) (if (pair? b) (each (fn (e) (%store to (hash-slot to (%car e)) (%cons e (tab-bucket to (%car e))))) b) 0))) 0 (%len t)) to))))
 (define (new-tally) (-> () Tally)
