@@ -108,7 +108,7 @@
          (ds (vr-closed copy ways all (vr-called-in near all t1 (vr-called all (test-of (caddr e1) 0 (let-made (%cons (let-bind f e1) us) 0)) (quote ()))) (quote ()))))
     (if (any? (fn (d) (occurs? (%car d) (cadr d))) ds) (%cons ds (vr-put f (app ds us) (if (pair? held) (vr-swap f e1 t) t1))) (quote ()))))
 (define (vr-names f held i)
-  (if (%null? held) (quote ()) (%cons (name-kept (name-ended (name-ended f (%symcat (quote %r) (num->sym i))) (facts-written (%cdr (%car held))))) (vr-names f (%cdr held) (%add i 1)))))
+  (if (%null? held) (quote ()) (%cons (name-kept (name-ended f (%symcat (%symcat (quote %r) (num->sym i)) (facts-written (%cdr (%car held)))))) (vr-names f (%cdr held) (%add i 1)))))
 (define (vr-picks held names) (rev (fold2 (fn (h x m) (if (vr-word? h) (%cons x m) m)) (quote ()) held names)))
 (define (vr-word? h) (if (sym? (%car h)) #f (not (whole-range? (%cdr h)))))
 (define (vr-name f ks) (born (name-ended f (%symcat (quote %k) (num->sym (fold (fn (k n) (%add k (%mul n 10))) 0 ks)))) f))
