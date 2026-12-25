@@ -177,7 +177,7 @@
 (define (kn-item-test? env t) (-> (snfacts rterm) truth)
   (if (pair? t) (case (%car t) ((%eq? %null?) (let ((as (rd-args t))) (if (pair? as) (kn-item-asked? env (%car as) (%cdr as)) #f))) (else #f)) #f))
 (define (kn-item-asked? env a more) (-> (snfacts rterm rterms) truth)
-  (if (pair? a) (case (%car a) ((%len) (sym? (cadr a))) ((%car %cdr) (if (kn-item? a) (all? kn-beside? more) #f)) (else #f)) (if (pair? more) (if (pair? (%car more)) (if (sym? a) (if (kn-items? env) (kn-part? (%car more)) #f) #f) #f) #f)))
+  (if (pair? a) (case (%car a) ((%len) (sym? (cadr a))) ((%car %cdr) (if (kn-item? a) (all? kn-beside? more) #f)) (else #f)) (if (if (sym? a) (kn-items? env) #f) (if (%null? more) (pair? (names-get env (%symcat "=" a))) (if (pair? (%car more)) (kn-part? (%car more)) #f)) #f)))
 (define (kn-beside? t) (-> (rterm) truth) (if (kn-item? t) #t (kn-part? t)))
 (define (kn-item? a) (-> (rterm) truth) (if (pair? a) (case (%car a) ((%car %cdr) (if (sym? (cadr a)) #t (kn-item? (cadr a)))) (else #f)) #f))
 (define (kn-key env t) (if (kn-live? env t) (kn-text env t) ""))
