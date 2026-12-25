@@ -36,7 +36,7 @@
               ((if (%eq? a 1) (if (%eq? b 0) (bit-facts? f) #f) #f) c)
               ((if (if-term? c) (one-answer? cx (caddr c) (cadddr c)) #f) (test-of (cadr c) a b))
               ((if (if-term? c) (one-answer? cx (cadddr c) (caddr c)) #f) (test-of (cadr c) b a))
-              ((if (%eq (equal? a b) 1) (calm? c) #f) a)
+              ((if (equal? a b) (calm? c) #f) a)
               (else t)))))
 (define (bit-facts? f) (-> (FactSet) truth) (if (%eq (facts-kinds f) KD-INT) (if (%eq (facts-low f) 0) (%eq (facts-high f) 1) #f) #f))
 (define (one-answer? cx yes no) (-> (choicecx rterm rterm) truth)

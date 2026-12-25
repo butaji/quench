@@ -106,7 +106,7 @@
   (let ((rows (hm-or (%load h HA-DUE) f (quote ()))))
     (if (if (pair? rows) (fn-term? e) #f)
         (begin (hm-set (%load h HA-DUE) f (quote ())) (map (fn (r) (let-bind (cadr r) (ha-version st h env (%car r) (cadr e) (caddr e)))) rows)) (quote ()))))
-(define (word-named q k) (if (owned-name? q) (stem-with q (if (%eq k 0) (quote b~) (%symbytes (%cons 122 (digits-on k (list1 126)))))) q))
+(define (word-named q k) (if (owned-name? q) (stem-with q (if (%eq k 0) (quote b~) (place-mark k))) q))
 (define (ha-version st h env qs own body) (fills h)
   (let* ((carried (map (fn (q) (%cons q (map (fn (k) (%cons k (fresh-of st (quote w) (word-named q k) (quote (rest 0))))) (hm-or (%load h HA-READ) q (quote ()))))) qs))
          (in (fold (fn (r m) (names-put m (%car r) (fold (fn (kw ws) (map-put ws (%car kw) (%cdr kw))) (quote ()) (%cdr r)))) env carried))

@@ -1,7 +1,7 @@
 (define (kept-same t u) (if (equal? t u) t u))
 (define (equal? a b)
   (if (%eq? (%kind a) (quote list))
-      (if (%eq? (%kind b) (quote list)) (if (%eq? a b) 1 (if (equal? (%car a) (%car b)) (equal? (%cdr a) (%cdr b)) 0)) 0)
+      (if (%eq? (%kind b) (quote list)) (if (%eq? a b) #t (if (equal? (%car a) (%car b)) (equal? (%cdr a) (%cdr b)) #f)) #f)
       (same-atom? a b)))
 (define (truthy-k v) (if (qc-true? v) 1 0))
 (define (e-named e) (let ((n (e-name e))) (if (pair? n) n (quote (())))))
