@@ -28,7 +28,7 @@
         ((%eq? (%car t) (quote let)) (facts-to cx (caddr t) (%sub room 1)))
         ((%eq? (%car t) (quote fn)) (facts-kind KD-FN))
         ((if (sym? (%car t)) (op-head? (%car t)) #f) (proven-facts (proven (%car t) (map (fn (x) (facts-to cx x (%sub room 1))) (rd-args t)) (twin-args? (rd-args t)))))
-        (else (if (sym? (%car t)) (given-answer (%load (%car cx) R-GIVES) (%car t) ANY-FACTS) (any-facts)))))
+        (else (if (sym? (%car t)) (call-answer (%load (%car cx) R-GIVES) (%car t)) (any-facts)))))
 (define (chosen-if cx t c a b) (-> (choicecx rterm rterm rterm rterm) rterm)
   (if (const? (%car cx) c) (if (truthy-k (cval (%car cx) c)) a b)
       (let ((f (term-facts cx c)))

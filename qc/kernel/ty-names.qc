@@ -43,8 +43,6 @@
 (define (leaf-facts t) (-> (Type) FactSet) (match t ((Union _ n _) (facts-as-declared (facts-kind KD-VALUE) (list1 (declared-of n n)))) (else (part-facts t))))
 (define (whole-value? t) (-> (Type) truth)
   (match t ((Union _ n _) (case n ((part lits) #f) (else (%eq (mask-of t) EVERY-KIND)))) (else #f)))
-(define (gives-also x f) (-> (sym FactSet) sym)
-  (if (no-value? f) (%symcat x (%symcat ANSWER-MARK "0.")) (let ((t (facts-written f))) (if (%eq (%byte-len t) 0) x (%symcat x (%symcat ANSWER-MARK (%slice t 1 (%byte-len t))))))))
 (define (names-by-type st t) (-> (State Term) (seq (pair sym sym)))
   (concat-map (fn (x) (let ((e (tab-get (types-in st PLACES) x))) (if (pair? e) (list1 (%cons x (named-by-type st x (%cdr e)))) (quote ())))) (binders-in t (quote ()))))
 (define (binders-in t acc) (-> (Term (seq sym)) (seq sym))

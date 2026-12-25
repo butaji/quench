@@ -3,7 +3,7 @@
     (told-once (%cons known (fn (env u) (lost-told st (fn (a) (facts-at known s env a)) u))) s e)))
 (define (facts-at known s env a) (-> (snlook snst snfacts rterm) FactSet) (%car (sn-walk known s env a)))
 (define (lost-told st at u) (-> (sxb (-> (rterm) FactSet) rterm) rterm) (changes st)
-  (cond ((not (pair? u)) u) ((not (if (sym? (%car u)) (op-head? (%car u)) #f)) u)
+  (cond ((not (pair? u)) u) ((not (sym? (%car u))) u) ((case (%car u) ((if let fn quote shift reset) #t) (else #f)) u)
         (else (let ((n (last-lost at (rd-args u) 1 0))) (if (%eq n 0) u (lost-named st at (%car u) (rd-args u) n (quote ())))))))
 (define (last-lost at as i n) (-> ((-> (rterm) FactSet) rterms int int) int)
   (if (%null? as) n (last-lost at (%cdr as) (%add i 1) (if (fact-lost? at (%car as)) i n))))
