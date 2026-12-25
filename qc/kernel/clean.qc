@@ -187,7 +187,7 @@
 (define (ways-apart st t) (watched st t (still-named st t (rare-ways st t))))
 (define (steadied st known v s) (asked-again st known (made-steady st (still-named st v (counted s v)))))
 (define (made-steady st t) (still-named st t (wholes (steady st t))))
-(define (asked-again st known t) (if (if (%lt 0 (%load st R-LEVEL)) (ao-again? t) #f) (asked-on st known t 3) t))
+(define (asked-again st known t) (if (if (%lt 0 (%load st R-LEVEL)) (ao-again? t) #f) (asked-on st known (watched st t (gated st t)) 3) t))
 (define (asked-on st known t n)
   (let ((u (watched st t (asked-once known (facts-kept st (spans known t)) t))))
     (if (if (%eq n 0) #t (same-code? st u t)) u (asked-on st known (clean st u 8) (%sub n 1)))))
