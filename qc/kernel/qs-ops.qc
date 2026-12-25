@@ -290,6 +290,7 @@
         (if (if (int? n) (%lt n 17) 0) (small-block cx n 0)
             (begin (if (int? n) 0 (check! cx (vl cx (list (quote icmp) (quote sge) n (k! 0))) (F-INDEX)))
                    (let ((o (alloc-words cx n (K-BLOCK)))) (begin (fill! cx o n) (new-word cx (K-BLOCK) o))))))))
+    (%cons (quote %grown) (fn (a b as name) (grown-block cx (bx cx a) (int-of cx b) (bx cx (third-word as)))))
     (%cons (quote %load) (fn (a b as name) (slot-load cx a b #f)))
     (%cons (quote %at) (fn (a b as name) (slot-load cx a b #t)))
     (%cons (quote %store) (fn (a b as name) (slot-store cx a b (third-word as) #f)))
@@ -360,6 +361,19 @@
            (emit! cx (list (quote jump) (list head (vl cx (list (quote iadd) k step)))))
            (start! cx done (quote ()) 0)
            k)))
+;; A block of n words: those of b that fit, then v. It is new and nothing collects before it is whole, so no write is noted.
+(define (grown-block cx b n v) (-> (PCx (or sym int) (or sym int) (or sym int)) (or sym int)) (fills cx)
+  (let* ((p (object-of cx b (K-BLOCK) (F-BLOCK)))
+         (ok (if (int? n) 0 (check! cx (vl cx (list (quote icmp) (quote sge) n (k! 0))) (F-INDEX))))
+         (has (header-size cx p)) (o (alloc-words cx n (K-BLOCK)))
+         (end (vl cx (list (quote ishl) n (k! 3))))
+         (kept (vl cx (list (quote ishl) (branch-word cx (vl cx (list (quote icmp) (quote slt) has n)) (fn () has) (fn () n)) (k! 3)))))
+    (begin (words-put! cx o end (words-put! cx o kept (k! 0) (fn (i off) (vl cx (list (quote load) (quote i64) (TRUSTED) (vl cx (list (quote iadd) p i)) off)))) (fn (i off) v))
+           (new-word cx (K-BLOCK) o))))
+;; Words i up to end, both in bytes, of the new block o: four in a round, then one in a round. Gives where it stopped.
+(define (words-put! cx o end i word) (fills cx)
+  (let ((put (fn (offs) (fn (i) (each (fn (off) (emit! cx (list (quote store) (TRUSTED) (word i off) (vl cx (list (quote iadd) o i)) off))) offs)))))
+    (count-up! cx (count-up! cx i end (k! 32) (put (quote (8 16 24 32)))) end (k! 8) (put (quote (8))))))
 ;; The last one to seven bytes go in one step: the word that ends where the text ends keeps what lies before them.
 (define (copy-bytes! cx src dst n) (fills cx)
   (let* ((k (count-up! cx (k! 0) n (k! 8) (fn (x) (emit! cx (list (quote store) (TRUSTED) (eight-at cx (vl cx (list (quote iadd) src x))) (vl cx (list (quote iadd) dst x)) 0)))))

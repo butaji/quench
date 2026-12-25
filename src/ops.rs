@@ -40,6 +40,13 @@ pub const OPS: &[(&str, OpFn)] = &[
         for i in 1..=n { mem::set(b, i, mem::get(a[0], i)) }
         Ok(b)
     }),
+    ("%grown", |m, a| {
+        let k = { block(m, a[0])?; mem::size_of(a[0]) };
+        let n = usize::try_from(int(m, a[1])?).map_err(|_| "negative block size")?;
+        let b = m.alloc(K_BLOCK, n)?;
+        for i in 1..=n { mem::set(b, i, if i <= k { mem::get(a[0], i) } else { a[2] }) }
+        Ok(b)
+    }),
     ("%load", |m, a| Ok(mem::get(a[0], cell(m, a[0], a[1])?))),
     ("%store", |m, a| { m.put(a[0], cell(m, a[0], a[1])?, a[2]); Ok(a[2]) }),
     ("%len", |m, a| { block(m, a[0])?; Ok(W::uint(mem::size_of(a[0]) as u64)) }),
