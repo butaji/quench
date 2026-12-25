@@ -35,7 +35,7 @@ def typed(command, keys):
     if pid == 0:
         os.environ['TERM'] = 'xterm'; time.sleep(0.05); os.execv(command[0], command)
     size = lambda columns: fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 24, columns, 0, 0))
-    pts = os.ptsname(fd) if hasattr(os, 'ptsname') else f"/dev/pts/{struct.unpack('I', fcntl.ioctl(fd, 0x80045430, b'\0' * 4))[0]}"
+    pts = os.ptsname(fd) if hasattr(os, 'ptsname') else f'/dev/pts/{struct.unpack("I", fcntl.ioctl(fd, 0x80045430, b"\0" * 4))[0]}'
     side = os.open(pts, os.O_RDWR | os.O_NOCTTY); size(40); out = b''
     def idle():
         """All that was typed is read, and each thread of the program sleeps: where they stand, or None."""

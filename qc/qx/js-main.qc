@@ -24,7 +24,7 @@
                       ((ParseOk items _ _) (all-serve? parse (app (near-files path items) (%cdr left)) (nm-add seen path))) (else #f)))))))
 (define (near-files path items) (-> (sym (seq Tree)) (seq sym))
   (concat-map (fn (s) (let ((from (if (case (node-tag s) ((Import ExportAll ExportFrom) #t) (else #f)) (text-or-empty (kid s 1)) ""))) (if (starts? "." from) (list (path-joined path from)) (quote ())))) items))
-(define (says-node? src) (-> (sym) truth) (any? (fn (w) (%le 0 (%find src w 0))) (quote ("require(" "module.exports" "import(" "Buffer" "process.exit" "process.on"))))
+(define (says-node? src) (-> (sym) truth) (any? (fn (w) (%le 0 (%find src w 0))) (quote ("require(" "module.exports" "import(" "process.exit" "process.on"))))
 (define (node-told?) (-> () truth) (any? tells-node? (environment)))
 (define (tells-node? row) (-> (sym) truth)
   (if (starts? "NODE_OPTIONS=" row) (any? (fn (w) (not (if (%eq? w "") #t (if (starts? "--max-old-space-size=" w) #t (%eq? w "--use-openssl-ca"))))) (tsplit (%slice row 13 (%byte-len row)) " "))
