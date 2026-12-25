@@ -34,7 +34,7 @@
   (let* ((h (names-told (spans (known-by st) e) e)) (m (writes-noted st (watched st (quote ends-met) h (once-named st (ends-met st h)))))
          (z (watched st (quote lasting-read) m (lasting-read (loops-seen m) st m))) (nested (watched st (quote loop-work) z (once-named st (loop-work st z)))) (w (watched st (quote loop-work) nested (once-named st (loop-work st nested)))))
     (living (idle-gone st (reads-opened st (put-given st w 2))))))
-(define (reads-apart st t) (let ((l (watched st (quote once-called) t (once-called (quote ()) t)))) (watched st (quote ap-made) l (once-named st (ap-made st l)))))
+(define (reads-apart st t) (changes st) (let ((l (watched st (quote once-called) t (once-called (quote ()) t)))) (watched st (quote ap-made) l (once-named st (ap-made st l)))))
 (define (told-round st known s t) (changes st) (let ((r (watched st (quote roomed) t (roomed (cadr known) s t)))) (watched st (quote arms-told) r (kept-same t (arms-told st (quote ()) (once-named st (told-once (%cons known (choosing st)) s r)))))))
 (define (fn-row f e) (if (fn-term? e) (list (list f (cadr e) (caddr e))) (quote ())))
 (define (let-rows bs) (concat-map (fn (b) (fn-row (%car b) (cadr b))) bs))

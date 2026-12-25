@@ -807,7 +807,7 @@
  (takes lift-made sxb madeval tables)
  (gives lift-made ratom)
  (type passrow (pair sym (-> ((fills sxb) rterm) rterm))) (type passes (seq passrow))
- (takes at-rest-with (-> (rterm) rterm) rterm (seq answerrow)) (takes names-linked givestab _ rterm) (gives names-linked rterm) (takes facts-of-read givestab sym (seq snfact) _ snfact) (gives facts-of-read snfact) (takes calls-linked givestab rterm namesyms) (gives calls-linked namesyms) (takes call-linked givestab _ namesyms) (gives call-linked namesyms) (takes by-type givestab sym (seq sym)) (gives by-type snfact) (takes word-facts-of givestab (seq snfact) _) (gives word-facts-of snfact) (takes shapes-by-type givestab (seq sym)) (gives shapes-by-type (seq sym)) (takes link-name givestab rname) (gives link-name rname)
+ (takes at-rest-with (-> (rterm) rterm) rterm (seq answerrow)) (takes names-linked givestab _ rterm) (gives names-linked rterm) (takes facts-of-read givestab sym (seq snfact) _ snfact) (gives facts-of-read snfact) (takes calls-linked givestab rterm namesyms) (gives calls-linked namesyms) (takes call-linked givestab _ namesyms) (gives call-linked namesyms) (takes by-type givestab (lits %calls. %car. %cdr.) (seq sym)) (gives by-type snfact) (takes word-facts-of givestab (seq snfact) _) (gives word-facts-of snfact) (takes shapes-by-type givestab (seq sym)) (gives shapes-by-type (seq sym)) (takes link-name givestab rname) (gives link-name rname)
  (gives at-rest-with rterm)
  (takes binds-apart? names rterms)
  (gives binds-apart? truth)
