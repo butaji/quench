@@ -11,7 +11,7 @@
 (define (writes-ended out r)
   (list (quote let) (list (list (quote w) (list (quote %sys-write) (quote (%car (%cdr (%cdr a)))) (list (quote %sys-show) (shown-made out r)))))
         (quote (if (%eq? w 0) 0 (let ((_ (%sys-out 2 w))) (%exit 1))))))
-(define (shown-made out r) (if (%eq? out (quote code)) r (list (quote %cons) (quote (quote quote)) (list (quote %cons) r (quote (quote ()))))))
+(define (shown-made out r) (if (not (%eq? out (quote data))) r (list (quote %cons) (quote (quote quote)) (list (quote %cons) r (quote (quote ()))))))
 (data LinkSource (OfMix (argv data) (result Residual)) (OfRuntime (body Recipe) (away int))
                  (Unproved (why str) (prepare (-> (data) LinkPlan)))
                  (OfCompiler (compiler Residual) (ends Residual) (prepare (-> (data) LinkPlan))))

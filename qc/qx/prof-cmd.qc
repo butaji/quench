@@ -37,6 +37,8 @@
 (define (p1-bindings lang)
   (let ((entry (last-of (forms-in (main-file (%sys-text lang))))))
     (if (head-is? entry (quote let)) (kid entry 1) (fail "missing runtime bindings at language entry"))))
+(define (in-runtime lang argv term) (-> (sym data data) data)
+  (bared (realize (with-parsers lang (list (quote let) (kid (bared (interpreter lang)) 1) (list (quote let) (p1-bindings lang) (with-argv argv term)))))))
 (define (p1-parts file args)
   (let* ((lang (lang-of file))
          (made (compiled lang file))

@@ -115,7 +115,7 @@
 (define (sd-both? c) (if (if-term? c) (sd-no? (cadddr c)) #f))
 (define (if-term? t) (if (pair? t) (%eq? (%car t) (quote if)) #f))
 (define (kn-with env q ks) (if (sd-both? q) (kn-with env (cadr q) (kn-with env (caddr q) ks)) (if (if (pair? q) (kn-part? q) #f) (%cons (kn-text env q) ks) ks)))
-(define (kn-empty? e) (cond ((%null? e) #t) ((not (pair? e)) #f) ((%eq? (%car e) (quote quote)) (%null? (cadr e))) (else #f)))
+(define (kn-empty? e) (cond ((not (pair? e)) #f) ((%eq? (%car e) (quote quote)) (%null? (cadr e))) (else #f)))
 (define (kn-way way k v) (if (%null? way) way (sn-way (%cons (%cons k (facts-ints v v)) (%cdr way)))))
 (define (calm? t) (calm-but? #f t))
 (define (calm-but? writes t)

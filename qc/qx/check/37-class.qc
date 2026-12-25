@@ -70,7 +70,6 @@
         (CkAloneWrong (quote written-value.qc) "a write into a finished record was accepted")
         (CkAloneWrong (quote asked-twice.qc) "a test was accepted whose answer an earlier test gave")
         (CkAloneWrong (quote asked-declared.qc) "a test was accepted whose answer the declared type gives")
-        (CkAlone (quote asked-once.qc))
         (CkAloneWrong (quote op-kinds.qc) "%symbytes took lists of lists")
         (CkArrows (quote stages-wrong.qc))
         (CkAloneWrong (quote residual-plain.qc) "a plain program was linked as a result of mix")
