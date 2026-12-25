@@ -21,7 +21,7 @@
     (handover st kinds (hm-names (names-free (whole-term r))) (whole-shared st r))))
 (define (spec-inlined w) (let* ((st (handed-state w)) (d (whole-inlined st (handed-code w)))) (handover st (%car w) (caddr w) d)))
 (define (spec-steps w) (let ((st (handed-state w))) (step-made st (%car w) (caddr w) (whole-rested st (handed-code w)))))
-(define (told-state st n consts) (fills st) (begin (tell-from! st n) (each (fn (c) (tell-const! st (%car c) (cadr c))) consts) st))
+(define (told-state st n consts) (changes st) (begin (tell-from! st n) (each (fn (c) (tell-const! st (%car c) (cadr c))) consts) st))
 (define (group-step g)
   (let* ((st (told-state (spec-context unwatched (%car g) (quote ())) (cadr g) (caddr g))) (made (group-by (cadddr g) (fn (t) (folds-on st (known-by st) redone (typed-again st t 32))))))
     (list (fns-consts st made) made)))

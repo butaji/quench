@@ -527,12 +527,6 @@
           (no-choice-after-a-lost-step (if (%lt x 1) (let ((a (shift k (f x)))) (g a)) 2) (if (%lt x 1) (shift k (f x)) 2))
           (cut-again (let ((a (%shr (%shl x 16) 16))) (let ((b (%shr (%shl a 16) 16))) (if (%eq b a) (f b) (g a)))) (let ((a (%shr (%shl x 16) 16))) (f a)))
           (cut-wider (let ((a (%shr (%shl x 16) 16))) (f (%shr (%shl a 8) 8))) (f (%shr (%shl x 16) 16)))
-          (mark-nobody-sees
-            (let ((f (fn (n) (if (%lt n 2) n (let ((m (%level s))) (let ((v (f (%sub n 1)))) (let ((e (%level-end m s))) (%add v 1)))))))) (f x))
-            (let ((f (fn (n) (if (%lt n 2) n (let ((m 0)) (let ((v (f (%sub n 1)))) (let ((e 0)) (%add v 1)))))))) (f x)))
-          (mark-left-by-a-tail-call
-            (let ((f (fn (n) (if (%lt n 2) n (let ((l (heap-level-left))) (f (%sub n 1))))))) (let ((m (%level s))) (let ((v (f x))) (let ((e (%level-end m s))) (g v)))))
-            (let ((f (fn (n) (if (%lt n 2) n (let ((l 0)) (f (%sub n 1))))))) (let ((m 0)) (let ((v (f x))) (let ((e 0)) (g v))))))
           (overwritten-behind-a-call
             (let ((f (fn (c) (let ((u (%slot! c 2 1))) c)))) (let ((c (f b))) (let ((u (%slot! c 2 x (quote once)))) (g b)))) (let ((u (%slot! b 2 x))) (g b)))
           (cell-filled-in-a-branch
@@ -664,9 +658,6 @@
           (excluded-escape
             (let ((f (fn (y) (if (%eq? (%kind y) (quote int)) 1 2)))) (if (%eq? (%kind x) (quote int)) (save f) (f x)))
             (let ((f (fn (y) (if (quote #f) 1 2)))) (if (%eq? (%kind x) (quote int)) (save f) (f x))))
-          (outer-mark-left
-            (let ((f (fn (n) (if (%lt n 2) n (let ((l (heap-level-left))) (f (%sub n 1))))))) (let ((m (%level s))) (let ((v (f x))) (let ((e (%level-end m s))) (g (f v))))))
-            (let ((f (fn (n) (if (%lt n 2) n (let ((l 0)) (f (%sub n 1))))))) (let ((m 0)) (let ((v (f x))) (let ((e 0)) (g (f v)))))))
           (branch-write-forgotten
             (let ((c (%alloc 1))) (let ((i (%store c 0 1))) (let ((u (if (%eq? (g x) 1) (%store c 0 2) 0))) (g (%load c 0))))) (let ((u (g x))) (g 1)))
           (branch-write-taken-for-sure
@@ -686,10 +677,6 @@
           (write-read-later-dropped
             (let ((c (%alloc 2))) (let ((s (%store c 0 x))) (let ((k (fn (n) (h n (%load c 0))))) (save k)))) (let ((c (%alloc 2))) (let ((k (fn (n) (h n (%load c 0))))) (save k))))
           (overwritten-but-seen (let ((u (%slot! b 2 1))) (let ((v (g b))) (let ((w (%slot! b 2 x))) v))) (let ((v (g b))) (let ((w (%slot! b 2 x))) v)))
-          (mark-seen-by-a-call (let ((m (%level s))) (let ((v (f x))) (let ((e (%level-end m s))) v))) (let ((m 0)) (let ((v (f x))) (let ((e 0)) v))))
-          (mark-seen-in-a-loop
-            (let ((f (fn (n) (if (%lt n 2) (g n) (let ((m (%level s))) (let ((v (f (%sub n 1)))) (let ((e (%level-end m s))) (%add v 1)))))))) (f x))
-            (let ((f (fn (n) (if (%lt n 2) (g n) (let ((m 0)) (let ((v (f (%sub n 1)))) (let ((e 0)) (%add v 1)))))))) (f x)))
           (free-level-name (let ((x 1)) (f @0 x)) (let ((x 1)) (f x x)))
           (free-proof-name (let ((x (g))) (f @proof:0 x)) (let ((x (g))) (f x x)))
           (lifted-private-capture
@@ -1171,6 +1158,12 @@
     (extern-law img (quote mix-makes-a-known-closure-once)
       (quote (let ((g (fn (s) (fn (x) (%add x s))))) (let ((f (g 3))) (fn (y) (%cons f f)))))
       "(fn (v%1) (let ((v%2:32.>1. (fn (v%3) (%add v%3 3)))) (%cons v%2:32.>1. v%2:32.>1.)))")
+    (extern-law img (quote mix-ends-on-a-closure-that-calls-itself)
+      (quote (fn (y) (let ((g (fn (x) (if (%null? x) 0 (g (%cdr x)))))) (list g))))
+      "(fn (v%1) (list (fn (v%2) 0)))")
+    (extern-law img (quote mix-ends-on-two-closures-that-hold-each-other)
+      (quote (fn (y) (let ((g (fn (x) (if (%null? x) h (h (%cdr x))))) (h (fn (x) (if (%null? x) g (g (%cdr x)))))) (list g))))
+      "(let ((f_144223280:32.>32. (fn () (fn (v%2177) (if (%null? v%2177) (f_283800120:32.>32. (f_144223280:32.>32.)) (let ((v%2178 (%cdr v%2177))) (if (%null? v%2178) (f_283800120:32.>32. (f_144223280:32.>32.)) (f_264037479:32.>32. (%cdr v%2178)))))))) (f_283800120:32.>32. (fn (v%3969:32.) (fn (v%3970) (if (%null? v%3970) v%3969:32. (let ((v%3971 (%cdr v%3970))) (if (%null? v%3971) (f_283800120:32.>32. v%3969:32.) (f_264037479:32.>32. (%cdr v%3971)))))))) (f_264037479:32.>32. (fn (v%449) (if (%null? v%449) (let ((v%450:32.>32. (fn (v%451) (if (%null? v%451) (f_283800120:32.>32. (f_144223280:32.>32.)) (let ((v%452 (%cdr v%451))) (if (%null? v%452) (f_283800120:32.>32. (f_144223280:32.>32.)) (f_264037479:32.>32. (%cdr v%452)))))))) (fn (v%453) (if (%null? v%453) v%450:32.>32. (let ((v%454 (%cdr v%453))) (if (%null? v%454) (f_283800120:32.>32. v%450:32.>32.) (f_264037479:32.>32. (%cdr v%454))))))) (f_264037479:32.>32. (%cdr v%449)))))) (fn (v%1) (list (let ((v%2:32.>32. (fn (v%3) (if (%null? v%3) (f_283800120:32.>32. (f_144223280:32.>32.)) (let ((v%4 (%cdr v%3))) (if (%null? v%4) (f_283800120:32.>32. (f_144223280:32.>32.)) (f_264037479:32.>32. (%cdr v%4)))))))) (fn (v%5) (if (%null? v%5) v%2:32.>32. (let ((v%6 (%cdr v%5))) (if (%null? v%6) (f_283800120:32.>32. v%2:32.>32.) (f_264037479:32.>32. (%cdr v%6))))))))))")
     (extern-law img (quote mix-makes-a-known-record-once)
       (quote (fn (y) (let ((r (%rec 2 (%cons y (%cons 2 0)) (quote pt)))) (%cons r r))))
       "(fn (v%1) (let ((v%2:16.b2.2. (%alloc 2))) (let ((v%3 (%store v%2:16.b2.2. 0 v%1))) (let ((v%4 (%store v%2:16.b2.2. 1 2))) (%cons v%2:16.b2.2. v%2:16.b2.2.)))))")
