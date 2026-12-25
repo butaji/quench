@@ -278,7 +278,7 @@
 (define (cs-field-set of t at h sc tail)
   (let ((o (cx of sc)) (k (const-str t sc)) (d (site-at at of sc)) (c (site-cache (put-line at) t sc)) (seen (seen-at (put-line at) t sc)) (r (recorded-at t sc)))
     (cond ((if (%null? seen) #f (own-slot? seen)) (fn (env) (let ((ov (o env))) (begin (field-to seen c ov k (h env) d) (tail env)))))
-          ((%le 0 r) (let ((ks (keys-of r sc)) (at (place-among t (keys-of r sc))) (ms (moulds-at sc))) (fn (env) (let ((ov (o env))) (begin (field-cast-to (ms) r at ks c ov k (h env) d) (tail env))))))
+          ((%le 0 r) (let ((ks (keys-of r sc)) (at (place-among t (keys-of r sc) T-WORDS)) (ms (moulds-at sc))) (fn (env) (let ((ov (o env))) (begin (field-cast-to (ms) r at ks c ov k (h env) d) (tail env))))))
           ((%eq? tail END)
            (match (operand of sc) ((Slot i) (fn (env) (begin (field-set c (env-get env i) k (h env) d) NORMAL))) (else (fn (env) (begin (field-set c (o env) k (h env) d) NORMAL)))))
           (else (fn (env) (let ((ov (o env))) (begin (field-set c ov k (h env) d) (tail env))))))))

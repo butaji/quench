@@ -311,7 +311,7 @@
            (let ((k (const-str t sc)) (c (site-cache line t sc)) (seen (seen-at line t sc)))
              (if (%null? seen)
                (let ((r (recorded-at t sc)))
-                (if (%le 0 r) (let ((h (as-reader o))) (let ((ks (keys-of r sc)) (at (place-among t (keys-of r sc))) (ms (moulds-at sc))) (fn (env) (field-cast (ms) r at ks c (h env) k d))))
+                (if (%le 0 r) (let ((h (as-reader o))) (let ((ks (keys-of r sc)) (at (place-among t (keys-of r sc) T-WORDS)) (ms (moulds-at sc))) (fn (env) (field-cast (ms) r at ks c (h env) k d))))
                  (match o
                    ((Slot i) (fn (env) (field-get c (env-get env i) k d)))
                    (else (let ((h (as-reader o))) (fn (env) (field-get c (h env) k d)))))))
