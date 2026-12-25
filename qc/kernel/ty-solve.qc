@@ -26,11 +26,15 @@
 (define (plain-up? u open) (-> (Type truth) truth)
   (match u ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Below _ _) #t) ((Open _ _) #t) ((Union _ _ _) #t) ((Cell _ _ _) (not open)) ((Arrow _ _ _ _) (not open)) ((Read _ _ _) (not open)) ((Wrote _ _ _) (not open)) (else #f)))
 (define (pending st l u acc) (-> (State Type Type Pairs) Pairs)
-  (match l
-    ((Given _ x _ _) (match u
-      ((Tested _ t to) (fold (fn (v more) (queue-pair st v to more)) acc (given-passed! st l x t)))
-      (else (queue-pair st l u acc))))
-    ((Holds _ f m) (match u ((Taken _ g to) (taken! st f m g to acc)) (else (queue-pair st l u acc))))
+  (match u
+    ((Tested _ t to)
+      (match l
+        ((Given _ x _ _) (fold (fn (v more) (queue-pair st v to more)) acc (given-passed! st l x t)))
+        (else (match t
+          ((IsKind _ m) (let ((k (fixed-kind l)))
+            (cond ((%eq k 0) (queue-pair st l u acc)) ((%eq (%and k m) 0) acc) (else (queue-pair st l to acc)))))
+          (else (queue-pair st l u acc))))))
+    ((Taken _ g to) (match l ((Holds _ f m) (taken! st f m g to acc)) (else (queue-pair st l u acc))))
     (else (queue-pair st l u acc))))
 (define (queue-pair st l u acc) (-> (State Type Type Pairs) Pairs)
   (if (settled? st l u) acc (%cons (%cons l u) acc)))
