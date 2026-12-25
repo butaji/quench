@@ -150,7 +150,7 @@
 (define (declared? f x) (-> (FactSet sym) truth) (mem? x (facts-declared f)))
 (define (besides-kept? a b) (-> (FactSet FactSet) truth) (all? (fn (v) (not (allows-word? b v))) (facts-besides a)))
 (define (declared-in? a b) (-> (FactSet FactSet) truth) (all? (fn (d) (declared-type? (type-said d) (facts-declared b))) (facts-declared a)))
-(define (declared-type? t ds) (-> (sym (seq sym)) truth) (any? (fn (d) (%eq? (type-said d) t)) ds))
+(define (declared-type? t ds) (-> (sym (seq sym)) truth) (mem? t (map type-said ds)))
 (define (type-said d) (-> (sym) sym) (%slice d 0 (%find d "." 0)))
 (define (types-joined as bs) (-> ((seq sym) (seq sym)) (seq sym)) (fold (fn (d ds) (if (declared-type? (type-said d) ds) ds (app ds (list1 d)))) as bs))
 (define (types-written f) (-> (FactSet) (seq sym)) (if (%eq (facts-kinds f) KD-VALUE) (facts-declared f) (map (fn (d) (%symcat (type-said d) ".-")) (facts-declared f))))
