@@ -276,7 +276,7 @@
 (define (copies-size fx ts n) (if (%null? ts) n (copies-size fx (%cdr ts) (copy-size fx (%car ts) n))))
 (define (head-size fx f n)
   (let ((l (if (%eq? (%car f) (quote V)) (fn-bound fx (cadr f)) 0)))
-    (cond ((%eq? l 0) (copy-size fx f n)) ((not (extern-top? fx l)) (%add n 1)) ((%eq (by-name? fx l) 1) (%add n 1)) (else (copy-size fx (body-of fx l) n)))))
+    (cond ((%eq? l 0) (copy-size fx f n)) ((if (%eq (%load (%load fx NUMS) UNGIVEN) 1) #f (not (extern-top? fx l))) (%add n 1)) ((%eq (by-name? fx l) 1) (%add n 1)) (else (copy-size fx (body-of fx l) n)))))
 (define (calls? fx l t)
   (case (%car t)
     ((K) #f)
