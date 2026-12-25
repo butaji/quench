@@ -287,7 +287,7 @@
   (list
     (%cons (quote %alloc) (fn (a b as name)
       (let ((n (int-of cx a)))
-        (if (if (int? n) (%lt n 17) 0) (small-block cx n 0)
+        (if (if (int? n) (%lt n FILL-EACH) 0) (small-block cx n 0)
             (begin (if (int? n) 0 (check! cx (vl cx (list (quote icmp) (quote sge) n (k! 0))) (F-INDEX)))
                    (let ((o (alloc-words cx n (K-BLOCK)))) (begin (fill! cx o n) (new-word cx (K-BLOCK) o))))))))
     (%cons (quote %load) (fn (a b as name) (slot-load cx a b #f)))
