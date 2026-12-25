@@ -853,7 +853,6 @@
  (gives consts-apart rterm)
  (takes close-step steprest)
  (gives close-step finished)
- (type priced (pair rterm (seq float)))
  (gives REWRITES passes)
  (gives SHAPINGS passes)
  (type hamade (pair names (pair rname nil)))
