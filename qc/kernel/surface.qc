@@ -582,13 +582,13 @@
       (item-setter
        (fn (bx c)
          (let ((k (field-place bx (l3 (quote put-field!) (ctor-name c) (quote rest)))))
-           (fn-out bx (quote (record% at% value%)) (quote ()) (l1 (l4 (quote %store) (quote record%) (if (%eq k 0) (quote at%) (l3 (quote %add) k (quote at%))) (quote value%)))))))
-      (setter (fn (bx c field) (fn-out bx (quote (record% value%)) (quote ()) (l1 (l5 (quote put-field!) (ctor-name c) field (quote record%) (quote value%))))))
+           (fn-out bx (quote (record at value)) (quote ()) (l1 (l4 (quote %store) (quote record) (if (%eq k 0) (quote at) (l3 (quote %add) k (quote at))) (quote value)))))))
+      (setter (fn (bx c field) (fn-out bx (quote (record value)) (quote ()) (l1 (l5 (quote put-field!) (ctor-name c) field (quote record) (quote value))))))
       (getter
        (fn (bx c field)
-         (fn-out bx (quote (record%)) (quote ())
-             (l1 (l3 (quote match) (quote record%)
-                     (l2 (%cons (ctor-name c) (map (fn (f) (if (%eq? (hd f) field) (quote value%) (quote _))) (tl c))) (quote value%)))))))
+         (fn-out bx (quote (record)) (quote ())
+             (l1 (l3 (quote match) (quote record)
+                     (l2 (%cons (ctor-name c) (map (fn (f) (if (%eq? (hd f) field) (quote value) (quote _))) (tl c))) (quote value)))))))
       (numbered (fn (names i acc) (if (pair? names) (numbered (%cdr names) (%add i 1) (%cons (l2 (%car names) i) acc)) (end names acc))))
       (defs (fn (bx forms acc)
               (if (pair? forms) (defs bx (%cdr forms) (def-push bx (%car forms) acc)) (end forms acc))))
