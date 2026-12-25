@@ -72,7 +72,7 @@
 (cells C-NEXT C-STEPS C-PAIRS C-TABS C-FAULTS C-PLACE C-GROUPS C-MADE C-COPIES C-OUT C-TESTS C-GLOBALS C-BOUNDS C-SLOTS C-PARTS C-UNIT C-LOWERED C-UPPED C-NAMED C-TWINS C-READS C-START)
 (cells MASKS CONSTS NAMED MAKERS CTORS CLASSES MEMO NODES ANEW GIVENS BLOCKS REGIONS TIED FITS EXTENTS STATICS LIT-CELLS TABS-SIZE)
 (data Kept (Kept (name sym) (key int) (faults (seq sym)) (lowered (seq sym)) (upped (seq sym)) (reads (seq sym)) (texts int)))
-(data Found (Found (faults (seq sym)) (kept (seq Kept)) (whole bool) (results (seq (pair sym (pair int nil))))))
+(data Found (Found (faults (seq sym)) (kept (seq Kept)) (whole bool) (typed (seq Term))))
 (data State
   (State (counts Tally)
     (ops OpTab)
