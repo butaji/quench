@@ -32,7 +32,7 @@ layouts! {
     pub u32: HDR_SIZE_SHIFT LINE_SHIFT;
     pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_GLOBALS_LO S_GLOBALS_HI S_EPOCH S_SPENT S_IN_REFILL S_CURSOR
         S_BUDGET S_OVERFLOW S_ALLOCATED S_SIXTH S_FAR S_ARGV S_TEXTS S_REST S_HEADER S_RAN S_MOVED;
-    u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
+    u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE;
     usize: S_LIMIT S_HEAP_LO S_STATICS S_FRONTIER S_LINES S_MARKS S_SCAN S_NIL_WORD S_INT_WORD S_FLOAT_END S_LOG;
     pub usize: STATE_WORDS S_HEAP_HI;
 }
@@ -114,7 +114,7 @@ impl Mem {
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
         for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, hi),
             (S_LINES, at(1)), (S_GLOBALS_LO, at(3)), (S_GLOBALS_HI, at(3) + 24), (S_MARKS, at(4)), (S_LOG, at(4) + 8), (S_EPOCH, 1),
-            (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0), (S_STATICS, m.kinds[0].payload())] {
+            (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, hi - lo), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0), (S_STATICS, m.kinds[0].payload())] {
             m.set_st(s, if s == S_CURSOR || s == S_LIMIT || s == S_LOG { W(v) } else { W::uint(v) });
         }
         // Constants compiled code compares with, where it can name them in one byte.
