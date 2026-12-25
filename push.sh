@@ -14,28 +14,48 @@ rows() { grep -o '([^() ]* [0-9][0-9]*)' | tr -d '()'; }
 cd "$(git rev-parse --show-toplevel)"
 # One row memo for the project: a row that passed on the same inputs in any tree (the tip's own push included)
 # does not run again; a pass holds while every limit row it measured stays at or above its measured count.
-SHARED=${QUENCH_SHARED:-/mnt/project-files/handoff/rewrite}
-[ -n "${QUENCH_SHARED:-}" ] || [ -d /mnt/project-files ] || SHARED="${TMPDIR:-/tmp}/quench-shared"
-MEMO=$SHARED/row-memo
+COMMON=${QUENCH_SHARED:-/mnt/project-files/handoff/rewrite}
+OWN="${TMPDIR:-/tmp}/quench-shared"
+[ -n "${QUENCH_SHARED:-}" ] || [ -d /mnt/project-files ] || COMMON=$OWN
 mkdir -p target
 shared() { mkdir -p "$1" "$(dirname "$2")"; [ "$(readlink "$2")" = "$1" ] || { rm -rf "$2"; ln -s "$1" "$2"; }; }
-shared "$MEMO" target/qx-row-memo
 # The runs inside a row: what a program printed or how many instructions it took, by the contents of the program, its input, its limits and the runner.
 # A row whose sources changed runs again, but a program that came out the same is not run again. Failures are never kept.
-shared "$SHARED/kept-runs" target/qx-kept-runs
-shared "$SHARED/kept-counts" target/qx-keep/count
+use_store() {
+  SHARED=$1 OFFERS=$1/offers REPAIRS=$1/quench-repairs QUEUE=$1/push-queue HELD=$1/push-held AFTER_RED=$1/red-after-push.txt
+  shared "$1/row-memo" target/qx-row-memo; shared "$1/kept-runs" target/qx-kept-runs; shared "$1/kept-counts" target/qx-keep/count
+  mkdir -p "$REPAIRS" "$QUEUE" "$HELD"
+}
+# A common store that takes no files (a full folder) is left for one on this machine, which starts with what can be read of the common one: the
+# red rows, the tickets and the passed rows at once, the kept runs while the check goes on. Pushes from two machines then no longer see
+# each other's tickets, and git decides: it refuses a push that is not made on the newest tip, which is joined and tested again.
+takes_files() {
+  local ok=1 f="$1/.room.$(hostname).$$"
+  { mkdir -p "$1" && echo room > "$f" && [ "$(cat "$f")" = room ] && ok=0; } 2>/dev/null || true
+  rm -f "$f" 2>/dev/null || true; return $ok
+}
+room() { [ "$SHARED" = "$OWN" ] || takes_files "$SHARED" || own_store; }
+own_store() {
+  local d; echo "push: $SHARED takes no files; going on with $OWN"
+  mkdir -p "$OWN"; rm -rf "$OWN/quench-repairs"
+  for d in quench-repairs push-queue push-held red-after-push.txt row-memo; do [ ! -e "$SHARED/$d" ] || cp -rp "$SHARED/$d" "$OWN/" 2>/dev/null || true; done
+  ( for d in kept-counts kept-runs; do [ ! -d "$SHARED/$d" ] || cp -rnp "$SHARED/$d" "$OWN/"; done ) > /dev/null 2>&1 &
+  use_store "$OWN"
+  [ -z "${TICKET:-}" ] || { TICKET=$QUEUE/$(basename "$TICKET"); alive_until 300; }
+}
+SHARED=$COMMON
+if [ "${1:-}" = row ]; then OFFERS=$COMMON/offers; elif takes_files "$COMMON"; then use_store "$COMMON"; else own_store; fi
 # Rows of one check on several machines. A push check offers its commit in OFFERS/COMMIT; "bash push.sh help", started by a
 # thread in a worktree of its own container, claims a group of the rows below, fetches the commit, builds it and runs them.
 # Only names from HELPED are ever run, so nothing in the shared folder says what to execute. Rows that count
 # instructions or measure time or memory stay at home. A helper answers with a passed row only; a row that failed there, or whose
 # helper falls silent, runs at home. A helper gives its rows back as soon as its container checks or measures something else.
-OFFERS=$SHARED/offers
 HELPED=("tight front-laws printed-laws" "parser-p1-laws cache-laws class-laws")
 SILENT=60 LONGEST=420
 fresh() { local t; t=$(cat "$1" 2>/dev/null || true); [[ "$t" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - t )) -lt "$SILENT" ]; }
 beating() { while kill -0 $$ 2>/dev/null && date +%s > "$1.new" && mv "$1.new" "$1"; do sleep 10; done; }
 offer() {
-  local at; at=$(git rev-parse HEAD); OFFER=$OFFERS/$at; rm -rf "$OFFER"; mkdir -p "$OFFER"
+  local at; at=$(git rev-parse HEAD); OFFER=$OFFERS/$at BEAT=""; rm -rf "$OFFER"; mkdir -p "$OFFER" || return 0
   git bundle create -q "$OFFER/tree" HEAD "^origin/$B" 2>/dev/null || rm -f "$OFFER/tree"
   ln -sfn "$OFFER" target/qx-away
   beating "$OFFER/offer" 2>/dev/null & BEAT=$!
@@ -99,7 +119,6 @@ fi
 # ("measured > limit") that is listed does not stop a push that measures at or below that lowest value: comparing with
 # the newest tip instead would let the row climb join by join. Its limit stays, so it is red until it is back under it.
 # Every other failure stops the push, also a row that this push turned red. A pushed tip that passes a row unlists it.
-REPAIRS=$SHARED/quench-repairs; mkdir -p "$REPAIRS"
 who() { cat "$REPAIRS/$1" 2>/dev/null || echo "nobody repairs it; take it: bash push.sh repairing $1 YOUR-THREAD"; }
 if [ "${1:-}" = repairing ]; then
   ( set -C; echo "${*:3}, since $(date -u +%H:%M) UTC" > "$REPAIRS/$2" ) 2>/dev/null || echo -n "taken already: "
@@ -313,10 +332,12 @@ limits_shrink() {
 # what landed in the last moments. GREEN (in this worktree's git dir) keeps the checked tree, its base and
 # the ticket: push.sh started again on that tree (e.g. after a cut-off wait) skips the check and keeps its place.
 # Sessions of the project share the queue in its project folder; elsewhere the queue is this machine's own.
-QUEUE=$SHARED/push-queue
 GREEN="$(git rev-parse --absolute-git-dir)/push-green"
 TICKET=""; BASE=""; RENEW=""
-alive_until() { [ -z "$TICKET" ] || echo $(( $(date +%s) + $1 )) > "$TICKET"; }
+# A ticket is replaced in one step: a folder that has just filled up leaves the old one as it is.
+alive_until() {
+  [ -z "$TICKET" ] || { local new; new=$(dirname "$TICKET")/.new.$(basename "$TICKET"); { echo $(( $(date +%s) + $1 )) > "$new" && mv "$new" "$TICKET"; } 2>/dev/null || rm -f "$new"; }
+}
 renewing() { alive_until 300; ( while sleep 20; do alive_until 300; done ) & RENEW=$!; }
 stop_renewing() { [ -z "$RENEW" ] || kill "$RENEW" 2>/dev/null || true; RENEW=""; }
 free_lock() { stop_renewing; leave_place; }
@@ -324,11 +345,11 @@ green() { echo "$(git rev-parse HEAD) $BASE $TICKET" > "$GREEN"; }
 not_green() { rm -f "$GREEN"; echo "$1, nothing pushed"; exit 1; }
 # A tree that passed and then conflicts with the tip has to be joined by hand. Its place is held for HOLD seconds, and HELD/TICKET
 # names the files it changes: a push that changes one of them waits until the joined tree has landed, every other push goes on.
-HELD=$SHARED/push-held HOLD=900
+HOLD=900
 changed_files() { git diff --name-only "$(git merge-base HEAD "origin/$B")" HEAD | grep -vxF -e "${WRITTEN[0]}" -e "$SHAPES" | sort -u; }
 hold_place() {
   [ -n "$TICKET" ] && [ -f "$GREEN" ] || return 0
-  stop_renewing; mkdir -p "$HELD"; changed_files > "$HELD/$(basename "$TICKET")" || true
+  stop_renewing; room; changed_files > "$HELD/$(basename "$TICKET")" || true
   alive_until "$HOLD"; HOLDING=1
   echo "push: it passed, so its place is held for $(( HOLD / 60 )) minutes: pushes that change the same files wait for it"
 }
@@ -358,7 +379,7 @@ joined() {
 check_pushed() {
   [ "$BASE" != "$TESTED" ] || { record_red "$LOG"; return 0; }
   echo "push: checking the pushed tip"
-  local pushed; pushed=$(git rev-parse HEAD)
+  local pushed; pushed=$(git rev-parse HEAD); room
   local ok=1; ( check ) || ok=0
   record_red "$LOG"; say_red
   [ "$ok" = 1 ] || { echo "push: PUSHED, but the check fails on it: repair $B now"; exit 1; }
@@ -369,8 +390,8 @@ check_pushed() {
 # projection-laws is in no row of the check; "law all" holds every other group (residual-laws, jones-js, types, shape-group, smoke tests, start time, sizes).
 # A law that turned red is said once per push until it passes; only a new one makes the push end with an error.
 AFTER=(cleaned-laws projection-laws "law all")
-AFTER_RED=$SHARED/red-after-push.txt
 after_push() {
+  room
   local w log=target/after-push.log new was
   echo "push: the groups that the check leaves out"; : > "$log"
   for w in "${AFTER[@]}"; do
@@ -400,14 +421,14 @@ first_ticket() {
 # the push check, where the row memo runs only the rows whose inputs the join changed. Then it goes first.
 hand_joined() {
   [ -f "$GREEN" ] || return 1
-  local passed; passed=$(cut -d' ' -f1 "$GREEN"); TICKET=$(cut -d' ' -f3 "$GREEN")
+  local passed; passed=$(cut -d' ' -f1 "$GREEN"); TICKET=$QUEUE/$(basename "$(cut -d' ' -f3 "$GREEN")")
   if git merge-base --is-ancestor "$passed" HEAD 2>/dev/null && [ "$(cat "$TICKET" 2>/dev/null || echo 0)" -ge "$(date +%s)" ]; then
     git fetch -q origin "$B"; BASE=$(git merge-base HEAD "origin/$B"); return 0
   fi
   leave_place; return 1
 }
 if [ -f "$GREEN" ] && [ "$(cut -d' ' -f1 "$GREEN")" = "$(git rev-parse HEAD)" ]; then
-  BASE=$(cut -d' ' -f2 "$GREEN"); TICKET=$(cut -d' ' -f3 "$GREEN"); TESTED=$BASE
+  BASE=$(cut -d' ' -f2 "$GREEN"); TICKET=$QUEUE/$(basename "$(cut -d' ' -f3 "$GREEN")"); TESTED=$BASE
   echo "push: this tree passed already; back in the queue"
 elif hand_joined; then
   TESTED=$BASE
@@ -424,7 +445,7 @@ else
   ( check ) || { echo "push: nothing pushed"; exit 1; }
   BASE=$TESTED
 fi
-mkdir -p "$QUEUE"
+room
 [ -n "$TICKET" ] && [ -f "$TICKET" ] || TICKET="$QUEUE/$(date +%s%N).$(hostname).$$"
 alive_until 300; green
 # A failed waiter leaves the queue at once; a cut-off one (still green) keeps its place.
@@ -433,7 +454,7 @@ said=""
 while [ "$(first_ticket)" != "$TICKET" ]; do
   [ -n "$said" ] || { echo "push: waiting in the queue; if this is cut off, start push.sh again on this tree: it keeps its place"; said=1; }
   catch_up
-  alive_until 300; sleep 5
+  room; alive_until 300; sleep 5
 done
 trap free_lock EXIT
 # The holder keeps its turn as long as each joined tree builds and types: a tip moved by a push from outside
