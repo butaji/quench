@@ -153,7 +153,7 @@
 (define (waiting cx at end body name params gen async arrow method) (-> (int int Token (seq Stmt) (or nil Word) (seq Target) int int int int) (seq Stmt))
   (if (if (%and cx (CAN-WAIT)) (let ((size (%sub (tstart end) at))) (if (%lt WAIT-LEAST size) (%lt size WAIT-MOST) #f)) #f)
       (let ((facts (cx-bits (nodes-facts body) OF-STRICT (ee-use-strict? body))))
-        (if (%lt 0 (%and (if (ee-simple? params) facts (%or facts (nodes-facts params))) (%or OF-LATER (%or OF-EVAL (%or OF-CLASS (if arrow (%or OF-ARGUMENTS OF-HOME) 0)))))) body
+        (if (%lt 0 (%and (if (ee-simple? params) facts (%or facts (nodes-facts params))) (%or OF-EVAL (%or OF-CLASS (if arrow (%or OF-ARGUMENTS OF-HOME) 0))))) body
             (begin (ee-fn-core name params body gen async arrow method 0 (Early (strict-in? cx) 1 0 0 0 (quote ()) (quote ()) 0 0 0 0 0 (if (module? cx) 1 0) (quote ())) (if method 1 0) 0)
                    (list (Later (src-text (tsrc end)) (cx-bits (cx-off cx (SEES-CALLERS)) (AS-SCRIPT) (script-src? (tsrc end))) at
                                 (if (%and cx (SEES-CALLERS)) (if (%eq? (callers-in body) 1) (%or facts OF-CALLERS) facts) facts) (nm-names (used-in body (quote ())) (quote ()))))))) body))

@@ -102,11 +102,12 @@
         (cond ((%null? init)
                (if (%eq? kind (quote var)) rest
                    (let ((s (cx-bind target sc))) (fn (env) (begin (s env (quote ())) (rest env))))))
-              ((if (str-node? target) (soft-name? (name-of target) sc) #f) (let ((s (cx-soft-init target init sc))) (fn (env) (begin (s env) (rest env)))))
-              ((var-in-with? kind target sc) (let ((rb (cx-ref-base (name-of target) sc)) (rp (ref-put (name-of target) sc)) (v (cx-named init (name-of target) sc)))
+              (else (let ((r (if (str-node? target) (resolve (name-of target) sc) (quote ())))) (cond
+              ((soft-ref? (name-of target) r sc) (let ((s (cx-soft-init target init sc))) (fn (env) (begin (s env) (rest env)))))
+              ((if (%eq? kind (quote var)) (ref-with? r) #f) (let ((rb (cx-ref-base (name-of target) sc)) (rp (ref-put (name-of target) sc)) (v (cx-named init (name-of target) sc)))
                                                (fn (env) (let* ((b (rb env)) (x (v env))) (begin (rp env b x) (rest env))))))
               (else (let ((s (cx-bind target sc)) (v (if (str-node? target) (cx-named init (public-name target) sc) (cx init sc))))
-                      (if (%eq? rest END) (fn (env) (begin (s env (v env)) NORMAL)) (fn (env) (begin (s env (v env)) (rest env))))))))))
+                      (if (%eq? rest END) (fn (env) (begin (s env (v env)) NORMAL)) (fn (env) (begin (s env (v env)) (rest env)))))))))))))
 (define (var-in-with? kind target sc)
   (if (if (str-node? target) (%eq? kind (quote var)) #f) (ref-with? (resolve (name-of target) sc)) #f))
 (define (cs-labeled s sc labels)
