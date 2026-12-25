@@ -14,7 +14,7 @@
         ((%null? (find o (%load e 0))) (add-entry o e))
         (else (throw-type (quote private-duplicate)))))
 (define (throw-type-in r key) (-> (Realm sym) never) (throw-error (%load r (R-TYPEERRP)) (js-error-text key)))
-(define (private-site t sc) (-> (Tree Scope) MarkSite) (MarkSite (quote ()) (site-cache sc (name-of (kid t 2)) (place-of t 4))))
+(define (private-site t sc) (-> (Tree Scope) MarkSite) (MarkSite (quote ()) (member-site t sc (name-of (kid t 2)))))
 (define (private-at m k) (-> (MarkSite PrivKey) Site) (changes m)
   (let ((c (%load m 1))) (if (%eq? k (%load m 0)) c (begin (%store m 0 k) (site-emptied c)))))
 (define (private-here m o k) (-> (MarkSite JSObject PrivKey) Site) (changes m)
