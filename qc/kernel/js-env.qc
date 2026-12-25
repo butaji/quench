@@ -93,6 +93,7 @@
 (define (compiled? sc) (-> (Scope) Truth) (if (%null? sc) #f (case (flag-of (%car sc)) ((%compiled) #t) (else (compiled? (%cdr sc))))))
 (define (flag-of x) (-> (ScopeItem) sym) (match x ((Marked w) w) (else (quote none))))
 (define (has-flag-in? sc w) (-> (Scope sym) Truth) (if (%null? sc) #f (if (%eq? (flag-of (%car sc)) w) #t (has-flag-in? (%cdr sc) w))))
+(define (in-place? sc) (-> (Scope) Truth) (if (%null? sc) #f (case (flag-of (%car sc)) ((%compiled %alone %repeat) #t) (else (in-place? (%cdr sc))))))
 (define (repeats? sc) (-> (Scope) Truth) (if (%null? sc) #f (case (flag-of (%car sc)) ((%alone %repeat) #t) (else (repeats? (%cdr sc))))))
 (define (strict? sc) (-> (Scope) Truth) (if (%null? sc) #f (match (%car sc) ((Mode strict _) strict) (else (strict? (%cdr sc))))))
 (define (strict-in sc) (-> (Scope) Scope) (%cons (Mode #t (callers? sc)) sc))
