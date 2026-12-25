@@ -180,7 +180,7 @@
       (begin (if (tbl-has? (realm-lex rm) (%car ns)) (throw-syntax (quote global-lex-declare)) 0)
              (if (if (%null? (gopd (realm-g rm) (%car ns))) (not (is-extensible (realm-g rm))) #f) (throw-type (quote global-declare)) 0)
              (global-var-check (%cdr ns) rm))))
-(define (declare-vars ns rm fns indexed) (-> ((seq sym) Realm WordSet FixedNames) (seq Entry))
+(define (declare-vars ns rm fns indexed) (-> ((seq sym) Realm (NameMap bool) (NameMap Fixed)) (seq Entry))
   (if (%null? ns) ns
       (let* ((n (%car ns)) (f (nm-get indexed n (quote ())))
              (e (if (%null? f) (declared rm n (nm-has? fns n) 3)

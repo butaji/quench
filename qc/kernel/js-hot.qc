@@ -17,7 +17,7 @@
 (define (unit-sc sc t) (-> (Scope Tree) Scope)
   (let ((ns (inner-walk t #t UNIT-NAMES)))
     (if (nm-has? ns (quote %eval)) (cold-sc sc) (map (fn (x) (item-of-names x ns)) (cold-sc sc)))))
-(define (item-of-names x ns) (-> (ScopeItem WordSet) ScopeItem)
+(define (item-of-names x ns) (-> (ScopeItem (NameMap bool)) ScopeItem)
   (match x
     ((Level t binds) (Level (nm-only ns t) (keep (fn (b) (nm-has? ns (sc-name b))) binds)))
     ((TopLevel t fs) (TopLevel (nm-only ns t) (nm-only ns fs)))
