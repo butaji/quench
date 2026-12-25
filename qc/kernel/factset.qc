@@ -154,7 +154,7 @@
 (define FACT-MARK ":")
 (define (fact-text n) (-> (int) sym) (%sys-text n))
 (define (told-with tag ns) (-> (sym (seq int)) sym) (fold (fn (n t) (%symcat t (%symcat (fact-text n) "."))) tag ns))
-(define (anything? f) (-> (FactSet) truth) (if (%lt (facts-kinds f) KD-VALUE) #f (facts-same? f (facts-kind (facts-kinds f)))))
+(define (anything? f) (-> (FactSet) truth) (if (%eq (%and (facts-kinds f) KD-VALUE) KD-VALUE) (facts-same? f (facts-kind (facts-kinds f))) #f))
 (define (facts-written f) (-> (FactSet) sym)
   (if (if (no-value? f) #t (anything? f)) ""
       (match f
