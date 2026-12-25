@@ -139,4 +139,7 @@
 (define (logs-plain? args s) (-> (Tree Sure) truth)
   (if (any-part? (fn (a) (not (plain? a s))) args) #f
       (if (%null? (parts-after args 1)) #t (let ((a (kid args 0))) (if (%eq? (tag a) (quote Str)) (%lt (%find (word-said (kid a 1)) "%" 0) 0) #f)))))
-(define (needs-node? body) (-> (Tree) truth) (asks-node? body (sure-in body)))
+(define (names-wrapper? s) (-> (Sure) truth) (any? (fn (n) (bound? n s)) (quote (module exports require __filename __dirname))))
+(define (waits-at-top? t) (-> (Tree) truth)
+  (if (pair? t) (case (tag t) ((FuncExpr FuncDecl Arrow Class Later str Str extent) #f) ((Await) #t) ((ForOf) (if (%eq? (kid t 4) 0) (any-part? waits-at-top? t) #t)) (else (any-part? waits-at-top? t))) #f))
+(define (needs-node? body) (-> (Tree) truth) (let ((s (sure-in body))) (if (names-wrapper? s) #t (asks-node? body s))))

@@ -29,10 +29,9 @@
       ((-20) (file-error r 20 "ENOTDIR" "not a directory" "open" path))
       ((-40) (file-error r 40 "ELOOP" "too many symbolic links encountered" "open" path))
       (else (if (%lt fd 0) (file-error r 2 "ENOENT" "no such file or directory" "open" path) (begin (os-call OS-CLOSE (list fd)) (file-error r 21 "EISDIR" "illegal operation on a directory" "read" (quote ()))))))))
-(define FD-READ (OsNo 0 63 3))
 (define (fd-bytes fd) (-> (int) sym) (fd-parts fd (%bytes-new 65536) (quote ())))
 (define (fd-parts fd b got) (-> (int sym (seq sym)) sym)
-  (let ((n (os-call FD-READ (list fd b 65536)))) (if (%lt n 1) (%symbytes (rev got)) (fd-parts fd b (%cons (tsub b 0 n) got)))))
+  (let ((n (os-call (OsNo 0 63 3) (list fd b 65536)))) (if (%lt n 1) (%symbytes (rev got)) (fd-parts fd b (%cons (tsub b 0 n) got)))))
 (define (file-wrote r e) (-> (Realm (or sym int nil)) JSValue) (if (sym? e) (throw-error (%load r (R-ERRP)) e) (quote ())))
 (define (file-read r s path coding) (-> (Realm (or sym nil) sym JSValue) JSValue)
   (begin
