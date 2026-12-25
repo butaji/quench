@@ -1,5 +1,6 @@
 (data (Tree bare) (Leaf (v (or int float sym nil))) (Branch (v (pair Tree (seq Tree)))))
-(define (tag e) (-> (Tree) sym) (if (pair? e) (name-or-none (%car e)) (quote none)))
+(define (kids-of t) (-> (Tree) (seq Tree)) (if (pair? t) t (quote ())))
+(define (node-tag t) (-> (Tree) sym) (if (pair? t) (let ((x (%car t))) (if (sym? x) x (quote none))) (quote none)))
 (define WAIT-MOST 8192)
 (define OF-ARGUMENTS 1)
 (define OF-HOME 2)
@@ -35,7 +36,7 @@
   (case h
     ((Meta Super) OF-HOME)
     ((Member) (if (%eq (fact-at in 2) 2) OF-CLASS 0))
-    ((Yield Await ForOf) OF-PAUSE)
+    ((Yield Await) OF-PAUSE) ((ForOf) (if (%eq (fact-at in 3) 1) OF-PAUSE 0))
     ((Class) (%or OF-THIS OF-FN))
     ((Call) (cond ((calls-eval? in) (%or OF-HOME OF-EVAL)) ((calls-super? in) OF-CLASS) (else 0)))
     (else 0)))

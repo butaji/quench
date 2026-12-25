@@ -31,7 +31,7 @@
 (define (passes-on? b) (if (if (pair? b) (opens-head? (%car b)) #f) (if (%lt HANDED-SIZE (nested-cells (rd-args b) 0)) #f (all? made-of-ops? (rd-args b))) #f))
 (define HANDED-SIZE 12)
 (define (made-of-ops? e) (if (atom? e) #t (if (pure-op? e) (all? made-of-ops? (rd-args e)) #f)))
-(define (nested-cells xs n) (fold (fn (x n) (if (atom? x) n (cells-in x n))) n xs))
+(define (nested-cells xs n) (cond ((%null? xs) n) ((%lt HANDED-SIZE n) n) ((atom? (%car xs)) (nested-cells (%cdr xs) n)) (else (nested-cells (%cdr xs) (cells-to (%car xs) n HANDED-SIZE)))))
 (define (call-only? l) (if (pair? l) (if (atom? (caddr l)) (if (%eq? (caddr l) (%car (%car (cadr l)))) #f (let ((e (cadr (%car (cadr l))))) (if (atom? e) #f (nest-call? e)))) #f) #f))
 (define (leaf-if? b) (if (if-term? b) (if (atom? (caddr b)) (if (atom? (cadddr b)) (asks-only? (cadr b)) #f) #f) #f))
 (define (asks-only? c) (if (atom? c) #t (if (pure-op? c) (all-atoms? (rd-args c)) #f)))

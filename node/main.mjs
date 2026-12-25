@@ -178,13 +178,13 @@ fs: `
     })();
   }; }`,
 // What Node does before a program, done in the image for the usual case. AHEAD runs Node's own steps once and keeps what they changed; a start for which all they asked is as it was then has only to do
-// what is of its own run: its arguments, its folders (Node keeps the current one once it knows it, so the build gives none). For any other start the changes are taken back and all of it runs.
+// what is of its own run: its arguments, its folders. For any other start the changes are taken back and all of it runs.
 'internal/process/pre_execution': `
 { const { usual } = internalBinding('util'), full = prepareExecution, sqlite = setupSQLite, { Module } = require('internal/modules/cjs/loader'), paths = Module._initPaths, all = [globalThis, process];
   const { ArrayPrototypeForEach: each, ObjectGetOwnPropertyDescriptor: own, ObjectGetOwnPropertyDescriptors: owns, ReflectOwnKeys: keys } = primordials, changed = [];
   usual.ahead = () => {
     const was = all.map(owns); setupSQLite = Module._initPaths = () => {};
-    const { isBuildingSnapshotBuffer: now } = internalBinding('mksnapshot'), here = internalBinding('process_methods'), { cwd } = here; now[0] = 1; here.cwd = () => ''; full({ expandArgv1: true, initializeModules: true, isMainThread: true }); now[0] = 0; here.cwd = cwd;
+    const { isBuildingSnapshotBuffer: now } = internalBinding('mksnapshot'); now[0] = 1; full({ expandArgv1: true, initializeModules: true, isMainThread: true }); now[0] = 0;
     setupSQLite = sqlite; Module._initPaths = paths; require('internal/console/constructor').initializeGlobalConsole = () => {};
     each(all, (o, i) => each(keys({ ...was[i], ...owns(o) }), (k) => { const a = was[i][k], b = own(o, k); if (a?.value !== b?.value || a?.get !== b?.get || !a !== !b) changed.push([o, k, a]); }));
   };
@@ -274,7 +274,11 @@ const keep = (...names) => {
   for (const id in compiled) if (!kept[id]) delete compiled[id]; for (const id in needs) delete needs[id];
 };
 delete globalThis.$262;
-{ const { options, argv, env, usual } = N, asked = (o, f) => new Proxy(o, { get(t, k) { if (typeof k === 'string') f(k, t[k]); return t[k]; } });
+// Nothing of the run that builds the image may stay in it. While Node's steps run here, no call reaches the system: the folder is '', which Node reads as not asked yet, and a process has no number.
+// A step that asks for anything else stops the build.
+{ const { options, argv, env, usual } = N, { call } = H, unknown = { getcwd: 1, getpid: 0, getppid: 0 }, wrong = [], asked = (o, f) => new Proxy(o, { get(t, k) { if (typeof k === 'string') f(k, t[k]); return t[k]; } });
+  H.call = (n) => { const k = Object.keys(SYS).find((k) => SYS[k] === n); if (!(k in unknown)) wrong.push(k); return unknown[k] ?? -C.ENOSYS; };
   N.argv = ['node', 'main']; N.env = asked({}, (k) => usual.env.includes(k) || usual.env.push(k)); N.options = asked(options, (k, v) => usual.options.push([k, v])); N.binding('process_methods').patchProcessObject(process);
-  usual.ahead(); Object.assign(N, { options, argv, env }); N.binding('process_methods').patchProcessObject(process); }
+  usual.ahead(); Object.assign(N, { options, argv, env }); N.binding('process_methods').patchProcessObject(process); H.call = call;
+  if (wrong.length) throw new Error(`Node's start asks the system for ${wrong} while the image is built`); }
 if (dev) N.main(); else { N.boot.main = N.main; N.boot.keep = keep; Object.defineProperty(globalThis, HOOK, { __proto__: null, value: N.main, configurable: true }); }

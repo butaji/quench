@@ -682,7 +682,7 @@
     ((1) (input-as st (input-at m name)))
     (else (fail (quote invalid-input-mode)))))
 (define FREE-SLOTS 128)
-(define (once! seen k why) (-> (_ (or sym int) sym) int) (fills seen) (if (pair? (tab-get seen k)) (fail why) (begin (hm-put seen k 1) 0)))
+(define (once! seen k why) (-> (onceset (or sym int) sym) int) (fills seen) (if (pair? (tab-get seen k)) (fail why) (begin (hm-put seen k 1) 0)))
 (define (env-of st frees m ids names) (fills ids names)
   (cond ((%null? frees) (quote ()))
         ((not (pair? frees)) (fail (quote invalid-free-list)))
