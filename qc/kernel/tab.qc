@@ -1,5 +1,4 @@
 (define TAB-MIN 8)
-(define (fail msg) (shift abort (list (quote qs-error) msg)))
 (define (pow2-ge n k) (if (%lt k n) (pow2-ge n (%mul k 2)) k))
 (define (tab-new n) (%alloc (pow2-ge n TAB-MIN)))
 (define (tab-bucket t x) (rows-at t (hash-slot t x)))
