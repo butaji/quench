@@ -36,7 +36,7 @@
   (if (pair? c) (if (%eq? (%car c) (quote %eq?)) (if (%eq? (opened-as (quote %kind) (cadr c)) x) (number-named (caddr c)) (quote none)) (quote none)) (quote none)))
 (define (number-named w) (if (pair? w) (if (%eq? (%car w) (quote quote)) (case (cadr w) ((int) (quote int)) ((float) (quote float)) (else (quote none))) (quote none)) (quote none)))
 (define COUNT-MOST 1125899906842624.0)
-(define (wh-count c) (-> (any) int)
+(define (wh-count c) (-> ((or data block fn)) int)
   (if (%eq? (%kind c) (quote float)) (if (if (%flt c COUNT-MOST) (%flt (%fsub 0.0 COUNT-MOST) c) #f) (if (%feq (%ffloor c) c) 1 0) 0) 0))
 (define (counted-loop t b) (-> (rlet rbind) rlet)
   (let ((lam (cadr b)))
