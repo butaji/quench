@@ -188,7 +188,7 @@
 (define (cs-for-of s sc labels)
   (let* ((head (kid s 1)) (ns (head-lex head)) (at (block-at ns (list1 s) sc)) (sc2 (block-names ns at sc)) (room (block-room ns at))
          (it (cx (kid s 2) sc2)) (bind (head-binder head sc2)) (b (cstmt-opt (kid s 3) sc2))
-         (async (bool (flag? (kid s 4)))) (use (head-using head)) (who (said (kid s 2) (list " is not iterable"))))
+         (async (bool (flag? (kid s 4)))) (use (head-using head)) (who (said (kid s 2) (quote (" is not iterable")))))
     (cond (async (fn (env) (for-of-loop (get-async-iterator (it (env-in room env))) bind b env room labels #t use)))
           (use (fn (env) (for-of-loop (get-iterator (it (env-in room env))) bind b env room labels #f use)))
           (else (fn (env) (let ((v (it (env-in room env))))

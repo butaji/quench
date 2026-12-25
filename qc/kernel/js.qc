@@ -125,7 +125,7 @@
 (define (js-throw v) (-> ((or JSValue (pair Mark JSValue))) never) (raise v))
 (define (throw-error proto msg) (-> (JSObject (or sym nil)) never) (js-throw (make-error proto msg)))
 (define (throw-type key) (-> (sym) never) (begin (quote apart) (throw-error (%load (cur-realm) (R-TYPEERRP)) (js-error-text key))))
-(define (throw-said v parts) (-> (JSValue (seq sym)) never) (begin (quote apart) (throw-error (%load (cur-realm) (R-TYPEERRP)) (tjoin parts EMPTY))))
+(define (throw-said parts) (-> ((seq sym)) never) (begin (quote apart) (throw-error (%load (cur-realm) (R-TYPEERRP)) (tjoin parts EMPTY))))
 (define (key-said k) (-> (JSKey) sym) (if (jsym? k) "Symbol()" (to-string k)))
 (define (value-said v) (-> (JSValue) sym) (cond ((cls? v (quote array)) "[object Array]") ((obj? v) "#<Object>") ((jsym? v) "Symbol()") (else (to-string v))))
 (define (kind-said v) (-> (JSValue) sym)

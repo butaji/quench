@@ -162,7 +162,7 @@
                       ((%eq? t (quote ArrPat)) (app (pats-names (kids p 1)) (pat-names (kid p 2))))
                       ((%eq? t (quote ObjPat)) (app (pats-names (kids p 1)) (pat-names (kid p 2))))
                       (else (quote ())))))))
-(define (pats-names ps) (-> ((seq Tree)) (seq sym)) (if (pair? ps) (app (pat-names (%car ps)) (pats-names (%cdr ps))) (quote ())))
+(define (pats-names ps) (-> ((seq Tree)) (seq sym)) (cond ((%null? ps) (quote ())) ((%null? (%cdr ps)) (pat-names (%car ps))) (else (app (pat-names (%car ps)) (pats-names (%cdr ps))))))
 (define (var-names ss) (-> ((seq Tree)) (seq sym))
   (if (%null? ss) ss (let ((vs (stmt-vars (%car ss)))) (if (%null? vs) (var-names (%cdr ss)) (app vs (var-names (%cdr ss)))))))
 (define (stmt-vars s)
