@@ -20,6 +20,7 @@
 (sig fresh (-> (PCx sym) sym))
 (sig emit! (-> (PCx data) int))
 (data (PEnd list) ((Done = done) (v data)) ((Failed = qs-error) (why data)))
+(define (fail why) (-> (data) never) (shift abort (Failed why)))
 (data (PEdit list)
   ((NumPut = num) (i int) (v int))
   ((NamePut = name) (i int) (v sym))
