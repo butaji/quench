@@ -427,6 +427,7 @@
  (type nameints (or nil (pair int (seq (pair sym int))) (block (rest nameints)))) (gives ls-final lspicked) (type edgemap (or nil (pair int (seq int)) (block (rest edgemap))))
  (type flagmap (or nil (pair int int) (block (rest flagmap)))) (type namesyms (or nil (pair int (seq (pair sym sym))) (block (rest namesyms)))) (type renst (pair namesyms (pair int snst)))
  (type livest (pair nameints flagmap)) (takes edge-add edgemap int int) (gives edge-add edgemap) (takes mark flagmap edgemap int) (gives mark flagmap) (gives un-live livest) (takes un-pure? rterm)
+ (type nametops (or nil (pair int (seq (pair sym rterm))) (block (rest nametops))))
  (takes un-dead? livest sym) (takes un-drop LoopSeen livest rterm) (takes un-dropped LoopSeen livest rterm) (takes un-kept LoopSeen livest names rterms)
  (type nints (block (rest (or (lits 0) (seq (pair rterm int)))))) (type fnmap (block (rest (or (lits 0) (seq (pair sym names))))))
  (type famset (or nil (pair int (seq (pair rterm int))) (block (rest famset)))) (type nlists (block (rest (or (lits 0) (seq (pair rterm (seq rterm)))))))
