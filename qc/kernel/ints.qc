@@ -106,8 +106,8 @@
 (define (level-of k lo hi) (-> (int int int) int)
   (case k ((0) NEVER-SEEN) ((1) (if (if (%le 0 lo) (%le hi SHORT-MOST) #f) SHORT-INT (if (if (fits-word? lo) (fits-word? hi) #f) (if (%le 0 lo) PLUS-SMALL SMALL-INT) (if (if (%le 0 lo) (%lt hi OPEN-ABOVE) #f) PLUS-INT SOME-INT)))) ((2) FLOAT) (else NOT-INT)))
 ;; The facts of a function's name are of what it gives back; the name itself is a pointer.
-(define (ints-of t told open) (-> (Expr (-> (sym) snfact) Marks) Ints)
-  (let* ((level (fn (x) (let ((f (told x))) (level-of (%car f) (cadr f) (caddr f))))) (fns (fns-in t (quote ()))) (named (marked (map (fn (f) (match f ((FnIn x _ _) x))) fns))))
+(define (ints-of t level told open) (-> (Expr (-> (sym) int) (-> (sym) snfact) Marks) Ints)
+  (let* ((fns (fns-in t (quote ()))) (named (marked (map (fn (f) (match f ((FnIn x _ _) x))) fns))))
     (Ints (fn (x) (if (marked? named x) NOT-INT (level x))) (quiet-fns fns) (let ((own (let-fns t (quote ()))) (wide? (fn (x) (if (%eq (raw-kind (level x)) 1) #t #f))))
       (if (any? (fn (f) (match f ((FnIn x ps _) (any? (fn (n) (if (%eq (raw-kind (level n)) 0) #f #t)) (%cons x ps))))) own)
           (raw-by own level open (raw-noted named wide? (Noted (quote ()) (quote ()) (quote ()) (quote ())) t)) (tab-new 1))) level told)))

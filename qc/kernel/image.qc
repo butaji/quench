@@ -90,7 +90,7 @@
 (define (texts-from es base rest) (-> ((or (lits 0) (seq (pair sym int))) int (seq data)) (seq data))
   (if (pair? es) (let ((e (%car es))) (if (%lt (%cdr e) base) (texts-from (%cdr es) base rest) (%cons (list (%car e) (%cdr e)) (texts-from (%cdr es) base rest)))) rest))
 (define (padded t) (-> (sym) (seq sym)) (list t (%bytes-new (%sub (paged-end (%byte-len t)) (%byte-len t)))))
-(define (words-put! t at ns) (-> (sym int (seq int)) int) (fills t) (if (%null? ns) 0 (begin (%put64 t at (%car ns)) (words-put! t (%add at 8) (%cdr ns)))))
+(define (numbers-put! t at ns) (-> (sym int (seq int)) int) (fills t) (if (%null? ns) 0 (begin (%put64 t at (%car ns)) (numbers-put! t (%add at 8) (%cdr ns)))))
 (define (image-of world print whole ranks) (-> (data int data data) Image)
   (match (image-for world)
     ((ImageFor code given key imports kept alone)
@@ -107,7 +107,7 @@
           (let* ((used (%load s STILL-USED)) (statics (%slice (%load s STILL-BYTES) 0 used))
                  (out (%symbytes (%cons (%bytes-new IMAGE-PAGE) (app (padded text) (padded statics))))) (z (words-in! out s (kid low 5)))
                  (key (if (%eq given 0) (%hash out) given)))
-            (begin (words-put! out 0 (list IMAGE-MAGIC at n used print code base key 0 0 0))
+            (begin (numbers-put! out 0 (list IMAGE-MAGIC at n used print code base key 0 0 0))
                    (Image out (sym-part low 4)
                           (if (%null? rows) ""
                               (%sys-show (list rows (paged-end (%add code n)) (paged-end (%add base used)) key (texts-made s 0))))))))))))

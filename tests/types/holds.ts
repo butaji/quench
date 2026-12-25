@@ -474,3 +474,20 @@ const Rj_b = (n: number): string => { while (true) { switch (n) { case 1: break;
 sure(Rj_a([1, 3]) === 1 && Rj_b(1) === "d", "a loop that only a return leaves");
 const Rj_m = (s: string, re: RegExp): string => { let m: RegExpMatchArray | null; m = s.match(re); return m ? `${m[0]}${m.index ?? "none"}` : ""; };
 sure(Rj_m("ab", /b/) === "b1" && Rj_m("ab", /b/g) === "bnone" && ("ab".match(/b/)?.index ?? 0) + 1 === 2, "a match with g has no index");
+interface Rk_S { e?: string[]; n?: number | string; p?: string }
+const Rk_a = (s: Rk_S, v: string): string => s.e && !s.e.includes(v) ? s.e.join() : s.p && new RegExp(s.p).test(v) ? s.p : "none";
+const Rk_b = (x: string | number | boolean): string | number => typeof x === "string" || typeof x === "number" ? x : "other";
+const Rk_c = (p: Record<string, number>, k: string): Record<string, number> => ({ ...p, [k]: 1 }), Rk_d = (o: Record<string, number>, k: string): boolean => delete o[k];
+type Rk_J = null | number | Rk_J[] | { [k: string]: Rk_J }; const Rk_is = (v: Rk_J): v is Rk_J[] | { [k: string]: Rk_J } => typeof v === "object" && v !== null;
+const Rk_e = (v: Rk_J): string => { if (!Rk_is(v)) return "leaf"; return Array.isArray(v) ? `list ${v.length}` : `record ${Object.keys(v).join()}`; };
+const Rk_f = (go: (f: (...a: number[]) => void) => void): void => go((a: number | undefined) => { a?.toFixed(); });
+type Rk_K = "a" | "b"; const Rk_list: readonly Rk_K[] = ["a", "b"], Rk_at = <T,>(xs: readonly T[], i: number): T => { const x = xs[i]; if (x === undefined) throw new RangeError("none"); return x; };
+const Rk_js = (s: string): object => ({ [s]: 1 });
+const Rk_g = (): { k: Rk_K } => { const k = Rk_at(Rk_list, 1); const o = { k }; return o; };
+const Rk_h = new Map<string, number[]>(), Rk_i = (k: string): number => { let p = Rk_h.get(k); if (!p) Rk_h.set(k, (p = [])); p.push(1); return p.length; };
+Rk_f((f) => f(1)); const Rk_o: { x?: string } = { x: undefined as string | undefined };
+sure([Rk_a({ e: ["x"] }, "y"), Rk_a({ p: "a" }, "ab"), Rk_b(true), Object.keys(Rk_c({ a: 1 }, "b")).join(), Rk_d({ a: 1 }, "a"), Rk_e([1]), Rk_e({ a: 1 }), Rk_e(3), Rk_g().k, Rk_i("a") + Rk_i("a"), "a b".split(/\s+/).map((w) => w.length).join(), [[1], 2].flat().length, Object.keys(Rk_o).length, +"3", Object.fromEntries(["q"].map((k) => [k, 1])).q].join(" ")
+  === "x a other a,b true list 1 record a leaf b 3 1,1 2 1 3 1", "narrowing through calls and choices, computed names, guards of a union, optional fields that hold undefined");
+const Rl_get = <T, K extends keyof T>(t: T, k: K): T[K] => t[k], Rl_id = <T,>(x: T): T => x;
+const Rl_a = <T, K extends keyof T>(t: T, k: K): boolean => { if (t[k]) return true; return Rl_get(t, k) !== undefined; }, Rl_b = <T,>(x: T | undefined): T | undefined => Rl_id(x);
+sure(Rl_a({ n: 0 }, "n") && Rl_b<number>(undefined) === undefined, "a generic function that calls another whose parameters have the same names");
