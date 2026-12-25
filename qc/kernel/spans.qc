@@ -197,7 +197,7 @@
   (let ((cs (label-shapes xs))) (if (%null? cs) 0 (fold (fn (c n) (min-int n (if (sym? c) (facts-room (given-answer gives (label-key c) ANY-FACTS)) 0))) INT-FAR cs))))
 (define (lone-place f) (-> (FactSet) int) (if (if (%eq (facts-kinds f) KD-INT) (%eq (facts-low f) (facts-high f)) #f) (facts-low f) -1))
 (define (label-shapes xs)
-  (if (pair? xs) (let ((l (%car xs))) (if (if (pair? l) (%eq? (%car l) (quote quote)) #f) (shapes-told (cadr l)) (label-shapes (%cdr xs)))) (quote ())))
+  (if (pair? xs) (let ((l (%car xs))) (if (if (pair? l) (if (%eq? (%car l) (quote quote)) (not (%eq? (cadr l) (quote once))) #f) #f) (shapes-told (cadr l)) (label-shapes (%cdr xs)))) (quote ())))
 (define (shapes-told w) (if (if (pair? w) (case (%car w) ((%of %kept) #t) (else #f)) #f) (%cdr w) (quote ())))
 (define (look-constant look t) ((%car look) t))
 (define (word-facts look env x) (let ((e (names-get env x))) (if (pair? e) (%cdr e) (given-answer (cadr look) (outer-key x) ANY-FACTS))))
