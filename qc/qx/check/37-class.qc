@@ -17,6 +17,8 @@
         (CkAlone (quote opened-type.qc))
         (CkAloneWrong (quote opened-type-wrong.qc) "an opened body kept a written type that its value does not have")
         (CkAlone (quote handed-type.qc))
+        (CkAlone (quote handed-word.qc))
+        (CkAloneWrong (quote handed-word-wrong.qc) "a word handed on counted as the first word of a list it was not compared with")
         (CkAlone (quote handed-part.qc))
         (CkAloneWrong (quote handed-part-wrong.qc) "a parameter counted as the first word of another one although one call hands on something else")
         (CkAloneWrong (quote handed-type-wrong.qc) "a function handed on inside a pair kept an answer type that one of its ways does not have")
