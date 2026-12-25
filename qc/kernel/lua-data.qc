@@ -37,6 +37,7 @@
 (sig own-pos (-> (LuaTable Value) int))
 (sig own-vals (-> (LuaTable) (or Slots Vals)))
 (data (Ending bare) (Finished (text sym)) (Failed (of (pair (lits error) Thrown))))
+(data (EndCell state) (EndCell (ended Ending)))
 (sig raise (-> (Thrown) never))
 (sig cx (-> (Expr Scope) Code))
 (sig cx-var (-> (sym Scope) Code))

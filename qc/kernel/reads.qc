@@ -28,7 +28,7 @@
 (define (kl-met w n) (if (%eq n 0) w (map-put w KL-TWICE (names-put (quote ()) (quote twice) 1))))
 (define (kl-wanted? st w t) (let ((k (kl-read st t))) (if (%lt k 0) #f (%lt 1 (int-or-0 (kl-at w k (kl-base t)))))))
 (define (kl-ended st kn t)
-  (cond ((not (pair? t)) kn) ((case (%car t) ((quote fn) #t) (else #f)) kn)
+  (cond ((not (pair? t)) kn) ((%null? kn) kn) ((case (%car t) ((quote fn) #t) (else #f)) kn)
         ((%eq? (%car t) (quote let)) (kl-ended st (fold (fn (b k) (kl-ended st k (cadr b))) kn (cadr t)) (caddr t)))
         ((%eq? (%car t) (quote if)) (kl-ended-all st kn (%cdr t)))
         ((writes-slot? (%car t)) (kl-kept (kl-ended-all st kn (%cdr t)) (stored-rows st t)))

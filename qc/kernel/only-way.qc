@@ -71,7 +71,7 @@
 (define (answer-known? c) (-> (data) truth) (if (form? c (quote quote)) #t (if (int? c) #t (truth-word? c))))
 (define (known-way n c) (-> (int data) data) (case n ((4) (quote (quote #t))) ((8) (quote (quote #f))) (else c)))
 (define (still? c) (-> (data) truth)
-  (cond ((shut-data? c) #t) ((not (sym? (kid c 0))) #f) (else (if (writes-none? (kid c 0)) (all? still? (all-kids (kids-from c 1))) #f))))
+  (cond ((shut-data? c) #t) ((not (sym? (kid c 0))) #f) ((form? c (quote let)) (if (all? (fn (b) (still? (kid b 1))) (all-kids (kid c 1))) (still? (kid c 2)) #f)) (else (if (writes-none? (kid c 0)) (all? still? (all-kids (kids-from c 1))) #f))))
 (define (small-opened whole) (-> (data) data)
   (let* ((rows (fn-rows whole)) (many (len rows)) (bound (tab-new (%mul 8 many))) (_ (bound-counted bound whole)) (defs (tab-new many)))
     (begin (each (fn (b) (let ((x (atom-name (kid b 0)))) (if (if (%eq (times-bound bound x) 1) (one-step? (kid (kid b 1) 2)) #f) (tab-set defs x (kid b 1)) 0))) rows) (calls-opened defs whole))))

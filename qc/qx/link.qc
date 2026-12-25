@@ -28,6 +28,7 @@
     ((held) (held-step (read-steprest (asked-term in 1))))
     ((lasting) (lasting-step (read-steprest (asked-term in 1))))
     ((first) (first-step (read-steprest (asked-term in 1))))
+    ((away) (away-step (read-steprest (asked-term in 1))))
     ((round) (round-step (read-steprest (asked-term in 1))))
     ((ways) (ways-step ways (read-steprest (asked-term in 1))))
     ((near) (near-step (read-steprest (asked-term in 1))))
