@@ -15,7 +15,7 @@
 (define (sets-slot? t)
   (cond ((not (pair? t)) #f) ((%eq? (%car t) (quote quote)) #f) ((%eq? (%car t) (quote fn)) #f) ((pair? (store-in t)) #t) (else (fold-term (fn (x yes) (if yes #t (sets-slot? x))) #f t))))
 (define (flat-bind x e rest) (let ((l (lone-let e))) (if (pair? l) (let ((b (%car (cadr l)))) (flat-bind (%car b) (cadr b) (flat-bind x (caddr l) rest))) (%cons (let-bind x e) rest))))
-(define (tail-row e) (let-bind (name-kept (quote tail^)) e))
+(define (tail-row e) (let-bind (name-in-code (quote tail^)) e))
 (define (spine t) (let ((l (lone-let t))) (if (pair? l) (let ((b (%car (cadr l)))) (flat-bind (%car b) (cadr b) (spine (caddr l)))) (list (tail-row t)))))
 (define (unspine bs) (if (pair? bs) (let ((b (%car bs)) (more (%cdr bs))) (if (%null? more) (cadr b) (let-made (list b) (unspine more)))) (fail (quote no-spine))))
 (define (flat-or-nested late bs) (if late (least-groups (positions bs 0 (quote ())) 0 0 (quote ()) bs) (unspine bs)))

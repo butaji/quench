@@ -53,7 +53,7 @@
     ((Lit v) (constant v))
     ((Fun ps b) (lambda-of (map name-kept ps) (residual cx b)))
     ((Let bs b) (if (if (pair? bs) (%null? (%cdr bs)) #f) (match (%car bs) ((Bind x v) (residual-let cx x v b)))
-      (let ((ds (map (fn (c) (let ((e (residual cx (bind-value c)))) (let-bind (name-kept (bind-name c)) e))) bs)) (r (residual cx b))) (if (pair? ds) (let-made (%cons (%car ds) (%cdr ds)) r) r))))
+      (let ((ds (map (fn (c) (let ((e (residual cx (bind-value c)))) (let-bind (name-in-code (bind-name c)) e))) bs)) (r (residual cx b))) (if (pair? ds) (let-made (%cons (%car ds) (%cdr ds)) r) r))))
     ((If c a o) (test-of (residual cx c) (residual cx a) (residual cx o)))
     ((Do es) (in-turn (map (fn (x) (residual cx x)) es)))
     ((Op op es) (call-of op (map (fn (x) (residual cx x)) es)))
@@ -64,7 +64,7 @@
   (match b
     ((If c a o) (match c ((Name y) (if (%eq? y x) (residual-asked cx x v b a o) (residual-bound cx x v b))) (else (residual-bound cx x v b))))
     (else (residual-bound cx x v b))))
-(define (residual-bound cx x v b) (let ((e (residual cx v))) (let-made (list1 (let-bind (name-kept x) e)) (residual cx b))))
+(define (residual-bound cx x v b) (let ((e (residual cx v))) (let-made (list1 (let-bind (name-in-code x) e)) (residual cx b))))
 (define (residual-asked cx x v b a o)
   (cond ((chosen? v) (test-of (residual cx v) (residual cx a) (residual cx o))) ((compares? v) (residual-bound cx x v (If v a o))) (else (residual-bound cx x v b))))
 (define (compares? v) (match v ((Op op es) (case op ((%kindeq %eq? %null? %lt %le %eq) (all? plain? es)) (else #f))) (else #f)))
