@@ -78,7 +78,7 @@
 (define (global-var-scope? sc) (-> (Scope) truth) (let ((t (var-tail sc))) (if (pair? t) (%null? (var-tail (%cdr t))) #f)))
 
 (define (eval-annex ss sc lex vars) (-> ((seq Tree) Scope (seq (pair sym sym)) (seq sym)) (seq sym))
-  (let ((vs (nm-set-of vars))) (keep (fn (n) (if (nm-has? vs n) #f (annex-declarable? n sc))) (annexb-names ss (pair-names lex)))))
+  (let ((ns (annexb-names ss (pair-names lex)))) (if (%null? ns) ns (let ((vs (tbl-set-of vars))) (keep (fn (n) (if (tbl-has? vs n) #f (annex-declarable? n sc))) ns)))))
 (define (annex-declarable? n sc) (-> (sym Scope) truth)
   (match (var-home n sc)
     ((LexHome) #f)
