@@ -1,0 +1,6 @@
+(define FORMS (quote ((both 0 (0 (plus 0)) (2 (plus 0))))))
+(define (plus k) (fn (x) (%add x k)))
+(define (both go k then) (fn (x) (then (%add (go x) k))))
+(define (made n) (if (%lt n 1) (quote ()) (%cons (both (plus n) 10 (plus 100)) (made (%sub n 1)))))
+(define (all fs x) (if (%null? fs) (quote ()) (%cons ((%car fs) x) (all (%cdr fs) x))))
+(%cons (%car (%car FORMS)) (all (made 3) 5))

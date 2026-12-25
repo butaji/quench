@@ -43,7 +43,6 @@ pub fn fault_text(code: u64, w: W) -> String {
         c if c == const { layout("F-DIV") } => "division by zero".into(),
         c if c == const { layout("F-PAIR") } => format!("expected a pair, got {}", show(w)),
         c if c == const { layout("F-FN") } => format!("cannot apply {} to {} operands", show(w), code >> 4),
-        c if c == const { layout("F-UNBOUND") } => format!("unbound {}", show(datum(w.0))),
         c if c == const { layout("F-SPENT") } => "the heap reserve is spent".into(),
         _ => "fault".into(),
     }
