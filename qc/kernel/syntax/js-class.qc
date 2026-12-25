@@ -65,7 +65,7 @@
   (if (tk? t (quote [))
       (let ((r (assign-expr (within cx) (nx t))))
         (%cons (%cons (%car r) 1) (want (%cdr r) (quote ]))))
-      (prop-key cx t)))
+      (prop-key cx t 0)))
 (define (cls-modifier? t w)
   (if (nm? t w) (cls-after-modifier? (nx t) w) 0))
 (define (cls-after-modifier? z w)
