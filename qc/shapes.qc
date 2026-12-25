@@ -568,8 +568,8 @@
 
 
  (takes told-rooms snfacts rterm) (gives told-rooms snfacts) (takes rooms-in snfacts snfacts rterm)
- (takes set-in _ rterm) (gives set-in rterm) (takes si-turn _ int rterm) (gives si-turn rterm) (takes si-fns rterm rbinds) (gives si-fns rbinds) (takes si-fits? rbind)
- (takes si-chosen rterm int rbinds namelams) (gives si-chosen namelams) (takes si-in _ namelams rterm) (gives si-in rterm) (takes si-call _ namelams rterm) (gives si-call rterm) (takes typed-ways _ _ rterm int) (gives typed-ways rterm) (takes replaced _ rterm rterm int) (gives replaced rterm) (takes opened-apart _ _ rterm) (gives opened-apart rterm) (takes typed-spans _ _ rterm rterm int) (gives typed-spans rterm) (takes placed-on _ rterm int) (gives placed-on rterm)
+ (takes set-in sxb rterm) (gives set-in rterm) (takes si-turn sxb int rterm) (gives si-turn rterm) (takes si-fns rterm rbinds) (gives si-fns rbinds) (takes si-fits? rbind)
+ (takes si-chosen rterm int rbinds namelams) (gives si-chosen namelams) (takes si-in sxb namelams rterm) (gives si-in rterm) (takes si-call sxb namelams rterm) (gives si-call rterm) (takes replaced sxb rterm rterm int) (gives replaced rterm) (takes placed-on sxb rterm int) (gives placed-on rterm)
  (gives rooms-in rterm) (takes opened-calls snlook rterm) (gives opened-calls rterm) (takes ow-defs snlook rterm namelams) (gives ow-defs namelams) (takes ow-def snlook sym rterm namelams)
  (gives ow-def namelams) (takes ow-in snlook namelams nameset rterm) (gives ow-in rterm) (takes ow-call snlook namelams nameset rterm) (gives ow-call rterm)
  (takes ow-taken snlook nameset rlam rterms) (gives ow-taken rterms) (takes ow-arm snlook nameset (seq (pair sym rterm)) rterm) (gives ow-arm rterms) (takes ow-small (seq (pair sym rterm)) rterm)

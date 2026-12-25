@@ -363,7 +363,7 @@
   (match h
     ((SiteFact _ _ at i _ _ _ _)
      (let ((b (own-vals (globals)))) (if (held-at? b at) (global-in b c k v i) (global-far c k v))))))
-(define (global-in b c k v i) (-> (_ SlotCache sym Value int) Value) (changes b) (if (if (%null? v) #f (not (%null? (%load b i)))) (%store b i v) (global-far c k v)))
+(define (global-in b c k v i) (-> ((or Slots Vals) SlotCache sym Value int) Value) (changes b) (if (if (%null? v) #f (not (%null? (%load b i)))) (%store b i v) (global-far c k v)))
 (define (global-far c k v) (-> (SlotCache sym Value) Value) (begin (quote apart) (global-set c k v)))
 (define (global-set c k v) (-> (SlotCache sym Value) Value) (let* ((g (globals)) (i (lua-slot-of c g k))) (if (%lt i 0) (set-index-loop g k v NOSITE 0) (slot-set (%load c 0) g k v NOSITE i))))
 (define (slot-get b t k d i) (let ((v (%load b i))) (if (%null? v) (index-loop t k d 0) v)))

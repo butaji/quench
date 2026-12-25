@@ -32,7 +32,7 @@
   (cond ((not (pair? t)) #f) ((%eq? (%car t) (quote if)) (if (rw-end? (caddr t)) #t (rw-end? (cadddr t))))
         (else (let ((l (lone-let t))) (if (pair? l) (if (rw-ends? (kp-value l)) #t (rw-ends? (kp-body l))) #f)))))
 (define (rw-end? t) (if (rw-rare? t) #t (rw-ends? t)))
-(define (rw-rare? t) (if (pair? t) (rare-name? (%car t)) #f))
+(define (rw-rare? t) (if (pair? t) (if (sym? (%car t)) (rare-name? (%car t)) #f) #f))
 (define (rw-open? t) (let ((l (lone-let t))) (if (pair? l) (not (fn-term? (kp-value l))) #f)))
 (define (rw-own t m)
   (cond ((not (pair? t)) m) ((quoted? t) m) ((%eq? (%car t) (quote fn)) m)
