@@ -54,7 +54,7 @@
   (cond ((%null? es) (%cons (%cons x d) es)) ((%eq? (%car (%car es)) x) (%cons (%cons x (%add d (%cdr (%car es)))) (%cdr es))) (else (%cons (%car es) (hm-more (%cdr es) x d)))))
 (define (hm-set m x v) (fills m) (let ((b (hash-slot m x))) (%store m b (hm-with (rows-at m b) x v))))
 (define (hm-of rows n) (let* ((m (hm-new n)) (go (fn (rs) (if (%null? rs) m (begin (hm-put m (%car (%car rs)) (%cdr (%car rs))) (go (%cdr rs))))))) (go rows)))
-(define CHAIN-ROOM 6)
+(define CHAIN-ROOM 9)
 (define TABLE-MOST 1048576)
 (define (longer? es n) (if (%null? es) #f (if (%eq n 0) #t (longer? (%cdr es) (%sub n 1)))))
 (define (hm-roomy m x) (if (longer? (rows-at m (hash-slot m x)) CHAIN-ROOM) (if (%lt (%len m) TABLE-MOST) (hm-wider m) m) m))
