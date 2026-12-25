@@ -53,7 +53,7 @@
 (define (ex-op h) (-> (rterm) sym) (case h ((%fadd) (quote %add)) ((%fsub) (quote %sub)) ((%fmul) (quote %mul)) ((%frem) (quote %rem)) ((%flt) (quote %lt)) ((%fle) (quote %le)) (else (quote %eq))))
 (define (ex-ints? w x) (-> (exwork sym) truth) (ex-on? (cadddr w) x))
 (define (ex-all-whole? w es) (-> (exwork rterms) truth) (all? (fn (x) (ex-whole? (cadr w) (cadddr w) x)) es))
-(define (ex-look w e) (-> (exwork rterm) (or nil (pair any nil))) ((cadr w) e))
+(define (ex-look w e) (-> (exwork rterm) (or nil (pair _ nil))) ((cadr w) e))
 (define (ex-params w h) (-> (exwork rterm) names) (if (sym? h) (names-or (caddr w) h (quote ())) (quote ())))
 (define (ex-given? w h) (-> (exwork rterm) truth) (ex-fn? (caddr w) h))
 (define (ex-named w e) (-> (exwork rterm) rterm) (let ((x (fresh-like (%car w) (quote v) (quote v)))) (list (quote let) (list (list x e)) x)))
@@ -86,7 +86,7 @@
         ((if (any? (fn (x) (ex-ints? w x)) (ex-leaves t)) (ex-all-whole? w (if (pair? (ex-halves t)) (ex-halves t) (rd-args t))) #f)
          (cond ((ex-compares? (%car t)) (call-of (ex-op (%car t)) (ex-ints w (rd-args t)))) ((if (ex-reckons? (%car t)) #t (pair? (ex-halves t))) (list (quote %i2f) (ex-int w t))) (else (ex-inside w t))))
         (else (ex-inside w t))))
-(define (ex-inside w t) (-> (exwork rterm) rterm) (map-term (fn (x) x) (fn (x) (ex-told w x)) t))
+(define (ex-inside w t) (-> (exwork rnode) rterm) (map-term (fn (x) x) (fn (x) (ex-told w x)) t))
 (define (ex-again st known fns from xs t on n) (-> (sxb snlook exparams exfrom names rterm exmarks int) rterm) (ex-tried st known fns from (keep (fn (x) (ex-on? on x)) xs) t on n))
 (define (ex-tried st known fns from xs t on n) (-> (sxb snlook exparams exfrom names rterm exmarks int) rterm)
   (if (if (%eq n 0) #t (%null? xs)) t

@@ -43,7 +43,7 @@
     ((lasted) (%store fx LASTED (cadr r)))
     (else (fail (quote no-such-request)))))
 (define (heard fx) (fills fx) (begin (%store fx TOLD (fn (r) (begin (change fx r) 0))) fx))
-(define (told-end r) (if (%eq? (%car r) (quote analyzed)) (cadr r) (fail (cadr r))))
+(define (told-end r) (case (%car r) ((analyzed) (cadr r)) ((mix-error) (fail (cadr r))) (else (fail (quote no-analysis)))))
 (define WHOLE-PROGRAM 2)
 (define (analyzed how term snames told) (analyzed-run how term snames told (facts-with COPY-ROOM term)))
 (define (analyzed-run how term snames told run) (changes run)
