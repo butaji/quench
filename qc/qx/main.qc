@@ -451,7 +451,7 @@
          (part (fn (ends name) (BuildPart ends name (build-source mode name))))
          (langs (keep (fn (l) (if (mem? (%car l) (quote (js node qc))) #f (has (%sys-text (%car l))))) (LANGS)))
          (parts (app (map (fn (l) (part (spaced (%cdr l)) (%sys-text (%car l)))) langs) (if js (begin (build-source mode "js") (list (part "js mjs cjs ts mts tsx" "js") (part "**" "node"))) (quote ())))))
-    (begin (if (if full #f (not (= (len named) (len parts)))) (fail "usage: qx build [OUT [lua|js|wasm...]] or qx build-dev [lua|js|wasm...]") 0)
+    (begin (if (if full #f (not (= (len named) (+ (len langs) (if js 1 0))))) (fail "usage: qx build [OUT [lua|js|wasm...]] or qx build-dev [lua|js|wasm...]") 0)
            (pack-to o (STARTER) parts full))))
 (define (pack-to o seed parts aot?)
   (let ((t0 (%sys-clock)) (ls (app (if aot? (list "js") (quote ())) (map build-name parts))))
