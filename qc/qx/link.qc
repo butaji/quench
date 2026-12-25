@@ -53,7 +53,7 @@
 (define (typed-names ps types) (-> ((seq data) (seq data)) (seq (pair data data)))
   (if (if (pair? ps) (pair? types) #f) (%cons (%cons (%car ps) (typed-name (%car ps) (%car types))) (typed-names (%cdr ps) (%cdr types))) (quote ())))
 (define (typed-name p t) (-> (data data) data) (if (if (sym? p) (if (sym? t) (type-named? p t) #f) #f) (%symcat (%symcat ":" t) (%symcat "%" p)) p))
-(define (type-named? p t) (-> (sym sym) truth) (if (%eq? (%symcat "" t) "_") #f (case t ((any) #f) (else (not (%eq? p (quote line)))))))
+(define (type-named? p t) (-> (sym sym) truth) (if (%eq? (%symcat "" t) "_") #f (not (%eq? p (quote line)))))
 (define (given-names at t) (-> ((-> (data) data) data) data)
   (cond ((sym? t) (new-name at t))
         ((not (pair? t)) t)

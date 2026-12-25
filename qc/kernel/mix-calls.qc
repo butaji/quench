@@ -11,7 +11,7 @@
         ((%eq? (%car d) (quote shift)) (list (quote shift) (name-in-term (kid d 1)) (term-read (kid d 2))))
         (else (applied (term-read (%car d)) (map term-read (all-kids (%cdr d)))))))
 (define (bind-read d) (-> (data) rbind) (list (name-in-term (kid d 0)) (term-read (kid d 1))))
-(define (mix-by how a b) (-> (sym (pair data data) data) any)
+(define (mix-by how a b) (-> (sym (pair data data) data) _)
   (case how
     ((mix) (mix a (call-givens b)))
     ((mix-extern) (mix-extern a (call-givens b)))
