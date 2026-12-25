@@ -8,6 +8,7 @@ t tests/lua-hot-function.lua
 t tests/lua-hot-loop.lua
 t tests/lua-loop-recursion.lua
 t tests/lua-array-holes.lua
+for m in "" --no-jit; do t $m tests/lua-shape-insert.lua; done
 t tests/lua-hot-fill.lua
 t tests/lua-gc-asleep.lua
 t tests/lua-gc-asked.lua
