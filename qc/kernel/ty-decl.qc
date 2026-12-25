@@ -6,7 +6,7 @@
 (define (once-text! st k make) (-> (State sym (-> (sym) Type)) Type) (let ((e (tab-get (types-in st NAMED) k))) (if (pair? e) (%cdr e) (make k))))
 (define (keep-type! st k t) (-> (State Term Type) Type) (keep-type NAMED k t))
 (define (plain-type st n) (-> (State sym) (seq Type))
-  (case n ((int) (list1 (kinds! st 1))) ((float) (list1 (kinds! st FLOAT-KIND))) ((near) (list1 (kinds! st NEAR))) ((sym str) (list1 (kinds! st 4))) ((nil) (list1 (kinds! st 64))) ((any top) (list1 (any! st))) ((atom) (list1 (open! st (%add 69 FLOAT-KIND)))) ((scalar) (list1 (open! st (%add 65 FLOAT-KIND))))
+  (case n ((int) (list1 (kinds! st 1))) ((float) (list1 (kinds! st FLOAT-KIND))) ((near) (list1 (kinds! st NEAR))) ((sym str) (list1 (kinds! st 4))) ((nil) (list1 (kinds! st 64))) ((top) (list1 (any! st))) ((atom) (list1 (open! st (%add 69 FLOAT-KIND)))) ((scalar) (list1 (open! st (%add 65 FLOAT-KIND))))
           ((block) (list1 (open! st 16))) ((list) (list1 (open! st 72))) ((never) (list1 (never! st))) (else (if (%eq? n (quote fn)) (list1 (open! st 32)) (quote ())))))
 (define (named-type! st n) (-> (State sym) Type)
   (let ((e (tab-get (types-in st NAMED) n)))

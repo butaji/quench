@@ -1,6 +1,6 @@
-(data (JSObject (made mkobj)) (JSObject (shape int) (proto nil) (cls sym) (data any)))
+(data (JSObject (made mkobj)) (JSObject (shape int) (proto nil) (cls sym) (data data)))
 (class note sym)
-(define (mkobj%n17 proto cls data) (-> (nil sym any) (new JSObject))
+(define (mkobj%n17 proto cls data) (-> (nil sym data) (new JSObject))
   (make-block 0 proto cls data))
 (define (note text) (-> (sym) (class note))
   (mkobj%n17 (quote ()) (%lift (quote note)) (%runs text)))

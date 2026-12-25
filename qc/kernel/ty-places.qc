@@ -24,7 +24,7 @@
     ((Numbered h m) (match (numbered-all op? f (kids-from t 1) m) ((Numbered es k) (Numbered (if (kinds-asked? op? h) (list3 PLACE-OP (list2 (quote quote) (list2 f n)) (%cons h es)) (%cons h es)) k))))))
 (define (params-marked f n xs b) (-> (sym int (seq Term) Term) Term)
   (if (%null? xs) b (%cons PLACE-OP (%cons (list2 (quote quote) (list3 f n (quote fn))) (%cons b xs)))))
-(define (kinds-asked? op? h) (-> ((-> (sym) truth) Term) truth) (if (sym? h) (if (op? h) (case h ((%car %cdr %load %slot) #t) ((%store %sys-write %seg-ask) (not (op? PARAMS-ASKED))) (else #f)) #t) #t))
+(define (kinds-asked? op? h) (-> ((-> (sym) truth) Term) truth) (if (sym? h) (if (op? h) (case h ((%car %cdr %load %slot) #t) ((%store %sys-write %seg-ask %peek) (not (op? PARAMS-ASKED))) (else #f)) #t) #t))
 (define (callers-counted? st) (-> (State) truth) (pair? (tab-get (types-in st PLACES) 0)))
 (define (arrives! st x from) (-> (State Type Type) int)
   (let ((e (tab-get (types-in st PLACES) (id-of x)))) (add-low! (if (pair? e) (%cdr e) (keep-type PLACES (id-of x) (var! st (quote arrives)))) from)))

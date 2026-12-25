@@ -108,7 +108,9 @@
         (if (any? state? xs) (Arrow (fresh) (map (fn (q) (if (state? (%car q)) (own-only! st (%car q) (%cdr q)) (%cdr q))) (zip xs ps)) r a) t)))
     (else t)))
 (define (own-only! st x p) (-> (State sym Type) Type)
-  (let ((v (var! st x))) (begin (below! st v (Tested (fresh) (test! st (quote own) (fn (i) (IsOwn i))) p)) v)))
+  (let ((v (var! st x))) (begin (below! st v (own-part! st p)) v)))
+(define (own-given! st r) (-> (State Type) Type) (let ((v (var! st (quote state)))) (begin (below! st r (own-part! st v)) v)))
+(define (own-part! st p) (-> (State Type) Type) (Tested (fresh) (test! st (quote own) (fn (i) (IsOwn i))) p))
 (define (from-outside! st x t) (-> (State sym Type) Type)
   (if (fn? (expr-at (%load st S-FNS) x)) t
       (if (any? (fn (l) (pair? (blocks-in! st l))) (match t ((Var _ _ _ _ _) (lows-of t)) (else (list1 t)))) (outside! st x t) t)))

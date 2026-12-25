@@ -20,7 +20,7 @@
   (LuaRun p co xp depth this frames fns xfer live))
 (define (rec-guard r xp depth this) (rec-new (%load r R-PROG) (%load r R-CO) xp depth this (%load r R-FRAMES) (%load r R-C-FNS) (%load r R-XFER) (%load r R-SESSION)))
 (define (rec-debug r frames fns xfer) (rec-new (%load r R-PROG) (%load r R-CO) (%load r R-XP) (%load r R-DEPTH) (%load r R-THIS) frames fns xfer (%load r R-SESSION)))
-(define (cur-co) (%load (%seg-ask) R-CO))
+(define (cur-co) (-> () Coroutine) (%load (%seg-ask) R-CO))
 (changes guarded-in v)
 (define (within rec thunk) (let ((r (guarded-in rec thunk))) (if (%eq? (%car r) OK) (%cdr r) (raise (%cdr r)))))
 (define (xp-top) (%load (%seg-ask) R-XP))
