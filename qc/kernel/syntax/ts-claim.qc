@@ -137,11 +137,11 @@
         (if (%null? args) e
             (case (word-text w)
               ((%tested) (past-claim (%car args)))
-              ((%there %named) (match (%car args) ((Member of key kind at) (written-in of key kind at)) (else (past-claim (%car args)))))
+              ((%there %named) (match (%car args) ((Member of key kind at) (tested-write of key kind at)) (else (past-claim (%car args)))))
               (else e))))
        (else e)))
     (else e)))
-(define (written-in of key kind at) (-> (Expr Expr int int) Expr)
+(define (tested-write of key kind at) (-> (Expr Expr int int) Expr)
   (cond ((%lt kind 1) (Member of key kind at)) ((same-twice? key) (Member (called INSIDE (list3 of key (Bool 0))) key kind at))
         ((plain-word? of) (Member of (called INSIDE (list3 of key (Bool 1))) kind at)) (else (Member of key kind at))))
 (define (plain-word? of) (-> (Expr) truth) (match of ((Ident _ _) #t) (else #f)))
