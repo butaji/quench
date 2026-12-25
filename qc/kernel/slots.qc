@@ -13,7 +13,7 @@
            (ls-binds s t) (ls-walk s 0 1 t) s)))
 (define (loop-slots st s t n)
   (let ((ds (ls-picks st s t (loops-in t))))
-    (if (%null? ds) t
+    (if (%null? ds) (let ((u (lent st s t))) (if (if (%eq? u t) #t (%eq n 0)) t (loop-slots st (loops-seen u) u (%sub n 1))))
         (let ((t2 (cr-moved st (hm-of (map (fn (d) (%cons (cr-fn (%car d)) d)) ds) (%add 1 (len ds))) (quote ()) t)))
           (if (%eq n 0) t2 (loop-slots st (loops-seen t2) t2 (%sub n 1)))))))
 (define (quoted? t) (if (pair? t) (%eq? (%car t) (quote quote)) #f))
