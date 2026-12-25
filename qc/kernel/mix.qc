@@ -64,8 +64,8 @@
           (tops-of fx root)
           (let ((a (ann fx root)))
             (begin (each (fn (l) (ann-copy fx l)) (%load (%load fx IDS) COPIED))
-                   (let* ((external (%load (%load fx NUMS) EXTERN)) (needed (needed-lams a (%load fx LT))) (lams (if (%eq external 0) needed (known-named fx needed))))
-                     (list a (lam-trie lams 0) (app inputs (own-inputs fx)) external pins
+                   (let* ((external (%load (%load fx NUMS) EXTERN)) (needed (needed-lams a (%load fx LT))) (merged (merged-lams a (if (%eq external 0) needed (known-named fx needed)))) (lams (%cdr merged)))
+                     (list (%car merged) (lam-trie lams 0) (app inputs (own-inputs fx)) external pins
                            (if (%eq external 0) (quote ()) (known-names lams)) (quote ())))))))))
 (define (unit-name fx u) (if (%eq u 0) (quote root) (let ((n (%load (%load fx NAMEOF) u))) (if (%eq? (%kind n) (quote sym)) n u))))
 (define (mix term division) (spec-with unwatched (bta term (heads division)) division))
