@@ -75,6 +75,5 @@
       (let ((slow (keep (fn (w) (has-text? w (out-of r))) (quote ("// not C" "fmod(" "floor(" "rare_"))))) (if (%null? slow) #t (%symcat "whole numbers in doubles: " (cat (between slow ", ")))))))
 (define (c-whole-laws) (-> () (seq Law))
   (map2 (fn (f r) (Law (%symcat "c-whole-" f) (c-whole-verdict r))) (WHOLE) (run-all (map (fn (f) (list (qx) (quote show) (quote c) (%symcat "qc/qx/check/c/whole/" f))) (WHOLE)))))
-;; What a generated compiler prints is asked after a push, with the generated compilers themselves: they take minutes to make.
 (define (c-generated-laws) (-> () (seq Law)) (map (fn (lang) (layer-law (quote c-generated) lang)) (quote (lua js))))
 (define (c-laws) (-> () (seq Law)) (app (c-whole-laws) (app (map c-law (quote (lua js))) (app (concat-map c-parts-law (quote (lua js))) (map (fn (lang) (layer-law (quote c-direct) lang)) (quote (lua js)))))))
