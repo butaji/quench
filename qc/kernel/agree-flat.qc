@@ -10,6 +10,7 @@
         ((%eq? (%car t) (quote let)) (flat-let (all-kids (kid t 1)) (kid t 2) s pairs at))
         ((%eq? (%car t) (quote fn)) (Flat (quote ()) (list3 (quote fn) (kid t 1) (flat-block (kid t 2) s (%symcat at "f"))) pairs))
         ((%eq? (%car t) (quote shift)) (Flat (quote ()) (list3 (quote shift) (kid t 1) (flat-block (kid t 2) s (%symcat at "f"))) pairs))
+        ((%eq? (%car t) (quote reset)) (Flat (quote ()) (list2 (quote reset) (flat-block (kid t 1) s (%symcat at "r"))) pairs))
         ((%eq? (%car t) (quote if)) (match (flat-atom (kid t 1) s pairs (%symcat at "?"))
           ((Flat binds c p2) (Flat binds (flat-if c (flat-block (kid t 2) s (%symcat at "y")) (flat-block (kid t 3) s (%symcat at "n")) p2) p2))))
         (else (flat-args (all-kids t) (quote ()) (quote ()) s pairs (%symcat at ".")))))
