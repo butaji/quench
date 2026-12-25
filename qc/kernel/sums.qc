@@ -60,7 +60,7 @@
         (if (cl-within? c CL-NEAR) (%cons c (keep (fn (r) (not (%eq (%cdr r) 0))) (fold (fn (r rows) (cl-added rows (%car r) (%mul k (%cdr r)))) (%cdr a) (%cdr b)))) (quote ()))) (quote ())))
 (define (cl-added rows x k)
   (cond ((%null? rows) (list1 (%cons x k))) ((%eq? (%car (%car rows)) x) (%cons (%cons x (%add k (%cdr (%car rows)))) (%cdr rows))) (else (%cons (%car rows) (cl-added (%cdr rows) x k)))))
-(define (cl-of rows x) (let ((r (assoc-name x rows))) (if (%eq? r 0) 0 (%cdr r))))
+(define (cl-of rows x) (fold (fn (r n) (if (%eq? (%car r) x) (%cdr r) n)) 0 rows))
 (define (cl-less rows x) (keep (fn (r) (not (%eq? (%car r) x))) rows))
 (define (cl-rows ps steps as)
   (if (if (pair? ps) (if (pair? steps) (pair? as) #f) #f)
