@@ -281,12 +281,12 @@
 ;; What a function is given first is itself, a function's word.
 (define (self-word! cx w) (-> (PCx sym) int) (fills cx) (begin (env-put! cx w (EnvWord w)) (emit! cx (list (quote is) w KIND-REF)) (left! cx w SN-FN)))
 (define (kind-said! cx x v) (-> (PCx sym (or sym int)) int) (fills cx)
-  (if (sym? v) (emit! cx (list (quote is) v (cond ((raw? cx v) KIND-RAW) ((points? cx x) KIND-REF) (else KIND-NUMBER)))) 0))
+  (if (if (sym? v) (if (raw? cx v) #t (if (points? cx x) (not (no-pointer? cx v)) #t)) #f) (emit! cx (list (quote is) v (cond ((raw? cx v) KIND-RAW) ((points? cx x) KIND-REF) (else KIND-NUMBER)))) 0))
 (define (bind! cx x v) (-> (PCx sym (or sym int)) int) (fills cx) (name-word! cx x v))
 (define (wide-lit-e? e) (-> (Expr) int) (match e ((Lit v) (match v ((Number i) (wide? i)) (else 0))) (else 0)))
 
 (define (wide? a) (if (%eq? (%kind a) (quote int)) (if (%eq (%shr (%shl a 16) 16) a) 0 1) 0))
-(define (points? cx x) (-> (PCx sym) truth) (let ((l (int-level (%load cx FACTS) x))) (if (%eq l FLOAT) #f (not (%eq l SMALL-INT)))))
+(define (points? cx x) (-> (PCx sym) truth) (not (%eq (%and (kinds-of (%load cx FACTS) x) KIND-POINTERS) 0)))
 (define (sym-val cx a) (-> (PCx sym) (or sym int)) (fills cx)
   (cond ((%eq? a (quote #t)) (k! (TRUE-WORD)))
         ((%eq? a (quote #f)) (k! (FALSE-WORD)))
