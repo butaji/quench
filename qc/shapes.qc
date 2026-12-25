@@ -228,7 +228,7 @@
  (takes known-name sxb known) (gives known-name nameval) (takes skel-known sxb known) (takes whole? val) (takes fault-arg val) (takes fault sxb sym _) (gives as-code val) (gives mcall val)
  (gives ucall val) (gives vcall val) (gives never-back val) (takes known-sel? sym vals) (gives gen-args vals) (takes all-dyn? vals) (type namekinds (seq (pair sym sym)))
  (type tfact (or sym (pair (lits of) (pair sym nil)) (pair (lits yes) (pair namekinds nil)))) (type rsym (pair (lits R) (pair sym (pair tfact nil))))
- (type rval (pair (lits R) (pair ratom (pair tfact nil))))
+ (type rval (pair (lits R) (pair ratom (pair tfact (seq sym)))))
  (type skelv (or (pair (lits Q) (pair int (pair skelv sym))) (pair (lits H) (pair int (pair sym nil))) (pair (lits N) sym) sval early (pair (lits B) int) (pair (lits P) (pair skelv skelv)) (pair (lits F) (pair int skelcells))))
  (type skelcell (or (pair (lits X) int) (pair (lits Y) (pair int int)) (pair (lits C) skelv))) (type valcells (seq vcell))
  (type metcells (or nil (pair int (seq (pair vcell vcell))) (block (rest metcells)))) (type metor (or int metcells)) (gives open-cell vcell) (takes known-hash sxb val)
