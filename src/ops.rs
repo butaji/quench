@@ -110,9 +110,8 @@ pub const OPS: &[(&str, OpFn)] = &[
 pub const ROWS: &str = include_str!("../qc/kernel/ops.qc");
 /// The arity of the op NAME, as qc/kernel/ops.qc states it.
 pub fn arity(name: &str) -> Option<usize> {
-    let src = ROWS;
-    let at = src.find(&format!("({} ", own(name)))? + own(name).len() + 2;
-    src[at..].split([' ', ')']).next()?.parse().ok()
+    let at = ROWS.find(&format!("({} ", own(name)))? + own(name).len() + 2;
+    ROWS[at..].split([' ', ')']).next()?.parse().ok()
 }
 fn own(name: &str) -> &str { match name { "%slot" => "%load", "%slot!" => "%store", _ => name } }
 
