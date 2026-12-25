@@ -15,8 +15,6 @@
 (data (Blk state)
   (Blk (n int) (params (seq Ins)) (body (seq Ins)) (succ (seq Edge)) (cold bool) (at int) (preds (seq (pair Blk Edge))) (seen bool) (new (or nil Blk)) (live Ints64) (ways (seq (pair Blk Edge))) (loop int)
     (entry (seq InReg)) (exit (seq InReg)) (need bool) (framed bool) (dying (seq Ins)) (from int) (upto int) (same int)))
-(data (ValTab bare) (InVals (words (block (rest (or (lits 0) (seq (pair (or int sym) Ins))))))))
-(data (NameTab bare) (InNamed (words (block (rest (or (lits 0) (seq (pair (or int sym) (seq Ins)))))))))
 (data (Blks bare) (InBlks (words (block (rest Blk)))))
 (data (Fn state) (Fn (way int) (blocks Blks) (count int) (order Blks) (ids int) (name sym) (none Ins) (nowhere Blk)))
 

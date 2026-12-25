@@ -59,8 +59,7 @@
   ((IntGive = int-give) (x IntEx)))
 (data (NumBit list) ((BitText = text) (text sym)) ((BitWhole = whole) (how sym) (x IntEx)) ((BitReal = real) (how sym) (x NumEx)) ((BitTruth = truth) (t NumTest)) ((BitBad = other)))
 (data (NumBlock list) ((NumBlock = block) (run NumStep)))
-(data (NumBlocks bare) (NumBlocksAre (v (or nil (pair (pair int (pair sym NumBlock)) (pair NumBlocks NumBlocks))))))
-(data (NumProg list) ((NumProg = prog) (count int) (at NumBlocks)))
+(data (NumProg list) ((NumProg = prog) (count int) (at (NameMap NumBlock))))
 (data (NumMade list) ((NumMade = made) (step NumStep) (prog NumProg)))
 (data (NumScript list) ((NumScript = script) (cells bool) (step NumStep) (prog NumProg)))
 
@@ -70,7 +69,7 @@
 (define MOST-VARS 8)
 (define (num-block prog name step) (-> (NumProg sym NumStep) NumProg) (match prog ((NumProg n at) (NumProg (%add n 1) (nm-put at name (NumBlock step))))))
 (define (num-label prog) (-> (NumProg) sym) (match prog ((NumProg n _) (%symcat "block " (%symbytes (int-codes n))))))
-(define (blocks-of prog) (-> (NumProg) NumBlocks) (match prog ((NumProg _ at) at)))
+(define (blocks-of prog) (-> (NumProg) (NameMap NumBlock)) (match prog ((NumProg _ at) at)))
 (define (num-shared m) (-> (NumMade) NumMade)
   (match m
     ((NumMade step prog)
@@ -121,7 +120,7 @@
   (let ((k (num-label prog)))
     (match (turn (NumGo k) (num-block prog k (NumGo k))) ((NumMade step more) (NumMade (NumGo k) (num-block more k step))))))
 
-(define (num-value e prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> (NumEx NumBlocks NumCells float float float float float float float float int int int int int int int int) float)
+(define (num-value e prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> (NumEx (NameMap NumBlock) NumCells float float float float float float float float int int int int int int int int) float)
   (match e
     ((NumLit x) (float-held x))
     ((NumSlot i) (case i ((0) v0) ((1) v1) ((2) v2) ((3) v3) ((4) v4) ((5) v5) ((6) v6) (else v7)))
@@ -134,7 +133,7 @@
     ((NumPick t a b) (if (num-true? t prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (num-value a prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (num-value b prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)))
     ((NumAsk k fs is) (num-go k prog g (float-held (num-arg fs 0 prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (float-held (num-arg fs 1 prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (float-held (num-arg fs 2 prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (float-held (num-arg fs 3 prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (float-held (num-arg fs 4 prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (float-held (num-arg fs 5 prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (float-held (num-arg fs 6 prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (float-held (num-arg fs 7 prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (int-held (int-arg is 7 prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (int-held (int-arg is 6 prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (int-held (int-arg is 5 prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (int-held (int-arg is 4 prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (int-held (int-arg is 3 prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (int-held (int-arg is 2 prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (int-held (int-arg is 1 prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (int-held (int-arg is 0 prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0))))
     ((NumLoop k) (num-go k prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0))))
-(define (int-value-of e prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> (IntEx NumBlocks NumCells float float float float float float float float int int int int int int int int) int)
+(define (int-value-of e prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> (IntEx (NameMap NumBlock) NumCells float float float float float float float float int int int int int int int int) int)
   (match e
     ((IntLit x) x)
     ((IntSlot i) (case i ((0) i0) ((1) i1) ((2) i2) ((3) i3) ((4) i4) ((5) i5) ((6) i6) (else i7)))
@@ -165,7 +164,7 @@
 (define (float-bits x) (-> (float) int)
   (if (if (%flt -9223372036854775808.0 x) (%flt x 9223372036854775808.0) #f) (%f2i x)
       (let ((r (%frem x 4294967296.0))) (if (%feq r r) (%f2i r) 0))))
-(define (num-true? t prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> (NumTest NumBlocks NumCells float float float float float float float float int int int int int int int int) truth)
+(define (num-true? t prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> (NumTest (NameMap NumBlock) NumCells float float float float float float float float int int int int int int int int) truth)
   (match t
     ((NumAlways v) v)
     ((NumLess a b) (let* ((x (num-value a prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (y (num-value b prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0))) (%flt x y)))
@@ -176,11 +175,11 @@
     ((IntSame a b) (let* ((x (int-value-of a prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (y (int-value-of b prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0))) (%eq x y)))
     ((NumTrue a) (let ((x (num-value a prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0))) (if (%flt x 0.0) #t (%flt 0.0 x))))
     ((NumIf t a b) (if (num-true? t prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (num-true? a prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (num-true? b prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)))))
-(define (num-arg es k prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> ((seq NumEx) int NumBlocks NumCells float float float float float float float float int int int int int int int int) float)
+(define (num-arg es k prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> ((seq NumEx) int (NameMap NumBlock) NumCells float float float float float float float float int int int int int int int int) float)
   (cond ((%null? es) 0.0) ((%eq k 0) (num-value (%car es) prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (else (num-arg (%cdr es) (%sub k 1) prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0))))
-(define (int-arg es k prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> ((seq IntEx) int NumBlocks NumCells float float float float float float float float int int int int int int int int) int)
+(define (int-arg es k prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> ((seq IntEx) int (NameMap NumBlock) NumCells float float float float float float float float int int int int int int int int) int)
   (cond ((%null? es) 0) ((%eq k 0) (int-value-of (%car es) prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)) (else (int-arg (%cdr es) (%sub k 1) prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0))))
-(define (num-run s prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> (NumStep NumBlocks NumCells float float float float float float float float int int int int int int int int) float)
+(define (num-run s prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> (NumStep (NameMap NumBlock) NumCells float float float float float float float float int int int int int int int int) float)
   (match s
     ((NumPut i x then)
      (let ((y (float-held (num-value x prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)))) (num-run then prog g (float-put 0 i y v0) (float-put 1 i y v1) (float-put 2 i y v2) (float-put 3 i y v3) (float-put 4 i y v4) (float-put 5 i y v5) (float-put 6 i y v6) (float-put 7 i y v7) i7 i6 i5 i4 i3 i2 i1 i0)))
@@ -196,8 +195,8 @@
     ((NumGo k) (num-go k prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0))
     ((NumGive x) (num-value x prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0))
     ((IntGive x) (%i2f (int-value-of x prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)))))
-(define (num-go k prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> (sym NumBlocks NumCells float float float float float float float float int int int int int int int int) float) (num-run (num-code k prog) prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0))
-(define (int-run s prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> (NumStep NumBlocks NumCells float float float float float float float float int int int int int int int int) int)
+(define (num-go k prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> (sym (NameMap NumBlock) NumCells float float float float float float float float int int int int int int int int) float) (num-run (num-code k prog) prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0))
+(define (int-run s prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> (NumStep (NameMap NumBlock) NumCells float float float float float float float float int int int int int int int int) int)
   (match s
     ((NumPut i x then)
      (let ((y (float-held (num-value x prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)))) (int-run then prog g (float-put 0 i y v0) (float-put 1 i y v1) (float-put 2 i y v2) (float-put 3 i y v3) (float-put 4 i y v4) (float-put 5 i y v5) (float-put 6 i y v6) (float-put 7 i y v7) i7 i6 i5 i4 i3 i2 i1 i0)))
@@ -213,8 +212,8 @@
     ((NumGo k) (int-run (num-code k prog) prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0))
     ((IntGive x) (int-value-of x prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0))
     ((NumGive x) (float-bits (num-value x prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0)))))
-(define (num-code k prog) (-> (sym NumBlocks) NumStep) (let ((b (nm-get prog k (quote ())))) (if (%null? b) (NumGive (NumLit 0.0)) (match b ((NumBlock s) s)))))
-(define (num-call k prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> (sym NumBlocks NumCells float float float float float float float float int int int int int int int int) float) (num-go k prog g (float-held v0) (float-held v1) (float-held v2) (float-held v3) (float-held v4) (float-held v5) (float-held v6) (float-held v7) (int-held i7) (int-held i6) (int-held i5) (int-held i4) (int-held i3) (int-held i2) (int-held i1) (int-held i0)))
+(define (num-code k prog) (-> (sym (NameMap NumBlock)) NumStep) (let ((b (nm-get prog k (quote ())))) (if (%null? b) (NumGive (NumLit 0.0)) (match b ((NumBlock s) s)))))
+(define (num-call k prog g v0 v1 v2 v3 v4 v5 v6 v7 i7 i6 i5 i4 i3 i2 i1 i0) (-> (sym (NameMap NumBlock) NumCells float float float float float float float float int int int int int int int int) float) (num-go k prog g (float-held v0) (float-held v1) (float-held v2) (float-held v3) (float-held v4) (float-held v5) (float-held v6) (float-held v7) (int-held i7) (int-held i6) (int-held i5) (int-held i4) (int-held i3) (int-held i2) (int-held i1) (int-held i0)))
 (define NO-CELLS (cells-new))
 (define (num-script-run m) (-> (NumScript) (-> () nil))
   (match m ((NumScript cells step prog) (let ((at (blocks-of prog))) (fn () (let ((g (if cells (cells-new) NO-CELLS))) (begin (num-run step at g (float-held 0.0) (float-held 0.0) (float-held 0.0) (float-held 0.0) (float-held 0.0) (float-held 0.0) (float-held 0.0) (float-held 0.0) (int-held 0) (int-held 0) (int-held 0) (int-held 0) (int-held 0) (int-held 0) (int-held 0) (int-held 0)) (quote ()))))))))

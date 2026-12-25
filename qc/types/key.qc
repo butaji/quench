@@ -42,7 +42,7 @@
            t)))
     (else t)))
 (define (mark-num args i) (-> ((seq ST) int) int) (let ((x (mark-of args i))) (cond ((%eq? x "1") 1) ((%eq? x "2") 2) (else 0))))
-(define (mems-behind g t) (-> (Gl ST) MemTree) (match (st-open g t) ((SObj ms _) ms) (else (quote ()))))
+(define (mems-behind g t) (-> (Gl ST) (NameMap SMem)) (match (st-open g t) ((SObj ms _) ms) (else (quote ()))))
 (define (over-made env key src of ks ro opt) (-> (SEnv sym (or nil Ty) Ty ST int int) ST)
   (let* ((p (fresh-var (env-tvs env) (%symcat "map#" key))) (tmpl (st-ty (with-tvs env (nm-put (env-tvs env) key (SVar p ks))) of)))
     (over-of p ks (if (%null? src) ST-NEVER (st-ty env src)) tmpl opt ro)))

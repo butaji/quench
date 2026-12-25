@@ -164,7 +164,7 @@
     ((Cond _ a b) (if (whole-spread? a) (whole-spread? b) #f))
     ((Logical op _ b _) (if (str-is? op (quote &&)) (whole-spread? b) #f))
     (else #f)))
-(define (spread-whole env have open t) (-> (SEnv MemTree (or nil SIdx) ST) ST)
+(define (spread-whole env have open t) (-> (SEnv (NameMap SMem) (or nil SIdx) ST) ST)
   (let* ((_ (if (any? (fn (m) (< (READONLY) (mem-hold m))) (mems-in have)) (st-refuse env "a spread after a method that uses this could replace what it reads: put it first") t))
          (ways (map (fn (p) (match p ((SObj ms _) (mems-in ms)) (else (if (if (never-true? p) #t (primitive? (kind-of (env-g env) p))) (quote ()) (st-refuse env "only a plain object can be spread into one"))))) (parts (env-g env) t))) (all (concat-map identity ways)) (n (len ways)))
     (SObj (fold (fn (m out) (nm-put out (mem-name m) (spread-over env (nm-or-nil have (mem-name m)) (keep (fn (x) (%eq? (mem-name x) (mem-name m))) all) (mem-name m) n))) have all) open)))

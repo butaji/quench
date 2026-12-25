@@ -192,7 +192,7 @@
     (if (%eq n 0) (quote ())
         (let ((s (%symbytes (rev (%load (%load w W-SECTIONS) id)))) (c (%symbytes (uint-codes n))))
           (if (%eq id 8) (list id (%symbytes (uint-codes (%byte-len s))) s) (list id (%symbytes (uint-codes (%add (%byte-len s) (%byte-len c)))) c s))))))
-(define (wat-binary fields ops) (-> ((seq Sx) OpTree) sym)
+(define (wat-binary fields ops) (-> ((seq Sx) (NameMap (pair int int))) sym)
   (let ((w (wa-new ops)))
     (begin (name-fields w fields #f) (counts-reset w) (define-types w fields) (emit-fields w fields)
       (let ((n (entries-in w 11)))

@@ -3,7 +3,7 @@
 (define (whole-path path) (-> (sym) sym) (let ((i (byte-at path 59 (last-bar path 0 0)))) (if (< i 0) path (%slice path 0 i))))
 (define (last-bar x i at) (-> (sym int int) int) (let ((c (%symbyte x i))) (if (< c 0) (if (< 0 at) at i) (last-bar x (+ i 1) (if (= c 124) i at)))))
 (define (single-part? ds) (-> ((seq SVal)) truth) (if (pair? ds) (%null? (%cdr ds)) #t))
-(define (spaces-put mods path src m body) (-> (ModTree sym sym SMod (seq Stmt)) ModTree)
+(define (spaces-put mods path src m body) (-> ((NameMap SMod) sym sym SMod (seq Stmt)) (NameMap SMod))
   (match m
     ((SMod _ _ _ _ vals _ changed _)
      (fold (fn (s mods)
@@ -73,11 +73,11 @@
                       ((%eq? (type-given (env-g env) (SLink path n) (quote ())) "") (no-type))
                       (else (st-name in n args))))))))))
 (define (names-given s) (-> (Stmt) (seq sym)) (match (stmt-at s) ((TsDecl _ n _ _) (list n)) (else (values-of s))))
-(define (reached all from seen) (-> ((seq Stmt) (seq Stmt) NameSet) NameSet)
+(define (reached all from seen) (-> ((seq Stmt) (seq Stmt) (NameMap bool)) (NameMap bool))
   (let* ((now (fold ts-used seen from))
          (more (keep (fn (s) (any? (fn (n) (if (nm-has? now n) (not (nm-has? seen n)) #f)) (values-of s))) all)))
     (if (pair? more) (reached all more now) now)))
-(define (imported g todo seen) (-> (Gl (seq sym) NameSet) NameSet)
+(define (imported g todo seen) (-> (Gl (seq sym) (NameMap bool)) (NameMap bool))
   (fold (fn (path seen) (if (if (nm-has? seen path) #t (not (nm-has? (gl-mods g) path))) seen
       (match (mod-in g path) ((SMod _ _ body _ _ _ _ _) (imported g (froms path body) (nm-add seen path)))))) seen todo))
 (define (cycle-errs g m) (-> (Gl SMod) (seq sym))

@@ -482,7 +482,7 @@
   (list
     (%cons (quote %slice) (fn (a b as name) (shared-call cx (quote kq.slice) (map (fn (w) (bx cx w)) as))))
     (%cons (quote %symcat) (fn (a b as name) (shared-call cx (quote kq.symcat) (map (fn (w) (bx cx w)) as))))))
-(define (op-fill t rows) (-> (OpTab (seq (pair sym (-> ((or sym int) (or sym int) (seq (or sym int)) sym) (or sym int))))) int) (fills t)
+(define (op-fill t rows) (-> ((Tab sym (-> ((or sym int) (or sym int) (seq (or sym int)) sym) (or sym int))) (seq (pair sym (-> ((or sym int) (or sym int) (seq (or sym int)) sym) (or sym int))))) int) (fills t)
   (if (%null? rows) 0 (let* ((r (%car rows)) (at (hash-slot t (%car r)))) (begin (%store t at (%cons r (rows-at t at))) (op-fill t (%cdr rows))))))
 (define (op-coded cx d) (-> (PCx Term) (seq (pair sym (-> ((or sym int) (or sym int) (seq (or sym int)) sym) (or sym int))))) (fills cx)
   (if (pair? d)

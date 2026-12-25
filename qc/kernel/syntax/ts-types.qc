@@ -1,4 +1,4 @@
-(data Known (Known (nums NameSet) (rows NameSet) (own NameSet) (floats NameSet) (ints NameSet) (others NameSet) (given NameSet)))
+(data Known (Known (nums (NameMap bool)) (rows (NameMap bool)) (own (NameMap bool)) (floats (NameMap bool)) (ints (NameMap bool)) (others (NameMap bool)) (given (NameMap bool))))
 (define (float-text? src i n)
   (if (%eq i n) #f
       (let ((c (%symbyte src i)))
@@ -12,7 +12,7 @@
 (define (chosen-by body learns k) (chosen-list body (if learns (learn-floats body k) k)))
 (define (types-in body) (-> ((seq Tree)) Types)
   (let ((no (NoNames (quote ())))) (match (fold facts-in (known-of no no) body) ((Known nums rows _ _ _ _ _) (NamesTyped nums rows)))))
-(define (known-of nums rows) (-> (NameSet NameSet) Known) (let ((no (NoNames (quote ())))) (Known nums rows no no no no no)))
+(define (known-of nums rows) (-> ((NameMap bool) (NameMap bool)) Known) (let ((no (NoNames (quote ())))) (Known nums rows no no no no no)))
 (define (chosen-list ts k) (-> ((seq Tree) Known) (seq Tree)) (map (fn (t) (chosen-in t k)) ts))
 (define (facts-in t k) (-> (Tree Known) Known)
   (if (pair? t)

@@ -231,7 +231,7 @@
  (type lifts (or nil plantree)) (type lamtab (pair lifts trie)) (takes entry int lamtab) (gives entry lament) (takes lifted-only trie int) (gives lifted-only lifts) (takes lam-tries trie)
  (gives lam-tries lamtab) (gives lift ratom) (gives lift-part ratom) (gives named ratom) (takes named sxb ratom) (gives lift-pair ratom) (takes lift-pair sxb ratom ratom) (gives lift-all (seq ratom))
  (gives emit rsym) (gives variant rsym) (takes vname-of known) (gives vname-of vname) (takes made-line fval) (gives made-line int) (gives named-const sym) (gives const-name nameval)
- (gives key-name sym) (gives fresh sym) (gives num->sym sym) (gives lift-const ratom) (gives const-term ratom) (gives rebuild-all vals) (gives float-name nameval) (gives pair-name nameval)
+ (gives key-name sym) (gives hashes-name sym) (gives fresh sym) (gives num->sym sym) (gives lift-const ratom) (gives const-term ratom) (gives rebuild-all vals) (gives float-name nameval) (gives pair-name nameval)
  (gives quote-name nameval) (gives fault val) (takes pd-bts (seq binding-mode) vals) (type given (pair data (or nil (pair (lits syntax) nil)))) (type givenrow (pair data given))
  (type division (seq givenrow)) (type defsmain (pair rdefs rterm)) (gives finish (pair rterm rnames)) (gives spec-named (pair rterm rnames))
  (takes spec-owned int (-> (sxb rterm rterm) (seq sym)) (seq (pair sym (pair int nil))) (-> (sxb) (pair rterm rnames))) (gives typed-again rterm) (gives held-again rterm)
