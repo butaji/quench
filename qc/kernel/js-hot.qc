@@ -179,7 +179,7 @@
 (define (met-left met) (-> (LoopMet) int) (changes met) (begin (%store met 2 (%add (%load met 2) 1)) 0))
 (define (asks-again ask met) (-> (Looked LoopMet) (-> (Env) Looked)) (fn (env) (begin (met-left met) (met-now env met) ask)))
 (define (loop-asked heat sites text types sc labels met) (-> (Heat Sites (or Sentinel nil) Types Scope (seq sym) LoopMet) Looked)
-  (fn (env) (let ((t (with-layouts heat (own-node (extent-text text) (eval-goal sc types) LOOP-WAYS)))) (laid-unit (loop-unit t sc labels (marks-now env met)) (seen-at (Look heat (quote ()) EMPTY JS-ROOM (quote ())) sites text t t)))))
+  (fn (env) (let ((t (with-layouts heat (own-node (extent-text text) (eval-goal sc types) LOOP-WAYS)))) (laid-unit (loop-unit t sc labels (if (%null? t) (quote ()) (marks-own (marks-now env met) (slot-code (own-levels (cold-sc sc) 0) 0)))) (seen-at (Look heat (quote ()) EMPTY JS-ROOM (quote ())) sites text t t)))))
 (define (loop-hot s sc labels go) (-> (Tree Scope (seq sym) (-> (Env (or nil Spot)) Completion)) Turn)
   (let ((hot (heated sc)) (text (node-text s)) (plain (fn (env) (go env (quote ())))))
     (if (if (%null? hot) #t (%null? text)) plain
@@ -195,6 +195,7 @@
 (define (slot-code h i) (-> (int int) int) (%add (%mul h SLOTS-MOST) i))
 (define (kind-mark code k) (-> (int int) Tree) (list (quote Ident) (list (quote str) "") k code))
 (define (marks-now env met) (-> (Env LoopMet) (seq Tree)) (changes met) (begin (met-now env met) (if (%lt (%load met 2) LEFT-MOST) (%load met 1) (quote ()))))
+(define (marks-own ts to) (-> ((seq Tree) int) (seq Tree)) (if (%null? ts) ts (if (%lt (fact-at (%car ts) 3) to) (%cons (%car ts) (marks-own (%cdr ts) to)) (quote ()))))
 (define (met-now env met) (-> (Env LoopMet) int) (changes met)
   (let ((times (%load met 0)))
     (begin (%store met 1 (if (%eq times 0) (marks-from env 0) (marks-both (%load met 1) (marks-from env 0)))) (%store met 0 (%add times 1)) 0)))
