@@ -142,8 +142,8 @@
 (define (own-blocks st bs)
   (let ((as (keep (fn (b) (alloc-n? (cadr b))) bs)))
     (if (%null? as) bs
-        (let ((ends (last-uses (tbl-set-of (map (fn (b) (%car b)) as)) bs)))
-          (if (any? (fn (b) (if (if-term? (cadr b)) (any? (fn (a) (ends-at? ends (%car a) b)) as) #f)) bs)
+        (let* ((ends (last-uses (tbl-set-of (map (fn (b) (%car b)) as)) bs)) (last (tbl-set-of (map (fn (a) (tbl-get ends (%car a) (quote ()))) as))))
+          (if (any? (fn (b) (if (if-term? (cadr b)) (tbl-has? last (%car b)) #f)) bs)
               (let* ((cells (spine-cells as ends bs)) (own (fn (b) (list2 (%car b) (owned-in st as cells ends bs b))))) (%cons (own (%car bs)) (map own (%cdr bs)))) bs)))))
 (define (last-uses among bs) (tbl-of (concat-map (fn (b) (map (fn (x) (%cons x (%car b))) (names-used among (cadr b) (quote ())))) bs)))
 (define (ends-at? ends x b) (%eq? (tbl-get ends x (quote ())) (%car b)))
