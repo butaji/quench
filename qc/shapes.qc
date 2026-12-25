@@ -74,7 +74,7 @@
   (gives tr-ends (pair int int)) (takes tr-both (pair int int) (pair int int)) (gives tr-both (pair int int)) (takes tr-tail rterm) (gives tr-tail rterm) (takes tests-placed rterm) (gives tests-placed rterm)
   (takes tp-let rterm sym rterm rterm) (gives tp-let rterm) (takes tp-asks? sym rterm rterm) (takes tp-plain? sym rterm) (takes tp-open rterm) (gives tp-open int) (takes tp-push sym rterm rterm) (gives tp-push rterm)
   (takes tr-worth? snlook nameset sym rterm rterm) (takes kp-name rlet) (takes kp-value rlet) (gives kp-value rterm) (takes kp-body rlet) (gives kp-body rterm) (takes kp-unknown snlook nameset rterm) (takes kp-ends rterm)
-  (gives cr-loop crloop) (gives cr-slots ints) (takes cr-bits ints) (gives cr-bits int) (takes cr-bit? int rterm) (takes cr-held? crloop rterm) (gives cr-outs ints) (gives cr-fn sym) (gives cr-block sym) (gives cr-at int)
+  (gives cr-loop crloop) (takes cr-bits ints) (gives cr-bits int) (takes cr-bit? int rterm) (takes cr-held? crloop rterm) (gives cr-outs ints) (gives cr-fn sym) (gives cr-block sym) (gives cr-at int)
   (takes carried sxb snst rterm) (gives carried rterm) (gives cr-first (or nil crloop)) (gives cr-plan crloop) (takes cr-args crloop rterm) (gives cr-args rterms) (takes cr-calls crloop rterm)
   (takes cr-quiet? crloop rterm) (takes cr-apart? crloop (or rload rstore)) (takes cr-use crloop rterms rterm) (gives cr-use rterm) (takes cr-back? crloop rterm) (takes cr-kept crloop rterm) (takes cr-put-in crloop rterm)
   (gives cr-put-in rterm) (takes cr-after crloop rterms rterm rterm) (gives cr-after rterms) (takes cr-some? crloop rterm) (takes cr-turns? crloop rterm) (takes cr-go sxb crloop rterms rterm) (gives cr-go rterm)

@@ -165,7 +165,6 @@
     (else (If c a o))))
 (define (lit-is? e yes) (match e ((Lit v) (if yes (yes-lit? v) (false-lit? v))) (else #f)))
 (define (yes-lit? v) (match v ((Word-of x) (%eq? x (quote #t))) ((Number i) (%eq? i 1)) (else #f)))
-(define (plain? e) (match e ((Name _) #t) ((Lit _) #t) (else #f)))
 (define (bare? e) (match e ((Name _) #t) ((Lit _) #t) ((Op _ es) (few-plain? es 4)) ((Apply f es) (if (plain? f) (few-plain? es 4) #f)) (else #f)))
 (define (few-plain? es n) (if (pair? es) (if (if (%lt 0 n) (plain? (%car es)) #f) (few-plain? (%cdr es) (%sub n 1)) #f) #t))
 (define (applied g args) (-> (Expr (seq Expr)) Expr)

@@ -362,7 +362,7 @@
 (define (same-end? a b) (-> (Expr Expr) truth)
   (match a
     ((Name x) (is-name? x b))
-    ((Lit v) (match b ((Lit w) (same-lit? v w)) (else #f)))
+    ((Lit v) (match b ((Lit w) (%eq? v w)) (else #f)))
     ((Op op es) (match b ((Op op2 es2) (if (if (%eq? op op2) (%eq (len es) (len es2)) #f) (all? (fn (p) (same-end? (%car p) (%cdr p))) (zip es es2)) #f)) (else #f)))
     (else #f)))
 (define (next-of? i e) (-> (sym Expr) truth)

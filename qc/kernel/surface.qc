@@ -42,6 +42,7 @@
       (l2 (fn (a b) (%cons a (l1 b))))
       (l3 (fn (a b c) (%cons a (l2 b c))))
       (l4 (fn (a b c d) (%cons a (l3 b c d))))
+      (l5 (fn (a b c d e) (%cons a (l4 b c d e))))
       (snoc (fn (xs x) (if (pair? xs) (%cons (%car xs) (snoc (%cdr xs) x)) (end xs (l1 x)))))
       (seq (fn (es)
              (if (pair? es)
@@ -565,7 +566,9 @@
       (field-getters
        (fn (bx c fs acc)
          (if (%null? fs) acc
-             (field-getters bx c (tl fs) (if (if (rest? (hd fs)) 0 (pair? (drop (hd fs) 2))) (%cons (l2 (nth (hd fs) 2) (getter bx c (hd (hd fs)))) acc) acc)))))
+             (field-getters bx c (tl fs) (if (rest? (hd fs)) acc (field-way (hd fs) 3 (fn () (setter bx c (hd (hd fs)))) (field-way (hd fs) 2 (fn () (getter bx c (hd (hd fs)))) acc)))))))
+      (field-way (fn (f i made acc) (if (pair? (drop f i)) (if (%eq? (nth f i) (quote _)) acc (%cons (l2 (nth f i) (made)) acc)) acc)))
+      (setter (fn (bx c field) (fn-out bx (quote (record% value%)) (quote ()) (l1 (l5 (quote put-field!) (ctor-name c) field (quote record%) (quote value%))))))
       (getter
        (fn (bx c field)
          (fn-out bx (quote (record%)) (quote ())

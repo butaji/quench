@@ -32,7 +32,7 @@
 
 (define (lf-this this) (-> (JSValue) JSObject) (this-of-class this (quote intl-listformat)))
 (define (lf-format this v) (-> (JSValue JSValue) sym)
-  (lf-cat (map lf-value (lf-parts-of (lf-this this) v))))
+  (lf-cat (map cadr (lf-parts-of (lf-this this) v))))
 (define (lf-format-to-parts this v) (-> (JSValue JSValue) JSObject)
   (mkarray (map lf-part-object (lf-parts-of (lf-this this) v))))
 (define (lf-resolved-options this) (-> (JSValue) JSObject)
@@ -66,11 +66,10 @@
         ((%eq? i (%sub n 1)) (%car (%cdr (%cdr pat))))
         (else (%car (%cdr pat)))))
 (define (lf-pair a b) (-> (sym sym) (pair sym (pair sym nil))) (%cons a (%cons b (quote ()))))
-(define (lf-value p) (%car (%cdr p)))
 (define (lf-part-object p)
   (let ((o (plain-object)))
     (begin (def-data o (quote type) (%car p) 7)
-           (def-data o (quote value) (lf-value p) 7)
+           (def-data o (quote value) (cadr p) 7)
            o)))
 
 (define (lf-cat strs) (%symbytes (lf-cat-go (rev strs) (quote ()))))

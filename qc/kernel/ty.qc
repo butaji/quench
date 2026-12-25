@@ -157,7 +157,6 @@
 (define (above-end? v) (-> (Term) truth) (if (%eq? (%kind v) (quote float)) (if (%flt v UNDER-INTS) #f (%feq v v)) #f))
 (define (float-side f) (-> (float) int) (cond ((%flt f UNDER-INTS) LOW) ((%flt f ABOVE-INTS) NEAR) ((%feq f f) HIGH) (else NO-NUMBER)))
 (define (lit-mask v) (-> (Term) int) (if (%eq? (%kind v) (quote int)) 1 (if (%null? v) 64 4)))
-(define (same-lit? a b) (-> (Term Term) truth) (%eq? a b))
 (define (within-mask? a b) (-> (int int) truth) (%eq (%and a (%xor b -1)) 0))
 
 (define (is-kind! st m) (-> (State int) Test) (test! st (%symcat (quote k) (%sys-text m)) (fn (i) (IsKind i m))))

@@ -1,3 +1,8 @@
+(define (cadr x) (%car (%cdr x)))
+(define (caddr x) (%car (%cdr (%cdr x))))
+(define (cadddr x) (%car (%cdr (%cdr (%cdr x)))))
+(define (nth4 x) (cadddr (%cdr x)))
+(define (load-at b i) (%load b i))
 (define (cddr x) (%cdr (%cdr x)))
 (define (cdddr x) (%cdr (%cdr (%cdr x))))
 (define (list1 v) (%cons v (quote ())))

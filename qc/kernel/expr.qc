@@ -74,3 +74,4 @@
 (define (once-bind b) (-> (Bind) Bind) (match b ((Bind x e) (Bind x (once-run e)))))
 (define (once-pair es) (-> ((seq Expr)) Expr)
   (if (if (pair? es) (pair? (%cdr es)) #f) (match (%car es) ((Lit x) (match (%car (%cdr es)) ((Lit y) (Lit (%cons x y))) (else (Op (quote %cons) es)))) (else (Op (quote %cons) es))) (Op (quote %cons) es)))
+(define (plain? e) (match e ((Name _) #t) ((Lit _) #t) (else #f)))
