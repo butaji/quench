@@ -25,7 +25,7 @@
 (define (settled? st l u) (-> (State Type Type) truth)
   (if (if (%eq (id-of l) (id-of u)) #t (if (bottom? l) #t (if (share-up? u) (idle? st l u) #f))) #t
       (let ((t (%load (%load st S-COUNTS) C-PAIRS)) (k (pair-key l u))) (%eq (%load t (set-place t k)) k))))
-(define (idle? st l u) (-> (State Type Type) truth) (if (markless? l) #t (apart-held? st l u)))
+(define (idle? st l u) (-> (State Type Type) truth) (if (markless? l) #t (idle-share? st l u)))
 (define (markless? l) (-> (Type) truth)
   (match l ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Below _ _) #t) ((Open _ _) #t) ((Record _ _ _ _ _) #t) ((Union _ n _) (not (%eq? n (quote part)))) ((Cell _ a b) (if (markless? a) (markless? b) #f)) (else #f)))
 (define (met! st l u more) (-> (State Type Type Pairs) Pairs)

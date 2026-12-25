@@ -166,8 +166,11 @@
       (match (once! st FITS (pair-key f g) (fn (i) (Const i (let ((bs (blocks-in! st x))) (if (shares? bs (top-blocks st (list1 g) (quote ()) (quote ()))) (quote top) (if (shares? bs (blocks-in! st g)) (quote inside) (quote apart)))))))
         ((Const _ v) (named v)) (else (quote apart))))
     (else (if (same-type? f g) (quote top) (quote apart)))))
-(define (apart-held? st l u) (-> (State Type Type) truth)
-  (match l ((Holds _ f _) (match u ((Taken _ g _) (%eq? (how-near! st f g) (quote apart))) (else #f))) (else #f)))
+(define (idle-share? st l u) (-> (State Type Type) truth)
+  (match l
+    ((Given _ _ _) (match u ((Ties _ _) #t) ((Taken _ _ _) #t) (else #f)))
+    ((Holds _ f _) (match u ((Taken _ g _) (%eq? (how-near! st f g) (quote apart))) (else #t)))
+    (else #f)))
 (define (top-blocks st ts seen out) (-> (State (seq Type) (seq int) (seq Type)) (seq Type))
   (if (%null? ts) out
       (let* ((t (%car ts)) (more (%cdr ts)) (i (id-of t)))
