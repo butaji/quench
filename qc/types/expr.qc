@@ -46,7 +46,7 @@
   (match e
     ((Str _ _) (st-of env e (quote ()))) ((Num _) (st-of env e (quote ()))) ((Bool _) (st-of env e (quote ()))) ((Null) ST-NULL)
     ((Ident w _) (if (%eq? (word-text w) (quote undefined)) ST-UNDEF (one-value env e)))
-    ((Member _ _ _ _) (one-value env e))
+    ((Member _ _ _ _ _) (one-value env e))
     (else (quote ()))))
 (define (one-value env e) (-> (SEnv Expr) (or nil ST)) (let ((t (tried (fn () (st-of env e (quote ())))))) (if (%null? t) t (if (single? t) t (quote ())))))
 (define (facts env0 e truth) (-> (SEnv Expr truth) SEnv)
@@ -56,7 +56,7 @@
 (define (facts-of env e truth) (-> (SEnv Expr truth) SEnv)
   (match e
     ((This) env)
-    ((Member of key kind _) (narrow-at (if (%eq kind 0) (narrow-at env of (HasTrue (key-text key)) truth) env) e (IsTrue) truth))
+    ((Member of key kind _ _) (narrow-at (if (%eq kind 0) (narrow-at env of (HasTrue (key-text key)) truth) env) e (IsTrue) truth))
     ((Chain x) (if truth (facts-of (chain-some env x) x truth) env))
     ((Ident w _) (if (%eq? (word-text w) (quote undefined)) env (narrow env (word-text w) (IsTrue) truth)))
     ((Unary op x) (if (str-is? op (quote !)) (facts env x (not truth)) env))
@@ -78,7 +78,7 @@
        ((Chain y) (match unit ((SLit _ word) (if (str-is? op (quote typeof)) (if (if truth (not (%eq? word "undefined")) #f) (narrow-at (chain-some env y) y (IsWord word) truth) env) env)) (else env)))
        (else (match unit ((SLit _ word) (if (str-is? op (quote typeof)) (narrow-at env x (IsWord word) truth) env)) (else env)))))
     ((Chain x) (if (if truth (not (nullish? unit)) (is? unit (quote undefined))) (fact-one (chain-some env x) x unit truth) env))
-    ((Member of key kind _) (narrow-at (if (if (%eq kind 0) #t (number-key? key)) (narrow-at env of (HasOne (key-text key) unit) truth) env) a (IsOne unit) truth))
+    ((Member of key kind _ _) (narrow-at (if (if (%eq kind 0) #t (number-key? key)) (narrow-at env of (HasOne (key-text key) unit) truth) env) a (IsOne unit) truth))
     (else env)))
 (define (fact-call env f args truth) (-> (SEnv Expr (seq Expr) truth) SEnv)
   (if (any? spread? args) env
@@ -117,9 +117,9 @@
     ((Cond c a b) (begin (st-of env c (quote ())) (let* ((yes (facts env c #t)) (no (facts env c #f)) (aw (want-beside no a b want)) (bw (want-beside yes b a want))) (uni (list (if (shut? yes c) ST-NEVER (st-of yes a aw)) (if (shut? no c) ST-NEVER (st-of no b bw)))))))
     ((Seq xs) (fold (fn (x _) (st-of env x (quote ()))) ST-UNDEF xs))
     ((Chain x) (let ((t (st-of env x want))) (if (short? env t) (uni (list (without (env-g env) t (quote (short))) ST-UNDEF)) t)))
-    ((Member of key kind opt) (st-member env (st-of env of (quote ())) key kind opt #f))
+    ((Member of key kind opt at) (st-member env (st-of env of (quote ())) key kind opt #f))
     ((Call f args opt) (st-called env f args opt want))
-    ((New f args) (st-new env f args want))
+    ((New f args _) (st-new env f args want))
     ((TsAs op x ty) (st-as env op x ty want))
     (else (st-refuse env (cat (list "this expression is not checked yet: " (head-word e)))))))
 (define (st-called env f args opt want) (-> (SEnv Expr (seq Expr) int (or nil ST)) ST)
@@ -281,12 +281,12 @@
 
 (define (st-target env t) (-> (SEnv Target) ST)
   (match t
-    ((IdentTarget w p) (st-of env (Ident w p) (quote ()))) ((Bound s) (type-named env s)) ((MemberTarget of key kind opt) (st-of env (Member of key kind opt) (quote ())))
+    ((IdentTarget w p) (st-of env (Ident w p) (quote ()))) ((Bound s) (type-named env s)) ((MemberTarget of key kind opt at) (st-of env (Member of key kind opt at) (quote ())))
     (else (st-refuse env "assignment to a pattern is not checked yet"))))
 (define (slot-of env t) (-> (SEnv Target) ST)
   (match t
     ((IdentTarget w _) (slot-named env (word-text w))) ((Bound s) (slot-named env s))
-    ((MemberTarget of key kind _) (let ((x (gapless (env-g env) (st-of env of (quote ()))))) (if (not (%eq kind 1)) (field-slot env x (key-text key)) (index-slot env x (st-of env key (quote ()))))))
+    ((MemberTarget of key kind _ _) (let ((x (gapless (env-g env) (st-of env of (quote ()))))) (if (not (%eq kind 1)) (field-slot env x (key-text key)) (index-slot env x (st-of env key (quote ()))))))
     (else (st-refuse env "assignment to a pattern is not checked yet"))))
 (define (slot-named env n) (-> (SEnv sym) ST)
   (let ((b (env-bind env n)))
@@ -323,7 +323,7 @@
     (else (st-refuse env (cat (list "the field " n " of " (st-show t) " cannot be written"))))))
 
 (define (callee-type env f) (-> (SEnv Expr) ST)
-  (match f ((Member of key kind opt) (st-member env (st-of env of (quote ())) key kind opt #t)) (else (st-of env f (quote ())))))
+  (match f ((Member of key kind opt at) (st-member env (st-of env of (quote ())) key kind opt #t)) (else (st-of env f (quote ())))))
 (data (SCallee list) ((SCallee = callee) (type ST) (given (seq ST))))
 (define (st-callee env f) (-> (SEnv Expr) SCallee)
   (match f ((TsInst x ts) (SCallee (callee-type env x) (map (fn (t) (st-ty env t)) ts))) (else (SCallee (callee-type env f) (quote ())))))

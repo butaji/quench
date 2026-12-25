@@ -78,7 +78,7 @@
   (match e
     ((Assign op t v _)
      (match t
-       ((MemberTarget of key kind _) (if (if (str-is? op (quote =)) (if (%eq? (name-asked of) name) (if (%eq kind 1) #f (quiet? v)) #f) #f) (key-text key) ""))
+       ((MemberTarget of key kind _ _) (if (if (str-is? op (quote =)) (if (%eq? (name-asked of) name) (if (%eq kind 1) #f (quiet? v)) #f) #f) (key-text key) ""))
        (else "")))
     (else "")))
 (define (static-checked env c m put) (-> (SEnv SClass MemberDef (seq sym)) int)
@@ -92,7 +92,7 @@
 (define (field-value v) (-> ((or nil Expr)) (or nil Expr)) (if (%null? v) v (match v ((TsAs op x _) (case op ((unset) (quote ())) ((field) x) (else v))) (else v))))
 (define (made-quietly? c e) (-> (SClass Expr) truth)
   (match e
-    ((New f args)
+    ((New f args _)
      (match c
        ((SClass n super ctor ms _ _ _)
         (if (if (%eq? (name-asked f) n) (if (%null? super) (all? quiet? args) #f) #f)
@@ -103,7 +103,7 @@
   (match p ((Bound _) #t) ((IdentTarget _ _) #t) ((Annot q _ _) (quiet-param? q)) ((PropParam q) (quiet-param? q)) ((DefaultPat q v) (if (quiet-param? q) (quiet? v) #f)) (else #f)))
 (define (puts-quietly? s) (-> (Stmt) truth)
   (match (stmt-at s)
-    ((ExprStmt e _) (match e ((Assign op t v _) (match t ((MemberTarget of _ kind _) (if (if (str-is? op (quote =)) (%eq kind 0) #f) (match of ((This) (quiet? v)) (else #f)) #f)) (else #f))) (else (quiet? e))))
+    ((ExprStmt e _) (match e ((Assign op t v _) (match t ((MemberTarget of _ kind _ _) (if (if (str-is? op (quote =)) (%eq kind 0) #f) (match of ((This) (quiet? v)) (else #f)) #f)) (else #f))) (else (quiet? e))))
     ((Empty) #t)
     (else #f)))
 (define (quiet? e) (-> (Expr) truth) (quiet-but? "" e))
@@ -113,7 +113,7 @@
     ((Unary _ x) (quiet-but? n x)) ((Binary _ a b _) (if (quiet-but? n a) (quiet-but? n b) #f)) ((TsAs _ x _) (quiet-but? n x))
     ((Array items _) (all? (fn (x) (quiet-but? n x)) items))
     ((Object props _) (all? (fn (p) (match p ((Prop _ v kk _) (if (%eq kk 0) (quiet-but? n v) #f)) (else #f))) props))
-    ((New f args) (if (%null? args) (%eq? (match f ((TsInst x _) (name-asked x)) (else (name-asked f))) "Map") #f))
+    ((New f args _) (if (%null? args) (%eq? (match f ((TsInst x _) (name-asked x)) (else (name-asked f))) "Map") #f))
     (else #f)))
 
 (define (made-checked env c own up) (-> (SEnv SClass MemTree MemTree) int)
@@ -163,7 +163,7 @@
   (match e
     ((Assign op t v _)
      (match t
-       ((MemberTarget of key kind _)
+       ((MemberTarget of key kind _ _)
         (match of
           ((This)
            (let ((m (if (if (str-is? op (quote =)) (not (%eq kind 1)) #f) (nm-or-nil own (shown-name env (SObj own (quote ())) (key-text key))) (quote ()))))

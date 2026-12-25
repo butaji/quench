@@ -27,7 +27,7 @@
   (match e
     ((Ident w _) (word-text w))
     ((Unary _ x) (match x ((Ident w _) (word-text w)) (else "")))
-    ((Member x _ _ _) (match x ((Ident w _) (word-text w)) (else "")))
+    ((Member x _ _ _ _) (match x ((Ident w _) (word-text w)) (else "")))
     (else "")))
 (define (leaves-switch? s) (-> (Stmt) truth)
   (match s

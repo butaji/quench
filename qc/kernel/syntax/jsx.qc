@@ -29,7 +29,7 @@
           (else (jsx-head name)))))
 (define (jsx-head name) (-> (sym) Expr) (if (%eq? name (quote this)) (This) (id-node name)))
 (define (jsx-dots e name from) (-> (Expr sym int) Expr)
-  (let* ((dot (%find name "." from)) (end (if (%lt dot 0) (%byte-len name) dot)) (of (Member e (Text (%slice name from end)) 0 0)))
+  (let* ((dot (%find name "." from)) (end (if (%lt dot 0) (%byte-len name) dot)) (of (Member e (Text (%slice name from end)) 0 0 0)))
     (if (%lt dot 0) of (jsx-dots of name (%add dot 1)))))
 (define (jsx-attrs cx s p props key) (-> (int Source int (seq Prop) (or nil Expr)) JsxAttrs)
   (let ((c (byte s p)))

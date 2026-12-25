@@ -54,9 +54,9 @@
 (define (inner-expr mods m e) (-> (ModTree SMod Expr) ModTree)
   (match e
     ((Arrow _ ss _ _ _ _) (inner-put mods m ss)) ((FuncExpr _ _ ss _ _ _ _ _) (inner-put mods m ss))
-    ((Call f args _) (inner-exprs mods m (%cons f args))) ((New _ args) (inner-exprs mods m args)) ((Array es _) (inner-exprs mods m es)) ((Seq es) (inner-exprs mods m es))
+    ((Call f args _) (inner-exprs mods m (%cons f args))) ((New _ args _) (inner-exprs mods m args)) ((Array es _) (inner-exprs mods m es)) ((Seq es) (inner-exprs mods m es))
     ((Object ps _) (fold (fn (p mods) (match p ((Prop _ v _ _) (inner-expr mods m v)) (else mods))) mods ps))
     ((Class _ _ ctor ms _ _) (fold (fn (d mods) (match d ((MemberDef _ _ v _ _ _) (inner-exprs mods m (some-of v))) (else mods))) (inner-exprs mods m (some-of ctor)) ms))
     ((Assign _ _ v _) (inner-expr mods m v)) ((Cond _ a b) (inner-exprs mods m (list a b))) ((Logical _ a b _) (inner-exprs mods m (list a b)))
-    ((TsAs _ x _) (inner-expr mods m x)) ((Await x) (inner-expr mods m x)) ((Member x _ _ _) (inner-expr mods m x)) ((Chain x) (inner-expr mods m x)) ((Unary _ x) (inner-expr mods m x))
+    ((TsAs _ x _) (inner-expr mods m x)) ((Await x) (inner-expr mods m x)) ((Member x _ _ _ _) (inner-expr mods m x)) ((Chain x) (inner-expr mods m x)) ((Unary _ x) (inner-expr mods m x))
     (else mods)))

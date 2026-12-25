@@ -60,7 +60,7 @@
 (define (fill-want env a) (-> (SEnv Target) (or nil ST))
   (match a
     ((ArrTarget items others)
-     (if (if (%null? others) (all? (fn (x) (if (pair? x) (match x ((IdentTarget _ _) #t) ((Bound _) #t) ((MemberTarget _ _ _ _) #t) (else #f)) #f)) items) #f)
+     (if (if (%null? others) (all? (fn (x) (if (pair? x) (match x ((IdentTarget _ _) #t) ((Bound _) #t) ((MemberTarget _ _ _ _ _) #t) (else #f)) #f)) items) #f)
          (STup (map (fn (x) (if (pair? x) (slot-of env x) ST-NEVER)) items) 0) (quote ())))
     (else (quote ()))))
 (define (rest-key env key kk) (-> (SEnv Expr int) (seq sym)) (if (%eq kk 0) (list (key-text key)) (st-refuse env "computed names are not checked yet")))
@@ -76,7 +76,7 @@
 (define (iterator-of env t) (-> (SEnv ST) ST) (SFun (quote ()) (quote ()) (SRef (quote IterableIterator) (list (st-items env t))) (quote ())))
 (define (assigns? env f args) (-> (SEnv Expr (seq Expr)) truth)
   (match f
-    ((Member of key kind _) (if (if (%eq kind 0) (if (%eq? (key-text key) (quote assign)) (%eq? (name-asked of) (quote Object)) #f) #f) (if (%null? (env-bind env (quote Object))) (if (pair? args) (not (any? spread? args)) #f) #f) #f))
+    ((Member of key kind _ _) (if (if (%eq kind 0) (if (%eq? (key-text key) (quote assign)) (%eq? (name-asked of) (quote Object)) #f) #f) (if (%null? (env-bind env (quote Object))) (if (pair? args) (not (any? spread? args)) #f) #f) #f))
     (else #f)))
 (define (st-assigned env to from) (-> (SEnv Expr (seq Expr)) ST)
   (match to
@@ -84,18 +84,18 @@
     (else (begin (each (fn (e) (match e ((Object ps _) (each (fn (p) (put-one env to p)) ps)) (else (st-refuse env "Object.assign onto a value takes object literals: another object could hold more fields than its type says")))) from) (st-of env to (quote ()))))))
 (define (put-one env to p) (-> (SEnv Expr Prop) ST)
   (match p
-    ((Prop key v kk kind) (if (if (%eq kk 0) (if (str-is? kind (quote get)) #t (str-is? kind (quote set))) #t) (st-refuse env "Object.assign onto a value takes plain fields") (st-of env (Assign (Word (quote =)) (MemberTarget to key 0 0) v 0) (quote ()))))
+    ((Prop key v kk kind) (if (if (%eq kk 0) (if (str-is? kind (quote get)) #t (str-is? kind (quote set))) #t) (st-refuse env "Object.assign onto a value takes plain fields") (st-of env (Assign (Word (quote =)) (MemberTarget to key 0 0 0) v 0) (quote ()))))
     (else (st-refuse env "Object.assign onto a value takes plain fields"))))
 (define (number-items g t) (-> (Gl ST) (seq ST))
   (match (ways-first (st-same-ref g (quote TypedArray) t)) ((SRef _ args) (list (kid-type args 0))) (else (quote ()))))
 (define (own-item g t k) (-> (Gl ST ST) (or nil ST)) (match k ((SLit k n) (if (%eq? k (quote number)) (let ((m (mem-of g t n))) (if (%null? m) m (mem-read m))) (quote ()))) (else (quote ()))))
 (define (empties? env t v) (-> (SEnv Target Expr) truth)
   (match t
-    ((MemberTarget of key kind _) (if (if (%eq kind 0) (if (%eq? (key-text key) (quote length)) (%eq? (key-text v) "0") #f) #f) (match (st-open (env-g env) (st-of env of (quote ()))) ((SRef n _) (%eq? n (quote Array))) (else #f)) #f))
+    ((MemberTarget of key kind _ _) (if (if (%eq kind 0) (if (%eq? (key-text key) (quote length)) (%eq? (key-text v) "0") #f) #f) (match (st-open (env-g env) (st-of env of (quote ()))) ((SRef n _) (%eq? n (quote Array))) (else #f)) #f))
     (else #f)))
 (define (matches-of env f args) (-> (SEnv Expr (seq Expr)) (seq ST))
   (match f
-    ((Member of key kind _)
+    ((Member of key kind _ _)
      (if (if (if (%eq kind 0) (%eq? (key-text key) (quote match)) #f) (pair? args) #f)
          (match (%car args)
            ((RegExp _ flags) (if (all-sub? env (st-of env of (quote ())) ST-STR) (list (if (<= 0 (%find (word-text flags) "g" 0)) (SRef (quote Array) (list ST-STR)) (SRef (quote RegExpMatch) (quote ())))) (quote ())))
