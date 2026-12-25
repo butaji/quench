@@ -447,7 +447,7 @@
 (define (named-once st v n) (changes st) (begin (if (sym? n) (once! st (%cons (%cons v n) (%load st R-ONCE))) 0) v))
 (define (next-line st ls) (changes st) (if (%null? ls) 0 (begin (tell-lines! st (%cdr ls)) (%car ls))))
 (define (hm-at m k) (let ((e (hm-get m k))) (if e (%cdr e) (fail (list (quote not-in-table) k)))))
-(define (box-name x) (if (sym? x) (name-kept x) (fail (quote no-box))))
+(define (box-name x) (if (sym? x) (name-in-code x) (fail (quote no-box))))
 (define (rebuild-cell st k kinds names) (changes st)
   (case (%car k)
     ((X) (hm-at (%load st R-MADE) (cadr k)))

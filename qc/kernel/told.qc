@@ -25,7 +25,7 @@
         (else (let ((k (kn-answer env t))) (if (pair? k) (value-term (%car k)) (sn-tell-node w s env t))))))
 (define (sn-tell-node w s env t) (-> (tellook snst snfacts rinner) rterm)
   (let ((u (told-open w s env t (%car t))))
-    (if (pair? u) (open-told w s env (sn-tell-parts w s env t) (%car u)) (if (if (sym? (%car t)) (plain-node? (%car t)) #t) (sn-tell-parts w s env t) (sn-tell-args w s env t (back-to-never w s env (rd-args t) (quote ())))))))
+    (if (pair? u) (open-told w s env (sn-tell-parts w s env t) (%car u)) (if (if (sym? (%car t)) (plain-node? (%car t)) #t) (sn-tell-parts w s (if (%eq? (%car t) (quote fn)) (sn-params-said env (cadr t)) env) t) (sn-tell-args w s env t (back-to-never w s env (rd-args t) (quote ())))))))
 (define (open-told w s env t u) (-> (tellook snst snfacts rterm rterm) rterm)
   (if (pair? t) (let ((v (told-open w s env t (%car t)))) (if (pair? v) (%car v) u)) u))
 (define (kn-answer env t) (-> (snfacts rnode) (or nil (pair data nil))) (if (case (%car t) ((%lt %le %eq %eq? %null? same?) #t) (else #f)) (let ((k (kn-of env t))) (if (%null? k) (quote ()) (facts-one k))) (quote ())))
