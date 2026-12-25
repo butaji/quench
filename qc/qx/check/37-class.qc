@@ -150,4 +150,7 @@
     (else (if (ran? r) (class-out-verdict c (out-of r)) (shorten (err-of r))))))
 (define (class-laws)
   (let* ((cs (app (CLASS-CASES) (WRITE-CASES))) (rs (run-all (map class-job cs))))
-    (map (fn (p) (Law (class-law-name (%car p)) (class-verdict (%car p) (%cdr p)))) (zip cs rs))))
+    (%cons (Law (quote written-parts) (shrink-verdict (quote written-parts) (written-parts)))
+           (map (fn (p) (Law (class-law-name (%car p)) (class-verdict (%car p) (%cdr p)))) (zip cs rs)))))
+(define (written-parts) (-> () int) (- (sum (map (fn (f) (written-in (%sys-parse (text-or-empty (%sys-read f))))) (FILES (quote driver)))) 2))
+(define (written-in d) (-> (data) int) (cond ((not (pair? d)) 0) ((%eq? (%car d) (quote Written)) (+ 1 (written-in (%cdr d)))) (else (+ (written-in (%car d)) (written-in (%cdr d))))))
