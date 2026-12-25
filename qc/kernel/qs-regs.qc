@@ -220,8 +220,10 @@
             (let* ((v (value-at g r)) (n (next-use v)) (d (if (%eq n NEVER) (%mul 4 NEVER) (%add (%mul 2 n) (if (if (%load v I-SAVED) #t (remade? g v)) 8 0))))) (if (%le most d) (last-used g (%cdr rs) class r d) (last-used g (%cdr rs) class best most)))
             (last-used g (%cdr rs) class best most)))
       best))
+(define (free-one g class) (-> (Gx int) int)
+  (let ((r (if (%load (%load g G-BLOCK) B-DIVIDES) (first-free g REG-ORDER (%and class -6)) NO-REG))) (if (%eq r NO-REG) (first-free g REG-ORDER class) r)))
 (define (grab! g float wish) (-> (Gx truth int) int) (changes g)
-  (let* ((class (%and (class-of float) (%xor (g-num g GN-BUSY) -1))) (free (if (if (%eq wish NO-REG) #f (if (in-set? class wish) (empty? g wish) #f)) wish (first-free g REG-ORDER class))) (r (if (%eq free NO-REG) (last-used g REG-ORDER class NO-REG 0) free)))
+  (let* ((class (%and (class-of float) (%xor (g-num g GN-BUSY) -1))) (free (if (if (%eq wish NO-REG) #f (if (in-set? class wish) (empty? g wish) #f)) wish (free-one g class))) (r (if (%eq free NO-REG) (last-used g REG-ORDER class NO-REG 0) free)))
     (begin (if (%eq free NO-REG) (evict! g r) 0) (g-or! g GN-BUSY (%shl 1 r)) (g-or! g GN-CLOB (%shl 1 r)) r)))
 (define (take-reg! g r) (-> (Gx int) int) (changes g)
   (begin (g-or! g GN-BUSY (%shl 1 r)) (g-or! g GN-CLOB (%shl 1 r))
@@ -316,8 +318,8 @@
       (let* ((v (%load (%car ls) 0)) (free (free-regs g REG-ORDER (class-of (float-form? v)))))
         (if (%lt (len free) (%add 3 params)) 0 (begin (put-reg! g v (last-one free)) (loop-wants! g (%cdr ls) params))))
       0))
-;; A division works in two fixed registers: in a loop that divides, a value for all rounds stays out of them.
-(define (loop-clears! g mark) (-> (Gx int) int) (changes g) (if (loop-divides? (%load g G-F) mark 0) (begin (moved-out! g RAX) (moved-out! g RDX)) 0))
+;; A division works in two fixed registers: in a loop that divides, a value stays out of them while another is free.
+(define (loop-clears! g mark) (-> (Gx int) int) (changes g) (if (loop-divides? (%load g G-F) mark 0) (begin (each-ordered (fn (b) (if (%eq (%load b B-SAME) mark) (begin (%store b B-DIVIDES #t) 0) 0)) (%load g G-F)) (moved-out! g RAX) (moved-out! g RDX)) 0))
 (define (loop-divides? f mark k) (-> (Fn int int) truth)
   (if (%le (order-len f) k) #f (let ((b (order-at f k))) (if (if (%eq (%load b B-SAME) mark) (if (%load b B-COLD) #f (any? divides? (%load b B-BODY))) #f) #t (loop-divides? f mark (%add k 1))))))
 (define (divides? v) (-> (Ins) truth) (case (i-op v) ((sdiv srem) (if (by-const? v) (not (power-2? (magnitude (i-imm (i-b v))))) #t)) (else #f)))

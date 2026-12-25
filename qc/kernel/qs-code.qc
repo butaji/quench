@@ -314,7 +314,7 @@
   (let* ((ms (magic-of d)) (m (%car ms)) (s (%cdr ms)) (z (take-reg! g RAX)) (zz (take-reg! g RDX)) (n (get-reg! g (i-a v))))
     (begin (done! g v) (number! g RAX m) (enc-reg! g 0 #t 247 5 n)
            (if (if (%lt 0 d) (%lt m 0) #f) (alu-reg! g 0 RDX n) 0) (if (if (%lt d 0) (%lt 0 m) #f) (alu-reg! g 5 RDX n) 0) (if (%lt 0 s) (shift! g 7 RDX s) 0)
-           (mov! g RAX RDX) (shift! g 5 RAX 63) (alu-reg! g 0 RDX RAX)
+           (enc-reg! g 0 #t 4026 4 RDX) (byte! g 63) (alu-imm! g 2 RDX 0)
            (if rem (if (fits-32? d) (begin (enc-reg! g 0 #t 105 RAX RDX) (four! g d)) (begin (number! g RAX d) (enc-reg! g 0 #t 4015 RAX RDX))) 0)
            (divided! g v rem n (if rem RAX RDX)))))
 (define (urem a b) (-> (int int) int) (%sub a (%mul (quot-u a b) b)))
