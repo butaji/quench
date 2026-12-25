@@ -1,4 +1,4 @@
-(define (install-object r g)
+(define (install-object r g) (-> (Realm JSObject) JSObject)
   (let* ((op (%load r (R-OBJP))) (cb (box (quote ())))
          (O (ctor g (quote Object) 1 op (fn (this args nt) (if (if (%null? nt) #t (%eq? nt (%load cb 0))) (object-new r (arg args 0) nt) (object-new r () nt))))))
     (begin
@@ -11,7 +11,7 @@
         (native-fn-in r "set __proto__" 1 (run1 this-any arg-any (fn (t p) (proto-set r t p))))
         4)
       O)))
-(define (object-new r v nt)
+(define (object-new r v nt) (-> (Realm JSValue (or JSObject nil)) JSObject)
   (if (nullish? v) (mkobj (if (%null? nt) (%load r (R-OBJP)) (proto-from-slot nt (R-OBJP))) (quote object) (quote ())) (to-object v)))
 (define (proto-set r t p)
   (begin (if (nullish? t) (throw-type (quote nullish-convert)) 0)
@@ -171,7 +171,7 @@
   (cond ((%null? v) "[object Undefined]") ((%eq? v NULL) "[object Null]")
         (else (let* ((o (to-object v)) (own (builtin-tag o)) (tg (js-get o SYM-TOSTRINGTAG)))
                 (if (str? tg) (%symcat (%symcat "[object " (flat tg)) "]") own)))))
-(define (builtin-tag o)
+(define (builtin-tag o) (-> (JSObject) sym)
   (let ((c (%load o 2)))
     (case c
       ((array) "[object Array]") ((function) "[object Function]") ((error) "[object Error]")
