@@ -9,7 +9,7 @@
         (else (map-term (fn (x) x) (fn (x) (possible-in m x)) t))))
 (define (live-for x e) (if (named-other? x e) (arms-possible (facts-named x) e) e))
 (define (arms-possible f e)
-  (cond ((not (pair? e)) e) ((%eq? (%car e) (quote let)) (let-over (cadr e) (arms-possible f (caddr e))))
+  (cond ((not (pair? e)) e) ((%eq? (%car e) (quote let)) (let-made (cadr e) (arms-possible f (caddr e))))
         ((if-term? e)
          (let ((a (arms-possible f (caddr e))) (b (arms-possible f (cadddr e))))
            (cond ((impossible? f a) (after-cond (cadr e) b)) ((impossible? f b) (after-cond (cadr e) a)) (else (test-of (cadr e) a b)))))
