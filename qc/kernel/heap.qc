@@ -96,13 +96,15 @@
  (fn (w)
    (if (%lt 0xffffff w) (%sub (%sub 4 (%shr (%sub 0xffffffff w) 48)) (%shr (%sub 0xffffffffff w) 48))
        (%sub (%sub 1 (%shr (%sub 0xff w) 48)) (%shr (%sub 0xffff w) 48)))))
-;; Most gaps end within six lines more. The others are walked 48 lines at once, their rest six lines at once.
+;; Most gaps end within six lines more. The others are walked 96 lines at once, their rest six lines at once.
 (gc-free-end (fn (l le) (if (if (%lt l le) (%eq (%word l) 0) #f) (gc-free-far (%add l 6) le) (gc-free-next l le))))
 (gc-free-far
  (fn (l le)
-   (if (%lt (%add l 47) le)
+   (if (%lt (%add l 95) le)
        (if (%eq (%or (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) (%or (%or (%word (%add l 24)) (%word (%add l 30))) (%or (%word (%add l 36)) (%word (%add l 42))))) 0)
-           (gc-free-far (%add l 48) le) (gc-free-next l le))
+           (if (%eq (%or (%or (%or (%word (%add l 48)) (%word (%add l 54))) (%or (%word (%add l 60)) (%word (%add l 66)))) (%or (%or (%word (%add l 72)) (%word (%add l 78))) (%or (%word (%add l 84)) (%word (%add l 90))))) 0)
+               (gc-free-far (%add l 96) le) (gc-free-next (%add l 48) le))
+           (gc-free-next l le))
        (gc-free-next l le))))
 (gc-free-next (fn (l le) (if (%lt l le) (let ((w (%word l))) (if (%eq w 0) (gc-free-next (%add l 6) le) (gc-smaller (%add l (gc-before w)) le))) le)))
 (gc-before
