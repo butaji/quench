@@ -25,7 +25,7 @@
 (gc-on-probe (fn () (%peek (gc-at S-PROBE))))
 (gc-no-room (fn () (%peek (gc-at S-NOMEM))))
 (gc-watch (fn () (%peek (gc-at S-WATCH))))
-(gc-types (quote ((sig gc-hook (-> () (or float (-> () int)))) (sig gc-on-probe (-> () (or float (-> () int)))) (sig gc-watch (-> () (or float (-> () int)))) (sig gc-no-room (-> () (or float (-> (int) int)))) (sig heap-held (-> () (or float (-> () data)))) (sig gc-fins (-> () (seq block))) (sig gc-new-fins (-> () (seq block))))))
+(gc-types (quote ((sig gc-hook (-> () (or float (-> () int)))) (sig gc-on-probe (-> () (or float (-> () int)))) (sig gc-watch (-> () (or float (-> () int)))) (sig gc-no-room (-> () (or float (-> (int) int)))) (sig heap-held (-> () (or float fn))) (sig gc-fins (-> () (seq (or block data)))) (sig gc-new-fins (-> () (seq (or block data)))))))
 (gc-line (fn (a) (%add (gc-st S-LINES) (%shr (%sub a (gc-st S-HEAP-LO)) LINE-SHIFT))))
 (gc-up (fn (n b) (%and (%add n (%sub b 1)) (%sub 0 b))))
 (heap-refill
@@ -170,7 +170,7 @@
          (d1 (gc-settle ms lo fr lines e))
          (wr (gc-wait-init fr))
          (eph (gc-eph-all 0 ms lo fr lines e))
-         (dying (if (%lt 0 (%add (gc-cell-at (gc-at S-FIN-NEW)) ready)) (gc-dying (%word (gc-weak-cnt)) (gc-st S-LIVE) ms lo fr lines e) 0))
+         (dying (if (%lt 0 (%or (gc-cell-at (gc-at S-FIN-NEW)) ready)) (gc-dying (%word (gc-weak-cnt)) (gc-st S-LIVE) ms lo fr lines e) 0))
          (wcz (gc-zero fr (gc-rec fr (%word fr))))
          (wcl (gc-weak-clear 0 (%word (gc-weak-cnt)) ms lo fr lines e))
          (own (%sub (gc-st S-LIVE) dying))
