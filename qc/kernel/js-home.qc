@@ -1,4 +1,4 @@
-(data Sure (Sure (vars NameSet) (fns NameSet) (bad NameSet) (own bool) (flats (or Flats nil))))
+(data Sure (Sure (vars (NameMap bool)) (fns (NameMap bool)) (bad (NameMap bool)) (own bool) (flats (or Flats nil))))
 (data HomeRow (HomeRow (name sym) (how (lits value fn unsure)) (of Tree)))
 (define (parts-after t n) (-> (Tree int) Tree) (kids-from t n))
 (define (word-said w) (-> (Tree) sym) (if (pair? w) (if (%eq? (%car w) (quote str)) (name-or-none (kid w 1)) (quote none)) (name-or-none w)))

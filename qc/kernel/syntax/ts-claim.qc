@@ -154,7 +154,7 @@
     ((Binary op _ _ _) (if (str-is? op "-") #t (if (str-is? op "*") #t (if (str-is? op "%") #t (if (str-is? op ">>") #t (if (str-is? op ">>>") #t (str-is? op "&")))))))
     (else #f)))
 (define (same-twice? key) (-> (Expr) truth) (match key ((Ident _ _) #t) ((Num _) #t) ((Str _ _) #t) ((Binary _ a b _) (if (same-twice? a) (same-twice? b) #f)) (else #f)))
-(define (claim-names t seen) (-> (Tree NameSet) NameSet)
+(define (claim-names t seen) (-> (Tree (NameMap bool)) (NameMap bool))
   (if (not (pair? t)) seen
       (case (%car t)
         ((Ident) (let ((n (ts-word-of (%cdr t)))) (if (claim-name? n) (nm-add seen n) seen)))
@@ -214,7 +214,7 @@
            (list2 (If (Unary (Word "!") (called "%test" (list1 (ident-of CLAIMED)))) (thrown-as (Binary (Word "+") (Str (Word "the value is not ") 0) (ident-of "%type") 0)) (quote ()) 0) (Return (ident-of CLAIMED) 0))))
         (else (let ((test (claim-body body name))) (claim-fn name (list1 CLAIMED) (list1 (Return (if (%null? test) (Bool 1) test) 0)))))))
 (define (claims-kept body) (-> ((seq Stmt)) (seq Stmt)) (claims-more body (claim-names body (quote ())) (quote ()) (quote ())))
-(define (claims-more body names done made) (-> ((seq Stmt) NameSet NameSet (seq Stmt)) (seq Stmt))
+(define (claims-more body names done made) (-> ((seq Stmt) (NameMap bool) (NameMap bool) (seq Stmt)) (seq Stmt))
   (let ((due (keep (fn (n) (not (nm-has? done n))) (nm-rows (fn (r) (%car r)) names (quote ())))))
     (if (%null? due) made (let ((more (map (fn (n) (claim-decl body n)) due))) (claims-more body (claim-names more (quote ())) (nm-fill done due) (app more made))))))
 (define (claim-name? n) (-> (sym) truth) (cond ((%eq? n THERE) #t) ((%eq? n TESTED) #t) ((%eq? n NAMED) #t) ((%eq? n PICKED) #t) ((%eq? n INSIDE) #t) ((starts? "%held:" n) #t) ((starts? "%made:" n) #t) ((starts? "%keys:" n) #t) ((starts? "%name:" n) #t) (else (starts? "%flat:" n))))

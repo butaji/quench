@@ -24,7 +24,7 @@
 (define (alike-row st d names key)
   (let* ((ps (%car (%cdr d))) (body (%car (%cdr (%cdr d)))) (at (numbered (app ps (binders-in body (quote ())))))
          (ts (tokens st body names at (tokens-of st ps -1 names at (quote ())))))
-    (%cons d (%cons (leaves-in (quote K) ts) (%cons (leaves-in (quote R) ts) (hash-name (quote k) (map key ts)))))))
+    (%cons d (%cons (leaves-in (quote K) ts) (%cons (leaves-in (quote R) ts) (hashes-name (quote k) (hash-tokens key ts 0 31 1000000007) (hash-tokens key ts 0 131 998244353)))))))
 (define (numbered xs) (let ((m (hm-new (%add 1 (len xs))))) (begin (fold (fn (x i) (begin (hm-put m x i) (%add i 1))) 0 xs) m)))
 (define (leaves-in tag ts) (fold (fn (t acc) (if (pair? t) (if (%eq? (%car t) tag) (%cons (%cdr t) acc) acc) acc)) (quote ()) ts))
 (define (key-token t) (if (pair? t) (case (%car t) ((K R) (%car t)) (else t)) t))
@@ -53,6 +53,7 @@
         (tokens-of st (%cdr ts) (%sub place 1) names at (if (if (%eq place 0) (%eq? (%kind t) (quote int)) #f) (%cons (%cons (quote I) t) acc) (tokens st t names at acc))))
       (%cons 0 acc)))
 
+(define (hash-tokens key ts h m p) (if (pair? ts) (hash-tokens key (%cdr ts) (hkey-by (key (%car ts)) (%add h 7) m p) m p) h))
 (define (hash-name base key) (key-name base key (hkey-by key 0 31 1000000007)))
 (define (settle-groups rows)
   (let* ((gs (partition rows (fn (r) (list1 (row-key r))))) (n (rows-room gs)) (cls (class-names gs)) (sizes (hm-new n)) (readers (hm-new n)))

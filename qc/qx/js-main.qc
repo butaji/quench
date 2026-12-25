@@ -15,7 +15,7 @@
                (goal (if module? (quote module) as)) (tree (if module? (parse src file (Again (Unaided (quote module)))) first)))
           (cond ((not (failed-tree? tree)) (js-started ready policy parse engine tree file goal)) ((if (%lt (%find src "http" 0) 0) #t (not (all-serve? parse (list file) (quote ())))) ASKS-NODE)
                 (else (js-started ready policy parse engine (%cdr (goal-tree parse src file (quote module))) file (quote module))))))))
-(define (all-serve? parse left seen) (-> ((-> (sym sym Goal) ParseOut) (seq sym) NameSet) truth)
+(define (all-serve? parse left seen) (-> ((-> (sym sym Goal) ParseOut) (seq sym) (NameMap bool)) truth)
   (if (%null? left) #t
       (let* ((path (%car left)) (src (%sys-read path)))
         (cond ((nm-has? seen path) (all-serve? parse (%cdr left) seen))

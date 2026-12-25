@@ -92,7 +92,7 @@
 (define (simple-params? ps) (if (%null? ps) #t (if (str-node? (%car ps)) (simple-params? (%cdr ps)) #f)))
 (define (param-count ps) (-> ((seq Tree)) int)
   (if (%null? ps) 0 (let ((t (if (str-node? (%car ps)) (quote name) (tag (%car ps))))) (if (if (%eq? t (quote DefaultPat)) #t (%eq? t (quote Rest))) 0 (%add 1 (param-count (%cdr ps)))))))
-(define (param-binds ns soft) (-> ((seq sym) NameSet) (seq Bind)) (map (fn (n) (%cons n (if (nm-has? soft n) (quote soft) (quote param)))) ns))
+(define (param-binds ns soft) (-> ((seq sym) (NameMap bool)) (seq Bind)) (map (fn (n) (%cons n (if (nm-has? soft n) (quote soft) (quote param)))) ns))
 (define (cfn kind home params body expr? name facts sc) (-> (sym sym (seq Tree) Tree Truth (or sym nil) int Scope) Shell)
   (let* ((arrow (if (%eq? kind (quote arrow)) #t (%eq? kind (quote async-arrow))))
          (evalv (bool (%lt 0 (%and facts OF-EVAL))))
@@ -129,11 +129,11 @@
     (match f
       ((NumTarget name) (cfn-num name given room done (blocks-of (program-of sc1))))
       ((RowTarget row) (match row ((Fixed _ p at) (cfn-row p at room done)))))))
-(define (cfn-num name given room done prog) (-> (sym int Room Fin NumBlocks) Shell)
+(define (cfn-num name given room done prog) (-> (sym int Room Fin (NameMap NumBlock)) Shell)
          (fn (w)
            (fn (env home cb)
              (fn (this n a b c nt) (num-ran name given room done prog env cb a b c)))))
-(define (num-ran name given room done prog env cb a b c) (-> (sym int Room Fin NumBlocks Env SelfCell JSValue JSValue JSValue) JSValue)
+(define (num-ran name given room done prog env cb a b c) (-> (sym int Room Fin (NameMap NumBlock) Env SelfCell JSValue JSValue JSValue) JSValue)
   (case given
     ((0) (float-out (num-entry name prog 0.0 0.0 0.0)))
     ((1) (if (num? a) (float-out (num-entry name prog (tofloat a) 0.0 0.0)) (done (env-of-one (env-in room env) a) cb)))

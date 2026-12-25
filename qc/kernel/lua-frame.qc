@@ -34,8 +34,7 @@
   ((InLoop = inloop))
   ((Labels = labels) (rest of (seq (pair sym int))))
   ((Collected = collected) (name sym) (at int)))
-(data (Placed bare) (PlacedAre (v (or nil (pair (pair int (pair sym (pair int int))) (pair Placed Placed))))))
-(data (Scope list) ((Scope = scope) (entries (seq Entry)) (root ChunkRoot) (names Placed) (depth int)))
+(data (Scope list) ((Scope = scope) (entries (seq Entry)) (root ChunkRoot) (names (NameMap (pair int int))) (depth int)))
 
 (cells F-UP F-THIS F-EXTRA F-SLOTS)
 (cells X-REST X-ROPES X-CELLS)
