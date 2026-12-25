@@ -86,6 +86,7 @@
 (data (Cache bare) (CacheOf (v Site)))
 (data (Value bare) (ValueOf (v JSValue)))
 (data (Frame bare) (FrameOf (v Env)))
+(data (Outer bare) (OuterOf (v Env)))
 (data (HotKey bare) (HotKeyOf (v JSObject)))
 (data (HotHeld bare) (HotHeldOf (v Env)))
 (data (CalleeCode list) ((FnCode = code) (unit (or nil AskedUnit)) (start (seq Tree))))
