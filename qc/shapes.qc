@@ -512,9 +512,9 @@
  (gives arm-with rterm) (takes ends-with rbinds rterm) (gives ends-with rbinds) (takes lone-apart splitting int nows nows) (gives lone-apart int) (takes last-loads cellmap rbinds int placemap)
  (gives last-loads placemap) (takes loads-at cellmap rterm int placemap) (gives loads-at placemap) (takes joined-now nows nows nows) (gives joined-now nows) (takes check-end cellmap rterm)
  (gives check-end cellmap) (takes arm-stores cellmap rterm lastmap) (gives arm-stores lastmap) (takes stored-now nowmap int rterm) (takes stored-too nows int rterm) (gives stored-too nows)
- (gives stored-now nowmap) (takes cell-no cellmap (or int rloaded rstored)) (gives cell-no int) (takes marks-gone nameset rterm) (gives marks-gone rterm) (takes own-marks-gone nameset rbind)
- (gives own-marks-gone rbind) (takes unwatched-fn? nameset rbind) (takes ends-level? sym rterm) (takes level-idle? nameset sym rterm) (takes level-off sym rterm) (gives level-off rterm)
- (takes marks-off rterm) (gives marks-off rterm) (takes unwatched? nameset rterm) (takes unread-gone rbinds) (gives unread-gone rbinds) (takes unread-in cellmap rterm)
+ (gives stored-now nowmap) (takes cell-no cellmap (or int rloaded rstored)) (gives cell-no int)
+
+ (takes unread-gone rbinds) (gives unread-gone rbinds) (takes unread-in cellmap rterm)
  (gives unread-in cellmap) (takes unstored cellmap rterm) (gives unstored rterm) (takes sinking rbinds rterm) (gives sinking rterm) (takes sinking-to _ rterm)
  (gives sinking-to rterm) (takes end-named sxb spine) (gives end-named spine) (takes lone-parts rterm) (takes work-in rterms) (gives work-in (seq rnode))
  (gives lone-parts (seq rnode)) (takes frame-split sxb spine) (takes split-near sxb rbinds spine) (gives split-near rterm) (takes near-blocks rbinds rbinds) (gives near-blocks rbinds)
