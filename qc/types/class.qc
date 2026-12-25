@@ -114,7 +114,7 @@
       (match v
         ((TsAs op _ ty) (if (%null? ty) (st-refuse env (cat (list "the field " n " needs a type"))) (if (%eq? op (quote as)) (st-refuse env (cat (list "the field " n " needs a type"))) ty)))
         ((Num _) (TName (quote number) (quote ()))) ((Str _ _) (TName (quote string) (quote ()))) ((Template _) (TName (quote string) (quote ()))) ((Bool _) (TName (quote boolean) (quote ())))
-        ((New f _) (match f ((TsInst x ts) (match x ((Ident w _) (TName (word-text w) ts)) (else (st-refuse env (cat (list "the field " n " needs a type")))))) ((Ident w _) (TName (word-text w) (quote ()))) (else (st-refuse env (cat (list "the field " n " needs a type"))))))
+        ((New f _ _) (match f ((TsInst x ts) (match x ((Ident w _) (TName (word-text w) ts)) (else (st-refuse env (cat (list "the field " n " needs a type")))))) ((Ident w _) (TName (word-text w) (quote ()))) (else (st-refuse env (cat (list "the field " n " needs a type"))))))
         (else (st-refuse env (cat (list "the field " n " needs a type")))))))
 (define (method-ty env n v) (-> (SEnv sym (or nil Expr)) Ty)
   (match (if (%null? v) (Null) v)
