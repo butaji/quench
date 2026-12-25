@@ -41,10 +41,16 @@
     (if (%null? unseen) facts (sn-facts (spans st (given-names (fn (x) (if (open? x) #t (pair? (names-get unseen x)))) t))))))
 (define (unseen-in facts t)
   (if (pair? t) (if (%eq? (%car t) (quote let)) (fold (fn (b m) (if (if (head-is? (cadr b) (quote fn)) (%null? (names-get facts (%car b))) #f) (names-put m (%car b) SN-ANY) m)) (unseen-in facts (caddr t)) (cadr t)) (quote ())) (quote ())))
+;; Yes and no are words of their own like nil is, and every other symbol is an object: when it is known which ones a name can be, that says which.
+(define (stood-kind f)
+  (let ((k (%car f)) (atoms (sn-atoms f)))
+    (if (if (sn-has? f SN-SYM) (pair? atoms) #f)
+        (if (all? yes-or-no? atoms) (%or (%xor k SN-SYM) SN-NIL) (if (any? yes-or-no? atoms) k (%or (%xor k SN-SYM) SN-LIST))) k)))
+(define (yes-or-no? x) (if (%eq? x #t) #t (%eq? x #f)))
 (define NO-ROW -1)
 (define (known-spans t open outside? room) (-> (Expr Marks (-> (sym) truth) int) (-> (sym) int))
   (let* ((ints (fixed-ints t (quote ()))) (stands (tab-new room)) (facts (looked-at (fn (x) (quoted-value ints x)) (residual t stands) (fn (x) (%eq (mark-of open x 0) 1)))))
-    (fn (x) (let ((f (names-or facts x (quote ())))) (if (pair? f) (level-of (%car f) (cadr f) (caddr f)) (let ((l (mark-of stands x NO-ROW))) (if (if (%lt l 0) (outside? x) #f) NOT-INT l)))))))
+    (fn (x) (let ((f (names-or facts x (quote ())))) (if (pair? f) (level-of (stood-kind f) (cadr f) (caddr f)) (let ((l (mark-of stands x NO-ROW))) (if (if (%lt l 0) (outside? x) #f) NOT-INT l)))))))
 (define (fixed-ints e m) (match e ((Let bs b) (fixed-ints b (fold (fn (c acc) (match (bind-value c) ((Lit v) (match v ((Number i) (names-put acc (bind-name c) (sn-int i i))) (else acc))) (else acc))) m bs))) (else m)))
 (define (quoted-value ints t) (if (pair? t) (if (%eq? (%car t) (quote quote)) (%cdr t) (quote ())) (if (sym? t) (case t ((#t #f) (list t)) (else (let ((e (names-get ints t))) (if (pair? e) (list (cadr (%cdr e))) (quote ()))))) (list t))))
 ;; Where a name stands says what it is when the analysis never came to it: what a function is given, only the run can tell; a name behind what never comes back, or on a way no value takes, is one that is never seen.
