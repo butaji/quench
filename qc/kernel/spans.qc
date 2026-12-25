@@ -36,7 +36,6 @@
         (case (%symbyte x (%add k 1)) ((98 102 105 107 111) (let ((e (%find x "%" (%add k 1)))) (sn-mark (%slice x k (if (%lt e 0) (%byte-len x) e))))) (else ANY-FACTS)))))
 (define (sn-mark w)
   (cond ((%eq? w (quote %int)) INT-FACTS) ((%eq? w (quote %float)) FLOAT-FACTS) ((%eq (%find w "%below" 0) 0) (facts-ints 0 (%sub (sn-number w 6 0) 1)))
-        ((%eq (%find w "%kinds" 0) 0) (facts-kind (sn-number w 6 0)))
         ((%eq (%find w "%of" 0) 0) (facts-blocks 0 INT-FAR (%sub (sn-number w 3 0) 1))) (else ANY-FACTS)))
 (define (sn-number w i n) (if (%lt i (%byte-len w)) (sn-number w (%add i 1) (%add (%mul n 10) (%sub (%symbyte w i) 48))) n))
 (define (sn-given s f ps as) (sn-given-to s f ps (sn-stated ps as)))
