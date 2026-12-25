@@ -493,7 +493,7 @@
 (define (kinds-of recipe world) (show-data (rooted-on (list (quote counted) (world-of recipe world)))))
 (define (rooted-on in)
   (let ((img (apply-image "rooted" (program-of "rooted") (quote data))))
-    (quoted-text (kept-or! "rooted" (mixed (made-key img) (%hash (%sys-show in))) (fn () (%sys-show (run-image img in)))))))
+    (kid (quoted-text (kept-or! "rooted" (mixed (made-key img) (%hash (%sys-show in))) (fn () (%sys-show (run-image img in))))) 1)))
 (define (world-of recipe world)
   (let ((term (realize recipe)))
                             (cond ((pair? world) (list (quote world) (kid world 0) term)) ((%null? world) (with-heap term)) (else (list (quote world) world (with-heap term))))))
