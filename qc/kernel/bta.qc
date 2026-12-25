@@ -106,7 +106,7 @@
 (define (born? fx l) (if (bit? fx l LIFTED) (if (ungiven? fx) (not (%eq (%load (%load (%load fx COLS) ENCL) l) 0)) #f) #f))
 (define (many! fx a) (each (fn (s) (if (set-bit fx s MANY) (begin (many! fx (%load (%load (%load fx AVS) A1) s)) (many! fx (%load (%load (%load fx AVS) A2) s))) 0)) (caddr a)))
 (define (used-again fx l t)
-  (if (ungiven? fx) (begin (if (%eq (uses-of fx l) 0) (begin (int-at! fx USE-COUNT l 1) (use-counted fx t (quote ()))) (quote ())) (use-marked fx l t)) 0))
+  (if (ungiven? fx) (begin (if (%eq (%len (%load (%load fx COLS) USE-COUNT)) 0) (new-ints! fx USE-COUNT (%len (%load fx INFO))) 0) (if (%eq (uses-of fx l) 0) (begin (int-at! fx USE-COUNT l 1) (use-counted fx t (quote ()))) (quote ())) (use-marked fx l t)) 0))
 (define (uses-of fx x) (%load (%load (%load fx COLS) USE-COUNT) x))
 (define (looks? h) (case h ((%car %cdr %kind %null?) #t) (else #f)))
 (define (looked-in t) (-> (lterm) lterm) (if (if (%eq? (%car t) (quote O)) (looks? (cadr t)) #f) (let ((ks (cadddr t))) (if (pair? ks) (looked-in (%car ks)) t)) t))
