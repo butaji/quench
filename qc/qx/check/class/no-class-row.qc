@@ -1,0 +1,5 @@
+(data (JSObject (made mkobj)) (JSObject (shape int) (proto int) (cls (class-name)) (data int)))
+(class date int)
+(define (mkobj proto cls data) (-> (int (class-name) int) (new JSObject)) (let ((o (%alloc 4))) (%store o 0 0) (%store o 1 proto) (%store o 2 cls) (%store o 3 data) o))
+(define (main k) (-> (int) int) (%len (mkobj k (quote dote) k)))
+(main 1)

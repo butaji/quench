@@ -24,7 +24,7 @@
 (define (spot! c a size holds) (-> (Cut int int int) int)
   (let ((row (spot-of c a)))
     (begin (all-put! row (%add row (%shl size 2)) 32 a) (put! (%add row SPOT-SIZE) size) (put! (%add row SPOT-HOLDS) holds) (%add a size))))
-(define (word-head? w) (-> (any) truth) (if (%ptr? w) #f (%eq? (%kind w) (quote int))))
+(define (word-head? w) (-> (_) truth) (if (%ptr? w) #f (%eq? (%kind w) (quote int))))
 (define (words-in! c a end) (-> (Cut int int) int)
   (if (%lt a end)
       (words-in! c (if (if (word-head? (%peek a)) (%eq (%word a) CLOSURE-HEAD) #f) (spot! c a 16 1) (spot! c a 8 1)) end) end))
@@ -42,7 +42,7 @@
   (if (%eq from 0) 0
       (begin (blocks-in! c (%add from (gc-size (%word (%sub from 8)))) to)
              (between-in! c (%word from) (%sub from 8)))))
-(define (seen! c top w) (-> (Cut int any) int) (if (%ptr? w) (seen-at! c top (%addr w)) top))
+(define (seen! c top w) (-> (Cut int _) int) (if (%ptr? w) (seen-at! c top (%addr w)) top))
 (define (seen-at! c top a) (-> (Cut int int) int)
   (match c
     ((Cut codes code-end cells fns still still-end spots heap heap-end bits _ table)
@@ -141,7 +141,7 @@
     (Cut codes code-end (blank-at (%shr (%sub code-end codes) 1)) (blank-at (%mul 40 (%shr (%sub code-end codes) 4))) base still-end (blank-at (%shl (%sub still-end base) 2)) heap heap-end
          (blank-at (%shr (%sub heap-end heap) 6)) (blank-at (%add (%sub heap-end heap) (%add (%sub code-end codes) (%sub still-end base)))) table)))
 (define (first-table from) (-> (int) int) (if (%eq (%word from) 0) (%sub from 8) (first-table (%word from))))
-(define (marked-from from own more base apply go) (-> (sym sym sym int int any) Cut)
+(define (marked-from from own more base apply go) (-> (sym sym sym int int _) Cut)
   (let* ((codes (%get64 from HEAD-CODE-AT)) (lo (place-of base S-GLOBALS-LO)) (c (cut-for base codes (place-of base S-CODE) (first-table lo))))
     (match c
       ((Cut _ _ _ _ _ still-end _ _ _ _ stack _)
@@ -150,7 +150,7 @@
                (all-seen c (seen-at! c (seen! c (roots-seen c stack base 0) go) apply))
                c)))))
 (define (fns-end c i) (-> (Cut int) int) (if (%eq (%word (fn-row c i)) 0) i (fns-end c (%add i 1))))
-(define (cut-out out from go pack apply own more) (-> (sym sym (-> () any) (-> () int) int sym sym) never)
+(define (cut-out out from go pack apply own more) (-> (sym sym (-> () _) (-> () _) int sym sym) never)
   (let* ((codes (%get64 from HEAD-CODE-AT)) (base (%get64 from HEAD-STATICS-AT)) (lo (place-of base S-GLOBALS-LO)) (hi (place-of base S-GLOBALS-HI)) (table (first-table lo))
          (z (begin (state-set! base S-ARGV (quote ())) (state-set! base S-REST (quote ())) (state-set! base S-HEADER (quote ()))
                    (globals-cut! (marked-from from own more base apply go) lo hi) (state-set! base S-TEXTS (quote ()))))
@@ -180,5 +180,5 @@
     (if (%lt fd 0) (quit (%symcat run (%symcat ": " (os-error fd))))
         (let ((from (part fd 0 88)))
           (mapped (os-file "/proc/self/exe" TO-READ) (Span fd 0 (size-of fd) 0) (list-of-words out program)
-                  (fn (w apply) (let ((v (value-of w apply))) (if (if (%eq? (%kind v) (quote list)) (%eq? (%kind (%car v)) (quote fn)) #f) (cut-out out from (%car v) (%cdr v) apply own more) (told v)))))))))
+                  (fn (w apply) (let ((v (value-of w apply))) (if (%eq? (%kind v) (quote list)) (let ((go (%car v)) (pack (%cdr v))) (if (if (%eq? (%kind go) (quote fn)) (%eq? (%kind pack) (quote fn)) #f) (cut-out out from go pack apply own more) (told v))) (told v)))))))))
 (define (list-of-words out program) (-> (sym sym) (seq sym)) (%cons out (%cons ".aot-cut" (%cons program (quote ())))))

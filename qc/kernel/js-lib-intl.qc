@@ -179,7 +179,7 @@
 
 (define (intl-get-canon t a) (-> (JSValue JSValue) JSObject) (mkarray (intl-canon-list a)))
 (define (intl-values-fn t k) (-> (JSValue JSValue) JSObject) (mkarray (intl-values-of (to-string k))))
-(define (intl-branded o brand) (-> (JSValue sym) bool) (bool (cls? o brand)))
+(define (intl-branded o brand) (-> (JSValue (class-name)) bool) (bool (cls? o brand)))
 
 (define (install-intl r g)
   (let ((I (plain-object-in r)))

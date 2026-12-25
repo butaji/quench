@@ -96,7 +96,7 @@
           ((has-flag? e 4) (entry-put! g e (quote ()) 7 (quote ())))
           (else 0))))
 (define (global-home? n sc) (-> (sym Scope) bool) (match (var-home n sc) ((GlobalHome) #t) (else #f)))
-(define (declare-eval-var n sc env) (-> (sym Scope Env) any)
+(define (declare-eval-var n sc env) (-> (sym Scope Env) _)
   (match (var-home n sc)
     ((LexHome) (throw-syntax (quote eval-declaration)))
     ((LocalHome) 0)

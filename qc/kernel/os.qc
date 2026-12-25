@@ -645,7 +645,7 @@
              (let ((h (seg-hook)) (r (if (%ptr? h) (h (quote ())) 0))) (os-die (quote "cannot map a stack segment"))))))))
 (seg-hook (fn () (%peek (gc-at S-OVERFLOW))))
 (seg-given (fn () (%peek (gc-at S-GIVEN))))
-(seg-types (quote ((sig seg-hook (-> () (or float (-> (nil) any)))) (sig seg-given (-> () (or float (-> (any) any)))))))
+(seg-types (quote ((sig seg-hook (-> () (or float (-> (nil) _)))) (sig seg-given (-> () (or float (-> (_) _)))))))
 (os-map (fn (at n how) (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 0)))) (%syscall SYS-MMAP at n how (if (%eq at 0) 16418 1064994) -1))))
 (os-guard (fn (at n how) (%syscall SYS-MPROTECT at n how 0 0)))
 (os-shut (fn (at n) (os-guard at n 0)))
