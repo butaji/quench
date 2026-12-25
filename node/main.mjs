@@ -202,7 +202,6 @@ https: "\ninternalBinding('util').framed(module.exports);",
 Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace, site = new CallSite(); let s = typeof prep === 'function' ? prep(o, Array(Math.min(prep.name === 'ErrorPrepareStackTrace' ? 2 : 10, Error.stackTraceLimit)).fill(site).fill(via ?? site, 1)) : undefined; Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= `${o.name ?? 'Error'}${o.message ? ': ' + o.message : ''}\n    at ${site}`, set: (v) => { s = v; }, configurable: true, enumerable: false }); };
 { const { get, set } = Object.getOwnPropertyDescriptor(Error.prototype, 'stack'); Object.defineProperty(Error.prototype, 'stack', { get() { if (get.call(this) === undefined || !Object.isExtensible(this)) return get.call(this); Error.captureStackTrace(this); return this.stack; }, set(value) { H.kind(this) === 'error' || typeof value !== 'string' ? Object.defineProperty(this, 'stack', { __proto__: null, value, writable: true, configurable: true, enumerable: H.kind(this) !== 'error' }) : set.call(this, value); }, configurable: true, enumerable: false }); }
 for (const g of ['console', 'performance', 'print', 'require']) delete globalThis[g];
-Object.defineProperty(JSON, 'parse', { __proto__: null, value: (await import('./json.mjs')).default(JSON.parse) });
 const process = N.process = new (function process() {})();
 N.slurp = (f, room) => { const fd = N.sys('open', f, 0, 0); if (fd < 0) return fd; const b = N.readAll(fd, room); N.sys('close', fd); return b; };
 N.shared = (await import('./shared.mjs')).default(N);
@@ -246,17 +245,13 @@ N.main = (app) => {
   delete globalThis[HOOK];
   const list = (f) => N.dec(N.slurp('/proc/self/' + f, N.page())).split('\0').slice(0, -1), has = (f) => N.sys('access', f, C.X_OK) === 0;
   N.t0 = N.now(); N.binding('performance'); N.milestones.fill(N.t0 * 1e6); N.milestones[0] = Date.now() * 1e3; const env = {}; for (const e of list('environ')) { const i = e.indexOf('=', 1); env[e.slice(0, i)] = e.slice(i + 1); } N.env = env;
-  let [me, ...args] = H.args(); const turned = me === '.aot-js'; if (turned) me = 'quench'; if (dev || app) args.shift(); N.app = app;
+  let [me, ...args] = H.args(); if (dev || app) args.shift(); N.app = app;
   let given;
   for (let i = 0, f; !app && args[i]?.[0] === '-'; i++) if (f = /^--env-file(-if-exists)?(?:=(.*))?$/s.exec(args[i])) { const p = f[2] ?? args[++i]; try { N.binding('process_methods').loadEnvFile(p, given ??= { ...env }); } catch { const b = N.enc(`${me}: ${p}: not found${f[1] ? '. Continuing without it.' : ''}\n`); N.sys('write', 2, b, b.length); if (!f[1]) N.exit(9); } }
   N.argv0 = me; if (env.NODE_OPTIONS) options(words(env.NODE_OPTIONS)); const rest = app || args[0]?.[0] !== '-' ? args : options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
   // A collection comes by itself once enough was allocated.
   if (N.execArgv.some((f) => /^--expose[-_]gc$/.test(f))) Object.defineProperty(globalThis, 'gc', { __proto__: null, writable: true, configurable: true, value: function gc() { H.collect(); } });
   N.execPath = me.includes('/') ? N.require('path').resolve(me) : (env.PATH ?? '').split(':').map((d) => d + '/' + me).find(has) ?? N.binding('fs').readlink('/proc/self/exe'); N.argv = app ? [me, N.execPath, ...args] : [me, ...args];
-  // A server that asks nothing of Node but what the engine has itself runs on the engine alone: its HTTP is compiled with the program. H.lean reads the files the program names, and says no whenever it can't tell.
-  if (!turned && !app && !dev && args.length && [...N.execArgv, ...words(env.NODE_OPTIONS ?? '')].every((o) => /^--(use-(openssl|bundled|system)-ca|max-old-space-size=\d+|no-warnings|(no-)?experimental-strip-types)$/.test(o)) && !env.QUENCH_WORKER_FD && !me.endsWith('.img') && /\.m?[jt]s$/.test(args[0])) {
-    const file = N.require('path').resolve(args[0]), read = N.slurp(file, N.page()); if (typeof read !== 'number' && /["'](node:)?http["']/.test(N.dec(read)) && H.lean(file)) N.sys('execve', '/proc/self/exe', [me, '.aot-js', file, ...args.slice(1)], list('environ'));
-  }
   if (env.QUENCH_WORKER_FD) { // a Worker is a process of its own (message.mjs): Node's files for it go over those for the main thread, which are in the snapshot
     N.worker = { fd: +env.QUENCH_WORKER_FD, id: +env.QUENCH_WORKER_ID, name: env.QUENCH_WORKER_NAME }; for (const k of ['FD', 'ID', 'NAME']) delete env['QUENCH_WORKER_' + k];
     for (const f of ['is_not_main_thread', 'does_not_own_process_state']) start('bootstrap/switches/' + f);

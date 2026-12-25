@@ -14,7 +14,7 @@
                     (list (quote Call) (list (quote Ident) (quote __quench_main) 0)
                           (list (list (quote FuncExpr) (quote ()) (map word-of (quote ("exports" "require" "module" "__filename" "__dirname"))) (kid tree 1) 0 0 (quote ()) 0 (nodes-facts (kid tree 1)))) 0) 0))
         (kid tree 2) (kid tree 3)))
-(define (js-inputs tree file) (if (node-needed? (kid tree 1)) (js-rows "node" (node-script tree) file) (js-rows "js" tree file)))
+(define (js-inputs tree file) (if (needs-node? (kid tree 1)) (js-rows "node" (node-script tree) file) (js-rows "js" tree file)))
 (define (js-rows home tree file) (%cons home (list (list (quote js-tree) tree (quote syntax)) (list (quote js-path) file))))
 (define (home-and-inputs lang file)
   (let ((src (must-read file)))
@@ -29,7 +29,7 @@
 (define (asked-in t got)
   (if (pair? t)
       (if (%eq? (%car t) (quote str)) got
-          (fold asked-in (if (if (%eq? (%car t) (quote Call)) (%eq? (name-in (kid t 1)) "require") #f) (name-of-first (kid t 2) got) got) t))
+          (fold asked-in (if (if (%eq? (%car t) (quote Call)) (%eq? (named-by (kid t 1)) (quote require)) #f) (name-of-first (kid t 2) got) got) t))
       got))
 (define (name-of-first args got) (if (pair? args) (if (pair? (%car args)) (if (%eq? (%car (%car args)) (quote Str)) (%cons (%sys-text (kid (%car args) 1)) got) got) got) got))
 (define (runtime-jobs home given out) (if (%eq? home "node") (list (app (list (%symcat out ".keep") (%symcat out ".all") out ".aot-keep") (asked-in given (quote ())))) (quote ())))
