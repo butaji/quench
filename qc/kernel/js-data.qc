@@ -28,6 +28,7 @@
 (class realmref Realm)
 (class function JSFn)
 (class proxy PxPair)
+(class external (-> (int) int))
 (data (Entry (made entry-of NO-GLOBAL)) (Entry (key JSKey) (value JSValue) (flags int) (place int) (pair (or Getset nil)) (run JSFn)))
 (data (Getset (made getset)) (Getset (get (or JSObject nil)) (set (or JSObject nil))))
 (data FieldInit (FieldInit (run (-> (JSValue) int)) (start (or Start nil))))

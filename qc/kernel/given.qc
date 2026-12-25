@@ -83,7 +83,7 @@
         (if (%eq? u e) b (let-bind (%car b) u)))))
 (define (gv-base t) (let ((b (kl-base t))) (if (sym? b) b (quote p))))
 (define (reads-opened st t)
-  (let ((tab (fold (fn (f got) (gv-openable st f got)) (quote ()) (loops-in t)))) (if (%null? tab) t (watched st (quote gv-opened) t (once-named st (gv-opened st tab (hm-new 8) (quote ()) t))))))
+  (let ((tab (fold (fn (f got) (gv-openable st f got)) (quote ()) (loops-in t)))) (if (%null? tab) t (watched st (quote gv-opened) t (once-named st (gv-opened st tab (hm-new 8) (kl-pairs (quote ())) t))))))
 (define (gv-openable st f got)
   (let ((ps (cadr (cadr f))) (b (caddr (cadr f))))
     (if (fits? b SHARE-SIZE) (if (%null? (gv-reads st 0 (names-set ps) b (quote ()))) got (names-put got (%car f) (list (quote ()) ps b))) got)))

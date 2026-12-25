@@ -1,3 +1,6 @@
+(define (units-specialized places nth ends)
+  (let ((known (fn (x) (nth (nm-get places x -1))))) (fn (made facts) (whole-or-error (reset (list (quote whole) (consts-quoted (made known ends facts))))))))
+(define (whole-or-error r) (case (%car r) ((whole) (cadr r)) (else r)))
 (define (consts-quoted t)
   (if (if (pair? t) (%eq? (%car t) (quote let)) #f)
       (let ((got (known-binds (cadr t) (quote ()) (quote ()) (quote ()))))

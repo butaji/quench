@@ -209,7 +209,7 @@
 (define (xfer-rows xf)
   (if (%null? xf) (list2 (%cons (quote ftransfer) 0) (%cons (quote ntransfer) 0))
       (list2 (%cons (quote ftransfer) (%car (%cdr xf))) (%cons (quote ntransfer) (len (%cdr (%cdr xf)))))))
-(define (named-count acts)
+(define (named-count acts) (-> ((seq Shown)) int)
   (if (pair? acts) (%add (if (%eq? (%car (%car acts)) VA) 0 1) (named-count (%cdr acts))) 0))
 (define (dbg-temp-local r k set? v hk) (-> (CallFrame int bool Value truth) (seq Value)) (changes r)
   (let* ((ts (%load r FRAME-TEMPS)) (m (len ts)))
