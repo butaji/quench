@@ -15,7 +15,7 @@
           (block-run room run (exit-clears ss (map sc-name bs) sc2))))))
 (define (way-stmts end st join ss sc)
   (if (any? lexical-stmt? ss) (way-live end st join ss sc (quote ())) (way-before end st join (rev ss) sc)))
-(define (declares-more? s) (-> (Tree) truth) (if (%eq? (tag s) (quote VarDecl)) (if (lexical-stmt? s) (%lt 1 (len (kids s 2))) #f) #f))
+(define (declares-more? s) (-> (Tree) truth) (if (%eq? (tag s) (quote VarDecl)) (if (%null? (rest-of (kids s 2))) #f (lexical-stmt? s)) #f))
 (define (declared-apart s) (-> (Tree) (seq Tree))
   (map (fn (d) (list (quote VarDecl) (kid s 1) (list1 d) (kid s 3))) (kids s 2)))
 (define (way-live end st join ss sc live)
