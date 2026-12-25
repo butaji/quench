@@ -321,7 +321,18 @@
 ;; What is written so far is (PARTS . SEEN): the parts from the last one on, and the blocks written, as a tree by their address.
 (os.sys-text (fn (x) (if (%eq? (%kind x) (quote sym)) (os-real x) (if (%eq? (%kind x) (quote int)) (os-int-text x) (os-said (os-say x 0 (%cons (quote ()) (quote ()))))))))
 (os.sys-show (fn (x) (os-said (os-say x 1 (%cons (quote ()) (quote ()))))))
-(os-said (fn (w) (os.symbytes (os-labels (os-turned (%car w) (quote ())) (if (%null? (%cdr w)) (quote ()) (os-again (%car w) (quote ()))) (quote ()) 0 (quote ())))))
+;; What was said last stands first. Without a block that is met twice nothing has to be named, and the text is filled from its end.
+(os-said
+ (fn (w)
+   (if (%null? (%cdr w)) (let ((n (os-size (%car w) 0))) (os-poured (%car w) (%blank n) n))
+       (os.symbytes (os-labels (os-turned (%car w) (quote ())) (os-again (%car w) (quote ())) (quote ()) 0 (quote ()))))))
+(os-poured
+ (fn (xs to end)
+   (if (%eq? (%kind xs) (quote list))
+       (let ((x (%car xs)))
+         (if (%eq? (%kind x) (quote sym)) (let ((n (%byte-len x)) (at (%sub end n)) (m (os-move x 0 to at n))) (os-poured (%cdr xs) to at))
+             (let ((at (%sub end 1)) (b (if (%eq? (%kind x) (quote int)) (%byte-set to at x) (os-die (quote "a block without its label"))))) (os-poured (%cdr xs) to at))))
+       to)))
 (os-and (fn (part w) (%cons (%cons part (%car w)) (%cdr w))))
 (os-turned (fn (xs got) (if (%null? xs) got (os-turned (%cdr xs) (%cons (%car xs) got)))))
 (os-int-text (fn (n0) (let ((n (%or n0 0)) (k (os-int-len n 1)) (t (os.bytes-new (if (%lt n 0) (%add k 1) k))) (s (if (%lt n 0) (%byte-set t 0 45) 0)) (d (os-int-end t (%sub (%byte-len t) 1) n))) t)))

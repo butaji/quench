@@ -217,7 +217,7 @@
  (gives kn-put snfacts)
  (takes kn-named snfacts sym rterm snfact)
  (gives kn-named snfacts)
- (takes kn-told snfacts rnode snways)
+ (takes kn-told snfacts rnode (or nil sym) snways)
  (gives kn-told snways)
  (takes kn-way snway sym int)
  (gives kn-way snway)
