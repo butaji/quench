@@ -15,7 +15,7 @@
         (else (case (%car t)
           ((quote) (value-facts (cadr t))) ((fn) FN-FACTS) ((reset shift) ANY-FACTS) ((let) (facts-given gives (caddr t))) ((%store %slot!) (facts-from (cadddr t)))
           ((if) (facts-join (facts-given gives (caddr t)) (facts-given gives (cadddr t))))
-          (else (if (op-head? (%car t)) (proven-facts (proven (%car t) (map facts-from (%cdr t)) (twin-args? (%cdr t)))) (if (sym? (%car t)) (call-answer gives (%car t)) ANY-FACTS)))))))
+          (else (if (op-head? (%car t)) (proven-facts (proven (%car t) (map facts-from (%cdr t)) (twin-args? (%cdr t)))) (cond ((sym? (%car t)) (call-answer gives (%car t))) ((head-is? (%car t) (quote fn)) (facts-given gives (caddr (%car t)))) (else ANY-FACTS))))))))
 (define (activated op vs p) (-> (sym rvalues Unanswered) ropnode)
   (if (proven-for? p op (map (fn (v) (%cdr v)) vs))
       (let ((as (map (fn (v) (%car v)) vs)))

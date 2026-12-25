@@ -32,7 +32,7 @@
       (let ((more (wrong-in f from op (%cdr as) (%cdr needs) acc)) (e (%car as))) (if (wrong-kind? (facts-from e) (%car needs)) (%cons (Untold (quote wrong-type) f op (shown-as e) (born-of from e)) more) more))
       acc))
 (define (said-in-term? x e) (-> (sym data) truth) (cond ((not (pair? e)) (%eq? e x)) ((%eq? (%car e) (quote quote)) #f) (else (any? (fn (a) (said-in-term? x a)) (all-kids e)))))
-(define (shown-as e) (-> (rterm) sym) (if (sym? e) e (term-origin e)))
+(define (shown-as e) (-> (rterm) sym) (cond ((sym? e) e) ((if (pair? e) (sym? (%car e)) #f) (%car e)) (else (term-origin e))))
 (define (born-of from e) (-> (origins rterm) sym) (if (sym? e) (names-or from e (quote free)) (term-origin e)))
 (define (bare-seen f from said op e acc) (-> (sym origins saidfacts sym rterm (seq Untold)) (seq Untold))
   (if (%eq? op (quote told)) acc (let ((x (shown-as e)) (o (born-of from e)))

@@ -204,7 +204,7 @@
 (define (born-named x v) (-> (sym Expr) sym)
   (match v ((Fun _ b) (if (%lt (fact-mark-at x) 1) (with-answer (base-name x) (end-facts b)) x)) (else (born-valued x v))))
 (define (born-valued x v) (-> (sym Expr) sym)
-  (let ((f (facts-meet (sn-named x) (end-facts v)))) (if (no-value? f) (base-name x) (%symcat (text-alone (base-name x)) (facts-written f)))))
+  (let ((f (facts-meet (sn-named x) (end-facts v)))) (cond ((no-value? f) (base-name x)) ((facts-same? f (sn-named x)) (named-like (base-name x) x)) (else (%symcat (base-name x) (facts-written f))))))
 (define (end-facts e) (-> (Expr) FactSet)
   (match e
     ((Name x) (sn-named x)) ((Lit v) (value-facts v)) ((Fun _ _) FN-FACTS) ((Op op es) (proven-facts (proven op (map plain-facts es) #f)))
@@ -371,9 +371,10 @@
     ((Let bs b) (if (all? (fn (c) (asks-only? cx (bind-value c) d)) bs) (asks-only? cx b d) #f))
     ((Apply g _) (if (%eq d 0) #f (match (callee-tiny cx g) ((Small f _) (asks-only? cx f (%sub d 1))) (else #f))))
     (else #f)))
+(define (one-op? e) (-> (Expr) truth) (match e ((Op _ es) (all? plain? es)) (else #f)))
 (define (inline-small cx e f args d)
   (match f
-    ((Fun ps b) (if (if (%lt d 3) (if (%eq (len ps) (len args)) (globals? cx (free-names (fn (y) y) b ps (quote ()))) 0) 0)
+    ((Fun ps b) (if (if (if (%lt d 3) #t (one-op? b)) (if (%eq (len ps) (len args)) (globals? cx (free-names (fn (y) y) b ps (quote ()))) 0) 0)
                     (inline cx (inline-body cx b (binds-zip ps args)) (%add d 1))
                     e))
     (else e)))

@@ -46,7 +46,7 @@
 (define (fixed-part? tops e) (-> (Marks Expr) truth) (match e ((Name x) (if (%eq (mark-of tops x 0) 1) #t #f)) (else (lit-int? e))))
 (define (held-part? tops own e) (-> (Marks Marks Expr) truth) (match e ((Name x) (if (%eq (mark-of tops x 0) 1) #f (if (%eq (mark-of own x 0) 1) #f #t))) (else #f)))
 (define (hoist-add cx base at x acc) (-> (PCx Expr Expr sym (seq Hoist)) (seq Hoist))
-  (if (%null? acc) (list (Hoist (fresh cx INDEX-NAME) base at (list x)))
+  (if (%null? acc) (list (Hoist (fresh cx (born-with INDEX-NAME (facts-ints 0 INDEX-MASK))) base at (list x)))
       (match (%car acc)
         ((Hoist k b2 a2 olds) (if (if (same-atom? base b2) (same-atom? at a2) #f) (%cons (Hoist k b2 a2 (%cons x olds)) (%cdr acc)) (%cons (%car acc) (hoist-add cx base at x (%cdr acc))))))))
 (define (same-atom? a b) (-> (Expr Expr) truth)
@@ -63,7 +63,5 @@
 (define (hoist-around cx h e) (-> (PCx Hoist Expr) Expr)
   (match h
     ((Hoist k base at _)
-     (let ((q (fresh cx (quote q))) (s (fresh cx (quote q))))
-       (Let (list (Bind k (Let (list (Bind q (Op (quote %kindeq) (list at (Lit (quote int))))))
-                               (If (Name q) (Let (list (Bind s (Op (quote %add) (list base at)))) (Op (quote %and) (list (Name s) (Lit INDEX-MASK)))) (Lit 0)))))
-            e)))))
+     (let* ((sum (Op (quote %add) (list base at))) (s (fresh cx (born-named (quote q) sum))))
+       (Let (list (Bind k (asked-one cx (Op (quote %kindeq) (list at (Lit (quote int)))) (Let (list (Bind s sum)) (Op (quote %and) (list (Name s) (Lit INDEX-MASK)))) (Lit 0)))) e)))))
