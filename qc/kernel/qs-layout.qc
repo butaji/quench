@@ -87,7 +87,7 @@
 (define (saved-regs g way leaf) (-> (Gx int truth) (seq int))
   (case way ((0) (quote ())) ((2) HOST-SAVED) (else (keep (fn (r) (if (%lt r 16) (if (in-set? (g-num g GN-CLOB) r) #t (if (%eq r RBP) (not leaf) #f)) #f)) REG-ORDER))))
 (define (laid-out! g f ends) (-> (Gx Fn EndRow) Parts) (changes g f)
-  (let* ((way (%load f F-WAY)) (n (order-len f)) (first (order-at f 0)) (needs (fold (fn (k any) (if (%load (order-at f k) B-NEED) #t any)) #f (range 0 n))) (leaf (not needs)) (slots (g-num g GN-SLOTS))
+  (let* ((way (%load f F-WAY)) (n (order-len f)) (first (order-at f 0)) (needs (fold-int (fn (k any) (if (%load (order-at f k) B-NEED) #t any)) #f 0 n)) (leaf (not needs)) (slots (g-num g GN-SLOTS))
          (frame (if (%eq way 1) (%and (%add (%mul 8 slots) 15) -16) (%mul 8 (%add slots (%and (%add slots 1) 1))))) (saves (saved-regs g way leaf)))
     (begin (each-block (fn (b) (begin (%store b B-FRAMED (not (%eq way 0))) (%store b B-SAME (%load b B-N)) 0)) f)
            (if (%eq way 0) (each-ordered (fn (b) (if (%load b B-NEED) (framed-on! b) 0)) f) 0)

@@ -830,3 +830,35 @@ export const Rp_f = (x: { a: number }): string => "b" in x ? x.b : ""; // refuse
 export const Rp_g = (x: { a: number }): void => { if ("b" in x) x.b = 1; }; // refused
 type Rp_A = { t: "a"; n: number } | { t: "b" }; type Rp_Of<T extends Rp_A["t"]> = Extract<Rp_A, { t: T }>; export const Rp_h: Rp_Of<"a"> = { t: "b" }; // refused
 export type Rp_i = Rp_Of<"c">; export const Rp_j: Rp_Of<"b"> = { t: "a", n: 1 }; // refused
+class Rq_N { next: Rq_N | null = null; v = 1; }
+export const Rq_a = (h: { h: Rq_N | null }): void => { for (let n = h.h; n; n = n.next) { n = n.next; } }; // refused
+export const Rq_b = (h: { h: Rq_N | null }): void => { let n = h.h; const f = (): void => { n = null; }; for (; n; n = n.next) { f(); } }; // refused
+export const Rq_c = { a: ["x"] } as const satisfies Record<"a", readonly number[]>; // refused
+export const Rq_d: string[] = ({ a: ["x"] } as const satisfies Record<"a", readonly string[]>).a; // refused
+type Rq_O = { port: number; tls?: boolean }; export const Rq_e = (b: boolean): Rq_O => ({ port: 1, ...(b ? {} : { tls: 1 }) }); // refused
+export const Rq_f = (b: boolean): { port: number } => ({ port: 1, ...(b && { port: "x" }) }); // refused
+export const Rq_g = (b: boolean): { x: number } => ({ ...(b ? { x: 1 } : {}) }); // refused
+export const Rq_h = (o: { a: number }): { port: number } => ({ port: 1, ...o }); // refused
+export const Rq_i: number[] = new Array<number>(3); // refused
+export const Rq_j: number[] = new Array<number>(3).fill(0, 1); // refused
+export const Rq_k: number[] = new Array(3).fill("a"); // refused
+export const Rq_l = (u: unknown): { a: number } => ({ a: 1, ...(u && { a: "s" }) }); // refused
+export const Rq_m = { get a(): number { return 1; }, f(): number { return this.a; }, ...{ a: "s" } }; // refused
+class Rr_A { me(): this { return this; } } class Rr_B extends Rr_A { k = 1; }
+export class Rr_C { me(): this { return new Rr_C(); } } // refused
+export class Rr_D { me(o: this): this { return o; } } // refused
+export class Rr_E extends Rr_A { override me(): Rr_E { return this; } } // refused
+export class Rr_F extends Rr_A { all: Rr_F[] = []; first(): this { for (const a of this.all) return a.me(); return this; } } // refused
+export const Rr_g = (x: Rr_A): Rr_B => x.me(); // refused
+interface Rr_I { me(): this } export class Rr_H implements Rr_I { me(): Rr_H { return this; } } // refused
+export const Rr_j: Rr_I & { k: number } = { k: 1, me: () => new Rr_A() }; // refused
+const Rr_k = Symbol("k"), Rr_l = Symbol("l"), Rr_s = { [Rr_k]: 1, r: 1 };
+export const Rr_m = Rr_s[Rr_l]; // refused
+export const Rr_n: string = Rr_s[Rr_k]; // refused
+export const Rr_o = (): object => { const Rr_k = Symbol("z"); return { [Rr_k]: 1, r: 1 }; }; // refused
+let Rr_p = Symbol("p"); export const Rr_q = { [Rr_p]: 1, r: 1 }; // refused
+const Rr_r = Symbol.for("k"); export const Rr_t = { [Rr_r]: 1, r: 1 }; // refused
+export const Rr_u = ["x"]["[Symbol.iterator]"]; // refused
+export const Rr_v: (x: string) => number = Math.abs; // refused
+export const Rr_w = Promise.resolve; // refused
+export const Rr_x = (Math: { x: number; abs(n: number): number }): ((n: number) => number) => Math.abs; // refused

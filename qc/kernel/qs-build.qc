@@ -107,7 +107,7 @@
     (begin (fold (fn (b k) (begin (tab-put! (%load d BD-BLOCKS) (name-in-term (kid b 1)) k) (add-block! fn0 #f) (%add k 1))) 0 bs)
            (fold (fn (b k) (begin (bd-block! d b (if (%eq k 0) (all-kids (kid s 1)) (quote ())) k) (%add k 1))) 0 bs)
            (let* ((entry (block-at fn0 0)) (consts (rev (%load d BD-CONSTS))) (a (renumbered! 0 (%load entry B-PARAMS))) (b (renumbered! a consts)))
-             (begin (%store fn0 F-IDS (fold (fn (k n) (let ((b (block-at fn0 k))) (renumbered! (if (%eq k 0) n (renumbered! n (%load b B-PARAMS))) (%load b B-BODY)))) b (range 0 blocks)))
+             (begin (%store fn0 F-IDS (fold-int (fn (k n) (let ((b (block-at fn0 k))) (renumbered! (if (%eq k 0) n (renumbered! n (%load b B-PARAMS))) (%load b B-BODY)))) b 0 blocks))
                     (%store entry B-BODY (app consts (%load entry B-BODY)))
                     (Built fn0 (rev (%load d BD-BACK)) (rev (%load d BD-OPS))))))))
 (define (prepared cx f) (-> (PCx data) Built) (let* ((b (built cx f)) (g (%load b 0))) (begin (wide! g) (thread! g 3) (part-ways! g) b)))

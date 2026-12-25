@@ -148,7 +148,7 @@
             (begin (%store b B-SAME mark) (loop-calls? h (fold (fn (w acc) (%cons (%car w) acc)) (%cdr todo) (%load b B-PREDS)) mark (if calls #t (if (loud-block? b) #t #f))))))
       calls))
 (define (loops! f) (-> (Fn) bool) (changes f)
-  (let ((backs (fold (fn (k acc) (let ((b (order-at f k))) (fold (fn (e acc) (if (%le (%load (edge-to e) B-AT) k) (%cons (%cons (edge-to e) b) acc) acc)) acc (%load b B-SUCC)))) (quote ()) (range 0 (order-len f)))))
+  (let ((backs (fold-int (fn (k acc) (let ((b (order-at f k))) (fold (fn (e acc) (if (%le (%load (edge-to e) B-AT) k) (%cons (%cons (edge-to e) b) acc) acc)) acc (%load b B-SUCC)))) (quote ()) 0 (order-len f))))
     (begin (preds! f) (each-block (fn (b) (begin (%store b B-SAME -1) (%store b B-LOOP 0) 0)) f)
            (each (fn (r) (begin (%store (%car r) B-LOOP 1) 0)) backs)
            (fold (fn (r n) (let ((h (%car r))) (begin (%store h B-SAME n) (if (loop-calls? h (list1 (%cdr r)) n (if (loud-block? h) #t #f)) (%store h B-LOOP 2) 0) (%add n 1)))) 0 backs)

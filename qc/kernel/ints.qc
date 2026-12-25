@@ -10,6 +10,7 @@
 (define (one-name d) (-> (Term) (seq sym)) (if (if (%eq? (%kind d) (quote sym)) (not (if (%eq? d #t) #t (%eq? d #f))) #f) (%cons d (quote ())) (quote ())))
 (define (names-of ds) (-> ((seq data)) (seq sym)) (if (%null? ds) (quote ()) (app (one-name (%car ds)) (names-of (%cdr ds)))))
 (define (over f acc xs) (if (%null? xs) acc (over f (f (%car xs) acc) (%cdr xs))))
+(define (no-name? x) (-> (sym) truth) (%eq (%byte-len x) 0))
 (define (mark-of t x none) (-> (Marks (or int sym) int) int) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) none)))
 (define (fn-at t x) (-> (FnTab sym) (seq FnAt)) (let ((e (tab-get t x))) (if (pair? e) (%cons (%cdr e) (quote ())) (quote ()))))
 (define (fn-table fns) (-> ((seq FnAt)) FnTab)
@@ -31,7 +32,7 @@
         (else (Loud))))
 (define (quiet-op? h) (-> (data) truth)
   (case h
-    ((%add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %eq? %kindeq %null? %ptr? %flt %fle %feq %fadd %fsub %fmul %fdiv %fsqrt %ffloor %i2f %f2i
+    ((%add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %eq? %kindeq %null? %ptr? %small? %flt %fle %feq %fadd %fsub %fmul %fdiv %fsqrt %ffloor %i2f %f2i
       %len %byte-len %symbyte %byte-set %get32 %get64 %put32 %put64 %car %cdr %cdr! %load %store %at %at! %peek %word %poke %read %write %fetch %addr %block-at %as-block %head %state %madvise %written %give %given) #t)
     (else #f)))
 (define (quiet-fns fns) (-> ((seq FnAt)) Marks)

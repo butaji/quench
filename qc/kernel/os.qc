@@ -117,9 +117,11 @@
 (os-next (fn (xs) (if (%null? xs) xs (%cdr xs))))
 (os-arg (fn (xs) (if (%null? xs) 0 (os-raw (%car xs)))))
 (os-part? (fn (x) (if (%eq? (%kind x) (quote list)) (%eq? (%kind (%cdr x)) (quote int)) 0)))
-(os-raw (fn (x) (if (%eq? (%kind x) (quote int)) x (if (os-part? x) (%add (os-raw (%car x)) (%cdr x)) (os-text x)))))
-(os-ready (fn (xs) (if (%null? xs) xs (let ((x (%car xs)) (y (if (%eq? (%kind x) (quote list)) (if (os-part? x) x (os-array (os-ready x))) (if (%null? x) (os.bytes-new 8) x)))) (%cons y (os-ready (%cdr xs)))))))
-(os-array (fn (xs) (let ((t (os.bytes-new (%shl (%add (os-count xs 0) 1) 3)))) (os-row xs t 0))))
+(os-raw (fn (x) (if (%eq? (%kind x) (quote int)) x (if (%eq? (%kind x) (quote list)) (if (os-part? x) (%add (os-raw (%car x)) (%cdr x)) (os-text (os-addressed x))) (os-text x)))))
+(os-ready (fn (xs) (if (%null? xs) xs (let ((x (%car xs)) (y (if (%eq? (%kind x) (quote list)) (if (os-part? x) x (os-array x)) (if (%null? x) (os.bytes-new 8) x)))) (%cons y (os-ready (%cdr xs)))))))
+;; An array is its room and what goes there. The addresses are written once all memory is made: a collection sees no use of a text in them.
+(os-array (fn (xs) (let ((t (os.bytes-new (%shl (%add (os-count xs 0) 1) 3)))) (%cons t (os-ready xs)))))
+(os-addressed (fn (a) (os-row (%cdr a) (%car a) 0)))
 (os-row (fn (xs t i) (if (%null? xs) t (let ((w (%put64 t i (os-raw (%car xs))))) (os-row (%cdr xs) t (%add i 8))))))
 ;; C. This program has no C library. The first time a name is asked for, the system's own loader is mapped and started as the system starts it, on a stack of its own
 ;; and with a program of two parts: it needs the C library, and it wants the address of dlsym in the word C-SLOT. Then the loader goes on in kq_c_back, and any library opens by dlopen.
@@ -769,5 +771,5 @@
  (fn (exe words)
    (let ((path (os.sys-env (quote "PATH"))) (at (os-exe-at exe (if (%null? path) (quote "/usr/bin:/bin") path))))
      (if (%null? at) -2
-         (let ((act (os.bytes-new 32)) (vars (os-environ)) (env (os-array vars)) (argv (os-array words)) (pid (%syscall SYS-FORK 0 0 0 0 0)))
+         (let ((act (os.bytes-new 32)) (vars (os-environ)) (e (os-array vars)) (a (os-array words)) (env (os-addressed e)) (argv (os-addressed a)) (pid (%syscall SYS-FORK 0 0 0 0 0)))
            (if (%eq pid 0) (os-child at argv env act) (if (%lt (%add (os-count vars 0) (os-count words 0)) 0) 0 pid)))))))
