@@ -197,7 +197,7 @@
           ((ExprStmt) (if (%eq? (tag (kid s 1)) (quote Str)) (if (%eq? (name-of (kid (kid s 1) 1)) "use strict") #t (use-strict? (%cdr ss))) #f))
           ((Later) (%lt 0 (%and (fact-at s 4) OF-STRICT)))
           (else #f)))))
-(define (named-tag? h) (case h ((str Ident) #t) (else #f)))
+(define (named-tag? h) (case h ((str Ident PrivStr) #t) (else #f)))
 (define (boundary-tag? h) (case h ((FuncExpr FuncDecl Arrow Class) #t) (else #f)))
 (define (inner-walk e nested t) (-> (Tree Truth WordSet) WordSet) (names-inside e #f nested t))
 (define (names-inside e fields nested t) (-> (Tree Truth Truth WordSet) WordSet)
