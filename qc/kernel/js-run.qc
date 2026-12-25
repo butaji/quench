@@ -119,7 +119,7 @@
         (let ((ps (%load w (W-UNHANDLED)))) (if (%null? ps) EMPTY (report-rejections (%car ps) (%cdr ps) (quote ()))))
         (uncaught (%cdr r)))))
 (define (uncaught why) (-> ((or JSValue (pair Mark JSValue))) Said)
-  (begin (quote apart) (thrown-said "Uncaught " (unmarked why))))
+  (begin (quote apart) (tty-reset (cur-world)) (thrown-said "Uncaught " (unmarked why))))
 (define (thrown-said said v) (-> (sym JSValue) Said) (begin (quote apart) (%cons THROWN (if (packed?) (%symcat "Uncaught:\n" (thrown-shown v)) (%symcat said (thrown-text v))))))
 (define (packed?) (-> () truth) (not (ends? ".img" (%car (%sys-args)))))
 (define (thrown-shown v) (-> (JSValue) sym)

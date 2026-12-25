@@ -171,7 +171,7 @@ const build = (N) => {
       const t = new Uint8Array(36), v = new DataView(t.buffer), r = sys('ioctl', this.fd, C.TCGETS, t);
       if (r < 0) return r;
       if (on) {
-        this.orig ??= t.slice();
+        this.orig ??= t.slice(); N.cooked = () => sys('ioctl', this.fd, C.TCSETS, this.orig);
         v.setUint32(0, v.getUint32(0, true) & ~(C.BRKINT | C.ICRNL | C.INPCK | C.ISTRIP | C.IXON), true); v.setUint32(4, v.getUint32(4, true) | C.ONLCR, true);
         v.setUint32(8, v.getUint32(8, true) | C.CS8, true); v.setUint32(12, v.getUint32(12, true) & ~(C.ECHO | C.ICANON | C.IEXTEN | C.ISIG), true);
         t[17 + 6] = 1; t[17 + 5] = 0;
