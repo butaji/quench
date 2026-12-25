@@ -43,7 +43,7 @@
   (if (pair? t)
       (records-in heat (%cdr t)
         (if (record? t)
-            (record-steps heat INNER 0 (record-fields t) (records-in heat (record-fields t) got))
+            (record-steps heat INNER 0 (record-fields t) got)
             (records-in heat (%car t) got)))
       got))
 (define (record-steps heat sh at fs got) (-> (Heat Shape int any (seq any)) (seq any)) (changes heat)
@@ -85,7 +85,7 @@
       (match (%cdr (%car ns)) ((SiteNote line name at)
         (let ((c (learned at)) (heat (look-heat look)))
           (seen-each look (%cdr ns)
-            (if (%null? c) got
+            (if (%null? c) (text-fact heat at line name got)
                 (%cons (list (quote seen) line name (shape-held heat c) (slot-no c) (steps-met heat c line) (callee-at look got (%car (%car ns)) (value-at c)) (kind-of-site c) (others-met heat c line name) (%addr at)) got))))))))
 (define (callee-at look got cost f) (-> (Look (seq any) int Value) any)
   (if (%eq (%and cost 1) 0) (let ((u (callee-of (look-after look got) f))) (begin (if (if (%null? u) (if (%lt 0 cost) (%lt cost 65536) #f) #f) (room-short! (look-heat look)) 0) u)) (callee-of (look-once look got) f)))

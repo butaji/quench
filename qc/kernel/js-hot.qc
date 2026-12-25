@@ -350,6 +350,7 @@
                     (let ((at (env-kept heat env)))
                       (list (quote callee) who at (list (quote code) (app (fn-unit t kind home name sc) (list1 (if (%null? fields) fields (start-known heat (fields (%block-at EMPTY-ENV at))))))) (seen-at (Look heat (quote ()) EMPTY rest (%cons mark path)) sites text t (tl t))))
                     (quote ()))))))))))
+(define (text-fact heat c line name got) (-> (Heat Cache int sym (seq any)) (seq any)) got)
 (define (fixed-callee look f) (-> (Look Value) any)
   (let ((i (known-code f))) (if (%eq i 0) (quote ()) (list (quote callee) (block-held (look-heat look) f) (%sub 0 i) (quote (code ())) (quote ())))))
 (define (inlined u sc) (-> (Tree Scope) JSFn)
