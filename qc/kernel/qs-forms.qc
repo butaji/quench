@@ -127,7 +127,7 @@
   (if (pair? ps)
       (let ((p (%car ps)))
         (if (%eq (i-cc p) 1)
-            (let ((l (form! f (quote load) pin (no-ins f) (%mul 8 j)))) (begin (%store p I-CC 0) (%store p I-IMM 0) (put-form! p (quote tof) l (no-ins f)) (%cons l (%cons p (far-reads! f pin (%cdr ps) (%add j 1))))))
+            (let ((l (form! f (quote load) pin (no-ins f) (%mul 8 j)))) (begin (told-kind! l KIND-RAW) (%store p I-CC 0) (%store p I-IMM 0) (put-form! p (quote tof) l (no-ins f)) (%cons l (%cons p (far-reads! f pin (%cdr ps) (%add j 1))))))
             (begin (%store p I-IMM (%mul 8 j)) (put-form! p (quote load) pin (no-ins f)) (%cons p (far-reads! f pin (%cdr ps) (%add j 1))))))
       (quote ())))
 

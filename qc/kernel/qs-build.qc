@@ -26,7 +26,7 @@
 (define (bd-to! d r) (-> (Build data) Edge) (changes d) (let ((xs (bd-vals! d (kids-from r 1)))) (Edge (block-at (%load d BD-FN) (bd-block-of d (name-in-term (kid r 0)))) xs)))
 (define (bd-block-of d x) (-> (Build sym) int) (let ((k (mark-of (%load d BD-BLOCKS) x -1))) (if (%lt k 0) (fail (list (quote no-label) x)) k)))
 (define (bd-load! d size flags float p off) (-> (Build int data bool data data) Ins) (changes d)
-  (let* ((a (bd-val! d p)) (v (bd-form! d (quote load) a (no-for d) (int-in-term off)))) (begin (%store v I-SIZE size) (%store v I-FIXED (trusted? flags)) (if float (bd-float! d v) v))))
+  (let* ((a (bd-val! d p)) (v (bd-form! d (quote load) a (no-for d) (int-in-term off)))) (begin (%store v I-SIZE size) (%store v I-FIXED (trusted? flags)) (if float (begin (told-kind! v KIND-RAW) (bd-float! d v)) v))))
 (define (bd-float! d v) (-> (Build Ins) Ins) (changes d v) (begin (%store v I-SPOT -2) (bd-out! d v) (bd-form! d (quote tof) v (no-for d) 0)))
 (define (bd-call! d v s args) (-> (Build Ins data (seq Ins)) Ins) (changes d v)
   (begin (if (%null? (all-kids (kid s 2))) (told-kind! v KIND-KEPT) 0) (%store v I-WAY (way-code (name-in-term (kid s 0)))) (%store v I-ARGS args) (%store v I-CC (if (%eq? (kid (kid s 2) 0) (quote f64)) 1 0))
