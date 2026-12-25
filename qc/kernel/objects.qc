@@ -31,7 +31,6 @@
 (define (vals-block n) (fill-nil (%alloc n) 0))
 (define (dict-empty! d n) (-> (Dict int) Dict)
   (begin (dict-put-keys d (keys-block n)) (dict-put-vals d (vals-block n)) (dict-put-used d 0) (dict-put-far d (quote ())) (dict-put-from d 0) d))
-(define NO-SLOTS (%alloc 0))
 (define (dict-of o) (%load (%load o T-SHAPE) SH-DICT))
 (define (dict? o) (not (%null? (dict-of o))))
 (define (dict-shape! o d) (let ((sh (shape-top -1 0))) (begin (shape-put-dict sh d) (obj-shape-put o sh) (obj-slots-put o NO-SLOTS) d)))
@@ -83,7 +82,7 @@
   (let ((b (%load o T-SLOTS)))
     (if (%lt n (%len b)) b
         (let ((nb (%alloc (max-int SLOTS-MIN (%mul 2 (%len b))))))
-          (begin (move-slots b nb (if (same? b o) T-WORDS 0) n) (obj-slots-put o nb) nb)))))
+          (begin (move-slots b nb (slot-first (%load o T-SHAPE)) n) (obj-slots-put o nb) nb)))))
 (define (move-slots from to i n) (changes from) (fills to)
   (if (%lt i n) (begin (%store to i (%load from i)) (%store from i (quote ())) (move-slots from to (%add i 1) n)) 0))
 (define (to-dict o)

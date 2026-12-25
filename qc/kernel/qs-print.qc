@@ -178,23 +178,33 @@
            (map (fn (b) (begin (let ((v (under-let cx (bind-name b) (fn () (if (if (pair? bs) (%null? (%cdr bs)) #f) (made cx (bind-name b) (bind-value b) body) (value-of-name cx (bind-name b) (bind-value b))))))) (begin (bind! cx (bind-name b) v) (word-has! cx v (int-level (%load cx FACTS) (bind-name b))))) (patch! cx (bind-name b)))) vals)
            0)))
 (define (made cx x e body) (-> (PCx sym Expr Expr) (or sym int)) (fills cx)
-  (let* ((n (slots-made e)) (done (if (%lt n 1) 0 (stored-first cx x n body 0))))
-    (if (if (%lt n 1) #f (%lt (%sub n (%and done (%sub RUN 1))) FILL-EACH)) (begin (at! cx (quote %alloc)) (small-block cx n done)) (value-of-name cx x e))))
-(define (slots-made e) (-> (Expr) int) (match e ((Op o es) (if (%eq? o (quote %alloc)) (slot-lit (nth-expr es 0)) 0)) (else 0)))
+  (match e
+    ((Let bs b) (if (if (allocs? b) (not (branching? e)) #f) (begin (lets cx bs b) (made cx x b body)) (value-of-name cx x e)))
+    (else (made-now cx x e body))))
+(define (allocs? e) (-> (Expr) truth) (match e ((Let _ b) (allocs? b)) ((Op o _) (%eq? o (quote %alloc))) (else #f)))
+(define (made-now cx x e body) (-> (PCx sym Expr Expr) (or sym int)) (fills cx)
+  (let* ((n (slots-made cx e)) (done (if (%lt n 1) 0 (stored-first cx x n body 0))))
+    (if (if (%lt n 1) #f (%lt (%sub n (%and done (%sub RUN 1))) FILL-EACH)) (begin (at! cx (quote %alloc)) (small-block cx n done))
+        (let* ((a (room-asked e)) (first (if (%le 0 (slot-lit cx a)) 0 (stored-first cx x (%sub RUN 1) body 0))))
+          (if (if (%lt 0 first) (%lt first RUN) #f) (let ((w (arg-val cx a))) (begin (at! cx (quote %alloc)) (open-block cx (int-of cx w) first))) (value-of-name cx x e))))))
+;; What a block is made with, when only the run knows how long it is. The words stored before anything can look need no filling.
+(define (room-asked e) (-> (Expr) Expr) (match e ((Op o es) (if (%eq? o (quote %alloc)) (nth-expr es 0) (Lit (Number 0)))) (else (Lit (Number 0)))))
+(define (slots-made cx e) (-> (PCx Expr) int) (match e ((Op o es) (if (%eq? o (quote %alloc)) (slot-lit cx (nth-expr es 0)) 0)) (else 0)))
 (define FILL-EACH 17)
 ; One run of slots written: the first times RUN, and how many. A step past its end goes on with it or, while it is short, starts another.
 (define RUN 65536)
 (define (run-with run k) (-> (int int) int)
   (let ((size (%and run (%sub RUN 1)))) (if (%eq (%add (%shr run 16) size) k) (%add run 1) (if (%lt size 9) (%add (%mul k RUN) 1) run))))
 (define (run-has? run k) (-> (int int) truth) (%lt (%sub k (%shr run 16)) (if (%lt k (%shr run 16)) -65536 (%and run (%sub RUN 1)))))
-(define (slot-lit e) (-> (Expr) int) (match e ((Lit v) (match v ((Number k) k) (else -1))) (else -1)))
+(define (slot-lit cx e) (-> (PCx Expr) int) (match e ((Lit v) (match v ((Number k) k) (else -1))) ((Name x) (let ((g (tab-get (%load cx GTAB) x))) (if g (const-slot (%cdr g)) -1))) (else -1)))
+(define (const-slot g) (match g ((ConstGlobal v) (match v ((Number k) k) (else -1))) (else -1)))
 (define (stored-first cx x n t done) (-> (PCx sym int Expr int) int)
   (match t
     ((Let bs b) (if (pair? bs) (let ((k (if (%null? (%cdr bs)) (slot-stored cx x (bind-value (%car bs))) -1))) (if (if (%lt k 0) #f (%lt k n)) (stored-first cx x n b (run-with done k)) done)) done))
     (else done)))
 (define (slot-stored cx x e) (-> (PCx sym Expr) int)
   (match e
-    ((Op o es) (if (case o ((%store %at!) #t) (else #f)) (if (match (nth-expr es 0) ((Name y) (%eq? y x)) (else #f)) (if (word-made? cx (nth-expr es 2)) (slot-lit (nth-expr es 1)) -1) -1) -1))
+    ((Op o es) (if (case o ((%store %at!) #t) (else #f)) (if (match (nth-expr es 0) ((Name y) (%eq? y x)) (else #f)) (if (word-made? cx (nth-expr es 2)) (slot-lit cx (nth-expr es 1)) -1) -1) -1))
     (else -1)))
 (define (word-made? cx e) (-> (PCx Expr) truth)
   (match e
@@ -462,7 +472,12 @@
 (define (small-block cx n done) (-> (PCx int int) (or sym int)) (fills cx) (let ((o (alloc-words cx n (K-BLOCK)))) (begin (fill-each! cx o n done) (new-word cx (K-BLOCK) o))))
 (define (fill-each! cx o n done) (fills cx)
   (if (%lt n 1) 0 (begin (if (run-has? done (%sub n 1)) 0 (emit! cx (list (quote store) (TRUSTED) (k! (tag-word (TAG-INT))) o (%mul 8 n)))) (fill-each! cx o (%sub n 1) done))))
-(define (fill! cx o n) (fills cx) (words-put! cx o 8 (vl cx (list (quote ishl) n (k! 3))) (k! 0) (fn (i off) (k! (tag-word (TAG-INT))))))
+;; FIRST words are stored at once: a block that is too short for them is refused as the first store would refuse it.
+(define (open-block cx n least) (-> (PCx (or sym int) int) (or sym int)) (fills cx)
+  (begin (check! cx (vl cx (list (quote icmp) (quote sge) n (k! least))) (F-INDEX))
+         (let ((o (alloc-words cx n (K-BLOCK)))) (begin (fill-from! cx o n least) (new-word cx (K-BLOCK) o)))))
+(define (fill! cx o n) (fills cx) (fill-from! cx o n 0))
+(define (fill-from! cx o n from) (-> (PCx (or sym int) (or sym int) int) (or sym int)) (fills cx) (words-put! cx o 8 (vl cx (list (quote ishl) n (k! 3))) (k! (%mul 8 from)) (fn (i off) (k! (tag-word (TAG-INT))))))
 
 (define (global-slot-of! cx x p v) (fills cx) (if (tab-get (%load cx GTAB) x) 0 (begin (names! cx GNAMES (%cons x (names-at cx GNAMES))) (global! cx x (SlotGlobal (global-slot! cx v) p)))))
 (define (blk-entry cx g) (list (blk-name g) (%add (num-at cx TABLE) (%mul 8 (%add (tab-base cx g) 1)))))

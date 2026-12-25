@@ -229,7 +229,7 @@
           ((if (folded? a) (op-is? a (quote band)) #f) (begin (and-test! g a owner) cc))
           ((if (folded? a) (if (op-is? a (quote load)) (%lt (%load a I-SIZE) 8) #f) #f)
            (let ((m (place-of! g a)))
-             (begin (done! g owner) (if (%eq (%load a I-SIZE) 1) (begin (enc! g 0 #f 128 7 m #f) (byte! g (i-imm b))) (alu! g 7 #f m (AtImm (low-32 (i-imm b))))) cc)))
+             (begin (done! g owner) (if (%eq (%load a I-SIZE) 1) (begin (enc! g 0 #f 128 7 m #f) (byte! g (i-imm b))) (alu! g 7 #f m (AtImm (low-32 (i-imm b))))) (unsigned-cc cc))))
           (else (let* ((y (if (if (folded? a) (not (imm? t b)) #f) (AtReg (get-reg! g b)) (second! g t b))) (x (match y ((AtMem _ _ _ _) (AtReg (get-reg! g a))) (else (second! g t a)))))
                   (begin (done! g owner) (compare-code! g t x y (if (low-only? a) (not (low-only? b)) #t)) cc))))))
 (define (head-code! g t owner) (-> (Gx Ins Ins) int) (changes g)
