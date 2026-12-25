@@ -430,7 +430,7 @@
   (let ((path (cat (list (dir-of (EXE)) (LOWERER-PREFIX) (LOWERER) ".img"))))
     (if (< 0 (changed-at path)) path
         (let* ((named (kinds-named "lowerer" (ex-raw (in-roots (FILES (quote printer))) (quote ())))) (lower (lower-term)) (program (named (lowerer-program lower))) (own (newest-lowerer)) (tmp (cat (list (dir-of (EXE)) "qx-new." (process-number) ".img"))))
-          (begin (if (if (%null? own) (lowered-by-last? program tmp) #f) 0 (run! (quote image) (list tmp program (quote ()) (if (%null? own) lower own)) 17))
+          (begin (if (if (%null? own) (lowered-by-last? program tmp) #f) 0 (timed-step "lowerer" (fn () (run! (quote image) (list tmp program (quote ()) (if (%null? own) lower own)) 17))))
                  (keep-last! tmp) (rename-file (%symcat tmp ".map") (%symcat path ".map")) (rename-file tmp path) path)))))
 (define (newest-lowerer) (newest-in (dir-of (EXE)) (LOWERER-PREFIX)))
 (define (LAST) (%symcat (dir-of (EXE)) "qx-last.at"))
