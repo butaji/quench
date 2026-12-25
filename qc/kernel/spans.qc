@@ -68,7 +68,6 @@
 (define SN-GUESSED (quote %guessed))
 (define (sn-widened facts x now wide) (names-put (if (sn-same? now wide) facts (names-put facts SN-GUESSED SN-NONE)) x wide))
 (define (sn-known s x) (names-or (if (%null? (sn-old s)) (sn-facts s) (sn-old s)) x SN-NONE))
-;; Functions made one after another know the same names, before as now: what changed between the two is found once and kept beside them.
 (define (sn-def s f ps b env)
   (let ((e (names-get (sn-defs s) f)))
     (if (pair? e) (if (%eq? (%car (%cdr e)) env) s (sn-def-since s f ps b env (%car (%cdr e)) (sn-same s))) (sn-made-known s f ps b env (sn-same s)))))
