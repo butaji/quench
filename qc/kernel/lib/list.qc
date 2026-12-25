@@ -108,3 +108,4 @@
 (define (tl t) (if (pair? t) (%cdr t) (quote ())))
 (define (uint-codes n) (-> (int) (seq int)) (if (%lt n 128) (list n) (%cons (%or (%and n 127) 128) (uint-codes (%shr n 7)))))
 (define (magnitude n) (-> (int) int) (if (%lt n 0) (%sub 0 n) n))
+(define (list2-onto a b xs) (%cons a (%cons b xs)))
