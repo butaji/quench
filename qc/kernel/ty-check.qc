@@ -144,7 +144,7 @@
          (names? (%eq? (kid input 4) (quote names))) (source (if names? (program-owned (kid input 2)) (kid input 2)))
          (op? (fn (h) (if (%eq? h PLACE-OP) #t (if (tab-get ops h) #t #f)))) (places? (case (kid input 4) ((kinds names) #t) (else #f))) (marks (if places? (places-marked source op?) source)) (whole (expr-of marks op?)) (body (lifted-program whole))
          (program (if (%null? (%load c C-OUT)) body (Let (rev (%load c C-OUT)) body)))
-         (rows (app (raises-reached rows0 program) rows0)) (bs (all-binds program)) (st (state-for c ops rows program (tied-params program))) (texts (fn () (judged (map fault-text (rev (%load c C-FAULTS)))))))
+         (rows (app (raises-reached rows0 program) rows0)) (bs (all-binds program)) (st (state-for c ops rows program (tied-params program))) (texts (fn () (judged (faults-told st)))))
     (begin (if places? (begin (keep-type PLACES (quote names) (any! st)) 0) 0) (declare! st records) (statics! st rows) (stored! st rows) (each (fn (x) (known! st x (marked-as! st x (var! st x)))) (program-inputs whole))
       (match (if (if (pair? (row-named (%load st S-GIVES) (quote raises))) (%eq (len bs) (len (tab-keys (exprs-in-binds bs)))) #f)
                  (let ((k (types-key rows bs)))

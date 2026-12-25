@@ -68,7 +68,7 @@
   (match u ((Unit x bs k _ _)
     (let ((c (%load st S-COUNTS)))
       (begin (shift go (Unit-is x go)) (shift go (Forget (quote ()) go)) (if (pair? bs) (check-ring! st bs) (check-main! st (main-of (%load st S-PROGRAM))))
-             (Kept x k (map fault-text (rev (%load c C-FAULTS))) (%load c C-LOWERED) (%load c C-UPPED) (%load c C-READS) (texts-now texts (%load c C-READS))))))))
+             (Kept x k (faults-told st) (%load c C-LOWERED) (%load c C-UPPED) (%load c C-READS) (texts-now texts (%load c C-READS))))))))
 (define (kept-checks! st bs known) (-> (State (seq Bind) (seq Kept)) Found)
   (let* ((texts (def-texts st bs)) (us (units-of st bs (main-of (%load st S-PROGRAM)) texts)) (rows (unit-rows us)) (old (kept-rows known)) (ws (ties known rows))
          (same? (fn (u) (let ((e (tab-get old (%load u 0)))) (if (pair? e) (match (%cdr e) ((Kept _ k _ _ _ rs n) (if (%eq k (%load u 2)) (%eq n (texts-now texts rs)) #f))) #f))))
@@ -78,7 +78,7 @@
         (begin (each (fn (u) (match u ((Unit _ _ _ ds i) (%store uses i ds)))) us)
                (each (fn (b) (if (bind-closed? st b) (closed-known! st (bind-name b) (bind-value b) (own-raises! st (bind-name b) (fn () (raised! st)))) 0)) bs)
                (let* ((run (reached-in n (marked new n) (fn (i) (app (ints-at uses i) (ints-at mates i)))))
-                      (said (map fault-text (rev (%load (%load st S-COUNTS) C-FAULTS))))
+                      (said (faults-told st))
                       (ks (map (fn (u) (match u ((Unit x _ k _ i)
                                  (let ((now (if (%eq (%load run i) 1) (unit-checked! st u texts) (Kept x k (quote ()) (quote ()) (quote ()) (quote ()) 0))) (e (tab-get old x))) (if (%eq (%load new i) 1) now (if (pair? e) (%cdr e) now)))))) us)))
                  (Found (judged (app said (concat-map (fn (k) (%load k 2)) ks))) ks

@@ -102,3 +102,8 @@
 (define (fn-term-of-one? v) (-> (Term) truth) (if (head-is? v (quote fn)) (%eq (len (all-kids (kid v 1))) 1) #f))
 (define (reads-on? b x) (-> (Term Term) truth) (if (pair? b) (case (%car b) ((%car %cdr) (if (%eq? (kid b 1) x) #t (if (pair? (kid b 1)) (reads-on? (kid b 1) x) #f))) (else #f)) #f))
 (define (read-on way a) (-> (Term Term) Term) (if (pair? way) (list2 (%car way) (read-on (kid way 1) a)) a))
+(define (faults-told st) (-> (State) (seq sym))
+  (let ((fs (rev (%load (%load st S-COUNTS) C-FAULTS)))) (map fault-text (if (pair? (tab-get (types-in st PLACES) (quote names))) (keep (fn (f) (not (read-outside? f))) fs) fs))))
+(define (read-outside? f) (-> (Fault) truth) (match f ((Fault p l _) (match p ((Place _ op _ _) (if (%eq? op (quote call)) (outside-data? l) #f))))))
+(define (outside-data? t) (-> (Type) truth)
+  (match t ((Kinds _ m) (%eq m (%add 69 FLOAT-KIND))) ((Union _ n _) (%eq? n (quote data))) ((Cell _ a _) (outside-data? a)) (else #f)))
