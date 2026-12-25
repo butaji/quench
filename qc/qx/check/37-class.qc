@@ -4,6 +4,8 @@
         (CkFlow (quote forward-kind) #f #f) (CkFlow (quote forward-kind-wrong) #f #t)
         (CkFlow (quote forward-pairs) #t #f) (CkFlow (quote forward-pairs-wrong) #t #t)
         (CkAlone (quote resume.qc))
+        (CkAlone (quote returned-argument.qc))
+        (CkAloneWrong (quote returned-argument-wrong.qc) "a returned symbol reached integer addition")
         (CkAlone (quote module-argument.qc))
         (CkAloneWrong (quote module-argument-wrong.qc) "a shadowed module argument inherited the outer type")
         (CkAlone (quote integer-literals.qc))
