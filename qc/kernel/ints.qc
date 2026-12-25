@@ -6,7 +6,7 @@
 (cells NOT-INT SOME-INT SMALL-INT FLOAT NEVER-SEEN SHORT-INT)
 (define SHORT-MOST 2147483647)
 (define (items-from d n) (-> (Term int) (seq data)) (if (%eq n 0) (all-kids d) (if (pair? d) (items-from (%cdr d) (%sub n 1)) (quote ()))))
-(define (one-name d) (-> (Term) (seq sym)) (if (%eq? (%kind d) (quote sym)) (%cons d (quote ())) (quote ())))
+(define (one-name d) (-> (Term) (seq sym)) (if (if (%eq? (%kind d) (quote sym)) (not (%eq? d #t)) #f) (%cons d (quote ())) (quote ())))
 (define (names-of ds) (-> ((seq data)) (seq sym)) (if (%null? ds) (quote ()) (app (one-name (%car ds)) (names-of (%cdr ds)))))
 (define (over f acc xs) (if (%null? xs) acc (over f (f (%car xs) acc) (%cdr xs))))
 (define (mark-of t x none) (-> (Marks (or int sym) int) int) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) none)))
