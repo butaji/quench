@@ -26,6 +26,8 @@
 (define (reset-of b) (list (quote reset) b))
 (define (named-other? x e) (if (%lt (fact-mark-at x) 1) #f (let ((f (facts-from e))) (if (no-value? f) #f (no-value? (facts-meet (facts-named x) f))))))
 (define (let-idle x e) (let-bind (if (named-other? x e) (name-kept (text-alone x)) x) e))
+(define (unread-name x e) (name-kept (name-ended x (facts-written (facts-from e)))))
+(define (let-unread x e) (let-bind (unread-name x e) e))
 (define (let-bind x e) (begin (quote apart)
   (if (named-other? x e) (fail (list (quote not-the-named-value) x (facts-written (facts-from e)))) (list x e))))
 

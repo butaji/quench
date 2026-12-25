@@ -69,7 +69,7 @@
 (define PLACE-OP (quote %at))
 (cells MASKS CONSTS NAMED MAKERS CTORS CLASSES MEMO NODES ANEW GIVENS BLOCKS REGIONS TIED FITS EXTENTS STATICS WHOLES TESTED SEALS LITERALS PLACES TABS-SIZE)
 (data Kept (Kept (name sym) (key int) (faults (seq sym)) (lowered (seq sym)) (upped (seq sym)) (reads (seq sym)) (texts int)))
-(data Found (Found (faults (seq sym)) (kept (seq Kept)) (whole bool) (results (seq (pair sym (pair int (pair int (pair int (pair (seq sym) nil))))))) (places (seq Term))))
+(data Found (Found (faults (seq sym)) (kept (seq Kept)) (whole bool) (results (seq (pair sym (pair int (pair int (pair int (pair (seq sym) (seq sym)))))))) (places (seq Term))))
 (data State
   (State (counts Tally)
     (ops OpTab)
