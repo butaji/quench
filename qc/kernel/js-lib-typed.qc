@@ -84,7 +84,7 @@
   (if (%null? v) 0
       (let ((i (to-integer v)))
         (if (flt? i) (if (%feq i 0.0) 0 (throw-range (quote out-of-range)))
-            (if (%lt i 0) (throw-range (quote out-of-range))
+            (if (%lt i 0) (throw-range (%symcat "Invalid typed array length: " (to-string v)))
                 (if (%lt SAFE-MAX i) (throw-range (quote out-of-range)) i))))))
 (define (ty-int-arg v) (-> (JSValue) int)
   (let ((i (to-integer v)))
