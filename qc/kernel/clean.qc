@@ -193,7 +193,7 @@
   (let* ((t (watched st t0 (one-given t0))) (s (spans known t)) (p (watched st t (spanned known s t))) (u (if (%eq? p t0) t (typed-part st t p n))) (q (watched st u (still-named st u (kind-paths known (fn (b a) (watched st b a)) u)))))
     (held-again st (if (%eq? q u) u (typed-part st u q n)) (if (%eq? q u) s (spans known q)) n)))
 (define (rare-named st known t n) (told-again st t (once-named st (rare-apart known (quote ()) t)) n))
-(define (slots-told st t n)
+(define (slots-told st t n) (-> (sxb rterm int) rterm)
   (if (if (fx-stores-fn? t) #t (pair? (hd-top t)))
       (let* ((s (loops-seen t)) (o (fixed-slots st s t)) (f (watched st t (if (%eq? o t) (handed st s t) o))))
         (if (if (%eq? f t) #t (%eq n 0)) f (slots-told st f (%sub n 1))))

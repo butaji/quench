@@ -332,12 +332,11 @@
       t))
 
 (define (counted s t) (each-loop (fn (defs f e t2) (ct-loop s defs f e t2)) t))
-(define (each-loop go t) (let ((ds (loops-in t))) (each-turn go (map (fn (d) (%car d)) ds) (loop-defs ds) t)))
-(define (loop-defs ds) (fold (fn (d m) (names-put m (%car d) (cadr d))) (quote ()) ds))
+(define (each-loop go t) (let ((ds (loops-in t))) (each-turn go (map (fn (d) (%car d)) ds) (pt-table ds) t)))
 (define (each-turn go fs defs t)
   (if (%null? fs) t
       (let* ((d (names-get defs (%car fs))) (t2 (if (pair? d) (go defs (%car d) (%cdr d) t) t)))
-        (each-turn go (%cdr fs) (if (%eq? t2 t) defs (loop-defs (loops-in t2))) t2))))
+        (each-turn go (%cdr fs) (if (%eq? t2 t) defs (pt-table (loops-in t2))) t2))))
 (define (ct-loop s defs f e t)
   (let* ((facts (sn-facts s)) (ps (cadr e)) (steps (rd-steps facts ps (rd-calls f (caddr e) (quote ()) (quote ())))) (n (rd-rounds facts ps steps)))
     (if (rd-helps? facts ps steps n)
