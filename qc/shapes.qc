@@ -369,7 +369,7 @@
  (gives un-params names) (takes un-call? LoopSeen _) (gives un-drop rterm) (gives un-dropped rterm) (gives un-kept rterms) (takes leaves? rterm) (gives held-load rterm)
  (type hword (pair sym (pair int (pair rterm (pair int nil))))) (takes held-both (seq hword) (seq hword)) (takes loops-seen rterm) (takes slot-op rterm) (gives slot-op (or int rload rstore))
  (type seenst (or nil (pair int (seq (pair sym nowmap))) (block (rest seenst)))) (type lspick (pair crloop rlam)) (type lspicked (or (lits 0) lspick)) (type lspicks (seq lspick))
- (type lsmap (block (rest (or (lits 0) (seq (pair sym lspick)))))) (gives ls-param lspicked) (gives ls-picks lspicks) (gives ls-pick lspicks) (takes ls-near-of LoopSeen sym)
+ (type lsmap (block (rest (or (lits 0) (seq (pair sym lspick)))))) (gives ls-param lspicked) (gives ls-picks lspicks) (gives ls-pick lspicks)
  (takes ls-picks sxb LoopSeen rterm allfns) (takes ls-pick sxb LoopSeen _ rterm sym rlam lspicks) (gives ls-try lspicked) (takes seen-load seenst rterm int sym) (gives seen-load seenst)
  (takes known-loads rterm) (gives known-loads rterm) (takes seen-in seenst rterm) (takes seen-node seenst rterm) (gives seen-in rterm) (gives seen-node rterm) (takes seen-let seenst rlet rbind rbinds)
  (gives seen-let rterm) (takes seen-bind rbind) (gives seen-bind rbind) (takes seen-value seenst (or int rload) rterm) (gives seen-value rterm) (takes seen-after seenst sym rterm)
