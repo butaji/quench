@@ -277,7 +277,7 @@
 (define (env-word v) (match v ((EnvWord w) w) (else (fail (quote frame-of-unbound-word)))))
 (define (env-raw? cx v) (match v ((EnvWord w) (raw? cx w)) (else 0)))
 (define (name-word! cx x v) (-> (PCx sym (or sym int)) int) (fills cx)
-  (let ((l (name-level cx x))) (begin (env-put! cx x (EnvWord v)) (if (sym? v) (if (raw? cx v) 0 (emit! cx (list (quote is) v (if (points-at? l) KIND-WORD KIND-NUMBER)))) 0) (word-has! cx v l))))
+  (let ((l (name-level cx x))) (begin (env-put! cx x (EnvWord v)) (if (sym? v) (emit! cx (list2 (cond ((raw? cx v) (quote raw-name)) ((points-at? l) (quote word-name)) (else (quote number-name))) v)) 0) (word-has! cx v l))))
 (define (bind! cx x v) (-> (PCx sym (or sym int)) int) (fills cx) (name-word! cx x v))
 (define (wide-lit-e? e) (-> (Expr) int) (match e ((Lit v) (match v ((Number i) (wide? i)) (else 0))) (else 0)))
 

@@ -60,7 +60,8 @@
   (let ((op (name-in-term (kid i 0))) (a (kids-from i 1)))
     (case op
       ((=) (let ((v (bd-rhs! d (name-in-term (kid i 2)) (kids-from i 3)))) (begin (bd-out! d v) (tab-set (%load d BD-VALS) (name-in-term (kid i 1)) v))))
-      ((is) (let ((v (bd-val! d (kid a 0))) (k (int-in-term (kid a 1)))) (told-kind! v (if (%lt (%load v I-N) (%load d BD-FIRST)) (kind-later k) k))))
+      ((is) (bd-told! d (bd-val! d (kid a 0)) (int-in-term (kid a 1))))
+      ((word-name) (bd-told! d (bd-val! d (kid a 0)) KIND-WORD)) ((raw-name) (bd-told! d (bd-val! d (kid a 0)) KIND-RAW)) ((number-name) (bd-told! d (bd-val! d (kid a 0)) KIND-NUMBER))
       ((given) (each2 (fn (v k) (told-kind! v (int-in-term k))) (%load (%load d BD-BLOCK) B-PARAMS) a))
       ((at) (let* ((n (bd-name! d (name-in-term (kid a 0)))) (l (bd-let! d (name-in-term (kid a 1))))) (begin (%store d BD-LOC (%add 1 (%add n (%shl l 16)))) 0)))
       ((store istore8 istore16 istore32)
@@ -76,6 +77,7 @@
       ((trap) (begin (bd-act! d op (no-for d)) 0))
       (else (begin (bd-out! d (bd-rhs! d op a)) 0)))))
 ;; That a value is a number holds everywhere only when it is said where the value is made. Said later, it is what one way has found.
+(define (bd-told! d v k) (-> (Build Ins int) int) (changes v) (told-kind! v (if (%lt (%load v I-N) (%load d BD-FIRST)) (kind-later k) k)))
 (define (kind-later k) (-> (int) int) (if (%eq (%and k KIND-NUMBER) 0) k (%or KIND-WORD (%xor k KIND-NUMBER))))
 (define (bd-params! d ps types k) (-> (Build (seq data) (seq data) int) (seq Ins)) (changes d)
   (if (pair? ps)
