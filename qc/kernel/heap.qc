@@ -338,6 +338,8 @@
 (statics-next (fn () (gc-st S-STATICS)))
 (code-next (fn () (gc-st S-CODE)))
 (gc-size (fn (h) (%shl (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK) 3)))
+;; The size alone is four bytes of the header: a block found again on the list of what is still to trace needs nothing else of it.
+(gc-size-at (fn (a) (%shl (%read 4 (%add a (%shr HDR-SIZE-SHIFT 3))) 3)))
 ;; What is found waits in a ring until RING more are found, and its header is fetched at once: so many headers come from memory at
 ;; the same time, and each is there when it is judged. An empty place holds the address of a word that looks marked. A heap that
 ;; fits in the processor's cache has nothing to wait for: there S-RING-AT is below zero and gc-trace-near judges each word at once.
@@ -376,7 +378,7 @@
              (gc-trace-far next last top base lo fr lines e)))
        (if (%lt base top)
            (let ((t (%sub top 8)) (a (%word t)))
-             (gc-trace-far (%add a 8) (%add a (gc-size (%word a))) t base lo fr lines e))
+             (gc-trace-far (%add a 8) (%add a (gc-size-at a)) t base lo fr lines e))
            top))))
 (gc-trace-near
  (fn (p last top base lo fr lines e)
@@ -394,7 +396,7 @@
              (gc-trace-near next last top base lo fr lines e)))
        (if (%lt base top)
            (let ((t (%sub top 8)) (a (%word t)))
-             (gc-trace-near (%add a 8) (%add a (gc-size (%word a))) t base lo fr lines e))
+             (gc-trace-near (%add a 8) (%add a (gc-size-at a)) t base lo fr lines e))
            top))))
 (gc-words (fn (p last ms lo fr lines e) (gc-trace p last ms ms lo fr lines e)))
 ;; A large text is kept but never traced: the room for garbage, which pays for tracing, does not count it once a full
@@ -566,7 +568,7 @@
 (heap-open!
  (fn ()
    (let ((z (gc-zero (gc-st S-LINES) (gc-line (gc-st S-FRONTIER)))) (lo (gc-set S-HEAP-LO (gc-st S-BASE))) (b (gc-set S-BITS 0)) (s (gc-set S-START 0))
-         (m (gc-st S-MARKS)) (t (gc-st S-MOVED)) (n (if (%eq t 0) 0 (gc-size (%word t))))
+         (m (gc-st S-MARKS)) (t (gc-st S-MOVED)) (n (if (%eq t 0) 0 (gc-size-at t)))
          (c (pack-hashes (%add t 8) (%add (%add t 8) n) (%add m PACK-HASHED) (%add m PACK-WAS))) (e (gc-set S-MOVED (%add (%add m PACK-HASHED) (%shr n 1)))))
      1)))
 (pack-hashes (fn (p end to was) (if (%lt p end) (let ((a (%poke to (%word p))) (h (%poke was (%word (%add p 8))))) (pack-hashes (%add p 16) end (%add to 8) (%add was 8))) 0)))
@@ -597,7 +599,7 @@
                    (pack-seen next last top base lo fr bm)))
              (pack-seen next last top base lo fr bm)))
        (if (%lt base top)
-           (let ((t (%sub top 8)) (a (%word t))) (pack-seen (%add a 8) (%add a (gc-size (%word a))) t base lo fr bm))
+           (let ((t (%sub top 8)) (a (%word t))) (pack-seen (%add a 8) (%add a (gc-size-at a)) t base lo fr bm))
            0))))
 (pack-move
  (fn (m lo fr bm was)
@@ -612,7 +614,7 @@
          (y (gc-zero end fr)) (z (gc-zero (gc-st S-LINES) (gc-line fr))))
      (let ((s1 (gc-set-at S-CURSOR end)) (s2 (gc-set-at S-LIMIT end)) (s3 (gc-set S-SCAN end)) (s4 (gc-set S-BIG end)) (s5 (gc-set S-FRONTIER end))) (gc-set-at S-LOG (%add m 8))))))
 (pack-copy (fn (p q n) (if (%lt 0 n) (let ((x (%poke q (%peek p)))) (pack-copy (%add p 8) (%add q 8) (%sub n 8))) 0)))
-(pack-one (fn (a to d) (let ((n (%add (gc-size (%word a)) 8)) (c (pack-copy a (%add to d) n)) (f (%poke (%add (%add a d) PACK-NEW) to))) (%add to n))))
+(pack-one (fn (a to d) (let ((n (%add (gc-size-at a) 8)) (c (pack-copy a (%add to d) n)) (f (%poke (%add (%add a d) PACK-NEW) to))) (%add to n))))
 (pack-hashed
  (fn (p end pairs lo fr bm)
    (if (%lt p end)
@@ -635,7 +637,7 @@
  (fn (set a b end to had want used lo bm d)
    (if (%eq set 0) (pack-walk (%add b 1) end to had want used lo bm d)
        (if (%eq (%and set 1) 0) (pack-byte (%shr set 1) (%add a 8) b end to had want used lo bm d)
-           (let ((next (%add had (%add (gc-size (%word a)) 8))))
+           (let ((next (%add had (%add (gc-size-at a) 8))))
              (pack-byte (%shr set 1) (%add a 8) b end (if (%eq (pack-due had next used lo want) 1) (pack-one a to d) to) next want used lo bm d))))))
 (pack-due
  (fn (at end used lo tier)
@@ -688,7 +690,7 @@
              (gc-seal-words next last top base lo bits e)))
        (if (%lt base top)
            (let ((t (%sub top 8)) (a (%word t)))
-             (gc-seal-words (%add a 8) (%add a (gc-size (%word a))) t base lo bits e))
+             (gc-seal-words (%add a 8) (%add a (gc-size-at a)) t base lo bits e))
            top))))
 (gc-seal-new
  (fn (a h top lo bits e)
