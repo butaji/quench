@@ -285,7 +285,7 @@
  (gives sd-store? bool) (gives sd-own? bool) (gives given-only? rterm) (gives untouching? bool) (gives making? bool) (gives ends-at? int)
  (gives stored-in? bool) (gives asks-other? bool) (gives ls-kin? bool) (gives ls-one-run? bool) (gives ls-asked-bind? bool) (gives by-leaves (or (lits none) rway))
  (gives picked-arm rterm) (gives told-ends rterm) (gives first-in-call int) (gives kn-kind-read? bool) (gives vr-known int) (gives vr-word? bool)
- (gives quiet? bool) (gives with-kinds data) (gives unit-name rterm) (gives mix-extern rterm) (gives host-text (seq atom)) (gives lift-fields rterms)
+ (gives quiet? bool) (gives with-kinds data) (gives places-told data) (type placerows (seq (pair sym (seq (pair int (pair data data)))))) (takes places-told data placerows) (gives chain-told data) (takes chain-told _ data) (takes owner-placed _ _ data) (gives owner-placed data) (gives told-off data) (takes told-off data) (takes with-told int data) (gives with-told data) (gives unit-name rterm) (gives mix-extern rterm) (gives host-text (seq atom)) (gives lift-fields rterms)
  (gives opens? truth) (gives same-all? truth) (gives list-of? truth) (gives same-in truth) (gives ls-stored rterms) (gives ct-good? truth)
  (gives un-open? truth) (gives hole-bases syms) (gives kept-call? (or bool int)) (gives cr-quiet? any) (gives cr-kept any) (gives ctor-prefix sym)
  (gives variant-call sym) (gives tag-text sym) (gives kinds-joined sym) (gives known-again val) (gives all-known (or (lits 0) (seq known))) (takes all-known-on vals (seq known))
