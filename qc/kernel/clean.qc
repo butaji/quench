@@ -165,10 +165,11 @@
          (tell-simp! st (table-room (%cons ds main))) (each (fn (d) (tally! st (caddr d) 1)) ds) (tally! st main 1)
          (let ((to (leaf st (if (%null? ds) (known-called st main) main) (quote none)))) (by-part st (%cons (by-reach (map (fn (d) (result-def st d)) ds) to) to)))))
 (define (by-part st d)
-  (let ((m (concat-map (fn (x) (let ((s (called-shape st x))) (if (pair? s) (list1 (%cons x (part-text st s))) (quote ())))) (fold (fn (d ns) (%cons (%car d) ns)) (map (fn (b) (%car b)) (loops-in (whole-term d))) (rev (%car d))))))
+  (let ((m (concat-map (fn (x) (let ((s (called-shape st x))) (if (pair? s) (list1 (%cons x (answer-renamed st x s))) (quote ())))) (fold (fn (d ns) (%cons (%car d) ns)) (map (fn (b) (%car b)) (loops-in (whole-term d))) (rev (%car d))))))
     (if (%null? m) d
-        (let ((t (parts-named m))) (%cons (map (fn (d) (%cons (hm-or t (%car d) (%car d)) (%cons (cadr d) (%cons (subst-in (caddr d) t) (%cdr (%cdr (%cdr d))))))) (%car d)) (subst-in (%cdr d) t))))))
-(define (parts-named m) (hm-of (map (fn (e) (%cons (%car e) (if (owned-name? (%car e)) (stem-with (%car e) (%cdr e)) (%car e)))) m) (%add 1 (len m))))
+        (let ((t (hm-of m (%add 1 (len m))))) (%cons (map (fn (d) (%cons (hm-or t (%car d) (%car d)) (%cons (cadr d) (%cons (subst-in (caddr d) t) (%cdr (%cdr (%cdr d))))))) (%car d)) (subst-in (%cdr d) t))))))
+(define (answer-renamed st x s) (name-kept (with-answer (if (owned-name? x) (stem-with x (part-text st s)) x) (gap-facts s (answer-named x)))))
+(define (gap-facts s f) (if (pair? s) (if (has-gap? s) ANY-FACTS (facts-join f FALSE-FACTS)) ANY-FACTS))
 (define (owned-name? x) (%eq (%symbyte x 0) OWNED))
 (define (stem-with x part)
   (let* ((i (%find x (quote %) 1)) (k (%find x (quote ~) 1)) (gap (if (if (%lt k 0) #t (%lt i k)) (quote ~) (quote ""))))
@@ -192,6 +193,7 @@
   (let ((s (hm-or (%load st R-SHAPES) p (quote none))))
     (if (pair? s) (let ((r (leaf-name st p s))) (%cons r (opened-shape st p s r))) (list p))))
 (define (leaf-name st x s) (if (owned-name? x) (stem-with (fresh-of st (quote r) x (quote (rest 0))) (part-text st s)) (fresh st (quote r) (quote (rest 0)))))
+(define (gap-name st x s l) (name-kept (name-ended (leaf-name st x s) (facts-written (gap-facts s (facts-from l))))))
 (define (unpacked st ps body s) (changes st) (if (%null? ps) (leaf st body s) (nest-lets (%cdr (%car ps)) (unpacked st (%cdr ps) body s))))
 (define (opened-shape st x s r) (changes st)
   (if (%eq? (%car s) (quote is)) (list (let-bind x (cadr s)))
@@ -449,7 +451,7 @@
   (let ((h (leaf st (%car t) (quote none))) (as (sent st (%car t) (%cdr t))))
     (let ((call (if (pair? h) (call-made h as) (call-of h as))))
       (if (if (pair? fs) (if (pair? s) (equal? (leaf-path fs) (leaf-path s)) #f) #t) call
-          (let* ((r (fresh st (quote r) call)) (x (fresh st (quote r) r)) (bs (opened-shape st x fs r))) (nest-lets (%cons (let-bind r call) bs) (leaf-atom st (if (is-shape? fs) (cadr fs) x) s)))))))
+          (let* ((r (name-kept (name-ended (fresh st (quote r) (quote (rest 0))) (facts-written (gap-facts fs (facts-from call)))))) (x (fresh st (quote r) r)) (bs (opened-shape st x fs r))) (nest-lets (%cons (let-bind r call) bs) (leaf-atom st (if (is-shape? fs) (cadr fs) x) s)))))))
 (define (leaf-path s)
   (let ((p (parts-of s)))
     (if (pair? p) (if (has-gap? (%car p)) (%cons 1 (leaf-path (part-shape (%car p)))) (if (has-gap? (%cdr p)) (%cons 2 (leaf-path (part-shape (%cdr p)))) (list 0))) (quote ()))))
@@ -459,9 +461,9 @@
           (let ((l (leaf st e (unsaid-shape es))))
             (cond
                 ((atom? l) (opened-let st (opened-shape st x es l) x e b s))
-                ((%eq (uses st x) 1) (bound-in (if (%eq? l e) x (leaf-name st x es)) l (leaf st b s)))
+                ((%eq (uses st x) 1) (bound-in (gap-name st x es l) l (leaf st b s)))
                 (else
-                (let* ((r (leaf-name st x es)) (bs (opened-shape st x es r))) (opened-let st (%cons (let-bind r l) bs) x e b s)))))
+                (let* ((r (gap-name st x es l)) (bs (opened-shape st x es r))) (opened-let st (%cons (let-bind r l) bs) x e b s)))))
           (if (if (pair? e) (if (%eq? (%car e) (quote %cons)) (if (if (atom? (cadr e)) (atom? (caddr e)) #f) #f (asks-part? x b)) #f) #f) (leaf st (parts-first st x (cadr e) (caddr e) b) s)
           (begin (note-pair! st x e)
                  (let ((e2 (leaf st e (quote none)))) (let-made (list1 (let-idle x e2)) (leaf st b s))))))))
