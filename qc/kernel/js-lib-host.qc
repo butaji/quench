@@ -42,7 +42,6 @@
            (defn g "readbuffer" 1 (fn (this args nt) (buffer-of (host-read (to-string (first args))))))
            (defn g "printErr" 0 (fn (this args nt) (host-write args)))
            (defn g "runString" 1 (fn (this args nt) (let* ((r2 (make-realm r)) (g2 (%load r2 (R-GLOBAL)))) (begin (if (%null? (first args)) 0 (begin (eval-host-script r2 (first args)) 0)) (JSRef g2)))))
-           (def-accessor g (quote arguments) (JSRef (native "get arguments" 0 (fn (this args nt) (let ((words (JSRef (mkarray (drop (host-words) 2))))) (begin (def-data g (quote arguments) words 5) words))))) (quote ()) 5)
            g)))
 (define (host-read p) (-> (sym) sym) (let ((s (%sys-read p))) (if (%null? s) (file-failed (cur-realm) p) s)))
 (define (host-binary s) (-> (sym) JSValue) (js-construct (js-get (%load (cur-realm) (R-GLOBAL)) (quote Uint8Array)) (list1 (buffer-of s)) (quote ())))
