@@ -80,7 +80,10 @@
   (cond ((%eq (%car g) SN-ALL) f) ((not (sn-has? f (%car g))) SN-NONE) ((%eq (%car g) 1) (sn-within (sn-kind f 1) (cadr g) (caddr g)))
         ((%eq (%car g) 2) SN-FLOAT) (else (list SN-BLOCK (if (%eq (%car f) SN-BLOCK) (cadr f) 0) (caddr g)))))
 (define (sn-named x)
-  (let ((k (%find x "%" 1))) (if (%lt k 1) SN-ANY (let ((e (%find x "%" (%add k 1)))) (sn-mark (%slice x k (if (%lt e 0) (%byte-len x) e)))))))
+  (let ((k (percent-from x 1)))
+    (if (%lt k 1) SN-ANY
+        (case (%symbyte x (%add k 1)) ((98 102 105 111) (let ((e (percent-from x (%add k 1)))) (sn-mark (%slice x k (if (%lt e 0) (%byte-len x) e))))) (else SN-ANY)))))
+(define (percent-from x i) (-> (sym int) int) (if (%lt i (%byte-len x)) (if (%eq (%symbyte x i) 37) i (percent-from x (%add i 1))) -1))
 (define (sn-mark w)
   (cond ((%eq? w (quote %int)) SN-INT) ((%eq? w (quote %float)) SN-FLOAT) ((%eq (%find w "%below" 0) 0) (sn-int 0 (%sub (sn-number w 6 0) 1)))
         ((%eq (%find w "%of" 0) 0) (list SN-BLOCK 0 (%sub (sn-number w 3 0) 1))) (else SN-ANY)))
