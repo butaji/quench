@@ -418,6 +418,10 @@
          (unused "(let ((4 (dop %eq? ((dop %kind ((dcall (v 2) ((v 1))))) (dop %kind ((dcall (v 3) ((v 1))))))))) (k 42) ())"))
     (projection-examples maker
       (list (list "op-kind" (probe add "()") (quote (residual 42 ())))
+            (list "equality-kind" (probe "(dop %kind ((dop %eq? ((v 1) (k 7)))))" "()") (quote (residual (quote int) ())))
+            (list "equality-null" (probe "(dop %null? ((dop %eq? ((v 1) (k 7)))))" "()") (quote (residual 0 ())))
+            (list "equality-effect" (probe "(dop %kind ((dop %eq? ((dcall (v 2) ((v 1))) (k 7)))))" "()") (quote (residual (let ((v%k%1 (run x))) (quote int)) ())))
+            (list "equality-arm" (probe "(dif (dop %eq? ((dop %kind ((v 1))) (k int))) (dop %kind ((v 1))) (k miss))" "()") (quote (residual (if (%eq? (%kind x) (quote int)) (quote int) (quote miss)) ())))
             (list "op-override" (probe add "((%add 4))") (quote (mix-error reserved-kind-name)))
             (list "duplicate-kind" (probe call "((run 4) (run 1))") (quote (mix-error duplicate-kind-name)))
             (list "bad-kind-mask" (probe call "((run 2))") (quote (mix-error invalid-kind-mask)))

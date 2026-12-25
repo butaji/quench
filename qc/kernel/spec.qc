@@ -33,8 +33,8 @@
   (let ((a (val-at vs 0)) (made (if (%eq? kind (quote none)) v (unknown (cadr v) kind))))
     (case (%car a)
       ((R) (case op
-             ((%kind) (let ((x (cadr a))) (if (sym? x) (list (quote R) (cadr v) (list (quote of) x)) v)))
-             ((%eq?) (told-equal (caddr a) (val-at vs 1) v))
+             ((%kind) (let ((x (cadr a))) (if (sym? x) (list (quote R) (cadr v) (list (quote of) x)) made)))
+             ((%eq?) (told-equal (caddr a) (val-at vs 1) made))
              (else made)))
       (else made))))
 (define (told-equal f b v) (-> (tfact val rval) rval)
