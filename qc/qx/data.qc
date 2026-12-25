@@ -4,7 +4,7 @@
   (if (if (%eq? (kid d 0) (quote define)) (pair? (kid d 1)) #f) (app (facts-in (kid (kid d 1) 0) (kids-from d 2)) (list d)) (list d)))
 (define (facts-in n es) (-> (data data) (seq data))
   (if (if (pair? es) (fact? (%car es)) #f)
-      (let ((e (%car es))) (%cons (if (%eq? (kid e 0) (quote ->)) (list (quote sig) n e) (%cons (kid e 0) (%cons n (kids-from e 1)))) (facts-in n (%cdr es)))) (quote ())))
+      (let ((e (%car es))) (%cons (if (%eq? (kid e 0) (quote ->)) (list (if (generic? e) (quote generic) (quote sig)) n e) (%cons (kid e 0) (%cons n (kids-from e 1)))) (facts-in n (%cdr es)))) (quote ())))
 (define (data-form? f) (%eq? (kid f 0) (quote data)))
 (define (data-name d) (let ((h (kid d 1))) (if (pair? h) (kid h 0) h)))
 (define (list-data? d) (%eq? (kid (kid d 1) 1) (quote list)))

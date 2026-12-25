@@ -80,10 +80,14 @@ fn whole(m: &Mem, src: &[u8]) -> Result<W, String> {
     if let [form] = read(m, text.as_bytes())?[..] { Ok(form) } else { Err("a program is one expression".into()) }
 }
 
+/// What a walk may allocate before it collects: its collector is walked too, so a collection costs many times its room.
+const WALK_ROOM: u64 = 1 << 28;
+
 /// Walks the program SRC and gives its value as SAY makes it a text.
 pub fn run_source(src: &[u8], say: fn(W) -> String) -> Result<String, String> {
     let m = Mem::new();
-    let form = whole(&m, src)?;
+    let roomy = (!src.starts_with(b"(whole ")).then(|| [format!("(let ((room (heap-budget! {WALK_ROOM}))) ").as_bytes(), src, b"\n)"].concat());
+    let form = whole(&m, roomy.as_deref().unwrap_or(src))?;
     walk::run(form, m, say)
 }
 
