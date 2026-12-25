@@ -448,7 +448,7 @@ class Err7 extends Map<string, number> {}
 { interface Box<T, U = T> { v: T; u: U } const b: Box<string> = { v: "a", u: 1 }; console.log(b); } // refused
 { interface Box<T, U = T> { v: T; u: U } const b: Box = { v: "a", u: "b" }; console.log(b); } // refused
 { async function* g(): AsyncGenerator<number> { const s: string = yield 1; console.log(s.length); } console.log(g); } // refused
-{ async function* g(): AsyncGenerator<number, string> { return "x"; } console.log(g); } // refused
+{ async function* g(): AsyncGenerator<number, string> { return 1; } console.log(g); } // refused
 { async function* g(): AsyncGenerator<Promise<number>> { yield Promise.resolve(1); } g().next().then((r) => { if (r.value !== undefined) r.value.then((n) => console.log(n)); }); } // refused
 function widerRest<A extends unknown[], B extends unknown[]>(f: (...a: A) => void): (...b: B) => void { return f; } // refused
 function looseRest<A extends unknown[]>(f: (...a: A) => void): void { f(1, 2); } // refused
@@ -469,7 +469,7 @@ function kOf(this: { k: number }): number { return this.k; }
 { const o: { k: string; f: (this: { k: string }) => string } = { k: "s", f() { return this.k * 2; } }; console.log(o); } // refused
 function toText(f: (this: never, n: number) => number, c: ClassMethodDecoratorContext): (n: string) => number { return (n: string): number => 1; }
 function ofText(f: (this: never, n: string) => number, c: ClassMethodDecoratorContext): undefined {}
-function givesVoid(f: unknown, c: ClassMethodDecoratorContext): void {}
+const givesVoid = (f: unknown, c: ClassMethodDecoratorContext): void => {};
 class Dec1 { @toText m(n: number): number { return n; } } // refused
 class Dec2 { @ofText m(n: number): number { return n; } } // refused
 class Dec3 { @givesVoid m(n: number): number { return n; } } // refused
@@ -748,3 +748,45 @@ const Rk_isA = (v: Rk_T): v is number[] => typeof v === "object"; // refused
 const Rk_isB = (v: unknown): v is { a: string } => typeof v === "object" && v !== null; // refused
 export const Rk_l1 = (m: Map<string, string[]>, k: string): number => { let p = m.get(k); if (p || m.set(k, (p = [])) || true) return p.length; return 0; }; // refused
 export const Rk_m2 = +{}; // refused
+declare const Rm_tag: unique symbol; type Rm_Id = string & { readonly [Rm_tag]: "Id" }; type Rm_Uid = string & { readonly [Rm_tag]: "Uid" }; type Rm_Eur = number & { readonly __brand: "eur" };
+export const Rm_a = (s: string): Rm_Id => s; // refused
+export const Rm_b = (u: Rm_Uid): Rm_Id => u; // refused
+export const Rm_c = (n: number): Rm_Id => n as Rm_Id; // refused
+export const Rm_d = (n: Rm_Eur): string => n.__brand; // refused
+export const Rm_e = (x: Rm_Id | number): number => { const t = (y: string | number): y is Rm_Id => typeof y === "string" && y.length > 3; return t(x) ? 1 : x; }; // refused
+export const Rm_f = (n: string | number): n is Rm_Id => true; // refused
+class Rm_R { [Symbol.dispose](): void {} }
+export const Rm_g = (): void => { using x = { a: 1 }; }; // refused
+export const Rm_h = (): void => { using x = new Rm_R(); x = new Rm_R(); }; // refused
+class Rm_T { [Symbol.toPrimitive](): string { return ""; } } // refused
+const Rm_k = "kk"; interface Rm_K { [Rm_k]: number } export const Rm_i: Rm_K = { [Rm_k]: "2" }; // refused
+type Rm_Deep<T> = T extends object ? { readonly [X in keyof T]: Rm_Deep<T[X]> } : T; export const Rm_j: Rm_Deep<{ a: { b: number[] } }> = { a: { b: [1] } };
+Rm_j.a.b.push(1); // refused
+type Rm_Cat<A extends unknown[], B extends unknown[]> = [...A, ...B]; export const Rm_l: Rm_Cat<[1, 2], [3]> = [1, 3, 2]; // refused
+export const Rm_m = <T extends unknown[]>(...xs: T): T => ["a", ...xs]; // refused
+export const Rm_n = <T extends unknown[]>(xs: [string, ...T]): T => { const [, ...r] = xs; return r; }; // refused
+export const Rm_o = <T extends unknown[]>(xs: T): [string, ...T] => ["a", "b", ...xs]; // refused
+export const Rm_p = <T extends unknown[]>(xs: T): [string, ...T] => ["a"]; // refused
+export const Rm_q = <T extends unknown[], U extends unknown[]>(xs: U): [string, ...T] => ["a", ...xs]; // refused
+export const Rm_r = <T extends unknown[]>(f: (...a: T) => void, xs: [string, ...T]): void => { f(xs[0]); }; // refused
+export const Rm_s = <T extends unknown[]>(f: (...b: T) => void, xs: [string, ...T]): void => { f(...xs); }; // refused
+type Rm_Ret<T> = T extends (...args: any[]) => infer R ? R : never; export const Rm_t: Rm_Ret<(a: string) => boolean> = 1; // refused
+const Rm_later = { a: 1 }; export const Rm_u = (x: { a: number }): number[] => Object.values(x); // refused
+export const Rm_v = (): number[] => { let l = { a: 1 }; return Object.values(l); }; // refused
+export const Rm_w = (): number[] => { const { z } = { z: { a: 1 } }; return Object.values(z); }; // refused
+const Rm_sp = { ...Rm_later }; export const Rm_x: number[] = Object.values(Rm_sp); // refused
+enum Rm_N { A, B = 5 } export const Rm_y: number[] = Object.values(Rm_N); // refused
+type Rm_L<T> = null | [T, Rm_L<T>]; export const Rm_z = (x: Rm_L<number>): Rm_L<string> => x; // refused
+type Rm_A3 = { n: Rm_A3 | null }; type Rm_B3 = { n: Rm_B3 | null; s: string }; export const Rm_a2 = (x: Rm_B3): Rm_A3 => x; // refused
+class Rm_C { m(): Rm_C { return this; } } class Rm_D extends Rm_C { override m(): Rm_D { return this; } y = 2; } export const Rm_b2 = (d: Rm_C): Rm_D => d; // refused
+class Rm_E { m(x: Rm_E): void {} } class Rm_F extends Rm_E { y = 1; override m(x: Rm_F): void { x.y; } } // refused
+const Rm_o2 = { f(): number { return this.a; }, a: 1 };
+export const Rm_c2 = Rm_o2.f; // refused
+export const Rm_d2: { f: () => number; a: number } = { a: 1, f() { return this.a; } }; // refused
+export const Rm_e2 = { f(): string { return this.zz; } }; // refused
+export const Rm_f2 = { a: 1, f(): number { return this.a; }, ...{ a: "s" } }; // refused
+type Rm_Fn = { (x: number): string; tag: string }; export const Rm_g2: Rm_Fn = (x: number) => ""; // refused
+export const Rm_h2 = (x: Rm_Fn | number): number => typeof x === "object" ? 1 : x; // refused
+export function* Rm_i2(): Generator<number, string> { return 1; } // refused
+export function* Rm_j3(): Generator<number, string> { yield 1; } // refused
+export function* Rm_k2(): Generator<number, void, boolean> { const b: boolean = yield 1; } // refused
