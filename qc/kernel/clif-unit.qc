@@ -77,7 +77,7 @@
          (print-fn cx (name-at cx INIT-NAME) (Fun (quote ()) t) (quote ()))
          (drain! cx)))
 (define (lower term st tab img)
-  (let* ((within? (head? term (quote world))) (e (ended (reset (Done (term-read (if within? (kid term 2) term)))))))
+  (let* ((within? (head? term (quote world))) (e (ended (reset (Done (only-typed (term-read (if within? (kid term 2) term))))))))
     (if (head? e (quote clif-error)) e (lower-in (if within? (world-within (kid term 1)) (quote ())) e st tab img))))
 (define (world-within w) (-> (data) data) (cond ((pair? w) w) ((%null? w) (quote unit)) (else (quote typed))))
 (define (change cx r) (-> (PCx PEdit) int) (changes cx)
