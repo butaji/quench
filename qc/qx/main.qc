@@ -441,7 +441,7 @@
   (let* ((picked (tbl-set-of named)) (full (%null? named)) (has (fn (n) (if full #t (tbl-has? picked n)))) (js (has "js"))
          (part (fn (ends name) (BuildPart ends name (build-source mode name))))
          (langs (keep (fn (l) (if (mem? (%car l) (quote (js node qc))) #f (has (%sys-text (%car l))))) (LANGS)))
-         (parts (app (map (fn (l) (part (spaced (%cdr l)) (%sys-text (%car l)))) langs) (if js (begin (build-source mode "js") (list (part "**" "node"))) (quote ())))))
+         (parts (app (map (fn (l) (part (spaced (%cdr l)) (%sys-text (%car l)))) langs) (if js (begin (build-source mode "js") (list (part "js mjs cjs ts mts tsx" "js") (part "**" "node"))) (quote ())))))
     (begin (if (if full #f (not (= (len named) (len parts)))) (fail "usage: qx build [OUT [lua|js|wasm...]] or qx build-dev [lua|js|wasm...]") 0)
            (pack-to o (STARTER) parts full))))
 (define (pack-to o seed parts aot?)
