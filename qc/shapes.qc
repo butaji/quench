@@ -128,7 +128,7 @@
   (takes e-line lament) (takes host sxb _ _ _) (takes val-cell val) (takes static-block sxb int) (takes block-of sxb int) (takes int-val val) (takes static-named sxb _) (takes known-part? _ val) (takes known-slot? _ val _)
   (takes sop-sel-static sxb _ val) (takes sel-static sxb _ _ _ _) (takes raws vals) (takes byte-parts val) (takes value-field sxb val int) (takes planned-lift int int) (takes lift-record sxb _ lamtab)
   (takes made-record sxb _ lamtab) (takes lift-fields sxb _ _ lamtab) (takes stored-in sxb _ _ _) (takes emit-call sxb _ vals lamtab) (takes call-named sxb _ vals lamtab) (takes fresh-all sxb (seq binding-mode))
-  (takes gen-items sxb val lamtab) (takes note-lifted sxb lament lament vals) (takes any-lift? (seq binding-mode) vals) (takes all-known? lament vals) (takes known-tree? (seq binding-mode) vals) (takes plain-arg? val)
+  (takes gen-items sxb val lamtab) (takes note-lifted sxb lament lament vals) (takes all-known? lament vals) (takes known-tree? (seq binding-mode) vals) (takes plain-arg? val)
   (takes native-given sxb _ _) (takes line-for fval lament vals) (takes line-in val) (takes on-line sxb int aterm env lamtab) (takes line-from sxb int) (takes line-back sxb _) (takes unwatched sxb _ _)
   (takes spec-with _ _ division) (takes spec-named _ _ division) (takes line-new sxb int) (takes unit-new sxb _ int _) (takes shapes-new sxb _ _ _) (takes simp-new sxb _) (type native (or (lits 0) (-> (list) data)))
   (type natives (-> (nameval) native)) (type knowns (seq (pair sym (pair int nil)))) (takes e-plan lament) (takes e-result lament) (gives e-result result-mode) (gives e-plan lift-plan) (takes known-names (seq lament))
