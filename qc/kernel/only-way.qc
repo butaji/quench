@@ -38,7 +38,7 @@
          (begin (each (fn (b) (begin (if (%eq? (way-named ways (kid b 0)) (quote dead)) (tab-set all (atom-name (kid b 0)) (kid b 1)) 0) (dead-bodies all ways (kid b 1)))) (all-kids (kid d 1))) (dead-bodies all ways (kid d 2))))
         (else (begin (each (fn (x) (dead-bodies all ways x)) (all-kids d)) 0))))
 (define (dead-reached all seen d) (-> (DeadTab DeadTab data) int) (fills seen)
-  (cond ((sym? d) (let ((e (tab-get all (atom-name d)))) (if (if (pair? e) (%null? (tab-get seen (atom-name d))) #f) (begin (tab-set seen (atom-name d) (quote ())) (dead-reached all seen (%cdr e))) 0)))
+  (cond ((sym? d) (let ((e (tab-get all (atom-name d)))) (if (if (pair? e) (not (pair? (tab-get seen (atom-name d)))) #f) (begin (tab-set seen (atom-name d) (quote ())) (dead-reached all seen (%cdr e))) 0)))
         ((shut-data? d) 0)
         ((form? d (quote let)) (begin (each (fn (b) (if (pair? (tab-get all (atom-name (kid b 0)))) 0 (dead-reached all seen (kid b 1)))) (all-kids (kid d 1))) (dead-reached all seen (kid d 2))))
         (else (begin (each (fn (x) (dead-reached all seen x)) (all-kids d)) 0))))
