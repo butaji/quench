@@ -117,7 +117,7 @@
 (define (uncaught why) (-> ((or JSValue (pair Mark JSValue))) Said)
   (begin (quote apart) (thrown-said "Uncaught " (unmarked why))))
 (define (thrown-said said v) (-> (sym JSValue) Said) (begin (quote apart) (%cons THROWN (if (packed?) (%symcat "Uncaught:\n" (thrown-shown v)) (%symcat said (thrown-text v))))))
-(define (packed?) (-> () truth) (let ((me (%car (%sys-args)))) (not (%eq? (file-end me 4) ".img"))))
+(define (packed?) (-> () truth) (not (ends? ".img" (%car (%sys-args)))))
 (define (thrown-shown v) (-> (JSValue) sym)
   (cond ((cls? v (quote error)) (let ((at (%symcat "\n    at <anonymous> (" (%symcat (run-file) ":1:1)")))) (tjoin (list (thrown-head v (thrown-text v)) at at (kept-shown v)) EMPTY)))
         ((str? v) (value-shown v)) (else (thrown-text v))))
