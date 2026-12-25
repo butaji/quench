@@ -511,10 +511,10 @@
   (if (if (obj? f) (has-own-name-slot? f) #f) (def-data f (quote name) (fn-name-of k prefix) 4) 0))
 (define (has-own-name-slot? f) (let ((e (own-entry f (quote name)))) (if (%null? e) #t (if (accessor? e) #f (%eq? (%load e 1) (quote %dyn))))))
 (define (copy-data-props o v skip)
-  (if (nullish? v) 0
-      (let ((s (to-object v)) (ss (tbl-set-of skip)))
-        (each (fn (k) (if (tbl-has? ss k) 0
-                                               (if (enumerable-own? s k) (def-data o k (js-get s k) 7) 0))) (own-keys s)))))
+  (cond ((nullish? v) 0)
+        ((%null? skip) (shown-each (to-object v) (fn (k n x w) (placed-def o k n x))))
+        (else (let ((s (to-object v)) (ss (tbl-set-of skip)))
+                (each (fn (k) (if (tbl-has? ss k) 0 (if (enumerable-own? s k) (def-data o k (js-get s k) 7) 0))) (own-keys s))))))
 (define (cx-template parts sc) (-> ((seq Tree) Scope) (-> (Env) (or sym Joined)))
   (if (%null? parts) (fn (env) EMPTY)
       (let ((h (template-part (%car parts) sc)) (more (template-more (%cdr parts) sc))) (fn (env) (more env (h env))))))
