@@ -14,10 +14,17 @@
     (begin (each (fn (v) (begin (each-operand used v) (each used (i-args v)))) (%load b B-BODY))
            (each (fn (e) (each used (edge-args e))) (%load b B-SUCC)))))
 (define (place-form? v) (-> (Ins) truth) (case (i-op v) ((iadd isub) #t) ((ishl ushr sshr) (konst? (i-b v))) (else #f)))
+;; What moves behind a call takes what it is made of over the call. There the collector must know each value, so one whose kind nobody said stays before it.
+(define (or-unsaid? a b) (-> (Ins Ins) truth) (if (unsaid? a) #t (unsaid? b)))
+(define (unsaid? v) (-> (Ins) truth)
+  (if (if (none? v) #t (not (%eq (%load v I-KIND) 0))) #f
+      (case (i-op v)
+        ((const sym word func fconst icmp fcmp over srem sdiv ushr imul ineg toi fcvt_to_sint_sat uextend band bor bxor ishl sshr) #f)
+        ((load) (%eq (%load v I-SIZE) 8)) (else (not (float-form? v))))))
 (define (used-at! x k) (-> (Ins int) int) (changes x) (if (if (box-form? x) #t (place-form? x)) (if (mem? k (%load x I-NEXT)) 0 (begin (%store x I-NEXT (%cons k (%load x I-NEXT))) 0)) 0))
 (define (sink! f b k v heads) (-> (Fn Blk int Ins Ints64) int) (changes f b v)
   (let ((ns (%load v I-NEXT)))
-    (if (if (if (pair? ns) (if (box-form? v) #t (if (place-form? v) (all? (fn (n) (%load (order-at f n) B-COLD)) ns) #f)) #f) (if (%null? (drop ns SINK-MOST)) (all? (fn (n) (if (%lt k n) (not (any-kill? heads (%add k 1) n)) #f)) ns) #f) #f)
+    (if (if (if (if (pair? ns) (not (or-unsaid? (i-a v) (i-b v))) #f) (if (box-form? v) #t (if (place-form? v) (all? (fn (n) (%load (order-at f n) B-COLD)) ns) #f)) #f) (if (%null? (drop ns SINK-MOST)) (all? (fn (n) (if (%lt k n) (not (any-kill? heads (%add k 1) n)) #f)) ns) #f) #f)
         (begin (each (fn (n) (sink-into! (order-at f n) v (twin! f v))) ns)
                (%store b B-BODY (keep (fn (x) (not (%eq? x v))) (%load b B-BODY)))
                (each-operand (fn (x) (if (if (box-form? x) #t (place-form? x)) (begin (%store x I-NEXT (if (still-read? b x) (%load x I-NEXT) (keep (fn (n) (not (%eq n k))) (%load x I-NEXT))))
