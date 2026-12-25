@@ -9,8 +9,6 @@ CHECK=(./target/release/qx check all lua54 laws heap lua-heap wasm wast test262 
 # Files the check itself writes back. The limits file only ever goes down (a row writes a lower count it measured):
 # after a green check its lowered rows are committed and go out with this push; otherwise both are restored.
 WRITTEN=(qc/qx/quench-limits.qc tests/push-262.txt)
-# Rises that Vitaly allowed: a row and the most its limit may become, one pair a line. A row leaves this list once the tip holds its new limit.
-ALLOWED="lua-image-bytes 2050000"
 rows() { grep -o '([^() ]* [0-9][0-9]*)' | tr -d '()'; }
 
 cd "$(git rev-parse --show-toplevel)"
@@ -211,11 +209,10 @@ LOG=target/push-check.log
 say_red
 in_conflict() { git diff --name-only --diff-filter=U | grep -qxF "$1"; }
 # The limits file of a joined tree is the tip's: a count measured on one side alone may be out of reach for the
-# joined code, so only a check on the joined tree lowers it. Rows that this side added or deleted stay so, and so does an allowed rise.
+# joined code, so only a check on the joined tree lowers it. Rows that this side added or deleted stay so.
 join_limits() {
-  awk -v allowed="$ALLOWED" 'BEGIN { split(allowed, w); for (i=1;i in w;i+=2) most[w[i]]=w[i+1] }
-       FILENAME==ARGV[1] { base[$1]; next } FILENAME==ARGV[2] { ours[$1]=$2; o[++n]=$1; next }
-       ($1 in ours) || !($1 in base) { row[++m]=$1 " " (($1 in most) && ours[$1]+0 > $2+0 && ours[$1]+0 <= most[$1]+0 ? ours[$1] : $2); seen[$1] }
+  awk 'FILENAME==ARGV[1] { base[$1]; next } FILENAME==ARGV[2] { ours[$1]=$2; o[++n]=$1; next }
+       ($1 in ours) || !($1 in base) { row[++m]=$1 " " $2; seen[$1] }
        END { for (i=1;i<=n;i++) if (!(o[i] in base) && !(o[i] in seen)) row[++m]=o[i] " " ours[o[i]]
              printf "("; for (i=1;i<=m;i++) printf "%s(%s)", (i>1?" ":""), row[i]; print ")" }' \
     <(git show "$(git merge-base "$1" "$TESTED"):${WRITTEN[0]}" | rows) <(git show "$1:${WRITTEN[0]}" | rows) <(git show "$TESTED:${WRITTEN[0]}" | rows) > "${WRITTEN[0]}"
@@ -323,9 +320,8 @@ submodules_kept() {
 limits_shrink() {
   submodules_kept
   local raised
-  raised=$(awk 'FILENAME==ARGV[1] { most[$1]=$2; next } FILENAME==ARGV[2] { tip[$1]=$2; next }
-         ($1 in tip) && $2+0 > tip[$1]+0 && !(($1 in most) && $2+0 <= most[$1]+0) { print $1 " " tip[$1] " -> " $2 }' \
-    <(echo "$ALLOWED") <(git show "$TESTED:${WRITTEN[0]}" | rows) <(rows < "${WRITTEN[0]}"))
+  raised=$(awk 'NR==FNR { tip[$1]=$2; next } ($1 in tip) && $2+0 > tip[$1]+0 { print $1 " " tip[$1] " -> " $2 }' \
+    <(git show "$TESTED:${WRITTEN[0]}" | rows) <(rows < "${WRITTEN[0]}"))
   [ -z "$raised" ] || { echo "push: a limit rose against the tip, nothing pushed"; echo "$raised"; exit 1; }
 }
 
