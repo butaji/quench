@@ -135,7 +135,7 @@
   (let ((e (tab-get (types-in st tab) k))) (if (pair? e) (%cdr e) (keep-type tab k (make (fresh))))))
 (define (top! st) (-> (State) Type) (open! st -1))
 (define (any! st) (-> (State) Type) (open! st EVERY-KIND))
-(define (never! st) (-> (State) Type) (once! st CONSTS (quote %never) (fn (i) (Union i (quote never) (Parts (quote ()))))))
+(define (never! st) (-> (State) Type) (once! st MASKS (quote %never) (fn (i) (Union i (quote never) (Parts (quote ()))))))
 (define (var! st name) (-> (State sym) Type) (free-var! st name (%load st S-GROUP) (quote ())))
 (define (free-var! st name g done) (-> (State sym int (seq int)) Type) (shift k (NewVar name g done k)))
 (define (add-low! v t) (-> (Type Type) int) (shift k (LowTo (id-of v) t k)))
