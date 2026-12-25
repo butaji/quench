@@ -16,7 +16,7 @@
 (data (Control bare) (ControlOf (v Value)))
 (data (Looked bare) (LookedOf (run (-> ((or Frame nil)) (or nil AskedUnit)))))
 (data AskedUnit (AskedUnit (es (seq Entry)) (strs StrTree) (names (pair sym sym)) (a bool) (b bool) (c bool) (d bool) (e bool) (f bool) (ks (seq Known)) (fr (seq int)) (ws (seq (or sym nil))) (seen (seq SiteFact)) (t Stmt)))
-(define (sampled heat w) (-> (Heat Warm (-> (Look int int) any)) Routine) (changes heat) (fills w)
+(define (sampled heat w) (-> (Heat Warm (-> (Look int int) data)) Routine) (changes heat) (fills w)
   (fn (env this n a b c) ((ticked heat w a b c) env this n a b c)))
 (define (other-version heat cold unit) (-> (Heat Routine Asked) Routine) (changes heat)
   (entry (called heat cold (fn (a b c) (unit (quote ()) (quote ()) (quote ()))))))

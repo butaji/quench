@@ -1,5 +1,5 @@
 (data (Warm (made warm-new)) (Warm (run Routine) (left int) (cold Routine) (unit (or nil Asked)) (make (or nil (-> () Routine))) (heat (or nil Heat))))
-(data (Heat (made heat-at)) (Heat (compile (-> (AskedUnit) (-> (int) int))) (policy Policy) (fuel int) (kept (seq any)) (turn (-> (AskedUnit) (-> (int) int))) (desk (or nil Desk))))
+(data (Heat (made heat-at)) (Heat (compile (-> (AskedUnit) (-> (int) int))) (policy Policy) (fuel int) (kept (seq (or Value data block))) (turn (-> (AskedUnit) (-> (int) int))) (desk (or nil Desk))))
 (data (Desk state) (Desk (read (or nil (pair data Parsed))) (asks (seq (pair (-> () (or nil (-> (int) int))) (-> (int) int)))) (busy (seq Beside)) (full int)))
 (data (Held bare) (HeldAt (place int)))
 (data (Spot (made spot-new)) (Spot (run (or nil Turn)) (left int) (unit (or nil Looked)) (control Control) (heat Heat)))

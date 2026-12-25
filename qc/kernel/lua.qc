@@ -385,7 +385,7 @@
                     (b (step-if right sc (pos-at before sc) (as-reader y))))
                 (step-at (pos-at line sc) sc
                   (if (temps-on? sc)
-                      (fn (env) (let ((v (a env))) (begin (frame-temp-push! v) (let* ((r (b env)) (l (frame-temp-pop!))) (ap l r da db)))))
+                      (fn (env) (let ((v (a env))) (begin (frame-temp-push! v) (let* ((r (b env)) (l (frame-temp-pop! v))) (ap l r da db)))))
                       (site (op-at op ap da db) (Access a) (Access b))))))))))
 (define (site f x y) (-> (Pairwise Operand Operand) Code)
   (match x

@@ -168,7 +168,7 @@
               ((Arrow _ ps out _) (if (any? (fn (p) (match p ((Viewed _ _) #t) (else #f))) ps) (var! st (quote call)) out))
               (else (var! st (quote call)))))
          (cm (if (class-maker? st f env as) (classed-ts st as ts) (quote ()))))
-    (begin (use! st ft (Arrow (fresh) (if (pair? cm) cm ts) r (%load st S-ANSWER)) (quote call) 0 e) (if (pair? cm) (class-made! st as ts r) (if (own-state? st f) (own-only! st (quote state) r) (call-result! st f as env ft r))))))
+    (begin (use! st ft (Arrow (fresh) (if (pair? cm) cm ts) r (%load st S-ANSWER)) (quote call) 0 e) (if (pair? cm) (class-made! st as ts r) (if (own-state? st f) (own-given! st r) (call-result! st f as env ft r))))))
 (define (returns-name? x e) (-> (sym Expr) truth)
   (match e
     ((Name y) (%eq? x y))
@@ -277,7 +277,7 @@
           (else #f))
         #f)))
 (define (reader-gives! st r) (-> (State sym) Type) (let ((g (row-named (%load st S-GIVES) r))) (if (pair? g) (type-of-term! st (%cdr g)) (any! st))))
-(define (word-gives! st w) (-> (State StateWord) Type) (match w ((StateWord _ r) (if (%eq? r (%load st S-FN)) (reader-gives! st r) (any! st)))))
+(define (word-gives! st w) (-> (State StateWord) Type) (match w ((StateWord _ r) (if (%eq? r (%load st S-FN)) (reader-gives! st r) (type-of-term! st (quote (or data block fn)))))))
 (define (word-fits! st e w t) (-> (State Expr StateWord Type) int)
   (match w
     ((StateWord at r)
@@ -316,7 +316,7 @@
   (case k ((list) (kinds! st 8)) ((ptr) (kinds! st 16)) ((number) (kinds! st (%add 1 FLOAT-KIND))) (else (type-of-term! st k))))
 (define (near-lit? vs) (-> ((seq Term)) truth) (if (%null? vs) #f (let ((v (%car vs))) (if (%eq? (%kind v) (quote float)) (%eq (float-side v) NEAR) #f))))
 (define (result-of! st r args env) (-> (State sym (seq Expr) Env) Type)
-  (case r ((field seg any) (any! st)) ((data) (type-of-term! st (quote data))) ((forms) (type-of-term! st (quote (seq data)))) ((float) (kinds! st FLOAT-KIND)) ((from-int) (kinds! st NEAR)) ((left) (kinds! st (if (near-lit? (lit-in st (second args) env)) (%add NEAR NO-NUMBER) FLOAT-KIND))) ((sym) (kinds! st 4)) ((never) (never! st))
+  (case r ((field seg) (any! st)) ((any) (type-of-term! st (quote (or data block fn)))) ((shape) (kinds! st 16)) ((data) (type-of-term! st (quote data))) ((forms) (type-of-term! st (quote (seq data)))) ((float) (kinds! st FLOAT-KIND)) ((from-int) (kinds! st NEAR)) ((left) (kinds! st (if (near-lit? (lit-in st (second args) env)) (%add NEAR NO-NUMBER) FLOAT-KIND))) ((sym) (kinds! st 4)) ((never) (never! st))
           ((texts) (texts! st)) ((argv) (cell! st (kinds! st 4) (texts! st))) ((column) (column-type! st (second args))) ((truth) (type-of-term! st (quote bool))) ((bit) (type-of-term! st (quote bit)))
           ((failure) (type-of-term! st (quote (or sym (lits 0))))) ((maybe-float) (kinds! st (%add 64 FLOAT-KIND))) ((maybe-sym) (kinds! st 68)) (else (if (%eq? r (quote fn)) (open! st 32) (kinds! st 1)))))
 (define SIZE-TOP 140737488355328)

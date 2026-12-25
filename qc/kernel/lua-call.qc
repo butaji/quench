@@ -12,7 +12,7 @@
 (define (call-once f this args s) (-> (Value (seq Level) (seq Value) Site) Results) (begin (quote apart) (call-desc f this args s)))
 (define (all-once r) (-> (Results) (seq Value)) (begin (quote apart) (all-of r)))
 (define (call-direct f this n a b c s) (-> (Value (seq Level) (or int (seq Value)) Value Value Value Site) Results)
-  (if (fn? f) (f this n a b c) (call-desc f this (args-list n a b c) s)))
+  (if (fn? f) (let ((run f)) (run this n a b c)) (call-desc f this (args-list n a b c) s)))
 (define (call-few above s a b c f n) (-> ((seq Level) Site Value Value Value Value int) Results) (begin (quote apart) (call-desc f (%cons s above) (args-list n a b c) s)))
 (define (call-many above s a b c more f) (-> ((seq Level) Site Value Value Value (seq Value) Value) Results) (begin (quote apart) (call-desc f (%cons s above) (%cons a (%cons b (%cons c more))) s)))
 (define TAIL-NAME (%cons (quote %tail) EMPTY))
