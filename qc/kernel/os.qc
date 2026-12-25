@@ -23,9 +23,9 @@
 (os-words (fn (from to e) (%move to from (%sub e from))))
 (os.copy
  (fn (b)
-   (let ((n (if (%ptr? b) (if (%eq (%read 1 (%addr b)) K-STR) (%and (%shr (%word (%addr b)) HDR-SIZE-SHIFT) HDR-SIZE-MASK) (%len b)) (%len b))) (c (%alloc n)) (a (%addr b)) (d (%addr c))
-         (k (os-kind! d (%read 1 a))) (w (os-words (%add a WORD-BYTES) (%add d WORD-BYTES) (%add a (%shl (%add n 1) 3)))))
-     (%block-at b d))))
+   (if (if (%ptr? b) (%eq (%read 1 (%addr b)) K-STR) 0)
+       (let ((c (%blank (%byte-len b))) (a (%addr b)) (w (os-words (%add a WORD-BYTES) (%add (%addr c) WORD-BYTES) (%add a (%shl (%add 1 (os-block-size b)) 3))))) c)
+       (%grown b (%len b) (quote ())))))
 (os-move (fn (from i to j n) (%move (%add (os-text to) j) (%add (os-text from) i) n)))
 (os-size (fn (xs n) (if (%eq? (%kind xs) (quote list)) (os-size (%cdr xs) (%add n (if (%eq? (%kind (%car xs)) (quote sym)) (%byte-len (%car xs)) 1))) n)))
 (os-pour
@@ -48,7 +48,8 @@
        (if (%eq (%read 1 (%add a i)) c)
            (if (if (%eq ln 1) 1 (os-same t (%add i 1) w 1 ln)) i (os-seek t a w ln last (%add i 1) c))
            (os-seek t a w ln last (%add i (if (%lt (%add i 8) last) (os-first-in t i c) 1)) c)))))
-(os-first-in (fn (t i c) (let ((x (%xor (%get64 t i) (%mul c LOW-BYTES))) (z (%and (%shr (%and (%sub x LOW-BYTES) (%xor x -1)) 7) LOW-BYTES))) (if (%eq z 0) 8 (%and (%shr (%mul (%and z (%sub 0 z)) BYTE-PLACES) 56) 7)))))
+(os-first-in (fn (t i c) (os-byte-at (%add (os-text t) i) c)))
+(os-byte-at (fn (at c) (let ((x (%xor (%read 8 at) (%mul c LOW-BYTES))) (z (%and (%shr (%and (%sub x LOW-BYTES) (%xor x -1)) 7) LOW-BYTES))) (if (%eq z 0) 8 (%and (%shr (%mul (%and z (%sub 0 z)) BYTE-PLACES) 56) 7)))))
 (os-same (fn (s i n j ln) (if (%lt j ln) (if (%eq (%symbyte s i) (%symbyte n j)) (os-same s (%add i 1) n (%add j 1) ln) 0) 1)))
 (os-die (fn (why) (os-dies why)))
 ;; The words go out one by one, so an end takes no memory.

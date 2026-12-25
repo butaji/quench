@@ -190,7 +190,6 @@
         ((26) (convert v op H-EXTERN H-ANY)) ((27) (convert v op H-ANY H-EXTERN))
         ((28) (op-of v op 0 0 (list1 I32) (list1 (ref-type H-I31 0)) 0)) ((29 30) (op-of v op 0 0 (list1 (ref-type H-I31 1)) (list1 I32) F-LAZY))
         (else (wasm-bad "illegal opcode"))))))
-(define (list2-onto a b xs) (%cons a (%cons b xs)))
 (define (top-heap ts h)
   (cond ((%le 0 h) (if (%eq (type-kind (type-row ts h)) K-FUNC) H-FUNC H-ANY)) (else (case h ((-16 -13) H-FUNC) ((-17 -14) H-EXTERN) ((-23 -12) H-EXN) (else H-ANY)))))
 (define (convert v op from to) (changes v)
