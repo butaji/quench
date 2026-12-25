@@ -34,7 +34,7 @@
          (owners (times-in names)))
     (concat-map (fn (s)
       (let ((row (one-in s)))
-        (if (cond (all #t) ((unbound-row? row) #t) (else (%lt 0 (count-at owners (text-or-empty (kid row 1))))))
+        (if (cond (all #t) ((unbound-row? row) #t) ((head-is? (kid row 0) (quote needs-type)) #t) (else (%lt 0 (count-at owners (text-or-empty (kid row 1))))))
             (list1 (%cons (text-or-empty s) row)) (quote ()))))
       (type-faults (told-writes (kid x 1))))))
 (define (own-places x) (-> (data) Term) (map (fn (p) (%car p)) (residual-faults x)))
