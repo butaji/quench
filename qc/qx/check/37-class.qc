@@ -14,6 +14,8 @@
         (CkAloneWrong (quote literal-shared-wrong.qc) "a shared literal proof replaced the other component")
         (CkAlone (quote literal-tail.qc))
         (CkAloneWrong (quote literal-tail-wrong.qc) "a tail test lost its nonmatching payload type")
+        (CkAlone (quote pair-alternatives.qc))
+        (CkAloneWrong (quote pair-alternatives-wrong.qc) "a pair selected by its tail accepted the wrong head type")
         (CkAlone (quote project-pair.qc))
         (CkAloneWrong (quote project-head-wrong.qc) "a projected head lost its symbol type")
         (CkAloneWrong (quote project-tail-wrong.qc) "a projected tail lost its symbol type")

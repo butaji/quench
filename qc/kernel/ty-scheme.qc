@@ -92,15 +92,11 @@
                         (each (fn (x) (add-reader! w (copy-one! st sm #f x))) (rev (%load s 1))) w)))
            (else t)))
 (define (shape-key p t) (-> (truth Type) (or sym nil))
-  (match t ((Cell _ a _) (if p (head-key a) (quote cell)))
+  ;; Joining alternatives by tag alone creates pairs that never existed.
+  ;; With one identical tail, combining the possible heads is exact.
+  (match t ((Cell _ _ b) (if p (%symcat (quote c) (%sys-text (id-of b))) (quote cell)))
            ((Arrow _ ps _ _) (%symcat (quote f) (%sys-text (len ps)))) ((Tested _ x _) (%symcat (quote t) (%sys-text (test-id x))))
            ((Read _ at _) (%symcat (quote r) (%sys-text at))) ((Wrote _ at _ _) (%symcat (quote w) (%sys-text at))) (else (quote ()))))
-(define (head-key a) (-> (Type) sym)
-  (match a
-    ((Const _ v) (lit-key v))
-    ((Var _ _ _ _ _) (let ((ls (lows-of a))) (if (if (pair? ls) (%null? (%cdr ls)) #f) (match (%car ls) ((Const _ v) (lit-key v)) (else (quote cell))) (quote cell))))
-    (else (quote cell))))
-(define (lit-key v) (-> (Term) sym) (%symcat (quote c) (%sys-show v)))
 (define (into-groups k t gs) (-> (sym Type (seq Alike)) (seq Alike))
   (if (%null? gs) (list1 (Alike k (list1 t))) (match (%car gs) ((Alike j ts) (if (%eq? j k) (%cons (Alike k (%cons t ts)) (%cdr gs)) (%cons (%car gs) (into-groups k t (%cdr gs))))))))
 (define (rebuilt! st sm p all) (-> (State Schemer truth (seq Type)) (seq Type))
