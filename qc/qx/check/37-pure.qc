@@ -503,7 +503,7 @@
             (missing-residual-argument "(let ((g (fn (x) 42))) (g))" (mix-error residual-arity))
             (extra-residual-argument "(let ((g (fn (x) 42))) (g 2 3))" (mix-error residual-arity))
             (exact-residual-argument "(let ((g (fn (x) 42))) (g 2))" 42)
-            (call-with-a-name-the-body-binds "(let ((go (fn (n u) (let ((c (if (%eq n 1) 4 (p n)))) (if (%eq n 0) (go (p u) 2) (if (%eq n 1) (if (%eq c u) 5 6) (out (p u) (q u) (p n)))))))) (out (go x y) (go y x) (go 1 c)))" (let ((go:32. (fn (n u) (let ((c (if (%eq n 1) 4 (p n)))) (if (%eq n 0) (go:32. (p u) 2) (if (%eq n 1) (if (%eq c u) 5 6) (out (p u) (q u) (p n)))))))) (out (go:32. x y) (go:32. y x) (go:32. 1 c))))
+            (call-with-a-name-the-body-binds "(let ((go (fn (n u) (let ((c (if (%eq n 1) 4 (p n)))) (if (%eq n 0) (go (p u) 2) (if (%eq n 1) (if (%eq c u) 5 6) (out (p u) (q u) (p n)))))))) (out (go x y) (go y x) (go 1 c)))" (let ((go (fn (n u) (let ((v%641 (if (%eq n 1) 4 (p n)))) (if (%eq n 0) (go (p u) 2) (if (%eq n 1) (if (%eq v%641 u) 5 6) (out (p u) (q u) (p n)))))))) (out (go x y) (go y x) (go 1 c))))
             (fold-alias-loop "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) (%add a 2))))) (step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (w x) (w y)))"
                      (let ((step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (step x x) (step y y))))
             (fold-alias-first-arm "(let ((w (fn (a) (if (%lt 0 a) (step (%sub a 1) (%add a 2)) a))) (step (fn (n b) (if (%lt 0 n) (step (%sub n 1) (%add b 2)) b)))) (out (w x) (w y)))"
