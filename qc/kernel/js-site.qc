@@ -142,7 +142,6 @@
         ((if (dict? p) #t (not (plain-named? p))) (if (%null? (find p k)) (begin (link-on p) (chain-free? (%load p 1) k)) #f))
         (else (let ((s (shape-at (%load p T-SHAPE) k)))
                 (begin (link-on p) (if (%lt (%load s 2) 0) (chain-free? (%load p 1) k) (writable-node? s)))))))
-(define (writable-node? s) (-> (Shape) truth) (%eq (%and (%load s 3) (%add (%add SH-KEPT SH-ACCESSOR) 1)) 1))
 (define PLAIN-LINK (%or 1 LINKED))
 (define (site-learn c o k x)
   (if (if (%eq (%and (%load o 6) PLAIN-LINK) 1) (chain-free? (%load o 1) k) #f)
