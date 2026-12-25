@@ -5,4 +5,7 @@
     (Law (%symcat "door-refuses-" (%car c)) (if (%lt -1 (%find (outcome r) (cat (list "(" (%cdr c) " ")) 0)) #t (%symcat "the printer took " (%car c))))))
 (define (door-laws) (-> () (seq Law))
   (%cons (Law (quote door-takes-typed-values) (if (%lt -1 (%find (outcome (run-one (list (qx) (quote show) (quote untyped-term) "qc/qx/check/door/typed.term"))) "(" 0)) "the printer refused a program whose values all have their type" #t))
-         (map door-law (DOOR-CASES))))
+         (%cons (Law (quote door-takes-a-stated-type-variable) (if (%lt -1 (%find (general-shown "said") "(" 0)) "a function whose type states its variable was refused" #t))
+                (%cons (Law (quote door-refuses-every-kind-unsaid) (if (%lt -1 (%find (general-shown "unsaid") "(empty-facts carried" 0)) #t "a value of every kind passed without a type written in the source"))
+                       (map door-law (DOOR-CASES))))))
+(define (general-shown name) (-> (str) sym) (outcome (run-one (list (qx) (quote show) (quote untyped-term) (cat (list "qc/qx/check/door/general-" name ".qc"))))))
