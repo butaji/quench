@@ -485,6 +485,10 @@
             (nil-or-itself "(out (let ((v (f x))) (if (%null? v) (quote ()) v)))" (out (f x)))
             (false-or-itself "(out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #f) v)))" (out (f x)))
             (true-or-itself "(out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v)))" (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v))))
+            (said-of-a-proven-int "(let ((h (fn (x%1) (let ((v%2 (%add x%1 1))) (if (%lt v%2 5) (out (%said-int v%2) (g v%2)) (h (%said-int v%2))))))) (h (f 1)))"
+                     (let ((h (fn (v%k%449) (let ((v%k1%450 (%add v%k%449 1))) (if (%lt v%k1%450 5) (out v%k1%450 (g v%k1%450)) (h v%k1%450)))))) (h (f 1))))
+            (said-of-any-value "(let ((h (fn (x%1) (let ((v%2 (g x%1))) (out (%said-int v%2) (g v%2)))))) (all (h (f 1)) (h (f 2))))"
+                     (let ((h (fn (v%k%449) (let ((v%k%450 (g v%k%449))) (out (%said-int v%k%450) (g v%k%450)))))) (all (h (f 1)) (h (f 2)))))
             (one-body-two-types "(let ((a (fn (p%int) (let ((q (%store m 2 p%int))) (%load m 1)))) (b (fn (l%is8) (let ((r (%store m 2 l%is8))) (%load m 1))))) (out (a x) (a y) (b (f z)) (b (f w))))"
                      (let ((a (fn (v%k%129) (let ((q (%store m 2 v%k%129))) (%load m 1))))) (let ((b (fn (v%k%193) (let ((r (%store m 2 v%k%193))) (%load m 1))))) (out (a x) (a y) (b (f z)) (b (f w))))))
             (one-body-one-type "(let ((a (fn (p%int) (let ((q (%store m 2 p%int))) (%load m 1)))) (b (fn (l%int) (let ((r (%store m 2 l%int))) (%load m 1))))) (out (a x) (a y) (b (f z)) (b (f w))))"
