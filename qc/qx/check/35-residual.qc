@@ -1143,7 +1143,7 @@
                                     (e (%store c 3 0)) (f (%store c 4 0))) c))))
                     (choose (fn (x flag) (if flag (make x 7) (make x 8)))))
                 (fn (x) (%cons (choose x #t) (choose x #f)))) x))
-      "(%cons (make x 7) (make x 8))")
+      "(let ((v%1:16. (make x 7))) (let ((v%2:16. (make x 8))) (%cons v%1:16. v%2:16.)))")
     (extern-law img (quote mix-own-constant)
       (quote (let ((OWN (%cons (quote own) 0)) (TAIL (%cons 1 (quote own))))
                (fn (x) (%cons (%cons OWN (quote ())) (%cons 1 (%cons (%cons 2 (%cons OWN (quote ()))) (%cons TAIL x)))))))
