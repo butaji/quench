@@ -393,7 +393,7 @@
  (gives facts-with (pair lterm fxb)) (takes facts-with int data) (gives facts-context fxb) (takes facts-context int int) (takes analysis fxb lterm syms pins)
  (type cbind (pair sym (pair rterm (pair int nil)))) (type nmap (or nil (pair int (seq (pair sym (pair rterm (pair int nil))))) (block (rest nmap)))) (type needst (pair nmap (seq sym)))
  (takes need-in sxb needst rterm int) (gives need-in needst) (takes need-const sxb needst sym rterm int) (gives need-const needst) (takes place-all sxb nmap (seq sym)) (gives place-all (seq cbind))
- (takes const-placed sxb nmap sym rterm) (takes placed nmap rterm) (type smap (or nil (pair int (seq (pair sym sym))) (block (rest smap)))) (type rstate (pair smap int))
+ (takes const-placed sxb nmap sym rterm) (takes placed nmap rterm) (type smap (or nil (pair int (seq (pair sym sym))) (block (rest smap))))
  (gives rn-term (pair rterm renst)) (takes rn-term rterm renst) (gives rn-walk (pair rterm renst)) (takes rn-walk _ renst) (gives rn-bind (pair rbind renst)) (takes rn-bind rbind renst)
  (gives rn-op (pair rterm renst)) (takes rn-op _ renst) (type stores (or nil (pair int int) (block (rest stores)))) (takes zeros int int stores) (takes first-stores sym rterm int stores)
  (gives first-stores stores) (takes all-stored? int int stores) (gives short-name (pair sym renst)) (takes short-name sym renst) (gives renamed (pair sym renst)) (takes renamed sym renst)
