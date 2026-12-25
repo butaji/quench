@@ -240,10 +240,10 @@
     ((satisfies)
      (let* ((goal (st-ty-or env ty)) (fits (st-check env x goal)) (own (match (st-open (env-g env) goal) ((SObj _ index) (if (%null? index) index (tried (fn () (st-of env x (quote ())))))) (else (quote ())))))
        (if (%null? own) fits own)))
-    ((!) (gapped (env-g env) (st-of env x want)))
+    ((!) (let ((t (st-of env x want))) (if (claims-open? env) (without (env-g env) (gapless (env-g env) t) (quote (undefined null))) (gapped (env-g env) t))))
     (else
      (if (if (%null? ty) #f (match ty ((TName n _) (%eq? n (quote const))) (else #f))) (st-const env x)
-         (let* ((to (st-ty-or env ty)) (t (st-of env x to))) (cond ((all-sub? env t to) to) ((all-sub? env (without (env-g env) t (quote (undefined null))) to) (uni (%cons to (keep gap? (parts (env-g env) (gapped (env-g env) t)))))) (else (st-refuse env (cat (list "as says without a check that " (st-show t) " is " (st-show to)))))))))))
+         (let* ((to (st-ty-or env ty)) (t (st-of env x to))) (cond ((all-sub? env t to) to) ((claim-stands? env x ty) to) ((all-sub? env (without (env-g env) t (quote (undefined null))) to) (uni (%cons to (keep gap? (parts (env-g env) (gapped (env-g env) t)))))) (else (st-refuse env (cat (list "as says without a check that " (st-show t) " is " (st-show to)))))))))))
 (define (st-const env x) (-> (SEnv Expr) ST)
   (match x
     ((Array items _) (if (any? spread? items) (st-refuse env "a spread in as const is not checked yet") (STup (map (fn (i) (st-const env i)) items) 1)))

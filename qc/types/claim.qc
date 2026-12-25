@@ -1,0 +1,17 @@
+(define (sound-mod? env) (-> (SEnv) truth) (match (env-mod env) ((SMod _ src _ _ _ _ _ _) (says-sound? src))))
+(define (own-name? env n) (-> (SEnv sym) truth)
+  (if (not (%null? (env-bind env n))) #t (match (env-mod env) ((SMod _ _ _ _ vals links _ _) (if (nm-has? vals n) #t (nm-has? links n))))))
+(define (claims-open? env) (-> (SEnv) truth) (if (sound-mod? env) (not (any? (fn (n) (own-name? env n)) (quote (JSON Array Object TypeError)))) #f))
+(define (claim-stands? env x ty) (-> (SEnv Expr (or nil Ty)) truth)
+  (if (if (%null? ty) #t (not (claims-open? env))) #f
+      (let ((test (tested-by (from-json? x) ty (ident-of CLAIMED)))) (if (%null? test) #f (names-stand? env (claim-names test (quote ())) (quote ()))))))
+(define (names-stand? env names done) (-> (SEnv NameSet NameSet) truth)
+  (let ((due (keep (fn (n) (not (nm-has? done n))) (nm-rows (fn (r) (%car r)) names (quote ())))))
+    (if (%null? due) #t
+        (let ((tests (map (fn (n) (claim-test env n)) due)))
+          (if (any? (fn (t) (%null? t)) tests) #f (names-stand? env (claim-names tests (quote ())) (nm-fill done due)))))))
+(define (claim-test env name) (-> (SEnv sym) (or nil Expr))
+  (match (env-mod env)
+    ((SMod path _ body _ _ links _ _)
+     (if (if (inner-path? path) #t (if (nm-has? (env-tvs env) (%slice name 6 (%byte-len name))) #t (nm-has? links (%slice name 6 (%byte-len name))))) (quote ())
+         (claim-body body name)))))
