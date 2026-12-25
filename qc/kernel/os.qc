@@ -41,8 +41,8 @@
    (if (%lt last i) -1
        (if (%eq (%read 1 (%add a i)) c)
            (if (if (%eq ln 1) 1 (os-same t (%add i 1) w 1 ln)) i (os-seek t a w ln last (%add i 1) c))
-           (os-seek t a w ln last (%add i (if (%lt (%add i 8) last) (os-first-zero (%xor (%get64 t i) (%mul c LOW-BYTES))) 1)) c)))))
-(os-first-zero (fn (x) (let ((z (%and (%shr (%and (%sub x LOW-BYTES) (%xor x -1)) 7) LOW-BYTES))) (if (%eq z 0) 8 (%and (%shr (%mul (%and z (%sub 0 z)) BYTE-PLACES) 56) 7)))))
+           (os-seek t a w ln last (%add i (if (%lt (%add i 8) last) (os-first-in t i c) 1)) c)))))
+(os-first-in (fn (t i c) (let ((x (%xor (%get64 t i) (%mul c LOW-BYTES))) (z (%and (%shr (%and (%sub x LOW-BYTES) (%xor x -1)) 7) LOW-BYTES))) (if (%eq z 0) 8 (%and (%shr (%mul (%and z (%sub 0 z)) BYTE-PLACES) 56) 7)))))
 (os-same (fn (s i n j ln) (if (%lt j ln) (if (%eq (%symbyte s i) (%symbyte n j)) (os-same s (%add i 1) n (%add j 1) ln) 0) 1)))
 (os-die (fn (why) (os-dies why)))
 ;; The words go out one by one, so an end takes no memory.
