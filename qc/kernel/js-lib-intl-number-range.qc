@@ -31,7 +31,7 @@
 (define (nf-misc o k) (-> (NumberSlots sym) Cldr)
   (cldr-get (cldr-get (cldr-numbers (nfs-locale o)) "miscPatterns-numberSystem-latn") k))
 (define (nf-range-sep o) (-> (NumberSlots) sym)
-  (let ((pat (nf-misc o "range"))) (if (str? pat) (tsub (cldr-text-or pat "") 3 (- (tlen (cldr-text-or pat "")) 3)) EMPTY)))
+  (let ((pat (nf-misc o "range"))) (if (sym? pat) (tsub (cldr-text-or pat "") 3 (- (tlen (cldr-text-or pat "")) 3)) EMPTY)))
 (define (nf-spaced sep) (-> (sym) sym) (if (starts? " " sep) sep (%symcat " " (%symcat sep " "))))
 (define (nf-affixes ps) (-> ((seq NumPart)) Affix)
   (let* ((k (nf-affix-run ps)) (back (nf-affix-run (rev ps))) (n (%sub (len ps) back)))
