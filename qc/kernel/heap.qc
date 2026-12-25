@@ -10,9 +10,10 @@
    (let ((a (%addr b)) (n (%add a (%shl k 3))) (x (%poke n (%sub (%word a) (%shl k HDR-SIZE-SHIFT))))
           (s (%alloc 1)) (f (%store s 0 b)) (p (%add (%addr s) WORD-BYTES)) (y (gc-raw p n)))
      (%load s 0))))
+;; The word is a field of the block from here on, so it is stored as one: a raw write is taken to leave the fields as they are.
 (heap-inner!
  (fn (b k)
-   (let ((a (%addr b)) (p (%add a (%shl (%add k 1) 3))) (y (gc-raw p a))) b)))
+   (let ((p (%add (%addr b) (%shl (%add k 1) 3))) (y (%poke p b))) b)))
 (gc-at (fn (i) (%add (%state) (%shl i 3))))
 (gc-st (fn (i) (%word (gc-at i))))
 (gc-set (fn (i v) (%poke (gc-at i) v)))
