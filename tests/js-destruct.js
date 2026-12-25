@@ -44,4 +44,20 @@ for (let n = 1; n < 40; n++) {
   if (a !== same) throw new Error("equal texts of length " + n);
   for (let i = 0; i < n; i++) if (a === a.slice(0, i) + "z" + a.slice(i + 1)) throw new Error("texts of length " + n + " differ at " + i);
 }
+{
+  const said = [];
+  const t = (f) => { try { said.push(f()); } catch (e) { said.push(e.name); } };
+  t(() => { let a = 1, b = a + 1; return b; });
+  t(() => { let a = b, b = 1; return a; });
+  t(() => { let a = a, b = 1; return b; });
+  t(() => { let f = () => c, c = 3; return f(); });
+  t(() => { let f = () => c, g = f(), c = 3; return g; });
+  t(() => { const { x, y = x } = { x: 4 }, z = x + y; return z; });
+  t(() => { const a = 1, b = (() => { a = 2; })(); return b; });
+  t(() => { switch (1) { case 0: let q = 1, w = q; case 1: return w; } });
+  t(() => { let a = 1, b = eval("a + 1"); return b; });
+  t(() => { let s = 0; for (let i = 0, n = i + 3; i < n; i++) s += i; return s; });
+  const got = said.join("|"), want = "2|ReferenceError|ReferenceError|3|ReferenceError|8|TypeError|ReferenceError|2|3";
+  if (got !== want) throw new Error("one declaration, several names: " + got);
+}
   console.log(bad ? "destruct " + bad + " wrong" : "destruct ok"); if (bad) throw new Error("wrong"); })();

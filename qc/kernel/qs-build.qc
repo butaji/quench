@@ -43,6 +43,8 @@
     ((iconst) (bd-form! d (quote const) (no-for d) (no-for d) (if (%eq? (kid a 0) (quote i32)) (%and (int-in-term (kid a 1)) 4294967295) (int-in-term (kid a 1)))))
     ((f64const) (let ((x (kid a 0))) (bd-float! d (bd-form! d (quote const) (no-for d) (no-for d) (if (%eq? (%kind x) (quote float)) (%fbits x) (int-in-term x))))))
     ((ineg floor sqrt) (let ((x (bd-val! d (kid a 0)))) (bd-form! d op x (no-for d) 0)))
+;; Where the object made right after another stands. It is an object of its own, so no pass may see it as a place inside the other.
+    ((beside) (bd-form! d op (bd-val! d (kid a 0)) (no-for d) (int-in-term (kid a 1))))
     ((icmp fcmp) (let* ((x (bd-val! d (kid a 1))) (y (bd-val! d (kid a 2))) (v (bd-form! d op x y 0))) (begin (%store v I-CC (cond-code (name-in-term (kid a 0)))) v)))
     ((load) (let ((t (kid a 0)))
       (if (%eq? (%kind t) (quote int)) (let ((v (bd-load! d 8 (kid a 1) #f (kid a 2) (kid a 3)))) (begin (told-kind! v (int-in-term t)) v))

@@ -26,7 +26,7 @@
 (define (proto-set-or-throw r o p)
   (if (set-proto o p) 0 (throw-type-in r (quote not-extensible))))
 (define (create-object p ps)
-  (let ((o (mkobj (need-proto p) (quote object) (quote ())))) (if (%null? ps) o (define-props o ps))))
+  (let ((o (object-from (need-proto p)))) (if (%null? ps) o (define-props o ps))))
 
 (define (object-static-rows r)
   (list (bi3 "defineProperty" 3 this-any arg-any arg-any arg-any
