@@ -125,6 +125,8 @@
           (read-handed-over (fn (x b) (let ((g (fn (n c) (if (%eq? n 0) (%load c 1) (g (%sub n 1) c))))) (let ((a (%load b 1))) (%cons a (%cons (g x b) (g 7 b))))))
                             (fn (x b) (let ((g (fn (n given%0) (if (%eq? n 0) given%0 (g (%sub n 1) given%0))))) (let ((a (%load b 1))) (%cons a (%cons (g x a) (g 7 a)))))))
           (read-of-a-pair-beside-a-call (fn (x p) (let ((a (x (x 0) (%car p)))) (%cons a (%car p)))) (fn (x p) (let ((read%0 (%car p))) (let ((a (x (x 0) read%0))) (%cons a read%0)))))
+          (less-than-a-number-is-not-that-number (fn (e n) (if (%lt n 2) (if (%eq n 0) (quote a) (quote b)) (quote c))) same)
+          (equal-to-a-number-answers-the-next (fn (e n) (if (%eq? n 2) (if (%eq? n 0) (quote a) (quote b)) (quote c))) (fn (e n) (if (%eq? n 2) (quote b) (quote c))))
           (read-on-both-ways (fn (x p) (let ((v (if (x 0) (%cons (%car p) 1) (%cons 2 (%car p))))) (%cons v (%car p))))
                              (fn (x p) (let ((read%0 (%car p))) (let ((v (if (x 0) (%cons read%0 1) (%cons 2 read%0)))) (%cons v read%0)))))
           (read-on-one-way (fn (x p) (let ((v (if (x p) (%cons (%car p) 1) 2))) (%cons v (%car p)))) same)
