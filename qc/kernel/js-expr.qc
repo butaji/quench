@@ -47,7 +47,7 @@
       ((1) (let ((a (cx (kid es 0) sc))) (fn (env) (let ((x (a env))) (mkarray1 (realm-here rm) x)))))
       ((2) (let ((a (cx (kid es 0) sc)) (b (cx (kid es 1) sc))) (fn (env) (let* ((x (a env)) (y (b env))) (mkarray2 (realm-here rm) x y)))))
       ((3) (let ((a (cx (kid es 0) sc)) (b (cx (kid es 1) sc)) (c (cx (kid es 2) sc))) (fn (env) (let* ((x (a env)) (y (b env)) (z (c env))) (mkarray3 (realm-here rm) x y z)))))
-      ((0) (let ((xs (cx-args es sc))) (fn (env) (mkarray-in (realm-here rm) (xs env)))))
+      ((0) (if (%null? es) (fn (env) (mkarray0 (realm-here rm))) (let ((xs (cx-args es sc))) (fn (env) (mkarray-in (realm-here rm) (xs env))))))
       (else (let ((xs (cx-args es sc))) (fn (env) (mkarray-of (realm-here rm) n (xs env))))))))
 (data (RxSlot state) (RxSlot (prog (or nil ReProg))))
 (define (cxk-regexp e sc) (let ((p (name-of (kid e 1))) (f (name-of (kid e 2))) (rm (sc-realm sc)) (bx (RxSlot (quote ()))))

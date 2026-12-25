@@ -57,6 +57,7 @@
              (smoke (quote js-hot-class) (ran-nth rs 7) (quote "js hot class ok") (quote out))
              (smoke (quote js-prototype-changes) (ran-nth rs 7) (quote "js prototypes ok\njs prototypes ok") (quote out))
              (smoke (quote js-arguments) (ran-nth rs 7) (quote "js arguments ok\njs arguments ok") (quote out))
+             (smoke (quote js-http2) (ran-nth rs 7) (quote "js http2 ok\njs http2 ok") (quote out))
              (smoke (quote js-regexp-ways) (ran-nth rs 7) (quote "js regexp ways ok\njs regexp ways ok") (quote out))
              (smoke (quote js-proto-kin) (ran-nth rs 7) (quote "js proto kin ok\njs proto kin ok") (quote out))
              (smoke (quote js-int-bits) (ran-nth rs 7) (quote "js int bits ok\njs int bits ok") (quote out))
