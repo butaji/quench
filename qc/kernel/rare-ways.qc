@@ -66,6 +66,6 @@
         ((rw-open? t) (let ((l (lone-let t))) (if (pair? l) (rw-let st own (kp-name l) (kp-value l) (rw-walk st own (kp-body l) k g defs)) (list2-onto t t defs))))
         (else (rw-leaf t k g defs))))
 (define (rw-let st own x e w)
-  (if (rw-ends? e) (let ((gx (rw-rest st own x w))) (if (rw-mixed? e) (rw-sided gx x e w) (rw-ended gx e (rw-walk st own e (%cons x (rw-fast w)) gx (rw-kept gx x w)))))
+  (if (rw-end? e) (let ((gx (rw-rest st own x w))) (if (rw-mixed? e) (rw-sided gx x e w) (rw-ended gx e (rw-walk st own e (%cons x (rw-fast w)) gx (rw-kept gx x w)))))
       (rw-inside x e w)))
 (define (rw-mixed? e) (if (if-term? e) (if (rw-ends? (caddr e)) #f (says-name? (quote arith-rare) (cadddr e))) #f))
