@@ -38,4 +38,10 @@ const real = Array.prototype[Symbol.iterator]; Array.prototype[Symbol.iterator] 
 (async () => { let n = 0; for (let k = 0; k < 500; k++) for await (const x of [1, Promise.resolve(2)]) n += x; is("for await", n, 1500);
   const later = async (v) => { let r = []; for (const x of v) r.push(await x); return r; }; let r; for (let i = 0; i < 300; i++) r = await later([1, Promise.resolve(2), 3]); is("await inside for-of", r, [1, 2, 3]);
   const g = function* (v) { for (const x of v) yield x * 2; }; for (let i = 0; i < 300; i++) r = [...g([1, 2])]; is("yield inside for-of", r, [2, 4]);
+// Texts compared from their last word: every length and every place of a difference.
+for (let n = 1; n < 40; n++) {
+  const a = "x".repeat(n), same = (a + "y").slice(0, n);
+  if (a !== same) throw new Error("equal texts of length " + n);
+  for (let i = 0; i < n; i++) if (a === a.slice(0, i) + "z" + a.slice(i + 1)) throw new Error("texts of length " + n + " differ at " + i);
+}
   console.log(bad ? "destruct " + bad + " wrong" : "destruct ok"); if (bad) throw new Error("wrong"); })();
