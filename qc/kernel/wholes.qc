@@ -48,7 +48,7 @@
         t)))
 (define (counted-on t f ps p end out on) (-> (rlet sym names sym float rterm rterm) rlet)
   (let* ((i (place-in ps p 0)) (again (args-at f i on (quote ()))) (way (if (pair? again) (one-step p (%car again)) 0.0)) (g (%symcat f (quote %whole))))
-    (if (if (%lt i 0) #f (if (counts-by? p way again) (counts-only? f p out on (len again)) #f))
+    (if (if (if (%lt i 0) #t (says-name? g t)) #f (if (counts-by? p way again) (counts-only? f p out on (len again)) #f))
         (let* ((sure? (fn (c) (reaches? end way c))) (u (calls-put f g i sure? in-whole t)))
           (if (%eq (occ g u) 0) t (with-count u (list g (list (quote fn) ps (counted-round f g ps p (%f2i end) (%f2i way) i out on))))))
         t)))

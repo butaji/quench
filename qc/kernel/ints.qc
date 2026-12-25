@@ -3,12 +3,14 @@
 (data (FnTab bare) (InFns (words (block (rest (or (lits 0) (seq (pair (or int sym) FnAt))))))))
 (data Ints (Ints (level (-> (sym) int)) (quiet Marks) (raw Marks) (gives (-> (sym) int))))
 (data Calls (Loud) (Quiet (names (seq sym))))
-(cells NOT-INT SOME-INT SMALL-INT FLOAT NEVER-SEEN SHORT-INT)
+;; What the printer knows of a name: a number of some width, a value that never points into the heap, one that always does, or (NOT-INT) one that only the run can tell.
+(cells NOT-INT SOME-INT SMALL-INT FLOAT NEVER-SEEN SHORT-INT PLAIN OBJECT)
 (define SHORT-MOST 2147483647)
 (define (items-from d n) (-> (Term int) (seq data)) (if (%eq n 0) (all-kids d) (if (pair? d) (items-from (%cdr d) (%sub n 1)) (quote ()))))
-(define (one-name d) (-> (Term) (seq sym)) (if (%eq? (%kind d) (quote sym)) (%cons d (quote ())) (quote ())))
+(define (one-name d) (-> (Term) (seq sym)) (if (if (%eq? (%kind d) (quote sym)) (not (if (%eq? d #t) #t (%eq? d #f))) #f) (%cons d (quote ())) (quote ())))
 (define (names-of ds) (-> ((seq data)) (seq sym)) (if (%null? ds) (quote ()) (app (one-name (%car ds)) (names-of (%cdr ds)))))
 (define (over f acc xs) (if (%null? xs) acc (over f (f (%car xs) acc) (%cdr xs))))
+(define (no-name? x) (-> (sym) truth) (%eq (%byte-len x) 0))
 (define (mark-of t x none) (-> (Marks (or int sym) int) int) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) none)))
 (define (fn-at t x) (-> (FnTab sym) (seq FnAt)) (let ((e (tab-get t x))) (if (pair? e) (%cons (%cdr e) (quote ())) (quote ()))))
 (define (fn-table fns) (-> ((seq FnAt)) FnTab)
@@ -30,7 +32,7 @@
         (else (Loud))))
 (define (quiet-op? h) (-> (data) truth)
   (case h
-    ((%add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %eq? %kindeq %null? %ptr? %flt %fle %feq %fadd %fsub %fmul %fdiv %fsqrt %ffloor %i2f %f2i
+    ((%add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %eq? %kindeq %null? %ptr? %small? %flt %fle %feq %fadd %fsub %fmul %fdiv %fsqrt %ffloor %i2f %f2i
       %len %byte-len %symbyte %byte-set %get32 %get64 %put32 %put64 %car %cdr %cdr! %load %store %at %at! %peek %word %poke %read %write %fetch %addr %block-at %as-block %head %state %madvise %written %give %given) #t)
     (else #f)))
 (define (quiet-fns fns) (-> ((seq FnAt)) Marks)
@@ -75,11 +77,17 @@
 (define (words-to ps as raw acc) (-> ((seq sym) (seq data) Marks (seq sym)) (seq sym))
   (if (if (%null? ps) #t (%null? as)) acc
       (words-to (%cdr ps) (%cdr as) raw (if (if (%eq? (%kind (%car as)) (quote int)) #t (all-marked? raw (one-name (%car as)))) acc (%cons (%car ps) acc)))))
-(define (raw-counted fns closed? n) (-> ((seq FnAt) (-> (sym) truth) Noted) Marks)
+(define (counted-on at wide? calls counted) (-> (FnTab (-> (sym) bool) (seq (pair sym (seq data))) (seq sym)) Marks)
+  (let* ((used (marked counted)) (more (over (fn (c out) (over (fn (f more) (match f ((FnAt _ ps _) (counted-args ps (%cdr c) wide? used more)))) out (fn-at at (%car c)))) (quote ()) calls)))
+    (if (%null? more) used (counted-on at wide? calls (app more counted)))))
+(define (counted-args ps as wide? used acc) (-> ((seq sym) (seq data) (-> (sym) bool) Marks (seq sym)) (seq sym))
+  (if (if (%null? ps) #t (%null? as)) acc
+      (counted-args (%cdr ps) (%cdr as) wide? used (if (marked? used (%car ps)) (over (fn (a out) (if (marked? used a) out (if (wide? a) (%cons a out) out))) acc (one-name (%car as))) acc))))
+(define (raw-counted fns closed? wide? n) (-> ((seq FnAt) (-> (sym) truth) (-> (sym) bool) Noted) Marks)
   (match n
     ((Noted _ counted made calls)
-     (let ((used (marked counted)))
-       (settled-raws (fn-table fns) calls made (over (fn (f acc) (match f ((FnAt x ps body) (if (if (closed? x) (not (mem? x (tail-calls body (quote ())))) #f) (app (keep (fn (p) (marked? used p)) ps) acc) acc)))) (quote ()) fns))))))
+     (let* ((at (fn-table fns)) (used (counted-on at wide? calls counted)))
+       (settled-raws at calls made (over (fn (f acc) (match f ((FnAt x ps body) (if (if (closed? x) (not (mem? x (tail-calls body (quote ())))) #f) (app (keep (fn (p) (marked? used p)) ps) acc) acc)))) (quote ()) fns))))))
 (define (settled-raws at calls made mine) (-> (FnTab (seq (pair sym (seq data))) (seq sym) (seq sym)) Marks)
   (let* ((raw (marked (app mine made)))
          (words (marked (over (fn (c out) (over (fn (f more) (match f ((FnAt _ ps _) (words-to ps (%cdr c) raw more)))) out (fn-at at (%car c)))) (quote ()) calls)))
@@ -93,14 +101,14 @@
   (settled-marks (over (fn (f acc) (match f ((FnAt x _ body) (if (if (%eq (raw-kind (level x)) kind) (if (%eq kind 1) (tail-counts? body) #t) #f) (%cons (%cons x (tail-calls body (quote ()))) acc) acc)))) (quote ()) fns)))
 (define (raw-by fns level open n) (-> ((seq FnAt) (-> (sym) int) Marks Noted) Marks)
   (let* ((given (match n ((Noted given _ _ _) (marked given)))) (closed? (fn (x) (if (marked? open x) #f (not (marked? given x))))))
-    (raw-fns fns level closed? (raw-counted fns closed? n))))
+    (raw-fns fns level closed? (raw-counted fns closed? (fn (x) (if (%eq (raw-kind (level x)) 1) #t #f)) n))))
 (define (raw-digits ps level used unit) (-> ((seq sym) (-> (sym) int) Marks int) int)
   (if (if (%null? ps) #t (%lt 4398046511104 unit)) 0 (%add (%mul unit (let ((k (raw-kind (level (%car ps))))) (if (if (%eq k 1) (marked? used (%car ps)) #t) k 0))) (raw-digits (%cdr ps) level used (%shl unit 2)))))
 (define (tail-calls t acc) (-> (Term (seq sym)) (seq sym))
   (cond ((%eq? (kid t 0) (quote let)) (tail-calls (kid t 2) acc)) ((%eq? (kid t 0) (quote if)) (tail-calls (kid t 2) (tail-calls (kid t 3) acc)))
         ((%eq? (kid t 0) (quote call)) (let ((f (one-name (kid t 1)))) (if (%null? f) (%cons (quote call) acc) (app f acc)))) (else acc)))
 (define (level-of k lo hi) (-> (int int int) int)
-  (case k ((0) NEVER-SEEN) ((1) (if (if (%le 0 lo) (%le hi SHORT-MOST) #f) SHORT-INT (if (if (fits-word? lo) (fits-word? hi) #f) SMALL-INT SOME-INT))) ((2) FLOAT) (else NOT-INT)))
+  (case k ((0) NEVER-SEEN) ((1) (if (if (%le 0 lo) (%le hi SHORT-MOST) #f) SHORT-INT (if (if (fits-word? lo) (fits-word? hi) #f) SMALL-INT SOME-INT))) ((2) FLOAT) (else (cond ((%eq (%and k 7) 0) (if (%lt k 64) OBJECT NOT-INT)) ((%eq (%and k 188) 0) (if (if (%eq (%and k 1) 0) #t (if (fits-word? lo) (fits-word? hi) #f)) PLAIN NOT-INT)) (else NOT-INT)))))
 ;; The facts of a function's name are of what it gives back; the name itself is a pointer.
 (define (ints-of t level open) (-> (data (-> (sym) int) Marks) Ints)
   (let* ((fns (fns-in t (quote ()))) (named (marked (map (fn (f) (fn-name f)) fns))))

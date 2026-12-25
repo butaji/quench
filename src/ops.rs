@@ -90,6 +90,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%write", |m, a| { let b = int(m, a[2])?.to_le_bytes(); unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), addr(m, a[1])? as *mut u8, int(m, a[0])? as usize) } Ok(a[2]) }),
     ("%fetch", |_, _| Ok(W::ZERO)),
     ("%ptr?", |_, a| Ok(W::bool(a[0].is_ptr()))),
+    ("%small?", |_, a| Ok(W::bool(a[0].is_small()))),
     ("%addr", |_, a| Ok(W::uint(if a[0].is_ptr() { a[0].payload() } else { 0 }))),
     // A program chooses the number in a boxed integer, so a head is an object or nothing.
     ("%head", |_, a| if a[0].is_ptr() { let w = mem::get(a[0], 1); Ok(if w.is_ptr() && mem::kind_of(a[0]) != K_INT64 { w } else { W::NIL }) } else { Err(fault_text(const { layout("F-BLOCK") }, a[0]).into()) }),
@@ -109,9 +110,8 @@ pub const OPS: &[(&str, OpFn)] = &[
 pub const ROWS: &str = include_str!("../qc/kernel/ops.qc");
 /// The arity of the op NAME, as qc/kernel/ops.qc states it.
 pub fn arity(name: &str) -> Option<usize> {
-    let src = ROWS;
-    let at = src.find(&format!("({} ", own(name)))? + own(name).len() + 2;
-    src[at..].split([' ', ')']).next()?.parse().ok()
+    let at = ROWS.find(&format!("({} ", own(name)))? + own(name).len() + 2;
+    ROWS[at..].split([' ', ')']).next()?.parse().ok()
 }
 fn own(name: &str) -> &str { match name { "%slot" => "%load", "%slot!" => "%store", _ => name } }
 
