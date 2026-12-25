@@ -6,6 +6,7 @@ t() { ok target/quench-dev "$@"; }
 same() { n=$1; shift; target/quench-dev "$@" --experimental-transform-types "tests/$n.ts" | ok cmp - "tests/$n.expected" || { bad=1; types=1; }; }
 t tests/lua-hot-function.lua
 t tests/lua-hot-loop.lua
+t tests/lua-loop-recursion.lua
 t tests/lua-hot-fill.lua
 t tests/lua-gc-asleep.lua
 t tests/lua-gc-asked.lua
