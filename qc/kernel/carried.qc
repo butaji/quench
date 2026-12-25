@@ -4,7 +4,6 @@
 (define (fact-now s x) (let ((e (names-get (sn-facts s) x))) (if (pair? e) (%cdr e) NEVER-FACTS)))
 (define (fact-kept was now) (if (no-value? (facts-meet was now)) #t (facts-same? (facts-join was (typed-as was now)) was)))
 (define (typed-as was now) (-> (FactSet FactSet) FactSet) (if (all? (fn (d) (any? (fn (e) (%eq? (type-said d) (type-said e))) (facts-declared was))) (facts-declared now)) (if (pair? (facts-declared now)) (facts-as-declared now (facts-declared was)) now) now))
-(define (type-said d) (-> (sym) sym) (%slice d 0 (%find d "." 0)))
 (define (names-fn t acc) (cond ((not (pair? t)) acc) ((%eq? (%car t) (quote quote)) acc) (else (fold-term names-fn (if (%eq? (%car t) (quote let)) (app (map (fn (b) (%car b)) (keep (fn (b) (fn-term? (cadr b))) (cadr t))) acc) acc) t))))
 (define (bound-to t x) (cond ((not (pair? t)) (quote ())) ((%eq? (%car t) (quote quote)) (quote ())) (else (let ((own (if (%eq? (%car t) (quote let)) (keep (fn (b) (%eq? (%car b) x)) (cadr t)) (quote ())))) (if (pair? own) (cadr (%car own)) (fold-term (fn (e got) (if (%null? got) (bound-to e x) got)) (quote ()) t))))))
 (define (step-balance st before after who) (changes st)

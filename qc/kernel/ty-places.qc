@@ -47,7 +47,8 @@
     (%cons m (if (%eq (facts-kinds f) KD-BLOCK) (%cons (facts-room f) (%cons (facts-most f) (%cons (quote ()) ds)))
                  (%cons (facts-low f) (%cons (facts-high f) (%cons (facts-names f) ds)))))))
 (define (list-named n) (-> (sym) sym) (if (%eq (%symbyte n 0) 40) (if (%lt 60 (%byte-len n)) (%symcat "list/" (%sys-text (%hash n))) (%symbytes (map (fn (b) (case b ((40) 60) ((32 46) 47) ((58 37 62) 43) (else b))) (keep (fn (b) (case b ((34 41) #f) (else #t))) (bytes-on n 0 (quote ())))))) n))
-(define (declared-as ts own source) (-> ((seq Type) sym sym) (seq sym)) (map (fn (n) (declared-of n source)) (fold (fn (n ns) (if (mem? n ns) ns (%cons n ns))) (quote ()) (concat-map (fn (t) (types-named t own)) ts))))
+(define (declared-as ts own source) (-> ((seq Type) sym sym) (seq sym)) (few-names source (fold (fn (n ns) (if (mem? n ns) ns (%cons n ns))) (quote ()) (concat-map (fn (t) (types-named t own)) ts))))
+(define (few-names source ns) (-> (sym (seq sym)) (seq sym)) (map (fn (n) (declared-of n source)) (if (if (%lt NAMES-MOST (len ns)) #t (mem? (quote or) ns)) (list1 (quote or)) ns)))
 (define (types-named t own) (-> (Type sym) (seq sym))
   (match t
     ((Union _ n ps) (if (open-name? n) (concat-map (fn (p) (types-named p own)) (all-of ps)) (list1 (list-named n))))

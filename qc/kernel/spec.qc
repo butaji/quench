@@ -23,7 +23,7 @@
 (define (emit st e kinds) (emit-as st (quote v) e kinds))
 (define (emit-as st base e kinds) (late (bound-told st base e kinds) kinds))
 (define (bound-as st base e) (bound-told st base e KD-ALL))
-(define (bound-told st base e kinds) (changes st) (let ((n (born-with (fresh-text st base) (facts-meet (facts-given (%load st R-GIVES) e) (facts-kind kinds))))) (begin (buf! st (%cons (let-bind n e) (%load st R-BUF))) n)))
+(define (bound-told st base e kinds) (changes st) (let ((n (born-with (fresh-text st base) (maker-told (%load st R-GIVES) base (facts-meet (facts-given (%load st R-GIVES) e) (facts-kind kinds)))))) (begin (buf! st (%cons (let-bind n e) (%load st R-BUF))) n)))
 (define (sp-term st t env lt ln) (changes st) (%car (sp-ends st t env lt ln)))
 (define (sp-ends st t env lt ln) (changes st) (scoped st ln (cell (fn (u) (%cdr (lifted-late st (sp st t env lt ln) lt))))))
 (define (scoped st line work) (changes st)
