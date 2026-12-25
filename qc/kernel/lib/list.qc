@@ -114,3 +114,4 @@
 (define (after-last b s i) (-> (int sym int) int) (if (%lt 0 i) (if (%eq (%symbyte s (%sub i 1)) b) i (after-last b s (%sub i 1))) 0))
 (define (magnitude n) (-> (int) int) (if (%lt n 0) (%sub 0 n) n))
 (define (list2-onto a b xs) (%cons a (%cons b xs)))
+(define (place-among k ks at) (-> (sym (seq sym) int) int) (if (%null? ks) -1 (if (%eq? (%car ks) k) at (place-among k (%cdr ks) (%add at 1)))))

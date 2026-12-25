@@ -126,7 +126,7 @@
 (define (branching? e) (-> (Expr) truth)
   (match e ((If _ _ _) #t) ((Let bs b) (match (join-in bs) ((Join _ _ _) #t) (else (branching? b)))) (else #f)))
 (define (value-of-name cx x e) (-> (PCx sym Expr) (or sym int)) (fills cx)
-  (if (if (%eq (name-level cx x) FLOAT) (branching? e) #f) (merged cx e RAW-FLOAT) (value cx e)))
+  (let ((l (name-level cx x))) (if (if (branching? e) (if (%eq l FLOAT) #t (int-fact? l)) #f) (merged cx e (if (%eq l FLOAT) RAW-FLOAT RAW-INT)) (value cx e))))
 ;; What every end of E gives is a number, and one of them makes it: the number itself goes to the join, in no word.
 (define (join-kind cx e) (-> (PCx Expr) int) (if (makes-int? e) (if (ends-int? cx e) RAW-INT 0) 0))
 (define (int-op? o) (-> (sym) truth)

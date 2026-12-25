@@ -348,3 +348,11 @@
                                (if (if (%eq? cx cy) (%lt (%load p B-N) (%load q B-N)) cy) (after-of p (after-of q done)) (after-of q (after-of p done)))))
                             ((one-way? b) (after-of (edge-to (edge-at b 0)) done))
                             (else done))))))
+;; A way to a block that only goes on leads to where that block goes, so a loop whose way back does nothing is one block.
+(define (goes-on? b) (-> (Blk) truth) (if (%load b B-COLD) #f (if (%null? (%load b B-PARAMS)) (if (one-way? b) (one? (%load b B-BODY)) #f) #f)))
+(define (straight! e n) (-> (Edge int) int) (changes e)
+  (let ((b (edge-to e)))
+    (if (if (%lt n MOST) (goes-on? b) #f)
+        (let ((on (edge-at b 0))) (if (%eq? (edge-to on) b) n (begin (%store e E-TO (edge-to on)) (%store e E-ARGS (edge-args on)) (each (fn (x) (used! x 1)) (edge-args on)) (straight! e (%add n 1))))) n)))
+(define (straightened! f) (-> (Fn) int) (changes f)
+  (if (%lt 0 (fold (fn (k n) (fold (fn (e n) (%add n (straight! e 0))) n (%load (order-at f k) B-SUCC))) 0 (range 0 (order-len f)))) (begin (walk! f) (preds! f)) 0))
