@@ -59,7 +59,6 @@
         (if (pair? (names-get (%load w HD-LIFT) g)) 0
             (let* ((top (pair? (found-at (%load h HD-TOPS) g))) (cs (if top (quote ()) (keep (fn (c) (not (%eq? c g))) (hd-holds h l)))))
               (begin (%store w HD-LIFT (names-put (%load w HD-LIFT) g (%cons (if top g (fresh st (quote f))) cs))) 0))) 0)))
-;; A function that names itself is itself once lifted: its own name is never handed on as a value.
 (define (hd-own? h g l) (-> (HdSeen sym rlam) truth) (hd-only? h (hm-new 8) g (len (cadr l)) (caddr l)))
 (define (hd-holds h l) (-> (HdSeen rlam) names) (let ((in (hm-new 64))) (begin (fx-names in l) (hd-free h in l (quote ())))))
 (define (hd-free h in t got) (-> (HdSeen nints rterm names) names)
