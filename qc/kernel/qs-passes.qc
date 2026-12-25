@@ -28,7 +28,7 @@
 ;; A call of the QC body of an operation, with what is renamed already.
 (define (body-call cx op es) (-> (PCx sym (seq Expr)) Expr) (fills cx) (Apply (rename cx (Name (body-name op))) es))
 (define (rename-es cx es) (-> (PCx (seq Expr)) (seq Expr)) (fills cx) (map (fn (e) (rename cx e)) es))
-(define PRINTER-OPS (quote ((%at 2 (ptr int) field 0 none) (%at! 3 (ptr int) field 0 none) (%gstore 1 () any 1 none) (%fneg 1 (float) float 0 none) (%give 1 () any 1 none) (%given 0 () any 1 none) (%code 1 (any) int 0 none) (%code-of 1 (any) int 0 none) (%cap 2 (any int) any 0 none))))
+(define PRINTER-OPS (quote ((%at 2 (ptr int) field 0 none) (%count 2 (ptr int) field 0 none) (%at! 3 (ptr int) field 0 none) (%gstore 1 () any 1 none) (%fneg 1 (float) float 0 none) (%give 1 () any 1 none) (%given 0 () any 1 none) (%code 1 (any) int 0 none) (%code-of 1 (any) int 0 none) (%cap 2 (any int) any 0 none))))
 (define PRINTED-ROWS (op-tree (app (all-kids OPS) (all-kids PRINTER-OPS))))
 (define (op-field op i) (-> (sym int) data) (let ((r (nm-get PRINTED-ROWS op (quote ())))) (if (pair? r) (kid r i) (fail (list (quote op-without-a-row) op)))))
 (define (head-fresh? h) (-> (data) truth) (if (sym? h) (let ((x (name-in-term h))) (if (nm-has? PRINTED-ROWS x) (makes-fresh? x) #f)) #f))
@@ -36,7 +36,7 @@
 (define (makes-fresh? op) (-> (sym) truth)
   (case (name-in-term (op-field op 5)) ((block copy bytes) #t) ((none pair text data) #f) (else (fail (list (quote op-fresh-unknown) op)))))
 (define (rename-op cx op0 es) (-> (PCx sym (seq Expr)) Expr) (fills cx)
-  (let ((op (if (case (num-at cx TYPED) ((0) #f) ((1) (fixed-index? cx (nth-expr es 1))) (else #t)) (proven-op op0) (tested-op op0))))
+  (let ((op (if (case (num-at cx TYPED) ((0) #f) ((1) (fixed-index? cx (nth-expr es 1))) (else #t)) (proven-op op0 (nth-expr es 1)) (tested-op op0))))
     (rename-named cx op es)))
 (define (fixed-names! cx xs bs) (-> (PCx (seq sym) (seq Bind)) int) (fills cx)
   (if (if (%null? xs) #t (%null? bs)) 0 (begin (bind-stated! cx (%car bs)) (fixed-name! cx (%car xs) (bind-value (%car bs))) (fixed-names! cx (%cdr xs) (%cdr bs)))))
@@ -67,7 +67,9 @@
   (match x
     ((Name a) (match e ((Op op es) (if (%eq? op (quote %len)) (match (nth-expr es 0) ((Name b) (%eq? a b)) (else #f)) #f)) (else #f)))
     (else #f)))
-(define (proven-op op) (cond ((%eq? op (quote %load)) (quote %at)) ((%eq? op (quote %store)) (quote %at!)) (else (tested-op op))))
+;; A field that always holds a count of words in memory is read by an operation that says so.
+(define (count-field? e) (-> (Expr) truth) (match e ((Name x) (%eq? x (quote T-N))) (else #f)))
+(define (proven-op op at) (-> (sym Expr) sym) (cond ((%eq? op (quote %load)) (if (count-field? at) (quote %count) (quote %at))) ((%eq? op (quote %store)) (quote %at!)) (else (tested-op op))))
 (define (tested-op op) (cond ((%eq? op (quote %slot)) (quote %load)) ((%eq? op (quote %slot!)) (quote %store)) (else op)))
 (define (rename-named cx op es) (fills cx)
   (cond ((%eq? op (quote %eq?)) (let ((a (rename cx (nth-expr es 0)))) (kind-eq a (rename cx (nth-expr es 1)))))
