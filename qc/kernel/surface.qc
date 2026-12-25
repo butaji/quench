@@ -25,7 +25,8 @@
       (lookup (fn (t k) (assq k (bucket t k))))
       (counted (fn (xs i) (if (pair? xs) (%cons (%cons (%car xs) i) (counted (%cdr xs) (%add i 1))) (end xs (quote ())))))
       (names-in (fn (xs) (hashed (counted xs 1))))
-      (root (fn (xs) (%cons (%cons (names-in (keep sym? xs)) (types-in (keep data? xs) (keep (fn (x) (if (pair? x) (not (data? x)) 0)) xs))) (%cons (%cons (quote ()) (quote ())) (quote ())))))
+      (root (fn (xs) (%cons (%cons (names-in (keep sym? xs)) (types-in (keep data? xs) (keep shape? xs) (keep (fn (x) (if (pair? x) (if (data? x) 0 (not (shape? x))) 0)) xs))) (%cons (%cons (quote ()) (quote ())) (quote ())))))
+      (shape? (fn (f) (if (pair? f) (%eq? (%car f) (quote type)) 0)))
       (boxed-names (fn (bx) (%car (%car bx))))
       (typed (fn (bx k) (let ((en (lookup (%car (%cdr (%cdr (%car bx)))) k))) (if en (tl en) 0))))
       (told-or (fn (bx k none) (let ((en (lookup (%cdr (%cdr (%cdr (%car bx)))) k))) (if en (tl en) none))))
@@ -186,7 +187,7 @@
                                (if en
                                    (let ((l (hd (tl en))))
                                      (if (%eq? l (quote bare)) (shapes-all t (map (fn (c) (field-type (nth c 1))) (nth (tl en) 2)) n (quote ()))
-                                         (if (%eq? l (quote list)) (quote ()) (if (some (fn (c) (%null? (tl c))) (nth (tl en) 2)) 0 (if (%eq? l (quote block)) (nth (tl en) 1) (%cons (quote state%) (nth (tl en) 1))))))) 0)))))))))
+                                         (if (%eq? l (quote list)) (quote ()) (if (%eq? l (quote shape)) 0 (if (some (fn (c) (%null? (tl c))) (nth (tl en) 2)) 0 (if (%eq? l (quote block)) (nth (tl en) 1) (%cons (quote state%) (nth (tl en) 1)))))))) 0)))))))))
       (shapes-all
        (fn (t xs n acc)
          (if (pair? xs) (let ((cs (shapes-in t (%car xs) (%sub n 1)))) (if (%eq? cs 0) 0 (shapes-all t (%cdr xs) n (shape-names cs acc)))) (end xs acc))))
@@ -456,10 +457,11 @@
            (l3 (quote let) (l1 (l2 (quote case%h) (l2 (quote %hash) (quote case%))))
                (l3 (quote let) (l1 (l2 (quote case%i) find-term)) select-term)))))
       (types-in
-       (fn (ds more)
-         (let ((own (map own-entry ds)) (made (ctors-in ds (quote ()))))
+       (fn (ds ss more)
+         (let ((own (shape-entries (map own-entry ds) ss)) (made (ctors-in ds (quote ()))))
            (let ((types (hashed own)) (ctors (hashed made)))
              (let ((_ (once! types own)) (_ (once! ctors made)) (_ (known! types own)) (_ (all-known! types made))) (%cons types (%cons ctors (hashed (told-in more)))))))))
+      (shape-entries (fn (own ss) (if (pair? ss) (shape-entries (if (assq (nth (hd ss) 1) own) own (%cons (%cons (nth (hd ss) 1) (l3 (quote shape) (quote ()) (quote ()))) own)) (tl ss)) (end ss own))))
       (told-in (fn (ds) (if (%null? ds) ds (append2 (if (%eq? (hd (hd ds)) (quote cells)) (counted (tl (hd ds)) 0) (l1 (%cons (nth (hd ds) 1) (nth (hd ds) 2)))) (told-in (tl ds))))))
       (once! (fn (t al) (if (%null? al) 0 (if (%null? (tl (named t (hd (hd al))))) (once! t (tl al)) (refused (quote named-twice) (hd (hd al)))))))
       (known! (fn (t al) (if (%null? al) 0 (let ((_ (apart! t (tl (hd al))))) (known! t (tl al))))))
@@ -607,8 +609,8 @@
        (fn (t x en acc)
          (if en
              (let ((d (tl en)))
-               (if (%eq? (hd d) (quote bare)) (kinds-in t (map (fn (c) (field-type (nth c 1))) (nth d 2)) acc)
-                   (with (if (%eq? (hd d) (quote list)) (quote list) (quote ptr)) acc)))
+               (if (%eq? (hd d) (quote bare)) (kinds-in t (map (fn (c) (field-type (nth c 1))) (nth d 2)) acc) (if (%eq? (hd d) (quote shape)) (join-kinds kind-rows acc)
+                   (with (if (%eq? (hd d) (quote list)) (quote list) (quote ptr)) acc))))
              (if (if (%eq? x (quote any)) 1 (%eq? x (quote _))) (join-kinds kind-rows acc) (if (%eq? x (quote data)) (join-kinds data-rows acc) (refused (quote unknown-type) x))))))
       (data-rows (quote ((int int) (float float) (sym sym) (nil "nil") (list list))))
       (join-kinds (fn (rows acc) (if (%null? rows) acc (join-kinds (tl rows) (with (nth (hd rows) 1) acc)))))
