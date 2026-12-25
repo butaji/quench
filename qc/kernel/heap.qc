@@ -29,6 +29,13 @@
  (fn (n)
    (let ((busy (gc-set S-IN-REFILL 1)) (left (gc-leave (gc-st S-CURSOR) (gc-st S-LIMIT))))
      (if (%lt (gc-st S-SPENT) (gc-st S-LOOK)) (gc-room n 0) (gc-room n (gc-due))))))
+;; Compiled code asks for N bytes that do not fit.
+(heap-made
+ (fn (n)
+   (let ((big (if (%lt (%shl HDR-SIZE-MASK 3) n) (os-die (%symcat (quote "an object is past the largest size, ") (%sys-text n))) 0)) (r (if (%eq (gc-st S-IN-REFILL) 0) (heap-refill n) 0)) (z (seg-room-shut)) (at (gc-st S-CURSOR)) (end (%add at n)))
+     (if (%le end (gc-st S-LIMIT))
+         (let ((c (gc-set-at S-CURSOR end)) (m (gc-set S-ALLOCATED (%add (gc-st S-ALLOCATED) (%shr n 3)))) (h (%poke at (%or (%shl (%sub (%shr n 3) 1) HDR-SIZE-SHIFT) K-BLOCK)))) at)
+         (let ((busy (gc-st S-IN-REFILL))) (if (%eq busy 0) (heap-made n) (os-dies (if (%eq busy 1) (quote "the collector allocated") (quote "the heap reserve is spent")))))))))
 (gc-room
  (fn (n due)
    (let ((lo (gc-st S-HEAP-LO)) (ls (gc-st S-LINES)) (scan (gc-st S-SCAN)) (fr (gc-st S-FRONTIER)) (le (%add ls (%shr (%sub fr lo) LINE-SHIFT)))
@@ -73,7 +80,7 @@
 ;; lines have no mark yet; so may what follows S-START, and what lies before S-BIG's new place.
 (gc-end
  (fn (n lo ls le)
-   (if (if (%eq (gc-st S-SLIT) 0) (%lt (%add ls (%shr (gc-smaller (%mul ROOM-WHOLE (gc-smaller 1 (gc-pace))) (%add (%mul 3 (gc-st S-KEPT)) SLIT-FROM)) LINE-SHIFT)) le) #f)
+   (if (if (%eq (gc-st S-SLIT) 0) (%lt (%add (gc-st S-LIVE) (gc-st S-BUDGET)) (%shl (%sub le ls) LINE-SHIFT)) #f)
        (let ((s (gc-set S-SLIT 1)) (b (gc-set S-BIG (gc-st S-FRONTIER)))) (gc-find n (if (%lt lo (gc-st S-START)) (gc-free-end (gc-line (gc-st S-START)) le) ls) lo ls le))
        (let ((s (gc-set S-SLIT 2))) (gc-grow n (gc-st S-FRONTIER))))))
 (gc-slit ;; starts behind a used line, so it sees where a run begins; one that ends inside its six lines is passed over
@@ -127,9 +134,10 @@
  (fn (at end)
    (if (if (%lt end (%add at HOLE-ROOM)) 1 (if (%eq end (gc-st S-SCAN)) 0 1)) (gc-set S-LOST (%add (gc-st S-LOST) (%sub end at)))
        (let ((a (gc-up at LINE-BYTES)) (s (gc-set S-SCAN a)) (l (gc-set S-LOST (%add (gc-st S-LOST) (%sub a at))))) (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub end a)))))))
+;; A block of twelve lines and more does not look into the gaps that are shorter than that.
 (gc-find-big
  (fn (n from lo ls le)
-   (let ((l (gc-used-end (gc-stretch from (gc-larger 6 (%shr (gc-up n LINE-BYTES) LINE-SHIFT)) le) (gc-lines-full (gc-st S-EPOCH)))))
+   (let ((l (if (%lt n (%mul 12 LINE-BYTES)) (gc-used-end (gc-stretch from (gc-larger 6 (%shr (gc-up n LINE-BYTES) LINE-SHIFT)) le) (gc-lines-full (gc-st S-EPOCH))) (gc-hole from))))
      (if (%lt l le)
          (let ((most (%add l (%shr (gc-big-room n) LINE-SHIFT))) (e (gc-free-end (%add l 1) (if (%lt most le) most le)))
                (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
@@ -161,15 +169,15 @@
          (e0 (%add (gc-st S-EPOCH) 1))
          (e (if all (if (%lt EPOCH-MAX e0) 1 e0) (gc-st S-EPOCH)))
          (cl (if all (gc-zero lines (gc-line fr)) (gc-big-free log logged)))
-         (z (if all (let ((h (%madvise fr (%sub (gc-st S-HEAP-HI) fr) ADVISE-LARGE))) (gc-set S-LIVE 0)) 0))
+         (z (if all (let ((big (gc-larger fr (%add (gc-st S-HEAP-LO) LARGE-FROM))) (h (%madvise big (%sub (gc-st S-HEAP-HI) big) ADVISE-LARGE))) (gc-set S-LIVE 0)) 0))
          (se (gc-set S-EPOCH e))
          (wz (%poke (gc-weak-cnt) 0))
          (ms (if all log logged)) (ring (gc-ring-open e))
          (t0 (if all (if (%lt 1 (gc-st S-BITS)) (let ((r (gc-old-marks log logged lo e))) (gc-old ms lo fr lines e)) 0)
                  (gc-trace 8 0 (gc-changed log logged ms lo lines e) ms lo fr lines e)))
          (lz (gc-set-at S-LOG log))
-         (t1 (gc-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) ms lo fr lines e))
-         (t3 (gc-words (gc-at S-REFILL) (gc-at S-WATCH) ms lo fr lines e))
+         (t1 (gc-stack (%here) ms lo fr lines e))
+         (t3 (gc-words (gc-at S-REFILL) (gc-at S-WATCH) ms lo fr lines e)) (tf (gc-words (gc-at S-FAR) (gc-at S-ARGV) ms lo fr lines e)) (tn (gc-words (gc-at S-TEXTS) (gc-at S-RAN) ms lo fr lines e))
          (t4 (gc-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) ms lo fr lines e))
          (d1 (gc-settle ms lo fr lines e))
          (wr (gc-wait-init fr))
@@ -180,23 +188,22 @@
          (own (%sub (gc-st S-LIVE) dying))
          (kept (if all own (gc-st S-KEPT))) (more (gc-larger 0 (%sub own kept))) (room (gc-full-room kept)) (rest (%sub room more)) (floor (gc-st S-FLOOR))
          (alone (if all (gc-older own) (gc-younger minors (gc-larger 0 (%sub (gc-st S-LIVE) was)) (gc-st S-SPENT) kept (gc-larger floor room) rest more)))
-         (sb (gc-set S-BUDGET (gc-larger floor (if (%eq alone 0) (gc-smaller (gc-larger (%shr kept 1) YOUNG-ROOM) rest) rest))))
+         (sb (gc-set S-BUDGET (gc-larger floor (if (%eq alone 0) (gc-smaller (gc-larger (%shr kept 1) YOUNG-STEP) rest) rest))))
          (start (gc-larger (gc-st S-START) lo)) (base (gc-up start BLOCK-BYTES))
          (rel (if all (gc-release base fr (gc-line base) sb base) 0))
-         (ss (gc-set S-SPENT 0)) (sl (gc-set S-LOST 0))
+         (ss (gc-set S-SPENT 0)) (sl (gc-set S-LOST 0)) (sk (gc-set S-LOOK 0))
          (sb2 (gc-set S-BIG start))
-         (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0)) (s4 (gc-clear S-GIVEN))
+         (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0))
          (sc (gc-set S-SCAN start)) (sw (gc-set S-SLIT 0)))
      (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS))))) (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (%eq? (gc-fins) ready))))))
-;; What a shared helper was given it has read by now; the places from S-GIVEN to S-RING-AT hold nothing else.
-(gc-clear (fn (i) (if (%eq i S-RING-AT) 0 (let ((x (gc-set i 0))) (gc-clear (%add i 1))))))
 (DULL-MOST 16)
 (YOUNG-ROOM 2097152)
+;; What is taken between two collections of the young while little is kept: about what a second-level cache holds.
+(YOUNG-STEP 1048576)
 (gc-larger (fn (a b) (if (%lt a b) b a)))
 (gc-smaller (fn (a b) (if (%lt a b) a b)))
 (gc-few (fn (work) (%add (%mul 4 work) SMALL-ROOM)))
 (ROOM-WHOLE 33554432)
-(SLIT-FROM 2097152)
 ;; A large heap gets less room for what it keeps: of the work past ROOM-WHOLE only a part counts.
 (gc-paced (fn (work) (if (%lt work ROOM-WHOLE) work (%add ROOM-WHOLE (%shr (%sub work ROOM-WHOLE) 2)))))
 (PACE-SHIFT 4)
@@ -249,16 +256,49 @@
              (let ((m (if (%lt a lo) (if (%eq (%and a LOG-SLOT) 0) (%poke a (%or (%and (%word a) HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT))) 0) 0))) (gc-old-marks (%add p 8) end lo e))
              (gc-old-marks (%add p 16) end lo e)))
        0)))
-(gc-regs
- (fn (rl rt top lo fr lines e)
-   (let ((t (gc-words rl (%sub rt 8) top lo fr lines e)) (pl (%word (%sub rl 16))))
-     (if (%eq pl 0) t (gc-regs pl (%word (%sub rl 8)) t lo fr lines e)))))
+;; The stack is its own list of roots: behind each call that may collect lies the map of the caller's frame, as an instruction that does nothing (qs-held.qc).
+;; SP is where a frame lies, and the word below it is where its call goes on. S is the segment it lies in, or 0. A frame without a map is a fault of the printer.
+(MAP-CODE 169)
+;; A program the seed walks has no frames: its roots are the program's words.
+(gc-stack (fn (sp ms lo fr lines e) (if (%eq sp 0) 0 (let ((a (gc-asked (gc-st S-ASKED) ms lo fr lines e))) (gc-frames sp (gc-st S-SEG) 1 ms lo fr lines e)))))
+;; What a frame holds, words from P to LAST. An image is sealed by the same walk: it has no LINES, and what is found goes to its bits.
+(gc-found (fn (p last ms lo fr lines e) (if (%lt 0 lines) (gc-words p last ms lo fr lines e) (if (%eq lines 0) (gc-seal-words p last ms ms lo fr e) (pack-root p last ms lo fr e)))))
+;; What %seg-ask gives in a segment is a root of its own, at the word the segment is named by.
+(gc-asked (fn (s ms lo fr lines e) (gc-found s s ms lo fr lines e)))
+(gc-frames
+ (fn (sp s up ms lo fr lines e)
+   (let ((at (%word (%sub sp 8))))
+     (if (%eq (%read 1 at) MAP-CODE)
+         (let ((m (%and (%word (%add at 1)) 4294967295)) (way (%and m 3)) (size (%add sp (%shl (%and (%shr m 2) 8191) 3))))
+           (if (%eq way 2) (gc-frames-up (%word (%add sp (%shl (gc-lowest (%shr m 16) 0) 3))) s up ms lo fr lines e)
+               (let ((from (if (%eq way 1) 20 16)) (next (%add sp (%shl (%sub 31 from) 3)))
+                      (a (gc-places (%shr (%and m 2147483647) from) sp ms lo fr lines e))
+                      (b (if (%lt m 2147483648) 0 (gc-map-more at 1 next ms lo fr lines e))))
+                 (gc-frames (%add (if (%eq way 1) (%add (%word size) (%shl (%and (%shr m 16) 15) 3)) size) 8) s up ms lo fr lines e))))
+         (os-dies (quote "the stack holds a frame without a map"))))))
+(gc-map-word (fn (at i) (%and (%word (%add at (%add 1 (%mul 5 i)))) 4294967295)))
+(gc-map-more
+ (fn (at i p ms lo fr lines e)
+   (let ((m (gc-map-word at i)) (a (gc-places (%and m 2147483647) p ms lo fr lines e)))
+     (if (%lt m 2147483648) 0 (gc-map-more at (%add i 1) (%add p 248) ms lo fr lines e)))))
+(gc-places
+ (fn (bits p ms lo fr lines e)
+   (if (%eq bits 0) 0
+       (let ((a (if (%eq (%and bits 1) 0) 0 (gc-found p p ms lo fr lines e)))) (gc-places (%shr bits 1) (%add p 8) ms lo fr lines e)))))
+(gc-lowest (fn (bits n) (if (%eq (%and bits 1) 1) n (gc-lowest (%shr bits 1) (%add n 1)))))
+;; Code entered from outside: it goes on in the frame that entered it, when that one lies in the same segment, and else in the one the segment was entered from. A segment that waits ends here.
+(gc-frames-up
+ (fn (sp s up ms lo fr lines e)
+   (if (if (%eq s 0) (%lt 0 sp) (if (%lt sp s) (%lt (%sub s SEG-BYTES) sp) 0)) (gc-frames sp s up ms lo fr lines e)
+       (if (if (%eq s 0) 1 (%eq up 0)) 0
+           (let ((a (gc-asked (seg-of s SEG-UP-ASKED) ms lo fr lines e))) (gc-frames (%add (seg-of s SEG-UP-SP) 56) (seg-of s SEG-NEXT) 1 ms lo fr lines e))))))
 (gc-zero (fn (l end) (if (%lt l end) (let ((y (%poke l 0)) (z (gc-raw l))) (gc-fill l end (%peek l))) 0)))
 (gc-fill (fn (l end w) (if (%lt l end) (let ((a (%poke l w)) (b (%poke (%add l 8) w)) (c (%poke (%add l 16) w)) (d (%poke (%add l 24) w))) (gc-fill (%add l 32) end w)) 0)))
 (gc-globals
  (fn (from to top lo fr lines e)
    (if (%eq from 0) top (gc-globals (%word from) (%word (%add from 8)) (gc-words from (%sub to 8) top lo fr lines e) lo fr lines e))))
 (statics-next (fn () (gc-st S-STATICS)))
+(code-next (fn () (gc-st S-CODE)))
 (gc-size (fn (h) (%shl (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK) 3)))
 ;; What is found waits in a ring until RING more are found, and its header is fetched at once: so many headers come from memory at
 ;; the same time, and each is there when it is judged. An empty place holds the address of a word that looks marked. A heap that
@@ -326,13 +366,15 @@
          (ls (if (%eq l0 l1) (%write 1 (%add lines l0) e) (gc-lines (%add lines l0) (%add lines l1) e)))
          (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%add (%word lp) (%add n 8)))) (k (%and h 255)))
      (if (%lt K-SCANNED-MAX k) (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top)
-             (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) (%word (%add a 16)) top lo lines e) top))
+             (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) top lo lines e) top))
          (if (%eq n 0) top (let ((p (%poke top a))) (%add top 8)))))))
+;; What a continuation holds is the segment that waits for it, or nothing once it went on.
 (gc-kont
- (fn (from to top lo lines e)
-   (if (%lt from to)
-       (let ((held (gc-set S-LIVE (%add (gc-st S-LIVE) (%add (%sub to from) SEG-TOUCH))))) (gc-trace from (%sub to 8) top top lo (gc-st S-FRONTIER) lines e))
-       top)))
+ (fn (s top lo lines e)
+   (if (%eq s 0) top
+       (let ((sp (%add (seg-of s SEG-SP) 56)) (fr (gc-st S-FRONTIER)) (held (gc-set S-LIVE (%add (gc-st S-LIVE) (%add (%sub (seg-limit s) sp) SEG-TOUCH))))
+             (a (gc-asked s top lo fr lines e)) (b (gc-frames sp s 0 top lo fr lines e)))
+         top))))
 (gc-lines (fn (l last e) (if (%le l last) (let ((m (%write 1 l e))) (gc-lines (%add l 1) last e)) 0)))
 (gc-release
  (fn (b fr l keep from)
@@ -448,9 +490,11 @@
        0)))
 (gc-filled (fn () (%sub (gc-st S-SPENT) (%sub (gc-st S-LIMIT) (gc-st S-CURSOR)))))
 (gc-used (fn () (gc-larger 0 (%sub (%add (gc-st S-LIVE) (gc-filled)) (gc-st S-LOST)))))
-(gc-now (fn () (let ((left (gc-set-at S-CURSOR (gc-st S-LIMIT))) (room (%alloc 1))) 0)))
+;; S-LOOK may lie past a budget that was lowered since: who asks for a collection clears it, or the refill would see no reason for one.
+(gc-now (fn () (let ((look (gc-set S-LOOK 0)) (left (gc-set-at S-CURSOR (gc-st S-LIMIT))) (room (%alloc 1))) 0)))
 (gc-point (fn () (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (gc-pause))))
-(gc-pause (fn () (if (%lt (gc-filled) (gc-st S-BUDGET)) 0 (gc-now))))
+;; With the collector stopped there is nothing to ask for: the room at hand would go for nothing.
+(gc-pause (fn () (if (if (%eq (gc-st S-QUIET) 0) (%lt (gc-filled) (gc-st S-BUDGET)) 1) 0 (gc-now))))
 (heap-full! (fn () (let ((quiet (gc-st S-QUIET)) (on (gc-set S-QUIET 0)) (all (gc-set S-MINORS 0)) (due (gc-set S-SPENT (gc-st S-BUDGET))) (r (gc-now))) (gc-set S-QUIET quiet))))
 ;; A program's image is sealed: what lives in it is marked for good, lies below the heap and is never traced again. A bit for each word says which
 ;; ones may hold a pointer. A young collection finds the image's changed objects in the log, a full one on the pages the program has written.
@@ -489,12 +533,9 @@
 (pack-root (fn (p last top lo fr bm) (if (%eq top 0) (pack-refs p last lo fr bm) (pack-seen p last top top lo fr bm))))
 (pack-roots
  (fn (top lo fr bm)
-   (let ((b (pack-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) top lo fr bm)) (c (pack-root (gc-at S-REFILL) (gc-at S-WATCH) top lo fr bm)) (k (pack-root (gc-at S-KEEPS) (gc-at S-KEEPS) top lo fr bm))
+   (let ((b (gc-stack (%here) top lo fr -1 bm)) (tf (pack-root (gc-at S-FAR) (gc-at S-ARGV) top lo fr bm)) (tn (pack-root (gc-at S-TEXTS) (gc-at S-RAN) top lo fr bm)) (c (pack-root (gc-at S-REFILL) (gc-at S-WATCH) top lo fr bm)) (k (pack-root (gc-at S-KEEPS) (gc-at S-KEEPS) top lo fr bm))
          (d (pack-root (gc-at S-FIN-READY) (gc-at S-FIN-READY) top lo fr bm)) (e (pack-root (gc-at S-FIN-NEW) (gc-at S-FIN-NEW) top lo fr bm)))
      (pack-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) top lo fr bm))))
-(pack-regs
- (fn (rl rt top lo fr bm)
-   (let ((t (pack-root rl (%sub rt 8) top lo fr bm)) (pl (%word (%sub rl 16)))) (if (%eq pl 0) 0 (pack-regs pl (%word (%sub rl 8)) top lo fr bm)))))
 (pack-globals
  (fn (from to top lo fr bm)
    (if (%eq from 0) 0 (let ((t (pack-root from (%sub to 8) top lo fr bm))) (pack-globals (%word from) (%word (%add from 8)) top lo fr bm)))))
@@ -580,8 +621,8 @@
  (fn ()
    (let ((lo (gc-st S-HEAP-LO)) (bits (gc-st S-FRONTIER)) (weak (gc-bits lo bits bits)) (e0 (%add (gc-st S-EPOCH) 1)) (e (if (%lt EPOCH-MAX e0) 1 e0)) (ms (%add (gc-st S-MARKS) 8))
          (n (%poke weak 0))
-         (t1 (gc-seal-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) ms lo bits e))
-         (t2 (gc-seal-words (gc-at S-REFILL) (gc-at S-WATCH) ms ms lo bits e))
+         (t1 (gc-stack (%here) ms lo bits 0 e))
+         (t2 (gc-seal-words (gc-at S-REFILL) (gc-at S-WATCH) ms ms lo bits e)) (tf (gc-seal-words (gc-at S-FAR) (gc-at S-ARGV) ms ms lo bits e)) (tn (gc-seal-words (gc-at S-TEXTS) (gc-at S-RAN) ms ms lo bits e))
          (t3 (gc-seal-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) ms lo bits e))
          (t4 (gc-seal-words (gc-at S-FIN-READY) (gc-at S-FIN-READY) ms ms lo bits e))
          (t5 (gc-seal-words (gc-at S-FIN-NEW) (gc-at S-FIN-NEW) ms ms lo bits e))
@@ -591,10 +632,6 @@
          (s0 (gc-set S-BASE lo)) (s1 (gc-set S-HEAP-LO young)) (s2 (gc-set S-FRONTIER young)) (s3 (gc-set S-SCAN young)) (s4 (gc-set S-BIG young))
          (s5 (heap-budget! (gc-st S-LIVE))) (s6 (gc-set S-LIVE 0)) (s8 (gc-set S-KEPT 0)) (s9 (gc-set S-MINORS MINORS-MOST)) (s10 (gc-set S-ALONE 0)) (s11 (gc-set S-DULL 0)) (s7 (gc-set S-EPOCH e)))
      (let ((o (gc-set S-BITS bits))) 1))))
-(gc-seal-regs
- (fn (rl rt ms lo bits e)
-   (let ((t (gc-seal-words rl (%sub rt 8) ms ms lo bits e)) (pl (%word (%sub rl 16))))
-     (if (%eq pl 0) 0 (gc-seal-regs pl (%word (%sub rl 8)) ms lo bits e)))))
 (gc-seal-globals
  (fn (from to ms lo bits e)
    (if (%eq from 0) 0
@@ -656,7 +693,10 @@
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes)) (look (gc-set S-LOOK 0))) (gc-set S-BUDGET bytes))))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
 ;; A step that is no part of the program (a compile) runs apart: a finalizer is code of the program, so it waits until the step is over.
-(heap-apart (fn (f) (let ((h (gc-hook)) (off (gc-set S-HOOK 0)) (was (gc-used)) (r (f)) (own (gc-set S-LOST (%add (gc-st S-LOST) (gc-larger 0 (%sub (gc-used) was))))) (on (if (%ptr? h) (heap-on-ready! h) 0))) r)))
+;; It borrows room as well: what it makes is dead when it ends, so a collection then has little to trace, and one in its middle has it all.
+(STEP-ROOM 4194304)
+(heap-apart (fn (f) (let ((h (gc-hook)) (off (gc-set S-HOOK 0)) (was (gc-st S-GCS)) (used (gc-used)) (more (gc-set S-BUDGET (%add (gc-st S-BUDGET) STEP-ROOM))) (r (f)) (own (gc-set S-LOST (%add (gc-st S-LOST) (gc-larger 0 (%sub (gc-used) used))))) (back (gc-repaid was)) (on (if (%ptr? h) (heap-on-ready! h) 0))) r)))
+(gc-repaid (fn (was) (if (%eq was (gc-st S-GCS)) (let ((less (gc-set S-BUDGET (%sub (gc-st S-BUDGET) STEP-ROOM)))) (gc-point)) 0)))
 (heap-on-ready! (fn (f) (%poke (gc-at S-HOOK) f)))
 (heap-finalize! (fn (o) (let ((c (%cons o (quote ()))) (l (gc-put! c PAIR-CDR (gc-new-fins)))) (%poke (gc-at S-FIN-NEW) c))))
 (heap-ready! (fn () (let ((r (gc-fins)) (z (%poke (gc-at S-FIN-READY) (quote ())))) r)))
@@ -686,6 +726,8 @@
 (heap-boot (let ((b (gc-set S-FLOOR MIN-BUDGET)) (k (gc-set S-PACE (%shl 2 PACE-SHIFT))) (n (%poke (gc-at S-FIN-NEW) (quote ()))) (r (%poke (gc-at S-FIN-READY) (quote ())))) (%poke (gc-at S-REFILL) heap-refill)))
 (on-overflow (fn (f) (%poke (gc-at S-OVERFLOW) f)))
 (on-nomem (fn (f) (%poke (gc-at S-NOMEM) f)))
+;; A large page is 2 MB at once: the first megabytes of a heap come in small ones, or a program that keeps one would pay for two.
+(LARGE-FROM 16777216)
 (HEAP-FIRST 67108864)
 (GROW-BYTES 65536)
 (GROW-WIDE 1048576)
