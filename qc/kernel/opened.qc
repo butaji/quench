@@ -8,7 +8,7 @@
   (if (fn-term? e)
       (let ((b (caddr e)))
         (if (if-term? b)
-            (let ((a (kp-asked st (cadr b)))) (if (if (pair? a) (if (mem? (%car (%car a)) (cadr e)) (%eq (occ f b) 0) #f) #f) (names-put got f e) got))
+            (let ((a (kp-asked st (cadr b)))) (if (if (pair? a) (if (mem? (%car (%car a)) (cadr e)) (not (says-name? f b)) #f) #f) (names-put got f e) got))
             got))
       got))
 (define (ow-in st ds m t)

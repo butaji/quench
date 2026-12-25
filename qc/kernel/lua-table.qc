@@ -356,7 +356,7 @@
 (define (slot-get b t k d i) (let ((v (%load b i))) (if (%null? v) (index-loop t k d 0) v)))
 (define (index-loop t k d n) (-> (Value Value Site int) Value)
   (if (block? t)
-      (let ((v (raw-get t k))) (if (%null? v) (index-with t (meta-of t (quote __index)) k n) v))
+      (let ((v (raw-get t k))) (if (if (%null? v) (not (%null? (%load t T-META))) #f) (index-with t (meta-of t (quote __index)) k n) v))
       (let ((h (meta-of t (quote __index)))) (if (%null? h) (kind-error (quote "index a ") t d) (index-with t h k n)))))
 (define (index-with t h k n) (-> (Value Value Value int) Value)
   (cond ((%null? h) (quote ()))
