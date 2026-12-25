@@ -140,7 +140,7 @@
 (data TypedRow (TypedRow (name sym) (type Term)))
 (define (typed-table st) (-> (State) (seq Term))
   (let* ((tr (type-rows-new)) (globals (%load (%load st S-COUNTS) C-GLOBALS)) (xs (map named (tab-keys (%load st S-FNS)))) (g (generic-ids! tr globals xs)) (rows (typed-rows tr globals xs)) (locals (local-rows tr (types-in st BINDERS))) (uses (local-rows tr (types-in st USES))))
-    (%cons (quote typed) (%cons (type-rows-of tr) (%cons (map typed-row-text rows) (%cons (given-kinds st) (list3 (map typed-row-text locals) (map typed-row-text uses) (asked-vars globals xs))))))))
+    (%cons (quote typed) (%cons (type-rows-of tr) (%cons (map typed-row-text rows) (%cons (given-kinds st) (%cons (map typed-row-text locals) (list3 (map typed-row-text uses) (asked-vars globals xs) (answer-vars globals xs)))))))))
 (define (typed-rows tr globals xs) (-> (TypeRows SchemeTab (seq sym)) (seq TypedRow)) (fills tr)
   (concat-map (fn (x) (let ((g (tab-get globals x))) (if (pair? g) (match (%cdr g) ((Scheme t _) (list1 (TypedRow x (type-row! tr t))))) (quote ())))) xs))
 (define (typed-row-text r) (-> (TypedRow) Term) (match r ((TypedRow x t) (list2 x t))))
