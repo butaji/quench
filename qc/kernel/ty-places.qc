@@ -76,7 +76,7 @@
                   ((In _ _ x) (tops-in st seen (%cons x more) out)) ((Viewed _ x) (tops-in st seen (%cons x more) out))
                   ((Given _ _ _) (tops-in st seen more out))
                   (else (tops-in st seen more (%cons t out))))))))))
-(define (from-nowhere? l) (-> (Type) truth) (match l ((Given _ x _) (if (%eq? x (quote handed)) #t (if (starts? OUTSIDE x) #t (starts? "main." x)))) (else #f)))
+(define (from-nowhere? l) (-> (Type) truth) (match l ((Given _ x _) (if (starts? OUTSIDE x) #t (starts? "main." x))) (else #f)))
 (define (told-by-use st t) (-> (State Type) (seq Type))
   (let ((us (demands-on (tab-new 16) (ups-of t) (quote ()))))
     (let ((ns (keep (fn (u) (match u ((Union _ n _) (not (%eq? n (quote part)))) ((Record _ _ _ _ _) #t) ((Kinds _ _) #t) (else #f))) us)))
