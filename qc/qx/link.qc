@@ -63,7 +63,7 @@
 (define (ending-kinds lang)
   (let ((rows (keep (fn (r) (%eq? (kid r 1) 0)) (all-kids (runtime-result-kinds (unit-front lang))))))
     (if (%eq? lang (quote guest)) (map (fn (r) (list (%symcat "guest:" (%sys-text (kid r 0))) 0)) rows) rows)))
-(define (runtime-result-kinds lang) (given-results (%symcat "x." lang)))
+(define (runtime-result-kinds lang) (kid (typed-table-of (%symcat "x." lang)) 2))
 (define (made-key img) (-> (sym) int) (hashes (list img) 7))
 (define (self-mixed name recipe) (-> (str data) data)
   (let* ((by (list (made-key (analyser-image)) (made-key (maker-image)))) (kept (fn (step asked) (memo (EXPANDED) (kept-name (cat (list name step)) (list recipe by)) asked)))
