@@ -3,7 +3,7 @@
 (define (facts-known s x) (let ((e (names-get (sn-facts s) x))) (if (pair? e) (if (facts-same? (%cdr e) ANY-FACTS) (quote ()) (if (facts-same? (%cdr e) NEVER-FACTS) (quote ()) (list1 (%cdr e)))) (quote ()))))
 (define (fact-now s x) (let ((e (names-get (sn-facts s) x))) (if (pair? e) (%cdr e) NEVER-FACTS)))
 (define (untyped-now? s x) (if (facts-same? (fact-now s x) ANY-FACTS) (facts-same? (facts-named x) ANY-FACTS) #f))
-(define (fact-kept was now) (if (no-value? (facts-meet was now)) #t (facts-same? (facts-join was (typed-as was now)) was)))
+(define (fact-kept was now) (if (no-value? (facts-meet was now)) #t (let ((w (if (%null? (facts-declared was)) (facts-as-declared was (facts-declared now)) was))) (facts-same? (facts-join w (typed-as w now)) w))))
 (define (typed-as was now) (-> (FactSet FactSet) FactSet) (if (all? (fn (d) (any? (fn (e) (%eq? (type-said d) (type-said e))) (facts-declared was))) (facts-declared now)) (if (pair? (facts-declared now)) (facts-as-declared now (facts-declared was)) now) now))
 (define (type-said d) (-> (sym) sym) (%slice d 0 (%find d "." 0)))
 (define (names-fn t acc) (cond ((not (pair? t)) acc) ((%eq? (%car t) (quote quote)) acc) (else (fold-term names-fn (if (%eq? (%car t) (quote let)) (app (map (fn (b) (%car b)) (keep (fn (b) (fn-term? (cadr b))) (cadr t))) acc) acc) t))))
