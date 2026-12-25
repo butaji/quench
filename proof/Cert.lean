@@ -179,6 +179,19 @@ def recurs (P : Array (String × T)) (g : String) : Bool := Id.run do
   for _ in P do seen := (seen ++ seen.flatMap calls).eraseDups
   return seen.contains g
 
+/-- Look for a call whose first iteration was specialized away. This
+    guides row discovery only. The certificate uses the original terms. -/
+private def peeledCall (body : T) (g : String) (args : List T) : Option (List T) := do
+  let .ite (.op "le" [i, n]) (.call next xs) _ := body.over args | none
+  guard (next == g && (← int? i) ≤ (← int? n))
+  return xs.map fun
+    | .op "add" [x, y] =>
+      match int? x, int? y, y with
+      | some a, some b, _ => int (a + b)
+      | _, _, .op "mul" [v, k] => if k == int 1 then .op "add" [x, v] else .op "add" [x, y]
+      | _, _, _ => .op "add" [x, y]
+    | x => x
+
 /-- Do the two bodies do the same? Each pair of calls met on the way widens the row of the two functions. -/
 partial def same (P : Array (String × T)) (row : String × String) (r t : T) : StateT Steps Option Unit := do
   let same := same P row
@@ -209,11 +222,16 @@ partial def same (P : Array (String × T)) (row : String × String) (r t : T) : 
     same (.call f (as.set i x)) a
     same (.call f (as.set i y)) b
   | .call f as, .call g bs => do
+    let mut bs := bs
+    if g != row.2 && as != bs then
+      if let some next := (P.toList.lookup g).bind (fun body => peeledCall body g bs) then
+        if next == as then
+          bs := next
     -- arguments that are calls themselves go in step too, and are one unknown value after that
     let calls (xs : List T) := (List.range xs.length).filter fun k => !(xs[k]!).calls.isEmpty
     let inner := (calls as).zip (calls bs)
     if (calls as).length != (calls bs).length then failure
-    let mut as := as; let mut bs := bs
+    let mut as := as
     for (i, j) in inner do
       same as[i]! bs[j]!
       let n := (← get).seen
@@ -419,6 +437,8 @@ partial def entryBinds (s : S) : List (String × S × S) :=
   | .list [.list [.atom "let", .list [.list [.atom "argv", _]], body]]
   | .list [.list [.atom "let", .list [.list [.atom "argv%k72%", .list [.atom "quote", .list []]]], body]] => enter body
   | .list [.atom "%store", .atom _, .atom "0",
+      mark@(.list [.atom "%seg-mark", .list [.atom "%seg-ask"], _])]
+  | .list [.atom "%store", .atom _, .atom "0",
       .list [.atom "js-run-end", .atom _, mark@(.list [.atom "%seg-mark", .list [.atom "%seg-ask"], _])]] => entryBinds mark
   | .list [.atom "%seg-bind", _, .list [.atom "fn", _, body]]
   | .list [.atom "%seg-mark", _, .list [.atom "fn", _, body]] => entryBinds body
@@ -520,8 +540,7 @@ private partial def inlineUse (accept : S → S → Bool) (env : String) (read :
 
 /-- The residual kernel is now a literal. Identify the single initialized
     lexical slot whose result is read, excluding setup stores and other data. -/
-def foldedLiteral (accept : String → S → Bool) (r : S) (direct : S → S → Bool := fun _ _ => false) : Option String := do
-  let binds := entryBinds r
+def foldedLiteral (accept : String → S → Bool) (binds : List (String × S × S)) (direct : S → S → Bool) : Option String := do
   let [answer] := binds.filterMap (fun (_, e, body) => do
     let .list [.atom store, .atom env, .atom index, .atom word] := e | none
     let load ← [("%slot!", "%slot"), ("%store", "%load")].lookup store
@@ -543,8 +562,50 @@ private def directCall (x : String) (body : S) : Bool :=
   | .list [.atom "let", .list [.list [_, call]], _] => passedWord x call
   | _ => false
 
-def foldedWord (r : S) : Option Nat := do
-  (← foldedLiteral directCall r (· == ·)).toNat?
+/-- A folded integer may be passed straight to the runtime's integer
+    printer. Only its argument belongs to the arithmetic certificate. -/
+private def printedWord (binds : List (String × S × S)) : Option Nat := do
+  let [(_, .list [.atom "fn", .list [.atom pre, .atom fmt, .atom post, .atom x],
+      .list [.atom "let", .list [.list [_, .list [.atom "quote", .atom "apart"]]], body]], _)] :=
+    binds.filter (·.1 == "int-tell") | none
+  guard (x.endsWith "%int" && [pre, fmt, post, x].eraseDups.length == 4)
+  -- Require the integer argument in the conversion on the selected path.
+  let consumed : Bool := match body with
+    | .list [.atom "tell-value", .atom a, .atom b, .list [.atom "if",
+        .list [.atom "%eq?", .atom f, .list [.atom "quote", .atom "%d"]],
+        .list [.atom "tostr", .atom v], _]] => a == pre && b == post && f == fmt && v == x
+    | .list [.atom "let", .list [.list [_, .list [.atom "%sys-out", .atom "1",
+        .list [.atom "%symcat", .atom a, .list [.atom "%symcat",
+          .list [.atom "tostr", .list [.atom "float-out", .list [.atom "%i2f", .atom v]]],
+          .atom b]]]]], .atom "0"] => a == pre && b == post && v == x
+    | _ => false
+  guard consumed
+  let [(_, call, _)] := binds.filter (fun (_, e, _) => match e with
+    | .list (.atom "int-tell" :: _) => true
+    | _ => false) | none
+  let .list [_, .list [.atom "quote", .atom "\"\""], .list [.atom "quote", .atom "%d"],
+    .list [.atom "quote", .atom "\"\n\""], .atom word] := call | none
+  let value ← word.toNat?
+  guard (toString value == word && value < 2^53)
+  return value
+
+def foldedWord (r : S) : Option Nat :=
+  let binds := entryBinds r
+  printedWord binds <|> (foldedLiteral directCall binds (· == ·) >>= String.toNat?)
+
+private def printProbe (v : S) (repeatCall : Bool := false) (arg : String := "x%int") : Option Nat := do
+  let src := "(fn (a f b x%int) (let ((_ (quote apart))) (tell-value a b (if (%eq? f (quote %d)) (tostr " ++ arg ++ ") 0))))"
+  let printer ← read src.toUTF8
+  let q (x : String) := S.list [.atom "quote", .atom x]
+  let call := S.list [.atom "int-tell", q "\"\"", q "%d", q "\"\n\"", v]
+  let bind (x : String) (e next : S) := S.list [.atom "let", .list [.list [.atom x, e]], next]
+  foldedWord (bind "int-tell" printer (bind "answer" call (if repeatCall then bind "other" call (.atom "0") else .atom "0")))
+
+#guard printProbe (.atom "42") == some 42
+#guard (printProbe (.atom "42") true).isNone
+#guard (printProbe (.atom "42") false "other").isNone
+#guard (printProbe (.atom "9007199254740993")).isNone
+#guard (printProbe (.list [.atom "quote", .atom "42"])).isNone
 
 private def slotProbe (store load index : String) (overwrite : Bool := false) : Option Nat :=
   let bind (x : String) (e next : S) := S.list [.atom "let", .list [.list [.atom x, e]], next]
@@ -650,7 +711,7 @@ def fixedPoint (r t : S) : Option String := do
   let .list [.atom "%f2i", .list [.atom "%fmul", .atom scale,
       .list [.atom called, .atom "0", .atom start]]] := main | none
   guard (g == called && (decimal scale).isSome)
-  let y ← decimal (← foldedLiteral (scaled scale) r (scaledInline scale))
+  let y ← decimal (← foldedLiteral (scaled scale) (entryBinds r) (scaledInline scale))
   let x ← decimal start
   let P ← closed (gather t ({}, #[])).1 g
   let #[(_, .ite (.op "lt" [.var 0, bound]) (.call f [.op "add" [.var 0, inc], step]) (.var 1))] := P | none

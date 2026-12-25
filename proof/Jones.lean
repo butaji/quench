@@ -108,11 +108,12 @@ def truthy : Val → Bool
 def apply (M : Model) : Op → List Val → Option Val
   | .add, [.int a, .int b] => some (.int (wrap (a + b)))
   | .sub, [.int a, .int b] => some (.int (wrap (a - b)))
+  | .mul, [.int a, .int b] => some (.int (wrap (a * b)))
   | .and, [.int a, .int b] => some (.int (band a b))
   | .eq, [.int a, .int b] => some (bit (a = b))
   | .le, [.int a, .int b] => some (bit (a ≤ b))
   | .lt, [.int a, .int b] => some (bit (a < b))
-  | .add, _ | .sub, _ | .and, _ | .eq, _ | .le, _ | .lt, _ => none
+  | .add, _ | .sub, _ | .mul, _ | .and, _ | .eq, _ | .le, _ | .lt, _ => none
   | .fadd, [.normal a, .normal b] => (Normal.add a b).map Val.normal
   | .fmul, [.normal a, .normal b] => (Normal.mul a b).map Val.normal
   | .fdiv, [.normal a, .normal b] => (Normal.div a b).map Val.normal
@@ -341,6 +342,14 @@ theorem counted {σ : Type} {R T : Prog} {f w : Nat} {lo n : Int}
 theorem sub_one {M : Model} {v : Val} : apply M .sub [v, .int 1] = apply M .add [v, .int (-1)] := by
   cases v <;> simp [apply]
   congr 1
+/-- Multiplication by one may wrap a noncanonical input, but a following
+    wrapping addition absorbs that wrap for every integer representative. -/
+theorem add_after_one {M x v} (prod : apply M .mul [x, .int 1] = some v) (s : Val) :
+    apply M .add [s, v] = apply M .add [s, x] := by
+  cases x <;> simp [apply] at prod
+  subst v
+  cases s <;> simp [apply, wrap, Int.add_bmod_bmod]
+
 theorem add_int {M a b} : apply M .add [.int a, .int b] = some (.int (wrap (a + b))) := rfl
 theorem le_int {M a b} : apply M .le [.int a, .int b] = some (bit (a ≤ b)) := rfl
 theorem lt_int {M a b} : apply M .lt [.int a, .int b] = some (bit (a < b)) := rfl
@@ -382,7 +391,7 @@ elab_rules : tactic | `(tactic| run_program $h $opens $T [$helpers,*]) => do
   let known := #[← `(Int.le_refl)] ++ (← bounds)
   evalTactic (← `(tactic| try simp only [ev, evs, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind_some, Option.bind_none,
     ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero, sub_one, add_int, le_int, lt_int, eq_int, truthy_bit,
-    decide_true, decide_false, decide_eq_true_eq, $[$known:term],*] at $h:ident))
+    Int.reduceLE, Int.reduceLT, decide_true, decide_false, decide_eq_true_eq, $[$known:term],*] at $h:ident))
   unless (← getUnsolvedGoals).isEmpty do withMainContext do
     let ty ← instantiateMVars (← getLocalDeclFromUserName h.getId).type
     if let some e := waiting ty fun _ => true then
@@ -394,7 +403,8 @@ elab_rules : tactic | `(tactic| run_program $h $opens $T [$helpers,*]) => do
           evalTactic (← `(tactic| (have hu := $opens _ _ _ _ hq; clear hq; open_body hu $T; run_program hu $opens $T [$helpers,*])))
           evalTactic (← `(tactic| all_goals (cases hu; run_program $h $opens $T [$helpers,*])))
       else if e.getAppFn.isFVar then evalTactic (← `(tactic| (rcases hq : $t with _ | ⟨_, _, _⟩ <;> simp only [hq] at $h:ident <;> run_program $h $opens $T [$helpers,*])))
-      else evalTactic (← `(tactic| (cases hq : $t <;> simp only [hq] at $h:ident <;> run_program $h $opens $T [$helpers,*])))
+      else evalTactic (← `(tactic| (cases hq : $t <;> simp only [hq] at $h:ident <;>
+        (try simp only [Option.bind_some, add_after_one hq] at $h:ident) <;> run_program $h $opens $T [$helpers,*])))
 
 /-- The arguments of a call fit a row. -/
 macro "row_args" : tactic => do
@@ -434,8 +444,8 @@ elab_rules : tactic | `(tactic| run_residual) => do
         catch _ => saved.restore
       throwError "no row answers {e}"
 
-/-- Ends a way the program can go: the residual goes the same way. Where it has ended before the program has,
-    the program's last call is opened, as often as `n` says. -/
+/-- Try matching the residual directly, then open at most `n` calls.
+    A folded iteration may belong to an argument of the last call. -/
 syntax "in_answer " num ident ident "[" num,* "]" : tactic
 elab_rules : tactic | `(tactic| in_answer $n $opens $T [$helpers,*]) => do
   let saved ← saveState
@@ -448,10 +458,15 @@ elab_rules : tactic | `(tactic| in_answer $n $opens $T [$helpers,*]) => do
       if d.isImplementationDetail then return found
       let some (_, l, _) := (← instantiateMVars d.type).eq? | return found
       if l.getAppFn.isFVar && l.getAppNumArgs == 3 then return found.push (← Term.exprToSyntax d.toExpr) else return found
-    let some last := calls.back? | throw failed
     let less := Syntax.mkNumLit (toString (n.getNat - 1))
-    evalTactic (← `(tactic| (have hu := $opens _ _ _ _ $last; open_body hu $T; run_program hu $opens $T [$helpers,*])))
-    evalTactic (← `(tactic| all_goals (cases hu; in_answer $less $opens $T [$helpers,*])))
+    for call in calls do
+      try
+        withoutRecover do
+          evalTactic (← `(tactic| (have hu := $opens _ _ _ _ $call; open_body hu $T; run_program hu $opens $T [$helpers,*])))
+          evalTactic (← `(tactic| all_goals (cases hu; in_answer $less $opens $T [$helpers,*])))
+        return
+      catch _ => saved.restore
+    throw failed
 
 end
 
