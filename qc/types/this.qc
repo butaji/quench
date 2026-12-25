@@ -119,7 +119,7 @@
 (define (made-checked env c own up) (-> (SEnv SClass MemTree MemTree) int)
   (match c
     ((SClass _ super ctor ms _ given _)
-     (let* ((later (nm-set-of (kind-names c (quote abstract)))) (set (fn (seen) (fields-set env c ms own seen)))
+     (let* ((later (nm-set-of (app (late-names ms) (kind-names c (quote abstract))))) (set (fn (seen) (fields-set env c ms own seen)))
             (seen (if (%null? ctor) (set up)
                       (match ctor
                         ((FuncExpr _ ps0 body _ _ _ _ _)
@@ -138,7 +138,10 @@
                  (let* ((h (own-named env c (key-text key))) (x (field-value v)) (f (nm-or-nil own h)))
                    (if (%null? f) seen
                        (if (%null? x) (if (all-sub? env ST-UNDEF (mem-read f)) (nm-put seen h f) (nm-drop seen h))
-                           (begin (st-check (with-this env (SObj seen (quote ())) ST-ANY) x (mem-type f)) (nm-put seen h f))))) seen))
+                           (let ((now (fn () (st-check (with-this env (SObj seen (quote ())) ST-ANY) x (mem-type f)))))
+                             (if (if (late-arrow? x) (%null? (tried now)) #f)
+                                 (begin (st-check (with-this env (st-ty env (self-name c)) ST-ANY) x (mem-type f)) seen)
+                                 (begin (if (late-arrow? x) (mem-type f) (now)) (nm-put seen h f))))))) seen))
             (else seen))) seen ms))
 (define (nm-drop ms h) (-> (MemTree sym) MemTree) (mems-of (keep (fn (m) (not (%eq? (mem-name m) h))) (mems-in ms))))
 (define (props-set env c own ps) (-> (SEnv SClass MemTree (seq Target)) (seq SMem))
@@ -174,13 +177,22 @@
 
 (define (class-made env x) (-> (SEnv Expr) (or nil ST))
   (let ((m (mem-of (env-g env) (st-of env x (quote ())) "new()")))
-    (if (%null? m) m (match (mem-type m) ((SFun tps _ ret _) (if (%null? tps) ret (quote ()))) (else (quote ()))))))
+    (if (%null? m) m
+        (match (mem-type m)
+          ((SFun tps _ ret _) (if (%null? tps) ret (made-any ret)))
+          ((SOver fs) (one-made (map (fn (f) (match f ((SFun tps _ ret _) (if (%null? tps) ret (made-any ret))) (else (quote ())))) fs)))
+          (else (quote ()))))))
+(define (one-made ts) (-> ((seq (or nil ST))) (or nil ST))
+  (if (pair? ts) (if (all? (fn (t) (same-data? t (%car ts))) ts) (%car ts) (quote ())) (quote ())))
+(define (made-any t) (-> (ST) (or nil ST))
+  (match t
+    ((SRef n _) (case n ((Map) (SRef (quote ReadonlyMap) (list2 ST-ANY ST-ANY))) ((Set) (SRef (quote ReadonlySet) (list ST-ANY))) ((Array) (SRef (quote ReadonlyArray) (list ST-ANY))) ((Promise) (SRef n (list ST-ANY))) (else (quote ()))))
+    (else (quote ()))))
 (define (fact-made env a b truth) (-> (SEnv Expr Expr truth) SEnv)
   (let ((t (class-made env b)))
     (cond ((%null? t) env)
           (truth (narrow-at env a (IsSub t) truth))
-          ((replaced? env (name-asked b)) env)
-          ((match (st-open (env-g env) t) ((SObj ms _) (any? (fn (m) (has-at? "#" (mem-name m) 0)) (mems-in ms))) (else #f)) (narrow-at env a (IsSub t) truth))
+          ((match (st-open (env-g env) t) ((SObj ms _) (any? (fn (m) (has-at? "#" (mem-name m) 0)) (mems-in ms))) (else #f)) (if (replaced? env (name-asked b)) env (narrow-at env a (IsSub t) truth)))
           (else env))))
 
 (define (asks-this? p) (-> (Prop) truth)
@@ -201,3 +213,7 @@
     ((FuncExpr _ ps body gen async _ _ _)
      (let ((t (st-fun (with-this env made ST-ANY) ps body 0 (odd-of gen async) want))) (if (if (%null? want) #f (all-sub? env t want)) want t)))
     (else ST-NEVER)))
+(define (late-arrow? x) (-> (Expr) truth) (match x ((Arrow _ _ _ _ _ _) (names-this? x)) (else #f)))
+(define (late-names ms) (-> ((seq MemberDef)) (seq sym))
+  (concat-map (fn (m) (match m ((MemberDef kind key v st _ _) (let ((x (field-value v))) (if (if (%null? x) #t (not (if (str-is? kind (quote field)) (if (%eq st 0) (late-arrow? x) #f) #f))) (quote ()) (list (key-text key)))))
+    (else (quote ())))) ms))

@@ -1,0 +1,16 @@
+import type { Stats } from "node:fs";
+export declare function readFile(path: string | URL): Promise<Buffer>;
+export declare function readFile(path: string | URL, encoding: "utf8" | "utf-8" | { readonly encoding: "utf8" | "utf-8" }): Promise<string>;
+export declare function writeFile(path: string | URL, data: string | Uint8Array, options?: "utf8" | "utf-8"): Promise<void>;
+export declare function appendFile(path: string | URL, data: string | Uint8Array): Promise<void>;
+export declare function mkdir(path: string | URL, options?: { readonly recursive?: boolean; readonly mode?: number }): Promise<string | undefined>;
+export declare function rm(path: string | URL, options?: { readonly recursive?: boolean; readonly force?: boolean }): Promise<void>;
+export declare function unlink(path: string | URL): Promise<void>;
+export declare function rename(from: string | URL, to: string | URL): Promise<void>;
+export declare function copyFile(from: string | URL, to: string | URL): Promise<void>;
+export declare function readdir(path: string | URL): Promise<string[]>;
+export declare function stat(path: string | URL): Promise<Stats>;
+export declare function lstat(path: string | URL): Promise<Stats>;
+export declare function realpath(path: string): Promise<string>;
+export declare function mkdtemp(start: string): Promise<string>;
+export declare function access(path: string | URL, mode?: number): Promise<void>;
