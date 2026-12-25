@@ -11,7 +11,7 @@
       (type-faults (kinds-shown (kid x 1))))))
 (define (kinds-shown in) (-> (data) data)
   (let ((told (tab-new 8192)) (ms (Marks 1)))
-    (begin (each (fn (r) (tab-set told (atom-name (kid r 0)) (kids-from r 1))) (all-kids (origins-kinds (let ((m (with-sites ms (kid in 2)))) (origins-of m (marks-next ms))))))
+    (begin (each (fn (r) (tab-set told (atom-name (kid r 0)) (kids-from r 1))) (all-kids (origins-kinds (let ((m (with-sites ms (kid in 2)))) (origins-of m (marks-next ms) nothing-more)))))
            (map-at in 1 (fn (gs) (map (fn (g) (if (pair? g) (%cons (kid g 0) (map (fn (r) (row-shown told r)) (kids-from g 1))) g)) (all-kids gs)))))))
 (define (map-at t i f) (-> (data int (-> (data) data)) data) (if (%eq i 0) (%cons (f (kid t 0)) (kids-from t 1)) (%cons (kid t 0) (map-at (kids-from t 1) (%sub i 1) f))))
 (define (row-shown told r) (-> (KindsTab data) data)
