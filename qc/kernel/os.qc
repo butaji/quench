@@ -548,7 +548,7 @@
 (os-put64 (fn (s i x) (if (os-whole? s i 8) (let ((lo (%put32 s i (%and x OS-LOW))) (hi (%put32 s (%add i 4) (%and (%shr x 32) OS-LOW)))) x) (os-bad-index))))
 (os.sys-args (fn () (%peek (gc-at S-ARGV))))
 (os.sys-set-args (fn (xs) (let ((z (%poke (gc-at S-ARGV) xs))) 0)))
-(os.sys-allocated (fn () (gc-st S-ALLOCATED)))
+(os.sys-allocated (fn () (%shr (gc-given-out) 3)))
 ;; A file that the running one brings with it: its end holds the length of an index and a mark, and a line of the index the names, the place and the length of an entry, with tabs between.
 (os.sys-own
  (fn (name)

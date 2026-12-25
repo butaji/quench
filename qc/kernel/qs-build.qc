@@ -29,7 +29,7 @@
   (let* ((a (bd-val! d p)) (v (bd-form! d (quote load) a (no-for d) (int-in-term off)))) (begin (%store v I-SIZE size) (%store v I-FIXED (trusted? flags)) (if float (bd-float! d v) v))))
 (define (bd-float! d v) (-> (Build Ins) Ins) (changes d v) (begin (%store v I-SPOT -2) (bd-out! d v) (bd-form! d (quote tof) v (no-for d) 0)))
 (define (bd-call! d v s args) (-> (Build Ins data (seq Ins)) Ins) (changes d v)
-  (begin (%store v I-WAY (way-code (name-in-term (kid s 0)))) (%store v I-ARGS args) (%store v I-CC (if (%eq? (kid (kid s 2) 0) (quote f64)) 1 0))
+  (begin (if (%null? (all-kids (kid s 2))) (told-kind! v KIND-KEPT) 0) (%store v I-WAY (way-code (name-in-term (kid s 0)))) (%store v I-ARGS args) (%store v I-CC (if (%eq? (kid (kid s 2) 0) (quote f64)) 1 0))
          (%store v I-FIXED (if (if (op-is? v (quote tail)) (%null? (all-kids (kid s 2))) (%eq? (kid s 3) (quote quiet))) #t #f)) v))
 (define (bd-rhs! d op a) (-> (Build sym data) Ins) (changes d)
   (case op
