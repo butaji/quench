@@ -347,7 +347,7 @@
  (type fheld (pair cellblock (pair int (pair syms nil)))) (type fval (pair (lits F) (pair int (pair cellblock (pair int (pair syms nil)))))) (takes with-entry int trie _) (takes with-entry-at int int trie _) (gives lift-fn sym) (type trie (or nil toldlam (pair trie trie)))
  (type tables (pair trie (pair trie trie))) (takes entry int tables) (takes entry-at int int trie) (gives entry-at toldlam) (type cellblock (block (rest cellof))) (type scope (block (-> (int) ended)))
  (takes scoped sxb int scope) (takes body-with sxb toldlam vals valcells tables) (takes at-ids ints cellblock int) (takes cells-of ints cellblock) (gives cells-of env) (takes sized int cellblock)
- (gives sized cellblock) (gives at-ids env) (gives lift ratom) (gives lift-part ratom) (gives named ratom) (takes named sxb ratom)
+ (gives sized cellblock) (gives at-ids env) (gives lift ratom) (type madeval (or (pair (lits Q) (pair int (pair val (pair sym nil)))) (pair (lits P) (pair val (pair val nil))) (pair (lits F) (pair int (pair cellblock (pair int (pair syms nil))))) (pair (lits B) (pair int nil)))) (takes lift-made sxb madeval tables) (gives lift-made ratom) (gives lift-part ratom) (gives named ratom) (takes named sxb ratom)
  (gives lift-pair ratom) (takes lift-pair sxb ratom ratom) (gives lift-all (seq ratom)) (gives emit late) (gives variant sym) (gives named-const sym)
  (gives const-name nameval) (gives key-name rname) (gives fresh rname) (gives num->sym sym) (gives lift-const ratom) (gives const-term ratom)
  (gives rebuild-all vals) (gives float-name nameval) (gives pair-name nameval) (gives quote-name nameval) (gives fault val) (gives entry toldlam)
