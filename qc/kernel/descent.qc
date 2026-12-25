@@ -170,6 +170,10 @@
 (define (keep-apart fx c)
   (if (bit? fx c DCALL) 0
       (each (fn (p) (let ((l (cadr p))) (if (if (%eq (grows? fx l) 1) (gives-parts? fx l) #f) (to-dyn fx l) 0))) (%load (%load fx TGT) c))))
+(define (to-originals fx)
+  (each (fn (c) (if (residual? fx c) (let* ((ts (%load (%load fx TGT) c)) (us (map (fn (p) (if (no-better? fx (%car p) (cadr p)) (list (%car p) (%car p)) p)) ts))) (if (equal? ts us) 0 (targets-at! fx c us))) 0)) (%load (%load fx IDS) CALLS)))
+(define (no-better? fx o l) (if (if (%eq o l) #t (not (bit? fx o LIFTED))) #f (if (all-unknown? fx o) (if (all-unknown? fx l) (equal? (caddr (%load (%load fx INFO) o)) (caddr (%load (%load fx INFO) l))) #f) #f)))
+(define (all-unknown? fx l) (if (run-time? fx l) (all? (fn (x) (run-time? fx x)) (%car (%load (%load fx INFO) l))) #f))
 (define (decide fx n)
   (begin (int! fx AHEAD -1) (int! fx AHEAD-WALK -1) (new-ints! fx OWNER n) (new-ints! fx SCORE n) (new-ints! fx THREAD n) (new-ints! fx CLASH n) (new-ints! fx CYCLIC n) (new-ints! fx WALKS n) (new-ints! fx STAGES n) (new-ints! fx DOORS n) (new-ints! fx GROUP n) (group-units fx n) (group-leads fx n) (new-lists! fx EQS n) (new-lists! fx RESETS n) (new-ints! fx WANTS n)
          (let ((cs (keep (fn (c) (cyclic? fx c)) (%load (%load fx IDS) CALLS)))) (begin (threads fx cs) (if (ungiven? fx) (begin (each (fn (c) (loop-args fx c)) cs) (each (fn (c) (keep-apart fx c)) (%load (%load fx IDS) CALLS))) 0) (each (fn (c) (decide-memo fx c)) cs) (each (fn (c) (gen-remade fx c)) cs) (share-walks fx n) (if (ungiven? fx) (each (fn (c) (drop-unwanted fx c)) (%load (%load fx IDS) CALLS)) 0) (each (fn (c) (stay fx c)) (%load (%load fx IDS) CALLS))))))
