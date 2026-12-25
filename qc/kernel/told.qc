@@ -53,7 +53,7 @@
 (define (sn-tell-way tell st s env way t) (if (%null? way) t (tell st s (sn-told env (%cdr way)) t)))
 (define (sn-tell-let st s env b bs done t)
   (let ((e (cadr b)))
-    (let ((env2 (if (fn-term? e) env (let ((r (sn-walk st s env e))) (names-put (sn-roomier env e) (%car b) (%car r))))) (b2 (list (%car b) (sn-tell-value st s env (%car b) e))))
+    (let ((env2 (if (fn-term? e) env (let ((r (sn-walk st s env e))) (kn-named (names-put (sn-roomier env e) (%car b) (%car r)) (%car b) e (%car r))))) (b2 (list (%car b) (sn-tell-value st s env (%car b) e))))
       (if (pair? bs) (sn-tell-let st s env2 (%car bs) (%cdr bs) (%cons b2 done) t)
           (list (quote let) (rev-onto done (list b2)) (sn-tell st s env2 t))))))
 (define (sn-tell-value st s env x e)

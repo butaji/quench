@@ -171,7 +171,7 @@
 (define (kn-under env k) (if (%eq? k "") (quote ()) (let ((e (names-get env k))) (if (pair? e) (%cdr e) (quote ())))))
 (define (kn-put env t f) (names-put env (kn-text env t) f))
 (define (kn-named env x e f)
-  (if (if (pair? e) (if (reads-slot? (%car e)) (if (%lt (kn-age env) 0) #f (kn-part? e)) #f) #f) (kn-word env x (kn-text env e) f) env))
+  (if (if (pair? e) (if (reads-slot? (%car e)) (if (%lt (kn-age env) 0) #f (kn-part? e)) (kn-item? e)) #f) (kn-word env x (kn-text env e) f) env))
 (define (kn-word env x k f) (names-put (names-put env k (list (%car f) (cadr f) (caddr f) x (sn-atoms f))) (%symcat "=" x) (list SN-ALL 0 0 k)))
 (define (kn-told env t k ways)
   (if (%eq? k "") ways
@@ -241,7 +241,8 @@
     (let ((b (sn-branch st (%cdr a) env (%cdr (%car r)) no))) (%cons (sn-join (%car a) (%car b)) (%cdr b)))))
 (define (sn-branch st s env way t) (if (%null? way) (%cons SN-NONE s) (sn-walk st s (sn-told env (%cdr way)) t)))
 (define (sn-told env more) (fold (fn (m acc) (names-put acc (%car m) (%cdr m))) env more))
-(define (sn-cut env t)
+(define (sn-cut env t) (if (kn-item? t) (kn-under env (kn-text env t)) (sn-back-shift env t)))
+(define (sn-back-shift env t) (-> (snfacts rterm) (or nil snfact))
   (if (if (pair? t) (%eq? (%car t) (quote %shr)) #f)
       (let ((a (kid (%cdr t) 0)) (k (kid (%cdr t) 1)))
         (if (if (pair? a) (if (%eq? (%car a) (quote %shl)) (if (%eq? (%kind k) (quote int)) (%eq? (kid (%cdr a) 1) k) #f) #f) #f) (sn-uncut (kid (%cdr a) 0) k env) (quote ())))
