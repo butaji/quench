@@ -120,7 +120,7 @@
 (define (unit-loop es strs names a b c d e f ks fr ws seen t) (-> ((seq Entry) StrTree (pair sym sym) bool bool bool bool bool bool (seq Known) (seq int) (seq (or sym nil)) (seq SiteFact) Stmt) (-> (DoneRun) DoneRun))
   (let ((sc (unit-scope es strs names a b c d e f ks seen t (fn (x run) run))))
     (match t
-      ((ForNum v _ _ step body line _) (own-frame fr ws t (steps-routine (for-round v body line sc) (if (%null? step) 1 (int-lit step)))))
+      ((ForNum v _ _ step body line _) (own-frame fr ws t (steps-routine (for-round v body line sc) (if (%null? step) 1 (step-lit step)))))
       ((While c body line _) (own-frame fr ws t (rounds-routine (cs-while c body line (%cons 0 0) sc))))
       ((Repeat body c before _ _) (own-frame fr ws t (rounds-routine (cs-repeat body c before (%cons 0 0) sc))))
       ((ForIn ns _ body before line _) (own-frame fr ws t (walk-routine (walk-of (forin-round (names-in ns) body line sc) before sc))))
