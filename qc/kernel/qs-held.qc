@@ -56,15 +56,20 @@
 (define (ref? v) (-> (Ins) truth) (%eq (%load v I-KIND) HELD-REF))
 
 ;; Which functions never collect: all that this unit has, until one calls what was given to it, what lies outside, or one that collects.
-(define (collects? calm v) (-> (Marks Ins) truth)
+(define (called-of v) (-> (Ins) sym)
   (case (i-op v)
-    ((call) (if (%load v I-FIXED) #f (%eq (mark-of calm (%load v I-NAME) 0) 0))) ((call_indirect) #t)
-    ((tail) (cond ((%load v I-FIXED) #f) ((op-is? (i-a v) (quote func)) (%eq (mark-of calm (%load (i-a v) I-NAME) 0) 0)) (else #t))) (else #f)))
-(define (calm-fns fs) (-> ((seq Fn)) Marks)
-  (let ((calm (marked (%cons (quote kq_fault) (%cons (quote kq_sys) (app (CALM-HELPERS) (map (fn (f) (%load f F-NAME)) fs))))))) (begin (calm-rounds! calm fs) calm)))
-(define (calm-rounds! calm fs) (-> (Marks (seq Fn)) int) (fills calm)
-  (if (fold (fn (f changed) (let ((x (%load f F-NAME))) (if (if (%eq (mark-of calm x 0) 0) #t (not (loud-in? calm f))) changed (begin (tab-set calm x 0) #t)))) #f fs) (calm-rounds! calm fs) 0))
-(define (loud-in? calm f) (-> (Marks Fn) truth) (any? (fn (k) (any? (fn (v) (collects? calm v)) (%load (order-at f k) B-BODY))) (range 0 (order-len f))))
+    ((call) (if (%load v I-FIXED) "" (%load v I-NAME))) ((call_indirect) (quote kq.given))
+    ((tail) (cond ((%load v I-FIXED) "") ((op-is? (i-a v) (quote func)) (%load (i-a v) I-NAME)) (else (quote kq.given)))) (else "")))
+(define (calm-at? calm x) (-> (Marks sym) truth) (if (%eq? x "") #t (not (%eq (mark-of calm x 0) 0))))
+(define (collects? calm v) (-> (Marks Ins) truth) (not (calm-at? calm (called-of v))))
+(data CallsTo (CallsTo (name sym) (to (seq sym))))
+(define (calls-of f) (-> (Fn) CallsTo)
+  (CallsTo (%load f F-NAME) (fold (fn (k xs) (fold (fn (v xs) (let ((x (called-of v))) (if (if (%eq? x "") #t (mem? x xs)) xs (%cons x xs)))) xs (%load (order-at f k) B-BODY))) (quote ()) (range 0 (order-len f)))))
+(define (calm-fns fs) (-> ((seq Fn)) Marks) (calm-of (map calls-of fs)))
+(define (calm-of cs) (-> ((seq CallsTo)) Marks)
+  (let ((calm (marked (%cons (quote kq_fault) (%cons (quote kq_sys) (app (CALM-HELPERS) (map (fn (c) (%load c 0)) cs))))))) (begin (calm-rounds! calm cs) calm)))
+(define (calm-rounds! calm cs) (-> (Marks (seq CallsTo)) int) (fills calm)
+  (if (fold (fn (c changed) (let ((x (%load c 0))) (if (if (calm-at? calm x) (any? (fn (to) (not (calm-at? calm to))) (%load c 1)) #f) (begin (tab-set calm x 0) #t) changed))) #f cs) (calm-rounds! calm cs) 0))
 
 ;; The values held so far: what a block is given, and each value as it is made.
 (define (held-from! g b) (-> (Gx Blk) int) (changes g)
