@@ -99,7 +99,7 @@ const SHIMS: [(&str, *const ()); 8] = {
 };
 
 /// What the lowerer gives, as words of the scratch memory it was read into.
-struct Lowered { data: Vec<W>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: W, exports: Vec<W> }
+struct Lowered { data: Vec<W>, codes: Vec<(usize, String)>, syms: super::Map<String, usize>, unit: W, exports: Vec<W> }
 
 #[cfg(feature = "printer")]
 impl Lowered {
@@ -206,7 +206,7 @@ impl Placed {
 #[cfg(feature = "printer")]
 fn place(m: &Mem, low: &Lowered, arena: &mut pages::Arena, keep: Option<std::path::PathBuf>, mapped: bool, order: &[String]) -> Result<Placed, String> {
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
-    let mut seen = std::collections::HashMap::new();
+    let mut seen = super::Map::default();
     for (i, &v) in low.data.iter().enumerate() {
         let op = super::pair(v) && super::name(super::car(v)) == Some("%op-number");
         let w = if op { let name = show(super::car(super::cdr(v))); W::uint(super::ops::find(&name).ok_or_else(|| format!("unknown op {name}"))? as u64) } else { super::copy(m, v, &mut seen) };
@@ -325,9 +325,9 @@ pub fn image(src: &[u8], world: W, by: W, first: Vec<String>) -> Result<(Vec<u8>
         std::fs::write(&path, &whole).map_err(|e| e.to_string())?;
         let runs: Vec<Uses> = first.into_iter().enumerate().map(|(i, f)| used_by(&path.to_string_lossy(), f, i, &bare.fns)).collect::<Result<Vec<_>, _>>()?.into_iter().map(|run| run()).collect::<Result<_, _>>()?;
         // What more of the runs call comes first, then what is called earlier.
-        let mut calls = std::collections::HashMap::new();
+        let mut calls = super::Map::default();
         for n in runs.iter().flat_map(|r| &r.called) { *calls.entry(n.clone()).or_insert(0usize) += 1; }
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = std::collections::HashSet::<_, super::Fixed>::default();
         let mut order: Vec<String> = runs.iter().flat_map(|r| &r.called).filter(|n| seen.insert(*n)).cloned().collect();
         order.sort_by_key(|n| std::cmp::Reverse(calls[n]));
         let low = low.ranked(at, |slots| runs.iter().filter(|r| !slots.clone().flat_map(|i| &bare.literals[i]).any(|l| r.literal(l))).count());
@@ -401,7 +401,7 @@ fn used_by<'a>(path: &str, first: String, turn: usize, fns: &'a [(usize, String)
         unsafe { libc::waitpid(run, &mut status, 0) };
         let bits = |at: usize, len| bytes_of(((notes as usize + at) as u64, len)).to_vec();
         let (heap, literals) = (bits(0, len), bits(uses::LITERALS, literals));
-        let named: std::collections::HashMap<usize, &String> = fns.iter().map(|(at, n)| (*at, n)).collect();
+        let named: super::Map<usize, &String> = fns.iter().map(|(at, n)| (*at, n)).collect();
         let called = unsafe { std::slice::from_raw_parts((notes as usize + uses::CALLS) as *const usize, fns.len()) }.iter().filter_map(|at| named.get(at).map(|n| (*n).clone())).collect();
         unsafe { libc::munmap(notes, uses::NOTES) };
         if status == 0 { Ok(Uses { heap, literals, statics, called }) } else { Err(format!("the first run ended with {status}")) }
