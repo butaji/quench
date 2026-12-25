@@ -51,7 +51,9 @@
                   (%load b 0)))
            (else (all-below st (%load b 0) u (if (shared-up? l u) more (low! st l u more)))))) (else (met-up! st l u more))))
 (define (local-use? st g i t) (-> (State int int Type) truth)
-  (match t ((Read _ _ _) (and (%eq g 0) (%lt (%load (%load st S-COUNTS) C-START) i))) (else (local-edge? st g i t))))
+  (if (match t ((Read _ _ _) #t) ((Tested _ _ _) #t) (else #f))
+      (and (%eq g 0) (%lt (%load (%load st S-COUNTS) C-START) i))
+      (local-edge? st g i t)))
 (define (local-edge? st g i t) (-> (State int int Type) truth)
   (match t
     ((Var j n h _ _)
