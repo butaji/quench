@@ -27,7 +27,7 @@
 (define (steps-job img maker spec-ann r rows ann) (-> (sym sym sym Runtime sym sym) (seq (seq sym)))
   (let* ((n (runtime-name r)) (early (early-ann ann)) (tree (text-or-empty (kid (kid (read-data rows) 0) 0))))
     (app (list (spec-job maker (%symcat "pure-p1-" n) "spec" ann rows)
-               (if (linked-runtime? r) (list (qx) "show" "made-compiler" (%symcat "x." n)) (spec-job maker (%symcat "pure-p2-" n) "spec" spec-ann early)))
+               (if (linked-runtime? r) (made-compiler-job n) (spec-job maker (%symcat "pure-p2-" n) "spec" spec-ann early)))
          (app (probe-jobs img n "p1" tree rows) (probe-jobs img n "p2" (quote ann) early)))))
 (define (source-row? row) (-> (data) truth)
   (if (exact-fields? row 3) (%eq? (kid row 2) (quote syntax)) #f))

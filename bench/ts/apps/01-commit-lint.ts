@@ -1,18 +1,18 @@
 // git commit-msg hook: checks messages against Conventional Commits | data/commits.txt
+"use sound";
 import { readFileSync } from "node:fs";
 
 type Severity = "error" | "warning";
 interface Problem { line: number; rule: string; severity: Severity }
 const TYPES = ["feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert"] as const;
-type CommitType = (typeof TYPES)[number];
 
 function lint(message: string, line: number): Problem[] {
   const found: Problem[] = [];
   const add = (rule: string, severity: Severity = "error"): void => { found.push({ line, rule, severity }); };
   const m = /^(\w+)(\(([\w\-\/]+)\))?(!)?: (.*)$/.exec(message);
   if (!m) { add("header-format"); return found; }
-  const [, type, , scope, , subject] = m;
-  if (!TYPES.includes(type as CommitType)) add("type-enum");
+  const type = m[1]!, scope = m[3], subject = m[5]!;
+  if (!TYPES.some(t => t === type)) add("type-enum");
   if (scope !== undefined && scope !== scope.toLowerCase()) add("scope-case");
   if (subject.endsWith(".")) add("subject-full-stop");
   if (/^[A-Z]/.test(subject)) add("subject-case", "warning");
@@ -26,4 +26,4 @@ function main(file: string): void {
   for (const p of problems) console.log(`${p.line}: ${p.severity} ${p.rule}`);
   console.log(`${messages.length} commits, ${problems.length} problems`);
 }
-if (process.argv[2] === "--help") console.log("usage: commit-lint FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: commit-lint FILE"); else main(process.argv[2]!);

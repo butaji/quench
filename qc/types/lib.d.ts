@@ -14,11 +14,12 @@ interface Both<out A, out B> {}
 interface Over<Name, Keys, From, As, Opt, Ro> {}
 type Exclude<T, U> = T extends U ? never : T;
 type Extract<T, U> = T extends U ? T : never;
+type Flatter<T> = T extends readonly (infer U)[] ? U : T;
 interface Operators {
   "typeof"(value: unknown): string;
   "void"(value: unknown): undefined;
   "!"(value: unknown): boolean;
-  "+"(value: number): number;
+  "+"(value: number | string | boolean | null | undefined): number;
   "-"(value: number): number;
   "~"(value: number): number;
   "++"(value: number): number;
@@ -81,16 +82,16 @@ interface Generator<out T, out R = void, out N = unknown> extends Iterable<T> {
 type IteratorStep<T> = { readonly done: false; readonly value: T } | { readonly done: true; readonly value: undefined };
 interface IterableIterator<out T> extends Iterable<T> {
   drop(count: number): IterableIterator<T>;
-  every(test: (item: T, index: number) => boolean): boolean;
+  every(test: (item: T, index: number) => unknown): boolean;
   filter<S extends T>(test: (item: T, index: number) => item is S): IterableIterator<S>;
-  filter(test: (item: T, index: number) => boolean): IterableIterator<T>;
-  find(test: (item: T, index: number) => boolean): T | undefined;
+  filter(test: (item: T, index: number) => unknown): IterableIterator<T>;
+  find(test: (item: T, index: number) => unknown): T | undefined;
   flatMap<U>(make: (item: T, index: number) => readonly U[]): IterableIterator<U>;
   forEach(use: (item: T, index: number) => void): void;
   map<U>(make: (item: T, index: number) => U): IterableIterator<U>;
   next(): IteratorStep<T>;
   reduce<U>(step: (sum: U, item: T, index: number) => U, from: U): U;
-  some(test: (item: T, index: number) => boolean): boolean;
+  some(test: (item: T, index: number) => unknown): boolean;
   take(count: number): IterableIterator<T>;
   toArray(): T[];
 }
@@ -137,15 +138,15 @@ interface ReadonlyArray<out T> extends Iterable<T> {
   at(index: number): T | undefined;
   concat<U>(...others: (readonly U[])[]): (T | U)[];
   entries(): IterableIterator<readonly [number, T]>;
-  every(test: (item: T, index: number, all: readonly T[]) => boolean): boolean;
+  every(test: (item: T, index: number, all: readonly T[]) => unknown): boolean;
   filter<S extends T>(test: (item: T, index: number, all: readonly T[]) => item is S): S[];
-  filter(test: (item: T, index: number, all: readonly T[]) => boolean): T[];
+  filter(test: (item: T, index: number, all: readonly T[]) => unknown): T[];
   find<S extends T>(test: (item: T, index: number, all: readonly T[]) => item is S): S | undefined;
-  find(test: (item: T, index: number, all: readonly T[]) => boolean): T | undefined;
-  findIndex(test: (item: T, index: number, all: readonly T[]) => boolean): number;
-  findLast(test: (item: T, index: number, all: readonly T[]) => boolean): T | undefined;
-  findLastIndex(test: (item: T, index: number, all: readonly T[]) => boolean): number;
-  flat<U>(this: readonly (readonly U[])[]): U[];
+  find(test: (item: T, index: number, all: readonly T[]) => unknown): T | undefined;
+  findIndex(test: (item: T, index: number, all: readonly T[]) => unknown): number;
+  findLast(test: (item: T, index: number, all: readonly T[]) => unknown): T | undefined;
+  findLastIndex(test: (item: T, index: number, all: readonly T[]) => unknown): number;
+  flat(): Flatter<T>[];
   flatMap<U>(make: (item: T, index: number, all: readonly T[]) => readonly U[]): U[];
   forEach(use: (item: T, index: number, all: readonly T[]) => void): void;
   includes(item: unknown, from?: number): boolean;
@@ -157,7 +158,7 @@ interface ReadonlyArray<out T> extends Iterable<T> {
   reduce<U>(step: (sum: U, item: T, index: number, all: readonly T[]) => U, from: U): U;
   reduceRight<U>(step: (sum: U, item: T, index: number, all: readonly T[]) => U, from: U): U;
   slice(from?: number, to?: number): T[];
-  some(test: (item: T, index: number, all: readonly T[]) => boolean): boolean;
+  some(test: (item: T, index: number, all: readonly T[]) => unknown): boolean;
   toReversed(): T[];
   toSorted(order?: (a: T, b: T) => number): T[];
   toSpliced(from: number, count?: number): T[];
@@ -281,11 +282,11 @@ interface TypedArray<T extends number | bigint, A> extends Iterable<T> {
   readonly length: number;
   at(index: number): T | undefined;
   entries(): IterableIterator<[number, T]>;
-  every(test: (item: T, index: number) => boolean): boolean;
+  every(test: (item: T, index: number) => unknown): boolean;
   fill(value: T, from?: number, to?: number): A;
-  filter(test: (item: T, index: number) => boolean): A;
-  find(test: (item: T, index: number) => boolean): T | undefined;
-  findIndex(test: (item: T, index: number) => boolean): number;
+  filter(test: (item: T, index: number) => unknown): A;
+  find(test: (item: T, index: number) => unknown): T | undefined;
+  findIndex(test: (item: T, index: number) => unknown): number;
   forEach(use: (item: T, index: number) => void): void;
   includes(item: T, from?: number): boolean;
   indexOf(item: T, from?: number): number;
@@ -298,7 +299,7 @@ interface TypedArray<T extends number | bigint, A> extends Iterable<T> {
   reverse(): A;
   set(items: readonly T[] | TypedArray<T, A>, at?: number): void;
   slice(from?: number, to?: number): A;
-  some(test: (item: T, index: number) => boolean): boolean;
+  some(test: (item: T, index: number) => unknown): boolean;
   sort(order?: (a: T, b: T) => number): A;
   subarray(from?: number, to?: number): A;
   values(): IterableIterator<T>;
