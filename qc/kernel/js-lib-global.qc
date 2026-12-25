@@ -17,7 +17,7 @@
           (else (uri-enc-go s keep (+ k 1) (rev-onto (uri-pct c) acc))))))
 (define (uri-pct c) (list 37 (%symbyte HEX-UPPER (%shr c 4)) (%symbyte HEX-UPPER (%and c 15))))
 (define (uri-error-proto) (-> () JSObject) (%load (cur-realm) (R-URIERRP)))
-(define (uri-malformed) (-> () never) (throw-error (uri-error-proto) (quote malformed-uri)))
+(define (uri-malformed) (-> () never) (throw-error (uri-error-proto) "URI malformed"))
 (define (uri-enc-surrogate s keep k acc)
   (if (if (<= (%symbyte s (+ k 1)) 175) (if (= (%symbyte s (+ k 3)) 237) (<= 176 (%symbyte s (+ k 4))) #f) #f)
       (uri-enc-go s keep (+ k 6) (uri-pct-bytes (utf8-bytes (u16-pair (u16-3byte s k) (u16-3byte s (+ k 3)))) acc))
