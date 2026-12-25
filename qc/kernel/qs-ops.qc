@@ -17,7 +17,7 @@
   (let* ((x (int-of cx a)) (y (int-of cx b)) (l (word-fact cx a)))
     (raw-int cx (cond ((not (if (int? y) (%lt 1 y) #f)) (divide-any cx op x y)) ((if (power-2? y) (plus-level? l) #f) (divide-bits cx op x y))
                       ((if (%eq l SHORT-INT) (%le y SHORT-MOST) #f) (divide-short cx op x y (short-magic y 31))) (else (vl cx (list op x y)))))))
-(define (divide-any cx op x y) (fills cx)
+(define (divide-any cx op x y) (-> (PCx sym (or sym int) (or sym int)) (or sym int)) (fills cx)
   (begin (if (if (int? y) (%lt 0 y) #f) 0
              (begin (check! cx (vl cx (list (quote icmp) (quote ne) y (k! 0))) (F-DIV))
                     (check! cx (vl cx (list (quote bor) (vl cx (list (quote icmp) (quote ne) x (k! (%shl 1 63)))) (vl cx (list (quote icmp) (quote ne) y (k! (%sub 0 1)))))) (F-DIV))))
