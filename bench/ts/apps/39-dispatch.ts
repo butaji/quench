@@ -1,4 +1,5 @@
 // ride dispatch: nearest free drivers by haversine distance | data/drivers.json
+"use sound";
 import { readFileSync } from "node:fs";
 
 type Point = { lat: number; lon: number };
@@ -14,4 +15,4 @@ function main(file: string): void {
     if (best) { free.delete(best); console.log(`${r.id} -> ${best.id} ${km(best, r).toFixed(2)} km, ${Math.ceil((km(best, r) / 24) * 60)} min`); } else console.log(`${r.id} -> no driver`);
   }
 }
-if (process.argv[2] === "--help") console.log("usage: dispatch FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: dispatch FILE"); else main(process.argv[2]!);

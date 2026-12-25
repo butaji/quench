@@ -1,4 +1,5 @@
 // accounting: double-entry postings and a trial balance | data/ledger.json
+"use sound";
 import { readFileSync } from "node:fs";
 
 type Side = "debit" | "credit";
@@ -18,4 +19,4 @@ function main(file: string): void {
   for (const [a, c] of [...balance].sort(([a], [b]) => a.localeCompare(b))) console.log(`${a.padEnd(24)}${(Math.abs(c) / 100).toFixed(2).padStart(12)} ${c >= 0 ? "Dr" : "Cr"}`);
   console.log(`${ok} posted, sum ${[...balance.values()].reduce((a, b) => a + b, 0)}`);
 }
-if (process.argv[2] === "--help") console.log("usage: ledger FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: ledger FILE"); else main(process.argv[2]!);

@@ -1,4 +1,5 @@
 // monorepo task runner: packages in build waves, and cycles | data/workspace.json
+"use sound";
 import { readFileSync } from "node:fs";
 
 type Graph = ReadonlyMap<string, readonly string[]>;
@@ -27,4 +28,4 @@ function main(file: string): void {
   if (r.stuck.length) console.log(`cycle among: ${r.stuck.join(" ")}`);
   console.log(`affected: ${affected(g, changed).join(" ")}`);
 }
-if (process.argv[2] === "--help") console.log("usage: build-order FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: build-order FILE"); else main(process.argv[2]!);
