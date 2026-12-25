@@ -1,4 +1,5 @@
 // order service: a typed state machine over events | data/order-events.json
+"use sound";
 import { readFileSync } from "node:fs";
 
 type State = "cart" | "placed" | "paid" | "shipped" | "delivered" | "cancelled" | "refunded";
@@ -19,4 +20,4 @@ function main(file: string): void {
   for (const o of orders.values()) { by.set(o.state, (by.get(o.state) ?? 0) + 1); if (o.rejected) console.log(`${o.id}: ${o.rejected} rejected, ${o.history.join(" ")}`); }
   console.log([...by].sort().map(([s, n]) => `${s}=${n}`).join(" "));
 }
-if (process.argv[2] === "--help") console.log("usage: order-workflow FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: order-workflow FILE"); else main(process.argv[2]!);
