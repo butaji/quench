@@ -11,7 +11,6 @@
 (define (names-of ds) (-> ((seq data)) (seq sym)) (if (%null? ds) (quote ()) (app (one-name (%car ds)) (names-of (%cdr ds)))))
 (define (over f acc xs) (if (%null? xs) acc (over f (f (%car xs) acc) (%cdr xs))))
 (define (no-name? x) (-> (sym) truth) (%eq (%byte-len x) 0))
-(define (mark-of t x none) (-> ((Tab (or int sym) int) (or int sym) int) int) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) none)))
 (define (fn-at t x) (-> ((Tab (or int sym) FnAt) sym) (seq FnAt)) (let ((e (tab-get t x))) (if (pair? e) (%cons (%cdr e) (quote ())) (quote ()))))
 (define (fn-table fns) (-> ((seq FnAt)) (Tab (or int sym) FnAt))
   (let ((t (tab-new (len-from fns 0)))) (begin (over (fn (f _) (match f ((FnAt x _ _) (begin (%store t (hash-slot t x) (tab-with t x f)) 0)))) 0 fns) t)))
@@ -93,11 +92,10 @@
        (settled-raws at (calls-in-rings calls) made (over (fn (f acc) (match f ((FnIn x ps body) (if (closed? x) (app (keep (fn (p) (marked? used p)) ps) acc) acc)))) (quote ()) fns))))))
 (define (params-table fns) (-> ((seq FnIn)) (Tab (or int sym) (seq sym)))
   (let ((t (tab-new (len-from fns 0)))) (begin (over (fn (f _) (match f ((FnIn x ps _) (begin (tab-set t x ps) 0)))) 0 fns) t)))
-(define (listed t x) (-> ((Tab (or int sym) (seq sym)) sym) (seq sym)) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) (quote ()))))
 (define (goes-round? xs called) (-> ((seq sym) (-> (sym) (seq sym))) truth) (cond ((%null? xs) #f) ((%null? (%cdr xs)) (mem? (%car xs) (called (%car xs)))) (else #t)))
 ;; A loop is entered once and goes round often: a word that is given at its entry is opened there, and only the calls inside the loop say whether its numbers stay raw.
 (define (calls-in-rings calls) (-> ((seq CallAt)) (seq CallAt))
-  (let* ((n (len-from calls 0)) (next (tab-new n)) (ring (tab-new n)) (called (fn (x) (listed next x))))
+  (let* ((n (len-from calls 0)) (next (tab-new n)) (ring (tab-new n)) (called (fn (x) (tab-list next x))))
     (begin (over (fn (c _) (match c ((CallAt from to _) (begin (tab-set next from (%cons to (called from))) 0)))) 0 calls)
            (over (fn (xs i) (begin (if (goes-round? xs called) (over (fn (x _) (begin (tab-set ring x i) 0)) 0 xs) 0) (%add i 1))) 1
                  (rings-by (map (fn (c) (match c ((CallAt from _ _) from))) calls) called))

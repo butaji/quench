@@ -469,11 +469,10 @@
 ;; A call of a value reaches every function that is somewhere used as a value and takes as many arguments: such a call is a node of its own between them.
 (define (hot-fns e n) (-> (Expr int) (Tab (or int sym) int))
   (let* ((defs (tab-new (%shr n 2))) (hot (tab-new (%shr n 2))) (goes (tab-new (%shr n 2))) (roots (syms-of defs e (quote ()))) (_ (values-met! defs goes (quote %main) e)) (_ (fns-met! defs goes roots))
-         (refs (fn (x) (reached-by goes x))))
+         (refs (fn (x) (tab-list goes x))))
     (begin (each (fn (ring) (if (goes-again? ring refs hot) (each (fn (x) (begin (tab-set hot x 1) (each (fn (y) (tab-set hot y 1)) (refs x)))) ring) 0)) (rev (rings-by roots refs)))
            hot)))
-(define (reached-by goes x) (-> ((Tab sym (seq sym)) sym) (seq sym)) (let ((e (tab-get goes x))) (if (pair? e) (%cdr e) (quote ()))))
-(define (goes-to! goes x ys) (-> ((Tab sym (seq sym)) sym (seq sym)) int) (fills goes) (begin (tab-set goes x (app ys (reached-by goes x))) 0))
+(define (goes-to! goes x ys) (-> ((Tab sym (seq sym)) sym (seq sym)) int) (fills goes) (begin (tab-set goes x (app ys (tab-list goes x))) 0))
 (define (call-node n) (-> (int) sym) (%symcat (quote "%call/") (%sys-show n)))
 (define (fns-met! defs goes xs) (-> ((Tab sym Expr) (Tab sym (seq sym)) (seq sym)) int) (fills defs goes)
   (if (%null? xs) 0

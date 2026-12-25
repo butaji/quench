@@ -80,7 +80,7 @@
   (let ((a (want-any xs 0 "rawequal" this)) (b (want-any xs 1 "rawequal" this))) (raw-eq a b)))
 (define (lib-rawlen xs this) (-> ((seq Value) (seq Level)) Value)
   (let ((v (nth xs 0)))
-    (cond ((ud? v) (want-error xs 0 "rawlen" "table or string" this)) ((block? v) (%load v T-N)) ((str? v) (%byte-len v)) (else (want-error xs 0 "rawlen" "table or string" this)))))
+    (cond ((ud? v) (want-error xs 0 "rawlen" "table or string" this)) ((block? v) (ta-n v)) ((str? v) (%byte-len v)) (else (want-error xs 0 "rawlen" "table or string" this)))))
 (define (lib-getmetatable xs this) (-> ((seq Value) (seq Level)) Value)
   (let* ((mt (meta-table (want-any xs 0 "getmetatable" this))) (p (if (%null? mt) mt (hash-get mt (quote __metatable)))))
     (if (%null? p) mt p)))

@@ -48,8 +48,6 @@
 (define (slot-spot near n a) (SlotAt a (if (int? n) (if near (%mul 8 (%add n 1)) 0) 8) n))
 (define (slot-load cx b i proven) (fills cx)
   (match (block-slot cx b i proven) ((SlotAt a off _) (let ((v (cell-load cx (num-at cx READS-KIND) a off))) (begin (fact! cx FETCHED v 1) v)))))
-(define (count-load cx b i) (-> (PCx (or sym int) (or sym int)) (or sym int)) (fills cx)
-  (match (block-slot cx b i #t) ((SlotAt a off _) (let ((v (cell-load cx KIND-NUMBER a off))) (begin (word-has! cx v SHORT-INT) v)))))
 (define (slot-store cx b i w proven) (fills cx)
   (let* ((apart (if (raw? cx w) (not (no-pointer? cx w)) #f)) (v (if apart w (bx cx w))) (o (object-of cx b (K-BLOCK) (F-BLOCK))))
     (match (block-slot cx b i proven)
@@ -103,15 +101,6 @@
 (define (branch-word cx c then-f else-f) (fills cx)
   (let ((yes (label! cx (quote yes))) (no (label! cx (quote no))) (join (label! cx (quote join))) (r (fresh cx (quote r))))
     (begin (emit! cx (list (quote brif) c (list yes) (list no)))
-           (start! cx yes (quote ()) 0) (emit! cx (list (quote jump) (list join (then-f))))
-           (start! cx no (quote ()) 0) (emit! cx (list (quote jump) (list join (else-f))))
-           (start! cx join (list r) 0)
-           r)))
-(define (not-below-0 cx n) (-> (PCx (or sym int)) (or sym int)) (fills cx) (if (if (int? n) (%le 0 n) (plus-level? (word-fact cx n))) (k! 1) (vl cx (list (quote icmp) (quote sge) n (k! 0)))))
-;; Two tests are two branches: the first one falls away where its answer is known.
-(define (branch-both cx c d then-f else-f) (-> (PCx (or sym int) (-> () (or sym int)) (-> () (or sym int)) (-> () (or sym int))) (or sym int)) (fills cx)
-  (let ((more (label! cx (quote more))) (yes (label! cx (quote yes))) (no (label! cx (quote no))) (join (label! cx (quote join))) (r (fresh cx (quote r))))
-    (begin (if (int? c) 0 (begin (jump-if! cx c more no) (start! cx more (quote ()) 0))) (jump-if! cx (d) yes no)
            (start! cx yes (quote ()) 0) (emit! cx (list (quote jump) (list join (then-f))))
            (start! cx no (quote ()) 0) (emit! cx (list (quote jump) (list join (else-f))))
            (start! cx join (list r) 0)
@@ -318,7 +307,6 @@
 (define (op-mem cx) (-> (PCx) (seq (pair sym (-> ((or sym int) (or sym int) (seq (or sym int)) sym) (or sym int))))) (fills cx)
   (let* ((loads (fn (a b as name) (slot-load cx a b (%eq? name (quote %at))))) (stores (fn (a b as name) (slot-store cx a b (third-word as) (%eq? name (quote %at!))))))
   (list
-    (%cons (quote %count) (fn (a b as name) (count-load cx a b)))
     (%cons (quote %alloc) (fn (a b as name)
       (let ((n (int-of cx a)))
         (if (if (int? n) (%lt n FILL-EACH) 0) (small-block cx n 0)
@@ -341,6 +329,7 @@
 (define (op-parts cx) (-> (PCx) (seq (pair sym (-> ((or sym int) (or sym int) (seq (or sym int)) sym) (or sym int))))) (fills cx)
   (list
     (%cons (quote %seg-ask) (fn (a b as name) (memory cx KIND-ANY (state-word cx (S-ASKED)) 0)))
+    (%cons (quote %said-below) (fn (a b as name) (short-said cx a (int-of cx b))))
     (%cons (quote %len) (fn (a b as name) (raw-int cx (header-size cx (object-of cx a (K-BLOCK) (F-BLOCK))))))
     (%cons (quote %car) (fn (a b as name) (cell-load cx (num-at cx READS-KIND) (object-of cx a (K-PAIR) (F-PAIR)) (%mul 8 (PAIR-CAR)))))
     (%cons (quote %cdr) (fn (a b as name) (cell-load cx (num-at cx READS-KIND) (object-of cx a (K-PAIR) (F-PAIR)) (%mul 8 (PAIR-CDR)))))
@@ -355,6 +344,7 @@
     (%cons (quote %null?) (fn (a b as name) (bool->word cx (ieq cx (bx cx a) (k! (NIL-WORD))))))
     (%cons (quote %ptr?) (fn (a b as name) (bool->word cx (tagged? cx (bx cx a) (TAG-PTR)))))
     (%cons (quote %small?) (fn (a b as name) (bool->word cx (tagged? cx (bx cx a) (TAG-INT)))))))
+(define (short-said cx a n) (-> (PCx (or sym int) (or sym int)) (or sym int)) (fills cx) (begin (if (if (int? n) (%le n 2147483648) #f) (word-has! cx a SHORT-INT) 0) a))
 (define (op-sys cx) (-> (PCx) (seq (pair sym (-> ((or sym int) (or sym int) (seq (or sym int)) sym) (or sym int))))) (fills cx)
   (list
     (%cons (quote %seg-start) (fn (a b as name) (switched cx KIND-ANY (quote kq_start) (words-at cx as (quote (1 1 0 1))))))

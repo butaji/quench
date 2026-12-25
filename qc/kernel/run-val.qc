@@ -3,9 +3,9 @@
 (define (datum-kind d) (-> (data) int) (cond ((%null? d) RK-NIL) ((int? d) RK-INT) ((flt? d) RK-FLOAT) ((%eq? d #t) RK-YES) ((%eq? d #f) RK-NO) (else RK-TEXT)))
 (define (fact-of r cx v) (-> (Run (or nil Cx) RVal) RFact) (changes r)
   (match v
-    ((Atom d) (of-kinds (datum-kind d)))
+    ((Atom d) (list1 (datum-kind d)))
     ((Pr a d at _) (let ((k (%symcat "p" at))) (begin (list-held! r v k) (of-one k))))
-    ((Fun _ _ _ _ _) (of-one (fn-key r v))) ((Ob o) (of-one (%load o 0))) ((At _ _) (of-kinds RK-INT))
+    ((Fun _ _ _ _ _) (of-one (fn-key r v))) ((Ob o) (of-one (%load o 0))) ((At _ _) (list1 RK-INT))
     ((Un x f _ _ _) (if (block? cx) (let ((e (names-get (%load cx CX-REFS) x))) (if (pair? e) (fact-meet f (%cdr e)) f)) f))
     (else NEVER-HERE)))
 (define (list-held! r v k) (-> (Run RVal sym) int) (changes r v)
@@ -49,10 +49,9 @@
 (define (id-of r v own) (-> (Run RVal Own) sym) (changes r own)
   (let ((x (%load own 3)))
     (if (%eq? x "")
-        (let* ((t (%load r RN-IDS)) (text (parts-text r (quote ()) (quote ()) v)) (e (tab-get t text)) (n (if (pair? e) (%cdr e) (let ((m (%add 1 (tab-get-or t "ids" 0)))) (begin (tab-set t "ids" m) (tab-set t text m) m)))) (y (%symcat "&" (%sys-show n))))
+        (let* ((t (%load r RN-IDS)) (text (parts-text r (quote ()) (quote ()) v)) (e (tab-get t text)) (n (if (pair? e) (%cdr e) (let ((m (%add 1 (mark-of t "ids" 0)))) (begin (tab-set t "ids" m) (tab-set t text m) m)))) (y (%symcat "&" (%sys-show n))))
           (begin (%store own 3 y) y))
         x)))
-(define (tab-get-or t x none) (-> (MarkTab sym int) int) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) none)))
 (define (parts-text r cx holes v) (-> (Run (or nil Cx) (or nil Holes) RVal) sym) (changes r holes)
   (match v
     ((Atom d) (if (flt? d) (%symcat "f" (%sys-show (%fbits d))) (%sys-show d))) ((Ob o) (%load o 0))

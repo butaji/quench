@@ -29,7 +29,7 @@
       (each (fn (e) (match (%cdr e) ((Made _) 0) (else (tab-set tops (%car e) (if (marked1? (%load w 2) (%car e)) (kept-row-now r cx (%car e) (%cdr e)) (ev r cx (quote ()) (%cdr e) #f)))))) (%load w 3))
       (let* ((go (ev r cx (quote ()) (%load w 1) #f)) (c (cx-new r #t cx #f)) (z (within r c (fn () (calls r c go (quote ()) #f))))) (Round r cx c (%car z))))))
 (define (kept-row-now r cx x c) (-> (Run Cx sym Code) RVal) (changes r cx)
-  (match c ((Plain v) v) (else (begin (tab-set (%load r RN-SCOPES) x (%load cx CX-ID)) (Un x (of-kinds RK-ALL) (Quiet) (Quiet) -1)))))
+  (match c ((Plain v) v) (else (begin (tab-set (%load r RN-SCOPES) x (%load cx CX-ID)) (Un x (list1 RK-ALL) (Quiet) (Quiet) -1)))))
 (define (facts-cleared! r) (-> (Run) Run) (changes r) (begin (%store r RN-FIELDS (tab-new 4096)) (%store r RN-LATE (tab-new 1024)) (%store r RN-GIVES (tab-new 1024)) (%store r RN-WRITES (tab-new 1024)) (%store r RN-PASSED (tab-new 1024)) r))
 (define SETTLES 1)
 (define (settled-round w was n again) (-> (Whole (or nil Run) int int) Round) (changes w was)
