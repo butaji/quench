@@ -49,7 +49,7 @@
 (define (short-all es d) (-> (Term int) Term) (if (pair? es) (%cons (short (%car es) (%sub d 1)) (short-all (%cdr es) d)) es))
 (define (free-names of e bound acc) (-> ((-> (sym) (or sym nil)) Expr (seq sym) (seq sym)) (seq sym))
   (match e
-    ((Name x) (let ((n (of x))) (if (%null? n) acc (if (mem? x bound) acc (if (mem? n acc) acc (%cons n acc))))))
+    ((Name x) (if (mem? x bound) acc (let ((n (of x))) (if (%null? n) acc (if (mem? n acc) acc (%cons n acc))))))
     ((Lit _) acc) ((Fun ps b) (free-names of b (app ps bound) acc)) ((Shift k b) (free-names of b (%cons k bound) acc))
     ((Let bs b) (let ((in (app (bind-names bs) bound))) (free-names of b in (fold (fn (c a) (free-names of (bind-value c) in a)) acc bs))))
     ((If a b c) (free-names of a bound (free-names of b bound (free-names of c bound acc)))) ((Do es) (free-in-all of es bound acc)) ((Op _ es) (free-in-all of es bound acc))

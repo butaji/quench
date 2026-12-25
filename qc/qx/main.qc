@@ -165,9 +165,10 @@
   (match a ((Asked j io at)
     (match j
       ((Job _ _ img _ _)
-       (begin (remove-file (cat (list io ".in")))
-              (if (= (status-of r) 0) (begin (%sys-out 2 (err-of r)) (if (= 0 (%byte-len (err-of r))) (memo-done! at (fn (tmp) (keep-text! tmp (read-text (cat (list io ".out")))))) 0))
-                  (fail (cat (list (base-of img) ": " (out-of r) (err-of r)))))))
+       (let ((asked (read-text (cat (list io ".in")))))
+         (begin (remove-file (cat (list io ".in")))
+              (if (= (status-of r) 0) (begin (%sys-out 2 (err-of r)) (if (= 0 (%byte-len (err-of r))) (begin (memo-done! at (fn (tmp) (keep-text! tmp (read-text (cat (list io ".out")))))) (question-kept! at (STARTER) img asked)) 0))
+                  (fail (cat (list (base-of img) ": " (out-of r) (err-of r))))))))
       ((Spawn _ _) 0)))))
 (define (job-done! j io)
   (match j
@@ -485,7 +486,7 @@
     (else (whole-term lang (tree-and-name lang (if pre (file-tree-pre lang file pre) (file-tree lang file)) file) args))))
 (define (show-data v) (say (list (%sys-show v))))
 (define (show-step step pre file args)
-  (cond ((%eq? step "alone") (out (typed-list file))) ((%eq? step "checker-in") (checker-input! file)) ((if (%eq? step "native") (program-of file) #f) (say (list (tool-image file)))) ((if (%eq? step "kept-printed") (program-of file) #f) (kept-printed (realize (tool-recipe file)))) ((if (%eq? step "roots") (program-of file) #f) (roots-of (tool-recipe file) (quote ()))) (else (show-file step pre file args))))
+  (cond ((%eq? step "alone") (out (typed-list file))) ((%eq? step "checker-in") (checker-input! file)) ((%eq? step "kept-remade") (say (list (remade-said)))) ((if (%eq? step "native") (program-of file) #f) (say (list (tool-image file)))) ((if (%eq? step "kept-printed") (program-of file) #f) (kept-printed (realize (tool-recipe file)))) ((if (%eq? step "roots") (program-of file) #f) (roots-of (tool-recipe file) (quote ()))) (else (show-file step pre file args))))
 (define (kept-printed term) (-> (data) int)
   (let* ((links (image-links (main-image "lua"))) (calm (linked-pair (quote x))) (loud (linked-pair (quote (key-rank x)))) (of (fn (t) (linked-world P2-KEY t links 0))))
     (say (list (if (if (kept-alike? term (quote ()) term (quote ()) 100) (if (kept-alike? calm (of calm) loud (of loud) 1) (kept-alike? loud (of loud) calm (of calm) 1) #f) #f) "kept functions print the same" "kept functions print another program")))))
