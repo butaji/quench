@@ -20,6 +20,7 @@
     ((held) (held-step (nth in 1)))
     ((lasting) (lasting-step (nth in 1)))
     ((first) (first-step (nth in 1)))
+    ((away) (away-step (nth in 1)))
     ((round) (round-step (nth in 1)))
     ((ways) (ways-step ways (nth in 1)))
     ((near) (near-step (nth in 1)))

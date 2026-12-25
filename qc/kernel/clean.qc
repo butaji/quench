@@ -646,8 +646,8 @@
          (sort (fn (d) (if (hm-get passed (%car d)) 1 (if (%lt (hm-or cm (%car d) 0) 2) 0 (if (if (own-called? (cadr d) (caddr d)) #t (fits? (caddr d) SHARE-SIZE)) 2 1))))) (of-sort (fn (n) (map (fn (d) (%car d)) (keep (fn (d) (%eq (sort d) n)) defs))))
          (once (of-sort 0)) (few (of-sort 2)) (stay (app (circle-heads gm (app once few)) (of-sort 1)))
          (lset (hm-of (app (map (fn (f) (%cons f 2)) few) (map (fn (f) (%cons f 1)) stay)) (%add 1 (len defs))))
-         (dmap (hm-of (map (fn (d) (%cons (%car d) d)) defs) 256)))
-    (begin (tell-rewrites! st) (%cons (inlined st defs dmap lset) (rewrite st main dmap lset)))))
+         (dmap (hm-of (map (fn (d) (%cons (%car d) d)) defs) (%add 1 (len defs)))))
+    (begin (tell-rewrites! st (%add 1 (len defs))) (%cons (inlined st defs dmap lset) (rewrite st main dmap lset)))))
 (define (inlined st ds defs live) (changes st)
   (if (%null? ds) ds
       (let* ((d (%car ds)) (rest (inlined st (%cdr ds) defs live)))

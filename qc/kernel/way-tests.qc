@@ -7,7 +7,7 @@
 (define (way-marks e got) (-> (WayEnv (seq (pair int Worth))) (seq (pair int Worth)))
   (match e ((Bare) got) ((Leaf k w) (if (%lt k WAY-MARK) got (%cons (%cons k w) got))) ((WayBoth a b) (way-marks a (way-marks b got)))))
 (define (marks-joined env on off) (-> (WayEnv WayEnv WayEnv) WayEnv)
-  (fold (fn (m e) (if (no-worth? (way-get env (%car m))) (way-put e (%car m) (if (%eq (worth-id (way-get on (%car m))) (worth-id (way-get off (%car m)))) (%cdr m) (Worth -1 0 0 (NameSet 0 0 (quote ())) (Blank) (Blank)))) e)) env (way-marks on (way-marks off (quote ())))))
+  (fold (fn (m e) (if (no-worth? (way-get env (%car m))) (way-put e (%car m) (if (%eq (worth-id (way-get on (%car m))) (worth-id (way-get off (%car m)))) (%cdr m) (Worth -1 0 0 (NoneNamed) (Blank) (Blank)))) e)) env (way-marks on (way-marks off (quote ())))))
 (define (end-node st fs p) (-> (Follow (seq Pass) Whence) Ex)
   (match (focused st fs p (quote ())) ((Spot e path v i)
     (match e
