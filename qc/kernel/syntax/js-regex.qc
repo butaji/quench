@@ -5,7 +5,7 @@
 (data RxAtom (RxAtom (val (or int RxEl (pair (lits emoji) sym))) (pend int) (at int)))
 (data RxStep (RxStep (els (seq (or RxEl (pair (lits emoji) sym)))) (pend int) (at int)))
 (data RxUnion (RxUnion (val (or RxEl (pair (lits emoji) sym))) (mode int) (at int)))
-(define (rx-err) (fail (quote Invalid-regular-expression)))
+(define (rx-err) (fail "Invalid regular expression"))
 (define (rx-u? g) (%and (g-flags g) 1))
 (define (rx-v? g) (%and (g-flags g) 2))
 (define (rx-i? g) (%and (g-flags g) 4))
