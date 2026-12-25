@@ -247,7 +247,7 @@
  (takes sym-bytes sym int) (takes in-reach _ _ (seq sym) _ _) (takes lasting-name _ sym int) (takes least-groups _ int _ _ rbinds) (takes sd-counted _ sdfacts rterms _ _ _) (takes bit-in _ rterm _)
  (takes on-way _ _ rterm) (takes num->sym int) (takes ctor-prefix sym _) (takes e-stub anylam) (takes int-val val) (takes known-slot? sym val val)
  (takes load-or-left sxb _ val val vals kinds tables) (takes left-op sxb sym vals kinds tables) (gives load-or-left val) (takes whole-int? val) (takes all-known vals) (takes plain-arg? val) (takes plain-args? vals)
- (gives plain-args? bool) (takes spec-lined annp division) (takes steps? rterm _) (takes can-forward? sym rterm rterm) (takes leaf? data) (takes stem-with sym _)
+ (gives plain-args? bool) (takes spec-lined annp division) (takes steps? rterm _) (takes can-forward? sxb sym rterm rterm) (takes known-by-name? sxb sym rterm) (takes leaf? data) (takes stem-with sym _)
  (takes tag-name data) (takes unit-binds rterm rbinds) (takes cr-slots crloop) (takes cr-own? crloop) (takes cr-calm? crloop rterm) (takes let-of rbinds rterm)
  (takes slot-key rterm) (takes idle-name? splitting sym) (takes names-asked-in rbinds) (gives names-asked-in TruthTable) (takes name-asked-in rterm (seq sym)) (gives name-asked-in (seq sym))
  (takes ha-ok? Handing sym) (takes if-of rterm) (takes spec-reversed annp _) (takes atom-hash atom) (takes plain-atom data) (takes shapes-new sxb rdefs rterm int)
