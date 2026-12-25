@@ -117,7 +117,7 @@
   (let ((p (js-get c (KeyName (quote prototype))))) (bool (if (array? p) (%eq? (js-get p (KeyName (quote constructor))) c) #f))))
 (define (ary-species-of r c0 n) (-> (Realm JSValue int) JSObject)
   (if (if (%eq? c0 (%load r (R-ARRC))) (species-held? (%load r (R-ITERS))) #f) (ary-create n) (ary-species-asked r c0 n)))
-(define (species-held? h) (-> ((or IterHeld nil)) Truth) (if (%null? h) #f (match h ((IterHeld g _ _ _ _ _ _) (prop-held? g)))))
+(define (species-held? h) (-> ((or IterHeld nil)) Truth) (if (%null? h) #f (match h ((IterHeld g _ _ _ _ _ _ _) (prop-held? g)))))
 (define (ary-species-asked r c0 n) (-> (Realm JSValue int) JSObject)
   (let* ((c (if (ary-cross-array? r c0) (ary-undef) c0)) (s (if (obj? c) (ary-species-value c) c)))
     (cond ((if (%null? s) #t (%eq? s (%load r (R-ARRC)))) (ary-create n)) ((constructor? s) (to-object (js-construct s (list (JSInt n)) s)))
