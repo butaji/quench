@@ -664,7 +664,7 @@
      (if (if (%eq s 0) 1 (if (%lt at stack) 1 (%le (%add stack SEG-PAGE) at))) (os-dies (quote "segmentation fault"))
          (if (%ptr? h)
              (if (if (%eq (gc-st S-IN-REFILL) 1) (if (%eq (gc-st S-ROOM) 0) (%le (%add stack 16384) at) 0) 0) (seg-room stack 3)
-                 (let ((a (seg-room-shut)) (m (seg-try-in s (gc-st S-TRY))))
+                 (let ((a (seg-room-shut)) (m (seg-try-in s (gc-st S-TRY))) (d (seg-gone)))
                    (if (%eq m 0) (seg-again s) (%seg-start (gc-at S-SPARE) (%and (%sub (seg-of m (%shl TRY-SP 3)) 256) -16) seg-hooked (%add (seg-of m (%shl TRY-SP 3)) 56)))))
              (os-dies (quote "stack overflow")))))))
 ;; The innermost try with room for the handler above it. One too near the end of the stack is closed and the next one takes the error, and so is one whose own start overflowed.
@@ -673,6 +673,8 @@
    (if (%eq m 0) 0
        (if (%lt (seg-of m (%shl TRY-SP 3)) (%add (seg-stack s) (%add SEG-PAGE SEG-ROOM)))
            (let ((a (%poke s (%peek (%add m (%shl TRY-OLD 3))))) (up (seg-of m (%shl TRY-UP 3))) (b (gc-set S-TRY up))) (seg-try-in s up)) m))))
+;; What only the calls that overflowed held is garbage now: a full collection is due, and the next room asked for runs it.
+(seg-gone (fn () (let ((all (gc-set S-MINORS 0)) (due (gc-set S-SPENT (gc-st S-BUDGET)))) (gc-set S-LOOK 0))))
 ;; The body that overflowed is gone: the pages it used are given back, and the handler takes its place.
 (seg-again
  (fn (s)
