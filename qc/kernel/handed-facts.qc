@@ -32,7 +32,7 @@
           ((besides) (%eq (len (facts-besides f)) (len (facts-besides p)))) ((names) (%eq (len (facts-names f)) (len (facts-names p))))
           ((doubles) (doubles-same? (facts-doubles f) (facts-doubles p))) (else (%eq (facts-room f) (facts-room p)))))
 (define (facts-handed said a f) (-> (saidfacts rterm FactSet) FactSet)
-  (let ((own (facts-from a))) (if (sym? a) (fold (fn (g got) (if (%eq? (facts-written g) (facts-written f)) g got)) own (names-or said a (quote ()))) own)))
+  (let ((own (facts-from a))) (if (sym? a) (let ((both (facts-written (facts-meet own f)))) (fold (fn (g got) (if (%eq? (facts-written g) both) g got)) own (names-or said a (quote ())))) own)))
 (define (said-in t m) (-> (rterm saidfacts) saidfacts)
   (cond ((not (pair? t)) m) ((%eq? (%car t) (quote quote)) m)
         ((%eq? (%car t) (quote let)) (said-in (caddr t) (fold (fn (b m) (if (if (said-name? (%car b)) (sym? (cadr b)) #f) (names-put m (cadr b) (%cons (facts-named (%car b)) (names-or m (cadr b) (quote ())))) (said-in (cadr b) m))) m (cadr t))))
