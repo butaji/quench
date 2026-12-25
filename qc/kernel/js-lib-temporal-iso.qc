@@ -92,7 +92,7 @@
 (define (iso-clock s i) (match (iso-time s i) ((IsoTime ns k) (iso-offset-go s ns k))))
 (define (iso-clock-only s i) (IsoHead (iso-none-day i) (iso-clock s i)))
 (define (iso-md-only s i) (iso-date-only (iso-md s i)))
-(define (iso-offset-end s off k)
+(define (iso-offset-end s off k) (-> (sym IsoOffset int) int)
   (match off
     ((Shift ns _) (if (= (tcode s k) -1) ns (throw-range (quote invalid-offset))))
     (else (throw-range (quote invalid-offset)))))

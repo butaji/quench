@@ -21,7 +21,7 @@
         ((str? v) (let ((t (tt-parse (flat v)))) (begin (overflow-opt o) t)))
         ((obj? v) (tt-from-bag v o))
         (else (throw-type (quote not-a-time)))))
-(define (tt-parse s)
+(define (tt-parse s) (-> (sym) int)
   (match (iso-parse s)
     ((Iso _ _ t off _ _) (if (tt-usable? t off) t (throw-range (quote invalid-time-string))))))
 (define (tt-usable? t off) (if (%null? t) #f (match off ((Zulu) #f) (else #t))))

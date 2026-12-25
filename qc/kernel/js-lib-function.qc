@@ -1,4 +1,4 @@
-(define (install-function r g)
+(define (install-function r g) (-> (Realm JSObject) JSObject)
   (let* ((fp (%load r (R-FUNCP)))
          (F (ctor g (quote Function) 1 fp (fn (this args nt) (let ((f (dynamic-function (realm-mark r) args "function"))) (begin (if (%null? nt) 0 (if (obj? f) (set-proto f (proto-from-slot nt (R-FUNCP))) 0)) f))))))
     (begin
@@ -47,7 +47,7 @@
 
 (define (array-like-list v) (if (nullish? v) (quote ()) (if (obj? v) (arr-list v) (throw-type (quote not-object)))))
 
-(define (bind-fn f this args)
+(define (bind-fn f this args) (-> (JSValue JSValue (seq JSValue)) JSObject)
   (if (not (callable? f)) (throw-type (quote not-callable))
       (let* ((self (box (quote ())))
              (b (mkfn (if (constructor? f) (quote bctor) (quote bound))

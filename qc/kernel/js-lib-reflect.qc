@@ -38,11 +38,11 @@
       (def-builtins R (reflect-rows r)))))
 
 (define (px-kind t) (if (callable? t) (if (constructor? t) FN-CTOR FN-PLAIN) 0))
-(define (px-object p)
+(define (px-object p) (-> (PxPair) JSObject)
   (let ((o (mkobj NULL (quote proxy) p))) (begin (px-ready p (px-code p)) (%store o 5 (px-kind (px-target p))) (mark-index o 0) (js-to-dict o) o)))
 (define (px-pair t h) (if (if (obj? t) (obj? h) #f) (PxPair t h no-code) (throw-type (quote not-object))))
 (define (proxy-create t h) (px-object (px-pair t h)))
-(define (px-revoke p) (changes p) (begin (%store p 1 NULL) (quote ())))
+(define (px-revoke p) (-> (PxPair) nil) (changes p) (begin (%store p 1 NULL) (quote ())))
 (define (proxy-revocable r t h)
   (let* ((p (px-pair t h)) (o (plain-object-in r)))
     (begin (def-data o (quote proxy) (px-object p) 7)

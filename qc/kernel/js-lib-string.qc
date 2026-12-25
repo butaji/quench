@@ -96,7 +96,7 @@
 (define (sp-raw this tpl subs)
   (let* ((lit (to-object (js-get tpl (quote raw)))) (n (clamp-length (sp-int (js-get lit (quote length))))))
     (if (< n 1) EMPTY (sp-raw-go lit n 0 subs (quote ())))))
-(define (string-iter-proto r)
+(define (string-iter-proto r) (-> (Realm) JSObject)
   (let ((SIP (mkobj (%load r (R-ITERP)) (quote object) (quote ()))))
     (begin (def-data SIP (quote next) (make-arrayiter-next (fn (v) (if (cls? v (quote stringiter)) (%load v 3) (throw-type (quote incompatible-receiver))))) 5) (def-data SIP SYM-TOSTRINGTAG "String Iterator" 4) SIP)))
 (define (sp-iterate-in sip this)

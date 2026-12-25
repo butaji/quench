@@ -128,22 +128,16 @@ impl Lowered {
 
 /// Lowers SRC, a whole program when WORLD is a list of imports, with BY: the path of a lowerer image (run by the quench kept beside it, if there is one), or the lowering function's term to walk. The result lives in the returned memory.
 fn lower_for(src: &[u8], state: u64, table: u64, world: W, by: W) -> Result<(Mem, Lowered), String> {
-    let whole = if super::pair(world) { std::str::from_utf8(src).map_err(|e| e.to_string())?.to_string() } else { whole_program(src)? };
+    let whole = if super::pair(world) { std::str::from_utf8(src).map_err(|e| e.to_string())?.to_string() } else { write(super::whole(&Mem::new(), src)?) };
     let whole = if world == W::NIL { whole } else { format!("(world {} {whole}\n)", write(world)) };
     let text = match super::name(by) {
         Some(image) => lower_native(image.as_ref(), &whole, state, table)?,
         None => format!("(quote {})", super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table} \"\"))", write(by)).as_bytes(), write)?),
     };
-    let m = Mem::new();
-    let Some(out) = super::read(&m, text.as_bytes())?.last().map(|&q| super::car(super::cdr(q))) else { return Err("clif: the lowerer wrote nothing".into()) };
+    let m = Mem::uncollected();
+    let Some(out) = super::read::read_into(&m, true, false, text.as_bytes())?.last().map(|&q| super::car(super::cdr(q))) else { return Err("clif: the lowerer wrote nothing".into()) };
     let low = decode(out)?;
     Ok((m, low))
-}
-
-fn whole_program(src: &[u8]) -> Result<String, String> {
-    let m = Mem::new();
-    let [whole] = super::read(&m, super::whole(src)?.as_bytes())?[..] else { return Err("a program is one expression".into()) };
-    Ok(write(whole))
 }
 
 fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) -> Result<String, String> {
