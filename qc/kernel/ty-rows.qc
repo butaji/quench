@@ -1,0 +1,28 @@
+(define (kinds-told! st m) (-> (State Member) int)
+  (match m ((Member n e t)
+    (match t
+      ((Arrow _ ps r _) (if (if (fn? e) (if (pair? (op-row n)) #f (not (pair? (row-named (%load st S-GIVES) n)))) #f) (rows-kept! (answer-rows! st n r (from-params ps))) 0))
+      (else (if (fn? e) 0 (rows-kept! (answer-rows! st (%symcat "%is." n) t (tab-new 1)))))))))
+(define (rows-kept! rows) (-> ((seq Term)) int) (if (%null? rows) 0 (shift k (KindsOf rows k))))
+(define (answer-rows! st key t far) (-> (State sym Type IntTab) (seq Term))
+  (let ((ts (types-met (list1 t) far (tab-new 16) (quote ()))))
+    (if (%null? ts) ts (given-kind st key (if (%null? (%cdr ts)) (%car ts) (union! st (quote part) ts))))))
+(define (types-met todo far seen got) (-> ((seq Type) IntTab IntTab (seq Type)) (seq Type)) (fills seen)
+  (if (%null? todo) got
+      (let* ((t (%car todo)) (more (%cdr todo)) (i (id-of t)))
+        (cond ((pair? (tab-get seen i)) (types-met more far seen got))
+              (else (begin (%store seen (hash-slot seen i) (tab-with seen i 1))
+                (match t
+                  ((Viewed _ x) (types-met (%cons x more) far seen got)) ((Given _ _ _) (types-met more far seen got)) ((Inward _) (types-met more far seen got))
+                  ((Var _ _ _ _ _) (if (if (pair? (tab-get far i)) #t (%null? (lows-of t))) (quote ()) (types-met (app (lows-of t) more) far seen got)))
+                  ((Union _ n ps) (if (%eq? n (quote part)) (types-met (app (all-of ps) more) far seen got) (types-met more far seen (%cons t got))))
+                  (else (if (%eq (mask-of t) 0) (quote ()) (types-met more far seen (%cons t got)))))))))))
+(define (from-params ps) (-> ((seq Type)) IntTab) (let ((far (tab-new 64))) (begin (flowing far ps) far)))
+(define (flowing far todo) (-> (IntTab (seq Type)) int) (fills far)
+  (if (%null? todo) 0
+      (let* ((t (%car todo)) (more (%cdr todo)) (i (id-of t)))
+        (if (pair? (tab-get far i)) (flowing far more)
+            (begin (%store far (hash-slot far i) (tab-with far i 1)) (flowing far (app (onward t) more)))))))
+(define (onward t) (-> (Type) (seq Type))
+  (match t ((Var _ _ _ _ _) (ups-of t)) ((Cell _ a b) (list2 a b)) ((Arrow _ ps r a) (%cons a (%cons r ps))) ((Union _ n ps) (if (%eq? n (quote part)) (all-of ps) (quote ())))
+           ((Tested _ _ to) (list1 to)) ((Read _ _ to) (list1 to)) ((Headed _ _ tail) (list1 tail)) ((In _ r _) (list1 r)) ((Joins _ _ r) (list1 r)) ((Ties _ r) (list1 r)) ((Holds _ _ m) (list1 m)) ((Taken _ _ to) (list1 to)) (else (quote ()))))

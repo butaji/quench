@@ -1,4 +1,4 @@
-(define (prog) (%load (%seg-ask) R-PROG))
+(define (prog) (-> () LuaProgram) (%load (%seg-ask) R-PROG))
 (define (globals) (%load (prog) S-G))
 (define TM-NUM 0)
 (define TM-BOOL 1)
