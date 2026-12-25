@@ -581,7 +581,7 @@
       ((why) (show-data (mix-value file (quote why) 7)))
       ((call-costs) (show-data (mix-value file (quote costs) 7)))
       ((residual) (show-data (residual-shown lang file args)))
-      ((mixed-part) (show-data (mix-run (quote mix) (list (value-of (quote bc) (quoted (real-term (realize-in (with-forms (%sys-text lang) (ex (front-files (parsed-as lang)) (list (%sys-text (text-in args 0))))) (quote ()) (PROGRAM-SLOTS)))) 7) (quote ())) 7)))
+      ((mixed-part) (show-data (mix-run (quote mix) (list (value-of (quote bc) (quoted (real-term (realize-in (with-forms (%sys-text lang) (list (quote let) (layout-words) (ex (front-files (parsed-as lang)) (list (%sys-text (text-in args 0)))))) (quote ()) (PROGRAM-SLOTS)))) 7) (quote ())) 7)))
       ((asked) (show-data (asked-in (residual-shown lang file args))))
       ((told) (show-data (unit-told (residual-shown lang file args))))
       ((asked-unit) (show-data (asked-in (one-in (read-text file)))))
