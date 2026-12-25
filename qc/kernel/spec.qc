@@ -168,7 +168,7 @@
 (define (owner-told st owner v) (changes st)
   (if (if (%null? owner) #t (not (%eq? (%car v) (quote R)))) v
       (let ((bs (%load st R-BUF)) (x (cadr v)))
-        (if (if (pair? bs) (if (%eq? (%car (%car bs)) x) (if (bare-name? x) (ways? (cadr (%car bs))) #f) #f) #f)
+        (if (if (pair? bs) (if (bare-name? x) (if (%eq? (%car (%car bs)) x) (ways? (cadr (%car bs))) #f) #f) #f)
             (let ((n (named-like (%symcat (%symcat (quote &^.) owner) (%slice x 1 (%byte-len x))) x))) (begin (buf! st (%cons (let-bind n (cadr (%car bs))) (%cdr bs))) (late n (late-kinds v))))
             v))))
 (define (results-given rows) (fold (fn (r m) (nm-put m (%car r) (%cdr r))) (quote ()) rows))
