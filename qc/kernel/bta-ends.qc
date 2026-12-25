@@ -182,7 +182,7 @@
 (define (cons-all xs) (if (%null? xs) (quote (quote ())) (list (quote %cons) (%car xs) (cons-all (%cdr xs)))))
 (define (pins-in t)
   (cond ((not (pair? t)) (quote ()))
-        ((%eq? (%car t) (quote let)) (let ((bs (let-binds (part t 1)))) (keep (fn (p) (pin? (%car p))) (map (fn (b) (list (made-by bs (cadr b)) (%car b))) bs))))
+        ((%eq? (%car t) (quote let)) (let ((bs (let-binds (part t 1)))) (map (fn (p) (list (list (quote k) (%car p)) (cadr p))) (keep (fn (p) (pin? (%car p))) (map (fn (b) (list (made-by bs (cadr b)) (%car b))) bs)))))
         (else (pins-in (%car t)))))
 (define (made-by bs e)
   (if (call-of-literals? e)
