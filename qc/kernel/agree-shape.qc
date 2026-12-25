@@ -45,7 +45,7 @@
     (else (quote ()))))
 (define (ag-lent? t) (-> (Told) truth) (match t ((Lent _ _ _ _) #t) (else #f)))
 (define (ag-lend vs known) (-> ((seq Val) (seq Told)) (seq Told))
-  (fold (fn (v now) (map (fn (t) (match t ((Held b at p c q lasts) (if (if lasts #f (if (ag-twin? v p) (ag-twin? b c) #f)) (Lent b at p q) t)) (else t))) now)) known vs))
+  (fold (fn (v now) (map (fn (t) (match t ((Held b at p c q lasts) (if (if lasts #f (if (ag-twin? v p) (ag-twin? b c) #f)) (Lent b (key-index at) p q) t)) (else t))) now)) known vs))
 (define (ag-unmarked known m) (-> ((seq Told) Tree) (seq Told))
   (keep (fn (t) (match t ((Mine i _ _) (match (at-id m i) ((Absent) #t) (else #f))) ((Lent _ _ _ _) #t) (else #f))) known))
 (define (ag-words own side) (-> ((seq Told) int) (seq Val))
