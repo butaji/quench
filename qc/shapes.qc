@@ -765,7 +765,7 @@
  (gives named-open (or nil (pair rterm nil)))
  (takes reached-open tellook snst sym rterms names rterm)
  (gives reached-open (or nil (pair rterm nil)))
- (takes own-names? names rterms)
+ (takes reads-any? _ names rterm) (takes bound-within _ names rterm) (gives bound-within names) (takes own-names? names rterms)
  (gives own-names? truth)
  (takes late-given names rterms)
  (gives late-given renaming)
