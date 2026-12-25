@@ -252,8 +252,7 @@
 
 (define (cap-fn? f i) (-> (Value int) truth)
   (let* ((a (%addr f)) (n (%and (%shr (%word a) HDR-SIZE-SHIFT) HDR-SIZE-MASK)))
-    (if (%lt (%add CLO-CAPS i) n) (closure-at? (%word (%add a (%mul 8 (%add CLO-CAPS i))))) #f)))
-(define (closure-at? w) (-> (int) truth) (if (%eq w 0) #f (if (%eq (%shr w TAG-SHIFT) TAG-PTR) (%eq (%and (%word w) 255) K-CLO) #f)))
+    (if (%lt (%add CLO-CAPS i) n) (%eq? (%kind (%peek (%add a (%mul 8 (%add CLO-CAPS i))))) (quote fn)) #f)))
 (define (fn-reg! made info env) (-> (Value FnInfo (or nil Frame)) Value)
   (let ((f (%load (box made) 0))) (begin (tset (%load (prog) S-FNS) f (%cons LUA-INFO (%cons info env))) f)))
 (define (fn-entry f) (raw-get (%load (prog) S-FNS) f))
