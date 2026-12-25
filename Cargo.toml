@@ -2,7 +2,7 @@
 name = "qx"
 version = "0.1.0"
 edition = "2024"
-description = "Quench: the QuenchCode kernel (lib ql) and the developer tool qx."
+description = "The seed of Quench: it walks the QC compiler once, so that QC compiles itself."
 license = "MIT"
 # Explicit targets: the bins are listed below.
 autobins = false
@@ -10,52 +10,22 @@ autobins = false
 # The one workspace: this package (no member crates).
 [workspace]
 
-# Without the printer, and so without Cranelift, only the runtime that `quench aot` puts under a program is built.
-[features]
-default = ["printer"]
-printer = ["dep:cranelift-codegen", "dep:cranelift-native"]
-
-[lib]
-name = "ql"
-path = "src/lib.rs"
-
 [dependencies]
-# The one printer (src/clif): machine forms to machine code.
-cranelift-codegen = { version = "0.137", optional = true, default-features = false, features = ["std", "host-arch"] }
-cranelift-native = { version = "0.137", optional = true }
 libc = "0.2"
 
 [[bin]]
 name = "qx"
-path = "src/bin/qx/main.rs"
-
-# The seed of the quench binary: `qx build` appends the prebuilt QC programs to it.
-[[bin]]
-name = "quench"
-path = "src/bin/quench.rs"
+path = "src/main.rs"
 
 # The one optimized profile. No LTO, incremental, 256 codegen units: a one-line Rust edit rebuilds in
 # seconds. Symbols only (`debug = 0`): callgrind attributes costs by symbol.
 [profile.release]
 opt-level = 3
-lto = false
-codegen-units = 256
-incremental = true
-panic = "abort"
-debug = 0
-
-# Three quarters of a clean build is this crate; at 2 it builds faster and compiles programs as fast.
-[profile.release.package.cranelift-codegen]
-opt-level = 2
-
-# The runtime of `quench aot` programs: each of them carries it.
-[profile.aot]
-strip = true
-inherits = "release"
-opt-level = "s"
 lto = "fat"
 codegen-units = 1
 incremental = false
+panic = "abort"
+debug = 0
 
 [lints]
 workspace = true

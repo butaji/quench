@@ -15,9 +15,9 @@
                (goal (if module? (quote module) as)) (tree (if module? (parse src file (Again (Unaided (quote module)))) first)))
           (if (failed-tree? tree) ASKS-NODE (js-started ready policy parse engine tree file goal))))))
 (define (says-node? src) (-> (sym) truth) (any? (fn (w) (%le 0 (%find src w 0))) (quote ("require(" "module.exports" "import(" "Buffer" "process.exit" "process.on"))))
-(define (node-told?) (-> () truth)
-  (let ((given (%sys-env "NODE_OPTIONS")))
-    (if (if (%null? given) #f (any? (fn (w) (not (if (%eq? w "") #t (if (starts? "--max-old-space-size=" w) #t (%eq? w "--use-openssl-ca"))))) (tsplit given " "))) #t
-        (any? (fn (n) (not (%null? (%sys-env n)))) (quote ("QUENCH_WORKER_FD" "QUENCH_MISSING" "NODE_V8_COVERAGE"))))))
+(define (node-told?) (-> () truth) (any? tells-node? (environment)))
+(define (tells-node? row) (-> (sym) truth)
+  (if (starts? "NODE_OPTIONS=" row) (any? (fn (w) (not (if (%eq? w "") #t (if (starts? "--max-old-space-size=" w) #t (%eq? w "--use-openssl-ca"))))) (tsplit (%slice row 13 (%byte-len row)) " "))
+      (any? (fn (n) (starts? n row)) (quote ("QUENCH_WORKER_FD=" "QUENCH_MISSING=" "NODE_V8_COVERAGE=")))))
 
 (let ((js-start (js-ready js-parser-fn)) (js-engine wasm-engine-fn)) (let ((go (fn (policy args) (js-args js-start policy js-parser-fn js-engine args)))) (fn (start) (run-main go))))

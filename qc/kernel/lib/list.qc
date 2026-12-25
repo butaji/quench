@@ -88,7 +88,7 @@
 (define (concat xss) (concat-map identity xss))
 (define (name-or-none x) (if (sym? x) x (quote none)))
 (define (bucket-index b h) (%and h (%sub (%len b) 1)))
-(define (hash-slot b x) (bucket-index b (%hash x)))
+(define (hash-slot b x) (let ((h (%hash x))) (bucket-index b h)))
 (define (rows-at t b) (let ((es (%load t b))) (if (%eq? (%kind es) (quote list)) es (quote ()))))
 (define (tab-get t x) (let ((es (%load t (hash-slot t x)))) (if (%eq? (%kind es) (quote list)) (assoc-name x es) 0)))
 (define (same-from? s x i j n) (if (%eq i n) #t (if (%eq (%symbyte s i) (%symbyte x j)) (same-from? s x (%add i 1) (%add j 1) n) #f)))
@@ -108,3 +108,4 @@
 (define (tl t) (if (pair? t) (%cdr t) (quote ())))
 (define (uint-codes n) (-> (int) (seq int)) (if (%lt n 128) (list n) (%cons (%or (%and n 127) 128) (uint-codes (%shr n 7)))))
 (define (after-last b s i) (-> (int sym int) int) (if (%lt 0 i) (if (%eq (%symbyte s (%sub i 1)) b) i (after-last b s (%sub i 1))) 0))
+(define (magnitude n) (-> (int) int) (if (%lt n 0) (%sub 0 n) n))
