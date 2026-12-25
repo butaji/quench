@@ -20,7 +20,7 @@ for (const K of kinds) {
   say(past(big, N + 5), nested(new K(1024), 32, 32), turns([new K(8).fill(3), new Float64Array(8).fill(1.5), [1, 2, 3, 4, 5, 6, 7, 8]], N));
 }
 { const b = new ArrayBuffer(4 * N + 4), x = new Int32Array(b, 0, N), y = new Int32Array(b, 4, N); say("one buffer", shift(x, y, N), x[5], y[N - 1], shift(y, x, N), x[5]); }
-{ const b = new ArrayBuffer(256), x = new Int32Array(b); x.fill(2); say("detached inside", calls(x, N, () => structuredClone(b, { transfer: [b] })), x.length, sum(x, N), fill(x, N), past(x, 70)); }
+{ const b = new ArrayBuffer(256), x = new Int32Array(b); x.fill(2); say("detached inside", calls(x, N, () => b.transfer()), x.length, sum(x, N), fill(x, N), past(x, 70)); }
 { const b = new ArrayBuffer(256, { maxByteLength: 512 }), x = new Int32Array(b); x.fill(2); say("shrunk inside", calls(x, N, () => b.resize(16)), x.length, sum(x, N), past(x, 70)); b.resize(512); say("grown", x.length, sum(x, N), fill(x, N), past(x, 200)); }
 { const x = new Int32Array(new ArrayBuffer(256, { maxByteLength: 512 }), 0, 64); x.fill(3); say("fixed length", calls(x, N, () => x.buffer.resize(200)), x.length, sum(x, N)); }
 { let n = 0; const x = new Int32Array(64), v = { valueOf() { n++; return 7; } }; for (let i = 0; i < 64; i++) x[i] = v; say("valueOf", n, sum(x, N)); }
