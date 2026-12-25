@@ -19,6 +19,7 @@
     ((again) (finished-again a (rows-given b)))
     ((rewrites) (rewrites-left a (rows-given b)))
     ((choices) (choices-of a (rows-given b)))
+    ((handed) (handed-of a (rows-given b)))
     ((rested) (rewritten a (rows-given b)))
     ((costs) (mix-costs a (call-givens b)))
     ((why) (list (mix a (call-givens b)) (mix-why a (call-givens b))))
