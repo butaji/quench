@@ -307,7 +307,7 @@
 (define (static-as v name) (%cons (quote S) (%cons v name)))
 (define (vname-of v) (cddr v))
 (define (named-as v name) (case (%car v) ((S) (static-as (cadr v) name)) (else (%cons (quote E) (%cons (cadr v) name)))))
-(define (early v name) (if (pair? v) (%cons (quote E) (%cons v name)) (static-as (plain-atom v) name)))
+(define (early v name) (if (pair? v) (%cons (quote E) (%cons v name)) (static-as v name)))
 (define (datum v) (if (pair? v) (%cons (datum (%car v)) (datum (%cdr v))) (plain-atom v)))
 (define (plain-atom v) (case (%kind v) ((int sym float) v) (else (if (%null? v) v (fail (quote no-program-text))))))
 (define (static-named st v) (static-as v (const-name st v)))
