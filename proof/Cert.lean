@@ -1024,15 +1024,41 @@ private def rotated (r source : S) (rf : Fns) : Option String := do
     s!"  exact Cycle.rotated valid (by simp [phases, R]) {n} (by decide) (by decide)\n" ++
     s!"theorem starts (M : Model) : entry.args M [.int {n}] [.int {n}] := ⟨rfl, rfl⟩\n"
 
+/-- Keep conversions and floating operations in the term. Only the literal
+    representation changes, and only for exact nonnegative binary64 integers. -/
+private def wholeLiteral (s : String) : Option String := do
+  let [digits,"0"] := s.splitOn "." | none
+  let n ← digits.toNat?
+  guard (digits == toString n && n < 2^53)
+  return s!"(.whole {n})"
+
+#guard (wholeLiteral "0.0").isSome
+#guard (wholeLiteral "-0.0").isNone
+#guard (wholeLiteral "1.5").isNone
+#guard (wholeLiteral "9007199254740993.0").isNone
+
+private partial def exactTerm : T → Option T
+  | .real s => return .lit (← wholeLiteral s)
+  | .var i => some (.var i)
+  | .lit v => some (.lit v)
+  | .op o xs => return .op o (← xs.mapM exactTerm)
+  | .ite c a b => return .ite (← exactTerm c) (← exactTerm a) (← exactTerm b)
+  | .lete a b => return .lete (← exactTerm a) (← exactTerm b)
+  | .call f xs => return .call f (← xs.mapM exactTerm)
+  | _ => none
+
 /-- For small closed integer calls, ask the kernel to reduce both actual
     programs. Bound proof search to linear recursion with acyclic helpers.
     The structural heuristics grant no equality or cost assumptions. -/
-private def closedCall (r source : S) (rf : Fns) (P : Array (String × T)) : Option String := do
+private def closedCall (r source : S) (rf : Fns) (P : Array (String × T)) (js : Bool) : Option String := do
   let .list [.atom "let", _, .list [.atom g, .atom input]] := source | none
   let n ← input.toNat?
   guard (n ≤ 64 && input == toString n && P.size ≤ 4 && P[0]?.map (·.1) == some g)
-  let .list [.atom f, .atom arg] ← printedArgument (entryBinds r) true | none
-  guard (input == arg && rf[f]?.map (·.params.length) == some 1)
+  let .list [.atom f, .atom arg] ← printedArgument (entryBinds r) (!js) | none
+  let t := if js then s!"(.whole {n})" else s!"(.int {n})"
+  let x ← if arg == input then some s!"(.int {n})"
+    else if js && arg == input ++ ".0" then wholeLiteral arg else none
+  guard (rf[f]?.map (·.params.length) == some 1)
   guard (((gather source ({}, #[])).1[g]?.map (·.params.length)) == some 1)
   let R ← closed rf f
   guard (R.size == 1)
@@ -1041,13 +1067,17 @@ private def closedCall (r source : S) (rf : Fns) (P : Array (String × T)) : Opt
     guard ((body.calls.filter (·.1 == root)).length == 1)
     for (name, t) in code do
       guard (t.calls.length ≤ 4 && (name == root || !recurs code name))
+  let convert := fun (code : Array (String × T)) =>
+    code.mapM fun (name,body) => do return (name, ← exactTerm body)
+  let R ← convert R
+  let P ← convert P
   let fuel := n + P.size + R.size + 1
   return prog "T" P (·.text (index P)) ++ prog "R" R (·.text (index R)) ++
     "set_option maxRecDepth 8192\nset_option maxHeartbeats 1000000\n" ++
-    s!"def entry := Closed.entry {n}\n" ++
+    s!"def entry := Closed.entry {x} {t}\n" ++
     "theorem optimal : Jones R T entry {} := by\n" ++
-    s!"  exact Closed.checked R T {n} {fuel} (by intros; rfl) (by intros; rfl) (by decide +kernel) (by decide +kernel)\n" ++
-    s!"theorem starts (M : Model) : entry.args M [.int {n}] [.int {n}] := ⟨rfl, rfl⟩\n"
+    s!"  exact Closed.checked R T {x} {t} {fuel} (by intros; rfl) (by intros; rfl) (by decide +kernel) (by decide +kernel)\n" ++
+    s!"theorem starts (M : Model) : entry.args M [{x}] [{t}] := ⟨rfl, rfl⟩\n"
 
 /-- Reconstruct a direct fold only as an intermediate witness. The
     theorem concludes on the actual two tail-recursive bodies. -/
@@ -1130,7 +1160,12 @@ def main (args : List String) : IO UInt32 := do
       return 0
   if let some cert := progression r source <|> fixedPoint r source <|> fixedDown r source <|> rotated r source rf <|>
       tailOutput r rf P g bs <|>
-      (if over.isEmpty then closedCall r source rf P else none) then
+      (if over.isEmpty then closedCall r source rf P false
+       else if over == ["doubles"] then do
+         let .list [.atom "let", _, .list [.atom g, _]] := source | none
+         let full ← doubles source
+         closedCall r source rf (← closed (gather full ({}, #[])).1 g) true
+       else none) then
     IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
     return 0
   IO.println (whyNot rf defs)

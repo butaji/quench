@@ -70,6 +70,7 @@ def trunc (x : Normal) : Option Int := do
 end Normal
 
 inductive Val
+  | whole (n : Nat)     -- exact nonnegative integral binary64, including +0
   | normal (x : Normal)
   | int (n : Int)       -- a 64-bit integer
   | bool (b : Bool)
@@ -114,6 +115,14 @@ def truthy : Val → Bool
   | .bool b => b
   | _ => true
 
+/-- A closed computation can use exact binary64 arithmetic while every
+    reached result stays in the safe integer range. No rounding, negative
+    zero or fallback to an unspecified model is admitted here. -/
+def whole (n : Nat) : Option Val := if n < 2^53 then some (.whole n) else none
+
+#guard whole (2^53 - 1) == some (.whole (2^53 - 1))
+#guard whole (2^53) == none
+
 /-- Integer operations stop on anything but integers, as the kernel does. -/
 def apply (M : Model) : Op → List Val → Option Val
   | .add, [.int a, .int b] => some (.int (wrap (a + b)))
@@ -124,6 +133,11 @@ def apply (M : Model) : Op → List Val → Option Val
   | .le, [.int a, .int b] => some (bit (a ≤ b))
   | .lt, [.int a, .int b] => some (bit (a < b))
   | .add, _ | .sub, _ | .mul, _ | .and, _ | .eq, _ | .le, _ | .lt, _ => none
+  | .fadd, [.whole a, .whole b] => whole (a+b)
+  | .fmul, [.whole a, .whole b] => whole (a*b)
+  | .fsub, [.whole a, .whole b] => if b ≤ a then whole (a-b) else none
+  | .flt, [.whole a, .whole b] => some (bit (a < b))
+  | .i2f, [.int a] => if 0 ≤ a then whole a.toNat else none
   | .fadd, [.normal a, .normal b] => (Normal.add a b).map Val.normal
   | .fmul, [.normal a, .normal b] => (Normal.mul a b).map Val.normal
   | .fdiv, [.normal a, .normal b] => (Normal.div a b).map Val.normal
@@ -1050,20 +1064,20 @@ end Cycle
     reductions must hold definitionally for every model and initial heap.
     Monotonicity makes the reference answer independent of its fuel. -/
 namespace Closed
-def sample (P : Prog) (n fuel : Nat) : Val × Nat :=
-  match run ⟨fun _ _ => none, fun _ => .other 0⟩ P fuel 0 [.int n] (fun _ _ => .other 0) with
+def sample (P : Prog) (n : Val) (fuel : Nat) : Val × Nat :=
+  match run ⟨fun _ _ => none, fun _ => .other 0⟩ P fuel 0 [n] (fun _ _ => .other 0) with
   | some (v, _, c) => (v,c)
   | none => (.other 0,0)
 
-def entry (n : Nat) : Row :=
-  { f := 0, g := 0, args := fun _ xs ys => xs = [.int n] ∧ ys = [.int n] }
+def entry (r t : Val) : Row :=
+  { f := 0, g := 0, args := fun _ xs ys => xs = [r] ∧ ys = [t] }
 
-theorem checked (R T : Prog) (n fuel : Nat)
-    (ref : ∀ M h, run M T fuel 0 [.int n] h = some ((sample T n fuel).1,h,(sample T n fuel).2))
-    (res : ∀ M h, run M R fuel 0 [.int n] h = some ((sample R n fuel).1,h,(sample R n fuel).2))
-    (same : (sample R n fuel).1 = (sample T n fuel).1)
-    (cost : (sample R n fuel).2 ≤ (sample T n fuel).2) :
-    Jones R T (entry n) {} := by
+theorem checked (R T : Prog) (r t : Val) (fuel : Nat)
+    (ref : ∀ M h, run M T fuel 0 [t] h = some ((sample T t fuel).1,h,(sample T t fuel).2))
+    (res : ∀ M h, run M R fuel 0 [r] h = some ((sample R r fuel).1,h,(sample R r fuel).2))
+    (same : (sample R r fuel).1 = (sample T t fuel).1)
+    (cost : (sample R r fuel).2 ≤ (sample T t fuel).2) :
+    Jones R T (entry r t) {} := by
   intro M as bs h m v h' c args hr
   obtain ⟨rfl,rfl⟩ := args
   have eq := (run_le (Nat.le_max_left m fuel) _ _ _ _ hr).symm.trans
