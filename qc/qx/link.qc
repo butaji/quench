@@ -15,7 +15,6 @@
     ((runtime) (let ((made (bta-staged (nth in 1) (nth in 2) (nth in 3)))) (list (with-kinds (proven-ann (%car made)) (nth in 4)) (nth made 1))))
     ((staged) (bta (nth in 1) (quote (ann))))
     (else (fail (quote unknown-analyser-request)))))))))
-(define (interpreter-run lang) (interpreter-run-with lang (quote ())))
 (define (interpreter-run-with lang more) (list (%cons (interpreter-with lang more) (interpreted-names lang)) (interpreted-names lang)))
 (data Part (Part (path str) (input (-> () data))))
 (define (facts-part lang more)
