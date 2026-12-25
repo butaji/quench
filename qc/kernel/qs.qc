@@ -50,6 +50,8 @@
 (define (rn-pop! cx x) (-> (PCx sym) int) (fills cx) (let ((s (rn-stack cx x))) (if (pair? s) (rn! cx x (%cdr s)) 0)))
 (define (rn-pushes! cx xs nxs) (-> (PCx (seq sym) (seq sym)) int) (fills cx)
   (if (pair? xs) (if (pair? nxs) (begin (rn-push! cx (%car xs) (%car nxs)) (rn-pushes! cx (%cdr xs) (%cdr nxs))) 0) 0))
+;; A kind stands alone, or before the least and the most of the number.
+(define (kind-stated k) (-> (data) int) (int-in-term (if (pair? k) (kid k 0) k)))
 (define (int-in-term d) (if (%eq? (%kind d) (quote int)) d (fail (list (quote not-a-number) d))))
 (define (const-in d) (-> (data) data) (if (pair? d) (kid d 1) d))
 (define (start! cx label params cold) (-> (PCx sym (seq data) int) int) (fills cx)
@@ -196,7 +198,7 @@
            r)))
 (define (int-word cx i) (-> (PCx (or sym int)) (or sym int)) (fills cx)
   (if (small? cx i) (let ((w (box cx (TAG-INT) i))) (begin (word! cx INTS w i) w)) (int-word-tested cx i (fn (n) (shared-call cx (quote kq.box) (list n))))))
-(define (small? cx w) (-> (PCx (or sym int)) truth) (case (word-fact cx w) ((2 5) #t) (else #f)))
+(define (small? cx w) (-> (PCx (or sym int)) truth) (small-level? (word-fact cx w)))
 (define (word-fact cx w) (let ((e (tab-get (counts-in cx WORD-FACTS) w))) (if e (%cdr e) NOT-INT)))
 ; What a word is known to be holds as long as the name that says it: a name bound in one branch says nothing in the other.
 (define WORD-HAD -2)
@@ -315,7 +317,7 @@
 ;; What the printer reads of a name is what the analysis wrote. A value of the program that a unit is linked to is one only the run can tell; any other name without a row stops the print.
 (define (imported? cx x) (-> (PCx sym) truth) (let ((e (tab-get (%load cx GTAB) x))) (if e (match (%cdr e) ((SlotGlobal at _) (%lt at 0)) (else #f)) #f)))
 (define (name-level cx x) (-> (PCx sym) int) (let ((l (int-level (%load cx FACTS) x))) (if (%lt l 0) (fail (list (quote no-kind) (quote printer) (name-at cx CUR-TOP) x)) l)))
-(define (points-at? l) (-> (int) truth) (if (%eq l SMALL-INT) #f (if (%eq l SHORT-INT) #f (if (%eq l FLOAT) #f (not (%eq l PLAIN))))))
+(define (points-at? l) (-> (int) truth) (if (small-level? l) #f (if (%eq l FLOAT) #f (not (%eq l PLAIN)))))
 (define (level-kind l open) (-> (int int) int) (cond ((not (points-at? l)) KIND-NUMBER) ((if (%eq l OBJECT) (%eq open KIND-ANY) #f) KIND-REF) (else open)))
 (define (sym-val cx a) (-> (PCx sym) (or sym int)) (fills cx)
   (cond ((%eq? a (quote #t)) (k! (TRUE-WORD)))
@@ -425,10 +427,11 @@
     ((Shift _ _) (fail (quote unrenamed)))
     (else (give-word cx e))))
 (define (give-word cx e) (-> (PCx Expr) int) (fills cx)
-  (let ((v (if (%eq (num-at cx GIVES-RAW) 0) (bx cx (level-given cx (value cx e))) (as-raw cx (value cx e) (num-at cx GIVES-RAW))))) (begin (at! cx (quote return)) (emit! cx (list (quote return) v)))))
+  (let ((v (as-given-out cx (level-given cx (value-as cx e (num-at cx GIVES-RAW)))))) (begin (at! cx (quote return)) (emit! cx (list (quote return) v)))))
+(define (as-given-out cx v) (-> (PCx (or sym int)) (or sym int)) (fills cx) (let ((k (num-at cx GIVES-RAW))) (if (%eq k 0) (bx cx v) (as-raw cx v k))))
 ;; What a function gives back is known of its name: a number that always fits is not asked again whether it does.
 (define (level-given cx v) (-> (PCx (or sym int)) (or sym int)) (fills cx)
-  (begin (if (if (raw? cx v) (int-fits? (num-at cx GIVES-LEVEL)) #f) (word-has! cx v SMALL-INT) 0) v))
+  (begin (if (if (raw? cx v) (small-level? (num-at cx GIVES-LEVEL)) #f) (word-has! cx v SMALL-INT) 0) v))
 ;; Most functions have no parameter that stays, or, without a round, only such: then a list is taken as it is.
 (define (moving cx xs) (let ((still (names-at cx LOOP-STAYS))) (cond ((%null? still) xs) ((%eq? still (names-at cx LOOP-PARAMS)) (quote ())) (else (params-that (fn (p) (not (mem? p still))) (names-at cx LOOP-PARAMS) xs)))))
 (define (staying cx xs) (let ((still (names-at cx LOOP-STAYS))) (cond ((%null? still) still) ((%eq? still (names-at cx LOOP-PARAMS)) xs) (else (params-that (fn (p) (mem? p still)) (names-at cx LOOP-PARAMS) xs)))))

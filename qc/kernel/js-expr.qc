@@ -271,8 +271,8 @@
 (define (cx-count n sc by step post) (-> (sym Scope int (-> (JSValue) JSValue) bool) (-> (Env) JSValue))
   (let ((g (cx-bind-get n sc)) (s (cx-set n sc)))
     (if post
-        (fn (env) (let* ((v (g env)) (old (if (int? v) v (to-numeric v)))) (begin (s env (step old)) old)))
-        (fn (env) (let* ((v (g env)) (new (step v))) (begin (s env new) new))))))
+        (fn (env) (let ((v (g env))) (if (int? v) (begin (s env (add-ints v by)) v) (let ((old (to-numeric v))) (begin (s env (step old)) old)))))
+        (fn (env) (let* ((v (g env)) (new (if (int? v) (add-ints v by) (step v)))) (begin (s env new) new))))))
 (define (name-rhs? t rhs-e) (if (%eq? (tag t) (quote Ident)) (if (flag? (kid t 2)) 0 (anon-fn? rhs-e)) 0))
 (define (op-of assign) (-> (sym) sym) (%symbytes (butlast (codes-from assign 0))))
 (define (cx-combine op r rhs) (-> (sym Raw Tree) (-> (JSValue Env) JSValue))
@@ -396,7 +396,7 @@
     (if (%null? f)
         (let ((g (nm-or-nil (numbers-of sc) name)))
           (if (%null? g) (raw-any (cx-call-entry i es sc))
-              (match g ((NumFn n ps _) (if (%eq (len ps) (len es)) (cx-call-number n (blocks-of (program-of sc)) i es sc) (raw-any (cx-call-entry i es sc)))))))
+              (match g ((NumFn n ps _ _) (if (%eq (len ps) (len es)) (cx-call-number n (blocks-of (program-of sc)) i es sc) (raw-any (cx-call-entry i es sc)))))))
         (raw-any (cx-call-fixed f i es sc)))))
 (define (cx-call-fixed f i es sc)
   (match f
