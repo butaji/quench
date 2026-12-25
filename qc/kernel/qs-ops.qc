@@ -45,15 +45,15 @@
           (begin (if (%null? known) 0 (unfill! cx o (%car known)))
                  (if apart (int-store cx o a off w) (begin (emit! cx (list (quote store) (CELLS) v a off)) (if (no-pointer? cx w) 0 (barrier! cx o a off v #f))))
                  v))))))
-;; A number that may need a box: only the way that makes one asks whether the block has to be noted for the collector.
+;; A number that may need a box: only the way that makes one asks whether the block has to be noted for the collector. Both ways write the same whole cell, and say so.
 (define (int-store cx o a off i) (-> (PCx (or sym int) (or sym int) int (or sym int)) int) (fills cx)
   (let ((fits (label! cx (quote fits))) (wide (label! cx (quote wide))) (put (label! cx (quote put))))
     (begin (emit! cx (list (quote brif) (ieq cx (payload cx i) i) (list fits) (list wide)))
            (start! cx wide (quote ()) 1)
-           (let ((v (shared-call cx (quote kq.box) (list i)))) (begin (emit! cx (list (quote store) (TRUSTED) v a off)) (barrier! cx o a off v #t)))
+           (let ((v (shared-call cx (quote kq.box) (list i)))) (begin (emit! cx (list (quote store) (CELLS) v a off)) (barrier! cx o a off v #t)))
            (emit! cx (list (quote jump) (list put)))
            (start! cx fits (quote ()) 0)
-           (emit! cx (list (quote store) (TRUSTED) (box cx (TAG-INT) i) a off))
+           (emit! cx (list (quote store) (CELLS) (box cx (TAG-INT) i) a off))
            (emit! cx (list (quote jump) (list put)))
            (start! cx put (quote ()) 0) 0)))
 ;; A block made here with a known size: a slot below it needs no check.
@@ -597,7 +597,7 @@
     ((kq.byteset) (fn (ps a b c) (set-body cx ps a b c)))
     ((kq.hash) (fn (ps a b c) (hash-body cx ps a)))
     ((kq.unbox) (fn (ps a b c) (memory cx KIND-RAW (object-check cx a (K-INT64) (F-INT)) 8)))
-    ((kq.box) (fn (ps a b c) (new-box cx a)))
+    ((kq.box) (fn (ps a b c) (let* ((on (state-set! cx (S-HUSH) (k! 1))) (p (new-box cx a)) (off (state-set! cx (S-HUSH) (k! 0)))) p)))
     ((kq.refill) (fn (ps a b c) (more-room cx a)))
     ((kq.old) (fn (ps a b c) (log-body cx (state-taken cx (S-OLD)) (state-taken cx (S-OLD-AT)) (state-taken cx (S-OLD-NEW)))))
     (else (fault-body cx code))))

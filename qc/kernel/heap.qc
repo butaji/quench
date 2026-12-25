@@ -58,9 +58,14 @@
          (if (gc-find n ls (gc-st S-HEAP-LO) ls (gc-line (gc-st S-FRONTIER))) (let ((r (gc-set S-IN-REFILL 0))) (gc-ready 1)) (gc-spent n)))
        (gc-spent n))))
 ;; While S-QUIET says so no code of the program runs here either: a frame that is not covered yet would be written over. What is due waits.
+;; It also waits while a number gets its box (S-HUSH): so what is known of the program's cells holds behind an addition.
 (gc-ready
  (fn (due)
-   (if (%eq due 0) (if (%null? (gc-fins)) 0 (if (%eq (gc-st S-QUIET) 0) (gc-run (gc-hook)) 0))
+   (if (%eq (gc-st S-HUSH) 0) (if (%eq (gc-st S-QUIET) 0) (let ((late (gc-st S-LATE)) (x (gc-set S-LATE 0))) (gc-told (%or due late))) 0)
+       (if (%eq due 0) 0 (gc-set S-LATE 1)))))
+(gc-told
+ (fn (due)
+   (if (%eq due 0) (if (%null? (gc-fins)) 0 (gc-run (gc-hook)))
        (let ((p (gc-probed)) (w (gc-run (gc-watch)))) (gc-run (gc-hook))))))
 ;; Who waits for a large heap is told once, at the first collection after it: S-PROBE is empty from then on.
 (gc-probed (fn () (if (%lt (%add (gc-st S-HEAP-LO) HEAP-FIRST) (gc-st S-FRONTIER)) (let ((h (gc-on-probe)) (x (gc-set S-PROBE 0))) (gc-run h)) 0)))
@@ -69,7 +74,7 @@
 (gc-spent
  (fn (n)
    (let ((h (gc-no-room)) (full (gc-set-at S-CURSOR (gc-st S-LIMIT))))
-     (if (%ptr? h) (let ((a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0))) (h n))
+     (if (%ptr? h) (let ((a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0)) (c (gc-set S-HUSH 0))) (h n))
          (gc-set S-IN-REFILL 2)))))
 (gc-lines-full (fn (e) (%mul e 1103823438081)))
 (gc-used-end (fn (l full) (if (%eq (%word l) full) (gc-used-end (%add l 6) full) (if (%lt 0 (%read 1 l)) (gc-used-end (%add l 1) full) l))))
