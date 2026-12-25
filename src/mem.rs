@@ -81,7 +81,7 @@ const KINDS: [&str; 7] = ["int", "float", "ptr", "fn", "sym", "nil", "list"];
 
 pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W>>, pub kinds: [W; 7], pub made: std::cell::Cell<Vec<u8>> }
 
-fn map_at(addr: u64, bytes: u64) -> *mut u8 {
+pub fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     #[cfg(target_os = "linux")]
     let fixed = if addr == 0 { 0 } else { libc::MAP_FIXED_NOREPLACE };
     #[cfg(not(target_os = "linux"))]

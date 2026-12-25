@@ -31,7 +31,7 @@
 (define (last-told us) (-> ((seq Told)) (seq Told))
   (if (%null? us) us (if (any? (fn (u) (%eq? (told-key u) (told-key (%car us)))) (%cdr us)) (last-told (%cdr us)) (%cons (%car us) (last-told (%cdr us))))))
 (define (told-image unit world) (-> (data data) str)
-  (image-in "round" (list (quote lowered) unit) world))
+  (mixed-image "round" (list (quote lowered) unit) world))
 (define (told-images links us) (-> (data (seq Told)) (seq str))
   (if (%null? us) (quote ())
       (match (%car us) ((Told at code _ unit _)

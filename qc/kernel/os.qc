@@ -2,12 +2,13 @@
 (SYS-READ 0) (SYS-WRITE 1) (SYS-RLIMIT 97) (SYS-SHUT 3) (SYS-SEEK 8) (SYS-MMAP 9) (SYS-MPROTECT 10) (SYS-SIGACTION 13) (SYS-SIGALTSTACK 131) (SYS-PREAD 17) (SYS-PWRITE 18) (SYS-TRUNCATE 77) (SYS-MADVISE 28) (SYS-FLOCK 73) (SYS-CHDIR 80) (SYS-LIST 217) (SYS-CLOCK 228) (SYS-EXIT 231) (SYS-READLINK 267) (SYS-EXEC 59) (SYS-OPEN 257) (SYS-STAT 262) (SYS-UNLINK 263) (SYS-RENAME 264)
 (HERE -100)
 (os-changes (quote ((os-fields b))))
+(os-list-types (quote ((sig os-value-at (-> (int) (or data block fn))) (sig os-turned (-> ((seq a) (seq a)) (seq a))) (sig os-fields (-> ((block (rest a)) int (seq a)) int)))))
 (TO-READ 524288)
 (TO-WRITE 524865)
 (LOW-BYTES 72340172838076673)
 (HIGH-BITS -9187201950435737472)
-(os-zeros (fn (p e) (if (%lt (%add p 24) e) (let ((z (%block-at 0 0)) (a (%poke p z)) (b (%poke (%add p 8) z)) (c (%poke (%add p 16) z)) (d (%poke (%add p 24) z))) (os-zeros (%add p 32) e)) (os-zeros-last p e))))
-(os-zeros-last (fn (p e) (if (%lt p e) (let ((z (%poke p (%block-at 0 0)))) (os-zeros-last (%add p WORD-BYTES) e)) 0)))
+(os-zeros (fn (p e) (if (%lt (%add p 24) e) (let ((a (%write 8 p 0)) (b (%write 8 (%add p 8) 0)) (c (%write 8 (%add p 16) 0)) (d (%write 8 (%add p 24) 0))) (os-zeros (%add p 32) e)) (os-zeros-last p e))))
+(os-zeros-last (fn (p e) (if (%lt p e) (let ((z (%write 8 p 0))) (os-zeros-last (%add p WORD-BYTES) e)) 0)))
 (os-kind! (fn (a k) (%poke a (%add (%sub (%word a) (%read 1 a)) k))))
 (os-text (fn (s) (%add (%addr s) 24)))
 (os.bytes-new (fn (n) (let ((b (%blank n)) (a (%add (%addr b) 24)) (z (os-zeros a (%add a (%and (%add n 7) -8))))) b)))
@@ -100,7 +101,7 @@
 (os-pages
  (fn (p e read)
    (if (%lt p e)
-       (let ((top (%read 1 (%add p 7))) (own (if read (if (%eq (%and top 32) 0) (%eq (%and top 192) 0) 1) 0)) (w (%poke p (%block-at 0 (if own 0 1))))) (os-pages (%add p WORD-BYTES) e read))
+       (let ((top (%read 1 (%add p 7))) (own (if read (if (%eq (%and top 32) 0) (%eq (%and top 192) 0) 1) 0)) (w (%write 8 p (if own 0 1)))) (os-pages (%add p WORD-BYTES) e read))
        0)))
 ;; What the kernel takes: an int, the bytes of a string, (STR . OFFSET) into them, or a list as an array of words that ends in 0. All memory is made before an address is taken.
 (os.sys-call
@@ -109,7 +110,7 @@
    (let ((ys (os-ready xs)) (y2 (os-next ys)) (y3 (os-next y2)) (y4 (os-next y3)) (y5 (os-next y4)) (y6 (os-next y5)))
      (if (%lt C-FROM no) (os-c no ys)
      (if (%null? y6) (%syscall no (os-arg ys) (os-arg y2) (os-arg y3) (os-arg y4) (os-arg y5))
-         (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 (os-arg y6)))) (r (%syscall no (os-arg ys) (os-arg y2) (os-arg y3) (os-arg y4) (os-arg y5))) (z (%poke (gc-at S-SIXTH) (%block-at 0 0)))) r)))))))
+         (let ((s (%write 8 (gc-at S-SIXTH) (os-arg y6))) (r (%syscall no (os-arg ys) (os-arg y2) (os-arg y3) (os-arg y4) (os-arg y5))) (z (%write 8 (gc-at S-SIXTH) 0))) r)))))))
 (os-next (fn (xs) (if (%null? xs) xs (%cdr xs))))
 (os-arg (fn (xs) (if (%null? xs) 0 (os-raw (%car xs)))))
 (os-part? (fn (x) (if (%eq? (%kind x) (quote list)) (%eq? (%kind (%cdr x)) (quote int)) 0)))
@@ -125,7 +126,8 @@
 ;; What the call takes is held until it is over: a callback may collect.
 (os-c (fn (at ys) (let ((t (os.bytes-new 80)) (w (os-c-words t ys 0)) (r (%c-call at (os-text t))) (z (%poke (gc-at S-SECOND) (%cons t ys)))) r)))
 (os-c-words (fn (t ys i) (if (if (%null? ys) 1 (%eq i 80)) t (let ((w (%put64 t i (os-raw (%car ys))))) (os-c-words t (%cdr ys) (%add i 8))))))
-(os-word! (fn (at n) (%poke at (%block-at 0 n))))
+(os-word! (fn (at n) (%write 8 at n)))
+(os-value-at (fn (at) (let ((a (%write 8 (gc-at S-SIXTH) at)) (v (%peek (gc-at S-SIXTH))) (z (%write 8 (gc-at S-SIXTH) 0))) v)))
 (os-two! (fn (at a b) (let ((x (os-word! at a)) (y (os-word! (%add at 8) b))) (%add at 16))))
 (os-part! (fn (at how from size) (let ((a (os-two! at how 0)) (b (os-two! a from from)) (c (os-two! b size size)) (d (os-word! c 8))) (%add c 8))))
 (os-text! (fn (at t) (os-words (os-text t) at (%add (os-text t) (%byte-len t)))))
@@ -157,7 +159,7 @@
                (s (os-word! (%add m (%add C-SYMBOLS 24)) 77309411366)) (r (os-two! (%add m C-WANTED) (%add m C-SLOT) 4294967302)) (nm (os-text! name (os.symbytes (quote ("quench" 0 0)))))
                (env (%add m C-ENV)) (ee (os-read-in (quote "/proc/self/environ") env (%add env C-ENV-MOST))) (aux (%add m C-AUX)) (ae (os-read-in (quote "/proc/self/auxv") aux (%add m C-ENV)))
                (a1 (os-two! top 1 name)) (a2 (os-word! a1 0)) (vars (os-vars! (%add a1 8) env ee 1)) (a3 (os-aux! vars aux m base))
-               (e (os-word! (%sub top 8) (%add base (%get64 head 24)))) (go (%seg-switch (%add name 8) (%sub top 56) (quote ()))) (at (%word (%add m C-SLOT))) (k (gc-set S-C (%block-at 0 at))))
+               (e (os-word! (%sub top 8) (%add base (%get64 head 24)))) (go (%seg-switch (%add name 8) (%sub top 56) (quote ()))) (at (%word (%add m C-SLOT))) (k (%write 8 (gc-at S-C) at)))
            at)))))
 ;; Numbers. A float is taken apart as its bits: 52 of fraction, 11 of exponent, the sign.
 (OS-FRACTION 4503599627370495) (OS-ONE 4503599627370496) (OS-MAG 9223372036854775807) (OS-LOW 4294967295)
@@ -643,7 +645,7 @@
 (seg-hook (fn () (%peek (gc-at S-OVERFLOW))))
 (seg-given (fn () (%peek (gc-at S-GIVEN))))
 (seg-types (quote ((sig seg-hook (-> () (or float (-> (nil) (or data block fn))))) (sig seg-given (-> () (or float (-> ((or data block fn)) (or data block fn))))))))
-(os-map (fn (at n how) (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 0)))) (%syscall SYS-MMAP at n how (if (%eq at 0) 16418 1064994) -1))))
+(os-map (fn (at n how) (let ((s (%write 8 (gc-at S-SIXTH) 0))) (%syscall SYS-MMAP at n how (if (%eq at 0) 16418 1064994) -1))))
 (os-guard (fn (at n how) (%syscall SYS-MPROTECT at n how 0 0)))
 (os-shut (fn (at n) (os-guard at n 0)))
 ;; A segment that waits is dead when a collection since then did not mark what holds it: nothing can go on in it.
@@ -704,37 +706,37 @@
      (if (%null? was) (let ((x (make t)) (z (%store b h (%cons x row)))) x) was))))
 (os-named-in (fn (row t) (if (%null? row) row (if (%eq? (%car row) t) (%car row) (os-named-in (%cdr row) t)))))
 (os-literals (fn (xs at table) (if (%null? xs) at (let ((z (%poke at (os-word-in (%car xs) table)))) (os-literals (%cdr xs) (%add at 8) table)))))
-(os-word-in (fn (x table) (if (if (%ptr? x) (if (%eq (%and (%word (%addr x)) 255) K-PAIR) (%eq? (%car x) (quote %in-table)) 0) 0) (%block-at 0 (%add table (%shl (%add (%car (%cdr x)) 1) 3))) (os-literal x))))
+(os-word-in (fn (x table) (if (if (%ptr? x) (if (%eq (%and (%word (%addr x)) 255) K-PAIR) (%eq? (%car x) (quote %in-table)) 0) 0) (os-value-at (%add table (%shl (%add (%car (%cdr x)) 1) 3))) (os-literal x))))
 (os-literal
  (fn (x)
    (if (if (%ptr? x) (if (%lt (%addr x) (%state)) 1 (%le (%add (%state) STATIC-RESERVE) (%addr x))) 0)
        (let ((kind (%and (%word (%addr x)) 255)))
          (if (%eq kind K-STR) (os-named x os-text-down)
-             (if (%eq kind K-PAIR) (let ((at (os-set-down x)) (a (%poke (%add at 8) (os-literal (%car x)))) (d (%poke (%add at 16) (os-literal (%cdr x))))) (%block-at K-PAIR at))
-                 (if (%eq kind K-INT64) (let ((at (os-set-down x)) (n (%poke (%add at 8) (%peek (%add (%addr x) 8))))) (%block-at K-INT64 at)) (os-die (quote "a literal is no data"))))))
+             (if (%eq kind K-PAIR) (let ((at (os-set-down x)) (a (%poke (%add at 8) (os-literal (%car x)))) (d (%poke (%add at 16) (os-literal (%cdr x))))) (os-value-at at))
+                 (if (%eq kind K-INT64) (let ((at (os-set-down x)) (n (%poke (%add at 8) (%peek (%add (%addr x) 8))))) (os-value-at at)) (os-die (quote "a literal is no data"))))))
        x)))
 (os-text-down (fn (x) (let ((at (os-set-down x)) (c (os-words (%add (%addr x) 8) (%add at 8) (%add (%addr x) (%shl (%add 1 (os-block-size x)) 3))))) (os-text-at at))))
-(os-text-at (fn (at) (let ((p (%poke (gc-at S-RESULT) (%block-at K-STR at))) (x (%peek (gc-at S-RESULT)))) (if (%eq? (%kind x) (quote sym)) x (os-die (quote "a literal is no text"))))))
+(os-text-at (fn (at) (let ((p (%poke (gc-at S-RESULT) (os-value-at at))) (x (%peek (gc-at S-RESULT)))) (if (%eq? (%kind x) (quote sym)) x (os-die (quote "a literal is no text"))))))
 (os-block-size (fn (x) (%and (%shr (%word (%addr x)) HDR-SIZE-SHIFT) HDR-SIZE-MASK)))
 ;; The place for a copy of X past the literals there are, with its head.
 (os-set-down
  (fn (x)
    (let ((at (gc-st S-STATICS)) (n (os-block-size x)) (end (%add at (%shl (%add n 1) 3))) (full (if (%lt (%add (%state) STATIC-RESERVE) end) (os-die (quote "the literals overflow the static region")) 0)) (a (gc-set S-STATICS end)))
-     (let ((h (%poke at (%block-at 0 (%or (%shl n HDR-SIZE-SHIFT) (%and (%word (%addr x)) 255)))))) at))))
+     (let ((h (%write 8 at (%or (%shl n HDR-SIZE-SHIFT) (%and (%word (%addr x)) 255))))) at))))
 (os-entries-in
  (fn (xs table code)
    (if (%null? xs) 0
-       (let ((r (%car xs)) (p (%add table (%shl (%add (%car r) 1) 3))) (h (%poke p (%block-at 0 (%or (%shl (%add 1 (%car (%cdr (%cdr r)))) HDR-SIZE-SHIFT) K-CLO)))) (c (%poke (%add p 8) (%block-at 0 (%add code (%car (%cdr r))))))) (os-entries-in (%cdr xs) table code)))))
+       (let ((r (%car xs)) (p (%add table (%shl (%add (%car r) 1) 3))) (h (%write 8 p (%or (%shl (%add 1 (%car (%cdr (%cdr r)))) HDR-SIZE-SHIFT) K-CLO))) (c (%write 8 (%add p 8) (%add code (%car (%cdr r)))))) (os-entries-in (%cdr xs) table code)))))
 ;; The code holds a literal itself.
 (os-words-in (fn (xs code) (if (%null? xs) 0 (let ((r (%car xs)) (z (%poke (%add code (%car r)) (%peek (%cdr r))))) (os-words-in (%cdr xs) code)))))
-(os-map-file (fn (at n how flags fd from) (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 from))) (p (%syscall SYS-MMAP at (os-paged n) how flags fd)) (z (%poke (gc-at S-SIXTH) (%block-at 0 0)))) (if (%eq p at) p (os-die (quote "cannot map the image"))))))
+(os-map-file (fn (at n how flags fd from) (let ((s (%write 8 (gc-at S-SIXTH) from)) (p (%syscall SYS-MMAP at (os-paged n) how flags fd)) (z (%write 8 (gc-at S-SIXTH) 0))) (if (%eq p at) p (os-die (quote "cannot map the image"))))))
 ;; The places of what Rust still serves stand at the start of every piece of code, as the running image has them.
 (os-served (fn (code) (let ((mine (%get64 (os-header) HEAD-CODE-AT))) (os-words (%add mine 16) (%add code 16) (%add mine 144)))))
 (os-runs (fn (at n) (os-guard at (os-paged n) 5)))
 (os.sys-emit
  (fn (low)
    (let ((data (%car low)) (more (%cdr low)) (text (%car (%cdr more))) (n (%byte-len text)) (code (gc-st S-CODE)) (table (gc-st S-STATICS)) (size (os-count data 0)) (names (os-texts-kept))
-         (h (%poke table (%block-at 0 (%or (%shl size HDR-SIZE-SHIFT) K-BLOCK)))) (a (gc-set S-STATICS (%add table (%shl (%add size 1) 3)))) (l (os-literals data (%add table 8) table)) (c (os-entries-in (%car more) table code))
+         (h (%write 8 table (%or (%shl size HDR-SIZE-SHIFT) K-BLOCK))) (a (gc-set S-STATICS (%add table (%shl (%add size 1) 3)))) (l (os-literals data (%add table 8) table)) (c (os-entries-in (%car more) table code))
          (at (os-map code (os-paged n) 3)) (ok (if (%eq at code) 0 (os-die (quote "cannot map the code")))) (d (os-words (os-text text) code (%add (os-text text) n))) (t (os-served code)) (e (os-words-in (%car (%cdr (%cdr (%cdr (%cdr more))))) code)) (g (os-runs code n)) (i (gc-set S-CODE (os-paged (%add code n)))))
      (%add code (%get32 text 0)))))
 (os.sys-enter (fn (at) (%enter at)))

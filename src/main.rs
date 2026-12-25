@@ -8,7 +8,7 @@ mod sys;
 mod walk;
 
 use kernel::{outcome, read, run_source, source, write};
-use std::{os::unix::process::CommandExt, path::Path, process::Command};
+use std::{hash::{Hash, Hasher}, os::unix::process::CommandExt, path::Path, process::Command};
 
 const BIG_STACK: usize = 256 << 20;
 
@@ -41,27 +41,45 @@ fn started() -> Result<(), String> {
     Err(Command::new(by.join("by.quench")).arg(by.join("driver.img")).arg(exe).arg(root).args(std::env::args_os().skip(1)).exec().to_string())
 }
 
+/// Each step keeps what it made under a name that stands for the sources, so a run that was stopped goes on where it was.
 fn seeded(exe: &str, root: &str, by: &Path) -> Result<(), String> {
     kernel::set_root(root);
-    let made = by.with_file_name(format!("qx-by.seed.{}", std::process::id()));
+    let made = by.with_file_name(format!("qx-by.seed.{:016x}", sources()?));
     std::fs::create_dir_all(&made).map_err(|e| e.to_string())?;
     let at = |name: &str| made.join(name).to_string_lossy().into_owned();
     let first = first()?;
     let walk = |program: &str, args: Vec<String>| { sys::set_args(args); done(run_source(program.as_bytes(), |w| outcome(w).unwrap_or_else(|e| e))?) };
     let step = |name: &str| walk(&first, vec!["first".into(), exe.into(), root.into(), name.into(), at("")]);
+    let kept = |tool: &str, from: &str, to: &str| {
+        if Path::new(&at(to)).exists() { return Ok(()) }
+        let tmp = at(&format!("{to}.{}", std::process::id()));
+        walk(&std::fs::read_to_string(at(tool)).map_err(|e| format!("{tool}: {e}"))?, vec!["by".into(), at(from), tmp.clone()])?;
+        if Path::new(&format!("{tmp}.map")).exists() { std::fs::rename(format!("{tmp}.map"), at(&format!("{to}.map"))).map_err(|e| e.to_string())? }
+        std::fs::rename(&tmp, at(to)).map_err(|e| e.to_string())
+    };
     step("texts")?;
-    for (from, to) in [("lower.src", "lower.qc"), ("start.src", "start.qc")] {
-        let text = std::fs::read(at(from)).map_err(|e| e.to_string())?;
-        std::fs::write(at(to), expanded(&text_of(&text)?)?).map_err(|e| e.to_string())?;
+    for name in ["lower", "start", "names"] {
+        let text = std::fs::read(at(&format!("{name}.src"))).map_err(|e| e.to_string())?;
+        std::fs::write(at(&format!("{name}.qc")), expanded(&text_of(&text)?)?).map_err(|e| e.to_string())?;
     }
+    step("asks")?;
+    for name in ["lower", "start", "names"] { kept("names.walk", &format!("{name}.ask"), &format!("{name}.named"))? }
     step("inputs")?;
-    let lowerer = std::fs::read_to_string(at("by.qc")).map_err(|e| e.to_string())?;
-    walk(&lowerer, vec!["by".into(), at("by.in"), at("by.img")])?;
-    walk(&lowerer, vec!["by".into(), at("start.in"), at("start.img")])?;
+    for name in ["by", "start"] { kept("by.qc", &format!("{name}.in"), &format!("{name}.img"))? }
     step("tools")?;
     std::fs::write(at("ops.qc"), ops::ROWS).map_err(|e| e.to_string())?;
     let _ = std::fs::rename(by, by.with_file_name(format!("qx-by.old.{}", std::process::id())));
     std::fs::rename(&made, by).or_else(|e| if by.exists() { Ok(()) } else { Err(e.to_string()) })
+}
+
+/// A number that stands for every text the seed's tools are made of.
+fn sources() -> Result<u64, String> {
+    let mut files = vec!["qc/files.qc".to_string(), "qc/shapes.qc".into(), "qc/qx/first.qc".into(), SURFACE.into(), "qc/kernel/image.order".into()];
+    files.extend(["layout", "shape", "heap", "os", "ops"].map(|n| format!("qc/kernel/{n}.qc")));
+    for group in ["driver", "printer", "checker", "start"] { files.extend(kernel::files(group)?) }
+    let mut h = std::hash::DefaultHasher::new();
+    for f in &files { source(f)?.hash(&mut h) }
+    Ok(h.finish())
 }
 
 /// The text of first.qc behind the driver's files.

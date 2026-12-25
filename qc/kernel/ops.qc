@@ -46,7 +46,7 @@
 (%fetch 1 (int) int acts none () () 2)
 (%write 3 (int int int) int acts none () () 1)
 (%addr 1 () raw asks none () ((((%block-at x (y (span 0 140737488355328)))) any y)) 1)
-(%block-at 2 (top int) same total none () () 1)
+(%block-at 2 (held int) same total none () () 1)
 (%state 0 () raw memory none () () 1)
 (%madvise 3 (int int int) madvise acts none os () 823)
 (%pause 0 () int acts none () () 8)

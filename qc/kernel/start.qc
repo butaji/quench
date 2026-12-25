@@ -88,7 +88,7 @@
 (define (run-from code start then) (-> (int int (-> ((or data block fn) int) never)) int)
   (let ((n (%and (%word code) OS-LOW)) (more (%and (%word (%add code 4)) OS-LOW)) (size (%sub 0 STACK-GUARD)) (big (%and (let ((r (room))) (if (%lt r 4294967296) r 4294967296)) size)) (low (os-map 0 big 3)))
     (begin (os-guard low STACK-GUARD 0)
-           (%seg-start (gc-at S-SEG-LATE) (%add low big) (fn (u) (then (if (%eq start 0) (%enter-with (%add code n) 0 0) (%block-at 0 start)) (%add code more))) 0)
+           (%seg-start (gc-at S-SEG-LATE) (%add low big) (fn (u) (let ((made (if (%eq start 0) (%enter-with (%add code n) 0 0) (os-value-at start)))) (then made (%add code more)))) 0)
            0)))
 (define (value-of v apply) (-> ((or data block fn) int) (or data block fn)) (if (%eq? (%kind v) (quote fn)) (%enter-with apply v (quote ())) v))
 (define (said w apply) (-> ((or data block fn) int) never) (told (value-of w apply)))

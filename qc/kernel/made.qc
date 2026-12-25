@@ -9,7 +9,7 @@
 (define (call-of f as)
   (cond ((pair? f) (call-made f as)) ((op-head? f) (made-op f as))
         (else (case f ((reset) (reset-of (arg-at as 0))) ((shift let quote fn if) (fail (list (quote not-a-call) f))) (else (call-made f as))))))
-(define (same-atom? a b) (if (flt? a) (if (flt? b) (%eq (%fbits a) (%fbits b)) 0) (%eq? a b)))
+(define (same-atom? a b) (if (sym? a) (%eq? a b) (if (flt? a) (if (flt? b) (%eq (%fbits a) (%fbits b)) 0) (if (flt? b) 0 (%eq? a b)))))
 (define (same-parts? a b d)
   (cond ((not (pair? a)) (if (same-atom? a b) #t #f)) ((%eq? a b) #t) ((%eq d 0) #f) ((not (pair? b)) #f)
         ((same-item? (%car a) (%car b) d) (same-parts? (%cdr a) (%cdr b) d)) (else #f)))
