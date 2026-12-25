@@ -289,7 +289,7 @@
  (gives leaf-param lparam) (takes leaf-param sxb sym) (takes unpacked sxb (seq lparam) rterm shape) (gives unpacked rterm) (gives subst rterm) (takes subst rterm _) (gives subst-in rterm)
  (takes subst-in rterm _) (takes unit-refs rterm _ names) (gives unit-refs names) (takes small-maker? rterm) (takes binders-in rterm names) (gives binders-in names) (takes binds-in rbinds names)
  (gives binds-in names) (takes fold-entry sxb inl rif2) (gives fold-entry rterm) (takes fold-path sxb rterm) (gives fold-path rterm) (takes fold-tail sxb sym rlam rterms int) (gives fold-tail rterm)
- (takes rewrite sxb rterm _ _) (gives rewrite rterm) (gives expansion rterm) (gives called-body rterm) (takes expansion sxb rdef _ _) (takes called-body sxb rdef rterms _ _) (takes fn-binds-of rdefs)
+ (takes rewrite sxb rterm _ _) (gives rewrite rterm) (gives expansion rterm) (gives called-body rterm) (takes called-with sxb rdef rterms _ _) (gives called-with rterm) (takes expansion sxb rdef _ _) (takes called-body sxb rdef rterms _ _) (takes fn-binds-of rdefs)
  (gives fn-binds-of rbinds) (takes tidy rterm) (gives tidy rterm) (takes tidy-let rbinds rterm) (gives tidy-let rterm) (takes occ _ _) (takes first-use? sym rterm) (takes first-arg sym rterms)
  (takes bind-actuals names rterms rterm) (gives bind-actuals rterm) (type inl (pair sym (pair rlam (pair int (pair (or int (block (rest (or (lits 0) (seq (pair data int)))))) nil)))))
  (gives beta-now rterm) (takes beta-now sxb inl rterms) (takes inlinable sym rlam int) (gives inlinable inl) (takes beta-ok? names rterms _) (takes lone-nonatom names rterms nameval)

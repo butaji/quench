@@ -494,7 +494,21 @@
             (keep-different-loop "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) 3)))) (step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (w x) (w y)))"
                      (let ((step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) 3))))) (out (w x) (w y)))))
             (refine-recursive-units "(let ((a (fn (xa) (b (%sub xa 1)))) (b (fn (xb) (if xb (a xb) 17))) (c (fn (xc) (c (%add xc 1)))) (d (fn (xd) (a xd)))) (if y (d x) (c x)))"
-                     (let ((a (fn (xa) (let ((v%k1%129 (%sub xa 1))) (if (%sub v%k1%129 1) (a v%k1%129) 0)))) (c (fn () (c)))) (if y (let ((v%k1%1 (if (%sub x 1) (a x) 0))) 17) (c))))
+                     (let ((a (fn (xa) (let ((v%k1%129 (%sub xa 1))) (if v%k1%129 (a v%k1%129) 0)))) (c (fn () (c)))) (if y (let ((v%k1%1 (a x))) 17) (c))))
+            (share-load-argument "(let ((twice (fn (x) (%add x x)))) (twice (%load b 0)))"
+                     (let ((v%k%1 (%load b 0))) (%add v%k%1 v%k%1)))
+            (share-opaque-argument "(let ((twice (fn (x) (%add x x)))) (twice (opaque k)))"
+                     (let ((v%k%1 (opaque k))) (%add v%k%1 v%k%1)))
+            (ordered-arguments "(let ((rev (fn (x y) (%sub y x)))) (rev (left x) (right y)))"
+                     (let ((v%k%1 (left x))) (%sub (right y) v%k%1)))
+            (single-argument-write "(let ((twice (fn (x) (%add x x)))) (let ((b (%alloc 1))) (let ((u (%store b 0 0))) (let ((r (twice (let ((v (%store b 0 (%add (%load b 0) 1)))) (%load b 0))))) (%cons r (%load b 0))))))"
+                     (%cons 2 1))
+            (unused-argument-write "(let ((skip (fn (x) 7))) (let ((b (%alloc 1))) (let ((u (%store b 0 0))) (let ((r (skip (%store b 0 9)))) (%cons r (%load b 0))))))"
+                     (%cons 7 9))
+            (capture-evaluated-argument "(let ((wrap (fn (x) (fn (y) (%add x y))))) (wrap (opaque k)))"
+                     (let ((v%k%1 (opaque k))) (fn (v%k%2) (%add v%k%1 v%k%2))))
+            (read-before-argument-write "(let ((rev (fn (x y) (%sub y x)))) (let ((b (%alloc 1))) (let ((u (%store b 0 2))) (rev (%load b 0) (let ((q (%store b 0 9))) (%load b 0))))))" 7)
+            (capture-before-write "(let ((wrap (fn (x) (fn (y) (%add x y))))) (let ((b (%alloc 1))) (let ((u (%store b 0 2))) (let ((f (wrap (%load b 0)))) (let ((q (%store b 0 9))) (f 1))))))" 3)
             (refine-call-chain "(let ((a (fn (xa) (c xa))) (b (fn (xb) (d xb))) (c (fn (xc) (e xc))) (d (fn (xd) (f xd))) (e (fn (xe) (%add xe 1))) (f (fn (xf) (%sub xf 1)))) (if p (a x) (b x)))"
                      (if p (%add x 1) (%sub x 1)))
             (share-either-arm "(let () (if (%eq? x y) (%car p) (%cdr (%car p))))"
