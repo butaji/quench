@@ -84,7 +84,7 @@
 (define (tree-taken held) (-> (TreeSlot) ParseOut) (changes held) (match held ((TreeSlot t) (begin (%store held 0 (ParseErr EMPTY)) t))))
 (define (heat-set! w heat) (-> (World (or Heat nil)) int) (changes w) (begin (%store w (W-HEAT) heat) 0))
 (define (js-module ready heat parse seen path tree) (-> (RunRec (or Heat nil) (-> (sym sym Goal) ParseOut) Tree sym (-> () ParseOut)) Said)
-  (js-run-with ready (JSProgram (run-rows (run-program ready)) (callers-parse seen parse) path (run-lex (run-program ready))) (fn () (begin (heat-set! (cur-world) heat) (mod-run-entry path (tree))))))
+  (js-run-with ready (JSProgram (run-rows (run-program ready)) (callers-parse seen parse) path (run-lex (run-program ready))) (fn () (begin (heat-set! (cur-world) heat) (served-globals!) (mod-run-entry path (tree))))))
 (define (script-lex ss) (-> ((seq Tree)) (seq Bind)) (keep (fn (d) (pair? d)) (lexical-decls ss)))
 (define (js-script-by ready parse parsed path tree top) (-> (RunRec (-> (sym sym Goal) ParseOut) ParseOut sym (-> () ParseOut) Scope) Said)
   (let* ((body (body-of parsed)) (vars (first-vars body)) (callers (callers-of parsed))

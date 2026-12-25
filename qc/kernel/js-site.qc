@@ -258,7 +258,7 @@
 (define AN-OBJECT (obj-of ROOT NO-SLOTS (quote ()) (quote object) (quote ())))
 (define (as-obj v) (-> (JSValue) JSObject) (%block-at AN-OBJECT (%addr v)))
 (define (int-part t i) (-> (Tree int) int) (let ((v (kid t i))) (if (int? v) v ABSENT)))
-(define (fact-of t) (-> (Tree) Tree) (let ((h (kid t 5))) (if (pair? h) h (quote ()))))
+(define (fact-of t) (-> (Tree) Tree) (kids t 5))
 (define (get-seen h c k) (-> (Tree Site JSKey) (-> (JSValue) JSValue))
   (let ((shape (HeldAt (int-part h 3))) (i (int-part h 4)))
     (let ((other (get-ways (kids h 8) c k)))

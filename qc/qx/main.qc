@@ -519,7 +519,7 @@
 (define (AOT-LANGS) (keep (fn (l) (mem? (%car l) (quote ("lua" "js")))) (LANGS)))
 (define (aot-image) (image-in (PROGRAM-SLOTS) "aot" (aot-term (parser-with (quote lua) (ROOT) (quote lua-parse)) (joiner-ex)) (quote host)))
 (define (aot-parts)
-  (app (list (list "first.js" (main-image "js")) (list "first.node" (main-image "node")) (list "aot-links-node" (%symcat (main-image "node") ".links")) (list "aot" (aot-image)) (list "aot-lower" (lowerer!)) (list "aot-seed" (AOT-SEED)))
+  (app (list (list "first.js aot-js" (main-image "js")) (list "first.node" (main-image "node")) (list "aot-links-node" (%symcat (main-image "node") ".links")) (list "aot" (aot-image)) (list "aot-lower" (lowerer!)) (list "aot-seed" (AOT-SEED)))
           (concat (map (fn (l) (list (list (%symcat "aot-compiler-" (%sys-text l)) (compiler-image l)) (list (%symcat "aot-links-" (%sys-text l)) (%symcat (main-image (%sys-text l)) ".links")))) (quote (lua js))))))
 (define (AOT-SEED) (let ((f (cat (list (dir-of (EXE)) "../x86_64-unknown-linux-musl/aot/quench"))) (own (cat (list (dir-of (EXE)) "quench")))) (if (< (changed-at own) (changed-at f)) f own)))
 (define (cmd-show ws)
