@@ -4,7 +4,7 @@
 (define (inlinable v lam once) (list v lam once (if (if once #t (not (small-fn? lam))) 0 (operand-counts (caddr lam)))))
 (define (operand-counts b)
   (cond ((atom? b) (counts-of (keep sym? (list b)))) ((%eq? (%car b) (quote quote)) (counts-of (quote ())))
-        ((if (%eq? (%car b) (quote fn)) #t (%eq? (%car b) (quote let))) 0) (else (counts-of (keep sym? (%cdr b))))))
+        ((if (%eq? (%car b) (quote fn)) #t (if (%eq? (%car b) (quote let)) #t (not (all-atoms? (%cdr b))))) 0) (else (counts-of (keep sym? (%cdr b))))))
 (define (beta-now st e as)
   (let ((v (%car e)) (lam (cadr e)) (once (caddr e)))
     (let ((ps (cadr lam)) (body (caddr lam)) (plain (all-atoms? as)))
