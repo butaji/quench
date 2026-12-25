@@ -87,8 +87,9 @@ export default {
       patchProcessObject(p) {
         const text = (v) => { if (typeof v === 'symbol') throw new TypeError('Cannot convert a Symbol value to a string'); return String(v); };
         const env = new Proxy(N.env, { set(t, k, v) { t[text(k)] = text(v); return true; }, defineProperty(t, k, d) { if (!('value' in d) || !d.configurable || !d.writable || !d.enumerable) throw N.fault('ERR_INVALID_OBJECT_DEFINE_PROPERTY', "'process.env' only accepts a configurable, writable, and enumerable data descriptor"); t[text(k)] = text(d.value); return true; } });
-        for (const [k, v] of Object.entries({ ...(p.arch ? {} : { version: 'v' + N.K.versions.node, versions: { ...N.K.versions }, arch: 'x64', platform: 'linux', release: ((u) => ({ name: 'node', lts: N.K.lts, sourceUrl: u + '.tar.gz', headersUrl: u + '-headers.tar.gz' }))(`https://nodejs.org/download/release/v${N.K.versions.node}/node-v${N.K.versions.node}`), title: 'node', debugPort: N.K.options['--inspect-port'].value.port, features: p.features ?? {} }), argv: [...N.argv], execArgv: N.execArgv, env, pid: sys('getpid'), ppid: sys('getppid'), execPath: N.execPath })) Object.defineProperty(p, k, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true });
-        if (p[N.privateSymbols.exit_info_private_symbol]) return;
+        const now = { argv: [...N.argv], execArgv: N.execArgv, env, pid: sys('getpid'), ppid: sys('getppid'), execPath: N.execPath };
+        if (p.arch) { for (const k in now) p[k] = now[k]; return; }
+        for (const [k, v] of Object.entries({ version: 'v' + N.K.versions.node, versions: { ...N.K.versions }, arch: 'x64', platform: 'linux', release: ((u) => ({ name: 'node', lts: N.K.lts, sourceUrl: u + '.tar.gz', headersUrl: u + '-headers.tar.gz' }))(`https://nodejs.org/download/release/v${N.K.versions.node}/node-v${N.K.versions.node}`), title: 'node', debugPort: N.K.options['--inspect-port'].value.port, features: p.features ?? {}, ...now })) Object.defineProperty(p, k, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true });
         Object.defineProperty(p, N.privateSymbols.exit_info_private_symbol, { __proto__: null, value: new Int32Array(3), enumerable: false });
       },
       hrtimeBuffer: u, setEmitWarningSync() {},
