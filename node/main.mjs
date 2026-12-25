@@ -67,7 +67,7 @@ N.text = (b, e, a = 0, z = b.length) => {
     case 2: case 7: return b.toBase64({ alphabet: e === 7 ? 'base64url' : 'base64', omitPadding: e === 7 });
     case 5: return b.toHex();
     default: {
-      if (e === 3) b = new Uint16Array(b.slice(0, b.length & ~1).buffer); else return H.latin1(e === 0 ? b.map((c) => c & 127) : b);
+      if (e === 3) b = new Uint16Array(b.slice(0, b.length & ~1).buffer); else return H.text(e === 0 ? b.map((c) => c & 127) : b, 1);
       let s = ''; for (let i = 0; i < b.length; i += 4096) s += String.fromCharCode(...b.subarray(i, i + 4096)); return s;
     }
   }

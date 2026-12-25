@@ -73,11 +73,8 @@
     (col-compare (collator-order o) x y)))
 (define (col-str-this v) (-> (JSValue) sym) (if (nullish? v) (throw-type (quote locale-compare-on-nullish)) (to-string v)))
 
-(define COL-SIGNS "\t\n\x0b\x0c\r _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~")
 (define COL-SHIFT 21) (define COL-PUNCT 29) (define COL-SYMBOL 38) (define COL-MONEY 39) (define COL-DIGIT 48) (define COL-SCRIPT 100) (define COL-OWN 57344)
-(define (col-ascii-weight c) (-> (int) int)
-  (cond ((%eq c 36) COL-MONEY) ((digit? c) c) ((within? (lower-code c) 97 122) (%sub (lower-code c) 32)) (else (%add 1 (tfind COL-SIGNS (letter c) 0)))))
-(define COL-WEIGHTS (%symbytes (map-int col-ascii-weight 0 128)))
+(define COL-WEIGHTS "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02\x03\x04\x05\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x06\x0c\x10\x1c'\x1d\x1b\x0f\x11\x12\x18 \t\x08\x0e\x190123456789\x0b\n!\"#\r\x17ABCDEFGHIJKLMNOPQRSTUVWXYZ\x13\x1a\x14\x1f\x07\x1eABCDEFGHIJKLMNOPQRSTUVWXYZ\x15$\x16%\x00")
 (define (col-compare o x y) (-> (CollatorOrder sym sym) int)
   (if (%eq? x y) 0
       (match o
@@ -90,11 +87,12 @@
 (define (col-plain s umlaut extra) (-> (sym bool sym) sym)
   (if (%eq (str-ascii? s) 1) (flat s)
       (sp-normalize (tjoin (map (fn (c) (col-letters c umlaut extra)) (rev (sp-cps-of (sp-normalize s "NFC") 0 (quote ())))) EMPTY) "NFD")))
+(define COL-LETTERS "ßss̸|ẞSS̸|æae̸|ÆAE̸|œoe̸|ŒOE̸|øo̸|ØO̸|đd̸|ĐD̸|łl̸|ŁL̸|ıi̸|ðd̸|ÐD̸|þth̸|ÞTH̸|") (define COL-UMLAUTS "äaë|öoë|üuë|ÄAË|ÖOË|ÜUË|")
 (define (col-letters c umlaut extra) (-> (int bool sym) sym)
   (let* ((t (u16-cp-str c)) (own (if (%lt c 128) -1 (tfind extra t 0))))
-    (cond ((%lt c 128) t) ((%le 0 own) (u16-cp-str (%add COL-OWN own)))
-          (else (case c ((223) "ss̸") ((7838) "SS̸") ((230) "ae̸") ((198) "AE̸") ((339) "oe̸") ((338) "OE̸") ((248) "o̸") ((216) "O̸") ((273) "d̸") ((272) "D̸") ((322) "l̸") ((321) "L̸") ((305) "i̸") ((240) "d̸") ((208) "D̸") ((254) "th̸") ((222) "TH̸")
-                  ((228 246 252) (if umlaut (%symcat (case c ((228) "a") ((246) "o") (else "u")) "ë") t)) ((196 214 220) (if umlaut (%symcat (case c ((196) "A") ((214) "O") (else "U")) "Ë") t)) (else t))))))
+    (cond ((%lt c 128) t) ((%le 0 own) (u16-cp-str (%add COL-OWN own))) (else (let ((u (if umlaut (col-row COL-UMLAUTS t) t))) (if (%eq? u t) (col-row COL-LETTERS t) u))))))
+(define (col-row rows t) (-> (sym sym) sym)
+  (let ((at (tfind rows t 0))) (if (%lt at 0) t (%slice rows (%add at (tlen t)) (tfind rows "|" at)))))
 (define (col-walk o lv x y i j) (-> (CollatorOrder int sym sym int int) int)
   (let* ((i1 (col-next o lv x i)) (j1 (col-next o lv y j)) (a (col-weight o lv x i1)) (b (col-weight o lv y j1)))
     (cond ((if (%eq lv 1) (if (col-digit? a) (if (col-digit? b) (match o ((CollatorOrder _ _ _ _ _ n _) n)) #f) #f) #f)
