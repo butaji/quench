@@ -127,15 +127,15 @@
               (let ((h (slot-of-own mt (slot-at up)))) (if (meets? on h) (class-own on (%as-block h)) (quote ()))))))))
 (define (method-of h c t k d) (-> ((or nil SiteFact) Cache Value Value Site) Value)
   (if (%null? h) (method-get c t k d) (field-up h c t k d)))
-(define (always-own? h) (match h ((SiteFact _ _ _ slot hops _ _ _) (if (%le 0 slot) (%null? hops) #f))))
-(define (own-slot? h) (match h ((SiteFact _ _ _ slot _ _ _ _) (%le 0 slot))))
+(define (always-own? h) (match h ((SiteFact _ _ _ slot hops _ _ _ _) (if (%le 0 slot) (%null? hops) #f))))
+(define (own-slot? h) (match h ((SiteFact _ _ _ slot _ _ _ _ _) (%le 0 slot))))
 (define (field-of h c t k d) (-> (SiteFact Cache Value Value Site) Value)
   (match h
-    ((SiteFact _ _ shape slot _ _ _ _)
+    ((SiteFact _ _ shape slot _ _ _ _ _)
      (let ((v (if (has-shape? t shape) (shaped-slot t slot) (quote ())))) (if (%null? v) (method-miss c t k d) v)))))
 (define (field-up h c t k d) (-> (SiteFact Cache Value Value Site) Value)
   (match h
-    ((SiteFact _ _ shape slot steps _ _ _)
+    ((SiteFact _ _ shape slot steps _ _ _ _)
      (cond ((answered? steps) (let ((v (if (has-shape? t shape) (answer-now (answer-at steps)) (quote ())))) (if (%null? v) (method-any c t k d) v)))
       ((found? slot steps)
          (let ((v (if (has-shape? t shape) (found-from slot steps (%as-block t)) (quote ())))) (if (%null? v) (method-miss c t k d) v)))
@@ -160,7 +160,7 @@
         (else (quote ())))))
 (define (field-to h c t k v d) (-> (SiteFact Cache Value Value Value Site) Value)
   (match h
-    ((SiteFact _ _ shape slot steps _ kind _)
+    ((SiteFact _ _ shape slot steps _ kind _ _)
      (if (if (%eq? kind (quote kept)) #f (if (has-shape? t shape) (if (%null? (shaped-slot t slot)) (takes-new? steps (%as-block t)) #t) #f))
          (slot-put (%load (%as-block t) T-SLOTS) slot v) (field-to-rest c t k v d)))))
 (define (shaped-slot t slot) (-> (Value int) Value) (%load (%load (%as-block t) T-SLOTS) slot))
