@@ -430,7 +430,7 @@
                  (let ((e2 (leaf st e (quote none)))) (let-made (list1 (let-idle x e2)) (leaf st b s))))))))
 (define (asks-part? x t) (-> (sym rterm) truth)
   (cond ((not (pair? t)) #f) ((%eq? (%car t) (quote quote)) #f)
-        ((if (case (%car t) ((%car %cdr %null? %kind) #t) (else #f)) (%eq? (cadr t) x) #f) #t)
+        ((if (case (%car t) ((%car %cdr) #t) (else (if (sym? (%car t)) (asks-word? (%car t)) #f))) (any? (fn (e) (%eq? e x)) (%cdr t)) #f) #t)
         (else (fold-term (fn (e yes) (if yes yes (asks-part? x e))) #f t))))
 (define (parts-first st x a d b)
   (let* ((ra (part-first st a)) (rd (part-first st d)))

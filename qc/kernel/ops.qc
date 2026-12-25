@@ -66,6 +66,8 @@
 (define (steady-op? h) (-> (sym) truth)
   (let ((row (op-row h))) (if (%eq? (when-again h) (quote named)) (if (%eq? (kid row 5) (quote none)) (not (%eq? (gives-of row) (quote bit))) #f) #f)))
 (define (writes-none? h) (case (when-again h) ((named read-once until-written) #t) (else #f)))
+(define (asks-word? h) (case (kid (op-row h) 3) ((ident null ptr kind kindeq size) #t) (else #f)))
+(define (takes-int? h i) (%eq? (kid (kid (op-row h) 2) i) (quote int)))
 (define (stirs? h) (not (writes-none? h)))
 (define (inert-op? h) (%eq? (when-unused h) (quote gone)))
 (define (reads-slot? h) (case h ((%load %slot) #t) (else #f)))

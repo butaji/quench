@@ -81,7 +81,7 @@
   (cond ((fn-term? (kid b 1)) ids) ((if (pr-let? (kid b 1)) (sym? (pr-tail (kid b 1))) #f) (pr-valued! s (pr-bound! s ids w (pr-fresh! s) (all-kids (kid (kid b 1) 1))) w (list2 (kid b 0) (kid (kid b 1) 2))))
         ((sym? (kid b 1)) (sc-put ids (name-or-none (kid b 0)) (pr-node ids (kid b 1)) (pr-ends ids (name-or-none (kid b 1))))) (else (sc-put ids (name-or-none (kid b 0)) 0 (pr-shares (pr-ends! s ids w (pr-fresh! s) (kid b 1)) w)))))
 (define (pr-shares ends w) (-> ((seq Ending) float) (seq Ending)) (if (%flt 0.0 w) (pr-scaled ends (%fdiv 1.0 w)) (quote ())))
-(define (pr-only-asks? h) (-> (any) truth) (if (sym? h) (case h ((%kind %eq? %null?) #t) (else #f)) #f))
+(define (pr-only-asks? h) (-> (any) truth) (if (sym? h) (asks-word? h) #f))
 (define (pr-walk! s ids w at t) (-> (Sums Scope float int any) int) (changes s)
   (cond ((sym? t) (let ((n (pr-node ids t))) (if (%eq n 0) 0 (begin (%store (%load s 6) n 1) 0)))) ((not (pair? t)) 0) ((quoted? t) 0)
         ((%eq? (%car t) (quote let)) (pr-walk! s (pr-bound! s ids w at (all-kids (kid t 1))) w at (kid t 2)))
