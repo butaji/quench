@@ -16,7 +16,10 @@
   (if (pair? fs) (match (%car fs) ((Fault p _ _) (match p ((Place f op _ _) (if (%eq? op (quote needs-type)) (%eq? f n) #f))))) #f))
 (define (inert-pair? l u) (-> (Type Type) truth)
   (cond ((%eq (id-of l) (id-of u)) #t) ((bottom? l) #t) ((top? u) #t)
-        ((share-up? u) (if (markless? l) #t (idle-share? l u))) (else #f)))
+        ((share-up? u) (if (markless? l) #t (idle-share? l u)))
+        ;; Given carries ownership only. Scalar and nominal targets cannot
+        ;; consume it. Retain every structural, mutable and callable target.
+        ((given-low? l) (plain-up? u #t)) (else #f)))
 (define (step! st l u more) (-> (State Type Type Pairs) Pairs)
   (cond ((inert-pair? l u) more)
         ((if (plain-low? l) (plain-up? u (open-low? l)) #f) (met-one! st l u more))
