@@ -175,6 +175,7 @@
 (define (kinds-said f) (-> (FactSet) int) (let ((one (facts-one f))) (if (pair? one) (let ((v (%car one))) (if (sym? v) (kind-numbered v) 0)) 0)))
 (define (facts-sized f n) (-> (FactSet data) FactSet) (if (int? n) (match f ((FactSet k a b d ns bs room most held x ds) (facts-same-as (facts-as-declared (facts-made k a b d ns bs (max-int room n) (min-int most n) held) ds) x))) f))
 (define (fact-text n) (-> (int) sym) (%sys-text n))
+(define (place-mark k) (-> (int) sym) (%symcat "z" (%symcat (%sys-text k) "~")))
 (define (told-with tag ns) (-> (sym (seq int)) sym) (fold (fn (n t) (%symcat t (%symcat (fact-text n) "."))) tag ns))
 (define (facts-written f) (-> (FactSet) sym)
   (if (no-value? f) ""
