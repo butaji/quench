@@ -13,7 +13,7 @@
     (else t)))
 (define (kid-type args i) (-> ((seq ST) int) ST) (if (pair? args) (if (%eq i 0) (%car args) (kid-type (%cdr args) (- i 1))) ST-NEVER))
 (define (ABSTRACT) "abstract new()")
-(define (shown-key? n) (-> (sym) truth) (if (if (%eq? n "()") #t (if (%eq? n "new()") #t (%eq? n (ABSTRACT)))) #f (if (%eq? n (ITERATOR)) #f (not (forged? n (byte-at n 64 0))))))
+(define (shown-key? n) (-> (sym) truth) (if (if (%eq? n "()") #t (if (%eq? n "new()") #t (%eq? n (ABSTRACT)))) #f (if (symbol-name? n) #f (not (forged? n (byte-at n 64 0))))))
 (define (keys-in g o) (-> (Gl ST) ST)
   (match o
     ((SObj ms index) (if (%null? index) (uni (concat-map (fn (m) (if (shown-key? (mem-name m)) (list (SLit (quote string) (mem-name m))) (quote ()))) (mems-in ms))) ST-STR))
@@ -139,5 +139,6 @@
   (if (%null? v) #f
       (match v
         ((Object ps _) (all? (fn (p) (match p ((Prop _ _ kk _) (%le kk 0)) (else #f))) ps))
-        ((TsAs op x _) (if (%eq? op (quote satisfies)) (written-whole? x) (if (%eq? op (quote const)) (written-whole? x) #f)))
+        ((TsAs op x y) (if (%eq? op (quote satisfies)) (written-whole? x) (if (made-const? y) (written-whole? x) #f)))
         (else #f))))
+(define (made-const? ty) (-> ((or nil Ty)) truth) (if (%null? ty) #f (match ty ((TName n _) (%eq? n (quote const))) (else #f))))

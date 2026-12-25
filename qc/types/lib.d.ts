@@ -6,6 +6,7 @@
 //  - JSON.stringify gives undefined for some objects (toJSON), JSON.parse gives unknown.
 // The operators are functions like any other. == and != are left out: they convert.
 interface More<out T> {}
+interface All<out T> {}
 interface Truthy {}
 interface KeyOf<T> {}
 interface At<T, K> {}
@@ -75,12 +76,17 @@ type Printed = string | number | boolean | bigint | null | undefined;
 
 interface Iterable<out T> {}
 
-// next gives undefined at the end: a generator that returns something else is refused.
-interface Generator<out T, out R = void, out N = unknown> extends Iterable<T> {
-  next(): IteratorStep<T>;
+interface Iterator<out T, out R = unknown, N = unknown> {
+  next(value?: N): IteratorResult<T, R>;
 }
-type IteratorStep<T> = { readonly done: false; readonly value: T } | { readonly done: true; readonly value: undefined };
-interface IterableIterator<out T> extends Iterable<T> {
+type IteratorResult<T, R = unknown> = { readonly done?: false; readonly value: T } | { readonly done: true; readonly value: R };
+interface Generator<out T, out R = void, N = unknown> extends Iterable<T>, Iterator<T, R, N> {
+  next(value?: N): IteratorStep<T, R>;
+  return(): IteratorStep<T, R | undefined>;
+  throw(why: unknown): IteratorStep<T, R>;
+}
+type IteratorStep<T, R = undefined> = { readonly done: false; readonly value: T } | { readonly done: true; readonly value: R };
+interface IterableIterator<out T> extends Iterable<T>, Iterator<T, undefined, unknown> {
   drop(count: number): IterableIterator<T>;
   every(test: (item: T, index: number) => unknown): boolean;
   filter<S extends T>(test: (item: T, index: number) => item is S): IterableIterator<S>;
@@ -96,8 +102,9 @@ interface IterableIterator<out T> extends Iterable<T> {
   toArray(): T[];
 }
 interface AsyncIterable<out T> {}
-interface AsyncGenerator<out T, out R = void, out N = unknown> extends AsyncIterable<T> {
-  next(): Promise<IteratorStep<T>>;
+interface AsyncGenerator<out T, out R = void, N = unknown> extends AsyncIterable<T> {
+  next(value?: N): Promise<IteratorStep<T, R>>;
+  return(): Promise<IteratorStep<T, R | undefined>>;
 }
 
 // Promises of promises are one promise when they run, and here too. No other object has then, so await opens nothing else.
@@ -466,6 +473,10 @@ declare const BigInt: BigIntConstructor;
 interface SymbolConstructor {
   (name?: string): symbol;
   for(name: string): symbol;
+  readonly asyncDispose: symbol;
+  readonly asyncIterator: symbol;
+  readonly dispose: symbol;
+  readonly iterator: symbol;
 }
 declare const Symbol: SymbolConstructor;
 
@@ -701,6 +712,8 @@ type ClassAccessorDecoratorResult<This, Value> = {
 type ClassMemberDecoratorContext = ClassMethodDecoratorContext | ClassGetterDecoratorContext | ClassSetterDecoratorContext | ClassFieldDecoratorContext | ClassAccessorDecoratorContext;
 type DecoratorContext = ClassDecoratorContext | ClassMemberDecoratorContext;
 type ErrorOptions = { readonly cause?: unknown };
+type Disposable = { [Symbol.dispose](): void };
+type AsyncDisposable = { [Symbol.asyncDispose](): Promise<void> };
 type PropertyKey = string | number | symbol;
 declare function structuredClone(value: unknown): unknown;
 
