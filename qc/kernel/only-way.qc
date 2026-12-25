@@ -64,8 +64,8 @@
 (define (still? c) (-> (data) truth)
   (cond ((shut-data? c) #t) ((not (sym? (kid c 0))) #f) (else (if (writes-none? (kid c 0)) (all? still? (all-kids (kids-from c 1))) #f))))
 (define (small-opened whole) (-> (data) data)
-  (let* ((bound (tab-new 4096)) (_ (bound-counted bound whole)) (defs (tab-new 1024)))
-    (begin (each (fn (b) (let ((x (atom-name (kid b 0)))) (if (if (%eq (times-bound bound x) 1) (one-step? (kid (kid b 1) 2)) #f) (tab-set defs x (kid b 1)) 0))) (fn-rows whole)) (calls-opened defs whole))))
+  (let* ((rows (fn-rows whole)) (many (len rows)) (bound (tab-new (%mul 8 many))) (_ (bound-counted bound whole)) (defs (tab-new many)))
+    (begin (each (fn (b) (let ((x (atom-name (kid b 0)))) (if (if (%eq (times-bound bound x) 1) (one-step? (kid (kid b 1) 2)) #f) (tab-set defs x (kid b 1)) 0))) rows) (calls-opened defs whole))))
 (define (calls-opened defs d) (-> (DefTab data) data)
   (if (shut-data? d) d
       (let ((e (map (fn (x) (calls-opened defs x)) (all-kids d)))) (if (if (pair? e) (sym? (%car e)) #f) (let ((r (tab-get defs (atom-name (%car e))))) (if (if (pair? r) (all? shut-data? (%cdr e)) #f) (small-in e (%cdr r)) e)) e))))
