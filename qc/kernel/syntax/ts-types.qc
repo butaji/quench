@@ -7,8 +7,9 @@
               (else (float-text? src (%add i 1) n))))))
 (define (typed-body body types script compiled) (-> ((seq Tree) Types truth truth) (seq Tree))
   (match types
-    ((NamesTyped nums rows) (chosen-list body (known-of nums rows)))
-    ((NoTypes) (if compiled (let ((no (NoNames (quote ())))) (let ((k (known-of no no))) (chosen-list body (if script (learn-floats body k) k)))) body))))
+    ((NamesTyped nums rows) (chosen-by body (if compiled script #f) (known-of nums rows)))
+    ((NoTypes) (if compiled (let ((no (NoNames (quote ())))) (chosen-by body script (known-of no no))) body))))
+(define (chosen-by body learns k) (chosen-list body (if learns (learn-floats body k) k)))
 (define (types-in body) (-> ((seq Tree)) Types)
   (let ((no (NoNames (quote ())))) (match (fold facts-in (known-of no no) body) ((Known nums rows _ _ _ _ _) (NamesTyped nums rows)))))
 (define (known-of nums rows) (-> (NameSet NameSet) Known) (let ((no (NoNames (quote ())))) (Known nums rows no no no no no)))
