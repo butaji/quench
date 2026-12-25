@@ -236,8 +236,10 @@
 (define (int-told x i) (-> (sym int) int) (if (%eq (%symbyte x i) 45) (%sub 0 (digits-int x (%add i 1) 0)) (digits-int x i 0)))
 (define (past-told x i) (-> (sym int) int) (%add 1 (%find x "." i)))
 (define (facts-named x) (-> (sym) FactSet) (facts-read x (fact-mark-at x)))
-(define (facts-read x at) (-> (sym int) FactSet)
-  (if (%lt at 1) ANY-FACTS (parts-read x (past-told x at) (facts-made (int-told x (%add at 1)) INT-LOW INT-FAR ANY-DOUBLE (quote ()) (quote ()) 0 INT-FAR 0))))
+(define (facts-written-in text) (-> (sym) FactSet) (if (%eq (%symbyte text 0) 58) (facts-parsed text 0) ANY-FACTS))
+(define (facts-read x at) (-> (sym int) FactSet) (if (%lt at 1) ANY-FACTS (facts-parsed x at)))
+(define (facts-parsed x at) (-> (sym int) FactSet)
+  (parts-read x (past-told x at) (facts-made (int-told x (%add at 1)) INT-LOW INT-FAR ANY-DOUBLE (quote ()) (quote ()) 0 INT-FAR 0)))
 (define (parts-read x i f) (-> (sym int FactSet) FactSet)
   (match f
     ((FactSet k a b d ns bs room most held _ ds)

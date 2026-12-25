@@ -102,7 +102,7 @@
         ((alloc) (begin (proven-op (quote %alloc) (kid t 2)) (proven-parts g in (kid t 2))))
         (else (proven-parts g in t)))
       0))
-(define (proven-kinds-of t) (-> (data) int) (if (if (%eq (field-count t 0) 4) (told-kind? (kid t 3)) #f) 0 (fail (list (quote untyped-place) (kid t 0) (kid t 1)))))
+(define (proven-kinds-of t) (-> (data) int) (if (if (%eq (field-count t 0) 4) (sym? (kid t 3)) #f) 0 (fail (list (quote untyped-place) (kid t 0) (kid t 1)))))
 (define (proven-ids in ids) (-> (entry-ids data) int)
   (cond ((not (pair? ids)) 0) ((seen-id? in (id-in (%car ids) (quote invalid-entry-id))) (proven-ids in (%cdr ids))) (else (fail (list (quote unbound-id) (%car ids))))))
 (define (bound-ids bs in) (-> (data entry-ids) entry-ids) (if (pair? bs) (bound-ids (%cdr bs) (id-seen in (id-in (kid (%car bs) 0) (quote invalid-binding)))) in))
