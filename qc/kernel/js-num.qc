@@ -62,7 +62,11 @@
 (define (to-int32 v) (-> (JSValue) int) (if (int? v) (wrap32 v) (int32-of (to-number v))))
 (define (int32-of n)
   (if (int? n) (wrap32 n)
-      (if (if (%flt n CUT-MOST) (%flt CUT-LEAST n) #f) (wrap32 (%f2i n)) (let ((r (%frem n 4294967296.0))) (if (%feq r r) (wrap32 (%f2i r)) 0)))))
+      (if (if (%flt n CUT-MOST) (%flt CUT-LEAST n) #f) (wrap32 (%f2i n)) (int32-far (%fbits n)))))
+(define (int32-far w) (-> (int) int)
+  (let ((e (%sub (%and (%shr w 52) 2047) 1075)))
+    (if (%lt 31 e) 0
+        (let ((m (%shl (%or (%and w 4503599627370495) 4503599627370496) e))) (wrap32 (if (%lt w 0) (%sub 0 m) m))))))
 (define CUT-MOST 4611686018427387904.0)
 (define CUT-LEAST -4611686018427387904.0)
 (define (to-uint32 v) (-> (JSValue) int) (%and (to-int32 v) U32-MAX))
