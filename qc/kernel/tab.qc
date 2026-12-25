@@ -1,3 +1,4 @@
+(data ((Tab k v) bare) (InTab (words (block (rest (or (lits 0) (seq (pair k v))))))))
 (define TAB-MIN 8)
 (define (pow2-ge n k) (if (%lt k n) (pow2-ge n (%mul k 2)) k))
 (define (tab-new n) (%alloc (pow2-ge n TAB-MIN)))

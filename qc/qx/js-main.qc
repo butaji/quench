@@ -15,7 +15,7 @@
                (goal (if module? (quote module) as)) (tree (if module? (parse src file (Again (Unaided (quote module)))) first)))
           (cond ((not (failed-tree? tree)) (js-started ready policy parse engine tree file goal)) ((if (%lt (%find src "http" 0) 0) #t (not (all-serve? parse (list file) (quote ())))) ASKS-NODE)
                 (else (js-started ready policy parse engine (%cdr (goal-tree parse src file (quote module))) file (quote module))))))))
-(define (all-serve? parse left seen) (-> ((-> (sym sym Goal) ParseOut) (seq sym) NameSet) truth)
+(define (all-serve? parse left seen) (-> ((-> (sym sym Goal) ParseOut) (seq sym) (NameMap bool)) truth)
   (if (%null? left) #t
       (let* ((path (%car left)) (src (%sys-read path)))
         (cond ((nm-has? seen path) (all-serve? parse (%cdr left) seen))
@@ -30,4 +30,4 @@
   (if (starts? "NODE_OPTIONS=" row) (any? (fn (w) (not (if (%eq? w "") #t (if (starts? "--max-old-space-size=" w) #t (%eq? w "--use-openssl-ca"))))) (tsplit (%slice row 13 (%byte-len row)) " "))
       (any? (fn (n) (starts? n row)) (quote ("QUENCH_WORKER_FD=" "QUENCH_MISSING=" "NODE_CHANNEL_FD=" "NODE_V8_COVERAGE=")))))
 
-(let ((js-start (js-ready js-parser-fn)) (js-engine wasm-engine-fn)) (let ((go (fn (policy args) (js-args js-start policy js-parser-fn js-engine args)))) (fn (start) (run-main go))))
+(let ((js-start (begin (heap-saved!) (js-ready js-parser-fn))) (js-engine wasm-engine-fn)) (let ((go (fn (policy args) (js-args js-start policy js-parser-fn js-engine args)))) (begin (heap-packed (fn () (run-main go))) (heap-held))))
