@@ -13,7 +13,7 @@
   (let ((h (%symcat f (quote %ahead))) (b (caddr e)))
     (if (if (%lt (%find f (quote %ahead) 0) 0) (if (says-name? f b) (if (fits? e AH-ROOM) (not (says-from? h b)) #f) #f) #f)
         (let* ((lows (keep (fn (p) (not (%null? (low p)))) (cadr e))) (calls (rd-calls f b (quote ()) (quote ()))) (ints (keep (fn (p) (ah-stays? p (cadr e) calls)) lows)))
-          (ah-first st low f h e t (ah-steps (cadr e) (ah-table lows) ints calls (quote ())) ints))
+          (ah-first st low f h e t (ah-steps (cadr e) (names-set lows) ints calls (quote ())) ints))
         t)))
 (define (ah-first st low f h e t todo ints) (-> (sxb ahlow sym sym rlam rterm (seq (pair sym rterm)) names) rterm)
   (if (%null? todo) t
@@ -25,7 +25,6 @@
 (define (ah-new f h p s m at ints low) (-> (sym sym sym rterm sym nameset names ahlow) AhLoop)
   (let ((w (%alloc 8))) (begin (%store w AH-F f) (%store w AH-H h) (%store w AH-P p) (%store w AH-S s) (%store w AH-M m) (%store w AH-AT at) (%store w AH-INTS ints) (%store w AH-LOW low) w)))
 (define (ah-arg ps as p) (-> (names rterms sym) rterm) (if (if (%null? ps) #t (%null? as)) 0 (if (%eq? (%car ps) p) (%car as) (ah-arg (%cdr ps) (%cdr as) p))))
-(define (ah-table xs) (-> (names) nameset) (fold (fn (x m) (names-put m x 1)) (quote ()) xs))
 (define (ah-steps ps lows ints calls got) (-> (names nameset names (seq rdcall) (seq (pair sym rterm))) (seq (pair sym rterm)))
   (if (%null? calls) got (ah-steps ps lows ints (%cdr calls) (ah-steps-of ps lows ints (%cdr (%car calls)) got))))
 (define (ah-steps-of ps lows ints as got) (-> (names nameset names rterms (seq (pair sym rterm))) (seq (pair sym rterm)))

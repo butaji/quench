@@ -128,7 +128,7 @@
 (define (branching? e) (-> (Expr) truth)
   (match e ((If _ _ _) #t) ((Let bs b) (match (join-in bs) ((Join _ _ _) #t) (else (branching? b)))) (else #f)))
 (define (value-of-name cx x e) (-> (PCx sym Expr) (or sym int)) (fills cx)
-  (let ((l (name-level cx x))) (if (if (branching? e) (if (%eq l FLOAT) #t (int-fact? l)) #f) (merged cx e (if (%eq l FLOAT) RAW-FLOAT RAW-INT)) (value cx e))))
+  (if (if (%eq (name-level cx x) FLOAT) (branching? e) #f) (merged cx e RAW-FLOAT) (value cx e)))
 ;; What every end of E gives is a number, and one of them makes it: the number itself goes to the join, in no word.
 (define (join-kind cx e) (-> (PCx Expr) int) (if (makes-int? cx e) (if (ends-int? cx e) RAW-INT 0) 0))
 (define (gives-int? cx f) (-> (PCx sym) truth) (%eq (%and (raw-mask (%load cx FACTS) f) 3) RAW-INT))
@@ -169,7 +169,7 @@
              (if d (begin (want! cx d) (direct-call cx d fv as))
                  (app-call cx (fn-code cx fv (len as)) fv as))))))
 (define (direct-call cx d fv as) (-> (PCx sym (or sym int) (seq (or sym int))) (or sym int)) (fills cx)
-  (let* ((n (len as)) (mask (mask-at cx d)) (level (gives-level (%load cx FACTS) d)) (sig (if (%eq (%and mask 3) 0) (sig-giving (if (%eq level NEVER-SEEN) KIND-NUMBER (level-kind level KIND-ANY)) mask n) (sig-with mask n))) (r (got-call cx (app (list (quote call) sig d fv) as))))
+  (let* ((n (len as)) (mask (mask-at cx d)) (level (gives-level (%load cx FACTS) d)) (sig (if (%eq (%and mask 3) 0) (sig-giving (level-kind level KIND-ANY) mask n) (sig-with mask n))) (r (got-call cx (app (list (quote call) sig d fv) as))))
     (begin (word-has! cx r level) (raw-word cx r (%and mask 3)))))
 (define (app-call cx code f as) (fills cx) (got-call cx (app (list (quote call_indirect) (sig-of (len as)) code f) as)))
 (define (got-call cx xs) (-> (PCx (seq data)) (or sym int)) (fills cx) (let ((v (vl cx xs))) (begin (gc-turn! cx) v)))
