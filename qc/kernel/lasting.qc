@@ -17,7 +17,7 @@
   (let* ((r (%load (%load g LG-ROOT) (%car e))) (k (%load (%load g LG-KEY) r)))
     (if (%eq k 0) 0 (%store (%load g LG-KEY) r (lg-hash fx g r (%cdr e) (mixed-hash k (%sub (%car e) r)))))))
 (define (lg-hash fx g r t h)
-  (cond ((pair? t) (if (lg-constant? t) (mixed-hash h (%hash (cadr t))) (lg-hash fx g r (%cdr t) (lg-hash fx g r (%car t) (%add h 7)))))
+  (cond ((pair? t) (if (lg-constant? t) (hkey-by (cadr t) h 31 1000000007) (lg-hash fx g r (%cdr t) (lg-hash fx g r (%car t) (%add h 7)))))
         ((sym? t) (mixed-hash h (atom-hash t)))
         ((%null? t) (mixed-hash h 3))
         (else (lg-number fx g r t h))))

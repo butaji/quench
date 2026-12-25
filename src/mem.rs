@@ -33,7 +33,7 @@ layouts! {
     pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_GLOBALS_LO S_GLOBALS_HI S_EPOCH S_SPENT S_IN_REFILL S_CURSOR
         S_BUDGET S_OVERFLOW S_ALLOCATED S_SIXTH S_FAR S_ARGV S_TEXTS S_REST S_HEADER S_RAN S_MOVED;
     u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE;
-    usize: S_LIMIT S_HEAP_LO S_STATICS S_FRONTIER S_LINES S_MARKS S_SCAN S_NIL_WORD S_INT_WORD S_FLOAT_END S_LOG;
+    usize: S_LIMIT S_HEAP_LO S_STATICS S_FRONTIER S_LINES S_MARKS S_SCAN S_NIL_WORD S_FALSE_WORD S_TRUE_WORD S_INT_WORD S_FLOAT_END S_LOG;
     pub usize: STATE_WORDS S_HEAP_HI;
 }
 const PAYLOAD: u64 = (1 << TAG_SHIFT) - 1;
@@ -118,7 +118,7 @@ impl Mem {
             m.set_st(s, if s == S_CURSOR || s == S_LIMIT || s == S_LOG { W(v) } else { W::uint(v) });
         }
         // Constants compiled code compares with, where it can name them in one byte.
-        for (s, w) in [(S_NIL_WORD, W::NIL), (S_INT_WORD, W::uint(0)), (S_FLOAT_END, W((TAG_MIN - FLOAT_TAG) << TAG_SHIFT))] { m.set_st(s, w) }
+        for (s, w) in [(S_NIL_WORD, W::NIL), (S_FALSE_WORD, W::FALSE), (S_TRUE_WORD, W::TRUE), (S_INT_WORD, W::uint(0)), (S_FLOAT_END, W((TAG_MIN - FLOAT_TAG) << TAG_SHIFT))] { m.set_st(s, w) }
         m.set_st(S_REFILL, W::NIL);
         for s in [S_OVERFLOW, S_FAR, S_ARGV, S_TEXTS, S_REST, S_HEADER, S_RAN] { m.set_st(s, W::NIL) }
         m.set_st(S_SIXTH, W(0));

@@ -37,6 +37,8 @@
         ((residual-body? (kid t 1)) (residual-rows? (kid t 2) #t))
         (else #f)))
 (data Residual (Residual (term data) (lines data)))
+(define (residual-term r) (-> (Residual) data) (match r ((Residual term _) term)))
+(define (residual-lines r) (-> (Residual) data) (match r ((Residual _ lines) lines)))
 (data MixOutput (FromMix (result Residual)) (RejectedMix (reason sym)))
 (data ImageOutput (QuotedOutput (payload data)) (MalformedOutput))
 (define (read-image-output text) (-> (sym) ImageOutput)
