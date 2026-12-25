@@ -95,7 +95,7 @@
 (define (value-named n) (-> (sym) sym) (%symcat (quote =) n))
 (define (value-record? st n) (-> (State sym) truth) (pair? (tab-get (types-in st CTORS) (value-named n))))
 (define (record! st c fs tag) (-> (State sym Term int) Type)
-  (let ((ts (map (fn (f) (type-of-term! st (field-term f))) (fixed-in fs))))
+  (let ((ts (terms! st (concat-map (fn (f) (repeated (field-term f))) (fixed-in fs)))))
     (let ((more (map (fn (f) (type-of-term! st (field-term f))) (rests-in fs))))
       (Record (fresh) c (quote ()) (if (%lt tag 0) ts (placed ts tag (const! st c))) more))))
 (define (placed ts i x) (-> ((seq Type) int Type) (seq Type)) (if (if (%eq i 0) #t (%null? ts)) (%cons x ts) (%cons (%car ts) (placed (%cdr ts) (%sub i 1) x))))
