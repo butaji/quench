@@ -1,7 +1,7 @@
 (define (rings-made look s) (if (%null? (sn-rings s)) (sn-ringed s (call-rings (sn-defs s) (%cdr (%cdr (%cdr look))))) s))
 (define (sn-ringed s rings) (sn-state (sn-facts s) (sn-old s) (sn-defs s) (sn-asks s) (sn-by s) (sn-live s) (sn-todo s) rings))
 (define (call-rings defs more)
-  (let* ((met (map-over (fn (k ds got) (fold (fn (d got) (ring-met defs more (%car d) got)) got ds)) defs (%cons (quote ()) (quote ()))))
+  (let* ((met (ring-met defs more SN-MAIN (%cons (quote ()) (quote ()))))
          (back (fold (fn (x m) (fold (fn (c m) (names-put m c (%cons x (names-or m c (quote ()))))) m (names-or (%car met) x (quote ())))) (quote ()) (%cdr met))))
     (fold (fn (x rings) (ring-filled back x x rings)) (quote ()) (%cdr met))))
 (define (ring-met defs more x got)
