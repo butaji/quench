@@ -46,7 +46,7 @@
   (let ((src (fn (n) (read-text (in-root (cat (list "qc/kernel/" n ".qc")))))))
     (app (list "(let (" (src "layout") (src "heap") (src "os") ")\n(let (" (src "shape") ")\n") (app whole (list "\n)\n)")))))
 (define (ran-well! argv) (-> ((seq str)) int)
-  (let ((r (ran-one argv 600000))) (if (= (status-of r) 0) 0 (fail (cat (list (base-of (text-in argv 0)) " " (base-of (text-in argv 1)) ": " (out-of r) (err-of r)))))))
+  (let ((r (ran-one (placed-run argv) 600000))) (if (= (status-of r) 0) 0 (fail (cat (list (base-of (text-in argv 0)) " " (base-of (text-in argv 1)) ": " (out-of r) (err-of r)))))))
 (define (folded h t i) (-> (int str int) int) (if (%lt i (%byte-len t)) (folded (%xor (%mul h 31) (%symbyte t i)) t (%add i 1)) h))
 (define (fingerprint) (-> () int) (folded (folded IMAGE-MAGIC (read-text (in-root "qc/kernel/layout.qc")) 0) (read-text (in-root "qc/kernel/ops.qc")) 0))
 (define IMAGE-MAGIC 4059512740342811473)
