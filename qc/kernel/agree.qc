@@ -581,7 +581,7 @@
 (define (mix-watched term division) (spec-watched (bta term (heads division)) division))
 (define (spec-watched ann division)
   (let* ((issues (make-block (quote ())))
-         (check (fn (st before after how)
+         (check (fn (st before after how who)
            (let ((r (let ((why (if (%eq? how (quote work)) (quote ()) (agreed st before after)))) (if (if (%null? why) (if (%eq? how (quote meaning)) #f (adds-work? before after)) #f) (list1 (quote adds-work)) why))))
              (begin
                (if (%null? r) 0
