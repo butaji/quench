@@ -21,7 +21,10 @@
 (define (alike-held st fs yes p q) (-> (Follow (seq Pass) bool Whence Whence) OnWay)
   (let ((a (end-node st fs p)) (b (end-node st fs q))) (if (if (end-node? a) (end-node? b) #f) (PairAsked yes a b) (loose st fs (list p q) yes 0))))
 (define (tests-on st fs) (-> (Follow (seq Pass)) (seq OnWay))
-  (concat-map (fn (f) (concat-map (fn (m) (let ((t (tab-get (follow-asks st) (%car m)))) (if (pair? t) (test-held st fs f (%cdr t) (%cdr m)) (quote ())))) (way-marks (pass-env f) (quote ())))) fs))
+  (concat-map (fn (f) (joint-held (concat-map (fn (m) (if (%lt (%car m) VAR-MARK) (let ((t (tab-get (follow-asks st) (%car m)))) (if (pair? t) (map (fn (h) (%cons (not (%eq (worth-id (%cdr m)) -1)) h)) (test-held st fs f (%cdr t) (%cdr m))) (quote ()))) (map (fn (h) (%cons #t h)) (back-held st fs f (%car m))))) (way-marks (pass-env f) (quote ()))))) fs))
+(define (joint-held hs) (-> ((seq (pair bool OnWay))) (seq OnWay))
+  (let ((rs (fold (fn (h got) (if (%car h) got (match (%cdr h) ((LooseAsked qs _ _) (roots-more qs got)) ((PairAsked _ a b) (roots-more (list a b) got))))) (quote ()) hs)) (sure (concat-map (fn (h) (if (%car h) (list1 (%cdr h)) (quote ()))) hs)))
+    (if (%null? rs) sure (%cons (LooseAsked rs #t 0) sure))))
 (define (test-held st fs f t w) (-> (Follow (seq Pass) Pass Query Worth) (seq OnWay))
   (match t
     ((Ask _ e how)
@@ -38,9 +41,9 @@
 (define (tests-held st fs trail) (-> (Follow (seq Pass) (seq CallTaken)) (seq OnWay))
   (app (tests-on st fs)
        (if (%null? trail) (quote ())
-           (match (%car trail) ((CallTaken was ds by)
+           (match (%car trail) ((CallTaken held ds by)
              (let ((up (fn (e) (Whence (from-caller ds by e) 0))))
-               (map (fn (h) (match h ((PairAsked yes a b) (alike-held st fs yes (up a) (up b))) ((LooseAsked rs yes tag) (loose st fs (map up rs) yes tag)))) (tests-held st was (%cdr trail)))))))))
+               (map (fn (h) (match h ((PairAsked yes a b) (alike-held st fs yes (up a) (up b))) ((LooseAsked rs yes tag) (loose st fs (map up rs) yes tag)))) held)))))))
 (define (one-node? a b) (-> (Ex Ex) truth)
   (match a ((WayLit v) (match b ((WayLit w) (%eq (worth-id v) (worth-id w))) (else #f))) ((Inside x g) (match b ((Inside y h) (if (one-node? x y) (one-node? g h) #f)) (else #f))) (else (one-root? a b))))
 (define (fixed-node? a) (-> (Ex) truth) (match a ((WayLit _) #t) (else #f)))
@@ -64,7 +67,7 @@
     (if (any? (fn (h) (match h ((PairAsked yes a b) (if yes (let ((in (made-one ones (list1 a)))) (many-fixed? in)) (node-in? one-node? b (made-one ones (list1 a))))) (else #f))) hs) #f
         (not (any? (fn (h) (match h ((LooseAsked rs yes tag) (if (not yes) #f (any? (fn (k) (match k ((LooseAsked qs no t) (if (if (%eq t tag) (not no) #f) (all? (fn (q) (node-in? one-node? q rs)) qs) #f)) (else #f))) loose))) (else #f))) loose)))))
 (define (many-fixed? in) (-> ((seq Ex)) truth) (let ((fs (keep fixed-node? in))) (if (pair? fs) (any? (fn (f) (not (one-node? f (%car fs)))) fs) #f)))
-(define (steady-way? st fs trail) (-> (Follow (seq Pass) (seq CallTaken)) truth) (can-hold? (tests-held st fs trail)))
+(define (steady-bits st fs trail bits) (-> (Follow (seq Pass) (seq CallTaken) int) int) (if (%eq bits 0) 0 (if (can-hold? (tests-held st fs trail)) bits 0)))
 (define (left-open st fs trail x y as bs words) (-> (Follow (seq Pass) (seq CallTaken) Tip Tip (seq Ex) (seq Ex) int) int)
   (if (%eq words 0) 0
       (let* ((loosely (fn (t rs) (if (root? (tip-base t)) #f (pair? rs)))) (own (app (if (loosely x as) (list1 (LooseAsked as #t 0)) (quote ())) (if (loosely y bs) (list1 (LooseAsked bs #t 0)) (quote ()))))
