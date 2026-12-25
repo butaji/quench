@@ -398,7 +398,7 @@
   (if (%eq? st 0) (lua-error-at here (quote "'for' step is zero"))
       (let ((l (for-limit lim st here)))
         (cond ((not (int? l)) NORMAL)
-              ((if (calm? go) (cond ((%eq? st 1) (short? i l)) ((%eq? st -1) (short? l i)) (else #f)) #f) (unbroken (int-loop i l st b env)))
+              ((if (if (%null? go) #f (calm? go)) (cond ((%eq? st 1) (short? i l)) ((%eq? st -1) (short? l i)) (else #f)) #f) (unbroken (int-loop i l st b env)))
               (else (let ((last (for-last i l st)))
                       (cond ((not (int? last)) NORMAL) ((%null? go) (unbroken (int-loop i last st b env))) (else (watched-steps go i last st b env)))))))))
 (define (ucount span d)
