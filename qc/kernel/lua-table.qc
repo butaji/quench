@@ -353,6 +353,18 @@
         (let ((i (own-pos o k))) (begin (if (%lt i 0) 0 (begin (%store c 0 b) (%store c 1 i))) i)))))
 (define (global-get c k) (-> (SlotCache sym) Value) (let* ((g (globals)) (i (lua-slot-of c g k))) (if (%lt i 0) (index-loop g k NOSITE 0) (slot-get (%load c 0) g k NOSITE i))))
 (define (global-any c k) (-> (SlotCache sym) Value) (begin (quote apart) (global-get c k)))
+(define GLOBAL-LINE -1073741824)
+(define (global-of h c k) (-> (SiteFact SlotCache sym) Value)
+  (match h
+    ((SiteFact _ _ at i _ _ kind _)
+     (let* ((b (own-vals (globals))) (v (if (held-at? b at) (%load b i) (quote ()))))
+       (if (%eq? kind (quote float)) (if (flt? v) v (kind-other (if (%null? v) (global-any c k) v))) (if (%null? v) (global-any c k) v))))))
+(define (global-to h c k v) (-> (SiteFact SlotCache sym Value) Value)
+  (match h
+    ((SiteFact _ _ at i _ _ _ _)
+     (let ((b (own-vals (globals)))) (if (held-at? b at) (global-in b c k v i) (global-far c k v))))))
+(define (global-in b c k v i) (-> (_ SlotCache sym Value int) Value) (changes b) (if (if (%null? v) #f (not (%null? (%load b i)))) (%store b i v) (global-far c k v)))
+(define (global-far c k v) (-> (SlotCache sym Value) Value) (begin (quote apart) (global-set c k v)))
 (define (global-set c k v) (-> (SlotCache sym Value) Value) (let* ((g (globals)) (i (lua-slot-of c g k))) (if (%lt i 0) (set-index-loop g k v NOSITE 0) (slot-set (%load c 0) g k v NOSITE i))))
 (define (slot-get b t k d i) (let ((v (%load b i))) (if (%null? v) (index-loop t k d 0) v)))
 (define (index-loop t k d n) (-> (Value Value Site int) Value)
