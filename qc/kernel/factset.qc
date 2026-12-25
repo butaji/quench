@@ -127,7 +127,7 @@
 (define (doubles-wider was d) (-> (Doubles Doubles) Doubles)
   (if (if (number-in? was) (number-in? d) #f)
       (doubles-made (if (%flt (low-of d) (low-of was)) (float-rung-down (low-of d)) (low-of d)) (if (%flt (high-of was) (high-of d)) (float-rung (high-of d)) (high-of d)) (marks-of d)) d))
-(define (names-allowed? a b) (-> (FactSet FactSet) truth) (all? (fn (x) (if (%null? (facts-names b)) #f (mem? x (facts-names b)))) (facts-names a)))
+(define (names-allowed? a b) (-> (FactSet FactSet) truth) (%null? (fold (fn (x left) (keep (fn (y) (not (%eq? x y))) left)) (facts-names a) (facts-names b))))
 (define (besides-kept? a b) (-> (FactSet FactSet) truth) (all? (fn (v) (not (allows-word? b v))) (facts-besides a)))
 (define (facts-same? a b) (-> (FactSet FactSet) truth)
   (cond ((%eq? a b) #t) ((not (%eq (facts-kinds a) (facts-kinds b))) #f) ((not (if (%eq (facts-low a) (facts-low b)) (%eq (facts-high a) (facts-high b)) #f)) #f)
