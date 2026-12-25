@@ -1,7 +1,7 @@
 ("(gc-larger n (gc-larger GROW-BYTES (%sub (gc-st S-BUDGET) (gc-st S-SPENT))))"
  "(if (%eq (gc-small) 1) n (gc-larger n (gc-larger GROW-BYTES (%sub (gc-st S-BUDGET) (gc-st S-SPENT)))))")
-("0) 0))) (gc-take a end))"
- "0) 0))) (gc-take a (if (%eq (gc-small) 1) (gc-up (%add a n) LINE-BYTES) end)))")
+("(f (gc-set S-FRONTIER end))) (gc-take a end))"
+ "(f (gc-set S-FRONTIER end))) (gc-take a (if (%eq (gc-small) 1) (gc-up (%add a n) LINE-BYTES) end)))")
 ("(if (%lt (gc-st S-SPENT) (gc-st S-LOOK)) (gc-room n 0) (gc-room n (gc-due)))"
  "(if (if (%eq (gc-small) 1) 0 (%lt (gc-st S-SPENT) (gc-st S-LOOK))) (gc-room n 0) (gc-room n (gc-due)))")
 ("(if (%lt spent most) (gc-look (%add spent LOOK-BYTES) most quiet)"
