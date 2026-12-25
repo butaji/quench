@@ -141,7 +141,7 @@
   (if (%eq (fn-answer st (e-name e)) 1) (parts-flat v) v))
 (define (parts-flat v)
   (case (%car v) ((S) (if (%eq (cadddr v) 1) v (known-as (cadr v) (caddr v) 1))) ((P) (list (quote P) (parts-flat (cadr v)) (parts-flat (caddr v)))) (else v)))
-(define (fn-answer st n) (cond ((sym? n) (nm-get (%load st R-ANSWERS) n 0)) ((pair? n) (let ((o (%car n))) (if (sym? o) (nm-get (%load st R-ANSWERS) o 0) (answer-in st (%cdr n))))) (else 0)))
+(define (fn-answer st n) (cond ((sym? n) (nm-get (%load st R-ANSWERS) n 0)) ((pair? n) (let ((o (%car n))) (if (sym? o) (nm-get (%load st R-ANSWERS) o 0) (answer-in st (name-bases n))))) (else 0)))
 (define (answer-in st bs) (if (pair? bs) (let ((b (nm-get (%load st R-ANSWERS) (%car bs) 0))) (if (%eq b 0) (answer-in st (%cdr bs)) b)) 0))
 (define (bare-name? x) (if (sym? x) (%eq (%find x (quote v%) 0) 0) #f))
 (define (ways? e) (if (pair? e) (case (%car e) ((if let) #t) (else #f)) #f))
