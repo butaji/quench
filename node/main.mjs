@@ -107,7 +107,7 @@ N.fatal = (e, fromPromise) => {
   if (ok) return; N.sys('write', 2, ...((b) => [b, b.length])(N.enc(`Uncaught:\n${N.show(e)}\n`))); N.exit(code || N.process.exitCode || 1);
 };
 N.show = (e) => { try { return N.require('internal/util/inspect').inspect(e); } catch { return String(e?.stack ?? e); } };
-N.exit = (c) => { const { ending } = N; if (ending) { N.ending = false; N.micro(); } if (ending || N.worker) N.unload?.(); N.flush?.(); N.sys('exit_group', c | 0); };
+N.exit = (c) => { const { ending } = N; if (ending) { N.ending = false; N.micro(); } if (ending || N.worker) N.unload?.(); N.flush?.(); N.cooked?.(); N.sys('exit_group', c | 0); };
 const alive = () => loop.later.length || loop.closing.length || (loop.due && loop.timerRef) || N.immediateInfo[1] || [...loop.fds.values()].some((w) => w.handle?.refed !== false);
 N.run = () => {
   while (alive()) {
