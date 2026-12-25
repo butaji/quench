@@ -20,6 +20,7 @@
           ((add sub mul div rem and or shl shr) (sums-made op (gives-of (op-row op)) (facts-only a KD-INT) (facts-only b KD-INT) same))
           ((float) (if same (floats-same op a b) (floats-made op a b))) ((left) (rule-left a b)) ((from-int) (rule-from-int a)) ((fits) (rule-fits op a))
           ((same) (if (%eq? op (quote %ffloor)) (floats-made op a b) a))
+          ((field) (if (writes-slot? op) (fact-at-place fs 2) (plain-made op a b)))
           (else (plain-made op a b))))))
 (define (plain-made op a b) (-> (sym FactSet FactSet) FactSet)
   (case op
