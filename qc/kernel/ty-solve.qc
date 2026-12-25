@@ -27,6 +27,9 @@
   (match u ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Below _ _) #t) ((Open _ _) #t) ((Union _ _ _) #t) ((Cell _ _ _) (not open)) ((Arrow _ _ _ _) (not open)) ((Read _ _ _) (not open)) ((Wrote _ _ _) (not open)) (else #f)))
 (define (pending st l u acc) (-> (State Type Type Pairs) Pairs)
   (match l
+    ((Given _ x _ _) (match u
+      ((Tested _ t to) (fold (fn (v more) (queue-pair st v to more)) acc (given-passed! st l x t)))
+      (else (queue-pair st l u acc))))
     ((Holds _ f m) (match u ((Taken _ g to) (taken! st f m g to acc)) (else (queue-pair st l u acc))))
     (else (queue-pair st l u acc))))
 (define (queue-pair st l u acc) (-> (State Type Type Pairs) Pairs)
