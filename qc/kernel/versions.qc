@@ -82,7 +82,7 @@
 (define (vr-coded env own same)
   (fn (q)
     (if (sym? q) (if (pair? (names-get same q)) (case (%car (names-or env q SN-ANY)) ((1) 9) ((2) 10) (else 0)) 0)
-        (let ((f (kn-of env q))) (cond ((not (pair? f)) 0) ((pair? (us-outside own same q (quote ()))) 0) ((sym? (sn-from f q)) (%add 8 (%car (names-or env (sn-from f q) f)))) ((sn-closed? f) (if (%eq (sn-hi f) 0) 1 2)) (else 0))))))
+        (let ((f (kn-of env q))) (cond ((not (pair? f)) 0) ((pair? (us-outside own same q (quote ()))) 0) ((sym? (sn-from f q)) (%add 8 (%car (names-or env (sn-from f q) f)))) ((sn-closed? f) (if (%eq (caddr f) 0) 1 2)) (else 0))))))
 (define (vr-same ps as) (fold2 (fn (p a m) (if (%eq? p a) (names-put m p 1) m)) (quote ()) ps as))
 (define (vr-start s ps held names)
   (let ((env (vr-params s ps (kn-on (quote ())))))
@@ -361,7 +361,7 @@
        (concat-map (fn (p) (ct-range facts p (%sub 0 CT-SUM) CT-SUM)) sums)))
 (define (ct-range facts x lo hi)
   (let ((f (ct-fact facts x)))
-    (app (if (%le lo (sn-lo f)) (quote ()) (list (list (quote %le) lo x))) (if (%le (sn-hi f) hi) (quote ()) (list (list (quote %le) x hi))))))
+    (app (if (%le lo (cadr f)) (quote ()) (list (list (quote %le) lo x))) (if (%le (caddr f) hi) (quote ()) (list (list (quote %le) x hi))))))
 (define (ct-reached defs todo seen)
   (if (%null? todo) seen
       (let ((f (%car todo)))
