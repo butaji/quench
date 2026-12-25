@@ -65,8 +65,8 @@
 (define (laws-small s)
   (match s
     ((Subject img maker _ js-in lua-in _ lua-ann js-ann _ _)
-     (let ((t (projection-jobs (list (spec-job maker (quote comp-p1-js) "spec" js-ann js-in)
-                              (spec-job maker (quote comp-p1-lua) "spec" lua-ann lua-in)
+     (let ((t (projection-jobs (list (spec-job maker (quote comp-p1-js) "spec-whole" js-ann js-in)
+                              (spec-job maker (quote comp-p1-lua) "spec-whole" lua-ann lua-in)
                               (text-job img (quote comp-grows) (%sys-show (list (quote mix) (GROWS) (quote ()))))
                               (on-image img (quote off-power) (list (quote mix) (POWER) (quote ((n 5)))))
                               (on-image img (quote off-p1) (%cons (quote lined) (prog-parts)))
