@@ -106,7 +106,7 @@
 (define (before-quench ch) (+ (len (SMOKE-OF ch)) (+ (if (on? (quote mix) ch) (len (MIX-JOBS)) 0) (len (GROUPS-ON ch)))))
 (define (group-laws staged ch) (concat-map (fn (p) (match (%car p) ((CheckGroup _ name _) (timed-group name (%cdr p))))) (zip (GROUPS-ON ch) (take (drop (%car staged) (+ (len (SMOKE-OF ch)) (if (on? (quote mix) ch) (len (MIX-JOBS)) 0))) (len (GROUPS-ON ch))))))
 (define (timed-group name r) (begin (say (list (quote laws) (sp) name (sp) (itos (ms-of r)) (sp) (quote ms))) (mix-of r)))
-(define (MIX-JOBS) (map (fn (w) (list (qx) (quote check) w)) (keep wanted? (quote (compiler-laws printed-laws helper-laws)))))
+(define (MIX-JOBS) (map (fn (w) (list (qx) (quote check) w)) (keep wanted? (quote (compiler-laws printed-laws helper-laws root-laws)))))
 (define (START-JOBS ch)
   (if (picked? (quote law) (quote law))
       (app (SMOKE-OF ch) (app (if (on? (quote mix) ch) (MIX-JOBS) (quote ())) (app (GROUP-JOBS ch) (if (on? (quote quench) ch)
