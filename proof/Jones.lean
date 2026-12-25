@@ -57,6 +57,16 @@ def literal (a b : Nat) : Normal := (round a b 0).getD ⟨0,0⟩
 #guard (round 1 1 1024).isNone
 #guard (round 1 0 0).isNone
 
+/-- Truncation on the positive normal subset, only for signed word results. -/
+def trunc (x : Normal) : Option Int := do
+  guard x.valid
+  let n := x.mant * 2^x.power.toNat / 2^(-x.power).toNat
+  guard (n < 2^63)
+  return n
+
+#guard (literal 7 2).trunc == some 3
+#guard (literal (2^63) 1).trunc == none
+
 end Normal
 
 inductive Val
@@ -117,6 +127,7 @@ def apply (M : Model) : Op → List Val → Option Val
   | .fadd, [.normal a, .normal b] => (Normal.add a b).map Val.normal
   | .fmul, [.normal a, .normal b] => (Normal.mul a b).map Val.normal
   | .fdiv, [.normal a, .normal b] => (Normal.div a b).map Val.normal
+  | .f2i, [.normal x] => x.trunc.map Val.int
   | o, as => M.prim o as
 
 def Heap.put (h : Heap) (l : Nat) (i : Int) (v : Val) : Heap :=
@@ -839,25 +850,27 @@ theorem advance {b : Body} {x y : Normal} {k : Nat} (ok : reaches b y k x = true
     · exact ⟨_, by assumption, ok⟩
     · contradiction
 
-def loop (b : Body) (n : Nat) : Prog :=
+def loop (b : Body) (n : Nat) (out : E := .var 1) : Prog :=
   [.ite (.op .lt [.var 0, .lit (.int n)])
-    (.call 0 [.op .add [.var 0, .lit (.int 1)], b.term 1]) (.var 1)]
+    (.call 0 [.op .add [.var 0, .lit (.int 1)], b.term 1]) out]
 
 theorem answer (M : Model) (b : Body) (n : Nat) (bd : n ≤ 2^53)
     (h : Heap) (v : Val) (h' : Heap) (y : Normal) (fuel i c k : Nat) (x : Normal)
     (hi : i+k ≤ n) (ok : reaches b y k x = true)
-    (hr : run M (loop b n) fuel 0 (args i x) h = some (v,h',c)) :
-    v = .normal y ∧ h' = h := by
+    (out : E) (result : Val)
+    (finish : ∀ (C : Calls) (j : Nat), ∃ cost, ev M C out (args j y) h = some (result,h,cost))
+    (hr : run M (loop b n out) fuel 0 (args i x) h = some (v,h',c)) :
+    v = result ∧ h' = h := by
   induction fuel generalizing i c k x with
   | zero => simp [run] at hr
   | succ fuel ih =>
     by_cases more : i < n
     · have lt : (i : Int) < n := by omega
       obtain ⟨z, step, next⟩ := advance ok
-      obtain ⟨cost, he⟩ := eval_ok M (run M (loop b n) fuel) (args i x) 1 x h rfl b z step
+      obtain ⟨cost, he⟩ := eval_ok M (run M (loop b n out) fuel) (args i x) 1 x h rfl b z step
       unfold args loop at he
       simp only [run, loop, args, ev, evs, apply, bit, truthy, List.getElem?_cons_zero,
-        List.getElem?_cons_succ, Option.bind_some, lt, ite_true, he] at hr
+        Option.bind_some, lt, ite_true, he] at hr
       rw [wrap_id (by omega) (by omega)] at hr
       simp [Option.bind_eq_some_iff] at hr
       obtain ⟨_, _, _, ⟨_, _, c', hr, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩ := hr
@@ -866,7 +879,9 @@ theorem answer (M : Model) (b : Body) (n : Nat) (bd : n ≤ 2^53)
     · have lt : ¬ (i : Int) < n := by omega
       rw [show k = 0 by omega] at ok
       simp [reaches] at ok
-      simp [run, loop, args, ev, evs, apply, bit, truthy, lt, ok.1] at hr
+      obtain ⟨cost, he⟩ := finish (run M (loop b n out) fuel) i
+      unfold args loop at he
+      simp [run, loop, args, ev, evs, apply, bit, truthy, lt, ok.1, he] at hr
       exact ⟨hr.1.symm, hr.2.1.symm⟩
 
 def row (x : Normal) : Row :=
@@ -878,8 +893,43 @@ theorem folded (b : Body) (n k : Nat) (x y : Normal)
     Jones [.lit (.normal y)] (loop b n) (row x) {} := by
   intro M xs ys h fuel v h' c inputs runT
   obtain ⟨rfl, rfl⟩ := inputs
-  have ha := answer M b n bd h v h' y fuel 0 c k x (by omega) ok runT
+  have ha := answer M b n bd h v h' y fuel 0 c k x (by omega) ok (.var 1) (.normal y) (fun _ _ => ⟨0, rfl⟩) runT
   exact ⟨1, .normal y, h, 0, rfl, ⟨ha.1.symm, ha.2.symm⟩, Nat.zero_le _⟩
+
+def iterateBody (b : Body) : Nat → Normal → Normal
+  | 0, x => x
+  | k+1, x => iterateBody b k ((b.eval x).getD x)
+
+def scaledExit (scale : Normal) : E :=
+  .op .f2i [.op .fmul [.lit (.normal scale), .var 1]]
+
+/-- Compare the floating printer argument with the integral result exactly,
+    including the fractional bits discarded by an ordinary truncation. -/
+def scaledRow (x : Normal) : Row :=
+  { row x with ans := fun _ v h w h' => h' = h ∧
+      ∃ (z : Nat) (a : Normal), v = .int z ∧ w = .normal a ∧ a.valid = true ∧
+        a.mant * 2^a.power.toNat = z * 2^(-a.power).toNat }
+
+/-- A tail loop returns through its pure continuation exactly once. Check the
+    rounded product and truncation, including the actual literal at the printer. -/
+theorem scaled (b : Body) (n k : Nat) (x y scale printed : Normal) (z : Nat)
+    (bd : n ≤ 2^53) (hi : k ≤ n) (_hx : x.valid = true) (_hy : y.valid = true)
+    (_hs : scale.valid = true) (ok : reaches b y k x = true)
+    (value : (scale.mul y).bind Normal.trunc = some (Int.ofNat z))
+    (valid : printed.valid = true)
+    (exactValue : printed.mant * 2^printed.power.toNat = z * 2^(-printed.power).toNat) :
+    Jones [.lit (.normal printed)] (loop b n (scaledExit scale)) (scaledRow x) {} := by
+  intro M xs ys h fuel v h' c inputs runT
+  obtain ⟨rfl, rfl⟩ := inputs
+  have finish : ∀ (C : Calls) (j : Nat), ∃ cost,
+      ev M C (scaledExit scale) (args j y) h = some (.int z,h,cost) := by
+    obtain ⟨product, hp, hz⟩ := Option.bind_eq_some_iff.mp value
+    intro C j
+    exact ⟨2, by simp [scaledExit, ev, evs, args, apply, hp, hz]⟩
+  have ha := answer M b n bd h v h' y fuel 0 c k x (by omega) ok _ _ finish runT
+  exact ⟨1, .normal printed, h, 0, rfl,
+    ⟨ha.2.symm, z, printed, ha.1, rfl, valid, exactValue⟩, Nat.zero_le _⟩
+
 
 /-- A countdown carries the value first and tests for fewer than one
     remaining step. The prefix and fixed point are shared with ascending loops. -/

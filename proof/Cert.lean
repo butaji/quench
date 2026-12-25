@@ -757,13 +757,27 @@ def fixedPoint (r t : S) : Option String := do
   let .list [.atom "%f2i", .list [.atom "%fmul", .atom scale,
       .list [.atom called, .atom "0", .atom start]]] := main | none
   guard (g == called && (decimal scale).isSome)
-  let y ← decimal (← foldedLiteral (scaled scale) (entryBinds r) (scaledInline scale))
+  let factor ← decimal scale
   let x ← decimal start
   let P ← closed (gather t ({}, #[])).1 g
   let #[(_, .ite (.op "lt" [.var 0, bound]) (.call f [.op "add" [.var 0, inc], step]) (.var 1))] := P | none
   let n ← int? bound
   guard (f == g && inc == int 1 && n > 0 && n ≤ 2^53)
   let b ← fixedBody 1 step
+  if let some word := printedLiteral (entryBinds r) false then
+    let [digits, "0"] := word.splitOn "." | none
+    let z ← digits.toNat?
+    guard (toString z == digits && z < 2^53)
+    let printed ← decimal word
+    let k := min 8 n
+    return s!"def step : Fixed.Body := {b}\n" ++
+      s!"def T := Fixed.loop step {n} (Fixed.scaledExit {factor})\ndef R : Prog := [.lit (.normal {printed})]\n" ++
+      s!"def entry := Fixed.scaledRow {x}\n" ++
+      "theorem optimal : Jones R T entry {} := by\n" ++
+      s!"  exact Fixed.scaled step {n} {k} {x} (Fixed.iterateBody step {k} {x}) {factor} {printed} {z} " ++
+      "(by decide) (by decide) (by decide) (by decide +kernel) (by decide) (by decide +kernel) (by decide +kernel) (by decide) (by decide)\n" ++
+      s!"theorem starts (M : Model) : entry.args M [] [.int 0, .normal {x}] := ⟨rfl, rfl⟩\n"
+  let y ← decimal (← foldedLiteral (scaled scale) (entryBinds r) (scaledInline scale))
   return s!"def step : Fixed.Body := {b}\n" ++
     s!"def T := Fixed.loop step {n}\ndef R : Prog := [.lit (.normal {y})]\n" ++
     s!"def entry := Fixed.row {x}\n" ++
