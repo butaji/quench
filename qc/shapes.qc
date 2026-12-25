@@ -2355,7 +2355,7 @@
  (takes stored-at sym rterm)
  (gives lone-let (or int rlet))
  (gives if-of (or int rif))
- (type keytok (or atom (pair (lits I B) int) (pair (lits K) rterm) (pair (lits R) sym)))
+ (type keytok (or atom (pair (lits I B) int) (pair (lits K L T) rterm) (pair (lits R) sym)))
  (type keytoks (seq keytok))
  (takes tokens-of sxb rterms int _ _ keytoks)
  (takes tag-told rterm keytoks)
