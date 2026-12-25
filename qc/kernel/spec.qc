@@ -707,9 +707,11 @@
       (sp-group st bs body tops (quote ()) env lt)))
 (define (sp-group st bs body tops ids env lt)
   (let* ((own (map (fn (b) (%cons (%car b) (open-cell))) (inner-binds bs tops))) (env2 (app own env)))
-    (begin (if (%null? tops) 0 (open-tops st (map (fn (x) x) tops))) (init st bs tops own env2 lt 1) (init st bs tops own env2 lt 0) (if (%null? ids) 0 (named-now st ids own lt)) (sp st body env2 lt))))
+    (begin (if (%null? tops) 0 (open-tops st (map (fn (x) x) tops))) (init st bs tops own env2 lt 1) (init st bs tops own env2 lt 0) (named-now st ids own lt) (sp st body env2 lt))))
 (define (named-now st ids es lt) (fills es)
-  (if (%null? es) 0 (begin (if (mem? (%car (%car es)) ids) (let ((c (%cdr (%car es)))) (%store c 0 (made-now st (%load c 0) lt))) 0) (named-now st ids (%cdr es) lt))))
+  (cond ((%null? ids) 0) ((%null? es) (fail (quote missing-named-cell)))
+        ((%eq? (%car (%car es)) (%car ids)) (let ((c (%cdr (%car es)))) (begin (%store c 0 (made-now st (%load c 0) lt)) (named-now st (%cdr ids) (%cdr es) lt))))
+        (else (named-now st ids (%cdr es) lt))))
 (define (init st bs tops es env lt fns) (fills es)
   (if (%null? bs) 0
       (let* ((b (%car bs)) (now? (%eq (lam-node? (cadr b)) fns)))

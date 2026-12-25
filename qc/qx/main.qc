@@ -561,6 +561,7 @@
                  (show-data (image-apply "typed" (jones-tool (quote kept-in)) (if (%eq? (kid terms 0) (quote quote)) (kid terms 1) terms)))))
       ((jones jones-places jones-checked) (show-data (p1-jones step lang file args)))
       ((c c-work) (out (text-or-empty (c-printed (quote compiler) lang file args (if (%eq? step "c") (quote plain) (quote work))))))
+      ((c-works) (each (fn (f) (%sys-write (cat (list f "-made.c")) (text-or-empty (c-printed (quote compiler) lang f (quote ()) (quote work))))) (%cons file words)))
       ((c-direct c-generated) (out (text-or-empty (c-printed (if (%eq? step "c-direct") (quote direct) (quote generated)) lang file args (quote plain)))))
       ((c-work-direct) (out (text-or-empty (c-printed (quote direct) lang file args (quote work)))))
       ((reasons) (each (fn (part) (each (fn (row) (say (list (%sys-show row) (nl)))) (all-kids part))) (all-kids (p1-jones step lang file args))))
