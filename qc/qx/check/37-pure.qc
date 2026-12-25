@@ -568,7 +568,7 @@
              (app (projection-contracts img maker) (app (reproduction-laws) (app (contract-laws) (list (unproved-law) (nameless-law))))))))))
 (define (project-runtimes rs probes after) (-> ((seq Runtime) (seq KeyProbe) (-> (sym sym (seq Ran)) (seq Law))) (seq Law))
   (let* ((first (projection-jobs (app (app (projection-tools) (list (facts-job (quote qc/kernel/spec.qc)))) (map (fn (r) (match r ((Runtime _ job _ _ _) job))) rs))))
-         (img (image-of (text-nth first 0))) (maker (image-of (text-nth first 1))) (spec-ann (language-facts (text-nth first 2)))
+         (img (image-of (text-nth first 0))) (maker (image-of (text-nth first 1))) (spec-ann (facts-text (text-nth first 2)))
          (anns (map (fn (p) (match (%car p) ((Runtime _ _ _ _ linked) (if linked (language-facts (%cdr p)) (%cdr p))))) (zip rs (projection-jobs (map (fn (r) (match r ((Runtime _ _ _ facts _) (facts img)))) rs)))))
          (rows (map (fn (p) (match (%car p) ((Runtime _ _ rows _ _) (rows (%cdr p))))) (zip rs (drop first 3))))
          (jobs (map (fn (p) (steps-job img maker spec-ann (%car p) (%car (%cdr p)) (%cdr (%cdr p)))) (zip rs (zip rows anns))))
