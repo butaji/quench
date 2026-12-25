@@ -354,6 +354,7 @@
             (list "redirect-layout" "((let ((17 (k 47)) (18 (k 5))) (mcall (lam 5 (18 17) (k ())) ((5 4)) ()) ()) (((4 () (sop %sub ((v 17) (v 18))) (18 17) () 0 0 0 0 127 () (127 127)) 5 () (k 11) (18 17) () 0 0 0 0 127 () (127 127)) ()) () 0 () () ())" (quote (residual 42 ())))
             (list "nested-layout" "((let ((17 (k 47)) (18 (k 5))) (mcall (lam 5 () (k ())) ((5 5)) ((lam 4 (18 17) (k ())))) ()) (((4 () (sop %sub ((v 17) (v 18))) (18 17) () 0 0 0 0 127 () (127 127)) 5 (7) (ucall (v 7) ((4 4)) ()) () (0) 0 0 0 0 127 (127) ()) ()) () 0 () () ())" (quote (residual 42 ())))
             (list "sibling-layouts" "((let ((17 (k 47)) (18 (k 5))) (mcall (lam 5 () (k ())) ((5 5)) ((lam 4 (18 17) (k ())) (lam 6 (17 18) (k ())))) ()) ((((4 () (v 17) (18 17) () 0 0 0 0 127 () (127 127)) 6 () (v 18) (17 18) () 0 0 0 0 127 () (127 127)) 5 (7 8) (sop %sub ((ucall (v 7) ((4 4)) ()) (ucall (v 8) ((6 6)) ()))) () (0 0) 0 0 0 0 127 (127 127) ()) ()) () 0 () () ())" (quote (residual 42 ())))
+            (list "class-of-another-layout" "((let ((17 (k 47)) (18 (k 5))) (mcall (lam 5 () (k ())) ((5 5)) ((lam 4 (18 17) (k ())) (lam 6 (17 18) (k ())))) ()) ((((4 () (v 17) (18 17) () 0 0 0 0 127 () (127 127)) 6 () (v 18) (17 18) () 0 0 0 0 127 () (127 127)) 5 (7 8) (sop %sub ((ucall (v 7) ((6 4)) ()) (ucall (v 8) ((6 6)) ()))) () (0 0) 0 0 0 0 127 (127 127) ()) ()) () 0 () () ())" (quote (residual 42 ())))
             (list "redirect-reordered" "((let ((17 (k 47)) (18 (k 5))) (mcall (lam 5 (18 17) (k ())) ((5 4)) ()) ()) (((4 () (sop %sub ((v 17) (v 18))) (17 18) () 0 0 0 0 127 () (127 127)) 5 () (k 11) (18 17) () 0 0 0 0 127 () (127 127)) ()) () 0 () () ())" (quote (mix-error candidate-captures)))
             (list "changed-capture-ucall" (captures "ucall" "(18)") (quote (mix-error (unbound-id 17))))
             (list "changed-capture-mcall" (captures "mcall" "(18)") (quote (mix-error (unbound-id 17))))
@@ -502,6 +503,7 @@
             (missing-residual-argument "(let ((g (fn (x) 42))) (g))" (mix-error residual-arity))
             (extra-residual-argument "(let ((g (fn (x) 42))) (g 2 3))" (mix-error residual-arity))
             (exact-residual-argument "(let ((g (fn (x) 42))) (g 2))" 42)
+            (call-with-a-name-the-body-binds "(let ((go (fn (n u) (let ((c (if (%eq n 1) 4 (p n)))) (if (%eq n 0) (go (p u) 2) (if (%eq n 1) (if (%eq c u) 5 6) (out (p u) (q u) (p n)))))))) (out (go x y) (go y x) (go 1 c)))" (let ((go (fn (n u) (let ((v%641 (if (%eq n 1) 4 (p n)))) (if (%eq n 0) (go (p u) 2) (if (%eq n 1) (if (%eq v%641 u) 5 6) (out (p u) (q u) (p n)))))))) (out (go x y) (go y x) (go 1 c))))
             (fold-alias-loop "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) (%add a 2))))) (step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (w x) (w y)))"
                      (let ((step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2)))))) (out (step x x) (step y y))))
             (fold-alias-first-arm "(let ((w (fn (a) (if (%lt 0 a) (step (%sub a 1) (%add a 2)) a))) (step (fn (n b) (if (%lt 0 n) (step (%sub n 1) (%add b 2)) b)))) (out (w x) (w y)))"

@@ -134,7 +134,7 @@
   (cond ((if (%eq (caddr d) 1) (%lt (uses st (%car d)) 3) #t) (beta-now st d (%cdr t)))
         ((small-fn? (cadr d)) (beta-now st (inlinable (%car d) (cadr d) (%eq 0 1)) (%cdr t))) (else t)))
 (define (fold-entry st d t)
-  (if (if (all-atoms? (%cdr t)) (if (%null? (%cdr t)) #t (any? (fn (x) (const? st x)) (%cdr t))) #f)
+  (if (if (all-atoms? (%cdr t)) (if (%null? (%cdr t)) #t (if (any? (fn (x) (const? st x)) (%cdr t)) (opens-apart? (cadr (cadr d)) (%cdr t) (caddr (cadr d))) #f)) #f)
       (let ((v (fold-tail st (%car d) (cadr d) (%cdr t) 16))) (if (const? st v) v t))
       t))
 (define (fold-tail st f d as fuel)
