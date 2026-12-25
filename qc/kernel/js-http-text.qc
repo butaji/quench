@@ -104,4 +104,4 @@
 (define (hex-text n) (-> (int) sym) (let go ((n n) (acc (quote ()))) (let ((cs (%cons (%symbyte "0123456789abcdef" (%and n 15)) acc))) (if (%lt n 16) (%symbytes cs) (go (%shr n 4) cs)))))
 (define (chunk-text s) (-> (sym) sym) (if (%eq (tlen s) 0) EMPTY (tjoin (list (hex-text (tlen s)) CRLF s CRLF) EMPTY)))
 (define LAST-CHUNK "0\r\n\r\n")
-(define (utf8-text s) (-> (sym) sym) (if (%eq (str-ascii? s) 1) s (tjoin (rev (utf8-parts s 0 (tlen s) (quote ()))) EMPTY)))
+(define (utf8-text s) (-> (sym) sym) (if (%eq (str-ascii? s) 1) s (utf8-read s 0 (tlen s))))

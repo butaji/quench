@@ -127,7 +127,7 @@ fi
 # The purity rows of pure-laws expect zero open steps and show as failed until they get there. They do not stop a push
 # while no count rises (user 12-24 13:04): above the count written here, or above the lowest one of a pushed tip.
 # These counts only go down: a row that reached zero stays listed at zero.
-OPEN="open-lua 2 open-js 3 open-qc 2 open-tagged 2 open-linked 1"
+OPEN="open-lua 2 open-js 2 open-qc 2 open-tagged 2 open-linked 1"
 open_most() { [[ " $OPEN " =~ \ $1\ ([0-9]+)\  ]] && echo "${BASH_REMATCH[1]}"; }
 over() {
   sed -n -e 's/^law \([^ ]*\) FAIL \([0-9]*\) > [0-9]*$/\1 \2/p' \
@@ -431,7 +431,7 @@ after_push() {
 AFTER_RC=0
 first_ticket() {
   local now; now=$(date +%s)
-  for t in $(ls "$QUEUE" | sort); do
+  for t in $(ls "$QUEUE" | LC_ALL=C sort); do
     [ "$(cat "$QUEUE/$t" 2>/dev/null || echo 0)" -ge "$now" ] 2>/dev/null || { rm -f "$QUEUE/$t" "$HELD/$t"; continue; }
     [ "$QUEUE/$t" = "$TICKET" ] || ! passes_by "$QUEUE/$t" || continue
     echo "$QUEUE/$t"; return
