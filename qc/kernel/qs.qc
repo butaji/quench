@@ -57,6 +57,8 @@
 (define (label! cx base) (-> (PCx sym) sym) (fills cx) (fresh cx base))
 (define SIG-ENTRY (quote (system () (i64))))
 (define (TRUSTED) (quote (trusted)))
+;; A word of an object, counted from the object's start: no word with another number is the same place, whatever the two objects are.
+(define (OWN) (quote (trusted own)))
 (define (sig-of n) (list (quote tail) (i64s (%add n 1)) (quote (i64))))
 (define (sig-with mask n) (-> (int int) data)
   (if (%eq mask 0) (sig-of n) (list (quote tail) (%cons (quote i64) (map (fn (k) (if (%eq k 0) (quote i64) (quote f64))) (raw-flags mask n))) (list (if (gives-raw? mask) (quote f64) (quote i64))))))

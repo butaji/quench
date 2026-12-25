@@ -21,6 +21,7 @@
 (data (Fn state) (Fn (way int) (blocks Blks) (count int) (order Blks) (ids int) (name sym) (none Ins) (nowhere Blk)))
 
 (define NEVER 1073741824)
+(define OWN-WORD 3)
 (define NO-REG 255)
 (define (new-ins n op)
   (let ((v (%alloc I-WORDS)))
