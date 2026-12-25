@@ -15,7 +15,7 @@
 (define (sn-met-as s x f told)
   (let ((was (names-or (sn-facts s) x NEVER-FACTS)))
     (let ((now (let ((j (facts-join was f))) (if (%null? (facts-declared told)) j (facts-as-declared j (declared-met j told))))))
-      (if (facts-same? was now) s (sn-state (if (%null? (sn-old s)) (sn-widened (sn-facts s) x now (facts-wider was now)) (names-put (sn-facts s) x now)) (sn-old s) (sn-defs s) (sn-asks s) (sn-by s) (sn-live s) (sn-todo s) (sn-rings s))))))
+      (if (facts-same? was now) s (sn-state (if (%null? (sn-old s)) (sn-widened (sn-facts s) x now (facts-as-declared (facts-wider was now) (facts-part-of now))) (names-put (sn-facts s) x now)) (sn-old s) (sn-defs s) (sn-asks s) (sn-by s) (sn-live s) (sn-todo s) (sn-rings s))))))
 (define SN-GUESSED (quote %guessed))
 (define (sn-widened facts x now wide) (names-put (if (facts-same? now wide) facts (names-put facts SN-GUESSED NEVER-FACTS)) x wide))
 (define (sn-known s x) (names-or (if (%null? (sn-old s)) (sn-facts s) (sn-old s)) x NEVER-FACTS))
