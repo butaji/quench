@@ -223,4 +223,4 @@
 (define (warmed h o n size body) (-> (Hot Obj int int WBody) Routine) (changes h o)
   (let ((cold (func-routine n body (body-how h body) #f)))
     (match h ((NoHot) cold)
-      ((Hot heat) (if (body-fits? body) (entry-of (called heat cold (fn (a b c) (unit-of (FuncUnit n body)))) o) cold)))))
+      ((Hot heat) (if (body-fits? body) (entry-of (called heat cold (fn (heat a b c) (unit-of (FuncUnit n body)))) o) cold)))))

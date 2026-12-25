@@ -33,3 +33,5 @@
             (%cons k (uniq-go (%cdr xs) (nm-set seen h k #t)))
             (uniq-go (%cdr xs) seen)))))
 (define (text-key d) (-> (data) int) (%hash (%sys-show d)))
+(define (stack-ops x got) (-> (sym (seq sym)) (seq sym))
+  (case x ((reset) (%cons (quote %seg-run) got)) ((shift) (%cons (quote %seg-exit) (%cons (quote %seg-suspend) (%cons (quote %seg-resume) got)))) (else got)))
