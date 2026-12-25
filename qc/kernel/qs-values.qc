@@ -162,7 +162,7 @@
 (define (load-step! vs v) (-> (Vs Ins) int) (changes vs v)
   (begin (address! vs v)
          (let* ((a (i-num (i-a v))) (b (i-num (i-b v))) (x (held-value vs (%load vs VS-HELD) a b v)))
-           (if (none? x) (begin (hold! vs (Known a b (i-cc v) (i-imm v) (%load v I-SIZE) v (%load vs VS-HERE) (%load v I-FIXED))) (stays! vs v)) (rep! v x)))))
+           (if (if (none? x) #t (if (%eq (%load v I-KIND) KIND-REF) (%eq (%load x I-KIND) KIND-RAW) #f)) (begin (hold! vs (Known a b (i-cc v) (i-imm v) (%load v I-SIZE) v (%load vs VS-HERE) (%load v I-FIXED))) (stays! vs v)) (rep! v x)))))
 (define (store-step! vs v) (-> (Vs Ins) int) (changes vs v)
   (begin (address! vs v)
          (let* ((a (i-num (i-a v))) (b (i-num (i-b v))) (at (i-imm v)) (size (%load v I-SIZE)) (state (if (none? a) (none? b) #f)))
