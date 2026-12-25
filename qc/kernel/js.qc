@@ -214,10 +214,9 @@
       (if (if (nan? a) (nan? b) #f) #t (if (if (neg-zero? a) (neg-zero? b) (not (neg-zero? b))) (num-seq a b) #f))
       (if (big? a) (big-same a b) (%eq? (flat a) (flat b)))))
 
-(define (object-in proto n) (-> ((or JSObject Sentinel nil) int) (new JSObject)) (begin (quote apart) (object-laid proto n)))
-(define (object-laid proto n) (-> ((or JSObject Sentinel nil) int) (new JSObject))
+(define (object-in proto n) (-> ((or JSObject Sentinel nil) int) (new JSObject))
   (let ((o (%alloc (%add O-WORDS n))))
-    (begin (%store o T-SHAPE ROOT-INSIDE) (%store o 1 proto) (%store o 2 (quote object)) (%store o 3 (quote ()))
+    (begin (quote apart) (%store o T-SHAPE ROOT-INSIDE) (%store o 1 proto) (%store o 2 (quote object)) (%store o 3 (quote ()))
            (%store o T-SLOTS NO-SLOTS) (%store o 5 0) (%store o 6 1) (heap-inner! o T-SLOTS))))
 (define (object-of-one shape x) (-> (Shape JSValue) (new JSObject))
   (let ((o (%alloc (%add O-WORDS 1))))

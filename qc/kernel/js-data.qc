@@ -10,7 +10,7 @@
 (data (Part bare) (Part (v (pair sym (pair int int)))))
 (data (Sentinel list) ((Null = null) (rest none int)) ((Hole = hole) (rest none int)) ((Tdz = tdz) (rest none int)) ((Short = short) (rest none int)) ((Done = done) (rest none int)) ((Accessor = accessor) (rest pair Getset)) ((Noted = live) (rest name sym)) ((Excerpt = source) (rest part Part)))
 (data (JSKey bare) (KeyName (v sym)) (KeyIndex (v int)) (KeyMark (v (or JSSymbol PrivKey))))
-(data (JSObject (made mkobj object-laid object-of-one object-of-two object-of-three mkarray-full)) (JSObject (shape Shape) (proto (or JSObject Sentinel nil)) (cls sym) (data any) (slots Slots) (len int) (flags int) (rest inner JSValue)))
+(data (JSObject (made mkobj object-in object-of-one object-of-two object-of-three mkarray-full)) (JSObject (shape Shape) (proto (or JSObject Sentinel nil)) (cls sym) (data any) (slots Slots) (len int) (flags int) (rest inner JSValue)))
 (define (text? v) (-> (JSValue) Truth) (if (%ptr? v) (%eq? (%kind v) (quote sym)) #f))
 (define (str? v) (-> (any) truth)
   (if (%eq? (%kind v) (quote sym)) (if (%eq? v #t) #f (not (%eq? v #f))) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) 6) #f)))

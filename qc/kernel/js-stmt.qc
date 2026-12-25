@@ -258,7 +258,7 @@
   (let* ((cases (kids s 2)) (all (cases-stmts cases)) (ns (block-binds (lexical-decls all))) (at (block-at ns all sc)) (sc2 (block-names ns at sc)) (room (block-room ns at))
          (d (cx (kid s 1) sc)) (rows (switch-rows (map (fn (c) (%cons (if (%null? (kid c 1)) (quote ()) (case-test (kid s 1) (kid c 1) sc2)) (cstmts-fixed (annex-copies (kids-of (kid c 2)) all sc) sc2))) cases)))
          (fns (cstmts-fixed (keep is-fn all) sc2))
-         (find (if (if (flat-text? (kid s 1)) #f (cases-fixed? cases sc2)) (switch-learned rows) (switch-find rows (switch-none rows)))))
+         (find (if (cases-fixed? cases sc2) (switch-learned rows) (switch-find rows (switch-none rows)))))
     (fn (env) (let* ((v (d env)) (e2 (env-in room env))) (begin (fns e2) (switch-sig (find v e2) labels))))))
 (define (case-test of e sc) (-> (Tree Tree Scope) (-> (JSValue Env) Truth)) (let ((t (cx e sc)) (same (strict-by of e))) (fn (v env) (same v (t env)))))
 (define (cases-stmts cs) (-> ((seq Tree)) (seq Tree)) (if (%null? cs) (quote ()) (app (kids (%car cs) 2) (cases-stmts (%cdr cs)))))
