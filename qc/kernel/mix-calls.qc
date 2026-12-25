@@ -6,9 +6,9 @@
   (if (pair? d) (%cons (%cons (%sys-text (kid (%car d) 0)) (%cons (kid (%car d) 1) (if (%eq? (kid (%car d) 2) (quote syntax)) (quote (syntax)) (quote ())))) (given-rows (%cdr d))) (quote ())))
 (define (mix-call in)
   (let ((a (kid in 1)) (b (kid in 2)))
-    (cond ((not (pair? a)) (%cons (quote mix-error) (quote "a program was expected"))) ((%eq? (%sys-text (kid in 0)) (quote ann-watched)) (spec-watched a (call-givens b))) (else (mix-by (%sys-text (kid in 0)) a b)))))
+    (cond ((not (pair? a)) (%cons (quote mix-error) (quote "a program was expected"))) ((%eq? (%sys-text (kid in 0)) (quote ann-watched)) (spec-watched a (call-givens b))) ((%eq? (%sys-text (kid in 0)) (quote ann-balanced)) (spec-balanced a (call-givens b))) (else (mix-by (%sys-text (kid in 0)) a b)))))
 (define (mix-by how a b) (-> (sym rterm data) any)
-  (case how
+  (if (%lt 0 (code-checked a)) a (case how
     ((mix) (mix a (call-givens b)))
     ((mix-extern) (mix-extern a (call-givens b)))
     ((lined) (spec-lined (bta a (heads (call-givens b))) (call-givens b)))
@@ -27,4 +27,4 @@
     ((agree-carry) (map (fn (p) (if (ag-carried? (kid p 1) (kid p 2)) 1 0)) (all-kids a)))
     ((adds-work) (map (fn (p) (if (adds-work? (kid p 1) (kid p 2)) 1 0)) (all-kids a)))
     ((agree) (map (fn (p) (agreed (writes-said (spec-context unwatched (rows-given (kid p 4))) (kid p 3)) (kid p 1) (kid p 2))) (all-kids a)))
-    (else (%cons (quote mix-error) (quote "no such call of mix")))))
+    (else (%cons (quote mix-error) (quote "no such call of mix"))))))
