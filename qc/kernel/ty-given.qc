@@ -96,7 +96,7 @@
       ((Inward _) (if (if top (unproven? x) #f) (wrong! st l u more) more))
       ((Cell _ a b) (%cons (%cons in a) (%cons (%cons in b) more)))
       ((Arrow _ _ r _) (%cons (%cons in r) more))
-      ((Joins _ f r) (pending st (pair-made! st l f (fn () (Holds (fresh) f l))) r more))
+      ((Joins _ f r) (pending st (once! st HELD-MARKS (pair-key l f) (fn (i) (Holds i f l))) r more))
       (else more))))
 (define (holder? l) (-> (Type) truth) (match l ((Cell _ _ _) #t) ((Arrow _ _ _ _) #t) ((Words _ _ _ _ _) #t) (else #f)))
 (define (kept-inside! st u) (-> (State Type) Type)
