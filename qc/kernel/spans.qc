@@ -110,7 +110,11 @@
 (define (sn-stated ps as) (rev (fold2 (fn (p a acc) (%cons (sn-meet a (sn-named p)) acc)) (quote ()) ps as)))
 (define (sn-meet f g)
   (cond ((%eq (%car g) SN-ALL) f) ((not (sn-has? f (%car g))) SN-NONE) ((%eq (%car g) 1) (sn-within (sn-kind f 1) (cadr g) (caddr g)))
-        ((%eq (%car g) 2) SN-FLOAT) (else (list SN-BLOCK (if (%eq (%car f) SN-BLOCK) (cadr f) 0) (caddr g)))))
+        ((%eq (%car g) 2) SN-FLOAT) ((if (%eq (%car g) SN-BLOCK) (%eq (caddr g) 0) #t) (sn-of-kinds f (%car g))) (else (list SN-BLOCK (if (%eq (%car f) SN-BLOCK) (cadr f) 0) (caddr g)))))
+(define (sn-of-kinds f m) (-> (snfact int) snfact)
+  (let ((k (%and (%car f) m))) (if (%eq k (%car f)) f
+      (let ((g (if (%eq (%and k 1) 0) (list k 0 0) (list k (cadr f) (caddr f))))) (if (%eq (%and k SN-SYM) 0) g (sn-atomed g (sn-atoms f)))))))
+(define (sn-kinds-said m) (-> (int) snfact) (if (%eq (%and m 1) 0) (list m 0 0) (list m (%sub 0 SN-FAR) SN-FAR)))
 (define (sn-named x)
   (let ((k (percent-from x 1)))
     (if (%lt k 1) SN-ANY
@@ -118,7 +122,7 @@
 (define (percent-from x i) (-> (sym int) int) (if (%lt i (%byte-len x)) (if (%eq (%symbyte x i) 37) i (percent-from x (%add i 1))) -1))
 (define (sn-mark w)
   (cond ((%eq? w (quote %int)) SN-INT) ((%eq? w (quote %float)) SN-FLOAT) ((%eq (%find w "%below" 0) 0) (sn-int 0 (%sub (sn-number w 6 0) 1)))
-        ((%eq (%find w "%of" 0) 0) (list SN-BLOCK 0 (%sub (sn-number w 3 0) 1))) (else SN-ANY)))
+        ((%eq (%find w "%of" 0) 0) (list SN-BLOCK 0 (%sub (sn-number w 3 0) 1))) ((%eq (%find w "%is" 0) 0) (sn-kinds-said (sn-number w 3 0))) (else SN-ANY)))
 (define (sn-stated-kind f)
   (case (%car f) ((255) (quote k%)) ((1) (quote k1%)) ((2) (quote k2%)) ((4) (quote k4%)) ((8) (quote k8%)) ((16) (quote k16%)) ((32) (quote k32%)) (else (%symcat (quote k) (%symcat (%sys-text (%car f)) (quote %))))))
 (define (sn-number w i n) (if (%lt i (%byte-len w)) (sn-number w (%add i 1) (%add (%mul n 10) (%sub (%symbyte w i) 48))) n))

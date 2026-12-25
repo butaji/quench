@@ -162,7 +162,24 @@
            (if (%lt 0 n) (%symcat (quote %below) (%sys-show n))
                (if (if (%eq? x (quote int)) 1 (%eq? x (quote float))) (%symcat (quote %) x)
                    (let ((f (only-field t x)))
-                     (let ((m (if (if (pair? f) (rest? f) 0) (below-of t (field-type f)) 0))) (if (%lt 0 m) (%symcat (quote %of) (%sys-show m)) 0))))))))
+                     (let ((m (if (if (pair? f) (rest? f) 0) (below-of t (field-type f)) 0))) (if (%lt 0 m) (%symcat (quote %of) (%sys-show m)) (kinds-mark (masked t x 0))))))))))
+      (kinds-mark (fn (m) (if (if (%eq m 0) 1 (%eq (%and m 128) 128)) 0 (%symcat (quote %is) (%sys-show m)))))
+      (mask-rows (hashed (quote ((int 1) (float 2) (sym 4) ("nil" 64) (list 8) (ptr 16) (fn 32) (bool 128)))))
+      (masked-all (fn (t xs m) (if (pair? xs) (masked-all t (tl xs) (masked t (hd xs) m)) m)))
+      (kind-in (fn (k m) (%or (int m) (int (nth (lookup mask-rows k) 1)))))
+      (masked
+       (fn (t x m)
+         (if (%eq (%and m 128) 128) m
+             (if (pair? x)
+                 (if (%eq? (hd x) (quote or)) (masked-all t (tl x) m)
+                     (let ((r (lookup form-kinds (hd x)))) (if r (kind-in (nth r 1) (if (%eq? (hd x) (quote seq)) (kind-in (quote list) m) m)) (%or m 128))))
+                 (let ((k (lookup kind-table x)) (en (lookup t x)))
+                   (if k (kind-in (nth k 1) m)
+                       (if en
+                           (let ((d (tl en)))
+                             (if (%eq? (hd d) (quote bare)) (masked-all t (map (fn (c) (field-type (nth c 1))) (nth d 2)) m)
+                                 (kind-in (if (%eq? (hd d) (quote list)) (quote list) (quote ptr)) m)))
+                           (%or m 128))))))))
       (below-of
        (fn (t x)
          (if (pair? x) (if (%eq? (%car x) (quote below)) (int (nth x 1)) 0)
