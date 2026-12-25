@@ -69,6 +69,11 @@ git branch -q rising; echo again > here; git commit -qam again; git push -q orig
 bash "$PUSH" > "$T/log" 2>&1 || true; git fetch -q; is "the joined tree holds the allowed limit" "((speed 10) (loop.js 8))" "$(limit)"; is "the join holds the tip" again "$(git show origin/v2-experimental:here)"
 git checkout -q v2-experimental; git reset -q --hard origin/v2-experimental; git branch -q -D rising
 rise 9; try out "a second rise of the same limit" 10 ok; PUSH=$ASIS
+# A count of 0 in a hot-units row measured nothing: the last real number stands.
+git reset -q --hard origin/v2-experimental; counted() { echo "((speed 10) (loop.js 8) (hot-units-a.js $1))" > qc/qx/quench-limits.qc; }
+counted 7; git commit -qam "a real count"; counted 0; git commit -qam "a false count"; git push -q origin v2-experimental
+counted 8; try out "a limit above the last real count" 10 ok
+counted 7; try in "the last real count put back in place of a false 0" 10 ok
 # The groups that the check leaves out run after the push: a law that turns red there is said as new once, then listed until it passes.
 git reset -q --hard origin/v2-experimental; echo wrong > late; try in "a push that turns a law outside the check red" 10 ok
 grep -q "these laws turned red" "$T/log" && grep -qx "late one" "$T/log" || { cat "$T/log"; echo "push-red: the new red law was not said"; exit 1; }
