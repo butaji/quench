@@ -384,7 +384,9 @@
            (%cons x (%cons (%fdiv (%car prog) (%car prog)) (quote ())))
            %bitsf))))
 (define (right-rewrites) (-> () data)
-  (quote ((counted-in-ints (let ((f (fn (h x y) (if (%feq h 0.0) x (f (%fsub h 1.0) y x))))) (f 20001.0 a b)) (let ((w (fn (h x y) (if (%eq h 0) x (w (%add h -1) y x))))) (w 20001 a b)))
+  (quote ((knot-of-one-cell (let ((c (%alloc 1))) (let ((g (fn (n) (if (%lt n 1) x ((%load c 0) (%sub n 1)))))) (let ((_ (%store c 0 (fn (n) (use (g n)))))) (use g))))
+            (let ((r (fn (n) (use (g n)))) (g (fn (n) (if (%lt n 1) x (r (%sub n 1)))))) (use g)))
+          (counted-in-ints (let ((f (fn (h x y) (if (%feq h 0.0) x (f (%fsub h 1.0) y x))))) (f 20001.0 a b)) (let ((w (fn (h x y) (if (%eq h 0) x (w (%add h -1) y x))))) (w 20001 a b)))
           (counted-two-at-once (let ((f (fn (h x y) (if (%feq h 0.0) x (f (%fsub h 1.0) y x))))) (f 20001.0 a b)) (let ((w (fn (h x y) (if (%eq h 0) x (let ((m (%add h -1))) (if (%eq m 0) y (w (%add m -1) x y))))))) (w 20001 a b)))
           (counted-upward (let ((f (fn (h x y) (if (%feq h 9000.0) x (f (%fadd h 1.0) y x))))) (f -7000.0 a b)) (let ((w (fn (h x y) (if (%eq h 9000) x (w (%add h 1) y x))))) (w -7000 a b)))
           (room-shown (let ((a (%load b 2))) (f a (%slot b 1))) (let ((a (%load b 2))) (f a (%load b 1))))
@@ -613,7 +615,13 @@
                            (let ((go (fn (n) (if (%eq n 0) 0 (go (f n)))))) (let ((_ (go y))) (h x))))
           (only-in-branch (let ((a (%cons x y))) (if (%eq x 1) (f a) (g a))) (let ((a (%cons 1 y))) (if (%eq x 1) (f a) (g a)))))))
 (define (wrong-rewrites-3)
-  (quote ((room-of-a-shorter-block
+  (quote ((knot-read-early (let ((c (%alloc 1))) (let ((g (fn (n) (if (%lt n 1) x ((%load c 0) (%sub n 1)))))) (let ((e (g y))) (let ((_ (%store c 0 (fn (n) (use (g n)))))) (use e g)))))
+            (let ((r (fn (n) (use (g n)))) (g (fn (n) (if (%lt n 1) x (r (%sub n 1)))))) (let ((e (g y))) (use e g))))
+          (knot-written-twice (let ((c (%alloc 1))) (let ((g (fn (n) (if (%lt n 1) x ((%load c 0) (%sub n 1)))))) (let ((_ (%store c 0 (fn (n) (use (g n)))))) (let ((_ (%store c 0 y))) (use g)))))
+            (let ((r (fn (n) (use (g n)))) (g (fn (n) (if (%lt n 1) x (r (%sub n 1)))))) (use g)))
+          (knot-of-another-function (let ((c (%alloc 1))) (let ((g (fn (n) (if (%lt n 1) x ((%load c 0) (%sub n 1)))))) (let ((_ (%store c 0 (fn (n) (use (g n)))))) (use g))))
+            (let ((r (fn (n) (use (g x)))) (g (fn (n) (if (%lt n 1) x (r (%sub n 1)))))) (use g)))
+          (room-of-a-shorter-block
             (let ((go (fn (b i n) (if (%lt i n) (if (%le 3 (%len b)) (let ((s (%store b 1 i))) (go b (%add i 1) n)) (f b)) (%load b 1))))) (let ((b (%alloc 2))) (let ((s (%store b 1 5))) (go b x y))))
             (let ((go (fn (b i n) (if (%lt i n) (let ((s (%store b 1 i))) (go b (%add i 1) n)) (%load b 1))))) (let ((b (%alloc 2))) (let ((s (%store b 1 5))) (go b x y)))))
           (room-that-differs-per-call

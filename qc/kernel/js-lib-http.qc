@@ -5,7 +5,7 @@
 (define IN-BODY 0) (define IN-TEXTS 1) (define IN-FLOWS 2) (define IN-ASLEEP 3) (define IN-OVER 4)
 (data Kit (Kit (realm Realm) (server JSObject) (request JSObject) (reply JSObject) (socket JSObject) (chunk JSObject)))
 (define (filled o t vs) (-> (JSObject JSObject (seq JSValue)) JSObject) (begin (obj-slots-put o (slots-list vs)) (obj-shape-put o (%load t T-SHAPE)) o))
-(define (template proto names) (-> (JSObject (seq sym)) JSObject) (let ((t (object-from proto))) (begin (each (fn (n) (def-data t n (quote ()) 7)) names) t)))
+(define (template proto names) (-> (JSObject (seq sym)) JSObject) (let ((t (mkobj proto (quote object) (quote ())))) (begin (each (fn (n) (def-data t n (quote ()) 7)) names) t)))
 (define REQUEST-NAMES (quote ("method" "url" "httpVersion" "httpVersionMajor" "httpVersionMinor" "headers" "rawHeaders" "complete" "destroyed" "socket")))
 (define REPLY-NAMES (quote ("statusCode" "statusMessage" "req" "sendDate" "socket")))
 (define SOCKET-NAMES (quote ("remoteAddress" "remotePort" "encrypted")))

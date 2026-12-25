@@ -1,6 +1,6 @@
 (cells I-N I-OP I-CC I-SIZE I-FIXED I-WAY I-A I-B I-C I-IMM I-ARGS I-NAME I-LOC I-OF I-REP I-NUM I-HOME I-BEFORE I-USES I-TRUTH I-EQUAL I-WHOLE I-RANGE I-STAND I-CHAIN I-REG I-HINT I-SAVED I-SLOT I-NEXT I-LAST I-FOLDED I-FAR I-SPOT I-BOOL I-KIND I-NEW I-NONE I-WORDS)
 (cells E-TO E-ARGS)
-(cells B-N B-PARAMS B-BODY B-SUCC B-COLD B-AT B-PREDS B-SEEN B-NEW B-LIVE B-WAYS B-LOOP B-ENTRY B-EXIT B-NEED B-FRAMED B-DYING B-FROM B-UPTO B-SAME B-DIVIDES)
+(cells B-N B-PARAMS B-BODY B-SUCC B-COLD B-AT B-PREDS B-SEEN B-NEW B-LIVE B-WAYS B-LOOP B-ENTRY B-EXIT B-NEED B-FRAMED B-DYING B-FROM B-UPTO B-SAME)
 (cells F-WAY F-BLOCKS F-COUNT F-ORDER F-IDS F-NAME F-NONE F-NOWHERE)
 (data Told (Told (yes bool) (from int)))
 (data At (At (what Ins) (from int)))
@@ -14,7 +14,7 @@
 (data Live (Live (v Ins) (far int)))
 (data (Blk state)
   (Blk (n int) (params (seq Ins)) (body (seq Ins)) (succ (seq Edge)) (cold bool) (at int) (preds (seq (pair Blk Edge))) (seen bool) (new (or nil Blk)) (live Ints64) (ways (seq (pair Blk Edge))) (loop int)
-    (entry (seq InReg)) (exit (seq InReg)) (need bool) (framed bool) (dying (seq Ins)) (from int) (upto int) (same int) (divides bool)))
+    (entry (seq InReg)) (exit (seq InReg)) (need bool) (framed bool) (dying (seq Ins)) (from int) (upto int) (same int)))
 (data (ValTab bare) (InVals (words (block (rest (or (lits 0) (seq (pair (or int sym) Ins))))))))
 (data (NameTab bare) (InNamed (words (block (rest (or (lits 0) (seq (pair (or int sym) (seq Ins)))))))))
 (data (Blks bare) (InBlks (words (block (rest Blk)))))
@@ -50,6 +50,7 @@
 (define (call-form? v) (-> (Ins) truth) (case (i-op v) ((call call_indirect) #t) (else #f)))
 (define (loud-call? v) (-> (Ins) truth) (if (call-form? v) (not (%eq (%load v I-WAY) 1)) #f))
 (define (equal-test? v) (-> (Ins) truth) (if (op-is? v (quote icmp)) (either-equal? (i-cc v)) #f))
+(define (unsigned-cc cc) (-> (int) int) (case cc ((12) 2) ((13) 3) ((14) 6) ((15) 7) (else cc)))
 (define (either-equal? cc) (-> (int) truth) (%eq (%shr cc 1) 2))
 
 (define (fresh-ins! f op) (-> (Fn sym) Ins) (changes f) (let ((n (%load f F-IDS))) (begin (%store f F-IDS (%add n 1)) (let ((v (new-ins n op))) (begin (%store v I-NONE (no-ins f)) v)))))
@@ -74,7 +75,7 @@
 (define (told-kind! v k) (-> (Ins int) int) (changes v) (if (none? v) 0 (begin (%store v I-KIND (%or (%load v I-KIND) k)) 0)))
 
 (define (new-block n cold) (-> (int bool) Blk)
-  (Blk n (quote ()) (quote ()) (quote ()) cold -1 (quote ()) #f (quote ()) (arr 0 0) (quote ()) 0 (quote ()) (quote ()) #f #f (quote ()) 0 0 n #f))
+  (Blk n (quote ()) (quote ()) (quote ()) cold -1 (quote ()) #f (quote ()) (arr 0 0) (quote ()) 0 (quote ()) (quote ()) #f #f (quote ()) 0 0 n))
 (define (no-block f) (-> (Fn) Blk) (%load f F-NOWHERE))
 (define (blocks-of f n) (-> (Fn int) Blks) (arr n (no-block f)))
 (define (new-fn way n name) (-> (int int sym) Fn) (let ((none (new-ins -1 (quote none))) (nowhere (new-block -1 #f))) (Fn way (arr n nowhere) 0 (arr 0 nowhere) 0 name none nowhere)))

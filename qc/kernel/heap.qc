@@ -1,21 +1,22 @@
 (K-WEAK 129)
 (heap-changes (quote ((heap-weak! b) (heap-behead! b) (heap-inner! b) (gc-zero l) (gc-fill l) (gc-mark-new a lines top) (gc-trace lines top) (gc-trace-near lines top) (gc-trace-far lines top) (gc-lines l) (gc-wait-init fr) (gc-wait fr ka) (gc-wake a) (gc-fired fr) (gc-weak-pairs a) (gc-put! c))))
 (K-WAIT 8)
-(gc-raw (fn (p) (let ((a (%write 1 (%add p 6) 0))) (%write 1 (%add p 7) 0))))
+;; An address as a word of its own, without the mark of a number. It is one store: a load of the word right after waits for a word written in parts.
+(gc-raw (fn (p a) (%write WORD-BYTES p a)))
 (gc-blank? (fn (w) (if (%ptr? w) (%eq (%addr w) 0) 0)))
 (heap-weak! (fn (b) (let ((a (%addr b)) (h (%word a)) (x (%poke a (%or (%sub h (%and h 255)) K-WEAK)))) b)))
 (heap-behead!
  (fn (b k)
    (let ((a (%addr b)) (n (%add a (%shl k 3))) (x (%poke n (%sub (%word a) (%shl k HDR-SIZE-SHIFT))))
-          (s (%alloc 1)) (f (%store s 0 b)) (p (%add (%addr s) WORD-BYTES)) (y (%poke p n)) (z (gc-raw p)))
+          (s (%alloc 1)) (f (%store s 0 b)) (p (%add (%addr s) WORD-BYTES)) (y (gc-raw p n)))
      (%load s 0))))
 (heap-inner!
  (fn (b k)
-   (let ((a (%addr b)) (p (%add a (%shl (%add k 1) 3))) (y (%poke p a)) (z (gc-raw p))) b)))
+   (let ((a (%addr b)) (p (%add a (%shl (%add k 1) 3))) (y (gc-raw p a))) b)))
 (gc-at (fn (i) (%add (%state) (%shl i 3))))
 (gc-st (fn (i) (%word (gc-at i))))
 (gc-set (fn (i v) (%poke (gc-at i) v)))
-(gc-set-at (fn (i a) (let ((x (gc-set i a))) (gc-raw (gc-at i)))))
+(gc-set-at (fn (i a) (gc-raw (gc-at i) a)))
 (gc-fins (fn () (%peek (gc-at S-FIN-READY))))
 (gc-new-fins (fn () (%peek (gc-at S-FIN-NEW))))
 (gc-hook (fn () (%peek (gc-at S-HOOK))))
@@ -275,7 +276,7 @@
        top)))
 (gc-mark-old
  (fn (a h top e)
-   (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT)))) (k (%and h 255)))
+   (let ((m (%write 1 (%add a HDR-MARK-BYTE) e)) (k (%and h 255)))
      (if (%lt K-SCANNED-MAX k) (if (%eq k K-WEAK) (let ((w (gc-weak-push a))) top) top)
          (if (%eq (gc-size h) 0) top (let ((p (%poke top a))) (%add top 8)))))))
 (gc-old-marks
@@ -322,7 +323,7 @@
    (if (if (%eq s 0) (%lt 0 sp) (if (%lt sp s) (%lt (%sub s SEG-BYTES) sp) 0)) (gc-frames sp s up ms lo fr lines e)
        (if (if (%eq s 0) 1 (%eq up 0)) 0
            (let ((a (gc-asked (seg-of s SEG-UP-ASKED) ms lo fr lines e))) (gc-frames (%add (seg-of s SEG-UP-SP) 56) (seg-of s SEG-NEXT) 1 ms lo fr lines e))))))
-(gc-zero (fn (l end) (if (%lt l end) (let ((y (%poke l 0)) (z (gc-raw l))) (gc-fill l end (%peek l))) 0)))
+(gc-zero (fn (l end) (if (%lt l end) (let ((y (gc-raw l 0))) (gc-fill l end (%peek l))) 0)))
 (gc-fill (fn (l end w) (if (%lt l end) (let ((a (%poke l w)) (b (%poke (%add l 8) w)) (c (%poke (%add l 16) w)) (d (%poke (%add l 24) w))) (gc-fill (%add l 32) end w)) 0)))
 (gc-globals
  (fn (from to top lo fr lines e)
@@ -393,12 +394,12 @@
 ;; collection kept it. One that a young collection meets is growth, as it stays until a full one.
 (gc-mark-new
  (fn (a h top lo lines e)
-   (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT)))) (n (gc-size h)) (off (%sub a lo))
+   (let ((m (%write 1 (%add a HDR-MARK-BYTE) e)) (n (gc-size h)) (off (%sub a lo))
          (l0 (%shr off LINE-SHIFT)) (l1 (%shr (%add off n) LINE-SHIFT))
          (l (%write 1 (%add lines l0) e)) (ls (if (%eq l0 l1) 0 (let ((m (%write 1 (%add lines l1) e)) (more (%add l0 1))) (if (%eq more l1) 0 (let ((i (if (%lt n LARGE-TEXT) 0 (gc-idle n (%and h 255))))) (gc-lines (%add lines more) (%add lines (%sub l1 1)) e))))))
          (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%add (%word lp) (%add n 8)))) (k (%and h 255)))
-     (if (%lt K-SCANNED-MAX k) (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top)
-             (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) top lo lines e) top))
+     (if (%lt K-SCANNED-MAX k) (if (%le k K-STR) top (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top)
+             (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) top lo lines e) top)))
          (if (%eq n 0) top (let ((p (%poke top a))) (%add top 8)))))))
 ;; What a continuation holds is the segment that waits for it, or nothing once it went on.
 (gc-kont
@@ -648,7 +649,7 @@
 (pack-refs
  (fn (p last lo fr d)
    (if (%le p last)
-       (let ((a (%addr (%peek p))) (x (if (pack-in? (%peek p) lo fr) (let ((y (%poke p (%word (%add a d))))) (gc-raw p)) 0))) (pack-refs (%add p 8) last lo fr d))
+       (let ((a (%addr (%peek p))) (x (if (pack-in? (%peek p) lo fr) (gc-raw p (%word (%add a d))) 0))) (pack-refs (%add p 8) last lo fr d))
        0)))
 (gc-old-up (fn (n b) (%sub 0 (%and (%sub 0 n) (%sub 0 b)))))
 (gc-bits (fn (lo bits a) (%add bits (%shr (%sub a lo) 6))))
@@ -684,7 +685,7 @@
            top))))
 (gc-seal-new
  (fn (a h top lo bits e)
-   (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT)))) (k (%and h 255)))
+   (let ((m (%write 1 (%add a HDR-MARK-BYTE) e)) (k (%and h 255)))
      (if (%eq k K-WEAK) (let ((w (gc-seal-weak a (gc-bits lo bits bits))) (p (%poke top a))) (%add top 8))
          (if (%lt K-SCANNED-MAX k) top
              (let ((b (gc-seal-bits (%add a 8) (%add a (gc-size h)) lo bits)) (p (%poke top a))) (%add top 8)))))))

@@ -343,7 +343,7 @@
     (else #f)))
 (define (noted? s floats) (-> (sym StrTree) truth) (not (%null? (str-find floats s (%hash s)))))
 (define (float-fields seen got) (-> ((seq SiteFact) StrTree) StrTree)
-  (if (%null? seen) got (match (%car seen) ((SiteFact _ n _ _ _ _ kind _) (float-fields (%cdr seen) (if (%eq? kind (quote float)) (str-note got n) got))))))
+  (if (%null? seen) got (match (%car seen) ((SiteFact _ n _ _ _ _ kind _ _) (float-fields (%cdr seen) (if (%eq? kind (quote float)) (str-note got n) got))))))
 (define (float-names t got) (-> (any StrTree) StrTree)
   (if (pair? t)
       (float-names (%cdr t) (float-names (%car t) (case (%car t) ((local) (floats-bound (kid t 1) (tl (kid t 2)) got)) ((assign) (floats-bound (kid t 1) (tl (kid t 2)) got)) (else got))))

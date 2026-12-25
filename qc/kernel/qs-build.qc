@@ -43,6 +43,8 @@
     ((iconst) (bd-form! d (quote const) (no-for d) (no-for d) (if (%eq? (kid a 0) (quote i32)) (%and (int-in-term (kid a 1)) 4294967295) (int-in-term (kid a 1)))))
     ((f64const) (let ((x (kid a 0))) (bd-float! d (bd-form! d (quote const) (no-for d) (no-for d) (if (%eq? (%kind x) (quote float)) (%fbits x) (int-in-term x))))))
     ((ineg floor sqrt) (let ((x (bd-val! d (kid a 0)))) (bd-form! d op x (no-for d) 0)))
+;; Where the object made right after another stands. It is an object of its own, so no pass may see it as a place inside the other.
+    ((beside) (bd-form! d op (bd-val! d (kid a 0)) (no-for d) (int-in-term (kid a 1))))
     ((icmp fcmp) (let* ((x (bd-val! d (kid a 1))) (y (bd-val! d (kid a 2))) (v (bd-form! d op x y 0))) (begin (%store v I-CC (cond-code (name-in-term (kid a 0)))) v)))
     ((load) (let ((t (kid a 0)))
       (if (%eq? (%kind t) (quote int)) (let ((v (bd-load! d 8 (kid a 1) #f (kid a 2) (kid a 3)))) (begin (told-kind! v (int-in-term t)) v))
@@ -99,7 +101,7 @@
       n))
 (data Built (Built (f Fn) (lets (seq sym)) (ops (seq sym))))
 (define (built cx f) (-> (PCx data) Built)
-  (let* ((name (name-in-term (kid f 1))) (s (kid f 2)) (bs (items-from f 3)) (n (fold (fn (b n) (len-from (all-kids b) n)) 0 bs)) (blocks (len-from bs 0))
+  (let* ((name (name-in-term (kid f 1))) (s (kid f 2)) (bs (kids-from f 3)) (n (fold (fn (b n) (len-from (all-kids b) n)) 0 bs)) (blocks (len-from bs 0))
          (fn0 (new-fn (way-code (name-in-term (kid s 0))) (%add 4 (%mul 2 blocks)) name))
          (d (Build cx fn0 (tab-new n) name (tab-new n) (tab-new blocks) (tab-new 16) (quote ()) (quote ()) (quote ()) 0 (no-block fn0) 0 0 (quote ()) 0)))
     (begin (fold (fn (b k) (begin (tab-put! (%load d BD-BLOCKS) (name-in-term (kid b 1)) k) (add-block! fn0 #f) (%add k 1))) 0 bs)

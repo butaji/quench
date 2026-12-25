@@ -118,6 +118,8 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 
 `quench app.ts` runs with no build step. A `.ts` file that imports or exports is a module, as is every `.mts` file; any other `.ts` file is a script. Running a file does not check its types: `qx types app.ts` does, and refuses what it cannot prove. A file whose first statement is `"use sound"` may also claim what no type proves, and each claim is tested as the program runs: `x!`, `(record[name]!)`, a write inside a list or a record such as `items[i]! = v`, `JSON.parse(text) as T`, and `x as T` where `T` is a plain type such as `"low" | "high" | number`. A claim that does not hold throws a TypeError. `T` may be made of plain types, arrays, tuples, records, unions, `keyof`, enums, and object types and interfaces declared in that file, or be `Error`; another class, a function or a generic type cannot be tested, so the checker refuses that cast. Node and `tsc` read the same file and ignore the word.
 
+A brand, such as `type Id = string & { readonly [tag]: "Id" }`, exists only in types: `text as Id` is allowed wherever `text` is proven to be a string, nothing else becomes an `Id` by accident, and the brand itself cannot be read. A method that uses `this` cannot be taken off its object, and `yield` may give `undefined`, because a loop sends nothing.
+
 `number` makes a program faster and never changes its answers. A variable that the types show to hold a float stays a raw float, so arithmetic skips the whole-number test that JS needs after each step. A value that breaks its annotation takes the JS path ([tests/ts-types.ts](tests/ts-types.ts)).
 
 | Program | JS ms | TS ms | Gain | CPU gain |

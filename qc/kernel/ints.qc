@@ -5,11 +5,12 @@
 (data (FnTab bare) (InFns (words (block (rest (or (lits 0) (seq (pair (or int sym) FnAt))))))))
 (data Ints (Ints (level (-> (sym) int)) (quiet Marks) (raw Marks) (gives (-> (sym) int)) (told (-> (sym) (pair int (pair int (pair int (or nil (pair (or nil sym) (or nil (pair (seq sym) nil)))))))))))
 (data Calls (Loud) (Quiet (names (seq sym))))
-(cells NOT-INT SOME-INT SMALL-INT FLOAT NEVER-SEEN SHORT-INT PLUS-SMALL PLUS-INT)
+;; What the printer knows of a name: a number of some width, a value that never points into the heap, one that always does, or (NOT-INT) one that only the run can tell.
+(cells NOT-INT SOME-INT SMALL-INT FLOAT NEVER-SEEN SHORT-INT PLUS-SMALL PLUS-INT PLAIN OBJECT)
 (define SHORT-MOST 2147483647)
 (define OPEN-ABOVE 2305843009213693952)
 (define (items-from d n) (-> (Term int) (seq data)) (if (%eq n 0) (all-kids d) (if (pair? d) (items-from (%cdr d) (%sub n 1)) (quote ()))))
-(define (one-name d) (-> (Term) (seq sym)) (if (%eq? (%kind d) (quote sym)) (%cons d (quote ())) (quote ())))
+(define (one-name d) (-> (Term) (seq sym)) (if (if (%eq? (%kind d) (quote sym)) (not (if (%eq? d #t) #t (%eq? d #f))) #f) (%cons d (quote ())) (quote ())))
 (define (names-of ds) (-> ((seq data)) (seq sym)) (if (%null? ds) (quote ()) (app (one-name (%car ds)) (names-of (%cdr ds)))))
 (define (over f acc xs) (if (%null? xs) acc (over f (f (%car xs) acc) (%cdr xs))))
 (define (mark-of t x none) (-> (Marks (or int sym) int) int) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) none)))
@@ -104,7 +105,7 @@
 (define (tail-calls e acc) (-> (Expr (seq sym)) (seq sym))
   (match e ((Let _ b) (tail-calls b acc)) ((If _ a o) (tail-calls a (tail-calls o acc))) ((Apply h _) (match h ((Name f) (%cons f acc)) (else (%cons (quote call) acc)))) ((Do _) (%cons (quote begin) acc)) (else acc)))
 (define (level-of k lo hi) (-> (int int int) int)
-  (case k ((0) NEVER-SEEN) ((1) (if (if (%le 0 lo) (%le hi SHORT-MOST) #f) SHORT-INT (if (if (fits-word? lo) (fits-word? hi) #f) (if (%le 0 lo) PLUS-SMALL SMALL-INT) (if (if (%le 0 lo) (%lt hi OPEN-ABOVE) #f) PLUS-INT SOME-INT)))) ((2) FLOAT) (else NOT-INT)))
+  (case k ((0) NEVER-SEEN) ((1) (if (if (%le 0 lo) (%le hi SHORT-MOST) #f) SHORT-INT (if (if (fits-word? lo) (fits-word? hi) #f) (if (%le 0 lo) PLUS-SMALL SMALL-INT) (if (if (%le 0 lo) (%lt hi OPEN-ABOVE) #f) PLUS-INT SOME-INT)))) ((2) FLOAT) (else (cond ((%eq (%and k 7) 0) (if (%lt k 64) OBJECT NOT-INT)) ((%eq (%and k 188) 0) (if (if (%eq (%and k 1) 0) #t (if (fits-word? lo) (fits-word? hi) #f)) PLAIN NOT-INT)) (else NOT-INT)))))
 ;; The facts of a function's name are of what it gives back; the name itself is a pointer.
 (define (ints-of t level told open) (-> (Expr (-> (sym) int) (-> (sym) snfact) Marks) Ints)
   (let* ((fns (fns-in t (quote ()))) (named (marked (map (fn (f) (match f ((FnIn x _ _) x))) fns))))
