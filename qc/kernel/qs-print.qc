@@ -457,7 +457,6 @@
   (begin (at! cx name) (let ((a (if (%null? as) 0 (%car as))) (b (if (%null? as) 0 (if (%null? (%cdr as)) 0 (cadr as)))))
     (let ((f (tab-get (%load cx OPTAB) name)))
       (if f (let ((g (%cdr f))) (g a b as name)) (fail (list (quote not-served) name)))))))
-(define (num->sym-digits n) (%symbytes (list (%add 48 n))))
 
 (define (small-block cx n done) (-> (PCx int int) (or sym int)) (fills cx) (let ((o (alloc-words cx n (K-BLOCK)))) (begin (fill-each! cx o n done) (new-word cx (K-BLOCK) o))))
 (define (fill-each! cx o n done) (fills cx)
