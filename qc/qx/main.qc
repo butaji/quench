@@ -496,7 +496,6 @@
       ((fact-steps) (show-data (step-balances lang file)))
       ((table) (say (list (unit-table lang))))
       ((maker) (say (list (maker-image))))
-      ((analyser) (say (list (analyser-image))))
       ((stage-types) (strict-stage-types lang))
       ((applied) (show-data (applied file (text-in args 0))))
       ((stages) (if (%null? args) (begin (say-impure lang (quote run) (made-facts lang args)) (if (units? lang) (say-impure lang (quote unit) (made-table lang)) 0)) (pure! lang (quote run) (made-facts lang (words-in args)))))
