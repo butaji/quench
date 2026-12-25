@@ -2,7 +2,7 @@
 (define (born text of) (if (sym? of) (named-like text of) (name-kept (%symcat (text-alone text) (facts-written (origin-facts of))))))
 (define (born-told text of kinds) (if (sym? of) (named-like text of) (name-kept (%symcat (text-alone text) (facts-written (facts-meet (origin-facts of) (facts-kind kinds)))))))
 (define (named-like text x) (name-kept (%symcat (text-alone text) (told-in-name x))))
-(define (origin-facts of) (if (pair? of) (case (%car of) ((key param rest) ANY-FACTS) (else (facts-from of))) (facts-from of)))
+(define (origin-facts of) (if (pair? of) (case (%car of) ((key param rest) ANY-FACTS) ((cont) FN-FACTS) (else (facts-from of))) (facts-from of)))
 (define (facts-from t)
   (cond ((sym? t) (facts-named t)) ((not (pair? t)) (value-facts t))
         (else (case (%car t)
