@@ -47,6 +47,8 @@
       (match (closed-out t (NoName))
         ((Closed moved left _)
          (if (%null? moved) (list (quote fn) (quote ()) left) (list (quote let) moved (list (quote fn) (quote ()) left)))))))
+(define (fn-inside ps t) (-> (data data) data)
+  (if (if (head-is? t (quote let)) (plain-binds? (kid t 1)) #f) (list (quote let) (kid t 1) (fn-inside ps (kid t 2))) (list (quote fn) ps t)))
 (define (plain-binds? bs) (if (pair? bs) (if (plain-value? (kid (%car bs) 1)) (plain-binds? (%cdr bs)) #f) #t))
 (define (plain-value? v)
   (cond ((not (pair? v)) #t) ((head-is? v (quote quote)) #t) ((head-is? v (quote fn)) #t)
