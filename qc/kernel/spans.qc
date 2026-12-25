@@ -328,6 +328,7 @@
     (let ((r (sn-args st s env (if (sym? h) (%cdr t) t) (quote ()))))
       (cond ((any? (fn (f) (%eq (%car f) 0)) (%car r)) (%cons SN-NONE (%cdr r)))
             ((not (sym? h)) (%cons SN-ANY (%cdr r)))
+            ((op-head? h) (%cons (sn-made h (%car r)) (%cdr r)))
             ((if (%null? (sn-old s)) #f (sn-round-again? s h)) (%cons (sn-known s h) (%cdr r)))
             ((pair? (names-get (sn-defs s) h)) (let ((s2 (sn-asked (sn-opened st (%cdr r) h (sn-params s h) (sn-passed-on (%cdr r) h (sn-params s h) (%cdr t) (%car r))) h))) (%cons (sn-known s2 h) s2)))
             (else (%cons (sn-made h (%car r)) (%cdr r)))))))

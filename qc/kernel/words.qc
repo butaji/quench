@@ -30,7 +30,6 @@
 (define (map-op f t)
   (let* ((h (%car t)) (g (if (if (sym? h) (if (op-head? h) #t (%eq? h (quote reset))) #f) h (f h))) (as (map-same f (%cdr t))))
     (if (if (same-part? g h) (%eq? as (%cdr t)) #f) t (applied g as))))
-(define (op-head? h) (if (%eq? (%kind h) (quote sym)) (%eq (%symbyte h 0) 37) 0))
 (define (made-kind row) (-> (data) sym)
   (case (kid row 3)
     ((float from-int left) (quote float))

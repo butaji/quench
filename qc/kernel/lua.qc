@@ -278,8 +278,9 @@
 (define MANY (quote results))
 (define NONE (%cons MANY (quote ())))
 (define (tailq? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) TAILQ) #f))
-(define (returned r) (-> (Done) Results) (if (pair? r) (cond ((%eq? (%car r) RET) (%cdr r)) ((%eq? (%car r) TAILQ) ((%cdr r))) (else NONE)) NONE))
-(define (settled r) (if (tailq? r) (%cons RET ((%cdr r))) r))
+(define (tail-answer go) (-> ((-> () Results)) Results) (go))
+(define (returned r) (-> (Done) Results) (if (pair? r) (cond ((%eq? (%car r) RET) (%cdr r)) ((%eq? (%car r) TAILQ) (tail-answer (%cdr r))) (else NONE)) NONE))
+(define (settled r) (if (tailq? r) (%cons RET (tail-answer (%cdr r))) r))
 (define (cxm e sc) (-> (Expr Scope) Codes)
   (match e
     ((Call f as line) (cx-call f (exprs-in as) line sc (if (read-anew? f sc) all-once all-of)))
