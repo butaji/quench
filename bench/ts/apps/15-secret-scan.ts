@@ -1,4 +1,5 @@
 // pre-push hook: looks for credentials in staged text | data/staged.txt
+"use sound";
 import { readFileSync } from "node:fs";
 
 interface Detector { name: string; hint: string; test: RegExp }
@@ -21,9 +22,9 @@ function main(file: string): void {
   readFileSync(file, "utf8").split("\n").forEach((line, i) => {
     const d = DETECTORS.find(d => line.includes(d.hint) && d.test.test(line));
     const assigned = d ? null : /(?:secret|token|key)["']?\s*[:=]\s*["']([\w+\/=-]{20,})["']/i.exec(line);
-    const name = d?.name ?? (assigned && entropy(assigned[1]) > 3.8 ? "high-entropy" : null);
+    const name = d?.name ?? (assigned && entropy(assigned[1]!) > 3.8 ? "high-entropy" : null);
     if (name) { hits++; console.log(`${i + 1}: ${name}`); }
   });
   console.log(hits ? `blocked: ${hits} possible secrets` : "clean");
 }
-if (process.argv[2] === "--help") console.log("usage: secret-scan FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: secret-scan FILE"); else main(process.argv[2]!);

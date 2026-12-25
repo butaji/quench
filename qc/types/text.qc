@@ -22,6 +22,9 @@
     (cond ((< 1000 (fold (fn (ps n) (min-int 1001 (* n (len ps)))) 1 each-of)) (st-refuse env "a template type with more than 1000 texts"))
           ((all? (fn (ps) (all? text-part? ps)) each-of) (texts-joined (map uni each-of)))
           (else (st-refuse env (cat (list "a template type cannot hold " (texts-with ", " (map st-show ts)))))))))
+(define (text-wanted? g want) (-> (Gl (or nil ST)) truth)
+  (if (%null? want) #f
+      (any? (fn (p) (match p ((SText _) #t) ((SLit k _) (%eq? k (quote string))) ((SVar n b) (if (%null? b) (has-at? "infer#" n 0) (text-wanted? g b))) ((SRef _ _) (key-form? p)) ((SPrim n) (%eq? n (quote string))) (else #f))) (parts g want))))
 (define (text-part? p) (-> (ST) truth)
   (match p ((SLit _ _) #t) ((SText _) #t) ((SPrim n) (case n ((string number bigint null undefined) #t) (else #f))) ((SVar n _) (has-at? "infer#" n 0)) (else #f)))
 (define (texts-joined ts) (-> ((seq ST)) ST)
@@ -59,3 +62,10 @@
            (laid env n ways)
            (list p)))))) pars))
 (define (ways-first ts) (-> ((seq ST)) ST) (if (pair? ts) (%car ts) ST-NEVER))
+(define (loosened env e t) (-> (SEnv Expr ST) ST) (if (if (choice? t) (says-type? env e) #f) t (widened t)))
+(define (says-type? env e) (-> (SEnv Expr) truth)
+  (match e
+    ((Ident _ _) (match (typed-as env e) ((SLit _ _) #f) (else #t))) ((Member _ _ _ _) #t) ((Call _ _ _) #t) ((New _ _ _) #t) ((Await _) #t) ((TsAs _ _ _) #t) ((Spread x _) (says-type? env x)) ((Chain x) (says-type? env x))
+    ((Arrow _ body expr _ _ _) (if (%eq expr 1) (if (pair? body) (match (%car body) ((ExprStmt x _) (says-type? env x)) ((Return x _) (if (%null? x) #f (says-type? env x))) (else #f)) #f) #f))
+    ((Array xs _) (all? (fn (x) (says-type? env x)) xs))
+    (else #f)))
