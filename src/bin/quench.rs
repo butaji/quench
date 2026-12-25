@@ -107,7 +107,9 @@ mod start {
             let (canary, guard) = (*_dl_random & !0xff, *_dl_random.add(1));
             core::arch::asm!("mov fs:[0x28], {}", "mov fs:[0x30], {}", in(reg) canary, in(reg) guard);
             __libc_early_init(true);
-            __libc_init_first(argc, argv, env);
+            // It asks the environment how to load shared libraries, five searches through all of it, and this program loads none.
+            __libc_init_first(argc, argv, [std::ptr::null()].as_ptr());
+            __environ = env;
             let mut f = __init_array_start.as_ptr();
             while f != __init_array_end.as_ptr() { (*f)(argc, argv, env); f = f.add(1) }
             libc::exit(main(argc, argv, env))
