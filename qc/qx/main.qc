@@ -451,7 +451,7 @@
            (let* ((tmp (cat (list o "." (itos t0) "." (process-number)))) (r (pack! tmp seed (app (if aot? (aot-parts) (quote ())) (app (map pack-part parts) (own-archives)))))) (if (if (%eq? r 0) (rename-file tmp o) #f) 0 (fail (cat (list "cannot write " o)))))
            (each (fn (l) (say-facts (langs-of (%symcat "x." l)))) ls)
            (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
-(define (say-facts ls) (if (pair? ls) (let ((l (%car (%car ls)))) (if (units? l) (say (list (facts-line (parsed-as l)))) 0)) 0))
+(define (say-facts ls) (if (pair? ls) (let ((l (%car (%car ls)))) (if (units? l) (err (list (facts-line (parsed-as l)))) 0)) 0))
 (define (aot-term lua js) (list (list (quote fn) (quote (lua-parser-fn js-joined aot-langs)) (ex (in-roots (FILES (quote aot))) (quote ()))) lua js (list (quote quote) (AOT-LANGS))))
 (define (AOT-LANGS) (keep (fn (l) (mem? (%car l) (quote ("lua" "js")))) (LANGS)))
 (define (aot-image) (image-in "aot" (aot-term (parser-with (quote lua) (HOME-DIR) (quote lua-parse)) (joiner-ex)) (quote ())))
