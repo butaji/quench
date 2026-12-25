@@ -544,7 +544,6 @@
 (define (agreed-as-read st before after) (-> (sxb any any) (seq sym))
   (cond ((%eq (equal? before after) 1) (quote ()))
         ((if (%lt SIZE-MOST (term-size before)) #t (%lt SIZE-MOST (term-size after))) (list1 (quote too-large)))
-        ((%lt (occ (quote %level) after) (occ (quote %level) before)) (agreed-forms st (marks-dropped before) (marks-dropped after)))
         (else (agreed-forms st before after))))
 (define (agreed-forms st before after) (-> (sxb any any) (seq sym))
   (if (if (level-safe? before) (level-safe? after) #f) (apart-plain st before after) (apart st before after)))

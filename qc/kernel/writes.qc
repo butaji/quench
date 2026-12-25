@@ -33,4 +33,4 @@
     (if (all? (fn (f) (all? (fn (w) (rows-hold? (%car e) w)) (wrote-by now f))) (%cdr e)) r
         (%cons (%car r) (%cons (fold (fn (f n) (rows-both n (wrote-by now f))) (%car e) (%cdr e)) (%cdr e))))))
 (define (wrote-by now f) (if (sym? f) (names-or now f ANY-WRITES) ANY-WRITES))
-(define (writes-noted st t) (fills st) (begin (tell-wrote! st (writes-of st t)) t))
+(define (writes-noted st t) (changes st) (begin (tell-wrote! st (writes-of st t)) t))

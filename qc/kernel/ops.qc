@@ -72,6 +72,7 @@
 (define (inert-op? h) (%eq? (when-unused h) (quote gone)))
 (define (reads-slot? h) (case h ((%load %slot) #t) (else #f)))
 (define (writes-slot? h) (case h ((%store %slot!) #t) (else #f)))
+(define (slot-op? h) (if (reads-slot? h) #t (writes-slot? h)))
 (define (mutable-reading? h) (%eq? (when-again h) (quote until-written)))
 (define (reading? h) (case (when-again h) ((read-once until-written) #t) (else #f)))
 (define BIT-OPS (keep (fn (h) (%eq? (op-acts h) (quote total))) (ops-giving OPS (quote (bit)))))
