@@ -849,8 +849,6 @@
                 (if (pair? d) (called-body st (%cdr d) (%cdr t) defs live) (map-op (fn (x) (rewrite st x defs live)) t))))))
       t))
 (define (called-body st d as defs live)
-  ;; Evaluate non-atomic operands once, in caller order, before substitution.
-  ;; A parameter may be discarded, used repeatedly, or captured by a closure.
   (if (all-atoms? as) (called-with st d as defs live)
       (let bind-args ((xs as) (got (quote ())))
         (cond ((%null? xs) (called-with st d (rev got) defs live))
