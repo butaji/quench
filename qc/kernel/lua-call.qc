@@ -5,7 +5,7 @@
 (define (all-of r) (begin (quote apart) (if (%eq? (%kind r) (quote list)) (if (%eq? (%car r) MANY) (%cdr r) (list1 r)) (list1 r))))
 (define (results vs) (if (%null? vs) NONE (if (%null? (%cdr vs)) (%car vs) (several vs))))
 (define (several vs) (-> ((seq Value)) Results) (%cons MANY vs))
-(define (call-fn f this args) (spread (fn (n a b c) (f this n a b c)) args))
+(define (call-fn f this args) (-> ((-> ((seq Level) (or int (seq Value)) Value Value Value) Results) (seq Level) (seq Value)) Results) (spread (fn (n a b c) (f this n a b c)) args))
 (define (call-desc f this args s) (-> (Value (seq Level) (seq Value) Site) Results)
   (if (fn? f) (call-fn f this args)
       (let ((h (meta-of f (quote __call)))) (if (%null? h) (kind-error (quote "call a ") f s) (call-desc h this (%cons f args) s)))))
