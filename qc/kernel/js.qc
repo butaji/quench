@@ -385,7 +385,7 @@
     (if (%lt f 0) #f (bool (%eq (%and f 2) 2)))))
 (define (layout-flags? o) (-> (JSObject) Truth)
   (case (%load o 2) ((array string typed module proxy margs) #f) (else (not (dict? o)))))
-(data (ShownRows (made shown-rows)) (ShownRows (rest row (or int (pair Shape (seq JSKey))))))
+(data (ShownRows (made shown-rows)) (ShownRows (rest row (or int (pair Shape (seq JSKey)) JPlan))))
 (data (Shown state) (Shown (rows (or nil ShownRows))))
 (define SHOWN (Shown (quote ())))
 (define SHOWN-ROWS 256)
