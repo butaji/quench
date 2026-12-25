@@ -438,7 +438,7 @@
           (else (let ((line (next-line st (%load st R-LINES)))) (list (quote F) (cadr k) (block-from (rebuild-cells st (caddr k) names)) line (cadddr k)))))))
 (define (next-line st ls) (changes st) (if (%null? ls) 0 (begin (tell-lines! st (%cdr ls)) (%car ls))))
 (define (hm-at m k) (let ((e (hm-get m k))) (if e (%cdr e) (fail (list (quote not-in-table) k)))))
-(define (box-name x) (if (sym? x) (name-kept x) (fail (quote no-box))))
+(define (box-name x) (if (sym? x) (name-in-code x) (fail (quote no-box))))
 (define (rebuild-cell st k kinds names) (changes st)
   (case (%car k)
     ((X) (hm-at (%load st R-MADE) (cadr k)))

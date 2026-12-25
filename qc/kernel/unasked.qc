@@ -5,7 +5,7 @@
     (if (%null? out) t (subst-in (if (%null? idle) t (ua-drop s m t)) (ua-names s m out)))))
 (define (ua-names s m out) (hm-of (map (fn (e) (let ((x (%car e))) (%cons x (if (ua-idle? s m x) (with-answer (ua-stem x) (facts-join (answer-named x) FALSE-FACTS)) (ua-stem x))))) out) (%add 1 (len out))))
 (define (ua-stem x) (if (owned-name? x) (stem-with x (quote z~)) x))
-(define (ua-told x) (name-kept (name-ended (ua-stem x) (facts-written (facts-join (facts-named x) FALSE-FACTS)))))
+(define (ua-told x) (born-with (ua-stem x) (facts-join (facts-named x) FALSE-FACTS)))
 (define (ua-idle-end? s m t)
   (cond ((not (pair? t)) #f) ((%eq? (%car t) (quote let)) (ua-idle-end? s m (caddr t))) ((%eq? (%car t) (quote if)) (if (ua-idle-end? s m (caddr t)) #t (ua-idle-end? s m (cadddr t))))
         (else (if (sym? (%car t)) (ua-idle? s m (%car t)) #f))))
