@@ -1,6 +1,6 @@
 (define TAB-MIN 8)
 (define (pow2-ge n k) (if (%lt k n) (pow2-ge n (%mul k 2)) k))
-(define (tab-new n) (fill-block (pow2-ge (%mul 2 n) TAB-MIN) 0))
+(define (tab-new n) (fill-block (pow2-ge n TAB-MIN) 0))
 (define (tab-bucket t x) (rows-at t (hash-slot t x)))
 (define (tab-at t x) (at-key x (tab-bucket t x)))
 (define (at-key x al) (let ((e (assoc-name x al))) (if e (%cdr e) (shift abort (list (quote clif-error) (list (quote missing) x))))))
