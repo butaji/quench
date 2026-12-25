@@ -384,7 +384,7 @@
                          (start! cx th (quote ()) 0) (either cx (fn () (scoped cx (fn () (true-facts! cx cv) (tail cx a))))
                            (fn () (start! cx el (quote ()) 0) (scoped cx (fn () (tail cx o))))))))
     ((Apply f es) (call-tail cx f es))
-    ((Do es) (call-tail cx (Name (quote begin)) es))
+    ((Do _) (fail (quote not-after-rename)))
     ((Reset _) (fail (quote unrenamed)))
     ((Shift _ _) (fail (quote unrenamed)))
     (else (give-word cx e))))
