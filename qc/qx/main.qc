@@ -608,6 +608,7 @@
     ((slow) (ex-raw (in-roots (FILES (quote rules))) (quote (slow-check))))
     ((surface) (form-of "qc/kernel/surface.qc"))
     ((checker) (checker-tool))
+    ((asked) (asked-tool))
     ((prof) (PROF-PROGRAM))
     ((check) (ex (CHECK-FILES) (quote ())))
     ((driver) (ex (DRIVER) (quote ())))
