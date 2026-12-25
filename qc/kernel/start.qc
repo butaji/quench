@@ -28,7 +28,7 @@
     (begin (words-copied at words 0 (%add n 1)) (%put64 words 0 (os-text first))
            (quit (%symcat "cannot start again: " (os-error (%syscall SYS-EXEC (os-text (own-path)) (os-text words) (%add at (%shl (%add n 1) 3)) 0 0)))))))
 (define (given args) (-> ((seq sym)) Given)
-  (if (if (%null? args) #f (starts-with? (%car args) AS-NODE)) (Given (%cons (%slice (%car args) (%byte-len AS-NODE) (%byte-len (%car args))) (%cdr args)) (file-in (tail args)) ASKS-NODE) (given-first args)))
+  (if (if (%null? args) #f (if (%eq (%symbyte (%car args) 4) 58) (starts-with? (%car args) AS-NODE) #f)) (Given (%cons (%slice (%car args) (%byte-len AS-NODE) (%byte-len (%car args))) (%cdr args)) (file-in (tail args)) ASKS-NODE) (given-first args)))
 (define (given-first args) (-> ((seq sym)) Given)
   (let* ((rest (tail args)) (file (file-in (if (first-is? rest "--no-jit") (tail rest) rest))))
     (Given args file (if (%null? file) "" (after-dot file (%sub (%byte-len file) 1))))))
@@ -58,10 +58,10 @@
 (define (state-set! base i v) (-> (int int any) int) (begin (%poke (%add base (%shl i 3)) v) 0))
 (define (no-segments base i) (-> (int int) int) (if (%lt i S-SPARE) (begin (state-set! base i 0) (no-segments base (%add i 1))) 0))
 (define (paged n) (-> (int) int) (os-paged n))
-(define (mapped span args then) (-> (Span (seq sym) (-> (any int) never)) int)
+(define (mapped exe span args then) (-> (int Span (seq sym) (-> (any int) never)) int)
   (match span
     ((Span fd at len alone)
-      (let* ((head (if (%lt len 88) (quit "not a native image") (part fd at 88))) (own (part (os-file "/proc/self/exe" TO-READ) PAGES 88)))
+      (let* ((head (if (%lt len 88) (quit "not a native image") (part fd at 88))) (own (part exe PAGES 88)))
         (cond ((%eq? (%eq (%get64 head 0) (%get64 own 0)) 0) (quit "not a native image"))
               ((%eq? (%eq (%get64 head HEAD-OPS) (%get64 own HEAD-OPS)) 0) (quit "the image was built for another quench"))
               (else
