@@ -52,8 +52,7 @@
   (if (%null? ks) ks (fold (fn (k had) (one-holds had (same-as v (Str (Word k) 0)))) (same-as v (Str (Word (%car ks)) 0)) (%cdr ks))))
 (define (type-keys ty) (-> ((or nil Ty)) (seq sym))
   (if (%null? ty) ty (match ty ((TObj ms) (if (all? (fn (m) (match m ((TMem kind _ _ _ _) (%eq? kind (quote prop))))) ms) (map (fn (m) (match m ((TMem _ n _ _ _) n))) ms) (quote ()))) (else (quote ())))))
-(define (table-keys body n had) (-> ((seq Stmt) sym (seq sym)) (seq sym))
-  (if (%null? body) had (table-keys (%cdr body) n (keys-written (%car body) n had))))
+(define (table-keys body n) (-> ((seq Stmt) sym) (seq sym)) (fold (fn (s had) (keys-written s n had)) (quote ()) body))
 (define (keys-written s n had) (-> (Stmt sym (seq sym)) (seq sym))
   (match s
     ((VarDecl kind ds _) (if (str-is? kind (quote const)) (fold (fn (d had) (match d ((Declarator p x) (match p ((Bound m) (if (if (%eq? m n) (not (%null? x)) #f) (literal-keys x) had)) (else had))))) had ds) had))
@@ -117,7 +116,7 @@
     (else (quote ()))))
 (define (claim-body body name) (-> ((seq Stmt) sym) (or nil Expr))
   (let* ((n (%slice name 6 (%byte-len name))) (ty (decl-named body n)))
-    (cond ((starts? "%keys:" name) (one-of-keys (table-keys body n (quote ())) (ident-of CLAIMED)))
+    (cond ((starts? "%keys:" name) (one-of-keys (table-keys body n) (ident-of CLAIMED)))
           ((%null? ty) (quote ()))
           ((starts? "%name:" name) (one-of-keys (type-keys ty) (ident-of CLAIMED)))
           (else (tested-by (starts? "%held:" name) ty (ident-of CLAIMED))))))

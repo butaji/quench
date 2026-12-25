@@ -14,7 +14,7 @@
   (match (env-mod env)
     ((SMod path _ body _ _ links _ _)
      (let ((n (%slice name 6 (%byte-len name))))
-       (if (if (inner-path? path) #t (if (nm-has? (env-tvs env) n) #t (if (nm-has? links n) #t (if (starts? "%keys:" name) (not (all-sub? env (uni (map (fn (k) (SLit (quote string) k)) (table-keys body n (quote ())))) (st-ty env (TOp (quote keyof) (TQuery n (quote ())))))) #f)))) (quote ())
+       (if (if (inner-path? path) #t (if (nm-has? (env-tvs env) n) #t (if (nm-has? links n) #t (if (starts? "%keys:" name) (not (all-sub? env (uni (map (fn (k) (SLit (quote string) k)) (table-keys body n))) (st-ty env (TOp (quote keyof) (TQuery n (quote ())))))) #f)))) (quote ())
            (claim-body body name))))))
 (define (st-base env x) (-> (SEnv Expr) ST)
   (match x ((TsAs op y _) (if (%eq? op (quote !)) (gapped (env-g env) (st-of env y (quote ()))) (st-of env x (quote ())))) (else (st-of env x (quote ())))))
