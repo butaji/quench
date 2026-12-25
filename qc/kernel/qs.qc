@@ -401,8 +401,9 @@
 ;; What a function gives back is known of its name: a number that always fits is not asked again whether it does.
 (define (level-given cx v) (-> (PCx (or sym int)) (or sym int)) (fills cx)
   (begin (if (if (raw? cx v) (int-fits? (num-at cx GIVES-LEVEL)) #f) (word-has! cx v SMALL-INT) 0) v))
-(define (moving cx xs) (params-that (fn (p) (not (mem? p (names-at cx LOOP-STAYS)))) (names-at cx LOOP-PARAMS) xs))
-(define (staying cx xs) (params-that (fn (p) (mem? p (names-at cx LOOP-STAYS))) (names-at cx LOOP-PARAMS) xs))
+;; Most functions have no parameter that stays, or, without a round, only such: then a list is taken as it is.
+(define (moving cx xs) (let ((still (names-at cx LOOP-STAYS))) (cond ((%null? still) xs) ((%eq? still (names-at cx LOOP-PARAMS)) (quote ())) (else (params-that (fn (p) (not (mem? p still))) (names-at cx LOOP-PARAMS) xs)))))
+(define (staying cx xs) (let ((still (names-at cx LOOP-STAYS))) (cond ((%null? still) still) ((%eq? still (names-at cx LOOP-PARAMS)) xs) (else (params-that (fn (p) (mem? p still)) (names-at cx LOOP-PARAMS) xs)))))
 (define (params-that good? ps xs) (if (pair? ps) (if (pair? xs) (let ((r (params-that good? (%cdr ps) (%cdr xs)))) (if (good? (%car ps)) (%cons (%car xs) r) r)) (quote ())) (quote ())))
 (define (call-tail cx f es) (-> (PCx Expr (seq Expr)) int) (fills cx)
   (match f ((Fun _ _) (late-call cx f es)) (else (match (join-at cx f) ((EnvJoin label fl) (jump-join! cx label fl es)) (else (known-tail cx f es))))))
