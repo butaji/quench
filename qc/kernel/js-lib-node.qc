@@ -1,4 +1,4 @@
-(define (built-in-made r name) (-> (Realm sym) JSObject) (case name ((http) (http-made r)) ((fs) (fs-made r)) ((env) (env-made r)) ((path) (path-made r)) ((crypto) (crypto-made r)) (else (to-object (js-get (%load r (R-GLOBAL)) "process")))))
+(define (built-in-made r name) (-> (Realm sym) JSObject) (case name ((http) (http-made r)) ((fs) (fs-made r)) ((env) (env-made r)) ((path) (path-made r)) ((crypto) (crypto-made r)) ((readline) (readline-made r)) (else (to-object (js-get (%load r (R-GLOBAL)) "process")))))
 (define (built-in-module r spec) (-> (Realm sym) JSObject)
   (let* ((w (cur-world)) (name (built-in-name spec)) (had (assoc-name name (%load w (W-BUILT-INS)))))
     (if had (%cdr had) (built-in-keep w name (built-in-made r name)))))
