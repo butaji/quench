@@ -31,7 +31,7 @@
     ((SomeLeaves ts) (let ((y (%symcat x (facts-told (leaves-facts st ts)))) (as (keep arrow? (flat ts)))) (if (pair? as) (gives-also y (fold (fn (a g) (match a ((Arrow _ _ r _) (facts-join g (facts-in-type st r))) (else g))) NEVER-FACTS as)) y)))))
 (define (leaves-facts st ts) (-> (State (seq Type)) FactSet)
   (let ((f (fold (fn (p g) (facts-join g (leaf-facts p))) NEVER-FACTS ts)))
-    (if (if (told-nothing? f) #t (any? no-name? (facts-declared f))) (let ((ws (keep (fn (w) (covers? (%cons w (flat (list1 w))) ts)) (whole-types st)))) (if (pair? ws) (leaf-facts (%car ws)) (if (told-nothing? f) (facts-as-declared f UNION-TOLD) f))) f)))
+    (if (if (told-nothing? f) #t (any? no-name? (facts-declared f))) (let ((ws (keep (fn (w) (covers? (%cons w (flat (list1 w))) ts)) (whole-types st)))) (if (pair? ws) (leaf-facts (%car ws)) (if (%eq (%and (facts-kinds f) KD-VALUE) KD-VALUE) (facts-as-declared f UNION-TOLD) f))) f)))
 (define (whole-types st) (-> (State) (seq Type))
   (let ((t (types-in st NAMED))) (keep whole-value? (map (fn (e) (%cdr e)) (tab-rows t (%sub (%len t) 1) (quote ()))))))
 (define (facts-asked t) (-> (Type) FactSet)

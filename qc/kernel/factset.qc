@@ -69,7 +69,7 @@
 (define (pair-facts a b) (-> (FactSet FactSet) FactSet)
   (let ((own (part-told a))) (if (if (%null? own) #t (if (%eq (facts-kinds b) KD-NIL) #f (%null? (parts-said b)))) (facts-kind KD-LIST) (let ((all (names-joined own (facts-declared b)))) (if (%lt NAMES-MOST (len all)) (facts-kind KD-LIST) (facts-as-declared (facts-kind KD-LIST) all))))))
 (define (part-told a) (-> (FactSet) (seq sym))
-  (cond ((%eq (%and (facts-kinds a) KD-VALUE) KD-VALUE) (map (fn (d) (%symcat "*" d)) (declared-fit KD-VALUE (facts-declared a)))) ((%lt KD-VALUE (facts-kinds a)) (quote ())) (else (list1 (declared-of (%symcat "*" (fact-text (facts-kinds a))) "made")))))
+  (cond ((%eq (%and (facts-kinds a) KD-VALUE) KD-VALUE) (map (fn (d) (%symcat "*" d)) (keep (fn (d) (not (part-said? d))) (facts-declared a)))) ((%lt KD-VALUE (facts-kinds a)) (quote ())) (else (list1 (declared-of (%symcat "*" (fact-text (facts-kinds a))) "made")))))
 (define (rest-facts-of f) (-> (FactSet) FactSet) (let ((ds (parts-said f))) (if (%null? ds) ANY-FACTS (facts-as-declared (facts-kind 72) ds))))
 (define (double-of v) (-> (float) Doubles) (if (%feq v v) (doubles-made v v (if (%lt (%fbits v) 0) (%or M-PART M-MINUS) M-PART)) (doubles-made TOP-FLOAT LOW-FLOAT M-NAN)))
 (define (value-facts v) (-> (data) FactSet)
