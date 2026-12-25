@@ -596,7 +596,8 @@
 (seg-now (fn () (let ((s (gc-st S-SEG))) (if (%eq s 0) (os-die (quote "shift outside reset")) s))))
 (os.seg-run (fn (f) (os.seg-bind (%seg-ask) f)))
 (os.seg-bind (fn (v f) (let ((g (if (%eq (gc-st S-ALT) 0) (seg-guard) 0)) (s (seg-new)) (a (%poke s v))) (seg-in s (quote ()) (fn (u) (seg-leave s (f (quote ()))))))))
-(seg-leave (fn (s r) (%seg-switch (%add s SEG-SP) (seg-of s SEG-UP-SP) r)))
+(seg-leave (fn (s r) (seg-ends (%add s SEG-SP) (seg-of s SEG-UP-SP) r)))
+(seg-ends (fn (at sp r) (let ((z (%seg-switch at sp r))) (os.exit 1))))
 ;; Goes on in S, from its start with GO or where it waits with V, and is back when it ends or waits again.
 (seg-in
  (fn (s v go)
@@ -621,7 +622,7 @@
  (fn (v f)
    (let ((at (gc-st S-ASKED)) (old (%peek at)) (m (%alloc 3)) (up (gc-st S-TRY)) (a (%store m 0 old)) (b (%store m 1 up)) (c (%poke at v)) (d (gc-set S-TRY (%addr m))) (p (%add (%addr m) (%shl TRY-SP 3)))
          (r (%seg-start p 0 f 0)) (e (gc-set S-TRY up)) (g (%poke at (%load m 0)))) r)))
-(os.seg-exit (fn (g) (let ((r (g (quote ()))) (m (gc-st S-TRY))) (if (%eq m 0) (seg-leave (seg-now) r) (%seg-switch (gc-at S-SPARE) (seg-of m (%shl TRY-SP 3)) r)))))
+(os.seg-exit (fn (g) (let ((r (g (quote ()))) (m (gc-st S-TRY))) (if (%eq m 0) (seg-leave (seg-now) r) (seg-ends (gc-at S-SPARE) (seg-of m (%shl TRY-SP 3)) r)))))
 ;; A segment counts as memory taken from its start until it ends by itself, so dropped ones bring the next collection nearer.
 (seg-new
  (fn ()

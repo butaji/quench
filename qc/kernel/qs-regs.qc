@@ -251,10 +251,13 @@
 (define (held-as hs v) (-> ((seq InReg) Ins) (seq InReg)) (if (pair? hs) (if (%eq? (%load (%car hs) 0) v) hs (held-as (%cdr hs) v)) (quote ())))
 (define (kept-by w v) (-> ((pair Blk Edge) Ins) truth) (pair? (held-as (%load (%car w) B-EXIT) v)))
 (define (saved-by w v) (-> ((pair Blk Edge) Ins) truth) (let ((h (held-as (%load (%car w) B-EXIT) v))) (if (pair? h) (%load (%car h) 2) #t)))
+(define (exit-holds w) (-> ((pair Blk Edge)) int) (len (%load (%car w) B-EXIT)))
+(define (fullest ways best) (-> ((seq (pair Blk Edge)) (pair Blk Edge)) (pair Blk Edge))
+  (if (%null? ways) best (fullest (%cdr ways) (if (%lt (exit-holds (%car ways)) (exit-holds best)) best (%car ways)))))
 (define (enter! g b k) (-> (Gx Blk int) int) (changes g b)
   (begin (each-int (fn (r) (begin (%store (%load g G-VAL) r (no-in-g g)) 0)) 0 32)
          (if (%eq k 0) (begin (enter-args! g (%load b B-PARAMS) (arg-regs (%load b B-PARAMS))) (own-class! g (%load b B-PARAMS)) (each (fn (p) (home! g p)) (%load b B-PARAMS)))
-             (let* ((ways (%load b B-WAYS)) (warm (keep (fn (w) (if (%load b B-COLD) #t (not (%load (%car w) B-COLD)))) ways)) (from (if (pair? warm) (last-one warm) (last-one ways))) (loop (%load b B-LOOP)) (exit (%load (%car from) B-EXIT)) (taken (if (%eq loop 1) (loop-takes g k (last-way-back (%load b B-PREDS) k)) 0)))
+             (let* ((ways (%load b B-WAYS)) (warm (keep (fn (w) (if (%load b B-COLD) #t (not (%load (%car w) B-COLD)))) ways)) (from (if (pair? warm) (fullest warm (first-of warm)) (last-one ways))) (loop (%load b B-LOOP)) (exit (%load (%car from) B-EXIT)) (taken (if (%eq loop 1) (loop-takes g k (last-way-back (%load b B-PREDS) k)) 0)))
                (begin (each-live (fn (v far) (begin (%store v I-REG NO-REG) (%store v I-SAVED #t) (%store v I-FAR far) 0)) g b)
                       (if (%eq loop 1) (loop-reads! g b k) 0)
                       (each (fn (h) (keep-held! g h ways warm loop)) exit) (if (%eq taken 0) 0 (loop-clears! g 0 taken))
@@ -317,7 +320,7 @@
     (cond ((%eq far NEVER) 0)
           ((remade? g v) (if (if (%eq loop 2) #f (all? (fn (w) (kept-by w v)) ways)) (put-reg! g v (%load h 1)) 0))
           (else (let ((have (fold (fn (w n) (if (kept-by w v) (%add n 1) n)) 0 warm)) (n (len warm)))
-                  (if (if (%lt (%mul 2 have) n) #t (if (%le FAR far) (if (%eq loop 2) #t (%lt have n)) #f)) 0
+                  (if (if (%le FAR far) (if (%eq loop 2) #t (%lt have n)) #f) 0
                       (begin (put-reg! g v (%load h 1)) (%store v I-SAVED (if (%eq loop 2) #t (if (all? (fn (w) (saved-by w v)) ways) #t #f))) 0)))))))
 (define (free-regs g rs class) (-> (Gx (seq int) int) (seq int)) (keep (fn (r) (if (in-set? class r) (empty? g r) #f)) rs))
 (define (loop-wants! g ls params taken) (-> (Gx (seq Live) int int) int) (changes g)
