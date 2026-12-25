@@ -21,7 +21,11 @@
 (define DT-TZ-HOURS-MAX 23)
 (define DT-ISO-YEAR-MAX 9999)
 
-(define (date-pad n w) (tpad-start (%symbytes (int-codes n)) w "0"))
+(define (date-pad n w) (-> (int int) sym)
+  (if (%le (pow10 w) n) (%sys-text n)
+      (let* ((t (%bytes-new w))
+             (put (fn (i n) (if (%lt i 0) t (let* ((q (%div n 10)) (set (%byte-set t i (%add 48 (%sub n (%mul 10 q)))))) (put (%sub i 1) q))))))
+        (put (%sub w 1) n))))
 (define (date-year-text y)
   (if (%lt y 0) (tcat "-" (date-pad (%sub 0 y) DT-YEAR-DIGITS)) (date-pad y DT-YEAR-DIGITS)))
 (define (date-iso-year-text y)
