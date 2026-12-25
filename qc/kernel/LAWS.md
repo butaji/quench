@@ -86,3 +86,11 @@ Same terms byte for byte.
 By call sites in qc/kernel: `kid` 607, `nth` 121, `arg` 82, `len` 73 (lists), `mem?` 71, `app` 58,
 `assoc` 24, `env-box` 17, `assq`/`pos` 3, `lib-entry` 2,
 `join-text` 2 (quadratic). Each goes with its fast replacement in the same commit.
+
+## Equal versions are one version
+
+The analysis can make two versions of a function that differ in nothing but their number. `merged.qc` joins them under the number of the first. Numbers come from what a function is (`lasting.qc`), so a change elsewhere leaves them alone. The recipe for a whole program says for each function number what its parameters are made of (`param-shapes`), so there two versions with the same code can still differ, and numbers have to stay: that recipe is not joined.
+
+## A function in a slot that never changes is called by its name
+
+`fixed.qc` replaces a load from a slot by the function's name when the slot is stored once, before every load, in a block no unknown code sees. A store no later load can read is dropped, so a slot cleared at the end of its scope is still a slot stored once. `handed.qc` does the same for a function handed to a callee that only calls it or passes it to itself in the same place: the callee gets a copy that names it. A callee that hands functions on itself is left alone, which is what ends the work.

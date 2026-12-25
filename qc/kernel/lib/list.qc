@@ -32,6 +32,8 @@
 (define (assoc-name x al) (if (%null? al) 0 (if (%eq? (%car (%car al)) x) (%car al) (assoc-name x (%cdr al)))))
 (define (each-int f i n) (if (%lt i n) (begin (f i) (each-int f (%add i 1) n)) 0))
 (define (map-int f i n) (if (%lt i n) (let ((y (f i))) (%cons y (map-int f (%add i 1) n))) (quote ())))
+(define (fold-int f acc i n) (if (%lt i n) (fold-int f (f i acc) (%add i 1) n) acc))
+(define (any-int? f i n) (if (%lt i n) (if (f i) #t (any-int? f (%add i 1) n)) #f))
 (define (range i n) (map-int identity i n))
 (define (repeat-onto n x acc) (if (%lt n 1) acc (%cons x (repeat-onto (%sub n 1) x acc))))
 (define (put-nth xs i v) (if (%null? xs) xs (if (%eq i 0) (%cons v (%cdr xs)) (%cons (%car xs) (put-nth (%cdr xs) (%sub i 1) v)))))

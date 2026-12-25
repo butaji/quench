@@ -9,7 +9,7 @@
   (if (%lt (order-len f) MANY-BLOCKS) 0
       (begin (each-ordered (fn (b) (begin (%store b B-NEED #t) (each (fn (p) (begin (%store p I-BEFORE (%load b B-AT)) 0)) (%load b B-PARAMS)) (each (fn (v) (begin (%store v I-BEFORE (%load b B-AT)) 0)) (%load b B-BODY)))) f)
              (each-ordered (fn (b) (begin (each (fn (v) (if (folded? v) 0 (each-read (fn (x) (home-of! g x (%load b B-AT))) g v))) (%load b B-BODY)) (each (fn (e) (homes-of! g (edge-args e) (%load b B-AT))) (%load b B-SUCC)))) f)
-             (let ((late (fold (fn (k vs) (let ((b (order-at f k))) (homes-onto g (%load b B-BODY) (homes-onto g (%load b B-PARAMS) vs)))) (quote ()) (range 0 (order-len f))))) (if (pair? late) (homes-live! g f late (len late)) 0)))))
+             (let ((late (fold-int (fn (k vs) (let ((b (order-at f k))) (homes-onto g (%load b B-BODY) (homes-onto g (%load b B-PARAMS) vs)))) (quote ()) 0 (order-len f)))) (if (pair? late) (homes-live! g f late (len late)) 0)))))
 (define (homes-onto g xs vs) (-> (Gx (seq Ins) (seq Ins)) (seq Ins)) (fold (fn (x vs) (if (home? g x) (%cons x vs) vs)) vs xs))
 (define (homes-of! g xs k) (-> (Gx (seq Ins) int) int) (changes xs) (each (fn (x) (home-of! g x k)) xs))
 (define (home-of! g x k) (-> (Gx Ins int) int) (changes x)

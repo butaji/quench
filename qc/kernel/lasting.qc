@@ -58,3 +58,4 @@
 (define (lg-entry fx g e) (fills g)
   (%cons (lg-id fx g (%car e)) (%cons (lg-ids fx g (cadr e)) (%cons (lg-term fx g (caddr e)) (%cons (lg-ids fx g (cadddr e)) (%cdr (%cdr (%cdr (%cdr e)))))))))
 (define (lg-row fx g r) (fills g) (%cons (lg-id fx g (%car r)) (%cdr r)))
+(define (lasted-id fx l) (fills fx) (let ((g (%load fx LASTED))) (if (%null? g) l (lg-id fx g l))))
