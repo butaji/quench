@@ -6,7 +6,7 @@
         ((Jump k _ _) (if (%eq? k (quote endline)) (plain-list? (%cdr ss)) #f))
         ((Local _ _ marks) (if (%null? (tbc-name marks)) (plain-list? (%cdr ss)) #f))
         (else (plain-list? (%cdr ss))))))
-(define (has-return? t) (-> (any) truth)
+(define (has-return? t) (-> (_) truth)
   (cond ((not (pair? t)) #f) ((%eq? (%car t) (quote return)) #t) ((has-return? (%car t)) #t) (else (has-return? (%cdr t)))))
 (define (flow s) (-> (Stmt) sym)
   (match s

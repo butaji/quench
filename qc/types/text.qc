@@ -28,7 +28,7 @@
 (define (fit-item env x want) (-> (SEnv Expr ST) ST) (if (all-of? want) (loosened env x (st-of env x (quote ()))) (st-fit env x want)))
 (define (item-read t) (-> (ST) ST) (if (more-of? t) (uni (list (one-item t) ST-GAP)) t))
 (define (all-items ts) (-> ((seq ST)) ST) (uni (map one-item ts)))
-(define (items-past ts used) (-> ((seq ST) (seq any)) (seq ST)) (if (if (pair? used) (pair? ts) #f) (if (more-of? (%car ts)) ts (items-past (%cdr ts) (%cdr used))) ts))
+(define (items-past ts used) (-> ((seq ST) (seq _)) (seq ST)) (if (if (pair? used) (pair? ts) #f) (if (more-of? (%car ts)) ts (items-past (%cdr ts) (%cdr used))) ts))
 (define (items-for ws items) (-> ((seq ST) (seq Expr)) (seq (seq ST)))
   (if (any? spread? items) (quote ())
       (let ((got (items-each ws items (quote ())))) (if (if (%eq (len got) (len items)) (if (pair? items) #t (if (pair? ws) (more-of? (%car ws)) #t)) #f) (list got) (quote ())))))

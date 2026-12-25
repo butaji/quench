@@ -79,7 +79,7 @@
   (let* ((op (name-of (kid e 1))) (t (kid e 2)) (n (name-of (kid t 1))) (rhs (kid e 3)) (s (cx-bind-raw (resolve n sc) n sc #f))
          (v (cx-soft (if (%eq? op (quote =)) rhs (list (quote Binary) (op-of op) (list (quote Ident) (kid t 1) 0) rhs 0)) sc)))
     (fn (env) (let ((x (v env))) (begin (s env x) x)))))
-(define (cx-soft-init target v sc) (-> (Tree Tree Scope) (-> (Env) any))
+(define (cx-soft-init target v sc) (-> (Tree Tree Scope) (-> (Env) _))
   (let ((w (ref-writer (resolve (name-of target) sc))) (c (cx-soft v sc))) (fn (env) (w env (c env)))))
 (define (cx-soft-params ns sc) (-> ((seq Tree) Scope) (-> (Env) Completion))
   (if (%null? ns) END

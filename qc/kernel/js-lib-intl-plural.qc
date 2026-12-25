@@ -142,7 +142,7 @@
 (define (pr-exp o i) (-> (PluralSlots int) int)
   (if (%eq? (pls-notation o) (quote compact)) (pr-compact-e i) 0))
 (define (pr-compact-e i) (if (%lt i 1000) 0 (%add 3 (pr-compact-e (%div i 1000)))))
-(define (pr-digit-keys! r o) (-> (JSObject PluralSlots) any)
+(define (pr-digit-keys! r o) (-> (JSObject PluralSlots) _)
   (if (pls-hassd o)
       (begin (pr-put! r (quote minimumSignificantDigits) (pls-mnsd o))
              (pr-put! r (quote maximumSignificantDigits) (pls-mxsd o)))
