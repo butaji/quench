@@ -24,7 +24,7 @@
           (else (plain-made op a b))))))
 (define (plain-made op a b) (-> (sym FactSet FactSet) FactSet)
   (case op
-    ((%len) (if (has-kind? a KD-BLOCK) (facts-ints (facts-room a) (min-int (facts-most a) WORD-TOP)) SIZE-FACTS)) ((%byte-len) (rule-text-size a)) ((%read) (rule-read a)) ((%sbits) (facts-ints 0 4294967295)) ((%fetch) (facts-ints 0 0)) ((%kind) (rule-kind a))
+    ((%grown) (facts-kind KD-BLOCK)) ((%len) (if (has-kind? a KD-BLOCK) (facts-ints (facts-room a) (min-int (facts-most a) WORD-TOP)) SIZE-FACTS)) ((%byte-len) (rule-text-size a)) ((%read) (rule-read a)) ((%sbits) (facts-ints 0 4294967295)) ((%fetch) (facts-ints 0 0)) ((%kind) (rule-kind a))
     ((%load) (if (%lt 0 (facts-held a)) (facts-ints 0 (facts-held a)) ANY-FACTS))
     ((%cons) (pair-facts a b)) ((%car) (part-facts-of (parts-said a))) ((%cdr) (rest-facts-of a)) ((%alloc) (rule-alloc a)) ((%poke) b)
     (else (given-facts (gives-of (op-row op))))))
