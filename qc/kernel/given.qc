@@ -1,6 +1,6 @@
-(define (given st t n)
+(define (put-given st t n) (fills st)
   (let* ((s (loops-seen t)) (all (fold (fn (f got) (gv-offered st s f got)) (quote ()) (loops-in t))) (rows (gv-chosen st t all)))
-    (if (%null? rows) t (let ((u (watched st (quote gv-put) t (gv-put st (gv-named rows) t)))) (if (%eq n 0) u (given st u (%sub n 1)))))))
+    (if (%null? rows) t (let ((u (watched st (quote gv-put) t (gv-put st (gv-named rows) t)))) (if (%eq n 0) u (put-given st u (%sub n 1)))))))
 (define (gv-offered st s f got)
   (if (hm-get (%load s SN-ESC) (%car f)) got
       (let* ((own (cadr (cadr f))) (ps (names-set own)) (b (caddr (cadr f))) (front (%car (gv-front st ps b (quote ())))) (rs (keep (fn (r) (not (gv-tag? (cadr r) b))) (gv-reads st KL-CAR ps b front))))

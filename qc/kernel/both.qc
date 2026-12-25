@@ -1,6 +1,6 @@
 (define (mix term division) (spec-with unwatched (bta term (heads division)) division))
-(define (finished-again t rows) (%car (spec-owned unwatched rows (fn (st) (let ((own (own-names st t))) (finish st (map (fn (d) (list (%car d) (cadr d) (caddr d) 0)) (units-in own)) (under-units own)))))))
-(define (spec-reversed ann division) (lined (spec-owned unwatched (ann-kinds ann) (fn (st) (spec-rounds st ann division 1)))))
+(define (finished-again t rows) (%car (spec-owned unwatched rows (quote ()) (fn (st) (let ((own (own-names st t))) (finish st (map (fn (d) (list (%car d) (cadr d) (caddr d) 0)) (units-in own)) (under-units own)))))))
+(define (spec-reversed ann division) (lined (spec-owned unwatched (ann-kinds ann) (nth4 ann) (fn (st) (spec-rounds st ann division 1)))))
 (define (mix-extern term division) (spec-with unwatched (bta-extern term (heads division)) division))
 (define (own-names st t) (if (if (pair? t) (if (%eq? (%car t) (quote let)) (%null? (cadr t)) #f) #f) (names-apart st (caddr t)) (names-apart st t)))
 (define (names-apart st t)
