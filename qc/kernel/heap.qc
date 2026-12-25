@@ -104,10 +104,13 @@
  (fn (l)
    (let ((w (%word l)))
      (if (%eq (%and w 0xffffff) 0) l
-         (let ((free (%sub 0x808080808080 (%and (%add w 0x7f7f7f7f7f7f) 0x808080808080))) (two (%and free (%shr free 8))) (run (%and two (%shr free 16))))
+         ;; Marks are 0..127. Carry the low six bits into bit six and preserve far marks.
+         ;; Bit seven in the last byte would box an integer during seed collection.
+         (let ((used (%or w (%add (%and w 0x3f3f3f3f3f3f) 0x3f3f3f3f3f3f)))
+               (free (%sub 0x404040404040 (%and used 0x404040404040))) (two (%and free (%shr free 8))) (run (%and two (%shr free 16))))
            (if (%eq run 0) (gc-slit (%add l (if (%lt w FAR-SAID) 4 (gc-far w)))) (%add l (gc-lead run))))))))
-;; The first of the runs of free lines among six: one bit a run, at the top of its first byte.
-(gc-lead (fn (run) (if (%eq (%and run 0x8000) 0) (if (%eq (%and run 0x800000) 0) 3 2) 1)))
+;; The first of the runs of free lines among six: one bit a run, at bit six of its first byte.
+(gc-lead (fn (run) (if (%eq (%and run 0x4000) 0) (if (%eq (%and run 0x400000) 0) 3 2) 1)))
 (gc-far (fn (w) (if (%lt w FAR-SAID) 6 (%add 5 (%shl (%sub (%shr w 40) EPOCH-MAX) 3)))))
 ;; The place after the last used one of six lines: one branch, the rest by arithmetic, because a branch here is often guessed wrong.
 (gc-past
