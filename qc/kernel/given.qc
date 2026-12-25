@@ -99,6 +99,6 @@
           (else (gv-open-call st tab (fold (fn (x k) (gv-in st (quote ()) m k x)) kn (rd-args t)) (%car t) (map-term (fn (x) x) (fn (x) (in kn x)) t))))))
 (define (gv-open-call st tab kn h t)
   (let ((d (if (sym? h) (names-get tab h) (quote ()))) (as (rd-args t)))
-    (if (pair? d) (if (if (if (binds-apart? (caddr d) as) (gv-holds? st kn (gv-reads st 0 (names-set (caddr d)) (cadddr d) (quote ())) (gv-args (caddr d) as)) #f) (not (own-round? tab (quote ()) h (cadddr d))) #f) (bind-actuals (caddr d) as (cadddr d)) t) t)))
+    (if (pair? d) (if (if (if (opens-apart? (caddr d) as (cadddr d)) (gv-holds? st kn (gv-reads st 0 (names-set (caddr d)) (cadddr d) (quote ())) (gv-args (caddr d) as)) #f) (not (own-round? tab (quote ()) h (cadddr d))) #f) (bind-actuals (caddr d) as (cadddr d)) t) t)))
 (define (gv-holds? st kn rs at)
   (any? (fn (r) (let ((a (names-or at (gv-base (cadr r)) 0))) (if (sym? a) (pair? (names-get (kl-held kn (kl-read st (cadr r))) a)) #f))) rs))
