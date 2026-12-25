@@ -1,5 +1,5 @@
 (data (RowMap bare) (RowsAt (v (or nil (pair (pair int (pair sym (seq data))) (pair RowMap RowMap))))))
-(define (unit-compiler spec lower made names links helpers) (-> ((-> ((-> (any any any) data) (seq (seq data))) data) (-> (data int int sym) data) (-> (any any any) data) (seq (pair sym (or nil (pair (lits syntax) nil)))) RowMap (seq (seq data))) (-> ((block (rest data)) (-> () int)) data))
+(define (unit-compiler spec lower made names links helpers) (-> ((-> ((-> (data data data) data) (seq (seq data))) data) (-> (data int int sym) data) (-> (data data data) data) (seq (pair sym (or nil (pair (lits syntax) nil)))) RowMap (seq (seq data))) (-> ((block (rest data)) (-> () int)) data))
   (fn (unit next)
     (let ((code (spec made (unit-facts names unit 0))))
       (if (head-is? code (quote mix-error)) (not-made code) (entered lower (list (quote world) (%cons (quote proven) (app helpers (rows-named links (names-in code (quote ())) (quote ())))) code) next (next))))))
