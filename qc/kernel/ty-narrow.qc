@@ -64,7 +64,7 @@
   (let ((e (tab-get (types-in st TESTED) (id-of v))))
     (if (pair? e) (match (%cdr e) ((Tested _ t old) (tested-var! st p (told-again! st old p facts) t)) (else v)) (part-at! st p facts))))
 (define (tested-var! st p old t) (-> (State Path Type Test) Type)
-  (match p ((Path k _ _ _ _) (let ((v (var! st k))) (begin (below! st old (Tested (fresh) t v)) (keep-type TESTED (id-of v) (Tested (fresh) t old)) v)))))
+  (match p ((Path k _ _ _ _) (let ((v (free-var! st k (%load st S-GROUP) (%cons (test-id t) (done-of old))))) (begin (below! st old (Tested (fresh) t v)) (keep-type TESTED (id-of v) (Tested (fresh) t old)) v)))))
 (define (by-word? p) (-> (Path) truth) (match p ((Path _ s _ up root) (if (pair? root) #f (if (%eq s WORD) #t (if (pair? up) (by-word? (%car up)) #f))))))
 (define (own-path! st x t p) (-> (State sym Type Path) Path) (match p ((Path _ s at up _) (if (by-word? p) (Path (numbered! st x) s at up (list1 t)) p))))
 (define (nothing-told? t old) (-> (Test Type) truth)
