@@ -418,7 +418,7 @@
  (gives leaf-path (seq int)) (takes leaf-let sxb rname rterm rterm shape) (gives leaf-let rterm) (takes known-field sxb rterm) (gives known-field rterm) (takes field-known sxb rnode)
  (gives field-known rterm) (takes simp-made sxb rterm) (gives simp-made rterm) (takes field-put! sxb sym fields) (type lparam (pair rname rbinds)) (gives leaf-param lparam)
  (takes leaf-param sxb rname) (takes unpacked sxb (seq lparam) rterm shape) (gives unpacked rterm) (gives subst rterm) (takes subst rterm renaming) (type renaming (seq (pair rname rterm)))
- (gives subst-in rterm) (takes subst-in rterm _) (takes just-made? snst rterm) (takes sn-fn? snst sym) (takes sn-made-at snst sym rterm snfacts) (gives sn-made-at snst)
+ (gives subst-in rterm) (takes subst-in rterm _) (takes retold-in _ rterm) (gives retold-in rterm) (takes possible-in _ rterm) (gives possible-in rterm) (takes live-for rname rterm) (gives live-for rterm) (takes arms-possible FactSet rterm) (gives arms-possible rterm) (takes impossible? FactSet rterm) (gives impossible? truth) (takes after-cond rterm rterm) (gives after-cond rterm) (takes just-made? snst rterm) (takes sn-fn? snst sym) (takes sn-made-at snst sym rterm snfacts) (gives sn-made-at snst)
  (takes counted-in? int lterm) (takes counted-in? termcounts _) (takes settled? termcounts rterm) (gives ap-term rterm) (gives ap-lone rterm) (gives ap-unit rbinds)
  (takes over-units rbinds rterm) (gives over-units rterm) (gives ap-body (pair rbinds rterm)) (gives ap-under (pair rbinds rterm)) (takes ap-free? names rterm) (gives ap-arm (pair rbinds rterm))
  (gives told-round rterm) (takes unit-refs rterm _ (seq sym)) (gives unit-refs (seq sym)) (takes passed-units rterm _ (seq sym)) (gives passed-units (seq sym)) (takes fn-row rname rterm)

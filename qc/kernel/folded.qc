@@ -30,7 +30,7 @@
 (define (tidied st t) (-> (sxb rterm) rterm) (changes st) (clean st t 8))
 (define (unfolded-on st t) (-> (sxb rterm) rterm) (changes st) (redone st t (unfolded st t) (fn (c) (tidied st c))))
 (define (at-ease st t e) (-> (sxb rterm rterm) rterm) (changes st) (if (same-fns? st t e) (put-given st t 2) e))
-(define (names-told s t) (-> (snst rterm) rterm) (subst t (told-pairs s t (quote ()))))
+(define (names-told s t) (-> (snst rterm) rterm) (let ((al (told-pairs s t (quote ())))) (retold-in (hm-of al (%add 1 (len al))) t)))
 (define (told-pairs s t al) (-> (snst rterm renaming) renaming)
   (cond ((not (pair? t)) al) ((%eq? (%car t) (quote quote)) al)
         (else (fold-term (fn (e al) (told-pairs s e al)) (fold (fn (x al) (told-pair s x al)) al (names-bound t)) t))))
