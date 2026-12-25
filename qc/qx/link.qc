@@ -69,7 +69,7 @@
   (let ((ins (map (fn (i) (cat (list (io-of img) "." (itos i) ".in"))) (range 0 (len-from rs 0)))))
     (begin (each-pair (fn (r in) (match r ((Run write! _) (if (write! in) 0 (fail (%symcat "cannot write " in)))))) rs ins)
            (each-pair (fn (r in)
-                      (begin (if (= (status-of r) 0) (%sys-out 2 (err-of r)) (fail (cat (list (base-of img) ": " (out-of r) (err-of r))))) (remove-file in)))
+                      (begin (if (= (status-of r) 0) (%sys-out 2 (err-of r)) (fail (cat (list (base-of img) (if (= (status-of r) -1) (cat (list " ran over the job limit of " (itos (JOB-MS)) " ms, asked by ")) ": failed on ") in ": " (out-of r) (err-of r))))) (remove-file in)))
                     (ran-each (map-pair (fn (r in) (match r ((Run _ out) (list (cat (list (dir-of (EXE)) "quench")) img in out)))) rs ins) (JOB-MS)) ins))))
 (define (applied compiler in) (-> (str str) data) (value-of (quote bc) (realize (list (quote let) (list (list (quote svals) (form-of in))) (list (quote %qx-ex) (list compiler) (quote ()) #t))) 7))
 (define (realize-in-slot r) (real-term (realize-in r (quote (ann svals)) 110)))
