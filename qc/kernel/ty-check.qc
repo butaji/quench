@@ -52,7 +52,7 @@
 (define (value-checked! st n e t) (-> (State sym Expr Type) int)
   (let ((u (if (if (makes-block? e) (pair? (row-named (types-in st MAKERS) n)) #f) t (type-of-expr! st e (quote ()) (quote ()))))) (begin (at-place! st (quote value) 0 (Name n)) (below! st u t))))
 (define (general! st ms before) (-> (State (seq Member) (seq Fault)) int)
-  (let ((ss (if (%lt STEPS-MOST (%load (%load st S-COUNTS) C-STEPS)) (quote ()) (schemes! st ms))))
+  (let ((ss (if (over-budget? st) (quote ()) (schemes! st ms))))
     (if (%eq (len ss) (len ms)) (each (fn (p) (match (%car p) ((Member n e _) (if (closed? st n e) 0 (keep-scheme! st n (%cdr p)))))) (zip ms ss))
         (begin (shift k (Forget before k)) (each (fn (m) (opaque! st m (len ms))) ms)))))
 (define (schemes! st ms) (-> (State (seq Member)) (seq Scheme))

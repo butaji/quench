@@ -1,6 +1,7 @@
+(define (over-budget? st) (-> (State) truth) (%lt STEPS-MOST (%load (%load st S-COUNTS) C-STEPS)))
 (define (below! st l u) (-> (State Type Type) int) (run! st (list1 (%cons l u))))
 (define (run! st work) (-> (State (seq (pair Type Type))) int)
-  (cond ((%null? work) 0) ((%lt STEPS-MOST (%load (%load st S-COUNTS) C-STEPS)) (needs-type! st 0))
+  (cond ((%null? work) 0) ((over-budget? st) (needs-type! st 0))
         (else (let ((c (%car work))) (run! st (step! st (%car c) (%cdr c) (%cdr work)))))))
 (define (needs-type! st size) (-> (State int) int)
   (let ((c (%load st S-COUNTS)) (n (%load st S-FN)))

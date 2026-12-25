@@ -14,6 +14,10 @@
 (data Verdict (Meets) (Apart (proof Fault)) (Later))
 (data Met (Met (given IntTab) (left IntTab)))
 (define (twins-judged! st ends before) (-> (State (seq Type) (seq Twin)) int)
+  (if (over-budget? st)
+      (begin (needs-type! st 0) (shift k (Twins before k)))
+      (judge-solved! st ends before)))
+(define (judge-solved! st ends before) (-> (State (seq Type) (seq Twin)) int)
   (let* ((ts (twins-of st)) (new (take ts (%sub (len ts) (len before)))))
     (if (%null? new) 0
         (let* ((empty (tab-new 8))
