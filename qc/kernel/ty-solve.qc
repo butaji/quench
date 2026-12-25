@@ -36,6 +36,13 @@
 (define (open-low? l) (-> (Type) truth) (match l ((Open _ _) #t) (else #f)))
 (define (plain-up? u open) (-> (Type truth) truth)
   (match u ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Below _ _) #t) ((Open _ _) #t) ((Union _ _ _) #t) ((Cell _ _ _) (not open)) ((Arrow _ _ _ _) (not open)) ((Read _ _ _) (not open)) ((Wrote _ _ _ _) (not open)) (else #f)))
+(define (literal-edge? l t) (-> (Type Test) truth)
+  (match t
+    ((HeadIs _ test) (match l ((Cell _ a _) (literal-comparison? a test)) (else #f)))
+    ((TailIs _ test) (match l ((Cell _ _ b) (literal-comparison? b test)) (else #f)))
+    (else (literal-comparison? l t))))
+(define (literal-comparison? l t) (-> (Type Test) truth)
+  (match l ((Const _ _) (match t ((IsLit _ _) #t) ((NotLit _ _) #t) (else #f))) (else #f)))
 (define (pending st l u acc) (-> (State Type Type Pairs) Pairs)
   (match u
     ((Tested _ t to)
@@ -48,7 +55,9 @@
               ;; intersections still need the original narrowing operation.
               (let ((part (%and k m)))
                 (if (%eq part 0) acc (queue-pair st l (if (%eq part k) to u) acc))))))
-          (else (queue-pair st l u acc))))))
+          ;; A literal comparison on a constant can only pass the value
+          ;; through or discard it. Resolve it before queuing a test edge.
+          (else (if (literal-edge? l t) (met-up! st l u acc) (queue-pair st l u acc)))))))
     ((Taken _ g to) (match l ((Holds _ f m) (taken! st f m g to acc)) (else (queue-pair st l u acc))))
     (else (queue-pair st l u acc))))
 (define (queue-pair st l u acc) (-> (State Type Type Pairs) Pairs)
