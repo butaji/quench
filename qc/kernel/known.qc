@@ -17,7 +17,6 @@
         (else (let ((l (lone-let t)))
                 (if (if (pair? l) (if (if (makes? fns (cadr (%car (cadr l)))) (made-in? fns (cadr (%car (cadr l)))) #f) (not (says-name? (%car (%car (cadr l))) (caddr l))) #f) #f) (idle-out fns (caddr l))
                     (map-term (fn (x) x) (fn (x) (idle-out fns x)) t))))))
-(define (names-set xs) (fold (fn (x m) (names-put m x 1)) (quote ()) xs))
 (define (closed-lam? within t) (closed-in-term? within (names-set (binders-in t (quote ()))) t))
 (define (closed-in-term? within own t)
   (cond ((sym? t) (if (pair? (names-get within t)) (pair? (names-get own t)) #t)) ((not (pair? t)) #t) ((%eq? (%car t) (quote quote)) #t)

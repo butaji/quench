@@ -71,6 +71,8 @@
 (define GIVES-WHOLE (list1 KIND-RAW))
 ;; Raw is what a value is on every way, so it decides over ANY: only a word that a program name holds, or one said to be a pointer, is followed all the same.
 (define (follow-in? k) (-> (int) truth) (not (%eq (%and k (if (%eq (%and k KIND-RAW) 0) KIND-FOLLOW (%or KIND-REF KIND-WORD))) 0)))
+;; What came with a value holds wherever the value does.
+(define (told-range! v lo hi) (-> (Ins int int) int) (changes v) (if (none? v) 0 (begin (%store v I-RANGE (list1 (Span lo hi 0))) 0)))
 (define (told-kind! v k) (-> (Ins int) int) (changes v) (if (none? v) 0 (begin (%store v I-KIND (%or (%load v I-KIND) k)) 0)))
 
 (define (new-block n cold) (-> (int bool) Blk)

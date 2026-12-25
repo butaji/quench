@@ -54,6 +54,7 @@
     ((aot) (quote (qc/ src/ node/ tests/aot)))
     ((push-red) (quote (push.sh tests/push-red.sh)))
     ((hot) (app (program-reads (quote (x.lua x.js prelude mix printer))) (quote (qc/kernel/hot.qc qc/qx/link.qc qc/qx/check/hot/ qc/qx/check/facts/ qc/qx/asked.qc qc/qx/kinds.qc qc/qx/warmed.qc src/))))
+    ((c-alike) (app (program-reads (quote (x.lua x.js prelude mix c))) (app (OFFLINE-READS) (quote (qc/qx/link.qc qc/qx/prof-cmd.qc qc/qx/main.qc qc/qx/check/47-c.qc qc/qx/check/48-c-parts.qc qc/qx/check/46-random.qc qc/qx/check/c/)))))
     ((vm) (app (program-reads (quote (x.lua x.js prelude printer))) (quote (src/))))
     (else (quote ()))))
 
