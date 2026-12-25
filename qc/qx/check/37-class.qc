@@ -9,6 +9,8 @@
         (CkAlone (quote module-argument.qc))
         (CkAloneWrong (quote module-argument-wrong.qc) "a shadowed module argument inherited the outer type")
         (CkAlone (quote closed-cycle.qc))
+        (CkAlone (quote forward-capture.qc))
+        (CkAloneWrong (quote forward-capture-wrong.qc) "a later function lost the type of its captured value")
         (CkAloneWrong (quote open-cycle-wrong.qc) "a recursive capture lost its symbol type")
         (CkAlone (quote kind-part.qc))
         (CkAloneWrong (quote kind-part-wrong.qc) "a narrowed symbol reached integer addition")

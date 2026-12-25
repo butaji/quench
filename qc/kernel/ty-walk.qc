@@ -44,7 +44,20 @@
 (define (type-of-let! st bs body env facts) (-> (State (seq Bind) Expr Env Facts) Type)
   (type-of-expr! st body (let-env! st bs body env facts) facts))
 (define (let-env! st bs body env facts) (-> (State (seq Bind) Expr Env Facts) Env)
-  (let ((env2 (values-bound! st bs (fns-ahead! st bs env) facts))) (begin (each (fn (b) (match b ((Bind x e) (if (makes-block? e) (zeros-left! st x e bs body env2) 0)))) bs) (fns-typed! st bs env2 facts) env2)))
+  (let* ((fs (keep (fn (b) (fn? (bind-value b))) bs))
+         (ahead (forward-bindings bs fs))
+         (env2 (values-bound! st bs ahead (fns-ahead! st ahead env) facts)))
+    (begin (each (fn (b) (match b ((Bind x e) (if (makes-block? e) (zeros-left! st x e bs fs body env2) 0)))) bs)
+           (fns-typed! st fs env2 facts) env2)))
+;; Keep the exact bindings, in source order. Only a later function can
+;; require a forward value. Block initialization sees the whole group.
+(define (forward-bindings bs fs) (-> ((seq Bind) (seq Bind)) (seq Bind))
+  (cond ((%null? fs) (quote ())) ((%null? bs) (quote ())) (else
+      (let ((b (%car bs)))
+        (if (fn? (bind-value b))
+            (%cons b (forward-bindings (%cdr bs) (%cdr fs)))
+            (let ((more (forward-bindings (%cdr bs) fs)))
+              (if (local-ref? (bind-name b) fs) (%cons b more) more)))))))
 ;; The return fact belongs to this fresh arrow, never to its signature.
 ;; Calls still check the body, parameter constraints and effects.
 (define (local-arrow! st x e) (-> (State sym Expr) Type)
@@ -56,16 +69,18 @@
       (match (%car bs) ((Bind x e)
         (fns-ahead! st (%cdr bs)
           (if (fn? e) (bound-free! st x (local-arrow! st x e) env)
-              (if (local-ref? x (%cdr bs)) (bound-free! st x (var! st x) env) env)))))))
-(define (local-ref? x bs) (-> (sym (seq Bind)) truth) (any? (fn (b) (match b ((Bind _ e) (if (fn? e) (if (holds-name? x e) #t #f) #f)))) bs))
-(define (values-bound! st bs env facts) (-> (State (seq Bind) Env Facts) Env)
+              (bound-free! st x (var! st x) env)))))))
+(define (local-ref? x fs) (-> (sym (seq Bind)) truth)
+  (any? (fn (b) (holds-name? x (bind-value b))) fs))
+(define (values-bound! st bs ahead env facts) (-> (State (seq Bind) (seq Bind) Env Facts) Env)
   (if (%null? bs) env
-      (match (%car bs) ((Bind x e)
-        (values-bound! st (%cdr bs)
-          (if (fn? e) env
-              (let ((t (made-type! st x e env facts)) (old (if (local-ref? x (%cdr bs)) (local env x) (quote ()))))
-                (begin (if (pair? old) (match (%car old) ((Bound v _ _ _) (below! st t v))) 0) (bound! st x t e env))))
-          facts)))))
+      (let ((forward (and (pair? ahead) (%eq? (%car ahead) (%car bs)))))
+        (match (%car bs) ((Bind x e)
+          (values-bound! st (%cdr bs) (if forward (%cdr ahead) ahead)
+            (if (fn? e) env
+                (let ((t (made-type! st x e env facts)) (old (if forward (local env x) (quote ()))))
+                  (begin (if (pair? old) (match (%car old) ((Bound v _ _ _) (below! st t v))) 0) (bound! st x t e env))))
+            facts))))))
 (define (made-type! st x e env facts) (-> (State sym Expr Env Facts) Type)
   (match e
     ((Op op es)
@@ -294,14 +309,14 @@
       (let ((b (sent! st (type-of-expr! st body (bound-free! st k go-on env) facts))))
         (begin (use! st b a (quote shift-body) 0 body) (if (holds-name? k body) (outside! st (quote resumed) v) (begin (use! st b (exits! st) (quote shift-body) 0 body) v)))))))
 (define (exits! st) (-> (State) Type) (let ((x (row-named (%load st S-GIVES) (quote exits)))) (if (pair? x) (type-of-term! st (%cdr x)) (raised! st))))
-(define (zeros-left! st x e bs body env) (-> (State sym Expr (seq Bind) Expr Env) int)
+(define (zeros-left! st x e bs fs body env) (-> (State sym Expr (seq Bind) (seq Bind) Expr Env) int)
   (match e
     ((Op _ es)
       (let ((n (index-in st (first-of es) env 9)) (l (local env x)))
         (if (pair? l)
             (match (%car l)
               ((Bound t _ _ _)
-                (let ((done (if (local-ref? x bs) (quote ()) (filled-by st x (first-of es) (app (map bind-value (binds-after x bs)) (list1 body)) env (quote ())))))
+                (let ((done (if (local-ref? x fs) (quote ()) (filled-by st x (first-of es) (app (map bind-value (binds-after x bs)) (list1 body)) env (quote ())))))
                   (cond ((mem? -1 done) 0)
                         ((pair? n)
                           (let ((top (last-filled done 0)))
