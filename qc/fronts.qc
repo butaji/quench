@@ -23,5 +23,5 @@
   (run (fn (wasm-tree) (program-run wasm-ready wasm-tree argv)) (argv wasm-ready))
   (whole (fn (wasm-tree wasm-args) (program-run (program-ready) wasm-tree wasm-args)) ("main"))
   (unit ((syntax u)) (unit-routine u) ())
-  (pure (gives staged-wasm-tree WTree) (gives staged-argv (seq sym)) (gives staged-wasm-ready (-> (sym Grants (seq Routine)) (or sym (pair (lits error) sym)))) (static WExpr WExprs WArm WArms WCatch WCatches WStmt WTypes WBody Unit WTree)))
+  (pure (gives staged-wasm-tree WTree) (gives staged-argv (seq sym)) (gives staged-wasm-ready (-> (sym Grants (seq Routine)) (or sym (pair (lits error) sym)))) (static WExpr WExprs WArm WPick WCatch WCatches WStmt WTypes WBody Unit WTree)))
  (qc (ends qc) (parser qc-parser qc-parse)))
