@@ -8,7 +8,7 @@
     <link rel="alternate" type="application/atom+xml" title="Quench engineering blog" href="/blog/feed.xml">
     <link rel="alternate" type="text/plain" title="llms.txt" href="/llms.txt" />
     <meta name="description" content="Quench runs JavaScript and Lua from definitions written in QuenchCode, a small pure functional Lisp. One partial evaluator turns those definitions into compiled code, and qx builds the quench binary. Correct first, then fast." />
-    <meta name="keywords" content="QuenchCode, partial evaluation, Futamura projections, Jones optimality, JavaScript runtime, Lua runtime, Cranelift, interpreter, Lisp" />
+    <meta name="keywords" content="QuenchCode, partial evaluation, Futamura projections, Jones optimality, JavaScript runtime, Lua runtime, QS, interpreter, Lisp" />
     <meta name="author" content="Quench" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="#EF5102" />
@@ -952,15 +952,15 @@
             </div>
             <div class="tile">
                 <h2>qx builds quench</h2>
-                <p><code>qx</code> is the developer tool. It takes QC through <code>mix</code> and Cranelift to the <code>quench</code> binary. <code>qx build</code> writes <code>target/quench</code>.</p>
+                <p><code>qx</code> is the developer tool. It takes QC through <code>mix</code> and QS to the <code>quench</code> binary. <code>qx build</code> writes <code>target/quench</code>.</p>
             </div>
             <div class="tile">
                 <h2>Rust is only the seed</h2>
-                <p>Rust holds the seed, the VM core and a thin Cranelift binding. The interpreters, <code>mix</code>, the grammars and the fact lattice are QuenchCode. QC never generates Rust.</p>
+                <p>Rust holds the seed, the VM core and QS, the machine-code printer. The interpreters, <code>mix</code>, the grammars and the fact lattice are QuenchCode. QC never generates Rust.</p>
             </div>
             <div class="tile">
                 <h2>One printer</h2>
-                <p>One QC&rarr;Cranelift printer writes all the machine code. There is one printer, not one per mode.</p>
+                <p>One QC&rarr;QS printer writes all the machine code. There is one printer, not one per mode.</p>
             </div>
             <div class="tile">
                 <h2>One fact lattice</h2>
@@ -1024,7 +1024,7 @@
                 <ul>
                     <li><b>qc/kernel/.</b> The QC kernel: the interpreters, <code>mix</code>, the analysis engine and the printer.</li>
                     <li><b>qc/qx/.</b> <code>qx</code> in QC, and its checks.</li>
-                    <li><b>src/.</b> The Rust seed: the VM core and the Cranelift binding.</li>
+                    <li><b>src/.</b> The Rust seed: the VM core and QS, the machine-code printer.</li>
                 </ul>
             </div>
             <div class="tile">
@@ -1046,7 +1046,7 @@
                     </details>
                     <details>
                         <summary>What is QuenchCode?</summary>
-                        <p>QuenchCode (QC) is a small pure functional Lisp. Quench is written in it: the interpreters, mix, the grammars and the fact lattice. Rust holds only the seed, the VM core and a thin Cranelift binding.</p>
+                        <p>QuenchCode (QC) is a small pure functional Lisp. Quench is written in it: the interpreters, mix, the grammars and the fact lattice. Rust holds only the seed, the VM core and QS, the machine-code printer.</p>
                     </details>
                     <details>
                         <summary>What are the Futamura projections here?</summary>
@@ -1058,7 +1058,7 @@
                     </details>
                     <details>
                         <summary>What does qx do?</summary>
-                        <p>qx is the developer tool. It takes QC through mix and Cranelift to the quench binary. qx build writes target/quench. Today that binary runs Lua only.</p>
+                        <p>qx is the developer tool. It takes QC through mix and QS to the quench binary. qx build writes target/quench. Today that binary runs Lua only.</p>
                     </details>
                     <details>
                         <summary>How fast is it?</summary>
@@ -1110,7 +1110,7 @@
       "Futamura projections P1-P3 by one partial evaluator (mix)",
       "Typed Jones optimality as the bar for done (not reached yet for Lua or JavaScript)",
       "qx builds the quench binary (Lua today)",
-      "One QC to Cranelift printer",
+      "One QC to QS printer",
       "One fact lattice: facts proven at the edge, retired on mutation"
     ],
     "codeRepository": "https://github.com/butaji/quench",
@@ -1140,7 +1140,7 @@
         "name": "What is QuenchCode?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "QuenchCode (QC) is a small pure functional Lisp. Quench is written in it: the interpreters, mix, the grammars and the fact lattice. Rust holds only the seed, the VM core and a thin Cranelift binding."
+          "text": "QuenchCode (QC) is a small pure functional Lisp. Quench is written in it: the interpreters, mix, the grammars and the fact lattice. Rust holds only the seed, the VM core and QS, the machine-code printer."
         }
       },
       {
@@ -1164,7 +1164,7 @@
         "name": "What does qx do?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "qx is the developer tool. It takes QC through mix and Cranelift to the quench binary. qx build writes target/quench. Today that binary runs Lua only."
+          "text": "qx is the developer tool. It takes QC through mix and QS to the quench binary. qx build writes target/quench. Today that binary runs Lua only."
         }
       },
       {
@@ -1238,7 +1238,7 @@
                         "label": "build: ",
                         "vertical1": "QX BUILDS",
                         "vertical2": "QUENCH BINARY",
-                        "description": "qx is the developer tool. It takes QC through mix and Cranelift to the quench binary.",
+                        "description": "qx is the developer tool. It takes QC through mix and QS to the quench binary.",
                         "cmd": "qx build",
                         "detail": "Lua runs in it today."
             },
@@ -1246,9 +1246,9 @@
                         "name": "One Printer",
                         "label": "codegen: ",
                         "vertical1": "QC TO",
-                        "vertical2": "CRANELIFT",
-                        "description": "One QC to Cranelift printer writes all the machine code.",
-                        "cmd": "QC -> Cranelift",
+                        "vertical2": "QS",
+                        "description": "One QC to QS printer writes all the machine code.",
+                        "cmd": "QC -> QS",
                         "detail": "One way to make machine code."
             },
             {
@@ -1265,7 +1265,7 @@
                         "label": "source: ",
                         "vertical1": "ALL IN QC",
                         "vertical2": "RUST = SEED",
-                        "description": "The interpreters, mix, the grammars and the fact lattice are QuenchCode. Rust holds only the seed, the VM core and a thin Cranelift binding.",
+                        "description": "The interpreters, mix, the grammars and the fact lattice are QuenchCode. Rust holds only the seed, the VM core and QS, the machine-code printer.",
                         "cmd": "qx check",
                         "detail": "Generated code in the repo: 0."
             },

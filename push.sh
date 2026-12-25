@@ -9,6 +9,7 @@ CHECK=(./target/release/qx check all lua54 laws heap lua-heap wasm wast test262 
 # Files the check itself writes back. The limits file only ever goes down (a row writes a lower count it measured):
 # after a green check its lowered rows are committed and go out with this push; otherwise both are restored.
 WRITTEN=(qc/qx/quench-limits.qc tests/push-262.txt)
+rows() { grep -o '([^() ]* [0-9][0-9]*)' | tr -d '()'; }
 
 cd "$(git rev-parse --show-toplevel)"
 # One row memo for the project: a row that passed on the same inputs in any tree (the tip's own push included)
@@ -174,6 +175,10 @@ if [ "${1:-}" = measure-tip ]; then
   [ -e "$T/.git" ] || git worktree add -q --detach "$T" "origin/$B"
   cd "$T"; git checkout -q --force --detach "${TIP:-origin/$B}"
   for s in $(git config -f .gitmodules --get-regexp path | cut -d' ' -f2); do [ -n "$(ls -A "$s" 2>/dev/null)" ] || { rmdir "$s" 2>/dev/null || true; ln -sfn "$HERE/$s" "$s"; }; done
+  # A row whose limit only the measuring tree has is judged by that limit.
+  mkdir -p target
+  rows < "$HERE/${WRITTEN[0]}" | awk 'NR==FNR { tip[$1]; next } !($1 in tip) { printf " (%s)", $0 }' <(rows < "${WRITTEN[0]}") - > target/more-limits
+  sed -i "\$ s/)\$/$(cat target/more-limits))/" "${WRITTEN[0]}"
   cargo build --release --quiet; ./target/release/qx check "${@:2}" 2>&1 | tee "$LOG" || true
   SINCE="or before" record_red "$LOG"; say_red; exit
 fi
@@ -251,8 +256,6 @@ check() {
   local t0; t0=$(date +%s)
   offer; trap withdraw EXIT
   cargo build --release --quiet || { echo "push: the tree does not build"; exit 1; }
-  # The small runtime that `quench aot` puts under a program; elsewhere `qx build` packs the full one.
-  [ "$(uname -sm)" != "Linux x86_64" ] || cargo build --quiet --profile aot --no-default-features --target x86_64-unknown-linux-musl --bin quench || { echo "push: the runtime of aot programs does not build"; exit 1; }
   "${CHECK[@]}" 2>&1 | tee "$LOG" || true
   git checkout -q -- "${WRITTEN[1]}"
   if [ "$(grep '^check: ' "$LOG" | tail -1)" = "check: PASS" ]; then echo "push: the check passed in $(( $(date +%s) - t0 )) s"
@@ -267,6 +270,7 @@ check() {
 
 # Commit the limits this green check lowered on this tree; a limit that rose is refused by limits_shrink.
 keep_limits() {
+  limits_stay
   git diff --quiet -- "${WRITTEN[0]}" && return 0
   local raised
   raised=$(awk 'NR==FNR { was[$1]=$2; next } ($1 in was) && $2+0 > was[$1]+0 { print $1 }' \
@@ -276,8 +280,14 @@ keep_limits() {
   git commit -q -m "Limits measured on the merged tree" -- "${WRITTEN[0]}"
 }
 
+# A row without a limit gets the count it measures now, so a limit goes only together with its row.
+limits_stay() {
+  local lost
+  lost=$(awk 'NR==FNR { tip[$1]=$2; next } FILENAME==ARGV[2] { delete tip[$1]; next } $1=="law" && ($2 in tip) { print $2 " " tip[$2] }' \
+    <(git show "$TESTED:${WRITTEN[0]}" | rows) <(git show "HEAD:${WRITTEN[0]}" | rows) "$LOG")
+  [ -z "$lost" ] || { git checkout -q -- "${WRITTEN[0]}"; echo "push: limits are gone while their rows still run, nothing pushed. Put them back:"; echo "$lost"; exit 1; }
+}
 # Limits only shrink: no row of the merged tree may stand above the same row on the tip.
-rows() { grep -o '([a-z0-9-]* [0-9][0-9]*)' | tr -d '()'; }
 # A second worktree often links its test folders to another tree's. Committed ("git commit -a"), such a link replaces the submodule
 # for everybody, and the checks then read whatever stands at that path, or nothing.
 submodules_kept() {
@@ -354,6 +364,13 @@ check_pushed() {
   [ "$ok" = 1 ] || { echo "push: PUSHED, but the check fails on it: repair $B now"; exit 1; }
   [ "$(git rev-parse HEAD)" = "$pushed" ] || git push -q origin "HEAD:$B" 2>/dev/null || { git reset -q --hard "$pushed"; echo "push: the tip moved; the next check lowers the limits"; }
 }
+# The compiler laws of the check compare the compilers before their clean-up. Here the generator runs in full on each of them, clean-up
+# included, after every push and outside the queue; runs whose program and input are the same as before are not repeated.
+CLEANED=0
+cleaned_runs() {
+  echo "push: the generated compilers with their clean-up"
+  "${CHECK[0]}" check cleaned-laws || { CLEANED=1; echo "push: PUSHED, but cleaned-laws fails on it: repair $B now"; }
+}
 first_ticket() {
   local now; now=$(date +%s)
   for t in $(ls "$QUEUE" | sort); do
@@ -407,6 +424,6 @@ trap free_lock EXIT
 # the queue costs a build and qx show zero, never the turn.
 while :; do
   catch_up
-  git push -q origin "HEAD:$B" 2>/dev/null && { rm -f "$GREEN"; echo "push: done $(git rev-parse --short HEAD)"; free_lock; check_pushed; exit 0; }
+  git push -q origin "HEAD:$B" 2>/dev/null && { rm -f "$GREEN"; echo "push: done $(git rev-parse --short HEAD)"; free_lock; cleaned_runs; check_pushed; exit $CLEANED; }
   alive_until 300
 done
