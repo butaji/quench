@@ -5,7 +5,7 @@
 (define (fact-kept was now) (if (no-value? (facts-meet was now)) #t (facts-same? (facts-join was now) was)))
 (define (names-fn t acc) (cond ((not (pair? t)) acc) ((%eq? (%car t) (quote quote)) acc) (else (fold-term names-fn (if (%eq? (%car t) (quote let)) (app (map (fn (b) (%car b)) (keep (fn (b) (fn-term? (cadr b))) (cadr t))) acc) acc) t))))
 (define (bound-to t x) (cond ((not (pair? t)) (quote ())) ((%eq? (%car t) (quote quote)) (quote ())) (else (let ((own (if (%eq? (%car t) (quote let)) (keep (fn (b) (%eq? (%car b) x)) (cadr t)) (quote ())))) (if (pair? own) (cadr (%car own)) (fold-term (fn (e got) (if (%null? got) (bound-to e x) got)) (quote ()) t))))))
-(define (work-told st known b after facts) (changes st) (ops-left (told-once (%cons known (choosing st)) (sn-state facts facts (sn-defs b) (quote ()) SN-MAIN (quote ()) (quote ())) after) 0))
+(define (work-told st known b after facts) (changes st) (ops-left (told-once (%cons known (choosing st)) (sn-state facts facts (sn-defs b) (quote ()) SN-MAIN (quote ()) (quote ()) (sn-rings b)) after) 0))
 (define (usable-among fewer xs)
   (cond ((%null? xs) xs) ((not (fewer xs)) (quote ())) ((%null? (%cdr xs)) xs)
         (else (let* ((halves (fold (fn (x r) (%cons (%cdr r) (%cons x (%car r)))) (%cons (quote ()) (quote ())) xs)) (own (app (usable-among fewer (%car halves)) (usable-among fewer (%cdr halves))))) (if (pair? own) own xs)))))

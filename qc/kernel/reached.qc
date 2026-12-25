@@ -1,7 +1,7 @@
 (define (reached-open w s h as ps b)
   (if (if (any? known-tree? as) (arm-decided? w (known-given ps as) (shaped-given ps as) b) #f)
       (let ((r (arm-reached w (known-given ps as) (shaped-given ps as) b)))
-        (if (if (if (fits? r REACHED-SIZE) (own-names? (binders-in r (quote ())) as) #f) (not (round-back? (sn-defs s) (%cdr (%cdr (%cdr (%car w)))) h (if (keeps-tree? (trees-size as) r) ANY-SIZE SHARE-SIZE) r)) #f) (deep-given ps as (subst r (late-given ps as))) (quote ())))
+        (if (if (if (fits? r REACHED-SIZE) (own-names? (binders-in r (quote ())) as) #f) (not (round-back? (sn-defs s) (%cdr (%cdr (%cdr (%car w)))) (sn-rings s) h (if (keeps-tree? (trees-size as) r) ANY-SIZE SHARE-SIZE) r)) #f) (deep-given ps as (subst r (late-given ps as))) (quote ())))
       (quote ())))
 (define REACHED-SIZE 160)
 (define ANY-SIZE 1073741824)
