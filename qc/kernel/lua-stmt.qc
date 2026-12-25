@@ -101,7 +101,7 @@
 (define (fill-all b i n v) (-> (Items int int Value) int) (fills b) (if (%lt i n) (begin (%store b i v) (fill-all b (%add i 1) n v)) 0))
 (define (install-fill env at n v tail)
   (let ((t (mktable)) (b (%alloc n)))
-    (begin (fill-all b 0 n v)
+    (begin (fill-all b 0 (%len b) v)
            (%store t T-ARRAY b) (%store t T-N n)
            (env-put env at t) (tail env))))
 (define (unhooked-end? s sc) (match s ((Jump k _ _) (if (%eq? k (quote endline)) (not (hooked? sc)) #f)) (else #f)))
