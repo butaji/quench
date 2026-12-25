@@ -18,4 +18,8 @@ for (const n of [3, 20000]) {
   is("chain", chain(new P(new Q(1, 2, new P(4, 0)), new P(1, 0)), n), 3 * n);
   is("computed", computed(new P(1, 2), new Q(3, 4, 5), n), 10);
 }
+// Destructured names learn by their own place, next to the same name on another object.
+function taken(n, p, q) { let s = 0; for (let i = 0; i < n; i++) { const { x, y } = p; const { x: z, w = 5 } = q; let u; ({ x: u } = q); s += x + y * 2 + z * 3 + w + u; } return s; }
+for (let k = 0; k < 4; k++) if (taken(20000, { x: 1, y: 2 }, { a: 0, x: 3 }) !== 22 * 20000) throw new Error('destructured');
+if (taken(20000, { y: 2, x: 1 }, { x: 3, w: 1 }) !== 18 * 20000) throw new Error('destructured, other layouts');
 console.log(bad ? "js same name sites FAIL" : "js same name sites ok");

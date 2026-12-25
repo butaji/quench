@@ -19,7 +19,7 @@
     ((Declarator p v)
      (if (if (%null? v) #t (not (str-is? kind (quote const)))) env
          (match p
-           ((ObjPat ps _) (match v ((Ident w _) (fold (fn (q env) (match q ((PropPat key to kk) (if (%eq kk 0) (match to ((Bound n) (alias-field env n (word-text w) (key-text key))) (else env)) env)))) env ps)) (else env)))
+           ((ObjPat ps _) (match v ((Ident w _) (fold (fn (q env) (match q ((PropPat key to kk) (if (%le kk 0) (match to ((Bound n) (alias-field env n (word-text w) (key-text key))) (else env)) env)))) env ps)) (else env)))
            ((Bound n) (match v ((Member of key kk _) (if (%eq kk 0) (match of ((Ident w _) (alias-field env n (word-text w) (key-text key))) (else env)) env)) (else env)))
            (else env))))))
 (define (alias-field env n of key) (-> (SEnv sym sym sym) SEnv)
@@ -114,7 +114,7 @@
     ((Binary _ a b _) (any-effects? env (list a b))) ((Logical _ a b _) (any-effects? env (list a b))) ((Cond c a b) (any-effects? env (list c a b)))
     ((Chain x) (effects? env x)) ((TsAs _ x _) (effects? env x))
     ((Template xs) (any-effects? env xs)) ((Array xs _) (any-effects? env xs)) ((Seq xs) (any-effects? env xs))
-    ((Object ps _) (any? (fn (p) (match p ((Prop k v kk _) (if (%eq kk 0) (effects? env v) (any-effects? env (list k v)))) (else #t))) ps))
+    ((Object ps _) (any? (fn (p) (match p ((Prop k v kk _) (if (%le kk 0) (effects? env v) (any-effects? env (list k v)))) (else #t))) ps))
     ((BinaryChain seed steps) (if (effects? env seed) #t (step-effects? env steps)))
     (else (unknown-effects? e))))
 (define (unknown-effects? e) (-> (Expr) truth)

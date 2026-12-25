@@ -210,7 +210,7 @@
              (match p
                ((SpreadProp of _) (if (if (%null? have) (%null? open) #f) (st-spread env (st-of env of (quote ()))) (st-refuse env "a spread after other fields could replace them with fields its type leaves out: put it first")))
                ((Prop key v keykind kind)
-                (let* ((n (if (%eq keykind 0) (key-text key) (one-name env key))) (w (want-in ms index n)))
+                (let* ((n (if (%le keykind 0) (key-text key) (one-name env key))) (w (want-in ms index n)))
                   (cond ((str-is? kind (quote get)) (SObj (nm-put (once-only env have n) (plain-key env n) (SMem n (getter-gives env made v) 0 (GETTER))) open))
                         ((str-is? kind (quote set)) (SObj (nm-put have n (SMem n (setter-takes env (nm-or-nil have n) made v) 0 (ACCESSOR))) open))
                         (else (SObj (nm-put (if (any? (fn (m) (%eq (mem-hold m) (GETTER))) (mems-in have)) (once-only env have n) have) (plain-key env n) (SMem n (if (%null? w) (widened (st-of env v w)) (st-fit env v w)) 0 (WRITABLE))) open)))))))
@@ -248,7 +248,7 @@
   (match x
     ((Array items _) (if (any? spread? items) (st-refuse env "a spread in as const is not checked yet") (STup (map (fn (i) (st-const env i)) items) 1)))
     ((Object props _)
-     (SObj (mems-of (map (fn (p) (match p ((Prop k v kk _) (if (%eq kk 0) (SMem (plain-key env (key-text k)) (st-const env v) 0 1) (st-refuse env "computed names are not checked yet"))) (else (st-refuse env "a spread in as const is not checked yet")))) props)) (quote ())))
+     (SObj (mems-of (map (fn (p) (match p ((Prop k v kk _) (if (%le kk 0) (SMem (plain-key env (key-text k)) (st-const env v) 0 1) (st-refuse env "computed names are not checked yet"))) (else (st-refuse env "a spread in as const is not checked yet")))) props)) (quote ())))
     (else (st-of env x (quote ())))))
 
 (define (st-member env of key kind at called) (-> (SEnv ST Expr int int truth) ST)
@@ -489,7 +489,7 @@
          (app (item-binds env items ts each-is open)
               (if (%null? others) (quote ()) (binds-of env others (SRef (quote Array) (list (if (%null? ts) (st-items env t) (all-items (items-past ts items))))) open)))))
       ((ObjPat props others)
-       (if (%null? others) (concat-map (fn (x) (match x ((PropPat key a kk) (if (%eq kk 0) (binds-of env a (st-field env (gapless g t) (key-text key) #f) open) (st-refuse env "computed names are not checked yet"))))) props)
+       (if (%null? others) (concat-map (fn (x) (match x ((PropPat key a kk) (if (%le kk 0) (binds-of env a (st-field env (gapless g t) (key-text key) #f) open) (st-refuse env "computed names are not checked yet"))))) props)
            (app (binds-of env (ObjPat props (quote ())) t open) (binds-of env others (rest-of-object env t (concat-map (fn (x) (match x ((PropPat key _ kk) (rest-key env key kk)))) props)) open))))
       (else (st-refuse env "this pattern is not checked yet")))))
 (define (or-default env t v) (-> (SEnv ST Expr) ST)
