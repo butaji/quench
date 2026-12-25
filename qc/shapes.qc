@@ -425,7 +425,7 @@
  (gives called-body rterm) (takes expansion sxb rdef _ _) (takes called-body sxb rdef rterms _ _) (takes fn-binds-of rdefs) (gives fn-binds-of rbinds) (takes rewrite-call sxb ropnode sym rdeftab nameroom)
  (gives rewrite-call rterm) (takes kept-call ropnode sym rterms) (gives kept-call rterm) (takes tidy rterm) (gives tidy rterm) (takes tidy-let rbinds rterm)
  (gives tidy-let rterm) (takes occurs? rterm any) (takes any-named? nameset any) (gives occurs? truth) (gives any-named? truth) (takes only-use rowned (seq rbind) (seq rbind))
- (gives only-use (seq rbind)) (takes occ rterm any) (takes first-use? sym rterm) (takes first-arg sym rterms) (takes bind-actuals names rterms rterm) (gives bind-actuals rterm)
+ (gives only-use (seq rbind)) (takes occ rterm any) (takes first-use? sym rterm) (takes first-arg sym rterms) (takes bind-actuals names rterms rterm) (takes binds-apart? names rterms) (gives binds-apart? truth) (gives bind-actuals rterm)
  (type inl (pair rname (pair rlam (pair int (pair (or int (block (rest (or (lits 0) (seq (pair data int)))))) nil))))) (gives beta-now rterm) (takes beta-now sxb inl rterms) (takes inlinable rname rlam int) (gives inlinable inl) (takes beta-ok? names rterms _)
  (takes lone-nonatom names rterms nameval) (gives lone-nonatom nameval) (takes small-fn? rterm) (takes small-body? rterm) (takes later? rterm) (takes simp-pass sxb rterm)
  (gives simp-pass rterm) (gives simp rterm) (gives simp-node rterm) (gives simp-call rterm) (takes called-now sxb rnode rterms _) (gives called-now rterm)
