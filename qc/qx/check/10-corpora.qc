@@ -31,7 +31,7 @@
     ((aot) (app (READS (quote at-once)) (quote (qc/qx/ tests/aot))))
     ((wast) (app (program-reads (quote (x.wasm prelude printer))) (app (CORE) (quote (qc/kernel/wa qc/kernel/syntax/wa qc/kernel/syntax/core.qc qc/kernel/lib/ qc/qx/wasm-main.qc qc/qx/langs.qc tests/wast/ src/)))))
     ((tight) (app (program-reads (quote (x.lua prelude mix printer))) (app (LUA) (app (OFFLINE-READS) (quote (qc/kernel/hot.qc qc/qx/link.qc src/ tests/lua54/))))))
-    ((at-once) (app (READS (quote tight)) (app (program-reads (quote (x.js))) (quote (tests/lua-known-calls.lua tests/js-loops.js tests/js-loop-leaves.js tests/js-switch-unit.js tests/js-small-literals.js tests/js-identity.js)))))
+    ((at-once) (app (READS (quote tight)) (app (program-reads (quote (x.js))) (quote (tests/lua-known-calls.lua tests/js-loops.js tests/js-loop-leaves.js tests/js-switch-unit.js tests/js-small-literals.js tests/js-identity.js tests/lua-inner-handed.lua tests/lua-hot-fill.lua tests/js-host-arguments.js tests/js-typed-asked.js)))))
     ((wasm) (app (program-reads (quote (x.wasm prelude mix printer))) (app (CORE) (quote (tests/wasm/ qc/qx/link.qc src/)))))
     ((laws) (app (CORE) (app (LIB) (quote (qc/kernel/laws.qc qc/kernel/kernel-laws.qc)))))
     ((residual) (app (CORE) (quote (qc/kernel/residual/))))

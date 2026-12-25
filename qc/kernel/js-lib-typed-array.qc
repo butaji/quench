@@ -289,11 +289,11 @@
   (let ((n (ty-check-len o)))
     (if (%eq? n 0) -1
         (let ((at (ty-rel from n 0)))
-          (if (ty-byte-sought? o x) (ty-find-byte o x at)
+          (if (ty-byte-sought? o x) (ty-find-byte o x at n)
               (let ((r (ty-seek o at n 1 (fn (k v) (if (ty-valid? o k) (js-seq v x) 0))))) (if (%null? r) -1 (%car r))))))))
 (define (ty-byte-sought? o x) (if (int? x) (case (kind-index (ty-kind o)) ((1 2) #t) (else #f)) #f))
-(define (ty-find-byte o x at) (-> ((class typed) int int) int)
-  (let* ((off (ty-off o)) (p (ty-byte-find (ty-bytes o) x (%add off at) (%add off (ty-len o))))) (if (%lt p 0) -1 (%sub p off))))
+(define (ty-find-byte o x at n) (-> ((class typed) int int int) int)
+  (let* ((off (ty-off o)) (p (ty-byte-find (ty-bytes o) x (%add off at) (%add off (min-int n (ty-len o)))))) (if (%lt p 0) -1 (%sub p off))))
 (define (ty-last-start more n)
   (if (%null? more) (%sub n 1)
       (let ((i (ty-int-arg (%car more)))) (if (%lt i 0) (%add n i) (min-int i (%sub n 1))))))
@@ -306,7 +306,7 @@
   (let ((n (ty-check-len o)))
     (if (%eq? n 0) #f
         (let ((at (ty-rel from n 0)))
-          (if (ty-byte-sought? o x) (bool (%le 0 (ty-find-byte o x at))) (if (%null? (ty-seek o at n 1 (fn (k v) (ty-same-zero v x)))) #f #t))))))
+          (if (ty-byte-sought? o x) (bool (%le 0 (ty-find-byte o x at n))) (if (%null? (ty-seek o at n 1 (fn (k v) (ty-same-zero v x)))) #f #t))))))
 (define (ty-for-each o cb ta)
   (let* ((n (ty-check-len o)) (f (need-fn cb)))
     (begin (ty-loop n 0 (fn (k) (js-call f ta (list (ty-ref o k) k o)))) (quote ()))))
