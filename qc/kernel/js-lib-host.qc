@@ -69,7 +69,7 @@
     (JSRef (native-in (cur-realm) "wasi" 2 (fn (this args nt) (go (to-string (first args)) (let ((b (nth args 1))) (if (cls? b (quote typed)) (ty-bytes b) "")) (map wasi-word (drop args 2))))))))
 (define (wasi-word v) (-> (JSValue) int) (if (big? v) (big-int64 (to-big v)) (to-int32 v)))
 (define (host-promise p) (-> (JSValue) JSValue)
-  (if (cls? p (quote promise)) (match (promise-data p) ((Promise state v _ handled _) (mkarray (list state v handled)))) (quote ())))
+  (if (cls? p (quote promise)) (match p ((Promise state v _ handled _) (mkarray (list state v handled)))) (quote ())))
 (define (host-entry f) (-> (JSValue) JSValue)
   (let ((run (fn (x) (begin (js-call f (quote ()) (quote ())) 0))))
     (mkarray (list (%add CODE-BASE (%and (%word (%add CODE-BASE 4)) 4294967295)) (%addr run) (mkobj NULL (quote external) run)))))

@@ -1,0 +1,8 @@
+(data (JSObject (made mkobj) (starts 0 _ class (quote ()))) (JSObject (shape int) (proto int) (cls (class-name)) (data (or int nil))))
+(data (Pact (class pact)) (Pact (state (lits open done)) (count int pact-count)))
+(class date int)
+(define (mkobj proto cls data) (-> (int (class-name) int) (new JSObject)) (let ((o (%alloc 4))) (%store o 0 0) (%store o 1 proto) (%store o 2 cls) (%store o 3 data) o))
+(define (pact-done! p) (-> (Pact) int) (changes p) (begin (put-field! Pact state p (quote done)) (pact-count p)))
+(define (held o) (-> (JSObject) int) (if (%eq? (%load o 2) (quote pact)) (match o ((Pact _ n) n)) 0))
+(define (main k) (-> (int) int) (let ((p (Pact 7 (quote open) k))) (begin (pact-done! p) (%add (held p) (%load p 1)))))
+(main 1)
