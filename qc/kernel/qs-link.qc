@@ -90,6 +90,14 @@
                            (begin (say-hex! o (%add at (%load r 0))) (say-byte! o 32) (say-text! o name 0) (say-byte! o 32) (say-text! o (%load ops (%and k 65535)) 0)
                                   (if (%lt 0 l) (begin (say-byte! o 32) (say-text! o (base-of (%load lets (%sub l 1))) 0)) 0) (say-byte! o 10))))
                  (%load c 3)))))
+(define (say-num! o n) (-> (OutText int) int) (changes o) (if (%lt n 128) (say-byte! o n) (begin (say-byte! o (%or (%and n 127) 128)) (say-num! o (%shr n 7)))))
+;; Where each function lies, how long it is, and the places in it that hold an address: as 4 bytes from there, or as a whole word.
+(define (part-sites ps) (-> ((seq Placed)) sym)
+  (let ((o (OutText (%bytes-new 65536) 65536 0)))
+    (begin (each (fn (p) (let ((c (%load p 0)))
+                           (begin (say-num! o (%load p 1)) (say-num! o (%byte-len (%load c 1))) (say-num! o (len (%load c 2)))
+                                  (each (fn (r) (say-num! o (%add (%mul 2 (%load r 0)) (if (%load r 1) 1 0)))) (%load c 2))))) ps)
+           (%slice (%load o 0) 0 (%load o 2)))))
 (define (code-place where base c) (-> (WhereTab int data) data) (list (kid c 0) (%sub (place-named where (name-in-term (kid c 1))) base)))
 (define (export-row where r) (-> (WhereTab data) data)
   (if (%eq? (kid r 1) (quote const)) r
