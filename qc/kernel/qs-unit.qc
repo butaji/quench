@@ -135,7 +135,7 @@
 (define (read-in! cx imports term n) (-> (PCx (seq data) data int) Expr) (fills cx)
   (begin (global-slot! cx (quote ())) (global-slot! cx (quote ())) (each (fn (x) (count! cx TOPS x 1)) (quote (main kq.apply1 kq.main))) (group-open! cx (name-at cx INIT-NAME)) (each (fn (i) (begin (import! cx i) 0)) imports)
          (num! cx KINDED (if (%eq (num-at cx TYPED) 2) 1 0))
-         (let ((u (typed-bodies (rename cx (once-run (expr-of term printer-op?)))))) (begin (each (fn (i) (begin (rn-pop! cx (name-in-term (kid i 0))) 0)) imports) (prep cx (prune-top u n (if (%eq (num-at cx OPEN) 0) (quote ()) (app (kept-names u (kept-in u)) (os-names u)))) (rows-of u))))))
+         (let ((u (typed-bodies (once-run (rename cx (expr-of term printer-op?)))))) (begin (each (fn (i) (begin (rn-pop! cx (name-in-term (kid i 0))) 0)) imports) (prep cx (prune-top u n (if (%eq (num-at cx OPEN) 0) (quote ()) (app (kept-names u (kept-in u)) (os-names u)))) (rows-of u))))))
 (define (funcs-of cx) (-> (PCx) (seq data)) (map (fn (f) (kid f 1)) (lsort (code-at cx FUNCS) func-less?)))
 ;; The functions of a unit before they become bytes.
 (define (unit-forms term) (-> (data) data)

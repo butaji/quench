@@ -20,7 +20,7 @@
   (takes sn-wide snfact snfact) (gives sn-wide snfact) (takes sn-within snfact int int) (gives sn-within snfact) (takes sn-kind snfact int) (gives sn-kind snfact) (type snmore (seq (pair sym snfact)))
   (type snway (or nil (pair int snmore))) (type snways (pair snway snway)) (type snlook (-> (rterm) (or nil (pair any nil)))) (type snrun (pair snfact snst)) (type sntest (pair snways snst))
   (takes sn-walk snlook snst snfacts rterm) (gives sn-walk snrun) (takes sn-form snlook snst snfacts rnode) (gives sn-form snrun) (takes sn-changed snfacts snfacts snwaits) (gives sn-changed snwaits)
-  (takes sn-moved (seq (pair sym snfact)) (seq (pair sym snfact)) snwaits) (gives sn-moved snwaits) (takes sn-reads? snwaits rterm) (takes sn-own-name? sym) (takes sn-binds snlook snst snfacts rbinds)
+  (takes sn-moved (seq (pair sym snfact)) (seq (pair sym snfact)) snwaits) (gives sn-moved snwaits) (takes sn-reads? snwaits rterm) (takes sn-own-name? sym) (takes sn-binds snlook snst snfacts rbinds) (takes sn-shared snst snfacts rbinds) (gives sn-shared snfacts) (takes sn-told-let snlook snst snfacts rlet) (gives sn-told-let rterm)
   (gives sn-binds (pair (or nil (pair snfacts nil)) snst)) (takes sn-values snlook snst snfacts rbinds) (gives sn-values (pair (or nil (pair snfacts nil)) snst)) (takes sn-if snlook sntest snfacts rterm rterm)
   (gives sn-if snrun) (takes sn-branch snlook snst snfacts snway rterm) (gives sn-branch snrun) (takes sn-test snlook snst snfacts rterm) (gives sn-test sntest) (takes sn-either snlook sntest snfacts rterm rterm)
   (gives sn-either sntest) (takes sn-tried snlook snst snfacts snway rterm) (gives sn-tried sntest) (takes sn-kinds snlook snst snfacts rterm rterm rterm) (gives sn-kinds sntest) (takes sn-kinds-of snrun rterm)

@@ -319,7 +319,7 @@
 (define (word-said? i) (-> ((seq data)) truth) (if (head? i (quote word-name)) #t (if (head? i (quote is)) (if (sym? (kid i 1)) (not (%eq (%and (int-in-term (kid i 2)) KIND-FOLLOW) 0)) #f) #f)))
 (define (tells? k) (-> (int) truth) (not (%eq (%and k (%or KIND-FOLLOW (%or KIND-NUMBER KIND-KEPT))) 0)))
 (define (told-given! said b) (-> (Marks (seq data)) int) (fills said)
-  (each (fn (i) (if (head? i (quote given)) (each2 (fn (p k) (if (tells? (int-in-term k)) (tab-set said (name-in-term (if (pair? p) (kid p 0) p)) 1) 0)) (all-kids (kid b 2)) (all-kids (kids-from i 1))) 0)) (all-kids (kids-from b 3))))
+  (each (fn (i) (if (head? i (quote given)) (each2 (fn (p k) (if (tells? (kind-stated k)) (tab-set said (name-in-term (if (pair? p) (kid p 0) p)) 1) 0)) (all-kids (kid b 2)) (all-kids (kids-from i 1))) 0)) (all-kids (kids-from b 3))))
 (define (typed-load? i) (-> ((seq data)) truth) (if (head? i (quote =)) (if (%eq? (kid i 2) (quote load)) (%eq? (%kind (kid i 3)) (quote int)) #f) #f))
 (define (tagged-form? i) (-> ((seq data)) truth) (if (head? i (quote =)) (if (%eq? (kid i 2) (quote bor)) (%eq? (kid i 4) (%shl -1 48)) #f) #f))
 (define (homes-of-block b) (-> ((seq data)) (seq sym)) (app (map (fn (p) (name-in-term (if (pair? p) (kid p 0) p))) (all-kids (kid b 2))) (concat-map (fn (i) (if (head? i (quote =)) (list1 (name-in-term (kid i 1))) (quote ()))) (all-kids (kids-from b 3)))))

@@ -50,6 +50,8 @@
 (define (rn-pop! cx x) (-> (PCx sym) int) (fills cx) (let ((s (rn-stack cx x))) (if (pair? s) (rn! cx x (%cdr s)) 0)))
 (define (rn-pushes! cx xs nxs) (-> (PCx (seq sym) (seq sym)) int) (fills cx)
   (if (pair? xs) (if (pair? nxs) (begin (rn-push! cx (%car xs) (%car nxs)) (rn-pushes! cx (%cdr xs) (%cdr nxs))) 0) 0))
+;; A kind stands alone, or before the least and the most of the number.
+(define (kind-stated k) (-> (data) int) (int-in-term (if (pair? k) (kid k 0) k)))
 (define (int-in-term d) (if (%eq? (%kind d) (quote int)) d (fail (list (quote not-a-number) d))))
 (define (const-in d) (-> (data) data) (if (pair? d) (kid d 1) d))
 (define (start! cx label params cold) (-> (PCx sym (seq data) int) int) (fills cx)
