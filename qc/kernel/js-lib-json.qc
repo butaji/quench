@@ -298,7 +298,7 @@
   (if (if (%lt (%symbyte s 0) 0) 1 (if (jp-space? (%symbyte s 0)) 1 (jp-space? (%symbyte s (%sub (tlen s) 1)))))
       1
       (attempt (fn () (json-parse-plain rm s)) (fn (v) (obj? v)) (fn (why) #t))))
-(define (json-raw-json rm s)
+(define (json-raw-json rm s) (-> (Realm sym) JSObject)
   (begin
     (if (json-raw-bad? rm s) (throw-error (%load rm (R-SYNTAXERRP)) (js-error-text (quote invalid-source))) 0)
     (let ((o (mkobj NULL (quote rawjson) (quote ()))))

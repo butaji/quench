@@ -81,15 +81,26 @@
 (data (Turn bare) (TurnOf (run (-> (Env) Completion))))
 (data (Control bare) (ControlOf (v (or nil Env))))
 (data (Parsed bare) (ParsedOf (body (seq Tree))))
+<<<<<<< HEAD
 (data (Asked bare) (AskedOf (run (-> (Heat JSValue JSValue JSValue) (seq any)))))
+=======
+(data AskedUnit (AskedUnit (sc Scope) (kind sym) (home sym) (params (seq Tree)) (body Tree) (expr? Truth) (name (or sym nil)) (facts int)))
+(data (Asked bare) (AskedOf (run (-> (JSValue JSValue JSValue) (or nil AskedUnit)))))
+>>>>>>> origin/claude/sync
 (data (Cache bare) (CacheOf (v Site)))
 (data (Value bare) (ValueOf (v JSValue)))
 (data (Frame bare) (FrameOf (v Env)))
 (data (HotKey bare) (HotKeyOf (v JSObject)))
 (data (HotHeld bare) (HotHeldOf (v Env)))
+<<<<<<< HEAD
 (data (CalleeCode bare) (CalleeCodeOf (parts (seq any))))
 (data Written (Written (text Sentinel written-text) (sites Sites written-sites) (kind sym) (home sym) (name (or sym nil)) (types Types) (sc Scope) (alone Truth) (fields (or nil (-> (Env) JSValue)))))
 (data (Looked bare) (LookedOf (run (-> (Env) (seq any)))))
+=======
+(data (CalleeCode list) ((FnCode = code) (unit (or nil AskedUnit)) (start (seq Tree))))
+(data Written (Written (text Sentinel written-text) (sites Sites written-sites) (kind sym) (home sym) (name (or sym nil)) (goal Goal) (sc Scope) (alone Truth) (fields (or nil (-> (Env) JSValue)))))
+(data (Looked bare) (LookedOf (run (-> (Env) (or nil AskedUnit)))))
+>>>>>>> origin/claude/sync
 (data (Shell bare) (ShellOf (run (-> ((or nil Warm)) Routine))))
 (sig kid (-> (Tree int) Tree))
 (sig kids (-> (Tree int) (seq Tree)))
@@ -107,6 +118,11 @@
 (sig big? (-> (JSValue) Truth))
 (sig obj-shape-put (-> (JSObject Shape) Shape))
 (sig obj-slots-put (-> (JSObject Slots) Slots))
+(sig dict-of (-> (JSObject) (or Dict nil)))
+(sig dict-shape! (-> (JSObject Dict) Dict))
+(sig slots-room (-> (JSObject int) Slots))
+(sig move-slots (-> (Slots Slots int int) int))
+(sig shape-key (-> (Shape int) ShapeKey))
 (sig slot-put (-> (Slots int JSValue) JSValue))
 (sig name-key (-> (Tree) JSKey))
 (class arraybuffer ABuf)

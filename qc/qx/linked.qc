@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 (data (Compiler state) (Compiler (run (or nil (-> ((seq any) (-> () int) (-> () int)) (or nil int)))) (turn (or nil (-> ((seq any) (-> () int) (-> () int)) (or nil int)))) (from sym) (start (or nil (-> () (or nil (-> ((seq any) (-> () int) (-> () int)) (or nil int))))))))
 (define (mapped-in c) (-> (Compiler) int) (changes c) (if (%null? (%load c 3)) (begin (%store c 3 (%sys-link (%load c 2))) 0) 0))
 (define (started-in c) (-> (Compiler) int) (changes c)
@@ -5,6 +6,12 @@
 (define (code-of c turn unit) (-> (Compiler truth (seq any)) (-> (int) int)) (changes c)
   (begin (mapped-in c)
          (fn (x) (let* ((_ (started-in c)) (compile (if turn (%load c 1) (%load c 0))) (main (if (%null? compile) compile (compile unit statics-next code-next)))) (if (%null? main) 0 main)))))
+=======
+(data (Compiler state) (Compiler (run (or nil (-> (AskedUnit (-> () int)) (or nil int)))) (turn (or nil (-> (AskedUnit (-> () int)) (or nil int)))) (from sym)))
+(define (ready-in c) (-> (Compiler) int) (changes c) (if (%null? (%load c 0)) (let ((made (%sys-link (%load c 2)))) (begin (%store c 0 made) (%store c 1 made) 0)) 0))
+(define (code-of compile unit) (-> ((or nil (-> (AskedUnit (-> () int)) (or nil int))) AskedUnit) (-> (int) int))
+  (fn (x) (let ((main (if (%null? compile) compile (compile unit statics-next)))) (if (%null? main) 0 main))))
+>>>>>>> origin/claude/sync
 (define (hot-heat policy) (heat-by policy ""))
 (define (heat-by policy from) (if (%null? policy) policy (heat-from policy from)))
 (define (heat-from policy from)

@@ -1,0 +1,8 @@
+(define (DOOR-CASES) (-> () (seq (pair sym sym)))
+  (quote ((noname . without-a-type) (sourcenotype . without-a-type) (parm . without-a-type) (loadany . without-a-type) (anynosource . empty-facts) (addsym . wrong-type) (carint . without-a-type) (headint . wrong-type) (callint . wrong-type))))
+(define (door-law c) (-> ((pair sym sym)) Law)
+  (let ((r (run-one (list (qx) (quote show) (quote untyped-term) (cat (list "qc/qx/check/door/" (%car c) ".term"))))))
+    (Law (%symcat "door-refuses-" (%car c)) (if (%lt -1 (%find (outcome r) (cat (list "(" (%cdr c) " ")) 0)) #t (%symcat "the printer took " (%car c))))))
+(define (door-laws) (-> () (seq Law))
+  (%cons (Law (quote door-takes-typed-values) (if (%lt -1 (%find (outcome (run-one (list (qx) (quote show) (quote untyped-term) "qc/qx/check/door/typed.term"))) "(" 0)) "the printer refused a program whose values all have their type" #t))
+         (map door-law (DOOR-CASES))))

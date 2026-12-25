@@ -1,7 +1,7 @@
 (data DisplaySlots (DisplaySlots (locale sym) (style sym) (type sym) (fallback sym) (languageDisplay (or sym nil))))
 (class intl-display-names DisplaySlots)
 
-(define (install-intl-display r I)
+(define (install-intl-display r I) (-> (Realm JSObject) JSObject)
   (let* ((P (%load r (R-DNP)))
          (C (ctor I (quote DisplayNames) 2 P dn-ctor)))
     (begin

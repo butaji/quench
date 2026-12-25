@@ -107,6 +107,9 @@ impl Drop for Mem {
 impl Mem {
     pub fn new() -> Mem { Mem::at(0) }
 
+    /// A memory nothing collects, for a text that is read once and dropped: its whole heap is free from the start.
+    pub fn uncollected() -> Mem { let m = Mem::new(); m.set_st(S_LIMIT, W(m.heap().1)); m }
+
     /// A program's memory at fixed addresses, so an image can hold what its definitions made. With 0 the system chooses them.
     pub fn at(statics: u64) -> Mem {
         let m = Mem::reserved(statics);

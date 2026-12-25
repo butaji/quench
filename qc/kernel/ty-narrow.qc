@@ -16,7 +16,7 @@
 (define (numbered! st x) (%symcat x (%symcat (quote #) (%sys-text (fresh)))))
 (define (root-path! st x t) (Path (numbered! st x) AT-ROOT 0 (quote ()) (list1 t)))
 (define (stepped p s at name) (-> (Path int int sym) Path) (match p ((Path k _ _ _ _) (Path (%symcat k name) s at (list1 p) (quote ())))))
-(define (bare e) (-> (Expr) Expr) (match e ((Op op es) (case op ((%lift %runs) (if (one? es) (bare (%car es)) e)) (else e))) (else e)))
+(define (bare e) (-> (Expr) Expr) (match e ((Op op es) (case op ((%lift %runs) (if (one? es) (bare (%car es)) e)) ((%at) (bare (second es))) (else e))) (else e)))
 (define (path-of st e0 env) (-> (State Expr Env) (seq Path))
   (match (bare e0)
     ((Name x) (let ((b (local env x))) (if (pair? b) (match (%car b) ((Bound _ p _ _ _) p)) (quote ()))))
@@ -124,7 +124,7 @@
   (if (%lt n 0) n
       (match e
         ((Name _) (%sub n 1)) ((Lit _) (%sub n 1)) ((Fun ps _) (%sub n (%add 1 (len ps)))) ((Let bs b) (size-most b (fold (fn (c m) (size-most (bind-value c) (%sub m 1))) n bs)))
-        ((If a b c) (size-most a (size-most b (size-most c (%sub n 1))))) ((Do es) (sizes-most es (%sub n 1))) ((Op _ es) (sizes-most es (%sub n 1))) ((Apply f es) (sizes-most es (size-most f n)))
+        ((If a b c) (size-most a (size-most b (size-most c (%sub n 1))))) ((Do es) (sizes-most es (%sub n 1))) ((Op op es) (if (%eq? op PLACE-OP) (size-most (second es) n) (sizes-most es (%sub n 1)))) ((Apply f es) (sizes-most es (size-most f n)))
         ((Reset b) (size-most b (%sub n 1))) ((Shift _ b) (size-most b (%sub n 2))))))
 (define (sizes-most es n) (-> ((seq Expr) int) int) (fold (fn (e m) (size-most e m)) n es))
 (define (split-cases st f as env) (-> (State Expr (seq Expr) Env) Opened)

@@ -28,7 +28,8 @@
       (root (fn (xs) (%cons (%cons (names-in (keep sym? xs)) (types-in (keep data? xs) (keep (fn (x) (if (pair? x) (not (data? x)) 0)) xs))) (%cons (%cons (quote ()) (quote ())) (quote ())))))
       (boxed-names (fn (bx) (%car (%car bx))))
       (typed (fn (bx k) (let ((en (lookup (%car (%cdr (%cdr (%car bx)))) k))) (if en (tl en) 0))))
-      (told-at (fn (bx k) (let ((en (lookup (%cdr (%cdr (%cdr (%car bx)))) k))) (if en (tl en) 0))))
+      (told-or (fn (bx k none) (let ((en (lookup (%cdr (%cdr (%cdr (%car bx)))) k))) (if en (tl en) none))))
+      (told-at (fn (bx k) (told-or bx k 0)))
       (types-of (fn (bx) (%car (%cdr (%car bx)))))
       (flag (fn (tr i)
               (if (%null? tr) 1
@@ -132,10 +133,14 @@
       (let-known
        (fn (bx bs)
          (if (pair? bs) (let ((x (nth (%car bs) 0)) (e (nth (%car bs) 1))) (let-known (if (if (boxed? bx x) 1 (fn-form? e)) bx (kept-as bx x (type-of bx e))) (%cdr bs))) bx)))
-      (at-of (fn (bx i) (if (%eq? (%kind i) (quote int)) i (if (sym? i) (if (assq i (%cdr (%cdr bx))) -1 (let ((n (told-at bx i))) (if (%eq? (%kind n) (quote int)) n -1))) -1))))
+      (at-of
+       (fn (bx i)
+         (if (%eq? (%kind i) (quote int)) i
+             (if (sym? i) (if (assq i (%cdr (%cdr bx))) -1 (let ((n (told-or bx i -1))) (if (%eq? (%kind n) (quote int)) n -1)))
+                 (if (pair? i) (if (%eq? (%car i) (quote %add)) (let ((n (at-of bx (nth i 1)))) (if (%lt n 0) -1 (%sub -2 n))) -1) -1)))))
       (type-of
        (fn (bx e)
-         (if (sym? e) (if (boxed? bx e) 0 (type-now bx e))
+         (if (sym? e) (if (boxed? bx e) 0 (if (assq e (%cdr (%car (%cdr bx)))) (type-now bx e) (made-by bx (told-at bx e))))
              (if (pair? e)
                  (let ((h (%car e)))
                    (if (sym? h)
@@ -147,16 +152,24 @@
                        0))
                  0))))
       (end-of-all (fn (xs) (if (pair? (tl xs)) (end-of-all (tl xs)) (hd xs))))
+      (made-by (fn (bx m) (if (pair? m) (if (%eq? (hd m) (quote is%)) (type-of bx (tl m)) 0) 0)))
       (either-type (fn (a b) (if (%eq? a 0) 0 (if (%eq? b 0) 0 (l3 (quote or) a b)))))
       (sig-takes (fn (f) (if (pair? f) (if (%eq? (hd f) (quote ->)) (nth f 1) (quote ())) (quote ()))))
       (result-type (fn (f) (if (pair? f) (if (%eq? (hd f) (quote ->)) (nth f 2) 0) 0)))
       (word-type
        (fn (bx cs i)
-         (if (if (pair? cs) (%null? (%cdr cs)) 0)
-             (let ((c (typed bx (%car cs)))) (if c (word-in (c-fields c) (if (%lt i 0) i (if (headed? c) (if (%eq i (c-tag c)) -1 (if (%lt i (c-tag c)) i (%sub i 1))) i))) 0)) 0)))
+         (if (pair? cs)
+             (if (%eq? (%car cs) (quote state%)) (word-type bx (%cdr cs) i)
+                 (let ((w (shape-word bx (%car cs) i)) (more (keep (fn (c) (if (%eq? c (quote state%)) 0 1)) (%cdr cs)))) (if (%null? more) w (either-type w (word-type bx more i))))) 0)))
+      (shape-word
+       (fn (bx x i)
+         (let ((c (typed bx x))) (if c (word-in (c-fields c) (if (headed? c) (past-tag c i) i)) 0))))
+      (past-tag (fn (c i) (if (%lt i -2) (%add i 1) (if (%lt i 0) i (if (%eq i (c-tag c)) -1 (if (%lt i (c-tag c)) i (%sub i 1)))))))
       (word-in
        (fn (fs i)
-         (if (%null? fs) 0 (if (rest? (hd fs)) (field-type (hd fs)) (if (%lt i 0) 0 (if (%eq i 0) (field-type (hd fs)) (word-in (tl fs) (%sub i 1))))))))
+         (if (%null? fs) 0
+             (if (rest? (hd fs)) (field-type (hd fs))
+                 (if (%lt i -2) (word-in (tl fs) (%add i 1)) (if (%lt i 0) 0 (if (%eq i 0) (field-type (hd fs)) (word-in (tl fs) (%sub i 1)))))))))
       (block-shapes (fn (bx b) (let ((cs (shapes-in (types-of bx) (type-of bx b) 9))) (if (pair? cs) cs (quote ())))))
       (shapes-in
        (fn (t x n)
@@ -678,10 +691,18 @@
        (fn (prog)
          (if (pair? prog)
              (let ((f (%car prog)) (more (told-fns (%cdr prog))))
+               (if (number-named? f) (%cons (l3 (quote sig) (nth f 1) (nth f 2)) more)
                (if (if (pair? f) (if (%eq? (%car f) (quote define)) (pair? (nth f 1)) 0) 0)
                    (let ((ss (keep (fn (x) (if (pair? x) (%eq? (%car x) (quote ->)) 0)) (first-of (drop f 2) (if (%null? (drop f 3)) 1 2)))))
-                     (if (pair? ss) (%cons (l3 (quote sig) (hd (nth f 1)) (l3 (quote ->) (quote ()) (nth (hd ss) 2))) more) more)) more))
+                     (if (pair? ss) (%cons (l3 (quote sig) (hd (nth f 1)) (l3 (quote ->) (quote ()) (nth (hd ss) 2))) more) more))
+                   (if (made-word? f) (%cons (l3 (quote sig) (nth f 1) (l2 (quote is%) (hd (nth f 2)))) more) more))))
              (quote ()))))
+      (number-named? (fn (f) (if (pair? f) (if (%eq? (%car f) (quote define)) (if (sym? (nth f 1)) (if (pair? (drop f 2)) (%eq? (%kind (nth f 2)) (quote int)) 0) 0) 0) 0)))
+      (made-word?
+       (fn (f)
+         (if (pair? f)
+             (if (%eq? (%car f) (quote define))
+                 (if (sym? (nth f 1)) (if (pair? (drop f 2)) (if (pair? (nth f 2)) (if (sym? (hd (nth f 2))) (not (mem? (hd (nth f 2)) (quote (quote fn let let* if cond %cons quasiquote)))) 0) 0) 0) 0) 0) 0)))
       (append2 (fn (xs ys) (if (pair? xs) (%cons (%car xs) (append2 (%cdr xs) ys)) (end xs ys))))
       (mode (fn (prog) (if (pair? prog) (if (pair? (%car prog)) (hd (%car prog)) 0) 0)))
       (boxes (fn (prog) (root (nth (hd prog) 1))))

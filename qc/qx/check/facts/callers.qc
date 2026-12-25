@@ -1,0 +1,5 @@
+(define (held x) (fn (y) (if (%eq? (%kind y) (quote int)) (%add y 1) x)))
+(define (put-two x n) (%cons (hold-it x) n))
+(define (hold-it v) v)
+(define (main) (%cons ((held "a") 5) (%cons (put-two "b" 1) (put-two 7 2))))
+(main)

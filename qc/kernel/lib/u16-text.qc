@@ -1,5 +1,5 @@
 (define LETTERS (block-from (map-int (fn (c) (%symbytes (list1 c))) 0 128)))
-(define (letter c) (%load LETTERS c))
+(define (letter c) (-> (int) sym) (%load LETTERS c))
 (define (u16-cp-str cp) (if (%lt cp 128) (letter cp) (tbuild (utf8-push cp (quote ())))))
 
 (define MARK-SHIFT 4)
@@ -76,7 +76,7 @@
 
 (define (u16-at s i)
   (if (str-ascii? s) (if (%lt i 0) -1 (%symbyte s i)) (unit-at s i)))
-(define (unit-at s i)
+(define (unit-at s i) (-> (sym int) int)
   (let* ((p (u16-pos s i)) (b (%car p)) (c (%symbyte s b)))
     (if (if (< i 0) 1 (< c 0)) -1
         (let ((cp (u16-cp-at-byte s b c)))

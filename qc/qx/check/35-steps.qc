@@ -36,6 +36,8 @@
           (let ((s (self-applied "(residual (let () (quote (k mix))) ())" "((ucall (k mix)))")))
             (if (match s ((RetainedSyntax n) (< 0 n)) (else #f)) #t "did not reject retained self-application syntax")))
         (Law (quote projection-trailing) (if (verified-step? (step-state "(residual (let () 1) ()) 2")) "accepted two outputs" #t))
+        (let ((bad? (fn (f) (not (%eq? (unit-fault f) "")))))
+          (Law (quote unit-inputs-typed) (if (bad? (quote seen)) (if (bad? (quote (seen))) (if (bad? (quote (seen any))) (if (bad? (quote (seen (seq any)))) (not (bad? (quote (seen (seq SiteFact))))) "took a list of any") "took any") "took an input without a type") "took a bare name")))
         (Law (quote projection-unproved) (if (= 1 (unproved-in (quote (let ((x (Unproved why))) (quote (Unproved data)))))) #t "wrong count of unproved links"))
         (rejected-mix-law (quote erased-frame-store) "(residual (let () (if x (%slot! 0 4 v) v)) ())")
         (rejected-mix-law (quote erased-frame-read) "(residual (let () (%load (quote 0) 4)) ())")

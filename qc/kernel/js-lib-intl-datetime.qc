@@ -50,7 +50,7 @@
 (define (dtf-row-resolved F P) (-> (JSKey JSObject) (-> (JSValue) JSValue))
   (fn (t) (dtf-resolved (dtf-slots (dtf-this F t P)))))
 
-(define (install-intl-datetime r I F)
+(define (install-intl-datetime r I F) (-> (Realm JSObject JSKey) JSObject)
   (let* ((P (%load r (R-DTFP)))
          (C (ctor I (quote DateTimeFormat) 0 P (dtf-row-ctor F P))))
     (begin

@@ -1,0 +1,1 @@
+(fn (x) (%add (quote a) 1))

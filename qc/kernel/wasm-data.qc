@@ -1,3 +1,4 @@
+(data (Value bare) (ValueOf (v WVal)))
 (data (WVal bare) (AnInt (v int)) (AFloat (v float)) (ANull (v nil)) (AnObj (v Obj)))
 (data (Obj (made obj-new func-new vec)) (Obj (type int) (run (or nil Routine)) (home (or nil Frame)) (rest items WVal)))
 (data (Frame (made frame-new root-frame)) (Frame (inst Inst) (tail (or nil Obj)) (rest slots WVal)))
@@ -6,9 +7,14 @@
 (data (Turn bare) (TurnOf (run DoneRun)))
 (data SiteNote (SiteNote (at int)))
 (data (Control bare) (ControlOf (v WVal)))
-(data (Looked bare) (LookedOf (run (-> (Frame) (seq any)))))
+(data AskedUnit (AskedUnit (u Unit)))
+(data (Looked bare) (LookedOf (run (-> (Frame) (or nil AskedUnit)))))
 (data (DoneRun bare) (DoneRunOf (run (-> (Frame WVal WVal WVal WVal WVal WVal (seq WVal)) WVal Answer))))
 (data (Parsed bare) (ParsedOf (of WMod)))
+<<<<<<< HEAD
+=======
+(data (Asked bare) (AskedOf (run (-> (WVal WVal WVal) (or nil AskedUnit)))))
+>>>>>>> origin/claude/sync
 (data (Code bare) (CodeOf (run (-> (Env) WVal Answer))))
 (data (Act bare) (ActOf (run (-> (Env) WVal Answer))))
 (data (Raised bare) (RaisedIs (v (or (pair (lits trap link bad) sym) (pair (lits throw) Obj)))))

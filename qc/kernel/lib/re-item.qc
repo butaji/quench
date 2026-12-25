@@ -57,7 +57,7 @@
 (sig pat-gmatch-next (-> (sym sym int int) (or ReBad ReFound)))
 (define (UNI-PAIR) 2)
 (define (uni-in? b c) (uni-bisect b c 0 (%shr (%len b) 1)))
-(define (uni-bisect b c lo hi)
+(define (uni-bisect b c lo hi) (-> ((block (rest int)) int int int) truth)
   (if (%le hi lo) 0
       (let* ((mid (%shr (%add lo hi) 1))
              (a (%load b (%mul (UNI-PAIR) mid)))

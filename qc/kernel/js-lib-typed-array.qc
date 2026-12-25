@@ -207,7 +207,7 @@
         (bi0 (quote reverse) 0 this-typed ty-reverse)))
 (define (ty-install-methods rm TAP)
   (begin (def-builtins TAP (ty-new-rows rm)) (def-builtins TAP (ty-read-rows))))
-(define (ty-install-iters rm TAP)
+(define (ty-install-iters rm TAP) (-> (Realm JSObject) JSObject)
   (begin
       (def-builtins TAP (list (bi0 (quote keys) 0 this-typed (fn (o) (ty-iter rm o (quote keys))))
                               (bi0 (quote entries) 0 this-typed (fn (o) (ty-iter rm o (quote entries))))
@@ -397,7 +397,7 @@
 (define (typed-absorb-key k) (match k ((KeyIndex _) 1) ((KeyName s) (ty-canon? s)) (else 0)))
 (define (typed-define o k d) (-> ((class typed) JSKey Desc) Truth)
   (match k ((KeyIndex i) (if (ty-valid? o i) (typed-define-at o k i d) #f)) (else #f)))
-(define (typed-define-at o k i d)
+(define (typed-define-at o k i d) (-> ((class typed) JSKey int Desc) Truth)
   (cond ((ty-immutable? (ty-buf o)) (ord-check (typed-entry o k) d))
         ((if (desc-has? d 512) (not (desc-has? d 4)) 0) #f)
         ((if (desc-has? d 256) (not (desc-has? d 2)) 0) #f)

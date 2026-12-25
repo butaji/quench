@@ -48,16 +48,17 @@ fn prelude() -> Result<[String; 2], String> {
 
 const LAYOUT: &str = include_str!("../qc/kernel/layout.qc");
 
-/// The program SRC inside the prelude, as one text.
-fn whole(src: &[u8]) -> Result<String, String> {
+/// The program SRC inside the prelude, as one form in M.
+fn whole(m: &Mem, src: &[u8]) -> Result<W, String> {
     let program = std::str::from_utf8(src).map_err(|e| e.to_string())?;
-    Ok(prelude()?.iter().fold(program.to_string(), |body, part| format!("(let ({part})\n{body}\n)")))
+    let text = prelude()?.iter().fold(program.to_string(), |body, part| format!("(let ({part})\n{body}\n)"));
+    if let [form] = read(m, text.as_bytes())?[..] { Ok(form) } else { Err("a program is one expression".into()) }
 }
 
 /// Walks the program SRC and gives its value as SAY makes it a text.
 pub fn run_source(src: &[u8], say: fn(W) -> String) -> Result<String, String> {
     let m = Mem::new();
-    let [form] = read(&m, whole(src)?.as_bytes())?[..] else { return Err("a program is one expression".into()) };
+    let form = whole(&m, src)?;
     walk::run(form, m, say)
 }
 

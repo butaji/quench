@@ -68,7 +68,7 @@
       (else 0))))
 (define (re-range-word a z from)
   (let ((lo (max-int 0 (%sub a from))) (hi (min-int 31 (%sub z from)))) (if (%lt hi lo) 0 (%shl (%sub (%shl 1 (%add 1 (%sub hi lo))) 1) lo))))
-(define (re-tab-word b i from w)
+(define (re-tab-word b i from w) (-> ((block (rest int)) int int int) int)
   (if (if (%lt i (%len b)) (%lt (%load b i) (%add from 32)) #f)
       (re-tab-word b (%add i (UNI-PAIR)) from (%or w (re-range-word (%load b i) (%load b (%add i 1)) from))) w))
 (define (re-items-word items from) (fold (fn (it w) (%or w (re-item-word it from))) 0 items))
@@ -117,7 +117,7 @@
   (fn (s lo r m)
     (if (if (%lt lo (%load r at)) #f (%le lo (%load r (%add at 1)))) NO
         (let ((e (run s lo r m))) (begin (if (%lt e 0) (re-set2 r at lo (re-far wide s lo NO)) 0) e)))))
-(define (re-set2 r a x z) (changes r) (begin (%store r a x) (%store r (%add a 1) z) 0))
+(define (re-set2 r a x z) (-> (ReRegs int int int) int) (changes r) (begin (%store r a x) (%store r (%add a 1) z) 0))
 (define (re-undo2 r a x z e) (-> (ReRegs int int int int) int) (changes r) (begin (if (%lt e 0) (re-set2 r a x z) 0) e))
 (define (re-kept ids clear step) (-> ((seq int) bool ReStep) ReStep)
   (if (%null? ids) step
@@ -271,7 +271,7 @@
   (match prog
     ((ReProgOf step _ n r memos _ _)
       (let* ((e (step s i (re-clean r 0) (re-memos memos)))) (if (%lt e 0) #f (%cons e (re-caps r 0 (%mul 2 n))))))))
-(define (re-caps r a end)
+(define (re-caps r a end) (-> (ReRegs int int) (seq (or nil int (pair int int))))
   (if (%eq a end) (quote ())
       (let ((z (%load r (%add a 1))))
         (%cons (cond ((%eq z NO) (quote ())) ((%lt z 0) (%load r a)) (else (%cons (%load r a) z))) (re-caps r (%add a 2) end)))))

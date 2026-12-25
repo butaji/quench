@@ -198,7 +198,7 @@
   (let* ((run (valued-run fs)) (start (Start (quote ()) (quote ()) 0 0 run)) (rest (drop fs (len run))))
     (FieldInit (fn (o) (if (obj? o) (begin (tmpl-apply o ts) (start-apply start o) (each (fn (x) (define-field o x)) rest) 0) 0))
                (if (if (%null? ts) (%null? rest) #f) start (quote ())))))
-(define (start-known heat v) (-> (Heat JSValue) (seq any)) (changes heat)
+(define (start-known heat v) (-> (Heat JSValue) (seq Tree)) (changes heat)
   (if (cls? v (quote fieldinit))
       (let ((s (%load (%load v 3) 1)))
         (if (%null? s) s

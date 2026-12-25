@@ -119,23 +119,31 @@
 (define (text-at? t from end) (-> (Tree int int) truth) (let ((x (node-text t))) (if (%null? x) #f (match x ((Excerpt p) (if (%eq (%car (%cdr p)) from) (%eq (%cdr (%cdr p)) end) #f)) (else #f)))))
 (define (node-text t) (-> (Tree) (or Sentinel nil))
   (case (tag t) ((FuncDecl) (extent-in (kid t 7))) ((FuncExpr) (extent-in (kid t 6))) ((Arrow) (extent-in (kid t 5))) ((For) (extent-in (kid t 6))) ((While DoWhile) (extent-in (kid t 4))) (else (quote ()))))
-(define (fn-unit t kind home name sc) (-> ((or Tree nil) sym sym (or sym nil) Scope) (seq any))
-  (cond ((%null? t) (quote ())) ((%eq? (tag t) (quote Arrow)) (list (unit-sc sc t) kind home (kids t 1) (arrow-body t) (flag? (kid t 3)) name (fact-at t 6))) (else (list (unit-sc sc t) kind home (kids t 2) (kid t 3) #f name (fact-at t 8)))))
-(define (laid-unit u facts) (-> ((seq any) (seq any)) (seq any))
+(define (fn-unit t kind home name sc) (-> ((or Tree nil) sym sym (or sym nil) Scope) (or nil AskedUnit))
+  (cond ((%null? t) (quote ())) ((%eq? (tag t) (quote Arrow)) (AskedUnit (unit-sc sc t) kind home (kids t 1) (arrow-body t) (flag? (kid t 3)) name (fact-at t 6))) (else (AskedUnit (unit-sc sc t) kind home (kids t 2) (kid t 3) #f name (fact-at t 8)))))
+(define (laid-unit u facts) (-> ((or nil AskedUnit) (seq SiteFact)) (or nil AskedUnit))
   (if (if (%null? u) #t (%null? facts)) u
-      (let* ((at (by-line facts)) (ps (laid-each (piece u 3) at (quote ()))) (body (laid (piece u 4) at (%cdr ps))))
-        (list (scopes-on (rev (%cdr body)) (piece u 0)) (piece u 1) (piece u 2) (%car ps) (%car body) (piece u 5) (piece u 6) (piece u 7)))))
-(define (scopes-on ss sc) (-> ((seq any) any) any) (if (%null? ss) sc (%cons (list (quote learned) ss) sc)))
-(define (laid t facts ss)
+      (match u
+        ((AskedUnit sc kind home params body expr? name own)
+         (let* ((at (by-line facts)) (ps (laid-each params at (quote ()))) (laid-body (laid body at (%cdr ps))))
+           (AskedUnit (scopes-on (rev (%cdr laid-body)) sc) kind home (%car ps) (%car laid-body) expr? name own))))))
+(define (scopes-on ss sc) (-> ((seq Scope) Scope) Scope) (if (%null? ss) sc (%cons (Learned ss) sc)))
+(define (laid t facts ss) (-> (Tree _ (seq Scope)) (pair Tree (seq Scope)))
   (if (not (pair? t)) (%cons t ss)
-      (case (%car t)
+      (case (tag t)
         ((str extent) (%cons t ss))
+<<<<<<< HEAD
         ((Member) (if (%eq? (piece t 3) 1) (laid-elem t facts ss) (laid-member t facts ss)))
         ((New) (if (int? (piece t 3)) (laid-new t facts ss) (laid-each t facts ss)))
         ((PropPat PropTarget) (laid-prop t facts ss))
+=======
+        ((Member) (if (int? (kid t 5)) (laid-member t (int-part t 5) facts ss) (laid-each t facts ss)))
+        ((New) (if (int? (kid t 3)) (laid-new t (int-part t 3) facts ss) (laid-each t facts ss)))
+>>>>>>> origin/claude/sync
         (else (laid-each t facts ss)))))
-(define (laid-each ts facts ss)
+(define (laid-each ts facts ss) (-> ((seq Tree) _ (seq Scope)) (pair (seq Tree) (seq Scope)))
   (if (pair? ts) (let* ((a (laid (%car ts) facts ss)) (b (laid-each (%cdr ts) facts (%cdr a)))) (%cons (%cons (%car a) (%car b)) (%cdr b))) (%cons ts ss)))
+<<<<<<< HEAD
 (define (unplaced at) (if (int? at) (if (%lt at 0) -1 0) 0))
 (define (laid-member t facts ss)
   (let* ((of (laid (piece t 1) facts ss)) (h (fact-laid (tbl-get facts (line-at t) (quote ())) (%cdr of))))
@@ -158,6 +166,34 @@
           (%cons (list (quote seen) (piece h 1) (piece h 2) (piece h 3) (piece h 4) (piece h 5)
                        (list (piece c 1) (piece c 2) (len ss) (piece u 1) (piece u 2) (%car ps) (%car body) (if (piece u 5) 1 0) (piece u 6) (piece u 7) (piece u 8)) (piece h 7) (piece h 8))
                  (%cdr body))))))
+=======
+(define (laid-member t line facts ss) (-> (Tree int _ (seq Scope)) (pair Tree (seq Scope)))
+  (let* ((of (laid (kid t 1) facts ss)) (h (fact-laid (tbl-get facts line (quote ())) (%cdr of))))
+    (%cons (list (quote Member) (%car of) (kid t 2) (kid t 3) (kid t 4) (%car h)) (%cdr h))))
+(define (laid-new t line facts ss) (-> (Tree int _ (seq Scope)) (pair Tree (seq Scope)))
+  (let* ((of (laid (kid t 1) facts ss)) (as (laid-each (kids t 2) facts (%cdr of))) (h (fact-laid (tbl-get facts line (quote ())) (%cdr as))))
+    (%cons (list (quote New) (%car of) (%car as) (%car h)) (%cdr h))))
+(define (by-line facts) (tbl-of (map (fn (h) (match h ((SiteFact line _ _ _ _ _ _) (%cons line h)))) facts)))
+(define (fact-laid h ss) (-> ((or nil SiteFact) (seq Scope)) (pair Tree (seq Scope)))
+  (if (%null? h) (%cons h ss)
+      (match h
+        ((SiteFact line name shape slot hops c kind)
+         (let ((r (callee-laid c ss))) (%cons (list (quote seen) line name (place-held shape) slot (map hop-tree hops) (%car r) kind) (%cdr r)))))))
+(define (place-held h) (match h ((HeldAt at) at)))
+(define (hop-tree h) (-> (Hop) Tree)
+  (match h ((Hop over at shape slot meta holder) (list (quote hop) (place-held over) at (place-held shape) slot (place-held meta) (place-held holder))) ((Answer c) (list (quote answer) (place-held c)))))
+(define (callee-laid c ss) (-> ((or nil Callee) (seq Scope)) (pair Tree (seq Scope)))
+  (if (%null? c) (%cons c ss)
+      (match c
+        ((Callee who at code seen)
+         (match code
+           ((FnCode unit start)
+            (if (%null? unit) (%cons (if (%lt at 0) (list (place-held who) at) (quote ())) ss)
+                (match unit
+                  ((AskedUnit sc kind home params body expr? name facts)
+                   (let* ((here (by-line seen)) (ps (laid-each params here (%cons sc ss))) (to (laid body here (%cdr ps))))
+                     (%cons (list (place-held who) at (len ss) kind home (%car ps) (%car to) (if expr? 1 0) name facts start) (%cdr to))))))))))))
+>>>>>>> origin/claude/sync
 (define (js-unit sc kind home params body expr? name facts) (-> (Scope sym sym (seq Tree) Tree Truth (or sym nil) int) (-> (Routine) Routine))
   (let* ((made ((fn-shell kind home params body expr? name facts (compiled-sc sc)) (quote ()))) (mk (if (if (ctor-home? home) #t (wrapped? kind sc)) made (settling made)))) (fn (cold) mk)))
 (define (other-loop heat cold unit) (-> (Heat Turn Looked) Turn) cold)
@@ -171,8 +207,13 @@
            (if (if (%null? heat) #t (%lt 0 (%and (node-facts s) OF-PAUSE))) plain
                (spun heat (spot-new heat (loop-asked heat (sites-now) text types sc labels)) plain go)))
           (else plain)))))
+<<<<<<< HEAD
 (define (loop-unit t sc labels) (-> ((or Tree nil) Scope (seq sym)) (seq any))
   (if (%null? t) t (list (unit-sc sc t) (quote loop) (quote %home-none) (map (fn (l) (list (quote Ident) (list (quote str) l) 0)) labels) t #f (quote ()) 0)))
+=======
+(define (loop-unit t sc) (-> ((or Tree nil) Scope) (or nil AskedUnit))
+  (if (%null? t) t (AskedUnit (unit-sc sc t) (quote loop) (quote %home-none) (quote ()) t #f (quote ()) 0)))
+>>>>>>> origin/claude/sync
 (define (heat-in p) (-> ((or nil Spot)) (or nil Heat)) (if (%null? p) p (%load p 4)))
 (define (paused? p env) (-> ((or nil Spot) Env) truth) (fills p) (if (%null? p) #f (if (ticking (%load p 4)) #f (begin (%store p 3 env) #t))))
 (define (spun heat p plain go) (-> (Heat Spot Turn (-> (Env (or nil Spot)) Completion)) Turn) (changes heat) (fills p)
@@ -211,7 +252,7 @@
 (define (hot-of? f h) (-> (Value Hot) bool) (let ((g (%load (%load h 1) 1))) (if (%null? g) #f (if (%eq? f g) #t #f))))
 (define (hot-env h) (-> (Hot) (or nil Frame)) (let ((key (%load h 1))) (if (%null? (%load key 1)) (quote ()) (%load key 2))))
 (define (body-cost look written) (-> (Look Written) int) (let ((n (%shr (extent-size (written-text written)) 2))) (if (%lt n INLINE-ROOM) n INLINE-ROOM)))
-(define (callee-from look written who env) (-> (Look Written Held Frame) any)
+(define (callee-from look written who env) (-> (Look Written Held Frame) (or nil Callee))
   (match look
     ((Look heat _ _ left path)
      (match written
@@ -221,10 +262,14 @@
               (let* ((t (with-layouts heat (written-tree written))) (rest (less-nodes t left)))
                 (if (%lt 0 rest)
                     (let ((at (env-kept env)))
+<<<<<<< HEAD
                       (list (quote callee) who at (list (quote code) (app (fn-unit t kind home name sc) (list1 (if (%null? fields) fields (start-known heat (fields (%block-at EMPTY-ENV at))))))) (seen-at (Look heat (quote ()) EMPTY rest (%cons mark path)) sites text t (tl t))))
+=======
+                      (Callee who at (FnCode (fn-unit t kind home name sc) (if (%null? fields) fields (start-known heat (fields (%block-at EMPTY-ENV at))))) (seen-in (Look heat (quote ()) EMPTY rest (%cons mark path)) sites (tl t))))
+>>>>>>> origin/claude/sync
                     (quote ()))))))))))
-(define (fixed-callee look f) (-> (Look Value) any)
-  (let ((i (known-code f))) (if (%eq i 0) (quote ()) (list (quote callee) (block-held (look-heat look) f) (%sub 0 i) (quote (code ())) (quote ())))))
+(define (fixed-callee look f) (-> (Look Value) (or nil Callee))
+  (let ((i (known-code f))) (if (%eq i 0) (quote ()) (Callee (block-held (look-heat look) f) (%sub 0 i) (FnCode (quote ()) (quote ())) (quote ())))))
 (define (inlined u sc) (-> (Tree Scope) JSFn)
   (if (if (%null? u) #t (%lt (int-part u 1) 0)) (if (%null? u) no-code (known-run (%sub 0 (int-part u 1))))
       (let ((ss (scopes-of sc)))

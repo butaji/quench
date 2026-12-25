@@ -77,7 +77,7 @@
   (if (cls? v (quote proxy)) (let ((p (%load v 3))) (mkarray (list (px-target p) (px-handler p)))) (quote ())))
 (define (host-rejected w) (-> (World) JSValue)
   (let ((ps (%load w (W-UNHANDLED)))) (begin (unhandled-clear! w) (mkarray (rev ps)))))
-(define (unhandled-clear! w) (changes w) (begin (%store w (W-UNHANDLED) (quote ())) 0))
+(define (unhandled-clear! w) (-> (World) int) (changes w) (begin (%store w (W-UNHANDLED) (quote ())) 0))
 (define (host-rows) (-> () (seq Builtin))
   (list (Builtin "call" 7 (listed (fn (this args nt) (whole-num (%sys-call (host-int (first args)) (map host-arg (rest-of args)))))))
         (Builtin "wasi" 4 (listed (fn (this args nt) (host-wasi (map host-texts (take args 3)) (map to-int32 (iterate-list (nth args 3)))))))

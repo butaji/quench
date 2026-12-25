@@ -57,9 +57,9 @@
   (kind-of (-> (sym) Slot)) (keep-kind (-> (sym sym int) int)) (ending (-> (int) Slot)) (keep-end (-> (int Slot) int))
   (path (-> () (seq Told))) (keep-path (-> ((seq Told)) int)) (mode int) (look (-> (int) int)) (left Tree) (came Tree)
   (start (-> () int)) (stop (-> (int int) int)) (lean (-> (int) int)) (sure (-> (int) (seq Proof))) (keep-sure (-> (int Proof) int))
-  (named (-> (int sym) int)) (shared (-> (sym) int)) (blame (-> (int) int)) (mades (-> (int) (seq Val))) (keep-made (-> (int Val) int)) (wrote (-> (Val) int)) (gives (-> (sym) sym))))
+  (named (-> (int sym) int)) (shared (-> (sym) int)) (blame (-> (int) int)) (mades (-> (int) (seq Val))) (keep-made (-> (int Val) int)) (wrote (-> (Val) (seq (pair int int)))) (gives (-> (sym) sym))))
 (cells J-CONSTANT J-SPENT J-NEXT J-KIND J-KEEP-KIND J-ENDING J-KEEP-END J-PATH J-KEEP-PATH J-MODE J-LOOK J-LEFT J-CAME J-START J-STOP J-LEAN J-SURE J-KEEP-SURE J-NAMED J-SHARED J-BLAME J-MADES J-KEEP-MADE J-WROTE J-GIVES) (define LOOKS-MOST 250)
-(define (judging st fuel own more left came shared wrote go) (-> (sxb int int int Tree Tree Tree (-> (Val) int) (-> (Judge) Met)) Verdict)
+(define (judging st fuel own more left came shared wrote go) (-> (sxb int int int Tree Tree Tree (-> (Val) (seq (pair int int))) (-> (Judge) Met)) Verdict)
   (let ((c (Scratch fuel 1 (Bare) (Bare) (quote ()) 0 (Outermost) NEVER (Bare) (Bare) (Bare) shared 0 (Bare))))
     (let ((r (go (Judge
       (fn (x) (if (const? st x) (list1 (cval st x)) (quote ())))

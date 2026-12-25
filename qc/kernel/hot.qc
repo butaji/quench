@@ -1,4 +1,5 @@
 (data (RowMap bare) (RowsAt (v (or nil (pair (pair int (pair sym (seq data))) (pair RowMap RowMap))))))
+<<<<<<< HEAD
 (define (unit-compiler spec lower made names links helpers) (-> ((-> ((-> (any any any) data) (seq (seq data))) data) (-> (data int int int data) data) (-> (any any any) data) (seq (pair sym (seq sym))) RowMap (seq (seq data))) (-> ((seq data) (-> () int) (-> () int)) data))
   (fn (unit next code-at)
     (let ((code (spec made (unit-facts names unit))))
@@ -12,6 +13,20 @@
         ((%null? unit) (unit-arity-error "missing unit input"))
         (else (let ((n (%car names)))
           (%cons (%cons (%car n) (%cons (%car unit) (%cdr n))) (unit-facts (%cdr names) (%cdr unit)))))))
+=======
+(define (unit-compiler spec lower made names links helpers) (-> ((-> ((-> (any any any) data) (seq (seq data))) data) (-> (data int int sym) data) (-> (any any any) data) (seq (pair sym (or nil (pair (lits syntax) nil)))) RowMap (seq (seq data))) (-> ((block (rest data)) (-> () int)) data))
+  (fn (unit next)
+    (let ((code (spec made (unit-facts names unit 0))))
+      (if (head-is? code (quote mix-error)) (not-made code) (entered lower (list (quote world) (%cons (quote proven) (app helpers (rows-named links (names-in code (quote ())) (quote ())))) code) next (next))))))
+(define (entered lower program next at)
+  (let ((low (lower program (%state) at "")))
+    (cond ((head-is? low (quote clif-error)) (not-made low)) ((%eq at (next)) (%sys-emit low)) (else (entered lower program next (next))))))
+(define (not-made why) (-> (data) data) (begin (%sys-out 2 (%symcat "quench: a hot function could not be compiled: " (%symcat (%sys-show why) "\n"))) (%exit 70)))
+(define (unit-facts names unit i) (-> ((seq (pair sym (or nil (pair (lits syntax) nil)))) (block (rest data)) int) (seq (seq data)))
+  (cond ((%null? names) (if (%eq (%len unit) i) (quote ()) (unit-arity-error "extra unit input")))
+        ((%le (%len unit) i) (unit-arity-error "missing unit input"))
+        (else (let ((n (%car names))) (%cons (%cons (%car n) (%cons (%load unit i) (%cdr n))) (unit-facts (%cdr names) unit (%add i 1)))))))
+>>>>>>> origin/claude/sync
 (define (unit-arity-error why) (begin (%sys-out 2 why) (%exit 1)))
 (define (row-name r i) (text-or-empty (nth r i)))
 (define (row-fn? r) (%eq? (nth r 1) (quote fn)))
