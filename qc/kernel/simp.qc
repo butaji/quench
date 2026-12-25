@@ -158,7 +158,7 @@
 (define (known-by st) (%cons (fn (e) (known-const st e)) (%cons (%load st R-GIVES) NOTHING-BEYOND)))
 (define (cval st e) (cond ((pair? e) (item e 1)) ((sym? e) (let ((c (const-of st e))) (if c (%car c) e))) (else e)))
 (define (can-forward? st v e b) (if (if (ctor-name? v) (made-here? e) #f) #f (if (if (known-by-name? st v e) (not (if-term? b)) #f) #f (first-use? v b))))
-(define (known-by-name? st v e) (if (facts-same? (facts-named v) ANY-FACTS) #f (facts-same? (facts-given (%load st R-GIVES) e) ANY-FACTS)))
+(define (known-by-name? st v e) (if (%lt (fact-mark-at v) 1) #f (%eq (facts-kinds (facts-given (%load st R-GIVES) e)) KD-ALL)))
 (define (simp-let st v e b) (changes st)
   (let ((self (if (fn-term? e) (occ v e) 0)))
     (let ((n (%sub (uses st v) (%add self 1))))
