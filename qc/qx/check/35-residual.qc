@@ -159,7 +159,7 @@
 (define (residual-groups) (-> () (seq (pair sym (-> (sym) (seq Law)))))
   (list (%cons (quote ends-laws) ends-laws) (%cons (quote parser-p1-laws) parser-p1-laws)
         (%cons (quote residual-p1-laws) residual-p1-laws) (%cons (quote typed-laws) typed-laws)
-        (%cons (quote step-laws) step-laws)))
+        (%cons (quote step-laws) step-laws) (%cons (quote whole-laws) whole-laws)))
 (define (residual-groups-for w)
   (if (%eq? w (quote residual-laws)) (residual-groups)
       (keep (fn (g) (%eq? (%car g) w)) (residual-groups))))

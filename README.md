@@ -116,7 +116,7 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 
 ## TypeScript
 
-`quench app.ts` runs with no build step. A `.ts` file that imports or exports is a module, as is every `.mts` file; any other `.ts` file is a script. Running a file does not check its types: `qx types app.ts` does, and refuses what it cannot prove.
+`quench app.ts` runs with no build step. A `.ts` file that imports or exports is a module, as is every `.mts` file; any other `.ts` file is a script. Running a file does not check its types: `qx types app.ts` does, and refuses what it cannot prove. A file that starts with `"use sound"` may also claim what no type proves, and each claim is tested as the program runs: `x!`, `JSON.parse(text) as T`, and `x as T` where `T` is a plain type such as `"low" | "high" | number`. A claim that does not hold throws a TypeError. `T` may be made of plain types, arrays, tuples, records, unions, `keyof`, and object types and interfaces declared in that file, or be `Error`; another class, a function or a generic type cannot be tested, so the checker refuses that cast. Node and `tsc` read the same file and ignore the word.
 
 `number` makes a program faster and never changes its answers. A variable that the types show to hold a float stays a raw float, so arithmetic skips the whole-number test that JS needs after each step. A value that breaks its annotation takes the JS path ([tests/ts-types.ts](tests/ts-types.ts)).
 
@@ -179,7 +179,7 @@ target/quench-dev --no-jit app.lua                # the second mode: no machine 
 | `qx show jones-places FILE` | List the type checker findings for generated JS or Lua functions counted by the second field of `qx show jones FILE`. P1 includes the runtime bindings from the language entry point. An unbound operand in a generated function fails the Jones measurement before baseline subtraction. |
 | `qx check jones-lua` / `qx check jones-js` | Require zero residual syntax and zero untyped places in each fixture, including the empty program and paired QC reference. Separately report positive differences in syntax, untyped places, work and conditionals after subtracting both baselines. Use `qx check jones-speed` for executed instruction budgets. |
 | `qx check jones-proof` | Prove typed Jones optimality of each fixture in QC, Lua and JS, or say what the residual keeps. Needs the `lean` of `proof/lean-toolchain` on `PATH`, so it is not part of the push check. The certificates stay in `target/jones-proof/`. |
-| `qx check residual-laws` | Run all residual checks with one mix image. For shorter runs use `ends-laws`, `parser-p1-laws`, `residual-p1-laws`, `typed-laws` or `step-laws` individually with `qx check`. |
+| `qx check residual-laws` | Run all residual checks with one mix image. For shorter runs use `ends-laws`, `parser-p1-laws`, `residual-p1-laws`, `typed-laws`, `step-laws` or `whole-laws` individually with `qx check`. |
 | `qx prof CMD ARGS` | Instructions per QC function |
 
 ## Layout

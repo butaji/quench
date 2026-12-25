@@ -287,7 +287,8 @@
 (define (split-first st e)
   (if (small-fn? e) e
       (let* ((known (fn (x) (known-const st x))) (b (once-named st (split-body known (cadr e) (split-values known (caddr e)))))) (list (quote fn) (cadr e) (spanned known (spans known b) b)))))
-(define (opens? st ran d) (if (if (small-fn? (cadr d)) #t (opens-more? st d)) #t (if (if (pair? (names-get ran (%car d))) #t (if (fits? (cadr d) (%mul 2 SHARE-SIZE)) #t (%eq (fn-rank (cadr d)) 2))) (once-called? st d) #f)))
+(define (aside? st x) (pair? (names-get (%load st R-ASIDE) x)))
+(define (opens? st ran d) (if (if (small-fn? (cadr d)) #t (aside? st (%car d))) (small-fn? (cadr d)) (if (opens-more? st d) #t (if (if (pair? (names-get ran (%car d))) #t (if (fits? (cadr d) (%mul 2 SHARE-SIZE)) #t (%eq (fn-rank (cadr d)) 2))) (once-called? st d) #f))))
 (define (once-called? st d) (if (if (fn-term? (cadr d)) (%lt (uses st (%car d)) 3) #f) (if (if (fits? (cadr d) (%mul 4 SHARE-SIZE)) #t (%eq (fn-rank (cadr d)) 2)) (not (says-name? (%car d) (cadr d))) #f) #f))
 (define (body-runs d m) (let ((e (cadr d))) (if (fn-term? e) (runs-always (caddr e) m) m)))
 (define (runs-always t m)
@@ -299,7 +300,7 @@
         ((pure-op? e) (all? pure-exp? (%cdr e))) (else 0)))
 (define (simp-alias st v e n b) (begin (term-put! st (quote subs) v e) (if (%eq? (%kind e) (quote sym)) (tally! st e (%sub n 1)) 0) (simp st b)))
 (define (simp-fn st v e b n)
-  (let ((once (%eq n 1)))
+  (let ((once (%eq (if (aside? st v) 0 n) 1)))
     (begin (if (if once 1 (if (small-fn? e) #t (twice-worked? e (%add n 1)))) (inline-in! st v e once) (allow-fold st v e)) (still-used st v e 0 (simp st (if (if once #f (fits? e (%mul 4 SHARE-SIZE))) (calm-opened st v e b) b))))))
 (define (calm-opened st v e b)
   (if (%eq (calm-ends v b) 1) (let ((t (calm-filled v (beta-now st (inlinable v e 1) (calm-args v b)) b))) (begin (tally! st b -1) (tally! st t 1) t)) b))
