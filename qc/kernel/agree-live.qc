@@ -2,7 +2,7 @@
 (define (live-functions t k fs) (-> (any Tree Tree) Tree)
   (cond ((not (pair? t)) fs) ((%eq? (%car t) (quote quote)) fs)
         ((%eq? (%car t) (quote let))
-         (live-functions (kid t 2) k (fold (fn (b in) (live-functions (kid b 1) k (if (if (ag-fn? b) (not (plain-asked? k (plain-escape-key (ag-bound b)))) #f) (put-name in (ag-bound b) (Own (ag-names (kid (kid b 1) 1)))) (if (head-is? (kid b 1) (quote %alloc)) (put-name in (ag-bound b) (Mate 0)) in)))) fs (all-kids (kid t 1)))))
+         (live-functions (kid t 2) k (fold (fn (b in) (live-functions (kid b 1) k (if (if (ag-fn? b) (not (plain-asked? k (plain-escape-key (ag-bound b)))) #f) (put-name in (ag-bound b) (Own (syms-in (kid (kid b 1) 1)))) (if (head-is? (kid b 1) (quote %alloc)) (put-name in (ag-bound b) (Mate 0)) in)))) fs (all-kids (kid t 1)))))
         (else (fold (fn (x in) (live-functions x k in)) fs t))))
 (define (live-called-key f) (-> (sym) sym) (%symcat "called " f))
 (define (live-mark x r) (-> (any Tree) Tree) (if (plain-asked? r x) r (put-name r x (Unset))))
