@@ -355,7 +355,7 @@
 (define (PRINTER-FILES) (app (list "qc/kernel/surface.qc" "qc/kernel/heap.qc" "qc/kernel/os.qc" "qc/kernel/shape.qc" "qc/kernel/layout.qc" "qc/files.qc") (FILES (quote printer))))
 (define (main-recipe lang)
   (let ((term (main-term lang))) (if (%eq? lang "node") (list (quote let) (list (list (quote node-files) (hashes (node-files) 7))) term) term)))
-(define (mixed-lang? lang) (-> (str) truth) (if (%eq? lang "lua") #t (%eq? lang "js")))
+(define (mixed-lang? lang) (-> (str) truth) (or (%eq? lang "lua") (%eq? lang "js") (%eq? lang "node")))
 (define (main-mixed-recipe lang)
   (let ((recipe (main-recipe lang))) (if (mixed-lang? lang) (mixed-recipe lang recipe (called-names (lang-of (cat (list "x." lang))))) recipe)))
 (define (called-names lang) (-> (sym) (seq sym))
