@@ -71,7 +71,16 @@
 (FAR-LEAST 48)
 (FAR-STEP 512)
 (FAR-SAID 0x400000000000)
-(gc-hole (fn (l) (let ((w (%word l))) (if (%lt 0xffffffffff w) (gc-hole (%add l (gc-far w))) (if (%eq w 0) (if (%eq (%word (%add l 6)) 0) l (gc-hole (%add l 6))) (gc-hole (%add l (gc-past w))))))))
+;; Through a full stretch it goes 24 lines at once.
+(gc-dense
+ (fn (l)
+   (let ((a (%word l)) (b (%word (%add l 6))) (c (%word (%add l 12))) (d (%word (%add l 18))))
+     (if (if (%lt 0xffffffffff (%and (%and a b) (%and c d))) (%lt (%or (%or a b) (%or c d)) FAR-SAID) #f) (gc-dense (%add l 24)) l))))
+(gc-hole
+ (fn (l)
+   (let ((w (%word l)) (v (%word (%add l 6))))
+     (if (if (%lt 0xffffffffff (%and w v)) (%lt (%or w v) FAR-SAID) #f) (gc-hole (gc-dense (%add l 12)))
+         (if (%lt 0xffffffffff w) (gc-hole (%add l (gc-far w))) (if (%eq w 0) (if (%eq v 0) l (gc-hole (%add l 6))) (gc-hole (%add l (gc-past w)))))))))
 ;; A heap that is large for what it keeps (any heap when the pace is 0, as in the tests) takes gaps from SLIT-LINES on, once
 ;; the long ones did not last until the next collection, and until everything is collected. What was learned of the lines while only long
 ;; gaps counted holds for these too, so some short ones wait for the next full collection.
@@ -110,7 +119,7 @@
 ;; for the next full collection.
 (gc-onward (fn (from) (let ((l (if (%eq (gc-st S-SLIT) 1) (gc-slit from) (gc-hole from)))) (if (%lt (%add from FAR-LEAST) l) (if (%lt EPOCH-MAX (%read 1 from)) l (gc-say-on from l)) l))))
 ;; A word reaches FAR-STEP lines, so a longer way is said again at each step of it.
-(gc-say-on (fn (from l) (let ((s (gc-say-far from (%add from 12) l))) (if (%lt (%add from (%add FAR-STEP FAR-LEAST)) l) (gc-say-on (%add from FAR-STEP) l) l))))
+(gc-say-on (fn (from l) (let ((s (gc-say-far from (%add from 6) l))) (if (%lt (%add from (%add FAR-STEP FAR-LEAST)) l) (gc-say-on (%add from FAR-STEP) l) l))))
 (gc-say-far
  (fn (at end l)
    (if (%lt at end)
@@ -124,7 +133,7 @@
            (if (%le n room) (gc-take a (%add a room))
                (if (%eq e le) (gc-grow n a)
                    (let ((s (gc-set S-SCAN a)) (b (%add ls (%shr (%sub (gc-st S-BIG) lo) LINE-SHIFT)))) (gc-find-big n (if (%lt b e) e b) lo ls le)))))
-         (let ((s (if (%eq (gc-loose (gc-st S-KEPT) (%sub (gc-st S-FRONTIER) lo)) 1) (gc-set S-SLIT 1) 0))) (gc-grow n (gc-st S-FRONTIER)))))))
+         (let ((s (if (if (%lt from le) (%eq (gc-loose (gc-st S-KEPT) (%sub (gc-st S-FRONTIER) lo)) 1) #f) (gc-set S-SLIT 1) 0))) (gc-grow n (gc-st S-FRONTIER)))))))
 (gc-leave
  (fn (at end)
    (if (if (%lt end (%add at HOLE-ROOM)) 1 (if (%eq end (gc-st S-SCAN)) 0 1)) (gc-set S-LOST (%add (gc-st S-LOST) (%sub end at)))
