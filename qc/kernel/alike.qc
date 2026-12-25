@@ -20,7 +20,7 @@
         ((sym? t) (let ((r (class-of reps t))) (if (sym? r) r t)))
         (else t)))
 
-(define (row-name r) (%car (%car r))) (define (row-consts r) (%car (%cdr r))) (define (row-calls r) (%car (%cdr (%cdr r)))) (define (row-key r) (%cdr (%cdr (%cdr r))))
+(define (row-name r) (%car (%car r))) (define (row-consts r) (%car (%cdr r))) (define (row-calls r) (%car (%cdr (%cdr r)))) (define (row-key r) (cdddr r))
 (define (alike-row st d names key)
   (let* ((ps (%car (%cdr d))) (body (%car (%cdr (%cdr d)))) (at (numbered (app ps (binders-in body (quote ())))))
          (ts (tokens st body names at (tokens-of st ps -1 names at (quote ())))))
