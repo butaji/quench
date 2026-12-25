@@ -161,6 +161,8 @@
  (takes sn-tried snlook snst snfacts snway rterm)
  (gives sn-tried sntest)
  (takes sn-op snlook snst snfacts ropnode)
+ (takes sn-answer snst sym)
+ (gives sn-answer snfact)
  (gives sn-op snrun)
  (gives residual rterm)
  (takes in-turn rterms)
