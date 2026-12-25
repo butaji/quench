@@ -47,8 +47,14 @@ try in "a push that is better, still red" 12 ok; is "the lowest value is kept" 1
 try out "a push above the lowest value" 13 ok
 try out "a wrong answer beside a red row" 12 wrong
 is "the limit stays" "((speed 10))" "$(cat qc/qx/quench-limits.qc)"
+sed -i 's/(speed 10)//' qc/qx/quench-limits.qc; try out "a push that takes out the limit of a row that still runs" 10 ok; is "the limit is back" "((speed 10))" "$(cat qc/qx/quench-limits.qc)"
 try in "a push that repairs the row" 10 ok; is "a repaired row is unlisted" none "$(red)"
 try out "the row turned red again" 12 ok
+# A join by the script keeps limits whose names have a dot.
+echo '((speed 10) (loop.js 5))' > qc/qx/quench-limits.qc; rm -f "$QUENCH_SHARED/quench-repairs/speed.red"; try in "a push that adds a limit" 10 ok
+git branch -q side HEAD~1; echo here > here; git add -A; git commit -qm here; git push -q origin v2-experimental; git checkout -q side; echo there > there; git add -A; git commit -qm there
+bash "$PUSH" > "$T/log" 2>&1 || true; git fetch -q; is "the joined tree keeps it" "((speed 10) (loop.js 5))" "$(git show origin/v2-experimental:qc/qx/quench-limits.qc)"
+git show origin/v2-experimental:there > /dev/null; git checkout -q v2-experimental; git reset -q --hard origin/v2-experimental; try out "the row turned red once more" 12 ok
 # The count of open purity steps: at most the one in push.sh, then at most the lowest one of a pushed tip.
 rm -f "$QUENCH_SHARED/quench-repairs/open-lua.red"
 try out "more open steps than push.sh allows" 10 ok 3
