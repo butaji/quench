@@ -1,5 +1,5 @@
-(define (handed-on st s e) (-> (sxb snst rterm) rterm) (changes st)
-  (let ((known (known-by st)))
+(define (handed-on st s0 e0) (-> (sxb snst rterm) rterm) (changes st)
+  (let* ((known (known-by st)) (e (told-once (%cons known (fn (env u) u)) s0 e0)) (s (spans known e)))
     (told-once (%cons known (fn (env u) (lost-told st (fn (a) (facts-at known s env a)) u))) s e)))
 (define (facts-at known s env a) (-> (snlook snst snfacts rterm) FactSet) (%car (sn-walk known s env a)))
 (define (lost-told st at u) (-> (sxb (-> (rterm) FactSet) rterm) rterm) (changes st)

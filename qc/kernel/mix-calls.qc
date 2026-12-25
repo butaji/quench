@@ -7,7 +7,7 @@
 (define (mix-call in)
   (let ((a (kid in 1)) (b (kid in 2)))
     (cond ((not (pair? a)) (%cons (quote mix-error) (quote "a program was expected"))) ((%eq? (%sys-text (kid in 0)) (quote ann-watched)) (spec-watched a (call-givens b))) ((%eq? (%sys-text (kid in 0)) (quote ann-balanced)) (spec-balanced a (call-givens b))) (else (mix-by (%sys-text (kid in 0)) a b)))))
-(define (mix-by how a b) (-> (sym rterm data) any)
+(define (mix-by how a b) (-> (sym rterm data) data)
   (if (%lt 0 (code-checked a)) a (case how
     ((mix) (mix a (call-givens b)))
     ((mix-extern) (mix-extern a (call-givens b)))

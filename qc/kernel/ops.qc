@@ -30,7 +30,7 @@
   (%sys-show 1 () sym runs text () () (506 89 1)) (%f2sym 1 (float) sym asks text () () 1066) (%bytes-new 1 (int) sym asks bytes () () (439 5 answer)) (%byte-set 3 (sym int int) int acts none () () 17)
   (%get32 2 (sym int) int memory none () () 20) (%get64 2 (sym int) int memory none () () 18) (%put32 3 (sym int int) int acts none () () 10) (%put64 3 (sym int int) int acts none () () 11)
   (%fbits 1 (float) int total none () () 11) (%bitsf 1 (int) float asks none () () 83) (%f32 1 (float) float asks none () () 36) (%sbits 1 (float) int total none () () 14) (%single 1 (int) float total none () () 30) (%sym2f 1 (sym) maybe-float asks none () () 273)
-  (%clock 0 () float asks none () () 559) (%sys-parse 1 (sym) data runs data () () (5630 785 1)) (%sys-args 0 () argv runs data () () 481)
+  (%clock 0 () float asks none () () 559) (%sys-parse 1 (sym) forms runs data () () (5630 785 1)) (%sys-args 0 () argv runs data () () 481)
   (%sys-value 1 (int) data runs data () () 329) (%sys-read 1 (sym) maybe-sym runs text () () (11665 4 answer)) (%sys-own 1 (sym) maybe-sym runs text () () 14116)
   (%sys-env 1 (sym) maybe-sym runs text () () 1141) (%sys-write 2 (sym sym) failure runs none () () (16511 10 2))
   (%sys-clock 0 () int runs none () () 458) (%sys-call 2 (int top) int runs none () () 1017) (%sys-allocated 0 () int runs none () () 57)
