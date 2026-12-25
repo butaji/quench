@@ -39,7 +39,7 @@
   (match l ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Below _ _ _) #t) ((Open _ _) #t) ((Record _ _ _ _ _) #t) ((Union _ n _) (not (%eq? n (quote part)))) ((Cell _ a b) (if (markless? a) (markless? b) #f)) (else #f)))
 (define (met! st l u more) (-> (State Type Type Pairs) Pairs)
   (match l ((Viewed _ t) (%cons (%cons t u) (if (%null? (blocks-in! st t)) more (%cons (%cons (given! st (quote handed) #t) u) more)))) ((In _ r t) (match u ((Var _ _ _ _ _) (low! st l u more)) ((Viewed _ v) (%cons (%cons l v) more)) (else (met-in! st l r t u more))))
-    ((Var _ n _ b _) (if (%eq? n REGION) (all-below st (keep solid? (%load b 0)) u more) (all-below st (%load b 0) u (if (shared-up? l u) more (low! st l u more))))) (else (met-up! st l u more))))
+    ((Var _ n _ b _) (if (%eq? n REGION) (all-below st (keep solid? (%load b 0)) u more) (all-below st (%load b 0) u (if (shared-up? l u) (begin (flows-in! st u l) more) (low! st l u more))))) (else (met-up! st l u more))))
 (define (solid? t) (-> (Type) truth) (match t ((Var _ _ _ _ _) #f) (else #t)))
 (define (low! st l u more) (-> (State Type Type Pairs) Pairs) (match u ((Var _ _ _ b _) (below-all st l (%load b 1) more)) (else more)))
 (define (met-up! st l u more) (-> (State Type Type Pairs) Pairs)
