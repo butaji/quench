@@ -562,29 +562,38 @@ private def directCall (x : String) (body : S) : Bool :=
   | .list [.atom "let", .list [.list [_, call]], _] => passedWord x call
   | _ => false
 
-/-- A folded integer may be passed straight to the runtime's integer
+/-- A folded number may be passed straight to the runtime's numeric
     printer. Only its argument belongs to the arithmetic certificate. -/
-private def printedWord (binds : List (String × S × S)) : Option Nat := do
+private def printedLiteral (binds : List (String × S × S)) (integer : Bool) : Option String := do
+  let printer := if integer then "int-tell" else "num-tell"
   let [(_, .list [.atom "fn", .list [.atom pre, .atom fmt, .atom post, .atom x],
       .list [.atom "let", .list [.list [_, .list [.atom "quote", .atom "apart"]]], body]], _)] :=
-    binds.filter (·.1 == "int-tell") | none
-  guard (x.endsWith "%int" && [pre, fmt, post, x].eraseDups.length == 4)
-  -- Require the integer argument in the conversion on the selected path.
+    binds.filter (·.1 == printer) | none
+  guard (x.endsWith (if integer then "%int" else "%float") && [pre, fmt, post, x].eraseDups.length == 4)
+  -- Require the argument in the conversion on the selected path.
   let consumed : Bool := match body with
     | .list [.atom "tell-value", .atom a, .atom b, .list [.atom "if",
         .list [.atom "%eq?", .atom f, .list [.atom "quote", .atom "%d"]],
-        .list [.atom "tostr", .atom v], _]] => a == pre && b == post && f == fmt && v == x
+        .list [.atom "tostr", .atom v], _]] => integer && a == pre && b == post && f == fmt && v == x
+    | .list [.atom "tell-value", .atom a, .atom b, .list [.atom "formatted", .atom f, .atom v]] =>
+      !integer && a == pre && b == post && f == fmt && v == x
     | .list [.atom "let", .list [.list [_, .list [.atom "%sys-out", .atom "1",
         .list [.atom "%symcat", .atom a, .list [.atom "%symcat",
-          .list [.atom "tostr", .list [.atom "float-out", .list [.atom "%i2f", .atom v]]],
-          .atom b]]]]], .atom "0"] => a == pre && b == post && v == x
+          .list [.atom "tostr", .list [.atom "float-out", input]],
+          .atom b]]]]], .atom "0"] =>
+      a == pre && b == post && input == (if integer then .list [.atom "%i2f", .atom x] else .atom x)
     | _ => false
   guard consumed
   let [(_, call, _)] := binds.filter (fun (_, e, _) => match e with
-    | .list (.atom "int-tell" :: _) => true
+    | .list (.atom name :: _) => name == printer
     | _ => false) | none
-  let .list [_, .list [.atom "quote", .atom "\"\""], .list [.atom "quote", .atom "%d"],
+  let .list [_, .list [.atom "quote", .atom "\"\""], .list [.atom "quote", .atom how],
     .list [.atom "quote", .atom "\"\n\""], .atom word] := call | none
+  guard (if integer then how == "%d" else how == "%.14g" || how == "%.17g")
+  return word
+
+private def printedWord (binds : List (String × S × S)) : Option Nat := do
+  let word ← printedLiteral binds true
   let value ← word.toNat?
   guard (toString value == word && value < 2^53)
   return value
@@ -676,12 +685,12 @@ private def scaledProbe (input fallback : String) : S :=
 #guard (decimal "0.0").isNone
 #guard (decimal "1.2.3").isNone
 
-partial def fixedBody : T → Option String
-  | .var 1 => some ".input"
+partial def fixedBody (slot : Nat) : T → Option String
+  | .var i => if i == slot then some ".input" else none
   | .real s => do return s!".lit {← decimal s}"
   | .op op [a,b] => do
     let name ← [("fmul","mul"),("fadd","add"),("fdiv","div")].lookup op
-    return s!".bin .{name} ({← fixedBody a}) ({← fixedBody b})"
+    return s!".bin .{name} ({← fixedBody slot a}) ({← fixedBody slot b})"
   | _ => none
 
 private def scaledInline (scale : String) (read arg : S) : Bool := Id.run do
@@ -717,13 +726,31 @@ def fixedPoint (r t : S) : Option String := do
   let #[(_, .ite (.op "lt" [.var 0, bound]) (.call f [.op "add" [.var 0, inc], step]) (.var 1))] := P | none
   let n ← int? bound
   guard (f == g && inc == int 1 && n > 0 && n ≤ 2^53)
-  let b ← fixedBody step
+  let b ← fixedBody 1 step
   return s!"def step : Fixed.Body := {b}\n" ++
     s!"def T := Fixed.loop step {n}\ndef R : Prog := [.lit (.normal {y})]\n" ++
     s!"def entry := Fixed.row {x}\n" ++
     "theorem optimal : Jones R T entry {} := by\n" ++
     s!"  exact Fixed.folded step {n} {min 8 n} {x} {y} (by decide) (by decide) (by decide) (by decide) (by decide +kernel)\n" ++
     s!"theorem starts (M : Model) : entry.args M [] [.int 0, .normal {x}] := ⟨rfl, rfl⟩\n"
+
+private def fixedDown (r t : S) : Option String := do
+  let .list [.atom "let", .list [.list [.atom g, .list [.atom "fn", .list [_, _], _]]], main] := t | none
+  let .list [.atom called, .atom start, .atom rounds] := main | none
+  let n ← rounds.toNat?
+  guard (g == called && toString n == rounds && n ≤ 2^53)
+  let P ← closed (gather t ({}, #[])).1 g
+  let #[(_, .ite (.op "lt" [.var 1, bound]) (.var 0) (.call f [step, .op "sub" [.var 1, dec]]))] := P | none
+  guard (f == g && dec == int 1 && bound == int 1)
+  let b ← fixedBody 0 step
+  let x ← decimal start
+  let y ← decimal (← printedLiteral (entryBinds r) false)
+  return s!"def step : Fixed.Body := {b}\n" ++
+    s!"def T := Fixed.countdown step\ndef R : Prog := [.lit (.normal {y})]\n" ++
+    s!"def entry := Fixed.downRow {n} {x}\n" ++
+    "theorem optimal : Jones R T entry {} := by\n" ++
+    s!"  exact Fixed.foldedDown step {n} {min 8 n} {x} {y} (by decide) (by decide) (by decide) (by decide) (by decide +kernel)\n" ++
+    s!"theorem starts (M : Model) : entry.args M [] [.normal {x}, .int {n}] := ⟨rfl, rfl⟩\n"
 
 /-- Exact integer countdown with real-valued leaves. The counter starts
     at a small nonnegative integer, stops at zero, and can only decrease
@@ -779,7 +806,7 @@ def main (args : List String) : IO UInt32 := do
     if let some cert := counted R P as bs <|> inStep R P f g as bs then
       IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
       return 0
-  if let some cert := progression r source <|> fixedPoint r source then
+  if let some cert := progression r source <|> fixedPoint r source <|> fixedDown r source then
     IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
     return 0
   IO.println (whyNot rf defs)

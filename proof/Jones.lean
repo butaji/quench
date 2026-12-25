@@ -710,27 +710,28 @@ def Body.eval (x : Normal) : Body → Option Normal
       | .mul => Normal.mul u v
       | .div => Normal.div u v
 
-def Body.term : Body → E
-  | .input => .var 1
+def Body.term (slot : Nat) : Body → E
+  | .input => .var slot
   | .lit x => .lit (.normal x)
-  | .bin op a b => .op op.op [a.term, b.term]
+  | .bin op a b => .op op.op [a.term slot, b.term slot]
 
 def args (i : Nat) (x : Normal) : List Val := [.int i, .normal x]
 
-theorem eval_ok (M : Model) (C : Calls) (i : Nat) (x : Normal) (h : Heap)
+theorem eval_ok (M : Model) (C : Calls) (env : List Val) (slot : Nat) (x : Normal) (h : Heap)
+    (input : env[slot]? = some (.normal x))
     (b : Body) (y : Normal) (ok : b.eval x = some y) :
-    ∃ c, ev M C b.term (args i x) h = some (.normal y, h, c) := by
+    ∃ c, ev M C (b.term slot) env h = some (.normal y, h, c) := by
   induction b generalizing y with
   | input =>
       simp [Body.eval] at ok
       subst y
-      exact ⟨0, by simp [Body.term, args, ev]⟩
+      exact ⟨0, by simp [Body.term, input, ev]⟩
   | lit z =>
       simp only [Body.eval] at ok
       split at ok
       · simp only [Option.some.injEq] at ok
         subst y
-        exact ⟨0, by simp [Body.term, args, ev]⟩
+        exact ⟨0, by simp [Body.term, ev]⟩
       · contradiction
   | bin op a b ihA ihB =>
       simp only [Body.eval, Option.bind_eq_bind] at ok
@@ -769,7 +770,7 @@ theorem advance {b : Body} {x y : Normal} {k : Nat} (ok : reaches b y k x = true
 
 def loop (b : Body) (n : Nat) : Prog :=
   [.ite (.op .lt [.var 0, .lit (.int n)])
-    (.call 0 [.op .add [.var 0, .lit (.int 1)], b.term]) (.var 1)]
+    (.call 0 [.op .add [.var 0, .lit (.int 1)], b.term 1]) (.var 1)]
 
 theorem answer (M : Model) (b : Body) (n : Nat) (bd : n ≤ 2^53)
     (h : Heap) (v : Val) (h' : Heap) (y : Normal) (fuel i c k : Nat) (x : Normal)
@@ -782,7 +783,7 @@ theorem answer (M : Model) (b : Body) (n : Nat) (bd : n ≤ 2^53)
     by_cases more : i < n
     · have lt : (i : Int) < n := by omega
       obtain ⟨z, step, next⟩ := advance ok
-      obtain ⟨cost, he⟩ := eval_ok M (run M (loop b n) fuel) i x h b z step
+      obtain ⟨cost, he⟩ := eval_ok M (run M (loop b n) fuel) (args i x) 1 x h rfl b z step
       unfold args loop at he
       simp only [run, loop, args, ev, evs, apply, bit, truthy, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.bind_some, lt, ite_true, he] at hr
@@ -807,6 +808,52 @@ theorem folded (b : Body) (n k : Nat) (x y : Normal)
   intro M xs ys h fuel v h' c inputs runT
   obtain ⟨rfl, rfl⟩ := inputs
   have ha := answer M b n bd h v h' y fuel 0 c k x (by omega) ok runT
+  exact ⟨1, .normal y, h, 0, rfl, ⟨ha.1.symm, ha.2.symm⟩, Nat.zero_le _⟩
+
+/-- A countdown carries the value first and tests for fewer than one
+    remaining step. The prefix and fixed point are shared with ascending loops. -/
+def countdown (b : Body) : Prog :=
+  [.ite (.op .lt [.var 1, .lit (.int 1)]) (.var 0)
+    (.call 0 [b.term 0, .op .sub [.var 1, .lit (.int 1)]])]
+
+def remaining (n : Nat) (x : Normal) : List Val := [.normal x, .int n]
+
+theorem downAnswer (M : Model) (b : Body) (h : Heap) (v : Val) (h' : Heap) (y : Normal)
+    (fuel n c k : Nat) (x : Normal) (bd : n ≤ 2^53) (hi : k ≤ n) (ok : reaches b y k x = true)
+    (hr : run M (countdown b) fuel 0 (remaining n x) h = some (v,h',c)) :
+    v = .normal y ∧ h' = h := by
+  induction fuel generalizing n c k x with
+  | zero => simp [run] at hr
+  | succ fuel ih =>
+    cases n with
+    | zero =>
+      rw [show k = 0 by omega] at ok
+      simp [reaches] at ok
+      simp [run, countdown, remaining, ev, evs, apply, bit, truthy, ok.1] at hr
+      exact ⟨hr.1.symm, hr.2.1.symm⟩
+    | succ n =>
+      obtain ⟨z, step, next⟩ := advance ok
+      obtain ⟨cost, he⟩ := eval_ok M (run M (countdown b) fuel) (remaining (n+1) x) 0 x h rfl b z step
+      unfold remaining countdown at he
+      have lt : ¬ ((n+1 : Nat) : Int) < 1 := by omega
+      simp only [run, countdown, remaining, ev, evs, apply, bit, truthy, List.getElem?_cons_zero,
+        List.getElem?_cons_succ, Option.bind_some, lt, ite_false, he] at hr
+      rw [wrap_id (by omega) (by omega)] at hr
+      simp [Option.bind_eq_some_iff] at hr
+      obtain ⟨_, _, _, ⟨_, _, c', hr, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩ := hr
+      apply ih n c' (k-1) z (by omega) (by omega) next
+      simpa [remaining, countdown] using hr
+
+def downRow (n : Nat) (x : Normal) : Row :=
+  { f := 0, g := 0, args := fun _ xs ys => xs = [] ∧ ys = remaining n x }
+
+theorem foldedDown (b : Body) (n k : Nat) (x y : Normal)
+    (bd : n ≤ 2^53) (hi : k ≤ n) (_hx : x.valid = true) (_hy : y.valid = true)
+    (ok : reaches b y k x = true) :
+    Jones [.lit (.normal y)] (countdown b) (downRow n x) {} := by
+  intro M xs ys h fuel v h' c inputs runT
+  obtain ⟨rfl, rfl⟩ := inputs
+  have ha := downAnswer M b h v h' y fuel n c k x bd hi ok runT
   exact ⟨1, .normal y, h, 0, rfl, ⟨ha.1.symm, ha.2.symm⟩, Nat.zero_le _⟩
 
 end Fixed
