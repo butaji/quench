@@ -25,7 +25,7 @@
         (begin (hot-noted heat w env #t body) ((%load w 0) env this n a b c)))))
 (define (noted-as heat w body) (changes heat) (fills w) (armed heat w (noting heat w body)))
 (define (kept-unit heat u) (begin (strs-kept (held-by heat (%car u))) (%cdr u)))
-(define (strs-kept n) (if (%null? n) 0 (begin (%sys-keep (%car n)) (strs-kept (%car (%cdr (%cdr n)))) (strs-kept (%cdr (%cdr (%cdr n)))))))
+(define (strs-kept n) (if (%null? n) 0 (begin (%sys-keep (%car n)) (strs-kept (%car (str-kids n))) (strs-kept (%cdr (str-kids n))))))
 (define (func-routine sc ps va body start)
   (maybe-traced (level-run (push (Border) sc) ps va body (fn (lsc) (cblock (stmts-in body) (mark-cells #f lsc)))) start ps sc))
 (define (fn-routine sc ps va body start) (-> (Scope (seq sym) bool Block int) Routine)

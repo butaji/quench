@@ -54,7 +54,7 @@
       (match l ((Union _ _ parts) (all-below st (flat (all-of parts)) u more)) ((Cell _ a b) (%cons (%cons a u) (%cons (%cons b u) more))) ((Arrow _ _ r _) (if known (%cons (%cons r (runs! st #f)) more) more)) ((Record i _ _ fs rest) (if (if known (pair? (tab-get (types-in st STATICS) (%sub 0 i))) #t) more (all-below st (app fs rest) (runs! st #f) more))) ((Open _ m) (fits! (if known (%eq (%and m 8) 0) #t) st l u more)) (else more))))
 (define (static? st t) (-> (State Type) truth) (pair? (tab-get (types-in st STATICS) (id-of t))))
 (define (seal-of st t) (-> (State Type) int) (let ((s (tab-get (types-in st SEALS) (id-of t)))) (if (pair? s) (id-of (%cdr s)) 0)))
-(define (sealed! st name t) (-> (State Term Type) Type) (let ((c (match t ((Cell _ a b) (cell! st a b)) ((Kinds _ m) (Kinds (fresh) m)) ((But _ ns) (But (fresh) ns)) (else t)))) (begin (keep-type SEALS (id-of c) (const! st name)) c)))
+(define (sealed! st name t) (-> (State Term Type) Type) (let ((c (match t ((Cell _ a b) (cell! st a b)) ((Kinds _ m) (Kinds (fresh) m)) ((But _ ns) (But (fresh) ns)) ((Union _ n ps) (union! st n (map (fn (p) (sealed! st name p)) (flat (all-of ps))))) (else t)))) (begin (keep-type SEALS (id-of c) (const! st name)) c)))
 (define (still-sealed! st from to) (-> (State Type Type) Type)
   (let ((s (tab-get (types-in st SEALS) (id-of from)))) (if (pair? s) (begin (keep-type SEALS (id-of to) (%cdr s)) to) to)))
 (define (own-seal! st f t) (-> (State sym Type) Type) (unsealed! st (id-of (const! st (plain-name f))) t))
