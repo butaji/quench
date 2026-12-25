@@ -199,7 +199,7 @@
  (takes kinds-each seenkinds aterms) (gives kinds-each kindsets) (takes kinds-called seenkinds tgts kindsets) (gives kinds-called kinds) (takes kinds-taken seenkinds ints kindsets) (takes kinds-shut! seenkinds int int)
  (takes kinds-told seenkinds lament) (gives kinds-told toldlam) (takes e-told toldlam) (gives e-gives kinds) (takes e-gives toldlam) (takes e-takes toldlam)
  (gives e-takes kindsets) (takes e-holds toldlam) (gives e-holds kindsets) (takes told-as val kinds) (gives told-as val) (type abind (pair int (pair aterm nil)))
- (type abinds (seq abind)) (type inputs (seq (pair int (pair (or sym int) (pair int nil))))) (type annp (pair aterm (pair tables (pair inputs (pair int (pair pins (pair knowns (pair (seq answerrow) nil)))))))) (takes spec annp division) (gives mix-term annp) (gives mix-given division) (takes ann-kinds annp) (gives ann-kinds (seq answerrow))
+ (type abinds (seq abind)) (type inputs (seq (pair int (pair (or sym int) (pair int nil))))) (type annp (pair aterm (pair tables (pair inputs (pair int (pair pins (pair knowns (pair (seq answerrow) nil)))))))) (takes spec annp division) (gives mix-term annp) (gives svals division) (takes ann-kinds annp) (gives ann-kinds (seq answerrow))
  (takes run-unit fxb int lterm) (takes grow-stops fxb int lterm) (takes decide fxb int) (takes drop-idle fxb lterm) (takes drained fxb lterm) (gives drained int)
  (takes crowd fxb) (takes crowded? fxb int ints) (gives crowded? bool) (takes own-body fxb int ints avs) (takes general-body fxb int ints) (takes general-copy fxb int ints)
  (takes dyn-in-either ints ints) (gives dyn-in-either ints) (takes given-up fxb avs (or (lits 0) ints)) (gives given-up avs) (takes args-in ints) (gives args-in ints)
