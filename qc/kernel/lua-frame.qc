@@ -43,7 +43,6 @@
 (define (extra-new n vals) (-> (int (seq Value)) Extra) (fill-block (%add X-CELLS n) NO-CELL vals (quote ())))
 (define (no-extra) (-> () Extra) (make-block (quote ()) (quote ())))
 (define NO-EXTRA (no-extra))
-(data (Size bare) (Size (n (below 1048576))))
 (define SIZE-MOST 1048575)
 (define (as-size n) (-> (int) Size) (%and n SIZE-MOST))
 (define (frame-at n up this x) (-> (Size Frame (seq Level) Extra) Frame) (fill-block (%add F-SLOTS n) 0 up this x))

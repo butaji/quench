@@ -676,7 +676,7 @@
  (takes vr-under snfacts snway) (gives vr-under snfacts) (takes vr-call snlook snst sym names ints heldats sym snfacts rterms rterms) (takes vr-holds? snfacts nameset factrow heldf int) (type factrow (block (rest (or (lits 0) snfact)))) (takes vr-kind-at factrow int int)
  (gives vr-kind-at int) (takes vr-spots names) (gives vr-spots fenv) (takes vr-spots-at names int fenv) (gives vr-spots-at fenv) (takes cr-loop rname sym int ints ints int)
  (gives cr-way int) (takes cr-clear? crloop rterm) (takes cr-again crloop rterms rterms) (gives cr-again rterm) (takes cr-given sxb crloop rterms rterm) (gives cr-given rterm)
- (takes cr-stored sxb rterm ints ints rterms rterm) (gives cr-stored rterm) (takes cr-dropped sxb crloop rlam rterm) (gives cr-dropped (or nil (pair rterm nil))) (takes cr-outside sxb crloop rlam rterm) (gives cr-outside rterm)
+ (takes cr-stored sxb rterm ints ints rterms rterm) (gives cr-stored rterm) (takes cr-dropped sxb crloop rlam rterm) (gives cr-dropped (or nil (pair rterm nil))) (takes cr-dropped-in sxb crloop rlam rterm) (gives cr-dropped-in (or nil (pair rterm nil))) (takes cr-outside sxb crloop rlam rterm) (gives cr-outside rterm)
  (takes cr-ready sxb crloop rterms rterms) (gives cr-ready rterm) (takes cr-called sxb crloop rterms) (gives cr-called rterm) (takes cr-put-back sxb rterm ints rterm rterm) (gives cr-put-back rterm)
  (takes sn-plain? rnode) (takes sn-simple? rterm) (takes ends-met sxb rterm) (gives ends-met rterm) (takes em-node sxb rnode) (gives em-node rterm)
  (takes em-if sxb rif rterm) (gives em-if rterm) (takes em-opened sxb rterm) (gives em-opened rterm) (takes em-one rterm) (gives em-one rterm)

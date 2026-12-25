@@ -1,4 +1,5 @@
 (data (Shape (made shape-node)) (Shape (count int) (key ShapeKey) (slot int) (flags int) (parent Shape) (next (or Shape nil)) (dict (or Dict nil)) (side (or ShapeSide nil)) (hash int) (lo (or Shape nil)) (hi (or Shape nil)) (twins (seq (pair (or ShapeKey Shape) Shape))) (row Places)))
+(data (Size bare) (Size (n (below 1048576))))
 (data (Places (made row-made)) (Places (places (times 64 Size))))
 (data (WeakBody (made wt-blank)) (WeakBody (mode int) (rest items (or WeakItem nil))))
 (data (WeakTab (made wt-of)) (WeakTab (body WeakBody) (used int)))
