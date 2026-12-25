@@ -175,7 +175,10 @@
            ((if (%eq? expected (quote right)) (= places 0) (< 0 places)) #t)
            (else (cat (list places " places without a proven type")))))))
 (define (contract-laws) (-> () (seq Law))
-  (map (fn (c)
+  (app (list
+         (write-law (quote writes-pair-head) (quote (fn (x) (let ((f_1 (fn (:unitparts%1 :int%2) (%store (%car :unitparts%1) :int%2 7)))) (f_1 x 0)))) "(given f_1.:unitparts%1)")
+         (write-law (quote writes-pair-tail) (quote (fn (x) (let ((f_1 (fn (:unitparts%1 :int%2) (%store (%cdr :unitparts%1) :int%2 (%load (%cdr :unitparts%1) :int%2))))) (f_1 x 0)))) "(given f_1.:unitparts%1)"))
+    (map (fn (c)
          (let* ((n (name-in c)) (report (checked-report (written n (%sys-show (kid c 2))))))
            (Law n (contract-verdict (kid c 1) report))))
        (all-kids (quote
@@ -184,7 +187,8 @@
           (needs-on-one-path wrong (fn (:vals%9) (let ((f_1 (fn (:vals%1 v%2) (if v%2 (%car (%car :vals%1)) (%car (%car (%cdr :vals%1))))))) (if (%null? :vals%9) 0 (f_1 :vals%9 0)))))
           (writes-its-own right (fn (x) (let ((f_1 (fn (v%1 v%2 :int%5) (%store v%1 :int%5 v%2)))) (let ((v%3 (%alloc 2))) (let ((v%4 (f_1 v%3 x 0))) (%load v%3 0))))))
           (writes-the-input wrong (fn (x) (let ((f_1 (fn (v%1 v%2 :int%5) (%store v%1 :int%5 v%2)))) (f_1 x 7 0))))
-          (writes-a-field wrong (fn (:sxb%9) (let ((f_1 (fn (v%1 v%2 :int%5) (%store v%1 :int%5 v%2)))) (f_1 (%load :sxb%9 3) 7 0)))))))))
+          (reads-pair-fields right (fn (x) (let ((f_1 (fn (:unitparts%1) (%add (%len (%car :unitparts%1)) (%len (%cdr :unitparts%1)))))) (f_1 x))))
+          (writes-a-field wrong (fn (:sxb%9) (let ((f_1 (fn (v%1 v%2 :int%5) (%store v%1 :int%5 v%2)))) (f_1 (%load :sxb%9 3) 7 0))))))))))
 (define (chain-laws) (-> () (seq Law))
   (let* ((yes (VerifiedStep)) (open (OpenStep "missing evidence")) (left (RetainedSyntax 1))
          (blocked (fn (name a b)

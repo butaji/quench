@@ -23,13 +23,22 @@
 (define (step! st l u more) (-> (State Type Type Pairs) Pairs)
   (cond ((inert-pair? l u) more)
         ((if (plain-low? l) (plain-up? u (open-low? l)) #f) (met-one! st l u more))
-        ;; A projection has only one obligation. Queue that component
-        ;; for region resolution, ownership and linking in the usual way.
-        ((and (cell? u) (cell? l))
-          (cond ((top? (cell-tail u)) (%cons (%cons (cell-head l) (cell-head u)) more))
-                ((top? (cell-head u)) (%cons (%cons (cell-tail l) (cell-tail u)) more))
-                (else (link-step! st l u more))))
+        ((cell? u)
+          (match l
+            ((In _ r t) (project! st l u t more))
+            (else (project! st l u l more))))
         (else (link-step! st l u more))))
+;; A projection has one obligation. Keep the source region on that
+;; component and leave the unconstrained sibling untouched.
+(define (project! st l u t more) (-> (State Type Type Type Pairs) Pairs)
+  (match t
+    ((Cell _ x y)
+      (cond ((top? (cell-tail u)) (%cons (%cons (part-in! st l x) (cell-head u)) more))
+            ((top? (cell-head u)) (%cons (%cons (part-in! st l y) (cell-tail u)) more))
+            (else (link-step! st l u more))))
+    (else (link-step! st l u more))))
+(define (part-in! st l t) (-> (State Type Type) Type)
+  (match l ((In _ r _) (in! st r t)) (else t)))
 (define (link-step! st l u more) (-> (State Type Type Pairs) Pairs)
   (if (linked l u) more (met! st l u more)))
 (define (plain-low? l) (-> (Type) truth) (match l ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Below _ _) #t) ((Open _ _) #t) (else #f)))
