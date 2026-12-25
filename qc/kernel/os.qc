@@ -538,8 +538,15 @@
  (fn (a)
    (let ((t (gc-at S-MOVED)) (at (gc-st S-MOVED)))
      (if (%eq at 0) a
-         (if (%ptr? (%peek t)) (if (%lt a (gc-st S-BASE)) a (if (%lt a (gc-st S-BITS)) (os-first-place a (%add at 8) (%shr (gc-size (%word at)) 4)) a))
-             (if (%lt a (gc-st S-HEAP-LO)) a (let ((x (%poke at a)) (y (gc-set S-MOVED (%add at 8)))) a)))))))
+         (if (%ptr? (%peek t)) (if (%lt a (gc-st S-BITS)) (os-first-place a (%add at 8) (%shr (gc-size (%word at)) 4)) a)
+             (let ((was (%add (gc-st S-MARKS) PACK-WAS)) (i (os-old-place a (%add (gc-st S-MARKS) PACK-HASHED) 0 (%word (%sub was 8)))))
+                   (if (%lt i 0) (let ((x (%poke at a)) (y (gc-set S-MOVED (%add at 8)))) a) (%add (gc-st S-HEAP-LO) (%word (%add was (%shl i 3)))))))))))
+;; In a heap that was opened again: which of the places that had their hash before A is, or -1. They lie in order.
+(os-old-place
+ (fn (a places lo hi)
+   (if (%lt lo hi)
+       (let ((mid (%shr (%add lo hi) 1)) (p (%word (%add places (%shl mid 3))))) (if (%eq p a) mid (if (%lt p a) (os-old-place a places (%add mid 1) hi) (os-old-place a places lo mid))))
+       -1)))
 (os-first-place
  (fn (a pairs n)
    (if (%lt 1 n)

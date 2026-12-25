@@ -45,4 +45,3 @@
   (let ((fd (os-file file TO-READ)))
     (if (%lt fd 0) (quit (%symcat file (%symcat ": " (os-error fd))))
         (let ((from (part fd 0 88))) (mapped (os-file "/proc/self/exe" TO-READ) (Span fd 0 (size-of fd) 0) args (fn (w apply) (keep from w apply)))))))
-(kept-ready)
