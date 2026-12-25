@@ -21,5 +21,7 @@
   (match b ((Held xs hs w room key _) (let ((ys (if (%null? xs) xs (%cdr xs)))) (let ((zs (thinned ys 1))) (Held zs (%sys-show (hashes zs 1)) w room key 1))))))
 (define (twice was b) (-> ((block (seq any)) (block Held)) (seq any)) (changes was b)
   (let ((now (told (%load b 0)))) (if (%null? (%load was 0)) (begin (heap-opened!) (begin (%store b 0 (cut (%load b 0))) (begin (%store was 0 now) now))) (list (%load was 0) now))))
-(begin (heap-packed (let ((was (%alloc 1)) (b (%alloc 1))) (begin (%store was 0 (quote ())) (begin (%store b 0 (made (gc-st S-GCS))) (fn () (twice was b))))))
+(define (started gcs) (-> (int) (-> () (seq any)))
+  (let ((was (%alloc 1)) (b (%alloc 1))) (begin (%store was 0 (quote ())) (begin (%store b 0 (made gcs)) (fn () (twice was b))))))
+(begin (heap-packed (started (gc-st S-GCS)))
        (begin (gc-run (heap-held)) (begin (heap-packed (heap-held)) (gc-run (heap-held)))))
