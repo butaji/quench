@@ -29,7 +29,7 @@
            (def-data AGP SYM-TOSTRINGTAG (quote AsyncGenerator) 4)
            GP)))
 (define (realm-globals! r) (-> (Realm) nil)
-  (let* ((g (%load r (R-GLOBAL))) (ev (native-fn (quote eval) 1 (fn (this n a b c nt) (indirect-eval-value a (EvalAt (quote script) (reheated (realm-sc (realm-mark r)))))))))
+  (let* ((g (%load r (R-GLOBAL))) (ev (native-fn (quote eval) 1 (fn (this n a b c nt) (indirect-eval-value a (eval-at (quote script) (reheated (realm-sc (realm-mark r)))))))))
     (begin (realm-eval! r ev) (install-gen-protos r)
            (def-data g (quote eval) ev 5)
            (def-data g (quote print) (native (quote print) 1 (fn (this xs nt) (begin (%sys-out 1 (%symcat (join-text " " xs) NL)) (quote ())))) 5)
