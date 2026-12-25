@@ -11,7 +11,7 @@
  (type snfact (pair int (pair int (pair int (or nil (pair (or nil sym) (or nil (pair (seq sym) nil)))))))) (type snfacts (or nil (pair int (seq (pair sym snfact))) (block (rest snfacts))))
  (type sndef (pair snfacts (pair names (pair rterm nil)))) (type sndefs (or nil (pair int (seq (pair sym sndef))) (block (rest sndefs))))
  (type snasks (or nil (pair int (seq (pair sym names))) (block (rest snasks)))) (type snwaits (or nil (pair int (seq (pair sym int))) (block (rest snwaits))))
- (type snst (pair snfacts (pair snfacts (pair sndefs (pair snasks (pair sym (pair names (pair names snwaits)))))))) (takes sn-state snfacts snfacts sndefs snasks sym names (pair names snwaits))
+ (type snst (block snfacts snfacts sndefs snasks sym names (pair names snwaits))) (takes sn-state snfacts snfacts sndefs snasks sym names (pair names snwaits))
  (gives sn-state snst) (takes sn-put (pair names snwaits) sym) (gives sn-put (pair names snwaits)) (takes sn-taken (pair names snwaits) sym) (gives sn-taken (pair names snwaits))
  (takes sn-waiting names snwaits names) (gives sn-waiting names) (takes sn-later snst sym) (gives sn-later snst) (takes sn-met snst sym snfact) (gives sn-met snst) (takes sn-known snst sym)
  (gives sn-known snfact) (takes sn-def snst sym names rterm snfacts) (gives sn-def snst) (takes sn-reached snst sym) (gives sn-reached snst) (takes sn-stated names (seq snfact))
