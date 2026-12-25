@@ -118,7 +118,7 @@
   (begin (need-valgrind!)
          (let* ((limit (cat (list "--cpu=" (itos seconds) ":unlimited")))
                 (lim-args (if (prof-has? "prlimit") (list "prlimit" limit) (quote ())))
-                (jobs (app (zip-with (fn (cg pr) (app (app (app (list "env" "-i" "-C" (%symcat cg ".d") "PATH=/usr/bin:/bin") lim-args) (app (list "valgrind" "--tool=callgrind") (from (%cdr pr)))) (app (list "--dump-instr=yes" "--dump-line=no" (%symcat "--callgrind-out-file=" cg)) (farther (%car pr) (placed-argv (%cdr pr) 0))))) cgs (zip places runs)) extra))
+                (jobs (app (zip-with (fn (cg pr) (app (app (app (list "sh" "-c" "d=$1; shift; cd \"$d\" && exec env -i PATH=/usr/bin:/bin \"$@\"" "cg" (%symcat cg ".d")) lim-args) (app (list "valgrind" "--tool=callgrind") (from (%cdr pr)))) (app (list "--dump-instr=yes" "--dump-line=no" (%symcat "--callgrind-out-file=" cg)) (farther (%car pr) (placed-argv (%cdr pr) 0))))) cgs (zip places runs)) extra))
                 (placed (each (fn (cg) (make-dir (%symcat cg ".d"))) cgs))
                 (linked (ran-each (concat (zip-with (fn (cg r) (place-links (%symcat cg ".d") r 0)) cgs runs)) 10000)))
            (ran-each jobs 60000))))

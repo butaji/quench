@@ -70,7 +70,10 @@ if [ "${1:-}" = row ]; then
   exec "$2" check "$3"
 fi
 # Whether this container runs a check or a measurement outside this helper's own session.
-measuring() { if ps -eo sid=,args= >/dev/null 2>&1; then ps -eo sid=,args= | awk -v me="$(ps -o sid= -p $$)" '$1 != me+0 && /qx (check|prof)|valgrind|push\.sh( |$)/ && !/push\.sh help/ && !/awk/ { found=1 } END { exit !found }'; else ps -eo pgid=,args= | awk -v me="$(ps -o pgid= -p $$)" '$1 != me+0 && /qx (check|prof)|valgrind|push\.sh( |$)/ && !/push\.sh help/ && !/awk/ { found=1 } END { exit !found }'; fi; }
+measuring() {
+  local me; me=$(ps -o pgid= -p $$ 2>/dev/null || echo 0)
+  { ps -eo pid=,ppid=,pgid=,args= 2>/dev/null || ps -eo pid=,ppid=,pgid=,comm=; } | awk -v me="$me" '$3 != me+0 && /qx (check|prof)|valgrind|push\.sh( |$)/ && !/push\.sh help/ && !/awk/ { found=1 } END { exit !found }'
+}
 claim() { local r; [ ! -e "$O/want" ] || return 1; for r in $1; do [ ! -e "$O/$r.claim" ] || return 1; done; for r in $1; do beating "$O/$r.claim" 2>/dev/null & BEATS="$BEATS $!"; done; }
 give_back() { local r; kill $BEATS 2>/dev/null || true; for r in $1; do [ -f "$O/$r.passed" ] || [ ! -d "$O" ] || { rm -f "$O/$r.claim"; touch "$O/$r.failed"; }; done; }
 help_row() {
@@ -467,7 +470,14 @@ else
   BASE=$TESTED
 fi
 room
-[ -n "$TICKET" ] && [ -f "$TICKET" ] || TICKET="$QUEUE/$(date +%s%N).$(hostname).$$"
+now_ns() {
+  local n; n=$(date +%s%N 2>/dev/null || true)
+  case "$n" in
+    *[!0-9]*|"") python3 -c 'import time; print(time.time_ns())' 2>/dev/null || perl -MTime::HiRes=time -e 'printf "%d\n", time()*1e9' 2>/dev/null || printf '%s000000000\n' "$(date +%s)" ;;
+    *) printf '%s\n' "$n" ;;
+  esac
+}
+[ -n "$TICKET" ] && [ -f "$TICKET" ] || TICKET="$QUEUE/$(now_ns).$(hostname).$$"
 alive_until 300; green
 # A failed waiter leaves the queue at once; a cut-off one (still green) keeps its place.
 trap 'stop_renewing; [ -f "$GREEN" ] || leave_place' EXIT
