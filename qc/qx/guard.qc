@@ -37,7 +37,7 @@
 (define (read-whole fs) (-> ((seq str)) int) (begin (each (fn (f) (begin (say (list f)) (%sys-parse (read-text (in-root f))))) fs) 0))
 (define (must-read-whole fs) (-> ((seq str)) int)
   (let ((r (ran-one (app (list "env" "QX_INNER=1" (EXE) "show" "read") fs) 60000)))
-    (if (= (status-of r) 0) 0 (fail (cat (%cons "a file that can't be read: " (rev (concat (map (fn (l) (list " " l)) (take (rev (keep (fn (l) (< 0 (%byte-len l))) (lines-of (out-of r)))) 2)))))))))))
+    (if (= (status-of r) 0) 0 (fail (cat (%cons "a file that can't be read: " (rev (concat (map (fn (l) (list " " l)) (take (rev (keep (fn (l) (< 0 (%byte-len l))) (lines-of (out-of r)))) 2))))))))))
 (define (show-zero)
   (let* ((ix (def-index)) (here? (fn (f) (not (has-text? "-tests/" f)))) (fs (keep here? (qc-files "qc"))) (fns (keep (fn (n) (here? (tbl-get ix n ""))) (tbl-keys ix)))
          (lone (outside-files fs (per-file fns (fn (n) (tbl-get ix n ""))))))

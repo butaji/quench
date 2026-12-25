@@ -117,7 +117,7 @@
   (cond ((not (pair? t)) (not (%eq? t r))) ((%eq? (%car t) (quote quote)) #t) ((%eq? (%car t) (quote fn)) (not (says-name? r t)))
         ((if-term? t) (kp-reads? r (cadr t)))
         ((%eq? (%car t) (quote let)) (if (all? (fn (b) (kp-reads? r (cadr b))) (cadr t)) (kp-reads? r (caddr t)) #f))
-        (else (case (%car t) ((%kind %load %car %cdr %null? %eq? %head %ptr? %as-block) (all? (fn (x) (if (%eq? x r) #t (kp-reads? r x))) (%cdr t))) (else (all? (fn (x) (kp-reads? r x)) t))))))
+        (else (case (%car t) ((%kind %load %car %cdr %null? %eq? %head %ptr? %small? %as-block) (all? (fn (x) (if (%eq? x r) #t (kp-reads? r x))) (%cdr t))) (else (all? (fn (x) (kp-reads? r x)) t))))))
 (define (kp-worth? st m r e v rest)
   (if (kp-asks? st (if (kp-made? e (quote ())) KP-ANY KP-NUMBERS) r v)
       (let ((n (kp-ends e))) (if (%lt 1 n) (if (%lt n 9) (if (%lt (kp-unknown st m e) n) (if (fits? v KP-SIZE) (not (says-name? r rest)) #f) #f) #f) #f))

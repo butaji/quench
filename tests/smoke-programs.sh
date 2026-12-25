@@ -14,6 +14,8 @@ for f in loop-kinds type-metatables mixed-numbers shifts; do t tests/lua-$f.lua
 t --no-jit tests/lua-$f.lua
 done
 t tests/lua-hot-address.lua
+i=$(mktemp) && target/quench-dev tests/lua-stdin.lua input > "$i"; for m in '' --no-jit; do t $m tests/lua-stdin.lua < "$i"; done; rm -f "$i"
+for m in '' --no-jit; do target/quench-dev $m tests/lua-finalizers.lua 2>/dev/null; t $m tests/lua-finalizers.lua leave; done
 t tests/lua-hot-field-loop.lua
 t tests/lua-hot-count.lua
 t tests/lua-hot-empty-field.lua
@@ -36,6 +38,8 @@ t tests/js-names-like-tags.js
 t --no-jit tests/js-names-like-tags.js
 t tests/js-destruct.js
 t --no-jit tests/js-destruct.js
+t tests/js-old-queue.js
+t --no-jit tests/js-old-queue.js
 t tests/js-keys.js
 t --no-jit tests/js-keys.js
 t tests/js-hot-loop.js
