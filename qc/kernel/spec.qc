@@ -624,7 +624,7 @@
                    (emit-as st (nth4 t) (test-of c (%car a) (%car b)) (either-kinds (%cdr a) (%cdr b)))))))
           ((%eq? h (quote reset)) (emit st (reset-of (sp-term st (cadr t) env lt ln)) (outside (quote raised))))
           ((%eq? h (quote shift))
-           (let ((k (fresh st (quote k) (list (quote rest) ln)))) (emit st (shift-of k (sp-term st (caddr t) (bind (list (cadr t)) (list (late k (fn-kinds))) env) lt ln)) (never-made))))
+           (let ((k (fresh st (quote k) (list (quote cont) ln)))) (emit st (shift-of k (sp-term st (caddr t) (bind (list (cadr t)) (list (late k (fn-kinds))) env) lt ln)) (never-made))))
           (else (sp-app st t env lt ln)))))
 (define (as-code st v lt) (changes st)
   (case (%car v)
