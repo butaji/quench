@@ -33,7 +33,7 @@
     (else (quote ()))))
 (define (refused ls head)
   (if (%null? ls) ls (%cons head (app (map (fn (l) (cat (list (nl) "  " (place (row-fn l) (quote ())) ": " l))) (take ls 20)) (list (nl))))))
-(define (ZERO-PROGRAMS) (app (map (fn (l) (cat (list "x." (%sys-text (%car l))))) (keep (fn (l) (not (%eq? (%car l) (quote qc)))) (LANGS))) (app (quote ("mix" "agree" "printer" "checker" "slow" "surface" "driver" "aot" "check" "prof")) (app (parser-names) (quote ("js-joiner" "types" "prelude" "start" "ready" "first" "jones"))))))
+(define (ZERO-PROGRAMS) (app (map (fn (l) (cat (list "x." (%sys-text (%car l))))) (keep (fn (l) (not (%eq? (%car l) (quote qc)))) (LANGS))) (app (quote ("mix" "agree" "printer" "rooted" "checker" "slow" "surface" "driver" "aot" "check" "prof")) (app (parser-names) (quote ("js-joiner" "types" "prelude" "start" "ready" "first" "jones"))))))
 (define (show-zero)
   (let* ((ix (def-index)) (here? (fn (f) (not (has-text? "-tests/" f)))) (fs (keep here? (qc-files "qc"))) (fns (keep (fn (n) (here? (tbl-get ix n ""))) (tbl-keys ix)))
          (lone (outside-files fs (per-file fns (fn (n) (tbl-get ix n ""))))))
