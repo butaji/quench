@@ -104,7 +104,7 @@ N.micro = () => { const f = N.boot.frame, ms = H.jobs(); loop.jobs = ms < 0 ? In
       n++; told.push(p); } } told = told.filter((p) => { const late = H.promise(p)[2]; if (late) { N.onReject(1, p); n++; } return !late; }); return n; };
 N.fatal = (e, fromPromise) => {
   let ok = false, code = 0; try { ok = N.process._fatalException ? N.process._fatalException(e, fromPromise) : false; } catch (e2) { e = e2; code = 7; }
-  if (ok) return; N.sys('write', 2, ...((b) => [b, b.length])(N.enc(`Uncaught:\n${N.show(e)}\n`))); N.exit(code || N.process.exitCode || 1);
+  if (ok) return; N.sys('write', 2, ...((b) => [b, b.length])(N.enc(`${H.thrown(e) || 'Uncaught:\n'}${N.show(e)}\n\nNode.js ${N.process.version}\n`))); N.exit(code || N.process.exitCode || 1);
 };
 N.show = (e) => { try { return N.require('internal/util/inspect').inspect(e); } catch { return String(e?.stack ?? e); } };
 N.exit = (c) => { const { ending } = N; if (ending) { N.ending = false; N.micro(); } if (ending || N.worker) N.unload?.(); N.flush?.(); N.sys('exit_group', c | 0); };
@@ -141,16 +141,22 @@ N.privateSymbols = lazySymbols(hidden); N.isolateSymbols = lazySymbols(); N.ex =
 const P = N.primordials, std = ['exports', 'require', 'module', 'process', 'internalBinding', 'primordials'];
 const compiled = {}, compile = N.compile = (id) => compiled[id] ??= H.compile('<node>', `function (${(/^internal\/per_context\//.test(id) ? ['exports', 'primordials', 'privateSymbols', 'perIsolateSymbols'] : id === 'internal/bootstrap/realm' ? ['process', 'getLinkedBinding', 'getInternalBinding', 'primordials'] : /^internal\/(main|bootstrap)\//.test(id) ? ['process', 'require', 'internalBinding', 'primordials'] : std)}) {${text[id]}\n${more[id] ?? ''}}`);
 N.loading = []; const where = N.where = () => N.loading.at(-1) ?? process.mainModule?.filename ?? process.argv[1] ?? 'node:internal';
-class CallSite { // no frames in Quench: every call site is the CommonJS module being loaded, else the main file
-  #file; constructor(file = where()) { this.#file = file; } getFileName() { return this.#file; } getScriptNameOrSourceURL() { return this.#file; } toString() { return `<anonymous> (${this.#file}:1:1)`; }
+/** Where a program is: a statement that ran, by the file, line and column it begins at, and the names of the functions it stands in, the inmost first. */
+class CallSite {
+  #at; constructor(at) { this.#at = at; }
+  static of([file, line, column, text, name, type, top, shown]) { return new CallSite({ file, line, column, name, type, top, shown }); }
+  getFileName() { return this.#at.file; } getScriptNameOrSourceURL() { return this.#at.file; } getLineNumber() { return this.#at.line; } getColumnNumber() { return this.#at.column; } getFunctionName() { return this.#at.name; } isToplevel() { return this.#at.top; }
+getTypeName() { return this.#at.type; } toString() { return this.#at.shown; }
 }
-for (const [v, names] of [[1, 'getLineNumber getColumnNumber getEnclosingLineNumber getEnclosingColumnNumber'], [0, 'getPosition'], [null, 'getFunctionName getMethodName getTypeName getPromiseIndex'], [undefined, 'getThis getFunction getEvalOrigin'], ['', 'getScriptHash'], [false, 'isAsync isConstructor isEval isNative isPromiseAll isToplevel']])
+for (const [v, names] of [[1, 'getEnclosingLineNumber getEnclosingColumnNumber'], [0, 'getPosition'], [null, 'getMethodName getPromiseIndex'], [undefined, 'getThis getFunction getEvalOrigin'], ['', 'getScriptHash'], [false, 'isAsync isConstructor isEval isNative isPromiseAll']])
   for (const k of names.split(' ')) Object.defineProperty(CallSite.prototype, k, { __proto__: null, value: { [k]() { return v; } }[k], writable: true, configurable: true });
+/** The places O was made at, if it is an error, or that the program is at now; past F, if it stands among them. */
+const sites = N.sites = (o, f) => H.places(o, f).map(CallSite.of);
 Error.stackTraceLimit = 10; let via;
 // Agents (agent-base, in npm and every proxy agent) tell https from http by a frame of node:https in the stack.
 /** What the steps before a program asked when they ran in the image: the options, each with its answer, and names in the environment, where none was. */
 N.usual = { options: [], env: [], given: false, holds() { for (const k of this.env) if (k in N.env) return false; if (this.given) for (const [k, v] of this.options) if (N.options[k] !== v) return false; return true; } };
-N.framed = (o) => { for (const k of ['get', 'request']) { const f = o[k]; Object.defineProperty(o[k] = function(...a) { const was = via; via = new CallSite('node:https'); try { return f.apply(this, a); } finally { via = was; } }, 'name', { value: k }); } };
+N.framed = (o) => { for (const k of ['get', 'request']) { const f = o[k]; Object.defineProperty(o[k] = function(...a) { const was = via; via = new CallSite({ file: 'node:https', line: 1, column: 1, name: k, shown: `${k} (node:https:1:1)` }); try { return f.apply(this, a); } finally { via = was; } }, 'name', { value: k }); } };
 // What Node walks through step by step is asked in one go first: a path that is clean already, and the real path of a file that is there.
 const more = {
 // The engine reads types itself, by the file's name: the loader gives it the text as it is.
@@ -201,7 +207,11 @@ https: "\ninternalBinding('util').framed(module.exports);",
 'internal/modules/typescript': `
 { const strip = module.exports.stripTypeScriptModuleTypes, { typed } = internalBinding('modules');
   module.exports.stripTypeScriptModuleTypes = (source, file) => !typed(file) || getOptionValue('--enable-source-maps') || isUnderNodeModules(file) ? strip(source, file) : source; }` };
-Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace, site = new CallSite(); let s = typeof prep === 'function' ? prep(o, Array(Math.min(prep.name === 'ErrorPrepareStackTrace' ? 2 : 10, Error.stackTraceLimit)).fill(site).fill(via ?? site, 1)) : undefined; Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= `${o.name ?? 'Error'}${o.message ? ': ' + o.message : ''}\n    at ${site}`, set: (v) => { s = v; }, configurable: true, enumerable: false }); };
+Error.captureStackTrace = (o, f) => {
+  const limit = Error.stackTraceLimit, at = typeof limit === 'number' ? sites(o, f).slice(0, Math.max(limit, 0)) : [], prep = Error.prepareStackTrace; if (via && at.length) at.splice(1, 0, via);
+  let s = typeof prep === 'function' ? prep(o, at) : undefined; const head = s === undefined ? N.headOf(o) : '';
+  Object.defineProperty(o, 'stack', { __proto__: null, get: () => s ??= [head, ...at].join('\n    at '), set: (v) => { s = v; }, configurable: true, enumerable: false }); };
+N.headOf = (o) => { try { const { name = 'Error', message = '' } = o; return name && message ? `${name}: ${message}` : `${name}${message}`; } catch { return 'Error'; } };
 { const { get, set } = Object.getOwnPropertyDescriptor(Error.prototype, 'stack'); Object.defineProperty(Error.prototype, 'stack', { get() { if (get.call(this) === undefined || !Object.isExtensible(this)) return get.call(this); Error.captureStackTrace(this); return this.stack; }, set(value) { H.kind(this) === 'error' || typeof value !== 'string' ? Object.defineProperty(this, 'stack', { __proto__: null, value, writable: true, configurable: true, enumerable: H.kind(this) !== 'error' }) : set.call(this, value); }, configurable: true, enumerable: false }); }
 for (const g of ['console', 'performance', 'print', 'require']) delete globalThis[g];
 const process = N.process = new (function process() {})();

@@ -248,7 +248,7 @@
 (define (wasm-error-ctor r g E name) (-> (Realm JSObject JSValue sym) JSObject)
   (let* ((p (object-from (%load r (R-ERRP))))
          (f (install-error-ctor g name 1 p (fn (this args nt)
-              (let ((o (mkobj (if (%null? nt) p (proto-from nt p)) (quote error) (quote ())))) (begin (if (%null? (first args)) 0 (def-data o (quote message) (JSText (to-string (first args))) 5)) (install-cause o (nth args 1)) o))))))
+              (let ((o (mkobj (if (%null? nt) p (proto-from nt p)) (quote error) (places-now STACK-MOST)))) (begin (if (%null? (first args)) 0 (def-data o (quote message) (JSText (to-string (first args))) 5)) (install-cause o (nth args 1)) o))))))
     (begin (set-proto f (to-object E)) p)))
 (define (wasm-ctor g name n proto make) (-> (JSObject sym int JSObject (-> ((seq JSValue) JSObject) JSObject)) JSObject)
   (let ((C (ctor g name n proto (fn (this args nt) (make args (new-only nt proto))))))

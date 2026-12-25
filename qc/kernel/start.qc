@@ -10,7 +10,7 @@
 (define (c-len at n) (-> (int int) int) (let ((k (os-byte-at (%add at n) 0))) (if (%eq k 8) (c-len at (%add n 8)) (%add n k))))
 (define (c-texts at i n) (-> (int int int) (seq sym)) (if (%lt i n) (%cons (c-text (%word (%add at (%shl i 3)))) (c-texts at (%add i 1) n)) (quote ())))
 (define (given-args) (-> () (seq sym)) (let ((sp (gc-st S-SPARE))) (c-texts (%add sp 8) 0 (%word sp))))
-(define (quit why) (-> (sym) never) (begin (%sys-out 2 (%symcat (if (starts-with? why "Uncaught:\n") "" "quench: ") (%symcat why "\n"))) (%exit 1)))
+(define (quit why) (-> (sym) never) (begin (%sys-out 2 (%symcat (if (%lt (%find why "\n" 0) 0) "quench: " "") (%symcat why "\n"))) (%exit 1)))
 (define (after-dot t i) (-> (sym int) sym) (cond ((%lt i 0) t) ((%eq (%symbyte t i) 46) (%slice t (%add i 1) (%byte-len t))) (else (after-dot t (%sub i 1)))))
 (define (tail xs) (-> ((seq sym)) (seq sym)) (if (%null? xs) xs (%cdr xs)))
 (define (first-in xs) (-> ((seq sym)) (or nil sym)) (if (%null? xs) xs (%car xs)))

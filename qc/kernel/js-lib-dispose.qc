@@ -1,5 +1,5 @@
 (define (suppressed-new P args nt)
-  (let ((o (mkobj (if (%null? nt) P (proto-from-slot nt (R-SUPPERRP))) (quote error) (quote ()))))
+  (let ((o (mkobj (if (%null? nt) P (proto-from-slot nt (R-SUPPERRP))) (quote error) (places-now STACK-MOST))))
     (begin (if (%null? (arg args 2)) 0 (def-data o (quote message) (to-string (arg args 2)) 5))
            (def-data o (quote error) (arg args 0) 5)
            (def-data o (quote suppressed) (arg args 1) 5)

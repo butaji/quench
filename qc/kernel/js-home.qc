@@ -86,7 +86,7 @@
 (define (declared-row to v rows) (-> (Tree Tree (seq HomeRow)) (seq HomeRow))
   (let ((n (bare-target to)))
     (cond ((%eq? n (quote none)) (home-targets to rows))
-          ((%eq? (node-tag v) (quote Arrow)) (fn-row n (if (%eq? (kid v 3) 1) (list (quote Return) (kid (kid (kid v 2) 0) 1)) (kid v 2)) 0 (kid v 4) rows))
+          ((%eq? (node-tag v) (quote Arrow)) (fn-row n (kid v 2) 0 (kid v 4) rows))
           (else (%cons (HomeRow n (quote value) v) rows)))))
 (define (assigned-row op to t rows) (-> (sym Tree Tree (seq HomeRow)) (seq HomeRow))
   (let ((n (bare-target to))) (if (%eq? n (quote none)) (home-targets to rows) (%cons (HomeRow n (quote value) t) rows))))

@@ -109,4 +109,5 @@
 (sig slot-put (-> (Slots int JSValue) JSValue))
 (sig name-key (-> (Tree) JSKey))
 (class arraybuffer ABuf)
+(class error Places)
 (class sharedarraybuffer ABuf)

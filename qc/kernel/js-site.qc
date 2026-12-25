@@ -329,7 +329,7 @@
           ((kinds-noted? t sc) (let ((c (KindSite (%shl (place-of t 4) 4) (sites-now)))) (fn (v k x) (begin (kind-noted c v) (elem-put v k x strict)))))
           (else (fn (v k x) (elem-put v k x strict))))))
 (define ELEM (quote %elem))
-(define (kinds-noted? t sc) (-> (Tree Scope) Truth) (if (%null? (heated sc)) #f (if (compiled? sc) #f (%lt 0 (place-of t 4)))))
+(define (kinds-noted? t sc) (-> (Tree Scope) Truth) (if (jit-off? sc) #f (if (compiled? sc) #f (%lt 0 (place-of t 4)))))
 (data (KindSite state) (KindSite (mark int) (sites Sites)))
 (define (kind-noted c v) (-> (KindSite JSValue) int) (changes c)
   (let ((met (%and (%load c 0) 15)))

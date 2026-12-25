@@ -37,11 +37,10 @@
   (if (if (ts? t) (not (typed? t)) 0) (%cons (un-noted-all ps) (with-notes ps (result-note ps) body)) (%cons ps body)))
 (define (ts-noted-arrow ps r) (-> ((seq Target) (pair Expr Token)) (pair Expr Token))
   (match (%car r)
-    ((Arrow bare body expr async text _)
+    ((Arrow bare body _ async text _)
      (if (if (%null? (note-words ps 1)) (%null? (note-words ps 2)) 0) r
-         (%cons (arrow-of bare (with-notes ps 0 (if expr (map returned-stmt body) body)) 0 async text) (%cdr r))))
+         (%cons (arrow-of bare (with-notes ps 0 body) 0 async text) (%cdr r))))
     (else r)))
-(define (returned-stmt s) (-> (Stmt) Stmt) (match s ((ExprStmt e line) (Return e line)) (else s)))
 
 (define (shape-of ty) (-> (Ty) Stmt)
   (let ((nums (noted-names ty 1 (quote ()))) (rows (noted-names ty 2 (quote ())))) (if (if (%null? nums) (%null? rows) 0) (Empty) (Shape nums rows))))

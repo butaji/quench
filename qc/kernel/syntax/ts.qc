@@ -144,8 +144,8 @@
       (list (id-node space) (str-node name)
             (Object (list (Prop (Text (quote enumerable)) (Bool 1) 0 (str-of (quote init)))
                           (Prop (Text (quote configurable)) (Bool 1) 0 (str-of (quote init)))
-                          (Prop (Text (quote get)) (arrow-of (quote ()) (list (ExprStmt (id-node name) 0)) 1 0 (whole-extent name)) 0 (str-of (quote init)))
-                          (Prop (Text (quote set)) (if open (arrow-of (list (Bound (quote %v))) (list (ExprStmt (Assign (str-of (quote =)) (IdentTarget (str-of name) 0) (id-node (quote %v)) 0) 0)) 1 0 (whole-extent name)) (id-node (quote undefined))) 0 (str-of (quote init)))) 0)) 0) 0))
+                          (Prop (Text (quote get)) (arrow-of (quote ()) (list (Return (id-node name) 0)) 1 0 (whole-extent name)) 0 (str-of (quote init)))
+                          (Prop (Text (quote set)) (if open (arrow-of (list (Bound (quote %v))) (list (Return (Assign (str-of (quote =)) (IdentTarget (str-of name) 0) (id-node (quote %v)) 0) 0)) 1 0 (whole-extent name)) (id-node (quote undefined))) 0 (str-of (quote init)))) 0)) 0) 0))
 (define (ts-exported space s t) (-> (sym Stmt Token) (seq Stmt)) (if (typed? t) (list (ts-placed-at t (ExportNamed s (quote ()) (quote ())))) (ts-shared space s)))
 (define (ts-shared space s) (-> (sym Stmt) (seq Stmt))
   (match s

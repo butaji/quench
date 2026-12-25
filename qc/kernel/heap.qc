@@ -22,7 +22,7 @@
 (gc-on-probe (fn () (%peek (gc-at S-PROBE))))
 (gc-no-room (fn () (%peek (gc-at S-NOMEM))))
 (gc-watch (fn () (%peek (gc-at S-WATCH))))
-(gc-types (quote ((sig gc-hook (-> () (or float (-> () int)))) (sig gc-on-probe (-> () (or float (-> () int)))) (sig gc-watch (-> () (or float (-> () int)))) (sig gc-no-room (-> () (or float (-> (int) int)))) (sig heap-held (-> () (or float (-> () any)))))))
+(gc-types (quote ((sig heap-sites! (-> (any int) int)) (sig gc-hook (-> () (or float (-> () int)))) (sig gc-on-probe (-> () (or float (-> () int)))) (sig gc-watch (-> () (or float (-> () int)))) (sig gc-no-room (-> () (or float (-> (int) int)))) (sig heap-held (-> () (or float (-> () any)))))))
 (gc-line (fn (a) (%add (gc-st S-LINES) (%shr (%sub a (gc-st S-HEAP-LO)) LINE-SHIFT))))
 (gc-up (fn (n b) (%and (%add n (%sub b 1)) (%sub 0 b))))
 (heap-refill
@@ -292,19 +292,28 @@
 ;; A program the seed walks has no frames: its roots are the program's words.
 (gc-stack (fn (sp ms lo fr lines e) (if (%eq sp 0) 0 (let ((a (gc-asked (gc-st S-ASKED) ms lo fr lines e))) (gc-frames sp (gc-st S-SEG) 1 ms lo fr lines e)))))
 ;; What a frame holds, words from P to LAST. An image is sealed by the same walk: it has no LINES, and what is found goes to its bits.
-(gc-found (fn (p last ms lo fr lines e) (if (%lt 0 lines) (gc-words p last ms lo fr lines e) (if (%eq lines 0) (gc-seal-words p last ms ms lo fr e) (pack-root p last ms lo fr e)))))
+(gc-found (fn (p last ms lo fr lines e) (if (%lt 0 lines) (gc-words p last ms lo fr lines e) (if (%eq lines 0) (gc-seal-words p last ms ms lo fr e) (if (%eq lines -2) (gc-site p lo fr e) (pack-root p last ms lo fr e))))))
+;; A statement that runs holds the block of its place, four words of which the first is the block itself: so the frames say where a program is. E begins with the count of its free places, which are filled from the last.
+(gc-site
+ (fn (p lo fr e)
+   (if (pack-in? (%peek p) lo fr)
+       (let ((n (%word e)) (a (%addr (%peek p))))
+         (if (%eq n 0) 0 (if (if (%eq (%word (%add a 8)) a) (%eq (gc-size (%word a)) 32) 0) (let ((x (%poke e (%sub n 1))) (b (%poke (%add e (%shl n 3)) (%peek p)))) 0) 0)))
+       0)))
+;; It takes a word of room, because only the calls of what may collect have a map in their frames.
+(heap-sites! (fn (e most) (let ((at (%add (%addr e) 8))) (let ((n (%poke at most)) (t (gc-stack (%here) 0 (gc-st S-HEAP-LO) (gc-st S-FRONTIER) -2 at)) (room (%alloc 1))) 0))))
 ;; What %seg-ask gives in a segment is a root of its own, at the word the segment is named by.
 (gc-asked (fn (s ms lo fr lines e) (gc-found s s ms lo fr lines e)))
 (gc-frames
  (fn (sp s up ms lo fr lines e)
    (let ((at (%word (%sub sp 8))))
      (if (%eq (%read 1 at) MAP-CODE)
-         (let ((m (%and (%word (%add at 1)) 4294967295)) (way (%and m 3)) (size (%add sp (%shl (%and (%shr m 2) 8191) 3))))
+         (let ((m (%and (%word (%add at 1)) 4294967295)) (way (%and m 3)) (size (%add sp (%and (%shl m 1) 65528))))
            (if (%eq way 2) (gc-frames-up (%word (%add sp (%shl (gc-lowest (%shr m 16) 0) 3))) s up ms lo fr lines e)
-               (let ((from (if (%eq way 1) 20 16)) (next (%add sp (%shl (%sub 31 from) 3)))
+               (let ((from (if (%eq way 1) 20 16))
                       (a (gc-places (%shr (%and m 2147483647) from) sp ms lo fr lines e))
-                      (b (if (%lt m 2147483648) 0 (gc-map-more at 1 next ms lo fr lines e))))
-                 (gc-frames (%add (if (%eq way 1) (%add (%word size) (%shl (%and (%shr m 16) 15) 3)) size) 8) s up ms lo fr lines e))))
+                      (b (if (%lt m 2147483648) 0 (gc-map-more at 1 (%add sp (%shl (%sub 31 from) 3)) ms lo fr lines e))))
+                 (if (if (%eq lines -2) (%eq (%word e) 0) 0) 0 (gc-frames (%add (if (%eq way 1) (%add (%word size) (%shl (%and (%shr m 16) 15) 3)) size) 8) s up ms lo fr lines e)))))
          (os-dies (quote "the stack holds a frame without a map"))))))
 (gc-map-word (fn (at i) (%and (%word (%add at (%add 1 (%mul 5 i)))) 4294967295)))
 (gc-map-more

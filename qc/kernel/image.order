@@ -881,7 +881,6 @@ ts-cond
 ts-cond-got%w
 ts-cond-no
 ts-cond/fn%1
-arrow-body
 cx-arrow
 cx-arrow/fn%1
 cx-arrow/fn%1/fn%1
@@ -1739,7 +1738,6 @@ sp-replace-by
 sp-skip-ws
 sp-trim
 cls-stmt3-bad?
-returned-stmt
 rx-next
 rx-plain-pieces
 re-from

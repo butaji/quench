@@ -24,7 +24,7 @@
          (source (read-text file))
          (key (kept-name (cat (list "pure-" (%sys-text lang) "-" (%sys-text part)))
                   (list (%hash source) border (pure-rows lang) (checker-tool) (bordered lang)
-                        (hashes (in-roots (quote ("qc/shapes.qc" "qc/qx/fronts-pure.qc"))) 7))))
+                        (hashes (in-roots (app (PRELUDE) (quote ("qc/shapes.qc" "qc/qx/fronts-pure.qc")))) 7))))
          (check (fn () (stage-faults lang border (kid (quoted-text source) 1))))
          (save (fn (tmp)
                  (let ((ls (check)))

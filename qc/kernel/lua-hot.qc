@@ -1,7 +1,7 @@
 (define (learning) (-> () Learning) (changes prog)
   (let ((l (%load (prog) S-LEARNED))) (if (%null? l) (let ((new (learning-new))) (begin (%store (prog) S-LEARNED new) new)) l)))
 (define (learned?) (-> () truth) (not (%null? (%load (prog) S-LEARNED))))
-(define (sites-none) (-> () Sites) (sites-new (quote ()) (quote ())))
+(define (sites-none) (-> () Sites) (sites-new (quote ()) (quote ()) (quote ())))
 (define (noted-apart make) (changes learning)
   (if (learned?) (noted-in (sites-none) make) (make)))
 (define (held-code v) (-> (Value) Value) (if (fn? v) v (quote ())))
@@ -49,7 +49,7 @@
       (let* ((heat (%car hot)) (body (written-in (sites-now) text sc)))
         (noted-as heat (made-late (called heat NO-ROUTINE (fn-asked body)) (fn () (noted-in (written-sites body) make))) body))))
 (define (written-in sites text sc) (-> (Sites (pair sym (pair int int)) Scope) Written) (changes sites)
-  (let ((body (Written text (sites-new (quote ()) sites) sc))) (begin (%store sites 1 (%cons body (%load sites 1))) body)))
+  (let ((body (Written text (sites-new (quote ()) sites (quote ())) sc))) (begin (%store sites 1 (%cons body (%load sites 1))) body)))
 (define (fn-asked body) (-> (Written) Asked)
   (match body
     ((Written text sites sc)

@@ -145,7 +145,7 @@
 (define (throw-range key) (-> (sym) never) (begin (quote apart) (throw-error (%load (cur-realm) (R-RANGEERRP)) (js-error-text key))))
 (define (throw-syntax key) (-> (sym) never) (begin (quote apart) (throw-error (%load (cur-realm) (R-SYNTAXERRP)) (js-error-text key))))
 (define (make-error proto msg) (-> (JSObject (or sym nil)) JSObject)
-  (let ((o (mkobj proto (quote error) (quote ()))))
+  (let ((o (mkobj proto (quote error) (places-now STACK-MOST))))
     (if (%null? msg) o (begin (def-data o (quote message) (to-string msg) 5) o))))
 
 (define (to-primitive v hint) (-> (JSValue (or sym nil)) JSValue)
