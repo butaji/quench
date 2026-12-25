@@ -58,7 +58,7 @@
       one))
 
 (define (values! f state) (-> (Fn int) int) (changes f)
-  (begin (walk! f) (preds! f)
+  (begin (walk! f) (preds! f) (if (%eq (rare-through! f) 0) 0 (walk! f))
          (let ((vs (Vs f state (idom-of f) (tab-new (%add 32 (%shr (%load f F-IDS) 3))) (tab-new (%add 32 (%shr (%load f F-IDS) 5))) (quote ()) 0 0 (quote ()) (kills-of f))))
            (begin (lone-params! f) (unseen! f) (%store (order-at f 0) B-SEEN #t)
                   (run-blocks! vs f 0 (order-len f))

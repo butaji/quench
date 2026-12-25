@@ -327,6 +327,16 @@
          (%store n B-PARAMS (map new-of (%load o B-PARAMS))) (%store n B-BODY (map new-of (%load o B-BODY)))
          (%store n B-SUCC (map (fn (e) (Edge (new-block-of (edge-to e)) (map new-of (edge-args e)))) (%load o B-SUCC))) 0))
 
+(define (rare-call? v) (-> (Ins) truth) (if (call-form? v) (rare-name? (%load v I-NAME)) #f))
+(define (rare-block! b) (-> (Blk) int) (changes b) (if (%load b B-COLD) 0 (begin (%store b B-COLD #t) 1)))
+(define (all-rare? bs) (-> ((seq Blk)) truth) (if (pair? bs) (all? (fn (b) (%load b B-COLD)) bs) #f))
+(define (rare-through! f) (-> (Fn) int) (changes f)
+  (let* ((n (order-len f)) (each-from (fn (go) (fold (fn (k got) (%add got (go k))) 0 (range 1 n))))
+         (calls (each-from (fn (k) (let ((b (order-at f k))) (if (any? rare-call? (%load b B-BODY)) (rare-block! b) 0))))))
+    (if (%eq calls 0) 0
+        (let* ((to (each-from (fn (k) (let ((b (order-at f (%sub n k)))) (if (all-rare? (map edge-to (%load b B-SUCC))) (rare-block! b) 0)))))
+               (from (each-from (fn (k) (let ((b (order-at f k))) (if (all-rare? (keep (fn (p) (%lt (%load p B-AT) k)) (map (fn (w) (%car w)) (%load b B-PREDS)))) (rare-block! b) 0))))))
+          (%add calls (%add to from))))))
 (define (walk! f) (-> (Fn) int) (changes f)
   (begin (each-block (fn (b) (begin (%store b B-SEEN #f) (%store b B-AT -1) 0)) f)
          (let ((bs (block-from (after-of (block-at f 0) (quote ())))))
