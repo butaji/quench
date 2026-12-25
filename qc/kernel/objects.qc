@@ -14,6 +14,7 @@
 (sig shape-root (-> (Shape) Shape))
 (sig shape-walk (-> (Shape ShapeKey int) Shape))
 (sig shape-add (-> (Shape ShapeKey int) (or Shape nil)))
+(sig shape-replaced (-> (Shape ShapeKey int) (or Shape nil)))
 (sig shape-replay (-> ((or Shape nil) (seq Shape) ShapeKey int) (or Shape nil)))
 (sig shape-line (-> (Shape (seq Shape)) (seq Shape)))
 (sig record-shape (-> (Shape (seq ShapeKey) int) (or Shape nil)))

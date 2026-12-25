@@ -44,7 +44,7 @@
     ((Bin op a b before line)
      (case op ((and) (cx-and (cx a sc) (cx b sc))) ((or) (cx-or (cx a sc) (cx b sc))) (else (cx-binop op a b before line sc (binop-of op)))))))
 
-(define (nth-or xs i d) (let ((v (nth xs i))) (if (%null? v) d v)))
+(define (nth-or xs i d) (-> ((seq Value) int Value) Value) (let ((v (nth xs i))) (if (%null? v) d v)))
 (define (no-value fname this) (-> (sym (seq Level)) never)
   (lua-raise (%symcat (frame-pos this 0) (%symcat (quote "bad argument #1 to '") (%symcat fname (quote "' (value expected)"))))))
 (define (fill-args! name args) (-> (sym (seq sym)) int)

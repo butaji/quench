@@ -11,7 +11,7 @@
 (define (type-meta-put t i mt) (-> (LuaTable int (or nil LuaTable)) (or bool LuaTable)) (changes t) (%store (%load t T-ARRAY) i (if (%null? mt) #f mt)))
 (define (frame-pos this i) (-> ((seq Level) int) sym) (let ((r (nth this i))) (if (%null? r) EMPTY (let ((s (level-site r))) (if (c-pos? s) EMPTY (pos-text s))))))
 (define (truthy? v) (if (%null? v) #f (if (%eq? v #f) #f #t)))
-(define (fn? v) (%eq? (%kind v) (quote fn)))
+(define (fn? v) (-> (Value) truth) (%eq? (%kind v) (quote fn)))
 (define (type-name v) (-> (Value) sym) (lib-type-name v))
 (define (type-slot v)
   (cond ((str? v) TM-STR)
@@ -385,7 +385,7 @@
                     (b (step-if right sc (pos-at before sc) (as-reader y))))
                 (step-at (pos-at line sc) sc
                   (if (temps-on? sc)
-                      (fn (env) (let ((v (a env))) (begin (frame-temp-push! v) (let* ((r (b env)) (l (frame-temp-pop!))) (ap l r da db)))))
+                      (fn (env) (let ((v (a env))) (begin (frame-temp-push! v) (let* ((r (b env)) (l (frame-temp-pop! v))) (ap l r da db)))))
                       (site (op-at op ap da db) (Access a) (Access b))))))))))
 (define (site f x y) (-> (Pairwise Operand Operand) Code)
   (match x

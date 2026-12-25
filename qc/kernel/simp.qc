@@ -193,7 +193,7 @@
 (define (idle-work st v e b) (changes st) (if (idle-op? e) (idle-parts st v (rd-args e) b) (let-made (list1 (let-unread v e)) b)))
 (define (idle-parts st v as b) (changes st)
   (cond ((not (pair? as)) b) ((quiet? (%car as)) (begin (tally! st (%car as) -1) (idle-parts st v (%cdr as) b)))
-        (else (let ((more (idle-parts st (fresh-like st (quote r) v) (%cdr as) b))) (idle-work st v (%car as) more)))))
+        (else (let ((more (idle-parts st (fresh-like st (quote r) v) (%cdr as) b))) (idle-work st (born (text-alone v) (%car as)) (%car as) more)))))
 (define (unread-if st v c x y b) (if (if (%eq? x 0) (%eq? y 0) #f) (effects-before st (list c) b) (branched st v (test-of c x y) b)))
 (define (unread-end st t)
   (cond ((%eq? t 0) t) ((not (pair? t)) (begin (tally! st t -1) 0)) ((pure-exp? t) (begin (tally! st t -1) 0))

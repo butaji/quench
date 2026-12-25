@@ -62,7 +62,7 @@
 (%alloc 1 (int) site quiet block () () (19 4 answer))
 (%copy 1 () copy asks copy os () (154 4 1))
 (%as-block 1 () site quiet none () () 1)
-(%head 1 () field slot none () () 9)
+(%head 1 () shape slot none () () 9)
 (%kind 1 () kind total none () () 5)
 (%symcat 2 (sym sym) sym total text () () (202 3 answer))
 (%slice 3 (sym int int) sym quiet text () () (131 4 answer))

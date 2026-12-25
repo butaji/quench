@@ -27,6 +27,7 @@
 (define (seen-among xs line name)
   (if (%null? xs) xs
       (match (%car xs) ((SiteFact l n _ _ _ _ _ _) (if (if (%eq l line) (%eq? n name) #f) (%car xs) (seen-among (%cdr xs) line name))))))
+(define (seen-in look sites t) (-> (Look Sites data) (seq SiteFact)) (seen-of look (%load sites 0) (site-uses t (quote ())) t))
 (define (seen-of look notes uses t) (-> (Look (seq SiteNote) (seq int) data) (seq SiteFact))
   (seen-each look (by-cost look notes (tbl-set-of uses) (quote ())) (records-in (look-heat look) t (quote ()))))
 (define (records-in heat t got) (-> (Heat data (seq SiteFact)) (seq SiteFact)) (changes heat)
