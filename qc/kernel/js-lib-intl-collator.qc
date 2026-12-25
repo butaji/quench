@@ -78,12 +78,14 @@
 (define (col-compare o x y) (-> (CollatorOrder sym sym) int)
   (if (%eq? x y) 0
       (match o
-        ((CollatorOrder umlaut _ extra sens _ numeric _)
-         (let* ((a (col-plain x umlaut extra)) (b (col-plain y umlaut extra)) (at (if numeric 0 (col-start a b))) (d (col-walk o 1 a b at at)))
-           (cond ((not (%eq d 0)) d)
+        ((CollatorOrder umlaut _ extra sens igp numeric _)
+         (let* ((a (col-plain x umlaut extra)) (b (col-plain y umlaut extra)) (at (if numeric 0 (col-start a b))) (now (if (if numeric #t igp) 0 (col-decided (col-light a at) (col-light b at)))) (d (if (%eq now 0) (col-walk o 1 a b at at) now)))
+           (cond ((not (%eq d 0)) (if (%lt d 0) -1 1))
                  ((%eq? sens "base") 0)
                  ((%eq? sens "case") (col-walk o 3 a b at at))
                  (else (let ((e (col-walk o 2 a b at at))) (if (if (%eq e 0) (%eq? sens "variant") #f) (col-walk o 3 a b at at) e)))))))))
+(define (col-light s i) (-> (sym int) int) (let ((c (%symbyte s i))) (if (if (%lt c 0) #t (%lt 127 c)) 0 (%symbyte COL-WEIGHTS c))))
+(define (col-decided x y) (-> (int int) int) (if (if (%eq x 0) #t (%eq y 0)) 0 (%sub x y)))
 (define (col-start a b) (-> (sym sym) int) (if (if (%eq (str-ascii? a) 1) (%eq (str-ascii? b) 1) #f) (col-apart a b 0) 0))
 (define (col-apart a b i) (-> (sym sym int) int)
   (let ((c (%symbyte a i))) (if (if (%lt c 0) #f (%eq c (%symbyte b i))) (col-apart a b (%add i 1)) i)))
