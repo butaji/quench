@@ -18,7 +18,7 @@
 (cells R-PROG R-CO R-XP R-DEPTH R-THIS R-FRAMES R-C-FNS R-XFER R-SESSION)
 (define (rec-new p co xp depth this frames fns xfer live) (-> (LuaProgram Coroutine Handler int (seq Level) (seq CallFrame) (seq (pair int Value)) Transfer LuaSession) LuaRun)
   (LuaRun p co xp depth this frames fns xfer live))
-(define (rec-guard r xp depth this) (rec-new (%load r R-PROG) (%load r R-CO) xp depth this (%load r R-FRAMES) (%load r R-C-FNS) (%load r R-XFER) (%load r R-SESSION)))
+(define (rec-guard r xp depth this) (-> (LuaRun Handler int (seq Level)) LuaRun) (rec-new (%load r R-PROG) (%load r R-CO) xp depth this (%load r R-FRAMES) (%load r R-C-FNS) (%load r R-XFER) (%load r R-SESSION)))
 (define (rec-debug r frames fns xfer) (rec-new (%load r R-PROG) (%load r R-CO) (%load r R-XP) (%load r R-DEPTH) (%load r R-THIS) frames fns xfer (%load r R-SESSION)))
 (define (cur-co) (-> () Coroutine) (%load (%seg-ask) R-CO))
 (changes guarded-in v)
@@ -71,7 +71,7 @@
   (cond ((co-main? (cur-co)) (lua-raise CO-MAIN-MSG))
         ((in-c-call? this) (lua-raise NY-MSG))
         (else (begin (co-this! (%cons YIELD-REC this)) ((yield-out xs))))))
-(define (co-this! x) (changes cur-co) (let ((st (cur-co))) (begin (%store st CO-THIS x) (%store st CO-FRAMES (frames)))))
+(define (co-this! x) (-> ((pair Called (seq Level))) (seq CallFrame)) (changes cur-co) (let ((st (cur-co))) (begin (%store st CO-THIS x) (%store st CO-FRAMES (frames)))))
 (define YIELD-REC (%cons (quote function) "coroutine.yield"))
 (define ERROR-REC (%cons (quote function) "error"))
 

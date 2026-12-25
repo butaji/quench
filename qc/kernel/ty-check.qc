@@ -148,7 +148,7 @@
          (op? (fn (h) (cond ((%eq? h PLACE-OP) #t) ((%eq? h PARAMS-ASKED) (not names?)) ((tab-get ops h) #t) (else #f)))) (places? (case (kid input 4) ((kinds names) #t) (else #f))) (marks (if places? (places-marked source op?) source)) (whole (expr-of marks op?)) (body (lifted-program whole))
          (program (if (%null? (%load c C-OUT)) body (Let (rev (%load c C-OUT)) body)))
          (rows (app (raises-reached rows0 program) rows0)) (bs (all-binds program)) (st (state-for c ops rows program (tied-params program))) (texts (fn () (judged (faults-told st)))))
-    (begin (if places? (begin (keep-type PLACES (if names? (quote names) 0) (never! st)) 0) 0) (declare! st records) (statics! st rows) (stored! st rows) (each (fn (x) (known! st x (from-anywhere! st (marked-as! st x (var! st x))))) (program-inputs whole))
+    (begin (if places? (begin (keep-type PLACES (if names? (quote names) 0) (never! st)) 0) 0) (declare! st records) (statics! st rows) (stored! st rows) (each (fn (x) (known! st x (input-type! st x))) (program-inputs whole))
       (match (if (if (pair? (row-named (%load st S-GIVES) (quote raises))) (%eq (len bs) (len (tab-keys (exprs-in-binds bs)))) #f)
                  (let ((k (types-key rows bs)))
                    (match (kept-checks! st bs (if again (quote ()) (kepts-in (kid input 5) k))) ((Found fs ks whole _ _) (Found fs (%cons (Kept (quote %types) k (quote ()) (quote ()) (quote ()) (quote ()) 0 (quote ())) ks) whole (quote ()) (quote ())))))

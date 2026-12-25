@@ -8,7 +8,7 @@
 (define (built-job img f) (-> (sym sym) (seq sym)) (list "sh" "-c" (KEPT-SH) "kept" (%symcat (dir-of (qx)) (quote quench)) img f))
 (define (KEPT-SH) (-> () sym)
   "n=target/qx-kept-jobs/${3##*/}; k=$(sha256sum < \"$1\" && sha256sum < \"$2\" && sha256sum < \"$3\") || exit 1; if [ \"$(cat \"$n.key\" 2>/dev/null)\" = \"$k\" ] && { [ -z \"$4\" ] || cp \"$n.made\" \"$4\"; }; then exec cat \"$n.out\"; fi; mkdir -p target/qx-kept-jobs && rm -f \"$n.key\" || exit 1; \"$@\" > \"$n.out\"; s=$?; if [ $s = 0 ] && { [ -z \"$4\" ] || cp \"$4\" \"$n.made\"; }; then printf '%s\\n' \"$k\" > \"$n.key\"; fi; cat \"$n.out\"; exit $s")
-(define (ann-input ann) (-> (sym) sym) (paren (list (paren (list "ann" ann "syntax")))))
+(define (ann-input ann) (-> (sym) sym) (paren (list (paren (list "mix-term" ann "syntax")))))
 (define (specialized how ann givens) (paren (list how ann givens)))
 (define (spec-job maker name how ann givens)
   (app (text-job maker name (specialized how ann givens)) (list (projection-write (made-file name) ""))))
