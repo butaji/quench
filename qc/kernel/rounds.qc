@@ -46,7 +46,7 @@
 (define (rd-after f d n)
   (if (if (pair? d) (if (whole-range? f) (%lt n RD-FAR) #f) #f) (facts-ints (%add (facts-low f) (%mul n (min-int 0 (%car d)))) (%add (facts-high f) (%mul n (max-int 0 (%cdr d))))) INT-FACTS))
 (define (rd-moves? d) (if (pair? d) (if (%eq (%car d) 0) (not (%eq (%cdr d) 0)) #t) #f))
-(define (rd-tight? f) (if (whole-range? f) (if (%lt (%sub 0 WORD-TOP) (%sub (facts-low f) RD-FAR)) (%lt (%add (facts-high f) RD-FAR) WORD-TOP) #f) #f))
+(define (rd-tight? f) (if (whole-range? f) (if (%lt (%sub 0 WORD-TOP) (%sub (facts-low f) RD-FAR)) (if (%lt (%add (facts-high f) RD-FAR) WORD-TOP) #t #f) #f) #f))
 (define (rd-helps? facts ps steps n) (if (%lt n RD-FAR) (fold2 (fn (p d yes) (if yes #t (if (rd-moves? d) (let ((f (names-or facts p ANY-FACTS))) (if (%eq (facts-kinds f) KD-INT) (not (rd-tight? f)) #f)) #f))) #f ps steps) #f))
 
 (define (rounds-told st s fs)
