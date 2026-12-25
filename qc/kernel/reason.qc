@@ -78,7 +78,7 @@
   (case h ((%peek %read %word %get32 %get64 %state) #t) (else (reads-slot? h))))
 ;; A pair is immutable. Its source may still depend on a mutable slot.
 (define (reading? h) (-> (data) truth) (case h ((%car %cdr) #t) (else (mutable-reading? h))))
-(define (silent? h) (-> (data) truth) (case h ((%addr %ptr? %kindeq %fbits %bitsf %f32 %clock %symbyte %pause %find %f2sym %sym2f) #t) (else #f)))
+(define (silent? h) (-> (data) truth) (case h ((%addr %ptr? %small? %kindeq %fbits %bitsf %f32 %clock %symbyte %pause %find %f2sym %sym2f) #t) (else #f)))
 ;; A write ends the answers read from the slot it writes; whatever may write anywhere ends all that were read.
 (define (ended r by hit) (-> (OnPath sym (-> (data) truth)) OnPath) (ended-with r by hit #f))
 (define (ended-with r by hit alias) (-> (OnPath sym (-> (data) truth) truth) OnPath)

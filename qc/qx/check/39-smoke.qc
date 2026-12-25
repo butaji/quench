@@ -71,6 +71,8 @@
              (smoke (quote js-fixed-calls) (ran-nth rs 7) (quote "js fixed calls ok") (quote out))
              (smoke (quote no-jit-makes-no-code) (ran-nth rs 7) (quote "no-jit ok") (quote out))
              (smoke (quote modes-agree) (ran-nth rs 7) (quote "both modes answer alike") (quote out))
+             (smoke (quote lua-stdin) (ran-nth rs 7) (quote "lua stdin ok\nlua stdin ok") (quote out))
+             (smoke (quote lua-finalizers) (ran-nth rs 7) (quote "lua finalizers ok\nlua finalizers ok\nlua finalizers ok\nlua finalizers ok") (quote out))
              (smoke (quote js-empty-pipe) (ran-nth rs 10) (quote "js empty pipe ok") (quote out))
              (smoke (quote lines-of-lua) (ran-nth rs 8) (quote "lines of lua ok") (quote out))
              (smoke (quote lines-of-js) (ran-nth rs 8) (quote "lines of js ok") (quote out))

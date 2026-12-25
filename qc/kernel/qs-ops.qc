@@ -47,15 +47,15 @@
           (begin (if (%null? known) 0 (unfill! cx o (%car known)))
                  (if apart (int-store cx o a off n w) (begin (emit! cx (list (quote store) (CELLS) v a off)) (if (no-pointer? cx w) 0 (barrier! cx o n v #f))))
                  v))))))
-;; A number that may need a box: only the way that makes one asks whether the block has to be noted for the collector.
+;; A number that may need a box: only the way that makes one asks whether the block has to be noted for the collector. Both ways write the same whole cell, and say so.
 (define (int-store cx o a off n i) (-> (PCx (or sym int) (or sym int) int (or sym int) (or sym int)) int) (fills cx)
   (let ((fits (label! cx (quote fits))) (wide (label! cx (quote wide))) (put (label! cx (quote put))))
     (begin (emit! cx (list (quote brif) (ieq cx (payload cx i) i) (list fits) (list wide)))
            (start! cx wide (quote ()) 1)
-           (let ((v (shared-call cx (quote kq.box) (list i)))) (begin (emit! cx (list (quote store) (TRUSTED) v a off)) (barrier! cx o n v #t)))
+           (let ((v (shared-call cx (quote kq.box) (list i)))) (begin (emit! cx (list (quote store) (CELLS) v a off)) (barrier! cx o n v #t)))
            (emit! cx (list (quote jump) (list put)))
            (start! cx fits (quote ()) 0)
-           (emit! cx (list (quote store) (TRUSTED) (box cx (TAG-INT) i) a off))
+           (emit! cx (list (quote store) (CELLS) (box cx (TAG-INT) i) a off))
            (emit! cx (list (quote jump) (list put)))
            (start! cx put (quote ()) 0) 0)))
 ;; A block made here with a known size: a slot below it needs no check.
@@ -335,7 +335,8 @@
     (%cons (quote %eq?) (fn (a b as name) (bool->word cx (eq-bit cx (bx cx a) (bx cx b)))))
     (%cons (quote %kindeq) (fn (a b as name) (kind-op cx (bx cx a) b)))
     (%cons (quote %null?) (fn (a b as name) (bool->word cx (ieq cx (bx cx a) (k! (NIL-WORD))))))
-    (%cons (quote %ptr?) (fn (a b as name) (bool->word cx (tagged? cx (bx cx a) (TAG-PTR)))))))
+    (%cons (quote %ptr?) (fn (a b as name) (bool->word cx (tagged? cx (bx cx a) (TAG-PTR)))))
+    (%cons (quote %small?) (fn (a b as name) (bool->word cx (tagged? cx (bx cx a) (TAG-INT)))))))
 (define (op-sys cx) (-> (PCx) (seq (pair sym (-> ((or sym int) (or sym int) (seq (or sym int)) sym) (or sym int))))) (fills cx)
   (list
     (%cons (quote %seg-start) (fn (a b as name) (switched cx KIND-ANY (quote kq_start) (words-at cx as (quote (1 1 0 1))))))
@@ -598,7 +599,7 @@
     ((kq.byteset) (fn (ps a b c) (set-body cx ps a b c)))
     ((kq.hash) (fn (ps a b c) (hash-body cx ps a)))
     ((kq.unbox) (fn (ps a b c) (memory cx KIND-RAW (object-check cx a (K-INT64) (F-INT)) 8)))
-    ((kq.box) (fn (ps a b c) (new-box cx a)))
+    ((kq.box) (fn (ps a b c) (let* ((on (state-set! cx (S-HUSH) (k! 1))) (p (new-box cx a)) (off (state-set! cx (S-HUSH) (k! 0)))) p)))
     ((kq.refill) (fn (ps a b c) (more-room cx a)))
     ((kq.old) (fn (ps a b c) (let* ((r (log-body cx (state-taken cx (S-OLD)) (state-taken cx (S-OLD-NEW)))) (z (state-set! cx (S-OLD-AT) (k! 0)))) r)))
     (else (fault-body cx code))))

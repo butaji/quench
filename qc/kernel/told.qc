@@ -64,7 +64,7 @@
         ((sn-plain? t) (sn-decided (%car (sn-test st s env t)) t))
         (else (sn-tell st s env t))))
 (define (sn-decided r t) (if (%null? (%car r)) (if (%null? (%cdr r)) t (quote (quote #f))) (if (%null? (%cdr r)) (quote (quote #t)) t)))
-(define (sn-plain? t) (if (case (%car t) ((%eq? %lt %le %eq %null? %ptr?) #t) (else #f)) (all? sn-simple? (%cdr t)) #f))
+(define (sn-plain? t) (if (case (%car t) ((%eq? %lt %le %eq %null? %ptr?) #t) (else (%eq? (%car t) (quote %small?)))) (all? sn-simple? (%cdr t)) #f))
 (define (sn-simple? x) (if (pair? x) (case (%car x) ((%kind %len) (atom? (cadr x))) ((quote) #t) ((%add %sub %mul %and %or %xor %shl %shr) (all? sn-simple? (%cdr x))) ((%car %cdr) (kn-item? x)) (else #f)) #t))
 
 (define (split-asked known t)
