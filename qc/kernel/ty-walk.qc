@@ -27,7 +27,7 @@
 (define (type-of-name! st x env facts) (-> (State sym Env Facts) Type)
   (let ((b (local env x)))
     (if (pair? b)
-        (match (%car b) ((Bound t p _ _) (if (pair? p) (match (%car p) ((Path k _ _ _ _) (let ((e (assoc-name k facts))) (if (pair? e) (%cdr e) t)))) t)))
+        (match (%car b) ((Bound t p _ _) (if (pair? p) (path-value! st (%car p) facts t) t)))
         (type-of-global! st x))))
 (define (type-of-global! st x) (-> (State sym) Type)
   (let ((g (tab-get (%load (%load st S-COUNTS) C-GLOBALS) x)))
