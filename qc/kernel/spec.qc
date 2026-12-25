@@ -624,7 +624,7 @@
   (if (if (%null? pd) #t (%null? as)) #f (if (if (lifts? (%car pd)) (not (%eq? (%car (%car as)) (quote R))) #f) #t (any-lift? (%cdr pd) (%cdr as)))))
 (define (pd-bts pd as) (if (if (%null? pd) 1 (%null? as)) (quote ()) (%cons (case (%car pd) ((0 4) (quote S)) (else (if (lifts? (%car pd)) (if (%eq? (%car (%car as)) (quote R)) (quote D) (quote X)) (quote I)))) (pd-bts (%cdr pd) (%cdr as)))))
 (define (all-known? e as) (if (%null? (e-fvs e)) (if (%null? as) #f (all? known-raw? as)) #f))
-(define (told-known? pd) (all? (fn (m) (case m ((0 4) #t) (else #f))) pd))
+(define (told-known? pd) (-> ((seq binding-mode)) truth) (all? (fn (m) (case m ((0 4) #t) (else #f))) pd))
 (define (mcall st f own e as lt)
   (if (if (all-known? e as) (if (%null? (%load st R-UNGIVEN)) #t (told-known? (e-pdyn e))) #f) (sp st (e-body e) (bind (e-pids e) as (quote ())) lt)
     (let* ((n (e-plan own)) (whole (not (%null? (%load st R-UNGIVEN)))) (given (begin (note-lift st own e as) (gen-args st as (e-pdyn e) lt))) (as2 (if whole (shaped-args st given (%car e) lt) given)))
