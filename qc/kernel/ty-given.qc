@@ -1,7 +1,7 @@
 (define (given! st x top) (-> (State sym bool) Type) (once! st GIVENS (%symcat (if top "" "in ") x) (fn (i) (Given i x top))))
 (define (given-as st x) (-> (State sym) sym) (%symcat (%load st S-FN) (%symcat "." x)))
 (define (plain-name x) (-> (sym) sym) (let ((k (%find x (quote %) 1))) (if (%lt k 1) x (%slice x 0 k))))
-(define (told-of tab f x) (-> (TermTab sym sym) truth)
+(define (told-of tab f x) (-> ((Tab Term Term) sym sym) truth)
   (let ((e (row-named tab f))) (if (pair? e) (let ((xs (term-names (%cdr e)))) (if (mem? x xs) #t (mem? (plain-name x) xs))) #f)))
 (define (written-by? st f x) (-> (State sym sym) truth) (if (told-of (%load st S-FILLS) f x) #t (told-of (%load st S-CHANGES) f x)))
 (define (blocks-in! st t) (-> (State Type) (seq Type))
@@ -120,7 +120,7 @@
   (let ((v (var! st x))) (begin (below! st v (Tested (fresh) (test! st (quote own) (fn (i) (IsOwn i))) p)) v)))
 (define (from-outside! st x t) (-> (State sym Type) Type)
   (if (fn? (expr-at (%load st S-FNS) x)) t
-      (if (any? (fn (l) (pair? (blocks-in! st l))) (match t ((Var _ _ _ _ _) (lows-of t)) (else (list1 t)))) (outside! st x t) t)))
+      (if (any? (fn (l) (pair? (blocks-in! st l))) (match t ((Var _ _ _ _ _) (lows-of t)) (else (list1 t)))) (outside! st x (own-home! st t)) t)))
 (define (given-back! st ps qs r to more) (-> (State (seq Type) (seq Type) Type Type Pairs) Pairs)
   (let ((rs (blocks-in! st r)))
     (if (%null? rs) more
@@ -131,6 +131,14 @@
                   (%cons (%cons (in! st own r) to)
                     (fold (fn (q acc) (%cons (%cons (%cdr q) (Joins (fresh) (%car q) home)) (%cons (%cons (%cdr q) (Ties (fresh) own)) acc))) more near)))))))))
 (define (outside! st x t) (-> (State sym Type) Type) (let ((v (var! st x))) (begin (below! st t v) (below! st (given! st (%symcat OUTSIDE x) #t) v) v)))
+(define (own-home! st t) (-> (State Type) Type)
+  (let ((v (var! st (quote global))) (home (var! st REGION)))
+    (begin (each (fn (l) (below! st (match l ((In _ _ x) (in! st home x)) (else l)) v)) (ends-of (list1 t) (quote ()) (quote ()))) v)))
+(define (ends-of ts seen out) (-> ((seq Type) (seq int) (seq Type)) (seq Type))
+  (if (%null? ts) out
+      (match (%car ts)
+        ((Var i _ g _ _) (cond ((not (%eq g 0)) (ends-of (%cdr ts) seen (%cons (%car ts) out))) ((mem? i seen) (ends-of (%cdr ts) seen out)) (else (ends-of (app (lows-of (%car ts)) (%cdr ts)) (%cons i seen) out))))
+        (else (ends-of (%cdr ts) seen (%cons (%car ts) out))))))
 (define REGION " region")
 (define (in! st r t) (-> (State Type Type) Type)
   (match t

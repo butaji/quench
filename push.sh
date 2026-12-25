@@ -321,7 +321,8 @@ submodules_kept() {
 # Limits that the user allowed to rise, once: ROW FROM MOST. A push may write up to MOST while the tip still says FROM. As soon as
 # the tip holds another number the line has no effect, and the row only goes down like every other.
 # lua-image-bytes: user 12-25 04:10, the Lua runtime through mix, up to 2.05 MB.
-ALLOWED="lua-image-bytes 1611716 2050000"
+# hot-units-compile-asked: user 12-25 18:01, the repairs of wrong results, up to 0.2%, for two pushes together.
+ALLOWED="lua-image-bytes 1611716 2050000; hot-units-compile-asked 62036504 62160577"
 # The limits of the tip. A count of 0 in a hot-units row says that nothing was measured: the last real number stands.
 tip_limits() {
   local row n c was
