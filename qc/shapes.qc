@@ -32,7 +32,7 @@
   (type crloop (pair sym (pair sym (pair (pair int int) (pair int (pair ints ints)))))) (takes sn-pointer snrun rterm) (gives sn-pointer sntest) (takes sn-roomier snfacts rterm) (gives sn-roomier snfacts)
   (type exmarks (or nil (pair int (seq (pair sym int))) (block (rest exmarks)))) (type exparams (or nil (pair int (seq (pair sym names))) (block (rest exparams))))
   (type exfrom (or nil (pair int (seq (pair sym rterms))) (block (rest exfrom)))) (type exby (or nil (pair int (seq (pair sym (seq names)))) (block (rest exby)))) (type exflow (pair exfrom (seq names)))
-  (type exseen (pair snfacts (pair exmarks (pair int (pair (pair (or int exmarks) nil) nil))))) (type exwork (pair sxb (pair snlook (pair exparams (pair exmarks nil))))) (type keyst (pair int (pair nameset int)))
+  (type exseen (pair snfacts (pair exmarks (pair int (pair (pair (or int exmarks) nil) nil))))) (type exwork (pair sxb (pair snlook (pair exparams (pair exmarks nil))))) (type workst (pair int (pair nameints (pair int (pair ints int))))) (type swleast (or nil (pair int (pair sym (pair int (pair ints nil)))) (block (rest swleast)))) (type keyst (pair int (pair nameset int)))
   (type paramsof (or nil (pair int (seq (pair sym names))) (block (rest paramsof)))) (type sentargs (seq (pair sym (pair rterm nil))))
   (type fnrows (or nil (pair int (seq (pair sym (pair rterm nil)))) (block (rest fnrows)))) (type argshape (or int (pair (lits r) (pair argshape nil)) (pair (lits p) (pair argshape (pair argshape nil)))))
   (type shapemap (or nil (pair int (pair int (seq argshape))) (block (rest shapemap)))) (type livefns (block (rest (or (lits 0) (seq (pair sym rterm)))))) (takes fns-live rbinds rterm) (gives fns-live rbinds)
