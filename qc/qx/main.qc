@@ -580,7 +580,7 @@
 (define (asked-in term) (kids-from (unit-told term) 1))
 (define (unit-told term) (image-apply "asked" (asked-tool) term))
 (define (asked-tool) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote asked))) (quote (unit-asks)))))
-(define (jones-tool root) (list (quote let) (layout-fns) (ex-raw (in-roots (app (FILES (quote checker)) (FILES (quote jones)))) (list root))))
+(define (jones-tool root) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote jones))) (list root))))
 (define (checker-tool) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote checker))) (quote (checked-types)))))
 (define (checker-image) (apply-image "checker" (checker-tool) (quote data)))
 (define (kept-path file) (in-root (cat (list "target/qx-typed/" (itos (mixed (%hash file) (made-key (checker-image)))) ".kept"))))
