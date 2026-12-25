@@ -132,6 +132,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     }),
     ("%peek", |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
     ("%word", |m, a| Ok(W::uint(unsafe { *(addr(m, a[0])? as *const W) }.payload()))),
+    ("%link", |m, a| { let w = unsafe { *(addr(m, a[0])? as *const W) }; Ok(W::uint(if w.is_ptr() { w.payload() } else { 0 })) }),
     ("%poke", |m, a| { unsafe { *(addr(m, a[0])? as *mut u64) = a[1].0 } Ok(a[1]) }),
     ("%read", |m, a| { let (n, mut b) = (int(m, a[0])? as usize, [0; 8]); unsafe { std::ptr::copy_nonoverlapping(addr(m, a[1])? as *const u8, b.as_mut_ptr(), n) } m.mk_int(i64::from_le_bytes(b)) }),
     ("%write", |m, a| { let b = int(m, a[2])?.to_le_bytes(); unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), addr(m, a[1])? as *mut u8, int(m, a[0])? as usize) } Ok(a[2]) }),

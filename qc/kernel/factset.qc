@@ -233,3 +233,4 @@
 (define (one-named os) (-> ((seq (pair int (or int sym nil)))) (seq (pair int (or int sym nil))))
   (if (pair? os) (let ((o (%car os))) (if (%null? (%cdr os)) (if (%null? (%cdr o)) (if (%eq (%car o) KD-NIL) os (quote ())) os) (quote ()))) (quote ())))
 (define (shown-has? os o) (-> ((seq (pair int (or int sym nil))) (pair int (or int sym nil))) truth) (any? (fn (x) (if (%eq (%car x) (%car o)) (%eq? (%cdr x) (%cdr o)) #f)) os))
+(define (told-nothing? f) (-> (FactSet) truth) (%eq (%and (facts-kinds f) KD-VALUE) KD-VALUE))

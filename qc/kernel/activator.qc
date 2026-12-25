@@ -31,7 +31,7 @@
 (define (constant v) (list (quote quote) v))
 (define (shift-of k b) (list (quote shift) k b))
 (define (reset-of b) (list (quote reset) b))
-(define (named-other? x e) (if (%lt (fact-mark-at x) 1) #f (let ((f (facts-from e))) (if (no-value? f) #f (no-value? (facts-meet (facts-named x) f))))))
+(define (named-other? x e) (if (%lt (fact-mark-at x) 1) #f (let ((f (facts-from e))) (if (if (no-value? f) #t (told-nothing? f)) #f (no-value? (facts-meet (facts-named x) f))))))
 (define (let-idle x e) (let-bind (if (named-other? x e) (name-kept (text-alone x)) x) e))
 (define (unread-name x e) (name-kept (name-ended x (facts-written (facts-from e)))))
 (define (let-unread x e) (let-bind (unread-name x e) e))
