@@ -147,10 +147,10 @@
   (if (%eq? name (quote none)) r
       (let* ((h (fact-laid (tbl-get facts (test-line name 0) (quote ())) (%cdr r))) (p (fact-laid (tbl-get facts (test-line name 1) (quote ())) (%cdr h))))
         (%cons (app (%car r) (list (%car h) (%car p))) (%cdr p)))))
-(define (tested-in t) (if (%eq? (said (piece t 1)) (quote instanceof)) (tested-name (piece t (if (%eq? (%car t) (quote Binary)) 3 2))) (quote none)))
+(define (tested-in t) (if (%eq? (unit-said (piece t 1)) (quote instanceof)) (tested-name (piece t (if (%eq? (%car t) (quote Binary)) 3 2))) (quote none)))
 (define (tested-name f)
-  (case (piece f 0) ((Ident) (said (piece f 1))) ((Member) (let ((k (piece f 2))) (case (piece k 0) ((str) (said k)) (else (quote none))))) (else (quote none))))
-(define (said w) (let ((v (if (pair? w) (if (%eq? (%car w) (quote str)) (piece w 1) w) w))) (if (sym? v) v (quote none))))
+  (case (piece f 0) ((Ident) (unit-said (piece f 1))) ((Member) (let ((k (piece f 2))) (case (piece k 0) ((str) (unit-said k)) (else (quote none))))) (else (quote none))))
+(define (unit-said w) (let ((v (if (pair? w) (if (%eq? (%car w) (quote str)) (piece w 1) w) w))) (if (sym? v) v (quote none))))
 (define TEST-LINE 2147483648)
 (define (test-line name i) (-> (sym int) int) (if (%eq? name (quote none)) 0 (%add TEST-LINE (%add (%shl (%and (%hash name) 1073741823) 1) i))))
 (define (named-kind t) (let ((kind (piece t 3))) (if (int? kind) (if (%lt 0 kind) kind 0) 0)))
