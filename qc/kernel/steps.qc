@@ -6,7 +6,7 @@
         ((%eq? (%car t) (quote quote)) acc)
         (else (fold-term (fn (x a) (consts-near st x seen a)) acc t))))
 (define (consts-of st t) (consts-near st t (hm-new (table-room t)) (quote ())))
-(define (fns-consts st ds) (let ((seen (hm-new KEY-SLOTS))) (fold (fn (d a) (consts-near st (cadr d) seen a)) (quote ()) ds)))
+(define (fns-consts st ds) (let ((seen (hm-new (table-room ds)))) (fold (fn (d a) (consts-near st (cadr d) seen a)) (quote ()) ds)))
 (define (step-made st kinds free t)
   (let* ((p (parted st t)) (n (%load st R-NCTR)))
     (list (list kinds free (%car p) (consts-of st (cadr p)) (cadr p))

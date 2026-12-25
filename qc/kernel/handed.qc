@@ -96,7 +96,7 @@
         (let ((row (list qs (fresh-like st (quote f) f)))) (begin (hm-push (%load h HA-NEW) f row) (hm-push (%load h HA-DUE) f row) (cadr row))))))
 (define (ha-made-for rows qs) (cond ((%null? rows) rows) ((equal? (%car (%car rows)) qs) (%car rows)) (else (ha-made-for (%cdr rows) qs))))
 (define (ha-let st h env bs body) (fills h)
-  (let* ((in (ha-in st h env body)) (own (map (fn (b) (let-bind (%car b) (ha-in st h env (cadr b)))) bs)) (fs (keep (fn (b) (fn-term? (cadr b))) bs)))
+  (let* ((in (ha-in st h env body)) (own (map (fn (b) (rebound b (ha-in st h env (cadr b)))) bs)) (fs (keep (fn (b) (fn-term? (cadr b))) bs)))
     (if (pair? fs) (let ((made (ha-versions st h env fs (quote ())))) (begin (each (fn (b) (hm-set (%load h HA-NEW) (%car b) (quote ()))) fs) (let-of (app own made) in))) (let-of own in))))
 (define (ha-versions st h env fs made) (fills h)
   (let ((new (concat-map (fn (b) (ha-versions-due st h env (%car b) (cadr b))) fs))) (if (pair? new) (ha-versions st h env fs (app new made)) made)))

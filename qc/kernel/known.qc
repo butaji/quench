@@ -76,7 +76,7 @@
         (else (fold-term kept-back ms t))))
 (define (joined ms t)
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
-        ((%eq? (%car t) (quote let)) (let ((b (map (fn (b) (let-bind (%car b) (joined-lam (joined-maker? ms (%car b)) (joined ms (cadr b))))) (cadr t)))) (if (pair? b) (let-made b (joined ms (caddr t))) t)))
+        ((%eq? (%car t) (quote let)) (let ((b (map (fn (b) (rebound b (joined-lam (joined-maker? ms (%car b)) (joined ms (cadr b))))) (cadr t)))) (if (pair? b) (let-made b (joined ms (caddr t))) t)))
         ((made-call? ms t) (call-of (head-name (%car t)) (app (joined-all ms (rd-args (%car t))) (joined-all ms (rd-args t)))))
         (else (map-term (fn (x) x) (fn (x) (joined ms x)) t))))
 (define (joined-all ms xs) (map (fn (x) (joined ms x)) xs))

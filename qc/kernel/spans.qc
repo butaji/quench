@@ -92,7 +92,7 @@
 (define (kn-text env t) (%sys-text (kn-spelt env t)))
 (define (kn-spelt env t)
   (cond ((sym? t) (let ((e (names-get env (%symcat "=" t)))) (if (pair? e) (sn-said (%cdr e) t) t))) ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
-        (else (let ((u (call-of (%car t) (map (fn (x) (kn-spelt env x)) (rd-args t))))) (if (if (reads-slot? (%car t)) #t (%eq? (%car t) (quote %head))) (%symcat (%sys-text u) (kn-date env t)) u)))))
+        (else (let ((u (call-kept t (%car t) (map (fn (x) (kn-spelt env x)) (rd-args t))))) (if (if (reads-slot? (%car t)) #t (%eq? (%car t) (quote %head))) (%symcat (%sys-text u) (kn-date env t)) u)))))
 (define (kn-fact env t) (if (pair? t) (kn-of env t) (quote ())))
 (define (kn-live? env t) (if (%lt (kn-age env) 0) (kn-size-test? t) (if (pair? t) (kn-part? t) #f)))
 (define (kn-size-test? t) (if (pair? t) (if (%eq? (%car t) (quote %eq?)) (let ((a (cadr t))) (if (pair? a) (if (%eq? (%car a) (quote %len)) (sym? (cadr a)) #f) #f)) #f) #f))

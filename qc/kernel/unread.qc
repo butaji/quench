@@ -69,7 +69,7 @@
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
         ((%eq? (%car t) (quote let))
          (let ((bs (keep (fn (b) (not (un-dead? cx live (%car b)))) (cadr t))) (b (un-drop cx live (caddr t))))
-           (if (pair? bs) (let ((cs (map (fn (b) (let-bind (%car b) (un-drop cx live (cadr b)))) (%cdr bs)))) (let-made (%cons (let-bind (%car (%car bs)) (un-drop cx live (cadr (%car bs)))) cs) b)) b)))
+           (if (pair? bs) (let ((cs (map (fn (b) (rebound b (un-drop cx live (cadr b)))) (%cdr bs)))) (let-made (%cons (rebound (%car bs) (un-drop cx live (cadr (%car bs)))) cs) b)) b)))
         ((%eq? (%car t) (quote fn)) (lambda-of (keep (fn (p) (not (un-dead? cx live p))) (cadr t)) (un-drop cx live (caddr t))))
         ((un-call? cx t) (call-of (%car t) (un-kept cx live (un-params cx (%car t)) (%cdr t))))
         (else (map-term (fn (x) x) (fn (x) (un-drop cx live x)) t))))

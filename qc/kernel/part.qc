@@ -49,7 +49,7 @@
   (if (%eq? a b) #t
       (let* ((x (top-fns a (quote ()))) (y (top-fns b (quote ()))) (was (pt-table (%car x))) (m (pt-names (app (%car x) (%car y)))))
         (if (%eq (len (%car x)) (len (%car y))) (if (all? (fn (d) (pt-same? m was d)) (%car y)) (same-in st m (%cdr x) (%cdr y)) #f) #f))))
-(define (pt-names ds) (hm-of (map (fn (d) (%cons (%car d) (%car d))) ds) (table-room ds)))
+(define (pt-names ds) (hm-of (map (fn (d) (%cons (%car d) (%car d))) ds) (len ds)))
 (define (pt-refs ds) (if (pair? ds) (made-op (quote %cons) (list (%car (%car ds)) (pt-refs (%cdr ds)))) (constant (quote ()))))
 (define (pt-made ds refs bs)
   (if (pair? ds)

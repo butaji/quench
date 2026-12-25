@@ -17,7 +17,7 @@
   (cond ((not (pair? t)) t) ((%eq? (%car t) (quote quote)) t)
         ((fn-term? t) (lambda-of (cadr t) (tr-root st (quote ()) (caddr t))))
         (else (map-term (fn (x) x) (fn (x) (tr-fns st x)) t))))
-(define (tr-bound st b) (-> (snlook rbind) rbind) (let-bind (%car b) (tr-fns st (cadr b))))
+(define (tr-bound st b) (-> (snlook rbind) rbind) (rebound b (tr-fns st (cadr b))))
 (define (tr-hot st m bound t cuts)
   (cond ((not (pair? t)) (%cons t cuts))
         ((if-term? t)

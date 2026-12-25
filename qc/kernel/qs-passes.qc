@@ -62,7 +62,7 @@
 (define (same-end? a b) (-> (Expr Expr) truth)
   (match a
     ((Apply f es) (match b ((Apply g hs) (if (same-end? f g) (same-ends? es hs) #f)) (else #f)))
-    (else (same-atom? a b))))
+    (else (same-operand? a b))))
 (define (same-ends? as bs) (-> ((seq Expr) (seq Expr)) truth)
   (if (pair? as) (if (pair? bs) (if (same-end? (%car as) (%car bs)) (same-ends? (%cdr as) (%cdr bs)) #f) #f) (%null? bs)))
 (define (word-lit? e k) (match e ((Lit v) (match v ((Word-of s) (%eq? s k)) (else #f))) (else #f)))

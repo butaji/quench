@@ -88,7 +88,7 @@
 (define (sn-met-at w s env x e) (let ((met (names-get (sn-facts s) x))) (if (pair? met) (%cdr met) (%car (sn-walk (%car w) s env e)))))
 (define (sn-tell-more w s env b bs done t f)
   (let ((e (cadr b)))
-    (let ((env2 (if (fn-term? e) env (sn-next (%car w) s env (%car b) e f))) (b2 (let-bind (%car b) (sn-tell-value w s env (%car b) e))))
+    (let ((env2 (if (fn-term? e) env (sn-next (%car w) s env (%car b) e f))) (b2 (rebound b (sn-tell-value w s env (%car b) e))))
       (if (pair? bs) (sn-tell-let w s env2 (%car bs) (%cdr bs) (%cons b2 done) t)
           (let-made (rev-onto done (list b2)) (sn-tell w s env2 t))))))
 (define (sn-tell-value w s env x e)

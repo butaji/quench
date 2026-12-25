@@ -33,12 +33,18 @@
  (fn (s n from)
    (let ((t (os-real s)) (w (os-real n)) (ln (%byte-len w)) (last (%sub (%byte-len t) ln)))
      (if (%eq ln 0) -1 (os-seek t (os-text t) w ln last (if (%lt from 0) 0 from) (%symbyte w 0))))))
+;; Eight bytes at a time while none of them is the first one wanted, then four: marks of four bytes are a small number, so nothing here takes memory.
 (os-seek
  (fn (t a w ln last i c)
-   (if (%lt last i) -1
-       (if (%eq (%read 1 (%add a i)) c)
-           (if (if (%eq ln 1) 1 (os-same t (%add i 1) w 1 ln)) i (os-seek t a w ln last (%add i 1) c))
-           (os-seek t a w ln last (if (if (%lt (%add i 8) last) (os-none? (%xor (%get64 t i) (%mul c LOW-BYTES))) 0) (%add i 8) (%add i 1)) c)))))
+   (if (%lt last (%add i 3)) (os-byte-by-byte t a w ln last i c)
+       (if (if (%le (%add i 7) last) (os-none? (%xor (%get64 t i) (%mul c LOW-BYTES))) 0) (os-seek t a w ln last (%add i 8) c)
+           (let ((x (%xor (%get32 t i) (%mul c 16843009))) (m (%and (%and (%sub x 16843009) (%xor x -1)) 2155905152)))
+             (if (%eq m 0) (os-seek t a w ln last (%add i 4) c)
+                 (let ((p (%add i (if (%lt 0 (%and m 32896)) (if (%lt 0 (%and m 128)) 0 1) (if (%lt 0 (%and m 8388608)) 2 3)))))
+                   (if (if (%eq ln 1) 1 (os-same t (%add p 1) w 1 ln)) p (os-seek t a w ln last (%add p 1) c)))))))))
+(os-byte-by-byte
+ (fn (t a w ln last i c)
+   (if (%lt last i) -1 (if (if (%eq (%read 1 (%add a i)) c) (if (%eq ln 1) 1 (os-same t (%add i 1) w 1 ln)) 0) i (os-byte-by-byte t a w ln last (%add i 1) c)))))
 (os-none? (fn (x) (%eq (%and (%and (%sub x LOW-BYTES) (%xor x -1)) HIGH-BITS) 0)))
 (os-same (fn (s i n j ln) (if (%lt j ln) (if (%eq (%symbyte s i) (%symbyte n j)) (os-same s (%add i 1) n (%add j 1) ln) 0) 1)))
 (os-die (fn (why) (os-dies why)))
