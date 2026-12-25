@@ -64,7 +64,7 @@
       (if (all-like? env (quote string) ts) #t (all-like? env (quote number) ts)) #f))
 (define (all-like? env w ts) (-> (SEnv sym (seq ST)) truth) (all? (fn (t) (any? (fn (p) (%eq? (kind-of (env-g env) p) w)) (parts (env-g env) t))) ts))
 (define (names-many? env key) (-> (SEnv Expr) truth)
-  (let ((k (st-of env key (quote ())))) (match k ((SLit _ _) #f) (else (all-sub? env (gapless (env-g env) k) ST-STR)))))
+  (if (%eq? (symbol-key env key) "") (let ((k (st-of env key (quote ())))) (match k ((SLit _ _) #f) (else (all-sub? env (gapless (env-g env) k) ST-STR)))) #f))
 (define (many-named env have open key v index) (-> (SEnv MemTree (or nil SIdx) Expr Expr (or nil SIdx)) ST)
   (if (%null? have)
       (let* ((w (if (%null? index) (quote ()) (match index ((SIdx t _) t)))) (t (if (%null? w) (widened (st-of env v w)) (st-fit env v w))))
