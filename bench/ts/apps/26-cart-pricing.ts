@@ -1,4 +1,5 @@
 // checkout: promotions applied to carts | data/carts.json
+"use sound";
 import { readFileSync } from "node:fs";
 
 interface Line { sku: string; qty: number; price: number; tags: string[] }
@@ -24,4 +25,4 @@ function main(file: string): void {
     console.log(`${id}: ${list} -> ${list - sum(used.map(([, s]) => s))} [${used.map(([k, s]) => `${k} ${s}`).join(", ")}]`);
   }
 }
-if (process.argv[2] === "--help") console.log("usage: cart-pricing FILE"); else main(process.argv[2]);
+if (process.argv[2] === "--help") console.log("usage: cart-pricing FILE"); else main(process.argv[2]!);

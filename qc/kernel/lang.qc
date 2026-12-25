@@ -56,7 +56,7 @@
 (define (cx-branch c a b) (cx-branch-by truthy? c a b))
 (define (cx-branch-by test c a b) (fn (env) (if (test (c env)) (a env) (b env))))
 
-(define BRK (quote brk)) (define CNT (quote cnt)) (define GO (quote go))
+(define BRK (quote brk)) (define CNT (quote cnt)) (define GO (quote go)) (define LEFT (quote left))
 (define (END env) NORMAL)
 (define (cs-seq run rest)
   (cond ((%eq? rest END) run)
