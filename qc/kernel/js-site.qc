@@ -396,7 +396,7 @@
   (cond ((%null? h) (new-at by f n x y z))
         ((if (at? (%addr f) (HeldAt (int-part (kid h 6) 0))) (shaped? (as-obj f) (HeldAt (int-part h 3))) #f)
          (let ((p (%load (%load (as-obj f) T-SLOTS) (int-part h 4))))
-           (if (at? (%addr p) (HeldAt (new-proto h))) (let* ((o (object-in (%block-at AN-OBJECT (new-proto h)) (new-room h))) (r (run o n x y z (as-obj f)))) (if (obj? r) r o)) (new-once by f n x y z))))
+           (if (at? (%addr p) (HeldAt (new-proto h))) (let* ((o (object-laid (%block-at AN-OBJECT (new-proto h)) (new-room h))) (r (run o n x y z (as-obj f)))) (if (obj? r) r o)) (new-once by f n x y z))))
         (else (new-once by f n x y z))))
 (define (construct-at at f nt n x y z) (-> (Site JSObject JSValue (or int (seq JSValue)) JSValue JSValue JSValue) JSValue)
   (if (if (js-fn? f) (js-fn? nt) #f)
