@@ -198,6 +198,7 @@ const make = (N) => {
       super(); this.link = link; this.hosts = []; this.first = Infinity; this.abs = [];
       for (const x of list) {
         if (typeof x !== 'object' || x === null) throw dce('Found invalid value in transferList.');
+        if (x[N.privateSymbols.untransferable_object_private_symbol]) throw dce('Cannot transfer object of unsupported type.');
         if (x instanceof ArrayBuffer) {
           if (x.detached) throw dce('Cannot transfer object of unsupported type.');
           if (this.abs.includes(x)) throw dce('Transfer list contains duplicate ArrayBuffer');

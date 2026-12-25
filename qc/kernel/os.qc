@@ -23,9 +23,9 @@
 (os-words (fn (from to e) (%move to from (%sub e from))))
 (os.copy
  (fn (b)
-   (let ((n (if (%ptr? b) (if (%eq (%read 1 (%addr b)) K-STR) (%and (%shr (%word (%addr b)) HDR-SIZE-SHIFT) HDR-SIZE-MASK) (%len b)) (%len b))) (c (%alloc n)) (a (%addr b)) (d (%addr c))
-         (k (os-kind! d (%read 1 a))) (w (os-words (%add a WORD-BYTES) (%add d WORD-BYTES) (%add a (%shl (%add n 1) 3)))))
-     (%block-at b d))))
+   (if (if (%ptr? b) (%eq (%read 1 (%addr b)) K-STR) 0)
+       (let ((c (%blank (%byte-len b))) (a (%addr b)) (w (os-words (%add a WORD-BYTES) (%add (%addr c) WORD-BYTES) (%add a (%shl (%add 1 (os-block-size b)) 3))))) c)
+       (%grown b (%len b) (quote ())))))
 (os-move (fn (from i to j n) (%move (%add (os-text to) j) (%add (os-text from) i) n)))
 (os-size (fn (xs n) (if (%eq? (%kind xs) (quote list)) (os-size (%cdr xs) (%add n (if (%eq? (%kind (%car xs)) (quote sym)) (%byte-len (%car xs)) 1))) n)))
 (os-pour
@@ -664,7 +664,7 @@
      (if (if (%eq s 0) 1 (if (%lt at stack) 1 (%le (%add stack SEG-PAGE) at))) (os-dies (quote "segmentation fault"))
          (if (%ptr? h)
              (if (if (%eq (gc-st S-IN-REFILL) 1) (if (%eq (gc-st S-ROOM) 0) (%le (%add stack 16384) at) 0) 0) (seg-room stack 3)
-                 (let ((a (seg-room-shut)) (m (seg-try-in s (gc-st S-TRY))))
+                 (let ((a (seg-room-shut)) (m (seg-try-in s (gc-st S-TRY))) (d (seg-gone)))
                    (if (%eq m 0) (seg-again s) (%seg-start (gc-at S-SPARE) (%and (%sub (seg-of m (%shl TRY-SP 3)) 256) -16) seg-hooked (%add (seg-of m (%shl TRY-SP 3)) 56)))))
              (os-dies (quote "stack overflow")))))))
 ;; The innermost try with room for the handler above it. One too near the end of the stack is closed and the next one takes the error, and so is one whose own start overflowed.
@@ -673,6 +673,8 @@
    (if (%eq m 0) 0
        (if (%lt (seg-of m (%shl TRY-SP 3)) (%add (seg-stack s) (%add SEG-PAGE SEG-ROOM)))
            (let ((a (%poke s (%peek (%add m (%shl TRY-OLD 3))))) (up (seg-of m (%shl TRY-UP 3))) (b (gc-set S-TRY up))) (seg-try-in s up)) m))))
+;; What only the calls that overflowed held is garbage now: a full collection is due, and the next room asked for runs it.
+(seg-gone (fn () (let ((all (gc-set S-MINORS 0)) (due (gc-set S-SPENT (gc-st S-BUDGET)))) (gc-set S-LOOK 0))))
 ;; The body that overflowed is gone: the pages it used are given back, and the handler takes its place.
 (seg-again
  (fn (s)
