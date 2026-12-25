@@ -6,13 +6,24 @@
 (TO-WRITE 524865)
 (LOW-BYTES 72340172838076673)
 (HIGH-BITS -9187201950435737472)
-(os-zeros (fn (p e) (if (%lt p e) (let ((z (%poke p (%block-at 0 0)))) (os-zeros (%add p WORD-BYTES) e)) 0)))
+(os-zeros
+ (fn (p e)
+   (if (%lt (%add p WORD-BYTES) e) (let ((y (%poke p (%block-at 0 0))) (z (%poke (%add p WORD-BYTES) (%block-at 0 0)))) (os-zeros (%add p 16) e))
+       (if (%lt p e) (let ((z (%poke p (%block-at 0 0)))) 0) 0))))
 (os-kind! (fn (a k) (%poke a (%add (%sub (%word a) (%read 1 a)) k))))
 (os-text (fn (s) (%add (%addr s) 24)))
 (os.bytes-new
  (fn (n)
-   (let ((b (%alloc (%add (%shr (%add n 7) 3) 2))) (a (%addr b)) (e (%add a (%add 24 (%and (%add n 7) -8)))) (z (os-zeros (%add a 24) e)) (k (os-kind! a K-STR)) (l (%poke (%add a WORD-BYTES) n)))
-     (%block-at (quote "") a))))
+   (if (%lt n LARGE-TEXT)
+       (let ((b (%alloc (%add (%shr (%add n 7) 3) 2))) (a (%addr b)) (e (%add a (%add 24 (%and (%add n 7) -8)))) (z (os-zeros (%add a 24) e))) (os-as-text a n))
+       (os-as-text (os-large-room (%add 24 (%and (%add n 7) -8))) n))))
+(os-as-text (fn (a n) (let ((k (os-kind! a K-STR)) (l (%poke (%add a WORD-BYTES) n))) (%block-at (quote "") a))))
+;; A large text takes new pages: the system gives each one as zeros when it is first used, also where a file was mapped.
+(LARGE-TEXT 1048576) (FRESH-PAGES 16434)
+(os-large-room
+ (fn (all)
+   (let ((a (heap-made all)) (e (%add a all)) (from (gc-up (%add a 24) SEG-PAGE)) (to (%and e (%sub 0 SEG-PAGE))) (x (os-zeros (%add a 16) from)) (y (os-zeros to e)) (g (os-map-file from (%sub to from) 3 FRESH-PAGES -1 0)))
+     a)))
 (os-words (fn (from to e) (if (%lt from e) (let ((w (%poke to (%peek from)))) (os-words (%add from WORD-BYTES) (%add to WORD-BYTES) e)) 0)))
 (os.copy
  (fn (b)

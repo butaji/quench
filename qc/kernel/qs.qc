@@ -57,6 +57,8 @@
 (define (label! cx base) (-> (PCx sym) sym) (fills cx) (fresh cx base))
 (define SIG-ENTRY (quote (system () (i64))))
 (define (TRUSTED) (quote (trusted)))
+(define (CELLS) (quote (trusted cells)))
+(define (BYTES) (quote (trusted bytes)))
 (define (sig-of n) (list (quote tail) (i64s (%add n 1)) (quote (i64))))
 (define (sig-with mask n) (-> (int int) data)
   (if (%eq mask 0) (sig-of n) (list (quote tail) (%cons (quote i64) (map (fn (k) (if (%eq k RAW-FLOAT) (quote f64) (quote i64))) (raw-flags mask n))) (list (if (%eq (%and mask 3) RAW-FLOAT) (quote f64) (quote i64))))))
