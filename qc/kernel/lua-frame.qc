@@ -1,4 +1,5 @@
 (data (Frame (made frame-at root-frame)) (Frame (up Frame) (this (seq Level)) (extra Extra) (rest slots Value)))
+(data (Outer bare) (OuterOf (v Frame)))
 (data (Extra (made extra-new no-extra)) (Extra (varargs (seq Value)) (ropes (seq Rope)) (rest cells Cell)))
 (data (Rope bare) (RopeIs (of (pair int (pair (seq sym) int)))))
 (data (Code bare) (CodeOf (run (-> (Frame) Value Answer))))
