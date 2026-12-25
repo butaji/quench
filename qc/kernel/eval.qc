@@ -24,7 +24,7 @@
         (%cons (%cons (quote %sys-text) (fn (a) (%sys-text a))) (%cons (%cons (quote %f2sym) (fn (a) (%f2sym a))) (%cons (%cons (quote %bytes-new) (fn (n) (%bytes-new n)))
         (%cons (%cons (quote %byte-set) (fn (s i b) (%byte-set s i b)))
         (%cons (%cons (quote %fle) (fn (a b) (%fle a b))) (%cons (%cons (quote %ffloor) (fn (a) (%ffloor a)))
-        (%cons (%cons (quote %fsqrt) (fn (a) (%fsqrt a))) (%cons (%cons (quote %said-int) (fn (a) a)) (%cons (%cons (quote %said-float) (fn (a) a)) (%cons (%cons (quote %said-below) (fn (a n) a)) (%cons (%cons (quote %fbits) (fn (a) (%fbits a)))
+        (%cons (%cons (quote %fsqrt) (fn (a) (%fsqrt a))) (%cons (%cons (quote %said-int) (fn (a) a)) (%cons (%cons (quote %said-any) (fn (a) a)) (%cons (%cons (quote %said-float) (fn (a) a)) (%cons (%cons (quote %said-below) (fn (a n) a)) (%cons (%cons (quote %fbits) (fn (a) (%fbits a)))
         (%cons (%cons (quote %block-at) (fn (a b) (%block-at a b)))
         (%cons (%cons (quote %ptr?) (fn (a) (%ptr? a))) (%cons (%cons (quote %small?) (fn (a) (%small? a)))
         (%cons (%cons (quote %sbits) (fn (a) (%sbits a)))
