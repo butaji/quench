@@ -39,7 +39,12 @@
 (define (stated-kinds t open) (-> (Expr Marks) snfacts)
   (let ((ints (fixed-ints t (quote ())))) (sn-facts (spans (fn (x) (quoted-value ints x)) (given-names open (residual t))))))
 (define (kinds-stated cx facts x) (-> (PCx snfacts sym) snfact)
-  (let ((e (names-get facts x))) (cond ((pair? e) (%cdr e)) (else (let ((k (tab-get (counts-in cx STATED) x))) (cond ((not (pair? k)) (fail (list (quote no-kind) x))) ((%eq (%cdr k) SN-ALL) SN-ANY) (else (list (%cdr k) 0 0))))))))
+  (let ((e (names-get facts x))) (if (pair? e) (%cdr e) (let ((k (tab-get (counts-in cx STATED) x))) (kinds-fact (if (pair? k) (%cdr k) (global-kinds cx x)))))))
+(define (kinds-fact k) (-> (int) snfact) (cond ((%eq k SN-ALL) SN-ANY) ((%eq k SN-FN) SN-A-FN) (else (list k 0 0))))
+;; What another unit gives is known by its row: a constant, a function, a pair, or a value of any kind. Only an import has no slot of its own.
+(define (global-kinds cx x) (-> (PCx sym) int)
+  (let ((g (tab-get (%load cx GTAB) x)))
+    (match (if g (%cdr g) (SlotGlobal 0 0)) ((ConstGlobal v) (const-kinds (%kind v))) ((FnGlobal _) SN-FN) ((SlotGlobal at pair) (cond ((%le 0 at) (fail (list (quote no-kind) x))) ((%eq pair 1) SN-LIST) (else SN-ALL))))))
 ;; What no value reaches has no kinds, and is not printed: a function nobody calls or can hold, a call of one, and what follows a value that never comes.
 (define (live-part facts gone e) (-> (snfacts snfacts Expr) Expr)
   (match e
@@ -221,7 +226,6 @@
   (let ((base (name-in-term (kid i 0))) (kind (kid i 1)) (at (kid i 2)) (x (name-in-term (kid i 3))) (small (kid i 5)))
     (begin (rn-push! cx base x)
            (count! cx TOPS (base-name base) IMPORTED)
-           (kinds! cx x (case kind ((pair) SN-LIST) ((const) (const-kinds (%kind (const-in at)))) (else SN-ALL)))
            (cond ((%eq? kind (quote const)) (begin (fixed-name! cx x (Lit (const-in at))) (global! cx x (ConstGlobal (const-in at)))))
                  ((%eq? kind (quote value)) (global! cx x (SlotGlobal -1 0)))
                  ((%eq? kind (quote helper)) (count! cx SHARED base 1))
