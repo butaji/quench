@@ -43,6 +43,13 @@
     (else (literal-comparison? l t))))
 (define (literal-comparison? l t) (-> (Type Test) truth)
   (match l ((Const _ _) (match t ((IsLit _ _) #t) ((NotLit _ _) #t) (else #f))) (else #f)))
+(define (literal-fact! st l t) (-> (State Type Test) Type)
+  ;; Both IDs are immutable in this checker run. Different consumers of
+  ;; the same test share its result, never their destination variables.
+  (let* ((key (id-key (id-of l) (test-id t)))
+         (hit (tab-get (types-in st LITERAL-FACTS) key)))
+    (if (pair? hit) (%cdr hit)
+        (keep-type LITERAL-FACTS key (if (pair? (passed! st l t)) l (never! st))))))
 (define (pending st l u acc) (-> (State Type Type Pairs) Pairs)
   (match u
     ((Tested _ t to)
@@ -57,7 +64,9 @@
                 (if (%eq part 0) acc (queue-pair st l (if (%eq part k) to u) acc))))))
           ;; A literal comparison on a constant can only pass the value
           ;; through or discard it. Resolve it before queuing a test edge.
-          (else (if (literal-edge? l t) (met-up! st l u acc) (queue-pair st l u acc)))))))
+          (else (if (literal-edge? l t)
+                    (if (bottom? (literal-fact! st l t)) acc (queue-pair st l to acc))
+                    (queue-pair st l u acc)))))))
     ((Taken _ g to) (match l ((Holds _ f m) (taken! st f m g to acc)) (else (queue-pair st l u acc))))
     (else (queue-pair st l u acc))))
 (define (queue-pair st l u acc) (-> (State Type Type Pairs) Pairs)
