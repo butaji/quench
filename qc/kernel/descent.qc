@@ -208,7 +208,7 @@
         ((any? (fn (x) (bit? fx x REC)) (caddr a)) 0)
         (else (let* ((in (app (caddr a) seen)) (x (shape-in fx (ae-sel fx a (%load (%load fx AVS) A1)) in)) (y (shape-in fx (ae-sel fx a (%load (%load fx AVS) A2)) in)))
                 (if (if (%eq? x 0) (%eq? y 0) #f) 0 (list (quote p) x y))))))
-(define (in-root? fx l) (let ((u (%load (%load (%load fx COLS) ENCL) l))) (if (%eq u 0) #t (%eq (%load (%load (%load fx COLS) ENCL) u) 0))))
+(define (in-root? fx l) (%eq (%load (%load (%load fx COLS) ENCL) l) 0))
 (define (heap-made? fx a) (if (dyn? a) #f (if (pair? (cadr a)) (any? pair? (cadr a)) (any? (fn (x) (not (bit? fx x LIFTED))) (caddr a)))))
 (define (made-at-top fx n)
   (each-int (fn (x) (let ((e (%load (%load fx INITN) x))) (if (if (%eq? (%kind e) (quote list)) (if (%eq? (%car e) (quote L)) #f (in-root? fx x)) #f) (if (if (%eq? (%car e) (quote quote)) #f (heap-made? fx (rd fx (%load (%load fx AVS) A1) x))) (to-dyn fx x) 0) 0))) 0 n))

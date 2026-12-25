@@ -415,7 +415,7 @@
  (takes st-after deadslots ropnode) (gives st-after deadslots) (takes ls-final-room? LoopSeen sym int rterms) (takes ls-final sxb LoopSeen sym rlam sym int rterm)
  (type nameints (or nil (pair int (seq (pair sym int))) (block (rest nameints)))) (gives ls-final lspicked) (type rstate (pair nameints (pair int (seq (pair int int)))))
  (type edgemap (or nil (pair int (seq int)) (block (rest edgemap)))) (type flagmap (or nil (pair int int) (block (rest flagmap))))
- (type namesyms (or nil (pair int (seq (pair sym sym))) (block (rest namesyms)))) (type renst (pair namesyms int)) (type livest (pair nameints flagmap)) (takes rd-bind rstate sym)
+ (type namesyms (or nil (pair int (seq (pair sym sym))) (block (rest namesyms)))) (type nametops (or nil (pair int (seq (pair sym rterm))) (block (rest nametops)))) (type renst (pair namesyms int)) (type livest (pair nameints flagmap)) (takes rd-bind rstate sym)
  (gives rd-bind rstate) (takes reads! rstate int int) (gives reads! rstate) (takes read! rstate int) (gives read! rstate) (takes edge-add edgemap int int) (gives edge-add edgemap)
  (takes mark flagmap edgemap int) (gives mark flagmap) (takes un-live rstate) (gives un-live livest) (takes un-seed LoopSeen rstate _) (gives un-seed rstate) (takes un-pure? rterm)
  (takes un-read LoopSeen rstate int rterm) (gives un-read rstate) (takes un-let LoopSeen rstate int rlet) (gives un-let rstate) (takes un-args LoopSeen rstate int names rterms) (gives un-args rstate)
