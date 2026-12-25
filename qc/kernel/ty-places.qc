@@ -27,6 +27,8 @@
 (define (callers-counted? st) (-> (State) truth) (pair? (tab-get (types-in st PLACES) 0)))
 (define (arrives! st x from) (-> (State Type Type) int)
   (let ((e (tab-get (types-in st PLACES) (id-of x)))) (add-low! (if (pair? e) (%cdr e) (keep-type PLACES (id-of x) (var! st (quote arrives)))) from)))
+(define (input-type! st x) (-> (State sym) Type)
+  (let ((g (row-named (%load st S-GIVES) x))) (if (pair? g) (type-of-term! st (%cdr g)) (from-anywhere! st (marked-as! st x (var! st x))))))
 (define (from-anywhere! st t) (-> (State Type) Type) (begin (if (callers-counted? st) (arrives! st t (any! st)) 0) t))
 (define (arrivals st x) (-> (State Type) (seq Type)) (let ((e (tab-get (types-in st PLACES) (id-of x)))) (if (pair? e) (lows-of (%cdr e)) (quote ()))))
 (define (callers-told! st made) (-> (State (seq Made)) int)

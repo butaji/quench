@@ -193,7 +193,7 @@
           (use (fn (env) (for-of-loop (get-iterator (it (env-in room env))) bind b env room labels #f use)))
           (else (fn (env) (let ((v (it (env-in room env))))
                   (if (arr-held? v) (arr-of-loop v bind b env room labels) (for-of-loop (iterator-by v (js-get-at ITER-SITE v SYM-ITER)) bind b env room labels #f #f))))))))
-(define (arr-of-loop a bind b env room labels) (-> (JSObject (-> (Env JSValue) any) (-> (Env) Completion) Env Room (seq sym)) Completion)
+(define (arr-of-loop a bind b env room labels) (-> (JSObject (-> (Env JSValue) int) (-> (Env) Completion) Env Room (seq sym)) Completion)
   (let ((at (slot-empty)))
     (match (try-stmt (fn (e) (arr-of-steps a 0 bind b e room labels at)) env)
       ((Went c) (let ((i (%load at 0))) (if (%null? i) c (begin (arr-of-close a i) c))))
@@ -220,7 +220,7 @@
     (if (%eq? r DONE) NORMAL
         (let ((c (begin (%store in-body 0 #t) (for-of-body bind b (env-in room env) r labels use))))
           (if (%eq? c GO) (for-of-steps iter bind b env room labels async use in-body) c)))))
-(define (for-of-body bind b e2 r labels use) (-> ((-> (Env JSValue) any) (-> (Env) Completion) Env JSValue (seq sym) (or sym bool)) Completion)
+(define (for-of-body bind b e2 r labels use) (-> ((-> (Env JSValue) int) (-> (Env) Completion) Env JSValue (seq sym) (or sym bool)) Completion)
   (begin (bind e2 r)
          (if (%eq? use #f) (loop-sig (b e2) labels)
              (using-exit (using-resource r (%eq? use (quote async))) (try-stmt (fn (e) (loop-sig (b e) labels)) e2) (%eq? use (quote async))))))

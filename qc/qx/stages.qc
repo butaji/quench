@@ -9,7 +9,7 @@
 (define (facts lang) (-> (sym) (or (sealed staged-kept str) (sealed first-in str)))
   (let ((made (made-facts lang (quote ()))))
     (if (%eq? lang (quote qc)) made (begin (pure! lang (quote run) made) (first-in made)))))
-(define (unit-specializer-facts) (staged-file "facts-unit-mix" (unit-specializer) (quote (natives ends ann svals)) "mix"))
+(define (unit-specializer-facts) (staged-file "facts-unit-mix" (unit-specializer) (quote (natives ends mix-term mix-given)) "mix"))
 (define (mixed-kept name mix table) (-> (str (or (sealed staged-kept str) (sealed first-in str)) (or nil (sealed staged-kept str) (sealed first-in str))) (sealed mixed-kept str))
   (memo (EXPANDED) (kept-name name (list (base-of mix) (if (%null? table) "" (base-of table)) (compiler-maker) (hashes (in-roots (quote ("qc/qx/stages.qc" "qc/qx/text.qc"))) 7)))
         (fn (tmp path) (made-in-steps mix (if (%null? table) "()" (cat (list "((ann " (read-text table) " syntax))"))) tmp))))
