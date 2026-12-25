@@ -294,9 +294,9 @@
         (list (quote let) (each-bind one (%cons (%car bs) (app new (%cdr bs)))) (named-fns rows tops (caddr t))))
       t))
 
-(define (param-shapes fx)
+(define (param-shapes fx) (fills fx)
   (fold (fn (e m) (let ((ds (map (fn (p) (let ((a (rd fx (%load (%load fx AVS) A1) p))) (if (dyn? a) 0 (shape-in fx a (quote ()))))) (%car (%load (%load fx INFO) (%car e))))))
-                    (let ((top (in-root? fx (%car e)))) (if (if (any? pair? ds) #t top) (map-put m (%car e) (%cons (if top 1 0) ds)) m))))
+                    (let ((top (in-root? fx (%car e)))) (if (if (any? pair? ds) #t top) (map-put m (lasted-id fx (%car e)) (%cons (if top 1 0) ds)) m))))
         (quote ()) (%load fx LT)))
 
 (define SENT-MANY (quote %many))
