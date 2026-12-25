@@ -20,6 +20,7 @@
 (define (START-FILES) (in-roots (FILES (quote start))))
 (define (ready-exe) (-> () str) (started-exe "ready" (in-roots (FILES (quote ready)))))
 (define (shipped-starter) (-> () str) (started-exe "start" (START-FILES)))
+(define (cut-exe) (-> () str) (started-exe "cut" (in-roots (FILES (quote cut)))))
 (define (started-exe name files) (-> (str (seq str)) str)
   (let* ((img (mixed-image name (ex files (quote ())) (quote start))) (exe (%symcat img ".exe")))
     (memo-as name (IMAGES) (cat (list name "." (itos (%hash (read-text img))) ".exe"))
