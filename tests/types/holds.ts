@@ -491,3 +491,35 @@ sure([Rk_a({ e: ["x"] }, "y"), Rk_a({ p: "a" }, "ab"), Rk_b(true), Object.keys(R
 const Rl_get = <T, K extends keyof T>(t: T, k: K): T[K] => t[k], Rl_id = <T,>(x: T): T => x;
 const Rl_a = <T, K extends keyof T>(t: T, k: K): boolean => { if (t[k]) return true; return Rl_get(t, k) !== undefined; }, Rl_b = <T,>(x: T | undefined): T | undefined => Rl_id(x);
 sure(Rl_a({ n: 0 }, "n") && Rl_b<number>(undefined) === undefined, "a generic function that calls another whose parameters have the same names");
+declare const Rm_tag: unique symbol; type Rm_Id = string & { readonly [Rm_tag]: "Id" }; type Rm_Eur = number & { readonly __brand: "eur" };
+const Rm_isId = (s: string): s is Rm_Id => s.length > 3, Rm_a = (s: string): Rm_Id | null => Rm_isId(s) ? s : null, Rm_id = (s: string): Rm_Id => s as Rm_Id, Rm_eur = (n: number): Rm_Eur => n as Rm_Eur;
+const Rm_len = (i: Rm_Id): number => i.length + i.toUpperCase().length, Rm_m = new Map<Rm_Id, number>(); Rm_m.set(Rm_id("a"), 1);
+sure([Rm_a("abcd"), Rm_a("a"), Rm_len(Rm_id("ab")), Rm_m.get(Rm_id("a")), Rm_eur(1) + Rm_eur(2)].join() === "abcd,,4,1,3", "names for plain values that the program tells apart");
+const Rm_log: string[] = [];
+class Rm_R implements Disposable { [Symbol.dispose](): void { Rm_log.push("off"); } *[Symbol.iterator](): Generator<number> { yield 1; } ["size"](): number { return 2; } }
+const Rm_use = (): number => { using r = new Rm_R(); using z = null; let n = r.size(); for (const x of r) n += x; return n; };
+const Rm_free = { [Symbol.dispose]() { Rm_log.push("free"); }, a: 1 }, Rm_use2 = (): number => { using r = Rm_free; return r.a; };
+sure(Rm_use() + Rm_use2() === 4 && Rm_log.join() === "off,free", "using, and members named by symbols");
+const Rm_k = "kk"; interface Rm_K { [Rm_k]: number } const Rm_b: Rm_K = { kk: 1 }, Rm_c: Rm_K = { [Rm_k]: 2 };
+type Rm_Deep<T> = T extends object ? { readonly [X in keyof T]: Rm_Deep<T[X]> } : T; const Rm_d: Rm_Deep<{ a: { b: number[] } }> = { a: { b: [1] } };
+sure(Rm_b.kk + Rm_c.kk + Rm_d.a.b.length === 4, "names stated by a constant, and a type made from each part of another");
+type Rm_Cat<A extends unknown[], B extends unknown[]> = [...A, ...B]; const Rm_e: Rm_Cat<[1, 2], [3]> = [1, 2, 3]; type Rm_Tail<T> = T extends [unknown, ...infer R] ? R : []; const Rm_f: Rm_Tail<[1, 2, 3]> = [2, 3];
+const Rm_g = <T extends unknown[]>(...xs: T): [string, ...T] => ["a", ...xs], Rm_h: [string, number, boolean] = Rm_g(1, true);
+const Rm_curry = <A, B extends unknown[], R>(f: (...a: [A, ...B]) => R, a: A): ((...b: B) => R) => (...b: B): R => f(a, ...b), Rm_all = <T extends unknown[]>(f: (a: string, ...b: T) => string, xs: [string, ...T]): string => f(...xs);
+sure([...Rm_e, ...Rm_f, ...Rm_h, Rm_curry((a: number, b: number) => a + b, 1)(2), Rm_all((a: string, b: number) => a + b, ["z", 5])].join() === "1,2,3,2,3,a,1,true,3,z5", "tuples of any length in types");
+type Rm_Ret<T> = T extends (...args: any[]) => infer R ? R : never; const Rm_i: Rm_Ret<(a: string, b: number) => boolean> = true; type Rm_First<T> = T extends (x: infer A, ...r: any[]) => any ? A : never; const Rm_j: Rm_First<(q: number) => void> = 3;
+enum Rm_E { Up = "up", Down = "down" } enum Rm_N { A, B = 5 } const Rm_l = { a: 1, b: 2 }, Rm_n: number[] = Object.values(Rm_l), Rm_o: string[] = Object.values(Rm_E), Rm_p: (string | number)[] = Object.values(Rm_N);
+const Rm_T = { x: () => 1, y: () => 2 } as const, Rm_q = (): number => { let n = 0; for (const [k, g] of Object.entries(Rm_T)) n += g() + k.length; return n; };
+sure(Rm_i && Rm_j === 3 && [Rm_n, Rm_o, Rm_p, Rm_q()].join(";") === "1,2;up,down;A,B,0,5;5", "the values of an object whose fields are all known");
+interface Rm_Node<T> { v: T; next: Rm_Node<T> | null } interface Rm_Num { v: number; next: Rm_Num | null } const Rm_r = (x: Rm_Num): Rm_Node<number> => x; type Rm_L<T> = null | [T, Rm_L<T>]; const Rm_s: Rm_L<number> = [1, [2, null]];
+class Rm_C { m(): Rm_C { return this; } t(): this { return this; } } class Rm_D extends Rm_C { override m(): Rm_D { return this; } override t(): this { return this; } y = 2; }
+sure(Rm_r({ v: 1, next: { v: 2, next: null } }).next?.v === 2 && Rm_s?.[0] === 1 && new Rm_D().m().t().y === 2, "types that hold themselves, and methods that give a narrower self");
+const Rm_t = { f(): number { return this.a + this.b(); }, a: 1, b(): number { return 2; } }; interface Rm_H { f(): number; a: number } const Rm_u: Rm_H = { a: 4, f() { return this.a; } };
+type Rm_Fn = { (x: number): string; tag: string }; const Rm_v: Rm_Fn = Object.assign((x: number) => String(x), { tag: "t" }), Rm_w: (x: number) => string = Rm_v, Rm_x = (x: Rm_Fn | number): number => typeof x === "function" ? 2 : x;
+sure([Rm_t.f(), Rm_u.f(), Rm_v(1) + Rm_v.tag, Rm_w(2), Rm_x(Rm_v)].join() === "3,4,1t,2,2", "this in an object's methods, and functions with fields");
+function* Rm_y(): Generator<number, string, boolean> { const b = yield 1; return b ? "a" : "b"; } function* Rm_z(): Generator<number, void> { const s: string = yield* Rm_y(); Rm_log.push(s); }
+const Rm_a2 = Rm_y(); Rm_a2.next(); const Rm_b2 = Rm_a2.next(true); for (const x of Rm_z()) Rm_log.push(String(x));
+class Rm_Range { constructor(private n: number) {} [Symbol.iterator](): Iterator<number> { let i = 0; const n = this.n; return { next(): IteratorResult<number, undefined> { return i < n ? { done: false, value: i++ } : { done: true, value: undefined }; } }; } }
+sure((Rm_b2.done ? Rm_b2.value : "") === "a" && Rm_log.slice(2).join() === "1,b" && [...new Rm_Range(3)].join() === "0,1,2", "generators that return and take values, and iterators made by hand");
+const Rm_c2 = new URL("/p?a=1", "https://x.y"), Rm_d2: ErrorOptions = { cause: 1 }, Rm_e2 = new Intl.NumberFormat("en-US").format(1234);
+sure(Rm_c2.searchParams.get("a") === "1" && new Error("m", Rm_d2).cause === 1 && Rm_e2 === "1,234", "addresses, causes and numbers written for people");

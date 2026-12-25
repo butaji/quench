@@ -182,3 +182,22 @@
           ((replaced? env (name-asked b)) env)
           ((match (st-open (env-g env) t) ((SObj ms _) (any? (fn (m) (has-at? "#" (mem-name m) 0)) (mems-in ms))) (else #f)) (narrow-at env a (IsSub t) truth))
           (else env))))
+
+(define (asks-this? p) (-> (Prop) truth)
+  (match p
+    ((Prop _ v _ kind)
+     (if (str-is? kind (quote method)) (match v ((FuncExpr _ ps body _ _ _ _ _) (match (sig-of ps) ((STaken _ _ qs) (if (this-first? qs) #f (names-this? body))))) (else #f)) #f))
+    (else #f)))
+(define (names-this? x) (-> (data) truth) (if (pair? x) (if (%eq? (%car x) (quote This)) #t (any? names-this? (all-kids x))) #f))
+(define (methods-last props) (-> ((seq Prop)) (seq Prop))
+  (if (any? asks-this? props)
+      (let ((plain (keep (fn (p) (not (asks-this? p))) props)))
+        (if (spread-late? props) props (app plain (keep asks-this? props))))
+      props))
+(define (spread-late? props) (-> ((seq Prop)) truth)
+  (if (pair? props) (match (%car props) ((SpreadProp _ _) (spread-late? (%cdr props))) (else (any? (fn (p) (match p ((SpreadProp _ _) #t) (else #f))) props))) #f))
+(define (literal-method env made v want) (-> (SEnv ST Expr (or nil ST)) ST)
+  (match v
+    ((FuncExpr _ ps body gen async _ _ _)
+     (let ((t (st-fun (with-this env made ST-ANY) ps body 0 (odd-of gen async) want))) (if (if (%null? want) #f (all-sub? env t want)) want t)))
+    (else ST-NEVER)))
