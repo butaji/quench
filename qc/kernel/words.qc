@@ -65,7 +65,7 @@
 (define (rows-none rows at) (fills rows) (begin (%store rows at 0) (hm-new 1)))
 (define (row-room rows at m) (fills rows)
   (let ((n (%add 1 (%load rows at))))
-    (begin (%store rows at n) (if (if (%lt (%len m) n) (%lt (%len m) TABLE-MOST) #f) (hm-wider m) m))))
+    (begin (%store rows at n) (if (if (%lt (%mul 2 (%len m)) n) (%lt (%len m) TABLE-MOST) #f) (hm-wider m) m))))
 (define (rows-over w es) (fills w)
   (if (pair? es)
       (let* ((e (%car es)) (at (hash-slot w (%car e))) (had (rows-at w at)))

@@ -640,7 +640,7 @@
  (gives ways-apart rterm) (takes wholes rterm) (gives wholes rterm) (takes lead-term rterms) (gives lead-term rterm) (takes whole-pair rterm rterm) (gives whole-pair (or nil (pair sym sym)))
  (takes whole-asked rterm) (gives whole-asked (or nil (pair sym sym))) (takes whole-bound sym rterm rterm) (gives whole-bound rterm) (takes read-float sym sym rterm) (gives read-float rterm)
  (takes same-float sym sym rterm rterm (-> () rterm)) (gives same-float rterm) (takes floated sym sym rterm) (gives floated rterm) (takes kind-wanted sym rterm) (gives kind-wanted sym)
- (takes number-named rterm) (gives number-named sym) (takes vr-back _ rterm) (gives vr-back rterm) (takes vr-back-in vrhome _ rterm) (gives vr-back-in rterm) (gives sn-nothing snst)
+ (takes number-named rterm) (gives number-named sym) (takes vr-back-in vrhome _ rterm) (gives vr-back-in rterm) (gives sn-nothing snst)
  (takes made-name? sym) (takes own-named namesyms sym sym) (gives own-named namesyms) (takes kind-base sym snfact) (gives kind-base sym) (takes value-fact snst sym) (gives value-fact snfact)
  (takes bound-as rbind renst) (takes renamed-as sym snfact renst) (gives bound-as (pair sym renst)) (gives renamed-as (pair sym renst)) (takes shared-kind snst nbvals sym) (gives shared-kind sym)
  (takes named-by-kinds sxb rterm) (gives named-by-kinds (pair rterm rnames)) (takes sn-stated-kind snfact) (gives sn-stated-kind sym) (takes facts-kept sxb snst) (gives facts-kept snst)
