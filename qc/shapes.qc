@@ -588,7 +588,7 @@
  (type annrest (pair inputs (pair int (pair statedpins (pair knowns (pair (seq (pair sym (pair int nil))) nil))))))
  (type pinkey (or (pair (lits %cons) (pair data (pair data nil))) (pair (lits %rec) (pair data (pair data (pair data nil)))))) (type pins (seq (pair pinkey (pair sym nil))))
  (type statedpin (pair (pair (lits k) (pair data nil)) (pair sym nil))) (type statedpins (seq statedpin)) (gives pins-in statedpins) (type metnode (block (rest metcells)))
- (type metcells (or nil (pair int (seq (pair vcell vcell))) metnode)) (takes analysis fxb lterm syms statedpins) (type readstate (pair nameints (pair int (seq (pair int int)))))
+ (type metcells (or nil (pair int (seq (pair vcell vcell))) metnode)) (takes analysis fxb lterm syms namesyms statedpins) (type readstate (pair nameints (pair int (seq (pair int int)))))
  (takes rd-bind readstate sym) (gives rd-bind readstate) (takes reads! readstate int int) (gives reads! readstate) (takes read! readstate int) (gives read! readstate) (takes un-live readstate)
  (takes un-seed LoopSeen readstate _) (gives un-seed readstate) (takes un-read LoopSeen readstate int rterm) (gives un-read readstate) (takes un-let LoopSeen readstate int rlet)
  (gives un-let readstate) (takes un-args LoopSeen readstate int names rterms) (gives un-args readstate)

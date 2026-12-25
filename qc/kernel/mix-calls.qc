@@ -30,7 +30,7 @@
     ((agree) (map (fn (p) (agreed (spec-context 0 agreed (quote ())) (term-read (kid p 1)) (term-read (kid p 2)))) (all-kids a)))
     (else (%cons (quote mix-error) (quote "no such call of mix")))))
 (define (whole-mix a) (-> (rterm) rterm)
-  (let* ((run (analyzed WHOLE-PROGRAM (datum a) (quote ()))) (ann (%cdr run)) (shapes (param-shapes (%car run))))
+  (let* ((run (analyzed WHOLE-PROGRAM (datum a) (quote ()) (quote ()))) (ann (%cdr run)) (shapes (param-shapes (%car run))))
     (%car (spec-owned (cadddr ann) unwatched (ann-kinds ann) (fn (st)
       (let* ((dr (begin (ask! st (list (quote ungiven) shapes)) (spec-drained st ann (quote ()) 0)))
              (o (once-made st dr)) (s (share-alike st (%car o) (%cdr o))) (r (inline-all st (%car s) (%cdr s)))

@@ -14,7 +14,7 @@
 (define (analyser)
   (ex-raw (in-roots (FILES (quote mix))) (quote ((fn (in) (case (%car in)
     ((runtime) (let ((made (bta-staged (nth in 1) (nth in 2) (nth in 3)))) (list (with-kinds (proven-ann (%car made)) (nth in 4)) (nth made 1))))
-    ((staged) (bta-told (nth in 1) (quote (ann)) (fold (fn (p m) (names-put m (%car p) (cadr p))) (quote ()) (nth in 2))))
+    ((staged) (%cdr (analyzed 0 (with-records (nth in 1)) (quote (ann)) (fold (fn (p m) (names-put m (%car p) (cadr p))) (quote ()) (nth in 2)))))
     (else (fail (quote unknown-analyser-request)))))))))
 (define (interpreter-run-with lang more) (list (%cons (interpreter-with lang more) (interpreted-names lang)) (interpreted-names lang)))
 (data Part (Part (path str) (input (-> () data))))
