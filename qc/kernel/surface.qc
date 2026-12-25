@@ -172,7 +172,7 @@
          (if (%eq (%and m 128) 128) m
              (if (pair? x)
                  (if (%eq? (hd x) (quote or)) (masked-all t (tl x) m)
-                     (let ((r (lookup form-kinds (hd x)))) (if r (kind-in (nth r 1) (if (%eq? (hd x) (quote seq)) (kind-in (quote list) m) m)) (%or m 128))))
+                     (let ((r (lookup form-kinds (hd x)))) (if r (kind-in (nth r 1) (if (%eq? (hd x) (quote seq)) (kind-in (quote list) m) m)) (if (lookup t (hd x)) (masked t (hd x) m) (%or m 128)))))
                  (let ((k (lookup kind-table x)) (en (lookup t x)))
                    (if k (kind-in (nth k 1) m)
                        (if en
@@ -327,10 +327,13 @@
            (l3 (quote let) (l1 (l2 (quote case%h) (if whole (quote case%) (l2 (quote %hash) (quote case%)))))
                (l3 (quote let) (l1 (l2 (quote case%i) find-term)) select-term)))))
       (types-in
-       (fn (ds)
-         (let ((own (map own-entry ds)) (made (ctors-in ds (starts-in ds) (quote ()))))
+       (fn (ds0)
+         (let ((ds (map any-param ds0))) (let ((own (map own-entry ds)) (made (ctors-in ds (starts-in ds) (quote ()))))
            (let ((types (hashed own)) (ctors (hashed made)))
-             (let ((_ (once! types own)) (_ (once! ctors made)) (_ (known! types own)) (_ (all-known! types made))) (%cons types ctors))))))
+             (let ((_ (once! types own)) (_ (once! ctors made)) (_ (known! types own)) (_ (all-known! types made))) (%cons types ctors)))))))
+      (any-param (fn (d) (if (generic? d) (%cons (hd d) (%cons (nth d 1) (map (fn (c) (left-open (hashed (map l1 (tl (hd (nth d 1))))) c)) (drop d 2)))) d)))
+      (generic? (fn (d) (if (pair? (nth d 1)) (pair? (hd (nth d 1))) 0)))
+      (left-open (fn (ps x) (if (pair? x) (%cons (left-open ps (hd x)) (left-open ps (tl x))) (if (lookup ps x) (quote _) x))))
       (once! (fn (t al) (if (%null? al) 0 (if (%null? (tl (named t (hd (hd al))))) (once! t (tl al)) (refused (quote named-twice) (hd (hd al)))))))
       (known! (fn (t al) (if (%null? al) 0 (let ((_ (apart! t (tl (hd al))))) (known! t (tl al))))))
       (all-known! (fn (t al) (if (%null? al) 0 (let ((_ (kinds-in t (map field-type (c-fields (tl (hd al)))) (quote ())))) (all-known! t (tl al))))))
@@ -342,7 +345,7 @@
                (once! (hashed ks) ks))
              0)))
       (join (fn (ls) (if (%null? ls) ls (append2 (map (fn (k) (%cons k 1)) (hd ls)) (join (tl ls))))))
-      (d-own (fn (d) (if (pair? (nth d 1)) (name (hd (nth d 1))) (name (nth d 1)))))
+      (d-own (fn (d) (if (pair? (nth d 1)) (name (if (generic? d) (hd (hd (nth d 1))) (hd (nth d 1)))) (name (nth d 1)))))
       (d-layout (fn (d) (if (pair? (nth d 1)) (layout-of (nth (nth d 1) 1)) (quote block))))
       (layout-of
        (fn (l)
@@ -479,7 +482,7 @@
          (if (pair? x)
              (if (%eq? (hd x) (quote or)) (kinds-in t (tl x) acc)
                  (let ((_ (type-named t x)) (r (lookup form-kinds (hd x))))
-                   (if r (with (nth r 1) (if (%eq? (hd x) (quote seq)) (with (quote list) acc) acc)) (refused (quote unknown-type) x))))
+                   (if r (with (nth r 1) (if (%eq? (hd x) (quote seq)) (with (quote list) acc) acc)) (kinds-named t (hd x) (lookup t (hd x)) acc))))
              (let ((k (lookup kind-table x))) (if k (with (nth k 1) acc) (kinds-named t x (lookup t x) acc))))))
       (types-named (fn (t xs) (if (pair? xs) (let ((_ (type-named t (hd xs)))) (types-named t (tl xs))) 0)))
       (names-none? (fn (h) (if (if (%eq? h (quote lits)) 1 (%eq? h (quote below))) 1 (if (%eq? h (quote quote)) 1 (if (%eq? h (quote class)) 1 (%eq? h (quote class-name)))))))
