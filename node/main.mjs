@@ -14,7 +14,7 @@ const lazy = (miss, o = {}) => Object.setPrototypeOf(o, new Proxy(Object.getProt
 /** The system call NAME: its result, or -errno. Strings go as C strings, typed arrays as pointers, arrays of strings as NULL-ended vectors. */
 N.sys = (name, a, b, c, d, e, f) => { const n = SYS[name] ??= K.constant('__NR_' + name); return d === undefined && e === undefined ? H.call(n, a, b, c) : H.call(n, a, b, c, d, e, f); };
 /** The address of the C function NAME of a loaded library, 0 for none; a call of it; and the address of a view's first byte. */
-const found = {}; N.at = (name) => found[name] ??= H.call(-1, name); N.c = (name, ...a) => H.call(N.at(name), ...a); N.addr = (view) => N.c('memcpy', view, view, 0);
+const found = {}; N.at = (name) => found[name] ??= H.call(-1, name); N.c = (name, ...a) => { const at = N.at(name); if (!at) throw Object.assign(new Error(`This system has no C function ${name}`), { code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' }); return H.call(at, ...a); }; N.addr = (view) => N.c('memcpy', view, view, 0);
 /** L.NAME(...args) calls the C function NAME of the system's libraries FILES, which the dynamic loader opens at the first use, before READY. Arguments go as in N.sys; a list is an array of words. A 32-bit result is an int. */
 N.library = (files, need, ready) => { let loaded; const { RTLD_NOW, RTLD_GLOBAL } = K.constants.os.dlopen, L = lazy((f) => L[f] = (...a) => {
   if (!loaded) { for (const so of files) if (!N.c('dlopen', so, RTLD_NOW | RTLD_GLOBAL)) throw Object.assign(new Error(`Cannot load ${so}: ${need}`), { code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' }); loaded = true; ready?.(); }

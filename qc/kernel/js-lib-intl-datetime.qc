@@ -122,7 +122,7 @@
           ((= (tcode s 0) 45) (- 0 mins))
           (else mins))))
 (define (dtf-offset-canon s)
-  (let* ((mins (dtf-offset-min s)) (a (dtf-abs mins)))
+  (let* ((mins (dtf-offset-min s)) (a (magnitude mins)))
     (%symcat (if (< mins 0) "-" "+")
              (%symcat (dtf-pad (to-string (%div a 60)) 2) (%symcat ":" (dtf-pad (to-string (%rem a 60)) 2))))))
 (define (dtf-hc h12 hcy loc)
