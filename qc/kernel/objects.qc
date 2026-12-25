@@ -10,6 +10,8 @@
 (sig row-blank (-> (Shape) Places))
 (sig row-learn (-> (Shape Size Size) Size))
 (sig shape-slot (-> (Shape ShapeKey) int))
+(sig shape-count (-> (Shape) int))
+(sig shape-root (-> (Shape) Shape))
 (sig shape-walk (-> (Shape ShapeKey int) Shape))
 (sig shape-add (-> (Shape ShapeKey int) (or Shape nil)))
 (sig shape-replay (-> ((or Shape nil) (seq Shape) ShapeKey int) (or Shape nil)))
