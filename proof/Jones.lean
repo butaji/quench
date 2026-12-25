@@ -1022,4 +1022,120 @@ theorem checked (R T : Prog) (n fuel : Nat)
   exact ⟨fuel, _, _, _, res M h', ⟨same,rfl⟩, by simpa [Slack.over] using cost⟩
 end Closed
 
+namespace Join
+
+/-- Move the continuation of an inner fold into its terminal branch.
+    The initial accumulator, both tests and each update are arbitrary
+    expressions whose evaluation does not depend on the call table. -/
+structure Fold where
+  outer : E
+  inner : E
+  first : Val
+  seed : E
+  update : E
+
+def Local (e : E) : Prop := ∀ M C D env h, ev M C e env h = ev M D e env h
+
+structure LocalSteps (p : Fold) : Prop where
+  outer : Local p.outer
+  inner : Local p.inner
+  seed : Local p.seed
+  update : Local p.update
+
+def bump (i : Nat) := E.op .add [.var i, .lit (.int 1)]
+def beginRow (p : Fold) := E.call 1 [.lit p.first, .var 0, p.seed]
+def advance (p : Fold) := E.lete p.update (.call 1 [bump 1, .var 2, .var 0])
+
+def direct (p : Fold) : Prog :=
+  [.ite p.outer (.call 0 [bump 0, beginRow p]) (.var 1),
+   .ite p.inner (advance p) (.var 2)]
+def joined (p : Fold) : Prog :=
+  [.ite p.outer (beginRow p) (.var 1),
+   .ite p.inner (advance p) (.call 0 [bump 1, .var 2])]
+
+theorem inner {p : Fold} (loc : LocalSteps p) (M : Model) (i next : Val)
+    (inc : apply M .add [i, .int 1] = some next)
+    (n : Nat) (j s : Val) (h : Heap) (v : Val) (h' : Heap) (cost : Nat)
+    (hr : run M (direct p) n 1 [j,i,s] h = some (v,h',cost))
+    (m : Nat) (w : Val) (h'' : Heap) (c : Nat)
+    (cont : run M (joined p) m 0 [next,v] h' = some (w,h'',c)) :
+    run M (joined p) (m+n) 1 [j,i,s] h = some (w,h'',cost+c+2) := by
+  induction n generalizing j s h cost with
+  | zero => simp [run] at hr
+  | succ n ih =>
+    rw [run] at hr
+    rw [← Nat.add_assoc, run]
+    simp only [show (direct p)[1]? = some (.ite p.inner (advance p) (.var 2)) from rfl,
+      show (joined p)[1]? = some (.ite p.inner (advance p) (.call 0 [bump 1, .var 2])) from rfl,
+      Option.bind_some, ev, List.getElem?_cons_succ, List.getElem?_cons_zero] at hr ⊢
+    rw [loc.inner M _ (run M (direct p) n)]
+    cases ht : ev M (run M (direct p) n) p.inner [j,i,s] h with
+    | none => simp [ht] at hr
+    | some a =>
+      obtain ⟨flag,h₀,c₀⟩ := a
+      by_cases b : truthy flag = true
+      · rcases hu : ev M (run M (direct p) n) p.update [j,i,s] h₀ with _ | ⟨x,h₁,c₁⟩
+        · simp [ht,b,advance,ev,hu] at hr
+        cases hj : apply M .add [j, .int 1] with
+        | none => simp [ht,b,advance,bump,ev,evs,hj] at hr
+        | some j' =>
+          rcases hx : run M (direct p) n 1 [j',i,x] h₁ with _ | ⟨z,h₂,c₂⟩ <;>
+            simp [ht,b,advance,bump,ev,evs,hu,hj,hx] at hr
+          obtain ⟨rfl,rfl,rfl⟩ := hr
+          have u := (loc.update M (run M (joined p) (m+n)) _ _ _).trans hu
+          simp [b, advance, bump, ev, evs, u, hj, ih _ _ _ _ hx]
+          try omega
+      · simp [ht,b] at hr
+        obtain ⟨rfl,rfl,rfl⟩ := hr
+        have cont' := run_le (Nat.le_add_right m n) _ _ _ _ cont
+        simp [b, bump, ev, evs, inc, cont']
+        try omega
+theorem outer {p : Fold} (loc : LocalSteps p) (M : Model)
+    (n : Nat) (i s : Val) (h : Heap) (v : Val) (h' : Heap) (cost : Nat)
+    (hr : run M (direct p) n 0 [i,s] h = some (v,h',cost)) :
+    ∃ m, run M (joined p) m 0 [i,s] h = some (v,h',cost) := by
+  induction n generalizing i s h cost with
+  | zero => simp [run] at hr
+  | succ n ih =>
+    rw [run] at hr
+    simp only [show (direct p)[0]? = some (.ite p.outer (.call 0 [bump 0, beginRow p]) (.var 1)) from rfl,
+      Option.bind_some, ev] at hr
+    have root (m : Nat) : run M (joined p) (m+1) 0 [i,s] h =
+        ev M (run M (joined p) m) (.ite p.outer (beginRow p) (.var 1)) [i,s] h := rfl
+    rcases ht : ev M (run M (direct p) n) p.outer [i,s] h with _ | ⟨flag,h₀,c₀⟩
+    · simp [ht] at hr
+    by_cases b : truthy flag = true
+    · rcases hi : apply M .add [i, .int 1] with _ | next
+      · simp [ht,b,bump,evs,ev,hi] at hr
+      rcases hs : ev M (run M (direct p) n) p.seed [i,s] h₀ with _ | ⟨x,h₁,c₁⟩
+      · simp [ht,b,bump,beginRow,evs,ev,hi,hs] at hr
+      rcases hx : run M (direct p) n 1 [p.first,i,x] h₁ with _ | ⟨z,h₂,c₂⟩
+      · simp [ht,b,bump,beginRow,evs,ev,hi,hs,hx] at hr
+      rcases hy : run M (direct p) n 0 [next,z] h₂ with _ | ⟨w,h₃,c₃⟩ <;>
+        simp [ht,b,bump,beginRow,evs,ev,hi,hs,hx,hy] at hr
+      obtain ⟨rfl,rfl,rfl⟩ := hr
+      obtain ⟨m,cont⟩ := ih _ _ _ _ hy
+      have join := inner loc M i next hi n _ _ _ _ _ _ hx m _ _ _ cont
+      refine ⟨m+n+1, ?_⟩
+      rw [root]
+      have t := (loc.outer M (run M (joined p) (m+n)) _ _ _).trans ht
+      have u := (loc.seed M (run M (joined p) (m+n)) _ _ _).trans hs
+      simp [ev,evs,t,b,beginRow,u,join]
+      try omega
+    · refine ⟨1, ?_⟩
+      rw [root 0]
+      have t := (loc.outer M (run M (joined p) 0) _ _ _).trans ht
+      simpa [ev,t,ht,b] using hr
+
+theorem transfer {p : Fold} (loc : LocalSteps p) {T row}
+    (base : Jones (direct p) T row {}) (entry : row.f = 0)
+    (args : ∀ M xs ys, row.args M xs ys → ∃ i s, xs = [i,s]) :
+    Jones (joined p) T row {} := by
+  intro M xs ys h n v h' cost inputs hr
+  obtain ⟨i,s,rfl⟩ := args M xs ys inputs
+  obtain ⟨fuel,w,h₂,c,hd,ans,le⟩ := base M _ _ _ _ _ _ _ inputs hr
+  rw [entry] at hd ⊢
+  obtain ⟨m,hj⟩ := outer loc M _ _ _ _ _ _ _ hd
+  exact ⟨m,w,h₂,c,hj,ans,le⟩
+end Join
 end Jones

@@ -227,7 +227,7 @@ partial def same (P : Array (String × T)) (row : String × String) (r t : T) : 
     let mut bs := bs
     if g != row.2 && as != bs then
       if let some next := (P.toList.lookup g).bind (fun body => peeledCall body g bs) then
-        if next == as then
+        if next.length == as.length && next.all as.contains then
           bs := next
     -- arguments that are calls themselves go in step too, and are one unknown value after that
     let calls (xs : List T) := (List.range xs.length).filter fun k => !(xs[k]!).calls.isEmpty
@@ -352,7 +352,7 @@ def counted (R P : Array (String × T)) (as bs : List S) : Option String := do
     s!"  ⟨{first}, {strip}, {tuple (pairs.map fun (k, _) => ((bs[k]?).map given).getD "x")}, by decide, by decide, by decide, by decide, rfl, rfl⟩\n"
 
 /-- Rule 1: do `f` and `g` go in step? -/
-def inStep (R P : Array (String × T)) (f g : String) (as bs : List S) : Option String := do
+def inStep (R P : Array (String × T)) (f g : String) (as bs : List S) (theoremName := "optimal") : Option String := do
   let names := ((as ++ bs).filterMap fun | .atom a => if (number? a).isNone then some a else none | _ => none).eraseDups
   let arg : S → T
     | .atom a => (number? a).getD (.var (2000 + (names.idxOf? a).getD 0))
@@ -392,7 +392,7 @@ def inStep (R P : Array (String × T)) (f g : String) (as bs : List S) : Option 
   let once := if m.slot.isSome then "{ once := 1 }" else "{}"
   some <| prog "R" R (·.text (index R)) ++ prog "T" P (·.text (index P)) ++
     s!"def rows : List Row := [\n  {",\n  ".intercalate (m.rows.toList.map row)}]\n" ++
-    s!"theorem optimal : Jones R T rows[0] {once} := by by_steps rows R T [{", ".intercalate (helpers.map fun g => toString (index P g))}]\n" ++
+    s!"theorem {theoremName} : Jones R T rows[0] {once} := by by_steps rows R T [{", ".intercalate (helpers.map fun g => toString (index P g))}]\n" ++
     s!"theorem starts (M : Model) (x : Val) (l : Nat) : rows[0].args M [{", ".intercalate ((as.zip as').map fun (a, p) => if isSlot p then "(.ref l)" else given a)}] [{", ".intercalate (bs.map given)}] := by row_args\n"
 
 private def floatOp (h : String) : Option String :=
@@ -999,6 +999,26 @@ private def closedCall (r source : S) (rf : Fns) (P : Array (String × T)) : Opt
     s!"  exact Closed.checked R T {n} {fuel} (by intros; rfl) (by intros; rfl) (by decide +kernel) (by decide +kernel)\n" ++
     s!"theorem starts (M : Model) : entry.args M [.int {n}] [.int {n}] := ⟨rfl, rfl⟩\n"
 
+/-- Reconstruct a direct fold only as an intermediate witness. The
+    theorem concludes on the actual two tail-recursive bodies. -/
+private def joinedFold (R P : Array (String × T)) (f g : String) (args bs : List S) : Option String := do
+  let #[(outer, .ite test start@(.call inner [first, .var 0, seed]) (.var 1)),
+        (row, .ite cond step@(.lete update (.call loop [inc, .var 2, .var 0]))
+          (.call ret [bump, .var 2]))] := R | none
+  let .lit init := first | none
+  guard (outer == f && ret == outer && inner == row && loop == row &&
+    inc == .op "add" [.var 1, int 1] && bump == inc && args.length == 2)
+  let D := #[(outer, T.ite test (.call outer [.op "add" [.var 0, int 1], start]) (.var 1)),
+             (row, .ite cond step (.var 2))]
+  let base ← inStep D P f g args bs "directOptimal"
+  let showTerm := fun (t : T) => t.text (index R)
+  return base ++ prog "actual" R showTerm ++
+    s!"def fold : Join.Fold := ⟨{showTerm test}, {showTerm cond}, {init}, {showTerm seed}, {showTerm update}⟩\n" ++
+    "theorem optimal : Jones actual T rows[0] {} := by\n" ++
+    "  have localSteps : Join.LocalSteps fold := by\n" ++
+    "    constructor <;> intro M C D env h <;> simp [fold, ev, evs]\n" ++
+    "  exact Join.transfer localSteps directOptimal rfl (by simp [rows]; grind)\n"
+
 /-- When the terminal arm prints the answer, its arithmetic kernel ends
     at the printer argument. Keep the test and the entire recursive arm.
     Require an executed entry call and the same printer as direct output. -/
@@ -1018,6 +1038,7 @@ private def tailOutput (r : S) (rf : Fns) (P : Array (String × T))
     if !fn.params.contains name || fn.params.eraseDups.length != fn.params.length then continue
     let kernel := {fn with body := .list [.atom "if", c, step, value]}
     let some R := closed (rf.insert f kernel) f | continue
+    if let some cert := joinedFold R P f g args bs then return cert
     if R.size != 1 || R[0]!.2.calls.length != 1 then continue
     if let some cert := inStep R P f g args bs then return cert
   none
