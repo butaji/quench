@@ -48,7 +48,7 @@
          (drain! cx)))
 ;; A term alone is a program; (world typed TERM) is a typed one, open to others; (world () TERM) is a unit alone; (world IMPORTS TERM) is a program linked to a runtime; (world (proven IMPORT ...) TERM) is a unit whose tests were proven needless.
 (define (lower term st tab code ranks) (-> (data int int int data) data)
-  (in-world term (fn (imports open typed body)
+  (in-world (only-typed term) (fn (imports open typed body)
     (let* ((n (printer-room imports body)) (cx (printer-ready st tab (quote kq.main) open typed code n)))
       (ended (reset (Done (lower-work cx imports body (map name-in-term (all-kids ranks)) n))))))))
 (define (in-world term k) (-> (data (-> ((seq data) int int data) data)) data)
@@ -105,7 +105,7 @@
 (define (funcs-of cx) (-> (PCx) (seq data)) (map (fn (f) (kid f 1)) (lsort (code-at cx FUNCS) func-less?)))
 ;; The functions of a unit before they become bytes.
 (define (unit-forms term) (-> (data) data)
-  (in-world term (fn (imports open typed body)
+  (in-world (only-typed term) (fn (imports open typed body)
     (let* ((n (printer-room imports body)) (cx (printer-ready 8 8 (quote kq.main) open typed 4096 n)))
       (ended (reset (Done (begin (print-init! cx (read-in! cx imports body n) (marked (quote ()))) (funcs-of cx)))))))))
 (define (lower-work cx imports term ranks n) (-> (PCx (seq data) data (seq sym) int) data) (fills cx)
