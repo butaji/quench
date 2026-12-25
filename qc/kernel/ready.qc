@@ -25,5 +25,5 @@
           (let* ((rest (%cdr args)) (fd (os-file (%car args) TO-READ)))
             (if (%null? rest) (quit "usage: ready IMAGE OUT")
                 (if (%lt fd 0) (quit (%symcat (%car args) (%symcat ": " (os-error fd))))
-                    (let ((from (part fd 0 88)) (out (%car rest))) (if (%null? (%cdr rest)) (mapped (Span fd 0 (size-of fd) 0) (quote ()) (fn (w apply) (kept-in out from w))) (mapped (Span fd 0 (size-of fd) 0) rest (fn (w apply) (let ((v (value-of w apply))) (if (%eq? (%kind v) (quote fn)) (kept-again out from v) (told v))))))))))))))
+                    (let ((from (part fd 0 88)) (out (%car rest))) (if (%null? (%cdr rest)) (mapped (os-file "/proc/self/exe" TO-READ) (Span fd 0 (size-of fd) 0) (quote ()) (fn (w apply) (kept-in out from w))) (mapped (os-file "/proc/self/exe" TO-READ) (Span fd 0 (size-of fd) 0) rest (fn (w apply) (let ((v (value-of w apply))) (if (%eq? (%kind v) (quote fn)) (kept-again out from v) (told v))))))))))))))
 (kept-ready)
