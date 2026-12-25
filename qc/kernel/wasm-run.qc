@@ -126,7 +126,7 @@
 (define (unit-how) (-> () How) (How loop-turn picks-tree css))
 (define (cold-how hot) (-> (Hot) How) (How (fn (s h next outs) (match s ((WLoop ts ss) (loop-act hot ts ss h next outs)) (else next))) picks-table css))
 (define PART-MOST 1200) (define PART-LEAST 12)
-(define (left-after t left) (-> (any int) int) (if (%lt left 0) left (if (pair? t) (left-after (%cdr t) (left-after (%car t) left)) (%sub left 1))))
+(define (left-after t left) (-> (data int) int) (if (%lt left 0) left (if (pair? t) (left-after (%cdr t) (left-after (%car t) left)) (%sub left 1))))
 (define (one-part? ss) (-> ((seq WStmt)) truth) (%le 0 (left-after ss PART-MOST)))
 (define (cut-how heat) (-> (Heat) How) (How (fn (s h next outs) (match s ((WLoop ts ss) (loop-act (NoHot) ts ss h next outs)) (else next))) picks-table (fn (ss h next outs) (parts heat ss h next outs))))
 (define (how-for hot ss) (-> (Hot (seq WStmt)) How) (match hot ((NoHot) (cold-how hot)) ((Hot heat) (if (one-part? ss) (cold-how hot) (cut-how heat)))))

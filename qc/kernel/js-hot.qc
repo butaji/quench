@@ -263,9 +263,9 @@
 (define (scope-at ss i sc) (-> ((seq Scope) int Scope) Scope) (cond ((%null? ss) sc) ((%eq i 0) (%car ss)) (else (scope-at (%cdr ss) (%sub i 1) sc))))
 (define (call-seen u run f this n a b c) (-> (Tree JSFn JSValue JSValue (or int (seq JSValue)) JSValue JSValue JSValue) JSValue)
   (if (at? (%addr f) (HeldAt (int-part u 0))) (run this n a b c (quote ())) (call-once f this n a b c)))
-(define (record? t) (-> (any) truth) #f)
-(define (record-fields t) (-> (any) (seq any)) (quote ()))
-(define (record-key k) (-> (any) any) (quote ()))
+(define (record? t) (-> (data) truth) #f)
+(define (record-fields t) (-> (data) (seq data)) (quote ()))
+(define (record-key k) (-> (data) data) (quote ()))
 (define (with-layouts heat t) (-> (Heat (or Tree nil)) (or Tree nil)) (changes heat)
   (if (not (pair? t)) t
       (case (%car t)

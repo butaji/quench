@@ -29,7 +29,7 @@
 (define (keep-scheme! st n s) (-> (State sym Scheme) int) (shift k (KeepScheme n s k)))
 (define (declared-fn! st n e raises) (-> (State sym Expr Type) Type)
   (let ((ts (row-named (%load st S-TAKES) n)) (r (row-named (%load st S-GIVES) n)))
-    (Arrow (fresh) (declared-takes! st (params-of e) (if (pair? ts) (%cdr ts) (quote _))) (cond ((match e ((Fun _ b) (leaves-early? b)) (else #f)) (never! st)) ((pair? r) (type-of-term! st (%cdr r))) (else (var! st n))) raises)))
+    (Arrow (fresh) (declared-takes! st n (params-of e) (if (pair? ts) (%cdr ts) (quote _))) (cond ((match e ((Fun _ b) (leaves-early? b)) (else #f)) (never! st)) ((pair? r) (type-of-term! st (%cdr r))) (else (var! st n))) raises)))
 (define (leaves-early? e) (-> (Expr) truth)
   (match e
     ((Shift k b) (%null? (free-names (fn (x) (if (%eq? x k) x (quote ()))) b (quote ()) (quote ()))))
@@ -44,10 +44,12 @@
       (%eq? t (quote _))))
 (define (one-pair? st t) (-> (State Term) truth) (%eq (len (keep cell? (flat (list1 (type-of-term! st t))))) 1))
 (define (no-ways? st t) (-> (State Term) truth) (%null? (flat (list1 (type-of-term! st t)))))
-(define (declared-takes! st ps ts) (-> (State (seq sym) Term) (seq Type))
-  (if (%null? ps) ps
+(define (declared-takes! st n ps ts) (-> (State sym (seq sym) Term) (seq Type))
+  (if (%null? ps) (begin (if (pair? ts) (one-input-more! st n (%car ts)) 0) ps)
       (let ((t (if (pair? ts) (%car ts) (quote _))))
-        (let ((a (if (untold? st t) (var! st (%car ps)) (type-of-term! st t)))) (%cons a (declared-takes! st (%cdr ps) (if (pair? ts) (%cdr ts) ts)))))))
+        (let ((a (if (untold? st t) (var! st (%car ps)) (type-of-term! st t)))) (%cons a (declared-takes! st n (%cdr ps) (if (pair? ts) (%cdr ts) ts)))))))
+;; A written type names as many inputs as its function takes: one input more is a fault, for everything written after it would stand at the wrong place.
+(define (one-input-more! st n t) (-> (State sym Term) int) (begin (at-place! st (quote inputs) 0 (Name n)) (report-fault! st (var! st (quote none)) (type-of-term! st t))))
 (define (new-group!) (-> () int) (shift k (Group k)))
 (data Member (Member (name sym) (body Expr) (type Type)))
 (define (check-group! base bs) (-> (State (seq Bind)) int)

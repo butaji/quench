@@ -36,8 +36,7 @@
 (define (back-to-never st s env as seen) (-> (snlook snst snfacts rterms rterms) rterms)
   (cond ((not (pair? as)) (quote ())) ((if (calls-first? (%car as)) (if (own-turn? s (%car as)) #f (no-value? (%car (sn-walk st s env (%car as))))) #f) (%cons (%car as) seen)) (else (back-to-never st s env (%cdr as) (%cons (%car as) seen)))))
 ;; Code after a call that never comes back is dropped, and the call takes the place of its caller. Not so for a call back into the function it stands in: that one ends at the end of the stack, and each turn has to take its part of it.
-(define (own-turn? s t) (-> (snst rterm) truth)
-  (if (pair? t) (if (sym? (%car t)) (if (pair? (names-get (sn-defs s) (%car t))) (%eq? (names-or (sn-rings s) (%car t) (%car t)) (names-or (sn-rings s) (sn-by s) (sn-by s))) #f) #f) #f))
+(define (own-turn? s t) (-> (snst rterm) truth) (if (calls-first? t) (%eq? (names-or (sn-rings s) (%car t) (%car t)) (names-or (sn-rings s) (sn-by s) (sn-by s))) #f))
 (define (calls-first? a) (-> (rterm) truth) (if (pair? a) (if (sym? (%car a)) (case (%car a) ((quote fn) #f) (else (not (op-head? (%car a))))) #f) #f))
 (define (sn-tell-parts w s env t) (-> (tellook snst snfacts rnode) rterm)
   (let* ((after (kn-after env t)) (v (map-term (fn (x) x) (fn (x) (sn-tell-part w s after x)) t))) ((%cdr w) env v)))
