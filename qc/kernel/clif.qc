@@ -429,9 +429,10 @@
     ((Lit v) (match v ((Word-of x) (if (mem? x (quote (#t #f))) (last-use! cx (list x) news) news)) (else news)))
     (else news)))
 (define (mark-gc? cx t) (-> (PCx Expr) int) (match t ((Op _ _) (gc-point? cx t)) ((Fun _ _) 1) (else 0)))
+(define (unread! cx x) (-> (PCx sym) int) (if (%eq (dies! cx x) 0) (if (pinned? cx x) 0 (count! cx DROPPED x UNREAD)) 0))
 (define (need-binds cx bs news) (-> (PCx (seq Bind) (seq sym)) (seq sym))
   (if (%null? bs) news
-      (begin (if (%eq (dies! cx (bind-name (%car bs))) 0) (count! cx DROPPED (bind-name (%car bs)) UNREAD) 0)
+      (begin (unread! cx (bind-name (%car bs)))
              (if (gc-point? cx (bind-value (%car bs))) (num! cx PAUSES (%add (num-at cx PAUSES) 1)) 0)
              (need-binds cx (%cdr bs) (need-value cx (bind-name (%car bs)) (bind-value (%car bs)) news)))))
 (define (need-value cx x v news)

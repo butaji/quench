@@ -55,7 +55,7 @@
   (cond ((cr-own? w) (cr-clear? w t)) ((not (pair? t)) #t) ((%eq? (%car t) (quote quote)) #t) ((later-form? t) #f)
         ((%eq? (%car t) (quote let)) (if (all? (fn (b) (cr-quiet? w (cadr b))) (cadr t)) (cr-quiet? w (caddr t)) #f))
         ((case (%car t) ((%load %store %slot %slot!) #t) (else #f)) (if (cr-apart? w t) (all? (fn (x) (cr-quiet? w x)) (%cdr t)) #f))
-        (else (if (if (if-term? t) #t (inert-op? (%car t))) (all? (fn (x) (cr-quiet? w x)) (%cdr t)) #f))))
+        (else (if (untouching-op? (%car t)) (all? (fn (x) (cr-quiet? w x)) (%cdr t)) #f))))
 (define (cr-apart? w t)
   (if (%eq? (cadr t) (cadr w)) (not (writes-slot? (%car t)))
       (if (%eq? (%kind (caddr t)) (quote int)) (not (cr-held? w (caddr t))) #f)))
