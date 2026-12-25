@@ -25,6 +25,7 @@
 (define (soft-div a b) (on-floats div-floats rest-div a b))
 (define (rest-div a b) (soft-math (quote div) a b))
 (define (soft-op op) (-> (sym) (or nil (-> (JSValue JSValue) JSValue))) (case op ((+) soft-add) ((-) soft-sub) ((*) soft-mul) ((/) soft-div) (else (quote ()))))
+(define (soft-op? op) (-> (sym) truth) (not (%null? (soft-op op))))
 (define (soft-lt a b) (on-floats lt-floats lt-rest a b))
 (define (soft-gt a b) (on-floats gt-floats gt-rest a b))
 (define (soft-le a b) (on-floats le-floats le-rest a b))
