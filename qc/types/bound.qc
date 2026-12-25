@@ -29,7 +29,7 @@
          (else (quote ())))))
     (else (quote ()))))
 (define (var-rest p) (-> (SPar) (or nil ST))
-  (match p ((SPar _ t _ many) (if (if (%eq many 1) (match t ((SVar _ _) #t) ((SUni ts) (any? (fn (x) (match x ((SVar _ _) #t) (else #f))) ts)) (else #f)) #f) t (quote ())))))
+  (match p ((SPar _ t _ many) (if (if (%eq many 1) (match t ((SVar _ _) #t) ((SRef n _) (%eq? n (quote At))) ((SUni ts) (any? (fn (x) (match x ((SVar _ _) #t) (else #f))) ts)) (else #f)) #f) t (quote ())))))
 (define (par-raw p) (-> (SPar) ST) (match p ((SPar _ t _ _) t)))
 (define (bound-read t) (-> (ST) ST) (match t ((SRef n args) (if (if (%eq? n (quote Array)) (is? (all-items args) (quote unknown)) #f) (SRef (quote ReadonlyArray) args) t)) (else t)))
 (define (OPEN-TAIL) (list (SRef (quote More) (list ST-ANY))))
@@ -78,3 +78,8 @@
     (else f)))
 (define (called-name n) (-> (sym) sym) (%symcat "call#" n))
 (define (library-made? tps) (-> ((seq SPat)) truth) (if (pair? tps) (match (%car tps) ((SPat n _) (library-var? n))) #t))
+(define (this-stated t) (-> (ST) ST) (if (is? t (quote void)) ST-ANY t))
+(define (rest-stated env t) (-> (SEnv ST) ST)
+  (let* ((g (env-g env)) (ups (if (key-form? t) (above g t) (list t))))
+    (if (if (%null? ups) #f (all-sub? env (without g (uni ups) (quote (undefined))) (SRef (quote ReadonlyArray) (list ST-ANY)))) t
+        (st-refuse env (cat (list "a rest parameter holds an array, not " (st-show t)))))))

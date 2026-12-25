@@ -25,6 +25,7 @@
     ((Fun ps b) (binders-of b (rev-onto ps acc)))
     ((Let bs b) (binders-of b (fold (fn (c a) (binders-of (bind-value c) a)) (rev-onto (bind-names bs) acc) bs)))
     ((If c a o) (binders-of o (binders-of a (binders-of c acc))))
+    ((Do es) (fold binders-of acc es))
     ((Op _ es) (fold binders-of acc es))
     ((Apply f es) (fold binders-of (binders-of f acc) es))
     (else acc)))
