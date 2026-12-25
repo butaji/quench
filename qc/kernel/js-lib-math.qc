@@ -1,3 +1,4 @@
+(data (RngState (made math-random-row)) (RngState (state int)))
 (define F16-QE-OFFSET 42)
 (define F16-MIN-QE -24)
 (define F16-MAX 65504.0)
@@ -77,7 +78,7 @@
 (define (math-random-row)
   (let ((st (make-block RNG-SEED)))
     (bi0 "random" 0 this-any (fn (t) (math-num (rng-next st))))))
-(define (rng-next st) (changes st)
+(define (rng-next st) (-> (RngState) float) (changes st)
   (let ((s (%add (%mul (%load st 0) RNG-MUL) RNG-INC)))
     (begin (%store st 0 s) (%fdiv (%i2f (%and (%shr s RNG-SHIFT) SAFE-MAX)) F2-53))))
 
