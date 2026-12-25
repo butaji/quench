@@ -22,7 +22,7 @@
         ((said? v KIND-RAW) (if (if (%eq k HELD-PART) #t (%eq k HELD-REF)) HELD-PART HELD-SAFE)) (else k)))
 (define (kind-given cs b p) (-> (Ints64 Blk Ins) int)
   (if (%le (%load b B-AT) 0) HELD-UNKNOWN
-      (fold (fn (w k) (if (%lt (%load (%car w) B-AT) 0) k (kind-join k (kind-now cs (arg-at (edge-args (%cdr w)) (i-imm p)))))) HELD-NONE (%load b B-PREDS))))
+      (fold (fn (w k) (if (%lt (%load (%car w) B-AT) 0) k (kind-join k (kind-now cs (operand-at (edge-args (%cdr w)) (i-imm p)))))) HELD-NONE (%load b B-PREDS))))
 (define (kind-put! cs v k changed) (-> (Ints64 Ins int bool) bool) (fills cs)
   (if (%eq (%load cs (%load v I-N)) k) changed (begin (%store cs (%load v I-N) k) #t)))
 (define (kind-rounds! f cs) (-> (Fn Ints64) int) (fills cs)

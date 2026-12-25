@@ -53,7 +53,7 @@
 (define (only-value p i ws one) (-> (Ins int (seq (pair Blk Edge)) Ins) Ins)
   (if (pair? ws)
       (if (%lt (%load (%car (%car ws)) B-AT) 0) (only-value p i (%cdr ws) one)
-          (let ((x (i-rep (arg-at (edge-args (%cdr (%car ws))) i))))
+          (let ((x (i-rep (operand-at (edge-args (%cdr (%car ws))) i))))
             (cond ((%eq? x p) (only-value p i (%cdr ws) one)) ((none? one) (only-value p i (%cdr ws) x)) ((%eq? x one) (only-value p i (%cdr ws) one)) (else p))))
       one))
 
@@ -84,7 +84,7 @@
                         (%store b B-BODY (rev (%load vs VS-OUT))) 0))))))
 (define (same-given! ps i ws) (-> ((seq Ins) int (seq (pair Blk Edge))) int)
   (if (pair? ps)
-      (begin (let ((xs (map (fn (w) (i-rep (arg-at (edge-args (%cdr w)) i))) ws)))
+      (begin (let ((xs (map (fn (w) (i-rep (operand-at (edge-args (%cdr w)) i))) ws)))
                (if (pair? xs) (let ((x (%car xs))) (if (all? (fn (y) (%eq? y x)) (%cdr xs)) (rep! (%car ps) x) 0)) 0))
              (same-given! (%cdr ps) (%add i 1) ws))
       0))

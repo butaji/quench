@@ -29,7 +29,7 @@
     ((If c a o) (test-of (residual c) (residual a) (residual o)))
     ((Do es) (in-turn (map residual es)))
     ((Op op es) (call-of op (map residual es)))
-    ((Apply f es) (let ((h (residual f)) (as (map residual es))) (if (pair? h) (%cons h as) (call-of h as))))
+    ((Apply f es) (let ((h (residual f)) (as (map residual es))) (if (pair? h) (call-made h as) (call-of h as))))
     ((Reset _) (fail (quote unrenamed)))
     ((Shift _ _) (fail (quote unrenamed)))))
 (define (tested-by bs b)

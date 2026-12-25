@@ -22,7 +22,7 @@
 (define (hint-ways! b) (-> (Blk) int)
   (each (fn (e) (let ((to (edge-to e)))
                   (if (pair? (%load to B-ENTRY))
-                      (each (fn (h) (let* ((v (%load h 0)) (n (place-in v (%load to B-PARAMS) 0))) (hint! (if (%lt n 0) v (arg-at (edge-args e) n)) (%load h 1)))) (%load to B-ENTRY))
+                      (each (fn (h) (let* ((v (%load h 0)) (n (place-in v (%load to B-PARAMS) 0))) (hint! (if (%lt n 0) v (operand-at (edge-args e) n)) (%load h 1)))) (%load to B-ENTRY))
                       (hint-params! (%load to B-PARAMS) (edge-args e))))) (%load b B-SUCC)))
 (define (hint-params! ps xs) (-> ((seq Ins) (seq Ins)) int)
   (if (if (pair? ps) (pair? xs) #f) (begin (if (%eq (%load (%car ps) I-HINT) NO-REG) 0 (hint! (%car xs) (%load (%car ps) I-HINT))) (hint-params! (%cdr ps) (%cdr xs))) 0))

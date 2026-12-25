@@ -447,8 +447,8 @@
       (if (pairs? s) (leaf-of (fn (t s) (leaf-read st t s)) s (made-op (quote %car) (list t)) (made-op (quote %cdr) (list t))) t)))
 (define (leaf-call st t fs s) (changes st)
   (let ((h (leaf st (%car t) (quote none))) (as (sent st (%car t) (%cdr t))))
-    (let ((call (if (pair? h) (%cons h as) (call-of h as))))
-      (if (if (pairs? fs) (if (pair? s) (equal? (leaf-path fs) (leaf-path s)) #f) (if (atom-shape? fs) (if (pair? (def-of st (%car t))) (if (pair? s) (%eq? (constant-in s) 0) #f) (not (pairs? s))) #t)) call
+    (let ((call (if (pair? h) (call-made h as) (call-of h as))))
+      (if (if (pair? fs) (if (pair? s) (equal? (leaf-path fs) (leaf-path s)) #f) #t) call
           (let* ((r (fresh st (quote r) call)) (x (fresh st (quote r) r)) (bs (opened-shape st x fs r))) (nest-lets (%cons (let-bind r call) bs) (leaf-atom st (if (is-shape? fs) (cadr fs) x) s)))))))
 (define (leaf-path s)
   (let ((p (parts-of s)))
