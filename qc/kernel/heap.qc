@@ -188,7 +188,7 @@
 (gc-collect
  (fn ()
    (let ((lo (gc-st S-HEAP-LO)) (fr (gc-st S-FRONTIER)) (lines (gc-st S-LINES))
-         (minors (gc-st S-MINORS)) (all (%lt minors 1)) (log (%add (gc-st S-MARKS) 8)) (logged (gc-st S-LOG)) (idle (gc-st S-IDLE)) (was (%sub (gc-st S-LIVE) idle)) (ready (gc-fins))
+         (minors (gc-st S-MINORS)) (all (%lt minors 1)) (log (%add (gc-st S-MARKS) 8)) (logged (gc-st S-LOG)) (idle (gc-st S-IDLE)) (was (gc-st S-LIVE)) (ready (gc-fins))
          (e0 (%add (gc-st S-EPOCH) 1))
          (e (if all (if (%lt EPOCH-MAX e0) 1 e0) (gc-st S-EPOCH)))
          (cl (if all (gc-zero lines (gc-line fr)) (gc-big-free log logged)))
@@ -210,7 +210,7 @@
          (wcz (gc-zero fr (gc-rec fr (%word fr))))
          (wcl (gc-weak-clear 0 (%word (gc-weak-cnt)) ms lo fr lines e))
          (kept (if all own (gc-st S-KEPT))) (more (gc-larger 0 (%sub own kept))) (room (gc-full-room kept)) (rest (%sub room more)) (floor (gc-st S-FLOOR))
-         (alone (if all (gc-older own) (gc-younger minors (gc-larger 0 (%sub (%sub (gc-st S-LIVE) (gc-st S-IDLE)) was)) (gc-st S-SPENT) kept (gc-larger floor room) rest more)))
+         (alone (if all (gc-older own) (gc-younger minors (gc-larger 0 (%sub (gc-st S-LIVE) was)) (gc-st S-SPENT) kept (gc-larger floor room) rest more)))
          (sb (gc-set S-BUDGET (gc-larger floor (if (%eq alone 0) (gc-smaller (gc-larger (%shr kept 1) YOUNG-STEP) rest) rest))))
          (start (gc-larger (gc-st S-START) lo)) (base (gc-up start BLOCK-BYTES))
          (rel (if all (gc-release base fr (gc-line base) sb base) 0))
