@@ -12,7 +12,7 @@
 (os-text (fn (s) (%add (%addr s) 24)))
 (os.bytes-new
  (fn (n)
-   (if (%lt n LARGE-TEXT) (let ((b (%blank n)) (a (%add (%addr b) 24)) (z (os-zeros a (%add a (%and (%add n 7) -8))))) b)
+   (if (%lt n LARGE-TEXT) (let ((b (%blank n)) (a (%add (%addr b) 24)) (z (os-zeros a (%add a n)))) b)
        (let ((a (os-large-room (%add 24 (%and (%add n 7) -8)))) (k (os-kind! a K-STR)) (l (%poke (%add a WORD-BYTES) n))) (%block-at (quote "") a)))))
 ;; A large text takes new pages: the system gives each one as zeros when it is first used, also where a file was mapped.
 (FRESH-PAGES 16434)

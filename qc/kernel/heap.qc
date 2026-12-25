@@ -167,7 +167,7 @@
 (gc-collect
  (fn ()
    (let ((lo (gc-st S-HEAP-LO)) (fr (gc-st S-FRONTIER)) (lines (gc-st S-LINES))
-         (minors (gc-st S-MINORS)) (all (%lt minors 1)) (log (%add (gc-st S-MARKS) 8)) (logged (gc-st S-LOG)) (was (%sub (gc-st S-LIVE) (gc-st S-IDLE))) (ready (gc-fins))
+         (minors (gc-st S-MINORS)) (all (%lt minors 1)) (log (%add (gc-st S-MARKS) 8)) (logged (gc-st S-LOG)) (idle (gc-st S-IDLE)) (was (%sub (gc-st S-LIVE) idle)) (ready (gc-fins))
          (e0 (%add (gc-st S-EPOCH) 1))
          (e (if all (if (%lt EPOCH-MAX e0) 1 e0) (gc-st S-EPOCH)))
          (cl (if all (gc-zero lines (gc-line fr)) (gc-big-free log logged)))
@@ -184,7 +184,7 @@
          (d1 (gc-settle ms lo fr lines e))
          (wr (gc-wait-init fr))
          (eph (gc-eph-all 0 ms lo fr lines e))
-         (own (%sub (gc-st S-LIVE) (gc-st S-IDLE)))
+         (own (%sub (gc-st S-LIVE) (if all (gc-st S-IDLE) (gc-set S-IDLE idle))))
          (dying (if (if (gc-pair? (gc-new-fins)) 1 (gc-pair? (gc-fins))) (gc-dying (%word (gc-weak-cnt)) (gc-st S-LIVE) ms lo fr lines e) 0))
          (wcz (gc-zero fr (gc-rec fr (%word fr))))
          (wcl (gc-weak-clear 0 (%word (gc-weak-cnt)) ms lo fr lines e))
@@ -361,16 +361,16 @@
              (gc-trace-near (%add a 8) (%add a (gc-size (%word a))) t base lo fr lines e))
            top))))
 (gc-words (fn (p last ms lo fr lines e) (gc-trace p last ms ms lo fr lines e)))
-;; A large text is kept but never traced: the room for garbage, which pays for tracing, does not count it.
+;; A large text is kept but never traced: the room for garbage, which pays for tracing, does not count it once a full
+;; collection kept it. One that a young collection meets is growth, as it stays until a full one.
 (gc-mark-new
  (fn (a h top lo lines e)
    (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT)))) (n (gc-size h)) (off (%sub a lo))
          (l0 (%shr off LINE-SHIFT)) (l1 (%shr (%add off n) LINE-SHIFT))
-         (l (%write 1 (%add lines l0) e)) (ls (if (%eq l0 l1) 0 (let ((m (%write 1 (%add lines l1) e)) (more (%add l0 1))) (if (%eq more l1) 0 (gc-lines (%add lines more) (%add lines (%sub l1 1)) e)))))
+         (l (%write 1 (%add lines l0) e)) (ls (if (%eq l0 l1) 0 (let ((m (%write 1 (%add lines l1) e)) (more (%add l0 1))) (if (%eq more l1) 0 (let ((i (gc-idle n (%and h 255)))) (gc-lines (%add lines more) (%add lines (%sub l1 1)) e))))))
          (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%add (%word lp) (%add n 8)))) (k (%and h 255)))
      (if (%lt K-SCANNED-MAX k) (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top)
-             (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) top lo lines e)
-                 (if (%lt n LARGE-TEXT) top (let ((i (gc-set S-IDLE (%add (gc-st S-IDLE) n)))) top))))
+             (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) top lo lines e) top))
          (if (%eq n 0) top (let ((p (%poke top a))) (%add top 8)))))))
 ;; What a continuation holds is the segment that waits for it, or nothing once it went on.
 (gc-kont
@@ -379,6 +379,7 @@
        (let ((sp (%add (seg-of s SEG-SP) 56)) (fr (gc-st S-FRONTIER)) (held (gc-set S-LIVE (%add (gc-st S-LIVE) (%add (%sub (seg-limit s) sp) SEG-TOUCH))))
              (a (gc-asked s top lo fr lines e)) (b (gc-frames sp s 0 top lo fr lines e)))
          top))))
+(gc-idle (fn (n k) (if (%lt n LARGE-TEXT) 0 (if (%lt K-SCANNED-MAX k) (gc-set S-IDLE (%add (gc-st S-IDLE) n)) 0))))
 (gc-lines (fn (l last e) (if (%le l last) (let ((m (%write 1 l e))) (gc-lines (%add l 1) last e)) 0)))
 (gc-release
  (fn (b fr l keep from)
