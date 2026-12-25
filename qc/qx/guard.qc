@@ -56,7 +56,10 @@
          (all (texts-of (tbl-keys in))) (laws (texts-of (program-sources "check"))))
     (keep (fn (f) (if (tbl-has? in f) #f (not (read-by? f (if (= 0 (int-in (tbl-get fn-counts f 0))) all laws) code-dirs)))) fs)))
 (define (texts-of fs) (cat (map (fn (f) (file-text (in-root f))) fs)))
-(define (read-by? f text code-dirs) (if (has-text? f text) #t (let ((d (dir-of f))) (if (tbl-has? code-dirs d) #f (has-text? (%slice d 0 (- (%byte-len d) 1)) text)))))
+(define (read-by? f text code-dirs) (if (has-text? f text) #t (folder-read? (dir-of f) text code-dirs)))
+(define (folder-read? d text code-dirs)
+  (if (if (%eq? d "") #t (tbl-has? code-dirs d)) #f
+      (let ((bare (%slice d 0 (- (%byte-len d) 1)))) (if (has-text? bare text) #t (folder-read? (dir-of bare) text code-dirs)))))
 (define (PARTS) (quote ("JS" "Lua" "WASM" "parsers" "mix" "printer" "checker" "qx tools" "shared libraries")))
 (define (part-line p fs us)
   (let ((done (len-from (keep (fn (f) (= 0 (int-in (tbl-get us f 0)))) fs) 0)))
