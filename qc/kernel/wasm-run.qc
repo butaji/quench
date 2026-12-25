@@ -1,3 +1,4 @@
+(data (Asked bare) (AskedOf (run (-> (Heat WVal WVal WVal) (seq any)))))
 (data Hot (Hot (heat Heat)) (NoHot))
 (data (Asked bare) (AskedOf (run (-> (Heat WVal WVal WVal) (seq any)))))
 (data (How list) (How (loops (-> (WStmt Make Act (seq Act)) Act)) (picks (-> (Code (seq Act) Act) Act)) (runs (-> ((seq WStmt) Make Act (seq Act)) Act))))
