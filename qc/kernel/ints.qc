@@ -31,7 +31,7 @@
 (define (quiet-op? h) (-> (data) truth)
   (case h
     ((%add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %eq? %kindeq %null? %ptr? %flt %fle %feq %fadd %fsub %fmul %fdiv %fpow %frem %fsqrt %ffloor %i2f %f2i
-      %len %byte-len %symbyte %byte-set %get32 %get64 %put32 %put64 %car %cdr %cdr! %load %store %at %at! %peek %word %poke %read %write %fetch %addr %block-at %as-block %head %state %madvise %written %give %given) #t)
+      %len %byte-len %symbyte %byte-set %get32 %get64 %put32 %put64 %car %cdr %cdr! %load %store %at %at! %peek %word %link %poke %read %write %fetch %addr %block-at %as-block %head %state %madvise %written %give %given) #t)
     (else #f)))
 (define (quiet-fns fns) (-> ((seq FnAt)) Marks)
   (settled-marks (over (fn (f acc) (match f ((FnAt x _ body) (match (calls-in body) ((Loud) acc) ((Quiet xs) (%cons (%cons x xs) acc)))))) (quote ()) fns)))
