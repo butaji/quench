@@ -75,7 +75,7 @@
            (missed (keep (fn (l) (has-text? "not checked: " l)) lines))
            (bad (keep (fn (l) (has-text? "not confirmed: " l)) lines))
            (issues (app bad missed))
-           (result (cond ((not (ran? r)) (outcome r)) ((%null? issues) (if (step-output? (out-of r)) #t "expected one verified result"))
+           (result (cond ((not (ran? r)) (outcome r)) ((%null? issues) (if (step-output? (out-of r)) #t (%symcat "expected one verified result, not " (%slice (out-of r) 0 (min-int 160 (%byte-len (out-of r)))))))
                          ((not (prefix? (bytes "(mix-error unverified-cleanup ") (bytes (out-of r)))) "unverified residual escaped")
                          (else (cat (list (len issues) " steps, first " (%car issues)))))))
       (StepEvidence (Law (%symcat (quote "mix-steps ") name) result)
