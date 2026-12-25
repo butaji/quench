@@ -30,4 +30,4 @@
   (if (starts? "NODE_OPTIONS=" row) (any? (fn (w) (not (if (%eq? w "") #t (if (starts? "--max-old-space-size=" w) #t (%eq? w "--use-openssl-ca"))))) (tsplit (%slice row 13 (%byte-len row)) " "))
       (any? (fn (n) (starts? n row)) (quote ("QUENCH_WORKER_FD=" "QUENCH_MISSING=" "NODE_CHANNEL_FD=" "NODE_V8_COVERAGE=")))))
 
-(let ((js-start (begin (heap-saved!) (js-ready js-parser-fn))) (js-engine wasm-engine-fn)) (let ((go (fn (policy args) (js-args js-start policy js-parser-fn js-engine args)))) (begin (heap-packed (fn () (run-main go))) (heap-held))))
+(let ((js-start (begin (heap-saved!) (js-ready js-parser-fn))) (js-engine wasm-engine-fn)) (let ((go (fn (policy args) (js-args js-start policy js-parser-fn js-engine args)))) (begin (heap-packed (fn () (run-main go (fn () (js-needs js-start))))) (heap-held))))

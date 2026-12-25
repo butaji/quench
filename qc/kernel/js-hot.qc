@@ -125,7 +125,7 @@
     (else (pause-in (kids-of t)))))
 (define (pause-in ts) (-> ((seq Tree)) sym)
   (if (%null? ts) (quote none) (let ((p (own-pause (%car ts)))) (if (%eq? p (quote none)) (pause-in (%cdr ts)) p))))
-(define (own-trees text goal) (-> (sym Goal) (seq Tree)) (body-of ((run-parse (run-program (seg-run-rec))) text "unit" (Again (Trusted goal)))))
+(define (own-trees text goal) (-> (sym Goal) (seq Tree)) (body-of ((parser-here) text "unit" (Again (Trusted goal)))))
 (define (node-with ts from end) (-> ((seq Tree) int int) (or Tree nil))
   (if (pair? ts) (let* ((t (%car ts)) (b (if (pair? t) (if (text-at? t from end) t (node-with (if (pair? (%car t)) t (%cdr t)) from end)) (quote ())))) (if (%null? b) (node-with (%cdr ts) from end) b)) (quote ())))
 (define (text-at? t from end) (-> (Tree int int) truth) (let ((x (node-text t))) (if (%null? x) #f (match x ((Excerpt p) (if (%eq (%car (%cdr p)) from) (%eq (%cdr (%cdr p)) end) #f)) (else #f)))))

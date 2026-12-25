@@ -19,4 +19,4 @@
   (if (%null? cs) (BytesOf "") (if (%null? (%cdr cs)) (match (%car cs) ((CModule _ _ _ code) code) (else (BytesOf ""))) (BytesOf ""))))
 (define (script-said st)
   (let ((text (say (list (int-text (%load st S-PASSED)) " passed, " (int-text (%load st S-FAILED)) " failed")))) (if (%eq (%load st S-FAILED) 0) (%symcat text "\n") (%cons (quote error) text))))
-(let ((wasm-ready (program-ready)) (wasm-parse wasm-parser-fn)) (let ((go (fn (policy args) (wasm-args policy wasm-parse args)))) (fn (start) (run-main go))))
+(let ((wasm-ready (program-ready)) (wasm-parse wasm-parser-fn)) (let ((go (fn (policy args) (wasm-args policy wasm-parse args)))) (fn (start) (run-main go no-needs))))

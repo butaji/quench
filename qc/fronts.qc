@@ -11,7 +11,7 @@
   (parts (js-parser-fn js-parse (src name goal)) (js-regex-parse js-regex-parse (pat fl)))
   (guest wasm-engine-fn wasm (heat) (engine-new (hot-of heat)))
   (given js-tree js-path)
-  (run (fn (js-tree js-path) (js-script-by js-start js-parser-fn js-tree js-path (fn () js-tree) (realm-sc (quote primary)))) (js-start js-parser-fn js-regex-parse))
+  (run (fn (js-tree js-path) (js-script-by js-start (run-parse (run-program js-start)) js-tree js-path (fn () js-tree) (realm-sc (quote primary)))) (js-start js-parser-fn js-regex-parse))
   (whole (fn (js-tree js-path) (js-script-by (js-ready js-parser-fn) js-parser-fn js-tree js-path (fn () js-tree) (realm-sc (quote primary)))) ())
   (unit (sc kind home (syntax params) (syntax body) expr? name facts)
     (if (%eq? kind (quote loop)) (js-loop sc params body) (js-unit sc kind home params body expr? name facts)) (js-parser-fn js-regex-parse))

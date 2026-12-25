@@ -1,6 +1,7 @@
 (data (NsRead bare) (ReadNs (run (-> () JSValue))))
 (class nsread NsRead)
-(class module (or ModRec nil))
+(data Deferral (Deferral (whole (-> () JSObject) deferral-whole)))
+(class module (or Deferral nil))
 (data (SeenTree bare) (InSeen (v (or nil (pair (pair int (pair JSKey bool)) (pair SeenTree SeenTree))))))
 (define (set-exps! rec exps rows) (-> (ModRec (NameMap (-> (Env) JSValue)) (NameMap Row)) _) (changes rec) (begin (%store rec 7 exps) (%store rec 8 rows)))
 (data (Row list) ((Local = local) (name sym) (local sym) (gap nil)) ((Ind = ind) (name sym) (src sym) (imp sym)) ((Ns = ns) (name sym) (src sym) (defer bool)) ((Star = star) (gap nil) (src sym) (gap2 nil)))

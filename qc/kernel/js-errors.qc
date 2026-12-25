@@ -15,7 +15,7 @@
     ((tdz) "Cannot access a binding before it is initialized.")
     ((this-unbound) "Must call super constructor in derived class before accessing 'this' or returning from derived constructor") ((super-twice) "Super constructor may only be called once")
     ((super-outside) "'super' is only valid inside a method.") ((bad-target) "Invalid assignment or delete target.")
-    ((deferred-evaluating) "Deferred module is being evaluated.") ((unsupported) "This syntax is not supported.") ((needs-new) "Constructor requires 'new'") ((bigint-json) "Do not know how to serialize a BigInt") ((bigint-division-by-zero) "Division by zero") ((bigint-negative-exponent) "Exponent must be non-negative")
+    ((deferred-evaluating) "Deferred module is being evaluated.") ((unsupported) "This syntax is not supported.") ((left-out) "This built-in is not in the binary: the program reaches it only by a name made at run time.") ((needs-new) "Constructor requires 'new'") ((bigint-json) "Do not know how to serialize a BigInt") ((bigint-division-by-zero) "Division by zero") ((bigint-negative-exponent) "Exponent must be non-negative")
     ((bigint-not-a-constructor) "BigInt is not a constructor") ((first-argument-is-regexp) "First argument must not be a regular expression")
     ((generator-running) "Generator is already running") ((private-missing) "Private member is missing on this object.")
     ((private-accessor) "Private accessor has no getter or setter.") ((private-duplicate) "Private member is already initialized on this object.")
