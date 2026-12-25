@@ -335,7 +335,7 @@
 (define (made-worth b row) (-> (Build data) Worth)
   (let ((sh (build-shelf b)))
     (case (made-kind row) ((int) (if (%eq? (gives-of row) (quote bit)) (names-worth sh (quote (0 8))) (plain-worth sh INT))) ((sym) (plain-worth sh TEXT)) ((float) (plain-worth sh FLOAT))
-      (else (case (gives-of row) ((never) (Blank)) ((data argv texts column) (input-worth sh)) ((truth) (names-worth sh (quote (0 8)))) ((maybe-sym) (plain-worth sh (%or TEXT NIL-BIT))) ((maybe-float) (plain-worth sh (%or FLOAT NIL-BIT))) (else (unknown-worth sh)))))))
+      (else (case (gives-of row) ((never) (Blank)) ((data forms argv texts column) (input-worth sh)) ((truth) (names-worth sh (quote (0 8)))) ((maybe-sym) (plain-worth sh (%or TEXT NIL-BIT))) ((maybe-float) (plain-worth sh (%or FLOAT NIL-BIT))) (else (unknown-worth sh)))))))
 (define (once-home? b) (-> (Build) truth) (pair? (tab-get (build-once b) (build-home b))))
 (define (built-call b d) (-> (Build data) Ex) (changes b)
   (let* ((n (int-or-0 (site-of (last-of (all-kids d))))) (f (begin (if (if (form? (kid d 0) (quote fn)) (once-home? b) #f) (tab-set (build-once b) (build-funs b) 1) 0) (built b (kid d 0)))) (es (built-all b (given-args d))))
