@@ -67,8 +67,9 @@
   (if (%null? rs) 0
       (match (%car rs) ((VarAt h i _) (begin (env-put (env-up env h) i (quote ())) (forget-slots env (%cdr rs)))))))
 
-(define (late-get e i) (-> (Env int) JSValue) (let ((v (env-get e i))) (if (%eq? v TDZ) (throw-ref (quote tdz)) v)))
-(define (late-put e i v) (-> (Env int JSValue) JSValue) (begin (late-get e i) (env-put e i v)))
+(define (early-use name) (-> (sym) never) (begin (quote apart) (throw-ref (tjoin (list "Cannot access '" name "' before initialization") EMPTY))))
+(define (late-get e i name) (-> (Env int sym) JSValue) (let ((v (env-get e i))) (if (%eq? v TDZ) (early-use name) v)))
+(define (late-put e i v name) (-> (Env int JSValue sym) JSValue) (begin (late-get e i name) (env-put e i v)))
 (define (sc-name x) (-> (Bind) sym) (if (pair? x) (%car x) x))
 (define (sc-kind x) (-> (Bind) VarKind) (if (pair? x) (%cdr x) (quote var)))
 (define (tdz-kind? k) (case (if (pair? k) (quote none) k) ((let const class soft-let soft-const) #t) (else #f)))
@@ -92,6 +93,8 @@
 (define (compiled? sc) (-> (Scope) Truth) (if (%null? sc) #f (case (flag-of (%car sc)) ((%compiled) #t) (else (compiled? (%cdr sc))))))
 (define (flag-of x) (-> (ScopeItem) sym) (match x ((Marked w) w) (else (quote none))))
 (define (has-flag-in? sc w) (-> (Scope sym) Truth) (if (%null? sc) #f (if (%eq? (flag-of (%car sc)) w) #t (has-flag-in? (%cdr sc) w))))
+(define (how-often sc) (-> (Scope) sym)
+  (if (%null? sc) (quote once) (case (flag-of (%car sc)) ((%alone %repeat) (quote repeats)) ((%compiled) (if (repeats? (%cdr sc)) (quote repeats) (quote compiled))) (else (how-often (%cdr sc))))))
 (define (repeats? sc) (-> (Scope) Truth) (if (%null? sc) #f (case (flag-of (%car sc)) ((%alone %repeat) #t) (else (repeats? (%cdr sc))))))
 (define (strict? sc) (-> (Scope) Truth) (if (%null? sc) #f (match (%car sc) ((Mode strict _) strict) (else (strict? (%cdr sc))))))
 (define (strict-in sc) (-> (Scope) Scope) (%cons (Mode #t (callers? sc)) sc))

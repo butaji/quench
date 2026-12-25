@@ -101,14 +101,16 @@
           (begin (conn-holds! c (list1 b) have n) (wait-want! t WAIT-IN (%add (ag-now) ASK-MS))
                  (if (if go-on (not told) #f) (begin (%store c CN-TOLD #t) (conn-puts c "HTTP/1.1 100 Continue\r\n\r\n")) 0) 0))
          ((Refuse status)
-          (begin (%store c CN-STAYS #f) (conn-holds! c (quote ()) 0 1)
-                 (conn-send w c (http-head status (reason-of status) (list (Field "connection" "Connection" "close") (Field "content-length" "Content-Length" "0")))) 0))
+          (conn-refused w c (http-head status (reason-of status) (list1 (Field "connection" "Connection" "close")))))
+         ((Hostless)
+          (conn-refused w c (%symcat (http-head 400 (reason-of 400) (list (Field "connection" "Connection" "close") (Field "date" "Date" (server-date sv)) (Field "transfer-encoding" "Transfer-Encoding" "chunked"))) LAST-CHUNK)))
          ((Whole ask used)
           (match ask
             ((Ask _ _ _ _ _ stays)
              (begin (conn-holds! c (if (%lt used have) (list1 (tsub b used have)) (quote ())) (%sub have used) 1)
                     (%store c CN-TOLD #f) (%store c CN-STAYS stays) (wait-want! t 0 NEVER)
                     (match sv ((Server _ _ _ serve _ _ _) (serve c ask))))))))))))
+(define (conn-refused w c s) (-> (World Conn sym) int) (changes c) (begin (%store c CN-STAYS #f) (conn-holds! c (quote ()) 0 1) (conn-send w c s) 0))
 (define (conn-puts c s) (-> (Conn sym) int) (match c ((Conn t _ _ _ _ _ _ _ _ _ _) (on-linux SYS-SEND (list (%load t 0) s (tlen s) SEND-FLAGS)))))
 (define (conn-send w c s) (-> (World Conn sym) bool) (changes c)
   (match c

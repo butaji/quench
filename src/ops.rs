@@ -40,6 +40,13 @@ pub const OPS: &[(&str, OpFn)] = &[
         for i in 1..=n { mem::set(b, i, mem::get(a[0], i)) }
         Ok(b)
     }),
+    ("%grown", |m, a| {
+        let k = { block(m, a[0])?; mem::size_of(a[0]) };
+        let n = usize::try_from(int(m, a[1])?).map_err(|_| "negative block size")?;
+        let b = m.alloc(K_BLOCK, n)?;
+        for i in 1..=n { mem::set(b, i, if i <= k { mem::get(a[0], i) } else { a[2] }) }
+        Ok(b)
+    }),
     ("%load", |m, a| Ok(mem::get(a[0], cell(m, a[0], a[1])?))),
     ("%store", |m, a| { m.put(a[0], cell(m, a[0], a[1])?, a[2]); Ok(a[2]) }),
     ("%len", |m, a| { block(m, a[0])?; Ok(W::uint(mem::size_of(a[0]) as u64)) }),
@@ -98,9 +105,11 @@ pub const OPS: &[(&str, OpFn)] = &[
         Ok(W::ZERO)
     }),
 ];
+/// The rows of all ops.
+pub const ROWS: &str = include_str!("../qc/kernel/ops.qc");
 /// The arity of the op NAME, as qc/kernel/ops.qc states it.
 pub fn arity(name: &str) -> Option<usize> {
-    let src = include_str!("../qc/kernel/ops.qc");
+    let src = ROWS;
     let at = src.find(&format!("({} ", own(name)))? + own(name).len() + 2;
     src[at..].split([' ', ')']).next()?.parse().ok()
 }

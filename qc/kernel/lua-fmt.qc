@@ -55,7 +55,7 @@
                     (bad-arg (+ i 1) "string.format" "string contains zeros" this)
                     (fmt-str sp s))))))
 (define (spec-modified? sp) (if (%null? (%car sp)) (if (%lt 0 (%car (%cdr sp))) #t (has-prec? sp)) #t))
-(define (spec-prec sp) (%cdr (%cdr sp)))
+(define (spec-prec sp) (cddr sp))
 (define (has-prec? sp) (%le 0 (spec-prec sp)))
 (define (flag? sp c) (mem? c (%car sp)))
 (define (sign-text sp neg) (cond (neg "-") ((flag? sp 43) "+") ((flag? sp 32) " ") (else "")))

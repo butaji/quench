@@ -50,6 +50,7 @@
              (smoke (quote js-shaped-json) (ran-nth rs 7) (quote "js shaped json ok\njs shaped json ok") (quote out))
              (smoke (quote js-loop-kinds) (ran-nth rs 7) (quote "js hot loop ok") (quote out))
              (smoke (quote ts-hot-function-compiled) (ran-nth rs 7) (quote "ts hot function ok") (quote out))
+             (smoke (quote js-large-texts) (ran-nth rs 7) (quote "js large texts ok") (quote out))
              (smoke (quote js-array-holes) (ran-nth rs 7) (quote "js array holes ok") (quote out))
              (smoke (quote js-global-read) (ran-nth rs 7) (quote "js global reads ok") (quote out))
              (smoke (quote js-proto-chain) (ran-nth rs 7) (quote "js proto chain ok") (quote out))
@@ -92,7 +93,7 @@
         (smoke (quote js-homes-answer-alike) r (quote "js homes ok") (quote out))
         (smoke (quote js-many-modules) r (quote "many modules ok") (quote out))
         (smoke (quote js-own-data) r (quote "own data ok\nown data ok") (quote out))))
-(define (aot-laws) (-> () (seq Law)) (aot-rows (run-one (list "sh" "-c" (cat (list (qx) " build-dev && sh tests/js-packages.sh && sh tests/js-other-folder.sh && sh tests/js-homes.sh" (AOT-SMOKE)))))))
+(define (aot-laws) (-> () (seq Law)) (aot-rows (run-one (list "sh" "-c" (cat (list (qx) " build-dev && sh tests/js-packages.sh && sh tests/js-other-folder.sh && sh tests/js-homes.sh && python3 tests/js-home.py" (AOT-SMOKE)))))))
 (define (smoke name r needle at) (-> (sym Ran sym sym) Law)
   (Law name (if (if (ran? r) (if (< 0 (%byte-len (text-or-empty (stream-of r at)))) (has-text? needle (stream-of r at)) #f) #f) #t
                 (cat (list (quote "printed ") (shorten (out-of r)) (quote " ") (shorten (err-of r)))))))

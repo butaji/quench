@@ -1,6 +1,6 @@
 (data (NameSet bare) (NoNames (v nil)) (Names (v (pair (pair int (pair sym bool)) (pair NameSet NameSet)))))
 (data (Eval list) ((Eval = eval) (strict int) (in-fn int) (super-prop int) (super-call int) (in-field int) (privs (seq sym)) (types Types)))
-(data Past (Past (cx int) (at int)) (Trusted (goal Goal)) (Unaided (as sym)))
+(data Past (Past (cx int) (at int)) (Trusted (goal Goal)) (Unaided (as sym)) (Serving (as sym)))
 (data (Goal bare) (Named (name sym)) (InEval (eval Eval)) (Again (past Past)))
 (define ASKS-NODE ".node")
 (data (Types list) ((NoTypes = no-types)) ((NamesTyped = names-typed) (nums NameSet) (rows NameSet)))
