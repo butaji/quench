@@ -70,7 +70,7 @@
                               (on-image img (quote off-p1) (%cons (quote lined) (prog-parts)))
                               (on-image img (quote off-ann) (list (quote bta) (EVAL-ON-PROG) (quote (prog))))
                               (on-image img (quote off-p1r) (%cons (quote reversed) (prog-parts)))
-                              (maker-job maker (quote comp-part-ann) (paren (list "staged" part)))))))
+                              (maker-job (image-of (out-of (run-one (list (qx) (quote show) (quote analyser) (quote x.lua))))) (quote comp-part-ann) (paren (list "staged" part)))))))
        (Small (text-nth t 2) (text-nth t 3) (text-nth t 4) (text-nth t 5) (text-nth t 6) (made (quote comp-p1-lua) (text-nth t 1)) (made (quote comp-p1-js) (text-nth t 0)) (made (quote comp-part-ann) (text-nth t 7)))))))
 (define (laws-large s m)
   (match s
