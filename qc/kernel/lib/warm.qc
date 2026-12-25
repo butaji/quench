@@ -135,7 +135,7 @@
            (if (%null? unit) (answered heat)
                (begin (%store w 3 (quote ()))
                       (let ((made (GoAt (quote ()))))
-                        (asks heat (compiled (%load heat 0) (fn () (unit a b c)) (fn (go) (begin (%store made 0 go) 0)))
+                        (asks heat (compiled (%load heat 0) (fn () (unit heat a b c)) (fn (go) (begin (%store made 0 go) 0)))
                               (fn (main) (if (%lt 0 main) (let ((run ((%sys-enter main) (other-version heat (%load w 2) unit))) (go (%load made 0)))
                                                             (begin (%store w 5 (quote ())) (if (%null? go) (%store w 0 run) (first-in heat w run go)) 0)) (kept-cold w))))))))))
 (define PROVEN-MS 150)
