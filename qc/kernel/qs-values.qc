@@ -20,7 +20,9 @@
 (define (common d p q) (-> (Ints64 int int) int) (cond ((%eq p q) p) ((%lt q p) (common d (%load d p) q)) (else (common d p (%load d q)))))
 
 (define (i-rep v) (-> (Ins) Ins) (let ((r (%load v I-REP))) (if (%null? r) v (i-rep r))))
-(define (rep! v x) (-> (Ins Ins) int) (changes v) (begin (if (%eq? v x) 0 (begin (%store v I-REP x) (told-kind! x (%load v I-KIND)))) 0))
+;; What stands in for a value is known where that value was: that it is a number there says of the other ways only that it is a word.
+(define (kind-here x k) (-> (Ins int) int) (if (if (%eq (%and k KIND-NUMBER) 0) #t (%lt 0 (%and (%load x I-KIND) KIND-NUMBER))) k (%or KIND-REF (%xor k KIND-NUMBER))))
+(define (rep! v x) (-> (Ins Ins) int) (changes v) (begin (if (%eq? v x) 0 (begin (%store v I-REP x) (told-kind! x (kind-here x (%load v I-KIND))))) 0))
 (define (i-num v) (-> (Ins) Ins) (or-else (%load v I-NUM) v))
 (define (no-in vs) (-> (Vs) Ins) (no-ins (%load vs VS-F)))
 (define (over? vs a) (-> (Vs int) truth) (%eq (up-to (%load vs VS-IDOM) (%load vs VS-HERE) a) a))

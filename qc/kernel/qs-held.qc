@@ -2,7 +2,8 @@
 ;; and which the collector reads by the return address. So the roots are what the register assigner itself keeps over a call, and no other list of them exists.
 ;; Every value has a kind: SAFE is no pointer, or one the program holds for good; REF is a word that may be followed; PART is an address made from a REF by adding to it,
 ;; good while that REF is held; UNKNOWN is a value nobody said anything about.
-;; What is made by masks and shifts is a number: nothing is read or written through one, so none can be an address the collector does not know.
+;; That a word is a number may be true of one way only: a value said to be a word elsewhere stays one.
+;; A number with the tag of numbers is one, whatever it was reckoned from. What is made by masks and shifts is a number: nothing is read or written through one, so none can be an address the collector does not know.
 (define HELD-NONE 0) (define HELD-SAFE 1) (define HELD-REF 2) (define HELD-PART 3) (define HELD-UNKNOWN 4)
 (define (said? v k) (-> (Ins int) truth) (not (%eq (%and (%load v I-KIND) k) 0)))
 (define (kind-now cs v) (-> (Ints64 Ins) int) (if (none? v) HELD-SAFE (%load cs (%load v I-N))))
@@ -12,13 +13,14 @@
 (define (kind-made cs v) (-> (Ints64 Ins) int)
   (case (i-op v)
     ((const sym word func icmp fcmp over srem sdiv ushr imul ineg toi fcvt_to_sint_sat uextend) HELD-SAFE)
-    ((band bor bxor ishl sshr) (if (if (%eq (kind-now cs (i-a v)) HELD-PART) #t (%eq (kind-now cs (i-b v)) HELD-PART)) HELD-PART HELD-SAFE))
+    ((band bor bxor ishl sshr) (if (if (op-is? v (quote bor)) (konst-is? (i-b v) (%shl -1 48)) #f) HELD-SAFE (if (if (%eq (kind-now cs (i-a v)) HELD-PART) #t (%eq (kind-now cs (i-b v)) HELD-PART)) HELD-PART HELD-SAFE)))
     ((load) (if (%lt (%load v I-SIZE) 8) HELD-SAFE HELD-UNKNOWN))
     ((iadd isub addv subv) (kind-sum (kind-now cs (i-a v)) (kind-now cs (i-b v))))
     (else HELD-UNKNOWN)))
 (define (held-kind-of v k) (-> (Ins int) int)
-  (cond ((if (float-form? v) #t (said? v (%or KIND-NUMBER KIND-KEPT))) HELD-SAFE)
+  (cond ((if (float-form? v) #t (said? v KIND-KEPT)) HELD-SAFE)
         ((said? v KIND-REF) (if (%eq k HELD-SAFE) k HELD-REF))
+        ((said? v KIND-NUMBER) HELD-SAFE)
         ((said? v KIND-RAW) (if (if (%eq k HELD-PART) #t (%eq k HELD-REF)) HELD-PART HELD-SAFE)) (else k)))
 (define (kind-given cs b p) (-> (Ints64 Blk Ins) int)
   (if (%le (%load b B-AT) 0) HELD-UNKNOWN
