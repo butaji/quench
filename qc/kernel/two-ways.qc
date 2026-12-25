@@ -11,7 +11,7 @@
 (define (left-unsure st site b env e how) (-> (Follow int int WayEnv Ex How) int) (changes st)
   (match how
     ((Same x) (if (if (if (follow-last st) (follow-quiet st) #t) #t (if (%lt site 0) #t (if (%eq (%and b 3) 3) #t (not (%eq (%and b 12) 12))))) 0
-                  (begin (%store st 32 (%cons (Unproven site (follow-visiting st) env e x) (follow-unsure st))) 0)))
+                  (begin (%store st 33 (%cons (Unproven site (follow-visiting st) env e x) (follow-unsure st))) 0)))
     (else 0)))
 (define (two-ways st) (-> (Follow) int) (changes st)
   (begin (%store st 17 #t) (rounds-pursued st (follow-unsure st)) (%store st 17 #f) 0))
@@ -79,7 +79,7 @@
       ((Choice t yes no) (match (queried st env t) ((Ways seen on off) (let ((b (%or seen (match t ((Ask site _ how) (match how ((Same _) (if (%lt site 0) 0 (%load (follow-tests st) site))) (else 0))) (else 0)))))
         (app (if (%eq (%and b 1) 0) (quote ()) (list1 (now (put-frame fs (with-env f on)) (Whence yes k)))) (if (%eq (%and b 2) 0) (quote ()) (list1 (now (put-frame fs (with-env f off)) (Whence no k)))))))))
       ((Answer t) (list1 (now fs (Whence (Choice t (WayLit (name-worth sh 8)) (WayLit (name-worth sh 0))) k))))
-      ((Told h es _) (call-entered st fs f h es (frame-owning fs k (tab-at (follow-owners st) (%sub -1 h))) now))
+      ((Told h es _) (call-entered st fs f h es (frame-owning fs k (tab-at (follow-inside st) h)) now))
       ((Through g es _) (concat-map (fn (n) (if (%eq (%and n 1) 0) (call-entered st fs f (%shr n 3) es -2 now) (quote ()))) (named-in (value-of-ex st env g) FUN-NAME)))
       (else (quote ())))))
 (define (with-env f env) (-> (Pass WayEnv) Pass) (match f ((Pass i h up _ ds) (Pass i h up env ds))))

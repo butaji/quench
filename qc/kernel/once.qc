@@ -42,7 +42,7 @@
         ((%eq? h (quote if)) (begin (on-walk o cx f (cadr t) TO-NONE) (on-walk o cx f (caddr t) to) (on-walk o cx f (cadddr t) to)))
         ((reads-slot? h) (let ((l (load-in t))) (if (pair? l) (on-meet to (ou-field (on-base o cx f (cadr l)) (caddr l))) (on-given o cx f (%cdr t) to))))
         ((writes-slot? h) (let ((s (store-in t))) (if (pair? s) (on-write o cx f (cadr s) (caddr s) (cadddr s) to) (on-given o cx f (%cdr t) to))))
-        ((case h ((%eq? %kind %null?) #t) (else #f)) (on-all o cx f (%cdr t) TO-NONE))
+        ((if (sym? h) (asks-word? h) #f) (on-all o cx f (%cdr t) TO-NONE))
         ((un-call? cx t) (begin (on-call o cx f (un-params cx h) (%cdr t)) (on-meet to (on-at o h))))
         (else (on-given o cx f (if (sym? h) (%cdr t) t) to)))))
 (define (on-given o cx f ts to) (fills o to) (begin (on-all o cx f ts TO-LOST) (on-outside to)))

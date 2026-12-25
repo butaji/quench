@@ -132,9 +132,6 @@
   (fn (ps a b c)
     (begin (if (%eq code (F-INDEX)) (if (pair? ps) (int-of cx a) 0) 0)
            (emit! cx (list (quote call) (quote (system (i64 i64) ())) (quote kq_fault) (k! code) (if (%null? ps) (k! 0) a))) (k! 0))))
-(define (unbound cx a)
-  (begin (emit! cx (list (quote call) (quote (system (i64 i64) ())) (quote kq_fault) (k! (F-UNBOUND)) (sym-index cx a)))
-         (k! (NIL-WORD))))
 (define (KIND-MASK) 127)
 
 (define (int-of cx w)
@@ -443,7 +440,7 @@
 (define (sym-val cx a) (-> (PCx sym) (or sym int))
   (cond ((%eq? a (quote #t)) (k! (TRUE-WORD)))
         ((%eq? a (quote #f)) (k! (FALSE-WORD)))
-        (else (let ((b (env-get cx a))) (if b (bound-val cx a (%cdr b)) (let ((g (tab-get (%load cx GTAB) a))) (if g (global-val cx a (%cdr g)) (unbound cx a))))))))
+        (else (let ((b (env-get cx a))) (if b (bound-val cx a (%cdr b)) (let ((g (tab-get (%load cx GTAB) a))) (if g (global-val cx a (%cdr g)) (fail (list (quote unbound) a (name-at cx CUR-TOP))))))))))
 (define (wide-lit cx a) (-> (PCx int) (or sym int)) (raw-int cx (vl cx (list (quote iconst) (quote i64) a))))
 (define (atom-val cx e) (-> (PCx Expr) (or sym int))
   (match e
