@@ -1,5 +1,5 @@
 (cells HA-HOME HA-SEEN HA-READ HA-LAST HA-OUT HA-BAD HA-PASS HA-NEW HA-OK HA-TICK HA-MADE HA-LINKS HA-DEEP HA-STUCK HA-DUE HA-WORDS)
-(define (ha-ended st c n) (fills st)
+(define (ha-ended st c n) (changes st)
   (let ((u (watched st (quote handed) c (handed st c))))
     (if (if (%eq? u c) #t (%eq n 0)) u (ha-ended st (redone st c u (fn (t) (clean st t 8))) (%sub n 1)))))
 (define (handed st t) (let ((h (ha-seen t))) (if (ha-any? h) (ha-in st h (quote ()) t) t)))
