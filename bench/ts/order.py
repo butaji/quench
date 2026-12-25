@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Writes the link order src/quench.order (Rust and libc), so that a run touches few pages: first the functions of a run of an
-empty program, in the order they start, then those the TypeScript apps and the AWFY Lua programs execute, most widely used first,
-if at least three do. The build orders compiled QC by itself. Run after `qx build` and bench/awfy/bundle: python3 bench/ts/order.py"""
+"""Writes the link orders qc/kernel/image.order (compiled QC), so that a run touches few pages:
+first the functions of a run of an empty program, in the order they start, then those the TypeScript apps and the AWFY Lua
+programs execute, most widely used first, if at least three do. Run after `qx build` and bench/awfy/bundle: python3 bench/ts/order.py"""
 import bisect, collections, glob, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
@@ -23,7 +23,10 @@ def executed(job):
 
 jobs = [("js", [os.path.relpath(a, "bench/ts")], extra) for a in sorted(glob.glob("bench/ts/apps/*.ts")) for extra in (["--help"], open(a).readline().split("| ")[1].split())] + [("lua", [a], ["1", "1", "1"]) for a in sorted(glob.glob("target/awfy/*.lua"))]
 with ThreadPoolExecutor(4) as pool: empty, runs = list(pool.map(traced, ("js", "lua"))), list(pool.map(executed, jobs))
-uses = collections.Counter(n for r in runs for n in r); first = {n: at for at, _, n in reversed(rust)}
-order = [n for n in dict.fromkeys([n for r in empty for n in r] + sorted((n for n in uses if n and uses[n] > 2), key=lambda n: (-uses[n], first[n]))) if n]
-open("src/quench.order", "w").write("".join(n + "\n" for n in order))
-print("src/quench.order", len(order), "functions")
+uses = collections.Counter(n for r in runs for n in r); first = {n: at for lang in funcs for at, n in reversed(funcs[lang])}
+order = list(dict.fromkeys([n for r in empty for n in r] + sorted((n for n in uses if uses[n] > 2), key=lambda n: (-uses[n], first[n]))))
+qc = {n for lang in funcs for n in dict(map(reversed, funcs[lang]))} - {n for _, n in rust}
+for path, mine in ("qc/kernel/image.order", True), ("src/quench.order", False):
+    chosen = [n for n in order if (n in qc) == mine]
+    open(path, "w").write("".join(n + "\n" for n in chosen))
+    print(path, len(chosen), "functions")

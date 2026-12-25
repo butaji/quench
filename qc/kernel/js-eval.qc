@@ -32,7 +32,8 @@
 (define (eval-call? n h) (if (%eq? h (quote Call)) (ident? (kid n 1) (quote eval)) #f))
 (define (evalvars-new) (mkobj NULL (quote evalvars) (quote ())))
 
-(define (eval-vars ss) (-> ((seq Tree)) (seq sym)) (uniq (app (var-names ss) (map sc-name (keep (fn (d) (not (pair? d))) (lexical-decls ss))))))
+(define (eval-vars ss) (-> ((seq Tree)) (seq sym)) (once-each (app (var-names ss) (map sc-name (keep (fn (d) (not (pair? d))) (lexical-decls ss))))))
+(define (once-each ns) (-> ((seq sym)) (seq sym)) (let ((seen (tbl-new 0))) (keep (fn (n) (if (tbl-has? seen n) #f (begin (tbl-put! seen n #t) #t))) ns)))
 (define (eval-lex ss) (-> ((seq Tree)) (seq (pair sym sym))) (pick (fn (d) (if (pair? d) d (quote ()))) (lexical-decls ss)))
 
 (define (eval-script ss sc env) (-> ((seq Tree) Scope Env) JSValue)
