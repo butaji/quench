@@ -474,7 +474,7 @@ class Error {
   message: string;
   readonly stack?: string;
   readonly cause?: unknown;
-  constructor(message: string = "", options?: { readonly cause?: unknown }) { this.message = message; }
+  constructor(message: string = "", options?: ErrorOptions) { this.message = message; }
 }
 class TypeError extends Error {}
 class RangeError extends Error {}
@@ -595,8 +595,8 @@ declare const JSON: JSON;
 // The checker reads a call of assign as the fields it sets.
 interface ObjectConstructor {
   assign<T extends object>(target: T, ...from: never[]): T;
-  entries<T>(of: Readonly<Record<string, T>>): (readonly [string, T])[];
-  entries(of: object): (readonly [string, unknown])[];
+  entries<T>(of: Readonly<Record<string, T>>): [string, T][];
+  entries(of: object): [string, unknown][];
   freeze<T>(value: T): Readonly<T>;
   fromEntries<T>(entries: Iterable<readonly [string, T]>): Record<string, T>;
   groupBy<T, K extends string>(items: Iterable<T>, by: (item: T, index: number) => K): { [P in K]?: T[] };
@@ -700,3 +700,58 @@ type ClassAccessorDecoratorResult<This, Value> = {
 };
 type ClassMemberDecoratorContext = ClassMethodDecoratorContext | ClassGetterDecoratorContext | ClassSetterDecoratorContext | ClassFieldDecoratorContext | ClassAccessorDecoratorContext;
 type DecoratorContext = ClassDecoratorContext | ClassMemberDecoratorContext;
+type ErrorOptions = { readonly cause?: unknown };
+type PropertyKey = string | number | symbol;
+declare function structuredClone(value: unknown): unknown;
+
+type NumberFormatOptions = { currency?: string; currencyDisplay?: "code" | "symbol" | "narrowSymbol" | "name"; maximumFractionDigits?: number; maximumSignificantDigits?: number; minimumFractionDigits?: number; minimumIntegerDigits?: number; minimumSignificantDigits?: number; notation?: "standard" | "scientific" | "engineering" | "compact"; signDisplay?: "auto" | "never" | "always" | "exceptZero" | "negative"; style?: "decimal" | "percent" | "currency" | "unit"; unit?: string; unitDisplay?: "short" | "long" | "narrow"; useGrouping?: boolean };
+type DateTimeFormatOptions = { dateStyle?: "full" | "long" | "medium" | "short"; day?: "numeric" | "2-digit"; era?: "long" | "short" | "narrow"; hour?: "numeric" | "2-digit"; hour12?: boolean; hourCycle?: "h11" | "h12" | "h23" | "h24"; minute?: "numeric" | "2-digit"; month?: "numeric" | "2-digit" | "long" | "short" | "narrow"; second?: "numeric" | "2-digit"; timeStyle?: "full" | "long" | "medium" | "short"; timeZone?: string; timeZoneName?: "short" | "long"; weekday?: "long" | "short" | "narrow"; year?: "numeric" | "2-digit" };
+interface FormatPart { readonly type: string; readonly value: string }
+interface NumberFormat { format(value: number | bigint): string; formatToParts(value: number | bigint): FormatPart[] }
+interface DateTimeFormat { format(date?: Date | number): string; formatToParts(date?: Date | number): FormatPart[]; formatRange(from: Date | number, to: Date | number): string }
+interface PluralRules { select(value: number): "zero" | "one" | "two" | "few" | "many" | "other" }
+interface Collator { readonly compare: (a: string, b: string) => number }
+interface RelativeTimeFormat { format(value: number, unit: "year" | "quarter" | "month" | "week" | "day" | "hour" | "minute" | "second" | "years" | "quarters" | "months" | "weeks" | "days" | "hours" | "minutes" | "seconds"): string }
+interface ListFormat { format(items: Iterable<string>): string }
+declare const Intl: {
+  readonly NumberFormat: { new (locales?: string | readonly string[], options?: NumberFormatOptions): NumberFormat };
+  readonly DateTimeFormat: { new (locales?: string | readonly string[], options?: DateTimeFormatOptions): DateTimeFormat };
+  readonly PluralRules: { new (locales?: string | readonly string[], options?: { type?: "cardinal" | "ordinal" }): PluralRules };
+  readonly Collator: { new (locales?: string | readonly string[], options?: { numeric?: boolean; sensitivity?: "base" | "accent" | "case" | "variant"; caseFirst?: "upper" | "lower" | "false" }): Collator };
+  readonly RelativeTimeFormat: { new (locales?: string | readonly string[], options?: { numeric?: "always" | "auto"; style?: "long" | "short" | "narrow" }): RelativeTimeFormat };
+  readonly ListFormat: { new (locales?: string | readonly string[], options?: { style?: "long" | "short" | "narrow"; type?: "conjunction" | "disjunction" | "unit" }): ListFormat };
+};
+
+interface URLSearchParams extends Iterable<[string, string]> {
+  readonly size: number;
+  append(name: string, value: string): void;
+  delete(name: string, value?: string): void;
+  entries(): IterableIterator<[string, string]>;
+  forEach(run: (value: string, name: string) => void): void;
+  get(name: string): string | null;
+  getAll(name: string): string[];
+  has(name: string, value?: string): boolean;
+  keys(): IterableIterator<string>;
+  set(name: string, value: string): void;
+  sort(): void;
+  toString(): string;
+  values(): IterableIterator<string>;
+}
+declare const URLSearchParams: { new (from?: string | Iterable<readonly [string, string]> | Readonly<Record<string, string>>): URLSearchParams };
+interface URL {
+  hash: string;
+  host: string;
+  hostname: string;
+  href: string;
+  readonly origin: string;
+  password: string;
+  pathname: string;
+  port: string;
+  protocol: string;
+  search: string;
+  readonly searchParams: URLSearchParams;
+  username: string;
+  toJSON(): string;
+  toString(): string;
+}
+declare const URL: { new (url: string | URL, base?: string | URL): URL; canParse(url: string, base?: string): boolean; parse(url: string, base?: string): URL | null };

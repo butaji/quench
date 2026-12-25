@@ -59,7 +59,7 @@
 (define (st-of env e want) (-> (SEnv Expr (or nil ST)) ST) (let ((seen (st-seen (among env e) e want)) (t (path-now env e))) (if (%null? t) seen t)))
 (define (st-seen env e want) (-> (SEnv Expr (or nil ST)) ST)
   (match e
-    ((Ident w _) (type-named env (word-text w)))
+    ((Ident w _) (let ((t (seen-whole env (word-text w) want))) (if (%null? t) (type-named env (word-text w)) t)))
     ((Num n) (SLit (quote number) (%sys-show n)))
     ((Str w _) (SLit (quote string) (word-text w)))
     ((Bool v) (if (%eq v 1) ST-TRUE ST-FALSE))

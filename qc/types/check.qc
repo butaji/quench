@@ -168,7 +168,7 @@
   (match d
     ((Declarator p v)
     (let* ((n (plain-name p)) (early (if (if (%null? v) #t (%eq? n "")) (quote ()) (sig-early env1 n p v))) (env (if (%null? early) env1 (more-vars env1 (list (SBind n early 0))))))
-     (let ((open (if (str-is? kind (quote const)) 0 1)) (ty (match p ((Annot _ ty _) ty) (else (quote ())))))
+     (let ((open (if (str-is? kind (quote const)) (if (if (untyped? p) (if (%eq? n "") #f (written-whole? v)) #f) 2 0) 1)) (ty (match p ((Annot _ ty _) ty) (else (quote ())))))
        (cond ((str-is? kind (quote var)) (st-refuse env "var is undefined before its line: use const or let"))
              ((%null? v)
               (let ((t (st-ty-or env ty))) (binds-of env p t open)))

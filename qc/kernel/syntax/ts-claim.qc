@@ -107,6 +107,7 @@
     ((TsAs op y ty) (if (if (%eq? op (quote as)) (says-unknown? ty) #f) (how-new y) 0))
     ((Call f args opt)
      (match f
+       ((Ident w _) (if (str-is? w "structuredClone") 2 0))
        ((Member of key kind _)
         (match key
           ((Text k) (cond ((%lt 0 (%or kind opt)) 0) ((from-json? of k args) 2) (else (case k ((map filter slice split concat flat flatMap toSorted toReversed) 1) ((sort reverse) (how-new of)) (else 0)))))
