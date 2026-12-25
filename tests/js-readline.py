@@ -30,6 +30,16 @@ def piped(command, data):
     r = subprocess.run(command, input=data, capture_output=True, timeout=20)
     return r.returncode, r.stdout, r.stderr
 
+def ended(pid):
+    # A program still runs only when it waits for something: on a busy machine one that is about to end may not have had its turn yet.
+    waits = 0
+    while waits < 3:
+        done, status = os.waitpid(pid, os.WNOHANG)
+        if done: return done, status
+        with open(f'/proc/{pid}/stat') as f: waits = waits + 1 if f.read().rsplit(')', 1)[1].split()[0] == 'S' else 0
+        time.sleep(0.05)
+    return 0, 0
+
 def typed(command, keys):
     pid, fd = pty.fork()
     if pid == 0:
@@ -47,7 +57,7 @@ def typed(command, keys):
     quiet(5)
     for k in keys:
         size(k) if isinstance(k, int) else os.write(fd, k.encode()); quiet(0.3)
-    quiet(0.5); mode = termios.tcgetattr(fd)[3]; done, status = os.waitpid(pid, os.WNOHANG)
+    quiet(0.5); done, status = ended(pid); quiet(0); mode = termios.tcgetattr(fd)[3]
     if done == 0: os.kill(pid, signal.SIGKILL); os.waitpid(pid, 0); status = 'still runs'
     os.close(fd); return status, out, mode
 
