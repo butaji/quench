@@ -293,7 +293,7 @@
   (let* ((sh (%load t T-SHAPE)) (i (shape-slot sh k)) (m (cache-take (if (%null? (%load c 0)) c (cache-miss c)) sh i)))
     (if (%lt i 0) m (let ((v (%load (%load t T-SLOTS) i))) (cond ((fn? v) (cache-over m t)) ((flt? v) (cache-over m FLOAT-FOUND)) (else m))))))
 (define (cache-take c sh i) (-> (Cache Shape int) Cache) (changes c) (begin (%store c 0 sh) (%store c 1 (as-size (if (%lt i 0) NO-SLOT i))) c))
-(define (cache-below c) (begin (quote apart) (cache-at (%add 1 (%load c 4)))))
+(define (cache-below c) (cache-at (%add 1 (%load c 4))))
 (define (cache-miss c) (-> (Cache) Cache) (changes c) (let ((m (%load c 2))) (if (%null? m) (let ((n (cache-below c))) (begin (%store c 2 n) n)) m)))
 (define (cache-hit c) (-> (Cache) Cache) (changes c) (let ((m (%load c 3))) (if (%null? m) (let ((n (cache-below c))) (begin (%store c 3 n) n)) m)))
 (define (dict-like? t) (%lt (%load (%load t T-SHAPE) 0) 0))
