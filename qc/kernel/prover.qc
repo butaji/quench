@@ -26,7 +26,7 @@
   (case op
     ((%len) (if (has-kind? a KD-BLOCK) (facts-ints (facts-room a) (min-int (facts-most a) WORD-TOP)) SIZE-FACTS)) ((%byte-len) (rule-text-size a)) ((%read) (rule-read a)) ((%sbits) (facts-ints 0 4294967295)) ((%fetch) (facts-ints 0 0)) ((%kind) (rule-kind a))
     ((%load) (if (%lt 0 (facts-held a)) (facts-ints 0 (facts-held a)) ANY-FACTS))
-    ((%cons) (facts-kind KD-LIST)) ((%alloc) (rule-alloc a)) ((%poke) b)
+    ((%cons) (facts-kind KD-LIST)) ((%car) (part-facts-of (parts-said a))) ((%cdr) (rest-facts-of a)) ((%alloc) (rule-alloc a)) ((%poke) b)
     (else (given-facts (gives-of (op-row op))))))
 (define (rule-text-size a) (-> (FactSet) FactSet)
   (let ((one (facts-one a))) (if (pair? one) (let ((v (%car one))) (if (sym? v) (facts-ints (%byte-len v) (%byte-len v)) SIZE-FACTS)) SIZE-FACTS)))
