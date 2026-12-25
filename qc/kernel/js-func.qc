@@ -16,7 +16,7 @@
 (define (fn-shapes key) (-> (JSKey) FnShapes)
   (let* ((a (shape-then ROOT (quote length) 4)) (b (shape-then a (quote name) 4)) (c (shape-then b key 0))
          (d (shape-then c (quote prototype) 1)) (e (shape-then d (quote caller) 16)) (f (shape-then e (quote arguments) 16)))
-    (FnShapes a b c d e f (shape-then INSIDE (quote constructor) 5))))
+    (FnShapes a b c d e f (shape-then ROOT-INSIDE (quote constructor) 5))))
 (define (fn-shape r i) (-> (Realm int) Shape) (%load (%load r (R-LAYOUTS)) i))
 (define (mkfn-raw r kind run name nparams target) (-> (Realm sym JSFn sym (or int float) (or Entry nil)) (new JSObject)) (changes target)
   (let ((f (mkobj (%load r (R-FUNCP)) (quote function) run)))

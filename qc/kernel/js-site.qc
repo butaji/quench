@@ -167,7 +167,7 @@
   (begin (quote apart) (let ((t (%load c SITE-GROWN))) (if (%null? t) (literal-learn c o ks) (begin (obj-shape-put o t) o)))))
 (define (literal-learn c o ks) (-> (Site JSObject (seq sym)) JSObject)
   (begin (quote apart)
-    (let ((t (record-shape INSIDE ks 7)))
+    (let ((t (record-shape ROOT-INSIDE ks 7)))
       (if (%null? t) (record-defined (object-from (%load o 1)) o ks 0) (begin (site-put-grown c t) (obj-shape-put o t) o)))))
 (define (record-defined o b ks i) (-> (JSObject JSObject (seq sym) int) JSObject)
   (if (%null? ks) o (begin (def-data o (%car ks) (%load b (%add O-WORDS i)) 7) (record-defined o b (%cdr ks) (%add i 1)))))

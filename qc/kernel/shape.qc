@@ -6,7 +6,7 @@
 (ROOT (shape-top 0 0))
 (NO-SLOTS (%alloc 0))
 (INNER (shape-top 0 T-WORDS))
-(INSIDE (shape-top 0 O-WORDS))
+(ROOT-INSIDE (shape-top 0 O-WORDS))
 (slot-next (fn (s) (if (%lt (%load s 2) 0) (%and (%load s 3) SH-START) (%add 1 (%load s 2)))))
 (slot-first (fn (s) (%sub (slot-next s) (%load s 0))))
 (shape-count (fn (s) (%load s 0)))

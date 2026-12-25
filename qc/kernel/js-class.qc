@@ -204,7 +204,7 @@
       (let ((s (%load (%load v 3) 1)))
         (if (%null? s) s
             (match s ((Start from to first _ elems)
-              (if (if (same? from INSIDE) (not (%null? to)) #f) (match (block-held heat to) ((HeldAt at) (list at (map (fn (x) (value-tree (elem-value x))) elems)))) (quote ()))))))
+              (if (if (same? from ROOT-INSIDE) (not (%null? to)) #f) (match (block-held heat to) ((HeldAt at) (list at (map (fn (x) (value-tree (elem-value x))) elems)))) (quote ()))))))
       (quote ())))
 (define (value-tree v) (-> (JSValue) Tree)
   (cond ((int? v) (list (quote Num) v)) ((flt? v) (list (quote Num) v)) ((sym? v) (list (quote Str) v)) ((%eq? v NULL) (list (quote Null)))
