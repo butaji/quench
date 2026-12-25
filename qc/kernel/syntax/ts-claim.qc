@@ -93,8 +93,11 @@
 (define (claim-said ty) (-> (Ty) sym) (match ty ((TName n args) (if (%null? args) n "the type it is cast to")) (else "the type it is cast to")))
 (define (claimed-as x ty) (-> (Expr Ty) Expr)
   (let ((test (tested-by (from-json? x) ty (ident-of CLAIMED)))) (if (%null? test) x (called TESTED (list3 x (test-fn test) (Str (Word (claim-said ty)) 0))))))
-(define (last-there e r) (-> (Expr (pair Expr Token)) (pair Expr Token))
-  (if (match (%car r) ((Chain x) (%eq? x e)) (else (%eq? (%car r) e))) (%cons (claimed-there (%car r)) (%cdr r)) r))
+(define (last-suffix? cx t) (-> (int Token) truth)
+  (case (tkind t)
+    ((. ?. [ <template> !) #f)
+    ((<) (match (reset (ts-args-got cx t)) ((GotArgs _ z) (not (ts-args-end? z))) (else #t)))
+    (else (not (tk? t LP)))))
 (define (claimed-there x) (-> (Expr) Expr) (called THERE (list1 x)))
 (define (claim-names t seen) (-> (Tree NameSet) NameSet)
   (if (not (pair? t)) seen
