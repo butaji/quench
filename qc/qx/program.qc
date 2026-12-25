@@ -126,7 +126,7 @@
         ((%eq? (%car t) (quote quote)) acc)
         (else (names-in (%cdr t) (names-in (%car t) acc)))))
 (define (rows-linked rows names)
-  (let* ((told (tbl-of (map (fn (x) (%cons (text-alone x) x)) (keep (fn (x) (< 0 (fact-mark-at x))) names))))
+  (let* ((told (tbl-of (fold (fn (x got) (if (< 0 (fact-mark-at x)) (%cons (%cons (text-alone x) x) got) got)) (quote ()) (rev names))))
          (typed (map (fn (r) (%cons (tbl-get told (kid r 0) (quote ())) (kids-from r 1))) (keep (fn (r) (tbl-has? told (kid r 0))) rows))))
     (app typed (rows-used rows (tbl-set-of (names-in (map inlined-in typed) names)) 0))))
 (define (names-of-links t acc)

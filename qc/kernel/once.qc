@@ -115,7 +115,7 @@
         ((%eq? (%car t) (quote if)) (test-of (last-in o last (cadr t)) (last-in o last (caddr t)) (last-in o last (cadddr t))))
         (else (last-value last (load-in t) (last-call o last t (map-op (fn (x) (last-in o last x)) (%car t) t))))))
 (define (last-let o last t b more) (fills o)
-  (let* ((in (fn (b) (let-bind (%car b) (last-fn o last (%car b) (cadr b))))) (b1 (in b)))
+  (let* ((in (fn (b) (rebound b (last-fn o last (%car b) (cadr b))))) (b1 (in b)))
     (let-made (%cons b1 (map in more)) (last-in o (if (pair? more) last (last-stored o last (%car b) (store-in (cadr b1)))) (caddr t)))))
 (define (last-value last l t) (if (pair? l) (map-get (found-at last (cadr l)) (caddr l) t) t))
 (define (last-stored o last x s)

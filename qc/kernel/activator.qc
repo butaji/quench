@@ -55,3 +55,5 @@
 (define (lambda-of ps b) (list (quote fn) ps b))
 (define (test-of c a o) (list (quote if) c a o))
 (define (name-told x f fn?) (cond (fn? (born-answering x f)) ((no-value? f) (named-like x x)) (else (born-with x (facts-meet f (facts-named x))))))
+(define (rebound b e) (if (%eq? e (cadr b)) b (let-bind (%car b) e)))
+(define (rebound-idle b e) (if (%eq? e (cadr b)) b (let-idle (%car b) e)))
