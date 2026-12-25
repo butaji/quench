@@ -33,3 +33,17 @@ for (const [rate, by] of [["low", "note"], ["mid", "name"], ["very high", "size"
 tried("rate", () => RATES["low" + "" as Rate]);
 tried("error", () => { try { throw new RangeError("far"); } catch (e) { return (e as RangeError).message; } });
 tried("no error", () => { try { throw "far"; } catch (e) { return (e as Error).message; } });
+const cells: number[] = [1, 2];
+let turn = 0;
+tried("item write", () => { cells[turn++]! += 5; cells[2]! = 9; return [...cells, turn]; });
+tried("hole", () => { cells[7]! = 1; return cells; });
+tried("before the start", () => { cells[-1]! = 1; return cells; });
+const table: Record<string, number> = { a: 1 };
+tried("named", () => { table["b"]! = 2; return ["a", "b"].map(k => (table[k]!)); });
+tried("inherited name", () => { const k = "to" + "String"; return (table[k]!); });
+tried("write to an inherited name", () => { const k = "to" + "String"; table[k]! = 1; return table; });
+enum Mode { Off, On = 4 }
+for (const n of [0, 4, 2]) tried("mode " + n, () => n as unknown as Mode);
+tried("open record", () => (JSON.parse('{"a":[1]}') as Readonly<Record<string, unknown>>).a);
+tried("not a record", () => JSON.parse("7") as Readonly<Record<string, unknown>>);
+tried("fresh", () => [["a", 1], ["b", 2]].map(([k, n]) => [k, n] as [string, number]));
