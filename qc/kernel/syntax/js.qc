@@ -86,7 +86,8 @@
     ((await) (if (await-word? cx) (unexpected) (%cons (str-of (quote await)) (nx t))))
     (else (unexpected))))
 
-(define (js-parse src name goal) (-> (sym sym Goal) Script) (match goal ((Again past) (match past ((Past cx at) (again src cx at)) ((Trusted inner) (read-again src inner (goal-flag inner name))) ((Unaided as) (alone (%lt -1 (%find src "await" 0)) (parsed src name (Named as) #f))))) (else (parsed src name goal (%eq? name "unit")))))
+(define (js-parse src name goal) (-> (sym sym Goal) Script) (match goal ((Again past) (match past ((Past cx at) (again src cx at)) ((Trusted inner) (read-again src inner (goal-flag inner name))) ((Serving as) (server (parsed src name (Named as) #t))) ((Unaided as) (alone (%lt -1 (%find src "await" 0)) (parsed src name (Named as) #f))))) (else (parsed src name goal (%eq? name "unit")))))
+(define (server s) (-> (Script) Script) (match s ((Script body _ _) (if (serves? body) s (Failed ASKS-NODE))) (else s)))
 (define (alone waits s) (-> (truth Script) Script) (match s ((Script body _ _) (if (if (needs-node? body) #t (if waits (waits-at-top? body) #f)) (Failed ASKS-NODE) s)) (else s)))
 (define (again src cx at) (-> (sym int int) Script)
   (reset (Script (%car (body-until cx (lx-skip (js-src src (if (%and cx (AS-SCRIPT)) 1 0)) at 0 at) (quote }))) 0 (NoTypes))))
@@ -109,7 +110,7 @@
   (let* ((ts (%lt 1 flag)) (all (%car (body-until (cx-bits (goal-cx goal ts) (if back (%or (CAN-WAIT) (SEES-CALLERS)) (CAN-WAIT)) waits) (tok-first (js-src src flag)) (quote <eof>)))))
     (if ts (jsx-needs src (ts-finish all)) all)))
 (define (script-made body types script? callers floats) (Script (typed-body body types script? floats) callers types))
-(define (looks-back? src) (if (%lt -1 (%find src "caller" 0)) #t (%lt -1 (%find src ".arguments" 0))))
+(define (looks-back? src) (-> (sym) truth) (if (%lt -1 (%find src "caller" 0)) #t (%lt -1 (%find src ".arguments" 0))))
 (define (callers-seen back body) (if back (callers-in body) 0))
 (define (callers-in es) (-> (data) int) (if (pair? es) (if (reads-callers? (%car es)) 1 (callers-in (%cdr es))) 0))
 (define (reads-callers? e)

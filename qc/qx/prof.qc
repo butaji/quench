@@ -21,7 +21,7 @@
     (begin (say-rows sums n) (say-kinds sums) (say-ops m hl (sum-counts sums 0))
            (if deep? (begin (say-lines m hl (concat (map (fn (r) (match r ((CgFile _ _ _ vs) vs))) each-rows)) img names (sum-counts sums 0)) (say-allocs m hot) (say-faults hot hl places sums) (say-hot hl places sums) (say-board (fault-sums m places hot each-rows) names lua)) 0)
            (map (fn (r) (match r ((CgFile total _ _ _) (list total)))) each-rows))))
-(define (ALLOC-OPS) (quote ("%cons" "closure" "%alloc" "%copy" "%symcat" "%slice" "%bytes-new")))
+(define (ALLOC-OPS) (quote ("%cons" "closure" "%alloc" "%copy" "%grown" "%symcat" "%slice" "%bytes-new")))
 (define (say-allocs m hot)
   (let* ((a (%car (%cdr m))) (fs (%car (%cdr (%cdr m)))) (ops (%car (%cdr (%cdr (%cdr m)))))
          (sites (keep (fn (i) (if (< 0 (hits hot (%load a i))) (any? (fn (o) (%eq? o (%sys-text (%load ops i)))) (ALLOC-OPS)) #f)) (range 0 (%car m))))
@@ -204,7 +204,7 @@
 (define (op-key op)
   (case op
     ((call return body) "call")
-    ((%cons %alloc %copy closure %symcat %slice %bytes-new) "alloc")
+    ((%cons %alloc %copy %grown closure %symcat %slice %bytes-new) "alloc")
     ((%load %car %cdr) "load")
     ((%store) "store")
     ((%eq? %eq %lt %le %null? %kindeq %feq %flt %fle) "compare")
