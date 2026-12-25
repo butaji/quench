@@ -14,6 +14,7 @@ for f in loop-kinds type-metatables mixed-numbers shifts; do t tests/lua-$f.lua
 t --no-jit tests/lua-$f.lua
 done
 t tests/lua-hot-address.lua
+i=$(mktemp) && target/quench-dev tests/lua-stdin.lua input > "$i"; for m in '' --no-jit; do t $m tests/lua-stdin.lua < "$i"; done; rm -f "$i"
 t tests/lua-hot-field-loop.lua
 t tests/lua-hot-count.lua
 t tests/lua-hot-empty-field.lua
