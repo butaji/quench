@@ -107,7 +107,7 @@
   (let* ((got (fx-find st s x t (quote ()) t (%cons (quote ()) (quote ())))) (ts (%car got)))
     (fx-topped (map (fn (m) (fx-lifted st s x ts m)) (%cdr got)) (fx-in st s x ts t))))
 (define (fx-raised s t) (-> (LoopSeen rterm) rterm)
-  (let ((r (fx-rise s t (pt-table (hd-top t)) t))) (if (%null? (%car r)) t (fx-topped (%car r) (%cdr r)))))
+  (let ((r (fx-rise s t (pt-table (hf-top t)) t))) (if (%null? (%car r)) t (fx-topped (%car r) (%cdr r)))))
 (define (fx-rise s top was t) (-> (LoopSeen rterm rdfns rterm) (pair allfns rterm))
   (if (pair? t)
       (if (%eq? (%car t) (quote let))

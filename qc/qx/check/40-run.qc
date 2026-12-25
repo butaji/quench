@@ -111,7 +111,7 @@
   (if (picked? (quote law) (quote law))
       (app (SMOKE-OF ch) (app (if (on? (quote mix) ch) (MIX-JOBS) (quote ())) (app (GROUP-JOBS ch) (if (on? (quote quench) ch)
                   (app (list (list (quote wc) (quote -c) (BIN)) (peak-job (quote ""))
-                                (list (quote valgrind) (quote --tool=callgrind) (quote --callgrind-out-file=/dev/null) (BIN) (EMPTY))
+                                (counted "startup" (list (BIN) (EMPTY)))
                                 (IMAGE-JOB) (BIG-PARENT-JOB)) (map (fn (p) (%cons (qx) p)) (ALLOC-PROGRAMS)))
                   (quote ())))))
       (quote ())))

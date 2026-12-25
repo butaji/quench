@@ -1,7 +1,7 @@
 (define (typed-part st t c n) (part-by st t (slots-told st c 8) (fn (x) (typed-from st x n))))
 (define (part-by st t c whole)
   (let* ((a (top-fns t (quote ()))) (b (top-fns c (quote ()))) (ds (rev (%car b))) (was (pt-table (%car a))) (new (keep (fn (d) (not (pt-same? was d))) ds)) (main (%cdr b))
-         (new-main (if (equal? (%cdr a) main) (quote ()) (list1 (list (fresh st (quote m)) (list (quote fn) (quote ()) main))))) (all (app new-main new)) (out (app new-main (pt-wanted new (keep (fn (d) (pt-same? was d)) ds) (if (pair? new-main) (quote (quote ())) main)))))
+         (new-main (if (equal? (%cdr a) main) (quote ()) (list1 (list (fresh st (quote m)) (list (quote fn) (quote ()) main))))) (all (app new-main new)) (out (app new-main (if (%lt 0 (%load st R-LEVEL)) (pt-wanted new (keep (fn (d) (pt-same? was d)) ds) (if (pair? new-main) (quote (quote ())) main)) new))))
     (cond ((%null? all) t) ((%eq (len new) (len ds)) (whole c))
           (else (let* ((r (top-fns (whole (let-over all (pt-refs out))) (quote ()))) (made (pt-made out (%cdr r) (rev (%car r)))))
                   (if (pair? new-main) (let ((x (%car (%car new-main)))) (pt-joined c new (keep (fn (d) (not (%eq? (%car d) x))) made) (pt-body made x main))) (pt-joined c new made main)))))))

@@ -475,7 +475,7 @@
 (define (symtab cx gs) (%cons (list (quote tbl) (num-at cx TABLE)) (app (map (fn (g) (blk-entry cx g)) gs) (app (map (fn (f) (fobj-entry cx f)) (names-at cx FNAMES)) (map (fn (x) (gsym-entry cx x)) (names-at cx GNAMES))))))
 (define (init-of name) (%symcat (quote init:) name))
 (define (nums-new st tab open typed code)
-  (let ((b (%alloc NUMS-SIZE))) (begin (%store b OPEN open) (%store b TYPED typed) (%store b STATE st) (%store b TABLE tab) (%store b CODE-AT code) b)))
+  (let ((b (%alloc NUMS-SIZE))) (begin (%store b OPEN open) (%store b TYPED typed) (%store b STATE st) (%store b TABLE tab) (%store b CODE-AT code) (%store b KINDED 0) b)))
 (define (texts-new init)
   (let ((b (%alloc NAMES-SIZE)))
     (begin (%store b FMARK (quote %n)) (%store b CUR-TOP init) (%store b CUR-SELF (quote none)) (%store b LOOP-HEAD (quote none)) (%store b LOOP-NAME (quote none)) (%store b INIT-NAME init) (%store b CUR-LET init) b)))

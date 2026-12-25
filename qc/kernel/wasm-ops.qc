@@ -85,6 +85,7 @@
 (define (items-read o i n k text p) (changes o)
   (if (%lt 0 n) (begin (item-put o i (read-kind k text p)) (items-read o (%add i 1) (%sub n 1) k text (%add p (kind-bytes k)))) 0))
 (define (zero-of t) (cond ((ref? t) (quote ())) ((%eq t V128) (vec 0 0)) ((%eq t F32) 0.0) ((%eq t F64) 0.0) (else 0)))
+(define (slot-zero t) (-> (int) WVal) (if (%eq t V128) 0 (zero-of t)))
 (define (fields-of env id) (type-params (type-row (%load (env-out env) I-TYPES) id)))
 (define (items-set o i vs fs) (changes o)
   (if (%null? vs) o (begin (item-put o i (pack-in (%shr (if (%null? fs) 0 (%car fs)) 1) (%car vs))) (items-set o (%add i 1) (%cdr vs) (rest-of fs)))))
@@ -110,8 +111,7 @@
          ((63) (%div (mem-size (mem-of-inst inst a)) PAGE)) ((64) (let ((m (mem-of-inst inst a))) (mem-grow m (index-in (wide? (%load m 1)) (int-or-0 x)))))
          (else (bit (if (int? x) (if (int? y) (%eq (int-or-0 x) (int-or-0 y)) #f) (%eq? x y))))))
       ((%lt op 1032192) (gc-op (%sub op 1028096) a b env vs x y z))
-      ((%lt op 1036288) (more-op (%sub op 1032192) a b env x y z))
-      (else (simd-op (%sub op 1036288) a b env x y z)))))
+      (else (more-op (%sub op 1032192) a b env x y z)))))
 (define (more-op k a b env x y z) (-> (int int int Frame WVal WVal WVal) WVal) (changes env)
   (let ((inst (env-out env)))
     (case k
