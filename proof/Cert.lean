@@ -397,7 +397,8 @@ partial def entryBinds (s : S) : List (String × S × S) :=
       | .list [.atom x, e] => (x, e, body) :: entryBinds e
       | _ => []) ++ entryBinds body
   | .list (.list [.atom "fn", _, body] :: _) => entryBinds body
-  | .list [.list [.atom "let", .list [.list [.atom "argv", _]], body]] => enter body
+  | .list [.list [.atom "let", .list [.list [.atom "argv", _]], body]]
+  | .list [.list [.atom "let", .list [.list [.atom "argv%k72%", .list [.atom "quote", .list []]]], body]] => enter body
   | .list [.atom "%store", .atom _, .atom "0",
       .list [.atom "js-run-end", .atom _, mark@(.list [.atom "%seg-mark", .list [.atom "%seg-ask"], _])]] => entryBinds mark
   | .list [.atom "%seg-bind", _, .list [.atom "fn", _, body]]
@@ -408,6 +409,14 @@ where
     | .list [.atom "let", _, body] => enter body
     | .list [.atom "fn", .list [], body] => entryBinds body
     | _ => []
+
+private def entryProbe (name : String) (args : S) : S :=
+  let body := S.list [.atom "let", .list [.list [.atom "x", .atom "1"]], .atom "x"]
+  .list [.list [.atom "let", .list [.list [.atom name, args]], .list [.atom "fn", .list [], body]]]
+
+#guard (entryBinds (entryProbe "argv%k72%" (.list [.atom "quote", .list []]))).length == 1
+#guard (entryBinds (entryProbe "argv%k72%" (.atom "unknown"))).isEmpty
+#guard (entryBinds (entryProbe "other%k72%" (.list [.atom "quote", .list []]))).isEmpty
 
 /-- The arithmetic kernel ends at the argument passed to the dynamic call.
     Both call paths must consume the same read directly. The surrounding
