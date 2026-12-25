@@ -17,7 +17,7 @@
 (data (Rounds bare) (RoundsOf (run (-> (Frame (seq Value)) Done Answer))))
 (data (Walk bare) (WalkOf (run (-> (Value Value Value (seq Value) Frame) Done Answer))))
 (data (Way bare) (WayOf (of (pair int (-> (Frame int) Done Answer)))))
-(data (StrTree bare) (NoStrs (none nil)) (StrNode (of (pair sym (pair int (pair StrTree StrTree))))))
+(data (StrTree bare) (NoStrs (none nil)) (StrNode (of (pair sym (pair int (pair int (pair StrTree StrTree)))))))
 (data ChunkRoot (ChunkRoot (facts LuaFacts) (strs StrTree) (names (pair sym sym)) (known (or nil (pair (seq int) KnownCall))) (seen (seq SiteFact)) (floats StrTree)))
 (data (KnownCall bare) (KnownCallOf (run (-> (int Frame (seq Level) (or int (seq Value)) Value Value Value) Results Answer))))
 (data (Made (made made-new)) (Made (rest routines (or (lits 0) Routine))))

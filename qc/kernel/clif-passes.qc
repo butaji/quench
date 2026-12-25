@@ -310,9 +310,20 @@
   (match e
     ((Let bs b) (begin (map (fn (c) (let ((v (bind-value c))) (begin (match v ((Fun _ b) (if (%eq (help-asked cx b) 1) (count! cx ASIDE (bind-name c) 1) 0)) (else 0)) (tiny! cx (bind-name c) (match v ((Fun _ _) (tiny? (bind-name c) v)) (else (NoSmall (quote ()))))) (tiny-fns! cx v)))) bs) (tiny-fns! cx b)))
     (else 0)))
+; `(if (%null? x) .. o)` where o is x: an arm that ends in nil ends in x, which is in its register already, so both ways meet with nothing to move.
+(define (nil-in-hand q e) (-> (Bind Expr) Expr)
+  (match e
+    ((If c a o) (if (match (bind-value q) ((Op op es) (if (if (%eq? op (quote %null?)) (same-end? c (Name (bind-name q))) #f) (same-end? (nth-expr es 0) o) #f)) (else #f)) (If c (nil-named a o) o) e))
+    (else e)))
+(define (nil-named a x) (-> (Expr Expr) Expr)
+  (match a
+    ((Lit v) (match v ((Nothing _) x) (else a)))
+    ((If c t o) (If c (nil-named t x) (nil-named o x)))
+    ((Let bs b) (Let bs (nil-named b x)))
+    (else a)))
 (define (inline cx e d) (-> (PCx Expr int) Expr)
   (match e
-    ((Let bs b) (once-opened cx (map (fn (c) (Bind (bind-name c) (inline cx (bind-value c) d))) bs) (inline cx b d)))
+    ((Let bs b) (once-opened cx (map (fn (c) (Bind (bind-name c) (inline cx (bind-value c) d))) bs) (if (pair? bs) (nil-in-hand (%car bs) (inline cx b d)) (inline cx b d))))
     ((If c a o) (If c (inline cx a d) (inline cx o d)))
     ((Fun ps b) (Fun ps (inline cx b d)))
     ((Apply f args) (if (never-back? cx e) e (inline-call cx e (callee-tiny cx f) d)))
