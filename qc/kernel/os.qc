@@ -1,5 +1,5 @@
 ;; The ops that have a QC body: `(%sys-read p)` in a printed program is a call of os.sys-read. Below them there is one op, %syscall.
-(SYS-READ 0) (SYS-WRITE 1) (SYS-RLIMIT 97) (SYS-SHUT 3) (SYS-SEEK 8) (SYS-MMAP 9) (SYS-MPROTECT 10) (SYS-SIGACTION 13) (SYS-SIGALTSTACK 131) (SYS-PREAD 17) (SYS-PWRITE 18) (SYS-TRUNCATE 77) (SYS-MADVISE 28) (SYS-FLOCK 73) (SYS-CHDIR 80) (SYS-LIST 217) (SYS-CLOCK 228) (SYS-EXIT 231) (SYS-OPEN 257) (SYS-STAT 262) (SYS-UNLINK 263) (SYS-RENAME 264)
+(SYS-READ 0) (SYS-WRITE 1) (SYS-RLIMIT 97) (SYS-SHUT 3) (SYS-SEEK 8) (SYS-MMAP 9) (SYS-MPROTECT 10) (SYS-SIGACTION 13) (SYS-SIGALTSTACK 131) (SYS-PREAD 17) (SYS-PWRITE 18) (SYS-TRUNCATE 77) (SYS-MADVISE 28) (SYS-FLOCK 73) (SYS-CHDIR 80) (SYS-LIST 217) (SYS-CLOCK 228) (SYS-EXIT 231) (SYS-READLINK 267) (SYS-EXEC 59) (SYS-OPEN 257) (SYS-STAT 262) (SYS-UNLINK 263) (SYS-RENAME 264)
 (HERE -100)
 (os-changes (quote ((os-fields b))))
 (TO-READ 524288)
@@ -749,7 +749,7 @@
                (a (os-map-file code codes 3 1048578 fd (%add at OS-PAGE))) (t (os-served code)) (c (os-runs code codes)) (b (os-map-file st sts 3 18 fd (%add at (%add OS-PAGE (os-paged codes))))) (e (gc-set S-CODE (os-paged (%add code codes)))) (f (gc-set S-STATICS (os-paged (%add st sts)))) (g (if own 0 (os-close fd))) (main (%add code (%and (%word code) OS-LOW))))
            (fn () (%enter main)))))))
 ;; Another program: call -2 starts (FILE WORDS), each word with a 0 at its end, and gives its number, or -errno when no such file is on the path.
-(SYS-FORK 57) (SYS-EXEC 59) (SYS-ACCESS 269)
+(SYS-FORK 57) (SYS-ACCESS 269)
 (os-environ (fn () (let ((all (os.sys-read (quote "/proc/self/environ")))) (if (%null? all) (quote ()) (os-parts all (quote-zero) 0)))))
 ;; The parts of T between marks, each as its place in T.
 (os-parts (fn (t mark at) (if (%lt at (%byte-len t)) (let ((e (os.find t mark at)) (next (if (%lt e 0) (%byte-len t) (%add e 1)))) (%cons (%cons t at) (os-parts t mark next))) (quote ()))))
