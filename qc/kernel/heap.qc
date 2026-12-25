@@ -24,7 +24,7 @@
 (gc-on-probe (fn () (%peek (gc-at S-PROBE))))
 (gc-no-room (fn () (%peek (gc-at S-NOMEM))))
 (gc-watch (fn () (%peek (gc-at S-WATCH))))
-(gc-types (quote ((sig gc-hook (-> () (or float (-> () int)))) (sig gc-on-probe (-> () (or float (-> () int)))) (sig gc-watch (-> () (or float (-> () int)))) (sig gc-no-room (-> () (or float (-> (int) int)))) (sig heap-held (-> () (or float (-> () any)))))))
+(gc-types (quote ((sig gc-hook (-> () (or float (-> () int)))) (sig gc-on-probe (-> () (or float (-> () int)))) (sig gc-watch (-> () (or float (-> () int)))) (sig gc-no-room (-> () (or float (-> (int) int)))) (sig heap-held (-> () (or float (-> () _)))))))
 (gc-line (fn (a) (%add (gc-st S-LINES) (%shr (%sub a (gc-st S-HEAP-LO)) LINE-SHIFT))))
 (gc-up (fn (n b) (%and (%add n (%sub b 1)) (%sub 0 b))))
 (heap-refill
@@ -122,16 +122,16 @@
  (fn (w)
    (if (%lt 0xffffff w) (%sub (%sub 4 (%shr (%sub 0xffffffff w) 48)) (%shr (%sub 0xffffffffff w) 48))
        (%sub (%sub 1 (%shr (%sub 0xff w) 48)) (%shr (%sub 0xffff w) 48)))))
-;; Most gaps end within six lines more. The others are walked 96 lines at once, their rest six lines at once.
+;; Most gaps end within six lines more. The others are walked 128 lines at once, then 32, their rest six lines at once.
 (gc-free-end (fn (l le) (if (if (%lt l le) (%eq (%word l) 0) #f) (gc-free-far (%add l 6) le) (gc-free-next l le))))
 (gc-free-far
  (fn (l le)
-   (if (%lt (%add l 95) le)
-       (if (%eq (%or (%or (%or (%word l) (%word (%add l 6))) (%or (%word (%add l 12)) (%word (%add l 18)))) (%or (%or (%word (%add l 24)) (%word (%add l 30))) (%or (%word (%add l 36)) (%word (%add l 42))))) 0)
-           (if (%eq (%or (%or (%or (%word (%add l 48)) (%word (%add l 54))) (%or (%word (%add l 60)) (%word (%add l 66)))) (%or (%or (%word (%add l 72)) (%word (%add l 78))) (%or (%word (%add l 84)) (%word (%add l 90))))) 0)
-               (gc-free-far (%add l 96) le) (gc-free-next (%add l 48) le))
-           (gc-free-next l le))
-       (gc-free-next l le))))
+   (if (if (%lt (%add l 127) le) (%eq (%or (%or (%or (%read 8 l) (%read 8 (%add l 8))) (%or (%read 8 (%add l 16)) (%read 8 (%add l 24)))) (%or (%or (%read 8 (%add l 32)) (%read 8 (%add l 40))) (%or (%read 8 (%add l 48)) (%read 8 (%add l 56))))) 0) #f)
+       (if (%eq (%or (%or (%or (%read 8 (%add l 64)) (%read 8 (%add l 72))) (%or (%read 8 (%add l 80)) (%read 8 (%add l 88)))) (%or (%or (%read 8 (%add l 96)) (%read 8 (%add l 104))) (%or (%read 8 (%add l 112)) (%read 8 (%add l 120))))) 0) (gc-free-far (%add l 128) le) (gc-free-some (%add l 64) le))
+       (gc-free-some l le))))
+(gc-free-some
+ (fn (l le)
+   (if (if (%lt (%add l 31) le) (%eq (%or (%or (%read 8 l) (%read 8 (%add l 8))) (%or (%read 8 (%add l 16)) (%read 8 (%add l 24)))) 0) #f) (gc-free-some (%add l 32) le) (gc-free-next l le))))
 (gc-free-next (fn (l le) (if (%lt l le) (let ((w (%word l))) (if (%eq w 0) (gc-free-next (%add l 6) le) (gc-smaller (%add l (gc-before w)) le))) le)))
 (gc-before
  (fn (w) ;; how many of six lines are free before the first used one
@@ -403,7 +403,7 @@
  (fn (a h top lo lines e)
    (let ((m (%write 1 (%add a HDR-MARK-BYTE) e)) (n (gc-size h)) (off (%sub a lo))
          (l0 (%shr off LINE-SHIFT)) (l1 (%shr (%add off n) LINE-SHIFT))
-         (l (%write 1 (%add lines l0) e)) (ls (if (%eq l0 l1) 0 (let ((m (%write 1 (%add lines l1) e)) (more (%add l0 1))) (if (%eq more l1) 0 (let ((i (if (%lt n LARGE-TEXT) 0 (gc-idle n (%and h 255))))) (gc-lines (%add lines more) (%add lines (%sub l1 1)) e))))))
+         (l (%write 1 (%add lines l0) e)) (ls (if (%eq l0 l1) 0 (let ((m (%write 1 (%add lines l1) e)) (more (%add l0 1))) (if (%eq more l1) 0 (if (%eq (%add more 1) l1) (%write 1 (%add lines more) e) (let ((i (if (%lt n LARGE-TEXT) 0 (gc-idle n (%and h 255))))) (gc-lines (%add lines more) (%add lines (%sub l1 1)) e)))))))
          (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%add (%word lp) (%add n 8)))) (k (%and h 255)))
      (if (%lt K-SCANNED-MAX k) (if (%le k K-STR) top (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top)
              (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) top lo lines e) top)))

@@ -1,4 +1,4 @@
-(define (bta-staged term snames asks) (-> (data syms syms) (pair annp any))
+(define (bta-staged term snames asks) (-> (data syms syms) (pair annp _))
   (let* ((cut (cut-top term)) (run (facts-with COPY-ROOM cut)) (made (analyzed-run 1 cut snames (quote ()) run)) (fx (%car made)))
     (begin (stage-names! fx)
            (list (%cdr made)
