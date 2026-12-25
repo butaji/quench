@@ -379,7 +379,9 @@
            (%cons x (%cons (%fdiv (%car prog) (%car prog)) (quote ())))
            %bitsf))))
 (define (right-rewrites) (-> () data)
-  (quote ((room-shown (let ((a (%load b 2))) (f a (%slot b 1))) (let ((a (%load b 2))) (f a (%load b 1))))
+  (quote ((knot-of-one-cell (let ((c (%alloc 1))) (let ((g (fn (n) (if (%lt n 1) x ((%load c 0) (%sub n 1)))))) (let ((_ (%store c 0 (fn (n) (use (g n)))))) (use g))))
+            (let ((r (fn (n) (use (g n)))) (g (fn (n) (if (%lt n 1) x (r (%sub n 1)))))) (use g)))
+          (room-shown (let ((a (%load b 2))) (f a (%slot b 1))) (let ((a (%load b 2))) (f a (%load b 1))))
           (read-block (let ((a (%load b 2))) (if (%eq? (%kind b) (quote ptr)) (f a) 0)) (let ((a (%load b 2))) (f a)))
           (swapped-equality (f (%eq? x y) (%eq? y x)) (let ((e (%eq? x y))) (f e e)))
           (halves-once (f (%car x) (%car x)) (let ((a (%car x))) (f a a)))
@@ -593,7 +595,13 @@
                            (let ((go (fn (n) (if (%eq n 0) 0 (go (f n)))))) (let ((_ (go y))) (h x))))
           (only-in-branch (let ((a (%cons x y))) (if (%eq x 1) (f a) (g a))) (let ((a (%cons 1 y))) (if (%eq x 1) (f a) (g a)))))))
 (define (wrong-rewrites-3)
-  (quote ((room-of-a-shorter-block
+  (quote ((knot-read-early (let ((c (%alloc 1))) (let ((g (fn (n) (if (%lt n 1) x ((%load c 0) (%sub n 1)))))) (let ((e (g y))) (let ((_ (%store c 0 (fn (n) (use (g n)))))) (use e g)))))
+            (let ((r (fn (n) (use (g n)))) (g (fn (n) (if (%lt n 1) x (r (%sub n 1)))))) (let ((e (g y))) (use e g))))
+          (knot-written-twice (let ((c (%alloc 1))) (let ((g (fn (n) (if (%lt n 1) x ((%load c 0) (%sub n 1)))))) (let ((_ (%store c 0 (fn (n) (use (g n)))))) (let ((_ (%store c 0 y))) (use g)))))
+            (let ((r (fn (n) (use (g n)))) (g (fn (n) (if (%lt n 1) x (r (%sub n 1)))))) (use g)))
+          (knot-of-another-function (let ((c (%alloc 1))) (let ((g (fn (n) (if (%lt n 1) x ((%load c 0) (%sub n 1)))))) (let ((_ (%store c 0 (fn (n) (use (g n)))))) (use g))))
+            (let ((r (fn (n) (use (g x)))) (g (fn (n) (if (%lt n 1) x (r (%sub n 1)))))) (use g)))
+          (room-of-a-shorter-block
             (let ((go (fn (b i n) (if (%lt i n) (if (%le 3 (%len b)) (let ((s (%store b 1 i))) (go b (%add i 1) n)) (f b)) (%load b 1))))) (let ((b (%alloc 2))) (let ((s (%store b 1 5))) (go b x y))))
             (let ((go (fn (b i n) (if (%lt i n) (let ((s (%store b 1 i))) (go b (%add i 1) n)) (%load b 1))))) (let ((b (%alloc 2))) (let ((s (%store b 1 5))) (go b x y)))))
           (room-that-differs-per-call

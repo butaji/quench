@@ -427,6 +427,7 @@
 
 (define (agreed st before after) (-> (sxb any any) (seq sym))
   (cond ((%eq (equal? before after) 1) (quote ()))
+        ((late-tied? (Sides before after)) (quote ()))
         ((if (%lt SIZE-MOST (term-size before)) #t (%lt SIZE-MOST (term-size after))) (list1 (quote too-large)))
         (else (let* ((b (ag-unasked before)) (a (ag-unasked after))) (if (if (ag-large? b) (parts-agree? st (Sides b a)) #f) (quote ()) (agreed-whole st (Sides b a)))))))
 (define (agreed-whole st both) (-> (sxb Sides) (seq sym))
