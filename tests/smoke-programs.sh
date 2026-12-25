@@ -51,6 +51,7 @@ t tests/js-timers.js
 t tests/js-http.mjs
 t tests/js-http2.mjs
 t --no-jit tests/js-http2.mjs
+t tests/js-worker.mjs
 ok python3 tests/js-http.py target/quench-dev
 t tests/js-prototype-changes.js
 t --no-jit tests/js-prototype-changes.js

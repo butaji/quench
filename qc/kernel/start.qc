@@ -31,7 +31,7 @@
   (if (if (%null? args) #f (if (%eq (%symbyte (%car args) 4) 58) (starts-with? (%car args) AS-NODE) #f)) (Given (%cons (%slice (%car args) (%byte-len AS-NODE) (%byte-len (%car args))) (%cdr args)) (file-in (tail args)) ASKS-NODE) (given-first args)))
 (define (given-first args) (-> ((seq sym)) Given)
   (let* ((rest (tail args)) (file (file-in (if (first-is? rest "--no-jit") (tail rest) rest))))
-    (Given args file (if (%null? file) "" (after-dot file (%sub (%byte-len file) 1))))))
+    (Given args file (if (%null? file) ASKS-NODE (after-dot file (%sub (%byte-len file) 1))))))
 (define (part fd at n) (-> (int int int) sym) (os-part-of fd at n))
 (define (size-of fd) (-> (int) int) (%syscall SYS-SEEK fd 0 2 0 0))
 (define (index-of fd size) (-> (int int) sym)
