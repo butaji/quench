@@ -6,7 +6,7 @@
            (kinds-due! k room) (each (fn (e) (kinds-due! k (%car e))) bodies) (kinds-settled k a)
            (list a (map (fn (e) (kinds-told k e)) bodies) (map (fn (e) (kinds-told k e)) stubs)))))
 (define (kinds-params room told es)
-  (let ((t (arr room (outside (quote unknown-function))))) (begin (each (fn (e) (each (fn (p) (if (%eq (told p) 0) 0 (%store t p (source-kinds (told p))))) (e-pids e))) es) t)))
+  (let ((t (arr room (outside (quote unknown-function))))) (begin (each (fn (e) (each (fn (p) (if (%eq (told p) 0) 0 (%store t p (told-mask (facts-kind (told p)))))) (e-pids e))) es) t)))
 (define (kinds-open room told bodies stubs)
   (let ((at (arr (%add room 1) (quote ()))) (shut (arr room (quote ()))))
     (begin (each (fn (e) (%store at (%car e) e)) bodies)

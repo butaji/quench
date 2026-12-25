@@ -1,5 +1,5 @@
 (data Watched (Watched (name sym) (job (seq sym))))
-(define (STEP-FILES) (app (quote (tests/js-forms.js tests/coroutine-init.lua)) (concat-map (fn (n) (list (%symcat n ".lua") (%symcat n ".js"))) (JONES))))
+(define (STEP-FILES) (app (quote (tests/js-steps/classes.js tests/js-steps/flow.js tests/js-steps/values.js tests/js-steps/texts.js tests/coroutine-init.lua)) (concat-map (fn (n) (list (%symcat n ".lua") (%symcat n ".js"))) (JONES))))
 (define (free-job file) (job (quote free) (if (ends? (quote .js) file) (quote js) (quote lua)) file (quote ())))
 (define (watched-file img n file term) (Watched file (text-job img (cat (list (quote steps-) (itos n))) (specialized "ann-watched" (facts-text (text-nth (projection-jobs (list (facts-job file))) 0)) (main-of term)))))
 (define (watched-case img c) (let ((name (%symcat (quote mix-case-) (name-in c)))) (Watched name (on-image img (%symcat (quote steps-) name) (list (quote watched) (kid c 2) (list (list (quote prog) (kid c 1))))))))
