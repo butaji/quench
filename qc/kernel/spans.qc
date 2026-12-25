@@ -226,7 +226,7 @@
         (else (let ((as (sn-told (quote ()) (%cdr a))) (bs (sn-told (quote ()) (%cdr b))))
                 (sn-way (concat-map (fn (m) (let ((x (%car m))) (let ((p (names-get as x)) (q (names-get bs x))) (if (if (pair? p) (pair? q) #f) (list (%cons x (facts-join (%cdr p) (%cdr q)))) (quote ()))))) (%cdr a)))))))
 (define (sn-narrowed t f) (if (no-value? f) (quote ()) (sn-way (if (sym? t) (list (%cons t f)) (quote ())))))
-(define (sn-from f t) (let ((x (if (%null? f) f (facts-said f)))) (if (%null? x) t x)))
+(define (sn-from f t) (if (%null? f) t (let ((x (facts-said f))) (if (%null? x) t x))))
 (define (sn-truth r)
   (let ((f (%car r))) (%cons (%cons (if (may-hold? f) (sn-way (quote ())) (quote ())) (if (may-fail? f) (sn-way (quote ())) (quote ()))) (%cdr r))))
 (define (sn-asked-of st s env t)

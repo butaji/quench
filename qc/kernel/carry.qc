@@ -139,7 +139,7 @@
   (cond ((%null? as) (cr-read st w (rev done))) ((not (pair? (%car as))) (cr-named st w (%cdr as) (%cons (%car as) done)))
         (else (let ((x (fresh st (quote a) (%car as)))) (bound-in x (%car as) (cr-named st w (%cdr as) (%cons x done)))))))
 (define (cr-read st w as)
-  (let* ((b (arg-at as (cr-at w))) (call (call-made (cr-fn w) (ls-put (cr-at w) (map (fn (k) (made-op (quote %load) (list b k))) (cr-slots w)) as))) (r (fresh st (quote r) call)) (outs (cr-outs w)))
+  (let* ((b (arg-at as (cr-at w))) (call (call-of (cr-fn w) (ls-put (cr-at w) (map (fn (k) (made-op (quote %load) (list b k))) (cr-slots w)) as))) (r (fresh st (quote r) call)) (outs (cr-outs w)))
     (if (pair? outs) (bound-in r call (if (%eq (cr-way w) CR-ASKED) (cr-put-back st b outs (made-op (quote %cdr) (list r)) (made-op (quote %car) (list r))) (cr-put-back st b outs r 0))) call)))
 (define (cr-put-back st b ks from last)
   (if (pair? ks)

@@ -105,7 +105,7 @@
   (if (same-code? st c t) t (let ((known (known-by st)) (w (watched st (quote typed-part) t c))) (typed-part st t (watched st (quote spanned) w (once-named st (spanned (%cons known (choosing st)) (spans known w) w))) n))))
 (define (typed-again st t n) (changes st)
   (let* ((known (known-by st)) (r (typed-on st t n #t)) (a (halfway st (quote split-asked) r (once-named st (split-asked known r))))
-         (q0 (once-named st (kind-paths known (fn (b a) (watched st (quote split-asked) b a)) a))) (q1 (watched st (quote trails) q0 (once-named st (trails known q0)))) (q (watched st (quote tests-placed) q1 (once-named st (tests-placed q1)))) (s (spans known q)) (m (watched st (quote roomed) q (roomed (cadr known) s q))) (p (watched st (quote spanned) m (once-named st (spanned (%cons known (choosing st)) s m)))))
+         (q0 (once-named st (kind-paths known st a))) (q1 (watched st (quote trails) q0 (once-named st (trails known q0)))) (q (watched st (quote tests-placed) q1 (once-named st (tests-placed q1)))) (s (spans known q)) (m (watched st (quote roomed) q (roomed (cadr known) s q))) (p (watched st (quote spanned) m (once-named st (spanned (%cons known (choosing st)) s m)))))
     (held-again st (typed-part st r (work-kept st (quote round) r p) n) s n)))
 (define (rare-named st known t n) (changes st) (let ((r (once-named st (rare-apart known (quote ()) t)))) (if (same-code? st r t) t (typed-from st (told-again st t r n) n))))
 (define (slots-read st t) (-> (sxb rterm) rterm) (changes st) (slot-rounds st t #t))

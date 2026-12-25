@@ -8,7 +8,7 @@
 (data Site (Site (by int) (of int) (share float) (times int) (goal int)))
 (data Exit (Exit (to int) (runs (seq float))))
 (data (Sums state) (Sums (cost float) (ways (seq Way)) (later (seq Later)) (next int) (here int) (made (seq Birth)) (held (block (rest int))) (inside int) (asked (block (rest int))) (calls (seq Site)) (turn int) (goals (block (rest int)))))
-(data (Runs state) (Runs (ways (block (rest (seq Way)))) (costs (block (rest float))) (runs (block (rest (seq float)))) (homes (block (rest int))) (heads (block (rest int))) (low (block (rest int))) (open (seq int)) (seen int) (found (seq (seq int)))))
+(data (Runs state) (Runs (ways (block (seq Way) (seq Way) (seq Way) (rest (seq Way)))) (costs (block (rest float))) (runs (block (rest (seq float)))) (homes (block (rest int))) (heads (block int int int (rest int))) (low (block (rest int))) (open (seq int)) (seen int) (found (seq (seq int)))))
 (define (pr-let? t) (-> (any) truth) (if (pair? t) (%eq? (%car t) (quote let)) #f))
 (define (pr-nodes t) (-> (any) int) (if (pair? t) (if (quoted? t) 0 (fold (fn (x n) (%add n (pr-nodes x))) (cond ((if-term? t) 2) ((fn-term? t) 1) (else 0)) t)) 0))
 (define (sc-at t k x) (-> (Scope int sym) Scope)
