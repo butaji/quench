@@ -15,11 +15,11 @@
 (define (judged told) (-> ((seq sym)) (seq sym))
   (let* ((gives (keep (fn (x) (starts? "!" x)) told)) (users (tab-new (len gives))) (yes (tab-new (len gives))))
     (begin
-      (each (fn (x) (let ((g (after-word x))) (if (starts? FROM g) (let ((k (name-after g 5))) (%store users (hash-slot users k) (tab-with users k (%cons (first-word x) (names-at users k))))) 0))) gives)
+      (each (fn (x) (let ((g (after-word x))) (if (starts? FROM g) (let ((k (name-after g 5))) (%store users (hash-slot users k) (tab-with users k (%cons (first-word x) (tab-list users k))))) 0))) gives)
       (spread users yes (map first-word (keep (fn (x) (starts? OUTSIDE (after-word x))) gives)))
       (concat-map (fn (x) (cond ((starts? "!" x) (quote ())) ((starts? "?" x) (if (pair? (tab-get yes (first-word x))) (list1 (after-word x)) (quote ()))) (else (list1 x)))) told))))
-(define (spread users yes todo) (-> (NamesAt IntTab (seq sym)) int) (fills yes)
+(define (spread users yes todo) (-> ((Tab Term (seq sym)) (Tab Term int) (seq sym)) int) (fills yes)
   (if (%null? todo) 0
       (let ((x (%car todo)))
         (if (pair? (tab-get yes x)) (spread users yes (%cdr todo))
-            (begin (%store yes (hash-slot yes x) (tab-with yes x 1)) (spread users yes (app (names-at users x) (%cdr todo))))))))
+            (begin (%store yes (hash-slot yes x) (tab-with yes x 1)) (spread users yes (app (tab-list users x) (%cdr todo))))))))

@@ -1,0 +1,1 @@
+var N=6;let keep=[];for(let i=0;i<N;i++){let a=new Array(1000000).fill(i);a.length=10;keep.push(a)}print(keep[0].length===10?"ok":"bad")

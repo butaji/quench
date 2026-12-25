@@ -11,4 +11,4 @@ const text = (a, b = a + 1) => ({ v: `${a}-${b}` }).v; // the text ends at the e
 let n = 0;
 for (let i = 0; i < 45000; i++) n += child.size() + child.twice + child.add(1) + Base.peek(child) + plain.sum(1) + strict() + sloppyThis() + made.seen() + text(1).length;
 same(n, 45000 * (2 + 4 + 3 + 2 + 11 + 1 + 1 + 1 + 3));
-print("js hot context ok");
+console.log("js hot context ok");

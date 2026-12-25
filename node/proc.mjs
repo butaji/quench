@@ -80,15 +80,16 @@ const rss = (N) => +rd(N, '/proc/self/statm').split(' ')[1] * 4096;
 
 export default {
   process_methods(N) {
-    const { sys } = N, cred = {}, buf = new ArrayBuffer(24), u = new Uint32Array(buf), b64 = new BigInt64Array(buf);
+    const { sys } = N, buf = new ArrayBuffer(24), u = new Uint32Array(buf), b64 = new BigInt64Array(buf);
     const ns = () => { const t = new BigInt64Array(2); sys('clock_gettime', 1, t); return t; };
-    const usage = (who, a) => { const b = new BigInt64Array(18); sys('getrusage', who, b); a[0] = Number(b[0]) * 1e6 + Number(b[1]); a[1] = Number(b[2]) * 1e6 + Number(b[3]); };
+    const usage = (who, a) => { const b = new BigInt64Array(18); sys('getrusage', who, b); a[0] = Number(b[0]) * 1e6 + Number(b[1]); a[1] = Number(b[2]) * 1e6 + Number(b[3]); for (let i = 2; i < a.length; i++) a[i] = Number(b[i + 2]); };
     return {
       patchProcessObject(p) {
         const text = (v) => { if (typeof v === 'symbol') throw new TypeError('Cannot convert a Symbol value to a string'); return String(v); };
         const env = new Proxy(N.env, { set(t, k, v) { t[text(k)] = text(v); return true; }, defineProperty(t, k, d) { if (!('value' in d) || !d.configurable || !d.writable || !d.enumerable) throw N.fault('ERR_INVALID_OBJECT_DEFINE_PROPERTY', "'process.env' only accepts a configurable, writable, and enumerable data descriptor"); t[text(k)] = text(d.value); return true; } });
-        for (const [k, v] of Object.entries({ ...(p.arch ? {} : { version: 'v' + N.K.versions.node, versions: { ...N.K.versions }, arch: 'x64', platform: 'linux', release: { name: 'node', lts: N.K.lts }, title: 'node', debugPort: N.K.options['--inspect-port'].value.port, features: p.features ?? {} }), argv: [...N.argv], execArgv: N.execArgv, env, pid: sys('getpid'), ppid: sys('getppid'), execPath: N.execPath })) Object.defineProperty(p, k, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true });
-        if (p[N.privateSymbols.exit_info_private_symbol]) return;
+        const now = { argv: [...N.argv], execArgv: N.execArgv, env, pid: sys('getpid'), ppid: sys('getppid'), execPath: N.execPath };
+        if (p.arch) { for (const k in now) p[k] = now[k]; return; }
+        for (const [k, v] of Object.entries({ version: 'v' + N.K.versions.node, versions: { ...N.K.versions }, arch: 'x64', platform: 'linux', release: ((u) => ({ name: 'node', lts: N.K.lts, sourceUrl: u + '.tar.gz', headersUrl: u + '-headers.tar.gz' }))(`https://nodejs.org/download/release/v${N.K.versions.node}/node-v${N.K.versions.node}`), title: 'node', debugPort: N.K.options['--inspect-port'].value.port, features: p.features ?? {}, ...now })) Object.defineProperty(p, k, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true });
         Object.defineProperty(p, N.privateSymbols.exit_info_private_symbol, { __proto__: null, value: new Int32Array(3), enumerable: false });
       },
       hrtimeBuffer: u, setEmitWarningSync() {},
@@ -96,7 +97,7 @@ export default {
       cwd() { const b = new Uint8Array(4096), n = sys('getcwd', b, 4096); if (n < 0) throw N.err(n, 'uv_cwd'); return N.dec(b, 0, n - 1); }, chdir(d) { const r = sys('chdir', d); if (r < 0) throw N.err(r, 'chdir', process_cwd(), d); },
       umask(m) { const old = sys('umask', m ?? 0); if (m === undefined) sys('umask', old); return old; }, reallyExit: (c) => N.exit(c), // JS runs on a thread other than the main one, which does not block signals: our own signals go to this thread (tgkill), where a signalfd reads them.
       _kill: (pid, sig) => pid === sys('getpid') && sig > 0 ? sys('tgkill', pid, sys('gettid'), sig) : sys('kill', pid, sig), abort: () => sys('tgkill', sys('getpid'), sys('gettid'), N.C.SIGABRT), uptime: () => N.tick() / 1000,
-      memoryUsage(a) { a.set([rss(N), 2e7, 1e7, 1e6, 1e4]); }, rss: () => rss(N), availableMemory: () => mem(N, 'MemAvailable'), constrainedMemory: () => 0, resourceUsage(a) { a.fill(0); }, cpuUsage: (a) => usage(0, a), threadCpuUsage: (a) => usage(1, a),
+      memoryUsage(a) { a.set([rss(N), ...N.H.heap(), 0, 0]); }, rss: () => rss(N), availableMemory: () => mem(N, 'MemAvailable'), constrainedMemory: () => 0, resourceUsage: (a) => usage(0, a), cpuUsage: (a) => usage(0, a), threadCpuUsage: (a) => usage(1, a),
     };
     function process_cwd() { return N.binding('process_methods').cwd(); }
   },
@@ -158,7 +159,7 @@ export default {
         o.stdio.forEach((s, i) => { if (s.handle && io.parent[i] !== undefined) s.handle.open(io.parent[i]); });
         if (r < 0) return r;
         this.pid = r; this.pidfd = sys('pidfd_open', r, 0); // a pidfd is readable when the child has exited
-        N.watch(this.pidfd, 1, () => this.reap(), this);
+        N.watch(this.pidfd, 1, () => N.later(() => this.reap()), this);
         return 0;
       }
       reap() {
@@ -174,7 +175,7 @@ export default {
   },
   spawn_sync: (N) => {
     const { sys } = N;
-    return { spawn(o) {
+    return { spawn(o) { N.scopes.clear();
       const io = stdio(N, o.stdio), pipes = o.stdio.map((s, i) => io.parent[i] === undefined ? null : { i, fd: io.parent[i], w: i === 0, data: s.input && N.u8(s.input).slice(), pos: 0, chunks: [], size: 0, done: false });
       const shut = (p) => { if (!p.done) { p.done = true; sys('close', p.fd); } };
       const pid = launch(N, o, io.src);

@@ -190,3 +190,15 @@ tests/cldr /cldr-json/cldr-localenames-full/main/en/languages.json
 tests/cldr /cldr-json/cldr-localenames-full/main/en/territories.json
 tests/cldr /cldr-json/cldr-localenames-full/main/en/scripts.json
 tests/cldr /cldr-json/cldr-bcp47/bcp47/calendar.json
+tests/node /lib/*.js
+tests/node /lib/*/*.js
+tests/node /lib/*/*/*.js
+tests/node /lib/*/*/*/*.js
+tests/node /deps/undici/undici.js
+tests/node /deps/acorn/acorn/dist/acorn.js
+tests/node /deps/acorn/acorn-walk/dist/walk.js
+tests/node /deps/minimatch/index.js
+tests/node /deps/cjs-module-lexer/dist/lexer.js
+tests/node /deps/cjs-module-lexer/lexer.js
+tests/node /deps/amaro/dist/index.js
+node /line.js

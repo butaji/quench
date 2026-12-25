@@ -71,5 +71,5 @@ function round(): string {
 }
 const first = round();
 for (let start = Date.now(), n = 0; n < 300 || Date.now() - start < 1500; n++) if (round() !== first) throw new Error("compiled code answers " + lines.join("\n"));
-print(first);
-later(5).then((v) => print("later " + v));
+console.log(first);
+later(5).then((v) => console.log("later " + v));

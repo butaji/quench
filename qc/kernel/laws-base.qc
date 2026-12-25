@@ -1,4 +1,5 @@
 (define (raise v) (%exit 1))
+(define TEXT-MOST 4294967295)
 (define (size-fail) (%exit 1))
 (define (remember-text f) f)
 (define (law name ok) (if ok (quote ()) (list name)))

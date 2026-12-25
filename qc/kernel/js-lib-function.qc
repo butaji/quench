@@ -15,12 +15,15 @@
       F)))
 
 (define (function-proto-rows)
-  (list (br2 "call" 1 this-any arg-any (fn (t this-arg xs) (js-call t this-arg xs)))
+  (list (Builtin "call" 1 (fn (this n a b c nt) (call-on (flat this) (flat a) n b c)))
         (bi2 "apply" 2 this-any arg-any arg-any (fn (t this-arg arr) (js-call t this-arg (array-like-list arr))))
         (br2 "bind" 1 this-any arg-any (fn (t this-arg xs) (if (obj? t) (bind-fn t this-arg xs) (throw-type (quote not-callable)))))
         (bi0 "toString" 0 this-any (fn (t) (if (callable? t) (fn-source t) (throw-type (quote not-callable)))))))
 
-(define (fn-source f) (let ((e (find f SRC-KEY))) (if (%null? e) (native-source f) (%load e 1))))
+(define (call-on f to n b c) (-> (JSValue JSValue (or int (seq JSValue)) JSValue JSValue) JSValue)
+  (if (pair? n) (let ((more (%cdr n))) (call-direct f to (if (%null? more) 3 more) b c (%car n)))
+      (case n ((0 1) (call-direct f to 0 (quote ()) (quote ()) (quote ()))) ((2) (call-direct f to 1 b (quote ()) (quote ()))) (else (call-direct f to 2 b c (quote ()))))))
+(define (fn-source f) (let ((e (find f SRC-KEY))) (if (%null? e) (native-source f) (extent-text (%load e 1)))))
 (define (native-source f)
   (let ((n (js-get f (quote name))))
     (%symcat (%symcat "function " (if (str? n) (if (native-name-ok? (flat n)) (flat n) EMPTY) EMPTY)) "() { [native code] }")))
@@ -37,7 +40,7 @@
         (else (if first #f (if (%lt c 48) #f (%lt c 58))))))
 
 (define (make-throw-type-error r)
-  (let ((t (native-in r EMPTY 0 (fn (this args nt) (throw-type-in r (quote incompatible-receiver))))))
+  (let ((t (native-fn-in r EMPTY 0 (fn (this n a b c nt) (throw-type-in r (quote incompatible-receiver))))))
     (begin (def-data t (quote length) 0 0) (def-data t (quote name) EMPTY 0)
            (prevent-extensions t)
            t)))
@@ -55,7 +58,7 @@
         (begin (%store self 0 b) (def-data b BOUND-TARGET f 0) (set-proto b (get-proto f))
                (let ((l (if (has-own? f (quote length)) (js-get f (quote length)) 0)))
                  (def-data b (quote length) (bound-length l (len args)) 4))
-               (let ((n (js-get f (quote name)))) (def-data b (quote name) (%symcat "bound " (if (str? n) (flat n) EMPTY)) 4))
+               (let ((n (js-get f (quote name)))) (def-data b (quote name) (str-cat "bound " (if (str? n) n EMPTY)) 4))
                b))))
 (define (bound-length l n)
   (if (not (num? l)) 0

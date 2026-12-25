@@ -1,7 +1,7 @@
 const real = Math.sqrt;
 function norm(a: number, b: number): number { const s: number = 0.5 + Math.sqrt(a * a + b * b) * 1.5; return s; }
 function loop(n: number): number { let s: number = 0.5; for (let i = 0; i < n; i++) s = Math.sqrt(s + 1.25); return s; }
-const show = (...xs: any[]) => print(xs.map((x) => (Object.is(x, -0) ? "-0" : typeof x === "bigint" ? x + "n" : String(x))).join(" "));
+const show = (...xs: any[]) => console.log(xs.map((x) => (Object.is(x, -0) ? "-0" : typeof x === "bigint" ? x + "n" : String(x))).join(" "));
 show(norm(3, 4), norm(0.5, 0.25), loop(3000), loop(0));
 show(Math.sqrt(-0), Math.sqrt(-1), Math.sqrt(Infinity), Math.sqrt(16), 1 / Math.sqrt(-0), Math.sqrt("9" as any), Math.sqrt(null as any), Math.sqrt(undefined as any));
 try { Math.sqrt(4n as any); } catch (e: any) { show(e.name); }

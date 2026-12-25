@@ -1,0 +1,1 @@
+local bad=0 for i=0,65535 do local x=string.unpack("<d",string.pack("<I8",(i<<48)|0x1234567)) if type(x)~="number" or math.type(x)~="float" then bad=bad+1 end end print(bad==0 and "ok" or bad)

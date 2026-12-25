@@ -5,10 +5,14 @@
 (define (TBL-NIL-HASH) 1)
 
 (define (tbl-mask b) (%sub (%len b) 1))
-(define (tbl-body cap) (let ((b (%alloc cap))) (let blank ((i 0)) (if (%lt i cap) (begin (%store b i (quote ())) (blank (%add i 1))) b))))
+(define (tbl-body cap)
+  (let ((b (%alloc cap)))
+    (begin (let blank ((i 0)) (if (%lt i cap) (begin (%store b i (quote ())) (blank (%add i 1))) 0)) b)))
 (define (tbl-cap-for n c) (if (%lt (%mul (TBL-LOAD-NUM) c) (%mul (TBL-LOAD-DEN) n)) (tbl-cap-for n (%mul 2 c)) c))
-(define (tbl-new n)
-  (let* ((b (tbl-body (tbl-cap-for n 8))) (t (%alloc 2)))
+(define (tbl-capacity n) (tbl-cap-for n 8))
+(define (tbl-new n) (tbl-with-body (tbl-body (tbl-capacity n))))
+(define (tbl-with-body b)
+  (let ((t (%alloc 2)))
     (begin (%store t 0 0) (%store t 1 b) t)))
 
 (define (tbl-probe b k i mask eq hit miss)
@@ -19,8 +23,9 @@
     (tbl-probe b k (%and (hash k) mask) mask eq hit miss)))
 (define (tbl-free b i mask)
   (if (%null? (%load b i)) i (tbl-free b (%and (%add i 1) mask) mask)))
-(define (tbl-place! nb e hash) (fills nb)
-  (let ((mask (tbl-mask nb))) (%store nb (tbl-free nb (%and (hash (%car e)) mask) mask) e)))
+(define (tbl-place! nb e hash) (fills nb) (tbl-insert! nb e hash (tbl-mask nb) #f))
+(define (tbl-insert! nb e hash mask empty) (fills nb)
+  (let ((i (%and (hash (%car e)) mask))) (%store nb (if empty i (tbl-free nb i mask)) e)))
 
 (define (tbl-move! old i nb hash) (fills nb)
   (if (%le (%len old) i) 0
@@ -69,7 +74,7 @@
         (else (tbl-mix h (%hash x)))))
 (define (tbl-term-hash x)
   (cond ((%null? x) (TBL-NIL-HASH))
-        ((%eq? (%kind x) (quote list)) (tbl-spine (tbl-mix 0 (tbl-term-hash (%car x))) (%cdr x)))
+        ((%eq? (%kind x) (quote list)) (tbl-spine 0 x))
         (else (%hash x))))
 (define (tbl-equal? a b)
   (if (%null? a) (if (%null? b) #t #f)

@@ -26,4 +26,4 @@ same([5, 1000, 16, 2 ** 32, 3 / 2, 10 / 2, 0.5 * 2000, 8].map(whole).join(), "1,
 // A long text is joined late; a case still finds it.
 const half = "z".repeat(300);
 switch (half + half) { case 1: case 2: case 3: case "x": throw new Error("wrong case"); default: }
-print("js switch ok");
+console.log("js switch ok");

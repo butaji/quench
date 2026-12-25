@@ -14,7 +14,7 @@ const routes = {
   "/hang": (q, s) => { s.on("close", () => lost.push(s.writableEnded)); },
   "/lost": (q, s) => { s.end(JSON.stringify(lost)); },
   "/peer": (q, s) => { s.end(q.socket.remoteAddress + " " + q.httpVersion); },
-  "/twice": (q, s) => { s.end("1"); let e = ""; try { s.setHeader("a", "b"); } catch (x) { e = x.name; } if (e !== "TypeError" || !s.headersSent) throw new Error("headers after end"); },
+  "/twice": (q, s) => { s.end("1"); let e = ""; try { s.setHeader("a", "b"); } catch (x) { e = x.name; } if (e !== "Error" || !s.headersSent) throw new Error("headers after end"); },
   "/close": (q, s) => { s.end("bye"); server.close(() => console.log("closed " + server.listening)); },
 };
 const server = createServer((q, s) => { const f = routes[q.url.split("?")[0]]; if (f) f(q, s); else { s.statusCode = 404; s.end(STATUS_CODES[404] + " " + q.url); } });

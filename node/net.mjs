@@ -5,7 +5,7 @@ const build = (N) => {
   const view = (b, o) => new Uint8Array(b.buffer, b.byteOffset + o, b.length - o);
   const txt = (f) => { const b = N.slurp(f); return typeof b === 'number' ? '' : dec(b); };
   const sock = (fam, type) => sys('socket', fam, type | NONBLOCK_CLOEXEC, 0);
-  let aid = 0;
+  let aid = 0; N.nextId = () => ++aid;
   const RB = new Uint8Array(65536); // one read buffer: each read copies out only the bytes it got
 
   // Addresses: text to bytes and back. IPv6 text is RFC 5952 (the longest run of zero groups is compressed).
@@ -23,6 +23,7 @@ const build = (N) => {
     const g = []; for (let i = 0; i < 16; i += 2) g.push(b[i] << 8 | b[i + 1]);
     let bi = -1, bl = 1; for (let i = 0; i < 8;) { let j = i; while (j < 8 && !g[j]) j++; if (j - i > bl) { bl = j - i; bi = i; } i = Math.max(j, i + 1); }
     const h = g.map((x) => x.toString(16));
+    if (bi === 0 && (bl === 6 || bl === 5 && g[5] === 0xffff)) return `::${bl === 5 ? 'ffff:' : ''}${b.subarray(12).join('.')}`;
     return bi < 0 ? h.join(':') : h.slice(0, bi).join(':') + '::' + h.slice(bi + bl).join(':');
   };
   const sa4 = (ip, port) => { const b = new Uint8Array(16); b[0] = 2; b[2] = port >> 8; b[3] = port & 255; b.set(p4(ip) ?? [0, 0, 0, 0], 4); return b; };
@@ -30,22 +31,47 @@ const build = (N) => {
   const sun = (p) => { const e = enc(p), b = new Uint8Array(3 + e.length); b[0] = 1; b.set(e, 2); return b; };
   const parseSA = (a) => (a[0] === 2 ? { family: 'IPv4', address: [...a.subarray(4, 8)].join('.'), port: a[2] << 8 | a[3] } : a[0] === 10 ? { family: 'IPv6', address: f6(a.subarray(8, 24)), port: a[2] << 8 | a[3] } : {});
 
-  // A stream over a non-blocking fd. Reads go to handle.onread(arrayBuffer) with streamBaseState set as stream_base_commons.js expects; writes queue behind POLLOUT and finish with req.oncomplete(status, handle, err).
-  class Stream {
-    fd = -1; wq = []; reading = false; server = false; connecting = null; refed = true; bytesRead = 0; bytesWritten = 0; isStreamBase = true;
-    arm() { if (this.fd < 0) return; N.watch(this.fd, (this.reading || this.server ? C.POLLIN : 0) | (this.wq.length || this.connecting ? C.POLLOUT : 0), (r) => this.event(r), this); }
+  // What every stream handle has: reads go to handle.onread(arrayBuffer) with streamBaseState set as stream_base_commons.js expects, or to the TLS stream over this one (tap); every kind of write ends in writeBytes(req, bytes).
+  const StreamBase = N.StreamBase = class {
+    bytesRead = 0; bytesWritten = 0; isStreamBase = true;
+    /** N bytes came in B, or N is why no more will. */
+    give(n, b) {
+      if (this.tap) return this.tap(n, b);
+      const s = N.streamState; s[0] = n; s[1] = 0; if (n <= 0) { this.onread(undefined); return; }
+      this.bytesRead += n; if (!this.ubuf) { this.onread(b.slice(0, n).buffer); return; }
+      for (let i = 0; i < n;) { const u = this.ubuf, p = b.slice(i, Math.min(n, i + u.length)); u.set(p); i += s[0] = p.length; const next = this.onread(undefined); if (ArrayBuffer.isView(next)) this.ubuf = next; }
+    }
+    useUserBuffer(b) { this.ubuf = b; }
+    writeBuffer(req, b) { return this.writeBytes(req, b); }
+    writeUtf8String(req, s, handle) { return this.writeBytes(req, enc(s), handle); }
+    writeAsciiString(req, s) { return this.writeBytes(req, N.bytes(s, 4)); }
+    writeLatin1String(req, s) { return this.writeBytes(req, N.bytes(s, 4)); }
+    writeUcs2String(req, s) { return this.writeBytes(req, N.bytes(s, 3)); }
+    writev(req, chunks, all) { const ps = []; if (all) ps.push(...chunks); else for (let i = 0; i < chunks.length; i += 2) ps.push(typeof chunks[i] === 'string' ? N.bytes(chunks[i], N.encoding(chunks[i + 1])) : chunks[i]); return this.writeBytes(req, N.join(ps)); }
+  };
+  /** sendmsg or recvmsg of N bytes at B over the socket FD, with a file descriptor beside them: [result, the received one]. */
+  const passed = (call, fd, b, n, give = -1) => {
+    const c = Int32Array.of(give < 0 ? 0 : 20, 0, C.SOL_SOCKET, C.SCM_RIGHTS, give, 0); if (give < 0) c.fill(0);
+    const r = sys(call, fd, [0, 0, [b, n], 1, c, 24, 0], call === 'recvmsg' ? C.MSG_CMSG_CLOEXEC : C.MSG_NOSIGNAL); return [r, give < 0 && c[0] ? c[4] : undefined];
+  };
+  /** The handle for a socket another process passed. */
+  const received = (fd) => { const v = new Int32Array(1), ask = (o) => { sys('getsockopt', fd, C.SOL_SOCKET, o, v, new Uint32Array([4])); return v[0]; }, h = new (ask(C.SO_TYPE) === C.SOCK_DGRAM ? UDP : ask(C.SO_DOMAIN) === C.AF_UNIX ? Pipe : TCP)(); h.fd = fd; return h; };
+  // A stream over a non-blocking fd. Writes queue behind POLLOUT and finish with req.oncomplete(status, handle, error).
+  class Stream extends StreamBase {
+    fd = -1; wq = []; flowing = false; server = false; connecting = null; refed = true;
+    get writeQueueSize() { return this.wq.reduce((n, it) => n + (it.shut ? 0 : it.b.length - it.o), 0); }
+    arm() { if (this.fd < 0) return; N.watch(this.fd, (this.flowing || this.server ? C.POLLIN : 0) | (this.wq.length || this.connecting ? C.POLLOUT : 0), (r) => this.event(r), this); }
     event(r) {
       if (this.connecting) return this.connected();
       if (this.server) return this.accept();
       if (r & (C.POLLOUT | C.POLLERR | C.POLLHUP)) this.flush();
-      if (this.fd >= 0 && this.reading && (r & (C.POLLIN | C.POLLERR | C.POLLHUP))) this.read();
+      if (this.fd >= 0 && this.flowing && (r & (C.POLLIN | C.POLLERR | C.POLLHUP))) this.read();
     }
     read() {
-      const u = this.ubuf, b = RB.subarray(0, u ? Math.min(u.length, 65536) : 65536), n = sys('read', this.fd, b, b.length), s = N.streamState;
-      if (n === -C.EAGAIN) return;
-      s[1] = 0;
-      if (n > 0) { this.bytesRead += n; s[0] = n; if (u) { u.set(b.subarray(0, n)); const nb = this.onread(undefined); if (ArrayBuffer.isView(nb)) this.ubuf = nb; return; } return this.onread(b.buffer.slice(0, n)); }
-      s[0] = n === 0 ? C.UV__EOF : n; this.reading = false; this.arm(); this.onread(undefined);
+      const b = RB.subarray(0, this.tap ? 65536 : Math.min(this.ubuf?.length ?? 65536, 65536)), [n, fd] = this.ipc ? passed('recvmsg', this.fd, b, b.length) : [sys('read', this.fd, b, b.length)];
+      if (n === -C.EAGAIN) return; if (fd !== undefined) this.pendingHandle = received(fd);
+      if (n <= 0) { this.flowing = false; this.arm(); }
+      this.give(n || C.UV__EOF, b);
     }
     accept() {
       for (; this.fd >= 0;) {
@@ -77,16 +103,16 @@ const build = (N) => {
     // Writes: go() writes what the kernel takes now; the rest waits in wq for POLLOUT.
     go(it) {
       while (it.o < it.b.length) {
-        const n = sys('write', this.fd, view(it.b, it.o), it.b.length - it.o);
+        const n = it.handle ? passed('sendmsg', this.fd, it.b, it.b.length, it.handle.fd)[0] : sys('write', this.fd, view(it.b, it.o), it.b.length - it.o);
         if (n === -C.EAGAIN) return 0;
         if (n === -C.EINTR) continue;
         if (n < 0) return n;
-        it.o += n;
+        it.o += n; it.handle = undefined;
       }
       return 0;
     }
-    writeBytes(req, b) {
-      const s = N.streamState, it = { b, o: 0, req };
+    writeBytes(req, b, handle) {
+      const s = N.streamState, it = { b, o: 0, req, handle };
       s[2] = b.length; s[3] = 0; this.bytesWritten += b.length;
       if (this.fd < 0) return -C.EBADF;
       const r = this.wq.length ? 0 : this.go(it);
@@ -106,18 +132,12 @@ const build = (N) => {
       this.arm();
     }
     shutdown(req) { if (this.fd < 0) return -C.ENOTCONN; this.wq.push({ shut: 1, req }); if (this.wq.length === 1) this.flush(); return 0; }
-    useUserBuffer(b) { this.ubuf = b; }
-    readStart() { if (this.fd < 0) return -C.EBADF; this.reading = true; this.arm(); return 0; }
-    readStop() { this.reading = false; this.arm(); return 0; }
-    writeBuffer(req, b) { return this.writeBytes(req, b); }
-    writeUtf8String(req, s) { return this.writeBytes(req, enc(s)); }
-    writeAsciiString(req, s) { return this.writeBytes(req, N.bytes(s, 4)); }
-    writeLatin1String(req, s) { return this.writeBytes(req, N.bytes(s, 4)); }
-    writeUcs2String(req, s) { return this.writeBytes(req, N.bytes(s, 3)); }
-    writev(req, chunks, all) { const ps = []; if (all) ps.push(...chunks); else for (let i = 0; i < chunks.length; i += 2) ps.push(typeof chunks[i] === 'string' ? N.bytes(chunks[i], N.encoding(chunks[i + 1])) : chunks[i]); return this.writeBytes(req, N.join(ps)); }
+    hasPendingRead() { return this.fd >= 0 && N.sys('poll', new Int32Array([this.fd, C.POLLIN]), 1, 0) > 0; }
+    readStart() { if (this.fd < 0) return -C.EBADF; this.flowing = true; this.arm(); return 0; }
+    readStop() { this.flowing = false; this.arm(); return 0; }
     close(cb) {
       if (this.fd >= 0) { N.watch(this.fd, 0); sys('close', this.fd); this.fd = -1; }
-      this.reading = false; this.server = false; this.connecting = null;
+      this.flowing = false; this.server = false; this.connecting = null;
       if (this.path) { sys('unlink', this.path); this.path = null; }
       for (const it of this.wq.splice(0)) if (it.req) N.later(() => it.req.oncomplete(-C.ECANCELED, this, undefined));
       N.later(() => cb?.call(this));
@@ -137,6 +157,7 @@ const build = (N) => {
     setKeepAlive(on, delay) { const r = sys('setsockopt', this.fd, C.SOL_SOCKET, C.SO_KEEPALIVE, Int32Array.of(on ? 1 : 0), 4); return r < 0 || !on ? r : sys('setsockopt', this.fd, C.IPPROTO_TCP, C.TCP_KEEPIDLE, Int32Array.of(delay), 4); }
   }
   class Pipe extends Stream {
+    constructor(type) { super(); this.ipc = type === 2 /* IPC */; }
     bind(path) { this.path = path; return this.bindSA(1, sun(path)); }
     connect(req, path) { return this.conn(req, 1, sun(path)); }
     // The flags are UV_READABLE (1) and UV_WRITABLE (2): libuv turns them into permission bits on the socket file.
@@ -150,7 +171,7 @@ const build = (N) => {
       const t = new Uint8Array(36), v = new DataView(t.buffer), r = sys('ioctl', this.fd, C.TCGETS, t);
       if (r < 0) return r;
       if (on) {
-        this.orig ??= t.slice();
+        this.orig ??= t.slice(); N.cooked = () => sys('ioctl', this.fd, C.TCSETS, this.orig);
         v.setUint32(0, v.getUint32(0, true) & ~(C.BRKINT | C.ICRNL | C.INPCK | C.ISTRIP | C.IXON), true); v.setUint32(4, v.getUint32(4, true) | C.ONLCR, true);
         v.setUint32(8, v.getUint32(8, true) | C.CS8, true); v.setUint32(12, v.getUint32(12, true) & ~(C.ECHO | C.ICANON | C.IEXTEN | C.ISIG), true);
         t[17 + 6] = 1; t[17 + 5] = 0;
@@ -160,10 +181,10 @@ const build = (N) => {
   }
   // A datagram socket: recvfrom per POLLIN for onmessage(nread, handle, buf, rinfo); sendto (or write when connected) answers n + 1 for a synchronous send, as dgram expects.
   class UDP {
-    fd = -1; reading = false; refed = true;
-    arm() { if (this.fd >= 0) N.watch(this.fd, this.reading ? 1 : 0, () => this.recv(), this); }
+    fd = -1; flowing = false; refed = true;
+    arm() { if (this.fd >= 0) N.watch(this.fd, this.flowing ? 1 : 0, () => this.recv(), this); }
     recv() {
-      for (; this.reading && this.fd >= 0;) {
+      for (; this.flowing && this.fd >= 0;) {
         const a = new Uint8Array(128), l = new Uint32Array([128]), n = sys('recvfrom', this.fd, RB, 65536, 0, a, l);
         if (n === -C.EAGAIN) return;
         if (n < 0) return this.onmessage(n, this);
@@ -183,14 +204,14 @@ const build = (N) => {
     connect(ip, port) { const v6 = ip.includes(':'), e = this.fdOf(v6); if (e < 0) return e; const sa = v6 ? sa6(ip, port) : sa4(ip, port); return sys('connect', this.fd, sa, sa.length); }
     disconnect() { return sys('connect', this.fd, new Uint8Array(16), 16); }
     send(req, list, n, ...r) {
-      const [port, ip, hasCb] = r.length === 3 ? r : [0, null, r[0]];
+      const [port, ip] = r.length === 3 ? r : [0, null, r[0]];
       if (this.fd < 0) return -C.EBADF;
       const data = N.join(list);
       const res = ip ? (ip.includes(':') ? sendto(this.fd, data, sa6(ip, port)) : sendto(this.fd, data, sa4(ip, port))) : sys('write', this.fd, data, data.length);
       return res < 0 ? res : res + 1;
     }
-    recvStart() { if (this.fd < 0) return -C.EBADF; this.reading = true; this.arm(); return 0; }
-    recvStop() { this.reading = false; this.arm(); return 0; }
+    recvStart() { if (this.fd < 0) return -C.EBADF; this.flowing = true; this.arm(); return 0; }
+    recvStop() { this.flowing = false; this.arm(); return 0; }
     open(fd) { this.fd = fd; return 0; }
     getsockname(out) { return sname(this.fd, out, 0); }
     getpeername(out) { return sname(this.fd, out, 1); }
@@ -209,80 +230,106 @@ const build = (N) => {
     dropMembership(mc, iface) { return this.membership(C.IP_DROP_MEMBERSHIP, mc, iface); }
     addSourceSpecificMembership() { return this.fd < 0 ? -C.EINVAL : -C.ENOSYS; }
     dropSourceSpecificMembership() { return this.fd < 0 ? -C.EINVAL : -C.ENOSYS; }
-    close(cb) { if (this.fd >= 0) { N.watch(this.fd, 0); sys('close', this.fd); this.fd = -1; } this.reading = false; N.later(() => cb?.call(this)); }
+    close(cb) { if (this.fd >= 0) { N.watch(this.fd, 0); sys('close', this.fd); this.fd = -1; } this.flowing = false; N.later(() => cb?.call(this)); }
   }
   const sendto = (fd, data, sa) => sys('sendto', fd, data, data.length, 0, sa, sa.length);
   // The handle methods both stream and datagram handles have.
-  const handleMethods = { ref() { this.refed = true; }, unref() { this.refed = false; }, hasRef() { return this.refed; }, getAsyncId() { return this.aid ??= ++aid; } };
+  const handleMethods = { ref() { this.refed = true; }, unref() { this.refed = false; }, hasRef() { return this.refed; }, getAsyncId() { return this.aid ??= N.nextId(); } };
   Object.assign(Stream.prototype, handleMethods);
   Object.assign(UDP.prototype, handleMethods);
   const isTTY = (fd) => sys('ioctl', fd, C.TCGETS, new Uint8Array(36)) === 0;
 
   const sname = (fd, out, peer) => { const a = new Uint8Array(128), l = new Uint32Array([128]), r = sys(peer ? 'getpeername' : 'getsockname', fd, a, l); if (r < 0) return r; Object.assign(out, parseSA(a)); return 0; };
-  // Names: IP literals, then /etc/hosts, then one A and/or AAAA question to the first resolv.conf nameserver.
-  const dnsPacket = (id, name, ty) => { const p = [id >> 8, id & 255, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]; for (const l of name.split('.')) if (l) { const e = enc(l); p.push(e.length, ...e); } p.push(0, 0, ty, 0, 1); return Uint8Array.from(p); };
+  // Names: IP literals, then /etc/hosts, then the nameservers of resolv.conf. ask() puts one question and reads every kind of record.
+  const RR = { A: 1, NS: 2, CNAME: 5, SOA: 6, PTR: 12, MX: 15, TXT: 16, AAAA: 28, SRV: 33, NAPTR: 35, TLSA: 52, ANY: 255, CAA: 257 }, KIND = Object.fromEntries(Object.entries(RR).map(([k, v]) => [v, k]));
+  const RCODE = [undefined, 'EFORMERR', 'ESERVFAIL', 'ENOTFOUND', 'ENOTIMP', 'EREFUSED'];
+  const dnsPacket = (id, name, ty) => Uint8Array.from([id >> 8, id & 255, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, ...name.split('.').flatMap((l) => l ? [l.length, ...enc(l)] : []), 0, ty >> 8, ty & 255, 0, 1]);
   const parseDns = (b) => {
-    const u = (o) => b[o] << 8 | b[o + 1], addrs = []; let o = 12;
-    const name = () => { for (;;) { const c = b[o]; if (c === 0) { o++; return; } if (c >= 192) { o += 2; return; } o += c + 1; } };
-    for (let i = u(4); i > 0; i--) { name(); o += 4; }
-    for (let i = u(6); i > 0; i--) { name(); const ty = u(o), at = o + 10; if (ty === 1) addrs.push([...b.subarray(at, at + 4)].join('.')); else if (ty === 28) addrs.push(f6(b.subarray(at, at + 16))); o = at + u(o + 8); }
-    return { id: u(0), addrs };
+    let o = 0; const bad = () => { throw new RangeError('DNS'); }, take = (n) => o + n > b.length ? bad() : b.subarray(o, o += n), num = (n) => take(n).reduce((v, x) => v * 256 + x, 0), str = (n) => String.fromCharCode(...take(n)), text = () => str(num(1));
+    const name = () => { const out = []; let back = 0; for (;;) { const c = num(1); if (c === 0) break; if (out.length > 127) bad(); if (c < 192) out.push(str(c).replace(/[.\\]/g, '\\$&')); else { const to = (c & 63) << 8 | num(1); if (to >= o - 2) bad(); back ||= o; o = to; } } o = back || o; return out.join('.'); };
+    const read = {
+      A: () => [...take(4)].join('.'), AAAA: () => f6(take(16)), NS: name, CNAME: name, PTR: name, TXT: (end) => { const l = []; while (o < end) l.push(text()); return l; },
+      SOA: () => ({ nsname: name(), hostmaster: name(), serial: num(4), refresh: num(4), retry: num(4), expire: num(4), minttl: num(4) }), MX: () => { const priority = num(2); return { exchange: name(), priority }; },
+      SRV: () => { const priority = num(2), weight = num(2), port = num(2); return { name: name(), port, priority, weight }; }, NAPTR: () => { const order = num(2), preference = num(2); return { flags: text(), service: text(), regexp: text(), replacement: name(), order, preference }; },
+      TLSA: (end) => ({ certUsage: num(1), selector: num(1), match: num(1), data: take(end - o).slice().buffer }), CAA: (end) => { const critical = num(1), tag = text(); return { critical, [tag]: str(end - o) }; },
+    };
+    const id = num(2), flags = num(2), asked = num(2), n = num(2), records = []; o = 12; for (let i = 0; i < asked; i++) { name(); take(4); }
+    for (let i = 0; i < n && !(flags & 512); i++) { name(); const kind = KIND[num(2)]; take(2); const ttl = num(4) | 0, end = num(2) + o; if (read[kind]) records.push({ kind, ttl, v: read[kind](end) }); o = end; take(0); }
+    return { id, cut: flags & 512, err: flags & 15 ? RCODE[flags & 15] ?? 'EBADRESP' : undefined, records };
   };
-  // One UDP socket, one question per type; done(err, [addresses per type in the order asked]).
-  const dnsQuery = (ns, name, types, done) => {
-    const v6 = ns.includes(':'), fd = sock(v6 ? C.AF_INET6 : C.AF_INET, C.SOCK_DGRAM);
-    if (fd < 0) return done(fd, []);
-    const sa = v6 ? sa6(ns, 53) : sa4(ns, 53), res = {};
-    const fin = (err) => { N.watch(fd, 0); sys('close', fd); clearTimeout(t); done(err, types.map((_, i) => res[i] ?? [])); };
-    const t = N.require('timers').setTimeout(() => fin(C.UV__EAI_AGAIN), 5000);
-    types.forEach((ty, i) => { const q = dnsPacket(i + 1, name, ty); sys('sendto', fd, q, q.length, 0, sa, sa.length); });
-    N.watch(fd, 1, () => {
-      for (;;) {
-        const b = new Uint8Array(1500), a = new Uint8Array(128), l = new Uint32Array([128]), n = sys('recvfrom', fd, b, 1500, 0, a, l);
-        if (n === -C.EAGAIN) return;
-        if (n < 0) return fin(n);
-        const r = parseDns(b.subarray(0, n)), i = r.id - 1;
-        if (i >= 0 && i < types.length && !(i in res)) { res[i] = r.addrs; if (Object.keys(res).length === types.length) return fin(0); }
-      }
-    });
+  const conf = () => {
+    const r = { servers: [], search: [], ndots: 1, timeout: 5, attempts: 2 };
+    for (const l of txt('/etc/resolv.conf').split('\n')) { const [k, ...v] = l.trim().split(/\s+/); if (k === 'nameserver') r.servers.push([v[0].replace(/%.*/, ''), 53]); else if (k === 'search' || k === 'domain') r.search = v; else if (k === 'options') for (const x of v) { const [a, b] = x.split(':'); if (b && typeof r[a] === 'number') r[a] = +b; } }
+    if (!r.servers.length) r.servers.push(['127.0.0.1', 53]); return r;
   };
-  const hostsOf = (host, fam) => txt('/etc/hosts').split('\n').map((l) => l.replace(/#.*/, '').trim().split(/\s+/))
-    .filter((p) => p.length > 1 && p.slice(1).some((n) => n.toLowerCase() === host.toLowerCase())).map((p) => p[0])
-    .filter((ip) => fam === 0 || (fam === 6) === ip.includes(':'));
-  const nameservers = () => txt('/etc/resolv.conf').split('\n').filter((l) => /^nameserver\s/.test(l)).map((l) => l.split(/\s+/)[1]);
-  // queryA and queryAaaa: one question, the records as strings (ENODATA when there are none).
-  const query1 = (req, name, ty) => { const ns = nameservers(); if (!ns.length) return C.UV__EAI_NONAME; dnsQuery(ns[0], name, [ty], (err, per) => N.later(() => req.oncomplete(err, err ? undefined : per[0].length ? per[0] : undefined, undefined))); return 0; };
+  class ChannelWrap {
+    constructor(timeout = -1, tries = 4, max = -1) { this.timeout = timeout < 0 ? 2000 : timeout; this.tries = tries; this.max = max > 0 ? max : Infinity; this.asked = new Set(); this.local = []; }
+    getServers() { return (this.servers ?? conf().servers).map((s) => [...s]); }
+    setServers(list) { if (this.asked.size) return 1; this.servers = list.map((s) => s.slice(1)); return 0; }
+    setLocalAddress(a, b) { const v6 = [a, b].filter((x) => x !== undefined).map((x) => { if (!p4(x) && !p6(x)) throw new (N.require('internal/errors').codes.ERR_INVALID_ARG_VALUE)('address', x, 'must be an IP address'); return x.includes(':'); }); if (v6[0] === v6[1]) throw new Error(`Cannot specify two IPv${v6[0] ? 6 : 4} addresses`); this.local = v6[0] ? [b, a] : [a, b]; }
+    cancel() { for (const end of [...this.asked]) end('ECANCELLED'); }
+    // done(error name, records): every server in turn, `tries` rounds, each round waiting twice as long; an answer that is cut comes again over TCP.
+    ask(host, type, done) {
+      const servers = this.getServers(), name = /^[\0-\x7f]*$/.test(host) ? host : N.require('url').domainToASCII(host), rnd = new Uint8Array(2); let at = 0, fd = -1, t, tcp;
+      const stop = () => { clearTimeout(t); tcp?.destroy(); tcp = undefined; if (fd >= 0) { N.watch(fd, 0); sys('close', fd); fd = -1; } }, end = (err, records) => { stop(); this.asked.delete(end); done(err, records); };
+      this.asked.add(end); if (name.length > 254 || /[^.]{64}|\.\.|^\../.test(name)) return end('EBADNAME'); if (/\.onion\.?$/i.test(name)) return end('ENOTFOUND'); sys('getrandom', rnd, 2, 0); const id = rnd[0] << 8 | rnd[1], q = dnsPacket(id, name, RR[type]);
+      const answer = (b) => {
+        let r; try { r = parseDns(b); } catch { return next('EBADRESP'); } if (r.id !== id) return; if (r.cut && !tcp) return overTcp();
+        if (r.err) return r.err === 'ENOTFOUND' ? end(r.err) : next(r.err); const own = type === 'ANY' ? r.records : r.records.filter((x) => x.kind === type); end(own.length ? undefined : 'ENODATA', own);
+      };
+      const overTcp = () => { const [ip, port] = servers[(at - 1) % servers.length], s = tcp = N.require('net').connect(port, ip); let got; s.on('error', () => { if (s === tcp) next('ECONNREFUSED'); }).on('data', (d) => { got = got ? N.require('buffer').Buffer.concat([got, d]) : d; if (got.length > 1 && got.length >= 2 + got.readUInt16BE(0)) answer(got.subarray(2, 2 + got.readUInt16BE(0))); }); s.write(Uint8Array.from([0, q.length, ...q])); };
+      const next = (why) => {
+        stop(); if (at === this.tries * servers.length) return end(why); const [ip, port] = servers[at % servers.length], v6 = ip.includes(':'), sa = v6 ? sa6(ip, port) : sa4(ip, port), own = this.local[+v6], wait = this.timeout * 2 ** Math.floor(at++ / servers.length);
+        fd = sock(v6 ? C.AF_INET6 : C.AF_INET, C.SOCK_DGRAM); if (fd < 0) return next('ECONNREFUSED'); if (own) { const from = v6 ? sa6(own, 0) : sa4(own, 0); sys('bind', fd, from, from.length); }
+        if (sys('connect', fd, sa, sa.length) < 0 || sys('write', fd, q, q.length) < 0) return next('ECONNREFUSED'); const mine = fd;
+        t = N.require('timers').setTimeout(() => next('ETIMEOUT'), Math.min(wait, this.max));
+        N.watch(fd, 1, () => { while (fd === mine) { const b = new Uint8Array(65535), n = sys('read', fd, b, b.length); if (n === -C.EAGAIN) return; if (n < 0) return next('ECONNREFUSED'); answer(b.subarray(0, n)); } });
+      };
+      next('ECONNREFUSED');
+    }
+    getHostByAddr(req, ip) { if (!p4(ip) && !p6(ip)) return -C.EINVAL; this.reverse(ip, (err, names) => N.later(() => req.oncomplete(err, names), req)); return 0; }
+    reverse(ip, done) {
+      const known = hosts().filter((p) => p[0] === ip).flatMap((p) => p.slice(1)); if (known.length) return done(undefined, known);
+      this.ask(p4(ip) ? ip.split('.').reverse().join('.') + '.in-addr.arpa' : Array.from(p6(ip), (x) => (x + 256).toString(16).slice(1)).join('').split('').reverse().join('.') + '.ip6.arpa', 'PTR', (err, rs) => done(err, rs?.map((r) => r.v)));
+    }
+  }
+  const any = ({ kind: type, ttl, v }) => type === 'A' || type === 'AAAA' ? { address: v, ttl, type } : type === 'TXT' ? { entries: v, type } : typeof v === 'string' ? { value: v, type } : { ...v, type };
+  for (const type in RR) ChannelWrap.prototype['query' + type[0] + type.slice(1).toLowerCase()] = function (req, name) { this.ask(name, type, (err, rs) => N.later(() => err ? req.oncomplete(err) : req.oncomplete(0, type === 'ANY' ? rs.map(any) : type === 'SOA' ? rs[0].v : rs.map((r) => r.v), rs.map((r) => r.ttl)), req)); return 0; };
+  const hosts = () => txt('/etc/hosts').split('\n').map((l) => l.replace(/#.*/, '').trim().split(/\s+/)).filter((p) => p.length > 1);
+  const system = () => { const { timeout, attempts } = conf(); return new ChannelWrap(timeout * 1000, attempts, timeout * 1000); };
   const getaddrinfo = (req, host, fam, hints, order) => {
-    const done = (err, list) => N.later(() => req.oncomplete(err, list));
-    if (host.length > 253 || host.split('.').some((l) => l.length > 63)) { done(C.UV__EAI_NONAME, []); return 0; }
-    if (/:/.test(host) || p4(host)) { done(0, [host]); return 0; }
-    const hit = hostsOf(host, fam);
-    if (hit.length) { done(0, hit); return 0; }
-    const ns = nameservers();
-    if (!ns.length) { done(C.UV__EAI_NONAME, []); return 0; }
-    const types = fam === 4 ? [1] : fam === 6 ? [28] : [1, 28];
-    dnsQuery(ns[0], host, types, (err, per) => {
-      const list = (order === 2 ? per.reverse() : per).flat();
-      done(err || (list.length ? 0 : C.UV__EAI_NONAME), list);
-    });
-    return 0;
+    const done = (err, list) => { N.later(() => req.oncomplete(err, list), req); return 0; };
+    if (host.length > 253 || host.split('.').some((l) => l.length > 63)) return done(C.UV__EAI_NONAME, []);
+    if (/:/.test(host) || p4(host)) return done(0, [host]);
+    const hit = hosts().filter((p) => p.slice(1).some((n) => n.toLowerCase() === host.toLowerCase())).map((p) => p[0]).filter((ip) => fam === 0 || (fam === 6) === ip.includes(':')); if (hit.length) return done(0, hit);
+    const { search, ndots } = conf(), more = search.map((s) => host + '.' + s), names = host.endsWith('.') ? [host] : host.split('.').length > ndots ? [host, ...more] : [...more, host], types = fam === 4 ? ['A'] : fam === 6 ? ['AAAA'] : order === 2 ? ['AAAA', 'A'] : ['A', 'AAAA'], channel = system();
+    const look = (i, code) => { const per = []; let left = types.length; types.forEach((type, k) => channel.ask(names[i], type, (err, rs) => {
+      per[k] = rs?.map((r) => r.v) ?? []; if (err && !/^E(NODATA|NOTFOUND|BADNAME)$/.test(err)) code = C.UV__EAI_AGAIN; if (--left) return;
+      const list = per.flat(); if (list.length) done(0, list); else if (i + 1 < names.length) look(i + 1, code); else done(code, []);
+    })); };
+    look(0, C.UV__EAI_NONAME); return 0;
   };
+  const getnameinfo = (req, ip, port) => { system().reverse(ip, (err, names) => N.later(() => err ? req.oncomplete(/^E(NODATA|NOTFOUND)$/.test(err) ? C.UV__EAI_NONAME : C.UV__EAI_AGAIN) : req.oncomplete(0, names[0], new RegExp(`^(\\S+)\\s+${port}/tcp`, 'm').exec(txt('/etc/services'))?.[1] ?? String(port)), req)); return 0; };
   const cares = {
-    ChannelWrap: class ChannelWrap { constructor() {} getServers() { return nameservers().map((ip) => [ip, 53]); } setServers() { return 0; } setLocalAddress() {} cancel() {} },
-    GetAddrInfoReqWrap: class GetAddrInfoReqWrap {}, GetNameInfoReqWrap: class GetNameInfoReqWrap {}, QueryReqWrap: class QueryReqWrap {},
-    getaddrinfo, getnameinfo: () => -C.ENOSYS,
+    ChannelWrap, GetAddrInfoReqWrap: class GetAddrInfoReqWrap {}, GetNameInfoReqWrap: class GetNameInfoReqWrap {}, QueryReqWrap: class QueryReqWrap {},
+    getaddrinfo, getnameinfo, strerror: () => 'There are pending queries.',
     canonicalizeIP: (ip) => (p4(ip) ? ip : p6(ip) ? f6(p6(ip)) : undefined),
     convertIpv6StringToBuffer: (ip) => p6(ip) ?? null,
   };
-  cares.ChannelWrap.prototype.queryA = function (req, name) { return query1(req, name, 1); };
-  cares.ChannelWrap.prototype.queryAaaa = function (req, name) { return query1(req, name, 28); };
-  for (const m of ['queryAny', 'queryCaa', 'queryCname', 'queryMx', 'queryNs', 'queryTxt', 'querySrv', 'queryPtr', 'queryNaptr', 'querySoa', 'getHostByAddr']) cares.ChannelWrap.prototype[m] = () => -C.ENOSYS;
-  return { Stream, TCP, Pipe, TTY, UDP, isTTY, cares, addr: { sa4, sa6, p4, p6 } };
+  /** A handle over a JavaScript stream (js_stream_socket.js): that file sets on... and calls the rest. */
+  class JSStream extends StreamBase {
+    writeBytes(req, b) { this.bytesWritten += b.length; const r = this.onwrite(req, [N.require('buffer').Buffer.from(b)]); N.streamState[2] = b.length; N.streamState[3] = 1; return r; } // onwrite may write elsewhere
+    shutdown(req) { return this.onshutdown(req); } readStart() { return this.onreadstart(); } readStop() { return this.onreadstop(); }
+    finishWrite(req, status) { req.oncomplete(status, this, undefined); } finishShutdown(req, status) { req.oncomplete(status, this, undefined); }
+    readBuffer(b) { this.give(b.length, N.u8(b)); } emitEOF() { this.give(C.UV__EOF); }
+  }
+  return { JSStream, Stream, TCP, Pipe, TTY, UDP, isTTY, cares, addr: { sa4, sa6, p4, p6 } };
 };
 const core = (N) => (N.netCore ??= build(N));
 
 export default {
   stream_wrap: (N) => ({ ...N.K.pick(['kReadBytesOrError', 'kArrayBufferOffset', 'kBytesWritten', 'kLastWriteWasAsync']), streamBaseState: N.streamState ??= new Int32Array(5), WriteWrap: class WriteWrap {}, ShutdownWrap: class ShutdownWrap {}, LibuvStreamWrap: core(N).Stream }),
+  js_stream: (N) => ({ JSStream: core(N).JSStream }),
   tcp_wrap: (N) => ({ TCP: core(N).TCP, TCPConnectWrap: class TCPConnectWrap {}, constants: N.K.pick(['SOCKET', 'SERVER', 'UV_TCP_IPV6ONLY', 'UV_TCP_REUSEPORT']) }),
   pipe_wrap: (N) => ({ Pipe: core(N).Pipe, PipeConnectWrap: class PipeConnectWrap {}, constants: N.K.pick(['SOCKET', 'SERVER', 'IPC', 'UV_READABLE', 'UV_WRITABLE']) }),
   udp_wrap: (N) => ({ UDP: core(N).UDP, SendWrap: class SendWrap {}, constants: N.K.pick(['UV_UDP_IPV6ONLY', 'UV_UDP_REUSEADDR', 'UV_UDP_REUSEPORT']) }),

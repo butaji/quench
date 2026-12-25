@@ -44,4 +44,4 @@ const rest = (x, y) => x % y;
 const rests = [[1.5, 4294967296, 1.5], [1, 0.75, 0.25], [5e9, 3, 2], [-1.5, 1, -0.5], [1.5, Infinity, 1.5], [7, 0, NaN], [Infinity, 2, NaN], [-4, 2, -0], [1, 9007199254740991, 1]];
 for (let r = 0; r < 20000; r++) { const [x, y, want] = rests[r % rests.length]; if (!Object.is(rest(x, y), want)) throw new Error(x + " % " + y + " gave " + rest(x, y)); }
 try { for (const u of [null]) u.name; throw new Error("null was read"); } catch (e) { same(e.message, "Cannot read properties of null (reading 'name')"); }
-print("js hot function ok");
+console.log("js hot function ok");

@@ -1,4 +1,3 @@
-(define (cs-then how run rest) (case how ((on) (cs-on run rest)) ((off) run) (else (cs-seq run rest))))
 (define (flow-either a b) (-> (sym sym) sym) (if (%eq? a b) a (quote some)))
 (define (flow-seq ss so)
   (if (%null? ss) so

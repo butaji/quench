@@ -1,0 +1,16 @@
+import { twice } from "esm";
+import { thrice, kind } from "cjs";
+import hi from "mixed";
+import { four } from "@scope/deep/four";
+import star, { sum, seen } from "star";
+import { join, basename } from "node:path";
+import { randomUUID } from "node:crypto";
+const sure = (ok: boolean, what: string): void => { if (!ok) throw new Error(what); };
+const n: number = twice(2) + thrice(2) + four;
+sure(n === 14, "calls into packages");
+sure(kind === "objectstring", "what a CommonJS module sees");
+sure(hi("x") === "hi x", "a function as the whole module");
+sure(star.sum === 3 && sum === 3 && seen === 1, "a circle of CommonJS modules");
+sure(join("a", "../b", basename("/x/c.ts", ".ts")) === "b/c" && randomUUID().length === 36, "path and crypto");
+sure(new TextDecoder().decode(new TextEncoder().encode("é")) === "é", "text coding");
+queueMicrotask(() => { console.log("holds"); });

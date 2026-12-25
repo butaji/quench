@@ -21,6 +21,7 @@ function dflt(a, b = 4) { a = 5; return arguments[0] + ":" + arguments.length + 
 function live(a) { arguments[0] = 7; const x = a; a = 8; return x + "" + arguments[0]; } each(() => live(1), "78", "both ways");
 function lateIndex(a, b) { return arguments[(a = 5, 0)] + arguments[(b = 6, 1)]; } each(() => lateIndex(1, 2), "11", "index with a write");
 function later(a) { const f = () => arguments; a = 3; return f; } same(later(1, 2)()[0], 3, "kept by an arrow"); { const f = later(1); same(f(), f(), "one object"); }
+function whole(a) { const q = () => 1; q(); return arguments; } same(whole(5, 6)[0], 5, "handed out beside an arrow");
 function inner(a) { return (() => arguments[0] + arguments.length)(); } each(() => inner(4, 5), "6", "from an arrow");
 function id() { return arguments === arguments; } each(id, "true", "itself");
 function shape() { const d = Object.getOwnPropertyDescriptor(arguments, "length"); return str.call(arguments) + Object.keys(arguments) + d.enumerable + d.value + Object.getOwnPropertyNames(arguments) + typeof arguments + (arguments.callee === shape) + (arguments instanceof Object) + JSON.stringify(arguments); }

@@ -6,4 +6,4 @@ Object.defineProperty(globalThis,'Q',{value:9,configurable:true,writable:true});
 (0,eval)('var Q2=1'); (0,eval)('Q=5'); out.push(t());
 if (out.join() !== "ReferenceError,1,1,2,ReferenceError,7,7,9,9,5") throw new Error(out.join());
 function m(){ return Math } m(); m(); if (m() !== Math) throw 1;
-print("js global reads ok");
+console.log("js global reads ok");

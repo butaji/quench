@@ -1,4 +1,4 @@
-assert(arg[1] == "x.lua" and arg[2] == "two words" and #arg == 2)
+assert(arg[0]:match("aot%.lua$") and arg[1] == "x.lua" and arg[2] == "two words" and #arg == 2)
 local ok, e = pcall(function() local t = nil; return t.x end)
 assert(not ok and e:find("aot.lua:2:", 1, true), e)
 assert(load("return 6 * 7")() == 42)

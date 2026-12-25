@@ -28,6 +28,7 @@
   (if (%load (prog) S-FIN-NOW) 0
       (let ((n (len (gc-fins))))
         (if (%eq n 0) 0 (begin (%store (prog) S-FIN-NOW #t) (fin-run! n) (%store (prog) S-FIN-NOW #f) 0)))))
+(define (fin-all!) (begin (fin-drain!) (fin-close-from (%load (prog) S-FIN-LAST))))
 (define (fin-close-from i) (if (%lt 0 i) (fin-close-down i) 0))
 (define (fin-close-down i)
   (let ((o (raw-get (%load (prog) S-FIN-ORDER) i)))
@@ -36,7 +37,7 @@
 (define (gc-option opt this)
   (cond ((%eq? opt "collect") (gc-cycle 0))
         ((%eq? opt "step") (gc-cycle #t))
-        ((%eq? opt "count") (list1 (%fdiv (%i2f (%add (gc-st S-LIVE) (gc-used))) GC-KB)))
+        ((%eq? opt "count") (list1 (%fdiv (%i2f (gc-used)) GC-KB)))
         ((%eq? opt "isrunning") (list1 (%load (prog) S-GC-ON)))
         (else (gc-action opt this))))
 (define (gc-action opt this)

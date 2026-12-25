@@ -37,9 +37,9 @@
   (if (if (ts? t) (not (typed? t)) 0) (%cons (un-noted-all ps) (with-notes ps (result-note ps) body)) (%cons ps body)))
 (define (ts-noted-arrow ps r) (-> ((seq Target) (pair Expr Token)) (pair Expr Token))
   (match (%car r)
-    ((Arrow bare body expr async text)
+    ((Arrow bare body expr async text _)
      (if (if (%null? (note-words ps 1)) (%null? (note-words ps 2)) 0) r
-         (%cons (Arrow bare (with-notes ps 0 (if expr (map returned-stmt body) body)) 0 async text) (%cdr r))))
+         (%cons (arrow-of bare (with-notes ps 0 (if expr (map returned-stmt body) body)) 0 async text) (%cdr r))))
     (else r)))
 (define (returned-stmt s) (-> (Stmt) Stmt) (match s ((ExprStmt e line) (Return e line)) (else s)))
 
@@ -56,4 +56,4 @@
   (match m ((TMem _ name ty _ _) (if (%null? ty) acc (if (%eq (note-of ty) note) (%cons (Word name) acc) (noted-names ty note acc))))))
 
 (define (ts-prop-fields f) (-> (Expr) (seq MemberDef))
-  (match f ((FuncExpr _ ps _ _ _ _ _) (fold (fn (name out) (%cons (MemberDef (str-of (quote field)) (Text name) (quote ()) 0 0) out)) (quote ()) (ts-props ps))) (else (quote ()))))
+  (match f ((FuncExpr _ ps _ _ _ _ _ _) (fold (fn (name out) (%cons (member-def (str-of (quote field)) (Text name) (quote ()) 0 0) out)) (quote ()) (ts-props ps))) (else (quote ()))))

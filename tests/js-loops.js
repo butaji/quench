@@ -27,4 +27,4 @@ for (let r = 0; r < 2; r++) {
   same(new Box().fill(), 120000);
   same(strings(), "60000pqr");
 }
-print("js loops ok");
+console.log("js loops ok");

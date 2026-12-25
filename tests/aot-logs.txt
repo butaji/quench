@@ -1,0 +1,7 @@
+function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); } console.log(fib(15)); console.log(-0, 1, "%d", true, null, undefined, 1e21, 0.1 + 0.2);
+let s = 0; for (let i = 0; i < 9; i++) s += i * 2; console.log(s, Math.sqrt(s), typeof s); const f = (x) => x; console.log(+f(3), f(1) < 2);
+function id(x) { return x; } console.log(id(1)); console.log(id([1, 2])); let q = 1; q = { a: q }; console.log(q);
+let m = "a%d"; console.log(m, 1); let n = 2; n += "%d"; console.log(n, 1); let b = 5n, c = b * b; console.log(c, -b);
+function g(x) { return x; } const h = g; console.log(h({ a: 1 })); function k(v) { console.log(v); } [[1]].forEach(k); function a() { return arguments; } console.log(a(1)[0]);
+var o = 1; eval("o = [1]"); console.log(o);
+let x = 1; x &&= [2]; console.log(x, 1); const { z = [3] } = {}; console.log(z); function d(p = [5]) { return p; } console.log(d()); async function w() { return 1; } console.log(w());

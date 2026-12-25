@@ -1,0 +1,1 @@
+let bad=0;for(let r=0;r<300;r++){let a=[1,2,3,4,5,6,7,8];let o=a.splice({valueOf(){a.length=2;return 1}},5);if(a.length>8)bad++;let c=[1,2,3,4];c.concat({get length(){c.length=0;return 2},[Symbol.isConcatSpreadable]:true});let s=[1,2,3,4,5].slice({valueOf(){return 1}},4);if(s.length!==3)bad++}print(bad===0?"ok":bad)

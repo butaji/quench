@@ -57,5 +57,20 @@
     ((Apply f es) (free-names of f bound (free-in-all of es bound acc))) ((Reset b) (free-names of b bound acc))))
 (define (free-in-all of es bound acc) (-> ((-> (sym) (or sym nil)) (seq Expr) (seq sym) (seq sym)) (seq sym))
   (fold (fn (e a) (free-names of e bound a)) acc es))
-(define (holds-name? x e) (-> (sym Expr) truth) (pair? (free-names (fn (y) (if (%eq? x y) y (quote ()))) e (quote ()) (quote ()))))
+(define (holds-name? x e) (-> (sym Expr) truth)
+  (match e
+    ((Name y) (%eq? x y)) ((Lit _) #f) ((Fun ps b) (if (mem? x ps) #f (holds-name? x b))) ((Shift k b) (if (%eq? k x) #f (holds-name? x b)))
+    ((Let bs b) (if (any? (fn (c) (%eq? (bind-name c) x)) bs) #f (if (any? (fn (c) (holds-name? x (bind-value c))) bs) #t (holds-name? x b))))
+    ((If a b c) (if (holds-name? x a) #t (if (holds-name? x b) #t (holds-name? x c)))) ((Do es) (any? (fn (a) (holds-name? x a)) es)) ((Op _ es) (any? (fn (a) (holds-name? x a)) es))
+    ((Apply f es) (if (holds-name? x f) #t (any? (fn (a) (holds-name? x a)) es))) ((Reset b) (holds-name? x b))))
 (define (is-name? x e) (-> (sym Expr) truth) (match e ((Name y) (%eq? x y)) (else #f)))
+; What runs once, at the start: a pair of constants there is a constant, and lies in the image.
+(define (once-run e) (-> (Expr) Expr)
+  (match e
+    ((Let bs b) (Let (map once-bind bs) (once-run b)))
+    ((Apply f es) (Apply (match f ((Fun ps b) (Fun ps (once-run b))) (else f)) (map once-run es)))
+    ((Op op es) (let ((ks (map once-run es))) (if (%eq? op (quote %cons)) (once-pair ks) (Op op ks))))
+    (else e)))
+(define (once-bind b) (-> (Bind) Bind) (match b ((Bind x e) (Bind x (once-run e)))))
+(define (once-pair es) (-> ((seq Expr)) Expr)
+  (if (if (pair? es) (pair? (%cdr es)) #f) (match (%car es) ((Lit x) (match (%car (%cdr es)) ((Lit y) (Lit (%cons x y))) (else (Op (quote %cons) es)))) (else (Op (quote %cons) es))) (Op (quote %cons) es)))

@@ -68,7 +68,7 @@
 (define (dtx-frac-text sub digits)
   (let ((d (if (= digits DIGITS-AUTO) (dtx-trim sub FRACTION-DIGITS) digits)))
     (if (= d 0) EMPTY
-        (%symbytes (%cons 46 (digits-codes (%div sub (big-ipow10 (- FRACTION-DIGITS d))) d (quote ())))))))
+        (%symbytes (%cons 46 (digits-codes (%div sub (pow10 (- FRACTION-DIGITS d))) d (quote ())))))))
 (define (dtx-syntax) (throw-range (quote invalid-duration-string)))
 (define (dtx-zeros) (DtxBag 0 0 0 0 0 0 0 0 0 0 0))
 (define (dtx-end b at) (match b ((DtxBag y m w d h mi s ms us ns _) (DtxBag y m w d h mi s ms us ns at))))
@@ -102,7 +102,7 @@
 (define (dtx-point? c) (if (= c 46) #t (= c 44)))
 (define (dtx-frac-slot? slot last) (if (<= U-HOUR slot) (if (<= slot U-SECOND) (< last slot) #f) #f))
 (define (dtx-frac-ns acc n slot)
-  (match (sb-divmod (sb-mul (sb-of-num acc) (sb-of (unit-ns slot))) (sb-of (big-ipow10 n)))
+  (match (sb-divmod (sb-mul (sb-of-num acc) (sb-of (unit-ns slot))) (sb-of (pow10 n)))
     ((SbDiv q _) (sb-int q))))
 (define (dtx-spread b rest u)
   (if (> u U-NS) b

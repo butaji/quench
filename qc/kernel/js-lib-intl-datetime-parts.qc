@@ -1,7 +1,6 @@
 (data DtfFields (DtfFields (year int dtf-f-year) (month int dtf-f-month) (day int dtf-f-day) (wd int dtf-f-wd) (hour int dtf-f-hour) (minute int dtf-f-minute) (second int dtf-f-second) (ms int dtf-f-ms) (era (or sym nil) dtf-f-era) (key (or sym nil)) (leap bool dtf-f-leap) (t int dtf-f-t) (off int dtf-f-off)))
 (define (dtf-fdiv n d) (let ((q (%div n d))) (if (%lt n (%mul q d)) (%sub q 1) q)))
 (define (dtf-fmod n d) (%sub n (%mul (dtf-fdiv n d) d)))
-(define (dtf-abs n) (if (%lt n 0) (%sub 0 n) n))
 (define (dtf-civil z0)
   (let* ((z (%add z0 719468)) (era (dtf-fdiv z 146097)) (doe (%sub z (%mul era 146097)))
          (yoe (%div (%sub (%add (%sub doe (%div doe 1460)) (%div doe 36524)) (%div doe 146096)) 365))

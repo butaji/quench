@@ -10,7 +10,7 @@
 (define (intl-alnum? c) (if (cldr-alpha? c) #t (intl-digit? c)))
 (define (intl-upper-code c) (if (cldr-alpha? c) (if (%lt c 97) c (%sub c 32)) c))
 (define (intl-all? s p) (intl-all-go s p 0 (%byte-len s)))
-(define (intl-all-go s p i n) (if (%eq? i n) #t (if (p (%symbyte s i)) (intl-all-go s p (%add i 1) n) #f)))
+(define (intl-all-go s p i n) (if (%le n i) #t (if (p (%symbyte s i)) (intl-all-go s p (%add i 1) n) #f)))
 (define (intl-in-range? n lo hi) (if (%lt n lo) #f (if (%lt hi n) #f #t)))
 
 (define (intl-title s)
@@ -179,7 +179,7 @@
 
 (define (intl-get-canon t a) (-> (JSValue JSValue) JSObject) (mkarray (intl-canon-list a)))
 (define (intl-values-fn t k) (-> (JSValue JSValue) JSObject) (mkarray (intl-values-of (to-string k))))
-(define (intl-branded o brand) (-> (JSValue sym) bool) (bool (cls? o brand)))
+(define (intl-branded o brand) (-> (JSValue (class-name)) bool) (bool (cls? o brand)))
 
 (define (install-intl r g)
   (let ((I (plain-object-in r)))

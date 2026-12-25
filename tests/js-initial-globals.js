@@ -1,3 +1,7 @@
+// Fill the initial 16-slot table to its growth threshold, including collisions
+// at the last slot. A later script must keep the same lexical cells after growth.
+let startE = 1, startF = 2, startY = 3, startC = 4, startI = 5;
+const startB = 6, startN = 7, startO = 8, startZ = 9, startJ = 10, startK = 11;
 if (typeof unseenGlobal !== "undefined") throw Error("soft global read");
 let missing = false;
 try { unseenGlobal; } catch (e) { missing = e instanceof ReferenceError; }
@@ -40,5 +44,10 @@ delete globalThis.changingGlobal;
   try { $262.evalScript("var later;"); }
   catch (e) { rejected = e instanceof SyntaxError; }
   if (!rejected) throw Error("reused initial scope");
+  const names = "startE,startF,startY,startC,startI,startB,startN,startO,startZ,startJ,startK";
+  if ($262.evalScript("[" + names + "].join()") !== "1,2,3,4,5,6,7,8,9,10,11")
+    throw Error("lexical bindings lost during growth");
+  $262.evalScript("startF = startZ");
+  if (startF !== 9 || startE !== 1 || startY !== 3) throw Error("lexical cell alias");
   console.log("initial globals ok");
 })();

@@ -19,7 +19,7 @@
         (cond ((int? i) (dtf-clip-ms-int i))
               ((if (%feq i POSINF) #t (%feq i NINF)) (throw-range (quote out-of-range)))
               (else (let ((k (f2int i))) (if (%null? k) (throw-range (quote out-of-range)) (dtf-clip-ms-int k))))))))
-(define (dtf-clip-ms-int i) (if (%le (dtf-abs i) (dtf-max-time)) i (throw-range (quote out-of-range))))
+(define (dtf-clip-ms-int i) (if (%le (magnitude i) (dtf-max-time)) i (throw-range (quote out-of-range))))
 (define (dtf-wall-ms v kind)
   (case kind
     ((date) (dtf-iso-ms (date-slots v)))

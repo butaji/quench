@@ -64,7 +64,7 @@ function index() {
   const facts = json({ '@context': 'https://schema.org', '@type': 'Blog', name: 'Quench blog', url: blog,
     blogPost: newest.map((p) => ({ '@type': 'BlogPosting', headline: plain(p.title), url: p.url, datePublished: p.date })) });
   return fill(page, { title: 'Quench blog: one interpreter, every tier derived from it', url: blog, facts, type: 'website', published: '',
-    lead: 'Engineering notes from Quench: QuenchCode, partial evaluation and the Futamura projections, the Cranelift printer, and measuring against lua5.4, LuaJIT and C.',
+    lead: 'Engineering notes from Quench: QuenchCode, partial evaluation and the Futamura projections, the QS printer, and measuring against lua5.4, LuaJIT and C.',
     main: `${read('blog/hello.html')}<section class="frame cols-2" aria-label="Posts">\n${newest.map(card).join('')}${filler}\n</section>` });
 }
 

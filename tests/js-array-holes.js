@@ -16,4 +16,4 @@ class S extends Array{ set 1(v){log.push('S'+v)} } let q=new S(); put(q,0,1); pu
 Object.prototype[3]='o'; let y=[1,,3]; say(y[3], put(y,3,4), y.length); delete Object.prototype[3];
 const want=['37|38|1|TypeError|TypeError|TypeError|TypeError|TypeError|TypeError|1|1,9,3|1,7|10|5,,,,1,,,,,|ok','2 x P','1 x,S2','o ok 4'];
 if(out.join()!==want.join()) throw new Error(out.join('\n'));
-console.log('ok');
+console.log('js array holes ok');

@@ -33,4 +33,4 @@ function hit(o) { return o.hit; } out.push(hit(map), hit(map)); map.hit = 2; out
 let arr = [1]; function push(a) { return a.push(1); } push(arr); push(arr); arr.push = () => "own"; out.push(push(arr)); delete arr.push; out.push(push(arr));
 const want = 'a,a,b,b,c,b,b,a,a,a2,getter,getter,value,value,other,other,undefined,a2,a2,{"a":3,"b":4},{"a":4},5,{"a":6,"b":7},{"a":7},{"a":8,"b":9},undefined,undefined,undefined,5,6,1,1,2,1,own,4';
 if (out.join() !== want) throw new Error(out.join());
-print("js proto chain ok");
+console.log("js proto chain ok");

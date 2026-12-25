@@ -1,0 +1,6 @@
+(define (fill b i) (changes b) (if (%lt i 64) (begin (%store b i i) (fill b (%add i 1))) b))
+(define (places a i) (if (%lt i 64) (%cons (%add a (%mul 8 (%add i 1))) (places a (%add i 1))) ()))
+(define (renewed b l n) (if (%eq n 0) l (renewed b (places (%addr b) 0) (%sub n 1))))
+(define (right b l i n) (if (%null? l) n (right b (%cdr l) (%add i 1) (if (%eq? (%load b i) i) (if (%eq (%sub (%car l) (%addr b)) (%mul 8 (%add i 1))) (%add n 1) n) n))))
+(define (main) (let ((b (fill (%alloc 64) 0))) (right b (renewed b () 50000) 0 0)))
+(main)

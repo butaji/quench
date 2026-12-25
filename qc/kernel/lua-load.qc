@@ -100,9 +100,9 @@
 (define (undump-parts s name bs bn envarg)
   (let* ((strip (dump-marked? s DUMP-STRIPPED)) (body (%slice s bs (%add bs bn)))
          (t (chunk-tree ((%load (prog) S-PARSE) body (if strip STRIP-SHORT (%symbytes (load-name body name))) (quote script)))))
-    (if (if (%eq? (%kind t) (quote list)) (%eq? (%car t) (quote error)) #f)
-        (list2 (quote ()) (%cdr t))
-        (let ((f (compile-dumped t strip name envarg))) (list1 (if (dump-marked? s DUMP-MAIN) f (first (call-value f (quote ()) (quote ())))))))))
+    (match t
+      ((Error m) (list2 (quote ()) m))
+      (else (let ((f (compile-dumped t strip name envarg))) (list1 (if (dump-marked? s DUMP-MAIN) f (first (call-value f (quote ()) (quote ()))))))))))
 (define (compile-dumped t strip name envarg)
   (if strip
       (loaded-chunk t STRIP-SOURCE envarg #t)

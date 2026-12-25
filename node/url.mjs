@@ -5,10 +5,11 @@ export default {
   url(N) {
     const parts = new Uint32Array(9);
     const esc = (s, set) => /^[\w./-]*$/.test(s) ? s : s.toWellFormed().replace(/[^\x20-\x7e]|[ "#%'<>?@[\\\]^`{|}/:;=&$+,!()*~]/gu, (c) => c > '~' || c < ' ' || set.includes(c) ? Array.from(N.enc(c), (b) => '%' + (b + 256).toString(16).slice(1).toUpperCase()).join('') : c);
-    const FRAG = ' "<>`', QUERY = ' "#<>', PATH = ' "#<>?^`{}', USER = PATH + '/:;=@[\\]|';
+    const FRAG = ' "<>`', QUERY = ' "#<>', PATH = ' "#<>?`{}', USER = PATH + '/:;=@[\\]^|';
     const unpct = (s) => { if (!s.includes('%')) return s; const b = N.enc(s), o = []; for (let i = 0; i < b.length; i++) { const h = b[i] === 37 ? String.fromCharCode(b[i + 1], b[i + 2]) : ''; if (/^[0-9a-f]{2}$/i.test(h)) { o.push(parseInt(h, 16)); i += 2; } else o.push(b[i]); } return N.dec(Uint8Array.from(o)); };
     const puny = () => { const p = N.process, was = p.noDeprecation; p.noDeprecation = true; try { return N.require('punycode'); } finally { p.noDeprecation = was; } };
-    const ascii = (d) => /^[\x00-\x7f]*$/.test(d) ? d.toLowerCase() : puny().toASCII(d.replace(/[\u00ad\u200b\u2060\ufeff]/g, '').normalize('NFKC').toLowerCase().normalize('NFC').replace(/\u3002/g, '.'));
+    const plain = (d) => { const wide = /(^|\.)xn--/.test(d) ? puny().toUnicode(d) : ''; if (wide && (/[\x80-\x9f]/.test(wide) || puny().toASCII(wide) !== d)) throw new RangeError(d); return d; };
+    const ascii = (d) => /^[\x00-\x7f]*$/.test(d) ? plain(d.toLowerCase()) : puny().toASCII(d.replace(/[\u00ad\u200b\u2060\ufeff]/g, '').normalize('NFKC').toLowerCase().normalize('NFC').replace(/\u3002/g, '.'));
     const num = (p) => { if (p === '') return NaN; const [r, d] = /^0x/i.test(p) ? [16, p.slice(2)] : p.length > 1 && p[0] === '0' ? [8, p.slice(1)] : [10, p]; if (d === '') return 0; return (r === 16 ? /^[0-9a-f]+$/i : r === 8 ? /^[0-7]+$/ : /^\d+$/).test(d) ? parseInt(d, r) : NaN; };
     const ipv4 = (h) => { const p = h.split('.'); if (p.length > 1 && p.at(-1) === '') p.pop(); const l = p.at(-1); if (!/^\d+$/.test(l) && !/^0x[0-9a-f]*$/i.test(l)) return h; const n = p.map(num); if (p.length > 4 || n.some(isNaN) || n.slice(0, -1).some((x) => x > 255) || n.at(-1) >= 256 ** (5 - n.length)) return null; const v = n.slice(0, -1).reduce((a, x, i) => a + x * 256 ** (3 - i), n.at(-1)); return [24, 16, 8, 0].map((s) => Math.floor(v / 2 ** s) % 256).join('.'); };
     const ipv6 = (h) => {
@@ -17,7 +18,7 @@ export default {
       const have = g.flat().length; if (halves.length === 1 ? have !== 8 : have > 7) return null; const w = [...g[0], ...Array(8 - have).fill('0'), ...(g[1] ?? [])].map((x) => parseInt(x, 16));
       let at = -1, len = 1; for (let i = 0; i < 8; i++) { let j = i; while (w[j] === 0) j++; if (j - i > len) { at = i; len = j - i; } i = Math.max(i, j - 1); } const s = w.map((x) => x.toString(16)); return '[' + (at < 0 ? s.join(':') : s.slice(0, at).join(':') + '::' + s.slice(at + len).join(':')) + ']';
     };
-    const hostOf = (h, sp) => { if (h[0] === '[') return h.at(-1) === ']' ? ipv6(h.slice(1, -1)) : null; if (!sp) return /[\0\t\n\r #/:<>?@[\\\]^|]/.test(h) ? null : esc(h, ''); let d; try { d = ascii(unpct(h)); } catch { return null; } return d === '' || /[\0-\x20"#%/:<>?@[\\\]^`{|}\x7f]/.test(d) ? null : ipv4(d); };
+    const hostOf = (h, sp) => { if (h[0] === '[') return h.at(-1) === ']' ? ipv6(h.slice(1, -1)) : null; if (!sp) return /[\0\t\n\r #/:<>?@[\\\]^|]/.test(h) ? null : esc(h, ''); let d; try { d = ascii(unpct(h)); } catch { return null; } return d === '' || /[\0-\x20#%/:<>?@[\\\]^|\x7f]/.test(d) ? null : ipv4(d); };
     const authority = (u, s) => {
       const sp = special(u), end = s.search(sp ? /[/\\]/ : /\//), a = end < 0 ? s : s.slice(0, end), i = a.lastIndexOf('@');
       if (i >= 0) { const c = a.slice(0, i), k = c.indexOf(':'); u.user = esc(k < 0 ? c : c.slice(0, k), USER); u.pass = k < 0 ? '' : esc(c.slice(k + 1), USER); }
@@ -44,7 +45,7 @@ export default {
         if (base) u.host = base.host; else { abs(s); return u; }
       } else if (sl(s)) { s = authority(u, special(u) ? s.replace(/^[/\\]+/, '') : s.slice(2)); if (s === null) return null; abs(s); return u; }
       if (u.scheme !== 'file') Object.assign(u, { user: base.user, pass: base.pass, host: base.host, port: base.port });
-      if (s === '') { u.path = base.path; if (q === null) u.query = base.query; } else if (s[0] === '/' || special(u) && s[0] === '\\') abs(s); else u.path = paths(u, base.path.slice(0, -1), s);
+      if (s === '') { u.path = base.path; if (q === null) u.query = base.query; } else if (s[0] === '/' || special(u) && s[0] === '\\') { abs(s); if (u.scheme === 'file' && /^[a-z]:$/i.test(base.path[0]) && !/^[a-z]:$/i.test(u.path[0])) u.path.unshift(base.path[0]); } else u.path = paths(u, base.path.slice(0, -1), s);
       return u;
     };
     const show = (u, into = parts) => {
@@ -52,6 +53,14 @@ export default {
       if (u.host !== null) { h += '//' + u.user; into[1] = h.length; if (u.pass) h += ':' + u.pass; into[2] = h.length; if (u.user || u.pass) h += '@'; h += u.host; into[3] = h.length; if (u.port !== null) { h += ':' + u.port; into[4] = u.port; } } else { into[1] = into[2] = into[3] = h.length; if (Array.isArray(u.path) && u.path.length > 1 && u.path[0] === '') h += '/.'; }
       into[5] = h.length; h += typeof u.path === 'string' ? u.path : u.path.map((p) => '/' + p).join(''); if (u.query !== null) { into[6] = h.length; h += '?' + u.query; } if (u.frag !== null) { into[7] = h.length; h += '#' + u.frag; } return h;
     };
+    // A URL that is written as it would be shown needs no parser, only its places; nor does a plain name beside such a base.
+    const FINAL = /^(https?|wss?|ftp|file):\/\/((?:(?!xn--)[a-z0-9-]+\.)*(?!xn--)[a-z][a-z0-9-]*)?(:[1-9]\d{0,4})?((?:\/(?!\.{1,2}(?:[/?#]|$))[\w@+.,:;=&!$'()*~-]*)+)(\?[\w@+.,:;=&!$()*~/?%-]*)?(#[\w@+.,:;=&!$'()*~/?%-]*)?$/;
+    const final = (s) => {
+      const m = FINAL.exec(s); if (!m || (m[1] === 'file') !== (m[2] === undefined) || m[3] && (m[1] === 'file' || +m[3].slice(1) > 65535 || +m[3].slice(1) === PORT[m[1]])) return;
+      const host = m[1].length + 3, end = host + (m[2]?.length ?? 0), path = end + (m[3]?.length ?? 0), query = path + m[4].length, frag = query + (m[5]?.length ?? 0);
+      parts[0] = host - 2; parts[1] = parts[2] = host; parts[3] = end; parts[4] = m[3] ? +m[3].slice(1) : NONE; parts[5] = path; parts[6] = m[5] ? query : NONE; parts[7] = m[6] ? frag : NONE; parts[8] = TYPE[m[1]]; return s;
+    };
+    const beside = (s, b) => b !== undefined && /^(?:\.\/)?[\w@+,=~-][\w@+.,=~/-]*$/.test(s) && /^[a-z]+:\/\/[^/?#\\]*\/[^?#]*$/.test(b) ? b.slice(0, b.lastIndexOf('/') + 1) + s.replace(/^\.\//, '') : s;
     const both = (s, b) => { let base = null; if (b !== undefined) { base = parse(String(b)); if (!base) return null; } return parse(String(s), base); };
     const bad = (input, base) => { const { ERR_INVALID_URL: E } = N.require('internal/errors').codes; throw base !== undefined ? new E(input, base) : new E(input); };
     const set = [
@@ -66,11 +75,11 @@ export default {
     const uni = (h) => puny().toUnicode(h);
     return {
       urlComponents: parts, canParse: (s, b) => both(s, b) !== null, domainToASCII: (d) => { const u = parse('ws://' + d); return u?.host ?? ''; }, domainToUnicode: (d) => { const u = parse('ws://' + d); return u ? uni(u.host) : ''; },
-      parse(s, b, raise) { const u = both(s, b); if (u) return show(u); if (raise) bad(s, b); },
+      parse(s, b, raise) { const done = final(beside(s, b)); if (done !== undefined) return done; const u = both(s, b); if (u) return show(u); if (raise) bad(s, b); },
       update(href, action, v) { if (action === 9) { const u = parse(v); return u ? show(u) : false; } const u = parse(href); set[action](u, v); return show(u); },
       getOrigin: (s) => { const u = parse(s); if (!u) bad(s); return special(u) && u.scheme !== 'file' ? `${u.scheme}://${u.host}${u.port === null ? '' : ':' + u.port}` : 'null'; },
       format(href, hash, unicode, search, auth) { const u = parse(href); if (!hash) u.frag = null; if (unicode && u.host) u.host = uni(u.host); if (!search) u.query = null; if (!auth) u.user = u.pass = ''; return show(u, []); },
-      pathToFileURL(p, win, host) { const u = parse('file://' + p.replace(/[%\\\n\r\t?#]/g, (c) => win && c === '\\' ? '/' : '%' + (c.charCodeAt(0) + 256).toString(16).slice(1).toUpperCase())); if (win && host !== undefined) u.host = hostOf(host, true); return show(u); },
+      pathToFileURL(p, win, host) { const text = 'file://' + p.replace(/[%\\\n\r\t?#[\]^|~]/g, (c) => win && c === '\\' ? '/' : '%' + (c.charCodeAt(0) + 256).toString(16).slice(1).toUpperCase()), done = win ? undefined : final(text); if (done !== undefined) return done; const u = parse(text); if (win && (host = host?.replace(/[/?#].*/s, ''))) u.host = hostOf(host, true) ?? bad(p); return show(u); },
     };
   },
 };

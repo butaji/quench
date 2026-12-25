@@ -61,4 +61,9 @@ with ({ w: 0 }) { for (var j = 0; j < N; j++) w++; is('with', w, N); }
 
 is('nested loops', (() => { let s = 0; for (let a = 0; a < 300; a++) for (let b = 0; b < 300; b++) { let c = 0; do s += c; while (++c < 3); } return s; })(), 270000);
 is('kinds change midway', (() => { let x = 0; for (let i = 0; i < N; i++) { if (i === 50000) x = '' + x; x += 1; } return x.length; })(), 5 + 10000);
+is('quotients, whole and not', (() => { let s = 0; for (let i = 0; i <= N; i++) s += i / 4; return s; })(), 450007500);
+is('a quotient of minus zero', (() => { let q = 1; for (let i = -N; i <= 0; i++) q = i / 3; return 1 / q; })(), Infinity);
+is('a negative zero quotient', (() => { let q = 1; for (let i = N; i >= 0; i--) q = i / -3; return 1 / q; })(), -Infinity);
+is('a quotient as an index', (() => { const a = [5, 6, 7]; let s = 0; for (let i = 0; i < N; i++) { const q = (i % 6) / 2, v = a[q]; if (v !== undefined) s += v; s += q; } return s; })(), 255000);
+is('a quotient as text', (() => { let t = ''; for (let i = 0; i < N; i++) { const q = i / 2; if (i > N - 4) t += q + ' '; } return t; })(), '29998.5 29999 29999.5 ');
 console.log('js hot loop ok');

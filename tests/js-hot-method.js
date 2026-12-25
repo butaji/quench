@@ -91,4 +91,16 @@ for (const run of [() => fresh.up(24), () => plain.up(24)]) {
   }
   same(wrong, 0);
 }
-print("js hot method ok");
+{
+  class Spot { constructor(x, y) { this.x = x; this.y = y; } }
+  class Lens { constructor(screen) { this.screen = screen; } ray(a, b) { return new Spot(this.screen.x - a * 1, this.screen.y - b * 1); } }
+  class View {
+    constructor(lens, w, h) { this.lens = lens; this.w = w; this.h = h; }
+    at(x, y) { const a = x * 1 / this.w * 2 - 1, b = y * 1 / this.h * 2 - 1; return this.lens.ray(a, b); }
+  }
+  const view = new View(new Lens(new Spot(3, 4)), 40, 50);
+  let sum = 0;
+  for (let i = 0; i < 400; i++) for (let y = 0; y < 50; y++) for (let x = 0; x < 40; x++) { const p = view.at(x, y); sum += p.x + p.y; }
+  if (Math.round(sum) !== 5636000) throw new Error('a whole product handed to a method: ' + sum);
+}
+console.log("js hot method ok");

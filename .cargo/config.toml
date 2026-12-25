@@ -2,29 +2,15 @@
 # shared library (print(1) in Lua: 5.0 to 3.5 MB of memory). macOS links dynamically.
 # The host target is the default, so both build natively without `--target`.
 
-# Static musl executable with lld (`/usr/bin/ld.lld`), which links the musl binaries about half again
-# faster than the default linker.
+# The quench that `qx build` ships, also under `quench aot` programs. glibc's start code asks the CPU for its caches with dozens of CPUID instructions, and each one leaves a virtual machine: half a millisecond at every start. musl asks nothing.
 [target.x86_64-unknown-linux-musl]
-rustflags = [
-    "-D", "warnings",
-    "-C", "llvm-args=-align-all-functions=6",
-    "-Z", "merge-functions=disabled",
-    "-Z", "threads=4",
-    "-C", "relocation-model=static",
-    "-C", "target-feature=+crt-static",
-    "-C", "link-arg=-fuse-ld=lld",
-]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "relocation-model=static", "-Z", "unstable-options", "-C", "linker-features=+lld", "-C", "link-self-contained=+linker"]
 
 [target.aarch64-apple-darwin]
 rustflags = [
     "-D", "warnings",
     "-Z", "threads=8",
 ]
-
-# The start of every compiled program (`quench aot`): the runtime alone, with a std that aborts at once instead of telling where it was. On Linux it is
-# for musl, whose own start reads neither the environment nor the CPU's tables: 370 KB against 1450, and a third of the instructions.
-[alias]
-seed = ["build", "-q", "--profile", "seed", "--no-default-features", "--bin", "quench", "-Z", "build-std=std,panic_abort", "-Z", "build-std-features=", "-Z", "panic-immediate-abort", "--config", "profile.seed.panic='immediate-abort'", "-Z", "unstable-options"]
 
 [env]
 # `src/lib.rs` uses `#![feature(explicit_tail_calls, rust_preserve_none_cc, thread_local)]`.
@@ -35,7 +21,7 @@ RUSTC_BOOTSTRAP = "1"
 linker = "aarch64-linux-gnu-gcc"
 
 [target.'cfg(target_os = "linux")']
-rustflags = ["-Z", "plt=yes"]
+rustflags = ["-Z", "plt=yes", "-Z", "threads=8"]
 
 # Nothing unwinds here (panic = "abort"), so libgcc's start code gets no function to register the unwind tables with: it would read all of them at every start.
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))']

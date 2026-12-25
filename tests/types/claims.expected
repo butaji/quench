@@ -1,0 +1,41 @@
+tree "b"
+"size":"2" the value is not Tree
+"kids":{} the value is not Tree
+[1] the value is not Tree
+[2,"mid"] the value is not Tree
+1 the value is not Tree
+ the value is not Tree
+"name":"a","note":7 the value is not Tree
+null the value is not Tree
+first "ONE"
+no first Cannot read properties of undefined (reading 'toUpperCase')
+chain [1,"none"]
+level low "low"
+level mid the value is not Level
+level 3 3
+level 4 the value is not Level
+level null null
+level undefined the value is not Level
+string 2
+keeps this 7
+chain end {"n":2}
+chain end missing a value claimed with ! is missing
+then chained undefined
+taxed low "note"
+taxed mid the value is not Taxed
+taxed very high the value is not Taxed
+rate 1
+error "far"
+no error the value is not Error
+item write [6,2,9,1]
+hole a value claimed with ! is missing
+before the start a value claimed with ! is missing
+named [1,2]
+inherited name a value claimed with ! is missing
+write to an inherited name a value claimed with ! is missing
+mode 0 0
+mode 4 4
+mode 2 the value is not Mode
+open record [1]
+not a record the value is not the type it is cast to
+fresh [["a",1],["b",2]]

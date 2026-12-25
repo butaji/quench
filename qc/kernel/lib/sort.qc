@@ -17,6 +17,7 @@
                          (begin (halves lo mid) (halves mid hi)
                                 (if (less (%load c mid) (%load c (%sub mid 1))) (merge (vpart c lo mid) lo lo mid lo mid hi) 0)))))))
     (begin (halves lo hi) c)))
+(define (span-lt a b) (%lt (%car a) (%car b)))
 (define (lsort xs less)
   (let ((n (len xs)))
     (list-back (vsort (block-from xs) 0 n less) (%sub n 1) (quote ()))))

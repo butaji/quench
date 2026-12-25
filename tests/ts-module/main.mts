@@ -17,4 +17,4 @@ for (let i = 0; i < 40000; i++) {
 }
 same([seen, last, strict, refused, count, shelf.count], [16120000 - 80000 + 80000, 60000, 40000, 1000, 40000, 40000]);
 same(typeof import.meta, "object");
-print("ts module ok");
+console.log("ts module ok");

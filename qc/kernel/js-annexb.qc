@@ -43,7 +43,7 @@
 (define (block-binds ns) (-> ((seq Bind)) (seq Bind)) (map (fn (d) (if (pair? d) d (%cons d (quote blockfn)))) ns))
 (define (named-in x n) (-> (ScopeItem sym) VarKind)
   (match x ((Level t _) (kind-in t n)) ((Inside t _) (kind-in t n)) (else (quote none))))
-(define (kind-in t n) (-> (Names sym) VarKind) (let ((r (nm-get t n (quote ())))) (if (%null? r) (quote none) (ref-kind r))))
+(define (kind-in t n) (-> ((NameMap VarRef) sym) VarKind) (let ((r (nm-get t n (quote ())))) (if (%null? r) (quote none) (ref-kind r))))
 (define (before-conflict? n sc) (-> (sym Scope) truth)
   (if (pair? sc)
       (if (var-mark? (%car sc)) #f
@@ -70,7 +70,7 @@
   (if (%null? n) END
       (let ((rd (cx-var n sc)) (wr (cx-set-var n (var-tail sc))) (d (var-depth sc 0)) (g (global-var-scope? sc)) (rm (sc-realm sc)))
         (fn (env) (begin (if (if g (tbl-has? (realm-lex (realm-here rm)) n) #f) 0 (begin (wr (env-up env d) (rd env)) 0)) NORMAL)))))
-(define (cx-set-var n sc) (-> (sym Scope) (-> (Env JSValue) any))
+(define (cx-set-var n sc) (-> (sym Scope) (-> (Env JSValue) _))
   (let ((r (resolve n sc)))
     (if (%eq? (ref-kind r) (quote %with))
         (let* ((h (%add (ref-hops r) 1)) (outer (cx-set-var n (slot-sc sc (ref-hops r))))) (fn (env v) (outer (env-up env h) v)))
@@ -78,7 +78,7 @@
 (define (global-var-scope? sc) (-> (Scope) truth) (let ((t (var-tail sc))) (if (pair? t) (%null? (var-tail (%cdr t))) #f)))
 
 (define (eval-annex ss sc lex vars) (-> ((seq Tree) Scope (seq (pair sym sym)) (seq sym)) (seq sym))
-  (let ((vs (nm-set-of vars))) (keep (fn (n) (if (nm-has? vs n) #f (annex-declarable? n sc))) (annexb-names ss (pair-names lex)))))
+  (let ((ns (annexb-names ss (pair-names lex)))) (if (%null? ns) ns (let ((vs (tbl-set-of vars))) (keep (fn (n) (if (tbl-has? vs n) #f (annex-declarable? n sc))) ns)))))
 (define (annex-declarable? n sc) (-> (sym Scope) truth)
   (match (var-home n sc)
     ((LexHome) #f)

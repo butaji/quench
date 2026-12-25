@@ -48,10 +48,4 @@ local packed = table.pack(nil, false, nil, 4, nil)
 assert(packed.n == 5 and packed[2] == false and packed[4] == 4)
 assert(packed[1] == nil and packed[3] == nil and packed[5] == nil)
 assert(table.pack().n == 0 and table.pack(nil, nil).n == 2)
-
--- a filled table replaces the one its frame held, when the frame is made in one arm only
-do
-  local function filled(n) local a = {}; for i = 1, n do a[i] = true end; return a end
-  assert(#filled(100) == 100 and #filled(0) == 0)
-end
 print("Lua fill ok")

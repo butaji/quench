@@ -1,0 +1,5 @@
+(define (make n)
+  (let ((b (%alloc n)))
+    (begin (let fill ((i 0)) (if (%lt i n) (begin (%store b i (%mul i 2)) (fill (%add i 1))) 0)) b)))
+(define (main n) (let ((b (make 8))) (begin (%store b 7 n) (%load b 7))))
+(main 5)
