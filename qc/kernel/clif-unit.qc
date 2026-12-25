@@ -193,7 +193,7 @@
 (define (small-of cx x) (-> (PCx sym) data)
   (let ((e (tab-get (%load cx TINY) x)))
     (if e (match (%cdr e) ((Small f _) (source-form (printer-form f))) (else (quote ()))) (quote ()))))
-(define (export-name x) (-> (sym) sym) (let ((b (base-name x))) (if (if (ends? UP-MARK b) #t (ends? HALVES-MARK x)) x b)))
+(define (export-name x) (-> (sym) sym) (let ((b (text-alone (base-name x)))) (if (if (ends? UP-MARK b) #t (ends? HALVES-MARK x)) x b)))
 (define (exported-form t) (-> (data) data)
   (cond ((sym? t) (called-name t)) ((atom? t) t) ((head? t (quote quote)) t) (else (map exported-form t))))
 (define (called-name x) (-> (sym) sym) (let ((b (base-name x))) (if (%eq? b x) x (if (digits-from? x (%add (%byte-len b) 1)) (export-name x) x))))
