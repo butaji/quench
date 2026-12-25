@@ -376,7 +376,7 @@
     (image-in name (main-mixed-recipe lang) (if (%null? (untyped-parts (%symcat "x." lang))) (quote typed) (quote open)))))
 (data BuildMode (Distribution) (Diagnostic))
 (define (build-source mode lang) (-> (BuildMode sym) LinkSource)
-  (let ((source (unit-source (lang-of (%symcat "x." lang)) as-it-is as-it-is)))
+  (let ((source (unit-source (lang-of (%symcat "x." lang)) as-it-is mixed-printer)))
     (match mode
       ((Diagnostic) source)
       ((Distribution)
@@ -384,7 +384,7 @@
          ((Unproved why _) (fail (cat (list "unproved compiler for " lang ": " why ". Run qx check pure-laws."))))
          (else source))))))
 (define (program-pair lang source)
-  (%cons (main-image lang) (%cons (image-from-unit (lang-of (%symcat "x." lang)) "-units" source) (if (%eq? (%sys-text (parsed-as (lang-of (%symcat "x." lang)))) (%sys-text (guest-host))) (list (unit-image-on lang (quote guest) "-units" (unit-source (quote guest) as-it-is as-it-is))) (quote ())))))
+  (%cons (main-image lang) (%cons (image-from-unit (lang-of (%symcat "x." lang)) "-units" source) (if (%eq? (%sys-text (parsed-as (lang-of (%symcat "x." lang)))) (%sys-text (guest-host))) (list (unit-image-on lang (quote guest) "-units" (unit-source (quote guest) as-it-is mixed-printer))) (quote ())))))
 (define (program-images lang) (program-pair lang (build-source (Diagnostic) lang)))
 (define (cached-image name recipe) (image-in name recipe (quote ())))
 (define (image-file name recipe) (cat (list name "." (itos (mixed (recipe-key recipe) (%hash (LOWERER)))) ".img")))
@@ -554,7 +554,7 @@
       ((unit-table) (say (list (unit-table lang))))
       ((native) (say (list (native-image lang pre file args))))
       ((kinds) (kinds-of (main-recipe (%sys-text lang)) (quote typed)))
-      ((roots) (if (%eq? lang (quote qc)) (roots-of (file-term! lang #f file (quote ())) (quote ())) (begin (roots-of (main-recipe (%sys-text lang)) (quote typed)) (if (units? lang) (match (link-plan (unit-source lang as-it-is as-it-is) (image-links (main-image (%sys-text lang)))) ((LinkPlan term world) (roots-of term world))) 0))))
+      ((roots) (if (%eq? lang (quote qc)) (roots-of (file-term! lang #f file (quote ())) (quote ())) (begin (roots-of (main-recipe (%sys-text lang)) (quote typed)) (if (units? lang) (match (link-plan (unit-source lang as-it-is mixed-printer) (image-links (main-image (%sys-text lang)))) ((LinkPlan term world) (roots-of term world))) 0))))
       (else (fail (cat (list "no step " step)))))))
 (define (program-of name) (-> (str) data)
   (case name
