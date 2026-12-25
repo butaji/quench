@@ -223,7 +223,7 @@
    (gives halfway rterm)  (gives work-kept rterm)
  (takes rare-named sxb snlook rterm int) (takes rare-apart _ names rterm) (gives rare-apart rterm) (takes rare-out _ names names rterm) (gives rare-out rterm) (takes typed-from sxb rterm int)
  (takes typed-on sxb rterm _ _) (takes const-made sxb _) (takes own-tree? sxb rterm) (takes answer-renamed sxb rname shape) (gives answer-renamed rname) (takes gap-facts shape FactSet) (gives gap-facts FactSet) (takes gap-name sxb rname shape rterm) (gives gap-name rname) (takes by-part sxb defsmain) (gives by-part defsmain) (gives direct-entries nbvals) (takes direct-entries rterm)
- (gives lasting-names rnames) (takes nb-places nbvals int rbinds nbstate) (gives nb-places nbstate) (takes part-text sxb (or int shape)) (takes tag-text sxb (or int shape)) (gives tag-name sym)
+ (gives lasting-names rnames) (takes nb-places nbvals int rbinds int rnames) (gives nb-places nbstate) (takes part-text sxb (or int shape)) (takes tag-text sxb (or int shape)) (gives tag-name sym)
  (gives direct-calls rterm) (takes def-of sxb rterm) (takes waits sxb rterm) (takes settle-queue sxb (seq udef)) (takes readers-of sxb _) (takes wake sxb _)
  (takes note-read sxb _) (takes inner-kin? sxb int) (takes leaf-part sxb data) (takes datum-shape sxb data) (takes shape-if sxb _ sym) (takes eq-shape sxb shape _)
  (takes kind-asked? sxb shape _) (takes shape-kinds sxb shape) (takes feed-fresh sxb kin0 sym _ _) (takes opened-let sxb rbinds rname rterm rterm shape) (takes renames sxb rterm) (takes kin-one sxb _ _ _ _)

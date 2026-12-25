@@ -10,7 +10,7 @@
                        (let ((r (fold-term (fn (x got) (if (sym? got) got (undefined-in out in x))) 0 t)))
                          (begin (each (fn (x) (hm-set in x (%sub (hm-or in x 0) 1))) xs) r)))))))
 (define (code-checked t)
-  (let ((x (read-early (hm-new (table-room t)) 1 t))) (if (sym? x) (fail (list (quote read-before-bound) x)) 0)))
+  (let ((x (early-among (hm-new (table-room t)) 1 (list1 t)))) (if (sym? x) (fail (list (quote read-before-bound) x)) 0)))
 (define (read-early in deep t) (fills in)
   (cond ((sym? t) (if (%eq (hm-or in t 0) deep) t 0)) ((not (pair? t)) 0) ((%eq? (%car t) (quote quote)) 0)
         ((%eq? (%car t) (quote fn)) (read-early in (%add deep 1) (caddr t)))
