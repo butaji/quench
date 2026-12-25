@@ -62,11 +62,20 @@
     (let ((v (if wide w (bx cx w))) (o (object-of cx b (K-BLOCK) (F-BLOCK))))
       (match (block-slot cx b i proven)
         ((SlotAt a off)
-          (let ((known (index-known cx i)) (put (fn (x) (emit! cx (list (quote store) (slot-flags cx) x a off)))))
+          (let ((known (index-known cx i)) (put (fn (x) (store-word! cx x a off))))
             (begin (if (%null? known) 0 (unfill! cx o (%car known)))
                    (if wide
                        (int-word-then cx w (fn (n) (boxed-apart cx n)) put (fn (x) (begin (put x) (barrier! cx o a off x #f))))
                        (begin (put v) (if (no-pointer? cx w) 0 (barrier! cx o a off v (if (raw? cx w) #t #f))) v)))))))))
+;; The same number in the word before it, written by the last step: both words are written at once.
+(define (store-word! cx x a off) (-> (PCx (or sym int) (or sym int) int) int)
+  (let ((code (after-marks (code-at cx CUR))))
+    (if (if (pair? code) (const-store? (%car code) x a (%sub off 8)) #f)
+        (begin (code! cx CUR (%cdr code)) (emit! cx (list (quote store) (kid (%car code) 1) (vl cx (list (quote vconst) x)) a (%sub off 8))))
+        (emit! cx (list (quote store) (slot-flags cx) x a off)))))
+(define (const-store? i x a off) (-> (data (or sym int) (or sym int) int) truth)
+  (if (if (int? x) (head? i (quote store)) #f) (if (%eq? (kid i 2) x) (if (%eq? (kid i 3) a) (%eq? (kid i 4) off) #f) #f) #f))
+(define (after-marks code) (-> ((seq data)) (seq data)) (if (if (pair? code) (head? (%car code) (quote at)) #f) (after-marks (%cdr code)) code))
 ;; A block made here with a known size: a slot below it needs no check.
 (define (in-made? cx o n) (-> (PCx (or sym int) (or sym int)) truth)
   (let ((h (tab-get (words-in cx HDRS) o)))
@@ -78,12 +87,10 @@
         (if (unseen? code o off (frame-base cx)) (code! cx CUR (without-fill code o off)) 0))
       0))
 (define (frame-base cx) (match (%load cx FRAME) ((Slots _ base _) (as-here cx base)) (else 0)))
-(define (fill-of? x o off) (-> (data (or sym int) int) truth)
-  (if (head? x (quote store)) (if (%eq? (kid x 3) o) (if (%eq? (kid x 4) off) (%eq? (kid x 2) (k! (tag-word (TAG-INT)))) #f) #f) #f))
 (define (unseen? xs o off frame) (-> ((seq data) (or sym int) int (or sym int)) truth)
   (if (%null? xs) #f
       (let ((x (%car xs)))
-        (cond ((fill-of? x o off) #t)
+        (cond ((const-store? x (k! (tag-word (TAG-INT))) o off) #t)
               ((if (head? x (quote store)) (if (%eq? (kid x 2) o) (if (%eq? (kid x 3) frame) #f #t) #f) #f) #f)
               ((if (head? x (quote =)) (reads? (kid x 2) (%cdr xs) o) #f) #f)
               (else (unseen? (%cdr xs) o off frame))))))
@@ -96,7 +103,7 @@
       (let ((x (%car xs)))
         (if (if (head? x (quote =)) (%eq? (kid x 1) a) #f) (if (head? (kid x 2) (quote iadd)) (%eq? (kid (kid x 2) 1) o) #f) (part-of? a (%cdr xs) o)))))
 (define (without-fill xs o off) (-> ((seq data) (or sym int) int) (seq data))
-  (if (%null? xs) xs (if (fill-of? (%car xs) o off) (%cdr xs) (%cons (%car xs) (without-fill (%cdr xs) o off)))))
+  (if (%null? xs) xs (if (const-store? (%car xs) (k! (tag-word (TAG-INT))) o off) (%cdr xs) (%cons (%car xs) (without-fill (%cdr xs) o off)))))
 (define (shim cx name as) (begin (root-all! cx) (top-out! cx) (call-value cx (app (list (quote call) (list (quote system) (i64s (len as)) (quote (i64))) name) as))))
 
 (define (branch-word cx c then-f else-f)
@@ -311,7 +318,7 @@
   (list
     (%cons (quote %alloc) (fn (cx a b as name)
       (let ((n (int-of cx a)))
-        (if (if (int? n) (%lt n 17) 0) (small-block cx n 0)
+        (if (if (int? n) (%lt n FILL-EACH) 0) (small-block cx n (quote ()))
             (begin (if (int? n) 0 (check! cx (vl cx (list (quote icmp) (quote sge) n (k! 0))) (F-INDEX)))
                    (sized-block cx n 0))))))
     (%cons (quote %load) (fn (cx a b as name) (slot-load cx a b #f)))

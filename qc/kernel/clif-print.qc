@@ -198,26 +198,32 @@
 (define (alloc-made cx x size rest body) (-> (PCx sym Expr (seq Bind) Expr) (or sym int))
   (let ((n (slot-lit cx size)))
     (begin (at! cx (quote %alloc))
-      (if (if (%lt 0 n) (%lt n 9) #f) (small-block cx n (stored-binds cx x n rest body 0))
-          (let ((k (led-by (stored-binds cx x 0 rest body 0))))
+      (if (%lt 0 n) (let ((done (stored-binds cx x n rest body (quote ())))) (if (%lt (%sub n (runs-size done)) FILL-EACH) (small-block cx n done) (sized-block cx n (led-by done))))
+          (let ((k (led-by (stored-binds cx x 0 rest body (quote ())))))
             (if (%eq k 0) (op cx (quote %alloc) (list (arg-val cx size))) (sized-block cx (int-of cx (arg-val cx size)) k)))))))
+(define FILL-EACH 17)
+; Slots written, as runs from a slot up to one not in it, the last run first.
+(define (run-with done k) (-> ((seq (pair int int)) int) (seq (pair int int)))
+  (if (if (%null? done) #f (%eq (%cdr (%car done)) k)) (%cons (%cons (%car (%car done)) (%add k 1)) (%cdr done)) (%cons (%cons k (%add k 1)) done)))
+(define (run-has? done k) (-> ((seq (pair int int)) int) truth) (if (%null? done) #f (if (if (%le (%car (%car done)) k) (%lt k (%cdr (%car done))) #f) #t (run-has? (%cdr done) k))))
+(define (runs-size done) (-> ((seq (pair int int))) int) (if (%null? done) 0 (%add (%sub (%cdr (%car done)) (%car (%car done))) (runs-size (%cdr done)))))
 (define (op-args e) (-> (Expr) (seq Expr)) (match e ((Op _ es) es) (else (quote ()))))
 (define (expr-op e) (-> (Expr) sym) (match e ((Op o _) o) (else (quote none))))
 ; How many slots from the first on the next steps write.
-(define (led-by done) (-> (int) int) (if (%eq (%and done 1) 0) 0 (%add 1 (led-by (%shr done 1)))))
+(define (led-by done) (-> ((seq (pair int int))) int) (if (%null? done) 0 (if (%eq (%car (%car done)) 0) (%cdr (%car done)) (led-by (%cdr done)))))
 (define (slot-lit cx e) (-> (PCx Expr) int) (match e ((Lit v) (match v ((Number k) k) (else -1))) ((Name x) (let ((n (fixed-now cx x))) (if (%lt n 0) (const-now cx x) n))) (else -1)))
 (define (const-now cx x) (-> (PCx sym) int)
   (let ((g (tab-get (%load cx GTAB) x))) (if g (match (%cdr g) ((ConstGlobal v) (match v ((Number k) k) (else -1))) (else -1)) -1)))
-; The slots written before anything can collect, as bits. A block of N slots takes any store below N; one of a size not known (0) only
+; The slots written before anything can collect. A block of N slots takes any store below N; one of a size not known (0) only
 ; those proven in bounds, so it has at least that many.
-(define (stored-first cx x n t done) (-> (PCx sym int Expr int) int)
+(define (stored-first cx x n t done) (-> (PCx sym int Expr (seq (pair int int))) (seq (pair int int)))
   (match t
     ((Let bs b) (if (%null? (fn-binds bs)) (stored-binds cx x n bs b done) done))
     (else done)))
-(define (stored-binds cx x n bs b done) (-> (PCx sym int (seq Bind) Expr int) int)
+(define (stored-binds cx x n bs b done) (-> (PCx sym int (seq Bind) Expr (seq (pair int int))) (seq (pair int int)))
   (if (%null? bs) (stored-first cx x n b done)
       (let* ((e (bind-value (%car bs))) (k (slot-stored cx x e)))
-        (if (if (%lt k 0) #f (if (%eq n 0) (if (%eq? (expr-op e) (quote %at!)) (%lt k 9) #f) (%lt k n))) (stored-binds cx x n (%cdr bs) b (%or done (%shl 1 k))) done))))
+        (if (if (%lt k 0) #f (if (%eq n 0) (if (%eq? (expr-op e) (quote %at!)) (%lt k 9) #f) (%lt k n))) (stored-binds cx x n (%cdr bs) b (if (run-has? done k) done (run-with done k))) done))))
 (define (slot-stored cx x e) (-> (PCx sym Expr) int)
   (match e
     ((Op o es) (if (case o ((%store %at!) #t) (else #f)) (if (match (nth-expr es 0) ((Name y) (%eq? y x)) (else #f)) (if (word-made? cx (nth-expr es 2)) (slot-lit cx (nth-expr es 1)) -1) -1) -1))
@@ -652,9 +658,9 @@
 (define (num->sym-digits n) (%symbytes (list (%add 48 n))))
 
 (define (block-of cx n fill) (-> (PCx (or sym int) (-> ((or sym int)) int)) (or sym int)) (let ((o (alloc-words cx n (K-BLOCK)))) (begin (fill o) (new-word cx (K-BLOCK) o))))
-(define (small-block cx n done) (-> (PCx int int) (or sym int)) (block-of cx n (fn (o) (fill-each! cx o n done))))
+(define (small-block cx n done) (-> (PCx int (seq (pair int int))) (or sym int)) (block-of cx n (fn (o) (fill-each! cx o n done))))
 (define (fill-each! cx o n done)
-  (if (%lt n 1) 0 (begin (if (%eq (%and (%shr done (%sub n 1)) 1) 1) 0 (emit! cx (list (quote store) (TRUSTED) (k! (tag-word (TAG-INT))) o (%mul 8 n)))) (fill-each! cx o (%sub n 1) done))))
+  (if (%lt n 1) 0 (begin (if (run-has? done (%sub n 1)) 0 (emit! cx (list (quote store) (TRUSTED) (k! (tag-word (TAG-INT))) o (%mul 8 n)))) (fill-each! cx o (%sub n 1) done))))
 (define (sized-block cx n from) (-> (PCx (or sym int) int) (or sym int)) (block-of cx n (fn (o) (fill! cx o n from))))
 (define (fill! cx o n from) (-> (PCx (or sym int) (or sym int) int) int)
   (let ((body (label! cx (quote fill))) (done (label! cx (quote filled))) (i (fresh cx (quote i))) (v (fresh cx (quote v))))
