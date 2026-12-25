@@ -1,4 +1,4 @@
-(define (COMPILED-AFTER lang every calls) (-> (sym int int) data) (RUN-PACED lang (quoted (list (quote policy) every calls #f))))
+(define (COMPILED-AFTER lang every calls) (-> (sym int int) data) (RUN-PACED lang (quoted (list (quote policy) every calls))))
 (define (RUN-PACED lang policy) (-> (sym data) data)
   (let ((paced (fn (a) (if (%eq? (kid (kid a 1) 0) (quote policy)) policy a))))
     (list (quote fn) (quote ()) (list (quote ran) (app (map paced (all-kids (front-part lang (quote first)))) (quote ((%cdr (%cdr (%sys-args))))))))))

@@ -189,7 +189,7 @@
   (let ((c (typed-again st (if (%lt 0 (%load st R-LEVEL)) (placed-on st (typed-on st t n #f) n) t) n)))
     (if (%lt 0 (%load st R-LEVEL)) (let ((w (ways-apart st c))) (if (%eq? w c) c (typed-again st w n))) c)))
 (define (typed-again st t n)
-  (let* ((known (fn (e) (known-const st e))) (r (typed-on st (handed st t) n #f)) (q (paths-again st known r)) (s (spans known q)) (m (watched st q (roomed s q))) (p (watched st m (spanned known s m))))
+  (let* ((known (fn (e) (known-const st e))) (r (typed-on st (if (%lt 0 (%load st R-LEVEL)) (handed st t) t) n #f)) (q (paths-again st known r)) (s (spans known q)) (m (watched st q (roomed s q))) (p (watched st m (spanned known s m))))
     (let ((c (typed-part st r p n))) (if (says-name? (quote heap-inner!) c) (told-on st known c n) (held-again st c s n)))))
 (define (paths-again st known r)
   (let* ((a (watched st r (once-named st (split-asked known r))))
