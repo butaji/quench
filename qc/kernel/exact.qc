@@ -113,7 +113,9 @@
   (cond ((not (pair? t)) got) ((%eq? (%car t) (quote quote)) got) ((%eq? (%car t) (quote %i2f)) (ex-names (kid t 1) got)) (else (fold-term (fn (x got2) (ex-turned x got2)) got t))))
 (define EX-SHARPER 4)
 (define (ex-sharper known s t n) (-> (snlook snst rterm int) names)
-  (let ((bad (ex-bad-in s t))) (if (if (%null? bad) #t (%eq n 0)) bad (ex-sharper known (sn-again known s) t (%sub n 1)))))
+  (let ((bad (ex-bad-in s t)))
+    (if (if (%null? bad) #t (%eq n 0)) bad
+        (let ((s2 (sn-again known s))) (if (all? (fn (x) (fact-same? (names-or (sn-facts s) x SN-ANY) (names-or (sn-facts s2) x SN-ANY))) bad) bad (ex-sharper known s2 t (%sub n 1)))))))
 (define (ex-names t acc) (-> (rterm names) names) (cond ((sym? t) (%cons t acc)) ((pair? t) (fold-term (fn (x got) (ex-names x got)) acc t)) (else acc)))
 (define (ex-made t) (-> (rterm) (or nil rbind)) (let ((l (lone-let t))) (if (pair? l) (let ((b (%car (cadr l)))) (if (%eq? (caddr l) (%car b)) b (quote ()))) (quote ()))))
 (define (ex-bad-in s t) (-> (snst rterm) names)
