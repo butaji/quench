@@ -218,7 +218,7 @@
   (takes variant-call sxb ratoms kinds _) (takes line-or int int) (takes fresh-each sxb syms) (takes fresh-n sxb _ int kindsets) (takes on-line sxb int int aterm env tables)
  (takes by-name sxb known vals tables) (takes lift-known sxb known) (gives lift-known ratom) (gives by-name val) (gives cell-of cellof) (takes emit-call sxb _ vals kinds tables)
   (takes uses sxb sym) (takes asked-ends sxb _) (takes arm-called sxb _ rterms) (takes part-term sxb _ _ _) (takes const? sxb _)
- (takes known-by sxb) (takes results-given (seq answerrow)) (takes row-facts (pair int (pair int (pair int (pair (seq sym) (seq sym)))))) (gives row-facts snfact) (takes look-constant snlook rterm) (gives look-constant (or nil (pair data nil)))
+ (takes known-by sxb) (takes results-given (seq answerrow)) (takes answer-owner sym) (gives answer-owner sym) (takes rows-joined (or nil (pair int (pair int (pair int (pair (seq sym) (seq sym)))))) (pair int (pair int (pair int (pair (seq sym) (seq sym)))))) (gives rows-joined (pair int (pair int (pair int (pair (seq sym) (seq sym)))))) (takes row-facts (pair int (pair int (pair int (pair (seq sym) (seq sym)))))) (gives row-facts snfact) (takes look-constant snlook rterm) (gives look-constant (or nil (pair data nil)))
  (takes answer-facts snlook sym (seq snfact) truth) (gives answer-facts snfact) (gives known-by snlook) (takes known-const sxb rterm) (takes cval sxb _) (takes calm-opened sxb rname rlam _)
    (gives halfway rterm)  (gives work-kept rterm)
  (takes rare-named sxb snlook rterm int) (takes rare-apart _ names rterm) (gives rare-apart rterm) (takes rare-out _ names names rterm) (gives rare-out rterm) (takes typed-from sxb rterm int)

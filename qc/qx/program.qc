@@ -148,7 +148,7 @@
         (else (names-in (%cdr t) (names-in (%car t) acc)))))
 (define (rows-linked rows names)
   (let* ((told (tbl-of (map (fn (x) (%cons (text-alone x) x)) (keep (fn (x) (< 0 (fact-mark-at x))) names))))
-         (typed (map (fn (r) (%cons (tbl-get told (kid r 0) (quote ())) (kids-from r 1))) (keep (fn (r) (tbl-has? told (kid r 0))) rows))))
+         (typed (map (fn (r) (%cons (tbl-get told (text-alone (text-or-empty (kid r 0))) (quote ())) (kids-from r 1))) (keep (fn (r) (tbl-has? told (text-alone (text-or-empty (kid r 0))))) rows))))
     (app typed (rows-used rows (tbl-set-of (names-in (map inlined-in typed) names)) 0))))
 (define (names-made t acc)
   (cond ((not (pair? t)) acc) ((head-is? t (quote quote)) acc)

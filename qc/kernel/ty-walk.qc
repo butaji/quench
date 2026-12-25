@@ -239,13 +239,13 @@
     ((%at) (type-of-place! st es env facts))
     (else
       (let ((ts (map (fn (a) (type-of-expr! st a env facts)) es)))
-        (if (%null? ts) (if (%eq? op (quote %seg-ask)) (if (told-of (%load st S-CHANGES) (%load st S-FN) op) (%load st S-BOUND) (outside! st (quote asked) (%load st S-BOUND))) (row-type! st e op ts es env))
+        (if (%null? ts) (if (%eq? op (quote %seg-ask)) (if (told-of (%load st S-CHANGES) (%load st S-FN) op) (mark-is! st op (%load st S-BOUND)) (outside! st (quote asked) (mark-is! st op (%load st S-BOUND)))) (row-type! st e op ts es env))
             (let ((t (%car ts)) (more (%cdr ts)))
               (if (%null? more) (case op ((%lift %runs) (begin (use! st t (runs! st (if (%eq? op (quote %lift)) #t #f)) op 0 e) t)) ((%alloc) (let ((b (block-made! st e op t es env))) (begin (if (lit? (first-of es) 0) 0 (zero-at! st b -1 e)) b))) ((%peek) (begin (row-type! st e op ts es env) (word-gives! st (state-word st (first-of es) env)))) ((%as-block) (let ((v (var! st op))) (begin (use! st t (Tested (fresh) (is-kind! st 16) v) op 0 e) v))) ((%copy) (let ((v (var! st (quote copy)))) (begin (below! st t (Tested (fresh) (test! st (quote copy) (fn (i) (IsCopy i))) v)) v))) (else (row-type! st e op ts es env)))
                   (case op
                     ((%poke) (begin (word-fits! st e (state-word st (first-of es) env) (%car more)) (row-type! st e op ts es env)))
                     ((%cons) (cell! st t (%car more)))
-                    ((%seg-mark) (let ((a (raised! st)) (r (var! st (quote marked)))) (begin (use! st t (%load st S-BOUND) op 0 e) (use! st (%car more) (Arrow (fresh) (list1 (kinds! st 64)) r a) op 1 e) (use! st (exits! st) r op 1 e) r)))
+                    ((%seg-mark) (let ((a (raised! st)) (r (var! st (quote marked)))) (begin (use! st t (%load st S-BOUND) op 0 e) (use! st (%car more) (Arrow (fresh) (list1 (kinds! st 64)) r a) op 1 e) (use! st (exits! st) r op 1 e) (mark-is! st op r))))
                     ((%seg-bind) (let ((a (raised! st))) (begin (use! st t (%load st S-BOUND) op 0 e) (use! st (%car more) (Arrow (fresh) (list1 (kinds! st 64)) a a) op 1 e) a)))
                     ((%load) (let ((v (var! st (quote load)))) (begin (use! st (%car more) (kinds! st 1) op 1 e) (use! st t (Read (fresh) (known-index st (second es) env) v) op 0 e) (shapes-met! st t op e (kept-from es 2)) v)))
                     ((%store) (if (pair? (%cdr more)) (let ((v (%car (%cdr more)))) (begin (use! st (%car more) (kinds! st 1) op 1 e) (put-in! st t (known-index st (second es) env) v (first-of es) e) (shapes-met! st t op e (kept-from es 3)) v)) (never! st)))
