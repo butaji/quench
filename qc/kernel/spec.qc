@@ -257,6 +257,7 @@
     ((%symbyte) (if (sym? a) (if (int? b) (list (%symbyte a b)) (quote ())) (quote ())))
     ((%symbytes) (let ((ps (text-parts a))) (if (sym? ps) (quote ()) (list (%symbytes ps)))))
     ((%hash) (list (%hash a)))
+    ((%byte-len) (if (sym? a) (list (%byte-len a)) (quote ())))
     (else (fail (list (quote no-static-op) h)))))
 (define (text-parts xs)
   (if (pair? xs) (let ((r (text-parts (%cdr xs))) (x (%car xs))) (if (sym? r) r (if (int? x) (%cons x r) (if (sym? x) (%cons x r) (quote none))))) (if (%null? xs) (quote ()) (quote none))))

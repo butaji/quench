@@ -191,7 +191,7 @@
       (install-intl-services r I)
       I)))
 (define (install-intl-services r I)
-  (install-intl-legacy r I (mksym "IntlLegacyConstructedSymbol")))
+  (install-intl-legacy r I (%copy (mksym "IntlLegacyConstructedSymbol"))))
 (define (install-intl-legacy r I F)
   (begin (install-intl-locale r I) (install-intl-collator r I) (install-intl-plural r I) (install-intl-list r I) (install-intl-number r I F) (install-intl-datetime r I F) (install-intl-display r I) (install-intl-relative r I) (install-intl-segmenter r I) (install-intl-duration r I) I))
 (define (intl-unit-pattern loc udisp unit one?) (-> (sym sym sym bool) (or sym nil))

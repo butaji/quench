@@ -37,6 +37,7 @@
 (define (op-row row t) (-> (sym OpTree) OpTree)
   (let* ((c (%symbyte row 0)) (base (case c ((98) OP-GC) ((99) OP-MORE) ((100) OP-SIMD) (else 0))) (sp (%find row " " 0)))
     (op-names row (%add sp 1) (%add base (dec-int row (if (%eq base 0) 0 1) (%sub sp 1) 0)) (%symbyte row (%sub sp 1)) t)))
+(define WAT-TABLE (op-table WAT-OPS (quote ())))
 (define (op-names row p code kind t) (-> (sym int int int OpTree) OpTree)
   (let* ((q (%find row " " p)) (e (if (%lt q 0) (%byte-len row) q)) (u (nm-put t (%slice row p e) (%cons code kind))))
     (if (%lt q 0) u (op-names row (%add q 1) (%add code 1) kind u))))

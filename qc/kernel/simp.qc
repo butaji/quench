@@ -161,7 +161,7 @@
 (define (known-const st e) (if (const? st e) (list (cval st e)) (quote ())))
 (define (cval st e) (cond ((pair? e) (item e 1)) ((sym? e) (let ((c (const-of st e))) (if c (%car c) e))) (else e)))
 (define (folds? h)
-  (case h ((%add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %symbyte) 1)
+  (case h ((%add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %symbyte %symcat %symbytes %byte-len) 1)
           (else 0)))
 (define (heap-kind? k) (case k ((list nil) 1) (else 0)))
 (define (fold-op st h vs)

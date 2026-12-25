@@ -53,6 +53,6 @@
       (let* ((x (%car xs)) (at (sx-at x)) (n (line-count s from at line)) (c (command-in n x ops))) (%cons c (commands-from s (%cdr xs) ops at n)))))
 (define (command? x) (case (head-of x) ((module register invoke get assert_return assert_trap assert_exhaustion assert_exception assert_invalid assert_malformed assert_unlinkable assert_malformed_custom assert_invalid_custom) #t) (else #f)))
 (define (wast-parse text name goal) (-> (sym sym sym) WScript)
-  (let* ((s (src-of text name 0)) (ops (op-table WAT-OPS (quote ())))
+  (let* ((s (src-of text name 0)) (ops WAT-TABLE)
          (r (parse-run (fn () (%cons (quote ok) (let ((xs (sx-read s))) (if (if (%null? xs) #t (command? (%car xs))) (commands-in s xs ops) (list1 (CModule 1 "" #f (BytesOf (wat-binary xs ops)))))))))))
     (if (%eq? (%car r) (quote error)) (%cons (quote error) (wat-said s (%cdr r))) r)))

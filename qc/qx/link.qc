@@ -128,7 +128,7 @@
            (each-pair (fn (r in)
                       (begin (if (= (status-of r) 0) (begin (heard (out-of r)) (%sys-out 2 (err-of r))) (fail (cat (list (base-of img) ": " (out-of r) (err-of r))))) (remove-file in)))
                     (ran-each (map-pair (fn (r in) (match r ((Run _ out) (placed-run (list (STARTER) img in out))))) rs ins) 600000) ins))))
-(define (clean-up) (ex-raw (in-roots (FILES (quote specializer))) (quote (finish-whole))))
+(define (clean-up) (mixed-recipe "clean-up" (ex-raw (in-roots (FILES (quote specializer))) (quote (finish-whole))) (quote ())))
 (define (compiler-image lang) (-> (sym) str)
   (let* ((path (keep-path "compiler-image" (mixed (mixed (recipe-key (list (base-of (compiler lang)) (clean-up))) (%hash (LOWERER))) DRIVER-KEY))) (was (text-or-empty (%sys-read path))))
     (if (if (%eq? was "") #f (< 0 (changed-at was))) was
@@ -209,7 +209,7 @@
   (Spawn (cat (list step "-" (%sys-text lang))) (app (list "env" "QX_INNER=1") (app (QX) (list "show" step (if (%eq? lang (quote qc)) (in-root "qc/kernel/spec.qc") (cat (list "x." (%sys-text lang)))))))))
 (define (UNIT-MAKER) (ex-raw (in-roots (list "qc/kernel/lib/list.qc" "qc/kernel/lib/names.qc" "qc/kernel/hot.qc")) (quote (unit-compiler))))
 (define (UNIT-PARTS around known pins) (-> ((-> (data) data) (seq data) data) (seq data))
-  (list (UNIT-MAKER) (list (around (self-mixed "specializer" (ex-raw (in-roots (FILES (quote specializer))) (quote ((fn (places nth pins) (let ((known (fn (x) (nth (nm-get places x -1))))) (fn (table facts level) (consts-quoted (reset (spec-by known pins level table facts))))))))))) (known-places known) (known-nth known) (quoted pins))
+  (list (mixed-recipe "unit-maker" (UNIT-MAKER) (quote ())) (list (around (self-mixed "specializer" (ex-raw (in-roots (FILES (quote specializer))) (quote ((fn (places nth pins) (let ((known (fn (x) (nth (nm-get places x -1))))) (fn (table facts level) (consts-quoted (reset (spec-by known pins level table facts))))))))))) (known-places known) (known-nth known) (quoted pins))
         (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote printer))) (quote (lower))))))
 (define (shared-pin r) (-> (data) data)
   (let ((k (kid r 0))) (if (if (head-is? k (quote k)) (case (kid (kid k 1) 0) ((%cons %rec) #t) (else #f)) #f) (list (kid k 1) (kid r 1)) (die (cat (list "not a shared constant: " (%sys-show r)))))))
