@@ -14,7 +14,7 @@
   (if (%lt (len (tab-bucket t key)) 8) t
       (let ((to (%alloc (%mul 4 (%len t))))) (begin (each-int (fn (i) (let ((b (%load t i))) (if (pair? b) (each (fn (e) (%store to (hash-slot to (%car e)) (%cons e (tab-bucket to (%car e))))) b) 0))) 0 (%len t)) to))))
 (define (new-tally) (-> () Tally)
-  (Tally 0 0 (%alloc 1024) 0 (type-tabs) (quote ()) (Place (quote main) (quote start) 0 (Lit 0)) 0 (quote ()) 0 (quote ()) (tab-new 256) (tab-new 8192) (%alloc 65536) (%alloc 4096) (%alloc 4096) (quote start) (quote ()) (quote ()) (tab-new 1024) (quote ()) (quote ()) 0))
+  (Tally 0 0 (%alloc 1024) (type-tabs) (quote ()) (Place (quote main) (quote start) 0 (Lit 0)) 0 (quote ()) 0 (quote ()) (tab-new 256) (tab-new 8192) (%alloc 65536) (%alloc 4096) (%alloc 4096) (quote start) (quote ()) (quote ()) (tab-new 1024) (quote ()) (quote ()) 0))
 (define (with-unit unit by xs) (-> (sym sym (seq sym)) (seq sym)) (if (if (%eq? by unit) #t (mem? by xs)) xs (%cons by xs)))
 (define (owned work) (-> ((-> (Tally) Found)) Found)
   (let* ((c (new-tally)) (next (fn () (let ((n (%add 1 (%load c C-NEXT)))) (begin (%store c C-NEXT n) n))))
@@ -24,10 +24,11 @@
           (up (fn (i t) (let ((b (bounds-at (%load c C-BOUNDS) i))) (begin (uppers (%load b 2)) (%store b 1 (%cons t (%load b 1))) 0))))
           (clear (fn (i) (%store (%load c C-TABS) i (tab-new 64))))
           (new-pair (fn (key)
-            (let ((t (%load c C-PAIRS)) (n (%add 1 (%load c C-USED))))
-              (let ((i (set-place t key)))
-                (if (%eq (%load t i) key) #f
-                    (begin (%store t i key) (%store c C-STEPS (%add 1 (%load c C-STEPS))) (%store c C-USED n) (if (%lt (%len t) (%mul 2 n)) (begin (%store c C-PAIRS (set-grown t)) 0) 0) #t)))))))
+            (let* ((t (%load c C-PAIRS)) (i (set-place t key)))
+              (if (%eq (%load t i) key) #f
+                  (let ((n (%add 1 (%load c C-STEPS))))
+                    (begin (%store t i key) (%store c C-STEPS n)
+                           (if (%lt (%len t) (%mul 2 n)) (begin (%store c C-PAIRS (set-grown t)) 0) 0) #t)))))))
       (let ((var (fn (name g done) (let ((i (next)) (b (Bounds (quote ()) (quote ()) (%load c C-UNIT))))
                 (begin (%store c C-BOUNDS (roomy (%load c C-BOUNDS) i)) (%store (%load c C-BOUNDS) i b) (Var i name g b done)))))
             (words (fn (m g every room) (let ((i (next)) (s (Slots (quote ()) (quote ()) (%load c C-UNIT) room)) (t (roomy (%load c C-SLOTS) i))) (begin (%store t i s) (%store c C-SLOTS t) (Words i m g every s)))))
@@ -35,7 +36,7 @@
             (link (fn (l u)
               (if (new-pair (pair-key l u))
                   (begin (match l ((Var i _ _ _ _) (up i u)) (else 0)) (match u ((Var i _ _ _ _) (if (shared-up? l u) 0 (low i l))) (else 0)) #f) #t)))
-            (group (fn () (let ((n (%add 1 (%load c C-GROUPS)))) (begin (%store c C-GROUPS n) (%store c C-START (%load c C-NEXT)) (%store c C-STEPS 0) (%store c C-USED 0) (%store c C-PAIRS (%alloc 1024)) (clear MEMO) (clear REGIONS) n)))))
+            (group (fn () (let ((n (%add 1 (%load c C-GROUPS)))) (begin (%store c C-GROUPS n) (%store c C-START (%load c C-NEXT)) (%store c C-STEPS 0) (%store c C-PAIRS (%alloc 1024)) (clear MEMO) (clear REGIONS) n)))))
         (let ((serve (fn (r) (match r
                 ((Done found) found)
                 ((Clear i k) (begin (clear i) (serve (k 0)))) ((Fresh k) (serve (k (next)))) ((NewVar n g d k) (serve (k (var n g d)))) ((NewWords m g e n k) (serve (k (words m g e n)))) ((NewUnion n k) (serve (k (union n))))
