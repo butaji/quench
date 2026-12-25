@@ -107,4 +107,5 @@
   (if (pair? a) (if (pair? b) (if (same-data? (%car a) (%car b)) (same-data? (%cdr a) (%cdr b)) #f) #f) (if (%eq? a b) #t #f)))
 (define (tl t) (if (pair? t) (%cdr t) (quote ())))
 (define (uint-codes n) (-> (int) (seq int)) (if (%lt n 128) (list n) (%cons (%or (%and n 127) 128) (uint-codes (%shr n 7)))))
+(define (after-last b s i) (-> (int sym int) int) (if (%lt 0 i) (if (%eq (%symbyte s (%sub i 1)) b) i (after-last b s (%sub i 1))) 0))
 (define (magnitude n) (-> (int) int) (if (%lt n 0) (%sub 0 n) n))
