@@ -214,7 +214,7 @@
          (sa (gc-set S-ALLOCATED (gc-given-out))) (ss (gc-set S-SPENT 0)) (sl (gc-set S-LOST 0)) (sk (gc-set S-LOOK 0))
          (sb2 (gc-set S-BIG start))
          (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0))
-         (sc (gc-set S-SCAN start)) (sw (if all (gc-set S-SLIT (gc-loose (%shr (%sub fr lo) 1))) 0)) (st (if all (gc-set S-STEPS 0) 0)))
+         (sc (gc-set S-SCAN start)) (sw (if all (gc-set S-SLIT (gc-loose (%shr (%sub fr lo) 1))) 0)) (st (gc-set S-STEPS (gc-within (%sub (gc-st S-LIVE) (%sub was (gc-st S-STEPS))) (%add (gc-st S-STEPS) (gc-st S-STEP-NEW))))) (sn (gc-set S-STEP-NEW 0)))
      (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS))))) (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (%eq? (gc-fins) ready))))))
 (DULL-MOST 16)
 (YOUNG-ROOM 2097152)
@@ -273,7 +273,7 @@
    (if (%lt p end)
        (let ((a (%word p)))
          (if (%eq (%and a LOG-BIG) 0)
-             (let ((m (if (%lt a lo) (if (%eq (%and a LOG-SLOT) 0) (%poke a (%or (%and (%word a) HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT))) 0) 0))) (gc-old-marks (%add p 8) end lo e))
+             (let ((m (if (%lt a lo) (if (%eq (%and a LOG-SLOT) 0) (%write 1 (%add a HDR-MARK-BYTE) e) 0) 0))) (gc-old-marks (%add p 8) end lo e))
              (gc-old-marks (%add p 16) end lo e)))
        0)))
 ;; The stack is its own list of roots: behind each call that may collect lies the map of the caller's frame, as an instruction that does nothing (qs-held.qc).
@@ -351,7 +351,7 @@
                (if (%eq (%shr h HDR-MARK-SHIFT) e) (gc-trace-far next last top base lo fr lines e)
                    (let ((k (%and h 255)) (n (%shl (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK) 3)) (off (%sub a lo)) (l (%shr off LINE-SHIFT)) (l1 (%shr (%add off n) LINE-SHIFT)))
                      (if (%and (%le k K-SCANNED-MAX) (%lt (%sub l1 l) 2))
-                         (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%word (gc-at S-RING-NONE))))) (ls (%write 1 (%add lines l) e)) (le (%write 1 (%add lines l1) e)) (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%and (%add (%word lp) (%add n 8)) LIVE-MASK))) (t (%poke top a)))
+                         (let ((m (%write 1 (%add a HDR-MARK-BYTE) e)) (ls (%write 1 (%add lines l) e)) (le (%write 1 (%add lines l1) e)) (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%and (%add (%word lp) (%add n 8)) LIVE-MASK))) (t (%poke top a)))
                            (gc-trace-far next last (%add top 8) base lo fr lines e))
                          (let ((t (gc-mark-new a (if (%eq k K-WAIT) (gc-wake a h) h) top lo lines e)))
                            (gc-trace-far next last t base lo fr lines e))))))
@@ -369,7 +369,7 @@
                (if (%eq (%shr h HDR-MARK-SHIFT) e) (gc-trace-near next last top base lo fr lines e)
                    (let ((k (%and h 255)) (n (%shl (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK) 3)) (off (%sub a lo)) (l (%shr off LINE-SHIFT)) (l1 (%shr (%add off n) LINE-SHIFT)))
                      (if (%and (%le k K-SCANNED-MAX) (%lt (%sub l1 l) 2))
-                         (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%word (gc-at S-RING-NONE))))) (ls (%write 1 (%add lines l) e)) (le (%write 1 (%add lines l1) e)) (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%and (%add (%word lp) (%add n 8)) LIVE-MASK))) (t (%poke top a)))
+                         (let ((m (%write 1 (%add a HDR-MARK-BYTE) e)) (ls (%write 1 (%add lines l) e)) (le (%write 1 (%add lines l1) e)) (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%and (%add (%word lp) (%add n 8)) LIVE-MASK))) (t (%poke top a)))
                            (gc-trace-near next last (%add top 8) base lo fr lines e))
                          (let ((t (gc-mark-new a (if (%eq k K-WAIT) (gc-wake a h) h) top lo lines e)))
                            (gc-trace-near next last t base lo fr lines e))))))
@@ -511,7 +511,7 @@
 (gc-filled (fn () (%sub (gc-st S-SPENT) (%sub (gc-st S-LIMIT) (gc-st S-CURSOR)))))
 ;; All room given to the program so far: S-ALLOCATED holds what it was at the last collection.
 (gc-given-out (fn () (%add (gc-st S-ALLOCATED) (gc-larger 0 (gc-filled)))))
-(gc-used (fn () (gc-larger 0 (%sub (%add (gc-st S-LIVE) (gc-filled)) (%add (gc-st S-LOST) (gc-st S-STEPS))))))
+(gc-used (fn () (gc-larger 0 (%sub (%add (gc-st S-LIVE) (gc-filled)) (%add (gc-st S-LOST) (%add (gc-st S-STEPS) (gc-st S-STEP-NEW)))))))
 ;; S-LOOK may lie past a budget that was lowered since: who asks for a collection clears it, or the refill would see no reason for one.
 (gc-now (fn () (let ((look (gc-set S-LOOK 0)) (left (gc-set-at S-CURSOR (gc-st S-LIMIT))) (room (%alloc 1))) 0)))
 (gc-point (fn () (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (gc-pause))))
@@ -717,9 +717,11 @@
 ;; A step that is no part of the program (a compile) runs apart: a finalizer is code of the program, so it waits until the step is over.
 ;; It borrows room as well: what it makes is dead when it ends, so a collection then has little to trace, and one in its middle has it all.
 (STEP-ROOM 4194304)
-(heap-apart (fn (f) (let ((h (gc-hook)) (off (gc-set S-HOOK 0)) (was (gc-st S-GCS)) (live (gc-st S-LIVE)) (given (gc-given-out)) (used (gc-used)) (more (gc-set S-BUDGET (%add (gc-st S-BUDGET) STEP-ROOM))) (r (f)) (kept (if (%eq was (gc-st S-GCS)) 0 (gc-step-kept (%sub (gc-st S-LIVE) live) (%sub (gc-given-out) given)))) (own (gc-set S-LOST (%add (gc-st S-LOST) (gc-larger 0 (%sub (gc-used) used))))) (back (gc-repaid was)) (on (if (%ptr? h) (heap-on-ready! h) 0))) r)))
-;; What a collection in the middle of a step found alive is old from then on, and dead soon: it stays out of the count until everything is collected.
-(gc-step-kept (fn (grown given) (gc-set S-STEPS (%add (gc-st S-STEPS) (gc-larger 0 (gc-smaller grown given))))))
+(heap-apart (fn (f) (let ((h (gc-hook)) (off (gc-set S-HOOK 0)) (was (gc-st S-GCS)) (live (gc-own-live)) (given (gc-given-out)) (used (gc-used)) (more (gc-set S-BUDGET (%add (gc-st S-BUDGET) STEP-ROOM))) (r (f)) (kept (if (%eq was (gc-st S-GCS)) 0 (gc-step-kept (%sub (gc-own-live) live) (%sub (gc-given-out) given)))) (own (gc-set S-STEP-NEW (%add (gc-st S-STEP-NEW) (gc-larger 0 (%sub (gc-used) used))))) (back (gc-repaid was)) (on (if (%ptr? h) (heap-on-ready! h) 0))) r)))
+;; What a step made stays out of the count as long as it is there: S-STEP-NEW until the next collection, then S-STEPS, by which the program's own part did not grow.
+(gc-within (fn (n most) (gc-larger 0 (gc-smaller n most))))
+(gc-own-live (fn () (%sub (gc-st S-LIVE) (gc-st S-STEPS))))
+(gc-step-kept (fn (grown given) (gc-set S-STEPS (%add (gc-st S-STEPS) (gc-within grown given)))))
 (gc-repaid (fn (was) (if (%eq was (gc-st S-GCS)) (let ((less (gc-set S-BUDGET (%sub (gc-st S-BUDGET) STEP-ROOM)))) (gc-point)) 0)))
 (heap-on-ready! (fn (f) (%poke (gc-at S-HOOK) f)))
 (heap-finalize! (fn (o) (let ((c (%cons o (quote ()))) (l (gc-put! c PAIR-CDR (gc-new-fins)))) (%poke (gc-at S-FIN-NEW) c))))

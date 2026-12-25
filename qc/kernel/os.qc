@@ -5,7 +5,7 @@
 (TO-READ 524288)
 (TO-WRITE 524865)
 (LOW-BYTES 72340172838076673)
-(HIGH-BITS -9187201950435737472)
+(BYTE-PLACES 283686952306183)
 (os-zeros (fn (p e) (if (%lt (%add p 24) e) (let ((z (%block-at 0 0)) (a (%poke p z)) (b (%poke (%add p 8) z)) (c (%poke (%add p 16) z)) (d (%poke (%add p 24) z))) (os-zeros (%add p 32) e)) (os-zeros-last p e))))
 (os-zeros-last (fn (p e) (if (%lt p e) (let ((z (%poke p (%block-at 0 0)))) (os-zeros-last (%add p WORD-BYTES) e)) 0)))
 (os-kind! (fn (a k) (%poke a (%add (%sub (%word a) (%read 1 a)) k))))
@@ -28,7 +28,7 @@
        to)))
 (os.symbytes (fn (xs) (let ((n (os-size xs 0))) (os-pour xs (%blank n) 0))))
 (os-real (fn (s) (if (%ptr? s) s (if (%eq? s (quote #t)) (quote "#t") (quote "#f")))))
-;; The first byte is looked for one by one, and eight at once where none of the eight is it.
+;; Eight bytes are asked at once which of them is the first byte of the word, and the search goes on at that one.
 (os.find
  (fn (s n from)
    (let ((t (os-real s)) (w (os-real n)) (ln (%byte-len w)) (last (%sub (%byte-len t) ln)))
@@ -38,8 +38,8 @@
    (if (%lt last i) -1
        (if (%eq (%read 1 (%add a i)) c)
            (if (if (%eq ln 1) 1 (os-same t (%add i 1) w 1 ln)) i (os-seek t a w ln last (%add i 1) c))
-           (os-seek t a w ln last (if (if (%lt (%add i 8) last) (os-none? (%xor (%get64 t i) (%mul c LOW-BYTES))) 0) (%add i 8) (%add i 1)) c)))))
-(os-none? (fn (x) (%eq (%and (%and (%sub x LOW-BYTES) (%xor x -1)) HIGH-BITS) 0)))
+           (os-seek t a w ln last (%add i (if (%lt (%add i 8) last) (os-first-in t i c) 1)) c)))))
+(os-first-in (fn (t i c) (let ((x (%xor (%get64 t i) (%mul c LOW-BYTES))) (z (%and (%shr (%and (%sub x LOW-BYTES) (%xor x -1)) 7) LOW-BYTES))) (if (%eq z 0) 8 (%and (%shr (%mul (%and z (%sub 0 z)) BYTE-PLACES) 56) 7)))))
 (os-same (fn (s i n j ln) (if (%lt j ln) (if (%eq (%symbyte s i) (%symbyte n j)) (os-same s (%add i 1) n (%add j 1) ln) 0) 1)))
 (os-die (fn (why) (os-dies why)))
 ;; The words go out one by one, so an end takes no memory.
@@ -680,11 +680,11 @@
 (os-texts-kept (fn () (let ((t (os-table))) (if (%null? t) (let ((b (%alloc TEXT-ROWS)) (z (%poke (gc-at S-TEXTS) b))) b) t))))
 (os-rest-in (fn () (%peek (gc-at S-REST))))
 (os-header (fn () (%peek (gc-at S-HEADER))))
-(os-kept-types (quote ((sig os-rest-in (-> () (or nil (block int int int int)))) (sig os-header (-> () sym)) (sig os-text-at (-> (int) sym)) (sig os-table (-> () (or nil (block (rest (or (lits 0) (pair sym (seq sym)))))))))))
+(os-kept-types (quote ((sig os-rest-in (-> () (or nil (block int int int int)))) (sig os-header (-> () sym)) (sig os-text-at (-> (int) sym)) (sig os-table (-> () (or nil (block (rest (or (lits 0) sym (pair sym (seq sym)))))))))))
 (os-named
  (fn (t make)
-   (let ((b (os-texts-kept)) (h (%and (%hash t) (%sub TEXT-ROWS 1))) (all (%load b h)) (row (if (%ptr? all) all (quote ()))) (was (os-named-in row t)))
-     (if (%null? was) (let ((x (make t)) (z (%store b h (%cons x row)))) x) was))))
+   (let ((b (os-texts-kept)) (h (%and (%hash t) (%sub TEXT-ROWS 1))) (all (%load b h)) (row (if (%ptr? all) (if (%eq? (%kind all) (quote sym)) (%cons all (quote ())) all) (quote ()))) (was (os-named-in row t)))
+     (if (%null? was) (let ((x (make t)) (z (%store b h (if (%null? row) x (%cons x row))))) x) was))))
 (os-named-in (fn (row t) (if (%null? row) row (if (%eq? (%car row) t) (%car row) (os-named-in (%cdr row) t)))))
 (os-literals (fn (xs at) (if (%null? xs) at (let ((z (%poke at (os-literal (%car xs))))) (os-literals (%cdr xs) (%add at 8))))))
 (os-literal
