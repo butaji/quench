@@ -61,7 +61,12 @@
       (none-passed! st (concat-map (fn (l) (passed! st l (match (%car ts) ((IsLit _ v) (not-lit! st v)) ((IsKind _ m) (is-kind! st (%xor EVERY-KIND (%and m EVERY-KIND)))) (else (%car ts))))) ls) (%cdr ts))))
 (define (cell-passed! st l t head) (-> (State Type Test truth) (seq Type))
   (match l ((Cell _ a b) (part-passed! st l (if head a b) t head))
-           ((Open _ m) (if (%eq (%and m 8) 0) (quote ()) (list1 (open! st 8))))
+           ((Open _ m)
+             (if (%eq (%and m 8) 0) (quote ())
+                 ;; A later test of the sibling projects through this pair.
+                 ;; Retain the tested component even without a known shape.
+                 (let* ((x (any! st)) (p (once! st LIT-CELLS (pair-key x x) (fn (i) (Cell i x x)))))
+                   (part-passed! st p x t head))))
            (else (quote ()))))
 (define (part-passed! st l x t head) (-> (State Type Type Test truth) (seq Type))
   (match x
