@@ -343,8 +343,6 @@
                (ex-raw (in-roots (FILES (quote agree))) (list (list (quote fn) (quote (x)) (list root (quote (%car x)) (quote (call-givens (%car (%cdr x))))))))
                (quote data)))
 (define (mix-run root data) (mixed-or-fail (run-image (mix-image root) data)))
-(define (mixed-or-fail r)
-    (if (if (%eq? (%kind r) (quote list)) (%eq? (%car r) (quote mix-error)) #f) (fail (%symcat "error: " (%sys-text (%cdr r)))) r))
 (define (IMAGES) (in-root "target/qx-image"))
 (define (main-file lang) (cat (list "qc/qx/" lang "-main.qc")))
 (define (main-run lang) (ex (app (front-files (parsed-as lang)) (list (in-root "qc/qx/linked.qc") (in-root "qc/qx/shebang.qc") (in-root (main-file (%sys-text lang))))) (quote ())))
