@@ -13,7 +13,7 @@
          (%store cx ENV (tab-new 1)) (%store cx HOLES (tab-new 1)) (%store cx UNDO (quote ())) 0)))
 (define (prep cx e rows) (-> (PCx Expr (seq FormRow)) Expr) (fills cx)
   (let ((u (pairs-apart cx (gsub cx (expr-of (handed-over cx (printer-form (anf-tail cx (beta e)))) printer-op?) 1)))) (begin (tiny-fns! cx u) (late-parts cx (forms-in cx (hoists-in cx (inline cx u 0)) rows)))))
-(define (named-level x) (-> (sym) int) (fact-level (if (%lt 0 (%find x ANSWER-MARK 0)) (answer-named x) (sn-named x))))
+(define (named-level x) (-> (sym) int) (fact-level (sn-named x)))
 (define (fact-level f) (-> (FactSet) int) (level-of (facts-kinds f) (facts-low f) (facts-high f)))
 (define (print-init! cx t open) (-> (PCx Expr Marks) int) (fills cx)
   (begin (facts! cx (ints-of (printer-form t) named-level open))

@@ -56,7 +56,7 @@
          (match (if (pair? vs) (%car vs) (never! st)) ((Var _ n _ _ d) (free-var! st n (%load st S-GROUP) (if (%null? (if (pair? vs) (%cdr vs) vs)) d (quote ())))) (else (var! st (quote v))))))
 (define (fresh-copy! st sm p k r) (-> (State Schemer truth int Reached) Type)
   (match r ((Reached vs cs) (let ((v (made-var! st sm vs)) (ok (if p #t (meet-in? cs))))
-    (begin (keep-type NODES k v)
+    (begin (keep-type NODES k v) (if p 0 (each (fn (o) (flows-in! st o v)) vs))
            (if ok (begin (made! sm (if p (Made v #t (quote ()) vs) (Made v #f vs (quote ()))))
                          (let ((ts (rebuilt! st sm p cs)) ) (each (fn (t) (if p (add-low! v t) (add-up! v t))) (rev ts))))
                (begin (made! sm (Made v #f (quote ()) (quote ()))) (split-param! st cs)))
@@ -153,7 +153,7 @@
 (define (instance! st s) (-> (State Scheme) Type)
   (match s ((Scheme t vars)
     (if (%null? vars) t
-        (begin (shift k (Clear ANEW k)) (each (fn (v) (match v ((Var i n _ _ d) (let ((n2 (keep-type ANEW i (free-var! st n (%load st S-GROUP) d)))) (if (callers-counted? st) (arrives! st v n2) 0))) (else 0))) vars)
+        (begin (shift k (Clear ANEW k)) (each (fn (v) (match v ((Var i n _ _ d) (let ((n2 (keep-type ANEW i (free-var! st n (%load st S-GROUP) d)))) (begin (flows-in! st v n2) (if (callers-counted? st) (arrives! st v n2) 0)))) (else 0))) vars)
                  (let ((r (again! st t))) (begin (each (fn (v) (bounds-again! st v)) vars) r)))))))
 (define (bounds-again! st v) (-> (State Type) int)
   (let ((n (again! st v)))

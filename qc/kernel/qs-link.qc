@@ -92,7 +92,7 @@
                            (begin (say-hex! o (%add at (%load r 0))) (say-byte! o 32) (say-text! o name 0) (say-byte! o 32) (say-text! o (%load ops (%and k 65535)) 0)
                                   (if (%lt 0 l) (begin (say-byte! o 32) (say-text! o (base-of (%load lets (%sub l 1))) 0)) 0) (say-byte! o 10))))
                  (%load c 3)))))
-(define (code-place where base c) (-> (WhereTab int data) data) (list (kid c 0) (%sub (place-named where (name-in-term (kid c 1))) base)))
+(define (code-place where base c) (-> (WhereTab int data) data) (list (kid c 0) (%sub (place-named where (name-in-term (kid c 1))) base) (kid c 2)))
 (define (export-row where r) (-> (WhereTab data) data)
   (if (%eq? (kid r 1) (quote const)) r
       (let* ((label (name-in-term (kid r 2)))

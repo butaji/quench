@@ -40,7 +40,7 @@
 (define (given-facts gives) (-> (data) FactSet)
   (case gives
     ((size) SIZE-FACTS) ((byte) BYTE-FACTS) ((raw) SMALL-FACTS) ((sym) (facts-kind KD-SYM)) ((site) (facts-kind (%xor KD-ALL 3))) ((int) INT-FACTS)
-    ((maybe-sym) (facts-kind (%or KD-SYM KD-NIL))) ((maybe-float) (facts-kind (%or KD-FLOAT KD-NIL))) ((never) NEVER-FACTS) (else ANY-FACTS)))
+    ((maybe-sym) (facts-kind (%or KD-SYM KD-NIL))) ((maybe-float) (facts-kind (%or KD-FLOAT KD-NIL))) ((never) NEVER-FACTS) ((truth) (facts-kind KD-SYM)) ((failure) (facts-kind (%or KD-SYM KD-INT))) ((float from-int left) FLOAT-FACTS) ((argv) (facts-kind KD-LIST)) ((data) (facts-kind DATA-KINDS)) ((forms) (facts-kind (%or KD-LIST KD-NIL))) (else ANY-FACTS)))
 (define (rule-alloc a) (-> (FactSet) FactSet)
   (if (bounded-ends? a) (facts-blocks (max-int 0 (facts-low a)) (max-int 0 (facts-high a)) 0) (facts-blocks (max-int 0 (facts-low a)) INT-FAR 0)))
 (define (rule-kind a) (-> (FactSet) FactSet)

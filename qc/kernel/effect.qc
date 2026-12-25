@@ -15,5 +15,5 @@
 (define (row-put r rows) (-> ((pair sym int) (seq (pair sym int))) (seq (pair sym int)))
   (cond ((%null? rows) (list1 r)) ((%eq? (%car (%car rows)) (%car r)) (%cons (%cons (%car r) (%or (%cdr r) (%cdr (%car rows)))) (%cdr rows))) (else (%cons (%car rows) (row-put r (%cdr rows))))))
 (define (new-effect) (-> () Effect) (EffectRows (list1 (%cons (quote new) 1))))
-(define (label? t) (-> (any) truth) (if (pair? t) (if (%eq? (%car t) (quote quote)) (if (pair? (%cdr t)) (label-word? (%car (%cdr t))) #f) #f) #f))
-(define (label-word? x) (-> (any) truth) (if (pair? x) (case (%car x) ((%of %kept) #t) (else #f)) (case x ((once new) #t) (else #f))))
+(define (label? t) (-> (data) truth) (if (pair? t) (if (%eq? (%car t) (quote quote)) (if (pair? (%cdr t)) (label-word? (%car (%cdr t))) #f) #f) #f))
+(define (label-word? x) (-> (data) truth) (if (pair? x) (case (%car x) ((%of %kept) #t) (else #f)) (case x ((once new) #t) (else #f))))

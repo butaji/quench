@@ -90,7 +90,7 @@
           ((Two _ a b) (ag-reach (ag-reach (Grasp vs seen (%sub left 1)) a) b))
           ((Shut i ps body env) (match (at-id seen i) ((Unset) r) (else (ag-reach-names (Grasp vs (put-id seen i (Unset)) (%sub left 1)) body (fold (fn (p in) (put-name in p (Unset))) env ps)))))
           (else r))))))
-(define (ag-reach-names r t env) (-> (Grasp any Tree) Grasp)
+(define (ag-reach-names r t env) (-> (Grasp data Tree) Grasp)
   (cond ((sym? t) (match (at-name env t) ((Bound v) (ag-reach r v)) (else r))) ((not (pair? t)) r) ((%eq? (%car t) (quote quote)) r)
         (else (ag-reach-names (ag-reach-names r (%car t) env) (%cdr t) env))))
 (define (ag-others own cells) (-> ((seq Told) (seq Told)) (seq Told)) (keep (fn (t) (match t ((Fixed i _) (not (ag-mine? i own))) (else #t))) cells))
@@ -117,7 +117,7 @@
     (match (ag-classes j (ag-by-sort inside (Bare)) bs m (fold (fn (v cs) (ag-put v v cs)) (Bare) held) wide?)
       ((Sorted m2 cs) (let ((all (ag-singles j inside cs))) (Shaped (Shape (app mark (ag-recast as all)) (ag-recast bs all)) m2)))
       (else (Shapeless)))))
-(define (ag-room c n) (-> (any int) int) (if (%lt n 1) 0 (if (pair? c) (ag-room (%cdr c) (ag-room (%car c) (%sub n 1))) n)))
+(define (ag-room c n) (-> (data int) int) (if (%lt n 1) 0 (if (pair? c) (ag-room (%cdr c) (ag-room (%car c) (%sub n 1))) n)))
 (define (ag-spread j v) (-> (Judge Val) Val)
   (match v
     ((Known c) (if (if (pair? c) (%lt 0 (ag-room c 64)) #f) (Two (ag-next j) (ag-spread j (Known (%car c))) (ag-spread j (Known (%cdr c)))) v))

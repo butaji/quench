@@ -47,7 +47,7 @@
   ((FlagsPut = flags) (v (seq int)))
   ((FnOpen = fn-open) (n int))
   ((EnvOpen = env-open) (n int)))
-(sig raises (-> () PEnd))
+(sig raises (-> (lower unit-forms steps-of image-file! fail at-key) PEnd))
 (data KindT (KindOf (x sym) (kc int) (th Expr) (el Expr)) (NoKind (n nil)))
 (data FloatT (FloatIf (yes Expr) (no Expr)) (FloatNo))
 (sig float-next (-> (sym Expr) FloatT))
