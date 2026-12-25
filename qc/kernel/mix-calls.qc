@@ -20,7 +20,7 @@
     ((extern-watched) (mix-extern-watched a (call-givens b)))
     ((bta) (bta a (texts-in b)))
     ((bta-extern) (bta-extern a (texts-in b)))
-    ((whole) (all-bound (firsts-out (fresh-named (ends-in-callees 3 (one-fns (unsent (exports-out (whole-mix (spine-unknotted (on-spine (exports-in (stated-in (with-records a)) (texts-in b)) (quote ()))))))))))))
+    ((whole) (all-bound (firsts-out (fresh-named (ends-in-callees 3 (one-of-each (one-fns (unsent (exports-out (whole-mix (spine-unknotted (exports-in (lone-tops (on-spine (stated-in (with-records a)) (quote ())) 0) (texts-in b)))))))))))))
     ((why) (let ((rows (call-givens b))) (list (mix a rows) (mix-why a rows))))
     ((agree-ranged) (map (fn (p) (if (ag-ranged? (Sides (kid p 1) (kid p 2))) 1 0)) (all-kids a)))
     ((agree-local) (map (fn (p) (if (ag-local-pair? (Sides (kid p 1) (kid p 2))) 1 0)) (all-kids a)))

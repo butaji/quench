@@ -108,7 +108,7 @@
 (define (editor-made r o) (-> (Realm JSObject) JSObject)
   (let* ((src (data-text "node/line.js")) (f (if (%null? src) (throw-error (%load r (R-ERRP)) "this build has no line editor") (common-value src))))
     (to-object (js-call f (quote ()) (list (def-builtins-in r (plain-object-in r) (editor-rows)) o)))))
-(define (common-value src) (-> (sym) JSValue) (indirect-eval-value src (EvalAt (quote script) (realm-sc (realm-mark (cur-realm))))))
+(define (common-value src) (-> (sym) JSValue) (indirect-eval-value src (eval-at (quote script) (realm-sc (realm-mark (cur-realm))))))
 (define (editor-rows) (-> () (seq Builtin))
   (list (bi1 "text" 1 this-any arg-str (fn (t id) (let ((s (data-text id))) (if (%null? s) (quote ()) (utf8-text s)))))
         (bi1 "write" 1 this-any arg-str (fn (t s) (begin (%sys-out 1 s) #t)))
