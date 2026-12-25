@@ -376,7 +376,7 @@
  (takes input-name (pair int (pair (or sym int) (pair int nil)))) (gives input-name (or sym int))  (gives typed-again rterm) (gives held-again rterm) (takes told-again sxb rterm rterm int)
  (takes redone sxb rterm rterm (-> (rterm) rterm)) (gives redone rterm) (gives redone-in rterm) (takes typed-part sxb rterm rterm int) (gives typed-part rterm) (takes same-or sxb rterm rterm)
  (gives same-or rterm) (type topfns (pair allfns rterm)) (takes top-fns rterm allfns) (gives top-fns topfns) (takes pt-table allfns) (gives pt-table nbvals)
- (takes pt-joined rterm allfns allfns rterm) (gives pt-joined rterm) (takes pt-names allfns) (takes pt-same? _ nbvals (pair sym (pair rlam nil))) (takes work-told _ rterm int) (gives work-told int) (takes head-work _ _) (gives head-work int) (takes pt-refs allfns) (gives pt-refs rterm)
+ (takes pt-joined rterm allfns allfns rterm) (gives pt-joined rterm) (takes pt-names allfns) (takes pt-same? _ nbvals (pair sym (pair rlam nil))) (takes work-sum _ rterm int) (gives work-sum int) (takes head-work _ _) (gives head-work int) (takes pt-refs allfns) (gives pt-refs rterm)
  (takes pt-made allfns rterm allfns) (gives pt-made allfns) (takes pt-cell rterm) (takes pt-one (pair rname (pair rlam nil)) rterm allfns) (gives pt-one allfns) (takes pt-body allfns sym rterm)
  (gives pt-body rterm) (gives told-again rterm) (gives with-consts rterm) (gives const-placed rterm) (gives placed rterm) (takes whole rterm rterm data)
  (gives whole rterm) (gives results defsmain) (takes share-alike sxb hdefs rterm) (gives share-alike defsmain) (takes inline-all sxb rdefs rterm) (gives inline-all defsmain)
