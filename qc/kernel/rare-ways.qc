@@ -1,4 +1,3 @@
-(define RARE-CALLS (tbl-set-of (quote (method-miss method-any arith-rare index-loop set-index-loop set-index-far field-put field-to-rest global-any lib-assert call-many call-desc for-bound))))
 (define RW-SIZE 6000)
 (define RW-OPEN 300)
 (define (rare-ways st t) (-> (sxb rterm) rterm)
@@ -33,7 +32,7 @@
   (cond ((not (pair? t)) #f) ((%eq? (%car t) (quote if)) (if (rw-end? (caddr t)) #t (rw-end? (cadddr t))))
         (else (let ((l (lone-let t))) (if (pair? l) (if (rw-ends? (kp-value l)) #t (rw-ends? (kp-body l))) #f)))))
 (define (rw-end? t) (if (rw-rare? t) #t (rw-ends? t)))
-(define (rw-rare? t) (if (pair? t) (if (sym? (%car t)) (tbl-has? RARE-CALLS (%car t)) #f) #f))
+(define (rw-rare? t) (if (pair? t) (case (%car t) ((method-miss method-any arith-rare index-loop set-index-loop set-index-far field-put field-to-rest global-any lib-assert call-many call-desc for-bound) #t) (else #f)) #f))
 (define (rw-open? t) (let ((l (lone-let t))) (if (pair? l) (not (fn-term? (kp-value l))) #f)))
 (define (rw-own t m)
   (cond ((not (pair? t)) m) ((quoted? t) m) ((%eq? (%car t) (quote fn)) m)
