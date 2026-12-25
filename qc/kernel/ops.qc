@@ -2,7 +2,7 @@
   (%eq? 2 () bit total none) (%kind 1 () sym total none) (%load 2 (ptr int) field quiet none) (%car 1 (list) field quiet none) (%cdr 1 (list) field quiet none) (%null? 1 () bit total none) (%cons 2 () site total pair)
   (%add 2 (int int) add total none iadd) (%sub 2 (int int) sub total none isub) (%mul 2 (int int) mul total none imul) (%div 2 (int int) div acts none) (%rem 2 (int int) rem acts none)
   (%and 2 (int int) and total none band) (%or 2 (int int) or total none bor) (%xor 2 (int int) or total none bxor) (%shl 2 (int int) shl total none ishl) (%shr 2 (int int) shr total none sshr)
-  (%lt 2 (int int) bit total none slt) (%le 2 (int int) bit total none sle) (%eq 2 (int int) bit total none eq) (%kindeq 2 () bit acts none) (%ptr? 1 () bit total none)
+  (%lt 2 (int int) bit total none slt) (%le 2 (int int) bit total none sle) (%eq 2 (int int) bit total none eq) (%kindeq 2 () bit acts none) (%ptr? 1 () bit total none) (%small? 1 () bit total none)
   (%flt 2 (float float) bit total none lt) (%fle 2 (float float) bit total none le) (%feq 2 (float float) bit total none eq)
   (%fadd 2 (float float) float total none fadd) (%fsub 2 (float float) float total none fsub) (%fmul 2 (float float) float total none fmul) (%fdiv 2 (float float) float total none fdiv)
   (%fpow 2 (float float) float quiet none os) (%frem 2 (float float) left quiet none os) (%fsqrt 1 (float) float total none) (%ffloor 1 (float) same total none) (%i2f 1 (int) from-int total none) (%f2i 1 (float) int total none) (%said-int 1 () int total none) (%said-any 1 () same total none) (%said-float 1 () float total none) (%said-below 2 () int total none) (%exported 2 () int runs none)
