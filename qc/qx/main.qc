@@ -577,6 +577,7 @@
     ((check) (ex (CHECK-FILES) (quote ())))
     ((driver) (ex (DRIVER) (quote ())))
     ((first) (ex (app (DRIVER) (list (in-root "qc/qx/first.qc"))) (quote ())))
+    ((run) (ex (in-roots (FILES (quote run))) (quote ())))
     ((aot) (aot-term (quote (fn (src name goal) (%exit 1))) (quote (fn (read src file) (%exit 1)))))
     ((prelude) (one-in (%sys-parse (prelude-text))))
     ((types) (ex (TYPES-FILES) (quote ())))
