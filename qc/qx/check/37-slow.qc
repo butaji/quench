@@ -11,7 +11,7 @@
         (SlowFail (quote 08-fixed-define-cond.qc) (quote fixed-table-search))
         (SlowFail (quote 09-fixed-under-not.qc) (quote fixed-table-search))
         (SlowFail (quote 10-fixed-under-or.qc) (quote fixed-table-search))
-        (SlowFail (quote 11-bound-twice-top.qc) (quote bound-twice))
+        (SlowFail (quote 11-bound-twice-top.qc) "defined twice")
         (SlowFail (quote 12-bound-twice-let.qc) (quote bound-twice))
         (SlowFail (quote 13-bound-twice-fn-let.qc) (quote bound-twice))
         (SlowFail (quote 14-early-read-direct.qc) (quote early-read))

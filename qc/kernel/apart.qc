@@ -2,7 +2,7 @@
 (define (code-apart st ds main)
   (let* ((body (ap-out st (let-over (map (fn (d) (list (%car d) (list (quote fn) (cadr d) (caddr d)))) ds) main)))
          (big (rev (%cdr (ap-consts st body (%cons (quote ()) (quote ())))))) (bs (ap-binds (with-consts st (call-of (quote list) big)))) (named (ap-named (ap-named (ap-named (ap-named (quote ()) (quote f%k) (map (fn (d) (%car d)) ds) 0) (quote i_k) (ap-sort st big #t) 0) (quote c_k) (ap-sort st big #f) 0) (quote c_s) (map (fn (b) (%car b)) bs) 0)))
-    (%cons (%car (rn-term (let-over bs body) (%cons named (%cons 0 (%cons (quote ()) (quote ())))))) (quote ()))))
+    (%cons (%car (rn-term (let-over bs body) (%cons named (%cons 0 (sn-nothing))))) (quote ()))))
 (define AP-NUMBER 255)
 (define (ap-number st n) (let ((x (%symcat (quote c%) (num->sym n)))) (begin (if (%eq? (const-of st x) 0) (ask! st (list (quote const) x (%cons n n))) 0) x)))
 (define (ap-out st t)

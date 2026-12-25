@@ -5,7 +5,7 @@
 (define (atom-hash x) (%hash (if (flt? x) (%fbits x) x)))
 (define (spec-context xn agree kinds)
   (let* ((_ (quote apart)) (made (%alloc 1)) (b (%alloc 48)))
-    (begin (%store b 47 (%cons (quote ()) (quote ()))) (%store b 0 0) (%store b 1 (quote ())) (%store b 2 (quote m)) (%store b 3 made) (%store b 4 0) (%store b 10 (quote ())) (%store b 11 (quote ())) (%store b 12 (quote ())) (%store b 13 (hm-new 64))
+    (begin (%store b 47 (sn-nothing)) (%store b 0 0) (%store b 1 (quote ())) (%store b 2 (quote m)) (%store b 3 made) (%store b 4 0) (%store b 10 (quote ())) (%store b 11 (quote ())) (%store b 12 (quote ())) (%store b 13 (hm-new 64))
            (%store b 14 (quote ())) (%store b 15 (hm-new 64)) (%store b 16 0) (%store b 17 xn) (%store b 18 (quote ())) (%store b 19 (hm-new 64))
            (%store b 5 (hm-new 1)) (%store b 6 (hm-new 1)) (%store b 7 (hm-new 1)) (%store b 8 (hm-new 1)) (%store b 9 (hm-new 1)) (%store b 20 (hm-new 1)) (%store b 21 (hm-new 1)) (%store b 22 (hm-new 1)) (%store b 23 (hm-new 1)) (%store b 24 (quote ())) (%store b 25 (list 0 (quote ()) 0))
            (%store b 26 (hm-new 1)) (%store b 27 (hm-new 1)) (%store b 28 (hm-new 1)) (%store b 29 0) (%store b 30 (hm-new 1)) (%store b 31 (runtime-kinds kinds)) (%store b 32 (hm-new 1)) (%store b 33 (%alloc KEY-SLOTS)) (%store b 34 agree) (%store b 35 0) (%store b 36 (quote m%)) (%store b 37 (quote ())) (%store b 38 0) (%store b 39 (quote ())) (%store b 40 (fn (e) (begin (obey b e) 0))) (%store b R-NATIVES (fn (x) 0)) (%store b R-HASHES (hm-new 64)) (%store b R-FRAMED (hm-new 64)) (%store b R-HERE (quote ())) (%store b R-SAID (quote none)) (%store b R-PINS (quote ())) b)))

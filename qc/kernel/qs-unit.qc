@@ -118,19 +118,9 @@
 (define (read-ints ps ks b) (-> ((seq sym) (seq data) Expr) Expr)
   (if (if (%null? ps) #t (%null? ks)) b
       (let ((rest (read-ints (%cdr ps) (%cdr ks) b))) (if (%eq? (%car ks) (quote int)) (Let (list (Bind (%car ps) (Op (quote %or) (list (Name (as-given (%car ps))) (Lit (Number 0)))))) rest) rest))))
-;; Every value that mix hands over says its kind; one that does not stops the printing.
-(define (kinds-said cx e) (-> (PCx Expr) Expr) (begin (if (%eq (num-at cx TYPED) 2) (kinds-said! e) 0) e))
-(define (kinds-said! e) (-> (Expr) int)
-  (match e
-    ((Name _) 0) ((Lit _) 0) ((Fun ps b) (begin (each kind-stated! ps) (kinds-said! b))) ((Let bs b) (begin (each bind-said! bs) (kinds-said! b)))
-    ((If c a o) (begin (kinds-said! c) (kinds-said! a) (kinds-said! o))) ((Do es) (each kinds-said! es)) ((Op _ es) (each kinds-said! es))
-    ((Apply f es) (begin (kinds-said! f) (each kinds-said! es))) ((Reset b) (kinds-said! b)) ((Shift k b) (begin (kind-stated! k) (kinds-said! b)))))
-(define (bind-said! c) (-> (Bind) int)
-  (let ((v (bind-value c))) (begin (match v ((Fun _ _) 0) ((Lit _) 0) (else (kind-stated! (bind-name c)))) (kinds-said! v))))
-(define (kind-stated! x) (-> (sym) int) (if (%lt (%find x "%k" 1) 0) (fail (list (quote value-without-a-kind) x)) 0))
 (define (read-in! cx imports term n) (-> (PCx (seq data) data int) Expr) (fills cx)
   (begin (global-slot! cx (quote ())) (global-slot! cx (quote ())) (each (fn (x) (count! cx TOPS x 1)) (quote (main kq.apply1 kq.main))) (group-open! cx (name-at cx INIT-NAME)) (each (fn (i) (begin (import! cx i) 0)) imports)
-         (let ((u (typed-bodies (rename cx (kinds-said cx (expr-of term printer-op?)))))) (begin (each (fn (i) (begin (rn-pop! cx (name-in-term (kid i 0))) 0)) imports) (prep cx (prune-top u n (if (%eq (num-at cx OPEN) 0) (quote ()) (os-names u))) (rows-of u))))))
+         (let ((u (begin (num! cx KINDED (if (%eq (num-at cx TYPED) 2) 1 0)) (typed-bodies (rename cx (expr-of term printer-op?)))))) (begin (each (fn (i) (begin (rn-pop! cx (name-in-term (kid i 0))) 0)) imports) (prep cx (prune-top u n (if (%eq (num-at cx OPEN) 0) (quote ()) (os-names u))) (rows-of u))))))
 (define (funcs-of cx) (-> (PCx) (seq data)) (map (fn (f) (kid f 1)) (lsort (code-at cx FUNCS) func-less?)))
 ;; The functions of a unit before they become bytes.
 (define (unit-forms term) (-> (data) data)
