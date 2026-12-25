@@ -2,7 +2,7 @@
 (data (Tally state) (Tally (n int)))
 (data (Promise state) (Promise (state (lits pending fulfilled rejected)) (value (or JSValue nil)) (reactions (seq Reactions)) (handled bool) (realm Realm)))
 (data Reaction (JsReact (cap (or Settler nil)) (handler (or JSValue nil))) (DirectReact (step (-> (JSValue) int))))
-(data Reactions (Reactions (kept Reaction) (broken Reaction) (enter (or nil (-> () (or data block fn))))))
+(data Reactions (Reactions (kept Reaction) (broken Reaction) (enter (or nil (-> () (or JSValue Getset nil))))))
 (data Settler (Settles (made (class promise))) (Asks (cap Capability)))
 (data Capability (Capability (promise JSValue cap-promise) (resolve JSValue cap-resolver) (reject JSValue cap-rejecter)))
 (class promise Promise)
