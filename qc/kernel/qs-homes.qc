@@ -4,6 +4,7 @@
 ;; So a map names no home that nothing reads any more, homes that are never live together share a slot, and only one that is live at the function's start has to be emptied there.
 (define MANY-BLOCKS 512)
 (define FAR-BLOCKS 64)
+(define FAR-USUAL 256)
 (define HOME-UP 5) (define HOME-LOW 31)
 (define (home? g x) (-> (Gx Ins) truth) (if (none? x) #f (if (homed? x) (not (made-again? g x)) #f)))
 (define (homes! g f) (-> (Gx Fn) int) (changes f g)
@@ -13,7 +14,8 @@
              (each-ordered (fn (b) (begin (each (fn (v) (if (folded? v) 0 (each-read (fn (x) (home-of! g far x (%load b B-AT))) g v))) (%load b B-BODY)) (each (fn (e) (homes-of! g far (edge-args e) (%load b B-AT))) (%load b B-SUCC)))) f)
              (let ((late (fold (fn (k vs) (let ((b (order-at f k))) (homes-onto g (%load b B-BODY) (homes-onto g (%load b B-PARAMS) vs)))) (quote ()) (range 0 (order-len f))))) (if (pair? late) (homes-live! g f late (len late)) 0))))))
 (define (homes-onto g xs vs) (-> (Gx (seq Ins) (seq Ins)) (seq Ins)) (fold (fn (x vs) (if (home? g x) (%cons x vs) vs)) vs xs))
-(define (far-apart? usual at made k) (-> (int int int int) truth) (%lt FAR-BLOCKS (magnitude (if (%lt usual 0) (%sub k made) (%sub (if (%lt at 0) (%sub -1 at) at) usual)))))
+(define (far-apart? usual at made k) (-> (int int int int) truth)
+  (cond ((%lt usual 0) (%lt FAR-BLOCKS (magnitude (%sub k made)))) ((%lt at 0) #f) (else (%lt FAR-USUAL (magnitude (%sub at usual))))))
 (define (homes-of! g far xs k) (-> (Gx Ints64 (seq Ins) int) int) (changes xs) (each (fn (x) (home-of! g far x k)) xs))
 (define (usual-before f) (-> (Fn) Ints64)
   (let* ((n (order-len f)) (far (arr n 0)))
