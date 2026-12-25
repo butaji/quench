@@ -29,5 +29,5 @@ end
 return most]]))
 collectgarbage("restart")
 most = busy()
-assert(most < 1500, most)
+assert(most < 16, most)
 print("count ok")

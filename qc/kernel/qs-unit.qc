@@ -18,7 +18,7 @@
       (%store cx UNPRINTED (tab-new (%shr n 2)))
       (%store cx HOLES (tab-new 1))
       (%store cx UNDO (quote ()))
-      (%store cx FACTS (ints-of 0 (fn (x) SN-ANY) (tab-new 1) (fn (_) (quote ()))))
+      (%store cx FACTS (ints-of 0 (fn (x) SN-ANY) (tab-new 1)))
       (%store cx PENDING (quote ()))
       (%store cx SHARED-Q (quote ()))
       (%store cx LOOP-FLAGS (quote ()))
@@ -35,18 +35,6 @@
          (%store cx ENV (tab-new 1)) (%store cx HOLES (tab-new 1)) (%store cx UNDO (quote ())) 0)))
 (define (prep cx e rows) (-> (PCx Expr (seq FormRow)) Expr) (fills cx)
   (let ((u (pairs-apart cx (gsub cx (expr-of (handed-over cx (printer-form (anf-tail cx (beta e)))) printer-op?) 1)))) (begin (tiny-fns! cx u) (late-parts cx (forms-in cx (hoists-in cx (inline cx u 0)) rows)))))
-;; The functions that stand as a value somewhere, not only at the head of a call.
-(define (valued named e acc) (-> (Marks Expr (seq sym)) (seq sym))
-  (let ((all (fn (es acc) (over (fn (e acc) (valued named e acc)) acc es))))
-    (match e
-      ((Name x) (if (marked? named x) (%cons x acc) acc))
-      ((Fun _ b) (valued named b acc))
-      ((Let bs b) (over (fn (c acc) (valued named (bind-value c) acc)) (valued named b acc) bs))
-      ((If c a o) (valued named c (valued named a (valued named o acc))))
-      ((Do es) (all es acc))
-      ((Op _ es) (all es acc))
-      ((Apply f es) (all es (match f ((Name _) acc) (else (valued named f acc)))))
-      (else acc))))
 (define (known-spans t open brought) (-> (Expr Marks snfacts) (-> (sym) snfact))
   (let* ((ints (fixed-ints t (quote ()))) (there (marked (binders-in t (quote ())))) (facts (sn-facts (spans (fn (x) (quoted-value ints x)) (given-names open (residual t)))))) (fn (x) (came-with facts there brought x))))
 ;; A value comes to the printer with its fact, or the printer refuses the program: it was proven, or it stands in code proven never to run, or it is a function the printer made.
@@ -93,7 +81,7 @@
 (define (given-names open t)
   (if (pair? t) (if (%eq? (%car t) (quote let)) (list (quote let) (cadr t) (list (quote let) (list (list (quote %turn) (fold (fn (b acc) (if (%eq (mark-of open (%car b) 0) 1) (list (quote %cons) (%car b) acc) acc)) (quote (quote ())) (cadr t)))) (given-names open (caddr t)))) t) t))
 (define (print-init! cx t open imports) (-> (PCx Expr Marks (seq data)) int) (fills cx)
-  (begin (facts! cx (ints-of (printer-form t) (known-spans t open (brought-in imports)) open (fn (named) (valued named t (quote ())))))
+  (begin (facts! cx (ints-of (printer-form t) (known-spans t open (brought-in imports)) open))
          (print-fn cx (name-at cx INIT-NAME) (Fun (quote ()) t) (quote ()))
          (drain! cx)))
 ;; A term alone is a program; (world typed TERM) is a typed one, open to others; (world () TERM) is a unit alone; (world IMPORTS TERM) is a program linked to a runtime; (world (proven IMPORT ...) TERM) is a unit whose tests were proven needless.

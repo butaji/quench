@@ -50,6 +50,7 @@
              (smoke (quote js-shaped-json) (ran-nth rs 7) (quote "js shaped json ok\njs shaped json ok") (quote out))
              (smoke (quote js-loop-kinds) (ran-nth rs 7) (quote "js hot loop ok") (quote out))
              (smoke (quote ts-hot-function-compiled) (ran-nth rs 7) (quote "ts hot function ok") (quote out))
+             (smoke (quote js-large-texts) (ran-nth rs 7) (quote "js large texts ok") (quote out))
              (smoke (quote js-array-holes) (ran-nth rs 7) (quote "js array holes ok") (quote out))
              (smoke (quote js-global-read) (ran-nth rs 7) (quote "js global reads ok") (quote out))
              (smoke (quote js-proto-chain) (ran-nth rs 7) (quote "js proto chain ok") (quote out))
