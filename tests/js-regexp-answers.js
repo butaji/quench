@@ -1,4 +1,4 @@
-// A pattern asked often enough runs as machine code: every answer stays the one it gave before.
+// Every pattern answers the same however often it is asked, on texts with breaks, wide characters and no match.
 const text = "let a1 = 'it\\'s' /* c */ + 42.5; var über = \"x\";\n\tconst Foo_9 = [1,2,3];\r\nfoo.BAR foo.baz aab abab \u{1F0A1}\u{1F0B1} \u00a0end\u2028last 2024-01-31 aaaaab";
 const patterns = [
   /[a-z]+\d/g, /\d+(?:\.\d+)?/g, /(?:var|let|const)\s+(\w+)/g, /'(?:[^'\\]|\\.)*'/g, /\/\*.*?\*\//g,
