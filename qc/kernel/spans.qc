@@ -176,7 +176,7 @@
     (cond ((%eq? (%car t) (quote quote)) (%cons SN-ANY s))
           ((%eq? (%car t) (quote let)) (let ((r (sn-binds st s env (cadr t)))) (let ((e (%car r))) (if (%null? e) (%cons SN-NONE (%cdr r)) (sn-walk st (%cdr r) (%car e) (caddr t))))))
           ((%eq? (%car t) (quote if)) (sn-if st (sn-test st s env (cadr t)) (kn-after env (cadr t)) (caddr t) (cadddr t)))
-          ((%eq? (%car t) (quote fn)) (%cons SN-A-FN (%cdr (sn-walk st s (kn-aged env) (caddr t)))))
+          ((%eq? (%car t) (quote fn)) (%cons SN-A-FN (%cdr (sn-walk st (fold (fn (p acc) (sn-met acc p (sn-named p))) s (cadr t)) (kn-aged env) (caddr t)))))
           ((%eq? (%car t) (quote shift)) (%cons SN-ANY (%cdr (sn-walk st s env (caddr t)))))
           ((%eq? (%car t) (quote reset)) (%cons SN-ANY (%cdr (sn-walk st s env (cadr t)))))
           (else (sn-op st s env t))))

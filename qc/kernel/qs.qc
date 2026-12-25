@@ -16,7 +16,7 @@
 (cells FMARK CUR-TOP CUR-SELF LOOP-HEAD LOOP-NAME INIT-NAME CUR-LET NAMES-SIZE)
 (cells FUNCS BLOCKS CUR CUR-HEAD CODES SYMS CODES-SIZE)
 (cells GORDER FNAMES GNAMES LOOP-RAWN LOOP-PARAMS LOOP-STAYS CUR-CAPS LISTS-SIZE)
-(cells GBASE FOBJ TOPS CTRS SHARED RAWS WORD-FACTS SLOTS FIXED COUNTS-SIZE)
+(cells GBASE FOBJ TOPS CTRS SHARED RAWS WORD-LEFT SLOTS FIXED STATED COUNTS-SIZE)
 (cells INTS FLOATS BOOLS KCONSTS UNBOXED HDRS SIZES CHECKED-SLOTS FETCHED LOADS ORIGIN TRIMMED PCONSTS YOUNG WORDS-SIZE)
 (cells OBJS TESTS OBJS-SIZE)
 (cells NUMS NAMES CODE LISTS COUNTS WORDS OBJECTS RN ENV TINY MADE GROUPS GTAB GFN UNPRINTED HOLES UNDO FACTS PENDING SHARED-Q LOOP-FLAGS OPTAB FIELDS)
@@ -43,7 +43,10 @@
 (define (inner-name cx) (fills cx)
   (let ((e (tab-get (counts-in cx CTRS) (name-at cx CUR-TOP))))
     (let ((k (if e (%add (%cdr e) 1) 1)))
-      (begin (count! cx CTRS (name-at cx CUR-TOP) k) (%symcat (name-at cx CUR-TOP) (%symcat (quote /fn%) (dec k)))))))
+      (begin (count! cx CTRS (name-at cx CUR-TOP) k) (any-kind! cx (%symcat (name-at cx CUR-TOP) (%symcat (quote /fn%) (dec k))))))))
+;; A name the printer makes or takes from another unit is of stated kinds too: a bit each, and all of them for what may be of any.
+(define (kinds! cx x kinds) (-> (PCx sym int) sym) (fills cx) (begin (count! cx STATED x kinds) x))
+(define (any-kind! cx x) (-> (PCx sym) sym) (fills cx) (kinds! cx x SN-ALL))
 
 (define (rn-stack cx x) (-> (PCx sym) (seq sym)) (tab-list (%load cx RN) x))
 (define (rn-push! cx x nx) (-> (PCx sym sym) int) (fills cx) (rn! cx x (%cons nx (rn-stack cx x))))
@@ -119,7 +122,7 @@
 (define (rollback cx m) (-> (PCx (seq (pair int (or int sym)))) int) (fills cx)
   (let ((u (%load cx UNDO)))
     (if (%eq? u m) 0
-        (if (pair? u) (begin (let* ((r (%car u)) (i (%car r))) (cond ((%eq i WORD-HAD) (count! cx WORD-FACTS (%cdr r) NOT-INT)) ((%lt i 0) (obj-gone! cx (%cdr r))) (else (word-gone! cx i (%cdr r))))) (undo! cx (%cdr u)) (rollback cx m)) 0))))
+        (if (pair? u) (begin (let* ((r (%car u)) (i (%car r))) (cond ((%le i LEFT-HAD) (count! cx WORD-LEFT (%cdr r) (%sub LEFT-HAD i))) ((%lt i 0) (obj-gone! cx (%cdr r))) (else (word-gone! cx i (%cdr r))))) (undo! cx (%cdr u)) (rollback cx m)) 0))))
 (define (fact! cx i x v) (fills cx) (begin (word! cx i x v) (undo! cx (%cons (%cons i x) (%load cx UNDO)))))
 (define (obj-fact! cx x v) (fills cx) (begin (obj! cx OBJS x v) (undo! cx (%cons (%cons -1 x) (%load cx UNDO)))))
 ;; A block made since the last call is young: writes to it need no barrier.
@@ -128,7 +131,7 @@
 (define (word-vl cx from) (fills cx) (let ((v (vl cx from))) (begin (emit! cx (list (quote is) v KIND-REF)) v)))
 (define (young! cx p) (-> (PCx (or sym int)) int) (fills cx) (fact! cx YOUNG p (num-at cx GC-TURN)))
 (define (young? cx p) (-> (PCx (or sym int)) int) (let ((e (tab-get (words-in cx YOUNG) p))) (if e (%eq? (%cdr e) (num-at cx GC-TURN)) 0)))
-(define (no-pointer? cx w) (cond ((int? w) #t) ((raw? cx w) (small? cx w)) ((%eq (word-fact cx w) FLOAT) #t) ((tab-get (words-in cx FLOATS) w) #t) (else #f)))
+(define (no-pointer? cx w) (cond ((int? w) #t) ((raw? cx w) (small? cx w)) ((%eq (%and (kinds-left cx w) KIND-POINTERS) 0) #t) ((tab-get (words-in cx FLOATS) w) #t) (else #f)))
 ;; A value that is no pointer needs no note, and before a full collection nothing is logged: both are asked here, before the call.
 ;; A WHOLE number is a pointer only when it is too large for a word, so it is asked about itself first and never reads the header.
 ;; PAST is a block of its own, so that no edge out of the cold code lies in the hot code.
@@ -178,11 +181,17 @@
 (define (int-word cx i) (-> (PCx (or sym int)) (or sym int)) (fills cx)
   (if (small? cx i) (let ((w (box cx (TAG-INT) i))) (begin (word! cx INTS w i) w)) (int-word-tested cx i (fn (n) (shared-call cx (quote kq.box) (list n))))))
 (define (small? cx w) (-> (PCx (or sym int)) truth) (case (word-fact cx w) ((2 5) #t) (else #f)))
-(define (word-fact cx w) (let ((e (tab-get (counts-in cx WORD-FACTS) w))) (if e (%cdr e) NOT-INT)))
+(define (word-fact cx w) (case (kinds-left cx w) ((1) SHORT-INT) ((513) SMALL-INT) ((2) FLOAT) (else NOT-INT)))
+; The kinds a word can still be: what the specializer proved of its name, less what a branch ruled out.
 ; What a word is known to be holds as long as the name that says it: a name bound in one branch says nothing in the other.
-(define WORD-HAD -2)
-(define (word-has! cx w f) (fills cx)
-  (if (sym? w) (if (%eq f NOT-INT) 0 (if (%eq f (word-fact cx w)) 0 (begin (count! cx WORD-FACTS w f) (undo! cx (%cons (%cons WORD-HAD w) (%load cx UNDO)))))) 0))
+(define LEFT-HAD -2)
+(define KIND-POINTERS 444)
+(define (kinds-left cx w) (-> (PCx (or sym int)) int) (let ((e (if (sym? w) (tab-get (counts-in cx WORD-LEFT) w) 0))) (if e (%cdr e) KIND-ANY)))
+(define (left! cx w kinds) (-> (PCx (or sym int) int) int) (fills cx)
+  (let* ((was (kinds-left cx w)) (now (%and was kinds)))
+    (if (if (sym? w) (if (%eq now was) #t (%eq now 0)) #t) 0
+        (begin (count! cx WORD-LEFT w now) (undo! cx (%cons (%cons (%sub LEFT-HAD was) w) (%load cx UNDO)))))))
+(define (word-has! cx w level) (-> (PCx (or sym int) int) int) (fills cx) (left! cx w (kinds-of-level level)))
 (define (int-word-tested cx i by) (fills cx)
   (let ((fast (label! cx (quote fits))) (slow (label! cx (quote wide))) (join (label! cx (quote iword))) (r (fresh cx (quote w))))
     (begin (emit! cx (list (quote brif) (ieq cx (payload cx i) i) (list fast) (list slow)))
@@ -261,7 +270,11 @@
 (define (env-put! cx x v) (-> (PCx sym EnvVal) int) (fills cx) (env! cx x v))
 (define (env-word v) (match v ((EnvWord w) w) (else (fail (quote frame-of-unbound-word)))))
 (define (env-raw? cx v) (match v ((EnvWord w) (raw? cx w)) (else 0)))
-(define (name-word! cx x v) (-> (PCx sym (or sym int)) int) (fills cx) (begin (env-put! cx x (EnvWord v)) (kind-said! cx x v) (word-has! cx v (int-level (%load cx FACTS) x))))
+(define (name-word! cx x v) (-> (PCx sym (or sym int)) int) (fills cx) (begin (env-put! cx x (EnvWord v)) (kind-said! cx x v) (word-told! cx v x)))
+(define (word-told! cx w x) (-> (PCx (or sym int) sym) int) (fills cx)
+  (left! cx w (kinds-of (%load cx FACTS) x)))
+;; What a function is given first is itself, a function's word.
+(define (self-word! cx w) (-> (PCx sym) int) (fills cx) (begin (env-put! cx w (EnvWord w)) (emit! cx (list (quote is) w KIND-REF)) (left! cx w SN-FN)))
 (define (kind-said! cx x v) (-> (PCx sym (or sym int)) int) (fills cx)
   (if (sym? v) (emit! cx (list (quote is) v (cond ((raw? cx v) KIND-RAW) ((points? cx x) KIND-REF) (else KIND-NUMBER)))) 0))
 (define (bind! cx x v) (-> (PCx sym (or sym int)) int) (fills cx) (name-word! cx x v))
