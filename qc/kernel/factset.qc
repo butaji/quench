@@ -169,6 +169,8 @@
       (let* ((from (past-told x at)) (ints (told-after x from 105)) (rooms (told-after x from 98)))
         (facts-made (int-told x (%add at 1)) (if (pair? ints) (%car ints) INT-LOW) (if (pair? ints) (%cdr ints) INT-FAR) ANY-DOUBLE (quote ()) (quote ())
                     (if (pair? rooms) (%car rooms) 0) (if (pair? rooms) (%cdr rooms) INT-FAR) 0))))
+(define SAID-STEM "?")
+(define (said-name? x) (-> (sym) truth) (%eq (%symbyte x 0) 63))
 (define ANSWER-MARK ">")
 (define (answer-named f) (-> (sym) FactSet) (let ((at (fact-mark-at f))) (if (%lt at 1) ANY-FACTS (facts-read f (%find f ANSWER-MARK at)))))
 (define (with-answer f a) (-> (sym FactSet) sym)

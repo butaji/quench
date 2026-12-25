@@ -5,7 +5,7 @@
     (if (same-fns? st t u) (list t (quote ()))
         (let ((w (put-away st (once-named st u)))) (list w (names-changed st t w))))))
 (define (folded st free t names) (-> (sxb _ rterm (seq rname)) finished) (fills st)
-  (let ((e (if (pair? names) (told-named st t names) t))) (short-names (names-told (spans (known-by st) e) (with-consts st (defined st free e))))))
+  (let ((e (if (pair? names) (told-named st t names) t))) (let ((s (spans (known-by st) e))) (short-names (names-told s (with-consts st (defined st free (handed-on st s e))))))))
 (define (told-named st t names) (-> (sxb rterm (seq rname)) rterm) (fills st)
   (let ((r (told-round-near st t names))) (if (pair? (cadr r)) (told-named st (%car r) (cadr r)) (%car r))))
 (define (told-round-near st t names) (-> (sxb rterm (seq rname)) toldterm) (fills st)
