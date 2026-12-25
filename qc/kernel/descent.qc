@@ -165,6 +165,10 @@
   (if (%eq (residual? fx c) 1)
       (each (fn (p) (each (fn (x) (if (atom-known? fx x) (if (wants? fx x (cadr p)) 0 (to-dyn fx x)) 0)) (%car (%load (%load fx INFO) (cadr p))))) (%load (%load fx TGT) c))
       0))
+(define (gives-parts? fx l) (let ((a (rd fx (%load (%load fx AVS) A1) l))) (if (dyn? a) #f (if (%null? (cadr a)) (not (%null? (caddr a))) #f))))
+(define (keep-apart fx c)
+  (if (bit? fx c DCALL) 0
+      (each (fn (p) (let ((l (cadr p))) (if (if (%eq (big-fn? fx l) 1) (gives-parts? fx l) #f) (to-dyn fx l) 0))) (%load (%load fx TGT) c))))
 (define (decide fx n)
   (begin (int! fx AHEAD -1) (int! fx AHEAD-WALK -1) (new-ints! fx OWNER n) (new-ints! fx SCORE n) (new-ints! fx THREAD n) (new-ints! fx CLASH n) (new-ints! fx CYCLIC n) (new-ints! fx WALKS n) (new-ints! fx STAGES n) (new-ints! fx DOORS n) (new-ints! fx GROUP n) (group-units fx n) (group-leads fx n) (new-lists! fx EQS n) (new-lists! fx RESETS n) (new-ints! fx WANTS n)
-         (let ((cs (keep (fn (c) (cyclic? fx c)) (%load (%load fx IDS) CALLS)))) (begin (threads fx cs) (if (ungiven? fx) (each (fn (c) (loop-args fx c)) cs) 0) (each (fn (c) (decide-memo fx c)) cs) (each (fn (c) (gen-remade fx c)) cs) (share-walks fx n) (if (ungiven? fx) (each (fn (c) (drop-unwanted fx c)) (%load (%load fx IDS) CALLS)) 0) (each (fn (c) (stay fx c)) (%load (%load fx IDS) CALLS))))))
+         (let ((cs (keep (fn (c) (cyclic? fx c)) (%load (%load fx IDS) CALLS)))) (begin (threads fx cs) (if (ungiven? fx) (begin (each (fn (c) (loop-args fx c)) cs) (each (fn (c) (keep-apart fx c)) (%load (%load fx IDS) CALLS))) 0) (each (fn (c) (decide-memo fx c)) cs) (each (fn (c) (gen-remade fx c)) cs) (share-walks fx n) (if (ungiven? fx) (each (fn (c) (drop-unwanted fx c)) (%load (%load fx IDS) CALLS)) 0) (each (fn (c) (stay fx c)) (%load (%load fx IDS) CALLS))))))
