@@ -2,6 +2,8 @@
 (define (CLASS-CASES)
   (list (CkLong (quote long-value))
         (CkAlone (quote resume.qc))
+        (CkAlone (quote module-argument.qc))
+        (CkAloneWrong (quote module-argument-wrong.qc) "a shadowed module argument inherited the outer type")
         (CkAlone (quote integer-literals.qc))
         (CkAloneWrong (quote integer-literals-wrong.qc) "an integer outside a literal union was accepted")
         (CkAlone (quote bool.qc))

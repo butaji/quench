@@ -32,6 +32,15 @@
          (let ((env2 (new-names l bs env)))
            (begin (each (fn (c) (match c ((Bind x e) (lift-out! l x (lifted-top l e env2) env2)))) bs)
                   (lifted-top l body env2)))))
+    ((Apply f es)
+     (match f
+       ((Fun xs body)
+        (if (and (%eq (len xs) (len es)) (any? (fn (e) (match e ((Let _ _) #t) (else #f))) es))
+            (let* ((bs (map (fn (p) (Bind (%car p) (%cdr p))) (zip xs es))) (env2 (new-names l bs env)))
+              (begin (each (fn (c) (match c ((Bind x e) (lift-out! l x (lifted-top l e env) env2)))) bs)
+                     (lifted-top l body env2)))
+            (lifted l v env)))
+       (else (lifted l v env))))
     (else (lifted l v env))))
 (define (initializes? x e) (-> (sym Expr) truth)
   (match e
