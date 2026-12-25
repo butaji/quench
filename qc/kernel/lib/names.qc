@@ -4,7 +4,7 @@
         (if (%eq h (%car e))
             (if (%eq? (%car (%cdr e)) k) (%cdr e) (nm-at (%cdr (%cdr t)) h k))
             (nm-at (if (%lt h (%car e)) (%car (%cdr t)) (%cdr (%cdr t))) h k)))))
-(define (nm-get t k miss) (if (%null? t) miss (let ((hit (nm-at t (%hash k) k))) (if (%null? hit) miss (%cdr hit)))))
+(define (nm-get t k miss) (let ((hit (nm-at t (%hash k) k))) (if (%null? hit) miss (%cdr hit))))
 (define (nm-or-nil t k) (nm-get t k (quote ())))
 (define (nm-has? t k) (if (%null? t) #f (not (%null? (nm-at t (%hash k) k)))))
 (define (nm-put t k v) (nm-set t (%hash k) k v))
