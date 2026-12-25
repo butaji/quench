@@ -202,7 +202,7 @@
                             (method-miss c t k d))))))
               (else (method-miss c t k d)))))))
 (define (field-kind c t k d) (let ((mt (meta-table t))) (if (%null? mt) (index-loop t k d 0) (field-above (cache-hit c) mt t k d))))
-(define (meets? c t) (-> (Cache Value) truth) (if (%ptr? t) (%eq (%head t) (%addr (%load c 0))) #f))
+(define (meets? c t) (-> (Cache Value) truth) (if (%ptr? t) (%eq (%addr (%head t)) (%addr (%load c 0))) #f))
 (define (seen? c t) (-> (Cache LuaTable) truth) (same? (%load t T-SHAPE) (%load c 0)))
 (define (field-seek c t k d) (-> (Cache Value Value Site) Value)
   (begin (quote apart)

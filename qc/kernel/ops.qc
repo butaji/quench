@@ -25,7 +25,7 @@
   (%written 3 (int int int) written acts none () () 12113) (%seg-run 1 () seg runs none () () 1169)
   (%seg-bind 2 () seg runs none () () 814) (%seg-ask 0 () seg asks none () () 14) (%seg-exit 1 () never runs none () () 496) (%seg-suspend 1 () seg runs none () () 469)
   (%seg-resume 2 () seg runs none () () 431) (%seg-mark 2 () seg runs none () () 126) (%cons 2 () site total pair () () 27) (%alloc 1 (int) site quiet block () () (19 4 answer))
-  (%copy 1 () copy asks copy () () (154 4 1)) (%as-block 1 () site quiet none () () 1) (%head 1 () int slot none () () 9) (%kind 1 () kind total none () () 5) (%symcat 2 (sym sym) sym total text () () (202 3 answer)) (%slice 3 (sym int int) sym quiet text () () (131 4 answer))
+  (%copy 1 () copy asks copy () () (154 4 1)) (%as-block 1 () site quiet none () () 1) (%head 1 () shape slot none () () 9) (%kind 1 () kind total none () () 5) (%symcat 2 (sym sym) sym total text () () (202 3 answer)) (%slice 3 (sym int int) sym quiet text () () (131 4 answer))
   (%hash 1 () int total none () () 17) (%find 3 (sym sym int) int asks none () () (174 25 1)) (%symbytes 1 ((seq (or int sym))) sym total text () () (391 144 answer)) (%sys-text 1 () sym runs text () () (197 7 1))
   (%sys-show 1 () sym runs text () () (506 89 1)) (%f2sym 1 (float) sym asks text () () 1066) (%bytes-new 1 (int) sym asks bytes () () (439 5 answer)) (%byte-set 3 (sym int int) int acts none () () 17)
   (%get32 2 (sym int) int memory none () () 20) (%get64 2 (sym int) int memory none () () 18) (%put32 3 (sym int int) int acts none () () 10) (%put64 3 (sym int int) int acts none () () 11)
