@@ -291,7 +291,6 @@
     ((%load) (if (pair? fs) (if (if (%eq (%car (%car fs)) SN-BLOCK) (%lt 0 (caddr (%car fs))) #f) (sn-int 0 (caddr (%car fs))) SN-ANY) SN-ANY))
     ((%ffloor) SN-FLOAT) ((%block-at) (sn-like (if (pair? fs) (%car fs) SN-ANY))) ((%as-block) (if (pair? fs) (%car fs) SN-ANY))
     (else (row-fact h))))
-;; Up by a known number of places, as long as no end leaves a word.
 (define (sn-raised a b)
   (let ((k (cadr b)))
     (if (if (%eq k (caddr b)) (if (%le 0 k) (%lt k 47) #f) #f)
@@ -383,7 +382,6 @@
           (else (let* ((r (sn-walk st s env a)) (f (%car r))) (%cons (%cons (sn-narrowed a (sn-atom f v)) (sn-narrowed a (sn-other f v))) (%cdr r)))))))
 (define (sn-null st s env a) (sn-kinds-of (sn-walk st s env a) a SN-NIL))
 (define (sn-kinds-of r x k) (let ((f (%car r))) (%cons (%cons (sn-narrowed x (sn-kind f k)) (sn-narrowed x (sn-unless f k))) (%cdr r))))
-;; A small number is one that fits its word. What is none can still be a number, or anything else.
 (define (sn-in-word r x) (let ((f (%car r))) (%cons (%cons (sn-narrowed x (sn-within (sn-kind f 1) (%sub -1 SN-WORD) SN-WORD)) (if (if (sn-small? f) (%eq (%car f) 1) #f) (quote ()) (sn-narrowed x f))) (%cdr r))))
 (define (sn-pointer r x) (let ((f (%car r))) (%cons (%cons (sn-narrowed x (sn-unless (sn-unless f 2) SN-NIL)) (sn-narrowed x (sn-unless (sn-unless (sn-unless f SN-BLOCK) SN-LIST) SN-FN))) (%cdr r))))
 (define (sn-pair st s env m n g)
