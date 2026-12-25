@@ -36,7 +36,7 @@
   (%sys-clock 0 () int runs none () () 458) (%sys-call 2 (int top) int runs none () () 1017) (%sys-allocated 0 () int runs none () () 57)
   (%sys-set-args 1 ((seq sym)) int runs none () () 262) (%sys-out 2 (int sym) int runs none () () (3803 36 2)) (%sys-eval 3 (sym top int) truth runs none () () 174467)
   (%sys-load 3 ((seq sym) top int) truth runs none () () 174000) (%sys-save 2 (int sym) truth runs none () () 18540)
-  (%sys-link 1 (sym) never runs none () () ()) (%sys-emit 1 (top) int runs none () () ()) (%sys-enter 1 (int) never runs none () () ()) (%sys-keep 1 (sym) sym runs text () () 293)
+  (%sys-link 1 (sym) linked runs none () () ()) (%sys-emit 1 (top) int runs none () () ()) (%sys-enter 1 (int) never runs none () () ()) (%sys-keep 1 (sym) sym runs text () () 293)
   (%exit 1 (int) never asks none () () ()))))
 (define NO-RULE (quote (
   (((acts acts runs)) any world) (((%store 0) (%store 1) (%slot! 0) (%slot! 1) %load %slot %peek %word %link %read %get32 %get64 %byte-len %symbyte %find %slice) any place)

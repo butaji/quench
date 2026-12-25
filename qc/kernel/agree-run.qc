@@ -117,7 +117,7 @@
 (define (ag-thing j) (-> (Judge) Val) (Thing (ag-name j)))
 (define (ag-pure? h) (-> (sym) truth)
   (case h ((%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %fadd %fsub %fmul %fdiv %flt %fle %feq %ffloor %i2f %f2i %eq? %kind %null? %symcat %symbytes %symbyte %hash) #t) (else #f)))
-(define (ag-equal? a b) (-> (data data) truth) (if (%eq? a b) #t (if (equal? a b) #t #f)))
+(define (ag-equal? a b) (-> (data data) truth) (if (%eq? a b) #t (equal? a b)))
 (define (ag-heap? v) (-> (data) truth) (case (%kind v) ((list nil) #t) (else #f)))
 (define (ag-bit b) (-> (truth) Val) (Known (if b 1 0)))
 

@@ -173,7 +173,7 @@
 (define (ag-same-text j a b m) (-> (Judge Val Val Tree) Met)
   (match a
     ((Shut _ ps t env) (match b
-      ((Shut _ qs u in) (if (if (%eq (equal? ps qs) 1) (%eq (equal? t u) 1) #f) (ag-same-names j (ag-words-of t) env in m) (Apart (quote text))))
+      ((Shut _ qs u in) (if (if (equal? ps qs) (equal? t u) #f) (ag-same-names j (ag-words-of t) env in m) (Apart (quote text))))
       (else (Apart (quote text)))))
     (else (Apart (quote text)))))
 (data Seen (Seen (names (seq sym)) (all Tree)))
@@ -542,7 +542,7 @@
 
 (define (agreed st before after) (-> (sxb data data) (seq sym)) (agreed-as-read st before (en-form before after)))
 (define (agreed-as-read st before after) (-> (sxb data data) (seq sym))
-  (cond ((%eq (equal? before after) 1) (quote ()))
+  (cond ((equal? before after) (quote ()))
         ((if (%lt SIZE-MOST (term-size before)) #t (%lt SIZE-MOST (term-size after))) (list1 (quote too-large)))
         (else (agreed-forms st before after))))
 (define (agreed-forms st before after) (-> (sxb data data) (seq sym))

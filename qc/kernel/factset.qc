@@ -43,7 +43,7 @@
 (define (float-more a b) (-> (float float) float) (if (%flt a b) b a))
 (define (doubles-join a b) (-> (Doubles Doubles) Doubles) (doubles-made (float-less (low-of a) (low-of b)) (float-more (high-of a) (high-of b)) (%or (marks-of a) (marks-of b))))
 (define (doubles-meet a b) (-> (Doubles Doubles) Doubles) (doubles-made (float-more (low-of a) (low-of b)) (float-less (high-of a) (high-of b)) (%and (marks-of a) (marks-of b))))
-(define (doubles-same? a b) (-> (Doubles Doubles) truth) (if (%eq (marks-of a) (marks-of b)) (if (%feq (low-of a) (low-of b)) (%feq (high-of a) (high-of b)) #f) #f))
+(define (doubles-same? a b) (-> (Doubles Doubles) truth) (if (%eq (marks-of a) (marks-of b)) (if (%feq (low-of a) (low-of b)) (if (%feq (high-of a) (high-of b)) #t #f) #f) #f))
 (define (any-facts) (-> () FactSet) ANY-FACTS)
 (define (no-value? f) (-> (FactSet) truth) (%eq (facts-kinds f) 0))
 (define (has-kind? f k) (-> (FactSet int) truth) (%lt 0 (%and (facts-kinds f) k)))

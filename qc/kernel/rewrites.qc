@@ -62,7 +62,7 @@
           (%cons (quote unread) (fn (st t) (idle-gone st t))))))
 (define (SHAPINGS)
   (list (%cons (quote trimmed) (fn (st t) (trim-units t)))
-        (%cons (quote parts) (fn (st t) (whole-term (results st (map (fn (d) (list (%car d) (cadr d) (caddr d) 0)) (units-in t)) (under-units t)))))
+        (%cons (quote parts) (fn (st t) (whole-term (results st (units-in t) (under-units t)))))
         (%cons (quote applied) (fn (st t) (at-once st t)))
         (%cons (quote sunk) (fn (st t) (sunk-conses t)))
         (%cons (quote slots) (fn (st t) (loop-slots st (loops-seen t) t 1)))

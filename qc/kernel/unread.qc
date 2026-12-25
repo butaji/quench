@@ -9,7 +9,7 @@
   (begin (if (pair? (names-get ends (%car d))) (hm-put lv (%car d) ENDS) 0)
     (if (un-unit? cx (%car d)) (fold (fn (p r2) (begin (hm-set lv p 2) (rd-bind nm r2 p))) r (cadr (cadr d))) r)))
 (define (unread st s t)
-  (let* ((cx (%cons s st)) (fs (loops-in t)) (n (%len (%load s SN-FNS))) (lv (hm-new n)) (ends (ending-fns fs))
+  (let* ((cx (%cons s st)) (fs (loops-in t)) (n (%len (%load s SN-FNS))) (lv (hm-new n)) (ends (if (%null? fs) (quote ()) (ending-fns fs)))
          (nm (hm-new n)) (r1 (fold (fn (d r) (un-seed cx ends lv nm r d)) (%cons 2 (quote ())) fs)) (ds (rev (un-steps cx t (quote ())))) (us (hm-new n)))
     (begin (each (fn (d) (un-asked us d (caddr d))) ds) (un-settle cx lv us ds)
       (un-drop cx (un-live nm (un-read cx lv nm r1 ROOT-ID t) n) t))))
