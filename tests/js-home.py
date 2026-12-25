@@ -64,6 +64,20 @@ def check(row):
     if was != lean: bad.append(f'{name}: {"runs" if was else "does not run"} on the engine alone')
     return bad + [f'{name}: {g!r}\n   not {w!r}' for g, w in zip(got, want) if g != w] + ([f'{name}: other exits'] if len(got) != len(want) else [])
 
-with ThreadPoolExecutor(4) as pool: bad = [b for rows in pool.map(check, SERVERS) for b in rows]
+def compiled():
+    """The same server as one binary runs on the engine alone too: Node's library takes more than 20 MB."""
+    with tempfile.TemporaryDirectory() as folder:
+        open(f'{folder}/s.mjs', 'w').write('import { readFileSync } from "node:fs";' + HEAD + 'const own = readFileSync("s.mjs");' + 'createServer((q, r) => { r.end(q.url === "/own" ? own : "hi"); }).listen(port);')
+        subprocess.run([QUENCH, 'aot', 's.mjs', 'app'], cwd=folder, check=True); port = free()
+        p = subprocess.Popen(['./app'], cwd=folder, env={**os.environ, 'PORT': str(port)})
+        try:
+            for _ in range(500):
+                try: got = ask(port, GET.replace(b'/a?b=1', b'/own')); break
+                except OSError: time.sleep(0.01)
+            most = int(re.search(r'VmHWM:\s*(\d+)', open(f'/proc/{p.pid}/status').read())[1])
+        finally: p.kill(); p.wait()
+        return ([] if got.endswith(open(f'{folder}/s.mjs', 'rb').read()) else [f'compiled: {got!r}']) + ([] if most < 20000 else [f'compiled: {most} kB'])
+
+with ThreadPoolExecutor(4) as pool: bad = [b for rows in pool.map(check, SERVERS) for b in rows] + compiled()
 print('\n'.join(bad) or f'js-home: {len(SERVERS)} servers answer the same')
 sys.exit(bool(bad))
