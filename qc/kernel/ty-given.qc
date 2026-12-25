@@ -45,7 +45,7 @@
             (begin (%store seen (hash-slot seen i) (tab-with seen i 1)) (judge-inputs! st t)
                    (judge-handed! st (app (handed-parts t) (%cdr todo)) seen))))))
 (define (judge-inputs! st t) (-> (State Type) int)
-  (match t ((Arrow _ ps _ _) (each (fn (p) (match p ((Var _ x _ _ _) (judge-input! st x p)) (else 0))) ps)) (else 0)))
+  (match t ((Arrow _ ps _ _) (each (fn (p) (match p ((Var _ x _ _ _) (judge-input! st x (from-anywhere! st p))) (else 0))) ps)) (else 0)))
 (define (handed-parts t) (-> (Type) (seq Type))
   (match t
     ((Arrow _ _ r a) (list2 r a)) ((Var _ _ _ _ _) (lows-of t)) ((Cell _ a b) (list2 a b)) ((Union _ _ parts) (all-of parts))
