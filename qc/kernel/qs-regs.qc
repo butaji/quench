@@ -235,9 +235,10 @@
 (define (move-home! g d v) (-> (Gx int Ins) int) (changes g) (cond ((has-reg? v) (mov! g d (i-reg v))) ((remade? g v) (make-in! g d v)) (else (mov! g d (slot-loc (slot-of! g v))))))
 (define (done! g v) (-> (Gx Ins) int) (changes g v)
   (each-read (fn (x) (let ((n (%load x I-NEXT))) (begin (if (pair? n) (%store x I-NEXT (%cdr n)) 0) (if (if (read-later? x) #f (has-reg? x)) (drop-reg! g (i-reg x)) 0)))) g v))
+;; What is read only behind a call loses its register there: it leaves it to a result now, if that costs no write of its own.
 (define (given-up! g r) (-> (Gx int) int) (changes g)
   (let ((x (value-at g r)))
-    (if (if (none? x) #f (if (%lt (g-num g GN-POS) (g-num g GN-CALL)) (if (remade? g x) #f (%le FAR (%sub (next-use x) (g-num g GN-POS)))) #f)) (evict! g r) 0)))
+    (if (if (none? x) #f (if (if (%load x I-SAVED) #t (if (remade? g x) #t (%lt (g-num g GN-POS) (g-num g GN-CALL)))) (%le FAR (%sub (next-use x) (g-num g GN-POS))) #f)) (evict! g r) 0)))
 (define (give! g v a) (-> (Gx Ins int) int) (changes g v)
   (let* ((z (if (if (%eq a NO-REG) #t (%eq a R-UP)) 0 (given-up! g a))) (float (float-form? v)) (r (if (if (if (%eq a NO-REG) #f (not (%eq a R-UP))) (if (empty? g a) (if (%lt a 16) (not float) float) #f) #f) a (grab! g float (%load v I-HINT)))))
     (begin (g-or! g GN-BUSY (%shl 1 r)) (put-reg! g v r) (%store v I-SAVED #f) r)))
