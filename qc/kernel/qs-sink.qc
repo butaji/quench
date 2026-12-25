@@ -1,4 +1,4 @@
-(define SINK-MOST 3)
+(define SINK-MOST 64)
 (define (sinks! f) (-> (Fn) int) (changes f)
   (let ((heads (heads-of f)))
     (begin (each-int (fn (k) (if (%eq (%load heads k) 1) (hold-bounds! f (order-at f k) k) 0)) 0 (order-len f))
