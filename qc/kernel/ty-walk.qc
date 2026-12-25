@@ -44,22 +44,31 @@
 (define (type-of-let! st bs body env facts) (-> (State (seq Bind) Expr Env Facts) Type)
   (type-of-expr! st body (let-env! st bs body env facts) facts))
 (define (let-env! st bs body env facts) (-> (State (seq Bind) Expr Env Facts) Env)
-  (let ((env2 (values-bound! st bs (fns-ahead! st bs env) facts))) (begin (each (fn (b) (match b ((Bind x e) (if (makes-block? e) (zeros-left! st x e bs body env2) 0)))) bs) (fns-typed! st bs env2 facts) env2)))
-(define (fns-ahead! st bs env) (-> (State (seq Bind) Env) Env)
+  (let ((env2 (let ((told (told-later bs))) (values-bound! st bs (fns-ahead! st bs env told 0) facts told 0)))) (begin (each (fn (b) (match b ((Bind x e) (if (makes-block? e) (zeros-left! st x e bs body env2) 0)))) bs) (fns-typed! st bs env2 facts) env2)))
+(define (fns-ahead! st bs env told i) (-> (State (seq Bind) Env (Tab (or int sym) int) int) Env)
   (if (%null? bs) env
       (match (%car bs) ((Bind x e)
         (fns-ahead! st (%cdr bs)
           (if (fn? e) (bound-free! st x (Arrow (fresh) (vars-for! st (params-of e)) (var! st x) (raised! st)) env)
-              (if (local-ref? x (%cdr bs)) (bound-free! st x (var! st x) env) env)))))))
+              (if (told-after? told x i) (bound-free! st x (var! st x) env) env)) told (%add i 1))))))
+;; For each value of a let, the place of the last function there that names it: one walk over the functions, not one for each value.
+(define (told-later bs) (-> ((seq Bind)) (Tab (or int sym) int)) (let ((told (tab-new (len bs)))) (begin (told-in! told bs 0 #f) told)))
+(define (told-in! told bs i some) (-> ((Tab (or int sym) int) (seq Bind) int truth) int) (changes told)
+  (if (%null? bs) i
+      (match (%car bs) ((Bind x e)
+        (if (fn? e)
+            (begin (if some (each (fn (n) (tab-set told n i)) (free-names (fn (n) (if (pair? (tab-get told n)) n (quote ()))) e (quote ()) (quote ()))) 0) (told-in! told (%cdr bs) (%add i 1) some))
+            (begin (tab-set told x -1) (told-in! told (%cdr bs) (%add i 1) #t)))))))
 (define (local-ref? x bs) (-> (sym (seq Bind)) truth) (any? (fn (b) (match b ((Bind _ e) (if (fn? e) (if (holds-name? x e) #t #f) #f)))) bs))
-(define (values-bound! st bs env facts) (-> (State (seq Bind) Env Facts) Env)
+(define (told-after? told x i) (-> ((Tab (or int sym) int) sym int) truth) (let ((e (tab-get told x))) (if (pair? e) (%lt i (%cdr e)) #f)))
+(define (values-bound! st bs env facts told i) (-> (State (seq Bind) Env Facts (Tab (or int sym) int) int) Env)
   (if (%null? bs) env
       (match (%car bs) ((Bind x e)
         (values-bound! st (%cdr bs)
           (if (fn? e) env
-              (let ((t (made-type! st x e env facts)) (old (if (local-ref? x (%cdr bs)) (local env x) (quote ()))))
+              (let ((t (made-type! st x e env facts)) (old (if (told-after? told x i) (local env x) (quote ()))))
                 (begin (if (pair? old) (match (%car old) ((Bound v _ _ _) (below! st t v))) 0) (bound! st x t e env))))
-          facts)))))
+          facts told (%add i 1))))))
 (define (made-type! st x e env facts) (-> (State sym Expr Env Facts) Type)
   (match e
     ((Op op es)
