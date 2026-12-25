@@ -184,12 +184,14 @@
            (vals-made cx vals body)
            (roots-soon! cx body))))
 (define (vals-made cx vals body) (-> (PCx (seq Bind) Expr) int)
-  (if (%null? vals) 0
-      (let ((x (bind-name (%car vals))) (e (bind-value (%car vals))) (rest (%cdr vals)))
+  (cond ((%null? vals) 0) ((said-name? (bind-name (%car vals))) (begin (said! cx (bind-name (%car vals)) (bind-value (%car vals))) (vals-made cx (%cdr vals) body)))
+      (else (let ((x (bind-name (%car vals))) (e (bind-value (%car vals))) (rest (%cdr vals)))
         (begin (drop-dead! cx (dead-at cx x))
                (let ((v (under-let cx x (fn () (made cx x e rest body))))) (begin (bind! cx x v) (word-has! cx v (int-level (%load cx FACTS) x))))
                (patch! cx x)
-               (vals-made cx rest body)))))
+               (vals-made cx rest body))))))
+(define (said! cx s e) (-> (PCx sym Expr) int)
+  (match e ((Name x) (let ((b (env-get cx x))) (if b (match (%cdr b) ((EnvWord w) (word-has! cx w (int-level (%load cx FACTS) s))) (else 0)) 0))) (else 0)))
 (define (made cx x e rest body) (-> (PCx sym Expr (seq Bind) Expr) (or sym int))
   (match e
     ((Let bs b) (if (ends-in-alloc? b) (begin (lets cx bs b) (made cx x b rest body)) (value-of-name cx x e)))
