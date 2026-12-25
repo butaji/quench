@@ -179,7 +179,7 @@
   (if (%null? xs) (quote ())
       (if (%eq (map-get m (%car xs) 0) 1) (unmarked (%cdr xs) m)
           (%cons (%car xs) (unmarked (%cdr xs) (map-put m (%car xs) 1))))))
-(define (type-named? n) (if (sym? n) (%eq (%symbyte n 0) 58) #f))
+(define (type-named? n) (if (sym? n) (case (%symbyte n 0) ((38 58) #t) (else #f)) #f))
 (define (facts-with grows term)
   (let* ((run (lab (quote ()) 0 0 (pass-start) term)) (st (%cdr run)) (n (%add 64 (%add (st-nid st) (%shr (st-nid st) 1)))) (fx (facts-context n (if (%eq grows 1) 0 n))))
     (begin (%store (%load fx NUMS) NID (st-nid st)) (%store (%load fx NUMS) CAP (%add 1024 (%mul grows (st-nid st)))) (%store fx FREES (st-frees st)) (%store fx GROUPS (st-groups st))

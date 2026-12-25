@@ -223,7 +223,7 @@
  (type tfact (or sym (pair (lits of) (pair sym nil)) (pair (lits yes) (pair namekinds nil)))) (type rsym (pair (lits R) (pair sym (pair tfact nil))))
  (type rval (pair (lits R) (pair ratom (pair tfact nil))))
  (type skelv (or (pair (lits Q) (pair int (pair skelv sym))) (pair (lits H) (pair int (pair sym nil))) (pair (lits N) sym) sval early (pair (lits B) int) (pair (lits P) (pair skelv skelv)) (pair (lits F) (pair int skelcells))))
- (type skelcell (or (pair (lits X) int) (pair (lits Y) (pair int int)) (pair (lits C) skelv))) (type metor (or int metcells)) (takes known-hash sxb val) (gives known-hash int)
+ (type skelcell (or (pair (lits X) int) (pair (lits Y) (pair int int)) (pair (lits C) skelv))) (type metor (or int metcells))
  (takes same-cells metor valcells valcells) (gives same-cells metor) (gives same-cell metor) (takes same-known metcells val val) (gives same-known metor) (gives cell-put keys)
  (takes named-parts ratoms valcells) (gives named-parts unitparts) (type skelcells (seq skelcell)) (gives skel-known skelv) (gives rebuild val) (takes rebuild sxb skelv unitparts)
  (takes rebuild-cell sxb skelcell unitparts) (gives take-inputs int) (gives dyns vals) (gives static sval) (gives cval any) (takes sop-eq val val) (gives lift-fn sym)
