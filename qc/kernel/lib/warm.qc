@@ -61,6 +61,7 @@
 (define (each-run jobs) (-> ((seq (pair (-> (int) int) (-> (int) int)))) int)
   (if (%null? jobs) 0 (let ((_ ((%cdr (%car jobs)) ((%car (%car jobs)) 0)))) (each-run (%cdr jobs)))))
 (define COPIES-MOST 2)
+(define COPY-ROOM 16777216)
 (define CODE-ROOM 1048576)
 (define STATIC-ROOM 262144)
 (define (COPIES) (-> () int)
@@ -81,7 +82,7 @@
                 (else (begin (%sys-call 3 (list fd)) (quote ()))))))))
 (define (copy-alone jobs fd code-top at-top) (-> ((seq (pair (-> (int) int) (-> (int) int))) int int int) int)
   (let ((null (begin (%sys-call 157 (list 1 9)) (%sys-call 2 (list "/dev/null" 2 0)))))
-    (begin (%sys-call 33 (list null 0)) (%sys-call 33 (list null 1)) (%sys-call 33 (list null 2))
+    (begin (state-is S-FLOOR COPY-ROOM) (state-is S-BUDGET COPY-ROOM) (%sys-call 33 (list null 0)) (%sys-call 33 (list null 1)) (%sys-call 33 (list null 2))
            (%sys-call 231 (list (units-written jobs fd 0 MADE-AT code-top at-top))))))
 (define (units-written jobs fd slot file code-top at-top) (-> ((seq (pair (-> (int) int) (-> (int) int))) int int int int int) int)
   (if (%null? jobs) 0

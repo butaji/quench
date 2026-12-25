@@ -81,7 +81,7 @@
   (cond ((if (nm? t (quote async)) (async-function-next? t) 0) (function-expr cx (nx t) (tstart t) 1)) ((bad-name-in? cx (tword t)) (unexpected)) (else (%cons (Ident (str-of (tword t)) 0) (nx t)))))
 (define (legacy-bad-tok? cx t) (if (strict-in? cx) (legacy? t) 0))
 (define (primary-rest cx t) (-> (int Token) (pair Expr Token))
-  (cond ((tk? t LP) (paren-or-head cx t)) ((tk? t (quote [)) (array-literal cx t)) ((tk? t (quote {)) (object-literal cx t)) ((tk? t (quote function)) (function-expr cx t (tstart t) 0)) ((if (tk? t (quote @)) 1 (tk? t (quote class))) (class-expr cx t 0)) ((if (tk? t (quote /)) 1 (tk? t (quote /=))) (regex-literal t)) ((if (tk? t (quote <)) (tsx? t) 0) (jsx-expr cx t)) (else (unexpected))))
+  (cond ((tk? t LP) (paren-or-head cx t)) ((tk? t (quote [)) (array-literal cx t)) ((tk? t (quote {)) (object-literal cx t)) ((tk? t (quote function)) (function-expr cx t (tstart t) 0)) ((if (tk? t (quote @)) 1 (tk? t (quote class))) (class-expr cx t 0)) ((if (tk? t (quote /)) 1 (tk? t (quote /=))) (regex-literal t)) ((if (tk? t (quote <)) (tsx? t) 0) (jsx-expr cx t)) (else (not-wanted t))))
 (define (regex-literal t) (-> (Token) (pair Expr Token)) (let ((u (regex-rest t))) (%cons (RegExp (str-of (tword u)) (str-of (traw u))) (nx u))))
 (define (import-expr cx t) (-> (int Token) (pair Expr Token))
   (let ((u (nx t))) (if (tk? u (quote .)) (let ((v (nx u))) (cond ((nm? v (quote meta)) (if (module? cx) (%cons (Meta (str-of (quote import.meta))) (nx v)) (unexpected))) ((nm? v (quote defer)) (import-args cx (nx v) 1 0)) ((nm? v (quote source)) (import-args cx (nx v) 0 1)) (else (unexpected)))) (import-args cx u 0 0))))

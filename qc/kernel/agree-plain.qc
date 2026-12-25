@@ -123,7 +123,7 @@
 (define (plain-term x) (-> (PlainSide) any) (match x ((PlainMoves t) t) ((PlainStill t) t)))
 (define (plain-stepped f t) (-> ((-> (any) any) any) PlainSide) (let ((u (f t))) (if (ag-equal? t u) (PlainStill t) (PlainMoves u))))
 (define (plain-still-both? b a) (-> (PlainSide PlainSide) truth) (match b ((PlainStill _) (match a ((PlainStill _) #t) (else #f))) (else #f)))
-(define (plain-meet st b a n) (-> (sxb any any int) PlainMatch) (plain-met st (PlainMoves b) (PlainMoves a) n))
+(define (plain-meet st both n) (-> (sxb Sides int) PlainMatch) (match both ((Sides b a) (plain-met st (PlainMoves b) (PlainMoves a) n))))
 (define (plain-met st b a n) (-> (sxb PlainSide PlainSide int) PlainMatch)
   (cond ((ag-equal? (plain-term b) (plain-term a)) (PlainEqual)) ((%lt n 1) (PlainTerms (plain-term b) (plain-term a)))
         ((plain-still-both? b a)

@@ -109,7 +109,7 @@
 (define (date-text-of this f) (-> (JSValue (-> (int) sym)) sym)
   (let ((t (date-this this))) (if (int? t) (f t) "Invalid Date")))
 (define (date-iso-of this) (-> (JSValue) sym)
-  (let ((t (date-this this))) (if (int? t) (date-iso t) (throw-range (quote out-of-range)))))
+  (let ((t (date-this this))) (if (int? t) (date-iso t) (throw-range "Invalid time value"))))
 (define (date-json this key) (-> (JSValue JSValue) JSValue)
   (let* ((o (to-object this)) (tv (to-primitive o (quote number))))
     (if (if (num? tv) (not (date-finite? tv)) #f) NULL

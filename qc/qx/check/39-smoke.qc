@@ -91,7 +91,7 @@
         (smoke (quote js-homes-answer-alike) r (quote "js homes ok") (quote out))
         (smoke (quote js-many-modules) r (quote "many modules ok") (quote out))
         (smoke (quote js-own-data) r (quote "own data ok\nown data ok") (quote out))))
-(define (aot-laws) (-> () (seq Law)) (aot-rows (run-one (list "sh" "-c" (cat (list (qx) " build-dev && sh tests/js-packages.sh && sh tests/js-other-folder.sh && sh tests/js-homes.sh" (AOT-SMOKE)))))))
+(define (aot-laws) (-> () (seq Law)) (aot-rows (run-one (list "sh" "-c" (cat (list (qx) " build-dev && sh tests/js-packages.sh && sh tests/js-other-folder.sh && sh tests/js-homes.sh && python3 tests/js-home.py" (AOT-SMOKE)))))))
 (define (smoke name r needle at) (-> (sym Ran sym sym) Law)
   (Law name (if (if (ran? r) (if (< 0 (%byte-len (text-or-empty (stream-of r at)))) (has-text? needle (stream-of r at)) #f) #f) #t
                 (cat (list (quote "printed ") (shorten (out-of r)) (quote " ") (shorten (err-of r)))))))

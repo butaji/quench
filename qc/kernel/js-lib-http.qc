@@ -174,15 +174,15 @@
   (match rp
     ((Reply c ask rows _ _ _ _ _)
      (match ask
-       ((Ask _ _ minor _ _ _)
-        (let* ((status (status-in (js-get o "statusCode"))) (said (js-get o "statusMessage")) (fs (concat-map row-fields rows)) (none (bodiless? status))
+       ((Ask method _ minor _ _ _)
+        (let* ((status (status-in (js-get o "statusCode"))) (said (js-get o "statusMessage")) (fs (concat-map row-fields rows)) (new? (%eq minor 1)) (none (if (%eq? method "HEAD") #t (bodiless? status)))
                (framed (if (rows-have? rows "content-length") #t (rows-have? rows "transfer-encoding")))
-               (chunked (if none #f (if framed (says? fs "transfer-encoding" "chunked") (if (%lt size 0) (bool (%eq minor 1)) #f))))
-               (stays (if (says? fs "connection" "close") #f (if (reply-stays? c) (if none #t (if framed #t (if chunked #t (%le 0 size)))) #f)))
+               (chunked (if none #f (if framed (says? fs "transfer-encoding" "chunked") (if (%lt size 0) (bool new?) #f))))
+               (stays (if (says? fs "connection" "close") #f (if (reply-stays? c) (if framed #t (bool new?)) #f)))
                (more (concat-map identity
                        (list (if (rows-have? rows "date") (quote ()) (if (truthy? (js-get o "sendDate")) (list1 (Field "date" "Date" (server-date (%load c 1)))) (quote ())))
                              (if (rows-have? rows "connection") (quote ()) (if stays (list (Field "connection" "Connection" "keep-alive") (Field "keep-alive" "Keep-Alive" "timeout=5")) (list1 (Field "connection" "Connection" "close"))))
-                             (cond (framed (quote ())) (none (quote ())) (chunked (list1 (Field "transfer-encoding" "Transfer-Encoding" "chunked"))) ((%lt size 0) (quote ())) (else (list1 (Field "content-length" "Content-Length" (int-text size)))))))))
+                             (cond (framed (quote ())) (none (quote ())) (chunked (list1 (Field "transfer-encoding" "Transfer-Encoding" "chunked"))) ((if new? (%lt size 0) #t) (quote ())) (else (list1 (Field "content-length" "Content-Length" (int-text size)))))))))
           (begin (%store rp RP-CHUNKED chunked) (reply-stage! rp REPLY-SENT) (if stays 0 (conn-leaves! c))
                  (http-head status (if (%null? said) (reason-of status) (field-text said)) (app fs more)))))))))
 (define (server-date sv) (-> (Server) sym) (changes sv)

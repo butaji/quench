@@ -6,7 +6,7 @@
 (define (dv-past bl off n) (-> (int int int) bool) (bool (if (%lt n 0) (%lt bl off) (%lt bl (%add off n)))))
 (define (dv-oob? d) (-> (DView) bool) (match d ((DView buf _ off n) (if (ty-detached? buf) #t (dv-past (ty-ab-len buf) off n)))))
 (define (dv-live d) (-> (DView) DView) (if (dv-oob? d) (throw-type (quote out-of-bounds)) d))
-(define (dv-check d i n) (-> (DView int int) int) (if (%lt (%sub (dv-len d) i) n) (throw-range (quote out-of-range)) 0))
+(define (dv-check d i n) (-> (DView int int) int) (if (%lt (%sub (dv-len d) i) n) (throw-range "Offset is outside the bounds of the DataView") 0))
 (define (dv-turned bytes base n) (-> (sym int int) sym)
   (let ((tmp (%bytes-new n)))
     (let go ((k 0)) (if (%lt k n) (begin (%byte-set tmp k (%symbyte bytes (%add base (%sub (%sub n 1) k)))) (go (%add k 1))) tmp))))

@@ -401,7 +401,7 @@
           ((inside? x body) (quote ()))
           (else (one (quote unused) (Without (quote discarded)) e)))))
 (define (maker h) (-> (data) sym)
-  (case h ((%cons) (quote pair)) ((%alloc %copy) (quote block)) ((%symcat %slice %symbytes %f2sym) (quote text)) ((%fadd %fsub %fmul %fdiv %fpow %frem %fsqrt %ffloor %i2f) (quote float)) (else (quote ""))))
+  (case h ((%cons) (quote pair)) ((%alloc %copy %grown) (quote block)) ((%symcat %slice %symbytes %f2sym) (quote text)) ((%fadd %fsub %fmul %fdiv %fpow %frem %fsqrt %ffloor %i2f) (quote float)) (else (quote ""))))
 (define (goes x d end) (-> (data data truth) sym)
   (cond ((%eq? d x) (if end (quote result) (quote ""))) ((shut-data? d) (quote ""))
         (else (let ((h (kid d 0)))

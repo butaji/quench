@@ -29,7 +29,7 @@
   (let* ((name (%symcat "facts-asked-" lang)) (places (concat (map (fn (u) (kids-from u 2)) units))) (v (shrink-verdict name n)))
     (begin (if (%eq? v #t) 0 (each (fn (p) (say (list lang " asks again: " (%sys-show p) "\n"))) places)) (Law name v))))
 (define (step-keys) (concat (map (fn (lang) (map (fn (s) (list lang s)) (STEPS))) (list "lua" "js"))))
-(define (steps-file key) (cat (list (facts-file "cost" (%car key)) "-" (word-at key 1))))
+(define (steps-file key) (cat (list (facts-file "cost" (%car key)) "-" (kid-text key 1))))
 (define (step-jobs lang ls) (map (fn (key) (app (list "sh" "-c" (ONE-ROUND-SH) (steps-file key)) (steps-run "plain" lang ls (%cdr key)))) (keep (fn (key) (%eq? (%car key) lang)) (step-keys))))
 (define (ONE-ROUND-SH) (-> () sym)
   "o=$0; rm -f \"$o\" \"$o\".*; mkfifo \"$o.on\" || exit 1\n(sh -c 'echo $$ > \"$0.pid\"; exec env -i PATH=/usr/bin:/bin valgrind --smc-check=all --tool=callgrind --instr-atstart=no \"--callgrind-out-file=$0\" \"$@\" \"$0.on\"' \"$o\" \"$@\") & p=$!\nexec 3> \"$o.on\"; env -i timeout 60 /usr/bin/vgdb --pid=$(cat \"$o.pid\") instrumentation on > /dev/null 2> \"$o.said\"; v=$?; exec 3>&-\nwhile kill -0 $p 2>/dev/null; do : <> \"$o.on\"; sleep 0.05; done\nwait $p && [ $v = 0 ] || { cat \"$o.said\" >&2; exit 1; }")
