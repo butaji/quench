@@ -258,7 +258,7 @@
 (define (sn-size-told st s env x g ways)
   (let ((f (%car (sn-walk st s env x))) (n (facts-one g)))
     (if (if (%eq (facts-kinds f) KD-BLOCK) (pair? n) #f) (%cons (sn-both (%car ways) (sn-narrowed x (facts-sized f (%car n)))) (%cdr ways)) ways)))
-(define (sn-as-named f g) (if (%eq? g ANY-FACTS) f (facts-meet f g)))
+(define (sn-as-named f g) (if (%eq? g ANY-FACTS) f (let ((m (facts-meet f g))) (if (no-value? m) f m))))
 
 (define SN-MAIN (quote %main))
 (define (spans st t)
