@@ -184,7 +184,7 @@
     (bounded-rounds st (told-rare st known c (steadied st known v (facts-kept st (if (%eq? v h) s2 (spans known v)))) n))))
 (define (versioned st known s h) (same-or st h (once-named st (versions st known s h))))
 (define (told-rare st known c t n) (aheaded st (rare-named st known (told-again st c t n) n)))
-(define (aheaded st t) (if (%lt 0 (%load st R-LEVEL)) (watched st t (ahead st t)) t))
+(define (aheaded st t) (if (%lt 0 (%load st R-LEVEL)) (watched st t (first-turns st (ahead st t))) t))
 (define (ways-apart st t) (watched st t (still-named st t (rare-ways st t))))
 (define (steadied st known v s) (asked-again st known (made-steady st (still-named st v (counted s v)))))
 (define (made-steady st t) (still-named st t (wholes (steady st t))))
