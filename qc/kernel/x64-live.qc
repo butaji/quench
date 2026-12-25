@@ -71,7 +71,7 @@
            (begin (%store (f-defs f) (i-v i) (Inst 28 -64 (i-v i) (quote ()) (const-of f (arg0 i)) (quote ()) 0)) (num-put! (f-kind f) (i-v i) CONST)))
           ((%eq k 49) (begin (if (test? f (arg0 i)) (use-in! f b (arg0 i)) (use! f b (arg0 i))) (ways-used! f b (i-edges i))))
           ((%eq k 48) (ways-used! f b (i-edges i)))
-          ((if (%le 31 k) (%le k 34) #f) (place-used! f b (arg0 i)))
+          ((if (%eq k 40) #t (if (%le 31 k) (%le k 34) #f)) (place-used! f b (arg0 i)))
           ((if (%le 35 k) (%le k 38) #f) (begin (use! f b (arg0 i)) (place-used! f b (arg1 i))))
           (else (uses! f b (i-args i))))))
 (define (ways-used! f b es) (-> (Fn int (seq Way)) int) (fills f) (each (fn (e) (uses! f b (e-args e))) es))

@@ -226,7 +226,7 @@
       ((31) (fetch! g i d))
       ((32) (op! o 0 0 1 182 d (mem-of g (arg0 i) (i-x i)))) ((33) (op! o 0 0 1 183 d (mem-of g (arg0 i) (i-x i)))) ((34) (op! o 0 0 0 139 d (mem-of g (arg0 i) (i-x i))))
       ((35) (store-any! g i)) ((36) (store-byte! g i)) ((37) (store! g i 102 0 137 0)) ((38) (store! g i 0 0 137 0))
-      ((39) (mov! o d 15)) ((40) (mov! o 15 (reg g (arg0 i))))
+      ((39) (mov! o d 15)) ((40) (if (mode? f (arg0 i) FOLDED) (op! o 0 1 0 141 15 (mem-of g (arg0 i) 0)) (mov! o 15 (reg g (arg0 i)))))
       ((41) (address! o d (%load (f-gvs f) (i-x i)))) (else (address! o d (Place 0 (p-name (%load (f-fns f) (i-x i)))))))))
 (define (address! o d p) (-> (Out int Place) int) (fills o) (begin (wide-head! o d) (reloc! o 0 (p-of p) (p-name p)) (bs! o 0 8)))
 (define (flow-inst! g i k next) (-> (Gen Inst int int) int) (fills g)
