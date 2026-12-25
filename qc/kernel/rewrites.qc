@@ -2,7 +2,7 @@
   (map (fn (r) (%cons (%sys-text (kid r 0)) (%cons (int-or-0 (kid r 1)) (list3 (int-or-0 (kid r 2)) (int-or-0 (kid r 3)) (concat-map (fn (x) (if (sym? x) (list1 x) (quote ()))) (all-kids (kid r 4))))))) (all-kids d)))
 (define (rewritten t rows) (spec-rested t rows (fn (st t) t)))
 (define (at-rest-with ways t rows) (spec-rested t rows (fn (st t) (ways-rested st ways t))))
-(define (spec-rested t rows more) (%car (spec-owned unwatched rows (fn (st) (let ((free (names-free t)) (t (once-named st t))) (folded-out st free (more st (rules-near st (REWRITES) t (rules-on st (REWRITES) t)))))))))
+(define (spec-rested t rows more) (%car (spec-owned unwatched rows (fn (st) (let ((free (names-free t)) (u (once-named st t))) (folded-out st free (more st (rules-near st (REWRITES) u (rules-on st (REWRITES) u)))))))))
 (define (ways-rested st ways t) (let ((u (ways t))) (if (equal? u t) t (ways-rested st ways (rules-near st (REWRITES) t (once-named st u))))))
 (define (rules-on st rules t) (-> (sxb passes rterm) rterm) (%car (fold (fn (row at) (rule-on st row at)) (%cons t (program-price t)) rules)))
 (define (rule-on st row at)
