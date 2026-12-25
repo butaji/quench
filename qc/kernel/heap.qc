@@ -268,7 +268,7 @@
        top)))
 (gc-mark-old
  (fn (a h top e)
-   (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT)))) (k (%and h 255)))
+   (let ((m (%poke a (gc-marked h e))) (k (%and h 255)))
      (if (%lt K-SCANNED-MAX k) (if (%eq k K-WEAK) (let ((w (gc-weak-push a))) top) top)
          (if (%eq (gc-size h) 0) top (let ((p (%poke top a))) (%add top 8)))))))
 (gc-old-marks
@@ -386,13 +386,15 @@
 ;; collection kept it. One that a young collection meets is growth, as it stays until a full one.
 (gc-mark-new
  (fn (a h top lo lines e)
-   (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT)))) (n (gc-size h)) (off (%sub a lo))
+   (let ((m (%poke a (gc-marked h e))) (n (gc-size h)) (off (%sub a lo))
          (l0 (%shr off LINE-SHIFT)) (l1 (%shr (%add off n) LINE-SHIFT))
          (l (%write 1 (%add lines l0) e)) (ls (if (%eq l0 l1) 0 (let ((m (%write 1 (%add lines l1) e)) (more (%add l0 1))) (if (%eq more l1) 0 (let ((i (if (%lt n LARGE-TEXT) 0 (gc-idle n (%and h 255))))) (gc-lines (%add lines more) (%add lines (%sub l1 1)) e))))))
          (lp (%add (%state) (%shl S-LIVE 3))) (lv (%poke lp (%add (%word lp) (%add n 8)))) (k (%and h 255)))
      (if (%lt K-SCANNED-MAX k) (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top)
              (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) top lo lines e) top))
          (if (%eq n 0) top (let ((p (%poke top a))) (%add top 8)))))))
+;; A header with the mark of this collection, which is EPOCH-MAX at most.
+(gc-marked (fn (h e) (%add (%and h HDR-LOW-MASK) (%shl (%and e EPOCH-MAX) HDR-MARK-SHIFT))))
 ;; What a continuation holds is the segment that waits for it, or nothing once it went on.
 (gc-kont
  (fn (s top lo lines e)
@@ -677,7 +679,7 @@
            top))))
 (gc-seal-new
  (fn (a h top lo bits e)
-   (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT)))) (k (%and h 255)))
+   (let ((m (%poke a (gc-marked h e))) (k (%and h 255)))
      (if (%eq k K-WEAK) (let ((w (gc-seal-weak a (gc-bits lo bits bits))) (p (%poke top a))) (%add top 8))
          (if (%lt K-SCANNED-MAX k) top
              (let ((b (gc-seal-bits (%add a 8) (%add a (gc-size h)) lo bits)) (p (%poke top a))) (%add top 8)))))))

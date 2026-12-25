@@ -136,8 +136,9 @@
 (define (field-of h c t k d) (-> (SiteFact Cache Value Value Site) Value)
   (match h
     ((SiteFact _ _ shape slot _ _ kind _)
-     (let ((v (if (has-shape? t shape) (shaped-slot t slot) (quote ())))) (if (%eq? kind (quote float)) (if (flt? v) v (kind-other (if (%null? v) (method-miss c t k d) v))) (if (%null? v) (method-miss c t k d) v))))))
+     (let ((v (if (has-shape? t shape) (shaped-slot t slot) (quote ())))) (if (as-kept? kind v) v (if (%null? kind) (if (%null? v) (method-miss c t k d) v) (kind-other (if (%null? v) (method-miss c t k d) v))))))))
 (define (kind-other v) (begin (quote apart) v))
+(define (as-kept? kind v) (-> ((or nil sym) Value) truth) (case kind ((float) (flt? v)) ((int) (int? v)) (else #f)))
 (define (field-up h c t k d) (-> (SiteFact Cache Value Value Site) Value)
   (match h
     ((SiteFact _ _ shape slot steps _ _ _)
@@ -290,9 +291,10 @@
   (let ((m (cache-miss c)))
     (begin (if (if (%null? (%load c 0)) (if (seen? m t) (%lt (slot-at m) NO-SLOT) #f) #f) (cache-take c (%load t T-SHAPE) (slot-no m)) c) m)))
 (define FLOAT-FOUND 1)
+(define INT-FOUND 2)
 (define (cache-learn c t k) (-> (Cache LuaTable Value) Cache)
   (let* ((sh (%load t T-SHAPE)) (i (shape-slot sh k)) (m (cache-take (if (%null? (%load c 0)) c (cache-miss c)) sh i)))
-    (if (%lt i 0) m (let ((v (%load (%load t T-SLOTS) i))) (cond ((fn? v) (cache-over m t)) ((flt? v) (cache-over m FLOAT-FOUND)) (else m))))))
+    (if (%lt i 0) m (let ((v (%load (%load t T-SLOTS) i))) (cond ((fn? v) (cache-over m t)) ((flt? v) (cache-over m FLOAT-FOUND)) ((int? v) (cache-over m INT-FOUND)) (else m))))))
 (define (cache-take c sh i) (-> (Cache Shape int) Cache) (changes c) (begin (%store c 0 sh) (%store c 1 (as-size (if (%lt i 0) NO-SLOT i))) c))
 (define (cache-below c) (cache-at (%add 1 (%load c 4))))
 (define (cache-miss c) (-> (Cache) Cache) (changes c) (let ((m (%load c 2))) (if (%null? m) (let ((n (cache-below c))) (begin (%store c 2 n) n)) m)))
@@ -358,7 +360,7 @@
   (match h
     ((SiteFact _ _ at i _ _ kind _)
      (let* ((b (own-vals (globals))) (v (if (held-at? b at) (%load b i) (quote ()))))
-       (if (%eq? kind (quote float)) (if (flt? v) v (kind-other (if (%null? v) (global-any c k) v))) (if (%null? v) (global-any c k) v))))))
+       (if (as-kept? kind v) v (if (%null? kind) (if (%null? v) (global-any c k) v) (kind-other (if (%null? v) (global-any c k) v))))))))
 (define (global-to h c k v) (-> (SiteFact SlotCache sym Value) Value)
   (match h
     ((SiteFact _ _ at i _ _ _ _)
