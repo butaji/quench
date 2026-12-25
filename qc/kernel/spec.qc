@@ -232,6 +232,8 @@
     ((%f2i) (if (flt? a) (list (%f2i a)) (quote ())))
     ((%ffloor %fbits %sbits %f2sym) (if (flt? a) (list (float-fn h a)) (quote ())))
     ((%i2f) (if (int? a) (list (%i2f a)) (quote ())))
+    ((%said-int %said-below) (if (int? a) (list a) (quote ())))
+    ((%said-float) (if (flt? a) (list a) (quote ())))
     ((%single) (if (int? a) (list (%single a)) (quote ())))
     (else (host-text h a b))))
 (define (host-text h a b)

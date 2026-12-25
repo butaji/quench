@@ -577,6 +577,7 @@
       ((value) (show-value lang pre file args))
       ((image) (say (list (main-image (%sys-text lang)))))
       ((main-from) (say (list (image-in (PROGRAM-SLOTS) (cat (list (%sys-text lang) "-mixed")) (form-of (text-in words 0)) (quote typed)))))
+      ((mixed-from) (show-data (image-apply "main-mixer" (program-of "agree") (list (text-in words 0) (value-of (quote bc) (quoted (realize (form-of (text-in words 1)))) 7) (quote ())) 7)))
       ((main-mixed) (show-data (image-apply "main-mixer" (program-of "agree") (list (if (pair? words) (text-in words 0) "mix") (value-of (quote bc) (quoted (realize (main-recipe (%sys-text lang)))) 7) (quote ())) 7)))
       ((main-term) (show-data (value-of (quote bc) (quoted (realize (main-recipe (%sys-text lang)))) 7)))
       ((roots) (begin (roots-of (main-recipe (%sys-text lang)) (quote typed)) (if (units? lang) (match (link-plan (unit-source lang as-it-is as-it-is) (image-links (main-image (%sys-text lang)))) ((LinkPlan term world) (roots-of term world))) 0)))
