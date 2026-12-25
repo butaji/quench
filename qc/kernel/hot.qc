@@ -8,7 +8,7 @@
     (cond ((head-is? low (quote qs-error)) (quote ())) ((%eq at (next)) (%sys-emit low)) (else (entered lower program next code (next))))))
 ;; A value without a kind is a fault of ours: the program stops and says which, it doesn't go on without the code.
 (define (loud low) (-> (data) data)
-  (begin (if (head-is? low (quote qs-error)) (if (pair? low) (if (pair? (%cdr low)) (kindless-loud (%car (%cdr low))) 0) 0) 0) low))
+  (begin (if (head-is? low (quote qs-error)) (if (pair? (%cdr low)) (kindless-loud (%car (%cdr low))) 0) 0) low))
 (define (kindless-loud why) (-> (data) int)
   (if (head-is? why (quote no-kind)) (begin (%sys-out 2 (%symcat "quench: " (%symcat (%sys-show why) "\n"))) (%exit 70)) 0))
 (define (unit-facts names unit) (-> ((seq (pair sym (seq sym))) (seq data)) (seq (seq data)))

@@ -79,7 +79,9 @@
 (define (given-names open? t)
   (if (pair? t) (if (%eq? (%car t) (quote let)) (list (quote let) (cadr t) (list (quote let) (list (list (quote %turn) (fold (fn (b acc) (if (open? (%car b)) (list (quote %cons) (%car b) acc) acc)) (quote (quote ())) (cadr t)))) (given-names open? (caddr t)))) t) t))
 (define (print-init! cx t open) (-> (PCx Expr Marks) int) (fills cx)
-  (begin (facts! cx (ints-of (printer-form t) (known-spans t open) open))
+  (print-known! cx t (ints-of (printer-form t) (known-spans t open) open)))
+(define (print-known! cx t facts) (-> (PCx Expr Ints) int) (fills cx)
+  (begin (facts! cx facts)
          (print-fn cx (name-at cx INIT-NAME) (Fun (quote ()) t) (quote ()))
          (drain! cx)))
 ;; A term alone is a program; (world typed TERM) is a typed one, open to others; (world () TERM) is a unit alone; (world IMPORTS TERM) is a program linked to a runtime; (world (proven IMPORT ...) TERM) is a unit whose tests were proven needless.

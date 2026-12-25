@@ -276,7 +276,9 @@
 (define (wide-lit-e? e) (-> (Expr) int) (match e ((Lit v) (match v ((Number i) (wide? i)) (else 0))) (else 0)))
 
 (define (wide? a) (if (%eq? (%kind a) (quote int)) (if (%eq (%shr (%shl a 16) 16) a) 0 1) 0))
-(define (name-level cx x) (-> (PCx sym) int) (let ((l (int-level (%load cx FACTS) x))) (if (%lt l 0) (fail (list (quote no-kind) (quote printer) (name-at cx CUR-TOP) x)) l)))
+;; What the printer reads of a name is what the analysis wrote. A value of the program that a unit is linked to is one only the run can tell; any other name without a row stops the print.
+(define (imported? cx x) (-> (PCx sym) truth) (let ((e (tab-get (%load cx GTAB) x))) (if e (match (%cdr e) ((SlotGlobal at _) (%lt at 0)) (else #f)) #f)))
+(define (name-level cx x) (-> (PCx sym) int) (let ((l (int-level (%load cx FACTS) x))) (if (%lt l 0) (if (imported? cx x) NOT-INT (fail (list (quote no-kind) (quote printer) (name-at cx CUR-TOP) x))) l)))
 (define (points? cx x) (-> (PCx sym) truth) (let ((l (name-level cx x))) (if (%eq l FLOAT) #f (not (%eq l SMALL-INT)))))
 (define (sym-val cx a) (-> (PCx sym) (or sym int)) (fills cx)
   (cond ((%eq? a (quote #t)) (k! (TRUE-WORD)))

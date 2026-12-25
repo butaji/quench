@@ -63,7 +63,9 @@
     (begin (%store w I-CC (i-cc v)) (%store w I-SIZE (%load v I-SIZE)) (%store w I-FIXED (%load v I-FIXED)) (%store w I-WAY (%load v I-WAY)) (%store w I-C (i-c v)) (%store w I-ARGS (i-args v))
            (%store w I-NAME (%load v I-NAME)) (%store w I-LOC (%load v I-LOC)) (%store w I-KIND (%load v I-KIND)) w)))
 ;; What the printer knows of a value, as a set: a raw number, a word that may point into the heap, a tagged number, a word the program itself holds for good. A value that stands for two knows what both did.
-(define KIND-RAW 1) (define KIND-REF 2) (define KIND-NUMBER 4) (define KIND-KEPT 8) (define KIND-ANY 16) (define KIND-WORD 32)
+(define KIND-RAW 1) (define KIND-REF 2) (define KIND-NUMBER 4) (define KIND-KEPT 8) (define KIND-ANY 16) (define KIND-WORD 32) (define KIND-FOLLOW 50)
+;; Raw is what a value is on every way, so it decides over ANY: only a word that a program name holds, or one said to be a pointer, is followed all the same.
+(define (follow-in? k) (-> (int) truth) (not (%eq (%and k (if (%eq (%and k KIND-RAW) 0) KIND-FOLLOW (%or KIND-REF KIND-WORD))) 0)))
 (define (told-kind! v k) (-> (Ins int) int) (changes v) (if (none? v) 0 (begin (%store v I-KIND (%or (%load v I-KIND) k)) 0)))
 
 (define (new-block n cold) (-> (int bool) Blk)
