@@ -10,7 +10,7 @@
 (define (intl-alnum? c) (if (cldr-alpha? c) #t (intl-digit? c)))
 (define (intl-upper-code c) (if (cldr-alpha? c) (if (%lt c 97) c (%sub c 32)) c))
 (define (intl-all? s p) (intl-all-go s p 0 (%byte-len s)))
-(define (intl-all-go s p i n) (if (%eq? i n) #t (if (p (%symbyte s i)) (intl-all-go s p (%add i 1) n) #f)))
+(define (intl-all-go s p i n) (if (%le n i) #t (if (p (%symbyte s i)) (intl-all-go s p (%add i 1) n) #f)))
 (define (intl-in-range? n lo hi) (if (%lt n lo) #f (if (%lt hi n) #f #t)))
 
 (define (intl-title s)
