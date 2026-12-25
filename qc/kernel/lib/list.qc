@@ -1,3 +1,5 @@
+(define (cddr x) (%cdr (%cdr x)))
+(define (cdddr x) (%cdr (%cdr (%cdr x))))
 (define (list1 v) (%cons v (quote ())))
 (define (list2 a b) (%cons a (list1 b)))
 (define (list3 a b c) (%cons a (%cons b (list1 c))))
