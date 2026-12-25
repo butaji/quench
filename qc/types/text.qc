@@ -89,7 +89,7 @@
            (laid env n ways)
            (list p)))))) pars))
 (define (ways-first ts) (-> ((seq ST)) ST) (if (pair? ts) (%car ts) ST-NEVER))
-(define (loosened env e t) (-> (SEnv Expr ST) ST) (if (if (choice? t) (says-type? env e) #f) t (widened t)))
+(define (loosened env e t) (-> (SEnv Expr ST) ST) (if (match e ((TsAs op _ _) (%eq? op (quote as))) (else #f)) t (if (if (choice? t) (says-type? env e) #f) t (widened t))))
 (define (says-type? env e) (-> (SEnv Expr) truth)
   (match e
     ((Ident _ _) (match (typed-as env e) ((SLit _ _) #f) (else #t))) ((Member _ _ _ _) #t) ((Call _ _ _) #t) ((New _ _ _) #t) ((Await _) #t) ((TsAs _ _ _) #t) ((Spread x _) (says-type? env x)) ((Chain x) (says-type? env x))
