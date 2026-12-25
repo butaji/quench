@@ -7,7 +7,7 @@
 (define (entered lower program next code at)
   (let ((low (lower program (%state) at code (quote ()))))
     (cond ((head-is? low (quote qs-error)) (if (kindless-fault? (kid low 1)) (begin (%sys-out 2 (%symcat "quench: " (%symcat (%sys-show (kid low 1)) "\n"))) (%exit 70)) (quote ()))) ((%eq at (next)) (%sys-emit low)) (else (entered lower program next code (next))))))
-(define (kindless-fault? why) (-> (data) bool) (if (head-is? why (quote no-kind)) #t (head-is? why (quote value-without-a-kind))))
+(define (kindless-fault? why) (if (head-is? why (quote no-kind)) #t (head-is? why (quote value-without-a-kind))))
 (define (unit-facts names unit) (-> ((seq (pair sym (seq sym))) (seq data)) (seq (seq data)))
   (cond ((%null? names) (if (%null? unit) (quote ()) (unit-arity-error "extra unit input")))
         ((%null? unit) (unit-arity-error "missing unit input"))
