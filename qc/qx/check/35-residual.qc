@@ -187,7 +187,7 @@
       (told (value-finding (%symcat (quote ends-) (name-in c)) (kid c 1) (kid c 2) (list (quote fn) (quote (d)) (one-in o))))
       o))
 (define (with-mix laws) (laws (image-of (outcome (run-one (mix-image))))))
-(define (mix-case-run) (app (one-way-laws) (app (step-output-laws) (app (proof-validation-laws) (with-mix mix-case-laws)))))
+(define (mix-case-run) (app (%cons (at-rest-law) (one-way-laws)) (app (step-output-laws) (app (proof-validation-laws) (with-mix mix-case-laws)))))
 (define (SELF-SEED) 1)
 (define (SELF-N) 40)
 (define (SELF-INPUTS) (quote (0 1 2 7)))
