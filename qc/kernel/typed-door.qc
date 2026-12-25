@@ -29,8 +29,6 @@
   (if (if (pair? as) (pair? needs) #f)
       (let ((more (wrong-in f from op (%cdr as) (%cdr needs) acc)) (e (%car as))) (if (wrong-kind? (facts-from e) (%car needs)) (%cons (Untold (quote wrong-type) f op (shown-as e) (born-of from e)) more) more))
       acc))
-(define (wrong-kind? f need) (-> (FactSet sym) truth)
-  (if (no-value? f) #f (no-value? (facts-meet f (if (%eq? need (quote fn)) FN-FACTS (open-facts need))))))
 (define (shown-as e) (-> (rterm) sym) (if (sym? e) e (term-origin e)))
 (define (born-of from e) (-> (origins rterm) sym) (if (sym? e) (names-or from e (quote free)) (term-origin e)))
 (define (bare-seen f from said op e acc) (-> (sym origins saidfacts sym rterm (seq Untold)) (seq Untold))
