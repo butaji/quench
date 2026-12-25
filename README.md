@@ -86,14 +86,14 @@ It is a test of a sample, not a proof. Arrays, tables, objects and strings that 
 
 ## Two programs
 
-- **`qx`** is the developer tool: QC goes through `mix` and the Cranelift printer to the `quench` binary. No Cargo and no tests in that path.
+- **`qx`** is the developer tool: QC goes through `mix` and QS, our own machine code printer, to the `quench` binary. No Cargo and no tests in that path.
 - **`quench`** is the runtime that QX packages. It has two modes: the default and `--no-jit`. JavaScript and TypeScript run with Node's API and npm packages in both. Release builds currently fail because the linked compiler retains its interpreter annotation. Use `qx build-dev` for local testing.
 
 ## Rules
 
 - **Less is more.** Of two designs that do one job, the one with fewer concepts and lines wins.
-- **Rust is small.** It holds the seed, the VM core and a thin Cranelift binding. QC never generates Rust.
-- **Shared, not copied.** One `mix`, one analysis engine, one Cranelift printer, one definition of objects, calls, closures, exceptions and coroutines for JS and Lua.
+- **Rust is small.** It holds the seed, the VM core and QS, the machine code printer. QC never generates Rust.
+- **Shared, not copied.** One `mix`, one analysis engine, one machine code printer (QS), one definition of objects, calls, closures, exceptions and coroutines for JS and Lua.
 - **Facts at the edge.** A fact is proven where a value is written and trusted after that. A write that breaks it retires the code that relied on it. No checks while running.
 - **No slow QC.** `qx` refuses any QC its analysis finds slow ([qc/kernel/LAWS.md](qc/kernel/LAWS.md)).
 - **Size limits, shrink only.** About 24,000 lines: Rust 2,000, QC about 22,000 (of it the language-neutral core 3,500). Binary size, startup and memory limits are laws in [qc/qx/quench-limits.qc](qc/qx/quench-limits.qc).
@@ -136,17 +136,16 @@ Medians of 15 runs on 4 shared cores: `python3 bench/ts_gain.py --runs 15`. siev
 ```sh
 git clone https://github.com/butaji/quench
 cd quench
-cargo build --release --bin qx --bin quench   # the Rust seed, once
-cargo build --profile aot --no-default-features --target x86_64-unknown-linux-musl --bin quench   # optional, x86-64 Linux: the 0.7 MB runtime of aot programs
+cargo build --release   # the Rust seed, once
 git submodule update --init tests/node        # Node's sources, for its lib/ and headers
-target/release/qx build-dev                       # writes target/quench-dev, linked to the system's C library so that it can load OpenSSL 3
+target/release/qx build-dev                       # writes target/quench-dev
 target/quench-dev app.lua
 target/quench-dev app.js                         # or app.ts, app.mts, a tool from node_modules/.bin: Node's API and npm packages
 target/quench-dev app.wasm sum 1 2               # an exported function and its arguments; without a name, main
 target/quench-dev --dir=data::/ --env=LANG app.wasm in.txt   # a WASI program (it exports _start): its folders, variables and arguments
 target/quench-dev aot app.lua app                 # one standalone binary; needs only quench, not this repository
 target/quench-dev aot app.ts app                  # .js, .mjs, .ts, .mts; the modules it imports are linked into the one program
-target/quench-dev aot app.js app                  # the specializer on the closed program, then the same Cranelift printer; a program that asks for more of Node than fs, http and env gets the whole Node API
+target/quench-dev aot app.js app                  # the specializer on the closed program, then the same QS printer; a program that asks for more of Node than fs, http and env gets the whole Node API
 target/quench-dev --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```
 
@@ -184,11 +183,11 @@ target/quench-dev --no-jit app.lua                # the second mode: no machine 
 
 | Path | What it is |
 | ---- | ---------- |
-| [`qc/kernel/`](qc/kernel) | The QC kernel: expander, `mix` (`bta.qc`, `spec.qc`, `clean.qc`), analysis (`facts.qc`, `slow.qc`), printer (`clif.qc`), heap, the core every language shares (`lang.qc`, `frame.qc`, `bytes.qc`), JS and Lua objects (`objects.qc`), the languages, grammars in `syntax/` |
+| [`qc/kernel/`](qc/kernel) | The QC kernel: expander, `mix` (`bta.qc`, `spec.qc`, `clean.qc`), analysis (`facts.qc`, `slow.qc`), printer (`qs.qc`), heap, the core every language shares (`lang.qc`, `frame.qc`, `bytes.qc`), JS and Lua objects (`objects.qc`), the languages, grammars in `syntax/` |
 | [`qc/qx/`](qc/qx) | `qx` in QC: driver, build, checks, limits |
 | [`proof/`](proof) | The Lean theory of typed Jones optimality and the certificate writer |
 | [`node/`](node) | What Node's C++ gives to its JavaScript, in plain JS over one system call: files, sockets, processes, parsers, codecs, hashes. `facts.mjs` reads every number, name and option from Node's sources and the system's headers |
-| [`src/`](src) | Rust: the seeds, the kernel (reader, bytecode VM, memory, system calls), the Cranelift binding |
+| [`src/`](src) | Rust: the seeds, the kernel (reader, bytecode VM, memory, system calls), QS (machine code) |
 | [`tests/`](tests) | The Lua suite, test262 and Node's sources |
 | [`bench/`](bench) | AWFY in Lua (`bench/awfy/bundle` writes the programs to `target/awfy` from the are-we-fast-yet submodule and `scale.patch`), primitives, the JetStream harness, TypeScript against its erased JS |
 | [`blog/`](blog), [`docs/`](docs) | quench.run. A post is one file in `blog/posts`; `target/node blog/post.mjs` writes the whole site to `target/site`, `... post.mjs publish` puts it on `v2-merged`, where it is served from |

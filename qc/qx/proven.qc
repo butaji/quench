@@ -1,7 +1,7 @@
 (define (proven-of t)
   (let* ((facts (sn-facts (spans (fn (x) (if (pair? x) (if (%eq? (%car x) (quote quote)) (list1 (cadr x)) (quote ())) (if (sym? x) (quote ()) (list1 x)))) t))) (xs (binders-of-term t (quote ()))) (told (fn (is?) (keep (fn (x) (is? (names-or facts x SN-ANY))) xs))))
     (list (told never-less?) (told (fn (f) (%eq (%car f) 2))))))
-(define (never-less? f) (if (if (%eq (%car f) 1) (sn-closed? f) #f) (%le 0 (sn-lo f)) #f))
+(define (never-less? f) (if (if (%eq (%car f) 1) (sn-closed? f) #f) (%le 0 (cadr f)) #f))
 (define (binders-of-term t acc)
   (cond ((not (pair? t)) acc) ((%eq? (%car t) (quote quote)) acc)
         ((%eq? (%car t) (quote fn)) (binders-of-term (caddr t) (app (cadr t) acc)))
