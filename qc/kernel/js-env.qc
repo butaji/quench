@@ -67,8 +67,9 @@
   (if (%null? rs) 0
       (match (%car rs) ((VarAt h i _) (begin (env-put (env-up env h) i (quote ())) (forget-slots env (%cdr rs)))))))
 
-(define (late-get e i) (-> (Env int) JSValue) (let ((v (env-get e i))) (if (%eq? v TDZ) (throw-ref (quote tdz)) v)))
-(define (late-put e i v) (-> (Env int JSValue) JSValue) (begin (late-get e i) (env-put e i v)))
+(define (early-use name) (-> (sym) never) (begin (quote apart) (throw-ref (tjoin (list "Cannot access '" name "' before initialization") EMPTY))))
+(define (late-get e i name) (-> (Env int sym) JSValue) (let ((v (env-get e i))) (if (%eq? v TDZ) (early-use name) v)))
+(define (late-put e i v name) (-> (Env int JSValue sym) JSValue) (begin (late-get e i name) (env-put e i v)))
 (define (sc-name x) (-> (Bind) sym) (if (pair? x) (%car x) x))
 (define (sc-kind x) (-> (Bind) VarKind) (if (pair? x) (%cdr x) (quote var)))
 (define (tdz-kind? k) (case (if (pair? k) (quote none) k) ((let const class soft-let soft-const) #t) (else #f)))

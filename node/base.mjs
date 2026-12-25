@@ -57,8 +57,8 @@ export default {
   class ModuleWrap {
    constructor(url, context, a, b) { this.url = url; this.status = 0; if (typeof a === 'string') texts.set(url, a.replace(/^#!.*/, '')); else { this.run = b; this.names = { __proto__: null }; for (const k of a) this.names[k] = undefined; } }
    getModuleRequests() { return []; } link() {} instantiate() { this.status = kLinked; } instantiateSync() { this.status = kLinked; return false; } isGraphAsync() { return !!this.wait; } hasTopLevelAwait() { return !!this.wait; }
-   setExport(k, v) { this.names[k] = v; } getStatus() { return this.status; } getError() { return this.error; } getNamespace() { return this.names; } getNamespaceSync() { return this.names; }
-   start() { if (this.status < kEvaluated) try { if (this.run) this.run(); else [this.names, this.wait] = e.H.module(this.url); this.status = kEvaluated; } catch (x) { this.status = kErrored; this.error = x; } if (this.status === kErrored) throw this.error; return this.wait; }
+   setExport(k, v) { this.names[k] = v; } getStatus() { return this.status; } getError() { return this.error; } getNamespace() { return this.space ?? this.names; } getNamespaceSync() { return this.getNamespace(); }
+   start() { if (this.status < kEvaluated) try { if (this.run) { this.run(); if (/^(node|file):/.test(this.url)) { texts.set(this.url, this.names); [this.space] = e.H.module(this.url); } } else [this.names, this.wait] = e.H.module(this.url); this.status = kEvaluated; } catch (x) { this.status = kErrored; this.error = x; } if (this.status === kErrored) throw this.error; return this.wait; }
    async evaluate() { await this.start(); } evaluateSync(f, parent) { const p = this.start(); if (p && (e.H.jobs(), e.H.promise(p)[0]) === 'rejected') throw e.H.promise(p)[1]; if (p && e.H.promise(p)[0] === 'pending') { const { ERR_REQUIRE_ASYNC_MODULE: E } = R('internal/errors').codes; throw new E(f, parent); } return this.names; }
   }
   // The options that have a say in how the main file is found and loaded, and what each is by itself.

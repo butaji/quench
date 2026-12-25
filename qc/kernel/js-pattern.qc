@@ -103,10 +103,11 @@
       (let* ((p (%car ps)) (get (if (prop-named? p) (member-get (prop-member p) sc) js-get)) (key (prop-key-cx (kid p 1) (kid p 3) sc)) (el (dst-prop-el p sc mode)) (next (dst-obj-props (%cdr ps) rs sc mode)))
         (if rs (fn (env v skip) (let ((k (key env))) (begin (el env (fn (_) (get v k))) (next env v (%cons k skip)))))
             (fn (env v skip) (let ((k (key env))) (begin (el env (fn (_) (get v k))) (next env v skip))))))))
+(define (not-taken what v) (-> (sym JSValue) never) (begin (quote apart) (throw-type (tjoin (list what (value-said v) "' as it is " (value-said v) ".") EMPTY))))
 (define (prop-member p) (-> (Tree) Tree) (list (quote Member) (quote ()) (kid p 1) 0 (kid p 3) (kid p 5)))
 (define (cx-obj-pat props rest sc mode)
-  (let ((props-in (dst-obj-props props (dst-obj-rest rest sc mode) sc mode)))
-    (fn (env v) (if (nullish? v) (throw-type (quote nullish-access)) (props-in env v (quote ()))))))
+  (let ((props-in (dst-obj-props props (dst-obj-rest rest sc mode) sc mode)) (k (if (%null? props) (quote ()) (static-key (kid (%car props) 1) (kid (%car props) 3)))) (what (if (str? k) (tjoin (list "Cannot destructure property '" k "' of '") EMPTY) "Cannot destructure '")))
+    (fn (env v) (if (nullish? v) (not-taken what v) (props-in env v (quote ()))))))
 
 (define (cx-pattern p sc mode) (-> (Tree Scope sym) (-> (Env JSValue) any))
   (cond ((dst-walk-node? p)

@@ -6,7 +6,7 @@
 (define (soft-name? n sc) (soft-kind? (ref-kind (resolve n sc))))
 (define (soft-reader n sc) (-> (sym Scope) (-> (Env) JSValue))
   (let* ((r (resolve n sc)) (k (ref-kind r)) (h (ref-hops r)) (i (ref-slot r)))
-    (if (tdz-kind? k) (fn (env) (late-get (env-up env h) i)) (ref-reader r))))
+    (if (tdz-kind? k) (fn (env) (late-get (env-up env h) i n)) (ref-reader r))))
 (define (raw-any c) (-> ((-> (Env) JSValue)) Raw) (Raw c (softened c) #f))
 (define (softened c) (-> ((-> (Env) JSValue)) (-> (Env) JSValue)) (fn (env) (soften (c env))))
 (define (raw-soft c) (-> ((-> (Env) JSValue)) Raw) (Raw c c #t))

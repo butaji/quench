@@ -288,7 +288,7 @@
         ((tk? t (quote import)) (ts-exports t (import-stmt cx t 1)))
         (else (ts-exports t (if (ts-stated-value? cx t) (ts-declare cx t) (statement-of cx t 1))))))
 (define (ts-export-whole t) (-> (Token) (pair Stmt Token))
-  (if (typed? t) (%cons (ExportNamed (quote ()) (quote ()) (list1 (ExpSpec (str-of (tword t)) (str-of (quote export=))))) (semi (nx t))) (js-error (quote Export-assignment-needs-CommonJS))))
+  (if (typed? t) (%cons (ExportNamed (quote ()) (quote ()) (list1 (ExpSpec (str-of (tword t)) (str-of (quote export=))))) (semi (nx t))) (js-error "Export assignment needs CommonJS")))
 (define (ts-stated-value? cx t)
   (if (if (typed? t) (%eq (%and cx (AMBIENT)) 0) #t) #f (if (nm? t (quote let)) #t (if (tk? t (quote const)) (not (tk? (nx t) (quote enum))) (tk? t (quote var))))))
 (define (ts-exports t r) (-> (Token (pair Stmt Token)) (pair Stmt Token))

@@ -52,7 +52,7 @@
         ((%eq? (%kind v) (quote float)) (%add (%fbits v) (%shl (FLOAT-TAG) (TAG-SHIFT))))
         (else (still-text! s (sym-of v)))))
 (define (literals-in! s table i xs) (-> (Still int int data) int) (fills s)
-  (if (pair? xs) (let ((w (if (head? (%car xs) (quote %op-number)) (fail (list (quote not-served) (sym-part (%car xs) 1))) (still! s (%car xs))))) (begin (still-word! s (%add table (%shl (%add i 1) 3)) w) (literals-in! s table (%add i 1) (%cdr xs)))) 0))
+  (if (pair? xs) (let ((w (still! s (%car xs)))) (begin (still-word! s (%add table (%shl (%add i 1) 3)) w) (literals-in! s table (%add i 1) (%cdr xs)))) 0))
 (define (entries-in! s table code xs) (-> (Still int int data) int) (fills s)
   (if (pair? xs)
       (let ((at (%add table (%shl (%add (int-part (%car xs) 0) 1) 3))))

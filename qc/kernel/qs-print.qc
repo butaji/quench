@@ -457,12 +457,10 @@
       0))
 (define (func! cx name sig) (fills cx)
   (begin (close! cx) (code! cx FUNCS (%cons (list name (%cons (quote func) (%cons name (%cons sig (rev (code-at cx BLOCKS)))))) (code-at cx FUNCS)))))
-(define (shim-op cx name as) (fills cx) (shim-by cx (%symcat (quote kq_op) (num->sym-digits (len as))) (%cons (op-index cx name) (map (fn (w) (bx cx w)) as)) (if (quiet-op? name) (quote (quiet)) (quote (loud)))))
 (define (op cx name as) (fills cx)
   (begin (at! cx name) (let ((a (if (%null? as) 0 (%car as))) (b (if (%null? as) 0 (if (%null? (%cdr as)) 0 (cadr as)))))
     (let ((f (tab-get (%load cx OPTAB) name)))
-      (if f (let ((g (%cdr f))) (g a b as name)) (shim-op cx name as))))))
-(define (num->sym-digits n) (%symbytes (list (%add 48 n))))
+      (if f (let ((g (%cdr f))) (g a b as name)) (fail (list (quote not-served) name)))))))
 
 (define (small-block cx n done) (-> (PCx int int) (or sym int)) (fills cx) (let ((o (alloc-words cx n (K-BLOCK)))) (begin (fill-each! cx o n done) (new-word cx (K-BLOCK) o))))
 (define (fill-each! cx o n done) (fills cx)
