@@ -80,7 +80,7 @@
   (let ((r (ran-one (list "sh" "-c" "cat $(find src -name '*.rs') | grep -oE '\"[^\" ]+\"' | tr -d '\"' | sort -u") 30000)))
     (if (= (status-of r) 0) (lines-of (out-of r)) (fail "qx show copies: could not read the names in src/"))))
 (define (near-firsts ds) (-> ((seq Def)) (-> (str) str))
-  (let ((t (tbl-of (rev-onto (concat (map (fn (d) (map (fn (h) (%cons h (def-label d))) (def-holes d))) ds)) (quote ()))))) (fn (h) (text-or-empty (tbl-get t h "")))))
+  (let ((t (tbl-of (fold (fn (d acc) (rev-onto (map (fn (h) (%cons h (def-label d))) (def-holes d)) acc)) (quote ()) ds)))) (fn (h) (text-or-empty (tbl-get t h "")))))
 (define (near-copies ds cs first-of) (-> ((seq Def) (seq Def) (-> (str) str)) (seq Def))
   (let ((exact (tbl-set-of (map def-label cs))))
     (keep (fn (d) (if (if (tbl-has? exact (def-label d)) #t (< (def-size d) (NEAR-SIZE))) #f (any? (fn (h) (not (%eq? (def-label d) (first-of h)))) (def-holes d)))) ds)))
