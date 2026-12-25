@@ -1,6 +1,5 @@
-(data ListSlots (ListSlots (locale sym) (type sym) (style sym) (pattern (pair sym (pair sym (pair sym nil))))))
-(class intl-listformat ListSlots)
-(define (list-slots o) (-> (JSObject) ListSlots) (if (cls? o (quote intl-listformat)) (obj-data o) (throw-type (quote incompatible-receiver))))
+(data (ListSlots (class intl-listformat)) (ListSlots (locale sym) (type sym) (style sym) (pattern (pair sym (pair sym (pair sym nil))))))
+(define (list-slots o) (-> (JSObject) ListSlots) (if (cls? o (quote intl-listformat)) o (throw-type (quote incompatible-receiver))))
 (define (install-intl-list r I) (-> (Realm JSObject) JSObject)
   (let* ((lfp (%load r (R-LFP))) (F (ctor I (quote ListFormat) 0 lfp lf-ctor)))
     (begin
@@ -26,8 +25,7 @@
              (r (intl-negotiate locales (quote ())))
              (type (intl-get-sym opts "type" (quote ("conjunction" "disjunction" "unit")) "conjunction"))
              (style (intl-get-sym opts "style" (quote ("long" "short" "narrow")) "long")))
-        (mkobj proto (quote intl-listformat)
-               (ListSlots (intl-rec-locale r) type style (lf-pattern (intl-rec-locale r) type style))))))
+        (ListSlots proto (intl-rec-locale r) type style (lf-pattern (intl-rec-locale r) type style)))))
 (define (lf-pattern loc type style) (-> (sym sym sym) (pair sym (pair sym (pair sym nil))))
   (let ((tbl (lf-table)) (lang (first-or (intl-split loc) "")))
     (tbl-get tbl (intl-join (list lang type style)) (tbl-get tbl (intl-join (list "en" type style)) (list ", " ", " ", ")))))

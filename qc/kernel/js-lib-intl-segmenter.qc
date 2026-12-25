@@ -1,5 +1,4 @@
-(data SegSlots (SegSlots (locale sym) (granularity sym)))
-(class intl-segmenter SegSlots)
+(data (SegSlots (class intl-segmenter)) (SegSlots (locale sym) (granularity sym)))
 (data (SegState state) (SegState (text sym) (pos int) (gran sym) (len int)))
 (class intl-segments SegState)
 (class segiter SegState)
@@ -30,9 +29,9 @@
              (matcher (intl-matcher ops))
              (r (intl-negotiate tags (quote ())))
              (gran (intl-get-sym ops "granularity" (quote ("grapheme" "word" "sentence")) "grapheme")))
-        (mkobj proto (quote intl-segmenter) (SegSlots (intl-rec-locale r) gran)))))
+        (SegSlots proto (intl-rec-locale r) gran))))
 
-(define (seg-slots o) (-> (JSValue) SegSlots) (if (cls? o (quote intl-segmenter)) (%load o 3) (throw-type (quote incompatible-receiver))))
+(define (seg-slots o) (-> (JSValue) SegSlots) (if (cls? o (quote intl-segmenter)) o (throw-type (quote incompatible-receiver))))
 (define (seg-resolved this) (-> (JSValue) JSValue) (match (seg-slots this) ((SegSlots loc gran) (seg-resolved-of loc gran))))
 (define (seg-resolved-of loc gran)
   (let ((o (plain-object)))

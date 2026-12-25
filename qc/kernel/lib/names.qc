@@ -1,3 +1,4 @@
+(data ((NameMap v) bare) (NoNames (v nil)) (NamesAt (v (pair (pair int (pair sym v)) (pair (NameMap v) (NameMap v))))))
 (define (nm-at t h k)
   (if (%null? t) t
       (let ((e (%car t)))

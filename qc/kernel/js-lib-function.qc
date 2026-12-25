@@ -40,7 +40,7 @@
         (else (if first #f (if (%lt c 48) #f (%lt c 58))))))
 
 (define (make-throw-type-error r)
-  (let ((t (native-in r EMPTY 0 (fn (this args nt) (throw-type-in r (quote incompatible-receiver))))))
+  (let ((t (native-fn-in r EMPTY 0 (fn (this n a b c nt) (throw-type-in r (quote incompatible-receiver))))))
     (begin (def-data t (quote length) 0 0) (def-data t (quote name) EMPTY 0)
            (prevent-extensions t)
            t)))
