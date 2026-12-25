@@ -113,3 +113,4 @@
 (define (kid-text t i) (text-or-empty (kid t i)))
 (define (after-last b s i) (-> (int sym int) int) (if (%lt 0 i) (if (%eq (%symbyte s (%sub i 1)) b) i (after-last b s (%sub i 1))) 0))
 (define (magnitude n) (-> (int) int) (if (%lt n 0) (%sub 0 n) n))
+(define (list2-onto a b xs) (%cons a (%cons b xs)))
