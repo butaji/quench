@@ -1,7 +1,7 @@
 (define (given! st x top) (-> (State sym bool) Type) (once! st GIVENS (%symcat (if top "" "in ") x) (fn (i) (Given i x top))))
 (define (given-as st x) (-> (State sym) sym) (%symcat (%load st S-FN) (%symcat "." x)))
 (define (plain-name x) (-> (sym) sym) (let ((k (%find x (quote %) 1))) (if (%lt k 1) x (%slice x 0 k))))
-(define (told-of tab f x) (-> (TermTab sym sym) truth)
+(define (told-of tab f x) (-> ((Tab Term Term) sym sym) truth)
   (let ((e (row-named tab f))) (if (pair? e) (let ((xs (term-names (%cdr e)))) (if (mem? x xs) #t (mem? (plain-name x) xs))) #f)))
 (define (written-by? st f x) (-> (State sym sym) truth) (if (told-of (%load st S-FILLS) f x) #t (told-of (%load st S-CHANGES) f x)))
 (define (blocks-in! st t) (-> (State Type) (seq Type))
