@@ -11,7 +11,7 @@
   (let ((c (Compiler (quote ()) (quote ()) from (quote ()))))
     (heat-new (fn (unit) (code-of c #f unit)) (fn (unit) (code-of c #t unit))
               policy)))
-(define USUAL (Policy 997 4000))
+(define USUAL (Policy 997 10000))
 (define (asked go)
   (let* ((all (%sys-args)) (args (program-args all)))
     (cond ((no-jit? all) (go (quote ()) args)) ((%null? args) (go USUAL args)) ((%eq? (%car args) "--no-jit") (go (quote ()) (%cdr args))) (else (go USUAL args)))))
