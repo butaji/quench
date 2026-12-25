@@ -120,7 +120,7 @@
   (if (top? t) (quote ())
       (match t ((Cell _ _ _) (quote ())) ((Arrow _ _ _ _) (quote ())) ((Tested _ _ _) (quote ())) ((Read _ _ _) (quote ())) ((Wrote _ _ _) (quote ()))
                ((Kinds _ _) (if p (quote ()) (list1 t))) ((Headed _ among tail) (list1 (Headed (fresh) among (copy-one! st sm #t tail))))
-               ((In _ r x) (list1 (in! st (region-copy! st sm r) x))) ((Joins _ f r) (list1 (Joins (fresh) f (region-copy! st sm r)))) ((Ties _ r) (list1 (Ties (fresh) (region-copy! st sm r)))) ((Taken _ f to) (list1 (Taken (fresh) f (copy-one! st sm #f to)))) ((Words _ _ _ _ _) (list1 (copy-words! st sm t))) (else (list1 t)))))
+               ((In _ r x) (list1 (in! st (region-copy! st sm r) x))) ((Joins _ f r) (list1 (Joins (fresh) f (match r ((Taken _ _ _) (copy-one! st sm #f r)) (else (region-copy! st sm r)))))) ((Ties _ r) (list1 (Ties (fresh) (region-copy! st sm r)))) ((Taken _ f to) (list1 (Taken (fresh) f (copy-one! st sm #f to)))) ((Words _ _ _ _ _) (list1 (copy-words! st sm t))) (else (list1 t)))))
 (define (joined! st sm p one ts) (-> (State Schemer truth Type (seq Type)) Type)
   (match one
     ((Cell _ a b) (let ((x (copy-all! st sm p (map cell-head ts)))) (let ((y (copy-all! st sm p (map cell-tail ts)))) (if (if (same-type? a x) (same-type? b y) #f) one (cell! st x y)))))
