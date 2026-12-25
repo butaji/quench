@@ -21,9 +21,9 @@
       ((Apply f es) (let ((g (on f))) (Apply g (map on es)))) ((Reset b) (Reset (on b))))))
 (define (lifted l e env) (-> (IntTab Expr Names) Expr) (renamed (fn (bs b in) (lifted-let l bs b in)) e env))
 (define (main-owned l t) (-> (IntTab Expr) Expr)
-  (match t ((Let bs b) (Let bs (main-owned l b))) ((Fun _ _) (owned l t (Names (quote ()) (tab-new 1)))) (else t)))
-(define (owned l e env) (-> (IntTab Expr Names) Expr)
-  (renamed (fn (bs b in) (let ((env2 (new-names l bs in))) (Let (map (fn (c) (match c ((Bind x v) (Bind (new-name x env2) (owned l v env2))))) bs) (owned l b env2)))) e env))
+  (match t ((Let bs b) (Let bs (main-owned l b))) ((Fun _ _) (lift-owned l t (Names (quote ()) (tab-new 1)))) (else t)))
+(define (lift-owned l e env) (-> (IntTab Expr Names) Expr)
+  (renamed (fn (bs b in) (let ((env2 (new-names l bs in))) (Let (map (fn (c) (match c ((Bind x v) (Bind (new-name x env2) (lift-owned l v env2))))) bs) (lift-owned l b env2)))) e env))
 (define (lifted-top l v env) (-> (IntTab Expr Names) Expr)
   (match v
     ((Let bs body)
