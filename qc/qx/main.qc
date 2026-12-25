@@ -589,7 +589,7 @@
 (define (arg-reads i k) (if (%le k i) (quote ()) (%cons (list (quote %car) (nth-read i)) (arg-reads (%add i 1) k))))
 (define (nth-read i) (if (%eq i 0) (quote in) (list (quote %cdr) (nth-read (%sub i 1)))))
 (define (mixed-term n) (as-made (mix-run (quote mix) (list (value-of (quote bc) (quoted (real-term (realize-in (mixable n) (quote ()) (PROGRAM-SLOTS)))) 7) (quote ())) 7)))
-(define (mixable name) (let ((i (%find name ":" 0))) (cond ((%le 0 i) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (%slice name 0 i))) (list (%slice name (%add i 1) (%byte-len name)))))) ((starts? "x." name) (main-recipe (%slice name 2 (%byte-len name)))) (else (program-of name)))))
+(define (mixable name) (let ((i (%find name ":" 0))) (cond ((%le 0 i) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (%slice name 0 i))) (list (%slice name (%add i 1) (%byte-len name)))))) ((starts? "x." name) (list (quote let) (layout-words) (main-recipe (%slice name 2 (%byte-len name))))) (else (program-of name)))))
 (define (program-of name) (-> (str) data)
   (case name
     ((mix) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (FILES (quote mix))) (quote (mix))))) (quote (fn (x) (mix x (quote ()))))))
@@ -620,6 +620,7 @@
   (list (quote let) (list (list (quote p) p))
     (list (quote let) (quote ((s (%sys-text (%sys-read (%car (%sys-args))))))) (list f (quote s) (quote s) (quote (if (%null? (%cdr (%sys-args))) (quote script) (quote module)))))))
 (define (applied-to-input f) (list (quote let) (list (list (quote f) f)) (quote (let ((run (fn (d) (if (%null? d) d (if (%eq? (%kind d) (quote list)) (%sys-show (f (%car d))) d))))) (run (%sys-parse (%sys-text (%sys-read (%car (%sys-args))))))))))
+(define (layout-words) (map (fn (b) (list (kid b 0) (kid b 1))) (forms-in "qc/kernel/layout.qc")))
 (define (layout-fns) (map (fn (b) (list (kid b 0) (list (quote fn) (quote ()) (kid b 1)))) (forms-in "qc/kernel/layout.qc")))
 (define (with-heap term)
   (list (quote let) (app (forms-in "qc/kernel/layout.qc") (forms-in "qc/kernel/shape.qc")) (list (quote let) (forms-in "qc/kernel/heap.qc") term)))
