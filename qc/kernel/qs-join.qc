@@ -10,7 +10,7 @@
         ((%eq? (%car t) (quote let)) (fns-at (kid t 2) (over (fn (b out) (let ((e (kid b 1))) (if (head-is? e (quote fn)) (over (fn (x more) (%cons (%cons x 1) more)) (fns-at (kid e 2) out) (one-name (kid b 0))) (fns-at e out)))) acc (binds t))))
         ((%eq? (%car t) (quote quote)) acc)
         ((%eq? (%car t) (quote fn)) (fns-at (kid t 2) acc))
-        (else (over fns-at acc (items-from t 1)))))
+        (else (over fns-at acc (all-kids (kids-from t 1))))))
 ;; AT holds the place each local one stands in: a place is one body, or one value of a let, whose ends all go to the same point. 0 is a function's own body, reached by no call that may stay.
 (define (join-lost! x bad) (-> (sym Marks) int) (fills bad) (if (%eq (mark-of bad x 0) 1) 0 (begin (tab-set bad x 1) 1)))
 (define (join-seen x last d at bad) (-> (sym truth int Marks Marks) int) (fills bad)
@@ -24,7 +24,7 @@
         ((%eq? (%car t) (quote if)) (%add (joins-lost (kid t 1) #f d at bad) (%add (joins-lost (kid t 2) last d at bad) (joins-lost (kid t 3) last d at bad))))
         ((%eq? (%car t) (quote call)) (%add (over (fn (x n) (%add n (join-seen x last d at bad))) (if (pair? (kid t 1)) (joins-lost (kid t 1) #f d at bad) 0) (one-name (kid t 1))) (joins-lost-all (args-of t) d at bad)))
         ((%eq? (%car t) (quote fn)) (joins-lost (kid t 2) #t (new-place at) at bad))
-        (else (joins-lost-all (items-from t 1) d at bad))))
+        (else (joins-lost-all (all-kids (kids-from t 1)) d at bad))))
 (define (joins-lost-all ts d at bad) (-> ((seq data) int Marks Marks) int) (fills at bad)
   (if (%null? ts) 0 (let ((n (joins-lost (%car ts) #f d at bad))) (%add n (joins-lost-all (%cdr ts) d at bad)))))
 (define (joins-lost-binds bs lone d at bad) (-> ((seq data) truth int Marks Marks) int) (fills at bad)

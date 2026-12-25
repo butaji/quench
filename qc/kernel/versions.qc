@@ -18,7 +18,7 @@
 (define (vr-near? seen x) (%eq (names-or seen x 0) 2))
 (define (vr-away? w b) (if (fn-term? (cadr b)) (%eq (names-or (%cdr w) (%car b) 0) 1) #f))
 (define (vr-turn st known s want w e mt)
-  (let* ((f (%car w)) (found (names-get (%car mt) f)) (t (vr-loop st known s w (if (not (says-name? f (caddr e))) (if (pair? found) (%cdr found) e) e) (%cdr mt))))
+  (let* ((f (%car w)) (found (names-get (%car mt) f)) (t (vr-loop st known s w (if (pair? found) (%cdr found) e) (%cdr mt))))
     (if (pair? t) (%cons (vr-lambdas want t (quote ())) t) mt)))
 (define (vr-lambdas want t m)
   (cond ((not (pair? t)) m) ((%eq? (%car t) (quote quote)) m)
