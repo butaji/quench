@@ -325,7 +325,7 @@
     (if (%le n j) n (let ((c (%symbyte s j))) (if (%eq (%load t c) 1) j (begin (re-mark t c hs u) (re-reach t hs s j n u)))))))
 (define (re-seek starts s i u) (-> (ReStarts sym int (or bool int)) int)
   (cond ((pair? starts) (if (%eq i 0) i (re-reach (%car starts) (%cdr starts) s i (%byte-len s) u)))
-        ((str? starts) (let ((j (%find s starts i))) (if (%lt j 0) (%byte-len s) j)))
+        ((%eq? (%kind starts) (quote sym)) (let ((j (%find s starts i))) (if (%lt j 0) (%byte-len s) j)))
         (else i)))
 (define (re-scan step end r m s i0 anchored last u starts)
   (let* ((i (if anchored i0 (re-seek starts s i0 u))) (e (step s i r m)))
