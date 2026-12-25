@@ -65,11 +65,10 @@
 (data CallsTo (CallsTo (name sym) (to (seq sym))))
 (define (calm-start names) (-> ((seq sym)) Marks) (marked (%cons (quote kq_fault) (%cons (quote kq_sys) (app (CALM-HELPERS) names)))))
 (define (loud-in? calm f) (-> (Marks Fn) truth) (any-int? (fn (k) (any? (fn (v) (collects? calm v)) (%load (order-at f k) B-BODY))) 0 (order-len f)))
-;; A call out of KNOWN collects whatever the others say, so such a function needs no list.
-(define (calls-of known f) (-> (Marks Fn) CallsTo)
-  (CallsTo (%load f F-NAME)
-    (if (loud-in? known f) (quote (kq.given))
-        (fold-int (fn (k xs) (fold (fn (v xs) (let ((x (called-of v))) (if (if (no-name? x) #t (mem? x xs)) xs (%cons x xs)))) xs (%load (order-at f k) B-BODY))) (quote ()) 0 (order-len f)))))
+(define (calls-met f) (-> (Fn) (seq sym))
+  (fold-int (fn (k xs) (fold (fn (v xs) (let ((x (called-of v))) (if (if (no-name? x) #t (mem? x xs)) xs (%cons x xs)))) xs (%load (order-at f k) B-BODY))) (quote ()) 0 (order-len f)))
+;; A call out of KNOWN collects whatever the others say, so whether such a function is calm needs no list. Its code does: each call in it is made for what the other one is.
+(define (calls-of known f) (-> (Marks Fn) CallsTo) (CallsTo (%load f F-NAME) (if (loud-in? known f) (quote (kq.given)) (calls-met f))))
 (define (calm-fns fs) (-> ((seq Fn)) Marks) (let ((calm (calm-start (map (fn (f) (%load f F-NAME)) fs)))) (begin (calm-rounds! calm (map (fn (f) (calls-of calm f)) fs)) calm)))
 (define (calm-rounds! calm cs) (-> (Marks (seq CallsTo)) int) (fills calm)
   (if (fold (fn (c changed) (let ((x (%load c 0))) (if (if (calm-at? calm x) (any? (fn (to) (not (calm-at? calm to))) (%load c 1)) #f) (begin (tab-set calm x 0) #t) changed))) #f cs) (calm-rounds! calm cs) 0))
