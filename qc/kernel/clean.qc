@@ -194,7 +194,7 @@
     (held-again st (if (%eq? q u) u (typed-part st u q n)) (if (%eq? q u) s (spans known q)) n)))
 (define (rare-named st known t n) (told-again st t (once-named st (rare-apart known (quote ()) t)) n))
 (define (slots-told st t n) (-> (sxb rterm int) rterm)
-  (if (if (fx-stores-fn? t) #t (pair? (hd-top t)))
+  (if (if (fx-stores-fn? t) #t (hd-asks? t))
       (let* ((s (loops-seen t)) (o (fixed-slots st s t)) (f (watched st t (if (%eq? o t) (handed st s t) o))))
         (if (if (%eq? f t) #t (%eq n 0)) f (slots-told st f (%sub n 1))))
       t))
