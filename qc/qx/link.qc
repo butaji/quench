@@ -12,6 +12,8 @@
     ((steps) (spec-steps (nth in 1)))
     ((group) (group-step (nth in 1)))
     ((last) (last-step (nth in 1) (nth in 2)))
+    ((held) (held-step (nth in 1)))
+    ((lasting) (lasting-step (nth in 1)))
     ((first) (first-step (nth in 1)))
     ((round) (round-step (nth in 1)))
     ((ways) (ways-step ways (nth in 1)))
