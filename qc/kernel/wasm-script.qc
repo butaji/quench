@@ -3,9 +3,9 @@
 (data (NamedExports bare) (NoExports (none nil)) (ExportNode (of (pair (pair int (pair sym (seq (pair sym Ext)))) (pair NamedExports NamedExports)))))
 (data (Script state)
   (Script (types Types) (last (seq Inst)) (insts NamedInsts) (mods NamedMods) (names NamedExports) (passed int) (failed int) (hot Hot) (file sym)))
-(define S-TYPES 0) (define S-LAST 1) (define S-INSTS 2) (define S-MODS 3) (define S-NAMES 4) (define S-PASSED 5) (define S-FAILED 6) (define S-HOT 7) (define S-FILE 8)
+(define S-TYPES 0) (define S-LAST 1) (define S-INSTS 2) (define S-MODS 3) (define S-NAMES 4) (define S-PASSES 5) (define S-FAILED 6) (define S-HOT 7) (define S-FILE 8)
 (define (say xs) (-> ((seq sym)) sym) (if (%null? xs) "" (%symcat (%car xs) (say (%cdr xs)))))
-(define (good st) (changes st) (begin (%store st S-PASSED (%add 1 (%load st S-PASSED))) 0))
+(define (good st) (changes st) (begin (%store st S-PASSES (%add 1 (%load st S-PASSES))) 0))
 (define (wrong st line why) (changes st)
   (begin (%store st S-FAILED (%add 1 (%load st S-FAILED))) (%sys-out 1 (say (list (%load st S-FILE) ":" (int-text line) ": " why "\n"))) 0))
 
