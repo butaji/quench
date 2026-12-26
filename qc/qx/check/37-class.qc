@@ -24,6 +24,8 @@
     (CkAloneWrong (quote forward-capture-wrong.qc) "a later function lost the type of its captured value")
     (CkAloneWrong (quote open-cycle-wrong.qc) "a recursive capture lost its symbol type") (CkAlone (quote kind-part.qc))
     (CkAloneWrong (quote kind-part-wrong.qc) "a narrowed symbol reached integer addition")
+    (CkAlone (quote union-users.qc))
+    (CkAloneWrong (quote union-users-wrong.qc) "the second consumer lost the narrowed symbol")
     (CkAlone (quote class-own.qc)) (CkRun (quote class-own.qc) "8") (CkAlone (quote integer-literals.qc))
     (CkAloneWrong (quote integer-literals-wrong.qc) "an integer outside a literal union was accepted")
     (CkAlone (quote bool.qc)) (CkRun (quote bool.qc) "(bool bool text . 5)")
