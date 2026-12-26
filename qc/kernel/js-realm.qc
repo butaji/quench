@@ -98,9 +98,10 @@
 (define (W-CALLER) 14)
 (define (W-LINK) 16)
 (define (world-new asked) (-> ((or (NameMap bool) nil)) World)
-  (World (quote ()) (quote ()) (quote ()) (quote ()) (tbl-new 0) (quote ()) (quote ()) (quote ()) (quote ()) (quote ())
-    (quote ()) (quote ()) (quote ()) (quote ()) NULL (if (asked-in? asked (quote arguments)) act-arguments act-left-out)
-    (Link #t) (learning-new) (quote ()) asked (quote ()) (if (asked-in? asked (quote BigInt)) big-math bigs-left-out)
+  (World (quote ()) (quote ()) (quote ()) (quote ()) (sym-tbl-new) (quote ()) (quote ()) (quote ()) (quote ())
+    (quote ()) (quote ()) (quote ()) (quote ()) (quote ()) NULL
+    (if (asked-in? asked (quote arguments)) act-arguments act-left-out) (Link #t) (learning-new) (quote ()) asked
+    (quote ()) (if (asked-in? asked (quote BigInt)) big-math bigs-left-out)
     (if (asked-in? asked (quote WebAssembly)) exception-here guest-left-out)
     (if (asked-in? asked (quote BigInt)) big-to-radix text-left-out)
     (if (asked-in? asked (quote BigInt)) big-against with-left-out)
