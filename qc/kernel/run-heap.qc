@@ -17,10 +17,11 @@
     ((Pr _ _ _ own) (let ((q (quoted-of v))) (if (pair? q) (list (quote quote) (%car q)) (if (whole-now? v) (list-row! r cx v own) (list-here! r cx v own)))))
     ((Fun _ _ _ _ _) (if (whole-now? v) (fn-named! r cx v) (fn-here! r cx v)))
     (else (quote (quote ())))))
+(define (first-sym ws) (-> ((seq sym)) sym) (if (pair? ws) (%car ws) ""))
 (define (list-row! r cx v own) (-> (Run Cx RVal Own) data) (changes r cx own)
   (match v
-    ((Pr a d _ _) (let ((n (%load own 0)))
-      (if (sym? n) n (let* ((x (%symcat "l%u%" (%sys-show (tick! r)))) (ta (lift-now r cx a)) (td (lift-now r cx d))) (begin (%store own 0 x) (end-row! r x (list (quote %cons) ta td)) x)))))
+    ((Pr a d _ _) (let* ((k (id-of r v own)) (e (tab-get (%load r RN-CONSTS) k)))
+      (if (pair? e) (first-sym (%cdr e)) (let* ((x (%symcat "l%u%" (%sys-show (tick! r)))) (ta (lift-now r cx a)) (td (lift-now r cx d))) (begin (tab-set (%load r RN-CONSTS) k (list x)) (end-row! r x (list (quote %cons) ta td)) x)))))
     (else (quote (quote ())))))
 (define (list-here! r cx v own) (-> (Run Cx RVal Own) data) (changes r cx own)
   (match v
