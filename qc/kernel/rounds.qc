@@ -212,8 +212,6 @@
   (%cdr
     (fold (fn (f got) (if (pair? (names-get (%car got) f)) got (%cons (names-put (%car got) f 1) (%cons f (%cdr got)))))
       (%cons (names-set (quote ())) (quote ())) fs)))
-;; Who names a function, and whose parameter a name is: what a changed fact can change stands there, so nothing else is
-;; walked again.
 (define (rd-every w) (-> (rdweb) names) (%car w))
 (define (rd-turning w) (-> (rdweb) names) (cadr w))
 (define (rd-sayers w x) (-> (rdweb sym) names) (found-at (cddr w) x))
@@ -233,8 +231,6 @@
     (else (fold-term (fn (x m2) (rd-says own f x m2)) m t))))
 (define (rd-next-by s loops entry)
   (fold (fn (l m) (rd-played s entry l m)) (rd-all-bounded (sn-facts s) entry loops) loops))
-;; What was found stays where nothing it hangs on has changed. A function that reads a changed fact is walked with the
-;; old facts and with the new; where the two say something else about a parameter, all who give it are asked.
 (define (rd-again st s w now)
   (let* ((was (sn-old s))
          (rs (rd-once (concat-map (fn (x) (rd-readers w x)) (rd-differs was now))))
