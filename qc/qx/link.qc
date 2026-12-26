@@ -550,7 +550,7 @@
               (unseen
                 (fn (i said room)
                   (if (%eq i (STATE-WORDS)) (quote ())
-                    (if (seen (heap-word (at i)) (%addr room)) (unseen (%add i 1) (%cdr said) room) (%car said)))))))
+                    (if (seen (%peek (at i)) (%addr room)) (unseen (%add i 1) (%cdr said) room) (%car said)))))))
       (let-made
         (quote ((floor (%poke (at (S-FLOOR)) (%mul 4 (BLOCK-BYTES))))
                 (first (%poke (at (S-LOOK)) 0))
@@ -560,7 +560,7 @@
             (quote ((due (%poke (at (S-BUDGET)) 0))
                     (look (%poke (at (S-LOOK)) 0))
                     (hook (%poke (at (S-HOOK)) 0))
-                    (full (let ((end (gc-set-at (S-CURSOR) (st (S-LIMIT))))) 0))))
+                    (full (let ((end (%write 8 (at (S-CURSOR)) (st (S-LIMIT))))) 0))))
             (let-made (quote ((room (%alloc 1))))
               (let-made
                 (list
@@ -586,7 +586,7 @@
                       (all (%poke (at (S-MINORS)) 0))
                       (due (%poke (at (S-BUDGET)) 0))
                       (soon (%poke (at (S-LOOK)) 0))
-                      (full (let ((end (gc-set-at (S-CURSOR) (st (S-LIMIT))))) 0)))
+                      (full (let ((end (%write 8 (at (S-CURSOR)) (st (S-LIMIT))))) 0)))
                      (let ((room (%alloc 1)))
                        (let
                          ((said
