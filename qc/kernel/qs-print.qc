@@ -172,8 +172,8 @@
 ;; What is read out of an object, or given back by a call, is of the kind that the analysis knows for the name it gets.
 (define (reads-cell? o) (-> (sym) truth) (case o ((%load %at %slot %car %cdr %head %given) #t) (else #f)))
 (define (read-as cx kind f) (-> (PCx int (-> () (or sym int))) (or sym int)) (fills cx) (begin (num! cx READS-KIND kind) (let ((v (f))) (begin (num! cx READS-KIND KIND-ANY) v))))
-;; What every end of E gives is a number, and one of them makes it: the number itself goes to the join, in no word.
-(define (join-kind cx e) (-> (PCx Expr) int) (if (makes-int? cx e) (if (ends-int? cx e) RAW-INT 0) 0))
+;; What every end of E gives is a number: the number itself goes to the join, in no word.
+(define (join-kind cx e) (-> (PCx Expr) int) (if (ends-int? cx e) RAW-INT 0))
 (define (gives-int? cx f) (-> (PCx sym) truth) (%eq (%and (raw-mask (%load cx FACTS) f) 3) RAW-INT))
 (define (int-op? o) (-> (sym) truth)
   (case o ((%add %sub %mul %div %rem %and %or %xor %shl %shr %len %byte-len %symbyte %get32 %get64 %word %read %fbits %f2i %hash) #t) (else #f)))
@@ -184,9 +184,6 @@
     ((Let bs b) (if (ends-int? cx b) (match (join-in bs) ((Join _ _ j) (ends-int? cx j)) (else #t)) #f))
     ((Apply f _) (match f ((Name x) (if (join-name? x) #t (gives-int? cx x))) (else #f)))
     (else #f)))
-(define (makes-int? cx e) (-> (PCx Expr) truth)
-  (match e ((Op o _) (int-op? o)) ((If _ a o) (if (makes-int? cx a) #t (makes-int? cx o))) ((Let bs b) (if (makes-int? cx b) #t (match (join-in bs) ((Join _ _ j) (makes-int? cx j)) (else #f))))
-           ((Apply f _) (match f ((Name x) (gives-int? cx x)) (else #f))) (else #f)))
 (define (int-lit? e) (-> (Expr) truth) (%eq? (lit-kind e) (quote int)))
 (define (lit-kind e) (-> (Expr) sym) (match e ((Lit v) (match v ((Number _) (quote int)) ((Both _) (quote pair)) (else (quote other)))) (else (quote none))))
 (define (value-form cx e) (-> (PCx Expr) (or sym int)) (fills cx)
