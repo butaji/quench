@@ -36,7 +36,13 @@
     ((inert-pair? l u) more)
     ((if (plain-low? l) (plain-up? u (open-low? l)) #f) (met-one! st l u more))
     ((cell? u) (match l ((In _ r t) (project! st l u t more)) (else (project! st l u l more))))
-    (else (link-step! st l u more))))
+    (else
+      (match u
+        ((Tested _ t to)
+         (if (and (arm? Var to) (fixed-observation? l t))
+           (all-pairs st (observed! st l t) to #f more)
+           (link-step! st l u more)))
+        (else (link-step! st l u more))))))
 ;; A projection has one obligation. Keep the source region on that
 ;; component and leave the unconstrained sibling untouched.
 (define (project! st l u t more) (-> (State Type Type Type Pairs) Pairs)
@@ -79,22 +85,26 @@
   (match x
     ((Const _ _) (if (%null? (observed! st x test)) acc (queue-pair st l to acc)))
     (else (queue-pair st l u acc))))
-;; Cache the alternatives, including an empty result, never their destinations.
-;; Only literals and scalar tests of declared unions take this path. A
-;; projection through a variable may add constraints and stays in the solver.
+;; Follow only the tested path. A variable field can introduce new bounds,
+;; so it must keep the original edge. The sibling travels unchanged.
+(define (fixed-observation? l t) (-> (Type Test) truth)
+  (match l
+    ((Cell _ a b)
+     (match t
+       ((HeadIs _ test) (fixed-observation? a test))
+       ((TailIs _ test) (fixed-observation? b test))
+       (else (scalar-test? t))))
+    ((Union _ name _) (and (not (%eq? name (quote part))) (scalar-test? t)))
+    (else (and (plain-low? l) (scalar-test? t)))))
+;; Cache alternatives including an empty result, never their destinations.
 (define (observed! st l t) (-> (State Type Test) (seq Type))
   (let* ((key (id-key (id-of l) (test-id t))) (hit (tab-get (%load (%load st S-COUNTS) C-PASSES) key)))
     (if (pair? hit) (%cdr hit) (let ((ts (passed! st l t))) (begin (shift k (KeepPass key ts k)) ts)))))
 (define (scalar-test? t) (-> (Test) truth) (match t ((IsKind _ _) #t) ((IsLit _ _) #t) ((NotLit _ _) #t) (else #f)))
-(define (pending-union st l name u t to acc) (-> (State Type sym Type Test Type Pairs) Pairs)
-  (if (and (arm? Var to) (not (%eq? name (quote part))) (scalar-test? t))
-    (fold (fn (v more) (queue-pair st v to more)) acc (observed! st l t))
-    (queue-pair st l u acc)))
 (define (pending st l u acc) (-> (State Type Type Pairs) Pairs)
   (match u
     ((Tested _ t to)
      (match l
-       ((Union _ name _) (pending-union st l name u t to acc))
        ((Given _ x _ _) (fold (fn (v more) (queue-pair st v to more)) acc (given-passed! st l x t)))
        (else
          (match t
