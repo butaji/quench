@@ -578,6 +578,9 @@
 (statics-next (fn () (gc-st S-STATICS)))
 (code-next (fn () (gc-st S-CODE)))
 (gc-size (fn (h) (%shl (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK) 3)))
+;; The size alone is four bytes of the header: a block found again on the list of what is still to trace needs nothing
+;; else of it.
+(gc-size-at (fn (a) (%shl (%read 4 (%add a (%shr HDR-SIZE-SHIFT 3))) 3)))
 ;; What is found waits in a ring until RING more are found, and its header is fetched at once: so many headers come from
 ;; memory at
 ;; the same time, and each is there when it is judged. An empty place holds the address of a word that looks marked. A
@@ -650,8 +653,7 @@
                     (gc-trace-far next last t base lo fr lines e))))))
           (gc-trace-far next last top base lo fr lines e)))
       (if (%lt base top)
-        (let ((t (%sub top 8)) (a (%word t)))
-          (gc-trace-far (%add a 8) (%add a (gc-size (%word a))) t base lo fr lines e))
+        (let ((t (%sub top 8)) (a (%word t))) (gc-trace-far (%add a 8) (%add a (gc-size-at a)) t base lo fr lines e))
         top))))
 (gc-trace-near
   (fn (p last top base lo fr lines e)
@@ -678,8 +680,7 @@
                     (gc-trace-near next last t base lo fr lines e))))))
           (gc-trace-near next last top base lo fr lines e)))
       (if (%lt base top)
-        (let ((t (%sub top 8)) (a (%word t)))
-          (gc-trace-near (%add a 8) (%add a (gc-size (%word a))) t base lo fr lines e))
+        (let ((t (%sub top 8)) (a (%word t))) (gc-trace-near (%add a 8) (%add a (gc-size-at a)) t base lo fr lines e))
         top))))
 (gc-words (fn (p last ms lo fr lines e) (gc-trace p last ms ms lo fr lines e)))
 ;; A large text is kept but never traced: the room for garbage, which pays for tracing, does not count it once a full
@@ -929,7 +930,7 @@
           (s (gc-set S-START 0))
           (m (gc-st S-MARKS))
           (t (gc-st S-MOVED))
-          (n (if (%eq t 0) 0 (gc-size (%word t))))
+          (n (if (%eq t 0) 0 (gc-size-at t)))
           (c (pack-hashes (%add t 8) (%add (%add t 8) n) (%add m PACK-HASHED) (%add m PACK-WAS)))
           (k (%poke (%sub (%add m PACK-WAS) 8) (%shr n 4)))
           (e (gc-set S-MOVED (%add (%add m PACK-HASHED) (%shr n 1)))))
@@ -989,7 +990,7 @@
               (pack-seen next last top base lo fr bm)))
           (pack-seen next last top base lo fr bm)))
       (if (%lt base top)
-        (let ((t (%sub top 8)) (a (%word t))) (pack-seen (%add a 8) (%add a (gc-size (%word a))) t base lo fr bm))
+        (let ((t (%sub top 8)) (a (%word t))) (pack-seen (%add a 8) (%add a (gc-size-at a)) t base lo fr bm))
         0))))
 (pack-move
   (fn (m lo fr bm)
@@ -1027,7 +1028,7 @@
 (pack-copy (fn (p q n) (if (%lt 0 n) (let ((x (%poke q (%peek p)))) (pack-copy (%add p 8) (%add q 8) (%sub n 8))) 0)))
 (pack-one
   (fn (a to d)
-    (let ((n (%add (gc-size (%word a)) 8)) (c (pack-copy a (%add to d) n)) (f (%poke (%add (%add a d) PACK-NEW) to)))
+    (let ((n (%add (gc-size-at a) 8)) (c (pack-copy a (%add to d) n)) (f (%poke (%add (%add a d) PACK-NEW) to)))
       (%add to n))))
 ;; What stands outside of the heap keeps its place in a pack, but not when a program is cut: its first place is noted as
 ;; well, in the order of the places.
@@ -1092,7 +1093,7 @@
       (pack-walk (%add b 1) end to had want used lo bm d)
       (if (%eq (%and set 1) 0)
         (pack-byte (%shr set 1) (%add a 8) b end to had want used lo bm d)
-        (let ((next (%add had (%add (gc-size (%word a)) 8))))
+        (let ((next (%add had (%add (gc-size-at a) 8))))
           (pack-byte (%shr set 1) (%add a 8) b end (if (%eq (pack-due had next used lo want) 1) (pack-one a to d) to)
             next want used lo bm d))))))
 (pack-due
@@ -1171,7 +1172,7 @@
           (gc-seal-words next last (gc-seal-new a (%word a) top lo bits e) base lo bits e)
           (gc-seal-words next last top base lo bits e)))
       (if (%lt base top)
-        (let ((t (%sub top 8)) (a (%word t))) (gc-seal-words (%add a 8) (%add a (gc-size (%word a))) t base lo bits e))
+        (let ((t (%sub top 8)) (a (%word t))) (gc-seal-words (%add a 8) (%add a (gc-size-at a)) t base lo bits e))
         top))))
 (gc-seal-new
   (fn (a h top lo bits e)

@@ -137,7 +137,7 @@
           (list "valgrind" "--tool=callgrind" "--trace-children=yes" "--dump-instr=yes" "--dump-line=no"
             (cat (list "--callgrind-out-file=/tmp/" t "%p.cg")) (EXE))
           words)
-        3600000)
+        (HANG-MS))
       (let ((cgs (map (fn (f) (%symcat "/tmp/" f)) (keep (fn (f) (starts? t f)) (folder-names "/tmp")))))
         (let ((board (msort (fn (a b) (not (< (cost-n a) (cost-n b)))) (map cg-row cgs))))
           (begin (each (fn (cg) (system-part n cg)) cgs) (say-costs board (sum-of-rows board 0)) 0))))))
@@ -208,7 +208,7 @@
              extra))
          (placed (each (fn (cg) (make-dir (%symcat cg ".d"))) cgs))
          (linked (ran-each (concat (zip-with (fn (cg r) (place-links (%symcat cg ".d") r 0)) cgs runs)) 10000)))
-    (ran-each jobs 600000)))
+    (ran-each jobs (HANG-MS))))
 (define (unplace cgs) (ran-each (map (fn (cg) (list "rm" "-rf" (%symcat cg ".d"))) cgs) 10000))
 (define (machine-prof-runs n img runs names rivals)
   (let* ((t (STAMP))

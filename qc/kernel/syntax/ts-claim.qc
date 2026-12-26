@@ -129,12 +129,10 @@
              ds)
            (quote ())))
         ((ExportNamed d _ _) (if (%null? d) (quote ()) (table-keys (list1 d) n)))
-        ((At _ x) (table-keys (list1 x) n))
         (else (quote ()))))
     body))
 (define (literal-keys x) (-> (Expr) (seq sym))
   (match x
-    ((TsAs _ y _) (literal-keys y))
     ((Object props _)
      (if (all? (fn (p) (match p ((Prop k _ kk _) (if (%le kk 0) (arm? Text k) #f)) (else #f))) props)
        (map (fn (p) (match p ((Prop k _ _ _) (arm Text k "")) (else ""))) props)
@@ -178,7 +176,6 @@
 (define (how-new x) (-> (Expr) int)
   (match x
     ((Array _ _) 1)
-    ((TsAs op y ty) (if (if (%eq? op (quote as)) (says-unknown? ty) #f) (how-new y) 0))
     ((Call f args opt)
      (match f
        ((Ident w _) (if (str-is? w "structuredClone") 2 0))
@@ -217,15 +214,6 @@
     (else (called THERE (list1 x)))))
 (define (past-claim e) (-> (Expr) Expr)
   (match e
-    ((TsAs op x _)
-     (if (%eq? op (quote !))
-       (match x
-         ((Member of key kind at)
-          (if (if (%eq kind 1) (if (same-twice? key) #t (plain-word? of)) #f)
-            (Member (TsAs INSIDE of (quote ())) key kind at)
-            x))
-         (else (past-claim x)))
-       (past-claim x)))
     ((Call f args _)
      (match f
        ((Ident w _)
@@ -286,7 +274,6 @@
     ((TsDecl kind name tps ty)
      (if (if (%eq? name n) (if (%null? tps) (case kind ((type interface) #t) (else #f)) #f) #f) ty (quote ())))
     ((ExportNamed d _ _) (if (%null? d) (quote ()) (decl-in d n)))
-    ((At _ x) (decl-in x n))
     (else (quote ()))))
 (define (enum-in? body n) (-> ((seq Stmt) sym) truth)
   (any?
@@ -302,7 +289,6 @@
                 (if (match p ((Bound m) (%eq? m n)) (else #f)) (if (%null? x) #f (space-made? x)) #f))))
            ds))
         ((ExportNamed d _ _) (if (%null? d) #f (enum-in? (list1 d) n)))
-        ((At _ x) (enum-in? (list1 x) n))
         (else #f)))
     body))
 (define (space-made? x) (-> (Expr) truth)

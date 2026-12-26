@@ -113,8 +113,7 @@
 ;; The words go out one by one, so an end takes no memory.
 (os-dies (fn (why) (let ((a (os-put 1 (quote "error: ") 0)) (w (os-put 1 why 0))) (os.exit 1))))
 (os.exit (fn (n) (let ((r (%syscall SYS-EXIT n 0 0 0 0))) (os.exit n))))
-(os-shown (fn (x) (if (%eq? (%kind x) (quote sym)) (os-real x) (%sys-text x))))
-(os-path (fn (p) (os.symbytes (%cons (os-shown p) (quote (0))))))
+(os-path (fn (p) (os.symbytes (%cons (os-real p) (quote (0))))))
 (os-file (fn (p how) (let ((path (os-path p))) (%syscall SYS-OPEN HERE (os-text path) how 438 0))))
 (os-close (fn (fd) (%syscall SYS-SHUT fd 0 0 0 0)))
 (os-fill
@@ -149,13 +148,13 @@
         0
         (let ((n (%syscall SYS-WRITE fd (%add (os-text t) at) left 0 0)))
           (if (%lt 0 n) (os-put fd t (%add at n)) (if (%eq n -4) (os-put fd t at) n)))))))
-(os.sys-out (fn (fd x) (let ((r (os-put (if (%eq fd 2) 2 1) (os-shown x) 0))) 0)))
+(os.sys-out (fn (fd x) (let ((r (os-put (if (%eq fd 2) 2 1) (os-real x) 0))) 0)))
 (os.sys-write
   (fn (p x)
     (let ((fd (os-file p TO-WRITE)))
       (if (%lt fd 0)
         (os-error fd)
-        (let ((r (os-put fd (os-shown x) 0)) (c (os-close fd))) (if (%lt r 0) (os-error r) 0))))))
+        (let ((r (os-put fd (os-real x) 0)) (c (os-close fd))) (if (%lt r 0) (os-error r) 0))))))
 (OS-ERRORS
   (quote ((1 . "Operation not permitted")
           (2 . "No such file or directory")
@@ -181,10 +180,11 @@
   (fn ()
     (let ((b (os.bytes-new 16)) (r (%syscall SYS-CLOCK 0 (os-text b) 0 0 0)))
       (%add (%mul (%get64 b 0) 1000) (%div (%get64 b 8) 1000000)))))
+(os.sys-lib (fn (f name) f))
 (os.sys-env
   (fn (x)
     (let ((all (os.sys-read (quote "/proc/self/environ"))))
-      (if (%null? all) all (os-var all (os.symbytes (%cons (os-shown x) (quote ("=")))) 0)))))
+      (if (%null? all) all (os-var all (os.symbytes (%cons (os-real x) (quote ("=")))) 0)))))
 (os-var
   (fn (all x at)
     (if (%lt at (%byte-len all))
@@ -662,7 +662,7 @@
   (fn (n e)
     (if (%eq (%rem n 10) 0)
       (os-sci (%div n 10) (%add e 1))
-      (let ((t (%sys-text n)) (l (%byte-len t)) (p (%sys-text (%add e (%sub l 1)))))
+      (let ((t (os-int-text n)) (l (%byte-len t)) (p (os-int-text (%add e (%sub l 1)))))
         (if (%eq l 1)
           (%symcat t (%symcat (quote "e") p))
           (os.symbytes
@@ -1064,7 +1064,7 @@
 ;; A text as data: what is read is (FORM AT . LABELS), with the place after it and the labelled blocks so far. In code
 ;; (MODE 0) a string stands for (quote "s") and nil is a name; under a quote is data (1), under a quasiquote a template
 ;; (2).
-(os.sys-parse (fn (t) (let ((s (os-shown t))) (os-read-all s (os-blank s 0) (quote ()) (quote ())))))
+(os.sys-parse (fn (t) (let ((s (os-real t))) (os-read-all s (os-blank s 0) (quote ()) (quote ())))))
 (os-read-all
   (fn (s at labels got)
     (if (%lt at (%byte-len s))
@@ -1278,12 +1278,19 @@
                     (if (%eq c F-FN)
                       (os.symbytes
                         (%cons (quote "cannot apply ")
-                          (%cons (os.sys-text w)
+                          (%cons (os-shortly w)
                             (%cons (quote " to ") (%cons (os-int-text (%shr code 4)) (quote (" operands")))))))
                       (if (%eq c F-UNBOUND)
                         (os-got (quote "unbound ") w)
                         (if (%eq c F-SPENT) (quote "the heap reserve is spent") (quote "fault"))))))))))))))
-(os-got (fn (what w) (%symcat what (os.sys-text w))))
+;; What was got is said by its text or number, and all else by its kind: a fault prints no data.
+(os-got (fn (what w) (%symcat what (os-shortly w))))
+(os-shortly
+  (fn (w)
+    (let ((k (%kind w)))
+      (if (%eq? k (quote sym))
+        (os-real w)
+        (if (%eq? k (quote int)) (os-int-text w) (if (%null? w) (quote "()") (os-real k)))))))
 (os-text-in
   (fn (s) (if (%eq? (%kind s) (quote sym)) (os-real s) (os-die (os-got (quote "expected a symbol, got ") s)))))
 (os-within (fn (i n) (if (%lt i 0) 0 (if (%lt n i) n i))))
@@ -1714,12 +1721,12 @@
             (h (%poke p (%block-at 0 (%or (%shl 1 HDR-SIZE-SHIFT) K-CLO))))
             (c (%poke (%add p 8) (%block-at 0 (%add code (%car (%cdr r)))))))
         (os-entries-in (%cdr xs) table code)))))
-;; The code holds a literal itself.
+;; The code of a unit holds a literal itself, as a whole word: its place says 2 more than where the word lies.
 (os-words-in
   (fn (xs code)
     (if (%null? xs)
       0
-      (let ((r (%car xs)) (z (%poke (%add code (%car r)) (%peek (%cdr r))))) (os-words-in (%cdr xs) code)))))
+      (let ((r (%car xs)) (z (%poke (%add code (%car r)) (%peek (%sub (%cdr r) 2))))) (os-words-in (%cdr xs) code)))))
 (os-map-file
   (fn (at n how flags fd from)
     (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 from)))

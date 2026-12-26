@@ -4,7 +4,7 @@
 (define STUB 16)
 ;; Code that no form can say, printed as bytes: its name, its bytes, where in them the state's words stand, and where
 ;; the call of kq.apply1.
-(data Printed (Printed (name sym) (bytes (seq int)) (words (seq (pair int int))) (calls (seq int))))
+(data Printed (Printed (name sym) (bytes (seq int)) (words (seq (pair int int))) (calls (seq (pair int sym)))))
 ;; kq_sys: the system call A0 with A1 to A5, and the state's word S-SIXTH as the sixth. What it gives is the kernel's
 ;; own answer.
 ;; kq_start: keeps the registers on this stack and their place at A0, and calls the function A2 on the stack that ends
@@ -26,14 +26,14 @@
       (quote (85 83 65 84 65 85 65 86 65 87 72 137 39 72 133 201 116 7 73 137 141 0 0 0 0 72 137 215 72 137 242 73 139
                181 0 0 0 0 72 131 236 8 72 133 210 116 3 72 137 212 232 0 0 0 0 72 131 196 8 65 95 65 94 65 93 65 92 91
                93 195))
-      (list (%cons 21 (S-FRAMES)) (%cons 34 (S-NIL-WORD))) (quote (51)))
+      (list (%cons 21 (S-FRAMES)) (%cons 34 (S-NIL-WORD))) (quote ((51 . kq.apply1))))
     (Printed (quote kq_switch)
       (quote (85 83 65 84 65 85 65 86 65 87 72 137 39 72 137 244 65 95 65 94 65 93 65 92 91 93 72 137 208 195))
       (quote ()) (quote ()))
     (Printed (quote kq_signal)
       (quote (72 131 236 8 72 139 70 16 73 137 133 0 0 0 0 73 139 133 0 0 0 0 72 139 184 0 0 0 0 73 139 181 0 0 0 0 232
                0 0 0 0 72 131 196 8 195))
-      (list (%cons 11 (S-FAULT-AT)) (%cons 18 (S-FAR)) (%cons 32 (S-NIL-WORD))) (quote (37)))
+      (list (%cons 11 (S-FAULT-AT)) (%cons 18 (S-FAR)) (%cons 32 (S-NIL-WORD))) (quote ((37 . kq.apply1))))
     (Printed (quote kq_here) (quote (72 141 68 36 8 195)) (quote ()) (quote ()))
     (Printed (quote kq_back) (quote (184 15 0 0 0 15 5)) (quote ()) (quote ()))
     (Printed (quote kq_c)
@@ -42,16 +42,33 @@
       (quote ()) (quote ()))
     (Printed (quote kq_c_back) (quote (72 139 68 36 8 72 139 96 8 65 95 65 94 65 93 65 92 91 93 195)) (quote ())
       (quote ()))))
+;; The entry of a helper for a register: the register changes places with the one that the helper takes, and has
+;; afterwards what the helper gives. The map behind the call says that no root lies here.
+(define (place-entry name r) (-> (sym int) sym) (%symcat name (%symcat (quote "@") (%sys-show r))))
+(define (entry-of name r) (-> (sym int) Printed)
+  (let* ((high (%shr r 3))
+         (low (%and r 7))
+         (swap (if (%eq r RDI) (quote ()) (list (%or 72 high) 135 (%or 248 low))))
+         (n (len swap)))
+    (Printed (place-entry name r)
+      (app swap
+        (%cons 232
+          (app (quote (0 0 0 0 169 0 0 0 0))
+            (app swap (list (%or 73 (%shl high 2)) 139 (%or 133 (%shl low 3)) 0 0 0 0 195)))))
+      (list1 (%cons (%add 13 (%mul 2 n)) (S-RESULT))) (list1 (%cons (%add n 1) name)))))
+(define (ENTRIES) (-> () (seq Printed))
+  (concat-map (fn (name) (map (fn (r) (entry-of name r)) (keep (fn (r) (in-set? INT-REGS r)) REG-ORDER))) (IN-PLACE)))
 (define (printed-code p) (-> (Printed) Compiled)
   (let ((t (%symbytes (%load p 1))))
     (begin
       (each (fn (w) (put-word! t (%car w) (%sub (%mul 8 (%cdr w)) BIAS) 4)) (%load p 2))
       (if (%eq? (%load p 0) (quote kq_signal)) (put-word! t 25 (%mul 8 (%add (FAR-OVERFLOW) 1)) 4) 0)
-      (Compiled (Code (%load p 0) t (map (fn (at) (Reloc at #f (quote kq.apply1) -4)) (%load p 3)) (quote ()))
-        (quote ()) (quote ())))))
+      (Compiled (Code (%load p 0) t (map (fn (c) (Reloc (%car c) #f (%cdr c) -4)) (%load p 3)) (quote ())) (quote ())
+        (quote ())))))
 (define (printed-for ms) (-> ((seq Compiled)) (seq Compiled))
   (map printed-code
-    (keep (fn (p) (any? (fn (m) (any? (fn (r) (%eq? (%load r 2) (%load p 0))) (%load (%load m 0) 2))) ms)) (PRINTED))))
+    (keep (fn (p) (any? (fn (m) (any? (fn (r) (%eq? (%load r 2) (%load p 0))) (%load (%load m 0) 2))) ms))
+      (app (ENTRIES) (PRINTED)))))
 (define (unit-code cx fs state) (-> (PCx (seq data) int) (seq Compiled))
   (let* ((bs (map (fn (f) (simplified cx f state)) fs)) (z (spare! (block-from (map (fn (b) (%load b 0)) bs)))))
     (let ((calm (calm-fns (map (fn (b) (%load b 0)) bs))))
@@ -68,7 +85,11 @@
                ranks)))
       (app first (keep (fn (m) (not (pair? (tab-get used (compiled-name m))))) ms)))
     ms))
-(define (aligned n) (-> (int) int) (%and (%add n 15) -16))
+;; The unit's main runs once, before all else: it lies behind all else, and a program that is kept with what main made
+;; leaves it out.
+(define (main-last ms) (-> ((seq Compiled)) (seq Compiled)) (app (keep (fn (m) (not (main? m))) ms) (keep main? ms)))
+(define (main? m) (-> (Compiled) truth) (%eq? (compiled-name m) (quote main)))
+(define (aligned n) (-> (int) int) (%and (%add n 3) -4))
 (define (placed-from ms at) (-> ((seq Compiled) int) (seq Placed))
   (if (pair? ms)
     (let* ((m (%car ms)) (here (aligned at)))
@@ -90,7 +111,7 @@
         (fn (r)
           (let* ((site (%add at (%load r 0))) (to (place-asked where r)))
             (if (%load r 1)
-              (put-word! blob site to 8)
+              (put-word! blob site to (place-bytes (%load r 3)))
               (let ((far (%sub to (%add base site))))
                 (if (fits-32? far) (put-word! blob site far 4) (fail (list (quote out-of-range) (%load r 2))))))))
         (%load c 2)))))
@@ -108,7 +129,7 @@
 (define (linked-unit ms syms base ranks) (-> ((seq Compiled) (seq data) int (seq sym)) Linked)
   (let* ((where (tab-new (%add (len ms) (%add (len syms) 16))))
          (from (%add STUB (%mul STUB (len SHIMS))))
-         (ps (placed-from (in-rank (app ms (printed-for ms)) ranks) from)))
+         (ps (placed-from (main-last (in-rank (app ms (printed-for ms)) ranks)) from)))
     (begin
       (each (fn (s) (begin (tab-set where (name-in-term (kid s 0)) (int-in-term (kid s 1))) 0)) syms)
       (shims-at where SHIMS (%add base STUB))
@@ -168,8 +189,8 @@
 (define (say-num! o n) (-> (OutText int) int)
   (changes o)
   (if (%lt n 128) (say-byte! o n) (begin (say-byte! o (%or (%and n 127) 128)) (say-num! o (%shr n 7)))))
-;; Where each function lies, how long it is, and the places in it that hold an address: as 4 bytes from there, or as a
-;; whole word.
+;; Where each function lies, how long it is, and the places in it that hold an address: as 4 bytes from there, as a
+;; whole word, or as its 4 bytes.
 (define (part-sites ps) (-> ((seq Placed)) sym)
   (let ((o (OutText (%bytes-new 65536) 65536 0)))
     (begin
@@ -180,7 +201,9 @@
               (say-num! o (%load p 1))
               (say-num! o (%byte-len (%load c 1)))
               (say-num! o (len (%load c 2)))
-              (each (fn (r) (say-num! o (%add (%mul 2 (%load r 0)) (if (%load r 1) 1 0)))) (%load c 2)))))
+              (each
+                (fn (r) (say-num! o (%add (%mul 4 (%load r 0)) (if (%load r 1) (if (bare-place? (%load r 3)) 2 1) 0))))
+                (%load c 2)))))
         ps)
       (%slice (%load o 0) 0 (%load o 2)))))
 (define (code-place where base c) (-> ((Tab sym int) int data) data)

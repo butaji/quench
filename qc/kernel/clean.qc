@@ -290,7 +290,7 @@
          (v (if (if loud (not (%eq? v0 h)) #f) (quieted st v0) v0))
          (d (steadied st known v (facts-kept st (if (%eq? v h) s2 (spans known v))))))
     (bounded-rounds st
-      (aheaded st known
+      (aheaded st known n
         (pairs-once st
           (rare-named st known
             (if (late? st) (reckoned st (told-again st c (loops-shaped st d) n) n) (told-again st c d n)) n))))))
@@ -299,9 +299,9 @@
 (define (late? st) (-> (sxb) truth) (%le 0 (%load st R-LEVEL)))
 (define (versioned st known s h) (same-or st h (once-named st (versions st known s h))))
 (define (pairs-once st t) (-> (sxb rterm) rterm) (if (%lt 0 (%load st R-LEVEL)) (watched st t (one-pair st t)) t))
-(define (aheaded st known t) (-> (sxb snlook rterm) rterm)
+(define (aheaded st known n t) (-> (sxb snlook int rterm) rterm)
   (if (if (%lt 0 (%load st R-LEVEL)) (not (%eq? (ahead st (fn (a) 0) t) t)) #f)
-    (watched st t (ahead st (ah-lows (sn-facts (spans known t))) t))
+    (told-again st t (ahead st (ah-lows (sn-facts (spans known t))) t) n)
     t))
 (define (ways-apart st t) (watched st t (still-named st t (rare-ways st t))))
 (define (steadied st known v s)
@@ -1343,9 +1343,18 @@
 (define (rn-op t s)
   (let ((h (%car t)))
     (if (if (sym? h) (if (op-head? h) 1 (%eq? h (quote reset))) 0)
-      (let ((as (map-on (fn (x s) (rn-term x s)) (%cdr t) s))) (%cons (call-of h (%car as)) (%cdr as)))
+      (if (if (pair? (%cdr t)) (says-nothing? h (cadr t) s) #f)
+        (rn-term (cadr t) s)
+        (let ((as (map-on (fn (x s) (rn-term x s)) (%cdr t) s))) (%cons (call-of h (%car as)) (%cdr as))))
       (let* ((g (rn-term h s)) (as (map-on (fn (x s) (rn-term x s)) (%cdr t) (%cdr g))))
         (%cons (applied (%car g) (%car as)) (%cdr as))))))
+(define (says-nothing? h x s)
+  (if (if (sym? x) (made-name? x) #f)
+    (case h
+      ((%said-int) (%eq (%car (value-fact (%cdr (%cdr s)) x)) 1))
+      ((%said-float) (%eq (%car (value-fact (%cdr (%cdr s)) x)) 2))
+      (else #f))
+    #f))
 (define (subst t al) (subst-in t (hm-of al (%add 1 (len al)))))
 (define (subst-in t m)
   (cond

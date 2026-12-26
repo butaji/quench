@@ -133,7 +133,8 @@
 (define KIND-KEPT 8)
 (define KIND-ANY 16)
 (define KIND-WORD 32)
-(define KIND-FOLLOW 50)
+(define KIND-ONE-WAY 64)
+(define KIND-FOLLOW 114)
 ;; What a call gives stands in its signature, as its type: of a call of the program's own functions only the run can
 ;; tell.
 (define GIVES-ANY (list1 KIND-ANY))
