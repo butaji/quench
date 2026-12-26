@@ -5,7 +5,7 @@
   (let ((hit (tbl-get (%load w (W-SYMBOLS)) k (quote ())))) (if (%null? hit) (sym-register w k) hit)))
 (define (sym-register w k) (-> (World sym) JSSymbol)
   (changes w)
-  (begin (tbl-put! (%load w (W-SYMBOLS)) k (Registered k)) (sym-for w k)))
+  (let ((s (Registered k))) (begin (tbl-put! (%load w (W-SYMBOLS)) k s) s)))
 (define (sym-key s) (if (%eq? (%car s) (quote shared)) (%cdr s) (quote ())))
 (define (sym-key-for s) (if (jsym? s) (sym-key s) (throw-type E-INCOMPATIBLE-RECEIVER)))
 (define (sym-new nt desc) (-> ((or JSObject nil) JSValue) JSValue)

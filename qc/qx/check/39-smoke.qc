@@ -24,7 +24,7 @@
       (list "sh" "-c" (cat (list (starter) " $(" (qx) " show image x.lua) qc/qx/check/prof/sum.lua")))
       (list (qx) (quote check) (quote test262) (quote built-ins/Array/prototype/map/length.js))
       (list "sh" "-c" (cat (list (starter) " $(" (qx) " show native qc/qx/check/prof/wide.qc)")))
-      (list "sh" "-c" (cat (list (starter) " $(" (qx) " show image x.lua) tests/lua-overflow-collect.lua")))
+      (list "sh" "-c" (cat (list (starter) " $(" (qx) " show image x.lua) tests/lua-hot-overflow-collect.lua")))
       (list (qx) (quote check) (quote vm) (quote f-mark-collect) (quote f-nested-try) (quote f-gc-at-end))
       (list "sh" "-c"
         (cat

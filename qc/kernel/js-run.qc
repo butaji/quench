@@ -200,14 +200,13 @@
     ((RunRec r p w _ engine)
      (let ((got (RunSaid (%cons THROWN (quote unfinished)))))
        (begin
+         (js-overflow!)
          (%seg-bind (RunRec r p w program engine) (fn (u) (begin (%store got 0 (js-run-in w body)) (Ended (quote ())))))
          (%load got 0))))))
 (define (js-overflow!) (-> () int)
   (begin (heap-small!) (heap-pace! 1) (on-overflow (fn (u) (rethrow (%cons (GuestTrap STACK-FULL) (quote ()))))) 0))
 (define (js-run-in w body) (-> (World (-> () (or JSObject nil))) Said)
-  (js-run-end w
-    (%seg-mark (%seg-ask)
-      (fn (u) (%cons OK (begin (js-overflow!) (let ((p (body))) (begin (run-jobs w) (settled-check p)))))))))
+  (js-run-end w (%seg-mark (%seg-ask) (fn (u) (%cons OK (let ((p (body))) (begin (run-jobs w) (settled-check p))))))))
 (define (js-run-end w r)
   (-> (World (or (pair (lits ok) int) (pair (lits error) (or JSValue (pair Mark JSValue))))) Said)
   (begin
