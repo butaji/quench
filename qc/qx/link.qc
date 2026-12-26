@@ -272,11 +272,8 @@
          (path
            (keep-path "compiler-image"
              (mixed (mixed (recipe-key (list (base-of made) (clean-up by) (%sys-show t))) (%hash (LOWERER)))
-               DRIVER-KEY)))
-         (was (text-or-empty (%sys-read path))))
-    (if (if (%eq? was "") #f (< 0 (changed-at was)))
-      was
-      (let ((img (made-compiler-image host? name made by))) (begin (kept-if-room! path img) img)))))
+               DRIVER-KEY))))
+    (shared-images! path image-ready? (fn () (made-compiler-image host? name made by)))))
 (define (made-compiler-image host? name made by) (-> (truth str str sym) str)
   (image-in-on (if host? (by-host!) (by!)) host? name
     (shipped-on host?
