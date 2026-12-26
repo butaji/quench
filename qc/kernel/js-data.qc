@@ -75,7 +75,7 @@
 (data (Agency state)
   (Agency (agents (seq Cell)) (ready (seq (pair Cell (-> () (JSRun AgentAsk))))) (reports (seq JSValue))
     (main-blocks bool)))
-(data Trial (Trial (size int) (out (seq (pair int sym))) (later? (-> (sym) bool))))
+(data Trial (Trial (from int) (size int) (out (seq (pair int sym))) (later? (-> (sym) bool))))
 (data (World state)
   (World (jobs (seq (-> () JSValue))) (due (seq (-> () JSValue))) (unhandled (seq (class promise))) (kept (seq JSValue))
     (symbols SymTab) (mods (NameMap ModRec)) (modsrc (or JSObject nil)) (agency (or Agency nil))
