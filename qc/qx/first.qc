@@ -6,8 +6,8 @@
 (define (first-inputs dir) (-> (str) int)
   (let* ((at (fn (n) (%symcat dir n))) (lowerer (fn (room) (lowerer-program (text-leaf (at "lower.qc")) room))))
     (begin
-      (image-input! (at "by.in") (lowerer (HEAP-ROOM)) (quote ()))
-      (image-input! (at "start.in") (text-leaf (at "start.qc")) (quote start))
+      (image-input! (at "by.in") (lowerer (HEAP-ROOM)) (quote ()) tree-text)
+      (image-input! (at "start.in") (text-leaf (at "start.qc")) (quote start) tree-text)
       (%sys-write (at "by.qc") (cat (spliced (%sys-show (lowerer (* 8 (HEAP-ROOM)))) 0 (quote ()))))
       0)))
 (define (first-tools dir) (-> (str) int)

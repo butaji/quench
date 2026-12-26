@@ -63,7 +63,8 @@
 (data (WeakItem bare) (WeakIs (v JSValue)))
 (data (Anchor bare) (AnchorIs (v JSObject)))
 (data RunRec
-  (RunRec (realm Realm) (prim Realm run-prim) (world World) (program JSProgram run-program) (engine (-> () Engine))))
+  (RunRec (realm Realm) (prim Realm run-prim) (world World run-world) (program JSProgram run-program)
+    (engine (-> () Engine))))
 (data JSProgram
   (JSProgram (rows Rows run-rows) (parse (-> (sym sym Goal) ParseOut) run-parse) (path sym run-path)
     (lex LexTable run-lex)))
@@ -79,7 +80,7 @@
     (symbols SymTab) (mods (NameMap ModRec)) (modsrc (or JSObject nil)) (agency (or Agency nil))
     (waiters (seq Waiter) world-waiters) (host (or JSObject nil)) (heat (or Heat nil) world-heat) (waits (seq Wait))
     (built-ins (seq (pair sym JSObject))) (act (or Act nil) world-act) (caller (or JSObject Sentinel) world-caller)
-    (reify (-> (Act) JSValue) world-reify) (link Link) (learned Learning world-learned)))
+    (reify (-> (Act) JSValue) world-reify) (link Link) (learned Learning world-learned) (spoke bool world-spoke)))
 (data (Link state) (Link (live bool)))
 (data Act
   (Act (callee JSObject act-callee) (count (or int (seq JSValue))) (a JSValue) (b JSValue) (c JSValue)
@@ -111,7 +112,7 @@
     (pdp JSObject) (tdtp JSObject) (durp JSObject) (instp JSObject) (pmdp JSObject) (ttp JSObject) (ymp JSObject)
     (zdtp JSObject) (ihelperp JSObject) (wrapp JSObject) (shadowp JSObject) (datep JSObject) (mapiterp JSObject)
     (setiterp JSObject) (rxiterp JSObject) (result JSObject) (gennext JSObject) (applyfn JSObject) (hasinst JSObject)
-    (sqrt JSObject) (arrc JSObject) (then JSObject)))
+    (sqrt JSObject) (arrc JSObject) (then JSObject) (require JSObject)))
 (data (JSFn bare) (JSFn (run (-> (JSValue (or int (seq JSValue)) JSValue JSValue JSValue (or JSObject nil)) JSValue))))
 (data (Completion bare) (Goes (v sym)) (Leaves (v (pair sym (or JSValue sym)))))
 (data (Code bare) (CodeOf (run (-> (Env) JSValue))))

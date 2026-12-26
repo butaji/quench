@@ -29,7 +29,8 @@
              (goal (if module? (quote module) as))
              (tree (if module? (parse src file (Again (Unaided (quote module)))) first)))
         (cond
-          ((not (failed-tree? tree)) (js-started ready policy parse engine tree file goal))
+          ((not (failed-tree? tree))
+           (begin (world-spoke! (run-world ready) #f) (js-started ready policy parse engine tree file goal)))
           ((if (%lt (%find src "http" 0) 0) #t (not (all-serve? parse (list file) (quote ())))) ASKS-NODE)
           (else
             (js-started ready policy parse engine (%cdr (goal-tree parse src file (quote module))) file
@@ -52,8 +53,15 @@
         (if (starts? "." from) (list (path-joined path from)) (quote ()))))
     items))
 (define (says-node? src) (-> (sym) truth)
-  (any? (fn (w) (%le 0 (%find src w 0))) (quote ("require(" "module.exports" "import(" "process.exit" "process.on"))))
-(define (node-told?) (-> () truth) (any? tells-node? (environment)))
+  (any? (fn (w) (%le 0 (%find src w 0))) (quote ("import(" "process.exit" "process.on"))))
+(define (node-told?) (-> () truth) (row-tells? (text-or-empty (%sys-read "/proc/self/environ")) 0))
+(define (row-tells? all at) (-> (sym int) truth)
+  (if (%lt at (%byte-len all))
+    (let* ((e (%find all "\x00" at)) (end (if (%lt e 0) (%byte-len all) e)))
+      (if (case (%symbyte all at) ((78 81) (tells-node? (%slice all at end))) (else #f))
+        #t
+        (row-tells? all (%add end 1))))
+    #f))
 (define (tells-node? row) (-> (sym) truth)
   (if (starts? "NODE_OPTIONS=" row)
     (any? (fn (w) (not (if (%eq? w "") #t (if (starts? "--max-old-space-size=" w) #t (%eq? w "--use-openssl-ca")))))
@@ -62,4 +70,4 @@
       (quote ("QUENCH_WORKER_FD=" "QUENCH_MISSING=" "NODE_CHANNEL_FD=" "NODE_V8_COVERAGE=")))))
 (let ((js-start (begin (heap-saved!) (js-ready js-parser-fn))) (js-engine wasm-engine-fn))
   (let ((go (fn (policy args) (js-args js-start policy js-parser-fn js-engine args))))
-    (begin (heap-packed (fn () (run-main go))) (heap-held))))
+    (begin (heap-packed (fn () (run-main go (fn () (js-needs js-start))))) (heap-held))))

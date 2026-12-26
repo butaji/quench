@@ -1,6 +1,6 @@
 (define AWFY-DIR (quote target/awfy/))
 (define (bundled!) (-> () int)
-  (let ((r (ran-one (quote ("bench/awfy/bundle")) 60000)))
+  (let ((r (ran-one (quote ("bench/awfy/bundle")) (HANG-MS))))
     (if (= (status-of r) 0)
       0
       (begin (%sys-out 2 (cat (list (quote "bench/awfy/bundle failed: ") (err-of r)))) (%exit 1)))))
@@ -50,7 +50,8 @@
           (%cons (quote 11-finalize-waiting.qc) "(1 1 0)") (%cons (quote 12-number-like-address.qc) "64")
           (%cons (quote 12-asked-after-step.qc) "(5 5)")
           (%cons (quote 12-packed.qc) "((1 1 2017893 2017893 1 1 1) (1 1 671958 2017893 1 1 1))")
-          (%cons (quote 13-quiet.qc) "(0 1)") (%cons (quote 14-words-handed-on.qc) "(400 1)")))
+          (%cons (quote 13-quiet.qc) "(0 1)") (%cons (quote 14-words-handed-on.qc) "(400 1)")
+          (%cons (quote 15-full-at-once.qc) "1")))
       (quote (run)) (quote ()) (quote ()) (quote ()))
     (Corpus (quote lua54) (quote tests/lua54/testes/) (quote lua) (quote .lua) (WantRight) (quote (run)) (quote ())
       "_port = true; _soft = true;" (quote all.lua))
@@ -112,7 +113,7 @@
          (app (OFFLINE-READS)
            (quote (qc/files.qc qc/kernel/ty qc/kernel/expr.qc qc/kernel/tab.qc qc/kernel/ops.qc qc/qx/work.qc
                     qc/qx/jones.qc qc/qx/check/jones/))))))
-    ((ts-types) (quote (qc/ src/ node/ tests/types/ bench/next-app/server.ts bench/next-app/lib/)))
+    ((ts-types) (quote (qc/ src/ node/ tests/types/)))
     ((slow) (app (CORE) (quote (qc/kernel/slow-tests/))))
     ((class-tags)
      (app (CORE) (quote (qc/kernel/ty qc/kernel/expr.qc qc/kernel/tab.qc qc/kernel/surface.qc qc/qx/check/class/))))

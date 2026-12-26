@@ -407,19 +407,29 @@
          (map (%eq (%symbyte (%load (%load j J-G) G-BYTES) (jn j JN-AT)) MAP-CODE))
          (calm (%load (%load j J-G) G-CALM))
          (loud (collects? calm v))
-         (way (%load v I-WAY)))
+         (way (%load v I-WAY))
+         (place (if (in-place? v) (entered-by j v) -1)))
     (begin
       (if (call-form? v) 0 (unknown! j (list1 (quote call-of-no-form))))
-      (args-read-on! j v)
+      (if (%lt place 0) (args-read-on! j v) (read-on! j place))
       (if (if loud (if map (%eq (hm-or calm (%load (%load j J-F) F-NAME) 0) 1) #t) #f)
         (roots-fault! j (quote loud) 0)
         0)
       (if map (mapped-on! j) 0)
       (each-int (fn (r) (if (case r ((4 13 14) #t) (else (in-set? (kept-set way) r))) 0 (now-on! j r (on ON-NONE 0)))) 0
         32)
-      (if (%eq way 1)
-        0
-        (begin (now-on! j RAX (if (said-number? j v) (on ON-SAFE 0) (new-on! j))) (safe-to! j FLOAT-ARG))))))
+      (if (%lt place 0)
+        (if (%eq way 1)
+          0
+          (begin (now-on! j RAX (if (said-number? j v) (on ON-SAFE 0) (new-on! j))) (safe-to! j FLOAT-ARG)))
+        (now-on! j place (if (said-number? j v) (on ON-SAFE 0) (new-on! j)))))))
+;; A helper that is entered by a register takes what it asks for there, and gives there: the place that the call goes to
+;; names the register.
+(define (entered-by j v) (-> (Jx Ins) int)
+  (let ((to (entry-at (%load (%load j J-G) G-RELOCS) (%sub (jn j JN-AT) 4))))
+    (fold (fn (r got) (if (%eq? (place-entry (%load v I-NAME) r) to) r got)) -1 REG-ORDER)))
+(define (entry-at rs at) (-> ((seq Reloc) int) sym)
+  (cond ((%null? rs) "") ((%eq (%load (%car rs) 0) at) (%load (%car rs) 2)) (else (entry-at (%cdr rs) at))))
 (define (mapped-on! j) (-> (Jx) int)
   (changes j)
   (let* ((z (byte-on! j))
@@ -806,7 +816,8 @@
 ;; It is asked of the forms as they were printed. An address the program took apart itself, by %addr, is its own affair,
 ;; and kq.old is what makes the notes.
 ;; What is known on the way: the objects made since the last call that may collect, what was written where with no note
-;; yet, and what the state says was written last. The call that made room stands among the objects until another call.
+;; yet, and what the state says was written last. The call that made room stands among the objects until another call; a
+;; call that gives the object stands for it.
 (data Owed (Owed (what Ins) (where Ins) (off int)))
 (data Notes (Notes (fresh (seq Ins)) (owed (seq Owed)) (at (seq Ins)) (new (seq Ins))))
 (data (NoteTab bare) (InNotes (words (block (rest (seq Notes))))))
@@ -822,7 +833,8 @@
 (define (in-one? xs ys) (-> ((seq Ins) (seq Ins)) truth) (any? (fn (x) (is-in? x ys)) xs))
 (define (at-state? v state w) (-> (Ins int int) truth)
   (if (konst? (i-a v)) (%eq (%add (i-imm (i-a v)) (i-imm v)) (%add state (%mul 8 w))) #f))
-(define (makes-room? v) (-> (Ins) truth) (if (op-is? v (quote call)) (%eq? (%load v I-NAME) (quote kq.refill)) #f))
+(define (call-named? v name) (-> (Ins sym) truth) (if (op-is? v (quote call)) (%eq? (%load v I-NAME) name) #f))
+(define (makes-room? v) (-> (Ins) truth) (call-named? v (quote kq.refill)))
 (define (word? v) (-> (Ins) truth)
   (case (i-op v)
     ((const sym word func icmp fcmp uextend iadd isub band ishl sshr ushr imul) #f)
@@ -852,8 +864,9 @@
           (else n)))
        ((call call_indirect)
         (if (collects? calm v)
-          (Notes (if (makes-room? v) (list1 v) (quote ())) (quote ()) (quote ()) (quote ()))
-          (Notes (keep (fn (x) (not (op-is? x (quote call)))) fresh)
+          (Notes (if (if (makes-room? v) #t (call-named? v (quote kq.room))) (list1 v) (quote ())) (quote ()) (quote ())
+            (quote ()))
+          (Notes (keep (fn (x) (not (makes-room? x))) fresh)
             (if (%eq? (%load v I-NAME) (quote kq.old)) (keep (fn (o) (not (told? o at new))) owed) owed) (quote ())
             (quote ()))))
        (else n)))))

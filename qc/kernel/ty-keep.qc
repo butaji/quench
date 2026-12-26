@@ -101,7 +101,7 @@
                          (each (fn (n) (%store rows (hash-slot rows n) (tab-with rows n (%cons i (%load u 2))))) ns)
                          (%cons u acc)))))
                  (quote ())
-                 (rings-by bs
+                 (rings-by (len bs) (map bind-name bs)
                    (fn (x) (keep (fn (y) (if (pair? (tab-get at y)) (%eq (count-at how y) OPEN) #f)) (refs x)))))))
         (rev
           (%cons

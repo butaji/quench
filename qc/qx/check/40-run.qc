@@ -114,7 +114,7 @@
 (define (LIMITS-SH) "grep -oE '[(][^() ]+ [0-9]+[)]' qc/qx/quench-limits.qc | tr -d '()'")
 (define (KEY-READS) (quote (qc/qx/check/ qc/qx/main.qc qc/qx/basics.qc qc/qx/prof-cmd.qc src/ Cargo.toml Cargo.lock)))
 (define KEY-FILES (quote target/qx-row-reach/files))
-(define (indexed!) (-> () int) (status-of (ran-one (list "sh" "-c" (INDEX-SH)) 60000)))
+(define (indexed!) (-> () int) (status-of (ran-one (list "sh" "-c" (INDEX-SH)) (HANG-MS))))
 (define (INDEX-SH)
   "mkdir -p target/qx-row-reach && { git ls-files -s | awk '$4 !~ /^qc[/]qx[/]check[/][^/]*$/ && $4 != \
    \"qc/qx/quench-limits.qc\" { print $4, $2 }'; git status --porcelain --untracked-files=all --ignore-submodules=all \
