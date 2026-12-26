@@ -104,7 +104,7 @@
   (gather
     (fn (f acc)
       (match f
-        ((Stopped stops facts) (if (all? (fn (p) (hot? hot p)) stops) (app facts acc) acc))
+        ((Stopped stops facts) (if (all? (fn (p) (hot? hot p)) stops) (rev-onto facts acc) acc))
         ((Link _ _ _) (%cons f acc))
         ((Repeat _) (%cons f acc))
         ((Lifted _ _) (%cons f acc))))
@@ -130,11 +130,11 @@
           (passes fx root
             (gather (fn (l acc) (passes-of fx l (cadr (%load (%load fx INFO) l)) acc)) (%load (%load fx IDS) COPIED)
               (quote ())))))
-    (match (growing (passing (arr n 1) fs) n)
+    (match (growing (passing (arr n 1) fs) n #f)
       ((Growth hot passed _)
        (if (any-hot? hot 0 n)
          (let ((left (passing (spread hot passed n) fs)))
-           (match (growing left n)
+           (match (growing left n #t)
              ((Growth hot _ again) (begin (stop fx hot again) (stop-rounds fx (gathered left n) left)))))
          (let ((left (passing (zero-block n) fs))) (stop-rounds fx (gathered left n) left)))))))
 (define (stop fx hot ps) (each (fn (p) (if (if (still? fx p) (hot? hot p) 0) (to-dyn fx p) 0)) ps))
@@ -162,12 +162,13 @@
 (define (comes-round? fx l)
   (let ((u (%load (%load (%load fx COLS) ENCL) l)))
     (if (%eq u 0) #f (reach fx (%load (%load fx ROWS) EDGES) (list l) u))))
-(define (growing fs n)
+(define (growing fs n want-again)
   (let ((grown (grown-of fs)))
     (if (%null? grown)
-      (Growth (zero-block n) (arr 0 (quote ())) (repeats-of fs))
+      (Growth (zero-block n) (arr 0 (quote ())) (if want-again (repeats-of fs) (quote ())))
       (let ((passed (passed-in fs n)))
-        (Growth (in-loops grown (groups-in passed (map (fn (e) (%car e)) grown) n) n) passed (repeats-of fs))))))
+        (Growth (in-loops grown (groups-in passed (map (fn (e) (%car e)) grown) n) n) passed
+          (if want-again (repeats-of fs) (quote ())))))))
 (define (passed-in fs n)
   (let ((passed (arr n (quote ()))))
     (begin
@@ -190,7 +191,7 @@
         ((Stopped _ _) acc)))
     (quote ()) fs))
 (define (repeats-of fs)
-  (fold (fn (f acc) (match f ((Link _ _ _) acc) ((Repeat ps) (app ps acc)) ((Lifted _ _) acc) ((Stopped _ _) acc)))
+  (fold (fn (f acc) (match f ((Link _ _ _) acc) ((Repeat ps) (rev-onto ps acc)) ((Lifted _ _) acc) ((Stopped _ _) acc)))
     (quote ()) fs))
 (define (in-loops grown groups n)
   (let ((loops (zero-block n)) (hot (zero-block n)))
