@@ -1,9 +1,9 @@
 (data (TypeRows state)
-  (TypeRows (seen (Tab Term Term)) (next int) (rows (seq Term)) (vars (Tab Term Term)) (generic (Tab Term Term))
+  (TypeRows (seen (Tab Term Term)) (next int) (rows (seq Term)) (vars (block (rest (or (lits 0) sym)))) (generic Ints)
     (visits Ints)))
 (define (row4 a b c d) (-> (Term Term Term Term) Term) (%cons a (list3 b c d)))
 (define (type-rows-new last) (-> (int) TypeRows)
-  (TypeRows (tab-new 16384) 0 (quote ()) (tab-new 16384) (tab-new 256) (%alloc (%add last 1))))
+  (TypeRows (tab-new 262144) 0 (quote ()) (%alloc (%add last 1)) (%alloc (%add last 1)) (%alloc (%add last 1))))
 (define (type-rows-of tr) (-> (TypeRows) (seq Term)) (rev (%load tr 2)))
 (define (row-id n) (-> (int) sym) (%symcat "T" (%sys-text n)))
 (define (fresh-row! tr) (-> (TypeRows) sym)
@@ -40,28 +40,28 @@
     (else (shared-row! tr (type-text t 1)))))
 (define (var-row! tr v i n pos) (-> (TypeRows Type int sym bool) sym)
   (fills tr)
-  (let* ((vars (%load tr 3)) (k (var-key i)) (e (tab-get vars k)))
-    (if (pair? e)
-      (let ((id (name-or-none (%cdr e)))) (begin (tab-set (%load tr 0) (%symcat "@" id) #t) id))
+  (let* ((vars (%load tr 3)) (e (%load vars i)))
+    (if (sym? e)
+      (begin (tab-set (%load tr 0) (%symcat "@" e) #t) e)
       (let ((id (fresh-row! tr)))
         (begin
-          (tab-set vars k id)
-          (if (pair? (tab-get (%load tr 4) k))
+          (%store vars i id)
+          (if (%eq (%load (%load tr 4) i) 1)
             (row-put! tr id (list2 (quote all) n))
             (let ((lows (leaves-of tr v #t i)))
               (if (pair? lows)
-                (settled-row! tr k id
+                (settled-row! tr i id
                   (%cons (quote or) (rows-once (map (fn (l) (typed-as! tr l #t)) lows) (tab-new 16))))
                 (let ((ups (leaves-of tr v #f (%sub 0 i))))
                   (if (pair? ups)
-                    (settled-row! tr k id
+                    (settled-row! tr i id
                       (%cons (quote and) (rows-once (map (fn (u) (typed-as! tr u #f)) ups) (tab-new 16))))
                     (row-put! tr id (list2 (quote var) n))))))))))))
-(define (settled-row! tr k id form) (-> (TypeRows sym sym Term) sym)
+(define (settled-row! tr i id form) (-> (TypeRows int sym Term) sym)
   (fills tr)
   (if (pair? (tab-get (%load tr 0) (%symcat "@" id)))
     (row-put! tr id form)
-    (let ((to (shared-row! tr form))) (begin (tab-set (%load tr 3) k to) to))))
+    (let ((to (shared-row! tr form))) (begin (%store (%load tr 3) i to) to))))
 ;; Type ids start at one. Each var-row walks each direction at most once,
 ;; before rendering any child rows, so +root and -root are unique walk ids.
 (define (leaves-of tr v low stamp) (-> (TypeRows Type bool int) (seq Type))
@@ -75,7 +75,7 @@
             (begin
               (%store seen i stamp)
               (match l
-                ((Var _ _ _ _ _) (if (pair? (tab-get (%load tr 4) (var-key i))) (list1 l) (leaves-of tr l low stamp)))
+                ((Var _ _ _ _ _) (if (%eq (%load (%load tr 4) i) 1) (list1 l) (leaves-of tr l low stamp)))
                 (else (list1 l)))))))
       (if low (lows-of v) (ups-of v)))))
 (define (rows-once ids seen) (-> ((seq sym) (Tab Term Term)) (seq sym))
@@ -91,7 +91,7 @@
           (if (pair? g)
             (match (%cdr g)
               ((Scheme _ vs)
-               (each (fn (v) (match v ((Var i _ _ _ _) (tab-set (%load tr 4) (var-key i) #t)) (else 0))) vs)))
+               (each (fn (v) (match v ((Var i _ _ _ _) (begin (%store (%load tr 4) i 1) 0)) (else 0))) vs)))
             0)))
       xs)
     0))

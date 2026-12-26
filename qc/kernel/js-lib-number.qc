@@ -20,7 +20,7 @@
           (if (%null? args)
             0
             (let ((p (to-primitive (arg args 0) (quote number))))
-              (if (big? p) (str-num (big-to-radix p 10)) (to-number p))))))
+              (if (big? p) (str-num ((world-big-text (cur-world)) p 10)) (to-number p))))))
     (if (%null? nt) n (let ((o (wrap-prim n))) (begin (%store o 1 (proto-from-slot nt (R-NUMP))) o)))))
 (define (number-proto-rows)
   (list (bi1 "toString" 1 this-number arg-opt-int num-radix-text) (bi1 "toFixed" 1 this-number arg-int to-fixed-text)

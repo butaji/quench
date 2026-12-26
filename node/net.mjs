@@ -165,18 +165,18 @@ const build = (N) => {
   }
   class TTY extends Stream {
     constructor(fd, ctx) { super(); const r = this.open(fd); if (r < 0) Object.assign(ctx, { code: N.uv[r]?.[0] ?? 'UNKNOWN', errno: r, syscall: 'uv_tty_init' }); }
-    getWindowSize(a) { const w = new Uint16Array(4), r = sys('ioctl', this.fd, C.TIOCGWINSZ, w); if (r < 0) return r; a[0] = w[1]; a[1] = w[0]; return 0; }
+    getWindowSize(a) { const w = new Uint16Array(4), r = sys('ioctl', this.fd, N.MAC ? 0x40087468 : C.TIOCGWINSZ, w); if (r < 0) return r; a[0] = w[1]; a[1] = w[0]; return 0; }
     // Raw mode as libuv sets it: no echo, no line editing, no signals, 8-bit characters; the saved state is restored.
     setRawMode(on) {
-      const t = new Uint8Array(36), v = new DataView(t.buffer), r = sys('ioctl', this.fd, C.TCGETS, t);
+      const t = new Uint8Array(N.MAC ? 72 : 36), v = new DataView(t.buffer), r = sys('ioctl', this.fd, N.MAC ? 0x40487413 : C.TCGETS, t);
       if (r < 0) return r;
       if (on) {
-        this.orig ??= t.slice(); N.cooked = () => sys('ioctl', this.fd, C.TCSETS, this.orig);
+        this.orig ??= t.slice(); N.cooked = () => sys('ioctl', this.fd, N.MAC ? 0x80487414 : C.TCSETS, this.orig);
         v.setUint32(0, v.getUint32(0, true) & ~(C.BRKINT | C.ICRNL | C.INPCK | C.ISTRIP | C.IXON), true); v.setUint32(4, v.getUint32(4, true) | C.ONLCR, true);
         v.setUint32(8, v.getUint32(8, true) | C.CS8, true); v.setUint32(12, v.getUint32(12, true) & ~(C.ECHO | C.ICANON | C.IEXTEN | C.ISIG), true);
         t[17 + 6] = 1; t[17 + 5] = 0;
       } else if (this.orig) t.set(this.orig); else return 0;
-      return sys('ioctl', this.fd, C.TCSETS, t);
+      return sys('ioctl', this.fd, N.MAC ? 0x80487414 : C.TCSETS, t);
     }
   }
   // A datagram socket: recvfrom per POLLIN for onmessage(nread, handle, buf, rinfo); sendto (or write when connected) answers n + 1 for a synchronous send, as dgram expects.
@@ -237,7 +237,7 @@ const build = (N) => {
   const handleMethods = { ref() { this.refed = true; }, unref() { this.refed = false; }, hasRef() { return this.refed; }, getAsyncId() { return this.aid ??= N.nextId(); } };
   Object.assign(Stream.prototype, handleMethods);
   Object.assign(UDP.prototype, handleMethods);
-  const isTTY = (fd) => sys('ioctl', fd, C.TCGETS, new Uint8Array(36)) === 0;
+  const isTTY = (fd) => sys('ioctl', fd, N.MAC ? 0x40487413 : C.TCGETS, new Uint8Array(N.MAC ? 72 : 36)) === 0;
 
   const sname = (fd, out, peer) => { const a = new Uint8Array(128), l = new Uint32Array([128]), r = sys(peer ? 'getpeername' : 'getsockname', fd, a, l); if (r < 0) return r; Object.assign(out, parseSA(a)); return 0; };
   // Names: IP literals, then /etc/hosts, then the nameservers of resolv.conf. ask() puts one question and reads every kind of record.

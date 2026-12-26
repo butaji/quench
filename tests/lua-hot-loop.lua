@@ -1,10 +1,13 @@
 -- A loop that keeps running goes on in compiled code from the iteration where it stands: every answer stays the same.
 local function executable()
+  local f = io.open("/proc/self/maps")
+  if not f then return nil end
   local n = 0
-  for l in io.lines("/proc/self/maps") do
+  for l in f:lines() do
     local from, to = l:match("^(%x+)%-(%x+) ..x")
     if from then n = n + tonumber(to, 16) - tonumber(from, 16) end
   end
+  f:close()
   return n
 end
 local function check(name, run, want)
@@ -25,5 +28,5 @@ local text = "a text of more than forty bytes is one object in the whole program
 check("text", function()
   local t for i = 1, 3000000 do t = "a text of more than forty bytes is one object in the whole program" end return string.format("%p", t)
 end, string.format("%p", text))
-assert(executable() > first, "nothing was compiled")
+if first then assert(executable() > first, "nothing was compiled") end
 print("hot loop ok")
