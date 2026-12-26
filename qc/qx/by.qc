@@ -9,7 +9,7 @@
   (itos
     (mixed
       (hashes
-        (app (PRINTER-FILES)
+        (app (in-roots (PRINTER-FILES))
           (app (START-FILES) (list (in-root "qc/kernel/image.order") (in-root "qc/qx/by.qc") (in-root "qc/qx/elf.qc"))))
         7)
       (%hash (%sys-show t)))))
@@ -187,7 +187,9 @@
   (list (quote let) (list (list (quote f) (text-leaf (in-root "qc/kernel/surface.qc"))) (quote (a (%sys-args))))
     (writes-out (quote code) (list (quote f) (READ-CODE)))))
 (define (newest-driver?) (-> () bool)
-  (let ((k (%sys-read (%symcat (BY-LAST) "driver.key")))) (if (%null? k) #f (if (%eq? k (LOWERER)) #t #f))))
+  (let ((k (%sys-read (%symcat (BY-LAST) "driver.key")))
+        (dir (cat (list (dir-of (EXE)) "qx-by." (printer-key-for (host-target)) "/"))))
+    (if (%null? k) #f (if (%eq? k (LOWERER)) (if (< 0 (changed-at (%symcat dir "driver.img"))) #t #f) #f))))
 (define (renewed!) (-> () never)
   (let* ((dir (by-host!))
          (img (host-image-in "driver" (ex (DRIVER) (quote ())) (quote ())))

@@ -195,7 +195,7 @@
 (define (fmt-args? es) (-> ((seq Tree)) truth)
   (if (pair? es)
     (if (pair? (%cdr es))
-      (let ((a (%car es))) (if (%eq? (tag a) (quote Str)) (%le 0 (%find (name-of (kid a 1)) "%" 0)) #f))
+      (let ((a (%car es))) (if (%eq? (tag a) (quote Str)) (mem? 37 (codes-from (name-of (kid a 1)) 0)) #f))
       #f)
     #f))
 (define (tells? e vs fs) (-> (Tree NumVars (NameMap NumFn)) truth)

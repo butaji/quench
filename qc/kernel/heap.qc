@@ -402,7 +402,11 @@
               (gc-larger floor (if (%eq alone 0) (gc-smaller (gc-larger (%shr kept 1) YOUNG-ROOM) rest) rest))))
           (start (gc-larger (gc-st S-START) lo))
           (base (gc-up start BLOCK-BYTES))
-          (rel (if all (gc-release base fr (gc-line base) sb base) 0))
+          (rel
+            (if all
+              (gc-release base fr (gc-line base)
+                (if (%lt floor MIN-BUDGET) (if (%lt own 1048576) (gc-smaller sb 262144) sb) sb) base)
+              0))
           (sa (gc-set S-ALLOCATED (gc-given-out)))
           (ss (gc-set S-SPENT 0))
           (made (%add (gc-st S-STEPS) (gc-st S-STEP-NEW)))
@@ -1238,6 +1242,7 @@
 (heap-saved! (fn () (gc-set S-MOVED (%add (gc-st S-MARKS) PACK-HASHED))))
 (heap-pace! (fn (k) (gc-set S-PACE (%shl k PACE-SHIFT))))
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes)) (look (gc-set S-LOOK 0))) (gc-set S-BUDGET bytes))))
+(heap-small! (fn () (if (%eq (gc-st S-FLOOR) MIN-BUDGET) (heap-budget! (%mul 16 BLOCK-BYTES)) 0)))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
 ;; A step that is no part of the program (a compile) runs apart: a finalizer is code of the program, so it waits until
 ;; the step is over.
@@ -1257,6 +1262,10 @@
           (kept (if (%eq was (gc-st S-GCS)) 0 (gc-step-kept (%sub (gc-own-live) live) (%sub (gc-given-out) given))))
           (own (gc-set S-STEP-NEW (%add (gc-st S-STEP-NEW) (gc-larger 0 (%sub (gc-used) used)))))
           (back (gc-repaid was))
+          (rel
+            (if (%lt (gc-st S-FLOOR) MIN-BUDGET)
+              (if (%lt (gc-own-live) 524288) (if (%lt 524288 (gc-filled)) (heap-full!) 0) 0)
+              0))
           (on (if (%ptr? h) (heap-on-ready! h) 0)))
       r)))
 ;; What a step made stays out of the count as long as it is there: S-STEP-NEW until the next collection, then S-STEPS,

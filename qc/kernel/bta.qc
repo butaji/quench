@@ -6,7 +6,6 @@
       (begin
         (if (%eq b LIFTED) (int-at! fx WHY id (%load (%load fx NUMS) CUR)) 0)
         (int-at! fx FL id new)
-        (if (%eq b SHARE) 0 (int! fx CALM 0))
         (enq fx (%load (%load (%load fx COLS) ENCL) id))
         (if (%eq b LIFTED) (enq fx id) (if (%eq b NL) (enq fx id) 0))
         1))))

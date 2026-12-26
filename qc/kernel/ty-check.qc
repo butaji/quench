@@ -31,7 +31,7 @@
 (define (new-group!) (-> () int) (shift k (Group k)))
 (data Member (Member (name sym) (body Expr) (type Type)))
 (define (check-group! base bs) (-> (State (seq Bind)) int)
-  (let* ((fns (all? (fn (b) (fn? (bind-value b))) bs))
+  (let* ((fns (all? (fn (b) (fun? (bind-value b))) bs))
          (g (new-group!))
          (twins (twins-of base))
          (st (in-group base (if fns g 0)))
@@ -49,7 +49,7 @@
     (if (pair? g)
       (match (%cdr g) ((Scheme t _) (declared-fn! st n e (arrow-raises t))))
       (known! st n
-        (if (fn? e)
+        (if (fun? e)
           (declared-fn! st n e (own-raises! st n (fn () (raised! st))))
           (let ((m (row-named (types-in st MAKERS) n)))
             (if (pair? m) (%cdr m) (match e ((Lit v) (data-type! st v)) (else (var! st n))))))))))
@@ -121,7 +121,7 @@
              (names
                (rings-by (len bs) (map bind-name bs)
                  (fn (v)
-                   (free-names (fn (x) (if (pair? (tab-get at x)) x (quote ()))) (expr-at at v) (quote ())
+                   (expr-free (fn (x) (if (pair? (tab-get at x)) x (quote ()))) (expr-at at v) (quote ())
                      (quote ()))))))
         (map (fn (ns) (map (fn (n) (Bind n (expr-at at n))) ns)) names)))))
 (define (check-ring! st bs) (-> (State (seq Bind)) int)
@@ -165,8 +165,8 @@
     (begin
       (each
         (fn (r)
-          (let ((n (named (kid r 0))))
-            (%store t (hash-slot t n) (tab-with t n (OpRow (all-kids (kid r 2)) (named (kid r 3)))))))
+          (let ((n (term-name (kid r 0))))
+            (%store t (hash-slot t n) (tab-with t n (OpRow (all-kids (kid r 2)) (term-name (kid r 3)))))))
         rows)
       t)))
 (define (state-for c ops rows program source counts)
@@ -236,7 +236,7 @@
                     (walk more out)
                     (begin
                       (%store seen (hash-slot seen x) (tab-with seen x 1))
-                      (walk (rev-onto (free-names ref (expr-at at x) (quote ()) (quote ())) more) (%cons x out)))))))))
+                      (walk (rev-onto (expr-free ref (expr-at at x) (quote ()) (quote ())) more) (%cons x out)))))))))
       (walk for (quote ())))))
 (define (faults-for c input also rows? declarations) (-> (Tally Term (seq sym) truth (-> (Term Expr) (seq Term))) Found)
   (let* ((file (kid input 0))
@@ -287,7 +287,7 @@
   (let* ((counts (%load st S-COUNTS))
          (tr (type-rows-new (%load counts C-NEXT)))
          (globals (%load counts C-GLOBALS))
-         (xs (map named (tab-keys (%load st S-FNS))))
+         (xs (map term-name (tab-keys (%load st S-FNS))))
          (g (generic-ids! tr globals xs))
          (rows (typed-rows tr globals xs))
          (locals (local-rows tr (types-in st BINDERS)))
@@ -310,7 +310,7 @@
   (concat-map
     (fn (x)
       (let ((g (row-named (%load st S-GIVES) x))) (if (pair? g) (given-kind x (type-of-term! st (%cdr g))) (quote ()))))
-    (map named (tab-keys (%load st S-FNS)))))
+    (map term-name (tab-keys (%load st S-FNS)))))
 (define (given-kind x t) (-> (sym Type) (seq (pair sym (pair int nil))))
   (match t
     ((Var _ _ _ _ _) (quote ()))
