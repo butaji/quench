@@ -6,7 +6,7 @@
 (define TM-FN 3)
 (define TM-THREAD 4)
 (define TM-STR 5)
-(define (type-metas) (-> () LuaTable) (let ((t (mktable))) (begin (fill-items t (list #f #f #f #f #f #f) 0) t)))
+(define (type-metas) (-> () LuaTable) (let ((t (mktable))) (begin (all-items! t (list #f #f #f #f #f #f)) t)))
 (define (type-meta! v mt) (-> (Value (or nil LuaTable)) _) (type-meta-put (%load (prog) S-TYPE-MTS) (type-slot v) mt))
 (define (type-meta-put t i mt) (-> (LuaTable int (or nil LuaTable)) _)
   (changes t)

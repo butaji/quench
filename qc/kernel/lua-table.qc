@@ -59,6 +59,10 @@
   (changes t)
   (let ((m (ta-prefix b 0 n)))
     (begin (%store t T-ARRAY b) (%store t T-N m) (if (%lt m n) (begin (array-to-hash! t m n) (ta-clear b m n)) 0) t)))
+(define (all-items! t vs) (-> (LuaTable (seq Value)) int)
+  (changes t)
+  (let* ((n (len vs)) (b (%grown NO-ITEMS n (quote ()))))
+    (begin (fill-list b vs 0) (%store t T-ARRAY b) (%store t T-N n) 0)))
 (define (fill-items t vs n) (-> (LuaTable (seq Value) int) int)
   (if (%null? vs)
     n

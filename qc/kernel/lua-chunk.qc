@@ -85,7 +85,7 @@
   (lua-raise
     (%symcat (frame-pos this 0) (%symcat (quote "bad argument #1 to '") (%symcat fname (quote "' (value expected)"))))))
 (define (fill-args! name args) (-> (sym (seq sym)) int)
-  (let ((t (%load (prog) S-ARGS))) (begin (tset t 0 name) (fill-items t args 0))))
+  (let ((t (%load (prog) S-ARGS))) (begin (tset t 0 name) (all-items! t args))))
 (define (fill-globals! st) (-> (LuaProgram) Value)
   (let ((g (%load st S-G))
         (strs (string-table))
