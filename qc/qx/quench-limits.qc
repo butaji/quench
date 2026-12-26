@@ -1,4 +1,4 @@
-((checker-ir-per-byte 3093)
+((checker-ir-per-byte 3087)
  (size-bytes 1238477)
  (startup-rss-kb 1884)
  (startup-ir 15479)
