@@ -35,8 +35,8 @@
 (define (rare-name? s) (-> (sym) truth)
   (case s
     ((kind-other global-far method-miss method-seek method-any arith-rare float-slow cmp-rare sh-demote-slow!
-       field-uncast field-uncast-to method-own field-seek field-missing field-settle field-seen index-loop
-       set-index-loop set-index-far field-put field-to-rest global-any lib-assert lib-sqrt call-many call-desc
+       field-uncast field-uncast-to method-own field-seek field-missing field-settle field-seen index-loop index-slow
+       set-index-loop set-index-far field-put field-to-rest global-any lib-assert lib-sqrt sqrt-slow call-many call-desc
        for-bound)
      #t)
     (else #f)))
