@@ -21,7 +21,7 @@
          (z (kinds-settled! f))
          (g (gx-of f state calm))
          (ps (parts-made! g f)))
-    (joined g f ps)))
+    (qs-joined g f ps)))
 (define (gx-of f state calm) (-> (Fn int (Tab (or int sym) int)) Gx)
   (let ((g
           (Gx f (arr 32 (no-ins f)) (arr GN-COUNT 0) (%bytes-new (%add 64 (%mul 4 (%load f F-IDS)))) (quote ())
@@ -55,12 +55,12 @@
   (begin (%store g G-RUNS (%cons (Run (here-at g) loc) (%load g G-RUNS))) 0))
 ;; A block that only jumps on passes the wishes of where it jumps to.
 (define (hint-ways! b) (-> (Blk) int) (each (fn (e) (hint-way! e #t)) (%load b B-SUCC)))
-(define (hint-way! e on?) (-> (Edge truth) int)
+(define (hint-way! e on?) (-> (QsEdge truth) int)
   (let ((to (edge-to e)))
     (if (pair? (%load to B-ENTRY))
       (each
         (fn (h)
-          (let* ((v (%load h 0)) (n (place-in v (%load to B-PARAMS) 0)))
+          (let* ((v (%load h 0)) (n (qs-place-in v (%load to B-PARAMS) 0)))
             (hint! (if (%lt n 0) v (arg-at (edge-args e) n)) (%load h 1))))
         (%load to B-ENTRY))
       (begin
@@ -92,7 +92,7 @@
         (fn (v d)
           (let ((n (%load v I-NEXT)))
             (if (if (pair? n) (%le (%car n) (%add len d)) #f) 0 (begin (%store v I-NEXT (list1 (%add len d))) 0)))))
-      (homes-next! g b (list1 (%add len FAR)))
+      (homes-next! g b (list1 (%add len QS-FAR)))
       (hint-ways! b)
       (uses-listed! g body len)
       (run-from! g 0)
@@ -144,7 +144,7 @@
       ((pair? h) (Move to (%load (%car h) 1) (quote ())))
       ((made-again? g v) (Move to -1 v))
       (else (Move to (slot-loc (%load v I-SLOT)) (quote ()))))))
-(define (way-code! g p e frame) (-> (Gx Blk Edge int) Piece)
+(define (way-code! g p e frame) (-> (Gx Blk QsEdge int) Piece)
   (changes g)
   (let* ((from (begin (entered-here! g) (here-at g))) (to (edge-to e)))
     (begin
@@ -159,7 +159,7 @@
     (fold
       (fn (h ms)
         (let ((v (%load h 0)))
-          (if (if (homed? v) (%lt (place-in v (%load to B-PARAMS) 0) 0) #f)
+          (if (if (homed? v) (%lt (qs-place-in v (%load to B-PARAMS) 0) 0) #f)
             (%cons (way-move g p (%load h 1) v) ms)
             ms)))
       (quote ()) (%load to B-ENTRY))))
@@ -181,7 +181,7 @@
   (let* ((h (held-as (%load to B-ENTRY) v))
          (w (held-as (%load p B-EXIT) v))
          (stored
-           (if (if (remade? g v) #t (if (pair? h) (not (%load (%car h) 2)) #f))
+           (if (if (qs-remade? g v) #t (if (pair? h) (not (%load (%car h) 2)) #f))
              ms
              (if (if (pair? w) (not (%load (%car w) 2)) #f)
                (%cons (Move (slot-loc (%load v I-SLOT)) (%load (%car w) 1) (quote ())) ms)
@@ -278,7 +278,7 @@
     (else (byte! g 195))))
 ;; The way a branch leaves to what lies behind it: the block that is laid next, and when neither is, the one that does
 ;; not go round again.
-(define (on-way b next) (-> (Blk int) int)
+(define (qs-on-way b next) (-> (Blk int) int)
   (let ((yes (edge-to (edge-at b 0))) (no (edge-to (edge-at b 1))))
     (cond
       ((%eq next (%load yes B-N)) 0)
@@ -315,7 +315,7 @@
                       ((Returns) (Laid base late))
                       (else (Laid (%cons (jump-part ALWAYS t) (%cons w base)) late))))))
                ((Splits cc)
-                (let ((on (on-way b next)))
+                (let ((on (qs-on-way b next)))
                   (split-laid! g b
                     (if (passed? g ends b (edge-at b on) frame (laid-next f (drop turn 2))) (%sub 1 on) on) cc frame
                     base late)))
@@ -323,10 +323,10 @@
                (else (Laid (%cons (leave! b (%load ends k)) base) late)))))
       (blocks-laid! g f ends (%cdr turn) frame leave! (%load now 0) (%load now 1)))
     (rev-onto out (rev late))))
-(define (way-free? g b e frame) (-> (Gx Blk Edge int) truth) (changes g) (%eq (%load (way-code! g b e frame) 3) 0))
+(define (way-free? g b e frame) (-> (Gx Blk QsEdge int) truth) (changes g) (%eq (%load (way-code! g b e frame) 3) 0))
 ;; An empty block only goes on: the test itself jumps to where it goes, and the other way follows. When that place lies
 ;; right behind it, the fall is free already.
-(define (passed? g ends b e frame after) (-> (Gx EndRow Blk Edge int int) truth)
+(define (passed? g ends b e frame after) (-> (Gx EndRow Blk QsEdge int int) truth)
   (changes g)
   (let ((to (edge-to e)))
     (if (if (%eq (%load to B-FROM) (%load to B-UPTO)) (way-free? g b e frame) #f)
@@ -403,7 +403,7 @@
 (define (settled! at ps) (-> (Ints64 Parts) int)
   (fills at)
   (let ((total (labels! at ps 0 0))) (if (grown! at ps 0 0 #f) (settled! at ps) total)))
-(define (joined g f ps) (-> (Gx Fn Parts) Code)
+(define (qs-joined g f ps) (-> (Gx Fn Parts) Code)
   (let* ((at (arr (g-num g GN-LABEL) 0))
          (code (settled! at ps))
          (pool (%load g G-POOL))

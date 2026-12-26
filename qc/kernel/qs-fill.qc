@@ -58,7 +58,7 @@
     ((%eq cc CC-LE) (Filled put p upto 0))
     ((if (%eq cc CC-LT) #t (%eq cc CC-NE)) (Filled put p upto (if (%eq? x p) 0 -1)))
     (else (let ((none (no-by put))) (Filled none none none 0)))))
-(define (fill-before! f b e put p upto off) (-> (Fn Blk Edge Ins Ins Ins int) int)
+(define (fill-before! f b e put p upto off) (-> (Fn Blk QsEdge Ins Ins Ins int) int)
   (changes f b e put p upto)
   (let* ((none (no-ins f))
          (args (edge-args e))
@@ -84,10 +84,10 @@
       (%store e E-TO ask)
       (%store e E-ARGS (quote ()))
       (%store ask B-BODY (list left n t (form! f (quote brif) t none 0)))
-      (%store ask B-SUCC (list (Edge many (quote ())) (Edge b args)))
+      (%store ask B-SUCC (list (QsEdge many (quote ())) (QsEdge b args)))
       (%store many B-BODY (list row at to fill next (form! f (quote jump) none none 0)))
       (%store many B-SUCC
-        (list (Edge b (map (fn (w) (if (%eq? (%car w) p) next (%cdr w))) (zip (%load b B-PARAMS) args)))))
+        (list (QsEdge b (map (fn (w) (if (%eq? (%car w) p) next (%cdr w))) (zip (%load b B-PARAMS) args)))))
       1)))
 ;; rep stosq: as many words as RCX says, from RDI on, each the one in RAX.
 (define (fill-code! g v) (-> (Gx Ins) int)

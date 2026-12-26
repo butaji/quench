@@ -1,6 +1,6 @@
 (define (mix-call in)
   (let ((a (kid in 1)) (b (kid in 2)))
-    (if (pair? a) (mix-by (%sys-text (kid in 0)) a b) (%cons (quote mix-error) (quote "a program was expected")))))
+    (if (pair? a) (mix-by (%sys-text (kid in 0)) a b) (%cons (quote refused) (quote "a program was expected")))))
 (define (term-read d) (-> (data) rterm)
   (cond
     ((sym? d) d)
@@ -25,19 +25,7 @@
     ((extern-watched) (mix-extern-watched a (call-givens b)))
     ((bta) (bta a (texts-in b)))
     ((bta-extern) (bta-extern a (texts-in b)))
-    ((whole)
-     (all-bound
-       (firsts-out
-         (fresh-named
-           (ends-in-callees 3
-             (one-of-each
-               (one-fns
-                 (unsent
-                   (exports-out
-                     (whole-mix
-                       (spine-unknotted
-                         (exports-in (lone-tops (on-spine (stated-in (with-records a)) (quote ())) 0)
-                           (texts-in b)))))))))))))
+    ((whole) (match (whole-mixed a (texts-in b)) ((Mixed t) t)))
     ((why) (let ((rows (call-givens b))) (list (mix a rows) (mix-why a rows))))
     ((agree-ranged) (map (fn (p) (if (ag-ranged? (Sides (kid p 1) (kid p 2))) 1 0)) (all-kids a)))
     ((agree-local) (map (fn (p) (if (ag-local-pair? (Sides (kid p 1) (kid p 2))) 1 0)) (all-kids a)))
@@ -47,7 +35,20 @@
     ((agree)
      (map (fn (p) (agreed (spec-context 0 agreed (quote ())) (term-read (kid p 1)) (term-read (kid p 2))))
        (all-kids a)))
-    (else (%cons (quote mix-error) (quote "no such call of mix")))))
+    (else (%cons (quote refused) (quote "no such call of mix")))))
+(define (whole-mixed a names) (-> (data (seq sym)) Mixed)
+  (Mixed
+    (all-bound
+      (firsts-out
+        (fresh-named
+          (ends-in-callees 3
+            (one-of-each
+              (one-fns
+                (unsent
+                  (exports-out
+                    (whole-mix
+                      (spine-unknotted
+                        (exports-in (lone-tops (on-spine (stated-in (with-records a)) (quote ())) 0) names)))))))))))))
 (define (whole-mix a) (-> (rterm) rterm)
   (let* ((run (analyzed WHOLE-PROGRAM (datum a) (quote ()) (quote ())))
          (ann (%cdr run))

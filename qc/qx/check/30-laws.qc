@@ -29,7 +29,7 @@
 (define (p1-verdict p1 v5 v10) (-> (data sym sym) (or bool sym))
   (let* ((ss (map plain-slot (syms p1))) (seen (fn (what) (%symcat what (shorten (%sys-show p1))))))
     (cond
-      ((any? (fn (o) (case o ((%alloc %load %store %kind mix-error) #t) (else #f))) ss) (seen (quote frame-or-kind:)))
+      ((any? (fn (o) (case o ((%alloc %load %store %kind refused) #t) (else #f))) ss) (seen (quote frame-or-kind:)))
       ((has-quote-fn? p1) (seen (quote quote-fn:)))
       ((any? evaluator-name? ss) (seen (quote evaluator-names:)))
       ((not (= (count (quote fn) ss) 1)) (seen (quote not-one-fn:)))

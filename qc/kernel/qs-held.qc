@@ -137,11 +137,11 @@
     (quote ()) 0 (order-len f)))
 ;; A call out of KNOWN collects whatever the others say, so whether such a function is calm needs no list. Its code
 ;; does: each call in it is made for what the other one is.
-(define (calls-of known f) (-> ((Tab (or int sym) int) Fn) CallsTo)
+(define (qs-calls-of known f) (-> ((Tab (or int sym) int) Fn) CallsTo)
   (CallsTo (%load f F-NAME) (if (loud-in? known f) (quote (kq.given)) (calls-met f))))
 (define (calm-fns fs) (-> ((seq Fn)) (Tab (or int sym) int))
   (let ((calm (calm-start (map (fn (f) (%load f F-NAME)) fs))))
-    (begin (calm-rounds! calm (map (fn (f) (calls-of calm f)) fs)) calm)))
+    (begin (calm-rounds! calm (map (fn (f) (qs-calls-of calm f)) fs)) calm)))
 (define (calm-rounds! calm cs) (-> ((Tab (or int sym) int) (seq CallsTo)) int)
   (fills calm)
   (if

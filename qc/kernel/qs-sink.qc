@@ -89,7 +89,7 @@
     (used-at! w (%load b B-AT))
     (%store b B-BODY (made-before-use (%load b B-BODY) v w #f))
     (%store b B-SUCC
-      (map (fn (e) (if (mem? v (edge-args e)) (Edge (edge-to e) (map (fn (x) (if (%eq? x v) w x)) (edge-args e))) e))
+      (map (fn (e) (if (mem? v (edge-args e)) (QsEdge (edge-to e) (map (fn (x) (if (%eq? x v) w x)) (edge-args e))) e))
         (%load b B-SUCC)))
     0))
 (define (made-before-use vs v w done) (-> ((seq Ins) Ins Ins bool) (seq Ins))
@@ -111,11 +111,11 @@
 (define (hold-bounds! f h k) (-> (Fn Blk int) int)
   (changes f)
   (let* ((ways (keep (fn (w) (%lt (%load (%car w) B-AT) k)) (%load h B-PREDS)))
-         (sized (if (one? ways) (if (one-way? (%car (first-of ways))) (hold-sizes! h (%car (first-of ways))) 0) 0))
+         (sized (if (one? ways) (if (qs-one-way? (%car (first-of ways))) (hold-sizes! h (%car (first-of ways))) 0) 0))
          (end (fold (fn (w n) (if (%lt n (%load (%car w) B-AT)) (%load (%car w) B-AT) n)) k (%load h B-PREDS))))
     (if
       (if (one? ways)
-        (if (one-way? (%car (first-of ways)))
+        (if (qs-one-way? (%car (first-of ways)))
           (all? (fn (n) (not (loud-block? (order-at f n)))) (range k (%add end 1)))
           #f)
         #f)

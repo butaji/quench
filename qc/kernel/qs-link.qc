@@ -114,14 +114,14 @@
               (let ((far (%sub to (%add base site))))
                 (if (fits-32? far) (put-word! blob site far 4) (fail (list (quote out-of-range) (%load r 2))))))))
         (%load c 2)))))
-(define (literal? r to) (-> (Reloc int) truth) (if (%load r 1) (%eq (%and to 1) 1) #f))
+(define (qs-literal? r to) (-> (Reloc int) truth) (if (%load r 1) (%eq (%and to 1) 1) #f))
 (define (literals ps where) (-> ((seq Placed) (Tab sym int)) (seq (pair int int)))
   (concat-map
     (fn (p)
       (concat-map
         (fn (r)
           (let ((to (place-asked where r)))
-            (if (literal? r to) (list1 (%cons (%add (%load p 1) (%load r 0)) (%sub to 1))) (quote ()))))
+            (if (qs-literal? r to) (list1 (%cons (%add (%load p 1) (%load r 0)) (%sub to 1))) (quote ()))))
         (%load (%load p 0) 2)))
     ps))
 (define (place-asked where r) (-> ((Tab sym int) Reloc) int) (%add (place-named where (%load r 2)) (%load r 3)))
@@ -159,9 +159,9 @@
   (begin
     (if (%lt 15 n) (say-hex! o (%shr n 4)) 0)
     (let ((d (%and n 15))) (say-byte! o (if (%lt d 10) (%add 48 d) (%add 87 d))))))
-(define (names-row xs) (-> ((seq sym)) Names)
+(define (names-row xs) (-> ((seq sym)) QsNames)
   (if (pair? xs) (InNames (block-from xs)) (InNames (block-from (list1 "")))))
-(data (Names bare) (InNames (words (block (rest sym)))))
+(data (QsNames bare) (InNames (words (block (rest sym)))))
 (define (line-map base ps) (-> (int (seq Placed)) sym)
   (let ((o (OutText (%bytes-new 65536) 65536 0)))
     (begin (each (fn (p) (part-lines! o (%add base (%load p 1)) p)) ps) (%slice (%load o 0) 0 (%load o 2)))))

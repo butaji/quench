@@ -164,7 +164,7 @@
     acc
     (words-to (%cdr ps) (%cdr as) raw
       (if (match (%car as) ((Name x) (marked? raw x)) (else #t)) acc (%cons (%car ps) acc)))))
-(define (counted-on at wide? calls counted)
+(define (qs-counted-on at wide? calls counted)
   (-> ((Tab (or int sym) (seq sym)) (-> (sym) bool) (seq CallAt) (seq sym)) (Tab (or int sym) int))
   (let* ((used (marked counted))
          (more
@@ -174,7 +174,7 @@
                  ((CallAt _ to es)
                   (let ((e (tab-get at to))) (if (pair? e) (counted-args (%cdr e) es wide? used out) out)))))
              (quote ()) calls)))
-    (if (%null? more) used (counted-on at wide? calls (app more counted)))))
+    (if (%null? more) used (qs-counted-on at wide? calls (app more counted)))))
 (define (counted-args ps as wide? used acc)
   (-> ((seq sym) (seq Expr) (-> (sym) bool) (Tab (or int sym) int) (seq sym)) (seq sym))
   (if (if (%null? ps) #t (%null? as))
@@ -187,7 +187,7 @@
   (-> ((seq FnIn) (-> (sym) truth) (-> (sym) bool) Noted) (Tab (or int sym) int))
   (match n
     ((Noted _ counted made calls _)
-     (let* ((at (params-table fns)) (used (counted-on at wide? calls counted)))
+     (let* ((at (params-table fns)) (used (qs-counted-on at wide? calls counted)))
        (settled-raws at (calls-in-rings calls) made
          (over
            (fn (f acc) (match f ((FnIn x ps body) (if (closed? x) (app (keep (fn (p) (marked? used p)) ps) acc) acc))))
@@ -296,7 +296,7 @@
 (define (int-level i x) (-> (Ints sym) int) (match i ((Ints level _ _ _ _) (level x))))
 (define (told-of i x) (-> (Ints sym) snfact) (match i ((Ints _ _ _ _ told) (told x))))
 (define (gives-level i f) (-> (Ints sym) int) (match i ((Ints _ _ _ gives _) (gives f))))
-(define (quiet? i x) (-> (Ints sym) truth) (match i ((Ints _ at _ _ _) (marked? at x))))
+(define (qs-quiet? i x) (-> (Ints sym) truth) (match i ((Ints _ at _ _ _) (marked? at x))))
 (define (raw-mask i x) (-> (Ints sym) int) (match i ((Ints _ _ at _ _) (hm-or at x 0))))
 (define (int-fact? l) (-> (int) truth) (case l ((1 2 4 5 6 7) #t) (else #f)))
 (define (small-level? l) (-> (int) truth) (case l ((2 5 6) #t) (else #f)))

@@ -896,7 +896,7 @@
   (if (if (op-is? h (quote load)) (%eq (%load h I-SIZE) 4) #f)
     (if (%eq (i-imm h) (HDR-HIGH)) (konst-is? k (HDR-YOUNG)) #f)
     #f))
-(define (over-way n b e state way) (-> (Notes Blk Edge int int) Notes)
+(define (over-way n b e state way) (-> (Notes Blk QsEdge int int) Notes)
   (match n
     ((Notes fresh owed at new)
      (let ((last (last-ins (%load b B-BODY))))
@@ -1127,7 +1127,7 @@
       (let* ((n (printer-room imports body)) (cx (printer-context 8 8 (quote kq.main) open typed 4096 n)))
         (ended
           (reset
-            (Done
+            (list (quote printed)
               (let ((t (read-in! cx imports body n)))
                 (begin
                   (if (%eq? harm (quote nameless))

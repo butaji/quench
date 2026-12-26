@@ -77,7 +77,7 @@
 (define (init-write? x e) (-> (sym Expr) truth)
   (match e
     ((Op op es)
-     (and (%eq? (plain-slot op) (quote %store)) (%eq (len es) 3) (is-name? x (first-of es))
+     (and (%eq? (plain-slot op) (quote %store)) (%eq (len es) 3) (name-expr? x (first-of es))
        (not (any? (fn (a) (holds-name? x a)) (rest-of es)))))
     (else #f)))
 (define (new-names l bs env) (-> ((Tab Term int) (seq Bind) Names) Names)
@@ -114,7 +114,7 @@
   (if (%lt 1 (count-at l x)) (%symcat x (%symcat (quote %) (%sys-text (%add 900000 (shift k (Nth-use x k)))))) x))
 (define (lift-out! l x e env) (-> ((Tab Term int) sym Expr Names) int) (shift k (Out (Bind (new-name x env) e) k)))
 (define (lifted-let l bs body env) (-> ((Tab Term int) (seq Bind) Expr Names) Expr)
-  (let ((fs (if (any? (fn (b) (fn? (bind-value b))) bs) (closed-of bs env) (tab-new 1))))
+  (let ((fs (if (any? (fn (b) (fun? (bind-value b))) bs) (closed-of bs env) (tab-new 1))))
     (let ((out (keep (fn (b) (among? fs b)) bs)) (stay (keep (fn (b) (not (among? fs b))) bs)))
       (let ((env2 (new-names l out (roomy-names (local-names (bind-names stay) env) (len stay)))))
         (begin
@@ -134,7 +134,7 @@
           (match b
             ((Bind x v)
              (if (liftable? v)
-               (let ((rs (free-names (fn (x) (read-as in env x)) v (quote ()) (quote ()))))
+               (let ((rs (expr-free (fn (x) (read-as in env x)) v (quote ()) (quote ()))))
                  (if (mem? (quote %local) rs) 0 (tab-set ok x rs)))
                0))))
         bs)
@@ -167,17 +167,17 @@
     (let ((n (named-at x env))) (if (pair? n) (if (%eq? (%car n) LOCAL) (quote %local) (quote ())) (quote ())))))
 (define (local-params st f) (-> (State sym) (seq sym)) (hm-or (%load st S-LOCALS) f (quote ())))
 (define (local-inputs source fns counts) (-> (Expr (Tab Term Expr) (Tab Term int)) (Tab Term (seq sym)))
-  (let ((root (main-of source))) (if (fn? root) (local-calls root fns counts) (tab-new 1))))
+  (let ((root (main-of source))) (if (fun? root) (local-calls root fns counts) (tab-new 1))))
 (define (immediate-input x b) (-> (sym Expr) (or sym nil))
   (match b
     ((Apply callee es) (match callee ((Name f) (if (%eq? x f) (quote ()) (fresh-operand x es))) (else (quote ()))))
     ((Op _ es) (fresh-operand x es))
     (else (quote ()))))
 (define (fresh-operand x es) (-> (sym (seq Expr)) (or sym nil))
-  (let ((uses (keep (fn (a) (if (plain? a) (is-name? x a) #t)) es)))
-    (if (one? uses) (if (is-name? x (%car uses)) x (immediate-input x (%car uses))) (quote ()))))
+  (let ((uses (keep (fn (a) (if (name-or-lit? a) (name-expr? x a) #t)) es)))
+    (if (one? uses) (if (name-expr? x (%car uses)) x (immediate-input x (%car uses))) (quote ()))))
 (define (local-calls root fns counts) (-> (Expr (Tab Term Expr) (Tab Term int)) (Tab Term (seq sym)))
-  (let* ((names (keep (fn (x) (and (%lt (count-at counts x) 2) (fn? (expr-at fns x)))) (let-names root (quote ()))))
+  (let* ((names (keep (fn (x) (and (%lt (count-at counts x) 2) (fun? (expr-at fns x)))) (let-names root (quote ()))))
          (table (tab-new (len names)))
          (seen (tab-new (len names)))
          (put (fn (f ps) (begin (%store table (hash-slot table f) (tab-with table f ps)) 0)))
@@ -186,7 +186,7 @@
             (fn (f args own fresh)
               (let ((row (tab-get table f)))
                 (if (and (pair? row) (pair? (%cdr row)))
-                  (let ((ps (params-of (expr-at fns f))) (single (one? (keep (fn (a) (not (plain? a))) args))))
+                  (let ((ps (params-of (expr-at fns f))) (single (one? (keep (fn (a) (not (name-or-lit? a))) args))))
                     (if (not (%eq (len ps) (len args)))
                       (put f (quote ()))
                       (begin
@@ -198,7 +198,7 @@
                                 (if
                                   (and (mem? p (%cdr row))
                                     (or (and single (makes-block? a)) (match a ((Name x) (%eq? x fresh)) (else #f))
-                                      (and (%eq? f own) (is-name? p a))))
+                                      (and (%eq? f own) (name-expr? p a))))
                                   (list1 p)
                                   (quote ()))))
                             (zip ps args))))))
@@ -220,7 +220,7 @@
                   ((Let bs b)
                    (let* ((xs (bind-names bs))
                           (inside
-                            (if (and (sym? own) (any? (fn (x) (mem? x (params-of (expr-at fns (named own))))) xs))
+                            (if (and (sym? own) (any? (fn (x) (mem? x (params-of (expr-at fns (term-name own))))) xs))
                               (quote ())
                               own))
                           (here
