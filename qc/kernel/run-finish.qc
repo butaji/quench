@@ -40,7 +40,7 @@
       (let* ((b (%car bs)) (x (name-or-none (kid b 0))) (v (kid b 1)) (y (bound-name! w x)) (in (%cons (%cons x y) env)) (is (apart-term w (if (made-fn? v) in env) v)))
         (list (quote let) (list (list y is)) (apart-let w in (%cdr bs) body)))))
 (define (heads-in t got) (-> (data (seq sym)) (seq sym))
-  (cond ((truth? t) got) ((sym? t) (%cons t got)) ((not (pair? t)) got) ((%eq? (%car t) (quote quote)) got) (else (heads-in (%car t) (heads-in (%cdr t) got)))))
+  (cond ((truth? t) got) ((sym? t) (stack-ops t (%cons t got))) ((not (pair? t)) got) ((%eq? (%car t) (quote quote)) got) (else (heads-in (%car t) (heads-in (%cdr t) got)))))
 (define (served x) (-> (sym) sym) (if (%eq (%symbyte x 0) 37) (%symcat "os." (%slice x 1 (%byte-len x))) x))
 (define (reached-from! w by seen xs) (-> (Own1 TermTab MarkTab (seq sym)) int) (changes w) (fills seen)
   (if (%null? xs) 0
