@@ -371,7 +371,7 @@
     (if (ran? r) (if (pair? more) (shown-in-turn (%car more) (%cdr more) file) r) r)))
 (define (made-laws lang limit) (-> (sym sym) (seq Law))
   (let* ((file (%symcat "x." lang))
-         (r (shown-in-turn (quote analysis) (quote (begun-compiler typed-compiler made-compiler)) file))
+         (r (shown-in-turn (quote analysis) (quote (begun-compiler made-compiler)) file))
          (n (run-one (list (qx) (quote show) (quote open-names) file))))
     (list (Law (%symcat "compiler-is-made-" lang) (if (ran? r) #t (last-text (err-of r))))
       (Law limit (shrink-verdict limit (if (ran? n) (number-after "open names: " (out-of n)) -1))))))

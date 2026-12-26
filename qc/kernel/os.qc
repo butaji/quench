@@ -984,8 +984,15 @@
 (os-said
   (fn (w)
     (os.symbytes
-      (os-labels (os-turned (%car w) (quote ())) (if (%null? (%cdr w)) (quote ()) (os-again (%car w) (quote ())))
-        (quote ()) 0 (quote ())))))
+      (if (%null? (%cdr w))
+        (os-unmarked (%car w) (quote ()))
+        (os-labels (os-turned (%car w) (quote ())) (os-again (%car w) (quote ())) (quote ()) 0 (quote ()))))))
+;; What was said without a block has no marks.
+(os-unmarked
+  (fn (xs got)
+    (if (%null? xs)
+      got
+      (let ((p (%car xs))) (os-unmarked (%cdr xs) (if (%eq? (%kind p) (quote list)) got (%cons p got)))))))
 (os-and (fn (part w) (%cons (%cons part (%car w)) (%cdr w))))
 (os-turned (fn (xs got) (if (%null? xs) got (os-turned (%cdr xs) (%cons (%car xs) got)))))
 (os.sys-text@int
@@ -1378,12 +1385,21 @@
         (if (if (%lt c 0) 1 (if (os-space? c) 1 (os-ends? c))) i (os-atom-end s (%add i 1)))))))
 (os-atom
   (fn (s at e mode)
-    (let ((c (%symbyte s at)) (t (%slice s at e)))
-      (if (if (os-digit? c) 1 (if (%eq c 45) (os-digit? (%symbyte s (%add at 1))) 0))
-        (let ((x (os-number t (if (%eq c 45) 1 0)))) (if (%null? x) t x))
-        (if (%eq? t (quote "#t"))
-          (quote #t)
-          (if (%eq? t (quote "#f")) (quote #f) (if (if (%eq mode 0) 0 (%eq? t (quote "nil"))) (quote ()) t)))))))
+    (let ((neg (%eq (%symbyte s at) 45)) (from (if neg (%add at 1) at)))
+      (if (os-digit? (%symbyte s from))
+        (if (%eq (os-digits-end s from) e)
+          (os-told-int s at e (os-down s from 0) (if neg 1 0))
+          (let ((t (%slice s at e)) (x (os-number t (if neg 1 0)))) (if (%null? x) t x)))
+        (let ((t (%slice s at e)))
+          (if (%eq? t (quote "#t"))
+            (quote #t)
+            (if (%eq? t (quote "#f")) (quote #f) (if (if (%eq mode 0) 0 (%eq? t (quote "nil"))) (quote ()) t))))))))
+;; Digits alone, as V holds them below 0; what has no room as a whole number is a float.
+(os-told-int
+  (fn (s at e v neg)
+    (if (%null? v)
+      (os.sym2f (%slice s at e))
+      (if (%eq neg 1) v (if (%eq v (%shl 1 63)) (os.sym2f (%slice s at e)) (%sub 0 v))))))
 (os-number
   (fn (t from)
     (if (if (%eq (%symbyte t from) 48) (%eq (%symbyte t (%add from 1)) 120) 0)
@@ -1392,8 +1408,7 @@
           (let ((v (os-hex-value t at 0))) (if (%eq from 1) (%sub 0 v) v))
           (quote ())))
       (if (%eq (os-digits-end t from) (%byte-len t))
-        (let ((v (os-down t from 0)))
-          (if (%null? v) (os.sym2f t) (if (%eq from 1) v (if (%eq v (%shl 1 63)) (os.sym2f t) (%sub 0 v)))))
+        (os-told-int t 0 (%byte-len t) (os-down t from 0) from)
         (os.sym2f t)))))
 (os-hex-end (fn (t i) (if (%lt (os-hex-in (%symbyte t i)) 0) i (os-hex-end t (%add i 1)))))
 (os-hex-value
@@ -1401,8 +1416,8 @@
 ;; The digits as a number below 0, where there is room for one more than above it; nil when there is none.
 (os-down
   (fn (t i v)
-    (let ((c (%symbyte t i)) (d (%sub c 48)))
-      (if (%lt c 0)
+    (let ((d (%sub (%symbyte t i) 48)))
+      (if (if (%lt d 0) 1 (%lt 9 d))
         v
         (if (if (%lt v -922337203685477580) 1 (if (%eq v -922337203685477580) (%lt 8 d) 0))
           (quote ())
