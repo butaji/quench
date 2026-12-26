@@ -1351,7 +1351,7 @@
 (define (renamed-as x f s)
   (let* ((n (%add (%car (%cdr s)) 1)) (y (with-number (kind-base x f) "" n)))
     (%cons y (%cons (names-put (%car s) x y) (%cons n (%cdr (%cdr s)))))))
-(define (value-fact p x) (if (pair? (names-get (sn-defs p) x)) SN-A-FN (names-or (sn-facts p) x SN-ANY)))
+(define (value-fact p x) (if (pair? (names-get (sn-defs p) x)) SN-A-FN (names-or (sn-facts p) x (sn-named x))))
 (define (made-fact p v)
   (cond
     ((sym? v) (value-fact p v))
