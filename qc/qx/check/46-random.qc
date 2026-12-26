@@ -97,9 +97,12 @@
 (define (judged lang ts) (-> (sym (seq Syn)) (seq Bad)) (if (%eq? lang (quote qc)) (coded ts) (judged-p1 lang ts)))
 (define (STRESS) "target/qx-stress")
 (define (coded-cmd dir f) (-> (str str) (seq str))
-  (let ((q (absolute (qx))))
-    (list "sh" "-c" (cat (list "cd " dir " && I=$(" q " show native " f " | tail -1) && " (dir-of q) "quench $I")))))
-(define (absolute p) (-> (str) str) (if (%eq? (%find p "/" 0) 0) p (cat (list "$OLDPWD/" p))))
+  (let* ((q (absolute (qx))) (d (dir-of q)) (qu (if (%eq? d "") "quench" (cat (list d "quench")))))
+    (list "sh" "-c"
+      (cat
+        (list "OLDPWD=$PWD; cd \"" dir "\" && I=$(\"" q "\" show native \"" f "\" | tail -1) && \"" qu "\" \"$I\"")))))
+(define (absolute p) (-> (str) str)
+  (let ((at (%find p "/" 0))) (if (= at 0) p (if (< 0 at) (cat (list "$OLDPWD/" p)) p))))
 (define (coded ts) (-> ((seq Syn)) (seq Bad))
   (let* ((fs (map (fn (i) (random-file (quote qc) i)) (range 0 (len ts))))
          (_ (each (fn (c) (%sys-write (%car c) (source (%cdr c)))) (zip fs ts)))

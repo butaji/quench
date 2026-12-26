@@ -6,7 +6,7 @@
 (data PlaceOf (PlaceOf (code int) (table int) (at int) (print int) (key int)))
 (define (sym-part x i) (-> (data int) sym) (sym-of (kid x i)))
 (define (sym-of x) (-> (data) sym) (if (%eq? (%kind x) (quote sym)) x (fail (list (quote no-text) x))))
-(define IMAGE-PAGE 4096)
+(define IMAGE-PAGE (PAGE-SIZE))
 (define STILL-BYTES 0)
 (define STILL-USED 1)
 (define STILL-TEXTS 3)
@@ -110,7 +110,7 @@
       (begin
         (let ((w (%get64 (%load s STILL-BYTES) (%sub (%and at -4) (%load s 2)))) (to (%add IMAGE-PAGE site)))
           (cond
-            ((%lt 0 (%and at 2)) (%put64 out to w))
+            ((if (mac?) #t (%lt 0 (%and at 2))) (%put64 out to w))
             ((%eq (%shr w 32) 0) (%put32 out to w))
             (else (fail (list (quote not-an-address) w)))))
         (words-in! out s (%cdr xs))))
@@ -190,7 +190,7 @@
                  (lower-by (if (%eq? dir "") code-made (code-kept-in dir))
                    (if (%null? imports) whole (list (quote world) imports whole)) (if alone own state) at code
                    (fn (lay) (give (fn (order) (laid (lay order))))))))
-           (if (head? r (quote qs-error)) (fail (kid r 1)) r)))))))
+           (if (head? r (quote print-error)) (fail (kid r 1)) r)))))))
 (define (image-laid s low laid) (-> (Still data PlaceOf) Image)
   (fills s)
   (match laid

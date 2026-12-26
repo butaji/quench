@@ -98,7 +98,9 @@
 ;; The return fact belongs to this fresh arrow, never to its signature.
 ;; Calls still check the body, parameter constraints and effects.
 (define (local-arrow! st x e) (-> (State sym Expr) Type)
-  (let* ((ps (params-of e)) (t (Arrow (fresh) (vars-for! st ps) (var! st x) (raised! st))))
+  (let* ((ps (params-of e))
+         (key (entry-key x))
+         (t (arrow-for! st x e (raised! st) (tab-get (%load st S-TAKES) key) (tab-get (%load st S-GIVES) key))))
     (if (if (one? ps) (match e ((Fun _ b) (returns-name? (%car ps) b)) (else #f)) #f)
       (keep-type RETURNS-ARG (id-of t) t)
       t)))
@@ -157,14 +159,14 @@
               (if (pair? l)
                 (match (%car l)
                   ((Bound t _ _ _)
-                   (match t
-                     ((Arrow _ ps r a) (fn-fits! st x (type-of-body! st b (with-params! st xs ps env) facts a) r))
-                     (else 0))))
+                   (match t ((Arrow _ ps r a) (check-body! st x xs b ps r a env facts (not (arm? Var r)))) (else 0))))
                 0)
               (fns-typed! st (%cdr bs) env facts))))
          (else (fns-typed! st (%cdr bs) env facts)))))))
-(define (fn-fits! st x u r) (-> (State sym Type Type) int)
-  (begin (at-place! st (quote result) 0 (Name x)) (below! st u r)))
+(define (check-body! st x xs b ps r a env facts owned)
+  (-> (State sym (seq sym) Expr (seq Type) Type Type Env Facts truth) int)
+  (let ((u (type-of-body! st b (with-params! st xs (given-params! st x xs ps) env) facts a)))
+    (begin (at-place! st (quote result) 0 (Name x)) (below! st u r) (if owned (result-owned! st x r u) 0))))
 (define (type-of-if! st a b c env facts) (-> (State Expr Expr Expr Env Facts) Type)
   (let ((r (var! st (quote either)))) (begin (join-if! st a b c env facts r) r)))
 (define (join-if! st a b c env facts r) (-> (State Expr Expr Expr Env Facts Type) int)
@@ -205,17 +207,37 @@
       (if (pair? cm)
         (class-made! st as ts r)
         (if (own-state? st f) (own-only! st (quote state) r) (call-result! st f as env ft r ts))))))
-(define (returns-name? x e) (-> (sym Expr) truth)
+(define (returns-name? x e) (-> (sym Expr) truth) (returns-via? x (quote ()) e))
+(define (calls-loop? loop e) (-> (sym Expr) truth) (match e ((Apply f _) (is-name? loop f)) (else #f)))
+;; Only a tail call to the same lexical loop may defer the proof.
+;; Every terminating branch must return the captured allocation.
+(define (returns-via? x loops e) (-> (sym (seq sym) Expr) truth)
   (match e
     ((Name y) (%eq? x y))
-    ((Let bs body) (if (any? (fn (b) (%eq? x (bind-name b))) bs) #f (returns-name? x body)))
-    ((Do es) (if (pair? es) (if (pair? (%cdr es)) (returns-name? x (Do (%cdr es))) (returns-name? x (%car es))) #f))
-    ((If _ a b) (if (returns-name? x a) (returns-name? x b) #f))
-    (else #f)))
+    ((Let bs body)
+     (and (not (any? (fn (b) (or (%eq? x (bind-name b)) (mem? (bind-name b) loops))) bs)) (returns-via? x loops body)))
+    ((Do es) (and (pair? es) (returns-via? x loops (last-from (%car es) (%cdr es)))))
+    ((If _ a b) (and (returns-via? x loops a) (returns-via? x loops b)))
+    (else (and (pair? loops) (calls-loop? (%car loops) e)))))
+(define (returns-block? x end) (-> (sym Expr) truth)
+  (if (returns-name? x end)
+    #t
+    (match end
+      ((Let bs body)
+       (if (one? bs)
+         (match (%car bs)
+           ((Bind loop fn)
+            (match fn
+              ((Fun ps b)
+               (and (not (%eq? x loop)) (not (mem? x ps)) (not (mem? loop ps)) (calls-loop? loop body)
+                 (returns-via? x (list1 loop) b)))
+              (else #f))))
+         #f))
+      (else #f))))
 (define (returns-allocation? e) (-> (Expr) truth)
   (match e
     ((Fun ps body)
-     (if (one? ps)
+     (if (pair? ps)
        (match body
          ((Let bs end)
           (if (one? bs)
@@ -224,7 +246,7 @@
                (match init
                  ((Op op args)
                   (if (%eq? op (quote %alloc))
-                    (if (if (%eq? x (%car ps)) #f (is-name? (%car ps) (first-of args))) (returns-name? x end) #f)
+                    (if (if (%eq? x (%car ps)) #f (is-name? (%car ps) (first-of args))) (returns-block? x end) #f)
                     #f))
                  (else #f))))
             #f))
@@ -257,7 +279,7 @@
     (%car ts)
     (match f
       ((Name x)
-       (let ((size (if (one? as) (known-index st (%car as) env) -1)))
+       (let ((size (if (pair? as) (known-index st (%car as) env) -1)))
          (if (if (%le 0 size) (%null? (local env x)) #f)
            (let ((def (tab-get (%load st S-FNS) x)) (m (tab-get (types-in st MAKERS) x)))
              (if (pair? def)

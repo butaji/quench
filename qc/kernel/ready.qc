@@ -15,6 +15,7 @@
     (state-set! base S-ARGV (quote ()))
     (state-set! base S-REST (quote ()))
     (state-set! base S-HEADER (quote ()))
+    (state-set! base S-C 0)
     (state-set! base S-START
       (%and (%add (place-of base S-CURSOR) (%sub (%shl 1 LINE-SHIFT) 1)) (%sub 0 (%shl 1 LINE-SHIFT))))))
 (define (kept-in out from at) (-> (sym sym int) never)
@@ -60,9 +61,9 @@
               (quit (%symcat (%car args) (%symcat ": " (os-error fd))))
               (let ((from (part fd 0 88)) (out (%car rest)))
                 (if (%null? (%cdr rest))
-                  (mapped (os-file "/proc/self/exe" TO-READ) (Span fd 0 (size-of fd) 0) (quote ())
+                  (mapped (os-file (os-self-path) TO-READ) (Span fd 0 (size-of fd) 0) (quote ())
                     (fn (w apply) (kept-in out from (%addr w))))
-                  (mapped (os-file "/proc/self/exe" TO-READ) (Span fd 0 (size-of fd) 0) rest
+                  (mapped (os-file (os-self-path) TO-READ) (Span fd 0 (size-of fd) 0) rest
                     (fn (w apply)
                       (let ((v (value-of w apply)))
                         (if (%eq? (%kind v) (quote fn)) (kept-again out from (%addr v)) (told v))))))))))))))

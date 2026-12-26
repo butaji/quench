@@ -229,7 +229,7 @@
     ((FlagsPut v) (begin (%store cx LOOP-FLAGS v) 0))
     ((FnOpen n) (begin (fn-tables! cx n) 0))
     ((EnvOpen n) (begin (%store cx ENV (tab-new n)) 0))))
-(define (ended r) (-> (PEnd) data) (match r ((Done v) v) ((Failed why) (list (quote qs-error) why))))
+(define (ended r) (-> (PEnd) data) (match r ((Done v) v) ((Failed why) (list (quote print-error) why))))
 ;; An operation's row says which of its operands are numbers: its body reads them as such once, and what the body calls
 ;; knows it.
 (define (typed-bodies t) (-> (Expr) Expr)

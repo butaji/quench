@@ -6,18 +6,18 @@
     (ShowWord (quote value) (quote qc/qx/check/prof/one.qc)) (ShowWord (quote image) (quote qc/qx/check/prof/sum.lua))
     (ShowWord (quote native) (quote qc/qx/check/prof/one.qc))))
 (define (show-job w) (match w ((ShowWord k f) (list (qx) (quote show) k f))))
-(define (AOT-SMOKE)
+(define (AOT-SMOKE) (-> () sym)
   " && T=$(mktemp -d) && for l in lua js ts; do target/quench-dev aot tests/aot.$l $T/$l && (cd $T && ./$l x.lua 'two \
    words'); done; target/quench-dev aot tests/aot-global.js $T/global && $T/global; target/quench-dev aot \
    tests/aot-console.js $T/console && [ \"$($T/console 2>/dev/null)\" = \"$(target/quench-dev tests/aot-console.js \
    2>/dev/null)\" ] && echo aot console ok; W=0; N=0; while IFS= read -r L; do printf %s \"$L\" > $T/log.js; \
    target/quench-dev aot $T/log.js $T/log && [ \"$($T/log 2>&1)\" = \"$(NODE_OPTIONS=--no-deprecation \
-   target/quench-dev $T/log.js 2>&1)\" ] || W=1; [ $(stat -c %s $T/log) -lt 20000000 ] && N=$((N+1)); done < \
+   target/quench-dev $T/log.js 2>&1)\" ] || W=1; [ $(wc -c < $T/log | tr -d ' ') -lt 20000000 ] && N=$((N+1)); done < \
    tests/aot-logs.txt; echo aot logs $W $N; target/quench-dev aot tests/aot-node.js $T/node && (cd $T && printf \
    'one\nquit\n' | ./node --version x; echo aot node exit $?); rm -r $T")
 (define (SMOKE-PROGRAMS) (-> () (seq sym))
   (list "sh" "-c" (cat (list (qx) " build-dev && sh tests/smoke-programs.sh"))))
-(define (SMOKE-JOBS)
+(define (SMOKE-JOBS) (-> () (seq (seq sym)))
   (app
     (list (list (qx) (quote prof) (quote qc/qx/check/prof/sum.lua))
       (list (qx) (quote prof) (quote p1) (quote qc/qx/check/prof/sum.lua))
@@ -39,8 +39,9 @@
             " show p1-value tests/lua-gc-far.lua && target/quench-dev tests/lua-args.lua one 'two words' && for t in \
              method return; do for m in '' --no-jit; do target/quench-dev $m tests/lua-$t.lua || exit 1; done; done && \
              d=$(mktemp -d /tmp/qx.XXXXXX) && mkfifo $d/pipe $d/done && { (while :; do : > $d/pipe; read x < $d/done; \
-             done) & w=$!; timeout 60 target/quench-dev tests/js-read-empty-pipe.js $d; r=$?; kill $w; rm -r $d; exit \
-             $r; }")))
+             done) & w=$!; "
+            (sh-timeout 60 "target/quench-dev tests/js-read-empty-pipe.js $d")
+            "; r=$?; kill $w; rm -r $d; exit $r; }")))
       (list (qx) (quote show) (quote p1-value) "tests/lua-args.lua" "one" "two words")
       (list "sh" "-c"
         (cat
@@ -164,14 +165,15 @@
     (cat
       (list "T=$(mktemp -d) && cp -r qc $T/ && ln -s $PWD/target $T/target && " change " && cd $T && " (qx) " " then
         "; R=$?; cd /; rm -rf $T; exit $R"))))
-(define (unbound-laws)
+(define (unbound-laws) (-> () (seq Law))
   (let ((rs
           (spawn
             (list
               (changed-job "echo '(define (unbound-law-probe n) (each-int-gone n))' >> $T/qc/kernel/grow.qc"
                 "show alone mix")
-              (changed-job "sed -i 's/(hm-or stands x NO-ROW)/NO-ROW/' $T/qc/kernel/qs-unit.qc" "show alone printer")
-              (changed-job "sed -i 's/(all-kids (kid facts 2))/(quote ())/' $T/qc/qx/c-print.qc"
+              (changed-job (sh-sed-file "s/(hm-or stands x NO-ROW)/NO-ROW/" "$T/qc/kernel/print-unit.qc")
+                "show alone printer")
+              (changed-job (sh-sed-file "s/(all-kids (kid facts 2))/(quote ())/" "$T/qc/qx/c-print.qc")
                 "show c qc/qx/check/jones/02-fib.qc"))
             (HANG-MS))))
     (refusal-laws

@@ -17,7 +17,7 @@
 (define (entered lower program next code at)
   (let ((low (lower program (%state) at code (quote ()))))
     (cond
-      ((head-is? low (quote qs-error))
+      ((head-is? low (quote print-error))
        (if (kindless-fault? (kid low 1))
          (begin (%sys-out 2 (%symcat "quench: " (%symcat (%sys-show (kid low 1)) "\n"))) (%exit 70))
          (quote ())))

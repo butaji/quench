@@ -65,12 +65,20 @@
     raw))
 (define (EMPTY) (quote /tmp/qx-check-empty.lua))
 (define (PEAK) (quote /tmp/qx-check-peak.lua))
-(define (PEAK-SRC)
-  "for l in io.lines('/proc/self/status') do if l:sub(1, 6) == 'VmHWM:' or l:sub(1, 8) == 'RssFile:' then print(l) end \
-   end\n")
+(define (PEAK-SRC) (-> () sym)
+  (if ON-MAC
+    "\n"
+    "for l in io.lines('/proc/self/status') do if l:sub(1, 6) == 'VmHWM:' or l:sub(1, 8) == 'RssFile:' then print(l) \
+     end end\n"))
 (define (BIG-PARENT-JOB) (peak-job (quote "big=$(head -c 50000000 /dev/zero | tr '\\0' a); ")))
-(define (peak-job pre)
-  (list (quote sh) (quote -c) (cat (list pre (quote "exec setarch -R ") (BIN) (quote " ") (PEAK)))))
+(define (peak-job pre) (-> (sym) (seq sym))
+  (list (quote sh) (quote -c)
+    (if ON-MAC
+      (cat
+        (list pre "t=$(mktemp /tmp/qx.peak.XXXXXX); /usr/bin/time -l " (BIN) " " (PEAK)
+          " 2>\"$t\"; s=$?; awk '/maximum resident set size/ { printf \"VmHWM: %d kB\\nRssFile: 0 kB\\n\", int($1 / \
+           1024) }' \"$t\"; [ $s = 0 ] || cat \"$t\" >&2; rm -f \"$t\"; exit $s"))
+      (cat (list pre (quote "exec setarch -R ") (BIN) (quote " ") (PEAK))))))
 (define (LIMITS) (quote qc/qx/quench-limits.qc))
 (define (LIMIT-ROWS) (map (fn (r) (Limit (text-or-empty (kid r 0)) (int-in (kid r 1)))) (one-in (%sys-read (LIMITS)))))
 (define (limit-row l) (match l ((Limit n m) (list n m))))
@@ -115,18 +123,22 @@
 (define (KEY-READS) (quote (qc/qx/check/ qc/qx/main.qc qc/qx/basics.qc qc/qx/prof-cmd.qc src/ Cargo.toml Cargo.lock)))
 (define KEY-FILES (quote target/qx-row-reach/files))
 (define (indexed!) (-> () int) (status-of (ran-one (list "sh" "-c" (INDEX-SH)) (HANG-MS))))
-(define (INDEX-SH)
-  "mkdir -p target/qx-row-reach && { git ls-files -s | awk '$4 !~ /^qc[/]qx[/]check[/][^/]*$/ && $4 != \
-   \"qc/qx/quench-limits.qc\" { print $4, $2 }'; git status --porcelain --untracked-files=all --ignore-submodules=all \
-   | grep -v '^ T ' | cut -c4- | while read -r f; do case $f in qc/qx/check/*/*) ;; \
-   qc/qx/check/*|qc/qx/quench-limits.qc) continue;; esac; echo \"$f $(sha1sum < \"$f\" 2>&1)\"; done; } > \
-   target/qx-row-reach/files.$$ && mv target/qx-row-reach/files.$$ target/qx-row-reach/files")
-(define (KEY-SH)
-  "p=$1; r=$2; i=$3; shift 3; { [ -z \"$p\" ] || grep -oE \"[(]($p)[^() ]* [0-9]+[)]\" qc/qx/quench-limits.qc; grep \
-   -oE '[a-z0-9-]+' \"$r\" | sort -u > \"$r.words\"; grep -oE \"[(][^() ]+ [0-9]+[)]\" qc/qx/quench-limits.qc | cut \
-   -c2- | cut -d' ' -f1 | grep -xF -f \"$r.words\"; } | tr -d '(' | cut -d' ' -f1 | sort -u > \"$r.rows\"; { awk -v \
-   ps=\"$*\" 'BEGIN { n = split(ps, a, \" \") } { for (i = 1; i <= n; i++) if (index($1, a[i]) == 1) { print; next } \
-   }' \"$i\"; cat \"$r\"; } | sha1sum | cut -c1-16")
+(define (INDEX-SH) (-> () sym)
+  (cat
+    (list (SH-SHA 1)
+      "; mkdir -p target/qx-row-reach && { git ls-files -s | awk '$4 !~ /^qc[/]qx[/]check[/][^/]*$/ && $4 != \
+       \"qc/qx/quench-limits.qc\" { print $4, $2 }'; git status --porcelain --untracked-files=all \
+       --ignore-submodules=all | grep -v '^ T ' | cut -c4- | while read -r f; do case $f in qc/qx/check/*/*) ;; \
+       qc/qx/check/*|qc/qx/quench-limits.qc) continue;; esac; echo \"$f $($H1 < \"$f\" 2>&1)\"; done; } > \
+       target/qx-row-reach/files.$$ && mv target/qx-row-reach/files.$$ target/qx-row-reach/files")))
+(define (KEY-SH) (-> () sym)
+  (cat
+    (list (SH-SHA 1)
+      "; p=$1; r=$2; i=$3; shift 3; { [ -z \"$p\" ] || grep -oE \"[(]($p)[^() ]* [0-9]+[)]\" qc/qx/quench-limits.qc; \
+       grep -oE '[a-z0-9-]+' \"$r\" | sort -u > \"$r.words\"; grep -oE \"[(][^() ]+ [0-9]+[)]\" qc/qx/quench-limits.qc \
+       | cut -c2- | cut -d' ' -f1 | grep -xF -f \"$r.words\"; } | tr -d '(' | cut -d' ' -f1 | sort -u > \"$r.rows\"; { \
+       awk -v ps=\"$*\" 'BEGIN { n = split(ps, a, \" \") } { for (i = 1; i <= n; i++) if (index($1, a[i]) == 1) { \
+       print; next } }' \"$i\"; cat \"$r\"; } | $H1 | cut -c1-16")))
 (define (row-key name lims reads roots) (-> (sym sym (seq sym) (seq sym)) sym)
   (let* ((rf (%symcat (REACH-DIR) name))
          (_ (run-one (list (quote mkdir) (quote -p) (MEMO-DIR) (REACH-DIR))))
@@ -288,10 +300,15 @@
     0
     (let ((n (number-after (quote "alloc") (err-of (%car rs)))) (more (alloc-sum (%cdr rs))))
       (if (if (ran? (%car rs)) (if (< n 0) #f (< -1 more)) #f) (+ n more) -1))))
-(define (measure-of wm a)
+(data (LimitTree bare) (NoLimit (v nil)) (LimitAt (v (pair (pair int (pair sym int)) (pair LimitTree LimitTree)))))
+(define (missing-measure name) (-> (sym) (or bool sym))
+  (if (if (%eq? name (quote startup-ir)) (not (host-has? "valgrind")) #f)
+    "host profiler required: valgrind"
+    (quote not-measured)))
+(define (measure-of wm a) (-> (LimitTree (pair sym int)) Measure)
   (let ((lim (nm-get wm (%car a) 0)) (v (%cdr a)))
     (Measure (%symcat (quote quench-) (%car a))
-      (if (< v 0) (quote not-measured) (if (< lim v) (cat (list (itos v) (quote " > ") (itos lim))) #t)) v lim)))
+      (if (< v 0) (missing-measure (%car a)) (if (< lim v) (cat (list (itos v) (quote " > ") (itos lim))) #t)) v lim)))
 (define (over-limit? m) (match m ((Measure _ v got lim) (if (%eq? v #t) (< got lim) #f))))
 (define (law-of-measure m) (match m ((Measure name v _ _) (Law name v))))
 (define (new-limit p)
