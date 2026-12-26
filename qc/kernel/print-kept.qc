@@ -14,7 +14,7 @@
 (cells ROW-FORM ROW-READ ROW-CALLS ROW-TO ROW-WAS ROW-CODE ROW-BUILT ROW-MAKE)
 (data Was
   (Was (g int) (info int) (places int) (passed (seq Term)) (to (seq Term)) (calls (seq Term)) (relocs (seq Term))
-    (runs (seq Term)) (cuts (seq Term)) (lets (seq Term)) (ops (seq Term))))
+    (runs (seq Term)) (cuts (seq Term)) (lets (seq Term)) (ops (seq Term)) (turn Term)))
 (define (direct-in f) (-> (Fn) (seq sym))
   (rev
     (fold-int
@@ -28,7 +28,7 @@
       (let ((int-of (fn (i) (int-in-term (kid h i)))) (all-of (fn (i) (all-kids (kid h i)))))
         (%cons
           (Was (int-of 0) (int-of 1) (int-of 2) (all-of 3) (all-of 4) (all-of 5) (all-of 6) (all-of 7) (all-of 8)
-            (all-of 9) (all-of 10))
+            (all-of 9) (all-of 10) (kid h 11))
           code)))))
 (define (row-of store k all make) (-> (Store FormKey (Tab (or int sym) int) (-> () Built)) Row)
   (let ((e (was-read store k)))
@@ -39,7 +39,7 @@
 (define (row-found k was code make) (-> (FormKey Was sym (-> () Built)) Row)
   (let ((ns (names-in-order k)) (name (%load k FK-OWN)))
     (match was
-      ((Was _ _ places passed to calls _ _ _ _ _)
+      ((Was _ _ places passed to calls _ _ _ _ _ _)
        (Row k
          (PrintRead name places
            (map (fn (p) (Passed (int-in-term (kid p 0)) (name-again ns (kid p 1)) (int-in-term (kid p 2)))) passed))
@@ -66,10 +66,12 @@
              (z (if (less-handed! names g reads) (sweep! g) 0))
              (c (Compiled (compiled g state calm PIECE-LEAST) (%load b 1) (%load b 2))))
         (begin (row-kept! store r info c) c)))))
+(define (turn-told t) (-> (Turn) (seq int)) (match t ((Turn from n) (list2 from n))))
+(define (turn-again t) (-> (Term) Turn) (Turn (int-in-term (kid t 0)) (int-in-term (kid t 1))))
 (define (row-again r was) (-> (Row Was) Compiled)
   (let ((ns (names-in-order (%load r ROW-FORM))))
     (match was
-      ((Was _ _ _ _ _ _ relocs runs cuts lets ops)
+      ((Was _ _ _ _ _ _ relocs runs cuts lets ops turn)
        (Compiled
          (Code (%load (%load r ROW-FORM) FK-OWN) (%load r ROW-CODE)
            (map
@@ -77,7 +79,8 @@
                (Reloc (int-in-term (kid x 0)) (if (%eq (int-in-term (kid x 1)) 1) #t #f) (name-again ns (kid x 2))
                  (int-in-term (kid x 3)) (int-in-term (kid x 4))))
              relocs)
-           (map (fn (x) (Run (int-in-term (kid x 0)) (int-in-term (kid x 1)))) runs) (map int-in-term cuts))
+           (map (fn (x) (Run (int-in-term (kid x 0)) (int-in-term (kid x 1)))) runs) (map int-in-term cuts)
+           (turn-again turn))
          (named-again ns lets) (named-again ns ops))))))
 (define (row-kept! store r info c) (-> (Store Row int Compiled) int)
   (let ((k (%load r ROW-FORM)) (code (%load c 0)))
@@ -86,7 +89,7 @@
         (map (fn (x) (list (%load x 0) (if (%load x 1) 1 0) (keyed-name k (%load x 2)) (%load x 3) (%load x 4)))
           (%load code 2))
         (map (fn (x) (list (%load x 0) (%load x 1))) (%load code 3)) (%load code 4) (keyed-names k (%load c 1))
-        (keyed-names k (%load c 2)))
+        (keyed-names k (%load c 2)) (turn-told (%load code 5)))
       (%load code 1))))
 (define (row-saved! store r info more code) (-> (Store Row int (seq Term) sym) int)
   (let* ((k (%load r ROW-FORM))

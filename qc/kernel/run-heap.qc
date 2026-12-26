@@ -114,10 +114,7 @@
          (else
            (match (spec-of! r cx v (hole-args r cx fs 0) (quote ()) #f #f)
              ((Spec x key _ _ _ _ _ _ _ _)
-              (begin
-                (gives! r k (fact-at (%load r RN-GIVES) key))
-                (writes! r k (tab-list (%load r RN-WRITES) key))
-                x)))))))
+              (begin (gives! r k (fact-at (%load r RN-GIVES) key)) (writes! r k (writes-of r key)) x)))))))
     (else (quote (quote ())))))
 (define (passed-none? r k) (-> (Run sym) truth)
   (if (pair? (tab-get (%load r RN-PASSED) (call-key k 0))) #t (pair? (tab-get (%load r RN-PASSED) (call-key "c*" 0)))))
@@ -162,21 +159,37 @@
 (define (gone? v) (-> (RVal) truth) (match v ((Gone) #t) (else #f)))
 (define (within r c work) (-> (Run Cx (-> () RVal)) (pair Term RVal))
   (changes r c)
-  (let ((v (work)))
-    (if (gone? v)
-      (let ((rows (%load c CX-ROWS)))
-        (%cons (if (pair? rows) (rows-around (%cdr rows) (cadr (%car rows))) (quote (quote ()))) v))
-      (let ((t (lift-now r c v))) (%cons (rows-around (%load c CX-ROWS) t) v)))))
-(define (rows-around rows t) (let ((used (tab-new 64))) (begin (names-used-now t used) (rows-put rows t used))))
-(define (rows-put rows t used)
-  (fills used)
+  (let* ((v (work)) (t (if (gone? v) (gone-rows c) (let ((x (lift-now r c v))) (rows-around (%load c CX-ROWS) x)))))
+    (%cons (asked-only t (tab-new (names-made t 0))) v)))
+(define (gone-rows c) (-> (Cx) Term)
+  (let ((rows (%load c CX-ROWS))) (if (pair? rows) (rows-around (%cdr rows) (cadr (%car rows))) (constant (quote ())))))
+(define (rows-around rows t) (-> ((seq (pair sym (pair Term nil))) Term) Term)
   (if (%null? rows)
     t
-    (let* ((b (%car rows)) (x (%car b)) (e (cadr b)))
-      (cond
-        ((if (marked1? used x) #f (pure-term? e)) (rows-put (%cdr rows) t used))
-        ((%eq? t x) (begin (names-used-now e used) (rows-put (%cdr rows) e used)))
-        (else (begin (names-used-now e used) (rows-put (%cdr rows) (let-made (list b) t) used)))))))
+    (let ((b (%car rows))) (rows-around (%cdr rows) (if (%eq? t (%car b)) (cadr b) (let-made (list1 b) t))))))
+(define (names-made t n) (-> (Term int) int)
+  (if (pair? t)
+    (if (%eq? (%car t) (quote quote))
+      n
+      (names-made (%cdr t) (names-made (%car t) (if (%eq? (%car t) (quote let)) (%add n 1) n))))
+    n))
+(define (asked-only t used) (-> (Term MarkTab) Term)
+  (fills used)
+  (cond
+    ((sym? t) (begin (mark1! used t) t))
+    ((not (pair? t)) t)
+    (else
+      (case (%car t)
+        ((quote) t)
+        ((fn) (lambda-of (kid t 1) (asked-only (kid t 2) used)))
+        ((let) (let ((b (asked-only (kid t 2) used))) (bound-asked (kid t 1) b used)))
+        (else (map (fn (e) (asked-only e used)) t))))))
+(define (bound-asked bs body used)
+  (fills used)
+  (let ((b (kid bs 0)))
+    (if (if (single? bs) (if (marked1? used (name-or-none (kid b 0))) #f (pure-term? (kid b 1))) #f)
+      body
+      (let-made (map (fn (b) (list (kid b 0) (asked-only (kid b 1) used))) (all-kids bs)) body))))
 (define (names-used-now t used)
   (fills used)
   (cond
@@ -279,7 +292,7 @@
   (let* ((t (%load r RN-DUE)) (is (tab-list t k)) (w (%symcat "*" (at-most-one-place k))))
     (cond
       ((mem? at is) 0)
-      ((%lt DUES-MOST (len is)) (grow! r k at (fact-of r cx v)))
+      ((%lt DUES-MOST (len is)) (grow! r k at (slot-fact r cx k at v)))
       (else
         (begin
           (if (%null? is)
@@ -335,6 +348,10 @@
       (%store ws i v)
       (if (whole-now? v) 0 (begin (emit! r cx (code) (fact-of r cx v)) 0))
       v)))
+(define (self-tok k) (-> (sym) sym) (%symcat "Y" k))
+(define (self-value? k v) (-> (sym RVal) truth) (match v ((Ob x) (%eq? (%load x 0) k)) (else #f)))
+(define (slot-fact r cx k at v) (-> (Run Cx sym sym RVal) RFact)
+  (if (if (%eq? at "4") (self-value? k v) #f) (of-one (self-tok k)) (fact-of r cx v)))
 (define (put! r cx o i v) (-> (Run Cx Obj int RVal) RVal)
   (changes r cx o)
   (let* ((k (%load o 0)) (at (idx i)) (code (fn () (puts-field r o i (lift-now r cx v)))))
@@ -342,7 +359,7 @@
       (gone! r cx (code))
       (begin
         (if (run-same-val? v (Ob o)) 0 (held-now! r v))
-        (if (put-later? r cx o at v) (due! r cx k at v) (grow! r k at (fact-of r cx v)))
+        (if (put-later? r cx o at v) (due! r cx k at v) (grow! r k at (slot-fact r cx k at v)))
         (if (%load cx CX-ONCE) 0 (late! r k at))
         (cond
           ((if (%eq? k STATE-KEY) (%load cx CX-ONCE) (not (is-late? r k at))) (put-known! r cx o i v code))
@@ -408,7 +425,20 @@
       held
       (let ((known (if (%eq? i "*") (quote ()) (ref-held r cx u i))))
         (if (block? known) known (begin (shown! r cx u) (load-unknown! r cx u i t)))))))
-(define (load-unknown! r cx u i t)
+(define (self-only? r k) (-> (Run sym) truth)
+  (begin
+    (told-due! r k)
+    (let ((f (field-known r k "4")))
+      (if (%eq (%car f) 0)
+        (let ((ts (%cdr f))) (if (pair? ts) (if (%null? (%cdr ts)) (%eq? (%car ts) (self-tok k)) #f) #f))
+        #f))))
+(define (self-slot? r cx u i) (-> (Run Cx RVal sym) truth)
+  (if (%eq? i "4")
+    (let ((f (fact-of r cx u)))
+      (if (if (%eq (%car f) 0) (pair? (%cdr f)) #f) (all? (fn (k) (if (one-made? k) (self-only? r k) #f)) (%cdr f)) #f))
+    #f))
+(define (load-unknown! r cx u i t) (changes r cx) (if (self-slot? r cx u i) u (load-facts! r cx u i t)))
+(define (load-facts! r cx u i t)
   (changes r cx)
   (let* ((f (fact-of r cx u))
          (ts (keep block-token? (%cdr f)))
@@ -445,7 +475,7 @@
          (ts (keep (fn (k) (if (block-token? k) (can-hold? r k i) #f)) (%cdr f)))
          (made (not-of-byte ts 115)))
     (begin
-      (each (fn (k) (grow! r k i g)) ts)
+      (each (fn (k) (grow! r k i (if (if (%eq? i "4") (run-same-val? u v) #f) (of-one (self-tok k)) g))) ts)
       (each (fn (k) (late! r k i)) made)
       (wrote! r cx (app (if (any-of? f RK-BLOCK) (list "all") (quote ())) (map (fn (k) (field-of k i)) ts)))
       (begin (ref-told! r cx u i (known-now r cx v)) 0))))

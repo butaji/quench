@@ -19,7 +19,7 @@
 (define (site-in m) (-> (RVal) sym) (match m ((Un _ f _ _ _) (word-first (%cdr f))) (else "")))
 (define (name-shown! r cx u x k) (-> (Run Cx RVal sym sym) int)
   (changes r cx)
-  (let* ((rows (map-rows (%load cx CX-FLOW) (quote ()))) (own (keep (fn (p) (row-of? x (%car p))) rows)))
+  (let* ((rows (names-pairs (%load cx CX-FLOW) (quote ()))) (own (keep (fn (p) (row-of? x (%car p))) rows)))
     (begin
       (%store cx CX-FLOW (fold (fn (p m) (if (row-of? x (%car p)) m (names-put m (%car p) (%cdr p)))) (quote ()) rows))
       (each (fn (p) (field-shown! r cx u k (%slice (%car p) (%add (%byte-len x) 1) (%byte-len (%car p))) (%cdr p))) own)
@@ -29,11 +29,11 @@
   (if (%eq? i "new")
     0
     (begin
-      (grow! r k i (fact-of r cx v))
+      (grow! r k i (if (if (%eq? i "4") (run-same-val? u v) #f) (of-one (self-tok k)) (fact-of r cx v)))
       (mark1! (%load r RN-TOUCHED) (field-of k i))
       (if (%eq? i ONE-OF) (begin (ref-learned! r cx u v) 0) 0))))
 (define (new-names cx) (-> (Cx) (seq (pair sym RVal)))
-  (keep (fn (p) (ends-new? (%car p))) (map-rows (%load cx CX-FLOW) (quote ()))))
+  (keep (fn (p) (ends-new? (%car p))) (names-pairs (%load cx CX-FLOW) (quote ()))))
 (define (ends-new? k) (-> (sym) truth)
   (let ((n (%byte-len k))) (if (%lt 4 n) (%eq? (%slice k (%sub n 4) n) NEW-END) #f)))
 (define (named-new r p) (-> (Run (pair sym RVal)) RVal)
@@ -52,7 +52,7 @@
   (let* ((u (named-new r p)) (x (%slice (%car p) 0 (%sub (%byte-len (%car p)) 4))))
     (if (same-rows? (rows-named ca x) (rows-named cb x)) 0 (begin (shown! r ca u) (shown! r cb u)))))
 (define (rows-named cx x) (-> (Cx sym) (seq (pair sym RVal)))
-  (keep (fn (p) (row-of? x (%car p))) (map-rows (%load cx CX-FLOW) (quote ()))))
+  (keep (fn (p) (row-of? x (%car p))) (names-pairs (%load cx CX-FLOW) (quote ()))))
 (define (same-rows? as bs) (-> ((seq (pair sym RVal)) (seq (pair sym RVal))) truth)
   (if (%eq (len as) (len bs))
     (all?
@@ -66,7 +66,7 @@
       as)
     #f))
 (define (new-rows m) (-> (ValMap) ValMap)
-  (let ((rows (map-rows m (quote ()))))
+  (let ((rows (names-pairs m (quote ()))))
     (fold (fn (p got) (if (new-owned? m (%car p)) (names-put got (%car p) (%cdr p)) got)) (quote ()) rows)))
 (define (new-owned? m k) (-> (ValMap sym) truth)
   (let ((d (key-dot k))) (if (%lt d 1) #f (pair? (names-get m (%symcat (%slice k 0 d) NEW-END))))))
@@ -100,7 +100,7 @@
                 (_
                   (%store cx CX-FLOW
                     (fold (fn (p got) (if (%eq? (%car p) (%symcat x NEW-END)) got (names-put got (%car p) (%cdr p))))
-                      (quote ()) (map-rows flow (quote ())))))
+                      (quote ()) (names-pairs flow (quote ())))))
                 (v (code)))
            (begin (flow-put! cx (%symcat x NEW-END) m) v)))
         (else (code)))
