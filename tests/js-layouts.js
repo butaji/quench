@@ -23,4 +23,6 @@ out.push(sum(new P(1, 2)), set(new P(1, 2), 'x'));
 const many = make(0); for (let i = 0; i < 40; i++) many['k' + i] = i; out.push(sum(many), set(many, 3), many.k39);
 const twice = { a: 1, b: 2, a: 3 }; out.push(sum(twice), Object.keys(twice).join());
 const own = Object.create(make(8)); out.push(sum(own), set(own, 1), Object.keys(own).join());
-console.log(out.join(' '));
+const want = '90000 3 3 11 42 15 3 9 NaN false 3 4 got 6 106 NaN NaN NaN true true 3 x 1 3 39 5 a,b 17 1 a';
+if (out.join(' ') !== want) { console.log(out.join(' ')); process.exit(1); }
+console.log('js layouts ok');
