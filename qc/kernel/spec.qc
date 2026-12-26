@@ -900,7 +900,9 @@
               (ask! st (list (quote memo) (memo-put h key g (%cdr (%cdr hs)) (%load st R-MEMO))))
               (ask! st
                 (list (quote pending)
-                  (%cons (list g h bases body-of (if (%eq line 0) (%load st R-LINE) line) (rev (cadr hs)))
+                  (%cons
+                    (list g h bases body-of (if (%eq line 0) (%load st R-LINE) line) (rev (cadr hs))
+                      (map (fn (s) (term-type st s)) sites))
                     (%load st R-PENDING))))
               (emit st (call-of g sites)))))))))
 (define (hole-base s named)
@@ -912,7 +914,8 @@
 (define (spec-unit st u)
   (begin
     (ask! st (list (quote unit) (%car u) (nth4 u) (nth4 (%cdr u))))
-    (let* ((names (map (fn (b) (name-like! st b b)) (caddr u))) (body ((cadddr u) names)))
+    (let* ((names (map2 (fn (b r) (name-new! st r (ctor-prefix b b))) (caddr u) (nth4 (%cdr (%cdr u)))))
+           (body ((cadddr u) names)))
       (if (%null? (%load st R-CAPTURES))
         (ask! st (list (quote defs) (%cons (list (%car u) names body (cadr u)) (%load st R-DEFS))))
         (fail (quote unused-closure))))))
