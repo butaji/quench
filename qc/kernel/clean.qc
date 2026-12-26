@@ -637,7 +637,7 @@
 (define (unsaid-shape s) (if (atom-shape? s) (list (quote is) 0) s))
 (define (leaf-param st p)
   (let ((s (leaf-shape (hm-or (%load st R-SHAPES) p (quote none)))))
-    (if (pair? s) (let ((r (name-like! st (quote r) p))) (%cons r (opened-shape st p s r))) (list p))))
+    (if (pair? s) (let ((r (name-part! st (quote r) p (leaf-path s)))) (%cons r (opened-shape st p s r))) (list p))))
 (define (unpacked st ps body s)
   (if (%null? ps) (leaf st body s) (nest-lets (%cdr (%car ps)) (unpacked st (%cdr ps) body s))))
 (define (opened-shape st x s r)
