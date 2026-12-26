@@ -85,12 +85,12 @@
     ((Taken _ g to) (match l ((Holds _ f m) (taken! st f m g to acc)) (else (queue-pair st l u acc))))
     (else (queue-pair st l u acc))))
 (define (queue-pair st l u acc) (-> (State Type Type Pairs) Pairs)
-  (if (settled? st l u) acc (%cons (%cons l u) acc)))
+  ;; Only a recorded edge can be reused here. Decide inertness once in
+  ;; step!, after run! resolves the current region roots.
+  (let ((t (%load (%load st S-COUNTS) C-PAIRS)) (k (pair-key l u)))
+    (if (%eq (%load t (set-place t k)) k) acc (%cons (%cons l u) acc))))
 (define (all-pairs st ts t flip more) (-> (State (seq Type) Type truth Pairs) Pairs)
   (fold (if flip (fn (x acc) (pending st t x acc)) (fn (x acc) (pending st x t acc))) more ts))
-(define (settled? st l u) (-> (State Type Type) truth)
-  (if (inert-pair? l u) #t
-      (let ((t (%load (%load st S-COUNTS) C-PAIRS)) (k (pair-key l u))) (%eq (%load t (set-place t k)) k))))
 (define (markless? l) (-> (Type) truth)
   (match l ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Below _ _) #t) ((Open _ _) #t) ((Record _ _ _ _ _) #t) ((Union _ n _) (not (%eq? n (quote part)))) ((Cell _ a b) (if (markless? a) (markless? b) #f)) (else #f)))
 (define (met! st l u more) (-> (State Type Type Pairs) Pairs)
