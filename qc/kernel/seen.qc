@@ -110,17 +110,36 @@
     ((%eq TARGET-OS OS-MAC) (begin (os-guard code (paged n) 5) (os-icache-flush code n)))
     ((%eq TARGET-ARCH ARCH-ARM64) (os-c (%add page ARM-FLUSH) (os-ready (%cons code (%cons n (quote ()))))))
     (else 0)))
+(define (met-told out code n at end aims) (-> (sym int int int int (-> ((-> (int) int) int int int) int)) never)
+  (let ((owner (blank-at (%add n 4))) (met (blank-at n)) (all (%alloc 1)))
+    (begin
+      (%store all 0 (quote ()))
+      (%write 4 owner 1)
+      (each-place (fn (p i _ _) (begin (%write 4 (%add owner (%and p -4)) (%add i 1)) 0)) at end 0)
+      (each-place
+        (fn (p i sites k)
+          (begin
+            (if (trap-left? (%add code p)) 0 (%write 1 (%add met i) 1))
+            (aims (fn (to) (begin (if (trap-left? (%add code to)) 0 (%write 1 (%add met (piece-back owner to)) 1)) 0)) p
+              sites k)))
+        at end 0)
+      (each-place
+        (fn (_ i _ _)
+          (if (%eq (%read 1 (%add met i)) 0)
+            0
+            (begin (%store all 0 (%cons " " (%cons (%sys-text i) (%load all 0)))) 0)))
+        at end 0)
+      (let* ((t (%symbytes (%cons "(" (%cons (%symbytes (%load all 0)) (%cons ")" (quote ()))))))
+             (fd (os-file out TO-WRITE)))
+        (begin (write-at fd (os-text t) (%byte-len t) 0) (%exit 0))))))
 (define (seen-in out from own go) (-> (sym sym sym (-> () never)) never)
   (let* ((code (%get64 from HEAD-CODE-AT))
          (n (%get64 from HEAD-CODE))
          (at (os-text own))
          (end (%add at (%byte-len own)))
-         (all (%alloc 1))
          (page (trapped! code n))
-         (aims (fn (go p sites k) (each-aim go code n p sites k)))
-         (ended (%bytes-new 8)))
+         (aims (fn (go p sites k) (each-aim go code n p sites k))))
     (begin
-      (%store all 0 (quote ()))
       (each-place
         (fn (p _ sites k) (begin (trap-set! (%add code p)) (aims (fn (to) (trap-set! (%add code to))) p sites k))) at
         end 0)
@@ -129,33 +148,7 @@
         (cond
           ((%lt child 0) (quit "cannot fork"))
           ((%eq child 0) (go))
-          (else
-            (let ((owner (blank-at (%add n 4))) (met (blank-at n)))
-              (begin
-                (wait-for child ended)
-                (if (%eq (%and (%get32 ended 0) KILLED-BY) 0)
-                  0
-                  (quit "the program that shows what a run enters failed"))
-                (%write 4 owner 1)
-                (each-place (fn (p i _ _) (begin (%write 4 (%add owner (%and p -4)) (%add i 1)) 0)) at end 0)
-                (each-place
-                  (fn (p i sites k)
-                    (begin
-                      (if (trap-left? (%add code p)) 0 (%write 1 (%add met i) 1))
-                      (aims
-                        (fn (to)
-                          (begin (if (trap-left? (%add code to)) 0 (%write 1 (%add met (piece-back owner to)) 1)) 0))
-                        p sites k)))
-                  at end 0)
-                (each-place
-                  (fn (_ i _ _)
-                    (if (%eq (%read 1 (%add met i)) 0)
-                      0
-                      (begin (%store all 0 (%cons " " (%cons (%sys-text i) (%load all 0)))) 0)))
-                  at end 0)
-                (let* ((t (%symbytes (%cons "(" (%cons (%symbytes (%load all 0)) (%cons ")" (quote ()))))))
-                       (fd (os-file out TO-WRITE)))
-                  (begin (write-at fd (os-text t) (%byte-len t) 0) (%exit 0)))))))))))
+          (else (begin (waited-for child KILLED-BY) (met-told out code n at end aims))))))))
 (define (seen-asked args) (-> ((seq sym)) int)
   (let* ((run (word-at args 0)) (own (whole-file (word-at args 1))) (out (word-at args 2)) (fd (os-file run TO-READ)))
     (if (%lt fd 0)
