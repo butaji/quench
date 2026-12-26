@@ -896,6 +896,7 @@
           (emit st (call-of (caddr hit) sites))
           (let ((g (key-name (if (sym? gives) gives (quote f)) key h)))
             (begin
+              (row-named! st g (id-row st (cadr made)))
               (ask! st (list (quote memo) (memo-put h key g (%cdr (%cdr hs)) (%load st R-MEMO))))
               (ask! st
                 (list (quote pending)

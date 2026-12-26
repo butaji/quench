@@ -930,7 +930,7 @@
  (type constrows (seq (pair sym rterm)))
  (type constkeys (or nil (pair int (seq (pair sym rterm))) (block (rest constkeys))))
  (type lastfacts (or nil (pair rterm (pair snst nil))))
- (type trow (or sym (pair sym int)))
+ (type trow (or sym (pair sym (pair int (or nil trow)))))
  (type namerows (seq (pair (or sym int) trow)))
  (type namerowmap (or nil (pair int (seq (pair sym trow))) (block (rest namerowmap))))
  (type rowtrie (or (pair (lits leaf) namerows) (pair rowtrie rowtrie)))
