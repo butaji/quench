@@ -157,6 +157,7 @@
 (define (called-once! w go) (-> (Warm (-> (JSValue JSValue JSValue) int)) int) 0)
 (define (turned-once! p go) (-> (Spot (-> (Env) int)) int) 0)
 (define (tier1-wrap! w tick) (-> (Warm (-> () bool)) int) (fills w) (begin (%store w 0 (tried w (%load w 0) tick)) 0))
+(define (tier1-spot-wrap! p tick) (-> (Spot (-> () bool)) int) 0)
 (define (tried w light tick) (-> (Warm Routine (-> () bool)) Routine)
   (fills w)
   (fn (env home cb)

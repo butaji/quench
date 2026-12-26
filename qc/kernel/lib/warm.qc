@@ -676,15 +676,20 @@
   (let ((wider
           (fn ()
             (if (%eq (%load made 1) ROOM-SHORT)
-              (later! heat BY-TURN-AGAIN (%addr p) (fn () (quote ())) (fn (_) (turned-wide heat p other unit)))
+              (begin
+                (later! heat BY-TURN-AGAIN (%addr p) (fn () (quote ())) (fn (_) (turned-wide heat p other unit)))
+                (begun heat))
               0))))
     (begin
       (%store p 1 1)
       (entered p main other)
       (if (%le BY-CALL-AGAIN way)
         (wider)
-        (later! heat BY-TURN-AGAIN (%addr p) (fn () (%load made 0))
-          (fn (main) (if (%lt 0 main) (begin (entered p main other) (wider)) 0)))))))
+        (begin
+          (later! heat BY-TURN-AGAIN (%addr p) (fn () (%load made 0))
+            (fn (main) (if (%lt 0 main) (begin (entered p main other) (wider)) 0)))
+          (tier1-spot-wrap! p (fn () (tier1-tick heat)))
+          (begun heat))))))
 (define (turned-wide heat p other unit)
   (changes heat)
   (fills p)

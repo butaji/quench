@@ -454,6 +454,7 @@
 (define (called-once! w go) (-> (Warm (-> (WVal WVal WVal) int)) int) 0)
 (define (turned-once! p go) (-> (Spot (-> (Frame) int)) int) 0)
 (define (tier1-wrap! w tick) (-> (Warm (-> () bool)) int) 0)
+(define (tier1-spot-wrap! p tick) (-> (Spot (-> () bool)) int) 0)
 (define (sampled heat w)
   (changes heat)
   (fills w)
