@@ -300,6 +300,7 @@
     ((jones-qc) (check-laws (jones-qc)))
     ((jones-lua) (check-laws (jones-lua)))
     ((jones-js) (check-laws (jones-js)))
+    ((jones-proof) (check-laws (jones-proof)))
     ((growth-laws) (check-laws (growth-laws)))
     ((mix-cases) (check-laws (mix-case-run)))
     ((awfy-p1) (check-laws (awfy-p1-laws)))
@@ -375,7 +376,8 @@
 (define (push-row? w) (-> (sym) bool) (any? (fn (l) (match l ((Row name _ _) (%eq? name w)))) (ROWS)))
 (define (law-word? w)
   (case w
-    ((mix-laws projection-laws pure-core cache-versions jones-laws jones-qc jones-js jones-group shape-group ts-laws)
+    ((mix-laws projection-laws pure-core cache-versions jones-laws jones-qc jones-js jones-proof jones-group shape-group
+       ts-laws)
      #t)
     (else (if (push-row? w) #t (pair? (residual-groups-for w))))))
 (define (till-law ws) (-> ((seq sym)) (seq sym))
