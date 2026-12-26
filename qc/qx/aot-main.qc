@@ -77,7 +77,7 @@
 (define (finished out image texts) (-> (sym sym (seq (pair sym (seq sym)))) sym)
   (if (if (%null? texts) (elf-alone?) #f)
     (let ((r (program! out (elf-of image)))) (if (%eq? r 0) "" (%sys-text r)))
-    (packed-out out (%cons (list "*" image) texts))))
+    (packed-out out (%cons (list "*" (packed-image image)) texts))))
 (define (packed-out out texts) (let ((r (pack-texts! out (own "aot-seed") texts))) (if (%eq? r 0) "" (%sys-text r))))
 (define (asked-whole whole keeps output to)
   (match output
