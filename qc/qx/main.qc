@@ -685,6 +685,11 @@
                (fail (cat (list "no program shows what a run enters, for " (%sys-text lang))))
                (app (in "qc/qx/first" (cat (list (%sys-text lang) "-main*"))) tests)))))
     (case lang ((lua) (shown (in "tests" "lua-*.lua"))) ((js) (shown (in "tests" "js-*.js"))) (else (quote ())))))
+(define SEEN-AT-ONCE 24)
+(define (seen-jobs runs) (-> ((seq (seq str))) (seq (seq str)))
+  (if (%null? runs)
+    runs
+    (%cons (%cons (seen-exe) (concat (take runs SEEN-AT-ONCE))) (seen-jobs (drop runs SEEN-AT-ONCE)))))
 (define (runtime-image file recipe names world training) (-> (str data (seq sym) sym (seq str)) str)
   (memo (IMAGES) file
     (fn (tmp path)
@@ -696,7 +701,9 @@
                (run-image (mix-print-image)
                  (list (list (bared (realize recipe)) names) world (fingerprint-for #f tree-text) prelude
                    (printed-dir! (by!)) tmp (list (ready-exe) tmp shown) outs
-                   (map-pair (fn (way out) (app (list (seen-exe) shown (%symcat tmp ".parts") out) way)) ways outs)))))
+                   (seen-jobs
+                     (map-pair (fn (way out) (app (list shown (%symcat tmp ".parts") out) (app way (list "--")))) ways
+                       outs))))))
         (begin
           (each remove-file (%cons shown outs))
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))

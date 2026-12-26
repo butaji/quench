@@ -522,12 +522,15 @@
           (begin
             (made-at-top fx n)
             (each (fn (c) (loop-args fx c)) cs)
-            (each-target fx (keep (fn (c) (not (bit? fx c DCALL))) (%load (%load fx IDS) CALLS)) (fn (l) (keep-apart fx l))))
+            (each-target fx (keep (fn (c) (not (bit? fx c DCALL))) (%load (%load fx IDS) CALLS))
+              (fn (l) (keep-apart fx l))))
           0)
         (each (fn (c) (decide-memo fx c)) cs)
         (each (fn (g) (each (fn (c) (gen-remade fx c)) (%load at g))) gs)
         (share-walks fx n)
-        (if (ungiven? fx) (each-target fx (keep (fn (c) (residual? fx c)) (%load (%load fx IDS) CALLS)) (fn (l) (drop-unwanted fx l))) 0)
+        (if (ungiven? fx)
+          (each-target fx (keep (fn (c) (residual? fx c)) (%load (%load fx IDS) CALLS)) (fn (l) (drop-unwanted fx l)))
+          0)
         (each (fn (c) (stay fx c)) (%load (%load fx IDS) CALLS))
         ;; A local drain can empty both queues while invalidating the
         ;; growth analysis. Only a quiet full round certifies convergence.
