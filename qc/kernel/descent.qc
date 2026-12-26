@@ -195,10 +195,7 @@
     ((is-name? (%car ps) (%car as)) (same-again? fx (%cdr ps) (%cdr as) #t))
     ((av-known? fx (%car ps)) #f)
     (else (same-again? fx (%cdr ps) (%cdr as) met))))
-(define (av-known? fx p)
-  (if (run-time? fx p)
-    #f
-    (begin (int! fx VISIT (%add (%load (%load fx NUMS) VISIT) 1)) (av-static? fx (%load (%load (%load fx AVS) A1) p)))))
+(define (av-known? fx p) (if (run-time? fx p) #f (av-static? fx (%load (%load (%load fx AVS) A1) p))))
 (define (decide-memo fx c) (if (if (returns? fx c) #t (turns-forever? fx c)) (set-bit fx c MEMO) (decide-turn fx c)))
 (define (turns-forever? fx c)
   (if (if (ungiven? fx) (not (bit? fx c CTX)) #f)

@@ -1747,6 +1747,11 @@
 ;; middle of one.
 (seg-room (fn (stack how) (let ((r (os-guard (%add stack 16384) 49152 how))) (gc-set S-ROOM (if (%eq how 0) 0 stack)))))
 (seg-room-shut (fn () (let ((s (gc-st S-ROOM))) (if (%eq s 0) 0 (seg-room s 0)))))
+(os-stack-room?
+  (fn ()
+    (if (%eq (gc-st S-ROOM) 0)
+      (let ((s (gc-st S-SEG))) (if (%eq s 0) #t (%le (%add (seg-stack s) (%add SEG-PAGE SEG-ROOM)) (%here))))
+      #f)))
 (seg-overflow
   (fn (u)
     (let ((z (%poke (gc-at S-SPARE) (%block-at 0 0)))
@@ -1828,7 +1833,8 @@
           (sig os-cwd (-> () sym))
           (sig os-sig-ignore (-> (int) int))
           (sig os-map-code (-> (int int int int) int))
-          (sig os-c-named (-> (sym) int)))))
+          (sig os-c-named (-> (sym) int))
+          (sig os-stack-room? (-> () truth)))))
 (os-named
   (fn (t make)
     (let ((b (os-texts-kept))

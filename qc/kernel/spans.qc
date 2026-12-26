@@ -137,7 +137,7 @@
     ((%eq? (%car t) (quote quote)) #f)
     (else (fold-term (fn (x yes) (if yes #t (sn-reads? xs x))) #f t))))
 (define (sn-own-name? x) (case (%symbyte x 0) ((37 40 61 63) #f) (else #t)))
-(define (sn-listed? a b) (-> (_ _) truth)
+(define (sn-listed? a b)
   (cond
     ((%eq? a b) #t)
     ((pair? a) (if (pair? b) (if (sn-listed? (%car a) (%car b)) (sn-listed? (%cdr a) (%cdr b)) #f) #f))
@@ -643,7 +643,7 @@
   (if (pair? as)
     (let ((r (sn-walk st s env (%car as)))) (sn-args st (%cdr r) env (%cdr as) (%cons (%car r) got)))
     (%cons (rev got) s)))
-(define (given-fact gives) (-> (data) snfact)
+(define (given-fact gives)
   (case gives
     ((bit) SN-BIT)
     ((size) SN-SIZE)

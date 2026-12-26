@@ -49,10 +49,7 @@
        (begin (int-at! fx TOPS x 2) (ints! fx OWN (%cons x (%load (%load fx IDS) OWN)))))
       ((ungiven? fx) (int-at! fx TOPS x 1))
       (else (ints! fx LOOSE (%cons x (%load (%load fx IDS) LOOSE)))))))
-(define (fixed-av? fx a)
-  (if (dyn? a)
-    0
-    (if (%null? (cadr a)) (begin (int! fx VISIT (%add (%load (%load fx NUMS) VISIT) 1)) (av-static? fx a)) 0)))
+(define (fixed-av? fx a) (if (dyn? a) 0 (if (%null? (cadr a)) (av-static? fx a) 0)))
 (define (users-of fx root)
   (let ((us (arr (%len (%load (%load fx COLS) TOPS)) (quote ()))))
     (begin
@@ -366,7 +363,7 @@
   (if (if (pair? ps) (pair? as) #f) (if (%eq? (%car ps) t) (%car as) (arg-for (%cdr ps) (%cdr as) t)) t))
 (define (pin? e) (if (tag? e (quote %rec)) (tag? (part e 2) (quote quote)) (pin-pair? e)))
 (define (pin-pair? e) (if (tag? e (quote %cons)) (if (literal? (part e 1)) (literal? (part e 2)) #f) #f))
-(define (cut-top t) (-> (data) data)
+(define (cut-top t)
   (cond
     ((tag? t (quote let))
      (list (quote let) (keep-fns (map (fn (b) (list (%car b) (with-records (cadr b)))) (let-binds (part t 1))))

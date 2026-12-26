@@ -427,7 +427,7 @@
     (else 0)))
 (define NO-BITS (%cons 0 (quote ())))
 (define (bits-or acc b) (if (%eq b 0) acc (%cons (%or (%car acc) b) (%cdr acc))))
-(define (tree-bits t acc) (-> (_ (pair int StrTree)) (pair int StrTree))
+(define (tree-bits t acc)
   (if (pair? t)
     (let ((h (%car t)))
       (cond
@@ -436,7 +436,7 @@
         ((%eq? h (quote method)) (items-bits t (str-bits (kid t 2) acc)))
         (else (items-bits t acc))))
     acc))
-(define (str-bits s acc) (-> (_ (pair int StrTree)) (pair int StrTree))
+(define (str-bits s acc)
   (if (if (%eq? (%kind s) (quote sym)) (if (%eq? s #t) #f (not (%eq? s #f))) #f)
     (%cons (%or (%car acc) (fact-bit s)) (str-note (%cdr acc) s))
     acc))

@@ -101,7 +101,7 @@
           (names-changed wholes
             (list (quote let) (map (fn (x) (list x (%load (top-at tops x) 2))) copies)
               (list (quote let) (rev bs) tail)))))))))
-(define (program-parts under inner) (-> ((seq data) data) (seq data))
+(define (program-parts under inner)
   (match (set-layers (once-named inner (names-seen under) 1))
     ((Layers bs tail)
      (let* ((cut (%cons (rev under) (parts-cut bs)))
@@ -119,7 +119,7 @@
   (list (quote print-joined) (concat-map part-exports parts) (map (fn (p) (kid p 1)) parts) files))
 (define (in-parts? program world)
   (if (if (%null? world) (own-under? program) #f) (< (* 2 PART-NODES) (nodes-of (kid program 2) 0)) #f))
-(define (printed-in-parts! host dir out program host-pre?) (-> (str str str data truth) int)
+(define (printed-in-parts! host dir out program host-pre?)
   (let* ((tool (list (%symcat host "by.quench") (%symcat dir "by.img")))
          (more (list (printed-dir! dir)))
          (parts (program-parts (all-kids (bared (kid program 1))) (bared (kid program 2))))

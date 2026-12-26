@@ -16,7 +16,7 @@
       ((%eq? w "%float") (list (quote %said-float) e))
       ((%eq (%find w "%below" 0) 0) (list (quote %said-below) e (sn-number w 6 0)))
       (else e))))
-(define (stated-in t) (-> (data) rterm)
+(define (stated-in t)
   (if (pair? t)
     (case (%car t)
       ((quote) (list (quote quote) (kid t 1)))

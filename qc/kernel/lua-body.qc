@@ -9,7 +9,7 @@
       ((Jump k _ _) (if (%eq? k (quote endline)) (plain-list? (%cdr ss)) #f))
       ((Local _ _ marks) (if (%null? (tbc-name marks)) (plain-list? (%cdr ss)) #f))
       (else (plain-list? (%cdr ss))))))
-(define (has-return? t) (-> (_) truth)
+(define (has-return? t)
   (cond
     ((not (pair? t)) #f)
     ((%eq? (%car t) (quote return)) #t)

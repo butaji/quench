@@ -410,6 +410,10 @@
                      (if (typed-read? st) (read-gives! st w) (word-gives! st w)))))
                 ((%as-block)
                  (let ((v (var! st op))) (begin (use! st t (Tested (fresh! st) (is-kind! st 16) v) op 0 e) v)))
+                ((%seg-exit)
+                 (begin
+                   (use! st t (Arrow (fresh! st) (list1 (kinds! st 1)) (exits! st) (raised! st)) op 0 e)
+                   (never! st)))
                 ((%copy)
                  (let ((v (var! st (quote copy))))
                    (begin (below! st t (Tested (fresh! st) (test! st (quote copy) (fn (i) (IsCopy i))) v)) v)))

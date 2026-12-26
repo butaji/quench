@@ -114,6 +114,14 @@
       (else #f))
     #f))
 ;; What an instruction reads, without a list of it.
+(define (skip-fcmp-a? v) (-> (Ins) truth)
+  (if (arm64?) (if (op-is? v (quote fcmp)) (if (fzero? (i-b v)) #f (fzero? (i-a v))) #f) #f))
+(define (skip-read-b? v) (-> (Ins) truth)
+  (cond
+    ((if (none? (i-b v)) #t (imm? v (i-b v))) #t)
+    ((if (%le 0 (high-test v)) #t (head-test? v)) #t)
+    ((by-const? v) #t)
+    (else (if (arm64?) (if (op-is? v (quote fcmp)) (fzero? (i-b v)) #f) #f))))
 (define (each-read go g v)
   (case (i-op v)
     ((load store fill)
@@ -124,14 +132,7 @@
     ((sym word func const fconst fheld param) 0)
     ((call call_indirect tail) (begin (each (fn (x) (each-kept go g x)) (i-args v)) (each-kept go g (i-a v))))
     (else
-      (begin
-        (each-read-of go g (i-a v))
-        (if
-          (if (none? (i-b v))
-            #t
-            (if (imm? v (i-b v)) #t (if (%le 0 (high-test v)) #t (if (head-test? v) #t (by-const? v)))))
-          0
-          (each-read-of go g (i-b v)))))))
+      (begin (if (skip-fcmp-a? v) 0 (each-read-of go g (i-a v))) (if (skip-read-b? v) 0 (each-read-of go g (i-b v)))))))
 (define (each-read-of go g x)
   (cond ((none? x) 0) ((konst-is? x (RAISE)) 0) ((folded? x) (each-read go g x)) (else (go x))))
 (define (each-kept go g x) (if (if (none? x) #t (made-again? g x)) 0 (each-read-of go g x)))
@@ -388,7 +389,7 @@
   (case (i-op v)
     ((call call_indirect tail) (if (in-place? v) 0 (args-wish! (i-args v) (arg-regs (i-args v)))))
     ((ret) (hint! (i-a v) (give-reg (i-a v))))
-    ((iadd isub addv subv imul band bor bxor ineg)
+    ((iadd isub addv subv imul band bor bxor ineg fadd fsub fmul fdiv sqrt floor fdemote fpromote)
      (if (%eq (%load v I-HINT) NO-REG) 0 (hint! (i-a v) (%load v I-HINT))))
     ((ishl ushr sshr)
      (begin

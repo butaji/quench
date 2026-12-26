@@ -138,14 +138,14 @@
 (define (at-id t i) (-> (Tree int) Slot) (tree-get t i NO-NAME))
 (define (put-id t i v) (-> (Tree int Slot) Tree) (tree-put t i NO-NAME v))
 (define (bind-val t x v) (-> (Tree sym Val) Tree) (put-name t x (Bound v)))
-(define (ag-rest d) (-> (data) (seq data)) (if (pair? d) (all-kids (%cdr d)) (quote ())))
-(define (ag-bound b) (-> (data) sym) (name-or-none (kid b 0)))
-(define (ag-place t i) (-> (data int) int) (let ((x (kid t i))) (if (%eq? (%kind x) (quote int)) x -1)))
+(define (ag-rest d) (if (pair? d) (all-kids (%cdr d)) (quote ())))
+(define (ag-bound b) (name-or-none (kid b 0)))
+(define (ag-place t i) (let ((x (kid t i))) (if (%eq? (%kind x) (quote int)) x -1)))
 (define (ag-next j) (-> (Judge) int) ((%load j J-NEXT)))
 (define (ag-thing j) (-> (Judge) Val) (Thing (ag-name j)))
 (define (ag-pure? h) (-> (sym) truth) (if (%eq? h (quote %cons)) #f (%eq? (op-acts h) (quote total))))
-(define (ag-equal? a b) (-> (data data) truth) (if (%eq? a b) #t (if (equal? a b) #t #f)))
-(define (ag-heap? v) (-> (data) truth) (case (%kind v) ((list nil) #t) (else #f)))
+(define (ag-equal? a b) (if (%eq? a b) #t (if (equal? a b) #t #f)))
+(define (ag-heap? v) (case (%kind v) ((list nil) #t) (else #f)))
 (define (ag-bit b) (-> (truth) Val) (Known (if b 1 0)))
 (define (ag-made j h as) (-> (Judge sym (seq Val)) Val)
   (let* ((k (ag-made-key h as))
@@ -239,7 +239,7 @@
   (match a
     ((Known v) (ag-bit (%null? v)))
     (else (match (ag-kind-val j a as) ((Known k) (ag-bit (%eq? k (quote nil)))) (else (ag-made j (quote %null?) as))))))
-(define (ag-other-half first? c ps) (-> (truth data (seq Val)) (seq Val))
+(define (ag-other-half first? c ps)
   (if (%null? ps)
     ps
     (let ((a (%car ps)) (b (last-from (%car ps) (%cdr ps))))
@@ -281,7 +281,7 @@
     ((Cell i) (match b ((Cell n) (%eq i n)) (else #f)))
     ((Shut i _ _ _) (match b ((Shut n _ _ _) (%eq i n)) (else #f)))))
 (define (ag-twins? as bs) (-> ((seq Val) (seq Val)) truth) (same-lists? ag-twin? as bs))
-(define (ag-run j t env k known) (-> (Judge data Tree (seq Frame) (seq Told)) Stop)
+(define (ag-run j t env k known)
   (if (ag-spent? j)
     (Lost (quote too-long))
     (cond
@@ -289,7 +289,7 @@
        (let ((v (ag-look j t env))) (if (%null? v) (Lost (%symcat (quote unset:) t)) (ag-give j (%car v) k known))))
       ((not (pair? t)) (ag-give j (Known t) k known))
       (else (ag-form j t env k known)))))
-(define (ag-form j t env k known) (-> (Judge data Tree (seq Frame) (seq Told)) Stop)
+(define (ag-form j t env k known)
   (let ((h (kid t 0)))
     (cond
       ((%eq? h (quote quote)) (ag-give j (Known (kid t 1)) k known))
@@ -305,7 +305,7 @@
           (ag-parts j h (quote ()) (ag-rest t) env k known)
           (ag-parts j (quote call) (quote ()) (all-kids t) env k known))))))
 ;; A test that always ends and changes nothing: a length is asked only of what was found to be a block.
-(define (ag-idle? t blocks) (-> (data (seq sym)) truth)
+(define (ag-idle? t blocks)
   (cond
     ((not (pair? t)) #t)
     ((%eq? (%car t) (quote quote)) #t)
@@ -317,7 +317,7 @@
     ((op-head? (%car t)) (if (ag-pure? (%car t)) (all? (fn (x) (ag-idle? x blocks)) (ag-rest t)) #f))
     (else #f)))
 ;; Both sides are compared without the choices that choose nothing: followed, each of them doubles what comes after it.
-(define (ag-unasked t) (-> (data) data)
+(define (ag-unasked t)
   (cond
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)
@@ -326,7 +326,7 @@
         (if (if (ag-exact? u (quote if) 4) (if (ag-equal? (kid u 2) (kid u 3)) (ag-idle? (kid u 1) (quote ())) #f) #f)
           (kid u 2)
           u)))))
-(define (ag-block-asked t) (-> (data) (seq sym))
+(define (ag-block-asked t)
   (let ((a (kid t 1)) (b (kid t 2)))
     (if
       (if (ag-exact? t (quote %eq?) 3)
@@ -336,7 +336,7 @@
         #f)
       (list1 (name-or-none (kid a 1)))
       (quote ()))))
-(define (ag-fn? b) (-> (data) truth) (%eq? (kid (kid b 1) 0) (quote fn)))
+(define (ag-fn? b) (%eq? (kid (kid b 1) 0) (quote fn)))
 (define (ag-late bs) (-> ((seq data)) (seq data)) (keep (fn (b) (not (ag-fn? b))) bs))
 (define (ag-ahead j bs env) (-> (Judge (seq data) Tree) Tree)
   (if (%null? bs)
@@ -347,7 +347,7 @@
           ((not (sym? x)) env)
           ((ag-fn? (%car bs)) (put-name env x (Late (ag-next j) (syms-in (kid e 1)) (kid e 2))))
           (else (put-name env x (Unset))))))))
-(define (ag-binds j bs body env k known) (-> (Judge (seq data) data Tree (seq Frame) (seq Told)) Stop)
+(define (ag-binds j bs body env k known)
   (if (%null? bs)
     (ag-run j body env k known)
     (let ((x (kid (%car bs) 0)))
@@ -462,7 +462,7 @@
              (else result))))))
     (else (Many))))
 (define (ag-keep-end j i e) (-> (Judge int Ends) int) ((%load j J-KEEP-END) i (Ending e)))
-(define (ag-ends j t env seen) (-> (Judge data Tree Tree) Ends)
+(define (ag-ends j t env seen)
   (cond
     ((if (ag-spent? j) #t (%lt ((%load j J-LOOK) 0) 1)) (Many))
     ((sym? t) (ag-ends-name j t env))
@@ -479,7 +479,7 @@
         ((Two _ p q) (ag-half-end p q))
         ((Thing x) (match ((%load j J-KIND) x) ((Sort k _) (if (ag-negative? k) (Is x) (OfKind k))) (else (Is x))))
         (else (Many))))))
-(define (ag-ends-form j t h env seen) (-> (Judge data data Tree Tree) Ends)
+(define (ag-ends-form j t h env seen)
   (let ((at (fn (i) (ag-ends j (kid t i) env seen))))
     (cond
       ((%eq? h (quote if)) (ag-join (at 2) (at 3)))
@@ -491,7 +491,7 @@
       ((%eq? h (quote begin)) (Many))
       ((%eq? h (quote %cons)) (ag-half-end (ag-end-val j (at 1)) (ag-end-val j (at 2))))
       (else (ag-ends-call j t h env seen)))))
-(define (ag-ends-call j t h env seen) (-> (Judge data data Tree Tree) Ends)
+(define (ag-ends-call j t h env seen)
   (cond
     ((op-head? h) (let ((k (ag-op-kind h))) (if (%eq? k (quote none)) (Many) (OfKind k))))
     ((sym? h) (let ((f (ag-look j h env))) (if (%null? f) (Many) (ag-tail-call j (%car f) (ag-rest t) env seen))))
@@ -506,7 +506,7 @@
     ((Halfway first c) (ag-half-pair j first c))
     ((Is x) (Thing x))
     (else (ag-thing j))))
-(define (ag-end-bind j b env seen) (-> (Judge data Tree Tree) Tree)
+(define (ag-end-bind j b env seen)
   (let ((x (kid b 0)) (e (kid b 1)))
     (cond
       ((not (sym? x)) env)
@@ -517,9 +517,9 @@
       ((%eq? (%car e) (quote fn)) (bind-val env x (ag-kinded j (quote fn))))
       (else
         (bind-val env x (if (%lt (%load j J-MODE) 1) (ag-op-val j (%car e)) (ag-end-val j (ag-ends j e env seen))))))))
-(define (ag-op-val j h) (-> (Judge data) Val)
+(define (ag-op-val j h)
   (let ((k (if (op-head? h) (ag-op-kind h) (quote none)))) (if (%eq? k (quote none)) (ag-thing j) (ag-kinded j k))))
-(define (ag-half-only first c w) (-> (int data data) Ends)
+(define (ag-half-only first c w)
   (if (pair? w) (if (ag-equal? c (if (%eq first 1) (%car w) (%cdr w))) (Halfway first c) (OfKind (quote list))) (Many)))
 (define (ag-join a b) (-> (Ends Ends) Ends)
   (match a
@@ -547,7 +547,7 @@
        ((OfKind d) (ag-same-kind k d))
        (else (Many))))
     (else (Many))))
-(define (ag-join-only a v b) (-> (Ends data Ends) Ends)
+(define (ag-join-only a v b)
   (match b
     ((Loop _) a)
     ((Halfway f2 c) (ag-half-only f2 c v))
@@ -560,7 +560,7 @@
     ((Either _ _) (ag-join b a))
     ((OfKind _) (ag-join (OfKind (%kind v)) b))
     (else (Many))))
-(define (ag-join-pairs v w) (-> (data data) Ends)
+(define (ag-join-pairs v w)
   (cond
     ((not (pair? v)) (Many))
     ((not (pair? w)) (Many))
@@ -573,6 +573,5 @@
     ((Only w) (if (ag-one-of? w a) a (ag-join both b)))
     ((Either p q) (if (if (ag-one-of? p a) (ag-one-of? q a) #f) a (ag-join both b)))
     (else (ag-join both b))))
-(define (ag-one-of? w e) (-> (data Ends) truth)
-  (match e ((Either c d) (if (ag-equal? w c) #t (ag-equal? w d))) (else #f)))
+(define (ag-one-of? w e) (match e ((Either c d) (if (ag-equal? w c) #t (ag-equal? w d))) (else #f)))
 (define (ag-same-kind k d) (-> (sym sym) Ends) (if (%eq? k d) (OfKind k) (Many)))

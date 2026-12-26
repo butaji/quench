@@ -369,8 +369,11 @@
           (cl (if all (gc-zero lines (gc-line fr)) (gc-big-free log logged)))
           (z
             (if all
-              (let ((big (gc-larger fr (%add (gc-st S-HEAP-LO) LARGE-FROM)))
-                    (h (%madvise big (%sub (gc-st S-HEAP-HI) big) ADVISE-LARGE))
+              (let ((big (gc-larger fr (%add lo LARGE-FROM)))
+                    (h
+                      (if (%lt (%add lo (%shr LARGE-FROM 2)) fr)
+                        (%madvise big (%sub (gc-st S-HEAP-HI) big) ADVISE-LARGE)
+                        0))
                     (i (gc-set S-IDLE 0)))
                 (gc-set S-LIVE 0))
               0))
@@ -414,16 +417,7 @@
                 (if (%eq alone 0) (gc-smaller (gc-larger kept (%mul 2 (young-limit))) rest) rest))))
           (start (gc-larger (gc-st S-START) lo))
           (base (gc-up start BLOCK-BYTES))
-          (rel
-            (if all
-              (gc-release base fr (gc-line base)
-                (if (%lt floor MIN-BUDGET)
-                  (if (%lt own 524288)
-                    (gc-smaller sb BLOCK-BYTES)
-                    (if (%lt own 1048576) (gc-smaller sb 131072) (gc-smaller sb 262144)))
-                  sb)
-                base)
-              0))
+          (rel (if all (gc-release base fr (gc-line base) (gc-larger sb SMALL-ROOM) base) 0))
           (sa (gc-set S-ALLOCATED (gc-given-out)))
           (ss (gc-set S-SPENT 0))
           (made (%add (gc-st S-STEPS) (gc-st S-STEP-NEW)))

@@ -45,12 +45,14 @@
 (define (priv-name? n) (-> (sym) truth) (%eq? (%symbyte n 0) 35))
 (define (eval-at goal sc) (-> (Goal Scope) EvalAt) (let ((b (%alloc 2))) (begin (%store b 0 goal) (%store b 1 sc) b)))
 (define (direct-eval-value v at here) (-> (JSValue EvalAt Env) JSValue)
-  (if (str? v)
-    (match at
-      ((EvalAt goal sc)
-       (let ((u (parse-script (sc-realm sc) (flat v) goal)))
-         (eval-script (%car u) (callers-sc (%cdr u) (reheated sc)) here))))
-    v))
+  (if (speculating?)
+    (ask-node!)
+    (if (str? v)
+      (match at
+        ((EvalAt goal sc)
+         (let ((u (parse-script (sc-realm sc) (flat v) goal)))
+           (eval-script (%car u) (callers-sc (%cdr u) (reheated sc)) here))))
+      v)))
 (define (indirect-eval-value v at) (-> (JSValue EvalAt) JSValue) (direct-eval-value v at EMPTY-ENV))
 (define (eval-call? n h) (if (%eq? h (quote Call)) (ident? (kid n 1) (quote eval)) #f))
 (define (evalvars-new) (mkobj NULL (quote evalvars) (quote ())))
@@ -158,15 +160,18 @@
         ((tdz-kind? k) (LexHome))
         (else (LocalHome))))))
 (define (dynamic-function m args kw)
-  (let* ((n (len args))
-         (params (csv-text (if (%eq? n 0) (quote ()) (map to-string (butlast args)))))
-         (body (if (%eq? n 0) EMPTY (to-string (nth args (%sub n 1))))))
-    (if
-      (if (%null? (sole-fn (%car (parse-script m (tsym-tree (list "(" kw " (" params "\n) {})")) (quote script)))))
-        #f
-        (not (%null? (sole-fn (%car (parse-script m (tsym-tree (list "(" kw " () {\n" body "\n})")) (quote script)))))))
-      (dynamic-fn-of m (tsym-tree (list kw " anonymous(" params "\n) {\n" body "\n}")))
-      (throw-error (%load (realm-here m) (R-SYNTAXERRP)) E-INVALID-SOURCE))))
+  (begin
+    (if (speculating?) (ask-node!) 0)
+    (let* ((n (len args))
+           (params (csv-text (if (%eq? n 0) (quote ()) (map to-string (butlast args)))))
+           (body (if (%eq? n 0) EMPTY (to-string (nth args (%sub n 1))))))
+      (if
+        (if (%null? (sole-fn (%car (parse-script m (tsym-tree (list "(" kw " (" params "\n) {})")) (quote script)))))
+          #f
+          (not
+            (%null? (sole-fn (%car (parse-script m (tsym-tree (list "(" kw " () {\n" body "\n})")) (quote script)))))))
+        (dynamic-fn-of m (tsym-tree (list kw " anonymous(" params "\n) {\n" body "\n}")))
+        (throw-error (%load (realm-here m) (R-SYNTAXERRP)) E-INVALID-SOURCE)))))
 (define (sole-fn ss) (-> ((seq Tree)) (or Tree nil))
   (if (%null? ss)
     (quote ())
