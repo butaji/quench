@@ -1,17 +1,10 @@
 (define (twin! st e a b) (-> (State Expr Type Type) int)
   (shift k (Twins (%cons (Twin (Place (%load st S-FN) (quote %eq?) 0 e) a b) (%load (%load st S-COUNTS) C-TWINS)) k)))
-(define (asked! st e env facts) (-> (State Expr Env Facts) int)
-  (match e
-    ((If _ _ _) 0)
-    ((Name _) 0)
-    ((Lit _) 0)
-    (else
-      (let ((yes (claim-of st e #t env 8)) (no (claim-of st e #f env 8)))
-        (if (if (pair? yes) (pair? no) #f)
-          (match (%car yes)
-            ((Claim p t)
-             (match (%car no) ((Claim q u) (if (same-path? p q) (asked-of! st e (type-at! st p facts) t u) 0)))))
-          0)))))
+(define (asked! st e facts yes no) (-> (State Expr Facts (seq Claim) (seq Claim)) int)
+  (if (and (pair? yes) (pair? no))
+    (match (%car yes)
+      ((Claim p t) (match (%car no) ((Claim q u) (if (same-path? p q) (asked-of! st e (type-at! st p facts) t u) 0)))))
+    0))
 (define (asked-of! st e on t u) (-> (State Expr Type Test Test) int)
   (shift k
     (Twins (%cons (Asked (Place (%load st S-FN) (quote told) 0 e) on t u) (%load (%load st S-COUNTS) C-TWINS)) k)))
