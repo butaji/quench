@@ -264,6 +264,15 @@
                       (%store seen (hash-slot seen x) (tab-with seen x 1))
                       (walk (rev-onto (expr-free ref (expr-at at x) (quote ()) (quote ())) more) (%cons x out)))))))))
       (walk for (quote ())))))
+(define (kept-apart? st bs) (-> (State (seq Bind)) truth)
+  (if (pair? (row-named (%load st S-GIVES) (quote raises))) (%eq (len bs) (len (tab-keys (exprs-in-binds bs)))) #f))
+(define (lets-judged st c program) (-> (State Tally Expr) (seq sym))
+  (fills st c)
+  (begin
+    (check-lets! st program)
+    (app (rev (%load c C-UNTYPED))
+      (app (untyped-in st (quote main) (main-of program))
+        (judged (app (rev (%load c C-SAID)) (map fault-text (rev (%load c C-FAULTS)))))))))
 (define (faults-for c input also rows? declarations) (-> (Tally Term (seq sym) truth (-> (Term Expr) (seq Term))) Found)
   (fills c)
   (let* ((file (kid input 0))
@@ -283,28 +292,20 @@
              records))
          (rows (app (raises-reached rows0 program) rows0))
          (st (state-for c ops rows program source counts))
-         (bs (all-binds program))
-         (texts (fn () (judged (app (rev (%load c C-SAID)) (map fault-text (rev (%load c C-FAULTS))))))))
+         (bs (all-binds program)))
     (begin
       (if (%eq? (kid input 4) (quote typed)) (tally-whole! c) 0)
       (declare! st records)
       (statics! st rows)
       (stored! st rows)
       (match
-        (if
-          (if (pair? (row-named (%load st S-GIVES) (quote raises)))
-            (%eq (len bs) (len (tab-keys (exprs-in-binds bs))))
-            #f)
+        (if (kept-apart? st bs)
           (let ((k (types-key rows (%load st S-ROWS) bs)))
             (match (kept-checks! st bs (kepts-in (kid input 5) k) also)
               ((Found fs ks whole _)
                (Found fs (%cons (Kept (quote %types) k (quote ()) (quote ()) (quote ()) (quote ()) 0) ks) whole
                  (quote ())))))
-          (Found
-            (begin
-              (check-lets! st program)
-              (app (rev (%load c C-UNTYPED)) (app (untyped-in st (quote main) (main-of program)) (texts))))
-            (quote ()) (quote ()) (quote ())))
+          (Found (lets-judged st c program) (quote ()) (quote ()) (quote ())))
         ((Found fs ks whole _)
          (Found fs ks whole
            (if (and rows? (%null? fs)) (typed-table st (%eq? (kid input 4) (quote typed))) (quote ()))))))))

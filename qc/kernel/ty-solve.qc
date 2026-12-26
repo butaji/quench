@@ -8,7 +8,9 @@
     (else
       (match work
         ((Todo l u rest)
-         (run! st (step! st (if (arm? Var l) (region-root st l) l) (if (arm? Var u) (region-root st u) u) rest)))))))
+         (run! st
+           (step! st (if (shared-region? l) (region-root st l) l) (if (shared-region? u) (region-root st u) u)
+             rest)))))))
 (define (needs-type! st size) (-> (State int) int)
   (fills st)
   (match (%load (%load st S-COUNTS) C-PLACE)
@@ -28,8 +30,11 @@
     ;; them by projection, observation or an ownership rule.
     ((arm? Var u) (link-step! st l u more))
     ((top? u) more)
-    ((share-up? u) (if (or (markless? l) (idle-share? l u)) more (link-step! st l u more)))
+    ((share-up? u) (share-step! st l u more))
     (else (concrete-step! st l u more))))
+(define (share-step! st l u more) (-> (State Type Type (or nil Pairs)) (or nil Pairs))
+  (fills st)
+  (if (or (markless? l) (idle-share? l u)) more (link-step! st l u more)))
 (define (concrete-step! st l u more) (-> (State Type Type (or nil Pairs)) (or nil Pairs))
   (fills st)
   (cond
@@ -37,8 +42,9 @@
     ;; consume it. Retain every structural, mutable and callable target.
     ((and (given-low? l) (plain-up? u #t)) more)
     ((if (plain-low? l) (plain-up? u (open-low? l)) #f) (met-one! st l u more))
-    ((cell? u) (match l ((In _ r t) (project! st l u t more)) (else (project! st l u l more))))
+    ((cell? u) (project! st l u (out-of-region l) more))
     (else (observing-step! st l u more))))
+(define (out-of-region l) (-> (Type) Type) (match l ((In _ _ t) t) (else l)))
 (define (observing-step! st l u more) (-> (State Type Type (or nil Pairs)) (or nil Pairs))
   (fills st)
   (match u
@@ -58,13 +64,16 @@
        ((top? (cell-head u)) (Todo (part-in! st l y) (cell-tail u) more))
        ;; A bare pair contributes only its two field constraints. Keep
        ;; the outer edge at forks so shared subtrees are expanded once.
-       ((and (cell? l) (not (and (cell? (cell-head u)) (cell? (cell-tail u)))))
-        (met-cell! st l u (cell-head u) (cell-tail u) more))
+       ((and (cell? l) (not (forked? u))) (met-cell! st l u (cell-head u) (cell-tail u) more))
        (else (link-step! st l u more))))
     ;; A Given marker and a pair target have no variable bounds to link.
     ;; Propagate ownership to both fields. Keep region wrappers on their
     ;; usual path by matching the original source, not its contents.
-    (else (match l ((Given _ x top slots) (met-given! st l x top slots u more)) (else (link-step! st l u more))))))
+    (else (project-given! st l u more))))
+(define (forked? u) (-> (Type) truth) (and (cell? (cell-head u)) (cell? (cell-tail u))))
+(define (project-given! st l u more) (-> (State Type Type (or nil Pairs)) (or nil Pairs))
+  (fills st)
+  (match l ((Given _ x top slots) (met-given! st l x top slots u more)) (else (link-step! st l u more))))
 (define (part-in! st l t) (-> (State Type Type) Type) (fills st) (match l ((In _ r _) (in! st r t)) (else t)))
 (define (link-step! st l u more) (-> (State Type Type (or nil Pairs)) (or nil Pairs))
   (fills st)
@@ -116,22 +125,22 @@
     ((Tested _ t to)
      (match l
        ((Given _ x _ _) (let ((vs (given-passed! st l x t))) (if (pair? vs) (queue-pair st (%car vs) to acc) acc)))
-       (else
-         (match t
-           ((IsKind _ m)
-            (let ((k (fixed-kind l)))
-              (if (%eq k 0)
-                (queue-pair st l u acc)
-                ;; Disjoint and fully known cases need no test edge. Partial
-                ;; intersections still need the original narrowing operation.
-                (let ((part (%and k m))) (if (%eq part 0) acc (queue-pair st l (if (%eq part k) to u) acc))))))
-           ((HeadIs _ test)
-            (match l ((Cell _ a _) (pending-literal st l u to a test acc)) (else (queue-pair st l u acc))))
-           ((TailIs _ test)
-            (match l ((Cell _ _ b) (pending-literal st l u to b test acc)) (else (queue-pair st l u acc))))
-           (else (pending-literal st l u to l t acc))))))
+       (else (pending-test st l u t to acc))))
     ((Taken _ g to) (match l ((Holds _ f m) (taken! st f m g to acc)) (else (queue-pair st l u acc))))
     (else (queue-pair st l u acc))))
+(define (pending-test st l u t to acc) (-> (State Type Type Test Type (or nil Pairs)) (or nil Pairs))
+  (fills st)
+  (match t
+    ((IsKind _ m)
+     (let ((k (fixed-kind l)))
+       (if (%eq k 0)
+         (queue-pair st l u acc)
+         ;; Disjoint and fully known cases need no test edge. Partial
+         ;; intersections still need the original narrowing operation.
+         (let ((part (%and k m))) (if (%eq part 0) acc (queue-pair st l (if (%eq part k) to u) acc))))))
+    ((HeadIs _ test) (match l ((Cell _ a _) (pending-literal st l u to a test acc)) (else (queue-pair st l u acc))))
+    ((TailIs _ test) (match l ((Cell _ _ b) (pending-literal st l u to b test acc)) (else (queue-pair st l u acc))))
+    (else (pending-literal st l u to l t acc))))
 (define (queue-pair st l u acc) (-> (State Type Type (or nil Pairs)) (or nil Pairs))
   ;; Only a recorded edge can be reused here. Decide inertness once in
   ;; step!, after run! resolves the current region roots.
@@ -163,14 +172,16 @@
      (cond
        ((%eq? n REGION)
         (fold (fn (l acc) (match l ((Var _ _ _ _ _) acc) (else (pending st l u acc)))) more (%load b 0)))
-       ((local-use? st g i u)
-        (fold (fn (t acc) (if (local-edge? st g i t) acc (pending st t u acc)))
-          (match u
-            ((Var _ _ _ b2 _) (fold (fn (t acc) (if (local-use? st g i t) acc (pending st l t acc))) more (%load b2 1)))
-            (else more))
-          (%load b 0)))
+       ((local-use? st g i u) (met-local! st l u g i (%load b 0) more))
        (else (all-pairs st (%load b 0) u #f (if (shared-up? l u) more (low! st l u more))))))
     (else (met-up! st l u more))))
+(define (met-local! st l u g i lows more) (-> (State Type Type int int (seq Type) (or nil Pairs)) (or nil Pairs))
+  (fills st)
+  (fold (fn (t acc) (if (local-edge? st g i t) acc (pending st t u acc)))
+    (match u
+      ((Var _ _ _ b _) (fold (fn (t acc) (if (local-use? st g i t) acc (pending st l t acc))) more (%load b 1)))
+      (else more))
+    lows))
 (define (local-use? st g i t) (-> (State int int Type) truth)
   (if (match t ((Read _ _ _) #t) ((Tested _ _ _) #t) (else #f))
     (and (%eq g 0) (%lt (%load (%load st S-COUNTS) C-START) i))
@@ -297,13 +308,17 @@
     ((Below _ _) (fits! (any? (fn (p) (fits-below? l p)) parts) st l u more))
     ((Arrow _ _ _ _) (one-part! st l u (keep arrow? parts) (open-part? parts 32) more))
     ((Record _ c _ _ _)
-     (let ((bs (if (%eq? c (quote block)) (keep plain-block? parts) (quote ()))) (open (open-part? parts 16)))
-       (if (if (pair? bs) (not open) #f)
-         (Todo l (%car bs) more)
-         (fits! (if open #t (any? (fn (p) (same-record? l p)) parts)) st l u more))))
+     (record-in-union! st l u (if (%eq? c (quote block)) (keep plain-block? parts) (quote ())) parts more))
     ((Words _ _ _ _ _)
      (if (open-part? parts 16) (open-up! st l more) (one-part! st l u (keep plain-block? parts) #f more)))
     (else (fits! (within-mask? (mask-of l) (fold (fn (p m) (%or m (open-mask p))) 0 parts)) st l u more))))
+(define (record-in-union! st l u bs parts more)
+  (-> (State Type Type (seq Type) (seq Type) (or nil Pairs)) (or nil Pairs))
+  (fills st)
+  (let ((open (open-part? parts 16)))
+    (if (if (pair? bs) (not open) #f)
+      (Todo l (%car bs) more)
+      (fits! (if open #t (any? (fn (p) (same-record? l p)) parts)) st l u more))))
 (define (one-part! st l u ps open more) (-> (State Type Type (seq Type) truth (or nil Pairs)) (or nil Pairs))
   (fills st)
   (cond ((pair? ps) (Todo l (%car ps) more)) (open (open-up! st l more)) (else (wrong! st l u more))))
@@ -375,15 +390,14 @@
        (else (wrong! st l u more))))
     ((Record _ c _ fs rest)
      (let ((xs (words-from fs rest at)))
-       (if
-         (if (if (%null? xs) #t (outside-record? st (id-of l) (len fs) at))
-           #t
-           (match u ((Wrote _ _ _ _) (value-record? st c)) (else #f)))
+       (if (or (%null? xs) (outside-record? st (id-of l) (len fs) at) (writes-value? st u c))
          (wrong! st l u more)
          (fold put more xs))))
-    ((Open _ m)
-     (if (if (%eq m 16) (match u ((Read _ _ _) (%lt at 0)) (else #f)) #f) (put (any! st) more) (wrong! st l u more)))
+    ((Open _ m) (if (reads-whole? m u at) (put (any! st) more) (wrong! st l u more)))
     (else (wrong! st l u more))))
+(define (writes-value? st u c) (-> (State Type sym) truth) (match u ((Wrote _ _ _ _) (value-record? st c)) (else #f)))
+(define (reads-whole? m u at) (-> (int Type int) truth)
+  (if (%eq m 16) (match u ((Read _ _ _) (%lt at 0)) (else #f)) #f))
 (define (whole-word! st l u put more)
   (-> (State Type Type (-> (Type (or nil Pairs)) (or nil Pairs)) (or nil Pairs)) (or nil Pairs))
   (fills st)

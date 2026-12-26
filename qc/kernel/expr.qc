@@ -52,7 +52,7 @@
   (if (pair? es) (%cons (short (%car es) (%sub d 1)) (short-all (%cdr es) d)) es))
 (define (expr-free of e bound acc) (-> ((-> (sym) (or sym nil)) Expr (seq sym) (seq sym)) (seq sym))
   (match e
-    ((Name x) (if (mem? x bound) acc (let ((n (of x))) (if (%null? n) acc (if (mem? n acc) acc (%cons n acc))))))
+    ((Name x) (let ((n (of x))) (if (%null? n) acc (if (mem? x bound) acc (if (mem? n acc) acc (%cons n acc))))))
     ((Lit _) acc)
     ((Fun ps b) (expr-free of b (app ps bound) acc))
     ((Shift k b) (expr-free of b (%cons k bound) acc))
