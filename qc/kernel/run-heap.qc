@@ -145,7 +145,7 @@
 (define (load! r cx o i) (-> (Run Cx Obj int) RVal) (changes r cx)
   (let* ((k (%load o 0)) (at (idx i)) (key (field-of k at)))
     (if (not (fits-now? o i)) (gone! r cx (reads-field r o i))
-        (let ((v (%load (%load o 2) i)) (code (fn () (begin (cut-read! r k at) (looked! r k at) (let* ((e (names-get (%load cx CX-FLOW) key)) (f (if (pair? e) (fact-of r cx (%cdr e)) (field-fact r k at)))) (loaded! r cx k at key (known-now r cx (emit! r cx (reads-field r o i) (if (nothing? f) (list1 RK-INT) f)))))))))
+        (let ((v (%load (%load o 2) i)) (code (fn () (begin (cut-read! r k at) (looked! r k at) (let* ((e (names-get (%load cx CX-FLOW) key)) (f (if (pair? e) (fact-of r cx (%cdr e)) (field-fact r k at)))) (let ((g (if (nothing? f) (zero-fact r k at) f))) (if (nothing? g) (gone! r cx (reads-field r o i)) (loaded! r cx k at key (known-now r cx (emit! r cx (reads-field r o i) g))))))))))
           (if (not (is-late? r k at))
               (if (if (whole-now? v) #t (in-sight? r cx v)) (begin (if (if (%load cx CX-ONCE) (%lt 0 (%load cx CX-DEEP)) #t) (seen-now! r k at) 0) v) (let ((e (names-get (%load cx CX-FLOW) key))) (if (if (pair? e) (in-sight? r cx (%cdr e)) #f) (%cdr e) (begin (seen-now! r k at) (missed! r o i (code))))))
               (if (if (%load cx CX-ONCE) (if (%eq? k STATE-KEY) #t (not (touched? r k at))) #f) v
@@ -155,7 +155,7 @@
   (let ((known (if (%eq? i ONE-OF) (ref-shape r cx u) (quote ())))) (if (block? known) known (load-unknown! r cx u i t))))
 (define (load-unknown! r cx u i t) (-> (Run Cx RVal sym data) RVal) (changes r cx)
   (let* ((f (fact-of r cx u)) (ts (keep block-token? (%cdr f))) (open (any-of? f RK-BLOCK)) (_ (if open (looked! r "any" i) 0))
-         (g (fold (fn (k got) (begin (looked! r k i) (seen-now! r k i) (fact-join-now got (let ((f (field-fact r k i))) (if (nothing? f) (if (%eq? i "*") f (list1 RK-INT)) f))))) (if open (list1 RK-ALL) NEVER-HERE) ts)))
+         (g (fold (fn (k got) (begin (looked! r k i) (seen-now! r k i) (fact-join-now got (let ((f (field-fact r k i))) (if (nothing? f) (if (%eq? i "*") f (zero-fact r k i)) f))))) (if open (list1 RK-ALL) NEVER-HERE) ts)))
     (if (nothing? g) (gone! r cx (list (quote %load) (lift-now r cx u) t))
         (let ((v (emit! r cx (list (quote %load) (lift-now r cx u) t) (if (%eq? i ONE-OF) (ref-shapes r cx u g) g))))
           (begin (match v ((Un x _ _ _ _) (if (%eq? i "*") 0 (tab-set (%load r RN-SOURCES) x (Source u (int-of i))))) (else 0)) (if (%eq? i ONE-OF) (ref-learned! r cx u (known-now r cx v)) (known-now r cx v)))))))

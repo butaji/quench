@@ -70,7 +70,7 @@
     (list (quote let) (list (list (quote packed%u%whole) (list (quote heap-packed) (body-in made)))) (if (%null? alone) (quote (heap-held)) (list ALONE (quote (heap-held)))))))
 (define RUN-RULES
   (quote
-    ((ahead shape-add) (whole shape-put) (hints key-cache cache-from cache-at) (always cache-full?) (learns class-made! pinned! method-note) (misses slot-cache) (moves move-slots) (opens slots-empty new-dict)
+    ((ahead shape-add) (whole shape-put) (hints key-cache cache-from cache-at moulds-new) (always cache-full?) (learns class-made! pinned! method-note) (misses slot-cache) (moves move-slots) (opens slots-empty new-dict)
       (inner heap-inner!) (fills cache-miss) (empties gc-fins) (feeds heap-finalize!) (keeps heap-packed heap-held alone%u%main)
       (leaves cut%u%slot))))
 (define (made-whole d) (-> (data) _)

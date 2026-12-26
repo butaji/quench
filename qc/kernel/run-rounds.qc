@@ -27,9 +27,9 @@
   (let* ((old (block? was)) (facts (fn (i) (if old (%load was i) (quote ())))))
     (if old
         (Run (%load was RN-FIELDS) (%load was RN-LATE) (%load was RN-GIVES) (%load was RN-WRITES) (%load was RN-PASSED) (%load was RN-LOOPS) (%load was RN-WIDE) (%load was RN-KEPT) (%load was RN-BORN) 0
-             (tab-new 8192) 0 0 (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 256) (quote ()) (tab-new 256) (quote ()) (quote ()) (tab-new 1024) (tab-new 1024) (quote ()) (quote ()) (quote ()) (tab-new 8192) (tab-new 1024) (tab-new 1024) #f (tab-new 8192) (%add 1 (%load was RN-ROUND)) (tab-new 1024) (%load was RN-CODE) (%load w 2) (%load w 4) (tab-new 256) "" (%load was RN-WANTS) (tab-new 64) (quote ()) (tab-new 256) (%load was RN-IDS) (%load was RN-LAYOUTS) (tab-new 1024) (tab-new 1024) (%load was RN-ROOMS))
+             (tab-new 8192) 0 0 (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 256) (quote ()) (tab-new 256) (quote ()) (quote ()) (tab-new 1024) (tab-new 1024) (quote ()) (quote ()) (quote ()) (tab-new 8192) (tab-new 1024) (tab-new 1024) #f (tab-new 8192) (%add 1 (%load was RN-ROUND)) (tab-new 1024) (%load was RN-CODE) (%load w 2) (%load w 4) (tab-new 256) "" (%load was RN-WANTS) (tab-new 64) (quote ()) (tab-new 256) (%load was RN-IDS) (%load was RN-LAYOUTS) (tab-new 1024) (tab-new 1024) (%load was RN-ROOMS) (%load was RN-ZEROS) (quote ()))
         (Run (tab-new 4096) (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 256) (tab-new 256) (tab-new 1024) (tab-new 256) 0
-             (tab-new 8192) 0 0 (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 256) (quote ()) (tab-new 256) (quote ()) (quote ()) (tab-new 1024) (tab-new 1024) (quote ()) (quote ()) (quote ()) (tab-new 8192) (tab-new 1024) (tab-new 1024) #f (tab-new 8192) 1 (tab-new 1024) (lams-of w) (%load w 2) (%load w 4) (tab-new 256) "" (quote ()) (tab-new 64) (quote ()) (tab-new 256) (tab-new 8192) (quote ()) (tab-new 1024) (tab-new 1024) (quote ())))))
+             (tab-new 8192) 0 0 (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 256) (quote ()) (tab-new 256) (quote ()) (quote ()) (tab-new 1024) (tab-new 1024) (quote ()) (quote ()) (quote ()) (tab-new 8192) (tab-new 1024) (tab-new 1024) #f (tab-new 8192) 1 (tab-new 1024) (lams-of w) (%load w 2) (%load w 4) (tab-new 256) "" (quote ()) (tab-new 64) (quote ()) (tab-new 256) (tab-new 8192) (quote ()) (tab-new 1024) (tab-new 1024) (quote ()) (tab-new 1024) (quote ())))))
 (define (lams-of w) (-> (Whole) LamTab) (let ((t (tab-new 8192))) (begin (each (fn (e) (match (%cdr e) ((Made l) (tab-set t (%car e) l)) (else 0))) (%load w 3)) t)))
 (data Round (Round (run Run) (cx Cx) (code data) (born (pair (seq (pair sym (pair data nil))) (seq (pair sym (pair data nil)))))))
 (define (run-round w was) (-> (Whole (or nil Run)) Round) (changes w was)
@@ -48,7 +48,8 @@
 (define (asked-ahead r) (-> (Run) int) (%add (len (%load r RN-WANTS)) (%add (len (%load r RN-LAYOUTS)) (len (%load r RN-ROOMS)))))
 (define (settled-round w was n again) (-> (Whole (or nil Run) int int) Round) (changes w was)
   (let* ((z (run-round w was)) (r (match z ((Round r _ _ _) r))))
-    (cond ((if (%eq (%load r RN-CHANGED) 0) (not (%load r RN-AGAIN)) #f) (if (%lt 0 again) (settled-round w (facts-cleared! r) n (%sub again 1)) z)) ((%eq n 0) (fail (list (quote runs-on))))
+    (cond ((if (%eq (%load r RN-CHANGED) 0) (if (%load r RN-AGAIN) #f (zeros-found! r)) #f) (settled-round w r (%sub n 1) again))
+          ((if (%eq (%load r RN-CHANGED) 0) (not (%load r RN-AGAIN)) #f) (if (%lt 0 again) (settled-round w (facts-cleared! r) n (%sub again 1)) z)) ((%eq n 0) (fail (list (quote runs-on))))
           (else (settled-round w (if (%lt (if (block? was) (asked-ahead was) 0) (asked-ahead r)) (begin (%store r RN-WIDE (tab-new 256)) (%store r RN-KEPT (tab-new 1024)) (facts-cleared! r)) r) (%sub n 1) again)))))
 (define (run-whole names rules t) (-> ((seq sym) data data) data)
   (let ((w (whole-of names rules t))) (match (settled-round w (quote ()) ROUNDS-MOST SETTLES) ((Round r cx code born) (written-out w r cx code born)))))
