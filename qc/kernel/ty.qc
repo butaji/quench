@@ -35,11 +35,11 @@
   (Tally (next int) (steps int) (pairs Ints) (tabs TypeTabs) (faults (seq Fault)) (place Place) (groups int)
     (made (seq Made)) (copies int) (out (seq Bind)) (tests (Tab Term Test)) (globals (Tab Term Scheme))
     (bounds AllBounds) (slots SlotTab) (parts PartTab) (unit sym) (lowered (seq sym)) (upped (seq sym))
-    (named (Tab Term int)) (twins (seq Twin)) (reads (seq sym)) (start int)))
+    (named (Tab Term int)) (twins (seq Twin)) (reads (seq sym)) (start int) (passes (Tab int (seq Type)))))
 (cells C-NEXT C-STEPS C-PAIRS C-TABS C-FAULTS C-PLACE C-GROUPS C-MADE C-COPIES C-OUT C-TESTS C-GLOBALS C-BOUNDS C-SLOTS
-  C-PARTS C-UNIT C-LOWERED C-UPPED C-NAMED C-TWINS C-READS C-START)
+  C-PARTS C-UNIT C-LOWERED C-UPPED C-NAMED C-TWINS C-READS C-START C-PASSES)
 (cells MASKS CONSTS NAMED MAKERS CTORS CLASSES MEMO NODES ANEW GIVENS BLOCKS REGIONS TIED FITS EXTENTS STATICS LIT-CELLS
-  HELD-MARKS BINDERS USES RETURNS-ARG LITERAL-FACTS CONS-TYPES TABS-SIZE)
+  HELD-MARKS BINDERS USES RETURNS-ARG CONS-TYPES TABS-SIZE)
 (data Kept
   (Kept (name sym) (key int) (faults (seq sym)) (lowered (seq sym)) (upped (seq sym)) (reads (seq sym)) (texts int)))
 (data Found (Found (faults (seq sym)) (kept (seq Kept)) (wanted (seq sym)) (typed (seq Term))))
@@ -64,6 +64,7 @@
   (WordAt (words int) (word Word) (then (-> (int) Change)))
   (ReaderOf (words int) (reader Type) (then (-> (int) Change))) (Clear (tab int) (then (-> (int) Change)))
   (KeepType (tab int) (key Term) (type Type) (then (-> (int) Change)))
+  (KeepPass (key int) (passed (seq Type)) (then (-> (int) Change)))
   (KeepTest (key sym) (test Test) (then (-> (int) Change)))
   (KeepScheme (name sym) (scheme Scheme) (then (-> (int) Change))) (At (place Place) (then (-> (int) Change)))
   (Forget (faults (seq Fault)) (then (-> (int) Change))) (Group (then (-> (int) Change)))
@@ -109,6 +110,9 @@
 (define (add-reader! w t) (-> (Type Type) int) (shift k (ReaderOf (id-of w) t k)))
 (define (raised! st) (-> (State) Type) (raises! st (fn () (free-var! st (quote raised) (%load st S-GROUP) (quote ())))))
 (define (cell! st a b) (-> (State Type Type) Type) (Cell (fresh) a b))
+;; Dynamic pairs share an immutable type within one group. Declaration
+;; and literal identities stay separate from constructed values.
+(define (constructed! st a b) (-> (State Type Type) Type) (once! st CONS-TYPES (pair-key a b) (fn (i) (Cell i a b))))
 (define (union! st name parts) (-> (State sym (seq Type)) Type)
   (Union (fresh) name (Parts (once-each (concat-map unnested parts)))))
 (define (unnested t) (-> (Type) (seq Type))
