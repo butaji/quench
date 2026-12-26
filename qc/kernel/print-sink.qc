@@ -62,10 +62,7 @@
   (changes f b v)
   (let ((ns (%load v I-NEXT)))
     (if
-      (if
-        (if (pair? ns)
-          (if (box-form? v) #t (if (place-form? v) (if (%eq (usual-among f ns 0) 0) #t (goes-by? f k ns)) #f))
-          #f)
+      (if (if (pair? ns) (if (box-form? v) #t (if (place-form? v) (%eq (usual-among f ns 0) 0) #f)) #f)
         (if (if (%le (usual-among f ns 0) SINK-MOST) #t (goes-by? f k ns))
           (all? (fn (n) (if (%lt k n) (not (into-loop? heads (%add k 1) n)) #f)) ns)
           #f)
