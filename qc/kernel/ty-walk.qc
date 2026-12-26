@@ -204,16 +204,23 @@
 (define (type-of-apply! st e f as env facts) (-> (State Expr Expr (seq Expr) Env Facts) Type)
   (let* ((ft (type-of-expr! st f env facts))
          (ts (map (fn (a) (type-of-expr! st a env facts)) as))
-         (r
-           (match ft
-             ((Arrow _ ps out _) (if (any? (fn (p) (arm? Viewed p)) ps) (var! st (quote call)) out))
-             (else (var! st (quote call)))))
-         (cm (if (class-maker? st f env as) (classed-ts st as ts) (quote ()))))
-    (begin
-      (use! st ft (Arrow (fresh) (if (pair? cm) cm ts) r (%load st S-ANSWER)) (quote call) 0 e)
-      (if (pair? cm)
-        (class-made! st as ts r)
-        (if (own-state? st f) (own-only! st (quote state) r) (call-result! st f as env ft r ts))))))
+         (cm (if (class-maker? st f env as) (classed-ts st as ts) (quote ())))
+         (r (apply-type! st e ft (if (pair? cm) cm ts))))
+    (if (pair? cm)
+      (class-made! st as ts r)
+      (if (own-state? st f) (own-only! st (quote state) r) (call-result! st f as env ft r ts)))))
+(define (apply-type! st e ft qs) (-> (State Expr Type (seq Type)) Type)
+  (let ((b (%load st S-ANSWER)))
+    (match ft
+      ((Arrow _ ps out a)
+       (cond
+         ((any? (fn (p) (arm? Viewed p)) ps) (indirect-type! st e ft qs b))
+         ((%eq (len ps) (len qs))
+          (begin (at-place! st (quote call) 0 e) (run! st (crossed qs ps (list1 (%cons a b)))) out))
+         (else (begin (use! st ft (Arrow (fresh) qs out b) (quote call) 0 e) out))))
+      (else (indirect-type! st e ft qs b)))))
+(define (indirect-type! st e ft qs b) (-> (State Expr Type (seq Type) Type) Type)
+  (let ((r (var! st (quote call)))) (begin (use! st ft (Arrow (fresh) qs r b) (quote call) 0 e) r)))
 (define (returns-name? x e) (-> (sym Expr) truth) (returns-via? x (quote ()) e))
 (define (calls-loop? loop e) (-> (sym Expr) truth) (match e ((Apply f _) (name-expr? loop f)) (else #f)))
 ;; Only a tail call to the same lexical loop may defer the proof.
