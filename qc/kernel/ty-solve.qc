@@ -1,12 +1,14 @@
 (define (over-budget? st) (-> (State) truth) (%lt STEPS-MOST (%load (%load st S-COUNTS) C-STEPS)))
-(define (below! st l u) (-> (State Type Type) int) (run! st (list1 (%cons l u))))
+(define (below! st l u) (-> (State Type Type) int) (fills st) (run! st (list1 (%cons l u))))
 (define (run! st work) (-> (State (seq (pair Type Type))) int)
+  (fills st)
   (cond
     ((over-budget? st) (needs-type! st 0))
     ((%null? work) 0)
     (else
       (let ((c (%car work))) (run! st (step! st (region-root st (%car c)) (region-root st (%cdr c)) (%cdr work)))))))
 (define (needs-type! st size) (-> (State int) int)
+  (fills st)
   (let ((c (%load st S-COUNTS)) (n (%load st S-FN)))
     (if (told-size? (%load c C-FAULTS) n)
       0
@@ -22,6 +24,7 @@
     (match (%car fs) ((Fault p _ _) (match p ((Place f op _ _) (if (%eq? op (quote needs-type)) (%eq? f n) #f)))))
     #f))
 (define (step! st l u more) (-> (State Type Type Pairs) Pairs)
+  (fills st)
   (cond
     ((same-type? l u) more)
     ((bottom? l) more)
@@ -32,6 +35,7 @@
     ((share-up? u) (if (or (markless? l) (idle-share? l u)) more (link-step! st l u more)))
     (else (concrete-step! st l u more))))
 (define (concrete-step! st l u more) (-> (State Type Type Pairs) Pairs)
+  (fills st)
   (cond
     ;; Given carries ownership only. Scalar and nominal targets cannot
     ;; consume it. Retain every structural, mutable and callable target.
@@ -40,6 +44,7 @@
     ((cell? u) (match l ((In _ r t) (project! st l u t more)) (else (project! st l u l more))))
     (else (observing-step! st l u more))))
 (define (observing-step! st l u more) (-> (State Type Type Pairs) Pairs)
+  (fills st)
   (match u
     ((Tested _ t to)
      (if (and (arm? Var to) (fixed-observation? l t))
@@ -49,6 +54,7 @@
 ;; A projection has one obligation. Keep the source region on that
 ;; component and leave the unconstrained sibling untouched.
 (define (project! st l u t more) (-> (State Type Type Type Pairs) Pairs)
+  (fills st)
   (match t
     ((Cell _ x y)
      (cond
@@ -63,8 +69,10 @@
     ;; Propagate ownership to both fields. Keep region wrappers on their
     ;; usual path by matching the original source, not its contents.
     (else (match l ((Given _ x top slots) (met-given! st l x top slots u more)) (else (link-step! st l u more))))))
-(define (part-in! st l t) (-> (State Type Type) Type) (match l ((In _ r _) (in! st r t)) (else t)))
-(define (link-step! st l u more) (-> (State Type Type Pairs) Pairs) (if (linked l u) more (met! st l u more)))
+(define (part-in! st l t) (-> (State Type Type) Type) (fills st) (match l ((In _ r _) (in! st r t)) (else t)))
+(define (link-step! st l u more) (-> (State Type Type Pairs) Pairs)
+  (fills st)
+  (if (linked! st l u) more (met! st l u more)))
 (define (plain-low? l) (-> (Type) truth)
   (match l ((Kinds _ _) #t) ((Const _ _) #t) ((But _ _) #t) ((Below _ _) #t) ((Open _ _) #t) (else #f)))
 (define (open-low? l) (-> (Type) truth) (arm? Open l))
@@ -82,6 +90,7 @@
     ((Wrote _ _ _ _) (not open))
     (else #f)))
 (define (pending-literal st l u to x test acc) (-> (State Type Type Type Type Test Pairs) Pairs)
+  (fills st)
   ;; A projection proves a fact about the component. Only the original
   ;; value can flow to the consumer, including its untested sibling.
   ;; A singleton either survives a test unchanged or cannot pass it.
@@ -101,10 +110,12 @@
     (else (and (plain-low? l) (scalar-test? t)))))
 ;; Cache alternatives including an empty result, never their destinations.
 (define (observed! st l t) (-> (State Type Test) (seq Type))
-  (let* ((key (id-key (id-of l) (test-id t))) (hit (tab-get (%load (%load st S-COUNTS) C-PASSES) key)))
-    (if (pair? hit) (%cdr hit) (let ((ts (passed! st l t))) (begin (shift k (KeepPass key ts k)) ts)))))
+  (fills st)
+  (let* ((key (id-key (id-of l) (test-id t))) (c (%load st S-COUNTS)) (hit (tab-get (%load c C-PASSES) key)))
+    (if (pair? hit) (%cdr hit) (let ((ts (passed! st l t))) (begin (tally-keep-pass! c key ts) ts)))))
 (define (scalar-test? t) (-> (Test) truth) (match t ((IsKind _ _) #t) ((IsLit _ _) #t) ((NotLit _ _) #t) (else #f)))
 (define (pending st l u acc) (-> (State Type Type Pairs) Pairs)
+  (fills st)
   (match u
     ((Tested _ t to)
      (match l
@@ -131,6 +142,7 @@
   (let ((t (%load (%load st S-COUNTS) C-PAIRS)) (k (pair-key l u)))
     (if (%eq (%load t (set-place t k)) k) acc (%cons (%cons l u) acc))))
 (define (all-pairs st ts t flip more) (-> (State (seq Type) Type truth Pairs) Pairs)
+  (fills st)
   (if (pair? ts)
     (all-pairs st (%cdr ts) t flip (if flip (pending st t (%car ts) more) (pending st (%car ts) t more)))
     more))
@@ -146,6 +158,7 @@
     ((Cell _ a b) (if (markless? a) (markless? b) #f))
     (else #f)))
 (define (met! st l u more) (-> (State Type Type Pairs) Pairs)
+  (fills st)
   (match l
     ((Viewed _ t)
      (%cons (%cons t u) (if (%null? (blocks-in! st t)) more (%cons (%cons (given! st (quote handed) #t) u) more))))
@@ -177,8 +190,10 @@
        (if (%eq g 0) (let ((start (%load (%load st S-COUNTS) C-START))) (and (%lt start i) (%lt start j))) #t)))
     (else #f)))
 (define (low! st l u more) (-> (State Type Type Pairs) Pairs)
+  (fills st)
   (match u ((Var _ _ _ b _) (all-pairs st (%load b 1) l #t more)) (else more)))
 (define (met-up! st l u more) (-> (State Type Type Pairs) Pairs)
+  (fills st)
   (match u
     ((Var _ _ _ _ _) (low! st l u more))
     ((Viewed _ t) (%cons (%cons l t) more))
@@ -188,6 +203,7 @@
      (if (given-low? l) (%cons (%cons l tail) more) (all-pairs st (tails-of! st among l) tail #t more)))
     (else (match l ((Union _ _ parts) (all-pairs st (flat (all-of parts)) u #f more)) (else (met-one! st l u more))))))
 (define (met-runs! st l u known more) (-> (State Type Type bool Pairs) Pairs)
+  (fills st)
   (if (static? st l)
     (wrong! st l u more)
     (match l
@@ -202,17 +218,21 @@
       (else more))))
 (define (static? st t) (-> (State Type) truth) (pair? (tab-get (types-in st STATICS) (id-of t))))
 (define (derived-cell! st from a b) (-> (State Type Type Type) Type)
-  (if (static? st from) (let ((to (cell! st a b))) (keep-type STATICS (id-of to) to)) (constructed! st a b)))
+  (fills st)
+  (if (static? st from) (let ((to (cell! st a b))) (keep-tab! st STATICS (id-of to) to)) (constructed! st a b)))
 (define (runs! st known) (-> (State bool) Type)
+  (fills st)
   (once! st GIVENS (if known (quote " lifts") (quote " runs")) (fn (i) (Runs i known))))
-(define (wrong! st l u more) (-> (State Type Type Pairs) Pairs) (begin (report-fault! st l u) more))
+(define (wrong! st l u more) (-> (State Type Type Pairs) Pairs) (fills st) (begin (report-fault! st l u) more))
 (define (met-one! st l u more) (-> (State Type Type Pairs) Pairs)
+  (fills st)
   (match l
     ((Given _ x top slots) (met-given! st l x top slots u more))
     ((Holds _ f m) (met-held! st f m u more))
     (else (if (share-up? u) (met-shares! st l u more) (met-plain! st l u more)))))
-(define (fits! ok st l u more) (-> (truth State Type Type Pairs) Pairs) (if ok more (wrong! st l u more)))
+(define (fits! ok st l u more) (-> (truth State Type Type Pairs) Pairs) (fills st) (if ok more (wrong! st l u more)))
 (define (met-plain! st l u more) (-> (State Type Type Pairs) Pairs)
+  (fills st)
   (match u
     ((Read _ at to) (word-types! st l u at (fn (x acc) (%cons (%cons x to) acc)) more))
     ((Wrote _ at from _) (word-types! st l u at (fn (x acc) (%cons (%cons from x) acc)) more))
@@ -228,6 +248,7 @@
      (if (%eq? c (quote block)) (met-block! st l u us rest more) (if (same-record? l u) more (wrong! st l u more))))
     (else (wrong! st l u more))))
 (define (met-block! st l u us rest more) (-> (State Type Type (seq Type) (seq Type) Pairs) Pairs)
+  (fills st)
   (match l
     ((Record _ _ _ ls tail)
      (if (if (same-record? l u) (if (%eq (len ls) (len us)) (%eq (len rest) (len tail)) #f) #f)
@@ -240,6 +261,7 @@
          (if (%null? rest) more (all-words! st l (%car rest) (%cons (%cons (%car rest) every) more))))))
     (else (wrong! st l u more))))
 (define (open-up! st l more) (-> (State Type Pairs) Pairs)
+  (fills st)
   (match l
     ((Cell _ a b) (%cons (%cons a (any! st)) (%cons (%cons b (any! st)) more)))
     ((Arrow _ ps r _)
@@ -247,16 +269,19 @@
     ((Words _ _ _ every _) (all-words! st l (any! st) (%cons (%cons (any! st) every) more)))
     (else more)))
 (define (words-fit! st l us i more) (-> (State Type (seq Type) int Pairs) Pairs)
+  (fills st)
   (if (%null? us)
     more
     (let ((w (word-at! st l i)))
       (words-fit! st l (%cdr us) (%add i 1) (%cons (%cons w (%car us)) (%cons (%cons (%car us) w) more))))))
 (define (met-cell! st l u a b more) (-> (State Type Type Type Type Pairs) Pairs)
+  (fills st)
   (match l
     ((Cell _ x y) (queue-pair st x a (queue-pair st y b more)))
     ((Open _ m) (if (%eq m 8) (%cons (%cons (any! st) a) (%cons (%cons (any! st) b) more)) (wrong! st l u more)))
     (else (wrong! st l u more))))
 (define (met-arrow! st l u qs s b more) (-> (State Type Type (seq Type) Type Type Pairs) Pairs)
+  (fills st)
   (match l
     ((Arrow _ ps r a)
      (if (%eq (len ps) (len qs))
@@ -267,11 +292,12 @@
 (define (crossed ls us more) (-> ((seq Type) (seq Type) Pairs) Pairs)
   (if (if (pair? ls) (pair? us) #f) (%cons (%cons (%car ls) (%car us)) (crossed (%cdr ls) (%cdr us) more)) more))
 (define (met-union! st l u parts more) (-> (State Type Type (seq Type) Pairs) Pairs)
+  (fills st)
   (match l
     ((Cell _ h t)
      (let ((cells (keep cell? parts)))
        (if (if (pair? cells) (pair? (%cdr cells)) #f)
-         (%cons (%cons h (Headed (fresh) u t)) more)
+         (%cons (%cons h (Headed (fresh! st) u t)) more)
          (one-part! st l u cells (open-part? parts 8) more))))
     ((But _ _) (fits! (any? (fn (p) (match p ((But _ ms) (fits-but? l ms)) (else (open-of? p 4)))) parts) st l u more))
     ((Const _ v) (fits! (any? (fn (p) (takes-lit? p v)) parts) st l u more))
@@ -286,6 +312,7 @@
      (if (open-part? parts 16) (open-up! st l more) (one-part! st l u (keep plain-block? parts) #f more)))
     (else (fits! (within-mask? (mask-of l) (fold (fn (p m) (%or m (open-mask p))) 0 parts)) st l u more))))
 (define (one-part! st l u ps open more) (-> (State Type Type (seq Type) truth Pairs) Pairs)
+  (fills st)
   (cond ((pair? ps) (%cons (%cons l (%car ps)) more)) (open (open-up! st l more)) (else (wrong! st l u more))))
 (define (open-part? parts k) (-> ((seq Type) int) truth) (any? (fn (p) (open-of? p k)) parts))
 (define (plain-block? t) (-> (Type) truth) (match t ((Record _ c _ _ _) (%eq? c (quote block))) (else #f)))
@@ -313,9 +340,11 @@
     ((Record _ c g _ _) (match u ((Record _ d h _ _) (if (%eq? c d) (if (%null? h) #t (%eq? g h)) #f)) (else #f)))
     (else #f)))
 (define (tails-of! st among h) (-> (State Type Type) (seq Type))
+  (fills st)
   (let ((parts (match among ((Union _ _ ps) (keep cell? (flat (all-of ps)))) (else (quote ())))))
     (concat-map (fn (x) (tail-for! st parts x among)) (match h ((Union _ _ ps) (flat (all-of ps))) (else (list1 h))))))
 (define (tail-for! st parts h among) (-> (State (seq Type) Type Type) (seq Type))
+  (fills st)
   (if (%null? parts)
     (begin (report-fault! st h among) (quote ()))
     (match (%car parts)
@@ -343,6 +372,7 @@
     (let ((e (tab-get (types-in st EXTENTS) id)))
       (if (pair? e) (match (%cdr e) ((Const _ n) (%le (int-or-0 n) at)) (else #t)) #t))))
 (define (word-types! st l u at put more) (-> (State Type Type int (-> (Type Pairs) Pairs) Pairs) Pairs)
+  (fills st)
   (match l
     ((Words _ _ _ _ s)
      (cond
@@ -361,26 +391,29 @@
      (if (if (%eq m 16) (match u ((Read _ _ _) (%lt at 0)) (else #f)) #f) (put (any! st) more) (wrong! st l u more)))
     (else (wrong! st l u more))))
 (define (whole-word! st l u put more) (-> (State Type Type (-> (Type Pairs) Pairs) Pairs) Pairs)
+  (fills st)
   (match l
     ((Words _ _ _ every _) (match u ((Read _ _ to) (all-words! st l to more)) (else (put every more))))
     (else more)))
 (define (all-words! st l to more) (-> (State Type Type Pairs) Pairs)
+  (fills st)
   (match l
     ((Words _ _ _ every s)
      (if (any? (fn (r) (%eq (id-of r) (id-of to))) (%load s 1))
        more
        (begin
-         (add-reader! l to)
+         (add-reader! st l to)
          (fold (fn (w acc) (match w ((Word _ t) (%cons (%cons t to) acc)))) (%cons (%cons every to) more)
            (%load s 0)))))
     (else more)))
 (define (word-at! st l at) (-> (State Type int) Type)
+  (fills st)
   (match l
     ((Words _ m g every s)
      (let ((w (keep (fn (w) (match w ((Word i _) (%eq i at)))) (%load s 0))))
        (if (pair? w)
          (match (%car w) ((Word _ t) t))
-         (let ((v (add-word! l at (free-var! st (%symcat m (%symcat (quote .) (%sys-text at))) g (quote ())))))
+         (let ((v (add-word! st l at (free-var! st (%symcat m (%symcat (quote .) (%sys-text at))) g (quote ())))))
            (begin (below! st every v) (each (fn (r) (below! st v r)) (%load s 1)) v)))))
     (else (any! st))))
 (define (bottom? t) (-> (Type) truth) (match t ((Union _ n _) (%eq? n (quote never))) (else #f)))

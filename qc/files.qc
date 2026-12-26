@@ -19,7 +19,7 @@
    qc/kernel/print-values.qc qc/kernel/print-partly.qc qc/kernel/print-roots.qc qc/kernel/print-sink.qc
    qc/kernel/print-fill.qc qc/kernel/print-regs.qc qc/kernel/print-homes.qc qc/kernel/print-held.qc
    qc/kernel/print-code.qc qc/kernel/print-layout.qc qc/kernel/print-cuts.qc qc/kernel/print-build.qc
-   qc/kernel/print-link.qc qc/kernel/print-kept.qc qc/kernel/print-term.qc qc/kernel/print-known.qc
+   qc/kernel/print-link.qc qc/kernel/kept.qc qc/kernel/print-kept.qc qc/kernel/print-term.qc qc/kernel/print-known.qc
    qc/kernel/print-unit.qc qc/kernel/print-queue.qc qc/kernel/print-part.qc qc/kernel/mixed.qc qc/kernel/image.qc)
  (print-mixed printer qc/kernel/print-mixed.qc)
  (trained qc/kernel/lib/list.qc qc/kernel/lib/sort.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc
