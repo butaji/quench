@@ -5,7 +5,7 @@
     ((%eq (%car m) i) (%cdr m))
     (else start)))
 (define (map-way k) (%and k (%sub MAP-WAYS 1)))
-(define (map-find m i k start) (-> (_ int int _) _)
+(define (map-find m i k start)
   (cond
     ((%null? m) start)
     ((block? m) (map-find (%load m (map-way k)) i (%shr k MAP-BITS) start))

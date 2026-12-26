@@ -696,7 +696,7 @@
   (let ((p (%load o 1))) (if (block? p) (obj-get p k recv) (quote ()))))
 (define (entry-get e recv) (-> (Entry JSValue) JSValue)
   (let ((p (%load e 4))) (if (%null? p) (%load e 1) (call-getter p recv))))
-(define (js-put v k x strict) (-> (JSValue JSKey JSValue _) JSValue)
+(define (js-put v k x strict)
   (begin
     (if
       (if (obj? v)

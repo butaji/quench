@@ -62,16 +62,14 @@
 ;; A term alone is a program; (world typed TERM) is a typed one, open to others; (world () TERM) is a unit alone; (world
 ;; IMPORTS TERM) is a program linked to a runtime; (world (proven IMPORT ...) TERM) is a unit whose tests were proven
 ;; needless.
-(define (lower term st tab code ranks) (-> (data int int int (seq int)) data)
-  (lower-by code-made term st tab code (fn (lay) (lay ranks))))
+(define (lower term st tab code ranks) (lower-by code-made term st tab code (fn (lay) (lay ranks))))
 (define (code-made cx fs syms) (-> (PCx (seq data) (seq data)) (seq Compiled)) (unit-code cx fs (num-at cx STATE)))
 (define (lower-by code-of term st tab code give)
-  (-> ((-> (PCx (seq data) (seq data)) (seq Compiled)) data int int int (-> ((-> ((seq int)) data)) data)) data)
   (in-world term
     (fn (imports open typed body)
       (let* ((n (printer-room imports body)) (cx (printer-context st tab (quote kq.main) open typed code n)))
         (ended (reset (list (quote printed) (lower-work cx code-of imports body give n))))))))
-(define (in-world term k) (-> (data (-> ((seq data) int int data) data)) data)
+(define (in-world term k)
   (if (head? term (quote world))
     (let ((w (kid term 1)) (body (kid term 2)))
       (cond
@@ -80,8 +78,7 @@
         ((%null? w) (k (quote ()) 0 0 body))
         (else (k (all-kids w) 0 1 body))))
     (k (quote ()) 0 0 term)))
-(define (printer-room imports body) (-> ((seq data) data) int)
-  (%add 64 (%shr (atom-count imports (atom-count body 0)) 2)))
+(define (printer-room imports body) (%add 64 (%shr (atom-count imports (atom-count body 0)) 2)))
 (define (print-change cx r) (-> (PCx PEdit) int)
   (fills cx)
   (match r
@@ -143,7 +140,7 @@
         (Let (list (Bind (%car ps) (Op (quote %or) (list (Name (as-given (%car ps))) (Lit (Number 0)))))) rest)
         rest))))
 (define (read-in! cx imports term n) (fills cx) (read-for! cx imports term n kept-in))
-(define (read-for! cx imports term n kept) (-> (PCx (seq data) data int (-> (Expr) (seq sym))) Expr)
+(define (read-for! cx imports term n kept)
   (fills cx)
   (begin
     (global-slot! cx (quote ()))
@@ -160,7 +157,7 @@
           (rows-of u))))))
 (define (funcs-of cx) (-> (PCx) (seq data)) (map (fn (f) (kid f 1)) (lsort (code-at cx FUNCS) func-less?)))
 ;; The functions of a unit before they become bytes.
-(define (unit-forms term) (-> (data) data)
+(define (unit-forms term)
   (in-world term
     (fn (imports open typed body)
       (let* ((n (printer-room imports body)) (cx (printer-context 8 8 (quote kq.main) open typed 4096 n)))
@@ -192,7 +189,6 @@
 ;; When every function is printed, what was known of the program's text goes.
 (define (printed! cx) (-> (PCx) int) (fills cx) (begin (code! cx FUNCS (quote ())) 0))
 (define (lower-work cx code-of imports term give n)
-  (-> (PCx (-> (PCx (seq data) (seq data)) (seq Compiled)) (seq data) data (-> ((-> ((seq int)) data)) data) int) data)
   (fills cx)
   (let ((t (read-in! cx imports term n)) (exports? (num-at cx OPEN)))
     (let ((open (if exports? (open-fns cx term t) (marked (quote ())))))
@@ -246,7 +242,7 @@
     ((%eq i na) #t)
     ((%eq (%symbyte a i) (%symbyte b i)) (bytes-less? a b (%add i 1) na nb))
     (else (if (%lt (%symbyte a i) (%symbyte b i)) #t #f))))
-(define (func-less? f g) (-> (data data) truth) (sym-less? (name-in-term (kid f 0)) (name-in-term (kid g 0))))
+(define (func-less? f g) (sym-less? (name-in-term (kid f 0)) (name-in-term (kid g 0))))
 (define (fobjs-in-order! cx) (-> (PCx) int)
   (fills cx)
   (let ((fs (rev (names-at cx FNAMES)))) (begin (names! cx FNAMES fs) (map-i (fn (f i) (count! cx FOBJ f i)) fs 0) 0)))
@@ -284,11 +280,11 @@
   (let ((e (tab-get (%load cx TINY) x)))
     (if e (match (%cdr e) ((Small f _) (source-form (printer-form f))) (else (quote ()))) (quote ()))))
 (define (export-name x) (-> (sym) sym) (let ((b (base-name x))) (if (ends? UP-MARK b) x b)))
-(define (exported-form t) (-> (data) data)
+(define (exported-form t)
   (cond ((sym? t) (import-name t)) ((atom? t) t) ((head? t (quote quote)) t) (else (map exported-form t))))
 (define (import-name x) (-> (sym) sym)
   (let ((b (base-name x))) (if (%eq? b x) x (if (digits-from? x (%add (%byte-len b) 1)) (export-name x) x))))
-(define (source-form t) (-> (data) data)
+(define (source-form t)
   (cond
     ((atom? t) t)
     ((head? t (quote quote)) t)
@@ -329,7 +325,7 @@
              inner)))
        (print-exports-of cx b open) (rev bs)))
     (else (quote ()))))
-(define (open-fns cx term t) (-> (PCx data Expr) (Tab (or int sym) int))
+(define (open-fns cx term t)
   (let* ((own (match t ((Let bs _) (marked (map bind-name (fn-binds bs)))) (else (marked (quote ())))))
          (seen (tab-new 128))
          (z (mentions-in (layers-after term) own seen))
@@ -364,13 +360,13 @@
 (define (os-name? x) (-> (sym) truth) (if (%eq (%symbyte x 0) 111) (%eq (%find x "os." 0) 0) #f))
 (define (layers-after t)
   (cond ((head? t (quote let)) (kid t 2)) ((head? t (quote fn)) (layers-after (kid t 2))) (else (quote ()))))
-(define (mentions-in t own seen) (-> (data (Tab (or int sym) int) (Tab (or int sym) int)) int)
+(define (mentions-in t own seen)
   (fills seen)
   (cond
     ((pair? t) (begin (mentions-in (%car t) own seen) (mentions-in (%cdr t) own seen)))
     ((sym? t) (if (%eq (hm-or own t 0) 1) (tab-set seen t 1) 0))
     (else 0)))
-(define (print-syms-in t acc) (-> (data (seq sym)) (seq sym))
+(define (print-syms-in t acc)
   (cond ((pair? t) (print-syms-in (%car t) (print-syms-in (%cdr t) acc))) ((sym? t) (%cons t acc)) (else acc)))
 (define (apply1 cx)
   (fills cx)
@@ -386,8 +382,7 @@
             (quote (return r))))))))
 ;; Code that is entered from outside keeps the place where compiled code was left before, and it is the one word its
 ;; frame's map names: the collector goes on there.
-(define (last-exit state) (-> (data) data)
-  (list (quote =) (quote fr) (quote load) KIND-REF (TRUSTED) state (%mul 8 (S-FRAMES))))
+(define (last-exit state) (list (quote =) (quote fr) (quote load) KIND-REF (TRUSTED) state (%mul 8 (S-FRAMES))))
 (define (call-closure)
   (list
     (list (quote =) (quote r) (quote call_indirect) (sig-of 3) (quote code) (quote c) (quote x) (quote y) (quote z))))

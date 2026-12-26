@@ -1,6 +1,6 @@
 (define (lua-says-names? body) (-> (Block) truth) (if (closed-names? body) (not (says-library? body)) #f))
-(define (library-name? n) (-> (data) truth) (case n ((string math table io os utf8 coroutine) #t) (else #f)))
-(define (says-library? t) (-> (data) truth)
+(define (library-name? n) (case n ((string math table io os utf8 coroutine) #t) (else #f)))
+(define (says-library? t)
   (if (pair? t)
     (case (%car t)
       ((str) #f)

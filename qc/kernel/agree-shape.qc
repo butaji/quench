@@ -144,8 +144,7 @@
       ((Sorted m2 cs)
        (let ((all (ag-singles j inside cs))) (Shaped (Shape (app mark (ag-recast as all)) (ag-recast bs all)) m2)))
       (else (Shapeless)))))
-(define (ag-room c n) (-> (data int) int)
-  (if (%lt n 1) 0 (if (pair? c) (ag-room (%cdr c) (ag-room (%car c) (%sub n 1))) n)))
+(define (ag-room c n) (if (%lt n 1) 0 (if (pair? c) (ag-room (%cdr c) (ag-room (%car c) (%sub n 1))) n)))
 (define (ag-spread j v) (-> (Judge Val) Val)
   (match v
     ((Known c)

@@ -18,7 +18,7 @@
       (let ((path (cat (list dir "/" n))))
         (if (< (%find n "." 0) 0) (tree-stamp path (mixed h (%hash n))) (mixed (mixed h (%hash n)) (changed-at path)))))
     h (folder-names dir)))
-(define (sources-key asked) (-> (data) int)
+(define (sources-key asked)
   (mixed (tree-stamp (in-root "qc") (%hash (LOWERER))) (%hash (%sys-show (list asked (HOME-DIR) DRIVER-KEY)))))
 (define (image-ready? img) (-> (str) truth) (< 0 (changed-at img)))
 (define (ready-images path valid?) (-> (str (-> (str) truth)) str)

@@ -18,7 +18,7 @@
 (define (stage-words lang part)
   (app (if (%eq? part (quote unit)) (words-in (unit-names lang)) (words-in (front-part lang (quote given))))
     (words-in (kid (front-part lang part) (if (%eq? part (quote unit)) 2 1)))))
-(define (stage-messages? xs) (-> (data) truth)
+(define (stage-messages? xs)
   (cond ((%null? xs) #t) ((not (pair? xs)) #f) ((sym? (%car xs)) (stage-messages? (%cdr xs))) (else #f)))
 (define (stage-faults lang border made)
   (let* ((body (kid made 1))

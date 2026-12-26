@@ -66,7 +66,7 @@
       (quote none))
     (quote none)))
 (define COUNT-MOST 1125899906842624.0)
-(define (whole-count c) (-> (_) int)
+(define (whole-count c)
   (if (%eq? (%kind c) (quote float))
     (if (if (%flt c COUNT-MOST) (%flt (%fsub 0.0 COUNT-MOST) c) #f) (if (%feq (%ffloor c) c) 1 0) 0)
     0))

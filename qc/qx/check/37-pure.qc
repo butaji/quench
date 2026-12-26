@@ -1,6 +1,6 @@
 (data Runtime
   (Runtime (name sym) (program (seq (or sym int))) (rows (-> (sym) sym)) (facts (-> (sym) (seq sym))) (linked bool)))
-(define (small-runtime name interp prog) (-> (sym data data) Runtime)
+(define (small-runtime name interp prog)
   (Runtime name (list "true") (fn (_) (%sys-show (program-in prog)))
     (fn (img)
       (on-image img (%symcat "facts-" name)
@@ -30,8 +30,7 @@
   (list (quote let) (quote ((grow (fn (p i) (if (%lt i 0) (%car p) (grow (%cons 1 p) (%sub i 1)))))))
     (list (quote grow) name (quote x))))
 (define (wrong-argument name) (list (quote f) name (quote x)))
-(define (mix-text-job img name how term rows) (-> (sym sym sym data sym) (seq sym))
-  (text-job img name (paren (list how (%sys-show term) rows))))
+(define (mix-text-job img name how term rows) (text-job img name (paren (list how (%sys-show term) rows))))
 (define (syntax-probes) (-> () (seq (pair sym (-> (sym) data))))
   (list (%cons "value" wrong-value) (%cons "argument" wrong-argument) (%cons "part" wrong-part)
     (%cons "growth" wrong-growth)))
@@ -44,8 +43,8 @@
       (list (spec-job maker (%symcat "pure-p1-" n) "spec" ann rows)
         (if (linked-runtime? r) (made-compiler-job n) (spec-job maker (%symcat "pure-p2-" n) "spec" spec-ann early)))
       (app (probe-jobs img n "p1" tree rows) (probe-jobs img n "p2" (quote ann) early)))))
-(define (source-row? row) (-> (data) truth) (if (exact-fields? row 3) (%eq? (kid row 2) (quote syntax)) #f))
-(define (projection-sources xs seen sources) (-> (data _ (seq data)) (or sym (seq data)))
+(define (source-row? row) (if (exact-fields? row 3) (%eq? (kid row 2) (quote syntax)) #f))
+(define (projection-sources xs seen sources)
   (fills seen)
   (cond
     ((%null? xs) sources)
@@ -157,7 +156,7 @@
 (define (SHARED) (-> () (seq sym))
   (app (FILES (quote agree))
     (list "qc/kernel/hot.qc" "qc/kernel/print.qc" "qc/qx/program.qc" "qc/qx/linked.qc" "qc/qx/link.qc")))
-(define (names-a-runtime? t n) (-> (data sym) bool)
+(define (names-a-runtime? t n)
   (cond
     ((pair? t) (any? (fn (e) (names-a-runtime? e n)) (all-kids t)))
     ((sym? t) (let ((x (text-or-empty t))) (if (%eq? x n) #t (starts? (%symcat n "-") x))))
@@ -181,7 +180,7 @@
 (define (checked-state file) (-> (sym) StepStatus)
   (let* ((r (run-one (list (qx) (quote show) (quote jones-detail) file))) (_ (remove-file file)))
     (detail-state (if (ran? r) (read-data (paren (list (out-of r)))) (quote ())))))
-(define (detail-state forms) (-> (data) StepStatus)
+(define (detail-state forms)
   (let* ((row (kid forms 0)) (places (kid row 1)) (report (report-in (list (kid row 0)))))
     (match (report-cost report)
       ((JonesCost _ n _ _)
@@ -214,7 +213,7 @@
      (if linked
        (linked-evidence (run-one (list (qx) (quote show) (quote jones-residual) (SUM-IN n))) (kid (read-data out) 1))
        (checked-function (%symcat "pure-target-" n) (quote (x)) out)))))
-(define (linked-evidence got expected) (-> (Ran data) StepStatus)
+(define (linked-evidence got expected)
   (let* ((forms (if (ran? got) (%sys-parse (out-of got)) (quote ()))) (row (kid forms 0)))
     (cond
       ((not (and (exact-fields? forms 1) (exact-fields? row 2))) (OpenStep "missing or invalid linked result"))
@@ -254,7 +253,7 @@
              (checked-output first p1 evidence)))
          (p3 (reproduced-by (%symcat "pure-produced-" n) cogen (early-ann ann) (verified-output compiler p2))))
     (runtime-laws (Steps n p1 p2 evidence (drop out 2)) p3)))
-(define (contract-verdict expected report) (-> (data JonesReport) (or sym bool))
+(define (contract-verdict expected report)
   (match (report-cost report)
     ((JonesCost syntax places _ _)
      (cond
@@ -262,7 +261,7 @@
        ((not (= syntax 0)) (raw-verdict (report-cost report)))
        ((case expected ((right) (= places 0)) ((wrong) (< 0 places)) (else #f)) #t)
        (else (cat (list places " places without a proven type")))))))
-(define (forwarded-write-law name call expected) (-> (sym data (or sym nil)) Law)
+(define (forwarded-write-law name call expected)
   (write-law name
     (list (quote fn) (quote (x))
       (list (quote let)
@@ -276,7 +275,7 @@
         (list (quote let) (list (list (quote f_1) f))
           (list (quote f_1) (list (quote %cons) (list (quote quote) tag) (quote (quote wrong))))))
       expected)))
-(define (loop-maker-law name exit expected) (-> (sym data (seq sym)) Law)
+(define (loop-maker-law name exit expected)
   (let* ((step (quote (let ((_ (%store b i v))) (go (%add i 1)))))
          (go (list (quote fn) (quote (i)) (list (quote if) (quote (%lt i n)) step exit)))
          (body (list (quote let) (list (list (quote go) go)) (quote (go 0))))
@@ -291,18 +290,18 @@
          (f (list (quote fn) (quote (:shapemap%1)) probe)))
     (places-law name (list (quote fn) (quote (x)) (list (quote let) (list (list (quote f) f)) (quote (f x))))
       expected)))
-(define (pair-read-law name pair expected) (-> (sym data (seq sym)) Law)
+(define (pair-read-law name pair expected)
   (places-law name
     (list (quote fn) (quote ())
       (list (quote let) (quote ((f (fn (x) (%add (%add (%car x) (%car x)) (%byte-len (%cdr x)))))))
         (list (quote f) pair)))
     expected))
-(define (forwarded-scalar-law name use expected) (-> (sym data (seq sym)) Law)
+(define (forwarded-scalar-law name use expected)
   (places-law name
     (list (quote fn) (quote ())
       (list (quote let) (quote ((f_0 (fn (:int%1) :int%1)) (f_1 (fn (a) (f_0 a))) (f_2 (fn (b) (f_1 b))))) use))
     expected))
-(define (repeated-field-law name yes last expected) (-> (sym data data (seq sym)) Law)
+(define (repeated-field-law name yes last expected)
   (let ((tests
           (map
             (fn (i)
@@ -507,7 +506,7 @@
          (each (fn (c) (say (list "cell " n " " (%car c) ": " (step-text (%cdr c))))) cells)
          (%cons (closed-law (%symcat "open-" n) (len (keep (fn (c) (not (verified-step? (%cdr c)))) cells)))
            (wrong-laws n wrong)))))))
-(define (unproved-in t) (-> (data) int)
+(define (unproved-in t)
   (cond
     ((not (pair? t)) 0)
     ((head-is? t (quote quote)) 0)
