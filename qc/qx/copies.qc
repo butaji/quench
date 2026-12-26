@@ -74,7 +74,6 @@
       ((%eq? h "match") (concat (map (fn (c) (pat-syms (kid c 0))) (kids-from x 2))))
       (else (quote ())))))
 (define (pair-heads bs) (concat (map (fn (p) (syms-in (list (kid p 0)))) bs)))
-(define (syms-in xs) (concat (map (fn (a) (if (%eq? (%kind a) (quote sym)) (list a) (quote ()))) xs)))
 (define (pat-syms p)
   (if (%eq? (%kind p) (quote list))
     (concat (map pat-syms (%cdr p)))

@@ -123,7 +123,9 @@
   (TypedRow x (type-row! tr t) (mask-of t) (gives-row tr t)))
 (define (gives-row tr t) (-> (TypeRows Type) (seq Term))
   (fills tr)
-  (match t ((Arrow _ _ r _) (list2 (type-row! tr r) (mask-of r))) (else (quote ()))))
+  (match t
+    ((Arrow _ ps r _) (list3 (type-row! tr r) (mask-of r) (map (fn (p) (type-row! tr p)) ps)))
+    (else (quote ()))))
 (define (local-rows tr binders) (-> (TypeRows (Tab Term Type)) (seq TypedRow))
   (fills tr)
   (concat-map
