@@ -166,7 +166,7 @@
 (define (later-target-tag? h e) (-> (sym Tree) truth)
   (case h
     ((str Ident) (tracked-builtin? (later-sym (kid e 1))))
-    ((Annot Noted Rest PropParam) (later-target-tracks? (kid e 1)))
+    ((Noted Rest PropParam) (later-target-tracks? (kid e 1)))
     ((DefaultPat DefaultTarget) (if (later-target-tracks? (kid e 1)) #t (later-keep? (kid e 2))))
     ((PropPat PropTarget) (later-prop-tracks? e))
     ((ArrPat ArrTarget ObjPat ObjTarget)

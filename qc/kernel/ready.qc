@@ -83,9 +83,19 @@
   (begin
     (more-room)
     (let ((args (rest-of (given-args))))
-      (if (first-is? args "alone")
-        (kept-of (rest-of args) (fn (out from w apply) (kept-alone out from (%addr w))))
-        (kept-of args (fn (out from w apply) (kept-in out from (%addr w))))))))
+      (cond
+        ((first-is? args "alone") (kept-of (rest-of args) (fn (out from w apply) (kept-alone out from (%addr w)))))
+        ((first-is? args "as") (kept-as (rest-of args)))
+        (else (kept-of args (fn (out from w apply) (kept-in out from (%addr w)))))))))
+(define (kept-as args) (-> ((seq sym)) int)
+  (let* ((files (rest-of args)) (outs (rest-of files)))
+    (cond
+      ((%null? args) (quit READY-USAGE))
+      ((%null? files) (quit READY-USAGE))
+      ((%null? outs) (quit READY-USAGE))
+      (else
+        (kept-by (%car files) (%cons (%car args) (quote ()))
+          (fn (from w apply) (kept-in (%car outs) from (%addr w))))))))
 (define (kept-of args keep) (-> ((seq sym) (-> (sym sym _ int) never)) int)
   (let ((rest (rest-of args)))
     (cond
@@ -97,7 +107,7 @@
           (fn (from w apply)
             (let ((v (value-of w apply)))
               (if (%eq? (%kind v) (quote fn)) (kept-again (%car rest) from (%addr v)) (told v)))))))))
-(define READY-USAGE "usage: ready [alone] IMAGE OUT")
+(define READY-USAGE "usage: ready [alone | as WORD] IMAGE OUT")
 (define (kept-by file args keep) (-> (sym (seq sym) (-> (sym _ int) never)) int)
   (let ((fd (os-file file TO-READ)))
     (if (%lt fd 0)

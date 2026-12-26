@@ -271,8 +271,14 @@
     ((if (%lt (%add p i) to) (within? (%symbyte b (%add p i)) lo hi) #f) (utf8-tail b p to (%add i 1) n 128 191))
     (else (%sub 0 i))))
 (define (not-booted why) (begin (%sys-out 2 (%symcat why "\n")) (%exit 1)))
+(define (parsing run parse) (-> (RunRec (-> (sym sym Goal) ParseOut)) RunRec)
+  (match run
+    ((RunRec r p w program engine)
+     (match program ((JSProgram rows _ file lex) (RunRec r p w (JSProgram rows parse file lex) engine))))))
 (define (node-booted bare engine parse) (-> (RunRec (-> () Engine) (-> (sym sym Goal) ParseOut)) RunRec)
-  (let* ((ready (engine-in bare engine)) (path "node/main.mjs") (tree (parse (data-read path) path (quote module))))
+  (let* ((ready (engine-in (parsing bare parse) engine))
+         (path "node/main.mjs")
+         (tree (parse (data-read path) path (quote module))))
     (match tree
       ((ParseErr why) (not-booted (parse-said path why)))
       (else

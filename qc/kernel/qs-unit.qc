@@ -426,7 +426,7 @@
        (fn (c acc)
          (let ((inner
                  (if (%eq? (base-name (bind-name c)) (quote guest)) (app (exports-of cx (bind-value c) open) acc) acc)))
-           (if (if (fn? (bind-value c)) (%eq (hm-or open (bind-name c) 0) 1) (not (%eq? (bind-name c) UNSAID)))
+           (if (if (fn? (bind-value c)) (%eq (hm-or open (bind-name c) 0) 1) (tab-get (%load cx GTAB) (bind-name c)))
              (%cons (export-of cx c) inner)
              inner)))
        (exports-of cx b open) (rev bs)))
