@@ -42,12 +42,16 @@
   (-> (sxb ahlow sym sym rlam rterm (seq (pair sym rterm)) names names) rterm)
   (if (%null? todo)
     t
-    (let* ((p (%car (%car todo)))
-           (w
-             (ah-new f h p (%cdr (%car todo)) p (ah-places p (caddr e) (quote ())) ints low sized
-               (ah-nexts p (%cdr (%car todo)) (caddr e) (quote ()))))
-           (bs (ah-bounds w (caddr e))))
-      (if (%lt 1 (len (keep ah-upper? bs))) (ah-put st w bs e t) (ah-first st low f h e t (%cdr todo) ints sized)))))
+    (let* ((p (%car (%car todo))) (s (%cdr (%car todo))))
+      (if (mem? p ints)
+        (ah-first st low f h e t (%cdr todo) ints sized)
+        (let* ((w
+                 (ah-new f h p s p (ah-places p (caddr e) (quote ())) ints low sized
+                   (ah-nexts p s (caddr e) (quote ()))))
+               (bs (ah-bounds w (caddr e))))
+          (if (%lt 1 (len (keep ah-upper? bs)))
+            (ah-put st w bs e t)
+            (ah-first st low f h e t (%cdr todo) ints sized)))))))
 (define (ah-stays? p ps calls) (-> (sym names (seq rdcall)) truth)
   (any? (fn (c) (%eq? (ah-arg ps (%cdr c) p) p)) calls))
 (define (says-from? h t) (-> (sym rterm) truth)

@@ -299,9 +299,10 @@
          (d (steadied st known v (facts-kept st (if (%eq? v h) s2 (facts-now st known v))))))
     (bounded-rounds st
       (aheaded st known n
-        (pairs-once st
-          (rare-named st known
-            (if (late? st) (reckoned st (told-again st c (loops-shaped st d) n) n) (told-again st c d n)) n))))))
+        (ux-looped st
+          (pairs-once st
+            (rare-named st known
+              (if (late? st) (reckoned st (told-again st c (loops-shaped st d) n) n) (told-again st c d n)) n)))))))
 (define (quieted st t)
   (let* ((h (clean st (handed st t) 8)) (q (quiet-rounds st h #t))) (if (%eq? q h) t (watched st h (once-named st q)))))
 (define (late? st) (-> (sxb) truth) (%le 0 (%load st R-LEVEL)))
@@ -394,10 +395,8 @@
           (knots-tied st
             (if (%lt 0 (%load st R-LEVEL)) (typed-again st (placed-on st (typed-on st t n #f) n) n) (typed-next st t n))
             n)))
-    (if (%lt 0 (%load st R-LEVEL))
-      (let ((w (slots-told st (tails-same (ways-apart st c)) 8))) (if (%eq? w c) c (typed-again st w n)))
-      (let ((w (tails-same (ways-apart st c))))
-        (if (%eq? w c) c (clean st (handed st (slots-read st (asked-on st (fn (e) (known-const st e)) w 0))) 8))))))
+    (let ((w (let ((x (tails-same (ways-apart st c)))) (if (%lt 0 (%load st R-LEVEL)) (slots-told st x 8) x))))
+      (if (%eq? w c) c (clean st (handed st (slots-read st (asked-on st (fn (e) (known-const st e)) w 0))) 8)))))
 (define (other-mark? t) (head-is? t (quote kind-other)))
 (define (tails-same t) (-> (rterm) rterm)
   (cond
@@ -425,7 +424,8 @@
 (define (lib-other? u) (-> (rterm) truth)
   (if (if-term? u) (let ((a (caddr u))) (if (pair? a) (if (sym? (%car a)) (not (rare-name? (%car a))) #f) #f)) #f))
 (define (typed-again st t n)
-  (typed-next st (typed-on st (if (%lt 0 (%load st R-LEVEL)) (handed st (slots-told st t 8)) t) n #f) n))
+  (let ((u (if (%lt 0 (%load st R-LEVEL)) (handed st (slots-told st t 8)) t)))
+    (typed-next st (if (%eq? u t) t (typed-on st u n #f)) n)))
 (define (typed-next st r n) (-> (sxb rterm int) rterm)
   (let* ((known (fn (e) (known-const st e)))
          (q (paths-again st known r))

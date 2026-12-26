@@ -402,13 +402,18 @@
                 rest more)))
           (sb
             (gc-set S-BUDGET
-              (gc-larger floor (if (%eq alone 0) (gc-smaller (gc-larger kept (%mul 4 YOUNG-ROOM)) rest) rest))))
+              (gc-larger (if (%lt own 524288) floor (if (%lt floor SMALL-ROOM) (gc-set S-FLOOR SMALL-ROOM) floor))
+                (if (%eq alone 0)
+                  (gc-smaller (gc-larger kept (if (%lt 16 (gc-st S-GCS)) 2097152 (%mul 4 YOUNG-ROOM))) rest)
+                  rest))))
           (start (gc-larger (gc-st S-START) lo))
           (base (gc-up start BLOCK-BYTES))
           (rel
             (if all
               (gc-release base fr (gc-line base)
-                (if (%lt floor MIN-BUDGET) (if (%lt own 1048576) (gc-smaller sb 131072) (gc-smaller sb 262144)) sb)
+                (if (if (%lt floor MIN-BUDGET) (%le (gc-st S-GCS) 16) #f)
+                  (if (%lt own 1048576) (gc-smaller sb 131072) (gc-smaller sb 262144))
+                  sb)
                 base)
               0))
           (sa (gc-set S-ALLOCATED (gc-given-out)))
@@ -430,6 +435,7 @@
 ;; heap is small. So the collector's part of the time is about the same for every small heap, and one that keeps next to
 ;; nothing stays small.
 (YOUNG-ROOM 262144)
+(young-limit (fn () (if (%lt 16 (gc-st S-GCS)) 2097152 YOUNG-ROOM)))
 (gc-larger (fn (a b) (if (%lt a b) b a)))
 (gc-smaller (fn (a b) (if (%lt a b) a b)))
 (gc-few (fn (work) (%add (%mul 4 work) SMALL-ROOM)))
@@ -444,7 +450,7 @@
 (gc-full-room
   (fn (kept)
     (gc-larger (gc-paced (%shr (%mul kept (gc-st S-PACE)) PACE-SHIFT))
-      (gc-smaller YOUNG-ROOM (gc-few (%mul kept (gc-pace)))))))
+      (if (%lt 16 (gc-st S-GCS)) (young-limit) (gc-smaller YOUNG-ROOM (gc-few (%mul kept (gc-pace))))))))
 ;; Both say whether the next collection is a full one with the room of a full one. That is so for a while, twice as long
 ;; each time,
 ;; after a young collection that did not pay. Full collections alone trace KEPT per ROOM; young ones trace what is new,
@@ -456,7 +462,7 @@
 (OLD-GROWN 262144)
 (gc-younger
   (fn (minors grown spent kept room rest more)
-    (if (%lt (%mul (%shr spent 12) kept) (%mul (%shr grown 12) (%add kept room)))
+    (if (%lt (%mul (%shr spent 12) (gc-larger kept OLD-GROWN)) (%mul (%shr grown 12) (%add kept room)))
       (let ((n (gc-larger 1 (gc-smaller DULL-MOST (%mul 2 (gc-st S-DULL)))))
             (x (gc-set S-DULL n))
             (y (gc-set S-ALONE n))
@@ -1243,8 +1249,14 @@
 ;; Of an image that will be packed, S-MOVED tells first where to note the next object that is hashed.
 (heap-saved! (fn () (gc-set S-MOVED (%add (gc-st S-MARKS) PACK-HASHED))))
 (heap-pace! (fn (k) (gc-set S-PACE (%shl k PACE-SHIFT))))
-(heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes)) (look (gc-set S-LOOK 0))) (gc-set S-BUDGET bytes))))
-(heap-small! (fn () (if (%eq (gc-st S-FLOOR) MIN-BUDGET) (heap-budget! (%mul 8 BLOCK-BYTES)) 0)))
+(heap-budget!
+  (fn (bytes)
+    (let ((set (gc-set S-FLOOR bytes))
+          (look (gc-set S-LOOK 0))
+          (from (gc-st S-FRONTIER))
+          (wide (if (%lt LARGE-FROM bytes) (%madvise from (%sub (gc-st S-HEAP-HI) from) ADVISE-LARGE) 0)))
+      (gc-set S-BUDGET bytes))))
+(heap-small! (fn () (if (%lt (%mul 8 BLOCK-BYTES) (gc-st S-FLOOR)) (heap-budget! (%mul 8 BLOCK-BYTES)) 0)))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
 ;; A step that is no part of the program (a compile) runs apart: a finalizer is code of the program, so it waits until
 ;; the step is over.

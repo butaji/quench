@@ -472,6 +472,7 @@
          (stays! vs v)))
       ((jump) (begin (args-now! vs b) (stays! vs v)))
       ((brif) (begin (args-now! vs b) (split-on! vs v b) (stays! vs v)))
+      ((fill) (begin (%store vs VS-HELD (quote ())) (stays! vs v)))
       ((ret tail trap param) (stays! vs v))
       (else
         (begin (rep! v (fold! vs (i-op v) (i-cc v) (i-a v) (i-b v) (i-imm v) (%load v I-NAME) (%load v I-LOC) v)) 0)))))

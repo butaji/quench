@@ -155,7 +155,7 @@
          (sig (macho-code-sig prefix sig-off text-vm shift page)))
     (%symbytes (list prefix sig))))
 (define (elf-target) (-> () TargetTuple)
-  (if (driven?) (target-tuple) (TargetTuple TARGET-ARCH TARGET-OS PAGE-SIZE PAGE-SHIFT)))
+  (if DRIVEN (target-tuple) (TargetTuple TARGET-ARCH TARGET-OS PAGE-SIZE PAGE-SHIFT)))
 (define (elf-of-on t s) (-> (TargetTuple str) str)
   (match t ((TargetTuple arch os page shift) (if (%eq os OS-MAC) (macho-of s page shift) (elf64-of s arch page)))))
 (define (elf-of s) (-> (str) str) (elf-of-on (elf-target) s))
