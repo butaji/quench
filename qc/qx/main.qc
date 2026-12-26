@@ -1008,8 +1008,7 @@
           (list "aot-parts-node" (%symcat (main-image "node") ".parts")))
         (quote ()))
       (list (list "aot" (aot-image)) (list "aot-lower" (printer-image)) (list "aot-seed" (shipped-starter))
-        (list "aot-keep" (ready-exe)) (list "aot-cut" (cut-exe)) (list "aot-whole-lua" (whole-text "lua"))
-        (list "aot-alone" (alone-text))))
+        (list "aot-keep" (ready-exe)) (list "aot-cut" (cut-exe))))
     (concat
       (map
         (fn (l)
@@ -1017,14 +1016,6 @@
             (list (%symcat "aot-links-" (%sys-text l)) (%symcat (main-image (%sys-text l)) ".links"))
             (list (%symcat "aot-parts-" (%sys-text l)) (%symcat (main-image (%sys-text l)) ".parts"))))
         (quote (lua js))))))
-(define (alone-text) (-> () str)
-  (let ((term (ex (in-roots (FILES (quote alone))) (quote ()))))
-    (memo (EXPANDED) (cat (list "alone." (itos (recipe-key term)) ".qc"))
-      (fn (tmp path) (keep-text! tmp (cat (spliced (%sys-show (realize term)) 0 (quote ()))))))))
-(define (whole-text lang) (-> (str) str)
-  (let ((term (mixed-recipe lang (main-recipe lang) (called-names (lang-of (cat (list "x." lang)))))))
-    (memo (EXPANDED) (cat (list lang "-whole." (itos (mixed (recipe-key term) (fingerprint-for #f tree-text))) ".qc"))
-      (fn (tmp path) (begin (image-input! tmp (realize term) (quote closed) tree-text) 0)))))
 (define (cmd-show ws)
   (cond
     ((%null? ws) (show-program ws))
