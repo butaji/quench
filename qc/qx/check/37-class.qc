@@ -52,6 +52,7 @@
     (CkAloneWrong (quote made/copied-maker-wrong.qc) "a copied constructor accepted the wrong payload")
     (CkAloneWrong (quote written-any.qc) "a type said any")
     (CkAloneWrong (quote untyped-name.qc) "a name that got a value of no known type was accepted")
+    (CkAloneWrong (quote untyped-read.qc) "a raw read of memory that states no type was accepted")
     (CkAloneWrong (quote no-class-row.qc) "an object was made of a class that no row declares")
     (CkAloneWrong (quote same-fields.qc) "a record was taken for another one with the same fields")
     (CkAloneWrong (quote made/shadowed-maker.qc) "a shadowing function inherited a constructor result")
