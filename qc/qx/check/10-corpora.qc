@@ -52,6 +52,7 @@
     ((rust) (quote (src/)))
     ((copies) (quote (qc/ src/)))
     ((smoke-programs) (quote (qc/ src/ node/ tests/smoke-programs.sh tests/lua- tests/js- tests/ts- tests/no-jit.lua)))
+    ((everything) (quote (qc/ src/ node/ tests/ bench/)))
     ((push-red) (quote (push.sh tests/push-red.sh)))
     ((hot) (app (program-reads (quote (x.lua x.js prelude mix printer))) (quote (qc/kernel/hot.qc qc/qx/link.qc qc/qx/check/hot/ qc/qx/check/facts/ qc/qx/asked.qc qc/qx/kinds.qc qc/qx/warmed.qc src/))))
     ((c-alike) (app (program-reads (quote (x.lua x.js prelude mix c))) (app (OFFLINE-READS) (quote (qc/qx/link.qc qc/qx/prof-cmd.qc qc/qx/main.qc qc/qx/check/47-c.qc qc/qx/check/48-c-parts.qc qc/qx/check/46-random.qc qc/qx/check/c/)))))
@@ -62,7 +63,7 @@
   (match row
     ((Corpus _ dir lang pick _ _ _ _ skip)
      (if (%eq? (%kind pick) (quote sym))
-         (map (fn (f) (%symcat dir f)) (keep (fn (f) (if (ends? pick f) (not (%eq? f skip)) #f)) (folder-names dir)))
+         (map (fn (f) (%symcat dir f)) (keep (fn (f) (if (ends? pick f) (not (if (%eq? f skip) #t (%eq? f "shared.qc"))) #f)) (folder-names dir)))
          (map (fn (s) (cat (list dir s "." lang))) pick)))))
 (define (expected-file f)
   (let ((bs (bytes f)))

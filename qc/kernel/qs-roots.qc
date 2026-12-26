@@ -53,7 +53,7 @@
 (define (all-handed! names reads rs k on) (-> ((Tab (or int sym) int) Ints64 (seq Read) int (seq Handed)) (seq Handed)) (fills reads)
   (if (pair? rs)
       (begin (%store reads k (%load (%car rs) 1))
-             (all-handed! names reads (%cdr rs) (%add k 1) (fold (fn (p on) (handed-to reads k p (mark-of names (%load p 1) -1) on)) on (%load (%car rs) 2))))
+             (all-handed! names reads (%cdr rs) (%add k 1) (fold (fn (p on) (handed-to reads k p (hm-or names (%load p 1) -1) on)) on (%load (%car rs) 2))))
       on))
 ;; What goes to a function that is not here counts as read.
 (define (handed-to reads k p to on) (-> (Ints64 int Passed int (seq Handed)) (seq Handed)) (fills reads)
@@ -62,8 +62,8 @@
   (let ((f (if (op-is? v (quote call)) v (if (case (i-op v) ((call_indirect tail) #t) (else #f)) (i-a v) (no-by v)))))
     (if (if (op-is? f (quote call)) #t (op-is? f (quote func))) (%load f I-NAME) "")))
 ;; A call out of KNOWN reads all it is given.
-(define (known-to known v) (-> ((Tab (or int sym) int) Ins) sym) (let ((x (to-name v))) (if (no-name? x) x (if (%lt (mark-of known x -1) 0) "" x))))
-(define (to-of names v) (-> ((Tab (or int sym) int) Ins) int) (let ((x (to-name v))) (if (no-name? x) -1 (mark-of names x -1))))
+(define (known-to known v) (-> ((Tab (or int sym) int) Ins) sym) (let ((x (to-name v))) (if (no-name? x) x (if (%lt (hm-or known x -1) 0) "" x))))
+(define (to-of names v) (-> ((Tab (or int sym) int) Ins) int) (let ((x (to-name v))) (if (no-name? x) -1 (hm-or names x -1))))
 (define (read-place! f own v) (-> (Fn Own Ins) int) (changes own) (let ((j (entry-place f v))) (if (%lt j 0) 0 (begin (%store own 0 (%or (%load own 0) (%shl 1 j))) 0))))
 (define (operands-read! known f own) (-> ((Tab (or int sym) int) Fn Own) (seq Passed)) (changes own)
   (fold-int (fn (j on) (let ((b (order-at f j)))

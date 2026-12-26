@@ -138,9 +138,7 @@
 
 (data IntlRec (IntlRec (locale sym intl-rec-locale) (kv TextTable intl-rec-kv)))
 (define (intl-record loc kv) (-> (sym TextTable) IntlRec) (IntlRec loc kv))
-(define (intl-base-subtags subs)
-  (if (%null? subs) (quote ())
-      (if (%eq? (%byte-len (%car subs)) 1) (quote ()) (%cons (%car subs) (intl-base-subtags (%cdr subs))))))
+(define (intl-base-subtags subs) (up-to-size 1 subs))
 (define (intl-match? avail subs)
   (cond ((%null? subs) #f)
         ((tbl-has? avail (intl-join subs)) #t)

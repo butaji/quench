@@ -1,6 +1,3 @@
-(data (Pads bare) (InPads (words (block (times 3 int)))))
-(sig third (-> (Pads) int))
-(define (third p) (%load p 2))
 (define (pads-new a) (let ((b (%alloc 3))) (begin (%store b 0 a) (%store b 1 a) (%store b 2 a) b)))
 (define (roomy n) (let ((b (%alloc (%add 2 n)))) (begin (%store b 1 7) (%load b 1))))
 (define (main n) (%add (third (pads-new n)) (roomy n)))

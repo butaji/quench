@@ -314,7 +314,7 @@
 
 (define (env-get cx x) (tab-get (%load cx ENV) x))
 (define (env-put! cx x v) (-> (PCx sym EnvVal) int) (fills cx) (env! cx x v))
-(define (env-word v) (match v ((EnvWord w) w) (else (fail (quote frame-of-unbound-word)))))
+(define (env-word v) (arm EnvWord v (fail (quote frame-of-unbound-word))))
 (define (env-raw? cx v) (match v ((EnvWord w) (raw? cx w)) (else 0)))
 (define (name-word! cx x v) (-> (PCx sym (or sym int)) int) (fills cx)
   (let ((l (name-level cx x))) (begin (env-put! cx x (EnvWord v)) (if (sym? v) (emit! cx (list2 (cond ((raw? cx v) (quote raw-name)) ((points-at? l) (quote word-name)) (else (quote number-name))) v)) 0) (word-has! cx v l))))

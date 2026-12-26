@@ -1,7 +1,7 @@
 (define GOTO (quote goto))
 
 (define (cells-mark es) (-> ((seq Entry)) bool)
-  (if (%null? es) #f (match (%car es) ((AllCells on) on) (else (cells-mark (%cdr es))))))
+  (if (%null? es) #f (arm AllCells (%car es) (cells-mark (%cdr es)))))
 (define (cells-now sc) (if (cells-on? sc) #t (cells-mark (entries sc))))
 (define (mark-cells v sc) (-> (truth Scope) Scope) (push (AllCells (if v #t #f)) sc))
 (define (cblock ss sc)
@@ -74,7 +74,7 @@
 (define (fill-body name v to s post run tail)
   (match s
     ((Assign ts es _ _)
-     (let ((xs (match ts ((Targets xs) xs))) (vs (exprs-in es)))
+     (let ((xs (arm Targets ts)) (vs (exprs-in es)))
        (if (if (one? xs) (if (one? vs) (item-of? (%car xs) name v) #f) #f) (fill-site name v to (%car vs) post run tail) run)))
     (else run)))
 (define (named? e n) (match e ((Name m) (%eq? m n)) (else #f)))
@@ -106,7 +106,7 @@
 (define (next-cell s cell) (if cell #t (match s ((Jump k _ _) (%eq? k (quote label))) (else #f))))
 (define (stmt-tail s sc post tail i way) (-> (Stmt Scope Scope Act int Way) Act)
   (match s
-    ((Assign ts es before line) (stmt-traced s sc (cs-assign (match ts ((Targets xs) xs)) (exprs-in es) before line sc tail)))
+    ((Assign ts es before line) (stmt-traced s sc (cs-assign (arm Targets ts) (exprs-in es) before line sc tail)))
     ((Local ns es marks)
      (let ((tb (tbc-name marks)) (run (stmt-traced s sc (cs-local (names-in ns) (exprs-in es) sc post))))
        (cs-on run (if (%null? tb) tail (tbc-tail tb post tail i way (tbc-chain (marks-line marks) sc))))))
@@ -135,7 +135,7 @@
     ((ForIn ns es body before line at) (cs-loop s sc (fn (lsc) (cs-forin (names-in ns) (exprs-in es) body before line at lsc))))
     ((If ps) (cs-if ps sc))
     ((Jump k n _) (case k ((goto) (cs-goto n sc)) ((break) (fn (env) BREAK)) (else (fn (env) NORMAL))))
-    ((Assign ts es before line) (cs-assign (match ts ((Targets xs) xs)) (exprs-in es) before line sc END))))
+    ((Assign ts es before line) (cs-assign (arm Targets ts) (exprs-in es) before line sc END))))
 (define (mark-labels labels sc) (-> ((seq (pair sym int)) Scope) Scope) (if (%null? labels) sc (push (Labels labels) sc)))
 (define (label-depth es) (-> ((seq Entry)) int)
   (if (%null? es) 0
@@ -241,7 +241,7 @@
        (if (if (%lt k 0) #t (if (int? (int-lit b)) #t (pair? (lit-for op b sc)))) (store-result dst (cx-binop op a b before line sc (binop-of op)) tail)
            (store-op k (op-at op (binop-of op) (site-at line a sc) (site-at line b sc)) i (operand b sc) (if (%eq? tail END) (fn (env) NORMAL) tail))))
       (else (store-result dst (cx-binop op a b before line sc (binop-of op)) tail)))))
-(define (here-slot dst) (-> (Goal) int) (match dst ((Here k) k) (else -1)))
+(define (here-slot dst) (-> (Goal) int) (arm Here dst -1))
 (define (assign-one t e before line sc tail)
   (match t
     ((Var n) (assign-name n e before line sc tail))

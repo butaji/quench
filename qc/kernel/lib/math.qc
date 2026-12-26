@@ -5,9 +5,6 @@
 (data Comp (Comp (iq (seq int)) (carry int)))
 (data Chop (Chop (iq (seq int)) (jz int) (q0 int)))
 (define (at0 r) (%car r))
-(define (at1 r) (%car (%cdr r)))
-(define (at2 r) (%car (%cdr (%cdr r))))
-(define (at3 r) (%car (%cdr (%cdr (%cdr r)))))
 (define MAG-MASK 9223372036854775807) (define HI-ONLY -4294967296) (define TWO54 18014398509481984.0) (define TWO24 16777216.0)
 (define (hiw x) (%and (%shr (%fbits x) 32) 0xffffffff))
 (define (ahi x) (%and (hiw x) 0x7fffffff))
@@ -28,7 +25,7 @@
 (define (exp-reduce x k) (let* ((t (%i2f k)) (hi (%fsub x (%fmul t LN2HI))) (lo (%fmul t LN2LO))) (list hi lo (%fsub hi lo))))
 (define (exp-c x) (let ((t (%fmul x x))) (%fsub x (%fmul t (poly t EXP-C)))))
 (define (exp-small x) (let ((c (exp-c x))) (%fsub 1.0 (%fsub (%fdiv (%fmul x c) (%fsub c 2.0)) x))))
-(define (exp-scaled x k) (let* ((r (exp-reduce x k)) (xr (at2 r)) (c (exp-c xr)) (inner (%fsub (%fsub (at1 r) (%fdiv (%fmul xr c) (%fsub 2.0 c)))
+(define (exp-scaled x k) (let* ((r (exp-reduce x k)) (xr (caddr r)) (c (exp-c xr)) (inner (%fsub (%fsub (cadr r) (%fdiv (%fmul xr c) (%fsub 2.0 c)))
   (at0 r)))) (fscale (%fsub 1.0 inner) k)))
 (define (m-exp x) (cond ((fnan? x) x) ((finf? x) (if (neg-bit? x) 0.0 x)) ((%flt EXP-OVER x) FINF) ((%flt x EXP-UNDER) 0.0) ((%lt
   (ahi x) 0x3e300000) (%fadd 1.0 x)) ((%le (ahi x) 0x3fd62e42) (exp-small x)) (else (exp-scaled x (exp-k x)))))
@@ -37,12 +34,12 @@
   4.00821782732936239552e-06 -2.01099218183624371326e-07))
 (define (expm1-k x) (if (%lt 0x3fd62e42 (ahi x)) (exp-k x) 0))
 (define (expm1-reduce x k)
-(if (%eq k 0) (list x 0.0) (let* ((r (exp-reduce x k)) (xr (at2 r))) (list xr (%fsub (%fsub (at0 r) xr) (at1 r))))))
+(if (%eq k 0) (list x 0.0) (let* ((r (exp-reduce x k)) (xr (caddr r))) (list xr (%fsub (%fsub (at0 r) xr) (cadr r))))))
 (define (expm1-scaled x k e)
 (cond ((%eq k -1) (%fsub (%fmul 0.5 (%fsub x e)) 0.5)) ((%eq k 1) (if (%flt x -0.25) (%fmul -2.0 (%fsub e (%fadd x 0.5))) (%fadd
   1.0 (%fmul 2.0 (%fsub x e))))) ((if (%lt k 0) #t (%lt 56 k)) (%fsub (fscale (%fadd (%fsub x e) 1.0) k) 1.0)) ((%lt k 20) (fscale
   (%fadd (%fsub x e) (%fsub 1.0 (fpow2 (%sub 0 k)))) k)) (else (fscale (%fadd (%fsub x (%fadd e (fpow2 (%sub 0 k)))) 1.0) k))))
-(define (expm1-core x) (let* ((k (expm1-k x)) (r (expm1-reduce x k)) (xr (at0 r)) (c (at1 r)) (hfx (%fmul 0.5 xr)) (hxs (%fmul
+(define (expm1-core x) (let* ((k (expm1-k x)) (r (expm1-reduce x k)) (xr (at0 r)) (c (cadr r)) (hfx (%fmul 0.5 xr)) (hxs (%fmul
   xr hfx)) (r1 (%fadd 1.0 (%fmul hxs (poly hxs EXPM1-Q)))) (t (%fsub 3.0 (%fmul r1 hfx))) (e (%fmul hxs (%fdiv (%fsub r1 t) (%fsub
   6.0 (%fmul xr t)))))) (if (%eq k 0) (%fsub xr (%fsub (%fmul xr e) hxs)) (expm1-scaled xr k (%fsub (%fsub (%fmul xr (%fsub e c))
   c) hxs)))))
@@ -56,8 +53,8 @@
   0x3fe6a09e))) (k (%add (if sub -54 0) (%sub (%shr hx 20) 1023))) (f (%fsub (set-hi x1 (%add (%and hx 0xfffff) 0x3fe6a09e)) 1.0))
   (hfsq (%fmul (%fmul 0.5 f) f)) (s (%fdiv f (%fadd 2.0 f))) (r (lg-R s)) (hi (zero-lo (%fsub f hfsq)))) (list k hi (%fadd (%fsub
   (%fsub f hi) hfsq) (%fmul s (%fadd hfsq r))))))
-(define (log-combine p k) (let* ((dk (%i2f (at0 p))) (hi (at1 p)) (lo (at2 p)) (ivhi (at0 k)) (ivlo (at1 k)) (y
-  (%fmul dk (at2 k))) (vhi (%fmul hi ivhi)) (vlo (%fadd (%fadd (%fmul dk (at3 k)) (%fmul (%fadd lo hi) ivlo)) (%fmul lo
+(define (log-combine p k) (let* ((dk (%i2f (at0 p))) (hi (cadr p)) (lo (caddr p)) (ivhi (at0 k)) (ivlo (cadr k)) (y
+  (%fmul dk (caddr k))) (vhi (%fmul hi ivhi)) (vlo (%fadd (%fadd (%fmul dk (cadddr k)) (%fmul (%fadd lo hi) ivlo)) (%fmul lo
   ivhi))) (w (%fadd y vhi))) (%fadd (%fadd vlo (%fadd (%fsub y w) vhi)) w)))
 (define (log-with x k) (cond ((fnan? x) x) ((%feq x 0.0) (%fdiv -1.0 0.0)) ((%flt x 0.0) (m-nan)) ((finf? x) x) (else (log-combine
   (log-parts x) k))))
@@ -73,7 +70,7 @@
   1.0 x)) (uh (%add (hiw u) (%sub 0x3ff00000 0x3fe6a09e))) (k (%sub (%shr uh 20) 1023)) (c (if (%lt k 54) (%fdiv (if (%le 2 k)
   (%fsub 1.0 (%fsub u x)) (%fsub x (%fsub u 1.0))) u) 0.0)) (f (%fsub (set-hi u (%add (%and uh 0xfffff) 0x3fe6a09e)) 1.0))) (list
   k f c))))
-(define (log1p-core r) (let* ((k (at0 r)) (f (at1 r)) (c (at2 r)) (dk (%i2f k)) (hfsq (%fmul (%fmul 0.5 f) f)) (s (%fdiv
+(define (log1p-core r) (let* ((k (at0 r)) (f (cadr r)) (c (caddr r)) (dk (%i2f k)) (hfsq (%fmul (%fmul 0.5 f) f)) (s (%fdiv
   f (%fadd 2.0 f))) (rr (lg-R s))) (%fadd (%fadd (%fsub (%fadd (%fmul s (%fadd hfsq rr)) (%fadd (%fmul dk LN2LO) c)) hfsq) f)
   (%fmul dk LN2HI))))
 (define (m-log1p x) (cond ((fnan? x) x) ((%le 0xbff00000 (hiw x)) (if (%feq x -1.0) (%fdiv -1.0 0.0) (m-nan))) ((finf? x) x) ((%lt
@@ -264,10 +261,10 @@
 (define (atan-abs ax ix)
   (cond ((%lt ix 0x3fdc0000) (atan-sum 0.0 0.0 ax))
         ((%lt ix 0x3fe60000) (atan-sum (at0 ATAN-HI) (at0 ATAN-LO) (%fdiv (%fsub (%fmul 2.0 ax) 1.0) (%fadd 2.0 ax))))
-        ((%lt ix 0x3ff30000) (atan-sum (at1 ATAN-HI) (at1 ATAN-LO) (%fdiv (%fsub ax 1.0) (%fadd ax 1.0))))
-        ((%lt ix 0x40038000) (atan-sum (at2 ATAN-HI) (at2 ATAN-LO) (%fdiv (%fsub ax 1.5) (%fadd 1.0 (%fmul 1.5 ax)))))
-        ((%le 0x44100000 ix) (%fadd (at3 ATAN-HI) TINY120))
-        (else (atan-sum (at3 ATAN-HI) (at3 ATAN-LO) (%fdiv -1.0 ax)))))
+        ((%lt ix 0x3ff30000) (atan-sum (cadr ATAN-HI) (cadr ATAN-LO) (%fdiv (%fsub ax 1.0) (%fadd ax 1.0))))
+        ((%lt ix 0x40038000) (atan-sum (caddr ATAN-HI) (caddr ATAN-LO) (%fdiv (%fsub ax 1.5) (%fadd 1.0 (%fmul 1.5 ax)))))
+        ((%le 0x44100000 ix) (%fadd (cadddr ATAN-HI) TINY120))
+        (else (atan-sum (cadddr ATAN-HI) (cadddr ATAN-LO) (%fdiv -1.0 ax)))))
 (define (m-atan x)
   (let ((ix (ahi x)))
     (if (if (fnan? x) #t (%lt ix 0x3e400000)) x (let ((z (atan-abs (fabs x) ix))) (if (neg-bit? x) (fneg z) z)))))
@@ -343,7 +340,7 @@
 (define (hypot-scaled x y ex ey)
 (let* ((k (cond ((< (+ 0x3ff 510) ex) 1) ((< ey (- 0x3ff 450)) -1) (else 0))) (z (cond ((= k 1) (%bitsf 0x6bb0000000000000)) ((= k
   -1) (%bitsf 0x1430000000000000)) (else 1.0))) (s (cond ((= k 1) (%bitsf 0x1430000000000000)) ((= k -1) (%bitsf
-  0x6bb0000000000000)) (else 1.0))) (a (hyp-sq (%fmul x s))) (b (hyp-sq (%fmul y s)))) (%fmul z (%fsqrt (%fadd (%fadd (%fadd (at1 b) (at1 a)) (at0 b)) (at0 a))))))
+  0x6bb0000000000000)) (else 1.0))) (a (hyp-sq (%fmul x s))) (b (hyp-sq (%fmul y s)))) (%fmul z (%fsqrt (%fadd (%fadd (%fadd (cadr b) (cadr a)) (at0 b)) (at0 a))))))
 (define (m-hypot x0 y0) (let* ((ux (%and (%fbits x0) MAG-MASK)) (uy (%and (%fbits y0) MAG-MASK)) (big (%lt ux uy)) (ua (if big uy
   ux)) (ub (if big ux uy)) (x (%bitsf ua)) (y (%bitsf ub)) (ex (%shr ua 52)) (ey (%shr ub 52))) (cond ((= ey 0x7ff) y) ((or (= ex
   0x7ff) (= ub 0)) x) ((< 64 (- ex ey)) (%fadd x y)) (else (hypot-scaled x y ex ey)))))

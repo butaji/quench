@@ -115,7 +115,7 @@
 (define (exits-of rest all) (if (%null? rest) (quote ()) (%cons (exit-past (%cdr rest) all) (exits-of (%cdr rest) all))))
 (define (leave-by env r exits late) (-> (Env int (seq Act) bool) WVal) (changes env) (if (%lt r 0) (if late r (tail-go (home-in env))) (go-exit exits r env)))
 (define (go-exit as i env) (-> ((seq Act) int Env) WVal) (if (%null? as) NIL (if (%eq i 0) ((%car as) env) (go-exit (%cdr as) (%sub i 1) env))))
-(define (catches-of c) (match c ((WCatches cs) cs)))
+(define (catches-of c) (arm WCatches c))
 (define (nth-act as i) (-> ((seq Act) int) Act) (if (%null? as) (fn (env) NIL) (if (%eq i 0) (%car as) (nth-act (%cdr as) (%sub i 1)))))
 (define (spread env at o i ts) (-> (Env int Obj int (seq int)) Env) (changes env)
   (if (%null? ts) env (spread (put-typed env at (%car ts) (item o i)) (%add at (width (%car ts))) o (%add i 1) (%cdr ts))))

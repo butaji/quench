@@ -54,7 +54,7 @@
         ((%null? (%cdr ts))
          (let ((t (%car ts)))
            (case t
-             ((127) (fn (v) (match v ((GuestInt n) n) (else NOTNUM)))) ((125 124) (fn (v) (match v ((GuestFloat x) x) (else NOTNUM))))
+             ((127) (fn (v) (arm GuestInt v NOTNUM))) ((125 124) (fn (v) (arm GuestFloat v NOTNUM)))
              (else (fn (v) (from-guest api t v))))))
         (else (fn (v) (JSRef (mkarray (from-guests api ts ((%load (wasm-engine) E-MANY) v))))))))
 (define (given-as api ts) (-> (WasmApi (seq int)) (-> (JSValue) GuestVal))
@@ -114,7 +114,7 @@
   (cond ((%null? rs) (quote ())) ((%null? (%cdr rs)) (list1 (to-guest api (%car rs) v)))
         (else (let ((vs (iterate-list v))) (if (%eq (len vs) (len rs)) (to-guests api rs vs) (wasm-type-error "wrong number of results"))))))
 (define (thrown-as api v) (-> (WasmApi JSValue) GuestDone)
-  (Threw (if (cls? v (quote wasmexception)) (match (%load v 3) ((ThrownWith x) x)) ((%load (wasm-engine) E-EXCEPTION) (js-tag-of api) (list1 (extern-of v))))))
+  (Threw (if (cls? v (quote wasmexception)) (arm ThrownWith (%load v 3)) ((%load (wasm-engine) E-EXCEPTION) (js-tag-of api) (list1 (extern-of v))))))
 
 (define (source-bytes v) (-> (JSValue) sym)
   (cond ((if (cls? v (quote arraybuffer)) #t (cls? v (quote sharedarraybuffer))) (%slice (ty-ab-bytes v) 0 (ty-ab-len v)))
@@ -213,7 +213,7 @@
 (define (this-global v) (-> (JSValue) Ext) (if (cls? v (quote wasmglobal)) (%load v 3) (wasm-type-error "a WebAssembly.Global is needed")))
 (define (this-tag v) (-> (JSValue) Ext) (if (cls? v (quote wasmtag)) (%load v 3) (wasm-type-error "a WebAssembly.Tag is needed")))
 (define (this-exception v) (-> (JSValue) Guest)
-  (if (cls? v (quote wasmexception)) (match (%load v 3) ((ThrownWith x) x)) (wasm-type-error "a WebAssembly.Exception is needed")))
+  (if (cls? v (quote wasmexception)) (arm ThrownWith (%load v 3)) (wasm-type-error "a WebAssembly.Exception is needed")))
 (define (lone x) (-> (Ext) int) (match ((%load (wasm-engine) E-TYPE) x) ((GuestType ps _) (if (%null? ps) 0 (%car ps)))))
 (define (table-made api proto v vs) (-> (WasmApi JSObject JSValue (seq JSValue)) JSObject)
   (let* ((d (descriptor v)) (t (type-in (JSRef d) (quote element))) (low (low-limit (JSRef d))) (high (limit-of (JSRef d) (quote maximum) -1)))

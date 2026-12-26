@@ -120,11 +120,9 @@
 (define (cls-simple-params? ps) (-> ((seq Target)) int)
   (if (%null? ps) 1
       (match (%car ps) ((Bound _) (cls-simple-params? (%cdr ps))) (else 0))))
-(define (cls-use-strict? body) (-> ((seq Stmt)) int)
-  (if (%null? body) 0
-      (match (%car body)
-        ((ExprStmt e _) (cls-directive? e (%cdr body)))
-        (else 0))))
+(define (opens-with? directive xs)
+  (if (%null? xs) 0 (match (%car xs) ((ExprStmt e _) (directive e (%cdr xs))) (else 0))))
+(define (cls-use-strict? body) (-> ((seq Stmt)) int) (opens-with? cls-directive? body))
 (define (cls-directive? e rest) (-> (Expr (seq Stmt)) int)
   (match e
     ((Str v _) (if (use-strict? (word-text v)) 1 (cls-use-strict? rest)))
@@ -170,7 +168,7 @@
                            (begin (if new 0 (cls-pair seen name code))
                                   (cls-privs-go rest (if new (%cons (Word name) names) names) slots (cls-priv-seen seen name code))))))))
           ((StaticBlock _ _ _ _ _ _) (cls-privs-go rest names slots seen))))))
-(define (member-text k) (-> (Expr) sym) (match k ((Text t) t) (else "")))
+(define (member-text k) (-> (Expr) sym) (arm Text k ""))
 (define (cls-priv-seen seen key st) (nm-add (nm-add seen key) (cls-half key st)))
 (define (cls-half key st) (%symcat (int-text st) (%symcat (quote /) key)))
 (define (cls-mate st) (case (%rem st 10) ((1) (%add st 1)) ((2) (%sub st 1)) (else st)))
@@ -184,8 +182,7 @@
       (match ctor
         ((FuncExpr _ ps body _ _ _ _ _) (cls-fn-bad? ps body 1 derived 0))
         (else 0))))
-(define (cls-bad-mems ms) (-> ((seq MemberDef)) int)
-  (if (%null? ms) 0 (if (cls-memberdef-bad? (%car ms)) 1 (cls-bad-mems (%cdr ms)))))
+(define (cls-bad-mems ms) (-> ((seq MemberDef)) int) (any-one? cls-memberdef-bad? ms))
 (define (cls-memberdef-bad? m) (-> (MemberDef) int)
   (match m
     ((MemberDef kind _ v _ _ _) (cls-opt-expr-bad? v 1 0 (if (str-is? kind (quote field)) 2 0)))

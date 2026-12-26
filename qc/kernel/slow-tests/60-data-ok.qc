@@ -18,5 +18,5 @@
           (if (= (+ (area (Circle 2)) (area (Rect (+ 1 2) 5))) 27)
               (if (= (+ (sum-of (Point 3 4)) (+ (sum-node (Leaf 1 2 3)) (sum-node (Twig 4 5)))) 22)
                   (= (+ (tail-start (frame-new 7 (+ 1 1))) (%len (frame-new 7 3))) 5) #f) #f) #f) #f))
-(define (env-of a b) (let ((env (%alloc 2))) (begin (%store env 0 a) (%store env 1 b) env)))
-(if (all-right? (env-of 5 7)) 0 (%exit 1))
+(define (env-of) (let ((env (%alloc 2))) (begin (%store env 0 5) (%store env 1 7) env)))
+(if (all-right? (env-of)) 0 (%exit 1))
