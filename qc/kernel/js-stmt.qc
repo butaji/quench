@@ -564,6 +564,7 @@
     ((Went _) r1)
     ((Broke why)
      (cond
+       ((asks-node-trap? why) (rethrow why))
        ((not has-catch) r1)
        ((gen-return-marker? why) r1)
        (has-fin (try-stmt (fn (e) (catch e (unmarked why))) env))
@@ -599,16 +600,18 @@
     ((Holds x m)
      (let ((r (if (%null? m) (quote ()) (js-call m x (quote ()))))) (begin (if async (await-value r) r) 0)))))
 (define (using-exit res r async) (-> ((or InUse nil) Tried truth) Completion)
-  (if (%null? res)
-    (completion r)
-    (match (attempt (fn () (begin (using-call res async) NORMAL)) (fn (c) (Went c)) (fn (why) (Broke why)))
-      ((Went _) (completion r))
-      ((Broke w2)
-       (match r
-         ((Went _) (rethrow w2))
-         ((Broke w1)
-          (if (gen-return-marker? w1)
-            (rethrow w2)
-            (js-throw
-              (suppressed-ctor () (list (unmarked w2) (unmarked w1) "An error was suppressed during disposal.")
-                ())))))))))
+  (begin
+    (match r ((Broke why) (if (asks-node-trap? why) (rethrow why) 0)) (else 0))
+    (if (%null? res)
+      (completion r)
+      (match (attempt (fn () (begin (using-call res async) NORMAL)) (fn (c) (Went c)) (fn (why) (Broke why)))
+        ((Went _) (completion r))
+        ((Broke w2)
+         (match r
+           ((Went _) (rethrow w2))
+           ((Broke w1)
+            (if (gen-return-marker? w1)
+              (rethrow w2)
+              (js-throw
+                (suppressed-ctor () (list (unmarked w2) (unmarked w1) "An error was suppressed during disposal.")
+                  ()))))))))))

@@ -892,19 +892,26 @@
 (define (sn-top? f) (%eq (caddr f) SN-FAR))
 (define (sn-low? f) (%eq (cadr f) (%sub 0 SN-FAR)))
 (define SN-MAIN (quote %main))
-(define (spans st t)
-  (let ((s
-          (sn-settled st
-            (sn-later
-              (sn-state (names-put (quote ()) SN-MAIN SN-NONE) (quote ())
-                (names-put (quote ()) SN-MAIN (list (quote ()) (quote ()) t)) (quote ()) SN-MAIN (list SN-MAIN) SN-DONE
-                (sn-marks st t (quote ())) (quote ()))
-              SN-MAIN))))
-    (if (pair? (names-get (sn-facts s) SN-GUESSED))
-      (rounds-told st (sn-exact st s (sn-live s)) (sn-live s) #t)
-      (rounds-told st
-        (sn-state (sn-facts s) (sn-facts s) (sn-defs s) (quote ()) SN-MAIN (quote ()) SN-DONE (quote ()) (quote ()))
-        (sn-live s) #f))))
+(define (spans st t) (spans-narrowed st (spans-settled st t)))
+(define (spans-settled st t)
+  (sn-settled st
+    (sn-later
+      (sn-state (names-put (quote ()) SN-MAIN SN-NONE) (quote ()) (sn-main-put (quote ()) t) (quote ()) SN-MAIN
+        (list SN-MAIN) SN-DONE (sn-marks st t (quote ())) (quote ()))
+      SN-MAIN)))
+(define (sn-main-put defs t) (names-put defs SN-MAIN (list (quote ()) (quote ()) t)))
+(define (spans-widened st s t)
+  (sn-settled st
+    (sn-later
+      (sn-state (sn-facts s) (sn-old s) (sn-main-put (sn-defs s) t) (sn-asks s) SN-MAIN (sn-live s) (sn-todo s)
+        (sn-lands s) (sn-own s))
+      SN-MAIN)))
+(define (sn-guessed? s) (pair? (names-get (sn-facts s) SN-GUESSED)))
+(define (spans-exact st s)
+  (if (sn-guessed? s)
+    (sn-exact st s (sn-live s))
+    (sn-state (sn-facts s) (sn-facts s) (sn-defs s) (quote ()) SN-MAIN (quote ()) SN-DONE (quote ()) (quote ()))))
+(define (spans-narrowed st s) (rounds-told st (spans-exact st s) (sn-live s) (sn-guessed? s)))
 (define (sn-settled st s)
   (let ((fs (sn-waiting (%car (sn-todo s)) (%cdr (sn-todo s)) (quote ()))))
     (if (%null? fs)

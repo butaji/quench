@@ -289,10 +289,11 @@
           (if
             (and (pair? args) (pair? (%cdr args)) (%null? (cddr args)) (tag? (%car args) (quote k))
               (tag? (cadr args) (quote k)))
-            (let ((op (op-row h)))
-              (if (and (%eq? (kid op 4) (quote total)) (equal? (kid op 2) (quote (int int))))
-                (host-value h (cadr (%car args)) (cadr (cadr args)))
-                (quote ())))
+            (let ((x (cadr (%car args))) (y (cadr (cadr args))))
+              (cond
+                ((total-int-pair? h) (int-result h x y))
+                ((%eq? h (quote %symbyte)) (host-text h x y))
+                (else (quote ()))))
             (quote ()))))
     (if (pair? v) (list (quote k) (%car v)) (list (quote sop) h args))))
 (define (ann-fields fx s as)

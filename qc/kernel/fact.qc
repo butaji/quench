@@ -61,9 +61,13 @@
     #t
     (if (%eq (%car a) (%car b))
       (if (%eq (cadr a) (cadr b))
-        (if (%eq (caddr a) (caddr b)) (if (may-be? a SN-SYM) (%eq? (sn-atoms a) (sn-atoms b)) #t) #f)
+        (if (%eq (caddr a) (caddr b)) (if (may-be? a SN-SYM) (same-ones? (sn-atoms a) (sn-atoms b)) #t) #f)
         #f)
       #f)))
+(define (atoms-within? xs ys) (-> ((seq sym) (seq sym)) truth)
+  (let ((names (nm-set-of ys))) (all? (fn (x) (nm-has? names x)) xs)))
+(define (same-ones? as bs) (-> ((seq sym) (seq sym)) truth)
+  (or (%eq? as bs) (same-atoms? as bs) (and (atoms-within? as bs) (atoms-within? bs as))))
 (define (sn-rung n)
   (cond
     ((%le n 65535) 65535)
