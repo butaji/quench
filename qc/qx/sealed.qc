@@ -41,7 +41,7 @@
          (if (if (%eq? ctor h) (breaks-seal? f opens of) #f) (list (SealBreach f ctor opens of)) (quote ())))))
     seals))
 (define (breaks-seal? f opens of) (-> (str bool Sealed) bool)
-  (match of ((Sealed _ _ maker opener) (if (%eq? f maker) #f (if opens (not (%eq? f opener)) #t)))))
+  (match of ((Sealed _ home maker opener) (if (mem? f (list home maker)) #f (if opens (not (%eq? f opener)) #t)))))
 (define (breach-text b) (-> (SealBreach) str)
   (match b
     ((SealBreach f ctor opens of)

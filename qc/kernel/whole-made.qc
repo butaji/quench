@@ -482,15 +482,15 @@
     (else (map-term (fn (v) v) (fn (a) (ends-put m a)) t))))
 (define (tops-settled t) (-> (rterm) rterm) (let ((m (ends-of t))) (if (%null? m) t (ends-put m t))))
 (define (all-bound t) (-> (rterm) rterm)
-  (let ((own (bound-names t (quote ()))))
-    (let ((bad
-            (fold
-              (fn (x acc)
-                (if (if (top-word? x) (if (%eq (%symbyte x 0) 37) #f (not (pair? (names-get own x)))) #f)
-                  (%cons x acc)
-                  acc))
-              (quote ()) (flat-names t (quote ())))))
-      (if (%null? bad) t (fail (list (quote unbound-in-whole) (%car bad)))))))
+  (let ((x (strayed (quote ()) t))) (if (%null? x) t (fail (list (quote out-of-scope-in-whole) x)))))
+(define (strayed m t) (-> (nameset rterm) (or nil sym))
+  (cond
+    ((sym? t) (if (if (top-word? t) (if (%eq (%symbyte t 0) 37) #f (%null? (names-get m t))) #f) t (quote ())))
+    ((not (pair? t)) (quote ()))
+    ((%eq? (%car t) (quote quote)) (quote ()))
+    (else
+      (let ((m2 (fold (fn (x m) (names-put m x 1)) m (names-bound t))))
+        (fold-term (fn (a got) (if (%null? got) (strayed m2 a) got)) (quote ()) t)))))
 (define (exports-in t asked) (-> (rterm names) rterm)
   (exports-under t (fold (fn (n m) (names-put m n 1)) (quote ()) asked) (quote ())))
 (define (asked-of asked xs ns) (-> (nameset names names) names)
