@@ -9,47 +9,6 @@
        #f))
     (else #f)))
 (define (expr-at t x) (-> ((Tab Term Expr) sym) Expr) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) (Name x))))
-(data (Graph state)
-  (Graph (index (Tab Term int)) (low (Tab Term int)) (done (Tab Term int)) (stack (seq sym)) (next int)
-    (out (seq (seq sym)))))
-(define (rings-by bs refs) (-> ((seq Bind) (-> (sym) (seq sym))) (seq (seq sym)))
-  (let ((size (len bs)))
-    (let ((g (Graph (tab-new size) (tab-new size) (tab-new size) (quote ()) 0 (quote ()))))
-      (let ((mark
-              (fn (i x n)
-                (let ((t (if (%eq i 0) (%load g 0) (if (%eq i 1) (%load g 1) (%load g 2)))))
-                  (begin (%store t (hash-slot t x) (tab-with t x n)) 0))))
-            (lower (fn (v n) (if (%lt n (count-at (%load g 1) v)) (mark 1 v n) 0)))
-            (popped
-              (fn (v acc)
-                (let ((s (%load g 3)))
-                  (if (%null? s)
-                    acc
-                    (let ((w (%car s)))
-                      (begin
-                        (%store g 3 (%cdr s))
-                        (mark 2 w 1)
-                        (if (%eq? w v) (%cons w acc) (popped v (%cons w acc)))))))))
-            (visit
-              (fn (v)
-                (let ((n (%load g 4)))
-                  (begin
-                    (mark 0 v n)
-                    (mark 1 v n)
-                    (%store g 4 (%add n 1))
-                    (%store g 3 (%cons v (%load g 3)))
-                    (each
-                      (fn (w)
-                        (if (pair? (tab-get (%load g 0) w))
-                          (if (%eq (count-at (%load g 2) w) 1) 0 (lower v (count-at (%load g 0) w)))
-                          (begin (visit w) (lower v (count-at (%load g 1) w)))))
-                      (refs v))
-                    (if (%eq (count-at (%load g 1) v) n)
-                      (begin (%store g 5 (%cons (popped v (quote ())) (%load g 5))) 0)
-                      0))))))
-        (begin
-          (each (fn (b) (let ((x (bind-name b))) (if (pair? (tab-get (%load g 0) x)) 0 (visit x)))) bs)
-          (rev (%load g 5)))))))
 (define (exprs-in-binds bs) (-> ((seq Bind)) (Tab Term Expr))
   (let ((t (tab-new (len bs))))
     (begin (each (fn (b) (match b ((Bind x e) (%store t (hash-slot t x) (tab-with t x e))))) bs) t)))
@@ -162,7 +121,7 @@
     (else
       (let* ((at (exprs-in-binds bs))
              (names
-               (rings-by bs
+               (rings-by (len bs) (map bind-name bs)
                  (fn (v)
                    (free-names (fn (x) (if (pair? (tab-get at x)) x (quote ()))) (expr-at at v) (quote ())
                      (quote ()))))))

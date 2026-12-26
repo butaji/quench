@@ -11,6 +11,7 @@
       (%store cx RN (tab-new (%shr n 2)))
       (%store cx ENV (tab-new 1))
       (%store cx TINY (tab-new (%shr n 2)))
+      (%store cx HOT (tab-new 1))
       (%store cx MADE (tab-new 64))
       (%store cx GROUPS (tab-new (%shr n 2)))
       (%store cx GTAB (tab-new (%shr n 2)))
@@ -172,10 +173,14 @@
   (print-known! cx t (known-ints t open (fn (x) (imported? cx x)) (%shr (%len (%load cx GTAB)) 2))))
 (define (print-known! cx t facts) (-> (PCx Expr Ints) int)
   (fills cx)
-  (begin (facts! cx facts) (print-fn cx (name-at cx INIT-NAME) (Fun (quote ()) t) (quote ())) (drain! cx)))
-;; A term alone is a program; (world typed TERM) is a typed one, open to others; (world () TERM) is a unit alone; (world
-;; IMPORTS TERM) is a program linked to a runtime; (world (proven IMPORT ...) TERM) is a unit whose tests were proven
-;; needless.
+  (begin
+    (facts! cx facts)
+    (if (%eq (num-at cx OPEN) 0) (%store cx HOT (hot-fns t (%len (%load cx GTAB)))) 0)
+    (print-fn cx (name-at cx INIT-NAME) (Fun (quote ()) t) (quote ()))
+    (drain! cx)))
+;; A term alone is a program; (world typed TERM) is a typed one, open to others; (world closed TERM) is a whole one,
+;; whose tests its residual holds: none is made again; (world () TERM) is a unit alone; (world IMPORTS TERM) is a
+;; program linked to a runtime; (world (proven IMPORT ...) TERM) is a unit whose tests were proven needless.
 (define (lower term st tab code ranks) (-> (data int int int (seq int)) data)
   (lower-by code-made term st tab code (fn (lay) (lay ranks))))
 (define (code-made cx fs syms) (-> (PCx (seq data) (seq data)) (seq Compiled)) (unit-code cx fs (num-at cx STATE)))
@@ -189,6 +194,7 @@
   (if (head? term (quote world))
     (let ((w (kid term 1)) (body (kid term 2)))
       (cond
+        ((%eq? w (quote closed)) (k (quote ()) 0 3 body))
         ((sym? w) (k (quote ()) 1 1 body))
         ((head? w (quote proven)) (k (all-kids (kids-from w 1)) 0 2 body))
         ((%null? w) (k (quote ()) 0 0 body))
@@ -421,7 +427,9 @@
        (fn (c acc)
          (let ((inner
                  (if (%eq? (base-name (bind-name c)) (quote guest)) (app (exports-of cx (bind-value c) open) acc) acc)))
-           (if (if (fn? (bind-value c)) (%eq (hm-or open (bind-name c) 0) 1) #t) (%cons (export-of cx c) inner) inner)))
+           (if (if (fn? (bind-value c)) (%eq (hm-or open (bind-name c) 0) 1) (not (%eq? (bind-name c) UNSAID)))
+             (%cons (export-of cx c) inner)
+             inner)))
        (exports-of cx b open) (rev bs)))
     (else (quote ()))))
 (define (open-fns cx term t) (-> (PCx data Expr) (Tab (or int sym) int))

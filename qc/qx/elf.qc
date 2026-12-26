@@ -1,19 +1,5 @@
 (define START-ROOTS 16384)
 (define START-HEAP 65536)
-(define (small-u n k) (-> (int int) str) (%slice (pack-u64 n) 0 k))
-(define (elf-part how off at size room) (-> (int int int int int) str)
-  (cat
-    (list (small-u 1 4) (small-u how 4) (pack-u64 off) (pack-u64 at) (pack-u64 at) (pack-u64 size) (pack-u64 room)
-      (pack-u64 4096))))
-(define (elf-head entry) (-> (int) str)
-  (cat
-    (list (%symbytes (quote (127 69 76 70 2 1 1 0))) (pack-u64 0) (small-u 2 2) (small-u 62 2) (small-u 1 4)
-      (pack-u64 entry) (pack-u64 64) (pack-u64 0) (small-u 0 4) (small-u 64 2) (small-u 56 2) (small-u 3 2)
-      (small-u 64 2) (small-u 0 2) (small-u 0 2))))
-(define (elf-start state main) (-> (int int) str)
-  (cat
-    (list (%symbytes (quote (73 189))) (pack-u64 state) (%symbytes (quote (73 137 165))) (small-u (* 8 S-SPARE) 4)
-      (%symbytes (quote (72 131 228 240 72 184))) (pack-u64 main) (%symbytes (quote (255 208 15 11))))))
 (define (word-put s at n) (-> (str int int) str)
   (cat (list (%slice s 0 at) (pack-u64 n) (%slice s (+ at 8) (%byte-len s)))))
 (define (elf-of s) (-> (str) str)
@@ -25,7 +11,6 @@
          (heap (+ st (+ (page-end statics) 4096)))
          (roots (+ heap START-HEAP))
          (base (- code 8192))
-         (entry (+ base 240))
          (main
            (+ code
              (+ (%symbyte s 4096)
@@ -33,13 +18,13 @@
          (at (+ 4096 parts))
          (put (fn (t w n) (word-put t (+ at (* 8 w)) n)))
          (own (put (put (put (put s S-CURSOR heap) S-LIMIT roots) S-ASKED (+ roots 16)) S-PASSED (+ roots 24)))
-         (head
-           (cat
-             (list (elf-head entry) (elf-part 5 0 base (+ 8192 codes) (+ 8192 codes))
-               (elf-part 6 (+ 4096 at) st statics (- (+ roots START-ROOTS) st)) (small-u 1685382481 4) (small-u 6 4)
-               (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 16) (pack-u64 0)
-               (elf-start st main)))))
-    (cat (list head (%bytes-new (- 4096 (%byte-len head))) own))))
+         (head (%bytes-new 4096))
+         (_
+           (begin
+             (elf-part! head 0 5 0 base (+ 8192 codes) (+ 8192 codes))
+             (elf-part! head 1 6 (+ 4096 at) st statics (- (+ roots START-ROOTS) st))
+             (elf-head! head 2 base st main 0))))
+    (cat (list head own))))
 (define (START-FILES) (in-roots (FILES (quote start))))
 (define (ready-exe) (-> () str) (started-exe "ready" (in-roots (FILES (quote ready)))))
 (define (shipped-starter) (-> () str) (started-exe "start" (START-FILES)))

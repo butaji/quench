@@ -75,10 +75,9 @@
   (match row
     ((Corpus _ _ lang _ _ _ _ chunk _) (if (%null? chunk) (case tier ((run plain) (program? lang)) (else #f)) #t))))
 (define (CELLS) (concat-map cells-of (CORPORA)))
-(define (HANG-MS) 60000)
 (define (spawn js ms)
   (let ((cpu (%symcat (quote --cpu=) (%symcat (itos (/ (+ ms 999) 1000)) (quote :)))))
-    (ran-each (map (fn (j) (inner-job j cpu)) js) (HANG-MS))))
+    (ran-each (map (fn (j) (inner-job j cpu)) js) ms)))
 (define (inner-job j cpu) (-> ((seq (or sym int)) sym) (seq (or sym int)))
   (cond
     ((%null? j) j)
@@ -86,3 +85,11 @@
     (else (app (list (quote prlimit) cpu (cat (list "--rss=" (HEAP-ROOM))) (quote env) (quote QX_INNER=1)) j))))
 (define (lead? x) (let ((s (text-or-empty x))) (if (< 0 (%byte-len s)) (= (%symbyte s (- (%byte-len s) 1)) 47) #f)))
 (define (names-of ps) (fold (fn (p t) (nm-put t (%car p) (%cdr p))) (quote ()) ps))
+(define (job-deadline-law) (-> () Law)
+  (let ((r (first-ran (run-within (list (list "sleep" "0.25")) 20))))
+    (Law (quote check-wall-deadline)
+      (cond
+        ((not (= (job-limit 3600000) 60000)) "job ceiling is not one minute")
+        ((not (= (job-limit 20) 20)) "short deadline changed")
+        ((and (= (status-of r) -1) (not (< (ms-of r) 20))) #t)
+        (else "sleep escaped the requested wall deadline")))))

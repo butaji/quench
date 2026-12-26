@@ -256,7 +256,15 @@
       expected)))
 (define (contract-laws) (-> () (seq Law))
   (app
-    (list (tag-choice-law (quote a) (quote ("(call 0)" "(quote wrong)" "(kinds 1)")))
+    (list
+      (places-law (quote stated-data-symbol)
+        (quote (fn () (let ((f (fn (:data%k4%1) (%symbyte :data%k4%1 0)))) (f (quote abc))))) (quote ()))
+      (places-law (quote stated-data-int) (quote (fn () (let ((f (fn (:data%k4%1) (%symbyte :data%k4%1 0)))) (f 7))))
+        (quote ("(call 0)" "(quote 7)" "(kinds 4)")))
+      (places-law (quote stated-data-boundary)
+        (quote (fn () (let ((f (fn (:data%k72%k4%1) (%symbyte :data%k72%k4%1 0)))) (f (quote abc)))))
+        (quote ("(%symbyte 0)" "(kinds 4)")))
+      (tag-choice-law (quote a) (quote ("(call 0)" "(quote wrong)" "(kinds 1)")))
       (tag-choice-law (quote b) (quote ("(call 0)" "(quote wrong)" "(kinds 1)"))) (tag-choice-law (quote c) (quote ()))
       (write-law (quote writes-through-tail-head)
         (quote (fn (x) (let ((f_1 (fn (:vals%1) (%store (%car (%cdr :vals%1)) 0 7)))) (f_1 x)))) "(given f_1.:vals%1)")
@@ -772,6 +780,34 @@
               (mix-error duplicate-residual-binder))
             (missing-residual-argument "(let ((g (fn (x) 42))) (g))" (mix-error residual-arity))
             (extra-residual-argument "(let ((g (fn (x) 42))) (g 2 3))" (mix-error residual-arity))
+            (nil-or-itself "(let () (out (let ((v (f x))) (if (%null? v) (quote ()) v))))" (out (f x)))
+            (false-or-itself "(let () (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #f) v))))" (out (f x)))
+            (true-or-itself "(let () (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v))))"
+              (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v))))
+            (said-of-a-proven-int
+              "(let ((h (fn (x%1) (let ((v%2 (%add x%1 1))) (if (%lt v%2 5) (out (%said-int v%2) (g v%2)) (h \
+               (%said-int v%2))))))) (h (f 1)))"
+              (let
+                ((h
+                   (fn (v%k%449)
+                     (let ((v%k1%450 (%add v%k%449 1)))
+                       (if (%lt v%k1%450 5) (out v%k1%450 (g v%k1%450)) (h v%k1%450))))))
+                (h (f 1))))
+            (said-of-any-value
+              "(let ((h (fn (x%1) (let ((v%2 (g x%1))) (out (%said-int v%2) (g v%2)))))) (all (h (f 1)) (h (f 2))))"
+              (let ((h (fn (v%k%449) (let ((v%k%450 (g v%k%449))) (out (%said-int v%k%450) (g v%k%450))))))
+                (all (h (f 1)) (h (f 2)))))
+            (one-body-two-types
+              "(let ((a (fn (p%int) (let ((q (%store m 2 p%int))) (%load m 1)))) (b (fn (l%is8) (let ((r (%store m 2 \
+               l%is8))) (%load m 1))))) (out (a x) (a y) (b (f z)) (b (f w))))"
+              (let ((a (fn (v%k%129) (let ((q (%store m 2 v%k%129))) (%load m 1)))))
+                (let ((b (fn (v%k%193) (let ((r (%store m 2 v%k%193))) (%load m 1)))))
+                  (out (a x) (a y) (b (f z)) (b (f w))))))
+            (one-body-one-type
+              "(let ((a (fn (p%int) (let ((q (%store m 2 p%int))) (%load m 1)))) (b (fn (l%int) (let ((r (%store m 2 \
+               l%int))) (%load m 1))))) (out (a x) (a y) (b (f z)) (b (f w))))"
+              (let ((a (fn (v%k%129) (let ((q (%store m 2 v%k%129))) (%load m 1)))))
+                (out (a x) (a y) (a (f z)) (a (f w)))))
             (exact-residual-argument "(let ((g (fn (x) 42))) (g 2))" 42)
             (fold-alias-loop
               "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) (%add a 2))))) (step (fn (n b) (if (%lt n 1) b (step \
@@ -877,8 +913,9 @@
     "()"))
 (define (projection-contracts img maker) (-> (sym sym) (seq Law))
   (concat
-    (list (release-laws) (chain-laws) (key-contracts) (kind-laws maker) (pin-laws maker) (free-row-laws maker)
-      (binding-laws maker) (top-cell-laws maker) (operand-laws maker) (entry-laws maker)
+    (list (series-laws) (list1 (job-deadline-law)) (release-laws) (chain-laws) (key-contracts) (kind-laws maker)
+      (pin-laws maker) (free-row-laws maker) (binding-laws maker) (top-cell-laws maker) (operand-laws maker)
+      (entry-laws maker)
       (maker-examples maker "unknown" (quote ((unknown-request "(let () 42)" (mix-error unknown-maker-request)))) "()")
       (input-laws img maker) (pair-origin-laws maker) (branch-laws maker) (nested-branch-laws maker)
       (early-branch-laws maker))))
