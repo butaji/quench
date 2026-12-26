@@ -40,7 +40,9 @@
   (let ((as (parsed-as lang)))
     (if (%eq? as (quote qc))
       (let ((taken (TAKEN)) (gives (GIVES)))
-        (Part (kept-name "facts-mix" (list (specializer) (made-key (analyser-image)) taken gives))
+        (Part
+          (kept-name "facts-mix"
+            (list (specializer) (made-key (analyser-image)) (made-key (checker-image)) taken gives))
           (fn ()
             (let* ((tt (typed-table-from "specializer"))
                    (own
