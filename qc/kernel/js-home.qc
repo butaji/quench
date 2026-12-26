@@ -50,7 +50,6 @@
   (case (node-tag t)
     ((Str Num Template BigInt Bool Null Binary BinaryChain Unary Update) #t)
     ((Typed Chain) (plain? (kid t 1) s))
-    ((TsAs) (plain? (kid t 2) s))
     ((Logical Cond) (if (plain? (kid t 2) s) (plain? (kid t 3) s) #f))
     ((Assign) (case (word-said (kid t 1)) ((=) (plain? (kid t 3) s)) ((&&= ||= ??=) #f) (else #t)))
     ((Ident) (match s ((Sure vars _ bad _ _) (let ((n (named-by t))) (if (nm-has? vars n) (not (nm-has? bad n)) #f)))))
@@ -106,7 +105,7 @@
     rows))
 (define (bare-target t) (-> (Tree) sym)
   (case (node-tag t)
-    ((Annot Noted) (bare-target (kid t 1)))
+    ((Noted) (bare-target (kid t 1)))
     ((Ident) (word-said (kid t 1)))
     ((str) (word-said t))
     (else (quote none))))
@@ -341,13 +340,10 @@
       ((case (home-key f) ((unref ref hasRef) (%null? args)) (else #f)) #t)
       ((if (%eq? (named-by o) (quote console)) (not (nm-has? sh (quote console))) #f)
        (cond
-         ((log-method? (home-key f))
-          (if defer
-            (if (fmt-call? args) #t (asks-parts? args s ws sh cli defer))
-            (if (logs-plain? args s) (asks-parts? args s ws sh cli defer) #t)))
+         ((log-method? (home-key f)) (if (if defer #t (logs-plain? args s)) (asks-parts? args s ws sh cli defer) #t))
          ((%eq? (home-key f) (quote assert))
           (cond
-            (defer (if (fmt-call? (parts-after args 1)) #t (asks-parts? args s ws sh cli defer)))
+            (defer (asks-parts? args s ws sh cli defer))
             ((%null? args) #f)
             ((asks-in? (kid args 0) s ws sh cli defer) #t)
             (else (if (logs-plain? (parts-after args 1) s) (asks-parts? (parts-after args 1) s ws sh cli defer) #t))))

@@ -2,8 +2,8 @@
   (CkWrites (file sym)) (CkLong (file sym)) (CkFill (file sym) (start int) (bound sym) (target sym) (why sym))
   (CkFlow (file sym) (pairs bool) (bad bool)))
 (define (CLASS-CASES)
-  (list (CkLong (quote long-value)) (CkLong (quote late-null)) (CkFlow (quote forward-kind) #f #f)
-    (CkFlow (quote forward-kind-wrong) #f #t) (CkFlow (quote forward-pairs) #t #f)
+  (list (CkLong (quote long-function)) (CkLong (quote long-value)) (CkLong (quote late-null))
+    (CkFlow (quote forward-kind) #f #f) (CkFlow (quote forward-kind-wrong) #f #t) (CkFlow (quote forward-pairs) #t #f)
     (CkFlow (quote forward-pairs-wrong) #t #t) (CkAlone (quote resume.qc)) (CkAlone (quote returned-argument.qc))
     (CkAloneWrong (quote returned-argument-wrong.qc) "a returned symbol reached integer addition")
     (CkAlone (quote module-argument.qc))
@@ -99,11 +99,13 @@
       (%sys-write t
         (cat
           (list "(define (swap p) (%cons (%cdr p) (%car p)))\n(define (dup x) (%cons x x))\n"
-            (if (%eq? f (quote late-null))
-              (cat
-                (list "(%cons 1 ((fn (h) (%cons (h 1) (%cons " xs
-                  " (h (quote ()))))) (fn (y) (if (%null? y) 3 4))))\n"))
-              (cat (list "(define V (%cons " xs " (%add (swap (dup 1)) 0)))\nV\n"))))))
+            (case f
+              ((long-function) (cat (list "(define (big x) (%cons (%cdr 1) " xs "))\n(big 1)\n")))
+              ((late-null)
+               (cat
+                 (list "(%cons 1 ((fn (h) (%cons (h 1) (%cons " xs
+                   " (h (quote ()))))) (fn (y) (if (%null? y) 3 4))))\n")))
+              (else (cat (list "(define V (%cons " xs " (%add (swap (dup 1)) 0)))\nV\n")))))))
       t)))
 (define (forward-file f pairs bad)
   (let* ((t (tmp f))
@@ -159,8 +161,10 @@
          #t
          "a forwarded integer reached cdr without a type error")
        (empty-out-verdict out)))
-    ((CkLong _)
+    ((CkLong f)
      (cond
+       ((and (%eq? f (quote long-function)) (not (has-text? "(%cdr 1)" out))) "lost the earlier type error")
+       ((and (%eq? f (quote long-function)) (has-text? ") main " out)) "a local failure was charged to main")
        ((not (has-text? "needs-type" out)) "the checker stopped after its last step and did not say so")
        ((has-text? "((told " out) "a partial set of callers cannot prove a test constant")
        (else #t)))

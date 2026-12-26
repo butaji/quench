@@ -39,7 +39,7 @@ is "the limit stays" "((speed 10))" "$(limit)"
 push repairing hot Ann; push round; said "who repairs it" "push: hot failed.*: Ann, since"
 try in "a push that repairs it, and measures less" ok ok 9; is "the lower count goes out" "((speed 9))" "$(limit)"; [ ! -e target/qx-rounds/hot.who ] || wrong "the repaired row is still taken"
 # What a push waits for ends within its time, whatever the tree does.
-sed 's/+ 60 ))/+ 2 ))/' "$PUSH" > "$T/push.sh"; RUN=$T/push.sh try out "a check that takes too long" slow ok 9; said "a check that takes too long" "stopped after 60 seconds"
+sed 's/^readonly GATE_END=.*/readonly GATE_END=2/' "$PUSH" > "$T/push.sh"; RUN=$T/push.sh try out "a check that takes too long" slow ok 9; said "a check that takes too long" "stopped at the gate deadline"
 git reset -q --hard origin/v2-experimental
 # Limits: nobody raises one, the join keeps the tip's, and the user may allow a rise once.
 echo '((speed 9) (loop.js 5))' > qc/qx/quench-limits.qc; git commit -qam "a new limit"; git push -q origin v2-experimental

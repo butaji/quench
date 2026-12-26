@@ -3,9 +3,7 @@
   (itos
     (hashes
       (app (PRINTER-FILES)
-        (app (START-FILES)
-          (list (in-root "qc/kernel/image.order") (in-root "qc/qx/by.qc") (in-root "qc/qx/elf.qc")
-            (in-root "qc/kernel/elf.qc"))))
+        (app (START-FILES) (list (in-root "qc/kernel/image.order") (in-root "qc/qx/by.qc") (in-root "qc/qx/elf.qc"))))
       7)))
 (define (LOWERER) (%seg-ask))
 (define (by-key) (-> () str)
@@ -103,7 +101,7 @@
   (app (list "(let (" (src "layout") (src "heap") (src "os") ")\n(let (" (src "shape") ")\n")
     (app whole (list "\n)\n)"))))
 (define (ran-well! argv) (-> ((seq str)) int)
-  (let ((r (ran-one (placed-run argv) 600000)))
+  (let ((r (ran-one (placed-run argv) (HANG-MS))))
     (if (= (status-of r) 0)
       0
       (fail (cat (list (base-of (text-in argv 0)) " " (base-of (text-in argv 1)) ": " (out-of r) (err-of r)))))))
@@ -130,7 +128,7 @@
          (placed
            (fn (from name)
              (let ((tmp (cat (list dir name "." (process-number)))))
-               (begin (ran-one (list "cp" from tmp) 60000) (rename-file tmp (%symcat dir name)))))))
+               (begin (ran-one (list "cp" from tmp) (HANG-MS)) (rename-file tmp (%symcat dir name)))))))
     (begin
       (placed (EXPANDER) "expand.img")
       (placed img "driver.img")
@@ -139,5 +137,5 @@
       (ran-one
         (list "sh" "-c" "rm -rf \"$1.old\"; [ -L \"$1\" ] || mv \"$1\" \"$1.old\" 2>/dev/null; ln -sfn \"$0\" \"$1\""
           (base-of (%slice dir 0 (- (%byte-len dir) 1))) last)
-        60000)
+        (HANG-MS))
       (exec! (app (QX) (WORDS))))))

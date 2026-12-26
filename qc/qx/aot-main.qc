@@ -36,34 +36,11 @@
 (define (own name) (let ((t (%sys-own name))) (if (%null? t) (fail (%symcat "this quench holds no " name)) t)))
 (define (runtime-of home) (own (if (%eq? home "node") "first.**" (%symcat "first." home))))
 (define (temp-base) (let ((d (%sys-env "TMPDIR"))) (if (%null? d) "/tmp" d)))
-(define (ran argv) (why-not (ran-one argv 3600000)))
+(define (ran argv) (why-not (ran-one argv (HANG-MS))))
 (define (why-not r) (if (%eq? (status-of r) 0) "" (cat (list "failed: " (out-of r) (err-of r)))))
 (define (written f t) (if (%eq? 0 (%sys-write f t)) "" (%symcat "cannot write " f)))
 (define (first-error steps)
   (if (pair? steps) (let ((e ((%car steps)))) (if (%eq? e "") (first-error (%cdr steps)) e)) ""))
-(define (whole? home) (%eq? home "lua"))
-(define (shaken-to whole tree output img lower ready)
-  (match output
-    ((RejectedMix why) why)
-    ((FromMix r)
-     (let* ((under (kid whole 3))
-            (inner (kid under 2))
-            (in (%symcat img ".in"))
-            (raw (%symcat img ".raw"))
-            (term (shaken (kid inner 2) (one-in (own "aot-alone")) (with-argv (GIVEN) (residual-term r)) tree))
-            (all
-              (list (kid whole 0) (kid whole 1) (kid whole 2)
-                (list (quote let) (kid under 1) (list (quote let) (kid inner 1) term)))))
-       (first-error
-         (list (fn () (written in (%sys-show all))) (fn () (ran (list EXE lower in raw)))
-           (fn () (ran (list ready "alone" raw img)))))))))
-(define (whole-made tree output out at)
-  (first-error
-    (list
-      (fn ()
-        (shaken-to (one-in (own "aot-whole-lua")) tree output (at "program.img") (at "lower.img")
-          (at "runtime.img.keep")))
-      (fn () (let ((r (program! out (must-read (at "program.img"))))) (if (%eq? r 0) "" (%sys-text r)))))))
 (define (cut-made home lang out at)
   (first-error
     (list
@@ -93,14 +70,9 @@
       (let ((e
               (first-error
                 (list (fn () (written (at "in") in)) (fn () (written (at "lower.img") (own "aot-lower")))
-                  (fn () (written (at "runtime.img.keep") (own "aot-keep")))
-                  (fn () (if (%eq (may-run (at "runtime.img.keep")) 0) "" "cannot run the runtime of aot programs"))
                   (fn () (ran (list EXE (%symcat ".aot-compiler-" lang) (at "in") (at "out"))))
-                  (fn ()
-                    (if (whole? home)
-                      (whole-made (kid (kid given 1) 1) (read-mix-output (must-read (at "out"))) out at)
-                      (cut-made home lang out at)))))))
-        (begin (ran-one (list "rm" "-r" dir) 60000) (if (%eq? e "") 0 (fail e))))
+                  (fn () (cut-made home lang out at))))))
+        (begin (ran-one (list "rm" "-r" dir) (HANG-MS)) (if (%eq? e "") 0 (fail e))))
       (fail made))))
 (define (texts-needed home lang) (-> (sym sym) (seq sym))
   (cond ((%eq? home "node") (quote ("data" "lib"))) ((%eq? lang "js") (quote ("data"))) (else (quote ()))))

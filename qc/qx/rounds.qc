@@ -147,7 +147,7 @@
     (if (< j 0) 0 (dec s (+ j 9) 0))))
 (define (profiled! cg argv)
   (begin
-    (ran-one (app (list "sh" "-c" (SETTLED) cg) argv) 600000)
+    (ran-one (app (list "sh" "-c" (SETTLED) cg) argv) (HANG-MS))
     (if (< 0 (counted cg))
       0
       (let* ((_ (unplace (list cg))) (r (first-ran (callgrind-from 60 from-start (list cg) (list argv) (quote ())))))
