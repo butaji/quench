@@ -9,7 +9,9 @@
       ((%eq? (%car t) (quote let))
        (kept-let t (ao-let known s env (%car (cadr t)) (%cdr (cadr t)) (quote ()) (caddr t))))
       (else
-        (ao-gate known s env (ao-said env (ao-roomy env (map-term (fn (x) x) (fn (x) (in (kn-after env t) x)) t))))))))
+        (ao-gate known s env
+          (ao-said env
+            (ao-roomy env (let ((after (kn-after env t))) (map-term (fn (x) x) (fn (x) (in after x)) t)))))))))
 (define (ao-said env t) (-> (snfacts rterm) rterm) (if (kn-read? t) (sn-from (kn-of env t) t) t))
 (define (ao-fn known s env t)
   (kept-let t (list (quote fn) (cadr t) (ao-walk known s (vr-params s (cadr t) env) (caddr t)))))

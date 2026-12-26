@@ -402,7 +402,7 @@
         (let ((k (kn-of env t)))
           (if (if (pair? k) (sym? (sn-from k t)) #f)
             (sn-from k t)
-            (map-term (fn (x) x) (fn (x) (in (kn-after env t) x)) t)))))))
+            (let ((after (kn-after env t))) (map-term (fn (x) x) (fn (x) (in after x)) t))))))))
 (define (vr-if known s in env after t)
   (let* ((ways (%car (sn-test known s env (cadr t))))
          (yes (vr-under after (%car ways)))
