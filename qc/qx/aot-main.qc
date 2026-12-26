@@ -70,10 +70,11 @@
   (if (pair? steps) (let ((e ((%car steps)))) (if (%eq? e "") (first-error (%cdr steps)) e)) ""))
 (define (cut-made home lang keeps out at)
   (first-error
-    (list
+    (list (fn () (written (at "texts") (own (%symcat "aot-texts-" home))))
       (fn ()
-        (linked-to (runtime-of home) (one-in (own (%symcat "aot-links-" home))) (read-mix-output (must-read (at "out")))
-          (at "program.img") (at "lower.img")))
+        (linked-to (runtime-of home)
+          (Links (own (%symcat "aot-rows-" home)) (at "texts") (fn () (fail "a compiled program asks by name")))
+          (read-mix-output (must-read (at "out"))) (at "program.img") (at "lower.img")))
       (fn () (if (%eq? home "node") "" (written (at "runtime.img") (runtime-of home))))
       (fn () (written (at "runtime.parts") (own (%symcat "aot-parts-" home))))
       (fn () (written (at "cut") (own "aot-cut")))
@@ -96,8 +97,8 @@
          (in (%sys-show rows))
          (dir (cat (list (temp-base) "/quench-aot." (process-number) "." (itos (%sys-clock)))))
          (at (fn (n) (cat (list dir "/" n))))
-         (made (ran (list "mkdir" "-m" "700" dir))))
-    (if (%eq? made "")
+         (made (new-dir dir 448)))
+    (if (%eq? made 0)
       (let ((e
               (first-error
                 (list (fn () (written (at "in") in)) (fn () (written (at "lower.img") (own "aot-lower")))
@@ -109,8 +110,8 @@
                       (%cons (list EXE (%symcat ".aot-compiler-" lang) (at "in") (at "out"))
                         (runtime-jobs home (match given ((Given _ _ _ a _) a)) (at "runtime.img")))))
                   (fn () (cut-made home lang (match given ((Given _ k ns _ _) (list k ns))) out at))))))
-        (begin (ran-one (list "rm" "-r" dir) (HANG-MS)) (if (%eq? e "") 0 (fail e))))
-      (fail made))))
+        (begin (remove-dir dir) (if (%eq? e "") 0 (fail e))))
+      (fail (%symcat "cannot make " dir)))))
 (define (texts-needed home lang parts) (-> (sym sym sym) (seq sym))
   (cond
     ((%eq? home "node") (quote ("data" "lib")))

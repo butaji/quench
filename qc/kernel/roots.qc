@@ -1439,9 +1439,10 @@
 ;; are judged. How it is entered is asked of all.
 (data Sound (Sound (way int) (ways (seq (pair sym int))) (found (seq data))))
 (define (unit-judged-kept dir cx fs syms state) (-> (sym PCx (seq data) (seq data) int) (seq data))
-  (let* ((rs (rows-met dir (names-around fs syms) cx fs state))
+  (let* ((store (store-in dir))
+         (rs (rows-met store (names-around fs syms) cx fs state))
          (names (rows-named rs))
-         (ss (rows-judged dir rs cx fs state names (rows-reads names rs) (rows-calm rs)))
+         (ss (rows-judged store rs cx fs state names (rows-reads names rs) (rows-calm rs)))
          (at (block-from ss)))
     (app (concat-map (fn (s) (%load s 2)) ss)
       (concat-map
@@ -1452,14 +1453,14 @@
 (define (way-taken? names at w) (-> ((Tab (or int sym) int) (block (rest Sound)) (pair sym int)) truth)
   (let ((to (hm-or names (%car w) -1)))
     (if (%lt to 0) #t (if (%lt to (%len at)) (%eq (%load (%load at to) 0) (%cdr w)) #f))))
-(define (rows-judged dir rs cx fs state names reads calm)
-  (-> (sym (seq Row) PCx (seq data) int (Tab (or int sym) int) Ints64 (Tab (or int sym) int)) (seq Sound))
+(define (rows-judged store rs cx fs state names reads calm)
+  (-> (Store (seq Row) PCx (seq data) int (Tab (or int sym) int) Ints64 (Tab (or int sym) int)) (seq Sound))
   (if (if (pair? rs) (pair? fs) #f)
-    (let ((s (row-judged dir (%car rs) cx (all-kids (%car fs)) state names reads calm)))
-      (%cons s (rows-judged dir (%cdr rs) cx (%cdr fs) state names reads calm)))
+    (let ((s (row-judged store (%car rs) cx (all-kids (%car fs)) state names reads calm)))
+      (%cons s (rows-judged store (%cdr rs) cx (%cdr fs) state names reads calm)))
     (quote ())))
-(define (row-judged dir r cx f state names reads calm)
-  (-> (sym Row PCx (seq data) int (Tab (or int sym) int) Ints64 (Tab (or int sym) int)) Sound)
+(define (row-judged store r cx f state names reads calm)
+  (-> (Store Row PCx (seq data) int (Tab (or int sym) int) Ints64 (Tab (or int sym) int)) Sound)
   (let ((info (row-info r names reads calm)) (was (%load r ROW-WAS)))
     (if (if (pair? was) (%eq (%load (%car was) 1) info) #f)
       (sound-again (names-in-order (%load r ROW-FORM)) (%car was))
@@ -1476,7 +1477,7 @@
              (y
                (if (pair? found)
                  0
-                 (row-saved! dir r info
+                 (row-saved! store r info
                    (list (list1 way) (map (fn (w) (list (keyed-name (%load r ROW-FORM) (%car w)) (%cdr w))) ways)
                      (quote ()) (quote ()) (quote ()))
                    ""))))
