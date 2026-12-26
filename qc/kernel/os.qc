@@ -1848,7 +1848,12 @@
 ;; The program's own text, whose place stands before a copy of it that the program shares.
 (os-own-text
   (fn (t)
-    (let ((at (%addr t)) (from (if (%lt (gc-st S-HEAP-HI) at) (%word (%sub at 8)) 0)))
+    (let ((at (%addr t))
+          (own
+            (if (if (%le (%state) at) (%lt at (%add (%state) STATIC-RESERVE)) 0)
+              1
+              (if (%le (gc-st S-HEAP-LO) at) (%lt at (gc-st S-HEAP-HI)) 0)))
+          (from (if own 0 (%word (%sub at 8)))))
       (if (%eq from 0) t (%block-at K-STR from)))))
 (os-text-down
   (fn (x)

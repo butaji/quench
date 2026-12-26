@@ -150,7 +150,6 @@
 (define (lua-main live fx source args)
   (changes live prog)
   (begin
-    (on-overflow (fn (u) (stopped "stack overflow")))
     (on-nomem (fn (u) (stopped "not enough memory")))
     (heap-on-probe! mem-probe)
     (heap-on-ready! fin-drain!)
