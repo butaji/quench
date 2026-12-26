@@ -88,18 +88,12 @@
   (match d
     ((DecOk p bs) (begin (ty-fill-list t 0 bs) (u8-result rm p (len bs))))
     ((DecBad bs) (begin (ty-fill-list t 0 bs) (throw-syntax E-INVALID-SOURCE)))))
-(define (hex-val b)
-  (cond
-    ((if (%le 48 b) (%le b 57) 0) (%sub b 48))
-    ((if (%le 97 b) (%le b 102) 0) (%sub b 87))
-    ((if (%le 65 b) (%le b 70) 0) (%sub b 55))
-    (else -1)))
 (define (hex-go s n max i acc) (-> (str int int int (seq int)) ScanRes)
   (cond
     ((%le n i) (ScanOk n acc))
     ((%le max (%div i 2)) (ScanOk i acc))
     (else
-      (let ((hi (hex-val (%symbyte s i))) (lo (hex-val (%symbyte s (%add i 1)))))
+      (let ((hi (tdigit (%symbyte s i) 16)) (lo (tdigit (%symbyte s (%add i 1)) 16)))
         (if (if (%lt hi 0) 1 (%lt lo 0))
           (ScanBad acc)
           (hex-go s n max (%add i 2) (%cons (%add (%mul hi 16) lo) acc)))))))

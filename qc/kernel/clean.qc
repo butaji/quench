@@ -836,7 +836,7 @@
   (if (if (pair? v) (%null? (%load st R-UNGIVEN)) #f)
     (one-leaf (leaf-part st (%car v)) (leaf-part st (%cdr v)))
     (if (odd-float? v) (quote float) (list (quote is) (lift-const st v)))))
-(define (odd-float? v) (if (flt? v) (if (%feq v v) (if (%feq v 0.0) (%flt (%fdiv 1.0 v) 0.0) #f) #t) #f))
+(define (odd-float? v) (if (flt? v) (if (fnan? v) #t (fneg0? v)) #f))
 (define (atom-shape? s) (if (pair? s) (%eq? (%car s) (quote is)) 0))
 (define (constant-in s) (if (pair? s) (if (%eq? (%car s) (quote is)) (cadr s) 0) s))
 (define (named-fn st b) (if (fn? (cadr b)) (shape-put! st (quote shapes) (%car b) (quote fn)) 0))
