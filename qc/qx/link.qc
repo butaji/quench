@@ -187,10 +187,11 @@
 (define (facts-of langs)
   (let ((due (keep (fn (l) (missing? (facts-part l (quote ())))) langs)))
     (if (%null? due) 0 (jobs-run! (map (fn (l) (shown-ahead "analysis" l)) due)))))
-(define (made-by-text img parts out) (read-text (unfailed (run-io img (fn (in) (wrote? in (cat parts))) out))))
+(define (made-by-text img parts out) (-> (str (seq str) str) str)
+  (unfailed (run-io img (fn (in) (wrote? in (cat parts))) out)))
 (define (kept-name name of) (cat (list name "." (itos (recipe-key of)) ".qc")))
 (define (in-expanded f) (cat (list (EXPANDED) "/" f)))
-(define (unfailed file)
+(define (unfailed file) (-> (str) str)
   (let ((made (read-text file))) (if (starts? "(refused" made) (fail (%symcat "error: " made)) file)))
 (define (image-apply name recipe data) (mixed-or-fail (asked-of (apply-image name recipe (quote data)) data)))
 (define (asked-of img data) (-> (str data) data)
@@ -272,11 +273,8 @@
          (path
            (keep-path "compiler-image"
              (mixed (mixed (recipe-key (list (base-of made) (clean-up by) (%sys-show t))) (%hash (LOWERER)))
-               DRIVER-KEY)))
-         (was (text-or-empty (%sys-read path))))
-    (if (if (%eq? was "") #f (< 0 (changed-at was)))
-      was
-      (let ((img (made-compiler-image host? name made by))) (begin (kept-if-room! path img) img)))))
+               DRIVER-KEY))))
+    (shared-images! path image-ready? (fn () (made-compiler-image host? name made by)))))
 (define (made-compiler-image host? name made by) (-> (truth str str sym) str)
   (image-in-on (if host? (by-host!) (by!)) host? name
     (shipped-on host?
