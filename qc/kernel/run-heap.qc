@@ -170,7 +170,7 @@
          (g (fold (fn (k got) (begin (looked! r k i) (seen-now! r k i) (fact-join-now got (let ((f (field-fact r k i))) (if (nothing? f) (if (%eq? i "*") f (zero-fact r k i)) f))))) (if open (list1 RK-ALL) NEVER-HERE) ts)))
     (if (nothing? g) (gone! r cx (list (quote %load) (lift-now r cx u) t))
         (let ((v (emit! r cx (list (quote %load) (lift-now r cx u) t) (if (%eq? i ONE-OF) (ref-shapes r cx u g) g))))
-          (begin (match v ((Un x _ _ _ _) (if (%eq? i "*") 0 (tab-set (%load r RN-SOURCES) x (Source u (int-of i))))) (else 0)) (if (%eq? i ONE-OF) (ref-learned! r cx u (known-now r cx v)) (known-now r cx v)))))))
+          (begin (match v ((Un x _ _ _ _) (if (%eq? i "*") 0 (tab-set (%load r RN-SOURCES) x (Source u (int-of i))))) (else 0)) (let ((w (if (%eq? i "*") v (load-cases! r cx u (int-of i) v)))) (if (%eq? i ONE-OF) (ref-learned! r cx u (known-now r cx w)) (settled-case r cx (known-now r cx w)))))))))
 (define (int-of i) (-> (sym) int) (let ((n (%sym2f i))) (if (flt? n) (%f2i n) 0)))
 (define (store-some! r cx u i v) (-> (Run Cx RVal sym RVal) int) (changes r cx)
   (let* ((f (fact-of r cx u)) (g (fact-of r cx v)) (ts (keep block-token? (%cdr f))) (made (not-of-byte ts 115)))

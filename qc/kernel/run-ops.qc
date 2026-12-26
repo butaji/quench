@@ -17,7 +17,8 @@
   (cond ((if (whole-now? a) (whole-now? b) #f) (if (same-whole? r a b) 1 0)) ((if (same-val? a b) (%eq (%and (%car (fact-of r cx a)) RK-FLOAT) 0) #f) 1) ((nothing? (fact-meet (fact-of r cx a) (fact-of r cx b))) 0) (else -1)))
 (define (same-whole? r a b) (-> (Run RVal RVal) truth) (changes r)
   (match a ((Pr _ _ _ _) (%eq? a b)) ((Fun _ _ _ _ _) (match b ((Fun _ _ _ _ _) (%eq? (fn-key r a) (fn-key r b))) (else #f))) ((At p i) (match b ((At q j) (if (%eq i j) (if (%null? p) (%null? q) (if (%null? q) #f (same-whole? r p q))) #f)) (else #f))) (else (same-val? a b))))
-(define (does r cx h vs at) (-> (Run Cx sym (seq RVal) sym) RVal) (changes r cx)
+(define (does r cx h vs at) (-> (Run Cx sym (seq RVal) sym) RVal) (changes r cx) (op-cases! r cx h vs at (does-one r cx h vs at)))
+(define (does-one r cx h vs at) (-> (Run Cx sym (seq RVal) sym) RVal) (changes r cx)
   (let ((x (nth-val vs 0)) (y (nth-val vs 1)))
     (case h
       ((%null?) (does-null r cx x vs)) ((%kind) (does-kind r cx x vs)) ((%eq? same?) (does-same r cx h x y vs))
