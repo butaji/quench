@@ -628,7 +628,11 @@
           (emit! cx (list (quote store) (TRUSTED) (bx cx a) (list (quote %stt)) (%mul 8 (S-SECOND))))
           (k! (NIL-WORD)))))
     (%cons (quote %code) (fn (a b as name) (raw-int cx (memory cx KIND-RAW (payload cx a) (%mul 8 (CLO-CODE))))))
-    (%cons (quote %given) (fn (a b as name) (memory cx (num-at cx READS-KIND) (list (quote %stt)) (%mul 8 (S-SECOND)))))
+    ;; The place is emptied when it is read: what lies in it is kept, with all it points to, when room is made.
+    (%cons (quote %given)
+      (fn (a b as name)
+        (let ((w (memory cx (num-at cx READS-KIND) (list (quote %stt)) (%mul 8 (S-SECOND)))))
+          (begin (state-set! cx (S-SECOND) (k! 0)) w))))
     (%cons (quote %addr) (fn (a b as name) (raw-int cx (vl cx (list (quote iadd) (bx cx a) (k! 0))))))
     (%cons (quote %said-int) (fn (a b as name) a))
     (%cons (quote %said-float) (fn (a b as name) (let ((w (bx cx a))) (begin (word-has! cx w FLOAT) w))))
