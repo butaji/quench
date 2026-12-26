@@ -199,12 +199,14 @@
   (match r
     ((Runtime n _ _ _ linked)
      (if linked
-       (let* ((file (SUM-IN n)) (got (run-one (list (qx) (quote show) (quote residual) file))))
-         (if
-           (if (ran? got) (same-data? (read-data (cat (list "(" (out-of got) ")"))) (list (kid (read-data out) 1))) #f)
-           (checked-state file)
-           (OpenStep "generated target differs from direct P1")))
+       (linked-evidence (run-one (list (qx) (quote show) (quote jones-residual) (SUM-IN n))) (kid (read-data out) 1))
        (checked-function (%symcat "pure-target-" n) (quote (x)) out)))))
+(define (linked-evidence got expected) (-> (Ran data) StepStatus)
+  (let* ((forms (if (ran? got) (%sys-parse (out-of got)) (quote ()))) (row (kid forms 0)))
+    (cond
+      ((not (and (exact-fields? forms 1) (exact-fields? row 2))) (OpenStep "missing or invalid linked result"))
+      ((not (same-data? (kid row 0) expected)) (OpenStep "generated target differs from direct P1"))
+      (else (evidence-state (report-in (kids-from row 1)))))))
 (define (reproduces name compiler inputs expected) (-> (sym sym sym sym) StepStatus)
   (reproduction-state name (run-one (compiled-by name compiler inputs)) expected))
 (define (reproduction-state name got expected) (-> (sym Ran sym) StepStatus)
@@ -363,6 +365,17 @@
                 (writes-a-field wrong
                   (fn (:sxb%9)
                     (let ((f_1 (fn (v%1 v%2 :int%5) (%store v%1 :int%5 v%2)))) (f_1 (%load :sxb%9 3) 7 0))))))))))
+(define (linked-evidence-law) (-> () Law)
+  (Law (quote projection-linked-evidence)
+    (let ((accepts (fn (r) (verified-step? (linked-evidence r (quote (x)))))))
+      (if
+        (and (accepts (Ran 0 0 "((x) ((0 0 1 0) 0))" "" 0)) (not (accepts (Ran 1 0 "((x) ((0 0 1 0) 0))" "" 0)))
+          (not
+            (any? (fn (s) (accepts (Ran 0 0 s "" 0)))
+              (list "((y) ((0 0 1 0) 0))" "((x) ((0 0 1 0) 1))" "((x))" "((x) ())" "((x) ((0 0 1 0) 0) extra)"
+                "((x) ((0 0 1 0) 0)) extra"))))
+        #t
+        "linked evidence accepted a different, incomplete or unverified target"))))
 (define (chain-laws) (-> () (seq Law))
   (let* ((yes (VerifiedStep))
          (open (OpenStep "missing evidence"))
@@ -373,7 +386,7 @@
          (compiler "(residual (quote (residual 42 ())) ())")
          (code (verified-output compiler yes))
          (target "(residual 42 ())"))
-    (list
+    (list (linked-evidence-law)
       (Law (quote projection-whole-report)
         (if
           (all?
