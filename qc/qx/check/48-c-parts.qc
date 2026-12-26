@@ -164,11 +164,11 @@
 (define (row-bad? r) (-> (PartRow) bool) (match r ((PartRow _ _ _ _ said) (not (%eq? said "")))))
 (define (row-executed? r) (-> (PartRow) bool) (match r ((PartRow name _ _ _ _) (ends? "-executed" name))))
 (define (parts-last lang) (-> (sym) sym) (%symcat (parts-base lang) ".last"))
-(define (was-work olds name) (-> ((seq data) sym) int)
+(define (was-work olds name) (-> ((seq Term) sym) int)
   (if (%null? olds)
     -1
     (if (%eq? (text-or-empty (kid (%car olds) 0)) name) (int-in (kid (%car olds) 1)) (was-work (%cdr olds) name))))
-(define (say-row lang olds r) (-> (sym (seq data) PartRow) int)
+(define (say-row lang olds r) (-> (sym (seq Term) PartRow) int)
   (match r
     ((PartRow name work ideal _ said)
      (let* ((was (was-work olds name))

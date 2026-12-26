@@ -1,4 +1,4 @@
-(define (pure-rows lang) (-> (sym) (seq data))
+(define (pure-rows lang) (-> (sym) (seq Term))
   (let ((rows (all-kids (front-part lang (quote pure)))))
     (if (%null? rows)
       (fail

@@ -83,7 +83,7 @@
 (define (LIMIT-ROWS) (map (fn (r) (Limit (text-or-empty (kid r 0)) (int-in (kid r 1)))) (one-in (%sys-read (LIMITS)))))
 (define (limit-row l) (match l ((Limit n m) (list n m))))
 (define (limits-written! tmp text) (if (%eq? (%sys-write tmp text) 0) (rename-file tmp (LIMITS)) #f))
-(define (rows-shown rs) (-> ((seq data)) sym)
+(define (rows-shown rs) (-> ((seq Term)) sym)
   (cat (app (%cons "(" (joined-with "\n " (map (fn (r) (%sys-show r)) rs))) (list ")\n"))))
 (define (set-limits! new)
   (let* ((was (LIMIT-ROWS))

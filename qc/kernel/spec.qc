@@ -641,7 +641,7 @@
       ((case (%car v) ((quote k) (if (pair? (%cdr v)) (%null? (%cdr (%cdr v))) #f)) (else #f))
        (static-as (datum (%cdr v)) name))
       (else (early (%cdr v) name)))))
-(define (select-pair st first? v n) (-> (sxb truth (pair data data) vname) val)
+(define (select-pair st first? v n) (-> (sxb truth (pair Term Term) vname) val)
   (static-as (if first? (%car v) (%cdr v)) (part-name st n first?)))
 (define (sel-static st first? h v n) (if (pair? v) (select-pair st first? v n) (fault st h (list v))))
 (define (raws as) (map (fn (v) (raw v)) as))

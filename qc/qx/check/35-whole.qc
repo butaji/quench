@@ -1,4 +1,4 @@
-(define (whole-cases) (-> () data)
+(define (whole-cases) (-> () Term)
   (quote ((marker-is-one-thing (0 1 3) ()
             (let
               ((MARK (%cons (quote mark) 0))

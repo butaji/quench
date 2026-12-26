@@ -122,7 +122,7 @@
                (emit! cx (list (quote store) (written-cells cx n) v a off))
                (if (no-pointer? cx w) 0 (barrier! cx o n v #f))))
            v))))))
-(define (written-cells cx n) (-> (PCx (or sym int)) data)
+(define (written-cells cx n) (-> (PCx (or sym int)) Term)
   (place-of (if (int? n) (quote cells) (cells-of cx (quote item)))))
 ;; A number that may need a box: only the way that makes one asks whether the block has to be noted for the collector.
 ;; Both ways write the same whole cell, and say so.
@@ -158,7 +158,7 @@
   (if (head? x (quote store))
     (if (%eq? (kid x 3) o) (if (%eq? (kid x 4) off) (%eq? (kid x 2) (k! (tag-word (TAG-INT)))) #f) #f)
     #f))
-(define (unseen? xs o off) (-> ((seq data) (or sym int) int) truth)
+(define (unseen? xs o off) (-> ((seq Term) (or sym int) int) truth)
   (if (%null? xs)
     #f
     (let ((x (%car xs)))
@@ -167,7 +167,7 @@
         ((if (head? x (quote store)) (%eq? (kid x 2) o) #f) #f)
         ((if (head? x (quote =)) (reads? (assigned-rhs x) (%cdr xs) o) #f) #f)
         (else (unseen? (%cdr xs) o off))))))
-(define (reads? rhs before o) (-> ((pair sym data) (seq data) (or sym int)) truth)
+(define (reads? rhs before o) (-> ((pair sym Term) (seq Term) (or sym int)) truth)
   (case (%car rhs)
     ((call call_indirect) #t)
     ((load) (reads-from? (kid rhs 3) before o))
@@ -181,7 +181,7 @@
       (if (if (head? x (quote =)) (%eq? (kid x 1) a) #f)
         (let ((rhs (assigned-rhs x))) (and (%eq? (%car rhs) (quote iadd)) (%eq? (kid rhs 1) o)))
         (part-of? a (%cdr xs) o)))))
-(define (without-fill xs o off) (-> ((seq data) (or sym int) int) (seq data))
+(define (without-fill xs o off) (-> ((seq Term) (or sym int) int) (seq Term))
   (if (%null? xs) xs (if (fill-of? (%car xs) o off) (%cdr xs) (%cons (%car xs) (without-fill (%cdr xs) o off)))))
 ;; The machine code is told which operations never collect.
 (define (branch-word cx c then-f else-f)
@@ -659,7 +659,7 @@
       (fn (a b as name)
         (let ((n (int-of cx (third-word as)))) (begin (copy-bytes! cx (int-of cx b) (int-of cx a) n) (raw-int cx n)))))
     (%cons (quote %blank) (fn (a b as name) (blank-text cx (int-of cx a))))))
-(define (by-width n ways) (-> ((or int sym) (seq data)) data)
+(define (by-width n ways) (-> ((or int sym) (seq Term)) Term)
   (if (sym? n) (fail (quote width)) (kid ways (case n ((1) 0) ((2) 1) ((4) 2) (else 3)))))
 (define (str-ok? cx w)
   (fills cx)

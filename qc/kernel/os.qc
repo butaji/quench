@@ -1679,8 +1679,8 @@
 (seg-given (fn () (%peek (gc-at S-GIVEN))))
 (seg-held (fn (s) (%peek (%add s SEG-HELD))))
 (seg-types
-  (quote ((sig seg-hook (-> () (or float (-> (nil) _))))
-          (sig seg-given (-> () (or float (-> (_) _))))
+  (quote ((sig seg-hook (-> () (or float (-> (nil) HeapWord))))
+          (sig seg-given (-> () (or float (-> (HeapWord) HeapWord))))
           (sig seg-held (-> (int) HeapWord)))))
 (os-map
   (fn (at n how)

@@ -9,7 +9,7 @@
   (if (match fx ((LuaFacts _ _ self _ _ _ hot) (if self #f (%null? hot))))
     (records-of (all-kids body) (quote ()))
     (quote ())))
-(define (records-of ts got) (-> ((seq data) (seq (seq sym))) (seq (seq sym)))
+(define (records-of ts got) (-> ((seq Term) (seq (seq sym))) (seq (seq sym)))
   (fold
     (fn (x more)
       (if (pair? x)
@@ -20,7 +20,7 @@
         more))
     got ts))
 (define (keys-with ks got) (-> ((seq sym) (seq (seq sym))) (seq (seq sym))) (if (%null? ks) got (%cons ks got)))
-(define (placed-names fs) (-> ((seq data)) (seq sym))
+(define (placed-names fs) (-> ((seq Term)) (seq sym))
   (if (pair? fs)
     (let ((k (kid (%car fs) 1)))
       (if (if (pair? k) (%eq? (%car k) (quote str)) #f)

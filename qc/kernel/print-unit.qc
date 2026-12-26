@@ -63,7 +63,7 @@
 ;; IMPORTS TERM) is a program linked to a runtime; (world (proven IMPORT ...) TERM) is a unit whose tests were proven
 ;; needless.
 (define (lower term st tab code ranks) (lower-by code-made term st tab code (fn (lay) (lay ranks))))
-(define (code-made cx fs syms) (-> (PCx (seq data) (seq data)) (seq Compiled)) (unit-code cx fs (num-at cx STATE)))
+(define (code-made cx fs syms) (-> (PCx (seq Term) (seq Term)) (seq Compiled)) (unit-code cx fs (num-at cx STATE)))
 (define (lower-by code-of term st tab code give)
   (in-world term
     (fn (imports open typed body)
@@ -121,18 +121,18 @@
        (typed-bodies b)))
     (else t)))
 (define (starts-os? x) (-> (sym) truth) (if (%lt 3 (%byte-len x)) (%eq? (%slice x 0 3) "os.") #f))
-(define (operand-kinds x) (-> (sym) (seq data)) (all-kids (kid (op-row (%symcat "%" (%slice x 3 (%byte-len x)))) 2)))
-(define (typed-body ks e) (-> ((seq data) Expr) Expr)
+(define (operand-kinds x) (-> (sym) (seq Term)) (all-kids (kid (op-row (%symcat "%" (%slice x 3 (%byte-len x)))) 2)))
+(define (typed-body ks e) (-> ((seq Term) Expr) Expr)
   (match e
     ((Fun ps b)
      (if (mem? (quote int) ks)
        (Fun (map2-short (fn (p k) (if (%eq? k (quote int)) (as-given p) p)) ps ks) (read-ints ps ks b))
        e))
     (else e)))
-(define (map2-short f ps ks) (-> ((-> (sym data) sym) (seq sym) (seq data)) (seq sym))
+(define (map2-short f ps ks) (-> ((-> (sym Term) sym) (seq sym) (seq Term)) (seq sym))
   (if (%null? ps) ps (if (%null? ks) ps (%cons (f (%car ps) (%car ks)) (map2-short f (%cdr ps) (%cdr ks))))))
 (define (as-given p) (-> (sym) sym) (%symcat p "%g"))
-(define (read-ints ps ks b) (-> ((seq sym) (seq data) Expr) Expr)
+(define (read-ints ps ks b) (-> ((seq sym) (seq Term) Expr) Expr)
   (if (if (%null? ps) #t (%null? ks))
     b
     (let ((rest (read-ints (%cdr ps) (%cdr ks) b)))
@@ -155,7 +155,7 @@
         (prep cx
           (prune-top u n (if (%eq (num-at cx OPEN) 0) (quote ()) (app (print-kept-names u (kept u)) (os-names u))))
           (rows-of u))))))
-(define (funcs-of cx) (-> (PCx) (seq data)) (map (fn (f) (kid f 1)) (lsort (code-at cx FUNCS) func-less?)))
+(define (funcs-of cx) (-> (PCx) (seq Term)) (map (fn (f) (kid f 1)) (lsort (code-at cx FUNCS) func-less?)))
 ;; The functions of a unit before they become bytes.
 (define (unit-forms term)
   (in-world term
@@ -165,7 +165,7 @@
           (reset
             (list (quote printed)
               (begin (print-init! cx (read-in! cx imports body n) (marked (quote ()))) (funcs-of cx)))))))))
-(define (start-fn cx inits) (-> (PCx (seq sym)) data)
+(define (start-fn cx inits) (-> (PCx (seq sym)) Term)
   (list (quote func) (quote main) SIG-ENTRY
     (app
       (list (quote block) (quote entry) (quote ()) (list (quote =) (quote none) (quote iconst) (quote i64) (NIL-WORD))
@@ -183,7 +183,7 @@
         (list (list (quote store) (TRUSTED) (quote fr) (k! (num-at cx STATE)) (%mul 8 (S-FRAMES)))
           (list (quote return) (quote r)))))))
 ;; All that a unit is made of: where it starts, the way in from outside if it needs one, and its functions.
-(define (unit-fns cx) (-> (PCx) (seq data))
+(define (unit-fns cx) (-> (PCx) (seq Term))
   (fills cx)
   (let ((hosts (ways-in cx))) (%cons (start-fn cx (list1 (name-at cx INIT-NAME))) (app hosts (funcs-of cx)))))
 ;; When every function is printed, what was known of the program's text goes.
@@ -199,7 +199,7 @@
                (out (if exports? (app (helper-rows cx) (print-exports-of cx t open)) (quote ())))
                (syms (syms-placed! cx imports)))
           (laid-low cx (code-of cx fns syms) syms out (if exports? #t (pair? imports)) give))))))
-(define (syms-placed! cx imports) (-> (PCx (seq data)) (seq data))
+(define (syms-placed! cx imports) (-> (PCx (seq Term)) (seq Term))
   (fills cx)
   (let ((gs (lsort (names-at cx GORDER) sym-less?)))
     (begin
@@ -208,7 +208,7 @@
       (place! cx (%add (num-at cx NSYMS) (%mul 2 (num-at cx NFOBJ))) gs)
       (app (concat-map import-entry imports) (symtab cx gs)))))
 (define (laid-low cx whole syms out linked? give)
-  (-> (PCx (seq Compiled) (seq data) (seq data) truth (-> ((-> ((seq int)) data)) data)) data)
+  (-> (PCx (seq Compiled) (seq Term) (seq Term) truth (-> ((-> ((seq int)) Term)) Term)) Term)
   (let* ((gs (names-at cx GORDER))
          (ms (cut-pieces whole))
          (base (num-at cx CODE-AT))
@@ -276,7 +276,7 @@
       ((value pair) (list (list (gsym x) at)))
       ((helper) (list (list x at)))
       (else (list (list (fobj-name x) (kid at 0)) (list x (kid at 1)))))))
-(define (small-of cx x) (-> (PCx sym) data)
+(define (small-of cx x) (-> (PCx sym) Term)
   (let ((e (tab-get (%load cx TINY) x)))
     (if e (match (%cdr e) ((Small f _) (source-form (printer-form f))) (else (quote ()))) (quote ()))))
 (define (export-name x) (-> (sym) sym) (let ((b (base-name x))) (if (ends? UP-MARK b) x b)))
@@ -292,7 +292,7 @@
     (else (%cons (source-op (%car t)) (map source-form (%cdr t))))))
 (define (source-op h)
   (cond ((%eq? h (quote %load)) (quote %slot)) ((%eq? h (quote %store)) (quote %slot!)) (else (source-form h))))
-(define (export-of cx b) (-> (PCx Bind) data)
+(define (export-of cx b) (-> (PCx Bind) Term)
   (let ((x (bind-name b)) (e (bind-value b)))
     (match e
       ((Fun ps _) (list (export-name x) (quote fn) x (len ps) (exported-form (small-of cx x))))
@@ -301,17 +301,17 @@
           (list (export-name x) (quote const) (printer-form e) x)
           (list (export-name x) (if (cons-term? e) (quote pair) (quote value)) x))))))
 ;; The shared helpers of a program: a unit that is linked to it calls these, and prints none of its own.
-(define (helper-rows cx) (-> (PCx) (seq data))
+(define (helper-rows cx) (-> (PCx) (seq Term))
   (concat-map
     (fn (f)
       (let ((x (name-in-term (kid f 0))))
         (if (tab-get (counts-in cx SHARED) x) (list1 (list x (quote helper) x)) (quote ()))))
     (code-at cx FUNCS)))
 ;; A unit is entered at its start alone, and has the way in from outside from its program.
-(define (ways-in cx) (-> (PCx) (seq data))
+(define (ways-in cx) (-> (PCx) (seq Term))
   (fills cx)
   (if (tab-get (counts-in cx SHARED) (quote kq.apply1)) (quote ()) (list1 (apply1 cx))))
-(define (print-exports-of cx t open) (-> (PCx Expr (Tab (or int sym) int)) (seq data))
+(define (print-exports-of cx t open) (-> (PCx Expr (Tab (or int sym) int)) (seq Term))
   (match t
     ((Let bs b)
      (over
