@@ -331,7 +331,7 @@
        (begin
          (%store cx CX-FLOW (%load c CX-FLOW))
          (%store cx CX-REFS (%load c CX-REFS))
-         (if (if (whole-now? one) (not-an-address? one) #f)
+         (if (if (whole-now? one) (not-an-address? one) (in-sight? r cx one))
            (keeps-way r cx one code)
            (let ((v (emit-telling! r cx (code #t) f (Quiet) (Quiet))))
              (begin (renamed! cx one v) (settled-case r cx (known-now r cx v))))))))))
