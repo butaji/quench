@@ -135,7 +135,7 @@
     (smoke (quote aot-js-runs-alone) r (quote "aot js ok") (quote out))
     (smoke (quote aot-node-runs-alone) r (quote "> ONE --version,x\n> aot node ok\naot node exit 3") (quote out))
     (smoke (quote aot-prints-as-node-does) r (quote "aot console ok") (quote out))
-    (smoke (quote aot-logs-as-node-does-and-two-need-no-node) r (quote "aot logs 0 2") (quote out))
+    (smoke (quote aot-logs-as-node-does-and-none-needs-node) r (quote "aot logs 0 7") (quote out))
     (smoke (quote aot-node-globals-run-alone) r (quote "aot global ok") (quote out))
     (smoke (quote js-readline-answers-as-node-does) r (quote "js readline ok") (quote out))
     (smoke (quote aot-ts-modules-run-alone) r (quote "aot ts ok") (quote out))
