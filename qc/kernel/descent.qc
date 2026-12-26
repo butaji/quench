@@ -258,14 +258,15 @@
       (%load (%load fx TGT) c))))
 (define (plain-top? fx l) (if (extern-top? fx l) (plain-fn? fx l) 0))
 (define (gains-nothing? fx l) (if (all? (fn (x) (run-time? fx x)) (%car (%load (%load fx INFO) l))) (big-fn? fx l) 0))
-(define (big-fn? fx l) (if (fits? (cadr (%load (%load fx INFO) l)) SHARE-SIZE) 0 1))
-(define (grows? fx l) (if (leaves-here? fx l) 1 (grows-now? fx l)))
-(define (grows-now? fx l)
+(define (grows-class fx l)
   (let ((known (%load (%load (%load fx COLS) GROWS) l)))
     (if (%eq known 0)
-      (let* ((b (body-of fx l)) (grows (if (fits? b SHARE-SIZE) (if (%lt COPY-SIZE (copy-size fx b 0)) 1 0) 1)))
-        (begin (int-at! fx GROWS l (%add grows 1)) grows))
-      (%sub known 1))))
+      (let* ((b (body-of fx l)) (k (if (fits? b SHARE-SIZE) (if (%lt COPY-SIZE (copy-size fx b 0)) 2 1) 3)))
+        (begin (int-at! fx GROWS l k) k))
+      known)))
+(define (big-fn? fx l) (if (%eq (grows-class fx l) 3) 1 0))
+(define (grows? fx l) (if (leaves-here? fx l) 1 (grows-now? fx l)))
+(define (grows-now? fx l) (if (%lt 1 (grows-class fx l)) 1 0))
 (define (one-stage? fx l)
   (let ((known (%load (%load (%load fx COLS) STAGES) l)))
     (if (%eq known 0)
@@ -483,7 +484,7 @@
 ;; calls in a loop, and not a round of everything. The answer of decide is whether it left all as it was: if not, what
 ;; grows is
 ;; asked again.
-(define (followed-out fx n root cs at)
+(define (followed-out fx n root cs at gs)
   (if (settled? fx)
     0
     (begin
@@ -491,12 +492,17 @@
       (if (%eq (%add (%load (%load fx NUMS) NID) 1) n)
         (begin
           (each (fn (c) (decide-memo fx c)) cs)
-          (each-int (fn (g) (each (fn (c) (gen-remade fx c)) (%load at g))) 0 n)
-          (followed-out fx n root cs at))
+          (each (fn (g) (each (fn (c) (gen-remade fx c)) (%load at g))) gs)
+          (followed-out fx n root cs at gs))
         0))))
 (define (by-group fx n cs)
   (let ((at (arr n (quote ()))))
-    (begin (each (fn (c) (let ((g (group-of fx (enclosing fx c)))) (%store at g (%cons c (%load at g))))) cs) at)))
+    (%cons at
+      (fold
+        (fn (c gs)
+          (let* ((g (group-of fx (enclosing fx c))) (was (%load at g)))
+            (begin (%store at g (%cons c was)) (if (%null? was) (%cons g gs) gs))))
+        (quote ()) cs))))
 (define (decide fx n root)
   (begin
     (int! fx AHEAD -1)
@@ -514,7 +520,10 @@
     (new-lists! fx EQS n)
     (new-lists! fx RESETS n)
     (if (ungiven? fx) (begin (new-ints! fx WANTS n) (new-ints! fx LEAVES n)) 0)
-    (let* ((cs (keep (fn (c) (cyclic? fx c)) (%load (%load fx IDS) CALLS))) (at (by-group fx n cs)))
+    (let* ((cs (keep (fn (c) (cyclic? fx c)) (%load (%load fx IDS) CALLS)))
+           (bg (by-group fx n cs))
+           (at (%car bg))
+           (gs (%cdr bg)))
       (begin
         (threads fx cs)
         (if (ungiven? fx)
@@ -524,10 +533,10 @@
             (each (fn (c) (keep-apart fx c)) (%load (%load fx IDS) CALLS)))
           0)
         (each (fn (c) (decide-memo fx c)) cs)
-        (each-int (fn (g) (each (fn (c) (gen-remade fx c)) (%load at g))) 0 n)
+        (each (fn (g) (each (fn (c) (gen-remade fx c)) (%load at g))) gs)
         (share-walks fx n)
         (if (ungiven? fx) (each (fn (c) (drop-unwanted fx c)) (%load (%load fx IDS) CALLS)) 0)
         (each (fn (c) (stay fx c)) (%load (%load fx IDS) CALLS))
         ;; A local drain can empty both queues while invalidating the
         ;; growth analysis. Only a quiet full round certifies convergence.
-        (if (settled? fx) #t (begin (followed-out fx n root cs at) #f))))))
+        (if (settled? fx) #t (begin (followed-out fx n root cs at gs) #f))))))
