@@ -172,7 +172,7 @@
             (if a64 (a64-patch-state! t (%car w) disp) (put-word! t (%car w) disp 4))))
         (%load p 2))
       (if (%eq? (%load p 0) (quote kq_signal))
-        (let ((disp (%mul 8 (%add (FAR-OVERFLOW) 1)))) (if a64 (a64-patch-state! t 44 disp) (put-word! t 33 disp 4)))
+        (let ((disp (%mul 8 (%add (FAR-OVERFLOW) 1)))) (if a64 (a64-patch-state! t 44 disp) (put-word! t 25 disp 4)))
         0)
       (Compiled (Code (%load p 0) t (map (fn (c) (Reloc (%car c) #f (%cdr c) (if a64 0 -4))) (%load p 3)) (quote ()))
         (quote ()) (quote ())))))
