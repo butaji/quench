@@ -1023,6 +1023,10 @@
   (mixed-image "printer" (lowerer-program (text-leaf (%symcat (by!) "by.qc")) (HEAP-ROOM)) (quote ())))
 (define (run-whole-image) (-> () str)
   (mixed-image "run" (applying (program-of "run") (quote data)) (quote ())))
+(define (alone-text) (-> () str)
+  (let ((term (ex (in-roots (FILES (quote alone))) (quote ()))))
+    (memo (EXPANDED) (cat (list "alone." (itos (recipe-key term)) ".qc"))
+      (fn (tmp path) (keep-text! tmp (cat (spliced (%sys-show (realize term)) 0 (quote ()))))))))
 (define (whole-text lang) (-> (sym) str)
   (let ((under (own-prelude)) (runtime (runtime-mixed lang)))
     (memo (EXPANDED) (cat (list (%sys-text lang) "-layers." (itos (hashes (list under runtime) 7)) ".qc"))
@@ -1038,7 +1042,7 @@
         (quote ()))
       (list (list "aot" (aot-image)) (list "aot-lower" (printer-image)) (list "aot-seed" (shipped-starter))
         (list "aot-keep" (ready-exe)) (list "aot-cut" (cut-exe)) (list "aot-run" (run-whole-image))
-        (list "aot-whole-lua" (whole-text (quote lua)))))
+        (list "aot-whole-lua" (whole-text (quote lua))) (list "aot-alone" (alone-text))))
     (concat
       (map
         (fn (l)
@@ -1293,6 +1297,8 @@
     ((start) (ex (START-FILES) (quote ())))
     ((ready) (ex (in-roots (FILES (quote ready))) (quote ())))
     ((seen) (ex (in-roots (FILES (quote seen))) (quote ())))
+    ((alone)
+     (list (quote fn) (quote (d)) (list (list (ex (in-roots (FILES (quote alone))) (quote ())) (quote (fn (u) 0))))))
     ((cut) (ex (in-roots (FILES (quote cut))) (quote ())))
     ((jones) (jones-tool (quote (fn (x) (jones-of x)))))
     ((asked) (asked-tool))

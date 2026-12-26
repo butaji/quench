@@ -76,9 +76,10 @@
    qc/kernel/js-lean.qc)
  (js-joiner js-parser qc/kernel/syntax/js-join.qc)
  (start qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/start-main.qc)
- (ready qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/ready-main.qc)
- (cut qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/cut.qc qc/kernel/cut-main.qc)
- (seen qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/cut.qc qc/kernel/seen.qc
+ (alone qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/alone.qc)
+ (ready qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/elf.qc qc/kernel/ready.qc qc/kernel/ready-main.qc)
+ (cut qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/elf.qc qc/kernel/ready.qc qc/kernel/cut.qc qc/kernel/cut-main.qc)
+ (seen qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/elf.qc qc/kernel/ready.qc qc/kernel/cut.qc qc/kernel/seen.qc
    qc/kernel/seen-main.qc)
  (js-lib objects qc/kernel/js-space.qc qc/kernel/flow.qc qc/kernel/ends.qc qc/kernel/frame.qc qc/kernel/bytes.qc
    qc/kernel/lib/text-move.qc qc/kernel/float-text.qc qc/kernel/lib/u16-text.qc qc/kernel/lib/lz.qc

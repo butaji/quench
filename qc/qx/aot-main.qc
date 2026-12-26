@@ -75,13 +75,13 @@
       (fn () (ran (list EXE (at "run.img") (at "asked") (at "made"))))
       (fn () (told-whole (read-mix-output (must-read (at "made"))) (must-read (at "lower.img")) (at "whole.in")))
       (fn () (ran (list EXE (at "lower.img") (at "whole.in") (at "whole.raw"))))
-      (fn () (ran (list (at "runtime.img.keep") (at "whole.raw") (at "whole.img"))))
-      (fn () (packed-out out (list (list "*" (must-read (at "whole.img")))))))))
+      (fn () (ran (list (at "runtime.img.keep") "alone" (at "whole.raw") (at "whole.img"))))
+      (fn () (let ((r (program! out (must-read (at "whole.img"))))) (if (%eq? r 0) "" (%sys-text r)))))))
 (define (packed-out out texts) (let ((r (pack-texts! out (own "aot-seed") texts))) (if (%eq? r 0) "" (%sys-text r))))
 (define (asked-whole whole keeps output to)
   (match output
     ((RejectedMix why) why)
-    ((FromMix r) (written to (cat (list "(" whole " " (%sys-show (p1-entry (GIVEN) r)) " " keeps ")"))))))
+    ((FromMix r) (written to (cat (list "(" whole " " (%sys-show (p1-entry (GIVEN) r)) " " keeps " " (own "aot-alone") ")"))))))
 (define (told-whole output by to)
   (match output
     ((RejectedMix why) why)

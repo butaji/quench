@@ -70,9 +70,9 @@
             (app (rows-in program) (%cons (list LINKED (list (quote fn) (quote ()) start)) NEEDS-ROWS))) 0)
         (if (%eq? keeps "named") MAIN MAIN-WHOLE))
       (fail (quote not-a-program)))))
-(define (packed-again made) (-> (data) data)
+(define (packed-again made alone) (-> (data data) data)
   (list (quote let) (rows-in made)
-    (list (quote let) (list (list (quote packed%u%whole) (list (quote heap-packed) (body-in made)))) (quote (heap-held)))))
+    (list (quote let) (list (list (quote packed%u%whole) (list (quote heap-packed) (body-in made)))) (if (%null? alone) (quote (heap-held)) (list alone (quote (heap-held)))))))
 (define RUN-RULES
   (quote
     ((ahead shape-add) (whole shape-put) (hints key-cache cache-from cache-at) (always cache-full?) (misses slot-cache)
@@ -80,5 +80,5 @@
       (says said%u%name) (weakens weak%u%word) (leaves left%u%out) (cuts needs%u%met))))
 (define (made-whole d) (-> (data) _)
   (let* ((whole (whole-program (kid d 0) (kid d 1) (kid d 2) (name-or-none (kid d 3)))) (kept (run-kept-names RUN-RULES))
-         (e (reset (list (quote made) (packed-again (finished-whole (run-whole (run-names kept whole) RUN-RULES whole) kept))))))
+         (e (reset (list (quote made) (packed-again (finished-whole (run-whole (run-names kept whole) RUN-RULES whole) kept) (if (pair? (kids-from d 4)) (kid d 4) (quote ())))))))
     (if (head-is? e (quote made)) (list (quote residual) (cadr e) (quote ())) e)))
