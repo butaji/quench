@@ -503,7 +503,11 @@
   (if (%null? rows)
     m
     (let* ((r (%car rows)) (name (text-of-part r 0)) (alias (if (%eq? (kid r 1) (quote fn)) name (text-of-part r 3))))
-      (rows-by-name (%cdr rows) (nm-put (nm-put (nm-put m name r) alias r) (op-named name) r)))))
+      (let* ((op (op-named name))
+             (one (list r))
+             (named (nm-put m name one))
+             (both (if (%eq? alias name) named (nm-put named alias one))))
+        (rows-by-name (%cdr rows) (if (%eq? op name) both (nm-put both op (%cons r (nm-or-nil m op)))))))))
 (define (text-of-part r i) (let ((x (kid r i))) (if (%eq? (%kind x) (quote sym)) x "")))
 (define (TIGHT run)
   (list (quote let) (layout-fns)
@@ -674,6 +678,6 @@
                    (from-mix (cat (list (%sys-text lang) "-units"))
                      (list (kid parts 0) (kid parts 1) (lowered (kid parts 2)))))))))
          (inputs
-           (list table (quoted (unit-inputs as)) (quoted (rows-by-name (map (fn (r) r) rows) (quote ())))
+           (list table (quoted (unit-inputs as)) (quoted (rows-by-name rows (quote ())))
              (quoted (keep (fn (r) (%eq? (kid r 1) (quote helper))) rows)))))
     (unproved-plan (app all inputs) (linked-world P2-KEY all links (if (%eq? lang (quote guest)) GUEST-APART 0)))))

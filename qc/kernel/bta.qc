@@ -359,16 +359,40 @@
   (cond
     ((%null? xs) (if (%null? old) acc 0))
     ((if (%null? old) #f (%lt (%car old) (%car xs))) 0)
+    ((if (if (%null? old) #f (%eq (%car old) (%car xs))) (%le (%load (%load (%load fx COLS) SINCE) (%car xs)) since) #f)
+     (sel-more fx arr since (%cdr old) (%cdr xs) acc dynamic))
+    (dynamic 0)
+    (else
+      (begin
+        (int! fx WALK (%add (%load (%load fx NUMS) WALK) 1))
+        (unseen-sites fx (caddr acc) (quote ()))
+        (sel-rest fx arr since old xs acc (quote ()) BOT)))))
+(define (unseen-sites fx ss got)
+  (cond
+    ((%null? ss) got)
+    ((%eq (%load (%load (%load fx COLS) VIS) (%car ss)) (%load (%load fx NUMS) WALK)) (unseen-sites fx (%cdr ss) got))
+    (else
+      (begin
+        (int-at! fx VIS (%car ss) (%load (%load fx NUMS) WALK))
+        (unseen-sites fx (%cdr ss) (%cons (%car ss) got))))))
+(define (sel-rest fx arr since old xs acc sites more)
+  (cond
+    ((%null? xs)
+     (if (%null? old) (join fx acc (list (%car more) (cadr more) (lsort sites (fn (a b) (%lt a b))) (cadddr more))) 0))
+    ((if (%null? old) #f (%lt (%car old) (%car xs))) 0)
     (else
       (let ((same (if (%null? old) #f (%eq (%car old) (%car xs)))))
         (if (if same (%le (%load (%load (%load fx COLS) SINCE) (%car xs)) since) #f)
-          (sel-more fx arr since (%cdr old) (%cdr xs) acc dynamic)
-          (if dynamic
-            0
-            (let ((new (rd fx arr (%car xs))))
-              (if (dyn? new)
-                0
-                (sel-more fx arr since (if same (%cdr old) old) (%cdr xs) (join fx acc new) dynamic)))))))))
+          (sel-rest fx arr since (%cdr old) (%cdr xs) acc sites more)
+          (let ((new (rd fx arr (%car xs))))
+            (if (dyn? new)
+              0
+              (sel-rest fx arr since (if same (%cdr old) old) (%cdr xs) acc (unseen-sites fx (caddr new) sites)
+                (join-siteless fx more new)))))))))
+(define (join-siteless fx more new)
+  (if (if (%null? (cadr new)) (if (%le (%car new) (%car more)) (%le (cadddr more) (cadddr new)) #f) #f)
+    more
+    (join fx more (list (%car new) (cadr new) (quote ()) (cadddr new)))))
 (define (ae-call fx c f as ctx nodes)
   (cond
     ((if (dyn? f) (begin (if (set-bit fx c DCALL) (note-why fx c f as) 0) 1) (bit? fx c DCALL))
