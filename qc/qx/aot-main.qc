@@ -89,10 +89,11 @@
      (written to (cat (list "(typed " (itos (pack-word by 32 8)) " () " (%sys-show (residual-term r)) ")"))))))
 (define (cut-made home lang keeps out at)
   (first-error
-    (list
+    (list (fn () (written (at "texts") (own (%symcat "aot-texts-" home))))
       (fn ()
-        (linked-to (runtime-of home) (one-in (own (%symcat "aot-links-" home))) (read-mix-output (must-read (at "out")))
-          (at "program.img") (at "lower.img")))
+        (linked-to (runtime-of home)
+          (Links (own (%symcat "aot-rows-" home)) (at "texts") (fn () (fail "a compiled program asks by name")))
+          (read-mix-output (must-read (at "out"))) (at "program.img") (at "lower.img")))
       (fn () (if (%eq? home "node") "" (written (at "runtime.img") (runtime-of home))))
       (fn () (written (at "runtime.parts") (own (%symcat "aot-parts-" home))))
       (fn ()

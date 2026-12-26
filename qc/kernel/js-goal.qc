@@ -57,8 +57,6 @@
 (define (host-name? n) (-> (sym) truth) (if (hard-host-name? n) #t (defer-host-name? n)))
 (define (later-keep-name? n) (-> (sym) truth)
   (if (host-name? n) #t (if (shell-name? n) #t (case n ((eval Function globalThis) #t) (else #f)))))
-(define (guarded-undef? n) (-> (sym) truth) (case n ((window document define) #t) (else #f)))
-(define (bare-undef? n) (-> (sym) truth) (case n ((print window document define) #t) (else #f)))
 (define (error-ctor? n) (-> (sym) truth)
   (case n ((Error TypeError RangeError ReferenceError SyntaxError URIError EvalError AggregateError) #t) (else #f)))
 (data (Types list) ((NoTypes = no-types)) ((NamesTyped = names-typed) (nums (NameMap bool)) (rows (NameMap bool)))

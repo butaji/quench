@@ -357,7 +357,7 @@
       ((%eq? h (quote %null?)) (if (%null? a) 1 0))
       ((%eq? h (quote %kind)) (lift-const st (%kind a)))
       ((%eq? h (quote %eq?)) (fold-eq a (arg vs 1)))
-      ((hosted? h) (fold-arith st h vs))
+      ((host-folds? h) (fold-arith st h vs))
       (else (quote no-value)))))
 (define (fold-eq a b) (if (heap-kind? (%kind a)) (if (heap-kind? (%kind b)) (quote no-value) 0) (if (%eq? a b) 1 0)))
 (define (fold-arith st h vs)

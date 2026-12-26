@@ -13,11 +13,12 @@
 (define (lock-file path how) (-> (sym int) int)
   (let ((fd (os-open path (OsNo 66 66 514) 420)))
     (if (if (%lt fd 0) #f (%lt (os-call OS-LOCK (list fd how)) 0)) (begin (os-call OS-CLOSE (list fd)) -1) fd)))
+(define (new-dir path mode) (-> (sym int) int)
+  (if (%eq MACHINE MAC)
+    (%sys-call 136 (list (c-text path) mode))
+    (os-call (OsNo 258 34 0) (list -100 (c-text path) mode))))
 (define (make-dir path) (-> (sym) int)
-  (let ((r
-          (if (%eq MACHINE MAC)
-            (%sys-call 136 (list (c-text path) 511))
-            (os-call (OsNo 258 34 0) (list -100 (c-text path) 511)))))
+  (let ((r (new-dir path 511)))
     (if (%eq r -2)
       (let ((up (dir-above path (%sub (%byte-len path) 2))))
         (if (%eq? up "") r (let ((m (make-dir up))) (if (%lt m 0) m (make-dir path)))))
@@ -51,6 +52,14 @@
       0)
     #t
     #f))
+(define (remove-dir path) (-> (sym) int)
+  (begin
+    (remove-files path (folder-names path))
+    (if (%eq MACHINE MAC)
+      (%sys-call 137 (list (c-text path)))
+      (os-call (OsNo 263 35 0) (list -100 (c-text path) 512)))))
+(define (remove-files dir names) (-> (sym (seq sym)) int)
+  (if (pair? names) (begin (remove-file (%symbytes (list dir "/" (%car names)))) (remove-files dir (%cdr names))) 0))
 (define (rename-file from to) (-> (sym sym) bool)
   (if
     (%eq

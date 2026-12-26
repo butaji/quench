@@ -62,7 +62,7 @@
     (let ((r (text-parts (%cdr xs))) (x (%car xs)))
       (if (sym? r) r (if (int? x) (%cons x r) (if (sym? x) (%cons x r) (quote none)))))
     (if (%null? xs) (quote ()) (quote none))))
-(define (hosted? h)
+(define (host-folds? h)
   (case h
     ((%div %rem %fadd %fsub %fmul %fdiv %flt %fle %feq %fpow %frem %f2i %ffloor %fbits %sbits %f2sym %i2f %said-int
        %said-below %said-float %single %sym2f %symcat %symbyte %get32 %symbytes %hash %byte-len)

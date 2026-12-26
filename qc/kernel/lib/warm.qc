@@ -275,6 +275,7 @@
 (define A-GEN 72)
 (define A-END 80)
 (define A-ROWS 88)
+(define A-ASKED 96)
 (define A-SLOTS 128)
 (define SLOT-BYTES 48)
 (define (job-at a i) (-> (int int) int) (%add a (%add A-SLOTS (%mul i SLOT-BYTES))))
@@ -508,7 +509,7 @@
        (told-rest w)
        (given-up w)
        #t))
-    ((%eq (warm-call 61 260 7 (list (%load w 0) 0 1 0)) 0) #t)
+    ((lives? w) #t)
     (else
       (begin
         (told-rest w)
@@ -517,6 +518,12 @@
         (warm-call 3 57 6 (list (%load w 2)))
         (warm-call 11 215 73 (list (%load w 3) AREA-BYTES))
         #f))))
+(define (lives? w) (-> (Worker) truth)
+  (let* ((a (%load w 3)) (n (%add (area-at a A-ASKED) 1)))
+    (begin
+      (area-is a A-ASKED n)
+      (if (%eq (%and n (%sub ALIVE-EACH 1)) 0) (%eq (warm-call 61 260 7 (list (%load w 0) 0 1 0)) 0) #t))))
+(define ALIVE-EACH 256)
 (define (stopped-kindless w) (-> (Worker) int)
   (let* ((at (%add (%load w 3) AREA-DATA)) (n (warm-call 17 67 153 (list (%load w 1) at 4096 SAID-AT))))
     (begin (warm-call 1 64 4 (list 2 at n)) (%exit KINDLESS-EXIT))))

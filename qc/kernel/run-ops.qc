@@ -150,7 +150,7 @@
         (b (atom-datum (nth-val vs 1)))
         (n (len vs)))
     (cond
-      ((not (if (hosted? h) (pair? a) #f)) (quote ()))
+      ((not (if (host-folds? h) (pair? a) #f)) (quote ()))
       ((%eq n 1) (host-value h (%car a) 0))
       ((if (pair? b) (%eq n 2) #f) (host-value h (%car a) (%car b)))
       (else (quote ())))))
