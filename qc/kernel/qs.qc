@@ -368,9 +368,10 @@
 (define (blk-name g) (%symcat (quote blk:) g))
 (define (blk-ref g off) (list (quote %sym) (blk-name g) off))
 ;; The word the linker finds at a place: literals are placed before the code is linked, so code holds the literal itself and loads nothing.
-(define (word-in ref) (-> ((seq data)) (seq data)) (list (quote word-in) (kid ref 1) (%add (int-in-term (kid ref 2)) 1)))
+;; 1 on the place says that the word is an address of an image, which is four bytes; 3 says that it is any word: a unit of a running program names texts that lie on its heap.
+(define (word-in cx ref) (-> (PCx (seq data)) (seq data)) (list (quote word-in) (kid ref 1) (%add (int-in-term (kid ref 2)) (if (%eq (num-at cx KINDED) 1) 3 1))))
 (define (static cx d) (fills cx)
-  (let ((v (vl cx (word-in (sym-index cx d)))))
+  (let ((v (vl cx (word-in cx (sym-index cx d)))))
     (begin (if (sym? d) (word! cx KCONSTS v d) (if (pair? d) (word! cx PCONSTS v 1) 0)) v)))
 (define (sym-index cx a) (fills cx) (blk-ref (name-at cx CUR-TOP) (%mul 8 (slot-of cx (name-at cx CUR-TOP) a))))
 (define (fobj-name f) (%symcat (quote fobj:) f))

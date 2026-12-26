@@ -310,7 +310,7 @@
   (match g
     ((FnGlobal f) (static-closure cx f))
     ((ConstGlobal v) (lit-val cx v))
-    ((SlotGlobal _ p) (let ((v (loaded cx x (fn () (if (%eq p PLACED) (word-in (gref x)) (load-of KIND-KEPT (gref x) 0)))))) (begin (if (%eq p 0) 0 (word! cx PCONSTS v 1)) v)))))
+    ((SlotGlobal _ p) (let ((v (loaded cx x (fn () (if (%eq p PLACED) (word-in cx (gref x)) (load-of KIND-KEPT (gref x) 0)))))) (begin (if (%eq p 0) 0 (word! cx PCONSTS v 1)) v)))))
 (define (loaded cx x at) (fills cx)
   (let ((e (tab-get (words-in cx LOADS) x)))
     (if e (%cdr e)
