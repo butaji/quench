@@ -23,7 +23,7 @@
 (define (last-part st t0) (-> (sxb rterm) rterm)
   (let* ((t (if (first-level? st) t0 (typed-late st t0 TYPED-ROUNDS)))
          (b (once-named st (sunk-conses (at-once st (watched st t (trim-units (direct-units st t))))))))
-    (watched st b (loop-slots st (loops-seen b) b 1))))
+    (watched st b (carried-late st (loop-slots st (loops-seen b) b 1)))))
 (define (last-named st r) (-> (sxb rterm) (pair rterm rnames))
   (named-by-kinds st (proven-last st (with-consts st (watched st r (shared-fields st r))))))
 (define (proven-last st t) (-> (sxb rterm) rterm)
