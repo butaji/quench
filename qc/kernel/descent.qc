@@ -261,7 +261,11 @@
 (define (big-fn? fx l) (if (fits? (cadr (%load (%load fx INFO) l)) SHARE-SIZE) 0 1))
 (define (grows? fx l) (if (leaves-here? fx l) 1 (grows-now? fx l)))
 (define (grows-now? fx l)
-  (let ((b (body-of fx l))) (if (fits? b SHARE-SIZE) (if (%lt COPY-SIZE (copy-size fx b 0)) 1 0) 1)))
+  (let ((known (%load (%load (%load fx COLS) GROWS) l)))
+    (if (%eq known 0)
+      (let* ((b (body-of fx l)) (grows (if (fits? b SHARE-SIZE) (if (%lt COPY-SIZE (copy-size fx b 0)) 1 0) 1)))
+        (begin (int-at! fx GROWS l (%add grows 1)) grows))
+      (%sub known 1))))
 (define (one-stage? fx l)
   (let ((known (%load (%load (%load fx COLS) STAGES) l)))
     (if (%eq known 0)
@@ -475,10 +479,23 @@
           (if (if (%eq? (%car e) (quote quote)) #f (heap-made? fx (rd fx (%load (%load fx AVS) A1) x))) (to-dyn fx x) 0)
           0)))
     0 n))
+;; One call that starts over makes others start over. That is followed to its end here, where it costs one look at the
+;; calls in a loop, and not a round of everything; the round after it looks at all again.
+(define (followed-out fx n root cs at)
+  (if (settled? fx)
+    0
+    (begin
+      (drain-all fx root)
+      (if (%eq (%add (%load (%load fx NUMS) NID) 1) n)
+        (begin
+          (each (fn (c) (decide-memo fx c)) cs)
+          (each-int (fn (g) (each (fn (c) (gen-remade fx c)) (%load at g))) 0 n)
+          (followed-out fx n root cs at))
+        0))))
 (define (by-group fx n cs)
   (let ((at (arr n (quote ()))))
     (begin (each (fn (c) (let ((g (group-of fx (enclosing fx c)))) (%store at g (%cons c (%load at g))))) cs) at)))
-(define (decide fx n)
+(define (decide fx n root)
   (begin
     (int! fx AHEAD -1)
     (int! fx AHEAD-WALK -1)
@@ -494,7 +511,7 @@
     (group-units fx n)
     (new-lists! fx EQS n)
     (new-lists! fx RESETS n)
-    (if (ungiven? fx) (begin (new-ints! fx WANTS n) (new-ints! fx LEAVES n)) 0)
+    (if (ungiven? fx) (begin (new-ints! fx WANTS n) (new-ints! fx LEAVES n) (new-ints! fx GROWS n)) 0)
     (let* ((cs (keep (fn (c) (cyclic? fx c)) (%load (%load fx IDS) CALLS))) (at (by-group fx n cs)))
       (begin
         (threads fx cs)
@@ -508,4 +525,5 @@
         (each-int (fn (g) (each (fn (c) (gen-remade fx c)) (%load at g))) 0 n)
         (share-walks fx n)
         (if (ungiven? fx) (each (fn (c) (drop-unwanted fx c)) (%load (%load fx IDS) CALLS)) 0)
-        (each (fn (c) (stay fx c)) (%load (%load fx IDS) CALLS))))))
+        (each (fn (c) (stay fx c)) (%load (%load fx IDS) CALLS))
+        (followed-out fx n root cs at)))))
