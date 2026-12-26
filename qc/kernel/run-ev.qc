@@ -41,7 +41,7 @@
 (define (ev-reset r cx env e) (-> (Run Cx RunEnv Code) RVal) (changes r cx)
   (let* ((_ (all-shown! r cx)) (c (cx-new r (%load cx CX-ONCE) cx #t)) (z (within r c (fn () (ev r c env e #f))))) (begin (%store cx CX-FLOW (quote ())) (emit! r cx (list (quote reset) (%car z)) (back-of r c (%cdr z))))))
 (define (told-in r c t) (-> (Run Cx Tells) int) (changes c)
-  (match t ((Facts1 rows) (begin (each (fn (p) (%store c CX-REFS (names-put (%load c CX-REFS) (%car p) (let ((e (names-get (%load c CX-REFS) (%car p)))) (if (pair? e) (fact-meet (%cdr e) (%cdr p)) (%cdr p)))))) rows) 0)) (else 0)))
+  (match t ((Facts1 rows) (begin (each (fn (p) (told-one! r c (%car p) (%cdr p))) rows) 0)) (else 0)))
 (data Arm (Arm (cx Cx) (gives RVal)))
 (define (tells v yes?) (-> (RVal truth) Tells) (match v ((Un _ _ y n _) (if yes? y n)) (else (Quiet))))
 (define (layout-wanted! r at vs q) (-> (Run sym (seq RVal) sym) int) (changes r)
