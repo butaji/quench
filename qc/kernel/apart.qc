@@ -41,7 +41,7 @@
   (%car
     (spec-owned 0 unwatched (quote ())
       (fn (st)
-        (if (%null? (named-twice (let-over (cadr t) (caddr t))))
+        (if (%null? (let ((u (let-over (cadr t) (caddr t)))) (named-twice u (table-room u))))
           (finish st (ap-taken st (cadr t) 0) (ap-in st (caddr t)))
           (fail (quote duplicate-residual-binder)))))))
 (define (ap-taken st bs i)

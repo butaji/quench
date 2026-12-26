@@ -2,10 +2,12 @@
   (let ((ids (fn () (%add (%load (%load fx NUMS) NID) 1))))
     (begin
       (drain-all fx root)
-      (grow-stops fx (ids) root)
+      (stops-again fx (ids) root)
       (if (and (settled? fx) (decide fx (ids) root))
         (begin (if (ungiven? fx) (to-originals fx) 0) (drop-idle fx root) (if (settled? fx) 0 (fixpoint fx root)))
         (fixpoint fx root)))))
+(define (stops-again fx n root)
+  (if (%eq (%load (%load fx NUMS) CALM) 1) 0 (begin (int! fx CALM 1) (grow-stops fx n root))))
 (define (drain-all fx root) (drain-with fx (fn (u) (run-unit fx u root))))
 (define (settled? fx) (if (%null? (%load (%load fx IDS) Q)) (%null? (%load (%load fx IDS) AGAIN)) #f))
 (define (bta term snames) (%cdr (analyzed 0 (with-records term) snames (quote ()))))

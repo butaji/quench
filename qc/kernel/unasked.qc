@@ -1,7 +1,9 @@
 (define USED (quote used))
 (define UNUSED (quote unused))
 (define (unasked s t)
-  (let ((m (ua-reach (ua-calls s (ua-times (hm-new (table-room t)) t) USED (quote ()) t) (list1 USED) (quote ()))))
+  (let ((m
+          (ua-reach (ua-calls s (ua-times (hm-new (%len (%load s SN-HOME))) t) USED (quote ()) t) (list1 USED)
+            (quote ()))))
     (if (any? (fn (f) (ua-idle? s m (%car f))) (loops-in t)) (ua-drop s m t) t)))
 (define (ua-times m t)
   (fills m)

@@ -6,6 +6,7 @@
       (begin
         (if (%eq b LIFTED) (int-at! fx WHY id (%load (%load fx NUMS) CUR)) 0)
         (int-at! fx FL id new)
+        (if (%eq b SHARE) 0 (int! fx CALM 0))
         (enq fx (%load (%load (%load fx COLS) ENCL) id))
         (if (%eq b LIFTED) (enq fx id) (if (%eq b NL) (enq fx id) 0))
         1))))
@@ -75,7 +76,7 @@
       (else
         (let ((new (join fx old a)))
           (begin
-            (if (dyn? new) (int-at! fx WHY id (%load (%load fx NUMS) CUR)) 0)
+            (if (dyn? new) (begin (int! fx CALM 0) (int-at! fx WHY id (%load (%load fx NUMS) CUR))) 0)
             (av-at! fx f id new)
             (each (fn (u) (enq fx u)) (%load (%load (%load fx ROWS) DEPS) id))
             new))))))
@@ -985,6 +986,7 @@
             (info-at! fx l2 (list ids b (caddr info)))
             (int-at! fx ENCL l2 (%load (%load (%load fx COLS) ENCL) l))
             (ints! fx COPIED (%cons l2 (%load (%load fx IDS) COPIED)))
+            (int! fx CALM 0)
             (enq fx l2)
             l2))))))
 (define (rn-in fx encl) (fn (id) (let ((i (rn-new fx id))) (begin (int-at! fx ENCL i encl) i))))

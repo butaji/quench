@@ -22,6 +22,8 @@
    qc/kernel/print-term.qc qc/kernel/print-known.qc qc/kernel/print-unit.qc qc/kernel/print-queue.qc qc/kernel/mixed.qc
    qc/kernel/image.qc)
  (mix-print agree printer qc/kernel/mix-print.qc)
+ (trained qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc qc/kernel/lib/linux.qc
+   qc/kernel/lib/host.qc qc/kernel/lib/run.qc qc/qx/text.qc qc/qx/trained.qc)
  (rooted printer qc/kernel/roots.qc)
  (aot qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/linux.qc qc/kernel/lib/host.qc qc/kernel/lib/run.qc
    qc/kernel/lib/pack.qc qc/qx/text.qc qc/qx/residual.qc qc/qx/program.qc qc/qx/shebang.qc qc/kernel/lib/names.qc
@@ -37,8 +39,8 @@
    qc/kernel/set-in.qc qc/kernel/tied.qc qc/kernel/fact.qc qc/kernel/spans.qc qc/kernel/rounds.qc qc/kernel/played.qc
    qc/kernel/quoted.qc qc/kernel/told.qc qc/kernel/exact.qc qc/kernel/paths.qc qc/kernel/carry.qc qc/kernel/usual.qc
    qc/kernel/versions.qc qc/kernel/trails.qc qc/kernel/sums.qc qc/kernel/clean.qc qc/kernel/simp.qc qc/kernel/apart.qc
-   qc/kernel/finish-steps.qc qc/kernel/part.qc qc/kernel/kin.qc qc/kernel/known.qc qc/kernel/sink.qc qc/kernel/frames.qc
-   qc/kernel/alike.qc qc/kernel/rules.qc)
+   qc/kernel/finish-steps.qc qc/kernel/near.qc qc/kernel/part.qc qc/kernel/kin.qc qc/kernel/known.qc qc/kernel/sink.qc
+   qc/kernel/frames.qc qc/kernel/alike.qc qc/kernel/rules.qc)
  (specializer specialization qc/kernel/unwatched-lifts.qc)
  (mix specialization qc/kernel/lib/int-set.qc qc/kernel/facts.qc qc/kernel/descent.qc qc/kernel/grow.qc
    qc/kernel/idle.qc qc/kernel/whole.qc qc/kernel/merged.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/lasting.qc
@@ -74,6 +76,8 @@
  (start qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/start-main.qc)
  (ready qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/ready-main.qc)
  (cut qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/cut.qc qc/kernel/cut-main.qc)
+ (seen qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/cut.qc qc/kernel/seen.qc
+   qc/kernel/seen-main.qc)
  (js-lib objects qc/kernel/js-space.qc qc/kernel/flow.qc qc/kernel/ends.qc qc/kernel/frame.qc qc/kernel/bytes.qc
    qc/kernel/lib/text-move.qc qc/kernel/float-text.qc qc/kernel/lib/u16-text.qc qc/kernel/lib/lz.qc
    qc/kernel/lib/ucd-pack.qc qc/kernel/lib/sbig.qc qc/kernel/lib/tz.qc qc/kernel/lib/tz-zone.qc qc/kernel/lib/ucd.qc
