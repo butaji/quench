@@ -481,7 +481,7 @@
   (if (= n 0) (quote ()) (%cons (list (quote %car) at) (call-args (list (quote %cdr) at) (- n 1)))))
 (define (quoted-text source) (one-in (cat (list "(quote " source ")"))))
 (define (datum-of path) (quoted-text (read-text path)))
-(define APART 134217728)
+(define APART 167772160)
 (define GUEST-APART 201326592)
 (define (linked-apart lang name term)
   (planned-image name (OfRuntime term APART) (image-links (main-image (%sys-text lang)))))
