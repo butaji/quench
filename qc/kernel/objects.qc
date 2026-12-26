@@ -144,7 +144,7 @@
     (cond
       ((same? x k) i)
       ((%null? x) miss)
-      ((if (if (int? k) #t (int? x)) #f (%eq? x k)) i)
+      ((%eq? x k) i)
       ((%lt p NEAR-END) (dict-probe-in d ks mask k (%add p ONE-ON) miss))
       (else (far-at d k miss)))))
 (define (far-at d k miss) (-> (Dict DictKey int) int)
