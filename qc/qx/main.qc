@@ -246,7 +246,7 @@
           ((Spawn _ _) 0)))
       js ios)
     (let ((due (asked-now js ios)))
-      (each-pair job-ran! (ran-each (map (fn (a) (match a ((Asked j io _) (job-argv j io)))) due) 600000) due))
+      (each-pair job-ran! (ran-each (map (fn (a) (match a ((Asked j io _) (job-argv j io)))) due) (HANG-MS)) due))
     (each-pair job-done! js ios)))
 (define (job-ran! r a)
   (match a
@@ -742,7 +742,7 @@
   (all?
     (fn (end)
       (if (< 0 (changed-at (%symcat from end)))
-        (= 0 (status-of (ran-one (list "cp" (%symcat from end) (%symcat to end)) 60000)))
+        (= 0 (status-of (ran-one (list "cp" (%symcat from end) (%symcat to end)) (HANG-MS))))
         #f))
     ends))
 (define (runtime-world? world) (-> (data) bool)
@@ -1045,7 +1045,9 @@
          (cold (print "cold" term world (list dir)))
          (kept (len (folder-names dir)))
          (warm (print "warm" term world (list dir))))
-    (begin (ran-one (list "rm" "-r" dir) 60000) (if (%eq? plain cold) (if (%eq? plain warm) (< least kept) #f) #f))))
+    (begin
+      (ran-one (list "rm" "-r" dir) (HANG-MS))
+      (if (%eq? plain cold) (if (%eq? plain warm) (< least kept) #f) #f))))
 (define (tool-image name) (cached-image name (tool-recipe name)))
 (define (tool-recipe name)
   (list (quote let) (list (list (quote f) (program-of name)) (quote (a (%sys-args))) (ROOMY))

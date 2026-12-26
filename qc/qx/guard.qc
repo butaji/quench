@@ -84,7 +84,7 @@
 (define (read-whole fs) (-> ((seq str)) int)
   (begin (each (fn (f) (begin (say (list f)) (%sys-parse (read-text (in-root f))))) fs) 0))
 (define (must-read-whole fs) (-> ((seq str)) int)
-  (let ((r (ran-one (app (list "env" "QX_INNER=1" (EXE) "show" "read") fs) 60000)))
+  (let ((r (ran-one (app (list "env" "QX_INNER=1" (EXE) "show" "read") fs) (HANG-MS))))
     (if (= (status-of r) 0)
       0
       (fail
@@ -167,7 +167,7 @@
     (else "shared libraries")))
 (define (zero-part ix fs fns)
   (let* ((word " untyped")
-         (ran (ran-each (map (fn (w) (list "env" "QX_INNER=1" (EXE) "show" "alone" w)) (ZERO-PROGRAMS)) 300000))
+         (ran (ran-each (map (fn (w) (list "env" "QX_INNER=1" (EXE) "show" "alone" w)) (ZERO-PROGRAMS)) (HANG-MS)))
          (rows
            (tbl-keys
              (tbl-set-of

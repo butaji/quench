@@ -49,7 +49,7 @@
     (if (if (%eq? was "") #t (if (< 0 (changed-at starter)) (not (< 0 (changed-at img))) #t))
       (quote gone)
       (let* ((_ (wrote? (%symcat io ".in") (%slice q (+ b 1) (%byte-len q))))
-             (r (ran-one (list starter img (%symcat io ".in") (%symcat io ".out")) 60000))
+             (r (ran-one (list starter img (%symcat io ".in") (%symcat io ".out")) (HANG-MS)))
              (now (text-or-empty (%sys-read (%symcat io ".out")))))
         (begin
           (remove-file (%symcat io ".in"))
