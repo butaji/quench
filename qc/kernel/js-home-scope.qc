@@ -100,9 +100,12 @@
       #t
       (if (nm-has? top (quote require)) #t (if (nm-has? top (quote __filename)) #t (nm-has? top (quote __dirname)))))))
 (define (names-top-wrapper? top body) (-> ((NameMap bool) Tree) truth)
-  (if (has-wrapper-top? top) (has-top-this? body) #f))
+  (if (has-wrapper-top? top) #t (has-top-this? body)))
 (define (asks-global-key k kn s ws sh mode) (-> (Tree sym Sure (NameMap bool) (NameMap bool) int) int)
-  (if (if (host-name? kn) (not (wrapper-name? kn)) #f) 2 (asks-in k s ws sh mode)))
+  (cond
+    ((if (host-name? kn) (not (wrapper-name? kn)) #f) 2)
+    ((if (%eq? kn (quote none)) (not (%eq? (node-tag k) (quote Num))) (if (nm-has? sh kn) #t (bound? kn s))) 2)
+    (else (asks-in k s ws sh mode))))
 (define (asks-fn-two a b s ws sh mode) (-> (Tree Tree Sure (NameMap bool) (NameMap bool) int) int)
   (let ((r (asks-parts a s ws sh mode))) (if (%eq r 2) 2 (max-int r (asks-parts b s ws sh mode)))))
 (define (asks-fn t s ws sh inner) (-> (Tree Sure (NameMap bool) (NameMap bool) int) int)

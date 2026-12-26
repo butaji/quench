@@ -1524,6 +1524,7 @@
     ((here) (%store st R-HERE (cadr e)))
     ((said) (%store st R-SAID (cadr e)))
     ((aside) (%store st R-ASIDE (names-put (%load st R-ASIDE) (cadr e) 1)))
+    ((rest) (%store st R-ASIDE (names-put (%load st R-ASIDE) (cadr e) 2)))
     ((again) (%store st R-AGAIN (cadr e)))
     (else (obey-clean st e))))
 (define (block-new st n size)

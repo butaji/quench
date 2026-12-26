@@ -192,16 +192,26 @@ before_push() {
 # commit that passed counts as passed. Only what a change reaches runs again (tests/results.sh).
 RESULTS_OF=target/push-results-of
 passed_results() { git rev-parse HEAD >> "$RESULTS_OF"; }
+# A clean merge of the tip into a commit that passed, made here or by hand, adds nothing of your own.
+results_known() {
+  local at=${1:-HEAD}
+  while :; do
+    grep -qxF "$(git rev-parse "$at")" "$RESULTS_OF" 2>/dev/null && return 0
+    git rev-parse -q --verify "$at^2" > /dev/null && git merge-base --is-ancestor "$at^2" "origin/$B" || return 1
+    [ "$(git merge-tree --write-tree "$at^1" "$at^2" 2>/dev/null)" = "$(git rev-parse "$at^{tree}")" ] || return 1
+    at="$at^1"
+  done
+}
 right_results() {
   local rc=0 from
-  grep -qxF "$(git rev-parse HEAD)" "$RESULTS_OF" 2>/dev/null && return 0
-  within_gate git fetch -q origin "$B"; from=$(git merge-base HEAD "origin/$B")
+  within_gate git fetch -q origin "$B"; results_known && return 0
+  from=$(git merge-base HEAD "origin/$B")
   if ! git diff --quiet "$from" HEAD -- src Cargo.toml Cargo.lock 'tests/*.lua' 'tests/*.js' tests/results.sh qc ':!qc/qx/check' ":!${WRITTEN[0]}"; then
     within_gate cargo build --release --quiet || rc=$?
     [ $rc != 0 ] || within_gate ./target/release/qx build-dev > target/push-build.log 2>&1 || { rc=$?; [ $rc = 124 ] || tail -n 5 target/push-build.log; }
     [ $rc != 0 ] || within_gate sh tests/results.sh || rc=$?
   fi
-  [ $rc != 124 ] || { echo "push: stopped at the gate deadline in the result tests, nothing pushed. Start push.sh again: it goes on from what is kept"; exit 1; }
+  [ $rc != 124 ] || { echo "push: stopped at the gate deadline in the result tests, nothing pushed. Finish the build with target/release/qx build-dev, then start push.sh again"; exit 1; }
   [ $rc = 0 ] || { echo "push: a program of tests/ gives a wrong result, or the binary does not build; nothing pushed"; exit 1; }
   passed_results
 }
