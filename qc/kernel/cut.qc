@@ -118,10 +118,10 @@
      (if (if (%lt to (%add codes SHIM-BYTES)) #f (%lt to code-end))
        (if (if (%eq (cell-of c to) 0) (%eq (%read 4 to) 1476395088) #f) (%read 8 (%add to 8)) to)
        to))))
-(define (a64-target c p) (-> (Cut int) int)
+(define (a64-target c p behind) (-> (Cut int int) int)
   (let ((insn (%read 4 p)))
     (cond
-      ((%eq TARGET-ARCH ARCH-X64) (%add (%add p 4) (far-of p)))
+      ((%eq TARGET-ARCH ARCH-X64) (%add (%add p (%add 4 behind)) (far-of p)))
       ((%eq (%and (%shr insn 26) 31) 5) (a64-to c (%add p (%shl (a64-sext insn 33554432 67108863) 2))))
       ((%eq (%and (%shr insn 24) 251) 88) (%add p (%shl (a64-sext (%shr insn 5) 262144 524287) 2)))
       ((%eq (%and (%shr insn 24) 159) 144)
@@ -131,10 +131,10 @@
          (%add (%add (%sub p (%and p 4095)) (%shl (a64-sext pg 1048576 2097151) 12))
            (if (%eq (%shr i2 22) 580) m (%shl m 3)))))
       (else (%add (%add p 4) (far-of p))))))
-(define (a64-move! q pc to2) (-> (int int int) int)
+(define (a64-move! q pc to2 behind) (-> (int int int int) int)
   (let ((insn (%read 4 q)) (far (%sub to2 pc)))
     (cond
-      ((%eq TARGET-ARCH ARCH-X64) (wr4 q (%and (%sub to2 (%add pc 4)) OS-LOW)))
+      ((%eq TARGET-ARCH ARCH-X64) (wr4 q (%and (%sub to2 (%add pc (%add 4 behind))) OS-LOW)))
       ((%eq (%and (%shr insn 26) 31) 5) (wr4 q (%or (%and insn 4227858432) (%and (%shr far 2) 67108863))))
       ((%eq (%and (%shr insn 24) 251) 88) (wr4 q (%or (%and insn 4278190111) (%shl (%and (%shr far 2) 524287) 5))))
       ((%eq (%and (%shr insn 24) 159) 144)
@@ -148,8 +148,8 @@
 (define (sites-seen c t place at n) (-> (Cut int int int int) int)
   (if (%eq n 0)
     t
-    (let* ((s (num-of at)) (p (%add place (%shr s 2))) (k (%and s 3)))
-      (sites-seen c (if (%eq k 1) (seen! c t p) (seen-at! c t (if (%eq k 2) (%read 4 p) (a64-target c p)))) place
+    (let* ((s (num-of at)) (p (%add place (%shr s 5))) (k (%and s 3)))
+      (sites-seen c (if (%eq k 1) (seen! c t p) (seen-at! c t (if (%eq k 2) (%read 4 p) (a64-target c p (%and (%shr s 2) 7))))) place
         (num-end at) (%sub n 1)))))
 (define (all-seen c top) (-> (Cut int) int)
   (match c
@@ -191,7 +191,7 @@
       (begin (slots-cut! c (%add from 16) to) (globals-cut! c next end)))))
 (define (slots-cut! c p to) (-> (Cut int int) int)
   (if (%lt p to)
-    (begin (if (%eq (%word (%add (spot-of c p) SPOT-NEW)) 0) (%poke p 0) 0) (slots-cut! c (%add p 8) to))
+    (begin (if (%eq (%word (%add (spot-of c (%word (spot-of c p))) SPOT-NEW)) 0) (%poke p 0) 0) (slots-cut! c (%add p 8) to))
     0))
 (define (fns-placed! c i n at) (-> (Cut int int int) int)
   (if (%lt i n)
@@ -202,7 +202,7 @@
           (begin (put! (%add row FN-NEW) here) (fns-placed! c (%add i 1) n (%add here (%word (%add row FN-SIZE))))))))
     at))
 (define (slots-placed! c p to at) (-> (Cut int int int) int)
-  (if (%lt p to) (slots-placed! c (%add p 8) to (spot-placed! c p at)) at))
+  (if (%lt p to) (slots-placed! c (%add p 8) to (if (%eq (%word (spot-of c p)) p) (spot-placed! c p at) at)) at))
 (define (spot-placed! c a at) (-> (Cut int int) int)
   (let ((mark (%add (spot-of c a) SPOT-NEW)))
     (if (%eq (%word mark) ALIVE) (begin (put! mark at) (%add at (%word (%add (spot-of c a) SPOT-SIZE)))) at)))
@@ -236,15 +236,17 @@
   (if (%lt p end) (begin (%write 8 to (%read 8 p)) (words-same! (%add p 8) end (%add to 8))) 0))
 (define (bytes-same! p end to) (-> (int int int) int)
   (if (%lt p end) (begin (%write 1 to (%read 1 p)) (bytes-same! (%add p 1) end (%add to 1))) 0))
+(define (site-moved! c p q pc behind) (-> (Cut int int int int) int)
+  (a64-move! q pc (new-of c (a64-target c p behind)) behind))
 (define (sites-moved! c old new to at n) (-> (Cut int int int int int) int)
   (if (%eq n 0)
     0
-    (let* ((s (num-of at)) (off (%shr s 2)) (p (%add old off)) (q (%add to off)) (k (%and s 3)))
+    (let* ((s (num-of at)) (off (%shr s 5)) (p (%add old off)) (q (%add to off)) (k (%and s 3)))
       (begin
         (cond
           ((%eq k 1) (word-moved! c p q))
           ((%eq k 2) (wr4 q (new-of c (%read 4 p))))
-          (else (a64-move! q (%add new off) (new-of c (a64-target c p)))))
+          (else (site-moved! c p q (%add new off) (%and (%shr s 2) 7))))
         (sites-moved! c old new to (num-end at) (%sub n 1))))))
 (define (fns-moved! c i n shift) (-> (Cut int int int) int)
   (if (%lt i n)

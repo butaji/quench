@@ -74,7 +74,7 @@
   (if (%lt a to)
     (slots-in! c
       (if (if (word-head? a) (%eq (%word a) STILL-MARK) #f)
-        (let ((at (spot! c a 8 1))) (spot! c at (%add (gc-size (%word at)) 8) 1))
+        (spot! c a (%add (gc-size (%word (%add a 8))) 16) 1)
         (spot! c a 8 1))
       to)
     a))

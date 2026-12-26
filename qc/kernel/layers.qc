@@ -77,7 +77,7 @@
           (moves move-slots)
           (opens slots-empty new-dict)
           (inner heap-inner!)
-          (fills cache-miss)
+          (itself cache-miss)
           (empties gc-fins)
           (feeds heap-finalize!)
           (keeps heap-packed heap-held alone%u%main os-fault os-slice os-symcat os-hash os-symbyte os-byte-len

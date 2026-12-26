@@ -22,7 +22,7 @@
 (define (part-row m) (-> (Compiled) data)
   (let ((c (%load m 0)))
     (list (%load c 0) (%byte-len (%load c 1))
-      (map (fn (r) (list (%load r 0) (if (%load r 1) 1 0) (%load r 2) (%load r 3))) (%load c 2))
+      (map (fn (r) (list (%load r 0) (if (%load r 1) 1 0) (%load r 2) (%load r 3) (%load r 4))) (%load c 2))
       (map (fn (r) (list (%load r 0) (%load r 1))) (%load c 3)) (%load m 1) (%load m 2) (%load c 4))))
 (data PartIn (PartIn (head data) (code sym)))
 (define (part-in s) (-> (sym) PartIn)
@@ -103,7 +103,7 @@
             (map
               (fn (x)
                 (Reloc (int-in-term (kid x 0)) (if (%eq (int-in-term (kid x 1)) 1) #t #f)
-                  (place-apart apart (name-in-term (kid x 2))) (int-in-term (kid x 3))))
+                  (place-apart apart (name-in-term (kid x 2))) (int-in-term (kid x 3)) (int-in-term (kid x 4))))
               (all-kids (kid r 2)))
             (map (fn (x) (Run (int-in-term (kid x 0)) (int-in-term (kid x 1)))) (all-kids (kid r 3)))
             (map int-in-term (all-kids (kid r 6))))

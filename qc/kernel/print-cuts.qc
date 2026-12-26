@@ -77,8 +77,8 @@
 ;; Where a long jump says how far: its last four bytes, or the branch that a test on this machine passes over.
 (define (far-reloc name here cc n to) (-> (sym int int int int) Reloc)
   (if (arm64?)
-    (Reloc (if (%eq cc ALWAYS) here (%add here 4)) #f name to)
-    (Reloc (%sub (%add here n) 4) #f name (%sub to 4))))
+    (Reloc (if (%eq cc ALWAYS) here (%add here 4)) #f name to 0)
+    (Reloc (%sub (%add here n) 4) #f name (%sub to 4) 0)))
 ;; Each piece of a function is linked as code of its own: the first has the function's name, the others that name and
 ;; their number. All first ones come before all others, so where no training ranks them the rare code lies behind.
 (define (cut-first ps) (-> ((pair Compiled (seq Compiled))) Compiled) (%car ps))
@@ -104,7 +104,7 @@
 ;; says so by 4 less.
 (define (cut-place own r all) (-> (sym Reloc (seq int)) Reloc)
   (let* ((less (if (if (%load r 1) #t (arm64?)) 0 4)) (at (piece-over all 0 0 0 (%add (%load r 3) less))))
-    (Reloc (%load r 0) (%load r 1) (cut-named own (%car at)) (%sub (%load r 3) (%cdr at)))))
+    (Reloc (%load r 0) (%load r 1) (cut-named own (%car at)) (%sub (%load r 3) (%cdr at)) (%load r 4))))
 (define (piece-over all k found from to) (-> ((seq int) int int int int) (pair int int))
   (if (if (pair? all) (%le (%car all) to) #f) (piece-over (%cdr all) (%add k 1) k (%car all) to) (%cons found from)))
 (define (split-while in? xs got)
@@ -112,7 +112,7 @@
 (define (run-before us) (-> ((seq Run)) (seq Run)) (fold (fn (u _) (list1 u)) (quote ()) us))
 (define (code-piece c k from end rs us) (-> (Code int int int (seq Reloc) (seq Run)) Code)
   (Code (cut-named (%load c 0) k) (%slice (%load c 1) from end)
-    (map (fn (r) (Reloc (%sub (%load r 0) from) (%load r 1) (%load r 2) (%load r 3))) rs)
+    (map (fn (r) (Reloc (%sub (%load r 0) from) (%load r 1) (%load r 2) (%load r 3) (%load r 4))) rs)
     (map (fn (u) (Run (max-int 0 (%sub (%load u 0) from)) (%load u 1))) us) (if (%eq k 0) (quote ()) (list1 0))))
 (define (cut-apart c k from ends rs us) (-> (Code int int (seq int) (seq Reloc) (seq Run)) (seq Code))
   (if (pair? ends)

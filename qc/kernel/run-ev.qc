@@ -408,6 +408,7 @@
        (cond
          ((ruled? r "always" (%load l 4)) (Atom #t))
          ((ruled? r "learns" (%load l 4)) (Atom 0))
+         ((ruled? r "itself" (%load l 4)) (known-now r cx (nth-val vs 0)))
          ((ruled? r "leaves" (%load l 4))
           (cut-slot! r vs (name-in (nth-val vs 2)) (name-in (nth-val vs 3)) (nth-val vs 4)))
          ((ruled? r "empties" (%load l 4))

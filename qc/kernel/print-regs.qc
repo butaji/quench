@@ -4,7 +4,7 @@
   GN-PUT-LOC GN-PUT-REG GN-HOMES GN-COUNT)
 (cells H-OF H-AT H-LIVE H-WIDE)
 (data (Regs bare) (InRegs (words (block (rest Ins)))))
-(data Reloc (Reloc (at int) (whole bool) (name sym) (more int)))
+(data Reloc (Reloc (at int) (whole bool) (name sym) (more int) (behind int)))
 (data Run (Run (at int) (loc int)))
 (data (Homes state) (Homes (of Regs) (at Ints64) (live Ints64) (wide int)))
 (data (Gx state)
