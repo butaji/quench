@@ -47,6 +47,8 @@
     ((%sym2f) (if (sym? a) (list (%sym2f a)) (quote ())))
     ((%symcat) (if (sym? a) (if (sym? b) (list (%symcat a b)) (quote ())) (quote ())))
     ((%symbyte) (if (sym? a) (if (int? b) (list (%symbyte a b)) (quote ())) (quote ())))
+    ((%get32)
+     (if (sym? a) (if (int? b) (if (if (%le 0 b) (%le b (%sub (%byte-len a) 4)) #f) (list (%get32 a b)) (quote ())) (quote ())) (quote ())))
     ((%symbytes) (let ((ps (text-parts a))) (if (sym? ps) (quote ()) (list (%symbytes ps)))))
     ((%hash) (list (%hash a)))
     ((%byte-len) (if (sym? a) (list (%byte-len a)) (quote ())))
@@ -58,5 +60,5 @@
     (if (%null? xs) (quote ()) (quote none))))
 (define (hosted? h)
   (case h
-    ((%div %rem %fadd %fsub %fmul %fdiv %flt %fle %feq %fpow %frem %f2i %ffloor %fbits %sbits %f2sym %i2f %said-int %said-below %said-float %single %sym2f %symcat %symbyte %symbytes %hash %byte-len) #t)
+    ((%div %rem %fadd %fsub %fmul %fdiv %flt %fle %feq %fpow %frem %f2i %ffloor %fbits %sbits %f2sym %i2f %said-int %said-below %said-float %single %sym2f %symcat %symbyte %get32 %symbytes %hash %byte-len) #t)
     (else (total-int-pair? h))))

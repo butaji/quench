@@ -6,7 +6,7 @@
 (define (literal r d) (-> (Run data) data) (changes r)
   (cond ((int? d) d)
         ((flt? d) (let* ((b (%fbits d)) (k (%symcat "float%u%" (%sys-show b)))) (begin (if (pair? (tab-list (%load r RN-CONSTS) k)) 0 (begin (tab-set (%load r RN-CONSTS) k (list k)) (end-row! r k (list (quote %bitsf) b)))) k)))
-        (else (list (quote quote) d))))
+        (else (begin (said-of! r (Atom d)) (list (quote quote) d)))))
 (define (end-row! r x t) (-> (Run sym data) int) (changes r) (begin (%store r RN-ROWS (%cons (list x t) (%load r RN-ROWS))) 0))
 (define (live! r o) (-> (Run Obj) sym) (changes r)
   (begin (if (marked1? (%load r RN-UNDER) (%load o 0)) 0 (begin (mark1! (%load r RN-UNDER) (%load o 0)) (%store r RN-LIVE (%cons o (%load r RN-LIVE))))) (%load o 1)))
@@ -14,7 +14,7 @@
   (match v
     ((Atom d) (literal r d)) ((Un x _ _ _ _) x) ((Ob o) (live! r o))
     ((At b o) (let ((t (if (%null? b) (list (quote %state)) (list (quote %addr) (lift-now r cx b))))) (lift-now r cx (emit! r cx (if (%eq o 0) t (list (quote %add) t o)) (list1 RK-INT)))))
-    ((Pr _ _ _ own) (let ((q (quoted-of v))) (if (pair? q) (list (quote quote) (%car q)) (if (whole-now? v) (list-row! r cx v own) (list-here! r cx v own)))))
+    ((Pr _ _ _ own) (let ((q (quoted-of v))) (if (pair? q) (begin (said-in! r (%car q)) (list (quote quote) (%car q))) (if (whole-now? v) (list-row! r cx v own) (list-here! r cx v own)))))
     ((Fun _ _ _ _ _) (if (whole-now? v) (fn-named! r cx v) (fn-here! r cx v)))
     (else (quote (quote ())))))
 (define (list-row! r cx v own) (-> (Run Cx RVal Own) data) (changes r cx own)

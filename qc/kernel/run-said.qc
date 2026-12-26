@@ -1,0 +1,31 @@
+(define CUT-NOW "cut-now")
+(define (said? r x) (-> (Run sym) truth) (marked1? (%load r RN-LATE) (field-of "said" x)))
+(define (run-said! r x) (-> (Run sym) int)
+  (changes r)
+  (let ((t (%load r RN-LATE)) (k (field-of "said" x)))
+    (cond
+      ((not (marked1? (%load r RN-UNDER) CUT-NOW)) 0)
+      ((marked1? t k) 0)
+      (else (begin (mark1! t k) (if (marked1? t (field-of "asked" x)) (changed! r) 0))))))
+(define (said-of! r v) (-> (Run RVal) RVal)
+  (changes r)
+  (match v
+    ((Atom d) (begin (if (sym? d) (if (truth? d) 0 (run-said! r d)) 0) v))
+    (else v)))
+(define (said-in! r d) (-> (Run data) int)
+  (changes r)
+  (cond
+    ((truth? d) 0)
+    ((sym? d) (run-said! r d))
+    ((pair? d) (begin (said-in! r (%car d)) (said-in! r (%cdr d))))
+    (else 0)))
+(define (asked-name! r v) (-> (Run RVal) truth)
+  (changes r)
+  (match v
+    ((Atom d)
+     (cond
+       ((truth? d) #f)
+       ((not (sym? d)) #t)
+       ((said? r d) #t)
+       (else (begin (mark1! (%load r RN-LATE) (field-of "asked" d)) #f))))
+    (else #t)))
