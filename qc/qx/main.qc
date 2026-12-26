@@ -275,7 +275,8 @@
       (make-dir (dir-of path))
       (if (%eq? (write! tmp) 0) 0 (begin (remove-file tmp) (fail (%symcat "cannot write " path))))
       (publish! tmp path))))
-(define (data-in data) (fn (in) (wrote? in (cat (spliced (%sys-show data) 0 (quote ()))))))
+(define (data-text value) (-> (data) str) (cat (spliced (%sys-show value) 0 (quote ()))))
+(define (data-in value) (fn (in) (wrote? in (data-text value))))
 (define (spliced t i acc) (-> (str int (seq str)) (seq str))
   (let ((x (%find t "(%qx-text " i)))
     (if (< x 0)
@@ -521,7 +522,8 @@
     ((not (pair? t)) t)
     ((head-is? t (quote quote)) t)
     (else (%cons (renamed names (%car t)) (all-kids (renamed names (%cdr t)))))))
-(define (guest-meaning lang entry) (ex (app (front-files lang) (list (in-root "qc/qx/linked.qc"))) (list entry)))
+(define (guest-files lang) (-> (sym) (seq sym)) (app (front-files lang) (list (in-root "qc/qx/linked.qc"))))
+(define (guest-meaning lang entry) (ex (guest-files lang) (list entry)))
 (define (with-guests lang run) (-> (sym data) data)
   (let ((g (front-part lang (quote guest))))
     (if (%null? g)
@@ -581,12 +583,14 @@
 (define (interpreter-recipe lang more) (-> (sym (seq sym)) Recipe)
   (let ((r (front-part lang (quote run)))) (Recipe (meaning-with lang (kid r 0) more) (words-in (kid r 1)))))
 (define (interpreted-names lang) (all-kids (front-part lang (quote given))))
-(data Source (Source (lang sym) (tree data) (file str)))
+(data Source (Source (lang sym source-lang) (tree data) (file str)))
 (define (given s) (-> (Source) (seq data))
   (match s
     ((Source lang tree file)
-     (map2 (fn (n i) (if (= i 0) (list n tree (quote syntax)) (list n file))) (interpreted-names lang)
-       (range 0 (len (interpreted-names lang)))))))
+     (let ((ns (interpreted-names lang)))
+       (if (%null? ns)
+         (quote ())
+         (%cons (list (%car ns) tree (quote syntax)) (map (fn (n) (list n file)) (%cdr ns))))))))
 (define (source-of lang file) (-> (sym str) Source) (Source lang (file-tree lang file) file))
 (define (tree-and-name lang tree file) (if (one? (interpreted-names lang)) (list tree) (list tree file)))
 (define (mix-input file)
@@ -705,7 +709,14 @@
 (define (runtime-image file recipe names world training) (-> (str data (seq sym) sym (seq str)) str)
   (memo (IMAGES) file
     (fn (tmp path)
-      (let* ((ways (concat-map (fn (f) (list (list f) (list "--no-jit" f))) training))
+      (let* ((empty (%symcat tmp ".empty"))
+             (train? (pair? training))
+             (_ (if train? (wrote? empty "") 0))
+             (ways
+               (if train?
+                 (app (list (list empty) (list "--no-jit" empty))
+                   (concat-map (fn (f) (list (list f) (list "--no-jit" f))) training))
+                 (quote ())))
              (outs (map (fn (i) (cat (list tmp ".seen." (itos i)))) (range 0 (len ways))))
              (shown (%symcat tmp ".ready"))
              (prelude (one-in (read-text (own-prelude))))
@@ -717,7 +728,7 @@
                      (map-pair (fn (way out) (app (list shown (%symcat tmp ".parts") out) (app way (list "--")))) ways
                        outs))))))
         (begin
-          (each remove-file (%cons shown outs))
+          (each remove-file (%cons shown (if train? (%cons empty outs) outs)))
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
           (each
             (fn (end) (if (rename-file (%symcat tmp end) (%symcat path end)) 0 (fail (%symcat "cannot write " path))))
@@ -1376,12 +1387,15 @@
   (ex-raw (app (in-roots (FILES (quote specializer))) (in-roots (list "qc/qx/proven.qc"))) (quote (proven-in))))
 (define (p1-jones step lang file args)
   (let* ((qc? (%eq? lang (quote qc)))
-         (parts (if qc? (%cons (file-term! lang #f file args) (quote ())) (p1-parts file args)))
+         (tree (if qc? (quote ()) (file-tree lang file)))
+         (parts
+           (if qc?
+             (%cons (file-term! lang #f file args) (quote ()))
+             (source-parts (quote compiler) (Source lang tree file) args)))
          (body (bared (%car parts)))
          (in (typed-input file (typed-recipe file) body lang (not qc?) (quote places) (quote ())))
          (places? (%eq? step (quote jones-places)))
-         (request
-           (if qc? (list (quote qc) in body) (list (if places? (quote ()) (file-tree lang file)) in (%cdr parts)))))
+         (request (if qc? (list (quote qc) in body) (list (if places? (quote ()) tree) in (%cdr parts)))))
     (case step
       ((jones-places) (image-apply step (jones-tool (quote own-places)) request))
       ((jones-residual)
@@ -1510,15 +1524,13 @@
 (define (typed-input file recipe term lang linked want more) (-> (str data data sym bool sym data) data)
   (let* ((fs (sources-in recipe))
          (g (if linked (front-part lang (quote guest)) (quote ())))
-         (known (tbl-set-of (app fs (border-files lang))))
-         (guest
-           (if (%null? g) (quote ()) (keep (fn (f) (not (tbl-has? known f))) (front-files (text-or-empty (kid g 1))))))
+         (guest (if (%null? g) (quote ()) (guest-files (text-or-empty (kid g 1)))))
          (gr (record-types guest))
          (ns
            (tbl-set-of
              (concat-map (fn (d) (%cons (data-name d) (map ctor-id (all-kids (kids-from d 2))))) (keep data-form? gr))))
          (scope (fn (r) (guest-row ns r)))
-         (all (app fs guest))
+         (all (uniq (app fs guest)))
          (records
            (record-types (app (in-roots (quote ("qc/kernel/shape.qc" "qc/kernel/heap.qc" "qc/kernel/os.qc"))) fs)))
          (cells (concat-map (fn (f) (map (fn (r) (%cons (kid r 0) (kid r 1))) (all-kids (kid (file-facts f) 4)))) all))

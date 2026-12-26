@@ -245,6 +245,19 @@
                    (if (%null? imports) whole (list (quote world) imports whole)) (if alone own state) at code
                    (fn (lay) (give (fn (order) (laid (lay order))))))))
            (if (head? r (quote refused)) (fail (kid r 1)) r)))))))
+(define (data-index! t xs i) (-> ((Tab int data) (pair data data) int) int)
+  (fills t)
+  (let ((_ (tab-set t i (%car xs))) (d (%cdr xs))) (if (pair? d) (data-index! t d (%add i 1)) (%add i 1))))
+(define (still-hot! s dtab at xs) (-> (Still (Tab int data) int (pair data data)) int)
+  (fills s)
+  (let* ((x (%car xs))
+         (to (int-in-term (if (pair? x) (%cdr x) x)))
+         (i (%sub (%shr (%sub (%and to -4) at) 3) 1))
+         (e (tab-get dtab i))
+         (d (%cdr xs)))
+    (begin
+      (if (pair? e) (let ((v (%cdr e))) (if (pair? v) (still-leaves! s v 0) (still! s v))) 0)
+      (if (pair? d) (still-hot! s dtab at d) 0))))
 (define (image-laid s low laid) (-> (Still data PlaceOf) Image)
   (fills s)
   (match laid
@@ -254,6 +267,8 @@
          (%store s STILL-PAIRS (tab-new (max-int 4096 (%shr n 4))))
          (taken! s (K-BLOCK) (len data))
          (each (fn (x) (if (pair? x) (still-table! s x) 0)) data)
+         (let ((dtab (tab-new (max-int 16 (len data)))) (lits (kid low 5)))
+           (begin (if (pair? data) (data-index! dtab data 0) 0) (if (pair? lits) (still-hot! s dtab at lits) 0)))
          (each (fn (x) (if (pair? x) (still-leaves! s x 0) 0)) data)
          (literals-in! s table 0 data)
          (entries-in! s table code (kid low 1))

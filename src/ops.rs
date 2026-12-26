@@ -194,7 +194,7 @@ fn mix(x: u64) -> u64 {
     x ^ x >> 33
 }
 
-fn same(m: &Mem, a: W, b: W) -> bool {
+pub fn same(m: &Mem, a: W, b: W) -> bool {
     if a.is_float() && b.is_float() { return a.as_float() == b.as_float() }
     if a == b { return true }
     if m.is(a, K_STR) && m.is(b, K_STR) { return mem::get(a, STR_LEN) == mem::get(b, STR_LEN) && mem::str_bytes(a) == mem::str_bytes(b) }

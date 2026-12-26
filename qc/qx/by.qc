@@ -39,15 +39,19 @@
     (begin
       (make-dir now)
       (if host? (made (%symcat host "by.img") expand (expander-program) (quote ()) (old-text host) #t) 0)
-      (let ((lowerer
-              (lowerer-program (program (lowerer-forms-for (files-apart (LOWERER-FILES)) t) "by.qc") (HEAP-ROOM)))
-            (start (program (start-forms) "start.qc")))
+      (let* ((lowerer
+               (lowerer-program (program (lowerer-forms-for (files-apart (LOWERER-FILES)) t) "by.qc") (HEAP-ROOM)))
+             (start (program (start-forms) "start.qc"))
+             (seed (if host? (%sys-read (%symcat host "by.in")) (quote ())))
+             (reuse? (if (sym? seed) (%eq? seed (image-input-text lowerer (quote ()) (old-text host) #t)) #f))
+             (prior (%symcat host "by.img"))
+             (next (if reuse? prior (at "next.img"))))
         (begin
-          (made (%symcat host "by.img") (at "next.img") lowerer (quote ()) (old-text host) #t)
-          (made (at "next.img") (at "start.img") start (quote start) tree-text #f)
-          (made (at "next.img") (at "by.img") lowerer (quote ()) tree-text #f)
+          (if reuse? 0 (made prior next lowerer (quote ()) (old-text host) #t))
+          (made next (at "start.img") start (quote start) tree-text #f)
+          (made next (at "by.img") lowerer (quote ()) tree-text #f)
           (executable! (at "by.quench") (elf-of-on t (read-text (at "start.img"))))
-          (each (fn (end) (remove-file (at (%symcat "next.img" end)))) (list "" ".map" ".parts"))
+          (if reuse? 0 (each (fn (end) (remove-file (%symcat next end))) (list "" ".map" ".parts")))
           (if (rename-file (%slice now 0 (- (%byte-len now) 1)) (%slice dir 0 (- (%byte-len dir) 1)))
             0
             (fail (%symcat "cannot write " dir))))))))
@@ -134,15 +138,13 @@
 (define (image-input! in program world text-of) (-> (str data data (-> (str) str)) int)
   (image-input-on! in program world text-of #f))
 (define (image-input-on! in program world text-of host-pre?) (-> (str data data (-> (str) str) truth) int)
+  (if (wrote? in (image-input-text program world text-of host-pre?)) 0 (fail (%symcat "cannot write " in))))
+(define (image-input-text program world text-of host-pre?) (-> (data data (-> (str) str) truth) str)
   (let ((whole (spliced (%sys-show program) 0 (quote ()))))
-    (if
-      (wrote? in
-        (cat
-          (app (list "(" (%sys-show world) " " (itos (fingerprint-for host-pre? text-of)) " () ")
-            (app (if (if (pair? world) #t (own-under? program)) whole (under-prelude-for host-pre? whole text-of))
-              (list ")")))))
-      0
-      (fail (%symcat "cannot write " in)))))
+    (cat
+      (app (list "(" (%sys-show world) " " (itos (fingerprint-for host-pre? text-of)) " () ")
+        (app (if (if (pair? world) #t (own-under? program)) whole (under-prelude-for host-pre? whole text-of))
+          (list ")"))))))
 (define (own-under? program) (-> (data) truth)
   (if (head-is? program (quote let)) (head-is? (kid program 1) (quote %qx-text)) #f))
 (define (under-prelude-for host-pre? whole src) (-> (truth (seq str) (-> (str) str)) (seq str))

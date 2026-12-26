@@ -8,7 +8,7 @@
       (cond
         ((%null? own) own)
         ((closure-in? ss) (block-free own ss))
-        ((%null? (root-seen sc)) (quote ()))
+        ((not (known? sc)) (quote ()))
         (else (map (fn (e) (%cdr e)) own))))))
 (data (Own bare) (OwnSlot (of (pair sym int))))
 (define (forget-slots env xs) (-> (Frame (seq int)) int)
