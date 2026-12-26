@@ -13,7 +13,7 @@
          (e (cleaned st (fn (d) (results st (%car d) (%cdr d))) h))
          (d (if (not (twins? (%car e))) e (cleaned st (fn (d) (share-same st (%car d) (%cdr d))) e))))
     (once-named st (entries-joined st (whole-term d)))))
-(define (entries-joined st t) (if (late? st) (entries-late st t) (clean st t 8)))
+(define (entries-joined st t) (entries-late st t))
 (define (entries-late st t)
   (let* ((o (once-named st (watched st t (cleaned-once st t)))) (d (direct-units st o)))
     (clean st (if (%eq? d o) o (watched st o (once-named st d))) 8)))
@@ -212,7 +212,7 @@
   (let* ((top (top-fns t (quote ()))) (bs (read-binds st (rev (%car top)) (%cdr top))))
     (if (pair? bs) (list (quote let) bs (%cdr top)) t)))
 (define (direct-units st t)
-  (let* ((t2 (if (late? st) (cored st t) t))
+  (let* ((t2 (cored st t))
          (bs (%car (top-fns t2 (quote ()))))
          (group (pt-table bs))
          (old (pt-table (%car (top-fns t (quote ())))))
@@ -299,9 +299,10 @@
          (d (steadied st known v (facts-kept st (if (%eq? v h) s2 (facts-now st known v))))))
     (bounded-rounds st
       (aheaded st known n
-        (pairs-once st
-          (rare-named st known
-            (if (late? st) (reckoned st (told-again st c (loops-shaped st d) n) n) (told-again st c d n)) n))))))
+        (ux-looped st
+          (pairs-once st
+            (rare-named st known
+              (if (late? st) (reckoned st (told-again st c (loops-shaped st d) n) n) (told-again st c d n)) n)))))))
 (define (quieted st t)
   (let* ((h (clean st (handed st t) 8)) (q (quiet-rounds st h #t))) (if (%eq? q h) t (watched st h (once-named st q)))))
 (define (late? st) (-> (sxb) truth) (%le 0 (%load st R-LEVEL)))
@@ -392,12 +393,12 @@
 (define (typed-late st t n) (-> (sxb rterm int) rterm)
   (let ((c
           (knots-tied st
-            (if (%lt 0 (%load st R-LEVEL)) (typed-again st (placed-on st (typed-on st t n #f) n) n) (typed-next st t n))
+            (if (%lt 0 (%load st R-LEVEL))
+              (typed-again st (placed-on st (typed-on st t n #f) n) n)
+              (typed-next st (placed-on st t n) n))
             n)))
-    (if (%lt 0 (%load st R-LEVEL))
-      (let ((w (slots-told st (tails-same (ways-apart st c)) 8))) (if (%eq? w c) c (typed-again st w n)))
-      (let ((w (tails-same (ways-apart st c))))
-        (if (%eq? w c) c (clean st (handed st (slots-read st (asked-on st (fn (e) (known-const st e)) w 0))) 8))))))
+    (let ((w (slots-told st (tails-same (ways-apart st c)) 8)))
+      (if (%eq? w c) c (clean st (handed st (slots-read st (asked-on st (fn (e) (known-const st e)) w 0))) 8)))))
 (define (other-mark? t) (head-is? t (quote kind-other)))
 (define (tails-same t) (-> (rterm) rterm)
   (cond
@@ -425,7 +426,8 @@
 (define (lib-other? u) (-> (rterm) truth)
   (if (if-term? u) (let ((a (caddr u))) (if (pair? a) (if (sym? (%car a)) (not (rare-name? (%car a))) #f) #f)) #f))
 (define (typed-again st t n)
-  (typed-next st (typed-on st (if (%lt 0 (%load st R-LEVEL)) (handed st (slots-told st t 8)) t) n #f) n))
+  (let ((u (if (%lt 0 (%load st R-LEVEL)) (handed st (slots-told st t 8)) t)))
+    (typed-next st (if (%eq? u t) t (typed-on st u n #f)) n)))
 (define (typed-next st r n) (-> (sxb rterm int) rterm)
   (let* ((known (fn (e) (known-const st e)))
          (q (paths-again st known r))
@@ -544,7 +546,7 @@
     (each (fn (d) (shape-of st (caddr d))) ds)
     (shape-of st main)
     (let* ((whole (if (%null? ds) (known-called st main) main))
-           (to (begin (if (%lt 0 (%load st R-LEVEL)) (plain-ends st whole) 0) (leaf st whole (quote none))))
+           (to (begin (plain-ends st whole) (leaf st whole (quote none))))
            (defs (map (fn (d) (result-def st d)) ds)))
       (let ((now (untold-defs defs to (cut-names st ds))))
         (begin (ask! st (list (quote shapes) (quote ()) 0 1)) (%cons (by-reach (%car now) (%cdr now)) (%cdr now)))))))
@@ -1029,8 +1031,7 @@
       ((pair? (def-of st h)) (hm-or (%load st R-RESULTS) h (quote none)))
       ((told-plain? st h) (quote none))
       (else (result-shape st (kin-seen st h))))))
-(define (told-plain? st h)
-  (if (if (%lt 0 (%load st R-LEVEL)) (sym? h) #f) (%eq? (hm-or (%load st R-RESULTS) h 0) (quote none)) #f))
+(define (told-plain? st h) (if (sym? h) (%eq? (hm-or (%load st R-RESULTS) h 0) (quote none)) #f))
 (define (plain-ends st t) (let ((rows (local-fns t (quote ())))) (if (%null? rows) 0 (plain-found st t rows))))
 (define (plain-found st t rows)
   (let ((lams (fold (fn (b m) (names-put m (%car b) (cadr b))) (quote ()) rows)))

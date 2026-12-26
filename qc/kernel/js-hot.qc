@@ -155,6 +155,7 @@
     run))
 (define (called-once! w go) (-> (Warm (-> (JSValue JSValue JSValue) int)) int) 0)
 (define (turned-once! p go) (-> (Spot (-> (Env) int)) int) 0)
+(define (tier1-wrap! w tick) (-> (Warm (-> () bool)) int) 0)
 (define (other-version heat cold unit) (-> (Heat Routine Asked) Routine) cold)
 (define (sampled heat w)
   (changes heat)
