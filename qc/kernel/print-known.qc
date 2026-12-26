@@ -74,7 +74,7 @@
                     (begin (match v ((Fun _ _) 0) (else (tab-set at x NEVER-SEEN))) (list x (residual v at))))))
                bs))
            (r (residual (tested-by bs b) at)))
-       (if (pair? ds) (list (quote let) (%cons (%car ds) (%cdr ds)) r) r)))
+       (if (pair? ds) (list (quote let) ds r) r)))
     ((If c a o) (list (quote if) (residual c at) (residual a at) (residual o at)))
     ((Do es) (in-turn (residuals es at)))
     ((Op op es) (call-of op (residuals es at)))
