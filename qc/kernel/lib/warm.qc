@@ -38,6 +38,7 @@
 (define (asked-usual heat made ask) (-> (Heat UnitAt (-> () (seq UnitPart))) (seq UnitPart))
   (changes heat made)
   (begin (room-is! heat ROOM-USUAL) (let ((u (ask))) (begin (%store made 0 u) (%store made 1 (room-now heat)) u))))
+(define (parts-kept made) (-> (UnitAt) (seq UnitPart)) (if (%eq (%load made 1) ROOM-SHORT) (quote ()) (%load made 0)))
 (define (asked-wide heat ask) (-> (Heat (-> () (seq UnitPart))) (seq UnitPart))
   (changes heat)
   (begin (room-is! heat ROOM-WIDE) (let ((u (ask))) (begin (room-is! heat ROOM-USUAL) u))))
