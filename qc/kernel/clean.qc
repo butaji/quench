@@ -406,7 +406,6 @@
           (tail-named (tails-same t)))))))
 (define (tail-named t) (-> (rterm) rterm)
   (if (pair? t) (if (%eq? (%car t) (quote let)) (kept-let t (list (quote let) (cadr t) (tail-same (caddr t)))) t) t))
-;; Of what may call anything the first compile keeps only that its way is rare.
 (define (others-same t) (-> (rterm) rterm)
   (cond
     ((not (pair? t)) t)
