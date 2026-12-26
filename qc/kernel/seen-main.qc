@@ -1,1 +1,1 @@
-(begin (more-room) (seen-asked (rest-of (given-args))))
+(begin (more-room) (seen-each (rest-of (given-args))))

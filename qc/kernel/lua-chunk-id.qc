@@ -1,0 +1,10 @@
+(define (chunk-id s) (-> (sym) sym)
+  (let ((n (%byte-len s)))
+    (case (%symbyte s 0)
+      ((61) (%slice s 1 (if (%lt 60 n) 60 n)))
+      ((64) (if (%lt 60 n) (%symcat "..." (%slice s (%sub n 56) n)) (%slice s 1 n)))
+      (else (bracket-id s n)))))
+(define (bracket-id s n) (-> (sym int) sym)
+  (let* ((at (%find s "\n" 0)) (head (if (%lt at 0) n at)))
+    (%symcat "[string \""
+      (%symcat (if (if (%eq head n) (%lt n 45) #f) s (%symcat (%slice s 0 (if (%lt head 45) head 45)) "...")) "\"]"))))

@@ -11,7 +11,7 @@
             (drop-idle fx root)
             (if (if (settled? fx) (not new) #f) (stops-again fx n root) 0)
             (if (settled? fx) 0 (fixed-from fx root (if new n 0))))
-          (fixed-from fx root n))))))
+          (begin (drop-idle fx root) (fixed-from fx root n)))))))
 (define (ids-now fx) (%add (%load (%load fx NUMS) NID) 1))
 (define (stops-again fx n root)
   (if (%eq (%load (%load fx NUMS) CALM) 1) 0 (begin (int! fx CALM 1) (grow-stops fx n root))))
