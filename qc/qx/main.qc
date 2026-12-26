@@ -872,10 +872,17 @@
 (define (own-archives-from rows) (-> ((seq (pair str (seq str)))) (seq (pair str (seq str))))
   (map (fn (r) (list (%car r) (archive-in! (%car r) (%cdr r)))) rows))
 (define (steps-ahead aot? runs langs) (-> (truth (seq sym) (seq sym)) (pair (seq Job) (seq (seq Job))))
-  (let ((all-of (fn (step ls) (map (fn (l) (shown-ahead step l)) ls))) (made (if aot? (quote (js lua)) (quote ()))))
-    (%cons (app (all-of "begun-compiler" made) (concat-map mix-ahead runs))
+  (let* ((all-of (fn (step ls) (map (fn (l) (shown-ahead step l)) ls)))
+         (made (if aot? (quote (js lua)) (quote ())))
+         (own (keep units? runs))
+         (shared (if (pair? own) (quote (qc)) (quote ()))))
+    (%cons
+      (concat
+        (list (all-of "begun-compiler" made) (concat-map mix-ahead runs) (all-of "unit-specializer" shared)
+          (all-of "unit-printer" shared)))
       (list (app (all-of "typed-compiler" made) (concat-map lower-ahead runs))
-        (app (all-of "made-compiler" made) (all-of "images" langs)) (all-of "compiler-image" made)))))
+        (app (all-of "made-compiler" made) (all-of "units" own))
+        (app (all-of "compiler-image" made) (all-of "images" langs))))))
 (data BuildPart (BuildPart (extensions sym) (name sym build-name) (source LinkSource)))
 (define (pack-part part)
   (match part ((BuildPart extensions lang source) (%cons extensions (program-pair lang source)))))
@@ -914,7 +921,7 @@
       (judged-all!
         (app (if aot? (list "aot" "mix") (list "mix"))
           (app (map (fn (l) (%symcat "x." (%sys-text l))) runs) (TOOL-PROGRAMS)))
-        (app (%car steps) (app (archives-ahead arcs) (map (fn (l) (shown-ahead "units" l)) (keep units? runs)))))
+        (app (%car steps) (archives-ahead arcs)))
       (each jobs-run! (%cdr steps))
       (let* ((tmp (cat (list o "." (itos t0) "." (process-number))))
              (rows
@@ -1199,6 +1206,8 @@
          (image-apply "main-mixer" (program-of "agree")
            (list (if (pair? words) (text-in words 0) "mix") (bared (realize (main-recipe lang))) (called-names lang)))))
       ((main-term) (show-data (bared (realize (main-recipe lang)))))
+      ((unit-specializer) (say (list (text-in (unit-specializer) 1))))
+      ((unit-printer) (say (list (text-in (mixed-printer (UNIT-PRINTER)) 1))))
       ((units) (say (list (images-again step lang (fn () (list1 (unit-compiler-image lang)))))))
       ((at-once)
        (say
