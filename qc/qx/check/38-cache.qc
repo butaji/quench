@@ -25,14 +25,13 @@
      (list (quote sh) (quote -c)
        (cat
          (list
-           (quote "R=$(pwd); T=$(mktemp -d) || exit 1; trap 'rm -rf $T' EXIT; cp -r qc $T/ && ln -s $R/tests $T/tests && mkdir -p $T/target && ln -s \
-                   $R/target/qx-image $T/target/qx-image && mkdir -p $R/target/qx-keep $R/target/qx-printed && \
-                   ln -s $R/target/qx-printed $T/target/qx-printed && ln -s $R/target/qx-keep \
+           (quote "R=$(pwd); T=$(mktemp -d) || exit 1; trap 'rm -rf $T' EXIT; cp -r qc $T/ && ln -s $R/tests $T/tests \
+                   && mkdir -p $T/target && ln -s $R/target/qx-image $T/target/qx-image && mkdir -p $R/target/qx-keep \
+                   $R/target/qx-printed && ln -s $R/target/qx-printed $T/target/qx-printed && ln -s $R/target/qx-keep \
                    $T/target/qx-keep && ln -s $R/target/qx-expand $T/target/qx-expand && ln -s $R/target/qx-slow \
                    $T/target/qx-slow && mkdir $T/target/qx-typed && { cp $R/target/qx-typed/*.kept $T/target/qx-typed/ \
                    2>/dev/null || :; } && cd $T && ")
-           cmd (quote " && printf 'print(\"hi\", 1+2)\\n' > p.lua && ") (qx)
-           (quote " run p.lua")))))))
+           cmd (quote " && printf 'print(\"hi\", 1+2)\\n' > p.lua && ") (qx) (quote " run p.lua")))))))
 (define (p1-distinct) (-> () Law)
   (let* ((file (cat (list (tree-tmp "cache-p1-") (process-number) ".lua")))
          (run
