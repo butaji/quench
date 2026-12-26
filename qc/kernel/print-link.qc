@@ -177,9 +177,8 @@
       (Compiled (Code (%load p 0) t (map (fn (c) (Reloc (%car c) #f (%cdr c) (if a64 0 -4))) (%load p 3)) (quote ()))
         (quote ()) (quote ())))))
 (define (printed-for ms) (-> ((seq Compiled)) (seq Compiled))
-  (map printed-code
-    (keep (fn (p) (any? (fn (m) (any? (fn (r) (%eq? (%load r 2) (%load p 0))) (%load (%load m 0) 2))) ms))
-      (if (arm64?) (PRINTED) (app (ENTRIES) (PRINTED))))))
+  (let ((asked (marked (concat-map (fn (m) (map (fn (r) (%load r 2)) (%load (%load m 0) 2))) ms))))
+    (map printed-code (keep (fn (p) (marked? asked (%load p 0))) (if (arm64?) (PRINTED) (app (ENTRIES) (PRINTED)))))))
 (define (unit-code cx fs state) (-> (PCx (seq data) int) (seq Compiled))
   (let* ((bs (map (fn (f) (simplified cx f state)) fs)) (z (spare! (block-from (map (fn (b) (%load b 0)) bs)))))
     (let ((calm (calm-fns (map (fn (b) (%load b 0)) bs))))

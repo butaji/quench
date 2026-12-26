@@ -791,8 +791,9 @@
   (if (if (%eq? w "") #t (not (%eq (%find y "v%" 0) 0)))
     m
     (names-put m y (%symcat "v" (%symcat w (%slice y 1 (%byte-len y)))))))
+(define (kinds-near look t) (-> (snlook rterm) snst) (spans-exact look (spans-settled look t)))
 (define (short-stated st t) (-> (sxb rterm) (pair rterm rnames))
-  (let ((r (short-names (spans (fn (e) (known-const st e)) t) t)))
+  (let ((r (short-names (kinds-near (fn (e) (known-const st e)) t) t)))
     (%cons (told-names (stated-names (%cdr r) t (quote ())) (%car r)) (%cdr r))))
 (define (sent-name m x) (-> (namesyms sym) sym) (let ((v (names-or m x SENT-MANY))) (if (%eq? v SENT-MANY) x v)))
 (define (unsent-args m ps as) (-> (namesyms names rterms) rterms)

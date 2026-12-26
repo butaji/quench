@@ -11,7 +11,7 @@
       (%store cx PRINT-RN (tab-new (%shr n 2)))
       (%store cx ENV (tab-new 1))
       (%store cx TINY (tab-new (%shr n 2)))
-      (%store cx HOT (tab-new 1))
+      (%store cx HOT (tab-new (%shr n 2)))
       (%store cx MADE (tab-new 64))
       (%store cx PRINT-GROUPS (tab-new (%shr n 2)))
       (%store cx GTAB (tab-new (%shr n 2)))
@@ -52,10 +52,12 @@
 ;; A function no call of which is seen is called from outside, as the collector's own are: it is looked at like one that
 ;; is given away.
 (define (looked-at st t open?)
-  (let* ((facts (sn-facts (spans st (given-names open? t)))) (unseen (unseen-in facts t)))
-    (if (%null? unseen)
-      facts
-      (sn-facts (spans st (given-names (fn (x) (if (open? x) #t (pair? (names-get unseen x)))) t))))))
+  (let* ((s (spans-settled st (given-names open? t))) (unseen (unseen-in (sn-facts s) t)))
+    (sn-facts
+      (spans-narrowed st
+        (if (%null? unseen)
+          s
+          (spans-widened st s (given-names (fn (x) (if (open? x) #t (pair? (names-get unseen x)))) t)))))))
 (define (unseen-in facts t)
   (if (pair? t)
     (if (%eq? (%car t) (quote let))

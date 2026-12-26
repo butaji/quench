@@ -3666,7 +3666,7 @@
  (type rdloop (pair sym (pair names (pair int (seq rdparam)))))
  (type rdfns (or nil (pair int (seq (pair sym rlam))) (block (rest rdfns))))
  (takes rd-next snlook snst names (seq rdloop) (seq rdtop))
- (gives rd-next snst)
+ (gives rd-next (pair int snst))
  (takes rd-all-bounded snfacts snfacts (seq rdloop))
  (gives rd-all-bounded snfacts)
  (takes rd-shut (seq rdloop))
