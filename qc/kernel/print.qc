@@ -78,6 +78,11 @@
 (define SIG-ENTRY (quote (system () (i64))))
 (define (TRUSTED) (quote (trusted)))
 (define (CELLS) (quote (trusted cells)))
+;; In a unit, a record's cell is read at a place its text names, and what is written at a place only the run knows is an
+;; item: no such write changes a record.
+(define (FIELD) (quote (trusted cells field)))
+(define (ITEM) (quote (trusted cells item)))
+(define (place-of of) (-> (sym) data) (case of ((field) (FIELD)) ((item) (ITEM)) (else (CELLS))))
 (define (BYTES) (quote (trusted bytes)))
 (define (sig-of n) (list (quote tail) (i64s (%add n 1)) GIVES-ANY))
 (define (sig-with mask n) (-> (int int) data)
@@ -456,7 +461,10 @@
 (define (load-of kind p off) (list (quote load) kind (TRUSTED) p off))
 (define (cell-load cx kind p off) (-> (PCx int (or sym int) int) (or sym int))
   (fills cx)
-  (vl cx (list (quote load) kind (CELLS) p off)))
+  (cell-read cx kind (quote cells) p off))
+(define (cell-read cx kind of p off) (-> (PCx int sym (or sym int) int) (or sym int))
+  (fills cx)
+  (vl cx (list (quote load) kind (place-of of) p off)))
 (define (state-kind i) (-> (int) int)
   (cond
     ((%eq i (S-RESULT)) KIND-ANY)
@@ -745,7 +753,7 @@
          (start! cx th (quote ()) 0)
          (either cx (fn () (scoped cx (fn () (true-facts! cx cv) (tail cx a))))
            (fn () (start! cx el (quote ()) 0) (scoped cx (fn () (tail cx o))))))))
-    ((Apply f es) (call-tail cx f es))
+    ((Apply f es) (if (rare-mark? f) (begin (emit! cx (quote (rare))) (tail cx (nth-expr es 0))) (call-tail cx f es)))
     ((Do es) (call-tail cx (Name (quote begin)) es))
     ((Reset _) (fail (quote unrenamed)))
     ((Shift _ _) (fail (quote unrenamed)))

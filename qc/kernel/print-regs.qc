@@ -557,16 +557,17 @@
              (taken (if (%eq loop 1) (loop-takes g k (last-way-back (%load b B-PREDS) k)) 0)))
         (begin
           (each-live (fn (v far) (begin (%store v I-REG NO-REG) (%store v I-SAVED #t) (%store v I-FAR far) 0)) g b)
-          (if (%eq loop 1) (loop-reads! g b k) 0)
+          (if (%lt 0 loop) (loop-reads! g b k) 0)
           (each (fn (h) (keep-held! g h ways warm loop)) exit)
           (if (%eq taken 0) 0 (loop-clears! g 0 taken))
           (if (%eq loop 1)
             (let ((span (loop-span g k (last-way-back (%load b B-PREDS) k))))
-              (loop-frees! g (%add (min-int LOOP-ROOM span) (len (%load b B-PARAMS))) span))
+              (loop-frees! g (%add (min-int LOOP-ROOM span) (len (%load b B-PARAMS))) (min-int LOOP-NEAR span)))
             0)
           (if (%eq loop 1)
-            (loop-wants! g (lsort (soon-live g b (%sub (%len (%load b B-LIVE)) 1) (quote ())) sooner?)
-              (len (%load b B-PARAMS)) taken)
+            (let ((ps (%load b B-PARAMS)))
+              (loop-wants! g (lsort (soon-live g b (%sub (%len (%load b B-LIVE)) 1) (quote ())) sooner?)
+                (len (keep (fn (p) (float-form? p)) ps)) (len (keep (fn (p) (not (float-form? p))) ps)) taken))
             0)
           (enter-params! g (%load b B-PARAMS) (edge-args (%cdr from)) exit taken)
           (each-live (fn (v far) (begin (%store v I-FAR PRINT-NEVER) (needs-slot! g b v))) g b)
@@ -628,12 +629,17 @@
     soon
     (let* ((v (%load (%load g G-BY) (%shr (%load (%load b B-LIVE) k) FAR-BITS))) (far (%load v I-FAR)))
       (soon-live g b (%sub k 1)
-        (if (if (%lt far PRINT-FAR) (if (has-reg? v) #f (not (print-remade? g v))) #f)
+        (if
+          (if (%lt far PRINT-FAR)
+            (if (has-reg? v) #f (if (print-remade? g v) (if (arm64?) (op-is? v (quote fconst)) #f) #t))
+            #f)
           (%cons (Live v far) soon)
           soon)))))
 ;; What a loop never reads leaves its register before the loop when registers are few: it stays in memory for all
 ;; rounds, and not for a part of each.
-(define LOOP-ROOM 7)
+(define LOOP-ROOM 8)
+;; So does what is read first behind as many instructions as fill the registers: it would lose its place in every round.
+(define LOOP-NEAR 40)
 (define (loop-takes g k e) (-> (Gx int int) int)
   (if (%lt e k)
     0
@@ -724,14 +730,15 @@
               0)))))))
 (define (free-regs g rs class) (-> (Gx (seq int) int) (seq int))
   (keep (fn (r) (if (in-set? class r) (empty? g r) #f)) rs))
-(define (loop-wants! g ls params taken) (-> (Gx (seq Live) int int) int)
+(define (loop-wants! g ls fparams iparams taken) (-> (Gx (seq Live) int int int) int)
   (changes g)
   (if (pair? ls)
     (let* ((v (%load (%car ls) 0))
-           (free (free-regs g REG-ORDER (if (float-form? v) FLOAT-REGS (%and INT-REGS (%xor taken -1))))))
-      (if (%lt (len free) (%add 3 params))
-        0
-        (begin (put-reg! g v (last-one free)) (loop-wants! g (%cdr ls) params taken))))
+           (flt (float-form? v))
+           (free (free-regs g REG-ORDER (if flt FLOAT-REGS (%and INT-REGS (%xor taken -1))))))
+      (begin
+        (if (%lt (len free) (%add 3 (if flt fparams iparams))) 0 (put-reg! g v (last-one free)))
+        (loop-wants! g (%cdr ls) fparams iparams taken)))
     0))
 (define (enter-params! g ps xs exit taken) (-> (Gx (seq Ins) (seq Ins) (seq InReg) int) int)
   (changes g ps)

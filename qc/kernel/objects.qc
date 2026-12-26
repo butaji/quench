@@ -141,8 +141,9 @@
 (define (dict-probe-in d ks mask k p miss) (-> (Dict (SlotsOf DictKey) int DictKey int int) int)
   (let* ((i (%and p mask)) (x (%load ks i)))
     (cond
-      ((%eq? x k) i)
+      ((same? x k) i)
       ((%null? x) miss)
+      ((if (if (int? k) #t (int? x)) #f (%eq? x k)) i)
       ((%lt p NEAR-END) (dict-probe-in d ks mask k (%add p ONE-ON) miss))
       (else (far-at d k miss)))))
 (define (far-at d k miss) (-> (Dict DictKey int) int)

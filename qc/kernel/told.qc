@@ -107,7 +107,7 @@
   (if (if (pair? f) (%eq? (%kind k) (quote int)) #f) (if (sn-closed? f) (if (%le 0 k) (%lt k (cadr f)) #f) #f) #f))
 (define (sn-proven env t)
   (case (%car t)
-    ((%slot) (if (sn-holds? env t) (%cons (quote %load) (%cdr t)) t))
+    ((%slot) (if (int? (item (%cdr t) 1)) t (if (sn-holds? env t) (%cons (quote %load) (%cdr t)) t)))
     ((%slot!) (if (sn-holds? env t) (%cons (quote %store) (%cdr t)) t))
     (else t)))
 (define (sn-in-size? env b k) (-> (snfacts rterm rterm) truth)

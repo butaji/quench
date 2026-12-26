@@ -5,7 +5,7 @@ use crate::ops::{OPS, fault_text};
 use crate::kernel::{items_to, name, show};
 
 enum N { K(W), L(usize), C(usize), Fail(W), Fn(usize, Box<[N]>), If(Box<[N; 3]>), App(Box<[N]>), Op(usize, Quick, Box<[N]>),
-    Let(usize, Box<[N]>, Box<[(usize, usize, usize)]>, Box<N>) }
+    Bind(usize, Box<[N; 2]>), Let(usize, Box<[N]>, Box<[(usize, usize, usize)]>, Box<N>) }
 
 /// The ops a walk does at once when their operands are what is usual.
 #[derive(Clone, Copy)]
@@ -90,9 +90,13 @@ impl Comp<'_> {
         s.names.extend(xs.iter().copied().zip(arities.iter().copied()));
         s.slots = s.slots.max(s.names.len());
         let inits: Box<[N]> = xs.iter().zip(&es).zip(&arities).map(|((&x, &e), &a)| { if a.is_some() { self.fn_names.push(show(x)) } let r = self.term(e); if a.is_some() { self.fn_names.pop(); } r }).collect::<Result<Vec<_>, _>>()?.into();
-        let patches = inits.iter().enumerate().flat_map(|(i, e)| match e { N::Fn(_, caps) => caps.iter().enumerate().filter_map(move |(j, c)| match c { N::L(s) if (first..end).contains(s) => Some((i, j, *s)), _ => None }).collect(), _ => vec![] }).collect();
+        let patches: Box<[_]> = inits.iter().enumerate().flat_map(|(i, e)| match e { N::Fn(_, caps) => caps.iter().enumerate().filter_map(move |(j, c)| match c { N::L(s) if (first..end).contains(s) => Some((i, j, *s)), _ => None }).collect(), _ => vec![] }).collect();
         let body = self.term(body)?;
         self.scopes.last_mut().expect("a scope").names.truncate(first);
+        // A single nonrecursive binding has neither ordering nor backpatching work.
+        if inits.len() == 1 && patches.is_empty() {
+            return Ok(N::Bind(first, Box::new([inits.into_vec().pop().unwrap(), body])))
+        }
         Ok(N::Let(first, inits, patches, Box::new(body)))
     }
 }
@@ -156,13 +160,35 @@ impl Walk<'_> {
         }
     }
 
+    // Evaluate operands in order. Each result is a root before the next
+    // operand runs, since that operand may trigger a moving collection.
+    #[inline(always)]
+    fn operands(&self, args: &[N], fr: Frame, d: usize) -> W {
+        let mut last = W::NIL;
+        for (j, a) in args.iter().enumerate() {
+            last = self.eval(a, fr, d + j, false);
+            if last == FAULT { break }
+            put(fr, d + j, last);
+        }
+        last
+    }
+
+    // Most operands are already values. Keep their reads in the caller.
+    #[inline(always)]
+    fn eval(&self, n: &N, fr: Frame, d: usize, tail: bool) -> W {
+        match n {
+            N::K(w) => *w,
+            N::L(i) => at(fr, *i),
+            N::C(i) => mem::get(unsafe { *fr.sub(1) }, CLO_CAPS + i),
+            _ => self.form(n, fr, d, tail),
+        }
+    }
+
     /// The value of N in the frame FR, whose first D words are in use.
-    fn eval(&self, mut n: &N, fr: Frame, d: usize, tail: bool) -> W {
+    fn form(&self, mut n: &N, fr: Frame, d: usize, tail: bool) -> W {
         loop {
             match n {
-                N::K(w) => return *w,
-                N::L(i) => return at(fr, *i),
-                N::C(i) => return mem::get(unsafe { *fr.sub(1) }, CLO_CAPS + i),
+                N::K(_) | N::L(_) | N::C(_) => return self.eval(n, fr, d, tail),
                 N::Fail(x) => return self.fault(format!("unbound {}", show(*x))),
                 N::Fn(k, caps) => {
                     self.root(unsafe { fr.add(d) });
@@ -171,6 +197,12 @@ impl Walk<'_> {
                     return c
                 }
                 N::If(b) => { let c = self.eval(&b[0], fr, d, false); if c == FAULT { return c } n = if c.truthy() { &b[1] } else { &b[2] } }
+                N::Bind(i, b) => {
+                    let v = self.eval(&b[0], fr, d, false);
+                    if v == FAULT { return v }
+                    put(fr, *i, v);
+                    n = &b[1]
+                }
                 N::Let(first, inits, patches, body) => {
                     for fns in [true, false] {
                         for (i, e) in inits.iter().enumerate().filter(|(_, e)| matches!(e, N::Fn(..)) == fns) {
@@ -184,14 +216,14 @@ impl Walk<'_> {
                     n = body
                 }
                 N::Op(i, quick, args) => {
-                    let mut last = W::NIL;
-                    for (j, a) in args.iter().enumerate() { last = self.eval(a, fr, d + j, false); if last == FAULT { return last } put(fr, d + j, last) }
+                    let last = self.operands(args, fr, d);
+                    if last == FAULT { return FAULT }
                     if let Some(v) = self.quick(*quick, at(fr, d), last) { return v }
                     self.root(unsafe { fr.add(d + args.len()) });
                     return self.retry(|| OPS[*i].1(self.mem, unsafe { std::slice::from_raw_parts(fr.add(d), args.len()) }))
                 }
                 N::App(ts) => {
-                    for (j, t) in ts.iter().enumerate() { let v = self.eval(t, fr, d + j, false); if v == FAULT { return v } put(fr, d + j, v) }
+                    if self.operands(ts, fr, d) == FAULT { return FAULT }
                     if !tail { return self.call(unsafe { fr.add(d + 1) }, ts.len() - 1) }
                     unsafe { std::ptr::copy(fr.add(d), fr.sub(1), ts.len()) };
                     self.passed.set(ts.len() - 1);
@@ -213,7 +245,7 @@ impl Walk<'_> {
             Quick::Car => self.mem.is(a, K_PAIR).then(|| mem::get(a, PAIR_CAR)),
             Quick::Cdr => self.mem.is(a, K_PAIR).then(|| mem::get(a, PAIR_CDR)),
             Quick::Null => Some(W::bool(a == W::NIL)),
-            Quick::Same => (a.is_small() && b.is_small()).then(|| W::bool(a == b)),
+            Quick::Same => Some(W::bool(crate::ops::same(self.mem, a, b))),
             Quick::Lt => ints().map(|(a, b)| W::bool(a < b)),
             Quick::Le => ints().map(|(a, b)| W::bool(a <= b)),
             Quick::Eq => ints().map(|(a, b)| W::bool(a == b)),

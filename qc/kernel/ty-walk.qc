@@ -172,9 +172,22 @@
 (define (join-if! st a b c env facts r) (-> (State Expr Expr Expr Env Facts Type) int)
   (begin
     (type-of-expr! st a env facts)
-    (asked! st a env facts)
-    (each (fn (fs) (join-arm! st b env fs r)) (narrow! st a #t env facts 8))
-    (each (fn (fs) (join-arm! st c env fs r)) (narrow! st a #f env facts 8))))
+    (let* ((condition (bare a))
+           (ask (not (or (if? a) (name? a) (arm? Lit a))))
+           (yes (if ask (claim-of st a #t env 8) (quote ())))
+           (no (if ask (claim-of st a #f env 8) (quote ()))))
+      (begin
+        (asked! st a facts yes no)
+        (join-side! st condition b #t yes env facts r)
+        (join-side! st condition c #f no env facts r)))))
+;; Primitive conditions always yield one environment. A literal needs
+;; no refinements, but the condition and its redundancy proof still run.
+(define (join-side! st a b yes claims env facts r) (-> (State Expr Expr truth (seq Claim) Env Facts Type) int)
+  (let ((arms
+          (if (arm? Op a)
+            (if (arm? Lit b) (list1 facts) (narrow-op! st a yes env facts claims))
+            (narrow! st a yes env facts 8))))
+    (each (fn (fs) (join-arm! st b env fs r)) arms)))
 (define (join-arm! st e env facts r) (-> (State Expr Env Facts Type) int)
   (match e
     ((If a b c) (join-if! st a b c env facts r))
