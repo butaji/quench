@@ -353,7 +353,7 @@
 (define (folds? h)
   (case h
     ((%eq %lt %le %add %sub %and %mul %shr %shl %or %xor %div %rem %symbyte %symcat %symbytes %byte-len %i2f %f2i %fadd
-       %fsub %fmul %fdiv %flt %fle %feq %frem %ffloor %fpow)
+       %fsub %fmul %fdiv %flt %fle %feq %frem %fsqrt %ffloor %fpow)
      1)
     (else 0)))
 (define (heap-kind? k) (case k ((list nil) 1) (else 0)))

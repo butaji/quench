@@ -140,7 +140,7 @@
 (define (asks-member t s sh mode) (-> (Tree Sure (NameMap bool) int) int)
   (let ((o (kid t 1)) (k (kid t 2)) (on (named-by (kid t 1))) (kn (home-key t)))
     (cond
-      ((mem? kn (lean-names (required o))) 0)
+      ((mem? kn (lean-names (required o))) (if (%eq? kn (quote readFileSync)) 2 0))
       ((nm-has? sh on) (asks-member-tail t o k kn s sh mode))
       (else (asks-named-member t o k on kn s sh mode)))))
 (define (asks-ident t s sh mode) (-> (Tree Sure (NameMap bool) int) int)

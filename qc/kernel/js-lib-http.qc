@@ -127,7 +127,7 @@
             (begin
               (def-data o ADDRESS-KEY (server-place r host (%cdr at)) 6)
               (event-soon r o (quote listening) (quote ())))))
-        (throw-type E-ALREADY-LISTENING))
+        (js-throw (coded-error r "ERR_SERVER_ALREADY_LISTEN" E-ALREADY-LISTENING)))
       o)))
 (define ADDRESS-KEY (mk-privkey (quote address)))
 (define (server-place r host port) (-> (Realm (or sym nil) int) JSObject)

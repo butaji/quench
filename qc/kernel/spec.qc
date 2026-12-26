@@ -465,7 +465,8 @@
     ((%feq) (%feq a b))
     ((%fpow) (%fpow a b))
     (else (%frem a b))))
-(define (float-fn h a) (case h ((%ffloor) (%ffloor a)) ((%fbits) (%fbits a)) ((%sbits) (%sbits a)) (else (%f2sym a))))
+(define (float-fn h a)
+  (case h ((%fsqrt) (%fsqrt a)) ((%ffloor) (%ffloor a)) ((%fbits) (%fbits a)) ((%sbits) (%sbits a)) (else (%f2sym a))))
 (define (int-result h a b) (if (int? a) (if (int? b) (list (int-op h a b)) (quote ())) (quote ())))
 (define (host-value h a b)
   (case h
@@ -476,7 +477,7 @@
 (define (host-one h a b)
   (case h
     ((%f2i) (if (flt? a) (list (%f2i a)) (quote ())))
-    ((%ffloor %fbits %sbits %f2sym) (if (flt? a) (list (float-fn h a)) (quote ())))
+    ((%ffloor %fsqrt %fbits %sbits %f2sym) (if (flt? a) (list (float-fn h a)) (quote ())))
     ((%i2f) (if (int? a) (list (%i2f a)) (quote ())))
     ((%said-int %said-below) (if (int? a) (list a) (quote ())))
     ((%said-float) (if (flt? a) (list a) (quote ())))

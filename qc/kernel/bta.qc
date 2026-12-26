@@ -181,8 +181,8 @@
 (define (static-op? h)
   (case h
     ((%cons %rec %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %fadd %fsub
-       %fmul %fdiv %flt %fle %feq %fpow %frem %ffloor %i2f %f2i %said-int %said-float %said-below %fbits %sbits %single
-       %f2sym %sym2f %symcat %symbytes %symbyte %hash)
+       %fmul %fdiv %flt %fle %feq %fpow %frem %ffloor %fsqrt %i2f %f2i %said-int %said-float %said-below %fbits %sbits
+       %single %f2sym %sym2f %symcat %symbytes %symbyte %hash)
      1)
     (else 0)))
 (define (ae fx t ctx)
