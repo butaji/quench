@@ -57,13 +57,15 @@
   (if (if (driven?) (same-target? t (elf-target)) #f)
     (layout-forms)
     (map (fn (b) (layout-form b t)) (forms-in "qc/kernel/layout.qc"))))
-(define (layout-src-for host?) (-> (truth) str)
-  (let ((t (if host? (host-target) (elf-target))))
+(define (layout-forms-from raw t) (-> (str TargetTuple) (seq data))
+  (map (fn (b) (layout-form b t)) (all-kids (one-in (cat (list "(" raw ")"))))))
+(define (layout-src-for host? text-of) (-> (truth (-> (str) str)) str)
+  (let ((t (if host? (host-target) (elf-target))) (raw (text-of "layout")))
     (match t
       ((TargetTuple arch os page _)
        (if (if (%eq arch 0) (if (%eq os 0) (%eq page 4096) #f) #f)
-         (if (if (driven?) (not host?) #f) (layout-text) (read-text (in-root "qc/kernel/layout.qc")))
-         (joined (map (fn (b) (%sys-show b)) (layout-forms-for t)) (nl)))))))
+         raw
+         (joined (map (fn (b) (%sys-show b)) (layout-forms-from raw t)) (nl)))))))
 (define (lowerer-forms-for files t) (-> ((seq str) TargetTuple) str)
   (forms-text
     (joined (map (fn (b) (%sys-show (list (quote define) (list (kid b 0)) (kid b 1)))) (layout-forms-for t)) (nl)) files
@@ -144,7 +146,7 @@
 (define (own-under? program) (-> (data) truth)
   (if (head-is? program (quote let)) (head-is? (kid program 1) (quote %qx-text)) #f))
 (define (under-prelude-for host-pre? whole src) (-> (truth (seq str) (-> (str) str)) (seq str))
-  (app (list "(let (" (layout-src-for host-pre?) (src "heap") (src "os") ")\n(let (" (src "shape") ")\n")
+  (app (list "(let (" (layout-src-for host-pre? src) (src "heap") (src "os") ")\n(let (" (src "shape") ")\n")
     (app whole (list "\n)\n)"))))
 (define (ran-well! argv) (-> ((seq str)) int)
   (let ((r (ran-one (placed-run argv) (HANG-MS))))
@@ -154,7 +156,7 @@
 (define (folded h t i) (-> (int str int) int)
   (if (%lt i (%byte-len t)) (folded (%xor (%mul h 31) (%symbyte t i)) t (%add i 1)) h))
 (define (fingerprint-for host? text-of) (-> (truth (-> (str) str)) int)
-  (folded (folded IMAGE-MAGIC (layout-src-for host?) 0) (text-of "ops") 0))
+  (folded (folded IMAGE-MAGIC (layout-src-for host? text-of) 0) (text-of "ops") 0))
 (define IMAGE-MAGIC 4059512740342811473)
 (define (image-arg i)
   (list (quote %car)
