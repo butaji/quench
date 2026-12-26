@@ -50,7 +50,10 @@
     (begin (tbl-put! t x at) (if (starts? "os." x) (tbl-put! t (%symcat "%" (%slice x 3 (%byte-len x))) at) 0) 0)))
 (define (params-in v) (if (head-is? v (quote fn)) (len (all-kids (kid v 1))) -1))
 (define (called-by x) (-> (sym) (seq sym))
-  (case x ((reset) (quote (%seg-run))) ((shift) (quote (%seg-exit %seg-suspend %seg-resume))) (else (list x))))
+  (case x
+    ((reset) (quote (%seg-run)))
+    ((shift) (quote (%seg-exit %seg-suspend %seg-resume)))
+    (else (if (starts? "%" x) (list x (%symcat x "@int")) (list x)))))
 (define (names-met tops t seen acc)
   (fills seen)
   (cond

@@ -6,6 +6,10 @@
 (define STACK-GUARD 65536)
 (define START-ROOM 1073741824)
 (define ADVISE-RANDOM 1)
+(define ADVISE-NO-DUMP 16)
+(define CODE-CORE 327680)
+(define CODE-GRAIN 16384)
+(define CODE-GRAINED 1376256)
 (define (c-text at) (-> (int) sym)
   (let* ((n (c-len at 0)) (t (%bytes-new n))) (begin (os-words at (os-text t) (%add at n)) t)))
 (define (c-len at n) (-> (int int) int)
@@ -116,6 +120,7 @@
              (begin
                (os-map-code code codes fd f1)
                (%syscall SYS-MADVISE code pcodes ADVISE-RANDOM 0 0)
+               (if (%eq TARGET-OS OS-MAC) 0 (grained-code code codes))
                (map-part base st fd f2)
                (if (%eq heap 0) 0 (map-part lo heap fd f3))
                (if (%eq lines 0) 0 (os-map-file (%add base (%mul 3 PART-GAP)) lines 3 MAP-FIX-FILE fd f4))
@@ -126,6 +131,13 @@
                (state-set! base S-REST
                  (if (%lt 0 rest) (rest-block fd f5 (if (%eq alone 1) 1 2) (%add at len)) (quote ())))
                (run-from code (%get64 head HEAD-START) r then)))))))))
+(define (grained-code code codes) (-> (int int) int)
+  (let ((rare (%add code CODE-GRAINED)) (end (%add code codes)))
+    (begin (grained (%add code CODE-CORE) (min-int rare end) CODE-GRAIN) (grained rare end (%mul 4 CODE-GRAIN)))))
+(define (grained at end by) (-> (int int int) int)
+  (if (%lt (%add at by) end)
+    (begin (%syscall SYS-MADVISE at by ADVISE-NO-DUMP 0 0) (grained (%add at (%mul 2 by)) end by))
+    0))
 (define (spaced base st heap lines r) (-> (int int int int int) int)
   (let* ((space (power-in r HEAP-RESERVE)) (whole (%add space BLOCK-BYTES)) (lo (%add base (%mul 2 PART-GAP))))
     (begin
@@ -155,7 +167,7 @@
 (define (told v) (-> (_) never)
   (cond
     ((sym? v) (ended v))
-    ((int? v) (ended (os-int-text v)))
+    ((int? v) (ended (os.sys-text@int v)))
     ((if (%eq? (%kind v) (quote list)) (%eq? (%car v) "error") #f)
      (let ((why (%cdr v))) (quit (if (sym? why) why "it ended with an error"))))
     (else (quit "a program ends with text or a whole number"))))

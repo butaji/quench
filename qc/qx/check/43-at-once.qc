@@ -45,7 +45,9 @@
 (define (at-once-run lang which) (-> (sym int) (seq sym)) (at-once-as (quote qx-at-once-) lang which))
 (define (at-once-as name lang which) (-> (sym sym int) (seq sym)) (linked-as (quote at-once) name lang which))
 (define (linked-as step name lang which) (-> (sym sym sym int) (seq sym))
-  (let* ((made (split-lines (bytes (out-of (run-one (language-job step lang))))))
+  (let* ((job (run-one (language-job step lang)))
+         (made
+           (if (ran? job) (split-lines (bytes (out-of job))) (die (cat (list "no images to test: " (outcome job))))))
          (runtime (cat (list (dir-of (qx)) name lang which ".img"))))
     (begin
       (%sys-write runtime
