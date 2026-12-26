@@ -424,9 +424,15 @@
               (ref-learned! r cx u (known-now r cx w))
               (ref-told! r cx u i (settled-case r cx (known-now r cx w))))))))))
 (define (int-of i) (-> (sym) int) (let ((n (%sym2f i))) (if (flt? n) (%f2i n) 0)))
+(define (can-hold? r k i) (-> (Run sym sym) truth)
+  (let ((e (tab-get (%load r RN-OBJS) k)))
+    (cond
+      ((not (pair? e)) #t)
+      ((%eq? i "*") (%lt 0 (%len (%load (%cdr e) 2))))
+      (else (fits-now? (%cdr e) (int-of i))))))
 (define (store-some! r cx u i v) (-> (Run Cx RVal sym RVal) int)
   (changes r cx)
-  (let* ((f (fact-of r cx u)) (g (fact-of r cx v)) (ts (keep block-token? (%cdr f))) (made (not-of-byte ts 115)))
+  (let* ((f (fact-of r cx u)) (g (fact-of r cx v)) (ts (keep (fn (k) (if (block-token? k) (can-hold? r k i) #f)) (%cdr f))) (made (not-of-byte ts 115)))
     (begin
       (each (fn (k) (grow! r k i g)) ts)
       (each (fn (k) (late! r k i)) made)
