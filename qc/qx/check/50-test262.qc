@@ -365,6 +365,7 @@
     (Row (quote law-rest) (quote everything) "")))
 (define (copies-laws) (-> () (seq Law))
   (list (told-law (quote written-twice) (quote copies) (quote "copies: "))
+    (told-law (quote programs-past-mix) (quote sealed) (quote "programs past mix: "))
     (sealed-law (quote stage-types-sealed) (quote ()) 0)
     (sealed-law (quote made-elsewhere-refused) (list "qc/qx/check/class/made-elsewhere.qc") 2)
     (sealed-law (quote called-elsewhere-refused) (list "qc/qx/check/class/called-elsewhere.qc") 3)))
