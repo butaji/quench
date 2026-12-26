@@ -32,7 +32,7 @@
  (maps qc/kernel/map-width.qc qc/kernel/maps.qc)
  (core qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc qc/kernel/read.qc maps qc/kernel/term.qc
    qc/kernel/fail.qc qc/kernel/words.qc)
- (specialization core qc/kernel/with-number.qc qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc
+ (specialization core qc/kernel/with-number.qc qc/kernel/host.qc qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc
    qc/kernel/slots.qc qc/kernel/fixed.qc qc/kernel/handed.qc qc/kernel/ahead.qc qc/kernel/one-pair.qc qc/kernel/lent.qc
    qc/kernel/unread.qc qc/kernel/stale.qc qc/kernel/unasked.qc qc/kernel/steady.qc qc/kernel/quiet-rounds.qc
    qc/kernel/asked-once.qc qc/kernel/gates.qc qc/kernel/rare-ways.qc qc/kernel/wholes.qc qc/kernel/opened.qc
@@ -45,6 +45,7 @@
  (mix specialization qc/kernel/lib/int-set.qc qc/kernel/facts.qc qc/kernel/descent.qc qc/kernel/grow.qc
    qc/kernel/idle.qc qc/kernel/whole.qc qc/kernel/merged.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/lasting.qc
    qc/kernel/mix.qc qc/kernel/staged.qc)
+ (run mix qc/kernel/tab.qc qc/kernel/run-fact.qc qc/kernel/run-code.qc qc/kernel/run-state.qc qc/kernel/run-val.qc qc/kernel/run-heap.qc qc/kernel/run-ev.qc qc/kernel/run-spec.qc qc/kernel/run-ops.qc qc/kernel/run-rounds.qc qc/kernel/run-finish.qc)
  (rules core qc/kernel/lib/int-set.qc qc/kernel/facts.qc qc/kernel/ops.qc qc/kernel/slow.qc qc/kernel/safe.qc)
  (agree mix qc/kernel/agree-run.qc qc/kernel/agree-shape.qc qc/kernel/agree-flat.qc qc/kernel/agree-live.qc
    qc/kernel/agree-plain.qc qc/kernel/agree-learn.qc qc/kernel/agree-late.qc qc/kernel/agree-out.qc
