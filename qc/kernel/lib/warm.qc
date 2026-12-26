@@ -98,7 +98,7 @@
             (%store heat 2 1)
             (desk-in heat))))
     (begin
-      (if (%eq (%load d 3) (state-of S-KEPT)) 0 (begin (%store d 0 (quote ())) 0))
+      (%store d 0 (quote ()))
       (if
         (if (waits? heat)
           #f

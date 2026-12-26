@@ -147,7 +147,7 @@
 (define (global-constants) (-> () (seq sym)) (quote (NaN Infinity undefined)))
 (define (install-global g)
   (begin
-    (def-data g (quote globalThis) g 5)
+    (def-asked g (quote globalThis) g 5)
     (each (fn (kv) (def-data g (%car kv) (%cdr kv) 0)) (zip (global-constants) (list NOTNUM POSINF (quote ()))))
     (def-builtins g (global-rows))
     (def-ctor g (bc1 (quote Boolean) 1 (%load (cur-realm) (R-BOOLP)) arg-any boolean-ctor))
