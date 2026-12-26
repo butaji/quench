@@ -6,7 +6,7 @@
 (data RVal (Atom (datum Term)) (Pr (head RVal) (tail RVal) (at sym) (own Own))
   (Fun (lam Lam) (env RunEnv) (self sym) (scope int) (own Own)) (Ob (block Obj)) (At (base (or nil RVal)) (off int))
   (Un (name sym) (fact RFact) (yes Tells) (no Tells) (truth int)) (Gone) (Goes (to RVal) (args (seq RVal))))
-(data (Own state) (Own (name (or nil sym)) (scope int) (closed int) (id sym) (held int)))
+(data (Own state) (Own (name (or nil sym)) (read int) (closed int) (id sym) (held int)))
 (data (Obj state) (Obj (key sym) (name sym) (words (block (rest RVal))) (arm int)))
 (data Tells (Quiet) (KindOf (name sym) (fact RFact)) (Facts1 (facts (seq (pair sym RFact)))))
 (data (RunEnv bare) (NoEnv (none nil)) (EnvLeaf (rows (pair int (seq (pair sym RVal)))))

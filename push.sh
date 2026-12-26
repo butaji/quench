@@ -202,6 +202,13 @@ results_known() {
     at="$at^1"
   done
 }
+# The images that count what a compile costs are linked apart from the binary. One that does not link measures nothing, and no other step says so.
+images_link() {
+  local x
+  for x in x.js x.lua; do
+    within_gate ./target/release/qx show uncollected "$x" > target/push-link.log 2>&1 || { local rc=$?; [ $rc = 124 ] || { echo "push: the image that measures compiles does not link ($x):"; tail -n 3 target/push-link.log; }; return $rc; }
+  done
+}
 right_results() {
   local rc=0 from
   within_gate git fetch -q origin "$B"; results_known && return 0
@@ -210,9 +217,10 @@ right_results() {
     within_gate cargo build --release --quiet || rc=$?
     [ $rc != 0 ] || within_gate ./target/release/qx build-dev > target/push-build.log 2>&1 || { rc=$?; [ $rc = 124 ] || tail -n 5 target/push-build.log; }
     [ $rc != 0 ] || within_gate sh tests/results.sh || rc=$?
+    [ $rc != 0 ] || images_link || rc=$?
   fi
   [ $rc != 124 ] || { echo "push: stopped at the gate deadline in the result tests, nothing pushed. Finish the build with target/release/qx build-dev, then start push.sh again"; exit 1; }
-  [ $rc = 0 ] || { echo "push: a program of tests/ gives a wrong result, or the binary does not build; nothing pushed"; exit 1; }
+  [ $rc = 0 ] || { echo "push: a program of tests/ gives a wrong result, or the binary or the image that measures compiles does not build; nothing pushed"; exit 1; }
   passed_results
 }
 # One round on the tree of the last push. A count that it measured lower goes out while the tip is still this tree.
