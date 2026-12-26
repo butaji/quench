@@ -647,13 +647,13 @@
     (main-image-as lang #f (if (%null? (untyped-parts (%symcat "x." lang))) (quote typed) (quote open)))))
 (define (main-image-as lang later world) (-> (str bool sym) str)
   (runtime-image (main-image-file lang world) (if later (later-recipe (main-recipe lang)) (main-recipe lang))
-    (called-names (lang-of (cat (list "x." lang)))) world))
+    (called-names (lang-of (cat (list "x." lang)))) world (training-of lang)))
 (define (main-image-file lang world) (-> (str sym) str)
   (cat
     (list lang "-main."
       (itos
         (mixed (recipe-key (list (main-recipe lang) (called-names (lang-of (cat (list "x." lang)))) world))
-          (mixed (hashes (list (own-prelude) (in-root "qc/kernel/image.order") (ready-exe)) 7)
+          (mixed (hashes (app (list (own-prelude) (ready-exe) (seen-exe)) (training-of lang)) 7)
             (made-key (mix-print-image)))))
       ".img")))
 (define (mix-print-image) (-> () str) (apply-image "mix-print" (mix-print-tool) (quote data)))
@@ -661,30 +661,50 @@
   (list (quote let) (list (list (quote mix) (ex-raw (in-roots (FILES (quote agree))) (quote (mix-call)))))
     (list (quote let)
       (app (layout-fns)
-        (list (list (quote image-written) (ex-raw (in-roots (FILES (quote printer))) (quote (image-written))))))
+        (list (list (quote image-written) (ex-raw (in-roots (FILES (quote printer))) (quote (image-written))))
+          (list (quote trained) (ex-raw (in-roots (FILES (quote trained))) (quote (trained))))))
       (quote (fn (x)
                (let ((m (mix (%car x))) (k (%cdr x)))
-                 (let ((p (%car (%cdr (%cdr (%cdr k))))) (at (%cdr (%cdr (%cdr (%cdr k))))))
-                   (if (if (%eq? (%kind m) (quote list)) (%eq? (%car m) (quote mix-error)) #f) m
+                 (if (if (%eq? (%kind m) (quote list)) (%eq? (%car m) (quote mix-error)) #f) m
+                   (let
+                     ((world (%car k))
+                      (code (%car (%cdr k)))
+                      (p (%car (%cdr (%cdr k))))
+                      (dir (%car (%cdr (%cdr (%cdr k)))))
+                      (raw (%car (%cdr (%cdr (%cdr (%cdr k))))))
+                      (jobs (%cdr (%cdr (%cdr (%cdr (%cdr k)))))))
                      (image-written
-                       (%cons (%car k)
-                         (%cons (%car (%cdr k))
-                           (%cons (%car (%cdr (%cdr k)))
-                             (%cons (%cons (quote let) (%cons p (%cons m (quote ())))) (quote ())))))
-                       (%car at) (%car (%cdr at)))))))))))
-(define (runtime-image file recipe names world) (-> (str data (seq sym) sym) str)
+                       (%cons world
+                         (%cons code
+                           (%cons (quote ()) (%cons (%cons (quote let) (%cons p (%cons m (quote ())))) (quote ())))))
+                       dir raw
+                       (fn ()
+                         (if (%null? (%car (%cdr jobs))) (quote ())
+                           (trained (%car jobs) (%car (%cdr jobs)) (%car (%cdr (%cdr jobs)))))))))))))))
+(define (training-of lang) (-> (str) (seq str))
+  (let* ((in (fn (dir like) (in-roots (globbed dir (list like)))))
+         (shown
+           (fn (tests)
+             (if (%null? tests)
+               (fail (%symcat "no program shows what a run enters, for " lang))
+               (app (in "qc/qx/first" (%symcat lang "-main*")) tests)))))
+    (case lang ((lua) (shown (in "tests" "lua-*.lua"))) ((js node) (shown (in "tests" "js-*.js"))) (else (quote ())))))
+(define (runtime-image file recipe names world training) (-> (str data (seq sym) sym (seq str)) str)
   (memo (IMAGES) file
     (fn (tmp path)
       (let* ((raw (%symcat tmp ".raw"))
-             (order (keep (fn (l) (< 0 (%byte-len l))) (lines-of (read-text (in-root "qc/kernel/image.order")))))
+             (outs (map (fn (i) (cat (list tmp ".seen." (itos i)))) (range 0 (len training))))
              (prelude (one-in (read-text (own-prelude))))
+             (ready (list (ready-exe) raw tmp))
              (r
                (run-image (mix-print-image)
-                 (list (list "whole" (bared (realize recipe)) names) world (fingerprint) order prelude
-                   (printed-dir! (by!)) raw))))
+                 (list (list "whole" (bared (realize recipe)) names) world (fingerprint) prelude (printed-dir! (by!))
+                   raw ready (map-pair (fn (f out) (list (seen-exe) tmp (%symcat raw ".parts") out f)) training outs)
+                   outs))))
         (begin
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
-          (ran-well! (list (ready-exe) raw tmp))
+          (each remove-file outs)
+          (ran-well! ready)
           (remove-file raw)
           (keep-text! (%symcat path MIX-MARK) "")
           (each (fn (end) (rename-file (%symcat raw end) (%symcat tmp end))) (list ".map" ".links" ".parts"))
@@ -723,9 +743,7 @@
                (app (if (runtime-world? world) (list "" ".map" ".links" ".parts") (list "" ".map"))
                  (if ships (list MIX-MARK) (quote ()))))
              (key
-               (mixed
-                 (hashes (in-roots (app (PRELUDE) (list "qc/kernel/image.order" "qc/kernel/ready.qc")))
-                   (made-key (%symcat by "by.img")))
+               (mixed (hashes (in-roots (app (PRELUDE) (list "qc/kernel/ready.qc"))) (made-key (%symcat by "by.img")))
                  (recipe-key (list term world))))
              (same (keep-read "image" key)))
         (begin

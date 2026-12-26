@@ -51,3 +51,4 @@
         (begin
           (keep-text! (%symcat path MIX-MARK) (read-text (%symcat img MIX-MARK)))
           (executable! tmp (elf-of (read-text img))))))))
+(define (seen-exe) (-> () str) (started-exe "seen" (in-roots (FILES (quote seen)))))

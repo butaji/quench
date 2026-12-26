@@ -575,9 +575,7 @@
           (if (pair? v) (list (kid b 0) (quoted (%car v))) b)))
       (all-kids bs))))
 (define (kept-value term) (-> (data) data)
-  (let ((key
-          (mixed (hashes (in-roots (app (PRELUDE) (list "qc/kernel/image.order"))) (made-key (%symcat (by!) "by.img")))
-            (%hash (%sys-show term)))))
+  (let ((key (mixed (hashes (in-roots (PRELUDE)) (made-key (%symcat (by!) "by.img"))) (%hash (%sys-show term)))))
     (kid
       (datum-of
         (memo-as "worked out" (in-root "target/qx-worked") (cat (list (itos key) ".data"))

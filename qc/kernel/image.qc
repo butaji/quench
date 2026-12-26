@@ -170,21 +170,26 @@
 (define (numbers-put! t at ns) (-> (sym int (seq int)) int)
   (fills t)
   (if (%null? ns) 0 (begin (%put64 t at (%car ns)) (numbers-put! t (%add at 8) (%cdr ns)))))
-(define (image-of world print whole ranks dir) (-> (data int data (seq sym) sym) Image)
+(define (image-of world print whole dir give) (-> (data int data sym (-> ((-> ((seq int)) Image)) data)) data)
   (match (image-for world)
     ((ImageFor code given key imports kept alone)
      (let* ((state (%add (CODE-BASE) STATICS-AFTER))
             (own (%add code STATICS-AFTER))
-            (s (still-new (if alone own given) 4096))
-            (z (if alone (state-words! s) (kept-texts! s kept)))
+            (still
+              (fn ()
+                (let* ((s (still-new (if alone own given) 4096)) (z (if alone (state-words! s) (kept-texts! s kept))))
+                  s)))
+            (s (still))
             (table (%load s STILL-USED))
             (at (%add (%load s 2) table))
-            (low
-              (if (head? whole (quote lowered))
-                (kid (kid whole 1) 1)
-                (lower-by (if (%eq? dir "") code-made (code-kept-in dir))
-                  (if (%null? imports) whole (list (quote world) imports whole)) (if alone own state) at code ranks))))
-       (if (head? low (quote qs-error)) (fail (kid low 1)) (image-laid s low (PlaceOf code table at print key)))))))
+            (laid (fn (low) (image-laid (still) low (PlaceOf code table at print key)))))
+       (if (head? whole (quote lowered))
+         (give (fn (order) (laid (kid (kid whole 1) 1))))
+         (let ((r
+                 (lower-by (if (%eq? dir "") code-made (code-kept-in dir))
+                   (if (%null? imports) whole (list (quote world) imports whole)) (if alone own state) at code
+                   (fn (lay) (give (fn (order) (laid (lay order))))))))
+           (if (head? r (quote qs-error)) (fail (kid r 1)) r)))))))
 (define (image-laid s low laid) (-> (Still data PlaceOf) Image)
   (fills s)
   (match laid
@@ -209,21 +214,23 @@
                  (%sys-show (list rows (paged-end (%add code n)) (paged-end (%add base used)) key (texts-made s 0))))
                (sym-part low 6)))))))))
 (define IMAGE-MAGIC 4059512740342811473)
-(define (image-made in dir) (-> (data sym) Image)
-  (image-of (kid in 0) (int-part in 1) (kid in 3)
-    (%cons (quote main) (map (fn (x) (name-in-term (unquoted x))) (all-kids (kid in 2)))) dir))
+(define IN-TURN (quote (0)))
 (define (unquoted x) (-> (data) data) (if (head? x (quote quote)) (kid x 1) x))
 (define (image-file! in out) (-> (sym sym) _)
-  (image-written (kid (%sys-parse (file-text in)) 0) (word-first (kids-from (%sys-args) 3)) out))
-(define (image-written in dir out) (-> (data sym sym) _)
+  (image-written (kid (%sys-parse (file-text in)) 0) (word-first (kids-from (%sys-args) 3)) out (fn () (quote ()))))
+(define (image-written in dir out shown) (-> (data sym sym (-> () (seq int))) _)
   (let ((made
           (reset
-            (match (image-made in dir)
-              ((Image bytes map links parts)
-               (Done
-                 (written-all (list (%cons "" bytes) (%cons ".map" map) (%cons ".links" links) (%cons ".parts" parts))
-                   out)))))))
+            (Done
+              (image-of (kid in 0) (int-part in 1) (kid in 3) dir
+                (fn (laid)
+                  (let* ((write (fn (order) (image-saved (laid order) out))) (first (write IN-TURN)))
+                    (if (%eq? first 0) (let ((order (shown))) (if (%null? order) 0 (write order))) first))))))))
     (match made ((Done v) v) ((Failed why) (%cons (quote error) (%sys-show why))))))
+(define (image-saved made out) (-> (Image sym) data)
+  (match made
+    ((Image bytes map links parts)
+     (written-all (list (%cons "" bytes) (%cons ".map" map) (%cons ".links" links) (%cons ".parts" parts)) out))))
 (define (file-text f) (-> (sym) sym) (let ((t (%sys-read f))) (if (%null? t) (fail (list (quote cannot-read) f)) t)))
 (define (written-all fs out) (-> ((seq (pair sym sym)) sym) data)
   (cond

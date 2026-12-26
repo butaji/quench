@@ -11,7 +11,7 @@
                     (%sys-write
                       (%symcat (%symcat (quote unit.) (%sys-show (%hash (%sys-show program))))
                         (%symcat (quote .) (%sys-show at)))
-                      (%sys-show (lower program st at code (quote (none)))))))
+                      (%sys-show (lower program st at code (quote (0)))))))
                  (lower program st at code ranks)))))
     lower))
 (define (told-spec spec) (-> (data) data)

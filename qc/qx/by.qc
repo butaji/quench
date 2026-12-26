@@ -1,15 +1,8 @@
 (define (BY-LAST) (-> () str) (%symcat (dir-of (EXE)) "qx-by/"))
 (define (printer-key) (-> () str)
-  (itos
-    (hashes
-      (app (PRINTER-FILES)
-        (app (START-FILES) (list (in-root "qc/kernel/image.order") (in-root "qc/qx/by.qc") (in-root "qc/qx/elf.qc"))))
-      7)))
+  (itos (hashes (app (PRINTER-FILES) (app (START-FILES) (list (in-root "qc/qx/by.qc") (in-root "qc/qx/elf.qc")))) 7)))
 (define (LOWERER) (%seg-ask))
-(define (by-key) (-> () str)
-  (itos
-    (hashes (app (DRIVER) (in-roots (app (PRINTER-FILES) (app (FILES (quote start)) (list "qc/kernel/image.order")))))
-      7)))
+(define (by-key) (-> () str) (itos (hashes (app (DRIVER) (in-roots (app (PRINTER-FILES) (FILES (quote start))))) 7)))
 (define (STARTER) (-> () str) (%symcat (by!) "by.quench"))
 (define (QX) (-> () (seq str)) (list (STARTER) (%symcat (by!) "driver.img") (EXE) (HOME-DIR)))
 (define (by!) (-> () str)
@@ -83,11 +76,7 @@
     (if
       (wrote? in
         (cat
-          (app
-            (list "(" (%sys-show world) " " (itos (fingerprint)) " (\""
-              (joined (keep (fn (l) (< 0 (%byte-len l))) (lines-of (read-text (in-root "qc/kernel/image.order"))))
-                "\" \"")
-              "\") ")
+          (app (list "(" (%sys-show world) " " (itos (fingerprint)) " () ")
             (app (if (if (pair? world) #t (own-under? program)) whole (under-prelude whole)) (list ")")))))
       0
       (fail (%symcat "cannot write " in)))))

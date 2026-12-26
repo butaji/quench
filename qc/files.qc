@@ -65,6 +65,10 @@
  (js-joiner js-parser qc/kernel/syntax/js-join.qc)
  (start qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/start-main.qc)
  (ready qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/ready-main.qc)
+ (seen qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/cut.qc qc/kernel/seen.qc
+   qc/kernel/seen-main.qc)
+ (trained qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc qc/kernel/lib/linux.qc
+   qc/kernel/lib/host.qc qc/kernel/lib/run.qc qc/qx/text.qc qc/qx/trained.qc)
  (cut qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/cut.qc qc/kernel/cut-main.qc)
  (types js-parser qc/types/type.qc qc/types/text.qc qc/types/pick.qc qc/types/bound.qc qc/types/claim.qc
    qc/types/path.qc qc/types/range.qc qc/types/key.qc qc/types/free.qc qc/types/expr.qc qc/types/later.qc
