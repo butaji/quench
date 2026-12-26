@@ -881,14 +881,11 @@
 (gc-point (fn () (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (gc-pause))))
 ;; With the collector stopped there is nothing to ask for: the room at hand would go for nothing.
 (gc-pause (fn () (if (if (%eq (gc-st S-QUIET) 0) (%lt (gc-filled) (gc-st S-BUDGET)) 1) 0 (gc-now))))
+;; One that the program did not ask for: what steps made stays out of its count.
+(gc-full (fn () (let ((all (gc-set S-MINORS 0)) (due (gc-set S-SPENT (gc-st S-BUDGET)))) (gc-now))))
 (heap-full!
   (fn ()
-    (let ((quiet (gc-st S-QUIET))
-          (on (gc-set S-QUIET 0))
-          (all (gc-set S-MINORS 0))
-          (due (gc-set S-SPENT (gc-st S-BUDGET)))
-          (r (gc-now))
-          (steps (gc-set S-STEPS 0)))
+    (let ((quiet (gc-st S-QUIET)) (on (gc-set S-QUIET 0)) (r (gc-full)) (steps (gc-set S-STEPS 0)))
       (gc-set S-QUIET quiet))))
 ;; A program's image is sealed: what lives in it is marked for good, lies below the heap and is never traced again. A
 ;; bit for each word says which
@@ -1268,8 +1265,8 @@
           (own (gc-set S-STEP-NEW (%add (gc-st S-STEP-NEW) (gc-larger 0 (%sub (gc-used) used)))))
           (back (gc-repaid was))
           (rel
-            (if (%lt (gc-st S-FLOOR) MIN-BUDGET)
-              (if (%lt (gc-larger 131072 (%shr (gc-own-live) 2)) (%sub (gc-given-out) given)) (heap-full!) 0)
+            (if (if (%eq (gc-st S-QUIET) 0) (%lt (gc-st S-FLOOR) MIN-BUDGET) #f)
+              (if (%lt (gc-larger 131072 (%shr (gc-own-live) 2)) (%sub (gc-given-out) given)) (gc-full) 0)
               0))
           (on (if (%ptr? h) (heap-on-ready! h) 0)))
       r)))
