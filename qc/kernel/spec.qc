@@ -120,8 +120,7 @@
     (quote apart)
     (begin
       (ask! st (list (quote tick)))
-      (%symbytes
-        (%cons base (line-digits (%load st R-LINE) (%cons 37 (digits-on (%load st R-NCTR) (quote ())))))))))
+      (%symbytes (%cons base (line-digits (%load st R-LINE) (%cons 37 (digits-on (%load st R-NCTR) (quote ())))))))))
 (define (line-digits l rest) (if (%lt 0 l) (digits-on l rest) rest))
 (define (ctor-name? x) (case (%symbyte x 0) ((33 61 64) #t) (else #f)))
 (define (marked-name? x) (case (%symbyte x 0) ((33 38 58 61 64) #t) (else #f)))
