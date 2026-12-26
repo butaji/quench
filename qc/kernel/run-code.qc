@@ -23,7 +23,8 @@
 (data (SpecTab bare) (SpecRows (words (block (rest (or (lits 0) (seq (pair sym Spec))))))))
 (data (Spec state)
   (Spec (name sym) (key sym) (params (seq sym)) (gives RFact) (const (or nil RVal)) (done (or bool int))
-    (quiet (or bool int)) (after (seq (pair sym RVal))) (reads (seq (pair int (seq sym))))))
+    (quiet (or bool int)) (after (seq (pair sym RVal))) (reads (seq (pair int (seq sym))))
+    (ends (seq RFact))))
 (define (code-size c) (-> (Code) int)
   (match c
     ((Plain _) 1)

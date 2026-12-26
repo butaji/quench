@@ -252,6 +252,7 @@
       (told-after! r c key (%load s 7))
       (%store s 8 (read-from c v (told-names us)))
       (%store s 6 (pure-term? (%car z)))
+      (%store s 9 (map (fn (u) (fact-of r c u)) us))
       (%store r RN-FNS (%cons (%cons (%load s 0) (list (quote fn) (%load s 2) (%car z))) (%load r RN-FNS)))
       s)))
 (define (spec-new! r cx f as key told holes fs)
@@ -265,7 +266,7 @@
          (m (vals-of (hole-map holes us)))
          (s
            (Spec (%symcat (plain-name at) (%symcat "%u%" (%sys-show n))) key ps (fact-at (%load r RN-GIVES) key)
-             (quote ()) #f #f (quote ()) (quote ())))
+             (quote ()) #f #f (quote ()) (quote ()) (quote ())))
          (_ (tab-set (%load r RN-SPECS) key s))
          (_ (variant-counted! r (%symcat (sorts-named r cx f as) (count-text told))))
          (_ (%store c CX-STACK (list at)))
@@ -291,6 +292,17 @@
       ((Un x _ _ _ _) (%cons (%cons x (%car us)) (hole-map (%cdr hs) (%cdr us))))
       (else (hole-map (%cdr hs) (%cdr us))))
     (quote ())))
+(define (ends-back! r cx vs fs) (-> (Run Cx (seq RVal) (seq RFact)) int)
+  (changes r cx)
+  (if (if (pair? vs) (pair? fs) #f)
+    (begin
+      (match (%car vs)
+        ((Un x _ _ _ _)
+         (let* ((was (fact-of r cx (%car vs))) (now (fact-meet was (%car fs))))
+           (if (if (nothing? now) #t (same-fact? was now)) 0 (told-one! r cx x now))))
+        (else 0))
+      (ends-back! r cx (%cdr vs) (%cdr fs)))
+    0))
 (define (spec-call r cx s f as given) (-> (Run Cx Spec RVal (seq RVal) (seq (pair sym RVal))) RVal)
   (changes r cx)
   (let ((k (%load s 4)) (done (%load s 5)))
@@ -305,7 +317,7 @@
         (begin
           (now-known! cx (left-by r cx s))
           (refs-back! r cx (left-rows r s) (app vs (list1 v)))
-          (if done (reads-back! r cx (%load s 8) vs v) 0)
+          (if done (begin (reads-back! r cx (%load s 8) vs v) (ends-back! r cx vs (%load s 9))) 0)
           (cond
             ((nothing? (%load s 3)) (Gone))
             ((if done (block? k) #f) k)
