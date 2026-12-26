@@ -285,7 +285,7 @@
     (if (pair? (%car v))
       (match (%car v)
         ((GuestTrap why) (if (%eq? why ASKS-NODE) (rethrow v) (trapped-here why)))
-        ((GuestThrow x) (exception-here x))
+        ((GuestThrow x) ((world-guest (cur-world)) x))
         (else (%cdr v)))
       v)
     v))

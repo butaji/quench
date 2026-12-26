@@ -82,7 +82,8 @@
     (waiters (seq Waiter) world-waiters) (host (or JSObject nil)) (heat (or Heat nil) world-heat) (waits (seq Wait))
     (built-ins (seq (pair sym JSObject))) (act (or Act nil) world-act) (caller (or JSObject Sentinel) world-caller)
     (reify (-> (Act) JSValue) world-reify) (link Link) (learned Learning world-learned) (spec (or Trial nil) world-spec)
-    (asked (or (NameMap bool) nil) world-asked) (openers (seq (pair sym (-> (Realm) JSObject))) world-openers)))
+    (asked (or (NameMap bool) nil) world-asked) (openers (seq (pair sym (-> (Realm) JSObject))) world-openers)
+    (bigs (-> (sym BigInt BigInt) BigInt) world-bigs) (guest (-> (Guest) JSValue) world-guest)))
 (data (Link state) (Link (live bool)))
 (data Act
   (Act (callee JSObject act-callee) (count (or int (seq JSValue))) (a JSValue) (b JSValue) (c JSValue)
