@@ -202,26 +202,25 @@
   (changes g)
   (begin (byte! g MAP-CODE) (four! g (if more (%or n (%shl 1 31)) n))))
 ;; The size of the frame is known when all of the function is written.
+(define (map-patch! bytes at words tag save-bits) (-> (sym int int int int) int)
+  (let ((low (%or (%shl words 2) tag)))
+    (begin
+      (if (%lt words (%shl 1 MAP-SIZE-BITS)) 0 (fail (quote frame-too-big)))
+      (%byte-set bytes at (%and low 255))
+      (%byte-set bytes (%add at 1) (%or (%and (%symbyte bytes (%add at 1)) 128) (%shr low 8)))
+      (if (%lt save-bits 0)
+        0
+        (begin (%byte-set bytes (%add at 2) (%or (%and (%symbyte bytes (%add at 2)) 240) save-bits)) 0)))))
+(define (maps-patch! g framed unframed tag save-bits) (-> (Gx int int int int) int)
+  (let ((bytes (%load g G-BYTES)))
+    (each (fn (m) (map-patch! bytes (%car m) (if (frame-of (%cdr m)) framed unframed) tag save-bits))
+      (%load g G-MAPS))))
 (define (maps-sized! g way needs frame saves) (-> (Gx int truth int int) int)
-  (each
-    (fn (m)
-      (let* ((words
-               (cond
-                 ((if (%eq way 1) (not needs) #f) (%add saves (%shr frame 3)))
-                 ((frame-of (%cdr m))
-                  (if (arm64?) (if (%eq way 1) (%shr frame 3) (%add (%shr frame 3) 1)) (%shr frame 3)))
-                 (else 0)))
-             (low (%or (%shl words 2) (cond ((if (%eq way 1) needs #f) MAP-HELPER) ((%eq way 2) MAP-ENTRY) (else 0))))
-             (bytes (%load g G-BYTES))
-             (at (%car m)))
-        (begin
-          (if (%lt words (%shl 1 MAP-SIZE-BITS)) 0 (fail (quote frame-too-big)))
-          (%byte-set bytes at (%and low 255))
-          (%byte-set bytes (%add at 1) (%or (%and (%symbyte bytes (%add at 1)) 128) (%shr low 8)))
-          (if (if (%eq way 1) needs #f)
-            (begin
-              (%byte-set bytes (%add at 2)
-                (%or (%and (%symbyte bytes (%add at 2)) 240) (if (arm64?) (%add saves 1) saves)))
-              0)
-            0))))
-    (%load g G-MAPS)))
+  (let ((w (%shr frame 3)) (a64 (if (arm64?) 1 0)))
+    (case way
+      ((1)
+       (if needs
+         (maps-patch! g w 0 MAP-HELPER (%add saves a64))
+         (let ((leaf (%add saves w))) (maps-patch! g leaf leaf 0 -1))))
+      ((2) (maps-patch! g (%add w a64) 0 MAP-ENTRY -1))
+      (else (maps-patch! g (%add w a64) 0 0 -1)))))
