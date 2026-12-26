@@ -55,8 +55,8 @@
   (if (dyn? a)
     0
     (begin
-      (map (fn (l) (if (extern-top? fx l) 0 (set-bit fx l LIFTED))) (cadr a))
-      (map (fn (s) (force-site fx s)) (caddr a)))))
+      (each (fn (l) (if (extern-top? fx l) 0 (set-bit fx l LIFTED))) (cadr a))
+      (each (fn (s) (force-site fx s)) (caddr a)))))
 (define (force-site fx s)
   (if (set-bit fx s FORCED)
     (begin
@@ -127,7 +127,7 @@
   (if (%eq (%load (%load (%load fx COLS) ENCL) id) 0)
     0
     (let ((a (rd fx (%load (%load fx AVS) A1) id))) (if (dyn? a) 0 (%eq (cadddr a) 0)))))
-(define (gen-unbounded fx ids) (map (fn (x) (if (unbounded? fx x) (if (top-fn? fx x) 0 (to-dyn fx x)) 0)) ids))
+(define (gen-unbounded fx ids) (each (fn (x) (if (unbounded? fx x) (if (top-fn? fx x) 0 (to-dyn fx x)) 0)) ids))
 (define (grown fx ps nodes)
   (if (if (%null? ps) 1 (%null? nodes))
     (quote ())
@@ -285,7 +285,7 @@
     (begin (force fx (ae fx root 0)) (used-again fx 0 root))
     (let ((info (%load (%load fx INFO) l)))
       (begin
-        (if (bit? fx l LIFTED) (map (fn (id) (to-dyn fx id)) (%car info)) 0)
+        (if (bit? fx l LIFTED) (each (fn (id) (to-dyn fx id)) (%car info)) 0)
         (let ((r (upd fx A1 l (ae fx (cadr info) 0))))
           (begin (if (bit? fx l LIFTED) (force fx r) 0) (used-again fx l (cadr info))))))))
 (define (all-bounded fx ids) (if (%null? ids) 1 (if (unbounded? fx (%car ids)) 0 (all-bounded fx (%cdr ids)))))
@@ -304,7 +304,7 @@
     ((%eq? h (quote %car)) (ae-sel-again fx s (item as 0) (%load (%load fx AVS) A1)))
     ((%eq? h (quote %cdr)) (ae-sel-again fx s (item as 0) (%load (%load fx AVS) A2)))
     (else (ae-flat fx h s as))))
-(define (dop fx s as) (begin (set-bit fx s DOP) (map (fn (a) (force fx a)) as) DYN))
+(define (dop fx s as) (begin (set-bit fx s DOP) (each (fn (a) (force fx a)) as) DYN))
 (define (ae-cons fx s as)
   (if (if (bit? fx s FORCED) (if (ungiven? fx) (if (bit? fx s MANY) (not (bit? fx s SPINE)) #f) #f) #f)
     (if (%eq (statics-now? fx as) 1) (ae-pair fx s as) (dop fx s as))
@@ -419,10 +419,10 @@
 (define (ae-call fx c f as ctx nodes)
   (cond
     ((if (dyn? f) (begin (if (set-bit fx c DCALL) (note-why fx c f as) 0) 1) (bit? fx c DCALL))
-     (begin (no-targets fx c) (force fx f) (map (fn (a) (if (dyn? f) (force fx a) (hand fx a))) as) DYN))
+     (begin (no-targets fx c) (force fx f) (each (fn (a) (if (dyn? f) (force fx a) (hand fx a))) as) DYN))
     ((if (%null? (cadr f)) #t (any-bot? as)) BOT)
     ((extern-call? fx f as)
-     (begin (note-why fx c f as) (set-bit fx c DCALL) (no-targets fx c) (map (fn (a) (hand fx a)) as) DYN))
+     (begin (note-why fx c f as) (set-bit fx c DCALL) (no-targets fx c) (each (fn (a) (hand fx a)) as) DYN))
     (else
       (begin
         (let ((was (%load (%load (%load fx AVS) A1) c))) (if (if (%eq? was f) 1 (equal? was f)) 0 (av-at! fx A1 c f)))
@@ -733,9 +733,9 @@
 (define (ae-at fx h s as ctx)
   (let ((ss (blk-sites fx (item as 0))))
     (cond
-      ((if (%null? ss) 1 (%eq (here-ok? fx as ctx) 0)) (begin (map (fn (x) (upd fx A1 x DYN)) ss) (ae-op fx h s as)))
+      ((if (%null? ss) 1 (%eq (here-ok? fx as ctx) 0)) (begin (each (fn (x) (upd fx A1 x DYN)) ss) (ae-op fx h s as)))
       ((%eq? h (quote %load)) (fold (fn (x acc) (join fx acc (rd fx (%load (%load fx AVS) A1) x))) BOT ss))
-      ((%eq? h (quote %store)) (begin (map (fn (x) (upd fx A1 x (item as 2))) ss) (item as 2)))
+      ((%eq? h (quote %store)) (begin (each (fn (x) (upd fx A1 x (item as 2))) ss) (item as 2)))
       (else NUM))))
 (define (here-ok? fx as ctx)
   (if (%eq ctx 1) 0 (if (nonlinear? fx (%load (%load fx NUMS) CUR)) 0 (if (any? dyn? (rest-of as)) 0 1))))

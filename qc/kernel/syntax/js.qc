@@ -118,6 +118,8 @@
        ((Unaided as) (alone (%lt -1 (%find src "await" 0)) (parsed src name (Named as) #f)))))
     (else (parsed src name goal (%eq? name "unit")))))
 (define (server s) (-> (Script) Script) (match s ((Script body _ _) (if (serves? body) s (Failed ASKS-NODE))) (else s)))
+(define (statements-of src) (-> (sym) (seq Tree))
+  (match (parsed src "" (quote script) #f) ((Script body _ _) body) (else (quote ()))))
 (define (alone waits s) (-> (truth Script) Script) (alone-script waits s))
 (define (again src cx at) (-> (sym int int) Script)
   (reset

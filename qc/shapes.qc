@@ -3160,7 +3160,9 @@
        (pair aterm
          (pair ints
            (pair (seq binding-mode)
-             (pair lift-plan (pair whole-mode (pair int (pair result-mode (or nil (pair sym nil))))))))))))
+             (pair lift-plan
+               (pair whole-mode
+                 (pair int (pair result-mode (or nil (pair (or (lits 0) sym) (or nil (pair (seq sym) nil))))))))))))))
  (type longs (block (rest int)))
  (type usedmap (or nil (pair int int) (block (rest usedmap))))
  (type lastb (block longs longs longs longs usedmap))
