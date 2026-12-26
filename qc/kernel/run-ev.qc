@@ -308,8 +308,7 @@
   (match a
     ((Arm c v)
      (if (gone? v)
-       (let ((rows (%load c CX-ROWS)))
-         (if (pair? rows) (rows-around (%cdr rows) (cadr (%car rows))) (quote (quote ()))))
+       (gone-rows c)
        (let ((t (if value? (lift-now r c v) (quote (quote ()))))) (rows-around (%load c CX-ROWS) t))))))
 (define (arm-live? a) (-> (Arm) truth) (match a ((Arm _ v) (not (gone? v)))))
 (define (arm-emptied a void) (-> (Arm truth) Arm) (match a ((Arm c _) (if (if void (arm-live? a) #f) (Arm c NIL) a))))
@@ -363,7 +362,7 @@
           (each
             (fn (p)
               (if (un-of? (%cdr p) x) (begin (%store cx CX-FLOW (names-put (%load cx CX-FLOW) (%car p) now)) 0) 0))
-            (map-rows (%load cx CX-FLOW) (quote ())))
+            (names-pairs (%load cx CX-FLOW) (quote ())))
           0))
        (else 0)))
     (else 0)))
