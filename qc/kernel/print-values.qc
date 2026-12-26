@@ -239,6 +239,14 @@
   (if (pair? ws)
     (let ((a (%load (%car (%car ws)) B-AT))) (last-back (%cdr ws) k (if (%le k a) (max-int a got) got)))
     got))
+(define (known-first! vs ways k back) (-> (Vs (seq (pair Blk PrintEdge)) int int) int)
+  (changes vs)
+  (let ((kills (if (%lt back 0) 0 (turn-kills vs ways k))))
+    (begin
+      (%store vs VS-HELD (known-before vs ways k kills))
+      (%store vs VS-WAIT (quote ()))
+      (%store vs VS-LEAD (if (if (%lt back 0) #f (%le kills KILLS-BYTES)) (lead-of ways k) (quote ())))
+      (if (%lt back 0) (partly-known! vs ways k) 0))))
 (define (run-block! vs b k) (-> (Vs Blk int) int)
   (changes vs b)
   (if (not (%load b B-SEEN))
@@ -248,12 +256,7 @@
            (body (%load b B-BODY)))
       (begin
         (if (if (%lt back 0) (%lt 0 k) #f) (same-given! (%load b B-PARAMS) 0 ways) 0)
-        (let ((kills (if (%lt back 0) 0 (turn-kills vs ways k))))
-          (begin
-            (%store vs VS-HELD (known-before vs ways k kills))
-            (%store vs VS-WAIT (quote ()))
-            (%store vs VS-LEAD (if (if (%lt back 0) #f (%le kills KILLS-BYTES)) (lead-of ways k) (quote ())))
-            (if (%lt back 0) (partly-known! vs ways k) 0)))
+        (known-first! vs ways k back)
         (let ((split
                 (if (if (%lt back 0) (one? ways) #f)
                   (learned-way! vs (%car (first-of ways)) (%cdr (first-of ways)))
