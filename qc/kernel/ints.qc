@@ -98,7 +98,7 @@
   (let* ((n (len-from calls 0)) (next (tab-new n)) (ring (tab-new n)) (called (fn (x) (tab-list next x))))
     (begin (over (fn (c _) (match c ((CallAt from to _) (begin (tab-set next from (%cons to (called from))) 0)))) 0 calls)
            (over (fn (xs i) (begin (if (goes-round? xs called) (over (fn (x _) (begin (tab-set ring x i) 0)) 0 xs) 0) (%add i 1))) 1
-                 (rings-by (map (fn (c) (match c ((CallAt from _ _) from))) calls) called))
+                 (rings-by n (map (fn (c) (match c ((CallAt from _ _) from))) calls) called))
            (keep (fn (c) (match c ((CallAt from to _) (let ((r (hm-or ring to 0))) (if (%eq r 0) #t (%eq r (hm-or ring from 0))))))) calls))))
 (define (settled-raws at calls made mine) (-> ((Tab (or int sym) (seq sym)) (seq CallAt) (seq sym) (seq sym)) (Tab (or int sym) int))
   (let* ((raw (marked (app mine made)))

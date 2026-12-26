@@ -64,7 +64,7 @@
   (cond ((%null? bs) (quote ())) ((%null? (%cdr bs)) (list1 bs))
         (else
           (let* ((at (exprs-in-binds bs))
-                 (names (rings-by (map bind-name bs) (fn (v) (free-names (fn (x) (if (pair? (tab-get at x)) x (quote ()))) (expr-at at v) (quote ()) (quote ()))))))
+                 (names (rings-by (len bs) (map bind-name bs) (fn (v) (free-names (fn (x) (if (pair? (tab-get at x)) x (quote ()))) (expr-at at v) (quote ()) (quote ()))))))
             (map (fn (ns) (map (fn (n) (Bind n (expr-at at n))) ns)) names)))))
 (define (check-ring! st bs) (-> (State (seq Bind)) int)
   (let* ((closed (keep (fn (b) (bind-closed? st b)) bs)) (free (free-var! st (quote raised) 0 (quote ()))))

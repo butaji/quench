@@ -471,15 +471,16 @@
 ;; What can run more than once: all that is reached from a function on a ring of calls. All else is cold: it runs once at most, so its code is short, not fast.
 ;; A call of a value reaches every function that is somewhere used as a value and takes as many arguments: such a call is a node of its own between them.
 (define (hot-fns e n) (-> (Expr int) (Tab (or int sym) int))
-  (let* ((defs (tab-new (%shr n 2))) (hot (tab-new (%shr n 2))) (goes (tab-new (%shr n 2))) (roots (syms-of defs e (quote ()))) (_ (values-met! defs goes (quote %main) e)) (_ (fns-met! defs goes roots))
+  (let* ((defs (tab-new (%shr n 2))) (hot (tab-new (%shr n 2))) (goes (tab-new (%shr n 2))) (roots (defined-in defs (syms-of defs e (quote ())))) (_ (values-met! defs goes (quote %main) e)) (_ (fns-met! defs goes roots))
          (refs (fn (x) (tab-list goes x))))
-    (begin (each (fn (ring) (if (goes-again? ring refs hot) (each (fn (x) (begin (tab-set hot x 1) (each (fn (y) (tab-set hot y 1)) (refs x)))) ring) 0)) (rev (rings-by roots refs)))
+    (begin (each (fn (ring) (if (goes-again? ring refs hot) (each (fn (x) (begin (tab-set hot x 1) (each (fn (y) (tab-set hot y 1)) (refs x)))) ring) 0)) (rev (rings-by (%shr n 2) roots refs)))
            hot)))
 (define (goes-to! goes x ys) (-> ((Tab sym (seq sym)) sym (seq sym)) int) (fills goes) (begin (tab-set goes x (app ys (tab-list goes x))) 0))
 (define (call-node n) (-> (int) sym) (%symcat (quote "%call/") (%sys-show n)))
+(define (defined-in defs xs) (-> ((Tab sym Expr) (seq sym)) (seq sym)) (keep (fn (x) (pair? (tab-get defs x))) xs))
 (define (fns-met! defs goes xs) (-> ((Tab sym Expr) (Tab sym (seq sym)) (seq sym)) int) (fills defs goes)
   (if (%null? xs) 0
-      (let* ((x (%car xs)) (d (if (pair? (tab-get goes x)) 0 (tab-get defs x))) (b (if (pair? d) (match (%cdr d) ((Fun _ b) b) (else (%cdr d))) (Lit 0))) (next (if (pair? d) (syms-of defs b (quote ())) (quote ()))))
+      (let* ((x (%car xs)) (d (if (pair? (tab-get goes x)) 0 (tab-get defs x))) (b (if (pair? d) (match (%cdr d) ((Fun _ b) b) (else (%cdr d))) (Lit 0))) (next (if (pair? d) (defined-in defs (syms-of defs b (quote ()))) (quote ()))))
         (begin (if (pair? d) (begin (goes-to! goes x next) (values-met! defs goes x b)) 0) (fns-met! defs goes (app next (%cdr xs)))))))
 ;; The calls of values in what X does, and the functions that it uses as values.
 (define (values-met! defs goes x e) (-> ((Tab sym Expr) (Tab sym (seq sym)) sym Expr) int) (fills goes)

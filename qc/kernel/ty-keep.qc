@@ -47,7 +47,7 @@
                      (if (%null? ns) acc (let* ((binds (map (fn (n) (Bind n (expr-at at n))) ns)) (i (len-of-units acc))
                             (u (unit (%car ns) binds (concat-map refs ns) (map (fn (n) (list3 (sig-of n) (count-at texts n) (told-in (raw-of (expr-at at n))))) ns) i)))
                        (begin (each (fn (n) (%store rows (hash-slot rows n) (tab-with rows n (%cons i (%load u 2))))) ns) (%cons u acc)))))
-                   (quote ()) (rings-by (map bind-name bs) (fn (x) (keep (fn (y) (if (pair? (tab-get at y)) (%eq (count-at how y) OPEN) #f)) (refs x)))))))
+                   (quote ()) (rings-by (len bs) (map bind-name bs) (fn (x) (keep (fn (y) (if (pair? (tab-get at y)) (%eq (count-at how y) OPEN) #f)) (refs x)))))))
         (rev (%cons (unit MAIN-UNIT (quote ()) (all-free main) (let ((sig (sig-text st (quote main))) (body (raw-of main))) (list3 sig (text-key body) (told-in (list2 sig body)))) (len-of-units made)) made))))))
 (define (len-of-units us) (-> ((seq Unit)) int) (if (%null? us) 0 (%add 1 (%load (%car us) 4))))
 (define (ints-at t i) (-> (Links int) (seq int)) (or-none (%load t i)))
