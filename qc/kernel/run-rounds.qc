@@ -27,9 +27,9 @@
   (let* ((old (block? was)) (facts (fn (i) (if old (%load was i) (quote ())))))
     (if old
         (Run (%load was RN-FIELDS) (%load was RN-LATE) (%load was RN-GIVES) (%load was RN-WRITES) (%load was RN-PASSED) (%load was RN-LOOPS) (%load was RN-WIDE) (%load was RN-KEPT) (%load was RN-BORN) 0
-             (tab-new 8192) 0 0 (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 256) (quote ()) (tab-new 256) (quote ()) (quote ()) (tab-new 1024) (tab-new 1024) (quote ()) (quote ()) (quote ()) (tab-new 8192) (tab-new 1024) (tab-new 1024) #f (tab-new 8192) (%add 1 (%load was RN-ROUND)) (tab-new 1024) (%load was RN-CODE) (%load w 2) (%load w 4) (tab-new 256) "" (%load was RN-WANTS) (tab-new 64) (quote ()) (tab-new 256) (%load was RN-IDS) (%load was RN-LAYOUTS) (tab-new 1024))
+             (tab-new 8192) 0 0 (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 256) (quote ()) (tab-new 256) (quote ()) (quote ()) (tab-new 1024) (tab-new 1024) (quote ()) (quote ()) (quote ()) (tab-new 8192) (tab-new 1024) (tab-new 1024) #f (tab-new 8192) (%add 1 (%load was RN-ROUND)) (tab-new 1024) (%load was RN-CODE) (%load w 2) (%load w 4) (tab-new 256) "" (%load was RN-WANTS) (tab-new 64) (quote ()) (tab-new 256) (%load was RN-IDS) (%load was RN-LAYOUTS) (tab-new 1024) (tab-new 1024))
         (Run (tab-new 4096) (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 256) (tab-new 256) (tab-new 1024) (tab-new 256) 0
-             (tab-new 8192) 0 0 (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 256) (quote ()) (tab-new 256) (quote ()) (quote ()) (tab-new 1024) (tab-new 1024) (quote ()) (quote ()) (quote ()) (tab-new 8192) (tab-new 1024) (tab-new 1024) #f (tab-new 8192) 1 (tab-new 1024) (lams-of w) (%load w 2) (%load w 4) (tab-new 256) "" (quote ()) (tab-new 64) (quote ()) (tab-new 256) (tab-new 8192) (quote ()) (tab-new 1024)))))
+             (tab-new 8192) 0 0 (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 1024) (tab-new 256) (quote ()) (tab-new 256) (quote ()) (quote ()) (tab-new 1024) (tab-new 1024) (quote ()) (quote ()) (quote ()) (tab-new 8192) (tab-new 1024) (tab-new 1024) #f (tab-new 8192) 1 (tab-new 1024) (lams-of w) (%load w 2) (%load w 4) (tab-new 256) "" (quote ()) (tab-new 64) (quote ()) (tab-new 256) (tab-new 8192) (quote ()) (tab-new 1024) (tab-new 1024)))))
 (define (lams-of w) (-> (Whole) LamTab) (let ((t (tab-new 8192))) (begin (each (fn (e) (match (%cdr e) ((Made l) (tab-set t (%car e) l)) (else 0))) (%load w 3)) t)))
 (data Round (Round (run Run) (cx Cx) (code data) (born (pair (seq (pair sym (pair data nil))) (seq (pair sym (pair data nil)))))))
 (define (run-round w was) (-> (Whole (or nil Run)) Round) (changes w was)
@@ -37,7 +37,7 @@
     (begin (%store r RN-MAIN cx)
       (each (fn (e) (match (%cdr e) ((Made l) (tab-set tops (%car e) (Fun l (quote ()) "" -1 (own-new)))) (else 0))) (%load w 3))
       (each (fn (e) (match (%cdr e) ((Made _) 0) (else (tab-set tops (%car e) (if (marked1? (%load w 2) (%car e)) (kept-row-now r cx (%car e) (%cdr e)) (ev r cx (quote ()) (%cdr e) #f)))))) (%load w 3))
-      (let* ((go (ev r cx (quote ()) (%load w 1) #f)) (c (cx-new r #t cx #f)) (z (within r c (fn () (calls r c go (quote ()) #f)))) (born (blocks-out! r cx (tab-new 1024) (quote ()) (quote ())))) (Round r cx (%car z) born)))))
+      (let* ((go (ev r cx (quote ()) (%load w 1) #f)) (c (cx-new r #t cx #f)) (z (within r c (fn () (calls r c go (quote ()) #f)))) (_ (told-dues! r "*")) (born (blocks-out! r cx (tab-new 1024) (quote ()) (quote ())))) (Round r cx (%car z) born)))))
 (define (kept-row-now r cx x c) (-> (Run Cx sym Code) RVal) (changes r cx)
   (match c ((Plain v) v) (else (begin (tab-set (%load r RN-SCOPES) x (%load cx CX-ID)) (Un x (list1 RK-ALL) (Quiet) (Quiet) -1)))))
 (define (facts-cleared! r) (-> (Run) Run) (changes r) (begin (%store r RN-FIELDS (tab-new 4096)) (%store r RN-LATE (tab-new 1024)) (%store r RN-GIVES (tab-new 1024)) (%store r RN-WRITES (tab-new 1024)) (%store r RN-PASSED (tab-new 1024)) r))
