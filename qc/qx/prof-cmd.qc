@@ -58,7 +58,7 @@
     (rev-onto (if (< i j) (%cons (%slice t i j) acc) acc) (quote ()))))
 (define (mix-value file root) (mix-run root (mix-input file)))
 (define (p1-bindings lang)
-  (let ((entry (last-of (forms-in (main-file (%sys-text lang))))))
+  (let ((entry (kid (bared (text-recipe (main-run lang))) 2)))
     (if (head-is? entry (quote let)) (kid entry 1) (fail "missing runtime bindings at language entry"))))
 (define (p1-parts file args) (parts-by (quote compiler) file args))
 (define (parts-by layer file args) (source-parts layer (source-of (lang-of file) file) args))
