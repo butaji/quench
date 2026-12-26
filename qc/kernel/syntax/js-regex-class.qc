@@ -47,7 +47,7 @@
   (match (rx-astral-unit g p) ((RxPair hi lo nx) (RxAtom hi lo nx))))
 (define (rx-class-node g neg els) (-> (RxEnv int (seq (or RxEl (pair (lits emoji) sym)))) Rx) (rx-items-node g neg (concat-map (fn (x) (rx-el-items x)) els)))
 (define (rx-el-items el) (-> ((or RxEl (pair (lits emoji) sym))) (seq (or (pair int int) (lits digit word) RxItem)))
-  (match el ((ElItems xs) xs) (else (quote ()))))
+  (arm ElItems el (quote ())))
 (define (rx-id-start? cp)
   (if (%lt cp 128) (if (alpha? cp) 1 (%eq cp 36)) (rx-in-ranges? cp RX-IDS)))
 (define (rx-id-part? cp)

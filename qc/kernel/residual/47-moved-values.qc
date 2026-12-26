@@ -1,4 +1,4 @@
-(define (put-at b i v) (let ((c (%copy b))) (begin (%store c i v) c)))
+(define (put-at b i v) (let* ((c (%copy b)) (_ (%store c i v))) c))
 (data (Nums (made nums)) (Nums (rest all int)))
 (sig nums (-> (int) Nums))
 (define (nums n) (%alloc n))

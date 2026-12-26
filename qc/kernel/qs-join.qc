@@ -4,7 +4,7 @@
 (define (joins-left t n bad) (-> (data int (Tab (or int sym) int)) (Tab (or int sym) int)) (fills bad)
   (let* ((at (tab-new n)) (lost (joins-lost t #t 1 at bad))) (if (%eq lost 0) (join-marks t (tab-new n) bad) (joins-left t n bad))))
 (define (join-marks t at bad) (-> (data (Tab (or int sym) int) (Tab (or int sym) int)) (Tab (or int sym) int)) (fills at)
-  (begin (each (fn (b) (let ((x (%car b))) (if (%eq (mark-of bad x 0) 1) 0 (tab-set at x 1)))) (fns-at t (quote ()))) at))
+  (begin (each (fn (b) (let ((x (%car b))) (if (%eq (hm-or bad x 0) 1) 0 (tab-set at x 1)))) (fns-at t (quote ()))) at))
 (define (fns-at t acc) (-> (data (seq (pair sym int))) (seq (pair sym int)))
   (cond ((atom? t) acc)
         ((%eq? (%car t) (quote let)) (fns-at (kid t 2) (over (fn (b out) (let ((e (kid b 1))) (if (head-is? e (quote fn)) (over (fn (x more) (%cons (%cons x 1) more)) (fns-at (kid e 2) out) (one-name (kid b 0))) (fns-at e out)))) acc (binds t))))
@@ -12,10 +12,10 @@
         ((%eq? (%car t) (quote fn)) (fns-at (kid t 2) acc))
         (else (over fns-at acc (all-kids (kids-from t 1))))))
 ;; AT holds the place each local one stands in: a place is one body, or one value of a let, whose ends all go to the same point. 0 is a function's own body, reached by no call that may stay.
-(define (join-lost! x bad) (-> (sym (Tab (or int sym) int)) int) (fills bad) (if (%eq (mark-of bad x 0) 1) 0 (begin (tab-set bad x 1) 1)))
+(define (join-lost! x bad) (-> (sym (Tab (or int sym) int)) int) (fills bad) (if (%eq (hm-or bad x 0) 1) 0 (begin (tab-set bad x 1) 1)))
 (define (join-seen x last d at bad) (-> (sym truth int (Tab (or int sym) int) (Tab (or int sym) int)) int) (fills bad)
-  (let ((from (mark-of at x -1))) (cond ((%lt from 0) 0) ((if last (%eq from d) #f) 0) (else (join-lost! x bad)))))
-(define (new-place at) (-> ((Tab (or int sym) int)) int) (fills at) (let ((n (%add 1 (mark-of at (quote %places) 1)))) (begin (tab-set at (quote %places) n) n)))
+  (let ((from (hm-or at x -1))) (cond ((%lt from 0) 0) ((if last (%eq from d) #f) 0) (else (join-lost! x bad)))))
+(define (new-place at) (-> ((Tab (or int sym) int)) int) (fills at) (let ((n (%add 1 (hm-or at (quote %places) 1)))) (begin (tab-set at (quote %places) n) n)))
 (define (joins-lost t last d at bad) (-> (data truth int (Tab (or int sym) int) (Tab (or int sym) int)) int) (fills at bad)
   (cond ((%eq? (%kind t) (quote sym)) (join-seen t #f d at bad))
         ((atom? t) 0)
@@ -31,7 +31,7 @@
   (if (%null? bs) 0
       (let* ((e (kid (%car bs) 1)) (x (name-in-term (kid (%car bs) 0)))
              (n (if (head-is? e (quote fn))
-                    (let* ((known (if lone (if (copies? (kid e 2)) (join-lost! x bad) 0) (join-lost! x bad))) (z (tab-set at x d)) (in (joins-lost (kid e 2) #t (if (%eq (mark-of bad x 0) 1) (new-place at) d) at bad)) (y (tab-set at x d))) (%add known in))
+                    (let* ((known (if lone (if (copies? (kid e 2)) (join-lost! x bad) 0) (join-lost! x bad))) (z (tab-set at x d)) (in (joins-lost (kid e 2) #t (if (%eq (hm-or bad x 0) 1) (new-place at) d) at bad)) (y (tab-set at x d))) (%add known in))
                     (joins-lost e #t (new-place at) at bad))))
         (%add n (joins-lost-binds (%cdr bs) lone d at bad)))))
 

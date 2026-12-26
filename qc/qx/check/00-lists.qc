@@ -4,7 +4,6 @@
 (data Want (WantRight) (WantFile) (WantTable (rows (seq (pair sym sym)))))
 (data Corpus (Corpus (name sym) (dir sym) (lang sym) (pick (or sym (seq sym))) (want Want) (tiers (seq sym)) (args (seq (or sym int))) (chunk (or sym nil)) (skip (or sym nil))))
 (define (prefix? p xs) (if (%null? p) #t (if (%null? xs) #f (if (= (%car p) (%car xs)) (prefix? (%cdr p) (%cdr xs)) #f))))
-(define (line bs) (if (%null? bs) bs (if (= (%car bs) 10) (quote ()) (%cons (%car bs) (line (%cdr bs))))))
 (define (lines bs) (if (%null? bs) 0 (+ (if (= (%car bs) 10) 1 0) (lines (%cdr bs)))))
 (define (sp) (text (quote (32))))
 (define (shorten s) (let ((bs (bytes s))) (if (< (len bs) 300) s (%symcat (text (take bs 300)) (quote ...)))))

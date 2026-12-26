@@ -1,4 +1,3 @@
-(define (summed xs acc) (-> ((seq int) int) int) (if (%null? xs) acc (summed (%cdr xs) (%add acc (%car xs)))))
 (define (nested n kept)
   (let* ((old (%cons 7 (quote ()))) (same old)
          (made (let outer ((i 0) (acc (quote ())))

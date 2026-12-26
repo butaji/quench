@@ -1,5 +1,4 @@
 (define (lines-of s) (split-on s 10 0 0 (quote ())))
-(define (out s) (%sys-out 1 s))
 (define (err xs) (%sys-out 2 (%symcat (cat xs) (nl))))
 (define (fail msg) (begin (err (list "qx: " msg)) (say-steps) (%exit 1)))
 (define (dec s i acc) (let ((c (%symbyte s i))) (if (if (< 47 c) (< c 58) #f) (dec s (+ i 1) (+ (* 10 acc) (- c 48))) acc)))

@@ -215,7 +215,7 @@
       (else (sum! g v op a y)))))
 (define (beside-reg a y) (-> (int Rm) Rm) (match y ((AtReg r) (AtMem a r 0 0)) ((AtImm k) (AtMem a NO-REG 0 k)) (else y)))
 (define (sum! g v op a y) (-> (Gx Ins sym int Rm) int) (changes g v)
-  (let* ((wish (%load v I-HINT)) (better (if (if (%eq wish NO-REG) #t (%eq wish a)) #f (if (vacant! g wish) (not (in-set? (g-num g GN-BUSY) wish)) #f))) (direct (match y ((AtMem _ _ _ _) #f) (else #t))))
+  (let* ((wish (%load v I-HINT)) (better (if (if (%eq wish NO-REG) #t (%eq wish a)) #f (if (vacant! g wish) (not (in-set? (g-num g GN-BUSY) wish)) #f))) (direct (not (arm? AtMem y))))
     (if (if (if (%eq? op (quote iadd)) direct #f) (if better #t (not (is-dead? g a))) #f)
         (let ((d (give! g v (if better wish NO-REG)))) (lea! g d (beside-reg a y)))
         (let ((d (give! g v a)))
@@ -243,7 +243,7 @@
   (if (%eq? (%load g G-SHIFTED) (i-a t))
       (let ((from (g-num g GN-SHIFT)) (at (g-num g GN-AT))) (if (either-equal? (i-cc t)) (if (%eq from at) #t (%eq (%add from at) 0)) (if (%le 12 (i-cc t)) (%eq from at) #f))) #f))
 (define (compare-code! g t x y wide) (-> (Gx Ins Rm Rm truth) int) (changes g)
-  (let ((whole (if wide #t (match y ((AtMem _ _ _ _) #t) (else (match x ((AtMem _ _ _ _) #t) (else #f)))))))
+  (let ((whole (if wide #t (match y ((AtMem _ _ _ _) #t) (else (arm? AtMem x))))))
     (match x
       ((AtReg r)
        (match y

@@ -5,7 +5,7 @@
 (define (key-word! w at index) (need! w (quote ()) at index (quote ())))
 (define (js-needs run) (-> (RunRec) (seq KeepIf))
   (let ((got (KeepIfs (quote ()))))
-    (begin (%seg-bind run (fn (u) (begin (%store got 0 (run-needs run)) (RawEnded (quote ()))))) (%load got 0))))
+    (begin (%seg-bind run (fn (u) (begin (%store got 0 (run-needs run)) (Ended (quote ()))))) (%load got 0))))
 (define (run-needs run) (-> (RunRec) (seq KeepIf))
   (match run
     ((RunRec _ r _ program _)
@@ -31,7 +31,7 @@
                    (begin (keys-needs! w (%load d DICT-KEYS) 0) (each (fn (e) (entry-needs! w v e)) (all-entries v))))
                0))
       0))
-(define (keys-needs! w ks i) (-> (Walk Keys int) int) (if (%lt i (%len ks)) (begin (if (sym? (%load ks i)) (key-word! w ks i) 0) (keys-needs! w ks (%add i 1))) 0))
+(define (keys-needs! w ks i) (-> (Walk (SlotsOf DictKey) int) int) (if (%lt i (%len ks)) (begin (if (sym? (%load ks i)) (key-word! w ks i) 0) (keys-needs! w ks (%add i 1))) 0))
 (define (slot-needs! w o b k i) (-> (Walk JSObject Slots JSKey int) int)
   (let ((x (%load b i)))
     (cond ((tag? x (quote accessor)) (pair-needs! w k (%cdr x)))

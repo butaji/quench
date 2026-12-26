@@ -228,7 +228,7 @@
         (if (spread-late? props) props (app plain (keep asks-this? props))))
       props))
 (define (spread-late? props) (-> ((seq Prop)) truth)
-  (if (pair? props) (match (%car props) ((SpreadProp _ _) (spread-late? (%cdr props))) (else (any? (fn (p) (match p ((SpreadProp _ _) #t) (else #f))) props))) #f))
+  (if (pair? props) (match (%car props) ((SpreadProp _ _) (spread-late? (%cdr props))) (else (any? (fn (p) (arm? SpreadProp p)) props))) #f))
 (define (literal-method env made v want) (-> (SEnv ST Expr (or nil ST)) ST)
   (match v
     ((FuncExpr _ ps body gen async _ _ _)

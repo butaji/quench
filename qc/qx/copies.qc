@@ -46,7 +46,7 @@
               (list (Def f (%sys-text name) (%sys-show c) (leaves body) (holed (%sys-show (shape-of c)) (quote ()) frees) frees)))))
         (if (%eq? (kid x 0) (quote sig)) (quote ()) (list (Def f "" "" 0 (quote ()) (atoms-of x (quote ()))))))))
 (define (atoms-of x acc) (-> (data (seq data)) (seq data)) (if (%eq? (%kind x) (quote list)) (atoms-in (rev-items x (quote ())) acc) (%cons x acc)))
-(define (atoms-in xs acc) (-> ((seq data) (seq data)) (seq data)) (if (pair? xs) (atoms-in (%cdr xs) (atoms-of (%car xs) acc)) acc))
+(define (atoms-in xs acc) (-> ((seq data) (seq data)) (seq data)) (fold atoms-of acc xs))
 (define (rev-items d acc) (-> (data (seq data)) (seq data))
   (if (%eq? (%kind d) (quote list)) (rev-items (%cdr d) (%cons (%car d) acc)) acc))
 (define (first-seen b as) (let ((bs (keep (fn (a) (tbl-has? b a)) as))) (tbl-of (rev-onto (zip-with (fn (a i) (%cons a i)) bs (range 0 (len bs))) (quote ())))))

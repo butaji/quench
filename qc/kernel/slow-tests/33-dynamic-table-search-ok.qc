@@ -1,3 +1,2 @@
-(define (mem? x xs) (cond ((%null? xs) #f) ((%eq? x (%car xs)) #t) (else (mem? x (%cdr xs)))))
-(define (has-key? x keys) (mem? x keys))
-(has-key? (quote b) (quote (a c)))
+(define (has-key? keys x) (if (mem? x keys) 1 0))
+(has-key? (quote (a c)) (quote b))

@@ -92,7 +92,7 @@
 (define (last-one xs) (if (pair? xs) (last-from (%car xs) (%cdr xs)) (fail (quote nothing-last))))
 (define (last-ins xs) (-> ((seq Ins)) Ins) (if (pair? xs) (if (%null? (%cdr xs)) (%car xs) (last-ins (%cdr xs))) (fail (quote no-forms))))
 (define (before-last xs new) (-> ((seq Ins) (seq Ins)) (seq Ins)) (if (pair? xs) (if (%null? (%cdr xs)) (app new xs) (%cons (%car xs) (before-last (%cdr xs) new))) new))
-(define (arg-at xs n) (-> ((seq Ins) int) Ins) (if (pair? xs) (if (%eq n 0) (%car xs) (arg-at (%cdr xs) (%sub n 1))) (fail (quote no-operand))))
+(define (arg-at xs n) (-> ((seq Ins) int) Ins) (at-place xs n (fn () (fail (quote no-operand)))))
 (define (edge-to e) (-> (Edge) Blk) (%load e E-TO))
 (define (edge-args e) (-> (Edge) (seq Ins)) (%load e E-ARGS))
 (define (edge-at b k) (-> (Blk int) Edge) (let ((e (drop (%load b B-SUCC) k))) (if (pair? e) (%car e) (fail (quote no-way)))))

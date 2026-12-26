@@ -19,7 +19,7 @@
     ((SObj ms index) (if (%null? index) (uni (concat-map (fn (m) (if (shown-key? (mem-name m)) (list (SLit (quote string) (mem-name m))) (quote ()))) (mems-in ms))) ST-STR))
     ((SRef n args) (if (%eq? n (quote Over)) (st-open g (kid-type args 1)) (key-of o)))
     (else (key-of o))))
-(define (keys-known? k) (-> (ST) truth) (match k ((SLit _ _) #t) ((SUni ts) (all? (fn (t) (match t ((SLit _ _) #t) (else #f))) ts)) (else #f)))
+(define (keys-known? k) (-> (ST) truth) (match k ((SLit _ _) #t) ((SUni ts) (all? (fn (t) (arm? SLit t)) ts)) (else #f)))
 (define (single-var? k) (-> (ST) truth) (match k ((SVar _ b) (if (%null? b) #f (named-as? b (quote Single)))) (else #f)))
 (define (at-open g o k) (-> (Gl ST ST) ST)
   (match o
@@ -133,7 +133,7 @@
 (define (whole-stated s n) (-> (Stmt sym) (or nil ST))
   (match s
     ((TsDecl kind _ _ ty)
-     (if (%eq? kind (quote enum)) (if (any? (fn (m) (match m ((TMem _ _ t _ _) (if (%null? t) #t (match t ((TLit e) (match e ((Str _ _) #f) (else #t))) (else #t)))))) (enum-members ty)) ST-STR ST-NEVER) (quote ())))
+     (if (%eq? kind (quote enum)) (if (any? (fn (m) (match m ((TMem _ _ t _ _) (if (%null? t) #t (match t ((TLit e) (not (arm? Str e))) (else #t)))))) (enum-members ty)) ST-STR ST-NEVER) (quote ())))
     ((VarDecl kind ds _) (if (if (str-is? kind (quote const)) (any? (fn (d) (match d ((Declarator p v) (if (%eq? (plain-name p) n) (if (untyped? p) (written-whole? v) #f) #f)))) ds) #f) ST-NEVER (quote ())))
     (else (quote ()))))
 (define (written-whole? v) (-> ((or nil Expr)) truth)
@@ -181,7 +181,7 @@
               (else #f))))))
     (else #f)))
 (define (names-indexed g t k) (-> (Gl ST ST) (seq sym))
-  (let ((plain (match (st-open g t) ((SObj _ _) #t) (else #f))))
+  (let ((plain (arm? SObj (st-open g t))))
     (concat-map (fn (p) (match p ((SLit kk n) (if (if plain (not (%null? (key-known p))) (%eq? kk (quote string))) (list n) (quote ()))) (else (quote ())))) (parts g k))))
 (define (accessor-stated env old n t) (-> (SEnv (or nil SMem) sym ST) SMem)
   (if (%null? old) (st-refuse env (cat (list "the setter " n " needs its getter before it")))

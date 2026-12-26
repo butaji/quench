@@ -3,7 +3,6 @@
 (define (tab-text) (%symbytes (quote (9))))
 
 (define (finite-num? a) (if (fnan? a) #f (if (finf? a) #f #t)))
-(define (kids e i) (let ((k (kid e i))) (if (pair? k) k (quote ()))))
 (define (box v) (let ((b (%alloc 1))) (%store b 0 v) b))
 (define (count-with n more) (if (%lt n 4) n more))
 (define (count-of m) (if (int? m) m (%add 3 (len m))))
@@ -29,7 +28,7 @@
 (define (same? a b) (%eq (%addr a) (%addr b)))
 
 
-(define (ret? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) RET) #f))
+(define (ret? r) (tag? r RET))
 (define (ints? a b) (if (%eq? (%kind a) (quote int)) (%eq? (%kind b) (quote int)) #f))
 (define (flts? a b) (if (%eq? (%kind a) (quote float)) (%eq? (%kind b) (quote float)) #f))
 (define (num? v) (if (int? v) #t (flt? v)))
@@ -37,7 +36,8 @@
 
 (define (int-text n) (-> (int) sym) (%sys-text n))
 (define (short-text v) (if (int? v) (int-text v) v))
-(define (pad2 n) (-> (int) sym) (if (%lt n 10) (%symcat "0" (int-text n)) (int-text n)))
+(define (pad2 n) (-> (int) sym) (two-wide "0" n))
+(define (two-wide fill n) (if (%lt n 10) (%symcat fill (int-text n)) (int-text n)))
 (define (str-lt a b i)
   (let ((x (%symbyte a i)) (y (%symbyte b i)))
     (if (%lt y 0) #f

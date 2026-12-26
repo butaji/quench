@@ -1,5 +1,4 @@
 (data (Tree bare) (Leaf (v (or int float sym nil))) (Branch (v (pair Tree (seq Tree)))))
-(define (kids-of t) (-> (Tree) (seq Tree)) (if (pair? t) t (quote ())))
 (define (node-tag t) (-> (Tree) sym) (if (pair? t) (let ((x (%car t))) (if (sym? x) x (quote none))) (quote none)))
 (define WAIT-MOST 8192)
 (define OF-ARGUMENTS 1)

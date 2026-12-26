@@ -48,7 +48,7 @@
     ((160) (fn (a b) (%fadd (fl a) (fl b)))) ((161) (fn (a b) (%fsub (fl a) (fl b)))) ((162) (fn (a b) (%fmul (fl a) (fl b)))) ((163) (fn (a b) (%fdiv (fl a) (fl b))))
     ((150 164) (fn (a b) (fmin (fl a) (fl b)))) ((151 165) (fn (a b) (fmax (fl a) (fl b)))) ((152) (fn (a b) (copysign32 (f2 a) (f2 b)))) (else (fn (a b) (copysign64 (f2 a) (f2 b))))))
 
-(define (obj-of v why) (-> (WVal sym) Obj) (match v ((AnObj o) o) (else (trap why))))
+(define (obj-of v why) (-> (WVal sym) Obj) (arm AnObj v (trap why)))
 (define (null-func) (-> () never) (trap "null function reference"))
 (define (is-ref? ts v h null) (-> (Types WVal int int) bool)
   (if (%null? v) (bool (%eq null 1)) (if (any-heap? h) #t (match v
@@ -141,4 +141,4 @@
     ((18) (let* ((o (array-ref x)) (e (elem-kind env a)) (n (uw (int-or-0 (first (drop vs 3)))))) (begin (array-span o (uw (int-or-0 y)) n) (items-read o (uw (int-or-0 y)) n e (%load (env-out env) I-TEXT) (data-span env b (uw (int-or-0 z)) (%mul n (kind-bytes e)))))))
     ((19) (let* ((o (array-ref x)) (j (uw (int-or-0 z))) (n (uw (int-or-0 (first (drop vs 3)))))) (begin (array-span o (uw (int-or-0 y)) n) (items-from-cells o (uw (int-or-0 y)) (elem-span env b j n TABLE-WHY) j n))))
     ((20 21) (bit (is-ref? (%load (env-out env) I-TYPES) x a (%sub k 20)))) ((22 23) (if (is-ref? (%load (env-out env) I-TYPES) x a (%sub k 22)) x (trap "cast failure")))
-    ((26 27) x) ((28) (sign-from (int-or-0 x) 31)) ((29) (match x ((AnInt n) n) (else (trap "null i31 reference")))) (else (match x ((AnInt n) (%and n 2147483647)) (else (trap "null i31 reference"))))))
+    ((26 27) x) ((28) (sign-from (int-or-0 x) 31)) ((29) (arm AnInt x (trap "null i31 reference"))) (else (match x ((AnInt n) (%and n 2147483647)) (else (trap "null i31 reference"))))))

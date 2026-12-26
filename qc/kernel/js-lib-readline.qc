@@ -1,4 +1,4 @@
-(data (Reader (class readline)) (Reader (tail sym) (part sym) (prompt sym rl-prompt) (old sym) (asks (or JSObject nil)) (paused bool rl-paused) (closed bool rl-closed) (cut-at int) (gap int rl-gap) (shows bool rl-shows) (flow Flow) (ed (or Editor nil) rl-ed)))
+(data (Reader (class readline this-reader)) (Reader (tail sym) (part sym) (prompt sym rl-prompt) (old sym) (asks (or JSObject nil)) (paused bool rl-paused) (closed bool rl-closed) (cut-at int) (gap int rl-gap) (shows bool rl-shows) (flow Flow) (ed (or Editor nil) rl-ed)))
 (data (Flow state) (Flow (part sym) (wait (or Wait nil)) (takes (-> ((or sym nil)) int)) (on bool) (held (seq sym)) (size int) (busy bool) (ended bool) (piped bool)))
 (data (Tty (class ttystate)) (Tty (was (or sym nil))))
 (define CALL-KILL (if ON-ARM 129 62)) (define CALL-PID (if ON-ARM 172 39)) (define CALL-MASK (if ON-ARM 135 14)) (define CALL-SIGNALFD (if ON-ARM 74 289)) (define CALL-TTY (if ON-ARM 29 16))
@@ -13,7 +13,6 @@
     (let* ((ed (if (if (nullish? asked) (if shows (tty? 1) #f) (truthy? asked)) (ed-new r o) (quote ()))) (at (self-cell)) (self (fn () (match at ((SelfCell s _) (if (%null? s) P s))))) (flow (flow-new (fn (s) (if (%null? ed) (reader-takes (self) s) (ed-takes (this-reader (self)) ed s)))))
                (rl (Reader P EMPTY EMPTY (if (%null? prompt) "> " (to-string prompt)) EMPTY (quote ()) #f #f NEVER (if (nullish? gap) LEAST-GAP (max-int LEAST-GAP (to-int32 gap))) (bool shows) flow ed)))
       (begin (%store at 0 rl) (if (%null? ed) 0 (ed-started rl ed)) (flow-on! flow #t) rl))))
-(define (this-reader v) (-> (JSValue) (class readline)) (if (cls? v (quote readline)) v (throw-type (quote incompatible-receiver))))
 (define (reader-rows) (-> () (seq Builtin))
   (list (bi1 "prompt" 1 this-reader arg-any (fn (o keeps) (begin (reader-prompts o (truthy? keeps)) (quote ()))))
         (bi1 "setPrompt" 1 this-reader arg-str (fn (o s) (begin (reader-prompt! o s) (quote ()))))

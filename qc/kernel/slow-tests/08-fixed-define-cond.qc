@@ -1,4 +1,3 @@
-(define (mem? x xs) (cond ((%null? xs) #f) ((%eq? x (%car xs)) #t) (else (mem? x (%cdr xs)))))
 (define KEYWORDS (quote (if define lambda let)))
 (define (count-kw xs n)
   (cond ((%null? xs) n)
