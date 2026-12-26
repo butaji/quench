@@ -51,10 +51,7 @@
       (realm-eval! r ev)
       (install-gen-protos r)
       (def-data g (quote eval) ev 5)
-      (def-data g (quote print)
-        (native (quote print) 1
-          (fn (this xs nt)
-            (begin (world-spoke! (cur-world) #t) (%sys-out 1 (%symcat (join-text " " xs) NL)) (quote ()))))
+      (def-data g (quote print) (native (quote print) 1 (fn (this xs nt) (host-out 1 (%symcat (join-text " " xs) NL))))
         5)
       (lib-install r g)
       (install-bigint r g)
@@ -154,7 +151,10 @@
          (cap (tbl-capacity (len lex)))
          (slots (if (%null? lex) (%load (run-lex (run-program ready)) 1) (tbl-body cap)))
          (table (if (%null? lex) (run-lex (run-program ready)) (tbl-with-body slots))))
-    (let ((whole (if (%eq? callers 0) (num-script body top) (quote ()))))
+    (let ((whole
+            (if (if (%eq? callers 0) (not (pair? (world-spec (run-world ready)))) #f)
+              (num-script body top)
+              (quote ()))))
       (if (not (%null? whole))
         (js-run-with ready (JSProgram NO-ROWS (callers-parse callers parse) path table) (num-script-run whole))
         (fixed-fns body top callers
@@ -200,27 +200,18 @@
   (begin
     (quote apart)
     (if (%eq? (%car r) OK)
-      (let ((ps (%load w (W-UNHANDLED)))) (if (%null? ps) EMPTY (report-rejections (%car ps) (%cdr ps) (quote ()))))
+      (let ((ps (%load w (W-UNHANDLED))))
+        (if (%null? ps) (begin (spec-flush! w) EMPTY) (report-rejections (%car ps) (%cdr ps) (quote ()))))
       (uncaught (%cdr r)))))
 (define (asks-node-trap? why) (-> ((or JSValue (pair Mark JSValue))) truth)
   (if (pair? why) (if (pair? (%car why)) (match (%car why) ((GuestTrap w) (%eq? w ASKS-NODE)) (else #f)) #f) #f))
-(define (asks-node-ref? v) (-> (JSValue) truth)
-  (if (if (can-ask-node?) (obj? v) #f)
-    (if (%eq? (%load v 1) (%load (cur-realm) (R-REFERRP)))
-      (let ((msg (js-get v (quote message))))
-        (if (str? msg)
-          (let ((m (to-string msg)))
-            (if (ends? " is not defined" m) (defer-host-name? (%slice m 0 (%sub (%byte-len m) 15))) #f))
-          #f))
-      #f)
-    #f))
 (define (uncaught why) (-> ((or JSValue (pair Mark JSValue))) Said)
   (begin
     (quote apart)
     (tty-reset (cur-world))
-    (if (asks-node-trap? why)
-      ASKS-NODE
-      (let ((v (unmarked why))) (if (asks-node-ref? v) ASKS-NODE (thrown-said "Uncaught " v))))))
+    (if (if (asks-node-trap? why) #t (speculating?))
+      (begin (world-spec! (cur-world) (quote ())) ASKS-NODE)
+      (thrown-said "Uncaught " (unmarked why)))))
 (define (thrown-said said v) (-> (sym JSValue) Said)
   (begin
     (quote apart)
@@ -264,21 +255,13 @@
     (let ((first (match p ((Promise _ _ _ handled _) (if handled oldest p)))))
       (if (%null? ps)
         (if (%null? first)
-          EMPTY
+          (begin (spec-flush! (cur-world)) EMPTY)
           (match first
-            ((Promise _ v _ _ _) (if (asks-node-ref? v) ASKS-NODE (thrown-said "Uncaught (in promise) " v)))))
+            ((Promise _ v _ _ _)
+             (if (speculating?)
+               (begin (world-spec! (cur-world) (quote ())) ASKS-NODE)
+               (thrown-said "Uncaught (in promise) " v)))))
         (report-rejections (%car ps) (%cdr ps) first)))))
-(define (standard-name? n) (-> (sym) truth)
-  (case n
-    ((eval print globalThis encodeURI encodeURIComponent decodeURI decodeURIComponent escape unescape parseInt
-       parseFloat isNaN isFinite Boolean Object Function Error EvalError RangeError ReferenceError SyntaxError TypeError
-       URIError AggregateError Array String Number Math Date Promise Map Set WeakMap WeakSet WeakRef
-       FinalizationRegistry Symbol Iterator SuppressedError DisposableStack AsyncDisposableStack Reflect Proxy Intl
-       ArrayBuffer SharedArrayBuffer Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array
-       Uint32Array Float32Array Float64Array BigInt64Array BigUint64Array Float16Array DataView Atomics $262 JSON RegExp
-       Temporal ShadowRealm console performance process BigInt)
-     #t)
-    (else #f)))
 (define (first-vars ss)
   (let ((fns (nm-set-of (fn-decl-names ss))))
     (keep (fn (n) (if (nm-has? fns n) #t (not (standard-name? n)))) (script-vars ss))))
