@@ -657,12 +657,7 @@
     (else (fn (x y) (ap x y da db)))))
 (define (cx-len x line sc) (-> (Expr int Scope) Code)
   (let ((a (cx x sc)) (s (site-at line x sc)))
-    (fn (env)
-      (let ((v (a env)))
-        (cond
-          ((if (block? v) (%null? (%load v T-META)) #f) (ta-n v))
-          ((str? v) (%byte-len v))
-          (else (len-apply v s)))))))
+    (fn (env) (let ((v (a env))) (if (if (block? v) (%null? (%load v T-META)) #f) (ta-n v) (len-apply v s))))))
 (define (cx-unop x line h sc) (-> (Expr int (-> (Value Site) Value Answer) Scope) Code)
   (let ((a (cx x sc)) (s (site-at line x sc))) (fn (env) (h (a env) s))))
 (define (cx-table items fields sc) (-> ((seq Expr) (seq Field) Scope) Code)
