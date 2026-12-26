@@ -112,15 +112,17 @@
 (define (expander-key) (mixed 7 EXPANDER-HASH))
 (define (memo dir file make) (memo-as (step-name file) dir file make))
 (define (memo-as label dir file make)
+  (on-miss label dir file (fn (tmp path) (begin (make tmp path) (publish! tmp path)))))
+(define (on-miss label dir file make)
   (let ((path (cat (list dir "/" file))))
     (if (< 0 (changed-at path))
       path
       (begin (make-dir dir) (in-turn path (fn () (if (< 0 (changed-at path)) 0 (made-as label path make)))) path))))
 (define (made-as label path make)
   (let ((tmp (cat (list path "." (itos (%sys-clock)) "." (process-number) ".tmp"))))
-    (begin
-      (timed-step label (fn () (make tmp path)))
-      (if (if (rename-file tmp path) 1 (< 0 (changed-at path))) 0 (fail (%symcat "cannot write " path))))))
+    (timed-step label (fn () (make tmp path)))))
+(define (publish! tmp path) (-> (str str) int)
+  (if (if (rename-file tmp path) 1 (< 0 (changed-at path))) 0 (fail (%symcat "cannot write " path))))
 (define (in-turn path make) (let ((turn (turn! path 2))) (begin (make) (end-turn! turn))))
 (define (turn! path how) (-> (str int) int) (lock-file (%symcat path ".turn") how))
 (define (end-turn! turn) (if (%lt 0 turn) (os-call OS-CLOSE (list turn)) 0))
@@ -272,7 +274,7 @@
     (begin
       (make-dir (dir-of path))
       (if (%eq? (write! tmp) 0) 0 (begin (remove-file tmp) (fail (%symcat "cannot write " path))))
-      (if (if (rename-file tmp path) 1 (< 0 (changed-at path))) 0 (fail (%symcat "cannot write " path))))))
+      (publish! tmp path))))
 (define (data-in data) (fn (in) (wrote? in (cat (spliced (%sys-show data) 0 (quote ()))))))
 (define (spliced t i acc) (-> (str int (seq str)) (seq str))
   (let ((x (%find t "(%qx-text " i)))
@@ -743,9 +745,9 @@
 (define (image-in name recipe world) (image-in-on (by!) #f name recipe world))
 (define (host-image-in name recipe world) (image-in-on (by-host!) #t name recipe world))
 (define (image-in-on by host? name recipe world)
-  (image-at by host? name (image-file-for host? name (if (%null? world) recipe (list recipe world))) recipe world))
-(define (image-at by host? name file recipe world)
-  (memo (IMAGES) file
+  (image-at by host? (image-file-for host? name (if (%null? world) recipe (list recipe world))) recipe world))
+(define (image-at by host? file recipe world)
+  (on-miss (step-name file) (IMAGES) file
     (fn (tmp path)
       (let* ((ships (head-is? recipe (quote %qx-shipped)))
              (under (if ships (term-at recipe 1) (quote ())))
@@ -761,13 +763,12 @@
         (begin
           (if (if (%null? same) #f (copied? (cat (list (IMAGES) "/" same)) tmp ends))
             0
-            (begin
-              (printed-image-on! host? by tmp term world)
-              (if ships (keep-text! (%symcat tmp MIX-MARK) "") 0)
-              (keep-put! "image" key file)))
+            (begin (printed-image-on! host? by tmp term world) (if ships (keep-text! (%symcat tmp MIX-MARK) "") 0)))
           (each
             (fn (end) (if (rename-file (%symcat tmp end) (%symcat path end)) 0 (fail (%symcat "cannot write " path))))
-            (drop ends 1)))))))
+            (drop ends 1))
+          (publish! tmp path)
+          (keep-put! "image" key file))))))
 (define (copied? from to ends) (-> (str str (seq str)) bool)
   (all?
     (fn (end)

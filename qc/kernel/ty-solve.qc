@@ -21,28 +21,31 @@
   (if (pair? fs)
     (match (%car fs) ((Fault p _ _) (match p ((Place f op _ _) (if (%eq? op (quote needs-type)) (%eq? f n) #f)))))
     #f))
-(define (inert-pair? l u) (-> (Type Type) truth)
-  (cond
-    ((%eq (id-of l) (id-of u)) #t)
-    ((bottom? l) #t)
-    ((top? u) #t)
-    ((share-up? u) (if (markless? l) #t (idle-share? l u)))
-    ;; Given carries ownership only. Scalar and nominal targets cannot
-    ;; consume it. Retain every structural, mutable and callable target.
-    ((given-low? l) (plain-up? u #t))
-    (else #f)))
 (define (step! st l u more) (-> (State Type Type Pairs) Pairs)
   (cond
-    ((inert-pair? l u) more)
+    ((same-type? l u) more)
+    ((bottom? l) more)
+    ;; A variable collects bounds. Only a concrete target can discharge
+    ;; them by projection, observation or an ownership rule.
+    ((arm? Var u) (link-step! st l u more))
+    ((top? u) more)
+    ((share-up? u) (if (or (markless? l) (idle-share? l u)) more (link-step! st l u more)))
+    (else (concrete-step! st l u more))))
+(define (concrete-step! st l u more) (-> (State Type Type Pairs) Pairs)
+  (cond
+    ;; Given carries ownership only. Scalar and nominal targets cannot
+    ;; consume it. Retain every structural, mutable and callable target.
+    ((and (given-low? l) (plain-up? u #t)) more)
     ((if (plain-low? l) (plain-up? u (open-low? l)) #f) (met-one! st l u more))
     ((cell? u) (match l ((In _ r t) (project! st l u t more)) (else (project! st l u l more))))
-    (else
-      (match u
-        ((Tested _ t to)
-         (if (and (arm? Var to) (fixed-observation? l t))
-           (all-pairs st (observed! st l t) to #f more)
-           (link-step! st l u more)))
-        (else (link-step! st l u more))))))
+    (else (observing-step! st l u more))))
+(define (observing-step! st l u more) (-> (State Type Type Pairs) Pairs)
+  (match u
+    ((Tested _ t to)
+     (if (and (arm? Var to) (fixed-observation? l t))
+       (all-pairs st (observed! st l t) to #f more)
+       (link-step! st l u more)))
+    (else (link-step! st l u more))))
 ;; A projection has one obligation. Keep the source region on that
 ;; component and leave the unconstrained sibling untouched.
 (define (project! st l u t more) (-> (State Type Type Type Pairs) Pairs)
@@ -128,7 +131,9 @@
   (let ((t (%load (%load st S-COUNTS) C-PAIRS)) (k (pair-key l u)))
     (if (%eq (%load t (set-place t k)) k) acc (%cons (%cons l u) acc))))
 (define (all-pairs st ts t flip more) (-> (State (seq Type) Type truth Pairs) Pairs)
-  (fold (if flip (fn (x acc) (pending st t x acc)) (fn (x acc) (pending st x t acc))) more ts))
+  (if (pair? ts)
+    (all-pairs st (%cdr ts) t flip (if flip (pending st t (%car ts) more) (pending st (%car ts) t more)))
+    more))
 (define (markless? l) (-> (Type) truth)
   (match l
     ((Kinds _ _) #t)
