@@ -200,7 +200,24 @@
     ((<string> {) (suffix-call cx d line e t))
     (else (if (tk? t LP) (suffix-call cx d line e t) (%cons e t)))))
 (define (suffix-call cx d line e t) (-> (Cx int int Expr Token) (pair Expr Token))
-  (let ((as (call-args cx d t (tline t)))) (suffixes cx d line (Call e (%car as) (tline t)) (%cdr as))))
+  (let ((as (call-args cx d t (tline t)))) (suffixes cx d line (called cx e (%car as) t) (%cdr as))))
+(define (called cx e as t) (-> (Cx Expr Exprs Token) Expr)
+  (let ((plain (Call e as (tline t))))
+    (if (if (%eq (src-flag (tsrc t)) 0) #t (any? (fn (b) (%eq? (decl-name b) (quote load))) (cx-active cx)))
+      plain
+      (let ((s (const-loaded plain)))
+        (if (%null? s)
+          plain
+          (let ((c (parsed-as (%symcat (blanks (tstart t)) s) (chunk-id s) 0)))
+            (match c ((Chunk _ _ _ _) (Loaded c)) (else plain))))))))
+(define (const-loaded e) (-> (Expr) (or nil sym))
+  (match e
+    ((Call f as _)
+     (match f ((Name n) (if (%eq? n (quote load)) (lone-text (exprs-in as)) (quote ()))) (else (quote ()))))
+    (else (quote ()))))
+(define (lone-text es) (-> ((seq Expr)) (or nil sym))
+  (if (if (pair? es) (%null? (%cdr es)) #f) (match (%car es) ((Str s) s) (else (quote ()))) (quote ())))
+(define (blanks n) (-> (int) sym) (%symbytes (repeat-onto n 32 (quote ()))))
 (define (call-args cx d t line) (-> (Cx int Token int) (pair Exprs Token))
   (cond
     ((tk? t LP)
@@ -258,9 +275,14 @@
      (let ((t1 (nx t)) (ns (%cons (tword t) acc))) (if (tk? t1 COMMA) (params-more (nx t1) ns) (Params (rev ns) 0 t1))))
     (else (ps-error t "<name> or '...' expected"))))
 (define (lua-parse src chunk goal) (-> (sym sym sym) Chunk)
+  (let ((t (parsed-as src chunk 0)))
+    (if (%lt (%find src "load" 0) 0)
+      t
+      (let ((u (parsed-as src chunk 1))) (match u ((Chunk body _ _ _) (if (closed-names? body) u t)) (else t))))))
+(define (parsed-as src chunk loads) (-> (sym sym int) Chunk)
   (parse-run
     (fn ()
-      (let* ((s (lua-src src chunk))
+      (let* ((s (src-of src chunk loads))
              (r (block (cx-new 1 0 0 (quote ()) 0 0) 0 (quote ()) (first-tok s)))
              (b (%car r))
              (t (%cdr r)))

@@ -2,8 +2,9 @@
   (Server (wait (or Wait nil) server-wait) (conns (seq Conn) server-conns) (room sym server-room)
     (serve (-> (Conn Ask) int)) (hear (-> (sym (or Reply nil)) int)) (at int server-at) (date sym)))
 (data (Conn (class httpsocket this-socket))
-  (Conn (wait Wait conn-wait) (server Server conn-server) (parts (seq sym)) (have int) (need int) (told bool)
-    (out (seq sym) conn-out) (sent int) (reply (or Reply nil)) (stays bool conn-stays) (exposed bool)))
+  (Conn (wait Wait conn-wait) (server Server conn-server) (parts (seq sym)) (have int) (need int)
+    (feeds (or nil (-> (AskBody) int))) (out (seq sym) conn-out) (sent int) (reply (or Reply nil))
+    (stays bool conn-stays) (exposed bool)))
 (data (Reply (class httpresponse this-reply))
   (Reply (conn Conn reply-conn) (ask Ask) (fields (seq HeadRow) reply-fields) (stage int reply-stage)
     (chunked bool reply-chunked) (blocked bool) (req (or JSObject nil))))
@@ -116,7 +117,7 @@
              (t
                (wait-new w fd WAIT-IN (%add (ag-now) ASK-MS)
                  (fn (got) (let ((c (%load slot 0))) (if (%null? c) 0 (conn-turn w c got))))))
-             (c (Conn (quote ()) t sv (quote ()) 0 1 #f (quote ()) 0 (quote ()) #t #f)))
+             (c (Conn (quote ()) t sv (quote ()) 0 1 (quote ()) (quote ()) 0 (quote ()) #t #f)))
         (begin
           (on-linux SYS-SETSOCKOPT (list fd 6 1 ONE 4))
           (%store slot 0 c)
@@ -151,7 +152,7 @@
 (define (conn-close w c) (-> (World Conn) int)
   (changes c)
   (match c
-    ((Conn t sv _ _ _ _ _ _ rp _ _)
+    ((Conn t sv _ _ _ rest _ _ rp _ _)
      (if (wait-live? t)
        (begin
          (wait-drop! w t)
@@ -159,6 +160,7 @@
          (put-field! Conn out c (quote ()))
          (put-field! Conn reply c (quote ()))
          (conns-put! sv (keep (fn (o) (not (%eq? o c))) (server-conns sv)))
+         (if (%null? rest) 0 (body-comes c rest (BodyCut)))
          (if (%null? rp) 0 (server-hears sv (quote lost) rp))
          (server-rest sv))
        0))))
@@ -180,17 +182,16 @@
 (define (conn-next w c) (-> (World Conn) int)
   (changes c)
   (match c
-    ((Conn t sv parts have _ told _ _ _ _ _)
+    ((Conn t sv parts have _ rest _ _ _ _ _)
      (let ((b (if (if (pair? parts) (%null? (%cdr parts)) #f) (%car parts) (tjoin (rev parts) EMPTY))))
        (match (http-parse b)
-         ((Need n go-on)
+         ((Need n) (conn-waits c b have n))
+         ((Begun ask n go-on)
           (begin
-            (conn-holds! c (list1 b) have n)
-            (wait-want! t WAIT-IN (%add (ag-now) ASK-MS))
-            (if (if go-on (not told) #f)
-              (begin (put-field! Conn told c #t) (conn-puts c "HTTP/1.1 100 Continue\r\n\r\n"))
-              0)
-            0))
+            (conn-waits c b have n)
+            (if (%null? rest)
+              (begin (if go-on (conn-puts c "HTTP/1.1 100 Continue\r\n\r\n") 0) (conn-serves c ask))
+              0)))
          ((Refuse status) (conn-refused w c status))
          ((Hostless)
           (conn-ends w c
@@ -200,14 +201,39 @@
                   (Field "transfer-encoding" "Transfer-Encoding" "chunked")))
               LAST-CHUNK)))
          ((Whole ask used)
-          (match ask
-            ((Ask _ _ _ _ _ _ stays)
-             (begin
-               (conn-holds! c (if (%lt used have) (list1 (tsub b used have)) (quote ())) (%sub have used) 1)
-               (put-field! Conn told c #f)
-               (put-field! Conn stays c stays)
-               (wait-want! t 0 NEVER)
-               (match sv ((Server _ _ _ serve _ _ _) (serve c ask))))))))))))
+          (begin
+            (conn-holds! c (if (%lt used have) (list1 (tsub b used have)) (quote ())) (%sub have used) 1)
+            (wait-want! t 0 NEVER)
+            (if (%null? rest) (conn-serves c ask) 0)
+            (match ask ((Ask _ _ _ _ body _) (conn-fed w c body))))))))))
+(define (conn-waits c b have need) (-> (Conn sym int int) int)
+  (begin (conn-holds! c (list1 b) have need) (wait-want! (conn-wait c) WAIT-IN (%add (ag-now) ASK-MS)) 0))
+(define (conn-serves c ask) (-> (Conn Ask) int)
+  (changes c)
+  (match ask
+    ((Ask _ _ _ _ _ stays)
+     (begin (put-field! Conn stays c stays) (match (conn-server c) ((Server _ _ _ serve _ _ _) (serve c ask)))))))
+(define (body-comes c rest body) (-> (Conn (-> (AskBody) int) AskBody) int)
+  (changes c)
+  (begin (put-field! Conn feeds c (quote ())) (rest body)))
+(define (conn-fed w c body) (-> (World Conn AskBody) int)
+  (match c
+    ((Conn t sv _ _ _ rest out _ rp _ _)
+     (if (%null? rest)
+       0
+       (begin
+         (body-comes c rest body)
+         (match body
+           ((BodyCame _) (if (if (%null? rp) (%null? out) #f) (conn-drained w c) 0))
+           ((BodyCut) (conn-breaks w c rp out))
+           ((BodyLater) 0)))))))
+(define (conn-breaks w c rp out) (-> (World Conn (or Reply nil) (seq sym)) int)
+  (changes c)
+  (cond
+    ((%null? rp) (if (%null? out) (conn-close w c) (conn-leaves! c)))
+    ((%eq (reply-stage rp) REPLY-NEW)
+     (begin (put-field! Conn reply c (quote ())) (conn-refused w c 400) (server-hears (conn-server c) (quote lost) rp)))
+    (else (conn-close w c))))
 (define (conn-refused w c status) (-> (World Conn int) int)
   (conn-ends w c (http-head status (reason-of status) (list1 (Field "connection" "Connection" "close")))))
 (define (conn-ends w c s) (-> (World Conn sym) int)
@@ -244,9 +270,12 @@
            (else (conn-close w c))))))))
 (define (conn-drained w c) (-> (World Conn) int)
   (match c
-    ((Conn t sv _ have _ _ _ _ rp stays _)
+    ((Conn t sv _ have _ rest _ _ rp stays _)
      (cond
-       ((not (%null? rp)) (begin (wait-want! t 0 NEVER) (server-hears sv (quote drain) rp)))
+       ((not (%null? rp))
+        (begin
+          (if (%null? rest) (wait-want! t 0 NEVER) (wait-want! t WAIT-IN (%add (ag-now) ASK-MS)))
+          (server-hears sv (quote drain) rp)))
        ((if stays (%null? (server-wait sv)) #t) (conn-close w c))
        ((%lt 0 have) (begin (wait-want! t 0 NEVER) (pm-enqueue (home-realm) (fn () (begin (conn-next w c) 0))) 0))
        (else (wait-want! t WAIT-IN (%add (ag-now) IDLE-MS)))))))

@@ -623,10 +623,10 @@
         (run (list (RUN-PACED lang (quote ())) (front-part lang (quote run)))))
     (words-in
       (kept-datum "called" (list (map base-of files) run)
-        (fn () (tbl-keys (tbl-set-of (fold (fn (f got) (named-in-part f got)) (names-in run (quote ())) files))))))))
+        (fn () (tbl-keys (tbl-set-of (fold (fn (f got) (named-in-part f got)) (names-said run (quote ())) files))))))))
 (define (guest-host? lang) (-> (sym) truth) (%eq? (%sys-text (parsed-as lang)) (%sys-text (guest-host))))
 (define (named-in-part file acc) (-> (str (seq sym)) (seq sym))
-  (names-in (take (all-kids (kid (kid (datum-of file) 1) 0)) 6) acc))
+  (names-said (take (all-kids (kid (kid (datum-of file) 1) 0)) 6) acc))
 (define (mixed-recipe name recipe names)
   (text-leaf
     (memo (EXPANDED) (cat (list name "-mixed." (itos (recipe-key (list recipe names (made-key (mixer-image))))) ".qc"))
@@ -697,6 +697,11 @@
                (fail (cat (list "no program shows what a run enters, for " (%sys-text lang))))
                (app (in "qc/qx/first" (cat (list (%sys-text lang) "-main*"))) tests)))))
     (case lang ((lua) (shown (in "tests" "lua-*.lua"))) ((js) (shown (in "tests" "js-*.js"))) (else (quote ())))))
+(define SEEN-AT-ONCE 24)
+(define (seen-jobs runs) (-> ((seq (seq str))) (seq (seq str)))
+  (if (%null? runs)
+    runs
+    (%cons (%cons (seen-exe) (concat (take runs SEEN-AT-ONCE))) (seen-jobs (drop runs SEEN-AT-ONCE)))))
 (define (runtime-image file recipe names world training) (-> (str data (seq sym) sym (seq str)) str)
   (memo (IMAGES) file
     (fn (tmp path)
@@ -708,7 +713,9 @@
                (run-image (print-mixed-image)
                  (list (mixed-file (step-name file) recipe names) world (fingerprint-for #f tree-text) prelude
                    (printed-dir! (by!)) tmp (list (ready-exe) tmp shown) outs
-                   (map-pair (fn (way out) (app (list (seen-exe) shown (%symcat tmp ".parts") out) way)) ways outs)))))
+                   (seen-jobs
+                     (map-pair (fn (way out) (app (list shown (%symcat tmp ".parts") out) (app way (list "--")))) ways
+                       outs))))))
         (begin
           (each remove-file (%cons shown outs))
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
@@ -894,6 +901,7 @@
          (js (has "js"))
          (part (fn (ends name) (BuildPart ends name (build-source mode name))))
          (langs (keep (fn (l) (if (mem? (%car l) (quote (js node qc))) #f (has (%sys-text (%car l))))) (LANGS)))
+         (_ (jobs-run! (concat-map front-jobs (app (if js (quote (js)) (quote ())) (map (fn (l) (%car l)) langs)))))
          (parts
            (app (map (fn (l) (part (spaced (%cdr l)) (%sys-text (%car l)))) langs)
              (if js
@@ -1051,9 +1059,9 @@
       (show-step step pre (text-in r 0) (%cdr r))
       (fail
         "usage: qx show zero|alone|stages|stage-types|tree|qc|free|residual|why|p1|c|analysis|maker|compiler|begun-comp\
-         iler|typed-compiler|made-compiler|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked|jones-resi\
-         dual|reasons|asked|told|asked-unit|rounds-unit|typed|typed-table|forms|value|image|native|roots|kinds FILE \
-         [ARGS...]"))))
+         iler|typed-compiler|made-compiler|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked|jones-deta\
+         il|jones-residual|reasons|asked|told|asked-unit|rounds-unit|typed|typed-table|forms|value|image|native|roots|k\
+         inds FILE [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
     ((qc) (expand-in! (program-files file) (quote ()) #t (quote (%open))))
@@ -1165,7 +1173,7 @@
          (show-data
            (image-apply "typed" (jones-tool (quote kept-in))
              (if (%eq? (kid terms 0) (quote quote)) (kid terms 1) terms)))))
-      ((jones jones-places jones-checked jones-residual) (show-data (p1-jones step lang file args)))
+      ((jones jones-places jones-checked jones-detail jones-residual) (show-data (p1-jones step lang file args)))
       ((c c-work)
        (out
          (text-or-empty (c-printed (quote compiler) lang file args (if (%eq? step "c") (quote plain) (quote work))))))
@@ -1382,10 +1390,14 @@
          (list (%cdr parts) (jones-measured (quote jones-checked) request))))
       (else (jones-measured step request)))))
 (define (jones-measured step request) (-> (sym data) data)
-  (let ((cost
-          (image-apply step (jones-tool (if (%eq? step (quote jones-checked)) (quote checked-jones) (quote jones-of)))
-            request)))
-    (if (head-is? cost (quote unbound)) (fail (%symcat "unbound residual operand " (%sys-show (kid cost 1)))) cost)))
+  (let* ((plain (%eq? step (quote jones)))
+         (cost
+           (image-apply (if plain step (quote jones-checked))
+             (jones-tool (if plain (quote jones-of) (quote checked-jones))) request)))
+    (cond
+      ((head-is? cost (quote unbound)) (fail (%symcat "unbound residual operand " (%sys-show (kid cost 1)))))
+      ((or plain (%eq? step (quote jones-detail))) cost)
+      (else (kid cost 0)))))
 (define (residual-of lang file args)
   (if (%eq? lang (quote qc))
     (mix-run (quote mix) (list (bared (file-term! lang #f file args)) (quote ())))

@@ -1,5 +1,6 @@
-(define (told-unit lower)
-  (list
+(define (around-mixed name with inner) (-> (str data data) data) (list (mixed-recipe name with (quote ())) inner))
+(define (told-unit lower) (-> (data) data)
+  (around-mixed "told-unit"
     (list (quote fn) (quote (lower))
       (quote (fn (program st at code ranks)
                (let
@@ -13,10 +14,11 @@
                         (%symcat (quote .) (%sys-show at)))
                       (%sys-show (lower program st at code (quote (0)))))))
                  (lower program st at code ranks)))))
-    lower))
-(define (told-spec spec) (-> (data) data)
+    (mixed-printer lower)))
+(define (told-spec spec) (-> (data) data) (around-mixed "told-spec" (TELLING) spec))
+(define (TELLING) (-> () data)
   (list (quote let)
-    (list (list (quote spec-of) spec)
+    (list
       (quote (fact
                (fn (fs x)
                  (if (%null? fs) fs (if (%eq? (%car (%car fs)) x) (%car (%cdr (%car fs))) (fact (%cdr fs) x))))))
@@ -24,19 +26,20 @@
                (fn (ts got)
                  (if (%eq? (%kind ts) (quote list))
                    (text-of (%cdr ts) (if (%eq? (%kind (%car ts)) (quote sym)) (%car ts) got)) got)))))
-    (quote (fn (places nth pins)
-             (let ((spec (spec-of places nth pins)))
-               (fn (table facts level)
-                 (let ((loop (%eq? (fact facts (quote kind)) (quote loop))))
-                   (let ((code (spec table facts level)))
-                     (let
-                       ((out
-                          (%sys-write (quote from)
-                            (%sys-show
-                              (%cons (fact facts (quote name))
-                                (%cons (if loop (text-of (fact facts (quote body)) (quote ())) (quote ()))
-                                  (%cons code (quote ()))))))))
-                       code)))))))))
+    (quote (fn (spec-of)
+             (fn (places nth pins)
+               (let ((spec (spec-of places nth pins)))
+                 (fn (table facts level)
+                   (let ((loop (%eq? (fact facts (quote kind)) (quote loop))))
+                     (let ((code (spec table facts level)))
+                       (let
+                         ((out
+                            (%sys-write (quote from)
+                              (%sys-show
+                                (%cons (fact facts (quote name))
+                                  (%cons (if loop (text-of (fact facts (quote body)) (quote ())) (quote ()))
+                                    (%cons code (quote ()))))))))
+                         code))))))))))
 (define (telling-quench lang) (-> (sym) str)
   (let* ((main (main-image (%sys-text lang)))
          (units (unit-image lang "-told-units" told-spec told-unit))
