@@ -43,7 +43,7 @@
     ((TObj ms) (if (%lt 0 held) (fold (fn (m had) (joined-tests had (member-test held m v) both-hold)) (object-test v) ms) (quote ())))
     (else (quote ()))))
 (define (plain-stated? ty) (-> (Ty) truth) (match ty ((TName n _) (case n ((string number boolean bigint symbol) #t) (else #f))) (else #f)))
-(define (filter-plain ts) (-> ((seq Ty)) (seq Ty)) (keep (fn (t) (match t ((TObj _) #f) (else #t))) ts))
+(define (filter-plain ts) (-> ((seq Ty)) (seq Ty)) (keep (fn (t) (not (arm? TObj t))) ts))
 (define (all-unknown? ty) (-> (Ty) truth) (match ty ((TArr of) (match of ((TName n _) (%eq? n (quote unknown))) (else #f))) (else #f)))
 (define (unknown-fields? n args) (-> (sym (seq Ty)) truth)
   (if (if (%eq? n (quote Readonly)) (pair? args) #f)
@@ -80,7 +80,7 @@
 (define (literal-keys x) (-> (Expr) (seq sym))
   (match x
     ((TsAs _ y _) (literal-keys y))
-    ((Object props _) (if (all? (fn (p) (match p ((Prop k _ kk _) (if (%le kk 0) (match k ((Text _) #t) (else #f)) #f)) (else #f))) props) (map (fn (p) (match p ((Prop k _ _ _) (match k ((Text t) t) (else ""))) (else ""))) props) (quote ())))
+    ((Object props _) (if (all? (fn (p) (match p ((Prop k _ kk _) (if (%le kk 0) (arm? Text k) #f)) (else #f))) props) (map (fn (p) (match p ((Prop k _ _ _) (arm Text k "")) (else ""))) props) (quote ())))
     (else (quote ()))))
 (define (items-test held of v) (-> (int Ty Expr) (or nil Expr)) (joined-tests (is-made v "Array") (each-holds v (tested-by (inner-held held) of (ident-of CLAIMED))) both-hold))
 (define (object-test v) (-> (Expr) Expr) (both-hold (kind-is v "object") (both-hold (Binary (Word "!==") v (Null) 0) (Unary (Word "!") (is-made v "Array")))))
@@ -147,7 +147,7 @@
 (define (tested-write of key kind at) (-> (Expr Expr int int) Expr)
   (cond ((%lt kind 1) (Member of key kind at)) ((same-twice? key) (Member (called INSIDE (list3 of key (Bool 0))) key kind at))
         ((plain-word? of) (Member of (called INSIDE (list3 of key (Bool 1))) kind at)) (else (Member of key kind at))))
-(define (plain-word? of) (-> (Expr) truth) (match of ((Ident _ _) #t) (else #f)))
+(define (plain-word? of) (-> (Expr) truth) (arm? Ident of))
 (define (counts? key) (-> (Expr) truth)
   (match key
     ((Num _) #t) ((Update _ _ _) #t) ((Unary op _) (not (str-is? op "typeof")))

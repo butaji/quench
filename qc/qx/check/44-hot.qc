@@ -16,7 +16,7 @@
   (let ((name (%symcat (quote hot-units-round-) file)))
     (Law name (shrink-verdict name (if (ran? r) (let* ((t (err-of r)) (at (%find t " times, " 0))) (if (< at 0) at (some-count (/ (+ (int-in (one-in (%slice t (+ at 8) (%find t "." at)))) (- unit 1)) unit)))) -1)))))
 (define (COMPILED-UNITS) (-> () sym) (quote qc/qx/check/hot/compiled-units.js))
-(define (PLACED) (-> () sym) "out=$1; shift; d=$(mktemp -d /tmp/qx.XXXXXX); n=0; for a; do shift; if [ -f \"$a\" ]; then f=./$n.${a##*.}; [ $n = 0 ] && f=./q; case $a in \"$0\"/*) f=${a#\"$0\"/}; mkdir -p $d/${f%/*};; esac; cp \"$a\" $d/$f; a=$f; n=$((n+1)); fi; set -- \"$@\" \"$a\"; done; cd $d; env -i PATH=/usr/bin:/bin taskset -c $(($$ % $(nproc))) valgrind --tool=callgrind --callgrind-out-file=$out \"$@\"; r=$?; rm -r /tmp/qx.\"${d#/tmp/qx.}\"; exit $r")
+(define (PLACED) (-> () sym) (cat (list (find-valgrind) "out=$1; shift; d=$(mktemp -d /tmp/qx.XXXXXX); n=0; for a; do shift; if [ -f \"$a\" ]; then f=./$n.${a##*.}; [ $n = 0 ] && f=./q; case $a in \"$0\"/*) f=${a#\"$0\"/}; mkdir -p $d/${f%/*};; esac; cp \"$a\" $d/$f; a=$f; n=$((n+1)); fi; set -- \"$@\" \"$a\"; done; cd $d || exit 1; " (clean-profile-env) "taskset -c $(($$ % $(nproc))) \"$vg\" --tool=callgrind --callgrind-out-file=$out \"$@\"; r=$?; rm -r /tmp/qx.\"${d#/tmp/qx.}\"; exit $r")))
 (define (counted name run) (-> (sym (seq sym)) (seq (or sym int))) (app (list "sh" "-c" (PLACED) "." (count-file name)) run))
 (define (count-file name) (-> (sym) sym) (cat (list (dir-of (qx)) "qx-" name ".cg")))
 (define (count-said what r) (-> (str Ran) int) (if (passes? "ok" (outcome r)) (some-count (number-after what (err-of r))) -1))

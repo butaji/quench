@@ -247,13 +247,13 @@
 (define (run-with run k) (-> (int int) int)
   (let ((size (%and run (%sub RUN 1)))) (if (%eq (%add (%shr run 16) size) k) (%add run 1) (if (%lt size 9) (%add (%mul k RUN) 1) run))))
 (define (run-has? run k) (-> (int int) truth) (%lt (%sub k (%shr run 16)) (if (%lt k (%shr run 16)) -65536 (%and run (%sub RUN 1)))))
-(define (slot-lit cx e) (-> (PCx Expr) int) (match e ((Lit v) (match v ((Number k) k) (else -1))) ((Name x) (let ((g (tab-get (%load cx GTAB) x))) (if g (const-slot (%cdr g)) -1))) (else -1)))
+(define (slot-lit cx e) (-> (PCx Expr) int) (match e ((Lit v) (arm Number v -1)) ((Name x) (let ((g (tab-get (%load cx GTAB) x))) (if g (const-slot (%cdr g)) -1))) (else -1)))
 ; A sum of known numbers is known: the size and the place of a word of a block are often written as one.
 (define (known-sum cx e) (-> (PCx Expr) int)
   (match e ((Op o es) (if (%eq? o (quote %add)) (let ((a (slot-lit cx (nth-expr es 0))) (b (slot-lit cx (nth-expr es 1)))) (if (%lt a 0) -1 (if (%lt b 0) -1 (%add a b)))) -1)) (else (slot-lit cx e))))
 (define (known-for cx bs i) (-> (PCx (seq Bind) Expr) int)
   (match i ((Name y) (if (if (pair? bs) (if (%null? (%cdr bs)) (%eq? (bind-name (%car bs)) y) #f) #f) (known-sum cx (bind-value (%car bs))) (slot-lit cx i))) (else (slot-lit cx i))))
-(define (const-slot g) (match g ((ConstGlobal v) (match v ((Number k) k) (else -1))) (else -1)))
+(define (const-slot g) (match g ((ConstGlobal v) (arm Number v -1)) (else -1)))
 (define (stored-first cx x n t done) (-> (PCx sym int Expr int) int)
   (match t
     ((Let bs b) (if (pair? bs) (let ((k (if (%null? (%cdr bs)) (slot-stored cx x (bind-value (%car bs))) -1))) (if (if (%lt k 0) #f (%lt k n)) (stored-first cx x n b (run-with done k)) done)) done))
@@ -284,7 +284,7 @@
 (define (cons-term? e) (-> (Expr) truth) (match e ((Op o _) (%eq? o (quote %cons))) (else (pair-term? e))))
 (define PLACED 2)
 (define (pair-term? e) (-> (Expr) truth) (%eq? (lit-kind e) (quote pair)))
-(define (datum-of e) (-> (Expr) data) (match e ((Lit v) (match v ((Both p) p) (else (fail (quote not-a-pair))))) (else (fail (quote not-a-pair)))))
+(define (datum-of e) (-> (Expr) data) (match e ((Lit v) (arm Both v (fail (quote not-a-pair)))) (else (fail (quote not-a-pair)))))
 (define (const-term? e) (-> (Expr) int)
   (match e
     ((Lit v) (match v ((Word-of x) (if (mem? x (quote (#t #f))) 0 1)) ((Number i) (if (wide? i) 0 1)) ((Real _) 1) ((Nothing _) 1) ((Both _) 0)))
@@ -292,7 +292,7 @@
 (define (quoted-kind-e e) (-> (Expr) int) (match e ((Lit v) (match v ((Word-of s) (if (%eq? s (quote int)) (K-INT64) (kind-code s))) ((Number i) i) (else 0))) (else 0)))
 (define (direct-code cx f n) (-> (PCx Expr int) (or sym (lits 0)))
   (match f ((Name x) (let ((g (tab-get (%load cx GFN) x))) (if g (if (%eq (%cdr (%cdr g)) n) (%car (%cdr g)) (fail (list (quote wrong-count) x (%cdr (%cdr g)) n (name-at cx CUR-TOP) (name-at cx CUR-LET)))) 0))) (else 0)))
-(define (lit-of e) (-> (Expr) data) (match e ((Lit v) v) (else (fail (quote not-a-constant)))))
+(define (lit-of e) (-> (Expr) data) (arm Lit e (fail (quote not-a-constant))))
 (define (main-fn! cx x t) (-> (PCx sym Expr) int) (fills cx)
   (let ((name x))
     (begin (ensure-group! cx name)
@@ -304,7 +304,7 @@
     (if (pair? js) (begin (job! cx name (quote ())) (fobj-add! cx name) (pending! cx (%cons (%car js) (%load cx PENDING)))) 0)))
 (define (global-slot! cx v) (fills cx) (let ((i (num-at cx NSYMS))) (begin (code! cx SYMS (%cons v (code-at cx SYMS))) (num! cx NSYMS (%add (num-at cx NSYMS) 1)) i)))
 (define (global-store! cx x) (fills cx) (emit! cx (list (quote store) (TRUSTED) (sym-val cx x) (gref x) 0)))
-(define (gstore-name e) (-> (Expr) sym) (match e ((Name x) x) (else (fail (quote not-a-name)))))
+(define (gstore-name e) (-> (Expr) sym) (arm Name e (fail (quote not-a-name))))
 (define (global-val cx x g) (fills cx)
   (match g
     ((FnGlobal f) (static-closure cx f))

@@ -1,4 +1,3 @@
-(define (churn n) (if (%eq n 0) 0 (begin (%alloc 4097) (churn (%sub n 1)))))
 (define (fill k2 v2)
   (let ((w (%alloc 7)))
     (begin (%store w 0 1)
@@ -9,7 +8,6 @@
            (%store w 5 v2)
            (%store w 6 (quote ()))
            w)))
-(define (wref w i) (%peek (%add (%addr w) (%shl (%add i 1) 3))))
 (define (main)
   (let ((k2 (%alloc 1)) (v2 (%alloc 1)) (s0 (gc-st S-GCS)))
     (let ((w (fill k2 v2)) (u (fill k2 v2)))

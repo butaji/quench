@@ -105,7 +105,7 @@
         ((0) (typed-mode fx (%load (%load (%load fx COLS) TYPED) p) written)) ((1) 2) (else (fail (quote parameter-modes))))
       (if (run-list? fx (rd fx (%load (%load fx AVS) A1) p)) 4 0)))
 (define (typed-mode fx o written) (-> (fxb int truth) binding-mode)
-  (if (%eq o 0) (if written 5 1) (let ((n (%load (%load fx NAMEOF) o))) (if (sym? n) (let ((t (%slice n 1 (%add 1 (%find n (quote %) 1))))) (%symcat (if written (quote &) (quote :)) t)) (if written 5 1)))))
+  (if (%eq o 0) (if written 5 1) (let ((n (%load (%load fx NAMEOF) o))) (if (sym? n) (let ((t (%slice n 1 (%add 1 (%find n (quote %) 1))))) (%symcat (if (if written #t (%eq (%symbyte n 0) 38)) (quote &) (quote :)) t)) (if written 5 1)))))
 (define (run-list? fx a) (if (if (%null? (cadr a)) (pair? (caddr a)) #f) (run-spine? fx (caddr a) (quote ())) #f))
 (define (run-spine? fx ss seen)
   (cond ((%null? ss) #t)

@@ -64,7 +64,7 @@
            (case shown ((method getter) 0) (else (reach "set" 7 (fn (o v) (begin (js-put o key v #t) (quote ()))))))
            c)))
 (define (cx-class-called e name sc) (-> (Tree sym Scope) (-> (Env) JSValue))
-  (let ((make (cx (kid e 1) sc)) (more (cx-args (rest-of (kids e 2)) sc))) (fn (env) (let ((f (make env))) (js-call f (quote ()) (%cons name (more env)))))))
+  (let ((make (cx (kid e 1) sc)) (more (cx-args (rest-of (kids-at e 2)) sc))) (fn (env) (let ((f (make env))) (js-call f (quote ()) (%cons name (more env)))))))
 (define (nameless-made? e) (-> (Tree) truth) (if (anon-decorated? (kid e 1)) (let ((args (kid e 2))) (if (pair? args) (%eq? (name-of (kid (%car args) 1)) "") #f)) #f))
 (define (anon-decorated? f) (-> (Tree) truth)
   (if (if (pair? f) (%eq? (tag f) (quote Arrow)) #f) (let ((ps (kid f 1))) (if (pair? ps) (%eq? (name-of (%car ps)) "%n") #f)) #f))

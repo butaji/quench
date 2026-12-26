@@ -89,7 +89,7 @@
             (if (if (%eq? own own2) (if (%eq? f f2) (if (%eq? i i2) (if (%eq? o o2) (%eq? g g2) #f) #f) #f) #f) twice (learn-all ts twice)))))))
         once)))
 (define (learn-all ts k) (-> ((seq Tree) Known) Known) (fold learn k ts))
-(define (floats? k) (-> (Known) truth) (match k ((Known _ _ _ floats _ _ _) (match floats ((NoNames _) #f) (else #t)))))
+(define (floats? k) (-> (Known) truth) (match k ((Known _ _ _ floats _ _ _) (not (arm? NoNames floats)))))
 (define (learn t k) (-> (Tree Known) Known)
   (if (pair? t)
       (let ((h (%car t)))

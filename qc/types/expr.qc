@@ -22,7 +22,7 @@
 (define (st-refuse env message) (fail (err-at env message)))
 (define (err-at env message)
   (match env ((SEnv _ m pos _ _ _ _) (match m ((SMod path src _ _ _ _ _ _) (err-text path (line-of src pos 0 1) message))))))
-(define (tried go) (-> ((-> () ST)) (or nil ST)) (match (reset (Proved (go))) ((Proved t) t) (else (quote ()))))
+(define (tried go) (-> ((-> () ST)) (or nil ST)) (arm Proved (reset (Proved (go))) (quote ())))
 
 (define (all-sub? env t want) (sub? (env-g env) (quote ()) t want))
 (define (st-must env t want) (-> (SEnv ST ST) ST) (if (all-sub? env t want) t (st-refuse env (cat (list (st-show t) " is not " (st-show want))))))
@@ -118,7 +118,7 @@
     (if (%null? m) (st-refuse env (cat (list "lib.d.ts states no operator " op)))
         (let ((fit (concat-map (fn (f) (match f ((SFun _ ps ret _) (if (%eq (len ps) (len qs)) (if (params-hold? g (quote ()) ps qs) (list ret) (quote ())) (quote ()))) (else (quote ())))) (ways-of (mem-type m)))))
           (if (pair? fit) (%car fit) (if (mixed-order? env op ts) ST-BOOL (st-refuse env (cat (list "the operator " op " does not take " (texts-with " and " (map st-show ts)))))))))))
-(define (ways-of t) (-> (ST) (seq ST)) (match t ((SOver fs) fs) (else (list t))))
+(define (ways-of t) (-> (ST) (seq ST)) (arm SOver t (list t)))
 (define (st-logical env op a b want)
   (let* ((x (st-of env a want)) (g (env-g env)) (beside (if (%null? want) (without g x (quote (undefined null short))) want)))
     (case op
@@ -151,7 +151,7 @@
 
 (define (st-object env props want) (-> (SEnv (seq Prop) (or nil ST)) ST)
   (let* ((ws (if (%null? want) (quote ()) (parts (env-g env) want))) (loose (if (%null? props) (keep all-optional? ws) (quote ()))))
-    (if (pair? loose) (%car loose) (made-as env props (keep (fn (t) (match t ((SObj _ _) #t) (else #f))) ws)))))
+    (if (pair? loose) (%car loose) (made-as env props (keep (fn (t) (arm? SObj t)) ws)))))
 (define (made-as env props ws) (-> (SEnv (seq Prop) (seq ST)) ST)
   (if (%null? ws) (made-one env props (quote ()) (quote ()) #t)
       (match (%car ws)
@@ -162,7 +162,7 @@
 (define (made-one env props ms index final) (-> (SEnv (seq Prop) (NameMap SMem) (or nil SIdx) truth) ST)
   (match (st-props env props ms index EMPTY)
     ((SObj xs xi)
-     (let ((whole (all? (fn (p) (match p ((Prop _ _ _ _) #t) (else #f))) props)))
+     (let ((whole (all? (fn (p) (arm? Prop p)) props)))
        (cond ((if (%null? ms) (%null? index) #f) (SObj xs xi))
              ((if (all? (fn (m) (mem-made? env m (nm-or-nil xs (mem-name m)) whole)) (mems-in ms))
                   (if (%null? index) #t
@@ -437,7 +437,7 @@
 (define (params-put env ps pars) (-> (SEnv (seq Target) (seq SPar)) SEnv)
   (if (if (pair? ps) (pair? pars) #f) (params-put (more-vars env (param-binds env (%car ps) (%car pars))) (%cdr ps) (%cdr pars)) env))
 (define (rest-wanted? p qs) (-> (Target (seq SPar)) truth)
-  (if (if (pair? qs) (untyped? p) #f) (if (match p ((Rest _) #t) ((Annot q _ _) (match q ((Rest _) #t) (else #f))) (else #f)) (all? (fn (q) (match q ((SPar _ _ opt _) (%eq opt 0)))) qs) #f) #f))
+  (if (if (pair? qs) (untyped? p) #f) (if (match p ((Rest _) #t) ((Annot q _ _) (arm? Rest q)) (else #f)) (all? (fn (q) (match q ((SPar _ _ opt _) (%eq opt 0)))) qs) #f) #f))
 (define (untyped? p) (-> (Target) truth) (match p ((Annot q ty _) (if (%null? ty) (untyped? q) #f)) (else #t)))
 (define (par-stated env p q n) (-> (SEnv Target (or nil SPar) sym) SPar)
   (match p

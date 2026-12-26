@@ -49,7 +49,7 @@
         ((LocalFn n f _) (if (steady? sc) (mark-known n f (knowable? sc) (%eq (writes n ss) 0) sc) sc))
         ((Local ns _ _) (if (if (made-next? (%cdr ss)) (knowable? sc) #f) (known-group (%sub (next-slot (entries sc)) (len (names-in ns))) (%cdr ss) sc) sc))
         (else sc))))
-(define (made-next? ss) (-> ((seq Stmt)) bool) (if (%null? ss) #f (match (%car ss) ((Function _ _ _) #t) (else #f))))
+(define (made-next? ss) (-> ((seq Stmt)) bool) (if (%null? ss) #f (arm? Function (%car ss))))
 (define (known-group base ss sc) (-> (int (seq Stmt) Scope) Scope)
   (if (%null? ss) sc
       (match (%car ss)

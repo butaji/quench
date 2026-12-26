@@ -1,7 +1,6 @@
 (data Both (Both (sum int) (made (seq int)) (later (-> (int) int))))
 (define (churn n p) (if (%eq n 0) p (churn (%sub n 1) (%cons n n))))
 (define (made n) (if (%eq n 0) (quote ()) (%cons n (made (%sub n 1)))))
-(define (summed xs acc) (if (%null? xs) acc (summed (%cdr xs) (%add acc (%car xs)))))
 (define (joined xs ys zs) (if (%null? xs) (if (%null? ys) zs (joined ys zs (quote ()))) (%cons (%car xs) (joined (%cdr xs) ys zs))))
 (define (aged n xs) (begin (churn n ()) xs))
 (define (beside n base)

@@ -1,5 +1,3 @@
-(define (churn n) (if (%eq n 0) 0 (begin (%alloc 4097) (churn (%sub n 1)))))
-(define (wref w i) (%peek (%add (%addr w) (%shl (%add i 1) 3))))
 (define (mk-eph k2 v)
   (let ((w (%alloc 5)))
     (begin (%store w 0 1)

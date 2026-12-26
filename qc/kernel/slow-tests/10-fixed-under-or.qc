@@ -1,4 +1,3 @@
-(define (mem? x xs) (cond ((%null? xs) #f) ((%eq? x (%car xs)) #t) (else (mem? x (%cdr xs)))))
 (define (scan-vowels cs n)
   (if (%null? cs) n
       (scan-vowels (%cdr cs)

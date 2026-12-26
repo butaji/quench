@@ -8,6 +8,7 @@ t tests/lua-hot-function.lua
 t tests/lua-hot-loop.lua
 t tests/lua-loop-recursion.lua
 t tests/lua-array-holes.lua
+for m in "" --no-jit; do t $m tests/lua-shape-insert.lua; done
 t tests/lua-hot-fill.lua
 t tests/lua-gc-asleep.lua
 t tests/lua-gc-asked.lua
@@ -23,6 +24,7 @@ t tests/lua-hot-empty-field.lua
 t tests/js-array-holes.js
 for m in '' --no-jit; do t $m tests/js-wasm-errors.js
 t $m tests/js-large-texts.js
+t $m tests/js-frame-starts.js
 done
 t tests/js-global-read.js
 t tests/js-hot-class.js
