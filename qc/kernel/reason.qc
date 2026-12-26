@@ -762,7 +762,7 @@
   (match f
     ((Judged _ body r _ waits _ _) (if waits (begin (%store f 4 #f) (%store f 5 (left-in (walk p r body))) 1) 0))))
 ;; The operations left in the residual T, judged inside the WHOLE program that holds T and the functions it calls.
-(define (reasons-in-whole whole t) (-> (data data) (seq Left))
+(define (reasons-in-whole whole t) (-> (Term data) (seq Left))
   (let* ((rows (fn-rows whole))
          (p (program-of whole rows))
          (funs-at (judged-at (program-funs p)))
@@ -779,6 +779,7 @@
 ;; A call to a function of the result has the reason of the work it starts: the callee keeps an operation with a
 ;; reason of its own, or calls a function that does. What it may receive is the syntax laws' question, not this one.
 (define (working-in names ls-of seen) (-> ((seq sym) (-> (sym) (seq Left)) (Tab sym bool)) (Tab sym bool))
+  (fills seen)
   (let ((new (keep (fn (x) (if (pair? (tab-get seen x)) #f (any? (fn (l) (works? seen l)) (ls-of x)))) names)))
     (if (%null? new) seen (begin (each (fn (x) (tab-set seen x #t)) new) (working-in names ls-of seen)))))
 (define (works? seen l) (-> ((Tab sym bool) Left) truth) (if (unexplained? l) (pair? (tab-get seen (callee-of l))) #t))
@@ -796,23 +797,24 @@
        (Left (quote call) (Input) d))
       (else l))))
 ;; A value made while running: an operation, or a word born of a parameter, a read or a result.
-(define (run-time? births x) (-> ((Tab (or int sym) sym) data) truth)
+(define (run-time? births x) (-> ((Tab (or int sym) sym) Term) truth)
   (cond
     ((sym? x) (let ((b (tab-get births x))) (if (pair? b) (not (%eq? (%cdr b) (quote fn))) #f)))
     (else (not (shut-data? x)))))
 (define (effect-op? h) (-> (sym) truth) (or (%eq? h (quote shift)) (case (op-acts h) ((acts runs) #t) (else #f))))
 (define (acting-in rows seen) (-> ((seq data) (Tab sym bool)) (Tab sym bool))
+  (fills seen)
   (let ((new
           (keep (fn (b) (if (pair? (tab-get seen (text-or-empty (kid b 0)))) #f (acts-in? seen (kid (kid b 1) 2))))
             rows)))
     (if (%null? new)
       seen
       (begin (each (fn (b) (tab-set seen (text-or-empty (kid b 0)) #t)) new) (acting-in rows seen)))))
-(define (acts-in? seen d) (-> ((Tab sym bool) data) truth)
+(define (acts-in? seen d) (-> ((Tab sym bool) Term) truth)
   (cond
     ((shut-data? d) #f)
     ((sym? (kid d 0))
-     (let ((h (kid d 0)))
+     (let ((h (text-or-empty (kid d 0))))
        (or (effect-op? h) (pair? (tab-get seen h)) (any? (fn (x) (acts-in? seen x)) (all-kids (kids-from d 1))))))
     (else (any? (fn (x) (acts-in? seen x)) (all-kids d)))))
 (define (reason-counts ls) (-> ((seq Left)) data)
