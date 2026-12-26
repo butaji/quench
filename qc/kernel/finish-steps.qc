@@ -54,7 +54,7 @@
 (define (group-names st g) (-> (sxb int) int) (begin (ask! st (list (quote line) (%add GROUP-LINE g))) 0))
 (define (names-told ms t acc)
   (cond
-    ((sym? t) (if (pair? (tab-get ms t)) (%cons t acc) acc))
+    ((sym? t) (if (%eq (%symbyte t 0) 37) acc (if (pair? (tab-get ms t)) (%cons t acc) acc)))
     ((not (pair? t)) acc)
     ((quoted? t) acc)
     (else (fold-term (fn (x a) (names-told ms x a)) acc t))))
