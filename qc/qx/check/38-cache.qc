@@ -80,6 +80,7 @@
       (if (has-text? "the same all" said)
         #t
         (%symcat "a kept answer made again gives other bytes, or none could be made again: " (shorten said))))))
+(define (driver-key root) (-> (str) int) (driver-key-from root (manifest-rows (cat (list root "/qc/files.qc")))))
 (define (keep-follows-tool)
   (let* ((t (tmp "keep-tool"))
          (q (cat (list t "/qc")))
