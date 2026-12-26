@@ -1457,6 +1457,18 @@
 (define (extern-law img name term expected)
   (let ((got (outcome (run-one (on-image img name (list (quote mix-extern) term (quote ())))))))
     (Law name (same-or "residual " got expected))))
+(define (copies-law img)
+  (let ((name (quote a-copy-keeps-the-types-of-all-its-callers)))
+    (Law name
+      (same-or "masks of the copy's parameter "
+        (outcome
+          (run-one
+            (on-image img name
+              (quote (copies-rows
+                       (let ((same (fn (x) (if (hook x) (same (step x)) x))))
+                         (use (same (%add p 1)) (same (%cons p p))))
+                       ((x kept 9)))))))
+        "((9))"))))
 (define (lined-store-law img)
   (let* ((name (quote mix-typed-source-line))
          (request
@@ -1470,7 +1482,7 @@
     (Law name (same-or "residual " got "(residual (let ((v%k%1 (%store argv 0 8))) (%store argv 1 8)) ((v%k%1 8)))"))))
 (define (mix-case-laws img)
   (app
-    (list (lined-store-law img)
+    (list (lined-store-law img) (copies-law img)
       (extern-law img (quote mix-held-ordered)
         (quote ((fn (x) (let ((q (%store x 3 8))) (use (%load x 3) (%slot! x 3 11) (%load x 3)))) x))
         "(let ((v%k%1 (%slot! x 3 11))) (use 8 11 11))")

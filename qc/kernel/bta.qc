@@ -1008,11 +1008,14 @@
   (let ((i (fx-id fx)))
     (begin
       (int-at! fx RN id i)
+      (born-as! fx i id)
       (int-at! fx RNS id (%load (%load fx NUMS) RSTAMP))
       (int-at! fx LINE i (%load (%load (%load fx COLS) LINE) id))
       (same-mark! fx LINED id i)
       (same-mark! fx TYPED id i)
       i)))
+(define (born-as fx x) (-> (fxb int) int) (let ((o (%load (%load (%load fx COLS) BORN-AS) x))) (if (%eq o 0) x o)))
+(define (born-as! fx i id) (int-at! fx BORN-AS i (born-as fx id)))
 (define (same-mark! fx c id i) (let ((m (%load (%load (%load fx COLS) c) id))) (if (%eq m 0) 0 (int-at! fx c i m))))
 (define (copy-lam fx l)
   (let ((info (%load (%load fx INFO) l)))
@@ -1022,6 +1025,7 @@
         (let ((b (copy fx (cadr info) l2)))
           (begin
             (info-at! fx l2 (list ids b (caddr info)))
+            (born-as! fx l2 l)
             (int-at! fx ENCL l2 (%load (%load (%load fx COLS) ENCL) l))
             (ints! fx COPIED (%cons l2 (%load (%load fx IDS) COPIED)))
             (int! fx CALM 0)
