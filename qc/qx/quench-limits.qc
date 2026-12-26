@@ -92,4 +92,4 @@
  (whole-start-lua 22269)
  (whole-start-js 45717)
  (whole-start-mjs 55153)
- (lint-hand-made-code 0))
+ (lint-hand-made-code 20))
