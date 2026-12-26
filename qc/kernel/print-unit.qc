@@ -48,7 +48,7 @@
 (define (prep cx e rows) (-> (PCx Expr (seq FormRow)) Expr)
   (fills cx)
   (let ((u (pairs-apart cx (gsub cx (expr-of (handed-over cx (printer-form (anf-tail cx (beta e)))) printer-op?) 1))))
-    (begin (tiny-fns! cx u) (late-parts cx (forms-in cx (hoists-in cx (inline cx u 0)) rows)))))
+    (begin (tiny-fns! cx u) (forms-in cx (hoists-in cx (inline cx u 0)) rows))))
 (define (print-init! cx t open) (-> (PCx Expr (Tab (or int sym) int)) int)
   (fills cx)
   (let ((n (%mul 4 (%len (%load cx GTAB)))))
