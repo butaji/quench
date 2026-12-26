@@ -679,7 +679,7 @@
          (parts (map (fn (i) (cat (map asked-entry (tbl-get slots i (quote ()))))) (range 0 n)))
          (head (%bytes-new (%mul 8 (%add n 2)))))
     (begin (%put64 head 0 n) (asked-places! head 8 (%byte-len head) parts) (cat (%cons head parts)))))
-(define (asked-places! head at off parts)
+(define (asked-places! head at off parts) (-> (sym int int (seq sym)) int)
   (fills head)
   (begin
     (%put64 head at off)
