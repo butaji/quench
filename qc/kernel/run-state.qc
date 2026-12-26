@@ -57,7 +57,7 @@
   (tops ValTab1) (tick int) (fuel int) (objs ObjsTab) (counts MarkTab) (seen MarkTab) (looked MarkTab) (touched MarkTab) (live (seq Obj)) (consts WordTab) (rows (seq (pair sym (pair data nil)))) (ends (seq data))
   (specs SpecTab) (variants MarkTab) (active (seq Way)) (keys (seq sym)) (fns (seq (pair sym data))) (scopes MarkTab) (sources SourceTab) (under MarkTab) (again (or bool int)) (facts FactTab) (round int) (closed ValTab1) (code LamTab) (held MarkTab) (rules MarkTab) (made ValTab1) (naming sym) (wants (seq (pair sym sym))) (given MarkTab) (main (or nil Cx)) (hints MarkTab) (ids MarkTab) (layouts (seq Wanted)) (cuts CutTab) (due WordTab) (rooms (seq (pair sym int))) (zeros MarkTab) (asked (seq sym)) (cases CasesTab)))
 (data (LamTab bare) (LamRows (words (block (rest (or (lits 0) (seq (pair sym Lam))))))))
-(data (Way bare) (Way (at (pair sym (seq RVal)))))
+(data Way (Way (at (pair sym (seq RVal))) (from sym)))
 (data Cases (Cases (of sym) (rows CaseRow)))
 (data CaseRow (seq (pair sym RVal)))
 (data (CasesTab bare) (CasesRows (words (block (rest (or (lits 0) (seq (pair sym Cases))))))))
