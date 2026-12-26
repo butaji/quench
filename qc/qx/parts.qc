@@ -54,7 +54,7 @@
   (case x
     ((reset) (quote (%seg-run)))
     ((shift) (quote (%seg-exit %seg-suspend %seg-resume)))
-    (else (if (%eq (%symbyte x 0) 37) (list x (%symcat x "@")) (list x)))))
+    (else (if (starts? "%" x) (list x (%symcat x "@")) (list x)))))
 (define (names-met tops t seen acc)
   (fills seen)
   (cond
