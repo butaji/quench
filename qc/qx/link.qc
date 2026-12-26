@@ -161,7 +161,8 @@
 (define (ann-of lang) (-> (sym) data) (ann-in (parsed-as lang) (facts lang)))
 (define (facts-file lang) (-> (sym) str) (match (facts-part lang (quote ())) ((Part file _) (in-expanded file))))
 (define (analysis-job lang path) (-> (sym str) (seq Job))
-  (if (< 0 (changed-at path)) (quote ()) (list (shown-ahead "analysis" lang))))
+  (if (< 0 (changed-at path)) (quote ()) (list (shown-after "analysis" lang (list (types-step lang))))))
+(define (types-step lang) (-> (sym) sym) (ahead-name "types of x." lang))
 (define (compiler-inputs! as qc file) (-> (sym str str) int)
   (in-turn (%symcat file ".inputs")
     (fn ()
@@ -448,8 +449,10 @@
   (let ((as (parsed-as lang)))
     (app (analysis-job as (facts-file as))
       (if (if (units? as) (missing? (table-part as)) #f) (list (shown-ahead "table" as)) (quote ())))))
-(define (shown-ahead step lang) (-> (str sym) Job)
-  (Spawn (cat (list step "-" (%sys-text lang)))
+(define (ahead-name step lang) (-> (str sym) sym) (cat (list step (if (starts? "types" step) "" "-") (%sys-text lang))))
+(define (shown-ahead step lang) (-> (str sym) Job) (shown-after step lang (quote ())))
+(define (shown-after step lang after) (-> (str sym (seq sym)) Job)
+  (Spawn (ahead-name step lang) after
     (app (list "env" "QX_INNER=1")
       (app (QX)
         (list "show" step
