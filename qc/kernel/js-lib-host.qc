@@ -217,7 +217,7 @@
     (let ((f (real-file (%symcat p (to-string (%car exts)))))) (if (%null? f) (first-real p (%cdr exts)) f))))
 (define (fd-path! fd room) (-> (int sym) int)
   (if ON-MAC
-    (if (%lt (%sys-call 92 (list fd 50 room)) 0) -1 (let ((e (%find room NUL 0))) (if (%lt e 0) 1024 e)))
+    (if (%lt (%sys-call SYS-FCNTL (list fd 50 room)) 0) -1 (let ((e (%find room NUL 0))) (if (%lt e 0) 1024 e)))
     (%sys-call SYS-READLINK (list HERE (%symcat (%symcat "/proc/self/fd/" (to-string fd)) NUL) room 1024))))
 (define (real-file p) (-> (sym) (or sym nil))
   (let* ((flags (if ON-MAC TO-READ OPEN-PATH)) (fd (%sys-call SYS-OPEN (list HERE (%symcat p NUL) flags 0))))
@@ -287,20 +287,6 @@
 (define (utf8-good b p to) (let ((q (ascii-end b p to))) (utf8-next b q to)))
 (define (utf8-next b p to)
   (if (%le to p) to (let ((n (utf8-step b p to))) (if (%lt 0 n) (utf8-good b (%add p n) to) p))))
-(define (utf8-step b p to)
-  (let ((c (%symbyte b p)))
-    (cond
-      ((%lt c 128) 1)
-      ((%lt c 194) -1)
-      ((%lt c 224) (utf8-tail b p to 1 1 128 191))
-      ((%lt c 240) (utf8-tail b p to 1 2 (if (%eq? c 224) 160 128) (if (%eq? c 237) 159 191)))
-      ((%lt c 245) (utf8-tail b p to 1 3 (if (%eq? c 240) 144 128) (if (%eq? c 244) 143 191)))
-      (else -1))))
-(define (utf8-tail b p to i n lo hi)
-  (cond
-    ((%lt n i) i)
-    ((if (%lt (%add p i) to) (within? (%symbyte b (%add p i)) lo hi) #f) (utf8-tail b p to (%add i 1) n 128 191))
-    (else (%sub 0 i))))
 (define (not-booted why) (begin (%sys-out 2 (%symcat why "\n")) (%exit 1)))
 (define (parsing run parse) (-> (RunRec (-> (sym sym Goal) ParseOut)) RunRec)
   (match run

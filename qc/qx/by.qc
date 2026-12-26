@@ -174,7 +174,7 @@
     (if (%null? k) #f (if (%eq? k (LOWERER)) (if (< 0 (changed-at (%symcat dir "driver.img"))) #t #f) #f))))
 (define (renewed!) (-> () never)
   (let* ((dir (by-host!))
-         (img (host-image-in "driver" (ex (DRIVER) (quote ())) (quote ())))
+         (img (host-image-in "driver" (program-of "driver") (quote ())))
          (last (%symcat (dir-of (EXE)) "qx-by"))
          (placed
            (fn (from name)

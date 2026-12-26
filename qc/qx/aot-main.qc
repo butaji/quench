@@ -129,7 +129,7 @@
                         (runtime-jobs home (match given ((Given _ _ _ _ a _) a)) (at "runtime.img") keep))))
                   (fn ()
                     (match given ((Given _ by keeps names _ _) (whole-or-cut home lang by keeps names out at))))))))
-        (begin (drop-folder dir) (if (%eq? e "") 0 (fail e))))
+        (begin (remove-dir dir) (if (%eq? e "") 0 (fail e))))
       (fail "no memory for its own programs"))))
 (define (texts-needed home lang parts) (-> (sym sym sym) (seq sym))
   (cond

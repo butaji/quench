@@ -119,7 +119,6 @@
       ((Binary) (if (bit-op? (name-of (kid t 1))) (if (int-tree? (kid t 2)) #t (int-tree? (kid t 3))) #f))
       (else #f))
     #f))
-(define (bit-op? op) (-> (sym) truth) (case op ((& | ^ << >>) #t) (else #f)))
 (define (positive-factor? t) (-> ((or Tree nil)) truth)
   (and (pair? t) (%eq? (tag t) (quote Num)) (let ((n (num-of (kid t 1)))) (and (int? n) (%lt 0 n)))))
 (define (op-fn op lhs rhs) (-> (sym (or Tree nil) (or Tree nil)) (-> (JSValue JSValue) JSValue))
@@ -165,8 +164,8 @@
         ((-) (fn (env) (let ((x (a env))) (js-sub x (b env)))))
         ((<) (fn (env) (let ((x (a env))) (js-lt x (b env)))))
         ((<=) (fn (env) (let ((x (a env))) (js-le x (b env)))))
-        ((&) (fn (env) (let ((x (a env))) (js-bitand x (b env)))))
-        ((^) (fn (env) (let ((x (a env))) (js-bitxor x (b env)))))
+        ((&) (fn (env) (let ((x (a env))) (bit-op (quote &) x (b env)))))
+        ((^) (fn (env) (let ((x (a env))) (bit-op (quote ^) x (b env)))))
         (else (cx-bin f a b))))))
 (define (cx-op-int op f a k) (-> (sym (-> (JSValue JSValue) JSValue) (-> (Env) JSValue) int) (-> (Env) JSValue))
   (case op
