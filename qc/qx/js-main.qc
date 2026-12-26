@@ -89,6 +89,7 @@
           (ran (asked (fn (policy args) (node-started booted policy parse engine))))
           (cut-ready q no-needs))))))
 (define (node-started booted policy parse engine)
+  (-> (RunRec (or Policy nil) (-> (sym sym Goal) ParseOut) (-> ((or Heat nil)) Engine)) Said)
   (node-main (engine-in booted (fn () (engine (heat-by policy "+")))) parse (heat-by policy "")))
 (let ((js-start (begin (heap-saved!) (js-ready js-parser-fn))) (js-engine wasm-engine-fn))
   (if (first-is? (%sys-args) "node")
