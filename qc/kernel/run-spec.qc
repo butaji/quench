@@ -4,7 +4,7 @@
 (define INT-OR-FLOAT 3)
 (data Opened (Opened (args (seq RVal)) (given (seq (pair sym RVal)))))
 (define (spec-now r cx f vs) (-> (Run Cx RVal (seq RVal)) RVal) (changes r cx)
-  (let ((_ (born-whole! r cx)) (i (split-at r cx f vs 0)))
+  (let* ((_ (born-whole! r cx)) (_ (each (fn (u) (shown! r cx u)) (refs-of r cx (%cons f vs)))) (i (split-at r cx f vs 0)))
     (if (%le 0 i) (split-call r cx f vs i) (spec-ways r cx f vs))))
 (define (spec-ways r cx f vs) (-> (Run Cx RVal (seq RVal)) RVal) (changes r cx)
   (let ((o (way-at r cx f vs)))

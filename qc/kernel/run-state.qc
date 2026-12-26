@@ -127,11 +127,11 @@
   (if (%null? ks) 0
       (begin (each (fn (k) (mark1! (%load r RN-TOUCHED) k)) ks)
              (each (fn (key) (writes! r key ks)) (%load r RN-KEYS))
-             (%store cx CX-FLOW (if (mem? "all" ks) (quote ()) (flow-without r (%load cx CX-FLOW) ks))) 0)))
+             (%store cx CX-FLOW (if (mem? "all" ks) (new-rows (%load cx CX-FLOW)) (flow-without r (%load cx CX-FLOW) ks))) 0)))
 (define (writes! r key ks) (-> (Run sym (seq sym)) int) (changes r)
   (let* ((t (%load r RN-WRITES)) (was (tab-list t key)) (now (added was ks))) (if (%eq (len was) (len now)) 0 (begin (tab-set t key now) (changed! r)))))
 (define (flow-without r m ks) (-> (Run ValMap (seq sym)) ValMap)
-  (if (%null? m) m (fold (fn (row now) (if (gone-with? r (%car row) ks) now (names-put now (%car row) (%cdr row)))) (quote ()) (map-rows m (quote ())))))
+  (if (%null? m) m (fold (fn (row now) (if (if (gone-with? r (%car row) ks) (not (new-owned? m (%car row))) #f) now (names-put now (%car row) (%cdr row)))) (quote ()) (map-rows m (quote ())))))
 (define (map-rows m got) (-> (ValMap (seq (pair sym RVal))) (seq (pair sym RVal)))
   (cond ((%null? m) got) ((pair? m) (app (%cdr m) got)) (else (ways-rows m 0 got))))
 (define (ways-rows m i got) (-> (ValMap int (seq (pair sym RVal))) (seq (pair sym RVal)))

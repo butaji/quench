@@ -12,7 +12,7 @@
   (begin (if (marked1? (%load r RN-UNDER) (%load o 0)) 0 (begin (mark1! (%load r RN-UNDER) (%load o 0)) (%store r RN-LIVE (%cons o (%load r RN-LIVE))))) (%load o 1)))
 (define (lift-now r cx v) (-> (Run Cx RVal) data) (changes r cx)
   (match v
-    ((Atom d) (literal r d)) ((Un x _ _ _ _) x) ((Ob o) (live! r o))
+    ((Atom d) (literal r d)) ((Un x _ _ _ _) (begin (shown! r cx v) x)) ((Ob o) (live! r o))
     ((At b o) (let ((t (if (%null? b) (list (quote %state)) (list (quote %addr) (lift-now r cx b))))) (lift-now r cx (emit! r cx (if (%eq o 0) t (list (quote %add) t o)) (list1 RK-INT)))))
     ((Pr _ _ _ own) (let ((q (quoted-of v))) (if (pair? q) (list (quote quote) (%car q)) (if (whole-now? v) (list-row! r cx v own) (list-here! r cx v own)))))
     ((Fun _ _ _ _ _) (if (whole-now? v) (fn-named! r cx v) (fn-here! r cx v)))
@@ -57,7 +57,7 @@
     ((Fun l env _ _ own)
       (let* ((k (fn-key r v)) (n (len (%load l 0))) (fs (passed-to r k n)) (x (%load own 0)))
         (cond ((if (sym? x) (scope-open? r cx x) #f) x) ((if (%lt 0 n) (%null? fs) (%eq? (passed-none? r k) #f)) (idle-fn n))
-              (else (let ((c (cx-new r #f cx #t)))
+              (else (let* ((_ (all-shown! r cx)) (c (cx-new r #f cx #t)))
                 (begin (%store c CX-FLOW (quote ())) (%store c CX-STACK (%cons (%load l 4) (%load cx CX-STACK)))
                   (let* ((ps (map (fn (p) (new-name! r c "p")) (%load l 0))) (us (named-params r ps fs)) (keys (%load r RN-KEYS)) (_ (%store r RN-KEYS (list k)))
                          (z (within r c (fn () (run-body r c v us)))) (_ (%store r RN-KEYS keys)))
@@ -152,7 +152,9 @@
                   (let ((e (names-get (%load cx CX-FLOW) key))) (if (if (pair? e) (in-sight? r cx (%cdr e)) #f) (%cdr e) (missed! r o i (code))))))))))
 (define (block-token? t) (-> (sym) truth) (case (first-byte t) ((111 119 115) #t) (else #f)))
 (define (load-some! r cx u i t) (-> (Run Cx RVal sym data) RVal) (changes r cx)
-  (let ((known (if (%eq? i ONE-OF) (ref-shape r cx u) (quote ())))) (if (block? known) known (load-unknown! r cx u i t))))
+  (let ((held (new-field r cx u i)))
+    (if (block? held) held
+        (let ((known (if (%eq? i ONE-OF) (ref-shape r cx u) (quote ())))) (if (block? known) known (begin (shown! r cx u) (load-unknown! r cx u i t)))))))
 (define (load-unknown! r cx u i t) (-> (Run Cx RVal sym data) RVal) (changes r cx)
   (let* ((f (fact-of r cx u)) (ts (keep block-token? (%cdr f))) (open (any-of? f RK-BLOCK)) (_ (if open (looked! r "any" i) 0))
          (g (fold (fn (k got) (begin (looked! r k i) (seen-now! r k i) (fact-join-now got (let ((f (field-fact r k i))) (if (nothing? f) (if (%eq? i "*") f (zero-fact r k i)) f))))) (if open (list1 RK-ALL) NEVER-HERE) ts)))
