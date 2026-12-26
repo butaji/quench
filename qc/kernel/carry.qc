@@ -496,4 +496,4 @@
     (else t)))
 (define (carried-late st t0) (-> (sxb rterm) rterm)
   (let* ((u (cr-unif (quote ()) t0)) (h (if (%lt 0 (%load st R-LEVEL)) (cr-hoist st u) u)))
-    (if (%eq? h u) u (loop-slots st (loops-seen h) (part-by st u h (fn (x) (clean st x 6))) 1))))
+    (if (%eq? h u) u (let ((p (part-by st u h (fn (x) (clean st x 6))))) (loop-slots st (loops-seen p) p 1)))))
