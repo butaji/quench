@@ -609,7 +609,7 @@
   (case (cadr t)
     ((%alloc)
      (let ((l (enclosing fx (caddr t)))) (if (extern-top? fx l) (not (%null? (%car (%load (%load fx INFO) l)))) 1)))
-    ((%load %store %len %bitsf %f32) 1)
+    ((%load %store %len %bitsf %f32 %seg-ask) 1)
     (else (static-op? (cadr t)))))
 (define (plain-all? fx ts) (all? (fn (t) (plain? fx t)) ts))
 (define (bound-fn? fx x) (let ((l (fn-bound fx x))) (if (%eq? l 0) 0 (extern-top? fx l))))

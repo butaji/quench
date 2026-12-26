@@ -405,10 +405,12 @@
     (if (%eq? (%car v) (quote fn)) 1 (if (%eq? (%car v) (quote quote)) 1 (none-of? allocs v)))
     (none-of? allocs v)))
 (define (offset-named rows t)
-  (cond
-    ((sym? t) (offset-among rows t))
-    ((not (pair? t)) t)
-    ((%eq? (%car t) (quote quote)) t)
-    (else (%cons (offset-named rows (%car t)) (offset-named rows (%cdr t))))))
-(define (offset-among rows x)
-  (if (%null? rows) x (if (%eq? (%car (%car rows)) x) (cadr (%car rows)) (offset-among (%cdr rows) x))))
+  (let ((offsets (hm-of (map (fn (row) (%cons (%car row) (cadr row))) (rev rows)) (%add 1 (len rows)))))
+    (let walk ((e t))
+      (cond
+        ((sym? e) (hm-or offsets e e))
+        ((not (pair? e)) e)
+        ((%eq? (%car e) (quote quote)) e)
+        (else
+          (let ((a (walk (%car e))) (b (walk (%cdr e))))
+            (if (and (same-part? a (%car e)) (same-part? b (%cdr e))) e (%cons a b))))))))
