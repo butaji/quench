@@ -214,24 +214,28 @@
 ;; A program the printer takes. There are two ways to one, and both are here: mix's result, and image-file! for what
 ;; isn't mixed yet: qx's tools and what lies under a program. Nothing new goes that second way.
 (data Printable (Printable (term data)))
-(define (mixed-image! in under program dir out) (-> (data data Mixed sym sym) data)
-  (match program ((Mixed t) (image-written in (Printable (list (quote let) under t)) dir out))))
-(define (image-made in program dir) (-> (data Printable sym) Image)
-  (image-of (kid in 0) (int-part in 1) program
-    (%cons (quote main) (map (fn (x) (name-in-term (unquoted x))) (all-kids (kid in 2)))) dir))
+(data Placing (Placing (world data) (print int) (ranks (seq sym)) (dir sym) (out sym)))
+(define (placing in dir out) (-> (data sym sym) Placing)
+  (Placing (kid in 0) (int-part in 1)
+    (%cons (quote main) (map (fn (x) (name-in-term (unquoted x))) (all-kids (kid in 2)))) dir out))
+(define (mixed-image! at under program) (-> (Placing data Mixed) data)
+  (match program ((Mixed t) (image-written at (Printable (list (quote let) under t))))))
 (define (unquoted x) (-> (data) data) (if (head? x (quote quote)) (kid x 1) x))
 (define (image-file! in out) (-> (sym sym) _)
   (let ((asked (kid (%sys-parse (file-text in)) 0)))
-    (image-written asked (Printable (kid asked 3)) (word-first (kids-from (%sys-args) 3)) out)))
-(define (image-written in program dir out) (-> (data Printable sym sym) _)
-  (let ((made
-          (reset
-            (match (image-made in program dir)
-              ((Image bytes map links parts)
-               (list (quote printed)
-                 (written-all (list (%cons "" bytes) (%cons ".map" map) (%cons ".links" links) (%cons ".parts" parts))
-                   out)))))))
-    (if (%eq? (%car made) (quote printed)) (kid made 1) (%cons (quote error) (%sys-show (kid made 1))))))
+    (image-written (placing asked (word-first (kids-from (%sys-args) 3)) out) (Printable (kid asked 3)))))
+(define (image-written at program) (-> (Placing Printable) _)
+  (match at
+    ((Placing world print ranks dir out)
+     (let ((made
+             (reset
+               (match (image-of world print program ranks dir)
+                 ((Image bytes map links parts)
+                  (list (quote printed)
+                    (written-all
+                      (list (%cons "" bytes) (%cons ".map" map) (%cons ".links" links) (%cons ".parts" parts))
+                      out)))))))
+       (if (%eq? (%car made) (quote printed)) (kid made 1) (%cons (quote error) (%sys-show (kid made 1))))))))
 (define (file-text f) (-> (sym) sym) (let ((t (%sys-read f))) (if (%null? t) (fail (list (quote cannot-read) f)) t)))
 (define (written-all fs out) (-> ((seq (pair sym sym)) sym) data)
   (cond
