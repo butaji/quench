@@ -1,10 +1,11 @@
 (define (note-of ty) (-> ((or nil Ty)) int)
-  (if (%null? ty) 0
-      (match ty
-        ((TName name _) (case name ((number) 1) ((Float32Array Float64Array) 2) (else 0)))
-        ((TArr of) (if (%eq (note-of of) 1) 2 0))
-        ((TOp op of) (if (%eq? op (quote readonly)) (note-of of) 0))
-        (else 0))))
+  (if (%null? ty)
+    0
+    (match ty
+      ((TName name _) (case name ((number) 1) ((Float32Array Float64Array) 2) (else 0)))
+      ((TArr of) (if (%eq (note-of of) 1) 2 0))
+      ((TOp op of) (if (%eq? op (quote readonly)) (note-of of) 0))
+      (else 0))))
 (define (noted p note) (-> (Target int) Target) (if note (Noted p note) p))
 (define (un-noted p) (-> (Target) Target)
   (match p
@@ -13,38 +14,45 @@
     ((PropParam q) (PropParam (un-noted q)))
     (else p)))
 (define (un-noted-all ps) (-> ((seq Target)) (seq Target))
-  (if (%null? ps) ps
-      (match (%car ps) ((TsSig _ _) (un-noted-all (%cdr ps))) (else (%cons (un-noted (%car ps)) (un-noted-all (%cdr ps)))))))
+  (if (%null? ps)
+    ps
+    (match (%car ps)
+      ((TsSig _ _) (un-noted-all (%cdr ps)))
+      (else (%cons (un-noted (%car ps)) (un-noted-all (%cdr ps)))))))
 (define (as-typed e note) (-> ((or nil Expr) int) (or nil Expr)) (if note (Typed (if (%null? e) (Hole) e) note) e))
 (define (ts-declarator p v lexical) (-> (Target Expr int) Decl)
   (match p ((Noted q note) (Declarator q (if lexical (Typed v note) v))) (else (Declarator p v))))
-
 (define (note-words ps note) (-> ((seq Target) int) (seq Word))
-  (if (%null? ps) (quote ())
-      (let ((more (note-words (%cdr ps) note))) (match (%car ps) ((PropParam q) (note-word q note more)) (else (note-word (%car ps) note more))))))
+  (if (%null? ps)
+    (quote ())
+    (let ((more (note-words (%cdr ps) note)))
+      (match (%car ps) ((PropParam q) (note-word q note more)) (else (note-word (%car ps) note more))))))
 (define (note-word p note more) (-> (Target int (seq Word)) (seq Word))
   (match p ((Noted q n) (if (%eq n note) (match q ((Bound x) (%cons (Word x) more)) (else more)) more)) (else more)))
-(define (result-note ps) (-> ((seq Target)) int) (if (%null? ps) 0 (match (%car ps) ((TsSig _ ret) (note-of ret)) (else 0))))
+(define (result-note ps) (-> ((seq Target)) int)
+  (if (%null? ps) 0 (match (%car ps) ((TsSig _ ret) (note-of ret)) (else 0))))
 (define (with-notes ps result body) (-> ((seq Target) int (seq Stmt)) (seq Stmt))
   (let* ((nums (note-words ps 1)) (rows (note-words ps 2)))
     (if (if result 0 (if (%null? nums) (%null? rows) 0)) body (after-strict (Notes nums rows result) body))))
 (define (after-strict s body) (-> (Stmt (seq Stmt)) (seq Stmt))
-  (if (%null? body) (list s)
-      (match (%car body)
-        ((ExprStmt e _) (match e ((Str _ _) (%cons (%car body) (after-strict s (%cdr body)))) (else (%cons s body))))
-        (else (%cons s body)))))
+  (if (%null? body)
+    (list s)
+    (match (%car body)
+      ((ExprStmt e _) (match e ((Str _ _) (%cons (%car body) (after-strict s (%cdr body)))) (else (%cons s body))))
+      (else (%cons s body)))))
 (define (ts-noted-body t ps body) (-> (Token (seq Target) (seq Stmt)) (pair (seq Target) (seq Stmt)))
   (if (if (ts? t) (not (typed? t)) 0) (%cons (un-noted-all ps) (with-notes ps (result-note ps) body)) (%cons ps body)))
 (define (ts-noted-arrow ps r) (-> ((seq Target) (pair Expr Token)) (pair Expr Token))
   (match (%car r)
     ((Arrow bare body expr async text _)
-     (if (if (%null? (note-words ps 1)) (%null? (note-words ps 2)) 0) r
-         (%cons (arrow-of bare (with-notes ps 0 (if expr (map returned-stmt body) body)) 0 async text) (%cdr r))))
+     (if (if (%null? (note-words ps 1)) (%null? (note-words ps 2)) 0)
+       r
+       (%cons (arrow-of bare (with-notes ps 0 (if expr (map returned-stmt body) body)) 0 async text) (%cdr r))))
     (else r)))
 (define (returned-stmt s) (-> (Stmt) Stmt) (match s ((ExprStmt e line) (Return e line)) (else s)))
-
 (define (shape-of ty) (-> (Ty) Stmt)
-  (let ((nums (noted-names ty 1 (quote ()))) (rows (noted-names ty 2 (quote ())))) (if (if (%null? nums) (%null? rows) 0) (Empty) (Shape nums rows))))
+  (let ((nums (noted-names ty 1 (quote ()))) (rows (noted-names ty 2 (quote ()))))
+    (if (if (%null? nums) (%null? rows) 0) (Empty) (Shape nums rows))))
 (define (noted-names ty note acc) (-> (Ty int (seq Word)) (seq Word))
   (match ty
     ((TObj ms) (fold (fn (m out) (noted-member m note out)) acc ms))
@@ -53,7 +61,12 @@
     ((TArr of) (noted-names of note acc))
     (else acc)))
 (define (noted-member m note acc) (-> (TMem int (seq Word)) (seq Word))
-  (match m ((TMem _ name ty _ _) (if (%null? ty) acc (if (%eq (note-of ty) note) (%cons (Word name) acc) (noted-names ty note acc))))))
-
+  (match m
+    ((TMem _ name ty _ _)
+     (if (%null? ty) acc (if (%eq (note-of ty) note) (%cons (Word name) acc) (noted-names ty note acc))))))
 (define (ts-prop-fields f) (-> (Expr) (seq MemberDef))
-  (match f ((FuncExpr _ ps _ _ _ _ _ _) (fold (fn (name out) (%cons (member-def (str-of (quote field)) (Text name) (quote ()) 0 0) out)) (quote ()) (ts-props ps))) (else (quote ()))))
+  (match f
+    ((FuncExpr _ ps _ _ _ _ _ _)
+     (fold (fn (name out) (%cons (member-def (str-of (quote field)) (Text name) (quote ()) 0 0) out)) (quote ())
+       (ts-props ps)))
+    (else (quote ()))))

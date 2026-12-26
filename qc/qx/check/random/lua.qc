@@ -1,4 +1,13 @@
-(1 program (block block block block) "local function show(v) if type(v) == 'table' then local r = {} for i = 1, 3 do r[i] = tostring(rawget(v, i) == nil and '-' or type(rawget(v, i)) == 'table' and 'table' or type(rawget(v, i)) == 'function' and 'function' or rawget(v, i)) end return '{' .. table.concat(r, ',') .. '}' end if type(v) == 'function' then return 'function' end return type(v) .. ':' .. tostring(v) end\nlocal function out(...) local r = {} for i = 1, select('#', ...) do r[i] = show((select(i, ...))) end print(table.concat(r, ' ')) end\nlocal a, b, c, s, t, p, q, x, y = 1, 2, 3, 'a', '', {1, 2}, {k = 1}, 'x', 5\nlocal function f(a, b) return a end\nlocal g = f\nout(pcall(function()\n" 0 "end))\nout(a, b, c, s, t, p, q, x, y)\nout(pcall(function()\n" 1 "end))\nout(a, b, c, s, t, p, q, x, y)\nout(pcall(function()\n" 2 "end))\nout(a, b, c, s, t, p, q, x, y)\nout(pcall(function()\n" 3 "end))\nout(a, b, c, s, t, p, q, x, y)\n")
+(1 program (block block block block)
+  "local function show(v) if type(v) == 'table' then local r = {} for i = 1, 3 do r[i] = tostring(rawget(v, i) == nil \
+   and '-' or type(rawget(v, i)) == 'table' and 'table' or type(rawget(v, i)) == 'function' and 'function' or \
+   rawget(v, i)) end return '{' .. table.concat(r, ',') .. '}' end if type(v) == 'function' then return 'function' end \
+   return type(v) .. ':' .. tostring(v) end\nlocal function out(...) local r = {} for i = 1, select('#', ...) do r[i] \
+   = show((select(i, ...))) end print(table.concat(r, ' ')) end\nlocal a, b, c, s, t, p, q, x, y = 1, 2, 3, 'a', '', \
+   {1, 2}, {k = 1}, 'x', 5\nlocal function f(a, b) return a end\nlocal g = f\nout(pcall(function()\n"
+  0 "end))\nout(a, b, c, s, t, p, q, x, y)\nout(pcall(function()\n" 1
+  "end))\nout(a, b, c, s, t, p, q, x, y)\nout(pcall(function()\n" 2
+  "end))\nout(a, b, c, s, t, p, q, x, y)\nout(pcall(function()\n" 3 "end))\nout(a, b, c, s, t, p, q, x, y)\n")
 (12 stmt (num-name num) 0 " = " 1)
 (3 stmt (text-name text) 0 " = " 1)
 (4 stmt (any-name any) 0 " = " 1)
@@ -18,9 +27,12 @@
 (2 stmt (num-name count num block) "for " 0 " = " 1 ", 1, -1 do\n" 3 "if " 2 " == 1 then break end\nend")
 (2 stmt (num-name num block) "for " 0 " = 0.5, 2 do\n" 2 "out(" 1 ")\nend")
 (3 stmt (fresh count test block) "local " 0 " = 0\nwhile " 0 " < " 1 " and " 2 " do " 0 " = " 0 " + 1\n" 3 "end")
-(3 stmt (fresh count test block block) "local " 0 " = 0\nwhile " 0 " < " 1 " do " 0 " = " 0 " + 1\n" 3 "if " 2 " then break end\n" 4 "end")
-(3 stmt (fresh count test block test) "local " 0 " = 0\nrepeat " 0 " = " 0 " + 1\n" 3 "if " 2 " then break end\nuntil " 0 " >= " 1 " or " 4)
-(2 stmt (fresh count test block block) "for " 0 "i = 1, " 1 " do\n" 3 "if " 2 " then goto " 0 " end\ndo " 4 "end\n::" 0 "::\nend")
+(3 stmt (fresh count test block block) "local " 0 " = 0\nwhile " 0 " < " 1 " do " 0 " = " 0 " + 1\n" 3 "if " 2
+  " then break end\n" 4 "end")
+(3 stmt (fresh count test block test) "local " 0 " = 0\nrepeat " 0 " = " 0 " + 1\n" 3 "if " 2 " then break end\nuntil "
+  0 " >= " 1 " or " 4)
+(2 stmt (fresh count test block block) "for " 0 "i = 1, " 1 " do\n" 3 "if " 2 " then goto " 0 " end\ndo " 4 "end\n::" 0
+  "::\nend")
 (3 stmt (num-name any-name list block) "for " 0 ", " 1 " in ipairs(" 2 ") do\n" 3 "end")
 (2 stmt (block) "do\n" 0 "end")
 (3 stmt (test any) "if " 0 " then return " 1 " end")
@@ -31,11 +43,15 @@
 (2 stmt (fun-name num-name block) "function " 0 "(" 1 ", ...)\n" 2 "return ... end")
 (2 stmt (list-name num) "table.insert(" 0 ", " 1 ")")
 (2 stmt (list any num) "out(select('#', table.unpack(" 0 ")), " 1 ")\nout(" 2 ")")
-(2 stmt (list-name num any-name) "setmetatable(" 0 ", {__index = function(_, " 2 ") return " 1 " end, __add = function(l, r) return " 1 " end})")
+(2 stmt (list-name num any-name) "setmetatable(" 0 ", {__index = function(_, " 2 ") return " 1
+  " end, __add = function(l, r) return " 1 " end})")
 (1 stmt (list-name block) "setmetatable(" 0 ", {__newindex = function(_, x, y)\n" 1 "end})")
-(2 stmt (num-name block num) "for " 0 " in coroutine.wrap(function()\n" 1 "coroutine.yield(" 2 ")\ncoroutine.yield(2) end) do out(" 0 ") end")
-(1 stmt (fresh fresh block num) "local " 0 " = coroutine.create(function(a, b)\n" 2 "local c = coroutine.yield(a, " 3 ")\nout(a, b, c) return c end)\nfor i = 1, 4 do out(coroutine.resume(" 0 ", i, a)) end")
-(1 stmt (fresh block block) "do local " 0 " <close> = setmetatable({}, {__close = function(_, x)\n" 1 "out('close') end})\n" 2 "end")
+(2 stmt (num-name block num) "for " 0 " in coroutine.wrap(function()\n" 1 "coroutine.yield(" 2
+  ")\ncoroutine.yield(2) end) do out(" 0 ") end")
+(1 stmt (fresh fresh block num) "local " 0 " = coroutine.create(function(a, b)\n" 2 "local c = coroutine.yield(a, " 3
+  ")\nout(a, b, c) return c end)\nfor i = 1, 4 do out(coroutine.resume(" 0 ", i, a)) end")
+(1 stmt (fresh block block) "do local " 0 " <close> = setmetatable({}, {__close = function(_, x)\n" 1
+  "out('close') end})\n" 2 "end")
 (8 num () "1")
 (20 num () "a")
 (14 num () "b")
