@@ -1321,7 +1321,7 @@
         (k (gc-set S-PACE (%shl 3 PACE-SHIFT)))
         (n (%poke (gc-at S-FIN-NEW) (quote ())))
         (r (%poke (gc-at S-FIN-READY) (quote ()))))
-    (%poke (gc-at S-REFILL) (quote ()))))
+    (%poke (gc-at S-REFILL) (if (%eq COLLECTS 0) (quote ()) heap-refill))))
 (on-overflow (fn (f) (%poke (gc-at S-OVERFLOW) f)))
 (on-nomem (fn (f) (%poke (gc-at S-NOMEM) f)))
 ;; A large page is 2 MB at once: the first megabytes of a heap come in small ones, or a program that keeps one would pay
