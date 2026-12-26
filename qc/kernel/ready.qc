@@ -51,8 +51,7 @@
 (define (kept-ready) (-> () int)
   (begin
     (more-room)
-    (let ((args (rest-of (given-args))))
-      (if (first-is? args "as") (kept-as (rest-of args)) (kept-of args)))))
+    (let ((args (rest-of (given-args)))) (if (first-is? args "as") (kept-as (rest-of args)) (kept-of args)))))
 (define (kept-as args) (-> ((seq sym)) int)
   (let* ((files (rest-of args)) (outs (rest-of files)))
     (cond
@@ -79,5 +78,4 @@
     (if (%lt fd 0)
       (quit (%symcat file (%symcat ": " (os-error fd))))
       (let ((from (part fd 0 88)))
-        (mapped (os-file (os-self-path) TO-READ) (Span fd 0 (size-of fd) 0) args
-          (fn (w apply) (keep from w apply)))))))
+        (mapped (os-file (os-self-path) TO-READ) (Span fd 0 (size-of fd) 0) args (fn (w apply) (keep from w apply)))))))
