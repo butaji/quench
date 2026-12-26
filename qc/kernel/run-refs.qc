@@ -46,6 +46,22 @@
       (let ((more (refs-left r c (%cdr ps) (%add j 1))) (e (names-get (%load c CX-FLOW) (field-of (%car ps) ONE-OF))))
         (if (pair? e) (let ((f (fact-of r c (%cdr e)))) (if (shape-set? f) (%cons (%cons (hole-row j) (unseen f)) more) more)) more))
       (quote ())))
+(define (read-from c v ps) (-> (Cx RVal (seq sym)) (seq sym))
+  (match v
+    ((Un y _ _ _ _)
+      (if (%eq? y "?") (quote ())
+          (concat-map (fn (p) (if (if (ref-key? (%car p)) (un-of? (%cdr p) y) #f) (read-as (%car p) (nth-of ps (%slice (%car p) 0 (key-dot (%car p))) 0)) (quote ()))) (map-rows (%load c CX-FLOW) (quote ())))))
+    (else (quote ()))))
+(define (read-as key j) (-> (sym int) (seq sym))
+  (if (%lt j 0) (quote ()) (list (%symcat "?" (%symcat (%sys-show j) (%slice key (key-dot key) (%byte-len key)))))))
+(define (nth-of xs x i) (-> ((seq sym) sym int) int) (if (pair? xs) (if (%eq? (%car xs) x) i (nth-of (%cdr xs) x (%add i 1))) -1))
+(define (reads-back! cx ks vs v) (-> (Cx (seq sym) (seq RVal) RVal) int) (changes cx)
+  (match v
+    ((Un _ _ _ _ _)
+      (begin
+        (each (fn (k) (match (nth-val vs (hole-no k))
+          ((Un x _ _ _ _) (if (ref-key? x) (begin (%store cx CX-FLOW (names-put (%load cx CX-FLOW) (%symcat x (%slice k (key-dot k) (%byte-len k))) v)) 0) 0)) (else 0))) ks) 0))
+    (else 0)))
 (define (hole-no key) (-> (sym) int) (int-of (%slice key 1 (key-dot key))))
 (define (own-row ps p) (-> ((seq sym) (pair sym RVal)) (pair sym RVal)) (if (hole-key? (%car p)) (%cons (field-of (nth-name ps (hole-no (%car p))) ONE-OF) (%cdr p)) p))
 (define (nth-name ps i) (-> ((seq sym) int) sym) (if (pair? ps) (if (%eq i 0) (%car ps) (nth-name (%cdr ps) (%sub i 1))) ""))
