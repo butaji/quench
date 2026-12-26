@@ -1675,7 +1675,7 @@
 (define (fwd-reads t) (-> (rterm) rterm)
   (fw-walk (list2-onto (quote ()) (quote ()) (quote ())) (says-name? (quote %block-at) t) t))
 (define (fw-pure fw)
-  (-> ((pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm)))))))
+  (-> ((pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm)))))))
     (seq (pair sym int)))
   (%car fw))
 (define (fw-key-k x) (-> (sym) sym) (%symcat "k:" x))
@@ -1685,7 +1685,7 @@
 (define (fw-kind-id k) (-> (sym) int)
   (case k ((nil) 0) ((int) 1) ((float) 2) ((ptr) 3) ((fn) 4) ((sym) 5) ((list) 6) (else -1)))
 (define (fw-walk fw bh t)
-  (-> ((pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm)))))) truth rterm)
+  (-> ((pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm)))))) truth rterm)
     rterm)
   (cond
     ((not (pair? t)) t)
@@ -1695,7 +1695,7 @@
     ((%eq? (%car t) (quote let)) (fw-let fw bh t))
     (else (fw-expr fw (map-term (fn (x) x) (fn (x) (fw-walk fw bh x)) t)))))
 (define (fw-let fw bh t)
-  (-> ((pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm)))))) truth rterm)
+  (-> ((pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm)))))) truth rterm)
     rterm)
   (if (if (pair? t) (%eq? (%car t) (quote let)) #f)
     (let ((l (lone-let t)))
@@ -1707,7 +1707,7 @@
     t))
 (define (fw-if fw bh t c0 a o)
   (->
-    ((pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm))))))
+    ((pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm))))))
      truth
      rterm
      rterm
@@ -1721,9 +1721,11 @@
       (else
         (let ((fw0 (if (quiet? c) fw (list2-onto (fw-pure fw) (quote ()) (quote ())))))
           (kept-let t (test-of c (fw-walk (fw-learn fw0 c #t) bh a) (fw-walk (fw-learn fw0 c #f) bh o))))))))
-(define (fw-test pure tests c) (-> ((seq (pair sym int)) (seq (pair sym int)) rterm) rterm)
+(define (fw-same tests c) (-> ((seq (pair rterm int)) rterm) (or nil (pair rterm int)))
+  (cond ((%null? tests) (quote ())) ((equal? (%car (%car tests)) c) (%car tests)) (else (fw-same (%cdr tests) c))))
+(define (fw-test pure tests c) (-> ((seq (pair sym int)) (seq (pair rterm int)) rterm) rterm)
   (if (pair? c)
-    (let ((hit (assoc-name (%sys-text c) tests)))
+    (let ((hit (fw-same tests c)))
       (if (pair? hit) (if (%eq (%cdr hit) 1) (quote (quote #t)) (quote (quote #f))) (fw-test-op pure c)))
     c))
 (define (fw-eq-kind c) (-> (rterm) (or int (pair sym sym)))
@@ -1753,8 +1755,8 @@
       ((pair? k) (let ((id (%cdr k))) (cond ((%eq id 0) (quote (quote #t))) ((%le 1 id) (quote (quote #f))) (else c))))
       (else c))))
 (define (fw-learn fw c yes?)
-  (-> ((pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm)))))) rterm truth)
-    (pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm)))))))
+  (-> ((pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm)))))) rterm truth)
+    (pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm)))))))
   (if (pair? c)
     (let ((h (%car c)) (as (rd-args c)))
       (case h
@@ -1762,12 +1764,11 @@
         ((%ptr?) (if (pair? as) (fw-add-kind fw (%car as) (quote ptr) yes?) fw))
         ((%null?) (if (pair? as) (fw-add-nil fw (%car as) yes? c) fw))
         ((%eq?) (let ((p (fw-eq-kind c))) (if (pair? p) (fw-add-kind fw (%car p) (%cdr p) yes?) fw)))
-        (else
-          (if (quiet? c) (list2-onto (fw-pure fw) (fw-sym-put (cadr fw) (%sys-text c) (if yes? 1 2)) (cddr fw)) fw))))
+        (else (if (quiet? c) (list2-onto (fw-pure fw) (%cons (%cons c (if yes? 1 2)) (cadr fw)) (cddr fw)) fw))))
     fw))
 (define (fw-learn-if fw c yes?)
-  (-> ((pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm)))))) rterm truth)
-    (pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm)))))))
+  (-> ((pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm)))))) rterm truth)
+    (pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm)))))))
   (if (if-term? c)
     (let ((t1 (cadr c)) (a (caddr c)) (o (cadddr c)))
       (cond
@@ -1776,18 +1777,22 @@
         (else fw)))
     fw))
 (define (fw-add-kind fw x k yes?)
-  (-> ((pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm)))))) rterm sym truth)
-    (pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm)))))))
+  (->
+    ((pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm)))))) rterm sym truth)
+    (pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm)))))))
   (let ((wid (fw-kind-id k)))
     (if (if yes? (if (sym? x) (%le 0 wid) #f) #f)
       (list2-onto (fw-sym-put (fw-pure fw) (fw-key-k x) wid) (cadr fw) (cddr fw))
       fw)))
 (define (fw-add-nil fw x yes? c)
   (->
-    ((pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm)))))) rterm truth rterm)
-    (pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm)))))))
+    ((pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm))))))
+     rterm
+     truth
+     rterm)
+    (pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm)))))))
   (let ((p (if (sym? x) (fw-sym-put (fw-pure fw) (fw-key-n x) (if yes? 1 2)) (fw-pure fw))))
-    (list2-onto p (fw-sym-put (cadr fw) (%sys-text c) (if yes? 1 2)) (cddr fw))))
+    (list2-onto p (%cons (%cons c (if yes? 1 2)) (cadr fw)) (cddr fw))))
 (define (fw-slot-of t) (-> (rterm) (or int (pair sym int)))
   (cond
     ((not (pair? t)) 0)
@@ -1800,7 +1805,7 @@
 (define (fw-slot-put m k v) (-> ((seq (pair int rterm)) int rterm) (seq (pair int rterm)))
   (if (pair? m) (%cons (%cons k v) (keep (fn (r) (not (%eq (%car r) k))) m)) (list (%cons k v))))
 (define (fw-expr fw t)
-  (-> ((pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm)))))) rterm) rterm)
+  (-> ((pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm)))))) rterm) rterm)
   (if (pair? t)
     (let ((sl (fw-slot-of t)))
       (if (pair? sl)
@@ -1809,8 +1814,9 @@
         (fw-test (fw-pure fw) (cadr fw) t)))
     t))
 (define (fw-after fw bh x e)
-  (-> ((pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm)))))) truth sym rterm)
-    (pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm)))))))
+  (->
+    ((pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm)))))) truth sym rterm)
+    (pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm)))))))
   (cond
     ((not (pair? e)) fw)
     ((writes-slot? (%car e)) (fw-after-store fw bh e))
@@ -1823,8 +1829,8 @@
   (let ((m (assoc-name b ls)))
     (%cons (%cons b (fw-slot-put (if (pair? m) (%cdr m) (quote ())) k x)) (keep (fn (r) (not (%eq? (%car r) b))) ls))))
 (define (fw-after-store fw bh e)
-  (-> ((pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm)))))) truth rterm)
-    (pair (seq (pair sym int)) (pair (seq (pair sym int)) (seq (pair sym (seq (pair int rterm)))))))
+  (-> ((pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm)))))) truth rterm)
+    (pair (seq (pair sym int)) (pair (seq (pair rterm int)) (seq (pair sym (seq (pair int rterm)))))))
   (let ((as (rd-args e)))
     (if (if (not bh) (if (pair? as) (if (pair? (%cdr as)) (pair? (%cdr (%cdr as))) #f) #f) #f)
       (let ((b (%car as)) (k (cadr as)) (v (caddr as)))
