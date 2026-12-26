@@ -66,7 +66,7 @@
    qc/kernel/lua-locals.qc qc/kernel/lua-load.qc qc/kernel/lua-gc.qc qc/kernel/lua-io.qc qc/kernel/lua-lib.qc
    qc/kernel/lua-require.qc qc/kernel/lua-str.qc qc/kernel/lua-fmt.qc qc/kernel/lua-co.qc qc/kernel/needs.qc
    qc/kernel/lua-needs.qc)
- (qc-parser qc/kernel/lib/list.qc qc/kernel/syntax/core.qc qc/kernel/syntax/qc.qc)
+ (qc-parser qc/kernel/lib/list.qc qc/kernel/activator.qc qc/kernel/syntax/core.qc qc/kernel/syntax/qc.qc)
  (lua-parser qc/kernel/lib/list.qc qc/kernel/lib/bits.qc qc/kernel/lib/hex-real.qc qc/kernel/lib/names.qc
    qc/kernel/lua-chunk-id.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/kernel/syntax/core.qc
    qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc qc/kernel/syntax/lua-born.qc qc/kernel/syntax/lua.qc
@@ -112,7 +112,7 @@
    qc/kernel/wasm-engine.qc qc/kernel/wasm-program.qc qc/kernel/lib/linux.qc qc/kernel/wasi.qc qc/kernel/wasm-wasi.qc)
  (jones type-rules core qc/qx/text.qc qc/qx/work.qc qc/kernel/reason.qc qc/qx/jones.qc)
  (c-printer qc/kernel/fail.qc qc/kernel/lib/list.qc qc/qx/text.qc qc/kernel/read.qc qc/kernel/lib/names.qc
-   qc/kernel/tab.qc qc/kernel/ops.qc qc/qx/c-print.qc)
+   qc/kernel/tab.qc qc/kernel/ops.qc qc/kernel/activator.qc qc/qx/c-print.qc)
  (asked qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/ops.qc maps qc/qx/asked.qc qc/qx/kinds.qc)
  (check qc/kernel/map-width.qc qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/linux.qc qc/kernel/lib/host.qc
    qc/kernel/lib/run.qc qc/kernel/lib/pack.qc qc/kernel/lib/names.qc qc/kernel/ops.qc qc/qx/text.qc qc/qx/valgrind.qc

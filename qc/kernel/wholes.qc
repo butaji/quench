@@ -97,15 +97,15 @@
           (with-count u (list g (lambda-of ps (counted-round f g ps p (%f2i end) (%f2i way) i out on))))))
       t)))
 (define (counted-round f g ps p end way i out on) (-> (sym sym names sym int int int rterm rterm) rterm)
-  (let* ((next (list (quote %add) p way))
+  (let* ((next (op-two (quote %add) p way))
          (gs (zip ps (rd-args on)))
          (m (%symcat p (quote %next)))
          (turned (map (fn (e) (cond ((%eq? (%car e) p) m) ((sym? (%cdr e)) (%cdr e)) (else (%car e)))) gs)))
-    (test-of (list (quote %eq) p end) out
+    (test-of (op-two (quote %eq) p end) out
       (if (if (if (pair? on) (%eq? (%car on) f) #f) (turns? gs p) #f)
         (bound-in m next
-          (test-of (list (quote %eq) m end) (subst out (zip ps turned))
-            (applied g (map (fn (q) (if (%eq? q p) (list (quote %add) m way) q)) ps))))
+          (test-of (op-two (quote %eq) m end) (subst out (zip ps turned))
+            (applied g (map (fn (q) (if (%eq? q p) (op-two (quote %add) m way) q)) ps))))
         (calls-put f g i (fn (_) #t) (fn (_) next) on)))))
 (define (turns? gs p) (-> ((seq (pair sym rterm)) sym) truth)
   (let ((to (fold (fn (e got) (names-put got (%car e) (%cdr e))) (quote ()) gs)))
