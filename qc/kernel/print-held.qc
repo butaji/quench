@@ -139,9 +139,6 @@
 ;; does: each call in it is made for what the other one is.
 (define (print-calls-of known f) (-> ((Tab (or int sym) int) Fn) CallsTo)
   (CallsTo (%load f F-NAME) (if (loud-in? known f) (quote (kq.given)) (calls-met f))))
-(define (calm-fns fs) (-> ((seq Fn)) (Tab (or int sym) int))
-  (let ((calm (calm-start (map (fn (f) (%load f F-NAME)) fs))))
-    (begin (calm-rounds! calm (map (fn (f) (print-calls-of calm f)) fs)) calm)))
 (define (calm-rounds! calm cs) (-> ((Tab (or int sym) int) (seq CallsTo)) int)
   (fills calm)
   (if

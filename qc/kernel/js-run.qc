@@ -123,9 +123,13 @@
   (-> (RunRec (or Heat nil) (-> (sym sym Goal) ParseOut) ParseOut sym Goal) Said)
   (let ((held (tree-slot tree)))
     (cond
-      ((common-file? path)
+      ((if (%eq? goal (quote common)) #t (common-file? path))
        (js-run-with ready (JSProgram NO-ROWS parse path (run-lex (run-program ready)))
-         (fn () (begin (heat-set! (cur-world) heat) (common-exports (home-realm) (path-plain path)) (quote ())))))
+         (fn ()
+           (begin
+             (heat-set! (cur-world) heat)
+             (common-exports (home-realm) (if (%eq? goal (quote common)) (script-abs) (path-plain path)))
+             (quote ())))))
       ((%eq? goal (quote module)) (js-module ready heat parse (callers-of tree) path (fn () (tree-taken held))))
       (else
         (js-script-by ready parse tree path (fn () (tree-taken held))
