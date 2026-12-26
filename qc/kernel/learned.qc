@@ -145,6 +145,10 @@
     0
     (let ((v (value-at c)))
       (let* ((h (hot-held v)) (body (if (%null? h) h (%load h 2)))) (if (%null? body) 0 (body-cost look body))))))
+(define (look-less look u) (-> (Look UnitPart) Look)
+  (if (%null? u)
+    look
+    (match look ((Look heat tree source left path) (Look heat tree source (callee-nodes u left) path)))))
 (define (seen-each look ns got) (-> (Look (seq (pair int SiteNote)) (seq _)) (seq _))
   (if (%null? ns)
     got
@@ -154,11 +158,11 @@
          (seen-each look (%cdr ns)
            (if (%null? c)
              (text-fact heat at line name got)
-             (%cons
-               (list (quote seen) line name (shape-held heat c) (slot-no c) (steps-met heat c line)
-                 (callee-at look got (%car (%car ns)) (value-at c)) (kind-of-site c) (others-met heat c line name)
-                 (%addr at))
-               got))))))))
+             (let ((u (callee-at look got (%car (%car ns)) (value-at c))))
+               (%cons
+                 (list (quote seen) line name (shape-held heat c) (slot-no c) (steps-met heat c line) u (kind-of-site c)
+                   (others-met (look-less (look-after look got) u) c line name) (%addr at))
+                 got)))))))))
 (define (callee-at look got cost f) (-> (Look (seq _) int Value) _)
   (if (%eq (%and cost 1) 0)
     (let ((u (callee-of (look-after look got) f)))
@@ -174,7 +178,10 @@
   (if (%lt n 1)
     n
     (let ((code (piece c 3)))
-      (if (pair? (piece code 2)) (seen-nodes (piece c 4) (less-nodes (piece code 2) n)) (less-nodes c n)))))
+      (if (pair? (piece code 2))
+        (seen-nodes (piece c 4) (less-nodes (piece code 2) n))
+        (let ((u (piece code 1)))
+          (if (pair? (piece u 4)) (seen-nodes (piece c 4) (less-nodes (piece u 4) n)) (less-nodes c n)))))))
 (define (seen-nodes xs n) (-> (UnitPart int) int)
   (if (pair? xs) (if (%lt n 1) n (seen-nodes (%cdr xs) (callee-nodes (piece (%car xs) 6) n))) n))
 (define (room-left got n) (-> ((seq _) int) int)
