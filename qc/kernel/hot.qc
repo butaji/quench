@@ -11,20 +11,27 @@
     (let ((code (spec table (unit-facts names unit) level)))
       (if (head-is? code (quote refused))
         (quote ())
-        (entered lower
-          (list (quote world)
-            (%cons (quote proven) (app helpers (%cdr (rows-in links code (%cons (quote ()) (quote ())))))) code)
-          next (code-at) (next))))))
+        (let* ((from (code-at))
+               (at (next))
+               (low
+                 (lower
+                   (list (quote world)
+                     (%cons (quote proven) (app helpers (%cdr (rows-in links code (%cons (quote ()) (quote ()))))))
+                     code)
+                   (%state) at from (quote ()))))
+          (entered low (%eq at (next))
+            (fn () ((unit-compiler spec lower table names links helpers) unit next code-at level))))))))
+;; Code is made for the place where it will lie. Where other code took that place meanwhile, the unit is made anew: its
+;; program is not kept for that, because it would lie there while its code is printed.
 ;; A value without a kind is a fault of ours: the program stops and says which, it doesn't go on without the code.
-(define (entered lower program next code at)
-  (let ((low (lower program (%state) at code (quote ()))))
-    (cond
-      ((head-is? low (quote refused))
-       (if (kindless-fault? (kid low 1))
-         (begin (%sys-out 2 (%symcat "quench: " (%symcat (%sys-show (kid low 1)) "\n"))) (%exit 70))
-         (quote ())))
-      ((%eq at (next)) (%sys-emit low))
-      (else (entered lower program next code (next))))))
+(define (entered low free again)
+  (cond
+    ((head-is? low (quote refused))
+     (if (kindless-fault? (kid low 1))
+       (begin (%sys-out 2 (%symcat "quench: " (%symcat (%sys-show (kid low 1)) "\n"))) (%exit 70))
+       (quote ())))
+    (free (%sys-emit low))
+    (else (again))))
 (define (kindless-fault? why) (if (head-is? why (quote no-kind)) #t (head-is? why (quote value-without-a-kind))))
 (define (unit-facts names unit) (-> ((seq (pair sym (seq sym))) (seq Term)) (seq (seq Term)))
   (cond
