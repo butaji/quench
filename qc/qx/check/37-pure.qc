@@ -256,7 +256,15 @@
       expected)))
 (define (contract-laws) (-> () (seq Law))
   (app
-    (list (tag-choice-law (quote a) (quote ("(call 0)" "(quote wrong)" "(kinds 1)")))
+    (list
+      (places-law (quote stated-data-symbol)
+        (quote (fn () (let ((f (fn (:data%k4%1) (%symbyte :data%k4%1 0)))) (f (quote abc))))) (quote ()))
+      (places-law (quote stated-data-int) (quote (fn () (let ((f (fn (:data%k4%1) (%symbyte :data%k4%1 0)))) (f 7))))
+        (quote ("(call 0)" "(quote 7)" "(kinds 4)")))
+      (places-law (quote stated-data-boundary)
+        (quote (fn () (let ((f (fn (:data%k72%k4%1) (%symbyte :data%k72%k4%1 0)))) (f (quote abc)))))
+        (quote ("(%symbyte 0)" "(kinds 4)")))
+      (tag-choice-law (quote a) (quote ("(call 0)" "(quote wrong)" "(kinds 1)")))
       (tag-choice-law (quote b) (quote ("(call 0)" "(quote wrong)" "(kinds 1)"))) (tag-choice-law (quote c) (quote ()))
       (write-law (quote writes-through-tail-head)
         (quote (fn (x) (let ((f_1 (fn (:vals%1) (%store (%car (%cdr :vals%1)) 0 7)))) (f_1 x)))) "(given f_1.:vals%1)")
