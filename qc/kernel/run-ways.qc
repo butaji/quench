@@ -69,7 +69,7 @@
   (begin (each (fn (p) (if (if (ref-key? (%car p)) (un-of? (%cdr p) x) #f) (owner-told! r c (%car p) f) 0)) (map-rows (%load c CX-FLOW) (quote ()))) 0))
 (define (un-of? v x) (-> (RVal sym) truth) (match v ((Un y _ _ _ _) (%eq? x y)) (else #f)))
 (define (owner-told! r c key f) (-> (Run Cx sym RFact) int) (changes r c)
-  (let* ((d (key-dot key)) (o (%slice key 0 d)) (i (%slice key (%add d 1) (%byte-len key))) (was (named-fact r c o))
+  (let* ((d (key-dot key)) (o (%slice key 0 d)) (i (%slice key (%add d 1) (%byte-len key))) (was (fact-only (named-fact r c o) RK-BLOCK))
          (ts (if (run-made-here? was) (keep (fn (t) (not (nothing? (fact-meet f (field-fact r t i))))) (%cdr was)) (quote ()))))
     (if (if (pair? ts) (%lt (len ts) (len (%cdr was))) #f) (begin (told-one! r c o (%cons 0 ts)) (parts-told! r c o (%cons 0 ts))) 0)))
 (define (named-fact r c x) (-> (Run Cx sym) RFact) (changes r) (fact-of r c (Un x (fact-at (%load r RN-FACTS) x) (Quiet) (Quiet) -1)))

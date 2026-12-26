@@ -98,4 +98,4 @@
     (if (if done (if (block? k) (%load s 6) #f) #f) k
         (let* ((hs (Holes (quote ()) 0)) (by (vals-of given)) (_ (skeletons r cx hs (%cons f as))) (vs (map (fn (h) (hole-value by h)) (rev (%load hs 0)))) (ts (map (fn (v) (lift-now r cx v)) vs))
                (v (emit! r cx (%cons (%load s 0) ts) (%load s 3))))
-          (begin (now-known! cx (left-by r cx s)) (refs-back! r cx (left-rows r s) vs) (if done (reads-back! cx (%load s 8) vs v) 0)  (if (nothing? (%load s 3)) (Gone) (if (if done (block? k) #f) k (known-now r cx v))))))))
+          (begin (now-known! cx (left-by r cx s)) (refs-back! r cx (left-rows r s) vs) (if done (reads-back! r cx (%load s 8) vs v) 0)  (if (nothing? (%load s 3)) (Gone) (if (if done (block? k) #f) k (known-now r cx v))))))))
