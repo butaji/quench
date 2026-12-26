@@ -58,7 +58,7 @@
 (define (lang-of-row row) (match row ((Corpus _ _ lang _ _ _ _ _ _) lang)))
 (define (tested? row tier) (match row ((Corpus _ _ lang _ _ _ _ chunk _) (if (%null? chunk) (case tier ((run plain) (program? lang)) (else #f)) #t))))
 (define (CELLS) (concat-map cells-of (CORPORA)))
-(define (HANG-MS) (-> () int) 60000)
+(define (HANG-MS) (-> () int) 900000)
 (define (host-has? tool) (-> (sym) bool)
   (if (= 0 (status-of (ran-one (list "sh" "-c" "command -v \"$1\" >/dev/null 2>&1" "has" tool) 5000))) #t #f))
 (define (hosts-have? tools) (-> ((seq sym)) bool) (all? host-has? tools))

@@ -51,7 +51,7 @@ try in "a push that is better, still red" 12 ok; is "the lowest value is kept" 1
 try out "a push above the lowest value" 13 ok
 try out "a wrong answer beside a red row" 12 wrong
 is "the limit stays" "((speed 10))" "$(cat qc/qx/quench-limits.qc)"
-sed -i 's/(speed 10)//' qc/qx/quench-limits.qc; try out "a push that takes out the limit of a row that still runs" 10 ok; is "the limit is back" "((speed 10))" "$(cat qc/qx/quench-limits.qc)"
+sed 's/(speed 10)//' qc/qx/quench-limits.qc > qc/qx/quench-limits.qc.tmp && mv qc/qx/quench-limits.qc.tmp qc/qx/quench-limits.qc; try out "a push that takes out the limit of a row that still runs" 10 ok; is "the limit is back" "((speed 10))" "$(cat qc/qx/quench-limits.qc)"
 try in "a push that repairs the row" 10 ok; is "a repaired row is unlisted" none "$(red)"
 try out "the row turned red again" 12 ok
 # A join by the script keeps limits whose names have a dot.
@@ -97,9 +97,21 @@ is "a link in a submodule's place" "$(git rev-parse HEAD^)" "$(git rev-parse ori
 git reset -q --hard HEAD^; git rm -q --cached data; git rm -qf .gitmodules; git commit -qm "no submodule"; git push -q origin HEAD:v2-experimental
 # A push that passed and then conflicts keeps its place: one that changes the same file waits for the join by hand, any other goes on.
 git fetch -q; for c in p q r; do git clone -q "$T/origin" "$T/$c/w" -b v2-experimental; done
-sed -i 's|^bad=""|[ ! -x ../at-check ] \|\| ../at-check; bad=""|' "$T"/p/w/qx; (cd "$T/p/w"; mkdir -p target; git update-index --assume-unchanged qx; echo passed > shared; git add shared; git commit -qm passed)
+sed 's|^bad=""|[ ! -x ../at-check ] \|\| ../at-check; bad=""|' "$T"/p/w/qx > "$T"/p/w/qx.tmp && mv "$T"/p/w/qx.tmp "$T"/p/w/qx && chmod +x "$T"/p/w/qx; (cd "$T/p/w"; mkdir -p target; git update-index --assume-unchanged qx; echo passed > shared; git add shared; git commit -qm passed)
 printf '#!/bin/sh\nrm "$0"; cd %s/q/w; echo first > shared; git add shared; git commit -qm first; git push -q origin v2-experimental\n' "$T" > "$T/p/at-check"; chmod +x "$T/p/at-check"
-in_tree() { (cd "$T/$1/w"; timeout "$2" bash "$PUSH" > "$T/log" 2>&1) || true; git fetch -q; }
+run_timeout() {
+  local t=$1; shift
+  if command -v timeout >/dev/null 2>&1; then timeout "$t" "$@"
+  elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$t" "$@"
+  else python3 -c 'import os,signal,subprocess,sys; t=int(sys.argv[1]); p=subprocess.Popen(sys.argv[2:], start_new_session=True)
+try: sys.exit(p.wait(timeout=t))
+except subprocess.TimeoutExpired:
+ try: os.killpg(p.pid, signal.SIGKILL)
+ except OSError: pass
+ p.wait(); sys.exit(124)' "$t" "$@"
+  fi
+}
+in_tree() { (cd "$T/$1/w"; run_timeout "$2" bash "$PUSH" > "$T/log" 2>&1) || true; git fetch -q; }
 landed() { git merge-base --is-ancestor "$(git -C "$T/$1/w" rev-parse HEAD)" origin/v2-experimental && echo in || echo out; }
 in_tree p 60; is "a passed push that conflicts" out "$(landed p)"; grep -q "its place is held" "$T/log" || { cat "$T/log"; exit 1; }
 (cd "$T/r/w"; echo other > other; git add other; git commit -qm other); in_tree r 60; is "a push of another file goes on" in "$(landed r)"
@@ -118,7 +130,7 @@ rm "$O/tight.passed"; date +%s > "$O/tight.claim"; touch "$O/tight.failed"; is "
 rm -rf "$O" target/qx-away
 # A common store that takes no files: the push goes on with this machine's own store, knows the red rows and the tickets that can still be read, and the common one is left as it is.
 printf '#!/bin/sh\nif [ -e "%s" ]; then rm "%s"; echo no/such; else echo here; fi\n' "$T/full" "$T/full" > "$T/bin/hostname"; chmod +x "$T/bin/hostname"
-before() { (cd "$QUENCH_SHARED"; find . -type f | sort | xargs cat | sha256sum); }
+before() { (cd "$QUENCH_SHARED"; find . -type f | sort | xargs cat | { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; }); }
 mkdir -p "$QUENCH_SHARED/quench-repairs" "$QUENCH_SHARED/push-queue"; echo "14 since the test" > "$QUENCH_SHARED/quench-repairs/speed.red"; echo "Ann, since 01:00 UTC" > "$QUENCH_SHARED/quench-repairs/speed"
 echo $(( $(date +%s) + 8 )) > "$QUENCH_SHARED/push-queue/1.there.1"; was=$(before)
 mkdir "$T/own"; touch "$T/full"; TMPDIR=$T/own try in "a push while the common store takes no files" 14 ok
