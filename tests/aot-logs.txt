@@ -5,3 +5,4 @@ let m = "a%d"; console.log(m, 1); let n = 2; n += "%d"; console.log(n, 1); let b
 function g(x) { return x; } const h = g; console.log(h({ a: 1 })); function k(v) { console.log(v); } [[1]].forEach(k); function a() { return arguments; } console.log(a(1)[0]);
 var o = 1; eval("o = [1]"); console.log(o);
 let x = 1; x &&= [2]; console.log(x, 1); const { z = [3] } = {}; console.log(z); function d(p = [5]) { return p; } console.log(d()); async function w() { return 1; } console.log(w());
+console.log("a b".split(/\s+/)[0], "a😀b".split(/\p{RGI_Emoji}/v).length); console.log(new Intl.NumberFormat("de").format(1234.5), new Date(0).toLocaleString("en", { timeZone: "Asia/Tokyo" }));

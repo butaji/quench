@@ -58,6 +58,10 @@
         (%symbytes (list (%slice b 32 48) (%slice b 96 128) (%slice b 136 144))))
       (quote ()))))
 (define DIR-BYTES 32768)
+(define (path-there? path) (-> (sym) truth)
+  (%eq
+    (if (%eq MACHINE MAC) (%sys-call 33 (list (c-text path) 0)) (os-call (OsNo 269 48 0) (list -100 (c-text path) 0)))
+    0))
 (define (folder-names dir) (-> (sym) (seq sym))
   (let ((fd (os-open dir (OsNo 65536 16384 1048576) 0)))
     (if (%lt fd 0)

@@ -30,7 +30,7 @@
    qc/kernel/lib/pack.qc qc/qx/text.qc qc/qx/residual.qc qc/kernel/lib/asked.qc qc/kernel/activator.qc qc/qx/program.qc
    qc/qx/shebang.qc qc/kernel/lib/names.qc qc/kernel/js-goal.qc qc/kernel/js-facts.qc qc/kernel/js-flat.qc
    qc/kernel/js-home.qc qc/kernel/js-home-scope.qc qc/qx/js-names.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc
-   qc/qx/lua-names.qc qc/qx/aot-main.qc)
+   qc/qx/lua-names.qc qc/qx/aot-held.qc qc/qx/aot-main.qc)
  (maps qc/kernel/map-width.qc qc/kernel/maps.qc)
  (core qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc qc/kernel/read.qc maps qc/kernel/term.qc
    qc/kernel/activator.qc qc/kernel/fail.qc qc/kernel/words.qc)
