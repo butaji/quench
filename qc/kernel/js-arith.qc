@@ -146,8 +146,10 @@
 (define (less-prims x y inclusive)
   (cond
     ((if (str? x) (str? y) #f) (if inclusive (not (js-str-lt y x 0)) (js-str-lt x y 0)))
-    ((big? x) (let ((c (big-rel x (big-operand y)))) (if (%null? c) #f (if inclusive (le-ints c 0) (key-int-lt c 0)))))
-    ((big? y) (let ((c (big-rel y (big-operand x)))) (if (%null? c) #f (if inclusive (le-ints 0 c) (key-int-lt 0 c)))))
+    ((big? x)
+     (let ((c ((world-big-with (cur-world)) x y))) (if (%null? c) #f (if inclusive (le-ints c 0) (key-int-lt c 0)))))
+    ((big? y)
+     (let ((c ((world-big-with (cur-world)) y x))) (if (%null? c) #f (if inclusive (le-ints 0 c) (key-int-lt 0 c)))))
     (else
       (let ((m (to-number x)) (n (to-number y)))
         (if (if (int? m) (int? n) #f)
