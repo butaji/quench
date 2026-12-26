@@ -447,4 +447,9 @@
       (def-builtins FRP (fr-rows))
       (def-data FRP SYM-TOSTRINGTAG "FinalizationRegistry" 4)
       g)))
-(define (install-collections r g) (begin (install-map r g) (install-set r g) (install-weak r g) g))
+(define (install-collections r g)
+  (begin
+    (for-asked (quote (Map)) (fn () (install-map r g)))
+    (for-asked (quote (Set)) (fn () (install-set r g)))
+    (for-asked (quote (WeakMap WeakSet WeakRef FinalizationRegistry)) (fn () (install-weak r g)))
+    g))

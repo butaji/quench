@@ -1,6 +1,6 @@
-(define (js-args ready policy parse engine argv)
+(define (js-args start policy parse engine argv)
   (if (packed?)
-    (js-packed ready policy parse engine argv)
+    (js-packed (ready-run start) policy parse engine argv)
     (in-file argv "FILE.js|FILE.ts [module]"
       (fn (file src more)
         (let* ((made
@@ -13,7 +13,7 @@
           (if (failed-tree? tree)
             (%cons (quote error)
               (%symcat "Uncaught SyntaxError: " (%symcat file (%symcat ": " (%sys-text (%cdr tree))))))
-            (js-started ready policy parse engine tree file goal)))))))
+            (js-started (ready-run start) policy parse engine tree file goal)))))))
 (define (js-started ready policy parse engine tree file goal)
   (js-run-p (engine-in ready (fn () (engine (heat-by policy "+")))) (heat-by policy "") parse tree file goal))
 (define (packed-tree ready tree) (-> (RunRec ParseOut) ParseOut)
@@ -72,7 +72,7 @@
       (quote ("QUENCH_WORKER_FD=" "QUENCH_MISSING=" "NODE_CHANNEL_FD=" "NODE_V8_COVERAGE=")))))
 (define (node-program start parse engine)
   (let* ((whole (fn (src path goal) (parse src "unit" goal)))
-         (booted (node-booted start (fn () (engine (quote ()))) whole)))
+         (booted (ready-with! start (node-booted (ready-run start) (fn () (engine (quote ()))) whole))))
     (begin (heap-packed (fn () (node-asked booted parse engine (linked-program) (kept-names)))) (heap-held))))
 (define (node-asked booted parse engine p names)
   (cond
@@ -89,8 +89,14 @@
 (define (node-started booted parse engine policy)
   (node-main (engine-in booted (fn () (engine (heat-by policy "+")))) parse
     (if (%null? policy) policy (hot-heat policy))))
-(let ((js-start (begin (heap-saved!) (js-ready js-parser-fn))) (js-engine wasm-engine-fn))
+(let ((js-start (begin (heap-saved!) (Ready (js-ready js-parser-fn (quote ()))))) (js-engine wasm-engine-fn))
   (if (first-is? (%sys-args) "node")
     (node-program js-start js-parser-fn js-engine)
     (let ((go (fn (policy args) (js-args js-start policy js-parser-fn js-engine args))))
-      (begin (heap-packed (fn () (run-main go (fn () (js-needs js-start))))) (heap-held)))))
+      (begin
+        (heap-packed
+          (fn ()
+            (begin
+              (ready-as! js-start js-parser-fn (cut-names))
+              (run-main go (fn () (js-needs (ready-run js-start)))))))
+        (heap-held)))))

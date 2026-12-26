@@ -5,7 +5,7 @@
 (define (install-math r g)
   (let ((M (plain-object-in r)))
     (begin
-      (def-data g (quote Math) M 5)
+      (def-asked g (quote Math) M 5)
       (def-data M SYM-TOSTRINGTAG "Math" 4)
       (def-consts M (math-constants))
       (def-builtins M (map unary-row (math-unary-table)))
