@@ -161,7 +161,21 @@
   (let ((g (%symcat (quote /tmp/qx-check-jones-0-) (base-name f))))
     (begin (%sys-write g (without-rounds (text-or-empty (%sys-read f)))) g)))
 (data VerifiedJones (VerifiedJones (files (seq sym) jones-files) (costs (seq JonesCost) jones-costs)))
-(define (jones-speed) (-> () (seq Law)) (with-references speed-for))
+(define (ROUNDS-SEEN) (-> () int) 30000)
+(define (counted-rounds) (-> () (seq Law))
+  (let* ((f "/tmp/qx-check-jones-rounds.lua")
+         (_
+           (%sys-write f
+             (cat
+               (list "local t = {} for i = 1, " (itos (ROUNDS-SEEN))
+                 " do t[i % 7] = (t[i % 7] or 0) + i end print(t[3])\n"))))
+         (n (executed (run-one (list (qx) "prof" "count" f)))))
+    (list
+      (Law (quote jones-counts-every-round)
+        (if (< n (ROUNDS-SEEN))
+          (cat (list (itos n) " instructions counted for " (itos (ROUNDS-SEEN)) " rounds"))
+          #t)))))
+(define (jones-speed) (-> () (seq Law)) (app (counted-rounds) (with-references speed-for)))
 (define (speed-for verified) (-> (VerifiedJones) (seq Law))
   (let* ((names (jones-files verified))
          (ps (drop names 1))
