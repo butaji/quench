@@ -157,7 +157,7 @@
       (zip ns rs))))
 (define (SHARED) (-> () (seq sym))
   (app (FILES (quote agree))
-    (list "qc/kernel/hot.qc" "qc/kernel/qs.qc" "qc/qx/program.qc" "qc/qx/linked.qc" "qc/qx/link.qc")))
+    (list "qc/kernel/hot.qc" "qc/kernel/print.qc" "qc/qx/program.qc" "qc/qx/linked.qc" "qc/qx/link.qc")))
 (define (names-a-runtime? t n) (-> (data sym) bool)
   (cond
     ((pair? t) (any? (fn (e) (names-a-runtime? e n)) (all-kids t)))
@@ -242,10 +242,11 @@
     (runtime-laws (Steps n p1 p2 evidence (drop out 2)) p3)))
 (define (contract-verdict expected report) (-> (data JonesReport) (or sym bool))
   (match (report-cost report)
-    ((JonesCost _ places _ _)
+    ((JonesCost syntax places _ _)
      (cond
-       ((< (report-unexplained report) 0) "missing or invalid Jones evidence")
-       ((if (%eq? expected (quote right)) (= places 0) (< 0 places)) #t)
+       ((or (< (report-unexplained report) 0) (bad-cost? (report-cost report))) "missing or invalid Jones evidence")
+       ((not (= syntax 0)) (raw-verdict (report-cost report)))
+       ((case expected ((right) (= places 0)) ((wrong) (< 0 places)) (else #f)) #t)
        (else (cat (list places " places without a proven type")))))))
 (define (tag-choice-law tag expected) (-> (sym (seq sym)) Law)
   (let ((f (quote (fn (p) (if (if (%eq? (%car p) (quote a)) 1 (%eq? (%car p) (quote b))) (%add (%cdr p) 1) 0)))))
@@ -254,6 +255,14 @@
         (list (quote let) (list (list (quote f_1) f))
           (list (quote f_1) (list (quote %cons) (list (quote quote) tag) (quote (quote wrong))))))
       expected)))
+(define (loop-maker-law name exit expected) (-> (sym data (seq sym)) Law)
+  (let* ((step (quote (let ((_ (%store b i v))) (go (%add i 1)))))
+         (go (list (quote fn) (quote (i)) (list (quote if) (quote (%lt i n)) step exit)))
+         (body (list (quote let) (list (list (quote go) go)) (quote (go 0))))
+         (make (list (quote fn) (quote (n v)) (list (quote let) (quote ((b (%alloc n)))) body))))
+    (places-law name
+      (list (quote fn) (quote ()) (list (quote let) (list (list (quote make) make)) (quote (%load (make 4 1) 3))))
+      expected)))
 (define (contract-laws) (-> () (seq Law))
   (app
     (list
@@ -261,6 +270,38 @@
         (quote (fn () (let ((f (fn (:data%k4%1) (%symbyte :data%k4%1 0)))) (f (quote abc))))) (quote ()))
       (places-law (quote stated-data-int) (quote (fn () (let ((f (fn (:data%k4%1) (%symbyte :data%k4%1 0)))) (f 7))))
         (quote ("(call 0)" "(quote 7)" "(kinds 4)")))
+      (places-law (quote captured-symbol)
+        (quote (fn (x) (let ((f (fn (:data%k4%1) (%cons :data%k4%1 x)))) (f (quote a))))) (quote ()))
+      (places-law (quote captured-int) (quote (fn (x) (let ((f (fn (:data%k4%1) (%cons :data%k4%1 x)))) (f 7))))
+        (quote ("(call 0)" "(quote 7)" "(kinds 4)")))
+      (places-law (quote captured-result)
+        (quote (fn (x) (let ((:int%f (fn (:data%k4%1) (%cons :data%k4%1 x)))) (:int%f (quote a)))))
+        (quote ("(result 0)" "(kinds 1)" ":int%f")))
+      (places-law (quote captured-shadow)
+        (quote (fn (x)
+                 (let ((f (fn (:data%k4%1) (%cons :data%k4%1 x))))
+                   (%cons (f (quote ok)) (let ((f (fn (:int%2) (%cons :int%2 x)))) (f 3))))))
+        (quote ()))
+      (loop-maker-law (quote sized-maker-fits) (quote b) (quote ()))
+      (loop-maker-law (quote sized-maker-shadow) (quote (let ((b (%alloc 1))) b)) (quote ("(%load 0)" "(word 3)")))
+      (places-law (quote sized-maker-outside)
+        (quote (fn () (let ((make (fn (n v) (let ((b (%alloc n))) b)))) (%load (make 4 1) 4))))
+        (quote ("(%load 0)" "(word 4)")))
+      (places-law (quote sized-maker-other)
+        (quote (fn () (let ((make (fn (n v) (let ((b (%alloc v))) b)))) (%load (make 4 1) 3))))
+        (quote ("(%load 0)" "(word 3)")))
+      (places-law (quote shapemap-last)
+        (quote (fn (x)
+                 (let
+                   ((f (fn (:shapemap%1) (if (%eq? (%kind :shapemap%1) (quote ptr)) (%slot :shapemap%1 3) (quote ())))))
+                   (f x))))
+        (quote ()))
+      (places-law (quote shapemap-outside)
+        (quote (fn (x)
+                 (let
+                   ((f (fn (:shapemap%1) (if (%eq? (%kind :shapemap%1) (quote ptr)) (%slot :shapemap%1 4) (quote ())))))
+                   (f x))))
+        (quote ("(%load 0)" "(word 4)")))
       (places-law (quote stated-data-boundary)
         (quote (fn () (let ((f (fn (:data%k72%k4%1) (%symbyte :data%k72%k4%1 0)))) (f (quote abc)))))
         (quote ("(%symbyte 0)" "(kinds 4)")))
@@ -332,6 +373,12 @@
             (list "((0 0) 0)" "((0 1 0) 0)" "((0 0 -1 0) 0)" "((0 1 0 bad) 0)" "((0 0 0 0) 0) extra"))
           #t
           "accepted partial Jones report"))
+      (Law (quote projection-contract-syntax)
+        (if
+          (or (%eq? (contract-verdict (quote right) (JonesReport (JonesCost 1 0 4 0) 0)) #t)
+            (%eq? (contract-verdict (quote wrong) (JonesReport (JonesCost 1 1 4 0) 0)) #t))
+          "accepted a contract report with residual syntax"
+          #t))
       (Law (quote projection-both-causes)
         (if
           (%eq? (step-text (evidence-state (report-of (Ran 0 0 "((0 1 7 2) 3)" "" 0))))
@@ -780,9 +827,9 @@
               (mix-error duplicate-residual-binder))
             (missing-residual-argument "(let ((g (fn (x) 42))) (g))" (mix-error residual-arity))
             (extra-residual-argument "(let ((g (fn (x) 42))) (g 2 3))" (mix-error residual-arity))
-            (nil-or-itself "(out (let ((v (f x))) (if (%null? v) (quote ()) v)))" (out (f x)))
-            (false-or-itself "(out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #f) v)))" (out (f x)))
-            (true-or-itself "(out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v)))"
+            (nil-or-itself "(let () (out (let ((v (f x))) (if (%null? v) (quote ()) v))))" (out (f x)))
+            (false-or-itself "(let () (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #f) v))))" (out (f x)))
+            (true-or-itself "(let () (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v))))"
               (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v))))
             (said-of-a-proven-int
               "(let ((h (fn (x%1) (let ((v%2 (%add x%1 1))) (if (%lt v%2 5) (out (%said-int v%2) (g v%2)) (h \

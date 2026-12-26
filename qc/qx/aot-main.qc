@@ -1,5 +1,5 @@
 (define (fail msg) (die-as "quench aot" msg))
-(define EXE "/proc/self/exe")
+(define EXE (os-self-path))
 (define (must-read f) (let ((t (%sys-read f))) (if (%null? t) (fail (%symcat "cannot read " f)) t)))
 (define (language f)
   (let ((ls (keep (fn (l) (any? (fn (e) (ends? (%symcat "." e) f)) (%cdr l))) aot-langs)))
@@ -62,29 +62,6 @@
 (define (written f t) (if (%eq? 0 (%sys-write f t)) "" (%symcat "cannot write " f)))
 (define (first-error steps)
   (if (pair? steps) (let ((e ((%car steps)))) (if (%eq? e "") (first-error (%cdr steps)) e)) ""))
-(define (whole? home) (%eq? home "lua"))
-(define (shaken-to whole tree output img lower ready)
-  (match output
-    ((RejectedMix why) why)
-    ((FromMix r)
-     (let* ((under (kid whole 3))
-            (inner (kid under 2))
-            (in (%symcat img ".in"))
-            (raw (%symcat img ".raw"))
-            (term (shaken (kid inner 2) (one-in (own "aot-alone")) (with-argv (GIVEN) (residual-term r)) tree))
-            (all
-              (list (kid whole 0) (kid whole 1) (kid whole 2)
-                (list (quote let) (kid under 1) (list (quote let) (kid inner 1) term)))))
-       (first-error
-         (list (fn () (written in (%sys-show all))) (fn () (ran (list EXE lower in raw)))
-           (fn () (ran (list ready "alone" raw img)))))))))
-(define (whole-made tree output out at)
-  (first-error
-    (list
-      (fn ()
-        (shaken-to (one-in (own "aot-whole-lua")) tree output (at "program.img") (at "lower.img")
-          (at "runtime.img.keep")))
-      (fn () (let ((r (program! out (must-read (at "program.img"))))) (if (%eq? r 0) "" (%sys-text r)))))))
 (define (cut-made home lang rows out at)
   (first-error
     (list
@@ -124,10 +101,7 @@
                     (ran-together
                       (%cons (list EXE (%symcat ".aot-compiler-" lang) (at "in") (at "out"))
                         (runtime-jobs home (%cdr given) (at "runtime.img")))))
-                  (fn ()
-                    (if (whole? home)
-                      (whole-made (kid (kid given 1) 1) (read-mix-output (must-read (at "out"))) out at)
-                      (cut-made home lang (%cdr given) out at)))))))
+                  (fn () (cut-made home lang (%cdr given) out at))))))
         (begin (ran-one (list "rm" "-r" dir) (HANG-MS)) (if (%eq? e "") 0 (fail e))))
       (fail made))))
 (define (texts-needed home lang parts) (-> (sym sym sym) (seq sym))

@@ -3,24 +3,15 @@ use std::cell::RefCell;
 use crate::mem::{self, Fault, K_PAIR, Mem, W};
 use crate::kernel::{items, show as text, write};
 
-thread_local! {
-    static ARGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
+thread_local! { static ARGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) }; }
 
 pub fn set_args(args: Vec<String>) { ARGS.set(args) }
 
-/// Reads SRC into the heap of M; a form takes at most 6 words per byte of text.
-fn heap_read(m: &Mem, src: &[u8]) -> Result<Vec<W>, Fault> {
+/// %sys-parse reads straight into the heap; a form takes at most 6 words per byte of text.
+pub fn parse(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let src = bytes(m, a[0]);
     m.reserve((6 * src.len() as u64 + 8) * mem::WORD)?;
-    Ok(crate::read::read_into(m, true, src)?)
-}
-
-/// %sys-parse reads straight into the heap.
-pub fn parse(m: &Mem, a: &[W]) -> Result<W, Fault> { let forms = heap_read(m, &bytes(m, a[0]))?; cons_all(m, forms) }
-
-/// A heap list of XS, in room reserved before.
-fn cons_all(m: &Mem, xs: Vec<W>) -> Result<W, Fault> {
-    xs.into_iter().rev().try_fold(W::NIL, |d, a| cons(m, a, d))
+    crate::read::read_into(m, true, &src)?.into_iter().rev().try_fold(W::NIL, |d, x| cons(m, x, d))
 }
 
 fn cons(m: &Mem, a: W, d: W) -> Result<W, Fault> { let w = m.alloc(K_PAIR, 2)?; mem::set(w, mem::PAIR_CAR, a); mem::set(w, mem::PAIR_CDR, d); Ok(w) }
@@ -59,8 +50,18 @@ pub fn call(m: &Mem, a: &[W]) -> Result<W, Fault> {
         -1 => unsafe { libc::dlsym(libc::RTLD_DEFAULT, p as *const libc::c_char) as i64 },
         #[cfg(not(target_feature = "crt-static"))]
         4096.. => unsafe { std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64>(n as usize)(p, q, r, s, t, u, _w, _x, _y, _z) },
-        _ => match unsafe { libc::syscall(n as libc::c_long, p, q, r, s, t, u) } { -1 => -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)), r => r },
+        _ => unsafe { syscall(n, p, q, r, s, t, u) },
     })
+}
+
+/// Calls `libc::syscall` across Linux (`c_long`) and macOS/BSD (`c_int`), returning `-errno` on `-1`.
+/// 64-bit/pointer Darwin calls must use `dlsym` (`-1`) + C ABI (`>= 4096`) because Darwin's `syscall` returns `c_int`.
+unsafe fn syscall(n: i64, p: i64, q: i64, r: i64, s: i64, t: i64, u: i64) -> i64 {
+    #[cfg(target_os = "linux")]
+    let r = unsafe { libc::syscall(n as libc::c_long, p, q, r, s, t, u) };
+    #[cfg(not(target_os = "linux"))]
+    let r = i64::from(unsafe { libc::syscall(n as libc::c_int, p, q, r, s, t, u) });
+    if r == -1 { -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)) } else { r }
 }
 
 /// A program Rust starts ignores a closed pipe, and one it starts would inherit that.

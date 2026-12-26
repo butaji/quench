@@ -36,10 +36,12 @@
     (list (find-valgrind)
       "out=$1; shift; d=$(mktemp -d /tmp/qx.XXXXXX); n=0; for a; do shift; if [ -f \"$a\" ]; then f=./$n.${a##*.}; [ \
        $n = 0 ] && f=./q; case $a in \"$0\"/*) f=${a#\"$0\"/}; mkdir -p $d/${f%/*};; esac; cp \"$a\" $d/$f; a=$f; \
-       n=$((n+1)); fi; set -- \"$@\" \"$a\"; done; cd $d || exit 1; "
+       n=$((n+1)); fi; set -- \"$@\" \"$a\"; done; cd $d || exit 1; ncpu=$(nproc 2>/dev/null || sysctl -n hw.ncpu \
+       2>/dev/null || echo 1); if command -v taskset >/dev/null 2>&1; then pin=\"taskset -c $(($$ % ncpu))\"; else \
+       pin=\"\"; fi; "
       (clean-profile-env)
-      "taskset -c $(($$ % $(nproc))) \"$vg\" --tool=callgrind --callgrind-out-file=$out \"$@\"; r=$?; rm -r \
-       /tmp/qx.\"${d#/tmp/qx.}\"; exit $r")))
+      "$pin \"$vg\" --tool=callgrind --callgrind-out-file=$out \"$@\"; r=$?; rm -r /tmp/qx.\"${d#/tmp/qx.}\"; exit \
+       $r")))
 (define (counted name run) (-> (sym (seq sym)) (seq (or sym int)))
   (app (list "sh" "-c" (PLACED) "." (count-file name)) run))
 (define (count-file name) (-> (sym) sym) (cat (list (dir-of (qx)) "qx-" name ".cg")))
@@ -60,6 +62,10 @@
     (least-cost (%cdr few) (%cdr many) (min-int least (heap-cost (%car few) (%car many))))))
 (sig hot-units-laws (-> () (seq Law)))
 (define (hot-units-laws)
+  (if (hosts-have? (quote ("valgrind" "callgrind_control")))
+    (hot-units-run-laws)
+    (list (Law (quote hot-units-profiler) "host profiler required: valgrind and callgrind_control"))))
+(define (hot-units-run-laws) (-> () (seq Law))
   (let* ((_ (place-interpreter!))
          (few (collected FEW-COLLECTIONS))
          (rs

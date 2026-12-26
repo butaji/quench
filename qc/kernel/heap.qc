@@ -413,7 +413,7 @@
           (s2 (gc-set S-SECOND 0))
           (s3 (gc-set S-RESULT 0))
           (sc (gc-set S-SCAN start))
-          (sw (if all (gc-set S-SLIT (gc-loose (%sub fr lo))) 0)))
+          (sw (gc-set S-SLIT (gc-loose (%sub (gc-st S-FRONTIER) lo)))))
       (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS)))))
         (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (%eq? (gc-fins) ready))))))
 (DULL-MOST 16)
@@ -421,7 +421,7 @@
 ;; young collections lie apart while a
 ;; heap is small. So the collector's part of the time is about the same for every small heap, and one that keeps next to
 ;; nothing stays small.
-(YOUNG-ROOM 4194304)
+(YOUNG-ROOM 524288)
 (gc-larger (fn (a b) (if (%lt a b) b a)))
 (gc-smaller (fn (a b) (if (%lt a b) a b)))
 (gc-few (fn (work) (%add (%mul 4 work) SMALL-ROOM)))
@@ -458,7 +458,11 @@
         (if
           (if (%lt (gc-larger kept OLD-GROWN) more)
             #t
-            (if (%lt rest GROW-BYTES) #t (if (%lt rest (%shr kept 2)) (%lt rest (%shr room 2)) #f)))
+            (if (%lt rest GROW-BYTES)
+              #t
+              (if (if (%lt (%add kept (%shl room 1)) (%sub (gc-st S-FRONTIER) (gc-st S-HEAP-LO))) (%lt minors 57) #f)
+                #t
+                (if (%lt rest (%shr kept 2)) (%lt rest (%shr room 2)) #f))))
           (let ((y (gc-set S-MINORS 0))) 1)
           (let ((y (gc-set S-MINORS (%sub minors 1)))) 0))))))
 (gc-older
@@ -506,7 +510,7 @@
           (gc-old-marks (%add p 16) end lo e)))
       0)))
 ;; The stack is its own list of roots: behind each call that may collect lies the map of the caller's frame, as an
-;; instruction that does nothing (qs-held.qc).
+;; instruction that does nothing (print-held.qc).
 ;; SP is where a frame lies, and the word below it is where its call goes on. S is the segment it lies in, or 0. A frame
 ;; without a map is a fault of the printer.
 (MAP-CODE 169)
@@ -589,7 +593,8 @@
 ;; word at once.
 (RING-FROM 16777216)
 (RING 16)
-(LIVE-MASK 70368744177663)
+;; A small number that isn't negative grows in its word as it stands: the kind above it stays.
+(gc-more! (fn (at n) (%write 8 at (%add (%read 8 at) n))))
 (gc-turn
   (fn (a)
     (let ((i (gc-st S-RING-AT))
@@ -645,7 +650,7 @@
                         (ls (%write 1 (%add lines l) e))
                         (le (%write 1 (%add lines l1) e))
                         (lp (%add (%state) (%shl S-LIVE 3)))
-                        (lv (%poke lp (%and (%add (%word lp) (%add n 8)) LIVE-MASK)))
+                        (lv (gc-more! lp (%add n 8)))
                         (t (%poke top a)))
                     (gc-trace-far next last (%add top 8) base lo fr lines e))
                   (let ((t (gc-mark-new a (if (%eq k K-WAIT) (gc-wake a h) h) top lo lines e)))
@@ -672,7 +677,7 @@
                         (ls (%write 1 (%add lines l) e))
                         (le (%write 1 (%add lines l1) e))
                         (lp (%add (%state) (%shl S-LIVE 3)))
-                        (lv (%poke lp (%and (%add (%word lp) (%add n 8)) LIVE-MASK)))
+                        (lv (gc-more! lp (%add n 8)))
                         (t (%poke top a)))
                     (gc-trace-near next last (%add top 8) base lo fr lines e))
                   (let ((t (gc-mark-new a (if (%eq k K-WAIT) (gc-wake a h) h) top lo lines e)))
@@ -880,7 +885,7 @@
 ;; bit for each word says which
 ;; ones may hold a pointer. A young collection finds the image's changed objects in the log, a full one on the pages the
 ;; program has written.
-(OLD-PAGE 4096)
+(OLD-PAGE PAGE-SIZE)
 (OLD-RUN 512)
 (heap-seal! (fn () (let ((b (gc-set S-BITS 1))) (heap-full!))))
 ;; Before it is sealed the image is packed: its live objects move together, in the order they lie, so nothing between
@@ -1148,7 +1153,7 @@
           (s2 (gc-set S-FRONTIER young))
           (s3 (gc-set S-SCAN young))
           (s4 (gc-set S-BIG young))
-          (s5 (heap-budget! MIN-BUDGET))
+          (s5 (heap-budget! SMALL-ROOM))
           (s6 (gc-set S-LIVE 0))
           (si (gc-set S-IDLE 0))
           (s8 (gc-set S-KEPT 0))
@@ -1199,7 +1204,7 @@
 (gc-old-run
   (fn (at end base bits ms lo fr lines e)
     (if (%lt at end)
-      (let ((left (%div (%sub end at) OLD-PAGE))
+      (let ((left (%shr (%add (%sub end at) (%sub OLD-PAGE 1)) PAGE-SHIFT))
             (n (if (%lt left OLD-RUN) left OLD-RUN))
             (r (%written at n ms))
             (x (gc-old-pages 0 n at base bits ms lo fr lines e)))
@@ -1238,7 +1243,7 @@
 ;; the step is over.
 ;; It borrows room as well: what it makes is dead when it ends, so a collection then has little to trace, and one in its
 ;; middle has it all.
-(STEP-ROOM 4194304)
+(STEP-ROOM 524288)
 (heap-apart
   (fn (f)
     (let ((h (gc-hook))
@@ -1313,4 +1318,8 @@
 (GROW-BYTES 65536)
 (GROW-WIDE 1048576)
 (heap-on-probe! (fn (f) (%poke (gc-at S-PROBE) f)))
-(heap-cap! (fn (bytes) (gc-set S-HEAP-HI (gc-smaller (gc-st S-HEAP-HI) (%add (gc-st S-HEAP-LO) bytes)))))
+(heap-cap!
+  (fn (bytes)
+    (gc-set S-HEAP-HI
+      (gc-smaller (gc-st S-HEAP-HI)
+        (gc-larger (gc-st S-FRONTIER) (%add (gc-st S-HEAP-LO) (gc-larger bytes MIN-BUDGET)))))))

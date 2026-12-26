@@ -102,7 +102,7 @@
     ((machine)
      (app (READS (quote heap))
        (app (program-reads (quote (prelude printer))) (quote (src/ qc/qx/check/random/ qc/qx/check/46-random.qc)))))
-    ((heap) (app (CORE) (quote (qc/kernel/heap.qc qc/kernel/os.qc qc/kernel/qs-ops.qc qc/kernel/heap-tests/))))
+    ((heap) (app (CORE) (quote (qc/kernel/heap.qc qc/kernel/os.qc qc/kernel/print-ops.qc qc/kernel/heap-tests/))))
     ((mix) (OFFLINE-READS))
     ((residual-laws)
      (app (program-reads (quote (x.lua x.js)))

@@ -19,10 +19,11 @@
   (map (fn (p) (%cdr p)) (sort-keyed (map (fn (d) (match d ((Due _ _ t) (%cons (- 0 t) d)))) ds))))
 (define (ROUND-SH) (-> () sym)
   "left=$(( $1 - $(date +%s) )); [ $left -gt 5 ] || exit 125; shift; ( sleep $(( left - 1 )); ps -eo \
-   pgid=,etimes=,args= | awk -v g=$$ '$1 == g && /by.quench/ && !/ check |qx-image.program/ { s = \"\"; for (i = 3; i \
-   <= NF; i++) if ($i == \"show\" || $i == \"prof\") { for (; i <= NF; i++) s = s \" \" $i } if (s == \"\") { n = \
-   split($4, a, \"/\"); s = \" \" a[n] } print \"  at work for \" $2 \" s:\" s }' >&2 ) & exec timeout -k 1 $left \
-   \"$@\"")
+   pgid=,etime=,args= | awk -v g=$$ '$1 == g && /by.quench/ && !/ check |qx-image.program/ { t = $2; sec = 0; if \
+   (split(t, d, \"-\") == 2) { sec = d[1] * 86400; t = d[2] } m = split(t, b, \":\"); hms = 0; for (j = 1; j <= m; \
+   j++) hms = hms * 60 + b[j]; sec += hms; s = \"\"; for (i = 3; i <= NF; i++) if ($i == \"show\" || $i == \"prof\") { \
+   for (; i <= NF; i++) s = s \" \" $i } if (s == \"\") { n = split($4, a, \"/\"); s = \" \" a[n] } print \"  at work \
+   for \" sec \" s:\" s }' >&2 ) & exec timeout -k 1 $left \"$@\"")
 (define (round-job end d) (-> (int Due) (seq (or sym int)))
   (match d ((Due w _ _) (app (list "sh" "-c" (ROUND-SH) "round" (itos end) (qx) (quote check)) (row-words w)))))
 (define (stopped-late? r) (-> (Ran) bool) (case (status-of r) ((124 137 -1) #t) (else #f)))
@@ -58,7 +59,8 @@
 (define (round-ends ends state) (-> ((seq (pair sym sym)) sym) (seq sym))
   (map (fn (p) (%cdr p)) (keep (fn (p) (%eq? (%car p) state)) ends)))
 (define (round-main ws) (-> ((seq sym)) int)
-  (let* ((end (/ (+ (%sys-clock) 56000) 1000))
+  (let* ((latest (/ (+ (%sys-clock) 56000) 1000))
+         (end (min-int latest (number-or (%sys-env "QX_ROUND_END") latest)))
          (at (text-or (text-nth ws 0) "here"))
          (_ (run-one (list "mkdir" "-p" (ROUND-DIR))))
          (due

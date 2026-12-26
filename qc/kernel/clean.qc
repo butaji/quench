@@ -1351,7 +1351,6 @@
         (let ((as (map-on (fn (x s) (rn-term x s)) (%cdr t) s))) (%cons (call-of h (%car as)) (%cdr as))))
       (let* ((g (rn-term h s)) (as (map-on (fn (x s) (rn-term x s)) (%cdr t) (%cdr g))))
         (%cons (applied (%car g) (%car as)) (%cdr as))))))
-;; What the name of a value says of it is not said again.
 (define (says-nothing? h x s)
   (if (if (sym? x) (made-name? x) #f)
     (case h

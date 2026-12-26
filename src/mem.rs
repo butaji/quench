@@ -85,24 +85,24 @@ fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     #[cfg(target_os = "linux")]
     let fixed = if addr == 0 { 0 } else { libc::MAP_FIXED_NOREPLACE };
     #[cfg(not(target_os = "linux"))]
-    let fixed = 0;
+    let fixed = if addr == 0 { 0 } else {
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64;
+        assert!(page.is_power_of_two() && addr.is_multiple_of(page), "unaligned address {addr:#x} (page {page})"); 0
+    };
     let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | fixed;
     let p = unsafe { libc::mmap(addr as *mut _, bytes as usize, libc::PROT_READ | libc::PROT_WRITE, flags, -1, 0) };
-    assert!(p != libc::MAP_FAILED && (addr == 0 || p as u64 == addr), "cannot reserve {bytes} bytes at {addr:#x}");
+    if p != libc::MAP_FAILED && addr != 0 && p as u64 != addr { unsafe { libc::munmap(p, bytes as usize); } panic!("address collision at {addr:#x}"); }
+    assert!(p != libc::MAP_FAILED, "cannot reserve {bytes} bytes at {addr:#x}: {}", std::io::Error::last_os_error());
     p.cast()
 }
 
 pub fn room() -> u64 {
     let mut lim = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
-    unsafe { libc::getrlimit(libc::RLIMIT_AS, &mut lim) };
-    lim.rlim_cur / 4
+    if unsafe { libc::getrlimit(libc::RLIMIT_AS, &mut lim) } != 0 || lim.rlim_cur == libc::RLIM_INFINITY { return HEAP_RESERVE }
+    (lim.rlim_cur / 4).clamp(BLOCK_BYTES, HEAP_RESERVE)
 }
 
-impl Drop for Mem {
-    fn drop(&mut self) {
-        for (p, n) in self.maps { unsafe { libc::munmap(p.cast(), n); } }
-    }
-}
+impl Drop for Mem { fn drop(&mut self) { for (p, n) in self.maps { unsafe { libc::munmap(p.cast(), n); } } } }
 
 impl Mem {
     pub fn new() -> Mem { Mem::at(0) }
@@ -251,9 +251,7 @@ fn fill_str(w: W, a: &[u8], b: &[u8]) {
     unsafe { std::ptr::copy_nonoverlapping(a.as_ptr(), at, a.len()); std::ptr::copy_nonoverlapping(b.as_ptr(), at.add(a.len()), b.len()) }
 }
 
-pub fn str_bytes<'a>(w: W) -> &'a [u8] {
-    unsafe { std::slice::from_raw_parts(slot_ptr(w, STR_BYTES).cast::<u8>(), get(w, STR_LEN).payload() as usize) }
-}
+pub fn str_bytes<'a>(w: W) -> &'a [u8] { unsafe { std::slice::from_raw_parts(slot_ptr(w, STR_BYTES).cast::<u8>(), get(w, STR_LEN).payload() as usize) } }
 
 /// The place of A when its hash was first taken, if A moved since: T has pairs of the new place and the old one, by the new place (heap-packed in qc/kernel/heap.qc).
 fn moved(t: W, a: u64) -> Option<u64> { let (n, at) = (size_of(t) / 2, |i: usize| get(t, i).payload()); if a < at(1) || at(2 * n - 1) < a { return None } let (mut l, mut h) = (0, n - 1); while l < h { let c = (l + h) / 2; if at(2 * c + 1) < a { l = c + 1 } else { h = c } } (at(2 * l + 1) == a).then(|| at(2 * l + 2)) }

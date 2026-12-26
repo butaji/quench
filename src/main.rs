@@ -16,35 +16,42 @@ const SURFACE: &str = "qc/kernel/surface.qc";
 
 fn root() -> Result<String, String> {
     let here = std::env::current_dir().map_err(|e| e.to_string())?;
-    here.ancestors()
-        .find(|d| d.join("qc/files.qc").is_file())
-        .map(|d| d.to_string_lossy().into_owned())
+    here.ancestors().find(|d| d.join("qc/files.qc").is_file()).map(|d| d.to_string_lossy().into_owned())
         .ok_or_else(|| format!("no qc/files.qc at or above {}", here.display()))
 }
 
-fn main() {
-    if let Err(e) = started() {
-        eprintln!("qx: {e}");
-        std::process::exit(1);
-    }
-}
+fn main() { if let Err(e) = started() { eprintln!("qx: {e}"); std::process::exit(1); } }
 
 fn started() -> Result<(), String> {
     let (exe, root) = (std::env::current_exe().map_err(|e| e.to_string())?, root()?);
     let by = exe.with_file_name("qx-by");
     kernel::set_root(&root);
+    let (starter, host) = (by.join("by.quench"), format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH));
     let rows = source("qc/kernel/ops.qc")? + &source("qc/kernel/layout.qc")?;
-    let tool = || { let mut c = Command::new(by.join("by.quench")); c.arg(by.join("driver.img")).arg(&exe).arg(&root); c };
-    let older = || std::fs::read_to_string(by.join("rows.qc")).ok().as_deref() != Some(&rows);
+    let tool = || { let mut c = Command::new(&starter); c.arg(by.join("driver.img")).arg(&exe).arg(&root); c };
+    // Tools made for another machine can make nothing here: the seed makes this machine's own.
+    let foreign = || read_head(&starter).is_none_or(|h| bin_target(&h).is_some_and(|t| t != host));
+    let older = || foreign() || std::fs::read_to_string(by.join("rows.qc")).ok().as_deref() != Some(&rows);
     // The tools of the last language make the new ones; the seed makes them where there are none, or where the last ones can't.
-    if older() { let _ = tool().arg("renew").status(); }
+    if older() && !foreign() { let _ = tool().arg("renew").status(); }
     if older() {
         if rows != [ops::ROWS, mem::LAYOUT].concat() { return Err("qc/kernel/ops.qc or layout.qc changed: run cargo build --release first".into()) }
         let (exe, root, by) = (exe.to_string_lossy().into_owned(), root.clone(), by.clone());
         let run = std::thread::Builder::new().stack_size(BIG_STACK).spawn(move || seeded(&exe, &root, &by)).map_err(|e| e.to_string())?;
         run.join().unwrap_or_else(|_| Err("the seed panicked".into()))?
     }
+    if let Some(t) = read_head(&starter).and_then(|h| bin_target(&h)) && t != host {
+        return Err(format!("{} is for {t}, host is {host} (remove stale {}* or check target backend)", starter.display(), by.display()));
+    }
     Err(tool().args(std::env::args_os().skip(1)).exec().to_string())
+}
+
+fn read_head(path: &Path) -> Option<[u8; 20]> { let mut b = [0u8; 20]; std::io::Read::read_exact(&mut std::fs::File::open(path).ok()?, &mut b).ok().map(|()| b) }
+
+fn bin_target(b: &[u8; 20]) -> Option<&'static str> {
+    if b.starts_with(b"\x7fELF") { Some(match u16::from_le_bytes([b[18], b[19]]) { 62 => "linux-x86_64", 183 => "linux-aarch64", _ => "unknown-elf" }) }
+    else if b.starts_with(&[0xcf, 0xfa, 0xed, 0xfe]) { Some(match u32::from_le_bytes([b[4], b[5], b[6], b[7]]) { 0x0100_000c => "macos-aarch64", 0x0100_0007 => "macos-x86_64", _ => "unknown-macho" }) }
+    else { None }
 }
 
 fn seeded(exe: &str, root: &str, by: &Path) -> Result<(), String> {

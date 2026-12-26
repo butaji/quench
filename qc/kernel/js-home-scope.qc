@@ -89,10 +89,6 @@
        ((call apply) (case (node-tag (kid f 1)) ((FuncExpr Arrow) (kid f 1)) (else (quote ()))))
        (else (quote ()))))
     (else (quote ()))))
-(define (fmt-call? args) (-> (Tree) truth)
-  (if (%null? (parts-after args 1))
-    #f
-    (let ((a (kid args 0))) (if (%eq? (node-tag a) (quote Str)) (%le 0 (%find (word-said (kid a 1)) "%" 0)) #f))))
 (define (has-wrapper-top? top) (-> ((NameMap bool)) truth)
   (if (nm-has? top (quote module))
     #t
