@@ -160,19 +160,13 @@
 (define (within r c work) (-> (Run Cx (-> () RVal)) (pair Term RVal))
   (changes r c)
   (let* ((v (work)) (t (if (gone? v) (gone-rows c) (let ((x (lift-now r c v))) (rows-around (%load c CX-ROWS) x)))))
-    (%cons (asked-only t (tab-new (names-made t 0))) v)))
+    (%cons t v)))
 (define (gone-rows c) (-> (Cx) Term)
   (let ((rows (%load c CX-ROWS))) (if (pair? rows) (rows-around (%cdr rows) (cadr (%car rows))) (constant (quote ())))))
 (define (rows-around rows t) (-> ((seq (pair sym (pair Term nil))) Term) Term)
   (if (%null? rows)
     t
     (let ((b (%car rows))) (rows-around (%cdr rows) (if (%eq? t (%car b)) (cadr b) (let-made (list1 b) t))))))
-(define (names-made t n) (-> (Term int) int)
-  (if (pair? t)
-    (if (%eq? (%car t) (quote quote))
-      n
-      (names-made (%cdr t) (names-made (%car t) (if (%eq? (%car t) (quote let)) (%add n 1) n))))
-    n))
 (define (asked-only t used) (-> (Term MarkTab) Term)
   (fills used)
   (cond
@@ -190,13 +184,6 @@
     (if (if (single? bs) (if (marked1? used (name-or-none (kid b 0))) #f (pure-term? (kid b 1))) #f)
       body
       (let-made (map (fn (b) (list (kid b 0) (asked-only (kid b 1) used))) (all-kids bs)) body))))
-(define (names-used-now t used)
-  (fills used)
-  (cond
-    ((sym? t) (mark1! used t))
-    ((not (pair? t)) 0)
-    ((%eq? (%car t) (quote quote)) 0)
-    (else (begin (names-used-now (%car t) used) (names-used-now (%cdr t) used)))))
 (define (pure-term? t)
   (if (pair? t)
     (case (%car t)

@@ -48,10 +48,10 @@
  (mix specialization qc/kernel/lib/sort.qc qc/kernel/lib/int-set.qc qc/kernel/facts.qc qc/kernel/descent.qc
    qc/kernel/grow.qc qc/kernel/idle.qc qc/kernel/whole.qc qc/kernel/merged.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc
    qc/kernel/lasting.qc qc/kernel/mix.qc qc/kernel/staged.qc)
- (run mix qc/kernel/tab.qc qc/kernel/run-fact.qc qc/kernel/run-code.qc qc/kernel/run-state.qc qc/kernel/run-said.qc
-   qc/kernel/run-val.qc qc/kernel/run-heap.qc qc/kernel/run-ev.qc qc/kernel/run-calls.qc qc/kernel/run-ways.qc
-   qc/kernel/run-refs.qc qc/kernel/run-new.qc qc/kernel/run-cases.qc qc/kernel/run-spec.qc qc/kernel/run-ops.qc
-   qc/kernel/run-rounds.qc qc/kernel/run-unread.qc qc/kernel/run-finish.qc qc/kernel/layers.qc)
+ (run mix qc/kernel/tab.qc qc/kernel/rings.qc qc/kernel/run-fact.qc qc/kernel/run-code.qc qc/kernel/run-state.qc
+   qc/kernel/run-said.qc qc/kernel/run-val.qc qc/kernel/run-heap.qc qc/kernel/run-ev.qc qc/kernel/run-calls.qc
+   qc/kernel/run-ways.qc qc/kernel/run-refs.qc qc/kernel/run-new.qc qc/kernel/run-cases.qc qc/kernel/run-spec.qc
+   qc/kernel/run-ops.qc qc/kernel/run-rounds.qc qc/kernel/run-unread.qc qc/kernel/run-finish.qc qc/kernel/layers.qc)
  (rules core qc/kernel/lib/int-set.qc qc/kernel/facts.qc qc/kernel/ops.qc qc/kernel/slow.qc qc/kernel/safe.qc)
  (agree mix qc/kernel/agree-run.qc qc/kernel/agree-shape.qc qc/kernel/agree-flat.qc qc/kernel/agree-live.qc
    qc/kernel/agree-plain.qc qc/kernel/agree-learn.qc qc/kernel/agree-late.qc qc/kernel/agree-out.qc

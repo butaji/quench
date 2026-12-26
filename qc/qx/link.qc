@@ -97,7 +97,7 @@
       (%store ow 2 0)
       (let ((u (own-tops ow t))) (%cons u (%load ow 1))))))
 (define (pairs-of es) (-> ((seq Term)) (seq (pair Term Term)))
-  (concat-map (fn (e) (if (if (pair? e) (pair? (%cdr e)) #f) (list1 (%cons (%car e) (cadr e))) (quote ()))) es))
+  (concat-map (fn (e) (if (if (pair? e) (pair? (%cdr e)) #f) (list1 (%cons (%car e) (%cdr e))) (quote ()))) es))
 (define (own-tops ow t)
   (fills ow)
   (cond

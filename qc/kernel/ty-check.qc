@@ -309,7 +309,7 @@
         ((Found fs ks whole _)
          (Found fs ks whole
            (if (and rows? (%null? fs)) (typed-table st (%eq? (kid input 4) (quote typed))) (quote ()))))))))
-(data TypedRow (TypedRow (name sym) (type Term)))
+(data TypedRow (TypedRow (name sym) (type Term) (mask int) (gives (seq Term))))
 (define (typed-table st whole) (-> (State truth) (seq Term))
   (fills st)
   (if whole
@@ -338,9 +338,9 @@
   (concat-map
     (fn (x)
       (let ((g (tab-get globals x)))
-        (if (pair? g) (match (%cdr g) ((Scheme t _) (list1 (TypedRow x (type-row! tr t))))) (quote ()))))
+        (if (pair? g) (match (%cdr g) ((Scheme t _) (list1 (typed-row! tr x t)))) (quote ()))))
     xs))
-(define (typed-row-text r) (-> (TypedRow) Term) (match r ((TypedRow x t) (list2 x t))))
+(define (typed-row-text r) (-> (TypedRow) Term) (match r ((TypedRow x t m g) (%cons x (%cons t (%cons m g))))))
 (define (given-kinds st) (-> (State) (seq (pair sym (pair int nil))))
   (fills st)
   (concat-map
