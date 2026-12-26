@@ -495,6 +495,11 @@
          (arity
            (fn (op args)
              (cat (list "((" op " (lam 5) ((5 5)) " args ") (5 (7) (k 42) () (0) foo 1 0 1) () 0 () () ())"))))
+         (captured-call
+           (fn (args)
+             (cat
+               (list "((let ((17 (k 99))) (mcall (lam 5 17) ((5 5)) " args
+                 ") ()) (5 (7) (v 7) (17) (0) () 0 0 0) () 0 () () ())"))))
          (dispatch (fn (op choices) (cat (list "((" op " (lam 5) " choices " ()) " fork " () 0 () () ())"))))
          (local (fn (term) (cat (list "(" term " (5 () (k 42) () () () 0 0 0) () 0 () () ())"))))
          (lookup (fn (id tree) (cat (list "((sop %kind ((lam " id "))) " tree " () 0 () () ())")))))
@@ -546,6 +551,9 @@
         (list "exact-ucall" (arity "ucall" "((k 1))") (quote (residual 42 ())))
         (list "short-ucall" (arity "ucall" "()") (quote (mix-error missing-argument)))
         (list "long-ucall" (arity "ucall" "((k 1) (k 2))") (quote (mix-error extra-argument)))
+        (list "exact-captured-call" (captured-call "((k 1))") (quote (residual 1 ())))
+        (list "short-captured-call" (captured-call "()") (quote (mix-error missing-argument)))
+        (list "long-captured-call" (captured-call "((k 1) (k 2))") (quote (mix-error extra-argument)))
         (list "short-mcall" (arity "mcall" "()") (quote (mix-error missing-argument)))
         (list "long-mcall" (arity "mcall" "((k 1) (k 2))") (quote (mix-error extra-argument)))
         (list "conflicting-owner" (dispatch "ucall" "((5 5) (5 4))") (quote (mix-error duplicate-candidate)))
@@ -764,6 +772,34 @@
               (mix-error duplicate-residual-binder))
             (missing-residual-argument "(let ((g (fn (x) 42))) (g))" (mix-error residual-arity))
             (extra-residual-argument "(let ((g (fn (x) 42))) (g 2 3))" (mix-error residual-arity))
+            (nil-or-itself "(out (let ((v (f x))) (if (%null? v) (quote ()) v)))" (out (f x)))
+            (false-or-itself "(out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #f) v)))" (out (f x)))
+            (true-or-itself "(out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v)))"
+              (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v))))
+            (said-of-a-proven-int
+              "(let ((h (fn (x%1) (let ((v%2 (%add x%1 1))) (if (%lt v%2 5) (out (%said-int v%2) (g v%2)) (h \
+               (%said-int v%2))))))) (h (f 1)))"
+              (let
+                ((h
+                   (fn (v%k%449)
+                     (let ((v%k1%450 (%add v%k%449 1)))
+                       (if (%lt v%k1%450 5) (out v%k1%450 (g v%k1%450)) (h v%k1%450))))))
+                (h (f 1))))
+            (said-of-any-value
+              "(let ((h (fn (x%1) (let ((v%2 (g x%1))) (out (%said-int v%2) (g v%2)))))) (all (h (f 1)) (h (f 2))))"
+              (let ((h (fn (v%k%449) (let ((v%k%450 (g v%k%449))) (out (%said-int v%k%450) (g v%k%450))))))
+                (all (h (f 1)) (h (f 2)))))
+            (one-body-two-types
+              "(let ((a (fn (p%int) (let ((q (%store m 2 p%int))) (%load m 1)))) (b (fn (l%is8) (let ((r (%store m 2 \
+               l%is8))) (%load m 1))))) (out (a x) (a y) (b (f z)) (b (f w))))"
+              (let ((a (fn (v%k%129) (let ((q (%store m 2 v%k%129))) (%load m 1)))))
+                (let ((b (fn (v%k%193) (let ((r (%store m 2 v%k%193))) (%load m 1)))))
+                  (out (a x) (a y) (b (f z)) (b (f w))))))
+            (one-body-one-type
+              "(let ((a (fn (p%int) (let ((q (%store m 2 p%int))) (%load m 1)))) (b (fn (l%int) (let ((r (%store m 2 \
+               l%int))) (%load m 1))))) (out (a x) (a y) (b (f z)) (b (f w))))"
+              (let ((a (fn (v%k%129) (let ((q (%store m 2 v%k%129))) (%load m 1)))))
+                (out (a x) (a y) (a (f z)) (a (f w)))))
             (exact-residual-argument "(let ((g (fn (x) 42))) (g 2))" 42)
             (fold-alias-loop
               "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) (%add a 2))))) (step (fn (n b) (if (%lt n 1) b (step \
@@ -869,8 +905,9 @@
     "()"))
 (define (projection-contracts img maker) (-> (sym sym) (seq Law))
   (concat
-    (list (release-laws) (chain-laws) (key-contracts) (kind-laws maker) (pin-laws maker) (free-row-laws maker)
-      (binding-laws maker) (top-cell-laws maker) (operand-laws maker) (entry-laws maker)
+    (list (series-laws) (list1 (job-deadline-law)) (release-laws) (chain-laws) (key-contracts) (kind-laws maker)
+      (pin-laws maker) (free-row-laws maker) (binding-laws maker) (top-cell-laws maker) (operand-laws maker)
+      (entry-laws maker)
       (maker-examples maker "unknown" (quote ((unknown-request "(let () 42)" (mix-error unknown-maker-request)))) "()")
       (input-laws img maker) (pair-origin-laws maker) (branch-laws maker) (nested-branch-laws maker)
       (early-branch-laws maker))))

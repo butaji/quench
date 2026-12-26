@@ -19,6 +19,6 @@
                     (asked
                       (fn (policy args)
                         (node-main (engine-in js-start (fn () (wasm-engine-fn (quote ())))) js-parser-fn (quote ())))))
-                  (cut-ready q))))
+                  (cut-ready q no-needs))))
             (run-linked p)))))
     (heap-held)))

@@ -32,7 +32,6 @@
 (define (as-any k) (-> (sym) truth) (case k ((module-sync worker browser default) #t) (else (%eq? k ""))))
 (define (as-import k) (-> (sym) truth) (if (%eq? k (quote import)) #t (as-any k)))
 (define (as-require k) (-> (sym) truth) (as-any (if (%eq? k (quote require)) (quote default) k)))
-(define (as-types k) (-> (sym) truth) (case k ((types import node default) #t) (else (%eq? k ""))))
 (define (p-chosen t want star) (-> (PTree (-> (sym) truth) sym) sym)
   (match t
     ((PText x)
@@ -110,31 +109,6 @@
               (else (case (file-end at 4) ((.cjs .mjs) (%slice at 0 (%sub (%byte-len at) 4))) (else at))))))
       (spec-with read base stem
         (case (file-end at 4) ((.cjs) (quote (".d.cts"))) ((.mjs) (quote (".d.mts"))) (else TYPE-ENDS))))))
-(define (types-found read base spec) (-> ((-> (sym) (or nil sym)) sym sym) sym)
-  (let ((hit (module-found read base spec as-types)))
-    (cond
-      ((built-in? spec) spec)
-      ((not (%null? (read (path-joined base hit)))) hit)
-      (else
-        (let ((near
-                (if (bare-spec? spec)
-                  (package-found read base (types-package spec) as-types 0)
-                  (typed-file read base spec))))
-          (if (%eq? near "") hit near))))))
-(define (types-package spec) (-> (sym) sym)
-  (let ((slash (%find spec "/" 0)))
-    (%symcat "@types/"
-      (if (starts? "@" spec)
-        (%symcat (%slice spec 1 slash) (%symcat "__" (%slice spec (%add slash 1) (%byte-len spec))))
-        spec))))
-(define (package-types? path) (-> (sym) truth)
-  (if (%lt (%find path "node_modules/" 0) 0)
-    #f
-    (if (%eq? (file-end path 5) ".d.ts") #t (case (file-end path 6) ((.d.cts .d.mts) #t) (else #f)))))
-(define (common-types? read path) (-> ((-> (sym) (or nil sym)) sym) truth)
-  (if (package-types? path)
-    (case (file-end path 6) ((.d.cts) #t) ((.d.mts) #f) (else (%eq? (kind-stated read path 0) (quote common))))
-    #f))
 (define (bare-spec? spec) (-> (sym) truth)
   (if (built-in? spec) #f (case (%symbyte spec 0) ((46 47 60 -1) #f) (else #t))))
 (define (module-found read base spec want) (-> ((-> (sym) (or nil sym)) sym sym (-> (sym) truth)) sym)

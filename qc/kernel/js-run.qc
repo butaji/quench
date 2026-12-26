@@ -52,7 +52,10 @@
       (install-gen-protos r)
       (def-data g (quote eval) ev 5)
       (def-data g (quote print)
-        (native (quote print) 1 (fn (this xs nt) (begin (%sys-out 1 (%symcat (join-text " " xs) NL)) (quote ())))) 5)
+        (native (quote print) 1
+          (fn (this xs nt)
+            (begin (world-spoke! (cur-world) #t) (%sys-out 1 (%symcat (join-text " " xs) NL)) (quote ()))))
+        5)
       (lib-install r g)
       (install-bigint r g)
       (install-dynamic-ctors r (to-object (obj-get g (quote Function) g)))
@@ -199,8 +202,25 @@
     (if (%eq? (%car r) OK)
       (let ((ps (%load w (W-UNHANDLED)))) (if (%null? ps) EMPTY (report-rejections (%car ps) (%cdr ps) (quote ()))))
       (uncaught (%cdr r)))))
+(define (asks-node-trap? why) (-> ((or JSValue (pair Mark JSValue))) truth)
+  (if (pair? why) (if (pair? (%car why)) (match (%car why) ((GuestTrap w) (%eq? w ASKS-NODE)) (else #f)) #f) #f))
+(define (asks-node-ref? v) (-> (JSValue) truth)
+  (if (if (can-ask-node?) (obj? v) #f)
+    (if (%eq? (%load v 1) (%load (cur-realm) (R-REFERRP)))
+      (let ((msg (js-get v (quote message))))
+        (if (str? msg)
+          (let ((m (to-string msg)))
+            (if (ends? " is not defined" m) (defer-host-name? (%slice m 0 (%sub (%byte-len m) 15))) #f))
+          #f))
+      #f)
+    #f))
 (define (uncaught why) (-> ((or JSValue (pair Mark JSValue))) Said)
-  (begin (quote apart) (tty-reset (cur-world)) (thrown-said "Uncaught " (unmarked why))))
+  (begin
+    (quote apart)
+    (tty-reset (cur-world))
+    (if (asks-node-trap? why)
+      ASKS-NODE
+      (let ((v (unmarked why))) (if (asks-node-ref? v) ASKS-NODE (thrown-said "Uncaught " v))))))
 (define (thrown-said said v) (-> (sym JSValue) Said)
   (begin
     (quote apart)
@@ -243,7 +263,10 @@
     (quote apart)
     (let ((first (match p ((Promise _ _ _ handled _) (if handled oldest p)))))
       (if (%null? ps)
-        (if (%null? first) EMPTY (match first ((Promise _ v _ _ _) (thrown-said "Uncaught (in promise) " v))))
+        (if (%null? first)
+          EMPTY
+          (match first
+            ((Promise _ v _ _ _) (if (asks-node-ref? v) ASKS-NODE (thrown-said "Uncaught (in promise) " v)))))
         (report-rejections (%car ps) (%cdr ps) first)))))
 (define (standard-name? n) (-> (sym) truth)
   (case n

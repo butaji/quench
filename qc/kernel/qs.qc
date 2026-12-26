@@ -19,8 +19,8 @@
 (define (tab-fill t xs) (fills t) (if (%null? xs) t (begin (tab-set t (%car xs) 1) (tab-fill t (%cdr xs)))))
 (define (head? t s) (if (pair? t) (%eq? (%car t) s) 0))
 (define (op? s) (if (sym? s) (%eq (%symbyte s 0) 37) 0))
-(cells NCTR CK NSYMS NFOBJ IN-MAIN OPEN TYPED STATE TABLE LOOPS GIVES-RAW GIVES-LEVEL GC-TURN CODE-AT KINDED ROOM-USED
-  CUR-COLD READS-KIND NUMS-SIZE)
+(cells NCTR CK NSYMS NFOBJ IN-MAIN OPEN TYPED STATE TABLE LOOPS COLD GIVES-RAW GIVES-LEVEL GC-TURN CODE-AT KINDED
+  ROOM-USED CUR-COLD READS-KIND NUMS-SIZE)
 (cells FMARK CUR-TOP CUR-SELF LOOP-HEAD LOOP-NAME INIT-NAME CUR-LET ROOM-JOIN CUR-LABEL NAMES-SIZE)
 (cells FUNCS BLOCKS CUR CUR-PARAMS CODES SYMS CODES-SIZE)
 (cells GORDER FNAMES GNAMES LOOP-RAWN LOOP-PARAMS LOOP-STAYS CUR-CAPS LISTS-SIZE)
@@ -28,7 +28,7 @@
 (cells INTS FLOATS BOOLS KCONSTS UNBOXED HDRS SIZES CHECKED-SLOTS FETCHED LOADS ORIGIN TRIMMED PCONSTS YOUNG WORDS-SIZE)
 (cells OBJS TESTS OBJS-SIZE)
 (cells NUMS NAMES CODE LISTS COUNTS WORDS OBJECTS RN ENV TINY MADE GROUPS GTAB GFN UNPRINTED HOLES UNDO FACTS PENDING
-  SHARED-Q LOOP-FLAGS OPTAB FIELDS)
+  SHARED-Q LOOP-FLAGS OPTAB HOT FIELDS)
 (define (num-at cx i) (%load (%load cx NUMS) i))
 (define (name-at cx i) (%load (%load cx NAMES) i))
 (define (code-at cx i) (%load (%load cx CODE) i))
@@ -314,7 +314,10 @@
             (payload cx (state-word cx (S-BUDGET)))))
         (fn () (k! 0)) (fn () (begin (state-set! cx (S-MINORS) (k! (tag-word (TAG-INT)))) (k! 0)))))))
 (define (state-set! cx i w) (fills cx) (emit! cx (list (quote store) (TRUSTED) w (list (quote %stt)) (%mul 8 i))))
-(define (int-of-word cx w)
+;; Outside of loops a number is taken out of its word, or gets one, by one call: the quick way in place is for what
+;; comes round again.
+(define (int-of-word cx w) (fills cx) (if (%eq (num-at cx COLD) 1) (in-place cx (quote kq.int) w) (int-in-word cx w)))
+(define (int-in-word cx w)
   (fills cx)
   (let ((fast (label! cx (quote int)))
         (slow (label! cx (quote int64)))
@@ -338,7 +341,9 @@
   (fills cx)
   (if (small? cx i)
     (let ((w (box cx (TAG-INT) i))) (begin (word! cx INTS w i) w))
-    (int-word-tested cx i (fn (n) (shared-call cx (quote kq.box) (list n))))))
+    (if (%eq (num-at cx COLD) 1)
+      (let ((w (in-place cx (quote kq.word) i))) (begin (word! cx INTS w i) w))
+      (int-word-tested cx i (fn (n) (shared-call cx (quote kq.box) (list n)))))))
 (define (small? cx w) (-> (PCx (or sym int)) truth) (small-level? (word-fact cx w)))
 (define (word-fact cx w) (let ((e (tab-get (counts-in cx WORD-FACTS) w))) (if e (%cdr e) NOT-INT)))
 ; What a word is known to be holds as long as the name that says it: a name bound in one branch says nothing in the
@@ -508,30 +513,33 @@
           (kids-from bs 3))))))
 (define (alloc-apart cx n kind)
   (fills cx)
-  (let ((bytes
-          (if (int? n)
-            (k! (%mul 8 (%add n 1)))
-            (vl cx (list (quote ishl) (vl cx (list (quote iadd) n (k! 1))) (k! 3)))))
-        (cur (state-word cx (S-CURSOR)))
-        (h (header-word cx n kind)))
-    (let ((next (vl cx (list (quote iadd) cur bytes)))
-          (fast (label! cx (quote bump)))
-          (slow (label! cx (quote refill)))
-          (join (label! cx (quote obj)))
-          (r (fresh cx (quote o))))
-      (begin
-        (emit! cx
-          (list (quote brif) (vl cx (list (quote icmp) (quote ule) next (state-word cx (S-LIMIT)))) (list fast)
-            (list slow)))
-        (start! cx slow (quote ()) 1)
-        (emit! cx (list (quote jump) (list join (made-room cx bytes))))
-        (start! cx fast (quote ()) 0)
-        (emit! cx (list (quote store) (TRUSTED) next (list (quote %stt)) (%mul 8 (S-CURSOR))))
-        (emit! cx (list (quote jump) (list join cur)))
-        (start! cx join (list r) 0)
-        (headed! cx r h)
-        (if (int? bytes) (begin (name! cx ROOM-JOIN join) (num! cx ROOM-USED bytes)) 0)
-        r))))
+  (let* ((bytes
+           (if (int? n)
+             (k! (%mul 8 (%add n 1)))
+             (vl cx (list (quote ishl) (vl cx (list (quote iadd) n (k! 1))) (k! 3)))))
+         (h (header-word cx n kind))
+         (r (if (%eq (num-at cx COLD) 1) (shared-call cx (quote kq.room) (list bytes)) (bumped cx bytes))))
+    (begin (headed! cx r h) r)))
+(define (bumped cx bytes) (-> (PCx (or sym int)) (or sym int))
+  (fills cx)
+  (let* ((cur (state-word cx (S-CURSOR)))
+         (next (vl cx (list (quote iadd) cur bytes)))
+         (fast (label! cx (quote bump)))
+         (slow (label! cx (quote refill)))
+         (join (label! cx (quote obj)))
+         (r (fresh cx (quote o))))
+    (begin
+      (emit! cx
+        (list (quote brif) (vl cx (list (quote icmp) (quote ule) next (state-word cx (S-LIMIT)))) (list fast)
+          (list slow)))
+      (start! cx slow (quote ()) 1)
+      (emit! cx (list (quote jump) (list join (made-room cx bytes))))
+      (start! cx fast (quote ()) 0)
+      (emit! cx (list (quote store) (TRUSTED) next (list (quote %stt)) (%mul 8 (S-CURSOR))))
+      (emit! cx (list (quote jump) (list join cur)))
+      (start! cx join (list r) 0)
+      (if (int? bytes) (begin (name! cx ROOM-JOIN join) (num! cx ROOM-USED bytes)) 0)
+      r)))
 ; Room comes as a number, and a fault never comes back with anything.
 (define (far-gives i) (-> (int) int) (if (%eq i (FAR-ROOM)) KIND-NUMBER (if (%eq i (FAR-FAULT)) KIND-NUMBER KIND-ANY)))
 ;; A call by the system's rules of the function at place I of the word S-FAR.
@@ -629,11 +637,13 @@
 (define (blk-ref g off) (list (quote %sym) (blk-name g) off))
 ;; The word the linker finds at a place: literals are placed before the code is linked, so code holds the literal itself
 ;; and loads nothing.
-(define (word-in ref) (-> ((seq data)) (seq data))
-  (list (quote word-in) (kid ref 1) (%add (int-in-term (kid ref 2)) 1)))
+;; 1 on the place says that the word is an address of an image, which is four bytes; 3 says that it is any word: a unit
+;; of a running program names texts that lie on its heap.
+(define (word-in cx ref) (-> (PCx (seq data)) (seq data))
+  (list (quote word-in) (kid ref 1) (%add (int-in-term (kid ref 2)) (if (%eq (num-at cx KINDED) 1) 3 1))))
 (define (static cx d)
   (fills cx)
-  (let ((v (vl cx (word-in (sym-index cx d)))))
+  (let ((v (vl cx (word-in cx (sym-index cx d)))))
     (begin (if (sym? d) (word! cx KCONSTS v d) (if (pair? d) (word! cx PCONSTS v 1) 0)) v)))
 (define (sym-index cx a) (fills cx) (blk-ref (name-at cx CUR-TOP) (%mul 8 (slot-of cx (name-at cx CUR-TOP) a))))
 (define (fobj-name f) (%symcat (quote fobj:) f))
@@ -658,7 +668,11 @@
           (begin (code! cx CODES (%cons (list (list (quote %slot) g k) name) (code-at cx CODES))) k))))))
 (define (closure-form cx name)
   (fills cx)
-  (if (begin (want! cx name) (tab-get (counts-in cx FOBJ) name))
+  (if
+    (begin
+      (want! cx name)
+      (if (tab-get (%load cx UNPRINTED) name) (fobj-add! cx name) 0)
+      (tab-get (counts-in cx FOBJ) name))
     (list (quote iadd) (fobj-ref name) 0)
     (list (quote iadd) (blk-ref (name-at cx CUR-TOP) (%add (%mul 8 (code-slot cx name)) (tag-word (TAG-PTR)))) 0)))
 (define (static-closure cx name) (-> (PCx sym) (or sym int)) (fills cx) (vl cx (closure-form cx name)))
@@ -679,19 +693,20 @@
 (define (global-index cx name)
   (match (tab-at (%load cx GTAB) name) ((SlotGlobal i _) i) (else (fail (list (quote not-a-slot) name)))))
 (define (block-size n) (if (%lt n 4) 4 (let ((p (pow2-ge n 1))) (let ((q (%shr (%mul 3 p) 2))) (if (%lt q n) p q)))))
+;; A unit that others join later leaves its groups room to grow; one that is whole takes just the words it has.
+(define (group-room cx g) (fills cx) (let ((n (group-count cx g))) (if (num-at cx OPEN) (block-size n) n)))
 (define (place! cx cursor gs)
   (fills cx)
   (if (%null? gs)
     cursor
-    (let ((g (%car gs)))
-      (begin (count! cx GBASE g cursor) (place! cx (%add cursor (block-size (group-count cx g))) (%cdr gs))))))
+    (let ((g (%car gs))) (begin (count! cx GBASE g cursor) (place! cx (%add cursor (group-room cx g)) (%cdr gs))))))
 (define (pads n) (if (%lt n 1) (quote ()) (%cons (quote ()) (pads (%sub n 1)))))
 (define (block-data cx gs)
   (if (%null? gs)
     (quote ())
     (let ((g (%car gs)))
       (app (rev (group-words cx g))
-        (app (pads (%sub (block-size (group-count cx g)) (group-count cx g))) (block-data cx (%cdr gs)))))))
+        (app (pads (%sub (group-room cx g) (group-count cx g))) (block-data cx (%cdr gs)))))))
 ;; The parts are words before the pair is there: making a box may collect, and what the collector finds must be whole.
 (define (cons-word cx a d)
   (fills cx)
@@ -778,7 +793,7 @@
     (begin (at! cx (quote call)) (emit! cx (app (list (quote return_call) (sig-of (len as)) name self) as)))))
 (define (known-tail cx f es) (-> (PCx Expr (seq Expr)) int)
   (fills cx)
-  (let* ((fv (atom-val cx f)) (n (len es)) (d (direct-code cx f n)) (mask (mask-at cx d)))
+  (let* ((n (len es)) (d (direct-code cx f n)) (fv (self-given cx f d)) (mask (mask-at cx d)))
     (cond
       ((%eq? d (name-at cx LOOP-NAME))
        (let ((as (end-args cx es (%load cx LOOP-FLAGS))))
@@ -791,7 +806,81 @@
             (emit! cx (app (list (quote return_call_indirect) (sig-with mask n) code fv) as))))))))
 (define (prune-top e n kept)
   (let ((defs (tab-new (%shr n 2))) (live (tab-new (%shr n 2))))
-    (begin (live-all! (syms-of defs e kept) defs live) (keep-live live e))))
+    (begin (live-all! (syms-of defs e kept) defs live) (unsaid-top live (keep-live live e)))))
+;; What can run more than once: all that is reached from a function on a ring of calls. All else is cold: it runs once
+;; at most, so its code is short, not fast.
+;; A call of a value reaches every function that is somewhere used as a value and takes as many arguments: such a call
+;; is a node of its own between them.
+(define (hot-fns e n) (-> (Expr int) (Tab (or int sym) int))
+  (let* ((defs (tab-new (%shr n 2)))
+         (hot (tab-new (%shr n 2)))
+         (goes (tab-new (%shr n 2)))
+         (roots (defined-in defs (syms-of defs e (quote ()))))
+         (_ (values-met! defs goes (quote %main) e))
+         (_ (fns-met! defs goes roots))
+         (refs (fn (x) (tab-list goes x))))
+    (begin
+      (each
+        (fn (ring)
+          (if (goes-again? ring refs hot)
+            (each (fn (x) (begin (tab-set hot x 1) (each (fn (y) (tab-set hot y 1)) (refs x)))) ring)
+            0))
+        (rev (rings-by (%shr n 2) roots refs)))
+      hot)))
+(define (goes-to! goes x ys) (-> ((Tab sym (seq sym)) sym (seq sym)) int)
+  (fills goes)
+  (begin (tab-set goes x (app ys (tab-list goes x))) 0))
+(define (call-node n) (-> (int) sym) (%symcat (quote "%call/") (%sys-show n)))
+(define (defined-in defs xs) (-> ((Tab sym Expr) (seq sym)) (seq sym)) (keep (fn (x) (pair? (tab-get defs x))) xs))
+(define (fns-met! defs goes xs) (-> ((Tab sym Expr) (Tab sym (seq sym)) (seq sym)) int)
+  (fills defs goes)
+  (if (%null? xs)
+    0
+    (let* ((x (%car xs))
+           (d (if (pair? (tab-get goes x)) 0 (tab-get defs x)))
+           (b (if (pair? d) (match (%cdr d) ((Fun _ b) b) (else (%cdr d))) (Lit 0)))
+           (next (if (pair? d) (defined-in defs (syms-of defs b (quote ()))) (quote ()))))
+      (begin
+        (if (pair? d) (begin (goes-to! goes x next) (values-met! defs goes x b)) 0)
+        (fns-met! defs goes (app next (%cdr xs)))))))
+;; The calls of values in what X does, and the functions that it uses as values.
+(define (values-met! defs goes x e) (-> ((Tab sym Expr) (Tab sym (seq sym)) sym Expr) int)
+  (fills goes)
+  (match e
+    ((Name y)
+     (let ((d (tab-get defs y)))
+       (if (pair? d) (match (%cdr d) ((Fun ps _) (goes-to! goes (call-node (len ps)) (list1 y))) (else 0)) 0)))
+    ((Lit _) 0)
+    ((Fun ps b) (begin (goes-to! goes (call-node (len ps)) (list1 x)) (values-met! defs goes x b)))
+    ((Let bs b)
+     (begin
+       (each (fn (c) (match c ((Bind _ v) (if (pure-val? v) 0 (values-met! defs goes x v))))) bs)
+       (values-met! defs goes x b)))
+    ((If c a o) (begin (values-met! defs goes x c) (values-met! defs goes x a) (values-met! defs goes x o)))
+    ((Op _ es) (all-met! defs goes x es))
+    ((Apply f es)
+     (begin
+       (match f
+         ((Name y) (if (pair? (tab-get defs y)) 0 (goes-to! goes x (list1 (call-node (len es))))))
+         (else (begin (goes-to! goes x (list1 (call-node (len es)))) (values-met! defs goes x f))))
+       (all-met! defs goes x es)))
+    ((Do _) 0)
+    ((Reset _) 0)
+    ((Shift _ _) 0)))
+(define (all-met! defs goes x es) (-> ((Tab sym Expr) (Tab sym (seq sym)) sym (seq Expr)) int)
+  (fills goes)
+  (begin (each (fn (e) (values-met! defs goes x e)) es) 0))
+(define (goes-again? ring refs hot) (-> ((seq sym) (-> (sym) (seq sym)) (Tab (or int sym) int)) truth)
+  (if (pair? ring)
+    (if (pair? (%cdr ring)) #t (if (tab-get hot (%car ring)) #t (mem? (%car ring) (refs (%car ring)))))
+    #f))
+;; What a program does for its effect alone has no name: nothing reads it, so it has no place in the statics.
+(define UNSAID (quote _))
+(define (unsaid-top live e) (-> ((Tab (or int sym) int) Expr) Expr)
+  (match e
+    ((Let bs b)
+     (Let (map (fn (d) (if (tab-get live (bind-name d)) d (Bind UNSAID (bind-value d)))) bs) (unsaid-top live b)))
+    (else e)))
 (define (syms-of defs e acc)
   (fills defs)
   (match e
@@ -811,7 +900,7 @@
   (if (%null? bs)
     acc
     (let ((x (bind-name (%car bs))) (e (bind-value (%car bs))))
-      (binds-syms defs (%cdr bs) (if (pure-val? e) (begin (tab-set defs x e) acc) (syms-of defs e (%cons x acc)))))))
+      (binds-syms defs (%cdr bs) (if (pure-val? e) (begin (tab-set defs x e) acc) (syms-of defs e acc))))))
 (define (live-all! xs defs live)
   (fills defs live)
   (if (%null? xs)
@@ -836,7 +925,9 @@
   (if (%null? bs)
     (quote ())
     (let ((b (%car bs)) (r (keep-binds live (%cdr bs))))
-      (if (tab-get live (bind-name b)) (%cons (Bind (bind-name b) (keep-live live (bind-value b))) r) r))))
+      (if (if (tab-get live (bind-name b)) #t (not (pure-val? (bind-value b))))
+        (%cons (Bind (bind-name b) (keep-live live (bind-value b))) r)
+        r))))
 (define (pure-val? e)
   (match e
     ((Name _) 1)

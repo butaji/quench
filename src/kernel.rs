@@ -42,16 +42,17 @@ pub fn source(rel: &str) -> Result<String, String> {
 
 fn host_layout() -> String {
     let page = match unsafe { libc::sysconf(libc::_SC_PAGESIZE) } { n if n > 0 => n as u64, _ => 4096 };
-    LAYOUT.replace("(TARGET-ARCH 0)", &format!("(TARGET-ARCH {})", u8::from(cfg!(target_arch = "aarch64"))))
-        .replace("(TARGET-OS 0)", &format!("(TARGET-OS {})", u8::from(cfg!(target_os = "macos"))))
+    let mac = cfg!(target_os = "macos");
+    mem::LAYOUT.replace("(TARGET-ARCH 0)", &format!("(TARGET-ARCH {})", u8::from(cfg!(target_arch = "aarch64"))))
+        .replace("(TARGET-OS 0)", &format!("(TARGET-OS {})", u8::from(mac)))
+        .replace("(CODE-BASE 1342177280)", if mac { "(CODE-BASE 87960930222080)" } else { "(CODE-BASE 1342177280)" })
+        .replace("(START-AT 268435456)", if mac { "(START-AT 17592186044416)" } else { "(START-AT 268435456)" })
         .replace("(PAGE-SIZE 4096)", &format!("(PAGE-SIZE {page})")).replace("(PAGE-SHIFT 12)", &format!("(PAGE-SHIFT {})", page.trailing_zeros()))
 }
 
 fn prelude() -> Result<[String; 2], String> {
     Ok([source("qc/kernel/shape.qc")?, format!("{}{}{}", host_layout(), source("qc/kernel/heap.qc")?, source("qc/kernel/os.qc")?)])
 }
-
-const LAYOUT: &str = include_str!("../qc/kernel/layout.qc");
 
 /// The program SRC inside the prelude, as one text.
 fn whole(src: &[u8]) -> Result<String, String> {

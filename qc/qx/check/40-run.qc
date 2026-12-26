@@ -122,7 +122,7 @@
 (define (LIMITS-SH) "grep -oE '[(][^() ]+ [0-9]+[)]' qc/qx/quench-limits.qc | tr -d '()'")
 (define (KEY-READS) (quote (qc/qx/check/ qc/qx/main.qc qc/qx/basics.qc qc/qx/prof-cmd.qc src/ Cargo.toml Cargo.lock)))
 (define KEY-FILES (quote target/qx-row-reach/files))
-(define (indexed!) (-> () int) (status-of (ran-one (list "sh" "-c" (INDEX-SH)) 60000)))
+(define (indexed!) (-> () int) (status-of (ran-one (list "sh" "-c" (INDEX-SH)) (HANG-MS))))
 (define (INDEX-SH) (-> () sym)
   (cat
     (list (SH-SHA 1)

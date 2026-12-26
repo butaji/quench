@@ -1,7 +1,7 @@
 (define (started) (-> () int)
   (begin
     (more-room)
-    (os-sig-ignore 13)
+    (pipes-quiet!)
     (match (given (given-args))
       ((Given args file ext)
        (let* ((fd (os-file (os-self-path) TO-READ))
@@ -18,7 +18,7 @@
            (match span
              ((Span _ _ _ alone)
               (cond
-                ((%eq alone 1) (mapped fd span (if (%null? args) args (%cons (%car args) (%cons "" (%cdr args)))) said))
+                ((%eq alone 1) (mapped fd span (alone-args args) said))
                 ((starts-with? ext "aot-") (mapped fd span (rest-of args) said))
                 (else
                   (let ((sp (gc-st S-SPARE)))

@@ -37,29 +37,35 @@
          (host? (same-target? t (host-target)))
          (host (if host? old (by-host!)))
          (expand (if host? (at "expand.img") (%symcat host "expand.img")))
-         (program (fn (text name) (begin (expanded-by! host expand text (at name)) (text-leaf (at name))))))
+         (program (fn (text name) (begin (expanded-by! host expand text (at name)) (text-leaf (at name)))))
+         (made
+           (fn (tool out term world text-of)
+             (printed-by! (list (%symcat old "by.quench") tool) out term world text-of (quote ())))))
     (begin
       (make-dir now)
-      (if host? (lowered-on! host host expand (expander-program) (quote ()) (quote ()) #t) 0)
+      (if host? (made (%symcat host "by.img") expand (expander-program) (quote ()) (old-text host)) 0)
       (let ((lowerer
               (lowerer-program (program (lowerer-forms-for (files-apart (LOWERER-FILES)) t) "by.qc") (HEAP-ROOM)))
             (start (program (start-forms) "start.qc")))
         (begin
-          (lowered-on! host host (at "by.img") lowerer (quote ()) (quote ()) #t)
+          (made (%symcat host "by.img") (at "next.img") lowerer (quote ()) (old-text host))
           (if host?
             (begin
-              (starter-made-on! t old now now start)
-              (lowered-on! now now (at "next.img") lowerer (quote ()) (quote ()) #t)
-              (each (fn (end) (rename-file (at (%symcat "next.img" end)) (at (%symcat "by.img" end)))) (list "" ".map"))
-              (starter-made-on! t now now now start))
-            (starter-made-on! t host now now start))
+              (starter-made-on! t host host now start (old-text host))
+              (made (at "next.img") (at "by.img") lowerer (quote ()) tree-text)
+              (starter-made-on! t now now now start tree-text))
+            (begin
+              (made (at "next.img") (at "by.img") lowerer (quote ()) tree-text)
+              (starter-made-on! t host host now start tree-text)))
+          (each (fn (end) (remove-file (at (%symcat "next.img" end)))) (list "" ".map" ".parts"))
           (if (rename-file (%slice now 0 (- (%byte-len now) 1)) (%slice dir 0 (- (%byte-len dir) 1)))
             0
             (fail (%symcat "cannot write " dir))))))))
-(define (starter-made-on! t runner printer into start) (-> (TargetTuple str str str data) int)
+(define (starter-made-on! t runner printer into start text-of) (-> (TargetTuple str str str data (-> (str) str)) int)
   (let ((img (%symcat into "start.img")) (exe (%symcat into "next.quench")))
     (begin
-      (lowered-on! runner printer img start (quote start) (quote ()) (same-target? t (host-target)))
+      (printed-by! (list (%symcat runner "by.quench") (%symcat printer "by.img")) img start (quote start) text-of
+        (quote ()))
       (executable! exe (elf-of-on t (read-text img)))
       (rename-file exe (%symcat into "by.quench"))
       0)))
@@ -88,14 +94,32 @@
 (define (lowered-by! dir out program world) (-> (str str data data) int)
   (lowered-with! dir out program world (quote ())))
 (define (lowered-with! dir out program world more) (-> (str str data data (seq str)) int)
-  (lowered-on! dir dir out program world more #f))
-(define (lowered-on! runner printer out program world more host-pre?) (-> (str str str data data (seq str) truth) int)
+  (lowered-on! dir dir out program world tree-text more #f))
+(define (lowered-on! runner printer out program world text-of more host-pre?)
+  (-> (str str str data data (-> (str) str) (seq str) truth) int)
   (let ((in (%symcat out ".in")))
     (begin
-      (image-input-on! in program world host-pre?)
+      (image-input-on! in program world text-of host-pre?)
       (ran-well! (app (list (%symcat runner "by.quench") (%symcat printer "by.img") in out) more))
       (remove-file in)
       0)))
+(define (printed-by! tool out program world text-of more) (-> ((seq str) str data data (-> (str) str) (seq str)) int)
+  (let ((in (%symcat out ".in")))
+    (begin
+      (image-input-on! in program world text-of #f)
+      (ran-well! (app tool (app (list in out) more)))
+      (remove-file in)
+      0)))
+(define (LANGUAGE) (-> () (seq str)) (quote ("ops" "layout" "heap" "os" "shape")))
+(define (qc-name n) (-> (str) str) (%symcat n ".qc"))
+(define (tree-text n) (-> (str) str) (read-text (in-root (%symcat "qc/kernel/" (qc-name n)))))
+(define (old-text dir) (-> (str) (-> (str) str))
+  (fn (n) (let ((t (%sys-read (%symcat dir (qc-name n))))) (if (%null? t) (tree-text n) t))))
+(define (language-kept! dir) (-> (str) int)
+  (begin
+    (each (fn (n) (keep-text! (%symcat dir (qc-name n)) (tree-text n))) (LANGUAGE))
+    (keep-text! (%symcat dir "rows.qc") (language-text))))
+(define (language-text) (-> () str) (%symcat (tree-text "ops") (tree-text "layout")))
 (define (printed-dir! dir) (-> (str) str)
   (let ((d (in-root (cat (list "target/qx-printed/" (itos (hashes (list (%symcat dir "by.img")) 7)))))))
     (begin (make-dir d) d)))
@@ -116,30 +140,33 @@
     (if (runtime-world? world)
       (let ((raw (%symcat out ".raw")))
         (begin
-          (lowered-on! host dir raw program world (list (printed-dir! dir)) host-pre?)
+          (lowered-on! host dir raw program world tree-text (list (printed-dir! dir)) host-pre?)
           (ran-well! (ready-argv host-pre? raw out))
           (remove-file raw)
           (each (fn (end) (rename-file (%symcat raw end) (%symcat out end))) (list ".map" ".links" ".parts"))
           0))
-      (lowered-on! host dir out program world (list (printed-dir! dir)) host-pre?))))
-(define (image-input! in program world) (-> (str data data) int) (image-input-on! in program world #f))
-(define (image-input-on! in program world host-pre?) (-> (str data data truth) int)
+      (lowered-on! host dir out program world tree-text (list (printed-dir! dir)) host-pre?))))
+(define (image-input! in program world text-of) (-> (str data data (-> (str) str)) int)
+  (image-input-on! in program world text-of #f))
+(define (image-input-on! in program world text-of host-pre?) (-> (str data data (-> (str) str) truth) int)
   (let ((whole (spliced (%sys-show program) 0 (quote ()))))
     (if
       (wrote? in
         (cat
           (app
-            (list "(" (%sys-show world) " " (itos (fingerprint-for host-pre?)) " (\""
+            (list "(" (%sys-show world) " " (itos (fingerprint-for host-pre? text-of)) " (\""
               (joined (keep (fn (l) (< 0 (%byte-len l))) (lines-of (read-text (in-root "qc/kernel/image.order"))))
                 "\" \"")
               "\") ")
-            (app (if (pair? world) whole (under-prelude-for host-pre? whole)) (list ")")))))
+            (app (if (if (pair? world) #t (own-under? program)) whole (under-prelude-for host-pre? whole text-of))
+              (list ")")))))
       0
       (fail (%symcat "cannot write " in)))))
-(define (under-prelude-for host-pre? whole) (-> (truth (seq str)) (seq str))
-  (let ((src (fn (n) (read-text (in-root (cat (list "qc/kernel/" n ".qc")))))))
-    (app (list "(let (" (layout-src-for host-pre?) (src "heap") (src "os") ")\n(let (" (src "shape") ")\n")
-      (app whole (list "\n)\n)")))))
+(define (own-under? program) (-> (data) truth)
+  (if (head-is? program (quote let)) (head-is? (kid program 1) (quote %qx-text)) #f))
+(define (under-prelude-for host-pre? whole src) (-> (truth (seq str) (-> (str) str)) (seq str))
+  (app (list "(let (" (layout-src-for host-pre?) (src "heap") (src "os") ")\n(let (" (src "shape") ")\n")
+    (app whole (list "\n)\n)"))))
 (define (ran-well! argv) (-> ((seq str)) int)
   (let ((r (ran-one (placed-run argv) 60000)))
     (if (= (status-of r) 0)
@@ -147,8 +174,8 @@
       (fail (cat (list (base-of (text-in argv 0)) " " (base-of (text-in argv 1)) ": " (out-of r) (err-of r)))))))
 (define (folded h t i) (-> (int str int) int)
   (if (%lt i (%byte-len t)) (folded (%xor (%mul h 31) (%symbyte t i)) t (%add i 1)) h))
-(define (fingerprint-for host?) (-> (truth) int)
-  (folded (folded IMAGE-MAGIC (layout-src-for host?) 0) (read-text (in-root "qc/kernel/ops.qc")) 0))
+(define (fingerprint-for host? text-of) (-> (truth (-> (str) str)) int)
+  (folded (folded IMAGE-MAGIC (layout-src-for host?) 0) (text-of "ops") 0))
 (define IMAGE-MAGIC 4059512740342811473)
 (define (image-arg i)
   (list (quote %car)
@@ -172,7 +199,7 @@
     (begin
       (placed (EXPANDER) "expand.img")
       (placed img "driver.img")
-      (placed (%symcat last "/rows.qc") "rows.qc")
+      (language-kept! dir)
       (%sys-write (%symcat dir "driver.key") (LOWERER))
       (ran-one
         (list "sh" "-c" "rm -rf \"$1.old\"; [ -L \"$1\" ] || mv \"$1\" \"$1.old\" 2>/dev/null; ln -sfn \"$0\" \"$1\""

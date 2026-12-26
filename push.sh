@@ -4,6 +4,7 @@
 # QC in its one printed form (qx lint), limits only go down. After the push: one round of the other rows on the pushed tree, those checked longest ago first. A row that is not
 # done when the round ends goes on in the next one from the results it has kept; bash push.sh round starts one by hand.
 set -euo pipefail
+SECONDS=0
 B=v2-experimental
 WRITTEN=(qc/qx/quench-limits.qc tests/push-262.txt)
 rows() { grep -o '([^() ]* [0-9][0-9]*)' | tr -d '()'; }
@@ -107,7 +108,7 @@ merge_printed() {
 join() { if is_printed "$1" && ! is_printed "$(git merge-base HEAD "$1")"; then merge_printed "$1"; else git merge -q --no-edit "$1"; fi; }
 
 merge_tip() {
-  git fetch -q origin "$B"
+  within_gate git fetch -q origin "$B"
   TESTED=$(git rev-parse "origin/$B")
   local ours; ours=$(git rev-parse HEAD)
   git merge-base --is-ancestor "$TESTED" "$ours" && return 0
@@ -166,19 +167,23 @@ limits_shrink() {
 }
 
 # Everything that a push waits for, in one minute together. What was found so far is kept, so a run that was stopped goes on from there.
-LEFT=0
+# The gate includes every join attempt. Reserve a second to kill a stuck child and one for cleanup.
+within_gate() {
+  local left=$(( GATE_END - SECONDS ))
+  if (( left <= 0 )); then echo "push: gate deadline reached" >&2; return 124; fi
+  timeout -k 1 "$left" "$@"
+}
 before_push() {
-  local end rc=0 zero copies; end=$(( $(date +%s) + 60 ))
-  left() { LEFT=$(( end - $(date +%s) )); [ "$LEFT" -gt 0 ] || LEFT=1; }
-  left; timeout "$LEFT" cargo build --release --quiet || rc=$?
+  local rc=0 zero copies
+  within_gate cargo build --release --quiet || rc=$?
+  if [ $rc = 0 ]; then within_gate ./target/release/qx lint limits || rc=$?; fi
   if [ $rc = 0 ]; then
-    ./target/release/qx lint limits || return 1
-    left; timeout "$LEFT" ./target/release/qx show zero > target/push-zero.log 2>&1 & zero=$!
-    timeout "$LEFT" ./target/release/qx check copies > target/push-copies.log 2>&1 & copies=$!
+    within_gate ./target/release/qx show zero > target/push-zero.log 2>&1 & zero=$!
+    within_gate ./target/release/qx check copies > target/push-copies.log 2>&1 & copies=$!
     wait $zero || rc=$?; wait $copies || rc=$?
   fi
   git checkout -q -- "${WRITTEN[@]}"
-  [ $rc != 124 ] || { echo "push: stopped after 60 seconds, nothing pushed. Start push.sh again: it goes on from what is kept"; exit 1; }
+  [ $rc != 124 ] || { echo "push: stopped at the gate deadline, nothing pushed. Start push.sh again: it goes on from what is kept"; exit 1; }
   [ $rc = 0 ] || { grep -hE 'FAIL|error|refused|:[0-9]+:| [1-9][0-9]* untyped' target/push-zero.log target/push-copies.log 2>/dev/null | head -20 || true; echo "push: nothing pushed; the whole output is in target/push-zero.log and target/push-copies.log"; exit 1; }
 }
 # One round on the tree of the last push. A count that it measured lower goes out while the tip is still this tree.
@@ -193,11 +198,15 @@ round() {
 }
 if [ "${1:-}" = round ]; then round "${@:2}"; exit; fi
 # QC goes out in its printed form, whatever form it was written in.
-print_own() { ./target/release/qx lint fix; git diff --quiet -- qc bench || git commit -q -m "Printed by qx lint fix" -- qc bench; }
+print_own() { within_gate ./target/release/qx lint fix; git diff --quiet -- qc bench || git commit -q -m "Printed by qx lint fix" -- qc bench; }
+readonly GATE_END=58
 print_own
 for _ in 1 2 3; do
   merge_tip; limits_shrink; before_push
-  if git push -q origin "HEAD:$B" 2>/dev/null; then echo "push: done $(git rev-parse --short HEAD)"; round || echo "push: PUSHED; the rows named above are red on $B"; exit 0; fi
+  if within_gate git push -q origin "HEAD:$B" 2>/dev/null; then echo "push: done $(git rev-parse --short HEAD)"; round || echo "push: PUSHED; the rows named above are red on $B"; exit 0; fi
+  if (( SECONDS >= GATE_END )); then
+    echo "push: deadline reached during publication. Check the remote tip before retrying."; exit 1
+  fi
   echo "push: the tip moved; joining it"
 done
 echo "push: the tip moved three times, nothing pushed. Start push.sh again"; exit 1

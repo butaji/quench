@@ -1150,7 +1150,8 @@
 ;; It is asked of the forms as they were printed. An address the program took apart itself, by %addr, is its own affair,
 ;; and kq.old is what makes the notes.
 ;; What is known on the way: the objects made since the last call that may collect, what was written where with no note
-;; yet, and what the state says was written last. The call that made room stands among the objects until another call.
+;; yet, and what the state says was written last. The call that made room stands among the objects until another call; a
+;; call that gives the object stands for it.
 (data Owed (Owed (what Ins) (where Ins) (off int)))
 (data Notes (Notes (fresh (seq Ins)) (owed (seq Owed)) (at (seq Ins)) (new (seq Ins))))
 (data (NoteTab bare) (InNotes (words (block (rest (seq Notes))))))
@@ -1166,7 +1167,8 @@
 (define (in-one? xs ys) (-> ((seq Ins) (seq Ins)) truth) (any? (fn (x) (is-in? x ys)) xs))
 (define (at-state? v state w) (-> (Ins int int) truth)
   (if (konst? (i-a v)) (%eq (%add (i-imm (i-a v)) (i-imm v)) (%add state (%mul 8 w))) #f))
-(define (makes-room? v) (-> (Ins) truth) (if (op-is? v (quote call)) (%eq? (%load v I-NAME) (quote kq.refill)) #f))
+(define (call-named? v name) (-> (Ins sym) truth) (if (op-is? v (quote call)) (%eq? (%load v I-NAME) name) #f))
+(define (makes-room? v) (-> (Ins) truth) (call-named? v (quote kq.refill)))
 (define (word? v) (-> (Ins) truth)
   (case (i-op v)
     ((const sym word func icmp fcmp uextend iadd isub band ishl sshr ushr imul) #f)

@@ -116,3 +116,7 @@
         j))))
 (define (lead? x) (let ((s (text-or-empty x))) (if (< 0 (%byte-len s)) (= (%symbyte s (- (%byte-len s) 1)) 47) #f)))
 (define (names-of ps) (fold (fn (p t) (nm-put t (%car p) (%cdr p))) (quote ()) ps))
+(define (job-deadline-law) (-> () Law)
+  (let ((r (first-ran (run-within (list (list "sleep" "0.25")) 20))))
+    (Law (quote check-wall-deadline)
+      (if (and (= (status-of r) -1) (not (< (ms-of r) 20))) #t "sleep escaped the requested wall deadline"))))

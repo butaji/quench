@@ -129,16 +129,23 @@
            (kept "-staged" (list recipe (made-key (analyser-image)))
              (fn (tmp path)
                (unfailed
-                 (run-io (analyser-image) (data-in (list (quote staged) (realize-in recipe (quote ())))) tmp))))))
-    (kid
-      (kid
-        (datum-of
-          (kept "-mixed" (list (file-hash made) (made-key (maker-image)))
-            (fn (tmp path)
-              (unfailed
-                (run-io (maker-image) (fn (in) (wrote? in (cat (list "(spec " (read-text made) " ())")))) tmp)))))
-        1)
-      1)))
+                 (run-io (analyser-image) (data-in (list (quote staged) (realize-in recipe (quote ())))) tmp)))))
+         (by (list (file-hash made) (made-key (maker-image)))))
+    (text-leaf
+      (kept "-half-mixed" by
+        (fn (tmp path)
+          (keep-text! tmp
+            (%sys-show
+              (kid
+                (kid
+                  (datum-of
+                    (kept "-whole" by
+                      (fn (tmp path)
+                        (unfailed
+                          (run-io (maker-image) (fn (in) (wrote? in (cat (list "(spec " (read-text made) " ())"))))
+                            tmp)))))
+                  1)
+                1))))))))
 (define (analyser-image) (apply-image "analyser" (analyser) (quote code)))
 (define (maker-image) (apply-image "compiler-maker" (compiler-maker) (quote code)))
 (define (made-facts lang more) (-> (sym (seq sym)) str)
@@ -192,12 +199,12 @@
     r))
 (define (apply-image name recipe out) (apply-image-on #t name recipe out))
 (define (apply-image-on host? name recipe out) (-> (truth str data sym) str)
-  (image-in-on (if host? (by-host!) (by!)) host? name
-    (beneath recipe
-      (fn (f)
-        (list (quote let) (list (list (quote f) f) (list (quote a) (quote (%sys-args))) (ROOMY))
-          (writes-out out (list (quote f) (if (%eq? out (quote source)) (READ-CODE) (READ-IN)))))))
-    (quote ())))
+  (image-in-on (if host? (by-host!) (by!)) host? name (applying recipe out) (quote ())))
+(define (applying recipe out) (-> (data data) data)
+  (beneath recipe
+    (fn (f)
+      (list (quote let) (list (list (quote f) f) (list (quote a) (quote (%sys-args))) (ROOMY))
+        (writes-out out (list (quote f) (if (%eq? out (quote source)) (READ-CODE) (READ-IN))))))))
 (define (beneath recipe made) (-> (data (-> (data) data)) data)
   (if (if (head-is? recipe (quote let)) (all? (fn (b) (set-value? (kid b 1))) (all-kids (kid recipe 1))) #f)
     (list (quote let) (kid recipe 1) (beneath (kid recipe 2) made))
@@ -248,7 +255,8 @@
         (ran-each (map-pair (fn (r in) (match r ((Run _ out) (placed-run (list (RUNNER) img in out))))) rs ins) 600000)
         ins))))
 (define CLEANER (quote finish-whole))
-(define (clean-up by) (-> (sym) data) (ex-raw (in-roots (FILES (quote specializer))) (list by)))
+(define (clean-up by) (-> (sym) data)
+  (mixed-recipe (%symcat "clean-up-" by) (ex-raw (in-roots (FILES (quote specializer))) (list by)) (quote ())))
 (define (compiler-image lang) (-> (sym) str) (compiler-image-on #t lang))
 (define (compiler-image-on host? lang) (-> (truth sym) str)
   (compiler-image-in host? (cat (list "compiler-" (%sys-text lang))) (compiler lang) CLEANER))
@@ -263,10 +271,13 @@
       was
       (let ((img (made-compiler-image host? name made by))) (begin (kept-if-room! path img) img)))))
 (define (made-compiler-image host? name made by) (-> (truth str str sym) str)
-  (apply-image-on host? name
-    (beneath (in-pieces (outlined (whole-consts (kid (one-in (cat (list "(quote " (read-text made) ")"))) 1))))
-      (fn (t) (list (quote let) (list (list (quote clean-up) (clean-up by))) (list (quote fn) (quote (svals)) t))))
-    (quote data)))
+  (image-in-on (if host? (by-host!) (by!)) host? name
+    (shipped
+      (applying
+        (beneath (in-pieces (outlined (whole-consts (kid (one-in (cat (list "(quote " (read-text made) ")"))) 1))))
+          (fn (t) (list (quote let) (list (list (quote clean-up) (clean-up by))) (list (quote fn) (quote (svals)) t))))
+        (quote data)))
+    (quote ())))
 (define (set-value? v) (-> (data) truth)
   (cond
     ((not (pair? v)) #t)
@@ -421,7 +432,7 @@
   (ex-raw (in-roots (list "qc/kernel/lib/list.qc" "qc/kernel/lib/names.qc" "qc/kernel/hot.qc"))
     (quote (unit-compiler))))
 (define (UNIT-PARTS around known pins) (-> ((-> (data) data) (seq data) data) (seq data))
-  (list (UNIT-MAKER)
+  (list (mixed-recipe "unit-maker" (UNIT-MAKER) (quote ()))
     (list
       (around
         (self-mixed "specializer"
@@ -429,7 +440,7 @@
             (quote ((fn (places nth pins)
                       (let ((known (fn (x) (nth (nm-get places x -1)))))
                         (fn (table facts level) (consts-quoted (reset (spec-by known pins level table facts)))))))))))
-      (known-places known) (known-nth known) (quoted pins))
+      (known-places known) (mixed-recipe "unit-calls" (known-nth known) (quote ())) (quoted pins))
     (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote printer))) (quote (lower))))))
 (define (shared-pin r) (-> (data) data)
   (let ((k (kid r 0)))
@@ -617,7 +628,9 @@
 (define (image-from-unit lang name source)
   (unit-image-on (%sys-text (if (%eq? lang (quote guest)) (guest-host) lang)) lang name source))
 (define (unit-image-on host lang name source)
-  (planned-image (cat (list (%sys-text lang) name)) source (image-links (main-image host))))
+  (let ((whole-name (cat (list (%sys-text lang) name))))
+    (let ((plan (link-plan source (image-links (main-image host)))))
+      (image-in whole-name (shipped-under (quote ()) (plan-term plan)) (plan-world plan)))))
 (define (unit-source lang around lowered) (-> (sym (-> (data) data) (-> (data) data)) LinkSource)
   (Unproved "quench's run-time compiler holds the annotation of its interpreter"
     (fn (links) (unit-plan lang around lowered links))))
@@ -628,7 +641,13 @@
          (parts
            (UNIT-PARTS around (known-linked (all-kids (kid (kid table 1) 5)) rows)
              (map shared-pin (all-kids (kid (kid table 1) 4)))))
-         (all (map worked-out (all-kids (bared (realize (list (kid parts 0) (kid parts 1) (lowered (kid parts 2))))))))
+         (all
+           (map worked-out
+             (all-kids
+               (bared
+                 (realize
+                   (from-mix (cat (list (%sys-text lang) "-units"))
+                     (list (kid parts 0) (kid parts 1) (lowered (kid parts 2)))))))))
          (inputs
            (list table (quoted (unit-inputs as)) (quoted (rows-by-name (map (fn (r) r) rows) (quote ())))
              (quoted (keep (fn (r) (%eq? (kid r 1) (quote helper))) rows)))))

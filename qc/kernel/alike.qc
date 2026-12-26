@@ -65,15 +65,16 @@
           (tokens st (caddr t) names at (%cons 0 (fold (fn (p acc) (tokens st p names at acc)) (%cons h on) (cadr t)))))
          ((unit-call? (unit? h names) (%cdr t)) (tokens-of st (%cdr t) -1 names at (%cons (%cons (quote R) h) on)))
          (else (tokens-of st t (fixed-place h) names at on)))))
-    ((sym? t)
-     (cond
-       ((const-of st t) (%cons (%cons (quote K) t) acc))
-       ((unit? t names) (fail (list (quote unit-as-value) t)))
-       (else
-         (let ((i (tab-get at t)))
-           (%cons (if i (%cons (quote B) (%cdr i)) t) (if i (typed-token (type-base t) acc) acc))))))
+    ((sym? t) (name-tokens st t names (tab-get at t) acc))
     (else (%cons (%cons (quote K) t) acc))))
+(define (name-tokens st t names i acc)
+  (cond
+    ((const-of st t) (%cons (%cons (quote K) t) acc))
+    ((unit? t names) (fail (list (quote unit-as-value) t)))
+    (i (%cons (%cons (quote B) (%cdr i)) (said-token t (typed-token (type-base t) acc))))
+    (else (%cons t acc))))
 (define (typed-token base acc) (if (%eq? base (quote h)) acc (%cons base acc)))
+(define (said-token x acc) (if (%eq (%car (sn-named x)) 255) acc (%cons (said-mark x) acc)))
 (define (tokens-of st ts place names at acc)
   (if (pair? ts)
     (let ((t (%car ts)))

@@ -33,11 +33,9 @@
   (cond ((%eq p q) p) ((%lt q p) (common d (%load d p) q)) (else (common d p (%load d q)))))
 (define (i-rep v) (-> (Ins) Ins) (let ((r (%load v I-REP))) (if (%null? r) v (i-rep r))))
 ;; What stands in for a value is known where that value was: that it is a number there says of the other ways only that
-;; it is a word.
-(define (kind-here x k) (-> (Ins int) int)
-  (if (if (%eq (%and k KIND-NUMBER) 0) #t (%lt 0 (%and (%load x I-KIND) KIND-NUMBER)))
-    k
-    (%or KIND-WORD (%xor k KIND-NUMBER))))
+;; it may be a word to follow;
+;; where it is raw it is none.
+(define (kind-here x k) (-> (Ins int) int) (if (%lt 0 (%and (%load x I-KIND) KIND-NUMBER)) k (kind-later k)))
 (define (rep! v x) (-> (Ins Ins) int)
   (changes v)
   (begin (if (%eq? v x) 0 (begin (%store v I-REP x) (told-kind! x (kind-here x (%load v I-KIND))))) 0))
@@ -124,8 +122,9 @@
     (if (call-form? v) (call-kills (%load v I-NAME)) 0)))
 (define (call-kills name) (-> (sym) int)
   (case name
-    ((kq.unbox kq.eq kq.eq-float kq.eq-rest kq.same-long) KILLS-STATE)
-    ((kq.box kq.old) (%or KILLS-BYTES (%or KILLS-STATE KILLS-HEADS)))
+    ((kq.unbox kq.int) (if (arm64?) KILLS-STATE 0))
+    ((kq.eq kq.eq-float kq.eq-rest kq.same-long) KILLS-STATE)
+    ((kq.box kq.word kq.old) (%or KILLS-BYTES (%or KILLS-STATE KILLS-HEADS)))
     (else KILLS-ALL)))
 (define (still-known hs kills) (-> ((seq Known) int) (seq Known))
   (cond
@@ -286,7 +285,11 @@
     ((%eq cc 7) (%cons (if (%eq k -1) -1 (%add k 1)) -1))
     ((if (%eq cc 5) (%eq k 0) #f) (%cons 1 -1))
     ((%eq cc 4) (%cons k k))
+    ((if (%eq cc 15) (within? k 0 MOST-RAISED) #f) (%cons (%add k 1) MOST-PLUS))
+    ((if (%eq cc 13) (within? k 0 MOST-RAISED) #f) (%cons k MOST-PLUS))
     (else (%cons 0 -1))))
+(define MOST-PLUS 9223372036854775807)
+(define MOST-RAISED 4611686018427387904)
 ;; Whether a number fits a word: what is moved up by half of the span of words lies below the span.
 (define (fit-test? v) (-> (Ins) truth)
   (if (op-is? v (quote icmp))
@@ -559,7 +562,13 @@
     (else -1)))
 (define (least-of v) (-> (Ins) int)
   (case (i-op v) ((const) (i-imm v)) ((bor) (if (konst? (i-b v)) (i-imm (i-b v)) 0)) (else 0)))
-(define (bounds vs v) (-> (Vs Ins) (pair int int)) (bounds-from vs (%load (i-num v) I-RANGE) (least-of v) (mask-of v)))
+;; A number cut to 48 bits is as large as what it was cut from says, when that is not below zero.
+(define (bounds vs v) (-> (Vs Ins) (pair int int))
+  (let* ((r (raised-of v)) (up (if (none? r) (%cons 0 -1) (own-bounds vs r (least-of r) (mask-of r)))))
+    (if (%lt (%cdr up) 0)
+      (own-bounds vs v (least-of v) (mask-of v))
+      (own-bounds vs v (%shr (%add (%car up) 65535) 16) (%shr (%cdr up) 16)))))
+(define (own-bounds vs v lo hi) (-> (Vs Ins int int) (pair int int)) (bounds-from vs (%load (i-num v) I-RANGE) lo hi))
 (define (bounds-from vs rs lo hi) (-> (Vs (seq Span) int int) (pair int int))
   (if (pair? rs)
     (let ((r (%car rs)))
@@ -583,7 +592,7 @@
        (fold-by! vs op cc b a imm name loc own)
        (fold-by! vs op cc a b imm name loc own)))
     ((icmp)
-     (if (if (konst? a) (not (konst? b)) #f)
+     (if (if (konst? b) #f (if (konst? a) #t (%lt (%load (i-num b) I-N) (%load (i-num a) I-N))))
        (fold-by! vs op (turned-cc cc) b a imm name loc own)
        (fold-by! vs op cc a b imm name loc own)))
     (else (fold-by! vs op cc a b imm name loc own))))
@@ -745,6 +754,14 @@
       ((if (if (op-is? a (quote bor)) (inner? a) #f) (%eq (%and (mask-of (i-a a)) c) 0) #f)
        (if (%eq (%and k c) c) (compare! vs cc (i-a a) (int! vs (%xor k c)) loc) (truth! vs ne)))
       (else (no-in vs)))))
+;; X - 1 is below N, counted without a sign, when X is not over N: for an X known to be over zero and an N that has no
+;; sign.
+(define (one-less? vs a n) (-> (Vs Ins Ins) truth)
+  (if (if (op-is? a (quote iadd)) (konst-is? (i-b a) -1) #f)
+    (if (within? (%car (bounds vs (i-a a))) 1 MOST-RAISED)
+      (if (%le 0 (%cdr (bounds vs n))) (%le 0 (%cdr (bounds vs (i-a a)))) #f)
+      #f)
+    #f))
 (define (by-form! vs op cc a b loc) (-> (Vs sym int Ins Ins int) Ins)
   (changes vs)
   (case op
@@ -756,6 +773,8 @@
         (compare! vs cc (i-a a) (i-a b) loc))
        ((if (if (signed-or-equal? cc) (not (%eq? a b)) #f) (if (some? (raised-of a)) (some? (raised-of b)) #f) #f)
         (compare! vs cc (raised-of a) (raised-of b) loc))
+       ((if (%eq cc 2) (one-less? vs a b) #f) (compare! vs 14 (i-a a) b loc))
+       ((if (%eq cc 7) (one-less? vs b a) #f) (compare! vs 13 a (i-a b) loc))
        ((%eq? a b) (truth! vs (case cc ((4 3 6 13 14) #t) (else #f))))
        (else (no-in vs))))
     ((isub bxor) (if (%eq? a b) (int! vs 0) (no-in vs)))

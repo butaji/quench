@@ -386,7 +386,7 @@
 (define (hint! v r) (-> (Ins int) int) (changes v) (if (none? v) 0 (begin (%store v I-HINT r) 0)))
 (define (wish! v) (-> (Ins) int)
   (case (i-op v)
-    ((call call_indirect tail) (args-wish! (i-args v) (arg-regs (i-args v))))
+    ((call call_indirect tail) (if (in-place? v) 0 (args-wish! (i-args v) (arg-regs (i-args v)))))
     ((ret) (hint! (i-a v) (give-reg (i-a v))))
     ((iadd isub addv subv imul band bor bxor ineg)
      (if (%eq (%load v I-HINT) NO-REG) 0 (hint! (i-a v) (%load v I-HINT))))
