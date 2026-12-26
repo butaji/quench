@@ -270,6 +270,12 @@
          (f (list (quote fn) (quote (:shapemap%1)) probe)))
     (places-law name (list (quote fn) (quote (x)) (list (quote let) (list (list (quote f) f)) (quote (f x))))
       expected)))
+(define (pair-read-law name pair expected) (-> (sym data (seq sym)) Law)
+  (places-law name
+    (list (quote fn) (quote ())
+      (list (quote let) (quote ((f (fn (x) (%add (%add (%car x) (%car x)) (%byte-len (%cdr x)))))))
+        (list (quote f) pair)))
+    expected))
 (define (contract-laws) (-> () (seq Law))
   (app
     (list
@@ -306,6 +312,12 @@
         (quote ("(%symbyte 0)" "(kinds 4)")))
       (tag-choice-law (quote a) (quote ("(call 0)" "(quote wrong)" "(kinds 1)")))
       (tag-choice-law (quote b) (quote ("(call 0)" "(quote wrong)" "(kinds 1)"))) (tag-choice-law (quote c) (quote ()))
+      (pair-read-law (quote repeated-head) (quote (%cons 7 (quote abc))) (quote ()))
+      (pair-read-law (quote repeated-head-wrong) (quote (%cons (quote bad) (quote abc)))
+        (quote ("(quote bad)" "(kinds 1)")))
+      (pair-read-law (quote distinct-tail) (quote (%cons 7 42)) (quote ("(quote 42)" "(kinds 4)")))
+      (write-law (quote writes-through-constructed-head) (quote (fn (x) (let ((p (%cons x 0))) (%store (%car p) 0 7))))
+        "(given main.x)")
       (write-law (quote writes-through-tail-head)
         (quote (fn (x) (let ((f_1 (fn (:vals%1) (%store (%car (%cdr :vals%1)) 0 7)))) (f_1 x)))) "(given f_1.:vals%1)")
       (write-law (quote writes-pair-head)
