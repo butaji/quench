@@ -85,7 +85,7 @@
   (begin (facts! cx facts) (if (%eq (num-at cx OPEN) 0) (%store cx HOT (hot-fns t (%len (%load cx GTAB)))) 0)
          (print-fn cx (name-at cx INIT-NAME) (Fun (quote ()) t) (quote ()))
          (drain! cx)))
-;; A term alone is a program; (world typed TERM) is a typed one, open to others; (world () TERM) is a unit alone; (world IMPORTS TERM) is a program linked to a runtime; (world (proven IMPORT ...) TERM) is a unit whose tests were proven needless.
+;; A term alone is a program; (world typed TERM) is a typed one, open to others; (world closed TERM) is a whole one, whose tests its residual holds: none is made again; (world () TERM) is a unit alone; (world IMPORTS TERM) is a program linked to a runtime; (world (proven IMPORT ...) TERM) is a unit whose tests were proven needless.
 (define (lower term st tab code ranks) (-> (data int int int (seq sym)) data) (lower-by code-made term st tab code ranks))
 (define (code-made cx fs syms) (-> (PCx (seq data) (seq data)) (seq Compiled)) (unit-code cx fs (num-at cx STATE)))
 (define (lower-by code-of term st tab code ranks) (-> ((-> (PCx (seq data) (seq data)) (seq Compiled)) data int int int (seq sym)) data)
@@ -95,7 +95,7 @@
 (define (in-world term k) (-> (data (-> ((seq data) int int data) data)) data)
   (if (head? term (quote world))
       (let ((w (kid term 1)) (body (kid term 2)))
-        (cond ((sym? w) (k (quote ()) (if (%eq? w (quote closed)) 0 1) 1 body)) ((head? w (quote proven)) (k (all-kids (kids-from w 1)) 0 2 body)) ((%null? w) (k (quote ()) 0 0 body)) (else (k (all-kids w) 0 1 body))))
+        (cond ((%eq? w (quote closed)) (k (quote ()) 0 3 body)) ((sym? w) (k (quote ()) 1 1 body)) ((head? w (quote proven)) (k (all-kids (kids-from w 1)) 0 2 body)) ((%null? w) (k (quote ()) 0 0 body)) (else (k (all-kids w) 0 1 body))))
       (k (quote ()) 0 0 term)))
 (define (printer-room imports body) (-> ((seq data) data) int) (%add 64 (%shr (atom-count imports (atom-count body 0)) 2)))
 (define (change cx r) (-> (PCx PEdit) int) (fills cx)

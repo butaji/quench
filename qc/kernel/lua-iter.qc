@@ -5,13 +5,13 @@
 (define (ipairs-next t i) (-> (Value int) (seq Value)) (let ((v (index-apply t i NOSITE))) (if (%null? v) (list1 (quote ())) (%cons i (list1 v)))))
 (define (next-after t k) (-> (LuaTable Value) (seq Value)) (next-from t (if (%null? k) 0 (key-pos t (norm-key k)))))
 (define (key-pos t k) (-> (LuaTable Value) int)
-  (if (in-run? k (%load t T-N)) k
+  (if (in-run? k (ta-n t)) k
       (let ((j (let ((w (weak-of t))) (if (%null? w) (own-pos t k) (wt-at (wt-body w) k)))))
         (cond ((%le 0 j) (%add (ta-cap t) (%add j 1)))
               ((dead-array-key? t k) k)
               (else (lua-raise (quote "invalid key to 'next'")))))))
 (define (next-from t p) (-> (LuaTable int) (seq Value))
-  (if (%lt p (%load t T-N))
+  (if (%lt p (ta-n t))
       (let ((v (array-at t p))) (if (%null? v) (next-from t (%add p 1)) (%cons (%add p 1) (list1 v))))
       (let ((e (hash-from t (if (%lt p (ta-cap t)) 0 (%sub p (ta-cap t)))))) (if (%null? e) (list1 (quote ())) e))))
 (define (lib-pairs xs this) (-> ((seq Value) (seq Level)) (seq Value))

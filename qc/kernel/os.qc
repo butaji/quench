@@ -736,7 +736,7 @@
    (if (%null? xs) 0
        (let ((r (%car xs)) (p (%add table (%shl (%add (%car r) 1) 3))) (h (%poke p (%block-at 0 (%or (%shl 1 HDR-SIZE-SHIFT) K-CLO)))) (c (%poke (%add p 8) (%block-at 0 (%add code (%car (%cdr r))))))) (os-entries-in (%cdr xs) table code)))))
 ;; The code holds a literal itself.
-(os-words-in (fn (xs code) (if (%null? xs) 0 (let ((r (%car xs)) (z (%poke (%add code (%car r)) (%peek (%cdr r))))) (os-words-in (%cdr xs) code)))))
+(os-words-in (fn (xs code) (if (%null? xs) 0 (let ((r (%car xs)) (z (%write 4 (%add code (%car r)) (%word (%cdr r))))) (os-words-in (%cdr xs) code)))))
 (os-map-file (fn (at n how flags fd from) (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 from))) (p (%syscall SYS-MMAP at (os-paged n) how flags fd)) (z (%poke (gc-at S-SIXTH) (%block-at 0 0)))) (if (%eq p at) p (os-die (quote "cannot map the image"))))))
 ;; The places of what Rust still serves stand at the start of every piece of code, as the running image has them.
 (os-served (fn (code) (let ((mine (%get64 (os-header) HEAD-CODE-AT))) (os-words (%add mine 16) (%add code 16) (%add mine 144)))))
