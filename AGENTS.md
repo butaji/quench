@@ -109,6 +109,7 @@ Done when: no Rust exists outside the seed, and the QS x GC proof passes.
 - The purity rows of `pure-laws` (`open-lua`, `open-js`, `open-qc`, `open-tagged`, `open-linked`) expect zero open steps and stay failed until they reach it.
 - Limits in `qc/qx/quench-limits.qc` only go down. A round that measured a lower count pushes it, and push.sh refuses a limit that rose. A join keeps the tip's limits, because the joined code may not reach a count that one side measured alone. Never raise one, and never add a margin, a skip list or a flag: fix the cause.
 - qx refuses untyped or impure QC on every command (file:line and cause). Fix the place; there is no switch.
-- QC has one printed form: `qx lint` checks it and the standard in `qc/kernel/LAWS.md` (under a second), `qx lint fix` prints it. push.sh prints your files before it joins. A branch from before the tip was printed joins through push.sh, which prints both sides first; a plain `git merge` of it would conflict everywhere.
+- QC has one printed form: `qx lint` checks it and the standard in `qc/kernel/LAWS.md` (under a second), `qx lint fix` prints it. push.sh prints your files before it joins.
+- A branch that does not hold commit 3a453293d5 yet: `git merge 3a453293d5 && cargo build --release && bash push.sh`. Never `git merge` or `git pull` v2-experimental into such a branch: every file was printed after that commit, so all of them would conflict. push.sh prints both sides first.
 - After a merge that touches `src/`, run `cargo build --release` before running qx.
 - Publish quench.run only with `target/node blog/post.mjs publish` (`target/node` is a link to `quench`). `docs/` holds no posts, so a copy of it to `v2-merged` by hand would take the blog down.
