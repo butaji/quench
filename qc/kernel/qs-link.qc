@@ -31,63 +31,97 @@
         (%or (if (%eq load 1) 4181721088 4177526784) (%or (%shl (%shr disp 3) 10) (%or (%shl rn 5) rt)))
         (%or (if (%eq load 1) 4164943872 4160749568) (%or (%shl (%and disp 511) 12) (%or (%shl rn 5) rt))))
       4)))
+(define A64-STUBS
+  (quote ((kq_sys
+            ((2852127728 2852127720)
+             2852193248
+             2852258785
+             2852324322
+             2852389859
+             2852455396
+             4181721701
+             ((3556773889 1409286211 3405775840) 3556769793)
+             3596551104)
+            ((24 S-SIXTH)) ())
+          (kq_start
+            (3506553855 2835403763 2835471349 2835538935 2835606521 2835674107 2835741693 2432754672 4177526800
+              3019898947 4177527395 2852193264 2852258784 4181721697 3019898960 2432696863 2483027968 2839598067
+              2839665653 2839733239 2839800825 2839868411 2839935997 2432812031 3596551104)
+            ((40 S-FRAMES) (52 S-NIL-WORD)) (64))
+          (kq_switch
+            (3506553855 2835403763 2835471349 2835538935 2835606521 2835674107 2835741693 2432754672 4177526800
+              (()
+               (4181728304 4043310623 1409286465 4181729328 3506446353 3943760415 1409286337 4181727280 2432753727
+                 3573758879 3573759967 3592356352))
+              3506495551 2839598067 2839665653 2839733239 2839800825 2839868411 2839935997 2432812031 2852258784
+              3596551104)
+            () ())
+          (kq_signal
+            (2847767549 2432697341 2835444723 4177531892 2852258804 (4181727888 3573751839) (4181743123 4181764755)
+              3537895484 (4181724208 4181723184) 4177527408 4181721712 4181721600 4181721697 2483027968 4181721713
+              3019899345 4177527423 3544235011 4177527395 4181721696 4181721697 268435856 (4181727874 2853438434)
+              (4177528896 4177550400) (4177529921 4177551425) (4177548371 4177569875) (4177557596 4177579100)
+              (4177560657 4177582161) (4177561680 4177583184) 4181726196 2839639027 2831383549 3596551104 2483027968
+              3558866944)
+            ((36 S-FAULT-AT)
+             (40 S-FAR)
+             (48 S-NIL-WORD)
+             (56 S-SPARE)
+             (64 S-SPARE)
+             (72 S-FRAMES)
+             (76 S-RESULT)
+             (80 S-NIL-WORD))
+            (52 132))
+          (kq_here (2432697312 3596551104) () ())
+          (kq_back ((3596551104 (3531608424 3556769793))) () ())
+          (kq_c
+            (((3506521087 2835643389 2432762877) (3506471935 2835446781 2432713725))
+             2852127728
+             2852193265
+             (2839620137 2839816745)
+             2835360745
+             ((2839685673 2835426281 2839751209 2835491817 2839816745 2835557353) ())
+             2839545376
+             2839612962
+             2839680548
+             2839748134
+             3594453504
+             ((2839837693 2432779263) (2839641085 2432730111))
+             3596551104)
+            () ())
+          (kq_c_back
+            ((()
+              (4181723120 4181722640 3506496031 2839598067 2839665653 2839733239 2839800825 2839868411 2839935997
+                2432812031))
+             3596551104)
+            () ()))))
+(define (a64-words xs mac) (-> ((seq data) truth) (seq int))
+  (if (pair? xs)
+    (let ((x (%car xs)) (rest (a64-words (%cdr xs) mac)))
+      (if (%eq? (%kind x) (quote int))
+        (%cons (int-in-term x) rest)
+        (let ((p (kid x (if mac 0 1))))
+          (if (%eq? (%kind p) (quote int)) (%cons (int-in-term p) rest) (app (map int-in-term (all-kids p)) rest)))))
+    (quote ())))
+(define (a64-state-word s) (-> (sym) int)
+  (case s
+    ((S-SIXTH) (S-SIXTH))
+    ((S-FRAMES) (S-FRAMES))
+    ((S-NIL-WORD) (S-NIL-WORD))
+    ((S-FAULT-AT) (S-FAULT-AT))
+    ((S-FAR) (S-FAR))
+    ((S-SPARE) (S-SPARE))
+    ((S-RESULT) (S-RESULT))
+    (else (fail (list (quote no-state-word) s)))))
 (define (A64-PRINTED) (-> () (seq Printed))
-  (list
-    (Printed (quote kq_sys)
-      (a64-bytes
-        (if (mac?)
-          (list 2852127728 2852193248 2852258785 2852324322 2852389859 2852455396 4181721701 3556773889 1409286211
-            3405775840 3596551104)
-          (list 2852127720 2852193248 2852258785 2852324322 2852389859 2852455396 4181721701 3556769793 3596551104)))
-      (list (%cons 24 (S-SIXTH))) (quote ()))
-    (Printed (quote kq_start)
-      (a64-bytes
-        (list 3506553855 2835403763 2835471349 2835538935 2835606521 2835674107 2835741693 2432754672 4177526800
-          3019898947 4177527395 2852193264 2852258784 4181721697 3019898960 2432696863 2483027968 2839598067 2839665653
-          2839733239 2839800825 2839868411 2839935997 2432812031 3596551104))
-      (list (%cons 40 (S-FRAMES)) (%cons 52 (S-NIL-WORD))) (quote (64)))
-    (Printed (quote kq_switch)
-      (a64-bytes
-        (if (mac?)
-          (list 3506553855 2835403763 2835471349 2835538935 2835606521 2835674107 2835741693 2432754672 4177526800
-            3506495551 2839598067 2839665653 2839733239 2839800825 2839868411 2839935997 2432812031 2852258784
-            3596551104)
-          (list 3506553855 2835403763 2835471349 2835538935 2835606521 2835674107 2835741693 2432754672 4177526800
-            4181728304 4043310623 1409286465 4181729328 3506446353 3943760415 1409286337 4181727280 2432753727
-            3573758879 3573759967 3592356352 3506495551 2839598067 2839665653 2839733239 2839800825 2839868411
-            2839935997 2432812031 2852258784 3596551104)))
-      (quote ()) (quote ()))
-    (Printed (quote kq_signal)
-      (a64-bytes
-        (list 2847767549 2432697341 2835444723 4177531892 2852258804 (if (mac?) 4181727888 3573751839)
-          (if (mac?) 4181743123 4181764755) 3537895484 (if (mac?) 4181724208 4181723184) 4177527408 4181721712
-          4181721600 4181721697 2483027968 4181721713 3019899345 4177527423 3544235011 4177527395 4181721696 4181721697
-          268435856 (if (mac?) 4181727874 2853438434) (if (mac?) 4177528896 4177550400)
-          (if (mac?) 4177529921 4177551425) (if (mac?) 4177548371 4177569875) (if (mac?) 4177557596 4177579100)
-          (if (mac?) 4177560657 4177582161) (if (mac?) 4177561680 4177583184) 4181726196 2839639027 2831383549
-          3596551104 2483027968 3558866944))
-      (list (%cons 36 (S-FAULT-AT)) (%cons 40 (S-FAR)) (%cons 48 (S-NIL-WORD)) (%cons 56 (S-SPARE)) (%cons 64 (S-SPARE))
-        (%cons 72 (S-FRAMES)) (%cons 76 (S-RESULT)) (%cons 80 (S-NIL-WORD)))
-      (quote (52 132)))
-    (Printed (quote kq_here) (a64-bytes (list 2432697312 3596551104)) (quote ()) (quote ()))
-    (Printed (quote kq_back) (a64-bytes (if (mac?) (list 3596551104) (list 3531608424 3556769793))) (quote ())
-      (quote ()))
-    (Printed (quote kq_c)
-      (a64-bytes
-        (if (mac?)
-          (list 3506521087 2835643389 2432762877 2852127728 2852193265 2839620137 2835360745 2839685673 2835426281
-            2839751209 2835491817 2839816745 2835557353 2839545376 2839612962 2839680548 2839748134 3594453504
-            2839837693 2432779263 3596551104)
-          (list 3506471935 2835446781 2432713725 2852127728 2852193265 2839816745 2835360745 2839545376 2839612962
-            2839680548 2839748134 3594453504 2839641085 2432730111 3596551104)))
-      (quote ()) (quote ()))
-    (Printed (quote kq_c_back)
-      (a64-bytes
-        (if (mac?)
-          (list 3596551104)
-          (list 4181723120 4181722640 3506496031 2839598067 2839665653 2839733239 2839800825 2839868411 2839935997
-            2432812031 3596551104)))
-      (quote ()) (quote ()))))
+  (let ((mac (mac?)))
+    (map
+      (fn (row)
+        (Printed (name-in-term (kid row 0)) (a64-bytes (a64-words (all-kids (kid row 1)) mac))
+          (map (fn (w) (%cons (int-in-term (kid w 0)) (a64-state-word (name-in-term (kid w 1)))))
+            (all-kids (kid row 2)))
+          (map int-in-term (all-kids (kid row 3)))))
+      (all-kids A64-STUBS))))
 (define (PRINTED) (-> () (seq Printed))
   (if (arm64?)
     (A64-PRINTED)
@@ -166,37 +200,30 @@
   (fold (fn (p n) (max-int n (%add (%load p 1) (%byte-len (%load (%load p 0) 1))))) n ps))
 (define (place-named where x) (-> ((Tab sym int) sym) int)
   (let ((e (tab-get where x))) (if (pair? e) (%cdr e) (fail (list (quote no-address) x)))))
-(define (a64-fits-21? n) (-> (int) truth) (if (%le -1048576 n) (%le n 1048575) #f))
-(define (a64-fits-19? n) (-> (int) truth) (if (%le -262144 n) (%le n 262143) #f))
-(define (a64-fits-26? n) (-> (int) truth) (if (%le -33554432 n) (%le n 33554431) #f))
+(define (a64-fits? bits n) (-> (int int) truth) (let ((m (%shl 1 (%sub bits 1)))) (if (%le (%sub 0 m) n) (%lt n m) #f)))
+(define (a64-pc-fits? bits far) (-> (int int) truth) (if (%eq (%and far 3) 0) (a64-fits? bits (%shr far 2)) #f))
+(define (a64-patch-pc! blob site insn far name bits shift keep) (-> (sym int int int sym int int int) int)
+  (if (a64-pc-fits? bits far)
+    (put-word! blob site (%or (%and insn keep) (%shl (%and (%shr far 2) (%sub (%shl 1 bits) 1)) shift)) 4)
+    (fail (list (quote out-of-range) name))))
+(define (a64-patch-adrp! blob site insn pc to name) (-> (sym int int int int sym) int)
+  (let* ((page (%shr (%sub (%and to -4096) (%and pc -4096)) 12))
+         (insn2 (a64-get32 blob (%add site 4)))
+         (scale (case (%shr insn2 22) ((997 1013) 3) ((580) 0) (else -1))))
+    (cond
+      ((not (a64-fits? 21 page)) (fail (list (quote out-of-range) name)))
+      ((if (%lt scale 0) #t (not (%eq (%and to (%sub (%shl 1 scale) 1)) 0))) (fail (list (quote bad-reloc) name)))
+      (else
+        (begin
+          (put-word! blob site
+            (%or (%and insn 2415919135) (%or (%shl (%and page 3) 29) (%shl (%and (%shr page 2) 524287) 5))) 4)
+          (put-word! blob (%add site 4) (%or (%and insn2 4290774015) (%shl (%shr (%and to 4095) scale) 10)) 4))))))
 (define (a64-patch-reloc! blob site pc to far name) (-> (sym int int int int sym) int)
   (let ((insn (a64-get32 blob site)))
     (cond
-      ((%eq (%and (%shr insn 26) 31) 5)
-       (let ((d (%shr far 2)))
-         (if (if (%eq (%and far 3) 0) (a64-fits-26? d) #f)
-           (put-word! blob site (%or (%and insn 4227858432) (%and d 67108863)) 4)
-           (fail (list (quote out-of-range) name)))))
-      ((%eq (%and (%shr insn 24) 251) 88)
-       (let ((d (%shr far 2)))
-         (if (if (%eq (%and far 3) 0) (a64-fits-19? d) #f)
-           (put-word! blob site (%or (%and insn 4278190111) (%shl (%and d 524287) 5)) 4)
-           (fail (list (quote out-of-range) name)))))
-      ((%eq (%and (%shr insn 24) 159) 144)
-       (let* ((page (%shr (%sub (%and to -4096) (%and pc -4096)) 12))
-              (lo (%and page 3))
-              (hi (%and (%shr page 2) 524287))
-              (insn2 (a64-get32 blob (%add site 4)))
-              (op2 (%shr insn2 22))
-              (ldr (if (%eq op2 997) #t (%eq op2 1013))))
-         (cond
-           ((not (a64-fits-21? page)) (fail (list (quote out-of-range) name)))
-           ((if ldr (not (%eq (%and to 7) 0)) (not (%eq op2 580))) (fail (list (quote bad-reloc) name)))
-           (else
-             (let ((off (if ldr (%shr (%and to 4095) 3) (%and to 4095))))
-               (begin
-                 (put-word! blob site (%or (%and insn 2415919135) (%or (%shl lo 29) (%shl hi 5))) 4)
-                 (put-word! blob (%add site 4) (%or (%and insn2 4290774015) (%shl off 10)) 4)))))))
+      ((%eq (%and (%shr insn 26) 31) 5) (a64-patch-pc! blob site insn far name 26 0 4227858432))
+      ((%eq (%and (%shr insn 24) 251) 88) (a64-patch-pc! blob site insn far name 19 5 4278190111))
+      ((%eq (%and (%shr insn 24) 159) 144) (a64-patch-adrp! blob site insn pc to name))
       (else (fail (list (quote bad-reloc) name))))))
 (data (Veneers state) (Veneers (size int) (list (seq (pair int int)))))
 (define (veneer-for vs to) (-> ((seq (pair int int)) int) int)
@@ -210,8 +237,8 @@
         (a64-veneers-relocs bytes at base (%cdr rs) where vtab vlist vn)
         (let* ((site (%add at (%load r 0))) (insn (a64-get32 bytes (%load r 0))))
           (if (%eq (%and (%shr insn 26) 31) 5)
-            (let* ((pc (%add base site)) (to (place-asked where r)) (far (%sub to pc)) (d (%shr far 2)))
-              (if (if (%eq (%and far 3) 0) (a64-fits-26? d) #f)
+            (let* ((pc (%add base site)) (to (place-asked where r)) (far (%sub to pc)))
+              (if (a64-pc-fits? 26 far)
                 (a64-veneers-relocs bytes at base (%cdr rs) where vtab vlist vn)
                 (let ((has (if (%eq (%load r 3) 0) (pair? (tab-get vtab (%load r 2))) (%lt 0 (veneer-for vlist to)))))
                   (if has
@@ -236,7 +263,7 @@
          (far (%sub to pc))
          (to2
            (if (%eq (%and (%shr insn 26) 31) 5)
-             (if (if (%eq (%and far 3) 0) (a64-fits-26? (%shr far 2)) #f)
+             (if (a64-pc-fits? 26 far)
                to
                (if (%eq (%load r 3) 0) (place-named vtab (%load r 2)) (%add (%sub pc site) (veneer-for vlist to))))
              to)))
