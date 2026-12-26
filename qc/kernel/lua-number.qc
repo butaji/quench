@@ -565,10 +565,18 @@
   (match t
     ((Var n) (let ((v (local-of n vs))) (if (%null? v) v (match v ((LuaVar _ _ open _) (if open v (quote ())))))))
     (else (quote ()))))
+(define (lua-at-ex l x) (-> (int LuaEx) LuaEx)
+  (match x
+    ((LuaInt e) (match e ((IntSlot _) x) ((IntLit _) x) (else (LuaInt (IntSource l e)))))
+    ((LuaFloat e) (match e ((NumSlot _) x) ((NumLit _) x) (else (LuaFloat (NumSource l e)))))
+    (else x)))
+(define (lua-located l made) (-> (int (or NumMade nil)) (or NumMade nil))
+  (if (%null? made) made (match made ((NumMade s p) (NumMade (NumAt l s) p)))))
 (define (lua-step s vs vw out then prog) (-> (Stmt LuaVars LuaView NumStep NumStep NumProg) (or NumMade nil))
   (match s
-    ((Assign ts es _ _) (lua-sets (arm Targets ts) (map (fn (e) (lua-ex e vs vw)) (exprs-in es)) vs then prog))
-    ((Run e _) (lua-run-call e vs vw then prog))
+    ((Assign ts es _ l)
+     (lua-sets (arm Targets ts) (map (fn (e) (lua-at-ex l (lua-ex e vs vw))) (exprs-in es)) vs then prog))
+    ((Run e l) (lua-located l (lua-run-call e vs vw then prog)))
     ((Return es _)
      (match vw
        ((LuaView sigs me _ _ _ _)
@@ -584,9 +592,10 @@
     ((If ps) (lua-if ps vs vw out then prog))
     ((While t b _ _) (lua-while (lua-test t vs vw) (scoped (stmts-in b)) vs vw then prog))
     ((Repeat b t _ _ _) (lua-repeat (stmts-in b) (lua-test t (locals-after (stmts-in b) vs vw) vw) vs vw then prog))
-    ((ForNum n a b step body _ _)
-     (lua-for n (lua-ex a vs vw) (lua-ex b vs vw) b (if (%null? step) (LuaInt (IntLit 1)) (lua-ex step vs vw))
-       (scoped (stmts-in body)) vs vw then prog))
+    ((ForNum n a b step body l _)
+     (lua-located l
+       (lua-for n (lua-ex a vs vw) (lua-ex b vs vw) b (if (%null? step) (LuaInt (IntLit 1)) (lua-ex step vs vw))
+         (scoped (stmts-in body)) vs vw then prog)))
     ((Jump k _ _) (case k ((endline) (NumMade then prog)) ((break) (NumMade out prog)) (else (quote ()))))
     (else (quote ()))))
 (define (lua-sets ts xs vs then prog) (-> ((seq Target) (seq LuaEx) LuaVars NumStep NumProg) (or NumMade nil))

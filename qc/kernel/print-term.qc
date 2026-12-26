@@ -841,7 +841,7 @@
   (fills cx)
   (let ((hot (%load cx HOT)))
     (if
-      (if (%eq (num-at cx OPEN) 1)
+      (if (num-at cx OPEN)
         #t
         (if (%eq (num-at cx LOOPS) 1)
           #t

@@ -4,7 +4,9 @@
     (ShowWord (quote free) (quote qc/qx/check/prof/sum.lua)) (ShowWord (quote why) (quote qc/qx/check/prof/sum.lua))
     (ShowWord (quote p1) (quote qc/qx/check/prof/sum.lua)) (ShowWord (quote value) (quote qc/qx/check/prof/sum.lua))
     (ShowWord (quote value) (quote qc/qx/check/prof/one.qc)) (ShowWord (quote image) (quote qc/qx/check/prof/sum.lua))
-    (ShowWord (quote native) (quote qc/qx/check/prof/one.qc))))
+    (ShowWord (quote native) (quote qc/qx/check/prof/one.qc))
+    (ShowWord (quote p1-image) (quote qc/qx/check/prof/loop.lua))
+    (ShowWord (quote p1-image) (quote qc/qx/check/prof/loop.js))))
 (define (show-job w) (match w ((ShowWord k f) (list (qx) (quote show) k f))))
 (define (AOT-SMOKE) (-> () sym)
   " && T=$(mktemp -d) && for l in lua js ts; do target/quench-dev aot tests/aot.$l $T/$l && (cd $T && ./$l x.lua 'two \
@@ -26,11 +28,7 @@
       (list "sh" "-c" (cat (list (starter) " $(" (qx) " show native qc/qx/check/prof/wide.qc)")))
       (list "sh" "-c" (cat (list (starter) " $(" (qx) " show image x.lua) tests/lua-hot-overflow-collect.lua")))
       (list (qx) (quote check) (quote vm) (quote f-mark-collect) (quote f-nested-try) (quote f-gc-at-end))
-      (list "sh" "-c"
-        (cat
-          (list "for f in lua js; do I=$(" (qx)
-            " show p1-image qc/qx/check/prof/loop.$f | tail -1) && grep ' 3)' $I.lines | grep ' 4)' | grep -q ' 8)' && \
-             echo lines of $f ok; done")))
+      (list (qx) (quote show) (quote kept-printed) (quote checker))
       (list "sh" "-c" (cat (list (starter) " $(" (qx) " show native qc/qx/check/prof/closure-beside-value.qc)")))
       (list "sh" "-c"
         (cat
@@ -50,8 +48,7 @@
       (list "sh" "-c"
         (cat
           (list "d=$(mktemp -d /tmp/qx.XXXXXX) && cp " (qx)
-            " $d/qx && $d/qx show start && echo a first start ends well; r=$?; rm -r $d; exit $r")))
-      (list (qx) (quote show) (quote kept-printed) (quote checker)))
+            " $d/qx && $d/qx show start && echo a first start ends well; r=$?; rm -r $d; exit $r"))))
     (map show-job (SHOW-WORDS))))
 (define (smoke-program-laws r) (-> (Ran) (seq Law))
   (list (smoke (quote hot-function-compiled) r (quote "hot function ok") (quote out))
@@ -102,20 +99,28 @@
       (smoke (quote lua-p1-arguments) (ran-nth rs 10) (quote "lua args ok") (quote out))
       (smoke (quote wasi-suite) (ran-nth rs 11) (quote "wasi suite ok: 72 programs\nwasi suite ok: 72 programs")
         (quote out))
-      (smoke (quote kept-printed) (ran-nth rs 13) (quote "kept functions print the same") (quote out))
+      (smoke (quote kept-printed) (ran-nth rs 7) (quote "kept functions print the same") (quote out))
       (smoke (quote first-start) (ran-nth rs 12) (quote "a first start ends well") (quote out))
       (smoke (quote lua-arguments) (ran-nth rs 9) (quote "lua args ok") (quote out))
       (smoke (quote js-empty-pipe) (ran-nth rs 9) (quote "js empty pipe ok") (quote out))
-      (smoke (quote lines-of-lua) (ran-nth rs 7) (quote "lines of lua ok") (quote out))
-      (smoke (quote lines-of-js) (ran-nth rs 7) (quote "lines of js ok") (quote out))
       (smoke (quote closure-beside-value) (ran-nth rs 8) (quote "(46 45 20)") (quote out)))
-    (show-verdicts (SHOW-WORDS) (drop rs 14))))
+    (show-verdicts (SHOW-WORDS) (drop rs 13))))
 (define (show-verdicts ws rs) (-> ((seq ShowWord) (seq Ran)) (seq Law)) (verdicts-by show-smoke ws rs))
 (define (show-smoke w r) (-> (ShowWord Ran) Law)
   (match w
     ((ShowWord k f)
-     (smoke (%symcat (quote show-) (%symcat k (if (has-text? (quote .lua) f) (quote -lua) (quote -qc)))) r (quote "")
-       (quote out)))))
+     (if (%eq? k (quote p1-image))
+       (line-map-law (%symcat (quote lines-of-) (if (ends? ".lua" f) (quote lua) (quote js))) r)
+       (smoke (%symcat (quote show-) (%symcat k (if (ends? ".lua" f) (quote -lua) (quote -qc)))) r "" (quote out))))))
+(define (line-map-law name r) (-> (sym Ran) Law)
+  (Law name
+    (if (ran? r)
+      (let* ((path (%symcat (last-text (out-of r)) ".lines"))
+             (rows (one-in (text-or-empty (%sys-read path))))
+             (seen
+               (fold (fn (row bits) (%or bits (case (kid row 1) ((3) 1) ((4) 2) ((8) 4) (else 0)))) 0 (all-kids rows))))
+        (if (= seen 7) #t (%symcat "missing source lines in " path)))
+      (outcome r))))
 (define (stream-of r at) (if (%eq? at (quote err)) (err-of r) (out-of r)))
 (define (aot-rows r) (-> (Ran) (seq Law))
   (list (smoke (quote aot-lua-runs-alone) r (quote "aot lua ok") (quote out))

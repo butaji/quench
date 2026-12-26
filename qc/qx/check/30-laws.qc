@@ -65,7 +65,11 @@
 (define (compiler-main term)
   (list (quote let) (list (list (quote asked) (IN)) (ROOMY))
     (list (quote let)
-      (quote ((clean-up (if (%null? (%cdr asked)) finish code-apart)) (svals (%cons (%car asked) (quote ())))))
+      (quote ((clean-up
+                (if (%null? (%cdr asked)) finish
+                  (if (%eq? (%car (%cdr asked)) (quote begun))
+                    (fn (st ds main) (put-by st (quote ()) (finish-shaped st ds main))) code-apart)))
+              (svals (%cons (%car asked) (quote ())))))
       (say-term term))))
 (define (size-verdict made most)
   (if (< most (%byte-len (text-or-empty made)))
