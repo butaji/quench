@@ -175,13 +175,13 @@
     0))
 (define (still-new base n asked) (-> (int int sym) Still)
   (Still (%bytes-new 65536) 0 base (tab-new n) (tab-new n) asked))
-(define (kept-texts! s xs) (-> (Still data) int)
+(define (kept-texts! s xs) (-> (Still (seq data)) int)
   (fills s)
-  (if (pair? xs)
+  (if (%null? xs)
+    0
     (begin
       (tab-set (%load s STILL-TEXTS) (sym-of (unquoted (kid (%car xs) 0))) (int-part (%car xs) 1))
-      (kept-texts! s (%cdr xs)))
-    0))
+      (kept-texts! s (%cdr xs)))))
 (define (state-word! s i n) (-> (Still int int) int) (fills s) (still-word! s (%shl i 3) n))
 (define (state-words! s) (-> (Still) int)
   (fills s)
@@ -241,7 +241,7 @@
             (still
               (fn ()
                 (let* ((s (still-new (if alone own given) 4096 asked))
-                       (z (if alone (state-words! s) (kept-texts! s kept))))
+                       (z (if alone (state-words! s) (kept-texts! s (all-kids kept)))))
                   s)))
             (s (still))
             (table (%load s STILL-USED))
