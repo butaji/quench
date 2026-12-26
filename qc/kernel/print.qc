@@ -675,7 +675,7 @@
     (kept-slot cx (%symcat g (%symcat (quote +) name))
       (fn ()
         (let ((k (slots-more! cx g (quote (() ())))))
-          (begin (code! cx CODES (%cons (list (list (quote %slot) g k) name) (code-at cx CODES))) k))))))
+          (begin (code! cx CODES (%cons (list (op-two (quote %slot) g k) name) (code-at cx CODES))) k))))))
 (define (closure-form cx name)
   (fills cx)
   (if

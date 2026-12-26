@@ -285,7 +285,7 @@
       (if (%null? env)
         (quote ())
         (let ((arm (case (to-lit-truth env (cadr b)) ((true) (caddr b)) ((false) (cadddr b)) (else (quote ())))))
-          (if (to-small-exit? f arm) (%cons #t arm) (quote ())))))
+          (if (if (to-small-exit? f arm) (pair? (rd-calls f b)) #f) (%cons #t arm) (quote ())))))
     (quote ())))
 (define (to-call st fs g t)
   (if (pair? t)
@@ -591,4 +591,4 @@
   (cond
     ((if-term? b) (test-of (cadr b) (ss-split a (caddr b)) (ss-split a (cadddr b))))
     ((%eq? b 0) a)
-    (else (call-of (quote %add) (list a b)))))
+    (else (op-two (quote %add) a b))))

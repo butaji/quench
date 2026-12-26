@@ -91,12 +91,7 @@
       (os-map-file code (paged n) (if (%eq TARGET-OS OS-MAC) 3 ALL-RIGHTS) SHARED-HERE -1 0)
       (words-same! copy (%add copy n) code)
       (let ((page (trap-page! code copy))) (begin (trap-sig! page) page)))))
-(define (fork-now) (-> () int)
-  (if (%eq TARGET-OS OS-MAC)
-    (let ((f (os-c-named (quote "fork")))) (if (%lt 0 f) (os-c f (quote ())) -38))
-    (if (%eq TARGET-ARCH ARCH-ARM64) (%syscall 220 17 0 0 0 0) (%syscall SYS-FORK 0 0 0 0 0))))
-(define (wait-for child ended) (-> (int sym) int)
-  (%syscall (if (%eq TARGET-OS OS-MAC) 7 (if (%eq TARGET-ARCH ARCH-ARM64) 260 61)) child (os-text ended) 0 0 0))
+(define (wait-for child ended) (-> (int sym) int) (%syscall SYS-WAIT4 child (os-text ended) 0 0 0))
 (define (waited-for child wrong) (-> (int int) int)
   (let ((ended (%bytes-new 8)))
     (begin
@@ -145,7 +140,7 @@
         (fn (p _ sites k) (begin (trap-set! (%add code p)) (aims (fn (to) (trap-set! (%add code to))) p sites k))) at
         end 0)
       (trap-ready! code n page)
-      (let ((child (fork-now)))
+      (let ((child (os-fork)))
         (cond
           ((%lt child 0) (quit "cannot fork"))
           ((%eq child 0) (go))
@@ -168,55 +163,141 @@
 (define SYS-MOVES 25)
 (define SYS-ENDS 12780815)
 (define NOTES-BEFORE 134217728)
+(define MAC-FAULT 10)
+(define MAC-NOTE-TRAP 320)
+(define MAC-NOTE-SYS 608)
+(define MAC-NOTE-BODY 704)
+(define MAC-NOTE-DATA 16384)
+(define MAC-NOTE-WORDS
+  (quote (2847767549 2835436531 2835504117 268566451 4181724201 2839555690 3406430508 3943367071 1409288258 3544645005
+           2457667982 3544448462 1384120367 449716719 4181723760 946694673 705626673 942500369 3107991150 2597201293
+           4181724783 2020440560 4181727854 3506439633 2318467380 1896849951 1409287394 285214224 2016246256 4181727305
+           4181756213 2432701109 2839785066 3943301823 1409287139 3943367359 1409287074 4181731946 2432787051 4163533172
+           2432697674 4177537642 4181725802 3944022367 1409286816 4177531509 3107979947 3103795819 2318467744 2853045217
+           3531604066 3531606352 3556773889 1384120331 1924826123 3103785643 2318467744 2853045217 3531604130 3531606352
+           3556773889 2853503968 3531604097 4181730928 3594453504 2853438432 4181727841 3531604066 3531606352 3556773889
+           2839698421 2839630835 2831383549 3596551104 3531608416 3531604016 3556773889 3573751839 3573751839 3573751839
+           2847767549 2835436531 2835504117 268563891 4181725813 3019899541 3107990134 4177531519 4181727854 3506439633
+           2318467744 2853045217 3531604066 3531606352 3556773889 3103785654 2318467744 2853045217 3531604130 3531606352
+           3556773889 2853503968 3531604097 4181730928 3594453504 4181731956 3019899252 2432787061 4181727862 3506439828
+           4168383136 2853569505 3531603970 3531606352 3556773889 3053453140 4177537663 2839698421 2839630835 2831383549
+           3596551104 3573751839 3573751839 3573751839 268562570 2839556427 3406496045 3943432639 1409286818 3544645038
+           2457668015 3544448495 1384120368 449782288 4181723473 946760232 705691912 942565928 4181727566 3506439631
+           2318336429 3406627212 3533701166 3943563679 2593010049 2332885344 3531604066 3531606352 3556773889 3596551104
+           3573751839 3573751839 4043356191 1409286369 4043319359 1409287168 4043320383 1409287104 4043314239 1409287040
+           2847702013 2835417056 2835484642 2835552228 2852193257 2550136791 4181726185 2550136789 4181727209 2550136787
+           4181728233 2550136785 2839746532 2839678946 2839611360 2831449085 0 0 0 0 0 0 0 0 0 0 0 3531603968
+           3596551104)))
 (define (sys-end-in p end) (-> (int int) int)
   (cond
     ((%le end p) (quit "the image has no call of the system"))
     ((%eq (%and (%word p) 16777215) SYS-ENDS) p)
     (else (sys-end-in (%add p 1) end))))
+(define (sys-mac-in p end) (-> (int int) int)
+  (cond
+    ((%le end (%add p 44)) (quit "the image has no call of the system"))
+    ((if (%eq (%read 4 p) 2852127728)
+       (if (%eq (%read 4 (%add p 4)) 2852193248)
+         (if (%eq (%read 4 (%add p 28)) 3556773889) (%eq (%read 4 (%add p 40)) 3596551104) #f)
+         #f)
+       #f)
+     p)
+    (else (sys-mac-in (%add p 4) end))))
 (define (code-opened! code n) (-> (int int) int)
   (let ((copy (blank-at n)))
     (begin
       (words-same! code (%add code n) copy)
-      (os-map-file code (paged n) ALL-RIGHTS SHARED-HERE -1 0)
+      (os-map-file code (paged n) (if (%eq TARGET-OS OS-MAC) 3 ALL-RIGHTS) SHARED-HERE -1 0)
       (words-same! copy (%add copy n) code))))
 (define (sig-to! sig page at) (-> (int int int) int)
-  (let ((act (%bytes-new 32)))
-    (begin
-      (%put64 act 0 (%add page at))
-      (%put64 act 8 TRAP-FLAGS)
-      (%put64 act 16 (%add page NOTE-BACK))
-      (%syscall SYS-SIGACTION sig (os-text act) 0 8 0))))
+  (if (%eq TARGET-OS OS-MAC)
+    (let ((f (os-c-named (quote "sigaction"))) (act (%bytes-new 16)))
+      (begin
+        (if (%lt f 1) (quit "cannot find sigaction") 0)
+        (%put64 act 0 (%add page at))
+        (%put32 act 12 81)
+        (os-c f (os-ready (%cons sig (%cons act (%cons 0 (quote ()))))))))
+    (let ((act (%bytes-new 32)))
+      (begin
+        (%put64 act 0 (%add page at))
+        (%put64 act 8 TRAP-FLAGS)
+        (%put64 act 16 (%add page NOTE-BACK))
+        (%syscall SYS-SIGACTION sig (os-text act) 0 8 0)))))
 (define (sys-noted! code n page) (-> (int int int) int)
-  (let* ((end (sys-end-in code (%add code n))) (from (%sub end SYS-MOVES)))
+  (if (%eq TARGET-OS OS-MAC)
+    (let ((from (sys-mac-in code (%add code n))))
+      (begin
+        (bytes-same! from (%add from 44) (%add page MAC-NOTE-BODY))
+        (%write 4 from (%or 335544320 (%and (%shr (%sub (%add page MAC-NOTE-SYS) from) 2) 67108863)))
+        0))
+    (let* ((end (sys-end-in code (%add code n))) (from (%sub end SYS-MOVES)))
+      (begin
+        (bytes-same! from end (%add page NOTE-SYS))
+        (%write 1 from 233)
+        (%write 4 (%add from 1) (%and (%sub (%add page NOTE-SYS) (%add from 5)) OS-LOW))))))
+(define (mac-words-noted! code n lo size bits) (-> (int int int int int) int)
+  (let* ((page (os-map (%sub code (%mul 16 PAGES)) (%mul 2 PAGES) 3))
+         (data (%add page MAC-NOTE-DATA))
+         (ic (os-c-named (quote "sys_icache_invalidate")))
+         (alt (os-map 0 TRAP-ROOM 3))
+         (st (%bytes-new 24)))
     (begin
-      (bytes-same! from end (%add page NOTE-SYS))
-      (%write 1 from 233)
-      (%write 4 (%add from 1) (%and (%sub (%add page NOTE-SYS) (%add from 5)) OS-LOW)))))
-(define (words-noted! code n lo size bits) (-> (int int int int int) int)
-  (let* ((page (os-map (%sub code (%mul 16 PAGES)) PAGES 3)) (data (%add page NOTE-DATA)))
-    (begin
-      (words-to! page NOTE-CODE)
+      (if (%lt page 1) (quit (%symcat "no page " (%sys-text page))) 0)
+      (if (%lt ic 1) (quit "cannot find sys_icache_invalidate") 0)
+      (%put64 st 0 alt)
+      (%put64 st 8 TRAP-ROOM)
+      (%syscall SYS-SIGALTSTACK (os-text st) 0 0 0 0)
+      (words-to! page MAC-NOTE-WORDS)
       (%write 8 data lo)
       (%write 8 (%add data 8) size)
       (%write 8 (%add data 16) bits)
       (%write 8 (%add data 24) (blank-at (%shr size 11)))
-      (os-guard page PAGES ALL-RIGHTS)
+      (%write 4 (%add data 44) PAGE-SHIFT)
+      (%write 8 (%add data 48) PAGES)
+      (%write 8 (%add data 56) code)
+      (%write 8 (%add data 64) (%add code n))
+      (%write 8 (%add data 72) ic)
       (code-opened! code n)
       (sys-noted! code n page)
+      (os-guard page PAGES 5)
+      (os-icache-flush page PAGES)
+      (os-guard code (paged n) 5)
+      (os-icache-flush code n)
+      (sig-to! MAC-FAULT page 0)
       (sig-to! FAULT page 0)
-      (sig-to! TRAP page NOTE-TRAP)
-      (os-guard lo size 0))))
+      (sig-to! TRAP page MAC-NOTE-TRAP)
+      (os-guard lo size 0)
+      alt)))
+(define (words-noted! statics code n lo size bits) (-> (int int int int int int) int)
+  (if (%eq TARGET-OS OS-MAC)
+    (state-set! statics S-ALT (mac-words-noted! code n lo size bits))
+    (let* ((page (os-map (%sub code (%mul 16 PAGES)) PAGES 3)) (data (%add page NOTE-DATA)))
+      (begin
+        (words-to! page NOTE-CODE)
+        (%write 8 data lo)
+        (%write 8 (%add data 8) size)
+        (%write 8 (%add data 16) bits)
+        (%write 8 (%add data 24) (blank-at (%shr size 11)))
+        (os-guard page PAGES ALL-RIGHTS)
+        (code-opened! code n)
+        (sys-noted! code n page)
+        (sig-to! FAULT page 0)
+        (sig-to! TRAP page NOTE-TRAP)
+        (os-guard lo size 0)))))
 (define (used-size from) (-> (sym) int) (%shl (%shr (%add (%get64 from HEAD-HEAP) 511) 9) 3))
 (define (used-in out from go) (-> (sym sym (-> () never)) never)
   (let* ((lo (%add (%get64 from HEAD-STATICS-AT) (%mul 2 PART-GAP)))
          (size (%get64 from HEAD-HEAP))
          (len (used-size from))
          (bits (os-map-file (%sub (%get64 from HEAD-CODE-AT) NOTES-BEFORE) (paged (%add len 64)) 3 SHARED-HERE -1 0))
-         (child (fork-now)))
+         (child (os-fork)))
     (cond
       ((%lt child 0) (quit "cannot fork"))
       ((%eq child 0)
-       (begin (words-noted! (%get64 from HEAD-CODE-AT) (%get64 from HEAD-CODE) lo (paged size) bits) (go)))
+       (begin
+         (words-noted! (%get64 from HEAD-STATICS-AT) (%get64 from HEAD-CODE-AT) (%get64 from HEAD-CODE) lo (paged size)
+           bits)
+         (go)))
       (else
         (begin
           (waited-for child KILLED-BY)
@@ -271,5 +352,5 @@
 (define (seen-each args) (-> ((seq sym)) int)
   (if (%null? args)
     (%exit 0)
-    (let ((child (fork-now)))
+    (let ((child (os-fork)))
       (if (%eq child 0) (seen-asked (one-run args)) (begin (waited-for child ANY-END) (seen-each (runs-after args)))))))

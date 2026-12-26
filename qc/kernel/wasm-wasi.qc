@@ -27,7 +27,7 @@
   (let ((cut (%find d "::" 0)))
     (if (%lt cut 0) (preopened w d d) (preopened w (%slice d 0 cut) (%slice d (%add cut 2) (%byte-len d))))))
 (define (preopened w from to) (-> (Wasi sym sym) int)
-  (let ((h (%sys-call SYS-OPENAT (list HERE (%symcat from ZERO-BYTE) (%or O-CLOEXEC O-DIRECTORY) 0))))
+  (let ((h (%sys-call SYS-OPEN (list HERE (%symcat from ZERO-BYTE) (%or O-CLOEXEC O-DIRECTORY) 0))))
     (if (%lt h 0) (trap (%symcat "cannot open the folder " from)) (fd-new w h R-ALL R-ALL to))))
 (define (preopens-in w ds) (-> (Wasi (seq sym)) int)
   (if (%null? ds)

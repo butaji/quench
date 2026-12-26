@@ -93,7 +93,8 @@
       0
       (begin
         (code! cx CODES
-          (%cons (list (list (quote %slot) (apart g) (kid at 2)) (apart (name-in-term (kid c 1)))) (code-at cx CODES)))
+          (%cons (list (op-two (quote %slot) (apart g) (kid at 2)) (apart (name-in-term (kid c 1))))
+            (code-at cx CODES)))
         0))))
 (define (part-code rows code at apart) (-> ((seq Term) sym int (-> (sym) sym)) (seq Compiled))
   (if (pair? rows)

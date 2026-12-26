@@ -10,7 +10,7 @@
       (else (short-num 0 v)))))
 (define (short-num neg v) (-> (int float) sym)
   (let* ((s (%f2sym v)) (end (sci-end s 0)) (k (sci-count end)) (e (sci-exp s end)) (gap (if (%eq k 1) 0 1)))
-    (if (if (%lt -7 e) (%lt e 21) #f) (plain-dec neg s gap k (%add e 1) "") (power-dec neg s gap k e 1))))
+    (fraction-text neg s gap k e -7 21 "" 101 1)))
 (define (shortest-digits v) (-> (float) (pair (seq int) int))
   (let ((s (%f2sym v))) (%cons (sci-digits s 0) (num-exp-at s 0))))
 (define (code-vals cs) (-> ((seq int)) (seq int)) (map (fn (c) (%sub c 48)) cs))

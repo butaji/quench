@@ -75,7 +75,8 @@
     ((not (pair? t)) acc)
     (else (fold-term (fn (x got) (us-outside own bound x got)) acc t))))
 (define (us-lift st own t ds)
-  (let ((ps (us-lives own t ds)) (c (fresh st (quote u)))) (%cons (call-of c ps) (%cons (list c (lambda-of ps t)) ds))))
+  (let ((ps (us-lives own t ds)) (c (name-new! st (quote open) (quote u))))
+    (%cons (call-of c ps) (%cons (list c (lambda-of ps t)) ds))))
 (define (us-shared st own t ds) (if (us-small? t) (%cons t ds) (us-lift st own t ds)))
 (define (us-hole x body) (bound-in x 0 body))
 (define (us-twice h) (%cons h h))
@@ -109,7 +110,7 @@
   (cond
     ((%null? as) (%cons (call-of (%car w) (rev done)) ds))
     ((if-term? (%car as))
-     (let ((x (fresh st (quote u))))
+     (let ((x (name-new! st (term-type st (caddr (%car as))) (quote u))))
        (us-go st (us-with w x) (bound-in x (%car as) (call-of (%car w) (rev-onto done (%cons x (%cdr as))))) (quote ())
          ds)))
     (else (us-call st w (%cdr as) (%cons (%car as) done) ds))))
@@ -130,7 +131,7 @@
   (cond
     ((%null? as) (us-plug k (call-of h (rev done))))
     ((kn-fetch? (%car as))
-     (let ((x (fresh st (quote u))))
+     (let ((x (name-new! st (term-type st (%car as)) (quote u))))
        (us-named st (us-twice (us-hole x (us-worded st k h (%cdr as) (%cons x done)))) (%car as))))
     (else (us-worded st k h (%cdr as) (%cons (%car as) done)))))
 (define (us-if st w c a b k ds)

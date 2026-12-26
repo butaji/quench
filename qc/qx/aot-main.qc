@@ -67,21 +67,31 @@
 (define (written f t) (if (%eq? 0 (%sys-write f t)) "" (%symcat "cannot write " f)))
 (define (first-error steps)
   (if (pair? steps) (let ((e ((%car steps)))) (if (%eq? e "") (first-error (%cdr steps)) e)) ""))
+(define (elf-alone?) (-> () truth) (if (%eq TARGET-OS OS-LINUX) (if (%eq TARGET-ARCH ARCH-X64) #t #f) #f))
 (define (whole-made whole keeps out at)
-  (first-error
-    (list (fn () (written (at "run.img") (own "aot-run")))
-      (fn () (asked-whole whole keeps (read-mix-output (must-read (at "out"))) (at "asked")))
-      (fn () (ran (list EXE (at "run.img") (at "asked") (at "made"))))
-      (fn () (told-whole (read-mix-output (must-read (at "made"))) (must-read (at "lower.img")) (at "whole.in")))
-      (fn () (ran (list EXE (at "lower.img") (at "whole.in") (at "whole.raw"))))
-      (fn () (ran (list (at "runtime.img.keep") "alone" (at "whole.raw") (at "whole.img"))))
-      (fn () (let ((r (program! out (must-read (at "whole.img"))))) (if (%eq? r 0) "" (%sys-text r)))))))
+  (let ((elf? (elf-alone?)))
+    (first-error
+      (list (fn () (written (at "run.img") (own "aot-run")))
+        (fn () (asked-whole whole keeps (read-mix-output (must-read (at "out"))) (at "asked")))
+        (fn () (ran (list EXE (at "run.img") (at "asked") (at "made"))))
+        (fn () (told-whole (read-mix-output (must-read (at "made"))) (must-read (at "lower.img")) (at "whole.in")))
+        (fn () (ran (list EXE (at "lower.img") (at "whole.in") (at "whole.raw"))))
+        (fn ()
+          (ran
+            (if elf?
+              (list (at "runtime.img.keep") "alone" (at "whole.raw") (at "whole.img"))
+              (list (at "runtime.img.keep") "as" "ready.img" (at "whole.raw") (at "whole.img")))))
+        (fn ()
+          (if elf?
+            (let ((r (program! out (must-read (at "whole.img"))))) (if (%eq? r 0) "" (%sys-text r)))
+            (packed-out out (list (list "*" (must-read (at "whole.img")))))))))))
 (define (packed-out out texts) (let ((r (pack-texts! out (own "aot-seed") texts))) (if (%eq? r 0) "" (%sys-text r))))
 (define (asked-whole whole keeps output to)
   (match output
     ((RejectedMix why) why)
     ((FromMix r)
-     (written to (cat (list "(" whole " " (%sys-show (p1-entry (GIVEN) r)) " " keeps " " (own "aot-alone") ")"))))))
+     (let ((entry (if (elf-alone?) (own "aot-alone") "(fn (whole) (fn () (whole (quote ()))))")))
+       (written to (cat (list "(" whole " " (%sys-show (p1-entry (GIVEN) r)) " " keeps " " entry ")")))))))
 (define (told-whole output by to)
   (match output
     ((RejectedMix why) why)
@@ -104,8 +114,10 @@
             keeps)))
       (fn ()
         (packed-out out
-          (%cons (list "*" (must-read (at "whole.img")))
-            (map (fn (part) (list part (own part))) (texts-needed home lang (at "whole.img.parts")))))))))
+          (let ((image (must-read (at "whole.img"))))
+            (%cons (list "*" image)
+              (map (fn (part) (list part (asked-files (own part) image)))
+                (texts-needed home lang (at "whole.img.parts"))))))))))
 (define (whole-or-cut home lang by keeps names out at)
   (let ((whole (if (%eq? by "") (quote ()) (%sys-own by))))
     (if (%null? whole) (cut-made home lang (list keeps names) out at) (whole-made whole keeps out at))))
@@ -129,7 +141,7 @@
                         (runtime-jobs home (match given ((Given _ _ _ _ a _) a)) (at "runtime.img") keep))))
                   (fn ()
                     (match given ((Given _ by keeps names _ _) (whole-or-cut home lang by keeps names out at))))))))
-        (begin (drop-folder dir) (if (%eq? e "") 0 (fail e))))
+        (begin (remove-dir dir) (if (%eq? e "") 0 (fail e))))
       (fail "no memory for its own programs"))))
 (define (texts-needed home lang parts) (-> (sym sym sym) (seq sym))
   (cond
