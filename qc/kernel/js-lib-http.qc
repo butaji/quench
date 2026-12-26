@@ -155,18 +155,29 @@
   (match kit
     ((Kit r _ request reply socket _)
      (match ask
-       ((Ask method target minor fs body _)
+       ((Ask method target version fs body whole _)
         (let* ((wire (socket-of socket c))
                (q
-                 (filled (Incoming (%load request 1) body #f #f #f #f) request
-                   (list method target (if (%eq minor 1) "1.1" "1.0") 1 minor (headers-object r fs)
-                     (mkarray-in r (concat-map (fn (f) (match f ((Field _ name v) (list name v)))) fs)) #t #f wire)))
+                 (filled (Incoming (%load request 1) body #f #f #f (not whole)) request
+                   (list method target version (%sub (%symbyte version 0) 48) (%sub (%symbyte version 2) 48)
+                     (headers-object r fs)
+                     (mkarray-in r (concat-map (fn (f) (match f ((Field _ name v) (list name v)))) fs)) whole #f wire)))
                (rp (Reply (%load reply 1) c ask (quote ()) REPLY-NEW #f #f q)))
           (begin
             (filled rp reply (list 200 (quote ()) q #t wire))
             (put-field! Conn reply c rp)
             (event-emit server (quote request) (list q rp))
-            0)))))))
+            (if whole 0 (exchange-cut r server c rp)))))))))
+(define (exchange-cut r server c rp) (-> (Realm JSObject Conn Reply) int)
+  (changes c)
+  (cond
+    ((%eq (reply-stage rp) REPLY-NEW)
+     (begin
+       (put-field! Conn reply c (quote ()))
+       (conn-refused (cur-world) c 400)
+       (http-hears r server (quote lost) rp)))
+    ((%lt (reply-stage rp) REPLY-ENDED) (conn-close (cur-world) c))
+    (else 0)))
 (define (socket-of t c) (-> (JSObject Conn) JSObject)
   (changes c)
   (match c
@@ -299,14 +310,20 @@
   (if (%null? rows) (quote ()) (match (%car rows) ((HeadRow k _ v _) (if (%eq? k key) v (rows-find (%cdr rows) key))))))
 (define (rows-have? rows key) (-> ((seq HeadRow) sym) bool)
   (bool (any? (fn (h) (match h ((HeadRow k _ _ _) (%eq? k key)))) rows)))
-(define (rows-put! rp rows) (-> (Reply (seq HeadRow)) int)
+(define (head-open rp what) (-> (Reply sym) int)
+  (if (%eq (reply-stage rp) REPLY-NEW)
+    0
+    (js-throw
+      (coded-error (cur-realm) "ERR_HTTP_HEADERS_SENT"
+        (tjoin (list "Cannot " what " headers after they are sent to the client") EMPTY)))))
+(define (rows-put! rp what rows) (-> (Reply sym (seq HeadRow)) int)
   (changes rp)
-  (if (%eq (reply-stage rp) REPLY-NEW) (begin (put-field! Reply fields rp rows) 0) (throw-type (quote headers-sent))))
+  (begin (head-open rp what) (put-field! Reply fields rp rows) 0))
 (define (header-set rp name v) (-> (Reply JSValue JSValue) int)
   (let* ((n (to-string name)) (key (field-key n)))
     (if (%null? key)
       (throw-type (quote bad-header))
-      (rows-put! rp (app (rows-without (reply-fields rp) key) (list1 (HeadRow key n v (field-values-of v))))))))
+      (rows-put! rp "set" (app (rows-without (reply-fields rp) key) (list1 (HeadRow key n v (field-values-of v))))))))
 (define (header-more rp name v) (-> (Reply JSValue JSValue) int)
   (let* ((key (sp-lower (to-string name)))
          (had (rows-find (reply-fields rp) key))
@@ -322,11 +339,11 @@
   (match rp
     ((Reply c ask rows _ _ _ _)
      (match ask
-       ((Ask method _ minor _ _ _)
+       ((Ask method _ version _ _ _ _)
         (let* ((status (status-in (js-get rp "statusCode")))
                (said (js-get rp "statusMessage"))
                (fs (concat-map row-fields rows))
-               (new? (%eq minor 1))
+               (new? (%eq? version "1.1"))
                (none (if (%eq? method "HEAD") #t (bodiless? status)))
                (framed (if (rows-have? rows "content-length") #t (rows-have? rows "transfer-encoding")))
                (chunked
@@ -370,13 +387,15 @@
   (match rp
     ((Reply _ ask _ _ _ _ _)
      (match ask
-       ((Ask method _ _ _ _ _) (if (%eq? method "HEAD") #f (not (bodiless? (status-in (js-get rp "statusCode"))))))))))
+       ((Ask method _ _ _ _ _ _)
+        (if (%eq? method "HEAD") #f (not (bodiless? (status-in (js-get rp "statusCode"))))))))))
 (define (reply-part rp s) (-> (Reply sym) sym)
   (cond ((not (reply-body? rp)) EMPTY) ((reply-chunked rp) (chunk-text s)) (else s)))
 (define (reply-write r o v coding) (-> (Realm (class httpresponse) JSValue JSValue) bool)
   (let* ((stage (reply-stage o)) (s (if (nullish? v) (throw-type (quote not-chunk)) (chunk-bytes v coding #f))))
     (cond
-      ((%eq stage REPLY-ENDED) (throw-type (quote write-after-end)))
+      ((%eq stage REPLY-ENDED)
+       (begin (event-soon r o (quote error) (list1 (coded-error r "ERR_STREAM_WRITE_AFTER_END" "write after end"))) #f))
       ((%eq stage REPLY-LOST) #f)
       (else
         (let* ((head (if (%eq stage REPLY-NEW) (reply-head o -1) EMPTY))
@@ -405,7 +424,7 @@
          (b (flat (first (rest-of args))))
          (hs (if (str? b) (flat (first (rest-of (rest-of args)))) b)))
     (begin
-      (if (%eq (reply-stage o) REPLY-NEW) 0 (throw-type (quote headers-sent)))
+      (head-open o "write")
       (js-put o "statusCode" status #t)
       (if (str? b) (js-put o "statusMessage" b #t) b)
       (cond
@@ -427,7 +446,7 @@
       (bi1 "getHeader" 1 this-reply arg-any (fn (o n) (rows-find (fields o) (key n))))
       (bi1 "hasHeader" 1 this-reply arg-any (fn (o n) (rows-have? (fields o) (key n))))
       (bi1 "removeHeader" 1 this-reply arg-any
-        (fn (o n) (begin (rows-put! o (rows-without (fields o) (key n))) (quote ()))))
+        (fn (o n) (begin (rows-put! o "remove" (rows-without (fields o) (key n))) (quote ()))))
       (bi0 "getHeaderNames" 0 this-reply
         (fn (o) (mkarray-in r (map (fn (h) (match h ((HeadRow k _ _ _) k))) (fields o)))))
       (bi0 "getHeaders" 0 this-reply

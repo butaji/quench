@@ -35,7 +35,8 @@ const mixed = (C, n) => { let t = 0; for (let i = 0; i < n; i++) t += new C(i).a
 for (const C of [Mixed, Under]) {
   // 1500 rounds are too few to compile anything: what they cost is what the constructor costs before.
   const span = (n) => { const t = performance.now(); mixed(C, n); return performance.now() - t; };
-  const cold = span(1500);
+  // The least of three, so that a slow first run doesn't pass for the cost of a cold constructor.
+  const cold = Math.min(span(1500), span(1500), span(1500));
   same(mixed(C, 40000), C === Mixed ? 20460256 : 20459424);
   let rounds = 0;
   while (span(1500) * 3 > cold * 2) if (++rounds === 20000) throw new Error("a constructor was not compiled: " + C.name);
