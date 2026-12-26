@@ -65,8 +65,9 @@
     ((sym word) (begin (if (bare-place? (i-imm v)) (low! g d 0) (big! g d 0)) (reloc! g (%sub (g-num g GN-AT) (place-bytes (i-imm v))) #t (%load v I-NAME) (i-imm v))))
     ((func) (begin (byte! g (%or 72 (%shl (%shr d 3) 2))) (byte! g 141) (byte! g (%or (%shl (%and d 7) 3) 5)) (near! g (%load v I-NAME))))
     (else (number! g d (i-imm v)))))
-;; What an image holds lies in the first four gigabytes, so an address with no tag on it is four bytes.
-(define (bare-place? more) (-> (int) truth) (within? more -1 4294967295))
+;; What an image holds lies in the first four gigabytes, so an address with no tag on it is four bytes, but for a word of any kind.
+(define (any-word? more) (-> (int) truth) (%eq (%and more 3) 3))
+(define (bare-place? more) (-> (int) truth) (if (any-word? more) #f (within? more 0 4294967295)))
 (define (place-bytes more) (-> (int) int) (if (bare-place? more) 4 8))
 (define (low! g d k) (-> (Gx int int) int) (changes g) (begin (if (%le 8 d) (byte! g 65) 0) (byte! g (%or 184 (%and d 7))) (four! g k)))
 (define (big! g d k) (-> (Gx int int) int) (changes g) (begin (byte! g (%or 72 (%shr d 3))) (byte! g (%or 184 (%and d 7))) (bytes! g k 8)))

@@ -339,7 +339,7 @@
 ;; The law of writes. (unnoted) A word written into an object that may be older than the last collection is noted for the next one before anything collects, and before the function is left. The way there proves that the object is new,
 ;; that the value is no pointer, that nothing is noted just now, or that the note was made.
 ;; It is asked of the forms as they were printed. An address the program took apart itself, by %addr, is its own affair, and kq.old is what makes the notes.
-;; What is known on the way: the objects made since the last call that may collect, what was written where with no note yet, and what the state says was written last. The call that made room stands among the objects until another call.
+;; What is known on the way: the objects made since the last call that may collect, what was written where with no note yet, and what the state says was written last. The call that made room stands among the objects until another call; a call that gives the object stands for it.
 (data Owed (Owed (what Ins) (where Ins) (off int)))
 (data Notes (Notes (fresh (seq Ins)) (owed (seq Owed)) (at (seq Ins)) (new (seq Ins))))
 (data (NoteTab bare) (InNotes (words (block (rest (seq Notes))))))
@@ -347,7 +347,8 @@
 (define (parts-of v) (-> (Ins) (seq Ins)) (if (if (none? v) #t (%eq (%load v I-KIND) KIND-RAW)) (quote ()) (%cons v (case (i-op v) ((beside) (parts-of (i-a v))) ((iadd isub) (app (parts-of (i-a v)) (if (konst? (i-b v)) (quote ()) (parts-of (i-b v))))) (else (quote ()))))))
 (define (in-one? xs ys) (-> ((seq Ins) (seq Ins)) truth) (any? (fn (x) (is-in? x ys)) xs))
 (define (at-state? v state w) (-> (Ins int int) truth) (if (konst? (i-a v)) (%eq (%add (i-imm (i-a v)) (i-imm v)) (%add state (%mul 8 w))) #f))
-(define (makes-room? v) (-> (Ins) truth) (if (op-is? v (quote call)) (%eq? (%load v I-NAME) (quote kq.refill)) #f))
+(define (call-named? v name) (-> (Ins sym) truth) (if (op-is? v (quote call)) (%eq? (%load v I-NAME) name) #f))
+(define (makes-room? v) (-> (Ins) truth) (call-named? v (quote kq.refill)))
 (define (word? v) (-> (Ins) truth)
   (case (i-op v) ((const sym word func icmp fcmp uextend iadd isub band ishl sshr ushr imul) #f) ((bor bxor) (if (int-word? v) #f (if (word? (i-a v)) #t (word? (i-b v))))) (else (if (if (float-form? v) #t (said? v (%or KIND-KEPT KIND-NUMBER))) #f (if (%eq (%load v I-KIND) 0) #t (follow-in? (%load v I-KIND)))))))
 (define (owing? v fresh) (-> (Ins (seq Ins)) truth)
@@ -359,8 +360,8 @@
        ((load) (if (if (at-state? v state (S-CURSOR)) #t (if (at-state? v state (S-RESULT)) (any? makes-room? fresh) #f)) (Notes (%cons v fresh) owed at new) n))
        ((store) (cond ((at-state? v state (S-OLD)) (Notes fresh owed (list1 (i-c v)) new)) ((at-state? v state (S-OLD-AT)) (Notes fresh owed (%cons (i-c v) at) new)) ((at-state? v state (S-OLD-NEW)) (Notes fresh owed at (list1 (i-c v)))) ((owing? v fresh) (Notes fresh (%cons (Owed (i-c v) (i-a v) (i-imm v)) owed) at new)) (else n)))
        ((call call_indirect)
-        (if (collects? calm v) (Notes (if (makes-room? v) (list1 v) (quote ())) (quote ()) (quote ()) (quote ()))
-            (Notes (keep (fn (x) (not (op-is? x (quote call)))) fresh) (if (%eq? (%load v I-NAME) (quote kq.old)) (keep (fn (o) (not (told? o at new))) owed) owed) (quote ()) (quote ()))))
+        (if (collects? calm v) (Notes (if (if (makes-room? v) #t (call-named? v (quote kq.room))) (list1 v) (quote ())) (quote ()) (quote ()) (quote ()))
+            (Notes (keep (fn (x) (not (makes-room? x))) fresh) (if (%eq? (%load v I-NAME) (quote kq.old)) (keep (fn (o) (not (told? o at new))) owed) owed) (quote ()) (quote ()))))
        (else n)))))
 ;; A note names the value, the object and which of its slots: AT holds the slot's number, then the object.
 (define (told? o at new) (-> (Owed (seq Ins) (seq Ins)) truth)
