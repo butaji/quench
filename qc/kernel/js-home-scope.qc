@@ -17,7 +17,7 @@
 (define (add-pat-names t sh) (-> (Tree (NameMap bool)) (NameMap bool))
   (case (node-tag t)
     ((str Ident) (let ((n (bare-target t))) (if (%eq? n (quote none)) sh (nm-add sh n))))
-    ((Annot Noted Rest PropParam DefaultPat DefaultTarget Declarator) (add-pat-names (kid t 1) sh))
+    ((Noted Rest PropParam DefaultPat DefaultTarget Declarator) (add-pat-names (kid t 1) sh))
     ((PropPat PropTarget) (add-pat-names (kid t 2) sh))
     ((ArrPat ArrTarget ObjPat ObjTarget) (add-pat-names (kid t 2) (fold add-pat-names sh (kids-at t 1))))
     ((VarDecl) (add-decls-names (kids-at t 2) sh))

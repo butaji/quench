@@ -2,9 +2,9 @@
 ;; goes on as a parameter of the block.
 ;; Such a fact holds no value, only the block where the ways meet. The parameter is made when the cell is read.
 (define PARTLY-MOST 6)
-(define (partly? h) (-> (Known) truth) (none? (%load h 5)))
-(define (over-at? vs h at) (-> (Vs Known int) truth) (%eq (up-to (%load vs VS-IDOM) at (%load h 6)) (%load h 6)))
-(define (known-at vs hs h at) (-> (Vs (seq Known) Known int) (seq Known))
+(define (partly? h) (-> (PrintKnown) truth) (none? (%load h 5)))
+(define (over-at? vs h at) (-> (Vs PrintKnown int) truth) (%eq (up-to (%load vs VS-IDOM) at (%load h 6)) (%load h 6)))
+(define (known-at vs hs h at) (-> (Vs (seq PrintKnown) PrintKnown int) (seq PrintKnown))
   (if (pair? hs)
     (let ((x (%car hs)))
       (if
@@ -14,18 +14,18 @@
         (list1 x)
         (known-at vs (%cdr hs) h at)))
     (quote ())))
-(define (known-on vs w h) (-> (Vs (pair Blk Edge) Known) (seq Known))
+(define (known-on vs w h) (-> (Vs (pair Blk PrintEdge) PrintKnown) (seq PrintKnown))
   (let ((at (%load (%car w) B-AT))) (known-at vs (%load (%load vs VS-ENDS) at) h at)))
-(define (cell-of-one? h) (-> (Known) truth)
+(define (cell-of-one? h) (-> (PrintKnown) truth)
   (if (none? (%load h 0)) #f (if (none? (%load h 1)) (%eq (%and (%load h 7) 3) CELL-PLACE) #f)))
 ;; What was read or written before the ways parted can be read again on each of them.
-(define (partly-known! vs ways k) (-> (Vs (seq (pair Blk Edge)) int) int)
+(define (partly-known! vs ways k) (-> (Vs (seq (pair Blk PrintEdge)) int) int)
   (changes vs)
   (if (if (pair? ways) (pair? (%cdr ways)) #f)
     (let* ((from (%load (%load vs VS-IDOM) k))
            (rare (keep (fn (w) (%load (%car w) B-COLD)) ways))
            (usual (keep (fn (w) (not (%load (%car w) B-COLD))) ways)))
-      (if (if (pair? usual) (if (%null? (drop ways PARTLY-MOST)) (all? (fn (w) (one-way? (%car w))) rare) #f) #f)
+      (if (if (pair? usual) (if (%null? (drop ways PARTLY-MOST)) (all? (fn (w) (print-one-way? (%car w))) rare) #f) #f)
         (each
           (fn (h)
             (if
@@ -37,27 +37,27 @@
           (rev (%load (%load vs VS-ENDS) from)))
         0))
     0))
-(define (partly! vs h k) (-> (Vs Known int) int)
+(define (partly! vs h k) (-> (Vs PrintKnown int) int)
   (changes vs)
   (begin
     (%store vs VS-COUNT (%add 1 (%load vs VS-COUNT)))
     (%store vs VS-HELD
       (take
         (%cons
-          (Known (%load h 0) (%load h 1) (%load h 2) (%load h 3) (%load h 4) (no-in vs) k (%load h 7)
+          (PrintKnown (%load h 0) (%load h 1) (%load h 2) (%load h 3) (%load h 4) (no-in vs) k (%load h 7)
             (%load vs VS-COUNT))
           (%load vs VS-HELD))
         KEEP-MOST))
     0))
 ;; A rare way reads through the address that the reader has, so the address stands above every place where ways meet for
 ;; it: an equal one may stand on another way.
-(define (joins? vs h v) (-> (Vs Known Ins) truth)
+(define (joins? vs h v) (-> (Vs PrintKnown Ins) truth)
   (let ((k (%load h 6)))
     (if (%eq (up-to (%load vs VS-IDOM) (%load (%load vs VS-IDOM) k) (%load (i-a v) I-HOME)) (%load (i-a v) I-HOME))
       (all? (fn (w) (let ((e (known-on vs w h))) (if (pair? e) (if (partly? (%car e)) (joins? vs (%car e) v) #t) #t)))
         (keep (fn (w) (%load (%car w) B-SEEN)) (%load (order-at (%load vs VS-F) k) B-PREDS)))
       #f)))
-(define (joined-value! vs h v) (-> (Vs Known Ins) Ins)
+(define (joined-value! vs h v) (-> (Vs PrintKnown Ins) Ins)
   (changes vs h v)
   (let* ((k (%load h 6))
          (to (order-at (%load vs VS-F) k))
@@ -71,7 +71,7 @@
         (keep (fn (w) (%load (%car w) B-SEEN)) (%load to B-PREDS)))
       (%store to B-PARAMS (app (%load to B-PARAMS) (list1 p)))
       p)))
-(define (brought! vs w h v) (-> (Vs (pair Blk Edge) Known Ins) Ins)
+(define (brought! vs w h v) (-> (Vs (pair Blk PrintEdge) PrintKnown Ins) Ins)
   (changes vs w h v)
   (let ((e (known-on vs w h)))
     (if (pair? e)

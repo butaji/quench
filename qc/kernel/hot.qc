@@ -9,7 +9,7 @@
     (-> ((seq data) (-> () int) (-> () int) int) data))
   (fn (unit next code-at level)
     (let ((code (spec table (unit-facts names unit) level)))
-      (if (head-is? code (quote mix-error))
+      (if (head-is? code (quote refused))
         (quote ())
         (entered lower (list (quote world) (%cons (quote proven) (app helpers (rows-in links code (quote ())))) code)
           next (code-at) (next))))))
@@ -17,7 +17,7 @@
 (define (entered lower program next code at)
   (let ((low (lower program (%state) at code (quote ()))))
     (cond
-      ((head-is? low (quote print-error))
+      ((head-is? low (quote refused))
        (if (kindless-fault? (kid low 1))
          (begin (%sys-out 2 (%symcat "quench: " (%symcat (%sys-show (kid low 1)) "\n"))) (%exit 70))
          (quote ())))

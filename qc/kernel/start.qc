@@ -148,7 +148,7 @@
     (on-stack r
       (fn (u) (then (if (%eq start 0) (%enter-with (%add code n) 0 0) (%block-at 0 start)) (%add code more))))))
 (define (on-stack r go) (-> (int (-> (_) never)) int)
-  (let ((size (%sub 0 STACK-GUARD)) (big (%and (if (%lt r 4294967296) r 4294967296) size)) (low (os-map 0 big 3)))
+  (let ((size (%sub 0 STACK-GUARD)) (big (%and (if (%lt r 134217728) r 134217728) size)) (low (os-map 0 big 3)))
     (begin (os-guard low STACK-GUARD 0) (%seg-start (gc-at S-SEG-LATE) (%add low big) go 0) 0)))
 (define (value-of v apply) (-> (_ int) _) (if (%eq? (%kind v) (quote fn)) (%enter-with apply v (quote ())) v))
 (define (said w apply) (-> (_ int) never) (told (value-of w apply)))

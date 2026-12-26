@@ -621,7 +621,34 @@
   (if (%null? fs)
     t
     (let* ((d (names-get defs (%car fs))) (t2 (if (pair? d) (go defs (%car d) (%cdr d) t) t)))
-      (each-turn go (%cdr fs) (if (%eq? t2 t) defs (pt-table (loops-in t2))) t2))))
+      (each-turn go (%cdr fs)
+        (let ((m (tops-moved t t2 (quote (())))))
+          (fold (fn (e defs) (fold (fn (d defs) (names-put defs (%car d) (cadr d))) defs (loops-in e)))
+            (fold (fn (e defs) (fold (fn (d defs) (names-gone defs (%car d))) defs (loops-in e))) defs (%car m))
+            (%cdr m)))
+        t2))))
+;; What of T is gone in U and what is new there, looked for along the tops only: a top that is the same block is
+;; skipped.
+(define (tops-moved t u m)
+  (cond
+    ((%eq? t u) m)
+    ((if (tag? t (quote let)) (tag? u (quote let)) #f)
+     (tops-moved (caddr t) (caddr u) (binds-moved (cadr t) (cadr u) m)))
+    (else (%cons (%cons t (%car m)) (%cons u (%cdr m))))))
+(define (binds-moved as bs m)
+  (cond
+    ((%eq? as bs) m)
+    ((%null? as) (fold (fn (b m) (%cons (%car m) (%cons (bind-alone b) (%cdr m)))) m bs))
+    ((%null? bs) (fold (fn (a m) (%cons (%cons (bind-alone a) (%car m)) (%cdr m))) m as))
+    ((%eq? (%car (%car as)) (%car (%car bs)))
+     (binds-moved (%cdr as) (%cdr bs)
+       (if (%eq? (cadr (%car as)) (cadr (%car bs)))
+         m
+         (%cons (%cons (bind-alone (%car as)) (%car m)) (%cons (bind-alone (%car bs)) (%cdr m))))))
+    ((any? (fn (b) (%eq? (%car b) (%car (%car as)))) bs)
+     (binds-moved as (%cdr bs) (%cons (%car m) (%cons (bind-alone (%car bs)) (%cdr m)))))
+    (else (binds-moved (%cdr as) bs (%cons (%cons (bind-alone (%car as)) (%car m)) (%cdr m))))))
+(define (bind-alone b) (list (quote let) (list1 b) (quote (quote ()))))
 (define (ct-loop s defs f e t)
   (let* ((facts (sn-facts s))
          (ps (cadr e))

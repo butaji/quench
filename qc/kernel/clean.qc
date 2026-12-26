@@ -1559,7 +1559,6 @@
     (tidy body)
     (let ((x (%car (%car bs))) (e (tidy (%car (%cdr (%car bs))))))
       (if (if (%null? (%cdr bs)) (%eq? body x) 0) e (list (quote let) (list (list x e)) (tidy-let (%cdr bs) body))))))
-(define (atom? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote quote)) 1))
 (define (occ x t)
   (cond
     ((%eq? (%kind t) (quote sym)) (if (%eq? t x) 1 0))

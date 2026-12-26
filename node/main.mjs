@@ -1,23 +1,40 @@
 // Node's own lib/ on Quench: `quench node/main.mjs APP.js [ARGS]`. Every binding below is JS over one system call, $262.call.
 const H = $262, nop = () => {};
 // In development this file is an argument; the image is built at the root of the tree.
-const dev = H.read('/proc/self/cmdline').split('\0').find((a) => a.endsWith('node/main.mjs')), HERE = dev?.slice(0, -8) ?? 'node/', NODE = (dev?.slice(0, -13) ?? '') + 'tests/node/';
+const MAC = globalThis.process?.platform === 'darwin', ARCH = globalThis.process?.arch ?? 'x64', ARCH_GNU = ARCH === 'arm64' ? 'aarch64' : 'x86_64';
+const dev = H.read('/proc/self/cmdline')?.split('\0').find((a) => a.endsWith('node/main.mjs')), HERE = dev?.slice(0, -8) ?? 'node/', NODE = (dev?.slice(0, -13) ?? '') + 'tests/node/';
 // Node's files by module name. A program carries them packed: a text is unpacked when its module is compiled, and is not kept.
 const text = {}, file = (id, f) => { const t = H.own(NODE + f); if (t) Object.defineProperty(text, id, { get: () => H.own(NODE + f), enumerable: true, configurable: true }); return t; };
 const deps = [];
 (function walk(at) { for (const f of H.list(NODE + 'lib/' + at)) if (f.endsWith('.js')) deps.push(...file(at + f.slice(0, -3), 'lib/' + at + f).matchAll(/'internal\/(deps\/[\w/.-]+)'/g)); else if (!f.includes('.')) walk(at + f + '/'); })('');
 for (const [, id] of deps) if (!('internal/' + id in text)) file('internal/' + id, id + '.js');
-const K = (await import('./facts.mjs')).default((f) => H.read(f[0] === '/' ? f : NODE + f), 'x86_64', H.list(HERE).filter((f) => f.endsWith('.mjs')).map((f) => H.read(HERE + f)).join('\n'));
-const SYS = {}, N = { K, H, ids: Object.keys(text), nop, privateSymbols: 0, primordials: {} };
+const SDK = MAC ? ['/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include', '/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include', ...(H.list('/Applications') ?? []).filter((n) => n.startsWith('Xcode')).map((n) => `/Applications/${n}/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include`)].find((d) => H.read(d + '/sys/errno.h')) ?? '' : '';
+const K = (await import('./facts.mjs')).default((f) => H.read(f[0] === '/' ? f : NODE + f), ARCH_GNU, H.list(HERE).filter((f) => f.endsWith('.mjs')).map((f) => H.read(HERE + f)).join('\n'), SDK);
+const SYS = {}, N = { K, H, MAC, ARCH, ids: Object.keys(text), nop, privateSymbols: 0, primordials: {} };
 /** O, which asks MISS for a name it does not have. The proxy stands behind the object, so a name it has is read as of any object. */
 const lazy = (miss, o = {}) => Object.setPrototypeOf(o, new Proxy(Object.getPrototypeOf(o) ?? Object.create(null), { get(t, k, self) { const v = Reflect.get(t, k, self); return v !== undefined || typeof k === 'symbol' || k in t ? v : miss(k, o); } }));
 /** The system call NAME: its result, or -errno. Strings go as C strings, typed arrays as pointers, arrays of strings as NULL-ended vectors. */
-N.sys = (name, a, b, c, d, e, f) => { const n = SYS[name] ??= K.constant('__NR_' + name); return d === undefined && e === undefined ? H.call(n, a, b, c) : H.call(n, a, b, c, d, e, f); };
+const errno = () => -new Int32Array(N.mem(N.c('__error'), 4).buffer)[0];
+const macSys = {
+  exit_group: (c) => N.sys('exit', c), pread64: (fd, b, n, off) => N.sys('pread', fd, b, n, off), pwrite64: (fd, b, n, off) => N.sys('pwrite', fd, b, n, off),
+  clock_gettime: (id, spec) => { const r = N.c('clock_gettime', id === 1 ? 6 : id, spec); return r < 0 ? errno() : r; },
+  getcwd: (b, n) => N.c('getcwd', b, n) ? b.indexOf(0) + 1 : errno(),
+  fork: () => { const r = N.c('fork'); return r < 0 ? errno() : r; },
+  pipe2: (ef, f) => { const r = N.c('pipe', ef); if (r < 0) return errno(); if (f & C.O_CLOEXEC) { N.sys('fcntl', ef[0], 2, 1); N.sys('fcntl', ef[1], 2, 1); } return r; },
+  getrandom: (b, n) => N.sys('getentropy', b, n),
+  rt_sigprocmask: (how, set, old) => { const r = N.c('sigprocmask', how, set, old); return r < 0 ? errno() : r; },
+  tgkill: (pid, tid, sig) => N.sys('kill', pid, sig),
+  utimensat: (fd, p, ts, f) => { const r = N.c('utimensat', fd, p, ts, f); return r < 0 ? errno() : r; },
+  ioctl: (fd, req, arg) => H.call(SYS.ioctl ??= K.constant('SYS_ioctl'), fd, req === C.TCGETS ? 0x40487413 : req === C.TCSETS ? 0x80487414 : req === C.TIOCGWINSZ ? 0x40087468 : req, arg),
+};
+let bootSys;
+N.sys = (name, a, b, c, d, e, f) => { if (bootSys) return bootSys(name); if (MAC && macSys[name]) return macSys[name](a, b, c, d, e, f); const n = SYS[name] ??= MAC ? K.constant('SYS_' + name) : K.constant('__NR_' + name); return d === undefined && e === undefined ? H.call(n, a, b, c) : H.call(n, a, b, c, d, e, f); };
 /** The address of the C function NAME of a loaded library, 0 for none; a call of it; and the address of a view's first byte. */
 const found = {}; N.at = (name) => found[name] ??= H.call(-1, name); N.c = (name, ...a) => { const at = N.at(name); if (!at) throw Object.assign(new Error(`This system has no C function ${name}`), { code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' }); return H.call(at, ...a); }; N.addr = (view) => N.c('memcpy', view, view, 0);
 /** L.NAME(...args) calls the C function NAME of the system's libraries FILES, which the dynamic loader opens at the first use, before READY. Arguments go as in N.sys; a list is an array of words. A 32-bit result is an int. */
+const macLib = (so) => { const m = /^(.+)\.so\.(\d+)$/.exec(so); if (!m) return [so]; const d = `${m[1]}.${m[2]}.dylib`; return [d, `/usr/lib/${d}`, `/opt/homebrew/lib/${d}`, `/usr/local/lib/${d}`, `/opt/homebrew/opt/openssl@3/lib/${d}`, `/usr/local/opt/openssl@3/lib/${d}`]; };
 N.library = (files, need, ready) => { let loaded; const { RTLD_NOW, RTLD_GLOBAL } = K.constants.os.dlopen, L = lazy((f) => L[f] = (...a) => {
-  if (!loaded) { for (const so of files) if (!N.c('dlopen', so, RTLD_NOW | RTLD_GLOBAL)) throw Object.assign(new Error(`Cannot load ${so}: ${need}`), { code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' }); loaded = true; ready?.(); }
+  if (!loaded) { for (const so of files) if (!(MAC ? macLib(so) : [so]).some((p) => N.c('dlopen', p, RTLD_NOW | RTLD_GLOBAL))) throw Object.assign(new Error(`Cannot load ${so}: ${need}`), { code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' }); loaded = true; ready?.(); }
   if (a.length && a[0] === undefined) throw new TypeError('Illegal invocation');
   const p = N.at(f); if (!p) throw new Error(`${files.at(-1)} has no ${f}`);
   const r = H.call(p, ...a); return r > 0x7fffffff && r <= 0xffffffff ? r | 0 : r;
@@ -88,7 +105,7 @@ const loop = N.loop = { due: 0, jobs: Infinity, timerRef: false, later: [], fds:
 const bound = (f, req, home = { frame: N.boot.frame }) => { const g = N.hooked?.(f, req) ?? f; return (...a) => { const was = N.boot.frame; N.boot.frame = home.frame; try { return g(...a); } finally { N.boot.frame = was; } }; }, homes = new WeakMap();
 N.later = (f, req) => { loop.later.push(bound(f, req)); };
 N.watch = (fd, events, f, handle) => { if (!events) { loop.fds.delete(fd); return; } if (handle && !homes.has(handle)) homes.set(handle, { frame: N.boot.frame }); loop.fds.set(fd, { fd, events, f: bound(f, undefined, homes.get(handle)), handle }); };
-const spec = new Uint32Array(4); N.now = () => { N.sys('clock_gettime', C.CLOCK_MONOTONIC, spec); return (spec[0] + spec[1] * 2 ** 32) * 1e3 + spec[2] / 1e6; };
+const spec = new Uint32Array(4); N.now = () => { N.sys('clock_gettime', MAC ? 6 : C.CLOCK_MONOTONIC, spec); return (spec[0] + spec[1] * 2 ** 32) * 1e3 + spec[2] / 1e6; };
 N.t0 = 0; let at = 0; N.tick = () => at = Math.floor(N.now() - N.t0);
 /** Runs F as libuv's callbacks run: errors go to process 'uncaughtException', then ticks and microtasks are drained. */
 N.enter = (f, ...a) => { let r; try { r = f(...a); } catch (e) { N.fatal(e, false); } N.drain(); return r; };
@@ -247,19 +264,24 @@ const HOOK = '__quench_main';
 N.main = (app) => {
   delete globalThis[HOOK];
   const list = (f) => N.dec(N.slurp('/proc/self/' + f, N.page())).split('\0').slice(0, -1), has = (f) => N.sys('access', f, C.X_OK) === 0;
-  N.t0 = N.now(); N.binding('performance'); N.milestones.fill(N.t0 * 1e6); N.milestones[0] = Date.now() * 1e3; const env = {}; for (const e of list('environ')) { const i = e.indexOf('=', 1); env[e.slice(0, i)] = e.slice(i + 1); } N.env = env;
+  const ptrAt = (p) => Number(new DataView(N.mem(p, 8).buffer).getBigUint64(0, true));
+  const selfExe = () => { if (!MAC) return N.binding('fs').readlink('/proc/self/exe'); const b = new Uint8Array(4096), sz = new Uint32Array([4096]); N.c('_NSGetExecutablePath', b, sz); return N.dec(b, 0, b.indexOf(0)); };
+  N.t0 = N.now(); N.binding('performance'); N.milestones.fill(N.t0 * 1e6); N.milestones[0] = Date.now() * 1e3; const env = {};
+  if (MAC) for (let p = ptrAt(N.c('_NSGetEnviron')), a; a = ptrAt(p); p += 8) { const e = N.cstr(a), i = e.indexOf('=', 1); if (i >= 0) env[e.slice(0, i)] = e.slice(i + 1); }
+  else for (const e of list('environ')) { const i = e.indexOf('=', 1); env[e.slice(0, i)] = e.slice(i + 1); }
+  N.env = env;
   let [me, ...args] = H.args(); if (dev || app) args.shift(); N.app = app;
   let given;
   for (let i = 0, f; !app && args[i]?.[0] === '-'; i++) if (f = /^--env-file(-if-exists)?(?:=(.*))?$/s.exec(args[i])) { const p = f[2] ?? args[++i]; try { N.binding('process_methods').loadEnvFile(p, given ??= { ...env }); } catch { const b = N.enc(`${me}: ${p}: not found${f[1] ? '. Continuing without it.' : ''}\n`); N.sys('write', 2, b, b.length); if (!f[1]) N.exit(9); } }
   N.argv0 = me; if (env.NODE_OPTIONS) options(words(env.NODE_OPTIONS)); const rest = app || args[0]?.[0] !== '-' ? args : options(args); N.execArgv = args.slice(0, args.length - rest.length); args = rest;
   // A collection comes by itself once enough was allocated.
   if (N.execArgv.some((f) => /^--expose[-_]gc$/.test(f))) Object.defineProperty(globalThis, 'gc', { __proto__: null, writable: true, configurable: true, value: function gc() { H.collect(); } });
-  N.execPath = me.includes('/') ? N.require('path').resolve(me) : (env.PATH ?? '').split(':').map((d) => d + '/' + me).find(has) ?? N.binding('fs').readlink('/proc/self/exe'); N.argv = app ? [me, N.execPath, ...args] : [me, ...args];
+  N.execPath = me.includes('/') ? N.require('path').resolve(me) : (env.PATH ?? '').split(':').map((d) => d + '/' + me).find(has) ?? selfExe(); N.argv = app ? [me, N.execPath, ...args] : [me, ...args];
   if (env.QUENCH_WORKER_FD) { // a Worker is a process of its own (message.mjs): Node's files for it go over those for the main thread, which are in the snapshot
     N.worker = { fd: +env.QUENCH_WORKER_FD, id: +env.QUENCH_WORKER_ID, name: env.QUENCH_WORKER_NAME }; for (const k of ['FD', 'ID', 'NAME']) delete env['QUENCH_WORKER_' + k];
     for (const f of ['is_not_main_thread', 'does_not_own_process_state']) start('bootstrap/switches/' + f);
   }
-  const o = N.options, tty = N.sys('ioctl', 0, C.TCGETS, new Uint8Array(64)) === 0;
+  const o = N.options, tty = MAC ? N.c('isatty', 0) === 1 : N.sys('ioctl', 0, C.TCGETS, new Uint8Array(64)) === 0;
   // v8flags (gulp, grunt) asks for V8's options and reads the lines that name one.
   const said = o['--version'] ? process.version : o['--v8-options'] && 'Options:\n' + Object.keys(K.options).filter((k) => K.options[k].type === K.constant('kV8Option')).map((k) => `  ${k}`).join('\n');
   if (said) { const b = N.enc(said + '\n'); N.sys('write', 1, b, b.length); N.exit(0); }
@@ -280,8 +302,9 @@ delete globalThis.$262;
 // Nothing of the run that builds the image may stay in it. While Node's steps run here, no call reaches the system: the folder is '', which Node reads as not asked yet, and a process has no number.
 // A step that asks for anything else stops the build.
 { const { options, argv, env, usual } = N, { call } = H, unknown = { getcwd: 1, getpid: 0, getppid: 0 }, wrong = [], asked = (o, f) => new Proxy(o, { get(t, k) { if (typeof k === 'string') f(k, t[k]); return t[k]; } });
-  H.call = (n) => { const k = Object.keys(SYS).find((k) => SYS[k] === n); if (!(k in unknown)) wrong.push(k); return unknown[k] ?? -C.ENOSYS; };
+  H.call = (n) => { const k = Object.keys(SYS).find((k) => SYS[k] === n); if (!(k in unknown)) wrong.push(k ?? n); return unknown[k] ?? -C.ENOSYS; };
+  bootSys = (k) => { if (!(k in unknown)) wrong.push(k); return unknown[k] ?? -C.ENOSYS; };
   N.argv = ['node', 'main']; N.env = asked({}, (k) => usual.env.includes(k) || usual.env.push(k)); N.options = asked(options, (k, v) => usual.options.push([k, v])); N.binding('process_methods').patchProcessObject(process);
-  usual.ahead(); Object.assign(N, { options, argv, env }); N.binding('process_methods').patchProcessObject(process); H.call = call;
+  usual.ahead(); Object.assign(N, { options, argv, env }); N.binding('process_methods').patchProcessObject(process); bootSys = undefined; H.call = call;
   if (wrong.length) throw new Error(`Node's start asks the system for ${wrong} while the image is built`); }
 if (dev) N.main(); else { N.boot.main = N.main; N.boot.keep = keep; Object.defineProperty(globalThis, HOOK, { __proto__: null, value: N.main, configurable: true }); }
