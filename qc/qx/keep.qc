@@ -45,10 +45,8 @@
 (define (REMADE) ".remade")
 (define (REMADE-ROOM) 1000000)
 (define (REMADE-MOST) 12)
-(define (question-kept! at starter img asked) (-> (str str str str) int)
-  (if (< (REMADE-ROOM) (%byte-len asked))
-    0
-    (kept-if-room! (%symcat at (REMADE)) (cat (list starter (nl) img (nl) asked)))))
+(define (question-kept! at starter img asked) (-> (str str str (or sym nil)) int)
+  (if (%null? asked) 0 (kept-if-room! (%symcat at (REMADE)) (cat (list starter (nl) img (nl) asked)))))
 (define (remade-alike? at) (-> (str) data)
   (let* ((q (text-or-empty (%sys-read (%symcat at (REMADE)))))
          (was (text-or-empty (%sys-read at)))
@@ -99,7 +97,7 @@
             (cat
               (list "(find target/qx-image -type f -mmin +" (itos (/ (TRIM-EVERY) 60000))
                 " -name '*.img.[0-9]*.[0-9]*.*' ! -name '*.turn' \\( -name '*.tmp' -o -name '*.tmp.*' -o -name '*.in' \
-                 -o -name '*.out' \\) -delete; find target/qx-printed target/qx-judged -type f -mmin +"
+                 -o -name '*.out' \\) -delete; find target/qx-printed target/qx-judged target/qx-part -type f -mmin +"
                 (itos (/ (FN-AGE) 60000)) " -delete; find target/qx-expand -type f -mmin +"
                 (itos (/ (EXPAND-AGE) 60000))
                 " -delete; find target/qx-row-memo/ target/qx-hashed target/qx-kept-runs/ " (KEEP-ROOT) " "
