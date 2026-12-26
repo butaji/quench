@@ -1468,7 +1468,7 @@
                        (let ((same (fn (x) (if (hook x) (same (step x)) x))))
                          (use (same (%add p 1)) (same (%cons p p))))
                        ((x kept 9)))))))
-        "((9))"))))
+        "(quote ((9)))"))))
 (define (lined-store-law img)
   (let* ((name (quote mix-typed-source-line))
          (request
