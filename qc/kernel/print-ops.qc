@@ -965,21 +965,21 @@
     (emit! cx (list (quote istore8) (TRUSTED) x (vl cx (list (quote iadd) p n)) (%mul 8 (STR-BYTES))))
     (emit! cx (list (quote store) (TRUSTED) (k! (tag-word (TAG-INT))) p (%mul 8 (STR-HASH))))
     x))
+(define (wide-guard! cx n size p out) (-> (PCx (or sym int) int (or sym int) sym) int)
+  (fills cx)
+  (let ((len (payload cx (text-word cx p (STR-LEN)))))
+    (if (if (int? n) (%lt -1 n) #f)
+      (guard! cx (vl cx (list (quote icmp) (quote ule) (k! (%add n size)) len)) out)
+      (begin
+        (guard! cx (vl cx (list (quote icmp) (quote ult) n len)) out)
+        (guard! cx (vl cx (list (quote icmp) (quote ule) (vl cx (list (quote iadd) n (k! size))) len)) out)))))
 (define (wide-at cx a b size go slow)
   (-> (PCx (or sym int) (or sym int) int (-> ((or sym int) sym) (or sym int)) (-> () (or sym int))) (or sym int))
   (fills cx)
   (let ((p (bx cx a)))
     (or-slow cx
       (fn (out)
-        (let* ((_ (str-guard! cx p out))
-               (n (index-or cx b out))
-               (in
-                 (guard! cx
-                   (both cx (str-in-range? cx n p)
-                     (vl cx
-                       (list (quote icmp) (quote ule) (vl cx (list (quote iadd) n (k! size)))
-                         (payload cx (text-word cx p (STR-LEN))))))
-                   out)))
+        (let* ((_ (text-guard! cx p out)) (n (index-or cx b out)) (in (wide-guard! cx n size p out)))
           (go (vl cx (list (quote iadd) p n)) out)))
       slow)))
 (define (wide-read cx size load)
