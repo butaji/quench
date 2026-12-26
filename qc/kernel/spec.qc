@@ -1476,6 +1476,7 @@
     ((tally) (tally-in (%load st R-CENSUS) (cadr e) (caddr e)))
     ((term) (hm-set (terms-at st (cadr e)) (caddr e) (cadddr e)))
     ((tick) (%store st R-NCTR (%add (%load st R-NCTR) 1)))
+    ((names-from) (%store st R-NCTR (cadr e)))
     ((pairs) (%store st R-PAIRS (cadr e)))
     ((unit) (unit-new st (cadr e) (caddr e) (cadddr e)))
     ((line) (line-new st (cadr e)))
