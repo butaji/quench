@@ -232,12 +232,12 @@
          (sa (gc-set S-ALLOCATED (gc-given-out))) (ss (gc-set S-SPENT 0)) (made (%add (gc-st S-STEPS) (gc-st S-STEP-NEW))) (st (if (%eq made 0) 0 (gc-set S-STEPS (gc-within (%sub (gc-st S-LIVE) (%sub was (gc-st S-STEPS))) made)))) (sn (gc-set S-STEP-NEW 0)) (sk (gc-set S-LOOK 0))
          (sb2 (gc-set S-BIG start))
          (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0))
-         (sc (gc-set S-SCAN start)) (sw (if all (gc-set S-SLIT (gc-loose (%sub fr lo))) 0)))
+         (sc (gc-set S-SCAN start)) (sw (gc-set S-SLIT (gc-loose (%sub (gc-st S-FRONTIER) lo)))))
      (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS))))) (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (%eq? (gc-fins) ready))))))
 (DULL-MOST 16)
 ;; The most that a program gets for what little it keeps, eight times that at the pace of Lua, and the most that two young collections lie apart while a
 ;; heap is small. So the collector's part of the time is about the same for every small heap, and one that keeps next to nothing stays small.
-(YOUNG-ROOM 4194304)
+(YOUNG-ROOM 524288)
 (gc-larger (fn (a b) (if (%lt a b) b a)))
 (gc-smaller (fn (a b) (if (%lt a b) a b)))
 (gc-few (fn (work) (%add (%mul 4 work) SMALL-ROOM)))
@@ -258,7 +258,7 @@
  (fn (minors grown spent kept room rest more)
    (if (%lt (%mul (%shr spent 12) kept) (%mul (%shr grown 12) (%add kept room)))
        (let ((n (gc-larger 1 (gc-smaller DULL-MOST (%mul 2 (gc-st S-DULL))))) (x (gc-set S-DULL n)) (y (gc-set S-ALONE n)) (z (gc-set S-MINORS 0))) 0)
-       (let ((x (gc-set S-DULL 0))) (if (if (%lt (gc-larger kept OLD-GROWN) more) #t (if (%lt rest GROW-BYTES) #t (if (%lt rest (%shr kept 2)) (%lt rest (%shr room 2)) #f))) (let ((y (gc-set S-MINORS 0))) 1) (let ((y (gc-set S-MINORS (%sub minors 1)))) 0))))))
+       (let ((x (gc-set S-DULL 0))) (if (if (%lt (gc-larger kept OLD-GROWN) more) #t (if (%lt rest GROW-BYTES) #t (if (if (%lt (%add kept (%shl room 1)) (%sub (gc-st S-FRONTIER) (gc-st S-HEAP-LO))) (%lt minors 57) #f) #t (if (%lt rest (%shr kept 2)) (%lt rest (%shr room 2)) #f)))) (let ((y (gc-set S-MINORS 0))) 1) (let ((y (gc-set S-MINORS (%sub minors 1)))) 0))))))
 (gc-older
  (fn (kept)
    (let ((k (gc-set S-KEPT kept)) (n (gc-st S-ALONE)))
@@ -761,7 +761,7 @@
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
 ;; A step that is no part of the program (a compile) runs apart: a finalizer is code of the program, so it waits until the step is over.
 ;; It borrows room as well: what it makes is dead when it ends, so a collection then has little to trace, and one in its middle has it all.
-(STEP-ROOM 4194304)
+(STEP-ROOM 524288)
 (heap-apart (fn (f) (let ((h (gc-hook)) (off (gc-set S-HOOK 0)) (was (gc-st S-GCS)) (live (gc-own-live)) (given (gc-given-out)) (used (gc-used)) (more (gc-set S-BUDGET (%add (gc-st S-BUDGET) STEP-ROOM))) (r (f)) (kept (if (%eq was (gc-st S-GCS)) 0 (gc-step-kept (%sub (gc-own-live) live) (%sub (gc-given-out) given)))) (own (gc-set S-STEP-NEW (%add (gc-st S-STEP-NEW) (gc-larger 0 (%sub (gc-used) used))))) (back (gc-repaid was)) (on (if (%ptr? h) (heap-on-ready! h) 0))) r)))
 ;; What a step made stays out of the count as long as it is there: S-STEP-NEW until the next collection, then S-STEPS, by which the program's own part did not grow. A program that asks for a full collection gets the true count.
 (gc-within (fn (n most) (gc-larger 0 (gc-smaller n most))))
@@ -807,4 +807,4 @@
 (GROW-BYTES 65536)
 (GROW-WIDE 1048576)
 (heap-on-probe! (fn (f) (%poke (gc-at S-PROBE) f)))
-(heap-cap! (fn (bytes) (gc-set S-HEAP-HI (gc-smaller (gc-st S-HEAP-HI) (%add (gc-st S-HEAP-LO) bytes)))))
+(heap-cap! (fn (bytes) (gc-set S-HEAP-HI (gc-smaller (gc-st S-HEAP-HI) (gc-larger (gc-st S-FRONTIER) (%add (gc-st S-HEAP-LO) (gc-larger bytes MIN-BUDGET)))))))
