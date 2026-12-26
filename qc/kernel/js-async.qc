@@ -149,10 +149,10 @@
          (else (pm-enqueue r (pm-rx-thunk rs #f v))))))))
 (define (pm-rx-job rx ful v) (-> (Reaction truth JSValue) _)
   (match rx
-    ((DirectReact step) (begin (guarded (fn () (begin (step v) (quote ())))) 0))
+    ((DirectReact step) (attempt (fn () (begin (step v) 0)) (fn (x) 0) (fn (why) 0)))
     ((JsReact cap h)
-     (let ((r (guarded (fn () (pm-rx-value h ful v)))))
-       (if (%null? cap) (quote ()) (if (%eq? (%car r) OK) (pm-kept cap (%cdr r)) (pm-broken cap (why-of r))))))))
+     (attempt (fn () (pm-rx-value h ful v)) (fn (x) (if (%null? cap) (quote ()) (pm-kept cap x)))
+       (fn (why) (if (%null? cap) (quote ()) (pm-broken cap (unmarked why))))))))
 (define (pm-rx-value h ful v) (-> (JSValue truth JSValue) JSValue)
   (if (%null? h) (if ful v (js-throw v)) (js-call h (quote ()) (list1 v))))
 (define (pm-cap-resolve cap x) (-> (Capability JSValue) JSValue)

@@ -1,3 +1,4 @@
+// script
 // A var in a global eval belongs to the global object itself, also when a prototype has the name.
 (0, eval)("var toString; var valueOf = 5; var fresh; function isPrototypeOf() { return 7; }");
 const own = n => Object.prototype.hasOwnProperty.call(globalThis, n);

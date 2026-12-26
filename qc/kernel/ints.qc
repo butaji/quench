@@ -104,7 +104,13 @@
     (else acc)))
 (data CallAt (CallAt (from sym) (to sym) (args (seq Expr))))
 (data Noted (Noted (given (seq sym)) (counted (seq sym)) (made (seq sym)) (calls (seq CallAt)) (in sym)))
-(define (counts? e) (-> (Expr) truth) (match e ((Lit v) (int? v)) ((Op op _) (mem? op (PREFIX-OPS))) (else #f)))
+(define (counts? e) (-> (Expr) truth)
+  (match e
+    ((Lit v) (int? v))
+    ((Op op _) (mem? op (PREFIX-OPS)))
+    ((Let _ b) (counts? b))
+    ((If _ a o) (if (counts? a) (counts? o) #f))
+    (else #f)))
 (define (tail-counts? used e) (-> ((Tab (or int sym) int) Expr) truth)
   (match e
     ((Let _ b) (tail-counts? used b))
