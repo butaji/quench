@@ -30,18 +30,22 @@
     ((arm? Var u) (link-step! st l u more))
     ((top? u) more)
     ((share-up? u) (if (or (markless? l) (idle-share? l u)) more (link-step! st l u more)))
+    (else (concrete-step! st l u more))))
+(define (concrete-step! st l u more) (-> (State Type Type Pairs) Pairs)
+  (cond
     ;; Given carries ownership only. Scalar and nominal targets cannot
     ;; consume it. Retain every structural, mutable and callable target.
     ((and (given-low? l) (plain-up? u #t)) more)
     ((if (plain-low? l) (plain-up? u (open-low? l)) #f) (met-one! st l u more))
     ((cell? u) (match l ((In _ r t) (project! st l u t more)) (else (project! st l u l more))))
-    (else
-      (match u
-        ((Tested _ t to)
-         (if (and (arm? Var to) (fixed-observation? l t))
-           (all-pairs st (observed! st l t) to #f more)
-           (link-step! st l u more)))
-        (else (link-step! st l u more))))))
+    (else (observing-step! st l u more))))
+(define (observing-step! st l u more) (-> (State Type Type Pairs) Pairs)
+  (match u
+    ((Tested _ t to)
+     (if (and (arm? Var to) (fixed-observation? l t))
+       (all-pairs st (observed! st l t) to #f more)
+       (link-step! st l u more)))
+    (else (link-step! st l u more))))
 ;; A projection has one obligation. Keep the source region on that
 ;; component and leave the unconstrained sibling untouched.
 (define (project! st l u t more) (-> (State Type Type Type Pairs) Pairs)
