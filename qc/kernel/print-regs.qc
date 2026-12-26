@@ -59,10 +59,10 @@
 (define HOST-KEEPS 36904)
 (define HOST-SAVED (quote (3 5 12 13 14 15)))
 (define INT-REGS 40943)
-(define FLOAT-REGS (if (arm64?) 3221159936 1073676288))
+(define FLOAT-REGS (if (arm64?) 4294901760 1073676288))
 (define REG-ORDER
   (if (arm64?)
-    (quote (0 1 2 6 7 8 9 10 11 3 5 15 12 16 17 18 19 20 21 22 23 24 25 26 27 28 29 31))
+    (quote (0 1 2 6 7 8 9 10 11 3 5 15 12 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31))
     (quote (0 1 2 6 7 8 9 10 11 3 5 15 12 16 17 18 19 20 21 22 23 24 25 26 27 28 29))))
 (define PRINT-FAR 1000)
 (define (RAISE) (-> () int) 281474976710656)
