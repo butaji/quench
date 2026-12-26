@@ -64,6 +64,10 @@
       (quote "1,2,3\nReferenceError Cannot access 'y' before initialization\n4\n2\nclosed\nclosed\nx1\n35 \
               33\na1\nb2\n1\nundefined\n3\n7\n1 2 2\nx y\na.ñ.\np")
       (quote out))
+    (smoke (quote js-layouts) r
+      (quote "90000 3 3 11 42 15 3 9 NaN false 3 4 got 6 106 NaN NaN NaN true true 3 x 1 3 39 5 a,b 17 1 a\n90000 3 3 \
+              11 42 15 3 9 NaN false 3 4 got 6 106 NaN NaN NaN true true 3 x 1 3 39 5 a,b 17 1 a")
+      (quote out))
     (smoke (quote js-iterate) r (quote "js iterate ok\njs iterate ok") (quote out))
     (smoke (quote js-shaped-json) r (quote "js shaped json ok\njs shaped json ok") (quote out))
     (smoke (quote js-loop-kinds) r (quote "js hot loop ok") (quote out))
