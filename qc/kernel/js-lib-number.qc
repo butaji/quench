@@ -95,7 +95,7 @@
 (define (digit-parts ax f) (-> (float (or int nil)) (pair (seq int) int))
   (cond
     ((%feq ax 0.0) (%cons (repeat-onto (if (%null? f) 1 (+ f 1)) 0 (quote ())) 0))
-    ((%null? f) (let ((sh (float-shortest ax))) (%cons (%car sh) (- (%cdr sh) 1))))
+    ((%null? f) (let ((d (shortest-digits ax))) (%cons (code-vals (%car d)) (%cdr d))))
     (else (round-parts ax f))))
 (define (digit-count f lo hi msg)
   (let ((g (if (flt? f) (if (%feq f 0.0) 0 f) f)))
