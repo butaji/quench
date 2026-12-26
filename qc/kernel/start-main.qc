@@ -13,16 +13,16 @@
               (let ((own (os-file file TO-READ)))
                 (if (%lt own 0)
                   (quit (%symcat file (%symcat ": " (os-error own))))
-                  (mapped fd (Span own 0 (size-of own) 0) (rest-of args) said))))
+                  (mapped fd (Span own 0 (size-of own) 0) (rest-of args) nothing-first said))))
              (else (quit (%symcat "this quench has no program for ." (%symcat ext " files")))))
            (match span
              ((Span _ _ _ alone)
               (cond
-                ((%eq alone 1) (mapped fd span (alone-args args) said))
-                ((starts-with? ext "aot-") (mapped fd span (rest-of args) said))
+                ((%eq alone 1) (mapped fd span (alone-args args) nothing-first said))
+                ((starts-with? ext "aot-") (mapped fd span (rest-of args) nothing-first said))
                 (else
                   (let ((sp (gc-st S-SPARE)))
-                    (mapped fd span args
+                    (mapped fd span args nothing-first
                       (fn (w apply)
                         (let ((v (value-of w apply))) (if (%eq? v ASKS-NODE) (as-node sp) (told v))))))))))))))))
 (started)

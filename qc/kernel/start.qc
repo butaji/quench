@@ -92,7 +92,8 @@
 (define (paged n) (-> (int) int) (os-paged n))
 (define (map-part at size fd off) (-> (int int int int) int)
   (begin (os-map-file at size 3 MAP-FIX-FILE fd off) (%syscall SYS-MADVISE at (paged size) ADVISE-RANDOM 0 0)))
-(define (mapped exe span args then) (-> (int Span (seq sym) (-> (_ int) never)) int)
+(define (nothing-first _) (-> (int) int) 0)
+(define (mapped exe span args first then) (-> (int Span (seq sym) (-> (int) int) (-> (_ int) never)) int)
   (match span
     ((Span fd at len alone)
      (let* ((head (if (%lt len 88) (quit "not a native image") (part fd at 88))) (own (part exe PAGES 88)))
@@ -130,6 +131,7 @@
                (state-set! base S-ARGV args)
                (state-set! base S-REST
                  (if (%lt 0 rest) (rest-block fd f5 (if (%eq alone 1) 1 2) (%add at len)) (quote ())))
+               (first base)
                (run-from code (%get64 head HEAD-START) r then)))))))))
 (define (grained-code code codes) (-> (int int) int)
   (let ((rare (%add code CODE-GRAINED)) (end (%add code codes)))

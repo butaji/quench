@@ -14,13 +14,16 @@
   (if (%eq step 2)
     (every-other xs)
     (if (%null? xs) (quote ()) (let ((h (%hash (%car xs)))) (%cons h (hashes (%cdr xs) step))))))
+(define (clear? p end) (-> (int int) truth) (if (%lt p end) (if (%eq (%word p) 0) (clear? (%add p 8) end) #f) #t))
+(define (tail-clear?) (-> () truth)
+  (let ((at (gc-st S-MOVED))) (if (%eq at 0) #f (clear? (%add (%add at 8) (gc-size (%word at))) (gc-st S-BITS)))))
 (define (told b) (-> (Held) (seq _))
   (match b
     ((Held xs hs w room key step)
      (let ((more (weighed (items 2000 (quote ())) 0)))
        (list (%lt (%sub (gc-st S-BITS) (gc-st S-BASE)) 1000000) (%lt 1000000 room) (weighed xs 0) more
          (%eq? (%sys-show (hashes xs step)) hs) (%eq? (%peek (%add (%addr w) 16)) key)
-         (%eq? (%kind (%peek (%add (%addr w) 24))) (quote list)))))))
+         (%eq? (%kind (%peek (%add (%addr w) 24))) (quote list)) (tail-clear?))))))
 (define (made gcs) (-> (int) Held)
   (let* ((on (heap-saved!)) (xs (items (if (%lt gcs 1000000) 2000 1) (quote ()))) (key (holed 7)))
     (Held xs (%sys-show (every-other xs)) (heap-weak! (Weak 1 key (items 5 (quote ()))))
