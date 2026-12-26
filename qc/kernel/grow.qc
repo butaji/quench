@@ -123,6 +123,8 @@
        0
        (all? (fn (p) (still? fx (cadr p))) (%load (%load fx TGT) (cadr t)))))
     (else 0)))
+(define (any-hot? hot i n) (-> ((block (rest int)) int int) truth)
+  (if (%lt i n) (if (%eq (%load hot i) 1) #t (any-hot? hot (%add i 1) n)) #f))
 (define (grow-stops fx n root)
   (let ((fs
           (passes fx root
@@ -130,9 +132,11 @@
               (quote ())))))
     (match (growing (passing (arr n 1) fs) n)
       ((Growth hot passed _)
-       (let ((left (passing (spread hot passed n) fs)))
-         (match (growing left n)
-           ((Growth hot _ again) (begin (stop fx hot again) (stop-rounds fx (gathered left n) left)))))))))
+       (if (any-hot? hot 0 n)
+         (let ((left (passing (spread hot passed n) fs)))
+           (match (growing left n)
+             ((Growth hot _ again) (begin (stop fx hot again) (stop-rounds fx (gathered left n) left)))))
+         (let ((left (passing (zero-block n) fs))) (stop-rounds fx (gathered left n) left)))))))
 (define (stop fx hot ps) (each (fn (p) (if (if (still? fx p) (hot? hot p) 0) (to-dyn fx p) 0)) ps))
 (define (gathered fs n)
   (let ((own (zero-block n)))
@@ -159,8 +163,11 @@
   (let ((u (%load (%load (%load fx COLS) ENCL) l)))
     (if (%eq u 0) #f (reach fx (%load (%load fx ROWS) EDGES) (list l) u))))
 (define (growing fs n)
-  (let* ((passed (passed-in fs n)) (grown (grown-of fs)))
-    (Growth (in-loops grown (groups-in passed (map (fn (e) (%car e)) grown) n) n) passed (repeats-of fs))))
+  (let ((grown (grown-of fs)))
+    (if (%null? grown)
+      (Growth (zero-block n) (arr 0 (quote ())) (repeats-of fs))
+      (let ((passed (passed-in fs n)))
+        (Growth (in-loops grown (groups-in passed (map (fn (e) (%car e)) grown) n) n) passed (repeats-of fs))))))
 (define (passed-in fs n)
   (let ((passed (arr n (quote ()))))
     (begin

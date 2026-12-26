@@ -101,7 +101,7 @@
                 (map (fn (l) (list " " l))
                   (take (rev (keep (fn (l) (< 0 (%byte-len l))) (lines-of (out-of r)))) 2))))))))))
 (define (show-zero)
-  (let* ((ix (def-index))
+  (let* ((ix (begin (each no-comment! (in-roots (FILES (quote specializer)))) (def-index)))
          (here? (fn (f) (not (has-text? "-tests/" f))))
          (fs (keep here? (qc-files "qc")))
          (fns (keep (fn (n) (here? (tbl-get ix n ""))) (tbl-keys ix)))

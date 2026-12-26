@@ -10,25 +10,42 @@
 (data Past (Past (cx int) (at int)) (Trusted (goal Goal)) (Unaided (as sym)) (Serving (as sym)))
 (data (Goal bare) (Named (name sym)) (InEval (eval Eval)) (Again (past Past)))
 (define ASKS-NODE ".node")
-(define (FOR-HOME) 131072)
 (define (defer-host-name? n) (-> (sym) truth)
   (case n
-    ((navigator Crypto CryptoKey SubtleCrypto Navigator Performance PerformanceEntry PerformanceMark PerformanceMeasure
+    ((Crypto CryptoKey SubtleCrypto Navigator Performance PerformanceEntry PerformanceMark PerformanceMeasure
        PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming fetch Request Response Headers
-       FormData WebSocket CloseEvent EventSource AbortController AbortSignal Blob File BroadcastChannel MessageEvent
-       MessagePort Buffer ByteLengthQueuingStrategy CountQueuingStrategy CompressionStream DecompressionStream
-       CustomEvent DOMException Event EventTarget ReadableByteStreamController ReadableStream ReadableStreamBYOBReader
-       ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader TextDecoderStream
-       TextEncoderStream TransformStream TransformStreamDefaultController WritableStream WritableStreamDefaultController
-       WritableStreamDefaultWriter URL URLSearchParams Storage localStorage sessionStorage atob btoa structuredClone)
+       FormData WebSocket AbortController AbortSignal Blob File BroadcastChannel MessageEvent MessagePort Buffer
+       ByteLengthQueuingStrategy CountQueuingStrategy CompressionStream DecompressionStream CustomEvent DOMException
+       Event EventTarget ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest
+       ReadableStreamDefaultController ReadableStreamDefaultReader TextDecoderStream TextEncoderStream TransformStream
+       TransformStreamDefaultController WritableStream WritableStreamDefaultController WritableStreamDefaultWriter URL
+       URLSearchParams atob btoa structuredClone)
      #t)
     (else #f)))
 (define (hard-host-name? n) (-> (sym) truth)
   (case n
     ((console process require module exports readFileSync setImmediate clearImmediate __filename __dirname performance
-       global crypto MessageChannel WebAssembly)
+       global crypto MessageChannel WebAssembly navigator)
      #t)
     (else #f)))
+(define (standard-name? n) (-> (sym) truth)
+  (case n
+    ((eval print globalThis encodeURI encodeURIComponent decodeURI decodeURIComponent escape unescape parseInt
+       parseFloat isNaN isFinite Boolean Object Function Error EvalError RangeError ReferenceError SyntaxError TypeError
+       URIError AggregateError Array String Number Math Date Promise Map Set WeakMap WeakSet WeakRef
+       FinalizationRegistry Symbol Iterator SuppressedError DisposableStack AsyncDisposableStack Reflect Proxy Intl
+       ArrayBuffer SharedArrayBuffer Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array
+       Uint32Array Float32Array Float64Array BigInt64Array BigUint64Array Float16Array DataView Atomics $262 JSON RegExp
+       Temporal ShadowRealm console performance process BigInt)
+     #t)
+    (else #f)))
+(define (extra-global? n) (-> (sym) truth)
+  (case n
+    ((Infinity NaN undefined TextEncoder TextDecoder setTimeout clearTimeout setInterval clearInterval queueMicrotask)
+     #t)
+    (else #f)))
+(define (known-global? n) (-> (sym) truth)
+  (if (standard-name? n) #t (if (host-name? n) #t (if (shell-name? n) #t (extra-global? n)))))
 (define (wrapper-name? n) (-> (sym) truth) (case n ((module exports require __filename __dirname) #t) (else #f)))
 (define (tracked-builtin? n) (-> (sym) truth)
   (case n
@@ -39,10 +56,9 @@
   (case n ((load loadString read readFile readbuffer printErr runString $262) #t) (else #f)))
 (define (host-name? n) (-> (sym) truth) (if (hard-host-name? n) #t (defer-host-name? n)))
 (define (later-keep-name? n) (-> (sym) truth)
-  (if (host-name? n) #t (if (shell-name? n) #t (if (%eq? n (quote eval)) #t (%eq? n (quote Function))))))
-(define (guarded-undef? n) (-> (sym) truth)
-  (case n ((window document define module exports __THREE_DEVTOOLS__) #t) (else #f)))
-(define (bare-undef? n) (-> (sym) truth) (case n ((print window document define __THREE_DEVTOOLS__) #t) (else #f)))
+  (if (host-name? n) #t (if (shell-name? n) #t (case n ((eval Function globalThis) #t) (else #f)))))
+(define (guarded-undef? n) (-> (sym) truth) (case n ((window document define module exports) #t) (else #f)))
+(define (bare-undef? n) (-> (sym) truth) (case n ((print window document define) #t) (else #f)))
 (define (error-ctor? n) (-> (sym) truth)
   (case n ((Error TypeError RangeError ReferenceError SyntaxError URIError EvalError AggregateError) #t) (else #f)))
 (data (Types list) ((NoTypes = no-types)) ((NamesTyped = names-typed) (nums (NameMap bool)) (rows (NameMap bool))))

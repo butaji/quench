@@ -47,5 +47,7 @@
     (if (if (pair? e) (if (%eq (%addr (%cdr e)) (%addr v)) (%eq? (%cdr e) v) #f) #f)
       m
       (map-put m k (%cons (%cons x v) (if (pair? es) (if (%eq? (%car (%car es)) x) (%cdr es) es) es))))))
+(define (names-gone m x)
+  (let ((k (name-key x))) (map-put m k (keep (fn (e) (not (%eq? (%car e) x))) (map-get m k (quote ()))))))
 (define (names-set xs) (fold (fn (x m) (names-put m x 1)) (quote ()) xs))
 (define (reads-slot? h) (case h ((%load %slot) #t) (else #f)))
