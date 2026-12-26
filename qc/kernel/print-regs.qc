@@ -116,7 +116,7 @@
 ;; What an instruction reads, without a list of it.
 (define (each-read go g v)
   (case (i-op v)
-    ((load store)
+    ((load store fill)
      (begin
        (each-read-of go g (i-a v))
        (each-read-of go g (i-b v))
@@ -164,7 +164,7 @@
 (define (spots! g vs k acts writes) (-> (Gx (seq Ins) int int int) int)
   (changes vs)
   (if (pair? vs)
-    (let* ((v (%car vs)) (store (op-is? v (quote store))) (call (call-form? v)))
+    (let* ((v (%car vs)) (store (case (i-op v) ((store fill) #t) (else #f))) (call (call-form? v)))
       (begin
         (%store v I-SPOT k)
         (%store v I-BEFORE acts)
