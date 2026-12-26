@@ -30,7 +30,7 @@
   (changes r)
   (cond
     ((if (whole-now? a) (whole-now? b) #f) (if (same-whole? r a b) 1 0))
-    ((if (same-val? a b) (%eq (%and (%car (fact-of r cx a)) RK-FLOAT) 0) #f) 1)
+    ((if (run-same-val? a b) (%eq (%and (%car (fact-of r cx a)) RK-FLOAT) 0) #f) 1)
     ((nothing? (fact-meet (fact-of r cx a) (fact-of r cx b))) 0)
     (else -1)))
 (define (same-whole? r a b) (-> (Run RVal RVal) truth)
@@ -40,7 +40,7 @@
     ((Fun _ _ _ _ _) (match b ((Fun _ _ _ _ _) (%eq? (fn-key r a) (fn-key r b))) (else #f)))
     ((At p i)
      (match b ((At q j) (if (%eq i j) (if (%null? p) (%null? q) (if (%null? q) #f (same-whole? r p q))) #f)) (else #f)))
-    (else (same-val? a b))))
+    (else (run-same-val? a b))))
 (define (does r cx h vs at) (-> (Run Cx sym (seq RVal) sym) RVal)
   (changes r cx)
   (op-cases! r cx h vs at (does-one r cx h vs at)))
@@ -115,43 +115,43 @@
             (plain! r cx (quote %slice) vs))
           (plain! r cx (quote %slice) vs)))
       (plain! r cx (quote %slice) vs))))
+(define (hosted-now h vs) (-> (sym (seq RVal)) (or nil (pair data nil)))
+  (let ((a (if (%eq? h (quote %symbytes)) (quoted-of (nth-val vs 0)) (atom-datum (nth-val vs 0))))
+        (b (atom-datum (nth-val vs 1)))
+        (n (len vs)))
+    (cond
+      ((not (if (hosted? h) (pair? a) #f)) (quote ()))
+      ((%eq n 1) (host-value h (%car a) 0))
+      ((if (pair? b) (%eq n 2) #f) (host-value h (%car a) (%car b)))
+      (else (quote ())))))
+(define (adds-nothing? h b) (-> (sym (or nil (pair int nil))) truth)
+  (if (pair? b) (if (%eq (%car b) 0) (case h ((%shl %shr %or %xor) #t) (else #f)) #f) #f))
+(define (says-again? h f) (-> (sym RFact) truth)
+  (case h ((%said-int) (only-int? f)) ((%said-float) (same-fact? f (list1 RK-FLOAT))) (else #f)))
 (define (does-plain r cx h vs) (-> (Run Cx sym (seq RVal)) RVal)
   (changes r cx)
-  (let* ((a (if (%eq? h (quote %symbytes)) (quoted-of (nth-val vs 0)) (atom-datum (nth-val vs 0))))
-         (b (atom-datum (nth-val vs 1)))
-         (one (%eq (len vs) 1))
-         (z
-           (if (if (hosted? h) (pair? a) #f)
-             (if one
-               (host-value h (%car a) 0)
-               (if (pair? b) (if (%eq (len vs) 2) (host-value h (%car a) (%car b)) (quote ())) (quote ())))
-             (quote ()))))
+  (let ((z (hosted-now h vs)) (x (nth-val vs 0)))
     (cond
       ((pair? z) (Atom (%car z)))
-      ((if (pair? b) (if (int? (%car b)) (if (%eq (%car b) 0) (case h ((%shl %shr %or %xor) #t) (else #f)) #f) #f) #f)
-       (nth-val vs 0))
-      ((if one
-         (case h
-           ((%said-int) (only-int? (fact-of r cx (nth-val vs 0))))
-           ((%said-float) (same-fact? (fact-of r cx (nth-val vs 0)) (list1 RK-FLOAT)))
-           (else #f))
-         #f)
-       (nth-val vs 0))
+      ((adds-nothing? h (int-atom (nth-val vs 1))) x)
+      ((if (%eq (len vs) 1) (says-again? h (fact-of r cx x)) #f) x)
       (else (plain! r cx h vs)))))
+(define (shift-place r cx h x y a b vs)
+  (-> (Run Cx sym RVal RVal (or nil (pair int nil)) (or nil (pair int nil)) (seq RVal)) RVal)
+  (changes r cx)
+  (match x
+    ((At p i) (if (pair? b) (At p (if (%eq? h (quote %add)) (%add i (%car b)) (%sub i (%car b)))) (plain! r cx h vs)))
+    (else
+      (match y
+        ((At p i) (if (if (pair? a) (%eq? h (quote %add)) #f) (At p (%add i (%car a))) (plain! r cx h vs)))
+        (else (does-plain r cx h vs))))))
 (define (does-shift r cx h x y vs) (-> (Run Cx sym RVal RVal (seq RVal)) RVal)
   (changes r cx)
   (let ((a (int-atom x)) (b (int-atom y)))
     (cond
       ((if (pair? b) (%eq (%car b) 0) #f) x)
-      ((if (pair? a) (if (%eq (%car a) 0) (%eq? h (quote %add)) #f) #f) y)
-      (else
-        (match x
-          ((At p i)
-           (if (pair? b) (At p (if (%eq? h (quote %add)) (%add i (%car b)) (%sub i (%car b)))) (plain! r cx h vs)))
-          (else
-            (match y
-              ((At p i) (if (if (pair? a) (%eq? h (quote %add)) #f) (At p (%add i (%car a))) (plain! r cx h vs)))
-              (else (does-plain r cx h vs)))))))))
+      ((if (if (pair? a) (%eq (%car a) 0) #f) (%eq? h (quote %add)) #f) y)
+      (else (shift-place r cx h x y a b vs)))))
 (define (does-null r cx x vs) (-> (Run Cx RVal (seq RVal)) RVal)
   (changes r cx)
   (let ((f (fact-of r cx x)))
@@ -221,23 +221,25 @@
 (define (does-order r cx h x y vs) (-> (Run Cx sym RVal RVal (seq RVal)) RVal)
   (changes r cx)
   (if (if (%eq? h (quote %eq)) (if (missing? r x) #t (missing? r y)) #f) (Atom 0) (does-order-told r cx h x y vs)))
+(define (same-base r cx p q) (-> (Run Cx (or nil RVal) (or nil RVal)) int)
+  (changes r)
+  (cond
+    ((%null? p) (if (%null? q) 1 -1))
+    ((%null? q) -1)
+    ((if (missing? r p) #t (missing? r q)) 0)
+    (else (same-one r cx p q))))
+(define (order-places r cx h p i q j vs) (-> (Run Cx sym (or nil RVal) int (or nil RVal) int (seq RVal)) RVal)
+  (changes r cx)
+  (let ((one (same-base r cx p q)) (eq (%eq? h (quote %eq))) (start (if (%eq i 0) (%eq j 0) #f)))
+    (cond
+      ((%eq one 1) (Atom (int-op h i j)))
+      ((if (if eq start #f) (%eq one 0) #f) (Atom 0))
+      ((if eq (%eq i j) #f) (if (if (%null? p) #t (%null? q)) (plain! r cx h vs) (asks-same r cx h p q vs)))
+      (else (plain! r cx h vs)))))
 (define (does-order-told r cx h x y vs) (-> (Run Cx sym RVal RVal (seq RVal)) RVal)
   (changes r cx)
   (match x
-    ((At p i)
-     (match y
-       ((At q j)
-        (let ((one
-                (if (%null? p)
-                  (if (%null? q) 1 -1)
-                  (if (%null? q) -1 (if (if (missing? r p) #t (missing? r q)) 0 (same-one r cx p q))))))
-          (cond
-            ((%eq one 1) (Atom (int-op h i j)))
-            ((if (%eq one 0) (if (%eq? h (quote %eq)) (if (%eq i 0) (%eq j 0) #f) #f) #f) (Atom 0))
-            ((if (%eq? h (quote %eq)) (if (%eq i j) (if (%null? p) #f (not (%null? q))) #f) #f)
-             (asks-same r cx h p q vs))
-            (else (plain! r cx h vs)))))
-       (else (plain! r cx h vs))))
+    ((At p i) (match y ((At q j) (order-places r cx h p i q j vs)) (else (plain! r cx h vs))))
     (else
       (let ((a (int-atom x)) (b (int-atom y)))
         (cond

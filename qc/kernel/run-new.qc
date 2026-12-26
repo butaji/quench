@@ -60,7 +60,7 @@
         (any?
           (fn (q)
             (if (%eq? (%car p) (%car q))
-              (if (%eq? (%cdr p) (%cdr q)) #t (if (unseen? (%cdr p)) #f (same-val? (%cdr p) (%cdr q))))
+              (if (%eq? (%cdr p) (%cdr q)) #t (if (unseen? (%cdr p)) #f (run-same-val? (%cdr p) (%cdr q))))
               #f))
           bs))
       as)

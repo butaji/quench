@@ -6,30 +6,26 @@
     (if (pair? e)
       (%eq (%cdr e) 1)
       (begin (tab-set t k 0) (let ((q (asks-in? r (%load l 1)))) (begin (tab-set t k (if q 1 0)) q))))))
+(define (loads-first? h es) (-> (sym (seq Code)) truth)
+  (if (if (%eq? h (quote %load)) (if (pair? es) (pair? (%cdr es)) #f) #f)
+    (match (cadr es) ((Plain v) (match v ((Atom d) (if (int? d) (%eq d 0) #f)) (else #f))) (else #f))
+    #f))
+(define (asker? r f) (-> (Run Code) truth)
+  (changes r)
+  (match f
+    ((Named x) (let ((l (tab-get (%load r RN-CODE) x))) (if (pair? l) (asks-one? r (%cdr l)) #f)))
+    (else (asks-in? r f))))
+(define (any-asks? r es) (-> (Run (seq Code)) truth) (changes r) (any? (fn (e) (asks-in? r e)) es))
 (define (asks-in? r c) (-> (Run Code) truth)
   (changes r)
   (match c
     ((Bound bs e) (if (any? (fn (b) (match b ((Bind1 _ x) (asks-in? r x)))) bs) #t (asks-in? r e)))
     ((Made l) (asks-in? r (%load l 1)))
-    ((Asks a b d) (if (asks-in? r a) #t (if (asks-in? r b) #t (asks-in? r d))))
+    ((Asks a b d) (any-asks? r (list a b d)))
     ((Shifts _ e) (asks-in? r e))
     ((Resets e) (asks-in? r e))
-    ((Does h es _)
-     (if
-       (if (%eq? h (quote %load))
-         (match (if (pair? es) (if (pair? (%cdr es)) (%car (%cdr es)) c) c)
-           ((Plain v) (match v ((Atom d) (if (int? d) (%eq d 0) #f)) (else #f)))
-           (else #f))
-         #f)
-       #t
-       (any? (fn (e) (asks-in? r e)) es)))
-    ((Calls f es)
-     (if
-       (match f
-         ((Named x) (let ((l (tab-get (%load r RN-CODE) x))) (if (pair? l) (asks-one? r (%cdr l)) #f)))
-         (else (asks-in? r f)))
-       #t
-       (any? (fn (e) (asks-in? r e)) es)))
+    ((Does h es _) (if (loads-first? h es) #t (any-asks? r es)))
+    ((Calls f es) (if (asker? r f) #t (any-asks? r es)))
     (else #f)))
 (define (few-ways? r f) (-> (Run RFact) truth)
   (if (%eq (%car f) 0)
@@ -88,7 +84,8 @@
           (let ((e (names-get y (%car row))))
             (cond
               ((not (pair? e)) m)
-              ((if (same-val? (%cdr e) (%cdr row)) (not (unseen? (%cdr row))) #f) (names-put m (%car row) (%cdr row)))
+              ((if (run-same-val? (%cdr e) (%cdr row)) (not (unseen? (%cdr row))) #f)
+               (names-put m (%car row) (%cdr row)))
               (else (told-more r (%car row) (fact-join-now (fact-of r ca (%cdr row)) (fact-of r cb (%cdr e))) m)))))
         (quote ()) (map-rows x (quote ()))))))
 (define (way-at r cx f vs) (-> (Run Cx RVal (seq RVal)) (or nil Obj))

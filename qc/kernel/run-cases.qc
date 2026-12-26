@@ -8,7 +8,7 @@
     ((Cases _ rows) (let ((f (fact-of r cx (case-owner r cx k)))) (keep (fn (p) (mem? (%car p) (%cdr f))) rows)))))
 (define (one-case rows) (-> (CaseRow) (or nil RVal))
   (if (pair? rows)
-    (let ((v (%cdr (%car rows)))) (if (all? (fn (p) (same-val? v (%cdr p))) (%cdr rows)) v (quote ())))
+    (let ((v (%cdr (%car rows)))) (if (all? (fn (p) (run-same-val? v (%cdr p))) (%cdr rows)) v (quote ())))
     (quote ())))
 (define (settled-case r cx v) (-> (Run Cx RVal) RVal)
   (changes r)

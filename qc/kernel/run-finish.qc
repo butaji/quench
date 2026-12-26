@@ -38,6 +38,9 @@
 (define (fresh-names w n) (-> (Own1 int) (seq sym))
   (changes w)
   (if (%lt 0 n) (let ((x (next-name! w "e%u%"))) (%cons x (fresh-names w (%sub n 1)))) (quote ())))
+(define (apart-head w env h) (-> (Own1 localnames data) rterm)
+  (changes w)
+  (if (sym? h) (let ((e (assoc-name h env))) (if (pair? e) (%cdr e) (head-now w h))) (apart-term w env h)))
 (define (apart-term w env t) (-> (Own1 localnames data) rterm)
   (changes w)
   (cond
@@ -55,11 +58,7 @@
          (let* ((x (name-or-none (kid t 1))) (y (bound-name! w x)))
            (list (quote shift) y (apart-term w (%cons (%cons x y) env) (kid t 2)))))
         ((let) (apart-let w env (all-kids (kid t 1)) (kid t 2)))
-        (else
-          (call-of
-            (let ((h (%car t)))
-              (if (sym? h) (let ((e (assoc-name h env))) (if (pair? e) (%cdr e) (head-now w h))) (apart-term w env h)))
-            (map (fn (x) (apart-term w env x)) (all-kids (%cdr t)))))))))
+        (else (call-of (apart-head w env (%car t)) (map (fn (x) (apart-term w env x)) (all-kids (%cdr t)))))))))
 (define (apart-fn w env t) (-> (Own1 localnames data) rlam)
   (changes w)
   (let ((in (bound-names w (names-in (kid t 1)) env)))
@@ -164,6 +163,15 @@
     (if (pair? ys) (if (if (sym? (%car xs)) (%eq? (%car xs) (%car ys)) #f) (same-names? (%cdr xs) (%cdr ys)) #f) #f)
     (%null? ys)))
 (define (names-by to t) (-> (TermTab data) data) (back-in to (tab-new 8) t))
+(define (root-told! x v fns calls is to) (-> (sym data MarkTab TermTab TermTab TermTab) int)
+  (changes calls is to)
+  (let ((y (back-in (tab-new 8) fns v)))
+    (begin
+      (if (sym? y) (tab-set calls x y) (begin (tab-set is x v) (if (marked1? fns x) (tab-set to x (own-name x)) 0)))
+      0)))
+(define (row-back to fns b) (-> (TermTab MarkTab data) data)
+  (let ((v (cadr b)) (x (name-or-none (names-by to (row-name-now b)))))
+    (list x (if (made-fn? v) (list (quote fn) (kid v 1) (back-in to fns (kid v 2))) v))))
 (define (finished-whole made kept) (-> (data (seq sym)) data)
   (let* ((rows (rows-in made))
          (main (body-in made))
@@ -185,21 +193,9 @@
               (is (tab-new 1024))
               (calls (tab-new 1024))
               (_ (each (fn (b) (if (int? (cadr b)) (tab-set calls (row-name-now b) (cadr b)) 0)) rows))
-              (_
-                (map2
-                  (fn (x v)
-                    (let ((y (back-in (tab-new 8) fns v)))
-                      (if (sym? y)
-                        (tab-set calls x y)
-                        (begin (tab-set is x v) (if (marked1? fns x) (tab-set to x (own-name x)) 0)))))
-                  roots (all-kids vs))))
+              (_ (map2 (fn (x v) (root-told! x v fns calls is to)) roots (all-kids vs))))
          (list (quote let)
-           (app
-             (map
-               (fn (b)
-                 (let ((v (cadr b)) (x (name-or-none (names-by to (row-name-now b)))))
-                   (list x (if (made-fn? v) (list (quote fn) (kid v 1) (back-in to fns (kid v 2))) v))))
-               done)
+           (app (map (fn (b) (row-back to fns b)) done)
              (app
                (concat-map
                  (fn (x)

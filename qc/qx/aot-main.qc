@@ -106,6 +106,9 @@
         (packed-out out
           (%cons (list "*" (must-read (at "whole.img")))
             (map (fn (part) (list part (own part))) (texts-needed home lang (at "whole.img.parts")))))))))
+(define (whole-or-cut home lang keeps names out at)
+  (let ((whole (%sys-own (%symcat "aot-whole-" home))))
+    (if (%null? whole) (cut-made home lang (list keeps names) out at) (whole-made whole keeps out at))))
 (define (aot file out)
   (let* ((lang (language file))
          (given (home-and-inputs lang file))
@@ -126,12 +129,7 @@
                     (ran-together
                       (%cons (list EXE (%symcat ".aot-compiler-" lang) (at "in") (at "out"))
                         (runtime-jobs home (match given ((Given _ _ _ a _) a)) (at "runtime.img")))))
-                  (fn ()
-                    (let ((whole (%sys-own (%symcat "aot-whole-" home))))
-                      (let ((keeps (match given ((Given _ k _ _ _) k))))
-                        (if (%null? whole)
-                          (cut-made home lang (match given ((Given _ k ns _ _) (list k ns))) out at)
-                          (whole-made whole keeps out at)))))))))
+                  (fn () (match given ((Given _ keeps names _ _) (whole-or-cut home lang keeps names out at))))))))
         (begin (ran-one (list "rm" "-r" dir) (HANG-MS)) (if (%eq? e "") 0 (fail e))))
       (fail made))))
 (define (texts-needed home lang parts) (-> (sym sym sym) (seq sym))
