@@ -96,7 +96,7 @@
 (define (entered-here! g) (-> (Gx) int) (changes g) (g-num! g GN-PUT-AT -1))
 (define (a64-float-op op) (-> (sym) int)
   (case op ((fadd) 509618176) ((fmul) 509609984) ((fsub) 509622272) (else 509614080)))
-(define (float-op op) (-> (sym) int) (case op ((fadd) 3928) ((fmul) 3929) ((fsub) 3932) (else 3934)))
+(define (print-float-op op) (-> (sym) int) (case op ((fadd) 3928) ((fmul) 3929) ((fsub) 3932) (else 3934)))
 (define (a64-alu-op op) (-> (sym) int)
   (case op
     ((iadd) 2332033024)
@@ -549,7 +549,7 @@
     (let* ((turn (if (case op ((fadd fmul) #t) (else #f)) (better-second? (i-a v) (i-b v)) #f))
            (y (second! g v (if turn (i-a v) (i-b v))))
            (x (get-reg! g (if turn (i-b v) (i-a v)))))
-      (enc! g 242 #f (float-op op) (in-place! g v x) y #f))))
+      (enc! g 242 #f (print-float-op op) (in-place! g v x) y #f))))
 (define (unary-code! g v op) (-> (Gx Ins sym) int)
   (changes g v)
   (if (arm64?)
@@ -688,7 +688,7 @@
       (let ((from
               (cond
                 ((folded? x) (place-of! g x))
-                ((if (remade? g x) #t (has-reg? x)) (AtReg (get-reg! g x)))
+                ((if (print-remade? g x) #t (has-reg? x)) (AtReg (get-reg! g x)))
                 (else (slot-place (slot-loc (slot-of! g x)))))))
         (begin
           (done! g v)
@@ -1003,7 +1003,7 @@
            (more (operand-moves! g (%cdr xs) (%cdr rs))))
       (app m more))
     (quote ())))
-(define (called-name v) (-> (Ins) sym)
+(define (print-called-name v) (-> (Ins) sym)
   (if (op-is? v (quote call)) (%load v I-NAME) (if (op-is? (i-a v) (quote func)) (%load (i-a v) I-NAME) "")))
 (define (call-moves! g v own through) (-> (Gx Ins truth truth) (seq Move))
   (changes g)
@@ -1014,7 +1014,7 @@
 (define (tail! g v b) (-> (Gx Ins Blk) (seq End))
   (changes g v b)
   (if (%eq (%load (%load g G-F) F-WAY) 0)
-    (let* ((name (called-name v))
+    (let* ((name (print-called-name v))
            (own (not (%eq? name "")))
            (through (if own #f (folded? (i-a v))))
            (all (call-moves! g v own through)))
@@ -1089,7 +1089,7 @@
   (if (in-place? v) (place-code! g v b) (moved-call! g v b)))
 (define (moved-call! g v b) (-> (Gx Ins Blk) int)
   (changes g v b)
-  (let* ((name (called-name v))
+  (let* ((name (print-called-name v))
          (own (not (%eq? name "")))
          (through (if own #f (folded? (i-a v))))
          (all (call-moves! g v own through))

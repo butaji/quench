@@ -12,7 +12,7 @@
 (define STILL-TEXTS 3)
 (define STILL-PAIRS 4)
 (define HASH-ASCII 72057594037927936)
-(define (KIND-NAMES) (-> () (seq sym)) (list "int" "float" "ptr" "fn" "sym" (%kind (quote ())) "list"))
+(define (PRINT-KIND-NAMES) (-> () (seq sym)) (list "int" "float" "ptr" "fn" "sym" (%kind (quote ())) "list"))
 (define (paged-end n) (-> (int) int) (%and (%add n (%sub IMAGE-PAGE 1)) (%sub 0 IMAGE-PAGE)))
 (define (tagged-int n) (-> (int) int) (%or (%shl (TAG-INT) (TAG-SHIFT)) (%and n (%sub (%shl 1 (TAG-SHIFT)) 1))))
 (define (const-word n) (-> (int) int) (%or (%shl (TAG-CONST) (TAG-SHIFT)) n))
@@ -148,7 +148,7 @@
           (%cons (S-FLOAT-END) (%shl (%sub (TAG-MIN) (FLOAT-TAG)) (TAG-SHIFT))) (%cons (S-SIXTH) 0)))
       (each (fn (i) (state-word! s i (const-word (C-NIL))))
         (list (S-REFILL) (S-OVERFLOW) (S-FAR) (S-ARGV) (S-TEXTS) (S-REST) (S-HEADER) (S-RAN)))
-      (each (fn (k) (still-text! s k)) (KIND-NAMES)))))
+      (each (fn (k) (still-text! s k)) (PRINT-KIND-NAMES)))))
 (define (image-for world) (-> (data) ImageFor)
   (cond
     ((pair? world)
@@ -171,10 +171,11 @@
 (define (numbers-put! t at ns) (-> (sym int (seq int)) int)
   (fills t)
   (if (%null? ns) 0 (begin (%put64 t at (%car ns)) (numbers-put! t (%add at 8) (%cdr ns)))))
-(define (image-of world print whole ranks dir) (-> (data int data (seq sym) sym) Image)
+(define (image-of world print program ranks dir) (-> (data int Printable (seq sym) sym) Image)
   (match (image-for world)
     ((ImageFor code given key imports kept alone)
-     (let* ((state (%add (CODE-BASE) (STATICS-GAP)))
+     (let* ((whole (match program ((Printable t) t)))
+            (state (%add (CODE-BASE) (STATICS-GAP)))
             (own (%add code (STATICS-GAP)))
             (s (still-new (if alone own given) 4096))
             (z (if alone (state-words! s) (kept-texts! s kept)))
@@ -185,7 +186,7 @@
                 (kid (kid whole 1) 1)
                 (lower-by (if (%eq? dir "") code-made (code-kept-in dir))
                   (if (%null? imports) whole (list (quote world) imports whole)) (if alone own state) at code ranks))))
-       (if (head? low (quote print-error)) (fail (kid low 1)) (image-laid s low (PlaceOf code table at print key)))))))
+       (if (head? low (quote refused)) (fail (kid low 1)) (image-laid s low (PlaceOf code table at print key)))))))
 (define (image-laid s low laid) (-> (Still data PlaceOf) Image)
   (fills s)
   (match laid
@@ -210,21 +211,31 @@
                  (%sys-show (list rows (paged-end (%add code n)) (paged-end (%add base used)) key (texts-made s 0))))
                (sym-part low 6)))))))))
 (define IMAGE-MAGIC 4059512740342811473)
-(define (image-made in dir) (-> (data sym) Image)
-  (image-of (kid in 0) (int-part in 1) (kid in 3)
-    (%cons (quote main) (map (fn (x) (name-in-term (unquoted x))) (all-kids (kid in 2)))) dir))
+;; A program the printer takes. There are two ways to one, and both are here: mix's result, and image-file! for what
+;; isn't mixed yet: qx's tools and what lies under a program. Nothing new goes that second way.
+(data Printable (Printable (term data)))
+(data Placing (Placing (world data) (print int) (ranks (seq sym)) (dir sym) (out sym)))
+(define (placing in dir out) (-> (data sym sym) Placing)
+  (Placing (kid in 0) (int-part in 1)
+    (%cons (quote main) (map (fn (x) (name-in-term (unquoted x))) (all-kids (kid in 2)))) dir out))
+(define (mixed-image! at under program) (-> (Placing data Mixed) data)
+  (match program ((Mixed t) (image-written at (Printable (list (quote let) under t))))))
 (define (unquoted x) (-> (data) data) (if (head? x (quote quote)) (kid x 1) x))
 (define (image-file! in out) (-> (sym sym) _)
-  (image-written (kid (%sys-parse (file-text in)) 0) (word-first (kids-from (%sys-args) 3)) out))
-(define (image-written in dir out) (-> (data sym sym) _)
-  (let ((made
-          (reset
-            (match (image-made in dir)
-              ((Image bytes map links parts)
-               (Done
-                 (written-all (list (%cons "" bytes) (%cons ".map" map) (%cons ".links" links) (%cons ".parts" parts))
-                   out)))))))
-    (match made ((Done v) v) ((Failed why) (%cons (quote error) (%sys-show why))))))
+  (let ((asked (kid (%sys-parse (file-text in)) 0)))
+    (image-written (placing asked (word-first (kids-from (%sys-args) 3)) out) (Printable (kid asked 3)))))
+(define (image-written at program) (-> (Placing Printable) _)
+  (match at
+    ((Placing world print ranks dir out)
+     (let ((made
+             (reset
+               (match (image-of world print program ranks dir)
+                 ((Image bytes map links parts)
+                  (list (quote printed)
+                    (written-all
+                      (list (%cons "" bytes) (%cons ".map" map) (%cons ".links" links) (%cons ".parts" parts))
+                      out)))))))
+       (if (%eq? (%car made) (quote printed)) (kid made 1) (%cons (quote error) (%sys-show (kid made 1))))))))
 (define (file-text f) (-> (sym) sym) (let ((t (%sys-read f))) (if (%null? t) (fail (list (quote cannot-read) f)) t)))
 (define (written-all fs out) (-> ((seq (pair sym sym)) sym) data)
   (cond

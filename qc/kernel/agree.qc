@@ -933,7 +933,7 @@
                  r))))
          (term (begin (%store issues 0 (quote ())) (spec-with check ann division)))
          (errors (%load issues 0)))
-    (if (%null? errors) term (list (quote mix-error) (quote unverified-cleanup) errors))))
+    (if (%null? errors) term (list (quote refused) (quote unverified-cleanup) errors))))
 (data Focus (OutsideFocus) (AcrossFocus) (InFocus (left data) (right data) (inner Focus)))
 (define (ag-alloc-let? t) (-> (data) truth)
   (if (head-is? t (quote let)) (head-is? (kid (kid (kid t 1) 0) 1) (quote %alloc)) #f))

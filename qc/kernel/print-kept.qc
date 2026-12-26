@@ -56,7 +56,7 @@
 ;; What stands in the file of a function: how long its first part is, a hash over all the rest, the first part, and the
 ;; code.
 (data Row
-  (Row (form FormKey) (read Read) (calls CallsTo) (to (seq sym)) (was (seq Was)) (code sym) (built (seq Built))
+  (Row (form FormKey) (read PrintRead) (calls CallsTo) (to (seq sym)) (was (seq Was)) (code sym) (built (seq Built))
     (make (-> () Built))))
 (cells ROW-FORM ROW-READ ROW-CALLS ROW-TO ROW-WAS ROW-CODE ROW-BUILT ROW-MAKE)
 (data Was
@@ -105,7 +105,7 @@
     (match was
       ((Was _ _ places passed to calls _ _ _ _)
        (Row k
-         (Read name places
+         (PrintRead name places
            (map (fn (p) (Passed (int-in-term (kid p 0)) (name-again ns (kid p 1)) (int-in-term (kid p 2)))) passed))
          (CallsTo name (named-again ns calls)) (named-again ns to) (list1 was) code (quote ()) make)))))
 ;; What the others say of themselves that this function hangs on.

@@ -186,7 +186,7 @@
 (define (own-only! st x p) (-> (State sym Type) Type)
   (let ((v (var! st x))) (begin (below! st v (Tested (fresh) (test! st (quote own) (fn (i) (IsOwn i))) p)) v)))
 (define (from-outside! st x t) (-> (State sym Type) Type)
-  (if (fn? (expr-at (%load st S-FNS) x))
+  (if (fun? (expr-at (%load st S-FNS) x))
     t
     (if (any? (fn (l) (pair? (blocks-in! st l))) (match t ((Var _ _ _ _ _) (lows-of t)) (else (list1 t))))
       (outside-with! st x (own-home! st t) (outside-shape st x t))
@@ -327,7 +327,7 @@
                (if (shares? bs (top-blocks st (list1 g) (quote ()) (quote ())))
                  (quote top)
                  (if (shares? bs (blocks-in! st g)) (quote inside) (quote apart)))))))
-       ((Const _ v) (named v))
+       ((Const _ v) (term-name v))
        (else (quote apart))))
     (else (if (same-type? f g) (quote top) (quote apart)))))
 (define (idle-share? l u) (-> (Type Type) truth)
