@@ -75,19 +75,51 @@
   (match row
     ((Corpus _ _ lang _ _ _ _ chunk _) (if (%null? chunk) (case tier ((run plain) (program? lang)) (else #f)) #t))))
 (define (CELLS) (concat-map cells-of (CORPORA)))
-(define (HANG-MS) 60000)
-(define (spawn js ms)
-  (let* ((limit (if (< ms (HANG-MS)) ms (HANG-MS)))
-         (cpu (%symcat (quote --cpu=) (%symcat (itos (/ (+ limit 999) 1000)) (quote :)))))
-    (ran-each (map (fn (j) (inner-job j cpu)) js) limit)))
-(define (inner-job j cpu) (-> ((seq (or sym int)) sym) (seq (or sym int)))
+(define (hosts-have? tools) (-> ((seq sym)) bool) (all? host-has? tools))
+(define (SH-SHA bits) (-> (int) sym)
+  (cat
+    (list "if command -v sha" bits "sum >/dev/null 2>&1; then H" bits "=sha" bits "sum; else H" bits "='shasum -a " bits
+      "'; fi")))
+(define (sh-sed-file expr file) (-> (sym sym) sym)
+  (cat (list "sed '" expr "' " file " > " file ".tmp && mv " file ".tmp " file)))
+(define (timeout-cmd secs) (-> (int) (seq sym))
+  (let ((s (itos (min-int secs (/ (HANG-MS) 1000)))))
+    (cond
+      ((host-has? "timeout") (list "timeout" "-s" "KILL" s))
+      ((host-has? "gtimeout") (list "gtimeout" "-s" "KILL" s))
+      (else
+        (list "python3" "-c"
+          (cat
+            (list "import subprocess,sys\ntry: sys.exit(subprocess.call(sys.argv[1:], timeout=" s
+              "))\nexcept subprocess.TimeoutExpired: sys.exit(124)")))))))
+(define (sh-timeout secs cmd) (-> (int sym) sym)
+  (let ((s (itos (min-int secs (/ (HANG-MS) 1000)))))
+    (cat
+      (list "if command -v timeout >/dev/null 2>&1; then timeout " s " " cmd
+        "; elif command -v gtimeout >/dev/null 2>&1; then gtimeout " s " " cmd
+        "; else python3 -c \"import subprocess,sys\ntry: sys.exit(subprocess.call(sys.argv[1:], timeout=" s
+        "))\nexcept subprocess.TimeoutExpired: sys.exit(124)\" " cmd "; fi"))))
+(define (spawn js ms) (-> ((seq (seq (or sym int))) int) (seq Ran))
+  (let* ((limit (min-int ms (HANG-MS))) (secs (/ (+ limit 999) 1000)))
+    (ran-each (map (fn (j) (inner-job j secs)) js) limit)))
+(define (inner-job j secs) (-> ((seq (or sym int)) int) (seq (or sym int)))
   (cond
     ((%null? j) j)
-    ((lead? (%car j)) (%cons (%car j) (inner-job (%cdr j) cpu)))
-    (else (app (list (quote prlimit) cpu (cat (list "--rss=" (HEAP-ROOM))) (quote env) (quote QX_INNER=1)) j))))
+    ((lead? (%car j)) (%cons (%car j) (inner-job (%cdr j) secs)))
+    (ON-MAC
+      (app (list "sh" "-c" (cat (list "ulimit -t " secs " 2>/dev/null || :; exec env QX_INNER=1 \"$@\"")) "qx-job") j))
+    (else
+      (app
+        (list (quote prlimit) (%symcat (quote --cpu=) (%symcat (itos secs) (quote :))) (cat (list "--rss=" (HEAP-ROOM)))
+          (quote env) (quote QX_INNER=1))
+        j))))
 (define (lead? x) (let ((s (text-or-empty x))) (if (< 0 (%byte-len s)) (= (%symbyte s (- (%byte-len s) 1)) 47) #f)))
 (define (names-of ps) (fold (fn (p t) (nm-put t (%car p) (%cdr p))) (quote ()) ps))
 (define (job-deadline-law) (-> () Law)
   (let ((r (first-ran (run-within (list (list "sleep" "0.25")) 20))))
     (Law (quote check-wall-deadline)
-      (if (and (= (status-of r) -1) (not (< (ms-of r) 20))) #t "sleep escaped the requested wall deadline"))))
+      (cond
+        ((not (= (job-limit 3600000) 60000)) "job ceiling is not one minute")
+        ((not (= (job-limit 20) 20)) "short deadline changed")
+        ((and (= (status-of r) -1) (not (< (ms-of r) 20))) #t)
+        (else "sleep escaped the requested wall deadline")))))

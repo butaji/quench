@@ -82,11 +82,10 @@
     (else
       (let ((q (cut-asked)))
         (if (%null? q)
-          (ran (asked (fn (policy args) (node-started booted parse engine policy))))
+          (ran (asked (fn (policy args) (node-started booted parse engine))))
           (cut-ready q no-needs))))))
-(define (node-started booted parse engine policy)
-  (node-main (engine-in booted (fn () (engine (heat-by policy "+")))) parse
-    (if (%null? policy) policy (hot-heat policy))))
+(define (node-started booted parse engine)
+  (node-main (engine-in booted (fn () (engine (quote ())))) parse (quote ())))
 (let ((js-start (begin (heap-saved!) (js-ready js-parser-fn))) (js-engine wasm-engine-fn))
   (if (pair? (%sys-args))
     (node-program js-start js-parser-fn js-engine)

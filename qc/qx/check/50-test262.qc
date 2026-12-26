@@ -286,7 +286,7 @@
           (list (if (%eq? v #t) (quote "PASS ") (quote "FAIL ")) (%car ps)
             (if (%eq? v #t) (text (quote ())) (%symcat (text (quote (9))) (flat-line v))) (nl)))
         (t262-lines (%cdr ps) (%cdr vs))))))
-(define (RUN-ID) (number-before-blank (%sys-read (quote /proc/self/stat))))
+(define (RUN-ID) (-> () int) (os-call (OsNo 39 172 20) (quote ())))
 (define (chosen w ws)
   (case w
     ((test262) (t262-main ws))
@@ -392,7 +392,42 @@
           (if (%null? laws)
             (chosen (%car ws) (%cdr ws))
             (let* ((a (check-on (keep (fn (w) (not (law-word? w))) ws))) (b (check-on laws))) (if (= a 0) b 1))))))))
-(begin (bundled!) (indexed!) (check-on (WORDS)))
+(define (non-law-needs-index? ws) (-> ((seq sym)) bool)
+  (if (%null? ws)
+    #f
+    (let ((w (%car ws)) (rest (%cdr ws)))
+      (if (mem? (quote test262) rest)
+        #t
+        (if (%eq? w (quote test262)) #f (if (%null? (residual-groups-for w)) #t #f))))))
+(define (needs-index? ws) (-> ((seq sym)) bool)
+  (if (%null? ws)
+    #t
+    (let ((w (%car ws)))
+      (if (law-word? w)
+        (let* ((given (if (%eq? w (quote vm)) (till-law (%cdr ws)) (quote ())))
+               (more (keep (fn (x) (not (%eq? x (quote all)))) (drop ws (+ 1 (len given))))))
+          (if (%null? more) #f (needs-index? more)))
+        (non-law-needs-index? (keep (fn (x) (not (law-word? x))) ws))))))
+(define (rows-262? ws) (-> ((seq sym)) bool)
+  (if (%null? ws)
+    #f
+    (let ((w (%car ws)))
+      (if (law-word? w)
+        (let* ((given (if (%eq? w (quote vm)) (till-law (%cdr ws)) (quote ())))
+               (more (keep (fn (x) (not (%eq? x (quote all)))) (drop ws (+ 1 (len given))))))
+          (rows-262? more))
+        (let ((non (keep (fn (x) (not (law-word? x))) ws)))
+          (if (%null? non) #f (if (mem? (quote test262) (%cdr non)) #t #f)))))))
+(define (awfy-pick? ws) (-> ((seq sym)) bool)
+  (let ((picks (keep (fn (w) (not (%eq? w (quote all)))) ws)))
+    (if (%null? picks)
+      #t
+      (if (any? (fn (w) (mem? w (quote (awfy awfy-slow awfy-long awfy-cd law bin p1-value)))) picks) #t #f))))
+(define (needs-bundle? ws) (-> ((seq sym)) bool)
+  (if (any? (fn (w) (mem? w (quote (awfy-p1 printed-laws growth-laws jones-group)))) ws)
+    #t
+    (if (rows-262? ws) #t (if (needs-index? ws) (awfy-pick? ws) #f))))
+(let ((ws (WORDS))) (begin (if (needs-bundle? ws) (bundled!) 0) (if (needs-index? ws) (indexed!) 0) (check-on ws)))
 (define (whole-start-laws) (-> () (seq Law))
   (let ((built (run-one (list (qx) "build-dev"))))
     (map

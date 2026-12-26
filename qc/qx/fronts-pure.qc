@@ -41,13 +41,14 @@
     (if (units? lang) (pure! lang (quote unit) (made-table lang)) 0)
     (out "verified")))
 (define (impure-in lang part file)
-  (let* ((border (STAGE-BORDER lang (stage-words lang part)))
+  (let* ((as (parsed-as lang))
+         (border (STAGE-BORDER as (stage-words as part)))
          (source (read-text file))
          (key
-           (kept-name (cat (list "pure-" (%sys-text lang) "-" (%sys-text part)))
-             (list (%hash source) border (pure-rows lang) (checker-tool) (bordered lang)
+           (kept-name (cat (list "pure-" (%sys-text as) "-" (%sys-text part)))
+             (list (%hash source) border (pure-rows as) (checker-tool) (bordered as)
                (hashes (in-roots (quote ("qc/shapes.qc" "qc/qx/fronts-pure.qc"))) 7))))
-         (check (fn () (stage-faults lang border (kid (quoted-text source) 1))))
+         (check (fn () (stage-faults as border (kid (quoted-text source) 1))))
          (save
            (fn (tmp)
              (let ((ls (check)))
@@ -63,23 +64,23 @@
       ((starts? "((" verified) (keep non-blank? (lines-of verified)))
       (else (fail "invalid front-end type evidence")))))
 (define (say-impure lang part file)
-  (let ((ls (impure-in lang part file)))
+  (let* ((as (parsed-as lang)) (ls (impure-in as part file)))
     (out
       (cat
         (app (map (fn (l) (cat (list l (nl)))) ls)
-          (list "impure-" (%sys-text lang) "-" (%sys-text part) " " (itos (len-from ls 0)) (nl)))))))
+          (list "impure-" (%sys-text as) "-" (%sys-text part) " " (itos (len-from ls 0)) (nl)))))))
 (define (pure! lang part file)
-  (let ((ls (impure-in lang part file)))
+  (let* ((as (parsed-as lang)) (ls (impure-in as part file)))
     (if (pair? ls)
       (fail
         (cat
           (refused ls
             (cat
-              (list "impure " (%sys-text lang) " refused: " (itos (len-from ls 0))
+              (list "impure " (%sys-text as) " refused: " (itos (len-from ls 0))
                 " staged type or effect obligations remain unproved. Compilation stopped at the following places.")))))
       0)))
 (define (STAGE-BORDER lang words)
-  (let ((parts (all-kids (front-part lang (quote parts)))))
+  (let ((parts (all-kids (front-part (parsed-as lang) (quote parts)))))
     (concat-map
       (fn (w)
         (stage-bind w

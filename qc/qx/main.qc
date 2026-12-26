@@ -221,11 +221,11 @@
   (if (pair? js) (%cons (cat (list (io-of (job-img (%car js))) "." (itos i))) (job-ios (%cdr js) (+ i 1))) (quote ())))
 (define (job-img j) (match j ((Job _ _ img _ _) img) ((Spawn l _) (in-root (cat (list "target/qx-image/" l))))))
 (define (job-argv j io)
-  (match j ((Job _ _ img _ _) (list (STARTER) img (cat (list io ".in")) (cat (list io ".out")))) ((Spawn _ argv) argv)))
+  (match j ((Job _ _ img _ _) (list (RUNNER) img (cat (list io ".in")) (cat (list io ".out")))) ((Spawn _ argv) argv)))
 (define (answer-of j io) (-> (Job sym) sym)
   (match j
     ((Job _ _ img _ _)
-     (keep-path "answer" (mixed (made-key img) (mixed (made-key (STARTER)) (%hash (read-text (cat (list io ".in"))))))))
+     (keep-path "answer" (mixed (made-key img) (mixed (made-key (RUNNER)) (%hash (read-text (cat (list io ".in"))))))))
     ((Spawn _ _) "")))
 (define (answered? j io at) (-> (Job sym sym) bool)
   (match j
@@ -246,7 +246,7 @@
           ((Spawn _ _) 0)))
       js ios)
     (let ((due (asked-now js ios)))
-      (each-pair job-ran! (ran-each (map (fn (a) (match a ((Asked j io _) (job-argv j io)))) due) 600000) due))
+      (each-pair job-ran! (ran-each (map (fn (a) (match a ((Asked j io _) (job-argv j io)))) due) (HANG-MS)) due))
     (each-pair job-done! js ios)))
 (define (job-ran! r a)
   (match a
@@ -291,7 +291,7 @@
 (define (in-prelude body)
   (let ((fs (in-roots (PRELUDE))))
     (cat
-      (list "(fn () (let (" (read-text (text-in fs 1)) (read-text (text-in fs 2)) (read-text (text-in fs 3)) ") (let ("
+      (list "(fn () (let (" (layout-text) (read-text (text-in fs 2)) (read-text (text-in fs 3)) ") (let ("
         (read-text (text-in fs 0)) ") " body ")))"))))
 (define (EXPANDER-FILE) (in-root "qc/kernel/surface.qc"))
 (define (expander-text) (read-text (EXPANDER-FILE)))
@@ -633,6 +633,9 @@
   (if (< 0 (changed-at (cat (list (IMAGES) "/" (raw-image-file lang (quote typed))))))
     (quote ())
     (list (shown-ahead "lowered" lang))))
+(define (target-mac?) (-> () truth) (match (elf-target) ((TargetTuple _ os _ _) (%eq os OS-MAC))))
+(define (target-page) (-> () int) (match (elf-target) ((TargetTuple _ _ page _) page)))
+(define (has-node?) (-> () truth) (if (target-mac?) #f (pair? (folder-names (in-root "tests/node/lib")))))
 (define (node-files) (map (fn (n) (in-root (%symcat "node/" n))) (folder-names (in-root "node"))))
 (define (main-image lang) (-> (str) str)
   (let* ((node (%eq? lang "node"))
@@ -684,7 +687,7 @@
              (prelude (one-in (read-text (own-prelude))))
              (r
                (run-image (mix-print-image)
-                 (list (list "whole" (bared (realize recipe)) names) world (fingerprint tree-text) order prelude
+                 (list (list "whole" (bared (realize recipe)) names) world (fingerprint-for #f tree-text) order prelude
                    (printed-dir! (by!)) tmp))))
         (begin
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
@@ -710,11 +713,19 @@
           (list (image-from-unit (quote guest) "-units" (build-source (Diagnostic) "guest")))
           (quote ()))))))
 (define (program-images lang) (program-pair lang (build-source (Diagnostic) lang)))
-(define (cached-image name recipe) (image-in name recipe (quote ())))
+(define (cached-image name recipe) (host-image-in name recipe (quote ())))
 (define (image-file name recipe) (cat (list name "." (itos (mixed (recipe-key recipe) (%hash (LOWERER)))) ".img")))
-(define (image-in name recipe world)
-  (image-at name (image-file name (if (%null? world) recipe (list recipe world))) recipe world))
-(define (image-at name file recipe world)
+(define (image-file-for host? name recipe) (-> (truth str data) str)
+  (if (if host? #t (host-target?))
+    (image-file name recipe)
+    (cat
+      (list name "." (itos (mixed (mixed (recipe-key recipe) (%hash (LOWERER))) (%hash (%sys-show (elf-target)))))
+        ".img"))))
+(define (image-in name recipe world) (image-in-on (by!) #f name recipe world))
+(define (host-image-in name recipe world) (image-in-on (by-host!) #t name recipe world))
+(define (image-in-on by host? name recipe world)
+  (image-at by host? name (image-file-for host? name (if (%null? world) recipe (list recipe world))) recipe world))
+(define (image-at by host? name file recipe world)
   (memo (IMAGES) file
     (fn (tmp path)
       (let* ((by (by!))
@@ -729,13 +740,13 @@
                (mixed
                  (hashes (in-roots (app (PRELUDE) (list "qc/kernel/image.order" "qc/kernel/ready.qc")))
                    (made-key (%symcat by "by.img")))
-                 (recipe-key (list term world))))
+                 (recipe-key (list term world host?))))
              (same (keep-read "image" key)))
         (begin
           (if (if (%null? same) #f (copied? (cat (list (IMAGES) "/" same)) tmp ends))
             0
             (begin
-              (printed-image! by tmp term world)
+              (printed-image-on! host? by tmp term world)
               (if ships (keep-text! (%symcat tmp MIX-MARK) "") 0)
               (keep-put! "image" key file)))
           (each
@@ -745,14 +756,14 @@
   (all?
     (fn (end)
       (if (< 0 (changed-at (%symcat from end)))
-        (= 0 (status-of (ran-one (list "cp" (%symcat from end) (%symcat to end)) 60000)))
+        (= 0 (status-of (ran-one (list "cp" (%symcat from end) (%symcat to end)) (HANG-MS))))
         #f))
     ends))
 (define (runtime-world? world) (-> (data) bool)
   (if (%eq? (%kind world) (quote sym)) (not (%eq? world (quote start))) #f))
 (define (run-qc! files done args) (-> ((seq str) data (seq str)) never)
   (exec!
-    (%cons (STARTER)
+    (%cons (RUNNER)
       (%cons
         (cached-image "program"
           (list (quote let) (quote ((own (%sys-set-args (%cdr (%sys-args))))))
@@ -767,9 +778,7 @@
 (define (exec! argv) (-> ((seq str)) never)
   (let ((z (fn (t) (%symcat t (%symbytes (quote (0)))))))
     (begin
-      (%sys-call 59
-        (list (z (text-in argv 0)) (map z argv)
-          (map z (keep (fn (l) (< 0 (%byte-len l))) (split-on (read-text "/proc/self/environ") 0 0 0 (quote ()))))))
+      (%sys-call (if ON-ARM 221 59) (list (z (text-in argv 0)) (map z argv) (map z (os-env-list))))
       (fail (%symcat "cannot start " (text-in argv 0))))))
 (define (CHECK-FILES) (app (FILES (quote check)) (program-files "qc/qx/check/")))
 (define (cmd-check ws)
@@ -818,18 +827,14 @@
 (define (lib? f) (starts? "tests/node/" f))
 (define (own-there) (keep (fn (f) (< 0 (changed-at (in-root f)))) (own-files)))
 (define (archive-files name) (keep (if (%eq? name "lib") lib? (fn (f) (not (lib? f)))) (own-there)))
-(define (own-archive name) (-> (str) str)
-  (let ((fs (archive-files name)))
-    (memo (EXPANDED)
-      (cat
-        (list "archive-" name "." (itos (mixed (recipe-key fs) (hashes (in-roots (%cons "qc/qx/lz-pack.qc" fs)) 7)))))
-      (fn (tmp path) (%sys-write tmp (%symbytes (lz-archive 0 fs "")))))))
+(define (archive-file name fs) (-> (str (seq str)) str)
+  (cat (list "archive-" name "." (itos (mixed (recipe-key fs) (hashes (in-roots (%cons "qc/qx/lz-pack.qc" fs)) 7))))))
+(define (archive-in! name fs) (-> (str (seq str)) str)
+  (memo (EXPANDED) (archive-file name fs) (fn (tmp path) (%sys-write tmp (%symbytes (lz-archive 0 fs ""))))))
+(define (own-archive name) (-> (str) str) (archive-in! name (archive-files name)))
 (define ARCHIVES (quote ("data" "lib")))
-(define (archives-ahead)
-  (map (fn (n) (Spawn (%symcat "archive-" n) (app (list "env" "QX_INNER=1") (app (QX) (list "show" "archive" n)))))
-    ARCHIVES))
-(define (own-archives)
-  (let ((gone (- (len (own-files)) (len (own-there)))))
+(define (archive-rows) (-> () (seq (pair str (seq str))))
+  (let* ((all (own-files)) (there (keep (fn (f) (< 0 (changed-at (in-root f)))) all)) (gone (- (len all) (len there))))
     (begin
       (if (= gone 0)
         0
@@ -837,7 +842,18 @@
           (list "qx: " (itos gone)
             " data files are not in this build: Unicode, Intl or time zone calls will throw; fetch them with git \
              submodule update --init in tests/")))
-      (map (fn (n) (list n (own-archive n))) ARCHIVES))))
+      (map (fn (n) (%cons n (keep (if (%eq? n "lib") lib? (fn (f) (not (lib? f)))) there))) ARCHIVES))))
+(define (archives-ahead rows) (-> ((seq (pair str (seq str)))) (seq Job))
+  (concat-map
+    (fn (r)
+      (if (< 0 (changed-at (cat (list (EXPANDED) "/" (archive-file (%car r) (%cdr r))))))
+        (quote ())
+        (list
+          (Spawn (%symcat "archive-" (%car r))
+            (app (list "env" "QX_INNER=1") (app (QX) (list "show" "archive" (%car r))))))))
+    rows))
+(define (own-archives-from rows) (-> ((seq (pair str (seq str)))) (seq (pair str (seq str))))
+  (map (fn (r) (list (%car r) (archive-in! (%car r) (%cdr r)))) rows))
 (define (compilers-ahead) (map (fn (l) (shown-ahead "compiler-image" l)) (quote ("js" "lua"))))
 (define (parts-ahead! langs) (jobs-run! (map (fn (l) (shown-ahead "images" l)) langs)))
 (data BuildPart (BuildPart (extensions sym) (name sym build-name) (source LinkSource)))
@@ -853,7 +869,11 @@
          (parts
            (app (map (fn (l) (part (spaced (%cdr l)) (%sys-text (%car l)))) langs)
              (if js
-               (begin (build-source mode "js") (list (part "js mjs cjs ts mts tsx" "js") (part "**" "node")))
+               (begin
+                 (build-source mode "js")
+                 (if (has-node?)
+                   (list (part "js mjs cjs ts mts tsx" "js") (part "**" "node"))
+                   (list (part "js mjs cjs ts mts tsx" "js"))))
                (quote ())))))
     (begin
       (if (if full #f (not (= (len named) (+ (len langs) (if js 1 0)))))
@@ -867,19 +887,21 @@
 (define (pack-to o seed parts aot?)
   (let* ((t0 (%sys-clock))
          (ls (uniq (app (if aot? (list "js") (quote ())) (map build-name parts))))
-         (runs (uniq (map (fn (l) (parsed-as (lang-of (%symcat "x." l)))) ls))))
+         (runs (uniq (map (fn (l) (parsed-as (lang-of (%symcat "x." l)))) ls)))
+         (arcs (archive-rows)))
     (begin
       (judged-all!
         (app (if aot? (list "aot" "mix") (list "mix"))
           (app (map (fn (l) (%symcat "x." (%sys-text l))) runs) (TOOL-PROGRAMS)))
         (app (if aot? (compilers-ahead) (quote ()))
-          (app (archives-ahead)
+          (app (archives-ahead arcs)
             (app (concat-map lower-ahead runs) (map (fn (l) (shown-ahead "units" l)) (keep units? runs))))))
       (parts-ahead! ls)
       (let* ((tmp (cat (list o "." (itos t0) "." (process-number))))
-             (rows (rest-last (app (map pack-part parts) (app (if aot? (aot-parts) (quote ())) (own-archives)))))
+             (rows
+               (rest-last (app (if aot? (aot-parts) (quote ())) (app (map pack-part parts) (own-archives-from arcs)))))
              (_ (all-from-mix! (%cons (list "seed" seed) rows)))
-             (r (pack! tmp seed rows)))
+             (r (pack-on! tmp seed rows (target-page))))
         (if (if (%eq? r 0) (rename-file tmp o) #f) 0 (fail (cat (list "cannot write " o)))))
       (each (fn (l) (if (units? l) (err (list (facts-line l))) 0)) runs)
       (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
@@ -961,14 +983,18 @@
   (mixed-image "printer" (lowerer-program (text-leaf (%symcat (by!) "by.qc")) (HEAP-ROOM)) (quote ())))
 (define (aot-parts)
   (app
-    (list (list "aot-links-node" (%symcat (main-image "node") ".links"))
-      (list "aot-parts-node" (%symcat (main-image "node") ".parts")) (list "aot" (aot-image))
-      (list "aot-lower" (printer-image)) (list "aot-seed" (shipped-starter)) (list "aot-keep" (ready-exe))
-      (list "aot-cut" (cut-exe)) (list "aot-whole-lua" (whole-text "lua")) (list "aot-alone" (alone-text)))
+    (app
+      (if (has-node?)
+        (list (list "aot-links-node" (%symcat (main-image "node") ".links"))
+          (list "aot-parts-node" (%symcat (main-image "node") ".parts")))
+        (quote ()))
+      (list (list "aot" (aot-image)) (list "aot-lower" (printer-image)) (list "aot-seed" (shipped-starter))
+        (list "aot-keep" (ready-exe)) (list "aot-cut" (cut-exe)) (list "aot-whole-lua" (whole-text "lua"))
+        (list "aot-alone" (alone-text))))
     (concat
       (map
         (fn (l)
-          (list (list (%symcat "aot-compiler-" (%sys-text l)) (compiler-image l))
+          (list (list (%symcat "aot-compiler-" (%sys-text l)) (compiler-image-on #f l))
             (list (%symcat "aot-links-" (%sys-text l)) (%symcat (main-image (%sys-text l)) ".links"))
             (list (%symcat "aot-parts-" (%sys-text l)) (%symcat (main-image (%sys-text l)) ".parts"))))
         (quote (lua js))))))
@@ -978,7 +1004,7 @@
       (fn (tmp path) (keep-text! tmp (cat (spliced (%sys-show (realize term)) 0 (quote ()))))))))
 (define (whole-text lang) (-> (str) str)
   (let ((term (mixed-recipe lang (main-recipe lang) (called-names lang))))
-    (memo (EXPANDED) (cat (list lang "-whole." (itos (mixed (recipe-key term) (fingerprint tree-text))) ".qc"))
+    (memo (EXPANDED) (cat (list lang "-whole." (itos (mixed (recipe-key term) (fingerprint-for #f tree-text))) ".qc"))
       (fn (tmp path) (begin (image-input! tmp (realize term) (quote closed) tree-text) 0)))))
 (define (cmd-show ws)
   (cond
@@ -1051,7 +1077,9 @@
          (cold (print "cold" term world (list dir)))
          (kept (len (folder-names dir)))
          (warm (print "warm" term world (list dir))))
-    (begin (ran-one (list "rm" "-r" dir) 60000) (if (%eq? plain cold) (if (%eq? plain warm) (< least kept) #f) #f))))
+    (begin
+      (ran-one (list "rm" "-r" dir) (HANG-MS))
+      (if (%eq? plain cold) (if (%eq? plain warm) (< least kept) #f) #f))))
 (define (tool-image name) (cached-image name (tool-recipe name)))
 (define (tool-recipe name)
   (list (quote let) (list (list (quote f) (program-of name)) (quote (a (%sys-args))) (ROOMY))
@@ -1209,8 +1237,6 @@
     ((prelude) (one-in (%sys-parse (prelude-text))))
     ((start) (ex (START-FILES) (quote ())))
     ((ready) (ex (in-roots (FILES (quote ready))) (quote ())))
-    ((alone)
-     (list (quote fn) (quote (d)) (list (list (ex (in-roots (FILES (quote alone))) (quote ())) (quote (fn (u) 0))))))
     ((cut) (ex (in-roots (FILES (quote cut))) (quote ())))
     ((jones) (jones-tool (quote (fn (x) (jones-of x)))))
     ((asked) (asked-tool))
@@ -1251,10 +1277,43 @@
   (list (quote let) (list (list (quote f) f))
     (quote (let ((run (fn (d) (if (%null? d) d (if (%eq? (%kind d) (quote list)) (%sys-show (f (%car d))) d)))))
              (run (%sys-parse (%sys-text (%sys-read (%car (%sys-args))))))))))
-(define (layout-fns)
-  (map (fn (b) (list (kid b 0) (list (quote fn) (quote ()) (kid b 1)))) (forms-in "qc/kernel/layout.qc")))
+(data TargetTuple (TargetTuple (arch int) (os int) (page int) (shift int)))
+(define (target-tuple) (-> () TargetTuple)
+  (let ((e (%sys-env "QX_TARGET")))
+    (if (if (%null? e) #t (%eq? e ""))
+      (TargetTuple TARGET-ARCH TARGET-OS PAGE-SIZE PAGE-SHIFT)
+      (named-target e (TARGET-NAMES)))))
+(define (TARGET-NAMES) (-> () (seq (pair TargetTuple (seq sym))))
+  (list (%cons (TargetTuple 0 0 4096 12) (list "linux-x64" "x86_64-unknown-linux-gnu" "x86_64-unknown-linux-musl"))
+    (%cons (TargetTuple 1 0 4096 12) (list "linux-arm64" "aarch64-unknown-linux-gnu" "aarch64-unknown-linux-musl"))
+    (%cons (TargetTuple 1 0 65536 16) (list "linux-arm64-64k" "aarch64-64k-linux"))
+    (%cons (TargetTuple 1 1 16384 14) (list "macos-arm64" "aarch64-apple-darwin"))))
+(define (named-target e rows) (-> (sym (seq (pair TargetTuple (seq sym)))) TargetTuple)
+  (cond
+    ((%null? rows) (fail (%symcat "unknown QX_TARGET: " e)))
+    ((mem? e (%cdr (%car rows))) (%car (%car rows)))
+    (else (named-target e (%cdr rows)))))
+(define (layout-form b t) (-> (data TargetTuple) data)
+  (match t
+    ((TargetTuple arch os page shift)
+     (case (kid b 0)
+       ((TARGET-ARCH) (list (quote TARGET-ARCH) arch))
+       ((TARGET-OS) (list (quote TARGET-OS) os))
+       ((PAGE-SIZE) (list (quote PAGE-SIZE) page))
+       ((PAGE-SHIFT) (list (quote PAGE-SHIFT) shift))
+       ((CODE-BASE) (if (%eq os OS-MAC) (list (quote CODE-BASE) 87960930222080) b))
+       ((START-AT) (if (%eq os OS-MAC) (list (quote START-AT) 17592186044416) b))
+       (else b)))))
+(define (layout-forms) (-> () (seq data))
+  (let ((t (target-tuple))) (map (fn (b) (layout-form b t)) (forms-in "qc/kernel/layout.qc"))))
+(define (layout-text) (-> () sym)
+  (let ((e (%sys-env "QX_TARGET")))
+    (if (if (%null? e) #t (%eq? e ""))
+      (read-text (in-root "qc/kernel/layout.qc"))
+      (joined (map (fn (b) (%sys-show b)) (layout-forms)) (nl)))))
+(define (layout-fns) (map (fn (b) (list (kid b 0) (list (quote fn) (quote ()) (kid b 1)))) (layout-forms)))
 (define (with-heap term)
-  (list (quote let) (app (forms-in "qc/kernel/layout.qc") (forms-in "qc/kernel/shape.qc"))
+  (list (quote let) (app (layout-forms) (forms-in "qc/kernel/shape.qc"))
     (list (quote let) (app (forms-in "qc/kernel/heap.qc") (forms-in "qc/kernel/os.qc")) term)))
 (define (reasons-for lang file args)
   (image-apply (quote reasons) (jones-tool (quote reasons-in))

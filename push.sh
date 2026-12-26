@@ -92,7 +92,7 @@ is_printed() { git show "$1:${WRITTEN[0]}" | grep -q '(lint-printed-form 0)'; }
 printed_base() {
   local d; d=$(mktemp -d)
   git archive "$1" qc bench | tar x -C "$d"
-  (cd "$d" && find qc bench -name '*.qc' -printf "$d/%p\n") | xargs ./target/release/qx lint fix > /dev/null || return 1
+  (cd "$d" && find qc bench -name '*.qc') | sed "s|^|$d/|" | xargs ./target/release/qx lint fix > /dev/null || return 1
   export GIT_INDEX_FILE="$d/index"
   git read-tree "$1"; (cd "$d" && find qc bench -name '*.qc') | while read -r f; do echo "100644 $(git hash-object -w "$d/$f")	$f"; done | git update-index --index-info
   git write-tree; unset GIT_INDEX_FILE; rm -rf "$d"
@@ -168,6 +168,7 @@ limits_shrink() {
 
 # Everything that a push waits for, in one minute together. What was found so far is kept, so a run that was stopped goes on from there.
 # The gate includes every join attempt. Reserve a second to kill a stuck child and one for cleanup.
+readonly GATE_END=58
 within_gate() {
   local left=$(( GATE_END - SECONDS ))
   if (( left <= 0 )); then echo "push: gate deadline reached" >&2; return 124; fi
@@ -188,18 +189,21 @@ before_push() {
 }
 # One round on the tree of the last push. A count that it measured lower goes out while the tip is still this tree.
 round() {
-  local rc=0; ./target/release/qx lint limits || rc=$?; ./target/release/qx check round "$(git rev-parse --short HEAD)" "$@" 2>&1 | tee target/push-round.log || rc=$?
+  local rc=0
+  within_gate ./target/release/qx lint limits || rc=$?
+  # Leave time for the round to record unfinished rows and for cleanup.
+  local end=$(( $(date +%s) + GATE_END - SECONDS - 3 ))
+  within_gate env QX_ROUND_END="$end" ./target/release/qx check round "$(git rev-parse --short HEAD)" "$@" 2>&1 | tee target/push-round.log || rc=$?
   git checkout -q -- "${WRITTEN[1]}"
   git diff --quiet -- "${WRITTEN[0]}" || {
     TESTED=$(git rev-parse HEAD)
-    if ( limits_shrink ); then git commit -q -m "Limits measured on the pushed tree" -- "${WRITTEN[0]}"; git push -q origin "HEAD:$B" 2>/dev/null || git reset -q --keep HEAD^; else git checkout -q -- "${WRITTEN[0]}"; fi
+    if ( limits_shrink ); then git commit -q -m "Limits measured on the pushed tree" -- "${WRITTEN[0]}"; within_gate git push -q origin "HEAD:$B" 2>/dev/null || git reset -q --keep HEAD^; else git checkout -q -- "${WRITTEN[0]}"; fi
   }
   say_red; return $rc
 }
 if [ "${1:-}" = round ]; then round "${@:2}"; exit; fi
 # QC goes out in its printed form, whatever form it was written in.
 print_own() { within_gate ./target/release/qx lint fix; git diff --quiet -- qc bench || git commit -q -m "Printed by qx lint fix" -- qc bench; }
-readonly GATE_END=58
 print_own
 for _ in 1 2 3; do
   merge_tip; limits_shrink; before_push

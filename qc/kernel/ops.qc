@@ -108,7 +108,6 @@
           (%sys-read 1 (sym) maybe-sym runs text os)
           (%sys-own 1 (sym) maybe-sym runs text os)
           (%sys-env 1 (sym) maybe-sym runs text os)
-          (%sys-lib 2 () same runs none os)
           (%sys-write 2 (sym sym) failure runs none os)
           (%sys-clock 0 () int runs none os)
           (%sys-call 2 (int top) int runs none os)

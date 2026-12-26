@@ -67,7 +67,7 @@
     (else (bad-arg 1 "collectgarbage" (%symcat (%symcat "invalid option '" opt) "'") this))))
 (define (lib-collect xs this) (-> ((seq Value) (seq Level)) (seq Value))
   (gc-option (if (absent-arg? xs 0) "collect" (want-text xs 0 "collectgarbage" this)) this))
-(define (mem-probe) (heap-cap! (mem-allowed)))
+(define (mem-probe) (let ((m (mem-allowed))) (if (%lt 0 m) (heap-cap! m) 0)))
 (define (mem-allowed)
   (let ((m (%mul 1024 (proc-num "/proc/meminfo" "MemTotal:"))) (r (proc-num "/proc/self/limits" "Max resident set")))
     (if (if (%lt 0 r) (%lt r m) #f) r m)))

@@ -4,7 +4,7 @@
     (pipes-quiet!)
     (match (given (given-args))
       ((Given args file ext)
-       (let* ((fd (os-file "/proc/self/exe" TO-READ))
+       (let* ((fd (os-file (os-self-path) TO-READ))
               (span (if (%eq? ext "img") (quote ()) (entry-in fd (index-of fd (size-of fd)) ext 0))))
          (if (%null? span)
            (cond
