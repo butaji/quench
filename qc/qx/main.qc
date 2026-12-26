@@ -129,7 +129,7 @@
   (if (if (rename-file tmp path) 1 (< 0 (changed-at path))) 0 (fail (%symcat "cannot write " path))))
 (define (in-turn path make) (let ((turn (turn! path 2))) (begin (make) (end-turn! turn))))
 (define (turn! path how) (-> (str int) int) (lock-file (%symcat path ".turn") how))
-(define (end-turn! turn) (if (%lt 0 turn) (os-call OS-CLOSE (list turn)) 0))
+(define (end-turn! turn) (if (%lt 0 turn) (%sys-call SYS-CLOSE (list turn)) 0))
 (define STARTED (%sys-clock))
 (define (step-name file) (text-before "." file))
 (define (timed-step label thunk)

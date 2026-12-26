@@ -7,7 +7,7 @@
       (if (%lt 0 k) (write-at fd (%add at k) (%sub n k) (%add off k)) (quit "cannot write the image")))))
 (define (parts-put fd ps off) (-> (int (seq Part) int) int)
   (if (%null? ps)
-    (%syscall SYS-TRUNCATE fd off 0 0 0)
+    (%syscall SYS-FTRUNCATE fd off 0 0 0)
     (match (%car ps) ((Part at n) (begin (write-at fd at n off) (parts-put fd (%cdr ps) (%add off (paged n))))))))
 (define (settled base) (-> (int) int)
   (begin
