@@ -327,8 +327,8 @@
 (define (cval st e) (cond ((pair? e) (item e 1)) ((sym? e) (let ((c (const-of st e))) (if c (%car c) e))) (else e)))
 (define (folds? h)
   (case h
-    ((%eq %lt %le %add %sub %and %mul %shr %shl %or %xor %div %rem %symbyte %i2f %f2i %fadd %fsub %fmul %fdiv %flt %fle
-       %feq %frem %ffloor %fpow)
+    ((%eq %lt %le %add %sub %and %mul %shr %shl %or %xor %div %rem %symbyte %symcat %symbytes %byte-len %i2f %f2i %fadd
+       %fsub %fmul %fdiv %flt %fle %feq %frem %ffloor %fpow)
      1)
     (else 0)))
 (define (heap-kind? k) (case k ((list nil) 1) (else 0)))
@@ -342,7 +342,18 @@
       (else (quote no-value)))))
 (define (fold-eq a b) (if (heap-kind? (%kind a)) (if (heap-kind? (%kind b)) (quote no-value) 0) (if (%eq? a b) 1 0)))
 (define (fold-arith st h vs)
-  (let ((r (host-value h (arg vs 0) (arg vs 1)))) (if (pair? r) (lift-const st (%car r)) (quote no-value))))
+  (let ((r (host-value h (arg vs 0) (arg vs 1))))
+    (if (if (pair? r) (not (own-bytes? h (%car r))) #f) (lift-const st (%car r)) (quote no-value))))
+(define (own-bytes? h v) (if (%eq? h (quote %symbytes)) (if (sym? v) (not (writes-itself? v 0)) #f) #f))
+(define (writes-itself? v i)
+  (let ((c (%symbyte v i)))
+    (cond
+      ((%lt c 0) #t)
+      ((%lt c 32) #f)
+      ((%lt 126 c) #f)
+      ((%eq c 34) #f)
+      ((%eq c 92) #f)
+      (else (writes-itself? v (%add i 1))))))
 (define (can-forward? v e b) (if (if (ctor-name? v) (made-here? e) #f) #f (first-use? v b)))
 (define SPLIT 2)
 (define (inline-in! st v e how)
