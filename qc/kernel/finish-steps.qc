@@ -1,9 +1,8 @@
 (define (spec-begun ann svals) (-> (annp division) rterm)
   (%car
     (spec-owned (cadddr ann) unwatched (ann-kinds ann)
-      (fn (st)
-        (spec-rounds st (fn (st ds main) (handed-over st (ann-kinds ann) (finish-shaped st ds main))) ann svals 0)))))
-(define (handed-over st kinds t) (-> (sxb kindrows rterm) (pair rterm rnames))
+      (fn (st) (spec-rounds st (fn (st ds main) (put-by st (ann-kinds ann) (finish-shaped st ds main))) ann svals 0)))))
+(define (put-by st kinds t) (-> (sxb kindrows rterm) (pair rterm rnames))
   (list
     (list (quote quote)
       (list (quote half) kinds (%load st R-NCTR) (%cdr (consts-in st t (%cons (quote ()) (quote ())))) t))))
@@ -17,8 +16,7 @@
          (else (consts-in st (%cdr c) (%cons (names-put (%car s) t t) (%cons (%cons t (%cdr c)) (%cdr s))))))))
     ((pair? t) (if (%eq? (%car t) (quote quote)) s (fold-term (fn (x s) (consts-in st x s)) s t)))
     (else s)))
-(define (spec-typed h) (-> (halfway) rterm)
-  (%car (taken-on h (fn (st t) (handed-over st (cadr h) (finish-typed st t))))))
+(define (spec-typed h) (-> (halfway) rterm) (%car (taken-on h (fn (st t) (put-by st (cadr h) (finish-typed st t))))))
 (define (spec-last h) (-> (halfway) (pair rterm rnames)) (taken-on h finish-last))
 (define (taken-on h step) (-> (halfway (-> (sxb rterm) (pair rterm rnames))) (pair rterm rnames))
   (spec-owned 0 unwatched (cadr h) (fn (st) (step st (taken-up st (caddr h) (%cdr (cddr h)))))))
