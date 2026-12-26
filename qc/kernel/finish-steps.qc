@@ -20,7 +20,7 @@
     (else s)))
 (define (taken-on h step) (-> (halfway (-> (sxb rterm) (pair rterm rnames))) (pair rterm rnames))
   (spec-owned 0 unwatched (cadr h) (fn (st) (step st (taken-up st (caddr h) (%cdr (cddr h)))))))
-(define (rows-of-half h) (-> (halfway) rowtrie) (%car (%cdr (%cdr (%cdr (%cdr (%cdr h)))))))
+(define (rows-of-half h) (-> (halfway) rowtrie) (nth5 h))
 (define (taken-up st named rest-of) (-> (sxb int (pair constrows (pair rterm (pair rowtrie nil)))) rterm)
   (let ((rows (fold (fn (r m) (names-put m (%car r) (%cdr r))) (quote ()) (%car rest-of))))
     (begin

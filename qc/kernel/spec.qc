@@ -118,11 +118,6 @@
     (begin
       (ask! st (list (quote tick)))
       (%symbytes (%cons base (%cons (%load st R-PRE) (digits-on (%load st R-NCTR) (quote ()))))))))
-(define (name-row rows x) (-> (rowtrie sym) (or sym nil)) (row-in rows (%hash x) x))
-(define (row-at x es) (-> (sym namerows) (or sym nil))
-  (if (pair? es) (if (%eq? (%car (%car es)) x) (%cdr (%car es)) (row-at x (%cdr es))) (quote ())))
-(define (row-in t h x) (-> (rowtrie int sym) (or sym nil))
-  (if (%eq? (%car t) (quote leaf)) (row-at x (%cdr t)) (row-in (if (%eq (%and h 1) 0) (%car t) (%cdr t)) (%shr h 1) x)))
 (define (ctor-name? x) (case (%symbyte x 0) ((33 61 64) #t) (else #f)))
 (define (marked-name? x) (case (%symbyte x 0) ((33 38 58 61 64) #t) (else #f)))
 (define (ctor-prefix x base)
