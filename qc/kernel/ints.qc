@@ -164,17 +164,24 @@
     acc
     (words-to (%cdr ps) (%cdr as) raw
       (if (match (%car as) ((Name x) (marked? raw x)) (else #t)) acc (%cons (%car ps) acc)))))
+(define (mark-syms! t xs) (-> ((Tab (or int sym) int) (seq sym)) int)
+  (changes t)
+  (if (%null? xs) 0 (begin (tab-set t (%car xs) 1) (mark-syms! t (%cdr xs)))))
+(define (print-counted-step at wide? calls used)
+  (-> ((Tab (or int sym) (seq sym)) (-> (sym) bool) (seq CallAt) (Tab (or int sym) int)) (Tab (or int sym) int))
+  (changes used)
+  (let ((more
+          (over
+            (fn (c out)
+              (match c
+                ((CallAt _ to es)
+                 (let ((e (tab-get at to))) (if (pair? e) (counted-args (%cdr e) es wide? used out) out)))))
+            (quote ()) calls)))
+    (if (%null? more) used (begin (mark-syms! used more) (print-counted-step at wide? calls used)))))
 (define (print-counted-on at wide? calls counted)
   (-> ((Tab (or int sym) (seq sym)) (-> (sym) bool) (seq CallAt) (seq sym)) (Tab (or int sym) int))
-  (let* ((used (marked counted))
-         (more
-           (over
-             (fn (c out)
-               (match c
-                 ((CallAt _ to es)
-                  (let ((e (tab-get at to))) (if (pair? e) (counted-args (%cdr e) es wide? used out) out)))))
-             (quote ()) calls)))
-    (if (%null? more) used (print-counted-on at wide? calls (app more counted)))))
+  (let ((used (tab-new (%add (len-from counted 0) (%len at)))))
+    (begin (mark-syms! used counted) (print-counted-step at wide? calls used))))
 (define (counted-args ps as wide? used acc)
   (-> ((seq sym) (seq Expr) (-> (sym) bool) (Tab (or int sym) int) (seq sym)) (seq sym))
   (if (if (%null? ps) #t (%null? as))
@@ -211,18 +218,30 @@
         (fn (c)
           (match c ((CallAt from to _) (let ((r (hm-or ring to 0))) (if (%eq r 0) #t (%eq r (hm-or ring from 0)))))))
         calls))))
-(define (settled-raws at calls made mine)
-  (-> ((Tab (or int sym) (seq sym)) (seq CallAt) (seq sym) (seq sym)) (Tab (or int sym) int))
-  (let* ((raw (marked (app mine made)))
-         (words
+(define (settled-filter! raw words mine acc)
+  (-> ((Tab (or int sym) int) (Tab (or int sym) int) (seq sym) (seq sym)) (seq sym))
+  (changes raw)
+  (if (%null? mine)
+    acc
+    (let ((p (%car mine)))
+      (if (marked? words p)
+        (begin (tab-lose raw p) (settled-filter! raw words (%cdr mine) acc))
+        (settled-filter! raw words (%cdr mine) (%cons p acc))))))
+(define (settled-raws-step at calls raw mine)
+  (-> ((Tab (or int sym) (seq sym)) (seq CallAt) (Tab (or int sym) int) (seq sym)) (Tab (or int sym) int))
+  (changes raw)
+  (let* ((words
            (marked
              (over
                (fn (c out)
                  (match c
                    ((CallAt _ to es) (let ((e (tab-get at to))) (if (pair? e) (words-to (%cdr e) es raw out) out)))))
                (quote ()) calls)))
-         (left (keep (fn (p) (not (marked? words p))) mine)))
-    (if (%eq (len-from left 0) (len-from mine 0)) (marked left) (settled-raws at calls made left))))
+         (left (settled-filter! raw words mine (quote ()))))
+    (if (%eq (len-from left 0) (len-from mine 0)) (marked left) (settled-raws-step at calls raw left))))
+(define (settled-raws at calls made mine)
+  (-> ((Tab (or int sym) (seq sym)) (seq CallAt) (seq sym) (seq sym)) (Tab (or int sym) int))
+  (settled-raws-step at calls (marked (app mine made)) mine))
 (define (raw-kind l) (-> (int) int) (case l ((1 2 5 6 7) 1) ((3) 2) (else 0)))
 (define (raw-fns fns level closed? used)
   (-> ((seq FnIn) (-> (sym) int) (-> (sym) truth) (Tab (or int sym) int)) (Tab (or int sym) int))

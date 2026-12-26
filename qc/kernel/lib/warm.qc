@@ -244,7 +244,7 @@
     (warm-call 293 59 0 (list a 524288))))
 (define (COPIES) (-> () int)
   (if (%eq TARGET-OS OS-MAC)
-    1
+    COPIES-MOST
     (let* ((at (state-of S-STATICS))
            (cores (if (%lt 0 (warm-call 204 123 0 (list 0 128 at))) (ones64 (%word at)) 1))
            (free (begin (%poke at 0) (%sub cores 1))))
@@ -621,9 +621,8 @@
         (fn ()
           (asks heat (%addr w) BY-CALL-AGAIN (fn () (asked-wide heat (fn () (unit heat a b c))))
             (fn (main) (if (%lt 0 main) (entered w main other) 0))))))))
-(define PROVEN-MS 150)
-(define (proven-at now born) (-> (int int) int)
-  (%add now (let ((ran (%sub now born))) (if (%lt ran PROVEN-MS) PROVEN-MS ran))))
+(define PROVEN-MS 80)
+(define (proven-at now born) (-> (int int) int) (%add now PROVEN-MS))
 (define (later! heat way owner ask done) (-> (Heat int int (-> () (seq UnitPart)) (-> (int) int)) int)
   (changes heat)
   (let ((l (late-of heat)))

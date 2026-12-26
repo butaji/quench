@@ -21,7 +21,7 @@
 (SYS-READLINK (if (%eq TARGET-OS OS-MAC) 473 (if (%eq TARGET-ARCH ARCH-ARM64) 78 267)))
 (SYS-EXEC (if (%eq TARGET-OS OS-MAC) 59 (if (%eq TARGET-ARCH ARCH-ARM64) 221 59)))
 (SYS-OPEN (if (%eq TARGET-OS OS-MAC) 463 (if (%eq TARGET-ARCH ARCH-ARM64) 56 257)))
-(SYS-STAT (if (%eq TARGET-OS OS-MAC) 338 (if (%eq TARGET-ARCH ARCH-ARM64) 79 262)))
+(SYS-FSTAT (if (%eq TARGET-OS OS-MAC) 339 (if (%eq TARGET-ARCH ARCH-ARM64) 80 5)))
 (SYS-UNLINK (if (%eq TARGET-OS OS-MAC) 472 (if (%eq TARGET-ARCH ARCH-ARM64) 35 263)))
 (SYS-RENAME (if (%eq TARGET-OS OS-MAC) 465 (if (%eq TARGET-ARCH ARCH-ARM64) 276 264)))
 (SYS-GETCWD (if (%eq TARGET-OS OS-MAC) 0 (if (%eq TARGET-ARCH ARCH-ARM64) 17 79)))
@@ -139,19 +139,13 @@
     (let ((fd (os-file p TO-READ)))
       (if (%lt fd 0)
         (quote ())
-        (let ((n (os-stat p (if (%eq TARGET-OS OS-MAC) 96 48)))
-              (t (os-rest fd (os.bytes-new (%add n 1))))
+        (let ((n (os-fstat fd (if (%eq TARGET-OS OS-MAC) 96 48)))
+              (t (os-rest fd (os.bytes-new (if (%lt n 0) 4096 (%add n 1)))))
               (c (os-close fd)))
           t)))))
-(os-stat
-  (fn (p at)
-    (let ((b (os.bytes-new 144))
-          (path (os-path p))
-          (r
-            (if (%eq TARGET-OS OS-MAC)
-              (%syscall SYS-STAT (os-text path) (os-text b) 0 0 0)
-              (%syscall SYS-STAT HERE (os-text path) (os-text b) 0 0))))
-      (if (%lt r 0) r (%get64 b at)))))
+(os-fstat
+  (fn (fd at)
+    (let ((b (os.bytes-new 144)) (r (%syscall SYS-FSTAT fd (os-text b) 0 0 0))) (if (%lt r 0) r (%get64 b at)))))
 (os-put
   (fn (fd t at)
     (let ((left (%sub (%byte-len t) at)))

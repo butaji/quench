@@ -207,7 +207,8 @@
 (define (asked-of img data) (-> (str data) data)
   (let ((out (%alloc 1)))
     (begin
-      (jobs-go! (list (Job (base-of img) "" img (data-in data) (fn (v) (begin (%store out 0 v) 0)))) (list (io-of img)))
+      (jobs-go! (list (Job (base-of img) "" img (fn () (data-text data)) (fn (v) (begin (%store out 0 v) 0))))
+        (list (io-of img)))
       (%load out 0))))
 (define (files-apply name recipe data) (mixed-or-fail (run-image (apply-image name recipe (quote data)) data)))
 (define (mixed-or-fail r)

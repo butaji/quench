@@ -134,7 +134,9 @@
           (remove-file raw)
           (each (fn (end) (rename-file (%symcat raw end) (%symcat out end))) (list ".map" ".links" ".parts"))
           0))
-      (lowered-on! host dir out program world tree-text (list (printed-dir! dir)) host-pre?))))
+      (if (in-parts? program world)
+        (printed-in-parts! host dir out program host-pre?)
+        (lowered-on! host dir out program world tree-text (list (printed-dir! dir)) host-pre?)))))
 (define (image-input! in program world text-of) (-> (str data data (-> (str) str)) int)
   (image-input-on! in program world text-of #f))
 (define (image-input-on! in program world text-of host-pre?) (-> (str data data (-> (str) str) truth) int)
@@ -143,8 +145,13 @@
   (let ((whole (spliced (%sys-show program) 0 (quote ()))))
     (cat
       (app (list "(" (%sys-show world) " " (itos (fingerprint-for host-pre? text-of)) " () ")
-        (app (if (if (pair? world) #t (own-under? program)) whole (under-prelude-for host-pre? whole text-of))
+        (app
+          (if (if (pair? world) #t (if (own-under? program) #t (part-program? program)))
+            whole
+            (under-prelude-for host-pre? whole text-of))
           (list ")"))))))
+(define (part-program? program) (-> (data) truth)
+  (if (head-is? program (quote print-part)) #t (head-is? program (quote print-joined))))
 (define (own-under? program) (-> (data) truth)
   (if (head-is? program (quote let)) (head-is? (kid program 1) (quote %qx-text)) #f))
 (define (under-prelude-for host-pre? whole src) (-> (truth (seq str) (-> (str) str)) (seq str))

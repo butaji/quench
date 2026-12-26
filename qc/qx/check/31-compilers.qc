@@ -63,7 +63,7 @@
 (define (residual? got) (if (residual-output? got #f) #t (shorten got)))
 (define (JS-PROGRAM) (quote tests/js-forms.js))
 (define (facts-job file) (list (qx) (quote show) (quote analysis) file))
-(define (made-compiler-job lang) (-> (sym) (seq sym)) (list (qx) "show" "made-compiler" (%symcat "x." lang)))
+(define (made-compiler-job lang) (language-job (quote made-compiler) lang))
 (define (compiler-job file) (list (qx) (quote show) (quote compiler-image) file))
 (define (facts-text o)
   (let ((t (%sys-read (text (to-newline (bytes o))))))

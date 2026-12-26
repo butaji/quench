@@ -144,8 +144,7 @@
 (define (linked-runtime? r) (-> (Runtime) bool) (match r ((Runtime _ _ _ _ linked) linked)))
 (define (linked-names) (-> () (seq sym)) (map runtime-name (keep linked-runtime? (RUNTIMES))))
 (define (stage-type-laws) (-> () (seq Law))
-  (let* ((ns (linked-names))
-         (rs (run-all (map (fn (n) (list (qx) (quote show) (quote stage-types) (%symcat "x." n))) ns))))
+  (let* ((ns (linked-names)) (rs (run-all (map (fn (n) (language-job (quote stage-types) n)) ns))))
     (map
       (fn (p)
         (let ((n (%car p)) (r (%cdr p)))

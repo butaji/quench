@@ -166,9 +166,7 @@
   (let* ((names (jones-files verified))
          (ps (drop names 1))
          (m (len ps))
-         (_
-           (run-within (map (fn (l) (list (qx) (quote show) (quote compiler-image) (%symcat "x." l))) (quote (lua js)))
-             (HANG-MS)))
+         (_ (run-within (map (fn (l) (language-job (quote compiler-image) l)) (quote (lua js))) (HANG-MS)))
          (files (concat (map (fn (e) (map (fn (n) (%symcat n e)) ps)) (quote (".js" ".lua" ".qc")))))
          (empties (map (fn (e) (%symcat (text-or-empty (kid names 0)) e)) (quote (".js" ".lua"))))
          (rs
