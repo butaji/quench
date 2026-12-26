@@ -43,7 +43,7 @@ sed 's/^readonly GATE_END=.*/readonly GATE_END=2/' "$PUSH" > "$T/push.sh"; RUN=$
 git reset -q --hard origin/v2-experimental
 # Limits: nobody raises one, the join keeps the tip's, and the user may allow a rise once.
 echo '((speed 9) (loop.js 5))' > qc/qx/quench-limits.qc; git commit -qam "a new limit"; git push -q origin v2-experimental
-sed -i 's|echo "((speed $n))" > qc/qx/quench-limits.qc|:|' qx; git commit -qam "a round that measures nothing"; git push -q origin v2-experimental
+sed 's|echo "((speed $n))" > qc/qx/quench-limits.qc|:|' qx > qx.tmp && mv qx.tmp qx && chmod +x qx; git commit -qam "a round that measures nothing"; git push -q origin v2-experimental
 rise() { echo "((speed 9) (loop.js $1))" > qc/qx/quench-limits.qc; }
 rise 8; try out "a limit that nobody allowed to rise" ok ok 9; said "a limit that rose" "a limit rose"
 sed 's/^ALLOWED=.*/ALLOWED="loop.js 5 9"/' "$PUSH" > "$T/push.sh"; export RUN=$T/push.sh
