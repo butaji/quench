@@ -99,8 +99,10 @@
 (define (W-LINK) 16)
 (define (world-new asked) (-> ((or (NameMap bool) nil)) World)
   (World (quote ()) (quote ()) (quote ()) (quote ()) (tbl-new 0) (quote ()) (quote ()) (quote ()) (quote ()) (quote ())
-    (quote ()) (quote ()) (quote ()) (quote ()) NULL act-arguments (Link #t) (learning-new) (quote ()) asked
-    (quote ())))
+    (quote ()) (quote ()) (quote ()) (quote ()) NULL act-arguments (Link #t) (learning-new) (quote ()) asked (quote ())
+    (if (asked-in? asked (quote BigInt)) big-math bigs-left-out)
+    (if (asked-in? asked (quote WebAssembly)) exception-here guest-left-out)))
+(define (asked-in? asked k) (-> ((or (NameMap bool) nil) sym) truth) (if (%null? asked) #t (nm-has? asked k)))
 (define (world-openers! w v) (-> (World (seq (pair sym (-> (Realm) JSObject)))) int)
   (changes w)
   (begin (put-field! World openers w v) 0))

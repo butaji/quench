@@ -346,18 +346,14 @@
                  ((FromMix r) (%sys-write tmp (%sys-show (residual-term r))))
                  ((RejectedMix why) (fail why)))))))
     (compiler-alone name (compiler-stages img (made-key img) (quote last) begun))))
-(define (compiled lang file) (-> (sym sym) Residual) (compiled-through (quote compiler) (source-of lang file)))
-(define (compiled-through layer source) (-> (sym Source) Residual)
-  (let* ((lang (source-lang source))
-         (rows (given source))
-         (made
-           (case layer
-             ((direct) (compiled-data (direct-image lang) rows))
-             ((generated)
-              (compiled-data (compiler-image-in #t (cat (list "generated-" (%sys-text lang))) (generated lang) CLEANER)
-                rows))
-             (else (compiled-data (compiler-image lang) rows)))))
-    (match made ((FromMix r) r) ((RejectedMix why) (fail why)))))
+(define (compiled lang file) (-> (sym sym) Residual) (compiled-source (compiler-image lang) (source-of lang file)))
+(define (layer-image layer lang) (-> ((lits compiler direct generated) sym) str)
+  (case layer
+    ((direct) (direct-image lang))
+    ((generated) (compiler-image-in #t (cat (list "generated-" (%sys-text lang))) (generated lang) CLEANER))
+    (else (compiler-image lang))))
+(define (compiled-source img source) (-> (str Source) Residual)
+  (match (compiled-data img (given source)) ((FromMix r) r) ((RejectedMix why) (fail why))))
 (define (compiled-data img data) (-> (sym data) MixOutput)
   (let* ((text (data-text data))
          (path
