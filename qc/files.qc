@@ -69,13 +69,13 @@
  (js-parser qc/kernel/lib/dec-text.qc qc/kernel/lib/list.qc qc/kernel/lib/big.qc qc/kernel/lib/bits.qc
    qc/kernel/lib/num-text.qc qc/kernel/float-text.qc qc/kernel/lib/utf.qc qc/kernel/lib/f64.qc qc/kernel/lib/names.qc
    qc/kernel/syntax/core.qc qc/kernel/js-goal.qc qc/kernel/js-space.qc qc/kernel/js-facts.qc qc/kernel/js-package.qc
-   qc/kernel/syntax/js-tree.qc qc/kernel/syntax/js-lex.qc qc/kernel/lib/rx-tree.qc qc/kernel/syntax/js-regex.qc
-   qc/kernel/syntax/js-regex-class.qc qc/kernel/syntax/js.qc qc/kernel/syntax/js-expr.qc qc/kernel/syntax/jsx.qc
-   qc/kernel/syntax/climb.qc qc/kernel/syntax/js-class.qc qc/kernel/syntax/js-decor.qc qc/kernel/syntax/js-module.qc
-   qc/kernel/syntax/js-early.qc qc/kernel/syntax/js-early-expr.qc qc/kernel/syntax/ts-tree.qc
-   qc/kernel/syntax/ts-type.qc qc/kernel/syntax/ts-claim.qc qc/kernel/syntax/ts.qc qc/kernel/syntax/ts-notes.qc
-   qc/kernel/syntax/ts-types.qc qc/kernel/js-flat.qc qc/kernel/js-home.qc qc/kernel/js-home-scope.qc
-   qc/kernel/js-lean.qc)
+   qc/kernel/syntax/js-tree.qc qc/kernel/syntax/js-lex.qc qc/kernel/syntax/js-given.qc qc/kernel/lib/rx-tree.qc
+   qc/kernel/syntax/js-regex.qc qc/kernel/syntax/js-regex-class.qc qc/kernel/syntax/js.qc qc/kernel/syntax/js-expr.qc
+   qc/kernel/syntax/jsx.qc qc/kernel/syntax/climb.qc qc/kernel/syntax/js-class.qc qc/kernel/syntax/js-decor.qc
+   qc/kernel/syntax/js-module.qc qc/kernel/syntax/js-early.qc qc/kernel/syntax/js-early-expr.qc
+   qc/kernel/syntax/ts-tree.qc qc/kernel/syntax/ts-type.qc qc/kernel/syntax/ts-claim.qc qc/kernel/syntax/ts.qc
+   qc/kernel/syntax/ts-notes.qc qc/kernel/syntax/ts-types.qc qc/kernel/js-flat.qc qc/kernel/js-home.qc
+   qc/kernel/js-home-scope.qc qc/kernel/js-lean.qc)
  (js-joiner js-parser qc/kernel/syntax/js-join.qc)
  (start qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/start-main.qc)
  (ready qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/ready-main.qc)

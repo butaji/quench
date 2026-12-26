@@ -58,7 +58,7 @@
       (put! (%add row SPOT-SIZE) size)
       (put! (%add row SPOT-HOLDS) holds)
       (%add a size))))
-(define (word-head? p) (-> (int) truth) (let ((w (%peek p))) (if (%ptr? w) #f (%eq? (%kind w) (quote int)))))
+(define (word-head? p) (-> (int) truth) (let ((w (heap-word p))) (if (%ptr? w) #f (%eq? (%kind w) (quote int)))))
 (define (words-in! c a end) (-> (Cut int int) int)
   (if (%lt a end)
     (words-in! c (if (if (word-head? a) (%eq (%word a) CLOSURE-HEAD) #f) (spot! c a 16 1) (spot! c a 8 1)) end)

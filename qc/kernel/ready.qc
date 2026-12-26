@@ -87,7 +87,7 @@
       (tier-put! fd (%add (place-of base S-MARKS) PACK-USED) len 0))))
 (define (tier-put! fd to len i) (-> (int int int int) int)
   (if (%eq i PACK-TIERS) 0 (begin (read-at fd to len (%mul i len)) (tier-put! fd (%add to PACK-TIER) len (%add i 1)))))
-(define (kept-by file args used keep) (-> (sym (seq sym) (seq sym) (-> (sym _ int) never)) int)
+(define (kept-by file args used keep) (-> (sym (seq sym) (seq sym) (-> (sym HeapWord int) never)) int)
   (let ((fd (os-file file TO-READ)))
     (if (%lt fd 0)
       (quit (%symcat file (%symcat ": " (os-error fd))))

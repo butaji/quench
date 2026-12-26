@@ -15,7 +15,8 @@
               (%symcat "Uncaught SyntaxError: " (%symcat file (%symcat ": " (%sys-text (%cdr tree))))))
             (js-started (ready-run start) policy parse engine tree file goal)))))))
 (define (js-started ready policy parse engine tree file goal)
-  (js-run-p (engine-in ready (fn () (engine (heat-by policy "+")))) (heat-by policy "") parse tree file goal))
+  (js-run-p (engine-in ready (fn () (engine (heat-by policy "+")))) (if (%null? policy) policy (hot-heat policy)) parse
+    tree file goal))
 (define (on-trial? tree) (-> (ParseOut) truth) (match tree ((ParseOk _ said _) (%lt 0 (%and said 2))) (else #f)))
 (define (packed-tree ready tree) (-> (RunRec ParseOut) ParseOut)
   (match tree

@@ -450,6 +450,7 @@
 (define (other-version heat cold unit) (-> (Heat Routine Asked) Routine) cold)
 (define (other-loop heat cold unit) (-> (Heat DoneRun Looked) DoneRun) cold)
 (define (grew-hot!) (-> () int) 0)
+(define (ask-now made ask) (-> (UnitAt (-> () (seq UnitPart))) (seq UnitPart)) (parts-kept made))
 (define (called-once! w go) (-> (Warm (-> (WVal WVal WVal) int)) int) 0)
 (define (turned-once! p go) (-> (Spot (-> (Frame) int)) int) 0)
 (define (tier1-wrap! w tick) (-> (Warm (-> () bool)) int) 0)
