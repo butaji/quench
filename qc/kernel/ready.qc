@@ -66,7 +66,9 @@
     (cond
       ((%null? args) (quit READY-USAGE))
       ((%null? rest) (quit READY-USAGE))
-      ((%null? (%cdr rest)) (kept-by (%car args) (quote ()) (fn (from w apply) (kept-in (%car rest) from (%addr w)))))
+      ((%null? (%cdr rest))
+       (kept-by (%car args) (%cons (quote "ready.img") (quote ()))
+         (fn (from w apply) (kept-in (%car rest) from (%addr w)))))
       (else
         (kept-by (%car args) rest
           (fn (from w apply)

@@ -185,8 +185,15 @@
     (let ((known (if (pair? p) (match (%car p) ((Path k _ _ _ _) (assoc-name k facts))) 0)))
       (if (pair? known)
         (%cdr known)
-        (let ((t (type-of-expr! st a env facts)) (v (var! st op)))
-          (begin (use! st t (if (%eq? op (quote %car)) (cell! st v (top! st)) (cell! st (top! st) v)) op 0 e) v))))))
+        (let ((t (type-of-expr! st a env facts)) (head (%eq? op (quote %car))))
+          (match t
+            ((Cell _ x y) (if head x y))
+            ;; A pair is immutable. Test ids start at one, so zero names
+            ;; the unfiltered projection of this variable in this group.
+            ((Var i _ _ _ _) (memo! st (if head i (%sub 0 i)) 0 (fn () (pair-field! st e op t head))))
+            (else (pair-field! st e op t head))))))))
+(define (pair-field! st e op t head) (-> (State Expr sym Type truth) Type)
+  (let ((v (var! st op))) (begin (use! st t (if head (cell! st v (top! st)) (cell! st (top! st) v)) op 0 e) v)))
 (define (type-of-call! st e f as env facts) (-> (State Expr Expr (seq Expr) Env Facts) Type)
   (match f
     ((Fun xs b)

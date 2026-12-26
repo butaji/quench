@@ -1,16 +1,29 @@
 // fs: one row per call, a function that gives the result or -errno. Synchronous, by callback (FSReqCallback) and by promise are one wrapper.
 export default {
   fs(N) {
-    const { sys, enc, dec, C } = N, AT = C.AT_FDCWD, NOFOLLOW = C.AT_SYMLINK_NOFOLLOW, EMPTY = C.AT_EMPTY_PATH, isDir = (s) => (s[1] & C.S_IFMT) === C.S_IFDIR, kUsePromises = Symbol('fs_use_promises_symbol'), statValues = new Float64Array(36), bigintStatValues = new BigInt64Array(36);
+    const { sys, enc, dec, C, MAC } = N, AT = C.AT_FDCWD, NOFOLLOW = C.AT_SYMLINK_NOFOLLOW, EMPTY = MAC ? 0 : C.AT_EMPTY_PATH, isDir = (s) => (s[1] & C.S_IFMT) === C.S_IFDIR, kUsePromises = Symbol('fs_use_promises_symbol'), statValues = new Float64Array(36), bigintStatValues = new BigInt64Array(36);
     const cstr = (p) => { if (typeof p === 'string') return p; return N.join([N.u8(p), [0]]); };
     const name = (b, encoding) => encoding === 'buffer' ? N.require('buffer').Buffer.from(b) : encoding && encoding !== 'utf8' ? N.require('buffer').Buffer.from(b).toString(encoding) : dec(b);
+    const macStat = (path, fd, flags, big) => {
+      const b = new Uint8Array(144), d = new DataView(b.buffer);
+      const r = path === null ? sys('fstat64', fd, b) : sys(flags & NOFOLLOW ? 'lstat64' : 'stat64', cstr(path), b);
+      if (r < 0) return r;
+      if (big === undefined) return [d.getInt32(0, true), d.getUint16(4, true), 0, 0, 0, 0, 0, Number(d.getBigUint64(8, true))];
+      const s64 = (o) => Number(d.getBigInt64(o, true)), u64 = (o) => Number(d.getBigUint64(o, true));
+      const v = [d.getInt32(0, true), d.getUint16(4, true), d.getUint16(6, true), d.getUint32(16, true), d.getUint32(20, true), d.getInt32(24, true), d.getInt32(112, true), u64(8), s64(96), s64(104), s64(32), s64(40), s64(48), s64(56), s64(64), s64(72), s64(80), s64(88)];
+      return big ? BigInt64Array.from(v, BigInt) : Float64Array.from(v);
+    };
     const statx = (path, fd, flags, big) => {
+      if (MAC) return macStat(path, fd, flags, big);
       const w = new Uint32Array(64), r = sys('statx', fd, path === null ? '' : cstr(path), flags, C.STATX_BASIC_STATS | C.STATX_BTIME, w); if (r < 0) return r;
       const l = (i) => w[i] + (w[i + 1] | 0) * 2 ** 32, dev = (i) => (w[i] << 8 | w[i + 1] & 255) + (w[i + 1] >> 8) * 1048576;
       const v = [dev(34), w[7] & 0xffff, w[4], w[5], w[6], dev(32), w[1], l(8), l(10), l(12), l(16), w[18], l(28), w[30], l(24), w[26], l(20), w[22]];
       return big ? BigInt64Array.from(v, BigInt) : Float64Array.from(v);
     };
-    const kindOf = (path, flags) => { const w = new Uint32Array(64), r = sys('statx', AT, cstr(path), flags, C.STATX_BASIC_STATS, w); return r < 0 ? r : w[7] & C.S_IFMT; };
+    const kindOf = (path, flags) => {
+      if (MAC) { const b = new Uint8Array(144), r = sys(flags & NOFOLLOW ? 'lstat64' : 'stat64', cstr(path), b); return r < 0 ? r : new DataView(b.buffer).getUint16(4, true) & C.S_IFMT; }
+      const w = new Uint32Array(64), r = sys('statx', AT, cstr(path), flags, C.STATX_BASIC_STATS, w); return r < 0 ? r : w[7] & C.S_IFMT;
+    };
     const pos = (p) => typeof p === 'bigint' ? Number(p) : typeof p === 'number' && p >= 0 ? p : -1;
     const rw = (op) => (fd, b, off, len = b.byteLength - off, p) => { const v = off === 0 && len === b.length ? b : new Uint8Array(b.buffer, b.byteOffset + off, len); p = pos(p); return p < 0 ? sys(op, fd, v, len) : sys(op === 'read' ? 'pread64' : 'pwrite64', fd, v, len, p); };
     const read = rw('read'), write = rw('write');
@@ -21,9 +34,16 @@ export default {
     const KINDS = ['UNKNOWN', 'REG', 'DIR', 'LNK', 'FIFO', 'SOCK', 'CHR', 'BLK'].map((k) => C['DT_' + k]); // in the order of libuv's UV_DIRENT_*
     const readdir = (path, encoding, types) => {
       const fd = sys('open', cstr(path), C.O_DIRECTORY | C.O_CLOEXEC, 0); if (fd < 0) return fd;
-      const all = [], b = new Uint8Array(32768), d = new DataView(b.buffer);
-      for (;;) { const n = sys('getdents64', fd, b, b.length); if (n <= 0) { sys('close', fd); if (n < 0) return n; break; }
-        for (let o = 0; o < n; o += d.getUint16(o + 16, true)) { let e = o + 19; while (b[e]) e++; const s = b.slice(o + 19, e); if (s[0] === 46 && (s.length === 1 || s[1] === 46 && s.length === 2)) continue; all.push([name(s, 'utf8'), s, b[o + 18]]); } }
+      const all = [], b = new Uint8Array(32768), d = new DataView(b.buffer), basep = new BigInt64Array(1);
+      for (;;) {
+        const n = MAC ? sys('getdirentries64', fd, b, b.length, basep) : sys('getdents64', fd, b, b.length);
+        if (n <= 0) { sys('close', fd); if (n < 0) return n; break; }
+        for (let o = 0; o < n; o += d.getUint16(o + 16, true)) {
+          const s = MAC ? b.slice(o + 21, o + 21 + d.getUint16(o + 18, true)) : (() => { let e = o + 19; while (b[e]) e++; return b.slice(o + 19, e); })();
+          if (s[0] === 46 && (s.length === 1 || s[1] === 46 && s.length === 2)) continue;
+          all.push([name(s, 'utf8'), s, b[o + (MAC ? 20 : 18)]]);
+        }
+      }
       all.sort((x, y) => x[0] < y[0] ? -1 : 1); const names = all.map((x) => encoding === undefined || encoding === 'utf8' ? x[0] : name(x[1], encoding)); // in order, as libuv gives them
       return types ? [names, all.map((x) => KINDS.indexOf(x[2]))] : names;
     };
@@ -34,7 +54,10 @@ export default {
       for (;;) { const r = sys('mkdir', d, mode); if (r === 0) { let first = d; for (const t of todo.reverse()) { const q = sys('mkdir', t, mode); if (q < 0 && q !== -C.EEXIST) return q; } return first; }
         if (r === -C.EEXIST) { const s = statx(d, AT, 0); return isDir(s) ? (todo.length ? -C.EEXIST : undefined) : todo.length ? -C.ENOTDIR : -C.EEXIST; } if (r !== -C.ENOENT) return r; todo.push(d); const up = N.require('path').dirname(d); if (up === d) return r; d = up; }
     };
-    const realpath = (p, encoding) => { const fd = sys('open', cstr(p), C.O_PATH | C.O_CLOEXEC, 0); if (fd < 0) return fd; const r = link(`/proc/self/fd/${fd}`); sys('close', fd); return typeof r === 'number' ? r : name(r, encoding); };
+    const realpath = (p, encoding) => {
+      if (MAC) { const fd = sys('open', cstr(p), C.O_CLOEXEC, 0); if (fd < 0) return fd; const b = new Uint8Array(1024), r = sys('fcntl', fd, 50, b); sys('close', fd); return r < 0 ? r : name(b.subarray(0, b.indexOf(0)), encoding); }
+      const fd = sys('open', cstr(p), C.O_PATH | C.O_CLOEXEC, 0); if (fd < 0) return fd; const r = link(`/proc/self/fd/${fd}`); sys('close', fd); return typeof r === 'number' ? r : name(r, encoding);
+    };
     const modeOf = (m) => { if (m == null) return 0; N.require('internal/validators').validateInteger(m, 'mode', 0, 7); return m; }; // access and copyFile: three bits
     const copyFile = (a, b, mode) => { mode = modeOf(mode);
       const i = sys('open', cstr(a), C.O_CLOEXEC, 0); if (i < 0) return i; const st = statx(null, i, EMPTY); if (isDir(st)) { sys('close', i); return -C.EISDIR; }
@@ -53,7 +76,10 @@ export default {
       mkdtemp: [2, 1, (p, e) => { for (;;) { const r = new Uint8Array(6); sys('getrandom', r, 6, 0); const s = (typeof p === 'string' ? p : dec(p)) + Array.from(r, (x) => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[x % 62]).join(''), q = sys('mkdir', s, 0o700); if (q !== -C.EEXIST) return q < 0 ? q : name(enc(s), e); } }],
       readdir: [3, 1, readdir, 'scandir'], readlink: [2, 1, (p, e) => { const r = link(p); return typeof r === 'number' ? r : name(r, e); }], realpath: [2, 1, realpath],
       stat: [2, 1, (p, big) => statx(p, AT, 0, big)], lstat: [2, 1, (p, big) => statx(p, AT, NOFOLLOW, big)], fstat: [2, 0, (fd, big) => statx(null, fd, EMPTY, big)],
-      statfs: [2, 1, (p, big) => { const b = new BigInt64Array(15), r = sys('statfs', cstr(p), b); return r < 0 ? r : big ? BigInt64Array.from([b[0], b[1], b[2], b[3], b[4], b[5], b[6]]) : Float64Array.from([b[0], b[1], b[2], b[3], b[4], b[5], b[6]], Number); }],
+      statfs: [2, 1, (p, big) => {
+        if (MAC) { const b = new Uint8Array(2168), d = new DataView(b.buffer), r = sys('statfs64', cstr(p), b); if (r < 0) return r; const u = [0n, BigInt(d.getUint32(0, true)), d.getBigUint64(8, true), d.getBigUint64(16, true), d.getBigUint64(24, true), d.getBigUint64(32, true), d.getBigUint64(40, true)]; return big ? BigInt64Array.from(u) : Float64Array.from(u, Number); }
+        const b = new BigInt64Array(15), r = sys('statfs', cstr(p), b); return r < 0 ? r : big ? BigInt64Array.from([b[0], b[1], b[2], b[3], b[4], b[5], b[6]]) : Float64Array.from([b[0], b[1], b[2], b[3], b[4], b[5], b[6]], Number);
+      }],
       chmod: [2, 1, (p, m) => sys('chmod', cstr(p), m)], fchmod: [2, 0, (fd, m) => sys('fchmod', fd, m)], chown: [3, 1, (p, u, g) => sys('chown', cstr(p), u, g)], lchown: [3, 1, (p, u, g) => sys('lchown', cstr(p), u, g)], fchown: [3, 0, (fd, u, g) => sys('fchown', fd, u, g)],
       utimes: [3, 1, (p, a, m) => sys('utimensat', AT, cstr(p), ts(a, m), 0), 'utime'], lutimes: [3, 1, (p, a, m) => sys('utimensat', AT, cstr(p), ts(a, m), NOFOLLOW), 'lutime'], futimes: [3, 0, (fd, a, m) => sys('utimensat', fd, 0, ts(a, m), 0), 'futime'],
       ftruncate: [2, 0, (fd, n) => sys('ftruncate', fd, n)], fsync: [1, 0, (fd) => sys('fsync', fd)], fdatasync: [1, 0, (fd) => sys('fdatasync', fd)],

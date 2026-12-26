@@ -14,5 +14,5 @@
                  (quote script)))))
         (if (%null? policy) (lua-cold st source more) (lua-warm st (hot-heat policy) source more))))))
 (let ((lua-ready (begin (heap-saved!) (program-ready lua-parser-fn))))
-  (let ((go (fn (policy args) (lua-args lua-ready policy args))))
+  (let ((go (fn (policy args) (begin (heap-small!) (lua-args lua-ready policy args)))))
     (begin (heap-packed (fn () (run-main go no-needs))) (heap-held))))
