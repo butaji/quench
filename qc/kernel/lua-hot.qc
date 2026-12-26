@@ -63,6 +63,22 @@
               (if (%lt 0 left) 0 (if (tick) 0 (if (%eq (%load w 1) TIER1-POLL) (begin (%store w 0 run) 0) 0)))
               (run env this n a b c)))))
       0)))
+(define (tier1-spot-wrap! p tick) (-> (Spot (-> () bool)) int)
+  (fills p)
+  (let ((run (%load p 0)))
+    (if (%null? run)
+      0
+      (begin
+        (%store p 0
+          (fn (env this n a b c)
+            (let ((was (%load p 0)))
+              (begin
+                (if (tick) 0 (if (%eq? (%load p 0) was) (begin (%store p 0 run) 0) 0))
+                (let ((cur (%load p 0)))
+                  (if (%eq? cur was)
+                    (run env this n a b c)
+                    (if (%null? cur) (run env this n a b c) (cur env this n a b c))))))))
+        0))))
 (define (other-version heat cold unit) (-> (Heat Routine Asked) Routine)
   (changes heat)
   (entry (called heat cold (fn (heat a b c) (unit heat (quote ()) (quote ()) (quote ()))))))
@@ -185,8 +201,7 @@
              (calls-seen look read (called-names t (quote ()))
                (mould-seen (look-heat look) notes sc
                  (seen-of look notes (known-uses ks (site-uses t (quote ()))) t))))))
-    (unit-with t es (itself-known t es seen ks) fr
-      (pinned fr (kept-slots t es (tbl-set-of (assigned t (quote ())))) (kinds fr)) seen sc)))
+    (unit-with t es (itself-known t es seen ks) fr (kinds fr) seen sc)))
 (define (mould-note heat line name sh at) (-> (Heat int sym Shape Cache) SiteFact)
   (changes heat)
   (list (quote seen) line name (block-held heat sh) (shape-slot sh name) (quote ()) (quote ()) (quote float-kept)
