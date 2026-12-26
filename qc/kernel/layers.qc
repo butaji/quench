@@ -80,7 +80,8 @@
           (fills cache-miss)
           (empties gc-fins)
           (feeds heap-finalize!)
-          (keeps heap-packed heap-held alone%u%main)
+          (keeps heap-packed heap-held alone%u%main os-fault os-slice os-symcat os-hash os-symbyte os-byte-len
+            os-byte-set os-get32 os-get64 os-put32 os-put64 seg-overflow)
           (leaves cut%u%slot))))
 (define (made-whole d) (-> (data) _)
   (let* ((alone (if (pair? (kids-from d 4)) (kid d 4) (quote ())))

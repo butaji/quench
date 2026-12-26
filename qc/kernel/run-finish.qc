@@ -81,7 +81,7 @@
 (define (heads-in t got)
   (cond
     ((bool-val? t) got)
-    ((sym? t) (stack-ops t (%cons t got)))
+    ((sym? t) (stack-ops t (%cons t (app (closer-body t) got))))
     ((not (pair? t)) got)
     ((%eq? (%car t) (quote quote)) got)
     (else (heads-in (%car t) (heads-in (%cdr t) got)))))

@@ -26,6 +26,22 @@
   (if (%eq MACHINE MAC)
     (%sys-call 15 (list (c-text path) 493))
     (os-call (OsNo 268 53 0) (list -100 (c-text path) 493))))
+(define (new-folder bases name) (-> ((seq sym) sym) sym)
+  (if (%null? bases)
+    ""
+    (let ((dir (%symcat (%car bases) name)))
+      (if
+        (%lt
+          (if (%eq MACHINE MAC)
+            (%sys-call 136 (list (c-text dir) 448))
+            (os-call (OsNo 258 34 0) (list -100 (c-text dir) 448)))
+          0)
+        (new-folder (%cdr bases) name)
+        dir))))
+(define (drop-folder dir) (-> (sym) int)
+  (begin
+    (each (fn (n) (remove-file (%symcat dir (%symcat "/" n)))) (folder-names dir))
+    (if (%eq MACHINE MAC) (%sys-call 137 (list (c-text dir))) (os-call (OsNo 263 35 0) (list -100 (c-text dir) 512)))))
 (define (dir-above path i) (-> (sym int) sym)
   (cond ((%lt i 1) "") ((%eq (%symbyte path i) 47) (%slice path 0 i)) (else (dir-above path (%sub i 1)))))
 (define (remove-file path) (-> (sym) bool)

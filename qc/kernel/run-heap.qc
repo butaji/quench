@@ -97,7 +97,7 @@
          ((if (%null? env) (held-fn? r (%load l 4)) #f) (%load l 4))
          ((if (%lt 0 n) (%null? fs) (%eq? (passed-none? r k) #f)) (idle-fn n))
          (else
-           (match (spec-of! r cx v (hole-args r cx fs 0) (quote ()) #f)
+           (match (spec-of! r cx v (hole-args r cx fs 0) (quote ()) #f #f)
              ((Spec x key _ _ _ _ _ _ _)
               (begin
                 (gives! r k (fact-at (%load r RN-GIVES) key))

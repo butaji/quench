@@ -192,7 +192,7 @@
     0
     (begin
       (each (fn (k) (mark1! (%load r RN-TOUCHED) k)) ks)
-      (each (fn (key) (writes! r key ks)) (%load r RN-KEYS))
+      (let ((keys (%load r RN-KEYS))) (if (pair? keys) (writes! r (%car keys) ks) 0))
       (%store cx CX-FLOW (if (mem? "all" ks) (new-rows (%load cx CX-FLOW)) (flow-without r (%load cx CX-FLOW) ks)))
       0)))
 (define (writes! r key ks) (-> (Run sym (seq sym)) int)

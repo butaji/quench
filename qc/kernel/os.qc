@@ -241,7 +241,7 @@
           (quote "")))
       (let ((b (%blank 4096))
             (n (%syscall SYS-READLINK HERE (os-text (quote "/proc/self/exe\x00")) (os-text b) 4095 0)))
-        (if (%lt n 1) (quote "/proc/self/exe") (%slice b 0 n))))))
+        (if (if (%lt n 8) 1 (%eq? (%slice b 0 7) (quote "/memfd:"))) (quote "/proc/self/exe") (%slice b 0 n))))))
 (os-cwd
   (fn ()
     (let ((b (%blank 4096)))
